@@ -158,7 +158,7 @@
 .input-area > :deep(.conversation-help) { margin: 0 auto 10px; }
 .input-area > :deep(.conversation-help:empty) { margin-bottom: 0; }
 .input-area > :deep(.conversation-help .prompts) { gap: 8px; padding: 0; }
-.input-area > :deep(.conversation-help .prompts button) { min-height: 36px; padding: 6px 14px; background: var(--workspace-panel); border: 1px solid var(--workspace-line); border-radius: 18px; color: var(--workspace-muted); font-size: 13px; line-height: 1.4; }
+.input-area > :deep(.conversation-help .prompts button) { min-height: 44px; padding: 6px 14px; background: var(--workspace-panel); border: 1px solid var(--workspace-line); border-radius: 18px; color: var(--workspace-muted); font-size: 13px; line-height: 1.4; }
 .input-area > :deep(.conversation-help .prompts button:hover:not(:disabled)) { color: var(--workspace-green); border-color: var(--workspace-green); background: var(--workspace-tint); }
 .input-area > :deep(.conversation-help .waiting) { padding: 6px 2px; }
 .composer-shell { border: 1px solid var(--workspace-line); background: var(--workspace-panel); border-radius: 18px; padding: 0; box-shadow: 0 4px 18px rgb(40 53 61 / 5%); }

@@ -22,10 +22,12 @@ export class ChatTurnTimeoutError extends Error {
   constructor() { super('回答请求已超时，请重试。') }
 }
 
+const STREAM_FIRST_CONTENT_TIMEOUT_MS = 30_000
+const STREAM_IDLE_CONTENT_TIMEOUT_MS = 45_000
+
 /** One user turn keeps its identity across streaming and recovery. */
 export async function sendChatTurn(input: {
   requestId?: string
-  timeoutMs?: number
   signal: AbortSignal
   stream(request: TurnRequest): Promise<Pick<Response, 'ok' | 'status' | 'body'>>
   fallback?(request: TurnRequest): Promise<ChatTurnResult>
@@ -54,14 +56,32 @@ export async function sendChatTurn(input: {
     controller.signal.addEventListener('abort', rejectAborted, { once: true })
     if (controller.signal.aborted) rejectAborted()
   })
+  let streamTimeout: ReturnType<typeof setTimeout> | undefined
+  const clearStreamTimeout = () => {
+    if (streamTimeout) clearTimeout(streamTimeout)
+    streamTimeout = undefined
+  }
+  const armStreamTimeout = (ms: number) => {
+    clearStreamTimeout()
+    streamTimeout = setTimeout(() => {
+      clearStreamTimeout()
+      controller.abort(new ChatTurnTimeoutError())
+    }, ms)
+  }
   const run = async () => {
     controller.signal.throwIfAborted()
-    deadline(input.timeoutMs ?? 75000)
+    armStreamTimeout(STREAM_FIRST_CONTENT_TIMEOUT_MS)
     try {
       const response = await input.stream(request)
       controller.signal.throwIfAborted()
       if (!response.ok || !response.body) throw new Error(`SSE unavailable: ${response.status}`)
-      return await readTurnStream(response.body, controller.signal, input.onText, input.onAgentUi)
+      return await readTurnStream(
+        response.body,
+        controller.signal,
+        input.onText,
+        input.onAgentUi,
+        () => armStreamTimeout(STREAM_IDLE_CONTENT_TIMEOUT_MS),
+      )
     } catch (error) {
       controller.signal.throwIfAborted()
       if (!input.fallback) throw error
@@ -76,6 +96,7 @@ export async function sendChatTurn(input: {
     return await Promise.race([aborted, run()])
   } finally {
     clearTimeout(timer)
+    clearStreamTimeout()
     input.signal.removeEventListener('abort', abort)
     controller.signal.removeEventListener('abort', rejectAborted)
     controller.abort()
@@ -83,7 +104,11 @@ export async function sendChatTurn(input: {
 }
 
 async function readTurnStream(
-  body: ReadableStream<Uint8Array>, signal: AbortSignal, onText: (content: string) => void, onAgentUi?: (value: CoachAgentUi, updates?: unknown) => void,
+  body: ReadableStream<Uint8Array>,
+  signal: AbortSignal,
+  onText: (content: string) => void,
+  onAgentUi?: (value: CoachAgentUi, updates?: unknown) => void,
+  onContentReceived?: () => void,
 ): Promise<ChatTurnResult> {
   const reader = body.getReader()
   const cancel = () => { void reader.cancel().catch(() => undefined) }
@@ -127,6 +152,7 @@ async function readTurnStream(
         if (event === 'message' && typeof payload.t === 'string') {
           content += payload.t
           onText(content)
+          onContentReceived?.()
         }
       }
     }

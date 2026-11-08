@@ -1291,18 +1291,16 @@ ${context}`)
       temperature: 0.3,
       topP: 1,
     })
-    const totalTimeoutMs = model.timeoutMs || request.timeout || 60000
     const configuredFirstTimeout = Number(process.env.DIRECT_STREAM_FIRST_CONTENT_TIMEOUT_MS)
-    const firstContentTimeoutMs = Math.min(totalTimeoutMs,
-      Number.isFinite(configuredFirstTimeout) && configuredFirstTimeout > 0
-        ? configuredFirstTimeout : 30000)
+    const firstContentTimeoutMs = Number.isFinite(configuredFirstTimeout) && configuredFirstTimeout > 0
+      ? configuredFirstTimeout : 30000
 
     if (model.apiEndpoint) {
       request.url = model.apiEndpoint
     }
 
-    // First-content and total generation deadlines have different lifetimes.
-    // A first token must clear the short timer, otherwise healthy long answers get cut off.
+    // Streaming has no total generation deadline. The provider stream remains
+    // bounded by first-content, post-content idle and caller cancellation.
     const abort = new AbortController()
     const onAbort = () => abort.abort()
     signal?.throwIfAborted()
@@ -1316,7 +1314,7 @@ ${context}`)
         method: request.method,
         headers: request.headers,
         body: request.body ? JSON.stringify(request.body) : undefined,
-        timeout: totalTimeoutMs,
+        timeout: null,
         signal: abort.signal,
         streamResponse: true,
       })
@@ -1385,8 +1383,7 @@ ${context}`)
       if (!streamDone) throw new Error('Provider stream ended unexpectedly')
     } catch (error) {
       const elapsedMs = Date.now() - requestStartedAt
-      const reason = signal?.aborted ? 'cancelled'
-        : failureKind === 'stream_interrupted' && elapsedMs >= totalTimeoutMs ? 'total_timeout' : failureKind
+      const reason = signal?.aborted ? 'cancelled' : failureKind
       this.logger.warn(JSON.stringify({ event: 'coach_provider_stream_failed', requestId, provider: model.provider, modelCode: model.modelCode, reason, elapsedMs }))
       throw error
     } finally {

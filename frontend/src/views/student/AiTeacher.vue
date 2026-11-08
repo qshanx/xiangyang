@@ -431,7 +431,7 @@
                 <span class="source-open">查看原文 →</span>
               </button>
             </div>
-            <p v-if="msg.role === 'assistant' && msg.contentType?.startsWith('process_')" class="process-status" role="status">{{ msg.agentRetry ? '你的回答已保存，教练回复尚未完成。' : !msg.id ? '回答未完成，请刷新查看保存结果；可重新提问重试。' : msg.contentType === 'process_stopped' ? '已停止 · 已保存现有内容' : msg.contentType === 'process_failed' ? '回答失败 · 已保存现有内容，请重新提问重试' : '回答未完成 · 已保存现有内容，可重新提问' }} <el-button v-if="msg.agentRetry && msg === messages.at(-1)" class="agent-resume" :disabled="isLoading || sessionHistoryState !== 'ready'" @click="retryAgentAnswer(msg)">继续上次回复</el-button></p>
+            <p v-if="msg.role === 'assistant' && msg.contentType?.startsWith('process_')" class="process-status" role="status">{{ msg.agentRetry ? '你的回答已保存，教练回复尚未完成。' : !msg.id ? (msg.contentType === 'process_stopped' ? '已停止 · 已保存现有内容，请刷新查看' : '回答未完成，请刷新查看保存结果；可重新提问重试。') : msg.contentType === 'process_stopped' ? '已停止 · 已保存现有内容' : msg.contentType === 'process_failed' ? '回答失败 · 已保存现有内容，请重新提问重试' : '回答未完成 · 已保存现有内容，可重新提问' }} <el-button v-if="msg.agentRetry && msg === messages.at(-1)" class="agent-resume" :disabled="isLoading || sessionHistoryState !== 'ready'" @click="retryAgentAnswer(msg)">继续上次回复</el-button></p>
             <div v-if="msg.role === 'assistant' && !msg.streaming && !msg.contentType?.startsWith('process_')" class="answer-actions">
             <button v-if="!hasLearningRoundContext" class="quote-reply-button" type="button" :disabled="isLoading || coachSession.olderHistoryState.value === 'loading'" title="选中回答里的文字，再点此处追问" @mousedown.prevent @click="quoteReply(i)">{{replySelection?.index === i ? '解释选中内容' : '引用追问'}}</button>
             <div v-if="msg.answerRef" class="answer-feedback" aria-label="回答反馈">
@@ -2561,7 +2561,6 @@ async function sendMessage(edited?: { content: string; attachments: any[]; agent
   try {
     const msg = await sendChatTurn({
       requestId: traceId,
-      ...(!learningMode ? { timeoutMs: 105000 } : {}),
       signal: operation.signal,
       stream: async ({ headers, signal }) => {
         const response = await fetch(`${import.meta.env.VITE_API_BASE_URL || '/api'}/student/chat-sessions/${sendingSessionId}/messages/stream`, {
@@ -2622,13 +2621,14 @@ async function sendMessage(edited?: { content: string; attachments: any[]; agent
   } catch (error) {
     latencyOutcome = error instanceof ChatTurnTimeoutError ? 'timeout' : operation.signal.aborted ? 'cancelled' : 'failed'
     if (!isActiveOperation()) return
-    if (learningMode) {
+    const stopped = operation.signal.aborted || error instanceof ChatTurnTimeoutError
+    if (learningMode && !stopped) {
       const errorData = (error as any)?.response?.data
       assistantMessage.content = errorData?.errorCode === 'KB_CONTEXT_MISMATCH'
         ? errorData.message : '抱歉，暂时无法回复，请稍后再试。'
     } else {
       assistantMessage.content = receivedText ? fullContent : savedContent
-      assistantMessage.contentType = operation.signal.aborted ? 'process_stopped' : 'process_failed'
+      assistantMessage.contentType = stopped ? 'process_stopped' : 'process_failed'
       if (edited?.agentSubmission) {
         if (sendingMessages.some(message => decodeCoachAgentUi(message.agentUi)?.presentations.some(card => card.submissions.some(receipt => receipt.requestId === edited.agentSubmission!.requestId)))) assistantMessage.agentRetry = edited.agentSubmission
         try { await syncAgentHistory() } catch { /* Keep the original request and draft until an authoritative read succeeds. */ }

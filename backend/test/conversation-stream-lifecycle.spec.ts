@@ -33,6 +33,20 @@ test('首段已输出后，回答可以超过首段等待时限继续输出；�
   } finally { await f.close(); if (previous === undefined) delete process.env.DIRECT_STREAM_FIRST_CONTENT_TIMEOUT_MS; else process.env.DIRECT_STREAM_FIRST_CONTENT_TIMEOUT_MS = previous }
 })
 
+test('配置的流式总期限不再截断健康长回答', { timeout: 5000 }, async () => {
+  const f = await fixture(res => {
+    res.write(textFrame('开始输出'))
+    const timer = setTimeout(() => res.end(textFrame('继续输出') + 'data: [DONE]\n\n'), 2200)
+    res.on('close', () => clearTimeout(timer))
+  })
+  try {
+    const { stream } = await f.service.answerWithModelStream('怎么算', [], 7, { rawConversation: true })
+    const received: string[] = []
+    for await (const text of stream) received.push(text)
+    assert.deepEqual(received, ['开始输出', '继续输出'])
+  } finally { await f.close() }
+})
+
 for (const gateway of [false, true]) {
   test(`${gateway ? '网关' : '直连'}停止信号关闭实际 HTTP 上游连接`, { timeout: 5000 }, async () => {
     let closeConnection!: () => void
