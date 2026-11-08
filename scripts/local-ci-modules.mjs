@@ -6,11 +6,11 @@ import { pathToFileURL } from 'node:url'
 // Explicit source ownership follows the current imports and page routes. Shared
 // HTTP/auth/rendering modules and new sources keep the broader existing gate.
 const frontendSuites = JSON.parse(readFileSync(new URL('./local-ci-frontend-suites.json', import.meta.url), 'utf8'))
-export const moduleComponents = ['backend-textbook', 'backend-student-learning', 'frontend-student-learning', ...Object.keys(frontendSuites.components)]
+export const moduleComponents = ['backend-textbook', 'backend-student-learning', 'backend-learning-report', 'frontend-student-learning', ...Object.keys(frontendSuites.components)]
 export const componentParents = {
   'frontend-browser-files': ['frontend'],
   'coach-prompts': ['backend'], 'read-aloud': ['backend'],
-  'backend-textbook': ['backend'], 'backend-student-learning': ['backend'],
+  'backend-textbook': ['backend'], 'backend-student-learning': ['backend'], 'backend-learning-report': ['backend'],
   'frontend-student-learning': ['frontend'],
   ...Object.fromEntries(Object.keys(frontendSuites.components).map(component => [component, ['frontend-student-learning', 'frontend']])),
 }
@@ -106,6 +106,7 @@ const textbookScripts = new Set([
   'backend/scripts/textbook-outline-audit.js'
 ])
 export function moduleComponent(file) {
+  if (/^backend\/src\/learning-core\/learning-report\/implementation\/(?:report-lifecycle|report-generator|report-content|report-layout|report-prompts|report-candidate|report-worker)\.ts$/.test(file) || /^backend\/test\/(?:learning-report|student-report-tool|report-candidate|parent-learning-report)[^/]*\.spec\.ts$/.test(file)) return 'backend-learning-report'
   const focused = focusedFrontendComponent(file)
   if (focused) return focused
   // This cross-cutting browser suite is already part of the learning module gate.
@@ -127,6 +128,7 @@ export function moduleTests(component, root = process.cwd()) {
     if (!shared.length) throw Error('模块缺少共享测试，拒绝空检查')
     return tests
   }
+  if (component === 'backend-learning-report') return ['test/student-report-tool.spec.ts', 'test/learning-report-generator.spec.ts']
   if (component === 'backend-textbook') {
     const tests = readdirSync(resolve(root, 'backend/test')).filter(name => name.endsWith('.spec.ts') && textbookTest.test(name)).sort().map(name => `test/${name}`)
     if (!tests.length) throw Error('模块缺少测试，拒绝空检查')

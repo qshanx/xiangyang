@@ -287,3 +287,13 @@ test('focused browser-file receipts never cover the whole frontend module', () =
   assert.equal(componentCovers('frontend-student-learning', 'frontend-browser-files'), false)
   assert.deepEqual(normalizeComponents(['frontend-browser-files', 'frontend-student-learning']), ['frontend-browser-files', 'frontend-student-learning'])
 })
+
+test('learning report changes use the report component, not the full backend suite', () => {
+  assert.equal(classify(['backend/src/learning-core/learning-report/implementation/report-lifecycle.ts']), 'backend-learning-report')
+  assert.equal(classify(['backend/test/learning-report-generator.spec.ts']), 'backend-learning-report')
+  assert.equal(componentCovers('backend', 'backend-learning-report'), true)
+  assert.equal(componentCovers('backend-learning-report', 'backend-student-learning'), false)
+  assert.deepEqual(moduleTests('backend-learning-report'), ['test/student-report-tool.spec.ts', 'test/learning-report-generator.spec.ts'])
+  assert.equal(classify(['backend/prisma/schema.prisma']), 'backend')
+  assert.equal(classify(['backend/src/learning-core/learning-report/adapters/private-report-files.ts']), 'backend')
+})

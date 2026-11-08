@@ -37,12 +37,12 @@ if [[ "${1:-}" == --check-browser-file && "$#" == 2 ]]; then
   browser_file="$2"
   diagnostic=true
 elif [[ "${1:-}" == --check && "$#" == 2 ]]; then
-  case "$2" in docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card|browser-postgres|coach-agent|pr-entry|ci-queue|release-cache|release-flow|desktop-smoke|tree-reuse|learning-report) diagnostic=true ;;
+  case "$2" in docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|backend-learning-report|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card|browser-postgres|coach-agent|pr-entry|ci-queue|release-cache|release-flow|desktop-smoke|tree-reuse|learning-report) diagnostic=true ;;
     *) echo '未知诊断范围。' >&2; exit 2 ;;
   esac
 elif [[ "$#" == 4 && "${1:-}" == --partial && "$3" == --reason && -n "${4//[[:space:]]/}" ]]; then
   # Standing authorization for ordinary changes; scope and reason are recorded.
-  [[ "$2" =~ ^(config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card)(,(config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card))*$ ]] || { echo '无效的部分 CI 组件列表。' >&2; exit 2; }
+  [[ "$2" =~ ^(config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|backend-learning-report|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card)(,(config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|backend-learning-report|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card))*$ ]] || { echo '无效的部分 CI 组件列表。' >&2; exit 2; }
 elif [[ "$#" == 3 && "${1:-}" == --full && "$2" == --reason && -n "${3//[[:space:]]/}" ]]; then
   : # Explicit, recorded exception to automatic component selection.
 elif [[ "$build_only" == false && "$#" != 0 && !( "$#" == 1 && "$1" == --plan ) ]]; then
@@ -216,6 +216,14 @@ configuration_checks() {
 }
 module_checks() {
   local component="$1" owner="${1%%-*}" selection
+  if [[ "$component" == backend-learning-report ]]; then
+    install_package backend
+    step prisma npm --prefix backend run prisma:generate || return 1
+    step report-unit bash -c 'cd backend && node --test --require ts-node/register test/student-report-tool.spec.ts test/learning-report-generator.spec.ts' || true
+    step report-postgres bash backend/scripts/test-learning-report-postgres.sh || true
+    step backend-build node scripts/local-ci-build.mjs backend || true
+    return 0
+  fi
   if [[ "$owner" == frontend ]]; then
     if [[ "$frontend_modules_checked" == true ]]; then return 0; fi
     frontend_modules_checked=true
@@ -307,7 +315,7 @@ case "$LOCAL_CI_SCOPE" in
     step backend-build node scripts/local-ci-build.mjs backend || true
     ;;
   read-aloud) read_aloud_checks ;;
-  backend-textbook|backend-student-learning|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card) module_checks "$LOCAL_CI_SCOPE" ;;
+  backend-textbook|backend-student-learning|backend-learning-report|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card) module_checks "$LOCAL_CI_SCOPE" ;;
   backend) backend_checks ;;
   browser-postgres)
     install_package backend
@@ -357,7 +365,7 @@ case "$LOCAL_CI_SCOPE" in
           step backend-build node scripts/local-ci-build.mjs backend || true
           ;;
         read-aloud) read_aloud_checks ;;
-        backend-textbook|backend-student-learning|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card) module_checks "$component" ;;
+        backend-textbook|backend-student-learning|backend-learning-report|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card) module_checks "$component" ;;
   backend) backend_checks ;;
         ocr) install_package ocr-service; step ocr npm --prefix ocr-service test || true ;;
         gateway) step gateway npm --prefix prototypes/ai-gateway-prototype test || true ;;

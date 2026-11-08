@@ -173,6 +173,8 @@ PR #900 评审修复：手工 `--partial` 必须覆盖自动规划的必需组�
 
 `WrongQuestionCoach.css` 只由同名页面的 scoped style 引用，与该页面选择 `frontend-wrong-coach`，保留该组的语音、输入和草稿保护。共享主题及未登记 CSS 仍选择整个 frontend；不按扩展名或相似文件名自动缩小。
 
+学习报告的已登记生成、生命周期实现与测试使用 `backend-learning-report`，运行报告单测、隔离 PostgreSQL 专项与后端构建；认证、公共接口、数据库 schema 和其他共享改动仍按实际范围扩大检查。
+
 教材后端新增 `backend-textbook`，已登记的专属目录、正文与导入改动自动选择教材回归，保留隔离数据库和后端构建。公共 RAG、通用版本服务、schema、认证和依赖仍扩大范围；教材前端暂按 frontend。自动暂停状态保留，不新增真实模型 benchmark。
 
 ## 阶段复用与配置诊断衔接（关联 #1085）
