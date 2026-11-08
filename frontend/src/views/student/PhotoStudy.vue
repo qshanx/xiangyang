@@ -579,6 +579,7 @@ async function applyScope(page: string, rect: Rect, generation: number) {
   scopeBusy.value = true; scopeError.value = ''
   const batchId = batch.value.id
   try {
+    if (!await waitForViewSave()) return
     if (activeTranscribe.value || serverAgentRunning.value || pendingTranscribeRecovery.value) await cancelTranscribe()
     if (disposed || generation !== scopeGeneration || batch.value?.id !== batchId || !captureIdentityCurrent()) return
     if (activeTranscribe.value || serverAgentRunning.value || pendingTranscribeRecovery.value) throw new Error('当前识别尚未停止，请重试。')
@@ -589,8 +590,12 @@ async function applyScope(page: string, rect: Rect, generation: number) {
     if (disposed || generation !== scopeGeneration || batch.value?.id !== batchId || !captureIdentityCurrent()) return
     pageScopes[page] = rect; setBatch(next); pageId.value = page; error.value = ''
     // The new recognition may take time; users can adjust the selection again while it runs.
+    if (viewTimer) clearTimeout(viewTimer)
+    viewTimer = null
     scopeBusy.value = false
-    await finishCapture()
+    const capture = finishCapture()
+    if (viewPending.value) scheduleViewState()
+    await capture
   } catch (cause) { if (!disposed && generation === scopeGeneration && captureIdentityCurrent()) { scopeError.value = photoError(cause); scopeResetKey.value++ } }
   finally { if (generation === scopeGeneration) scopeBusy.value = false }
 }
@@ -977,7 +982,7 @@ function scheduleViewState() {
   if (!viewSavePromise && !busy.value && sameViewState(currentViewState(), batch.value.viewState)) { viewPending.value = false; if (viewTimer) clearTimeout(viewTimer); viewTimer = null; return }
   viewPending.value = true
   if (viewTimer) clearTimeout(viewTimer)
-  viewTimer = setTimeout(() => { viewTimer = null; if (busy.value || pendingTranscribeRecovery.value || hasLocalChanges()) scheduleViewState(); else void persistViewState() }, 700)
+  viewTimer = setTimeout(() => { viewTimer = null; if (busy.value || scopeBusy.value || pendingTranscribeRecovery.value || hasLocalChanges()) scheduleViewState(); else void persistViewState() }, 700)
 }
 function selectPage(id: string) { if (cardDirty.value && currentCandidate.value?.source && id !== pageId.value) return; pageId.value = id; if (!currentCandidate.value || !photoCandidateOnPage(currentCandidate.value, id)) candidateId.value = batch.value?.candidates.find(item => photoCandidateOnPage(item, id))?.id || null; scheduleViewState() }
 function openCaptureInput() { if (busy.value) return; if (mobile.value) { stage.value = 'capture'; cameraVisible.value = true } else fileInput.value?.click() }
@@ -1011,7 +1016,7 @@ async function waitForViewSave() {
 }
 async function persistViewState() {
   if (viewSavePromise) await viewSavePromise
-  if (disposed || !captureIdentityCurrent() || !batch.value || !viewPending.value || busy.value || pendingTranscribeRecovery.value || hasLocalChanges()) return
+  if (disposed || !captureIdentityCurrent() || !batch.value || !viewPending.value || busy.value || scopeBusy.value || pendingTranscribeRecovery.value || hasLocalChanges()) return
   if (viewTimer) { clearTimeout(viewTimer); viewTimer = null }
   const viewState = currentViewState()
   if (sameViewState(viewState, batch.value.viewState)) { viewPending.value = false; return }
