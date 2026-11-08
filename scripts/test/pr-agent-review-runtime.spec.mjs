@@ -288,7 +288,7 @@ writeFileSync(process.argv[process.argv.indexOf('--output-last-message')+1],JSON
     writeFileSync(join(root, 'docs/specs/task.md'), readFileSync(join(root, 'docs/specs/task.md'), 'utf8') + 'Correction: verify the public response.\n')
     git('add', 'docs/specs/task.md'); git('commit', '-m', 'fix the reviewed boundary')
     writeFileSync(commentsFile, JSON.stringify([[...comments[0], { id: 102, body: 'new confirmed requirement' }, { id: 103, body: 'actual correction evidence' }]]))
-    process.env.PR_REVIEW_FOLLOWUP = parentDirectory
+    delete process.env.PR_REVIEW_FOLLOWUP // latest matching prior failure is selected automatically
     process.env.REVIEW_FIXTURE_MODE = 'missing-resolution'
     await assert.rejects(review(root, body), /未逐项复核原审查问题/)
     const incompleteDirectory = join(reviewRoot, readdirSync(reviewRoot).filter(name => existsSync(join(reviewRoot, name, 'receipt.json')))
@@ -308,6 +308,10 @@ writeFileSync(process.argv[process.argv.indexOf('--output-last-message')+1],JSON
     assert.deepEqual(followUp.requirementsDelta.issues[0].comments, [{ id: 103, before: null, after: { id: 103, body: 'actual correction evidence' } }])
     assert.equal(await review(root, body), followUpReceipt)
     assert.equal(calls(), beforeFollowUp + 2, 'a matching incremental result must be reused')
+    delete process.env.PR_REVIEW_FOLLOWUP
+    assert.doesNotThrow(() => verify(root, body, followUpReceipt), 'automatic baseline must preserve the exact follow-up identity')
+    assert.equal(await review(root, body), followUpReceipt, 'automatic follow-up must reuse the same-head receipt')
+    process.env.PR_REVIEW_FOLLOWUP = parentDirectory
     const baselineSpec = readFileSync(join(parentDirectory, 'spec.json'), 'utf8')
     writeFileSync(join(parentDirectory, 'spec.json'), '{}')
     await assert.rejects(review(root, body), /增量复核基线/)

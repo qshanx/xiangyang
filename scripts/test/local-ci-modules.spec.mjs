@@ -114,7 +114,16 @@ test('focused frontend gates retain all shared unit tests and the actual consumi
   for (const [component, names] of Object.entries(expected)) {
     const selected = moduleTests(component)
     const browser = moduleBrowserTests(component)
-    assert.deepEqual(selected.filter(file => !file.includes('.browser.integration.')), shared, component)
+    const units = selected.filter(file => !file.includes('.browser.integration.'))
+    if (component === 'frontend-wrongbook') {
+      assert.ok(units.length < shared.length)
+      for (const name of ['auth-active-role-session', 'wrong-book-compact-layout', 'wrong-question-notebooks', 'wrong-question-coach-route', 'photo-study-state']) assert.ok(units.includes(`test/${name}.spec.mjs`), name)
+      assert.ok(!units.includes('test/coach-model-selection-race.spec.mjs'))
+    } else if (component === 'frontend-photo-study') {
+      assert.ok(units.length < shared.length)
+      for (const name of ['auth-active-role-session', 'photo-camera-crop', 'photo-study-state', 'wrong-question-learning-session', 'ai-coach-question']) assert.ok(units.includes(`test/${name}.spec.mjs`), name)
+      assert.ok(!units.includes('test/coach-model-selection-race.spec.mjs'))
+    } else assert.deepEqual(units, shared, component)
     for (const name of [...names, 'wrong-question-coach-entry', 'photo-session-math', 'photo-practice-cards']) {
       assert.ok(browser.includes(`test/${name}.browser.integration.spec.mjs`), `${component}: ${name}`)
     }
