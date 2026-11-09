@@ -25,10 +25,7 @@ export class PrismaLearnerDashboardSource implements LearnerDashboardSource {
           where: { userId: learnerId, recordDate: { gte: new Date(periodStart), lt: new Date(periodEnd) } },
           _sum: { durationMinutes: true },
         }),
-        this.prisma.studyRecord.findMany({
-          where: { userId: learnerId, activityType: 'practice' },
-          select: { result: true },
-        }),
+        this.readPracticeSummary(learnerId),
         this.prisma.studyRecord.findMany({
           where: { userId: learnerId, activityType: 'lesson_complete' },
           select: { contentId: true, recordDate: true },
@@ -42,15 +39,8 @@ export class PrismaLearnerDashboardSource implements LearnerDashboardSource {
       ])
       if (!user) throw new LearningCoreError('not_found', '学习者不存在')
 
-      let totalCorrect = 0
-      let totalQuestions = 0
-      for (const record of practiceRecords) {
-        const result = record.result as any
-        if (result && Number.isFinite(result.correct) && Number.isFinite(result.total)) {
-          totalCorrect += result.correct
-          totalQuestions += result.total
-        }
-      }
+      const totalCorrect = practiceRecords.correct
+      const totalQuestions = practiceRecords.total
       const accuracy = totalQuestions > 0 ? Math.round(totalCorrect / totalQuestions * 100) : 0
       const weakKnowledge = await this.readWeakKnowledge(unresolvedRows)
       const recentCourses = await this.readRecentCourses(learnerId, lessonRecords)
@@ -183,19 +173,47 @@ export class PrismaLearnerDashboardSource implements LearnerDashboardSource {
     })
   }
 
-  private async readStreakDays(learnerId: number, occurredAt: Date) {
-    let streakDays = 0
-    const cursor = new Date(occurredAt)
-    while (true) {
-      const dayStart = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate())
-      const dayEnd = new Date(dayStart.getTime() + 86400000)
-      const count = await this.prisma.studyRecord.count({
-        where: { userId: learnerId, recordDate: { gte: dayStart, lt: dayEnd } },
-      })
-      if (count === 0) return streakDays
-      streakDays += 1
-      cursor.setDate(cursor.getDate() - 1)
+  private async readPracticeSummary(learnerId: number) {
+    const rows = await this.prisma.$queryRaw<Array<{ correct: unknown; total: unknown }>>`
+      SELECT
+        COALESCE(SUM(CASE
+          WHEN jsonb_typeof(result -> 'correct') = 'number'
+           AND jsonb_typeof(result -> 'total') = 'number'
+          THEN (result ->> 'correct')::numeric ELSE 0 END), 0) AS correct,
+        COALESCE(SUM(CASE
+          WHEN jsonb_typeof(result -> 'correct') = 'number'
+           AND jsonb_typeof(result -> 'total') = 'number'
+          THEN (result ->> 'total')::numeric ELSE 0 END), 0) AS total
+      FROM study_records
+      WHERE user_id = ${learnerId} AND activity_type = 'practice'
+    `
+    const correct = Number(rows[0]?.correct ?? 0)
+    const total = Number(rows[0]?.total ?? 0)
+    if (!Number.isFinite(correct) || !Number.isFinite(total)) {
+      throw new LearningCoreError('dependency_unavailable', '学生学习看板暂时不可用')
     }
+    return { correct, total }
+  }
+
+  private async readStreakDays(learnerId: number, occurredAt: Date) {
+    const todayStart = new Date(occurredAt.getFullYear(), occurredAt.getMonth(), occurredAt.getDate())
+    const windowStart = new Date(todayStart)
+    windowStart.setDate(windowStart.getDate() - 366)
+    const rows = await this.prisma.studyRecord.groupBy({
+      by: ['recordDate'],
+      where: { userId: learnerId, recordDate: { gte: windowStart, lt: new Date(todayStart.getTime() + 86400000) } },
+    }) as Array<{ recordDate: Date }>
+    const activeDays = new Set(rows.map(row => {
+      const date = new Date(row.recordDate)
+      return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())
+    }))
+    let streakDays = 0
+    const cursor = new Date(todayStart)
+    while (activeDays.has(Date.UTC(cursor.getFullYear(), cursor.getMonth(), cursor.getDate()))) {
+      streakDays += 1
+      cursor.setUTCDate(cursor.getUTCDate() - 1)
+    }
+    return streakDays
   }
 
   private toId(ref: string) {
