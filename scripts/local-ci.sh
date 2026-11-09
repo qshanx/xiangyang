@@ -24,6 +24,15 @@ verify_proof() {
     LOCAL_CI_SCOPE=config LOCAL_CI_COMPONENTS=config node scripts/local-ci-serial.mjs bash scripts/local-ci.sh --verify
   fi
 }
+if [[ "${1:-}" == --restore-proof && "$#" == 1 ]]; then
+  clean || { echo '工作区有未提交改动，不能恢复证明。' >&2; exit 1; }
+  if [[ "${LOCAL_CI_SERIALIZED:-}" != "$PPID" ]]; then
+    if [[ "$desktop_only" == true ]]; then LOCAL_CI_SCOPE=config LOCAL_CI_COMPONENTS=config exec node scripts/local-ci-serial.mjs bash scripts/local-ci.sh --desktop-only --restore-proof; fi
+    LOCAL_CI_SCOPE=config LOCAL_CI_COMPONENTS=config exec node scripts/local-ci-serial.mjs bash scripts/local-ci.sh --restore-proof
+  fi
+  node scripts/local-ci-coverage.mjs restore
+  exit
+fi
 if [[ "${1:-}" == --verify ]]; then
   clean || { echo 'CI 证明无效：请先提交或整理工作区改动。' >&2; exit 1; }
   [[ -f "$state/success" && "$(cat "$state/success")" == "$sha $(node --version)" ]] || { echo '该提交没有本地 CI 通过记录，请运行 bash scripts/local-ci.sh。' >&2; exit 1; }
@@ -54,10 +63,18 @@ elif [[ "$#" == 4 && "${1:-}" == --partial && "$3" == --reason && -n "${4//[[:sp
 elif [[ "$#" == 3 && "${1:-}" == --full && "$2" == --reason && -n "${3//[[:space:]]/}" ]]; then
   : # Explicit, recorded exception to automatic component selection.
 elif [[ "$build_only" == false && "$#" != 0 && !( "$#" == 1 && "$1" == --plan ) ]]; then
-  echo '用法: bash scripts/local-ci.sh [--build backend|frontend|--verify|--plan|--full --reason 原因|--partial 组件列表 --reason 授权原因|--check 组件]；业务细组见 node scripts/local-ci-modules.mjs --components' >&2
+  echo '用法: bash scripts/local-ci.sh [--build backend|frontend|--verify|--restore-proof|--plan|--full --reason 原因|--partial 组件列表 --reason 授权原因|--check 组件]；业务细组见 node scripts/local-ci-modules.mjs --components' >&2
   exit 2
 fi
 # A verified clean commit needs no second test run. --full explicitly forces a rerun.
+# Recover only an existing same-SHA shared proof; failed validation falls back to CI.
+if [[ "$#" == 0 && "${LOCAL_CI_SERIALIZED:-}" != "$PPID" ]] && clean && [[ ! -f "$state/success" && -f "$(git rev-parse --git-common-dir)/local-ci-proofs/$sha.json" ]]; then
+  if [[ "$desktop_only" == true ]]; then restore_args=(--desktop-only --restore-proof); else restore_args=(--restore-proof); fi
+  if bash scripts/local-ci.sh "${restore_args[@]}" >/dev/null 2>&1; then
+    echo "恢复当前提交的 CI 通过记录：${sha}（原始日志以原工作区为准）"
+    exit 0
+  fi
+fi
 if [[ "$#" == 0 ]] && clean && [[ -f "$state/success" && "$(cat "$state/success")" == "$sha $(node --version)" ]] && verify_proof; then
   echo "复用当前提交的 CI 通过记录：$sha"
   exit 0

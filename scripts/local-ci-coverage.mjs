@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { changes } from './local-ci-plan.mjs'
 import { componentCovers, normalizeComponents } from './local-ci-modules.mjs'
@@ -51,6 +51,29 @@ try {
         browserFiles: plan.browserFiles, reuseContext: !plan.desktopOnly && /^[a-f0-9]{64}$/.test(process.env.LOCAL_CI_TREE_REUSE_CONTEXT || '') ? process.env.LOCAL_CI_TREE_REUSE_CONTEXT : undefined }))
       break
     }
+    case 'restore': {
+      if (git('status', '--porcelain', '--untracked-files=normal')) throw Error('只能在干净工作区恢复证明。')
+      if (revokedComponents() !== null) throw Error('共享 CI 证明已撤销，不能恢复。')
+      const proof = verifyCurrentProof()
+      if (desktopProofMode(proof.scope, proof.checks) !== (desktopModeDeclared() ? 'desktop-only' : 'standard')) throw Error('CI 证明与请求的桌面模式不一致。')
+      if (!Array.isArray(proof.components) || !proof.components.length || (proof.components.includes('frontend-browser-files') && (!(proof.checks || []).includes('frontend-browser-files') || !Array.isArray(proof.browserFiles) || !proof.browserFiles.length))) throw Error('缺少单文件覆盖明细，不能恢复。')
+      if (proof.scope !== 'full') {
+        if (!proof.base || proof.components.includes('full')) throw Error('部分证明缺少有效基线。')
+        const required = changes(proof.base, 'restore')
+        const groups = (proof.checks || []).filter(check => check.startsWith('config-group:'))
+        if (required.blocked || !covers(proof.components, required.components)
+          || groups.length > 1 || groups.length === 1 && groups[0] !== `config-group:${required.configGroup}`
+          || (proof.checks || []).includes('release-flow') && !required.releaseFlow
+          || proof.components.includes('frontend-browser-files') && JSON.stringify(proof.browserFiles) !== JSON.stringify(required.browserFiles)) throw Error('共享证明不能覆盖当前变更。')
+      } else if (JSON.stringify(proof.components) !== '["full"]') throw Error('完整证明范围无效。')
+      const coverage = { sha:proof.sha, tree:proof.tree, node:process.version, scope:proof.scope, components:proof.components, base:proof.base, environment:proof.environment, checks:proof.checks, browserFiles:proof.browserFiles, reuseContext:proof.reuseContext, reusedFrom:proof.reusedFrom }
+      mkdirSync(dirname(file), { recursive:true })
+      writeFileSync(file, JSON.stringify(coverage))
+      writeFileSync('.runtime/local-ci/scope', proof.scope + '\n')
+      writeFileSync('.runtime/local-ci/success', `${proof.sha} ${process.version}\n`)
+      console.log(`恢复已有 CI 证明：${proof.sha}；原始阶段日志仍保留在原工作区（如存在）。`)
+      break
+    }
     case 'verify': {
       if (revokedComponents() !== null) throw Error('共享 CI 证明已撤销，请重新运行本地 CI。')
       const shared = verifyCurrentProof()
@@ -71,7 +94,7 @@ try {
       if (required.browserFiles?.length && proof.components.includes('frontend-browser-files') && JSON.stringify(proof.browserFiles) !== JSON.stringify(required.browserFiles)) throw Error('单文件 CI 证明与实际变更文件不一致。')
       break
     }
-    default: throw Error('Use select, record or verify')
+    default: throw Error('Use select, record, restore or verify')
   }
 } catch (error) {
   console.error(error.message)
