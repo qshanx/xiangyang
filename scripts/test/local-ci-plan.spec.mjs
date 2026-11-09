@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { classify, isCritical, isReadAloudVersionOnly, isDiagramPromptOnly, photoIntegrationComponent, reviewedVocabulary650Partial, textbookIngestionPartial, isReleaseFlow, focusedBrowserChanges, isReleaseTimingOnly, isReviewedBackupOptimization, previewEnvironmentOnly, focusedConfigGroup } from '../local-ci-plan.mjs'
+import { classify, isCritical, isReadAloudVersionOnly, isDiagramPromptOnly, photoIntegrationComponent, reviewedVocabulary650Partial, textbookIngestionPartial, isReleaseFlow, focusedBrowserChanges, isReleaseTimingOnly, isReviewedBackupOptimization, previewEnvironmentOnly, focusedConfigGroup, postgresSignalCleanupOnly } from '../local-ci-plan.mjs'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -781,4 +781,17 @@ test('configuration groups only narrow exact related existing files', () => {
   assert.equal(focusedConfigGroup(['scripts/pr-agent-review.mjs', 'scripts/textbook-upload.mjs'], exists), null)
   assert.equal(focusedConfigGroup(['scripts/pr-agent-review.mjs', 'scripts/local-ci.sh'], exists), null)
   assert.equal(focusedConfigGroup(['scripts/pr-agent-review.mjs'], () => false), null)
+})
+
+test("test-center postgres runner selects backend instead of unknown scope", () => {
+  assert.equal(classify(["backend/scripts/test-test-center-postgres.sh"]), "backend")
+})
+
+test('only the exact PostgreSQL cancellation cleanup addition narrows runner scope', () => {
+  const before = "trap cleanup EXIT\nrun-test\n"
+  const after = before.replace('trap cleanup EXIT\n', "trap cleanup EXIT\n# CI cancellation must enter EXIT cleanup before the supervisor escalates.\ntrap 'exit 143' TERM\ntrap 'exit 130' INT\n")
+  assert.equal(postgresSignalCleanupOnly(before, after), true)
+  assert.equal(postgresSignalCleanupOnly(before, after + 'changed test\n'), false)
+  assert.equal(postgresSignalCleanupOnly(before, before), false)
+  assert.equal(postgresSignalCleanupOnly(before + before, after + after), false)
 })

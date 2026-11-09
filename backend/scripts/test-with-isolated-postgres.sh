@@ -17,6 +17,9 @@ cleanup() {
   rm -rf -- "$regression_root"
 }
 trap cleanup EXIT
+# CI cancellation must enter EXIT cleanup before the supervisor escalates.
+trap 'exit 143' TERM
+trap 'exit 130' INT
 regression_port=$(node -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
 regression_url="postgresql://codex@127.0.0.1:$regression_port/xiangyang_regression"
 "$pg_bin/initdb" -D "$regression_root/data" -U codex --auth-local=trust --auth-host=trust >/dev/null

@@ -8,6 +8,9 @@ cleanup() {
   rm -rf -- "$test_root"
 }
 trap cleanup EXIT
+# CI cancellation must enter EXIT cleanup before the supervisor escalates.
+trap 'exit 143' TERM
+trap 'exit 130' INT
 port=$(node -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
 export PHOTO_STUDY_TEST_DATABASE_URL="postgresql://codex@127.0.0.1:$port/photo_study_test"
 export DATABASE_URL="$PHOTO_STUDY_TEST_DATABASE_URL"

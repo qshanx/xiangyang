@@ -253,3 +253,22 @@ test('same-tree merge waits for the source commit lock before checking or record
     await Promise.all(runs.map(run=>run.done)); rmSync(source,{recursive:true,force:true}); rmSync(root,{recursive:true,force:true})
   }
 })
+
+test('cancellation gives the owned isolated postgres runner time to stop its cluster', {timeout:10000}, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'ci-postgres-cancel-'))
+  try {
+    const bin = join(root, 'bin'), ready = join(root, 'createdb-ready'), stopped = join(root, 'stopped')
+    mkdirSync(bin)
+    writeFileSync(join(bin, 'initdb'), '#!/bin/sh\nmkdir -p "$2"\n', {mode:0o755})
+    writeFileSync(join(bin, 'pg_ctl'), '#!/bin/sh\ncase "$*" in *start*) touch "$2/postmaster.pid" ;; *stop*) sleep 3; echo stopped > "$CI_FAKE_STOPPED" ;; esac\n', {mode:0o755})
+    writeFileSync(join(bin, 'createdb'), '#!/bin/sh\necho ready > "$CI_FAKE_READY"\nsleep 30\n', {mode:0o755})
+    const script = fileURLToPath(new URL('../../backend/scripts/test-with-isolated-postgres.sh', import.meta.url))
+    const running = startCommand(root, 'bash', ['-c', 'bash "$1" --ci & wait', 'fixture', script], root, {PATH:`${bin}:${process.env.PATH}`,CI_FAKE_READY:ready,CI_FAKE_STOPPED:stopped})
+    await until(() => existsSync(ready))
+    await delay(2500) // Cancellation can arrive midway between timer ticks.
+    running.child.kill('SIGTERM')
+    const result = await running.done
+    assert.notEqual(result.code, 0, result.output)
+    assert.equal(existsSync(stopped), true, 'the owned temporary cluster is stopped on cancellation')
+  } finally { rmSync(root, {recursive:true,force:true}) }
+})

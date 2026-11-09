@@ -336,6 +336,7 @@ const issue1074VersionedPreviewEvidenceFiles = new Set([
 const backendTestRunners = new Set([
   'backend/scripts/test-with-isolated-postgres.sh',
   'backend/scripts/test-learning-report-postgres.sh',
+  'backend/scripts/test-test-center-postgres.sh',
   'backend/scripts/test-photo-study-postgres.sh',
   'backend/scripts/lib/textbook-rag-quality.js',
 ])
@@ -515,6 +516,13 @@ export function focusedConfigGroup(files, exists = existsSync) {
   if (!relevant.length || relevant.some(file => !exists(file))) return null
   return Object.entries(configGroupFiles).find(([, allowed]) => relevant.every(file => allowed.has(file)))?.[0] || null
 }
+// Only this exact signal-cleanup addition is a configuration change. Other
+// changes to these runners retain their existing backend or unknown scope.
+export function postgresSignalCleanupOnly(before, after) {
+  const old = 'trap cleanup EXIT\n'
+  const added = old + "# CI cancellation must enter EXIT cleanup before the supervisor escalates.\ntrap 'exit 143' TERM\ntrap 'exit 130' INT\n"
+  return before.split(old).length === 2 && before.replace(old, added) === after
+}
 export function changes(base, source) {
   // Compare complete trees (including dirty and untracked files), not just HEAD~1.
   // A tested worktree/rebased commit need not have the same history to be a baseline.
@@ -536,6 +544,13 @@ export function changes(base, source) {
     } catch { /* New/deleted/unreadable files cannot use the prompt exception. */ }
   }
   const integrationComponents = new Map()
+  for (const runner of ['backend/scripts/test-with-isolated-postgres.sh', 'backend/scripts/test-photo-study-postgres.sh', 'backend/scripts/test-test-center-postgres.sh', 'backend/scripts/test-learning-report-postgres.sh']) {
+    if (!files.includes(runner)) continue
+    try {
+      const before = execFileSync('git', ['show', `${base}:${runner}`], {encoding:'utf8',stdio:['ignore','pipe','pipe']})
+      if (postgresSignalCleanupOnly(before, readFileSync(runner, 'utf8'))) integrationComponents.set(runner, 'config')
+    } catch { /* Deleted or unrelated runner changes retain normal scope. */ }
+  }
   for (const file of files.filter(file => ['backend/src/student/student.module.ts', 'frontend/src/views/admin/Tokens.vue', 'backend/scripts/test-photo-study-postgres.sh'].includes(file))) {
     try {
       const before = execFileSync('git', ['show', `${base}:${file}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })

@@ -19,6 +19,7 @@ let ownsLock = false
 const heldLocks = []
 let lockedHead = null
 let stopping = false
+let forceTimer
 let childReaped = false
 let diagnosticHead = null
 let dirtyDiagnostic = false
@@ -45,6 +46,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => {
   stopping = true
   process.exitCode = signal === 'SIGINT' ? 130 : 143
   signalGroup('SIGTERM')
+  if (child?.pid && !forceTimer) forceTimer = setTimeout(() => signalGroup('SIGKILL'), 5000)
 })
 async function acquire(lock) {
   let lastNotice = 0
@@ -99,10 +101,10 @@ try {
       child.once('exit', (code, signal) => resolve(code ?? (signal === 'SIGINT' ? 130 : 143)))
     })
     // Cancel the whole process group, including npm, test workers and browsers.
-    const monitor = setInterval(() => { if (stopping) signalGroup('SIGKILL') }, 2000)
-    try { process.exitCode = await result } finally { clearInterval(monitor) }
-    signalGroup('SIGTERM')
-    for (let i = 0; i < 20 && alive(-child.pid); i++) await delay(100)
+    process.exitCode = await result
+    // Cancellation already signalled the group; do not kill cleanup it started.
+    if (!stopping) signalGroup('SIGTERM')
+    for (let i = 0; i < 50 && alive(-child.pid); i++) await delay(100)
     if (alive(-child.pid)) signalGroup('SIGKILL')
     for (let i = 0; i < 30 && alive(-child.pid); i++) await delay(100)
     if (alive(-child.pid)) {
@@ -110,8 +112,9 @@ try {
       throw Error(`CI 子进程未退出，保留锁 ${heldLocks.join(', ')}`)
     }
     childReaped = true
+    if (forceTimer) { clearTimeout(forceTimer); forceTimer = undefined }
     if (stopping && process.exitCode === 0) process.exitCode = 143
-    if (!process.exitCode && process.argv[3] === 'scripts/local-ci.sh' && !(process.argv.includes('--check') || process.argv.includes('--check-browser-file')) && !process.argv.includes('--build') && !verifyOnly) {
+    if (!process.exitCode && process.argv[3] === 'scripts/local-ci.sh' && !(process.argv.includes('--check') || process.argv.includes('--check-browser-file')) && !process.argv.includes('--build') && !process.argv.includes('--restore-proof') && !verifyOnly) {
       execFileSync(process.execPath, ['scripts/local-ci-proof.mjs', 'record'], { stdio: 'inherit' })
     }
   }
@@ -119,8 +122,9 @@ try {
   console.error(error.message)
   process.exitCode = 1
 } finally {
+  if (forceTimer) clearTimeout(forceTimer)
   try {
-    if (process.exitCode && child?.pid && process.argv[3] === 'scripts/local-ci.sh' && !process.argv.includes('--build')) {
+    if (process.exitCode && child?.pid && process.argv[3] === 'scripts/local-ci.sh' && !process.argv.includes('--build') && !process.argv.includes('--restore-proof')) {
       rmSync('.runtime/local-ci/success', { force: true })
       // A clean diagnostic failure/cancellation invalidates earlier HEAD proof.
       // Dirty experiments must not revoke another worktree's clean base commit.

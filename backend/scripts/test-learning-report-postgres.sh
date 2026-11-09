@@ -8,6 +8,9 @@ cleanup() {
   rm -rf -- "$report_root"
 }
 trap cleanup EXIT
+# CI cancellation must enter EXIT cleanup before the supervisor escalates.
+trap 'exit 143' TERM
+trap 'exit 130' INT
 report_port=$(node -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
 report_url="postgresql://codex@127.0.0.1:$report_port/learning_report_test"
 initdb -D "$report_root/data" -U codex --auth-local=trust --auth-host=trust >/dev/null
