@@ -597,6 +597,8 @@ V2 正常整页单题在同一次视觉请求完成页内定位与题面转录�
 
 `ProductAnalyticsModule` 是浏览行为与客户使用统计的唯一 Module。其 Interface 只有采集学生事件、读取总览、检索学生和读取单个学生明细四种意图；权限校验、上海日期窗口、业务记录投影、活跃时长估算及可重复读快照都留在实现中。浏览遥测不写入学习事实，用户明细不返回对话或错题正文。
 
+学生事件分三类：行为事件（浏览、查看、进入辅导）只有事件身份；活跃计时事件带 `usage_id` 与秒数；体验时延事件（`ai_answer` 仅教练对话 V2、`render_timing` 两模块四个页面入口）在 `details` 携带受限的扁平数值（入口、结局、耗时里程碑与回答字符数），服务端按模块-入口一致性白名单校验，不接收学生内容。体验事件只进总览的“学生端体验时延”聚合，不计入活跃、操作或激活口径；V1 流式回答与错题辅导的回答链路时延由既有 JourneyLatency 与服务端耗时通道（`wrongbook_client_*`）记录，不在本通道重复采集。
+
 ## 服务器教材数据维护入口（#1051）
 
 `scripts/textbook-upload.mjs` 拥有本机配置、SSH认证、文件哈希/缺失传输与脱敏回执；私有 `textbook-upload-server.cjs` 在书级 flock 下编排已部署 DocumentVersioningService，不形成第二套版本权威。仅新增未启用无课程绑定候选，或以精确当前版本维护同源候选；晋升和逐页兼容投影在原服务同一事务提交。包及关系契约由 `textbook-upload-contract.cjs` 核对，教师正文漂移拒绝覆盖。不存在 MCP服务、新Schema、HTTP入口、向量或人工审核旁路。详见 `docs/textbook-ingestion/textbook-upload-cli.md`。

@@ -10,6 +10,38 @@ export function trackProductEvent(module: 'ai_coach' | 'wrong_book', action: 'mo
   sendProductEvent({ module, action, ...(questionId ? { questionId } : {}) })
 }
 
+/** One student-perceived AI answer round for the V2 coach; V1 streaming reports through the journey-latency channel. */
+export function trackAiAnswer(entry: 'chat_v2', outcome: 'success' | 'failed' | 'cancelled', elapsedMs: number, extra?: { firstContentMs?: number; chars?: number }) {
+  const bounded = (value: number, max: number) => Math.min(max, Math.max(1, Math.round(value)))
+  sendProductEvent({ module: 'ai_coach', action: 'ai_answer', details: { entry, outcome, elapsedMs: bounded(elapsedMs, 600_000),
+    ...(Number.isFinite(extra?.firstContentMs) ? { firstContentMs: bounded(extra!.firstContentMs!, 600_000) } : {}),
+    ...(Number.isSafeInteger(extra?.chars) ? { chars: Math.min(100_000, Math.max(0, extra!.chars!)) } : {}) } })
+}
+
+export type RenderEntry = 'chat_v1' | 'chat_v2' | 'wrong_coach' | 'wrong_book'
+export type RenderMetric = 'view_ready' | 'history_rendered' | 'answer_rendered'
+
+/** Frontend rendering cost of one surface; `sinceLoad` (view_ready only) marks cold-entry distance from page load. */
+export function trackRenderTiming(entry: RenderEntry, metric: RenderMetric, elapsedMs: number, sinceLoad?: number) {
+  const module = entry === 'chat_v1' || entry === 'chat_v2' ? 'ai_coach' : 'wrong_book'
+  const bounded = (value: number, max: number) => Math.min(max, Math.max(1, Math.round(value)))
+  sendProductEvent({ module, action: 'render_timing', details: { entry, metric, elapsedMs: bounded(elapsedMs, 300_000),
+    ...(metric === 'view_ready' && Number.isFinite(sinceLoad) ? { sinceLoad: bounded(sinceLoad!, 3_600_000) } : {}) } })
+}
+
+/** Measures setup → first painted frame; call `viewReady()` after mount (optionally after `nextTick`). */
+export function beginViewRender(entry: RenderEntry) {
+  const startedAt = performance.now(), sinceLoad = Math.round(startedAt)
+  let reported = false
+  return {
+    viewReady() {
+      if (reported) return
+      reported = true
+      requestAnimationFrame(() => { trackRenderTiming(entry, 'view_ready', Math.max(0, Math.round(performance.now() - startedAt)), sinceLoad) })
+    },
+  }
+}
+
 function sendProductEvent(event: Record<string, unknown>) {
   const token = localStorage.getItem('xy-token') || localStorage.getItem('token')
   if (!token) return

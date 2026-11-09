@@ -94,7 +94,8 @@ test('同名数学学科聚合新旧题，个人数学本独立筛选，刷新�
     const writes = []
     const questions = [{ id: 101, notebookId: 1, title: '旧数学题' }, { id: 102, notebookId: null, title: '新收录数学题' }].map(q => ({ ...q, questionId: q.id, subject: '数学', resolved: false, wrongCount: 1, knowledgePoints: [] }))
     await withPage(width, async (r, path, reply) => {
-      if (r.method() !== 'GET') writes.push(path)
+      // Viewing the book legitimately records usage telemetry; only business writes matter here.
+      if (r.method() !== 'GET' && path !== '/api/product-analytics/events') writes.push(path)
       if (path === '/api/student/wrong-question-notebooks') { await reply([{ id: 1, name: '数学', count: 1 }]); return true }
       if (path === '/api/student/wrong-questions') { await reply(questions); return true }
       return false

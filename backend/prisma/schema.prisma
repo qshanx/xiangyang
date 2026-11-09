@@ -5650,6 +5650,8 @@ model ProductAnalyticsCollection {
 model ProductAnalyticsEvent {
   usageId String? @map("usage_id") @db.VarChar(100)
   activeSeconds Int @default(0) @map("active_seconds") @db.SmallInt
+  /// Client-measured experience payload for ai_answer / render_timing; operational numbers only, never learner content.
+  details Json?
   userId Int @map("user_id")
   eventId String @map("event_id") @db.VarChar(100)
   module String @db.VarChar(20)
