@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
-import { summarizeTestCenterFunnel, summarizeUsage, summarizeTiming, analyticsWindow, type ActivityDay } from '../src/product-analytics/product-analytics.metrics'
+import { summarizeExperience, summarizeTestCenterFunnel, summarizeUsage, summarizeTiming, analyticsWindow, type ActivityDay } from '../src/product-analytics/product-analytics.metrics'
 import { canViewAnalytics, ProductAnalyticsService } from '../src/product-analytics/product-analytics.service'
 
 const collected = new Date('2026-09-01T00:00:00+08:00')
@@ -109,4 +109,43 @@ test('test-center funnel deduplicates attempts, uses starts as the sample, and k
   assert.deepEqual(funnel.stages.map(stage => [stage.action, stage.attempts, stage.rate]), [['started', 2, 1], ['submitted', 1, .5], ['published', 1, .5]])
   assert.equal(funnel.inProgress, 1)
   assert.deepEqual(funnel.blocked.map(block => [block.action, block.attempts, block.students]), [['deadline_blocked', 1, 1], ['save_conflict', 1, 1]])
+})
+
+test('experience events accept only flat bounded client timings and never carry learner content', async () => {
+  let inserts = 0
+  const service = new ProductAnalyticsService({ wrongQuestion: { count: async () => 0 }, $executeRaw: async () => inserts++ } as any)
+  const student = { id: 1, activeRole: 'student' }
+  const answer = { eventId: 'event-123456789012345', module: 'ai_coach', action: 'ai_answer', details: { entry: 'chat_v2', outcome: 'success', elapsedMs: 4200, firstContentMs: 900, chars: 812 } }
+  const render = { eventId: 'event-1234567890123456', module: 'wrong_book', action: 'render_timing', details: { entry: 'wrong_coach', metric: 'history_rendered', elapsedMs: 260 } }
+  await service.captureEvent(student, answer)
+  await service.captureEvent(student, render)
+  await service.captureEvent(student, { eventId: 'event-1234567890123457', module: 'ai_coach', action: 'render_timing', details: { entry: 'chat_v2', metric: 'view_ready', elapsedMs: 320, sinceLoad: 8400 } })
+  assert.equal(inserts, 3)
+  for (const invalid of [
+    { ...answer, module: 'wrong_book' },
+    { ...answer, details: { entry: 'wrong_coach', outcome: 'success', elapsedMs: 100 } },
+    { ...answer, details: { entry: 'chat_v1', outcome: 'success', elapsedMs: 100 } },
+    { ...answer, details: { entry: 'chat_v2', outcome: 'success', elapsedMs: 600001 } },
+    { ...answer, details: { entry: 'chat_v2', outcome: 'success', elapsedMs: 1000, firstContentMs: 2000 } },
+    { ...answer, details: { entry: 'chat_v2', outcome: 'success', elapsedMs: 1000, firstContentMs: 200.5 } },
+    { ...answer, details: { entry: 'chat_v2', outcome: 'success', elapsedMs: 1000, chars: 100001 } },
+    { ...answer, details: 'secret' },
+    { ...answer, details: undefined },
+    { ...answer, action: 'module_viewed' },
+    { eventId: 'event-1234567890123458', module: 'ai_coach', action: 'module_viewed', details: { metric: 'view_ready' } },
+    { ...render, details: { entry: 'chat_v1', metric: 'view_ready', elapsedMs: 100 } },
+    { ...render, details: { entry: 'wrong_coach', metric: 'history_rendered', elapsedMs: 100, sinceLoad: 5 } },
+    { ...render, details: { entry: 'wrong_coach', metric: 'view_ready' } },
+  ]) {
+    await assert.rejects(service.captureEvent(student, invalid), /无效/)
+  }
+  assert.equal(inserts, 3)
+})
+
+test('experience summary derives success rate and keeps render percentiles', () => {
+  const summary = summarizeExperience(
+    [{ module: 'ai_coach', entry: 'chat_v2', count: 10, success: 8, failed: 1, cancelled: 1, firstContentP50: 900, firstContentP90: 2200, elapsedP50: 4200, elapsedP90: 9800 }],
+    [{ module: 'wrong_book', entry: 'wrong_coach', metric: 'history_rendered', count: 4, p50: 210, p90: 640 }])
+  assert.equal(summary.answers[0]!.successRate, 0.8)
+  assert.deepEqual(summary.renders[0], { module: 'wrong_book', entry: 'wrong_coach', metric: 'history_rendered', count: 4, p50: 210, p90: 640 })
 })

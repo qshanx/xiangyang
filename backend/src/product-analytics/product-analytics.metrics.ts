@@ -103,6 +103,22 @@ export function summarizeTiming(rows: TimingDay[]) {
   })
 }
 
+export type ExperienceAnswerRow = {
+  module: string; entry: string; count: number
+  success: number; failed: number; cancelled: number
+  firstContentP50: number | null; firstContentP90: number | null
+  elapsedP50: number | null; elapsedP90: number | null
+}
+export type ExperienceRenderRow = { module: string; entry: string; metric: string; count: number; p50: number | null; p90: number | null }
+
+/** Client-perceived answer and render timings are experience observations, not user actions. */
+export function summarizeExperience(answers: ExperienceAnswerRow[], renders: ExperienceRenderRow[]) {
+  return {
+    answers: answers.map(row => ({ ...row, successRate: row.count ? row.success / row.count : null })),
+    renders,
+  }
+}
+
 export type TestCenterFunnelAction = 'started' | 'submitted' | 'published' | 'deadline_blocked' | 'save_conflict'
 export type TestCenterBlockAction = Extract<TestCenterFunnelAction, 'deadline_blocked' | 'save_conflict'>
 export type TestCenterFunnelRow = { attemptId: string; userId: number; action: TestCenterFunnelAction }

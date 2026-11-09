@@ -1,6 +1,6 @@
 import { BadRequestException, ForbiddenException, Inject, Injectable, ServiceUnavailableException } from '@nestjs/common'
 import { Prisma, PrismaClient } from '@prisma/client'
-import { DAY, analyticsWindow, dayStart, localDay, summarizeTestCenterFunnel, summarizeUsage, summarizeTiming, type TimingDay, type ActivityDay, type AnalyticsUser, type TestCenterBlockAction, type TestCenterFunnelRow } from './product-analytics.metrics'
+import { DAY, analyticsWindow, dayStart, localDay, summarizeExperience, summarizeTestCenterFunnel, summarizeUsage, summarizeTiming, type ExperienceAnswerRow, type ExperienceRenderRow, type TimingDay, type ActivityDay, type AnalyticsUser, type TestCenterBlockAction, type TestCenterFunnelRow } from './product-analytics.metrics'
 
 export function canViewAnalytics(user: { activeRole?: string; permissions?: string[] } | undefined) {
   return !!user && (user.activeRole === 'admin_super' ||
@@ -30,26 +30,66 @@ export class ProductAnalyticsService {
     if (user.activeRole !== 'student') throw new ForbiddenException('仅学生可记录本人使用行为')
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new BadRequestException('无效事件')
     const input = body as Record<string, unknown>
-    if (Object.keys(input).some(k => !['eventId', 'module', 'action', 'questionId', 'usageId', 'activeSeconds'].includes(k)) ||
+    const action = typeof input.action === 'string' ? input.action : ''
+    const experience = action === 'ai_answer' || action === 'render_timing'
+    const details = experience ? this.experienceDetails(String(input.module), action, input.details)
+      : input.details === undefined ? null : undefined
+    if (Object.keys(input).some(k => !['eventId', 'module', 'action', 'questionId', 'usageId', 'activeSeconds', 'details'].includes(k)) ||
       typeof input.eventId !== 'string' || !/^[a-zA-Z0-9:_-]{16,100}$/.test(input.eventId) || input.eventId.startsWith('test-center:') ||
-      typeof input.module !== 'string' || typeof input.action !== 'string' ||
+      typeof input.module !== 'string' ||
       !['ai_coach', 'wrong_book'].includes(input.module) ||
-      !['module_viewed', 'question_viewed', 'coaching_opened', 'active_time'].includes(String(input.action))) throw new BadRequestException('无效事件')
-    if (input.action === 'active_time') {
+      !['module_viewed', 'question_viewed', 'coaching_opened', 'active_time', 'ai_answer', 'render_timing'].includes(action) ||
+      details === undefined) throw new BadRequestException('无效事件')
+    if (action === 'active_time') {
       if (typeof input.usageId !== 'string' || !/^[a-zA-Z0-9:_-]{16,100}$/.test(input.usageId) ||
         !Number.isSafeInteger(input.activeSeconds) || Number(input.activeSeconds) < 1 || Number(input.activeSeconds) > 15 || input.questionId !== undefined) throw new BadRequestException('无效计时事件')
     } else if (input.usageId !== undefined || input.activeSeconds !== undefined) throw new BadRequestException('无效计时属性')
-    if (['question_viewed', 'coaching_opened'].includes(String(input.action))) {
+    if (['question_viewed', 'coaching_opened'].includes(action)) {
       if (input.module !== 'wrong_book' || !Number.isSafeInteger(input.questionId) || Number(input.questionId) <= 0) throw new BadRequestException('无效错题事件')
       const owned = await this.prisma.wrongQuestion.count({ where: { id: Number(input.questionId), userId: user.id } })
       if (!owned) throw new ForbiddenException('无权访问该错题')
     } else if (input.questionId !== undefined) throw new BadRequestException('无效事件属性')
     if (this.excluded.includes(user.id)) return { accepted: false }
     // Server receipt time is authoritative for browser interactions; clients cannot backdate events.
-    await this.prisma.$executeRaw`INSERT INTO product_analytics_events (user_id, event_id, module, action, usage_id, active_seconds)
-      VALUES (${user.id}, ${input.eventId}, ${String(input.module)}, ${String(input.action)}, ${input.usageId === undefined ? null : String(input.usageId)}, ${input.activeSeconds === undefined ? 0 : Number(input.activeSeconds)})
+    await this.prisma.$executeRaw`INSERT INTO product_analytics_events (user_id, event_id, module, action, usage_id, active_seconds, details)
+      VALUES (${user.id}, ${input.eventId}, ${String(input.module)}, ${action}, ${input.usageId === undefined ? null : String(input.usageId)}, ${input.activeSeconds === undefined ? 0 : Number(input.activeSeconds)}, ${details === null ? null : JSON.stringify(details)}::jsonb)
       ON CONFLICT (user_id, event_id) DO NOTHING`
     return { accepted: true }
+  }
+
+  /** Client experience payloads stay flat, bounded operational numbers; nothing else survives validation. */
+  private experienceDetails(module: string, action: string, details: unknown): Record<string, string | number> | undefined {
+    if (!details || typeof details !== 'object' || Array.isArray(details)) return undefined
+    const source = details as Record<string, unknown>
+    const picked: Record<string, string | number> = {}
+    const text = (key: string, allowed: string[]) => {
+      const value = source[key]
+      if (typeof value !== 'string' || !allowed.includes(value)) return undefined
+      picked[key] = value; return value
+    }
+    const integer = (key: string, min: number, max: number, required = false) => {
+      const value = source[key]
+      if (value === undefined) return required ? undefined : null
+      if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min || value > max) return undefined
+      picked[key] = value; return value as number
+    }
+    if (action === 'ai_answer') {
+      if (module !== 'ai_coach') return undefined
+      const elapsedMs = integer('elapsedMs', 1, 600_000, true)
+      // V1 streaming answers report through the existing journey-latency channel; only V2 answers land here.
+      if (!text('entry', ['chat_v2']) || !text('outcome', ['success', 'failed', 'cancelled']) || elapsedMs == null) return undefined
+      const firstContentMs = integer('firstContentMs', 1, 600_000)
+      if (firstContentMs === undefined || (firstContentMs !== null && firstContentMs > elapsedMs)) return undefined
+      if (integer('chars', 0, 100_000) === undefined) return undefined
+    } else {
+      const elapsedMs = integer('elapsedMs', 1, 300_000, true)
+      if (!text('entry', ['chat_v1', 'chat_v2', 'wrong_coach', 'wrong_book']) || !text('metric', ['view_ready', 'history_rendered', 'answer_rendered']) || elapsedMs == null) return undefined
+      const entry = picked.entry as string
+      if ((module === 'ai_coach') !== (entry === 'chat_v1' || entry === 'chat_v2')) return undefined
+      const sinceLoad = integer('sinceLoad', 1, 3_600_000)
+      if (sinceLoad === undefined || (sinceLoad !== null && picked.metric !== 'view_ready')) return undefined
+    }
+    return picked
   }
 
   /** Internal-only telemetry for server-confirmed test-center blocks; no client can declare these outcomes. */
@@ -132,6 +172,28 @@ export class ProductAnalyticsService {
         WHERE created_at >= ${coveredStartAt}::timestamp AND created_at < ${cutoffAt}::timestamp
           AND (operation='coach_chat' OR operation IN ('recognition', 'learning_map', 'guidance', 'teachback') OR operation LIKE 'wrongbook_%')
         GROUP BY operation, outcome`)
+      // Client-perceived timings live in the details payload; grouping stays in SQL so raw rows never leave the transaction.
+      const experienceAnswerRows = await tx.$queryRaw<ExperienceAnswerRow[]>(Prisma.sql`
+        SELECT e.module, e.details->>'entry' AS entry,
+          (count(*))::int AS count,
+          (count(*) FILTER (WHERE e.details->>'outcome' = 'success'))::int AS success,
+          (count(*) FILTER (WHERE e.details->>'outcome' = 'failed'))::int AS failed,
+          (count(*) FILTER (WHERE e.details->>'outcome' = 'cancelled'))::int AS cancelled,
+          percentile_cont(0.5) WITHIN GROUP (ORDER BY (e.details->>'firstContentMs')::int) FILTER (WHERE e.details->>'firstContentMs' IS NOT NULL) AS "firstContentP50",
+          percentile_cont(0.9) WITHIN GROUP (ORDER BY (e.details->>'firstContentMs')::int) FILTER (WHERE e.details->>'firstContentMs' IS NOT NULL) AS "firstContentP90",
+          percentile_cont(0.5) WITHIN GROUP (ORDER BY (e.details->>'elapsedMs')::int) FILTER (WHERE e.details->>'outcome' = 'success') AS "elapsedP50",
+          percentile_cont(0.9) WITHIN GROUP (ORDER BY (e.details->>'elapsedMs')::int) FILTER (WHERE e.details->>'outcome' = 'success') AS "elapsedP90"
+        FROM product_analytics_events e JOIN users u ON u.id=e.user_id
+        WHERE ${students} AND e.action='ai_answer' AND e.received_at >= ${coveredStartAt}::timestamp AND e.received_at < ${cutoffAt}::timestamp
+        GROUP BY e.module, e.details->>'entry'`)
+      const experienceRenderRows = await tx.$queryRaw<ExperienceRenderRow[]>(Prisma.sql`
+        SELECT e.module, e.details->>'entry' AS entry, e.details->>'metric' AS metric,
+          (count(*))::int AS count,
+          percentile_cont(0.5) WITHIN GROUP (ORDER BY (e.details->>'elapsedMs')::int) AS p50,
+          percentile_cont(0.9) WITHIN GROUP (ORDER BY (e.details->>'elapsedMs')::int) AS p90
+        FROM product_analytics_events e JOIN users u ON u.id=e.user_id
+        WHERE ${students} AND e.action='render_timing' AND e.received_at >= ${coveredStartAt}::timestamp AND e.received_at < ${cutoffAt}::timestamp
+        GROUP BY e.module, e.details->>'entry', e.details->>'metric'`)
       const reliability = (matches: (operation: string) => boolean) => reliabilityRows.reduce((total, row) => {
         if (!matches(row.operation)) return total
         if (row.outcome === 'success') total.success += row.count
@@ -176,6 +238,7 @@ export class ProductAnalyticsService {
         items.push(row); timingByDay.set(row.day, items)
       }
       return { ...summary, testCenter: summarizeTestCenterFunnel(testCenterRows), asOf: now.toISOString(), timingStartedAt: state[0].timingStartedAt?.toISOString() ?? null,
+        experience: summarizeExperience(experienceAnswerRows, experienceRenderRows),
         modules: summary.modules.map(item => ({
           ...item,
           timing: timing.find(t => t.module === item.module)!,
@@ -201,7 +264,8 @@ export class ProductAnalyticsService {
         WHERE source_type='student_upload' AND created_at >= ${start}::timestamp AND created_at < ${cutoff}::timestamp
       UNION ALL
       SELECT user_id, received_at, module, action, event_id FROM product_analytics_events
-        WHERE module IN ('ai_coach', 'wrong_book') AND action <> 'active_time' AND received_at >= ${start}::timestamp AND received_at < ${cutoff}::timestamp`
+        WHERE module IN ('ai_coach', 'wrong_book') AND action NOT IN ('active_time', 'ai_answer', 'render_timing')
+          AND received_at >= ${start}::timestamp AND received_at < ${cutoff}::timestamp`
   }
 
   private requireAdministrator(user: AnalyticsActor) {

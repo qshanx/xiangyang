@@ -699,6 +699,7 @@ import { createCoachConnection } from './coach-connection'
 import { createCoachPreview } from './coach-preview'
 import { sendChatTurn, ChatTurnTimeoutError } from '@/modules/chat-turn'
 import { createCoachLatency, type CoachLatency } from '@/modules/ai-coach-latency'
+import { trackRenderTiming, beginViewRender } from '@/modules/product-analytics'
 import { learningProjectsApi, type LearningProject } from '@/api/learning-projects'
 import { Folder, ArrowRight, Plus, Camera, Top, VideoPause, Check, Close, EditPen, Sunny, House, ChatDotRound, Reading, Document, Back } from '@element-plus/icons-vue'
 import { welcomeTasks } from './coachWelcomeTasks'
@@ -1377,6 +1378,15 @@ const coachSession = createCoachSession({
   selectModel: (id, modelId) => request.put('/student/chat-sessions/' + id + '/model', { modelId }),
 })
 const { sessions, currentSessionId, messages, selectedModelId, sessionHistoryState, modelSwitchPending } = coachSession
+const viewRender = beginViewRender('chat_v1')
+let historyRenderReported = false
+watch(sessionHistoryState, async state => {
+  if (state !== 'ready' || historyRenderReported) return
+  historyRenderReported = true
+  const readyAt = performance.now()
+  await nextTick()
+  trackRenderTiming('chat_v1', 'history_rendered', Math.max(0, Math.round(performance.now() - readyAt)))
+}, { immediate: true })
 function draftKey() { return currentSessionId.value ? `session:${currentSessionId.value}` : `project:${activeLearningProjectId.value}` }
 const composer = createCoachComposer({ scope: draftKey, upload: async file => (await uploadFile(file)).data })
 const { text: userInput, attachments: pendingAttachments, books: selectedKBs, version: draftProjectVersion, instruction: pendingConversationInstruction, isUploading } = composer
@@ -2597,6 +2607,7 @@ async function sendMessage(edited?: { content: string; attachments: any[]; agent
       },
     })
     if (!isCurrentOperation()) { latencyOutcome = 'cancelled'; return }
+    const finalRenderFrom = performance.now()
     assistantMessage.content = msg.content
     delete assistantMessage.agentRetry
     if (msg.agentUi) assistantMessage.agentUi = msg.agentUi
@@ -2618,6 +2629,8 @@ async function sendMessage(edited?: { content: string; attachments: any[]; agent
     delete assistantMessage.streaming
     scrollToBottom(false)
     latencyOutcome = 'success'
+    await nextTick()
+    trackRenderTiming('chat_v1', 'answer_rendered', Math.max(0, Math.round(performance.now() - finalRenderFrom)))
   } catch (error) {
     latencyOutcome = error instanceof ChatTurnTimeoutError ? 'timeout' : operation.signal.aborted ? 'cancelled' : 'failed'
     if (!isActiveOperation()) return
@@ -2688,6 +2701,7 @@ onMounted(() => window.addEventListener('beforeunload', protectDraftBeforeUnload
 onUnmounted(() => window.removeEventListener('beforeunload', protectDraftBeforeUnload))
 
 onMounted(async () => {
+  viewRender.viewReady()
   if (isVocabularyDemoPreview) { kbLoadState.value = 'loaded'; return }
   if (isLearningRoundReleased.value) {
     void initializeLearningRound()

@@ -34,6 +34,20 @@
         <div v-else class="funnel-stages"><article v-for="stage in data.testCenter.stages" :key="stage.action"><span>{{ stage.label }}</span><strong>{{ stage.attempts }}</strong><small>{{ percent(stage.rate) }} · {{ data.testCenter.sample.attempts }} 次样本</small></article></div>
         <div class="blocked-events"><h3>关键受阻</h3><p v-if="!data.testCenter.blocked.some(item => item.attempts)">尚未记录关键受阻事件。</p><dl v-else><div v-for="item in data.testCenter.blocked" :key="item.action"><dt>{{ item.label }}</dt><dd>{{ item.attempts }} 次尝试 · {{ item.students }} 名学生</dd></div></dl></div>
       </section>
+      <section class="test-flow-card" aria-label="学生端体验时延">
+        <div class="section-heading"><div><h2>学生端体验时延</h2><p>浏览器实测：AI 回答按点击发送到回答完成计时（覆盖教练对话 V2）；渲染按数据就绪到界面更新计时。格式为中位数 / P90。</p></div><span class="badge">{{ experienceTotal }} 次实测</span></div>
+        <p v-if="!data.experience.answers.length && !data.experience.renders.length" class="empty-notice">所选时间还没有学生端实测数据。学生使用 AI 教练或错题页面后自动采集。</p>
+        <template v-else>
+          <div class="blocked-events"><h3>AI 回答（学生视角）</h3>
+            <p v-if="!data.experience.answers.length">尚无 AI 回答实测样本。</p>
+            <dl v-else><div v-for="row in data.experience.answers" :key="`${row.module}-${row.entry}`"><dt>{{ moduleLabel(row.module) }} · {{ entryLabel(row.entry) }}</dt><dd>{{ row.count }} 次 · 成功率 {{ percent(row.successRate) }}<span v-if="row.failed"> · {{ row.failed }} 失败</span><span v-if="row.cancelled"> · {{ row.cancelled }} 取消</span><br />首字可见 {{ ms(row.firstContentP50) }} / {{ ms(row.firstContentP90) }} · 回答完成 {{ ms(row.elapsedP50) }} / {{ ms(row.elapsedP90) }}</dd></div></dl>
+          </div>
+          <div class="blocked-events"><h3>前端渲染耗时</h3>
+            <dl v-if="data.experience.renders.length"><div v-for="row in data.experience.renders" :key="`${row.module}-${row.entry}-${row.metric}`"><dt>{{ moduleLabel(row.module) }} · {{ entryLabel(row.entry) }} · {{ metricLabel(row.metric) }}</dt><dd>{{ row.count }} 次 · {{ ms(row.p50) }} / {{ ms(row.p90) }}</dd></div></dl>
+            <p v-else>尚无渲染实测样本。</p>
+          </div>
+        </template>
+      </section>
       <section class="trend-card">
         <div class="section-heading"><div><h2>所选时段的使用变化</h2><p>{{ data.startDate }} — {{ data.endDate }} · {{ chartTitle }}</p></div><div class="legend"><span class="ai-dot">AI 教练</span><span class="wrong-dot">错题本</span></div></div>
         <div class="filters"><button v-for="option in chartOptions" :key="option.value" :aria-pressed="chartMetric === option.value" @click="chartMetric = option.value">{{ option.label }}</button></div><p class="chart-help">点击或移动到日期查看数据；手机可左右滑动。未采集的日期不连线。</p>
@@ -55,7 +69,7 @@
         <details><summary>查看时段内每日明细</summary><div class="table-scroll"><table><thead><tr><th>日期</th><th>新增账号</th><th>AI 教练</th><th>错题本</th><th>新用户使用</th><th>老用户使用</th></tr></thead><tbody><tr v-for="point in data.trend" :key="point.date"><th>{{ point.date }}</th><td>{{ point.newUsers }}</td><td>{{ point.covered ? point.aiUsers : '未采集' }}</td><td>{{ point.covered ? point.wrongUsers : '未采集' }}</td><td>{{ point.covered ? point.newActive : '未采集' }}</td><td>{{ point.covered ? point.existingActive : '未采集' }}</td></tr></tbody></table></div></details>
       </section>
       <ProductUsageUsers :start-date="data.startDate" :end-date="data.endDate" />
-      <section class="definitions"><p>时长采集开始：{{ data.timingStartedAt ? stamp(data.timingStartedAt) : '尚未启用' }}。仅累计前台聚焦的活跃停留，60 秒无操作后暂停；计时访问与提问、查看等操作分别统计。页面关闭、网络中断可能少计，时长为估算值。采集前的时长无法补算。</p><h2>如何理解这些数据</h2><p>新增按学生账号创建时间统计；新老用户以所选区间开始时间区分。激活指注册后 24 小时内向 AI 教练提问，或主动查看、进入辅导、成功上传错题，尚未满 24 小时的账号仍在观察。</p><p>AI 教练与错题本指标的观察截止所选结束日；包含今天时截止本次查询。已激活用户次日 / 第 7 日复访：注册后 24 小时内激活的新用户，在注册后第 1 / 第 7 个自然日再次使用任一核心模块。只统计观察日已结束的用户；没有合格样本时显示「—」。</p><p>服务端 AI 请求来自已监控的模型调用，成功表示服务端已得到有效内容，失败或取消用于定位服务可用性；它不等同于学生已经阅读或掌握。访问不等于使用，使用也不代表掌握知识或满意。提问及上传从仍保留的业务记录计算，删除原会话或错题会影响统计；浏览数据从采集开始记录，最多保留 90 天。渠道、收入和推荐暂未接入。</p></section>
+      <section class="definitions"><p>时长采集开始：{{ data.timingStartedAt ? stamp(data.timingStartedAt) : '尚未启用' }}。仅累计前台聚焦的活跃停留，60 秒无操作后暂停；计时访问与提问、查看等操作分别统计。页面关闭、网络中断可能少计，时长为估算值。采集前的时长无法补算。</p><h2>如何理解这些数据</h2><p>新增按学生账号创建时间统计；新老用户以所选区间开始时间区分。激活指注册后 24 小时内向 AI 教练提问，或主动查看、进入辅导、成功上传错题，尚未满 24 小时的账号仍在观察。</p><p>AI 教练与错题本指标的观察截止所选结束日；包含今天时截止本次查询。已激活用户次日 / 第 7 日复访：注册后 24 小时内激活的新用户，在注册后第 1 / 第 7 个自然日再次使用任一核心模块。只统计观察日已结束的用户；没有合格样本时显示「—」。</p><p>服务端 AI 请求来自已监控的模型调用，成功表示服务端已得到有效内容，失败或取消用于定位服务可用性；它不等同于学生已经阅读或掌握。学生端体验时延在浏览器实测：AI 回答含网络、排队与前端处理全程，当前覆盖教练对话 V2（V1 流式回答与错题辅导的回答链路时延另由既有旅程/服务端耗时通道记录）；渲染只计数据就绪到界面更新的前端耗时，页面卸载或断网可能漏记。访问不等于使用，使用也不代表掌握知识或满意。提问及上传从仍保留的业务记录计算，删除原会话或错题会影响统计；浏览数据从采集开始记录，最多保留 90 天。渠道、收入和推荐暂未接入。</p></section>
     </template>
   </main>
 </template>
@@ -73,7 +87,9 @@ type Comparison = { startDate: string; endDate: string; newUsers: number; module
 type TestCenterStage = { action: string; label: string; attempts: number; rate: number | null }
 type TestCenterBlocked = { action: string; label: string; attempts: number; students: number }
 type TestCenter = { sample: { attempts: number; students: number }; inProgress: number; stages: TestCenterStage[]; blocked: TestCenterBlocked[] }
-type Dashboard = { timingStartedAt: string | null; days: number; startDate: string; endDate: string; observedThrough: string; newUsers: number; collectedAt: string; asOf: string; activation: Rate & { uncovered: number }; retention: { day1: Rate; day7: Rate }; comparison: Comparison | null; modules: ModuleStats[]; testCenter: TestCenter; trend: Trend[] }
+type ExperienceAnswer = { module: string; entry: string; count: number; success: number; failed: number; cancelled: number; firstContentP50: number | null; firstContentP90: number | null; elapsedP50: number | null; elapsedP90: number | null; successRate: number | null }
+type ExperienceRender = { module: string; entry: string; metric: string; count: number; p50: number | null; p90: number | null }
+type Dashboard = { timingStartedAt: string | null; days: number; startDate: string; endDate: string; observedThrough: string; newUsers: number; collectedAt: string; asOf: string; activation: Rate & { uncovered: number }; retention: { day1: Rate; day7: Rate }; comparison: Comparison | null; modules: ModuleStats[]; testCenter: TestCenter; experience: { answers: ExperienceAnswer[]; renders: ExperienceRender[] }; trend: Trend[] }
 const data = ref<Dashboard | null>(null), loading = ref(true), error = ref('')
 const dayMs = 86_400_000
 const localDate = (date: Date) => new Date(date.getTime() + 8 * 3600_000).toISOString().slice(0, 10)
@@ -126,6 +142,14 @@ function pathsFor(key: 'ai' | 'wrong') {
 const aiPaths = computed(() => pathsFor('ai')), wrongPaths = computed(() => pathsFor('wrong'))
 const pointLabel = (point: Trend) => `${point.date}：${pointCovered(point) ? `AI 教练 ${pointValue(point, 'ai').toFixed(1)} ${chartUnit.value}，错题本 ${pointValue(point, 'wrong').toFixed(1)} ${chartUnit.value}` : '尚未采集'}`
 const duration = (seconds: number | null) => seconds === null ? '—' : seconds < 60 ? `${Math.round(seconds)} 秒` : `${(seconds / 60).toFixed(1)} 分钟`
+const ms = (value: number | null) => value === null ? '—' : value < 1000 ? `${Math.round(value)} 毫秒` : `${(value / 1000).toFixed(1)} 秒`
+const moduleLabel = (module: string) => module === 'ai_coach' ? 'AI 教练' : '错题本'
+const entryLabels: Record<string, string> = { chat_v1: '教练对话 V1', chat_v2: '教练对话 V2', wrong_coach: '错题辅导', wrong_book: '错题本列表' }
+const metricLabels: Record<string, string> = { view_ready: '页面首帧', history_rendered: '历史渲染', answer_rendered: '回答渲染' }
+const entryLabel = (entry: string) => entryLabels[entry] || entry
+const metricLabel = (metric: string) => metricLabels[metric] || metric
+const experienceTotal = computed(() => (data.value?.experience.answers.length ? data.value.experience.answers.reduce((sum, row) => sum + row.count, 0) : 0)
+  + (data.value?.experience.renders.length ? data.value.experience.renders.reduce((sum, row) => sum + row.count, 0) : 0))
 const percent = (value: number | null) => value === null ? '—' : `${(value * 100).toFixed(1)}%`
 const decimal = (value: number | null) => value === null ? '—' : value.toFixed(1)
 const stamp = (value: string) => new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(value))
