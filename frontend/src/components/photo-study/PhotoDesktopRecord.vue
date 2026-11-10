@@ -17,7 +17,7 @@
       <p v-if="current.possibleDuplicate" class="duplicate-hint" role="status">可能与已录入题重复，请对照原图</p>
       <div class="title" v-html="renderRichInline(photoCardDisplayTitle(current.card.title, current.card.options))" />
       <div v-for="option in current.card.options" :key="option.label" class="option"><b>{{ option.label }}.</b><span v-html="renderRichInline(option.content)" /></div>
-      <figure v-if="imageUrl && sourceView" class="source-image">
+      <figure v-if="current.recognitionEvidence?.hasVisualMaterial === true && imageUrl && sourceView" class="source-image">
         <svg :viewBox="sourceView" role="img" aria-label="原题截图" preserveAspectRatio="xMidYMid meet"><image :href="imageUrl" :width="sourcePage?.width" :height="sourcePage?.height" /></svg>
         <figcaption>{{ sourceRegions.length ? '原题截图，请对照左侧原图' : '原题图片' }}</figcaption>
       </figure>
@@ -58,7 +58,7 @@ const sourceView = computed(() => {
   const page = sourcePage.value
   if (!page || !page.width || !page.height) return ''
   const rects = sourceRegions.value.map(item => item.rect)
-  if (!rects.length) return `0 0 ${page.width} ${page.height}`
+  if (!rects.length) return ''
   const left = Math.max(0, Math.min(...rects.map(rect => rect.x)) - 12)
   const top = Math.max(0, Math.min(...rects.map(rect => rect.y)) - 12)
   const right = Math.min(page.width, Math.max(...rects.map(rect => rect.x + rect.width)) + 12)

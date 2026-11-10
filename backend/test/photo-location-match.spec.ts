@@ -26,3 +26,11 @@ test('ambiguous numbers and mismatched text never produce a guessed association'
   assert.equal(matchPhotoLocations(repeated, locations, layout, 1000, 1000, pageId, scope).has('a'), false)
   assert.equal(matchPhotoLocations([{ ...candidates[0], card: { title: '完全不同的内容' } }], locations, layout, 1000, 1000, pageId, scope).size, 0)
 })
+
+test('recovers a numbered single-column page when the locator returns no frames', () => {
+  const result = matchPhotoLocations(candidates, [], layout, 1000, 1000, pageId, scope)
+  assert.deepEqual(result.get('a'), [{ pageId, rect: { x: 10, y: 120, width: 1000, height: 299 } }])
+  assert.equal(result.get('b')?.[0].rect.y, 420)
+  const columns = { ...layout, lines: [layout.lines[0], { ...layout.lines[1], rect: { ...layout.lines[1].rect, x: 450 } }] }
+  assert.equal(matchPhotoLocations(candidates, [], columns, 1000, 1000, pageId, scope).size, 0)
+})

@@ -120,16 +120,15 @@ test('desktop recognition shows one compact status beside results', { skip: !bas
  } finally { await browser.close() }
 })
 
-test('desktop question switch shows the matching original-image region and falls back to the page', { skip: !base || !chrome, timeout: 25000 }, async () => {
+test('desktop question switch only shows verified crops for questions with visual material', { skip: !base || !chrome, timeout: 25000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
  const assessment = { verdict: 'pending', correctAnswer: '', analysis: '' }
- const makeCandidate = (id, questionNo) => ({ id, revision: 1, selected: false, status: 'needs_review', regions: [], source: { kind: 'whole_page', pageId: 'p1', questionKey: `q${questionNo}`, questionNo }, card: { title: `看图回答第 ${questionNo} 题`, type: 'short_answer', subject: '数学', options: [], userAnswer: '' }, review: { model: assessment, current: assessment, decision: 'pending' }, wrongQuestionId: null, savedQuestionId: null })
- const batch = { id: 'image-batch', revision: 1, contractVersion: 3, mode: 'collect', status: 'draft', collectionStyle: 'batch', acquisitionStatus: 'ended', pages: [{ id: 'p1', order: 0, width: 1055, height: 1491, agent: { status: 'ready', requestId: 'run-1', deadlineAt: new Date(Date.now()+60000).toISOString(), message: null, visibleCandidateIds: ['c1', 'c2', 'c3'], questionFrames: [{ candidateId: 'c1', regions: [{ pageId: 'p1', rect: { x: 80, y: 490, width: 850, height: 360 } }] }, { candidateId: 'c2', regions: [{ pageId: 'p1', rect: { x: 70, y: 1210, width: 930, height: 250 } }] }] } }], candidates: [makeCandidate('c1', '2'), makeCandidate('c2', '4'), makeCandidate('c3', '1')] }
+ const makeCandidate = (id, questionNo, hasVisualMaterial = true) => ({ id, recognitionEvidence: { hasVisualMaterial }, revision: 1, selected: false, status: 'needs_review', regions: [], source: { kind: 'whole_page', pageId: 'p1', questionKey: `q${questionNo}`, questionNo }, card: { title: `看图回答第 ${questionNo} 题`, type: 'short_answer', subject: '数学', options: [], userAnswer: '' }, review: { model: assessment, current: assessment, decision: 'pending' }, wrongQuestionId: null, savedQuestionId: null })
+ const batch = { id: 'image-batch', revision: 1, contractVersion: 3, mode: 'collect', status: 'draft', collectionStyle: 'batch', acquisitionStatus: 'ended', pages: [{ id: 'p1', order: 0, width: 1055, height: 1491, agent: { status: 'ready', requestId: 'run-1', deadlineAt: new Date(Date.now()+60000).toISOString(), message: null, visibleCandidateIds: ['c1', 'c2', 'c3', 'c4'], questionFrames: [{ candidateId: 'c1', regions: [{ pageId: 'p1', rect: { x: 80, y: 490, width: 850, height: 360 } }] }, { candidateId: 'c2', regions: [{ pageId: 'p1', rect: { x: 70, y: 1210, width: 930, height: 250 } }] }] } }], candidates: [makeCandidate('c1', '2'), makeCandidate('c2', '4'), makeCandidate('c3', '1', false), makeCandidate('c4', '5')] }
  batch.candidates[0].savedQuestionId = 'c1'
  batch.candidates[0].displayRegions = [{ pageId: 'p1', rect: { x: 80, y: 490, width: 850, height: 360 } }]
  batch.pages[0].agent.questionFrames[0].regions[0].rect.y = 100 // A later recognition must not change the saved frame.
- batch.candidates[2].savedQuestionId = 'c3' // A save without a reliable frame continues to show the full source.
  batch.pages[0].agent.questionFrames.push({ candidateId: 'c3', regions: [{ pageId: 'p1', rect: { x: 100, y: 100, width: 200, height: 100 } }] })
  try {
   const page = await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({ width: 1440, height: 900 })
@@ -148,7 +147,10 @@ test('desktop question switch shows the matching original-image region and falls
   await page.click('.desktop-record nav [aria-label="第 2 题"]')
   await page.waitForFunction(() => document.querySelector('.desktop-record svg')?.getAttribute('viewBox') === '58 1198 954 274')
   await page.click('.desktop-record nav [aria-label="第 3 题"]')
-  await page.waitForFunction(() => document.querySelector('.desktop-record svg')?.getAttribute('viewBox') === '0 0 1055 1491')
-  assert.match(await page.$eval('.desktop-record figure', node => node.textContent), /原题图片/)
+  await page.waitForFunction(() => document.querySelector('.desktop-record nav [aria-label="第 3 题"]')?.getAttribute('aria-pressed') === 'true')
+  assert.equal(await page.$('.desktop-record figure'), null, 'a text-only question hides even an available crop')
+  await page.click('.desktop-record nav [aria-label="第 4 题"]')
+  await page.waitForFunction(() => document.querySelector('.desktop-record nav [aria-label="第 4 题"]')?.getAttribute('aria-pressed') === 'true')
+  assert.equal(await page.$('.desktop-record figure'), null, 'a visual question without a frame does not show the entire page')
  } finally { await browser.close() }
 })
