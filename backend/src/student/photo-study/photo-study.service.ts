@@ -201,14 +201,22 @@ export class PhotoStudyService {
       const card = candidate.card as Record<string, unknown> | null
       if (!card || typeof card.title !== 'string' || !card.title.trim()) throw new ConflictException('尚未识别出题目')
       if (batch.targetNotebookId !== null && !await tx.studentWrongQuestionNotebook.findFirst({ where: { id: batch.targetNotebookId, userId }, select: { id: true } })) throw new NotFoundException('错题本不存在')
-      const activePages = await tx.photoStudyPage.findMany({ where: { batchId: candidate.batchId }, select: { id: true, agentState: true } })
+      const activePages = await tx.photoStudyPage.findMany({ where: { batchId: candidate.batchId }, select: { id: true, width: true, height: true, agentState: true } })
       const running = activePages.filter(page => (page.agentState as { status?: string } | null)?.status === 'running')
       if (running.some(page => (page.agentState as { batchRevision?: number }).batchRevision !== expectedBatchRevision)) throw new ConflictException('识别状态已改变，请刷新')
       const batchChanged = await tx.photoStudyBatch.updateMany({ where: { id: batch.id, userId, revision: expectedBatchRevision, status: 'draft' }, data: { revision: { increment: 1 } } })
       if (batchChanged.count !== 1) throw new ConflictException('内容已更新，请刷新')
       for (const page of running) await tx.photoStudyPage.update({ where: { id: page.id }, data: { agentState: { ...(page.agentState as Record<string, unknown>), batchRevision: expectedBatchRevision + 1 } as Prisma.InputJsonValue } })
       await tx.photoSavedQuestion.create({ data: { candidateId, userId, notebookId: batch.targetNotebookId } })
-      const changed = await tx.photoStudyCandidate.updateMany({ where: { id: candidateId, revision: expectedRevision, wrongQuestionId: null }, data: { status: 'collected', revision: { increment: 1 } } })
+      const owner = wholePageSource(candidate)
+      const frame = activePages.find(page => page.id === owner?.pageId)
+      const frameRegions = photoPageAgentView(frame?.agentState)?.questionFrames?.find(item => item.candidateId === candidateId)?.regions
+      let displayRegions: Region[] | undefined
+      if (frameRegions?.length && frameRegions.every(region => region.pageId === owner?.pageId)) {
+        try { displayRegions = validateRegions(frameRegions, activePages) } catch { /* Keep the original page when a provisional frame is invalid. */ }
+      }
+      const savedSource = displayRegions ? { ...(candidate.source as Record<string, unknown>), displayRegions } as Prisma.InputJsonValue : undefined
+      const changed = await tx.photoStudyCandidate.updateMany({ where: { id: candidateId, revision: expectedRevision, wrongQuestionId: null }, data: { status: 'collected', revision: { increment: 1 }, ...(savedSource ? { source: savedSource } : {}) } })
       if (changed.count !== 1) throw new ConflictException('内容已更新，请刷新')
       return { candidateId, savedQuestionId: candidateId }
     })
@@ -348,7 +356,13 @@ export class PhotoStudyService {
           const prior = wholePageSource(other)
           return !!prior && prior.pageId === source.pageId && questionNumber(prior.questionNo) === questionNumber(source.questionNo)
         })
+        let displayRegions: Region[] | undefined
+        const storedRegions = (candidate.source as { displayRegions?: Region[] } | null)?.displayRegions
+        if (candidate.savedQuestion && source && Array.isArray(storedRegions) && storedRegions.every(region => region?.pageId === source.pageId)) {
+          try { displayRegions = validateRegions(storedRegions, row.pages) } catch { /* Original page remains available. */ }
+        }
         return {
+          ...(displayRegions ? { displayRegions } : {}),
           source, ...(possibleDuplicate ? { possibleDuplicate: true } : {}), review: wholePageReview(candidate), sessionId: candidate.session?.id ?? null, savedQuestionId: candidate.savedQuestion?.candidateId ?? null, lineage: candidate.lineage as any ?? null, verification: candidate.verification as QuestionVerification | null ?? null, rawCard: this.editableCard(candidate.rawCard), ...(row.contractVersion >= 2 && answer ? { referenceAnswer: { value: answer, source: 'model_reference' as const } } : {}), ...(reference ? { referenceStatus: reference.status } : {}), recognitionEvidence: candidate.recognitionEvidence as any ?? null, id: candidate.id, revision: candidate.revision, regions: candidate.regions as Region[], selected: candidate.selected,
           status: candidate.status, card: this.editableCard(candidate.card), wrongQuestionId: candidate.wrongQuestionId, error: candidate.error || reference?.error || null,
         }

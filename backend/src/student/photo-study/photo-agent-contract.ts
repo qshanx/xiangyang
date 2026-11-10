@@ -72,7 +72,7 @@ export const PHOTO_AGENT_VIEW_SCHEMA = {
   $schema: 'http://json-schema.org/draft-07/schema#', type: 'object', required: ['pages', 'candidates'],
   properties: {
     pages: { type: 'array', items: { type: 'object', properties: { agent: { anyOf: [PHOTO_PAGE_AGENT_SCHEMA, { type: 'null' }] } } } },
-    candidates: { type: 'array', items: { type: 'object', properties: { possibleDuplicate: { type: 'boolean' }, savedQuestionId: nullableUuid, source: { anyOf: [PHOTO_SOURCE_SCHEMA, { type: 'null' }] }, review: { anyOf: [PHOTO_REVIEW_SCHEMA, { type: 'null' }] } } } },
+    candidates: { type: 'array', items: { type: 'object', properties: { possibleDuplicate: { type: 'boolean' }, savedQuestionId: nullableUuid, displayRegions: { type: 'array', maxItems: 20, items: exact({ pageId: uuid, rect: exact({ x: { type: 'integer', minimum: 0 }, y: { type: 'integer', minimum: 0 }, width: revision, height: revision }) }) }, source: { anyOf: [PHOTO_SOURCE_SCHEMA, { type: 'null' }] }, review: { anyOf: [PHOTO_REVIEW_SCHEMA, { type: 'null' }] } } } },
   },
 } as const
 
