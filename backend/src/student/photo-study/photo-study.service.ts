@@ -25,6 +25,13 @@ const validRequestId = (id: unknown) => { if (typeof id !== 'string' || !/^[a-zA
 const solverFields = (card: Record<string, unknown>) => ({ title: card.title, type: card.type, options: Array.isArray(card.options) ? card.options.map(option => ({ label: option.label, content: option.content })) : card.options })
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 
+// Explicit collection permits study of a complete whole-page question even without a grading verdict.
+function canStudyRecordedPageQuestion(candidate: { source: unknown; status: string; recognitionEvidence: unknown; savedQuestion: { userId: number } | null; batch: { contractVersion: number } }, userId: number) {
+  const evidence = candidate.recognitionEvidence as { complete?: boolean; missing?: unknown[] } | null
+  return candidate.batch.contractVersion === 3 && candidate.status === 'collected' && candidate.savedQuestion?.userId === userId
+    && !!wholePageSource(candidate) && evidence?.complete === true && Array.isArray(evidence.missing) && evidence.missing.length === 0
+}
+
 @Injectable()
 export class PhotoStudyService {
   constructor(@Inject('PRISMA') private readonly prisma: PrismaClient, private readonly notebooks: StudentNotebooksService, @Inject(PHOTO_COLLECTION_OWNER) private readonly collectionOwner: PhotoCollectionOwner, @Optional() private readonly uploads?: StudentUploadedWrongQuestionService, @Optional() private readonly references?: PhotoReferenceService) {}
@@ -69,11 +76,11 @@ export class PhotoStudyService {
     // Replay remains authoritative; never hold its transaction while a model is running.
     const replay = this.references && await this.prisma.photoStudyReceipt.findUnique({ where: { userId_operation_requestId: { userId, operation: 'teacher:start', requestId } } })
     if (this.references && !replay) {
-      const candidate = await this.prisma.photoStudyCandidate.findFirst({ where: { id: candidateId, batch: { userId } }, include: { batch: true, session: true } })
+      const candidate = await this.prisma.photoStudyCandidate.findFirst({ where: { id: candidateId, batch: { userId } }, include: { batch: true, session: true, savedQuestion: true } })
       if (!candidate) throw new NotFoundException('题目不存在')
       if (!candidate.session && candidate.batch.contractVersion >= 2) {
         if (candidate.revision !== expectedRevision || candidate.batch.revision !== expectedBatchRevision || candidate.batch.acquisitionStatus !== 'ended') throw new ConflictException('内容已更新，请重新核对')
-        this.requireVerified(candidate.card, candidate.verification)
+        if (!canStudyRecordedPageQuestion(candidate, userId)) this.requireVerified(candidate.card, candidate.verification)
         if (!wholePageSource(candidate)) binding = await this.references.waitForReference(userId, candidateId)
       }
     }
@@ -87,7 +94,7 @@ export class PhotoStudyService {
       if (candidate.batch.contractVersion >= 2) {
         if ((!candidate.session && candidate.revision !== expectedRevision) || (candidate.session && expectedRevision !== candidate.revision && expectedRevision !== candidate.revision - 1) || (candidate.batch.revision !== expectedBatchRevision && (!candidate.session || candidate.batch.revision - 1 !== expectedBatchRevision))) throw new ConflictException('内容已更新，请重新核对')
         if (candidate.batch.acquisitionStatus !== 'ended') throw new ConflictException('请先结束采集')
-        this.requireVerified(candidate.card, candidate.verification)
+        if (!canStudyRecordedPageQuestion(candidate, userId)) this.requireVerified(candidate.card, candidate.verification)
         if ((candidate.recognitionEvidence as any)?.complete === false) throw new ConflictException('题面仍缺条件，请补拍或有来源地编辑补录')
       }
       if (candidate.session) return { sessionId: candidate.session.id, wrongQuestionId: candidate.wrongQuestionId }
@@ -97,7 +104,7 @@ export class PhotoStudyService {
         if (batch.revision !== candidate.batch.revision || (batch.status === 'abandoned' && !candidate.savedQuestion)) throw new ConflictException('内容已更新，请重新核对')
       }
       const pageReview = wholePageReview(candidate)
-      if (pageReview && ['pending', 'excluded'].includes(pageReview.decision)) throw new ConflictException('请先核对题目后再学习')
+      if (pageReview && (pageReview.decision === 'excluded' || (pageReview.decision === 'pending' && !canStudyRecordedPageQuestion(candidate, userId)))) throw new ConflictException('请先核对题目后再学习')
       const reference = pageReview ? pageReview.current : await this.references?.requireReady(tx, candidate, binding)
       const card = { ...(candidate.card as any), ...reference }
       if (!card?.title || !card.type || typeof card.correctAnswer !== 'string' || !card.correctAnswer.trim() || !Array.isArray(card.options)) throw new BadRequestException('题卡不完整，请重新识别')
