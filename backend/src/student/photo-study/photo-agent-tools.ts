@@ -2,14 +2,16 @@ import type { CoachAgentTool } from '../../learning-core/coach-agent/coach-agent
 import { decodePhotoAssessment, decodePhotoReviewCard, PHOTO_ASSESSMENT_SCHEMA, PHOTO_REVIEW_CARD_SCHEMA, type PhotoAssessment, type PhotoReviewCard } from './photo-agent-contract'
 import { validPhotoChoiceOptions } from './photo-choice-options'
 
-export type PhotoPageProposal = { questionKey: string; questionNo: string; card: PhotoReviewCard; assessment: PhotoAssessment; answerStatus: 'readable' | 'blank' | 'unreadable' | 'partial'; complete: boolean; missing: string[] }
+export type PhotoPageProposal = { questionKey: string; questionNo: string; card: PhotoReviewCard; assessment: PhotoAssessment; answerStatus: 'readable' | 'blank' | 'unreadable' | 'partial'; complete: boolean; missing: string[]; hasVisualMaterial?: boolean }
 type Proposal = PhotoPageProposal
 const exact = (properties: Record<string, unknown>) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false })
 const proposalSchema = {
   ...exact({ questionKey: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$' }, questionNo: { type: 'string', minLength: 1, maxLength: 80 }, card: PHOTO_REVIEW_CARD_SCHEMA, assessment: PHOTO_ASSESSMENT_SCHEMA,
     answerStatus: { enum: ['readable', 'blank', 'unreadable', 'partial'], description: '学生作答状态：可读、空白、无法辨认或未完成；不影响题面是否完整。' },
     complete: { type: 'boolean', description: '仅指题干、条件、选项等题面是否完整可解；学生未作答或未写完不等于题面缺失。' },
+    hasVisualMaterial: { type: 'boolean', description: '原题自带需要呈现的图、图表、数据表、插图或地图时为 true；纯文字、公式、选项、手写和装饰为 false。' },
     missing: { type: 'array', maxItems: 20, description: '仅列题面缺失或不支持的内容。complete=true 时必须为 []；学生作答问题写入 answerStatus 和 assessment.analysis。', items: { type: 'string', minLength: 1, maxLength: 500 } } }),
+  required: ['questionKey', 'questionNo', 'card', 'assessment', 'answerStatus', 'complete', 'missing'],
   if: { properties: { complete: { const: true } } }, then: { properties: { missing: { maxItems: 0 } } },
 }
 function decodeQuestions(value: unknown): { questions: Proposal[] } | null {
@@ -17,7 +19,8 @@ function decodeQuestions(value: unknown): { questions: Proposal[] } | null {
   const questions = (value as { questions: Proposal[] }).questions
   if (!Array.isArray(questions) || !questions.length || questions.length > 20) return null
   for (const item of questions) {
-    if (!item || typeof item !== 'object' || Object.keys(item).sort().join() !== ['questionKey', 'questionNo', 'card', 'assessment', 'answerStatus', 'complete', 'missing'].sort().join()) return null
+    if (!item || typeof item !== 'object' || Object.keys(item).filter(key => key !== 'hasVisualMaterial').sort().join() !== ['questionKey', 'questionNo', 'card', 'assessment', 'answerStatus', 'complete', 'missing'].sort().join()) return null
+    if ('hasVisualMaterial' in item && typeof item.hasVisualMaterial !== 'boolean') return null
     if (typeof item.questionKey !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(item.questionKey) || typeof item.questionNo !== 'string' || !item.questionNo.trim() || item.questionNo.length > 80 || !decodePhotoReviewCard(item.card) || !decodePhotoAssessment(item.assessment) || !['readable', 'blank', 'unreadable', 'partial'].includes(item.answerStatus) || typeof item.complete !== 'boolean' || !Array.isArray(item.missing) || item.missing.length > 20 || item.missing.some(reason => typeof reason !== 'string' || !reason.trim() || reason.length > 500)) return null
     if (!['short_answer', 'fill_blank', 'single_choice', 'multiple_choice', 'true_false'].includes(item.card.type) || !validPhotoChoiceOptions(item.card.options)) return null
     if (['single_choice', 'multiple_choice'].includes(item.card.type) && item.card.options.length < 2) return null

@@ -180,6 +180,7 @@ test('desktop real HTTP and PostgreSQL: incremental blank-answer save, switching
     await (await page.$('input[aria-label="选择题图"]')).uploadFile(imageFile)
     await page.waitForSelector('[aria-label="识别结果"] .record:not(:disabled)')
     await page.waitForSelector('[aria-label="切换题目"] button[aria-label="第 2 题"]')
+    assert.equal(await page.$('[aria-label="识别结果"] .source-image'), null, 'a text-only question does not repeat the original page in its card')
     const batchId = new URL(page.url()).searchParams.get('batch')
     assert.ok(batchId, 'the real upload returns its batch id')
     let persisted = await call(`photo-study/batches/${batchId}`)
