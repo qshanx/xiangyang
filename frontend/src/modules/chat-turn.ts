@@ -85,6 +85,7 @@ export async function sendChatTurn(input: {
     } catch (error) {
       controller.signal.throwIfAborted()
       if (!input.fallback) throw error
+      clearStreamTimeout()
       deadline(60000)
       input.onFallback()
       const result = await input.fallback(request)
@@ -141,6 +142,7 @@ async function readTurnStream(
         if (event === 'agent_ui') {
           const decoded = decodeCoachAgentUi(payload.agentUi)
           if (!decoded) throw new Error('互动内容暂时无法读取，请同步记录后重试')
+          if (decoded.presentations.length && JSON.stringify(decoded) !== JSON.stringify(agentUi)) onContentReceived?.()
           agentUi = decoded
           onAgentUi?.(decoded, payload.agentUiUpdates)
         }
@@ -152,7 +154,7 @@ async function readTurnStream(
         if (event === 'message' && typeof payload.t === 'string') {
           content += payload.t
           onText(content)
-          onContentReceived?.()
+          if (payload.t.length > 0) onContentReceived?.()
         }
       }
     }

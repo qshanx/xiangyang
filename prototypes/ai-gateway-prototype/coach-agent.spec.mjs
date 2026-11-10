@@ -99,3 +99,39 @@ test('unverified proxy routes reject Agent probes and histories before upstream,
   const ordinary = await send({ messages: [{ role: 'user', content: 'hello' }] })
   assert.equal(ordinary.status, 200); assert.match(await ordinary.text(), /ordinary chat/); assert.equal(upstreamCalls, 1)
 })
+
+test('健康的 Agent 流持续输出时不会被网关总时长中断', async t => {
+  const upstream = createServer((_request, response) => {
+    response.writeHead(200, { 'Content-Type': 'text/event-stream' })
+    let count = 0
+    const timer = setInterval(() => {
+      response.write(`data: ${JSON.stringify({ model: 'synthetic-v1', choices: [{ delta: { content: '片段' }, finish_reason: null }] })}\n\n`)
+      if (++count === 8) { clearInterval(timer); response.end('data: [DONE]\n\n') }
+    }, 40)
+    response.on('close', () => clearInterval(timer))
+  })
+  const port = await listen(upstream); t.after(() => stop(upstream))
+  const send = await startGateway(t, { AI_GATEWAY_TIMEOUT_MS: '150', PROVIDER_KEY: 'synthetic-key', PROVIDER_URL: `http://127.0.0.1:${port}`,
+    AI_GATEWAY_MODEL_ROUTES: JSON.stringify({ coach: { model: 'synthetic-v1', endpointEnv: 'PROVIDER_URL', apiKeyEnv: 'PROVIDER_KEY' } }) })
+  const response = await send({ messages: [{ role: 'user', content: '长回答' }], tools: [{ type: 'function', function: { name: 'echo', parameters: { type: 'object' } } }] })
+  assert.equal(response.status, 200)
+  const body = await response.text()
+  assert.match(body, /\[DONE\]/, '持续流应完整结束，而不是在总时长到达时被网关截断')
+})
+
+test('网关心跳不能代替有效模型内容延长等待', async t => {
+  const upstream = createServer((_request, response) => {
+    response.writeHead(200, { 'Content-Type': 'text/event-stream' })
+    let count = 0
+    const timer = setInterval(() => {
+      response.write(': keepalive\n\n')
+      if (++count === 10) { clearInterval(timer); response.end('data: [DONE]\n\n') }
+    }, 40)
+    response.on('close', () => clearInterval(timer))
+  })
+  const port = await listen(upstream); t.after(() => stop(upstream))
+  const send = await startGateway(t, { AI_GATEWAY_TIMEOUT_MS: '150', PROVIDER_KEY: 'synthetic-key', PROVIDER_URL: `http://127.0.0.1:${port}`,
+    AI_GATEWAY_MODEL_ROUTES: JSON.stringify({ coach: { model: 'synthetic-v1', endpointEnv: 'PROVIDER_URL', apiKeyEnv: 'PROVIDER_KEY' } }) })
+  const response = await send({ messages: [{ role: 'user', content: '等待回答' }] })
+  assert.doesNotMatch(await response.text(), /\[DONE\]/, '只有心跳而无有效内容时仍须超时')
+})

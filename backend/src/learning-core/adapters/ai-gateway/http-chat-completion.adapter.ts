@@ -75,18 +75,11 @@ export class HttpChatCompletionAdapter implements ChatCompletionPort {
     if (agent && routeRevision) yield { content: '', routeRevision }
     let buffer = ''
     let receivedContent = false
-    const firstContentDeadline = Date.now() + Math.min(this.streamTimeoutMs(), FIRST_CONTENT_TIMEOUT_MS)
     try {
     while (true) {
       let readResult: ReadableStreamReadResult<Uint8Array>
       try {
-        const timeoutMs = receivedContent
-          ? this.streamTimeoutMs()
-          : firstContentDeadline - Date.now()
-        if (timeoutMs <= 0) {
-          void reader.cancel()
-          throw new ChatCompletionError('upstream_timeout', 'AI Gateway stream did not return content')
-        }
+        const timeoutMs = receivedContent ? this.streamTimeoutMs() : Math.min(this.streamTimeoutMs(), FIRST_CONTENT_TIMEOUT_MS)
         readResult = await this.readStreamChunk(reader, timeoutMs)
       } catch (error: any) {
         if (error instanceof ChatCompletionError) throw error

@@ -1015,10 +1015,15 @@ const server = createServer(async (request, response) => {
   }
 
   const controller = new AbortController()
-  const timeout = setTimeout(() => {
-    cancellationSource = 'timeout'
-    controller.abort()
-  }, isSpeech ? speechTimeoutMs : upstreamTimeoutMs)
+  let timeout
+  const armTimeout = () => {
+    clearTimeout(timeout)
+    timeout = setTimeout(() => {
+      cancellationSource = 'timeout'
+      controller.abort()
+    }, isSpeech ? speechTimeoutMs : upstreamTimeoutMs)
+  }
+  armTimeout()
   request.on('aborted', () => {
     cancellationSource = 'client_aborted'
     controller.abort()
@@ -1099,8 +1104,30 @@ const server = createServer(async (request, response) => {
       return
     }
 
+    const isEventStream = streamRequested && (upstream.headers.get('content-type') || '').includes('text/event-stream')
+    const streamDecoder = isEventStream ? new TextDecoder() : null
+    let streamBuffer = ''
     try {
       for await (const chunk of upstream.body) {
+        if (streamDecoder) {
+          streamBuffer += streamDecoder.decode(chunk, { stream: true })
+          let end
+          while ((end = streamBuffer.indexOf('\n')) !== -1) {
+            const line = streamBuffer.slice(0, end).trimEnd()
+            streamBuffer = streamBuffer.slice(end + 1)
+            if (!line.startsWith('data:')) continue
+            try {
+              const frame = JSON.parse(line.slice(5).trim())
+              const progress = frame?.choices?.some?.(choice => {
+                const delta = choice?.delta
+                return (typeof delta?.content === 'string' && delta.content.length > 0)
+                  || delta?.tool_calls?.some?.(call => call?.id || call?.function?.name || call?.function?.arguments)
+              })
+              if (progress) armTimeout()
+            } catch { /* Heartbeats, completion markers and invalid frames are not progress. */ }
+          }
+          if (streamBuffer.length > 1_000_000) streamBuffer = ''
+        }
         if (!response.write(chunk)) {
           await new Promise(resolve => response.once('drain', resolve))
         }
