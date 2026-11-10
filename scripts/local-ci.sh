@@ -213,9 +213,6 @@ backend_test_dependencies() {
 photo_study_checks() {
   if [[ "$photo_study_checked" == true ]]; then [[ "$photo_study_passed" == true ]]; return; fi
   photo_study_checked=true
-  local changed_schema=0
-  if printf '%s' "$plan" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const files=JSON.parse(s).files||[]; process.exit(files.some(file=>file.startsWith("backend/prisma/")||file==="backend/scripts/test-photo-study-postgres.sh")?0:1)})'; then changed_schema=1; fi
-  if (( changed_schema == 0 )); then photo_study_passed=true; return 0; fi
   if step photo-study-migration bash backend/scripts/test-photo-study-postgres.sh; then photo_study_passed=true; return 0; fi
   return 1
 }
