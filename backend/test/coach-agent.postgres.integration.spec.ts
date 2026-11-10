@@ -729,6 +729,37 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
     assert.equal(cancelledRows[1].contentType, 'process_stopped'); assert.equal((cancelledRows[1].agentState as any).status, 'stopped')
     assert.equal(await observer.tutorAnswerIdentity.count({ where: { v1MessageId: cancelledRows[1].id } }), 0)
 
+    await t.test('普通追问已保存但客户端丢失响应时重放原请求不重复生成', async () => {
+      const target = await session(), content = '可以紧接着讲第二题'
+      const context = { idempotencyKey: `lost-response-${suffix}`, conversationRef: `student-v1-session:${target.id}` }
+      response = 'text'; replyText = '第二题应先移项。'
+      const first = await send(target.id, { content, agentUiVersion: 1 }, undefined, context)
+      const before = calls, repeated = await send(target.id, { content, agentUiVersion: 1 }, undefined, context)
+      assert.equal(calls, before, '已保存的请求只重放，不重复调用模型')
+      assert.equal(repeated.at(-1).content, first.at(-1).content)
+      assert.equal((await read(target.id)).length, 2)
+      response = 'card'; replyText = '一起检查符号。'
+    })
+
+    await t.test('普通追问流中断后以同一请求恢复，保留前文且不重复消息', async () => {
+      const target = await session(), content = '可以紧接着讲第二题'
+      const context = { idempotencyKey: `second-question-${suffix}`, conversationRef: `student-v1-session:${target.id}` }
+      response = 'partial-fail'
+      await assert.rejects(send(target.id, { content, agentUiVersion: 1 }, undefined, context), /partial interruption/)
+      const interrupted = await read(target.id)
+      assert.equal(interrupted.length, 2)
+      assert.equal(interrupted[1].contentType, 'process_failed')
+      assert.equal(interrupted[1].content, '先检查条件。')
+      response = 'text'; replyText = '继续讲第二题。'
+      const recovered = await send(target.id, { content, agentUiVersion: 1 }, undefined, context)
+      const saved = await read(target.id)
+      assert.deepEqual(saved.map(row => row.id), interrupted.map(row => row.id))
+      assert.equal(saved.length, 2)
+      assert.equal(recovered.at(-1).content, '先检查条件。继续讲第二题。')
+      assert.equal(saved[1].content, recovered.at(-1).content)
+      response = 'card'; replyText = '一起检查符号。'
+    })
+
     const material = await db.knowledgeBase.create({ data: { name: `引用隔离-${suffix}`, createdById: student.id } })
     const originals = Object.fromEntries(['conversation', 'filterAccessibleKbIds', 'retrieval', 'sourceCitations', 'aiRouter', 'prepareTeachingInstruction', 'embedder'].map(key => [key, (service as any)[key]]))
     try {
@@ -738,6 +769,74 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
         const chunk = await db.knowledgeChunk.create({ data: { documentId: document.id, chunkIndex: 0, content: `授权教材片段${index}`, contentHash: String(index).repeat(64), metadata: { page: index + 1 } } })
         chunks.push({ chunkId: chunk.id, documentId: document.id, content: chunk.content, score: 1 })
       }
+      await t.test('教材首问没有可核验来源时不能冒称教材原文', async () => {
+        ;(service as any).filterAccessibleKbIds = async (_userId: number, ids: number[]) => ids.filter(id => id === material.id)
+        ;(service as any).conversation = new ConversationContext(db, { readConversationContext: async () => ({ chunks: [], background: '本轮索引未就绪，背景不可作为原文依据。' }) } as any)
+        ;(service as any).retrieval = { retrieve: async () => [] }
+        ;(service as any).sourceCitations = new SourceCitationService(db)
+        const target = await session()
+        await db.chatSession.update({ where: { id: target.id }, data: { selectedKbIds: JSON.stringify([material.id]) } })
+        response = 'text'; replyText = '教材原文说：这是一个未经核验的说法。'
+        let recorded = 0
+        const evidence = { idempotencyKey: `no-source-${suffix}`, conversationRef: `student-v1-session:${target.id}`,
+          requestId: randomUUID(), correlationId: randomUUID(), occurredAt: new Date().toISOString(),
+          record: async () => { recorded++; return { results: [{ status: 'recorded', evidenceRef: 'synthetic-evidence' }] } } }
+        await assert.rejects(send(target.id, { content: '教材第九页写了什么', agentUiVersion: 1 }, undefined, evidence), /无法核验/)
+        assert.equal(recorded, 0, '不可用提示不得记录为 tutor_answered completed')
+        const saved = await read(target.id)
+        assert.equal(saved.at(-1)?.contentType, 'process_failed')
+        assert.match(saved.at(-1)?.content || '', /无法核验/)
+        assert.doesNotMatch(saved.at(-1)?.content || '', /教材原文说/)
+      })
+      for (const question of ['我要学三角形', '书上是怎么讲的', '请依据我选择的教材说明三角形定义，并标明原文来源。']) await t.test(`自然教材提问可恢复来源：${question}`, async () => {
+        ;(service as any).filterAccessibleKbIds = async (_userId: number, ids: number[]) => ids.filter(id => id === material.id)
+        ;(service as any).conversation = new ConversationContext(db, { readConversationContext: async () => ({ chunks: [], background: '本轮索引未就绪。' }) } as any)
+        let searches = 0
+        ;(service as any).retrieval = { retrieve: async () => { searches++; return [chunks[0]] } }
+        ;(service as any).sourceCitations = new SourceCitationService(db)
+        const target = await session()
+        await db.chatSession.update({ where: { id: target.id }, data: { selectedKbIds: JSON.stringify([material.id]) } })
+        response = 'text'; replyText = '参考已找到的教材片段[S1]。'
+        const events = await send(target.id, { content: question, agentUiVersion: 1 })
+        const done = events.at(-1)
+        assert.equal(searches, 1)
+        assert.match(done.content, /教材片段/)
+        assert.equal(done.sources.length, 1)
+        assert.equal(done.sources[0].documentId, chunks[0].documentId)
+        assert.doesNotMatch(requests.at(-1).messages[0].content, /本轮索引未就绪/, '重查后的来源不能与旧版本背景混用')
+      })
+      await t.test('选择教材后的感谢等普通闲聊不被强制检索拦截', async () => {
+        ;(service as any).filterAccessibleKbIds = async (_userId: number, ids: number[]) => ids.filter(id => id === material.id)
+        ;(service as any).conversation = new ConversationContext(db, { readConversationContext: async () => ({ chunks: [], background: '暂未读取背景。' }) } as any)
+        ;(service as any).retrieval = { retrieve: async () => assert.fail('普通感谢不应强制补充检索') }
+        ;(service as any).sourceCitations = new SourceCitationService(db)
+        const target = await session()
+        await db.chatSession.update({ where: { id: target.id }, data: { selectedKbIds: JSON.stringify([material.id]) } })
+        response = 'text'; replyText = '不客气。'
+        const events = await send(target.id, { content: '谢谢', agentUiVersion: 1 })
+        assert.equal(events.at(-1).content, '不客气。')
+      })
+      await t.test('带图的教材首问也须检索且无来源不写完成证据', async () => {
+        ;(service as any).filterAccessibleKbIds = async (_userId: number, ids: number[]) => ids.filter(id => id === material.id)
+        ;(service as any).conversation = new ConversationContext(db, { readConversationContext: async () => ({ chunks: [], background: '索引未就绪。' }) } as any)
+        let query = ''
+        ;(service as any).retrieval = { retrieve: async (value: string) => { query = value; return [] } }
+        ;(service as any).sourceCitations = new SourceCitationService(db)
+        ;(service as any).aiRouter = { parseAttachments: async () => ({ parsed: [{ type: 'image', content: '合成三角形题图' }], textSections: [] }),
+          buildEnrichedQuestion: (text: string, parsed: any[]) => `${text}\n${parsed[0].content}` }
+        const target = await session()
+        await db.chatSession.update({ where: { id: target.id }, data: { selectedKbIds: JSON.stringify([material.id]) } })
+        let recorded = 0
+        const evidence = { idempotencyKey: `image-no-source-${suffix}`, conversationRef: `student-v1-session:${target.id}`,
+          requestId: randomUUID(), correlationId: randomUUID(), occurredAt: new Date().toISOString(),
+          record: async () => { recorded++; return { results: [{ status: 'recorded', evidenceRef: 'synthetic-evidence' }] } } }
+        try {
+          await assert.rejects(send(target.id, { content: '请依据教材解释这道题', agentUiVersion: 1,
+            attachments: [{ type: 'image', url: 'synthetic-unused.png', name: '合成题图' }] }, undefined, evidence), /无法核验/)
+          assert.match(query, /合成三角形题图/)
+          assert.equal(recorded, 0)
+        } finally { (service as any).aiRouter = originals.aiRouter }
+      })
       const figureContext = '【教材图号定位】图1-2，PDF物理第2页。本轮未传递图像像素，不能声称看过原图。学生可以点击教材来源卡查看同版原页及配图。教材整理正文节选：A与E是对应点。'
       Object.assign(chunks[1], { retrievalKind: 'figure_location', content: figureContext })
       for (const configured of [false, true]) {

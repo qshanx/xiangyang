@@ -120,6 +120,59 @@ test('fallback has its own deadline and is attempted only once', async t => {
   assert.deepEqual(f.calls.map(c => c[0]), ['recover', 'fallback'])
 })
 
+test('fallback 有独立期限，不受之前首字计时器影响', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let entered, finish, request
+  const started = new Promise(resolve => { entered = resolve })
+  const gate = new Promise(resolve => { finish = resolve })
+  const f = fixture(null)
+  f.input.stream = async () => { throw new Error('network') }
+  f.input.fallback = async value => { request = value; entered(); return gate }
+  const pending = sendChatTurn(f.input)
+  const observed = pending.then(value => ({ value }), error => ({ error }))
+  await started
+  t.mock.timers.tick(30000)
+  assert.equal(request.signal.aborted, false, '旧首字计时器不得提前终止恢复')
+  finish({ content: '恢复完成' })
+  assert.equal((await observed).value?.content, '恢复完成')
+})
+
+test('已验证的互动卡是有效内容，会刷新空闲计时器', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let writer, uiReceived
+  const seen = new Promise(resolve => { uiReceived = resolve })
+  const f = fixture(new Response(new ReadableStream({ start(c) { writer = c } })))
+  const stream = f.input.stream; let request
+  f.input.stream = async value => { request = value; return stream(value) }
+  f.input.onAgentUi = () => uiReceived()
+  const pending = sendChatTurn(f.input)
+  const observed = pending.then(value => ({ value }), error => ({ error }))
+  const card = { version: 1, presentations: [{ id: 'card-1', version: 1, afterTextOffset: 0, status: 'active', layout: 'stack', submissions: [], blocks: [{ id: 'choice-1', type: 'choice', purpose: 'diagnostic', prompt: '哪里不明白？', options: ['条件', '公式', '计算', '图形', '其他'].map((label, i) => ({ id: `option-${i}`, label })), allowNotes: true }] }] }
+  t.mock.timers.tick(29000)
+  writer.enqueue(encode(`event: agent_ui\ndata: ${JSON.stringify({ agentUi: card })}\n\n`))
+  await seen
+  t.mock.timers.tick(2000)
+  assert.equal(request.signal.aborted, false, '有效互动卡必须结束首字等待')
+  writer.enqueue(encode('event: done\ndata: {}\n\n'))
+  assert.equal((await observed).value?.agentUi?.presentations.length, 1)
+})
+
+test('空互动事件不能代替首条有效内容', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let writer, arrived
+  const seen = new Promise(resolve => { arrived = resolve })
+  const f = fixture(new Response(new ReadableStream({ start(c) { writer = c } })))
+  delete f.input.fallback
+  f.input.onAgentUi = () => arrived()
+  const pending = sendChatTurn(f.input)
+  const rejected = assert.rejects(pending, ChatTurnTimeoutError)
+  t.mock.timers.tick(29000)
+  writer.enqueue(encode(`event: agent_ui\ndata: ${JSON.stringify({ agentUi: { version: 1, presentations: [] } })}\n\n`))
+  await seen
+  t.mock.timers.tick(1000)
+  await rejected
+})
+
 test('partial text removes the total deadline and uses an idle deadline', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   let writer, cancelled = false, sawFirstText, sawSecondText

@@ -2472,6 +2472,35 @@ async *streamMessage(
 
     const conversationBackground = conversationTurn.options.conversationBackground
     if (conversationBackground !== undefined) candidateSources = await this.sourceCitations.resolve(chunks)
+    const outsideTextbook = /教材外|课本外|书外/.test(dto.content)
+    const asksForTextbook = !outsideTextbook && /教材|课本|书上|书中|书里|这本书|原文|出处|来源|页码/.test(dto.content)
+    const casual = isStudentGreeting(dto.content) || /^(?:谢谢|多谢|感谢|好的|明白了|再见|不用了)[！!。.?？~～\s]*$/i.test(dto.content.trim())
+    if (ordinaryConversation && selectedKbIds.length > 0 && !dto.agentSubmission && !casual
+      && dto[processTurn]?.resumeContent === undefined && candidateSources.length === 0) {
+      try {
+        const previous = (conversationTurn.options.historyMessages || []).filter(row => row.role === 'user' && !row.contextKind)
+          .slice(-2).map(row => row.content.slice(0, 600)).join('\n')
+        const query = previous && /这|那|刚才|上[一句步题]|继续|为什么|怎么/.test(dto.content)
+          ? `${previous}\n追问：${llmQuestion}` : llmQuestion
+        chunks = await this.retrieval.retrieve(query, selectedKbIds, 5)
+        candidateSources = await this.sourceCitations.resolve(chunks)
+      } catch {
+        signal?.throwIfAborted()
+        chunks = []
+      }
+      const grounding = candidateSources.length > 0
+        ? '教材依据以本轮检索片段及其来源为准。'
+        : '本轮没有可核验的教材片段和来源，不得声称引用教材。'
+      const priorBackground = typeof conversationTurn.options.conversationBackground === 'string'
+        ? conversationTurn.options.conversationBackground.trim()
+        : ''
+      conversationTurn.options.conversationBackground = priorBackground ? `${priorBackground}\n${grounding}` : grounding
+      if (candidateSources.length === 0 && asksForTextbook) {
+        const unavailable = '当前无法核验所选教材的相关原文和来源，请稍后重试或换个问题。'
+        yield { type: 'text_delta', text: unavailable }
+        throw new StudentMessageStreamError('KNOWLEDGE_BASE_UNAVAILABLE', unavailable)
+      }
+    }
     const options = ordinaryConversation || selectedKbIds.length === 0
       ? conversationTurn.options
       : {

@@ -164,13 +164,38 @@ test('Agent cancellation after asynchronous tool cannot publish late UI', async 
   assert.equal(events.some(event => event.type === 'ui' || event.type === 'completed'), false)
 })
 
+test('Agent 持续输出超过执行预算时仍能完成', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const releases: Array<() => void> = [], notices: Array<() => void> = []
+  const gates = Array.from({ length: 3 }, () => new Promise<void>(resolve => { releases.push(resolve) }))
+  const entered = Array.from({ length: 3 }, () => new Promise<void>(resolve => { notices.push(resolve) }))
+  const port: any = { stream: async function* () {
+    yield { content: '先解释。', model: 'synthetic-v1' }
+    for (let i = 0; i < gates.length; i++) {
+      notices[i](); await gates[i]
+      yield { content: `继续${i}。` }
+    }
+    yield { content: '', finishReason: 'stop' }
+  } }
+  const running = collect(new CoachAgentRunner(port).run({ ...input(async () => { throw new Error('unexpected tool') }), allowLongStreaming: true }))
+  const observed = running.then(value => ({ value }), error => ({ error }))
+  for (let i = 0; i < gates.length; i++) {
+    await entered[i]
+    t.mock.timers.tick(31_000)
+    releases[i]()
+  }
+  const result = await observed
+  assert.equal('error' in result, false, '多次有效输出时不能被总时长截断')
+  assert.equal((result as any).value.at(-1).content, '先解释。继续0。继续1。继续2。')
+})
+
 test('Agent total deadline rejects a blocked tool and never publishes its late UI', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const fake = scripted([callEvents(COACH_UI_TOOL.name, card)])
   let ready!: () => void, release!: () => void
   const entered = new Promise<void>(r => { ready = r }), gate = new Promise<void>(r => { release = r })
   const seen: CoachAgentEvent[] = []
-  const running = (async () => { for await (const event of new CoachAgentRunner(fake.port).run(input(async () => { ready(); await gate; return { output: {}, presentation, waiting: true } }))) seen.push(event) })()
+  const running = (async () => { for await (const event of new CoachAgentRunner(fake.port).run({ ...input(async () => { ready(); await gate; return { output: {}, presentation, waiting: true } }), allowLongStreaming: true })) seen.push(event) })()
   const rejected = assert.rejects(running, (error: any) => error.code === 'budget_exceeded')
   await entered
   t.mock.timers.tick(COACH_AGENT_LIMITS.milliseconds)
