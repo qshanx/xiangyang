@@ -268,6 +268,7 @@ configuration_checks() {
 }
 module_checks() {
   local component="$1" owner="${1%%-*}" selection
+  export LOCAL_CI_CHANGED_FILES=$(printf '%s' "$plan" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.stringify(JSON.parse(s).files||[])))')
   if [[ "$component" == backend-learning-report ]]; then
     install_package backend
     step prisma npm --prefix backend run prisma:generate || return 1

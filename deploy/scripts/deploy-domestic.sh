@@ -219,6 +219,21 @@ fi
 # access secret. DashScope credentials stay in the Gateway-owned restricted
 # file, so neither PM2 nor the business release needs provider credentials.
 domestic_gateway_env=/data/xiangyang-ai-gateway/shared/.env
+app_swap_only=0
+if [[ -n "${XIANGYANG_RELEASE_ARTIFACT_FILE:-}" ]]; then
+  same_tree() {
+    [[ -e "$1" && -e "$2" ]] || return 1
+    diff -qr "$1" "$2" >/dev/null
+  }
+  if same_tree "$release_dir/backend/package-lock.json" "$backend_dir/package-lock.json"     && same_tree "$release_dir/backend/prisma/schema.prisma" "$backend_dir/prisma/schema.prisma"     && same_tree "$release_dir/backend/prisma/migrations" "$backend_dir/prisma/migrations"; then
+    app_swap_only=1
+  fi
+fi
+if (( app_swap_only == 1 )); then
+  echo "依赖锁和数据库迁移未变化，只替换应用产物。"
+  ln -sfn "$backend_dir/.env" "$release_dir/backend/.env"
+else
+domestic_gateway_env=/data/xiangyang-ai-gateway/shared/.env
 backup_path "$backend_dir/.env" "$backup_dir/backend.env"
 backup_path "$domestic_gateway_env" "$backup_dir/domestic-gateway.env"
 coach_gateway_previous_release="$(readlink -f /data/xiangyang-ai-gateway/current || true)"
@@ -240,6 +255,7 @@ ln -sfn "$backend_dir/.env" "$release_dir/backend/.env"
 # New OCR capability is proven before the backend reads its endpoint on restart.
 # The previous OCR stays live; rollback restores its URL and removes only our candidate.
 OCR_RELEASE_ENTRY=domestic node "$release_dir/deploy/scripts/deploy-ocr.cjs" start "$release_dir" "$backup_dir"
+fi
 phase_mark "网关和 OCR 准备"
 
 (
@@ -341,6 +357,9 @@ phase_mark "应用文件备份"
   # Database backups are managed on a separate schedule, not on each release.
   # Special one-off operations below still refuse to run without their required backup.
   phase_mark "数据库准备（定时备份独立管理）"
+  if (( app_swap_only == 1 )); then
+    echo "跳过本次数据库迁移、种子和配套入库。"
+  else
   node -r dotenv/config "$PROJECT_DIR/deploy/scripts/recover-vocabulary-version-migration.cjs"
   node "$PROJECT_DIR/deploy/scripts/apply-rag-cutover.cjs" \
     "$release_dir/backend" "$backup_dir/database.dump" \
@@ -383,6 +402,7 @@ NODE
     npx ts-node --project prisma/tsconfig.json prisma/seed-vocabulary-admin-demo.ts --apply > "$backup_dir/vocabulary-admin-demo-applied.json"
     install -m 600 "$backup_dir/vocabulary-admin-demo-applied.json" "$vocabulary_demo_receipt"
     echo "admin 专属词汇演示已写入；预览和批次回执保存在发布备份目录。"
+  fi
   fi
 )
 
@@ -826,13 +846,18 @@ if [[ -f "$markdown_corpus_marker" && ! -f "$markdown_corpus_course_marker" ]]; 
   echo "✅ Markdown 教材学生课程卡发布完成，验收报告: $markdown_corpus_course_report"
 fi
 
+if (( app_swap_only == 0 )); then
 (
   cd "$release_dir/backend"
   npm prune --omit=dev --no-audit --no-fund
 )
+fi
 
 phase_mark "数据库处理和配套服务"
 
+if (( app_swap_only == 1 )); then
+  echo "跳过切换前重复启动，直接替换产物后做正式健康检查。"
+else
 smoke_started=$SECONDS
 smoke_port="${RELEASE_SMOKE_PORT:-3002}"
 smoke_log="$release_dir/backend-startup-smoke.log"
@@ -857,6 +882,7 @@ fi
 )
 
 printf '发布耗时 服务器/切换前启动验收: %ss\n' "$((SECONDS - smoke_started))"
+fi
 staging_started=$SECONDS
 rm -rf "$backend_dir/dist.next" "$backend_dir/node_modules.next" "$backend_dir/prisma.next"
 cp -a "$release_dir/backend/dist" "$backend_dir/dist.next"

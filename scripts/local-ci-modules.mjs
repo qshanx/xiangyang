@@ -121,6 +121,24 @@ export function moduleComponent(file) {
   if ((/^(backend|frontend)\/test\/[^/]+\.spec\.(ts|mjs)$/.test(file) || file === 'backend/scripts/test-photo-study-postgres.sh') && learningTestFile(file)) return `${file.split('/')[0]}-student-learning`
   return null
 }
+function changedModuleTests(component, root) {
+  const raw = process.env.LOCAL_CI_CHANGED_FILES
+  if (!raw) return null
+  const changed = JSON.parse(raw)
+  if (!Array.isArray(changed)) return null
+  const owner = component.startsWith('frontend') ? 'frontend' : 'backend'
+  const extension = owner === 'backend' ? '.spec.ts' : '.spec.mjs'
+  const names = changed.filter(file => file.startsWith(`${owner}/test/`) && file.endsWith(extension) && !file.slice(owner.length + 1).includes('/'))
+    .map(file => file.slice(owner.length + 1))
+  if (!names.length || names.some(file => file.split('/').length !== 2)) return null
+  const sourceChanged = changed.some(file => file.startsWith(`${owner}/src/`) || file.startsWith(`${owner}/prisma/`) || file.endsWith('package.json') || file.endsWith('package-lock.json'))
+  if (!sourceChanged) return [...new Set(names)].sort()
+  const related = names.filter(file => {
+    const stem = file.split('/').at(-1).replace(/\.(browser\.integration|postgres\.integration|integration)?\.spec\.(ts|mjs)$/, '')
+    return changed.some(source => source.includes(stem.replaceAll('-', '')) || source.split('/').at(-1).replace(/\.(vue|ts)$/, '').includes(stem.split('-')[0]))
+  })
+  return related.length ? [...new Set(related)].sort() : null
+}
 export function moduleTests(component, root = process.cwd()) {
   if (Object.hasOwn(frontendSuites.components, component)) {
     const allShared = moduleTests('frontend-student-learning', root).filter(file => !file.includes('.browser.integration.'))
@@ -141,6 +159,8 @@ export function moduleTests(component, root = process.cwd()) {
     if (!tests.length) throw Error('模块缺少测试，拒绝空检查')
     return tests
   }
+  const focused = changedModuleTests(component, root)
+  if (focused) return focused
   if (!['backend-student-learning', 'frontend-student-learning'].includes(component)) throw Error('未知业务模块')
   const owner = component.split('-')[0]
   const extension = owner === 'backend' ? '.spec.ts' : '.spec.mjs'
