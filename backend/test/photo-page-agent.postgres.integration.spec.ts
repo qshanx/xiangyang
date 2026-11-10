@@ -800,6 +800,24 @@ test('explicit recording preserves a blank-answer candidate without inventing a 
   } finally { await f.close() }
 })
 
+test('a complete desktop question without an original answer can start coaching after recording', { skip: !url, timeout: 20000 }, async () => {
+  const f = await fixture()
+  try {
+    f.setResponse({ questions: [question('q1', 'pending', '')] })
+    const staged = await f.stage()
+    await f.prisma.photoStudyBatch.update({ where: { id: staged.id }, data: { contractVersion: 3 } })
+    const batch = await f.agent.transcribeIncremental(f.user.id, staged.pages[0].id, { expectedBatchRevision: staged.revision, requestId: randomUUID() }, () => {})
+    const candidate = batch.candidates[0]
+    await assert.rejects(f.photos.startTeaching(f.user.id, candidate.id, randomUUID(), candidate.revision, batch.revision))
+    await f.photos.recordCandidate(f.user.id, candidate.id, candidate.revision, batch.revision, randomUUID())
+    const [saved] = await f.photos.listFavorites(f.user.id)
+    const session = await f.photos.startTeaching(f.user.id, saved.id, randomUUID(), saved.revision, saved.batchRevision)
+    assert.ok(session.sessionId)
+    assert.equal(session.wrongQuestionId, null)
+    assert.equal((await f.photos.listFavorites(f.user.id))[0].assessment.verdict, 'pending')
+  } finally { await f.close() }
+})
+
 test('recording a question does not interrupt recognition of another page', { skip: !url, timeout: 20000 }, async () => {
   const f = await fixture(), gate = deferred()
   try {
@@ -919,8 +937,26 @@ test('location never changes the source of a question recorded while recognition
     const other = result.candidates.find(item => item.source?.questionNo === '2')!
     assert.deepEqual(result.candidates.find(item => item.id === candidate.id)?.regions, [])
     assert.deepEqual(result.pages[0].agent?.questionFrames?.find(frame => frame.candidateId === candidate.id)?.regions, [{ pageId: batch.pages[0].id, rect: { x: 3, y: 3, width: 55, height: 15 } }])
+    assert.deepEqual((result.candidates.find(item => item.id === candidate.id) as any).displayRegions, [{ pageId: batch.pages[0].id, rect: { x: 3, y: 3, width: 55, height: 15 } }])
     assert.deepEqual(result.pages[0].agent?.questionFrames?.find(frame => frame.candidateId === other.id)?.regions, [{ pageId: batch.pages[0].id, rect: { x: 3, y: 25, width: 55, height: 15 } }])
   } finally { gate.resolve(); if (running) await running.catch(() => {}); await f.close() }
+})
+
+test('location arriving more than two seconds after transcription still supplies the question frame', { skip: !url, timeout: 20000 }, async () => {
+  const f = await fixture()
+  try {
+    const batch = await f.stage(), pageId = batch.pages[0].id
+    const ocr = { recognizeImageLayout: async () => ({ version: 1, coordinateSpace: 'normalized_1000', lines: [
+      { id: 1, text: '1. 计算1+1', confidence: .9, rect: { x: 100, y: 100, width: 600, height: 80 } },
+    ] }) }
+    f.ai.locateUploadedQuestionImage = async () => {
+      await new Promise(resolve => setTimeout(resolve, 2300))
+      return [{ rect: { x: 3, y: 3, width: 55, height: 15 }, materialRects: [] }]
+    }
+    const agent = new PhotoPageAgentService(f.prisma, f.ai, f.photos, f.refs, ocr as any)
+    const result = await agent.transcribeIncremental(f.user.id, pageId, { expectedBatchRevision: batch.revision, requestId: randomUUID() }, () => {})
+    assert.equal(result.pages[0].agent?.questionFrames?.length, 1)
+  } finally { await f.close() }
 })
 
 test('late location cannot attach frames after changing the selected range', { skip: !url, timeout: 20000 }, async () => {

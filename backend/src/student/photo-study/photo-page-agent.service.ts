@@ -179,7 +179,7 @@ export class PhotoPageAgentService {
         if (state.status === 'running') throw new BadRequestException('模型未返回可用题卡，请人工框选题目。')
         if (onCandidate && state.status === 'ready') {
           let timer: ReturnType<typeof setTimeout> | undefined
-          const located = await Promise.race([location, new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 2000) })])
+          const located = await Promise.race([location, new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 10000) })])
           if (timer) clearTimeout(timer)
           if (located) {
             try {
@@ -228,6 +228,12 @@ export class PhotoPageAgentService {
       const matched = matchPhotoLocations(candidates, located.locations, located.layout, located.width, located.height, pageId, scope)
       const questionFrames = candidates.flatMap(candidate => { const regions = matched.get(candidate.id); return regions ? [{ candidateId: candidate.id, regions }] : [] })
       if (!questionFrames.length) return []
+      for (const candidate of candidates) {
+        const regions = matched.get(candidate.id)
+        const source = candidate.source as Record<string, unknown> | null
+        if (candidate.status !== 'collected' || !regions?.length || !source || source.displayRegions) continue
+        await tx.photoStudyCandidate.updateMany({ where: { id: candidate.id, revision: candidate.revision, status: 'collected' }, data: { source: json({ ...source, displayRegions: regions }), revision: { increment: 1 } } })
+      }
       const updated = await tx.photoStudyBatch.updateMany({ where: { id: page.batchId, userId, status: 'draft', revision: page.batch.revision }, data: { revision: { increment: 1 } } })
       if (updated.count !== 1) throw new ConflictException('内容已更新，请重新加载')
       await this.syncOtherRunningPages(tx, page.batchId, pageId, page.batch.revision)
@@ -397,7 +403,7 @@ export class PhotoPageAgentService {
     if (page.batch.candidates.some(candidate => candidatePageIds(candidate).includes(page.id) && !(incremental && (candidate.status === 'collected' || photoUserEdited(candidate))))) throw new ConflictException('本页已有题目，请保留现有结果并人工框选新题')
   }
   private async page(tx: PrismaClient | Prisma.TransactionClient, userId: number, pageId: string) {
-    const page = await tx.photoStudyPage.findFirst({ where: { id: pageId, batch: { userId } }, select: { id: true, batchId: true, order: true, agentState: true, batch: { select: { revision: true, status: true, mode: true, collectionStyle: true, acquisitionStatus: true, contractVersion: true, candidates: { where: { status: { not: 'superseded' } }, select: { id: true, status: true, source: true, regions: true, card: true, recognitionEvidence: true } } } } } })
+    const page = await tx.photoStudyPage.findFirst({ where: { id: pageId, batch: { userId } }, select: { id: true, batchId: true, order: true, agentState: true, batch: { select: { revision: true, status: true, mode: true, collectionStyle: true, acquisitionStatus: true, contractVersion: true, candidates: { where: { status: { not: 'superseded' } }, select: { id: true, revision: true, status: true, source: true, regions: true, card: true, recognitionEvidence: true } } } } } })
     if (!page) throw new NotFoundException('图片不存在')
     return page
   }
