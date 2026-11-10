@@ -117,6 +117,31 @@ for (const content of ['你好', '这么快', '上一句是什么意思？', '�
   })
 }
 
+for (const content of ['教材第九页写了什么？', '书上是怎么讲的？']) {
+  test(`无教材来源时拒绝编造原文：${content}`, async () => {
+    const f = createFixture(true)
+    await assert.rejects(async () => {
+      for await (const _ of f.service.streamMessage(41, 8, '小满', { content })) {}
+    }, /无法核验所选教材/)
+    assert.equal(f.calls.length, 0)
+  })
+}
+
+test('带图片要求教材原文但没有可核验来源时拒绝编造', async () => {
+  const f = createFixture(true)
+  ;(f.service as any).aiRouter = {
+    parseAttachments: async () => ({ parsed: [], textSections: ['图片中是一道三角形题目。'] }),
+    buildEnrichedQuestion: (question: string, _: unknown, sections: string[]) => sections.join('\n') + '\n' + question,
+  }
+  await assert.rejects(async () => {
+    for await (const _ of f.service.streamMessage(41, 8, '小满', {
+      content: '请根据图片说明教材原文和来源',
+      attachments: [{ type: 'image', url: '/uploads/chat/1-2.png', fileName: 'question.png', mimeType: 'image/png' }],
+    })) {}
+  }, /无法核验所选教材/)
+  assert.equal(f.calls.length, 0)
+})
+
 
 test('选库对话模型失败返回可重试提示，不冒充教材无内容', async () => {
   const f = createFixture(true)
