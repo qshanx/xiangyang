@@ -3,6 +3,9 @@ import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { buildConversationPrompt } from '../src/rag/conversation-context'
 import { StudentService } from '../src/student/student.service'
+import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
+import { modelAgentFingerprint } from '../src/learning-core/coach-agent/coach-agent-capability'
+import { syntheticAgentEvidence } from './fixtures/coach-agent-evidence'
 
 function createFixture(withKb = false, teacherPrompt?: string) {
   const messages: any[] = []
@@ -182,6 +185,40 @@ test('选库普通聊天不会因后台配置而隐式转入配置教练', async
   assert.equal(response.content, '这是普通对话回答。')
   assert.equal(instructionResolutions, 0)
   assert.equal(f.calls.length, 1)
+})
+
+
+test('页面使用的 Agent 请求在路由证明过期时重新核验后继续回答', async () => {
+  const f = createFixture()
+  const model: any = { id: 7, provider: 'openai', modelCode: 'test-model', isActive: 1, capability: 'chat', fallbackModelId: null, maxTokensLimit: 1000, temperature: 0, topP: 1, timeoutMs: null, encryptedApiKey: 'synthetic', apiEndpoint: 'https://gateway.example.test' }
+  const stale = 'a'.repeat(64), current = 'b'.repeat(64)
+  model.agentCapability = { protocolVersion: 1, alias: 'coach', routeRevision: stale, configFingerprint: modelAgentFingerprint(model), verifiedAt: new Date().toISOString(), tools: true, streaming: true, vision: false, actualModel: 'test-model', evidence: syntheticAgentEvidence('test-model') }
+  let stored = model.agentCapability, updatedAt = new Date('2026-11-10T00:00:00Z')
+  f.prisma.aiModel.findUnique = async () => ({ ...model, agentCapability: stored, updatedAt })
+  f.prisma.aiModel.findMany = async () => [{ ...model, agentCapability: stored, updatedAt }]
+  f.prisma.aiModel.updateMany = async ({ data }: any) => { stored = data.agentCapability; updatedAt = new Date(updatedAt.getTime() + 1000); return { count: 1 } }
+  const requests: any[] = []
+  const port = { stream: async function* (request: any) {
+    requests.push(request)
+    if (request.expectedRouteRevision === stale) { const { ChatCompletionError } = require('../src/learning-core/ports/chat-completion.port'); throw new ChatCompletionError('route_revision_mismatch', 'stale') }
+    if (request.messages[0]?.content === '路由核验') { yield { content: '', routeRevision: current }; return }
+    if (request.toolChoice === 'required') {
+      yield { content: '', routeRevision: current, model: 'test-model', toolCallDeltas: [{ index: 0, id: 'probe', function: { name: 'agent_probe_echo', arguments: JSON.stringify({ value: request.messages[0].content.match(/[0-9a-f-]{36}/)[0] }) } }] }
+      yield { content: '', finishReason: 'tool_calls' }; return
+    }
+    if (request.messages.at(-1)?.role === 'tool') { yield { content: JSON.parse(request.messages.at(-1).content).proof, model: 'test-model', finishReason: 'stop' }; return }
+    yield { content: '三角形有三个角。', model: 'test-model', finishReason: 'stop' }
+  } }
+  ;(f.service as any).streamGatewayRouting = new ChatGatewayRouting(true, { 'openai:test-model': 'coach' })
+  ;(f.service as any).agentChat = port
+  ;(f.service as any).probeAgentCapability = require('../src/ai-models/coach-agent-capability-probe').probeCoachAgentCapability
+  const events: any[] = []
+  for await (const event of f.service.streamMessage(41, 8, '小满', { content: '请只回复：三角形有三个角。', kbIds: [], agentUiVersion: 2 })) events.push(event)
+  assert.equal(events.filter(event => event.type === 'text_delta').map(event => event.text).join(''), '三角形有三个角。')
+  assert.equal(events[events.length - 1].type, 'completed')
+  assert.equal(stored.routeRevision, current)
+  assert.equal(requests.filter(request => request.expectedRouteRevision === stale).length, 0)
+  assert.equal(f.calls.length, 0)
 })
 
 test('配置教练的历史清理不删除学生提到引用来源的原话', async () => {

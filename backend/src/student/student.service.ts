@@ -5,7 +5,8 @@ import { AI_COACH_INTERACTIVE_QUESTION_PROMPT, AI_COACH_AGENT_INTERACTIVE_QUESTI
 import { CHAT_COMPLETION_PORT, type ChatCompletionPort, type ChatCompletionMessage } from '../learning-core/ports/chat-completion.port'
 import { CoachAgentRunner } from '../learning-core/coach-agent/coach-agent-runner'
 import { COACH_UI_TOOL, COACH_SEARCH_TOOL } from '../learning-core/coach-agent/coach-agent-tools'
-import { readVerifiedCoachAgentBinding, sameCoachAgentBinding, type CoachAgentBinding } from '../learning-core/coach-agent/coach-agent-capability'
+import { modelAgentFingerprint, readVerifiedCoachAgentBinding, sameCoachAgentBinding, type CoachAgentBinding } from '../learning-core/coach-agent/coach-agent-capability'
+import { ChatCompletionError } from '../learning-core/ports/chat-completion.port'
 import { coachAgentHistory, coachAgentText, newCoachAgentState, publicCoachAgentMessage, publicCoachAgentUi, readAgentSubmission, readCoachAgentState, submissionFingerprint, supportsCoachAgentUi } from './coach-agent-state'
 import { coachModelCitation, StudentCoachAgentOwner } from './student-coach-agent'
 import { isCoachUiVersion, type CoachAgentUi, type CoachAgentUiUpdate } from '../learning-core/public/v1/coach-agent-ui'
@@ -165,6 +166,7 @@ export class StudentService {
     private readonly versionSourceStorage: Pick<DocumentVersionSourceStorage, 'resolveImmutablePath'> = new LocalDocumentVersionSourceStorage(),
     @Optional() private readonly reportTool?: StudentReportTool,
     @Optional() @Inject(CHAT_COMPLETION_PORT) private readonly agentChat?: ChatCompletionPort,
+    private readonly probeAgentCapability: typeof import('../ai-models/coach-agent-capability-probe').probeCoachAgentCapability = require('../ai-models/coach-agent-capability-probe').probeCoachAgentCapability,
   ) { this.conversation = new ConversationContext(prisma, retrieval) }
 
   private async findGatewayStreamModel(modelId?: number): Promise<{
@@ -2667,6 +2669,16 @@ async *streamMessage(
       }
     }
     initial.binding = binding
+    let currentBinding: CoachAgentBinding | null
+    try {
+      currentBinding = await this.refreshStaleAgentRoute(binding, !!dto.attachments?.some(item => item.type === 'image'), signal)
+    } catch (error) {
+      if (!(error instanceof ChatCompletionError) || error.code !== 'route_revision_mismatch') throw error
+      currentBinding = null
+    }
+    if (!currentBinding) throw new StudentMessageStreamError('COACH_UNAVAILABLE', '这次回答没有完成，请重试。')
+    if (process.resumeContent !== undefined && !sameCoachAgentBinding(binding, currentBinding)) throw new StudentMessageStreamError('COACH_RESUME_UNAVAILABLE', '模型路由已更新，已保存内容保留，请重新发起交流。')
+    binding = currentBinding
     const { routeRevision, actualModel } = binding.primary.capability
     await this.prisma.$transaction(async tx => {
       signal?.throwIfAborted()
@@ -2716,7 +2728,7 @@ async *streamMessage(
     const savedWaiting = process.resumeContent !== undefined && initial.receipts.some(receipt => receipt.waiting)
     const resumed = savedWaiting ? (async function* () { yield { type: 'completed' as const, content: process.resumeContent!, waiting: true } })()
       : new CoachAgentRunner(this.agentChat!).run({ runId, modelAlias: model.modelAlias, routeRevision, actualModel, messages, initialContent: process.resumeContent,
-      tools: [COACH_UI_TOOL, ...(kbIds.length ? [COACH_SEARCH_TOOL] : [])], maxTokens: Math.min(model.maxTokens, 8000), signal,
+      tools: [COACH_UI_TOOL, ...(kbIds.length ? [COACH_SEARCH_TOOL] : [])], maxTokens: Math.min(model.maxTokens, 8000), signal, allowLongStreaming: true,
       assertActive: activeSignal => owner.assertActive(activeSignal), execute: call => owner.execute(call, search) })
     for await (const event of resumed) {
       if (event.type === 'text_delta') { yield event; continue }
@@ -2738,6 +2750,66 @@ async *streamMessage(
         assistantMessage: { ...(response?.assistantMessage || turn!.assistantMessage), agentUi: finalUi },
         agentUi: finalUi, agentUiUpdates: [...(dto[submittedAgentUi] || []), ...owner.uiUpdates], evidenceRefs: response?.evidenceRefs || turn?.evidenceRefs,
         evidenceCorrelationId: evidenceContext?.correlationId }
+    }
+  }
+
+  private async refreshStaleAgentRoute(binding: CoachAgentBinding, needsVision: boolean, signal?: AbortSignal): Promise<CoachAgentBinding | null> {
+    if (!this.agentChat || !this.probeAgentCapability) return binding
+    const current = await this.currentAgentRouteRevision(binding.primary.capability.alias, signal)
+    if (!current || current === binding.primary.capability.routeRevision) return binding
+    const backupAlias = binding.backup?.capability.alias
+    const backupRevision = binding.backup && backupAlias ? await this.currentAgentRouteRevision(backupAlias, signal) : null
+    if (binding.backup && !backupRevision) return null
+    const models = await this.prisma.aiModel.findMany({ where: { id: { in: [binding.primary.modelId, ...(binding.backup ? [binding.backup.modelId] : [])] } } })
+    const primary = models.find(model => model.id === binding.primary.modelId)
+    const backup = binding.backup ? models.find(model => model.id === binding.backup!.modelId) : null
+    if (!primary || (binding.backup && !backup)) return null
+    const deadline = Date.now() + 20_000
+    const probe = async (model: NonNullable<typeof primary>, alias: string, revision: string) => {
+      const proof = await this.probeAgentCapability!(this.agentChat!, alias, modelAgentFingerprint(model), needsVision,
+        { configuredModel: model.modelCode, environment: 'configured-gateway' }, deadline)
+      if (proof.routeRevision !== revision) throw new ChatCompletionError('route_revision_mismatch', 'AI Gateway route changed during verification')
+      return proof
+    }
+    let proofs
+    try {
+      proofs = [await probe(primary, binding.primary.capability.alias, current), ...(backup && backupAlias && backupRevision ? [await probe(backup, backupAlias, backupRevision)] : [])]
+    } catch (error) { if (signal?.aborted || error instanceof ChatCompletionError) throw error; return null }
+    if (backup && backupAlias) proofs[0].backup = { modelId: backup.id, alias: backupAlias, evidenceId: proofs[1].evidence.id, configFingerprint: proofs[1].configFingerprint }
+    try {
+      await this.prisma.$transaction(async tx => {
+        for (const [index, model] of [primary, ...(backup ? [backup] : [])].entries()) {
+          const saved = await tx.aiModel.updateMany({ where: { id: model.id, updatedAt: model.updatedAt }, data: { agentCapability: proofs[index] as any } })
+          if (saved.count !== 1) throw new Error('agent_capability_changed')
+        }
+      })
+    } catch (error) { if (signal?.aborted) throw error; return null }
+    const refreshed = await this.prisma.aiModel.findMany({ where: { id: { in: models.map(model => model.id) } } })
+    return readVerifiedCoachAgentBinding(
+      refreshed.find(model => model.id === primary.id)!, binding.primary.capability.alias,
+      backup ? refreshed.find(model => model.id === backup.id) : null, backupAlias, needsVision,
+    )
+  }
+
+  private async currentAgentRouteRevision(alias: string, signal?: AbortSignal): Promise<string | null> {
+    const valid = (value: string | undefined) => value && /^[a-f0-9]{64}$/.test(value) ? value : ''
+    const read = async (expected?: string) => {
+      let revision = ''
+      for await (const event of this.agentChat!.stream({
+        modelAlias: alias, messages: [{ role: 'user', content: '路由核验' }], maxTokens: 1, temperature: 0, signal,
+        tools: [{ type: 'function', function: { name: 'route_probe', description: '只用于读取当前路由版本。', parameters: { type: 'object', additionalProperties: false } } }],
+        toolChoice: 'none', ...(expected ? { expectedRouteRevision: expected } : {}),
+      })) revision ||= valid(event.routeRevision)
+      return revision
+    }
+    try {
+      const advertised = await read()
+      if (!advertised) return null
+      const confirmed = await read(advertised)
+      return confirmed === advertised ? advertised : null
+    } catch (error) {
+      if (signal?.aborted) throw error
+      return null
     }
   }
 
