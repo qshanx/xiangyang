@@ -4,6 +4,7 @@ import { ValidationPipe, Logger } from '@nestjs/common'
 import { NestExpressApplication } from '@nestjs/platform-express'
 import * as express from 'express'
 import { join } from 'path'
+import { frontendAssetCacheControl } from './frontend-static-cache'
 import { AppModule } from './app.module'
 import { McpBusinessDataService } from './mcp/mcp-business-data.service'
 import { mcpAuthRouter } from '@modelcontextprotocol/sdk/server/auth/router.js'
@@ -56,7 +57,12 @@ async function bootstrap() {
 
   // 前端静态文件服务（生产部署时提供 SPA）
   const frontendDist = join(__dirname, '..', '..', 'frontend', 'dist')
-  app.useStaticAssets(frontendDist)
+  app.useStaticAssets(frontendDist, {
+    setHeaders(response, filePath) {
+      const cacheControl = frontendAssetCacheControl(filePath)
+      if (cacheControl) response.setHeader('Cache-Control', cacheControl)
+    },
+  })
 
   // 全局前缀
   app.setGlobalPrefix('api')
@@ -88,6 +94,8 @@ async function bootstrap() {
     if (req.path.startsWith('/api') || req.path.startsWith('/uploads')) {
       return next()
     }
+    const cacheControl = frontendAssetCacheControl(join(frontendDist, 'index.html'))
+    if (cacheControl) res.setHeader('Cache-Control', cacheControl)
     res.sendFile(join(frontendDist, 'index.html'))
   })
 

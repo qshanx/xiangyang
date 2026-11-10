@@ -77,9 +77,10 @@ test('the dashboard source reports today study minutes from the Shanghai calenda
         return { _sum: { durationMinutes: aggregateQueries.length === 1 ? 90 : 25 } }
       },
       findMany: async () => [],
-      count: async () => 0,
+      groupBy: async () => [],
     },
     wrongQuestion: { groupBy: async () => [] },
+    $queryRaw: async () => [{ correct: 0, total: 0 }],
   }, {
     localDate: async (input: any) => { calls.push(input); return calendar.localDate(input) },
     range: async (input: any) => { calls.push(input); return calendar.range(input) },
@@ -107,6 +108,45 @@ test('the dashboard source reports today study minutes from the Shanghai calenda
   assert.deepEqual(aggregateQueries[1].where.recordDate, {
     gte: new Date('2026-09-21T16:00:00.000Z'), lt: new Date('2026-09-22T16:00:00.000Z'),
   })
+})
+test('the dashboard source summarizes practice and streak without loading every history row', async () => {
+  const practiceQueries: any[] = []
+  const streakQueries: any[] = []
+  const calendar = new LearningCalendarPolicyHandler({ readCalendarRevision: async () => 1 })
+  const source = new PrismaLearnerDashboardSource({
+    user: { findUnique: async () => ({ id: 8, name: '小满', avatar: '', studentProfile: null }) },
+    studyRecord: {
+      aggregate: async () => ({ _sum: { durationMinutes: 0 } }),
+      findMany: async (query: any) => {
+        if (query.where.activityType === 'practice') practiceQueries.push(query)
+        return []
+      },
+      groupBy: async (query: any) => {
+        streakQueries.push(query)
+        return [
+          { recordDate: new Date('2026-09-21T16:30:00.000Z') },
+          { recordDate: new Date('2026-09-20T16:30:00.000Z') },
+        ]
+      },
+    },
+    wrongQuestion: { groupBy: async () => [] },
+    $queryRaw: async () => [{ correct: 24, total: 30 }],
+    chapter: { findMany: async () => [] },
+    course: { findMany: async () => [] },
+  }, {
+    localDate: input => calendar.localDate(input),
+    range: input => calendar.range(input),
+  })
+
+  const result = await source.read({ learnerRef: 'student:8', occurredAt: '2026-09-22T00:30:00.000Z' })
+
+  assert.equal(practiceQueries.length, 0)
+  assert.equal(result.summary.totalPracticeQuestions, 30)
+  assert.equal(result.summary.accuracy, 80)
+  assert.equal(result.summary.streakDays, 2)
+  assert.equal(streakQueries.length, 1)
+  assert.deepEqual(streakQueries[0].by, ['recordDate'])
+  assert.equal(streakQueries[0].where.recordDate.gte.toISOString(), '2025-09-20T16:00:00.000Z')
 })
 
 test('a learner reads the dashboard only through the authorized LearningProjection view', async () => {
