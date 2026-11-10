@@ -365,6 +365,7 @@ phase_mark "应用文件备份"
     "$release_dir/backend" "$backup_dir/database.dump" \
     "$rag_maintenance_marker" "$BACKEND_PM2_NAME"
   npx prisma migrate deploy
+  fi
   cleanup_marker=/data/xiangyang-release-test-accounts-20260920.done
   if [[ ! -f "$cleanup_marker" ]]; then
     node -r dotenv/config scripts/cleanup-release-test-accounts.cjs \
@@ -402,7 +403,6 @@ NODE
     npx ts-node --project prisma/tsconfig.json prisma/seed-vocabulary-admin-demo.ts --apply > "$backup_dir/vocabulary-admin-demo-applied.json"
     install -m 600 "$backup_dir/vocabulary-admin-demo-applied.json" "$vocabulary_demo_receipt"
     echo "admin 专属词汇演示已写入；预览和批次回执保存在发布备份目录。"
-  fi
   fi
 )
 
