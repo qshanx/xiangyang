@@ -70,6 +70,8 @@ Gateway 的 `AI_GATEWAY_MODEL_ROUTES` direct 路由新增可选布尔 `disableTh
 
 版本 3 的 Page agent 可选 `questionFrames` 是仅供展示的逐题定位投影，每项以 `candidateId` 关联 `regions: [{pageId, rect}]`，坐标为原图像素。仅可信关联的题生成位置；定位失败、超时或歧义可缺省。此投影不更改候选的原图范围、作答及已保存事实；仅当前运行可更新，客户端读取批次并联动题框。
 
+本地待验增量：录入时若已有属于该题原页且坐标有效的定位框，将其快照保存在候选来源中，批次投影以可选 `displayRegions` 返回；没有快照的旧记录及录入时尚未定位的记录继续使用完整原图。此字段仅用于显示，既有原图来源和裁切供辅导的行为不变；旧客户端可忽略该可选字段，回滚后仍可读取原有来源。跨页来源不属于此增量。
+
 `POST /student/photo-study/candidates/:id/edit-answer` 使用 `PHOTO_EDIT_ANSWER_COMMAND_SCHEMA`，仅由本人修改版本 3 的原作答；保留模型原判定，完整单/多选且作答及参考答案均合法时重算对错，其他情况如实标为待判断。更新候选和批次版本，已有学习会话受保护；新客户端负责失败回读。
 
 `POST /student/photo-study/pages/:id/reselect` 使用 `PHOTO_TRANSCRIBE_COMMAND_SCHEMA`。版本 3 批次须先停止目标页识别；重选后保留已录入题，停止展示旧范围内未录入候选，并递增批次版本；重复请求按本人、页面与请求身份回放。新识别以题号、题型、题干及选项完全匹配已有记录时复用，无法确认时不得猜测归属。

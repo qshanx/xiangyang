@@ -43,6 +43,19 @@ test('简单错题的流式旧标题兼容保存，保留答案与检查信息',
   assert.equal(events.at(-1).content, content)
 })
 
+test('带原题图的流式学习地图选择视觉模型并发送图片', async () => {
+  const service: any = new StudentWrongQuestionAiAnalysisService({} as any, {} as any, {} as any, { resolve: () => null } as any)
+  const model = { id: 1, provider: 'deepseek', modelCode: 'deepseek-flash' }
+  let selectedVision = false, request: any
+  service.uploadedCoachVisionModels = async () => { selectedVision = true; return [model] }
+  service.streamLearningMapContent = async function* (_model: unknown, messages: unknown) { request = messages; yield '已知长方形的长为 8 厘米，宽为 5 厘米，周长是 26 厘米。' }
+  const events: any[] = []
+  for await (const event of service.learningMapStream({ title: '看图求周长' }, false, undefined, undefined, { mimeType: 'image/png', data: Buffer.from('figure-evidence') })) events.push(event)
+  assert.equal(selectedVision, true)
+  assert.equal(request[1].content[1].image_url.url, `data:image/png;base64,${Buffer.from('figure-evidence').toString('base64')}`)
+  assert.equal(events.at(-1).type, 'completed')
+})
+
 test('图片识别只记录已选 GLM Flash 的一次尝试，且不记录题目、凭据或上游错误正文', async t => {
   const logs: any[] = []
   t.mock.method(Logger.prototype, 'log', value => logs.push(JSON.parse(String(value))))

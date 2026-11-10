@@ -885,6 +885,12 @@ test('incremental location matches OCR evidence to persisted questions without r
     assert.deepEqual(one.regions, []); assert.deepEqual(two.regions, [])
     assert.ok(events.filter(id => id === one.id).length >= 2)
     assert.equal(validAgentView(JSON.parse(JSON.stringify(result))), true)
+    await f.photos.recordCandidate(f.user.id, one.id, one.revision, result.revision, randomUUID())
+    const current = await f.prisma.photoStudyPage.findUniqueOrThrow({ where: { id: pageId } })
+    await f.prisma.photoStudyPage.update({ where: { id: pageId }, data: { agentState: { ...(current.agentState as object), questionFrames: [] } } })
+    const restored = await f.photos.readBatch(f.user.id, batch.id)
+    assert.deepEqual((restored.candidates.find(item => item.id === one.id) as any).displayRegions, [{ pageId, rect: { x: 3, y: 3, width: 55, height: 15 } }])
+    assert.deepEqual(restored.candidates.find(item => item.id === one.id)?.regions, [], 'the saved source remains the complete original page')
   } finally { await f.close() }
 })
 
