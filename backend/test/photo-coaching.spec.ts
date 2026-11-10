@@ -34,7 +34,7 @@ function fixture(target: CoachTarget, photoStudyOrigin = false) {
     },
     async saveImageAndState() { throw new Error('unused') },
     async readImage() { throw new Error('unused') },
-    async readSourceImage() { throw new Error('unused') },
+    async readSourceImage(userId, requested) { assert.equal(userId, 8); assert.deepEqual(requested, target); return { mimeType: 'image/png', data: Buffer.from('synthetic-source-image') } },
   }
   let round = 0
   const ai: any = {
@@ -347,6 +347,20 @@ test('地图流取消不落库，同请求上下文可重新生成', async () =>
   f.ai.learningMapStream = async function* () { yield { type: 'completed', content: '完整讲解' } }
   for await (const event of f.common.prepareLearningMapStream(8, target)) void event
   assert.equal((await f.common.coaching(8, target)).learningMap?.content, '完整讲解')
+})
+
+test('拍题学习地图按学生身份读取原题图并传给视觉识别', async () => {
+  const target: CoachTarget = { kind: 'photo-session', id: 'session-figure' }, f = fixture(target, true)
+  const image = { mimeType: 'image/png', data: Buffer.from('figure-evidence') }
+  let reads = 0
+  f.store.readSourceImage = async (userId, requested) => { assert.equal(userId, 8); assert.deepEqual(requested, target); reads++; return image }
+  f.ai.learningMapStream = async function* (_reference: unknown, official: boolean, _signal: unknown, _observation: unknown, received: unknown) {
+    assert.equal(official, true); assert.deepEqual(received, image)
+    yield { type: 'completed', content: '依据原图讲解。' }
+  }
+  for await (const _event of f.common.prepareLearningMapStream(8, target)) void _event
+  assert.equal(reads, 1)
+  assert.equal((await f.common.coaching(8, target)).learningMap?.content, '依据原图讲解。')
 })
 
 test('每条拍题教学模型入口拒绝非官方地址；教练网关不改变已核验拍题快照', async () => {
