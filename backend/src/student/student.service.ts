@@ -7,6 +7,7 @@ import { CoachAgentRunner } from '../learning-core/coach-agent/coach-agent-runne
 import { COACH_UI_TOOL, COACH_SEARCH_TOOL } from '../learning-core/coach-agent/coach-agent-tools'
 import { modelAgentFingerprint, readVerifiedCoachAgentBinding, sameCoachAgentBinding, type CoachAgentBinding } from '../learning-core/coach-agent/coach-agent-capability'
 import { ChatCompletionError } from '../learning-core/ports/chat-completion.port'
+import { probeCoachAgentCapability } from '../ai-models/coach-agent-capability-probe'
 import { coachAgentHistory, coachAgentText, newCoachAgentState, publicCoachAgentMessage, publicCoachAgentUi, readAgentSubmission, readCoachAgentState, submissionFingerprint, supportsCoachAgentUi } from './coach-agent-state'
 import { coachModelCitation, StudentCoachAgentOwner } from './student-coach-agent'
 import { isCoachUiVersion, type CoachAgentUi, type CoachAgentUiUpdate } from '../learning-core/public/v1/coach-agent-ui'
@@ -166,7 +167,6 @@ export class StudentService {
     private readonly versionSourceStorage: Pick<DocumentVersionSourceStorage, 'resolveImmutablePath'> = new LocalDocumentVersionSourceStorage(),
     @Optional() private readonly reportTool?: StudentReportTool,
     @Optional() @Inject(CHAT_COMPLETION_PORT) private readonly agentChat?: ChatCompletionPort,
-    private readonly probeAgentCapability: typeof import('../ai-models/coach-agent-capability-probe').probeCoachAgentCapability = require('../ai-models/coach-agent-capability-probe').probeCoachAgentCapability,
   ) { this.conversation = new ConversationContext(prisma, retrieval) }
 
   private async findGatewayStreamModel(modelId?: number): Promise<{
@@ -2756,7 +2756,7 @@ async *streamMessage(
   }
 
   private async refreshStaleAgentRoute(binding: CoachAgentBinding, needsVision: boolean, signal?: AbortSignal): Promise<CoachAgentBinding | null> {
-    if (!this.agentChat || !this.probeAgentCapability) return binding
+    if (!this.agentChat) return binding
     const current = await this.currentAgentRouteRevision(binding.primary.capability.alias, signal)
     if (!current || current === binding.primary.capability.routeRevision) return binding
     const backupAlias = binding.backup?.capability.alias
@@ -2768,7 +2768,7 @@ async *streamMessage(
     if (!primary || (binding.backup && !backup)) return null
     const deadline = Date.now() + 20_000
     const probe = async (model: NonNullable<typeof primary>, alias: string, revision: string) => {
-      const proof = await this.probeAgentCapability!(this.agentChat!, alias, modelAgentFingerprint(model), needsVision,
+      const proof = await probeCoachAgentCapability(this.agentChat!, alias, modelAgentFingerprint(model), needsVision,
         { configuredModel: model.modelCode, environment: 'configured-gateway' }, deadline)
       if (proof.routeRevision !== revision) throw new ChatCompletionError('route_revision_mismatch', 'AI Gateway route changed during verification')
       return proof

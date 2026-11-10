@@ -126,6 +126,7 @@ test('release phase recovers known failure, then runs the global migration guard
   // hook rejects any unresolved failed migration, even when RAG is already applied.
   const result = spawnSync('bash', ['-c', `set -euo pipefail
     phase_mark() { :; }
+    app_swap_only=0
     failed=true; guarded=false
     npx() {
       if [[ "$1 $2 $3" == 'prisma migrate deploy' ]]; then [[ "$guarded" == true ]]
