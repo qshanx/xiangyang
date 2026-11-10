@@ -2180,11 +2180,11 @@ async *streamMessage(
           const answerRef = this.readActiveAnswerRef(identity)
           return { userMessageId: existing.id, assistantMessageId: assistant.id, sequence: existing.sequence, agentRunId: undefined, resumeContent: undefined, replay: { user: existing, assistant: { ...assistant, ...(answerRef ? { answerRef } : {}) } } }
         }
-        if (dto.agentSubmission && assistant && ['process_failed', 'process_stopped'].includes(assistant.contentType || '')) {
+        if (assistant && ['process_failed', 'process_stopped'].includes(assistant.contentType || '')) {
           const latest = await tx.chatMessage.findFirst({ where: { sessionId }, orderBy: { sequence: 'desc' } })
           if (latest?.id !== assistant.id || await tx.tutorAnswerIdentity.findFirst({ where: { v1MessageId: assistant.id } })) throw new ConflictException('已有后续回复，请保留原记录并继续交流')
           const state = readCoachAgentState(assistant.agentState) || newCoachAgentState(randomUUID(), dto.agentUiVersion || 1)
-          state.runId = randomUUID(); state.status = 'running'; state.submission = dto.agentSubmission
+          state.runId = randomUUID(); state.status = 'running'; if (dto.agentSubmission) state.submission = dto.agentSubmission
           await tx.chatMessage.update({ where: { id: assistant.id }, data: { contentType: 'process_pending', agentState: state as any } })
           return { userMessageId: existing.id, assistantMessageId: assistant.id, sequence: existing.sequence, agentRunId: state.runId, resumeContent: assistant.content, resumeUi: state.ui }
         }
@@ -2488,13 +2488,15 @@ async *streamMessage(
         signal?.throwIfAborted()
         chunks = []
       }
-      const grounding = candidateSources.length > 0
-        ? '教材依据以本轮检索片段及其来源为准。'
-        : '本轮没有可核验的教材片段和来源，不得声称引用教材。'
-      const priorBackground = typeof conversationTurn.options.conversationBackground === 'string'
-        ? conversationTurn.options.conversationBackground.trim()
-        : ''
-      conversationTurn.options.conversationBackground = priorBackground ? `${priorBackground}\n${grounding}` : grounding
+      if (candidateSources.length > 0) {
+        conversationTurn.options.conversationBackground = '教材依据以本轮检索片段及其来源为准。'
+      } else {
+        const grounding = '本轮没有可核验的教材片段和来源，不得声称引用教材。'
+        const priorBackground = typeof conversationTurn.options.conversationBackground === 'string'
+          ? conversationTurn.options.conversationBackground.trim()
+          : ''
+        conversationTurn.options.conversationBackground = priorBackground ? `${priorBackground}\n${grounding}` : grounding
+      }
       if (candidateSources.length === 0 && asksForTextbook) {
         const unavailable = '当前无法核验所选教材的相关原文和来源，请稍后重试或换个问题。'
         yield { type: 'text_delta', text: unavailable }
