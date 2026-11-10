@@ -198,9 +198,11 @@ test('页面使用的 Agent 请求在路由证明过期时重新核验后继续�
   f.prisma.aiModel.findMany = async () => [{ ...model, agentCapability: stored, updatedAt }]
   f.prisma.aiModel.updateMany = async ({ data }: any) => { stored = data.agentCapability; updatedAt = new Date(updatedAt.getTime() + 1000); return { count: 1 } }
   const requests: any[] = []
+  let refreshed = false
   const port = { stream: async function* (request: any) {
     requests.push(request)
     if (request.expectedRouteRevision === stale) { const { ChatCompletionError } = require('../src/learning-core/ports/chat-completion.port'); throw new ChatCompletionError('route_revision_mismatch', 'stale') }
+    if (!request.expectedRouteRevision && !refreshed) { refreshed = true; yield { content: '', routeRevision: current, model: 'test-model', finishReason: 'stop' }; return }
     if (request.messages[0]?.content === '路由核验') { yield { content: '', routeRevision: current }; return }
     if (request.toolChoice === 'required') {
       yield { content: '', routeRevision: current, model: 'test-model', toolCallDeltas: [{ index: 0, id: 'probe', function: { name: 'agent_probe_echo', arguments: JSON.stringify({ value: request.messages[0].content.match(/[0-9a-f-]{36}/)[0] }) } }] }
@@ -217,7 +219,7 @@ test('页面使用的 Agent 请求在路由证明过期时重新核验后继续�
   assert.equal(events.filter(event => event.type === 'text_delta').map(event => event.text).join(''), '三角形有三个角。')
   assert.equal(events[events.length - 1].type, 'completed')
   assert.equal(stored.routeRevision, current)
-  assert.equal(requests.filter(request => request.expectedRouteRevision === stale).length, 0)
+  assert.equal(requests.filter(request => request.expectedRouteRevision === stale).length, 1)
   assert.equal(f.calls.length, 0)
 })
 

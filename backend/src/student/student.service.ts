@@ -2669,12 +2669,14 @@ async *streamMessage(
       }
     }
     initial.binding = binding
-    let currentBinding: CoachAgentBinding | null
-    try {
-      currentBinding = await this.refreshStaleAgentRoute(binding, !!dto.attachments?.some(item => item.type === 'image'), signal)
-    } catch (error) {
-      if (!(error instanceof ChatCompletionError) || error.code !== 'route_revision_mismatch') throw error
-      currentBinding = null
+    let currentBinding = binding
+    const recoverStaleRoute = async () => {
+      try {
+        const refreshed = await this.refreshStaleAgentRoute(binding, !!dto.attachments?.some(item => item.type === 'image'), signal)
+        if (refreshed) currentBinding = refreshed
+      } catch (error) {
+        if (!(error instanceof ChatCompletionError) || error.code !== 'route_revision_mismatch') throw error
+      }
     }
     if (!currentBinding) throw new StudentMessageStreamError('COACH_UNAVAILABLE', '这次回答没有完成，请重试。')
     if (process.resumeContent !== undefined && !sameCoachAgentBinding(binding, currentBinding)) throw new StudentMessageStreamError('COACH_RESUME_UNAVAILABLE', '模型路由已更新，已保存内容保留，请重新发起交流。')
@@ -2727,7 +2729,7 @@ async *streamMessage(
     let agentUi = initial.ui
     const savedWaiting = process.resumeContent !== undefined && initial.receipts.some(receipt => receipt.waiting)
     const resumed = savedWaiting ? (async function* () { yield { type: 'completed' as const, content: process.resumeContent!, waiting: true } })()
-      : new CoachAgentRunner(this.agentChat!).run({ runId, modelAlias: model.modelAlias, routeRevision, actualModel, messages, initialContent: process.resumeContent,
+      : new CoachAgentRunner({ complete: request => this.agentChat!.complete(request), stream: request => { if (request.expectedRouteRevision !== routeRevision) return this.agentChat!.stream(request); return (async function* (port) { try { yield* port.stream(request) } catch (error) { if (!(error instanceof ChatCompletionError) || error.code !== 'route_revision_mismatch') throw error; await recoverStaleRoute(); if (currentBinding.primary.capability.routeRevision === routeRevision) throw error; yield* port.stream({ ...request, expectedRouteRevision: currentBinding.primary.capability.routeRevision }) } })(this.agentChat!) } }).run({ runId, modelAlias: model.modelAlias, routeRevision, actualModel, messages, initialContent: process.resumeContent,
       tools: [COACH_UI_TOOL, ...(kbIds.length ? [COACH_SEARCH_TOOL] : [])], maxTokens: Math.min(model.maxTokens, 8000), signal, allowLongStreaming: true,
       assertActive: activeSignal => owner.assertActive(activeSignal), execute: call => owner.execute(call, search) })
     for await (const event of resumed) {
@@ -2793,20 +2795,12 @@ async *streamMessage(
 
   private async currentAgentRouteRevision(alias: string, signal?: AbortSignal): Promise<string | null> {
     const valid = (value: string | undefined) => value && /^[a-f0-9]{64}$/.test(value) ? value : ''
-    const read = async (expected?: string) => {
+    try {
       let revision = ''
       for await (const event of this.agentChat!.stream({
         modelAlias: alias, messages: [{ role: 'user', content: '路由核验' }], maxTokens: 1, temperature: 0, signal,
-        tools: [{ type: 'function', function: { name: 'route_probe', description: '只用于读取当前路由版本。', parameters: { type: 'object', additionalProperties: false } } }],
-        toolChoice: 'none', ...(expected ? { expectedRouteRevision: expected } : {}),
       })) revision ||= valid(event.routeRevision)
-      return revision
-    }
-    try {
-      const advertised = await read()
-      if (!advertised) return null
-      const confirmed = await read(advertised)
-      return confirmed === advertised ? advertised : null
+      return revision || null
     } catch (error) {
       if (signal?.aborted) throw error
       return null
