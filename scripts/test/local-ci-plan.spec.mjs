@@ -795,3 +795,10 @@ test('only the exact PostgreSQL cancellation cleanup addition narrows runner sco
   assert.equal(postgresSignalCleanupOnly(before, before), false)
   assert.equal(postgresSignalCleanupOnly(before + before, after + after), false)
 })
+
+test('app-only release swaps unchanged locks without repeating migration work', () => {
+  const source = readFileSync('deploy/scripts/deploy-domestic.sh', 'utf8')
+  assert.match(source, /app_swap_only=1/)
+  assert.match(source, /跳过本次数据库迁移、种子和配套入库/)
+  assert.match(source, /跳过切换前重复启动/)
+})
