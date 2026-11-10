@@ -15,8 +15,6 @@
     <article v-if="current?.card" class="card" :key="current.id">
       <div class="card-head"><div><strong>{{ isPrevious ? '此前编辑 · ' : '' }}第 {{ isPrevious ? current.source?.questionNo || previousIndex + 1 : index + 1 }} 题</strong><span class="kind">{{ typeName(current.card.type) }}</span></div><button class="record" type="button" :disabled="!!current.savedQuestionId || !!current.wrongQuestionId || !!saving || editing" @click="$emit('record', current.id)">{{ current.savedQuestionId || current.wrongQuestionId ? '已录入' : saving === current.id ? '处理中…' : saving ? '请稍候' : '录入' }}</button></div>
       <p v-if="current.possibleDuplicate" class="duplicate-hint" role="status">可能与已录入题重复，请对照原图</p>
-      <p v-if="current.recognitionEvidence?.missing?.length" class="duplicate-hint" role="status">{{ current.recognitionEvidence.missing.join('；') }}</p>
-      <p v-if="continuationNote" class="duplicate-hint" role="status">原图提示：{{ continuationNote }}</p>
       <div class="title" v-html="renderRichInline(photoCardDisplayTitle(current.card.title, current.card.options))" />
       <div v-for="option in current.card.options" :key="option.label" class="option"><b>{{ option.label }}.</b><span v-html="renderRichInline(option.content)" /></div>
       <figure v-if="imageUrl && sourceView" class="source-image">
@@ -66,10 +64,6 @@ const sourceView = computed(() => {
   const right = Math.min(page.width, Math.max(...rects.map(rect => rect.x + rect.width)) + 12)
   const bottom = Math.min(page.height, Math.max(...rects.map(rect => rect.y + rect.height)) + 12)
   return `${left} ${top} ${right - left} ${bottom - top}`
-})
-const continuationNote = computed(() => {
-  const item = current.value, raw = item?.rawCard?.userAnswer?.trim() || ''
-  return item?.recognitionEvidence?.source === 'image' && item.recognitionEvidence.answerStatus === 'partial' && !item.card?.userAnswer && /^(?:(?:本题|本小题|第\s*[一二三四五六七八九十\d]+\s*题)\s*)?(?:两小问的)?\s*(?:学生)?作答\s*(?:见|详见|在|请见)\s*(?:下|另|后|次)一?页[。.!！\s]*$/.test(raw) ? raw : ''
 })
 const editing = ref(false), draftAnswer = ref('')
 function startEdit() { draftAnswer.value = current.value?.card?.userAnswer || ''; editing.value = true }
