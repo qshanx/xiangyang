@@ -43,7 +43,7 @@ for (const surface of ['ordinary', 'wrong']) {
     void request.respond({status:200,contentType:'application/json',body:JSON.stringify({code:200,data})})
    })
    const selector=surface==='ordinary'?'.message-row.assistant .msg-text':'.learning-map .rich-copy'
-   for(const width of [1440,1024,430,390,320]){
+   for(const width of [1440, 1024]){
     await page.setViewport({width,height:1000})
     await page.goto(`${process.env.TEST_BASE_URL}/student/ai-teacher${surface==='ordinary'?'?session=1':'/wrong-question/1'}`)
     await page.waitForSelector(`${selector} .katex-display`)

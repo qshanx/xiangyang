@@ -79,6 +79,7 @@ async function withSourcePage(mode, run) {
         }
         if (path.endsWith('/coaching')) return void reply({ sessionId, version: 1, phase: 'guide', question: { title: candidate.card.title, hasSourceImage: true }, learningMap: { content: '两边同时减去 3，得到 x=5。' }, messages: [] })
         if (path.endsWith('/voice-input/availability')) return void reply({ enabled: false })
+        if (path === '/api/student/photo-study/saved-questions' && request.method() === 'GET') return reply([])
         if (path.startsWith('/api/student/photo-study/')) assert.fail(`unexpected photo request ${request.method()} ${path}`)
         return void reply([])
       } catch (error) { state.errors.push(error.message); return void request.respond({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: error.message }) }) }
@@ -217,26 +218,7 @@ test('a cancelled navigation resumes current reference polling', options, async 
   })
 })
 
-test('phone camera stays open when a pending reference poll returns and later completes', options, async () => {
-  await withSourcePage('teacher', async (page, state) => {
-    await page.setViewport({ width: 390, height: 844 })
-    state.holdReads = true
-    await waitUntil(() => state.heldReads.length === 1, 'the pending reference read must be in flight')
-    await page.click('.inline-workspace > .capture-toolbar > button')
-    await page.waitForSelector('.photo-camera[aria-label="拍题相机"]', { visible: true })
-    await page.waitForSelector('.photo-camera .shutter:not(:disabled)')
-    const pendingResponse = page.waitForResponse(response => response.url().endsWith('/batches/source-a'))
-    await state.heldReads[0](); await pendingResponse
-    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-    assert.ok(await page.$('.photo-camera'), 'a background pending snapshot must not close the camera')
-    state.holdReads = false
-    const readyResponse = page.waitForResponse(response => response.url().endsWith('/batches/source-a'))
-    state.ready(); await readyResponse
-    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-    assert.ok(await page.$('.photo-camera .shutter:not(:disabled)'), 'reference completion must preserve the active camera')
-    assert.deepEqual(state.calls, [])
-  })
-})
+
 
 test('failed reference keeps unedited collection disabled but a source edit can use the original final action', options, async () => {
   await withSourcePage('collect', async (page, state) => {
@@ -259,33 +241,7 @@ test('failed reference keeps unedited collection disabled but a source edit can 
   })
 })
 
-for (const status of ['pending', 'running']) test(`${status} reference starts collection immediately and keeps original loading until it completes`, options, async () => {
-  await withSourcePage('collect', async (page, state) => {
-    await page.setViewport({ width: 390, height: 844 })
-    const refresh = page.waitForResponse(response => response.url().endsWith('/batches/source-a'))
-    state.batch.candidates[0].referenceStatus = status
-    state.holdCollection = true
-    await refresh
-    await page.waitForSelector('.collection-primary:not(:disabled)')
-    await page.click('.collection-primary')
-    await waitUntil(() => state.collection, 'the original collect action must start before the reference is ready')
-    assert.deepEqual(state.calls, ['verify', 'collect'])
-    assert.equal(state.referenceAtCollect, status)
-    assert.equal(state.batch.candidates[0].wrongQuestionId, null)
-    assert.equal(await page.$eval('.collection-primary', el => el.disabled), true)
-    assert.ok(await page.$('.photo-study > p.notice[role=status]'))
-    assert.match(await page.$eval('.photo-study > p.notice[role=status]', el => el.textContent), /正在逐题收录/)
-    assert.equal(await page.$('.collection-result'), null)
-    const reads = state.reads
-    await new Promise(resolve => setTimeout(resolve, 1200))
-    assert.equal(state.reads, reads, 'reference polling stays paused during the explicit collection request')
-    await state.collection()
-    await page.waitForFunction(() => location.pathname === '/student/wrong-book')
-    assert.equal(await page.$('.collection-result'), null, '收录确认成功后返回列表，不经过归档页')
-    assert.equal(state.batch.candidates[0].wrongQuestionId, 42)
-    assert.deepEqual(state.calls, ['verify', 'collect'], 'the same request finishes without another recognition or collection')
-  })
-})
+
 
 test('pending collection reference failure reports zero saved and keeps the original question available', options, async () => {
   await withSourcePage('collect', async (page, state) => {

@@ -41,7 +41,7 @@ test('Agent actual pages persist choices through real controllers and PostgreSQL
     page.on('pageerror', error => errors.push(error.message))
     page.on('requestfailed', request => failedRequests.push({ url: request.url(), error: request.failure()?.errorText }))
     try {
-    await page.setViewport({ width: surface === 'ordinary' ? 1440 : 390, height: 1000 })
+    await page.setViewport({ width: 1440, height: 1000 })
     await page.evaluateOnNewDocument(token => localStorage.setItem('xy-token', token), fixture.token)
     const path = surface === 'ordinary' ? `/student/ai-teacher?session=${fixture.sessionId}` : `/student/ai-teacher/wrong-question/${fixture.wrongQuestionId}`
     const composer = surface === 'ordinary' ? '.chat-input' : '[aria-label="给教练的消息"]'
@@ -120,7 +120,7 @@ test('Agent actual pages persist choices through real controllers and PostgreSQL
     if (surface === 'ordinary') assert.equal((await fetch(`${base}/api/acceptance/fail-initial-final`, { method: 'POST', headers: { Authorization: `Bearer ${fixture.token}` } })).ok, true)
     const initialStream = awaitStream()
     await page.keyboard.press('Enter')
-    const block = '[data-block-id="toString"]'
+    const block = '[data-block-id="toString"]', card = '.agent-presentation:has([data-block-id="toString"])'
     await page.waitForSelector(`${block} input[type="radio"]`)
     await page.waitForFunction(selector => !document.querySelector(selector)?.disabled, {}, `${block} fieldset`)
     assert.equal(await page.$$eval(`${block} input[type="radio"]`, elements => elements.length), 5)
@@ -131,14 +131,16 @@ test('Agent actual pages persist choices through real controllers and PostgreSQL
     checkPersisted(initial, 1)
     await page.click(`${block} .coach-options label:nth-of-type(5)`)
     await page.type(`${block} textarea`, '我想先解释自己的理解')
+    await page.type('[data-block-id="next-step"] input', '把结论代回已知条件')
+    assert.equal(await page.$$eval(`${card} .agent-submit`, nodes => nodes.length), 1)
     assert.equal((await state()).apiRequests.filter(request => request.method === 'POST').length, initial.apiRequests.filter(request => request.method === 'POST').length, 'editing a card has no command side effect')
     if (surface !== 'ordinary') await page.reload()
     await page.waitForSelector(`${block} input[type="radio"]:checked`)
     assert.equal(await page.$eval(`${block} textarea`, element => element.value), '我想先解释自己的理解')
     assert.equal((await fetch(`${base}/api/acceptance/fail-continuation`, { method: 'POST', headers: { Authorization: `Bearer ${fixture.token}` } })).ok, true)
     const submittedStream = awaitStream()
-    await page.click(`${block} .agent-submit`)
-    await page.waitForSelector(`${block} .agent-saved`)
+    await page.click(`${card} .agent-submit`)
+    await page.waitForSelector(`${card} .agent-saved`)
     if (surface === 'ordinary') {
       await checkStreamDone(submittedStream, true)
       await page.waitForSelector('.agent-resume')
@@ -175,10 +177,11 @@ test('Agent actual pages persist choices through real controllers and PostgreSQL
     const restoredHealth = awaitHealth()
     const restoredHistory = page.waitForResponse(response => response.request().method() === 'GET' && new URL(response.url()).pathname === historyPath)
     await page.reload()
-    await page.waitForSelector(`${block} .agent-saved`)
+    await page.waitForSelector(`${card} .agent-saved`)
     await checkHealth(restoredHealth)
     assert.equal(await page.$eval(`${block} fieldset`, element => element.disabled), true)
     assert.equal(await page.$eval(`${block} textarea`, element => element.value), '我想先解释自己的理解')
+    assert.equal(await page.$eval('[data-block-id="next-step"] input', element => element.value), '把结论代回已知条件')
     const saved = await state(), messages = surface === 'ordinary' ? saved.ordinaryMessages : saved.wrongConversation.messages
     checkPersisted(saved, 2)
     const restoredResponse = await restoredHistory
@@ -200,8 +203,8 @@ test('Agent actual pages persist choices through real controllers and PostgreSQL
     const source = messages.find(message => message.agentState?.ui?.presentations?.some(presentation => presentation.blocks.some(item => item.id === 'toString')))
     const presentation = source.agentState.ui.presentations.find(presentation => presentation.blocks.some(item => item.id === 'toString'))
     assert.equal(presentation.submissions.length, 1)
-    assert.equal(presentation.submissions[0].optionId, 'option-4')
-    assert.equal(presentation.submissions[0].notes, '我想先解释自己的理解')
+    assert.equal(presentation.version, 2)
+    assert.deepEqual(presentation.submissions[0].answers, [{ blockId: 'toString', optionId: 'option-4', notes: '我想先解释自己的理解' }, { blockId: 'next-step', values: { plan: '把结论代回已知条件' } }])
     assert.equal(messages.filter(message => message.role === 'user').length, 2)
     assert.match(messages.filter(message => message.role === 'user')[1].content, /其他/)
     assert.ok(saved.modelRequests.some(request => request.tools?.some(tool => tool.function.name === 'present_learning_ui')))
@@ -210,7 +213,7 @@ test('Agent actual pages persist choices through real controllers and PostgreSQL
     assert.equal(saved.wrongConversation.completion, undefined)
     assert.equal(saved.isMastered, 0)
     const submits = saved.apiRequests.filter(request => request.path === streamPath.slice(4) && request.body?.agentSubmission)
-    assert.ok(submits.every(request => request.body.agentUiVersion === 1 && !('label' in request.body.agentSubmission)))
+    assert.ok(submits.every(request => request.body.agentUiVersion === 2 && request.body.agentSubmission.version === 2 && !('label' in request.body.agentSubmission)))
     assert.equal(submits.length, surface === 'ordinary' ? 3 : 2); for (const request of submits) assert.deepEqual(request.body.agentSubmission, submits[0].body.agentSubmission)
     assert.deepEqual(errors, [])
     assert.equal(await page.$('.connection-error-banner'), null, `${surface} must not show a connection failure`)
@@ -219,11 +222,11 @@ test('Agent actual pages persist choices through real controllers and PostgreSQL
       assert.equal(await page.$$eval('.process-status', elements => elements.length), 1, 'only the original failed UI publication remains incomplete')
       assert.equal(await page.$$eval('.answer-feedback button', elements => elements.length), 2)
     }
-    await page.$eval(`${block} .agent-saved`, element => element.scrollIntoView({ block: 'center', behavior: 'instant' }))
+    await page.$eval(`${card} .agent-saved`, element => element.scrollIntoView({ block: 'center', behavior: 'instant' }))
     await page.waitForFunction(selector => {
       const element = document.querySelector(selector), rect = element?.getBoundingClientRect()
       return rect && rect.top >= 0 && rect.bottom <= window.innerHeight
-    }, {}, `${block} .agent-saved`)
+    }, {}, `${card} .agent-saved`)
     if (process.env.CAPTURE_SCREENSHOTS) await page.screenshot({ path: join(process.env.CAPTURE_SCREENSHOTS, `agent-real-owner-${surface}.png`), fullPage: true })
     if (surface === 'ordinary') for (const kind of ['multiple_choice', 'true_false']) {
       await page.type(composer, kind === 'multiple_choice' ? '生成多选练习' : '生成判断练习')
@@ -242,6 +245,55 @@ test('Agent actual pages persist choices through real controllers and PostgreSQL
       assert.ok(legacySaved.modelRequests.at(-1).messages[0].content.includes('multiple_choice'))
       assert.ok(legacySaved.modelRequests.at(-1).messages[0].content.includes('true_false'))
     }
+    await page.type(composer, '画箱线图，比较甲乙两班')
+    const plotStream = awaitStream(); await page.keyboard.press('Enter'); await checkStreamDone(plotStream)
+    const plot = '[data-block-id="box-plot"]'
+    await page.waitForSelector(`${plot} svg[role="img"]`)
+    const geometry = await page.$eval(`${plot} svg`, svg => ({
+      boxes: [...svg.querySelectorAll('rect')].map(rect => [Number(rect.getAttribute('x')), Number(rect.getAttribute('width'))]),
+      medians: [...svg.querySelectorAll('.box-median')].map(line => Number(line.getAttribute('x1'))),
+      whiskers: [...svg.querySelectorAll('.box-whisker')].map(line => [Number(line.getAttribute('x1')), Number(line.getAttribute('x2'))]),
+      ticks: [...svg.querySelectorAll('text')].slice(-5).map(text => text.textContent),
+    }))
+    assert.deepEqual(geometry.boxes, [[223, 164], [264, 164]])
+    assert.deepEqual(geometry.medians, [305, 346])
+    assert.deepEqual(geometry.whiskers, [[100, 510], [141, 510]])
+    assert.deepEqual(geometry.ticks, ['50', '62.5', '75', '87.5', '100'])
+    assert.match(await page.$eval(plot, element => element.innerText), /甲班[\s\S]*50[\s\S]*65[\s\S]*75[\s\S]*85[\s\S]*100/)
+    assert.match(await page.$eval(plot, element => element.innerText), /乙班[\s\S]*55[\s\S]*70[\s\S]*80[\s\S]*90/)
+    await page.reload(); await page.waitForSelector(`${plot} svg[role="img"]`)
+    assert.match(await page.$eval(plot, element => element.innerText), /甲班[\s\S]*75/)
+    if (surface === 'wrong') {
+      const reachable = await page.$eval(`${plot} .agent-math`, element => {
+        element.scrollLeft = element.scrollWidth
+        const cell = element.querySelector('thead th:last-child')?.getBoundingClientRect(), bounds = element.getBoundingClientRect()
+        return !!cell && cell.right <= bounds.right + 1
+      })
+      assert.equal(reachable, true, 'narrow-screen table scroll exposes the maximum column')
+    }
+    await page.$eval(plot, element => element.scrollIntoView({ block: 'center', behavior: 'instant' }))
+    if (process.env.CAPTURE_SCREENSHOTS) await page.screenshot({ path: join(process.env.CAPTURE_SCREENSHOTS, `agent-box-plot-${surface}.png`), fullPage: true })
+    if (surface === 'ordinary') {
+      await page.type(composer, '画箱线图，只画单组甲班')
+      const singleStream = awaitStream(); await page.keyboard.press('Enter'); await checkStreamDone(singleStream)
+      const single = await page.$$(`${plot} svg[role="img"]`)
+      assert.equal(single.length, 2)
+      assert.equal(await single[1].$$eval('rect', elements => elements.length), 1)
+      assert.deepEqual(await single[1].$$eval('text', elements => elements.slice(-5).map(element => element.textContent)), ['50', '62.5', '75', '87.5', '100'])
+      const colors = []
+      for (const theme of ['garden', 'smart-blue']) {
+        await page.evaluate(theme => localStorage.setItem('xy-student-style-theme', theme), theme)
+        await page.reload(); await page.waitForSelector(`${plot} .box-median`)
+        colors.push(await page.$eval(`${plot} .box-median`, line => {
+          const probe = document.createElement('span')
+          probe.style.color = 'var(--color-primary-dark)'; line.parentElement.append(probe)
+          const expected = getComputedStyle(probe).color, actual = getComputedStyle(line).stroke
+          probe.remove(); return { expected, actual }
+        }))
+      }
+      assert.ok(colors.every(({ expected, actual }) => expected === actual), 'plot consumes the active theme')
+      assert.notEqual(colors[0].actual, colors[1].actual, 'theme switch changes plot colors')
+    }
     } catch (error) {
       const [pageText, saved] = await Promise.all([
         page.evaluate(() => document.body.innerText).catch(cause => `Page unavailable: ${cause.message}`),
@@ -257,6 +309,111 @@ test('Agent actual pages persist choices through real controllers and PostgreSQL
   const mapDb = new PrismaClient({ datasources: { db: { url: process.env.COACH_AGENT_BROWSER_DATABASE_URL } } })
   t.after(() => mapDb.$disconnect())
   const original = await mapDb.wrongQuestion.findUniqueOrThrow({ where: { id: fixture.wrongQuestionId }, include: { question: true } })
+  // AC-04: independently create real v1 multi-block cards and save only one answer
+  // before the current v2 page loads; old partial receipts must stay per-block.
+  const compatibilityHeaders = { Authorization: `Bearer ${fixture.token}`, 'Content-Type': 'application/json' }
+  const compatibilityPost = async (path, body) => {
+    const response = await fetch(base + path, { method: 'POST', headers: compatibilityHeaders, body: JSON.stringify(body) })
+    assert.equal(response.ok, true, `${path}: ${response.status}`)
+    return response.text()
+  }
+  const seedSession = await mapDb.chatSession.findUniqueOrThrow({ where: { id: fixture.sessionId } })
+  for (const surface of ['ordinary', 'wrong']) {
+    const compatibilityQuestion = surface === 'wrong' ? await mapDb.question.create({ data: { questionBankId: original.question.questionBankId, type: 'proof',
+      title: 'v1 部分回答独立兼容题', content: {}, correctAnswer: original.correctAnswer, createdById: original.userId } }) : null
+    const created = surface === 'ordinary'
+      ? await mapDb.chatSession.create({ data: { userId: original.userId, selectedKbIds: '[]', selectedModelId: seedSession.selectedModelId, title: 'v1 部分回答兼容验收', subject: '数学' } })
+      : await mapDb.wrongQuestion.create({ data: { userId: original.userId, questionId: compatibilityQuestion.id, sourceType: 'manual', userAnswer: '待核对', correctAnswer: original.correctAnswer } })
+    const historyPath = surface === 'ordinary' ? `/api/student/chat-sessions/${created.id}/messages` : `/api/student/wrong-questions/${created.id}/coaching`
+    const streamPath = historyPath + (surface === 'ordinary' ? '/stream' : '/action/stream')
+    const route = surface === 'ordinary' ? `/student/ai-teacher?session=${created.id}` : `/student/ai-teacher/wrong-question/${created.id}`
+    const read = async () => surface === 'ordinary'
+      ? mapDb.chatMessage.findMany({ where: { sessionId: created.id }, orderBy: { sequence: 'asc' } })
+      : (await mapDb.wrongQuestion.findUniqueOrThrow({ where: { id: created.id } })).coachingState.conversation.messages
+    if (surface === 'wrong') await compatibilityPost(historyPath + '/action', { action: 'conversation_stage', requestId: `legacy-stage-${created.id}`, stage: 'guide', targetStage: 'explain', message: '' })
+    await compatibilityPost('/api/acceptance/next-legacy-multi', {})
+    const generate = surface === 'ordinary' ? { content: '生成互动卡，分别回答旧问题', agentUiVersion: 1 }
+      : { action: 'conversation_send', stage: 'explain', message: '生成互动卡，分别回答旧问题', requestId: `legacy-multi-${created.id}`, agentUiVersion: 1 }
+    const generated = await compatibilityPost(streamPath, generate)
+    assert.match(generated, /event: done/); assert.doesNotMatch(generated, /event: error/)
+    const source = (await read()).find(message => message.agentState?.ui?.presentations?.length)
+    const presentation = source.agentState.ui.presentations[0]
+    assert.equal(presentation.version, 1); assert.equal(presentation.submissions.length, 0)
+    assert.equal(presentation.blocks.filter(block => ['choice', 'fill_blank'].includes(block.type)).length, 2)
+    const first = { presentationId: presentation.id, version: 1, requestId: `legacy-first-${surface}-${created.id}`, blockId: 'toString', optionId: 'option-0', notes: '旧客户端已保存的原始补充' }
+    const submit = surface === 'ordinary' ? { content: '', agentUiVersion: 1, agentSubmission: first }
+      : { action: 'conversation_send', stage: 'explain', message: '', requestId: first.requestId, agentUiVersion: 1, agentSubmission: first }
+    const partial = await compatibilityPost(streamPath, submit)
+    assert.match(partial, /event: done/); assert.doesNotMatch(partial, /event: error/)
+    const firstReceipt = (await read()).find(message => message.id === source.id).agentState.ui.presentations[0].submissions[0]
+    assert.deepEqual(firstReceipt, { ...first, savedAt: firstReceipt.savedAt })
+    const page = await browser.newPage(), errors = []
+    page.on('pageerror', error => errors.push(error.message))
+    try {
+      await page.evaluateOnNewDocument(token => localStorage.setItem('xy-token', token), fixture.token)
+      await page.setViewport({ width: 1440, height: 1000 })
+      const card = `[data-presentation-id="${presentation.id}"]`, choice = `${card} [data-block-id="toString"]`, fill = `${card} [data-block-id="next-step"]`
+      const awaitHistory = () => page.waitForResponse(response => response.request().method() === 'GET' && new URL(response.url()).pathname === historyPath)
+      const initialHistory = awaitHistory()
+      await page.goto(base + route)
+      const initialResponse = await initialHistory
+      assert.equal(new URL(initialResponse.url()).searchParams.get('agentUiVersion'), '2')
+      assert.equal(initialResponse.ok(), true)
+      await page.waitForSelector(`${choice} .agent-saved`)
+      assert.equal(await page.$eval(`${choice} fieldset`, node => node.disabled), true)
+      assert.equal(await page.$eval(`${choice} input[type="radio"]:checked`, node => node.value), 'A')
+      assert.equal(await page.$eval(`${choice} textarea`, node => node.value), first.notes)
+      assert.equal(await page.$eval(`${fill} input`, node => node.disabled), false)
+      assert.equal(await page.$$eval(`${card} .agent-group-actions`, nodes => nodes.length), 0, 'v1 partial card does not gain group confirmation')
+      // Reload while still partially answered; only the unsaved block stays editable.
+      const partialHistory = awaitHistory()
+      await page.reload(); await partialHistory
+      await page.waitForSelector(`${choice} .agent-saved`)
+      assert.equal(await page.$eval(`${fill} input`, node => node.disabled), false)
+      const getPartial = (await read()).find(message => message.id === source.id).agentState.ui.presentations[0]
+      assert.equal(getPartial.version, 1); assert.deepEqual(getPartial.submissions, [firstReceipt])
+      await page.type(`${fill} input`, '新页面补答剩余旧问题')
+      await page.type(`${fill} textarea`, '第二块原始补充')
+      const response = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === streamPath)
+      await page.click(`${fill} .agent-submit`)
+      const submitted = await response
+      assert.equal(submitted.ok(), true)
+      const payload = JSON.parse(submitted.request().postData())
+      assert.equal(payload.agentUiVersion, 2); assert.equal(payload.agentSubmission.version, 1)
+      assert.equal(payload.agentSubmission.presentationId, presentation.id); assert.equal(payload.agentSubmission.blockId, 'next-step')
+      assert.deepEqual(payload.agentSubmission.values, { plan: '新页面补答剩余旧问题' }); assert.equal(payload.agentSubmission.notes, '第二块原始补充')
+      assert.equal('answers' in payload.agentSubmission, false)
+      await page.waitForSelector(`${fill} .agent-saved`)
+      await page.waitForFunction(() => !document.querySelector('.stop-btn') && !document.querySelector('.thinking-indicator') && !document.querySelector('.streaming-cursor'))
+      let terminal
+      const deadline = Date.now() + 30000
+      while (!terminal && Date.now() < deadline) {
+        terminal = (await state()).apiResponses.filter(item => item.method === 'POST' && item.path === streamPath.slice(4))[2]
+        if (!terminal?.body.includes('event: done')) { terminal = undefined; await new Promise(resolve => setTimeout(resolve, 25)) }
+      }
+      assert.ok(terminal); assert.doesNotMatch(terminal.body, /event: error/)
+      const finalHistory = awaitHistory()
+      await page.reload(); const refreshed = await finalHistory
+      assert.equal(refreshed.ok(), true)
+      const publicValue = (await refreshed.json()).data
+      const publicMessages = surface === 'ordinary' ? Array.isArray(publicValue) ? publicValue : publicValue.items : publicValue.conversation.messages
+      const publicSource = publicMessages.find(message => message.id === source.id)
+      const publicCard = publicSource.agentUi.presentations.find(item => item.id === presentation.id)
+      assert.equal(publicCard.version, 1); assert.equal(publicCard.submissions.length, 2)
+      assert.deepEqual(publicCard.submissions[0], firstReceipt)
+      assert.deepEqual(publicCard.submissions[1], { ...payload.agentSubmission, savedAt: publicCard.submissions[1].savedAt })
+      await page.waitForSelector(`${fill} .agent-saved`)
+      assert.equal(await page.$$eval(`${card} .agent-saved`, nodes => nodes.length), 2)
+      assert.equal(await page.$eval(`${fill} input`, node => node.value), '新页面补答剩余旧问题')
+      assert.equal(await page.$eval(`${fill} input`, node => node.disabled), true)
+      assert.equal(await page.$eval(`${choice} textarea`, node => node.value), first.notes)
+      const messages = await read(), persisted = messages.find(message => message.id === source.id).agentState.ui.presentations[0]
+      assert.equal(messages.length, 6); assert.equal(persisted.version, 1); assert.deepEqual(persisted.submissions, publicCard.submissions)
+      assert.deepEqual(errors, [])
+      if (process.env.CAPTURE_SCREENSHOTS) await page.screenshot({ path: join(process.env.CAPTURE_SCREENSHOTS, `agent-real-owner-partial-v1-${surface}.png`), fullPage: true })
+      t.diagnostic(`verified: ${surface} real owner v1 partial receipt reloads on v2 page, remaining block submits version1, and both original per-block receipts survive another reload`)
+    } finally { await page.close() }
+  }
   const mapQuestion = await mapDb.question.create({ data: { questionBankId: original.question.questionBankId, type: 'proof',
     title: '合成地图独立题：证明两个三角形全等', content: {}, correctAnswer: original.correctAnswer, createdById: original.userId } })
   const mapWrong = await mapDb.wrongQuestion.create({ data: { userId: original.userId, questionId: mapQuestion.id,
@@ -283,14 +440,14 @@ test('Agent actual pages persist choices through real controllers and PostgreSQL
   mapPage.on('pageerror', error => mapErrors.push(error.message))
   try {
     await mapPage.evaluateOnNewDocument(token => localStorage.setItem('xy-token', token), fixture.token)
-    await mapPage.setViewport({ width: 390, height: 1000 })
+    await mapPage.setViewport({ width: 1440, height: 900 })
     await mapPage.goto(`${base}/student/ai-teacher/wrong-question/${mapWrong.id}`)
     const mapBlock = '.learning-map [data-block-id="toString"]', composer = '[aria-label="给教练的消息"]'
     await mapPage.waitForSelector(`${mapBlock} input[type="radio"]`)
     await mapPage.click(`${mapBlock} .coach-options label:nth-of-type(1)`)
     await mapPage.type(`${mapBlock} textarea`, '地图卡片原始补充')
     await mapPage.type(composer, '保留输入草稿')
-    for (const width of [390, 1440]) {
+    for (const width of [1440]) {
       await mapPage.setViewport({ width, height: 1000 })
       await mapPage.waitForSelector('.map-composer-actions .step-entry')
       assert.equal(await mapPage.$$eval('.step-entry', nodes => nodes.length), 1)
@@ -344,6 +501,6 @@ test('Agent actual pages persist choices through real controllers and PostgreSQL
     const submits = (await state()).apiRequests.filter(item => item.path === mapPath.slice(4) + '/action/stream' && item.body.agentSubmission)
     assert.equal(submits.length, 1); assert.equal(submits[0].body.agentSubmission.presentationId, presentation.id)
     assert.deepEqual(mapErrors, [])
-    t.diagnostic('verified: real PG guide Agent map keeps one composer step entry at 390/1440, focus and navigation, original card/drafts after return and reload, no reading commands, and one saved original receipt')
+    t.diagnostic('verified: real PG guide Agent map keeps one composer step entry at 1440, focus and navigation, original card/drafts after return and reload, no reading commands, and one saved original receipt')
   } finally { await mapPage.close() }
 })

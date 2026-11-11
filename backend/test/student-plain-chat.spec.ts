@@ -3,6 +3,10 @@ import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { buildConversationPrompt } from '../src/rag/conversation-context'
 import { StudentService } from '../src/student/student.service'
+import { HttpChatCompletionAdapter } from '../src/learning-core/adapters/ai-gateway/http-chat-completion.adapter'
+import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
+import { modelAgentFingerprint } from '../src/learning-core/coach-agent/coach-agent-capability'
+import { syntheticAgentEvidence } from './fixtures/coach-agent-evidence'
 
 function createFixture(withKb = false, teacherPrompt?: string) {
   const messages: any[] = []
@@ -19,7 +23,7 @@ function createFixture(withKb = false, teacherPrompt?: string) {
     $transaction: async (work: any) => work(prisma),
     chatSession: { findFirst: async () => session, updateMany: async () => ({ count: 1 }), update: async () => session },
     chatMessage: {
-      findFirst: async ({ where, orderBy }: any) => orderBy ? messages.at(-1) : messages.find(m => m.requestKey === where.requestKey) || null,
+      findFirst: async ({ where, orderBy }: any) => orderBy ? messages.at(-1) : messages.find(m => where.id === undefined ? m.requestKey === where.requestKey : m.id === where.id) || null,
       findUniqueOrThrow: async ({ where }: any) => messages.find(m => m.id === where.id),
       updateMany: async ({ where, data }: any) => {
         const rows = messages.filter(m => m.id === where.id
@@ -117,6 +121,49 @@ for (const content of ['你好', '这么快', '上一句是什么意思？', '�
   })
 }
 
+test('教材逐段讲解无正文时完成正常回复，下一轮仍可对话', async () => {
+  const f = createFixture(true)
+  const retrieval = (f.service as any).retrieval
+  const ordinary = retrieval.readConversationContext
+  const notice = '这次没有找到能核对的教材正文段落。'
+  retrieval.readConversationContext = async (question: string) => question.includes('逐段')
+    ? { chunks: [], articleFocused: true, background: notice, articleNotice: notice } : ordinary()
+  const events: any[] = []
+  for await (const event of f.service.streamMessage(41, 8, '小满', { content: '请逐段讲解这本教材的课文原文' })) events.push(event)
+  assert.equal(events.at(-1).type, 'completed')
+  assert.equal(events.at(-1).content, notice)
+  assert.deepEqual(events.at(-1).sources, [])
+  assert.equal(f.calls.length, 0)
+  assert.equal(f.getRetrievalCalls(), 0)
+  for await (const _ of f.service.streamMessage(41, 8, '小满', { content: '怎么判断一句话的主语？' })) {}
+  assert.equal(f.calls.length, 1)
+})
+
+for (const content of ['教材第九页写了什么？', '书上是怎么讲的？']) {
+  test(`无教材来源时拒绝编造原文：${content}`, async () => {
+    const f = createFixture(true)
+    await assert.rejects(async () => {
+      for await (const _ of f.service.streamMessage(41, 8, '小满', { content })) {}
+    }, /无法核验所选教材/)
+    assert.equal(f.calls.length, 0)
+  })
+}
+
+test('带图片要求教材原文但没有可核验来源时拒绝编造', async () => {
+  const f = createFixture(true)
+  ;(f.service as any).aiRouter = {
+    parseAttachments: async () => ({ parsed: [], textSections: ['图片中是一道三角形题目。'] }),
+    buildEnrichedQuestion: (question: string, _: unknown, sections: string[]) => sections.join('\n') + '\n' + question,
+  }
+  await assert.rejects(async () => {
+    for await (const _ of f.service.streamMessage(41, 8, '小满', {
+      content: '请根据图片说明教材原文和来源',
+      attachments: [{ type: 'image', url: '/uploads/chat/1-2.png', fileName: 'question.png', mimeType: 'image/png' }],
+    })) {}
+  }, /无法核验所选教材/)
+  assert.equal(f.calls.length, 0)
+})
+
 
 test('选库对话模型失败返回可重试提示，不冒充教材无内容', async () => {
   const f = createFixture(true)
@@ -157,6 +204,58 @@ test('选库普通聊天不会因后台配置而隐式转入配置教练', async
   assert.equal(response.content, '这是普通对话回答。')
   assert.equal(instructionResolutions, 0)
   assert.equal(f.calls.length, 1)
+})
+
+
+test('页面使用的 Agent 请求在路由证明过期时重新核验后继续回答', async () => {
+  const f = createFixture()
+  const model: any = { id: 7, provider: 'openai', modelCode: 'test-model', isActive: 1, capability: 'chat', fallbackModelId: null, maxTokensLimit: 1000, temperature: 0, topP: 1, timeoutMs: null, encryptedApiKey: 'synthetic', apiEndpoint: 'https://gateway.example.test' }
+  const stale = 'a'.repeat(64), current = 'b'.repeat(64)
+  model.agentCapability = { protocolVersion: 1, alias: 'coach', routeRevision: stale, configFingerprint: modelAgentFingerprint(model), verifiedAt: new Date().toISOString(), tools: true, streaming: true, vision: false, actualModel: 'test-model', evidence: syntheticAgentEvidence('test-model') }
+  let stored = model.agentCapability, updatedAt = new Date('2026-11-10T00:00:00Z')
+  f.prisma.aiModel.findUnique = async () => ({ ...model, agentCapability: stored, updatedAt })
+  f.prisma.aiModel.findMany = async () => [{ ...model, agentCapability: stored, updatedAt }]
+  f.prisma.aiModel.updateMany = async ({ data }: any) => { stored = data.agentCapability; updatedAt = new Date(updatedAt.getTime() + 1000); return { count: 1 } }
+  const requests: Array<{ revision?: string; toolChoice?: string }> = []
+  const port = new HttpChatCompletionAdapter({ baseUrl: 'https://gateway.example.test', accessSecret: 'synthetic' }, async (_url, options) => {
+    const revision = (options?.headers as Record<string, string>)['X-AI-Expected-Route-Revision']
+    const request = JSON.parse(String(options?.body))
+    requests.push({ revision, toolChoice: request.tool_choice })
+    if (revision === stale) return Response.json({ error: { code: 'route_revision_mismatch' } }, { status: 409 })
+    const stream = (delta: object, finish_reason: string) => new Response(
+      'data: ' + JSON.stringify({ model: 'test-model', choices: [{ delta, finish_reason }] }) + '\n\ndata: [DONE]\n\n',
+      { headers: { 'X-AI-Route-Revision': current } },
+    )
+    if (request.tool_choice === 'required') {
+      assert.equal(revision, undefined)
+      const nonce = request.tools[0].function.parameters.properties.value.enum[0]
+      return stream({ tool_calls: [{ index: 0, id: 'probe', type: 'function', function: { name: 'agent_probe_echo', arguments: JSON.stringify({ value: nonce }) } }] }, 'tool_calls')
+    }
+    if (request.messages.at(-1)?.role === 'tool') {
+      assert.equal(revision, current)
+      return stream({ content: JSON.parse(request.messages.at(-1).content).proof }, 'stop')
+    }
+    return stream({ content: '三角形有三个角。' }, 'stop')
+  })
+  ;(f.service as any).streamGatewayRouting = new ChatGatewayRouting(true, { 'openai:test-model': 'coach' })
+  ;(f.service as any).agentChat = port
+  const events: any[] = []
+  for await (const event of f.service.streamMessage(41, 8, '小满', { content: '请只回复：三角形有三个角。', kbIds: [], agentUiVersion: 2 })) events.push(event)
+  assert.equal(events.filter(event => event.type === 'text_delta').map(event => event.text).join(''), '三角形有三个角。')
+  assert.equal(events[events.length - 1].type, 'completed')
+  assert.equal(stored.routeRevision, current)
+  assert.equal(f.messages.at(-1)?.agentState?.binding?.primary?.capability?.routeRevision, current)
+  assert.deepEqual(requests, [
+    { revision: stale, toolChoice: 'auto' },
+    { revision: undefined, toolChoice: 'required' },
+    { revision: current, toolChoice: 'none' },
+    { revision: current, toolChoice: 'auto' },
+  ])
+  const next: Array<{ type: string }> = []
+  for await (const event of f.service.streamMessage(41, 8, '小满', { content: '那有几条边？', kbIds: [], agentUiVersion: 2 })) next.push(event)
+  assert.equal(next.at(-1)?.type, 'completed')
+  assert.deepEqual(requests.slice(4), [{ revision: current, toolChoice: 'auto' }])
+  assert.equal(f.calls.length, 0)
 })
 
 test('配置教练的历史清理不删除学生提到引用来源的原话', async () => {

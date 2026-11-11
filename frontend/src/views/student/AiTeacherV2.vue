@@ -318,9 +318,11 @@ import PageHeader from '@/components/PageHeader.vue'
 import { renderRichMarkdown } from '@/utils/richMarkdown'
 import { learningMaterialsHttpAdapter } from '@/api/learning-materials'
 import { decodeLearningSourceCitations, type LearningSourceCitation } from '@/modules/learning-materials'
+import { trackAiAnswer, trackRenderTiming, beginViewRender } from '@/modules/product-analytics'
 
 const API_BASE = '/api/student-v2'
 const router = useRouter()
+const viewRender = beginViewRender('chat_v2')
 
 function openCanonicalCoach() {
   void router.push({ name: 'StudentAiTeacher' })
@@ -720,9 +722,12 @@ async function loadSessions() {
 async function loadMessages(sessionId: number) {
   try {
     const data = await authFetch(`${API_BASE}/sessions/${sessionId}/messages`)
+    const dataReadyAt = performance.now()
     messages.value = Array.isArray(data)
       ? data.map(message => ({ ...message, sources: decodeLearningSourceCitations(message?.sources) }))
       : []
+    await nextTick()
+    trackRenderTiming('chat_v2', 'history_rendered', Math.max(0, Math.round(performance.now() - dataReadyAt)))
   } catch { console.warn('[V2] 加载消息失败') }
 }
 
@@ -782,6 +787,7 @@ async function handleSend() {
   const text = userInput.value.trim()
   if (!text || !activeSessionId.value || isThinking.value) return
   userInput.value = ''
+  const startedAt = performance.now()
 
   const optSeq = messages.value.length + 1
   messages.value.push({
@@ -806,9 +812,20 @@ async function handleSend() {
     }
     const localSession = sessionList.value.find(s => s.id === activeSessionId.value)
     if (localSession) { localSession.totalMessages += 2; localSession.updatedAt = new Date().toISOString() }
+    const reply = result.assistantMessage
+    const elapsedMs = Math.max(0, Math.round(performance.now() - startedAt))
+    // V2 is non-streaming: first content arrives with the whole answer, so no separate firstContentMs.
+    trackAiAnswer('chat_v2', 'success', elapsedMs,
+      reply?.content ? { chars: String(reply.content).length } : undefined)
+    if (reply?.content) {
+      const renderedFrom = performance.now()
+      await nextTick()
+      trackRenderTiming('chat_v2', 'answer_rendered', Math.max(0, Math.round(performance.now() - renderedFrom)))
+    }
   } catch (e: any) {
     console.warn('[V2] 发送消息失败:', e.message)
     messages.value = messages.value.filter(m => m.id > 0)
+    trackAiAnswer('chat_v2', 'failed', Math.max(0, Math.round(performance.now() - startedAt)))
   } finally {
     isThinking.value = false
     scrollToBottom()
@@ -863,6 +880,7 @@ function scrollToBottom() {
 
 // ─── 初始化 ───
 onMounted(async () => {
+  viewRender.viewReady()
   await loadAvailableModels()
   await loadSessions()
   if (sessionList.value.length > 0) {

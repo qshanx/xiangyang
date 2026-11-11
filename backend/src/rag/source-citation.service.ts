@@ -249,7 +249,8 @@ export class SourceCitationService {
       const section = !isOutlineResult && metadataSection && metadataSection !== metadataChapter
         ? metadataSection
         : undefined
-      const snippet = this.buildSnippet(matchedBlocks, chunk?.content || result.content)
+      const snippet = result.retrievalKind === 'article_excerpt'
+        ? this.buildSnippet([], result.content) : this.buildSnippet(matchedBlocks, chunk?.content || result.content)
 
       citations.push({
         citationLabel: `S${resultIndex + 1}`,

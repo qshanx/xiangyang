@@ -1,0 +1,12 @@
+{
+  "name": "browser",
+  "status": 1,
+  "signal": null,
+  "tests": 468,
+  "passed": 466,
+  "failed": 2,
+  "skipped": 0,
+  "cancelled": 0,
+  "todo": 0,
+  "success": false
+}

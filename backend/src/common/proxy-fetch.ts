@@ -56,8 +56,8 @@ export interface ProxyFetchOptions extends RequestInit {
   proxyUrl?: string
   /** 强制直连，用于已确认可从国内访问的 Provider/中转。 */
   bypassProxy?: boolean
-  /** 超时毫秒（默认 15000） */
-  timeout?: number
+  /** 超时毫秒（默认 15000；流式响应可传 null 关闭总期限） */
+  timeout?: number | null
   /** 保留响应体流，不在代理层预先缓冲完整内容。 */
   streamResponse?: boolean
 }
@@ -75,16 +75,16 @@ export async function proxyFetch(
   const proxyUrl = isLoopback || isOfficialDeepSeek || options?.bypassProxy
     ? undefined
     : (options?.proxyUrl || getProxyUrl())
-  const timeout = options?.timeout ?? 15000
+  const timeout = options?.timeout === null ? undefined : options?.timeout ?? 15000
 
   if (!proxyUrl) {
     const controller = new AbortController()
     const abort = () => controller.abort()
-    const timer = setTimeout(abort, timeout)
+    const timer = timeout === undefined ? undefined : setTimeout(abort, timeout)
     const externalSignal = options?.signal
     if (externalSignal?.aborted) abort()
     else externalSignal?.addEventListener('abort', abort, { once: true })
-    const cleanup = () => { clearTimeout(timer); externalSignal?.removeEventListener('abort', abort) }
+    const cleanup = () => { if (timer) clearTimeout(timer); externalSignal?.removeEventListener('abort', abort) }
     const { proxyUrl: _proxyUrl, bypassProxy: _bypassProxy, timeout: _timeout, streamResponse: _streamResponse, ...fetchOptions } = options || {}
     let ownsStream = false
     try {

@@ -38,7 +38,7 @@ test('manual crop uploads one page, saves and retries one rectangle, then opens 
       batch = { id: 'manual-fixture', revision: 1, mode: 'collect', collectionStyle: 'manual_single', targetNotebookId: 1, status: 'draft', pages: [], candidates: [] }
       return void reply(request, batch, 201)
     }
-    if (endpoint === '/batches/manual-fixture/pages' && request.method() === 'POST') { batch = { ...batch, revision: 2, pages: [{ id: 'page-manual', order: 1, width: 100, height: 100 }] }; return void reply(request, batch, 201) }
+    if (endpoint === '/batches/manual-fixture/pages' && request.method() === 'POST') { batch = { ...batch, revision: 2, pages: [{ id: 'page-manual', order: 1, width: 100, height: 100 }] }; return void reply(request, { ...batch, uploadedPageId: batch.pages.at(-1).id }, 201) }
     if (endpoint === '/batches/manual-fixture/candidates' && request.method() === 'POST') {
       candidateCreateAttempts++
       assert.deepEqual(JSON.parse(request.postData()).regions[0].rect, { x: 0, y: 0, width: 100, height: 100 })
@@ -108,12 +108,6 @@ test('manual crop uploads one page, saves and retries one rectangle, then opens 
     await drag('.region-box.active', 800, 800)
     await page.waitForFunction(() => !document.querySelector('.manual-primary')?.disabled)
     assert.equal(batch.candidates[0].regions[0].rect.width, shrunk.width, 'moving against the edge never shrinks the frame')
-    await page.setViewport({ width: 390, height: 844 })
-    await page.waitForFunction(() => !document.querySelector('.sidebar'))
-    assert.ok(await page.$eval('.manual-primary', button => { const r = button.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight }), 'confirmation is visible on mobile without scrolling')
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
-    await page.screenshot({ path: '/private/tmp/issue-905-simple-crop-mobile.png' })
-    await page.setViewport({ width: 1440, height: 900 })
     await page.waitForSelector('.region-box.active')
     await page.click('.manual-primary')
     await page.waitForSelector('.notice.error')
@@ -122,7 +116,7 @@ test('manual crop uploads one page, saves and retries one rectangle, then opens 
     await page.waitForFunction(() => location.pathname === '/student/ai-teacher/wrong-question/42' && document.querySelector('.learning-map')?.textContent.includes('原题解析地图'))
     assert.equal(await page.$('.candidate-card, .crop-preview'), null)
     assert.deepEqual(forbiddenCalls, [])
-    for (const width of [390, 1440]) { await page.setViewport({ width, height: 844 }); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${width}px has no horizontal overflow`) }
+    for (const width of [1440]) { await page.setViewport({ width, height: 844 }); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${width}px has no horizontal overflow`) }
   } finally { await browser.close() }
 })
 

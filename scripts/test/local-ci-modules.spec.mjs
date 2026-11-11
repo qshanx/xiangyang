@@ -80,10 +80,14 @@ test('photo and wrongbook changes select their business chain, not whole compone
   for (const file of ['backend/src/student/photo-study/photo-study.service.ts', 'backend/src/student/wrong-question-conversation.ts', 'backend/src/learning-core/correction/implementation/wrong-question-progress-history.ts']) {
     assert.equal(classify([file]), 'backend-student-learning')
   }
-  for (const file of ['frontend/src/modules/wrong-question-correction.ts', 'frontend/test/mobile-release.browser.integration.spec.mjs']) {
+  for (const file of ['frontend/src/modules/wrong-question-correction.ts', 'frontend/test/desktop-wrongbook.browser.integration.spec.mjs']) {
     assert.equal(classify([file]), 'frontend-student-learning')
   }
   assert.equal(classify(['frontend/src/views/student/WrongBook.vue']), 'frontend-wrongbook')
+  assert.equal(classify(['frontend/src/modules/photo-study-display.ts']), 'frontend-photo-study')
+  assert.equal(classify(['frontend/src/components/photo-study/PhotoDesktopRecord.vue']), 'frontend-photo-study')
+  assert.equal(classify(['frontend/test/photo-study-state.spec.mjs']), 'frontend-photo-study')
+  assert.equal(classify(['frontend/test/photo-study-stream.browser.integration.spec.mjs']), 'frontend-photo-study')
   assert.equal(classify(['frontend/src/views/student/PhotoStudyEntry.vue']), 'frontend-photo-study')
   assert.equal(classify(['frontend/src/components/photo-study/PhotoCamera.vue']), 'frontend-photo-study')
   assert.equal(classify(['backend/src/student/wrong-question-conversation.ts', 'frontend/src/views/student/WrongBook.vue']), 'partial')
@@ -106,7 +110,7 @@ test('focused frontend gates retain all shared unit tests and the actual consumi
   const parent = moduleTests('frontend-student-learning')
   const shared = parent.filter(file => !file.includes('.browser.integration.'))
   const expected = {
-    'frontend-wrongbook': ['photo-two-entry', 'wrongbook-notebooks', 'wrongbook-subject-archive', 'mobile-release'],
+    'frontend-wrongbook': ['photo-two-entry', 'wrongbook-notebooks', 'wrongbook-subject-archive', 'desktop-wrongbook'],
     'frontend-photo-study': ['photo-two-entry', 'photo-inline-study', 'photo-region-unlink', 'photo-source-first'],
     'frontend-wrong-coach': ['photo-image-optimization', 'wrongbook-notebooks', 'wrong-question-stream', 'wrong-question-history-cards', 'wrongbook-read-aloud'],
     'frontend-question-card': ['ai-coach-flow', 'coach-card-types', 'wrong-question-history-cards'],
@@ -114,7 +118,16 @@ test('focused frontend gates retain all shared unit tests and the actual consumi
   for (const [component, names] of Object.entries(expected)) {
     const selected = moduleTests(component)
     const browser = moduleBrowserTests(component)
-    assert.deepEqual(selected.filter(file => !file.includes('.browser.integration.')), shared, component)
+    const units = selected.filter(file => !file.includes('.browser.integration.'))
+    if (component === 'frontend-wrongbook') {
+      assert.ok(units.length < shared.length)
+      for (const name of ['auth-active-role-session', 'wrong-book-compact-layout', 'wrong-question-notebooks', 'wrong-question-coach-route', 'photo-study-state']) assert.ok(units.includes(`test/${name}.spec.mjs`), name)
+      assert.ok(!units.includes('test/coach-model-selection-race.spec.mjs'))
+    } else if (component === 'frontend-photo-study') {
+      assert.ok(units.length < shared.length)
+      for (const name of ['auth-active-role-session', 'photo-camera-crop', 'photo-study-state', 'wrong-question-learning-session', 'ai-coach-question']) assert.ok(units.includes(`test/${name}.spec.mjs`), name)
+      assert.ok(!units.includes('test/coach-model-selection-race.spec.mjs'))
+    } else assert.deepEqual(units, shared, component)
     for (const name of [...names, 'wrong-question-coach-entry', 'photo-session-math', 'photo-practice-cards']) {
       assert.ok(browser.includes(`test/${name}.browser.integration.spec.mjs`), `${component}: ${name}`)
     }
@@ -200,13 +213,27 @@ test('focused registry points to existing reviewed sources and tests', () => {
   }
 })
 
+test('changed source selects only its directly named module test', () => {
+  const previous = process.env.LOCAL_CI_CHANGED_FILES
+  process.env.LOCAL_CI_CHANGED_FILES = JSON.stringify([
+    'backend/src/student/photo-study/photo-page-agent.service.ts',
+    'backend/test/photo-page-preview.spec.ts',
+  ])
+  try {
+    assert.deepEqual(moduleTests('backend-student-learning'), ['test/photo-page-preview.spec.ts'])
+  } finally {
+    if (previous === undefined) delete process.env.LOCAL_CI_CHANGED_FILES
+    else process.env.LOCAL_CI_CHANGED_FILES = previous
+  }
+})
+
 test('module includes database, shared contracts and browser cases but excludes unrelated suites', () => {
   const backend = moduleTests('backend-student-learning')
   for (const file of ['photo-study-batch.postgres.integration.spec.ts', 'wrong-question-source-image-postgres.integration.spec.ts', 'guardian-progress-report.spec.ts', 'learning-core-import-boundary.spec.ts', 'active-role.guard.spec.ts']) assert.ok(backend.includes(`test/${file}`), file)
   assert.ok(!backend.includes('test/document-version-artifact-compiler.spec.ts'))
   assert.ok(!backend.includes('test/test-center.service.spec.ts'))
   const frontend = moduleTests('frontend-student-learning')
-  for (const file of ['wrong-question-coach-entry.browser.integration.spec.mjs', 'desktop-photo-study.browser.integration.spec.mjs', 'mobile-release.browser.integration.spec.mjs', 'wrong-book-compact-layout.spec.mjs']) assert.ok(frontend.includes(`test/${file}`), file)
+  for (const file of ['wrong-question-coach-entry.browser.integration.spec.mjs', 'desktop-photo-study.browser.integration.spec.mjs', 'desktop-wrongbook.browser.integration.spec.mjs', 'wrong-book-compact-layout.spec.mjs']) assert.ok(frontend.includes(`test/${file}`), file)
   assert.ok(!frontend.includes('test/today-learning.browser.integration.spec.mjs'))
   assert.throws(() => moduleTests('unknown'), /未知/)
 })
@@ -280,4 +307,20 @@ test('real component runners execute only selected files and reject empty or fai
 
 test('verified textbook CLI shares the closed textbook module scope', () => {
   assert.equal(moduleComponent('backend/src/knowledge-admin/verified-textbook-import.cli.ts'), 'backend-textbook')
+})
+
+test('focused browser-file receipts never cover the whole frontend module', () => {
+  assert.equal(componentCovers('frontend-browser-files', 'frontend-student-learning'), false)
+  assert.equal(componentCovers('frontend-student-learning', 'frontend-browser-files'), false)
+  assert.deepEqual(normalizeComponents(['frontend-browser-files', 'frontend-student-learning']), ['frontend-browser-files', 'frontend-student-learning'])
+})
+
+test('learning report changes use the report component, not the full backend suite', () => {
+  assert.equal(classify(['backend/src/learning-core/learning-report/implementation/report-lifecycle.ts']), 'backend-learning-report')
+  assert.equal(classify(['backend/test/learning-report-generator.spec.ts']), 'backend-learning-report')
+  assert.equal(componentCovers('backend', 'backend-learning-report'), true)
+  assert.equal(componentCovers('backend-learning-report', 'backend-student-learning'), false)
+  assert.deepEqual(moduleTests('backend-learning-report'), ['test/student-report-tool.spec.ts', 'test/learning-report-generator.spec.ts'])
+  assert.equal(classify(['backend/prisma/schema.prisma']), 'backend')
+  assert.equal(classify(['backend/src/learning-core/learning-report/adapters/private-report-files.ts']), 'backend')
 })

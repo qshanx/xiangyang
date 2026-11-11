@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import type { ChatCompletionMessage, ChatCompletionPort, ChatToolCall, ChatToolCallDelta } from '../ports/chat-completion.port'
 import type { CoachUiPresentation } from '../public/v1/coach-agent-ui'
 
-export type CoachAgentTool = { name: string; description: string; parameters: Record<string, unknown>; decode(value: unknown): unknown | null }
+export type CoachAgentTool = { name: string; description: string; parameters: Record<string, unknown>; decode(value: unknown): unknown | null; validate?(value: unknown): unknown | null }
 export type CoachAgentExecution = {
   runId: string; callId: string; name: string; input: unknown; inputFingerprint: string
   /** Save with the receipt so cancellation before completed cannot lose the matching call. */
@@ -19,6 +19,8 @@ export type CoachAgentRun = {
   runId: string; modelAlias: string; routeRevision: string; actualModel: string; messages: ChatCompletionMessage[]
   tools: CoachAgentTool[]; maxTokens: number; signal?: AbortSignal
   initialContent?: string
+  /** Ordinary coaching permits a healthy stream to run beyond the tool budget. */
+  allowLongStreaming?: boolean
   assertActive?(signal: AbortSignal): Promise<void>
   execute(input: CoachAgentExecution): Promise<CoachAgentToolResult>
 }
@@ -78,10 +80,14 @@ export class CoachAgentRunner {
     const cancel = () => controller.abort(input.signal?.reason)
     input.signal?.addEventListener('abort', cancel, { once: true })
     if (input.signal?.aborted) cancel()
-    const timer = setTimeout(() => controller.abort(new CoachAgentError('budget_exceeded', '本次回答已到时间上限，请继续提问。')), COACH_AGENT_LIMITS.milliseconds)
+    const timer = input.allowLongStreaming ? undefined : setTimeout(() => controller.abort(new CoachAgentError('budget_exceeded', '本次回答已到时间上限，请继续提问。')), COACH_AGENT_LIMITS.milliseconds)
     const signal = controller.signal, messages = structuredClone(input.messages), transcript: ChatCompletionMessage[] = []
     let content = input.initialContent || '', callsUsed = 0, presentations = 0
-    const active = async () => { signal.throwIfAborted(); if (input.assertActive) await bounded(input.assertActive(signal), signal); signal.throwIfAborted() }
+    const boundedTool = async <T>(work: Promise<T>) => {
+      const deadline = input.allowLongStreaming ? setTimeout(() => controller.abort(new CoachAgentError('budget_exceeded', '本次工具处理已到时间上限，请继续提问。')), COACH_AGENT_LIMITS.milliseconds) : undefined
+      try { return await bounded(work, signal) } finally { if (deadline) clearTimeout(deadline) }
+    }
+    const active = async () => { signal.throwIfAborted(); if (input.assertActive) await boundedTool(input.assertActive(signal)); signal.throwIfAborted() }
     try {
       for (let round = 0; round < COACH_AGENT_LIMITS.rounds; round++) {
         await active()
@@ -125,12 +131,14 @@ export class CoachAgentRunner {
           let decoded: unknown = null
           try { if (tool) decoded = tool.decode(JSON.parse(call.function.arguments)) } catch { /* invalid arguments are model-visible, never executed */ }
           let result: CoachAgentToolResult
+          const validation = tool && decoded !== null ? tool.validate?.(decoded) : null
           if (!tool || decoded === null) result = { output: { error: !tool ? 'unknown_tool' : 'invalid_arguments' } }
+          else if (validation) result = { output: validation }
           else {
             yield { type: 'tool_status', callId: call.id, name: tool.name, status: 'executing' }
-            result = await bounded(input.execute({ runId: input.runId, callId: call.id, name: tool.name, input: decoded,
+            result = await boundedTool(input.execute({ runId: input.runId, callId: call.id, name: tool.name, input: decoded,
               inputFingerprint: coachToolFingerprint(tool.name, decoded), call, assistantMessage: assistant,
-              transcript: structuredClone(transcript), afterTextOffset: content.length, signal }), signal)
+              transcript: structuredClone(transcript), afterTextOffset: content.length, signal }))
             await active()
           }
           const output = JSON.stringify(result.output)
@@ -138,12 +146,12 @@ export class CoachAgentRunner {
           const reply: ChatCompletionMessage = { role: 'tool', tool_call_id: call.id, content: output }
           messages.push(reply); transcript.push(reply)
           if (result.presentation) { presentations++; yield { type: 'ui', presentation: result.presentation } }
-          if (tool && decoded !== null) yield { type: 'tool_status', callId: call.id, name: tool.name, status: 'completed' }
+          if (tool && decoded !== null && !validation) yield { type: 'tool_status', callId: call.id, name: tool.name, status: 'completed' }
           waiting ||= result.waiting === true
         }
         if (waiting) { yield { type: 'completed', messages: transcript, waiting: true, content }; return }
       }
       throw new CoachAgentError('budget_exceeded', '本次处理已达轮数上限，请继续提问。')
-    } finally { clearTimeout(timer); input.signal?.removeEventListener('abort', cancel); controller.abort() }
+    } finally { if (timer) clearTimeout(timer); input.signal?.removeEventListener('abort', cancel); controller.abort() }
   }
 }

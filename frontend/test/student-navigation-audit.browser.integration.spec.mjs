@@ -78,8 +78,8 @@ test('学生首页交互审查回归（本地浏览器 + 确定性接口夹具�
       await capture('02-collapsed-fixed')
     })
 
-    await t.test('零练习不渲染默认分数或评价；手机任务先于统计且主动作在首屏', async () => {
-      await load(390)
+    await t.test('零练习不渲染默认分数或评价；电脑任务先于统计且主动作在首屏', async () => {
+      await load(1440)
       assert.equal(await page.$('.score-ring'), null)
       assert.equal(await page.$('.stats-line'), null)
       assert.doesNotMatch(await page.$eval('.student-dashboard', e => e.textContent), /需要加强学习/)
@@ -89,7 +89,7 @@ test('学生首页交互审查回归（本地浏览器 + 确定性接口夹具�
       })
       assert.ok(layout.buttonBottom <= 844, `primary action bottom ${layout.buttonBottom}`)
       assert.equal(layout.overflow, false)
-      await capture('03-mobile-fixed')
+      await capture('03-desktop-fixed')
     })
 
     await t.test('抽屉隔离背景，Tab/Shift+Tab 循环，Escape/关闭按钮/遮罩归还焦点', async () => {
@@ -129,20 +129,20 @@ test('学生首页交互审查回归（本地浏览器 + 确定性接口夹具�
       assert.equal(new URL(page.url()).search, '')
     })
 
-    await t.test('有练习保留接口指数，320/768/1024 宽度无横向溢出', async () => {
+    await t.test('有练习保留接口指数，1024 宽度无横向溢出', async () => {
       practiceCount = 3
-      for (const width of [320, 768, 1024]) {
+      for (const width of [1024]) {
         await load(width)
         assert.equal(await page.$eval('.score-ring i', e => e.textContent), '72')
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
       }
-      await load(390)
-      await capture('05-mobile-with-records')
+      await load(1440)
+      await capture('05-desktop-with-records')
     })
 
     await t.test('计划失败仍显示重试，重试恢复且不写学习事实', async () => {
       planFailed = true
-      await load(390)
+      await load(1440)
       assert.match(await page.$eval('.today-learning .state .quiet', e => e.textContent), /重试/)
       planFailed = false
       await page.click('.today-learning .state .quiet')

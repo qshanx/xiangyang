@@ -1,6 +1,6 @@
 import { measureAiCall } from '../ai-models/ai-call-metrics'
 import type { PrismaClient } from '@prisma/client'
-import type { RetrievalService, ChunkResult } from './retrieval.service'
+import { isConversationArticleCandidate, type RetrievalService, type ChunkResult } from './retrieval.service'
 import type { AnswerOptions } from './llm.service'
 import { resolveCoachAnswer, formatCoachAnswer } from './ai-coach-answer-context'
 import { coachAgentCardContext } from '../student/coach-agent-state'
@@ -38,31 +38,45 @@ type TurnInput = {
   grade?: string
 }
 
+function historyBoundary(input: Pick<TurnInput, 'excludeMessageId' | 'beforeSequence'>) {
+  return {
+    ...(input.excludeMessageId ? { id: { not: input.excludeMessageId } } : {}),
+    ...(input.beforeSequence !== undefined ? { sequence: { lt: input.beforeSequence } } : {}),
+  }
+}
+
 /** Shared context assembly; conversation writes stay with StudentService, timings use AiCallMetrics. */
 export class ConversationContext {
   constructor(private readonly prisma: PrismaClient, private readonly retrieval: RetrievalService) {}
 
-  async prepare(input: TurnInput): Promise<{ options: AnswerOptions; chunks: ChunkResult[]; instructionSource: string }> {
+  private readRows(input: Pick<TurnInput, 'sessionId' | 'excludeMessageId' | 'beforeSequence'>) {
+    return this.prisma.chatMessage.findMany({
+      where: { sessionId: input.sessionId, role: { in: ['user', 'assistant'] }, ...historyBoundary(input),
+        OR: [{ contentType: null }, { NOT: { contentType: { startsWith: 'process_' } } }],
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 12,
+    })
+  }
+
+  async prepareArticle(input: Pick<TurnInput, 'sessionId' | 'question' | 'knowledgeBaseIds' | 'excludeMessageId' | 'beforeSequence'>) {
+    if (!input.knowledgeBaseIds.length || !isConversationArticleCandidate(input.question)) return
+    const rows = await this.readRows(input)
+    return this.retrieval.readConversationArticleContext(input.question, input.knowledgeBaseIds,
+      rows.reverse().map(row => ({ role: row.role, content: row.content || '', sources: row.sources })))
+  }
+
+  async prepare(input: TurnInput): Promise<{ options: AnswerOptions; chunks: ChunkResult[]; instructionSource: string; articleFocused?: boolean; articleNotice?: string }> {
     if (!input.ordinary) return this.prepareTurn(input)
     return measureAiCall(this.prisma, { operation: 'coach_context', modelCode: 'context', provider: 'internal', route: 'provider_default' }, () => this.prepareTurn(input))
   }
 
-  private async prepareTurn(input: TurnInput): Promise<{ options: AnswerOptions; chunks: ChunkResult[]; instructionSource: string }> {
+  private async prepareTurn(input: TurnInput): Promise<{ options: AnswerOptions; chunks: ChunkResult[]; instructionSource: string; articleFocused?: boolean; articleNotice?: string }> {
     const observation = input.ordinary ? { observationOperation: 'coach_chat' as const } : {}
     const ids = [...new Set(input.knowledgeBaseIds)]
     const firstImage = /(?:最初|最早|最开始|第一次)(?:我)?(?:上传|发来|发送|拍摄|拍下)(?:的|了)?(?:那|这)?(?:张|幅)?(?:题图|图片|照片|图)|(?:最初|最早|最开始)(?:的)?(?:那(?:张|幅))?(?:题图|图片|照片|图)|第一(?:张|幅)(?:题图|图片|照片|图)/.test(input.question)
-    const boundary = {
-      ...(input.excludeMessageId ? { id: { not: input.excludeMessageId } } : {}),
-      ...(input.beforeSequence !== undefined ? { sequence: { lt: input.beforeSequence } } : {}),
-    }
+    const boundary = historyBoundary(input)
     const [rows, bindings, imageRows] = await Promise.all([
-      this.prisma.chatMessage.findMany({
-        where: { sessionId: input.sessionId, role: { in: ['user', 'assistant'] },
-          ...boundary,
-          OR: [{ contentType: null }, { NOT: { contentType: { startsWith: 'process_' } } }],
-        },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 12,
-      }),
+      this.readRows(input),
       ids.length ? this.prisma.knowledgeBaseInstruction.findMany({
         where: { knowledgeBaseId: { in: ids }, isDefault: 1 },
         orderBy: { instructionId: 'asc' },
@@ -136,7 +150,8 @@ export class ConversationContext {
       instructionPrompts.push(instruction.systemPrompt.trim())
       instructionNames.push(instruction.name)
     }
-    const context = input.ordinary ? await this.retrieval.readConversationContext(input.question, ids, history) : undefined
+    const context = input.ordinary ? await this.retrieval.readConversationContext(input.question, ids, history,
+      rows.slice().reverse().map(row => ({ role: row.role, content: row.content || '', sources: row.sources }))) : undefined
     return {
       options: {
         ...observation,
@@ -148,6 +163,8 @@ export class ConversationContext {
         subject: input.subject, grade: input.grade, studentName: input.studentName,
       },
       chunks: context?.chunks || [],
+      articleFocused: context?.articleFocused,
+      articleNotice: context?.articleNotice,
       instructionSource: instructionPrompts.length ? 'KnowledgeBaseInstruction' : 'safeDefaultInstruction',
     }
   }

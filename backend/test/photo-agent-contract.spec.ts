@@ -1,11 +1,14 @@
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import Ajv from 'ajv'
+import { validPhotoChoiceAnswer } from '../src/student/photo-study/photo-choice-options'
 import { PHOTO_PAGE_AGENT_TOOLS } from '../src/student/photo-study/photo-page-agent.service'
 import {
-  PHOTO_ASSESSMENT_SCHEMA, PHOTO_REVIEW_CARD_SCHEMA, PHOTO_TRANSCRIBE_COMMAND_SCHEMA, PHOTO_REVIEW_COMMAND_SCHEMA,
+  PHOTO_PROGRESS_CARD_SCHEMA, decodePhotoProgressCard, PHOTO_ASSESSMENT_SCHEMA, PHOTO_REVIEW_CARD_SCHEMA, PHOTO_TRANSCRIBE_COMMAND_SCHEMA, PHOTO_TRANSCRIBE_STREAM_COMMAND_SCHEMA, PHOTO_REVIEW_COMMAND_SCHEMA,
   PHOTO_SOURCE_SCHEMA, PHOTO_REVIEW_SCHEMA, PHOTO_PAGE_AGENT_SCHEMA, PHOTO_AGENT_VIEW_SCHEMA,
-  decodePhotoTranscribeCommand, decodePhotoAssessment, decodePhotoReviewCard, decodePhotoReviewCommand,
+  PHOTO_SAVE_COMMAND_SCHEMA, PHOTO_COMPLETE_SELECTION_SCHEMA, PHOTO_SAVED_RESULT_SCHEMA, PHOTO_SAVED_LIST_SCHEMA,
+  decodePhotoSaveCommand, decodePhotoCompleteSelection, decodePhotoSavedResult, decodePhotoSavedList,
+  decodePhotoTranscribeCommand, decodePhotoTranscribeStreamCommand, decodePhotoAssessment, decodePhotoReviewCard, decodePhotoReviewCommand,
   type PhotoTranscribeCommand, type PhotoReviewCommand, type WholePageSource, type WholePageReview, type PhotoPageAgentView,
 } from '../src/student/photo-study/photo-agent-contract'
 
@@ -21,6 +24,44 @@ const assessment: WholePageReview = { model: review.assessment, current: review.
 const agent: PhotoPageAgentView = { status: 'ready', requestId: transcribe.requestId, deadlineAt: '2026-10-26T00:00:00.000Z', message: null }
 const wire = (value: unknown) => JSON.parse(JSON.stringify(value))
 
+test('compact multiple-choice references match individual labels without weakening cardinality or identity', () => {
+  const card = { type: 'multiple_choice', options: ['A', 'B', 'C', 'D'].map(label => ({ label })) }
+  for (const answer of ['ACD', 'acd', 'A,C,D', 'A C D', 'A、C、D']) assert.equal(validPhotoChoiceAnswer(card, answer), true, answer)
+  for (const answer of ['AAC', 'A,A', 'ACE', '', null]) assert.equal(validPhotoChoiceAnswer(card, answer), false, String(answer))
+  assert.equal(validPhotoChoiceAnswer({ ...card, type: 'single_choice' }, 'ACD'), false)
+  assert.equal(validPhotoChoiceAnswer({ ...card, options: [{ label: 'AB' }, { label: 'CD' }] }, 'AB,CD'), true)
+  assert.equal(validPhotoChoiceAnswer({ ...card, options: [{ label: 'AB' }, { label: 'CD' }] }, 'ABCD'), false)
+})
+
+test('saved-question wire commands, receipts and lists share exact schemas and decoders', () => {
+  const id = source.pageId
+  const command = { ...transcribe, expectedRevision: 1 }
+  const complete = { expectedRevision: 1, requestId: transcribe.requestId }
+  const result = { candidateId: id, savedQuestionId: id }
+  const list = [{ id, notebookId: null, createdAt: agent.deadlineAt, batchId: id, batchRevision: 1, revision: 1, sessionId: null, card: review.card, assessment: review.assessment }]
+  for (const [schema, decoder, value] of [[PHOTO_SAVE_COMMAND_SCHEMA, decodePhotoSaveCommand, command], [PHOTO_COMPLETE_SELECTION_SCHEMA, decodePhotoCompleteSelection, complete], [PHOTO_SAVED_RESULT_SCHEMA, decodePhotoSavedResult, result], [PHOTO_SAVED_LIST_SCHEMA, decodePhotoSavedList, list]] as const) {
+    const validate = ajv.compile(schema)
+    assert.equal(validate(wire(value)), true)
+    assert.deepEqual(decoder(wire(value)), value)
+    const invalid = Array.isArray(value) ? [{ ...value[0], privateBinding: {} }] : { ...value, privateBinding: {} }
+    assert.equal(validate(invalid), false)
+    assert.equal(decoder(invalid), null)
+  }
+})
+
+test('finishing the remaining selection is an explicit optional boolean on the shared wire contract', () => {
+  const validate = ajv.compile(PHOTO_COMPLETE_SELECTION_SCHEMA)
+  const base = { expectedRevision: 2, requestId: 'finish-remaining-1' }
+  for (const command of [base, { ...base, discardRemaining: false }, { ...base, discardRemaining: true }]) {
+    assert.equal(validate(wire(command)), true, JSON.stringify(validate.errors))
+    assert.deepEqual(decodePhotoCompleteSelection(wire(command)), command)
+  }
+  for (const command of [{ ...base, discardRemaining: null }, { ...base, discardRemaining: 'true' }, { ...base, discardRemaining: 1 }, { ...base, discardRemaining: true, extra: true }, { requestId: base.requestId, discardRemaining: true }]) {
+    assert.equal(validate(wire(command)), false)
+    assert.equal(decodePhotoCompleteSelection(wire(command)), null)
+  }
+})
+
 test('page tools distinguish incomplete student answers from missing question conditions', () => {
   const tool = PHOTO_PAGE_AGENT_TOOLS.find(item => item.name === 'propose_page_questions')!
   const validate = ajv.compile(tool.parameters)
@@ -34,6 +75,25 @@ test('page tools distinguish incomplete student answers from missing question co
   const incomplete = { questions: [{ ...question, complete: false, missing: ['题目右侧条件被遮挡'] }] }
   assert.equal(validate(incomplete), true)
   assert.deepEqual(tool.decode(incomplete), incomplete)
+})
+
+test('whole-page calculation questions receive correction feedback when grouped into one card', () => {
+  const tool = PHOTO_PAGE_AGENT_TOOLS.find(item => item.name === 'propose_page_questions')!
+  const question = { questionKey: 'q1', questionNo: '1', card: { ...review.card, title: '计算（每小题10分）\n(1) (-48)÷8-(-5)×(-6)\n(2) (-3)×1/3÷(-1/3)×3-3' }, assessment: review.assessment, answerStatus: 'readable', complete: true, missing: [] }
+  const grouped = { questions: [question] }
+  assert.ok(tool.decode(grouped))
+  assert.equal((tool.validate!(grouped) as any).error, 'combined_questions')
+  const separate = { questions: Array.from({ length: 10 }, (_, i) => ({ ...question, questionKey: `q${i + 1}`, questionNo: `${i + 1}`, card: { ...question.card, title: `(${i + 1}) ${i + 1}+2` } })) }
+  assert.ok(tool.decode(separate))
+  assert.equal(tool.validate!(separate), null)
+  const shared = { questions: [{ ...question, card: { ...question.card, title: '已知 x=3，解答下列问题：\n(1) 计算 x+1\n(2) 求 2x' } }] }
+  assert.equal(tool.validate!(shared), null)
+  const dependent = { questions: [{ ...question, card: { ...question.card, title: '已知 a=2，b=3（每小题5分）\n(1) 计算 a+b\n(2) 用(1)的结果计算 (a+b)×2' } }] }
+  assert.equal(tool.validate!(dependent), null, '共享条件和前问依赖不得强制拆分')
+  const sharedNumbers = { questions: [{ ...question, card: { ...question.card, title: '已知总数为10（每小题5分）\n(1) 10÷2\n(2) 10-2' } }] }
+  assert.equal(tool.validate!(sharedNumbers), null, '共享条件不能仅因小题是算式就被丢弃')
+  const ambiguousReference = { questions: [{ ...question, card: { ...question.card, title: '计算（每小题5分）\n(1) 2+3\n(2) (1)×2' } }] }
+  assert.equal(tool.validate!(ambiguousReference), null, '含可能的前问引用时不强制拆分')
 })
 
 test('photo wire schemas compile and accept all serialized public commands and view fields', () => {
@@ -61,7 +121,7 @@ test('photo commands reject unexpected, incomplete, malformed and unbounded inpu
   }
   const reviewCheck = ajv.compile(PHOTO_REVIEW_COMMAND_SCHEMA)
   for (const value of [
-    { ...review, expectedRevision: -1 }, { ...review, decision: 'pending' }, { ...review, decision: ['excluded'] },
+    { ...review, expectedRevision: -1 }, { ...review, decision: ['excluded'] },
     { ...review, assessment: { ...review.assessment, verdict: ['wrong'] } },
     { ...review, card: { ...review.card, html: '<script/>' } },
     { ...review, card: { ...review.card, title: 'x'.repeat(16001) } },
@@ -81,6 +141,20 @@ test('photo commands reject unexpected, incomplete, malformed and unbounded inpu
   assert.equal(decodePhotoReviewCard({ ...review.card, title: '   ' }), null)
 })
 
+test('stream command has an additive exact contract while the legacy command remains unchanged', () => {
+  const command = { ...transcribe, stage: 'photo_transcribe', traceId: 'd5286f7b-caa1-4b9e-9f50-550ceec3a113' }
+  const validate = ajv.compile(PHOTO_TRANSCRIBE_STREAM_COMMAND_SCHEMA)
+  assert.equal(validate(command), true)
+  assert.deepEqual(decodePhotoTranscribeStreamCommand(command), command)
+  assert.equal(validate({ ...command, endAcquisition: true }), true)
+  assert.deepEqual(decodePhotoTranscribeStreamCommand({ ...command, endAcquisition: true }), { ...command, endAcquisition: true })
+  assert.equal(decodePhotoTranscribeCommand(command), null)
+  for (const value of [{ ...command, traceId: 'bad' }, { ...command, stage: 'guide' }, { ...command, extra: true }, { ...command, endAcquisition: 'true' }, transcribe]) {
+    assert.equal(validate(value), false)
+    assert.equal(decodePhotoTranscribeStreamCommand(value), null)
+  }
+})
+
 test('photo review decoder enforces human collection evidence beyond the structural schema', () => {
   for (const value of [
     { ...review, assessment: { ...review.assessment, verdict: 'pending' } },
@@ -93,6 +167,8 @@ test('photo review decoder enforces human collection evidence beyond the structu
   assert.deepEqual(decodePhotoReviewCommand(correct), correct)
   const excluded = { ...review, decision: 'excluded', card: { ...review.card, userAnswer: '' }, assessment: { verdict: 'pending', correctAnswer: '', analysis: '' } }
   assert.deepEqual(decodePhotoReviewCommand(excluded), excluded)
+  const pending = { ...review, decision: 'pending', assessment: { verdict: 'pending', correctAnswer: '', analysis: '' } }
+  assert.deepEqual(decodePhotoReviewCommand(pending), pending)
 })
 
 test('photo public projections reject private run state and unsupported statuses or source identities', () => {
@@ -104,4 +180,26 @@ test('photo public projections reject private run state and unsupported statuses
   assert.equal(viewCheck({ pages: [{ agent: { ...agent, binding: {} } }], candidates: [] }), false)
   assert.equal(viewCheck({ pages: [], candidates: [{ source, review: { ...assessment, decision: 'accepted' } }] }), false)
   assert.equal(viewCheck({ pages: [] }), false)
+})
+
+test('diagnostic schema and decoder reject private keys and invalid durations', () => {
+  const { PHOTO_SERVER_TIMING_SCHEMA, decodePhotoServerTiming } = require('../src/student/photo-study/photo-agent-contract')
+  const check = new Ajv().compile(PHOTO_SERVER_TIMING_SCHEMA)
+  for (const value of [{ elapsedMs: 200, phases: { model_request_at: 20, model_headers_at: 100 } }, { elapsedMs: 0, phases: {} }]) {
+    assert.equal(check(value), true); assert.deepEqual(decodePhotoServerTiming(value), value)
+  }
+  for (const value of [{ elapsedMs: -1, phases: {} }, { elapsedMs: 1, phases: { userId: 1 } }, { elapsedMs: 1, phases: {}, title: 'private' }, { elapsedMs: 1, phases: { model_headers_at: 0.5 } }]) {
+    assert.equal(check(value), false); assert.equal(decodePhotoServerTiming(value), null)
+  }
+})
+
+
+test('progress card requires at least two choice options', () => {
+  const validate = ajv.compile(PHOTO_PROGRESS_CARD_SCHEMA)
+  const value = { pageId: source.pageId, requestId: transcribe.requestId, questionKey: 'q1', questionNo: '1', answerStatus: 'blank', assessment: null, card: { ...review.card, type: 'single_choice', options: [{ label: 'A', content: '1' }, { label: 'B', content: '2' }] } }
+  assert.equal(validate(wire(value)), true)
+  assert.deepEqual(decodePhotoProgressCard(wire(value)), value)
+  const incomplete = { ...value, card: { ...value.card, options: value.card.options.slice(0, 1) } }
+  assert.equal(validate(wire(incomplete)), false)
+  assert.equal(decodePhotoProgressCard(wire(incomplete)), null)
 })

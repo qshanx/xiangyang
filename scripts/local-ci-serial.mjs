@@ -10,16 +10,19 @@ import { setTimeout as delay } from 'node:timers/promises'
 const verifyOnly = process.argv[3] === 'scripts/local-ci.sh' && process.argv.includes('--verify')
 const scope = process.env.LOCAL_CI_SCOPE || 'full'
 const components = (process.env.LOCAL_CI_COMPONENTS || scope).split(',')
-const configurationOnly = ['config', 'docs', 'partial'].includes(scope)
-  && components.every(component => ['config', 'docs'].includes(component))
-const lock = join(tmpdir(), `xiangyang-ci-${process.getuid()}${configurationOnly ? '-config' : ''}.lock`)
+const configurationOnly = ['config', 'docs', 'partial', 'pr-entry', 'ci-queue', 'release-cache', 'release-flow', 'tree-reuse'].includes(scope)
+  && components.every(component => ['config', 'docs', 'pr-entry', 'ci-queue', 'release-cache', 'release-flow', 'tree-reuse'].includes(component))
+const desktopSmoke = scope === 'desktop-smoke' && components.length === 1 && components[0] === 'desktop-smoke'
+const lock = join(tmpdir(), `xiangyang-ci-${process.getuid()}${configurationOnly ? '-config' : desktopSmoke ? '-desktop' : ''}.lock`)
 let child
 let ownsLock = false
 const heldLocks = []
 let lockedHead = null
 let stopping = false
+let forceTimer
 let childReaped = false
 let diagnosticHead = null
+let dirtyDiagnostic = false
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
 const alive = pid => {
   try { process.kill(pid, 0); return true } catch (error) {
@@ -43,6 +46,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => {
   stopping = true
   process.exitCode = signal === 'SIGINT' ? 130 : 143
   signalGroup('SIGTERM')
+  if (child?.pid && !forceTimer) forceTimer = setTimeout(() => signalGroup('SIGKILL'), 5000)
 })
 async function acquire(lock) {
   let lastNotice = 0
@@ -70,11 +74,23 @@ try {
   if (!verifyOnly) await acquire(lock)
   if (!stopping && process.argv[3] === 'scripts/local-ci.sh') {
     lockedHead = git('rev-parse', 'HEAD')
-    await acquire(join(resolve(git('rev-parse', '--git-common-dir')), `local-ci-run-${lockedHead}.lock`))
+    // Dirty diagnostics cannot sign or revoke the clean base commit.
+    dirtyDiagnostic = (process.argv.includes('--check') || process.argv.includes('--check-browser-file')) && !!git('status', '--porcelain', '--untracked-files=normal')
+    if (!dirtyDiagnostic) await acquire(join(resolve(git('rev-parse', '--git-common-dir')), `local-ci-run-${lockedHead}.lock`))
+    // A same-tree merge reuse must also exclude concurrent changes/revocations
+    // to the source parent proof until the promoted proof is recorded.
+    if (!dirtyDiagnostic && (process.argv.length === 4 || verifyOnly)) {
+      let parent
+      try {
+        const candidate = git('rev-parse', '--verify', 'HEAD^2')
+        if (git('rev-parse', `${candidate}^{tree}`) === git('rev-parse', 'HEAD^{tree}')) parent = candidate
+      } catch { /* Non-merge commits use ordinary CI. */ }
+      if (parent) await acquire(join(resolve(git('rev-parse', '--git-common-dir')), `local-ci-run-${parent}.lock`))
+    }
   }
   if (!stopping) {
     if (lockedHead && lockedHead !== git('rev-parse', 'HEAD')) throw Error('排队期间提交变化，请重新运行本地 CI。')
-    if (process.argv[3] === 'scripts/local-ci.sh' && process.argv.includes('--check')
+    if (!dirtyDiagnostic && process.argv[3] === 'scripts/local-ci.sh' && (process.argv.includes('--check') || process.argv.includes('--check-browser-file'))
       && !git('status', '--porcelain', '--untracked-files=normal')) diagnosticHead = git('rev-parse', 'HEAD')
     child = spawn(process.argv[2], process.argv.slice(3), {
       stdio: 'inherit', detached: true,
@@ -85,10 +101,10 @@ try {
       child.once('exit', (code, signal) => resolve(code ?? (signal === 'SIGINT' ? 130 : 143)))
     })
     // Cancel the whole process group, including npm, test workers and browsers.
-    const monitor = setInterval(() => { if (stopping) signalGroup('SIGKILL') }, 2000)
-    try { process.exitCode = await result } finally { clearInterval(monitor) }
-    signalGroup('SIGTERM')
-    for (let i = 0; i < 20 && alive(-child.pid); i++) await delay(100)
+    process.exitCode = await result
+    // Cancellation already signalled the group; do not kill cleanup it started.
+    if (!stopping) signalGroup('SIGTERM')
+    for (let i = 0; i < 50 && alive(-child.pid); i++) await delay(100)
     if (alive(-child.pid)) signalGroup('SIGKILL')
     for (let i = 0; i < 30 && alive(-child.pid); i++) await delay(100)
     if (alive(-child.pid)) {
@@ -96,8 +112,9 @@ try {
       throw Error(`CI 子进程未退出，保留锁 ${heldLocks.join(', ')}`)
     }
     childReaped = true
+    if (forceTimer) { clearTimeout(forceTimer); forceTimer = undefined }
     if (stopping && process.exitCode === 0) process.exitCode = 143
-    if (!process.exitCode && process.argv[3] === 'scripts/local-ci.sh' && !process.argv.includes('--check') && !process.argv.includes('--build') && !verifyOnly) {
+    if (!process.exitCode && process.argv[3] === 'scripts/local-ci.sh' && !(process.argv.includes('--check') || process.argv.includes('--check-browser-file')) && !process.argv.includes('--build') && !process.argv.includes('--restore-proof') && !verifyOnly) {
       execFileSync(process.execPath, ['scripts/local-ci-proof.mjs', 'record'], { stdio: 'inherit' })
     }
   }
@@ -105,8 +122,9 @@ try {
   console.error(error.message)
   process.exitCode = 1
 } finally {
+  if (forceTimer) clearTimeout(forceTimer)
   try {
-    if (process.exitCode && child?.pid && process.argv[3] === 'scripts/local-ci.sh' && !process.argv.includes('--build')) {
+    if (process.exitCode && child?.pid && process.argv[3] === 'scripts/local-ci.sh' && !process.argv.includes('--build') && !process.argv.includes('--restore-proof')) {
       rmSync('.runtime/local-ci/success', { force: true })
       // A clean diagnostic failure/cancellation invalidates earlier HEAD proof.
       // Dirty experiments must not revoke another worktree's clean base commit.

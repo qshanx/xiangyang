@@ -148,18 +148,54 @@ function followUpContext(cwd, selection, state) {
     requirementsDelta: reviewRequirementDelta(requirements, state.requirements) }
 }
 
+export function followUpFindingIds(context) {
+  return ['standards', 'spec'].flatMap(axis => context.parent[axis].findings.map((_, index) => `${axis}:${index}`))
+}
+
 export function validateFollowUp(report, context) {
   if (!context) return
   for (const axis of ['standards', 'spec']) {
     const expected = context.parent[axis].findings.map((_, index) => `${axis}:${index}`)
     const resolutions = report[axis].resolutions
-    const known = ['standards', 'spec'].flatMap(source => context.parent[source].findings.map((_, index) => `${source}:${index}`))
+    const known = followUpFindingIds(context)
     if (!Array.isArray(resolutions) || new Set(resolutions.map(item => item.id)).size !== resolutions.length
       || resolutions.some(item => !known.includes(item.id) || typeof item.evidence !== 'string' || !item.evidence.trim())
       || expected.some(id => !resolutions.some(item => item.id === id))) {
       throw new Error(`${axis} 未逐项复核原审查问题`)
     }
   }
+}
+
+// Use only the latest formal attempt in this workspace. Never fall back to an
+// older success after a newer incomplete or unrelated attempt.
+function automaticFollowUp(cwd, state) {
+  const root = join(cwd, '.runtime', 'pr-agent-review')
+  if (!existsSync(root) || lstatSync(root).isSymbolicLink()) return null
+  const names = readdirSync(root).filter(name => /^[0-9a-f]{40}-[0-9]+$/.test(name))
+    .sort((a, b) => Number(b.split('-').at(-1)) - Number(a.split('-').at(-1)))
+  if (!names.length) return null
+  try {
+    const latest = join(root, names[0])
+    if (!lstatSync(latest).isDirectory() || lstatSync(latest).isSymbolicLink()) return null
+    const requirementsFile = join(latest, 'requirements.json')
+    if (!lstatSync(requirementsFile).isFile() || lstatSync(requirementsFile).isSymbolicLink()) return null
+    const previous = JSON.parse(readFileSync(requirementsFile, 'utf8'))
+    const sameScope = JSON.stringify(previous.issues.map(x => x.issue.number).sort()) === JSON.stringify(state.requirements.issues.map(x => x.issue.number).sort())
+      && JSON.stringify(previous.specs.map(x => x.path).sort()) === JSON.stringify(state.requirements.specs.map(x => x.path).sort())
+      && JSON.stringify(previous.criteria) === JSON.stringify(state.requirements.criteria)
+    if (!sameScope) return null
+    let selection = names[0]
+    if (names[0].slice(0,40) === state.head) {
+      if (!previous.followUp) return null
+      const identity = previous.followUp.parent.identity
+      selection = names.slice(1).find(name => {
+        if (name.slice(0,40) !== identity.head) return false
+        try { const file = join(root,name,'identity.json'); if (lstatSync(join(root,name)).isSymbolicLink() || !lstatSync(file).isFile() || lstatSync(file).isSymbolicLink()) return false; return JSON.stringify(JSON.parse(readFileSync(file,'utf8')).identity) === JSON.stringify(identity) } catch { return false }
+      })
+      if (!selection) return null
+    }
+    return followUpContext(cwd, selection, state)
+  } catch { return null } // Invalid baseline requires a fresh complete review.
 }
 
 function capture(cwd, bodyFile) {
@@ -190,7 +226,12 @@ function capture(cwd, bodyFile) {
     || command('git', ['ls-tree', '--name-only', base, '--', path], cwd))
     .map(path => ({ path, content: command('git', ['show', `${base}:${path}`], cwd) }))
   const requirements = { repo, body, specs, issues, standards, baselineStandards, criteria: sources.criteria, runtime }
-  if (process.env.PR_REVIEW_FOLLOWUP) requirements.followUp = followUpContext(cwd, process.env.PR_REVIEW_FOLLOWUP, { head, main, repo, runtime, requirements })
+  const reviewState = { head, main, repo, runtime, requirements }
+  if (process.env.PR_REVIEW_FOLLOWUP) requirements.followUp = followUpContext(cwd, process.env.PR_REVIEW_FOLLOWUP, reviewState)
+  else if (process.env.PR_REVIEW_AUTO_FOLLOWUP !== '0') {
+    const followUp = automaticFollowUp(cwd, reviewState)
+    if (followUp) requirements.followUp = followUp
+  }
   return { identity: { head, tree, base, requirementsHash: digest(JSON.stringify(requirements)), reviewPolicyHash: digest(readFileSync(new URL('./pr-agent-review.mjs', import.meta.url))) }, repo, main, runtime, requirements, diff }
 }
 
@@ -332,7 +373,7 @@ export async function review(cwd, bodyFile, receiptFile) {
       const contextText = JSON.stringify(followUp)
       for (const target of [inputDirectory, directory]) writeFileSync(join(target, 'follow-up.json'), contextText, { flag: 'wx', mode: 0o400 })
       const start = common.indexOf('必须读取快照内'), end = common.indexOf('本次PR范围只包含')
-      common = common.slice(0, start) + `本轮是增量复核，不是重新完整审核。先读 .pr-review-input/follow-up.json 中经过版本与原始材料校验的两轴既有结论、全部原问题、sourceDelta、mainDelta 和 requirementsDelta；完整当前原始材料仍在 requirements.json/diff.patch，按影响需要定位读取。requirements.json 中 followUp 与独立文件必须完全相等，不能把摘要当成新的通过证据。\n复用未受变化影响且已有充分证据的结论；逐项核对原问题的修复及新证据，并审查修复差异、主干实际变化、需求/标准变化和它们影响的行为。只有具体证据显示影响扩大时才扩展读取；不要重新遍历无变化的历史日志、源码或整套验收。无相关影响的主干前移只记录依据，不重做完整语义审核。standards/baselineStandards 与 LESSON-001 等规则保持有效，候选条目仅是风险线索；Done right 可继承但不冒充本轮执行。\n原轴 findings 的每项都须在 resolutions 中以 standards:0 或 spec:0 等原始索引给出具体修复/证据结论；未解决问题继续放入 findings 并维持失败门槛。不得因旧结论是 fail/not_verified 就丢弃其中已通过项目，也不得将旧未通过项目直接继承为通过。Spec 仍输出所有本次 AC；继承项注明原审查身份及未受影响依据，受影响项给当前实际证据。\n` + common.slice(end)
+      common = common.slice(0, start) + `本轮是增量复核，不是重新完整审核。先读 .pr-review-input/follow-up.json 中经过版本与原始材料校验的两轴既有结论、全部原问题、sourceDelta、mainDelta 和 requirementsDelta；完整当前原始材料仍在 requirements.json/diff.patch，按影响需要定位读取。requirements.json 中 followUp 与独立文件必须完全相等，不能把摘要当成新的通过证据。\n复用未受变化影响且已有充分证据的结论；逐项核对原问题的修复及新证据，并审查修复差异、主干实际变化、需求/标准变化和它们影响的行为。只有具体证据显示影响扩大时才扩展读取；不要重新遍历无变化的历史日志、源码或整套验收。无相关影响的主干前移只记录依据，不重做完整语义审核。standards/baselineStandards 与 LESSON-001 等规则保持有效，候选条目仅是风险线索；Done right 可继承但不冒充本轮执行。\n只以 follow-up.json 的 parent.standards.findings 和 parent.spec.findings 为本轮原问题；resolutions 的 id 只能引用这两个直接基线列表的索引，不能引用更早审查中的已解决问题。允许的 id：${JSON.stringify(followUpFindingIds(followUp))}。本轴 findings 的每项都须给出具体修复/证据结论；未解决问题继续放入 findings 并维持失败门槛。不得因旧结论是 fail/not_verified 就丢弃其中已通过项目，也不得将旧未通过项目直接继承为通过。Spec 仍输出所有本次 AC；继承项注明原审查身份及未受影响依据，受影响项给当前实际证据。\n` + common.slice(end)
     }
     console.log(`${followUp ? '增量复核' : '自动启动独立 Standards / Spec 审查'}：${state.identity.head}；${state.runtime.binary} / ${state.runtime.cliVersion} / ${state.runtime.model} / ${state.runtime.reasoningEffort}；报告 ${directory}`)
     const results = await Promise.allSettled([

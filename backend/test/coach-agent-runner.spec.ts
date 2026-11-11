@@ -14,12 +14,19 @@ import { ACTIVE_ROLE_KEY } from '../src/auth/decorators/active-role.decorator'
 import { PERMISSION_KEY } from '../src/auth/decorators/permission.decorator'
 import { CoachAgentRunner, CoachToolCallCollector, COACH_AGENT_LIMITS, coachToolFingerprint, type CoachAgentRun, type CoachAgentEvent } from '../src/learning-core/coach-agent/coach-agent-runner'
 import { COACH_SEARCH_TOOL, COACH_UI_TOOL } from '../src/learning-core/coach-agent/coach-agent-tools'
+import { PHOTO_PAGE_AGENT_TOOLS } from '../src/student/photo-study/photo-agent-tools'
+import { AI_COACH_AGENT_INTERACTIVE_QUESTION_PROMPT, AI_COACH_INTERACTIVE_QUESTION_PROMPT } from '../src/rag/ai-learning-coach.prompt'
 import { modelAgentFingerprint, readVerifiedCoachAgentCapability, readVerifiedCoachAgentBinding, sameCoachAgentBinding } from '../src/learning-core/coach-agent/coach-agent-capability'
 import type { ChatCompletionPort, ChatCompletionRequest, ChatCompletionStreamEvent } from '../src/learning-core/ports/chat-completion.port'
 import { HttpChatCompletionAdapter } from '../src/learning-core/adapters/ai-gateway/http-chat-completion.adapter'
 import { probeCoachAgentCapability } from '../src/ai-models/coach-agent-capability-probe'
 
 const revision = 'a'.repeat(64)
+test('Agent practice instructions route diagrams through the tool while legacy prompts keep fenced diagrams', () => {
+  assert.match(AI_COACH_AGENT_INTERACTIVE_QUESTION_PROMPT, /先通过 present_learning_ui 工具绘制图形/)
+  assert.doesNotMatch(AI_COACH_AGENT_INTERACTIVE_QUESTION_PROMPT, /输出一张完整的 `geometry`/)
+  assert.match(AI_COACH_INTERACTIVE_QUESTION_PROMPT, /输出一张完整的 `geometry`/)
+})
 const card = { layout: 'stack' as const, blocks: [{ id: 'choice', type: 'choice' as const, purpose: 'diagnostic' as const, prompt: '哪里卡住了？', options: [{ id: 'one', label: '题意' }, { id: 'two', label: '步骤' }] }] }
 const presentation = { ...card, id: 'present-1', version: 1 as const, afterTextOffset: 0, status: 'active' as const, submissions: [] }
 const callEvents = (name: string, input: unknown, id = 'call-1'): ChatCompletionStreamEvent[] => [
@@ -99,6 +106,56 @@ test('Agent invalid/unknown tools return correction data without executing', asy
   }
 })
 
+test('invalid geometry returns feedback without saving, then accepts a corrected diagram', async () => {
+  const diagram = (source: string) => ({ layout: 'stack', blocks: [{ id: 'triangle', type: 'math', title: '直角三角形', format: 'geometry', source }] })
+  const points = 'A=point(0,4)\nB=point(6,0)\nC=point(0,0)\nAC=line(A,C)\nBC=line(B,C)\nAB=line(A,B)'
+  const invalid = diagram(`${points}\nmark(right,C,A,B)`)
+  const corrected = diagram(`${points}\nmark(right,A,C,B)`)
+  const fake = scripted([callEvents(COACH_UI_TOOL.name, invalid, 'bad'), callEvents(COACH_UI_TOOL.name, corrected, 'good'), [{ content: '这是直角三角形。', finishReason: 'stop' }]])
+  const executed: string[] = []
+  const events = await collect(new CoachAgentRunner(fake.port).run(input(async request => {
+    executed.push(request.callId)
+    return { output: { saved: true }, presentation: { ...corrected, id: 'p', version: 2, afterTextOffset: 0, status: 'active', submissions: [] } as any }
+  })))
+  assert.deepEqual(executed, ['good'])
+  assert.match(String(fake.requests[1].messages.at(-1)?.content), /invalid_diagram/)
+  assert.match(String(fake.requests[1].messages.at(-1)?.content), /中间点 A 为角的顶点/)
+  assert.match(String(fake.requests[1].messages.at(-1)?.content), /mark\(right,A,C,B\)/)
+  assert.equal(events.filter(event => event.type === 'ui').length, 1)
+  assert.equal((events.at(-1) as any).type, 'completed')
+})
+
+test('Agent rejects chart payloads which would silently omit invalid shapes', () => {
+  const chart = (source: unknown) => ({ layout: 'stack', blocks: [{ id: 'chart', type: 'math', title: '坐标图', format: 'math-diagram', source: JSON.stringify(source) }] })
+  assert.equal(COACH_UI_TOOL.validate!(chart({ xRange: [0, 5], yRange: [0, 5], lines: [{ from: [0, 0], to: [2, 2] }] })), null)
+  assert.equal((COACH_UI_TOOL.validate!(chart({ xRange: [0, 5], yRange: [0, 5], lines: [{ from: [0, 0], to: [2, 2] }, { from: [0, 0], to: [9, 9] }] })) as any).error, 'invalid_diagram')
+  assert.equal((COACH_UI_TOOL.validate!(chart({ points: [{ x: 1, y: 2 }], unexpected: true })) as any).error, 'invalid_diagram')
+})
+
+test('Agent tells the model that geometry source is a DSL rather than JSON', () => {
+  const value = { layout: 'stack', blocks: [{ id: 'g', type: 'math', title: '三角形', format: 'geometry', source: '{"points":{"A":[0,0]}}' }] }
+  assert.match(String((COACH_UI_TOOL.validate!(value) as any).message), /逐行几何语句，不能是 JSON/)
+  assert.match(COACH_UI_TOOL.description, /A=point\(0,3\)/)
+})
+
+test('Agent points out repeated geometry variable names', () => {
+  const source = 'A=point(0,0)\nT=text(0,1,"4")\nT=text(1,0,"6")'
+  const value = { layout: 'stack', blocks: [{ id: 'g', type: 'math', title: '图', format: 'geometry', source }] }
+  assert.match(String((COACH_UI_TOOL.validate!(value) as any).message), /名称 T 已定义/)
+})
+
+test('whole-page grouped calculations are not committed and the model can resubmit separate candidates', async () => {
+  const tool = PHOTO_PAGE_AGENT_TOOLS[0]
+  const candidate = { questionKey: 'q1', questionNo: '1', card: { title: '计算（每小题10分）\n(1) 1+2\n(2) 3-4', type: 'short_answer', subject: '数学', options: [], userAnswer: '' }, assessment: { verdict: 'pending', correctAnswer: '', analysis: '' }, answerStatus: 'blank', complete: true, missing: [] }
+  const grouped = { questions: [candidate] }
+  const separate = { questions: [1, 2].map(n => ({ ...candidate, questionKey: `q${n}`, questionNo: `${n}`, card: { ...candidate.card, title: `(${n}) ${n}+1` } })) }
+  const fake = scripted([callEvents(tool.name, grouped, 'grouped'), callEvents(tool.name, separate, 'separate'), [{ content: '请核对。', finishReason: 'stop' }]])
+  const executed: string[] = []
+  await collect(new CoachAgentRunner(fake.port).run({ ...input(async request => { executed.push(request.callId); return { output: { saved: true } } }), tools: PHOTO_PAGE_AGENT_TOOLS }))
+  assert.deepEqual(executed, ['separate'])
+  assert.match(String(fake.requests[1].messages.at(-1)?.content), /combined_questions/)
+})
+
 test('Agent cancellation after asynchronous tool cannot publish late UI', async () => {
   const fake = scripted([callEvents(COACH_UI_TOOL.name, card)]), controller = new AbortController(), events: CoachAgentEvent[] = []
   await assert.rejects(async () => {
@@ -107,13 +164,38 @@ test('Agent cancellation after asynchronous tool cannot publish late UI', async 
   assert.equal(events.some(event => event.type === 'ui' || event.type === 'completed'), false)
 })
 
+test('Agent 持续输出超过执行预算时仍能完成', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const releases: Array<() => void> = [], notices: Array<() => void> = []
+  const gates = Array.from({ length: 3 }, () => new Promise<void>(resolve => { releases.push(resolve) }))
+  const entered = Array.from({ length: 3 }, () => new Promise<void>(resolve => { notices.push(resolve) }))
+  const port: any = { stream: async function* () {
+    yield { content: '先解释。', model: 'synthetic-v1' }
+    for (let i = 0; i < gates.length; i++) {
+      notices[i](); await gates[i]
+      yield { content: `继续${i}。` }
+    }
+    yield { content: '', finishReason: 'stop' }
+  } }
+  const running = collect(new CoachAgentRunner(port).run({ ...input(async () => { throw new Error('unexpected tool') }), allowLongStreaming: true }))
+  const observed = running.then(value => ({ value }), error => ({ error }))
+  for (let i = 0; i < gates.length; i++) {
+    await entered[i]
+    t.mock.timers.tick(31_000)
+    releases[i]()
+  }
+  const result = await observed
+  assert.equal('error' in result, false, '多次有效输出时不能被总时长截断')
+  assert.equal((result as any).value.at(-1).content, '先解释。继续0。继续1。继续2。')
+})
+
 test('Agent total deadline rejects a blocked tool and never publishes its late UI', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const fake = scripted([callEvents(COACH_UI_TOOL.name, card)])
   let ready!: () => void, release!: () => void
   const entered = new Promise<void>(r => { ready = r }), gate = new Promise<void>(r => { release = r })
   const seen: CoachAgentEvent[] = []
-  const running = (async () => { for await (const event of new CoachAgentRunner(fake.port).run(input(async () => { ready(); await gate; return { output: {}, presentation, waiting: true } }))) seen.push(event) })()
+  const running = (async () => { for await (const event of new CoachAgentRunner(fake.port).run({ ...input(async () => { ready(); await gate; return { output: {}, presentation, waiting: true } }), allowLongStreaming: true })) seen.push(event) })()
   const rejected = assert.rejects(running, (error: any) => error.code === 'budget_exceeded')
   await entered
   t.mock.timers.tick(COACH_AGENT_LIMITS.milliseconds)

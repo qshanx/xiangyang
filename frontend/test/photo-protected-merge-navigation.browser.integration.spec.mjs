@@ -20,7 +20,7 @@ test('protected merge and explicit whole-page supplement retain successor review
    if (path === '/api/auth/me') return reply({ activeRole: 'student', availableRoles: ['student'] })
    if (path.endsWith('/wrong-question-notebooks')) return reply([{ id: 7, name: '数学', count: 0 }])
    if (path.endsWith('/batches') && request.method() === 'POST') { creates++; return reply({ ...batch, id: 'unexpected-new-batch', status: 'draft', pages: [], candidates: [] }) }
-   if (path.endsWith('/pages') && request.method() === 'POST') { uploads++; batch.pages.push({ id: 'p2', order: 1, width: 1, height: 1 }); batch.acquisitionStatus = 'collecting'; batch.revision++; return reply(batch) }
+   if (path.endsWith('/pages') && request.method() === 'POST') { uploads++; batch.pages.push({ id: 'p2', order: 1, width: 1, height: 1 }); batch.acquisitionStatus = 'collecting'; batch.revision++; return reply({ ...batch, uploadedPageId: batch.pages.at(-1).id }) }
    if (path.endsWith('/locate')) assert.fail('collection supplements use the whole-page agent without an automatic locate fallback')
    if (path.endsWith('/transcribe')) {
     const body = JSON.parse(request.postData()), pageId = path.split('/').at(-2), assessment = { verdict: 'wrong', correctAnswer: '2', analysis: '补拍题的完整参考说明。' }
@@ -83,16 +83,15 @@ test('protected merge and explicit whole-page supplement retain successor review
   await dispatchUpload('input'); await page.waitForSelector('.capture-recognize:not(:disabled)')
   assert.deepEqual(transcribedPages, [], 'saving the supplemental image cannot infer recognition or human review')
   await page.click('.capture-recognize')
-  await page.waitForFunction(() => document.querySelectorAll('.photo-workspace .candidate-card').length === 2 && document.querySelector('.review-footer button.primary')?.textContent === '加入错题本（1道）' && !document.querySelector('.review-footer button.primary').disabled)
+  await page.waitForFunction(() => document.querySelectorAll('.photo-workspace .candidate-card').length === 2 && document.querySelector('.review-footer button.primary')?.textContent === '收录已选题目（2道）' && !document.querySelector('.review-footer button.primary').disabled)
   assert.equal(await page.$('.capture-next'), null, 'explicit recognition returns to the result review')
   assert.equal(await page.$$eval('.page-switch button', buttons => buttons.length), 2, 'both original and supplementary pages remain available')
   assert.match(await page.$eval('.batch-review', node => node.textContent), /合并后的完整题面/); assert.match(await page.$eval('.batch-review', node => node.textContent), /补拍题面/)
   assert.deepEqual(recognizedIds, ['successor']); assert.deepEqual(transcribedPages, ['p2']); assert.equal(batch.acquisitionStatus, 'ended'); assert.equal(verifications, 2, 'recognition does not confirm or collect successor questions')
   assert.ok(batch.candidates.every(item => item.verification === null && item.wrongQuestionId === null)); assert.equal(batch.candidates[0].status, 'ready'); assert.equal(batch.candidates[1].review.decision, 'pending')
-  await page.click('.candidate-card:last-child .candidate-summary'); await page.waitForSelector('.whole-page-review')
+  await page.click('[data-testid=photo-next-question]'); await page.waitForSelector('.whole-page-review')
   assert.equal(await page.$('.original-panel .region-stage'), null, 'the supplemental whole-page source has no fabricated question rectangle')
-  await page.$$eval('.review-actions button', buttons => buttons.find(button => button.textContent === '确认错题，准备收录').click())
-  await page.waitForFunction(() => document.querySelector('.review-footer button.primary')?.textContent === '加入错题本（2道）')
+  assert.equal(await page.$eval('.review-footer button.primary', button => button.textContent), '收录已选题目（2道）')
   assert.equal(batch.candidates[0].verification, null, 'reviewing the new whole-page candidate cannot confirm the protected successor')
   assert.equal(creates, 0); assert.equal(uploads, 1); assert.equal(new URL(page.url()).searchParams.get('batch'), 'protected-batch')
  } finally { await browser.close() }

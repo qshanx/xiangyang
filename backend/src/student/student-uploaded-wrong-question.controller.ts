@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os'
 import { extname, join } from 'node:path'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 import { StudentUploadedWrongQuestionService } from './student-uploaded-wrong-question.service'
-import { coachAgentText } from './coach-agent-state'
+import { coachAgentText, supportsCoachAgentUi } from './coach-agent-state'
 
 // Recognition staging must not be exposed by the public /uploads static handler.
 const uploadDir = mkdtempSync(join(tmpdir(), 'xiangyang-wrong-question-intake-'))
@@ -125,12 +125,15 @@ export class StudentUploadedWrongQuestionController {
 
   @Get('wrong-questions/:id/coaching')
   @Header('Cache-Control', 'private, no-store')
-  async coaching(@Param('id', ParseIntPipe) id: number, @Req() req: any) { return this.coachAgentProjection(await this.uploads.coaching(req.user.id, id), req.query?.agentUiVersion === '1' ? 1 : undefined) }
+  async coaching(@Param('id', ParseIntPipe) id: number, @Req() req: any) { return this.coachAgentProjection(await this.uploads.coaching(req.user.id, id), req.query?.agentUiVersion === '2' ? 2 : req.query?.agentUiVersion === '1' ? 1 : undefined) }
 
   private coachAgentProjection(value: any, version?: number) {
-    if (!value?.conversation || version === 1) return value
-    return { ...value, conversation: { ...value.conversation, messages: value.conversation.messages.map(({ agentUi, ...message }: any) => ({ ...message,
-      content: agentUi ? coachAgentText(message.content, agentUi) : message.content })) } }
+    if (!value?.conversation) return value
+    return { ...value, conversation: { ...value.conversation, messages: value.conversation.messages.map(({ agentUi, agentRetry, agentSubmission, ...message }: any) => ({ ...message,
+      ...(supportsCoachAgentUi(agentUi, version) ? { agentUi } : {}),
+      ...(agentRetry && (version === 2 || version === 1 && agentRetry.version === 1) ? { agentRetry } : {}),
+      ...(agentSubmission && (version === 2 || version === 1 && agentSubmission.version === 1) ? { agentSubmission } : {}),
+      content: agentUi && !supportsCoachAgentUi(agentUi, version) ? coachAgentText(message.content, agentUi) : message.content })) } }
   }
 
   @Get('wrong-questions/:id/coaching/history')
@@ -221,7 +224,10 @@ export class StudentUploadedWrongQuestionController {
         signal: cancellation.signal, observation,
         onDelta: content => writeEvent(res, 'delta', { content }),
         onAccepted: conversation => writeEvent(res, 'accepted', this.coachAgentProjection({ conversation }, body.agentUiVersion)),
-        onAgentUi: (agentUi, agentUiUpdates) => writeEvent(res, 'agent_ui', { agentUi, ...(agentUiUpdates ? { agentUiUpdates } : {}) }),
+        onAgentUi: (agentUi, agentUiUpdates) => {
+          if (supportsCoachAgentUi(agentUi, body.agentUiVersion)) writeEvent(res, 'agent_ui', { agentUi,
+            ...(agentUiUpdates ? { agentUiUpdates: agentUiUpdates.filter(update => supportsCoachAgentUi(update.agentUi, body.agentUiVersion)) } : {}) })
+        },
       })
       if (!cancellation.signal.aborted) { outcome = observation.context.replyStatus === 'failed' ? 'failed' : observation.context.replyStatus === 'stopped' ? 'cancelled' : 'success'; writeEvent(res, 'done', this.coachAgentProjection(result, body.agentUiVersion)) }
     } catch (error) {

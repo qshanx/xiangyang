@@ -2,7 +2,10 @@ import 'reflect-metadata'
 import { test, type TestContext } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { PrismaClient } from '@prisma/client'
+import { Prisma, PrismaClient } from '@prisma/client'
+import { photoOfficialRoute } from '../src/ai-models/adapters/photo-official-chat-completion.adapter'
+import { modelAgentFingerprint } from '../src/learning-core/coach-agent/coach-agent-capability'
+import { syntheticAgentEvidence } from './fixtures/coach-agent-evidence'
 import sharp = require('sharp')
 import { AdapterRegistry } from '../src/ai-models/adapters/adapter-registry'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
@@ -80,11 +83,16 @@ async function fixture(provider: 'deepseek' | 'zhipu' = 'deepseek') {
   const sourceRequests: any[] = [], referenceRequests: Array<{ body: any; signal: AbortSignal }> = []
   const responses = new Map<string, Array<ReturnType<typeof deferred<unknown>>>>()
   const unexpectedReferenceRequests: string[] = []
-  let nextSource: any, sourceHold: Promise<void> | undefined, sequence = 0, sourceFailure = false
+  let nextSource: any, sourceHold: Promise<void> | undefined, sequence = 0, sourceFailure = false, agentStream: string | undefined
   const ai = new StudentWrongQuestionAiAnalysisService(prisma, new AdapterRegistry(), {} as any, ChatGatewayRouting.disabled(), async (destination, options) => {
     assert.equal(destination, endpoint)
     assert.ok(options?.signal)
     const body = JSON.parse(options!.body as string)
+    if (body.stream) {
+      sourceRequests.push(body)
+      assert.ok(agentStream, 'every Agent dispatch has an explicitly configured stream')
+      return new Response(agentStream, { headers: { 'content-type': 'text/event-stream' } })
+    }
     let result: unknown
     if (body.messages.some((message: any) => Array.isArray(message.content))) {
       if (sourceFailure) { sourceFailure = false; throw new Error('synthetic provider connection interrupted') }
@@ -139,7 +147,7 @@ async function fixture(provider: 'deepseek' | 'zhipu' = 'deepseek') {
   const verify = async (batch: BatchView) => photos.verifyCandidate(user.id, batch.candidates[0].id, verification, batch.candidates[0].revision, batch.revision, `verify-${randomUUID()}`)
   const command = (batch: BatchView) => ({ expectedBatchRevision: batch.revision, targetNotebookId: book.id, candidates: batch.candidates.map(candidate => ({ id: candidate.id, expectedRevision: candidate.revision })) })
   const restart = () => { const worker = new PhotoReferenceService(prisma, ai); workers.push(worker); return worker }
-  return { prisma, user, other, book, ai, refs, photos, recognition, collection, image, sourceRequests, referenceRequests, responses, unexpectedReferenceRequests, stage, task, budget, verify, command, restart, setSource: (card: unknown) => { nextSource = card }, failSource: () => { sourceFailure = true },
+  return { prisma, user, other, book, ai, refs, photos, recognition, collection, image, sourceRequests, referenceRequests, responses, unexpectedReferenceRequests, stage, task, budget, verify, command, restart, setAgentStream: (value: string) => { agentStream = value }, setSource: (card: unknown) => { nextSource = card }, failSource: () => { sourceFailure = true },
     async close() {
       await Promise.all(workers.map(worker => worker.onModuleDestroy()))
       await prisma.photoStudyReceipt.deleteMany({ where: { userId: user.id } })
@@ -687,4 +695,96 @@ test('durable source-first services preserve PostgreSQL state, ownership and con
     assert.equal(f.referenceRequests.length, 2)
     assert.equal(await f.prisma.wrongQuestion.count({ where: { userId: f.user.id } }), 0)
   })
+})
+
+
+test('single-source owner rejects a revoked Agent binding before publishing or enqueueing reference in PostgreSQL', { skip: !url, timeout: 20000 }, async () => {
+  const f = await fixture()
+  try {
+    const model = await f.prisma.aiModel.findFirstOrThrow({ where: { name: `source-first-${f.user.id}` } })
+    const route = photoOfficialRoute(model)
+    const capability = { protocolVersion: 1 as const, alias: route.modelAlias, routeRevision: route.routeRevision, configFingerprint: modelAgentFingerprint(model),
+      verifiedAt: new Date().toISOString(), tools: true as const, streaming: true as const, vision: true, actualModel: model.modelCode,
+      evidence: { ...syntheticAgentEvidence(model.modelCode), environment: 'configured-photo-official' as const } }
+    await f.prisma.aiModel.update({ where: { id: model.id }, data: { photoAgentCapability: capability as unknown as Prisma.InputJsonValue } })
+    f.ai.recognizePhotoStudyQuestionSource = async () => {
+      // Revoke after the controlled provider returns, immediately before the real owner's transaction.
+      await f.prisma.aiModel.update({ where: { id: model.id }, data: { photoAgentCapability: Prisma.DbNull } })
+      const card: any = { title: '合成撤销后禁止发布的题干', type: 'short_answer', subject: '数学', options: [], userAnswer: '原作答', correctAnswer: '', analysis: '',
+        recognitionEvidence: { complete: true, missing: [], answerStatus: 'readable', source: 'image' } }
+      return { rawCard: card, displayCard: card, model: { id: model.id, provider: model.provider, modelCode: model.modelCode, apiEndpoint: model.apiEndpoint, updatedAt: model.updatedAt.toISOString() }, requiresReference: true, agentBinding: { modelId: model.id, capability } }
+    }
+    let batch = await f.photos.createBatch(f.user.id, 'collect', randomUUID(), f.book.id)
+    batch = await f.photos.savePage(f.user.id, batch.id, { mimetype: 'image/png', buffer: f.image } as Express.Multer.File, randomUUID())
+    batch = await f.photos.acquisition(f.user.id, batch.id, 'end', batch.revision, randomUUID())
+    batch = await f.photos.createCandidate(f.user.id, batch.id, [{ pageId: batch.pages[0].id, rect: { x: 0, y: 0, width: 80, height: 60 } }], batch.revision, randomUUID())
+    const candidate = batch.candidates[0]
+    await assert.rejects(f.recognition.recognize(f.user.id, candidate.id, candidate.revision), /改变|更新/)
+    const persisted = await f.prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: candidate.id } })
+    assert.equal(persisted.status, 'failed'); assert.equal(persisted.card, null); assert.equal(persisted.rawCard, null)
+    assert.equal(await f.prisma.photoStudyReceipt.findUnique({ where: receiptWhere(f.user.id, candidate.id) }), null)
+    assert.equal(f.referenceRequests.length, 0, 'revoked output must never start a reference or collection action')
+    const publicView = await f.photos.readBatch(f.user.id, batch.id)
+    assert.doesNotMatch(JSON.stringify(publicView), /合成撤销后禁止发布的题干|agentBinding|configFingerprint/)
+  } finally { await f.close() }
+})
+
+
+async function verifySourceAgent(f: Fixture) {
+  const model = await f.prisma.aiModel.findFirstOrThrow({ where: { name: `source-first-${f.user.id}` } })
+  const route = photoOfficialRoute(model)
+  const capability = { protocolVersion: 1 as const, alias: route.modelAlias, routeRevision: route.routeRevision, configFingerprint: modelAgentFingerprint(model),
+    verifiedAt: new Date().toISOString(), tools: true as const, streaming: true as const, vision: true, actualModel: model.modelCode,
+    evidence: { ...syntheticAgentEvidence(model.modelCode), environment: 'configured-photo-official' as const } }
+  await f.prisma.aiModel.update({ where: { id: model.id }, data: { photoAgentCapability: capability as unknown as Prisma.InputJsonValue } })
+  return model
+}
+async function stageUnrecognizedSource(f: Fixture) {
+  let batch = await f.photos.createBatch(f.user.id, 'collect', randomUUID(), f.book.id)
+  batch = await f.photos.savePage(f.user.id, batch.id, { mimetype: 'image/png', buffer: f.image } as Express.Multer.File, randomUUID())
+  batch = await f.photos.acquisition(f.user.id, batch.id, 'end', batch.revision, randomUUID())
+  return f.photos.createCandidate(f.user.id, batch.id, [{ pageId: batch.pages[0].id, rect: { x: 0, y: 0, width: 80, height: 60 } }], batch.revision, randomUUID())
+}
+function sourceAgentStream(delta: unknown, finishReason: string) {
+  return `data: ${JSON.stringify({ model: 'deepseek-flash', choices: [{ index: 0, delta, finish_reason: finishReason }] })}\n\ndata: [DONE]\n\n`
+}
+
+test('single-source report_uncertain uses the actual Runner and official Port then restores the review reason without reference enrollment', { skip: !url, timeout: 20000 }, async () => {
+  const f = await fixture()
+  try {
+    await verifySourceAgent(f)
+    const reason = '合成题图缺少右侧已知条件，请调整题框或补拍'
+    f.setAgentStream(sourceAgentStream({ tool_calls: [{ index: 0, id: 'uncertain-source', type: 'function', function: { name: 'report_uncertain', arguments: JSON.stringify({ reason }) } }] }, 'tool_calls'))
+    const batch = await stageUnrecognizedSource(f), candidate = batch.candidates[0]
+    const result = await f.recognition.recognize(f.user.id, candidate.id, candidate.revision)
+    assert.equal(result.status, 'needs_review'); assert.equal(result.error, reason)
+    assert.equal(result.recognitionEvidence?.complete, false); assert.deepEqual(result.recognitionEvidence?.missing, [reason])
+    const restored = await f.photos.readBatch(f.user.id, batch.id), saved = restored.candidates.find(item => item.id === candidate.id)!
+    assert.equal(saved.status, 'needs_review'); assert.equal(saved.error, reason); assert.deepEqual(saved.recognitionEvidence?.missing, [reason])
+    assert.equal(f.sourceRequests.length, 1); assert.ok(f.sourceRequests[0].tools.some((tool: any) => tool.function.name === 'report_uncertain'))
+    assert.equal(f.referenceRequests.length, 0); assert.equal(await f.prisma.photoStudyReceipt.findUnique({ where: receiptWhere(f.user.id, candidate.id) }), null)
+    assert.equal(await f.prisma.wrongQuestion.count({ where: { userId: f.user.id } }), 0)
+    assert.doesNotMatch(JSON.stringify(restored), /agentBinding|configFingerprint/)
+  } finally { await f.close() }
+})
+
+for (const failure of ['unconfigured', 'empty_response', 'invalid_response'] as const) test(`single-source ${failure} returns a safe actionable failure through the actual owner and PostgreSQL`, { skip: !url, timeout: 20000 }, async () => {
+  const f = await fixture()
+  try {
+    const model = await verifySourceAgent(f)
+    if (failure === 'unconfigured') await f.prisma.aiModel.update({ where: { id: model.id }, data: { isActive: 0 } })
+    else f.setAgentStream(failure === 'empty_response' ? sourceAgentStream({ content: '' }, 'stop') : sourceAgentStream({ tool_calls: [
+      { index: 0, id: 'first', type: 'function', function: { name: 'report_uncertain', arguments: '{"reason":"synthetic provider secret"}' } },
+      { index: 0, id: 'different', type: 'function', function: { name: 'report_uncertain', arguments: '{}' } },
+    ] }, 'tool_calls'))
+    const batch = await stageUnrecognizedSource(f), candidate = batch.candidates[0]
+    const result = await f.recognition.recognize(f.user.id, candidate.id, candidate.revision)
+    const expected = failure === 'unconfigured' ? '识别服务的模型配置未通过，请联系管理员检查；原图已保留' : '模型没有返回完整题目，原图已保留，可重试识别或调整题框'
+    assert.equal(result.status, 'failed'); assert.equal(result.error, expected)
+    const restored = await f.photos.readBatch(f.user.id, batch.id)
+    assert.equal(restored.candidates[0].error, expected); assert.equal(restored.candidates[0].card, null)
+    assert.equal(f.sourceRequests.length, failure === 'unconfigured' ? 0 : 1, 'no dispatch for missing config and no alternate request after a dispatched failure')
+    assert.equal(f.referenceRequests.length, 0); assert.equal(await f.prisma.photoStudyReceipt.findUnique({ where: receiptWhere(f.user.id, candidate.id) }), null)
+    assert.doesNotMatch(JSON.stringify(restored), /synthetic provider secret|agentBinding|configFingerprint/)
+  } finally { await f.close() }
 })

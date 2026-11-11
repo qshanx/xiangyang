@@ -19,7 +19,7 @@ for (const existing of [false, true]) test(`source page order ${existing ? 'lock
    if (path.endsWith('/pages/reorder')) { const ids = JSON.parse(request.postData()).pageIds; pageOrders.push(ids); batch.pages = ids.map((id, order) => ({ ...batch.pages.find(item => item.id === id), order })); batch.revision++; return reply(batch) }
    if (path.endsWith('/acquisition')) { batch.acquisitionStatus = JSON.parse(request.postData()).action === 'resume' ? 'collecting' : 'ended'; batch.revision++; return reply(batch) }
    if (path.endsWith('/locate')) { batch.revision++; return reply(batch) }
-   if (path.endsWith('/pages') && request.method() === 'POST') { batch.pages.push({ id: 'p2', order: 1, width: 100, height: 100 }); batch.revision++; return reply(batch) }
+   if (path.endsWith('/pages') && request.method() === 'POST') { batch.pages.push({ id: 'p2', order: 1, width: 100, height: 100 }); batch.revision++; return reply({ ...batch, uploadedPageId: batch.pages.at(-1).id }) }
    if (path.includes('/candidates/') && request.method() === 'PATCH') { const regions = JSON.parse(request.postData()).patch.regions; regionOrders.push(regions); batch.candidates[0].regions = regions; batch.candidates[0].revision++; batch.revision++; return reply(batch) }
    if (path.endsWith('/presentation')) { batch.viewState = JSON.parse(request.postData()).viewState; batch.revision++; return reply(batch) }
    if (path.endsWith('/order-batch')) return reply(batch)

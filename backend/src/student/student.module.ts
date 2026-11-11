@@ -7,10 +7,11 @@ import { StudentCourseCoachController } from './student-course-coach.controller'
 import { StudentKnowledgeTagsController, StudentKnowledgeTagsService } from './student-knowledge-tags'
 import { STUDENT_WRONG_QUESTION_LEGACY_BOOK, createStudentWrongQuestionLegacyBook } from './student-wrong-question-legacy-book'
 import { PromptAdminModule } from '../prompt-admin/prompt-admin.module'
-import { Module } from '@nestjs/common'
+import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common'
 import { StudentLearningProjectsController } from './student-learning-projects.controller'
 import { StudentNotebooksController } from './notebooks/student-notebooks.controller'
 import { StudentNotebooksService } from './notebooks/student-notebooks.service'
+import { PhotoTimingMiddleware } from './photo-study/photo-timing'
 import { PhotoStudyController } from './photo-study/photo-study.controller'
 import { PhotoStudyService } from './photo-study/photo-study.service'
 import { PhotoReferenceService } from './photo-study/photo-reference.service'
@@ -140,4 +141,8 @@ import {
   exports: [StudentService],
   imports: [LearningReportNestModule,RagModule, PromptAdminModule, AiModule, AuthModule, LearningCoreNestModule, IdentitySelfAccountNestModule, CoursesAdminModule],
 })
-export class StudentModule {}
+export class StudentModule implements NestModule {
+  configure(consumer: MiddlewareConsumer) {
+    consumer.apply(PhotoTimingMiddleware).forRoutes(PhotoStudyController)
+  }
+}

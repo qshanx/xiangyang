@@ -8,7 +8,8 @@ import { pathToFileURL } from 'node:url'
 import { hostIdentity } from './local-ci-proof.mjs'
 
 const unitPhases = new Set(['frontend', 'frontend-student-learning'])
-const browserPhases = new Set(['browser', 'student-learning-browser'])
+const browserPhases = new Set(['browser', 'student-learning-browser', 'browser-file'])
+const browserSelectionEnv = ['LOCAL_CI_TEST_FILES', 'LOCAL_CI_BUSINESS_MODULE', 'LOCAL_CI_MODULE_COMPONENTS', 'LOCAL_CI_REUSE_BROWSER_FILE', 'LOCAL_CI_DESKTOP_ONLY', 'LOCAL_CI_DIAGNOSTIC_FILE_REUSE']
 const roots = ['frontend', 'backend/src', 'scripts', 'deploy', '.github', 'docs/acceptance/photo-two-entry']
 const excluded = /(^|\/)(?:\.env(?:\.|$)|node_modules(?:\/|$)|dist(?:\/|$)|uploads(?:\/|$)|private-data(?:\/|$)|backups(?:\/|$))|\.(?:pem|key|dump)$/
 // Only known generated evidence layouts are outputs. Keep manifest/images
@@ -19,7 +20,7 @@ const generatedEvidence = /^docs\/acceptance\/photo-two-entry\/results\/[^/]+\/(
 const externalInputs = new Set(['TEXTBOOK_PREVIEW_MANIFEST', 'ANIMATION_MANIFEST', 'PHOTO_STUDY_BROWSER_IMAGE', 'TEST_CENTER_BROWSER_FIXTURE', 'VITE_CACHE_DIR', 'FFMPEG_PATH', 'VOICE_GLOW_VIDEO'])
 // Codex assigns a new call ID to each terminal invocation; it is not a test input.
 // Keep all other environment entries in the fingerprint, including unknown ones.
-const transient = new Set(['_', 'SHLVL', 'OLDPWD', 'CODEX_TOOL_CALL_ID', 'LOCAL_CI_SERIALIZED', 'LOCAL_CI_SCOPE', 'LOCAL_CI_COMPONENTS', 'LOCAL_CI_REPORT', 'LOCAL_CI_FORCE_RUN'])
+const transient = new Set(['_', 'SHLVL', 'OLDPWD', 'CODEX_TOOL_CALL_ID', 'LOCAL_CI_SERIALIZED', 'LOCAL_CI_SCOPE', 'LOCAL_CI_COMPONENTS', 'LOCAL_CI_REPORT', 'LOCAL_CI_FORCE_RUN', 'LOCAL_CI_DIAGNOSTIC_FILE_REUSE'])
 // These controls are consumed only by backend PostgreSQL tests. Remove them
 // from both the frontend child and its identity, never from the caller's env.
 const backendOnly = ['PHOTO_COACH_ENTRY_BROWSER', 'WRONGBOOK_ORGANIZER_BROWSER', 'ISSUE1074_EVIDENCE_PATH', 'ISSUE1074_EVIDENCE_COMMIT']
@@ -72,9 +73,13 @@ function filesBelow(root, directory) {
 function snapshot(root, phase, command, env, selectionEnv = env) {
   const browser = browserPhases.has(phase)
   const configuration = phase === 'configuration'
+  const single = phase === 'browser-file'
   const expected = configuration ? ['bash', 'scripts/local-ci-config.sh']
+    : single ? ['bash', 'scripts/run-core-learning-browser.sh', 'browser-file', command[3]]
     : browser ? ['bash', 'scripts/run-core-learning-browser.sh', 'browser'] : ['npm', '--prefix', 'frontend', 'run', 'test:ci']
-  if ((!configuration && !browser && !unitPhases.has(phase)) || JSON.stringify(command) !== JSON.stringify(expected)) return { disabled: 'unsupported-command' }
+  if ((!configuration && !browser && !unitPhases.has(phase)) || JSON.stringify(command) !== JSON.stringify(expected)
+    || (single && !/^frontend\/test\/[A-Za-z0-9][A-Za-z0-9._-]*\.mjs$/.test(command[3] || ''))) return { disabled: 'unsupported-command' }
+  if (single) { env = { ...env }; for (const name of browserSelectionEnv) delete env[name] }
   // These optional modes use state outside the deterministic frontend fixture.
   if (Object.entries(env).some(([key, value]) => value
     && (externalInputs.has(key) || /(?:_ACCEPTANCE|_REAL_SERVICE)$|DATABASE_URL$|(?:TEST|ACCEPTANCE|BROWSER).*_(?:URL|BASE)$|^CORE_CI_INTEGRATION_URL$/.test(key))
@@ -88,7 +93,7 @@ function snapshot(root, phase, command, env, selectionEnv = env) {
     && !(name === 'NPM_CONFIG_GLOBALCONFIG' && value === join(root, '.runtime/local-ci/stage-cache/npm-global-unset') && !existsSync(value))
     && !hostControlPaths.has(name))) return { disabled: 'external-input' }
   // Never open local environment files. Their presence disables reuse instead.
-  for (const directory of configuration ? ['.', 'frontend', 'backend', 'ocr-service', 'services/pi-report'] : ['frontend']) {
+  for (const directory of configuration ? ['.', 'frontend', 'backend', 'ocr-service'] : ['frontend']) {
     if (existsSync(join(root, directory)) && readdirSync(join(root, directory)).some(name => /^\.env(?:\.|$)/.test(name) && !/\.(?:example|sample)$/.test(name))) return { disabled: 'local-env-file' }
   }
   const gitFiles = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...(configuration ? [] : roots)], { cwd: root, env: selectionEnv, encoding: 'utf8' }).split('\0').filter(Boolean)
@@ -114,7 +119,7 @@ function snapshot(root, phase, command, env, selectionEnv = env) {
   const installedStat = lstatSync(installed)
   observations.push(['installed-lock', installedStat.ino, installedStat.mtimeMs, installedStat.ctimeMs])
   if (configuration) {
-    for (const directory of ['frontend', 'ocr-service', 'services/pi-report']) {
+    for (const directory of ['frontend', 'ocr-service']) {
       const path = join(root, directory, 'node_modules/.package-lock.json')
       hash.update(JSON.stringify([directory, existsSync(path)]))
       if (existsSync(path)) {
@@ -177,7 +182,7 @@ export async function runStage(phase, command, { cwd = process.cwd(), env = proc
   if (!/^[a-z][a-z0-9-]*$/.test(phase) || !command.length) throw Error('Use phase -- command [arguments]')
   if (unitPhases.has(phase) || browserPhases.has(phase)) {
     env = { ...env }
-    for (const name of backendOnly) delete env[name]
+    for (const name of [...backendOnly, 'LOCAL_CI_REUSE_BROWSER_FILE']) delete env[name]
   }
   // Source selection must retain caller ignore rules; never hash globally ignored private files.
   const selectionEnv = env
@@ -198,7 +203,7 @@ export async function runStage(phase, command, { cwd = process.cwd(), env = proc
   const invalidate = () => { rmSync(recordPath, { force: true }); rmSync(logPath, { force: true }) }
   const capture = () => { try { return snapshot(root, phase, command, env, selectionEnv) } catch { return { disabled: 'fingerprint-error' } } }
   const started = Date.now(), before = capture(), key = before?.key
-  const unchanged = () => { const after = capture(); return after?.key === key && after?.observed === before?.observed }
+  const unchanged = () => { const afterEnv = env.LOCAL_CI_REUSE_BROWSER_FILE; if (afterEnv) delete env.LOCAL_CI_REUSE_BROWSER_FILE; const after = capture(); if (afterEnv) env.LOCAL_CI_REUSE_BROWSER_FILE = afterEnv; return after?.key === key && after?.observed === before?.observed }
   let diagnostic = {}
   const report = details => {
     if (!env.LOCAL_CI_REPORT) return
@@ -235,7 +240,38 @@ export async function runStage(phase, command, { cwd = process.cwd(), env = proc
   stdout.write(`CACHE MISS ${phase} (${cacheDecision})\n`)
   // Removing the old record before spawning also handles an uncatchable SIGKILL.
   invalidate()
-  let cancelled = false, child, output = '', overflow = false
+  let reusedFile = null, reusedOutput = ''
+  if ((!forced || env.LOCAL_CI_DIAGNOSTIC_FILE_REUSE === '1') && key && (phase === 'student-learning-browser' || phase === 'browser')) {
+    try {
+      const fileRecord = readJson(join(directory, 'browser-file.json'))
+      const file = fileRecord?.browserFile
+      const fileCommand = ['bash', 'scripts/run-core-learning-browser.sh', 'browser-file', file]
+      const fileSnapshot = snapshot(root, 'browser-file', fileCommand, env, selectionEnv)
+      const selected = JSON.parse(execFileSync(process.execPath, ['scripts/run-core-learning-tests.mjs', 'browser', '--list'], { cwd: root, env, encoding: 'utf8' }))
+      const fileLog = join(directory, 'browser-file.log'), prior = readFileSync(fileLog, 'utf8')
+      if (Array.isArray(selected) && selected.length > 1 && typeof file === 'string' && selected.includes(file.replace(/^frontend\//, ''))
+        && fileRecord.version === 1 && fileRecord.phase === 'browser-file' && fileRecord.root === root
+        && fileRecord.state === 'success' && fileRecord.exitCode === 0 && fileSnapshot.key
+        && fileRecord.key === fileSnapshot.key && digest(prior) === fileRecord.logHash && successfulLog(prior, true)) {
+        reusedFile = file.replace(/^frontend\//, '')
+        reusedOutput = prior
+        let evidenceLog = fileLog
+        if (env.LOCAL_CI_REPORT) {
+          const reportDir = resolve(root, env.LOCAL_CI_REPORT)
+          if (reportDir.startsWith(join(root, '.runtime/local-ci') + '/')) {
+            mkdirSync(reportDir, { recursive:true })
+            evidenceLog = join(reportDir, 'browser-file-reused.log')
+            writeFileSync(evidenceLog, prior, { mode:0o600 })
+          }
+        }
+        stdout.write(`REUSE browser-file ${file}（结果日志：${evidenceLog}）\n`)
+        stdout.write(prior)
+        env.LOCAL_CI_REUSE_BROWSER_FILE = reusedFile
+        diagnostic.reusedBrowserFile = { file, sourceLog: evidenceLog, logHash: digest(prior), completedAt: fileRecord.completedAt }
+      }
+    } catch { /* Missing, incompatible or damaged evidence requires normal execution. */ }
+  }
+  let cancelled = false, child, output = reusedOutput, overflow = false
   const signalHandlers = new Map(['SIGINT', 'SIGTERM'].map(signal => [signal, () => {
     cancelled = true
     invalidate()
@@ -268,8 +304,8 @@ export async function runStage(phase, command, { cwd = process.cwd(), env = proc
     if (status === 0 && !cancelled && !overflow && stable && successfulLog(output, browserPhases.has(phase))) {
       mkdirSync(directory, { recursive: true })
       writeFileSync(logPath, output)
-      const sourceLog = env.LOCAL_CI_REPORT ? resolve(root, env.LOCAL_CI_REPORT, `${phase}.log`) : logPath
-      const record = { version: 1, root, phase, key, environmentKey: before.environmentKey, environmentFingerprint: before.environmentFingerprint, state: 'success', exitCode: 0, logHash: digest(output), sourceLog, completedAt: new Date().toISOString(), elapsedMs: Date.now() - started }
+      const sourceLog = phase === 'browser-file' ? logPath : env.LOCAL_CI_REPORT ? resolve(root, env.LOCAL_CI_REPORT, `${phase}.log`) : logPath
+      const record = { version: 1, root, phase, ...(phase === 'browser-file' ? { browserFile: command[3] } : {}), key, environmentKey: before.environmentKey, environmentFingerprint: before.environmentFingerprint, state: 'success', exitCode: 0, logHash: digest(output), sourceLog, completedAt: new Date().toISOString(), elapsedMs: Date.now() - started }
       const temporary = `${recordPath}.${process.pid}.tmp`
       writeFileSync(temporary, JSON.stringify(record))
       renameSync(temporary, recordPath)

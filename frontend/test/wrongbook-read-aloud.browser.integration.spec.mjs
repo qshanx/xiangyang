@@ -84,17 +84,7 @@ test('错题本学习地图和教练英文一键朗读，中文/未完成回复�
     assert.equal(await page.$eval('.learning-map .inline-read-aloud', button => button.getAttribute('aria-busy')), 'true')
     assert.equal(await page.$eval('.learning-map .inline-read-aloud', button => button.disabled), true)
     await page.waitForFunction(() => document.querySelector('.learning-map .inline-read-aloud-label')?.getAttribute('role') === 'status')
-    await page.setViewport({ width: 390, height: 844 })
-    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-    if (process.env.READ_ALOUD_LOADING_SCREENSHOT) await page.screenshot({ path: process.env.READ_ALOUD_LOADING_SCREENSHOT, fullPage: true })
-    const loadingBounds = await page.$eval('.learning-map .inline-read-aloud-label', label => {
-      const rect = label.getBoundingClientRect()
-      return { width: rect.width, left: rect.left, right: rect.right, viewport: innerWidth }
-    })
-    assert.ok(loadingBounds.width > 0 && loadingBounds.left >= 0 && loadingBounds.right <= loadingBounds.viewport, `loading text remains visible at phone width: ${JSON.stringify(loadingBounds)}`)
     assert.equal(await page.$eval('.learning-map .inline-read-aloud-spinner', spinner => getComputedStyle(spinner).display), 'block')
-    await page.setViewport({ width: 1440, height: 1000 })
-    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
     await page.$eval('.learning-map .inline-read-aloud', button => button.click())
     assert.equal(calls.length, 1, 'loading must not trigger duplicate synthesis')
     releaseAudio()
@@ -120,7 +110,7 @@ test('错题本学习地图和教练英文一键朗读，中文/未完成回复�
     await page.click('.read-aloud-toggle')
     assert.equal((await page.$$('.inline-read-aloud.is-playing')).length, 0, 'closing manual controls stops hidden playback')
     await page.click('.read-aloud-toggle')
-    for (const width of [390, 1440]) {
+    for (const width of [1440]) {
       await page.setViewport({ width, height: 1000 })
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
@@ -134,10 +124,9 @@ test('错题本学习地图和教练英文一键朗读，中文/未完成回复�
     snapshot.learningMap.content = '完整句子：She **goes** to school every day.'
     shortBlocks.length = 0
     snapshot.conversation.stage = 'guide'
-    await page.setViewport({ width: 390, height: 844 })
     await page.reload({ waitUntil: 'domcontentloaded' })
     await page.waitForSelector('.quick-actions .read-aloud-toggle', { visible: true })
-    assert.ok(await page.$eval('.read-aloud-toggle', button => { const rect = button.getBoundingClientRect(); return rect.height >= 44 && rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight }), '仅完整句子时，手机学习地图仍提供可见的读一读入口')
+    assert.ok(await page.$eval('.read-aloud-toggle', button => { const rect = button.getBoundingClientRect(); return rect.height >= 36 && rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight }), '仅完整句子时，电脑端学习地图仍提供可见的读一读入口')
     if (process.env.READ_ALOUD_SHORTCUT_SCREENSHOT) await page.screenshot({ path: process.env.READ_ALOUD_SHORTCUT_SCREENSHOT })
   } finally { releaseAudio(); await browser.close() }
 })

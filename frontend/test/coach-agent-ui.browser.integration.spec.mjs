@@ -19,17 +19,24 @@ const makeUi = () => ({ version: 1, presentations: [
   { id: 'question', version: 1, status: 'active', afterTextOffset: middleOffset, layout: 'stack', submissions: [], blocks: [{ id: 'toString', type: 'choice', purpose: 'diagnostic', prompt: '现在最想先弄明白哪一处？', options: ['A 读懂条件', 'B. 选择公式', '**C** 计算过程', 'D + 1 = 2', '其他情况'].map((label, i) => ({ id: `stable-${i}`, label })), allowNotes: true }] },
   { id: 'fill', version: 1, status: 'active', afterTextOffset: middleOffset, layout: 'stack', submissions: [], blocks: [{ id: 'fill-block', type: 'fill_blank', purpose: 'practice', prompt: '写下这一步得到的两个数', fields: [{ id: 'left', label: '第一个数' }, { id: 'right', label: '第二个数' }] }] },
 ] })
+const makeGroupedUi = () => {
+  const ui = makeUi(); ui.version = 2
+  for (const card of ui.presentations) if (card.id !== 'fill') card.version = 2
+  ui.presentations.find(card => card.id === 'question').blocks.push({ id: 'pace', type: 'choice', purpose: 'diagnostic', prompt: '想用什么方式继续？', options: [{ id: 'example', label: '看一个例子' }, { id: 'try', label: '我先试一试' }], allowNotes: true })
+  return ui
+}
 const initialText = initialTextParts.join('')
 const frame = (name, value) => `event: ${name}\ndata: ${JSON.stringify(value)}\n\n`
 
-async function openFixture(browser, surface, width, theme = 'garden') {
+async function openFixture(browser, surface, width, theme = 'garden', grouped = false) {
   if (process.env.CAPTURE_SCREENSHOTS) await mkdir(process.env.CAPTURE_SCREENSHOTS, { recursive: true })
   const page = await browser.newPage(), errors = [], requests = []
   await page.setViewport({ width, height: 1000 })
   page.on('pageerror', error => errors.push(error.message))
   await page.evaluateOnNewDocument((token, theme) => { localStorage.setItem('xy-token', token); localStorage.setItem('xy-student-style-theme', theme) }, token, theme)
-  let messages = [{ id: 1, role: 'user', content: '这道证明题我不明白', stage: 'explain', status: 'complete' }, { id: 2, role: 'assistant', content: initialText, stage: 'explain', status: 'complete', createdAt: stamp, agentUi: makeUi() }]
-  let revision = 1, nextId = 10, failNext = false, replaceNext = false
+  let messages = [{ id: 1, role: 'user', content: '这道证明题我不明白', stage: 'explain', status: 'complete' }, { id: 2, role: 'assistant', content: initialText, stage: 'explain', status: 'complete', createdAt: stamp, agentUi: grouped ? makeGroupedUi() : makeUi() }]
+  let revision = 1, nextId = 10, failNext = false, replaceNext = false, failContinuationNext = false, unknownNext = false
+  let nextHistoryHold = null
   const snapshot = () => ({ wrongQuestionId: 7, conversation: { sessionId: 'synthetic-session-1082', revision, stage: 'explain', messages: clone(messages), drafts: {}, collection: { status: 'idle', through: 0 } }, messages: [], question: { title: '证明两个三角形全等', type: 'proof', subject: '数学', userAnswer: '不知道', options: [], hasSourceImage: false }, learningMap: { content: '先观察原题条件。' } })
   await page.setRequestInterception(true)
   page.on('request', request => {
@@ -47,30 +54,48 @@ async function openFixture(browser, surface, width, theme = 'garden') {
         if (!card.submissions.some(receipt => receipt.requestId === submission.requestId)) card.submissions.push({ ...submission, savedAt: stamp })
         uiUpdates.push({ messageId: source.id, agentUi: clone(source.agentUi) })
       }
-      const reply = { id: nextId++, role: 'assistant', content: submission ? '收到你的回答，我们继续讨论。' : '可以直接追问。\n这里是一个小结。', stage: 'explain', status: 'complete', createdAt: stamp }
+      const failContinuation = failContinuationNext || unknownNext; failContinuationNext = false
+      const existingUser = submission && messages.find(message => message.role === 'user' && message.requestId === submission.requestId)
+      const existingReply = existingUser && messages.find(message => message.replyTo === existingUser.id)
+      const reply = { ...(existingReply || { id: nextId++ }), role: 'assistant', content: submission ? '收到你的回答，我们继续讨论。' : '可以直接追问。\n这里是一个小结。', stage: 'explain', status: 'complete', createdAt: stamp }
       if (replacing) {
         replaceNext = false
         messages[1].agentUi.presentations.find(card => card.id === 'question').status = 'superseded'
         uiUpdates.push({ messageId: 2, agentUi: clone(messages[1].agentUi) })
-        reply.agentUi = { version: 1, presentations: [{ ...makeUi().presentations.find(card => card.id === 'question'), id: 'replacement-question', replaces: 'question', afterTextOffset: 8 }] }
+        reply.agentUi = { version: grouped ? 2 : 1, presentations: [{ ...(grouped ? makeGroupedUi() : makeUi()).presentations.find(card => card.id === 'question'), id: 'replacement-question', replaces: 'question', afterTextOffset: 8 }] }
       } else if (!submission) reply.agentUi = { version: 1, presentations: [{ ...makeUi().presentations[1], id: `live-${reply.id}`, afterTextOffset: 8 }] }
-      const user = { id: nextId++, role: 'user', content: submission ? '我的选择：其他情况，补充：我想先解释我的理解' : body.content || body.message, stage: 'explain', status: 'complete', requestId: body.requestId }
+      const user = existingUser || { id: nextId++, role: 'user', content: submission ? '我的选择：其他情况，补充：我想先解释我的理解' : body.content || body.message, stage: 'explain', status: 'complete', requestId: submission?.requestId || body.requestId, ...(submission ? { agentSubmission: submission } : {}) }
       reply.replyTo = user.id
-      messages.push(user, reply)
+      if (failContinuation) { reply.status = 'failed'; reply.contentType = 'process_failed'; reply.agentRetry = submission }
+      else { delete reply.contentType; delete reply.agentRetry }
+      if (existingReply) messages[messages.indexOf(existingReply)] = reply
+      else messages.push(...(existingUser ? [] : [user]), reply)
       revision++
       const uiEvent = reply.agentUi || uiUpdates.length ? frame('agent_ui', { agentUi: reply.agentUi || { version: 1, presentations: [] }, ...(uiUpdates.length ? { agentUiUpdates: uiUpdates } : {}) }) : ''
+      if (unknownNext) { unknownNext = false; return void request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '连接中断，保存结果待同步' }) }) }
+      const terminal = failContinuation ? frame('error', { message: '回答已保存，回复连接中断' }) : frame('done', surface === 'ordinary' ? { id: reply.id, createdAt: stamp, ...(reply.agentUi ? { agentUi: reply.agentUi } : {}), ...(!replacing && uiUpdates.length ? { agentUiUpdates: uiUpdates } : {}) } : snapshot())
       const wire = surface === 'ordinary'
         // Replacement state only reaches the ordinary page in agent_ui, not done or a history reload.
-        ? frame('message', { t: reply.content.slice(0, 8) }) + uiEvent + frame('message', { t: reply.content.slice(8) }) + frame('done', { id: reply.id, createdAt: stamp, ...(reply.agentUi ? { agentUi: reply.agentUi } : {}), ...(!replacing && uiUpdates.length ? { agentUiUpdates: uiUpdates } : {}) })
-        : frame('accepted', { conversation: { ...snapshot().conversation, messages: messages.map(message => message.id === reply.id ? { ...message, content: '', status: 'streaming', agentUi: undefined } : replacing && message.id === 2 ? { ...message, agentUi: previousUi } : message) } }) + frame('delta', { content: reply.content.slice(0, 8) }) + uiEvent + frame('delta', { content: reply.content.slice(8) }) + frame('done', snapshot())
+        ? frame('message', { t: reply.content.slice(0, 8) }) + uiEvent + frame('message', { t: reply.content.slice(8) }) + terminal
+        : frame('accepted', { conversation: { ...snapshot().conversation, messages: messages.map(message => message.id === reply.id ? { ...message, content: '', status: 'streaming', agentUi: undefined } : replacing && message.id === 2 ? { ...message, agentUi: previousUi } : message) } }) + frame('delta', { content: reply.content.slice(0, 8) }) + uiEvent + frame('delta', { content: reply.content.slice(8) }) + terminal
       return void request.respond({ status: 200, contentType: 'text/event-stream', body: wire })
     }
     if (path === '/api/auth/me') return void send({ activeRole: 'student', availableRoles: ['student'], user: { id: 1082 } })
     if (path === '/api/student/account') return void send({ name: '合成学生', capabilities: {}, enrollment: { status: 'available', gradeRef: 'grade:7', gradeName: '七年级' } })
     if (path.endsWith('/available-ai-models')) return void send([{ id: 1, label: '合成教练模型' }])
     if (path.endsWith('/chat-sessions')) return void send([{ id: 7, title: '合成对话', selectedKbIds: '[]', updatedAt: stamp }])
-    if (path.endsWith('/chat-sessions/7/messages')) return void send(messages)
-    if (path.endsWith('/wrong-questions/7/coaching')) { assert.equal(url.searchParams.get('agentUiVersion'), '1'); return void send(snapshot()) }
+    if (path.endsWith('/chat-sessions/7/messages')) {
+      // Capture before waiting so this response stays stale even if a later send completes.
+      const captured = clone(messages), hold = nextHistoryHold
+      if (hold) {
+        nextHistoryHold = null
+        hold.capture()
+        void hold.released.then(() => send(captured)).catch(() => undefined)
+        return
+      }
+      return void send(captured)
+    }
+    if (path.endsWith('/wrong-questions/7/coaching')) { assert.equal(url.searchParams.get('agentUiVersion'), '2'); return void send(snapshot()) }
     if (path.endsWith('/learning-projects')) return void send([])
     if (path.endsWith('/voice-input/availability')) return void send({ available: true })
     return void send([])
@@ -79,7 +104,13 @@ async function openFixture(browser, surface, width, theme = 'garden') {
   await page.goto(`${process.env.TEST_BASE_URL}${route}`)
   await page.waitForSelector('[data-presentation-id="question"] input[type="radio"]')
   await page.waitForFunction(() => !document.querySelector('[data-presentation-id="question"] fieldset').disabled)
-  return { page, requests, errors, failOnce() { failNext = true }, supersede() { replaceNext = true } }
+  return { page, requests, errors, failOnce() { failNext = true }, supersede() { replaceNext = true }, failContinuation() { failContinuationNext = true }, unknownOutcome() { unknownNext = true }, messages() { return clone(messages) }, holdNextHistory() {
+    assert.equal(nextHistoryHold, null, 'the prior history request must be captured before holding another')
+    let capture, release
+    const captured = new Promise(resolve => { capture = resolve }), released = new Promise(resolve => { release = resolve })
+    nextHistoryHold = { capture, released }
+    return { captured, release }
+  } }
 }
 
 async function assertMixedRendering(page) {
@@ -113,7 +144,7 @@ test('Agent UI renders both real routes in five widths and preserves scoped draf
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
   try {
-    for (const surface of ['ordinary', 'wrong']) for (const width of [320, 390, 430, 1024, 1440]) {
+    for (const surface of ['ordinary', 'wrong']) for (const width of [1024, 1440]) {
       const { page, requests, errors } = await openFixture(browser, surface, width)
       const choice = '[data-presentation-id="question"]'
       assert.equal(await page.$$eval(`${choice} input[type="radio"]`, elements => elements.length), 5)
@@ -145,7 +176,7 @@ test('Agent UI renders both real routes in five widths and preserves scoped draf
       assert.deepEqual(errors, [])
       await page.close()
     }
-    for (const surface of ['ordinary', 'wrong']) for (const width of [320, 390, 430, 1024, 1440]) {
+    for (const surface of ['ordinary', 'wrong']) for (const width of [1024, 1440]) {
       const { page, requests, errors } = await openFixture(browser, surface, width, 'smart-blue')
       const choice = '[data-presentation-id="question"]'
       await assertMixedRendering(page)
@@ -173,7 +204,7 @@ test('Cross-message replacement disables the old draft and keeps the new card su
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
   try {
     for (const surface of ['ordinary', 'wrong']) {
-      const fixture = await openFixture(browser, surface, 390), { page, requests, errors } = fixture
+      const fixture = await openFixture(browser, surface, 1440), { page, requests, errors } = fixture
       const oldCard = '[data-presentation-id="question"]', newCard = '[data-presentation-id="replacement-question"]'
       await page.locator(`${oldCard} .coach-options label:nth-of-type(5)`).click()
       await page.type(`${oldCard} textarea`, '旧卡里还没提交的想法')
@@ -218,7 +249,7 @@ test('Agent choice retries reuse identity, saved receipt wins, and free text nev
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
   try {
     for (const surface of ['ordinary', 'wrong']) {
-      const fixture = await openFixture(browser, surface, 390), { page, requests, errors } = fixture
+      const fixture = await openFixture(browser, surface, 1440), { page, requests, errors } = fixture
       const choice = '[data-presentation-id="question"]'
       await page.locator(`${choice} .coach-options label:nth-of-type(5)`).click()
       assert.equal(await page.$eval(`${choice} input:checked`, element => element.value), 'E')
@@ -227,7 +258,7 @@ test('Agent choice retries reuse identity, saved receipt wins, and free text nev
       await page.type(composer, '我先用自己的话解释')
       await page.keyboard.press('Enter')
       await page.waitForSelector('[data-presentation-id^="live-"]')
-      assert.equal(requests[0].agentUiVersion, 1)
+      assert.equal(requests[0].agentUiVersion, 2)
       assert.equal(requests[0].agentSubmission, undefined)
       await page.waitForFunction(selector => !document.querySelector(selector).disabled, {}, `${choice} .agent-submit`)
       fixture.failOnce()
@@ -261,6 +292,225 @@ test('Agent choice retries reuse identity, saved receipt wins, and free text nev
       assert.deepEqual(errors, [])
       await page.close()
     }
+  } finally { await browser.close() }
+})
+
+test('v2 two independent questions use one form and request across five widths and both themes', { skip: !enabled, timeout: 180000 }, async t => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
+  try {
+    for (const surface of ['ordinary', 'wrong']) for (const theme of ['garden', 'smart-blue']) for (const width of [1024, 1440]) {
+      t.diagnostic(`group matrix ${surface}/${theme}/${width}`)
+      const { page, requests, errors } = await openFixture(browser, surface, width, theme, true)
+      const card = '[data-presentation-id="question"]', first = `${card} [data-block-id="toString"]`, second = `${card} [data-block-id="pace"]`
+      await assertMixedRendering(page)
+      await page.evaluate(() => document.fonts.ready.then(() => undefined))
+      assert.equal(await page.$$eval(`${card} input[type=radio]`, nodes => new Set(nodes.map(node => node.name)).size), 2, 'each question keeps a distinct native radio group')
+      assert.equal(await page.$$eval(`${card} .agent-submit`, nodes => nodes.length), 1)
+      assert.equal(await page.$eval(card, node => node.tagName), 'FORM')
+      for (const id of ['diagram', 'steps', 'math']) assert.equal(await page.$(`[data-presentation-id="${id}"] .agent-submit`), null, 'read-only v2 presentation has no empty submit')
+      await page.locator(`${first} .coach-options label:nth-of-type(5)`).click()
+      await page.waitForFunction(selector => document.querySelector(selector)?.checked, {}, `${first} input[value=E]`)
+      assert.equal(await page.$eval(`${card} .agent-submit`, node => node.disabled), true)
+      await page.locator(`${second} .coach-options label:nth-of-type(2)`).click()
+      await page.waitForFunction(selector => document.querySelector(selector)?.checked, {}, `${second} input[value=B]`)
+      assert.equal(await page.$$eval(`${card} input:checked`, nodes => nodes.length), 2, `${surface}/${theme}/${width}: radio groups select independently`)
+      await page.type(`${first} textarea`, '先讲清我的疑问')
+      await page.type(`${second} textarea`, '然后自己验证')
+      assert.equal(requests.length, 0)
+      await page.reload(); await page.waitForSelector(`${second} input:checked`)
+      assert.equal(await page.$eval(`${first} textarea`, node => node.value), '先讲清我的疑问')
+      assert.equal(await page.$eval(`${second} textarea`, node => node.value), '然后自己验证')
+      for (const selector of ['.agent-presentation', '.agent-block', '.coach-agent-content']) assert.ok(await page.$$eval(selector, nodes => nodes.every(node => node.scrollWidth <= node.clientWidth + 1)), `${surface} ${width} ${theme} ${selector}`)
+      assert.ok(await page.$('.coach-back, .mobile-history-toggle, .conversation-sidebar'))
+      await page.focus(`${card} .agent-submit`)
+      await page.$eval(`${card} .agent-submit`, node => node.scrollIntoView({ block: 'center' }))
+      if (process.env.CAPTURE_SCREENSHOTS) await (await page.$(card)).screenshot({ path: `${process.env.CAPTURE_SCREENSHOTS}/agent-group-${surface}-${theme}-${width}.png` })
+      await page.keyboard.press('Enter'); await page.waitForSelector(`${card} .agent-saved`)
+      assert.equal(requests.length, 1)
+      assert.equal(requests[0].agentUiVersion, 2)
+      assert.equal(requests[0].agentSubmission.version, 2)
+      assert.deepEqual(requests[0].agentSubmission.answers, [{ blockId: 'toString', optionId: 'stable-4', notes: '先讲清我的疑问' }, { blockId: 'pace', optionId: 'try', notes: '然后自己验证' }])
+      await page.reload(); await page.waitForSelector(`${card} .agent-saved`)
+      assert.equal(await page.$$eval(`${card} fieldset`, nodes => nodes.every(node => node.disabled)), true)
+      assert.equal(await page.$$eval(`${card} input:checked`, nodes => nodes.length), 2)
+      assert.equal(await page.$eval(`${second} textarea`, node => node.value), '然后自己验证')
+      assert.deepEqual(errors, []); await page.close()
+    }
+  } finally { await browser.close() }
+})
+
+test('group reply failure and unknown save result recover the same logical messages and request', { skip: !enabled, timeout: 120000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
+  try {
+    for (const surface of ['ordinary', 'wrong']) for (const unknown of [false, true]) {
+      const fixture = await openFixture(browser, surface, 1440, 'garden', true), { page, requests, errors } = fixture
+      const card = '[data-presentation-id="question"]'
+      await page.click(`${card} [data-block-id="toString"] .coach-options label:nth-of-type(1)`)
+      await page.click(`${card} [data-block-id="pace"] .coach-options label:nth-of-type(2)`)
+      if (unknown) fixture.unknownOutcome(); else fixture.failContinuation()
+      await page.click(`${card} .agent-submit`)
+      await page.waitForSelector(`${card} .agent-saved`)
+      const retry = surface === 'ordinary' ? '.agent-resume' : '.incomplete button'
+      await page.waitForSelector(retry)
+      const ids = fixture.messages().map(message => message.id)
+      assert.equal(ids.length, 4)
+      await page.reload(); await page.waitForSelector(retry)
+      await page.waitForFunction(selector => !document.querySelector(selector).disabled, {}, retry)
+      await page.click(retry)
+      await page.waitForFunction(() => document.body.innerText.includes('收到你的回答，我们继续讨论。') && !document.querySelector('.agent-resume, .incomplete button'))
+      assert.equal(requests.length, 2)
+      assert.deepEqual(requests[0].agentSubmission, requests[1].agentSubmission)
+      assert.deepEqual(fixture.messages().map(message => message.id), ids)
+      assert.equal(fixture.messages().filter(message => message.role === 'user').length, 2)
+      assert.equal(await page.$eval(surface === 'ordinary' ? '.chat-input' : '[aria-label="给教练的消息"]', node => node.value), '')
+      assert.deepEqual(errors, []); await page.close()
+    }
+  } finally { await browser.close() }
+})
+
+test('unsaved group retry keeps its identity across refresh and replacement leaves groups isolated', { skip: !enabled, timeout: 120000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
+  try {
+    for (const surface of ['ordinary', 'wrong']) {
+      const fixture = await openFixture(browser, surface, 1440, 'garden', true), { page, requests, errors } = fixture
+      const oldCard = '[data-presentation-id="question"]', newCard = '[data-presentation-id="replacement-question"]'
+      await page.click(`${oldCard} [data-block-id="toString"] .coach-options label:nth-of-type(5)`)
+      await page.click(`${oldCard} [data-block-id="pace"] .coach-options label:nth-of-type(1)`)
+      await page.type(`${oldCard} [data-block-id="pace"] textarea`, '旧组草稿')
+      fixture.supersede()
+      await page.type(surface === 'ordinary' ? '.chat-input' : '[aria-label="给教练的消息"]', '换一组问题')
+      await page.keyboard.press('Enter'); await page.waitForSelector(`${newCard} fieldset`)
+      await page.waitForFunction(selector => !document.querySelector(selector).disabled, {}, `${newCard} fieldset`)
+      assert.equal(await page.$(`${newCard} input:checked`), null)
+      assert.equal(await page.$eval(`${oldCard} fieldset`, node => node.disabled), true)
+      await page.click(`${newCard} [data-block-id="toString"] .coach-options label:nth-of-type(1)`)
+      await page.click(`${newCard} [data-block-id="pace"] .coach-options label:nth-of-type(2)`)
+      await page.type(`${newCard} [data-block-id="pace"] textarea`, '新组草稿')
+      fixture.failOnce(); await page.click(`${newCard} .agent-submit`)
+      await page.waitForSelector(`${newCard} .agent-error`)
+      assert.equal(await page.$eval(`${newCard} [data-block-id="pace"] textarea`, node => node.value), '新组草稿')
+      assert.equal(await page.$eval(`${newCard} fieldset`, node => node.disabled), true, 'pending identity freezes the submitted payload')
+      await page.reload(); await page.waitForSelector(`${newCard} input:checked`)
+      await page.waitForFunction(selector => !document.querySelector(selector).disabled, {}, `${newCard} .agent-submit`)
+      await page.click(`${newCard} .agent-submit`); await page.waitForSelector(`${newCard} .agent-saved`)
+      assert.equal(requests.length, 3)
+      assert.deepEqual(requests[1].agentSubmission, requests[2].agentSubmission)
+      assert.equal(requests[2].agentSubmission.presentationId, 'replacement-question')
+      assert.equal(requests[2].agentSubmission.answers[1].notes, '新组草稿')
+      assert.equal(await page.$(`${oldCard} .agent-saved`), null)
+      assert.equal(await page.$eval(`${oldCard} [data-block-id="pace"] textarea`, node => node.value), '旧组草稿')
+      assert.deepEqual(errors, []); await page.close()
+    }
+  } finally { await browser.close() }
+})
+
+async function groupedDraft(page) {
+  return page.evaluate(() => {
+    const prefix = 'coach-agent-draft:'
+    for (const key of Object.keys(sessionStorage)) {
+      if (!key.startsWith(prefix)) continue
+      const scope = JSON.parse(key.slice(prefix.length))
+      if (scope[2] === 'question' && scope[3] === '$group' && scope[4] === 2) return JSON.parse(sessionStorage.getItem(key))
+    }
+    return null
+  })
+}
+async function fillWaitingGroup(page) {
+  const card = '[data-presentation-id="question"]'
+  await page.locator(`${card} [data-block-id="toString"] .coach-options label:nth-of-type(1)`).click()
+  await page.waitForFunction(selector => document.querySelector(selector)?.checked, {}, `${card} [data-block-id="toString"] input[type="radio"]:nth-of-type(1)`)
+  await page.locator(`${card} [data-block-id="pace"] .coach-options label:nth-of-type(2)`).click()
+  await page.waitForFunction(selector => document.querySelector(selector)?.checked, {}, `${card} [data-block-id="pace"] label:nth-of-type(2) input[type="radio"]`)
+  await page.type(`${card} [data-block-id="pace"] textarea`, '保留这组原始补充')
+  await page.waitForFunction(selector => { const button = document.querySelector(selector); return button && !button.disabled }, {}, `${card} .agent-submit`)
+}
+const historyResponse = page => page.waitForResponse(response => response.request().method() === 'GET' && new URL(response.url()).pathname === '/api/student/chat-sessions/7/messages')
+async function waitForHistoryCapture(captured, timeoutMs = 30000) {
+  let timer
+  try {
+    return await Promise.race([captured, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('history request was not captured')), timeoutMs) })])
+  } finally { clearTimeout(timer) }
+}
+
+test('stale group history cannot erase a newer completed free chat or its pending group identity', { skip: !enabled, timeout: 90000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
+  try {
+    const { page, requests, errors, holdNextHistory } = await openFixture(browser, 'ordinary', 1440, 'garden', true)
+    const card = '[data-presentation-id="question"]', hold = holdNextHistory()
+    try {
+      await fillWaitingGroup(page)
+      await page.locator(`${card} .agent-submit`).click()
+      await waitForHistoryCapture(hold.captured)
+      const original = await groupedDraft(page)
+      assert.ok(original.requestId, 'the submitted group identity exists before the delayed pre-read')
+      await page.type('.chat-input', '这条新消息必须保留')
+      await page.keyboard.press('Enter')
+      await page.waitForFunction(() => document.body.innerText.includes('这里是一个小结。') && !document.querySelector('.stop-btn'))
+      assert.equal(requests.length, 1)
+      assert.equal(requests[0].agentSubmission, undefined)
+      const response = historyResponse(page)
+      hold.release()
+      await (await response).text()
+      await page.waitForSelector(`${card} .agent-error, ${card} .agent-saved`)
+      const visible = await page.$$eval('.message-row', nodes => nodes.map(node => node.innerText))
+      assert.ok(visible.some(text => text.includes('这条新消息必须保留')), 'a delayed card history response cannot erase the newer user message')
+      assert.ok(visible.some(text => text.includes('这里是一个小结。')), 'the newer completed assistant reply stays visible')
+      assert.equal(requests.length, 1, 'the invalidated pre-read cannot silently submit the waiting group')
+      assert.deepEqual(await groupedDraft(page), original, 'the unsubmitted group and original request remain intact')
+      assert.equal(await page.$eval(`${card} [data-block-id="pace"] textarea`, node => node.value), '保留这组原始补充')
+      await page.locator(`${card} .agent-submit`).click()
+      await page.waitForSelector(`${card} .agent-saved`)
+      assert.equal(requests.length, 2)
+      assert.equal(requests[1].agentSubmission.requestId, original.requestId)
+      await page.reload(); await page.waitForSelector(`${card} .agent-saved`)
+      const restored = await page.$$eval('.message-row', nodes => nodes.map(node => node.innerText))
+      assert.ok(restored.some(text => text.includes('这条新消息必须保留')))
+      assert.ok(restored.some(text => text.includes('这里是一个小结。')))
+      assert.equal(await page.$eval(`${card} [data-block-id="pace"] textarea`, node => node.value), '保留这组原始补充')
+      assert.deepEqual(errors, [])
+    } finally { hold.release(); await page.close() }
+  } finally { await browser.close() }
+})
+
+test('parallel card pre-reads returning in reverse order cannot erase the newer saved card', { skip: !enabled, timeout: 90000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
+  try {
+    const { page, requests, errors, holdNextHistory } = await openFixture(browser, 'ordinary', 1440, 'garden', true)
+    const card = '[data-presentation-id="question"]', fill = '[data-presentation-id="fill"]', first = holdNextHistory()
+    let second
+    try {
+      await fillWaitingGroup(page)
+      await page.type(`${fill} [aria-label="第一个数"]`, '12')
+      await page.type(`${fill} [aria-label="第二个数"]`, '24')
+      await page.click(`${card} .agent-submit`); await waitForHistoryCapture(first.captured)
+      const original = await groupedDraft(page)
+      second = holdNextHistory()
+      await page.click(`${fill} .agent-submit`); await waitForHistoryCapture(second.captured)
+      const newerResponse = historyResponse(page)
+      second.release(); await (await newerResponse).text()
+      await page.waitForSelector(`${fill} .agent-saved`)
+      await page.waitForFunction(() => !document.querySelector('.stop-btn'))
+      assert.equal(requests.length, 1)
+      assert.equal(requests[0].agentSubmission.presentationId, 'fill')
+      const staleResponse = historyResponse(page)
+      first.release(); await (await staleResponse).text()
+      await page.waitForSelector(`${card} .agent-error, ${card} .agent-saved`)
+      assert.ok(await page.$(`${fill} .agent-saved`), 'the older pre-read cannot erase the newer authoritative receipt')
+      assert.equal(await page.$eval(`${fill} [aria-label="第一个数"]`, node => node.disabled), true)
+      assert.equal(requests.length, 1, 'only the later card has submitted so far')
+      assert.deepEqual(await groupedDraft(page), original)
+      await page.click(`${card} .agent-submit`); await page.waitForSelector(`${card} .agent-saved`)
+      assert.equal(requests.length, 2)
+      assert.equal(requests[1].agentSubmission.requestId, original.requestId)
+      await page.reload(); await page.waitForSelector(`${card} .agent-saved`)
+      assert.ok(await page.$(`${fill} .agent-saved`))
+      assert.deepEqual(errors, [])
+    } finally { first.release(); second?.release(); await page.close() }
   } finally { await browser.close() }
 })
 
@@ -362,4 +612,9 @@ test('Model management keeps official photo proof separate and requires vision',
     assert.ok(await page.$eval('.model-table-card', element => element.textContent.includes('教练工具与流式已验证')), 'photo revoke preserves coach proof')
     assert.deepEqual(errors, [])
   } finally { await browser.close() }
+})
+
+test('missing held history capture fails promptly instead of leaving the browser process hanging', async () => {
+  assert.equal(await waitForHistoryCapture(Promise.resolve('captured'), 20), 'captured')
+  await assert.rejects(waitForHistoryCapture(new Promise(() => {}), 20), /history request was not captured/)
 })

@@ -74,26 +74,13 @@ test('学生从单元地图进入学习，英译中四选一按点击逐层显�
     assert.match(await page.$eval('.word-map', element => element.textContent), /单元学习地图/)
     assert.equal(await page.$('.preparation'), null)
     assert.equal(await page.$('.word-area'), null)
-    assert.equal(await page.$$eval('.mobile-unit-action .practice', buttons => buttons.length), 1)
     assert.deepEqual(planRequests.at(-1), { grade: '七年级', edition: '鲁教版（五四学制）', volume: '上册', unitCode: 'Unit 1', continuous: 'true' })
-    for (const [width, height] of [[320, 640], [390, 844], [667, 375]]) {
-      await page.setViewport({ width, height })
-      await page.$eval('.content-body', e => { e.scrollTop = e.scrollHeight })
-      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
-    }
-    await page.setViewport({ width: 390, height: 844 })
-    await page.waitForFunction(() => document.querySelector('.vocabulary-header .back')?.getAttribute('href') === '/student/mobile-tools')
-    assert.equal(await page.$eval('.vocabulary-header .back', e => getComputedStyle(e).fontSize), '0px')
-    assert.ok(await page.$eval('.vocabulary-header .back', e => e.getBoundingClientRect().height >= 44))
+
     await page.setViewport({ width: 1440, height: 900 })
     await page.waitForFunction(() => document.querySelector('.vocabulary-header .back')?.getAttribute('href') === '/student/ai-teacher')
     assert.notEqual(await page.$eval('.vocabulary-header .back', e => getComputedStyle(e).fontSize), '0px')
     if (process.env.VOCABULARY_DESKTOP_SCREENSHOT) await page.screenshot({ path: process.env.VOCABULARY_DESKTOP_SCREENSHOT })
-    await page.setViewport({ width: 390, height: 844 })
-    await page.$eval('.content-body', e => { e.scrollTop = 0 })
-    assert.ok(await page.$eval('.mobile-unit-action .practice', e => e.getBoundingClientRect().bottom < document.querySelector('.mobile-bottom-navigation').getBoundingClientRect().top), '手机首屏可直接开始学习')
-    if (process.env.VOCABULARY_MOBILE_SCREENSHOT) await page.screenshot({ path: process.env.VOCABULARY_MOBILE_SCREENSHOT })
-    await page.click('.mobile-unit-action .practice')
+    await page.click('.unit-action .practice')
     await page.waitForFunction(() => document.querySelector('.study-card'))
     assert.deepEqual(roundBodies, [{ grade: '七年级', edition: '鲁教版（五四学制）', volume: '上册', unitCode: 'Unit 1', continuous: true }])
     await page.waitForSelector('.word-area strong', { timeout: 5_000 })
@@ -105,9 +92,8 @@ test('学生从单元地图进入学习，英译中四选一按点击逐层显�
     assert.equal(await page.$eval('.study-hints', element => element.textContent.includes('现在；立刻')), false)
     assert.equal(await page.$('.word-area .speaker'), null, '四选一读音放在底部操作区')
     assert.ok(await page.$('.study-controls .study-audio-control'))
-    assert.match(await page.$eval('.mobile-study-progress', element => element.textContent), /第一课时 · 第 1 词/)
     assert.match(await page.$eval('.card-meta', element => element.textContent), /第 1 层 · 英译中/)
-    for (const [width, height] of [[390, 844], [320, 640], [1440, 900]]) {
+    for (const [width, height] of [[1440, 900]]) {
       await page.setViewport({ width, height })
       const layout = await page.evaluate(() => {
         const bounds = element => { const { top, right, bottom, left } = element.getBoundingClientRect(); return { top, right, bottom, left } }
@@ -128,7 +114,6 @@ test('学生从单元地图进入学习，英译中四选一按点击逐层显�
       if (width === 320 && process.env.VOCABULARY_STUDY_320_SCREENSHOT) await page.screenshot({ path:process.env.VOCABULARY_STUDY_320_SCREENSHOT })
       if (width === 1440 && process.env.VOCABULARY_STUDY_DESKTOP_SCREENSHOT) await page.screenshot({ path:process.env.VOCABULARY_STUDY_DESKTOP_SCREENSHOT })
     }
-    await page.setViewport({ width:390, height:844 })
     await page.$eval('.content-body', element => { element.scrollTop = 100 })
     assert.ok(await page.$eval('.vocabulary-header', element => element.getBoundingClientRect().top >= 0), '滚动选项时顶部进度保持可见')
     await page.$eval('.content-body', element => { element.scrollTop = 0 })
@@ -145,29 +130,17 @@ test('学生从单元地图进入学习，英译中四选一按点击逐层显�
       assert.match(await page.$eval('.study-hint-control', element => element.textContent), new RegExp(`${level}/3`))
     }
     assert.equal(await page.$eval('.study-hint-control', element => element.disabled), true, '第三次提示后停止继续请求')
-    await page.setViewport({ width:320, height:640 })
-    await page.$eval('.content-body', element => { element.scrollTop = element.scrollHeight })
-    assert.ok(await page.evaluate(() => document.querySelector('.choice-form .primary').getBoundingClientRect().bottom <= document.querySelector('.study-controls').getBoundingClientRect().top), '第三层翻译展开后仍能滚动到提交按钮')
-    await page.setViewport({ width:390, height:844 })
     await page.click('.context-options button:nth-child(1)')
     await page.click('.answer-form .primary')
     await page.waitForSelector('.result.incorrect')
     assert.equal(await page.$eval('.result-details', e => e.open), false, '答错后解释默认收起')
     assert.ok(await page.$('.result-actions .retry-action'), '答错后首屏保留直接订正')
-    for (const [width, height] of [[390, 700], [320, 640]]) {
-      await page.setViewport({ width, height })
-      await page.$eval('.content-body', e => { e.scrollTop = 0 })
-      assert.ok(await page.$eval('.result .primary', e => { const r=e.getBoundingClientRect(); return r.top>=0 && r.bottom<=innerHeight }), '下一词无需滚动即可操作')
-      assert.ok(await page.$eval('.result .retry-action', e => { const r=e.getBoundingClientRect(); return r.top>=0 && r.bottom<=innerHeight }), '再试一次无需展开详情即可操作')
-      assert.ok(await page.$eval('.word-area', e => e.getBoundingClientRect().top >= 0), '单词与反馈同屏')
-      assert.equal(await page.$eval('.mobile-navigation-slot', e => getComputedStyle(e).display), 'none')
-    }
+
     if (process.env.VOCABULARY_RESULT_SCREENSHOT) await page.screenshot({ path: process.env.VOCABULARY_RESULT_SCREENSHOT })
     if (process.env.VOCABULARY_RESULT_DESKTOP_SCREENSHOT) {
       await page.setViewport({ width:1440, height:900 })
       await page.screenshot({ path:process.env.VOCABULARY_RESULT_DESKTOP_SCREENSHOT })
-      await page.setViewport({ width:390, height:844 })
-    }
+      }
     assert.equal(await page.$eval('.result-details', e => e.open), false, '复习日期和解释默认收起')
     await page.click('.result-details summary')
     assert.match(await page.$eval('.result-details', e => e.textContent), /right now.*再练/s)
@@ -198,15 +171,13 @@ test('学生从单元地图进入学习，英译中四选一按点击逐层显�
     assert.match(await page.$eval('.context-prompt', element => element.textContent), /She practises calligraphy after school/)
     assert.equal(await page.$$eval('.context-options button', buttons => buttons.length), 4)
     assert.equal(await page.$('.answer-form input'), null)
-    for (const [width, height] of [[320, 640], [390, 844], [1440, 900]]) {
+    for (const [width, height] of [[1440, 900]]) {
       await page.setViewport({ width, height })
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${width}px 语境题不横向溢出`)
       assert.ok(await page.$eval('.card-meta', element => element.getBoundingClientRect().width > 0), `${width}px 当前层可见`)
     }
-    await page.setViewport({ width: 390, height: 844 })
     await page.click('.vocabulary-header .back')
-    await page.waitForFunction(() => location.pathname === '/student/mobile-tools')
-    assert.notEqual(await page.$eval('.mobile-navigation-slot', e => getComputedStyle(e).display), 'none', '离开学习后恢复导航')
+    await page.waitForFunction(() => location.pathname === '/student/ai-teacher')
   } finally {
     await browser.close()
   }

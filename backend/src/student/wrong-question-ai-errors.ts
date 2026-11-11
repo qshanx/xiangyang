@@ -1,5 +1,6 @@
 import { ServiceUnavailableException } from '@nestjs/common'
 import { ModelCompletionError } from '../rag/llm.service'
+import { CoachAgentError } from '../learning-core/coach-agent/coach-agent-runner'
 import { ChatCompletionError } from '../learning-core/ports/chat-completion.port'
 
 // Only fixed field/rule codes leave validation. Never include payload values,
@@ -88,7 +89,7 @@ export function canTryNextWrongQuestionModel(error: unknown, content = '', signa
 
 export function wrongQuestionRequestError(error: unknown): WrongQuestionAnalysisUnavailableError {
   if (error instanceof WrongQuestionAnalysisUnavailableError) return error
-  const failure = error instanceof ChatCompletionError ? error.code
+  const failure = error instanceof ChatCompletionError || error instanceof CoachAgentError ? error.code
     : error instanceof ModelCompletionError ? error.failure
     : error instanceof SyntaxError ? 'invalid_provider_response'
     : error instanceof Error && ['AbortError', 'TimeoutError'].includes(error.name) ? 'timeout'

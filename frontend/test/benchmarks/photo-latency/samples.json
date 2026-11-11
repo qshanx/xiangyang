@@ -1,0 +1,19 @@
+{
+  "version": "photo-latency-v1",
+  "purpose": "public optimization set, not independent validation",
+  "samples": [
+    {
+      "id": "synthetic-three",
+      "path": "synthetic-three.png",
+      "sha256": "b0256b9e9de45caf476d72846e995ff7e2aac51e8b7ddac1788bd2ce10b4e7d1",
+      "questionCount": 3
+    },
+    {
+      "id": "grade10-weekly",
+      "source": "user-provided 高一数学周测试卷原图.jpg; excluded from repository",
+      "environmentVariable": "PHOTO_BENCH_ORIGINAL",
+      "sha256": "7e1917924b99684783a06be5278535bb1956fc9b36c5645217783aea04816704",
+      "questionCount": 9
+    }
+  ]
+}

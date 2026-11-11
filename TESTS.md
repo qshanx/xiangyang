@@ -4,6 +4,7 @@
 
 - `photo-agent-contract.spec.ts` 校验共享机器契约；`photo-page-agent.postgres.integration.spec.ts` 经实际业务服务、Runner 和隔离 PostgreSQL 检查候选、核对、收录、原图、幂等、权限、取消及过期恢复。`photo-agent-model.spec.ts` / `photo-agent-model.postgres.integration.spec.ts` 检查官方 Port、独立图像工具证明及配置失效，不借用聊天证明。
 - `frontend/test/photo-agent.browser.integration.spec.mjs` 覆盖五宽页面操作和恢复；`backend/test/photo-page-agent.browser.postgres.integration.spec.ts` 连接真实 Nest HTTP、生产前端和独立 `photo_agent_browser_test` 数据库，模型与身份使用合成夹具。它们不能证明真实模型识别和判定质量。
+- #1145 收尾增量沿同一入口验证部分收录后 draft 结果、暂存/刷新、显式结束及错题/收藏辅导保留；共享契约和服务/PG 测试覆盖可选结束意图、旧请求兼容、权限/版本、在途识别和幂等。`photo-two-entry.browser.integration.spec.mjs` 同时保护旧采集、读取失败回执及横屏滚动；实际结果与未通过项只记关联 Issue 和专项证据，不把新增测试本身视为验收通过。
 - `photo-page-agent.real.postgres.integration.spec.ts` 为可选真实官方模型验证，仅在 `PHOTO_AGENT_REAL_CONFIG_FILE`、`PHOTO_AGENT_REAL_IMAGE_FILE` 与独立数据库同时具备时运行；当前授权仅限登记十题样卷。通过 local-ci 的拍题迁移阶段执行，原始转录/判定仅保留于私有本地证据，不能据协议成功宣称数学判定全部正确；未提供配置时明确跳过。
 - 统一经 `bash scripts/local-ci.sh` 执行；拍题后端迁移入口为 `backend/scripts/test-photo-study-postgres.sh`，真实浏览器+数据库入口为 `scripts/run-core-learning-ci.sh`。实际模型样本、延迟和质量按 [Spec VC-03](docs/specs/2026-10-26-photo-page-agent.md) 单独留证，实际证据与缺口见 [验收记录](docs/acceptance/issue1109-photo-agent.md)，当前实施不代表上线验收。
 
@@ -29,7 +30,7 @@
 ## TEST-COACH-SINGLE-VOICE-ENTRY-001
 
 - 来源：[#1066 输入区纠正](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6379011293)，阿磊要求为反复重加语音按钮建立防回归。
-- 资产：`frontend/test/wrong-question-coach-entry.browser.integration.spec.mjs`。两个辅导页在手机320/390/430、电脑1024/1440检查只有一个输入框、没有独立“按住说话”或语音/录音按钮；拍题页另以双主题、横屏、真实 MediaRecorder 与 HTTP 接收器验证空格/触摸录音、回填、手动发送及取消/切阶段/离页保护。短空格仍可输入，权限和可用性失败继续降级文字。
+- 资产：`frontend/test/wrong-question-coach-entry.browser.integration.spec.mjs`。辅导页以电脑尺寸检查输入框和语音交互；拍题页以双主题、真实 MediaRecorder 与 HTTP 接收器验证录音回填和手动发送。手机专项用例按阿磊要求移除，移动端行为未验证。短空格仍可输入，权限和可用性失败继续降级文字。
 - 执行：`bash scripts/local-ci.sh` 按受影响学习组件分流。ASR 内容与业务回复受控，不代表真实供应商转写或手机真机验收。测试资产存在不代表当前版本已通过，实际结果留在 Issue。
 
 ## TEST-PHOTO-INDEPENDENT-CHOICE-001
@@ -66,6 +67,7 @@
 | TEST-ID | 目标 | 文件 | 当前证据 |
 | --- | --- | --- | --- |
 | TEST-COACH-AGENT-A0-001 | #1082 A0：实际 HTTP 工具往返、主备独立证据/原子保存、模型来源与配置绑定、普通及错题恢复拒绝 | `backend/test/fixtures/coach-agent-roundtrip.cjs`、`backend/test/coach-agent-runner.spec.ts`、`backend/test/coach-agent.postgres.integration.spec.ts` | HTTP 资产由后端 Agent 测试收集；统一 `--check coach-agent` / `--check backend`。两轮实际结果、历史失败与精确源码证据见 [A0 记录](docs/acceptance/2026-10-23-issue1082-a0-review.md)；合成证明不作真实供应商准入 |
+| TEST-COACH-GROUP-001 | #1082 v2整组原子提交、v1部分旧回执兼容、答案顺序幂等、DTO/GET协商和失败原消息恢复 | `backend/test/coach-agent-ui-contract.spec.ts`、`coach-agent-owner.spec.ts`、`coach-agent.postgres.integration.spec.ts`、`learning-unit-http-adapter.spec.ts`；`frontend/test/coach-agent-ui.spec.mjs`、`coach-agent-ui.browser.integration.spec.mjs`、`coach-agent-owner.browser.integration.spec.mjs` | 评审增量覆盖延迟GET交错、跨版本SSE/非流式恢复及两页面部分旧v1卡续答刷新，见[回归证据](docs/acceptance/issue1082-group-cards/review-regressions.md)；统一local-ci受影响部分检查；实际结果、真实模型样本和两端截图按[组合Spec](docs/specs/2026-10-28-coach-group-cards.md)记录到Issue，不以资产存在声称验收通过 |
 | TEST-COACH-AGENT-001 | #1082：真实工具协议、有界执行、能力准入与失效、UI/凭证原子保存、本人卡片提交/重放/刷新、失败续答及原题型兼容、guide地图Agent卡与分步阅读组合 | `backend/test/coach-agent-runner.spec.ts`、`coach-agent-ui-contract.spec.ts`、`coach-agent-owner.spec.ts`、`coach-agent.postgres.integration.spec.ts`、`coach-answer-binding.spec.ts`、`prototypes/ai-gateway-prototype/coach-agent.spec.mjs`、`frontend/test/coach-agent-ui.spec.mjs`、`coach-agent-ui.browser.integration.spec.mjs`、`coach-agent-owner.browser.integration.spec.mjs` | 固定版本、实际结果及历史失败见[本地记录](docs/acceptance/2026-10-23-issue1082-local-agent.md)与[A0整合记录](docs/acceptance/2026-10-23-issue1082-a0-review.md)。实际PG覆盖原始收据、同消息恢复、并发/停止/迟到写入、原题型、新旧端重放及多卡；普通Chrome覆盖五宽度双主题。04ad0dcf五组件部分CI通过；随后main地图合并新增390/1440 guide组合、阅读无命令及返回原卡/草稿回归，组合专项025104-63150已实际通过（PG页面2/2，零失败/跳过）。精确最终提交CI与审查登记Issue #1082。旧体验实例的DeepSeek样本不能替代v2供应商验收；真实图像、教学质量及线上仍待专项验证 |
 | TEST-CENTER-UX-20260922 | #780：教师与学生测试中心紧凑交互、失败重试、派发/作答/复核返回和手机布局 | [历史专项记录](docs/向阳学习产品-PRD与决策过程/工作流程/09-测试上线/2026-09-22-测试中心紧凑交互验收.md)；`backend/scripts/test-test-center-browser-e2e.sh`、`frontend/test/test-center-ui.browser.integration.spec.mjs` | 登记既有 XY-TEST-CENTER-UX-20260922 r1 记录；其中构建和两组 1/1 为 2026-09-22 版本证据，AI 为固定夹具。本轮未复跑，不代表当前版本、真实模型或生产验收。 |
 | TEST-COLLABORATION-REMINDER-001 | #12：parent/head_teacher 私密发送、student 固定回执、same-user 跨角色 own-outbox 隔离、timeline exact whitelist、head-teacher-only Access 与三端 HTTP 映射 | `collaboration-reminder-core.spec.ts`、`collaboration-reminder-http.spec.ts`、`learning-access-interface.spec.ts` | 最小定向通过；真实 migration/PG 与前端渲染未执行 |
@@ -74,6 +76,8 @@
 | TEST-PHOTO-CARD-HISTORY-001 | #1055：结构化开始/换题完整保留历史作为参考数据，末条命令绑定动作/题型/历史题干；普通追问与提交判分仍保持原生历史及当前作答绑定 | `backend/test/wrong-question-dialogue-practice.spec.ts` | 真实DeepSeek Adapter请求边界覆盖开始/换题×单选/填空、纯文本初稿的一次修复、输入不变及两项对照；旧实现四个目标失败，修复及真实模型完整页面的精确结果登记 Issue #1055；不以请求夹具断言替代模型稳定性 |
 | TEST-PHOTO-CARD-DUPLICATE-001 | #1055：选择题按完整题干与选项内容判重，通用句相同的新数学选项不误报；忽略label/排列，其他类型与缺损旧数据保守拒绝 | `backend/test/wrong-question-dialogue-practice.spec.ts` | 真实失败稿同输入红绿；新选项在分析与owner保存两层通过且重放零新增调用、六种重复/缺损对照及owner安全回退/唯一重放；精确版本与全部失败登记 Issue #1055 |
 | TEST-PHOTO-CARD-RECOVERY-001 | #1055：卡内作答在响应丢失、重试409、同步及直接暂停/恢复/刷新后保留独立聊天草稿；unclear卡清除已提交旧值，公共框新补答实际提交，已提交公共文字仍清空，双主题五宽度填写控件边界≥3:1 | `frontend/test/photo-practice-cards.browser.integration.spec.mjs`，已在固定 browser 清单 | 最终Spec复审补公共输入来源P1，真实服务丢评估响应后暂停/恢复/刷新已复现；永久暂停矩阵覆盖两种来源及本地来源持久化；#1066合并后复用共享控件/身份围栏，追加安全讨论成功快照无评估时的双来源草稿恢复，以及旧版缺来源intent的closed/unclear加载/暂停/刷新、未知来源本地/服务端重试安全讨论及显式false持久化回归。三次复审P2均有目标失败，暂停反例同时覆盖同文不同请求、旧投影缺字段与暂停GET/POST间竞态中途刷新；恢复后聊天草稿P1旧行为4项失败，最终同例修复9/9通过；版本及最终部分CI见[恢复证据](docs/acceptance/issue1055/conflict-recovery.md)与 Issue #1055 |
+
+错题本与拍题页面细组使用对应单测子集及既有受影响桌面浏览器集；共享路径仍选择学习父组。拍题 PostgreSQL 专项成功后跳过学习阶段重复加载的未变测试文件（原有真实模型跳过条件不变），教材专用测试库按选择准备；选择器与失败回退见 `scripts/test/local-ci-modules.spec.mjs`、`scripts/test/local-ci-backend-selection.spec.mjs`；单文件浏览器诊断到组内复用见 `scripts/test/local-ci-stage-cache.spec.mjs`。
 
 ## CI 调度隔离回归
 
@@ -100,7 +104,7 @@
 
 ### TEST-CI-MOBILE-REFRESH-001
 
-- 来源：[#1066 原生离页确认复现](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6158809640)；资产：`frontend/test/mobile-release.browser.integration.spec.mjs` 的手机多图收录/刷新原用例。
+- 来源：[#1066 原生离页确认复现](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6158809640)；原手机多图收录/刷新用例已按阿磊要求移除；对应手机路径目前没有自动化验证。
 - 规则：明确刷新须处理原生beforeunload，并以新导航后的新GET验证完成批次；不能误用收录follow-up响应或悬置promise。只有该刷新期间的beforeunload可确认，其他dialog/处理失败仍断言失败；原图片、两题身份、唯一收录/核对、刷新恢复与布局断言不变。
 - 实际红绿：仅观察CDP即原例红、beforeunload后无导航；合成首次completed GET延迟1秒同样红。仅改驱动后同延迟输入1/1通过，去除临时注入后原完整文件连续两轮6/6、0skip/cancel、exit0（14666/10126ms）；8秒等待/60秒用例未增。属于真实浏览器+合成HTTP集成，不是生产代码修复；新固定提交统一CI另验。
 
@@ -137,7 +141,7 @@
 - #1101 合成样本的手机/电脑补正与完成截图、HTTP/PG 回读及源码指纹：[固定证据](docs/acceptance/photo-two-entry/results/issue1101-20261024/manifest.json)。实际运行结果与发布版本继续记在 Issue，不代表线上人工验收。
 
 - 真实持久化资产：`backend/test/wrongbook-organizer.browser.postgres.integration.spec.ts`，由 `backend-student-learning` 门禁在临时 loopback PostgreSQL 上发现，须显式设置 `WRONGBOOK_ORGANIZER_BROWSER=1` 激活Chrome/Vite路径；无浏览器的常规后端检查不隐式启动。使用合成学生、真实 Vue/Chrome→JWT/Nest/Prisma，覆盖单题收录自动返回、1440/390px列表加入已有本/新建本、刷新后的归属和学科回读、原题学习字段不变；仅AI供应商确定化，不操作真人账号或生产。结果以对应提交原始回执为准，不是人工验收。
-- 同一来源及Element Plus组件合同。资产：`frontend/test/wrongbook-subject-archive.browser.integration.spec.mjs`。2026-10-24 按确认的列表归本流程增量覆盖手机/电脑下拉“整理错题”入口及键盘、原工具栏切换/恢复、列表直接选题、已有/新建本加入、失败重试、取消不写入、刷新和原题字段保护；合成身份的双主题五宽及44px/不溢出检查，不修改真实账号主题。收录成功改为直接返回错题本，不再要求独立归档页；未知学科保留未分类。
+- 同一来源及Element Plus组件合同。资产：`frontend/test/wrongbook-subject-archive.browser.integration.spec.mjs`。2026-10-24 按确认的列表归本流程增量覆盖电脑下拉“整理错题”入口及键盘、原工具栏切换/恢复、列表直接选题、已有/新建本加入、失败重试、取消不写入、刷新和原题字段保护；合成身份的双主题电脑尺寸及44px/不溢出检查，不修改真实账号主题。收录成功改为直接返回错题本，不再要求独立归档页；未知学科保留未分类。
 - 层级/状态：真实页面浏览器+受控HTTP，最终本轮执行结果见 #1066；新用例存在不代表已通过。同文件覆盖从单题裁框确认到收录返回、成功响应丢失后的权威回读和恢复已收录草稿不自动启动学习。历史归档组件原native缺el-select红绿及13528ms的2/2结果仅对应旧流程，不作为列表新路径证明；旧独立手工直进教练样例不作为当前收录路径证明。既有题卡详情归本用例仍保留；真实后端与Computer Use验收单列，不以受控HTTP替代。
 
 ## #28 PeriodicLearningSummary 自动化
@@ -545,3 +549,12 @@ P3 功能闭环及微测、订正、变式题三条原子证据链已通过。�
 #877 无语音分类沿用网关`transcription.spec.mjs`、后端`http-voice-transcription.adapter.spec.ts`/`student-voice-input.service.spec.ts`及Controller公开multipart HTTP回归和既有AI教练/错题辅导浏览器入口：覆盖严格错误映射与序列化、原关闭/权限/配额/取消保护，以及三种宿主五宽的无语音草稿保留、重录和仅手动发送。`core-learning-runner.spec.mjs`验证端口被占用、旧就绪日志及自身独立端口正例，禁止借用外部应用。受控HTTP响应与真实提供商诊断分别记在Issue #877，不以夹具识别替代实际麦克风验收。
 
 #1117：`backend/test/textbook-grade8-wholebook.spec.ts` 覆盖子问正文回指/图片alt/行首与首个inline编号、图号不冒充子问及p136探究/定理边界，旧实现两个目标断言失败，修复后2/2通过。`scripts/test/local-ci-modules.spec.mjs` 登记两个本地教材工具为backend-textbook并拒绝未登记邻近脚本，14/14通过。固定八上本地批次另保存真实475题JSON逐项读回、188源页指纹、33节点/五宽文件浏览器、同输入复用和错源/改写拒绝；这些是本地内容环境验证，不是生产、数据库或人工核准，也不替代创建PR时的正式部分CI。
+
+
+#1109 图片兼容和单题Agent：`photo-regions.spec.ts`保护横竖9000px模型副本与原坐标，`photo-model-image.spec.ts`覆盖EXIF、透明、损坏、取消及图形关系工具解码，`photo-study-official-routing.spec.ts`覆盖已核验模型直接Runner与失败不回退，`photo-source-first.postgres.integration.spec.ts`在真实owner最终事务前撤销证明，核对无题面发布和无参考入队。经 `local-ci.sh --check backend-student-learning` 定向诊断，结果与未覆盖项登记于 `docs/acceptance/issue1109-photo-agent/image-recovery-20261029.md`；受控Port不代表真实图片质量或线上验收。
+
+- 配置 CI 细组：已登记的审核、教材工具和隔离环境变更分别运行对应测试；未知、跨组或共享入口变更仍运行完整配置组。细组证明与实际变更绑定，教材组另跑隔离 PostgreSQL。
+
+- 仓库安全入口：`scripts/test/local-ci-repository-safety.spec.mjs` 在隔离仓库核验跟踪文件大小阈值、敏感配置与私钥拦截，并检查特殊文件名、删除文件及符号链接；不读取真实敏感文件。
+
+- CI 证明与取消清理：配置覆盖测试验证共享成功证明恢复与脏工作区拒绝；CI 入口夹具验证恢复不重复跑测试及撤销证明不恢复；进程组夹具验证终止时为自有临时 PostgreSQL 清理留出宽限。强制终止和主机故障后的残留不在本测试保证内。

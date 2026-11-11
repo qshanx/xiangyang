@@ -11,10 +11,7 @@
   "standaloneBrowser": [
     "coach-agent-owner.browser.integration.spec.mjs",
     "ai-coach-presentation.browser.integration.spec.mjs",
-    "photo-camera-live.browser.integration.spec.mjs",
-    "photo-study-camera.browser.integration.spec.mjs",
     "photo-study-entry.browser.integration.spec.mjs",
-    "photo-study-manual-loop.browser.integration.spec.mjs",
     "photo-study-manual.browser.integration.spec.mjs",
     "wrong-question-cards.browser.integration.spec.mjs",
     "wrong-question-latency.browser.integration.spec.mjs",
@@ -31,7 +28,7 @@
         "wrong-book-compact-layout.spec.mjs"
       ],
       "browser": [
-        "mobile-release.browser.integration.spec.mjs",
+        "desktop-wrongbook.browser.integration.spec.mjs",
         "photo-two-entry.browser.integration.spec.mjs",
         "wrongbook-capture-entry.browser.integration.spec.mjs",
         "wrongbook-notebooks.browser.integration.spec.mjs",
@@ -49,19 +46,23 @@
         "frontend/src/components/photo-study/PhotoWholePageReview.vue",
         "frontend/src/components/photo-study/PhotoCamera.vue",
         "frontend/src/components/photo-study/PhotoCameraCrop.vue",
+        "frontend/src/components/photo-study/PhotoSingleCrop.vue",
         "frontend/src/components/photo-study/PhotoCollectionArchive.vue",
         "frontend/src/components/photo-study/PhotoRegionPicker.vue",
         "frontend/src/composables/usePhotoCamera.ts",
         "frontend/src/modules/photo-camera-crop.ts",
         "frontend/src/modules/photo-study-image.ts",
+        "frontend/src/modules/photo-study-display.ts",
         "frontend/src/modules/photo-study-navigation.ts",
-        "frontend/src/modules/photo-study-save.ts"
+        "frontend/src/modules/photo-study-save.ts",
+        "frontend/src/components/photo-study/PhotoDesktopRecord.vue"
       ],
       "tests": [
-        "photo-camera-crop.spec.mjs"
+        "photo-camera-crop.spec.mjs",
+        "photo-study-state.spec.mjs"
       ],
       "browser": [
-        "mobile-release.browser.integration.spec.mjs",
+        "desktop-wrongbook.browser.integration.spec.mjs",
         "desktop-photo-study.browser.integration.spec.mjs",
         "photo-image-optimization.browser.integration.spec.mjs",
         "photo-agent.browser.integration.spec.mjs",
@@ -73,7 +74,8 @@
         "photo-source-first.browser.integration.spec.mjs",
         "photo-two-entry.browser.integration.spec.mjs",
         "wrongbook-capture-entry.browser.integration.spec.mjs",
-        "wrongbook-subject-archive.browser.integration.spec.mjs"
+        "wrongbook-subject-archive.browser.integration.spec.mjs",
+        "photo-study-stream.browser.integration.spec.mjs"
       ]
     },
     "frontend-wrong-coach": {

@@ -6,7 +6,7 @@
 
 ```text
 本地验证 -> Pull Request -> main
--> production 人工审批 -> 国内业务服务（先备份数据库）
+-> production 人工审批 -> 国内业务服务（数据库备份独立管理）
 ```
 
 国内服务器保留网页、业务 API、数据库、教材和学生数据；当前 AI 模型经已配置的外部中转访问，生产发布不部署或探测国外网关。
@@ -70,7 +70,7 @@ release_sha="$(git rev-parse HEAD)"
 bash scripts/local-release.sh domestic-frontend "$release_sha" --prepare
 # 默认直接发布前端：本机构建并通过 SSH 直传服务器。
 bash scripts/local-release.sh domestic-frontend "$release_sha"
-# 全量业务发布使用 domestic，仍包含原有数据库备份及迁移：
+# 全量业务发布使用 domestic，数据库备份独立管理，仍执行迁移：
 # bash scripts/local-release.sh domestic "$release_sha"
 # 可选：仍要经 GitHub 附件和 production 审批时显式指定：
 # bash scripts/local-release.sh domestic-frontend "$release_sha" --via-github
@@ -82,9 +82,11 @@ bash scripts/local-release.sh domestic-frontend "$release_sha"
 
 上传包仅含目标组件的 `dist`，清单绑定仓库、SHA、Git tree、目标、构建开关、Node 版本、签发人、有效期和逐文件 SHA256，并携带服务器可独立验签的同版本 CI 成功证明。本机在发送前查询最新 local-ci 状态；服务器校验的是签名快照，不自行请求 GitHub API。包有效期不超过 7 天且不超过 CI 证明到期时间，传输上限 128 MiB、接收时限 5 分钟，解压 JSON 上限 256 MiB（当前前端公开资源约 66 MiB，需计入视频等静态文件）；文件路径限定在 backend/frontend 的 dist 内，禁止链接、隐藏文件、原生 `.node`、密钥/数据库扩展名和路径逃逸。Mac 的 node_modules、Prisma 二进制及开发配置不会上传。完整包摘要通过受限 SSH 参数锁定；包被替换、缺失、签名/CI 证明过期或参数不匹配均失败，不能退回服务器编译。
 
-仅 `--via-github` 模式：工作流在等待 production 审批后再次校验最新 `local-ci` 状态，然后从 `build-<SHA>` 下载精确附件，经原有受限 SSH 以 stdin 传给 `xiangyang-release <domestic|domestic-frontend> <SHA> --artifact <SHA256>`。服务器仍要求当前 origin/main，先校验传输摘要，再校验清单签名并写入空的 dist。完整发布沿用 `/data/xiangyang-releases/<SHA>`，保持 OCR/Pi 的路径和镜像身份契约；重复同 SHA 时只先清理该源码发布副本的 backend/frontend dist，不清理正在运行的应用目录。后端仍安装 Linux 依赖、生成 Prisma、备份及迁移数据库；前端不安装依赖或编译，后端跳过 TypeScript 编译。旧的不带产物参数的发布方式继续可用。
+仅 `--via-github` 模式：工作流在等待 production 审批后再次校验最新 `local-ci` 状态，然后从 `build-<SHA>` 下载精确附件，经原有受限 SSH 以 stdin 传给 `xiangyang-release <domestic|domestic-frontend> <SHA> --artifact <SHA256>`。服务器仍要求当前 origin/main，先校验传输摘要，再校验清单签名并写入空的 dist。完整发布沿用 `/data/xiangyang-releases/<SHA>`，保持 OCR/Pi 的路径和镜像身份契约；重复同 SHA 时只先清理该源码发布副本的 backend/frontend dist，不清理正在运行的应用目录。后端准备 Linux 依赖、生成 Prisma 并执行数据库迁移；数据库备份独立管理，不在每次发布时生成；前端不安装依赖或编译，后端跳过 TypeScript 编译。旧的不带产物参数的发布方式继续可用。
 
-首次启用须将经审查版本的 `deploy/server-bootstrap/domestic-release.sh` 安装到服务器 `/usr/local/sbin/xiangyang-release`（root:root，0750），保留原有 `domestic *` / `domestic-frontend *` sudoers 范围，不授予通用 shell。安装前备份原程序；安装后只读执行 `sudo -n /usr/local/sbin/xiangyang-release domestic artifact-protocol`，应返回 `xiangyang-artifact-v1`。旧入口不能证明支持协议时，工作流停止，不能以“发布成功”掩盖重复编译。服务器升级和首次实际发布须已有授权。当前本机受限 SSH 登录已确认成功；只读协议探测返回旧版“非法 Git SHA”，说明固定入口尚未升级。管理员认证现已拒绝，阿磊确认服务器暂时连不上；恢复有效管理员通道后再升级，不借用受限发布入口扩大权限。
+首次启用须将经审查版本的 `deploy/server-bootstrap/domestic-release.sh` 安装到服务器 `/usr/local/sbin/xiangyang-release`（root:root，0750），保留原有 `domestic *` / `domestic-frontend *` sudoers 范围，不授予通用 shell。安装前备份原程序；安装后只读执行 `sudo -n /usr/local/sbin/xiangyang-release domestic artifact-protocol`，应返回 `xiangyang-artifact-v1`。旧入口不能证明支持协议时，工作流停止，不能以“发布成功”掩盖重复编译。服务器升级和首次实际发布须已有授权。2026-11-07 固定入口已升级并经受限账号验证协议；精确版本 `49f5787b53fb8c260fa63ea817dfd082af8889cf` 已完成一次本机构建产物直传发布，日志和边界见 Issue #1083。
+
+本地和服务器发布日志分别输出主要阶段耗时；完整发布的 Linux 依赖首次按锁文件安装并保存服务器缓存；锁文件、运行环境或配置变化、缓存校验失败时重新安装。缓存只保存服务器生成的 Linux 依赖，Prisma 每次重新生成；裁剪跳过在线审计，切换准备在同文件系统内移动依赖目录，否则复制。日志单独记录切换前启动、文件准备、应用重启和健康检查耗时。发布不再生成数据库备份；数据库迁移、业务与健康检查和应用回滚仍执行。
 
 服务器接收文件为 root 专有临时文件，任务退出时删除；失败沿用原有应用恢复点，不自动恢复数据库。停用产物后可继续使用不带产物参数的 SHA 构建方式（仍要求当前 main；业务回退须先形成新的 main 回退提交），或恢复原固定程序并停用产物参数。GitHub 附件和本机 `.runtime/local-release` 不自动清理，按实际发布留存需要手动清理；过期包应重新构建签发。生产速度、迁移与真实业务路径仍需首次线上发布验收。
 
@@ -130,7 +132,7 @@ Environment Variables（无敏感值）：
 
 发布人员在本地完成检查后，从 `main` 手工运行“国内中转生产发布”并输入唯一的 40 位 commit SHA。工作流验证该 SHA 属于 `main` 后按其发布；不会使用服务器上的未提交文件。教材 RAG 真实验收如需执行，应作为单独操作并使用生产实际存在的教材/知识库范围。
 
-国内发布前自动生成 PostgreSQL custom dump 和应用文件备份。数据库备份位于 `/data/xiangyang-backups/<UTC时间>-pre-<SHA>/database.dump`，同目录包含 `database.dump.manifest.json`，记录大小和 SHA256。发布脚本在执行 Prisma 迁移前，会要求备份成功、备份大于 1 KiB，并通过与数据库同版本的 `pg_restore --list` 归档结构检查。
+数据库备份由管理员独立安排，日常发布不再生成数据库 dump；发布仍保留应用文件回滚副本。同盘时在切换时移动旧应用目录，跨盘时回退为复制。需要新备份才能执行的一次性 RAG 切换、测试账号清理和教材导入仍会在缺失备份时停止，不会跳过各自检查。数据库迁移不会自动生成恢复点。
 
 若 Prisma 报出未完成的“学生上传错题”迁移，发布会输出该迁移记录及相关表、索引、外键的只读状态。只有同时满足“失败日志为已知的 PostgreSQL `42P07` 索引名截断冲突”且“该迁移的目标对象均不存在”时，发布脚本才将该失败记录标为 rolled back 并重新执行迁移；其他任意失败保持失败、不会切换应用文件，也不会自动 resolve。
 
@@ -154,7 +156,7 @@ pg_restore --list "$backup_dir/database.dump" >/dev/null
 
 | 数据 | 发布前自动备份 | 说明 |
 | --- | --- | --- |
-| PostgreSQL 数据 | 是 | custom dump + manifest + 归档结构检查 |
+| PostgreSQL 数据 | 否 | 由管理员独立安排与验证，发布不生成恢复点 |
 | 前后端应用产物 | 是 | 用于发布失败时快速回滚 |
 | `backend/uploads` 教材与学生附件 | **否** | 不会在发布中删除或覆盖，但目前缺少异机/对象存储备份 |
 | 服务器 `.env` | **否** | 发布复用原文件；需单独加密备份 |

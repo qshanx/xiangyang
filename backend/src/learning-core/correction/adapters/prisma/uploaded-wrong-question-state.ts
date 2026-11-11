@@ -52,7 +52,10 @@ export function createPrismaPhotoCollectionOwner(_prisma: PrismaClient): PhotoCo
       orderBy: { id: 'asc' },
     })
     const duplicate = rows.find(row => photoStoredQuestionIdentity(row) === identity)
-    return duplicate ? { id: duplicate.id } : null
+    if (duplicate) return { id: duplicate.id }
+    const saved = await tx.photoSavedQuestion.findMany({ where: { userId: input.userId }, select: { candidateId: true, candidate: { select: { card: true } } } })
+    const matching = saved.find(row => photoQuestionIdentity(row.candidate.card) === identity)
+    return matching ? { savedCandidateId: matching.candidateId } : null
   }, async create(input, transaction) {
     const tx = transaction as Prisma.TransactionClient
     if (input.notebookId !== null) {

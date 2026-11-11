@@ -989,3 +989,21 @@ for (const mode of ['verify', 'default']) test(`concurrent ${mode} identity fail
     await Promise.all([a.done, b?.done])
   }
 })
+
+test('a lost worktree stamp recovers the same shared proof without rerunning checks', t => {
+  const f = fixture(t, ['frontend-photo-study'])
+  const first = f.gate(); f.assertPass(first)
+  const count = f.events().length
+  for (const name of ['coverage.json', 'scope', 'success']) rmSync(join(f.root, '.runtime/local-ci', name))
+  const recovered = f.gate(); f.assertPass(recovered)
+  assert.match(recovered.stdout, /恢复当前提交的 CI 通过记录/)
+  assert.equal(f.events().length, count, 'restoring a proof must not rerun test stages')
+  f.assertPass(f.gate('--verify'))
+  const revoked = f.run(process.execPath, ['scripts/local-ci-proof.mjs', 'revoke'], { LOCAL_CI_SCOPE:'partial', LOCAL_CI_COMPONENTS:'frontend-photo-study' })
+  assert.equal(revoked.status, 0, revoked.stderr)
+  assert.notEqual(f.gate('--restore-proof').status, 0, 'a revoked proof must not be restored')
+  assert.equal(f.success(), true, 'a failed restore must not erase an existing stamp')
+  rmSync(join(f.root, '.runtime/local-ci/success'), { force:true })
+  assert.notEqual(f.gate('--restore-proof').status, 0, 'a revoked proof must remain unavailable')
+  assert.equal(f.success(), false)
+})

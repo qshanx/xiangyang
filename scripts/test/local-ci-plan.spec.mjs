@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { classify, isCritical, isReadAloudVersionOnly, isDiagramPromptOnly, photoIntegrationComponent, reviewedVocabulary650Partial, textbookIngestionPartial } from '../local-ci-plan.mjs'
+import { classify, isCritical, isReadAloudVersionOnly, isDiagramPromptOnly, photoIntegrationComponent, reviewedVocabulary650Partial, textbookIngestionPartial, isReleaseFlow, focusedBrowserChanges, isReleaseTimingOnly, isReviewedBackupOptimization, previewEnvironmentOnly, focusedConfigGroup, postgresSignalCleanupOnly } from '../local-ci-plan.mjs'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -19,6 +19,10 @@ test('only the registered textbook tab visual evidence is documentation', () => 
   assert.equal(classify(['docs/acceptance/issue984-grade9-content-tabs/visuals/run.mjs']), 'full')
 })
 
+test('repository safety entry and regression stay in config CI', () => {
+  assert.equal(classify(['scripts/repository-safety-check.sh', 'scripts/test/local-ci-repository-safety.spec.mjs']), 'config')
+})
+
 test('core learning runner and its regression tests belong to config CI', () => {
   assert.equal(classify(['scripts/run-core-learning-tests.mjs', 'scripts/run-core-learning-ci.sh', 'scripts/test/core-learning-runner.spec.mjs']), 'config')
 })
@@ -29,6 +33,27 @@ test('Agent synthetic visual evidence is limited to the reviewed screenshot path
   }
   assert.equal(classify(['docs/acceptance/issue1082-local-agent/unreviewed.png']), 'full')
   assert.equal(classify(['docs/acceptance/issue1082-local-agent/run.mjs']), 'full')
+})
+
+test('group card receipts and screenshots have exact evidence scope without weakening runtime gates', () => {
+  const prefix = 'docs/acceptance/issue1082-group-cards/'
+  const files = ['screenshots.json', 'raw/first-run-backend-compile-failure.txt', 'raw/first-run-browser.json',
+    'raw/first-run-formula-capture-failures.tap', 'raw/first-run-owner-browser.tap', 'raw/first-run-selected-browser.tap', 'raw/first-run-summary.txt']
+  for (const surface of ['ordinary', 'wrong']) for (const theme of ['garden', 'smart-blue']) for (const width of [320, 390, 430, 1024, 1440]) files.push(`images/agent-group-${surface}-${theme}-${width}.png`)
+  for (const name of ['ordinary', 'wrong', 'map-390', 'map-1440']) files.push(`images/agent-real-owner-${name}.png`)
+  const evidence = files.map(file => prefix + file)
+  assert.equal(classify(evidence), 'docs')
+  assert.equal(classify([...evidence, 'scripts/local-ci-plan.mjs']), 'config')
+  assert.equal(classify([...evidence, 'backend/src/learning-core/public/v1/coach-agent-ui.ts']), 'partial')
+  for (const file of ['run.mjs', 'screenshots.mjs', 'raw/unregistered.tap', 'raw/first-run-browser.yaml', 'images/agent-group-ordinary-garden-999.png', 'images/agent-real-owner-map-430.png']) assert.equal(classify([prefix + file]), 'full')
+})
+
+test('coach diagram and photo split evidence is limited to the reviewed files', () => {
+  const prefix = 'docs/acceptance/2026-10-30-coach-diagram-photo-split/'
+  const files = ['coach-agent-backend.tap', 'diagram-natural-real-model.json', 'diagram-real-model.json', 'diagram-render.png', 'old-record-browser-postgres.tap', 'old-record-identity.browser.tap', 'photo-real-redacted.json', 'diagram-with-feedback.json', 'photo-283-redacted.json', 'shared-before.tap', 'shared-after.tap', 'geometry-compat.tap', 'geometry-legacy.browser.tap', 'photo-283-question-comparison.json', ...[320, 390, 430, 1024, 1440].map(width => `wrongbook-split-garden-${width}.png`), ...[390, 1440].map(width => `wrongbook-split-smart-blue-${width}.png`)].map(name => prefix + name)
+  assert.equal(classify(files), 'docs')
+  assert.equal(classify([...files, 'backend/src/student/photo-study/photo-agent-tools.ts']), 'backend-student-learning')
+  for (const name of ['run.mjs', 'unreviewed.json', 'extra.png', 'extra.tap']) assert.equal(classify([prefix + name]), 'full')
 })
 
 test('whole-page Agent visual evidence is restricted to registered synthetic viewports and themes', () => {
@@ -659,6 +684,15 @@ test('composer spacing screenshots are fixed evidence and do not narrow runtime 
   for (const path of [prefix + 'other.png', prefix + 'nested/desktop.png', prefix + 'desktop.mjs']) assert.equal(classify([path]), 'full', path)
 })
 
+test('box plot evidence is bounded and retains runtime component checks', () => {
+  const prefix = 'docs/acceptance/issue1082-box-plot/'
+  const evidence = ['ordinary.png', 'wrong.png', 'reading-top.png', 'reading-bottom.png', 'boundaries.tap', 'owner-backend.tap', 'owner-browser.tap', 'legacy-service.tap', 'reading.tap', 'existing-diagrams.tap', 'legacy-replay.txt'].map(name => prefix + name)
+  assert.equal(classify(evidence), 'docs')
+  assert.equal(classify([...evidence, 'scripts/local-ci-plan.mjs']), 'config')
+  assert.equal(classify([...evidence, 'frontend/src/components/student/CoachAgentCard.vue']), 'frontend')
+  assert.equal(classify([prefix + 'unknown.png']), 'full')
+})
+
 test('photo compact composer screenshots are fixed evidence and preserve runtime gates', () => {
   const prefix = 'docs/verification/photo-composer-compact/'
   const evidence = [prefix + 'desktop.png', prefix + 'mobile.png']
@@ -674,4 +708,97 @@ test('grade-eight raw evidence has exact docs scope without admitting neighbouri
   assert.equal(classify(files), 'docs')
   assert.equal(classify([...files, 'backend/src/knowledge-admin/structured-textbook-package-v3.ts']), 'backend-textbook')
   assert.equal(classify([...files, root + 'unregistered.json']), 'full')
+})
+
+ test('single photo capture evidence has exact docs scope and preserves runtime gates', () => {
+  const prefix = 'docs/acceptance/issue1109-photo-agent/single-fast-path-20261029/'
+  const evidence = ['320-crop.png', '1440-review.png', 'final-boundaries.log', 'source-sha256.json'].map(name => prefix + name)
+  assert.equal(classify(evidence), 'docs')
+  assert.equal(classify([...evidence, 'frontend/src/views/student/PhotoStudy.vue']), 'frontend-photo-study')
+  assert.equal(classify([...evidence, 'scripts/local-ci-plan.mjs']), 'config')
+  for (const file of ['unknown.log', '1441-crop.png', 'runner.mjs']) assert.equal(classify([prefix + file]), 'full')
+ })
+
+
+test('release flow fast gate applies only to the closed release file set', () => {
+  assert.equal(isReleaseFlow(['scripts/verified-pr.sh', 'scripts/local-ci.sh', 'AGENTS.md']), true)
+  assert.equal(isReleaseFlow(['scripts/verified-pr.sh', 'backend/src/student/student.service.ts']), false)
+  assert.equal(isReleaseFlow(['scripts/verified-pr.sh', 'scripts/local-ci-config.sh']), false)
+  assert.equal(isReleaseFlow(['docs/local-ci.md']), false)
+})
+
+test('only registered existing desktop browser-only diffs use single-file CI', () => {
+  const file = 'frontend/test/photo-study-stream.browser.integration.spec.mjs'
+  const allowed = new Set(['test/photo-study-stream.browser.integration.spec.mjs'])
+  const exists = () => true
+  assert.deepEqual(focusedBrowserChanges([file, 'PROJECT_STATUS.md'], allowed, exists), [file])
+  for (const extra of ['frontend/src/App.vue', 'backend/src/main.ts', 'scripts/local-ci.sh', 'frontend/test/new-helper.mjs']) {
+    assert.deepEqual(focusedBrowserChanges([file, extra], allowed, exists), [], extra)
+  }
+  assert.deepEqual(focusedBrowserChanges([file], new Set(), exists), [])
+  assert.deepEqual(focusedBrowserChanges([file], allowed, () => false), [])
+  assert.deepEqual(focusedBrowserChanges(['frontend/test/mobile-release.browser.integration.spec.mjs'], new Set(['test/mobile-release.browser.integration.spec.mjs']), exists), [])
+})
+
+test('release timing scope permits only the audited timing and npm cache changes', () => {
+  const before = 'start\n  npm ci\nfinish\n'
+  const header = `phase_started=$SECONDS\nphase_mark() { printf '发布耗时 服务器/%s: %ss\\n' "$1" "$((SECONDS - phase_started))"; phase_started=$SECONDS; }\n\n`
+  const labels = ['归档及产物校验', '网关和 OCR 准备', '依赖安装及客户端生成', '应用文件备份', '数据库准备及备份', '数据库处理和配套服务（包含数据库备份）', '启动验收和应用切换', '最终验收']
+  const marks = labels.map(name => `${name === '数据库准备及备份' ? '  ' : ''}phase_mark "${name}"\n`).join('')
+  const after = header + marks + before.replace('npm ci\n', 'npm ci --prefer-offline --no-audit --no-fund\n')
+  assert.equal(isReleaseTimingOnly(before, after), true)
+  assert.equal(isReleaseTimingOnly(before, after + 'rm -rf /important\n'), false)
+  assert.equal(isReleaseTimingOnly(before, after.replace('--no-fund', '--ignore-scripts')), false)
+  assert.equal(isReleaseTimingOnly(before, after + marks), false)
+  assert.equal(isReleaseFlow(['scripts/local-ci.sh', 'deploy/scripts/deploy-domestic.sh'], false), false)
+  assert.equal(isReleaseFlow(['scripts/local-ci.sh', 'deploy/scripts/deploy-domestic.sh'], true), true)
+})
+
+
+test('reviewed backup optimization accepts only its exact before and after content', async () => {
+  const { createHash } = await import('node:crypto')
+  const hash = value => createHash('sha256').update(value).digest('hex')
+  const pair = { 'deploy/example.sh': [hash('old'), hash('new')] }
+  assert.equal(isReviewedBackupOptimization('deploy/example.sh', 'old', 'new', pair), true)
+  assert.equal(isReviewedBackupOptimization('deploy/example.sh', 'old!', 'new', pair), false)
+  assert.equal(isReviewedBackupOptimization('deploy/example.sh', 'old', 'new!', pair), false)
+  assert.equal(isReviewedBackupOptimization('deploy/other.sh', 'old', 'new', pair), false)
+})
+
+test('only preview environment cleanup narrows the shared browser launcher', () => {
+  const before = '(cd frontend && exec node node_modules/vite/bin/vite.js preview --port "$port")\nother backend runner\n'
+  const after = before.replace('(cd frontend && exec node', '(cd frontend && unset LOCAL_CI_TEST_FILES LOCAL_CI_BUSINESS_MODULE LOCAL_CI_MODULE_COMPONENTS LOCAL_CI_REUSE_BROWSER_FILE LOCAL_CI_DESKTOP_ONLY LOCAL_CI_DIAGNOSTIC_FILE_REUSE && exec node')
+  assert.equal(previewEnvironmentOnly(before, after), true)
+  assert.equal(previewEnvironmentOnly(before, after + 'changed backend\n'), false)
+  assert.equal(previewEnvironmentOnly(before, before), false)
+})
+
+test('configuration groups only narrow exact related existing files', () => {
+  const exists = () => true
+  assert.equal(focusedConfigGroup(['scripts/pr-agent-review.mjs', 'scripts/test/pr-review-hook.spec.mjs'], exists), 'review')
+  assert.equal(focusedConfigGroup(['scripts/textbook-upload.mjs'], exists), 'textbook')
+  assert.equal(focusedConfigGroup(['scripts/local-staging-provenance.mjs'], exists), 'staging')
+  assert.equal(focusedConfigGroup(['scripts/pr-agent-review.mjs', 'scripts/textbook-upload.mjs'], exists), null)
+  assert.equal(focusedConfigGroup(['scripts/pr-agent-review.mjs', 'scripts/local-ci.sh'], exists), null)
+  assert.equal(focusedConfigGroup(['scripts/pr-agent-review.mjs'], () => false), null)
+})
+
+test("test-center postgres runner selects backend instead of unknown scope", () => {
+  assert.equal(classify(["backend/scripts/test-test-center-postgres.sh"]), "backend")
+})
+
+test('only the exact PostgreSQL cancellation cleanup addition narrows runner scope', () => {
+  const before = "trap cleanup EXIT\nrun-test\n"
+  const after = before.replace('trap cleanup EXIT\n', "trap cleanup EXIT\n# CI cancellation must enter EXIT cleanup before the supervisor escalates.\ntrap 'exit 143' TERM\ntrap 'exit 130' INT\n")
+  assert.equal(postgresSignalCleanupOnly(before, after), true)
+  assert.equal(postgresSignalCleanupOnly(before, after + 'changed test\n'), false)
+  assert.equal(postgresSignalCleanupOnly(before, before), false)
+  assert.equal(postgresSignalCleanupOnly(before + before, after + after), false)
+})
+
+test('app-only release swaps unchanged locks without repeating migration work', () => {
+  const source = readFileSync('deploy/scripts/deploy-domestic.sh', 'utf8')
+  assert.match(source, /app_swap_only=1/)
+  assert.match(source, /跳过本次数据库迁移、种子和配套入库/)
+  assert.match(source, /跳过切换前重复启动/)
 })

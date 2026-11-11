@@ -261,6 +261,27 @@ test('HTTP Chat Adapter fails an idle Gateway stream instead of leaving the tuto
   assert.equal(result, 'timed_out')
 })
 
+test('HTTP Chat Adapter keeps waiting for the first answer while the connection stays alive', async () => {
+  const encoder = new TextEncoder()
+  const adapter = new HttpChatCompletionAdapter({
+    baseUrl: 'https://gateway.example.com',
+    accessSecret: 'gateway-access-secret',
+    timeoutMs: 30,
+  }, async () => new Response(new ReadableStream<Uint8Array>({
+    async start(controller) {
+      controller.enqueue(encoder.encode(': thinking\n\n'))
+      await new Promise(resolve => setTimeout(resolve, 20))
+      controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"第二题。"},"finish_reason":"stop"}]}\n\n'))
+      controller.enqueue(encoder.encode('data: [DONE]\n\n'))
+      controller.close()
+    },
+  }), { status: 200, headers: { 'content-type': 'text/event-stream' } }))
+
+  const deltas: string[] = []
+  for await (const event of adapter.stream(request)) deltas.push(event.content)
+  assert.deepEqual(deltas, ['第二题。'])
+})
+
 test('HTTP Chat Adapter rejects heartbeat-only Gateway streams before the tutor appears to answer', async () => {
   const encoder = new TextEncoder()
   const adapter = new HttpChatCompletionAdapter({
@@ -291,7 +312,7 @@ test('HTTP Chat Adapter rejects heartbeat-only Gateway streams before the tutor 
         return 'timed_out'
       }
     })(),
-    new Promise<'still_pending'>(resolve => setTimeout(() => resolve('still_pending'), 15)),
+    new Promise<'still_pending'>(resolve => setTimeout(() => resolve('still_pending'), 50)),
   ])
 
   assert.equal(result, 'timed_out')

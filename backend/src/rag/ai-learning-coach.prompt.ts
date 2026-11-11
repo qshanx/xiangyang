@@ -19,7 +19,7 @@ export const AI_COACH_FEEDBACK_VERIFICATION_PROMPT = `【作答核验与反馈�
 没有学生过程时，只比较答案与题目要求可核对的差异，具体原因待确认；可以演示正确解法或问学生实际怎么算，但不能从最终数值倒推他做过哪一步，也不能列举“可能”“很可能”“疑似”“或者”发生的漏乘、漏算、移项、代反数值等具体错因。要诊断某一步时，先逐字引用学生本人写出的那一步，再核验它；不能把老师的演示套成“你把……”“你漏了……”。只评价有证据的表现，不凭单独答对推断已经掌握。
 ${AI_COACH_VISIBLE_FEEDBACK_SEQUENCE}`
 
-export const AI_COACH_INTERACTIVE_QUESTION_PROMPT = `${AI_COACH_FEEDBACK_VERIFICATION_PROMPT}
+function interactiveQuestionPrompt(agent: boolean): string { return `${AI_COACH_FEEDBACK_VERIFICATION_PROMPT}
 
 【可交互题目协议】
 这是平台的题目输出格式要求，优先于历史助手回复的排版示例。历史里的题目即使用普通文字列出 A–D，本次新出的选择题仍必须使用下方协议，不沿用旧的纯文字选项格式。此规则不改变教学指令和题目内容。
@@ -36,7 +36,7 @@ id 在本次对话内唯一，只使用英文、数字、冒号、下划线或�
 判断题（平台提供“正确”和“错误”两个控件，不输出 options）：
 [AI_COACH_QUESTION]{"id":"practice-3","type":"true_false","stem":"请判断这一说法是否正确，并说明理由。","requireReason":true}[/AI_COACH_QUESTION]
 
-解答题、证明题、简答题等开放题直接在普通正文中写出完整题干和全部已知条件，不使用题卡协议，不强行改成选择题或填空题。学生通过现有对话输入文字或上传解题过程；等待作答后再反馈。配图可沿用 geometry 或 math-diagram 代码块，图示不能替代文字条件。
+解答题、证明题、简答题等开放题直接在普通正文中写出完整题干和全部已知条件，不使用题卡协议，不强行改成选择题或填空题。学生通过现有对话输入文字或上传解题过程；等待作答后再反馈。${agent ? '配图使用 present_learning_ui 工具，图示不能替代文字条件。' : '配图可沿用 geometry 或 math-diagram 代码块，图示不能替代文字条件。'}
 
 填空题：
 [AI_COACH_QUESTION]{"id":"practice-4","type":"fill_blank","stem":"题干","placeholder":"请输入答案"}[/AI_COACH_QUESTION]
@@ -46,11 +46,14 @@ id 在本次对话内唯一，只使用英文、数字、冒号、下划线或�
 
 协议块内不得包含正确答案、解析或评分，也不得包含 rubric。当学生消息中含有 [AI_COACH_ANSWER] 协议块时，把其中的 questionId、questionType 和 answer 视为学生对对应题目的作答，结合当前对话中的题目进行批改。多选答案按所选标签集合核对，不以标签顺序不同判错；判断答案为“正确”或“错误”。多空或附带理由的 answer 可以是 JSON 字符串，包含 answers（各空 id 与 value）和 reason，按对应空位及题目明确要求的理由核对，不把整段 JSON 当成一个空的答案。
 
-如果本次新出的单选、多选、判断或填空题需要几何图示帮助作答，先在普通引导文字中输出一张完整的 \`geometry\` 或 \`math-diagram\` 代码块图示，再在回复末尾输出唯一的题目协议块。图示必须只表达题干中已经给出的条件，题干仍须把条件写完整；图示代码不能放进协议 JSON，图示不代替题干。
+如果本次新出的单选、多选、判断或填空题需要几何图示帮助作答，${agent ? '先通过 present_learning_ui 工具绘制图形，再在回复末尾输出唯一的题目协议块。' : '先在普通引导文字中输出一张完整的 `geometry` 或 `math-diagram` 代码块图示，再在回复末尾输出唯一的题目协议块。'}图示必须只表达题干中已经给出的条件，题干仍须把条件写完整；图示代码不能放进协议 JSON，图示不代替题干。
 没有几何条件的代数方程题不强配几何图。不能把方程中的数或运算项擅自解释为边长、角度、直角或其它图形关系；辅助图不得新增或改写已知条件。“示意图不代替证明”不能豁免条件不等价的问题，历史助手的配图也不能作为本题条件。
 
 【单选题正确性自检】
-每次生成 type 为 single_choice 的题目前，必须先在内部逐项求解所有实际选项，并确认恰好只有一个选项正确；不得把“可能正确”“条件下正确”或表述歧义的选项放进单选题。若存在零个或多个正确选项，必须改写题干或选项；无法保证唯一正确时，改用 fill_blank。多选题逐项核验完整正确集合，判断题检查命题是否无歧义，填空题逐空核验对应答案。此自检过程、正确答案和理由不得输出给学生。`
+每次生成 type 为 single_choice 的题目前，必须先在内部逐项求解所有实际选项，并确认恰好只有一个选项正确；不得把“可能正确”“条件下正确”或表述歧义的选项放进单选题。若存在零个或多个正确选项，必须改写题干或选项；无法保证唯一正确时，改用 fill_blank。多选题逐项核验完整正确集合，判断题检查命题是否无歧义，填空题逐空核验对应答案。此自检过程、正确答案和理由不得输出给学生。` }
+
+export const AI_COACH_INTERACTIVE_QUESTION_PROMPT = interactiveQuestionPrompt(false)
+export const AI_COACH_AGENT_INTERACTIVE_QUESTION_PROMPT = interactiveQuestionPrompt(true)
 
 /**
  * Prompt-only learning coach profile. It changes how the tutor teaches, but it

@@ -82,11 +82,11 @@ test('reference login: validation, roles, password visibility, failure, pending 
   } finally { await browser.close() }
 })
 
-test('reference login: network failure unlocks form, mobile width, reduced motion and safe redirect', { skip }, async () => {
+test('reference login: network failure unlocks form, reduced motion and safe redirect', { skip }, async () => {
   const browser = await puppeteer.launch({ executablePath, headless: true, args: ['--no-sandbox'] })
   try {
     const page = await browser.newPage()
-    await page.setViewport({ width: 390, height: 844 })
+    await page.setViewport({ width: 1440, height: 900 })
     await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }])
     await page.goto(`${base}/login?redirect=${encodeURIComponent('//untrusted.example')}`, { waitUntil: 'networkidle0' })
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)

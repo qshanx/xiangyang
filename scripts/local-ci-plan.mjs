@@ -1,11 +1,13 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
-import { moduleComponent, moduleComponents, normalizeComponents } from './local-ci-modules.mjs'
+import { moduleBrowserTests, moduleComponent, moduleComponents, normalizeComponents } from './local-ci-modules.mjs'
 import { localProofs, revokedComponents } from './local-ci-proof.mjs'
 
 const ciFiles = new Set([
+  'deploy/scripts/release-deps-cache.cjs', 'scripts/test/release-deps-cache.spec.mjs',
+  'scripts/local-ci-backend-selection.mjs',
   'scripts/pr-agent-review.mjs', 'scripts/install-pr-review-hook.mjs', 'scripts/hooks/pr-review-guard.py',
   'scripts/test/pr-agent-review.spec.mjs', 'scripts/test/pr-agent-review-runtime.spec.mjs', 'scripts/test/pr-review-hook.spec.mjs',
   'scripts/local-staging-lease.mjs', 'scripts/test/local-staging-lease.spec.mjs',
@@ -21,6 +23,7 @@ const ciFiles = new Set([
   'scripts/hooks/local-ci-guard.py',
   '.gitignore', 'deploy/scripts/pi-report-release.spec.mjs',
   'scripts/issue-closure-gate.mjs', 'scripts/issue-map-gate.mjs', 'scripts/test/issue-map-gate.spec.mjs', 'scripts/test/issue-closure-gate.spec.mjs', '.github/issue-closure-policy.json',
+  'scripts/repository-safety-check.sh',
   'scripts/local-ci.sh', 'scripts/local-ci-config.sh', 'scripts/local-ci-env.sh', 'scripts/local-ci-plan.mjs',
   'scripts/local-ci-build.mjs', 'scripts/local-release.sh', 'scripts/release-artifact.mjs',
   'deploy/server-bootstrap/domestic-release.sh', 'deploy/scripts/send-domestic-artifact.sh',
@@ -28,7 +31,7 @@ const ciFiles = new Set([
   'scripts/local-ci-contract.test.mjs', 'scripts/setup-local-ci.sh',
   'scripts/publish-local-ci.sh', 'scripts/require-successful-ci.sh', 'scripts/local-ci-attestation.mjs',
   'scripts/audit-release-protection.sh', 'scripts/verified-pr.sh',
-  'scripts/local-ci-serial.mjs', 'scripts/local-ci-proof.mjs', 'scripts/local-ci-coverage.mjs',
+  'scripts/local-ci-serial.mjs', 'scripts/local-ci-proof.mjs', 'scripts/local-ci-coverage.mjs', 'scripts/local-ci-tree-reuse.mjs',
   'scripts/textbook-deployment-verify.mjs', 'scripts/test/textbook-deployment-verify.spec.mjs',
   'scripts/textbook-deployment-benchmark.mjs',
   'scripts/textbook-upload.mjs', 'scripts/textbook-upload-contract.cjs',
@@ -168,6 +171,24 @@ const photoPracticeEvidenceFiles = new Set([
   'docs/acceptance/issue1055/cards-1440.png',
   'docs/acceptance/issue1055/manifest.json',
 ])
+// #1082 fixed synthetic screenshots and raw receipts; neighbouring files stay unknown.
+const coachGroupEvidenceFiles = new Set([
+  ...['ordinary', 'wrong'].flatMap(surface => ['garden', 'smart-blue'].flatMap(theme =>
+    [320, 390, 430, 1024, 1440].map(width => `docs/acceptance/issue1082-group-cards/images/agent-group-${surface}-${theme}-${width}.png`))),
+  ...['ordinary', 'wrong', 'map-390', 'map-1440'].map(name => `docs/acceptance/issue1082-group-cards/images/agent-real-owner-${name}.png`),
+  ...['screenshots.json', 'raw/first-run-backend-compile-failure.txt', 'raw/first-run-browser.json',
+    'raw/first-run-formula-capture-failures.tap', 'raw/first-run-owner-browser.tap',
+    'raw/first-run-selected-browser.tap', 'raw/first-run-summary.txt'].map(name => `docs/acceptance/issue1082-group-cards/${name}`),
+])
+// Fixed redacted #1082/#1109 results; adjacent and executable files stay unknown.
+const coachDiagramPhotoEvidenceFiles = new Set([
+  'coach-agent-backend.tap', 'diagram-natural-real-model.json', 'diagram-real-model.json',
+  'diagram-render.png', 'old-record-browser-postgres.tap', 'old-record-identity.browser.tap', 'photo-real-redacted.json',
+  'diagram-with-feedback.json', 'photo-283-redacted.json', 'shared-before.tap', 'shared-after.tap',
+  'geometry-compat.tap', 'geometry-legacy.browser.tap', 'photo-283-question-comparison.json',
+  ...[320, 390, 430, 1024, 1440].map(width => `wrongbook-split-garden-${width}.png`),
+  ...[390, 1440].map(width => `wrongbook-split-smart-blue-${width}.png`),
+].map(name => `docs/acceptance/2026-10-30-coach-diagram-photo-split/${name}`))
 // #984 的教材复核证据仅限于下列脱敏读回和截图。不要把整个目录视为文档，
 // 以免未复核的教材内容或可执行文件绕过完整 CI。
 const issue984TextbookReviewEvidenceFiles = new Set([
@@ -315,6 +336,7 @@ const issue1074VersionedPreviewEvidenceFiles = new Set([
 const backendTestRunners = new Set([
   'backend/scripts/test-with-isolated-postgres.sh',
   'backend/scripts/test-learning-report-postgres.sh',
+  'backend/scripts/test-test-center-postgres.sh',
   'backend/scripts/test-photo-study-postgres.sh',
   'backend/scripts/lib/textbook-rag-quality.js',
 ])
@@ -340,6 +362,8 @@ export function photoIntegrationComponent(file, before, after) {
 }
 function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles, integrationComponents = new Map()) {
   if (issue1117LocalProcessingEvidenceFiles.has(file)) return []
+  if (coachGroupEvidenceFiles.has(file)) return []
+  if (coachDiagramPhotoEvidenceFiles.has(file)) return []
   if (integrationComponents.has(file)) return [integrationComponents.get(file)]
   if (/^docs\/verification\/(?:coach-composer-spacing|photo-composer-compact)\/(?:desktop|mobile)\.png$/.test(file)) return []
 
@@ -351,6 +375,9 @@ function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles, integratio
   if (/^docs\/acceptance\/photo-two-entry\/.*\.(?:json|png|jpe?g|webp)$/.test(file) || file === 'docs/research/2026-10-02-photo-multi-question-baseline.json' || /^docs\/research\/photo-question-samples-2026-10-02\/.*\.(?:json|png)$/.test(file)) return []
   if (/^docs\/acceptance\/issue1066-synthetic-evidence\/(?:(?:structured-output|structured-content-review|long-geometry)\.json|(?:long-full-map-(?:1440|390)|long-last-step-390|long-source-diagram-1440)\.png)$/.test(file)) return []
   if (/^docs\/acceptance\/issue1082-local-agent\/(?:ordinary-choice-390|wrong-flow-390|ordinary-saved|wrong-saved)\.png$/.test(file)) return []
+  if (/^docs\/acceptance\/issue1082-box-plot\/(?:(?:ordinary|wrong|reading-top|reading-bottom)\.png|(?:boundaries|owner-backend|owner-browser|legacy-service|reading|existing-diagrams)\.tap|legacy-replay\.txt)$/.test(file)) return []
+  // Fixed synthetic UI evidence for #1109 single capture; adjacent files stay unknown.
+  if (/^docs\/acceptance\/issue1109-photo-agent\/single-fast-path-20261029\/(?:(?:320|390|430|1024|1440)-(?:crop|review)\.png|(?:acquisition-response-loss-before|coordinates|final-boundaries|first-browser|first-http-postgres|old-build-boundary-run)\.log|source-sha256\.json)$/.test(file)) return []
   if (/^docs\/acceptance\/issue1109-photo-agent\/(?:review-garden-(?:320|390|430|1024|1440)|review-smart-blue-(?:390|1440)|edit-focus-(?:garden|smart-blue)-(?:390|1440))\.png$/.test(file)) return []
   if (/^docs\/acceptance\/english-ordered-vocabulary-visuals-20261006\/(?:(?:manifest|recovery-(?:fixed|merged)-(?:manifest|result|before-learning-facts|after-learning-facts))\.json|(?:student-(?:baseline|invalid|continued|recovery-(?:fixed|merged))-(?:320|390|430|1024|1440)-(?:garden|smart-blue)|admin-search-(?:320|390|430|1024|1440))\.png)$/.test(file)) return []
   if (issue984TextbookReviewEvidenceFiles.has(file) || issue1074VersionedPreviewEvidenceFiles.has(file) || photoPracticeEvidenceFiles.has(file)) return []
@@ -364,7 +391,7 @@ function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles, integratio
   if (readAloudTests.has(file) || (file === readAloudService && readAloudVersionOnly)) return ['read-aloud']
   // This exact offline regression is invoked by backend/test/wrongbook-eval-runner.spec.ts.
   if (file === 'scripts/wrongbook-eval/eval.test.mjs') return ['backend']
-  if (backendTestRunners.has(file) || file === 'backend/scripts/audit-textbook-review-coverage.ts' || /^services\/pi-report\/[^/]+\.mjs$/.test(file)) return ['backend']
+  if (backendTestRunners.has(file) || file === 'backend/scripts/audit-textbook-review-coverage.ts' || file === 'backend/scripts/setup-test-center-database.sh' || /^services\/pi-report\/[^/]+\.mjs$/.test(file)) return ['backend']
   if (file === 'backend/.env.example') return ['backend']
   if (file === 'docker-compose.yml') return ['backend', 'config', 'frontend', 'gateway', 'ocr']
   if (['deploy/pi-report/compose.yml', 'scripts/local-pi-report.sh', 'scripts/local-staging.sh', 'services/pi-report/Dockerfile', 'services/pi-report/Dockerfile.dockerignore', 'deploy/scripts/deploy-pi-report.sh', 'deploy/scripts/configure-pi-report.cjs', 'deploy/scripts/verify-pi-report.cjs'].includes(file)) return ['backend', 'config']
@@ -415,6 +442,87 @@ function components(files, readAloudVersionOnly, diagramOnlyFiles, integrationCo
   return normalizeComponents([...scopes])
 }
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
+// Closed set for the release workflow itself. Any other changed file keeps the
+// ordinary component checks; this never covers application or schema changes.
+const releaseFlowFiles = new Set([
+  'deploy/scripts/release-deps-cache.cjs', 'scripts/test/release-deps-cache.spec.mjs',
+  'AGENTS.md', 'docs/local-ci.md', 'docs/GitHub-CI-CD发布手册.md', '.githooks/pre-push',
+  'scripts/local-ci.sh', 'scripts/local-ci-env.sh', 'scripts/local-ci-serial.mjs',
+  'scripts/local-ci-plan.mjs', 'scripts/local-ci-coverage.mjs', 'scripts/local-ci-modules.mjs', 'scripts/local-ci-proof.mjs', 'scripts/local-ci-tree-reuse.mjs', 'scripts/local-ci-build.mjs', 'scripts/publish-local-ci.sh', 'scripts/local-release.sh', 'scripts/verified-pr.sh',
+  'scripts/test/local-ci-plan.spec.mjs', 'scripts/test/local-ci-coverage.spec.mjs', 'scripts/test/local-ci-pre-push.spec.mjs',
+  'scripts/test/local-ci-verified-pr.spec.mjs', 'scripts/test/local-ci-serial.spec.mjs',
+  'scripts/test/local-ci-release-artifact.spec.mjs', 'scripts/test/local-ci-build.spec.mjs', 'scripts/test/local-ci-modules.spec.mjs', 'scripts/test/local-ci-tree-reuse.spec.mjs'
+])
+// Compare the whole script after removing only the exact timing statements and
+// cache-preference flags. Any other deploy change keeps the broad safety gate.
+export function isReleaseTimingOnly(before, after) {
+  if (!before || !after) return false
+  const lines = [
+    `phase_started=$SECONDS\nphase_mark() { printf '发布耗时 服务器/%s: %ss\\n' "$1" "$((SECONDS - phase_started))"; phase_started=$SECONDS; }\n\n`,
+    ...['归档及产物校验', '网关和 OCR 准备', '依赖安装及客户端生成', '应用文件备份', '数据库准备及备份', '数据库处理和配套服务（包含数据库备份）', '启动验收和应用切换', '最终验收'].map(name => `${name === '数据库准备及备份' ? '  ' : ''}phase_mark "${name}"\n`),
+  ]
+  for (const line of lines) {
+    if (after.split(line).length !== 2 || before.includes(line)) return false
+    after = after.replace(line, '')
+  }
+  const flags = '  npm ci --prefer-offline --no-audit --no-fund\n'
+  if (after.split(flags).length !== 2 || before.includes(flags)) return false
+  return before === after.replace(flags, '  npm ci\n')
+}
+// Exact reviewed source pairs keep release-specific optimizations from narrowing any later unrelated change.
+const reviewedBackupPairs = {
+  'deploy/scripts/deploy-domestic.sh': ['850046d6a62fa36b97fbf51440c482c8d56c749dd7b513f3ed3716759424e96f', 'b093b61c8a1e1f0832642815015e0cece91fccb6b05a7aafe8d1f13e6fd91a52'],
+  'deploy/scripts/release-retention.sh': ['d3ef2df07f54957e88ec853e7c0a1fbefcc6fdae6d72e22ab9a958cd30d43919', '08d884fba64753d28dfe54ec6fc4a1444dc0b0d39fedab2ba391ef7ce79edf76'],
+}
+export function isReviewedBackupOptimization(file, before, after, pairs = reviewedBackupPairs) {
+  const expected = pairs[file]
+  if (!expected || typeof before !== 'string' || typeof after !== 'string') return false
+  const hash = value => createHash('sha256').update(value).digest('hex')
+  return hash(before) === expected[0] && hash(after) === expected[1]
+}
+const reviewedDepsPair = { 'deploy/scripts/deploy-domestic.sh': ['b093b61c8a1e1f0832642815015e0cece91fccb6b05a7aafe8d1f13e6fd91a52', '9d81f3d22de181956cdcd062764e063b4902b381bb38549027358198f93bba46'] }
+export function isReviewedDepsOptimization(before, after, pairs = reviewedDepsPair) {
+  return isReviewedBackupOptimization('deploy/scripts/deploy-domestic.sh', before, after, pairs)
+}
+const reviewedPrunePair = { 'deploy/scripts/deploy-domestic.sh': ['9d81f3d22de181956cdcd062764e063b4902b381bb38549027358198f93bba46', 'c9a211718b54ddc5a2b989ad6890d2a654086b539f5966064f880d215d305bea'] }
+export function isReleaseFlow(files, timingOnly = false, retentionOnly = false) {
+  return files.some(file => file.startsWith('scripts/') || file === '.githooks/pre-push')
+    && files.every(file => releaseFlowFiles.has(file) || (timingOnly && file === 'deploy/scripts/deploy-domestic.sh') || (retentionOnly && file === 'deploy/scripts/release-retention.sh'))
+}
+// Only already-registered browser files and documentation: never treat source,
+// deleted tests, unregistered fixtures, or shared configuration as this scope.
+export function focusedBrowserChanges(files, allowed, exists = file => {
+  try { return lstatSync(file).isFile() } catch { return false }
+}) {
+  const tests = files.filter(file => /^frontend\/test\/[A-Za-z0-9][A-Za-z0-9._-]*\.browser(?:\.integration)?\.spec\.mjs$/.test(file))
+  const docs = file => /^(?:docs\/.*\.md|README\.md|PROJECT_STATUS\.md|PROJECT_LOG\.md|TESTS\.md)$/.test(file)
+  if (!tests.length || files.some(file => !tests.includes(file) && !docs(file))) return []
+  if (tests.some(file => /mobile/i.test(file) || !allowed.has(file.slice('frontend/'.length)) || !exists(file))) return []
+  return [...tests].sort()
+}
+export function previewEnvironmentOnly(before, after) {
+  const oldLine = '(cd frontend && exec node node_modules/vite/bin/vite.js preview'
+  const newLine = '(cd frontend && unset LOCAL_CI_TEST_FILES LOCAL_CI_BUSINESS_MODULE LOCAL_CI_MODULE_COMPONENTS LOCAL_CI_REUSE_BROWSER_FILE LOCAL_CI_DESKTOP_ONLY LOCAL_CI_DIAGNOSTIC_FILE_REUSE && exec node node_modules/vite/bin/vite.js preview'
+  return before.includes(oldLine) && before.replace(oldLine, newLine) === after
+}
+// A narrow group is valid only when every changed non-document file belongs to it.
+const configGroupFiles = {
+  review: new Set(['scripts/pr-agent-review.mjs', 'scripts/install-pr-review-hook.mjs', 'scripts/hooks/pr-review-guard.py', 'scripts/test/pr-agent-review.spec.mjs', 'scripts/test/pr-agent-review-runtime.spec.mjs', 'scripts/test/pr-review-hook.spec.mjs']),
+  textbook: new Set(['scripts/textbook-deployment-verify.mjs', 'scripts/test/textbook-deployment-verify.spec.mjs', 'scripts/textbook-upload.mjs', 'scripts/textbook-upload-contract.cjs', 'scripts/textbook-upload-server.cjs', 'scripts/textbook-upload-askpass.cjs', 'scripts/test/textbook-upload.spec.mjs', 'scripts/test/textbook-upload.postgres.spec.mjs', 'scripts/import-verified-textbook-from-source-bundle.mjs', 'scripts/test/import-verified-textbook-from-source-bundle.spec.mjs']),
+  staging: new Set(['scripts/local-staging-lease.mjs', 'scripts/local-staging-provenance.mjs', 'scripts/test/local-staging.spec.mjs', 'scripts/test/local-staging-snapshot.spec.mjs', 'scripts/test/local-staging-lease.spec.mjs', 'scripts/test/local-staging-provenance.spec.mjs']),
+}
+export function focusedConfigGroup(files, exists = existsSync) {
+  const relevant = files.filter(file => !/^(?:docs\/.*\.md|README\.md|TESTS\.md|PROJECT_STATUS\.md|PROJECT_LOG\.md)$/.test(file))
+  if (!relevant.length || relevant.some(file => !exists(file))) return null
+  return Object.entries(configGroupFiles).find(([, allowed]) => relevant.every(file => allowed.has(file)))?.[0] || null
+}
+// Only this exact signal-cleanup addition is a configuration change. Other
+// changes to these runners retain their existing backend or unknown scope.
+export function postgresSignalCleanupOnly(before, after) {
+  const old = 'trap cleanup EXIT\n'
+  const added = old + "# CI cancellation must enter EXIT cleanup before the supervisor escalates.\ntrap 'exit 143' TERM\ntrap 'exit 130' INT\n"
+  return before.split(old).length === 2 && before.replace(old, added) === after
+}
 export function changes(base, source) {
   // Compare complete trees (including dirty and untracked files), not just HEAD~1.
   // A tested worktree/rebased commit need not have the same history to be a baseline.
@@ -436,12 +544,64 @@ export function changes(base, source) {
     } catch { /* New/deleted/unreadable files cannot use the prompt exception. */ }
   }
   const integrationComponents = new Map()
+  for (const runner of ['backend/scripts/test-with-isolated-postgres.sh', 'backend/scripts/test-photo-study-postgres.sh', 'backend/scripts/test-test-center-postgres.sh', 'backend/scripts/test-learning-report-postgres.sh']) {
+    if (!files.includes(runner)) continue
+    try {
+      const before = execFileSync('git', ['show', `${base}:${runner}`], {encoding:'utf8',stdio:['ignore','pipe','pipe']})
+      if (postgresSignalCleanupOnly(before, readFileSync(runner, 'utf8'))) integrationComponents.set(runner, 'config')
+    } catch { /* Deleted or unrelated runner changes retain normal scope. */ }
+  }
   for (const file of files.filter(file => ['backend/src/student/student.module.ts', 'frontend/src/views/admin/Tokens.vue', 'backend/scripts/test-photo-study-postgres.sh'].includes(file))) {
     try {
       const before = execFileSync('git', ['show', `${base}:${file}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
       const component = photoIntegrationComponent(file, before, readFileSync(file, 'utf8'))
       if (component) integrationComponents.set(file, component)
     } catch { /* Missing or different shared entrypoints keep their broad gate. */ }
+  }
+  if (files.some(file => /^frontend\/test\/.*\.browser(?:\.integration)?\.spec\.mjs$/.test(file))) {
+    try {
+      const registry = JSON.parse(readFileSync('scripts/core-learning-suites.json', 'utf8'))
+      const allowedBrowser = new Set([...registry.browser, ...moduleBrowserTests('frontend-student-learning')])
+      const browserFiles = focusedBrowserChanges(files, allowedBrowser)
+      if (browserFiles.length) return { scope: 'partial', components: ['frontend-browser-files'], base, source, files, browserFiles }
+    } catch { /* Missing/incomplete registries retain the existing conservative scope. */ }
+  }
+  // This exact preview-only environment cleanup does not alter the PostgreSQL runner.
+  // Any other change to the shared browser launcher keeps its full impact scope.
+  const browserLauncher = 'scripts/run-core-learning-browser.sh'
+  if (files.includes(browserLauncher)) {
+    try {
+      const before = execFileSync('git', ['show', `${base}:${browserLauncher}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+      const after = readFileSync(browserLauncher, 'utf8')
+      if (previewEnvironmentOnly(before, after)) integrationComponents.set(browserLauncher, 'config')
+    } catch { /* Unknown launcher changes keep their broad scope. */ }
+  }
+  let releaseTimingOnly = false
+  if (files.includes('deploy/scripts/deploy-domestic.sh')) {
+    try {
+      const before = execFileSync('git', ['show', `${base}:deploy/scripts/deploy-domestic.sh`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+      const after = readFileSync('deploy/scripts/deploy-domestic.sh', 'utf8')
+      releaseTimingOnly = isReleaseTimingOnly(before, after) || isReviewedBackupOptimization('deploy/scripts/deploy-domestic.sh', before, after) || isReviewedDepsOptimization(before, after) || isReviewedBackupOptimization('deploy/scripts/deploy-domestic.sh', before, after, reviewedPrunePair)
+      if (releaseTimingOnly) integrationComponents.set('deploy/scripts/deploy-domestic.sh', 'config')
+    } catch { /* Missing or different release scripts retain the broad gate. */ }
+  }
+  // Only this reviewed test-runner diff is config scope. Further edits retain
+  // the normal backend gate; the associated targeted PG checks remain required.
+  const runner = 'backend/scripts/test-with-isolated-postgres.sh'
+  if (files.includes(runner)) {
+    try {
+      const before = execFileSync('git', ['show', `${base}:${runner}`], { encoding:'utf8', stdio:['ignore','pipe','pipe'] })
+      const pairs = { [runner]: ['e61dec387c0f7cedec468297a57e802e6670fcb5e3604655d20956ecae376cef', '7ebb7e6af5e2e3f9ac73ff9583f122b9144093c08a67f6961141849dbd10e5ed'] }
+      if (isReviewedBackupOptimization(runner, before, readFileSync(runner, 'utf8'), pairs)) integrationComponents.set(runner, 'config')
+    } catch { /* Unknown runner changes keep the backend scope. */ }
+  }
+  let retentionOnly = false
+  if (files.includes('deploy/scripts/release-retention.sh')) {
+    try {
+      const before = execFileSync('git', ['show', `${base}:deploy/scripts/release-retention.sh`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+      retentionOnly = isReviewedBackupOptimization('deploy/scripts/release-retention.sh', before, readFileSync('deploy/scripts/release-retention.sh', 'utf8'))
+      if (retentionOnly) integrationComponents.set('deploy/scripts/release-retention.sh', 'config')
+    } catch { /* A different retention change keeps the conservative scope. */ }
   }
   const scope = classify(files, readAloudVersionOnly, diagramOnlyFiles, integrationComponents)
   if (scope === 'full' && reviewedManual911Partial(files, base)) {
@@ -461,7 +621,9 @@ export function changes(base, source) {
       reviewedScopeException: 'Textbook ingestion: textbook module + release-config partial CI' }
   }
   const selected = scope === 'partial' ? components(files, readAloudVersionOnly, diagramOnlyFiles, integrationComponents) : [scope]
-  return { scope: moduleComponents.includes(scope) ? 'partial' : scope, components: selected, base, source, files }
+  const releaseFlow = scope === 'config' && isReleaseFlow(files, releaseTimingOnly, retentionOnly)
+  const configGroup = scope === 'config' && !releaseFlow ? focusedConfigGroup(files) : null
+  return { scope: releaseFlow || configGroup || moduleComponents.includes(scope) ? 'partial' : scope, components: selected, base, source, files, ...(releaseFlow ? { releaseFlow: true } : {}), ...(configGroup ? { configGroup } : {}) }
 }
 export function requireFailedComponents(candidate, failedComponents) {
   if (candidate.scope === 'full' || !failedComponents?.length) return candidate
@@ -481,7 +643,11 @@ export function plan() {
       reason: '存在未知变更范围：先确定受影响组件；未经阿磊对本次任务明确同意，不得运行全量 CI。' }
   }
   // A failed/aborted run cannot be bypassed using another equal-tree receipt.
-  const requireFailedScope = candidate => requireFailedComponents(candidate, revokedComponents())
+  const requireFailedScope = candidate => {
+    const required = requireFailedComponents(candidate, revokedComponents())
+    if (required.files.some(file => /^frontend\/test\/mobile[-.]/i.test(file) && existsSync(file))) return { ...required, blocked: true, reason: '手机端测试不属于当前电脑端 CI；请在单独的手机适配任务中配置并验证。' }
+    return required
+  }
   const taskPartial = () => {
     // A task branch based on local main should not inherit unrelated, unverified
     // commits merely because origin/main is behind that integration branch.
@@ -502,6 +668,15 @@ export function plan() {
       reason: '已知变更按实际影响执行部分 CI；缺少可信基线，仅证明列出的组件，不覆盖未检查范围。' }
   }
   const select = candidate => {
+    // An equal-tree merge may reuse a receipt only through the dedicated guarded
+    // promotion path. If that fails, rerun the actual merge impact, not docs-only.
+    try {
+      const parents = git('rev-list', '--parents', '-n', '1', 'HEAD').split(' ')
+      if (!candidate.files.length && parents.length === 3
+          && git('rev-parse', `${parents[2]}^{tree}`) === git('rev-parse', 'HEAD^{tree}')) {
+        candidate = requireFailedScope(changes(parents[1], 'merge-impact'))
+      }
+    } catch { /* Retain the original plan if this is not a readable merge. */ }
     try {
       const partial = taskPartial()
       if (partial.scope !== 'full' && (candidate.scope === 'full'

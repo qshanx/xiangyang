@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 const dir = process.argv[2]
 if (process.argv.length > 4 || (process.argv[3] && process.argv[3] !== '--verify')) throw Error('Unsupported install option')
-if (!['backend', 'frontend', 'ocr-service', 'services/pi-report'].includes(dir)) throw Error('Unsupported package')
+if (!['backend', 'frontend', 'ocr-service'].includes(dir)) throw Error('Unsupported package')
 const hash = values => createHash('sha256').update(values.join('\0')).digest('hex')
 const key = hash([process.version, process.platform, process.arch, execFileSync('npm', ['--version'], { encoding: 'utf8' }), ...['package.json', 'package-lock.json'].map(f => readFileSync(join(dir, f), 'utf8'))])
 const stamp = `.runtime/local-ci/deps-${dir.replaceAll('/', '-')}.json`

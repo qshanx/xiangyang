@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { renderGeometryDiagram } from '../src/utils/geometryDiagram.ts'
 import { renderRichMarkdown, renderStreamingMarkdown } from '../src/utils/richMarkdown.ts'
-import { evaluate } from '../src/vendor/geometry-dsl/index.ts'
+import { evaluate } from '../../backend/src/learning-core/coach-agent/diagram/geometry-dsl/index.ts'
 
 const triangle = 'A = point(0,3)\nB = point(0,0)\nC = point(4,0)\nAB = line(A,B)\nBC = line(B,C)\nCA = line(C,A)\nM = along(B,C,0.5)\nAM = line(A,M,dashed=true)\nmark(right,A,B,C)'
 const originalParallelogram = 'A=point(5,4)\nB=point(0,0)\nD=point(3,0)\nC=point(6,0)\nE=along(A,D,0.5)\nF=point(2,4)\nAB=line(A,B)\nBC=line(B,C)\nBD=line(B,D)\nDC=line(D,C)\nAD=line(A,D)\nAE=line(A,E)\nED=line(E,D)\nAF=line(A,F)\nBF=line(B,F)\nCE=line(C,E)\nEF=line(E,F,dashed=true)\nmark(equal,BD,DC)\nmark(equal,AE,ED)\nmark(parallel,AF,BC)'
@@ -39,6 +39,13 @@ test('saved Agent triangle with point-anchored text renders visible labels on re
   const labels = decodeURIComponent(collision.match(/src="data:image\/svg\+xml,([^"]+)"/)[1])
   assert.match(labels, />起点<\/text>/)
   assert.match(labels, />终点<\/text>/)
+})
+
+test('model labels placed beside vertices do not duplicate automatic point labels', () => {
+  const source = 'A=point(0,4)\nB=point(6,0)\nC=point(0,0)\nAC=line(A,C)\nBC=line(B,C)\nAB=line(A,B)\nmark(right,A,C,B)\nT1=text(-0.9,4.2,"A")\nT2=text(6.3,-0.4,"B")\nT3=text(-0.9,-0.5,"C")\nT4=text(-1.5,2.2,"4")\nT5=text(3,-0.9,"6")'
+  const html = renderGeometryDiagram(source)
+  const svg = decodeURIComponent(html.match(/src="data:image\/svg\+xml,([^"]+)"/)[1])
+  for (const label of ['A', 'B', 'C', '4', '6']) assert.equal((svg.match(new RegExp(`>${label}</text>`, 'g')) || []).length, 1)
 })
 
 test('point text compatibility preserves type, label and executable-input rejection', () => {
@@ -102,6 +109,11 @@ test('unfinished streaming geometry never exposes its source, final failure is e
   assert.doesNotMatch(renderStreamingMarkdown('```geometry\nA=point(0,'), /A=point/)
   assert.match(renderRichMarkdown('```geometry\nA=point(0,'), /图示未完成/)
   assert.match(renderStreamingMarkdown(fence(triangle)), /data:image\/svg\+xml/)
+  const failed = renderRichMarkdown('图前讲解仍可读。\n\n' + fence('A=point(0,0)\nL=line(A,A)') + '\n\n图后讲解仍可读。')
+  assert.match(failed, /图前讲解仍可读/)
+  assert.match(failed, /未通过校验/)
+  assert.match(failed, /图后讲解仍可读/)
+  assert.doesNotMatch(failed, /<img/)
 })
 
 test('rejects executable input, unsafe colors, deep or oversized input', () => {

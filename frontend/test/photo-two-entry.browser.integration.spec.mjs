@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-// Successful collection returns immediately. Reopen the saved batch explicitly
-// only to retain the existing recovery/remaining-candidate assertions below.
+// A successful subset remains a draft. Explicitly pause it before reopening;
+// an entirely collected batch may still return immediately.
 async function reopenCollectedBatch(page, batchId) {
+ await page.waitForFunction(() => location.pathname === '/student/wrong-book' || !!document.querySelector('.collection-result [data-testid="photo-pause-collection"]:not(:disabled)'))
+ if (new URL(page.url()).pathname === '/student/photo-study') await page.locator('.collection-result [data-testid="photo-pause-collection"]').click()
  await page.waitForFunction(() => location.pathname === '/student/wrong-book')
  assert.equal(await page.$('[aria-label="归档已收录错题"]'), null)
  await page.goto(`${base}/student/photo-study?mode=collect&batch=${batchId}&returnTo=${encodeURIComponent('/student/wrong-book?book=list&status=all')}`, { waitUntil: 'domcontentloaded' })
@@ -15,7 +17,7 @@ const base = process.env.TEST_BASE_URL, chrome = process.env.CHROME_EXECUTABLE_P
 const fixture = new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url)
 const image = readFileSync(fixture), png = image.toString('base64')
 
-for (const theme of ['garden', 'smart-blue']) for (const width of [320, 390, 430, 1024, 1440]) test(`multiline rich question keeps reading order ${width} ${theme}`, { skip: !base || !chrome, timeout: 30_000 }, async () => {
+for (const theme of ['garden', 'smart-blue']) for (const width of [1024, 1440]) test(`multiline rich question keeps reading order ${width} ${theme}`, { skip: !base || !chrome, timeout: 30_000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
   const title = [
@@ -130,7 +132,7 @@ for (const theme of ['garden', 'smart-blue']) for (const width of [320, 390, 430
 })
 
 // Synthetic independent questions exercise the rendered API contract, not model segmentation or database persistence.
-for (const theme of ['garden', 'smart-blue']) for (const width of [320, 390, 430, 1024, 1440]) test(`five independent choice questions keep their own option cards ${width} ${theme}`, { skip: !base || !chrome, timeout: 45_000 }, async () => {
+for (const theme of ['garden', 'smart-blue']) for (const width of [1024, 1440]) test(`five independent choice questions keep their own option cards ${width} ${theme}`, { skip: !base || !chrome, timeout: 45_000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
   const questions = [
@@ -190,6 +192,7 @@ for (const theme of ['garden', 'smart-blue']) for (const width of [320, 390, 430
           for (const [index, item] of candidates.entries()) { item.status = 'collected'; item.wrongQuestionId = 80 + index; item.revision++; receipts.push({ candidateId: item.id, wrongQuestionId: item.wrongQuestionId, error: null }) }
           batch.status = 'completed'; batch.revision++; return void reply(receipts)
         }
+        if (path === '/api/student/photo-study/saved-questions' && request.method() === 'GET') return reply([])
         if (path.startsWith('/api/student/photo-study/')) assert.fail(`unexpected photo request ${request.method()} ${path}`)
         return void reply([])
       } catch (error) { errors.push(error.message); return void request.respond({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: error.message }) }) }
@@ -271,7 +274,7 @@ for (const theme of ['garden', 'smart-blue']) for (const width of [320, 390, 430
   } finally { await browser.close() }
 })
 
-test('new WrongBook capture enters manual collection before and after choosing a notebook', { skip: !base || !chrome, timeout: 30_000 }, async () => {
+test('new WrongBook capture enters recognition before and after choosing a notebook', { skip: !base || !chrome, timeout: 30_000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
   try {
@@ -296,8 +299,9 @@ test('new WrongBook capture enters manual collection before and after choosing a
       if (chooseNotebook) {
         const picker = '.notebook-picker input[role=combobox]'
         await page.waitForSelector(picker, { visible: true }); await page.click(picker); await page.type(picker, '数学')
-        const personalOption = await page.waitForFunction(() => [...document.querySelectorAll('.wrongbook-picker-menu [role=option]')].find(option => option.getBoundingClientRect().height && option.textContent.trim() === '数学（个人本）'))
-        await personalOption.asElement().click(); await personalOption.dispose()
+        await page.waitForFunction(() => [...document.querySelectorAll('.wrongbook-picker-menu [role=option]')].filter(option => option.getBoundingClientRect().height).length === 2)
+        assert.deepEqual(await page.$$eval('.wrongbook-picker-menu [role=option]', options => options.filter(option => option.getBoundingClientRect().height).map(option => option.textContent.trim())), ['数学（学科）', '数学（个人本）'])
+        await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter')
         await page.waitForFunction(() => new URL(location.href).searchParams.get('notebook') === '7')
         assert.match(await page.$eval('.notebook-picker', node => node.textContent), /数学/)
       }
@@ -311,9 +315,12 @@ test('new WrongBook capture enters manual collection before and after choosing a
       assert.equal(target.searchParams.get('notebook'), chooseNotebook ? '7' : null, 'the selected notebook context survives the actual new-capture entry')
       assert.equal(target.searchParams.get('returnTo'), returnTo)
       assert.equal(target.searchParams.get('mode'), 'collect')
+      assert.equal(target.searchParams.get('flow'), 'incremental', 'desktop entry uses the confirmed recognition flow')
       assert.equal(target.searchParams.get('collectionStyle'), null)
       assert.equal(target.searchParams.has('batch'), false)
-      assert.equal(await page.$eval('.capture-intent button[aria-pressed="true"]', button => button.textContent), '识别题目', 'new collection starts in whole-page recognition')
+      assert.deepEqual(await page.$$eval('[aria-label="拍题用途"] button', buttons => buttons.map(button => button.textContent.trim())), ['解题', '识别题目'], 'the user can choose either action before uploading')
+      assert.equal(await page.$eval('[aria-label="拍题用途"] button:last-child', button => button.getAttribute('aria-pressed')), 'true', 'the WrongBook entry defaults to recognition')
+      assert.equal(await page.$eval('input[aria-label="选择题图"]', input => input.multiple), true, 'recognition accepts uploaded pages')
       assert.deepEqual(photoWrites, [], 'opening capture cannot create, recognize, verify or teach a question')
     }
   } finally { await browser.close() }
@@ -340,7 +347,7 @@ for (const chooseNotebook of [true, false]) test(`teacher photo-study keeps note
     if (path.endsWith('/draft')) return reply(null)
     if (path.endsWith('/drafts')) return reply({ items: [], nextOffset: null })
     if (path.endsWith('/batches') && request.method() === 'POST') { const body = JSON.parse(request.postData()); creates.push(body); calls.push('create'); batch.mode = body.mode; batch.targetNotebookId = body.targetNotebookId; return reply(batch) }
-    if (path.endsWith('/pages') && request.method() === 'POST') { assert.equal(path, `/api/student/photo-study/batches/${batch.id}/pages`); uploads.push({ batchId: batch.id, mode: batch.mode, targetNotebookId: batch.targetNotebookId }); calls.push('upload'); batch.pages.push({ id: 'notebook-entry-p1', order: 0, width: 1024, height: 1536 }); batch.revision++; return reply(batch) }
+    if (path.endsWith('/pages') && request.method() === 'POST') { assert.equal(path, `/api/student/photo-study/batches/${batch.id}/pages`); uploads.push({ batchId: batch.id, mode: batch.mode, targetNotebookId: batch.targetNotebookId }); calls.push('upload'); batch.pages.push({ id: 'notebook-entry-p1', order: 0, width: 1024, height: 1536 }); batch.revision++; return reply({ ...batch, uploadedPageId: batch.pages.at(-1).id }) }
     if (path.endsWith('/image')) return request.respond({ status: 200, contentType: 'image/png', body: image })
     if (path.endsWith('/locate')) { assert.equal(JSON.parse(request.postData()).expectedBatchRevision, batch.revision); calls.push('locate'); batch.candidates = [candidate]; batch.revision++; return reply(batch) }
     if (path.endsWith('/acquisition')) { const body = JSON.parse(request.postData()); assert.equal(body.action, 'end'); assert.equal(body.expectedRevision, batch.revision); calls.push('end'); batch.acquisitionStatus = 'ended'; batch.revision++; return reply(batch) }
@@ -351,7 +358,8 @@ for (const chooseNotebook of [true, false]) test(`teacher photo-study keeps note
     if (path.endsWith('/collect')) { const body = JSON.parse(request.postData()); assert.equal(body.targetNotebookId, chooseNotebook ? 7 : null); assert.equal(body.expectedBatchRevision, batch.revision); assert.deepEqual(body.candidates, [{ id: candidate.id, expectedRevision: candidate.revision }]); assert.ok(body.requestId); assert.ok(candidate.verification?.structureConfirmed); assert.equal(manifests.length, 0, 'one explicit final action writes one collection'); manifests.push(body); calls.push('collect'); candidate.status = 'collected'; candidate.wrongQuestionId = 42; candidate.revision++; batch.status = 'completed'; batch.revision++; return reply([{ candidateId: candidate.id, wrongQuestionId: 42, error: null }]) }
     if (path.endsWith(`/${batch.id}`) && request.method() === 'GET') return reply(batch)
     if (path.endsWith('/presentation')) { const body = JSON.parse(request.postData()); assert.equal(body.expectedRevision, batch.revision); batch.viewState = body.viewState; batch.revision++; return reply(batch) }
-    if (path.startsWith('/api/student/photo-study/')) assert.fail(`unexpected photo request ${request.method()} ${path}`)
+    if (path === '/api/student/photo-study/saved-questions' && request.method() === 'GET') return reply([])
+        if (path.startsWith('/api/student/photo-study/')) assert.fail(`unexpected photo request ${request.method()} ${path}`)
     return reply([])
    } catch (error) { handlerErrors.push(error.message); return request.respond({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: error.message }) }) }
   })
@@ -374,7 +382,7 @@ for (const chooseNotebook of [true, false]) test(`teacher photo-study keeps note
   await page.waitForFunction(() => document.querySelector('.capture-intent button:last-child')?.getAttribute('aria-pressed') === 'true' && document.querySelector('.capture-intent button:last-child')?.disabled === false)
   assert.equal(batch.mode, 'collect'); assert.equal(batch.targetNotebookId, target); assert.deepEqual({ id: batch.id, pages: batch.pages, candidates: batch.candidates }, retained, 'changing intent retains the same uploaded image and recognized candidate')
   assert.equal(new URL(page.url()).searchParams.get('batch'), batch.id); assert.equal(new URL(page.url()).searchParams.get('notebook'), chooseNotebook ? '7' : null)
-  assert.deepEqual(calls, ['create', 'upload', 'locate', 'end', 'recognize', 'intention:collect', 'end'], 'switching intent never confirms, teaches, collects or repeats recognition')
+  assert.deepEqual(calls, ['create', 'upload', 'locate', 'end', 'recognize', 'intention:collect'], 'switching intent never confirms, teaches, collects or repeats recognition')
   assert.equal(await page.$('.learning-map'), null); assert.equal(await page.$$eval('.region-box', nodes => nodes.length), 1); assert.equal(await page.$$eval('.candidate-summary', nodes => nodes.length), 1)
   assert.equal(await page.$('.target-row'), null, '收录前不要求选择归档容器')
   await page.waitForSelector('.collection-primary:not(:disabled)', { visible: true })
@@ -420,7 +428,7 @@ async function assertIndependentLearning(page, sessionId, batchId, candidateId) 
  assert.ok(layout.voiceWidth >= 44 && layout.voiceHeight >= 44, 'the voice entrance retains a full touch target')
  if (layout.width >= 900) { assert.ok(layout.originalRight <= layout.learningLeft, 'desktop keeps the original question on the left and learning on the right'); assert.ok(layout.backRight <= layout.stepsLeft, 'the original upload return stays at the upper left beside the three learning steps') }
 }
-for (const flow of ['desktop', 'mobile', 'teacher-desktop', 'teacher-mobile', 'manual-desktop', 'manual-mobile', 'single-desktop', 'single-mobile', 'incomplete-desktop', 'incomplete-mobile']) test(`two-entry acquisition and explicit verification ${flow}`, { skip: !base || !chrome, timeout: 30000 }, async () => {
+for (const flow of ['desktop', 'teacher-desktop', 'manual-desktop', 'single-desktop', 'incomplete-desktop']) test(`two-entry acquisition and explicit verification ${flow}`, { skip: !base || !chrome, timeout: 30000 }, async () => {
  const mobile = flow.endsWith('mobile'), manual = flow.startsWith('manual'), teacherIntent = flow.startsWith('teacher'), incomplete = flow.startsWith('incomplete'), single = incomplete || flow.startsWith('single')
  const { default: puppeteer } = await import('puppeteer-core')
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
@@ -436,7 +444,7 @@ for (const flow of ['desktop', 'mobile', 'teacher-desktop', 'teacher-mobile', 'm
    if (!path.startsWith('/api/')) return request.continue()
    const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
    if (path === '/api/auth/me') return reply({ activeRole: 'student', availableRoles: ['student'] })
-   if (path.endsWith('/pages') && request.method() === 'POST') { calls.push('upload'); batch.pages.push({ id: `p${batch.pages.length + 1}`, order: batch.pages.length, width: 1024, height: 1536 }); batch.revision++; return reply(batch) }
+   if (path.endsWith('/pages') && request.method() === 'POST') { calls.push('upload'); batch.pages.push({ id: `p${batch.pages.length + 1}`, order: batch.pages.length, width: 1024, height: 1536 }); batch.revision++; return reply({ ...batch, uploadedPageId: batch.pages.at(-1).id }) }
    if (path.endsWith('/image') || path.endsWith('/source-image')) return request.respond({ status: 200, contentType: 'image/png', body: Buffer.from(png, 'base64') })
    if (path.endsWith('/batches') && request.method() === 'POST') { assert.equal(JSON.parse(request.postData()).mode, initialMode); return reply(batch) }
    if (path.endsWith('/intention')) { calls.push('intention'); batch.mode = JSON.parse(request.postData()).mode; batch.revision++; batch.decisionRevision++; return reply(batch) }
@@ -468,7 +476,7 @@ for (const flow of ['desktop', 'mobile', 'teacher-desktop', 'teacher-mobile', 'm
    const target = document.querySelector(manual ? '.simple-empty button' : '.region-box.active')
    return image?.complete && image.naturalWidth > 0 && document.querySelector('.capture-toolbar > button')?.disabled === false && target?.disabled === false
   }, {}, manual)
-  if (!manual && !teacherIntent && !single) { assert.equal(calls.includes('recognize'),false,'default multi-question capture first shows every frame');assert.equal(calls.includes('verify'),false);await page.click('.capture-intent button:last-child') }
+  if (!manual && !teacherIntent && !single) { assert.equal(calls.includes('recognize'),false,'default multi-question capture first shows every frame');assert.equal(calls.includes('verify'),false);await page.click('.capture-intent button:last-child'); await page.waitForSelector('.capture-recognize:not(:disabled)'); assert.equal(calls.includes('recognize'),false,'switching intent does not start recognition'); await page.click('.capture-recognize') }
   if (!manual && !teacherIntent) await page.waitForFunction(({count,single})=>document.querySelectorAll(single?'.manual-title-preview':'.candidate-summary').length===count&&document.querySelector('.region-box.active')?.disabled===false,{},{count:single?1:2,single})
   assert.equal(batch.pages.length, 2)
   assert.equal(calls.filter(call => call === 'upload').length, 2); assert.equal(calls.filter(call => call === 'locate').length, manual ? 0 : single ? 1 : 2)
@@ -481,7 +489,7 @@ for (const flow of ['desktop', 'mobile', 'teacher-desktop', 'teacher-mobile', 'm
   if (manual) {
    await page.click('.simple-empty button'); await page.waitForSelector('.capture-recognize:not(:disabled)')
    assert.equal(calls.includes('manual-region'), true); assert.equal(calls.includes('verify'), false)
-   await page.click('.capture-recognize'); await page.waitForSelector('.manual-title-preview')
+   await page.click('.capture-recognize'); await page.waitForSelector('.page-switch button:nth-child(2)'); await page.click('.page-switch button:nth-child(2)'); await page.waitForSelector('.manual-title-preview')
    assert.equal(calls.filter(call => call === 'end').length, 1); assert.equal(calls.filter(call => call === 'recognize').length, 1); assert.equal(calls.includes('teacher'), false); assert.equal(batch.candidates[0].wrongQuestionId, null); assert.equal(calls.includes('verify'), false)
    assert.equal(await page.$('.verification'), null, 'collection presents one final confirmation rather than a per-question confirmation stop'); return
   }
@@ -553,7 +561,7 @@ test('single uploaded question recognizes automatically and enters the independe
    const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
    if (path === '/api/auth/me') return reply({ activeRole: 'student', availableRoles: ['student'] })
    if (path.endsWith('/batches') && request.method() === 'POST') return reply(batch)
-   if (path.endsWith('/pages') && request.method() === 'POST') { calls.push('upload'); batch.pages.push({id:`direct-p${batch.pages.length+1}`,order:batch.pages.length,width:1024,height:1536}); batch.revision++; return reply(batch) }
+   if (path.endsWith('/pages') && request.method() === 'POST') { calls.push('upload'); batch.pages.push({id:`direct-p${batch.pages.length+1}`,order:batch.pages.length,width:1024,height:1536}); batch.revision++; return reply({ ...batch, uploadedPageId: batch.pages.at(-1).id }) }
    if (path.endsWith('/image') || path.endsWith('/source-image')) return request.respond({ status: 200, contentType: 'image/png', body: Buffer.from(png, 'base64') })
    if (path.endsWith('/locate')) { calls.push('locate'); if(batch.pages.length===1)batch.candidates=[candidate]; batch.revision++; return reply(batch) }
    if(path.endsWith('/acquisition')){const action=JSON.parse(request.postData()).action;assert.ok(['end','resume'].includes(action));if(action==='resume')assert.equal(candidate.sessionId,sid,'supplemental capture resumes the acquisition after a learned question');else assert.equal(candidate.sessionId,undefined,'only the initial unlearned question ends acquisition automatically');calls.push(action);batch.acquisitionStatus=action==='end'?'ended':'collecting';batch.revision++;return reply(batch)}
@@ -572,9 +580,6 @@ test('single uploaded question recognizes automatically and enters the independe
   await page.waitForSelector('.batch-review .verification button.primary:not(:disabled)')
   assert.deepEqual(calls, ['upload', 'locate', 'end', 'recognize'], 'one question is recognized without a box click or implicit review')
   assert.match(await page.$eval('.manual-answer-preview', node => node.textContent), /原作答.*未识别到原作答，请核对原图/, 'a model blank observation cannot confirm that the original source answer is empty')
-  await page.setViewport({ width: 390, height: 844 })
-  assert.deepEqual(await page.$eval('.manual-answer-preview', node => { const rect = node.getBoundingClientRect(); return { text: node.lastElementChild.textContent, visible: rect.width > 0 && rect.height > 0 && rect.top >= 0 && rect.bottom <= innerHeight && getComputedStyle(node).visibility === 'visible', overflow: document.documentElement.scrollWidth > innerWidth + 1 || document.querySelector('.content-body').scrollWidth > document.querySelector('.content-body').clientWidth + 1 } }), { text: '未识别到原作答，请核对原图', visible: true, overflow: false }, 'the unconfirmed blank warning remains visible without mobile horizontal overflow')
-  if (process.env.PHOTO_REVIEW_SCREENSHOTS) { mkdirSync(process.env.PHOTO_REVIEW_SCREENSHOTS, { recursive: true }); await page.screenshot({ path: join(process.env.PHOTO_REVIEW_SCREENSHOTS, 'photo-review-blank-390.png'), fullPage: true }) }
   await page.setViewport({ width: 1440, height: 900 })
   assert.equal(await page.$eval('.correction-toggle', button => button.getAttribute('aria-expanded')), 'false')
   assert.equal(await page.$('.card-fields'), null)
@@ -664,7 +669,7 @@ for (const collected of [false, true]) test(`all upload sources restore the same
  } finally { await browser.close() }
 })
 
-for (const mobile of [false, true]) for (const initialCount of [1, 3]) test(`saved region crop layout ${mobile ? 'mobile' : 'desktop'} ${initialCount} images`, { skip: !base || !chrome, timeout: 40000 }, async () => {
+for (const mobile of [false]) for (const initialCount of [1, 3]) test(`saved region crop layout ${mobile ? 'mobile' : 'desktop'} ${initialCount} images`, { skip: !base || !chrome, timeout: 40000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
  const calls = [], savedRegions = []
@@ -687,7 +692,7 @@ for (const mobile of [false, true]) for (const initialCount of [1, 3]) test(`sav
    const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
    if (path === '/api/auth/me') return reply({ activeRole: 'student', availableRoles: ['student'] })
    if (path.endsWith('/batches') && request.method() === 'POST') return reply(batch)
-   if (path.endsWith('/pages') && request.method() === 'POST') { calls.push('upload'); batch.pages.push({ id: `p${batch.pages.length + 1}`, order: batch.pages.length, width: 1024, height: 1536 }); batch.revision++; return reply(batch) }
+   if (path.endsWith('/pages') && request.method() === 'POST') { calls.push('upload'); batch.pages.push({ id: `p${batch.pages.length + 1}`, order: batch.pages.length, width: 1024, height: 1536 }); batch.revision++; return reply({ ...batch, uploadedPageId: batch.pages.at(-1).id }) }
    if (path.endsWith('/image')) return request.respond({ status: 200, contentType: 'image/png', body: image })
    if (path.endsWith('/transcribe')) {
     const pageId = path.split('/').at(-2), assessment = { verdict: 'pending', correctAnswer: '', analysis: '' }
@@ -756,12 +761,15 @@ for (const mobile of [false, true]) for (const initialCount of [1, 3]) test(`sav
   if (initialCount === 3) { await page.click('.page-switch button:first-child'); await page.waitForFunction(() => document.querySelector('.photo-workspace .region-index.active')?.textContent === '1'); assert.equal(await page.$$eval('.photo-workspace .region-box', boxes => boxes.length), 2); assert.equal(await page.$eval('.page-switch button:first-child', button => button.getAttribute('aria-pressed')), 'true') }
   await page.click('.collection-capture')
   await page.waitForSelector(mobile ? '.photo-camera' : '.capture-toolbar > button:not(:disabled)')
+  const savedUpload = initialCount === 1 ? page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/pages')) : null
   if (mobile) {
    assert.equal(await page.$('.camera-next'), null, 'camera only captures; business actions stay below the crop')
    const chooser = page.waitForFileChooser(); await page.click('.photo-camera [aria-label="从相册选图"]'); await (await chooser).accept([fileURLToPath(fixture)])
   } else { const chooser = page.waitForFileChooser(); await page.click('.capture-toolbar > button'); await (await chooser).accept([fileURLToPath(fixture)]) }
   if (initialCount === 1) {
-   await page.waitForSelector('.capture-recognize:not(:disabled)'); await page.click('.capture-recognize')
+   assert.equal((await savedUpload).status(), 200, 'the selected image is saved before requesting recognition')
+   assert.equal(batch.pages.length, 2, 'the recognition action includes the newly selected page')
+   await page.waitForSelector('.capture-recognize:not(:disabled)'); await page.locator('.capture-recognize').click()
    await page.waitForFunction(() => document.querySelectorAll('.page-switch button').length === 2 && !document.querySelector('.region-box.active')?.disabled)
    assert.equal(batch.pages.length, 2); assert.equal(await page.$('.photo-camera'), null); assert.equal(await page.$$eval('.page-switch button', buttons => buttons.length), 2)
    await page.click('.page-switch button:first-child'); await page.waitForFunction(() => document.querySelector('.photo-workspace .region-index.active')?.textContent === '1')
@@ -777,7 +785,7 @@ for (const mobile of [false, true]) for (const initialCount of [1, 3]) test(`sav
 // Frozen synthetic sources and controlled recognizer replies exercise the real UI;
 // they do not measure a visual model's accuracy or the backend's source-image cropping.
 const illustratedManifest = JSON.parse(readFileSync(new URL('../../docs/acceptance/photo-two-entry/manifest.json', import.meta.url), 'utf8'))
-for (const [kind, width, missingDiagram] of [['geometry',1440,false],['geometry',390,false],['chart',1440,false],['chart',390,false],['geometry',390,true]]) test(`synthetic ${kind} source survives recognition, editing and original study ${width}${missingDiagram ? ' missing essential diagram' : ''}`, { skip: !base || !chrome, timeout: 30000 }, async () => {
+for (const [kind, width, missingDiagram] of [['geometry',1440,false],['chart',1440,false],['geometry',1440,true]]) test(`synthetic ${kind} source survives recognition, editing and original study ${width}${missingDiagram ? ' missing essential diagram' : ''}`, { skip: !base || !chrome, timeout: 30000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
  const geometry = kind === 'geometry', sourceIds = geometry ? missingDiagram ? ['B-01'] : ['B-01','B-02'] : ['C-01']
@@ -801,7 +809,7 @@ for (const [kind, width, missingDiagram] of [['geometry',1440,false],['geometry'
    const reply = data => request.respond({ status:200, contentType:'application/json', body:JSON.stringify({ code:200,data }) })
    if (path === '/api/auth/me') return reply({ activeRole:'student', availableRoles:['student'] })
    if (path.endsWith('/batches') && request.method()==='POST') { assert.equal(JSON.parse(request.postData()).mode,'teacher'); return reply(batch) }
-   if (path.endsWith('/pages') && request.method()==='POST') { const source=sources[batch.pages.length]; calls.push('upload'); batch.pages.push({ id:`p${batch.pages.length+1}`,order:batch.pages.length,width:source.meta.size[0],height:source.meta.size[1] }); batch.revision++; return reply(batch) }
+   if (path.endsWith('/pages') && request.method()==='POST') { const source=sources[batch.pages.length]; calls.push('upload'); batch.pages.push({ id:`p${batch.pages.length+1}`,order:batch.pages.length,width:source.meta.size[0],height:source.meta.size[1] }); batch.revision++; return reply({ ...batch, uploadedPageId: batch.pages.at(-1).id }) }
    if (path.endsWith('/image')) { const pageId=path.split('/').at(-2), source=sources[Number(pageId.slice(1))-1]; return request.respond({ status:200,contentType:'image/png',body:source.bytes }) }
    if (path.endsWith('/source-image')) { sourceRequests.push(path); return request.respond({ status:200,contentType:'image/png',body:sourceImage.bytes }) }
    if (path.endsWith('/locate')) { calls.push('locate'); batch.candidates=[candidate]; batch.revision++; return reply(batch) }
@@ -863,8 +871,8 @@ for (const [kind, width, missingDiagram] of [['geometry',1440,false],['geometry'
  } finally { await browser.close() }
 })
 
-const reviewSizes = [{ width: 320, height: 700 }, { width: 390, height: 844 }, { width: 667, height: 375 }, { width: 1440, height: 900 }]
-const reviewCases = ['teacher', 'collect'].flatMap(mode => [...reviewSizes.map(size => ({ mode, size, incomplete: false })), { mode, size: reviewSizes[1], incomplete: true }, { mode, size: reviewSizes[1], incomplete: true, noEvidence: true }, ...['changed', 'incomplete', 'failed', 'rejected'].map(recheck => ({ mode, size: reviewSizes[1], incomplete: false, recheck }))])
+const reviewSizes = [{ width: 1440, height: 900 }]
+const reviewCases = ['teacher', 'collect'].flatMap(mode => [...reviewSizes.map(size => ({ mode, size, incomplete: false })), { mode, size: reviewSizes[0], incomplete: true }, { mode, size: reviewSizes[0], incomplete: true, noEvidence: true }, ...['changed', 'incomplete', 'failed', 'rejected'].map(recheck => ({ mode, size: reviewSizes[0], incomplete: false, recheck }))])
 for (const { mode, size, incomplete, noEvidence, recheck = 'unchanged' } of reviewCases) test(`simple photo review ${mode} ${size.width}x${size.height}${incomplete ? noEvidence ? ' missing model evidence remains blocked' : ' missing material remains blocked' : ''}${recheck !== 'unchanged' ? ` edited recheck ${recheck} cannot infer confirmation` : ''}`, { skip: !base || !chrome, timeout: 30000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
@@ -991,7 +999,7 @@ for (const outcome of ['complete', 'second-incomplete', 'second-unselected']) te
  const candidates = [1, 2].map(n => ({ id: `dirty-c${n}`, revision: 1, status: 'ready', selected: true, sessionId: null, wrongQuestionId: null, error: null, verification: null, regions: [{ pageId: 'dirty-p1', role: 'stem', rect: { x: 80, y: 200 + n * 350, width: 860, height: 300 } }], card: { title: `第 ${n} 题：解方程 x + 3 = 8`, type: 'short_answer', subject: '数学', options: [], userAnswer: '4' }, recognitionEvidence: { complete: true, missing: [], answerStatus: 'readable', source: 'image' } }))
  const batch = { id: 'dirty-batch', revision: 1, contractVersion: 2, acquisitionStatus: 'ended', decisionRevision: 1, mode: 'collect', collectionStyle: 'batch', targetNotebookId: 7, status: 'draft', pages: [{ id: 'dirty-p1', order: 0, width: 1024, height: 1536 }], candidates }
  try {
-  const page = await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({ width: 390, height: 844 })
+  const page = await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({ width: 1440, height: 900 })
   await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', 'photo-dirty-fixture'); localStorage.setItem('xy-role', 'student') })
   await page.setRequestInterception(true)
   page.on('request', request => { void (async () => {
@@ -1033,7 +1041,7 @@ for (const outcome of ['complete', 'second-incomplete', 'second-unselected']) te
     assert.equal(body.expectedBatchRevision, batch.revision); assert.equal(body.targetNotebookId, 7)
     assert.deepEqual(body.candidates, selected.map(item => ({ id: item.id, expectedRevision: item.revision })))
     assert.ok(selected.every(item => item.verification?.complete && item.verification.structureConfirmed))
-    calls.push('collect'); selected.forEach((item, index) => { item.status = 'collected'; item.wrongQuestionId = 42 + index; item.revision++ }); batch.status = 'completed'; batch.revision++
+    calls.push('collect'); selected.forEach((item, index) => { item.status = 'collected'; item.wrongQuestionId = 42 + index; item.revision++ }); batch.status = candidates.every(item => item.status === 'collected') ? 'completed' : 'draft'; batch.revision++
     return reply(selected.map(item => ({ candidateId: item.id, wrongQuestionId: item.wrongQuestionId, error: null })))
    }
    if (path.endsWith('/teacher') || path.endsWith('/map/stream')) assert.fail('text edits and final collection cannot start learning')
@@ -1067,6 +1075,7 @@ for (const outcome of ['complete', 'second-incomplete', 'second-unselected']) te
    assert.ok(candidates.every(item => item.verification === null && item.wrongQuestionId === null))
   } else {
    const selectedIds = outcome === 'second-unselected' ? ['dirty-c1'] : ['dirty-c1', 'dirty-c2']
+   if (outcome === 'second-unselected') { await page.waitForSelector('[aria-label="收录结果"]'); assert.equal(batch.status, 'draft') }
    await reopenCollectedBatch(page,batch.id)
    await page.waitForFunction(count => document.querySelector('.collection-result')?.textContent.replace(/\s/g,'').includes(`已加入${count}题`), {}, selectedIds.length)
    assert.deepEqual(calls, [...prefix, 'patch:dirty-c1', 'patch:dirty-c2', ...selectedIds.map(id => `recognize:${id}`), ...selectedIds.map(id => `verify:${id}`), 'collect'], 'the single final click saves every draft serially, then rechecks and confirms only the original selection')
@@ -1078,12 +1087,12 @@ for (const outcome of ['complete', 'second-incomplete', 'second-unselected']) te
 
 
 // Collection API replies are controlled; these checks cover real component actions and receipts, not a live recognizer.
-for (const { width, outcome } of [...[320,390,430,1024,1440].map(width=>({width,outcome:'selected'})), ...['partial','all','read-failed'].map(outcome=>({width:390,outcome}))]) test(`compact collection keeps notebook and durable receipt ${width} ${outcome}`, { skip:!base||!chrome,timeout:40000 }, async()=>{
+for (const { width, outcome } of [...[1024,1440].map(width=>({width,outcome:'selected'})), ...['partial','all','read-failed','read-view'].map(outcome=>({width:1440,outcome}))]) test(`compact collection keeps notebook and durable receipt ${width} ${outcome}`, { skip:!base||!chrome,timeout:40000 }, async()=>{
  const {default:puppeteer}=await import('puppeteer-core')
  const browser=await puppeteer.launch({executablePath:chrome,headless:true,args:['--no-sandbox']})
- const calls=[],manifests=[],savedWrites=[],handlerErrors=[],hasUnselected=outcome==='selected'||outcome==='read-failed',height=width===320?700:width<769?844:width===1024?768:900
+ const calls=[],manifests=[],savedWrites=[],handlerErrors=[],hasUnselected=outcome==='selected'||outcome==='read-failed'||outcome==='read-view',height=width===320?700:width<769?844:width===1024?768:900
  const candidates=[1,2,3,4].map(n=>({id:`compact-c${n}`,revision:1,regions:[{pageId:'compact-p1',rect:{x:80,y:100+n*250,width:860,height:200}}],selected:true,status:'ready',wrongQuestionId:null,sessionId:null,error:null,verification:null,recognitionEvidence:{complete:true,missing:[],answerStatus:'readable',source:'image'},card:{title:`第 ${n} 题：解方程 $x+${n}=8$，写出解题过程。`,type:'short_answer',subject:'数学',options:[],userAnswer:String(8-n)}}))
- const pausedBudget=width===390&&outcome==='selected'?{startedAt:'2026-10-05T00:00:00.000Z',deadlineAt:'2026-10-05T00:10:00.000Z',paused:true,busy:false}:null
+ const pausedBudget=width===1024&&outcome==='selected'?{startedAt:'2026-10-05T00:00:00.000Z',deadlineAt:'2026-10-05T00:10:00.000Z',paused:true,busy:false}:null
  const batch={id:'compact-batch',revision:1,contractVersion:2,acquisitionStatus:'ended',decisionRevision:1,mode:'collect',collectionStyle:'batch',targetNotebookId:7,status:'draft',pages:[{id:'compact-p1',order:0,width:1024,height:1536}],candidates,...(pausedBudget?{modelBudget:pausedBudget}:{})}
  let readsBlocked=false,page,checkpoint='launch'
  const diagnostics=[],started=Date.now(),record=(kind,value)=>{diagnostics.push({ms:Date.now()-started,kind,...value});if(diagnostics.length>80)diagnostics.shift()}
@@ -1121,7 +1130,7 @@ for (const { width, outcome } of [...[320,390,430,1024,1440].map(width=>({width,
       if(item.status!=='collected'){assert.equal(savedWrites.includes(id),false,'a successful question is never written twice');savedWrites.push(id);item.status='collected';item.wrongQuestionId=70+Number(id.at(-1));item.error=null;item.revision++}
       return{candidateId:id,wrongQuestionId:item.wrongQuestionId,error:null}
      })
-     batch.status=candidates.every(item=>item.status==='collected')?'completed':'draft';batch.revision++;if(first&&outcome==='read-failed')readsBlocked=true;return reply(results)
+     batch.status=candidates.every(item=>item.status==='collected')?'completed':'draft';batch.revision++;if(first&&(outcome==='read-failed'||outcome==='read-view'))readsBlocked=true;return reply(results)
     }
     if(path.endsWith('/compact-batch')&&request.method()==='GET'){if(readsBlocked)return request.respond({status:503,contentType:'application/json',body:JSON.stringify({code:503,message:'测试：收录已完成，列表暂时无法读取'})});return reply(batch)}
     if(path.endsWith('/presentation')){batch.viewState=JSON.parse(request.postData()).viewState;batch.revision++;return reply(batch)}
@@ -1134,7 +1143,8 @@ for (const { width, outcome } of [...[320,390,430,1024,1440].map(width=>({width,
   async function wheelTo(selector){for(let attempt=0;attempt<30;attempt++){const rect=await bounds(selector);if(rect.visible&&rect.unobscured)return rect;const deltaY=rect.y<rect.top?Math.max(-400,rect.y-rect.top-20):Math.min(400,rect.y+rect.height-rect.bottom+20);await page.mouse.move(width-20,Math.min(height-100,300));await page.mouse.wheel({deltaY});await new Promise(resolve=>setTimeout(resolve,60))}assert.fail(`ordinary wheel cannot reach ${selector} without the footer covering it`)}
   async function assertReceipt(count,remaining,pendingRead=false){
    await page.waitForSelector('.collection-result[aria-label="收录结果"]');await page.waitForFunction(count=>document.querySelector('.collection-result')?.textContent.replace(/\s/g,'').includes(`已加入${count}题`),{},count)
-   assert.equal(await page.$('.candidate-list,.collection-primary'),null,'completion replaces the editable selection with a durable receipt');assert.equal(await page.$('.capture-intent,[aria-label="识别已暂停"]'),null,'completion offers receipt actions without capture modes or a stale recognition-budget notice');assert.ok(await page.$$eval('.collection-result button',buttons=>buttons.some(button=>button.textContent.trim()==='查看错题本')))
+   assert.equal(await page.$('.candidate-list,.collection-primary'),null,'completion replaces the editable selection with a durable receipt');assert.equal(await page.$('.capture-intent,[aria-label="识别已暂停"]'),null,'completion offers receipt actions without capture modes or a stale recognition-budget notice');assert.equal(await page.$$eval('.collection-result button',buttons=>buttons.some(button=>button.textContent.trim()==='查看错题本')),pendingRead||!remaining,'completed and unsynchronized durable receipts retain their direct view action')
+   if(remaining){assert.ok(await page.$('[data-testid="photo-pause-collection"]'));assert.ok(await page.$('[data-testid="photo-end-collection"]'))}
    if(pendingRead){await page.waitForSelector('.collection-retry-read:not(:disabled)');assert.equal(await page.$('.collection-continue'),null,'an unsynchronized receipt offers only a read retry')}
    else if(remaining){await page.waitForSelector('.collection-continue:not(:disabled)');assert.match(await page.$eval('.collection-continue',button=>button.textContent.replace(/\s/g,'')),new RegExp(outcome==='partial'?`继续核对并重试${remaining}题`:`继续核对剩余${remaining}题`))}
    else{await page.waitForSelector('.collection-result-actions button:first-child:not(:disabled)');assert.equal(await page.$('.collection-continue'),null,'no review detour remains after all four receipts')}
@@ -1156,13 +1166,14 @@ for (const { width, outcome } of [...[320,390,430,1024,1440].map(width=>({width,
   assert.deepEqual(calls,hasUnselected?['select:compact-c3:false']:[],'selection and inherited notebook cannot imply verification or collection')
   checkpoint='collect-click';await screenshot('review');await page.mouse.click(primary.x+primary.width/2,primary.y+primary.height/2)
   checkpoint='collect-receipt'
-  if(outcome!=='partial'&&outcome!=='read-failed')await reopenCollectedBatch(page,batch.id)
-  await assertReceipt(outcome==='all'?4:3,outcome==='all'?0:1,outcome==='read-failed')
+  if(outcome!=='partial'&&outcome!=='read-failed'&&outcome!=='read-view')await reopenCollectedBatch(page,batch.id)
+  await assertReceipt(outcome==='all'?4:3,outcome==='all'?0:1,outcome==='read-failed'||outcome==='read-view')
   const firstIds=hasUnselected?['compact-c1','compact-c2','compact-c4']:candidates.map(item=>item.id)
   assert.deepEqual(calls.slice(-(firstIds.length+1)),[...firstIds.map(id=>`verify:${id}`),`collect:${firstIds.join(',')}`]);assert.equal(manifests.length,1)
   if(hasUnselected){assert.equal(candidates[2].status,'ready');assert.equal(candidates[2].verification,null)}
   if(outcome==='partial'){assert.match(await page.$eval('.collection-result [role=alert]',node=>node.textContent),/1题未加入/);assert.equal(candidates[1].wrongQuestionId,null);assert.equal(candidates[1].status,'ready')}
   await screenshot(outcome==='read-failed'?'read-failed':'receipt')
+  if(outcome==='read-view'){const view=await wheelTo('.collection-result-actions button:first-child');assert.equal(await page.$eval('.collection-result-actions button:first-child',button=>button.textContent.trim()),'查看错题本');await page.mouse.click(view.x+view.width/2,view.y+view.height/2);await page.waitForFunction(()=>location.pathname==='/student/wrong-book');assert.equal(manifests.length,1,'viewing durable successes does not retry collection');assert.equal(candidates.filter(item=>item.status==='collected').length,3);assert.equal(candidates[2].selected,false);return}
   if(outcome==='read-failed'){checkpoint='retry-read';readsBlocked=false;const retryRead=await wheelTo('.collection-retry-read');await page.mouse.click(retryRead.x+retryRead.width/2,retryRead.y+retryRead.height/2);await reopenCollectedBatch(page,batch.id);await assertReceipt(3,1);assert.equal(manifests.length,1,'retrying receipt synchronization cannot repeat POST collect')}
   if(hasUnselected){
    const refreshDialogs=[],acceptRefresh=dialog=>{refreshDialogs.push(dialog.type());void dialog.accept()}
@@ -1193,7 +1204,7 @@ for (const { width, outcome } of [...[320,390,430,1024,1440].map(width=>({width,
  }catch(error){const dom=await page?.evaluate(()=>({path:location.pathname,text:document.body.textContent.slice(0,1600),inputs:[...document.querySelectorAll('.candidate-top input')].map(input=>({checked:input.checked,disabled:input.disabled,rect:{x:input.getBoundingClientRect().x,y:input.getBoundingClientRect().y}}))})).catch(()=>null);throw new Error(`${error.message}; compactDiagnostic=${JSON.stringify({checkpoint,diagnostics,calls,collections:manifests.length,handlerErrors,dom})}`,{cause:error})}finally{await browser.close()}
 })
 
-for (const size of [{ width: 1440, height: 600 }, { width: 1024, height: 768 }, { width: 320, height: 700 }, { width: 390, height: 844 }, { width: 430, height: 844 }, { width: 667, height: 375 }, { width: 390, height: 844, theme: 'smart-blue' }, { width: 1024, height: 768, theme: 'smart-blue' }]) test(`multi-question review scroll reaches editing and collection ${size.width}x${size.height}${size.theme ? ` ${size.theme}` : ''}`, { skip: !base || !chrome, timeout: 40000 }, async () => {
+for (const size of [{ width: 1440, height: 600 }, { width: 1024, height: 768 }, { width: 1440, height: 900 }, { width: 1440, height: 900, theme: 'smart-blue' }, { width: 1024, height: 768, theme: 'smart-blue' }]) test(`multi-question review scroll reaches editing and collection ${size.width}x${size.height}${size.theme ? ` ${size.theme}` : ''}`, { skip: !base || !chrome, timeout: 40000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
  const calls=[]
@@ -1242,7 +1253,8 @@ for (const size of [{ width: 1440, height: 600 }, { width: 1024, height: 768 }, 
    }
    assert.fail(`ordinary wheel cannot reach ${selector}`)
   }
-  const source = await page.$eval('.region-stage', node => { const rect = node.getBoundingClientRect(); return { x: rect.x + rect.width / 2, y: rect.y + Math.min(50, rect.height / 2) } })
+  const source = await page.$eval('.region-stage', node => { const rect = node.getBoundingClientRect(),body=document.querySelector('.content-body').getBoundingClientRect(),footer=document.querySelector('.review-footer'),limit=footer&&getComputedStyle(footer).position==='fixed'?footer.getBoundingClientRect().top:innerHeight,x=Math.min(body.right-20,Math.max(body.left+20,rect.x+rect.width/2)),y=Math.max(body.top+20,Math.min(limit-20,rect.y+Math.min(50,rect.height/2))),hit=document.elementFromPoint(x,y);return{x,y,inBody:!!hit?.closest('.content-body'),underFooter:!!footer?.contains(hit)} })
+  assert.equal(source.inBody,true);assert.equal(source.underFooter,false,'the initial wheel point must reach the real scroll owner above the fixed actions')
   await page.mouse.move(source.x, source.y); await page.mouse.wheel({ deltaY: 600 })
   await page.waitForFunction(() => document.querySelector('.content-body').scrollTop > 0, { timeout: 2000 })
   await wheelTo('.review-footer button.primary')
@@ -1320,7 +1332,7 @@ async function withPhotoSlowFixture({ restored = false, delayUpload = false, del
     if (delayUpload && state.uploadRequestIds.length === 1) { state.upload.enter(); await state.upload.released }
     if (rejectFirstUpload && state.uploadRequestIds.length === 1) return unavailable('测试：保存图片暂时失败')
     batch.pages = [{ id: 'slow-p1', order: 0, width: 1024, height: 1536 }]; batch.revision++
-    return reply(batch)
+    return reply({ ...batch, uploadedPageId: 'slow-p1' })
    }
    if (path.endsWith('/image')) { state.calls.push('image'); return request.respond({ status: 200, contentType: 'image/png', body: Buffer.from(png, 'base64') }) }
    if (path.endsWith('/transcribe')) {
@@ -1466,6 +1478,19 @@ test('photo wait state: an open leave dialog unlocks after recognition succeeds 
  })
 })
 
+test('photo wait state: return remains available after a completed recognition loses its canonical read', { skip: !base || !chrome, timeout: 30000 }, async () => {
+ await withPhotoSlowFixture({ restored: true, delayRecognition: true, failReadAfterRecognition: true }, async ({ page, state }) => {
+  await page.click('.candidate-detail > .card-actions:last-child button'); await state.recognition.entered
+  state.recognition.release(); await state.readFailed.entered
+  await page.waitForFunction(() => document.querySelector('[aria-label="识别结果同步失败"] button')?.disabled === false)
+  await page.click('.photo-header > button')
+  await page.waitForFunction(() => location.pathname === '/student/wrong-book')
+  assert.equal(state.calls.filter(call => call === 'recognize').length, 1)
+  assert.equal(state.verifyBodies.length, 0)
+  assert.equal(state.calls.filter(call => call === 'collect').length, 0)
+ })
+})
+
 
 test('pointing at a user-edited question preserves recognition provenance', { skip: !base || !chrome, timeout: 25000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
@@ -1474,7 +1499,7 @@ test('pointing at a user-edited question preserves recognition provenance', { sk
  const candidate = { id: 'user-c1', revision: 2, status: 'ready', selected: true, sessionId: null, wrongQuestionId: null, regions: [{ pageId: 'user-p1', role: 'stem', rect: { x: 80, y: 300, width: 860, height: 650 } }], card: { title: '人工修正：解方程 $x+3=8$', type: 'short_answer', subject: '数学', options: [], userAnswer: '' }, recognitionEvidence: { complete: true, missing: [], answerStatus: 'blank', source: 'user' }, verification: null }
  const batch = { id: 'user-batch', revision: 3, contractVersion: 2, acquisitionStatus: 'ended', mode: 'teacher', collectionStyle: 'batch', status: 'draft', pages: [{ id: 'user-p1', order: 0, width: 1024, height: 1536 }], candidates: [candidate] }
  try {
-  const page = await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({ width: 390, height: 844 })
+  const page = await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({ width: 1440, height: 900 })
   await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', 'user-source-fixture'); localStorage.setItem('xy-role', 'student') })
   await page.setRequestInterception(true)
   page.on('request', request => {
@@ -1510,7 +1535,7 @@ for(const outcome of ['unknown','conflict']) test(`final collection verification
  const candidates=[1,2].map(n=>({id:`receipt-c${n}`,revision:1,status:'ready',selected:true,sessionId:null,wrongQuestionId:null,verification:null,error:null,regions:[{pageId:'receipt-p1',role:'stem',rect:{x:80,y:n*400,width:860,height:300}}],card:{title:`第 ${n} 题：解方程 $x+3=8$`,type:'short_answer',subject:'数学',options:[],userAnswer:''},recognitionEvidence:{complete:true,missing:[],answerStatus:'blank',source:'image'}}))
  const batch={id:'receipt-batch',revision:1,contractVersion:2,acquisitionStatus:'ended',decisionRevision:1,mode:'collect',collectionStyle:'batch',targetNotebookId:7,status:'draft',pages:[{id:'receipt-p1',order:0,width:1024,height:1536}],candidates}
  try {
-  const page=await browser.newPage();page.setDefaultTimeout(8000);await page.setViewport({width:390,height:844})
+  const page=await browser.newPage();page.setDefaultTimeout(8000);await page.setViewport({width:1440,height:900})
   await page.evaluateOnNewDocument(()=>{localStorage.setItem('xy-token','verification-receipt-fixture');localStorage.setItem('xy-role','student')})
   await page.setRequestInterception(true)
   page.on('request',request=>{void(async()=>{

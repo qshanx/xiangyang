@@ -1,0 +1,38 @@
+# Subtest: AI 教练公式排版 ordinary：独立公式、结论框和窄屏滚动
+not ok 59 - AI 教练公式排版 ordinary：独立公式、结论框和窄屏滚动
+  ---
+  duration_ms: 1088.108458
+  type: 'test'
+  location: '/Users/daoer/.codex/worktrees/coach-group-cards/xiangyang/frontend/test/ai-coach-formula-layout.browser.integration.spec.mjs:26:2'
+  failureType: 'testCodeFailure'
+  error: "ENOENT: no such file or directory, open '/tmp/coach-group-cards-screenshots/formula-ordinary-1440.png'"
+  code: 'ENOENT'
+  stack: |-
+    async open (node:internal/fs/promises:639:25)
+    async Object.writeFile (node:internal/fs/promises:1219:14)
+    async CdpPage._maybeWriteTypedArrayToFile (file:///Users/daoer/.codex/worktrees/coach-group-cards/xiangyang/frontend/node_modules/puppeteer-core/lib/puppeteer/api/Page.js:835:13)
+    async CdpPage.screenshot (file:///Users/daoer/.codex/worktrees/coach-group-cards/xiangyang/frontend/node_modules/puppeteer-core/lib/puppeteer/api/Page.js:1084:17)
+    async CdpPage.<anonymous> (file:///Users/daoer/.codex/worktrees/coach-group-cards/xiangyang/frontend/node_modules/puppeteer-core/lib/puppeteer/util/decorators.js:164:24)
+    async TestContext.<anonymous> (file:///Users/daoer/.codex/worktrees/coach-group-cards/xiangyang/frontend/test/ai-coach-formula-layout.browser.integration.spec.mjs:65:40)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+# Subtest: AI 教练公式排版 wrong：独立公式、结论框和窄屏滚动
+not ok 60 - AI 教练公式排版 wrong：独立公式、结论框和窄屏滚动
+  ---
+  duration_ms: 947.948542
+  type: 'test'
+  location: '/Users/daoer/.codex/worktrees/coach-group-cards/xiangyang/frontend/test/ai-coach-formula-layout.browser.integration.spec.mjs:26:2'
+  failureType: 'testCodeFailure'
+  error: "ENOENT: no such file or directory, open '/tmp/coach-group-cards-screenshots/formula-wrong-1440.png'"
+  code: 'ENOENT'
+  stack: |-
+    async open (node:internal/fs/promises:639:25)
+    async Object.writeFile (node:internal/fs/promises:1219:14)
+    async CdpPage._maybeWriteTypedArrayToFile (file:///Users/daoer/.codex/worktrees/coach-group-cards/xiangyang/frontend/node_modules/puppeteer-core/lib/puppeteer/api/Page.js:835:13)
+    async CdpPage.screenshot (file:///Users/daoer/.codex/worktrees/coach-group-cards/xiangyang/frontend/node_modules/puppeteer-core/lib/puppeteer/api/Page.js:1084:17)
+    async CdpPage.<anonymous> (file:///Users/daoer/.codex/worktrees/coach-group-cards/xiangyang/frontend/node_modules/puppeteer-core/lib/puppeteer/util/decorators.js:164:24)
+    async TestContext.<anonymous> (file:///Users/daoer/.codex/worktrees/coach-group-cards/xiangyang/frontend/test/ai-coach-formula-layout.browser.integration.spec.mjs:65:40)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...

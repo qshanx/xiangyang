@@ -3,7 +3,13 @@ import 'reflect-metadata'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
+import { copyFileSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { Prisma, PrismaClient } from '@prisma/client'
+import { LegacyTutorLearningUnit } from '../src/learning-core/adapters/legacy/legacy-tutor-learning-unit'
+import { RoutedLearningUnit } from '../src/learning-core/implementation/routed-learning-unit'
 import { StudentService } from '../src/student/student.service'
 import { StudentController } from '../src/student/student.controller'
 import { StudentChatSessionService } from '../src/student/student-chat-session.service'
@@ -17,12 +23,13 @@ import { coachAgentHistory, newCoachAgentState } from '../src/student/coach-agen
 import { modelAgentFingerprint, readVerifiedCoachAgentCapability, readVerifiedCoachAgentBinding } from '../src/learning-core/coach-agent/coach-agent-capability'
 import { coachToolFingerprint, type CoachAgentExecution } from '../src/learning-core/coach-agent/coach-agent-runner'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
-import type { CoachUiInput, CoachUiSubmission } from '../src/learning-core/public/v1/coach-agent-ui'
+import { decodeCoachAgentUi, type CoachUiInput, type CoachUiSubmission } from '../src/learning-core/public/v1/coach-agent-ui'
 import { TutorAnswerIdentityTransactionParticipant } from '../src/learning-core/implementation/tutor-answer-identity-transaction-participant'
 import { TutorConversationHandler } from '../src/learning-core/implementation/tutor-conversation-handler'
 import { AiModelsService } from '../src/ai-models/ai-models.service'
 import { AdapterRegistry } from '../src/ai-models/adapters/adapter-registry'
 import { ConversationContext } from '../src/rag/conversation-context'
+import { RetrievalService } from '../src/rag/retrieval.service'
 import { SourceCitationService } from '../src/rag/source-citation.service'
 import { LlmService } from '../src/rag/llm.service'
 import { PrismaLearningRoundStreamParticipant } from '../src/learning-core/round/implementation/learning-round-stream-participant'
@@ -31,6 +38,19 @@ import { TutorQualityFeedbackDeletionParticipant } from '../src/learning-core/tu
 const url = process.env.COACH_AGENT_TEST_DATABASE_URL
 const card: CoachUiInput = { layout: 'stack', blocks: [{ id: 'difficulty', type: 'choice', purpose: 'diagnostic', prompt: '卡在哪一步？',
   options: ['读题', '条件', '公式', '计算', '检查'].map((label, i) => ({ id: `o${i}`, label })), allowNotes: true }] }
+const boxPlot: CoachUiInput = { layout: 'stack', blocks: [{ id: 'comparison', type: 'math', title: '成绩箱线图', format: 'math-diagram', source: JSON.stringify({ kind: 'box-plot', groups: [
+  { label: '甲班', values: [50, 65, 75, 85, 100] }, { label: '乙班', values: [55, 70, 80, 90, 100] },
+] }) }] }
+const geometry: CoachUiInput = { layout: 'stack', blocks: [{ id: 'triangle', type: 'math', title: '三角形', format: 'geometry', source: 'A=point(0,4)\nB=point(6,0)\nC=point(0,0)\nAC=line(A,C)\nBC=line(B,C)\nAB=line(A,B)\nmark(right,A,C,B)' }] }
+const invalidGeometry: CoachUiInput = { layout: 'stack', blocks: [{ ...geometry.blocks[0], source: (geometry.blocks[0] as any).source.replace('mark(right,A,C,B)', 'mark(right,C,A,B)') } as any] }
+
+const groupedCard: CoachUiInput = { layout: 'grid', blocks: [...card.blocks,
+  { id: 'plan', type: 'fill_blank', purpose: 'diagnostic', prompt: '下一步怎么检查？', fields: [{ id: 'method', label: '检查方法' }], allowNotes: true },
+  { id: 'steps', type: 'steps', title: '检查路径', items: [{ title: '条件', description: '保留只读提示。' }] },
+] }
+const groupedAnswer = (presentationId: string): CoachUiSubmission & { version: 2 } => ({ presentationId, version: 2, requestId: randomUUID(), answers: [
+  { blockId: 'difficulty', optionId: 'o3', notes: '原始负号疑问' }, { blockId: 'plan', values: { method: '逐步代入核对' }, notes: '完整原话补充' },
+] })
 
 const contextCard: CoachUiInput = { layout: 'grid', blocks: [...card.blocks,
   { id: 'source-flow', type: 'flow', title: '原卡流程', nodes: [{ id: 'read', label: '完整条件' }, { id: 'solve', label: '代入原式' }], edges: [{ from: 'read', to: 'solve' }] },
@@ -124,6 +144,16 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
     if (response === 'fail') throw new Error('synthetic upstream interruption')
     if (response === 'partial-fail') { yield { content: '先检查条件。' }; throw new Error('synthetic partial interruption') }
     if (response === 'card') {
+      if (toolCard === geometry) {
+        const toolResults = request.messages.filter((message: any) => message.role === 'tool')
+        if (toolResults.some((message: any) => !String(message.content).includes('invalid_diagram'))) { yield { content: '图形已修正。' }; yield { content: '', finishReason: 'stop' }; return }
+        const candidate = toolResults.some((message: any) => String(message.content).includes('invalid_diagram')) ? geometry : invalidGeometry
+        yield { content: '', toolCallDeltas: [{ index: 0, id: `geometry-${calls}`, function: { name: 'present_learning_ui', arguments: JSON.stringify(candidate) } }] }
+        yield { content: '', finishReason: 'tool_calls' }; return
+      }
+      if (toolCard === boxPlot && request.messages.some((message: any) => message.role === 'tool' && message.tool_call_id?.startsWith('call-'))) {
+        yield { content: '乙班的中位数更高。' }; yield { content: '', finishReason: 'stop' }; return
+      }
       yield { content: '', toolCallDeltas: [{ index: 0, id: `call-${calls}`, function: { name: 'present_learning_ui', arguments: JSON.stringify(toolCard) } }] }
       yield { content: '', finishReason: 'tool_calls' }
     } else { yield { content: replyText }; yield { content: '', finishReason: 'stop' } }
@@ -146,6 +176,161 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
     return events
   }
   try {
+    await t.test('v1 HTTP SSE retry of a v2 pure-UI continuation keeps the original v1 submission and returns one safe readable projection', async () => {
+      const compat = await session()
+      toolCard = card; response = 'card'
+      await send(compat.id, { content: '先生成旧卡', agentUiVersion: 1 })
+      const initialRows = await read(compat.id)
+      const original = { presentationId: (initialRows[1].agentState as any).ui.presentations[0].id,
+        version: 1 as const, requestId: randomUUID(), blockId: 'difficulty', optionId: 'o3', notes: '保留旧卡原始回答' }
+      const continuation: CoachUiInput = { layout: 'stack', blocks: [...card.blocks,
+        { id: 'compat-flow', type: 'flow', title: '恢复流程唯一标题', nodes: [{ id: 'read', label: '读取原始条件' }, { id: 'check', label: '检查对应关系' }], edges: [{ from: 'read', to: 'check' }] },
+        { id: 'compat-steps', type: 'steps', title: '恢复步骤唯一标题', items: [{ title: '观察已知', description: '保留这一步的解释。' }] },
+        { id: 'compat-geometry', type: 'math', title: '恢复图形唯一标题', format: 'geometry', source: 'A=point(0,0)\nB=point(2,0)\nAB=line(A,B)' },
+      ] }
+      const routed = new RoutedLearningUnit(new LegacyTutorLearningUnit(service, {} as any), {} as any)
+      const http = new StudentController(service, {} as any, {} as any, {} as any, routed as any, {} as any)
+      const invoke = async (version: 1 | 2, agentSubmission: CoachUiSubmission) => {
+        const chunks: string[] = []
+        await http.sendMessageStream(compat.id, { content: '', agentUiVersion: version, agentSubmission }, req,
+          { setHeader() {}, flushHeaders() {}, on() {}, off() {}, write(chunk: string) { chunks.push(chunk) }, end() {} } as any)
+        const frames = chunks.join('').split(/\r?\n\r?\n/).map(frame => ({
+          event: frame.split(/\r?\n/).find(line => line.startsWith('event:'))?.slice(6).trim(),
+          data: frame.split(/\r?\n/).filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n'),
+        })).filter(frame => frame.data).map(frame => ({ event: frame.event, value: JSON.parse(frame.data) }))
+        return { frames, body: chunks.join('') }
+      }
+      const record = identity.recordV1.bind(identity)
+      toolCard = continuation
+      identity.recordV1 = async () => { throw new Error('synthetic cross-version final transaction failure') }
+      let failed: Awaited<ReturnType<typeof invoke>>
+      try { failed = await invoke(2, original) }
+      finally { identity.recordV1 = record; toolCard = card }
+      assert.equal(failed.frames.filter(frame => frame.event === 'error').length, 1)
+      const interrupted = await read(compat.id), assistant = interrupted[3]
+      assert.equal(interrupted.length, 4); assert.equal(assistant.content, ''); assert.equal(assistant.contentType, 'process_failed')
+      assert.equal((assistant.agentState as any).ui.version, 2)
+      const oldHistory = await controller.getMessages(compat.id, req, { agentUiVersion: '1' }) as any[]
+      assert.deepEqual(oldHistory[3].agentRetry, original); assert.equal(oldHistory[3].agentUi, undefined)
+      const callsBefore = calls, restored = await invoke(1, oldHistory[3].agentRetry)
+      assert.equal(calls, callsBefore, 'persisted pure UI resumes without executing the model/tool again')
+      const done = restored.frames.filter(frame => frame.event === 'done')
+      assert.equal(done.length, 1); assert.equal(done[0].value.id, assistant.id)
+      assert.equal(restored.frames.some(frame => frame.event === 'error'), false)
+      for (const frame of restored.frames.filter(frame => frame.event === 'agent_ui')) {
+        assert.equal(frame.value.agentUi.version, 1)
+        assert.ok((frame.value.agentUiUpdates || []).every((update: any) => update.agentUi.version === 1))
+      }
+      const persisted = await read(compat.id)
+      assert.deepEqual(persisted.map(row => [row.id, row.sequence]), interrupted.map(row => [row.id, row.sequence]))
+      assert.equal(persisted[3].content, '', 'fallback is a public projection, never rewritten into the private persisted model body')
+      assert.deepEqual((persisted[3].agentState as any).submission, original)
+      const text = restored.frames.filter(frame => !frame.event && typeof frame.value.t === 'string').map(frame => frame.value.t).join('')
+      const expected = (await controller.getMessages(compat.id, req, { agentUiVersion: '1' }) as any[])[3].content
+      assert.equal(text, expected, 'v1 SSE must return the same readable projection as the saved GET, including pure UI')
+      for (const phrase of ['恢复流程唯一标题', '恢复步骤唯一标题', '恢复图形唯一标题', '卡在哪一步？']) assert.equal(text.split(phrase).length - 1, 1, `${phrase} appears exactly once`)
+      assert.match(text, /读取原始条件/); assert.match(text, /观察已知/); assert.match(text, /计算/)
+      assert.doesNotMatch(text, /point\(|line\(|agentState|receipts|tool_calls|present_learning_ui|afterTextOffset/)
+    })
+    await t.test('v1 non-streaming first recovery of a v2 pure-UI continuation returns a safe public projection without altering the saved body', async () => {
+      // This is a separate conversation: non-streaming must be its first recovery,
+      // rather than replaying a turn already completed by the SSE regression.
+      const compat = await session()
+      toolCard = card; response = 'card'
+      await send(compat.id, { content: '非流式独立旧卡', agentUiVersion: 1 })
+      const initialRows = await read(compat.id)
+      const original = { presentationId: (initialRows[1].agentState as any).ui.presentations[0].id,
+        version: 1 as const, requestId: randomUUID(), blockId: 'difficulty', optionId: 'o3', notes: '非流式原始旧卡回答' }
+      const continuation: CoachUiInput = { layout: 'stack', blocks: [...card.blocks,
+        { id: 'compat-flow', type: 'flow', title: '非流式恢复流程唯一标题', nodes: [{ id: 'read', label: '读取原始条件' }, { id: 'check', label: '检查对应关系' }], edges: [{ from: 'read', to: 'check' }] },
+        { id: 'compat-steps', type: 'steps', title: '非流式恢复步骤唯一标题', items: [{ title: '观察已知', description: '保留这一步的解释。' }] },
+        { id: 'compat-geometry', type: 'math', title: '非流式恢复图形唯一标题', format: 'geometry', source: 'A=point(0,0)\nB=point(2,0)\nAB=line(A,B)' },
+      ] }
+      const routed = new RoutedLearningUnit(new LegacyTutorLearningUnit(service, {} as any), {} as any)
+      const http = new StudentController(service, {} as any, {} as any, {} as any, routed as any, {} as any)
+      const record = identity.recordV1.bind(identity)
+      toolCard = continuation
+      identity.recordV1 = async () => { throw new Error('synthetic non-streaming cross-version final transaction failure') }
+      try { await assert.rejects(http.sendMessage(compat.id, { content: '', agentUiVersion: 2, agentSubmission: original }, req)) }
+      finally { identity.recordV1 = record; toolCard = card }
+      const interrupted = await read(compat.id), assistant = interrupted[3]
+      assert.equal(interrupted.length, 4); assert.equal(assistant.content, ''); assert.equal(assistant.contentType, 'process_failed')
+      assert.equal((assistant.agentState as any).ui.version, 2)
+      const oldHistory = await controller.getMessages(compat.id, req, { agentUiVersion: '1' }) as any[]
+      assert.deepEqual(oldHistory[3].agentRetry, original); assert.equal(oldHistory[3].agentUi, undefined)
+      const callsBefore = calls
+      const result: any = await http.sendMessage(compat.id, { content: '', agentUiVersion: 1, agentSubmission: oldHistory[3].agentRetry }, req)
+      assert.equal(calls, callsBefore, 'non-streaming first recovery must reuse the persisted UI tool receipt')
+      const persisted = await read(compat.id)
+      assert.deepEqual(persisted.map(row => [row.id, row.sequence]), interrupted.map(row => [row.id, row.sequence]))
+      assert.equal(persisted[3].content, '', 'the readable fallback must not replace the persisted model body')
+      const savedState = persisted[3].agentState as any, interruptedState = assistant.agentState as any
+      assert.deepEqual(savedState.submission, original)
+      assert.deepEqual(savedState.ui, interruptedState.ui); assert.deepEqual(savedState.receipts, interruptedState.receipts)
+      const expected = (await controller.getMessages(compat.id, req, { agentUiVersion: '1' }) as any[])[3].content
+      assert.equal(result.content, expected, 'non-streaming first recovery must return the same safe text as GET')
+      assert.equal(result.id, assistant.id)
+      assert.equal(result.agentUi, undefined); assert.equal(result.assistantMessage?.agentUi, undefined)
+      assert.equal(result.agentUiUpdates?.length, 1, 'the original supported v1 card still receives its saved answer')
+      assert.deepEqual(result.agentUiUpdates[0], { messageId: persisted[1].id, agentUi: (persisted[1].agentState as any).ui })
+      assert.equal(result.agentUiUpdates[0].agentUi.version, 1)
+      assert.ok(decodeCoachAgentUi(result.agentUiUpdates[0].agentUi))
+      if (result.assistantMessage) assert.equal(result.assistantMessage.content, expected)
+      for (const phrase of ['非流式恢复流程唯一标题', '非流式恢复步骤唯一标题', '非流式恢复图形唯一标题', '卡在哪一步？']) assert.equal(result.content.split(phrase).length - 1, 1, `${phrase} appears exactly once`)
+      assert.match(result.content, /读取原始条件/); assert.match(result.content, /观察已知/); assert.match(result.content, /计算/)
+      const { agentUiUpdates: supportedUpdates, ...publicReply } = result
+      assert.doesNotMatch(JSON.stringify(publicReply), /point\(|line\(|agentState|receipts|tool_calls|present_learning_ui|afterTextOffset/)
+      assert.doesNotMatch(JSON.stringify(supportedUpdates), /point\(|line\(|agentState|receipts|tool_calls|present_learning_ui/)
+    })
+    // v2 uses the same real ChatSession transaction and preserves one logical turn through failure/retry.
+    const grouped = await session()
+    toolCard = groupedCard; response = 'card'
+    await send(grouped.id, { content: '两个问题一起看看', agentUiVersion: 2 })
+    const groupedSource = (await read(grouped.id))[1], group = (groupedSource.agentState as any).ui.presentations[0]
+    assert.equal(group.version, 2)
+    const groupAnswer = groupedAnswer(group.id), groupDto = { content: '', agentUiVersion: 2, agentSubmission: groupAnswer }
+    const beforeGroup = await read(grouped.id)
+    for (const answers of [groupAnswer.answers.slice(0, 1), [groupAnswer.answers[0], groupAnswer.answers[0]], [...groupAnswer.answers, { blockId: 'steps', optionId: 'o0' }]]) {
+      await assert.rejects(send(grouped.id, { ...groupDto, agentSubmission: { ...groupAnswer, answers } }))
+      assert.deepEqual(await read(grouped.id), beforeGroup, 'invalid group must commit neither a partial receipt nor a logical turn')
+    }
+    const submitGroup = StudentCoachAgentOwner.submit
+    ;(StudentCoachAgentOwner as any).submit = async (...args: Parameters<typeof StudentCoachAgentOwner.submit>) => {
+      await submitGroup(...args); throw new Error('synthetic group transaction rollback')
+    }
+    try { await assert.rejects(send(grouped.id, groupDto), /group transaction rollback/) }
+    finally { StudentCoachAgentOwner.submit = submitGroup }
+    assert.deepEqual(await read(grouped.id), beforeGroup)
+    response = 'partial-fail'; await assert.rejects(send(grouped.id, groupDto), /interruption/)
+    const failedGroup = await read(grouped.id)
+    assert.equal(failedGroup.length, 4); assert.equal((failedGroup[1].agentState as any).ui.presentations[0].submissions.length, 1)
+    const groupReplyId = failedGroup[3].id
+    for (const query of [undefined, { agentUiVersion: '1' }]) {
+      const legacy = await controller.getMessages(grouped.id, req, query) as any[]
+      assert.equal(legacy.some(message => message.agentUi || message.agentRetry), false)
+      assert.match(legacy[1].content, /逐步代入核对/); assert.match(legacy[1].content, /完整原话补充/)
+    }
+    const modern = await controller.getMessages(grouped.id, req, { agentUiVersion: '2' }) as any[]
+    assert.deepEqual(modern[3].agentRetry, groupAnswer)
+    response = 'text'; await send(grouped.id, { ...groupDto, agentSubmission: { ...groupAnswer, answers: [...groupAnswer.answers].reverse() } })
+    const groupSaved = await read(grouped.id)
+    assert.equal(groupSaved.length, 4); assert.equal(groupSaved[3].id, groupReplyId)
+    assertSubmittedContext(requests.at(-1), groupSaved[1], groupAnswer)
+    const groupCalls = calls
+    await Promise.all([send(grouped.id, groupDto), send(grouped.id, groupDto)])
+    assert.equal(calls, groupCalls); assert.equal((await read(grouped.id)).length, 4)
+    await assert.rejects(send(grouped.id, { ...groupDto, agentSubmission: { ...groupAnswer, answers: [groupAnswer.answers[0], { ...groupAnswer.answers[1], notes: 'changed' }] } }), /不同回答/)
+    const foreignGroupSession = await session(); await assert.rejects(send(foreignGroupSession.id, groupDto), /无权/)
+    assert.equal((await read(foreignGroupSession.id)).length, 0)
+    const groupLong = await session(); response = 'card'
+    await send(groupLong.id, { content: '先保存整组卡片', agentUiVersion: 2 })
+    const longSource = (await read(groupLong.id))[1], longAnswer = groupedAnswer((longSource.agentState as any).ui.presentations[0].id)
+    await db.chatMessage.createMany({ data: Array.from({ length: 16 }, (_, i) => ({ sessionId: groupLong.id,
+      role: i % 2 === 0 ? 'user' : 'assistant', content: `稍早文字${i}`, sequence: i + 3 })) })
+    response = 'text'; await send(groupLong.id, { content: '', agentUiVersion: 2, agentSubmission: longAnswer })
+    const longSaved = await read(groupLong.id)
+    assert.equal(longSaved.length, 20); assertSubmittedContext(requests.at(-1), longSaved[1], longAnswer)
+    toolCard = card; response = 'card'
     const ordinary = await session()
     const initial = await send(ordinary.id, { content: '帮我定位卡点', agentUiVersion: 1 })
     const done = initial.at(-1)
@@ -327,6 +512,8 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
       assert.equal(generated.at(-1).content, replyText)
       assert.match(requests.at(-1).messages[0].content, /multiple_choice/)
       assert.match(requests.at(-1).messages[0].content, /true_false/)
+      assert.match(requests.at(-1).messages[0].content, /需要画图时必须调用 present_learning_ui/)
+      assert.doesNotMatch(requests.at(-1).messages[0].content, /先在普通引导文字中输出一张完整的 `geometry`/)
       const answer = `[AI_COACH_ANSWER]${JSON.stringify({ questionId: question.id, questionMessageId: String(generated.at(-1).assistantMessage.id), questionType: question.type, answer: question.type === 'multiple_choice' ? 'A,B' : '正确' })}[/AI_COACH_ANSWER]`
       replyText = '已核对你的作答。'
       await send(legacy.id, { content: answer, agentUiVersion: 1 })
@@ -543,6 +730,37 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
     assert.equal(cancelledRows[1].contentType, 'process_stopped'); assert.equal((cancelledRows[1].agentState as any).status, 'stopped')
     assert.equal(await observer.tutorAnswerIdentity.count({ where: { v1MessageId: cancelledRows[1].id } }), 0)
 
+    await t.test('普通追问已保存但客户端丢失响应时重放原请求不重复生成', async () => {
+      const target = await session(), content = '可以紧接着讲第二题'
+      const context = { idempotencyKey: `lost-response-${suffix}`, conversationRef: `student-v1-session:${target.id}` }
+      response = 'text'; replyText = '第二题应先移项。'
+      const first = await send(target.id, { content, agentUiVersion: 1 }, undefined, context)
+      const before = calls, repeated = await send(target.id, { content, agentUiVersion: 1 }, undefined, context)
+      assert.equal(calls, before, '已保存的请求只重放，不重复调用模型')
+      assert.equal(repeated.at(-1).content, first.at(-1).content)
+      assert.equal((await read(target.id)).length, 2)
+      response = 'card'; replyText = '一起检查符号。'
+    })
+
+    await t.test('普通追问流中断后以同一请求恢复，保留前文且不重复消息', async () => {
+      const target = await session(), content = '可以紧接着讲第二题'
+      const context = { idempotencyKey: `second-question-${suffix}`, conversationRef: `student-v1-session:${target.id}` }
+      response = 'partial-fail'
+      await assert.rejects(send(target.id, { content, agentUiVersion: 1 }, undefined, context), /partial interruption/)
+      const interrupted = await read(target.id)
+      assert.equal(interrupted.length, 2)
+      assert.equal(interrupted[1].contentType, 'process_failed')
+      assert.equal(interrupted[1].content, '先检查条件。')
+      response = 'text'; replyText = '继续讲第二题。'
+      const recovered = await send(target.id, { content, agentUiVersion: 1 }, undefined, context)
+      const saved = await read(target.id)
+      assert.deepEqual(saved.map(row => row.id), interrupted.map(row => row.id))
+      assert.equal(saved.length, 2)
+      assert.equal(recovered.at(-1).content, '先检查条件。继续讲第二题。')
+      assert.equal(saved[1].content, recovered.at(-1).content)
+      response = 'card'; replyText = '一起检查符号。'
+    })
+
     const material = await db.knowledgeBase.create({ data: { name: `引用隔离-${suffix}`, createdById: student.id } })
     const originals = Object.fromEntries(['conversation', 'filterAccessibleKbIds', 'retrieval', 'sourceCitations', 'aiRouter', 'prepareTeachingInstruction', 'embedder'].map(key => [key, (service as any)[key]]))
     try {
@@ -552,6 +770,131 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
         const chunk = await db.knowledgeChunk.create({ data: { documentId: document.id, chunkIndex: 0, content: `授权教材片段${index}`, contentHash: String(index).repeat(64), metadata: { page: index + 1 } } })
         chunks.push({ chunkId: chunk.id, documentId: document.id, content: chunk.content, score: 1 })
       }
+      for (const configured of [false, true]) await t.test(`同版教材追问只用本轮完整正文，固定指令=${configured}`, async () => {
+        const doc = await db.knowledgeDocument.findUniqueOrThrow({ where: { id: chunks[0].documentId } })
+        const metadata = { contentType: 'body', chapterPath: 'Unit 4 Stories', sectionPath: '4-B Section B', sectionCode: '4-B', pageStart: 44, pageEnd: 45 }
+        const later = 'At the bridge, the duckling found a paper lantern.'
+        const ending = 'At the pond, it returned a silver bell.'
+        const story = 'Once upon a time a duckling set off alone. ' + 'It followed the road past the hills and the silent trees. '.repeat(7) + later + ' ' + ending
+        const versionId = 73
+        const embedder = { areKnowledgeBasesReady: async () => true } as any
+        const retrieval = new RetrievalService({
+          documentVersionChunk: { findMany: async () => [{ id: chunks[0].chunkId, metadata,
+            content: `1a Read the captions. 1b The Ugly Duckling ${story} 1c Answer the questions.` }] },
+        } as any, embedder, {} as any)
+        ;(retrieval as any).captureSnapshot = async () => new Map([[doc.id, {
+          versionId, fileName: doc.fileName, fileHash: doc.fileHash, knowledgeBaseId: material.id,
+        }]])
+        // Any generic fallback is deliberately less useful than the same-version RAG.
+        retrieval.retrieve = async () => [chunks[1]]
+        ;(service as any).filterAccessibleKbIds = async (_userId: number, ids: number[]) => ids.filter(id => id === material.id)
+        ;(service as any).conversation = new ConversationContext(db, retrieval)
+        ;(service as any).retrieval = retrieval
+        ;(service as any).embedder = embedder
+        const citations = new SourceCitationService(db)
+        const resolve = citations.resolve.bind(citations)
+        citations.resolve = async results => {
+          const source = await resolve(results.map(chunk => ({ ...chunk, documentVersionId: undefined })))
+          return source.map(citation => citation.documentId === doc.id ? { ...citation, documentVersionId: versionId } : citation)
+        }
+        ;(service as any).sourceCitations = citations
+        ;(service as any).prepareTeachingInstruction = configured ? async () => ({
+          resolution: { kind: 'selected', instruction: { requiresKnowledgeBase: true, systemPrompt: '合成指令：用中文教学。' } },
+          model: { id: model.id, modelAlias: modelCode, maxTokens: 2000 }, kbIds: [material.id],
+        }) : originals.prepareTeachingInstruction
+        const target = await session()
+        await db.chatSession.update({ where: { id: target.id }, data: { selectedKbIds: JSON.stringify([material.id]) } })
+        response = 'text'; replyText = '这是课文概括。[S1]'
+        await send(target.id, { content: '请用三句话概括 Unit 4 Section B 1b 的《丑小鸭》，从开头讲到结尾，说明依据的是哪份教材，不摘录原文。', agentUiVersion: 2 })
+        const first = requests.at(-1)
+        assert.ok(first.messages[0].content.includes(ending), '首轮须把正文结尾送入模型')
+        if (configured) assert.match(first.messages[0].content, /合成指令/)
+        const oldReply = (await read(target.id)).at(-1)!
+        const previous = { ...(oldReply.agentState as any), receipts: [{ callId: 'old-material-search', name: 'search_learning_material',
+          fingerprint: 'synthetic', input: { query: '课文' }, output: { sources: [{ citationLabel: 'S7', snippet: '旧检索只找到开头，后面就断了。' }] },
+          afterTextOffset: 0 }] }
+        await db.chatMessage.update({ where: { id: oldReply.id }, data: { agentState: previous, content: '旧回答误判：后面的教材正文没有命中。[S7]' } })
+        replyText = '桥边和池塘两处情节的讲解。[S1]'
+        const next = await send(target.id, { content: '请接着一段一段讲解。重点讲开头之后的两处情节，每处各给一个词组、一个语法点和一个自拟例句，并标注教材来源；只用这轮检索到的正文，不摘录原文。', agentUiVersion: 2 })
+        const followup = requests.at(-1)
+        const modelInput = JSON.stringify(followup.messages)
+        assert.doesNotMatch(modelInput, /旧检索只找到开头|旧回答误判|old-material-search/, '旧轮检索回执不能成为本轮教材依据')
+        assert.ok(modelInput.includes(later) && modelInput.includes(ending), '追问的模型请求必须包含开头以后的两处')
+        assert.ok(!followup.tools.some((tool: any) => tool.function.name === 'search_learning_material'))
+        assert.equal(next.at(-1).sources[0].documentVersionId, versionId)
+        const stored = (await read(target.id)).at(-1)!
+        assert.equal(stored.content, replyText)
+        assert.equal((stored.sources as any)[0].documentVersionId, versionId)
+      })
+      ;(service as any).prepareTeachingInstruction = originals.prepareTeachingInstruction
+      await t.test('教材首问没有可核验来源时不能冒称教材原文', async () => {
+        ;(service as any).filterAccessibleKbIds = async (_userId: number, ids: number[]) => ids.filter(id => id === material.id)
+        ;(service as any).conversation = new ConversationContext(db, { readConversationContext: async () => ({ chunks: [], background: '本轮索引未就绪，背景不可作为原文依据。' }) } as any)
+        ;(service as any).retrieval = { retrieve: async () => [] }
+        ;(service as any).sourceCitations = new SourceCitationService(db)
+        const target = await session()
+        await db.chatSession.update({ where: { id: target.id }, data: { selectedKbIds: JSON.stringify([material.id]) } })
+        response = 'text'; replyText = '教材原文说：这是一个未经核验的说法。'
+        let recorded = 0
+        const evidence = { idempotencyKey: `no-source-${suffix}`, conversationRef: `student-v1-session:${target.id}`,
+          requestId: randomUUID(), correlationId: randomUUID(), occurredAt: new Date().toISOString(),
+          record: async () => { recorded++; return { results: [{ status: 'recorded', evidenceRef: 'synthetic-evidence' }] } } }
+        await assert.rejects(send(target.id, { content: '教材第九页写了什么', agentUiVersion: 1 }, undefined, evidence), /无法核验/)
+        assert.equal(recorded, 0, '不可用提示不得记录为 tutor_answered completed')
+        const saved = await read(target.id)
+        assert.equal(saved.at(-1)?.contentType, 'process_failed')
+        assert.match(saved.at(-1)?.content || '', /无法核验/)
+        assert.doesNotMatch(saved.at(-1)?.content || '', /教材原文说/)
+      })
+      for (const question of ['我要学三角形', '书上是怎么讲的', '请依据我选择的教材说明三角形定义，并标明原文来源。']) await t.test(`自然教材提问可恢复来源：${question}`, async () => {
+        ;(service as any).filterAccessibleKbIds = async (_userId: number, ids: number[]) => ids.filter(id => id === material.id)
+        ;(service as any).conversation = new ConversationContext(db, { readConversationContext: async () => ({ chunks: [], background: '本轮索引未就绪。' }) } as any)
+        let searches = 0
+        ;(service as any).retrieval = { retrieve: async () => { searches++; return [chunks[0]] } }
+        ;(service as any).sourceCitations = new SourceCitationService(db)
+        const target = await session()
+        await db.chatSession.update({ where: { id: target.id }, data: { selectedKbIds: JSON.stringify([material.id]) } })
+        response = 'text'; replyText = '参考已找到的教材片段[S1]。'
+        const events = await send(target.id, { content: question, agentUiVersion: 1 })
+        const done = events.at(-1)
+        assert.equal(searches, 1)
+        assert.match(done.content, /教材片段/)
+        assert.equal(done.sources.length, 1)
+        assert.equal(done.sources[0].documentId, chunks[0].documentId)
+        assert.doesNotMatch(requests.at(-1).messages[0].content, /本轮索引未就绪/, '重查后的来源不能与旧版本背景混用')
+      })
+      await t.test('选择教材后的感谢等普通闲聊不被强制检索拦截', async () => {
+        ;(service as any).filterAccessibleKbIds = async (_userId: number, ids: number[]) => ids.filter(id => id === material.id)
+        ;(service as any).conversation = new ConversationContext(db, { readConversationContext: async () => ({ chunks: [], background: '暂未读取背景。' }) } as any)
+        ;(service as any).retrieval = { retrieve: async () => assert.fail('普通感谢不应强制补充检索') }
+        ;(service as any).sourceCitations = new SourceCitationService(db)
+        const target = await session()
+        await db.chatSession.update({ where: { id: target.id }, data: { selectedKbIds: JSON.stringify([material.id]) } })
+        response = 'text'; replyText = '不客气。'
+        const events = await send(target.id, { content: '谢谢', agentUiVersion: 1 })
+        assert.equal(events.at(-1).content, '不客气。')
+      })
+      await t.test('带图的教材首问也须检索且无来源不写完成证据', async () => {
+        ;(service as any).filterAccessibleKbIds = async (_userId: number, ids: number[]) => ids.filter(id => id === material.id)
+        ;(service as any).conversation = new ConversationContext(db, { readConversationContext: async () => ({ chunks: [], background: '索引未就绪。' }) } as any)
+        let query = ''
+        ;(service as any).retrieval = { retrieve: async (value: string) => { query = value; return [] } }
+        ;(service as any).sourceCitations = new SourceCitationService(db)
+        ;(service as any).aiRouter = { parseAttachments: async () => ({ parsed: [{ type: 'image', content: '合成三角形题图' }], textSections: [] }),
+          buildEnrichedQuestion: (text: string, parsed: any[]) => `${text}\n${parsed[0].content}` }
+        const target = await session()
+        await db.chatSession.update({ where: { id: target.id }, data: { selectedKbIds: JSON.stringify([material.id]) } })
+        let recorded = 0
+        const evidence = { idempotencyKey: `image-no-source-${suffix}`, conversationRef: `student-v1-session:${target.id}`,
+          requestId: randomUUID(), correlationId: randomUUID(), occurredAt: new Date().toISOString(),
+          record: async () => { recorded++; return { results: [{ status: 'recorded', evidenceRef: 'synthetic-evidence' }] } } }
+        try {
+          await assert.rejects(send(target.id, { content: '请依据教材解释这道题', agentUiVersion: 1,
+            attachments: [{ type: 'image', url: 'synthetic-unused.png', name: '合成题图' }] }, undefined, evidence), /无法核验/)
+          assert.match(query, /合成三角形题图/)
+          assert.equal(recorded, 0)
+        } finally { (service as any).aiRouter = originals.aiRouter }
+      })
       const figureContext = '【教材图号定位】图1-2，PDF物理第2页。本轮未传递图像像素，不能声称看过原图。学生可以点击教材来源卡查看同版原页及配图。教材整理正文节选：A与E是对应点。'
       Object.assign(chunks[1], { retrievalKind: 'figure_location', content: figureContext })
       for (const configured of [false, true]) {
@@ -713,6 +1056,35 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
     assert.match(String(practiceAgent.messages[0].content), /"type":"open"/)
     const conversation = new WrongQuestionConversationSession(db, ai)
     const wrongController = new StudentUploadedWrongQuestionController(new StudentUploadedWrongQuestionService(db, ai))
+    const groupQuestion = await db.question.create({ data: { questionBankId: bank.id, type: 'fill', title: '组合卡合成题', content: {}, correctAnswer: '2', createdById: student.id } })
+    const groupWrong = await db.wrongQuestion.create({ data: { userId: student.id, questionId: groupQuestion.id, sourceType: 'manual', userAnswer: '3', correctAnswer: '2' } })
+    const wrongGroupRequest = { action: 'conversation_send', stage: 'guide', message: '两个问题一起看看', requestId: randomUUID(), agentUiVersion: 2 }
+    toolCard = groupedCard; response = 'card'
+    await conversation.action(student.id, groupWrong.id, wrongGroupRequest)
+    const wrongGroupRead = async () => ((await observer.wrongQuestion.findUniqueOrThrow({ where: { id: groupWrong.id } })).coachingState as any).conversation
+    const wrongGroupSource = await wrongGroupRead(), wrongGroupAnswer = groupedAnswer(wrongGroupSource.messages[1].agentState.ui.presentations[0].id)
+    const wrongGroupBody = { ...wrongGroupRequest, requestId: wrongGroupAnswer.requestId, message: '', agentSubmission: wrongGroupAnswer }
+    await assert.rejects(conversation.action(student.id, groupWrong.id, { ...wrongGroupBody, agentSubmission: { ...wrongGroupAnswer, answers: wrongGroupAnswer.answers.slice(0, 1) } }))
+    assert.deepEqual(await wrongGroupRead(), wrongGroupSource)
+    response = 'partial-fail'; await assert.rejects(conversation.action(student.id, groupWrong.id, wrongGroupBody), /partial interruption/)
+    const wrongGroupFailed = await wrongGroupRead()
+    assert.equal(wrongGroupFailed.messages.length, 4); assert.equal(wrongGroupFailed.messages[1].agentState.ui.presentations[0].submissions.length, 1)
+    response = 'text'; await conversation.action(student.id, groupWrong.id, wrongGroupBody)
+    await conversation.action(student.id, groupWrong.id, { ...wrongGroupBody, agentSubmission: { ...wrongGroupAnswer, answers: [...wrongGroupAnswer.answers].reverse() } })
+    const wrongGroupSaved = await wrongGroupRead()
+    assert.equal(wrongGroupSaved.messages.length, 4); assert.equal(wrongGroupSaved.messages[3].id, wrongGroupFailed.messages[3].id)
+    assert.match(wrongGroupSaved.messages[2].content, /逐步代入核对/); assert.match(JSON.stringify(requests.at(-1)), /完整原话补充/)
+    for (const query of [undefined, { agentUiVersion: '1' }]) {
+      const legacy: any = await wrongController.coaching(groupWrong.id, { ...req, query })
+      assert.equal(legacy.conversation.messages.some((message: any) => message.agentUi || message.agentSubmission), false)
+      assert.match(legacy.conversation.messages[1].content, /逐步代入核对/)
+    }
+    const wrongModern: any = await wrongController.coaching(groupWrong.id, { ...req, query: { agentUiVersion: '2' } })
+    assert.equal(wrongModern.conversation.messages[1].agentUi.version, 2)
+    await assert.rejects(conversation.action(other.id, groupWrong.id, wrongGroupBody), /不存在/)
+    assert.equal((await observer.wrongQuestion.findUniqueOrThrow({ where: { id: groupWrong.id } })).isMastered, 0)
+    assert.equal(wrongGroupSaved.practiceSubmissions, undefined)
+    toolCard = card; response = 'text'
     const nativeCard = { id: 'native-repaired', type: 'single_choice', stem: '2+3等于多少？', options: [{ label: 'A', text: '4' }, { label: 'B', text: '5' }] }
     const malformedCard = '先试一题。\n[AI_COACH_QUESTION]{broken}[/AI_COACH_QUESTION]'
     const previousReply = replyText, previousSolver = solverReply
@@ -789,6 +1161,53 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
       const submission = { ...answer, presentationId: source.messages[1].agentState.ui.presentations[0].id, requestId: randomUUID() }
       return { id: item.id, send: sendWrong, stored, submission, body: { requestId: submission.requestId, agentSubmission: submission } }
     }
+    toolCard = geometry; response = 'card'
+    const geometrySession = await session(), ordinaryStart = requests.length
+    await send(geometrySession.id, { content: '画一个直角三角形', agentUiVersion: 1 })
+    assert.ok(requests.slice(ordinaryStart).some(request => request.messages.some((message: any) => message.role === 'tool' && String(message.content).includes('invalid_diagram'))))
+    const geometryOrdinary = await new StudentChatSessionService(observer, {} as any).listMessages(geometrySession.id, student.id)
+    assert.deepEqual(geometryOrdinary[1].agentUi!.presentations.map(item => item.blocks), [geometry.blocks])
+    const ordinaryState = (await read(geometrySession.id))[1].agentState as any
+    assert.equal(ordinaryState.ui.presentations.length, 1); assert.equal(ordinaryState.receipts.length, 1)
+    const wrongStart = requests.length, geometryWrong = await wrongFixture()
+    assert.ok(requests.slice(wrongStart).some(request => request.messages.some((message: any) => message.role === 'tool' && String(message.content).includes('invalid_diagram'))))
+    const geometryWrongRead = await new WrongQuestionConversationSession(observer, ai).read(student.id, geometryWrong.id)
+    assert.deepEqual(geometryWrongRead.messages[1].agentUi!.presentations.map(item => item.blocks), [geometry.blocks])
+    const wrongState = (await geometryWrong.stored()).messages[1].agentState
+    assert.equal(wrongState.ui.presentations.length, 1); assert.equal(wrongState.receipts.length, 1)
+    t.diagnostic('verified: both real PG owners reject invalid geometry, send feedback and persist only the corrected presentation on fresh read')
+    // Exercise the new diagram through each real persistence owner, not just the shared decoder.
+    toolCard = boxPlot; response = 'card'
+    const plotSession = await session()
+    await send(plotSession.id, { content: '比较两班成绩', agentUiVersion: 1 })
+    const plotOrdinary = await new StudentChatSessionService(observer, {} as any).listMessages(plotSession.id, student.id)
+    assert.deepEqual(plotOrdinary[1].agentUi!.presentations[0].blocks, boxPlot.blocks)
+    const plotOrdinaryLegacy = await controller.getMessages(plotSession.id, req, undefined) as any[]
+    assert.match(plotOrdinaryLegacy[1].content, /甲班.*50.*65.*75.*85.*100/)
+    assertPublicProjection(plotOrdinaryLegacy)
+    const plotWrong = await wrongFixture()
+    const plotWrongRead = await new WrongQuestionConversationSession(observer, ai).read(student.id, plotWrong.id)
+    assert.deepEqual(plotWrongRead.messages[1].agentUi!.presentations[0].blocks, boxPlot.blocks)
+    const plotWrongLegacy = await wrongController.coaching(plotWrong.id, req)
+    assert.match(plotWrongLegacy.conversation.messages[1].content, /乙班.*55.*70.*80.*90.*100/)
+    assertPublicProjection(plotWrongLegacy)
+    await assert.rejects(new WrongQuestionConversationSession(observer, ai).read(other.id, plotWrong.id), /不存在/)
+    const legacyRoot = mkdtempSync(join(tmpdir(), 'coach-legacy-reader-'))
+    try {
+      const archive = execFileSync('git', ['archive', '1fc043c0', 'backend'], { cwd: resolve(__dirname, '../..'), maxBuffer: 100 * 1024 * 1024 })
+      execFileSync('tar', ['-xf', '-', '-C', legacyRoot], { input: archive })
+      const legacyBackend = join(legacyRoot, 'backend')
+      symlinkSync(realpathSync(resolve(__dirname, '../node_modules')), join(legacyBackend, 'node_modules'))
+      copyFileSync(resolve(__dirname, 'fixtures/coach-legacy-reader.ts'), join(legacyBackend, 'test/fixtures/coach-legacy-reader.ts'))
+      const output = execFileSync(process.execPath, ['--require', 'ts-node/register', 'test/fixtures/coach-legacy-reader.ts'], {
+        cwd: legacyBackend, env: { ...process.env, COACH_LEGACY_USER: String(student.id), COACH_LEGACY_SESSION: String(plotSession.id) }, encoding: 'utf8', timeout: 30000,
+      })
+      assert.match(output, /OLD_SERVICE_READ/)
+      t.diagnostic(output.trim())
+    } finally { rmSync(legacyRoot, { recursive: true, force: true }) }
+    t.diagnostic(`synthetic persisted box plot: ${JSON.stringify(plotOrdinary[1].agentUi!.presentations[0].blocks[0])}`)
+    toolCard = card
+    t.diagnostic('verified: synthetic tool box plot persists and projects through both real PostgreSQL owners with fresh readers')
     const wrongMultiple = await wrongFixture()
     await wrongMultiple.send({ requestId: randomUUID(), message: '再问我另一个问题' })
     const wrongActive = (await wrongMultiple.stored()).messages.filter((m: any) => m.role === 'assistant').map((m: any) => m.agentState.ui.presentations[0])

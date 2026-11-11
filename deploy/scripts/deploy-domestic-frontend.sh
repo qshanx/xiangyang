@@ -82,10 +82,10 @@ trap 'exit 1' HUP INT QUIT TERM
 release_retention_prepare_storage "$RELEASE_PATH" "$BACKUP_PATH" "$DEPLOY_PATH"
 mkdir -p "$release_dir" "$backup_dir" "$frontend_dir" "$public_frontend_dir"
 chmod 700 "$backup_dir"
-# Frontend imports these portable public contracts using repository paths.
-# Include the contracts from the same commit, not backend runtime files.
+# Frontend imports portable contracts and the shared diagram renderer by repository path.
+# Include these from the same commit without unrelated backend services.
 archive_file="$release_dir/.frontend-source.tar"
-git -C "$PROJECT_DIR" archive "$DEPLOY_SHA" frontend backend/src/learning-core/learning-report/public/v1/learning-report.interface.ts backend/src/learning-core/public/v1/coach-agent-ui.ts backend/src/student/photo-study/photo-agent-contract.ts > "$archive_file"
+git -C "$PROJECT_DIR" archive "$DEPLOY_SHA" frontend backend/src/learning-core/learning-report/public/v1/learning-report.interface.ts backend/src/learning-core/public/v1/coach-agent-ui.ts backend/src/learning-core/coach-agent/diagram backend/src/student/photo-study/photo-agent-contract.ts backend/src/student/photo-study/photo-choice-options.ts > "$archive_file"
 tar -xf "$archive_file" -C "$release_dir"
 rm -f "$archive_file"
 

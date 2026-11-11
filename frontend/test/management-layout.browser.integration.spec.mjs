@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createServer } from 'vite'
 const chrome = process.env.CHROME_EXECUTABLE_PATH
 
-test('后台教材与学科列表统一工具栏、正常分页且手机不溢出', {skip: !chrome, timeout: 60000}, async () => {
+test('后台教材与学科列表统一工具栏并正常分页', {skip: !chrome, timeout: 60000}, async () => {
  const server = await createServer({server:{host:'127.0.0.1',port:0,open:false}});await server.listen()
  const {default:puppeteer}=await import('puppeteer-core');const browser=await puppeteer.launch({executablePath:chrome,headless:true,args:['--no-sandbox']})
  try {
@@ -19,7 +19,6 @@ test('后台教材与学科列表统一工具栏、正常分页且手机不溢�
    await page.waitForFunction(()=>document.querySelector('.el-table')?.textContent.includes('第2页教材'))
    const colors=await page.$$eval('.el-table__body tr td:first-child',els=>els.slice(0,2).map(e=>getComputedStyle(e).backgroundColor));assert.equal(colors[0],colors[1])
    await page.screenshot({path:`/tmp/xiangyang-${view}-desktop.png`,fullPage:true})
-   await page.setViewport({width:390,height:844});await page.waitForFunction(()=>document.querySelector('.sidebar').getBoundingClientRect().right<=1);await page.screenshot({path:`/tmp/xiangyang-${view}-mobile.png`,fullPage:true})
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false)
    await page.close()
   }

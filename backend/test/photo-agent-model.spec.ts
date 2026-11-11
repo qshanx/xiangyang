@@ -131,3 +131,16 @@ test('photo admin scope is explicit, vision-required and still super-admin-only'
   assert.equal(Reflect.getMetadata(ACTIVE_ROLE_KEY, controller.testAgentCapability), 'admin_super')
   assert.equal(Reflect.getMetadata(ACTIVE_ROLE_KEY, controller.revokeAgentCapability), 'admin_super')
 })
+
+test('official transport reports timing boundaries and ignores observer failures', async () => {
+  const model = syntheticPhotoModel(), phases: string[] = []
+  const frames = [{ model: 'model-v1', choices: [{ delta: { content: '有效题面' }, finish_reason: 'stop' }] }]
+  for (const throws of [false, true]) {
+    const port = new PhotoOfficialChatCompletionPort(model, adapters, async () => photoSse(frames), phase => {
+      phases.push(phase)
+      if (throws) throw new Error('diagnostics unavailable')
+    })
+    assert.equal((await port.complete(request(model))).content, '有效题面')
+  }
+  assert.deepEqual(phases, Array(2).fill(['model_request_at', 'model_headers_at', 'model_first_chunk_at', 'model_stream_end_at']).flat())
+})

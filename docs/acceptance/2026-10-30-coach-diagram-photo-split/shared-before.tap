@@ -1,0 +1,43 @@
+TAP version 13
+# Subtest: whole-page calculation questions receive correction feedback when grouped into one card
+not ok 1 - whole-page calculation questions receive correction feedback when grouped into one card
+  ---
+  duration_ms: 3.553333
+  type: 'test'
+  location: '/private/tmp/coach-shared-question-before/backend/test/photo-agent-contract.spec.ts:33:22'
+  failureType: 'testCodeFailure'
+  error: |-
+    共享条件和前问依赖不得强制拆分
+    + actual - expected
+    
+    + {
+    +   error: 'combined_questions',
+    +   message: '这张计算卷的多个独立编号小题被合在一张卡中。请按小题分别提供完整题面、作答和判定，并在一次调用中提交全部候选；共享条件的分问仍需保留共同题干。',
+    +   questionKey: 'q1'
+    + }
+    - null
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: ~
+  actual:
+    error: 'combined_questions'
+    questionKey: 'q1'
+    message: '这张计算卷的多个独立编号小题被合在一张卡中。请按小题分别提供完整题面、作答和判定，并在一次调用中提交全部候选；共享条件的分问仍需保留共同题干。'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (/private/tmp/coach-shared-question-before/backend/test/photo-agent-contract.spec.ts:51:10)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.start (node:internal/test_runner/test:944:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 4783.163959

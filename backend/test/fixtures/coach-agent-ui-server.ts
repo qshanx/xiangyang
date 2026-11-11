@@ -5,6 +5,8 @@ import { PrismaClient } from '@prisma/client'
 import { createServer } from 'node:http'
 import { randomUUID } from 'node:crypto'
 import { resolve, join } from 'node:path'
+import { ValidationPipe } from '@nestjs/common'
+import { SendMessageDto } from '../../src/student/dto/chat-session.dto'
 import { AppController } from '../../src/app.controller'
 import { StudentController } from '../../src/student/student.controller'
 import { StudentService } from '../../src/student/student.service'
@@ -39,8 +41,16 @@ const card: CoachUiInput = { layout: 'stack', blocks: [
   { id: 'steps', type: 'steps', title: '先观察，再检查', items: [{ title: '观察', description: '把已知条件标记出来。' }, { title: '检查', description: '逐条验证推理。' }] },
   { id: 'toString', type: 'choice', purpose: 'diagnostic', prompt: '现在最想先理解哪一处？', options: ['条件', '公式', '计算', '图形', '其他'].map((label, i) => ({ id: `option-${i}`, label })), allowNotes: true },
 ] }
+const groupCard: CoachUiInput = { ...card, blocks: [...card.blocks,
+  { id: 'next-step', type: 'fill_blank', purpose: 'diagnostic', prompt: '下一步准备怎么检查？', fields: [{ id: 'plan', label: '我的检查方法' }], allowNotes: true },
+] }
+const messageValidation = new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true })
+const boxPlot: CoachUiInput = { layout: 'stack', blocks: [{ id: 'box-plot', type: 'math', title: '两班成绩箱线图', format: 'math-diagram', source: JSON.stringify({ kind: 'box-plot', groups: [
+  { label: '甲班', values: [50, 65, 75, 85, 100] }, { label: '乙班', values: [55, 70, 80, 90, 100] },
+] }) }] }
 const modelRequests: any[] = [], apiRequests: any[] = [], apiResponses: any[] = []
 let failContinuation = false, failPreparation = false, failInitialFinal = false
+let nextCard: CoachUiInput | undefined
 const modelServer = createServer(async (request, response) => {
   let raw = ''; for await (const chunk of request) raw += chunk
   const input = JSON.parse(raw); modelRequests.push({ ...input, expectedRouteRevision: request.headers['x-ai-expected-route-revision'] })
@@ -59,10 +69,16 @@ const modelServer = createServer(async (request, response) => {
       ? { id: 'native-multiple', type: 'multiple_choice', stem: '选出所有偶数', options: [{ label: 'A', text: '2' }, { label: 'B', text: '4' }, { label: 'C', text: '3' }] }
       : { id: 'native-judgment', type: 'true_false', stem: '2是偶数' }
     write({ content: `[AI_COACH_QUESTION]${JSON.stringify(question)}[/AI_COACH_QUESTION]` }); write({}, 'stop')
-  } else if (last.role === 'user' && String(last.content).includes('生成互动卡')) {
+  } else if (last.role === 'user' && String(last.content).includes('画箱线图')) {
+    const plot = String(last.content).includes('单组') ? { ...boxPlot, blocks: [{ ...boxPlot.blocks[0], source: JSON.stringify({ kind: 'box-plot', groups: [{ label: '甲班', values: [50, 65, 75, 85, 100] }] }) }] } : boxPlot
+    write({ tool_calls: [{ index: 0, id: `call-${modelRequests.length}`, type: 'function', function: { name: 'present_learning_ui', arguments: JSON.stringify(plot) } }] })
+    write({}, 'tool_calls')
+  } else if (nextCard || last.role === 'user' && String(last.content).includes('生成互动卡')) {
+    const presented = nextCard || (apiRequests.filter(item => item.method === 'POST').at(-1)?.body?.agentUiVersion === 2 ? groupCard : card)
+    nextCard = undefined
     write({ content: '先观察题目条件。\n' })
     await new Promise(resolve => setTimeout(resolve, 80))
-    write({ tool_calls: [{ index: 0, id: `call-${modelRequests.length}`, type: 'function', function: { name: 'present_learning_ui', arguments: JSON.stringify(card) } }] })
+    write({ tool_calls: [{ index: 0, id: `call-${modelRequests.length}`, type: 'function', function: { name: 'present_learning_ui', arguments: JSON.stringify(presented) } }] })
     write({}, 'tool_calls')
   } else { write({ content: '收到你的回答，我们继续检查条件与结论的关系。' }); write({}, 'stop') }
   response.end('data: [DONE]\n\n')
@@ -111,6 +127,9 @@ async function main() {
     if (request.method === 'GET' && request.path === '/health') return response.json({ code: 200, data: await health.health() })
     if (request.headers.authorization !== `Bearer ${token}`) return response.status(401).json({ message: 'Local synthetic identity required' })
     request.user = { id: student.id, name: student.name, roles: ['student'] }
+    if (request.method === 'POST' && request.path === '/acceptance/next-legacy-multi') {
+      nextCard = groupCard; return response.json({ code: 200, data: true })
+    }
     if (request.method === 'POST' && request.path === '/acceptance/fail-continuation') {
       failContinuation = true; return response.json({ code: 200, data: true })
     }
@@ -134,7 +153,10 @@ async function main() {
       const path = request.path, match = path.match(/^\/student\/chat-sessions\/(\d+)\/messages(\/stream)?$/), wrongMatch = path.match(/^\/student\/wrong-questions\/(\d+)\/coaching(\/action(?:\/stream)?)?$/)
       if (match) {
         apiRequests.push({ path, method: request.method, body: request.body, query: request.query })
-        if (match[2]) return await controller.sendMessageStream(Number(match[1]), request.body, request, response)
+        if (match[2]) {
+          const dto = await messageValidation.transform(request.body, { type: 'body', metatype: SendMessageDto })
+          return await controller.sendMessageStream(Number(match[1]), dto, request, response)
+        }
         data = await controller.getMessages(Number(match[1]), request, request.query)
       } else if (wrongMatch) {
         apiRequests.push({ path, method: request.method, body: request.body, query: request.query })

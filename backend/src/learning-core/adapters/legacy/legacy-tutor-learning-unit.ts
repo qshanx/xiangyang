@@ -21,7 +21,7 @@ import { requireCanonicalNumericLearningRef } from '../../implementation/require
 import { validateDependencyRef, validateDependencyRefs } from '../../implementation/validate-learning-ref-result'
 import type { CoachAgentUi, CoachAgentUiUpdate, CoachUiSubmission } from '../../public/v1/coach-agent-ui'
 
-type AgentRequest = { agentUiVersion?: 1; agentSubmission?: CoachUiSubmission }
+type AgentRequest = { agentUiVersion?: 1 | 2; agentSubmission?: CoachUiSubmission }
 
 type LegacySource = {
   citationLabel: string

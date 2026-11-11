@@ -7,7 +7,7 @@
 学生在现有 AI 教练对话提问 → 原模型收到几何输出协议 → 回复中的 geometry 块经前端解析、受限计算、几何标记校验 → 对应段落显示 SVG 图片 → 历史消息重用相同渲染。
 只在图示有助理解时配图；项目、新建、教学指令、模型选择、聊天保存路径不变。原 math-diagram JSON 图仍可显示。无需数据库迁移。
 
-允许 point、along、line、circle、project、intersect、mark、text；text 必须赋给变量，只用于转义后的纯文字标注。不接受模型原始 SVG/HTML/JS、外部资源或完整 DSL 的区域/路径运算。源码最大 8000 字符、括号深度 12、语句 80、表达式节点 600、对象 100；采用 32 项有界渲染缓存。固定供应方版本及 MIT 许可见 frontend/src/vendor/geometry-dsl/README.md。
+允许 point、along、line、circle、project、intersect、mark、text；text 必须赋给变量，只用于转义后的纯文字标注。不接受模型原始 SVG/HTML/JS、外部资源或完整 DSL 的区域/路径运算。源码最大 8000 字符、括号深度 12、语句 80、表达式节点 600、对象 100；采用 32 项有界渲染缓存。固定供应方版本及 MIT 许可见 backend/src/learning-core/coach-agent/diagram/geometry-dsl/README.md。
 
 SVG 作为 data image 隔离，不插入可执行 SVG DOM；同时隔离多图的内部 ID。手机尺寸自适应。未结束的 geometry 块只显示等待，最终截断、无效标记或不支持的输入给出明确提示，文字保留。不会自动再调用模型或修改原回答。
 

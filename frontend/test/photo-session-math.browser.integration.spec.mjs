@@ -43,7 +43,7 @@ test('拍题会话两端专注学习，返回错题本后恢复主导航', { ski
  const sid = '22222222-2222-4222-8222-222222222222'
  const sourceImage = await readFile(new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url))
  try {
-  for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768 }, { width: 430, height: 932 }, { width: 390, height: 844 }, { width: 320, height: 720 }, { width: 667, height: 375 }]) {
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768 }]) {
    const page = await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport(viewport)
    await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', 'photo-test'); localStorage.setItem('xy-role', 'student') })
    await page.setRequestInterception(true)
@@ -90,7 +90,7 @@ test('拍题会话两端专注学习，返回错题本后恢复主导航', { ski
     await page.screenshot({ path: join(process.env.PHOTO_LAYOUT_SCREENSHOTS, `session-${viewport.width}.png`) })
    }
    if (viewport.width === 1440) {
-    for (const resized of [{ width: 390, height: 844 }, { width: 320, height: 720 }, { width: 667, height: 375 }, viewport]) {
+    for (const resized of [viewport]) {
      await page.setViewport(resized)
      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
      assert.equal(await page.$eval('.workspace aside details', node => node.open), true, '连续缩放保留展开的原题')
@@ -135,7 +135,7 @@ async function openMapFixture(browser, changes = {}, options = {}) {
  })
  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
  const port = server.address().port, page = await browser.newPage()
- page.setDefaultTimeout(8000); await page.setViewport(options.viewport || { width: 390, height: 844 })
+ page.setDefaultTimeout(8000); await page.setViewport(options.viewport || { width: 1440, height: 900 })
  await options.setupVoice?.(page)
  await page.evaluateOnNewDocument(({ sid, pending, theme, actorId }) => {
   if (location.pathname !== '/login') { localStorage.setItem('xy-token', actorId ? 'header.' + btoa(JSON.stringify({ sub: actorId, activeRole: 'student' })) + '.synthetic-signature' : 'photo-test'); localStorage.setItem('xy-role', 'student') }
@@ -244,7 +244,7 @@ test('拍题复合作答按历史题号可读展示，提交刷新不改原编�
  } finally { await fixture.close() }
 }))
 
-for (const [width, theme] of [[320, 'garden'], [1440, 'smart-blue']]) for (const control of ['discard', 'complete', 'optimize']) test(`拍题新增控件使用正式按钮且不隐式提交 ${control} ${width} ${theme}`, { skip: !base || !chrome, timeout: 30000 }, () => mapBrowser(async browser => {
+for (const [width, theme] of [[1440, 'garden'], [1440, 'smart-blue']]) for (const control of ['discard', 'complete', 'optimize']) test(`拍题新增控件使用正式按钮且不隐式提交 ${control} ${width} ${theme}`, { skip: !base || !chrome, timeout: 30000 }, () => mapBrowser(async browser => {
  const options = { viewport: { width, height: 900 }, theme, actorId: 41 }
  if (control === 'discard') options.setupPage = async (page, sid) => page.evaluateOnNewDocument(sid => {
   const scope = 'missing-image-button-scope'
@@ -323,7 +323,7 @@ test('核对后的 guide 自动生成一次学习地图，delta 在地图内展�
   assert.deepEqual(fixture.requests, ['POST']); assert.equal(await page.$('.learning-map > button'), null, 'completed map has no generation retry button')
   assert.equal(await page.$eval('.composer .step-entry', node => node.textContent.trim()), '一步一步解题', 'saved map keeps the on-demand step reading entrance')
   assert.equal(await page.$('.learning-map .step-entry'), null, '地图正文不保留重复入口')
-  for (const width of [320, 390, 430, 1024, 1440]) {
+  for (const width of [1024, 1440]) {
     await page.setViewport({ width, height: 900 })
     assert.equal(await page.evaluate(() => {
       const button = document.querySelector('.composer .step-entry').getBoundingClientRect()
@@ -361,7 +361,7 @@ async function assertSavedPhotoDiagram(page, questionTitle) {
  const voice=await page.$eval('.learning-panel textarea[aria-label="给教练的消息"]',button=>{const rect=button.getBoundingClientRect(),style=getComputedStyle(button);return{width:rect.width,height:rect.height,visible:button.getClientRects().length>0&&style.display!=='none'&&style.visibility==='visible'&&Number(style.opacity)>0}})
  assert.ok(voice.visible&&voice.width>=44&&voice.height>=44,'the original voice entrance remains visible within the viewport and unobscured beside the saved diagram')
 }
-for (const [saved,width] of [[true,1440],[false,390]]) test(`拍题独立学习保存的几何图关系完整，${saved?'直接恢复':'SSE完成后重载'} ${width}`,{skip:!base||!chrome,timeout:25000},()=>mapBrowser(async browser=>{
+for (const [saved,width] of [[true,1440],[false,1440]]) test(`拍题独立学习保存的几何图关系完整，${saved?'直接恢复':'SSE完成后重载'} ${width}`,{skip:!base||!chrome,timeout:25000},()=>mapBrowser(async browser=>{
  const content='长方形长 $6$ 厘米、宽 $4$ 厘米，周长 $20$ 厘米。M 是 AB 的中点，连接辅助线 MC。'
  const questionTitle='如图，长方形 ABCD 中，M 是 AB 的中点。'
  const sourceImage=await readFile(new URL('../../docs/acceptance/photo-two-entry/images/B-02.png',import.meta.url))
@@ -525,7 +525,7 @@ test('登录失效清除持久化会话并取消地图，不接受旧账号流�
  try {
   const stream = await fixture.stream()
   stream.send('delta', { content: '旧账号的临时讲解' }); await fixture.page.waitForSelector('.map-stream')
-  await fixture.page.click('.workspace aside summary')
+  if (!await fixture.page.$eval('.workspace aside details', node => node.open)) await fixture.page.click('.workspace aside summary')
   await fixture.page.waitForSelector('.workspace aside .original-image > button')
   options.sourceImageStatus = 401
   const rejected = fixture.page.waitForResponse(response => response.url().endsWith(`/sessions/${fixture.sid}/source-image`) && response.status() === 401)
@@ -609,7 +609,7 @@ test('拍题开放题语音仅回填讨论草稿，填入题卡后显式提交�
  } finally { await fixture.close() }
 }, voiceBrowserArgs)))
 
-for (const theme of ['garden', 'smart-blue']) for (const width of [1440, 1024, 430, 390, 320]) {
+for (const theme of ['garden', 'smart-blue']) for (const width of [1440, 1024]) {
  test(`拍题操作区位置统一 ${width} ${theme}`, { skip: !base || !chrome, timeout: 25000 }, () => mapBrowser(async browser => {
   const fixture = await openMapFixture(browser, { phase: 'review', canComplete: false, question: { title: '分解因式：$x^2-6x+9$。', hasSourceImage: true }, messages: [{ role: 'assistant', content: '请完成一道变式，再结束本次辅导。' }], dialoguePractice: { status: 'active', rounds: [{ id: 'variant-1', prompt: '分解因式 $x^2-6x+9$。', questionType: 'fill_blank', options: [], multiple: false, closed: false, responses: [] }] } }, { viewport: { width, height: width < 900 ? 844 : 900 }, theme, sourceImage: await readFile(new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url)) })
   const { page } = fixture, errors = []

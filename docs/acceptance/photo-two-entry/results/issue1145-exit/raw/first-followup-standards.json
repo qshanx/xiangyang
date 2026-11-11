@@ -1,0 +1,33 @@
+{
+  "head": "a03442b354050cea88eb95f9e417acf5bcd739ca",
+  "tree": "4152efea0dffc11ea629584353a67b35eb2af9d4",
+  "base": "cb5f0531509608bb2f7a636cfbd2c79ff9d26875",
+  "requirementsHash": "4361e104b677b7d113851debc0327a3a009f8a6594ba68f7dc5520a9cc51e48d",
+  "reviewPolicyHash": "79c01feb4e6cefd4cba497b402c639c59c73266f8a1c12e403974e1f5a78c398",
+  "verdict": "pass",
+  "findings": [],
+  "criteria": [],
+  "limitations": [
+    "阿磊，本轮仅完成 Standards 增量复核；未修改文件、运行CI、访问外部服务、发送消息或调用业务接口。",
+    "requirements.json 的原始字节哈希匹配，followUp 与独立 follow-up.json 完全相等。mainDelta 为空；standards 与 baselineStandards 一致。requirementsDelta 未改变 Issue 正文业务规则，新增内容为修复及验证记录。",
+    "继承基线审查127dc945afa2e1124e2919b51a8a00beace1b7cc中未受变化影响的充分证据，包括原有双端布局、结束原子性、稳定重试及历史失败保留；这些不是本轮重新执行结果。",
+    "核对了三个变更源码文件及两张更新截图的归档哈希。最终业务版本97aafa0ac211189812c6b14a4bb0d846e491c3c6的后端与HTTP/PG专项有新执行记录；330项前端单测及390项浏览器检查为正式CI复用，结果逐项与实跑诊断记录一致。原491项仅保留为较广历史基线。",
+    "LESSON-001相关新增用例实际触达目标动作并断言后续状态；回执旧新对照仅为提取函数的受控VM证据。新增暂存身份/批次切换浏览器记录补齐原LESSON-002限制。LESSON-007历史回执升级重放及LESSON-009实际发布包验收仍未验证，候选线索不新增阻断。",
+    "真实PG路径保存滚动值40，重开和刷新后因页面缩短而显示0，实际maxScroll为0；此证据证明权威位置保留及浏览器边界处理，不宣称验证了恢复后非零滚动显示。",
+    "范围仅为AC-25～28对应标准审查，不构成Spec轴整体批准。其余AC、真实模型/ASR质量、生产实际试卷及指定人工验收仍未完成，不据此宣称父Issue交付或关闭。"
+  ],
+  "resolutions": [
+    {
+      "id": "standards:0",
+      "evidence": "已补齐真实HTTP边界证据。backend/test/photo-page-agent.browser.postgres.integration.spec.ts:607验证同requestId不同结束意图返回409；:630至:645实际请求验证本人资源权限404、版本409、非法布尔值400、运行识别409、未识别页结束及同载荷重放，并重读拒绝后的draft与revision。docs/acceptance/photo-two-entry/results/issue1145-exit/final-ci.json中core-learning-browser-postgres.log记录上述专项通过，非仅测试方案或服务层直接调用。"
+    },
+    {
+      "id": "standards:1",
+      "evidence": "已补齐具体位置与恢复后证据。backend/test/photo-page-agent.browser.postgres.integration.spec.ts:558至:584在390/garden和1440/smart-blue实际保存非零scrollTop，暂存后精确比较selectedCandidateId、pageId、filter、scrollTop，重开及整页刷新后比较权威viewState并检查DOM滚动边界。final-ci.json对应日志记录两端保存值40、重开和刷新actual=0/max=0及专项通过；不再仅断言viewState存在。"
+    },
+    {
+      "id": "spec:0",
+      "evidence": "相关回执缺陷已修复并核对其标准证据。frontend/src/views/student/PhotoStudy.vue:965立即保留回执，:1025和:1033分别记录错题/收藏身份；:1055读取失败保留确认结果；:300重试仅重读，:1128提供受保护的直接查看入口。frontend/test/photo-agent.browser.integration.spec.mjs:156至:226实际覆盖错题/收藏成功后连续读取失败、准确数量、查看、重读及混合未知结果，并比较无新增正式写入。final-ci.json与raw/review-repair-diagnostic.json记录五个对应场景通过；raw/receipt-before-after.json保留同一函数探针旧结果0、新结果1的受控对照，不扩大为真实数据库验收。"
+    }
+  ]
+}

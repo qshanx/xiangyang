@@ -9,6 +9,8 @@ const source = resolve('.')
 const contract = 'backend/src/learning-core/learning-report/public/v1/learning-report.interface.ts'
 const agentContract = 'backend/src/learning-core/public/v1/coach-agent-ui.ts'
 const photoAgentContract = 'backend/src/student/photo-study/photo-agent-contract.ts'
+const photoChoiceOptions = 'backend/src/student/photo-study/photo-choice-options.ts'
+const diagramDirectory = 'backend/src/learning-core/coach-agent/diagram'
 const archiveLines = readFileSync(join(source, 'deploy/scripts/deploy-domestic-frontend.sh'), 'utf8')
   .split('\n').filter(line => line.startsWith('git -C "$PROJECT_DIR" archive ')
     || line.startsWith('tar -xf "$archive_file" ')
@@ -51,20 +53,21 @@ function missingExternalImports(staged) {
 
 test('a frontend-only release archive reproduces the missing public type dependency', t => {
   const staged = stageArchive(t, 'archive_file="$release_dir/.frontend-source.tar"\ngit -C "$PROJECT_DIR" archive "$DEPLOY_SHA" frontend > "$archive_file"\ntar -xf "$archive_file" -C "$release_dir"')
-  assert.deepEqual(missingExternalImports(staged), [contract.slice(0, -3), agentContract, photoAgentContract])
+  assert.deepEqual(missingExternalImports(staged), [contract.slice(0, -3), `${diagramDirectory}/geometryDiagram.ts`, `${diagramDirectory}/mathDiagram.ts`, agentContract, photoAgentContract.slice(0, -3), photoAgentContract, photoChoiceOptions].sort())
 })
 
-test('the actual frontend release archive resolves external imports without backend runtime or private inputs', t => {
+test('the actual frontend release archive resolves shared imports without backend services or private inputs', t => {
   assert.deepEqual(archiveLines, [
-    'git -C "$PROJECT_DIR" archive "$DEPLOY_SHA" frontend backend/src/learning-core/learning-report/public/v1/learning-report.interface.ts backend/src/learning-core/public/v1/coach-agent-ui.ts backend/src/student/photo-study/photo-agent-contract.ts > "$archive_file"',
+    'git -C "$PROJECT_DIR" archive "$DEPLOY_SHA" frontend backend/src/learning-core/learning-report/public/v1/learning-report.interface.ts backend/src/learning-core/public/v1/coach-agent-ui.ts backend/src/learning-core/coach-agent/diagram backend/src/student/photo-study/photo-agent-contract.ts backend/src/student/photo-study/photo-choice-options.ts > "$archive_file"',
     'tar -xf "$archive_file" -C "$release_dir"',
     'rm -f "$archive_file"',
   ], 'Update staging if the deployment archive command changes shape')
   const staged = stageArchive(t, `archive_file="$release_dir/.frontend-source.tar"\n${archiveLines.join('\n')}`)
   assert.deepEqual(missingExternalImports(staged), [])
   const backendFiles = filesBelow(join(staged, 'backend')).map(file => relative(staged, file))
-  assert.deepEqual(backendFiles.sort(), [contract, agentContract, photoAgentContract])
-  for (const publicContract of [contract, agentContract, photoAgentContract]) {
+  const diagramFiles = filesBelow(join(source, diagramDirectory)).map(file => relative(source, file))
+  assert.deepEqual(backendFiles.sort(), [contract, agentContract, photoAgentContract, photoChoiceOptions, ...diagramFiles].sort())
+  for (const publicContract of [contract, agentContract, photoAgentContract, photoChoiceOptions]) {
     const expected = spawnSync('git', ['-C', source, 'show', `HEAD:${publicContract}`], { encoding: 'utf8' })
     assert.equal(expected.status, 0, expected.stdout + expected.stderr)
     assert.equal(readFileSync(join(staged, publicContract), 'utf8'), expected.stdout, 'Use contracts from the deployed commit')

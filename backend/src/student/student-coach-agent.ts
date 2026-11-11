@@ -1,3 +1,4 @@
+import type { CoachAgentBinding } from '../learning-core/coach-agent/coach-agent-capability'
 import { BadRequestException, ConflictException } from '@nestjs/common'
 import type { PrismaClient } from '@prisma/client'
 import type { SourceCitation } from '../rag/source-citation.service'
@@ -53,6 +54,15 @@ export class StudentCoachAgentOwner {
   }
 
   async assertActive(signal?: AbortSignal): Promise<void> { await this.locked(async () => {}, signal) }
+
+  async refreshBinding(binding: CoachAgentBinding, signal?: AbortSignal): Promise<void> {
+    await this.locked(async (tx, state) => {
+      state.binding = binding
+      const saved = await tx.chatMessage.updateMany({ where: { id: this.messageId, contentType: 'process_pending',
+        agentState: { path: ['runId'], equals: this.runId } }, data: { agentState: state } })
+      if (saved.count !== 1) throw new ConflictException('本次回复已结束，请刷新查看')
+    }, signal)
+  }
 
   async execute(call: CoachAgentExecution, search: (query: string) => Promise<{ sources: SourceCitation[]; figureContext?: string } | null>): Promise<CoachAgentToolResult> {
     const replay = await this.locked(async (_tx, state) => {

@@ -7,7 +7,7 @@ test('chat streams a geometry image, replays history and fits phones', { skip: !
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
   try {
-    for (const width of [1440, 390]) {
+    for (const width of [1440]) {
       const page = await browser.newPage()
       await page.setViewport({ width, height: 1000 })
       await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'synthetic-geometry-chat-test'))

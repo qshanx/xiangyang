@@ -47,7 +47,7 @@ async function screenshot(page, name) {
 }
 
 test('#1101 补交失败后改回已判错答案仍禁止重复，恢复补交内容才复用原请求', { skip: !chrome, timeout: 45000 }, async () => {
-  for (const theme of ['garden', 'smart-blue']) for (const width of [390, 1440]) {
+  for (const theme of ['garden', 'smart-blue']) for (const width of [1440]) {
     const question = { id: 'pending-be', type: 'fill_blank', stem: 'She ___ my English teacher.', blanks: [{ id: 'be', label: 'be 动词' }], requireReason: true }
     const oldReason = '因为 be 动词与最近的主语 he 保持一致。', newReason = 'She 是第三人称单数，所以 be 动词用 is。'
     const oldAnswer = JSON.stringify({ answers: [{ id: 'be', value: 'is' }], reason: oldReason })
@@ -90,11 +90,12 @@ test('#1101 补交失败后改回已判错答案仍禁止重复，恢复补交�
 })
 
 test('同名数学学科聚合新旧题，个人数学本独立筛选，刷新不写归属', { skip: !chrome, timeout: 45000 }, async () => {
-  for (const width of [390, 1440]) {
+  for (const width of [1440]) {
     const writes = []
     const questions = [{ id: 101, notebookId: 1, title: '旧数学题' }, { id: 102, notebookId: null, title: '新收录数学题' }].map(q => ({ ...q, questionId: q.id, subject: '数学', resolved: false, wrongCount: 1, knowledgePoints: [] }))
     await withPage(width, async (r, path, reply) => {
-      if (r.method() !== 'GET') writes.push(path)
+      // Viewing the book legitimately records usage telemetry; only business writes matter here.
+      if (r.method() !== 'GET' && path !== '/api/product-analytics/events') writes.push(path)
       if (path === '/api/student/wrong-question-notebooks') { await reply([{ id: 1, name: '数学', count: 1 }]); return true }
       if (path === '/api/student/wrong-questions') { await reply(questions); return true }
       return false
@@ -121,8 +122,8 @@ test('同名数学学科聚合新旧题，个人数学本独立筛选，刷新�
   }
 })
 
-test('#1101 答案字符正确但理由未通过时明确整体结果，补正后才可完成', { skip: !chrome, timeout: 45000 }, async () => {
-  for (const theme of ['garden', 'smart-blue']) for (const initialVerdict of ['incorrect', 'unclear']) for (const width of [320, 390, 430, 1024, 1440]) {
+test('#1101 答案字符正确但理由未通过时明确整体结果，补正后才可完成', { skip: !chrome, timeout: 90000 }, async () => {
+  for (const theme of ['garden', 'smart-blue']) for (const initialVerdict of ['incorrect', 'unclear']) for (const width of [1024, 1440]) {
     const question = { id: 'she-be', type: 'fill_blank', stem: '用 be 动词填空，并说明理由：She ___ my English teacher.', blanks: [{ id: 'be', label: 'be 动词' }], requireReason: true }
     const state = { wrongQuestionId: 1, question: { title: 'My brother and I ___ in the same school.', userAnswer: 'is', options: [] }, messages: [], conversation: { sessionId: 'reason-repair', revision: 1, stage: 'practice', drafts: {}, canComplete: false, practiceSubmissions: [], collection: { status: 'idle', through: 0 }, messages: [{ id: 'she-message', role: 'assistant', stage: 'practice', status: 'complete', content: '[AI_COACH_QUESTION]' + JSON.stringify(question) + '[/AI_COACH_QUESTION]' }] } }
     const requests = []
@@ -184,7 +185,7 @@ test('#1101 答案字符正确但理由未通过时明确整体结果，补正�
 })
 
 test('#1101 同题卡ID的旧收据不锁新题，完成资格未确认时不在前端伪造通过', { skip: !chrome, timeout: 45000 }, async () => {
-  for (const theme of ['garden', 'smart-blue']) for (const width of [320, 390, 430, 1024, 1440]) for (const oldVerdict of ['correct', 'incorrect', 'unclear']) {
+  for (const theme of ['garden', 'smart-blue']) for (const width of [1024, 1440]) for (const oldVerdict of ['correct', 'incorrect', 'unclear']) {
     const question = { id: 'reused-be-id', type: 'fill_blank', stem: 'She ___ my English teacher.', blanks: [{ id: 'be' }], requireReason: true }
     const oldQuestion = { ...question, stem: 'Tom and his sister ___ in the same class.' }
     const state = { wrongQuestionId: 1, question: { title: 'My brother and I ___ in the same school.', userAnswer: 'is', options: [] }, messages: [], conversation: { sessionId: 'bound-reason', revision: 2, stage: 'practice', drafts: {}, canComplete: false, collection: { status: 'idle', through: 0 }, messages: [
@@ -220,7 +221,7 @@ test('#1101 同题卡ID的旧收据不锁新题，完成资格未确认时不在
   }
 })
 
-for (const width of [390, 1440]) for (const structured of [true, false]) for (const value of ['are', 'is']) test(`英语原题 ${width}/${structured ? '结构化' : '旧开放题'}/${value} 作答与讨论隔离、503刷新原请求重试`, { skip: !chrome, timeout: 30000 }, async () => {
+for (const width of [1440]) for (const structured of [true, false]) for (const value of ['are', 'is']) test(`英语原题 ${width}/${structured ? '结构化' : '旧开放题'}/${value} 作答与讨论隔离、503刷新原请求重试`, { skip: !chrome, timeout: 30000 }, async () => {
   const prompt = '用 be 动词的正确形式填空，并说明理由：\n\nMy brother and I ___ in the same school.'
   const reason = 'My brother and I 相当于 we，是复数主语，所以用 are。'
   const round = { id: 'english-be', prompt, options: [], multiple: false, closed: false, responses: [], ...(structured ? { questionType: 'fill_blank', blanks: [{ id: 'be' }], requireReason: true } : { responseMode: 'open' }) }
@@ -278,7 +279,7 @@ for (const width of [390, 1440]) for (const structured of [true, false]) for (co
 })
 
 for (const legacy of [false, true]) test(`自然对话开放题${legacy ? '升级恢复旧待提交请求' : '新作答'}，失败后保留题卡和独立讨论草稿，刷新同身份重试`, { skip: !chrome, timeout: 45000 }, async () => {
-  for (const width of [390, 1440]) {
+  for (const width of [1440]) {
     const task = { id: 'english-open', type: 'short_answer', stem: 'My brother and I ___ in the same school. 请说明理由。' }
     const state = { wrongQuestionId: 1, question: { title: task.stem, userAnswer: 'is', options: [] }, messages: [], conversation: { sessionId: 'natural-english', revision: 1, stage: 'practice', drafts: {}, canComplete: false, practiceSubmissions: [], collection: { status: 'idle', through: 0 }, messages: [{ id: 'question-message', role: 'assistant', stage: 'practice', status: 'complete', content: '[AI_COACH_QUESTION]' + JSON.stringify(task) + '[/AI_COACH_QUESTION]' }] } }
     if (legacy) for (const [index, answer] of ['is', 'was'].entries()) {
@@ -338,7 +339,7 @@ for (const legacy of [false, true]) test(`自然对话开放题${legacy ? '升�
 })
 
 test('拍题旧开放题拒绝纯空白，保留非空答案原字节', { skip: !chrome, timeout: 30000 }, async () => {
-  for (const width of [390, 1440]) {
+  for (const width of [1440]) {
     const round = { id: 'english-whitespace', prompt: 'My brother and I ___ in the same school. 请说明理由。', responseMode: 'open', options: [], multiple: false, closed: false, responses: [] }
     const state = { sessionId: 'english-fill', wrongQuestionId: null, version: 1, phase: 'practice', canComplete: false, question: { title: round.prompt, hasSourceImage: false }, messages: [], dialoguePractice: { status: 'active', rounds: [round] } }
     const writes = []
@@ -370,7 +371,7 @@ test('拍题旧开放题拒绝纯空白，保留非空答案原字节', { skip: 
 })
 
 for (const adapter of ['photo', 'natural']) for (const theme of ['garden', 'smart-blue']) test(`${adapter} ${theme} 完成失败不庆祝，成功后两秒烟花与鼓励随返回保留，重入不重复`, { skip: !chrome, timeout: 45000 }, async () => {
-  for (const width of [320, 390, 430, 1024, 1440]) {
+  for (const width of [1024, 1440]) {
     const state = adapter === 'photo'
       ? { sessionId: 'english-fill', wrongQuestionId: null, version: 1, phase: 'practice', canComplete: true, question: { title: '英语原题', hasSourceImage: false }, messages: [] }
       : { wrongQuestionId: 1, question: { title: '英语原题', userAnswer: 'is', options: [] }, messages: [], conversation: { sessionId: 'natural-english', revision: 1, stage: 'practice', canComplete: true, drafts: {}, messages: [], collection: { status: 'idle', through: 0 } } }

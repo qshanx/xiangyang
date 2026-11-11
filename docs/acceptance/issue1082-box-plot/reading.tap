@@ -1,0 +1,22 @@
+TAP version 13
+# Subtest: 当前讲解正文在四种宽度可读、公式与表格完整、可滚动且无横向溢出
+ok 1 - 当前讲解正文在四种宽度可读、公式与表格完整、可滚动且无横向溢出
+  ---
+  duration_ms: 2669.021917
+  type: 'test'
+  ...
+# Subtest: teaching output has readable rich blocks and responsive workspace
+ok 2 - teaching output has readable rich blocks and responsive workspace
+  ---
+  duration_ms: 3154.926541
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 5977.88525

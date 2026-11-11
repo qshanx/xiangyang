@@ -149,6 +149,22 @@ test('manual crop: actual HTTP, image cropping and isolated PostgreSQL with dete
     }
     const three = await run(3)
     const one = await run(1)
+    // Reuse an existing owner's image to prepare an independent whole-page review;
+    // retries must not duplicate the page or rewrite the original question/history.
+    const originalId = three.wrongIds[0]
+    const before = await prisma.wrongQuestion.findUniqueOrThrow({ where: { id: originalId } })
+    const sourceImage = await call(`/student/wrong-questions/${originalId}/source-image`)
+    assert.equal(sourceImage.status, 200)
+    const repairRequest = { mode: 'collect', targetNotebookId: notebook.id, requestId: `split-old-${originalId}-${notebook.id}` }
+    const repair = await call('/student/photo-study/batches', 'POST', repairRequest)
+    const retry = await call('/student/photo-study/batches', 'POST', repairRequest)
+    assert.equal(repair.status, 201); assert.equal(retry.data.data.id, repair.data.data.id)
+    const upload = () => { const form = new FormData(); form.set('file', new Blob([Uint8Array.from(sourceImage.data)], { type: sourceImage.headers.get('content-type')! }), 'original.png'); form.set('requestId', `${repairRequest.requestId}-page`); return form }
+    const firstPage = await call(`/student/photo-study/batches/${repair.data.data.id}/pages`, 'POST', upload())
+    const secondPage = await call(`/student/photo-study/batches/${repair.data.data.id}/pages`, 'POST', upload())
+    assert.equal(firstPage.status, 201); assert.equal(secondPage.data.data.pages.length, 1)
+    assert.equal((await call(`/student/photo-study/batches/${repair.data.data.id}`, 'GET', undefined, foreign)).status, 404)
+    assert.deepEqual(await prisma.wrongQuestion.findUniqueOrThrow({ where: { id: originalId } }), before)
     assert.deepEqual(cropped.map(item => [item.width, item.height]), Array.from({ length: 4 }, () => [600, 300]))
     assert.equal(new Set(cropped.slice(0, 3).map(item => item.digest)).size, 3)
     assert.equal((await prisma.wrongQuestion.count({ where: { id: { in: one.wrongIds } } })), 1)

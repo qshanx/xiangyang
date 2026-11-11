@@ -1,0 +1,173 @@
+{
+  "width": 1440,
+  "calls": [
+    {
+      "path": "/api/auth/me",
+      "method": "GET",
+      "at": 1793970980857
+    },
+    {
+      "path": "/api/student/wrong-question-notebooks",
+      "method": "GET",
+      "at": 1793970980926
+    },
+    {
+      "path": "/api/student/photo-study/batches",
+      "method": "POST",
+      "at": 1793970980935
+    },
+    {
+      "path": "/api/student/photo-study/batches/single-fast/pages",
+      "method": "POST",
+      "at": 1793970980997
+    },
+    {
+      "path": "/api/student/photo-study/pages/single-page/image",
+      "method": "GET",
+      "at": 1793970981021
+    },
+    {
+      "path": "/api/student/photo-study/batches/single-fast/pages",
+      "method": "POST",
+      "at": 1793970981124
+    },
+    {
+      "path": "/api/student/photo-study/pages/single-page-2/image",
+      "method": "GET",
+      "at": 1793970981139
+    },
+    {
+      "path": "/api/student/photo-study/batches/single-fast/candidates",
+      "method": "POST",
+      "at": 1793970981455
+    },
+    {
+      "path": "/api/student/photo-study/batches/single-fast/acquisition",
+      "method": "POST",
+      "at": 1793970981470
+    },
+    {
+      "path": "/api/student/photo-study/candidates/single-candidate/recognize",
+      "method": "POST",
+      "at": 1793970981476
+    },
+    {
+      "path": "/api/student/photo-study/batches/single-fast",
+      "method": "GET",
+      "at": 1793970981481
+    },
+    {
+      "path": "/api/student/photo-study/batches/single-fast/presentation",
+      "method": "POST",
+      "at": 1793970982271
+    },
+    {
+      "path": "/api/auth/me",
+      "method": "GET",
+      "at": 1793970982315
+    },
+    {
+      "path": "/api/student/photo-study/batches/single-fast",
+      "method": "GET",
+      "at": 1793970982341
+    },
+    {
+      "path": "/api/student/photo-study/pages/single-page/image",
+      "method": "GET",
+      "at": 1793970982348
+    },
+    {
+      "path": "/api/student/photo-study/pages/single-page-2/image",
+      "method": "GET",
+      "at": 1793970982371
+    },
+    {
+      "path": "/api/student/wrong-question-notebooks",
+      "method": "GET",
+      "at": 1793970982371
+    }
+  ],
+  "creates": [
+    {
+      "regions": [
+        {
+          "pageId": "single-page-2",
+          "rect": {
+            "x": 92,
+            "y": 184,
+            "width": 860,
+            "height": 737
+          }
+        }
+      ],
+      "expectedRevision": 3,
+      "requestId": "d777fc70-952d-4888-95da-d8ddf8f6a87d"
+    }
+  ],
+  "recognitionCalls": 1,
+  "batch": {
+    "id": "single-fast",
+    "revision": 7,
+    "contractVersion": 2,
+    "mode": "collect",
+    "collectionStyle": "batch",
+    "acquisitionStatus": "ended",
+    "status": "draft",
+    "pages": [
+      {
+        "id": "single-page",
+        "order": 0,
+        "width": 1024,
+        "height": 1536
+      },
+      {
+        "id": "single-page-2",
+        "order": 1,
+        "width": 1024,
+        "height": 1536
+      }
+    ],
+    "candidates": [
+      {
+        "id": "single-candidate",
+        "revision": 2,
+        "regions": [
+          {
+            "pageId": "single-page-2",
+            "rect": {
+              "x": 92,
+              "y": 184,
+              "width": 860,
+              "height": 737
+            }
+          }
+        ],
+        "selected": true,
+        "status": "source_ready",
+        "card": {
+          "title": "计算：$(-48)\\div 8-(-5)\\times(-6)$",
+          "subject": "数学",
+          "type": "short_answer",
+          "options": [],
+          "userAnswer": ""
+        },
+        "wrongQuestionId": null,
+        "sessionId": null,
+        "referenceStatus": "pending",
+        "recognitionEvidence": {
+          "complete": true,
+          "missing": [],
+          "answerStatus": "unanswered",
+          "source": "vision"
+        }
+      }
+    ],
+    "viewState": {
+      "selectedCandidateId": "single-candidate",
+      "pageId": "single-page-2",
+      "filter": "all",
+      "scrollTop": 0
+    }
+  },
+  "errors": []
+}

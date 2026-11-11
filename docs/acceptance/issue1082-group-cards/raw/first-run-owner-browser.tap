@@ -1,0 +1,25 @@
+TAP version 13
+# Subtest: Agent actual pages persist choices through real controllers and PostgreSQL in both entries
+ok 1 - Agent actual pages persist choices through real controllers and PostgreSQL in both entries
+  ---
+  duration_ms: 7636.669458
+  type: 'test'
+  ...
+# Agent real owner browser: ordinary
+# Agent real owner browser: wrong
+# verified: real PG guide Agent map keeps one composer step entry at 390/1440, focus and navigation, original card/drafts after return and reload, no reading commands, and one saved original receipt
+# Subtest: real HTTP + PostgreSQL: image-backed streamed guide, retry, practice and reload
+ok 2 - real HTTP + PostgreSQL: image-backed streamed guide, retry, practice and reload
+  ---
+  duration_ms: 4574.752
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 12393.224958

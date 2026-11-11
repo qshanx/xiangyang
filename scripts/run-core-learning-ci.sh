@@ -3,9 +3,13 @@
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
-[[ "$#" == 0 || "$#" == 1 && ( "${1:-}" == --prepared || "${1:-}" == --prepared-browser-postgres ) ]] || { echo "Use no arguments, --prepared, or --prepared-browser-postgres from local CI" >&2; exit 2; }
+[[ "$#" == 0 || "$#" == 1 && ( "${1:-}" == --prepared || "${1:-}" == --prepared-browser-postgres || "${1:-}" == --prepared-photo-desktop-postgres || "${1:-}" == --prepared-desktop-browser-postgres ) ]] || { echo "Use a supported prepared mode from local CI" >&2; exit 2; }
 browser_postgres_only=false
-if [[ "${1:-}" == --prepared-browser-postgres ]]; then browser_postgres_only=true; fi
+photo_desktop_only=false
+desktop_browser_only=false
+if [[ "${1:-}" == --prepared-browser-postgres || "${1:-}" == --prepared-photo-desktop-postgres || "${1:-}" == --prepared-desktop-browser-postgres ]]; then browser_postgres_only=true; fi
+if [[ "${1:-}" == --prepared-photo-desktop-postgres ]]; then photo_desktop_only=true; fi
+if [[ "${1:-}" == --prepared-desktop-browser-postgres ]]; then desktop_browser_only=true; fi
 export CORE_CI_ARTIFACTS="$root/artifacts/core-learning"
 mkdir -p "$CORE_CI_ARTIFACTS"
 for binary in node npm initdb pg_ctl createdb; do command -v "$binary" >/dev/null || { echo "Required: $binary" >&2; exit 1; }; done
@@ -50,9 +54,21 @@ export PHOTO_AGENT_BROWSER_DATABASE_URL="postgresql://conversation_test@127.0.0.
 (cd backend && DATABASE_URL="$PHOTO_AGENT_BROWSER_DATABASE_URL" run photo-agent-schema npx prisma db push --skip-generate)
 if [[ "$browser_postgres_only" == false ]]; then node scripts/run-core-learning-tests.mjs postgres; fi
 export CORE_CI_PORT="$(free_port)"
-bash scripts/run-core-learning-browser.sh browser-postgres
-(cd backend && run photo-agent-browser-postgres node --test --require ts-node/register test/photo-page-agent.browser.postgres.integration.spec.ts)
-if [[ "$browser_postgres_only" == true ]]; then
+if [[ "$photo_desktop_only" == true ]]; then
+  (cd backend && run photo-desktop-postgres node --test --require ts-node/register test/photo-page-agent-desktop-e2e.browser.postgres.integration.spec.ts)
+else
+  bash scripts/run-core-learning-browser.sh browser-postgres
+  if [[ "$desktop_browser_only" == true ]]; then
+    (cd backend && PHOTO_AGENT_DESKTOP_ONLY=1 run photo-agent-browser-postgres node --test --require ts-node/register test/photo-page-agent.browser.postgres.integration.spec.ts)
+    (cd backend && run photo-desktop-postgres node --test --require ts-node/register test/photo-page-agent-desktop-e2e.browser.postgres.integration.spec.ts)
+    echo 'DESKTOP_ONLY_MOBILE_NOT_RUN'
+  else
+    (cd backend && run photo-agent-browser-postgres node --test --require ts-node/register test/photo-page-agent.browser.postgres.integration.spec.ts)
+  fi
+fi
+if [[ "$photo_desktop_only" == true ]]; then
+  echo "Photo desktop PostgreSQL diagnostic passed. Logs: $CORE_CI_ARTIFACTS"
+elif [[ "$browser_postgres_only" == true ]]; then
   echo "Local core-learning PostgreSQL browser gate passed. Logs: $CORE_CI_ARTIFACTS"
 else
   echo "All local core-learning gates passed. Logs: $CORE_CI_ARTIFACTS"

@@ -1,0 +1,9 @@
+{
+  "frontend/src/components/photo-study/PhotoSingleCrop.vue": "578a247c8adadabab45895109f2bd0645e91af317f21bd1140164415e9c0692c",
+  "frontend/src/components/photo-study/PhotoCamera.vue": "aa92fbb3b27a29012b56c778fd1afeec1b616a87fda08fd44a31853057df1c8a",
+  "frontend/src/components/photo-study/PhotoCameraCrop.vue": "d929cf902e9e8b76956e167fda5fb134d6ca31184f51f9a38bf9d3e09c17d512",
+  "frontend/src/modules/photo-camera-crop.ts": "e60da140ff5328fb58a9b3179ec4e2ecf09d000baafe34008ac5ebda4dce2930",
+  "frontend/src/views/student/PhotoStudy.vue": "1cde16efcb7fa69d44607aff6d3f178a7cc1a98980c8b78916102af9e0330f1a",
+  "frontend/test/photo-region-selection.browser.integration.spec.mjs": "4010cab2f28b55a6aa6726f823b0e815fe3438d594b9cd644149bd1c44a5272a",
+  "backend/test/photo-page-agent.browser.postgres.integration.spec.ts": "3e152cb8d7242eeccd7e0c7e1cec32ac27afb0f58f100f5db9e09909d1652c24"
+}

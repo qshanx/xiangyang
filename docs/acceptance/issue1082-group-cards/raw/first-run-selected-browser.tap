@@ -1,0 +1,258 @@
+# Subtest: AI 教练无语音提示保留草稿并可重录 320
+ok 46 - AI 教练无语音提示保留草稿并可重录 320
+  ---
+  duration_ms: 1655.07775
+  type: 'test'
+  ...
+# Subtest: AI 教练无语音提示保留草稿并可重录 390
+ok 47 - AI 教练无语音提示保留草稿并可重录 390
+  ---
+  duration_ms: 1567.006375
+  type: 'test'
+  ...
+# Subtest: AI 教练无语音提示保留草稿并可重录 430
+ok 48 - AI 教练无语音提示保留草稿并可重录 430
+  ---
+  duration_ms: 1630.951458
+  type: 'test'
+  ...
+# Subtest: AI 教练无语音提示保留草稿并可重录 1024
+ok 49 - AI 教练无语音提示保留草稿并可重录 1024
+  ---
+  duration_ms: 1685.406667
+  type: 'test'
+  ...
+# Subtest: AI 教练无语音提示保留草稿并可重录 1440
+ok 50 - AI 教练无语音提示保留草稿并可重录 1440
+  ---
+  duration_ms: 1758.275792
+  type: 'test'
+  ...
+# Subtest: AI 教练按住空格录音，松开经真实 multipart 上传回填草稿
+ok 51 - AI 教练按住空格录音，松开经真实 multipart 上传回填草稿
+  ---
+  duration_ms: 3980.584333
+  type: 'test'
+  ...
+# Subtest: 录音光晕 320x844px 保留松手转写与减少动态效果
+ok 52 - 录音光晕 320x844px 保留松手转写与减少动态效果
+  ---
+  duration_ms: 1567.184375
+  type: 'test'
+  ...
+# Subtest: 录音光晕 390x844px 保留松手转写与减少动态效果
+ok 53 - 录音光晕 390x844px 保留松手转写与减少动态效果
+  ---
+  duration_ms: 1704.335542
+  type: 'test'
+  ...
+# Subtest: 录音光晕 767x844px 保留松手转写与减少动态效果
+ok 54 - 录音光晕 767x844px 保留松手转写与减少动态效果
+  ---
+  duration_ms: 1625.453458
+  type: 'test'
+  ...
+# Subtest: 录音光晕 768x844px 保留松手转写与减少动态效果
+ok 55 - 录音光晕 768x844px 保留松手转写与减少动态效果
+  ---
+  duration_ms: 1434.834583
+  type: 'test'
+  ...
+# Subtest: 录音光晕 769x844px 保留松手转写与减少动态效果
+ok 56 - 录音光晕 769x844px 保留松手转写与减少动态效果
+  ---
+  duration_ms: 1210.0435
+  type: 'test'
+  ...
+# Subtest: 录音光晕 1440x844px 保留松手转写与减少动态效果
+ok 57 - 录音光晕 1440x844px 保留松手转写与减少动态效果
+  ---
+  duration_ms: 1619.830917
+  type: 'test'
+  ...
+# Subtest: 录音光晕 768x390px 保留松手转写与减少动态效果
+ok 58 - 录音光晕 768x390px 保留松手转写与减少动态效果
+  ---
+  duration_ms: 1501.562208
+  type: 'test'
+  ...
+# Subtest: Agent UI renders both real routes in five widths and preserves scoped drafts and ordinary chat
+ok 64 - Agent UI renders both real routes in five widths and preserves scoped drafts and ordinary chat
+  ---
+  duration_ms: 17165.071417
+  type: 'test'
+  ...
+# Subtest: Cross-message replacement disables the old draft and keeps the new card submission independent
+ok 65 - Cross-message replacement disables the old draft and keeps the new card submission independent
+  ---
+  duration_ms: 2684.506583
+  type: 'test'
+  ...
+# Subtest: Agent choice retries reuse identity, saved receipt wins, and free text never submits a card
+ok 66 - Agent choice retries reuse identity, saved receipt wins, and free text never submits a card
+  ---
+  duration_ms: 3886.617917
+  type: 'test'
+  ...
+# Subtest: v2 two independent questions use one form and request across five widths and both themes
+ok 67 - v2 two independent questions use one form and request across five widths and both themes
+  ---
+  duration_ms: 20523.361667
+  type: 'test'
+  ...
+# Subtest: group reply failure and unknown save result recover the same logical messages and request
+ok 68 - group reply failure and unknown save result recover the same logical messages and request
+  ---
+  duration_ms: 2500.895292
+  type: 'test'
+  ...
+# Subtest: unsaved group retry keeps its identity across refresh and replacement leaves groups isolated
+ok 69 - unsaved group retry keeps its identity across refresh and replacement leaves groups isolated
+  ---
+  duration_ms: 1951.754125
+  type: 'test'
+  ...
+# Subtest: 拍题开放题语音仅回填讨论草稿，填入题卡后显式提交才获得完成资格
+ok 212 - 拍题开放题语音仅回填讨论草稿，填入题卡后显式提交才获得完成资格
+  ---
+  duration_ms: 1576.292083
+  type: 'test'
+  ...
+# Subtest: 错题语音超限保留全文并禁止按钮和回车发送，缩短后恢复
+ok 409 - 错题语音超限保留全文并禁止按钮和回车发送，缩短后恢复
+  ---
+  duration_ms: 1301.602083
+  type: 'test'
+  ...
+# Subtest: 错题辅导无语音提示保留草稿并可重录 320
+ok 410 - 错题辅导无语音提示保留草稿并可重录 320
+  ---
+  duration_ms: 1532.84175
+  type: 'test'
+  ...
+# Subtest: 错题辅导无语音提示保留草稿并可重录 390
+ok 411 - 错题辅导无语音提示保留草稿并可重录 390
+  ---
+  duration_ms: 1725.436125
+  type: 'test'
+  ...
+# Subtest: 错题辅导无语音提示保留草稿并可重录 430
+ok 412 - 错题辅导无语音提示保留草稿并可重录 430
+  ---
+  duration_ms: 1555.950834
+  type: 'test'
+  ...
+# Subtest: 错题辅导无语音提示保留草稿并可重录 1024
+ok 413 - 错题辅导无语音提示保留草稿并可重录 1024
+  ---
+  duration_ms: 1648.987458
+  type: 'test'
+  ...
+# Subtest: 错题辅导无语音提示保留草稿并可重录 1440
+ok 414 - 错题辅导无语音提示保留草稿并可重录 1440
+  ---
+  duration_ms: 1548.734625
+  type: 'test'
+  ...
+# Subtest: 错题教练按住空格录音，松开经真实 multipart 上传回填草稿
+ok 415 - 错题教练按住空格录音，松开经真实 multipart 上传回填草稿
+  ---
+  duration_ms: 3796.301125
+  type: 'test'
+  ...
+# Subtest: 错题辅导语音连接失败可重试，草稿保留并恢复录音与手动发送
+ok 416 - 错题辅导语音连接失败可重试，草稿保留并恢复录音与手动发送
+  ---
+  duration_ms: 1599.345167
+  type: 'test'
+  ...
+# Subtest: 错题教练横屏手机触摸录音贴合输入区并回填草稿
+ok 417 - 错题教练横屏手机触摸录音贴合输入区并回填草稿
+  ---
+  duration_ms: 1557.700791
+  type: 'test'
+  ...
+# Subtest: 防回归：错题与拍题辅导只保留输入框语音入口，不得重加按住说话按钮
+ok 438 - 防回归：错题与拍题辅导只保留输入框语音入口，不得重加按住说话按钮
+  ---
+  duration_ms: 1379.113916
+  type: 'test'
+  ...
+# Subtest: 拍题辅导无语音提示保留草稿并可重录 320
+ok 439 - 拍题辅导无语音提示保留草稿并可重录 320
+  ---
+  duration_ms: 1611.946875
+  type: 'test'
+  ...
+# Subtest: 拍题辅导无语音提示保留草稿并可重录 390
+ok 440 - 拍题辅导无语音提示保留草稿并可重录 390
+  ---
+  duration_ms: 1604.290292
+  type: 'test'
+  ...
+# Subtest: 拍题辅导无语音提示保留草稿并可重录 430
+ok 441 - 拍题辅导无语音提示保留草稿并可重录 430
+  ---
+  duration_ms: 1525.498667
+  type: 'test'
+  ...
+# Subtest: 拍题辅导无语音提示保留草稿并可重录 1024
+ok 442 - 拍题辅导无语音提示保留草稿并可重录 1024
+  ---
+  duration_ms: 1584.592208
+  type: 'test'
+  ...
+# Subtest: 拍题辅导无语音提示保留草稿并可重录 1440
+ok 443 - 拍题辅导无语音提示保留草稿并可重录 1440
+  ---
+  duration_ms: 1487.061125
+  type: 'test'
+  ...
+# Subtest: 拍题四步复用语音模块，连续空格录音回填草稿并仅手动发送
+ok 444 - 拍题四步复用语音模块，连续空格录音回填草稿并仅手动发送
+  ---
+  duration_ms: 3936.432375
+  type: 'test'
+  ...
+# Subtest: 拍题输入框在双主题手机、电脑和横屏均可录音回填且不自动发送
+ok 445 - 拍题输入框在双主题手机、电脑和横屏均可录音回填且不自动发送
+  ---
+  duration_ms: 6713.885916
+  type: 'test'
+  ...
+# Subtest: 拍题空格录音结束后转写期间失焦仍保留回填
+ok 446 - 拍题空格录音结束后转写期间失焦仍保留回填
+  ---
+  duration_ms: 1167.792333
+  type: 'test'
+  ...
+# Subtest: 拍题手机输入框取消、切阶段和离页均不上传旧录音
+ok 447 - 拍题手机输入框取消、切阶段和离页均不上传旧录音
+  ---
+  duration_ms: 2181.397292
+  type: 'test'
+  ...
+# Subtest: 拍题输入框语音在加载、不可用、忙和历史状态不误录音
+ok 448 - 拍题输入框语音在加载、不可用、忙和历史状态不误录音
+  ---
+  duration_ms: 7745.813083
+  type: 'test'
+  ...
+# Subtest: 拍题四步长按回填，录音中切换阶段取消并保留原阶段草稿
+ok 449 - 拍题四步长按回填，录音中切换阶段取消并保留原阶段草稿
+  ---
+  duration_ms: 1623.714375
+  type: 'test'
+  ...
+# Subtest: 拍题语音超过4000字保留全文、阻止发送，缩短后恢复
+ok 450 - 拍题语音超过4000字保留全文、阻止发送，缩短后恢复
+  ---
+  duration_ms: 1058.14875
+  type: 'test'
+  ...
+# Subtest: 拍题语音连接失败可直接重试恢复，原文字草稿不丢失
+ok 452 - 拍题语音连接失败可直接重试恢复，原文字草稿不丢失
+  ---
+  duration_ms: 674.769584
+  type: 'test'
+  ...

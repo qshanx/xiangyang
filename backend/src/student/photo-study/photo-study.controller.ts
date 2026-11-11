@@ -1,4 +1,5 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, Header, HttpCode, Optional, Param, Patch, Post, Query, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common'
+import { PhotoTimingInterceptor, markPhotoReceived, photoTimingOutcome, photoTimingSnapshot, photoTimingMilestone } from './photo-timing'
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Header, HttpCode, HttpException, Optional, Param, Patch, Post, Query, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common'
 import { FileInterceptor } from '@nestjs/platform-express'
 import { Response } from 'express'
 import { ActiveRole } from '../../auth/decorators/active-role.decorator'
@@ -6,9 +7,10 @@ import { PhotoStudyService } from './photo-study.service'
 import { PhotoRecognitionService } from './photo-recognition.service'
 import { PhotoCollectionService } from './photo-collection.service'
 import { PhotoPageAgentService } from './photo-page-agent.service'
-import type { PhotoReviewCommand, PhotoTranscribeCommand } from './photo-agent-contract'
+import { decodePhotoSaveCommand, decodePhotoCompleteSelection, decodePhotoTranscribeStreamCommand, decodePhotoIncrementalStreamCommand, decodePhotoTranscribeCommand, decodePhotoEditAnswerCommand, type PhotoReviewCommand, type PhotoTranscribeCommand } from './photo-agent-contract'
 import type { BatchViewState, CandidatePatch, CollectionCommand, CollectionStyle, PhotoMode, QuestionVerification, Region, StructureCommand } from './photo-study.types'
 
+@UseInterceptors(PhotoTimingInterceptor)
 @Controller('student/photo-study')
 @ActiveRole('student')
 export class PhotoStudyController {
@@ -20,11 +22,42 @@ export class PhotoStudyController {
     return id
   }
 
+  @Get('saved-questions')
+  @Header('Cache-Control', 'private, no-store')
+  savedQuestions(@Req() req: any) { return this.photos.listFavorites(this.studentId(req)) }
+
+  @Post('candidates/:id/edit-answer')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  editAnswer(@Req() req: any, @Param('id') id: string, @Body() body: unknown) {
+    const command = decodePhotoEditAnswerCommand(body)
+    if (!command) throw new BadRequestException('作答请求无效')
+    return this.photos.editRecordedAnswer(this.studentId(req), id, command.answer, command.expectedRevision, command.expectedBatchRevision, command.requestId)
+  }
+
+  @Post('candidates/:id/record')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  recordCandidate(@Req() req: any, @Param('id') id: string, @Body() body: unknown) {
+    const command = decodePhotoSaveCommand(body)
+    if (!command) throw new BadRequestException('录入请求无效')
+    return this.photos.recordCandidate(this.studentId(req), id, command.expectedRevision, command.expectedBatchRevision, command.requestId)
+  }
+
+  @Post('candidates/:id/save-to-book')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  saveFavorite(@Req() req: any, @Param('id') id: string, @Body() body: unknown) {
+    const command = decodePhotoSaveCommand(body)
+    if (!command) throw new BadRequestException('收藏请求无效')
+    return this.photos.saveFavorite(this.studentId(req), id, command.expectedRevision, command.expectedBatchRevision, command.requestId)
+  }
+
   @Post('batches')
   @Header('Cache-Control', 'private, no-store')
-  create(@Req() req: any, @Body() body: { mode?: PhotoMode; requestId: string; targetNotebookId?: number | null; collectionStyle?: CollectionStyle }) {
+  create(@Req() req: any, @Body() body: { mode?: PhotoMode; requestId: string; targetNotebookId?: number | null; collectionStyle?: CollectionStyle; incremental?: boolean }) {
     if (body?.targetNotebookId !== undefined && body.targetNotebookId !== null && (!Number.isSafeInteger(body.targetNotebookId) || body.targetNotebookId < 1)) throw new BadRequestException('错题本编号无效')
-    return this.photos.createBatch(this.studentId(req), body?.mode, body?.requestId, body?.targetNotebookId ?? null, body?.collectionStyle === undefined ? 'batch' : body.collectionStyle)
+    return this.photos.createBatch(this.studentId(req), body?.mode, body?.requestId, body?.targetNotebookId ?? null, body?.collectionStyle === undefined ? 'batch' : body.collectionStyle, body?.incremental ?? false)
   }
 
   @Get('batches')
@@ -104,6 +137,7 @@ export class PhotoStudyController {
   @UseInterceptors(FileInterceptor('file', { limits: { files: 1, fileSize: 10 * 1024 * 1024 } }))
   @Header('Cache-Control', 'private, no-store')
   savePage(@Req() req: any, @Param('id') id: string, @UploadedFile() file: Express.Multer.File, @Body() body: { requestId: string }) {
+    markPhotoReceived()
     return this.photos.savePage(this.studentId(req), id, file, body?.requestId)
   }
 
@@ -137,6 +171,72 @@ export class PhotoStudyController {
   @Header('Cache-Control', 'private, no-store')
   transcribe(@Req() req: any, @Param('id') id: string, @Body() body: PhotoTranscribeCommand) {
     return this.pageAgent!.transcribe(this.studentId(req), id, body)
+  }
+
+  @Post('pages/:id/transcribe/stream')
+  async transcribeStream(@Req() req: any, @Param('id') id: string, @Body() body: unknown, @Res() res: Response) {
+    const userId = this.studentId(req), command = decodePhotoTranscribeStreamCommand(body)
+    if (!command) throw new BadRequestException('识别请求无效')
+    res.status(200); res.setHeader('Content-Type', 'text/event-stream'); res.setHeader('Cache-Control', 'private, no-store')
+    res.setHeader('Connection', 'keep-alive'); res.setHeader('X-Accel-Buffering', 'no'); res.flushHeaders?.()
+    res.write(`:${' '.repeat(8192)}\n\n`)
+    const send = (event: string, value: unknown) => {
+      if (res.destroyed || res.writableEnded) return
+      res.write(`event: ${event}\ndata: ${JSON.stringify(value)}\n\n`)
+      ;(res as Response & { flush?: () => void }).flush?.()
+    }
+    try {
+      // Preview is transient. The same owner still validates and commits the full
+      // proposal; disconnects retain its existing bounded run/replay semantics.
+      const result = await this.pageAgent!.transcribeStream(userId, id, { expectedBatchRevision: command.expectedBatchRevision, requestId: command.requestId }, command.endAcquisition === true, (content, first) => {
+        if (content) photoTimingMilestone('preview_sent_at')
+        const photoTiming = photoTimingSnapshot()
+        send('delta', { content, ...(first ? { first } : {}), ...(photoTiming ? { photoTiming } : {}) })
+      })
+      const photoTiming = photoTimingSnapshot()
+      if (photoTiming) send('delta', { content: '', photoTiming, diagnosticOnly: true })
+      send('done', result)
+    } catch (error) {
+      photoTimingOutcome('failed')
+      const photoTiming = photoTimingSnapshot()
+      if (photoTiming) send('delta', { content: '', photoTiming, diagnosticOnly: true })
+      send('error', { message: error instanceof HttpException ? error.message : '整页识别暂未完成，请重新读取结果后重试。', status: error instanceof HttpException ? error.getStatus() : 503 })
+    } finally { res.end() }
+  }
+
+  @Post('pages/:id/reselect')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  reselect(@Req() req: any, @Param('id') id: string, @Body() body: unknown) {
+    const command = decodePhotoTranscribeCommand(body)
+    if (!command) throw new BadRequestException('识别范围请求无效')
+    return this.photos.reselectPage(this.studentId(req), id, command.expectedBatchRevision, command.requestId)
+  }
+
+  @Post('pages/:id/transcribe/incremental-stream')
+  async transcribeIncremental(@Req() req: any, @Param('id') id: string, @Body() body: unknown, @Res() res: Response) {
+    const userId = this.studentId(req), command = decodePhotoIncrementalStreamCommand(body)
+    if (!command || command.endAcquisition) throw new BadRequestException('识别请求无效')
+    res.status(200); res.setHeader('Content-Type', 'text/event-stream'); res.setHeader('Cache-Control', 'private, no-store')
+    res.setHeader('Connection', 'keep-alive'); res.setHeader('X-Accel-Buffering', 'no'); res.flushHeaders?.()
+    res.write(`:${' '.repeat(8192)}\n\n`)
+    const send = (event: string, value: unknown) => {
+      if (res.destroyed || res.writableEnded) return
+      res.write(`event: ${event}\ndata: ${JSON.stringify(value)}\n\n`)
+      ;(res as Response & { flush?: () => void }).flush?.()
+    }
+    try {
+      const result = await this.pageAgent!.transcribeIncremental(userId, id, { expectedBatchRevision: command.expectedBatchRevision, requestId: command.requestId }, candidateId => send('delta', { content: '', candidateId }), command.region)
+      send('done', result)
+    } catch (error) {
+      send('error', { message: error instanceof HttpException ? error.message : '整页识别暂未完成，请重新读取结果后重试。', status: error instanceof HttpException ? error.getStatus() : 503 })
+    } finally { res.end() }
+  }
+
+  @Get('pages/:id/transcribe/:requestId/outcome')
+  @Header('Cache-Control', 'private, no-store')
+  transcriptionOutcome(@Req() req: any, @Param('id') id: string, @Param('requestId') requestId: string) {
+    return this.pageAgent!.readTranscriptionOutcome(this.studentId(req), id, requestId)
   }
 
   @Post('pages/:id/transcribe/cancel')
@@ -182,6 +282,15 @@ export class PhotoStudyController {
   @Header('Cache-Control', 'private, no-store')
   abandon(@Req() req: any, @Param('id') id: string, @Body() body: { expectedRevision: number; requestId: string }) {
     return this.photos.abandon(this.studentId(req), id, body?.expectedRevision, body?.requestId)
+  }
+
+  @Post('batches/:id/complete-selection')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  completeSelection(@Req() req: any, @Param('id') id: string, @Body() body: unknown) {
+    const command = decodePhotoCompleteSelection(body)
+    if (!command) throw new BadRequestException('完成请求无效')
+    return this.photos.complete(this.studentId(req), id, command.expectedRevision, command.requestId, true, command.discardRemaining === true)
   }
 
   @Post('batches/:id/complete')

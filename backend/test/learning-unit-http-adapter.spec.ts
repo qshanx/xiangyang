@@ -1137,3 +1137,35 @@ for (const learningMode of [undefined, 'socratic_guidance'] as const) {
     }
   })
 }
+
+
+test('group UI HTTP ingress validates the actual DTO and preserves v2 through Controller, LearningUnit and legacy adapter', async () => {
+  const { ValidationPipe } = await import('@nestjs/common')
+  const { SendMessageDto } = await import('../src/student/dto/chat-session.dto')
+  const pipe = new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true })
+  const received: any[] = []
+  const tutor: any = { sendMessage: async (_session: number, _user: number, dto: any) => {
+    received.push(dto); return { content: '已收到整组回答', sources: [], stateVersion: 2 }
+  }, getMessages: async () => [{ sequence: 2 }] }
+  const unit = new RoutedLearningUnit(new LegacyTutorLearningUnit(tutor, {} as any), {} as any)
+  const controller = new StudentController({} as any, {} as any, {} as any, {} as any, unit as any, {} as any)
+  const submission = { presentationId: 'group', version: 2, requestId: 'group-submit', answers: [
+    { blockId: 'first', optionId: 'yes' }, { blockId: 'second', values: { value: '原始回答' }, notes: '补充' },
+  ] }
+  const request = { content: '', agentUiVersion: 2, agentSubmission: submission }
+  const transform = (body: any) => pipe.transform(body, { type: 'body' as const, metatype: SendMessageDto })
+  const req = { user: { id: 8, name: '小满' }, headers: {} }
+  const dto = await transform(request)
+  await controller.sendMessage(41, dto, req)
+  assert.equal(received[0].agentUiVersion, 2); assert.deepEqual(received[0].agentSubmission, submission)
+  for (const agentUiVersion of [0, 3, '2']) await assert.rejects(transform({ ...request, agentUiVersion }))
+  for (const body of [
+    { ...request, agentUiVersion: 1 }, { content: '', agentSubmission: submission },
+    { ...request, agentSubmission: { ...submission, answers: [submission.answers[0], submission.answers[0]] } },
+    { ...request, agentSubmission: { ...submission, answers: undefined } },
+  ]) await assert.rejects(controller.sendMessage(41, await transform(body), req))
+  assert.equal(received.length, 1, 'invalid submissions never reach the owner')
+  const old = await transform({ content: '', agentUiVersion: 2, agentSubmission: { presentationId: 'old', version: 1, blockId: 'first', optionId: 'yes', requestId: 'old-submit' } })
+  await controller.sendMessage(41, old, req)
+  assert.equal(received[1].agentSubmission.version, 1, 'a new client can still submit old v1 cards')
+})

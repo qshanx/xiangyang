@@ -191,7 +191,9 @@ test('frontend deploy consumes signed output without npm, preserves old assets a
     put(f.root, 'frontend/package.json', '{}')
     put(f.root, 'backend/src/learning-core/learning-report/public/v1/learning-report.interface.ts', 'export interface Report {}')
     put(f.root, 'backend/src/learning-core/public/v1/coach-agent-ui.ts', 'export const protocolVersion = 1')
+    put(f.root, 'backend/src/learning-core/coach-agent/diagram/geometryDiagram.ts', 'export const fixture = true')
     put(f.root, 'backend/src/student/photo-study/photo-agent-contract.ts', readFileSync(join(project, 'backend/src/student/photo-study/photo-agent-contract.ts')))
+    put(f.root, 'backend/src/student/photo-study/photo-choice-options.ts', readFileSync(join(project, 'backend/src/student/photo-study/photo-choice-options.ts')))
     for (const file of ['scripts/release-artifact.mjs', 'scripts/local-ci-attestation.mjs']) put(f.root, file, readFileSync(join(project, file)))
     put(f.root, '.github/local-ci-trusted-signers.json', JSON.stringify(registry))
     put(f.root, 'deploy/scripts/deploy-domestic-frontend.sh', readFileSync(join(project, 'deploy/scripts/deploy-domestic-frontend.sh'), 'utf8').replace('/data/xiangyang-source', f.root))
@@ -227,7 +229,7 @@ test('frontend deploy consumes signed output without npm, preserves old assets a
   } finally { f.clean() }
 })
 
-test('full release directory satisfies the unchanged OCR and Pi identity contracts', () => {
+test('full release directory satisfies the unchanged OCR identity contract', () => {
   const script = readFileSync(join(project, 'deploy/scripts/deploy-domestic.sh'), 'utf8')
   const sha = 'a'.repeat(40)
   const assignment = script.match(/^release_dir=.*$/m)[0]
@@ -249,10 +251,7 @@ test('full release directory satisfies the unchanged OCR and Pi identity contrac
   })
   assert.equal(dockerCalls.length, 1, 'OCR must accept the caller directory before its first Docker operation')
   assert.ok(dockerCalls[0].includes(`xiangyang/ocr:${sha}`), 'OCR image identity remains the source SHA')
-  const pi = readFileSync(join(project, 'deploy/scripts/deploy-pi-report.sh'), 'utf8')
-  const guard = pi.slice(pi.indexOf('action=${1:?}'), pi.indexOf('\nruntime='))
-  const checked = spawnSync('bash', ['-euc', guard, 'fixture', 'start', release, '/data/xiangyang-backups/fixture'], { encoding: 'utf8' })
-  assert.equal(checked.status, 0, 'Pi must accept the same caller directory')
+
 })
 
 test('repeating a full artifact release replaces only generated dist in the owned SHA archive', () => {
@@ -288,22 +287,26 @@ test('full release build section skips both compilers with an artifact but keeps
   const f = fixture()
   try {
     const script = readFileSync(join(project, 'deploy/scripts/deploy-domestic.sh'), 'utf8')
-    const section = script.slice(script.indexOf('(\n  cd "$release_dir/backend"'), script.indexOf('\nbackup_path "$backend_dir/dist"'))
+    const section = script.slice(script.indexOf('(\n  cd "$release_dir/backend"'), script.indexOf('\n# Same-filesystem renames'))
     assert.ok(section.length > 100)
     for (const name of ['npm', 'npx', 'node']) {
-      put(f.root, `bin/${name}`, `#!/bin/bash\nprintf '%s\\n' '${name}'\" $*\" >> "$TEST_COMMANDS"\n`)
+      const rejectCache = name === 'node' ? `case "$*" in *release-deps-cache.cjs*restore*) [ "$CACHE_HIT" = 1 ] && exit 0 || exit 1;; esac\n` : ''
+      put(f.root, `bin/${name}`, `#!/bin/bash\nprintf '%s\\n' '${name}'" $*" >> "$TEST_COMMANDS"\n${rejectCache}`)
       chmodSync(join(f.root, 'bin', name), 0o755)
     }
     const commands = join(f.root, 'commands')
-    const run = artifact => {
+    const run = (artifact, cacheHit = false) => {
       writeFileSync(commands, '')
-      return spawnSync('bash', ['-euc', section], { encoding: 'utf8', env: { ...process.env, PATH: `${f.root}/bin:${process.env.PATH}`, TEST_COMMANDS: commands, release_dir: f.root, PROJECT_DIR: f.root, DEPLOY_PATH: f.root, backend_dir: f.root, backup_dir: f.root, AI_LEARNING_ROUND_ENABLED: 'false', XIANGYANG_RELEASE_ARTIFACT_FILE: artifact } })
+      return spawnSync('bash', ['-euc', 'phase_mark() { :; }\n' + section], { encoding: 'utf8', env: { ...process.env, PATH: `${f.root}/bin:${process.env.PATH}`, TEST_COMMANDS: commands, CACHE_HIT: cacheHit ? '1' : '0', release_dir: f.root, PROJECT_DIR: f.root, DEPLOY_PATH: f.root, backend_dir: f.root, backup_dir: f.root, AI_LEARNING_ROUND_ENABLED: 'false', XIANGYANG_RELEASE_ARTIFACT_FILE: artifact } })
     }
     const result = run('/verified/bundle.gz')
     assert.equal(result.status, 0, result.stderr)
-    assert.match(readFileSync(commands, 'utf8'), /npm ci/)
+    assert.match(readFileSync(commands, 'utf8'), /npm ci --prefer-offline --no-audit --no-fund/)
     assert.match(readFileSync(commands, 'utf8'), /npx prisma generate/)
     assert.doesNotMatch(readFileSync(commands, 'utf8'), /local-ci-build|run build/)
+    assert.equal(run('/verified/bundle.gz', true).status, 0)
+    assert.doesNotMatch(readFileSync(commands, 'utf8'), /npm ci/)
+    assert.match(readFileSync(commands, 'utf8'), /npx prisma generate/)
     assert.equal(run('').status, 0)
     const fallback = readFileSync(commands, 'utf8')
     assert.match(fallback, /local-ci-build\.mjs backend/)
@@ -329,6 +332,7 @@ if [[ "$1" == --verify ]]; then
   [[ -z "$(git status --porcelain --untracked-files=normal)" ]]
 else
   [[ "$1" == --build && -z "\${VITE_NOT_ALLOWED:-}" && ! -e frontend/.env ]]
+  [[ "\${LOCAL_CI_BUILD_CACHE_ROOT:-}" == "${f.root}/.runtime/build-cache" ]]
   mkdir -p "$2/dist/assets"
   echo '<script src="/assets/app.js"></script>' > "$2/dist/index.html"
   printf 'surface=%s' "$VITE_AI_LEARNING_ROUND_SURFACE" > "$2/dist/assets/app.js"
@@ -390,5 +394,105 @@ fi
     const before = readFileSync(join(f.root, 'commands'), 'utf8')
     assert.notEqual(run([]).status, 0)
     assert.equal(readFileSync(join(f.root, 'commands'), 'utf8'), before)
+  } finally { f.clean() }
+})
+
+test('retiring Pi stops only its old containers after release and preserves volumes', () => {
+  const root = mkdtempSync(join(tmpdir(), 'pi-retirement-'))
+  try {
+    const runtime = join(root, 'runtime'), bin = join(root, 'bin'), calls = join(root, 'calls')
+    mkdirSync(runtime); mkdirSync(bin)
+    writeFileSync(join(runtime, 'image-id'), 'sha256:fixture\n')
+    writeFileSync(join(runtime, 'compose.yml'), 'fixture\n')
+    writeFileSync(join(bin, 'docker'), '#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALLS"\nexit "${DOCKER_FAIL:-0}"\n', { mode: 0o755 })
+    const script = readFileSync(join(project, 'deploy/scripts/deploy-domestic.sh'), 'utf8')
+    const begin = script.indexOf('# Retire the former Pi containers')
+    const end = script.indexOf('if ! release_retention_prune', begin)
+    assert.ok(begin > script.indexOf('trap - ERR EXIT', script.indexOf('health_ok=0')) && end > begin)
+    const fragment = script.slice(begin, end).replace('pi_runtime=/data/xiangyang-pi-report', `pi_runtime=${JSON.stringify(runtime)}`)
+    const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, CALLS: calls }
+    const stopped = spawnSync('bash', ['-euc', fragment], { env, encoding: 'utf8' })
+    assert.equal(stopped.status, 0, stopped.stderr)
+    assert.equal(readFileSync(calls, 'utf8').trim(), `compose -f ${runtime}/compose.yml stop service launcher`)
+    assert.equal(existsSync(join(runtime, 'image-id')), true)
+    const failed = spawnSync('bash', ['-euc', fragment], { env: { ...env, DOCKER_FAIL: '1' }, encoding: 'utf8' })
+    assert.equal(failed.status, 0, 'retirement failure does not misreport the already healthy app as rolled back')
+    assert.match(failed.stderr, /旧 Pi 容器停止失败/)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('release retention preserves database snapshots while pruning old app backups', () => {
+  const root = mkdtempSync(join(tmpdir(), 'release-retention-db-'))
+  try {
+    const saved = join(root, 'saved'), ordinary = join(root, 'ordinary'), bin = join(root, 'bin'), calls = join(root, 'calls')
+    mkdirSync(saved); mkdirSync(ordinary); mkdirSync(bin)
+    writeFileSync(join(saved, 'database.dump'), 'fixture')
+    writeFileSync(join(bin, 'find'), '#!/bin/sh\nprintf "%s\\0" "$SAVED" "$ORDINARY"\n', { mode: 0o755 })
+    writeFileSync(join(bin, 'rm'), '#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALLS"\n', { mode: 0o755 })
+    const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, SAVED: saved, ORDINARY: ordinary, CALLS: calls, BACKUP_RETENTION_DAYS: '7' }
+    const result = spawnSync('bash', ['-c', 'source "$1"; release_retention_prune_backups "$2"', 'test', join(project, 'deploy/scripts/release-retention.sh'), root], { env, encoding: 'utf8' })
+    assert.equal(result.status, 0, result.stderr)
+    assert.match(result.stdout, /保留独立管理的数据库恢复点/)
+    assert.equal(readFileSync(calls, 'utf8').trim(), `-rf -- ${ordinary}`)
+    assert.equal(existsSync(join(saved, 'database.dump')), true)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('same-device app rollback trees are moved at switch and restore after partial failure', () => {
+  const root = mkdtempSync(join(tmpdir(), 'app-swap-retention-'))
+  try {
+    const source = readFileSync(join(project, 'deploy/scripts/deploy-domestic.sh'), 'utf8')
+    const helpers = source.slice(source.indexOf('backup_path() {'), source.indexOf('# Preserve immutable hashed'))
+    const backup = source.slice(source.indexOf('# Same-filesystem renames'), source.indexOf('phase_mark "应用文件备份"'))
+    const swap = source.slice(source.indexOf('\nswitched=1\n') + 1, source.indexOf('\nAI_LEARNING_ROUND_ENABLED=', source.indexOf('\nswitched=1\n')))
+    assert.ok(helpers && backup && swap && swap.includes('move_previous_app'))
+    for (const failure of [false, true]) {
+      const caseRoot = join(root, failure ? 'failure' : 'success'), backend = join(caseRoot, 'backend'), frontend = join(caseRoot, 'frontend'), publicDir = join(caseRoot, 'public'), snapshot = join(caseRoot, 'backups'), release = join(caseRoot, 'release')
+      for (const dir of [backend, frontend, publicDir, snapshot, join(release, 'backend')]) mkdirSync(dir, { recursive: true })
+      for (const [parent, name] of [[backend,'dist'],[backend,'node_modules'],[backend,'prisma'],[frontend,'dist'],[publicDir,'dist']]) {
+        mkdirSync(join(parent, name)); writeFileSync(join(parent, name, 'version'), 'old')
+        mkdirSync(join(parent, `${name}.next`)); writeFileSync(join(parent, `${name}.next`, 'version'), 'new')
+      }
+      for (const name of ['package.json','package-lock.json']) { writeFileSync(join(backend,name),'old'); writeFileSync(join(release,'backend',name),'new') }
+      const prelude = `${helpers}\nbackend_dir="$1"; frontend_dir="$2"; public_frontend_dir="$3"; backup_dir="$4"; release_dir="$5"\n${backup}\n`
+      const injected = failure ? `\nmv() { if [[ "$1" == -- && "$2" == "$backend_dir/prisma" ]]; then return 17; fi; command mv "$@"; }\ntrap 'trap - ERR; restore_path "$backup_dir/backend-dist" "$backend_dir/dist"; restore_path "$backup_dir/backend-node_modules" "$backend_dir/node_modules"; restore_path "$backup_dir/backend-prisma" "$backend_dir/prisma"; restore_path "$backup_dir/frontend-dist" "$frontend_dir/dist"; restore_path "$backup_dir/public-frontend-dist" "$public_frontend_dir/dist"' ERR\n` : ''
+      const result = spawnSync('bash', ['-eEc', prelude + injected + swap, 'fixture', backend, frontend, publicDir, snapshot, release], { encoding: 'utf8' })
+      assert.equal(result.status, failure ? 17 : 0, result.stderr)
+      for (const [parent, name] of [[backend,'dist'],[backend,'node_modules'],[backend,'prisma'],[frontend,'dist'],[publicDir,'dist']]) {
+        assert.equal(readFileSync(join(parent, name, 'version'),'utf8'), failure ? 'old' : 'new')
+      }
+      if (!failure) assert.equal(readFileSync(join(snapshot,'backend-node_modules/version'),'utf8'), 'old')
+    }
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('routine release does not generate a database dump and exceptional cutover retains its backup guard', () => {
+  const source = readFileSync(join(project, 'deploy/scripts/deploy-domestic.sh'), 'utf8')
+  assert.doesNotMatch(source, /npx ts-node scripts\/backup-postgres\.ts/)
+  assert.match(source, /apply-rag-cutover\.cjs"\s*\\\n\s*"\$release_dir\/backend" "\$backup_dir\/database\.dump"/)
+  assert.match(source, /cleanup-release-test-accounts\.cjs[^\n]*\\\n\s*"\$backup_dir\/database\.dump"/)
+})
+
+// Same-filesystem staging must not copy the large dependency tree; the fallback
+// must still work when release and application paths are on different devices.
+test('dependency staging moves on one filesystem and copies across filesystems', () => {
+  const f = fixture()
+  try {
+    const script = readFileSync(join(project, 'deploy/scripts/deploy-domestic.sh'), 'utf8')
+    const start = script.indexOf('if [[ "$(stat -c %d "$release_dir/backend")"')
+    const end = script.indexOf('\nfi', start) + 3
+    assert.ok(start > 0 && end > start)
+    const section = script.slice(start, end)
+    for (const same of [true, false]) {
+      const release = join(f.root, 'release'), backend = join(f.root, 'app')
+      rmSync(release, { recursive:true, force:true }); rmSync(backend, { recursive:true, force:true })
+      mkdirSync(join(release, 'backend', 'node_modules'), { recursive:true }); mkdirSync(backend, { recursive:true })
+      writeFileSync(join(release, 'backend', 'node_modules', 'fixture'), 'dependency')
+      const stat = same ? 'stat() { echo 1; }' : 'stat() { [[ "$3" == *release* ]] && echo 1 || echo 2; }'
+      const result = spawnSync('bash', ['-euc', `${stat}\n${section}`], { encoding:'utf8', env:{ ...process.env, release_dir:release, backend_dir:backend } })
+      assert.equal(result.status, 0, result.stderr)
+      assert.equal(readFileSync(join(backend, 'node_modules.next', 'fixture'), 'utf8'), 'dependency')
+      assert.equal(existsSync(join(release, 'backend', 'node_modules')), !same)
+    }
   } finally { f.clean() }
 })

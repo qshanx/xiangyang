@@ -8,6 +8,9 @@ cleanup() {
   rm -rf -- "$test_root"
 }
 trap cleanup EXIT
+# CI cancellation must enter EXIT cleanup before the supervisor escalates.
+trap 'exit 143' TERM
+trap 'exit 130' INT
 port=$(node -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
 export PHOTO_STUDY_TEST_DATABASE_URL="postgresql://codex@127.0.0.1:$port/photo_study_test"
 export DATABASE_URL="$PHOTO_STUDY_TEST_DATABASE_URL"
@@ -31,8 +34,10 @@ git show 7789e527a506cc1f22ba33d5b02df0d610848f14:backend/prisma/schema.prisma >
 "$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261002220000_lesson_animation_progress/migration.sql >/dev/null
 "$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261003010000_vocabulary_original_order/migration.sql >/dev/null
 "$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261021010000_expand_document_version_content_type/migration.sql >/dev/null
-"$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261022150000_coach_agent_state/migration.sql >/dev/null
-"$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261026140000_photo_page_agent/migration.sql >/dev/null
+  "$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261022150000_coach_agent_state/migration.sql >/dev/null
+  "$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261024210000_product_analytics_experience_timing/migration.sql >/dev/null
+  "$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261026140000_photo_page_agent/migration.sql >/dev/null
+  "$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261101010000_photo_saved_questions/migration.sql >/dev/null
 ./node_modules/.bin/prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma > "$test_root/schema-diff.txt"
 cmp "$test_root/baseline-diff.txt" "$test_root/schema-diff.txt" || { sed -n '1,120p' "$test_root/schema-diff.txt"; exit 1; }
 node --test --require ts-node/register test/photo-study-batch.postgres.integration.spec.ts

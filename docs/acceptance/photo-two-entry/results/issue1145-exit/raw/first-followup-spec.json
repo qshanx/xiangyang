@@ -1,0 +1,55 @@
+{
+  "head": "a03442b354050cea88eb95f9e417acf5bcd739ca",
+  "tree": "4152efea0dffc11ea629584353a67b35eb2af9d4",
+  "base": "cb5f0531509608bb2f7a636cfbd2c79ff9d26875",
+  "requirementsHash": "4361e104b677b7d113851debc0327a3a009f8a6594ba68f7dc5520a9cc51e48d",
+  "reviewPolicyHash": "79c01feb4e6cefd4cba497b402c639c59c73266f8a1c12e403974e1f5a78c398",
+  "verdict": "not_verified",
+  "findings": [
+    {
+      "priority": "P1",
+      "message": "AC-26 的滚动位置恢复仍缺充分证据，直接基线 standards:1 仅部分补齐。新增用例证明暂存时保存了非零位置，但重开后的比较覆盖了实际 scrollTop；两端恢复页面均不可滚动，DOM 为零不能区分正确恢复与未执行恢复。需保留原保存值直接比较重开及刷新后的权威数据，并补充恢复后仍可滚动的真实后端浏览器场景。",
+      "evidence": "backend/test/photo-page-agent.browser.postgres.integration.spec.ts:573 比较暂存后的完整位置；:577 使用 {...beforeRefresh.viewState, scrollTop: pausedPosition} 覆盖待验证字段；:583 仅与重开后重新取得的状态比较。docs/acceptance/photo-two-entry/results/issue1145-exit/final-ci.json:1053、:1055、:1057、:1059 均记录 saved=40、actual=0、max=0。这不足以证明 docs/specs/2026-10-26-photo-page-agent.md:166 要求的重开、刷新后位置恢复，依据 docs/agents/spec-contract.md:65 至 :69 标记 not_verified。"
+    }
+  ],
+  "criteria": [
+    {
+      "id": "AC-25",
+      "verdict": "pass",
+      "evidence": "继承直接基线 Spec（head=127dc945afa2e1124e2919b51a8a00beace1b7cc）中已有充分证据的五档双主题结果、数量、修改/跳过及真实 Runner/HTTP/PG 部分收录结论；相关业务规则和后端实现未变化。原 spec:0 已修复：PhotoStudy.vue:965、:1025、:1033 即时保留错题/收藏回执，:290 按候选去重计数，:300 重读不重新收录，:1128 正确选择查看入口。photo-agent.browser.integration.spec.mjs:156、:207 实际操作失败读取、查看、重读及混合未知结果；final-ci.json:1564 至 :1568 记录五个场景通过。"
+    },
+    {
+      "id": "AC-26",
+      "verdict": "not_verified",
+      "evidence": "继承直接基线 Spec（head=127dc945afa2e1124e2919b51a8a00beace1b7cc）中 dirty 编辑、保存失败/丢响应及等待保存后退出的已通过证据。新增 photo-agent.browser.integration.spec.mjs:267 暂停实际位置请求后切换身份或批次，断言不迟到跳转、不覆盖新批次且无正式写入；final-ci.json:1571、:1572 记录通过。真实 HTTP/PG 用例 :573、:582 补齐具体候选、页面、筛选、题面和选择比较；但 :577 覆盖滚动字段，两端重开及刷新 DOM 均为不可滚动的零位置，原位置恢复证据缺口仍在，见 finding。"
+    },
+    {
+      "id": "AC-27",
+      "verdict": "pass",
+      "evidence": "继承直接基线 Spec（head=127dc945afa2e1124e2919b51a8a00beace1b7cc）已有的确认/取消、双击、未知结果重读、稳定重试及服务/PG 原子结束证据；结束业务实现未变化。新增真实 HTTP 用例 photo-page-agent.browser.postgres.integration.spec.ts:607 验证异结束意图409；:630 至 :645 验证外用户404、过期版本409、非法布尔值400、运行识别409、拒绝后状态不变、未识别页结束和原命令重放。:601 至 :618 比较原错题、收藏及候选并回读两类辅导；final-ci.json:1056、:1060、:1061 记录两端链路及 HTTP 边界通过。"
+    },
+    {
+      "id": "AC-28",
+      "verdict": "pass",
+      "evidence": "继承直接基线 Spec（head=127dc945afa2e1124e2919b51a8a00beace1b7cc）的 pass：五档屏宽、双主题出口及旧路径、语音和草稿已有充分证据。增量未修改布局、主题或语音模块；修复后的390项拍题浏览器记录保留单题、teacher/solve及语音回归，final-ci.json 明确前端阶段为复用，实际执行结果在 raw/review-repair-diagnostic.json。当前真实 HTTP/PG 重新完成390/garden、1440/smart-blue收尾与原记录/辅导回读；两张更新恢复截图出口可见。滚动恢复充分性单列于 AC-26，不扩大既有通过声明。"
+    }
+  ],
+  "limitations": [
+    "阿磊，本轮仅只读审查固定快照及归档证据；未运行CI、业务测试或外部接口，未修改文件或发送消息。",
+    "requirements.json 原始字节哈希匹配，内嵌 followUp 与独立文件完全相等；归档两轴原报告与 parent 完全相等。mainDelta 为空，standards 与 baselineStandards 相等；需求增量为修复和验证记录，未据此降低已确认合同。",
+    "直接基线身份为 head=127dc945afa2e1124e2919b51a8a00beace1b7cc、tree=23427f1786d4242b8e3c777a86d32bef9a227b23、requirementsHash=bc877cd49982997952df3d309097ecad5dd6a587b576b63721a4fe5530e8e467；base、reviewPolicyHash 与本轮相同。未受影响的充分证据按此身份继承。",
+    "sourceDelta 新侧及上下文与快照一致，16份源码和16张截图哈希匹配。修复后330单测及390项浏览器曾实际执行，正式干净提交复用前端阶段；原491项和历史 Done right 仅继承，不冒充本轮执行。VM红绿对照仅证明提取函数。",
+    "standards:1 的候选/页面/筛选及暂存保存值证据已补充，滚动恢复仍未解决。LESSON-001 的必需恢复证据门槛继续有效；候选规则未单独新增阻断。",
+    "范围仅AC-25至AC-28。模型及ASR为受控响应，生产实际试卷和独立人工验收仍待完成；其余AC及整个父Issue不据本轮结论宣称交付。"
+  ],
+  "resolutions": [
+    {
+      "id": "spec:0",
+      "evidence": "已解决。PhotoStudy.vue:965、:1025、:1033 保留正式成功回执，读取失败后仍准确计数并可独立查看；:300 重试只读取批次。photo-agent.browser.integration.spec.mjs:156、:207 的错题/收藏查看与重读、混合未知结果场景均有修复后实际浏览器通过记录，见 final-ci.json:1564 至 :1568。"
+    },
+    {
+      "id": "standards:0",
+      "evidence": "已解决。photo-page-agent.browser.postgres.integration.spec.ts:607、:630 至 :645 实际经过认证 HTTP 边界验证异载荷、权限、版本、非法输入、运行识别拒绝及未识别页结束；final-ci.json:1061 记录通过，已补齐 AC-27 所缺层级。"
+    }
+  ]
+}

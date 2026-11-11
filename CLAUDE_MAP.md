@@ -19,6 +19,7 @@
 - AI 教练指令与兼容/启用条件 → ARCHITECTURE 的 PromptAdmin 段落；运行 Interface → [TeachingInstructions](backend/src/prompt-admin/public.ts)。旧指令库配置说明在本主干缺失。
 - AI 教练自主工具、互动 UI 与能力准入 → [#1082 Spec](docs/specs/2026-10-22-ai-coach-agent.md)；运行循环 `backend/src/learning-core/coach-agent/`，公开协议 `backend/src/learning-core/public/v1/coach-agent-ui.ts`，普通持久化 owner `backend/src/student/student-coach-agent.ts`，错题沿原 conversation owner；真实模型及发布状态查 Issue。
 - collect 整页 Agent 与整页来源核对/收录 → [#1109 Spec](docs/specs/2026-10-26-photo-page-agent.md)、[验收记录](docs/acceptance/issue1109-photo-agent.md)；唯一增量接口契约 `backend/src/student/photo-study/photo-agent-contract.ts`，实际状态与证据查 Issue。
+- 拍题性能诊断开关、对照样本与正式站基线 → [#1154 诊断记录](docs/acceptance/photo-study-latency/issue1154.md)；计时实现位于 `frontend/src/modules/photo-study-timing.ts` 与 `backend/src/student/photo-study/photo-timing.ts`，部署状态查 Issue；受控 benchmark 与合成样本入口 `frontend/test/benchmarks/photo-latency/`。
 - 整页题目人工核对界面 → `frontend/src/components/photo-study/PhotoWholePageReview.vue`，由既有 `PhotoBatchReview.vue` 按来源选择呈现；官方模型 Port 在 `backend/src/ai-models/adapters/photo-official-chat-completion.adapter.ts`。
 - 可复用学习核心迁移路线 → `docs/可复用学习核心模块改造方案.md`
 - 深 Module、窄 Interface、状态所有权与 P1 票据 → `docs/深模块窄接口-可复用学习核心详细设计方案.md`

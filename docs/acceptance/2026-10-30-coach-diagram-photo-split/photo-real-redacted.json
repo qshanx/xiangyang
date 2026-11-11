@@ -1,0 +1,105 @@
+{
+  "runId": "f3a716e1-12a5-4ac4-9c48-e9b36b86ca08",
+  "startedAt": "2026-10-30T06:54:13.098Z",
+  "finishedAt": "2026-10-30T06:54:22.728Z",
+  "configuredModel": "deepseek-flash",
+  "environment": "isolated-postgresql-real-official-provider",
+  "status": "passed",
+  "imageSha256": "66ad639eb7f0e7f1f3adbfaf392dbf858ba6346b9e9bbe2cc0c3d9f42bae8369",
+  "sourceSha256": {
+    "src/student/photo-study/photo-page-agent.service.ts": "fab8e430283215238d579849fd8ff49ef9e8cdf226d024d17f219a5263aca1e3",
+    "src/student/photo-study/photo-agent-contract.ts": "3a8a91acee2d8a49ba265de482cb321b29b0a0ce6b1cf35d1c2d322ab03b5499",
+    "src/student/photo-study/photo-study.service.ts": "d522dfc53037a7d2f14c33bdb8e2970a5b46f023d81f82557a826e0212f91be3",
+    "src/student/photo-study/photo-reference.service.ts": "5de10a6e454319d303f4fdc25732c10618c837c80b14f8ed2abb3afd3e33a46a",
+    "src/student/student-wrong-question-ai-analysis.service.ts": "b51a2a149399e01cd579d5161e41a5f21532dc977a8e77ab925b90b3a42bd3b8",
+    "src/learning-core/coach-agent/coach-agent-runner.ts": "64077bae06fc407db814b60dff84723ee30e81f51710e29a57260da9c3f01009",
+    "src/learning-core/coach-agent/coach-agent-capability.ts": "f6364b3a7de6cb556ea2875dbcf9b1b357a4e7ff8ad99a381159955c1c739b22",
+    "src/ai-models/ai-models.service.ts": "9ffcb0d6fafae592eb32b1a15ddd20f177c4886ff19e1a3638f2207cdd0ed66a",
+    "src/ai-models/adapters/photo-official-chat-completion.adapter.ts": "e22fa1b0d75c024f77507dd5e568c079c2d062c96e67fba3ab7f4c77385ee64d"
+  },
+  "cleanupSucceeded": true,
+  "candidates": [
+    {
+      "questionNo": "(1)",
+      "questionKey": "q1",
+      "titleSha256": "fb2f4392e169792456d70356ff985e1ac945647098beecc1c1992ddd80ef66c9",
+      "status": "ready",
+      "decision": "pending",
+      "matchesRestored": true
+    },
+    {
+      "questionNo": "(2)",
+      "questionKey": "q2",
+      "titleSha256": "6f5012bcaf2e6f3d5e958bba333e21b9bd94cdfa43f51fd83760daa302ae62f1",
+      "status": "ready",
+      "decision": "pending",
+      "matchesRestored": true
+    },
+    {
+      "questionNo": "(3)",
+      "questionKey": "q3",
+      "titleSha256": "96a217e4dddccbdef051ba8d60faf8abe58ae67f4fee60af7aa7fc4ed2771c99",
+      "status": "ready",
+      "decision": "pending",
+      "matchesRestored": true
+    },
+    {
+      "questionNo": "(4)",
+      "questionKey": "q4",
+      "titleSha256": "94d644ad24e6196689a095080879340e8da110a3237a1d17a7a0376dad20fedb",
+      "status": "ready",
+      "decision": "pending",
+      "matchesRestored": true
+    },
+    {
+      "questionNo": "(5)",
+      "questionKey": "q5",
+      "titleSha256": "cb31ad033901469af895dc6e50cbbd536166aa9f89d2dc8893504259bd798687",
+      "status": "ready",
+      "decision": "pending",
+      "matchesRestored": true
+    },
+    {
+      "questionNo": "(6)",
+      "questionKey": "q6",
+      "titleSha256": "1710650c67a8489f25c15e21d0f97e40214d407dcde6579012e1fc0ff35a5ece",
+      "status": "ready",
+      "decision": "pending",
+      "matchesRestored": true
+    },
+    {
+      "questionNo": "(7)",
+      "questionKey": "q7",
+      "titleSha256": "59bf0e7de8e37a11feabd63f4da7fdc4dbf3289b63bb60b1ed6b447543a1f24a",
+      "status": "ready",
+      "decision": "pending",
+      "matchesRestored": true
+    },
+    {
+      "questionNo": "(8)",
+      "questionKey": "q8",
+      "titleSha256": "ef3ccf18900576c8bd3488a2f40dee556336d28aa902d850b11ba639e87b235e",
+      "status": "ready",
+      "decision": "pending",
+      "matchesRestored": true
+    },
+    {
+      "questionNo": "(9)",
+      "questionKey": "q9",
+      "titleSha256": "ce4cf62494ba61df8a0cc2e944d27bc1f4d24c8ad12c95f8de66716861f68ce4",
+      "status": "ready",
+      "decision": "pending",
+      "matchesRestored": true
+    },
+    {
+      "questionNo": "(10)",
+      "questionKey": "q10",
+      "titleSha256": "50da61a5335e7f18e4c3b30014b35b6dfd662338452bace579efd69c3233fd0a",
+      "status": "ready",
+      "decision": "pending",
+      "matchesRestored": true
+    }
+  ],
+  "restoredCount": 10,
+  "redaction": "Student answers, analyses and raw image omitted; local original remains private."
+}

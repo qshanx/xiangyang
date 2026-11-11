@@ -1,0 +1,97 @@
+{
+  "runId": "2284eb4b-1314-41c7-9945-d74a0f234804",
+  "testedCommit": "2cd0b08e2ec37c55948f5be514d2be6066c1c353",
+  "testedPhotoToolsGitBlob": "e4c2776f2c13a6a108ddd89386f8781a9a82fc90",
+  "startedAt": "2026-10-30T14:05:36.144Z",
+  "finishedAt": "2026-10-30T14:05:46.070Z",
+  "configuredModel": "deepseek-flash",
+  "environment": "isolated-postgresql-real-official-provider",
+  "status": "passed",
+  "imageSha256": "6d029e150fc0c466e7396c36590a9fbf8085a6dfdf71508d0f186d335c3d5744",
+  "rawResultSha256": "a887ce4c6b8a4a746337307c174059e0a02be75aa41378baf1c6634daa47c239",
+  "cleanupSucceeded": true,
+  "candidates": [
+    {
+      "questionNo": "(1)",
+      "questionKey": "q1",
+      "titleSha256": "fb2f4392e169792456d70356ff985e1ac945647098beecc1c1992ddd80ef66c9",
+      "status": "ready",
+      "decision": "pending",
+      "matchesRestored": true
+    },
+    {
+      "questionNo": "(2)",
+      "questionKey": "q2",
+      "titleSha256": "6f5012bcaf2e6f3d5e958bba333e21b9bd94cdfa43f51fd83760daa302ae62f1",
+      "status": "ready",
+      "decision": "pending",
+      "matchesRestored": true
+    },
+    {
+      "questionNo": "(3)",
+      "questionKey": "q3",
+      "titleSha256": "96a217e4dddccbdef051ba8d60faf8abe58ae67f4fee60af7aa7fc4ed2771c99",
+      "status": "ready",
+      "decision": "pending",
+      "matchesRestored": true
+    },
+    {
+      "questionNo": "(4)",
+      "questionKey": "q4",
+      "titleSha256": "94d644ad24e6196689a095080879340e8da110a3237a1d17a7a0376dad20fedb",
+      "status": "ready",
+      "decision": "pending",
+      "matchesRestored": true
+    },
+    {
+      "questionNo": "(5)",
+      "questionKey": "q5",
+      "titleSha256": "cb31ad033901469af895dc6e50cbbd536166aa9f89d2dc8893504259bd798687",
+      "status": "ready",
+      "decision": "pending",
+      "matchesRestored": true
+    },
+    {
+      "questionNo": "(6)",
+      "questionKey": "q6",
+      "titleSha256": "1710650c67a8489f25c15e21d0f97e40214d407dcde6579012e1fc0ff35a5ece",
+      "status": "ready",
+      "decision": "pending",
+      "matchesRestored": true
+    },
+    {
+      "questionNo": "(7)",
+      "questionKey": "q7",
+      "titleSha256": "59bf0e7de8e37a11feabd63f4da7fdc4dbf3289b63bb60b1ed6b447543a1f24a",
+      "status": "ready",
+      "decision": "pending",
+      "matchesRestored": true
+    },
+    {
+      "questionNo": "(8)",
+      "questionKey": "q8",
+      "titleSha256": "ef3ccf18900576c8bd3488a2f40dee556336d28aa902d850b11ba639e87b235e",
+      "status": "ready",
+      "decision": "pending",
+      "matchesRestored": true
+    },
+    {
+      "questionNo": "(9)",
+      "questionKey": "q9",
+      "titleSha256": "ce4cf62494ba61df8a0cc2e944d27bc1f4d24c8ad12c95f8de66716861f68ce4",
+      "status": "ready",
+      "decision": "pending",
+      "matchesRestored": true
+    },
+    {
+      "questionNo": "(10)",
+      "questionKey": "q10",
+      "titleSha256": "50da61a5335e7f18e4c3b30014b35b6dfd662338452bace579efd69c3233fd0a",
+      "status": "ready",
+      "decision": "pending",
+      "matchesRestored": true
+    }
+  ],
+  "restoredCount": 10,
+  "redaction": "Student answers, analyses, original question text and image omitted; original evidence remains private."
+}

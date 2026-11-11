@@ -27,6 +27,7 @@ test('CI binds success to a clean commit and fails closed after a failed rerun',
     put('scripts/local-ci-serial.mjs', readFileSync(new URL('./local-ci-serial.mjs', import.meta.url)))
     put('scripts/local-ci.sh', readFileSync(new URL('./local-ci.sh', import.meta.url)))
     put('scripts/local-ci-stage-cache.mjs', readFileSync(new URL('./local-ci-stage-cache.mjs', import.meta.url)))
+    put('scripts/local-ci-backend-selection.mjs', 'console.log(process.env.LOCAL_CI_TEST_FILES)\n')
     put('scripts/local-ci-coverage.mjs', readFileSync(new URL('./local-ci-coverage.mjs', import.meta.url)))
     put('.githooks/pre-push', readFileSync(new URL('../.githooks/pre-push', import.meta.url)))
     put('.githooks/worktree-pre-push', readFileSync(new URL('../.githooks/worktree-pre-push', import.meta.url)))
@@ -43,6 +44,8 @@ test('CI binds success to a clean commit and fails closed after a failed rerun',
     put('scripts/local-ci-config.sh', 'if [ "${FAIL_CONFIG:-}" = 1 ]; then exit 1; fi\nexit 0\n')
     put('scripts/run-core-learning-ci.sh', 'echo "$*" >> .runtime/core-invocations\nif [ "${FAIL_CORE:-}" = 1 ]; then exit 1; fi\nexit 0\n')
     put('bin/npm', '#!/bin/sh\nif [ -n "${GIT_DIR:-}" ] || [ -n "${GIT_WORK_TREE:-}" ]; then echo "Git hook environment leaked into CI" >&2; exit 1; fi\nif [ "${FAIL_CI:-}" = 1 ]; then exit 1; fi\nif [ -n "${FAIL_BUILD:-}" ] && [ "$*" = "--prefix $FAIL_BUILD run build" ]; then exit 1; fi\nif [ "${SLOW_CI_ONCE:-}" = 1 ] && [ ! -f "$SLOW_CI_MARKER" ]; then touch "$SLOW_CI_MARKER"; sleep 16; fi\nexit 0\n')
+    // Accelerate the synthetic heartbeat only; production intervals remain unchanged.
+    put('bin/sleep', '#!/bin/sh\ncase "$1" in 15) exec /bin/sleep 0.05 ;; 16) exec /bin/sleep 1 ;; *) exec /bin/sleep "$@" ;; esac\n')
     put('.gitignore', '.runtime/\nxiangyang-ci-*.lock/\n')
     assert.match(readFileSync(new URL('../.githooks/pre-push', import.meta.url), 'utf8'), /unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX/)
     git('init', '-q'); git('config', 'user.email', 'ci-test@example.invalid'); git('config', 'user.name', 'CI test')

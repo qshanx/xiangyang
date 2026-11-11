@@ -5,8 +5,8 @@
       <button type="button" class="mobile-capture-button" :disabled="submitting" @click="openCapture"><Camera aria-hidden="true" />录入错题</button>
       <div class="capture-history"><button v-if="latestDraft" class="quiet" type="button" @click="resumeCapture">继续上次整理</button><button v-if="!isPreview" type="button" class="quiet source-history-toggle" :aria-expanded="sourcesOpen" aria-controls="upload-source-list" @click="toggleSources">上传记录</button></div>
     </section>
-    <div class="mobile-book-statuses" aria-label="按订正状态查看">
-      <button v-for="status in statuses.slice(0, 2)" :key="status.value" type="button" :disabled="loadState !== 'ready'" @click="openMobileList(status.value)"><span>{{ status.label }}</span><small>{{ loadState === 'ready' ? wrongList.filter(q => q.isResolved === (status.value === 'resolved')).length + ' 道' : '—' }} <span aria-hidden="true">›</span></small></button>
+    <div class="mobile-book-statuses" aria-label="按题目状态查看">
+      <button v-for="status in statuses.slice(0, 3)" :key="status.value" type="button" :disabled="loadState !== 'ready'" @click="openMobileList(status.value)"><span>{{ status.label }}</span><small>{{ loadState === 'ready' ? (status.value === 'saved' ? savedQuestions.length : wrongList.filter(q => q.isResolved === (status.value === 'resolved')).length) + ' 道' : '—' }} <span aria-hidden="true">›</span></small></button>
     </div>
     <section class="mobile-subject-books" aria-label="我的错题本"><div class="notebook-heading"><h2>按学科查看</h2><button class="quiet" type="button" aria-label="新建错题本" @click="openCreateNotebook">＋ 新建</button></div>
       <p v-if="notebookState === 'failed'" role="alert">错题本目录暂时无法加载。<button type="button" class="quiet" @click="loadNotebooks">重试</button></p>
@@ -19,7 +19,7 @@
     <div v-if="mobileListOpen" class="mobile-list-heading"><button type="button" class="quiet mobile-back-icon" aria-label="返回错题本" @click="returnToMobileHome">← 错题本</button><strong>{{ currentNotebookLabel }}</strong></div>
     <section class="book-toolbar" :aria-label="archiveMode ? '整理错题' : '筛选错题'">
       <div v-if="!archiveMode" class="command-bar">
-        <div class="statuses" role="group" aria-label="订正状态"><button v-for="status in statuses" :key="status.value" type="button" :aria-pressed="filterStatus === status.value" :class="{ active: filterStatus === status.value }" :disabled="submitting || archiving" @click="changeStatus(status.value)">{{ status.label }} <span>{{ loadState === 'ready' ? statusCount(status.value) : '—' }}</span></button></div>
+        <div class="statuses" role="group" aria-label="题目状态"><button v-for="status in statuses" :key="status.value" type="button" :aria-pressed="filterStatus === status.value" :class="{ active: filterStatus === status.value }" :disabled="submitting || archiving" @click="changeStatus(status.value)">{{ status.label }} <span>{{ loadState === 'ready' ? statusCount(status.value) : '—' }}</span></button></div>
         <div class="header-actions">
           <el-select ref="notebookPicker" class="notebook-picker" popper-class="wrongbook-picker-menu" :model-value="notebookSelection" :teleported="false" filterable aria-label="选择或搜索错题本" placeholder="全部错题本" no-match-text="没有匹配的错题本" :disabled="submitting || archiving" :loading="notebookState === 'loading'" @change="changeNotebook">
             <el-option label="全部错题本" value="" />
@@ -33,7 +33,7 @@
           </el-select>
           <button v-if="!isPreview" type="button" class="quiet source-history-toggle" :aria-expanded="sourcesOpen" aria-controls="upload-source-list" @click="toggleSources">上传记录</button>
           <button type="button" class="secondary capture-action upload" :disabled="submitting || archiving" @click="openCapture">录入错题</button>
-          <button type="button" class="primary start-correction" :disabled="loadState !== 'ready' || !filteredList.length || submitting || archiving" @click="beginPractice">{{ filterStatus === 'resolved' ? '开始回顾' : '开始订正' }} <span aria-hidden="true">→</span></button>
+          <button v-if="filterStatus !== 'saved'" type="button" class="primary start-correction" :disabled="loadState !== 'ready' || !filteredList.length || submitting || archiving" @click="beginPractice">{{ filterStatus === 'resolved' ? '开始回顾' : '开始订正' }} <span aria-hidden="true">→</span></button>
         </div>
       </div>
     <section v-else class="list-archive" aria-label="将所选题目加入错题本">
@@ -53,8 +53,8 @@
     <div v-if="loadState === 'loading'" class="page-message" role="status">正在读取错题…</div>
     <div v-else-if="loadState === 'failed'" class="page-message" role="alert"><h2>错题暂时没有加载出来</h2><p>请检查网络后重试。</p><button type="button" class="primary" @click="loadWrongQuestions">重新加载</button></div>
     <div v-else class="book-workspace" :class="{ 'mobile-detail': mobileDetail && selected, 'browsing': !selected }">
-      <aside v-show="!selected" class="question-list" aria-label="错题目录">
-        <div v-if="!filteredList.length && !missingCollectedQuestions" class="list-empty"><h3>{{ wrongList.length ? '没有符合条件的题目' : '还没有收录错题' }}</h3><p>{{ wrongList.length ? '试试其他错题本、学科或状态。' : '录入题目后，会显示在这里。' }}</p><button v-if="!wrongList.length || notebookFilter" type="button" class="primary" @click="openCapture">录入错题</button></div>
+      <aside v-show="!selected" class="question-list" :aria-label="filterStatus === 'saved' ? '收藏题目录' : '错题目录'">
+        <div v-if="!filteredList.length && !filteredSaved.length && !missingCollectedQuestions" class="list-empty"><h3>{{ (wrongList.length || savedQuestions.length) ? '没有符合条件的题目' : '还没有收录错题' }}</h3><p>{{ filterStatus === 'pending' && savedQuestions.length ? '已录入的收藏题可在「收藏题」中查看。' : (wrongList.length || savedQuestions.length) ? '试试其他错题本、学科或状态。' : '录入题目后，会显示在这里。' }}</p><button v-if="!wrongList.length || notebookFilter" type="button" class="primary" @click="openCapture">录入错题</button></div>
         <button v-for="question in filteredList" :key="question.id" type="button" class="question-row" :class="{ selected: archiveMode ? archiveIds.includes(question.id) : selectedId === question.id }" :aria-pressed="archiveMode ? archiveIds.includes(question.id) : selectedId === question.id" :disabled="submitting || archiving" @click="archiveMode ? toggleArchiveQuestion(question.id) : selectQuestion(question.id, true)">
           <span v-if="archiveMode" class="archive-check">{{ archiveIds.includes(question.id) ? '☑ 已选' : '☐ 选择此题' }}</span>
           <div class="card-meta"><span>{{ question.subject || '未分类' }} · <time>{{ formatDate(question.createdAt) }}</time></span><span class="card-status" :class="{ resolved: question.isResolved }">{{ question.isResolved ? '已订正' : '待订正' }}</span></div>
@@ -69,6 +69,16 @@
           <div class="card-knowledge-tags" aria-label="知识点标签"><span v-for="point in question.knowledgePoints.slice(0, 2)" :key="point">{{ point }}</span><small v-if="question.knowledgePoints.length && question.knowledgePointStatus === 'pending'">待确认</small></div>
           <small v-if="question.coachingCompletedAt" class="coaching-summary">本次辅导已结束</small>
         </button>
+        <section v-if="!archiveMode && (filteredSaved.length || savedError)" aria-label="收藏题">
+          <h3>收藏题</h3>
+          <p v-if="savedError" role="alert">{{ savedError }} <button type="button" @click="loadSavedQuestions">重试</button></p>
+          <article v-for="item in filteredSaved" :key="item.id" class="question-row">
+            <div class="card-meta"><span>{{ item.card.subject || '未分类' }}</span><span class="card-status">收藏题 · {{ item.assessment.verdict === 'correct' ? '答对' : item.assessment.verdict === 'wrong' ? '答错' : '待判断' }}</span></div>
+            <div class="card-stem rich-copy" v-html="renderRichMarkdown(item.card.title)" />
+            <div v-for="option in item.card.options" :key="option.label" class="card-option"><span>{{ option.label }}.</span><span class="rich-copy" v-html="renderRichMarkdown(option.content)" /></div>
+            <button type="button" class="primary" :disabled="!!savedBusy" @click="learnSavedQuestion(item)">{{ savedBusy === item.id ? '正在打开…' : item.sessionId ? '继续 AI 辅导' : '跟 AI 教练学习' }}</button>
+          </article>
+        </section>
       </aside>
 
       <article v-if="selected" class="question-detail" aria-label="错题详情">
@@ -155,6 +165,11 @@
       <div v-for="option in viewedQuestion.options" :key="option.label" class="rich-copy"><strong>{{ option.label }}</strong><div v-html="renderRichMarkdown(option.content)" /></div>
       <p v-if="viewedQuestion.sourceCourseName || viewedQuestion.sourceLessonTitle">{{ viewedQuestion.sourceCourseName }} {{ viewedQuestion.sourceLessonTitle }}</p>
       <details v-if="viewedQuestion.hasSourceImage" class="detail-fold source-image-fold"><summary>原题图片<WrongQuestionThumbnail class="fold-thumb" :wrong-question-id="viewedQuestion.id" /></summary><WrongQuestionSourceImage :wrong-question-id="viewedQuestion.id" :has-source-image="true" /></details>
+      <div v-if="viewedQuestion.hasSourceImage && !isPreview" class="detail-fold split-repair">
+        <ElButton native-type="button" :disabled="splittingQuestion" @click="splitViewedQuestion">{{ splittingQuestion ? '正在准备原图…' : '按小题重新整理' }}</ElButton>
+        <p>原题和已有学习记录会保留；重新识别后可逐题核对。</p>
+        <p v-if="splitQuestionError" role="alert">{{ splitQuestionError }}</p>
+      </div>
       <details v-if="!isPreview" class="detail-fold knowledge-fold"><summary>知识点<span class="fold-status" :class="'status-' + viewedQuestion.knowledgePointStatus">{{ knowledgePointStatusLabel(viewedQuestion) }}</span><span v-if="viewedQuestion.knowledgePoints.length" class="fold-tags">{{ viewedQuestion.knowledgePoints.slice(0, 2).join(' · ') }}{{ viewedQuestion.knowledgePoints.length > 2 ? '…' : '' }}</span></summary><WrongQuestionKnowledgeTags :key="viewedQuestion.id" :wrong-question-id="viewedQuestion.id" :has-source-image="viewedQuestion.hasSourceImage" @updated="updateKnowledgeTags(viewedQuestion.id, $event)" /></details>
       <details class="detail-fold desktop-original-answer"><summary>原作答</summary><div class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.userAnswer || '未记录作答')" /></details>
       <details v-if="viewedQuestion.analysis || viewedQuestion.correctAnswer" class="detail-fold notebook-analysis" aria-label="答案解析"><summary>答案解析</summary><div v-if="viewedQuestion.correctAnswer" class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.correctAnswer)" /><div v-if="viewedQuestion.analysis" class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.analysis)" /></details>
@@ -175,10 +190,10 @@ import WrongQuestionSourceImage from './components/WrongQuestionSourceImage.vue'
 import WrongQuestionThumbnail from './components/WrongQuestionThumbnail.vue'
 import WrongQuestionKnowledgeTags from './components/WrongQuestionKnowledgeTags.vue'
 import NotebookCreateDialog from './components/NotebookCreateDialog.vue'
-import { photoStudyApi } from '@/api/photo-study'
 import { decodeNotebooks, WRONG_QUESTION_SUBJECTS, type WrongQuestionNotebook } from '@/modules/wrong-question-notebooks'
 import type { BatchView } from '@/modules/photo-study'
 import request from '@/api/request'
+import { photoStudyApi, type PhotoSavedQuestion } from '@/api/photo-study'
 import { trackProductEvent } from '@/modules/product-analytics'
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
 import { encodeLegacyMultiChoiceAnswer, decodeReviewOutcome, decodeReviewQuestion, decodeWrongQuestionList, formatWrongQuestionAnswer, wrongQuestionTypeLabel, type ReviewOutcome, type ReviewQuestion, type WrongQuestionItem } from '@/modules/wrong-question-correction'
@@ -188,13 +203,15 @@ import 'katex/dist/katex.min.css'
 const props = defineProps<{ previewItems?: WrongQuestionItem[] }>()
 const emit = defineEmits<{ 'login-required': [] }>()
 const isPreview = computed(() => props.previewItems !== undefined)
-function openCapture() { if (isPreview.value) { emit('login-required'); return }; void router.push({ path: '/student/photo-study', query: { mode: 'collect', notebook: selectedNotebookId.value ? String(selectedNotebookId.value) : undefined, returnTo: route.fullPath } }) }
-function resumeCapture() { if (latestDraft.value) void router.push({ path: '/student/photo-study', query: { mode: 'collect', collectionStyle: latestDraft.value.collectionStyle === 'manual_single' ? 'manual_single' : undefined, batch: latestDraft.value.id, returnTo: route.fullPath } }) }
+function openCapture() { if (isPreview.value) { emit('login-required'); return }; void router.push({ path: '/student/photo-study', query: { mode: 'collect', flow: 'incremental', notebook: selectedNotebookId.value ? String(selectedNotebookId.value) : undefined, returnTo: route.fullPath } }) }
+function resumeCapture() { if (latestDraft.value) void router.push({ path: '/student/photo-study', query: { mode: 'collect', collectionStyle: latestDraft.value.collectionStyle === 'manual_single' ? 'manual_single' : undefined, flow: latestDraft.value.contractVersion === 3 ? 'incremental' : undefined, batch: latestDraft.value.id, returnTo: route.fullPath } }) }
 
-type Status = 'pending' | 'resolved' | 'all'
+type Status = 'pending' | 'resolved' | 'saved' | 'all'
 const route = useRoute()
 const router = useRouter()
 const wrongList = ref<WrongQuestionItem[]>([])
+const savedQuestions = ref<PhotoSavedQuestion[]>([])
+const savedError = ref(''), savedBusy = ref<string | null>(null)
 // These return markers request a read check; only the authenticated list owns
 // the question and subject facts, never the URL or recognition draft.
 const collectedQuestionIds = ref(typeof route.query.collected === 'string' ? route.query.collected.split(',').map(Number).filter(id => Number.isSafeInteger(id) && id > 0) : [])
@@ -232,7 +249,7 @@ async function archiveListQuestions(ids = [...archiveIds.value]) {
 const sourcesOpen = ref(false), sourcesLoading = ref(false), sourcesError = ref(''), sources = ref<BatchView[]>([]), sourcesNextOffset = ref<number | null>(null)
 async function toggleSources() { sourcesOpen.value = !sourcesOpen.value; if (sourcesOpen.value && !sources.value.length) await loadSources(false) }
 async function loadSources(more: boolean) { if (sourcesLoading.value || isPreview.value) return; const epoch = captureSessionEpoch(); sourcesLoading.value = true; sourcesError.value = ''; try { const response = await photoStudyApi.sources(more ? sourcesNextOffset.value || 0 : 0); if (!current(epoch)) return; if (!Array.isArray(response.items)) throw new Error('invalid'); sources.value = more ? [...sources.value, ...response.items] : response.items; sourcesNextOffset.value = response.nextOffset } catch { if (current(epoch)) sourcesError.value = '上传组暂时无法读取，请重试。' } finally { sourcesLoading.value = false } }
-function openSource(item: BatchView) { void router.push({ path: '/student/photo-study', query: { batch: item.id, mode: item.mode, collectionStyle: item.collectionStyle === 'manual_single' ? 'manual_single' : undefined, returnTo: route.fullPath } }) }
+function openSource(item: BatchView) { void router.push({ path: '/student/photo-study', query: { batch: item.id, mode: item.mode, collectionStyle: item.collectionStyle === 'manual_single' ? 'manual_single' : undefined, flow: item.contractVersion === 3 ? 'incremental' : undefined, returnTo: route.fullPath } }) }
 const latestDraft = ref<BatchView | null>(null)
 const notebookFilter = computed(() => typeof route.query.notebook === 'string' ? route.query.notebook : '')
 const notebookPicker = ref<SelectInstance>()
@@ -291,6 +308,32 @@ function openBook(book: {id?: number; key:string; subject?:string}) {
   void router.push({query:{...route.query,book:'list',notebook:book.id ? String(book.id) : book.key === 'unfiled' ? 'unfiled' : undefined,subject:book.subject || undefined,status:'all',detail:undefined}})
 }
 const viewedQuestion = computed(() => wrongList.value.find(q => String(q.id) === route.query.detail))
+const splittingQuestion = ref(false), splitQuestionError = ref('')
+async function splitViewedQuestion() {
+  const question = viewedQuestion.value
+  if (!question?.hasSourceImage || splittingQuestion.value || isPreview.value) return
+  const epoch = captureSessionEpoch(), questionId = question.id, notebookId = question.notebookId || null
+  const requestId = `split-old-${questionId}-${notebookId || 'unfiled'}`
+  const stillCurrent = () => current(epoch) && viewedQuestion.value?.id === questionId
+  splittingQuestion.value = true; splitQuestionError.value = ''
+  try {
+    const image = await request.get(`/student/wrong-questions/${questionId}/source-image`, { responseType: 'blob' }) as unknown as Blob
+    if (!stillCurrent()) return
+    if (!(image instanceof Blob) || !image.size || image.size > 10 * 1024 * 1024 || !['image/jpeg', 'image/png', 'image/webp'].includes(image.type)) throw new Error('invalid image')
+    const created = await photoStudyApi.create('collect', notebookId, undefined, requestId)
+    if (!stillCurrent()) return
+    let batch = await photoStudyApi.batch(created.id)
+    if (!stillCurrent()) return
+    if (!batch.pages.length && batch.status === 'draft') {
+      const file = new File([image], '原题图片', { type: image.type })
+      batch = await photoStudyApi.page(batch.id, file, `${requestId}-page`)
+    }
+    if (!stillCurrent()) return
+    if (!batch.pages.length) throw new Error('image not saved')
+    await router.push({ path: '/student/photo-study', query: { mode: 'collect', batch: batch.id, returnTo: route.fullPath } })
+  } catch { if (stillCurrent()) splitQuestionError.value = '原题暂时无法重新整理，请重试；原记录和学习历史未改变。' }
+  finally { splittingQuestion.value = false }
+}
 function updateKnowledgeTags(id: number, value: { labels: string[]; status: 'matched' | 'pending' | 'missing' }) {
   wrongList.value = wrongList.value.map(question => question.id === id ? { ...question, knowledgePoints: value.labels, knowledgePointStatus: value.status } : question)
 }
@@ -304,7 +347,7 @@ function closeDetailMore(event: KeyboardEvent) {
   detailMoreOpen.value = false
   detailMoreTrigger.value?.focus()
 }
-watch(() => route.query.detail, () => { moveTarget.value = ''; moveError.value = ''; detailMoreOpen.value = false })
+watch(() => route.query.detail, () => { moveTarget.value = ''; moveError.value = ''; detailMoreOpen.value = false; splitQuestionError.value = '' })
 async function moveQuestion() {
   const question = viewedQuestion.value, target = Number(moveTarget.value)
   if (!question || moving.value || !Number.isSafeInteger(target) || target < 1) return
@@ -333,18 +376,34 @@ const selectedId = ref<number | null>(null)
 const mobileDetail = ref(false)
 const showAnalysis = ref(false)
 const showSourceImage = ref(false)
-const statuses: { value: Status; label: string }[] = [{ value: 'pending', label: '待订正' }, { value: 'resolved', label: '已订正' }, { value: 'all', label: '全部' }]
-const subjects = computed(() => ['', ...new Set([...WRONG_QUESTION_SUBJECTS, ...wrongList.value.map(q => q.subject || '未分类'), '未分类'])])
+const statuses: { value: Status; label: string }[] = [{ value: 'pending', label: '待订正' }, { value: 'resolved', label: '已订正' }, { value: 'saved', label: '收藏题' }, { value: 'all', label: '全部' }]
+const subjects = computed(() => ['', ...new Set([...WRONG_QUESTION_SUBJECTS, ...wrongList.value.map(q => q.subject || '未分类'), ...savedQuestions.value.map(q => q.card.subject || '未分类'), '未分类'])])
 const mobileBooks = computed<Array<{key:string; id?:number; subject?:string; label:string; count:number}>>(() => isPreview.value
   ? [...new Set(['数学', '语文', '英语', '科学', ...subjects.value.filter(Boolean)])].map(subject => ({key:subject,subject,label:subject,count:wrongList.value.filter(q => (q.subject || '未分类') === subject).length})).concat({key:'all',subject:'',label:'全部',count:wrongList.value.length})
-  : [...subjects.value.filter(Boolean).map(subject => ({key:`subject:${subject}`,subject,label:subject === '未分类' ? '未分类错题' : subject,count:wrongList.value.filter(q => (q.subject || '未分类') === subject).length})), ...notebooks.value.map(book => ({key:String(book.id),id:book.id,label:book.name,count:book.count})), {key:'unfiled',label:'未归档',count:wrongList.value.filter(q => q.notebookId == null).length}, {key:'all',label:'全部',count:wrongList.value.length}])
+  : [...subjects.value.filter(Boolean).map(subject => ({key:`subject:${subject}`,subject,label:subject === '未分类' ? '未分类错题' : subject,count:wrongList.value.filter(q => (q.subject || '未分类') === subject).length + savedQuestions.value.filter(q => (q.card.subject || '未分类') === subject).length})), ...notebooks.value.map(book => ({key:String(book.id),id:book.id,label:book.name,count:book.count + savedQuestions.value.filter(q => q.notebookId === book.id).length})), {key:'unfiled',label:'未归档',count:wrongList.value.filter(q => q.notebookId == null).length + savedQuestions.value.filter(q => q.notebookId == null).length}, {key:'all',label:'全部',count:wrongList.value.length + savedQuestions.value.length}])
 const mobileBookGroups = computed(() => [
   { label: '', books: mobileBooks.value.filter(book => book.subject !== undefined || book.key === 'all') },
   { label: '个人错题本（手动整理）', books: mobileBooks.value.filter(book => book.id !== undefined || book.key === 'unfiled').map(book => book.key === 'unfiled' ? { ...book, label: '未加入个人本' } : book) },
 ].filter(group => group.books.length))
+const filteredSaved = computed(() => filterStatus.value !== 'saved' && filterStatus.value !== 'all' ? [] : savedQuestions.value.filter(item => (!filterSubject.value || (item.card.subject || '未分类') === filterSubject.value) && (!notebookFilter.value || (notebookFilter.value === 'unfiled' ? item.notebookId == null : String(item.notebookId) === notebookFilter.value))))
+async function loadSavedQuestions() {
+  if (isPreview.value) return
+  const epoch = captureSessionEpoch()
+  try { const items = await photoStudyApi.favorites(); if (current(epoch)) { savedQuestions.value = items.filter(item => !!item.card && !!item.assessment); savedError.value = '' } }
+  catch { if (current(epoch)) savedError.value = '收藏题暂时没有加载出来。' }
+}
+async function learnSavedQuestion(item: PhotoSavedQuestion) {
+  if (savedBusy.value) return
+  const epoch = captureSessionEpoch(); savedBusy.value = item.id; savedError.value = ''
+  try {
+    const sessionId = item.sessionId || (await photoStudyApi.teacher(item.id, { requestId: crypto.randomUUID(), expectedRevision: item.revision, expectedBatchRevision: item.batchRevision })).sessionId
+    if (current(epoch)) await router.push({ name: 'StudentPhotoSessionCoach', params: { sessionId }, query: { returnTo: route.fullPath, candidate: item.id } })
+  } catch { if (current(epoch)) { await loadSavedQuestions(); if (current(epoch)) savedError.value = '辅导暂时无法打开，请重试。' } }
+  finally { savedBusy.value = null }
+}
 const matchingQuestions = computed(() => wrongList.value.filter(q => (!filterSubject.value || (q.subject || '未分类') === filterSubject.value)
   && (!notebookFilter.value || (notebookFilter.value === 'unfiled' ? q.notebookId == null : String(q.notebookId) === notebookFilter.value))))
-const filteredList = computed(() => matchingQuestions.value.filter(q => filterStatus.value === 'all' || q.isResolved === (filterStatus.value === 'resolved')))
+const filteredList = computed(() => matchingQuestions.value.filter(q => filterStatus.value !== 'saved' && (filterStatus.value === 'all' || q.isResolved === (filterStatus.value === 'resolved'))))
 const selected = computed(() => wrongList.value.find(q => q.id === selectedId.value))
 const nextInFilter = computed(() => {
   const index = wrongList.value.findIndex(q => q.id === selectedId.value)
@@ -389,7 +448,7 @@ function unwrap(value: unknown): unknown {
   return typeof value === 'object' && value !== null && 'data' in value ? value.data : value
 }
 function current(epoch: number) { return !disposed && isSessionEpochCurrent(epoch) }
-function statusCount(status: Status) { return matchingQuestions.value.filter(q => status === 'all' || q.isResolved === (status === 'resolved')).length }
+function statusCount(status: Status): number { if (status === 'saved') return savedQuestions.value.filter(item => (!filterSubject.value || (item.card.subject || '未分类') === filterSubject.value) && (!notebookFilter.value || (notebookFilter.value === 'unfiled' ? item.notebookId == null : String(item.notebookId) === notebookFilter.value))).length; return matchingQuestions.value.filter(q => status === 'all' || q.isResolved === (status === 'resolved')).length + (status === 'all' ? statusCount('saved') : 0) }
 function formatDate(value: string) {
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' })
@@ -445,7 +504,7 @@ function changeStatus(status: Status) { if (archiving.value) return; resetListAr
 watch(() => [route.query.book, route.query.subject, route.query.status, route.query.notebook], () => {
   resetListArchive(); archiveMessage.value = ''
   filterSubject.value = typeof route.query.subject === 'string' ? route.query.subject : ''
-  filterStatus.value = route.query.status === 'all' ? 'all' : route.query.status === 'resolved' ? 'resolved' : 'pending'
+  filterStatus.value = route.query.status === 'all' ? 'all' : route.query.status === 'resolved' ? 'resolved' : route.query.status === 'saved' ? 'saved' : 'pending'
   syncSelection()
 }, { immediate: true })
 
@@ -583,10 +642,10 @@ const unsubscribe = subscribeSessionEpoch(() => {
   sources.value = []; sourcesOpen.value = false; sourcesError.value = ''
   submitting.value = false
   selectQuestion(null)
-  wrongList.value = []
+  wrongList.value = []; savedQuestions.value = []; savedError.value = ''; savedBusy.value = null
   loadState.value = 'loading'
 })
-onMounted(() => { window.addEventListener('resize', updateMobileViewport); void loadWrongQuestions(); void loadNotebooks(); void loadDraft() })
+onMounted(() => { window.addEventListener('resize', updateMobileViewport); void loadSavedQuestions(); void loadWrongQuestions(); void loadNotebooks(); void loadDraft() })
 onUnmounted(() => { window.removeEventListener('resize', updateMobileViewport); disposed = true; ++listRun; ++reviewRun; ++aiRun; unsubscribe() })
 </script>
 
@@ -620,6 +679,8 @@ onUnmounted(() => { window.removeEventListener('resize', updateMobileViewport); 
 .notebook-detail-more button { min-height:44px; }
 .notebook-learn { width:100%; min-height:50px; border-radius:14px; }
 /* 折叠区：原题图片 / 知识点 / 答案解析 默认收起，保持详情首屏轻量 */
+.split-repair { padding: 14px 16px; }
+.split-repair p { margin: 8px 0 0; line-height: 1.5; }
 .detail-fold { border:1px solid var(--color-border); border-radius:14px; background:var(--color-bg-card,#fff); overflow:hidden; transition:border-color .16s ease; }
 .detail-fold[open] { border-color:color-mix(in srgb, var(--color-secondary) 40%, var(--color-border)); }
 .detail-fold > summary { display:flex; align-items:center; gap:10px; min-height:56px; padding:10px 16px; font-size:15px; font-weight:600; cursor:pointer; list-style:none; }

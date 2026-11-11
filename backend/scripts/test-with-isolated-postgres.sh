@@ -17,6 +17,9 @@ cleanup() {
   rm -rf -- "$regression_root"
 }
 trap cleanup EXIT
+# CI cancellation must enter EXIT cleanup before the supervisor escalates.
+trap 'exit 143' TERM
+trap 'exit 130' INT
 regression_port=$(node -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
 regression_url="postgresql://codex@127.0.0.1:$regression_port/xiangyang_regression"
 "$pg_bin/initdb" -D "$regression_root/data" -U codex --auth-local=trust --auth-host=trust >/dev/null
@@ -72,9 +75,13 @@ fi
 # #1074 exercises its authenticated Nest HTTP import/read/recovery path against
 # a separate current-schema database, rather than sharing fixture state with
 # the broad regression suite.
-"$pg_bin/createdb" -h 127.0.0.1 -p "$regression_port" -U codex issue1074_structured_rag
-export ISSUE1074_DATABASE_URL="postgresql://codex@127.0.0.1:$regression_port/issue1074_structured_rag"
-DATABASE_URL="$ISSUE1074_DATABASE_URL" ./node_modules/.bin/prisma db push --schema prisma/schema.prisma --skip-generate >/dev/null
+unset ISSUE1074_DATABASE_URL
+selected_issue1074=$(node ../scripts/local-ci-backend-selection.mjs --issue1074)
+if [[ "$selected_issue1074" == 1 ]]; then
+  "$pg_bin/createdb" -h 127.0.0.1 -p "$regression_port" -U codex issue1074_structured_rag
+  export ISSUE1074_DATABASE_URL="postgresql://codex@127.0.0.1:$regression_port/issue1074_structured_rag"
+  DATABASE_URL="$ISSUE1074_DATABASE_URL" ./node_modules/.bin/prisma db push --schema prisma/schema.prisma --skip-generate >/dev/null
+fi
 # Version protection and review tests require a dedicated vocabulary database.
 # Do not enable unrelated suites when a module supplied its selected test files.
 selected_vocabulary=$(node -e 'const files = process.env.LOCAL_CI_TEST_FILES ? JSON.parse(process.env.LOCAL_CI_TEST_FILES) : null; if (files !== null && !Array.isArray(files)) throw new Error("LOCAL_CI_TEST_FILES must be an array"); console.log(files === null || files.some(file => ["test/vocabulary-version-protection.postgres.spec.ts", "test/vocabulary-context-review.postgres.spec.ts"].includes(file)) ? "1" : "0")')

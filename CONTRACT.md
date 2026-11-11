@@ -1,24 +1,44 @@
 # CONTRACT.md —— 学习核心与兼容接口契约
 
+## 拍题性能诊断（#1154，本地增量，未部署）
+
+性能候选新增 `POST pages/:id/transcribe/stream`，同一拍题owner与幂等命令，机器请求契约为 `PHOTO_TRANSCRIBE_STREAM_COMMAND_SCHEMA`。SSE `delta.content` 是当前完整题面卡片的转录预览快照，不含参考答案和判分；`done` 才返回已保存的 BatchView；`error` 明确失败。未完整生成的工具参数不执行、不写库；完整提案继续通过原工具校验与事务。断线后既有有界任务可继续保存，重连读取权威批次；显式停止仍走原cancel接口。旧JSON接口保留，新旧前后端兼容部署需先服务端、后客户端；回退先客户端，无数据迁移。
+
+`PhotoStudyController` 在已授权请求携带合法 UUID v4 `X-Photo-Trace` 时记录请求级技术耗时，并在尚未发送响应头时附加 `X-Photo-Trace` / `Server-Timing`。缺少或非法追踪头沿用原行为；不改变 JSON、权限、状态、幂等键或数据库结构，无迁移。移除诊断代码即可回滚，旧前后端均兼容。追踪号仅用于诊断关联，不用于身份或业务去重。浏览器只在当前标签页显式开启诊断后生成追踪头，不增加遥测网络请求；保留最近 200 条内存记录。
+
+计时起点在 Nest Controller 拦截器，包含 multipart 接收与方法执行，不包括前置代理缓冲、鉴权前处理、响应序列化和回传。`agent_total` 包含工具保存及运行校验，不得与其子阶段直接相加或当作纯模型生成时间；HTTP 成功也不表示识别业务成功。使用方式、样本及真实站点基线见 [性能诊断记录](docs/acceptance/photo-study-latency/issue1154.md)。
+
 ## 整页拍题 Agent（#1109）
 
 新增网络字段与命令的唯一机器契约为 [photo-agent-contract.ts](backend/src/student/photo-study/photo-agent-contract.ts)，由拍题模块维护，前后端直接引用类型/解码；JSON Schema 校验实际序列化投影。旧 BatchView 基础字段仍沿原拍题接口，本文不复制其字段表。最低保证及验证合同见 [Spec](docs/specs/2026-10-26-photo-page-agent.md)。
 
 学生本人使用 `POST /student/photo-study/pages/:id/transcribe` 启动 collect 批量整页转录，以 requestId 和批次版本绑定；相同请求重放读取已存结果，异载荷拒绝。`POST /student/photo-study/pages/:id/transcribe/cancel` 绑定该运行请求并取消；`POST /student/photo-study/candidates/:id/review` 原子提交核对题面、当前评估与处理决定。请求定义与安全 page.agent / candidate.source、review 投影见机器契约；所有响应保留私有缓存与本人权限，私有运行绑定/工具回执不出接口。
 
-整页来源使用显式 source，regions 为空；旧候选 source/review 为空时沿旧管线。正式 collect 仍由原 owner 执行，只消费已核对的当前整页候选，不再为该来源启动独立参考任务。模型建议、勾选及用户处理决定分别保存；改题面/作答使旧确认失效。完成条件接受明确确认判对或排除，不将未勾选视为完成。
+整页来源使用显式 source，regions 为空；旧候选 source/review 为空时沿旧管线。正式 collect 仍由原 owner 执行，只消费已核对的当前整页候选，不再为该来源启动独立参考任务。模型建议、勾选及用户处理决定分别保存；改题面/作答使旧确认失效。旧 `complete` 保持逐题处理条件；新 `complete-selection` 明确将未选候选排除并在所选候选均已收录后完成。`review` 允许保存待核对草稿，保留原勾选；显式收录错题仍要求核对完整。
 
-PhotoCollectionOwner 新增事务内的本人完整题重复检查；collect 沿用逐候选结果中的 error 返回“已有相同题目”提示，拒绝新收录并保留原错题、作答、掌握状态及本归属。跨本人不同错题本同样检查，用户须排除新候选才完成处理；不做模糊合并，不自动关联旧错题。完整题身份与必要图形边界见 Spec。没有新增 HTTP 字段或 Schema，已有客户端仍可显示该收录错误；回滚该检查不改存量数据，但会恢复允许跨批次重复收录的旧行为。
+#1145 收尾增量：`complete-selection` 命令新增可选 `discardRemaining` 布尔值，机器类型、Schema 与解码仍只维护在上述契约文件。缺省或 false 保持原条件；仅显式 true 允许 collect 批量批次在停止采集、无在途识别时原子排除全部尚未收录候选并完成，即使候选缺信息、重复或某些页面尚未识别。已收录的错题/收藏、原题、判定及学习事实不变；仍核验本人、期望版本、候选锁与同载荷幂等回执。不同结束意图不能复用同一回执。暂存退出不调用完成接口，确认题面、选择和查看位置已保存后保持 draft；未保存编辑须先保存或取消。无数据库迁移；旧客户端兼容，新前后端一起发布，回滚应用保留已写事实，不删除原图/记录。
+
+PhotoCollectionOwner 新增事务内的本人完整题重复检查；collect 沿用逐候选结果中的 error 返回“已有相同题目”提示，拒绝新收录并保留原错题、作答、掌握状态及本归属。跨本人不同错题本同样检查，用户须排除新候选才完成处理；不做模糊合并，不自动关联旧错题。完整题身份与必要图形边界见 Spec。本人完整题去重同时覆盖独立收藏和错题；不做模糊合并，不自动关联旧题。
+
+#1145 本地变更（未发布、待完整验收）：`POST /student/photo-study/candidates/:id/save-to-book` 接受候选及批次期望版本和 requestId，将已选的答对/待判断整页题保存为独立收藏；`GET /student/photo-study/saved-questions` 只返回本人收藏；`POST /student/photo-study/batches/:id/complete-selection` 完成已选题的收录并排除未选题。新增 BatchView 的可空 `savedQuestionId` 区分收藏和既有 `wrongQuestionId`。原错题 collect 不接受非错题，旧接口保持既有语义；收藏与错题共享完整题去重锁。收藏不写错误次数、订正或成绩，辅导复用本人拍题 session，保留原图和判定。所有新接口私有 no-store，候选和本均核验本人权限，写入以版本、行锁和回执保护。
+
+迁移 [20261101010000](backend/prisma/migrations/20261101010000_photo_saved_questions/migration.sql) 仅新增收藏表并引用现有候选、用户和错题本，不改写历史数据；先应用迁移再部署新后端和前端。回滚前停止新收藏和处理在途收录，保留收藏表、原候选及原图，不将收藏转为错题；旧版本无法显示新收藏，需保留兼容读取或恢复新版本后再操作。不得用破坏性回滚删除收藏记录。
 
 管理员 `POST /ai-models/:id/test-agent` 新增可选 scope=photo；缺省仍为 coach。photo 强制图像工具往返，保存独立 photoAgentCapability；`DELETE /ai-models/:id/agent-capability?scope=photo` 只撤销拍题证明。原教练证明、主备核验与默认接口保持。模型/目的地址/请求策略/证明变化使在途绑定失效，不自动切模型或改用教练 alias。
 
 迁移 [20261026140000](backend/prisma/migrations/20261026140000_photo_page_agent/migration.sql) 只新增可空列，无历史回填。先迁移再更新服务端与前端；回滚保留新列及已写整页数据，使用仍支持新来源的修复版本或暂停新入口，不能让只认识 regions 的旧服务继续操作新候选。具体兼容及回滚条件见 Spec。
 
-## Agent 教练 UI v1（#1082，增量实施）
+## Agent 教练 UI v1/v2（#1082，增量实施）
 
 提交有效旧卡片时，即使原消息已离开近期历史窗口，模型仍收到原卡完整内容、选项、辅助流程/步骤及已保存提交；窗口内原消息不重复。Agent 续答保留原工具调用/结果，关闭能力后的既有文字续答读取相同服务端公开 UI 和完整备注。内部 `coach-ui` 仅由 owner 根据已授权会话与 presentation 生成，不开放 HTTP 字段，不改变正式评分或旧题卡核对路径；原上下文不可恢复时保留已存记录并明确失败。无 Schema 迁移，回滚须保留卡片读取及有效提交兼容。
 
-唯一机器契约为 [coach-agent-ui.ts](backend/src/learning-core/public/v1/coach-agent-ui.ts)，包含标准 JSON Schema、共享运行时 decoder 与公开类型；网络消费者和提供方直接复用，字段不在本文复制维护。协议版本为 1，修改字段语义时由本接口维护者先更新此源及契约测试。完整最低保证和验证合同见 [Agent Spec](docs/specs/2026-10-22-ai-coach-agent.md)。
+唯一机器契约为 [coach-agent-ui.ts](backend/src/learning-core/public/v1/coach-agent-ui.ts)，包含标准 JSON Schema、共享运行时 decoder 与公开类型；网络消费者和提供方直接复用，字段不在本文复制维护。v1 保持旧逐块提交；声明 v2 的客户端可接收组呈现，同一次呈现中的所有可答块一次提交、原子保存一份完整组回执，并产生一个逻辑续聊轮次。只读块不要求作答，多次呈现不隐式合并；新客户端仍可读取和提交旧v1卡片。组提交不能通过循环旧单块命令实现，完整性、幂等与原始答案上下文都覆盖全组。完整最低保证见 [Agent Spec](docs/specs/2026-10-22-ai-coach-agent.md)及[组合卡片增量](docs/specs/2026-10-28-coach-group-cards.md)。
+
+缺省或v1客户端不能收到不认识的v2 UI/重试载荷：新组历史提供安全文字投影，保留已保存答案；旧卡仍按旧能力协商返回。请求、DTO、LearningUnit入口、两个owner、历史和SSE投影共同遵守版本协商。工具输入仍沿现有块目录，模型自主决定内容/组合，不以UI版本号重配模型或旁路网关。没有数据库迁移和旧历史回填；发布先部署兼容reader/submit，再启用v2前端，回滚先停新组生成并保留能读/提交既存v2的服务。
+
+恢复继续保留已保存的UI版本。旧客户端恢复新版本纯UI时，在原始模型正文持久化之后生成一次安全文字投影，流式和非流式公开正文保持一致，过滤不支持的UI；不把投影回写ChatMessage正文或工具账本。
+
+`math` 块的 `math-diagram` source 可携带箱线图五数概括，校验和输入类型由 [coach-agent-ui.ts](backend/src/learning-core/public/v1/coach-agent-ui.ts) 定义；须表示最小值和最大值。沿用 V1 消息容器，无版本协商新增；不支持该图形的旧渲染器显示既有无法绘制提示，无 Agent UI 的客户端由当前服务端投影五数文本。回退旧前端会失去箱线图显示，回退旧服务端后的新图文字投影不保证包含五数；已保存原始消息不迁移或删除。
 
 普通 V1 教练与错题自然对话使用原发送/历史接口，增加版本协商及显式卡片提交。没有声明版本时保留旧文字路径；新客户端接受 `agent_ui` 过程事件和最终/历史安全投影，过程事件不能当作完成。UI 内容只有在原业务 owner 已持久化后发布；无正文但存在有效 UI 是合法回复。原消息、旧题卡协议、普通文字、语音、图像入口及 V2/拍题专属阶段保留。
 
@@ -39,6 +59,26 @@ A0 证据增量（v2，未发布）：`agentCapability.evidence` 必含独立 UU
 Gateway 的 `AI_GATEWAY_MODEL_ROUTES` direct 路由新增可选布尔 `disableThinking`；缺省或false保持原请求，true覆盖上游 `thinking` 为 `{type:"disabled"}`，非法类型启动失败，选项参与不透明路由修订指纹。此配置由网关维护者持有，不新增业务Port字段或公开密钥；撤销选项后必须重新验证能力。
 
 部署顺序为新增列→兼容读写代码/网关→合成能力验证→按配置启用。回滚先关闭新 Agent 调用并处理在途请求，保留新 UI 的兼容读取/有效提交和新增列；不执行破坏性 down migration，不回退到泄露私有状态或不认识新 UI 的旧读取器。真实模型、浏览器、PG 与线上状态分别记入 Issue，不以协议测试代替验收。
+
+## 拍题显式逐题记录接口（#1172，兼容增量）
+
+新客户端创建批次时在现有 `POST /student/photo-study/batches` 请求增加可选 `incremental: true`，仅允许 collect/batch，创建 contractVersion 3；缺省不变，旧批次继续原流程。请求身份包含该标记。
+
+`POST /student/photo-study/candidates/:id/record` 复用 `photo-agent-contract.ts` 的 `PHOTO_SAVE_COMMAND_SCHEMA` 和 `PHOTO_SAVED_RESULT_SCHEMA`。对已持久化且属于本人的整页候选，用户显式记录时保存 `PhotoSavedQuestion`，保留原图、题面与已有判断；空白作答、未完成判断、不完整题面或模型判错均不伪造错题发生，也不以完整性作记录门槛。它不改变旧 `save-to-book` 和批量错题收录语义。请求号以本人、候选、指纹保护回放，候选及批次版本、目标本归属需核对；重复请求不得创建重复记录。新记录由已有 `GET saved-questions` 读取。
+
+`POST /student/photo-study/pages/:id/transcribe/incremental-stream` 接受 `PHOTO_INCREMENTAL_STREAM_COMMAND_SCHEMA`（兼容既有流请求并支持可选原图像素选区）；新 `delta` 的机器形状为 `PHOTO_INCREMENTAL_DELTA_SCHEMA`，只通知已持久化 candidateId，客户端读取本人批次取得权威数据。最终 `done` 仍返回 BatchView；版本 3 的 Page agent 以可选 `visibleCandidateIds` 标识当前运行已识别的候选，避免上次范围中已录入的题混入当前展示；`region` 记录当前范围。旧 `transcribe/stream` 的预览和原子行为不变。
+
+版本 3 的 Page agent 可选 `questionFrames` 是仅供展示的逐题定位投影，每项以 `candidateId` 关联 `regions: [{pageId, rect}]`，坐标为原图像素。仅可信关联的题生成位置；定位失败、超时或歧义可缺省。此投影不更改候选的原图范围、作答及已保存事实；仅当前运行可更新，客户端读取批次并联动题框。
+
+本地待验增量：录入时若已有属于该题原页且坐标有效的定位框，将其快照保存在候选来源中，批次投影以可选 `displayRegions` 返回；没有快照的旧记录及录入时尚未定位的记录继续使用完整原图。此字段仅用于显示，既有原图来源和裁切供辅导的行为不变；旧客户端可忽略该可选字段，回滚后仍可读取原有来源。跨页来源不属于此增量。
+
+`POST /student/photo-study/candidates/:id/edit-answer` 使用 `PHOTO_EDIT_ANSWER_COMMAND_SCHEMA`，仅由本人修改版本 3 的原作答；保留模型原判定，完整单/多选且作答及参考答案均合法时重算对错，其他情况如实标为待判断。更新候选和批次版本，已有学习会话受保护；新客户端负责失败回读。
+
+`POST /student/photo-study/pages/:id/reselect` 使用 `PHOTO_TRANSCRIBE_COMMAND_SCHEMA`。版本 3 批次须先停止目标页识别；重选后保留已录入题，停止展示旧范围内未录入候选，并递增批次版本；重复请求按本人、页面与请求身份回放。新识别以题号、题型、题干及选项完全匹配已有记录时复用，无法确认时不得猜测归属。
+
+版本 3 的 candidate 可选 `possibleDuplicate: true` 表示同页同题号存在已录入题但不能唯一确认相同；客户端仅提示用户对照原图，不自动合并或阻止录入。缺省表示不提供提示，不代表已排除所有重复。
+
+本增量不改变数据库 schema；新接口与旧客户端并存，先发布支持新接口的服务端再发布新客户端。回退时先停用新客户端再回退服务端，保留已保存数据；旧收藏列表对符合原候选契约的记录仍可读取。逐题实时识别持久化及在途并发另需完整方案和验证，本接口本身不构成首卡提速验收。
 
 ## 拍题文字坐标接口（#1066，兼容增量）
 
@@ -1030,3 +1070,22 @@ Schema 为 additive migration `20260904090000_pin_coach_instruction_version`，�
 八上向量候选诊断（#1117）：管理员文档版本列表在原目标库权限后可返回失败码与机器qualityReview的状态/策略/低置信/有界原因；不返回原始样本或提供方载荷，不修改审核或当前ready。机器判断缺失不能写成通过。详见八上处理Spec AC-11。
 教材引用（#1117）：Agent重复检索复用同一不可变来源的S号，版本/页码不同仍分开；缺章说明依据native目录的正式编号章与附属栏目区分。原图可通过来源按钮查看，模型未接收像素时不冒称看图，也不把页面原图能力说成缺失。
 图号工具上下文（#1117）：仅单一`figure_location`结果可带私有`figureContext`，最终owner在有当前解析来源时截断至6000字符并保存原工具回执。Runner及恢复历史接收相同内容；SourceCitation公开正文摘要、输入工具协议、权限和学习事实不变，未解析来源不能携带该上下文。
+
+
+### #1109 单题 Agent 内部边界（2026-10-29）
+
+整页/单题工具定义和解码唯一来源为 `backend/src/student/photo-study/photo-agent-tools.ts`。单题工具只转录题面、原作答及可准确描述的必要图形关系，或报告不确定，不写参考答案、批次/错题归属和正式收录。私有 `PhotoStudySourceRecognition.agentBinding` 保存当前模型ID与能力证明，候选owner在最终事务中调用分析服务复验；不投影到公开BatchView。未核验模型保留原识别协议，分发后不换模型或通路。模型输入副本通过 `preparePhotoModelImage` 适配，原图和区域身份不变；无新公开字段、端点或数据库迁移。
+
+### #1154 拍题流式诊断候选（未部署）
+
+增量 `POST /student/photo-study/pages/:id/transcribe/stream` 接受原转录命令加 `stage: photo_transcribe`、UUID `traceId`，可选布尔 `endAcquisition`。默认客户端关闭；旧JSON转录命令与响应保持不变。SSE `delta.content` 是替换式临时题面快照，`done` 是原已保存BatchView，`error` 是安全消息与状态码。客户端不得将delta收录或当最终判分。`endAcquisition=true` 明确拒绝且不改动批次；客户端先经原采集接口结束采集，再发送流式转录。无数据库迁移；回滚关闭标签页实验开关或退回原JSON路径。详细复测限制见 [#1154记录](docs/acceptance/photo-study-latency/issue1154.md)。
+
+#### #1154 上传回执兼容补充
+
+上传页面成功响应可增量包含 `uploadedPageId`，明确本次创建或去重命中的本人页面；请求重放返回同一 ID。旧客户端可忽略，旧服务端或历史回执缺字段时，新客户端不以尺寸推断身份，保留待上传状态并安全拒绝无法确认的页面；带 ID 的回执也先回读当前权威批次；页面已移除或无法读回时保留待上传文件，不确认成功。登记前的停止会写入所属页面及请求号的停止回执；转录领取时在页面锁内检查，重放不得调用模型。成功响应可包含 `transcribeCancelled=true`；旧客户端可忽略，新客户端遇旧服务端的明确拒绝时提示未确认。无需 Schema 迁移；前后端应一并回滚，回滚前须停止或等待进行中的识别及停止请求。新增只读 `GET /api/student/photo-study/pages/:id/transcribe/:requestId/outcome`，仅允许本人页面并返回该请求收据状态或 null，不返回题目；旧后端不支持此读取时客户端保持待恢复。识别或停止回执可增量携带 `transcribeOutcome`，按原请求收据表达运行中或终态，旧客户端可忽略；流式增量可增量携带 `first` 标识第一道完整题（旧客户端可忽略；缺字段时新客户端保守检查整个内容）；临时题面只在该题对象已闭合且 `complete=true`、`missing=[]` 时展示与计时，最终结果仍按既有事务校验。
+
+#1154 分段诊断增量：有效 X-Photo-Trace 请求的 SSE delta 可附带可选 photoTiming，机器定义为 photo-agent-contract.ts 的 PHOTO_SERVER_TIMING_SCHEMA / decodePhotoServerTiming。仅传当前请求计时白名单，无题文、身份、地址或模型凭据；空 content 的诊断帧不计作首内容。正常和异常终态前均发送最终诊断快照。旧客户端忽略该字段，新客户端兼容字段缺失；无迁移，可独立回滚，不改变 done 的 BatchView。
+
+该诊断的 `before_handler` 单独表示拍题路由中间件至业务拦截器的耗时（含 guards）；其余 `*_at` 与 `elapsedMs` 仍从业务拦截器开始，避免更改已有计时含义。它不覆盖请求到达应用之前的网络/反向代理，也不能单独等同于鉴权耗时。
+
+仅诊断快照的 delta 带 `diagnosticOnly=true` 和空 content；前端保留当前预览。普通空 content 仍按原有预览重置语义处理，诊断帧不计入首内容时间。

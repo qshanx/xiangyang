@@ -1,0 +1,23 @@
+{
+  "scope": "Controlled VM timing comparison only, final pause function with/without its nextTick flush; synthetic microtasks are not actual Vue layout or database acceptance.",
+  "sourceSha256": "cd4560037da7dc1991a67536c090c42a249d31b4764081e35e63843f724cc16c",
+  "reproductionSource": "// Reconstructed from the earlier read-only VM probe; this file has not been rerun.\n// It reads the final function, deriving the before variant solely by removing\n// the nextTick/identity check added to flush removal of the previous notice.\n// Synthetic microtasks stand in for Vue layout timing; this is not a browser,\n// backend, actor-switch, or persistence-quality acceptance test.\nimport { readFileSync } from 'node:fs'\nimport { stripTypeScriptTypes } from 'node:module'\nimport vm from 'node:vm'\n\nconst path = process.argv[2] || '/private/tmp/xiangyang-1145-review/frontend/src/views/student/PhotoStudy.vue'\nconst source = readFileSync(path, 'utf8')\nconst finalFunction = source.match(/async function pauseCollection\\(\\) \\{[\\s\\S]*?\\n\\}\\nfunction requestEndCollection/)[0].replace(/\\nfunction requestEndCollection$/, '')\nconst beforeFunction = finalFunction.replace('    await nextTick()\\n    if (!current()) return\\n', '')\nif (beforeFunction === finalFunction) throw new Error('Expected layout flush was not found')\n\nfor (const mode of ['before', 'after']) {\n  let scrollTop = 400, exited = false, message = '请先保存或取消'\n  const batch = { value: { id: 'batch', status: 'draft', viewState: { selectedCandidateId: 'c1', pageId: 'p1', filter: 'all', scrollTop: 25 } } }\n  const viewPending = { value: false }\n  const currentViewState = () => ({ selectedCandidateId: 'c1', pageId: 'p1', filter: 'all', scrollTop })\n  const collectionExitError = {\n    get value() { return message },\n    set value(value) {\n      message = value\n      if (value === '') Promise.resolve().then(() => { scrollTop = 0 })\n    },\n  }\n  const bindings = {\n    batch, viewPending, collectionExitError,\n    collectionExitAction: { value: null }, saving: { value: false }, busy: { value: false },\n    compactCollection: { value: true }, collectionExitGeneration: 0, disposed: false,\n    captureIdentityCurrent: () => true, hasLocalChanges: () => false,\n    currentViewState, sameViewState: (left, right) => JSON.stringify(left) === JSON.stringify(right),\n    error: { value: '' }, saveError: { value: '' }, waitForViewSave: async () => true,\n    nextTick: async () => { await Promise.resolve() },\n    persistViewState: async () => {\n      const state = currentViewState()\n      await Promise.resolve()\n      batch.value.viewState = state\n      viewPending.value = JSON.stringify(currentViewState()) !== JSON.stringify(state)\n    },\n    photoStudyApi: { batch: async () => structuredClone(batch.value) },\n    patchQueue: { reconcile: view => { batch.value = view } },\n    goNotebook: async () => { exited = true }, photoError: error => String(error),\n  }\n  await vm.runInNewContext(stripTypeScriptTypes((mode === 'before' ? beforeFunction : finalFunction) + '\\npauseCollection()'), bindings)\n  console.log(JSON.stringify({ mode, exited, savedScroll: batch.value.viewState.scrollTop, currentScroll: scrollTop, pending: viewPending.value, message }))\n}\n",
+  "capturedOutput": [
+    {
+      "mode": "before",
+      "exited": false,
+      "savedScroll": 400,
+      "currentScroll": 0,
+      "pending": true,
+      "message": "暂存尚未完成，请检查保存提示后重试。"
+    },
+    {
+      "mode": "after",
+      "exited": true,
+      "savedScroll": 0,
+      "currentScroll": 0,
+      "pending": false,
+      "message": ""
+    }
+  ]
+}

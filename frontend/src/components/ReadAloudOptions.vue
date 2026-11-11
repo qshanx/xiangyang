@@ -15,10 +15,9 @@ defineEmits<{ toggle: [] }>()
 
 <style scoped>
 .read-aloud-options { display:flex; align-items:center; flex-wrap:wrap; flex-shrink:0; gap:6px 10px; max-width:100%; margin:0; }
-.read-aloud-toggle { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:36px; padding:6px 12px; border:1px solid var(--color-control-border); border-radius:10px; color:var(--color-secondary-dark); background:var(--color-bg-card); font:inherit; font-size:13px; cursor:pointer; }
+.read-aloud-toggle { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:44px; padding:6px 12px; border:1px solid var(--color-control-border); border-radius:10px; color:var(--color-secondary-dark); background:var(--color-bg-card); font:inherit; font-size:13px; cursor:pointer; }
 .read-aloud-toggle:hover, .read-aloud-toggle[aria-expanded="true"] { background:var(--color-secondary-bg); }
 .read-aloud-options .read-aloud-toggle:focus-visible { outline:3px solid var(--color-focus-ring); outline-offset:2px; }
 svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
 span { color:var(--color-text-secondary); font-size:12px; }
-@media (max-width:768px) { .read-aloud-toggle { min-height:44px; } }
 </style>

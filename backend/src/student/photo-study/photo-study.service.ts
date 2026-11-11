@@ -1,3 +1,4 @@
+import { timePhotoPhase } from './photo-timing'
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common'
 import { createHash } from 'node:crypto'
 import { Prisma, PrismaClient } from '@prisma/client'
@@ -13,16 +14,23 @@ import { recordAiCall, type CallObservation } from '../../ai-models/ai-call-metr
 import { clientLatency } from '../wrong-question-latency'
 import { PhotoReferenceService, type PhotoReferenceBinding } from './photo-reference.service'
 import { PHOTO_CHOICE_ANSWER_ERROR, PHOTO_CHOICE_OPTIONS_ERROR, validPhotoChoiceAnswer, validPhotoChoiceOptions } from './photo-choice-options'
-import { candidatePageIds, photoCandidateImage, photoPageAgentView, wholePageResolved, wholePageReview, wholePageSource } from './photo-candidate-source'
-import { decodePhotoReviewCommand, type PhotoReviewCommand } from './photo-agent-contract'
+import { candidatePageIds, photoCandidateImage, photoPageAgentView, photoUserEdited, wholePageResolved, wholePageReview, wholePageSource } from './photo-candidate-source'
+import { decodePhotoReviewCommand, type PhotoReviewCommand, type PhotoSavedQuestion, type PhotoSavedResult } from './photo-agent-contract'
 
-const batchInclude = { pages: { select: { id: true, order: true, width: true, height: true, agentState: true }, orderBy: { order: 'asc' as const } }, candidates: { where: { status: { not: 'superseded' } }, select: { id: true, revision: true, regions: true, source: true, review: true, selected: true, status: true, card: true, wrongQuestionId: true, error: true, verification: true, rawCard: true, recognitionEvidence: true, lineage: true, displayOrder: true, session: { select: { id: true } } }, orderBy: { id: 'asc' as const } } }
+const batchInclude = { pages: { select: { id: true, order: true, width: true, height: true, agentState: true }, orderBy: { order: 'asc' as const } }, candidates: { where: { status: { not: 'superseded' } }, select: { id: true, revision: true, regions: true, source: true, review: true, selected: true, status: true, card: true, wrongQuestionId: true, error: true, verification: true, rawCard: true, recognitionEvidence: true, lineage: true, displayOrder: true, session: { select: { id: true } }, savedQuestion: { select: { candidateId: true } } }, orderBy: { id: 'asc' as const } } }
 const modes = new Set(['solve', 'teacher', 'collect'])
 const idPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const validId = (id: unknown) => { if (typeof id !== 'string' || !idPattern.test(id)) throw new BadRequestException('编号无效'); return id }
 const validRequestId = (id: unknown) => { if (typeof id !== 'string' || !/^[a-zA-Z0-9-]{1,80}$/.test(id)) throw new BadRequestException('requestId 无效'); return id }
 const solverFields = (card: Record<string, unknown>) => ({ title: card.title, type: card.type, options: Array.isArray(card.options) ? card.options.map(option => ({ label: option.label, content: option.content })) : card.options })
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
+
+// Explicit collection permits study of a complete whole-page question even without a grading verdict.
+function canStudyRecordedPageQuestion(candidate: { source: unknown; status: string; recognitionEvidence: unknown; savedQuestion: { userId: number } | null; batch: { contractVersion: number } }, userId: number) {
+  const evidence = candidate.recognitionEvidence as { complete?: boolean; missing?: unknown[] } | null
+  return candidate.batch.contractVersion === 3 && candidate.status === 'collected' && candidate.savedQuestion?.userId === userId
+    && !!wholePageSource(candidate) && evidence?.complete === true && Array.isArray(evidence.missing) && evidence.missing.length === 0
+}
 
 @Injectable()
 export class PhotoStudyService {
@@ -68,40 +76,41 @@ export class PhotoStudyService {
     // Replay remains authoritative; never hold its transaction while a model is running.
     const replay = this.references && await this.prisma.photoStudyReceipt.findUnique({ where: { userId_operation_requestId: { userId, operation: 'teacher:start', requestId } } })
     if (this.references && !replay) {
-      const candidate = await this.prisma.photoStudyCandidate.findFirst({ where: { id: candidateId, batch: { userId } }, include: { batch: true, session: true } })
+      const candidate = await this.prisma.photoStudyCandidate.findFirst({ where: { id: candidateId, batch: { userId } }, include: { batch: true, session: true, savedQuestion: true } })
       if (!candidate) throw new NotFoundException('题目不存在')
       if (!candidate.session && candidate.batch.contractVersion >= 2) {
         if (candidate.revision !== expectedRevision || candidate.batch.revision !== expectedBatchRevision || candidate.batch.acquisitionStatus !== 'ended') throw new ConflictException('内容已更新，请重新核对')
-        this.requireVerified(candidate.card, candidate.verification)
+        if (!canStudyRecordedPageQuestion(candidate, userId)) this.requireVerified(candidate.card, candidate.verification)
         if (!wholePageSource(candidate)) binding = await this.references.waitForReference(userId, candidateId)
       }
     }
     return this.receipt(userId, 'teacher:start', requestId, digest({ candidateId, expectedRevision, expectedBatchRevision }), async tx => {
       // Lock the same row saveCandidate updates, then read its latest committed revision.
       await tx.$queryRaw`SELECT id FROM "photo_study_candidates" WHERE id = ${candidateId}::uuid FOR UPDATE`
-      const candidate = await tx.photoStudyCandidate.findFirst({ where: { id: candidateId, batch: { userId } }, include: { session: true, batch: true } })
+      const candidate = await tx.photoStudyCandidate.findFirst({ where: { id: candidateId, batch: { userId } }, include: { session: true, batch: true, savedQuestion: true } })
       if (!candidate) throw new NotFoundException('题目不存在')
+      if (candidate.savedQuestion && candidate.savedQuestion.userId !== userId) throw new NotFoundException('题目不存在')
       if (candidate.status === 'superseded') throw new ConflictException({ message: '题目已有后继版本，请返回本次上传核对', recovery: { batchId: candidate.batchId } })
       if (candidate.batch.contractVersion >= 2) {
         if ((!candidate.session && candidate.revision !== expectedRevision) || (candidate.session && expectedRevision !== candidate.revision && expectedRevision !== candidate.revision - 1) || (candidate.batch.revision !== expectedBatchRevision && (!candidate.session || candidate.batch.revision - 1 !== expectedBatchRevision))) throw new ConflictException('内容已更新，请重新核对')
         if (candidate.batch.acquisitionStatus !== 'ended') throw new ConflictException('请先结束采集')
-        this.requireVerified(candidate.card, candidate.verification)
+        if (!canStudyRecordedPageQuestion(candidate, userId)) this.requireVerified(candidate.card, candidate.verification)
         if ((candidate.recognitionEvidence as any)?.complete === false) throw new ConflictException('题面仍缺条件，请补拍或有来源地编辑补录')
       }
       if (candidate.session) return { sessionId: candidate.session.id, wrongQuestionId: candidate.wrongQuestionId }
       if (this.references && candidate.batch.contractVersion >= 2) {
         await tx.$queryRaw`SELECT id FROM "photo_study_batches" WHERE id = ${candidate.batchId}::uuid FOR UPDATE`
         const batch = await tx.photoStudyBatch.findUniqueOrThrow({ where: { id: candidate.batchId } })
-        if (batch.revision !== candidate.batch.revision || batch.status === 'abandoned') throw new ConflictException('内容已更新，请重新核对')
+        if (batch.revision !== candidate.batch.revision || (batch.status === 'abandoned' && !candidate.savedQuestion)) throw new ConflictException('内容已更新，请重新核对')
       }
       const pageReview = wholePageReview(candidate)
-      if (pageReview && ['pending', 'excluded'].includes(pageReview.decision)) throw new ConflictException('请先核对题目后再学习')
+      if (pageReview && (pageReview.decision === 'excluded' || (pageReview.decision === 'pending' && !canStudyRecordedPageQuestion(candidate, userId)))) throw new ConflictException('请先核对题目后再学习')
       const reference = pageReview ? pageReview.current : await this.references?.requireReady(tx, candidate, binding)
       const card = { ...(candidate.card as any), ...reference }
       if (!card?.title || !card.type || typeof card.correctAnswer !== 'string' || !card.correctAnswer.trim() || !Array.isArray(card.options)) throw new BadRequestException('题卡不完整，请重新识别')
       if (candidate.batch.contractVersion >= 2 && (typeof card.analysis !== 'string' || !card.analysis.trim())) throw new BadRequestException('参考解析不完整，请重新识别')
-      if (candidate.wrongQuestionId) {
-        if ((candidate.batch.contractVersion < 2 && candidate.batch.collectionStyle !== 'manual_single') || candidate.batch.status === 'abandoned' || (candidate.batch.contractVersion < 2 && !candidate.selected) || candidate.status !== 'collected') throw new ConflictException('题目已收录，请从错题本继续学习')
+      if (candidate.wrongQuestionId || candidate.savedQuestion) {
+        if ((candidate.batch.contractVersion < 2 && candidate.batch.collectionStyle !== 'manual_single') || (candidate.batch.status === 'abandoned' && !candidate.savedQuestion) || (candidate.batch.contractVersion < 2 && !candidate.selected) || candidate.status !== 'collected') throw new ConflictException('题目已收录，请从错题本继续学习')
         const session = await tx.photoStudySession.create({ data: { userId, candidateId, coachingState: newCoaching([uploadedQuestionContext(card)]) as any } })
         return { sessionId: session.id, wrongQuestionId: candidate.wrongQuestionId }
       }
@@ -155,25 +164,179 @@ export class PhotoStudyService {
       const candidate = await tx.photoStudyCandidate.findFirst({ where: { id: candidateId, batch: { userId } }, include: { batch: true, session: true } })
       if (!candidate) throw new NotFoundException('题目不存在')
       const original = wholePageReview(candidate)
-      if (!original || candidate.batch.mode !== 'collect' || candidate.batch.acquisitionStatus !== 'ended' || candidate.batch.status !== 'draft' || candidate.status === 'superseded' || candidate.wrongQuestionId || candidate.session) throw new ConflictException('题目已收录、学习或失效，请刷新核对')
+      if (!original || candidate.batch.mode !== 'collect' || candidate.batch.acquisitionStatus !== 'ended' || candidate.batch.status !== 'draft' || ['collected', 'superseded'].includes(candidate.status) || candidate.wrongQuestionId || candidate.session) throw new ConflictException('题目已收录、学习或失效，请刷新核对')
       if (candidate.revision !== command.expectedRevision || candidate.batch.revision !== command.expectedBatchRevision) throw new ConflictException('内容已更新，请重新核对')
       const verification: QuestionVerification = { complete: true, structureConfirmed: true, missing: [], answerStatus: command.card.userAnswer.trim() ? 'readable' : 'blank', source: 'user' }
-      if (command.decision !== 'excluded') {
+      if (command.decision !== 'excluded' && command.decision !== 'pending') {
         if (!['short_answer', 'fill_blank', 'single_choice', 'multiple_choice', 'true_false'].includes(command.card.type)) throw new BadRequestException('题型无效，请重新核对')
         this.requireVerified(command.card, verification)
         if (!validPhotoChoiceAnswer(command.card, command.assessment.correctAnswer)) throw new BadRequestException(PHOTO_CHOICE_ANSWER_ERROR)
       }
-      const card = { ...(candidate.card as Record<string, unknown>), ...command.card, correctAnswer: command.assessment.correctAnswer, analysis: command.assessment.analysis, recognitionEvidence: verification }
+      const card = { ...(candidate.card as Record<string, unknown>), ...command.card, correctAnswer: command.assessment.correctAnswer, analysis: command.assessment.analysis, recognitionEvidence: command.decision === 'pending' ? null : verification }
       const review = { model: original.model, current: command.assessment, decision: command.decision }
-      const changed = await tx.photoStudyCandidate.updateMany({ where: { id: candidateId, revision: command.expectedRevision, wrongQuestionId: null, session: { is: null } }, data: {
-        card: card as Prisma.InputJsonValue, review, selected: command.decision === 'collect', verification: verification as unknown as Prisma.InputJsonValue,
-        recognitionEvidence: verification as unknown as Prisma.InputJsonValue, status: command.decision === 'excluded' ? 'needs_review' : 'ready', error: null, solution: Prisma.DbNull, revision: { increment: 1 },
+      const changed = await tx.photoStudyCandidate.updateMany({ where: { id: candidateId, revision: command.expectedRevision, status: { notIn: ['collected', 'superseded'] }, wrongQuestionId: null, session: { is: null } }, data: {
+        card: card as Prisma.InputJsonValue, review, selected: command.decision === 'pending' ? candidate.selected : command.decision === 'collect', verification: command.decision === 'pending' ? Prisma.DbNull : verification as unknown as Prisma.InputJsonValue,
+        recognitionEvidence: command.decision === 'pending' ? Prisma.DbNull : verification as unknown as Prisma.InputJsonValue, status: command.decision === 'excluded' || command.decision === 'pending' ? 'needs_review' : 'ready', error: null, solution: Prisma.DbNull, revision: { increment: 1 },
       } })
       if (changed.count !== 1) throw new ConflictException('内容已更新，请重新核对')
       const batchChanged = await tx.photoStudyBatch.updateMany({ where: { id: candidate.batchId, userId, revision: command.expectedBatchRevision, status: 'draft' }, data: { revision: { increment: 1 } } })
       if (batchChanged.count !== 1) throw new ConflictException('内容已更新，请重新核对')
       return this.view(await this.owned(userId, candidate.batchId, tx))
     })
+  }
+
+  /** Records one recognized question without treating an unconfirmed verdict as an error occurrence. */
+  async recordCandidate(userId: number, candidateId: string, expectedRevision: number, expectedBatchRevision: number, requestId: string): Promise<PhotoSavedResult> {
+    validId(candidateId); validRequestId(requestId)
+    if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1 || !Number.isSafeInteger(expectedBatchRevision) || expectedBatchRevision < 1) throw new BadRequestException('版本号无效')
+    return this.receipt(userId, `candidate:record:${candidateId}`, requestId, digest({ candidateId, expectedRevision, expectedBatchRevision }), async tx => {
+      const source = await tx.photoStudyCandidate.findFirst({ where: { id: candidateId, batch: { userId } }, select: { batchId: true } })
+      if (!source) throw new NotFoundException('题目不存在')
+      // Page agents lock pages before the batch. Take the same locks in a stable order.
+      await tx.$queryRaw`SELECT id FROM "photo_study_pages" WHERE batch_id = ${source.batchId}::uuid ORDER BY id FOR UPDATE`
+      await tx.$queryRaw`SELECT id FROM "photo_study_candidates" WHERE id = ${candidateId}::uuid FOR UPDATE`
+      const candidate = await tx.photoStudyCandidate.findFirst({ where: { id: candidateId, batch: { userId } }, include: { batch: true, savedQuestion: true } })
+      if (!candidate) throw new NotFoundException('题目不存在')
+      if (candidate.savedQuestion) {
+        if (candidate.savedQuestion.userId !== userId) throw new NotFoundException('题目不存在')
+        return { candidateId, savedQuestionId: candidateId }
+      }
+      await tx.$queryRaw`SELECT id FROM "photo_study_batches" WHERE id = ${candidate.batchId}::uuid FOR UPDATE`
+      const batch = await tx.photoStudyBatch.findFirst({ where: { id: candidate.batchId, userId } })
+      if (!batch || batch.mode !== 'collect' || batch.status !== 'draft' || candidate.status === 'superseded' || candidate.wrongQuestionId || !wholePageReview(candidate)) throw new ConflictException('题目状态已改变，请刷新')
+      if (candidate.revision !== expectedRevision || batch.revision !== expectedBatchRevision) throw new ConflictException('内容已更新，请刷新')
+      const card = candidate.card as Record<string, unknown> | null
+      if (!card || typeof card.title !== 'string' || !card.title.trim()) throw new ConflictException('尚未识别出题目')
+      if (batch.targetNotebookId !== null && !await tx.studentWrongQuestionNotebook.findFirst({ where: { id: batch.targetNotebookId, userId }, select: { id: true } })) throw new NotFoundException('错题本不存在')
+      const activePages = await tx.photoStudyPage.findMany({ where: { batchId: candidate.batchId }, select: { id: true, width: true, height: true, agentState: true } })
+      const running = activePages.filter(page => (page.agentState as { status?: string } | null)?.status === 'running')
+      if (running.some(page => (page.agentState as { batchRevision?: number }).batchRevision !== expectedBatchRevision)) throw new ConflictException('识别状态已改变，请刷新')
+      const batchChanged = await tx.photoStudyBatch.updateMany({ where: { id: batch.id, userId, revision: expectedBatchRevision, status: 'draft' }, data: { revision: { increment: 1 } } })
+      if (batchChanged.count !== 1) throw new ConflictException('内容已更新，请刷新')
+      for (const page of running) await tx.photoStudyPage.update({ where: { id: page.id }, data: { agentState: { ...(page.agentState as Record<string, unknown>), batchRevision: expectedBatchRevision + 1 } as Prisma.InputJsonValue } })
+      await tx.photoSavedQuestion.create({ data: { candidateId, userId, notebookId: batch.targetNotebookId } })
+      const owner = wholePageSource(candidate)
+      const frame = activePages.find(page => page.id === owner?.pageId)
+      const frameRegions = photoPageAgentView(frame?.agentState)?.questionFrames?.find(item => item.candidateId === candidateId)?.regions
+      let displayRegions: Region[] | undefined
+      if (frameRegions?.length && frameRegions.every(region => region.pageId === owner?.pageId)) {
+        try { displayRegions = validateRegions(frameRegions, activePages) } catch { /* Keep the original page when a provisional frame is invalid. */ }
+      }
+      const savedSource = displayRegions ? { ...(candidate.source as Record<string, unknown>), displayRegions } as Prisma.InputJsonValue : undefined
+      const changed = await tx.photoStudyCandidate.updateMany({ where: { id: candidateId, revision: expectedRevision, wrongQuestionId: null }, data: { status: 'collected', revision: { increment: 1 }, ...(savedSource ? { source: savedSource } : {}) } })
+      if (changed.count !== 1) throw new ConflictException('内容已更新，请刷新')
+      return { candidateId, savedQuestionId: candidateId }
+    })
+  }
+
+  async editRecordedAnswer(userId: number, candidateId: string, answer: string, expectedRevision: number, expectedBatchRevision: number, requestId: string): Promise<BatchView> {
+    validId(candidateId); validRequestId(requestId)
+    if (typeof answer !== 'string' || answer.length > 8000 || !Number.isSafeInteger(expectedRevision) || expectedRevision < 1 || !Number.isSafeInteger(expectedBatchRevision) || expectedBatchRevision < 1) throw new BadRequestException('作答或版本无效')
+    return this.receipt(userId, `candidate:edit-answer:${candidateId}`, requestId, digest({ candidateId, answer, expectedRevision, expectedBatchRevision }), async tx => {
+      const initial = await tx.photoStudyCandidate.findFirst({ where: { id: candidateId, batch: { userId } }, select: { batchId: true } })
+      if (!initial) throw new NotFoundException('题目不存在')
+      await tx.$queryRaw`SELECT id FROM "photo_study_pages" WHERE batch_id = ${initial.batchId}::uuid ORDER BY id FOR UPDATE`
+      await tx.$queryRaw`SELECT id FROM "photo_study_candidates" WHERE id = ${candidateId}::uuid FOR UPDATE`
+      await tx.$queryRaw`SELECT id FROM "photo_study_batches" WHERE id = ${initial.batchId}::uuid FOR UPDATE`
+      const candidate = await tx.photoStudyCandidate.findFirst({ where: { id: candidateId, batch: { userId } }, include: { batch: { include: { pages: true } }, session: true } })
+      if (!candidate) throw new NotFoundException('题目不存在')
+      if (candidate.batch.contractVersion !== 3 || candidate.batch.status !== 'draft' || candidate.wrongQuestionId || candidate.session || candidate.status === 'superseded') throw new ConflictException('题目已有学习记录或状态已改变，请返回错题本查看')
+      if (candidate.revision !== expectedRevision || candidate.batch.revision !== expectedBatchRevision) throw new ConflictException('内容已更新，请刷新')
+      const review = wholePageReview(candidate), card = candidate.card as Record<string, unknown> | null
+      if (!review || !card || typeof card.type !== 'string' || !Array.isArray(card.options)) throw new ConflictException('题目内容不可用，请重新识别')
+      const normalized = answer.normalize('NFKC').trim().toUpperCase()
+      const reference = review.current.correctAnswer.normalize('NFKC').trim().toUpperCase()
+      const choiceCard = { type: card.type, options: card.options as Array<{ label: string }> }
+      const evidence = candidate.recognitionEvidence as Record<string, unknown> | null
+      let verdict: 'correct' | 'wrong' | 'pending' = 'pending'
+      if (evidence?.complete === true && validPhotoChoiceOptions(card.options) && ['single_choice', 'multiple_choice'].includes(card.type) && validPhotoChoiceAnswer(choiceCard, normalized) && validPhotoChoiceAnswer(choiceCard, reference)) {
+        const optionLabels = choiceCard.options.map(option => option.label.trim().toUpperCase())
+        const normalizeChoice = (value: string) => {
+          if (card.type !== 'multiple_choice') return value
+          const parts = value.split(/[,，、\s]+/).filter(Boolean).flatMap(part => optionLabels.every(label => /^[A-Z]$/.test(label)) && !optionLabels.includes(part) ? [...part] : [part])
+          return parts.sort().join('\u0000')
+        }
+        verdict = normalizeChoice(normalized) === normalizeChoice(reference) ? 'correct' : 'wrong'
+      }
+      const updated = await tx.photoStudyBatch.updateMany({ where: { id: candidate.batchId, userId, revision: expectedBatchRevision, status: 'draft' }, data: { revision: { increment: 1 } } })
+      if (updated.count !== 1) throw new ConflictException('内容已更新，请刷新')
+      for (const page of candidate.batch.pages) {
+        const state = page.agentState as Record<string, unknown> | null
+        if (state?.status === 'running') {
+          if (state.batchRevision !== expectedBatchRevision) throw new ConflictException('识别状态已改变，请刷新')
+          await tx.photoStudyPage.update({ where: { id: page.id }, data: { agentState: { ...state, batchRevision: expectedBatchRevision + 1 } as Prisma.InputJsonValue } })
+        }
+      }
+      const changed = await tx.photoStudyCandidate.updateMany({ where: { id: candidateId, revision: expectedRevision, wrongQuestionId: null }, data: {
+        card: { ...card, userAnswer: answer } as Prisma.InputJsonValue,
+        review: { ...review, current: { ...review.current, verdict } } as Prisma.InputJsonValue,
+        recognitionEvidence: { ...(evidence || { complete: false, missing: ['题面完整性未确认'] }), answerStatus: answer.trim() ? 'readable' : 'blank', source: 'user' } as Prisma.InputJsonValue, revision: { increment: 1 },
+      } })
+      if (changed.count !== 1) throw new ConflictException('内容已更新，请刷新')
+      return this.view(await this.owned(userId, candidate.batchId, tx))
+    })
+  }
+
+  async reselectPage(userId: number, pageId: string, expectedRevision: number, requestId: string): Promise<BatchView> {
+    validId(pageId); validRequestId(requestId)
+    if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1) throw new BadRequestException('版本号无效')
+    return this.receipt(userId, `page:reselect:${pageId}`, requestId, digest({ pageId, expectedRevision }), async tx => {
+      const initial = await tx.photoStudyPage.findFirst({ where: { id: pageId, batch: { userId } }, select: { batchId: true } })
+      if (!initial) throw new NotFoundException('图片不存在')
+      await tx.$queryRaw`SELECT id FROM "photo_study_pages" WHERE batch_id = ${initial.batchId}::uuid ORDER BY id FOR UPDATE`
+      await tx.$queryRaw`SELECT id FROM "photo_study_candidates" WHERE batch_id = ${initial.batchId}::uuid ORDER BY id FOR UPDATE`
+      await tx.$queryRaw`SELECT id FROM "photo_study_batches" WHERE id = ${initial.batchId}::uuid FOR UPDATE`
+      const batch = await tx.photoStudyBatch.findFirst({ where: { id: initial.batchId, userId }, include: { pages: true, candidates: { include: { savedQuestion: true, session: true } } } })
+      if (!batch || batch.contractVersion !== 3 || batch.mode !== 'collect' || batch.status !== 'draft') throw new ConflictException('本批次不能调整识别范围')
+      if (batch.revision !== expectedRevision) throw new ConflictException('内容已更新，请刷新')
+      const page = batch.pages.find(item => item.id === pageId)
+      if (!page) throw new NotFoundException('图片不存在')
+      if ((page.agentState as { status?: string } | null)?.status === 'running') throw new ConflictException('请先停止当前识别')
+      const retained = batch.candidates.filter(candidate => candidatePageIds(candidate).includes(pageId) && !candidate.savedQuestion && !candidate.wrongQuestionId && !candidate.session && !photoUserEdited(candidate) && candidate.status !== 'superseded')
+      if (retained.length) await tx.photoStudyCandidate.updateMany({ where: { id: { in: retained.map(item => item.id) } }, data: { status: 'superseded', revision: { increment: 1 } } })
+      const changed = await tx.photoStudyBatch.updateMany({ where: { id: batch.id, userId, revision: expectedRevision, status: 'draft' }, data: { revision: { increment: 1 } } })
+      if (changed.count !== 1) throw new ConflictException('内容已更新，请刷新')
+      for (const other of batch.pages) {
+        const state = other.agentState as Record<string, unknown> | null
+        if (other.id === pageId) await tx.photoStudyPage.update({ where: { id: other.id }, data: { agentState: Prisma.DbNull } })
+        else if (state?.status === 'running' && state.batchRevision === expectedRevision) await tx.photoStudyPage.update({ where: { id: other.id }, data: { agentState: { ...state, batchRevision: expectedRevision + 1 } as Prisma.InputJsonValue } })
+      }
+      return this.view(await this.owned(userId, batch.id, tx))
+    })
+  }
+
+  /** Saves an explicitly selected non-wrong question without creating an error occurrence. */
+  async saveFavorite(userId: number, candidateId: string, expectedRevision: number, expectedBatchRevision: number, requestId: string): Promise<PhotoSavedResult> {
+    validId(candidateId); validRequestId(requestId)
+    if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1 || !Number.isSafeInteger(expectedBatchRevision) || expectedBatchRevision < 1) throw new BadRequestException('版本号无效')
+    return this.receipt(userId, `candidate:favorite:${candidateId}`, requestId, digest({ candidateId, expectedRevision, expectedBatchRevision }), async tx => {
+      await tx.$queryRaw`SELECT id FROM "photo_study_candidates" WHERE id = ${candidateId}::uuid FOR UPDATE`
+      const candidate = await tx.photoStudyCandidate.findFirst({ where: { id: candidateId, batch: { userId } }, include: { batch: true, session: true, savedQuestion: true } })
+      if (!candidate) throw new NotFoundException('题目不存在')
+      if (candidate.savedQuestion) { if (candidate.savedQuestion.userId !== userId) throw new NotFoundException('题目不存在'); return { candidateId, savedQuestionId: candidateId } }
+      const review = wholePageReview(candidate)
+      if (!review || review.current.verdict === 'wrong' || candidate.batch.mode !== 'collect' || candidate.batch.status !== 'draft' || candidate.batch.acquisitionStatus !== 'ended' || !candidate.selected || candidate.wrongQuestionId || candidate.session || candidate.status === 'superseded') throw new ConflictException('请重新核对待收藏题目')
+      if (candidate.revision !== expectedRevision || candidate.batch.revision !== expectedBatchRevision) throw new ConflictException('内容已更新，请重新核对')
+      const card = candidate.card as unknown as EditableCard
+      const verification: QuestionVerification = { complete: true, structureConfirmed: true, missing: [], answerStatus: card?.userAnswer?.trim() ? 'readable' : 'blank', source: 'user' }
+      this.requireVerified(card, verification)
+      if (!card.userAnswer.trim() || !review.current.correctAnswer.trim() || !review.current.analysis.trim()) throw new ConflictException('请补充原作答、参考答案和解题说明')
+      if (!validPhotoChoiceAnswer(card, review.current.correctAnswer)) throw new ConflictException(PHOTO_CHOICE_ANSWER_ERROR)
+      if (candidate.batch.targetNotebookId !== null && !await tx.studentWrongQuestionNotebook.findFirst({ where: { id: candidate.batch.targetNotebookId, userId }, select: { id: true } })) throw new NotFoundException('错题本不存在')
+      // Match wrong-question collection: candidate, batch, then the shared identity lock.
+      const batchChanged = await tx.photoStudyBatch.updateMany({ where: { id: candidate.batchId, userId, revision: expectedBatchRevision, status: 'draft' }, data: { revision: { increment: 1 } } })
+      if (batchChanged.count !== 1) throw new ConflictException('内容已更新，请重新核对')
+      if (await this.collectionOwner.findDuplicate({ userId, card: candidate.card }, tx)) throw new ConflictException('已有相同题目，请保留原记录并排除此候选')
+      await tx.photoSavedQuestion.create({ data: { candidateId, userId, notebookId: candidate.batch.targetNotebookId } })
+      const changed = await tx.photoStudyCandidate.updateMany({ where: { id: candidateId, revision: expectedRevision, wrongQuestionId: null }, data: { status: 'collected', card: { ...(candidate.card as Record<string, unknown>), originalVerdict: review.current.verdict } as Prisma.InputJsonValue, review: { ...review, decision: 'collect' }, verification: verification as unknown as Prisma.InputJsonValue, recognitionEvidence: verification as unknown as Prisma.InputJsonValue, revision: { increment: 1 } } })
+      if (changed.count !== 1) throw new ConflictException('内容已更新，请重新核对')
+      return { candidateId, savedQuestionId: candidateId }
+    })
+  }
+
+  async listFavorites(userId: number): Promise<PhotoSavedQuestion[]> {
+    const rows = await this.prisma.photoSavedQuestion.findMany({ where: { userId, candidate: { batch: { userId }, status: 'collected' } }, include: { candidate: { include: { batch: { select: { id: true, revision: true } }, session: { select: { id: true } } } } }, orderBy: { createdAt: 'desc' } })
+    return rows.map(row => ({ id: row.candidateId, notebookId: row.notebookId, createdAt: row.createdAt.toISOString(), batchId: row.candidate.batchId, batchRevision: row.candidate.batch.revision, revision: row.candidate.revision, sessionId: row.candidate.session?.id ?? null, card: this.editableCard(row.candidate.card)!, assessment: wholePageReview(row.candidate)!.current }))
   }
 
   private view(row: any): BatchView {
@@ -193,8 +356,21 @@ export class PhotoStudyService {
       }).map((candidate: any) => {
         const reference = row.references?.get(candidate.id)
         const answer = reference?.status === 'ready' ? reference.reference?.correctAnswer : (candidate.card as any)?.correctAnswer
+        const source = wholePageSource(candidate)
+        const questionNumber = (value: string) => value.normalize('NFKC').replace(/\s+/g, '').toUpperCase()
+        const possibleDuplicate = row.contractVersion >= 3 && !candidate.savedQuestion && !!source && row.candidates.some((other: any) => {
+          if (other.id === candidate.id || !other.savedQuestion) return false
+          const prior = wholePageSource(other)
+          return !!prior && prior.pageId === source.pageId && questionNumber(prior.questionNo) === questionNumber(source.questionNo)
+        })
+        let displayRegions: Region[] | undefined
+        const storedRegions = (candidate.source as { displayRegions?: Region[] } | null)?.displayRegions
+        if (candidate.savedQuestion && source && Array.isArray(storedRegions) && storedRegions.every(region => region?.pageId === source.pageId)) {
+          try { displayRegions = validateRegions(storedRegions, row.pages) } catch { /* Original page remains available. */ }
+        }
         return {
-          source: wholePageSource(candidate), review: wholePageReview(candidate), sessionId: candidate.session?.id ?? null, lineage: candidate.lineage as any ?? null, verification: candidate.verification as QuestionVerification | null ?? null, rawCard: this.editableCard(candidate.rawCard), ...(row.contractVersion >= 2 && answer ? { referenceAnswer: { value: answer, source: 'model_reference' as const } } : {}), ...(reference ? { referenceStatus: reference.status } : {}), recognitionEvidence: candidate.recognitionEvidence as any ?? null, id: candidate.id, revision: candidate.revision, regions: candidate.regions as Region[], selected: candidate.selected,
+          ...(displayRegions ? { displayRegions } : {}),
+          source, ...(possibleDuplicate ? { possibleDuplicate: true } : {}), review: wholePageReview(candidate), sessionId: candidate.session?.id ?? null, savedQuestionId: candidate.savedQuestion?.candidateId ?? null, lineage: candidate.lineage as any ?? null, verification: candidate.verification as QuestionVerification | null ?? null, rawCard: this.editableCard(candidate.rawCard), ...(row.contractVersion >= 2 && answer ? { referenceAnswer: { value: answer, source: 'model_reference' as const } } : {}), ...(reference ? { referenceStatus: reference.status } : {}), recognitionEvidence: candidate.recognitionEvidence as any ?? null, id: candidate.id, revision: candidate.revision, regions: candidate.regions as Region[], selected: candidate.selected,
           status: candidate.status, card: this.editableCard(candidate.card), wrongQuestionId: candidate.wrongQuestionId, error: candidate.error || reference?.error || null,
         }
       }),
@@ -242,16 +418,16 @@ export class PhotoStudyService {
     }
   }
 
-  async createBatch(userId: number, mode: PhotoMode | undefined, requestId: string, targetNotebookId: number | null = null, collectionStyle: CollectionStyle = 'batch'): Promise<BatchView> {
+  async createBatch(userId: number, mode: PhotoMode | undefined, requestId: string, targetNotebookId: number | null = null, collectionStyle: CollectionStyle = 'batch', incremental = false): Promise<BatchView> {
     mode = mode ?? (targetNotebookId === null ? 'teacher' : 'collect')
     if (!modes.has(mode)) throw new BadRequestException('拍题模式无效')
-    if (!['batch', 'manual_single'].includes(collectionStyle) || (collectionStyle === 'manual_single' && mode !== 'collect')) throw new BadRequestException('收录方式无效')
+    if (typeof incremental !== 'boolean' || (incremental && (mode !== 'collect' || collectionStyle !== 'batch')) || !['batch', 'manual_single'].includes(collectionStyle) || (collectionStyle === 'manual_single' && mode !== 'collect')) throw new BadRequestException('收录方式无效')
     if (targetNotebookId !== null) {
       if (!Number.isSafeInteger(targetNotebookId) || targetNotebookId < 1) throw new BadRequestException('错题本编号无效')
       await this.notebooks.requireOwned(userId, targetNotebookId)
     }
-    return this.receipt(userId, 'batch:create', requestId, digest({ mode, targetNotebookId, ...(collectionStyle === 'manual_single' ? { collectionStyle } : {}) }), async tx => {
-      const row = await tx.photoStudyBatch.create({ data: { userId, mode, targetNotebookId, collectionStyle, contractVersion: collectionStyle === 'manual_single' ? 1 : 2, acquisitionStatus: collectionStyle === 'manual_single' ? 'ended' : 'collecting' }, include: batchInclude })
+    return this.receipt(userId, 'batch:create', requestId, digest({ mode, targetNotebookId, ...(collectionStyle === 'manual_single' ? { collectionStyle } : {}), ...(incremental ? { incremental } : {}) }), async tx => {
+      const row = await tx.photoStudyBatch.create({ data: { userId, mode, targetNotebookId, collectionStyle, contractVersion: collectionStyle === 'manual_single' ? 1 : incremental ? 3 : 2, acquisitionStatus: collectionStyle === 'manual_single' ? 'ended' : 'collecting' }, include: batchInclude })
       return this.view(row)
     })
   }
@@ -406,27 +582,27 @@ export class PhotoStudyService {
       const image = sharp(source.data, { limitInputPixels: MAX_SOURCE_IMAGE_PIXELS, failOn: 'warning' }).rotate()
       const metadata = await image.metadata()
       if (!metadata.width || !metadata.height || metadata.width < 1 || metadata.height < 1 || metadata.width > 20000 || metadata.height > 20000 || (metadata.pages || 1) !== 1) throw new Error('invalid dimensions')
-      normalized = await image.toBuffer()
+      normalized = await timePhotoPhase('image_normalize', () => image.toBuffer())
       const dimensions = await sharp(normalized).metadata()
       width = dimensions.width!; height = dimensions.height!
     } catch { throw new BadRequestException('图片无法解码或尺寸无效') }
     const sha256 = createHash('sha256').update(normalized).digest('hex')
-    return this.receipt(userId, `page:save:${validId(batchId)}`, requestId, digest({ batchId, sha256 }), async tx => {
+    return timePhotoPhase('upload_database', () => this.receipt(userId, `page:save:${validId(batchId)}`, requestId, digest({ batchId, sha256 }), async tx => {
       // Match learning/edit/structure order before clearing existing verifications.
       await tx.$queryRaw`SELECT id FROM photo_study_candidates WHERE batch_id = ${batchId}::uuid ORDER BY id FOR UPDATE`
       const batch = await this.owned(userId, batchId, tx)
       if (batch.status !== 'draft') throw new ConflictException('批次已结束')
       const duplicate = await tx.photoStudyPage.findFirst({ where: { batchId, sha256 }, select: { id: true } })
-      if (duplicate) return this.view(batch)
+      if (duplicate) return { ...await this.view(await this.owned(userId, batchId, tx)), uploadedPageId: duplicate.id }
       if (batch.pages.length >= 3) throw new BadRequestException('每批最多3张图片')
       const total = await tx.$queryRaw<Array<{ bytes: bigint }>>`SELECT COALESCE(SUM(octet_length(data)), 0)::bigint AS bytes FROM photo_study_pages WHERE batch_id = ${batchId}::uuid`
       if (Number(total[0].bytes) + normalized.length > 30 * 1024 * 1024) throw new BadRequestException('整批图片不能超过30MiB')
       const changed = await tx.photoStudyBatch.updateMany({ where: { id: batchId, userId, revision: batch.revision, status: 'draft' }, data: { acquisitionStatus: batch.contractVersion >= 2 ? 'collecting' : 'ended', decisionRevision: { increment: 1 }, revision: { increment: 1 } } })
       if (changed.count !== 1) throw new ConflictException('内容已更新，请重新加载')
       if (batch.contractVersion >= 2) await tx.photoStudyCandidate.updateMany({ where: { batchId, session: { is: null }, wrongQuestionId: null }, data: { verification: Prisma.DbNull } })
-      await tx.photoStudyPage.create({ data: { batchId, uploadKey: requestId, sha256, mimeType: source.mimeType, data: normalized, width, height, order: batch.pages.length } })
-      return this.view(await this.owned(userId, batchId, tx))
-    })
+      const page = await tx.photoStudyPage.create({ data: { batchId, uploadKey: requestId, sha256, mimeType: source.mimeType, data: normalized, width, height, order: batch.pages.length } })
+      return { ...await this.view(await this.owned(userId, batchId, tx)), uploadedPageId: page.id }
+    }))
   }
 
   async readPageImage(userId: number, id: string): Promise<{ mimeType: string; data: Buffer }> {
@@ -500,20 +676,30 @@ export class PhotoStudyService {
     })
   }
 
-  async complete(userId: number, id: string, expectedRevision: number, requestId: string): Promise<BatchView> {
+  async complete(userId: number, id: string, expectedRevision: number, requestId: string, finishUnselected = false, discardRemaining = false): Promise<BatchView> {
     if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1) throw new BadRequestException('版本号无效')
-    return this.receipt(userId, `batch:complete:${validId(id)}`, requestId, digest({ expectedRevision }), async tx => {
+    if (typeof discardRemaining !== 'boolean') throw new BadRequestException('结束方式无效')
+    return this.receipt(userId, `batch:complete:${validId(id)}`, requestId, digest({ expectedRevision, ...(finishUnselected ? { finishUnselected } : {}), ...(discardRemaining ? { discardRemaining } : {}) }), async tx => {
       await this.owned(userId, id, tx)
       // Collection takes candidate locks before updating the batch; keep the same order.
       await tx.$queryRaw`SELECT id FROM "photo_study_candidates" WHERE batch_id = ${id}::uuid ORDER BY id FOR UPDATE`
       const batch = await this.owned(userId, id, tx)
-      const wholePageBatch = batch.collectionStyle === 'batch' && batch.candidates.some(candidate => wholePageSource(candidate))
+      if (discardRemaining && (!finishUnselected || batch.collectionStyle !== 'batch')) throw new ConflictException('此批次不能结束剩余题目')
+      const wholePageBatch = batch.collectionStyle === 'batch' && (discardRemaining || batch.candidates.some(candidate => wholePageSource(candidate)))
       if (batch.mode !== 'collect' || batch.collectionStyle !== 'manual_single' && !wholePageBatch) throw new ConflictException('此批次不能手动完成')
       if (batch.status !== 'draft') throw new ConflictException('批次已结束')
       if (batch.revision !== expectedRevision) throw new ConflictException('内容已更新，请重新加载')
       if (wholePageBatch) {
         const processed = new Set(batch.candidates.flatMap(candidatePageIds))
-        if (batch.acquisitionStatus !== 'ended' || batch.candidates.some(candidate => !wholePageResolved(candidate)) || batch.pages.some(page => !processed.has(page.id) || photoPageAgentView(page.agentState)?.status === 'running')) throw new ConflictException('请先逐题核对并处理所有页面')
+        const blockedRemaining = discardRemaining ? batch.candidates.some(candidate => candidate.status === 'recognizing')
+          : batch.candidates.some(candidate => finishUnselected ? candidate.selected && candidate.status !== 'collected' : !wholePageResolved(candidate)) || batch.pages.some(page => !processed.has(page.id))
+        if (batch.acquisitionStatus !== 'ended' || batch.pages.some(page => photoPageAgentView(page.agentState)?.status === 'running') || blockedRemaining) throw new ConflictException('请先逐题核对并处理所有页面')
+        const remaining = batch.candidates.filter(candidate => candidate.status !== 'collected' && (!discardRemaining || candidate.wrongQuestionId === null && !candidate.savedQuestion))
+        if (discardRemaining) await this.references?.cancel(tx, remaining.map(candidate => candidate.id))
+        if (finishUnselected) for (const candidate of remaining) {
+          const review = wholePageReview(candidate)
+          if (discardRemaining || !candidate.selected) await tx.photoStudyCandidate.update({ where: { id: candidate.id }, data: { ...(review ? { review: { ...review, decision: 'excluded' } } : { status: 'excluded' }), ...(discardRemaining ? { selected: false } : {}), revision: { increment: 1 } } })
+        }
       } else {
         if (!batch.candidates.some(candidate => candidate.status === 'collected')) throw new ConflictException('请先收录至少一道题')
         if (batch.candidates.some(candidate => candidate.status === 'recognizing' || (candidate.selected && candidate.status !== 'collected'))) throw new ConflictException('请先处理当前题目')

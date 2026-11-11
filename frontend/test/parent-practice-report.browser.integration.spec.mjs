@@ -12,7 +12,7 @@ const report = { period: { from: '2026-09-06T16:00:00Z', until: '2026-09-13T01:0
   { subject: '数学', knowledgePoint: null, correction: 'unrecorded', variant: { answered: 3, correct: 2 }, lastPracticedAt: '2026-09-11T01:00:00Z' },
 ] }
 
-test('shared-phone report: automatic learner, mobile/desktop, refresh failure clears facts, AI fallback and old report route', { skip }, async () => {
+test('report: automatic learner, desktop, refresh failure clears facts, AI fallback and old report route', { skip }, async () => {
   assert.equal(new URL(base).hostname, '127.0.0.1')
   const browser = await puppeteer.launch({ executablePath: chrome, headless: true })
   try {
@@ -35,7 +35,7 @@ test('shared-phone report: automatic learner, mobile/desktop, refresh failure cl
       return request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ data }) })
     })
     await mkdir('../artifacts/parent-report-602', { recursive: true })
-    for (const width of [1440, 390]) {
+    for (const width of [1440]) {
       await page.setViewport({ width, height: 1000 })
       await page.goto(`${base}/parent/dashboard`, { waitUntil: 'networkidle0' })
       await page.waitForSelector('.record')

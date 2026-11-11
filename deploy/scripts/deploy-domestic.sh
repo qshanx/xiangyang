@@ -3,6 +3,9 @@
 set -Eeuo pipefail
 
 DEPLOY_SHA="${1:?deploy SHA is required}"
+phase_started=$SECONDS
+phase_mark() { printf '发布耗时 服务器/%s: %ss\n' "$1" "$((SECONDS - phase_started))"; phase_started=$SECONDS; }
+
 PROJECT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 # shellcheck disable=SC1091
 source "$PROJECT_DIR/deploy/targets/domestic-production.env"
@@ -150,7 +153,6 @@ rollback() {
     exit "$exit_code"
   fi
   OCR_RELEASE_ENTRY=domestic node "$release_dir/deploy/scripts/deploy-ocr.cjs" rollback "$release_dir" "$backup_dir" || echo "OCR rollback requires operator attention" >&2
-  PI_REPORT_RELEASE_ENTRY=domestic bash "$PROJECT_DIR/deploy/scripts/deploy-pi-report.sh" rollback "$release_dir" "$backup_dir" || echo "Pi rollback requires operator attention" >&2
   if (( backend_env_mutated == 1 )); then
     restore_path "$backup_dir/backend.env" "$backend_dir/.env"
   fi
@@ -197,6 +199,7 @@ if [[ -n "${XIANGYANG_RELEASE_ARTIFACT_FILE:-}" ]]; then
     node "$PROJECT_DIR/scripts/release-artifact.mjs" extract "$XIANGYANG_RELEASE_ARTIFACT_FILE" "$DEPLOY_SHA" domestic "$release_dir"
 fi
 bash "$PROJECT_DIR/deploy/scripts/ensure-pdf-runtime.sh"
+phase_mark "归档及产物校验"
 
 mkdir -p "$backend_dir" "$frontend_dir"
 mkdir -p "$public_frontend_dir"
@@ -215,6 +218,21 @@ fi
 # The domestic business service sees only the Gateway's local address and its
 # access secret. DashScope credentials stay in the Gateway-owned restricted
 # file, so neither PM2 nor the business release needs provider credentials.
+domestic_gateway_env=/data/xiangyang-ai-gateway/shared/.env
+app_swap_only=0
+if [[ -n "${XIANGYANG_RELEASE_ARTIFACT_FILE:-}" ]]; then
+  same_tree() {
+    [[ -e "$1" && -e "$2" ]] || return 1
+    diff -qr "$1" "$2" >/dev/null
+  }
+  if same_tree "$release_dir/backend/package-lock.json" "$backend_dir/package-lock.json"     && same_tree "$release_dir/backend/prisma/schema.prisma" "$backend_dir/prisma/schema.prisma"     && same_tree "$release_dir/backend/prisma/migrations" "$backend_dir/prisma/migrations"; then
+    app_swap_only=1
+  fi
+fi
+if (( app_swap_only == 1 )); then
+  echo "依赖锁和数据库迁移未变化，只替换应用产物。"
+  ln -sfn "$backend_dir/.env" "$release_dir/backend/.env"
+else
 domestic_gateway_env=/data/xiangyang-ai-gateway/shared/.env
 backup_path "$backend_dir/.env" "$backup_dir/backend.env"
 backup_path "$domestic_gateway_env" "$backup_dir/domestic-gateway.env"
@@ -237,10 +255,21 @@ ln -sfn "$backend_dir/.env" "$release_dir/backend/.env"
 # New OCR capability is proven before the backend reads its endpoint on restart.
 # The previous OCR stays live; rollback restores its URL and removes only our candidate.
 OCR_RELEASE_ENTRY=domestic node "$release_dir/deploy/scripts/deploy-ocr.cjs" start "$release_dir" "$backup_dir"
+fi
+phase_mark "网关和 OCR 准备"
 
 (
   cd "$release_dir/backend"
-  npm ci
+  deps_cache="$PROJECT_DIR/.runtime/release-deps-cache"
+  if node "$PROJECT_DIR/deploy/scripts/release-deps-cache.cjs" restore "$deps_cache"; then
+    echo "复用服务器锁定依赖缓存"
+  else
+    echo "服务器依赖缓存未命中，执行 npm ci"
+    npm ci --prefer-offline --no-audit --no-fund
+    if ! node "$PROJECT_DIR/deploy/scripts/release-deps-cache.cjs" save "$deps_cache"; then
+      echo "服务器依赖缓存写入失败；本次使用已安装依赖继续。" >&2
+    fi
+  fi
   node "$PROJECT_DIR/deploy/scripts/ensure-document-version-cursor-secret.cjs" \
     "$backend_dir/.env" \
     "$backup_dir/backend.env.before-document-version-cursor-secret"
@@ -275,16 +304,31 @@ if [[ -z "${XIANGYANG_RELEASE_ARTIFACT_FILE:-}" ]]; then
       node "$PROJECT_DIR/scripts/local-ci-build.mjs" frontend "$PROJECT_DIR/.runtime/release-build-cache" --install
   )
 fi
+phase_mark "依赖安装及客户端生成"
 
-backup_path "$backend_dir/dist" "$backup_dir/backend-dist"
-backup_path "$backend_dir/node_modules" "$backup_dir/backend-node_modules"
-backup_path "$backend_dir/prisma" "$backup_dir/backend-prisma"
+# Same-filesystem renames preserve independent old app trees without copying them.
+# Across filesystems retain the original copy-based rollback path.
+defer_app_backups=1
+stat_device() { stat -c '%d' "$1" 2>/dev/null || stat -f '%d' "$1"; }
+backup_device=$(stat_device "$backup_dir")
+for app_tree in "$backend_dir/dist" "$backend_dir/node_modules" "$backend_dir/prisma" "$frontend_dir/dist" "$public_frontend_dir/dist"; do
+  if [[ -e "$app_tree" ]] && { [[ -L "$app_tree" ]] || [[ "$(stat_device "$app_tree")" != "$backup_device" ]]; }; then
+    defer_app_backups=0
+    break
+  fi
+done
+if (( defer_app_backups == 0 )); then
+  backup_path "$backend_dir/dist" "$backup_dir/backend-dist"
+  backup_path "$backend_dir/node_modules" "$backup_dir/backend-node_modules"
+  backup_path "$backend_dir/prisma" "$backup_dir/backend-prisma"
+  backup_path "$frontend_dir/dist" "$backup_dir/frontend-dist"
+  if [[ "$public_frontend_dir" != "$frontend_dir" ]]; then
+    backup_path "$public_frontend_dir/dist" "$backup_dir/public-frontend-dist"
+  fi
+fi
 backup_path "$backend_dir/package.json" "$backup_dir/backend-package.json"
 backup_path "$backend_dir/package-lock.json" "$backup_dir/backend-package-lock.json"
-backup_path "$frontend_dir/dist" "$backup_dir/frontend-dist"
-if [[ "$public_frontend_dir" != "$frontend_dir" ]]; then
-  backup_path "$public_frontend_dir/dist" "$backup_dir/public-frontend-dist"
-fi
+phase_mark "应用文件备份"
 
 (
   cd "$release_dir/backend"
@@ -310,13 +354,18 @@ fi
     && docker container inspect xiangyang-postgres-recovery-20260901 >/dev/null 2>&1; then
     export PG_BACKUP_DOCKER_CONTAINER=xiangyang-postgres-recovery-20260901
   fi
-  npx ts-node scripts/backup-postgres.ts \
-    --output="$backup_dir/database.dump"
+  # Database backups are managed on a separate schedule, not on each release.
+  # Special one-off operations below still refuse to run without their required backup.
+  phase_mark "数据库准备（定时备份独立管理）"
+  if (( app_swap_only == 1 )); then
+    echo "跳过本次数据库迁移、种子和配套入库。"
+  else
   node -r dotenv/config "$PROJECT_DIR/deploy/scripts/recover-vocabulary-version-migration.cjs"
   node "$PROJECT_DIR/deploy/scripts/apply-rag-cutover.cjs" \
     "$release_dir/backend" "$backup_dir/database.dump" \
     "$rag_maintenance_marker" "$BACKEND_PM2_NAME"
   npx prisma migrate deploy
+  fi
   cleanup_marker=/data/xiangyang-release-test-accounts-20260920.done
   if [[ ! -f "$cleanup_marker" ]]; then
     node -r dotenv/config scripts/cleanup-release-test-accounts.cjs \
@@ -797,13 +846,19 @@ if [[ -f "$markdown_corpus_marker" && ! -f "$markdown_corpus_course_marker" ]]; 
   echo "✅ Markdown 教材学生课程卡发布完成，验收报告: $markdown_corpus_course_report"
 fi
 
+if (( app_swap_only == 0 )); then
 (
   cd "$release_dir/backend"
-  npm prune --omit=dev
+  npm prune --omit=dev --no-audit --no-fund
 )
+fi
 
-PI_REPORT_RELEASE_ENTRY=domestic bash "$PROJECT_DIR/deploy/scripts/deploy-pi-report.sh" start "$release_dir" "$backup_dir"
+phase_mark "数据库处理和配套服务"
 
+if (( app_swap_only == 1 )); then
+  echo "跳过切换前重复启动，直接替换产物后做正式健康检查。"
+else
+smoke_started=$SECONDS
 smoke_port="${RELEASE_SMOKE_PORT:-3002}"
 smoke_log="$release_dir/backend-startup-smoke.log"
 if ss -ltn "sport = :$smoke_port" | grep -q LISTEN; then
@@ -826,17 +881,39 @@ fi
   exit 1
 )
 
+printf '发布耗时 服务器/切换前启动验收: %ss\n' "$((SECONDS - smoke_started))"
+fi
+staging_started=$SECONDS
 rm -rf "$backend_dir/dist.next" "$backend_dir/node_modules.next" "$backend_dir/prisma.next"
 cp -a "$release_dir/backend/dist" "$backend_dir/dist.next"
-cp -a "$release_dir/backend/node_modules" "$backend_dir/node_modules.next"
+# The smoke process has exited; the staged release dependencies are no longer
+# used by the release checkout. Rename on the same filesystem, copy otherwise.
+if [[ "$(stat -c %d "$release_dir/backend")" == "$(stat -c %d "$backend_dir")" ]]; then
+  mv "$release_dir/backend/node_modules" "$backend_dir/node_modules.next"
+else
+  cp -a "$release_dir/backend/node_modules" "$backend_dir/node_modules.next"
+fi
 cp -a "$release_dir/backend/prisma" "$backend_dir/prisma.next"
 stage_frontend_dist "$frontend_dir/dist" "$frontend_dir/dist.next"
 if [[ "$public_frontend_dir" != "$frontend_dir" ]]; then
   stage_frontend_dist "$public_frontend_dir/dist" "$public_frontend_dir/dist.next"
 fi
 
+printf '发布耗时 服务器/切换文件准备: %ss\n' "$((SECONDS - staging_started))"
+swap_started=$SECONDS
 switched=1
-rm -rf "$backend_dir/dist" "$backend_dir/node_modules" "$backend_dir/prisma" "$frontend_dir/dist"
+if (( defer_app_backups == 1 )); then
+  move_previous_app() { [[ ! -e "$1" ]] || mv -- "$1" "$2"; }
+  move_previous_app "$backend_dir/dist" "$backup_dir/backend-dist"
+  move_previous_app "$backend_dir/node_modules" "$backup_dir/backend-node_modules"
+  move_previous_app "$backend_dir/prisma" "$backup_dir/backend-prisma"
+  move_previous_app "$frontend_dir/dist" "$backup_dir/frontend-dist"
+  if [[ "$public_frontend_dir" != "$frontend_dir" ]]; then
+    move_previous_app "$public_frontend_dir/dist" "$backup_dir/public-frontend-dist"
+  fi
+else
+  rm -rf "$backend_dir/dist" "$backend_dir/node_modules" "$backend_dir/prisma" "$frontend_dir/dist"
+fi
 mv "$backend_dir/dist.next" "$backend_dir/dist"
 mv "$backend_dir/node_modules.next" "$backend_dir/node_modules"
 mv "$backend_dir/prisma.next" "$backend_dir/prisma"
@@ -853,6 +930,9 @@ node "$PROJECT_DIR/deploy/scripts/assert-pm2-learning-round-flag.cjs" \
   "$BACKEND_PM2_NAME" \
   "$AI_LEARNING_ROUND_ENABLED"
 pm2 save
+printf '发布耗时 服务器/应用切换与重启: %ss\n' "$((SECONDS - swap_started))"
+phase_mark "启动验收和应用切换"
+health_started=$SECONDS
 health_ok=0
 for attempt in {1..15}; do
   if curl --fail --silent --show-error \
@@ -868,6 +948,7 @@ if [[ "$health_ok" -ne 1 ]]; then
   false
 fi
 
+printf '发布耗时 服务器/正式服务健康检查: %ss\n' "$((SECONDS - health_started))"
 # Health only proves that the API process is alive. Verify the public SPA and
 # its versioned entry asset as well, otherwise a partially switched frontend
 # would make the browser receive index.html for /assets/*.js.
@@ -905,8 +986,19 @@ fi
 
 rm -f "$rag_maintenance_marker"
 trap - ERR EXIT
+# Retire the former Pi containers only after the new application is healthy.
+# Keep its volumes and files intact so historical data is not deleted.
+pi_runtime=/data/xiangyang-pi-report
+if [[ -s "$pi_runtime/image-id" && -f "$pi_runtime/compose.yml" ]]; then
+  if ! PI_REPORT_PROJECT=xiangyang-pi-production PI_REPORT_VOLUME_PREFIX=xiangyang_pi_production \
+    PI_REPORT_DEPLOYMENT=pi-report-production PI_REPORT_IMAGE="$(cat "$pi_runtime/image-id")" \
+    docker compose -f "$pi_runtime/compose.yml" stop service launcher; then
+    echo "应用已发布，但旧 Pi 容器停止失败，需要人工处理。" >&2
+  fi
+fi
 if ! release_retention_prune "$RELEASE_PATH" "$BACKUP_PATH"; then
   echo "发布已成功，但历史发布目录清理失败；请在下次发布前检查磁盘。" >&2
 fi
 echo "✅ 国内业务服务发布成功: $DEPLOY_SHA"
-echo "备份与数据库恢复点: $backup_dir"
+phase_mark "最终验收"
+echo "应用回滚文件与发布记录: $backup_dir"

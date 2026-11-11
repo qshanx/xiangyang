@@ -97,6 +97,7 @@ model User {
   photoStudyBatches PhotoStudyBatch[]
   photoStudySessions PhotoStudySession[]
   photoStudyReceipts PhotoStudyReceipt[]
+  photoSavedQuestions PhotoSavedQuestion[]
   productAnalyticsEvents ProductAnalyticsEvent[]
   readAloudAudio ReadAloudAudio[]
   testCenterPapers TestCenterPaper[] @relation("TestCenterPaperTeacher")
@@ -4761,6 +4762,7 @@ model LearnerInsightProcessedEvent {
 /// 错题本（四级权限隔离）
 model StudentWrongQuestionNotebook {
   photoStudyBatches PhotoStudyBatch[]
+  photoSavedQuestions PhotoSavedQuestion[]
   id        Int      @id @default(autoincrement())
   userId    Int      @map("user_id")
   name      String   @db.VarChar(24)
@@ -5403,6 +5405,7 @@ model PhotoStudyPage {
 }
 
 model PhotoStudyCandidate {
+  savedQuestion PhotoSavedQuestion?
   id String @id @default(uuid()) @db.Uuid
   batchId String @map("batch_id") @db.Uuid
   revision Int @default(1)
@@ -5425,6 +5428,20 @@ model PhotoStudyCandidate {
   session PhotoStudySession?
   @@index([batchId])
   @@map("photo_study_candidates")
+  @@schema("public")
+}
+
+/// Explicitly saved non-wrong question; never represents a correction or error occurrence.
+model PhotoSavedQuestion {
+  candidateId String @id @map("candidate_id") @db.Uuid
+  userId Int @map("user_id")
+  notebookId Int? @map("notebook_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  candidate PhotoStudyCandidate @relation(fields: [candidateId], references: [id], onDelete: Restrict)
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  notebook StudentWrongQuestionNotebook? @relation(fields: [userId, notebookId], references: [userId, id], onDelete: Restrict)
+  @@index([userId, notebookId])
+  @@map("photo_saved_questions")
   @@schema("public")
 }
 
@@ -5633,6 +5650,8 @@ model ProductAnalyticsCollection {
 model ProductAnalyticsEvent {
   usageId String? @map("usage_id") @db.VarChar(100)
   activeSeconds Int @default(0) @map("active_seconds") @db.SmallInt
+  /// Client-measured experience payload for ai_answer / render_timing; operational numbers only, never learner content.
+  details Json?
   userId Int @map("user_id")
   eventId String @map("event_id") @db.VarChar(100)
   module String @db.VarChar(20)

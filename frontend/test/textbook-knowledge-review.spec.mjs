@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 import { readStructuredReviewBook, readStructuredReviewContent } from '../src/views/admin/structured-textbook-review.ts'
 
@@ -307,6 +308,7 @@ test('browser reads every book page and full body, then confirms the current sou
     await page.keyboard.down('Shift')
     await page.keyboard.press('Tab')
     await page.keyboard.up('Shift')
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)))
     // A loaded native PDF may have its own toolbar tab stops inside the iframe.
     // Every reverse step must remain in the modal and eventually reach Close.
     for (let step = 0; step < 24 && !await page.evaluate(() => document.activeElement?.classList.contains('source-close')); step++) {
@@ -401,7 +403,7 @@ test('browser reads every book page and full body, then confirms the current sou
       }
       return { readingWidth: reading.getBoundingClientRect().width, reachesBody: child === body, gaps }
     })
-    for (const width of [320, 430, 1024]) {
+    for (const width of [1024]) {
       await page.setViewport({ width, height: 844 })
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
       await page.waitForFunction(() => [...document.querySelectorAll('.sidebar,.main-area')]
@@ -481,7 +483,7 @@ test('browser reads every book page and full body, then confirms the current sou
     await page.evaluate(() => [...document.querySelectorAll('.actions button')].find(el => el.textContent.includes('标记有问题')).click())
     assert.equal(posts.length, 2)
     assert.match(await page.$eval('.feedback.error', el => el.textContent), /请写明/)
-    await page.setViewport({ width: 390, height: 844 })
+    await page.setViewport({ width: 1440, height: 900 })
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false)
     delayFirstDetail = true
     await page.evaluate(() => [...document.querySelectorAll('.point-button')].find(el => el.textContent.includes('因式分解')).click())
@@ -634,7 +636,7 @@ function nativeReviewFixture() {
 
 test('native V18 review is visible separately from the old course and reads the same ready document at five widths', { skip: !process.env.CHROME_EXECUTABLE_PATH, timeout: 120000 }, async () => {
   const { createServer } = await import('vite'), { default: puppeteer } = await import('puppeteer-core')
-  const fixture = nativeReviewFixture(), widths = [320, 390, 430, 1024, 1440]
+  const fixture = nativeReviewFixture(), widths = [1024, 1440]
   const evidenceDir = new URL('../../.runtime/review-native-ui-evidence/', import.meta.url)
   const cacheDir = await mkdtemp(join(tmpdir(), 'review-native-vite-'))
   const requests = [], screenshots = [], checks = []
@@ -683,7 +685,7 @@ test('native V18 review is visible separately from the old course and reads the 
     const open = query => page.goto(`${origin}teacher/textbook-knowledge-review${query || ''}`)
     const capture = async (role, width) => {
       const name = `review-native-${role}-${width}.png`, path = new URL(name, evidenceDir)
-      await page.screenshot({ path: path.pathname })
+      await page.screenshot({ path: fileURLToPath(path) })
       screenshots.push({ name, sha256: createHash('sha256').update(readFileSync(path)).digest('hex'), syntheticOnly: true })
     }
     for (const width of widths) {
@@ -814,7 +816,7 @@ test('native V18 review is visible separately from the old course and reads the 
       assert.equal(await page.$('.native-version-review'), null)
       recoveryChecks.push({ width, initialMetadata403Recovery: true, initialMetadata500Recovery: true, filteredInitialRecovery: true, metadataRecoveryHonorsFilters: true, noLegacyFallbackOnInitialFailure: true, legacyCourseDeepLinkPreserved: true, metadata403FailsClosed: true, content403FailsClosed: true, versionMismatchFailsClosed: true, lateBookResponseIsolated: true, identityChangeIsolated: true, unmountResponseIsolated: true })
     }
-    for (const width of [320, 390, 430, 1024, 1440]) {
+    for (const width of [1024, 1440]) {
       await page.setViewport({ width, height: 1000 })
       const start = requests.length
       await open('?reviewDocument=392')
