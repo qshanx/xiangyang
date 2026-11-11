@@ -2572,6 +2572,7 @@ async function sendMessage(edited?: { content: string; attachments: any[]; agent
     const msg = await sendChatTurn({
       requestId: traceId,
       signal: operation.signal,
+      reconnect: !learningMode && !edited?.agentSubmission,
       stream: async ({ headers, signal }) => {
         const response = await fetch(`${import.meta.env.VITE_API_BASE_URL || '/api'}/student/chat-sessions/${sendingSessionId}/messages/stream`, {
           method: 'POST', signal,
@@ -2603,7 +2604,7 @@ async function sendMessage(edited?: { content: string; attachments: any[]; agent
       },
       onFallback: () => {
         latency.useFallback()
-        if (isCurrentOperation()) assistantMessage.content = '回答连接中断，正在恢复完整回复…'
+        if (isCurrentOperation() && (learningMode || !receivedText)) assistantMessage.content = '回答连接中断，正在恢复完整回复…'
       },
     })
     if (!isCurrentOperation()) { latencyOutcome = 'cancelled'; return }

@@ -66,6 +66,28 @@ test('ordinary chat without a recovery Adapter rejects incomplete streams withou
   assert.deepEqual(f.calls.map(c => c[0]), ['stream'])
 })
 
+test('ordinary reconnect retries a pre-header network failure with the original key', async () => {
+  const f = fixture(stream())
+  delete f.input.fallback
+  f.input.reconnect = true
+  f.input.stream = async request => {
+    f.calls.push(['stream', request])
+    if (f.calls.length === 1) throw new TypeError('Failed to fetch')
+    return stream('data: {"t":"完整回答"}\n\nevent: done\ndata: {"id":42}\n\n')
+  }
+  assert.deepEqual(await sendChatTurn(f.input), { id: 42, content: '完整回答' })
+  assert.deepEqual(f.calls.map(c => c[0]), ['stream', 'recover', 'stream'])
+  assert.equal(f.calls[0][1].headers['Idempotency-Key'], f.calls[2][1].headers['Idempotency-Key'])
+})
+
+test('ordinary reconnect never resends a turn after a definite business error', async () => {
+  const f = fixture(stream('event: error\ndata: {"errorCode":"forbidden"}\n\n'))
+  delete f.input.fallback
+  f.input.reconnect = true
+  await assert.rejects(sendChatTurn(f.input), /回答流失败/)
+  assert.deepEqual(f.calls.map(c => c[0]), ['stream'])
+})
+
 test('done terminates a still-open connection without waiting for EOF', async () => {
   let cancelled = false
   const f = fixture(new Response(new ReadableStream({

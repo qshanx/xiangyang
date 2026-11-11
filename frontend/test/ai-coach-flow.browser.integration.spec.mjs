@@ -343,11 +343,55 @@ test('完成后的消息身份不会影响下一轮生成状态', { skip: skipRe
     await page.waitForNetworkIdle({ idleTime: 150 })
     assert.equal(await page.$eval('.send-btn', el => el.getAttribute('aria-label')), '发送')
     assert.doesNotMatch(await page.$eval('.messages-area', el => el.textContent), /迟到回答/)
+    assert.equal(calls, 2, 'manually stopping does not reconnect the stream')
+  })
+})
+
+test('普通聊天掉线后按原请求恢复完整回答及教材引用', { skip: skipReason, timeout: 20_000 }, async () => {
+  const turns = []
+  const savedReply = { id: 82, createdAt: '2026-09-02T10:02:00Z', sources: [{
+    citationLabel: 'S1', documentId: 46, chunkId: 8, documentVersionId: 19,
+    documentVersionRef: 'document-version:46:2', fileHash: 'a'.repeat(64),
+    documentName: '合成数学教材', fileType: 'json', pageStart: 7, pageEnd: 7, snippet: '合成来源',
+  }] }
+  await withMockedCoach({ intercept: async request => {
+    if (new URL(request.url()).pathname !== '/api/student/chat-sessions/31/messages/stream') return false
+    turns.push({ key: request.headers()['idempotency-key'], body: request.postData() })
+    await request.respond({ status: 200, contentType: 'text/event-stream', body: turns.length === 1
+      ? 'data: {"t":"三角形有三条边"}\n\n'
+      : 'data: {"t":"三角形有三条边，也有三个角。"}\n\nevent: done\ndata: ' + JSON.stringify(savedReply) + '\n\n' })
+    return true
+  } }, async page => {
+    await page.waitForSelector('.conv-select[aria-pressed="true"]')
+    await page.evaluate(() => {
+      window.testNetworkOnline = false
+      Object.defineProperty(navigator, 'onLine', { get: () => window.testNetworkOnline })
+    })
+    await page.type('.chat-input', '请讲一下三角形')
+    await page.click('.send-btn')
+    await page.waitForFunction(() => document.querySelector('.messages-area')?.textContent.includes('三角形有三条边'))
+    assert.equal(turns.length, 1, 'the same turn waits while the browser reports offline')
+    await page.evaluate(() => {
+      window.testNetworkOnline = true
+      window.dispatchEvent(new Event('online'))
+    })
+    await page.waitForFunction(() => {
+      const area = document.querySelector('.messages-area')
+      return area?.textContent.includes('合成数学教材') || !!area?.querySelector('.process-status')
+    }, { timeout: 5_000 })
+    const answer = await page.$$eval('.message-row.assistant', rows => rows.at(-1).textContent)
+    assert.match(answer, /三角形有三条边，也有三个角。/)
+    assert.match(answer, /合成数学教材/)
+    assert.equal(await page.$('.process-status'), null)
+    assert.equal(turns.length, 2)
+    assert.ok(turns[0].key)
+    assert.deepEqual(turns[1], turns[0], 'reconnect reuses the original question, textbook scope and identity')
+    assert.equal(await page.$$eval('.message-row.user', rows => rows.filter(row => row.textContent.includes('请讲一下三角形')).length), 1)
   })
 })
 
 for (const streamBody of ['', 'data: {"t":"半截回答"}\n\n']) {
-  test(`普通聊天断流显示未完成且不自动重发：${streamBody ? '部分文字' : '空流'}`, { skip: skipReason, timeout: 20_000 }, async () => {
+  test(`普通聊天同轮恢复一次仍断流时保留原问题和正文：${streamBody ? '部分文字' : '空流'}`, { skip: skipReason, timeout: 20_000 }, async () => {
     const requests = []
     await withMockedCoach({ requests, streamBody }, async page => {
       await page.waitForSelector('.conv-select[aria-pressed="true"]')
@@ -356,9 +400,11 @@ for (const streamBody of ['', 'data: {"t":"半截回答"}\n\n']) {
       await page.waitForFunction(() => document.querySelector('.process-status')?.textContent.includes('回答未完成'))
       assert.equal(await page.$eval('.send-btn', button => button.getAttribute('aria-label')), '发送')
       const sends = requests.filter(r => r.method === 'POST' && /\/messages(?:\/stream)?$/.test(r.path))
-      assert.equal(sends.length, 1)
+      assert.equal(sends.length, 2)
       assert.ok(sends[0].headers['idempotency-key'])
+      assert.equal(sends[1].headers['idempotency-key'], sends[0].headers['idempotency-key'])
       assert.equal(await page.$$eval('.message-row.user', rows => rows.length), 1)
+      if (streamBody) assert.match(await page.$eval('.messages-area', area => area.textContent), /半截回答/)
     })
   })
 }
