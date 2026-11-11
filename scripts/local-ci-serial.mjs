@@ -13,7 +13,8 @@ const components = (process.env.LOCAL_CI_COMPONENTS || scope).split(',')
 const configurationOnly = ['config', 'docs', 'partial', 'pr-entry', 'ci-queue', 'release-cache', 'release-flow', 'tree-reuse'].includes(scope)
   && components.every(component => ['config', 'docs', 'pr-entry', 'ci-queue', 'release-cache', 'release-flow', 'tree-reuse'].includes(component))
 const desktopSmoke = scope === 'desktop-smoke' && components.length === 1 && components[0] === 'desktop-smoke'
-const lock = join(tmpdir(), `xiangyang-ci-${process.getuid()}${configurationOnly ? '-config' : desktopSmoke ? '-desktop' : ''}.lock`)
+const frontendBuildOnly = process.argv[3] === 'scripts/local-ci.sh' && process.argv[4] === '--build' && process.argv[5] === 'frontend' && process.argv.length === 6
+const lock = join(tmpdir(), `xiangyang-ci-${process.getuid()}${configurationOnly ? '-config' : desktopSmoke ? '-desktop' : frontendBuildOnly ? '-frontend-build' : ''}.lock`)
 let child
 let ownsLock = false
 const heldLocks = []

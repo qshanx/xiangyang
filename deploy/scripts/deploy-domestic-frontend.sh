@@ -79,20 +79,24 @@ rollback() {
 trap rollback EXIT
 trap 'exit 1' HUP INT QUIT TERM
 
+phase_started=$SECONDS
+phase_mark() { printf '发布耗时 服务器/前端%s: %ss\n' "$1" "$((SECONDS - phase_started))"; phase_started=$SECONDS; }
+
 release_retention_prepare_storage "$RELEASE_PATH" "$BACKUP_PATH" "$DEPLOY_PATH"
 mkdir -p "$release_dir" "$backup_dir" "$frontend_dir" "$public_frontend_dir"
 chmod 700 "$backup_dir"
-# Frontend imports portable contracts and the shared diagram renderer by repository path.
-# Include these from the same commit without unrelated backend services.
-archive_file="$release_dir/.frontend-source.tar"
-git -C "$PROJECT_DIR" archive "$DEPLOY_SHA" frontend backend/src/learning-core/learning-report/public/v1/learning-report.interface.ts backend/src/learning-core/public/v1/coach-agent-ui.ts backend/src/learning-core/coach-agent/diagram backend/src/student/photo-study/photo-agent-contract.ts backend/src/student/photo-study/photo-choice-options.ts > "$archive_file"
-tar -xf "$archive_file" -C "$release_dir"
-rm -f "$archive_file"
-
+phase_mark "空间准备"
 if [[ -n "${XIANGYANG_RELEASE_ARTIFACT_FILE:-}" ]]; then
+  mkdir "$release_dir/frontend"
   VITE_AI_LEARNING_ROUND_SURFACE="${VITE_AI_LEARNING_ROUND_SURFACE:-false}" \
     node "$PROJECT_DIR/scripts/release-artifact.mjs" extract "$XIANGYANG_RELEASE_ARTIFACT_FILE" "$DEPLOY_SHA" domestic-frontend "$release_dir"
 else
+  # Frontend imports portable contracts and the shared diagram renderer by repository path.
+  # Include these from the same commit without unrelated backend services.
+  archive_file="$release_dir/.frontend-source.tar"
+  git -C "$PROJECT_DIR" archive "$DEPLOY_SHA" frontend backend/src/learning-core/learning-report/public/v1/learning-report.interface.ts backend/src/learning-core/public/v1/coach-agent-ui.ts backend/src/learning-core/coach-agent/diagram backend/src/student/photo-study/photo-agent-contract.ts backend/src/student/photo-study/photo-choice-options.ts > "$archive_file"
+  tar -xf "$archive_file" -C "$release_dir"
+  rm -f "$archive_file"
   (
     cd "$release_dir"
     VITE_AI_LEARNING_ROUND_SURFACE="${VITE_AI_LEARNING_ROUND_SURFACE:-false}" \
@@ -100,6 +104,7 @@ else
   )
 fi
 test -f "$release_dir/frontend/dist/index.html"
+phase_mark "验签解包或构建"
 
 if [[ -e "$frontend_dir/dist" ]]; then
   had_frontend_dist=1
@@ -112,6 +117,7 @@ if [[ "$public_frontend_dir" != "$frontend_dir" ]]; then
   backup_path "$public_frontend_dir/dist" "$backup_dir/public-frontend-dist"
 fi
 
+phase_mark "备份"
 stage_frontend_dist "$frontend_dir/dist" "$frontend_dir/dist.next"
 if [[ "$public_frontend_dir" != "$frontend_dir" ]]; then
   stage_frontend_dist "$public_frontend_dir/dist" "$public_frontend_dir/dist.next"
@@ -125,6 +131,7 @@ if [[ "$public_frontend_dir" != "$frontend_dir" ]]; then
   mv "$public_frontend_dir/dist.next" "$public_frontend_dir/dist"
 fi
 
+phase_mark "暂存与切换"
 static_base_url="${FRONTEND_ACCEPTANCE_BASE_URL:-https://$HEALTH_HOST}"
 if [[ ! "$static_base_url" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]]; then
   echo "前端验收地址必须是不带路径的 HTTPS 基础地址" >&2
@@ -138,10 +145,12 @@ fi
 curl --fail --silent --show-error --retry 3 "$static_base_url/" | grep -F "$asset_path" >/dev/null
 curl --fail --silent --show-error --retry 3 "$static_base_url$asset_path" >/dev/null
 
+phase_mark "线上静态验收"
 completed=1
 trap - EXIT
 if ! release_retention_prune "$RELEASE_PATH" "$BACKUP_PATH"; then
   echo "发布已成功，但历史发布目录清理失败；请在下次发布前检查磁盘。" >&2
 fi
+phase_mark "历史清理"
 echo "✅ 国内前端静态资源发布成功: $DEPLOY_SHA"
 echo "前端静态文件恢复点: $backup_dir"

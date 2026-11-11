@@ -12,7 +12,7 @@ const photoAgentContract = 'backend/src/student/photo-study/photo-agent-contract
 const photoChoiceOptions = 'backend/src/student/photo-study/photo-choice-options.ts'
 const diagramDirectory = 'backend/src/learning-core/coach-agent/diagram'
 const archiveLines = readFileSync(join(source, 'deploy/scripts/deploy-domestic-frontend.sh'), 'utf8')
-  .split('\n').filter(line => line.startsWith('git -C "$PROJECT_DIR" archive ')
+  .split('\n').map(line => line.trim()).filter(line => line.startsWith('git -C "$PROJECT_DIR" archive ')
     || line.startsWith('tar -xf "$archive_file" ')
     || line === 'rm -f "$archive_file"')
 
