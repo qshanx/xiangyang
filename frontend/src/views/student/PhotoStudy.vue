@@ -620,14 +620,33 @@ async function editDesktopAnswer(id: string, answer: string) {
 }
 async function recordDesktopCandidate(id: string) {
   if (recordingCandidate.value || !batch.value || !captureIdentityCurrent()) return
-  const current = batch.value.candidates.find(item => item.id === id)
-  if (!current || current.savedQuestionId || current.wrongQuestionId) return
-  const batchId = batch.value.id, requestId = crypto.randomUUID()
+  const displayed = batch.value.candidates.find(item => item.id === id)
+  if (!displayed || displayed.savedQuestionId || displayed.wrongQuestionId) return
+  const batchId = batch.value.id, notebookId = batch.value.targetNotebookId
+  const stillCurrent = () => !disposed && captureIdentityCurrent() && batch.value?.id === batchId
   recordingCandidate.value = id; recordErrorCandidate.value = id; recordError.value = ''
   try {
-    await photoStudyApi.recordCandidate(current, batch.value, requestId)
+    if (!await waitForViewSave() || !stillCurrent()) return
+    const snapshot = batch.value!
+    const record = async (view: BatchView) => {
+      const current = view.candidates.find(item => item.id === id)
+      if (current?.savedQuestionId || current?.wrongQuestionId) return
+      if (!current || current.revision !== displayed.revision || view.targetNotebookId !== notebookId || view.status !== 'draft') {
+        throw new Error('题目内容已更新，请核对后重新录入。')
+      }
+      await photoStudyApi.recordCandidate(current, view, crypto.randomUUID())
+    }
+    try { await record(snapshot) }
+    catch (cause) {
+      if ((cause as { response?: { status?: number } }).response?.status !== 409) throw cause
+      const fresh = await photoStudyApi.batch(batchId)
+      if (!stillCurrent()) return
+      if (fresh.revision <= snapshot.revision) throw cause
+      setBatch(fresh)
+      await record(batch.value!)
+    }
     const view = await photoStudyApi.batch(batchId)
-    if (!disposed && captureIdentityCurrent() && batch.value?.id === batchId && view.revision >= batch.value.revision) setBatch(view)
+    if (stillCurrent() && view.revision >= batch.value!.revision) setBatch(view)
   } catch (cause) {
     try {
       const view = await photoStudyApi.batch(batchId)
@@ -982,7 +1001,7 @@ function scheduleViewState() {
   if (!viewSavePromise && !busy.value && sameViewState(currentViewState(), batch.value.viewState)) { viewPending.value = false; if (viewTimer) clearTimeout(viewTimer); viewTimer = null; return }
   viewPending.value = true
   if (viewTimer) clearTimeout(viewTimer)
-  viewTimer = setTimeout(() => { viewTimer = null; if (busy.value || scopeBusy.value || pendingTranscribeRecovery.value || hasLocalChanges()) scheduleViewState(); else void persistViewState() }, 700)
+  viewTimer = setTimeout(() => { viewTimer = null; if (busy.value || recordingCandidate.value || scopeBusy.value || pendingTranscribeRecovery.value || hasLocalChanges()) scheduleViewState(); else void persistViewState() }, 700)
 }
 function selectPage(id: string) { if (cardDirty.value && currentCandidate.value?.source && id !== pageId.value) return; pageId.value = id; if (!currentCandidate.value || !photoCandidateOnPage(currentCandidate.value, id)) candidateId.value = batch.value?.candidates.find(item => photoCandidateOnPage(item, id))?.id || null; scheduleViewState() }
 function openCaptureInput() { if (busy.value) return; if (mobile.value) { stage.value = 'capture'; cameraVisible.value = true } else fileInput.value?.click() }
@@ -1016,7 +1035,7 @@ async function waitForViewSave() {
 }
 async function persistViewState() {
   if (viewSavePromise) await viewSavePromise
-  if (disposed || !captureIdentityCurrent() || !batch.value || !viewPending.value || busy.value || scopeBusy.value || pendingTranscribeRecovery.value || hasLocalChanges()) return
+  if (disposed || !captureIdentityCurrent() || !batch.value || !viewPending.value || busy.value || recordingCandidate.value || scopeBusy.value || pendingTranscribeRecovery.value || hasLocalChanges()) return
   if (viewTimer) { clearTimeout(viewTimer); viewTimer = null }
   const viewState = currentViewState()
   if (sameViewState(viewState, batch.value.viewState)) { viewPending.value = false; return }
