@@ -58,6 +58,12 @@ function articleTitle(question: string): string | undefined {
   return title || question.match(/(?:概括|总结|讲解|分析)\s*(?:一下\s*)?([A-Z][A-Za-z'’-]*(?: +[A-Za-z][A-Za-z'’-]*){1,11})(?=[，。！？,!?：:\n]|$)/)?.[1]
 }
 
+export function isConversationArticleCandidate(question: string): boolean {
+  if (/教材外|课本外|书外/.test(question)) return false
+  const title = articleTitle(question)
+  return title === 'The Ugly Duckling' || Boolean(title && /\b1b\b/i.test(question)) || ARTICLE_FOLLOWUP.test(question)
+}
+
 function escapeArticleTitle(title: string): string {
   return title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')
 }
@@ -317,28 +323,32 @@ export class RetrievalService {
     return sections.join('\n\n')
   }
 
-  async readConversationContext(question: string, kbIds: number[], history: ConversationTurn[], articleHistory = history): Promise<{ background: string; chunks: ChunkResult[]; articleFocused?: boolean; articleNotice?: string }> {
+  async readConversationArticleContext(question: string, kbIds: number[], history: ConversationTurn[]) {
+    if (!isConversationArticleCandidate(question)) return
     const title = articleTitle(question)
     const paragraph = ARTICLE_FOLLOWUP.test(question)
-    const textbookReading = title || /教材|课文|词组|语法|关键句|\b1b\b/i.test(question)
-      || articleHistory.some(message => message.role === 'user' && articleTitle(message.content))
-    if (!/教材外|课本外|书外/.test(question) && (title === 'The Ugly Duckling' || title && /\b1b\b/i.test(question) || paragraph && textbookReading)) {
-      const started = Date.now()
-      try {
-        const result = await this.readConversationArticle(question, title, kbIds, articleHistory)
-        this.logger.log(`[coach-article] outcome=${result.outcome} chunks=${result.chunks.length} elapsedMs=${Date.now() - started}`)
-        return {
-          articleFocused: true,
-          background: (result.notice ? `${result.notice} 不得把任何教材外知识说成教材依据；如能提供一般性的背景，请明确标注。` : undefined) || '只讲解下面这些经过核对的同版教材正文片段，按给出的顺序。片段可能不是全文，不得推测缺少的段落。若索引没有保留原版分段，明确说明后按情节顺序分组讲解，不标成原文段落。逐组说明词组、语法和关键句，自拟例句需注明。',
-          ...(result.notice && paragraph ? { articleNotice: result.notice } : {}),
-          chunks: result.chunks,
-        }
-      } catch {
-        const notice = '这次暂时读不到所选教材的索引。你可以重试，或者先问我相关的词组和语法。'
-        this.logger.warn(`[coach-article] outcome=unavailable elapsedMs=${Date.now() - started}`)
-        return { articleFocused: true, background: notice, articleNotice: notice, chunks: [] }
+    if (paragraph && !title && !/教材|课文|词组|语法|关键句|\b1b\b/i.test(question)
+      && !history.some(message => message.role === 'user' && articleTitle(message.content))) return
+    const started = Date.now()
+    try {
+      const result = await this.readConversationArticle(question, title, kbIds, history)
+      this.logger.log(`[coach-article] outcome=${result.outcome} chunks=${result.chunks.length} elapsedMs=${Date.now() - started}`)
+      return {
+        articleFocused: true,
+        background: (result.notice ? `${result.notice} 不得把任何教材外知识说成教材依据；如能提供一般性的背景，请明确标注。` : undefined) || '本轮教材依据是下方标注的完整检索片段；旧轮回答、搜索结果和来源卡上的短预览都不是本轮正文。先读完本轮片段，再按情节顺序讲解。片段可能不是全文，不得推测缺少的段落。若索引没有保留原版分段，明确说明后按情节顺序分组讲解，不标成原文段落。逐组说明词组、语法和关键句，自拟例句需注明。',
+        ...(result.notice && paragraph ? { articleNotice: result.notice } : {}),
+        chunks: result.chunks,
       }
+    } catch {
+      const notice = '这次暂时读不到所选教材的索引。你可以重试，或者先问我相关的词组和语法。'
+      this.logger.warn(`[coach-article] outcome=unavailable elapsedMs=${Date.now() - started}`)
+      return { articleFocused: true, background: notice, articleNotice: notice, chunks: [] }
     }
+  }
+
+  async readConversationContext(question: string, kbIds: number[], history: ConversationTurn[], articleHistory = history): Promise<{ background: string; chunks: ChunkResult[]; articleFocused?: boolean; articleNotice?: string }> {
+    const article = await this.readConversationArticleContext(question, kbIds, articleHistory)
+    if (article) return article
     let snapshot: RetrievalSnapshot | undefined
     try {
       snapshot = await this.captureSnapshot(kbIds)

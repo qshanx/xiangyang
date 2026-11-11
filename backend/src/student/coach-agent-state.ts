@@ -21,7 +21,7 @@ export type CoachAgentState = {
   version: 1; runId: string; status: 'running' | 'completed' | 'waiting' | 'stopped' | 'failed'
   binding?: CoachAgentBinding
   submission?: CoachUiSubmission
-  materialContext?: { system: string; knowledgeBaseIds: number[]; selectedKbIds: string | null }
+  materialContext?: { system: string; knowledgeBaseIds: number[]; selectedKbIds: string | null; articleScoped?: boolean }
   sourceCitations?: Array<{ [Key in keyof SourceCitation]: SourceCitation[Key] }>
   ui: CoachAgentUi
   receipts: Array<{ callId: string; name: string; fingerprint: string; input: CoachAgentJson; output: CoachAgentJson; afterTextOffset: number; presentationId?: string; waiting?: boolean }>
@@ -102,12 +102,16 @@ export function coachAgentCardContext(source: { id: number | string; content: st
 }
 
 /** Keep each tool call/result pair together; never feed internal UI JSON as assistant prose. */
-export function coachAgentHistory(content: string, value: unknown): ChatCompletionMessage[] {
+export function coachAgentHistory(content: string, value: unknown, includeMaterialSearch = true): ChatCompletionMessage[] {
   const state = readCoachAgentState(value)
   if (!state) return content ? [{ role: 'assistant', content }] : []
+  // In a scoped article turn, an older answer based on broad search is not evidence either.
+  // Keep its teaching cards and other tool receipts available; the saved reply is unchanged.
+  if (!includeMaterialSearch && state.receipts.some(receipt => receipt.name === 'search_learning_material')) content = ''
   const messages: ChatCompletionMessage[] = []
   let offset = 0
   for (const receipt of state.receipts) {
+    if (!includeMaterialSearch && receipt.name === 'search_learning_material') continue
     const boundary = Math.min(content.length, Math.max(offset, receipt.afterTextOffset))
     messages.push({ role: 'assistant', content: content.slice(offset, boundary), tool_calls: [{ id: receipt.callId, type: 'function', function: { name: receipt.name, arguments: JSON.stringify(receipt.input) } }] })
     messages.push({ role: 'tool', tool_call_id: receipt.callId, content: JSON.stringify(receipt.output) })

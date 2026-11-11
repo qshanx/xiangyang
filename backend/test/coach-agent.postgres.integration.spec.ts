@@ -29,6 +29,7 @@ import { TutorConversationHandler } from '../src/learning-core/implementation/tu
 import { AiModelsService } from '../src/ai-models/ai-models.service'
 import { AdapterRegistry } from '../src/ai-models/adapters/adapter-registry'
 import { ConversationContext } from '../src/rag/conversation-context'
+import { RetrievalService } from '../src/rag/retrieval.service'
 import { SourceCitationService } from '../src/rag/source-citation.service'
 import { LlmService } from '../src/rag/llm.service'
 import { PrismaLearningRoundStreamParticipant } from '../src/learning-core/round/implementation/learning-round-stream-participant'
@@ -769,6 +770,63 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
         const chunk = await db.knowledgeChunk.create({ data: { documentId: document.id, chunkIndex: 0, content: `授权教材片段${index}`, contentHash: String(index).repeat(64), metadata: { page: index + 1 } } })
         chunks.push({ chunkId: chunk.id, documentId: document.id, content: chunk.content, score: 1 })
       }
+      for (const configured of [false, true]) await t.test(`同版教材追问只用本轮完整正文，固定指令=${configured}`, async () => {
+        const doc = await db.knowledgeDocument.findUniqueOrThrow({ where: { id: chunks[0].documentId } })
+        const metadata = { contentType: 'body', chapterPath: 'Unit 4 Stories', sectionPath: '4-B Section B', sectionCode: '4-B', pageStart: 44, pageEnd: 45 }
+        const later = 'At the bridge, the duckling found a paper lantern.'
+        const ending = 'At the pond, it returned a silver bell.'
+        const story = 'Once upon a time a duckling set off alone. ' + 'It followed the road past the hills and the silent trees. '.repeat(7) + later + ' ' + ending
+        const versionId = 73
+        const embedder = { areKnowledgeBasesReady: async () => true } as any
+        const retrieval = new RetrievalService({
+          documentVersionChunk: { findMany: async () => [{ id: chunks[0].chunkId, metadata,
+            content: `1a Read the captions. 1b The Ugly Duckling ${story} 1c Answer the questions.` }] },
+        } as any, embedder, {} as any)
+        ;(retrieval as any).captureSnapshot = async () => new Map([[doc.id, {
+          versionId, fileName: doc.fileName, fileHash: doc.fileHash, knowledgeBaseId: material.id,
+        }]])
+        // Any generic fallback is deliberately less useful than the same-version RAG.
+        retrieval.retrieve = async () => [chunks[1]]
+        ;(service as any).filterAccessibleKbIds = async (_userId: number, ids: number[]) => ids.filter(id => id === material.id)
+        ;(service as any).conversation = new ConversationContext(db, retrieval)
+        ;(service as any).retrieval = retrieval
+        ;(service as any).embedder = embedder
+        const citations = new SourceCitationService(db)
+        const resolve = citations.resolve.bind(citations)
+        citations.resolve = async results => {
+          const source = await resolve(results.map(chunk => ({ ...chunk, documentVersionId: undefined })))
+          return source.map(citation => citation.documentId === doc.id ? { ...citation, documentVersionId: versionId } : citation)
+        }
+        ;(service as any).sourceCitations = citations
+        ;(service as any).prepareTeachingInstruction = configured ? async () => ({
+          resolution: { kind: 'selected', instruction: { requiresKnowledgeBase: true, systemPrompt: '合成指令：用中文教学。' } },
+          model: { id: model.id, modelAlias: modelCode, maxTokens: 2000 }, kbIds: [material.id],
+        }) : originals.prepareTeachingInstruction
+        const target = await session()
+        await db.chatSession.update({ where: { id: target.id }, data: { selectedKbIds: JSON.stringify([material.id]) } })
+        response = 'text'; replyText = '这是课文概括。[S1]'
+        await send(target.id, { content: '请用三句话概括 Unit 4 Section B 1b 的《丑小鸭》，从开头讲到结尾，说明依据的是哪份教材，不摘录原文。', agentUiVersion: 2 })
+        const first = requests.at(-1)
+        assert.ok(first.messages[0].content.includes(ending), '首轮须把正文结尾送入模型')
+        if (configured) assert.match(first.messages[0].content, /合成指令/)
+        const oldReply = (await read(target.id)).at(-1)!
+        const previous = { ...(oldReply.agentState as any), receipts: [{ callId: 'old-material-search', name: 'search_learning_material',
+          fingerprint: 'synthetic', input: { query: '课文' }, output: { sources: [{ citationLabel: 'S7', snippet: '旧检索只找到开头，后面就断了。' }] },
+          afterTextOffset: 0 }] }
+        await db.chatMessage.update({ where: { id: oldReply.id }, data: { agentState: previous, content: '旧回答误判：后面的教材正文没有命中。[S7]' } })
+        replyText = '桥边和池塘两处情节的讲解。[S1]'
+        const next = await send(target.id, { content: '请接着一段一段讲解。重点讲开头之后的两处情节，每处各给一个词组、一个语法点和一个自拟例句，并标注教材来源；只用这轮检索到的正文，不摘录原文。', agentUiVersion: 2 })
+        const followup = requests.at(-1)
+        const modelInput = JSON.stringify(followup.messages)
+        assert.doesNotMatch(modelInput, /旧检索只找到开头|旧回答误判|old-material-search/, '旧轮检索回执不能成为本轮教材依据')
+        assert.ok(modelInput.includes(later) && modelInput.includes(ending), '追问的模型请求必须包含开头以后的两处')
+        assert.ok(!followup.tools.some((tool: any) => tool.function.name === 'search_learning_material'))
+        assert.equal(next.at(-1).sources[0].documentVersionId, versionId)
+        const stored = (await read(target.id)).at(-1)!
+        assert.equal(stored.content, replyText)
+        assert.equal((stored.sources as any)[0].documentVersionId, versionId)
+      })
+      ;(service as any).prepareTeachingInstruction = originals.prepareTeachingInstruction
       await t.test('教材首问没有可核验来源时不能冒称教材原文', async () => {
         ;(service as any).filterAccessibleKbIds = async (_userId: number, ids: number[]) => ids.filter(id => id === material.id)
         ;(service as any).conversation = new ConversationContext(db, { readConversationContext: async () => ({ chunks: [], background: '本轮索引未就绪，背景不可作为原文依据。' }) } as any)
