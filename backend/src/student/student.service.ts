@@ -2473,11 +2473,24 @@ async *streamMessage(
     }
 
     const conversationBackground = conversationTurn.options.conversationBackground
-    if (conversationBackground !== undefined) candidateSources = await this.sourceCitations.resolve(chunks)
+    if (conversationBackground !== undefined && chunks.length) {
+      try {
+        candidateSources = await this.sourceCitations.resolve(chunks)
+      } catch (error) {
+        if (!conversationTurn.articleFocused) throw error
+        this.logger.warn('[coach-article] outcome=citations_unavailable')
+      }
+    }
+    if (conversationTurn.articleFocused && (conversationTurn.articleNotice || chunks.length !== candidateSources.length)) {
+      const notice = conversationTurn.articleNotice || '这次暂时无法核对教材正文的来源。你可以重试，或者先问我相关的词组和语法。'
+      yield { type: 'text_delta', text: notice }
+      yield* completeTurn(notice, [])
+      return
+    }
     const outsideTextbook = /教材外|课本外|书外/.test(dto.content)
     const asksForTextbook = !outsideTextbook && /教材|课本|书上|书中|书里|这本书|原文|出处|来源|页码/.test(dto.content)
     const casual = isStudentGreeting(dto.content) || /^(?:谢谢|多谢|感谢|好的|明白了|再见|不用了)[！!。.?？~～\s]*$/i.test(dto.content.trim())
-    if (ordinaryConversation && selectedKbIds.length > 0 && !dto.agentSubmission && !casual
+    if (ordinaryConversation && selectedKbIds.length > 0 && !dto.agentSubmission && !casual && !conversationTurn.articleFocused
       && dto[processTurn]?.resumeContent === undefined && candidateSources.length === 0) {
       try {
         const previous = (conversationTurn.options.historyMessages || []).filter(row => row.role === 'user' && !row.contextKind)
@@ -2523,7 +2536,7 @@ async *streamMessage(
       if (binding) {
         yield* this.streamAgentReply(session, userId, dto, studentName, gatewayModel, binding,
           buildConversationPrompt(chunks.map(chunk => chunk.content).join('\n\n'), options), llmQuestion, selectedKbIds,
-          candidateSources, evidenceContext, signal, options.historyMessages)
+          candidateSources, evidenceContext, signal, options.historyMessages, undefined, !conversationTurn.articleFocused)
         return
       }
     }
@@ -2643,7 +2656,7 @@ async *streamMessage(
     session: { id: number; selectedKbIds: string | null }, userId: number, dto: LearningUnitMessageDto, studentName: string | undefined,
     model: { modelAlias: string; maxTokens: number }, binding: CoachAgentBinding, system: string, question: string,
     kbIds: number[], candidateSources: SourceCitation[], evidenceContext?: LearningUnitEvidenceContext, signal?: AbortSignal,
-    ownerContext?: AnswerOptions['historyMessages'], expectedInstructionVersionId?: number,
+    ownerContext?: AnswerOptions['historyMessages'], expectedInstructionVersionId?: number, allowMaterialSearch = true,
   ): AsyncIterable<StudentMessageStreamEvent> {
     const process = dto[processTurn]!
     const runId = process.agentRunId || randomUUID()
@@ -2738,7 +2751,7 @@ async *streamMessage(
     }
     const resumed = savedWaiting ? (async function* () { yield { type: 'completed' as const, content: process.resumeContent!, waiting: true } })()
       : new CoachAgentRunner({ complete: request => port.complete(request), stream }).run({ runId, modelAlias: model.modelAlias, routeRevision, actualModel, messages, initialContent: process.resumeContent,
-      tools: [COACH_UI_TOOL, ...(kbIds.length ? [COACH_SEARCH_TOOL] : [])], maxTokens: Math.min(model.maxTokens, 8000), signal, allowLongStreaming: true,
+      tools: [COACH_UI_TOOL, ...(kbIds.length && allowMaterialSearch ? [COACH_SEARCH_TOOL] : [])], maxTokens: Math.min(model.maxTokens, 8000), signal, allowLongStreaming: true,
       assertActive: activeSignal => owner.assertActive(activeSignal), execute: call => owner.execute(call, search) })
     for await (const event of resumed) {
       if (event.type === 'text_delta') { yield event; continue }

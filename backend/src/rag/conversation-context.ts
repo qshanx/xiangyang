@@ -42,12 +42,12 @@ type TurnInput = {
 export class ConversationContext {
   constructor(private readonly prisma: PrismaClient, private readonly retrieval: RetrievalService) {}
 
-  async prepare(input: TurnInput): Promise<{ options: AnswerOptions; chunks: ChunkResult[]; instructionSource: string }> {
+  async prepare(input: TurnInput): Promise<{ options: AnswerOptions; chunks: ChunkResult[]; instructionSource: string; articleFocused?: boolean; articleNotice?: string }> {
     if (!input.ordinary) return this.prepareTurn(input)
     return measureAiCall(this.prisma, { operation: 'coach_context', modelCode: 'context', provider: 'internal', route: 'provider_default' }, () => this.prepareTurn(input))
   }
 
-  private async prepareTurn(input: TurnInput): Promise<{ options: AnswerOptions; chunks: ChunkResult[]; instructionSource: string }> {
+  private async prepareTurn(input: TurnInput): Promise<{ options: AnswerOptions; chunks: ChunkResult[]; instructionSource: string; articleFocused?: boolean; articleNotice?: string }> {
     const observation = input.ordinary ? { observationOperation: 'coach_chat' as const } : {}
     const ids = [...new Set(input.knowledgeBaseIds)]
     const firstImage = /(?:最初|最早|最开始|第一次)(?:我)?(?:上传|发来|发送|拍摄|拍下)(?:的|了)?(?:那|这)?(?:张|幅)?(?:题图|图片|照片|图)|(?:最初|最早|最开始)(?:的)?(?:那(?:张|幅))?(?:题图|图片|照片|图)|第一(?:张|幅)(?:题图|图片|照片|图)/.test(input.question)
@@ -136,7 +136,8 @@ export class ConversationContext {
       instructionPrompts.push(instruction.systemPrompt.trim())
       instructionNames.push(instruction.name)
     }
-    const context = input.ordinary ? await this.retrieval.readConversationContext(input.question, ids, history) : undefined
+    const context = input.ordinary ? await this.retrieval.readConversationContext(input.question, ids, history,
+      rows.slice().reverse().map(row => ({ role: row.role, content: row.content || '', sources: row.sources }))) : undefined
     return {
       options: {
         ...observation,
@@ -148,6 +149,8 @@ export class ConversationContext {
         subject: input.subject, grade: input.grade, studentName: input.studentName,
       },
       chunks: context?.chunks || [],
+      articleFocused: context?.articleFocused,
+      articleNotice: context?.articleNotice,
       instructionSource: instructionPrompts.length ? 'KnowledgeBaseInstruction' : 'safeDefaultInstruction',
     }
   }
