@@ -20,7 +20,7 @@
 | LESSON-005 | 读取和写入均检查当前角色及目标资源授权 | 候选 | 2× |
 | LESSON-006 | 恢复覆盖已持久化、尚未完成的中间态 | 候选 | 2× |
 | LESSON-007 | 幂等指纹升级验证历史重放 | 候选 | 1× |
-| LESSON-008 | AI 变更检查实际 Provider 请求与失败路径 | 候选 | 1× |
+| LESSON-008 | AI 变更检查实际 Provider 请求与失败路径 | 候选 | 2× |
 | LESSON-009 | 发布验证覆盖真实交付包和既有消费者 | 候选 | 1× |
 
 <a id="lesson-001"></a>
@@ -63,6 +63,8 @@
 | 2026-10-15 | #1066：题卡重试追加当前独立聊天图片，改变原 requestId 的内容并触发 409。 | [修复 ff084092](https://github.com/qshanx/xiangyang/commit/ff0840928566612841b46368ff17f9276fcd35ab)、[当日复盘及 HTTP/PG 补证 82ada01a](https://github.com/qshanx/xiangyang/commit/82ada01a991ccecbcb8a73c8e803d47a78fa64ae) |
 
 **Done right：** 2026-09-13 #618 保留稳定请求 ID、手动重试和服务端事实回读（[记录](https://github.com/qshanx/xiangyang/blob/b75d60e64905f8dbef02ea971de468c3a332394d/docs/acceptance/2026-09-13-wrong-question-stream-618.md)）；2026-09-21 #617/#619 的可选恢复复用幂等键和正文，并由行为测试覆盖（[记录及测试入口](https://github.com/qshanx/xiangyang/blob/4b35f99c9271b0828a450958a16b32dc218030aa/docs/acceptance/2026-09-21-chat-turn-reliability.md)）。二者不计问题次数；历史本地夹具不等于线上验收。
+
+**Done right（2026-11-11 复查）：** [PR #1209](https://github.com/qshanx/xiangyang/pull/1209) 使用原会话、原请求体和原请求编号重连一次；本地 Chrome 检查答复与引用恢复、再次断流保留已显示内容、主动停止不重连。生产断流和刷新回读仍按 [#1181](https://github.com/qshanx/xiangyang/issues/1181) 单独验收；该记录不增加 Seen。
 
 ## LESSON-004｜共享判定覆盖最终保存者
 
@@ -116,13 +118,16 @@
 
 ## LESSON-008｜检查实际 Provider 请求与失败路径
 
-状态：候选；Seen：1×。触发：Prompt、历史消息封装、结构化输出、模型路由、修复预算或失败恢复变化。
+状态：候选；Seen：2×。触发：Prompt、历史消息封装、结构化输出、模型路由、修复预算或失败恢复变化。
 
 教训：在实际 Provider 边界核对当前动作、输入、历史封装和有界修复；Prompt 文案调整本身不能证明模型行为符合要求。
 
 | 复盘日 | 独立事件与原因 | 证据 |
 |---|---|---|
 | 2026-10-16 | #1055：结构化换题沿用历史 assistant 回复，模型模仿旧纯文本，初稿或修复稿偏离本轮题型。 | [当日复盘与修复 587e4ec8](https://github.com/qshanx/xiangyang/commit/587e4ec82e35ed31614aaa843d66b4d4872827c6)、[失败上下文对照](https://github.com/qshanx/xiangyang/issues/1055#issuecomment-6205971928) |
+| 2026-11-11 | #1203：用户原场景是同版英语教材先概括《丑小鸭》、再问后续。隔离回归发现普通入口重放旧教材工具回执，固定指令入口绕过精确检索，两条路径都可能只讲开头。按同一事故记一次。 | [PR #1206 的复现及验证](https://github.com/qshanx/xiangyang/pull/1206)、[修复 6894ecea](https://github.com/qshanx/xiangyang/commit/6894ecea6e61b71a5d164851aa211ab730bd66b7) |
+
+**下次做法（教材追问）：** 按用户原两轮问题和同版教材验证普通及固定指令入口，在模型请求边界核对本轮正文覆盖后续情节、旧回执不作本轮材料，并核对答复保存后的同版来源。#1206 记录的是隔离验证；线上同题及刷新回读须另凭发布版本证据判定。
 
 **Done right：** 2026-10-16 以固定失败上下文做实际模型因果对照，并用永久 Provider 边界回归保护当前输入、历史数据封装和初稿加一次修复预算（[测试](https://github.com/qshanx/xiangyang/blob/587e4ec82e35ed31614aaa843d66b4d4872827c6/backend/test/wrong-question-dialogue-practice.spec.ts)）。有限模型样本不证明未来零回退；9-28、10-02 的其他模型问题未证明是同一教训的独立复盘，不合并凑数。
 
