@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { buildConversationPrompt } from '../src/rag/conversation-context'
 import { StudentService } from '../src/student/student.service'
+import { HttpChatCompletionAdapter } from '../src/learning-core/adapters/ai-gateway/http-chat-completion.adapter'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
 import { modelAgentFingerprint } from '../src/learning-core/coach-agent/coach-agent-capability'
 import { syntheticAgentEvidence } from './fixtures/coach-agent-evidence'
@@ -22,7 +23,7 @@ function createFixture(withKb = false, teacherPrompt?: string) {
     $transaction: async (work: any) => work(prisma),
     chatSession: { findFirst: async () => session, updateMany: async () => ({ count: 1 }), update: async () => session },
     chatMessage: {
-      findFirst: async ({ where, orderBy }: any) => orderBy ? messages.at(-1) : messages.find(m => m.requestKey === where.requestKey) || null,
+      findFirst: async ({ where, orderBy }: any) => orderBy ? messages.at(-1) : messages.find(m => where.id === undefined ? m.requestKey === where.requestKey : m.id === where.id) || null,
       findUniqueOrThrow: async ({ where }: any) => messages.find(m => m.id === where.id),
       updateMany: async ({ where, data }: any) => {
         const rows = messages.filter(m => m.id === where.id
@@ -197,29 +198,45 @@ test('页面使用的 Agent 请求在路由证明过期时重新核验后继续�
   f.prisma.aiModel.findUnique = async () => ({ ...model, agentCapability: stored, updatedAt })
   f.prisma.aiModel.findMany = async () => [{ ...model, agentCapability: stored, updatedAt }]
   f.prisma.aiModel.updateMany = async ({ data }: any) => { stored = data.agentCapability; updatedAt = new Date(updatedAt.getTime() + 1000); return { count: 1 } }
-  const requests: any[] = []
-  let refreshed = false
-  const port = { stream: async function* (request: any) {
-    requests.push(request)
-    if (request.expectedRouteRevision === stale) { const { ChatCompletionError } = require('../src/learning-core/ports/chat-completion.port'); throw new ChatCompletionError('route_revision_mismatch', 'stale') }
-    if (!request.expectedRouteRevision && !refreshed) { refreshed = true; yield { content: '', routeRevision: current, model: 'test-model', finishReason: 'stop' }; return }
-    if (request.messages[0]?.content === '路由核验') { yield { content: '', routeRevision: current }; return }
-    if (request.toolChoice === 'required') {
-      yield { content: '', routeRevision: current, model: 'test-model', toolCallDeltas: [{ index: 0, id: 'probe', function: { name: 'agent_probe_echo', arguments: JSON.stringify({ value: request.messages[0].content.match(/[0-9a-f-]{36}/)[0] }) } }] }
-      yield { content: '', finishReason: 'tool_calls' }; return
+  const requests: Array<{ revision?: string; toolChoice?: string }> = []
+  const port = new HttpChatCompletionAdapter({ baseUrl: 'https://gateway.example.test', accessSecret: 'synthetic' }, async (_url, options) => {
+    const revision = (options?.headers as Record<string, string>)['X-AI-Expected-Route-Revision']
+    const request = JSON.parse(String(options?.body))
+    requests.push({ revision, toolChoice: request.tool_choice })
+    if (revision === stale) return Response.json({ error: { code: 'route_revision_mismatch' } }, { status: 409 })
+    const stream = (delta: object, finish_reason: string) => new Response(
+      'data: ' + JSON.stringify({ model: 'test-model', choices: [{ delta, finish_reason }] }) + '\n\ndata: [DONE]\n\n',
+      { headers: { 'X-AI-Route-Revision': current } },
+    )
+    if (request.tool_choice === 'required') {
+      assert.equal(revision, undefined)
+      const nonce = request.tools[0].function.parameters.properties.value.enum[0]
+      return stream({ tool_calls: [{ index: 0, id: 'probe', type: 'function', function: { name: 'agent_probe_echo', arguments: JSON.stringify({ value: nonce }) } }] }, 'tool_calls')
     }
-    if (request.messages.at(-1)?.role === 'tool') { yield { content: JSON.parse(request.messages.at(-1).content).proof, model: 'test-model', finishReason: 'stop' }; return }
-    yield { content: '三角形有三个角。', model: 'test-model', finishReason: 'stop' }
-  } }
+    if (request.messages.at(-1)?.role === 'tool') {
+      assert.equal(revision, current)
+      return stream({ content: JSON.parse(request.messages.at(-1).content).proof }, 'stop')
+    }
+    return stream({ content: '三角形有三个角。' }, 'stop')
+  })
   ;(f.service as any).streamGatewayRouting = new ChatGatewayRouting(true, { 'openai:test-model': 'coach' })
   ;(f.service as any).agentChat = port
-  ;(f.service as any).probeAgentCapability = require('../src/ai-models/coach-agent-capability-probe').probeCoachAgentCapability
   const events: any[] = []
   for await (const event of f.service.streamMessage(41, 8, '小满', { content: '请只回复：三角形有三个角。', kbIds: [], agentUiVersion: 2 })) events.push(event)
   assert.equal(events.filter(event => event.type === 'text_delta').map(event => event.text).join(''), '三角形有三个角。')
   assert.equal(events[events.length - 1].type, 'completed')
   assert.equal(stored.routeRevision, current)
-  assert.equal(requests.filter(request => request.expectedRouteRevision === stale).length, 1)
+  assert.equal(f.messages.at(-1)?.agentState?.binding?.primary?.capability?.routeRevision, current)
+  assert.deepEqual(requests, [
+    { revision: stale, toolChoice: 'auto' },
+    { revision: undefined, toolChoice: 'required' },
+    { revision: current, toolChoice: 'none' },
+    { revision: current, toolChoice: 'auto' },
+  ])
+  const next: Array<{ type: string }> = []
+  for await (const event of f.service.streamMessage(41, 8, '小满', { content: '那有几条边？', kbIds: [], agentUiVersion: 2 })) next.push(event)
+  assert.equal(next.at(-1)?.type, 'completed')
+  assert.deepEqual(requests.slice(4), [{ revision: current, toolChoice: 'auto' }])
   assert.equal(f.calls.length, 0)
 })
 
