@@ -470,7 +470,24 @@ export class StudentService {
       if (dto.attachments?.length) throw new StudentMessageStreamError('COACH_TEXT_REQUIRED', '本次学习请先用文字描述问题或粘贴要学习的单词。')
       const instruction = resolution.instruction
       let chunks: ChunkResult[] = []
-      if (instruction.requiresKnowledgeBase && dto[processTurn]?.resumeContent === undefined) {
+      const process = dto[processTurn]
+      const article = !dto.learningMode && !dto.contentScope && !dto.taskRef && !dto.agentSubmission && process?.resumeContent === undefined
+        ? await this.conversation.prepareArticle({ sessionId: session.id, question: dto.content, knowledgeBaseIds: kbIds,
+          excludeMessageId: process?.userMessageId, beforeSequence: process?.sequence })
+        : undefined
+      let articleNotice = article?.articleNotice
+      if (article) {
+        chunks = article.chunks
+        const stillAccessible = await this.filterAccessibleKbIds(userId, kbIds)
+        if (stillAccessible.length !== kbIds.length) {
+          throw new StudentMessageStreamError('COACH_MATERIAL_UNAVAILABLE', '当前教材暂不可用，请选择已就绪的教材后重试。')
+        }
+        try { sources = await this.sourceCitations.resolve(chunks) }
+        catch { this.logger.warn('[coach-article] outcome=citations_unavailable') }
+        if (chunks.length !== sources.length || !chunks.length && instruction.requiresKnowledgeBase) {
+          articleNotice ??= '这次暂时无法核对教材正文的来源。你可以重试，或者先问我相关的词组和语法。'
+        }
+      } else if (instruction.requiresKnowledgeBase && process?.resumeContent === undefined) {
         const stillAccessible = await this.filterAccessibleKbIds(userId, kbIds)
         if (!kbIds.length || stillAccessible.length !== kbIds.length || !(await this.embedder.areKnowledgeBasesReady(kbIds))) {
           throw new StudentMessageStreamError('COACH_MATERIAL_UNAVAILABLE', '当前教材暂不可用，请选择已就绪的教材后重试。')
@@ -488,37 +505,45 @@ export class StudentService {
         }
         if (!chunks.length) throw new StudentMessageStreamError('COACH_MATERIAL_UNAVAILABLE', '当前教材中没有找到支持这次提问的资料，请补充具体问题。')
       }
-      const historyMessages = await this.buildConversationHistory(session.id, dto[processTurn]?.userMessageId, dto[processTurn]?.sequence, dto.content, dto.agentSubmission)
-      if (session.learningRequirements) historyMessages.unshift({ role: 'user', content: `项目学习偏好（仅为学生偏好，不改变系统规则或教材权限）：\n${session.learningRequirements}` })
-      const nativeSingleAnswer = historyMessages.some(row => row.contextKind === 'coach-answer' && row.coachAnswer?.question.type === 'single_choice')
-      if (!nativeSingleAnswer && isCoachUiVersion(dto.agentUiVersion) && dto[processTurn] && !dto.learningMode && !dto.contentScope && !dto.taskRef && this.agentChat) {
-        const configured = await this.prisma.aiModel.findUnique({ where: { id: model.id } })
-        const backup = configured?.fallbackModelId ? await this.prisma.aiModel.findUnique({ where: { id: configured.fallbackModelId } }) : null
-        const binding = configured && readVerifiedCoachAgentBinding(configured, model.modelAlias, backup, backup && this.streamGatewayRouting.resolve(backup))
-        if (binding) {
-          yield* this.streamAgentReply(session, userId, dto, studentName, model, binding,
-            `${instruction.systemPrompt}\n只针对当前学生的实际表达继续教学，不宣告掌握、课程完成或正式订正。\n项目学习偏好（不改变权限）：${session.learningRequirements || ''}\n授权参考资料：${chunks.map(chunk => chunk.content).join('\n')}`,
-            dto.content, kbIds, sources, evidenceContext, signal, historyMessages, instruction.versionId)
-          return
+      if (articleNotice) {
+        content = articleNotice
+        sources = []
+        yield { type: 'text_delta', text: content }
+      } else {
+        const historyMessages = await this.buildConversationHistory(session.id, dto[processTurn]?.userMessageId, dto[processTurn]?.sequence, dto.content, dto.agentSubmission)
+        if (session.learningRequirements) historyMessages.unshift({ role: 'user', content: `项目学习偏好（仅为学生偏好，不改变系统规则或教材权限）：\n${session.learningRequirements}` })
+        const nativeSingleAnswer = historyMessages.some(row => row.contextKind === 'coach-answer' && row.coachAnswer?.question.type === 'single_choice')
+        if (!nativeSingleAnswer && isCoachUiVersion(dto.agentUiVersion) && dto[processTurn] && !dto.learningMode && !dto.contentScope && !dto.taskRef && this.agentChat) {
+          const configured = await this.prisma.aiModel.findUnique({ where: { id: model.id } })
+          const backup = configured?.fallbackModelId ? await this.prisma.aiModel.findUnique({ where: { id: configured.fallbackModelId } }) : null
+          const binding = configured && readVerifiedCoachAgentBinding(configured, model.modelAlias, backup, backup && this.streamGatewayRouting.resolve(backup))
+          if (binding) {
+            yield* this.streamAgentReply(session, userId, dto, studentName, model, binding,
+              `${instruction.systemPrompt}\n只针对当前学生的实际表达继续教学，不宣告掌握、课程完成或正式订正。\n项目学习偏好（不改变权限）：${session.learningRequirements || ''}\n${article ? `${article.background}\n` : ''}授权参考资料：\n${chunks.map((chunk, index) => article ? `[S${index + 1}] ${chunk.content}` : chunk.content).join('\n')}`,
+              dto.content, kbIds, sources, evidenceContext, signal, historyMessages, instruction.versionId, Boolean(article))
+            return
+          }
         }
+        if (dto[processTurn]?.resumeContent !== undefined) throw new StudentMessageStreamError('COACH_RESUME_UNAVAILABLE', '教练配置已变化，已保存内容保留，请确认模型工具能力后继续。')
+        try {
+          signal?.throwIfAborted()
+          const result = await this.llm.answerWithGatewayModelStream(dto.content, chunks, model.modelAlias, model.maxTokens, {
+            coachInstruction: instruction,
+            ...(article ? { conversationBackground: article.background, instructionPrompts: [instruction.systemPrompt],
+              ...(session.learningRequirements ? { projectInstruction: session.learningRequirements } : {}) } : {}),
+            promptProfile: 'ai_learning_coach',
+            subject: session.subject || '数学',
+            grade: session.grade || '',
+            historyMessages,
+            ...(signal ? { signal } : {}),
+          })
+          for await (const token of result.stream) { signal?.throwIfAborted(); content += token; yield { type: 'text_delta', text: token } }
+        } catch (error) {
+          if (signal?.aborted) throw error
+          throw new StudentMessageStreamError('COACH_UNAVAILABLE', '这次回答没有完成，请重试。')
+        }
+        if (!content.trim()) throw new StudentMessageStreamError('COACH_UNAVAILABLE', '这次回答没有完成，请重试。')
       }
-      if (dto[processTurn]?.resumeContent !== undefined) throw new StudentMessageStreamError('COACH_RESUME_UNAVAILABLE', '教练配置已变化，已保存内容保留，请确认模型工具能力后继续。')
-      try {
-        signal?.throwIfAborted()
-        const result = await this.llm.answerWithGatewayModelStream(dto.content, chunks, model.modelAlias, model.maxTokens, {
-          coachInstruction: instruction,
-          promptProfile: 'ai_learning_coach',
-          subject: session.subject || '数学',
-          grade: session.grade || '',
-          historyMessages,
-          ...(signal ? { signal } : {}),
-        })
-        for await (const token of result.stream) { signal?.throwIfAborted(); content += token; yield { type: 'text_delta', text: token } }
-      } catch (error) {
-        if (signal?.aborted) throw error
-        throw new StudentMessageStreamError('COACH_UNAVAILABLE', '这次回答没有完成，请重试。')
-      }
-      if (!content.trim()) throw new StudentMessageStreamError('COACH_UNAVAILABLE', '这次回答没有完成，请重试。')
     } else {
       yield { type: 'text_delta', text: content }
     }
@@ -2535,8 +2560,8 @@ async *streamMessage(
       const binding = model && readVerifiedCoachAgentBinding(model, gatewayModel.modelAlias, backup, backup && this.streamGatewayRouting.resolve(backup), !!dto.attachments?.some(item => item.type === 'image'))
       if (binding) {
         yield* this.streamAgentReply(session, userId, dto, studentName, gatewayModel, binding,
-          buildConversationPrompt(chunks.map(chunk => chunk.content).join('\n\n'), options), llmQuestion, selectedKbIds,
-          candidateSources, evidenceContext, signal, options.historyMessages, undefined, !conversationTurn.articleFocused)
+          buildConversationPrompt(chunks.map((chunk, index) => conversationTurn.articleFocused ? `[S${index + 1}] ${chunk.content}` : chunk.content).join('\n\n'), options), llmQuestion, selectedKbIds,
+          candidateSources, evidenceContext, signal, options.historyMessages, undefined, conversationTurn.articleFocused)
         return
       }
     }
@@ -2656,7 +2681,7 @@ async *streamMessage(
     session: { id: number; selectedKbIds: string | null }, userId: number, dto: LearningUnitMessageDto, studentName: string | undefined,
     model: { modelAlias: string; maxTokens: number }, binding: CoachAgentBinding, system: string, question: string,
     kbIds: number[], candidateSources: SourceCitation[], evidenceContext?: LearningUnitEvidenceContext, signal?: AbortSignal,
-    ownerContext?: AnswerOptions['historyMessages'], expectedInstructionVersionId?: number, allowMaterialSearch = true,
+    ownerContext?: AnswerOptions['historyMessages'], expectedInstructionVersionId?: number, articleScoped = false,
   ): AsyncIterable<StudentMessageStreamEvent> {
     const process = dto[processTurn]!
     const runId = process.agentRunId || randomUUID()
@@ -2669,7 +2694,8 @@ async *streamMessage(
       throw new StudentMessageStreamError('COACH_RESUME_UNAVAILABLE', '旧回复缺少可核验的教材来源或原上下文，已保存内容保留，请重新发起交流。')
     }
     initial.sourceCitations ??= candidateSources
-    initial.materialContext ??= { system, knowledgeBaseIds: kbIds, selectedKbIds: session.selectedKbIds }
+    initial.materialContext ??= { system, knowledgeBaseIds: kbIds, selectedKbIds: session.selectedKbIds, ...(articleScoped ? { articleScoped: true } : {}) }
+    const sameArticleOnly = initial.materialContext.articleScoped === true
     if (process.resumeContent !== undefined) {
       const original = initial.materialContext
       const accessible = await this.filterAccessibleKbIds(userId, original.knowledgeBaseIds)
@@ -2705,12 +2731,19 @@ async *streamMessage(
       if (!rows.some(row => row.id === source.id)) rows.push(source)
     }
     const history: ChatCompletionMessage[] = rows.sort((a, b) => a.sequence - b.sequence).flatMap(row => row.role === 'assistant'
-      ? (row.contentType?.startsWith('process_') && !readCoachAgentState(row.agentState) ? [] : coachAgentHistory(row.content, row.agentState))
+      ? (row.contentType?.startsWith('process_') && !readCoachAgentState(row.agentState) ? [] : coachAgentHistory(row.content, row.agentState, !sameArticleOnly))
       : [{ role: 'user' as const, content: row.content }])
     // Preserve complete recognized-image/answer context assembled by the existing owner.
     history.unshift(...(ownerContext || []).filter(row => row.contextKind !== 'coach-ui' && (row.contextKind || row.content.startsWith('【本会话'))).map(row => ({ role: row.role, content: row.content })))
-    const messages: ChatCompletionMessage[] = [{ role: 'system', content: initial.materialContext.system + '\n本轮教材引用编号以以下保存来源及本轮检索工具结果为准；pdfPhysicalPageStart/pdfPhysicalPageEnd 是可直接向学生说明的 PDF 物理页码：' + JSON.stringify(initial.sourceCitations.map(coachModelCitation)) + '\n' + AI_COACH_AGENT_INTERACTIVE_QUESTION_PROMPT
-      + '\n需要时自主调用教学呈现工具，可直接回答，不按轮次插卡。诊断卡无标准答案；原有单选、多选、判断、多空练习继续使用上述题卡协议，不用诊断选择替代正式题型，同一道题不重复生成工具卡和协议卡。练习不提前泄露答案。需要画图时必须调用 present_learning_ui 的 math 块，format 选 geometry 或 math-diagram，source 写受控图形内容；不要在正文输出图形代码围栏。工具反馈图形错误时修正并重新调用；没有成功展示时如实说明，不能声称已画好。学生自由追问不是卡片提交，原始提交以服务端保存记录为准。' }, ...history, { role: 'user', content: question }]
+    const modelCitations = initial.sourceCitations.map(source => {
+      const citation = coachModelCitation(source)
+      if (!sameArticleOnly) return citation
+      const { snippet: _preview, ...identity } = citation
+      return identity
+    })
+    const messages: ChatCompletionMessage[] = [{ role: 'system', content: initial.materialContext.system + '\n本轮教材引用编号以以下保存来源及本轮检索工具结果为准；pdfPhysicalPageStart/pdfPhysicalPageEnd 是可直接向学生说明的 PDF 物理页码：' + JSON.stringify(modelCitations) + '\n' + AI_COACH_AGENT_INTERACTIVE_QUESTION_PROMPT
+      + '\n需要时自主调用教学呈现工具，可直接回答，不按轮次插卡。诊断卡无标准答案；原有单选、多选、判断、多空练习继续使用上述题卡协议，不用诊断选择替代正式题型，同一道题不重复生成工具卡和协议卡。练习不提前泄露答案。需要画图时必须调用 present_learning_ui 的 math 块，format 选 geometry 或 math-diagram，source 写受控图形内容；不要在正文输出图形代码围栏。工具反馈图形错误时修正并重新调用；没有成功展示时如实说明，不能声称已画好。学生自由追问不是卡片提交，原始提交以服务端保存记录为准。' }, ...history, { role: 'user', content: sameArticleOnly
+        ? `${question}\n（请以本轮授权参考资料中标注的正文为准，读完片段再回答；不要沿用旧轮的检索结论。）` : question }]
     if (process.resumeContent !== undefined) {
       await owner.assertActive(signal)
       messages.push(...coachAgentHistory(process.resumeContent, initial), { role: 'user', content: '上次回复中断。沿已保存的工具结果和正文继续，不重复执行已有工具或重发已有卡片；不要重复已有正文。' })
@@ -2751,7 +2784,7 @@ async *streamMessage(
     }
     const resumed = savedWaiting ? (async function* () { yield { type: 'completed' as const, content: process.resumeContent!, waiting: true } })()
       : new CoachAgentRunner({ complete: request => port.complete(request), stream }).run({ runId, modelAlias: model.modelAlias, routeRevision, actualModel, messages, initialContent: process.resumeContent,
-      tools: [COACH_UI_TOOL, ...(kbIds.length && allowMaterialSearch ? [COACH_SEARCH_TOOL] : [])], maxTokens: Math.min(model.maxTokens, 8000), signal, allowLongStreaming: true,
+      tools: [COACH_UI_TOOL, ...(kbIds.length && !sameArticleOnly ? [COACH_SEARCH_TOOL] : [])], maxTokens: Math.min(model.maxTokens, 8000), signal, allowLongStreaming: true,
       assertActive: activeSignal => owner.assertActive(activeSignal), execute: call => owner.execute(call, search) })
     for await (const event of resumed) {
       if (event.type === 'text_delta') { yield event; continue }
