@@ -130,7 +130,7 @@ fi
 source scripts/local-ci-env.sh
 export CI=true NODE_ENV=test LOCAL_CI_STRICT=1
 unset PHOTO_AGENT_DESKTOP_ONLY PHOTO_STUDY_REAL_BROWSER
-unset LOCAL_CI_TEST_FILES LOCAL_CI_BUSINESS_MODULE LOCAL_CI_MODULE_COMPONENTS LOCAL_CI_REUSE_BROWSER_FILE LOCAL_CI_DIAGNOSTIC_FILE_REUSE
+unset LOCAL_CI_TEST_FILES LOCAL_CI_BUSINESS_MODULE LOCAL_CI_MODULE_COMPONENTS LOCAL_CI_CHANGED_FILES LOCAL_CI_REUSE_BROWSER_FILE LOCAL_CI_DIAGNOSTIC_FILE_REUSE
 for key in $(node -e 'for(const k of Object.keys(process.env)) if(k.endsWith("DATABASE_URL")) console.log(k)'); do unset "$key"; done
 export DATABASE_URL='postgresql://codex@127.0.0.1:1/local_ci_unavailable'
 if [[ "$#" == 0 ]] && clean && node scripts/local-ci-tree-reuse.mjs promote; then
@@ -316,7 +316,7 @@ module_checks() {
       step student-learning-browser node scripts/local-ci-stage-cache.mjs student-learning-browser -- bash scripts/run-core-learning-browser.sh browser || true
     fi
   fi
-  unset LOCAL_CI_TEST_FILES LOCAL_CI_BUSINESS_MODULE LOCAL_CI_MODULE_COMPONENTS
+  unset LOCAL_CI_TEST_FILES LOCAL_CI_BUSINESS_MODULE LOCAL_CI_MODULE_COMPONENTS LOCAL_CI_CHANGED_FILES
 }
 read_aloud_checks() {
   install_package backend
