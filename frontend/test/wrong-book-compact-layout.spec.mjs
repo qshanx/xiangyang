@@ -98,3 +98,19 @@ test('题卡使用真实题干与选项，标签在底部，旧题占位标题�
   assert.doesNotMatch(legacy, /上传的原题|知识点待补充|完全平方公式/)
   assert.doesNotMatch(recognized + legacy, /<input|<textarea|data-mark|识别知识点/, '不新增卡片操作或作答入口')
 })
+
+test('桌面错题抽屉在旧题只有原图时显示题面缺失提示', async () => {
+  const drawer = findByClass(descriptor.template.ast, 'notebook-detail-drawer')
+  const preview = drawer.children.find(node => node.type === 1 && node.tag === 'section' && node.loc.source.includes('desktopDrawerQuestion'))
+  const render = compile(preview.loc.source)
+  const output = await renderToString(createSSRApp({
+    render,
+    data: () => ({
+      mobileViewport: false,
+      desktopDrawerQuestion: { title: '上传的原题（请查看图片）', options: [] },
+      renderRichMarkdown: value => value,
+    }),
+  }))
+  assert.match(output, /暂未识别出题面/)
+  assert.doesNotMatch(output, /请查看图片|<img/)
+})
