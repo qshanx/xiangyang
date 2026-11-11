@@ -213,6 +213,20 @@ test('focused registry points to existing reviewed sources and tests', () => {
   }
 })
 
+test('changed source selects only its directly named module test', () => {
+  const previous = process.env.LOCAL_CI_CHANGED_FILES
+  process.env.LOCAL_CI_CHANGED_FILES = JSON.stringify([
+    'backend/src/student/photo-study/photo-page-agent.service.ts',
+    'backend/test/photo-page-preview.spec.ts',
+  ])
+  try {
+    assert.deepEqual(moduleTests('backend-student-learning'), ['test/photo-page-preview.spec.ts'])
+  } finally {
+    if (previous === undefined) delete process.env.LOCAL_CI_CHANGED_FILES
+    else process.env.LOCAL_CI_CHANGED_FILES = previous
+  }
+})
+
 test('module includes database, shared contracts and browser cases but excludes unrelated suites', () => {
   const backend = moduleTests('backend-student-learning')
   for (const file of ['photo-study-batch.postgres.integration.spec.ts', 'wrong-question-source-image-postgres.integration.spec.ts', 'guardian-progress-report.spec.ts', 'learning-core-import-boundary.spec.ts', 'active-role.guard.spec.ts']) assert.ok(backend.includes(`test/${file}`), file)

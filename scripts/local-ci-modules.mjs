@@ -128,14 +128,17 @@ function changedModuleTests(component, root) {
   if (!Array.isArray(changed)) return null
   const owner = component.startsWith('frontend') ? 'frontend' : 'backend'
   const extension = owner === 'backend' ? '.spec.ts' : '.spec.mjs'
-  const names = changed.filter(file => file.startsWith(`${owner}/test/`) && file.endsWith(extension) && !file.slice(owner.length + 1).includes('/'))
-    .map(file => file.slice(owner.length + 1))
+  const names = changed.filter(file => file.startsWith(`${owner}/test/`) && file.endsWith(extension) && !file.slice(`${owner}/test/`.length).includes('/'))
+    .map(file => file.slice(`${owner}/`.length))
   if (!names.length || names.some(file => file.split('/').length !== 2)) return null
   const sourceChanged = changed.some(file => file.startsWith(`${owner}/src/`) || file.startsWith(`${owner}/prisma/`) || file.endsWith('package.json') || file.endsWith('package-lock.json'))
   if (!sourceChanged) return [...new Set(names)].sort()
   const related = names.filter(file => {
     const stem = file.split('/').at(-1).replace(/\.(browser\.integration|postgres\.integration|integration)?\.spec\.(ts|mjs)$/, '')
-    return changed.some(source => source.includes(stem.replaceAll('-', '')) || source.split('/').at(-1).replace(/\.(vue|ts)$/, '').includes(stem.split('-')[0]))
+    return changed.some(source => {
+      const sourceName = source.split('/').at(-1).replace(/\.(vue|ts)$/, '')
+      return sourceName === stem || sourceName.includes(stem) || stem.includes(sourceName)
+    })
   })
   return related.length ? [...new Set(related)].sort() : null
 }
