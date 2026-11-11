@@ -151,6 +151,17 @@ test('configuration checks use their own serial queue; mixed business checks sti
     runs.push(desktop)
     await until(() => existsSync(desktopMarker))
     assert.equal((await desktop.done).code, 0, 'isolated desktop smoke does not wait for business CI')
+    execFileSync('git', ['init', '-q'], { cwd: root })
+    execFileSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--allow-empty', '-qm', 'fixture'], { cwd: root })
+    mkdirSync(join(root, 'scripts'))
+    const built = join(root, 'built')
+    writeFileSync(join(root, 'scripts/local-ci.sh'), `require('fs').writeFileSync(${JSON.stringify(built)},'1')`)
+    const frontend = startCommand(root, process.execPath, ['scripts/local-ci.sh', '--build', 'frontend'])
+    runs.push(frontend)
+    await until(() => existsSync(built))
+    assert.equal((await frontend.done).code, 0, 'build-only frontend does not wait for business CI')
+    assert.equal(heavy.child.exitCode, null)
+
     const configEnv = {LOCAL_CI_SCOPE:'partial', LOCAL_CI_COMPONENTS:'config'}
     const script = name => `const fs=require('fs');fs.appendFileSync(${JSON.stringify(log)},'${name}-start\\n');setTimeout(()=>fs.appendFileSync(${JSON.stringify(log)},'${name}-end\\n'),200)`
     const first = startCommand(root, process.execPath, ['-e', script('first')], root, configEnv)

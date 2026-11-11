@@ -215,6 +215,7 @@ test('frontend deploy consumes signed output without npm, preserves old assets a
     const success = run()
     assert.equal(success.status, 0, success.stdout + success.stderr)
     assert.match(success.stdout, /服务器跳过编译/)
+    assert.equal(existsSync(join(f.root, 'releases', f.expected.sha, 'frontend-first/frontend/package.json')), false, '签名包发布不归档源码')
     assert.equal(readFileSync(join(f.root, 'live/frontend/dist/assets/previous.js'), 'utf8'), 'previous immutable asset')
     const previous = readFileSync(join(f.root, 'live/frontend/dist/index.html'), 'utf8')
     put(f.root, 'frontend/dist/index.html', '<script src="/assets/app.js"></script>new version')
