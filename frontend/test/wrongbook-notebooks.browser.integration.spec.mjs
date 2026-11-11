@@ -9,7 +9,7 @@ test('旧整页错题可用原图进入逐题核对，保留原记录并复用�
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
   try {
     const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=', 'base64')
-    for (const { width, theme } of [...[1024, 1440].map(width => ({ width, theme: 'garden' })), ...[1440].map(width => ({ width, theme: 'smart-blue' }))]) {
+    for (const { width, theme } of [...[390, 430].map(width => ({ width, theme: 'garden' })), ...[430].map(width => ({ width, theme: 'smart-blue' }))]) {
       const page = await browser.newPage(), writes = [], errors = []
       let failRepairImage = false, pauseRepairImage = false, pausedImageRequest
       const batch = { id: 'repair-batch', revision: 1, contractVersion: 2, acquisitionStatus: 'collecting', decisionRevision: 1, mode: 'collect', collectionStyle: 'batch', targetNotebookId: 1, status: 'draft', pages: [], candidates: [] }
@@ -40,7 +40,7 @@ test('旧整页错题可用原图进入逐题核对，保留原记录并复用�
       const split = await page.$('[aria-label="查看错题"] button:not([disabled])::-p-text(按小题重新整理)')
       assert.ok(split)
       if (process.env.CORE_CI_ARTIFACTS) { await mkdir(process.env.CORE_CI_ARTIFACTS, { recursive: true }); await page.screenshot({ path: join(process.env.CORE_CI_ARTIFACTS, `wrongbook-split-${theme}-${width}.png`) }) }
-      if (width === 1024) {
+      if (width === 390) {
         failRepairImage = true; await split.click()
         await page.waitForFunction(() => [...document.querySelectorAll('[aria-label="查看错题"] [role=alert]')].some(node => node.textContent.includes('原记录和学习历史未改变')))
         assert.equal(writes.filter(write => write.path.endsWith('/batches')).length, 0, '原图读取失败时不创建整理批次')
@@ -54,7 +54,7 @@ test('旧整页错题可用原图进入逐题核对，保留原记录并复用�
       assert.equal(writes.filter(write => write.path.endsWith('/pages')).length, 1)
       assert.equal(writes.some(write => /wrong-questions.*(DELETE|PATCH)/.test(`${write.path} ${write.method}`)), false)
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false)
-      if (width === 1440) {
+      if (width === 430) {
         page.on('dialog', dialog => void dialog.accept())
         await page.goto(base + '/student/wrong-book?book=list&status=pending')
         await page.waitForSelector('.question-row', { visible: true }); await page.click('.question-row')
@@ -64,7 +64,7 @@ test('旧整页错题可用原图进入逐题核对，保留原记录并复用�
         assert.equal(writes.filter(write => write.path.endsWith('/batches')).length, 2)
         assert.equal(writes.filter(write => write.path.endsWith('/pages')).length, 1, '重新进入复用已保存的原图')
       }
-      if (width === 1024) {
+      if (width === 390) {
         page.on('dialog', dialog => void dialog.accept())
         await page.goto(base + '/student/wrong-book?book=list&status=pending')
         await page.waitForSelector('.question-row', { visible: true }); await page.click('.question-row')
@@ -154,10 +154,11 @@ test('电脑题卡显示真实知识点与原详情', { skip: !base || !process.
     assert.equal(imageRequests.filter(path => path.endsWith('/source-image')).length, 0, '浏览列表不能下载详情原图')
     await page.click('.question-row')
     await page.waitForSelector('[aria-label="查看错题"]', { visible: true })
-    await page.waitForFunction(() => document.querySelector('[aria-label="查看错题"] img'))
-    assert.ok(imageRequests.some(path => path.endsWith('/source-image')), '打开详情仍能查看清晰原图')
-    assert.ok(await page.$('[data-testid=learn-question]'), '详情仍保留原来的学习入口')
-    assert.equal(await page.$('.notebook-analysis'), null, '无答案与解析的题不渲染解析折叠行')
+    assert.equal(await page.$eval('[data-testid=learn-question]', el => el.textContent.trim()), '跟着学习')
+    assert.equal(await page.$('[aria-label="查看错题"] img, [aria-label="查看错题"] details'), null)
+    assert.equal(imageRequests.filter(path => path.endsWith('/source-image')).length, 0)
+    await page.setViewport({ width: 390, height: 844 })
+    await page.waitForSelector('.knowledge-fold > summary', { visible: true })
     await page.click('.knowledge-fold > summary')
     await page.waitForSelector('.knowledge-fold[open]', { visible: true })
     await page.waitForSelector('[data-testid=edit-knowledge-tags]', { visible: true })
