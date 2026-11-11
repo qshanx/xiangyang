@@ -116,6 +116,8 @@ StudentService / ConversationContext 从同会话、当前轮之前的已完成�
 
 StudentService 在普通 V1 SSE 生成前锁定本人 ChatSession，先写入用户原话与助手过程消息；每块正文提交后才推送。ChatMessage 的可空 requestKey/requestHash 约束一次操作身份，contentType 的 process_pending/process_failed/process_stopped 表示未完成过程。原成功事务更新同一消息并记录回答身份与 tutor_answered；取消仅能结束 pending，不能降级已提交成功。刷新读取现有授权投影；pending 明示未完成，不自动重发。ConversationContext 和配置教练历史排除未完成助手正文，保留用户原话。正式任务持久流不变；网关无状态。迁移、回滚限制和实际验收见 `docs/acceptance/2026-09-21-issue-474-process-persistence.md`。
 
+#1181 增量：普通 V1 对话的页面遇到连接错误或未收到完成事件即 EOF 时，使用原会话、原请求体和原幂等键重连一次；浏览器明确离线时至多等 15 秒。已完成时复用后端持久回放，符合既有续写条件时沿原消息继续；不覆盖已显示正文，也不把重连视为新的用户消息。主动停止、切换会话、超时、明确业务失败和卡片提交不走此重连。刷新仍只读取已有历史；服务进程中断留下的 pending 不会被重连强行接管。不修改 SSE 协议、存储或模型路由；前端回滚保留原有过程保存。
+
 ## 词库内容结构（2026-09-13，迁移文件已准备）
 
 2026-09-13 的初始结构为 VocabularyEntry（vocabulary_entries），每行保存单词目标义项及年级、教材版本、册别、单元、顺序与内容版本；当时仅准备内容表迁移。当前运行入口以 `backend/src/vocabulary/vocabulary-learning.service.ts` 与词汇 Controller 为准，`VocabularyLearningService` 已持有内容发布/失效及词汇学习轮次、任务与方向状态，不替代 LearningEvidence 或 LearningPlan。
