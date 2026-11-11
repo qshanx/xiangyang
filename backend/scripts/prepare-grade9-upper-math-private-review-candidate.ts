@@ -58,7 +58,17 @@ export function prepareGrade9UpperMathPrivateReviewCandidate(policyInput: unknow
       importRule: '待人工复核仅表示可纠错状态，不阻断教师复核页或 AI 教练读取当前教材来源。',
       requiredBeforeUse: ['同哈希 PDF 登记到知识库 70', '创建并就绪不可变 document version', '按课程 78 的课时建立唯一 active section binding', '复读 PDF 来源、绑定、RAG 和待复核状态'],
     },
-    publicationBoundary: { ...policy.publicationBoundary, teacherPrivateOnly: false, studentVisible: true, rag: true, aiCoach: true, questionBank: false, requiresHumanReview: true },
+    // Keep the policy boundary intact until every page has been reviewed.
+    // A pending candidate may be imported for teacher review, but must not
+    // become student-visible, searchable in RAG, or available to the coach.
+    publicationBoundary: {
+      teacherPrivateOnly: policy.publicationBoundary.teacherPrivateOnly,
+      studentVisible: policy.publicationBoundary.studentVisible,
+      rag: policy.publicationBoundary.rag,
+      questionBank: false,
+      aiCoach: policy.publicationBoundary.aiCoach,
+      requiresHumanReview: true,
+    },
     writes: { database: 'pending_review_import_required', student: 'source_read_only', rag: 'pending_review_import_required', questionBank: 0, aiCoach: 'current_source_after_import' },
   }
   return { ...packageWithoutHash, packageHash: hash(JSON.stringify(packageWithoutHash)) }

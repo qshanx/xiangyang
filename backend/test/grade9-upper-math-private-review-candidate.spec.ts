@@ -34,8 +34,12 @@ test('九上数学待复核包锁定原书目录，待复核不阻断教材读�
     sectionCode: '1-1', title: '反比例函数', physicalPage: 9, candidateState: 'pending_human_review',
   })
   assert.equal(candidate.writes.questionBank, 0)
-  assert.equal(candidate.publicationBoundary.teacherPrivateOnly, false)
-  assert.equal(candidate.publicationBoundary.aiCoach, true)
+  assert.equal(candidate.publicationBoundary.teacherPrivateOnly, true)
+  assert.equal(candidate.publicationBoundary.studentVisible, false)
+  assert.equal(candidate.publicationBoundary.rag, false)
+  assert.equal(candidate.publicationBoundary.aiCoach, false)
+  assert.equal(candidate.publicationBoundary.questionBank, false)
+  assert.equal(candidate.publicationBoundary.requiresHumanReview, true)
   assert.match(candidate.packageHash, /^[a-f0-9]{64}$/)
 })
 
