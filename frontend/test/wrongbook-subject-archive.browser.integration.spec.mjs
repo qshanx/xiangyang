@@ -305,6 +305,9 @@ test('同一选择器可按固定学科和未分类查看，详情新建本只�
       const drawer = document.querySelector('.notebook-detail-drawer')
       return drawer && drawer.getBoundingClientRect().left >= -1 && drawer.getAnimations({ subtree: true }).every(animation => animation.playState !== 'running')
     })
+    assert.equal(await page.$('[data-testid=move-question-menu]'), null, '桌面预览不再包含归档菜单')
+    await page.setViewport({ width: 390, height: 844 })
+    await page.waitForSelector('[data-testid=move-question-menu]', { visible: true })
     await page.click('[data-testid=move-question-menu]')
     const createArchive = '.create-question-notebook'
     await page.waitForSelector(createArchive, { visible: true })
@@ -314,8 +317,8 @@ test('同一选择器可按固定学科和未分类查看，详情新建本只�
       const rect = element.getBoundingClientRect()
       const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
       return rect.width > 0 && rect.height > 0 && rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight && !!hit && (hit === element || element.contains(hit))
-    }), true, '电脑归档菜单必须实际可见且可由鼠标命中，不能被抽屉标题栏裁切')
-    for (const theme of ['garden', 'smart-blue']) for (const width of [1024, 1440]) {
+    }), true, '手机归档菜单必须实际可见且可由鼠标命中，不能被抽屉标题栏裁切')
+    for (const theme of ['garden', 'smart-blue']) for (const width of [390]) {
       await page.setViewport({ width, height: 900 })
       await page.$eval('[data-student-garden]', (root, theme) => { root.dataset.studentStyle = theme }, theme)
       await page.waitForFunction(() => document.querySelector('.notebook-detail-drawer')?.getAnimations({ subtree: true }).every(animation => animation.playState !== 'running'))
@@ -334,7 +337,6 @@ test('同一选择器可按固定学科和未分类查看，详情新建本只�
       assert.equal(await page.$eval(action, element => element === document.activeElement && element.matches(':focus-visible') && parseFloat(getComputedStyle(element).outlineWidth) >= 2), true, '新建归档按钮键盘焦点可见')
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
     }
-    await page.setViewport({ width: 1440, height: 900 })
     const menuOpen = await page.$eval('[data-testid=move-question-menu]', element => element.tagName === 'SUMMARY' ? element.parentElement.open : element.getAttribute('aria-expanded') === 'true')
     if (!menuOpen) await page.click('[data-testid=move-question-menu]')
     await page.waitForSelector(createArchive, { visible: true })

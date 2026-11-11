@@ -72,12 +72,12 @@
         <section v-if="!archiveMode && (filteredSaved.length || savedError)" aria-label="收藏题">
           <h3>收藏题</h3>
           <p v-if="savedError" role="alert">{{ savedError }} <button type="button" @click="loadSavedQuestions">重试</button></p>
-          <article v-for="item in filteredSaved" :key="item.id" class="question-row">
+          <component :is="mobileViewport ? 'article' : 'button'" v-for="item in filteredSaved" :key="item.id" class="question-row" :type="mobileViewport ? undefined : 'button'" @click="!mobileViewport && openSavedDetail(item.id)">
             <div class="card-meta"><span>{{ item.card.subject || '未分类' }}</span><span class="card-status">收藏题 · {{ item.assessment.verdict === 'correct' ? '答对' : item.assessment.verdict === 'wrong' ? '答错' : '待判断' }}</span></div>
             <div class="card-stem rich-copy" v-html="renderRichMarkdown(item.card.title)" />
             <div v-for="option in item.card.options" :key="option.label" class="card-option"><span>{{ option.label }}.</span><span class="rich-copy" v-html="renderRichMarkdown(option.content)" /></div>
-            <button type="button" class="primary" :disabled="!!savedBusy" @click="learnSavedQuestion(item)">{{ savedBusy === item.id ? '正在打开…' : item.sessionId ? '继续 AI 辅导' : '跟 AI 教练学习' }}</button>
-          </article>
+            <button v-if="mobileViewport" type="button" class="primary" :disabled="!!savedBusy" @click="learnSavedQuestion(item)">{{ savedBusy === item.id ? '正在打开…' : item.sessionId ? '继续 AI 辅导' : '跟 AI 教练学习' }}</button>
+          </component>
         </section>
       </aside>
 
@@ -142,7 +142,7 @@
     </div>
   </div>
   <NotebookCreateDialog :open="createNotebookOpen" @close="createNotebookOpen = false; createArchiveIds = []" @created="notebookCreated" />
-  <el-drawer :model-value="!!viewedQuestion" title="错题详情" class="notebook-detail-drawer" size="min(640px, 100vw)" append-to-body :show-close="false" :before-close="closeQuestionDetail">
+  <el-drawer :model-value="!!viewedQuestion || !!viewedSavedQuestion" direction="rtl" title="错题详情" class="notebook-detail-drawer" size="min(640px, 100vw)" append-to-body :show-close="false" :before-close="closeQuestionDetail">
     <template #header>
       <div v-if="mobileViewport" class="notebook-detail-header" @keydown.esc="closeDetailMore">
         <button type="button" class="quiet notebook-detail-back mobile-back-icon" aria-label="关闭错题详情" @click="closeQuestionDetail">← 错题本</button>
@@ -158,9 +158,12 @@
       </div>
       <button v-else type="button" class="quiet notebook-detail-back mobile-back-icon" aria-label="关闭错题详情" @click="closeQuestionDetail">← 错题本</button>
     </template>
-    <section v-if="viewedQuestion" aria-label="查看错题" class="notebook-question-detail">
+    <section v-if="!mobileViewport && desktopDrawerQuestion" aria-label="查看错题" class="notebook-question-detail">
+      <div class="rich-copy" v-html="renderRichMarkdown(desktopDrawerQuestion.title && desktopDrawerQuestion.title !== '上传的原题（请查看图片）' ? desktopDrawerQuestion.title : '暂未识别出题面')" />
+      <div v-for="option in desktopDrawerQuestion.options" :key="option.label" class="rich-copy"><strong>{{ option.label }}</strong><div v-html="renderRichMarkdown(option.content)" /></div>
+    </section>
+    <section v-else-if="mobileViewport && viewedQuestion" aria-label="查看错题" class="notebook-question-detail">
       <p class="detail-meta"><span class="subject">{{ viewedQuestion.subject || '未分类' }}<template v-if="!viewedQuestion.knowledgePoints.length && viewedQuestion.sourceLessonTitle"> · {{ viewedQuestion.sourceLessonTitle }}</template></span><small v-if="viewedQuestion.coachingCompletedAt">本次辅导已结束</small></p>
-      <p v-if="!mobileViewport" data-testid="question-notebook">{{ notebooks.find(b => b.id === viewedQuestion?.notebookId)?.name || '未归档' }}</p>
       <div v-if="!mobileViewport || !viewedQuestion.hasSourceImage || viewedQuestion.title !== '上传的原题（请查看图片）'" class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.title)" />
       <div v-for="option in viewedQuestion.options" :key="option.label" class="rich-copy"><strong>{{ option.label }}</strong><div v-html="renderRichMarkdown(option.content)" /></div>
       <p v-if="viewedQuestion.sourceCourseName || viewedQuestion.sourceLessonTitle">{{ viewedQuestion.sourceCourseName }} {{ viewedQuestion.sourceLessonTitle }}</p>
@@ -173,10 +176,14 @@
       <details v-if="!isPreview" class="detail-fold knowledge-fold"><summary>知识点<span class="fold-status" :class="'status-' + viewedQuestion.knowledgePointStatus">{{ knowledgePointStatusLabel(viewedQuestion) }}</span><span v-if="viewedQuestion.knowledgePoints.length" class="fold-tags">{{ viewedQuestion.knowledgePoints.slice(0, 2).join(' · ') }}{{ viewedQuestion.knowledgePoints.length > 2 ? '…' : '' }}</span></summary><WrongQuestionKnowledgeTags :key="viewedQuestion.id" :wrong-question-id="viewedQuestion.id" :has-source-image="viewedQuestion.hasSourceImage" @updated="updateKnowledgeTags(viewedQuestion.id, $event)" /></details>
       <details class="detail-fold desktop-original-answer"><summary>原作答</summary><div class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.userAnswer || '未记录作答')" /></details>
       <details v-if="viewedQuestion.analysis || viewedQuestion.correctAnswer" class="detail-fold notebook-analysis" aria-label="答案解析"><summary>答案解析</summary><div v-if="viewedQuestion.correctAnswer" class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.correctAnswer)" /><div v-if="viewedQuestion.analysis" class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.analysis)" /></details>
-      <details v-if="!mobileViewport" class="detail-fold"><summary data-testid="move-question-menu">移动到其他本</summary><label>目标错题本<select v-model="moveTarget" aria-label="移入错题本" :disabled="moving"><option value="">请选择</option><option v-for="book in notebooks" :key="book.id" :value="String(book.id)">{{ book.name }}</option></select></label><button type="button" class="quiet" data-testid="move-question-submit" :disabled="moving || !moveTarget" @click="moveQuestion">{{ moving ? '移动中…' : '移动' }}</button><ElButton native-type="button" class="quiet create-question-notebook" :disabled="moving" @click="createForQuestion">新建错题本并归档</ElButton><p v-if="moveError" role="alert">{{ moveError }}</p></details>
-      <button v-if="!mobileViewport" type="button" class="primary" data-testid="learn-question" @click="learnViewedQuestion">{{ viewedQuestion.coachingStarted ? '继续学习' : '跟 AI 教练学习' }}</button>
     </section>
-    <template v-if="mobileViewport" #footer><button v-if="viewedQuestion" type="button" class="primary notebook-learn" data-testid="learn-question" @click="learnViewedQuestion">{{ viewedQuestion.coachingStarted ? '继续学习' : '跟 AI 教练学习' }}</button></template>
+    <template #footer>
+      <template v-if="!mobileViewport && desktopDrawerQuestion">
+        <p v-if="viewedSavedQuestion && savedError" role="alert">{{ savedError }}</p>
+        <button type="button" class="primary notebook-learn" data-testid="learn-question" :disabled="!!savedBusy" @click="viewedSavedQuestion ? learnSavedQuestion(viewedSavedQuestion) : learnViewedQuestion()">跟着学习</button>
+      </template>
+      <template v-else-if="mobileViewport"><button v-if="viewedQuestion" type="button" class="primary notebook-learn" data-testid="learn-question" @click="learnViewedQuestion">{{ viewedQuestion.coachingStarted ? '继续学习' : '跟 AI 教练学习' }}</button></template>
+    </template>
   </el-drawer>
 </template>
 
@@ -404,6 +411,12 @@ async function learnSavedQuestion(item: PhotoSavedQuestion) {
 const matchingQuestions = computed(() => wrongList.value.filter(q => (!filterSubject.value || (q.subject || '未分类') === filterSubject.value)
   && (!notebookFilter.value || (notebookFilter.value === 'unfiled' ? q.notebookId == null : String(q.notebookId) === notebookFilter.value))))
 const filteredList = computed(() => matchingQuestions.value.filter(q => filterStatus.value !== 'saved' && (filterStatus.value === 'all' || q.isResolved === (filterStatus.value === 'resolved'))))
+const viewedSavedQuestion = computed(() => mobileViewport.value ? undefined : savedQuestions.value.find(item => 'saved:' + item.id === route.query.detail))
+const desktopDrawerQuestion = computed(() => viewedSavedQuestion.value?.card || viewedQuestion.value)
+function openSavedDetail(id: string) {
+  savedError.value = ''
+  void router.push({ query: { ...route.query, detail: 'saved:' + id } })
+}
 const selected = computed(() => wrongList.value.find(q => q.id === selectedId.value))
 const nextInFilter = computed(() => {
   const index = wrongList.value.findIndex(q => q.id === selectedId.value)
