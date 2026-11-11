@@ -19,7 +19,7 @@ export interface ChunkResult {
   sectionCode?: string
   pageStart?: number
   pageEnd?: number
-  retrievalKind?: 'section_location' | 'figure_location'
+  retrievalKind?: 'section_location' | 'figure_location' | 'article_excerpt'
 }
 
 /** Internal constraint produced by ContentSupply from a stable learner scope. */
@@ -42,6 +42,25 @@ export type RetrievalSnapshot = ReadonlyMap<number, {
   parserVersion?: string
   vectorTarget?: TextbookEmbeddingTarget
 }>
+
+type ConversationTurn = { role: string; content: string; sources?: unknown }
+
+const ARTICLE_FOLLOWUP = /逐段|一段\s*一段|分段讲解|按段落|(?:下一|接着讲[下后]一)段/
+const ARTICLE_REQUEST = /概括|总结|课文|故事|阅读|\bUnit\s*\d+\b/i
+const NEW_ARTICLE_SCOPE = /\b(?:Unit\s*\d+|Section\s+[AB]|\d{1,2}[a-z])\b|《|「|[“"]|换(?:一篇|课文|教材)|改讲/i
+
+function articleTitle(question: string): string | undefined {
+  if (!ARTICLE_REQUEST.test(question) && !ARTICLE_FOLLOWUP.test(question)) return
+  const named = [...question.matchAll(/[《「“"]([^》」”"\n]{2,100})[》」”"]/g)]
+  if (named.length > 1) return
+  const title = named[0]?.[1].trim()
+  if (title ? /^(?:丑小鸭|the ugly duckling)$/i.test(title) : /丑小鸭|\bthe ugly duckling\b/i.test(question)) return 'The Ugly Duckling'
+  return title || question.match(/(?:概括|总结|讲解|分析)\s*(?:一下\s*)?([A-Z][A-Za-z'’-]*(?: +[A-Za-z][A-Za-z'’-]*){1,11})(?=[，。！？,!?：:\n]|$)/)?.[1]
+}
+
+function escapeArticleTitle(title: string): string {
+  return title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')
+}
 
 type IntentType = 'toc' | 'chapter' | 'full_read' | 'section_location' | 'none'
 
@@ -298,7 +317,28 @@ export class RetrievalService {
     return sections.join('\n\n')
   }
 
-  async readConversationContext(question: string, kbIds: number[], history: Array<{ role: string; content: string }>) {
+  async readConversationContext(question: string, kbIds: number[], history: ConversationTurn[], articleHistory = history): Promise<{ background: string; chunks: ChunkResult[]; articleFocused?: boolean; articleNotice?: string }> {
+    const title = articleTitle(question)
+    const paragraph = ARTICLE_FOLLOWUP.test(question)
+    const textbookReading = title || /教材|课文|词组|语法|关键句|\b1b\b/i.test(question)
+      || articleHistory.some(message => message.role === 'user' && articleTitle(message.content))
+    if (!/教材外|课本外|书外/.test(question) && (title === 'The Ugly Duckling' || title && /\b1b\b/i.test(question) || paragraph && textbookReading)) {
+      const started = Date.now()
+      try {
+        const result = await this.readConversationArticle(question, title, kbIds, articleHistory)
+        this.logger.log(`[coach-article] outcome=${result.outcome} chunks=${result.chunks.length} elapsedMs=${Date.now() - started}`)
+        return {
+          articleFocused: true,
+          background: (result.notice ? `${result.notice} 不得把任何教材外知识说成教材依据；如能提供一般性的背景，请明确标注。` : undefined) || '只讲解下面这些经过核对的同版教材正文片段，按给出的顺序。片段可能不是全文，不得推测缺少的段落。若索引没有保留原版分段，明确说明后按情节顺序分组讲解，不标成原文段落。逐组说明词组、语法和关键句，自拟例句需注明。',
+          ...(result.notice && paragraph ? { articleNotice: result.notice } : {}),
+          chunks: result.chunks,
+        }
+      } catch {
+        const notice = '这次暂时读不到所选教材的索引。你可以重试，或者先问我相关的词组和语法。'
+        this.logger.warn(`[coach-article] outcome=unavailable elapsedMs=${Date.now() - started}`)
+        return { articleFocused: true, background: notice, articleNotice: notice, chunks: [] }
+      }
+    }
     let snapshot: RetrievalSnapshot | undefined
     try {
       snapshot = await this.captureSnapshot(kbIds)
@@ -329,6 +369,87 @@ export class RetrievalService {
       this.logger.warn('[conversation-background] related retrieval unavailable')
     }
     return { background, chunks }
+  }
+
+  private async readConversationArticle(question: string, title: string | undefined, kbIds: number[], history: ConversationTurn[]): Promise<{
+    chunks: ChunkResult[]; outcome: 'unlocated' | 'no_body' | 'fragments'; notice?: string
+  }> {
+    const unlocated = { chunks: [], outcome: 'unlocated' as const, notice: '我还没在所选教材的索引里定位到这篇课文。你可以告诉我课文标题，或指定单元和小节，我们再接着讲。' }
+    const noBody = { chunks: [], outcome: 'no_body' as const, notice: '这次没有找到能核对的教材正文段落，暂时不能按课文顺序讲。你可以再指定单元和课文名，或先问我某个词组、句型。' }
+    type SavedSource = { documentId: number; documentVersionId?: number; knowledgeBaseId: number; chunkId: number; fileHash: string }
+    let sources: SavedSource[] = []
+    let pending: SavedSource[] = []
+    let targetQuestion = question
+    if (!title && !NEW_ARTICLE_SCOPE.test(question)) {
+      // Skip greetings, but do not carry an article through an intervening change of topic.
+      for (const message of history.slice().reverse()) {
+        if (message.role === 'assistant') {
+          if (Array.isArray(message.sources)) pending.push(...message.sources.slice(0, 8).filter(source =>
+            source && Number.isSafeInteger(source.documentId) && Number.isSafeInteger(source.chunkId) && source.chunkId > 0
+            && kbIds.includes(source.knowledgeBaseId) && typeof source.fileHash === 'string' && source.fileHash))
+          continue
+        }
+        if (/^(?:你好|您好|谢谢|好的|明白了|hi|hello)[！!。.?？~～\s]*$/i.test(message.content.trim())) {
+          pending = []
+          continue
+        }
+        sources.push(...pending)
+        pending = []
+        if (ARTICLE_FOLLOWUP.test(message.content) && !NEW_ARTICLE_SCOPE.test(message.content) && !articleTitle(message.content)) continue
+        title = articleTitle(message.content)
+        targetQuestion = message.content
+        break
+      }
+    }
+    if (!title) return unlocated
+    const snapshot = await this.captureSnapshot(kbIds, undefined, true)
+    if (!snapshot?.size) return noBody
+    const unit = targetQuestion.match(/\bUnit\s*(\d+)\b/i)?.[1]
+    const section = targetQuestion.match(/\bSection\s*([AB])\b/i)?.[1]
+    const explicitActivity = targetQuestion.match(/\b\d{1,2}[a-z]\b/i)?.[0]
+    if (explicitActivity && explicitActivity.toLowerCase() !== '1b') return unlocated
+    const start = new RegExp(`\\b1b[\\s.:-]+${escapeArticleTitle(title)}[\\s.:-]+(?=Once upon a time\\b)`, 'ig')
+    const matches: ChunkResult[] = []
+    const documents = [...snapshot].filter(([, doc]) => doc.versionId !== null)
+    if (documents.length > 16) return unlocated
+    for (const [documentId, doc] of documents) {
+      const refs = sources.filter(source => source.documentId === documentId && source.knowledgeBaseId === doc.knowledgeBaseId
+        && source.documentVersionId === doc.versionId && source.fileHash === doc.fileHash)
+      if (sources.length && !refs.length) continue
+      // The old English index mixes multiple activities into page chunks. Filter on
+      // the exact exercise/title boundary, not a semantic match or the whole Section B.
+      const rows = await this.prisma.documentVersionChunk.findMany({
+        where: { documentVersionId: doc.versionId!, content: { contains: title, mode: 'insensitive' } },
+        orderBy: { chunkIndex: 'asc' }, take: 13,
+        select: { id: true, content: true, metadata: true },
+      })
+      if (rows.length === 13) return unlocated
+      for (const row of rows) {
+        const structure = this.readChunkStructureMetadata(row.metadata)
+        const metadata = row.metadata as { contentType?: string } | null
+        if (metadata?.contentType !== 'body' || !structure.sectionPath || !structure.chapterPath) continue
+        if (!/\bSection\s+[AB]\b/i.test(structure.sectionPath)
+          || unit && !new RegExp(`\\bUnit\\s*${unit}\\b`, 'i').test(structure.chapterPath)
+          || section && !new RegExp(`\\bSection\\s*${section}\\b`, 'i').test(structure.sectionPath)) continue
+        const boundaries = [...row.content.matchAll(start)]
+        if (boundaries.length > 1) return unlocated
+        if (boundaries.length !== 1) continue
+        const marker = boundaries[0]
+        const tail = row.content.slice(marker.index! + marker[0].length)
+        // Do not append the next index chunk: it can start a different reading or exercise.
+        const excerpt = tail.split(/\b\d{1,2}[a-z][.)]?\s+(?=(?:read|match|answer|discuss|listen|write|complete|circle|fill|put|retell)\b)|\n\s*\n/i, 1)[0].trim()
+        const end = Math.max(excerpt.lastIndexOf('.'), excerpt.lastIndexOf('!'), excerpt.lastIndexOf('?'))
+        if (end < 119 || end >= 4000) continue
+        const content = excerpt.slice(0, end + 1).trim()
+        matches.push({ chunkId: row.id, documentId, documentVersionId: doc.versionId!, knowledgeBaseId: doc.knowledgeBaseId,
+          fileName: doc.fileName, content, score: 1, retrievalKind: 'article_excerpt', ...structure })
+      }
+    }
+    const anchored = matches.filter(match => sources.some(source => source.documentId === match.documentId
+      && source.documentVersionId === match.documentVersionId && source.chunkId === match.chunkId))
+    const resolved = anchored.length ? anchored : matches
+    if (resolved.length > 1) return unlocated
+    return resolved.length === 1 ? { chunks: resolved, outcome: 'fragments' } : noBody
   }
 
   requiresSemanticIndex(question: string): boolean {
@@ -965,7 +1086,7 @@ export class RetrievalService {
       .split(',').map(value => Number(value.trim())).filter(value => Number.isSafeInteger(value) && value > 0))
   }
 
-  private async captureSnapshot(kbIds: number[], documentIds?: number[]): Promise<RetrievalSnapshot | undefined> {
+  private async captureSnapshot(kbIds: number[], documentIds?: number[], lexicalArticle = false): Promise<RetrievalSnapshot | undefined> {
     if (kbIds.length === 0) return undefined
     const scopedDocumentIds = this.versionedReadDocumentIds()
     const allDocumentsEnabled = String(process.env.DOCUMENT_VERSION_RETRIEVAL_READ || '').trim().toLowerCase() === 'enabled'
@@ -1003,12 +1124,14 @@ export class RetrievalService {
       || (document.currentReadyVersion?.parserVersion === 'codex-page-reviewed-textbook/v1'
         && document.currentReadyVersion.sourceFileHash === document.fileHash
         && PAGE_REVIEWED_VERSION_READ_SOURCE_HASHES.has(document.fileHash))
-    const hasSelectedVersion = selectedDocuments.some(automaticVersionRead)
+    const articleVersionRead = (document: any) => lexicalArticle && document.currentReadyVersion?.status === 'ready'
+      && document.currentReadyVersion.retrievalMode === 'lexical' && document.currentReadyVersion.sourceFileHash === document.fileHash
+    const hasSelectedVersion = selectedDocuments.some(document => automaticVersionRead(document) || articleVersionRead(document))
     if (!allDocumentsEnabled && scopedDocumentIds.size === 0 && !hasSelectedVersion) return undefined
     return new Map(selectedDocuments.map(document => {
       const version = document.currentReadyVersion
       const useVersionedRead = allDocumentsEnabled || scopedDocumentIds.has(document.id)
-        || automaticVersionRead(document)
+        || automaticVersionRead(document) || articleVersionRead(document)
       if (useVersionedRead && document.currentReadyVersionId && (!version || version.id !== document.currentReadyVersionId || version.status !== 'ready')) {
         throw new ServiceUnavailableException('教材版本暂不可用')
       }

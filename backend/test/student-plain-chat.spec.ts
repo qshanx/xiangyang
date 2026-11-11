@@ -121,6 +121,24 @@ for (const content of ['你好', '这么快', '上一句是什么意思？', '�
   })
 }
 
+test('教材逐段讲解无正文时完成正常回复，下一轮仍可对话', async () => {
+  const f = createFixture(true)
+  const retrieval = (f.service as any).retrieval
+  const ordinary = retrieval.readConversationContext
+  const notice = '这次没有找到能核对的教材正文段落。'
+  retrieval.readConversationContext = async (question: string) => question.includes('逐段')
+    ? { chunks: [], articleFocused: true, background: notice, articleNotice: notice } : ordinary()
+  const events: any[] = []
+  for await (const event of f.service.streamMessage(41, 8, '小满', { content: '请逐段讲解这本教材的课文原文' })) events.push(event)
+  assert.equal(events.at(-1).type, 'completed')
+  assert.equal(events.at(-1).content, notice)
+  assert.deepEqual(events.at(-1).sources, [])
+  assert.equal(f.calls.length, 0)
+  assert.equal(f.getRetrievalCalls(), 0)
+  for await (const _ of f.service.streamMessage(41, 8, '小满', { content: '怎么判断一句话的主语？' })) {}
+  assert.equal(f.calls.length, 1)
+})
+
 for (const content of ['教材第九页写了什么？', '书上是怎么讲的？']) {
   test(`无教材来源时拒绝编造原文：${content}`, async () => {
     const f = createFixture(true)
