@@ -160,6 +160,10 @@
 .input-area > :deep(.conversation-help .prompts) { gap: 8px; padding: 0; }
 .input-area > :deep(.conversation-help .prompts button) { min-height: 44px; padding: 6px 14px; background: var(--workspace-panel); border: 1px solid var(--workspace-line); border-radius: 18px; color: var(--workspace-muted); font-size: 13px; line-height: 1.4; }
 .input-area > :deep(.conversation-help .prompts button:hover:not(:disabled)) { color: var(--workspace-green); border-color: var(--workspace-green); background: var(--workspace-tint); }
+@media (min-width: 769px) and (pointer: fine) {
+  .input-area > :deep(.conversation-help .prompts button),
+  .input-area > :deep(.conversation-help .read-aloud-toggle) { min-height: 36px; }
+}
 .input-area > :deep(.conversation-help .waiting) { padding: 6px 2px; }
 .composer-shell { border: 1px solid var(--workspace-line); background: var(--workspace-panel); border-radius: 18px; padding: 0; box-shadow: 0 4px 18px rgb(40 53 61 / 5%); }
 .composer-shell:focus-within { border-color: var(--workspace-green); box-shadow: 0 0 0 3px rgb(57 123 62 / 12%); }

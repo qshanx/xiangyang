@@ -1981,7 +1981,8 @@ function scrollToBottom(force: boolean) {
 
 // ─── Platform-owned rich teaching content renderer ───
 function renderMarkdown(text: string, streaming = false): string {
-  return streaming ? renderStreamingMarkdown(text) : renderRichMarkdown(text)
+  const options = { repairCoachBold: true }
+  return streaming ? renderStreamingMarkdown(text, options) : renderRichMarkdown(text, false, options)
 }
 
 function renderQuestionMath(text: string): string {

@@ -4,6 +4,22 @@ import { extractMathExpressions, restoreMathExpressions } from './mathMarkdown.t
 import { renderGeometryDiagram } from './geometryDiagram.ts'
 
 const renderer = new MarkdownIt({ html: false, linkify: true, breaks: true })
+// A model may put horizontal whitespace after the opening **. Repair only
+// paired plain text in coach replies, at the inline parser boundary (not in code).
+renderer.inline.ruler.before('emphasis', 'coach_loose_strong', (state, silent) => {
+  if (!state.env?.repairCoachBold || state.src[state.pos - 1] === '*'
+    || !state.src.startsWith('**', state.pos) || !/[ \t]/.test(state.src[state.pos + 2] ?? '')) return false
+  const match = /^\*\*[ \t]+([^*\\\r\n`<>\[\]]+?)\*\*(?!\*)/.exec(state.src.slice(state.pos, state.posMax))
+  const text = match?.[1].trim()
+  if (!match || !text) return false
+  if (!silent) {
+    state.push('strong_open', 'strong', 1)
+    state.push('text', '', 0).content = text
+    state.push('strong_close', 'strong', -1)
+  }
+  state.pos += match[0].length
+  return true
+})
 const defaultFence = renderer.renderer.rules.fence!
 renderer.renderer.rules.fence = (tokens, index, options, env, self) => {
   const token = tokens[index]
@@ -20,11 +36,11 @@ const inlineRenderer = renderer as unknown as { renderInline(source: string): st
  * Raw HTML stays disabled; supported rich blocks are parsed before Markdown
  * and restored only from the platform-owned renderers.
  */
-export function renderRichMarkdown(source: string, streaming = false): string {
+export function renderRichMarkdown(source: string, streaming = false, { repairCoachBold = false } = {}): string {
   if (!source) return ''
   const diagrams = extractMathDiagrams(source)
   const math = extractMathExpressions(diagrams.markdown)
-  const markdown = renderer.render(math.markdown, { sourceLines: math.markdown.split('\n'), streaming })
+  const markdown = renderer.render(math.markdown, { sourceLines: math.markdown.split('\n'), streaming, repairCoachBold })
   return restoreMathDiagrams(
     restoreMathExpressions(markdown, math.expressions),
     diagrams.diagrams,
@@ -39,7 +55,7 @@ export function renderRichInline(source: string): string {
 }
 
 /** Hide only an unfinished math expression while the model is still writing it. */
-export function renderStreamingMarkdown(source: string): string {
+export function renderStreamingMarkdown(source: string, options?: { repairCoachBold?: boolean }): string {
   let code = '', closing = '', opening = -1
   for (const match of source.matchAll(/```|`|\$\$|\$|\\\(|\\\)|\\\[|\\\]/g)) {
     const token = match[0]
@@ -54,5 +70,5 @@ export function renderStreamingMarkdown(source: string): string {
       opening = match.index!
     }
   }
-  return renderRichMarkdown(opening < 0 ? source : source.slice(0, opening), true)
+  return renderRichMarkdown(opening < 0 ? source : source.slice(0, opening), true, options)
 }
