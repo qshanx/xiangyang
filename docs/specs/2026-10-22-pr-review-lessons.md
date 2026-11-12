@@ -19,6 +19,6 @@ Seen 按 Asia/Shanghai 不同自然日的独立问题复盘累计；同一事故
 
 ## 实现与验证边界
 
-正式条款唯一主源为 `docs/agents/spec-contract.md`；经验与证据在 `docs/agents/pr-review-lessons.md`，审核流程仍以 `docs/agents/pr-agent-review.md` 为主源。复用现有两个审查进程、快照、requirementsHash、reviewPolicyHash 和回执结构。新错题本允许 base 尚无文件；当前必需材料缺失及已有基线读取失败必须停止，不能将读取故障误报为不存在。
+正式条款唯一主源为 `docs/agents/spec-contract.md`；经验与证据在 `LESSONS.md`，审核流程仍以 `docs/agents/pr-agent-review.md` 为主源。复用现有两个审查进程、快照、requirementsHash、reviewPolicyHash 和回执结构。新错题本允许 base 尚无文件；当前必需材料缺失及已有基线读取失败必须停止，不能将读取故障误报为不存在。
 
 受控 CLI 测试证明材料传递、版本绑定与失败关闭，不代替实际模型审查；历史业务证据只证明其原版本。此治理变更不要求业务浏览器、真实业务模型或线上数据验收，不授权全量 CI、合并、部署、关闭 Issue、安装 Hook 或定时自动化。实际结果及限制持续记录在 #1078；PR 使用“关联 #1078”，不自动关闭 Issue。
