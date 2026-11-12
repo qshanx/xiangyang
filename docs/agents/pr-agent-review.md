@@ -18,7 +18,7 @@ Spec: docs/specs/2026-10-02-collaboration-quality-gates.md
 
 完整需求和差异原样写入固定快照内 `.pr-review-input/requirements.json`、`diff.patch`，默认以短启动提示要求审查员读取全部材料，长内容分段或结构化核对；不内联全部历史证据而触发 CLI 单次输入长度限制，不删减、摘要或过滤历史失败。该目录名已存在时拒绝覆盖。原始 UTF-8 需求字节的 SHA256 继续作为 `requirementsHash`，相同材料另存于本轮 `.runtime/pr-agent-review/` 供复核；模型、独立进程、判定门槛和最终需求漂移复核均保持。
 
-[PR 工程错题本](../../LESSONS.md) 是两轴审查固定加载的经验输入。审查员读取当前版本及 base 版本，按每条的触发条件记录适用性、证据或不适用理由；已转正规则同时核对其正式规范主源，不能只看错题本摘要。当前正式增量是 [回归行为证据](spec-contract.md#regression-behavior-evidence)：适用的必需行为缺少验证时，不能给出依赖它的通过结论。候选仅提供复核线索，其本身不新增阻断；发现既有标准、已批准 Spec 违规或实际缺陷仍按原门槛报告。Done right 用于复用正确方法，不充当本次执行证据，也不计入 Seen。
+[PR 工程错题本](../../LESSONS.md) 是两轴审查固定加载的经验输入。审查员读取当前版本及 base 版本，按每条的触发条件记录适用性、证据或不适用理由；详细复盘按需读取 [工程经验复盘证据](pr-review-lessons-evidence.md)。已转正规则同时核对其正式规范主源，不能只看错题本摘要。当前正式增量是 [回归行为证据](spec-contract.md#regression-behavior-evidence)：适用的必需行为缺少验证时，不能给出依赖它的通过结论。候选仅提供复核线索，其本身不新增阻断；发现既有标准、已批准 Spec 违规或实际缺陷仍按原门槛报告。Done right 用于复用正确方法，不充当本次执行证据，也不计入 Seen。
 
 错题本的当前文本及 base 文本都进入固定需求快照和 `requirementsHash`，与其他标准共同绑定凭据；首次引入时 base 无该条目，以固定 base 和基线清单缺项表示，不伪造历史内容。审核器脚本变化仍通过 `reviewPolicyHash` 使旧凭据失效。删除、改写经验输入或正式规范后不能沿用旧通过结论；base 规则用于发现本 PR 自行削弱门槛，不能忽略已确认的规则替代关系。仍复用现有 Standards／Spec 两个进程、快照和回执，不增加第三条审查流水。
 
