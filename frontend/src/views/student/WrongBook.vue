@@ -1,5 +1,5 @@
 <template>
-  <div class="wrongbook-page" :class="{ 'detail-open': mobileDetail && selected, 'mobile-book-home': !mobileListOpen }">
+  <div class="wrongbook-page" :class="{ 'detail-open': mobileDetail && selected, 'mobile-book-home': !mobileListOpen, 'wide-pending-list': filterStatus === 'pending' && !selected && !archiveMode }">
     <section class="mobile-book-overview" aria-label="错题本首页">
     <section class="mobile-capture-entry" aria-label="拍题学习">
       <button type="button" class="mobile-capture-button" :disabled="submitting" @click="openCapture"><Camera aria-hidden="true" />录入错题</button>
@@ -59,7 +59,7 @@
           <span v-if="archiveMode" class="archive-check">{{ archiveIds.includes(question.id) ? '☑ 已选' : '☐ 选择此题' }}</span>
           <div class="card-meta"><span>{{ question.subject || '未分类' }} · <time>{{ formatDate(question.createdAt) }}</time></span><span class="card-status" :class="{ resolved: question.isResolved }">{{ question.isResolved ? '已订正' : '待订正' }}</span></div>
           <div class="card-preview" :class="{ 'with-image': question.hasSourceImage }">
-            <div v-if="question.title.trim() && question.title !== '上传的原题（请查看图片）'" class="card-stem rich-copy" v-html="renderRichMarkdown(question.title)" />
+            <div v-if="question.title.trim() && question.title !== '上传的原题（请查看图片）'" class="card-stem rich-copy" v-html="renderRichMarkdown(mobileViewport || question.hasSourceImage ? question.title : photoCardDisplayTitle(question.title, question.options))" />
             <WrongQuestionThumbnail v-if="question.hasSourceImage" :wrong-question-id="question.id" />
             <template v-else>
               <div v-for="option in question.options" :key="option.label" class="card-option"><span>{{ option.label }}.</span><span class="rich-copy" v-html="renderRichMarkdown(option.content)" /></div>
@@ -69,12 +69,12 @@
           <div class="card-knowledge-tags" aria-label="知识点标签"><span v-for="point in question.knowledgePoints.slice(0, 2)" :key="point">{{ point }}</span><small v-if="question.knowledgePoints.length && question.knowledgePointStatus === 'pending'">待确认</small></div>
           <small v-if="question.coachingCompletedAt" class="coaching-summary">本次辅导已结束</small>
         </button>
-        <section v-if="!archiveMode && (filteredSaved.length || savedError)" aria-label="收藏题">
+        <section v-if="!archiveMode && (filteredSaved.length || savedError)" class="saved-question-section" aria-label="收藏题">
           <h3>收藏题</h3>
           <p v-if="savedError" role="alert">{{ savedError }} <button type="button" @click="loadSavedQuestions">重试</button></p>
           <component :is="mobileViewport ? 'article' : 'button'" v-for="item in filteredSaved" :key="item.id" class="question-row" :type="mobileViewport ? undefined : 'button'" @click="!mobileViewport && openSavedDetail(item.id)">
             <div class="card-meta"><span>{{ item.card.subject || '未分类' }}</span><span class="card-status">收藏题 · {{ item.assessment.verdict === 'correct' ? '答对' : item.assessment.verdict === 'wrong' ? '答错' : '待判断' }}</span></div>
-            <div class="card-stem rich-copy" v-html="renderRichMarkdown(item.card.title)" />
+            <div class="card-stem rich-copy" v-html="renderRichMarkdown(mobileViewport ? item.card.title : photoCardDisplayTitle(item.card.title, item.card.options))" />
             <div v-for="option in item.card.options" :key="option.label" class="card-option"><span>{{ option.label }}.</span><span class="rich-copy" v-html="renderRichMarkdown(option.content)" /></div>
             <button v-if="mobileViewport" type="button" class="primary" :disabled="!!savedBusy" @click="learnSavedQuestion(item)">{{ savedBusy === item.id ? '正在打开…' : item.sessionId ? '继续 AI 辅导' : '跟 AI 教练学习' }}</button>
           </component>
@@ -156,11 +156,11 @@
           <p v-if="moveError" role="alert">{{ moveError }}</p>
         </div>
       </div>
-      <button v-else type="button" class="quiet notebook-detail-back mobile-back-icon" aria-label="关闭错题详情" @click="closeQuestionDetail">← 错题本</button>
+      <div v-else class="desktop-drawer-header"><strong>题目</strong><button type="button" class="quiet notebook-detail-back" aria-label="关闭错题详情" @click="closeQuestionDetail">×</button></div>
     </template>
-    <section v-if="!mobileViewport && desktopDrawerQuestion" aria-label="查看错题" class="notebook-question-detail">
-      <div class="rich-copy" v-html="renderRichMarkdown(desktopDrawerQuestion.title && desktopDrawerQuestion.title !== '上传的原题（请查看图片）' ? desktopDrawerQuestion.title : '暂未识别出题面')" />
-      <div v-for="option in desktopDrawerQuestion.options" :key="option.label" class="rich-copy"><strong>{{ option.label }}</strong><div v-html="renderRichMarkdown(option.content)" /></div>
+    <section v-if="!mobileViewport && desktopDrawerQuestion" aria-label="查看错题" class="notebook-question-detail desktop-drawer-question">
+      <div class="rich-copy" v-html="renderRichMarkdown(desktopDrawerQuestion.title && desktopDrawerQuestion.title !== '上传的原题（请查看图片）' ? photoCardDisplayTitle(desktopDrawerQuestion.title, desktopDrawerQuestion.options) : '暂未识别出题面')" />
+      <div v-for="option in desktopDrawerQuestion.options" :key="option.label" class="desktop-drawer-option"><strong>{{ option.label }}.</strong><div class="rich-copy" v-html="renderRichMarkdown(option.content)" /></div>
     </section>
     <section v-else-if="mobileViewport && viewedQuestion" aria-label="查看错题" class="notebook-question-detail">
       <p class="detail-meta"><span class="subject">{{ viewedQuestion.subject || '未分类' }}<template v-if="!viewedQuestion.knowledgePoints.length && viewedQuestion.sourceLessonTitle"> · {{ viewedQuestion.sourceLessonTitle }}</template></span><small v-if="viewedQuestion.coachingCompletedAt">本次辅导已结束</small></p>
@@ -192,6 +192,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElButton, ElSelect, ElOption, ElOptionGroup, ElMessage, type SelectInstance } from 'element-plus'
 import { Camera, Reading } from '@element-plus/icons-vue'
+import { photoCardDisplayTitle } from '@/modules/photo-study-display'
 import { wrongQuestionCoachRoute } from '@/modules/wrong-question-coach-route'
 import WrongQuestionSourceImage from './components/WrongQuestionSourceImage.vue'
 import WrongQuestionThumbnail from './components/WrongQuestionThumbnail.vue'
@@ -849,9 +850,21 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .back-button { display: inline-flex; }
 .command-bar { flex-wrap:wrap; }
 .header-actions { flex-wrap:wrap; }
+@media (min-width:1001px) {
+  :global([data-student-garden].app-main-layout:not(.focus-mode) .content-body:has(> .wrongbook-page.wide-pending-list)) { padding-inline:34px; }
+}
 @media (min-width:769px) {
+  :global([data-student-garden].app-main-layout:not(.focus-mode) .content-body > .wrongbook-page.wide-pending-list) { max-width:none; }
   .browsing .question-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:stretch; gap:18px; border:0; background:transparent; overflow:visible; }
   .browsing .list-empty { grid-column:1 / -1; }
+  .browsing .saved-question-section { grid-column:1 / -1; display:grid; grid-template-columns:subgrid; }
+  .saved-question-section > :is(h3, p) { grid-column:1 / -1; margin:0; }
+  .desktop-drawer-header { width:100%; display:flex; align-items:center; justify-content:space-between; }
+  .desktop-drawer-header strong { font-size:18px; }
+  .desktop-drawer-header button { min-width:44px; font-size:22px; }
+  .desktop-drawer-question { gap:12px; }
+  .desktop-drawer-option { display:grid; grid-template-columns:2ch minmax(0,1fr); column-gap:10px; align-items:baseline; }
+  .desktop-drawer-option :deep(p) { margin:0; }
   .browsing .question-row { position:relative; display:flex; flex-direction:column; gap:18px; min-width:0; padding:20px; border:1px solid var(--color-border); border-radius:var(--radius-lg); background:var(--color-bg-card); }
   .browsing .question-row:hover { border-color:var(--color-secondary); }
   .browsing .row-meta { position:absolute; top:10px; right:12px; }

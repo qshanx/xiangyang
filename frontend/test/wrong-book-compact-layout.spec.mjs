@@ -5,6 +5,7 @@ import { compile, createSSRApp } from 'vue'
 import { parse } from 'vue/compiler-sfc'
 import { renderToString } from 'vue/server-renderer'
 import { ElSelect, ElOption, ID_INJECTION_KEY, ZINDEX_INJECTION_KEY } from 'element-plus'
+import { photoCardDisplayTitle } from '../src/modules/photo-study-display.ts'
 
 const source = readFileSync(new URL('../src/views/student/WrongBook.vue', import.meta.url), 'utf8')
 const { descriptor } = parse(source)
@@ -16,6 +17,19 @@ function findByClass(node, className) {
     if (found) return found
   }
 }
+
+test('只有待订正浏览页能使用宽屏布局，订正与整理工作区保持原宽度', async () => {
+  const root = findByClass(descriptor.template.ast, 'wrongbook-page')
+  const render = compile(`<div ${root.props.map(prop => prop.loc.source).join(' ')}></div>`)
+  const renderFrame = overrides => renderToString(createSSRApp({
+    render,
+    data: () => ({ mobileDetail: false, mobileListOpen: true, selected: null, archiveMode: false, filterStatus: 'pending', ...overrides }),
+  }))
+  assert.match(await renderFrame(), /class="wrongbook-page wide-pending-list"/)
+  assert.doesNotMatch(await renderFrame({ selected: { id: 1 } }), /wide-pending-list/)
+  assert.doesNotMatch(await renderFrame({ archiveMode: true }), /wide-pending-list/)
+  assert.doesNotMatch(await renderFrame({ filterStatus: 'all' }), /wide-pending-list/)
+})
 
 test('工具栏只保留一个可搜索错题本下拉，新建在下拉底部', async () => {
   const toolbar = findByClass(descriptor.template.ast, 'book-toolbar')
@@ -79,7 +93,7 @@ test('题卡使用真实题干与选项，标签在底部，旧题占位标题�
     components: { WrongQuestionThumbnail: { template: '<span class="thumbnail-fixture">私有缩略图</span>' } },
     data: () => ({
       filteredList: [{ id: 1, subject: '数学', createdAt: '2026-09-29', options: [], ...question }],
-      selectedId: null, submitting: false,
+      selectedId: null, submitting: false, mobileViewport: false, photoCardDisplayTitle,
       renderRichMarkdown: text => text, formatDate: () => '09/29', selectQuestion() {},
       knowledgePointLabel: item => item.knowledgePoints.join(' · '),
     }),

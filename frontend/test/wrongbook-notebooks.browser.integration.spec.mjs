@@ -137,14 +137,6 @@ test('电脑题卡显示真实知识点与原详情', { skip: !base || !process.
       assert.ok(cardLayout.tagsTop >= cardLayout.previewBottom, '标签位于内容底部，不覆盖题目')
       assert.ok(cardLayout.height < 460, '图片不撑大题卡')
       assert.equal(cardLayout.columns, width >= 1440 ? 3 : 2)
-      if (width === 1920) {
-        const layout = await page.$eval('.wrongbook-page', element => {
-          const page = element.getBoundingClientRect(), body = element.parentElement.getBoundingClientRect()
-          return { width: page.width, left: page.left - body.left, right: body.right - page.right }
-        })
-        assert.equal(layout.width, 1140, '电脑宽屏列表沿用服务器原有宽度和留白')
-        assert.equal(layout.left, layout.right, '保留居中布局和两侧安全留白')
-      }
       if (process.env.CORE_CI_ARTIFACTS) {
         await mkdir(process.env.CORE_CI_ARTIFACTS, { recursive: true })
         await page.screenshot({ path: join(process.env.CORE_CI_ARTIFACTS, `wrongbook-cards-${width}.png`), fullPage: true })
