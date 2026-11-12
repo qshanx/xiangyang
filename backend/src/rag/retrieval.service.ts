@@ -46,6 +46,7 @@ export type RetrievalSnapshot = ReadonlyMap<number, {
 type ConversationTurn = { role: string; content: string; sources?: unknown }
 
 const ARTICLE_FOLLOWUP = /逐段|一段\s*一段|分段讲解|按段落|(?:下一|接着讲[下后]一)段/
+const ARTICLE_CONTINUATION = /^(?:(?:然后|后来|接下来|后面)呢[。.!！？?，,\s]*)?(?:(?:请)?(?:继续|接着)(?:讲(?:解)?|说)(?:一下)?(?:后(?:面|续)(?:的)?(?:内容|部分|情节|几段))?|(?:然后|后来|接下来|后面)呢)[。.!！？?\s]*$/
 const ARTICLE_REQUEST = /概括|总结|课文|故事|阅读|\bUnit\s*\d+\b/i
 const NEW_ARTICLE_SCOPE = /\b(?:Unit\s*\d+|Section\s+[AB]|\d{1,2}[a-z])\b|《|「|[“"]|换(?:一篇|课文|教材)|改讲/i
 
@@ -61,7 +62,7 @@ function articleTitle(question: string): string | undefined {
 export function isConversationArticleCandidate(question: string): boolean {
   if (/教材外|课本外|书外/.test(question)) return false
   const title = articleTitle(question)
-  return title === 'The Ugly Duckling' || Boolean(title && /\b1b\b/i.test(question)) || ARTICLE_FOLLOWUP.test(question)
+  return title === 'The Ugly Duckling' || Boolean(title && /\b1b\b/i.test(question)) || ARTICLE_FOLLOWUP.test(question) || ARTICLE_CONTINUATION.test(question.trim())
 }
 
 function escapeArticleTitle(title: string): string {
@@ -326,16 +327,18 @@ export class RetrievalService {
   async readConversationArticleContext(question: string, kbIds: number[], history: ConversationTurn[]) {
     if (!isConversationArticleCandidate(question)) return
     const title = articleTitle(question)
-    const paragraph = ARTICLE_FOLLOWUP.test(question)
+    const continuation = ARTICLE_CONTINUATION.test(question.trim())
+    const paragraph = continuation || ARTICLE_FOLLOWUP.test(question)
     if (paragraph && !title && !/教材|课文|词组|语法|关键句|\b1b\b/i.test(question)
       && !history.some(message => message.role === 'user' && articleTitle(message.content))) return
     const started = Date.now()
     try {
-      const result = await this.readConversationArticle(question, title, kbIds, history)
+      const result = await this.readConversationArticle(question, title, kbIds, history, continuation)
+      if (!result) return
       this.logger.log(`[coach-article] outcome=${result.outcome} chunks=${result.chunks.length} elapsedMs=${Date.now() - started}`)
       return {
         articleFocused: true,
-        background: (result.notice ? `${result.notice} 不得把任何教材外知识说成教材依据；如能提供一般性的背景，请明确标注。` : undefined) || '本轮教材依据是下方标注的完整检索片段；旧轮回答、搜索结果和来源卡上的短预览都不是本轮正文。先读完本轮片段，再按情节顺序讲解。片段可能不是全文，不得推测缺少的段落。若索引没有保留原版分段，明确说明后按情节顺序分组讲解，不标成原文段落。逐组说明词组、语法和关键句，自拟例句需注明。',
+        background: (result.notice ? `${result.notice} 不得把任何教材外知识说成教材依据；如能提供一般性的背景，请明确标注。` : undefined) || '本轮教材依据是下方标注的完整检索片段；旧轮回答、搜索结果和来源卡上的短预览都不是本轮正文。先读完本轮片段，再按情节顺序讲解。片段可能不是全文，不得推测缺少的段落。若索引没有保留原版分段，明确说明后按情节顺序分组讲解，不标成原文段落。逐组说明词组、语法和关键句，自拟例句需注明。' + (continuation ? '根据最近一轮明确要求或已经讲完的范围，从其后继续，不重新讲开头；历史回答只用来判断进度，不能当作课文依据。' : ''),
         ...(result.notice && paragraph ? { articleNotice: result.notice } : {}),
         chunks: result.chunks,
       }
@@ -381,9 +384,9 @@ export class RetrievalService {
     return { background, chunks }
   }
 
-  private async readConversationArticle(question: string, title: string | undefined, kbIds: number[], history: ConversationTurn[]): Promise<{
+  private async readConversationArticle(question: string, title: string | undefined, kbIds: number[], history: ConversationTurn[], continuation: boolean): Promise<{
     chunks: ChunkResult[]; outcome: 'unlocated' | 'no_body' | 'fragments'; notice?: string
-  }> {
+  } | undefined> {
     const unlocated = { chunks: [], outcome: 'unlocated' as const, notice: '我还没在所选教材的索引里定位到这篇课文。你可以告诉我课文标题，或指定单元和小节，我们再接着讲。' }
     const noBody = { chunks: [], outcome: 'no_body' as const, notice: '这次没有找到能核对的教材正文段落，暂时不能按课文顺序讲。你可以再指定单元和课文名，或先问我某个词组、句型。' }
     type SavedSource = { documentId: number; documentVersionId?: number; knowledgeBaseId: number; chunkId: number; fileHash: string }
@@ -405,12 +408,16 @@ export class RetrievalService {
         }
         sources.push(...pending)
         pending = []
-        if (ARTICLE_FOLLOWUP.test(message.content) && !NEW_ARTICLE_SCOPE.test(message.content) && !articleTitle(message.content)) continue
+        if ((ARTICLE_FOLLOWUP.test(message.content) || ARTICLE_CONTINUATION.test(message.content.trim()))
+          && !NEW_ARTICLE_SCOPE.test(message.content) && !articleTitle(message.content)) continue
         title = articleTitle(message.content)
         targetQuestion = message.content
         break
       }
     }
+    // A bare continuation only becomes article-scoped when recent history supplies
+    // an article target and a versioned citation from the currently selected book.
+    if (continuation && (!title || !sources.some(source => typeof source.documentVersionId === 'number' && Number.isSafeInteger(source.documentVersionId) && source.documentVersionId > 0))) return
     if (!title) return unlocated
     const snapshot = await this.captureSnapshot(kbIds, undefined, true)
     if (!snapshot?.size) return noBody
@@ -457,7 +464,8 @@ export class RetrievalService {
     }
     const anchored = matches.filter(match => sources.some(source => source.documentId === match.documentId
       && source.documentVersionId === match.documentVersionId && source.chunkId === match.chunkId))
-    const resolved = anchored.length ? anchored : matches
+    // Do not replace a continuation's verified reading with another matching fragment.
+    const resolved = (continuation || anchored.length > 0) ? anchored : matches
     if (resolved.length > 1) return unlocated
     return resolved.length === 1 ? { chunks: resolved, outcome: 'fragments' } : noBody
   }
