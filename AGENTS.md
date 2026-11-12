@@ -2,7 +2,7 @@
 
 ## 项目导航
 
-- 实施、验证、审核与交付 → 按 [AI 任务工作流](docs/agents/ai-task-workflow.md) 推进；默认一轮完整审核，后续只复核修复差异与未解决项。
+- 准备或实施功能／缺陷修复，以及验证、审核与交付 → 开始前先读取 [AI 任务工作流](docs/agents/ai-task-workflow.md) 并按其推进；默认一轮完整审核，后续只复核修复差异与未解决项。
 - 修改代码前，必须先读 [工程经验](LESSONS.md)，再读 [经验来源](docs/agents/pr-review-lessons-evidence.md) 中与本次任务相关的案例、适用条件及其正式规范；修复缺陷或变更回归测试时，还须读 [回归行为证据](docs/agents/spec-contract.md#regression-behavior-evidence)。不得因文档缺失或路径过时而跳过，须先核对任务版本并补齐可读取来源。候选只作排查线索，不新增 PR 阻断、不自动扩大测试；审核门禁和授权不变。
 - 首次实质工作前读取 `CLAUDE.md` 与 `PROJECT_STATUS.md` 顶部红线块；架构规则以 `CLAUDE.md` 为指南，协作流程与 CI 授权以本文件为准。
 - 定位非显然路径，或新建、删除、重命名文件前，读取 `CLAUDE_MAP.md`；改变 Module 权责、状态、Interface、依赖或核心流转前，读取 `ARCHITECTURE.md`。
