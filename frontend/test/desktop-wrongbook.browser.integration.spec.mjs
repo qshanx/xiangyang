@@ -1,7 +1,20 @@
 import assert from 'node:assert/strict'
+import { mkdir } from 'node:fs/promises'
+import { join } from 'node:path'
 import test from 'node:test'
 
 const base = process.env.TEST_BASE_URL
+const pendingQuestions = [
+  ['解方程：2(x + 3) = 14。', '一元一次方程'],
+  ['分解因式：x² − 6x + 9。', '完全平方公式'],
+  ['若 y = x² − 4x + 1，求 y 的最小值。', '二次函数'],
+  ['两条直角边长分别为 3 和 4，求斜边长。', '勾股定理'],
+  ['已知 3a = 2b，求 a 与 b 的比。', '比例'],
+  ['化简：3(2x − 1) − 2(x + 4)。', '整式的加减'],
+].map(([title, label], i) => ({
+  id: i + 1, questionId: i + 1, notebookId: 1, title, subject: '数学', createdAt: '2026-11-09T08:00:00Z',
+  resolved: false, wrongCount: 1, knowledgePoints: [label], knowledgePointStatus: 'matched',
+}))
 test('电脑端错题本保留入口', { skip: !base || !process.env.CHROME_EXECUTABLE_PATH, timeout: 30000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
@@ -16,13 +29,16 @@ test('电脑端错题本保留入口', { skip: !base || !process.env.CHROME_EXEC
       const path = new URL(r.url()).pathname
       if (!path.startsWith('/api/')) return void r.continue()
       if (path === '/api/student/wrong-questions' && fail) return void r.respond({ status:503, contentType:'application/json', body:JSON.stringify({message:'测试断网'}) })
-      const data = path === '/api/auth/me' ? { activeRole:'student', availableRoles:['student'] } : path === '/api/student/wrong-question-notebooks' ? [{id:1,name:'数学',count:0}] : []
+      const data = path === '/api/auth/me' ? { activeRole:'student', availableRoles:['student'] }
+        : path === '/api/student/wrong-question-notebooks' ? [{id:1,name:'数学',count:pendingQuestions.length}]
+        : path === '/api/student/wrong-questions' ? pendingQuestions : []
       void r.respond({status:200,contentType:'application/json',body:JSON.stringify({code:200,data})})
     })
     await page.goto(`${base}/student/wrong-book`)
     await page.waitForSelector('.page-message[role=alert]', {visible:true})
     fail = false
     await page.click('.page-message button')
+    await page.waitForSelector('.question-list .question-row', {visible:true})
     await page.waitForSelector('.book-toolbar .upload', {visible:true})
     for (const width of [1024,1440]) {
     await page.setViewport({width,height:1000})
@@ -38,17 +54,30 @@ test('电脑端错题本保留入口', { skip: !base || !process.env.CHROME_EXEC
       const { width, left } = element.getBoundingClientRect()
       return { width, left: left - element.parentElement.getBoundingClientRect().left, paddingLeft: parseFloat(paddingLeft), availableWidth: clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight) }
     })
-    const pending = await layout()
-    assert.equal(pending.paddingLeft, 34, '恢复旧版待订正列表的桌面页边距')
-    assert.ok(Math.abs(pending.width - pending.availableWidth) < 1, '待订正应铺满内容区，左右只留页面原有内边距')
-    assert.ok(Math.abs(pending.left - pending.paddingLeft) < 1, '待订正应贴齐内容区左边缘')
+    const assertLayout = ({ width, left, paddingLeft, availableWidth }, label) => {
+      assert.equal(width, 1140, `${label}保持原宽度`)
+      assert.equal(paddingLeft, 36, `${label}保持原页边距`)
+      const expectedLeft = paddingLeft + (availableWidth - width) / 2
+      assert.ok(Math.abs(left - expectedLeft) < 1, `${label}应居中，左侧间距应为 ${expectedLeft}px，实际 ${left}px`)
+    }
+    assertLayout(await layout(), '待订正')
+    const positions = await page.$$eval('.question-list .question-row', rows => rows.map(row => {
+      const { left, top } = row.getBoundingClientRect()
+      return { left, top }
+    }))
+    assert.equal(positions.filter(({ top }) => top === positions[0].top).length, 3)
+    const toolbarLeft = await page.$eval('.book-toolbar', element => element.getBoundingClientRect().left)
+    assert.equal(positions[0].left, toolbarLeft, '筛选栏和题卡左边对齐')
+    if (process.env.CORE_CI_ARTIFACTS) {
+      await mkdir(process.env.CORE_CI_ARTIFACTS, {recursive:true})
+      await page.mouse.move(0, 0)
+      await page.screenshot({path:join(process.env.CORE_CI_ARTIFACTS, 'wrongbook-pending-previous-layout-1920.png'), fullPage:true})
+    }
     await page.click('.statuses button:nth-child(3)')
     await page.waitForSelector('.statuses button:nth-child(3)[aria-pressed="true"]')
-    const saved = await layout()
-    assert.equal(saved.width, 1140, '切到收藏题后仍使用原来的宽度')
-    assert.equal(saved.paddingLeft, 36, '收藏题的外边距保持原样')
+    assertLayout(await layout(), '收藏题')
     await page.click('.statuses button:first-child')
     await page.waitForSelector('.statuses button:first-child[aria-pressed="true"]')
-    assert.deepEqual(await layout(), pending, '切回待订正恢复原先量到的宽度和边距')
+    assertLayout(await layout(), '切回待订正')
   } finally { await browser.close() }
 })
