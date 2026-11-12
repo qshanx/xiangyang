@@ -779,6 +779,7 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
         const versionId = 73
         const embedder = { areKnowledgeBasesReady: async () => true } as any
         const retrieval = new RetrievalService({
+          knowledgeDocument: db.knowledgeDocument,
           documentVersionChunk: { findMany: async () => [{ id: chunks[0].chunkId, metadata,
             content: `1a Read the captions. 1b The Ugly Duckling ${story} 1c Answer the questions.` }] },
         } as any, embedder, {} as any)
@@ -786,7 +787,9 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
           versionId, fileName: doc.fileName, fileHash: doc.fileHash, knowledgeBaseId: material.id,
         }]])
         // Any generic fallback is deliberately less useful than the same-version RAG.
-        retrieval.retrieve = async () => [chunks[1]]
+        let fallbackCount = 0
+        retrieval.readConversationBackground = async () => '同版第107页的无关通用背景'
+        retrieval.retrieve = async () => { fallbackCount++; return [chunks[1]] }
         ;(service as any).filterAccessibleKbIds = async (_userId: number, ids: number[]) => ids.filter(id => id === material.id)
         ;(service as any).conversation = new ConversationContext(db, retrieval)
         ;(service as any).retrieval = retrieval
@@ -805,7 +808,7 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
         const target = await session()
         await db.chatSession.update({ where: { id: target.id }, data: { selectedKbIds: JSON.stringify([material.id]) } })
         response = 'text'; replyText = '这是课文概括。[S1]'
-        await send(target.id, { content: '请用三句话概括 Unit 4 Section B 1b 的《丑小鸭》，从开头讲到结尾，说明依据的是哪份教材，不摘录原文。', agentUiVersion: 2 })
+        await send(target.id, { content: '请根据已选教材，用中文概括 Unit 4 Once upon a Time，Section B 活动 1b 的英文课文《丑小鸭》。请标出教材章节，不用抄原文。', agentUiVersion: 2 })
         const first = requests.at(-1)
         assert.ok(first.messages[0].content.includes(ending), '首轮须把正文结尾送入模型')
         if (configured) assert.match(first.messages[0].content, /合成指令/)
@@ -815,7 +818,7 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
           afterTextOffset: 0 }] }
         await db.chatMessage.update({ where: { id: oldReply.id }, data: { agentState: previous, content: '旧回答误判：后面的教材正文没有命中。[S7]' } })
         replyText = '桥边和池塘两处情节的讲解。[S1]'
-        const next = await send(target.id, { content: '请接着一段一段讲解。重点讲开头之后的两处情节，每处各给一个词组、一个语法点和一个自拟例句，并标注教材来源；只用这轮检索到的正文，不摘录原文。', agentUiVersion: 2 })
+        const next = await send(target.id, { content: '一段一段地讲解这篇课文。用自己的话说明每段的重要词组、语法和关键句的意思，不用抄课文。先讲开头两段。', agentUiVersion: 2 })
         const followup = requests.at(-1)
         const modelInput = JSON.stringify(followup.messages)
         assert.doesNotMatch(modelInput, /旧检索只找到开头|旧回答误判|old-material-search/, '旧轮检索回执不能成为本轮教材依据')
@@ -825,6 +828,31 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
         const stored = (await read(target.id)).at(-1)!
         assert.equal(stored.content, replyText)
         assert.equal((stored.sources as any)[0].documentVersionId, versionId)
+
+        replyText = '从上轮讲过的部分接着讲池塘结尾。[S1]'
+        const continued = await send(target.id, { content: '然后呢？继续讲后面的内容。', agentUiVersion: 2 })
+        const finalInput = JSON.stringify(requests.at(-1).messages)
+        assert.equal(fallbackCount, 0, '自然续讲不能回退到整本教材检索')
+        assert.ok(finalInput.includes(later) && finalInput.includes(ending), '第三轮必须把同课 RAG 正文送入模型')
+        assert.doesNotMatch(finalInput, /同版第107页的无关通用背景/)
+        assert.equal(continued.at(-1).sources[0].documentVersionId, versionId)
+        assert.equal(continued.at(-1).sources[0].chunkId, chunks[0].chunkId)
+        const reloaded = (await read(target.id)).at(-1)!
+        assert.equal(reloaded.content, replyText)
+        assert.equal((reloaded.sources as any)[0].documentVersionId, versionId)
+        assert.equal((reloaded.sources as any)[0].chunkId, chunks[0].chunkId)
+
+        const history = (await read(target.id)).map(row => ({ role: row.role, content: row.content || '', sources: row.sources }))
+        assert.equal(await retrieval.readConversationArticleContext('然后呢？', [material.id], [
+          ...history, { role: 'user', content: '请举一个圆周长的例子。' },
+        ]), undefined, '换题后普通续问不能被更早的课文锁定')
+        ;(retrieval as any).captureSnapshot = async () => new Map([[doc.id, {
+          versionId: versionId + 1, fileName: doc.fileName, fileHash: doc.fileHash, knowledgeBaseId: material.id,
+        }]])
+        const changedVersion = await retrieval.readConversationArticleContext('然后呢？', [material.id], history)
+        assert.equal(changedVersion?.articleFocused, true)
+        assert.ok(changedVersion?.articleNotice, '已保存版本不再可用时要说明缺少同版正文')
+        assert.deepEqual(changedVersion?.chunks, [])
       })
       ;(service as any).prepareTeachingInstruction = originals.prepareTeachingInstruction
       await t.test('教材首问没有可核验来源时不能冒称教材原文', async () => {
