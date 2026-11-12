@@ -18,6 +18,7 @@
 - 自然对话的自主工具与互动 UI 读 [#1082 Agent Spec](../../specs/2026-10-22-ai-coach-agent.md) 及 [公开协议](../../../backend/src/learning-core/public/v1/coach-agent-ui.ts)。呈现、工具凭证和提交保存在既有 conversation JSON/CAS；不迁移 PhotoSessionCoach 专属阶段，不把诊断卡提交转换为旧练习判分或完成事实。
 - 拍题模式与页面载体同时核对[双入口规格](../../superpowers/specs/2026-10-02-photo-question-routing-design.md)及[#1038 后续保护](../../specs/2026-10-07-photo-source-first-production.md)；旧三模式、旧布局或同名技术接口不得覆盖已确认入口和学习页。
 - collect 批量整页识别与候选核对按 [#1109 Spec](../../specs/2026-10-26-photo-page-agent.md) 和 [机器契约](../../../backend/src/student/photo-study/photo-agent-contract.ts)；新来源不要求逐题裁图，用户确认后收录。旧来源及专属学习阶段继续原规则，实际验收查 Issue。
+- 桌面拍题卡片交互和逐题录入的后续范围查 [#1172](https://github.com/qshanx/xiangyang/issues/1172)；错题本桌面待订正布局基准见[用户确认](https://github.com/qshanx/xiangyang/issues/1172#issuecomment-6824334326)。该确认不代表整单验收完成，其他范围查 Issue 后续记录。
 - #1066 的“取消错题辅导强制反思”不适用于课程五步学习；“完成本题”依根术语区分本次辅导完成、正式订正、错题流程完成和长期掌握。
 - [完整错题本交互 Spec](../../向阳学习产品-PRD与决策过程/产品发现与战略/00-主题档案/错题学习体验与入口/06-PRD/2026-09-26-完整错题本交互Spec.md) 是待审阅扩展方案，未明确采纳的路径不作为实施依据。来源冲突时先核对任务范围与确认记录，保留冲突证据。
 
