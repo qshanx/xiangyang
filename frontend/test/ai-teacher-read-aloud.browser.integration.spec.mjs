@@ -239,7 +239,7 @@ async function mockApi(request, requests, controls) {
   if (path === '/api/student/chat-sessions' && method === 'GET') return json([{ id: 31, title: '普通对话', subject: '', updatedAt: '2026-09-19T08:00:00.000Z', selectedKbIds: '[]', selectedModel: { id: 1 } }])
   if (path === '/api/student/chat-sessions/31/messages') return json([{
     id: 81, role: 'assistant', createdAt: '2026-09-19T08:00:00.000Z',
-    content: controls.chineseOnly ? '这是中文解释，不需要朗读。' : controls.wordOnly ? 'apple' : 'She goes to school every day.\n\nHe stays at home.' + (controls.extras ? '\n\n短语：every day。\n\n主语：he / she / it。\n\napple' : ''),
+    content: controls.layoutReply ?? (controls.chineseOnly ? '这是中文解释，不需要朗读。' : controls.wordOnly ? 'apple' : 'She goes to school every day.\n\nHe stays at home.' + (controls.extras ? '\n\n短语：every day。\n\n主语：he / she / it。\n\napple' : '')),
   }])
   if (path === '/api/student/chat-sessions/31/read-aloud-blocks/81') {
     if (controls.blocks === 'failed') return request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ errorCode: 'read_aloud_unavailable' }) })
@@ -372,8 +372,8 @@ test('AI coach defaults to sentences and lets students explicitly reveal short w
     assert.equal(countAudioRequests(requests), 2, 'only default sentences are prepared, not hidden words')
     assert.equal(await page.evaluate(() => window.__plays), 0)
     await page.waitForSelector('.read-aloud-toggle')
-    assert.ok(await page.$eval('.read-aloud-toggle', button => button.getBoundingClientRect().height >= 44))
-    assert.ok(await page.$eval('.read-aloud-toggle', button => { const rect = button.getBoundingClientRect(); return rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight }), 'mobile shortcut remains visible above the composer')
+    assert.equal(await page.$eval('.read-aloud-toggle', button => button.getBoundingClientRect().height), 36)
+    assert.ok(await page.$eval('.read-aloud-toggle', button => { const rect = button.getBoundingClientRect(); return rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight }), 'desktop shortcut remains visible above the composer')
     assert.ok(await page.$('.conversation-help .prompts .read-aloud-toggle'))
     if (process.env.READ_ALOUD_SIMPLE_SCREENSHOT) await page.screenshot({ path: process.env.READ_ALOUD_SIMPLE_SCREENSHOT })
     await page.focus('.read-aloud-toggle')
@@ -420,4 +420,56 @@ test('AI coach defaults to sentences and lets students explicitly reveal short w
     assert.equal(await page.$('.inline-read-aloud'), null)
     assert.equal(await page.$('.inline-read-aloud-retry'), null, 'failed discovery does not append a retry button to Chinese explanations')
   } finally { releasePhrase(); await browser.close() }
+})
+
+
+test('同一回答的加粗正确，桌面按钮紧凑且手机仍为 44px', { skip: skipReason, timeout: 25_000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
+  const layoutReply = [
+    '## 英语短语讲解',
+    '',
+    '先看句子，再找动词和副词。',
+    '',
+    '- 短语：** swam well**，表示「游得好」。',
+    '- **正常加粗**也要保留。',
+    '',
+    'She goes to school every day.',
+    '',
+    '公式 $2 + 2 = 4$ 和代码 `** keep literal**` 保持原样。',
+  ].join('\n')
+  const results = []
+  try {
+    for (const width of [1440, 390]) {
+      const page = await browser.newPage()
+      await page.setViewport({ width, height: width < 769 ? 844 : 900, isMobile: width < 769, hasTouch: width < 769 })
+      await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'synthetic-layout-test'))
+      await page.setRequestInterception(true)
+      const requests = []
+      page.on('request', request => void mockApi(request, requests, { audio: 'success', blocks: 'success', layoutReply }))
+      await page.goto(`${baseUrl}/student/ai-teacher?session=31`, { waitUntil: 'domcontentloaded' })
+      await page.waitForSelector('.conversation-help .read-aloud-toggle', { visible: true })
+      if (process.env.COACH_LAYOUT_EVIDENCE) await page.screenshot({ path: `${process.env.COACH_LAYOUT_EVIDENCE}/coach-${width}.png` })
+      results.push(await page.evaluate(() => {
+        const message = document.querySelector('.message-row.assistant .msg-text')
+        const height = selector => document.querySelector(selector).getBoundingClientRect().height
+        return {
+          bold: [...message.querySelectorAll('strong')].map(el => el.textContent),
+          rawStars: message.textContent.includes('** swam well**'),
+          headings: message.querySelectorAll('h2').length,
+          listItems: message.querySelectorAll('li').length,
+          code: message.querySelector('code')?.textContent,
+          formula: Boolean(message.querySelector('.katex')),
+          followup: height('.conversation-help .prompts button:not(.read-aloud-toggle)'),
+          readAloud: height('.conversation-help .read-aloud-toggle'),
+        }
+      }))
+      await page.close()
+    }
+  } finally { await browser.close() }
+  const expected = { bold: ['swam well', '正常加粗'], rawStars: false, headings: 1, listItems: 2, code: '** keep literal**', formula: true }
+  assert.deepEqual(results, [
+    { ...expected, followup: 36, readAloud: 36 },
+    { ...expected, followup: 44, readAloud: 44 },
+  ])
 })
