@@ -1,5 +1,5 @@
 <template>
-  <div class="wrongbook-page" :class="{ 'detail-open': mobileDetail && selected, 'mobile-book-home': !mobileListOpen, 'wide-pending-list': filterStatus === 'pending' && !selected && !archiveMode }">
+  <div class="wrongbook-page" :class="{ 'detail-open': mobileDetail && selected, 'mobile-book-home': !mobileListOpen }">
     <section class="mobile-book-overview" aria-label="错题本首页">
     <section class="mobile-capture-entry" aria-label="拍题学习">
       <button type="button" class="mobile-capture-button" :disabled="submitting" @click="openCapture"><Camera aria-hidden="true" />录入错题</button>
@@ -850,11 +850,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .back-button { display: inline-flex; }
 .command-bar { flex-wrap:wrap; }
 .header-actions { flex-wrap:wrap; }
-@media (min-width:1001px) {
-  :global([data-student-garden].app-main-layout:not(.focus-mode) .content-body:has(> .wrongbook-page.wide-pending-list)) { padding-inline:34px; }
-}
 @media (min-width:769px) {
-  :global([data-student-garden].app-main-layout:not(.focus-mode) .content-body > .wrongbook-page.wide-pending-list) { max-width:none; }
   .browsing .question-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:stretch; gap:18px; border:0; background:transparent; overflow:visible; }
   .browsing .list-empty { grid-column:1 / -1; }
   .browsing .saved-question-section { grid-column:1 / -1; display:grid; grid-template-columns:subgrid; }
