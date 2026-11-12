@@ -31,5 +31,21 @@ test('电脑端错题本保留入口', { skip: !base || !process.env.CHROME_EXEC
     assert.equal(await page.$$eval('.statuses button', els => els.filter(e => e.getBoundingClientRect().width > 0).length), 4)
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${width}px 桌面无横向溢出`)
     }
+    await page.setViewport({ width:1920, height:1000 })
+    const layout = () => page.$eval('.wrongbook-page', element => {
+      const { clientWidth } = element.parentElement
+      const { paddingLeft, paddingRight } = getComputedStyle(element.parentElement)
+      const { width, left } = element.getBoundingClientRect()
+      return { width, left: left - element.parentElement.getBoundingClientRect().left, paddingLeft: parseFloat(paddingLeft), availableWidth: clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight) }
+    })
+    const pending = await layout()
+    assert.equal(pending.paddingLeft, 34, '恢复旧版待订正列表的桌面页边距')
+    assert.ok(Math.abs(pending.width - pending.availableWidth) < 1, '待订正应铺满内容区，左右只留页面原有内边距')
+    assert.ok(Math.abs(pending.left - pending.paddingLeft) < 1, '待订正应贴齐内容区左边缘')
+    await page.click('.statuses button:nth-child(3)')
+    await page.waitForSelector('.statuses button:nth-child(3)[aria-pressed="true"]')
+    const saved = await layout()
+    assert.equal(saved.width, 1140, '切到收藏题后仍使用原来的宽度')
+    assert.equal(saved.paddingLeft, 36, '收藏题的外边距保持原样')
   } finally { await browser.close() }
 })
