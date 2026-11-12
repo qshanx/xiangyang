@@ -18,6 +18,19 @@ function findByClass(node, className) {
   }
 }
 
+test('只有待订正浏览页能使用宽屏布局，订正与整理工作区保持原宽度', async () => {
+  const root = findByClass(descriptor.template.ast, 'wrongbook-page')
+  const render = compile(`<div ${root.props.map(prop => prop.loc.source).join(' ')}></div>`)
+  const renderFrame = overrides => renderToString(createSSRApp({
+    render,
+    data: () => ({ mobileDetail: false, mobileListOpen: true, selected: null, archiveMode: false, filterStatus: 'pending', ...overrides }),
+  }))
+  assert.match(await renderFrame(), /class="wrongbook-page wide-pending-list"/)
+  assert.doesNotMatch(await renderFrame({ selected: { id: 1 } }), /wide-pending-list/)
+  assert.doesNotMatch(await renderFrame({ archiveMode: true }), /wide-pending-list/)
+  assert.doesNotMatch(await renderFrame({ filterStatus: 'all' }), /wide-pending-list/)
+})
+
 test('工具栏只保留一个可搜索错题本下拉，新建在下拉底部', async () => {
   const toolbar = findByClass(descriptor.template.ast, 'book-toolbar')
 

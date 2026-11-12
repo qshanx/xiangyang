@@ -47,5 +47,8 @@ test('电脑端错题本保留入口', { skip: !base || !process.env.CHROME_EXEC
     const saved = await layout()
     assert.equal(saved.width, 1140, '切到收藏题后仍使用原来的宽度')
     assert.equal(saved.paddingLeft, 36, '收藏题的外边距保持原样')
+    await page.click('.statuses button:first-child')
+    await page.waitForSelector('.statuses button:first-child[aria-pressed="true"]')
+    assert.deepEqual(await layout(), pending, '切回待订正恢复原先量到的宽度和边距')
   } finally { await browser.close() }
 })
