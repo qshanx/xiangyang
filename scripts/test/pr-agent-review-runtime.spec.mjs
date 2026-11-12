@@ -63,15 +63,17 @@ test('fresh CLI reviewers are automatic, failure blocks, and changed Issue inval
     git('init'); git('config', 'user.email', 'fixture@example.invalid'); git('config', 'user.name', 'Fixture')
     writeFileSync(join(root, '.gitignore'), '.runtime/\n')
     writeFileSync(join(root, 'AGENTS.md'), 'Scoped changes only.\n')
-    const contractPath = 'docs/agents/spec-contract.md', lessonsPath = 'docs/agents/pr-review-lessons.md'
+    const contractPath = 'docs/agents/spec-contract.md', lessonsPath = 'LESSONS.md', legacyLessonsPath = 'docs/agents/pr-review-lessons.md'
     const baseContract = 'Baseline verification contract: execute the protected behavior.\n'
     const currentContract = 'LESSON-001: exercise the branch and assert the restored result.\n'
     const currentLessons = 'LESSON-001 Seen 3; LESSON-002 candidate Seen 2; Done right: read authoritative state.\n'
     writeFileSync(join(root, contractPath), baseContract)
+    writeFileSync(join(root, legacyLessonsPath), 'legacy lesson evidence')
     git('add', '.'); git('commit', '-m', 'baseline'); git('update-ref', 'refs/remotes/origin/main', 'HEAD')
     writeFileSync(join(root, 'docs/specs/task.md'), 'AC-01: fixed public behavior\n')
     writeFileSync(join(root, contractPath), currentContract)
     writeFileSync(join(root, lessonsPath), currentLessons)
+    rmSync(join(root, legacyLessonsPath))
     git('add', '.'); git('commit', '-m', 'implement fixture')
     const body = join(root, '.runtime-body.md')
     // Body is deliberately outside the tracked tree, as in normal verified-pr usage.
@@ -95,7 +97,7 @@ const snapshot=process.argv[process.argv.indexOf('-C')+1];
 const material=JSON.parse(readFileSync(snapshot+'/.pr-review-input/requirements.json','utf8'));
 const patch=readFileSync(snapshot+'/.pr-review-input/diff.patch','utf8');
 const standards=material.standards,baselineStandards=material.baselineStandards;
-if(!standards.some(item=>item.path==='docs/agents/spec-contract.md')||!standards.some(item=>item.path==='docs/agents/pr-review-lessons.md')||!baselineStandards.some(item=>item.path==='docs/agents/spec-contract.md')||!input.includes('baselineStandards')||!input.includes('LESSON-001')||!input.includes('候选条目仅是风险线索')||!input.includes('Done right')){process.stderr.write('missing review lessons or baseline policy');process.exit(99);}
+if(!standards.some(item=>item.path==='docs/agents/spec-contract.md')||!standards.some(item=>item.path==='LESSONS.md')||!baselineStandards.some(item=>item.path==='docs/agents/spec-contract.md')||!input.includes('baselineStandards')||!input.includes('LESSON-001')||!input.includes('候选条目仅是风险线索')||!input.includes('Done right')){process.stderr.write('missing review lessons or baseline policy');process.exit(99);}
 appendFileSync(${JSON.stringify(join(root, '.runtime/materials'))},JSON.stringify({standards,baselineStandards})+'\\n');
 if(require('node:crypto').createHash('sha256').update(JSON.stringify(material)).digest('hex')!==identity.requirementsHash||material.issues[0].comments[0].body!==JSON.parse(readFileSync(process.env.REVIEW_FIXTURE_COMMENTS_FILE,'utf8'))[0][0].body||!patch.includes('fixed public behavior')){process.stderr.write('incomplete immutable review input');process.exit(98);}
 appendFileSync(${JSON.stringify(join(root, '.runtime/input-lengths'))},JSON.stringify({prompt:input.length,requirements:JSON.stringify(material).length})+'\\n');
@@ -153,7 +155,7 @@ writeFileSync(process.argv[process.argv.indexOf('--output-last-message')+1],JSON
     assert.deepEqual(capturedRequirements.issues[0].comments, comments[0])
     const expectedMaterials = {
       standards: [{ path: 'AGENTS.md', content: 'Scoped changes only.' }, { path: contractPath, content: currentContract.trim() }, { path: lessonsPath, content: currentLessons.trim() }],
-      baselineStandards: [{ path: 'AGENTS.md', content: 'Scoped changes only.' }, { path: contractPath, content: baseContract.trim() }],
+      baselineStandards: [{ path: 'AGENTS.md', content: 'Scoped changes only.' }, { path: contractPath, content: baseContract.trim() }, { path: lessonsPath, sourcePath: legacyLessonsPath, content: 'legacy lesson evidence' }],
     }
     assert.deepEqual({ standards: capturedRequirements.standards, baselineStandards: capturedRequirements.baselineStandards }, expectedMaterials)
     for (const material of readFileSync(join(root, '.runtime/materials'), 'utf8').trim().split('\n').map(JSON.parse)) {

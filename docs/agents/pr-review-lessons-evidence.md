@@ -1,0 +1,248 @@
+# 工程经验复盘证据
+
+此文件保存经验的编号、案例、复盘、计数和详细证据；开发前的可执行经验见 [LESSONS.md](../../LESSONS.md)，按经验主题查阅对应来源。
+
+维护时，先从具体事故提炼出同类任务可复用的判断与做法：去掉项目名、事故名和提交号后，经验仍应说明何时适用、如何行动及为什么。`LESSONS.md` 每条保留简短原则和必要条件；具体案例、修复经过、验收状态与计数写在本文件，避免把缩短的事故报告当成经验。
+
+2026-11-12 阅读整理：将用户原路径与两轮追问的提醒前置，收窄 LESSON-008 到本轮输入与旧上下文的错配、LESSON-009 到归档交付命令。复用下列已确认案例；开头的用户场景提示与 LESSON-008 引用同一事故，不新增事件或发现日，不变更正式规则。
+
+关联 #1078。这里记录工程复盘经验，与学生业务的错题本无关；正式审核入口见 [自动独立 PR 审查](pr-agent-review.md)。本轮于 2026-10-22 回溯核对，历史证据基线为 `76ffcd5d`；日期来自下列当日复盘记录，不把 commit 时间当作复盘时间。
+
+## 记录、计数与转正
+
+- 复盘关注修复后返工、不该合入的变更、验证未触达目标三类事件；值得复用的正确做法另记 **Done right**。
+- **Seen** 只累计同一教训在 Asia/Shanghai 不同自然日发生的独立问题复盘。同日多轮只记一次；同一事故的连续补丁、重复归档、分支继承或合并不重复计数。只有 commit、没有可确认的问题复盘日时记为待核线索，不增加 Seen。
+- Done right 有自己的日期和证据，不作为重犯次数。计数是已确认的下限，不表示穷尽全部历史。历史执行结果只证明其原版本与声明范围，本轮未重跑这些业务测试。
+- 同一教训达到三个不同复盘日后，先核对事件独立性，再纳入正式规范；错题本仅保留摘要、证据和规范指针，不重复维护条款。本次仅 LESSON-001 已获转正授权，其余均保留候选。
+- 候选是按变更触发的检查线索，不能仅凭候选身份新增 PR 阻断；若发现违反已有标准、已批准 Spec 或实际缺陷，按其原依据报告。已有正式规则不会因本表 Seen 不足而失效。
+- 新事件沿用稳定 ID，补日期、错误原因、commit／Issue 和可复核材料，再重算 Seen；无证据不加数。仍由现有任务复盘及 PR 流程维护，本次没有启用夜间自动任务。
+
+| ID | 摘要 | 状态 | Seen |
+|---|---|---|---|
+| LESSON-001 | 测试实际触达目标动作、分支与完成后状态 | 已转正 | 3× |
+| LESSON-002 | 旧异步操作失效后停止整条副作用链 | 候选 | 2× |
+| LESSON-003 | 重试复用原请求快照 | 候选 | 1× |
+| LESSON-004 | 共享判定覆盖最终保存者 | 候选 | 1× |
+| LESSON-005 | 读取和写入均检查当前角色及目标资源授权 | 候选 | 2× |
+| LESSON-006 | 恢复覆盖已持久化、尚未完成的中间态 | 候选 | 2× |
+| LESSON-007 | 幂等指纹升级验证历史重放 | 候选 | 1× |
+| LESSON-008 | 本轮输入匹配当前任务，避免旧上下文干扰 | 候选 | 2× |
+| LESSON-009 | 从源码归档验证实际交付命令 | 候选 | 1× |
+| LESSON-010 | 依赖变化后重新判定派生结果 | 候选 | 1× |
+| LESSON-011 | 回读失败保留已确认事实 | 候选 | 1× |
+| LESSON-012 | 默认值保留显式选择 | 候选 | 1× |
+| LESSON-013 | 恢复行为先确认历史基准 | 候选 | 1× |
+| LESSON-014 | 流式超时区分进展与停滞 | 候选 | 1× |
+
+<a id="lesson-001"></a>
+
+## 一、测试要覆盖用户真正关心的行为
+
+### LESSON-001｜测试实际触达目标行为
+
+**通俗地说：** 测试变绿之前，要确认真的做了要保护的操作，并检查完成后的结果。
+
+状态：已转正；Seen：3×。触发：修复缺陷，或新增、修改、删除回归测试及其夹具。
+
+教训摘要：测试标题和绿色结果不能代替目标行为证据；正式条款只维护在 [回归行为证据](spec-contract.md#regression-behavior-evidence)。
+
+| 复盘日 | 独立事件与原因 | 证据 |
+|---|---|---|
+| 2026-10-09 | #984：旧 worker 保护测试未实际使用旧 token 写入，原通过标题不能证明拒绝旧写入。 | [当日复盘](https://github.com/qshanx/xiangyang/blob/205e659212fd161389b1f0a2c8ee7c002082e0a3/PROJECT_LOG.md)、[补测 fff17851](https://github.com/qshanx/xiangyang/commit/fff17851ef76376c3bd061fc66d8dec9a2fe7244) |
+| 2026-10-11 | #998：Mock 同题干回执耗尽，另一种失败掩盖真正的 needs_review 恢复分支。 | [当日复盘与修复 3dfbe00e](https://github.com/qshanx/xiangyang/commit/3dfbe00e6280fdb1b62069111ac8a0626d527142) |
+| 2026-10-15 | #1055：CI 全绿，但暂停场景仅断言恢复前，漏掉恢复后和刷新后的聊天草稿丢失。 | [当日复盘与修复 bd758f31](https://github.com/qshanx/xiangyang/commit/bd758f31a8267dffc2ac172dae57c34e700b5ab8) |
+
+**Done right：** 10-09 用最新 stateVersion 配旧 token 实际调用 writeArtifacts，断言 409、零产物和指针不变（[测试](https://github.com/qshanx/xiangyang/blob/fff17851ef76376c3bd061fc66d8dec9a2fe7244/backend/test/document-version-write-cutover.spec.ts)）；10-11 为目标失败准备足量响应并拒绝未配置请求（[测试](https://github.com/qshanx/xiangyang/blob/3dfbe00e6280fdb1b62069111ac8a0626d527142/backend/test/photo-source-first.postgres.integration.spec.ts)）；10-15 增加恢复及刷新后的草稿断言，保留同例旧行为 4 项目标失败及修复后 9/9 的原记录（[测试](https://github.com/qshanx/xiangyang/blob/bd758f31a8267dffc2ac172dae57c34e700b5ab8/frontend/test/photo-practice-cards.browser.integration.spec.mjs)）。这些是历史专项证据，不是本轮或线上复验。
+
+## 二、切换和重试时保护当前操作
+
+### LESSON-002｜旧异步操作失效后停止副作用链
+
+**通俗地说：** 用户切换页面或会话后，旧请求及其后续动作不能覆盖新的状态。
+
+状态：候选；Seen：2×。触发：异步请求、切换任务／会话、页面卸载、排队命令及 catch/finally 清理。
+
+教训：请求过期后，后续回调、读取、写入和 URL 更新都要核对原操作身份；仅丢弃首个响应不足以保护新页面。
+
+| 复盘日 | 独立事件与原因 | 证据 |
+|---|---|---|
+| 2026-09-10 | #581：切换模型后，旧会话列表响应将新选择覆盖为旧模型。 | [原因、原样复现及修复](https://github.com/qshanx/xiangyang/blob/1be75b5b9cd98cd7eb49561f5af8c80bdcca5a20/docs/specs/2026-09-10-chat-model-selection-race.md) |
+| 2026-10-06 | #1013：离开／重入后，旧 plan 删除新 roundId，旧 start 响应改写新 URL；同日卸载及队列补修合并计一次。 | [当日复盘与修复 4cfe6512](https://github.com/qshanx/xiangyang/commit/4cfe651256e4b356dc857c40f0c027e8071277ec) |
+
+**Done right：** 2026-09-13 #618 将 run/cancel/dispose、流读取取消和操作代次集中管理，并覆盖卸载、取消和交错回调（[验收边界与测试入口](https://github.com/qshanx/xiangyang/blob/b75d60e64905f8dbef02ea971de468c3a332394d/docs/acceptance/2026-09-13-wrong-question-stream-618.md)）。该日作为正确做法，不计第三次问题复盘；浏览器使用合成服务端状态，不证明真实模型或线上效果。
+
+### LESSON-003｜重试复用原请求快照
+
+**通俗地说：** 同一次请求重试时，继续使用原来的文字和附件，不混入后来输入。
+
+状态：候选；Seen：1×。触发：请求重试、流中断恢复、输入附件及 pending 命令。
+
+教训：同一 requestId 的目标、文字和附件语义应来自原提交快照；新输入不能混入旧重试，清理输入须依据对应权威回执。
+
+| 复盘日 | 独立事件与原因 | 证据 |
+|---|---|---|
+| 2026-10-15 | #1066：题卡重试追加当前独立聊天图片，改变原 requestId 的内容并触发 409。 | [修复 ff084092](https://github.com/qshanx/xiangyang/commit/ff0840928566612841b46368ff17f9276fcd35ab)、[当日复盘及 HTTP/PG 补证 82ada01a](https://github.com/qshanx/xiangyang/commit/82ada01a991ccecbcb8a73c8e803d47a78fa64ae) |
+
+**Done right：** 2026-09-13 #618 保留稳定请求 ID、手动重试和服务端事实回读（[记录](https://github.com/qshanx/xiangyang/blob/b75d60e64905f8dbef02ea971de468c3a332394d/docs/acceptance/2026-09-13-wrong-question-stream-618.md)）；2026-09-21 #617/#619 的可选恢复复用幂等键和正文，并由行为测试覆盖（[记录及测试入口](https://github.com/qshanx/xiangyang/blob/4b35f99c9271b0828a450958a16b32dc218030aa/docs/acceptance/2026-09-21-chat-turn-reliability.md)）。二者不计问题次数；历史本地夹具不等于线上验收。
+
+**Done right（2026-11-11 复查）：** [PR #1209](https://github.com/qshanx/xiangyang/pull/1209) 使用原会话、原请求体和原请求编号重连一次；本地 Chrome 检查答复与引用恢复、再次断流保留已显示内容、主动停止不重连。生产断流和刷新回读仍按 [#1181](https://github.com/qshanx/xiangyang/issues/1181) 单独验收；该记录不增加 Seen。
+
+## 三、从入口到保存保持规则和权限一致
+
+### LESSON-004｜共享判定覆盖最终保存者
+
+**通俗地说：** 多个环节共用判断规则时，要检查最终保存的地方是否也遵守。
+
+状态：候选；Seen：1×。触发：判重、准入、身份或有效性规则有多个调用方，尤其涉及生成与最终保存。
+
+教训：沿调用链及适用的并列入口核对同一业务判定，直到最终状态所有者，并在实际路径验证正反例，不能只测共享 helper。2026-11-12 将这条扩展为开发前的同类路径检查，另据 LESSON-008 中普通／固定指令入口共同漏取正文的已登记事故；仅补充适用范围，两条历史记录的 Seen 均不增加。
+
+| 复盘日 | 独立事件与原因 | 证据 |
+|---|---|---|
+| 2026-10-16 | #1055：分析层已允许同题干、不同选项，保存 owner 仍按题干拒绝合法新题；同日连续修复只计一次。 | [当日复盘与修复 7272533c](https://github.com/qshanx/xiangyang/commit/7272533cfbd53e5d08bb21c5ad81484c9f85685d)、[实际验收记录](https://github.com/qshanx/xiangyang/issues/1055#issuecomment-6206642611) |
+
+**Done right：** 2026-10-16 将完整题目判重留在既有练习模块供分析与保存两处消费；owner 正向用例在旧代码精确失败，同时保护旧题关闭、评估不追加及唯一重放（[测试](https://github.com/qshanx/xiangyang/blob/7272533cfbd53e5d08bb21c5ad81484c9f85685d/backend/test/wrong-question-dialogue-practice.spec.ts)）。本轮未复跑；10-13 集成线索不足以另计一次。
+
+### LESSON-005｜当前角色与目标资源共同授权
+
+**通俗地说：** 访问资源时，同时核对当前角色和对该资源的权限。
+
+状态：候选；Seen：2×。触发：新增或复用列表、预览、下载、编辑入口，或调整多角色和资源授权。
+
+教训：每个实际入口核对当前激活角色与具体资源权限；拥有全局能力或账号另有管理员角色不能代替当前授权。
+
+| 复盘日 | 独立事件与原因 | 证据 |
+|---|---|---|
+| 2026-10-07 | #984：教材复核需以当前角色限制访问，不能借同账号其他管理员归属越权；同日多角色及资源补修合并计一次。 | [修复 e4bb2b8c](https://github.com/qshanx/xiangyang/commit/e4bb2b8c1f5928e9c8a9528b430618e85005a261)、[当日复盘与当前版本证据 7e900088](https://github.com/qshanx/xiangyang/commit/7e9000885814a74587ca1dde95f96fb45d333e93) |
+| 2026-10-21 | #1074：版本正文预览只有全局 knowledge_base:view 检查，缺少目标知识库 grant。 | [当日复盘与修复 cbe5f72f](https://github.com/qshanx/xiangyang/commit/cbe5f72f88b899c8c680dad76804348bbb50d3ca) |
+
+**Done right：** 10-07 实测同账号其他管理员归属不能让当前自定义角色通过，未获知识库授权的有效角色也被拒绝（上述 7e900088 的脱敏验收记录）；10-21 用仅有全局查看权限的用户实际请求预览并断言 403（[测试](https://github.com/qshanx/xiangyang/blob/cbe5f72f88b899c8c680dad76804348bbb50d3ca/backend/test/grade7-math-structured-rag-http.postgres.integration.spec.ts)）。9-29 设计修订不计问题复盘；本轮未读取私有内容或复跑业务路径。
+
+## 四、恢复和版本升级要照顾已有记录
+
+### LESSON-006｜恢复覆盖已写入但未完成的窗口
+
+**通俗地说：** 操作中途已经写入部分数据时，要验证中断后可以安全恢复。
+
+状态：候选；Seen：2×。触发：多步持久化、任务租约、回执、版本晋升及中断恢复。
+
+教训：在写入完成标记之前注入中断，核对重试不重复写、不误报完成，也不让旧执行者继续提交。
+
+| 复盘日 | 独立事件与原因 | 证据 |
+|---|---|---|
+| 2026-10-07 | #984：回执已落盘、恢复记录尚未建立的窗口会破坏恢复；同日四段与三角形入口的补修合并计一次。 | [复盘归档 7e900088](https://github.com/qshanx/xiangyang/commit/7e9000885814a74587ca1dde95f96fb45d333e93)、[修复 932c90b7](https://github.com/qshanx/xiangyang/commit/932c90b700c919f4048a8a775e36ba4b88b9fe6f) |
+| 2026-10-21 | #1074：产物写入后、promotion 前 worker 中断，过期租约恢复若复写原 generation 会撞到不可变产物。 | [当日复盘与修复 e93bda59](https://github.com/qshanx/xiangyang/commit/e93bda596305a6303aab6b758fccf4bab9084694) |
+
+**Done right：** 10-07 对真实临时私有根注入提交后 disconnect，按同回执恢复并检查再次重试零文件／数据库写入（上述复盘归档）；10-21 实际隔离 PostgreSQL/Nest HTTP 覆盖产物后中断、租约过期、新 generation 恢复及旧版本保留（[测试](https://github.com/qshanx/xiangyang/blob/e93bda596305a6303aab6b758fccf4bab9084694/backend/test/grade7-math-structured-rag-http.postgres.integration.spec.ts)）。9-20、10-03 仅 commit 线索不计 Seen；历史合成验收不证明生产内容入库。
+
+### LESSON-007｜指纹升级保留历史幂等身份
+
+**通俗地说：** 调整数据指纹后，要检查旧记录重新提交时是否仍能识别。
+
+状态：候选；Seen：1×。触发：哈希、序列化、manifest／metadata 字段或幂等键升级。
+
+教训：用升级前的成功记录重放相同输入，确认仍复用原身份；真正业务内容变化才应建立新版本。
+
+| 复盘日 | 独立事件与原因 | 证据 |
+|---|---|---|
+| 2026-10-21 | #1074：修改 canonical identity 会使历史成功回执失去原身份；同日图形修订、指纹纠正及后续重放补修不重复计数。 | [修复 2bb5e10c](https://github.com/qshanx/xiangyang/commit/2bb5e10c7d4d6708ac1ed42bcf9c1e7e96ac82d0)、[当日复审归档 bed3e649](https://github.com/qshanx/xiangyang/commit/bed3e6491e28aeada0ec0fc0f77782314e585e88) |
+
+**Done right：** 2026-10-21 保留升级前 JSON.stringify(parsed) 的计算时机和摘要，把既有值写入新版 manifest；[service 单测](https://github.com/qshanx/xiangyang/blob/2bb5e10c7d4d6708ac1ed42bcf9c1e7e96ac82d0/backend/test/verified-textbook-import.service.spec.ts#L500-L538)验证指纹兼容，[HTTP/PG 回归](https://github.com/qshanx/xiangyang/blob/2bb5e10c7d4d6708ac1ed42bcf9c1e7e96ac82d0/backend/test/grade7-math-structured-rag-http.postgres.integration.spec.ts#L355-L379)确认同一输入重放不新增版本、仅图形审核修订会建立新 ready generation。归档记录的定向及隔离 HTTP/PG 通过仅属其历史版本，本轮未复跑。
+
+## 五、AI 功能要核对模型实际收到什么
+
+### LESSON-008｜本轮输入匹配当前任务
+
+**通俗地说：** 新一轮任务要核对模型实际收到什么，旧回复和旧材料不能直接代替。
+
+状态：候选；Seen：2×。触发：历史消息封装、结构化换题、教材检索及连续追问变化。
+
+教训：在实际 Provider 边界核对本轮任务、格式要求和正文材料。换题时防止旧回复格式干扰当前题型；追问后续时检查本轮检索正文是否足够，不能默认旧回执仍然适用。
+
+| 复盘日 | 独立事件与原因 | 证据 |
+|---|---|---|
+| 2026-10-16 | #1055：结构化换题沿用历史 assistant 回复，模型模仿旧纯文本，初稿或修复稿偏离本轮题型。 | [当日复盘与修复 587e4ec8](https://github.com/qshanx/xiangyang/commit/587e4ec82e35ed31614aaa843d66b4d4872827c6)、[失败上下文对照](https://github.com/qshanx/xiangyang/issues/1055#issuecomment-6205971928) |
+| 2026-11-11 | #1203：用户原场景是同版英语教材先概括《丑小鸭》、再问后续。隔离回归发现普通入口重放旧教材工具回执，固定指令入口绕过精确检索，两条路径都可能只讲开头。按同一事故记一次。 | [PR #1206 的复现及验证](https://github.com/qshanx/xiangyang/pull/1206)、[修复 6894ecea](https://github.com/qshanx/xiangyang/commit/6894ecea6e61b71a5d164851aa211ab730bd66b7) |
+
+**下次做法（教材追问）：** 按用户原两轮问题和同版教材验证普通及固定指令入口，在模型请求边界核对本轮正文覆盖后续情节、旧回执不作本轮材料，并核对答复保存后的同版来源。#1206 记录的是隔离验证；线上同题及刷新回读须另凭发布版本证据判定。
+
+**Done right：** 2026-10-16 以固定失败上下文做实际模型因果对照，并用永久 Provider 边界回归保护当前输入、历史数据封装和初稿加一次修复预算（[测试](https://github.com/qshanx/xiangyang/blob/587e4ec82e35ed31614aaa843d66b4d4872827c6/backend/test/wrong-question-dialogue-practice.spec.ts)）。有限模型样本不证明未来零回退；9-28、10-02 的其他模型问题未证明是同一教训的独立复盘，不合并凑数。
+
+## 六、发布前检查实际交付物
+
+### LESSON-009｜从源码归档验证实际交付命令
+
+**通俗地说：** 从实际归档走交付命令，检查文件生成后脚本是否仍会失败。
+
+状态：候选；Seen：1×。触发：源码归档、解包、构建上下文及相关发布入口变化。
+
+教训：用同一提交生成的源码归档走实际解包及构建入口，核对命令链各步退出结果；开发目录可构建或文件已经解包，都不能证明发布脚本能继续执行。
+
+| 复盘日 | 独立事件与原因 | 证据 |
+|---|---|---|
+| 2026-10-21 | #1074：macOS 下 git archive 管道在 tar 已解包后仍可能返回 141，pipefail 错误中止前端发布。 | [当日复盘与修复 6c87d469](https://github.com/qshanx/xiangyang/commit/6c87d46988ded6044ce8f721a1d16aa7254f096a) |
+
+**Done right：** 2026-10-21 改为同一 commit 先归档再解包，已有归档上下文回归检查公共契约在包内、backend runtime 和私有输入不在包内（[测试](https://github.com/qshanx/xiangyang/blob/6c87d46988ded6044ce8f721a1d16aa7254f096a/deploy/scripts/frontend-build-context.spec.mjs)）。本条已确认的问题证据只覆盖归档执行；本轮未执行发布或重跑测试。
+
+## 七、从真实案例补充的开发经验
+
+以下五条首次在 2026-11-12（Asia/Shanghai）这轮回查中登记，各记一个发现日；历史提交日期不另加次数。来源中的测试与验收只证明各自原版本，本轮检查了差异和断言，未重跑这些业务测试，也未作线上复验。
+
+### LESSON-010｜依赖变化后重新判定派生结果
+
+状态：候选；Seen：1×。触发：配置用途、共享依赖、缓存键或能力证明变化。
+
+教训：列出结果真正依赖的输入及使用方，只失效并重算受影响的派生结果；不能用遗漏依赖的指纹继续复用旧证明或旧产物。
+
+2026-11-12 复查确认两处独立缺口：模型用途由聊天改为转写后，原能力指纹未覆盖用途；前端直接使用的共享选项文件未进入构建缓存键。前者在 [9a02f12c](https://github.com/qshanx/xiangyang/commit/9a02f12c9a88a2bcc37a731129a7623277c75bae) 将用途纳入指纹并拒绝非聊天模型，后者在 [e14df9f1](https://github.com/qshanx/xiangyang/commit/e14df9f12052308d2b77cd13d38ccec9fd5988b8) 补齐共享文件依赖。两案同轮发现，Seen 仍为 1。
+
+证据：前者的 PostgreSQL 回归检查用途变化后绑定失效，手工放回旧证明仍被拒绝；后者的构建缓存测试检查共享文件新增、改动导致重建，未变再次命中。前者[历史复审记录](https://github.com/qshanx/xiangyang/blob/9a02f12c9a88a2bcc37a731129a7623277c75bae/docs/acceptance/2026-10-23-issue1082-a0-review.md)明确旧实现负例未运行，不能把静态确认写成运行复现。
+
+### LESSON-011｜回读失败保留已确认事实
+
+状态：候选；Seen：1×。触发：写入返回回执后回读失败，或操作结果尚未确认。
+
+教训：成功回执、明确失败和未知结果分开处理；回读失败不清空已确认事实，不以新写入代替结果查询。
+
+2026-11-12 复查 [97aafa0a](https://github.com/qshanx/xiangyang/commit/97aafa0ac211189812c6b14a4bb0d846e491c3c6)：整页题目收录／收藏成功后，批次读取失败会使页面失去成功依据。修复先保存每题成功回执，再同步批次；未知项保留未知，已知成功项可查看，重试按钮只重新读取。
+
+证据：[浏览器回归](https://github.com/qshanx/xiangyang/blob/97aafa0ac211189812c6b14a4bb0d846e491c3c6/frontend/test/photo-agent.browser.integration.spec.mjs)覆盖错题／正确题两个保存入口、连续读取失败、成功数量保留及查看／重读，核对没有额外写入。两入口属于同一事故。此案支持读取结果的区分，未据此声称项目发生过解析或哈希失败被当作空值的事故。
+
+### LESSON-012｜默认值保留显式选择
+
+状态：候选；Seen：1×。触发：新入口默认模式、初始化、模式切换及已有记录恢复。
+
+教训：默认只填未指定的内容，入口传入的用户选择和已保存归属必须继续传到实际创建者；默认模式变化不能顺带清空其他字段。
+
+2026-11-12 回查 [a5f3d54d](https://github.com/qshanx/xiangyang/commit/a5f3d54d9de29e6134932f40b8cb3a61ea75361b)：用户从指定错题本进入默认解题，创建批次时却只有收录模式传入目标本，导致归属丢失。修复让创建入口统一传入明确的目标本，无选择时仍保留空值。
+
+证据：[当时验收记录](https://github.com/qshanx/xiangyang/blob/a5f3d54d9de29e6134932f40b8cb3a61ea75361b/docs/acceptance/photo-two-entry/2026-10-05-ui-repair-verification.md#第二轮正式审查指定错题本继承修复)保留旧版指定本失败、修复后 7/7 组件检查通过，覆盖创建、上传、切模式及收录刷新；它明确使用 HTTP 夹具，不能当作真实模型或生产全路径验收。本轮不追补历史发现日。
+
+### LESSON-013｜恢复行为先确认历史基准
+
+状态：候选；Seen：1×。触发：用户要求恢复原样、回退界面或恢复先前行为。
+
+教训：先将用户所指时间、截图与实际发布版本对应，再按差异恢复受影响部分；不能任选旧提交并把当时的状态当作用户认可的目标。
+
+2026-11-12 对话中，用户说明待订正宽度应参考昨天修改之前的版本。前一轮却用了更早的全宽布局。核对历史发布基准后，[PR #1214](https://github.com/qshanx/xiangyang/pull/1214) 恢复原 1140px 居中宽度，并保留收藏题与抽屉；[0e73bf96](https://github.com/qshanx/xiangyang/commit/0e73bf96b3934aaf971580347a85b155cccb04d5)移除全宽覆盖，浏览器断言从铺满内容区改为固定宽度、居中、三列及切换后保持。按一次基准选择错误记录，用户随后对留白的讨论不另算事故。
+
+证据边界：PR 正文记录本地 1920px Chrome 使用六道示例题；对话中的生产截图为空列表，只能辅助核对容器布局，不能证明生产有题时的三列布局。这轮只核对记录，不重新宣称线上验收。
+
+### LESSON-014｜流式超时区分进展与停滞
+
+状态：候选；Seen：1×。触发：长回答、流式输出、工具调用或跨多层的超时调整。
+
+教训：允许持续输出的请求应按有效进展判断停滞，逐层检查前端、服务和网关的计时条件，同时保留取消、无进展超时及工具预算；仅延长一个总时限不能覆盖整条路径。
+
+2026-11-12 复查 [a1e3aa0d](https://github.com/qshanx/xiangyang/commit/a1e3aa0df16ae0eb9270013c1cacc1b5528a057c)及后续 [7161bdc3](https://github.com/qshanx/xiangyang/commit/7161bdc34929d7416ab37bcf6809ccca14273bbd)：持续输出的 AI 教练回答仍会受固定时间上限截断。后续修复覆盖 Agent runner、HTTP adapter、网关和浏览器，区分正文／工具进展与空心跳，并保留工具预算及取消。这是同一问题链的补全，只记一次。
+
+证据：上述提交含前端超时、runner、gateway 及持久化测试，检查有进展的长流继续、无进展退出和主动取消。近期对话另有未取得服务端日志的线上断流，未证明同因，未并入本条；这些历史测试也不能代替那次线上故障的验收。
+
+## 2026-11-12 本轮回查范围与续查位置
+
+- 轮次：`2026-11-12-magpie-principles`；固定主线 `7ebe15c95e4486ed5509ba57674b3829c29979cb`，更新前 PR #1211 head `5d612f7cdbd666020741cef934e5b8a81d84a5ca`。先筛选 2026-10-22 至本基线的 425 个非合并提交标题，再按相关性读取差异及验证材料；不代表逐个审查了 425 个实现。
+- 差异选查：`0da3f0d88ad01a41d8beb967802077bac5a507b7`、`9a02f12c9a88a2bcc37a731129a7623277c75bae`、`e158f1df94a89fcba88d69f9d2b53c6f6849f3c0`、`e14df9f12052308d2b77cd13d38ccec9fd5988b8`、`97aafa0ac211189812c6b14a4bb0d846e491c3c6`、`7161bdc34929d7416ab37bcf6809ccca14273bbd`、`0e73bf96b3934aaf971580347a85b155cccb04d5`；沿默认值线索回查 `a5f3d54d9de29e6134932f40b8cb3a61ea75361b`。相近的本地重试状态保留、编辑快照保护已有 LESSON-002/003，不另建经验或增加 Seen。
+- 对话各读最近 10 轮：`减少错题本和 AI 教练测试`（`01a1b3da-b76d-7390-bad0-d14cb31ed9e1`，从 `01a1cde2-1bfd-7cc2-84f3-5be0087534b5` 至 `01a1ce02-dffc-74c0-80ab-88086c0e401b`）；`梳理 AI 教练优先处理事项`（`01a1b0d3-87ca-7692-8c87-d91f2b9b4c17`，从 `01a1b1a5-9fe8-7512-9c9a-6de6c210f714` 至 `01a1cab4-be75-74b0-afeb-69a717254b52`）；`检查聊天 Agent 的剩余问题`（`01a1baf3-0279-7082-bce5-023dea89d513`，从 `01a1be1e-f8b6-7700-9405-bf61e14618a9` 至 `01a1cae6-4ed8-78a1-aac4-5f78a7d225b6`）。更早分页未读；列表标题与摘要未当作对话证据。
+- 对话只用于确认用户意图和定位记录。Agent 的完成说明需交叉核对差异与验收材料；自然问法追问仍失败的线索见 [#1203 后续记录](https://github.com/qshanx/xiangyang/issues/1203#issuecomment-6797576844)，候选修复未纳入本基线，不记作已修好。#1030 的人工复核与生产导入仍属待验工作，不把未完成任务自动归为新错误。
+- 借鉴 [Magpie 代码规范](https://github.com/yetone/magpie/blob/main/docs/code-standards.md) 的四个方向：同类入口归入已有 LESSON-004（并参考 008）；依赖与派生结果为 010；读取未知为 011；默认值为 012。新增 013、014 来自本项目回查。经验正文使用本项目已证实的适用范围，不把来源文章当作本项目事故证据。
+- 后续优先核对上述未验线索及主线基线之后的变更；未展开的其余提交、更早对话和 PR 全部评论仍未覆盖。原九条历史计数及正式规范不变；新增五条只作开发排查提示，不建立新审核门禁、不自动扩大测试。

@@ -29,7 +29,7 @@
 - 关键特征测试与缺口 → `TESTS.md`
 - 下游影响和回归命令 → `REGRESSION.md`
 - 开发规范 → `docs/DEV-STANDARDS.md`；隔离本地环境 → `docs/README-dev.md`；检查范围、证明与 PR 衔接 → `docs/local-ci.md`
-- PR 工程经验与 Seen／Done right → [工程错题本](docs/agents/pr-review-lessons.md)；已转正规则回到 [验收合同](docs/agents/spec-contract.md)，由 [独立 PR 审查](docs/agents/pr-agent-review.md) 加载。这里的错题本不是学生错题本业务模块。
+- 修改代码前查相关经验 → [工程经验](LESSONS.md)；案例、详细复盘、Seen／Done right → [复盘证据](docs/agents/pr-review-lessons-evidence.md)。已转正规则回到 [验收合同](docs/agents/spec-contract.md)，[独立 PR 审查](docs/agents/pr-agent-review.md) 也读取相关经验。此处与学生错题本业务模块分开。
 - AI 凭据/直连迁移清单 → `docs/AI调用边界迁移清单-2026-08-23.md`
 - 无语音恢复及测试服务来源保护（#877）→ `docs/specs/2026-10-25-voice-no-speech-recovery.md`；真实语音诊断、CI与发布状态以Issue为准。
 - 生产与 CI 当前风险 → `docs/AI全权CI-CD审查-2026-08-23.md`
