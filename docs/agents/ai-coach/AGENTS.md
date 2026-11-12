@@ -8,6 +8,7 @@
 | --- | --- |
 | 普通聊天 | [router](../../../frontend/src/router/index.ts) 的 `/student/ai-teacher` → [AiTeacher.vue](../../../frontend/src/views/student/AiTeacher.vue)；`/student/ai-teacher-v2` → [AiTeacherV2.vue](../../../frontend/src/views/student/AiTeacherV2.vue)。V2 独立存在不表示已替代 V1；兼容线见 [CONTRACT](../../../CONTRACT.md) |
 | 私人学习项目、会话教材与学习要求 | [学习项目发布记录入口](../../specs/ai-coach-learning-projects-release-candidate.md)、CONTRACT 的“学生私人学习项目”及 [ARCHITECTURE](../../../ARCHITECTURE.md) 的同名段落；历史验收只证明对应版本 |
+| 教材正文与连续追问 | [#1203](https://github.com/qshanx/xiangyang/issues/1203) 的同版同课、正文范围及刷新续问验收；[线上三轮复测](https://github.com/qshanx/xiangyang/issues/1203#issuecomment-6825541267)只覆盖该次普通入口，其他边界和未完成验收查 Issue 后续记录 |
 | 教学指令或模型配置 | 指令接口见 [TeachingInstructions](../../../backend/src/prompt-admin/public.ts)，模型管理页面见 [AiModelManage.vue](../../../frontend/src/views/admin/AiModelManage.vue)；实现、兼容和启用条件读 ARCHITECTURE 的 AI 模型配置与 PromptAdmin 段落。旧地图所列两份配置说明在本工作区缺失，不据其标题推断行为或自动重建 |
 | 讲解格式、共享题卡 | [#1066 总 Spec](../../specs/2026-10-12-错题学习体验优化-总Spec.md) 及 [结构化讲解 Spec](../../specs/2026-10-12-AI教练结构化讲解-Spec.md)；这是已确认增量的要求，不代表完成上线。题卡历史行为见 [#597 合同](../../wrongbook-conversation/ACCEPTANCE.md) 的题卡补充 |
 | 自主工具与互动 UI | [#1082 Agent Spec](../../specs/2026-10-22-ai-coach-agent.md)、[唯一公开协议](../../../backend/src/learning-core/public/v1/coach-agent-ui.ts)；模型能力验证、执行凭证与页面恢复共同构成准入，不以卡片展示证明工具或真实模型已验收 |
