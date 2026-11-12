@@ -25,7 +25,11 @@
 
 <a id="lesson-001"></a>
 
-## LESSON-001｜测试实际触达目标行为
+## 一、测试要覆盖用户真正关心的行为
+
+### LESSON-001｜测试实际触达目标行为
+
+**通俗地说：** 测试变绿之前，要确认真的做了要保护的操作，并检查完成后的结果。
 
 状态：已转正；Seen：3×。触发：修复缺陷，或新增、修改、删除回归测试及其夹具。
 
@@ -39,7 +43,11 @@
 
 **Done right：** 10-09 用最新 stateVersion 配旧 token 实际调用 writeArtifacts，断言 409、零产物和指针不变（[测试](https://github.com/qshanx/xiangyang/blob/fff17851ef76376c3bd061fc66d8dec9a2fe7244/backend/test/document-version-write-cutover.spec.ts)）；10-11 为目标失败准备足量响应并拒绝未配置请求（[测试](https://github.com/qshanx/xiangyang/blob/3dfbe00e6280fdb1b62069111ac8a0626d527142/backend/test/photo-source-first.postgres.integration.spec.ts)）；10-15 增加恢复及刷新后的草稿断言，保留同例旧行为 4 项目标失败及修复后 9/9 的原记录（[测试](https://github.com/qshanx/xiangyang/blob/bd758f31a8267dffc2ac172dae57c34e700b5ab8/frontend/test/photo-practice-cards.browser.integration.spec.mjs)）。这些是历史专项证据，不是本轮或线上复验。
 
-## LESSON-002｜旧异步操作失效后停止副作用链
+## 二、切换和重试时保护当前操作
+
+### LESSON-002｜旧异步操作失效后停止副作用链
+
+**通俗地说：** 用户切换页面或会话后，旧请求及其后续动作不能覆盖新的状态。
 
 状态：候选；Seen：2×。触发：异步请求、切换任务／会话、页面卸载、排队命令及 catch/finally 清理。
 
@@ -52,7 +60,9 @@
 
 **Done right：** 2026-09-13 #618 将 run/cancel/dispose、流读取取消和操作代次集中管理，并覆盖卸载、取消和交错回调（[验收边界与测试入口](https://github.com/qshanx/xiangyang/blob/b75d60e64905f8dbef02ea971de468c3a332394d/docs/acceptance/2026-09-13-wrong-question-stream-618.md)）。该日作为正确做法，不计第三次问题复盘；浏览器使用合成服务端状态，不证明真实模型或线上效果。
 
-## LESSON-003｜重试复用原请求快照
+### LESSON-003｜重试复用原请求快照
+
+**通俗地说：** 同一次请求重试时，继续使用原来的文字和附件，不混入后来输入。
 
 状态：候选；Seen：1×。触发：请求重试、流中断恢复、输入附件及 pending 命令。
 
@@ -66,7 +76,11 @@
 
 **Done right（2026-11-11 复查）：** [PR #1209](https://github.com/qshanx/xiangyang/pull/1209) 使用原会话、原请求体和原请求编号重连一次；本地 Chrome 检查答复与引用恢复、再次断流保留已显示内容、主动停止不重连。生产断流和刷新回读仍按 [#1181](https://github.com/qshanx/xiangyang/issues/1181) 单独验收；该记录不增加 Seen。
 
-## LESSON-004｜共享判定覆盖最终保存者
+## 三、从入口到保存保持规则和权限一致
+
+### LESSON-004｜共享判定覆盖最终保存者
+
+**通俗地说：** 多个环节共用判断规则时，要检查最终保存的地方是否也遵守。
 
 状态：候选；Seen：1×。触发：判重、准入、身份或有效性规则有多个调用方，尤其涉及生成与最终保存。
 
@@ -78,7 +92,9 @@
 
 **Done right：** 2026-10-16 将完整题目判重留在既有练习模块供分析与保存两处消费；owner 正向用例在旧代码精确失败，同时保护旧题关闭、评估不追加及唯一重放（[测试](https://github.com/qshanx/xiangyang/blob/7272533cfbd53e5d08bb21c5ad81484c9f85685d/backend/test/wrong-question-dialogue-practice.spec.ts)）。本轮未复跑；10-13 集成线索不足以另计一次。
 
-## LESSON-005｜当前角色与目标资源共同授权
+### LESSON-005｜当前角色与目标资源共同授权
+
+**通俗地说：** 访问资源时，同时核对当前角色和对该资源的权限。
 
 状态：候选；Seen：2×。触发：新增或复用列表、预览、下载、编辑入口，或调整多角色和资源授权。
 
@@ -91,7 +107,11 @@
 
 **Done right：** 10-07 实测同账号其他管理员归属不能让当前自定义角色通过，未获知识库授权的有效角色也被拒绝（上述 7e900088 的脱敏验收记录）；10-21 用仅有全局查看权限的用户实际请求预览并断言 403（[测试](https://github.com/qshanx/xiangyang/blob/cbe5f72f88b899c8c680dad76804348bbb50d3ca/backend/test/grade7-math-structured-rag-http.postgres.integration.spec.ts)）。9-29 设计修订不计问题复盘；本轮未读取私有内容或复跑业务路径。
 
-## LESSON-006｜恢复覆盖已写入但未完成的窗口
+## 四、恢复和版本升级要照顾已有记录
+
+### LESSON-006｜恢复覆盖已写入但未完成的窗口
+
+**通俗地说：** 操作中途已经写入部分数据时，要验证中断后可以安全恢复。
 
 状态：候选；Seen：2×。触发：多步持久化、任务租约、回执、版本晋升及中断恢复。
 
@@ -104,7 +124,9 @@
 
 **Done right：** 10-07 对真实临时私有根注入提交后 disconnect，按同回执恢复并检查再次重试零文件／数据库写入（上述复盘归档）；10-21 实际隔离 PostgreSQL/Nest HTTP 覆盖产物后中断、租约过期、新 generation 恢复及旧版本保留（[测试](https://github.com/qshanx/xiangyang/blob/e93bda596305a6303aab6b758fccf4bab9084694/backend/test/grade7-math-structured-rag-http.postgres.integration.spec.ts)）。9-20、10-03 仅 commit 线索不计 Seen；历史合成验收不证明生产内容入库。
 
-## LESSON-007｜指纹升级保留历史幂等身份
+### LESSON-007｜指纹升级保留历史幂等身份
+
+**通俗地说：** 调整数据指纹后，要检查旧记录重新提交时是否仍能识别。
 
 状态：候选；Seen：1×。触发：哈希、序列化、manifest／metadata 字段或幂等键升级。
 
@@ -116,7 +138,11 @@
 
 **Done right：** 2026-10-21 保留升级前 JSON.stringify(parsed) 的计算时机和摘要，把既有值写入新版 manifest；[service 单测](https://github.com/qshanx/xiangyang/blob/2bb5e10c7d4d6708ac1ed42bcf9c1e7e96ac82d0/backend/test/verified-textbook-import.service.spec.ts#L500-L538)验证指纹兼容，[HTTP/PG 回归](https://github.com/qshanx/xiangyang/blob/2bb5e10c7d4d6708ac1ed42bcf9c1e7e96ac82d0/backend/test/grade7-math-structured-rag-http.postgres.integration.spec.ts#L355-L379)确认同一输入重放不新增版本、仅图形审核修订会建立新 ready generation。归档记录的定向及隔离 HTTP/PG 通过仅属其历史版本，本轮未复跑。
 
-## LESSON-008｜检查实际 Provider 请求与失败路径
+## 五、AI 功能要核对模型实际收到什么
+
+### LESSON-008｜检查实际 Provider 请求与失败路径
+
+**通俗地说：** 调整 AI 功能时，要核对模型实际收到的内容和失败后的行为。
 
 状态：候选；Seen：2×。触发：Prompt、历史消息封装、结构化输出、模型路由、修复预算或失败恢复变化。
 
@@ -131,7 +157,11 @@
 
 **Done right：** 2026-10-16 以固定失败上下文做实际模型因果对照，并用永久 Provider 边界回归保护当前输入、历史数据封装和初稿加一次修复预算（[测试](https://github.com/qshanx/xiangyang/blob/587e4ec82e35ed31614aaa843d66b4d4872827c6/backend/test/wrong-question-dialogue-practice.spec.ts)）。有限模型样本不证明未来零回退；9-28、10-02 的其他模型问题未证明是同一教训的独立复盘，不合并凑数。
 
-## LESSON-009｜验证真实交付包及既有消费者
+## 六、发布前检查实际交付物
+
+### LESSON-009｜验证真实交付包及既有消费者
+
+**通俗地说：** 发布前要检查实际交付包及其使用者，不能只看开发目录能否构建。
 
 状态：候选；Seen：1×。触发：构建上下文、源码归档、依赖、发布脚本或共享配置／端点变化。
 
