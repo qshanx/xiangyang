@@ -94,7 +94,14 @@ for (const [width, theme] of [[1024,'garden'], [1440,'garden'], [1024,'smart-blu
    assert.equal(await page.$$eval('.capture-pages .region-index', labels => labels.every(label => { const number=label.getBoundingClientRect(), image=label.parentElement.querySelector('img').getBoundingClientRect(), stage=label.parentElement.getBoundingClientRect(); return number.width>0 && number.right<=image.left && number.top>=stage.top && number.bottom<=stage.bottom })),true,'visible question numbers stay outside the image at every breakpoint')
    // Mouse movement must save a crop without triggering identification or teaching.
    checkpoint='drag first crop and wait for PATCH response'
-   const originalRect={...batch.candidates[0].regions[0].rect};const patch=page.waitForResponse(response=>response.request().method()==='PATCH'&&response.url().includes('/candidates/c1'));const bounds=await (await page.$('.region-box.active')).boundingBox()
+   const originalRect={...batch.candidates[0].regions[0].rect};const patch=page.waitForResponse(response=>response.request().method()==='PATCH'&&response.url().includes('/candidates/c1'));const crop=await page.waitForSelector('.region-box.active:not(:disabled)')
+   await crop.evaluate(el=>el.scrollIntoView({block:'center'}))
+   const bounds=await (await page.waitForFunction(async el=>{
+    const before=el.getBoundingClientRect()
+    await new Promise(resolve=>requestAnimationFrame(resolve))
+    const after=el.getBoundingClientRect()
+    return !el.disabled && before.x===after.x && before.y===after.y && before.width===after.width && before.height===after.height && document.elementFromPoint(after.x+after.width/2,after.y+after.height/2)===el ? after.toJSON() : false
+   },{},crop)).jsonValue()
    await page.mouse.move(bounds.x+bounds.width/2,bounds.y+bounds.height/2);await page.mouse.down();await page.mouse.move(bounds.x+bounds.width/2+14,bounds.y+bounds.height/2+8,{steps:5});await page.mouse.up()
    await patch;await page.waitForFunction(()=>!document.querySelector('.capture-pages .region-box.active')?.disabled);assert.notDeepEqual(batch.candidates[0].regions[0].rect,originalRect);assert.equal(calls.filter(c=>c==='patch:c1').length,1)
    assert.deepEqual(calls.filter(c=>/recognize|teacher/.test(c)),['recognize:c1'],'dragging the frame never opens a coach or repeats recognition by itself')
@@ -131,8 +138,22 @@ for (const [width, theme] of [[1024,'garden'], [1440,'garden'], [1024,'smart-blu
    async function openLearned(label) {
     await activate(`.region-box[aria-label="核对${label}"]:not(:disabled)`)
     assert.equal(await page.$('.photo-session-coach'),null,'selecting a learned question shows its card without opening the coach')
-    await page.waitForFunction(()=>[...document.querySelectorAll('.inline-study .candidate-detail button')].some(el=>el.textContent==='继续学习'&&!el.disabled))
-    await page.$$eval('.inline-study .candidate-detail button',buttons=>buttons.find(el=>el.textContent==='继续学习').click())
+    const resume = '.question-actions-row .resume-question:not(:disabled)'
+    await page.waitForSelector(resume)
+    assert.equal(await page.$$eval('.photo-study button', nodes=>nodes.filter(el=>el.textContent.trim()==='继续学习').length),1)
+    if(label==='第 1 题'){
+     await page.evaluate(()=>{const panel=document.querySelector('.content-body');if(panel)panel.scrollTop=0;window.scrollTo(0,0)})
+     assert.ok(await page.$eval('.question-actions-row', row=>{
+      const actions=['.resume-question','.correction-toggle','.correct-recognition'].map(selector=>row.querySelector(selector)?.getBoundingClientRect())
+      return actions.every(rect=>rect && rect.width>0 && rect.bottom<=innerHeight && Math.abs(rect.top-actions[0].top)<1) && actions[0].left<actions[1].left && actions[1].left<actions[2].left
+     }), 'continue, edit and correct are visible in one row')
+     assert.ok(await page.$$eval('.solve-question-nav button', buttons=>buttons.length===2 && buttons.every(button=>button.offsetWidth===button.offsetHeight && getComputedStyle(button).borderRadius==='50%')), 'question numbers are circular')
+     if(process.env.PHOTO_LAYOUT_SCREENSHOTS){
+      mkdirSync(process.env.PHOTO_LAYOUT_SCREENSHOTS,{recursive:true})
+      await page.screenshot({path:join(process.env.PHOTO_LAYOUT_SCREENSHOTS,`resume-${width}-${theme}.png`)})
+     }
+    }
+    await activate(resume)
    }
    async function assertOriginalStudy(sessionId) {
     await page.waitForSelector('.photo-session-coach:not(.is-embedded) .learning-map')
@@ -267,6 +288,6 @@ for (const width of [1024, 1440]) test(`single intake card reaches existing revi
   assert.equal(new URL(page.url()).pathname,`/student/photo-study/sessions/${sid}`)
   assert.deepEqual(await page.$$eval('.phase-steps > button',nodes=>nodes.map(node=>node.textContent.replace(/\s/g,''))),['1学习地图','2费曼（可选）','3变式练习'])
   assert.deepEqual(calls,['upload','intake','verify','teacher'])
-  assert.ok(await page.$('.workspace aside .preview img'));assert.equal(candidate.wrongQuestionId,null)
+  await page.waitForFunction(()=>{const img=document.querySelector('.workspace aside .preview img');return img?.complete && img.naturalWidth>0});assert.equal(candidate.wrongQuestionId,null)
  } finally {await browser.close()}
 })
