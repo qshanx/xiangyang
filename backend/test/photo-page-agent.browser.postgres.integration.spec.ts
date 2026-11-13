@@ -564,17 +564,20 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
       await reload(batchId); await page.waitForSelector('[aria-label="整理已完成"]')
       assert.equal(writes.slice(beforeWrites).filter(item => item.path.endsWith('/collect')).length, 1)
       assert.equal(await prisma.wrongQuestion.count({ where: { userId: user.id, id: wrongId } }), 1)
-      if (width === 1440 && theme === 'garden') {
+      if (width === 1440 && theme === 'garden' && !desktopOnly) {
+        // #1207 leaves the old-record repair action in the mobile drawer.
         // Preserve an existing answer and coaching history across the actual old-record entry.
         await prisma.wrongQuestion.update({ where: { id: wrongId }, data: { coachingState: { version: 0, phase: 'guide', messages: [{ role: 'user', content: '合成历史：我先算乘法。' }] } } })
         const old = await prisma.wrongQuestion.findUniqueOrThrow({ where: { id: wrongId } })
         const oldCount = await prisma.wrongQuestion.count({ where: { userId: user.id } })
+        await page.setViewport({ width: 390, height: 900 })
         await page.goto(`${base}/student/wrong-book?book=list&status=all&detail=${wrongId}`, { waitUntil: 'domcontentloaded' })
         await page.waitForSelector('[aria-label="查看错题"]', { visible: true })
         await click('按小题重新整理')
         await page.waitForFunction(() => location.pathname === '/student/photo-study' && !!new URL(location.href).searchParams.get('batch'))
         const repairId = new URL(page.url()).searchParams.get('batch')!
         assert.notEqual(repairId, batchId)
+        await page.setViewport({ width, height: 900 })
         await click('识别全部题目')
         await page.waitForSelector('.whole-page-review')
         await page.waitForFunction(() => document.querySelectorAll('.candidate-card').length === 3)
