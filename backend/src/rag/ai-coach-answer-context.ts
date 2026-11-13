@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException } from '@nestjs/common'
 import type { PrismaClient } from '@prisma/client'
 import { cardFromMessage, validateCoachAnswer, type CoachCard } from '../student/wrong-question-card-protocol'
 
-export type BoundCoachAnswer = { sourceMessageId: number; question: CoachCard; studentAnswer: string; selectedLabel?: string; selectedOption?: string; sourceCitations?: unknown }
+export type BoundCoachAnswer = { sourceMessageId: number; question: CoachCard; studentAnswer: string; selectedLabel?: string; selectedOption?: string; sourceCitations?: unknown[] }
 type Source = { id: number; sessionId?: number; role: string; sequence?: number; content: string; contentType?: string | null; sources?: unknown }
 const idPattern = /^[A-Za-z0-9:_-]{1,100}$/
 const text = (value: unknown, max: number): string | undefined => typeof value === 'string' && value.trim() && value.trim().length <= max ? value.trim() : undefined

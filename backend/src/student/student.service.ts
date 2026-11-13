@@ -480,7 +480,7 @@ export class StudentService {
         : undefined
       let articleNotice = article?.articleNotice
       if (boundCard && cardAnswer) {
-        if (kbIds.length) sources = await this.sourceCitations.resolveCoachCardSources(cardAnswer, kbIds)
+        if (cardAnswer.sourceCitations?.length && kbIds.length) sources = await this.sourceCitations.resolveCoachCardSources(cardAnswer, kbIds)
       } else if (article) {
         chunks = article.chunks
         const stillAccessible = await this.filterAccessibleKbIds(userId, kbIds)
@@ -732,7 +732,7 @@ export class StudentService {
       }
       const cardAnswer = options.historyMessages?.find(row => row.contextKind === 'coach-answer' && row.coachAnswer?.question.type === 'single_choice')?.coachAnswer
       candidateSources = cardAnswer
-        ? await this.sourceCitations.resolveCoachCardSources(cardAnswer, selectedKbIds)
+        ? (cardAnswer.sourceCitations?.length && selectedKbIds.length ? await this.sourceCitations.resolveCoachCardSources(cardAnswer, selectedKbIds) : [])
         : await this.sourceCitations.resolve(chunks)
       retrievedChunkCount = chunks.length
     } else if (selectedKbIds.length > 0 && !dto.attachments?.length && isStudentGreeting(dto.content)) {
@@ -2477,7 +2477,7 @@ async *streamMessage(
     const cardAnswer = conversationTurn.options.historyMessages?.find(row => row.contextKind === 'coach-answer' && row.coachAnswer?.question.type === 'single_choice')?.coachAnswer
     const boundCard = ordinaryConversation && dto[processTurn]?.resumeContent === undefined ? cardAnswer : undefined
     let chunks: ChunkResult[] = conversationTurn.chunks
-    let candidateSources: SourceCitation[] = boundCard && selectedKbIds.length
+    let candidateSources: SourceCitation[] = boundCard?.sourceCitations?.length && selectedKbIds.length
       ? await this.sourceCitations.resolveCoachCardSources(boundCard, selectedKbIds) : []
     let indexNotReady = false
     if (dto[processTurn]?.resumeContent === undefined && selectedKbIds.length > 0 && !ordinaryConversation) {

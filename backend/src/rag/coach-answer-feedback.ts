@@ -26,11 +26,11 @@ export function coachAnswerSolverMessages(answer: BoundCoachAnswer): ChatComplet
 export function coachAnswerFeedback(answer: BoundCoachAnswer, solverOutput: string): string {
   let reference: unknown, hint: unknown
   try {
-    // Keep a closed schema; the explicit key order also rejects duplicate keys.
-    if (!/^\s*\{\s*"answer"\s*:\s*(?:"[A-H]"|null)(?:\s*,\s*"hint"\s*:\s*"(?:\\.|[^"\\])*")?\s*\}\s*$/.test(solverOutput)) return coachAnswerPendingFeedback(answer)
-    const value = JSON.parse(solverOutput)
-    reference = value.answer
-    hint = value.hint
+    // Match the flat shape before parsing so duplicate keys cannot be folded.
+    const fields = /^\s*\{\s*("(?:\\.|[^"\\])*")\s*:\s*("(?:\\.|[^"\\])*"|null)(?:\s*,\s*("(?:\\.|[^"\\])*")\s*:\s*("(?:\\.|[^"\\])*"))?\s*\}\s*$/.exec(solverOutput)
+    if (!fields || JSON.parse(fields[1]) !== 'answer' || (fields[3] && JSON.parse(fields[3]) !== 'hint')) return coachAnswerPendingFeedback(answer)
+    reference = JSON.parse(fields[2])
+    hint = fields[4] ? JSON.parse(fields[4]) : undefined
   } catch { return coachAnswerPendingFeedback(answer) }
   if (typeof reference !== 'string' || !/^[A-H]$/.test(reference)) return coachAnswerPendingFeedback(answer)
   const selected = answer.selectedLabel || answer.studentAnswer.toUpperCase()
