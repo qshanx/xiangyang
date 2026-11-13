@@ -978,7 +978,13 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 @media(max-width:768px) {
   .question-row .card-meta { font-size:11px; }
   .question-row .card-status { padding:2px 6px; font-size:11px; }
-  .question-row .card-preview { height:196px; font-size:15px; line-height:1.8; }
+  .question-list > .question-row { grid-column:1 / -1; }
+  .question-list > .question-row .card-preview { height:auto; font-size:15px; line-height:1.8; }
+  .question-list > .question-row .card-preview::after { content:none; }
+  .question-list > .question-row .card-stem:last-child { margin-bottom:0; }
+  .question-list > .question-row .card-preview.with-image .card-stem { display:block; }
+  .question-list > .question-row .card-preview :deep(.question-thumbnail) { flex:none; height:auto; }
+  .question-list > .question-row .card-preview :deep(.question-thumbnail img) { height:auto; max-height:280px; }
   .question-row .card-knowledge-tags { gap:4px; min-height:24px; }
   .question-row .card-knowledge-tags > span { padding:3px 6px; font-size:11px; line-height:18px; }
 }
