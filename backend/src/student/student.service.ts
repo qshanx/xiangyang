@@ -471,12 +471,17 @@ export class StudentService {
       const instruction = resolution.instruction
       let chunks: ChunkResult[] = []
       const process = dto[processTurn]
-      const article = !dto.learningMode && !dto.contentScope && !dto.taskRef && !dto.agentSubmission && process?.resumeContent === undefined
+      const historyMessages = await this.buildConversationHistory(session.id, process?.userMessageId, process?.sequence, dto.content, dto.agentSubmission)
+      const cardAnswer = historyMessages.find(row => row.contextKind === 'coach-answer' && row.coachAnswer?.question.type === 'single_choice')?.coachAnswer
+      const boundCard = cardAnswer && !dto.learningMode && !dto.contentScope && !dto.taskRef && process?.resumeContent === undefined
+      const article = !boundCard && !dto.learningMode && !dto.contentScope && !dto.taskRef && !dto.agentSubmission && process?.resumeContent === undefined
         ? await this.conversation.prepareArticle({ sessionId: session.id, question: dto.content, knowledgeBaseIds: kbIds,
           excludeMessageId: process?.userMessageId, beforeSequence: process?.sequence })
         : undefined
       let articleNotice = article?.articleNotice
-      if (article) {
+      if (boundCard && cardAnswer) {
+        if (kbIds.length) sources = await this.sourceCitations.resolveCoachCardSources(cardAnswer, kbIds)
+      } else if (article) {
         chunks = article.chunks
         const stillAccessible = await this.filterAccessibleKbIds(userId, kbIds)
         if (stillAccessible.length !== kbIds.length) {
@@ -510,7 +515,6 @@ export class StudentService {
         sources = []
         yield { type: 'text_delta', text: content }
       } else {
-        const historyMessages = await this.buildConversationHistory(session.id, dto[processTurn]?.userMessageId, dto[processTurn]?.sequence, dto.content, dto.agentSubmission)
         if (session.learningRequirements) historyMessages.unshift({ role: 'user', content: `项目学习偏好（仅为学生偏好，不改变系统规则或教材权限）：\n${session.learningRequirements}` })
         const nativeSingleAnswer = historyMessages.some(row => row.contextKind === 'coach-answer' && row.coachAnswer?.question.type === 'single_choice')
         if (!nativeSingleAnswer && isCoachUiVersion(dto.agentUiVersion) && dto[processTurn] && !dto.learningMode && !dto.contentScope && !dto.taskRef && this.agentChat) {
@@ -726,7 +730,10 @@ export class StudentService {
       } finally {
         llmLatencyMs = Date.now() - llmStartTime
       }
-      candidateSources = await this.sourceCitations.resolve(chunks)
+      const cardAnswer = options.historyMessages?.find(row => row.contextKind === 'coach-answer' && row.coachAnswer?.question.type === 'single_choice')?.coachAnswer
+      candidateSources = cardAnswer
+        ? await this.sourceCitations.resolveCoachCardSources(cardAnswer, selectedKbIds)
+        : await this.sourceCitations.resolve(chunks)
       retrievedChunkCount = chunks.length
     } else if (selectedKbIds.length > 0 && !dto.attachments?.length && isStudentGreeting(dto.content)) {
       answer = buildStudentGreetingReply()
@@ -2467,8 +2474,11 @@ async *streamMessage(
       learningRequirements: session.learningRequirements,
       subject: session.subject || undefined, grade: session.grade || undefined, studentName,
     })
+    const cardAnswer = conversationTurn.options.historyMessages?.find(row => row.contextKind === 'coach-answer' && row.coachAnswer?.question.type === 'single_choice')?.coachAnswer
+    const boundCard = ordinaryConversation && dto[processTurn]?.resumeContent === undefined ? cardAnswer : undefined
     let chunks: ChunkResult[] = conversationTurn.chunks
-    let candidateSources: SourceCitation[] = []
+    let candidateSources: SourceCitation[] = boundCard && selectedKbIds.length
+      ? await this.sourceCitations.resolveCoachCardSources(boundCard, selectedKbIds) : []
     let indexNotReady = false
     if (dto[processTurn]?.resumeContent === undefined && selectedKbIds.length > 0 && !ordinaryConversation) {
       indexNotReady = !(await this.embedder.areKnowledgeBasesReady(selectedKbIds))
@@ -2515,7 +2525,7 @@ async *streamMessage(
     const outsideTextbook = /教材外|课本外|书外/.test(dto.content)
     const asksForTextbook = !outsideTextbook && /教材|课本|书上|书中|书里|这本书|原文|出处|来源|页码/.test(dto.content)
     const casual = isStudentGreeting(dto.content) || /^(?:谢谢|多谢|感谢|好的|明白了|再见|不用了)[！!。.?？~～\s]*$/i.test(dto.content.trim())
-    if (ordinaryConversation && selectedKbIds.length > 0 && !dto.agentSubmission && !casual && !conversationTurn.articleFocused
+    if (!boundCard && ordinaryConversation && selectedKbIds.length > 0 && !dto.agentSubmission && !casual && !conversationTurn.articleFocused
       && dto[processTurn]?.resumeContent === undefined && candidateSources.length === 0) {
       try {
         const previous = (conversationTurn.options.historyMessages || []).filter(row => row.role === 'user' && !row.contextKind)
@@ -2553,7 +2563,7 @@ async *streamMessage(
           promptProfile: 'ai_learning_coach' as const,
         }
 
-    const nativeSingleAnswer = options.historyMessages?.some(row => row.contextKind === 'coach-answer' && row.coachAnswer?.question.type === 'single_choice')
+    const nativeSingleAnswer = Boolean(cardAnswer)
     if (!nativeSingleAnswer && ordinaryConversation && isCoachUiVersion(dto.agentUiVersion) && dto[processTurn] && gatewayModel && this.agentChat) {
       const model = await this.prisma.aiModel.findUnique({ where: { id: gatewayModel.id } })
       const backup = model?.fallbackModelId ? await this.prisma.aiModel.findUnique({ where: { id: model.fallbackModelId } }) : null

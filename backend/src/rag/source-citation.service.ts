@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
+import type { BoundCoachAnswer } from './ai-coach-answer-context'
 import { ChunkResult } from './retrieval.service'
 import { readBlockSourcePages } from '../blockify/blockify.types'
 
@@ -272,6 +273,56 @@ export class SourceCitationService {
       })
     }
     return citations
+  }
+
+  /** Grade from the card's saved scope; never search with the submitted label. */
+  async resolveCoachCardSources({ sourceCitations: saved, question }: Pick<BoundCoachAnswer, 'sourceCitations' | 'question'>, selectedKbIds: number[]): Promise<SourceCitation[]> {
+    if (!Array.isArray(saved) || !selectedKbIds.length) return []
+    const refs = (saved as Partial<SourceCitation>[]).slice(0, 8).filter((ref): ref is SourceCitation =>
+      !!ref && selectedKbIds.includes(ref.knowledgeBaseId!) && Number.isSafeInteger(ref.documentId)
+      && Number.isSafeInteger(ref.chunkId) && ref.chunkId! > 0 && !!ref.fileHash
+      && !!(ref.sectionCode || ref.section))
+    if (!refs.length) return []
+    const docs = await this.prisma.knowledgeDocument.findMany({
+      where: { id: { in: refs.map(ref => ref.documentId) }, knowledgeBaseId: { in: selectedKbIds },
+        qualityStatus: { not: 3 }, knowledgeBase: { isActive: 1 } },
+      select: { id: true, knowledgeBaseId: true, fileName: true, fileHash: true, currentReadyVersionId: true },
+    })
+    const eligible = refs.flatMap(ref => {
+      const doc = docs.find(item => item.id === ref.documentId && item.knowledgeBaseId === ref.knowledgeBaseId)
+      if (!doc || (doc.currentReadyVersionId || undefined) !== ref.documentVersionId
+        || !ref.documentVersionId && doc.fileHash !== ref.fileHash) return []
+      return [{ ref, doc }]
+    })
+    const resolved = await this.resolve(eligible.map(({ ref, doc }) => ({
+      chunkId: ref.chunkId, documentId: doc.id, documentVersionId: ref.documentVersionId,
+      fileName: doc.fileName, knowledgeBaseId: doc.knowledgeBaseId, content: '', score: 1,
+    })))
+    const sections = new Map<string, SourceCitation[]>()
+    for (const citation of resolved) {
+      if (!eligible.some(({ ref }) => ref.chunkId === citation.chunkId && ref.documentId === citation.documentId
+        && ref.documentVersionId === citation.documentVersionId && ref.fileHash === citation.fileHash
+        && (ref.sectionCode || ref.section) === (citation.sectionCode || citation.section))) continue
+      const key = JSON.stringify([citation.documentId, citation.documentVersionId, citation.sectionCode || citation.section])
+      sections.set(key, [...(sections.get(key) || []), citation])
+    }
+    if (sections.size <= 1) return [...sections.values()].flat()
+    // The card can have several contextual references. Rank only those saved,
+    // verifiable sections by terms in the original stem/options, without the submission.
+    const grams = new Set<string>()
+    const words = (value: string) => value.normalize('NFKC').match(/\p{Script=Han}+/gu) || []
+    const questionText = [question.stem, ...(question.options || []).map(option => option.text)].join(' ')
+    for (const word of words(questionText)) {
+      for (let index = 0; index < word.length - 1; index++) {
+        for (const size of [2, 3]) if (index + size <= word.length) grams.add(word.slice(index, index + size))
+      }
+    }
+    const ranked = [...sections.values()].map(sources => {
+      const text = sources.flatMap(source => words(`${source.section || ''} ${source.snippet}`))
+      const score = [...grams].reduce((sum, gram) => sum + (text.some(word => word.includes(gram)) ? gram.length - 1 : 0), 0)
+      return { score, sources }
+    }).sort((left, right) => right.score - left.score)
+    return ranked[0].score >= 2 && ranked[0].score > ranked[1].score ? ranked[0].sources : []
   }
 
   selectForAnswer(answer: string, sources: SourceCitation[]): SourceCitation[] {
