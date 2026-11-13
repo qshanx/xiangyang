@@ -488,8 +488,11 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
         await page.goto(`${base}/student/wrong-book?book=list&status=saved`, { waitUntil: 'domcontentloaded' })
         await page.waitForFunction((title: string) => [...document.querySelectorAll('[aria-label="收藏题"] .question-row')].some(node => node.textContent?.includes(title)), {}, savedTitlePrefix)
         assert.equal(await page.$('.start-correction'), null, 'saved questions must not be presented as pending corrections')
-        const target = await page.evaluateHandle((title: string) => [...document.querySelectorAll('[aria-label="收藏题"] .question-row')].find(node => node.textContent?.includes(title))?.querySelector('button'), savedTitlePrefix)
-        await (target as any).click()
+        const target = await page.evaluateHandle((title: string) => [...document.querySelectorAll('[aria-label="收藏题"] button.question-row')].find(node => node.textContent?.includes(title)), savedTitlePrefix)
+        const savedRow = target.asElement()
+        assert.ok(savedRow, 'the desktop saved question row opens its drawer')
+        await savedRow.click()
+        await click(null, '[data-testid="learn-question"]')
         await page.waitForFunction((id: string) => location.pathname === `/student/photo-study/sessions/${id}`, {}, coach.sessionId)
         await page.waitForSelector('[aria-label="原拍题会话"]')
         const resumed = await call(`photo-study/sessions/${coach.sessionId}/coaching`)
@@ -518,10 +521,15 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
       const originalBytes = Buffer.from(await original.arrayBuffer())
       assert.deepEqual(Buffer.from(await source.arrayBuffer()), originalBytes)
       await page.goto(`${base}/student/wrong-book?book=list&status=all&detail=${wrongId}`, { waitUntil: 'domcontentloaded' })
-      await page.waitForSelector('.source-image-fold summary')
-      await click(null, '.source-image-fold summary')
-      await page.waitForFunction(() => { const image = document.querySelector<HTMLImageElement>('.source-image-fold .original-image .preview img'); return image?.complete && image.naturalWidth > 0 })
-      await page.screenshot({ path: join(evidence, `wrongbook-source-${theme}-${width}.png`), fullPage: true })
+      // #1207 keeps the desktop drawer to the stem and options; its original
+      // image is checked in the coaching view below. The mobile drawer still shows it.
+      await page.waitForSelector('[aria-label="查看错题"]')
+      if (width < 769) {
+        await page.waitForSelector('.source-image-fold summary')
+        await click(null, '.source-image-fold summary')
+        await page.waitForFunction(() => { const image = document.querySelector<HTMLImageElement>('.source-image-fold .original-image .preview img'); return image?.complete && image.naturalWidth > 0 })
+        await page.screenshot({ path: join(evidence, `wrongbook-source-${theme}-${width}.png`), fullPage: true })
+      }
       {
         await page.$eval('[data-testid="learn-question"]', (button: Element) => button.scrollIntoView({ block: 'center' }))
         const coachingRead = page.waitForResponse((response: any) => response.request().method() === 'GET' && new URL(response.url()).pathname === `/api/student/wrong-questions/${wrongId}/coaching` && response.status() === 200)
@@ -556,17 +564,20 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
       await reload(batchId); await page.waitForSelector('[aria-label="整理已完成"]')
       assert.equal(writes.slice(beforeWrites).filter(item => item.path.endsWith('/collect')).length, 1)
       assert.equal(await prisma.wrongQuestion.count({ where: { userId: user.id, id: wrongId } }), 1)
-      if (width === 1440 && theme === 'garden') {
+      if (width === 1440 && theme === 'garden' && !desktopOnly) {
+        // #1207 leaves the old-record repair action in the mobile drawer.
         // Preserve an existing answer and coaching history across the actual old-record entry.
         await prisma.wrongQuestion.update({ where: { id: wrongId }, data: { coachingState: { version: 0, phase: 'guide', messages: [{ role: 'user', content: '合成历史：我先算乘法。' }] } } })
         const old = await prisma.wrongQuestion.findUniqueOrThrow({ where: { id: wrongId } })
         const oldCount = await prisma.wrongQuestion.count({ where: { userId: user.id } })
+        await page.setViewport({ width: 390, height: 900 })
         await page.goto(`${base}/student/wrong-book?book=list&status=all&detail=${wrongId}`, { waitUntil: 'domcontentloaded' })
         await page.waitForSelector('[aria-label="查看错题"]', { visible: true })
         await click('按小题重新整理')
         await page.waitForFunction(() => location.pathname === '/student/photo-study' && !!new URL(location.href).searchParams.get('batch'))
         const repairId = new URL(page.url()).searchParams.get('batch')!
         assert.notEqual(repairId, batchId)
+        await page.setViewport({ width, height: 900 })
         await click('识别全部题目')
         await page.waitForSelector('.whole-page-review')
         await page.waitForFunction(() => document.querySelectorAll('.candidate-card').length === 3)

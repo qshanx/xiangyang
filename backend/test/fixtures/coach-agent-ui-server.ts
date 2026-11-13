@@ -10,6 +10,8 @@ import { SendMessageDto } from '../../src/student/dto/chat-session.dto'
 import { AppController } from '../../src/app.controller'
 import { StudentController } from '../../src/student/student.controller'
 import { StudentService } from '../../src/student/student.service'
+import { LlmService } from '../../src/rag/llm.service'
+import { SourceCitationService } from '../../src/rag/source-citation.service'
 import { StudentChatSessionService } from '../../src/student/student-chat-session.service'
 import { StudentUploadedWrongQuestionController } from '../../src/student/student-uploaded-wrong-question.controller'
 import { StudentUploadedWrongQuestionService } from '../../src/student/student-uploaded-wrong-question.service'
@@ -54,6 +56,14 @@ let nextCard: CoachUiInput | undefined
 const modelServer = createServer(async (request, response) => {
   let raw = ''; for await (const chunk of request) raw += chunk
   const input = JSON.parse(raw); modelRequests.push({ ...input, expectedRouteRevision: request.headers['x-ai-expected-route-revision'] })
+  if (input.stream === false && String(input.messages[0]?.content).includes('独立求解以下单选题')) {
+    const { stem } = JSON.parse(input.messages[1].content)
+    const answer = stem.includes('∠B') ? 'C' : 'B'
+    const hint = stem.includes('∠B') ? '先找顶点 B，再排除两条经过 B 的边。' : '先看三个点是否在同一条直线上。'
+    response.writeHead(200, { 'Content-Type': 'application/json' })
+    response.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ answer, hint }) } }] }))
+    return
+  }
   if (request.headers['x-ai-expected-route-revision'] !== revision) { response.writeHead(409); response.end(); return }
   response.writeHead(200, { 'Content-Type': 'text/event-stream', 'X-AI-Route-Revision': revision })
   const write = (delta: unknown, finish_reason: string | null = null) => response.write(`data: ${JSON.stringify({ model: modelCode, choices: [{ index: 0, delta, finish_reason }] })}\n\n`)
@@ -80,6 +90,8 @@ const modelServer = createServer(async (request, response) => {
     await new Promise(resolve => setTimeout(resolve, 80))
     write({ tool_calls: [{ index: 0, id: `call-${modelRequests.length}`, type: 'function', function: { name: 'present_learning_ui', arguments: JSON.stringify(presented) } }] })
     write({}, 'tool_calls')
+  } else if (last.role === 'user' && String(last.content).includes('接着学三角形')) {
+    write({ content: '第一题需要订正对边，第二题选择正确。接着看一个例子：三个点不共线，首尾连接可围成三角形。[S1]' }); write({}, 'stop')
   } else { write({ content: '收到你的回答，我们继续检查条件与结论的关系。' }); write({}, 'stop') }
   response.end('data: [DONE]\n\n')
 })
@@ -101,7 +113,38 @@ async function main() {
     if (failInitialFinal) { failInitialFinal = false; throw new Error('synthetic initial final transaction failure') }
     return recordIdentity(...args)
   }
-  const service = new StudentService(db, {} as any, {} as any, {} as any, {} as any, { selectForAnswer: () => [], resolve: async () => [] } as any,
+  const textbook = await db.knowledgeBase.create({ data: { name: '七上数学合成教材', status: 1, createdById: student.id } })
+  const doc = await db.knowledgeDocument.create({ data: { knowledgeBaseId: textbook.id, fileName: '合成教材.pdf', filePath: 'synthetic-only', fileType: 'pdf', fileSizeBytes: 0, fileHash: '6'.repeat(64), uploadedById: student.id } })
+  const makeChunk = async (chunkIndex: number, sectionPath: string, sectionCode: string, pageStart: number, content: string) => {
+    const row = await db.knowledgeChunk.create({ data: { documentId: doc.id, chunkIndex, content, contentHash: String(chunkIndex).repeat(64), metadata: { sectionPath, sectionCode, pageStart, pageEnd: pageStart } } })
+    return { chunkId: row.id, documentId: doc.id, fileName: doc.fileName, knowledgeBaseId: textbook.id, content, score: 1 }
+  }
+  const triangle = await makeChunk(1, '认识三角形', '1-1', 9, '三个点在同一直线上时不能围成三角形。三角形由不共线的三个点首尾相接围成，对边不经过对应顶点。')
+  const unrelated = await makeChunk(2, '轴对称及其性质', '2-1', 51, '轴对称图形沿对称轴折叠后重合。')
+  const citationService = new SourceCitationService(db)
+  const rightTriangle = await makeChunk(3, '一定是直角三角形吗', '3-2', 89, '判断直角三角形可以验证勾股定理的逆定理。')
+  const chapter = await makeChunk(4, '', '', 13, '三角形的内角和与外角。')
+  const gradingSources = await Promise.all([
+    citationService.resolve([triangle, chapter]),
+    citationService.resolve([chapter, triangle, rightTriangle]),
+  ])
+  const gradingSession = await db.chatSession.create({ data: { userId: student.id, selectedKbIds: JSON.stringify([textbook.id]), selectedModelId: model.id, title: '三角形批改本地验收', subject: '数学' } })
+  const gradingCards = [
+    { id: 'tri-side', type: 'single_choice', stem: '在 △ABC 中，∠B 的对边是哪一条边？', options: ['AB', 'BC', 'AC'] },
+    { id: 'tri-collinear', type: 'single_choice', stem: '已知平面上的三个点 A、B、C，下列判断正确的是（　）', options: [
+      '只要 A、B、C 三点能两两连成线段，就一定能组成三角形',
+      '若 A、B、C 三点在同一直线上，则连接它们得到的图形不是三角形',
+      '只要 AB、BC、CA 三条线段都存在，△ABC 就一定存在',
+    ] },
+  ]
+  for (const [index, card] of gradingCards.entries()) {
+    const content = JSON.stringify({ ...card, options: card.options.map((text, i) => ({ label: 'ABC'[i], text })) })
+    await db.chatMessage.create({ data: { sessionId: gradingSession.id, role: 'assistant', sequence: index + 1, content: `[AI_COACH_QUESTION]${content}[/AI_COACH_QUESTION]`, sources: JSON.parse(JSON.stringify(gradingSources[index])) } })
+  }
+  const retrieval = { readConversationContext: async (question: string) => ({
+    background: '合成教材检索', chunks: [question.includes('AI_COACH_ANSWER') ? unrelated : triangle],
+  }) }
+  const service = new StudentService(db, retrieval as any, new LlmService(db, {} as any, port), {} as any, {} as any, citationService,
     routing, undefined, sessions, undefined, identity, undefined, undefined, port)
   const prepare = (service as any).prepareTeachingInstruction.bind(service)
   ;(service as any).prepareTeachingInstruction = async (...args: any[]) => {
@@ -122,7 +165,7 @@ async function main() {
   const health = new AppController(db)
   const app = express(); app.use(express.json())
   app.use('/api', async (request: any, response: any, next: any) => {
-    if (request.path === '/acceptance/fixture') return response.json({ sessionId: session.id, wrongQuestionId: wrong.id, token })
+    if (request.path === '/acceptance/fixture') return response.json({ sessionId: session.id, wrongQuestionId: wrong.id, gradingSessionId: gradingSession.id, token })
     // Production health is public; exercise the real isolated database check.
     if (request.method === 'GET' && request.path === '/health') return response.json({ code: 200, data: await health.health() })
     if (request.headers.authorization !== `Bearer ${token}`) return response.status(401).json({ message: 'Local synthetic identity required' })
@@ -171,6 +214,7 @@ async function main() {
         const saved = await db.wrongQuestion.findUniqueOrThrow({ where: { id: wrong.id } })
         data = { ordinaryMessages: await db.chatMessage.findMany({ where: { sessionId: session.id }, orderBy: { sequence: 'asc' },
           include: { tutorAnswerIdentity: { select: { publicId: true, availability: true, deletedAt: true } } } }),
+          gradingMessages: await db.chatMessage.findMany({ where: { sessionId: gradingSession.id }, orderBy: { sequence: 'asc' } }),
           wrongConversation: (saved.coachingState as any)?.conversation, isMastered: saved.isMastered, apiRequests, apiResponses, modelRequests }
       }
       response.json({ code: 200, data })

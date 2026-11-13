@@ -150,7 +150,9 @@ export class ConversationContext {
       instructionPrompts.push(instruction.systemPrompt.trim())
       instructionNames.push(instruction.name)
     }
-    const context = input.ordinary ? await this.retrieval.readConversationContext(input.question, ids, history,
+    const context = input.ordinary && boundAnswer?.question.type === 'single_choice'
+      ? { background: '本轮核对原题卡作答。', chunks: [], articleFocused: undefined, articleNotice: undefined }
+      : input.ordinary ? await this.retrieval.readConversationContext(input.question, ids, history,
       rows.slice().reverse().map(row => ({ role: row.role, content: row.content || '', sources: row.sources }))) : undefined
     return {
       options: {

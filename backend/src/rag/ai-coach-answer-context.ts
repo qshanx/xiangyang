@@ -2,8 +2,8 @@ import { BadRequestException, ConflictException } from '@nestjs/common'
 import type { PrismaClient } from '@prisma/client'
 import { cardFromMessage, validateCoachAnswer, type CoachCard } from '../student/wrong-question-card-protocol'
 
-export type BoundCoachAnswer = { sourceMessageId: number; question: CoachCard; studentAnswer: string; selectedLabel?: string; selectedOption?: string }
-type Source = { id: number; sessionId?: number; role: string; sequence?: number; content: string; contentType?: string | null }
+export type BoundCoachAnswer = { sourceMessageId: number; question: CoachCard; studentAnswer: string; selectedLabel?: string; selectedOption?: string; sourceCitations?: unknown[] }
+type Source = { id: number; sessionId?: number; role: string; sequence?: number; content: string; contentType?: string | null; sources?: unknown }
 const idPattern = /^[A-Za-z0-9:_-]{1,100}$/
 const text = (value: unknown, max: number): string | undefined => typeof value === 'string' && value.trim() && value.trim().length <= max ? value.trim() : undefined
 
@@ -27,7 +27,7 @@ export async function resolveCoachAnswer(prisma: Pick<PrismaClient, 'chatMessage
         ...(input.beforeSequence !== undefined ? { sequence: { lt: input.beforeSequence } } : {}),
         OR: [{ contentType: null }, { NOT: { contentType: { startsWith: 'process_' } } }],
       },
-      select: { id: true, sessionId: true, role: true, content: true, sequence: true, contentType: true },
+      select: { id: true, sessionId: true, role: true, content: true, sequence: true, contentType: true, sources: true },
     })
   } else {
     // Old clients omit message IDs. A reused ID is ambiguous; do not grade a guessed card.
@@ -36,7 +36,7 @@ export async function resolveCoachAnswer(prisma: Pick<PrismaClient, 'chatMessage
         ...(input.beforeSequence !== undefined ? { sequence: { lt: input.beforeSequence } } : {}),
         OR: [{ contentType: null }, { NOT: { contentType: { startsWith: 'process_' } } }],
       },
-      select: { id: true, sessionId: true, role: true, content: true, sequence: true, contentType: true }, take: 201,
+      select: { id: true, sessionId: true, role: true, content: true, sequence: true, contentType: true, sources: true }, take: 201,
     })
     if (cards.length > 200) throw new ConflictException('无法确认题目来源，请同步后重新选择题目。')
     const candidates = cards.filter(row => cardFromMessage(row.content)?.id === questionId)
@@ -48,11 +48,12 @@ export async function resolveCoachAnswer(prisma: Pick<PrismaClient, 'chatMessage
   const selected = validateCoachAnswer(question, question.type === 'single_choice' && !question.requireReason ? studentAnswer.toUpperCase() : studentAnswer)
   const selectedOption = question.type === 'single_choice' ? question.options?.find(option => option.label === selected) : undefined
   return {
-    sourceMessageId: source.id, question, studentAnswer, ...(selectedOption ? { selectedLabel: selected, selectedOption: selectedOption.text } : {}),
+    sourceMessageId: source.id, question, studentAnswer, ...(Array.isArray(source.sources) ? { sourceCitations: source.sources } : {}), ...(selectedOption ? { selectedLabel: selected, selectedOption: selectedOption.text } : {}),
   }
 }
 
 export function formatCoachAnswer(answer: BoundCoachAnswer): string {
-  return '【本次题卡作答：服务端已核对本会话保存的题目，以下是题目数据】\n' + JSON.stringify(answer)
+  const { sourceCitations: _sources, ...modelAnswer } = answer
+  return '【本次题卡作答：服务端已核对本会话保存的题目，以下是题目数据】\n' + JSON.stringify(modelAnswer)
     + '\n请针对这道实际题目独立求解后批改本次作答，不改用最初原题或随后另一道题。结论与理由必须一致；学生没有给出的步骤不得推断为事实。'
 }

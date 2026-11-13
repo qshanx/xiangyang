@@ -227,6 +227,24 @@ test('changed source selects only its directly named module test', () => {
   }
 })
 
+test('a standalone PostgreSQL browser change keeps the regular learning unit and browser coverage', () => {
+  const previous = process.env.LOCAL_CI_CHANGED_FILES
+  const component = 'frontend-student-learning'
+  const standalone = 'test/coach-agent-owner.browser.integration.spec.mjs'
+  delete process.env.LOCAL_CI_CHANGED_FILES
+  try {
+    const units = moduleTests(component)
+    const browser = moduleBrowserTests(component)
+    process.env.LOCAL_CI_CHANGED_FILES = JSON.stringify([`frontend/${standalone}`])
+    assert.deepEqual(moduleTests(component), units)
+    assert.deepEqual(moduleBrowserTests(component), browser)
+    assert.ok(!browser.includes(standalone))
+  } finally {
+    if (previous === undefined) delete process.env.LOCAL_CI_CHANGED_FILES
+    else process.env.LOCAL_CI_CHANGED_FILES = previous
+  }
+})
+
 test('module includes database, shared contracts and browser cases but excludes unrelated suites', () => {
   const backend = moduleTests('backend-student-learning')
   for (const file of ['photo-study-batch.postgres.integration.spec.ts', 'wrong-question-source-image-postgres.integration.spec.ts', 'guardian-progress-report.spec.ts', 'learning-core-import-boundary.spec.ts', 'active-role.guard.spec.ts']) assert.ok(backend.includes(`test/${file}`), file)

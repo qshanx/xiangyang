@@ -35,6 +35,50 @@ test('Agent actual pages persist choices through real controllers and PostgreSQL
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
   t.after(() => browser.close())
   if (process.env.CAPTURE_SCREENSHOTS) await mkdir(process.env.CAPTURE_SCREENSHOTS, { recursive: true })
+  await t.test('#996 exact triangle cards retain their source through grading and reload', async () => {
+    const trianglePage = await browser.newPage()
+    try {
+      await trianglePage.setViewport({ width: 1440, height: 1000 })
+      await trianglePage.evaluateOnNewDocument(token => localStorage.setItem('xy-token', token), fixture.token)
+      const path = `/student/ai-teacher?session=${fixture.gradingSessionId}`
+      await trianglePage.goto(base + path)
+      await trianglePage.waitForFunction(() => document.querySelectorAll('.ai-coach-question-card').length === 2)
+      const verifyFeedback = (expected, scroll = false) => trianglePage.waitForFunction((text, center) => {
+        const row = [...document.querySelectorAll('.message-row.assistant')].find(item => item.querySelector('.msg-text')?.textContent.includes(text))
+        const citations = [...(row?.querySelectorAll('.source-location') || [])]
+        if (citations.length !== 1 || !citations[0].textContent.includes('认识三角形 (1-1)')) return false
+        if (center) row.scrollIntoView({ block: 'center', behavior: 'instant' })
+        return true
+      }, {}, expected, scroll)
+      const checks = [
+        [0, 0, '重做提示：先找顶点 B，再排除两条经过 B 的边。'],
+        [1, 1, '这次选择正确'],
+      ]
+      for (const [ordinal, selected, expected] of checks) {
+        const card = (await trianglePage.$$('.ai-coach-question-card'))[ordinal]
+        const radios = await card.$$('input[type="radio"]')
+        await radios[selected].click()
+        await (await card.$('.ai-coach-submit')).click()
+        await verifyFeedback(expected, true)
+        const rows = (await state()).gradingMessages
+        assert.match(rows.at(-1).content, new RegExp(expected))
+        assert.deepEqual(rows.at(-1).sources.map(ref => ref.sectionCode), ['1-1'])
+        if (process.env.CAPTURE_SCREENSHOTS) await trianglePage.screenshot({ path: join(process.env.CAPTURE_SCREENSHOTS, `triangles-${ordinal === 0 ? 'wrong' : 'correct'}.png`) })
+      }
+      await trianglePage.reload()
+      await trianglePage.waitForFunction(() => [...document.querySelectorAll('.ai-coach-question-card')].length === 2
+        && document.body.textContent.includes('先找顶点 B') && document.body.textContent.includes('这次选择正确'))
+      for (const [, , expected] of checks) await verifyFeedback(expected)
+      assert.deepEqual(await trianglePage.$$eval('.ai-coach-question-card', cards => cards.map(card => [...card.querySelectorAll('input[type=radio]')].findIndex(radio => radio.checked))), [0, 1])
+      await trianglePage.type('.chat-input', '接着学三角形')
+      await trianglePage.keyboard.press('Enter')
+      await verifyFeedback('接着看一个例子：三个点不共线', true)
+      const saved = (await state()).gradingMessages
+      assert.equal(saved.filter(row => row.role === 'user' && row.content.includes('[AI_COACH_ANSWER]')).length, 2)
+      assert.deepEqual(saved.at(-1).sources.map(ref => ref.sectionCode), ['1-1'])
+      if (process.env.CAPTURE_SCREENSHOTS) await trianglePage.screenshot({ path: join(process.env.CAPTURE_SCREENSHOTS, 'triangles-reloaded.png') })
+    } finally { await trianglePage.close() }
+  })
   for (const surface of ['ordinary', 'wrong']) {
     t.diagnostic(`Agent real owner browser: ${surface}`)
     const page = await browser.newPage(), errors = [], failedRequests = []

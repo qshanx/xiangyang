@@ -130,6 +130,8 @@ function changedModuleTests(component, root) {
   const extension = owner === 'backend' ? '.spec.ts' : '.spec.mjs'
   const names = changed.filter(file => file.startsWith(`${owner}/test/`) && file.endsWith(extension) && !file.slice(`${owner}/test/`.length).includes('/'))
     .map(file => file.slice(`${owner}/`.length))
+    // Standalone servers run in their own gate and cannot replace ordinary coverage.
+    .filter(file => owner !== 'frontend' || !frontendSuites.standaloneBrowser.includes(file.split('/').at(-1)))
   if (!names.length || names.some(file => file.split('/').length !== 2)) return null
   const sourceChanged = changed.some(file => file.startsWith(`${owner}/src/`) || file.startsWith(`${owner}/prisma/`) || file.endsWith('package.json') || file.endsWith('package-lock.json'))
   if (!sourceChanged) return [...new Set(names)].sort()
