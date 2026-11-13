@@ -85,10 +85,11 @@ for (const [width, theme] of [[1024,'garden'], [1440,'garden'], [1024,'smart-blu
     const retry=page.waitForRequest(request=>new URL(request.url()).pathname.endsWith('/locate'))
     await page.click('.original-panel .capture-retry button');await retry;await releaseLocate()
     assert.equal(calls.filter(call=>call==='locate:p1').length,2,'retry remains available once requested by the user')
-    assert.deepEqual(calls.filter(call=>/recognize|teacher/.test(call)),[])
+    assert.equal(calls.some(call=>call.startsWith('teacher:')),false,'retry does not open the coach')
    }
    await page.waitForSelector('.capture-pages .gesture-handle.resize:not(:disabled)');await page.waitForSelector('.capture-pages .region-box.active:not(:disabled)')
-   assert.equal(await page.$('.inline-study'),null,'ready frames stay on the image until a question is selected')
+   await page.waitForSelector('.inline-study .verification button.primary:not(:disabled)')
+   assert.deepEqual(calls.filter(c=>c.startsWith('recognize:')),['recognize:c1'],'the first card appears automatically')
    assert.equal(await page.$('.original-panel [role="status"]'),null,'waiting feedback ends when locating finishes')
    assert.equal(await page.$$eval('.capture-pages .region-index', labels => labels.every(label => { const number=label.getBoundingClientRect(), image=label.parentElement.querySelector('img').getBoundingClientRect(), stage=label.parentElement.getBoundingClientRect(); return number.width>0 && number.right<=image.left && number.top>=stage.top && number.bottom<=stage.bottom })),true,'visible question numbers stay outside the image at every breakpoint')
    // Mouse movement must save a crop without triggering identification or teaching.
@@ -96,8 +97,8 @@ for (const [width, theme] of [[1024,'garden'], [1440,'garden'], [1024,'smart-blu
    const originalRect={...batch.candidates[0].regions[0].rect};const patch=page.waitForResponse(response=>response.request().method()==='PATCH'&&response.url().includes('/candidates/c1'));const bounds=await (await page.$('.region-box.active')).boundingBox()
    await page.mouse.move(bounds.x+bounds.width/2,bounds.y+bounds.height/2);await page.mouse.down();await page.mouse.move(bounds.x+bounds.width/2+14,bounds.y+bounds.height/2+8,{steps:5});await page.mouse.up()
    await patch;await page.waitForFunction(()=>!document.querySelector('.capture-pages .region-box.active')?.disabled);assert.notDeepEqual(batch.candidates[0].regions[0].rect,originalRect);assert.equal(calls.filter(c=>c==='patch:c1').length,1)
-   assert.deepEqual(calls.filter(c=>/recognize|teacher/.test(c)),[])
-   checkpoint='recognize selected first crop'
+   assert.deepEqual(calls.filter(c=>/recognize|teacher/.test(c)),['recognize:c1'],'dragging the frame never opens a coach or repeats recognition by itself')
+   checkpoint='review the first crop'
    await page.click('.region-box.active');await page.waitForSelector('.inline-study .verification button.primary:not(:disabled)')
    assert.deepEqual(calls.filter(c=>/verify|teacher/.test(c)),[],'selecting a box only recognizes its question; no human confirmation is inferred')
    assert.deepEqual(mapRequests,[],'the learning map cannot start before the review action')
@@ -126,6 +127,12 @@ for (const [width, theme] of [[1024,'garden'], [1440,'garden'], [1024,'smart-blu
     await activate('[aria-label="返回本次上传"]')
     await page.waitForFunction(()=>location.pathname==='/student/photo-study'&&!document.querySelector('.photo-session-coach'))
     await page.waitForSelector('.capture-pages .region-box.active:not(:disabled)')
+   }
+   async function openLearned(label) {
+    await activate(`.region-box[aria-label="核对${label}"]:not(:disabled)`)
+    assert.equal(await page.$('.photo-session-coach'),null,'selecting a learned question shows its card without opening the coach')
+    await page.waitForFunction(()=>[...document.querySelectorAll('.inline-study .candidate-detail button')].some(el=>el.textContent==='继续学习'&&!el.disabled))
+    await page.$$eval('.inline-study .candidate-detail button',buttons=>buttons.find(el=>el.textContent==='继续学习').click())
    }
    async function assertOriginalStudy(sessionId) {
     await page.waitForSelector('.photo-session-coach:not(.is-embedded) .learning-map')
@@ -181,7 +188,7 @@ for (const [width, theme] of [[1024,'garden'], [1440,'garden'], [1024,'smart-blu
    snapshots[sid2]={...snapshots[sid2],version:2,learningMap:{content:'第二题的学习地图'}};streams[1].send('done',snapshots[sid2]);streams[1].response.end()
    await page.waitForSelector('.photo-session-coach textarea:not([readonly])')
    assert.equal(await page.$eval('.photo-session-coach textarea',el=>el.value),'','second question does not inherit the first draft')
-   await returnToReview();await activate('.region-box[aria-label="核对第 1 题"]:not(:disabled)');await page.waitForFunction(draft=>document.querySelector('.photo-session-coach textarea')?.value===draft,{},draft)
+   await returnToReview();await openLearned('第 1 题');await page.waitForFunction(draft=>document.querySelector('.photo-session-coach textarea')?.value===draft,{},draft)
    await assertOriginalStudy(sid1)
    assert.equal(streams.length,2,'returning reuses the authoritative saved map');assert.deepEqual(mapRequests,[sid1,sid2]);assert.deepEqual(loads,[sid1,sid2,sid1]);assert.deepEqual(calls.filter(c=>c.startsWith('teacher:')),['teacher:c1','teacher:c2','teacher:c1'])
    assert.deepEqual(calls.filter(c=>c.startsWith('recognize:')),['recognize:c1','recognize:c2'])
@@ -198,9 +205,9 @@ for (const [width, theme] of [[1024,'garden'], [1440,'garden'], [1024,'smart-blu
     await page.waitForSelector('.capture-pages .region-box.active:not(:disabled)')
     assert.equal(loads.length,loadsBeforeRecording);assert.equal(calls.filter(call=>call.startsWith('teacher:')).length,teachersBeforeRecording,'returning does not open another coaching session')
     assert.equal(received.length,0,'returning cancels the held recording without uploading old audio')
-    await activate('.region-box[aria-label="核对第 2 题"]:not(:disabled)');await page.waitForFunction(()=>document.querySelector('.learning-map')?.textContent.includes('第二题的学习地图'));await assertOriginalStudy(sid2)
+    await openLearned('第 2 题');await page.waitForFunction(()=>document.querySelector('.learning-map')?.textContent.includes('第二题的学习地图'));await assertOriginalStudy(sid2)
     assert.equal(await page.$eval('.photo-session-coach textarea',el=>el.value),'','cancelled recording cannot contaminate the second draft')
-    await returnToReview();await activate('.region-box[aria-label="核对第 1 题"]:not(:disabled)');await page.waitForFunction(draft=>document.querySelector('.photo-session-coach textarea')?.value===draft,{},draft)
+    await returnToReview();await openLearned('第 1 题');await page.waitForFunction(draft=>document.querySelector('.photo-session-coach textarea')?.value===draft,{},draft)
     assert.equal(received.length,0);assert.equal(actions.length,0,'cancel, return and selection do not send a learner message');assert.deepEqual(mapRequests,[sid1,sid2],'cached sessions do not request new maps')
     const returnedVoice=await page.waitForSelector('.photo-session-coach textarea:not([readonly])');await returnedVoice.evaluate(el=>el.scrollIntoView({block:'center'}))
     await page.$eval('.photo-session-coach textarea',el=>{el.setSelectionRange(el.value.length,el.value.length)})
