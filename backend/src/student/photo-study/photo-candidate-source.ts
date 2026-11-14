@@ -5,6 +5,9 @@ import { cropRegions, validateRegions } from './photo-regions'
 import type { Region } from './photo-study.types'
 
 type CandidateSource = { source?: unknown; regions: unknown; review?: unknown; status?: string }
+export function wholePageTeachingBatch(batch: { mode: string; contractVersion: number }) {
+  return batch.mode === 'teacher' && batch.contractVersion === 3
+}
 export function photoUserEdited(candidate: { recognitionEvidence?: unknown }): boolean {
   const evidence = candidate.recognitionEvidence
   return !!evidence && typeof evidence === 'object' && !Array.isArray(evidence) && (evidence as { source?: unknown }).source === 'user'

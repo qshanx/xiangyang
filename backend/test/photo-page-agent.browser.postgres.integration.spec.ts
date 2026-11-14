@@ -325,6 +325,7 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
       await page.goto(`${base}/student/wrong-book`, { waitUntil: 'domcontentloaded' })
       await click(null, width < 769 ? '.mobile-capture-button' : '.header-actions .capture-action.upload')
       await page.waitForFunction(() => location.pathname === '/student/photo-study')
+      assert.equal(new URL(page.url()).searchParams.get('mode'), width >= 769 ? 'teacher' : 'collect')
       if (width >= 769) {
         assert.equal(new URL(page.url()).searchParams.get('flow'), 'incremental', 'the actual WrongBook entry selects the current desktop flow')
         // Keep exercising the established V2 review/collection and security

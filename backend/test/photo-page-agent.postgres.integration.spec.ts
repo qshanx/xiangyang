@@ -80,8 +80,8 @@ async function fixture() {
   const agent = new PhotoPageAgentService(prisma, ai, photos, refs)
   const collection = new PhotoCollectionService(prisma, ai, owner, refs)
   const image = await sharp({ create: { width: 64, height: 48, channels: 3, background: '#fff' } }).png().toBuffer()
-  async function stage(userId = user.id, incremental = false) {
-    let batch = await photos.createBatch(userId, 'collect', randomUUID(), null, 'batch', incremental)
+  async function stage(userId = user.id, incremental = false, mode: 'collect' | 'teacher' = 'collect') {
+    let batch = await photos.createBatch(userId, mode, randomUUID(), null, 'batch', incremental)
     batch = await photos.savePage(userId, batch.id, { mimetype: 'image/png', buffer: image } as Express.Multer.File, randomUUID())
     return photos.acquisition(userId, batch.id, 'end', batch.revision, randomUUID())
   }
@@ -862,6 +862,46 @@ test('a question can be recorded before the remaining page transcription finishe
     assert.equal(complete.candidates.find(item => item.id === candidate.id)?.status, 'collected')
     assert.equal((await f.photos.listFavorites(f.user.id)).some(item => item.id === candidate.id), true)
   } finally { gate.resolve(); if (inFlight) await inFlight.catch(() => {}); await f.close() }
+})
+
+test('desktop solve uses the full page, keeps right-column options and starts one private coach session', { skip: !url, timeout: 20000 }, async () => {
+  const f = await fixture()
+  try {
+    const batch = await f.stage(f.user.id, true, 'teacher'), pageId = batch.pages[0].id
+    const options = ['A', 'B', 'C', 'D'].map(label => ({ label, content: `选项 ${label}` }))
+    const questions = Array.from({ length: 10 }, (_, index) => ({
+      ...question(`q${index + 1}`, 'pending', ''),
+      card: { ...question('q1').card, title: `原图第 ${index + 1} 题`, type: 'single_choice', options, userAnswer: '' },
+      assessment: { verdict: 'pending', correctAnswer: '', analysis: '' },
+      ...(index === 1 ? { complete: false, missing: ['缺图'] } : {}),
+    }))
+    f.setResponse({ questions })
+    const requestId = randomUUID()
+    const result = await f.agent.transcribeIncremental(f.user.id, pageId, { expectedBatchRevision: batch.revision, requestId }, () => {})
+    const image = f.calls[0].messages.flatMap(message => Array.isArray(message.content) ? message.content : []).find(part => part.type === 'image_url')
+    assert.ok(image && image.type === 'image_url')
+    const dimensions = await sharp(Buffer.from(image.image_url.url.split(',')[1], 'base64')).metadata()
+    assert.deepEqual([dimensions.width, dimensions.height], [64, 48], 'the recognition model gets the whole page')
+    assert.equal(result.candidates.length, 10)
+    assert.deepEqual(result.candidates[0].card?.options, options)
+    assert.equal(result.candidates[9].source?.questionNo, '10')
+    const [first, incomplete] = result.candidates
+    await assert.rejects(f.photos.startTeaching(f.user.id, incomplete.id, randomUUID(), incomplete.revision, result.revision, true), /尚未完整识别/)
+    await assert.rejects(f.photos.startTeaching(f.other.id, first.id, randomUUID(), first.revision, result.revision, true), /不存在/)
+    const learned = await f.photos.startTeaching(f.user.id, first.id, randomUUID(), first.revision, result.revision, true)
+    const saved = await f.photos.readBatch(f.user.id, result.id)
+    assert.equal(saved.candidates[0].sessionId, learned.sessionId)
+    assert.equal(saved.candidates[0].verification, null)
+    assert.equal(saved.candidates[0].savedQuestionId, null)
+    assert.equal(learned.wrongQuestionId, null)
+    assert.equal(saved.candidates.filter(item => item.sessionId).length, 1)
+    assert.deepEqual(await f.photos.startTeaching(f.user.id, first.id, randomUUID(), saved.candidates[0].revision, saved.revision), learned)
+    const reselected = await f.photos.reselectPage(f.user.id, pageId, saved.revision, randomUUID())
+    assert.deepEqual(reselected.candidates.map(item => item.id), [first.id], 'reselect keeps the previously learned question')
+    const repeated = await f.agent.transcribeIncremental(f.user.id, pageId, { expectedBatchRevision: reselected.revision, requestId: randomUUID() }, () => {})
+    assert.equal(repeated.candidates.length, 10)
+    assert.equal(repeated.candidates[0].sessionId, learned.sessionId)
+  } finally { await f.close() }
 })
 
 test('incremental transcription sends only the selected image range and retains its source', { skip: !url, timeout: 20000 }, async () => {

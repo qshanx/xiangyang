@@ -274,7 +274,7 @@ for (const theme of ['garden', 'smart-blue']) for (const width of [1024, 1440]) 
   } finally { await browser.close() }
 })
 
-test('new WrongBook capture enters recognition before and after choosing a notebook', { skip: !base || !chrome, timeout: 30_000 }, async () => {
+test('new desktop WrongBook capture defaults to solving and can switch to recognition with or without a notebook', { skip: !base || !chrome, timeout: 30_000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
   try {
@@ -307,20 +307,28 @@ test('new WrongBook capture enters recognition before and after choosing a noteb
       }
       const source = new URL(page.url()), returnTo = source.pathname + source.search
       await page.waitForSelector('.header-actions .capture-action.upload:not(:disabled)', { visible: true })
-      assert.equal(await page.$eval('.header-actions .capture-action.upload', button => button.textContent), '录入错题')
+      assert.equal(await page.$eval('.header-actions .capture-action.upload', button => button.textContent.trim()), '拍题')
       await page.click('.header-actions .capture-action.upload')
       await page.waitForFunction(() => location.pathname === '/student/photo-study')
       await page.waitForSelector('.desktop-upload button:not(:disabled)', { visible: true })
       const target = new URL(page.url())
       assert.equal(target.searchParams.get('notebook'), chooseNotebook ? '7' : null, 'the selected notebook context survives the actual new-capture entry')
       assert.equal(target.searchParams.get('returnTo'), returnTo)
-      assert.equal(target.searchParams.get('mode'), 'collect')
-      assert.equal(target.searchParams.get('flow'), 'incremental', 'desktop entry uses the confirmed recognition flow')
+      assert.equal(target.searchParams.get('mode'), 'teacher')
+      assert.equal(target.searchParams.get('flow'), 'incremental')
       assert.equal(target.searchParams.get('collectionStyle'), null)
       assert.equal(target.searchParams.has('batch'), false)
       assert.deepEqual(await page.$$eval('[aria-label="拍题用途"] button', buttons => buttons.map(button => button.textContent.trim())), ['解题', '识别题目'], 'the user can choose either action before uploading')
-      assert.equal(await page.$eval('[aria-label="拍题用途"] button:last-child', button => button.getAttribute('aria-pressed')), 'true', 'the WrongBook entry defaults to recognition')
-      assert.equal(await page.$eval('input[aria-label="选择题图"]', input => input.multiple), true, 'recognition accepts uploaded pages')
+      const intent = '[aria-label="拍题用途"]'
+      assert.equal(await page.$eval(intent + ' button:first-child', button => button.getAttribute('aria-pressed')), 'true')
+      assert.equal(await page.$eval('input[aria-label="选择题图"]', input => input.multiple), true)
+      await page.click(intent + ' button:last-child')
+      await page.waitForFunction(() => new URL(location.href).searchParams.get('mode') === 'collect')
+      await page.waitForSelector(intent + ' button:last-child[aria-pressed="true"]')
+      const recognition = new URL(page.url())
+      assert.equal(recognition.searchParams.get('notebook'), chooseNotebook ? '7' : null)
+      assert.equal(recognition.searchParams.get('returnTo'), returnTo)
+      assert.equal(recognition.searchParams.get('flow'), 'incremental')
       assert.deepEqual(photoWrites, [], 'opening capture cannot create, recognize, verify or teach a question')
     }
   } finally { await browser.close() }

@@ -449,6 +449,10 @@ async function openFixture(width, configure = () => {}, theme = 'garden') {
     await page.goto(`${base}/student/wrong-book?notebook=7&status=pending`)
     await fixture.click(null, width < 769 ? '.mobile-capture-button' : '.header-actions .capture-action.upload')
     await page.waitForFunction(() => location.pathname === '/student/photo-study')
+    if (width >= 769) {
+      await fixture.click('识别题目', '.capture-intent')
+      await page.waitForFunction(() => new URL(location.href).searchParams.get('mode') === 'collect')
+    }
     await page.waitForSelector(width < 769 ? '.photo-camera button[aria-label="从相册选图"]:not(:disabled)' : '.desktop-upload button:not(:disabled)', { visible: true })
     const input = await page.$(width < 769 ? 'input[aria-label="选择题目图片"]' : 'input[aria-label="选择题图"]')
     await input.uploadFile(imagePath)

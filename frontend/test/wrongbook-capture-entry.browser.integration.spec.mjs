@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 
-test('错题本录入进入整页拍题路径并保留上下文', { skip: !process.env.CHROME_EXECUTABLE_PATH, timeout: 45_000 }, async () => {
+test('电脑版错题本默认拍题解题并保留上下文', { skip: !process.env.CHROME_EXECUTABLE_PATH, timeout: 45_000 }, async () => {
   const { createServer, optimizeDeps } = await import('vite')
   const { default: vue } = await import('@vitejs/plugin-vue')
   const { default: puppeteer } = await import('puppeteer-core')
@@ -60,19 +60,19 @@ test('错题本录入进入整页拍题路径并保留上下文', { skip: !proce
       void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
     })
     await page.goto(`${origin}/student/wrong-book?notebook=7&status=pending`)
-    await page.waitForFunction(() => [...document.querySelectorAll('button')].some(button => button.textContent?.trim() === '录入错题'))
-    await page.evaluate(() => [...document.querySelectorAll('button')].find(button => button.textContent?.trim() === '录入错题')?.click())
+    await page.waitForSelector('.header-actions .capture-action.upload', { visible: true })
+    await page.click('.header-actions .capture-action.upload')
     await page.waitForSelector('.desktop-upload')
     const target = new URL(page.url())
     assert.equal(target.pathname, '/student/photo-study')
-    assert.equal(target.searchParams.get('mode'), 'collect')
+    assert.equal(target.searchParams.get('mode'), 'teacher')
     assert.equal(target.searchParams.get('flow'), 'incremental', '电脑端从错题本进入确认过的识别流程')
     assert.equal(target.searchParams.get('collectionStyle'), null)
     assert.equal(target.searchParams.get('notebook'), '7')
     assert.equal(target.searchParams.get('returnTo'), '/student/wrong-book?notebook=7&status=pending')
     assert.equal(await page.$eval('input[aria-label="选择题图"]', input => input.multiple), true, '新录入允许整页多图上传')
     assert.deepEqual(await page.$$eval('[aria-label="拍题用途"] button', buttons => buttons.map(button => button.textContent.trim())), ['解题', '识别题目'], '上传前可选择解题或识别题目')
-    assert.equal(await page.$eval('[aria-label="拍题用途"] button:last-child', button => button.getAttribute('aria-pressed')), 'true', '错题本入口默认识别题目')
+    assert.equal(await page.$eval('[aria-label="拍题用途"] button:first-child', button => button.getAttribute('aria-pressed')), 'true', '电脑拍题入口默认解题')
     assert.deepEqual(photoWrites, [], '仅进入页面不会提前识别或写入题目')
   } finally {
     await browser?.close()

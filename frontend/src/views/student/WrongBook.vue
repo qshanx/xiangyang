@@ -32,7 +32,7 @@
             </template>
           </el-select>
           <button v-if="!isPreview" type="button" class="quiet source-history-toggle" :aria-expanded="sourcesOpen" aria-controls="upload-source-list" @click="toggleSources">上传记录</button>
-          <button type="button" class="secondary capture-action upload" :disabled="submitting || archiving" @click="openCapture">录入错题</button>
+          <button type="button" class="secondary capture-action upload" :disabled="submitting || archiving" @click="openCapture">{{ mobileViewport ? '录入错题' : '拍题' }}</button>
           <button v-if="filterStatus !== 'saved'" type="button" class="primary start-correction" :disabled="loadState !== 'ready' || !filteredList.length || submitting || archiving" @click="beginPractice">{{ filterStatus === 'resolved' ? '开始回顾' : '开始订正' }} <span aria-hidden="true">→</span></button>
         </div>
       </div>
@@ -211,7 +211,7 @@ import 'katex/dist/katex.min.css'
 const props = defineProps<{ previewItems?: WrongQuestionItem[] }>()
 const emit = defineEmits<{ 'login-required': [] }>()
 const isPreview = computed(() => props.previewItems !== undefined)
-function openCapture() { if (isPreview.value) { emit('login-required'); return }; void router.push({ path: '/student/photo-study', query: { mode: 'collect', flow: 'incremental', notebook: selectedNotebookId.value ? String(selectedNotebookId.value) : undefined, returnTo: route.fullPath } }) }
+function openCapture() { if (isPreview.value) { emit('login-required'); return }; void router.push({ path: '/student/photo-study', query: { mode: mobileViewport.value ? 'collect' : 'teacher', flow: 'incremental', notebook: selectedNotebookId.value ? String(selectedNotebookId.value) : undefined, returnTo: route.fullPath } }) }
 function resumeCapture() { if (latestDraft.value) void router.push({ path: '/student/photo-study', query: { mode: 'collect', collectionStyle: latestDraft.value.collectionStyle === 'manual_single' ? 'manual_single' : undefined, flow: latestDraft.value.contractVersion === 3 ? 'incremental' : undefined, batch: latestDraft.value.id, returnTo: route.fullPath } }) }
 
 type Status = 'pending' | 'resolved' | 'saved' | 'all'
