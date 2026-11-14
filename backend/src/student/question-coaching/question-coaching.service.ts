@@ -347,6 +347,7 @@ export class QuestionCoachingService {
       && body.action === 'dialogue_chat' && /^(好了|好|好的|明白了|懂了|知道了|理解了|会了|我学会了|ok)[。！!\s]*$/i.test(message)) {
       stream?.signal.throwIfAborted()
       const reply = canCompleteCoaching(state) ? '你已答对一道变式题，可以点击“完成本题”，也可以继续练习。'
+        : row.desktopPhotoSolve && activeQuestion?.responses.at(-1)?.verdict === 'unclear' ? '可补充答案后重新提交，或点击“再练一道”换题。'
         : activeQuestion && !activeQuestion.closed ? '请在当前变式题卡上作答，再点击“提交答案”。'
         : '点击“继续练习”做下一道变式题，答对一道后即可完成本题。'
       const messages: CoachingState['messages'] = [...state.messages, { role: 'user', content: message, requestId: body.requestId }, { role: 'assistant', content: reply }]
@@ -372,7 +373,7 @@ export class QuestionCoachingService {
     let result: Awaited<ReturnType<StudentWrongQuestionAiAnalysisService['dialoguePracticeTurn']>>
     try {
       result = await this.coach.dialoguePracticeTurn({ question: this.learningReference(row), learningMap: isStalePhotoMap(row, state) ? undefined : state.learningMap?.content, observation: stream?.observation?.context,
-        messages: state.messages.slice(-30).map(({ role, content }) => ({ role, content })), practice, progress: dialogueProgress(practice), message: body.message.trim() || '请根据前面的对话，针对我需要掌握的知识出题练习。', intent: adjusting ? 'replace_without_assessment' : body.action === 'dialogue_answer' ? 'submit_answer' : discussingWithoutQuestion ? 'conversation' : body.action === 'dialogue_start' || !activeQuestion || activeQuestion.closed && continuing ? 'start_practice' : 'conversation' }, row.photoStudyOrigin || row.target.kind === 'photo-session')
+        messages: state.messages.slice(-30).map(({ role, content }) => ({ role, content })), desktopPhotoSolve: row.desktopPhotoSolve, practice, progress: dialogueProgress(practice), message: body.message.trim() || '请根据前面的对话，针对我需要掌握的知识出题练习。', intent: adjusting ? 'replace_without_assessment' : body.action === 'dialogue_answer' ? 'submit_answer' : discussingWithoutQuestion ? 'conversation' : body.action === 'dialogue_start' || !activeQuestion || activeQuestion.closed && continuing ? 'start_practice' : 'conversation' }, row.photoStudyOrigin || row.target.kind === 'photo-session')
     } catch (error) {
       stream?.signal.throwIfAborted()
       // Only a completed, bounded protocol repair may become a safe discussion
@@ -381,7 +382,8 @@ export class QuestionCoachingService {
       const safePractice: DialoguePractice = { ...practice, rounds: structuredClone(state.dialoguePractice?.rounds || []),
         ...(body.action === 'dialogue_answer' ? { draftAnswer: body.message.trim() } : {}) }
       const reply = body.action === 'dialogue_answer'
-        ? '这次作答暂时无法可靠核对，你的回答已保留。可以继续和教练讨论，或换一道练习。'
+        ? row.desktopPhotoSolve ? '这次暂时无法可靠判定，已保留你的作答。可以重试提交，或点击“再练一道”换题。'
+          : '这次作答暂时无法可靠核对，你的回答已保留。可以继续和教练讨论，或换一道练习。'
         : '这道练习暂时没准备好。可以继续和教练讨论，或换一道练习。'
       const messages: CoachingState['messages'] = [...state.messages, { role: 'user', content: body.message.trim() || '针对这里练一下', requestId: body.requestId }, { role: 'assistant', content: reply }]
       await this.saveCoaching(row, { ...state, ...(body.action === 'navigate' ? { viewPhase: 'practice' as const } : {}), dialoguePending: undefined,
@@ -431,7 +433,10 @@ export class QuestionCoachingService {
       // displayed preface is also a hint.
       practice.rounds.push({ id: body.requestId, question: nextQuestion, hinted: startsGuidedRound(result, current), closed: false, responses: [] })
     }
-    const reply = [result.assessment ? result.assessment.feedback : result.reply, practice.conclusion].filter(Boolean).join('\n\n')
+    const recovery = row.desktopPhotoSolve && body.action === 'dialogue_answer' && result.assessment && result.assessment.verdict !== 'correct' && !nextQuestion && !progress.stop
+      ? current?.closed ? '点击“再练一道”换题。' : '可补充答案后重新提交，或点击“再练一道”换题。'
+      : undefined
+    const reply = [result.assessment ? result.assessment.feedback : result.reply, practice.conclusion, recovery].filter(Boolean).join('\n\n')
     const messages: CoachingState['messages'] = [...state.messages, { role: 'user', content: body.message.trim() || '针对这里练一下', requestId: body.requestId }, { role: 'assistant', content: reply, ...(nextQuestion ? { roundId: body.requestId } : {}) }]
     await this.saveCoaching(row, { ...state, ...(body.action === 'navigate' ? { viewPhase: 'practice' as const } : {}), dialoguePending: undefined, version: state.version + 1, dialoguePractice: practice, messages,
       modelMessages: compactModelMessages([...readModelMessages(state, row), ...messages.slice(-2)]),

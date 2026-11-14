@@ -261,6 +261,52 @@ test('拍题答错后“好了”仍能继续练习，显式答对后才可完�
   assert.deepEqual((await f.common.coaching(8, target)).completion, snapshot.completion)
 })
 
+test('电脑版集合变式独立判分，无法判定时提示可换题且不计通过', async t => {
+  t.mock.method(Math, 'random', () => 0.9)
+  process.env.ENCRYPTION_KEY ||= 'photo-coaching-test-key-32-characters'
+  const target: CoachTarget = { kind: 'photo-session', id: 'desktop-set-variant' }
+  const f = fixture(target)
+  const load = f.store.load
+  f.store.load = async (...args) => ({ ...await load(...args), desktopPhotoSolve: true })
+  f.ai.dialoguePracticeTurn = async () => ({
+    target: '集合相等', hintProvided: false, reply: '请作答。', decision: 'ask', reason: '集合相等',
+    question: { prompt: '已知集合 A={1,a,a²}，B={1,2a−1,a+1}，且 A=B。求实数 a 的值。', answer: '旧答案', rubric: '旧评分规则', responseMode: 'open', questionType: 'fill_blank', blanks: [{ id: 'blank-1' }], requireReason: false }, assessment: null,
+  })
+  const started = await f.common.learningAction(8, target, { action: 'navigate', message: '', viewPhase: 'practice', version: 0, requestId: 'set-start' })
+  const answer = JSON.stringify({ answers: [{ id: 'blank-1', value: '无解' }] })
+  const model = { id: 9, provider: 'deepseek', modelCode: 'deepseek-flash', apiEndpoint: 'https://api.deepseek.com/v1/chat/completions', isActive: 1, allowStudentSelect: 1, connectionStatus: 1, encryptedApiKey: encrypt('synthetic-set-variant') }
+  let verifiedAnswers: string[] | null = null, judgeCalls = 0
+  const coach = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] }, $executeRaw: async () => 1 } as any,
+    { get: () => new DeepSeekAdapter() } as any, {} as any, ChatGatewayRouting.disabled(), async (_url, init) => {
+      const { messages, thinking } = JSON.parse(String(init?.body))
+      assert.equal(thinking?.type, 'enabled')
+      const bound = JSON.parse(messages.at(-1).content)
+      assert.match(bound.currentQuestion.stem, /2a−1/)
+      assert.equal(bound.studentAnswer, answer)
+      assert.doesNotMatch(JSON.stringify(messages), /旧答案|旧评分规则/)
+      judgeCalls++
+      const feedback = '由 a∈B 只能得 a=1，代回两集合不等，所以无解。'
+      return Response.json({ choices: [{ message: { content: JSON.stringify({ target: '集合相等', hintProvided: false, reply: feedback, decision: 'explain', reason: feedback, question: null, verifiedAnswers, explanation: feedback, assessment: { verdict: verifiedAnswers ? 'incorrect' : 'unclear', quote: '无解', feedback } }) } }] })
+    })
+  const common = new QuestionCoachingService(f.store, coach)
+  const act = (version: number, requestId: string) => common.learningAction(8, target, { action: 'dialogue_answer', message: answer, questionId: started.dialoguePractice!.rounds[0].id, version, requestId })
+  const unclear = await act(started.version, 'set-unclear')
+  assert.equal(unclear.dialoguePractice!.rounds[0].responses[0].verdict, 'unclear')
+  assert.equal(unclear.dialoguePractice!.rounds[0].closed, false)
+  assert.match(unclear.messages.at(-1)!.content, /再练一道/)
+  assert.equal(unclear.canComplete, false)
+  await assert.rejects(common.learningAction(8, target, { action: 'complete', message: '', version: unclear.version, requestId: 'set-too-early' }), /先完成并答对/)
+  verifiedAnswers = ['∅']
+  const passed = await act(unclear.version, 'set-correct')
+  assert.equal(passed.dialoguePractice!.rounds[0].responses[1].answer, answer)
+  assert.equal(passed.dialoguePractice!.rounds[0].responses[1].verdict, 'correct')
+  assert.equal(passed.canComplete, true)
+  const completed = await common.learningAction(8, target, { action: 'complete', message: '', version: passed.version, requestId: 'set-complete' })
+  assert.ok(completed.completion?.completedAt)
+  assert.deepEqual((await common.coaching(8, target)).completion, completed.completion)
+  assert.equal(judgeCalls, 2)
+})
+
 test('同一待处理题卡作答重发只调用一次模型判分', async () => {
   const target: CoachTarget = { kind: 'photo-session', id: 'same-inflight-answer' }, f = fixture(target)
   let snapshot = await f.common.learningAction(8, target, { action: 'navigate', message: '', viewPhase: 'practice', version: 0, requestId: 'start-practice' })
