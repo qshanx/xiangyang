@@ -8,6 +8,7 @@
 - 定位非显然路径，或新建、删除、重命名文件前，读取 `CLAUDE_MAP.md`；改变 Module 权责、状态、Interface、依赖或核心流转前，读取 `ARCHITECTURE.md`。
 - 修改模块页面、服务、共享组件或对应测试前，先读取适用模块入口及其术语/契约指针；跨模块读取受影响双方。这是显式读取约定，不依赖宿主自动发现，也不代表已安装读取门禁。
 - 错题本、拍题收录、错题辅导 → [错题本入口](docs/agents/wrong-question-book/AGENTS.md)及其 [CONTEXT](docs/agents/wrong-question-book/CONTEXT.md)。
+- 改拍题、变式题卡或判分（含共享判分）、完成或重进恢复时，按 [向阳拍题回归 Skill](skills/xiangyang-photo-learning-verification/SKILL.md) 逐题验证固定五题；记录首答、同题完成、重进及卡点，生产复验须有对应授权。
 - 课时五步、阶段进度、课前/课后评测、反思及投影 → [课程五步入口](docs/agents/lesson-five-step/AGENTS.md)。
 - 普通 AI 教练、私人学习项目、指令选择、流式交互及共享题卡 → [AI 教练入口](docs/agents/ai-coach/AGENTS.md)。课程与教练复用根 `CONTEXT.md`。
 - 涉及需求、流程或验收时，先读 [产品规则入口](docs/product/README.md) 的当前主题、替代范围及确认来源，再核对关联 Issue 的后续决定；草案、历史记录与源码现状不能单独批准业务变化。

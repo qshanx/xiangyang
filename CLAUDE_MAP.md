@@ -27,6 +27,7 @@
 - 难回退架构决策 → `docs/adr/README.md`
 - 对外 API、字段和 V1/V2 兼容线 → `CONTRACT.md`
 - 关键特征测试与缺口 → `TESTS.md`
+- 拍题和判分固定五题的浏览器复测 → [向阳拍题回归 Skill](skills/xiangyang-photo-learning-verification/SKILL.md)。
 - 下游影响和回归命令 → `REGRESSION.md`
 - 开发规范 → `docs/DEV-STANDARDS.md`；隔离本地环境 → `docs/README-dev.md`；检查范围、证明与 PR 衔接 → `docs/local-ci.md`
 - 修改代码前查相关经验 → [工程经验](LESSONS.md)；案例、详细复盘、Seen／Done right → [复盘证据](docs/agents/pr-review-lessons-evidence.md)。已转正规则回到 [验收合同](docs/agents/spec-contract.md)，[独立 PR 审查](docs/agents/pr-agent-review.md) 也读取相关经验。此处与学生错题本业务模块分开。

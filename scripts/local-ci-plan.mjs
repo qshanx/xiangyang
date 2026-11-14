@@ -369,6 +369,11 @@ function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles, integratio
 
   if (['docs/product/product-function-map.json', 'docs/analytics/reports/2026-10-02/usage-review.json', 'docs/analytics/reports/2026-10-02/snapshot-source.json', 'docs/agents/reports/2026-10-02/teaching-before.json', 'docs/agents/reports/2026-10-02/teaching-after.json', 'scripts/wrongbook-eval/README.md', 'scripts/wrongbook-eval/TEACHING_REPLAY.md'].includes(file)) return []
   if (/^skills\/xiangyang-textbook-rag-ingestion\/(?:SKILL\.md|references\/(?:acceptance-and-promotion|artifacts-and-mapping|content-roles-and-questions|project-entrypoints|agent-recognition)\.md)$/.test(file)) return []
+  if ([
+    'skills/xiangyang-photo-learning-verification/SKILL.md',
+    'skills/xiangyang-photo-learning-verification/references/cases.md',
+    '.agents/skills/xiangyang-photo-learning-verification',
+  ].includes(file)) return []
   if (['docs/acceptance/photo-two-entry/run-real-acceptance.mjs', 'docs/acceptance/photo-two-entry/extended-scenarios.mjs'].includes(file)) return ['backend', 'frontend']
   if (file === 'docs/acceptance/photo-two-entry/quality-evaluation.mjs') return ['config']
   if (file === 'docs/acceptance/photo-two-entry/generate_samples.py' || /^docs\/acceptance\/photo-two-entry\/results\/[^/]+\/sample-snapshot-v1-before-bias-removal\/generate_samples\.py$/.test(file)) return ['config']

@@ -6,6 +6,7 @@
 - `frontend/test/photo-agent.browser.integration.spec.mjs` 覆盖五宽页面操作和恢复；`backend/test/photo-page-agent.browser.postgres.integration.spec.ts` 连接真实 Nest HTTP、生产前端和独立 `photo_agent_browser_test` 数据库，模型与身份使用合成夹具。它们不能证明真实模型识别和判定质量。
 - #1145 收尾增量沿同一入口验证部分收录后 draft 结果、暂存/刷新、显式结束及错题/收藏辅导保留；共享契约和服务/PG 测试覆盖可选结束意图、旧请求兼容、权限/版本、在途识别和幂等。`photo-two-entry.browser.integration.spec.mjs` 同时保护旧采集、读取失败回执及横屏滚动；实际结果与未通过项只记关联 Issue 和专项证据，不把新增测试本身视为验收通过。
 - #1172 电脑版跨页用 `bash scripts/local-ci.sh --check photo-desktop-postgres`：原三页几何和两页共享材料、无法识别页后仍识别下一页、续页不重复出题、教练实际收到关联图和原作答；`PHOTO_CROSS_PAGE_OUT` 可指定截图与逐例结果目录。
+- 改拍题或判分时执行 [固定五题回归 Skill](skills/xiangyang-photo-learning-verification/SKILL.md)，逐题确认首答、同题完成、重进回读；上述隔离专项不代替五题逐题结果或真实模型验收。
 - `photo-page-agent.real.postgres.integration.spec.ts` 为可选真实官方模型验证，仅在 `PHOTO_AGENT_REAL_CONFIG_FILE`、`PHOTO_AGENT_REAL_IMAGE_FILE` 与独立数据库同时具备时运行；当前授权仅限登记十题样卷。通过 local-ci 的拍题迁移阶段执行，原始转录/判定仅保留于私有本地证据，不能据协议成功宣称数学判定全部正确；未提供配置时明确跳过。
 - 统一经 `bash scripts/local-ci.sh` 执行；拍题后端迁移入口为 `backend/scripts/test-photo-study-postgres.sh`，真实浏览器+数据库入口为 `scripts/run-core-learning-ci.sh`。实际模型样本、延迟和质量按 [Spec VC-03](docs/specs/2026-10-26-photo-page-agent.md) 单独留证，实际证据与缺口见 [验收记录](docs/acceptance/issue1109-photo-agent.md)，当前实施不代表上线验收。
 

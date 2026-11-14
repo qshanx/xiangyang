@@ -147,6 +147,20 @@ test('#1066 registers only exact synthetic review evidence without narrowing bus
   assert.equal(classify([...evidence, 'backend/src/student/wrong-question-dialogue-practice.ts']), 'backend-student-learning')
   for (const path of [prefix + 'other.json', prefix + 'other.png', prefix + 'long-full-map-320.png', prefix + 'run.mjs', prefix + 'nested/structured-output.json']) assert.equal(classify([path]), 'full', path)
 })
+test('photo verification Skill registers only its three documentation paths', () => {
+  const root = 'skills/xiangyang-photo-learning-verification/'
+  const paths = [
+    root + 'SKILL.md',
+    root + 'references/cases.md',
+    '.agents/skills/xiangyang-photo-learning-verification',
+  ]
+  for (const path of paths) assert.equal(classify([path]), 'docs', path)
+  assert.equal(classify([...paths, 'scripts/local-ci-plan.mjs']), 'config')
+  for (const path of [root + 'references/other.md', root + 'scripts/run.mjs', '.agents/skills/other-skill']) {
+    assert.equal(classify([...paths, path]), 'full', path)
+  }
+})
+
 test('fixed English visual evidence is documentation without exempting unknown files or runtime edits', () => {
   const prefix = 'docs/acceptance/english-ordered-vocabulary-visuals-20261006/'
   const evidence = [prefix + 'manifest.json', prefix + 'student-baseline-320-garden.png', prefix + 'student-invalid-1440-smart-blue.png', prefix + 'student-continued-390-garden.png', prefix + 'admin-search-1024.png', prefix + 'student-recovery-fixed-390-smart-blue.png', prefix + 'recovery-fixed-manifest.json', prefix + 'recovery-fixed-result.json', prefix + 'recovery-fixed-before-learning-facts.json', prefix + 'recovery-fixed-after-learning-facts.json', prefix + 'student-recovery-merged-320-garden.png', prefix + 'recovery-merged-manifest.json', prefix + 'recovery-merged-result.json', prefix + 'recovery-merged-before-learning-facts.json', prefix + 'recovery-merged-after-learning-facts.json']
