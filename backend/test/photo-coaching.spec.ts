@@ -1,3 +1,4 @@
+import { liveIntervalMistake, liveIntervalStem } from './fixtures/photo-practice-first-answer'
 import 'reflect-metadata'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
@@ -523,6 +524,10 @@ for (const scenario of [
   { name: 'choice', type: 'single_choice', stem: '下列等式正确的是？', options: [{ label: 'A', content: '2+2=5' }, { label: 'B', content: '2+2=4' }], key: 'A', submitted: 'B', verified: ['B'], verdict: 'correct', feedback: 'B 中的等式正确。' },
   { name: 'judgment-synonym', type: 'true_false', stem: '判断：2+2=4。', options: [{ label: '正确', content: '正确' }, { label: '错误', content: '错误' }], key: '正确', submitted: '正确', verified: ['对'], verdict: 'correct', feedback: '等式成立。' },
   { name: 'fraction-grouping', type: 'fill_blank', stem: '用分式写出 $9/4$，可保留幂。', key: '9/4', submitted: '$3/2^{2}$', verified: ['$\\frac{3}{2}^{2}$'], verdict: 'incorrect', feedback: '分母平方后是 4，提交的值是 3/4。', expected: 'incorrect' },
+  { name: '1233-live-interval', type: 'fill_blank', stem: liveIntervalStem, key: '错误草稿', submitted: '[1,+∞)', verified: ['∅'], verdict: 'incorrect', feedback: liveIntervalMistake, solvedLocally: true },
+  { name: '1233-open-endpoint', type: 'fill_blank', stem: liveIntervalStem, key: '错误草稿', submitted: '(1,+∞)', verified: ['(1,+∞)'], verdict: 'correct', feedback: '误判开区间。', expected: 'incorrect', solvedLocally: true },
+  { name: '1233-other-constants', type: 'fill_blank', stem: '已知 m>0，xy>0，当 x+y=6 时，不等式 3/x+m/y≥2 恒成立，则 m 的取值范围是 ______（用区间表示）。', key: '错误草稿', submitted: '[3,+∞)', verified: ['∅'], verdict: 'incorrect', feedback: '误判无解。', solvedLocally: true },
+  { name: '1233-missing-positive-domain', type: 'fill_blank', stem: liveIntervalStem.replace('$xy>0$，', ''), key: '错误草稿', submitted: '[1,+∞)', verified: ['∅'], verdict: 'incorrect', feedback: '不保证分母为正。', expected: 'incorrect' },
   { name: 'interval', type: 'fill_blank', stem: '求 2x²−5x+3≤0 的解集。', key: '错误草稿', submitted: '[1, 3/2]', verified: ['[1,3/2]'], verdict: 'incorrect', feedback: '误称区间顺序错误。' },
   { name: 'positive-infinity-bound', type: 'fill_blank', stem: 'a,b>0，a+b=1。若 1/a+k/b≥9 恒成立，求 k 的范围。', key: '错误草稿', submitted: '[4,+∞)', verified: ['\\left[4,+\\infty\\right)'], verdict: 'incorrect', feedback: '误判等号边界。' },
   { name: 'incorrect-open-bound', type: 'fill_blank', stem: 'a,b>0，a+b=1。若 1/a+k/b≥9 恒成立，求 k 的范围。', key: '错误草稿', submitted: '(4,+∞)', verified: ['[4,+∞)'], verdict: 'incorrect', feedback: '遗漏等号边界。', expected: 'incorrect' },
@@ -547,7 +552,7 @@ for (const scenario of [
       requests.push(JSON.parse(init!.body as string))
       const content = { target: '独立判分', hintProvided: false, reply: '核对完成。', decision: 'explain', reason: '已独立求解', question: null,
         assessment: { verdict: scenario.verdict, quote: scenario.submitted, feedback: scenario.feedback },
-        verifiedAnswers: scenario.verified, explanation: '根据完整题干独立求解。' }
+        verifiedAnswers: scenario.verified, explanation: scenario.name === '1233-live-interval' ? liveIntervalMistake : '根据完整题干独立求解。' }
       return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(content) } }] }), { status: 200 })
     })
   const common = new QuestionCoachingService(f.store, ai)
@@ -556,17 +561,24 @@ for (const scenario of [
   const expected = 'expected' in scenario ? scenario.expected : reason ? 'incorrect' : 'correct'
   assert.equal(assessed.canComplete, expected === 'correct')
   assert.equal(assessed.dialoguePractice?.rounds[0].responses[0].verdict, expected)
-  assert.equal(requests.length, 1)
-  assert.equal(requests[0].messages.length, 2, '不把旧参考答案和前面轮次送入独立评分')
-  assert.doesNotMatch(JSON.stringify(requests[0].messages[1]), /错误草稿|旧依据|请作答/)
-  assert.equal(JSON.parse(requests[0].messages[1].content).studentAnswer, message)
+  const calls = 'solvedLocally' in scenario ? 0 : 1
+  assert.equal(requests.length, calls)
+  if (calls) {
+    assert.equal(requests[0].messages.length, 2, '不把旧参考答案和前面轮次送入独立评分')
+    assert.doesNotMatch(JSON.stringify(requests[0].messages[1]), /错误草稿|旧依据|请作答/)
+    assert.equal(JSON.parse(requests[0].messages[1].content).studentAnswer, message)
+  }
   assert.deepEqual(await common.learningAction(8, target, command), assessed)
-  assert.equal(requests.length, 1, '请求重放不重复判分')
+  assert.equal(requests.length, calls, '请求重放不重复判分')
   const completion = { action: 'complete', version: assessed.version, requestId: 'independent-complete', message: '' }
   if (expected !== 'correct') await assert.rejects(common.learningAction(8, target, completion), /先完成并答对/)
   else {
     const done = await common.learningAction(8, target, completion)
     assert.ok(done.completion?.completedAt)
-    assert.deepEqual((await common.coaching(8, target)).completion, done.completion)
+    const reopened = await common.coaching(8, target)
+    assert.deepEqual(reopened.completion, done.completion)
+    assert.deepEqual(reopened.dialoguePractice?.rounds, assessed.dialoguePractice?.rounds)
+    assert.equal(reopened.dialoguePractice?.rounds[0].id, questionId)
+    assert.equal(reopened.dialoguePractice?.rounds.length, 1)
   }
 })

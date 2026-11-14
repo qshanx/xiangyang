@@ -1,4 +1,5 @@
 import 'reflect-metadata'
+import { liveIntervalMistake, liveIntervalStem } from './fixtures/photo-practice-first-answer'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -249,7 +250,7 @@ test('desktop real HTTP and PostgreSQL: incremental blank-answer save, switching
     assert.equal(new URL(page.url()).searchParams.get('notebook'), String(notebook.id))
     t.diagnostic('desktop: real upload, real Nest/JWT and isolated PostgreSQL, controlled model SSE fails after first question; retry preserves blank answer in selected notebook, real return navigation and account isolation verified; no per-question positioning claimed')
     crossPage = true
-    await matrix.run({ page, base, call, prisma, user, t })
+    await matrix.run({ page, base, call, prisma, user, t, imageFile })
   } finally {
     resumeModel?.()
     if (browser) await browser.close()
@@ -275,6 +276,18 @@ function crossPageScenarios() {
    if(!body.tools?.some(x=>x.function.name==='propose_page_questions')){
     const input=JSON.stringify(body.messages)
     coachInputs.push(input)
+    const data = body.messages.at(-1)?.content
+    const request = !body.stream && typeof data === 'string' && data.startsWith('{') ? JSON.parse(data) : undefined
+    const turn = { target:'参数恒成立', hintProvided:false, reply:'请作答。', reason:'检验区间', assessment:null }
+    const respond = value => Response.json({ choices:[{ message:{ content:JSON.stringify(value) }, finish_reason:'stop' }] })
+    if (request?.intent === 'start_practice' && request.previousQuestions?.length === 0 && input.includes('2/x+m/y')) {
+      assert.equal(request.requiredQuestionFormat,'fill_blank')
+      return respond({ ...turn, decision:'ask', question:{ prompt:liveIntervalStem, answer:'[1,+∞)', rubric:'核对恒成立值域', responseMode:'open', questionType:'fill_blank', blanks:[{id:'answer'}], requireReason:false } })
+    }
+    if (request?.currentQuestion?.stem === liveIntervalStem && request?.studentAnswer) {
+      return respond({ ...turn, decision:'explain', question:null, verifiedAnswers:['∅'], explanation:liveIntervalMistake,
+        assessment:{ verdict:'incorrect', quote:'[1,+∞)', feedback:liveIntervalMistake } })
+    }
     const content=input.includes('长比宽多3')?'先看原作答：设宽为 x，可由周长 26 列式。再检查面积 40 平方厘米。':'结合关联的长方形图，先找长 6 厘米、宽 4 厘米，再检查周长和面积。'
     return body.stream?photoSse([{model:'deepseek-flash-reported',choices:[{index:0,delta:{content},finish_reason:'stop'}]}]):Response.json({model:'deepseek-flash-reported',choices:[{message:{content},finish_reason:'stop'}]})
    }
@@ -293,6 +306,10 @@ function crossPageScenarios() {
    else if(key==='B-03'){
     const answer=make('1','answer',rect('B-03','B-Q1-answer'),orig('B-Q1'))
     payload={questions:[],supplements:[{...answer,questionNo:'99',answer:'不得写入'},answer]}
+   }else if(key==='live-interval'){
+    const item=q('C-Q3',5)
+    Object.assign(item.card,{title:'已知 m>0，xy>0，当 x+y=2 时，不等式 2/x+m/y≥4 恒成立，求 m 的取值范围。'})
+    payload={questions:[item]}
    }else if(key==='C-01')payload={questions:[q('C-Q1',1,[],true),q('C-Q2',2,[],true),q('C-Q3',3)]}
    else if(key==='C-02'){
     const answer=make('3','answer',rect('C-02','C-Q3-answer'),orig('C-Q3'))
@@ -300,7 +317,7 @@ function crossPageScenarios() {
    }
    return sse('propose_page_questions',payload,photoSse)
   }
-  const run=async({page,base,call,prisma,user,t}:any)=>{
+  const run=async({page,base,call,prisma,user,t,imageFile}:any)=>{
    const output=process.env.PHOTO_CROSS_PAGE_OUT; if(output) fs.mkdirSync(output,{recursive:true})
    const savedBefore=await prisma.wrongQuestion.count({where:{userId:user.id}})
    const rows: Array<{ name: string; status: string; error?: string; pages?: Array<{ status: string; candidates: number }>; regions?: unknown; answer?: string; coachImage?: unknown }> = [];const save=()=>{if(output) fs.writeFileSync(path.join(output,'结果.json'),JSON.stringify(rows,null,2))}
@@ -382,6 +399,53 @@ function crossPageScenarios() {
     finally {save(); t.diagnostic(JSON.stringify(row))}
    }
    assert.ok(rows.every(x=>x.status==='pass'),rows.filter(x=>x.status==='fail').map(x=>x.name+': '+x.error).join('; '))
+   order=['live-interval']
+   await page.goto(base+'/student/wrong-book',{waitUntil:'domcontentloaded'})
+   await click('.header-actions .capture-action.upload')
+   await go('.capture-intent button:first-child[aria-pressed=true]')
+   await (await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')).uploadFile(imageFile)
+   await until(async()=>await page.$('.start-learning:not(:disabled)'))
+   const sourceUrl=page.url()
+   await click('.start-learning:not(:disabled)')
+   await go('.photo-session-coach .learning-map')
+   const sessionPath=new URL(page.url()).pathname
+   const sessionId=sessionPath.split('/').at(-1)
+   const snapshot=()=>call('photo-study/sessions/'+sessionId+'/coaching')
+   const originalRandom=Math.random
+   Math.random=()=>0.9
+   try {
+    await click('.phase-steps button:last-child:not(:disabled)')
+    await go('[aria-label="题卡答案"]:not(:disabled)')
+   } finally {
+    Math.random=originalRandom
+   }
+   const opened=await snapshot()
+   const cardId=opened.dialoguePractice.rounds[0].id
+   assert.equal(opened.dialoguePractice.rounds[0].prompt,liveIntervalStem)
+   await page.locator('[aria-label="题卡答案"]:not(:disabled)').fill('[1,+∞)')
+   await click('.question-card button.primary:not(:disabled)')
+   const assessed=await until(async()=>{const saved=await snapshot();return saved.dialoguePractice.rounds[0].responses.length&&saved})
+   assert.equal(assessed.dialoguePractice.rounds[0].responses[0].verdict,'correct','原题正确首答必须判对')
+   assert.equal(assessed.canComplete,true,'不换题直接解锁完成')
+   assert.equal(assessed.dialoguePractice.rounds.length,1)
+   await page.waitForFunction(()=>document.querySelector<HTMLButtonElement>('.learning-controls .stage-next')?.textContent?.trim()==='完成本题' && !document.querySelector<HTMLButtonElement>('.learning-controls .stage-next')?.disabled)
+   await click('.learning-controls .stage-next')
+   await page.waitForFunction(()=>location.pathname==='/student/wrong-book')
+   const done=await snapshot()
+   assert.ok(done.completion?.completedAt)
+   await page.goto(sourceUrl,{waitUntil:'domcontentloaded'})
+   await page.waitForFunction(()=>document.querySelector('.start-learning')?.textContent?.trim()==='继续学习')
+   await click('.start-learning:not(:disabled)')
+   await go('.coaching-completed')
+   assert.equal(new URL(page.url()).pathname,sessionPath)
+   await page.waitForFunction(()=>document.querySelector('.photo-session-coach .conversation')?.textContent?.includes('答案正确。'))
+   assert.equal(await page.$eval('[aria-label="题卡答案"]',(input: HTMLInputElement)=>input.value),'[1,+∞)')
+   const reopened=await snapshot()
+   assert.deepEqual(reopened.completion,done.completion)
+   assert.deepEqual(reopened.dialoguePractice.rounds,assessed.dialoguePractice.rounds)
+   assert.equal(reopened.dialoguePractice.rounds[0].id,cardId)
+   await shot('1233-原变式-首答完成重进')
+   t.diagnostic('issue #1233: first answer on original variant correct; same card, answer receipt and completion survive re-entry')
    assert.equal(await prisma.wrongQuestion.count({where:{userId:user.id}}),savedBefore)
   }
   return { fetcher, run }
