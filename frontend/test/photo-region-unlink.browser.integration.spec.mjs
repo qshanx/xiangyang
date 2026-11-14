@@ -10,7 +10,7 @@ for (const protection of ['editable', 'learned', 'collected']) test(`exclude wro
  const batch = { id: 'unlink-batch', revision: 1, contractVersion: 2, mode: 'teacher', collectionStyle: 'batch', acquisitionStatus: 'ended', status: protection === 'collected' ? 'completed' : 'draft', pages: [{ id: 'old-crop', order: 0, width: 100, height: 100 }, { id: 'clear-page', order: 1, width: 100, height: 100 }], candidates: [candidate] }
  const receipts = [], calls = []
  try {
-  const page = await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({ width: 1440, height: 900 })
+  const page = await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({ width: 760, height: 1000 })
   await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', 'photo-test'); localStorage.setItem('xy-role', 'student') })
   await page.setRequestInterception(true)
   page.on('request', request => {
@@ -42,10 +42,10 @@ for (const protection of ['editable', 'learned', 'collected']) test(`exclude wro
   await page.click('.verification input[type=checkbox]'); await page.click('.verification label:last-of-type input'); await page.click('.verification button.primary'); await page.waitForSelector('.photo-session-coach:not(.is-embedded) .learning-map'); await page.waitForSelector('.workspace aside .preview img')
   assert.equal(new URL(page.url()).pathname, `/student/photo-study/sessions/${sid}`, 'correcting and confirming enter the existing independent study route')
   assert.equal(await page.$('.capture-intent,.capture-toolbar,.inline-study'), null, 'capture controls remain in review rather than entering the study page')
+  await page.waitForFunction(() => document.querySelector('.workspace aside details'))
+  if (!await page.$('.workspace aside details[open]')) await page.click('.workspace aside details summary')
   assert.match(await page.$eval('.workspace aside', node => node.innerText), /下列数哪个是偶数/)
   assert.equal(await page.$eval('.coach-back', node => node.getAttribute('aria-label')), '返回本次上传'); assert.equal(await page.$eval('.coach-back', node => node.textContent.trim()), '← 本次上传', '确认后的学习页使用原本次上传入口')
-  const placement = await page.evaluate(() => { const source = document.querySelector('.workspace > aside').getBoundingClientRect(), learning = document.querySelector('.workspace > .learning-panel').getBoundingClientRect(); return { sourceRight: source.right, learningLeft: learning.left } })
-  assert.ok(placement.learningLeft >= placement.sourceRight - 1, '原模板左原题、右学习')
   assert.deepEqual(calls, ['patch', 'recognize', 'verify', 'teacher']); assert.equal(candidate.wrongQuestionId, null); assert.deepEqual(batch.pages.map(item => item.id), ['old-crop', 'clear-page'])
  } finally { await browser.close() }
 })

@@ -118,13 +118,13 @@ async function fixture(provider: 'deepseek' | 'zhipu' = 'deepseek') {
   const image = await sharp({ create: { width: 80, height: 60, channels: 3, background: '#fff' } }).png().toBuffer()
   const task = async (candidateId: string) => (await prisma.photoStudyReceipt.findUniqueOrThrow({ where: receiptWhere(user.id, candidateId) })).result as any
   const budget = async (batchId: string) => (await prisma.photoStudyReceipt.findUniqueOrThrow({ where: { userId_operation_requestId: { userId: user.id, operation: `batch:model:${batchId}`, requestId: 'budget' } } })).result as any
-  const stage = async (path: 'crop' | 'page' = 'crop', stopBeforeSourceCommit = false, sourcePatch: Record<string, unknown> = {}) => {
+  const stage = async (path: 'crop' | 'page' = 'crop', stopBeforeSourceCommit = false, sourcePatch: Record<string, unknown> = {}, mode: 'collect' | 'teacher' = 'collect') => {
     const key = `source-${++sequence}`
     nextSource = { title: `${key}：解方程组 \\begin{cases}2x+y=7,\\\\x-y=2。\\end{cases}`, type: 'short_answer', options: [], subject: '数学', userAnswer: '原作答', correctAnswer: '不可信图片答案', analysis: '不可信图片解析', stepHints: ['不可信提示'], difficulty: 1, knowledgePoints: [], pitfalls: [], variants: [], diagramDescription: '两个方程须同时成立。', recognitionEvidence: { complete: true, missing: [], answerStatus: 'readable', source: 'image' } }
     Object.assign(nextSource, sourcePatch)
     const rawTitle = nextSource.title, response = deferred<unknown>()
     responses.set(rawTitle, [response])
-    let batch = await photos.createBatch(user.id, 'collect', `${key}-batch`, book.id)
+    let batch = await photos.createBatch(user.id, mode, `${key}-batch`, mode === 'collect' ? book.id : null)
     batch = await photos.savePage(user.id, batch.id, { mimetype: 'image/png', buffer: image } as Express.Multer.File, `${key}-page`)
     batch = await photos.acquisition(user.id, batch.id, 'end', batch.revision, `${key}-end`)
     const regions = [{ pageId: batch.pages[0].id, rect: { x: 0, y: 0, width: 80, height: 60 } }]
@@ -408,6 +408,25 @@ test('durable source-first services preserve PostgreSQL state, ownership and con
       assert.equal(f.referenceRequests.length, requestCount)
       assert.equal((await f.task(candidate.id)).sourceEpoch, task.sourceEpoch)
     }
+  })
+
+  await scenario(t, 'teacher opens recognized crop without a human check and another device resumes the same session', async f => {
+    const { batch, candidate, response } = await f.stage('crop', false, {}, 'teacher')
+    const args = [f.user.id, candidate.id, 'desktop-source-start', candidate.revision, batch.revision, true] as const
+    await assert.rejects(f.photos.startTeaching(f.user.id, candidate.id, 'legacy-no-check', candidate.revision, batch.revision), /请核对/)
+    const starting = observe(Promise.all([f.photos.startTeaching(...args), f.photos.startTeaching(...args)]))
+    await eventually(async () => f.referenceRequests.length === 1, 'reference did not start')
+    assert.equal(await f.prisma.photoStudySession.count({ where: { candidateId: candidate.id } }), 0)
+    response.resolve(reference)
+    const result = await within(starting, 'recognized source did not open teaching')
+    if (!result.value) throw result.error
+    const [first, replay] = result.value
+    assert.deepEqual(first, replay)
+    const current = await f.photos.readBatch(f.user.id, batch.id)
+    assert.equal(current.candidates[0].sessionId, first.sessionId)
+    assert.equal(current.candidates[0].verification, null)
+    assert.deepEqual(await f.photos.startTeaching(f.user.id, candidate.id, 'resume-existing', current.candidates[0].revision, current.revision), first)
+    assert.equal(await f.prisma.photoStudySession.count({ where: { candidateId: candidate.id } }), 1)
   })
 
   await scenario(t, 'crop source commits before reference; early verification and repeated teaching reuse the same result through solve and collection', async f => {

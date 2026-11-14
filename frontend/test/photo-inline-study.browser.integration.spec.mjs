@@ -56,7 +56,7 @@ for (const [width, theme] of [[1024,'garden'], [1440,'garden'], [1024,'smart-blu
     if(request.method()==='PATCH'&&path.includes('/candidates/')){const c=batch.candidates.find(c=>path.includes(c.id));Object.assign(c,JSON.parse(request.postData()).patch);c.revision++;batch.revision++;calls.push(`patch:${c.id}`);return reply(batch)}
     if(path.endsWith('/recognize')){const c=batch.candidates.find(c=>path.includes(c.id));calls.push(`recognize:${c.id}`);Object.assign(c,{status:'ready',revision:c.revision+1,card:{title:`第${c.id}题：解方程 $x+3=8$`,type:'short_answer',subject:'数学',options:[],userAnswer:''},recognitionEvidence:{complete:true,missing:[],answerStatus:'blank',source:'image'}});batch.revision++;return reply(c)}
     if(path.endsWith('/verify')){const c=batch.candidates.find(c=>path.includes(c.id)),body=JSON.parse(request.postData());assert.equal(body.expectedRevision,c.revision);assert.equal(body.expectedBatchRevision,batch.revision);assert.equal(body.verification.complete,true);assert.equal(body.verification.structureConfirmed,true);calls.push(`verify:${c.id}`);c.verification=body.verification;c.revision++;batch.revision++;return reply(batch)}
-    if(path.endsWith('/teacher')){const c=batch.candidates.find(c=>path.includes(c.id));assert.ok(c.verification?.complete&&c.verification.structureConfirmed,'teaching requires the selected question to be explicitly checked');calls.push(`teacher:${c.id}`);c.sessionId=`11111111-1111-4111-8111-11111111111${c.id.slice(-1)}`;snapshots[c.sessionId]??={sessionId:c.sessionId,wrongQuestionId:null,version:1,phase:'guide',question:{title:c.card.title,hasSourceImage:true},messages:[]};return reply({sessionId:c.sessionId,wrongQuestionId:null})}
+    if(path.endsWith('/teacher')){const c=batch.candidates.find(c=>path.includes(c.id));const body=JSON.parse(request.postData());assert.equal(body.useRecognizedSource,c.sessionId ? undefined : true);assert.equal(body.expectedRevision,c.revision);assert.equal(body.expectedBatchRevision,batch.revision);assert.equal(c.verification,undefined);calls.push(`teacher:${c.id}`);c.sessionId=`11111111-1111-4111-8111-11111111111${c.id.slice(-1)}`;snapshots[c.sessionId]??={sessionId:c.sessionId,wrongQuestionId:null,version:1,phase:'guide',question:{title:c.card.title,hasSourceImage:true},messages:[]};return reply({sessionId:c.sessionId,wrongQuestionId:null})}
     if(path.endsWith('/map/stream'))return request.continue({url:`http://127.0.0.1:${server.address().port}/${path.split('/')[5]}`})
     if(path.endsWith('/coaching')){const sid=path.split('/').at(-2);loads.push(sid);assert.ok(snapshots[sid]);return reply(snapshots[sid])}
     if(path.endsWith('/action/stream')||path.endsWith('/action')){const sid=path.split('/')[5],snapshot=snapshots[sid],body=JSON.parse(request.postData());actions.push(body);snapshot.version++;if(body.action==='navigate')snapshot.viewPhase=body.viewPhase;if(body.message)snapshot.messages.push({role:'user',content:body.message});return path.endsWith('/stream')?request.respond({status:200,contentType:'text/event-stream',body:`event: done\ndata: ${JSON.stringify(snapshot)}\n\n`}):reply(snapshot)}
@@ -88,22 +88,31 @@ for (const [width, theme] of [[1024,'garden'], [1440,'garden'], [1024,'smart-blu
     assert.equal(calls.some(call=>call.startsWith('teacher:')),false,'retry does not open the coach')
    }
    await page.waitForSelector('.capture-pages .gesture-handle.resize:not(:disabled)');await page.waitForSelector('.capture-pages .region-box.active:not(:disabled)')
-   await page.waitForSelector('.inline-study .verification button.primary:not(:disabled)')
+   await page.waitForSelector('.inline-study .start-recognized-learning:not(:disabled)')
    assert.deepEqual(calls.filter(c=>c.startsWith('recognize:')),['recognize:c1'],'the first card appears automatically')
    assert.equal(await page.$('.original-panel [role="status"]'),null,'waiting feedback ends when locating finishes')
    assert.equal(await page.$$eval('.capture-pages .region-index', labels => labels.every(label => { const number=label.getBoundingClientRect(), image=label.parentElement.querySelector('img').getBoundingClientRect(), stage=label.parentElement.getBoundingClientRect(); return number.width>0 && number.right<=image.left && number.top>=stage.top && number.bottom<=stage.bottom })),true,'visible question numbers stay outside the image at every breakpoint')
    // Mouse movement must save a crop without triggering identification or teaching.
    checkpoint='drag first crop and wait for PATCH response'
-   const originalRect={...batch.candidates[0].regions[0].rect};const patch=page.waitForResponse(response=>response.request().method()==='PATCH'&&response.url().includes('/candidates/c1'));const bounds=await (await page.$('.region-box.active')).boundingBox()
+   const originalRect={...batch.candidates[0].regions[0].rect};const patch=page.waitForResponse(response=>response.request().method()==='PATCH'&&response.url().includes('/candidates/c1'));const crop=await page.waitForSelector('.region-box.active:not(:disabled)')
+   await crop.evaluate(el=>el.scrollIntoView({block:'center'}))
+   const bounds=await (await page.waitForFunction(async el=>{
+    const before=el.getBoundingClientRect()
+    await new Promise(resolve=>requestAnimationFrame(resolve))
+    const after=el.getBoundingClientRect()
+    return !el.disabled && before.x===after.x && before.y===after.y && before.width===after.width && before.height===after.height && document.elementFromPoint(after.x+after.width/2,after.y+after.height/2)===el ? after.toJSON() : false
+   },{},crop)).jsonValue()
    await page.mouse.move(bounds.x+bounds.width/2,bounds.y+bounds.height/2);await page.mouse.down();await page.mouse.move(bounds.x+bounds.width/2+14,bounds.y+bounds.height/2+8,{steps:5});await page.mouse.up()
    await patch;await page.waitForFunction(()=>!document.querySelector('.capture-pages .region-box.active')?.disabled);assert.notDeepEqual(batch.candidates[0].regions[0].rect,originalRect);assert.equal(calls.filter(c=>c==='patch:c1').length,1)
    assert.deepEqual(calls.filter(c=>/recognize|teacher/.test(c)),['recognize:c1'],'dragging the frame never opens a coach or repeats recognition by itself')
    checkpoint='review the first crop'
-   await page.click('.region-box.active');await page.waitForSelector('.inline-study .verification button.primary:not(:disabled)')
+   await page.click('.region-box.active');await page.waitForSelector('.inline-study .start-recognized-learning:not(:disabled)')
    assert.deepEqual(calls.filter(c=>/verify|teacher/.test(c)),[],'selecting a box only recognizes its question; no human confirmation is inferred')
    assert.deepEqual(mapRequests,[],'the learning map cannot start before the review action')
    assert.equal(await page.$('.inline-study .learning-map,.inline-study .phase-tabs'),null,'three-step learning appears after review')
-   assert.equal(await page.$eval('.inline-study .verification button.primary',el=>el.textContent),'核对无误，进入学习')
+   assert.equal(await page.$eval('.inline-study .start-recognized-learning',el=>el.textContent),'开始学习')
+   assert.equal(await page.$('.inline-study .verification,.inline-study .correction-toggle,.inline-study button.manual-title-preview'),null)
+   if(process.env.PHOTO_LAYOUT_SCREENSHOTS){mkdirSync(process.env.PHOTO_LAYOUT_SCREENSHOTS,{recursive:true});await page.screenshot({path:join(process.env.PHOTO_LAYOUT_SCREENSHOTS,`recognized-first-${width}-${theme}.png`)})}
    async function activate(selector) {
     const element=await page.waitForSelector(selector);await element.evaluate(el=>el.scrollIntoView({block:'center'}))
     if(width<768){
@@ -131,8 +140,22 @@ for (const [width, theme] of [[1024,'garden'], [1440,'garden'], [1024,'smart-blu
    async function openLearned(label) {
     await activate(`.region-box[aria-label="核对${label}"]:not(:disabled)`)
     assert.equal(await page.$('.photo-session-coach'),null,'selecting a learned question shows its card without opening the coach')
-    await page.waitForFunction(()=>[...document.querySelectorAll('.inline-study .candidate-detail button')].some(el=>el.textContent==='继续学习'&&!el.disabled))
-    await page.$$eval('.inline-study .candidate-detail button',buttons=>buttons.find(el=>el.textContent==='继续学习').click())
+    const resume = '.question-actions-row .resume-question:not(:disabled)'
+    await page.waitForSelector(resume)
+    assert.equal(await page.$$eval('.photo-study button', nodes=>nodes.filter(el=>el.textContent.trim()==='继续学习').length),1)
+    if(label==='第 1 题'){
+     await page.evaluate(()=>{const panel=document.querySelector('.content-body');if(panel)panel.scrollTop=0;window.scrollTo(0,0)})
+     assert.ok(await page.$eval('.question-actions-row', row=>{
+      const actions=['.resume-question','.correct-recognition'].map(selector=>row.querySelector(selector)?.getBoundingClientRect())
+      return actions.every(rect=>rect && rect.width>0 && rect.bottom<=innerHeight && Math.abs(rect.top-actions[0].top)<1) && actions[0].left<actions[1].left
+     }), 'continue and correct are visible in one row')
+     assert.ok(await page.$$eval('.solve-question-nav button', buttons=>buttons.length===2 && buttons.every(button=>button.offsetWidth===button.offsetHeight && getComputedStyle(button).borderRadius==='50%')), 'question numbers are circular')
+     if(process.env.PHOTO_LAYOUT_SCREENSHOTS){
+      mkdirSync(process.env.PHOTO_LAYOUT_SCREENSHOTS,{recursive:true})
+      await page.screenshot({path:join(process.env.PHOTO_LAYOUT_SCREENSHOTS,`resume-${width}-${theme}.png`)})
+     }
+    }
+    await activate(resume)
    }
    async function assertOriginalStudy(sessionId) {
     await page.waitForSelector('.photo-session-coach:not(.is-embedded) .learning-map')
@@ -145,7 +168,7 @@ for (const [width, theme] of [[1024,'garden'], [1440,'garden'], [1024,'smart-blu
     if(width>=900){const placement=await page.evaluate(()=>{const learning=document.querySelector('.workspace>.learning-panel').getBoundingClientRect(),source=document.querySelector('.workspace>aside').getBoundingClientRect(),back=document.querySelector('.coach-back').getBoundingClientRect(),steps=document.querySelector('.phase-steps').getBoundingClientRect();return{learningLeft:learning.left,learningRight:learning.right,learningTop:learning.top,learningWidth:learning.width,sourceLeft:source.left,sourceRight:source.right,sourceWidth:source.width,backLeft:back.left,backRight:back.right,stepsLeft:steps.left,stepsTop:steps.top}});assert.ok(placement.learningLeft>=placement.sourceRight-1,'the original desktop template keeps source left and learning right');assert.ok(placement.learningWidth>placement.sourceWidth&&placement.sourceWidth>0);assert.ok(placement.learningRight<=width+1);assert.ok(placement.backLeft<=placement.sourceLeft+1&&placement.stepsLeft>=placement.backRight-1,'the original upload return stays upper left with the four steps beside it');assert.ok(placement.stepsTop<placement.learningTop,'the original four steps stay above learning')}
    }
    checkpoint='confirm first question and wait for map stream'
-   const firstMap=nextMap();await activate('.inline-study .verification button.primary')
+   const firstMap=nextMap();await activate('.inline-study .start-recognized-learning')
    assert.equal(await firstMap,batch.candidates[0].sessionId,'the map stream belongs to the selected first question')
    const sid1=batch.candidates[0].sessionId
    await assertOriginalStudy(sid1)
@@ -171,16 +194,17 @@ for (const [width, theme] of [[1024,'garden'], [1440,'garden'], [1024,'smart-blu
    checkpoint='recognize selected second crop'
    const secondRecognition=page.waitForResponse(response=>new URL(response.url()).pathname.endsWith('/candidates/c2/recognize'))
    await activate('.region-box[aria-label="核对第 2 题"]:not(:disabled)');await secondRecognition
-   await page.waitForSelector('.inline-study .verification button.primary:not(:disabled)')
+   await page.waitForSelector('.inline-study .start-recognized-learning:not(:disabled)')
    assert.equal(await page.$eval('.region-box.active',el=>el.getAttribute('aria-label')),'核对第 2 题','the selected second question survives acquisition and recognition batch reloads')
    assert.match(await page.$eval('.inline-study .manual-question',el=>el.textContent),/第c2题/,'the second review shows the requested question')
    assert.equal(batch.candidates[1].verification,undefined,'another question does not inherit the first human check')
-   assert.deepEqual(calls.filter(c=>c.startsWith('verify:')),['verify:c1']);assert.deepEqual(calls.filter(c=>c.startsWith('teacher:')),['teacher:c1']);assert.deepEqual(mapRequests,[sid1])
+   assert.deepEqual(calls.filter(c=>c.startsWith('verify:')),[]);assert.deepEqual(calls.filter(c=>c.startsWith('teacher:')),['teacher:c1']);assert.deepEqual(mapRequests,[sid1])
    assert.equal(await page.$('.photo-session-coach,.inline-study .learning-map'),null,'the second question stays in review until its own confirmation')
    const reviewPlacement=await page.evaluate(()=>{const source=document.querySelector('.region-picker').getBoundingClientRect(),review=document.querySelector('.inline-study').getBoundingClientRect();return{sourceRight:source.right,sourceBottom:source.bottom,reviewLeft:review.left,reviewTop:review.top,reviewRight:review.right}})
    if(width<768)assert.ok(reviewPlacement.reviewTop>=reviewPlacement.sourceBottom-1,'phone recognition stays below its image');else {assert.ok(reviewPlacement.reviewLeft>=reviewPlacement.sourceRight-1,'only the capture review has image left and recognition right');assert.ok(reviewPlacement.reviewRight<=width+1)}
-   checkpoint='confirm second question and wait for map stream'
-   const secondMap=nextMap();await activate('.inline-study .verification button.primary')
+   if(process.env.PHOTO_LAYOUT_SCREENSHOTS)await page.screenshot({path:join(process.env.PHOTO_LAYOUT_SCREENSHOTS,`recognized-second-${width}-${theme}.png`)})
+   checkpoint='start learning for the second question and wait for map stream'
+   const secondMap=nextMap();await activate('.inline-study .start-recognized-learning')
    assert.equal(await secondMap,batch.candidates[1].sessionId,'wait for the second HTTP stream before sending its result')
    const sid2=batch.candidates[1].sessionId
    await assertOriginalStudy(sid2)
@@ -217,18 +241,18 @@ for (const [width, theme] of [[1024,'garden'], [1440,'garden'], [1024,'smart-blu
     await page.click('.photo-session-coach button[type=submit]');await page.waitForFunction(()=>!document.querySelector('.photo-session-coach textarea')?.value);assert.equal(actions.length,1);assert.equal(actions[0].action,'chat');assert.equal(actions[0].message,draft+'音频已接收')
    }
    if(process.env.PHOTO_LAYOUT_SCREENSHOTS){mkdirSync(process.env.PHOTO_LAYOUT_SCREENSHOTS,{recursive:true});await page.screenshot({path:join(process.env.PHOTO_LAYOUT_SCREENSHOTS,`photo-session-${width}-${theme}.png`),fullPage:true})}
-   await returnToReview();await page.waitForSelector('.inline-study .correction-toggle:not(:disabled)')
+   await returnToReview();await page.waitForSelector('.inline-study .resume-question:not(:disabled)')
    assert.equal(await page.$('.inline-study .photo-session-coach'),null,'returning restores the original review panel')
-   assert.ok(await page.$('.inline-study .batch-review'),'manual review remains accessible after learning')
+   assert.ok(await page.$('.inline-study .batch-review'),'recognized question remains accessible after learning')
   } catch(error) {console.error({checkpoint,events,pageErrors,calls,mapRequests,loads,streams:streams.length});for(const page of await browser.pages()){console.error(await page.evaluate(()=>({body:document.body.innerText.slice(-3000),activeCrop:[...document.querySelectorAll('.region-box.active')].map(node=>{const bounds=node.getBoundingClientRect(),hit=document.elementFromPoint(bounds.x+bounds.width/2,bounds.y+bounds.height/2);return{bounds:bounds.toJSON(),disabled:node.disabled,hit:hit?.outerHTML.slice(0,500)}})})))};throw error} finally {await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve))}
  })
 })
 
-for (const width of [1024, 1440]) test(`single intake card reaches existing review and three-step route without repeat recognition ${width}`, { skip: !base || !chrome, timeout: 25000 }, async () => {
+for (const width of [1024, 1440]) test(`single choice intake opens three-step learning without repeat recognition ${width}`, { skip: !base || !chrome, timeout: 25000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
  const browser=await puppeteer.launch({executablePath:chrome,headless:true,args:['--no-sandbox']})
  const calls=[]
- const card={title:'求 $1+1$ 的值',type:'short_answer',subject:'数学',options:[],userAnswer:'',correctAnswer:'2',analysis:'',recognitionEvidence:{complete:true,missing:[],answerStatus:'not_provided',source:'image'}}
+ const card={title:'分解因式：$x^2-6x+9=($　$)$',type:'single_choice',subject:'数学',options:[{label:'A',content:'$(x-3)^2$'},{label:'B',content:'$(x+3)^2$'}],userAnswer:'B',correctAnswer:'A',analysis:'这是一个完全平方。',recognitionEvidence:{complete:true,missing:[],answerStatus:'readable',source:'image'}}
  const candidate={id:'c1',revision:1,status:'ready',selected:true,card,rawCard:card,recognitionEvidence:card.recognitionEvidence,verification:null,wrongQuestionId:null,regions:[{pageId:'p1',role:'stem',rect:{x:0,y:0,width:1024,height:1536}}]}
  const batch={id:'single-intake',revision:1,contractVersion:2,acquisitionStatus:'collecting',decisionRevision:1,mode:'teacher',collectionStyle:'batch',status:'draft',pages:[],candidates:[]}
  const sid='11111111-1111-4111-8111-111111111111'
@@ -250,7 +274,7 @@ for (const width of [1024, 1440]) test(`single intake card reaches existing revi
    if(path.endsWith('/presentation')){batch.viewState=JSON.parse(request.postData()).viewState;batch.revision++;return reply(batch)}
    if(path.endsWith('/recognize')){calls.push('unexpected-recognition');return request.respond({status:500,body:'{}'})}
    if(path.endsWith('/verify')){calls.push('verify');candidate.verification=JSON.parse(request.postData()).verification;candidate.revision++;batch.revision++;return reply(batch)}
-   if(path.endsWith('/teacher')){assert.ok(candidate.verification?.complete);calls.push('teacher');candidate.sessionId=sid;return reply({sessionId:sid,wrongQuestionId:null})}
+   if(path.endsWith('/teacher')){assert.equal(JSON.parse(request.postData()).useRecognizedSource,true);assert.equal(candidate.verification,null);calls.push('teacher');candidate.sessionId=sid;return reply({sessionId:sid,wrongQuestionId:null})}
    if(path.endsWith('/coaching'))return reply(snapshot)
    if(path.endsWith('/map/stream'))return request.respond({status:200,contentType:'text/event-stream',body:`event: done\ndata: ${JSON.stringify(snapshot)}\n\n`})
    return reply([])
@@ -258,15 +282,17 @@ for (const width of [1024, 1440]) test(`single intake card reaches existing revi
   await page.goto(`${base}/student/photo-study?mode=teacher&batch=single-intake`)
   await (await page.waitForSelector('input[aria-label="选择题图"]')).uploadFile(imagePath)
   await page.waitForSelector('.region-box:not(:disabled)');await page.click('.region-box')
-  await page.waitForSelector('.inline-study .verification button.primary:not(:disabled)')
+  await page.waitForSelector('.inline-study .start-recognized-learning:not(:disabled)')
   assert.deepEqual(calls,['upload','intake']);assert.equal(candidate.verification,null)
   assert.equal(await page.$('.photo-session-coach'),null)
-  assert.match(await page.$eval('.manual-title-preview',el=>el.textContent),/1\+1/)
-  await page.click('.inline-study .verification button.primary')
+  assert.match(await page.$eval('.manual-title-preview',el=>el.textContent),/分解因式/)
+  assert.deepEqual(await page.$$eval('span.manual-option-preview b', nodes=>nodes.map(node=>node.textContent)),['A','B'])
+  if(process.env.PHOTO_LAYOUT_SCREENSHOTS){mkdirSync(process.env.PHOTO_LAYOUT_SCREENSHOTS,{recursive:true});await page.screenshot({path:join(process.env.PHOTO_LAYOUT_SCREENSHOTS,`recognized-single-${width}.png`)})}
+  await page.click('.inline-study .start-recognized-learning')
   await page.waitForSelector('.photo-session-coach:not(.is-embedded) .learning-map')
   assert.equal(new URL(page.url()).pathname,`/student/photo-study/sessions/${sid}`)
   assert.deepEqual(await page.$$eval('.phase-steps > button',nodes=>nodes.map(node=>node.textContent.replace(/\s/g,''))),['1学习地图','2费曼（可选）','3变式练习'])
-  assert.deepEqual(calls,['upload','intake','verify','teacher'])
-  assert.ok(await page.$('.workspace aside .preview img'));assert.equal(candidate.wrongQuestionId,null)
+  assert.deepEqual(calls,['upload','intake','teacher'])
+  await page.waitForFunction(()=>{const img=document.querySelector('.workspace aside .preview img');return img?.complete && img.naturalWidth>0});assert.equal(candidate.wrongQuestionId,null)
  } finally {await browser.close()}
 })

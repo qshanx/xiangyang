@@ -15,7 +15,7 @@
     <div v-if="simple" class="simple-actions" :class="{ 'simple-empty': !visibleRegions.length }" aria-label="手动调整题框">
       <el-button native-type="button" data-testid="photo-manual-add" :disabled="saving" @click="$emit('add-region')">＋ {{ addLabel || '手动加框' }}</el-button>
       <el-button v-if="canSplitCurrent" native-type="button" data-testid="photo-split-candidate" :disabled="editingDisabled" @click="$emit('split-region', currentCandidate!.id)">拆成两题</el-button>
-      <p v-if="currentCandidate">模型框不对时：先拆分或加框，再拖动边框微调；不需要的题取消收录即可。</p>
+      <p v-if="currentCandidate">模型框不对时：先拆分或加框，再拖动边框微调{{ desktopSolve ? '。' : '；不需要的题取消收录即可。' }}</p>
       <p v-else>在原图上新增题框后，拖动边框调整范围。</p>
     </div>
     <div v-if="!manualSingle && !simple" class="region-tools">
@@ -31,7 +31,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { FullScreen, Rank } from '@element-plus/icons-vue'
 import { displayedImageBounds, naturalRectToDisplay, type CandidateView, type Rect } from '@/modules/photo-study'
-const props = defineProps<{ page: { id: string; width: number; height: number }; imageUrl: string; candidates: CandidateView[]; candidateId: string | null; saving: boolean; manualSingle?: boolean; simple?: boolean; activateOnSelect?: boolean; addLabel?: string }>()
+const props = defineProps<{ page: { id: string; width: number; height: number }; imageUrl: string; candidates: CandidateView[]; candidateId: string | null; saving: boolean; manualSingle?: boolean; simple?: boolean; activateOnSelect?: boolean; desktopSolve?: boolean; addLabel?: string }>()
 const emit = defineEmits<{ 'select-candidate': [string]; 'activate-candidate': [string]; 'change-region': [string, number, Rect]; 'add-region': []; 'split-region': [string]; 'add-material': [string] }>()
 const stage = ref<HTMLElement | null>(null), size = ref({ width: 0, height: 0 }), draft = ref<Rect | null>(null), activeRegionIndex = ref(0)
 let observer: ResizeObserver | null = null

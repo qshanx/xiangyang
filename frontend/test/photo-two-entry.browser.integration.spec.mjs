@@ -370,7 +370,7 @@ for (const chooseNotebook of [true, false]) test(`teacher photo-study keeps note
   assert.equal(await page.$eval('.capture-intent button:first-child', button => button.getAttribute('aria-pressed')), 'true')
   assert.deepEqual(calls, [], 'a notebook selection and capture entry do not create a batch')
   await page.evaluate(png => { const transfer = new DataTransfer(); transfer.items.add(new File([Uint8Array.from(atob(png), char => char.charCodeAt(0))], 'notebook-question.png', { type: 'image/png' })); const input = document.querySelector('input[aria-label="选择题图"]'); input.files = transfer.files; input.dispatchEvent(new Event('change', { bubbles: true })) }, png)
-  await page.waitForSelector('.batch-review .verification button.primary:not(:disabled)')
+  await page.waitForSelector('.batch-review .start-recognized-learning:not(:disabled)')
   const uploadUrl = page.url()
   if (process.env.PHOTO_REVIEW_DIAGNOSTICS) console.log(JSON.stringify({ chooseNotebook, phase: 'upload', entryUrl, uploadUrl, creates, uploads, batch: { id: batch.id, mode: batch.mode, targetNotebookId: batch.targetNotebookId } }))
   assert.equal(creates.length, 1); assert.equal(creates[0].mode, 'teacher'); assert.equal(creates[0].targetNotebookId, target, 'teacher creation preserves the requested notebook context')
@@ -428,7 +428,7 @@ async function assertIndependentLearning(page, sessionId, batchId, candidateId) 
  assert.ok(layout.voiceWidth >= 44 && layout.voiceHeight >= 44, 'the voice entrance retains a full touch target')
  if (layout.width >= 900) { assert.ok(layout.originalRight <= layout.learningLeft, 'desktop keeps the original question on the left and learning on the right'); assert.ok(layout.backRight <= layout.stepsLeft, 'the original upload return stays at the upper left beside the three learning steps') }
 }
-for (const flow of ['desktop', 'teacher-desktop', 'manual-desktop', 'single-desktop', 'incomplete-desktop']) test(`two-entry acquisition and explicit verification ${flow}`, { skip: !base || !chrome, timeout: 30000 }, async () => {
+for (const flow of ['desktop', 'teacher-desktop', 'manual-desktop', 'single-desktop', 'incomplete-desktop']) test(`two-entry acquisition and direct learning ${flow}`, { skip: !base || !chrome, timeout: 30000 }, async () => {
  const mobile = flow.endsWith('mobile'), manual = flow.startsWith('manual'), teacherIntent = flow.startsWith('teacher'), incomplete = flow.startsWith('incomplete'), single = incomplete || flow.startsWith('single')
  const { default: puppeteer } = await import('puppeteer-core')
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
@@ -467,7 +467,7 @@ for (const flow of ['desktop', 'teacher-desktop', 'manual-desktop', 'single-desk
    if (path.endsWith('/recognize')) { calls.push('recognize'); const candidate = batch.candidates.find(item => path.includes(item.id)); Object.assign(candidate, { revision: candidate.revision + 1, status: incomplete ? 'needs_review' : 'ready', recognitionEvidence: { complete: !incomplete, missing: incomplete ? ['必要图表'] : [], answerStatus: 'not_provided', source: 'image' }, card: { title: teacherIntent ? sampleTitles[candidate.id] : `测试题 ${candidate.id}`, type: 'short_answer', subject: '数学', options: [], userAnswer: '' } }); batch.revision++; return reply(candidate) }
    if (path.endsWith('/structure')) { calls.push('structure'); const body = JSON.parse(request.postData()); assert.equal(body.groups.length, 1); assert.equal(body.candidates.length, 2); batch.candidates = [{ ...batch.candidates[0], id: 'merged', revision: 1, status: 'located', card: null, regions: body.groups[0].regions }]; batch.revision++; return reply(batch) }
    if (path.endsWith('/verify')) { const verification = JSON.parse(request.postData()).verification; if (teacherIntent || single) assert.deepEqual(verification, { complete: true, structureConfirmed: true, missing: [], answerStatus: 'not_provided', source: 'image' }); calls.push('verify'); const candidate = batch.candidates.find(item => path.includes(item.id)); candidate.verification = verification; candidate.revision++; batch.revision++; return reply(batch) }
-   if (path.endsWith('/teacher')) { const candidate = batch.candidates.find(item => path.includes(item.id)); if (!teacherIntent && !single) assert.equal(candidate.selected, false); assert.ok(candidate.verification?.complete && candidate.verification.structureConfirmed); assert.equal(candidate.wrongQuestionId, null); calls.push('teacher'); candidate.sessionId = teacherIntent && candidate.id === 'c1' ? '22222222-2222-4222-8222-222222222222' : '11111111-1111-4111-8111-111111111111'; return reply({ sessionId: candidate.sessionId, wrongQuestionId: null }) }
+   if (path.endsWith('/teacher')) { const candidate = batch.candidates.find(item => path.includes(item.id)); if (!teacherIntent && !single) assert.equal(candidate.selected, false); assert.equal(JSON.parse(request.postData()).useRecognizedSource,true); assert.equal(candidate.verification,undefined); assert.equal(candidate.wrongQuestionId, null); calls.push('teacher'); candidate.sessionId = teacherIntent && candidate.id === 'c1' ? '22222222-2222-4222-8222-222222222222' : '11111111-1111-4111-8111-111111111111'; return reply({ sessionId: candidate.sessionId, wrongQuestionId: null }) }
    if (path.endsWith('/coaching')) return reply({ sessionId: path.split('/').at(-2), wrongQuestionId: null, version: 1, phase: 'guide', question: { title: batch.candidates.find(item => item.sessionId === path.split('/').at(-2))?.card?.title || '测试题 merged', hasSourceImage: false }, messages: [], learningMap: { content: '未收录题学习地图' } })
    if (path.endsWith('/presentation')) { const body = JSON.parse(request.postData()); if (body.viewState) batch.viewState = body.viewState; batch.revision++; return reply(batch) }
    if (path.endsWith('/new-batch')) return reply(batch)
@@ -520,12 +520,12 @@ for (const flow of ['desktop', 'teacher-desktop', 'manual-desktop', 'single-desk
    assert.equal(batch.candidates[1].card, null)
    await shot('first')
    await page.click('.solve-question-nav button:nth-child(2)')
-   await page.waitForFunction(() => document.querySelector('.manual-title-preview')?.textContent.includes('最小值') && !document.querySelector('.verification button.primary')?.disabled)
+   await page.waitForFunction(() => document.querySelector('.manual-title-preview')?.textContent.includes('最小值') && !document.querySelector('.start-recognized-learning')?.disabled)
    assert.match(await page.$eval('.region-box.active', node => node.getAttribute('aria-label')), /第 2 题/)
    await shot('second')
    assert.equal(calls.filter(c => c === 'recognize').length, 2)
    assert.equal(calls.some(call => ['teacher', 'verify'].includes(call)), false)
-   await page.click('.verification button.primary')
+   await page.click('.start-recognized-learning')
    await assertIndependentLearning(page, '11111111-1111-4111-8111-111111111111', batch.id, 'c2')
    await shot('coach')
    await page.click('.coach-back')
@@ -534,9 +534,9 @@ for (const flow of ['desktop', 'teacher-desktop', 'manual-desktop', 'single-desk
    assert.equal(await page.$eval('.solve-question-nav button:nth-child(2)', node => node.getAttribute('aria-pressed')), 'true')
    await shot('return')
    await page.click('.region-box[aria-label="核对第 1 题"]')
-   await page.waitForFunction(() => document.querySelector('.manual-title-preview')?.textContent.includes('解方程') && !document.querySelector('.verification button.primary')?.disabled)
+   await page.waitForFunction(() => document.querySelector('.manual-title-preview')?.textContent.includes('解方程') && !document.querySelector('.start-recognized-learning')?.disabled)
    assert.equal(calls.filter(c => c === 'teacher').length, 1, 'switching back to the first question does not open a coach')
-   await page.click('.verification button.primary')
+   await page.click('.start-recognized-learning')
    await assertIndependentLearning(page, '22222222-2222-4222-8222-222222222222', batch.id, 'c1')
    assert.equal(calls.filter(c => c === 'recognize').length, 2, 'switching to a recognized question reuses its card')
    assert.equal(batch.candidates.length, 2)
@@ -544,18 +544,17 @@ for (const flow of ['desktop', 'teacher-desktop', 'manual-desktop', 'single-desk
    return
   }
   if (single) {
-   assert.match(await page.$eval('.manual-answer-preview', node => node.textContent), /原作答.*未识别到原作答，可修改补录/, 'missing original-answer recognition is explicit and does not guess an answer')
+   assert.match(await page.$eval('.manual-answer-preview', node => node.textContent), /原作答.*未识别到原作答/, 'missing original-answer recognition is explicit and does not guess an answer')
    assert.equal(batch.mode, 'teacher'); assert.equal(batch.candidates.length, 1); assert.equal(calls.includes('verify'), false); assert.equal(calls.includes('teacher'), false)
-   assert.equal(await page.$eval('.verification button.primary', button => button.disabled), incomplete)
+   assert.equal(!!await page.$('.start-recognized-learning:not(:disabled)'), !incomplete)
    if (incomplete) {
-    await page.click('.verification button.primary'); assert.equal(calls.includes('verify'), false)
-    assert.match(await page.$eval('.verification [role=alert]', node => node.textContent), /必要图表/)
+    assert.match(await page.$eval('.candidate-detail [role=alert]', node => node.textContent), /必要图表/)
     await page.$$eval('.review-footer button', buttons => buttons.find(button => button.textContent === '继续补拍').click())
     await page.waitForSelector(mobile ? '.photo-camera' : '.capture-pages'); await upload(1)
     await page.waitForFunction(()=>document.querySelectorAll('.capture-thumbnails button').length===3&&document.querySelector('.capture-thumbnails button:last-child')?.getAttribute('aria-pressed')==='true'&&document.querySelector('.capture-toolbar > button:last-child')?.disabled===false&&document.querySelector('.region-stage img')?.complete)
     assert.equal(await page.$('.inline-study,.learning-map'),null,'an empty supplemental page cannot automatically reopen the old incomplete question');assert.equal(batch.candidates[0].status,'needs_review');assert.equal(batch.candidates[0].verification,undefined)
     assert.equal(batch.pages.length, 3); assert.equal(batch.candidates.length, 1); assert.equal(batch.id, 'new-batch'); assert.equal(calls.includes('teacher'), false)
-   } else { await page.click('.verification button.primary'); await assertIndependentLearning(page, '11111111-1111-4111-8111-111111111111', batch.id, 'c1'); assert.deepEqual(calls.slice(-2), ['verify', 'teacher']) }
+   } else { await page.click('.start-recognized-learning'); await assertIndependentLearning(page, '11111111-1111-4111-8111-111111111111', batch.id, 'c1'); assert.equal(calls.at(-1), 'teacher'); assert.equal(calls.includes('verify'),false) }
    return
   }
   assert.equal(batch.mode, 'collect'); assert.equal(await page.$('.source-filter, .region-tools, .verification'), null, 'ordinary collection keeps advanced checks collapsed and one final confirmation')
@@ -571,22 +570,22 @@ for (const flow of ['desktop', 'teacher-desktop', 'manual-desktop', 'single-desk
   await page.waitForSelector('[aria-label="核对题目完整性"]')
   assert.equal(calls.includes('structure'), true)
   assert.equal(await page.$eval('.verification button', node => node.disabled), true, 'advanced verification still requires both explicit checks')
-  assert.equal(await page.$('.verification button.primary'), null, 'collection keeps learning out of its per-question advanced actions')
+  assert.equal(await page.$('.start-recognized-learning'), null, 'collection keeps learning out of its per-question advanced actions')
   await page.click('.candidate-top > label input'); await page.waitForFunction(() => !document.querySelector('.candidate-top > label input')?.checked && !document.querySelector('.verification input[type=checkbox]')?.disabled)
   await page.click('.verification input[type=checkbox]'); await page.click('.verification label:last-of-type input')
   assert.equal(await page.$eval('.verification button', node => node.disabled), false)
   assert.equal(calls.some(call => ['verify', 'teacher'].includes(call)), false, 'checking the fields does not itself confirm or teach')
   await page.click('.correction-toggle'); await page.click('.capture-intent button:first-child')
-  await page.waitForFunction(() => document.querySelector('.capture-intent button:first-child')?.getAttribute('aria-pressed') === 'true' && document.querySelector('.verification button.primary')?.disabled === false)
+  await page.waitForFunction(() => document.querySelector('.capture-intent button:first-child')?.getAttribute('aria-pressed') === 'true' && document.querySelector('.start-recognized-learning')?.disabled === false)
   assert.equal(batch.mode, 'teacher'); assert.equal(batch.candidates[0].selected, false)
   assert.equal(calls.some(call => ['verify', 'teacher'].includes(call)), false, 'switching the purpose retains the uncollected question without confirming it')
-  await page.click('.verification button.primary'); await assertIndependentLearning(page, '11111111-1111-4111-8111-111111111111', batch.id, 'merged'); assert.match(await page.$eval('.learning-map', node => node.textContent), /未收录题学习地图/)
+  await page.click('.start-recognized-learning'); await assertIndependentLearning(page, '11111111-1111-4111-8111-111111111111', batch.id, 'merged'); assert.match(await page.$eval('.learning-map', node => node.textContent), /未收录题学习地图/)
   assert.equal(batch.candidates[0].wrongQuestionId, null); assert.equal(batch.candidates[0].selected, false); assert.match(new URL(page.url()).pathname, /photo-study\/sessions\//)
-  assert.deepEqual(calls.slice(-2), ['verify', 'teacher'])
+  assert.equal(calls.at(-1), 'teacher'); assert.equal(calls.includes('verify'),false)
  } finally { await browser.close() }
 })
 
-test('single uploaded question recognizes automatically and enters the independent learning route only after review', { skip: !base || !chrome, timeout: 30000 }, async () => {
+test('single uploaded question recognizes automatically and enters the independent learning route with one start action', { skip: !base || !chrome, timeout: 30000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
  const sid = '11111111-1111-4111-8111-111111111111', calls = []
@@ -608,7 +607,7 @@ test('single uploaded question recognizes automatically and enters the independe
    if(path.endsWith('/acquisition')){const action=JSON.parse(request.postData()).action;assert.ok(['end','resume'].includes(action));if(action==='resume')assert.equal(candidate.sessionId,sid,'supplemental capture resumes the acquisition after a learned question');else assert.equal(candidate.sessionId,undefined,'only the initial unlearned question ends acquisition automatically');calls.push(action);batch.acquisitionStatus=action==='end'?'ended':'collecting';batch.revision++;return reply(batch)}
    if (path.endsWith('/recognize')) { calls.push('recognize'); Object.assign(candidate, { revision: candidate.revision + 1, status: 'ready', recognitionEvidence: { complete: true, missing: [], answerStatus: 'blank', source: 'image' }, referenceAnswer:{value:'尚未核对的参考答案',source:'model_reference'},card: { title: '解方程：$2(x+3)=14$', type: 'short_answer', subject: '数学', options: [], userAnswer: '' } }); batch.revision++; return reply(candidate) }
    if (path.endsWith('/verify')) { const body = JSON.parse(request.postData()); assert.deepEqual(body.verification, { complete: true, structureConfirmed: true, missing: [], answerStatus: 'blank', source: 'image' }); assert.equal(body.expectedRevision, candidate.revision); assert.equal(body.expectedBatchRevision, batch.revision); calls.push('verify'); candidate.verification = body.verification; candidate.revision++; batch.revision++; return reply(batch) }
-   if (path.endsWith('/teacher')) { const body = JSON.parse(request.postData()); assert.equal(body.expectedRevision, candidate.revision); assert.equal(body.expectedBatchRevision, batch.revision); assert.deepEqual(candidate.verification, { complete: true, structureConfirmed: true, missing: [], answerStatus: 'blank', source: 'image' }); calls.push('teacher'); candidate.sessionId = sid; return reply({ sessionId: sid, wrongQuestionId: null }) }
+   if (path.endsWith('/teacher')) { const body = JSON.parse(request.postData()); assert.equal(body.expectedRevision, candidate.revision); assert.equal(body.expectedBatchRevision, batch.revision); assert.equal(body.useRecognizedSource,true); assert.equal(candidate.verification,undefined); calls.push('teacher'); candidate.sessionId = sid; return reply({ sessionId: sid, wrongQuestionId: null }) }
    if (path.endsWith(`/sessions/${sid}/coaching`)) return reply({ sessionId: sid, wrongQuestionId: null, version: 1, phase: 'guide', question: { title: '解方程：$2(x+3)=14$', hasSourceImage: false }, messages: [], learningMap: { content: '先两边同除以 2，再减去 3。' } })
    if (path.endsWith('/presentation')) { const body = JSON.parse(request.postData()); if (body.viewState) batch.viewState = body.viewState; batch.revision++; return reply(batch) }
    if (path.endsWith('/direct-batch') && request.method() === 'GET') return reply(batch)
@@ -618,26 +617,26 @@ test('single uploaded question recognizes automatically and enters the independe
   await page.goto(`${base}/student/photo-study`)
   await page.waitForSelector('.desktop-upload')
   await page.evaluate(png => { const transfer = new DataTransfer(); transfer.items.add(new File([Uint8Array.from(atob(png), char => char.charCodeAt(0))], 'one-question.png', { type: 'image/png' })); const input = document.querySelector('input[aria-label="选择题图"]'); input.files = transfer.files; input.dispatchEvent(new Event('change', { bubbles: true })) }, png)
-  await page.waitForSelector('.batch-review .verification button.primary:not(:disabled)')
+  await page.waitForSelector('.batch-review .start-recognized-learning:not(:disabled)')
   assert.deepEqual(calls, ['upload', 'locate', 'end', 'recognize'], 'one question is recognized without a box click or implicit review')
-  assert.match(await page.$eval('.manual-answer-preview', node => node.textContent), /原作答.*未识别到原作答，请核对原图/, 'a model blank observation cannot confirm that the original source answer is empty')
+  assert.match(await page.$eval('.manual-answer-preview', node => node.textContent), /原作答.*未识别到原作答/, 'a model blank observation cannot confirm that the original source answer is empty')
   await page.setViewport({ width: 1440, height: 900 })
-  assert.equal(await page.$eval('.correction-toggle', button => button.getAttribute('aria-expanded')), 'false')
+  assert.equal(await page.$('.correction-toggle,.verification'), null)
   assert.equal(await page.$('.card-fields'), null)
   assert.equal(await page.$('.learning-map,.photo-session-coach'),null);assert.doesNotMatch(await page.$eval('.batch-review',node=>node.textContent),/尚未核对的参考答案/,'the review does not expose an answer before confirmation')
-  await page.click('.verification button.primary')
+  await page.click('.start-recognized-learning')
   await assertIndependentLearning(page, sid, batch.id, candidate.id)
   assert.match(await page.$eval('.learning-map', node => node.textContent), /先两边同除以 2/)
   assert.equal(await page.$('.verification'), null, 'completed review gives way to the four-step learning workspace')
-  assert.deepEqual(calls,['upload','locate','end','recognize','verify','teacher'])
+  assert.deepEqual(calls,['upload','locate','end','recognize','teacher'])
   await page.click('.coach-back'); await page.waitForSelector('.batch-review .candidate-detail')
   assert.equal(new URL(page.url()).pathname, '/student/photo-study'); assert.equal(new URL(page.url()).searchParams.get('batch'), batch.id); assert.equal(new URL(page.url()).searchParams.get('candidate'), candidate.id)
   assert.equal(await page.$('.photo-session-coach'), null, 'returning to review closes the independent learning page')
-  assert.deepEqual(calls,['upload','locate','end','recognize','verify','teacher'], 'returning to review cannot infer another confirmation or learning request')
+  assert.deepEqual(calls,['upload','locate','end','recognize','teacher'], 'returning to review cannot infer another confirmation or learning request')
   const uploads=page.waitForResponse(response=>response.request().method()==='POST'&&response.url().endsWith('/pages'))
   const chooser=page.waitForFileChooser();await page.click('.capture-toolbar > button:last-child');await (await chooser).accept([fileURLToPath(fixture)]);await uploads
   await page.waitForFunction(()=>document.querySelectorAll('.capture-thumbnails button').length===2&&!document.querySelector('.capture-toolbar > button:last-child')?.disabled)
-  assert.equal(batch.pages.length,2);assert.deepEqual(calls,['upload','locate','end','recognize','verify','teacher','resume','upload','locate'],'adding an empty page cannot resume or reconfirm the previous learned question')
+  assert.equal(batch.pages.length,2);assert.deepEqual(calls,['upload','locate','end','recognize','teacher','resume','upload','locate'],'adding an empty page cannot resume or reconfirm the previous learned question')
   assert.equal(await page.$('.learning-map'),null,'an empty newly uploaded page does not show the old session')
 
  } finally { await browser.close() }
@@ -661,7 +660,7 @@ for (const collected of [false, true]) test(`all upload sources restore the same
    if (path.endsWith('/photo-study/batches')) return reply({ items: [batch], nextOffset: null })
    if (path.endsWith('/source-batch')) return reply(batch)
    if (path.endsWith('/presentation')) { const body = JSON.parse(request.postData()); presentations.push(body); if (body.viewState) batch.viewState = body.viewState; if (body.name) batch.name = body.name; if (body.candidateIds) batch.candidates = body.candidateIds.map(id => batch.candidates.find(item => item.id === id)); batch.revision++; if (delayPresentation && body.viewState) return setTimeout(() => reply(batch), 600); return reply(batch) }
-   if (path.endsWith('/structure')) { const body = JSON.parse(request.postData()); assert.equal(body.allowProtectedRevision, true); assert.equal(body.candidates.length, collected ? 2 : 1); batch.status = 'draft'; batch.candidates = [{ ...batch.candidates.find(item => item.id === 'c1'), id: 'successor', revision: 1, status: 'located', card: null, sessionId: null, wrongQuestionId: null, verification: null, regions: body.groups[0].regions }]; batch.revision++; return reply(batch) }
+   if (path.endsWith('/structure')) { const body = JSON.parse(request.postData()); assert.equal(body.allowProtectedRevision, true); assert.equal(body.candidates.length, 1); batch.status = 'draft'; batch.candidates = [{ ...batch.candidates.find(item => item.id === 'c1'), id: 'successor', revision: 1, status: 'located', card: null, sessionId: null, wrongQuestionId: null, verification: null, regions: body.groups[0].regions }]; batch.revision++; return reply(batch) }
    if (path.endsWith('/teacher')) { teachers.push(JSON.parse(request.postData())); return reply({ sessionId: sid, wrongQuestionId: collected ? 41 : null }) }
    if (path.endsWith(`/sessions/${sid}/coaching`)) return reply({ sessionId: sid, wrongQuestionId: collected ? 41 : null, version: 1, phase: 'guide', question: { title: '保留原题 1', hasSourceImage: false }, messages: [], learningMap: { content: '保留学习地图' } })
    if (path.endsWith('/image') || path.endsWith('/source-image')) return request.respond({ status: 200, contentType: 'image/png', body: Buffer.from(png, 'base64') })
@@ -670,7 +669,7 @@ for (const collected of [false, true]) test(`all upload sources restore the same
    return reply([])
   })
   await page.goto(`${base}/student/wrong-book`); await page.waitForSelector('.header-actions .source-history-toggle'); await page.click('.header-actions .source-history-toggle'); await page.waitForSelector('.source-group'); await page.click('.source-group')
-  await page.waitForSelector('.candidate-detail'); assert.match(await page.$eval('.candidate-detail', node => node.textContent), /继续学习/)
+  await page.waitForSelector('.candidate-detail'); await page.waitForSelector('.question-actions-row .resume-question')
   await page.evaluate(() => { document.querySelector('.photo-study').style.minHeight = '2500px'; const container = document.querySelector('.content-body'); container.scrollTop = 300; container.dispatchEvent(new Event('scroll')) })
   await page.waitForFunction(() => !document.querySelector('.notice[role=status]')?.textContent.includes('正在保存'))
   await new Promise(resolve => setTimeout(resolve, 1500))
@@ -686,23 +685,24 @@ for (const collected of [false, true]) test(`all upload sources restore the same
   const finalPositionWrite = page.waitForResponse(response => positionRequest(650)(response.request()))
   await page.evaluate(() => { document.querySelector('.content-body').scrollTop = 650 })
   assert.equal((await finalPositionWrite).status(), 200)
-  await page.waitForFunction(() => { const edit = document.querySelector('.correction-toggle'); return edit && !edit.disabled })
+  await page.waitForSelector('.resume-question:not(:disabled)')
   assert.equal(batch.viewState.scrollTop, 650, 'scroll changed during a write must be saved after that response')
   assert.equal(presentations.filter(body => body.viewState).length - stateWrites, 2, 'each changed position writes once')
   delayPresentation = false
 
-
-  assert.equal(await page.$('.source-name'), null); assert.equal(batch.name, '本次上传'); await page.click('.correction-toggle'); await page.waitForSelector('.advanced-toggle'); await page.click('.advanced-toggle'); await page.waitForSelector('.source-filter')
-  await page.click('.candidate-card:first-child > .card-actions button:last-child'); await page.waitForFunction(() => document.querySelector('.candidate-card:last-child textarea')?.value === '保留原题 1'); await page.click('.candidate-card:first-child .candidate-title'); await page.waitForFunction(() => document.querySelector('.candidate-card:first-child textarea')?.value === '保留原题 2')
-  assert.equal(batch.candidates.find(item => item.id === 'c1').sessionId, sid); assert.equal(presentations.filter(body => body.name || body.candidateIds).length, 1)
-  await page.click('.candidate-card:last-child .candidate-title'); await page.select('.source-filter select', 'learned')
-  await page.$$eval('.candidate-detail button', buttons => buttons.find(button => button.textContent.trim() === '继续学习').click())
+  assert.equal(await page.$('.source-name,.correction-toggle,.verification'), null)
+  assert.equal(batch.name, '本次上传')
+  await page.click('.solve-question-nav button:nth-child(2)')
+  await page.waitForFunction(() => document.querySelector('.manual-title-preview')?.textContent === '保留原题 2')
+  await page.click('.solve-question-nav button:first-child')
+  await page.waitForFunction(() => document.querySelector('.manual-title-preview')?.textContent === '保留原题 1')
+  assert.equal(batch.candidates.find(item => item.id === 'c1').sessionId, sid)
+  await page.locator('.question-actions-row .resume-question:not(:disabled)').click()
   await assertIndependentLearning(page, sid, batch.id, 'c1'); assert.match(await page.$eval('.learning-map', node => node.textContent), /保留学习地图/); assert.match(await page.$eval('.photo-session-coach .workspace > aside', node => node.textContent), /保留原题 1/)
   assert.equal(teachers.length, 1); assert.equal(teachers[0].expectedRevision, 3)
-  await page.click('.coach-back'); await page.waitForSelector('.candidate-detail'); assert.equal(new URL(page.url()).pathname, '/student/photo-study'); assert.equal(new URL(page.url()).searchParams.get('batch'), batch.id); assert.equal(new URL(page.url()).searchParams.get('candidate'), 'c1'); if(!await page.$('.source-filter')) { if(!await page.$('.advanced-toggle'))await page.click('.correction-toggle'); await page.click('.advanced-toggle') }; await page.waitForSelector('.source-filter'); assert.match(await page.$eval('.candidate-detail textarea', node => node.value), /保留原题 1/); assert.equal(await page.$eval('.source-filter select', node => node.value), 'learned'); assert.equal(batch.viewState.filter, 'learned')
-  assert.equal(await page.$eval('.candidate-detail textarea', node => node.readOnly), true)
-  if (collected) { await page.click('.structure-choices label:first-child input'); await page.click('.structure-choices label:last-child input') }
-  const requestCorrection = () => collected ? page.click('[data-testid=merge-photo-questions]') : page.$$eval('.candidate-detail button', buttons => buttons.find(button => button.textContent.trim() === '纠正识别').click())
+  await page.click('.coach-back'); await page.waitForSelector('.candidate-detail'); assert.equal(new URL(page.url()).pathname, '/student/photo-study'); assert.equal(new URL(page.url()).searchParams.get('batch'), batch.id); assert.equal(new URL(page.url()).searchParams.get('candidate'), 'c1')
+  assert.match(await page.$eval('.manual-title-preview', node => node.textContent), /保留原题 1/)
+  const requestCorrection = () => page.click('.candidate-detail .correct-recognition')
   await requestCorrection(); await page.waitForSelector('[aria-label="确认纠正识别"]'); await page.click('[aria-label="确认纠正识别"] button:first-of-type')
   assert.equal(batch.candidates.find(item => item.id === 'c1').sessionId, sid)
   await requestCorrection(); await page.click('[aria-label="确认纠正识别"] button:last-of-type'); await page.waitForFunction(() => !document.querySelector('.candidate-detail textarea'))
@@ -826,7 +826,7 @@ for (const mobile of [false]) for (const initialCount of [1, 3]) test(`saved reg
 // Frozen synthetic sources and controlled recognizer replies exercise the real UI;
 // they do not measure a visual model's accuracy or the backend's source-image cropping.
 const illustratedManifest = JSON.parse(readFileSync(new URL('../../docs/acceptance/photo-two-entry/manifest.json', import.meta.url), 'utf8'))
-for (const [kind, width, missingDiagram] of [['geometry',1440,false],['chart',1440,false],['geometry',1440,true]]) test(`synthetic ${kind} source survives recognition, editing and original study ${width}${missingDiagram ? ' missing essential diagram' : ''}`, { skip: !base || !chrome, timeout: 30000 }, async () => {
+for (const [kind, width, missingDiagram] of [['geometry',1440,false],['chart',1440,false],['geometry',1440,true]]) test(`synthetic ${kind} source survives recognition and direct original study ${width}${missingDiagram ? ' missing essential diagram' : ''}`, { skip: !base || !chrome, timeout: 30000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
  const geometry = kind === 'geometry', sourceIds = geometry ? missingDiagram ? ['B-01'] : ['B-01','B-02'] : ['C-01']
@@ -834,7 +834,6 @@ for (const [kind, width, missingDiagram] of [['geometry',1440,false],['chart',14
  const region = (pageId, imageId, name, role) => { const [x,y,right,bottom] = illustratedManifest.pages[imageId].regions[name]; return { pageId, role, rect: { x,y,width:right-x,height:bottom-y } } }
  const regions = geometry ? [region('p1','B-01','B-Q1-stem','stem'), ...(missingDiagram ? [] : [region('p2','B-02','B-Q1-diagram','material')])] : [region('p1','C-01','C-Q1','stem'),region('p1','C-01','C-M1','material')]
  const title = geometry ? '如下一页图所示，长方形的边长标注在图中。（1）求这个长方形的周长。（2）求它的面积。' : '根据上表，三天一共收到多少册图书？'
- const editedTitle = geometry ? title.replace('求它的面积。','根据第（1）问确定的边长，求它的面积。') : '根据上表，三天一共收到多少册图书（单位：册）？'
  const card = { title, type:'short_answer', subject:'数学', options:[], userAnswer:geometry ? '' : '2+4+6=12册' }, answerStatus = geometry ? 'not_provided' : 'readable'
  const candidate = { id:'illustrated-c1', revision:1, regions, selected:true, status:'located', card:null, recognitionEvidence:null, verification:null, referenceAnswer:null, error:null, wrongQuestionId:null, sessionId:null }
  const batch = { id:'illustrated-batch', revision:1, contractVersion:2, acquisitionStatus:'collecting', decisionRevision:1, mode:'teacher', collectionStyle:'batch', targetNotebookId:null, status:'draft', pages:[], candidates:[] }
@@ -855,10 +854,8 @@ for (const [kind, width, missingDiagram] of [['geometry',1440,false],['chart',14
    if (path.endsWith('/source-image')) { sourceRequests.push(path); return request.respond({ status:200,contentType:'image/png',body:sourceImage.bytes }) }
    if (path.endsWith('/locate')) { calls.push('locate'); batch.candidates=[candidate]; batch.revision++; return reply(batch) }
    if (path.endsWith('/acquisition')) { const action=JSON.parse(request.postData()).action; assert.equal(action,'end'); calls.push(action); batch.acquisitionStatus='ended'; batch.revision++; return reply(batch) }
-   if (path.endsWith(`/candidates/${candidate.id}`) && request.method()==='PATCH') { const body=JSON.parse(request.postData()); assert.equal(body.expectedRevision,candidate.revision); assert.equal(body.patch.regions,undefined,'ordinary text correction cannot rewrite diagram/material regions'); calls.push('patch'); Object.assign(candidate,body.patch,{ status:'located',recognitionEvidence:null,verification:null,referenceAnswer:null }); candidate.revision++; batch.revision++; return reply(batch) }
-   if (path.endsWith('/recognize')) { assert.equal(JSON.parse(request.postData()).expectedRevision,candidate.revision); calls.push('recognize'); assert.deepEqual(candidate.regions,regions,'rechecking saved text retains every linked stem and material rectangle'); if(candidate.card) { assert.equal(candidate.card.title,editedTitle); assert.equal(candidate.recognitionEvidence,null); assert.equal(candidate.verification,null) } else candidate.card={...card}; candidate.status=missingDiagram?'needs_review':'ready'; candidate.recognitionEvidence={ complete:!missingDiagram,missing:missingDiagram?['必要长方形图']:[],answerStatus,source:calls.includes('patch')?'user':'image' }; candidate.error=missingDiagram?'题干依赖下一页，缺少必要长方形图':null; candidate.revision++; batch.revision++; return reply(candidate) }
-   if (path.endsWith('/verify')) { const body=JSON.parse(request.postData()); assert.equal(body.expectedRevision,candidate.revision); assert.equal(body.expectedBatchRevision,batch.revision); assert.deepEqual(body.verification,{ complete:true,structureConfirmed:true,missing:[],answerStatus,source:'user' }); calls.push('verify'); candidate.verification=body.verification; candidate.revision++; batch.revision++; return reply(batch) }
-   if (path.endsWith('/teacher')) { assert.ok(candidate.verification?.complete && candidate.verification.structureConfirmed); assert.deepEqual(candidate.regions,regions); assert.equal(candidate.card.title,editedTitle); calls.push('teacher'); candidate.sessionId=sessionId; return reply({sessionId,wrongQuestionId:null}) }
+   if (path.endsWith('/recognize')) { assert.equal(JSON.parse(request.postData()).expectedRevision,candidate.revision); calls.push('recognize'); assert.deepEqual(candidate.regions,regions); candidate.card={...card}; candidate.status=missingDiagram?'needs_review':'ready'; candidate.recognitionEvidence={ complete:!missingDiagram,missing:missingDiagram?['必要长方形图']:[],answerStatus,source:'image' }; candidate.revision++; batch.revision++; return reply(candidate) }
+   if (path.endsWith('/teacher')) { assert.equal(JSON.parse(request.postData()).useRecognizedSource,true); assert.equal(candidate.verification,null); assert.deepEqual(candidate.regions,regions); assert.equal(candidate.card.title,title); calls.push('teacher'); candidate.sessionId=sessionId; return reply({sessionId,wrongQuestionId:null}) }
    if (path.endsWith('/coaching')) return reply({sessionId,wrongQuestionId:null,version:1,phase:'guide',question:{title:candidate.card.title,hasSourceImage:true},messages:[],learningMap:{content:geometry?'图中长为 $6$ 厘米、宽为 $4$ 厘米，周长为 $20$ 厘米，面积为 $24$ 平方厘米。':'上表三天分别收到 $2$、$4$、$6$ 册，合计 $12$ 册。'}})
    if (path.endsWith('/presentation')) { batch.viewState=JSON.parse(request.postData()).viewState; batch.revision++; return reply(batch) }
    if (path.endsWith('/illustrated-batch') && request.method()==='GET') return reply(batch)
@@ -869,31 +866,26 @@ for (const [kind, width, missingDiagram] of [['geometry',1440,false],['chart',14
   await page.waitForSelector(width===390?'.photo-camera':'.desktop-upload')
   assert.equal(await page.$eval('.capture-intent button:first-child',button=>button.getAttribute('aria-pressed')),'true','new capture defaults to solving')
   await page.evaluate((files,mobile)=>{const transfer=new DataTransfer(); for(const file of files)transfer.items.add(new File([Uint8Array.from(atob(file.png),c=>c.charCodeAt(0))],`${file.id}.png`,{type:'image/png'})); const input=document.querySelector(mobile?'.photo-camera input[type=file]':'input[aria-label="选择题图"]');input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}))},sources.map(source=>({id:source.id,png:source.bytes.toString('base64')})),width===390)
-  await page.waitForSelector('.simple-review .manual-title-preview'); await page.waitForFunction(()=>document.querySelector('.correction-toggle')?.disabled===false)
+  await page.waitForSelector('.simple-review .manual-title-preview')
   assert.equal(calls.filter(call=>call==='upload').length,sources.length); assert.equal(calls.filter(call=>call==='recognize').length,1)
   assert.deepEqual(batch.pages.map(item=>[item.width,item.height]),sources.map(source=>source.meta.size)); assert.deepEqual(candidate.regions,regions)
   assert.equal(calls.some(call=>call==='verify'||call==='teacher'),false,'automatic recognition does not infer a human confirmation')
   assert.equal(await page.$('.learning-map'),null)
+  assert.equal(await page.$('.correction-toggle,.verification'),null)
   if (missingDiagram) {
-   assert.equal(await page.$eval('.verification button.primary',button=>button.disabled),true)
-   assert.match(await page.$eval('.verification [role=alert]',node=>node.textContent),/必要长方形图/)
-   await page.click('.verification button.primary')
+   assert.equal(await page.$('.start-recognized-learning'),null)
+   assert.match(await page.$eval('.candidate-detail [role=alert]',node=>node.textContent),/必要长方形图/)
    assert.equal(calls.some(call=>call==='verify'||call==='teacher'),false); assert.equal(candidate.sessionId,null); assert.equal(candidate.verification,null); return
   }
-  await page.click('.correction-toggle'); await page.waitForSelector('.card-fields textarea')
-  assert.equal(await page.$('.source-filter,.structure-tools,.region-tools,.verification input[type=checkbox]'),null,'editing the text keeps advanced material controls collapsed')
-  await page.click('.card-fields textarea'); await page.$eval('.card-fields textarea',node=>node.select()); await page.keyboard.type(editedTitle)
-  assert.equal(await page.$eval('.card-fields textarea',node=>node.value),editedTitle,'a real text replacement must finish before the one-click confirmation')
-  await page.waitForSelector('.save-status'); assert.equal(await page.$eval('.card-fields textarea',node=>node===document.activeElement),true)
-  assert.equal(calls.includes('patch'),false,'ordinary typing leaves the unsaved correction for the final confirmation')
-  if(process.env.PHOTO_REVIEW_SCREENSHOTS){mkdirSync(process.env.PHOTO_REVIEW_SCREENSHOTS,{recursive:true});await page.screenshot({path:join(process.env.PHOTO_REVIEW_SCREENSHOTS,`photo-${kind}-${width}-review.png`),fullPage:true})}
-  await page.click('.verification button.primary'); await assertIndependentLearning(page,sessionId,batch.id,candidate.id)
-  assert.deepEqual(calls.filter(call=>['patch','recognize','verify','teacher'].includes(call)),['recognize','patch','recognize','verify','teacher'],'one confirmation saves and rechecks the text before verification and independent learning')
+  await page.waitForSelector('.start-recognized-learning:not(:disabled)')
+  if(process.env.PHOTO_REVIEW_SCREENSHOTS){mkdirSync(process.env.PHOTO_REVIEW_SCREENSHOTS,{recursive:true});await page.screenshot({path:join(process.env.PHOTO_REVIEW_SCREENSHOTS,`photo-${kind}-${width}-recognized.png`)})}
+  await page.click('.start-recognized-learning'); await assertIndependentLearning(page,sessionId,batch.id,candidate.id)
+  assert.deepEqual(calls.filter(call=>['patch','recognize','verify','teacher'].includes(call)),['recognize','teacher'])
   assert.deepEqual(candidate.regions,regions); assert.equal(candidate.card.userAnswer,card.userAnswer)
   assert.match(await page.$eval('.learning-map',node=>node.textContent),geometry?/6.*4.*20.*24/s:/2.*4.*6.*12/s)
   if(width===390)await page.click('.workspace > aside summary')
   await page.waitForSelector('.workspace > aside .rich-copy',{visible:true})
-  assert.equal(await page.$eval('.workspace > aside .rich-copy',node=>node.innerText.trim()),editedTitle,'the actual original-question panel renders the confirmed edited text')
+  assert.equal(await page.$eval('.workspace > aside .rich-copy',node=>node.innerText.trim()),title,'the original-question panel renders the recognized text')
   await page.$eval('.learning-panel textarea[aria-label="给教练的消息"]',button=>button.scrollIntoView({block:'center',inline:'nearest'}))
   await page.waitForFunction(()=>{const button=document.querySelector('.learning-panel textarea[aria-label="给教练的消息"]'),rect=button?.getBoundingClientRect();return rect&&rect.top>=0&&rect.bottom<=innerHeight&&rect.left>=0&&rect.right<=innerWidth&&button.contains(document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2))})
   const voice=await page.$eval('.learning-panel textarea[aria-label="给教练的消息"]',button=>{const rect=button.getBoundingClientRect(),style=getComputedStyle(button);return{width:rect.width,height:rect.height,visible:button.getClientRects().length>0&&style.display!=='none'&&style.visibility==='visible'&&Number(style.opacity)>0}})
@@ -908,12 +900,14 @@ for (const [kind, width, missingDiagram] of [['geometry',1440,false],['chart',14
   if(process.env.PHOTO_REVIEW_SCREENSHOTS)await page.screenshot({path:join(process.env.PHOTO_REVIEW_SCREENSHOTS,`photo-${kind}-${width}-study.png`),fullPage:true})
   await page.click('[aria-label="返回本次上传"]'); await page.waitForFunction(()=>location.pathname==='/student/photo-study'&&document.querySelector('.manual-title-preview'))
   assert.equal(new URL(page.url()).searchParams.get('batch'),batch.id); assert.equal(new URL(page.url()).searchParams.get('candidate'),candidate.id); assert.deepEqual(candidate.regions,regions)
-  assert.equal(calls.filter(call=>call==='recognize').length,2,'returning to the reviewed source does not repeat recognition')
+  assert.equal(calls.filter(call=>call==='recognize').length,1,'returning to the reviewed source does not repeat recognition')
  } finally { await browser.close() }
 })
 
-const reviewSizes = [{ width: 1440, height: 900 }]
-const reviewCases = ['teacher', 'collect'].flatMap(mode => [...reviewSizes.map(size => ({ mode, size, incomplete: false })), { mode, size: reviewSizes[0], incomplete: true }, { mode, size: reviewSizes[0], incomplete: true, noEvidence: true }, ...['changed', 'incomplete', 'failed', 'rejected'].map(recheck => ({ mode, size: reviewSizes[0], incomplete: false, recheck }))])
+const reviewCases = ['teacher', 'collect'].flatMap(mode => {
+ const size = { width: mode === 'teacher' ? 760 : 1440, height: 900 }
+ return [{ mode, size, incomplete: false }, { mode, size, incomplete: true }, { mode, size, incomplete: true, noEvidence: true }, ...['changed', 'incomplete', 'failed', 'rejected'].map(recheck => ({ mode, size, incomplete: false, recheck }))]
+})
 for (const { mode, size, incomplete, noEvidence, recheck = 'unchanged' } of reviewCases) test(`simple photo review ${mode} ${size.width}x${size.height}${incomplete ? noEvidence ? ' missing model evidence remains blocked' : ' missing material remains blocked' : ''}${recheck !== 'unchanged' ? ` edited recheck ${recheck} cannot infer confirmation` : ''}`, { skip: !base || !chrome, timeout: 30000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
@@ -1554,17 +1548,17 @@ test('pointing at a user-edited question preserves recognition provenance', { sk
    if (path.endsWith('/acquisition')) { batch.acquisitionStatus = 'ended'; batch.revision++; return reply(batch) }
    if (path.endsWith('/recognize')) { calls.push('recognize'); return reply(candidate) }
    if (path.endsWith('/verify')) { candidate.verification = JSON.parse(request.postData()).verification; calls.push('verify'); candidate.revision++; batch.revision++; return reply(batch) }
-   if (path.endsWith('/teacher')) { calls.push('teacher'); candidate.sessionId = sessionId; return reply({ sessionId, wrongQuestionId: null }) }
+   if (path.endsWith('/teacher')) { assert.equal(JSON.parse(request.postData()).useRecognizedSource,true); calls.push('teacher'); candidate.sessionId = sessionId; return reply({ sessionId, wrongQuestionId: null }) }
    if (path.endsWith('/coaching')) return reply({ sessionId, wrongQuestionId: null, version: 1, phase: 'guide', question: { title: candidate.card.title, hasSourceImage: false }, messages: [], learningMap: { content: '两边减去 3，得到 $x=5$。' } })
    return reply([])
   })
   await page.goto(`${base}/student/photo-study?mode=teacher&batch=user-batch`)
   await page.waitForSelector('.capture-pages .region-box:not(:disabled)'); assert.deepEqual(calls, [], 'opening edited history does not silently start learning')
-  await page.click('.capture-pages .region-box');await page.waitForSelector('.batch-review .verification button.primary:not(:disabled)')
+  await page.click('.capture-pages .region-box');await page.waitForSelector('.batch-review .start-recognized-learning:not(:disabled)')
   assert.deepEqual(calls,[],'pointing at edited history does not infer a human review')
-  await page.click('.verification button.primary');await assertIndependentLearning(page, sessionId, batch.id, candidate.id)
-  assert.deepEqual(calls, ['verify', 'teacher'], 'a ready edited question is verified before teaching without repeated recognition')
-  assert.deepEqual(candidate.verification, { complete: true, structureConfirmed: true, missing: [], answerStatus: 'blank', source: 'user' })
+  await page.click('.start-recognized-learning');await assertIndependentLearning(page, sessionId, batch.id, candidate.id)
+  assert.deepEqual(calls, ['teacher'], 'a previously edited source starts without repeated recognition or a new check')
+  assert.equal(candidate.verification, null); assert.equal(candidate.recognitionEvidence.source, 'user')
   assert.equal(new URL(page.url()).pathname, `/student/photo-study/sessions/${sessionId}`)
  } finally { await browser.close() }
 })

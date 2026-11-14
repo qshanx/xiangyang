@@ -8,7 +8,7 @@ import { PhotoStudyService } from '../src/student/photo-study/photo-study.servic
 const candidateId = '11111111-1111-4111-8111-111111111111'
 const batchId = '22222222-2222-4222-8222-222222222222'
 const pageId = '33333333-3333-4333-8333-333333333333'
-const evidence = { complete: true, missing: [], answerStatus: 'readable', source: 'image' }
+const evidence = { complete: true, missing: [] as string[], answerStatus: 'readable', source: 'image' }
 const card = () => ({
   title: '选出正确项。', type: 'multiple_choice', options: [{ label: 'A', content: '1' }, { label: 'B', content: '2' }, { label: 'C', content: '3' }],
   correctAnswer: 'AC', analysis: 'A和C成立。', difficulty: 1, subject: '数学', userAnswer: 'A', recognitionEvidence: evidence,
@@ -102,6 +102,7 @@ test('V1 edited subject and student answer retain answer-only recognition compat
 function teachingFixture(contractVersion: number) {
   const stored = {
     ...candidate(contractVersion), status: 'ready',
+    batch: { ...candidate(contractVersion).batch, mode: 'teacher' },
     card: { ...card(), type: 'short_answer', options: [], correctAnswer: '6', analysis: '' },
     verification: { complete: true, structureConfirmed: true, missing: [], answerStatus: 'readable', source: 'image' }, recognitionEvidence: evidence,
   }
@@ -117,7 +118,7 @@ function teachingFixture(contractVersion: number) {
   const service = new PhotoStudyService(prisma as any, {} as any, {} as any, undefined, references as any)
   // Exercise the full teaching command; receipt storage is irrelevant to this completeness gate.
   ;(service as any).receipt = async (_user: number, _operation: string, _request: string, _fingerprint: string, action: (client: unknown) => Promise<unknown>) => action(tx)
-  return { service, created: () => created }
+  return { service, stored, created: () => created }
 }
 
 test('V2 teaching rejects a verified ready card with an answer but no analysis', async () => {
@@ -129,5 +130,25 @@ test('V2 teaching rejects a verified ready card with an answer but no analysis',
 test('V1 teaching retains its existing answer-only card compatibility', async () => {
   const { service, created } = teachingFixture(1)
   assert.deepEqual(await service.startTeaching(7, candidateId, 'empty-analysis-v1', 1, 1), { sessionId: 'created-session', wrongQuestionId: null })
+  assert.equal(created(), 1)
+})
+
+test('explicit recognized-source teaching uses complete evidence without writing a human check', async () => {
+  const { service, stored, created } = teachingFixture(2)
+  Object.assign(stored, { verification: null })
+  stored.card.analysis = '将等式化简。'
+  await assert.rejects(service.startTeaching(7, candidateId, 'legacy-no-check', 1, 1), /请核对/)
+  stored.recognitionEvidence = { ...evidence, complete: false, missing: ['图表'] }
+  await assert.rejects(service.startTeaching(7, candidateId, 'missing-diagram', 1, 1, true), /尚未完整识别/)
+  stored.recognitionEvidence = evidence
+  stored.batch.mode = 'collect'
+  await assert.rejects(service.startTeaching(7, candidateId, 'collect-no-check', 1, 1, true), /尚未完整识别/)
+  stored.batch.mode = 'teacher'
+  assert.equal(created(), 0)
+  assert.deepEqual(await service.startTeaching(7, candidateId, 'recognized-source', 1, 1, true), { sessionId: 'created-session', wrongQuestionId: null })
+  assert.equal(stored.verification, null)
+  assert.equal(created(), 1)
+  Object.assign(stored, { session: { id: 'created-session' } })
+  assert.deepEqual(await service.startTeaching(7, candidateId, 'resume-other-device', 1, 1), { sessionId: 'created-session', wrongQuestionId: null })
   assert.equal(created(), 1)
 })
