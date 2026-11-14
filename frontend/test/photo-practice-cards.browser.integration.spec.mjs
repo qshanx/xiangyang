@@ -389,3 +389,57 @@ for (const legacyLocal of [true, false]) test(`upgrade recovery: ${legacyLocal ?
   assert.equal(actions.length,1);assert.equal(round.responses.length,0);assert.equal('preserveComposer' in actions[0],false)
  }finally{await browser.close()}
 })
+
+test('电脑版解题等待判分时说明进度，收到结果后才解锁完成', { skip: !base || !chrome, timeout: 45000 }, async () => {
+ const { default: puppeteer } = await import('puppeteer-core')
+ const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+ const sid = '11721172-1172-4172-8172-117211721172'
+ try {
+  for (const [width, desktopPhotoSolve] of [[1440, true], [390, true], [1440, false]]) {
+   const page = await browser.newPage()
+   await page.setViewport({ width, height: 900 })
+   await page.evaluateOnNewDocument(() => {
+    localStorage.setItem('xy-token', 'e30.' + btoa(JSON.stringify({ sub: 1172, activeRole: 'student' })) + '.synthetic')
+    localStorage.setItem('xy-role', 'student')
+   })
+   const round = { id: 'set-new', prompt: '求实数 a 的值。', questionType: 'fill_blank', responseMode: 'open', options: [], multiple: false, closed: false, responses: [] }
+   const snapshot = { sessionId: sid, desktopPhotoSolve, wrongQuestionId: null, canComplete: false, version: 1, phase: 'guide', viewPhase: 'practice', question: { title: '集合相等', hasSourceImage: false }, messages: [], dialoguePractice: { status: 'active', canContinue: false, rounds: [round] } }
+   let dispatched
+   const sent = new Promise(resolve => { dispatched = resolve })
+   await page.setRequestInterception(true)
+   const reply = (request, data) => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(data) })
+   page.on('request', request => {
+    const path = new URL(request.url()).pathname
+    if (!path.startsWith('/api/')) return request.continue()
+    if (path === '/api/auth/me') return reply(request, { activeRole: 'student', availableRoles: ['student'] })
+    if (path.endsWith('/coaching/action')) { dispatched(request); return }
+    return reply(request, path.endsWith('/coaching') ? snapshot : null)
+   })
+   await page.goto(`${base}/student/photo-study/sessions/${sid}`)
+   await page.waitForSelector('[aria-label="题卡答案"]:not(:disabled)')
+   await page.type('[aria-label="题卡答案"]', '0')
+   await page.click('.question-card button.primary')
+   const request = await sent
+   const command = JSON.parse(request.postData())
+   assert.equal(command.action, 'dialogue_answer')
+   assert.equal(command.questionId, round.id)
+   assert.equal(await page.$eval('.learning-controls .stage-next', button => button.disabled), true)
+   const desktop = width === 1440 && desktopPhotoSolve
+   assert.equal(await page.$eval('.question-card button.primary', button => button.textContent.trim()), desktop ? '正在判分…' : '正在提交…')
+   assert.equal(await page.$('.question-card [role="status"]') !== null, desktop)
+   if (desktop && process.env.PHOTO_CARD_EVIDENCE_DIR) {
+    await mkdir(process.env.PHOTO_CARD_EVIDENCE_DIR, { recursive: true })
+    await page.screenshot({ path: join(process.env.PHOTO_CARD_EVIDENCE_DIR, 'desktop-grading-pending.png') })
+   }
+   round.closed = true
+   round.responses.push({ answer: command.message, requestId: command.requestId })
+   snapshot.canComplete = true
+   snapshot.version++
+   snapshot.messages.push({ role: 'assistant', content: '答案正确。' })
+   await reply(request, snapshot)
+   await page.waitForFunction(() => document.querySelector('.conversation')?.textContent.includes('答案正确') &&
+     !document.querySelector('.learning-controls .stage-next')?.disabled && !document.querySelector('.question-card [role="status"]'))
+   await page.close()
+  }
+ } finally { await browser.close() }
+})

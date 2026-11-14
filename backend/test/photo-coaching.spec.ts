@@ -262,6 +262,52 @@ test('拍题答错后“好了”仍能继续练习，显式答对后才可完�
   assert.deepEqual((await f.common.coaching(8, target)).completion, snapshot.completion)
 })
 
+test('电脑版两道集合变式直接判分，保持换题、完成和原作答记录', async () => {
+  const target: CoachTarget = { kind: 'photo-session', id: 'desktop-set-fast-grade' }
+  const f = fixture(target)
+  const load = f.store.load
+  f.store.load = async (...args) => ({ ...await load(...args), desktopPhotoSolve: true })
+  const stems = [
+    '已知集合 A={1,a,a²}，B={1,2a−1,a+1}，且 A=B。求实数 a 的值。',
+    '已知集合 $A=\\{1,2,a\\}$，$B=\\{1,a^{2},a+2\\}$，且 $A=B$。求实数 $a$ 的值。',
+  ]
+  const coach = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => { throw new Error('集合判分不能请求模型') } } } as any,
+    {} as any, {} as any, ChatGatewayRouting.disabled())
+  const grade = coach.dialoguePracticeTurn.bind(coach)
+  coach.dialoguePracticeTurn = async (input, official) => {
+    if (input.intent === 'submit_answer') return grade(input, official)
+    assert.ok(['start_practice', 'replace_without_assessment'].includes(String(input.intent)))
+    return { target: '集合相等', hintProvided: false, reply: '请作答。', decision: 'ask', reason: '集合相等', assessment: null,
+      question: { prompt: stems[input.practice.rounds.length], answer: '故意错误的参考答案', rubric: '不可信草稿', responseMode: 'open', questionType: 'fill_blank', blanks: [{ id: 'answer' }], requireReason: false } }
+  }
+  const common = new QuestionCoachingService(f.store, coach)
+  let state = await common.coaching(8, target)
+  let number = 0
+  const act = async (action: string, message = '', extra = {}) => state = await common.learningAction(8, target, {
+    action, message, version: state.version, requestId: 'set-fast-' + (++number), ...extra,
+  })
+  await act('navigate', '', { viewPhase: 'practice' })
+  assert.equal(state.desktopPhotoSolve, true)
+  const submit = (answer: string) => act('dialogue_answer', JSON.stringify({ answers: [{ id: 'answer', value: answer }] }),
+    { questionId: state.dialoguePractice!.rounds.at(-1)!.id })
+  await submit('0')
+  assert.equal(state.dialoguePractice!.rounds[0].responses[0].verdict, 'incorrect')
+  assert.match(state.messages.at(-1)!.content, /再练一道/)
+  assert.equal(state.canComplete, false)
+  await act('dialogue_adjust', '换一道')
+  assert.equal(state.dialoguePractice!.rounds[1].prompt, stems[1])
+  await submit('0')
+  assert.equal(state.dialoguePractice!.rounds[1].responses[0].verdict, 'correct')
+  assert.equal(state.canComplete, true)
+  await act('complete')
+  const reopened = await common.coaching(8, target)
+  assert.ok(reopened.completion?.completedAt)
+  assert.deepEqual(reopened.dialoguePractice?.rounds, state.dialoguePractice?.rounds)
+  const noSolution = await grade({ intent: 'submit_answer', desktopPhotoSolve: true, message: '无解',
+    practice: { status: 'active', target: '集合相等', rounds: [{ id: 'no-solution', question: { prompt: stems[0], answer: '0', rubric: '', questionType: 'fill_blank', responseMode: 'open' }, hinted: false, closed: false, responses: [] }] } }, true)
+  assert.equal(noSolution.assessment?.verdict, 'correct')
+})
+
 test('电脑版集合变式独立判分，无法判定时提示可换题且不计通过', async t => {
   t.mock.method(Math, 'random', () => 0.9)
   process.env.ENCRYPTION_KEY ||= 'photo-coaching-test-key-32-characters'
@@ -271,7 +317,7 @@ test('电脑版集合变式独立判分，无法判定时提示可换题且不�
   f.store.load = async (...args) => ({ ...await load(...args), desktopPhotoSolve: true })
   f.ai.dialoguePracticeTurn = async () => ({
     target: '集合相等', hintProvided: false, reply: '请作答。', decision: 'ask', reason: '集合相等',
-    question: { prompt: '已知集合 A={1,a,a²}，B={1,2a−1,a+1}，且 A=B。求实数 a 的值。', answer: '旧答案', rubric: '旧评分规则', responseMode: 'open', questionType: 'fill_blank', blanks: [{ id: 'blank-1' }], requireReason: false }, assessment: null,
+    question: { prompt: '已知集合 A={a,1,a²}，B={1,2a−1,a+1}，且 A=B。求实数 a 的值。', answer: '旧答案', rubric: '旧评分规则', responseMode: 'open', questionType: 'fill_blank', blanks: [{ id: 'blank-1' }], requireReason: false }, assessment: null,
   })
   const started = await f.common.learningAction(8, target, { action: 'navigate', message: '', viewPhase: 'practice', version: 0, requestId: 'set-start' })
   const answer = JSON.stringify({ answers: [{ id: 'blank-1', value: '无解' }] })
