@@ -10,6 +10,7 @@ export type CoachingContext = {
   userAnswer: string; correctAnswer: string; difficulty: number | null; errorReason?: string | null
   hasSourceImage: boolean
   photoStudyOrigin?: boolean
+  desktopPhotoSolve?: boolean
   coachingRevision?: number
   runConversationAction?(body: unknown, stream?: ConversationStream): Promise<void>
   readConversation(): Promise<any>

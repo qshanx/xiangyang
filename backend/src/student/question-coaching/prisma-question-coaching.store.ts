@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, NotFoundException } from '@nest
 import { Prisma, type PrismaClient } from '@prisma/client'
 import type { WrongQuestionCoachingOwner } from '../../learning-core/correction/public/v1'
 import type { WrongQuestionConversationSession } from '../wrong-question-conversation'
-import { photoCandidateImage, wholePageSource } from '../photo-study/photo-candidate-source'
+import { photoCandidateImage, wholePageSource, wholePageTeachingBatch } from '../photo-study/photo-candidate-source'
 import type { CoachingState } from './question-coaching.service'
 import type { CoachTarget, CoachingContext, CoachingImage, QuestionCoachingStore } from './question-coaching.store'
 
@@ -33,11 +33,11 @@ export class PrismaQuestionCoachingStore implements QuestionCoachingStore {
   async load(userId: number, requested: CoachTarget): Promise<CoachingContext> {
     const target = await this.resolve(userId, requested)
     if (target.kind === 'photo-session') {
-      const row = await this.prisma.photoStudySession.findFirst({ where: { id: target.id, userId, candidate: { batch: { userId } } }, include: { user: { select: { studentProfile: { select: { grade: { select: { name: true } } } } } }, candidate: true } })
+      const row = await this.prisma.photoStudySession.findFirst({ where: { id: target.id, userId, candidate: { batch: { userId } } }, include: { user: { select: { studentProfile: { select: { grade: { select: { name: true } } } } } }, candidate: { include: { batch: { select: { mode: true, contractVersion: true } } } } } })
       if (!row) throw new NotFoundException('学习会话不存在')
       const card = row.candidate.card as any
       if (!card?.title || typeof card.correctAnswer !== 'string') throw new BadRequestException('题卡不完整，请重新识别')
-      return { id: row.id, userId, target, photoStudyOrigin: true, coachingRevision: row.revision, wrongQuestionId: requested.kind === 'wrong-question' ? requested.id : row.candidate.wrongQuestionId, coachingState: { ...(row.coachingState as any), ...(row.candidate.status === 'superseded' ? { historicalVersion: true } : {}) } as any, user: row.user,
+      return { id: row.id, userId, target, photoStudyOrigin: true, desktopPhotoSolve: requested.kind === 'photo-session' && wholePageTeachingBatch(row.candidate.batch), coachingRevision: row.revision, wrongQuestionId: requested.kind === 'wrong-question' ? requested.id : row.candidate.wrongQuestionId, coachingState: { ...(row.coachingState as any), ...(row.candidate.status === 'superseded' ? { historicalVersion: true } : {}) } as any, user: row.user,
         uploadCoachCard: card, userAnswer: card.userAnswer, correctAnswer: card.correctAnswer, difficulty: card.difficulty || 2, errorReason: card.errorReason,
         question: { title: card.title, type: card.type, options: card.options || [], analysis: card.analysis, subject: card.subject ? { name: card.subject } : null, knowledgePoints: (card.knowledgePoints || []).map((name: string) => ({ knowledgePoint: { name } })) },
         hasSourceImage: !!wholePageSource(row.candidate) || Array.isArray(row.candidate.regions) && row.candidate.regions.length > 0,
