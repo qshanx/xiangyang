@@ -12,6 +12,14 @@ export function photoSourceReady(candidate: CandidateView): boolean {
   const evidence = candidate.recognitionEvidence
   return (candidate.status === 'ready' || candidate.status === 'source_ready') && !!candidate.card?.title.trim() && !!candidate.card.type && evidence?.complete === true && Array.isArray(evidence.missing) && !evidence.missing.length
 }
+export function photoWholePageStudyReady(candidate: CandidateView, batch: BatchView): boolean {
+  const evidence = candidate.recognitionEvidence, source = candidate.source
+  const page = source?.kind === 'whole_page' ? batch.pages.find(item => item.id === source.pageId) : undefined
+  return batch.mode === 'teacher' && batch.contractVersion === 3 && batch.acquisitionStatus === 'ended'
+    && !!page?.agent && page.agent.status !== 'running' && !!page.agent.visibleCandidateIds?.includes(candidate.id)
+    && (candidate.status === 'ready' || candidate.status === 'needs_review') && !!candidate.card?.title.trim()
+    && evidence?.complete === true && Array.isArray(evidence.missing) && !evidence.missing.length
+}
 export function photoCandidateOnPage(candidate: CandidateView, pageId: string | null | undefined): boolean {
   return candidate.source?.kind === 'whole_page' ? candidate.source.pageId === pageId : candidate.regions.some(region => region.pageId === pageId)
 }

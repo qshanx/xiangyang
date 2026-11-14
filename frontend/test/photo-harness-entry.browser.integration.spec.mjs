@@ -54,6 +54,10 @@ for (const { entry, width } of scenarios) test(`photo entry preserves recognitio
       const target = new URL(page.url())
       assert.equal(target.searchParams.get('notebook'), '7')
       assert.equal(target.searchParams.get('returnTo'), '/student/wrong-book?notebook=7&status=pending')
+      if (width >= 769) {
+        await page.click('.capture-intent button:last-child')
+        await page.waitForFunction(() => new URL(location.href).searchParams.get('mode') === 'collect')
+      }
     } else await page.goto(`${base}/student/photo-study?mode=collect&notebook=7&returnTo=/student/wrong-book${entry === 'legacy-manual' ? '&collectionStyle=manual_single' : ''}`)
     await page.waitForSelector(width < 769 ? '.photo-camera button[aria-label="从相册选图"]:not(:disabled)' : '.desktop-upload button:not(:disabled)', { visible: true })
     const input = await page.$(width < 769 ? 'input[aria-label="选择题目图片"]' : 'input[aria-label="选择题图"]')

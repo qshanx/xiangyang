@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 const base = process.env.TEST_BASE_URL, chrome = process.env.CHROME_EXECUTABLE_PATH
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jJ1sAAAAASUVORK5CYII='
 for (const restored of [false, true]) test(`desktop legacy solve preserves direct answer ${restored ? 'restored v1 batch' : 'new old-link upload'}`, { skip: !base || !chrome, timeout: 25000 }, async () => {
@@ -156,5 +157,129 @@ test('desktop question switch only shows verified crops for questions with visua
   await page.click('.desktop-record nav [aria-label="第 4 题"]')
   await page.waitForFunction(() => document.querySelector('.desktop-record nav [aria-label="第 4 题"]')?.getAttribute('aria-pressed') === 'true')
   assert.equal(await page.$('.desktop-record figure'), null, 'a visual question without a frame does not show the entire page')
+ } finally { await browser.close() }
+})
+
+for (const mode of ['teacher', 'collect']) test(`desktop ${mode} reads the same full-page results and keeps its own next action`, { skip: !base || !chrome, timeout: 25000 }, async () => {
+ const { default: puppeteer } = await import('puppeteer-core')
+ const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+ let photo
+ const pageId = '11111111-1111-4111-8111-111111111111'
+ const sessionId = '22222222-2222-4222-8222-222222222222'
+ const calls = [], unexpected = []
+ const batch = { id: 'shared-page', mode, contractVersion: 3, acquisitionStatus: 'collecting', status: 'draft', collectionStyle: 'batch', revision: 1, pages: [], candidates: [] }
+ const result = Array.from({ length: 10 }, (_, index) => ({
+  id: `shared-q${index+1}`, revision: 1, regions: [], status: 'needs_review', selected: false, verification: null,
+  source: { kind: 'whole_page', pageId, questionKey: `q${index+1}`, questionNo: String(index+1) },
+  card: { title: `第 ${index+1} 题：计算 ${index+1} + 1。`, type: 'single_choice', subject: '数学', options: ['A','B','C','D'].map(label => ({ label, content: `选项 ${label}` })), userAnswer: '' },
+  recognitionEvidence: { complete: index !== 1, missing: index === 1 ? ['缺少必要图形'] : [], answerStatus: 'blank', source: 'image' },
+  review: { current: { verdict: 'pending', correctAnswer: '', analysis: '' }, decision: 'pending' },
+ }))
+ try {
+  const page = await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({ width: 1440, height: 900 })
+  await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', 'photo-test'); localStorage.setItem('xy-role', 'student') })
+  const pngBase64 = await page.evaluate(items => {
+   const sheet = document.createElement('canvas'); sheet.width = 1600; sheet.height = 2200
+   const ctx = sheet.getContext('2d'); ctx.fillStyle = '#fcfaf4'; ctx.fillRect(0,0,1600,2200)
+   ctx.fillStyle = '#26352d'; ctx.font = '52px sans-serif'; ctx.fillText('数学 · 整页拍题测试', 100, 115)
+   ctx.font = '42px sans-serif'
+   for (const [index, item] of items.entries()) {
+    const y = 255 + index * 195
+    ctx.fillText(item.card.title, 100, y)
+    for (const [i, option] of item.card.options.entries()) ctx.fillText(`${option.label}. ${option.content}`, i % 2 ? 930 : 125, y + 56 + 55*Math.floor(i/2))
+   }
+   return sheet.toDataURL('image/png').split(',')[1]
+  }, result)
+  photo = Buffer.from(pngBase64, 'base64')
+  await page.setRequestInterception(true)
+  page.on('request', req => {
+   const path = new URL(req.url()).pathname
+   if (!path.startsWith('/api/')) return void req.continue()
+   const reply = data => req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+   if (path === '/api/auth/me') return void reply({ activeRole: 'student', availableRoles: ['student'] })
+   if (path.endsWith('/batches') && req.method() === 'POST') {
+    const body = JSON.parse(req.postData()); calls.push(['create', body.mode, body.incremental]); return void reply(batch)
+   }
+   if (path.endsWith('/pages') && req.method() === 'POST') {
+    batch.pages = [{ id: pageId, order: 0, width: 1600, height: 2200 }]; batch.revision++; return void reply({ ...batch, uploadedPageId: pageId })
+   }
+   if (path.endsWith('/image') || path.endsWith('/source-image')) return void req.respond({ status: 200, contentType: 'image/png', body: photo })
+   if (path.endsWith('/acquisition')) { batch.acquisitionStatus = 'ended'; batch.revision++; return void reply(batch) }
+   if (path.endsWith('/incremental-stream')) {
+    const body = JSON.parse(req.postData()); calls.push(['whole-page', body.region])
+    batch.revision++; batch.candidates = result
+    batch.pages[0].agent = { status: 'ready', requestId: body.requestId, deadlineAt: new Date(Date.now()+60000).toISOString(), message: null, visibleCandidateIds: result.map(item=>item.id), questionFrames: [{ candidateId: result[0].id, regions: [{ pageId, rect: { x: 85, y: 272, width: 400, height: 300 } }] }] }
+    return void req.respond({ status: 200, contentType: 'text/event-stream', body: `event: done\ndata: ${JSON.stringify({ ...batch, transcribeOutcome: 'ready' })}\n\n` })
+   }
+   if (path.endsWith('/presentation')) { batch.viewState = JSON.parse(req.postData()).viewState; batch.revision++; return void reply(batch) }
+   if (path.endsWith('/shared-page')) return void reply(batch)
+   if (path.endsWith('/teacher')) {
+    const id = path.split('/').at(-2), item = result.find(candidate => candidate.id === id)
+    calls.push(['teacher', id, JSON.parse(req.postData()).useRecognizedSource]); item.sessionId = sessionId
+    return void reply({ sessionId, wrongQuestionId: null })
+   }
+   if (path.endsWith('/coaching')) return void reply({ sessionId, wrongQuestionId: null, version: 1, phase: 'guide', question: { title: result[9].card.title, hasSourceImage: true }, messages: [], learningMap: { content: '只讲本题。' } })
+   if (/\/(locate|recognize|record|verify)$/.test(path)) unexpected.push(path)
+   return void reply([])
+  })
+  async function shot(name) {
+   if (process.env.PHOTO_REVIEW_SCREENSHOTS) {
+    mkdirSync(process.env.PHOTO_REVIEW_SCREENSHOTS, { recursive: true })
+    await page.screenshot({ path: join(process.env.PHOTO_REVIEW_SCREENSHOTS, `${mode}-${name}.png`) })
+   }
+  }
+  await page.goto(`${base}/student/wrong-book`)
+  await page.waitForSelector('.header-actions .capture-action.upload', { visible: true })
+  await page.click('.header-actions .capture-action.upload')
+  await page.waitForFunction(() => location.pathname === '/student/photo-study')
+  await page.waitForSelector('.capture-intent button:first-child[aria-pressed="true"]')
+  assert.equal(new URL(page.url()).searchParams.get('mode'), 'teacher')
+  if (mode === 'teacher') {
+   await page.waitForSelector('.desktop-upload button:not(:disabled)', { visible: true })
+   await shot('default')
+  }
+  if (mode === 'collect') {
+   const collectButton = '.capture-intent button:nth-child(2)'
+   await page.waitForSelector(collectButton)
+   assert.equal(await page.$eval(collectButton, button => button.textContent), '识别题目')
+   await page.click(collectButton)
+   await page.waitForFunction(() => {
+    const query = new URLSearchParams(location.search)
+    return query.get('mode') === 'collect' && query.get('flow') === 'incremental'
+   })
+  }
+  await page.waitForSelector('input[aria-label="选择题图"]')
+  await page.evaluate(png => {
+   const input = document.querySelector('input[aria-label="选择题图"]'), transfer = new DataTransfer()
+   transfer.items.add(new File([Uint8Array.from(atob(png), c => c.charCodeAt(0))], 'whole-page.png', { type: 'image/png' }))
+   input.files = transfer.files; input.dispatchEvent(new Event('change', { bubbles: true }))
+  }, pngBase64)
+  await page.waitForFunction(() => document.querySelectorAll('.desktop-record nav button').length === 10)
+  assert.deepEqual(calls, [['create', mode, true], ['whole-page', undefined]])
+  assert.deepEqual(await page.$$eval('.desktop-record .option b', nodes => nodes.map(node=>node.textContent)), ['A.','B.','C.','D.'])
+  assert.equal(await page.$('.photo-session-coach'), null)
+  await page.waitForFunction(() => document.querySelector('.original-panel img')?.naturalWidth > 0)
+  await shot('full-page')
+  if (mode === 'teacher') {
+   assert.equal(await page.$('.desktop-record .record,.desktop-record .edit'), null)
+   await page.click('.desktop-record nav button:nth-child(2)')
+   assert.equal(await page.$('.start-learning'), null)
+   assert.equal(await page.$$eval('.desktop-record [role=alert]', nodes=>nodes.filter(node=>node.textContent.includes('缺少必要图形')).length), 1)
+   await page.click('.desktop-record nav button:nth-child(10)')
+   await page.locator('.start-learning:not(:disabled)').click()
+   await page.waitForSelector('.photo-session-coach .learning-map')
+   assert.equal(new URL(page.url()).searchParams.get('candidate'), 'shared-q10')
+   assert.match(await page.$eval('.workspace aside .rich-copy', node=>node.textContent), /第 10 题/)
+   await page.waitForFunction(() => document.querySelector('.workspace aside .preview img')?.naturalWidth > 0)
+   await shot('question-10-coach')
+   assert.deepEqual(calls.slice(-1), [['teacher','shared-q10',true]])
+   await page.click('.coach-back')
+   await page.waitForFunction(() => document.querySelector('.start-learning')?.textContent === '继续学习')
+   assert.equal(await page.$eval('.desktop-record nav button:nth-child(10)', button=>button.getAttribute('aria-pressed')), 'true')
+  } else {
+   assert.equal(await page.$eval('.desktop-record .record', button=>button.textContent), '录入')
+   assert.equal(await page.$('.start-learning'), null)
+  }
+  assert.deepEqual(unexpected, [])
  } finally { await browser.close() }
 })

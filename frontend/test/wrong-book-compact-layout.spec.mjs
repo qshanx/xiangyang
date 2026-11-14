@@ -41,7 +41,6 @@ test('工具栏只保留一个可搜索错题本下拉，新建在下拉底部',
   assert.match(toolbar.loc.source, /新建错题本/)
   assert.match(toolbar.loc.source, /选择或搜索错题本/)
   assert.doesNotMatch(toolbar.loc.source, /刷新/)
-  assert.match(toolbar.loc.source, /@click="openCapture">录入错题<\/button>/)
   assert.match(toolbar.loc.source, /开始订正/)
 
   const render = compile(toolbar.loc.source)
@@ -50,7 +49,7 @@ test('工具栏只保留一个可搜索错题本下拉，新建在下拉底部',
     components: { ElSelect, ElOption },
     data: () => ({
       filterSubject: '', filterStatus: 'pending', filteredList: [{ id: 1 }],
-      loadState: 'ready', submitting: false, notebookSelection: '', notebookOptions: [], notebookState: 'ready', isPreview: false,
+      loadState: 'ready', submitting: false, notebookSelection: '', notebookOptions: [], notebookState: 'ready', isPreview: false, mobileViewport: false,
       subjects: ['', '数学'], statuses: [{ value: 'pending', label: '待订正' }, { value: 'resolved', label: '已订正' }, { value: 'all', label: '全部' }],
       statusCount: status => ({ pending: 2, resolved: 1, all: 3 })[status], changeNotebook() {}, createFromPicker() {}, loadNotebooks() {}, changeStatus() {}, openCapture() {}, beginPractice() {},
     }),
@@ -61,7 +60,7 @@ test('工具栏只保留一个可搜索错题本下拉，新建在下拉底部',
   assert.match(output, /role="combobox"/)
   assert.doesNotMatch(output, /<summary>筛选<\/summary>|搜索错题…/)
   assert.doesNotMatch(output, /刷新|收录总数/)
-  assert.match(output, />录入错题</)
+  assert.match(output, />拍题</)
   assert.match(output, />开始订正/)
 })
 
