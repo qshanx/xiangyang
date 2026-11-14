@@ -1,3 +1,4 @@
+import { solvePhotoPracticeSet } from './photo-study/photo-practice-set'
 import { solvePhotoPracticeInterval } from './photo-study/photo-practice-interval'
 import { photoTimingMilestone } from './photo-study/photo-timing'
 import { TEACHING_PRESENTATION_RULES } from '../rag/teaching-presentation.prompt'
@@ -806,6 +807,19 @@ export class StudentWrongQuestionAiAnalysisService {
     const emptySetRule = desktopFillIn
       ? '\n对于求方程、参数或解集的题，穷尽候选并代回原条件。没有任何候选满足时，空解集是确定答案，不是证据不足；在 verifiedAnswers 的相应空位填“∅”。“无解”“无实数解”“∅”在实数定义域下等价。若 studentAnswer 是填空 JSON，实际答案在 answers[].value，理由在 reason。只要求填写答案时不额外要求推导。无法判定时只说明不确定之处，不透露答案或关键步骤。'
       : ''
+    if (desktopFillIn && answers.length === 1 && !requireReason && !diagram) {
+      const answer = normalized(answers[0])
+      if (answer === '∅' || /^[+-]?\d{1,4}(?:\.0+)?$/.test(answer)) {
+        const solved = solvePhotoPracticeSet(prompt)
+        if (solved && solved.values.length <= 1) {
+          const correct = answer === '∅' ? solved.values.length === 0 : solved.values[0] === Number(answer)
+          const feedback = (correct ? '答案正确。' : '本次答案不正确。') + solved.explanation
+          return { independentlyAssessed: true, hintProvided: false, target: '集合相等', reply: feedback,
+            decision: 'explain', reason: solved.explanation, question: null,
+            assessment: { verdict: correct ? 'correct' : 'incorrect', quote: message, feedback } }
+        }
+      }
+    }
     const interval = type === 'fill_blank' && answers.length === 1 && !requireReason && !diagram
       ? solvePhotoPracticeInterval(prompt) : undefined
     if (interval) {

@@ -16,7 +16,9 @@
             <CoachQuestionAnswer v-if="questionForRound(round)" :question="questionForRound(round)!" v-model="answers[round.id]" :disabled="snapshot?.historicalVersion || busy || !!pending || round.closed || phase !== 'practice'" @submit="answerRound(round)" />
             <CoachOpenAnswer v-else v-model="answers[round.id]" :maxlength="4000" :disabled="snapshot?.historicalVersion || busy || !!pending || round.closed || phase !== 'practice'" />
             <p v-if="round.closed">{{ round.responses.length ? '已作答，反馈保留在对话中' : '已换题，未计作答' }}</p>
-            <template v-else-if="phase === 'practice'"><button class="primary" type="button" :disabled="snapshot?.historicalVersion || busy || !!pending || imageRestoreFailed || voiceInputState !== 'idle' || !roundAnswerComplete(round)" @click="answerRound(round)">{{busy && pending?.body?.questionId===round.id ? '正在提交…' : '提交答案'}}</button></template>
+            <template v-else-if="phase === 'practice'"><button class="primary" type="button" :disabled="snapshot?.historicalVersion || busy || !!pending || imageRestoreFailed || voiceInputState !== 'idle' || !roundAnswerComplete(round)" @click="answerRound(round)">{{busy && pending?.body?.questionId===round.id ? (desktopCardGrading ? '正在判分…' : '正在提交…') : '提交答案'}}</button>
+              <p v-if="desktopCardGrading && pending?.body?.questionId===round.id" role="status">正在核对这道题，判分后会显示结果。</p>
+            </template>
           </section>
           <article v-if="snapshot.reflection"><h2>我的反思</h2><div class="rich-copy" v-html="renderRichMarkdown(snapshot.reflection)" /></article>
           <article v-if="streamed && !mapGenerating" class="message"><div class="rich-copy" v-html="renderStreamingMarkdown(visibleAssistantContent(streamed))" /></article>
@@ -66,7 +68,7 @@ import LearningMapSteps from '@/components/student/LearningMapSteps.vue'
 import { useEnglishReadAloud } from '@/composables/useEnglishReadAloud'
 type Phase = 'guide' | 'explain' | 'practice' | 'review'
 type Round = { id:string; prompt:string; options:Array<{label:string;content:string}>; multiple:boolean; closed:boolean; responses:Array<{answer:string;requestId?:string}>; diagram?:GeometryDiagram; questionType?:AiCoachQuestion['type']; responseMode?:'open'|'choice'|'judgment'; blanks?:AiCoachBlank[]; requireReason?:boolean }
-type Snapshot = { historicalVersion?: boolean; canComplete?:boolean; completion?:{completedAt:string}; sessionId:string; wrongQuestionId:number|null; version:number; phase:Phase; viewPhase?:Phase; question:{title:string;hasSourceImage:boolean}; messages:Array<{role:string;content:string;imageId?:number;requestId?:string;roundId?:string}>; learningMap?:{content:string;diagram?:GeometryDiagram;steps?:Array<{title:string;content:string}>}; reflection?:string; dialoguePending?:{action:string;message:string;requestId:string;questionId?:string}; dialoguePractice?:{status:string;rounds:Round[];draftAnswer?:string;canContinue?:boolean} }
+type Snapshot = { desktopPhotoSolve?:boolean; historicalVersion?: boolean; canComplete?:boolean; completion?:{completedAt:string}; sessionId:string; wrongQuestionId:number|null; version:number; phase:Phase; viewPhase?:Phase; question:{title:string;hasSourceImage:boolean}; messages:Array<{role:string;content:string;imageId?:number;requestId?:string;roundId?:string}>; learningMap?:{content:string;diagram?:GeometryDiagram;steps?:Array<{title:string;content:string}>}; reflection?:string; dialoguePending?:{action:string;message:string;requestId:string;questionId?:string}; dialoguePractice?:{status:string;rounds:Round[];draftAnswer?:string;canContinue?:boolean} }
 const mapEntryTarget = ref<HTMLElement | null>(null)
 const props = withDefaults(defineProps<{ wrongQuestionId?:number|null; sessionId:string; embedded?:boolean }>(), { embedded: false })
 const route = useRoute(), router = useRouter(), wide = window.matchMedia('(min-width:900px)').matches
@@ -84,6 +86,8 @@ const steps=questionLearningSteps.map(step=>({id:step.phase,label:step.label}))
 const session=createQuestionLearningSession({kind:'photo-session',id:props.sessionId,wrongQuestionId:props.wrongQuestionId})
 const snapshot = ref<Snapshot|null>(null), input = ref(''), error = ref(''), busy = ref(false), streamed = ref(''), conflicted = ref(false)
 const mapGenerating = ref(false), mapAttempted = ref(false)
+const desktopCardGrading = computed(() => snapshot.value?.desktopPhotoSolve && !props.embedded &&
+  !window.matchMedia('(max-width: 768px)').matches && busy.value && pending.value?.body?.action === 'dialogue_answer')
 const phase = computed(() => { const saved=snapshot.value?.viewPhase || snapshot.value?.phase || 'guide';return saved==='review'?'practice':saved })
 const visibleMessages = computed(() => (snapshot.value?.messages || []).map((message,index) => ({message,index})).filter(({message,index}) => !(index === 0 && message.role === 'assistant' && !message.imageId && !message.requestId && !message.roundId && message.content === '这道题的讲解与对话会保存在这里。哪里不懂可以随时问，也可以直接进入变式练习。')))
 function visibleAssistantContent(content:string) {
