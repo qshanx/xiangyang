@@ -58,7 +58,7 @@ test('original English fill-in persists through actual Vue HTTP PG, legacy pendi
     let value = current.studentAnswer.split(/[，；,\s]/)[0]
     try { value = JSON.parse(current.studentAnswer).answers[0].value } catch {}
     const correct = assessmentOverride ? assessmentOverride.verdict === 'correct' : value === 'are', feedback = assessmentOverride?.feedback || `合成英语核对：${value} ${correct ? '正确' : '不正确'}；并列主语相当于 we，应使用 are。`
-    return Response.json({ choices: [{ message: { content: JSON.stringify({ hintProvided: false, target: '英语复数主语', reply: feedback, decision: 'explain', reason: '核对实际学生答案与复数主语', question: null, assessment: { verdict: assessmentOverride?.verdict || (correct ? 'correct' : 'incorrect'), quote: current.studentAnswer, feedback } }) } }] })
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ hintProvided: false, target: '英语复数主语', reply: feedback, decision: 'explain', reason: '核对实际学生答案与复数主语', question: null, verifiedAnswers: ['are'], explanation: '并列主语相当于 we，应使用 are。', assessment: { verdict: assessmentOverride?.verdict || (correct ? 'correct' : 'incorrect'), quote: current.studentAnswer, feedback } }) } }] })
   }
   async function httpApp(client: PrismaClient) {
     const ai = new StudentWrongQuestionAiAnalysisService(client, new AdapterRegistry(), {} as any, { enabled: false, resolve: () => null } as any, fetchModel)
@@ -263,6 +263,14 @@ test('collected photo session opens from the actual notebook and keeps its exist
     if(body.stream && holdStream)return new Response(new ReadableStream({start(controller){controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({choices:[{delta:{content:'正在核对停止测试'}}]})}\n\n`));const abortSignal=options?.signal;abortSignal?.addEventListener('abort',()=>controller.error(abortSignal.reason),{once:true})}}),{headers:{'Content-Type':'text/event-stream'}})
     if(body.stream && body.messages[0].content.includes('一次讲完整道原题')) return new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: '## 最终答案\n5\n\n## 完整解题\n2+3=5，逐项相加得到结果。\n\n## 易错点\n把 2+3 写成 4 时漏加了 1。' } }] })}\n\ndata: [DONE]\n\n`, { headers: { 'Content-Type': 'text/event-stream' } })
     if (body.stream) return new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: '保留你的推理，请解释第二步。' } }] })}\n\ndata: [DONE]\n\n`, { headers: { 'Content-Type': 'text/event-stream' } })
+    if(body.messages[0].content.includes('verifiedAnswers')){
+      if(failPractice)return new Response('',{status:503})
+      const { studentAnswer: answer } = JSON.parse(body.messages.at(-1).content)
+      const verified = choiceCard ? 'A' : '7'
+      const turn = { hintProvided:false, target:'加法', reply:'核对完成。', reason:'检查计算', decision:'explain', question:null,
+        verifiedAnswers:[verified], explanation:'3+4=7。', assessment:{ verdict:answer===verified?'correct':'incorrect', quote:answer, feedback:'这次还需要检查计算。' } }
+      return Response.json({choices:[{message:{content:JSON.stringify(turn)}}]})
+    }
     if(body.messages[0].content.includes('【错题对话中的自适应练习】')){
       if(failPractice)return new Response('',{status:503})
       if(holdPractice)await new Promise<void>(resolve=>{releasePractice=resolve})
