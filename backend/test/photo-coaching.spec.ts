@@ -521,6 +521,8 @@ for (const collected of [false,true]) for (const repairSucceeds of [false,true])
 
 for (const scenario of [
   { name: 'choice', type: 'single_choice', stem: '下列等式正确的是？', options: [{ label: 'A', content: '2+2=5' }, { label: 'B', content: '2+2=4' }], key: 'A', submitted: 'B', verified: ['B'], verdict: 'correct', feedback: 'B 中的等式正确。' },
+  { name: 'judgment-synonym', type: 'true_false', stem: '判断：2+2=4。', options: [{ label: '正确', content: '正确' }, { label: '错误', content: '错误' }], key: '正确', submitted: '正确', verified: ['对'], verdict: 'correct', feedback: '等式成立。' },
+  { name: 'fraction-grouping', type: 'fill_blank', stem: '用分式写出 $9/4$，可保留幂。', key: '9/4', submitted: '$3/2^{2}$', verified: ['$\\frac{3}{2}^{2}$'], verdict: 'incorrect', feedback: '分母平方后是 4，提交的值是 3/4。', expected: 'incorrect' },
   { name: 'interval', type: 'fill_blank', stem: '求 2x²−5x+3≤0 的解集。', key: '错误草稿', submitted: '[1, 3/2]', verified: ['[1,3/2]'], verdict: 'incorrect', feedback: '误称区间顺序错误。' },
   { name: 'positive-infinity-bound', type: 'fill_blank', stem: 'a,b>0，a+b=1。若 1/a+k/b≥9 恒成立，求 k 的范围。', key: '错误草稿', submitted: '[4,+∞)', verified: ['\\left[4,+\\infty\\right)'], verdict: 'incorrect', feedback: '误判等号边界。' },
   { name: 'incorrect-open-bound', type: 'fill_blank', stem: 'a,b>0，a+b=1。若 1/a+k/b≥9 恒成立，求 k 的范围。', key: '错误草稿', submitted: '(4,+∞)', verified: ['[4,+∞)'], verdict: 'incorrect', feedback: '遗漏等号边界。', expected: 'incorrect' },
@@ -532,7 +534,7 @@ for (const scenario of [
   const options = 'options' in scenario ? scenario.options : undefined
   const reason = 'reason' in scenario ? scenario.reason : undefined
   f.ai.dialoguePracticeTurn = async () => ({ target: '独立判分', hintProvided: false, reply: '请作答。', decision: 'ask', reason: '当前变式', assessment: null,
-    question: { prompt: scenario.stem, responseMode: options ? 'choice' : 'open', questionType: scenario.type, answer: scenario.key, rubric: '出题时的旧依据', options,
+    question: { prompt: scenario.stem, responseMode: scenario.type === 'true_false' ? 'judgment' : options ? 'choice' : 'open', questionType: scenario.type, answer: scenario.key, rubric: '出题时的旧依据', options,
       ...(options ? {} : { blanks: [{ id: 'blank-1' }], requireReason: !!reason }) } })
   const opened = await f.common.learningAction(8, target, { action: 'navigate', message: '', viewPhase: 'practice', version: 0, requestId: 'independent-open' })
   const questionId = opened.dialoguePractice!.rounds[0].id
