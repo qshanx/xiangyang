@@ -4,7 +4,7 @@ import { readCoachCard, readCoachJudgment, type CoachBlank } from './wrong-quest
 
 export type DialogueQuestion = { prompt: string; answer: string; rubric: string; diagram?: UploadedWrongQuestionGeometryDiagram; responseMode: 'choice' | 'judgment' | 'open'; options?: Array<{ label: string; content: string }>; multiple?: boolean; questionType?: 'single_choice' | 'multiple_choice' | 'true_false' | 'fill_blank'; blanks?: CoachBlank[]; requireReason?: boolean }
 export type DialogueAssessment = { verdict: 'correct' | 'incorrect' | 'unclear'; quote: string; feedback: string; independent?: boolean }
-export type DialogueTurn = { hintProvided: boolean; target: string; reply: string; decision: 'ask' | 'explain' | 'finish'; reason: string; question: DialogueQuestion | null; assessment: DialogueAssessment | null }
+export type DialogueTurn = { independentlyAssessed?: true; hintProvided: boolean; target: string; reply: string; decision: 'ask' | 'explain' | 'finish'; reason: string; question: DialogueQuestion | null; assessment: DialogueAssessment | null }
 export type DialoguePractice = {
   status: 'active' | 'paused' | 'complete'
   target: string

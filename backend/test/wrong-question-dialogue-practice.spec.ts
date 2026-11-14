@@ -124,7 +124,7 @@ for(const defect of ['type','judgment'])for(const repairFails of [false,true])te
    requests.push(JSON.parse(init!.body as string))
    const invalid=requests.length===1||repairFails
    const generated=defect==='type'?{...question,responseMode:invalid?'open':'choice'}:{...question,options:invalid?[{label:'A',content:'甲'},{label:'B',content:'乙'}]:question.options}
-   const payload=requests.length>2?{...ask,decision:'explain',question:null,assessment:{verdict:'correct',quote:defect==='type'?'A':'1加1等于2',feedback:'选择正确。'}}:{...ask,question:generated}
+   const payload=requests.length>2?{...ask,decision:'explain',question:null,verifiedAnswers:[defect==='type'?'A':'正确'],explanation:'1加1等于2。',assessment:{verdict:'correct',quote:defect==='type'?'A':'1加1等于2',feedback:'判断与理由正确。'}}:{...ask,question:generated}
    return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify(payload)}}]}),{status:200})
   },
  )
@@ -157,7 +157,7 @@ for(const defect of ['type','judgment'])for(const repairFails of [false,true])te
  const answer={action:'dialogue_answer',questionId:round.id,message,version:snapshot.version,requestId:'type-answer-0001'}
  const submitted=await service.learningAction(8,target,answer)
  assert.equal(submitted.canComplete,true)
- assert.deepEqual(submitted.dialoguePractice!.rounds[0].responses,[{answer:message,verdict:'correct',feedback:'选择正确。',requestId:answer.requestId}])
+ assert.deepEqual(submitted.dialoguePractice!.rounds[0].responses,[{answer:message,verdict:'correct',feedback:defect==='type'?'选对了。1加1等于2。':'判断与理由正确。',requestId:answer.requestId}])
  assert.equal(state.dialoguePractice.rounds[0].responses[0].independent,true)
  assert.equal(state.learningRequests.filter((receipt:any)=>receipt.requestId===answer.requestId).length,1)
  assert.equal(requests.length,3,'题卡保存后合法选项可正常提交核对')

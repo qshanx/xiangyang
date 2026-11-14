@@ -398,7 +398,7 @@ export class QuestionCoachingService {
     }
     if (adjusting && (result.assessment || !result.question)) throw new ServiceUnavailableException('换题未完成，原题仍保留，请重试')
     const current = practice.rounds.at(-1)
-    if (result.assessment && current && body.action === 'dialogue_answer' && current.question.options?.length) {
+    if (result.assessment && !result.independentlyAssessed && current && body.action === 'dialogue_answer' && current.question.options?.length) {
       const selected = activeType ? validateCoachAnswer({ type: activeType, options: current.question.options.map(o => ({ label: o.label, text: o.content })), blanks: current.question.blanks, requireReason: current.question.requireReason }, body.message.trim()) : body.message
       const expected = activeType === 'true_false' ? activeJudgment!.answer : current.question.answer
       const correct = selected.split(',').map((label: string) => label.trim()).sort().join(',') === expected

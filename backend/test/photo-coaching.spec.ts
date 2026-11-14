@@ -518,3 +518,53 @@ for (const collected of [false,true]) for (const repairSucceeds of [false,true])
   }
   assert.deepEqual(await common.learningAction(8,target,command),after);assert.equal(requests.length,2,'重放不追加模型调用')
 })
+
+for (const scenario of [
+  { name: 'choice', type: 'single_choice', stem: '下列等式正确的是？', options: [{ label: 'A', content: '2+2=5' }, { label: 'B', content: '2+2=4' }], key: 'A', submitted: 'B', verified: ['B'], verdict: 'correct', feedback: 'B 中的等式正确。' },
+  { name: 'interval', type: 'fill_blank', stem: '求 2x²−5x+3≤0 的解集。', key: '错误草稿', submitted: '[1, 3/2]', verified: ['[1,3/2]'], verdict: 'incorrect', feedback: '误称区间顺序错误。' },
+  { name: 'positive-infinity-bound', type: 'fill_blank', stem: 'a,b>0，a+b=1。若 1/a+k/b≥9 恒成立，求 k 的范围。', key: '错误草稿', submitted: '[4,+∞)', verified: ['\\left[4,+\\infty\\right)'], verdict: 'incorrect', feedback: '误判等号边界。' },
+  { name: 'incorrect-open-bound', type: 'fill_blank', stem: 'a,b>0，a+b=1。若 1/a+k/b≥9 恒成立，求 k 的范围。', key: '错误草稿', submitted: '(4,+∞)', verified: ['[4,+∞)'], verdict: 'incorrect', feedback: '遗漏等号边界。', expected: 'incorrect' },
+  { name: 'union', type: 'fill_blank', stem: '求 (x+2)/(x−3)>0 的解集。', key: '错误草稿', submitted: '(-∞,-2)∪(3,+∞)', verified: ['(-∞,-2) ∪ (3,+∞)'], verdict: 'incorrect', feedback: '反馈说区间一致。' },
+  { name: 'whole-number', type: 'fill_blank', stem: '长9米宽4米，周长是多少米？', key: '旧生成草稿', submitted: '26', verified: ['26'], verdict: 'incorrect', feedback: '算得 26，却说不一致。' },
+  { name: 'required-reason', type: 'fill_blank', stem: '长9米宽4米，求周长并说明理由。', key: '26', submitted: '26', verified: ['26'], reason: '因为长方形只有一条边。', verdict: 'incorrect', feedback: '数值正确，理由错误。' },
+] as const) test(`拍题独立判分后按本次答案与理由保存完成事实：${scenario.name}`, async () => {
+  const target: CoachTarget = { kind: 'photo-session', id: `independent-${scenario.name}` }, f = fixture(target)
+  const options = 'options' in scenario ? scenario.options : undefined
+  const reason = 'reason' in scenario ? scenario.reason : undefined
+  f.ai.dialoguePracticeTurn = async () => ({ target: '独立判分', hintProvided: false, reply: '请作答。', decision: 'ask', reason: '当前变式', assessment: null,
+    question: { prompt: scenario.stem, responseMode: options ? 'choice' : 'open', questionType: scenario.type, answer: scenario.key, rubric: '出题时的旧依据', options,
+      ...(options ? {} : { blanks: [{ id: 'blank-1' }], requireReason: !!reason }) } })
+  const opened = await f.common.learningAction(8, target, { action: 'navigate', message: '', viewPhase: 'practice', version: 0, requestId: 'independent-open' })
+  const questionId = opened.dialoguePractice!.rounds[0].id
+  const message = options ? scenario.submitted : JSON.stringify({ answers: [{ id: 'blank-1', value: scenario.submitted }], ...(reason ? { reason } : {}) })
+  process.env.ENCRYPTION_KEY ||= 'photo-coaching-test-key-32-characters'
+  const requests: any[] = []
+  const model = { id: 9, provider: 'deepseek', modelCode: 'deepseek-flash', apiEndpoint: 'https://api.deepseek.com/v1/chat/completions', isActive: 1, allowStudentSelect: 1, connectionStatus: 1, encryptedApiKey: encrypt('synthetic-independent-grading') }
+  const ai = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] }, $executeRaw: async () => 1 } as any,
+    { get: () => new DeepSeekAdapter() } as any, {} as any, ChatGatewayRouting.disabled(), async (_url, init) => {
+      requests.push(JSON.parse(init!.body as string))
+      const content = { target: '独立判分', hintProvided: false, reply: '核对完成。', decision: 'explain', reason: '已独立求解', question: null,
+        assessment: { verdict: scenario.verdict, quote: scenario.submitted, feedback: scenario.feedback },
+        verifiedAnswers: scenario.verified, explanation: '根据完整题干独立求解。' }
+      return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(content) } }] }), { status: 200 })
+    })
+  const common = new QuestionCoachingService(f.store, ai)
+  const command = { action: 'dialogue_answer', message, questionId, version: opened.version, requestId: 'independent-submit' }
+  const assessed = await common.learningAction(8, target, command)
+  const expected = 'expected' in scenario ? scenario.expected : reason ? 'incorrect' : 'correct'
+  assert.equal(assessed.canComplete, expected === 'correct')
+  assert.equal(assessed.dialoguePractice?.rounds[0].responses[0].verdict, expected)
+  assert.equal(requests.length, 1)
+  assert.equal(requests[0].messages.length, 2, '不把旧参考答案和前面轮次送入独立评分')
+  assert.doesNotMatch(JSON.stringify(requests[0].messages[1]), /错误草稿|旧依据|请作答/)
+  assert.equal(JSON.parse(requests[0].messages[1].content).studentAnswer, message)
+  assert.deepEqual(await common.learningAction(8, target, command), assessed)
+  assert.equal(requests.length, 1, '请求重放不重复判分')
+  const completion = { action: 'complete', version: assessed.version, requestId: 'independent-complete', message: '' }
+  if (expected !== 'correct') await assert.rejects(common.learningAction(8, target, completion), /先完成并答对/)
+  else {
+    const done = await common.learningAction(8, target, completion)
+    assert.ok(done.completion?.completedAt)
+    assert.deepEqual((await common.coaching(8, target)).completion, done.completion)
+  }
+})
