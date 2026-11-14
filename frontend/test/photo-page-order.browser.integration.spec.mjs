@@ -8,7 +8,7 @@ for (const existing of [false, true]) test(`source page order ${existing ? 'lock
  const batch = { id: 'order-batch', revision: 1, contractVersion: 2, mode: 'teacher', collectionStyle: 'batch', acquisitionStatus: existing ? 'ended' : 'collecting', status: 'draft', pages: Array.from({ length: existing ? 1 : 2 }, (_, n) => ({ id: `p${n + 1}`, order: n, width: 100, height: 100 })), candidates: existing ? [{ id: 'c1', revision: 1, status: 'needs_review', selected: true, wrongQuestionId: null, card: { title: '原题缺必要图表', type: 'short_answer', options: [], userAnswer: '' }, recognitionEvidence: { complete: false, missing: ['必要图表'], answerStatus: 'not_provided', source: 'image' }, regions: [{ pageId: 'p1', role: 'stem', rect: { x: 0, y: 0, width: 100, height: 50 } }, { pageId: 'p1', role: 'material', rect: { x: 0, y: 50, width: 100, height: 50 } }] }] : [] }
  const pageOrders = [], regionOrders = []
  try {
-  const page = await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({ width: 1440, height: 900 })
+  const page = await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({ width: existing ? 760 : 1440, height: 900 })
   await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', 'photo-test'); localStorage.setItem('xy-role', 'student') })
   await page.setRequestInterception(true)
   page.on('request', request => {

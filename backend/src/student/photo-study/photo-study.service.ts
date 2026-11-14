@@ -70,7 +70,7 @@ export class PhotoStudyService {
     return result
   }
 
-  async startTeaching(userId: number, candidateId: string, requestId: string, expectedRevision?: number, expectedBatchRevision?: number): Promise<{ sessionId: string; wrongQuestionId: number | null }> {
+  async startTeaching(userId: number, candidateId: string, requestId: string, expectedRevision?: number, expectedBatchRevision?: number, useRecognizedSource = false): Promise<{ sessionId: string; wrongQuestionId: number | null }> {
     validId(candidateId); validRequestId(requestId)
     let binding: PhotoReferenceBinding | undefined
     // Replay remains authoritative; never hold its transaction while a model is running.
@@ -80,21 +80,22 @@ export class PhotoStudyService {
       if (!candidate) throw new NotFoundException('题目不存在')
       if (!candidate.session && candidate.batch.contractVersion >= 2) {
         if (candidate.revision !== expectedRevision || candidate.batch.revision !== expectedBatchRevision || candidate.batch.acquisitionStatus !== 'ended') throw new ConflictException('内容已更新，请重新核对')
-        if (!canStudyRecordedPageQuestion(candidate, userId)) this.requireVerified(candidate.card, candidate.verification)
+        this.requireTeachingSource(candidate, userId, useRecognizedSource)
         if (!wholePageSource(candidate)) binding = await this.references.waitForReference(userId, candidateId)
       }
     }
-    return this.receipt(userId, 'teacher:start', requestId, digest({ candidateId, expectedRevision, expectedBatchRevision }), async tx => {
+    return this.receipt(userId, 'teacher:start', requestId, digest({ candidateId, expectedRevision, expectedBatchRevision, ...(useRecognizedSource ? { useRecognizedSource } : {}) }), async tx => {
       // Lock the same row saveCandidate updates, then read its latest committed revision.
       await tx.$queryRaw`SELECT id FROM "photo_study_candidates" WHERE id = ${candidateId}::uuid FOR UPDATE`
       const candidate = await tx.photoStudyCandidate.findFirst({ where: { id: candidateId, batch: { userId } }, include: { session: true, batch: true, savedQuestion: true } })
       if (!candidate) throw new NotFoundException('题目不存在')
       if (candidate.savedQuestion && candidate.savedQuestion.userId !== userId) throw new NotFoundException('题目不存在')
+      if (useRecognizedSource && candidate.batch.contractVersion < 2) throw new ConflictException('请重新上传题图后开始学习')
       if (candidate.status === 'superseded') throw new ConflictException({ message: '题目已有后继版本，请返回本次上传核对', recovery: { batchId: candidate.batchId } })
       if (candidate.batch.contractVersion >= 2) {
         if ((!candidate.session && candidate.revision !== expectedRevision) || (candidate.session && expectedRevision !== candidate.revision && expectedRevision !== candidate.revision - 1) || (candidate.batch.revision !== expectedBatchRevision && (!candidate.session || candidate.batch.revision - 1 !== expectedBatchRevision))) throw new ConflictException('内容已更新，请重新核对')
         if (candidate.batch.acquisitionStatus !== 'ended') throw new ConflictException('请先结束采集')
-        if (!canStudyRecordedPageQuestion(candidate, userId)) this.requireVerified(candidate.card, candidate.verification)
+        this.requireTeachingSource(candidate, userId, useRecognizedSource)
         if ((candidate.recognitionEvidence as any)?.complete === false) throw new ConflictException('题面仍缺条件，请补拍或有来源地编辑补录')
       }
       if (candidate.session) return { sessionId: candidate.session.id, wrongQuestionId: candidate.wrongQuestionId }
@@ -124,12 +125,33 @@ export class PhotoStudyService {
     })
   }
 
-  private requireVerified(card: unknown, value: unknown): void {
-    const verification = value as QuestionVerification | null
+  private requireTeachingSource(candidate: {
+    card: unknown; verification: unknown; source: unknown; status: string; recognitionEvidence: unknown
+    session: unknown; savedQuestion: { userId: number } | null; batch: { mode: string; contractVersion: number }
+  }, userId: number, useRecognizedSource: boolean): void {
+    if (canStudyRecordedPageQuestion(candidate, userId)) return
+    const evidence = candidate.recognitionEvidence as { complete?: boolean; missing?: unknown[] } | null
+    const recognized = !wholePageSource(candidate)
+      && ['ready', 'source_ready'].includes(candidate.status) && evidence?.complete === true
+      && Array.isArray(evidence.missing) && !evidence.missing.length
+    if (recognized && (candidate.session || useRecognizedSource && candidate.batch.mode === 'teacher')) {
+      if (!candidate.session) this.requireValidStudyCard(candidate.card)
+      return
+    }
+    if (useRecognizedSource && !candidate.session) throw new ConflictException('题面尚未完整识别，请补拍或重新识别')
+    this.requireVerified(candidate.card, candidate.verification)
+  }
+
+  private requireValidStudyCard(card: unknown): void {
     const question = card as EditableCard | null
     if (!question || typeof question.title !== 'string' || !question.title.trim() || !question.type || !Array.isArray(question.options)) throw new BadRequestException('题干不完整，请编辑题面')
     if (!validPhotoChoiceOptions(question.options)) throw new BadRequestException(PHOTO_CHOICE_OPTIONS_ERROR)
     if (['choice', 'single_choice', 'multiple_choice', 'multi_choice'].includes(question.type) && (question.options.length < 2 || question.options.some(option => !option.label.trim() || !option.content.trim()))) throw new BadRequestException('选项不完整，请编辑题面')
+  }
+
+  private requireVerified(card: unknown, value: unknown): void {
+    this.requireValidStudyCard(card)
+    const verification = value as QuestionVerification | null
     if (!verification?.complete || !verification.structureConfirmed || verification.missing.length) throw new ConflictException('请核对完整题面和结构后再开始学习')
   }
 

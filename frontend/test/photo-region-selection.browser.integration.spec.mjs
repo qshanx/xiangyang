@@ -15,7 +15,7 @@ test('consecutive coordinate edits retain region 2 after each saved batch respon
  const batch = { id: 'region-batch', revision: 1, contractVersion: 2, mode: 'teacher', collectionStyle: 'batch', acquisitionStatus: 'ended', status: 'draft', pages: [{ id: 'p1', order: 0, width: 1000, height: 1200 }], candidates: [{ id: 'c1', revision: 1, status: 'located', selected: true, wrongQuestionId: null, regions: [structuredClone(material), stem], card: null }] }
  const patches = []
  try {
-  const page = await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({ width: 1440, height: 1000 })
+  const page = await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({ width: 760, height: 1000 })
   await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', 'photo-test'); localStorage.setItem('xy-role', 'student') })
   await page.setRequestInterception(true)
   page.on('request', request => {
@@ -97,7 +97,7 @@ test('splitting a merged automatic frame replaces it with two editable successor
  const batch = { id: 'split-batch', revision: 1, contractVersion: 2, mode: 'teacher', collectionStyle: 'batch', acquisitionStatus: 'ended', status: 'draft', pages: [{ id: 'p1', order: 0, width: 1000, height: 1200 }], candidates: [structuredClone(merged)] }
  const structures = []
  try {
-  const page = await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({ width: 1440, height: 1000 })
+  const page = await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({ width: 760, height: 1000 })
   await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', 'photo-test'); localStorage.setItem('xy-role', 'student') })
   await page.setRequestInterception(true)
   page.on('request', request => {

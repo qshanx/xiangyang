@@ -9,7 +9,7 @@ const options = { skip: !base || !chrome, timeout: 30_000 }
 function sourceBatch(id = 'source-a', mode = 'teacher') {
   return { id, revision: 3, contractVersion: 2, acquisitionStatus: 'ended', mode, collectionStyle: 'batch', targetNotebookId: 7, status: 'draft', modelBudget: { busy: true, paused: false }, pages: [{ id: `${id}-page`, order: 0, width: 1024, height: 1536 }], candidates: [{ id: `${id}-candidate`, revision: 2, status: 'source_ready', referenceStatus: 'pending', selected: true, error: null, wrongQuestionId: null, regions: [{ pageId: `${id}-page`, role: 'stem', rect: { x: 100, y: 200, width: 800, height: 420 } }], card: { title: `题目 ${id}：解方程 $x+3=8$`, type: 'short_answer', subject: '数学', options: [], userAnswer: '' }, recognitionEvidence: { complete: true, missing: [], answerStatus: 'blank', source: 'image' } }] }
 }
-async function withSourcePage(mode, run) {
+async function withSourcePage(mode, run, width = 1440) {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] })
   const batch = sourceBatch('source-a', mode), other = sourceBatch('source-b', mode)
@@ -20,7 +20,7 @@ async function withSourcePage(mode, run) {
   try {
     const page = await browser.newPage()
     page.setDefaultTimeout(8000)
-    await page.setViewport({ width: 1440, height: 900 })
+    await page.setViewport({ width, height: 900 })
     await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', 'source-first-fixture'); localStorage.setItem('xy-role', 'student') })
     await page.setRequestInterception(true)
     page.on('request', request => {
@@ -49,7 +49,7 @@ async function withSourcePage(mode, run) {
         if (path.endsWith('/teacher')) {
           const body = JSON.parse(request.postData())
           assert.equal(body.expectedRevision, candidate.revision); assert.equal(body.expectedBatchRevision, batch.revision)
-          assert.ok(candidate.verification?.complete); state.calls.push('teacher')
+          if (body.useRecognizedSource) assert.equal(candidate.verification == null,true); else assert.ok(candidate.verification?.complete); state.calls.push('teacher')
           state.teacher = () => { state.ready(); candidate.sessionId = sessionId; return reply({ sessionId, wrongQuestionId: null }) }
           return
         }
@@ -99,15 +99,15 @@ async function input(page, selector, value) {
   await page.$eval(selector, (element, text) => { element.value = text; element.dispatchEvent(new Event('input', { bubbles: true })) }, value)
 }
 
-test('pending source can be checked immediately and keeps original loading while teacher waits', options, async () => {
+test('pending reference allows starting from the recognized source and keeps original loading while teacher waits', options, async () => {
   await withSourcePage('teacher', async (page, state) => {
-    await page.waitForSelector('.verification button.primary:not(:disabled)')
+    await page.waitForSelector('.start-recognized-learning:not(:disabled)')
     assert.match(await page.$eval('.manual-question', el => el.textContent), /解方程/)
-    await page.click('.verification button.primary')
+    await page.click('.start-recognized-learning')
     await waitUntil(() => state.teacher, 'teacher request must start while the reference is pending')
-    assert.deepEqual(state.calls, ['verify', 'teacher'])
+    assert.deepEqual(state.calls, ['teacher'])
     assert.equal(state.batch.candidates[0].referenceStatus, 'pending')
-    assert.equal(await page.$eval('.verification button.primary', el => el.disabled), true)
+    assert.equal(await page.$eval('.start-recognized-learning', el => el.disabled), true)
     assert.ok(await page.$('.capture-wait[role=status]'))
     assert.equal(new URL(page.url()).pathname, '/student/photo-study')
     const reads = state.reads
@@ -166,7 +166,7 @@ for (const field of ['title', 'userAnswer']) test(`final learning after ${field}
     assert.equal(await page.$('.notice.error[role=alert]'), null)
     await state.teacher()
     await page.waitForSelector('.photo-session-coach .learning-map')
-  })
+  }, 760)
 })
 
 test('a delayed old batch poll is single-flight and cannot replace the newly selected batch', options, async () => {
