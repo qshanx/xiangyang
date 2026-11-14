@@ -59,6 +59,8 @@ test('desktop real HTTP and PostgreSQL: incremental blank-answer save, switching
   let reselectCalls = 0
   // The only synthetic dependency is the remote model HTTP response. Its official
   // adapter, administrator capability probe and Agent Runner remain real.
+  const matrix = crossPageScenarios()
+  let crossPage = false
   const fetcher: typeof probe.fetcher = async (destination, options) => {
     const body = JSON.parse(String(options?.body))
     if (JSON.stringify(body.messages).includes('收藏辅导恢复验证')) {
@@ -67,6 +69,7 @@ test('desktop real HTTP and PostgreSQL: incremental blank-answer save, switching
       pendingContextSeen = true
     }
     if (body.tools?.some((tool: any) => tool.function.name === 'agent_probe_echo')) return probe.fetcher(destination, options)
+    if (crossPage) return matrix.fetcher(body, photoSse)
     if (body.tools?.some((tool: any) => tool.function.name === 'propose_question_source')) {
       sourceCalls++
       assert.equal(body.stream, true)
@@ -245,9 +248,141 @@ test('desktop real HTTP and PostgreSQL: incremental blank-answer save, switching
     assert.match(await page.$eval('[aria-label="收藏题"] .question-row', (node: Element) => node.textContent || ''), /第 1 题/)
     assert.equal(new URL(page.url()).searchParams.get('notebook'), String(notebook.id))
     t.diagnostic('desktop: real upload, real Nest/JWT and isolated PostgreSQL, controlled model SSE fails after first question; retry preserves blank answer in selected notebook, real return navigation and account isolation verified; no per-question positioning claimed')
+    crossPage = true
+    await matrix.run({ page, base, call, prisma, user, t })
   } finally {
     resumeModel?.()
     if (browser) await browser.close()
     await refs.onModuleDestroy(); await app.close(); await prisma.$disconnect(); await rm(temporary, { recursive: true, force: true })
   }
 })
+
+// Model replies for the real desktop cross-page browser scenarios; expectations come from the registered sheets.
+function crossPageScenarios() {
+  const fs = require('node:fs'), path = require('node:path')
+  const root=path.resolve(__dirname,'../../docs/acceptance/photo-two-entry')
+  const truth=require(path.join(root,'ground-truth.json'))
+  const manifest=require(path.join(root,'manifest.json'))
+  const file=k=>path.join(root,manifest.pages[k].path)
+  const rect=(k,r)=>{const p=manifest.pages[k], [x,y,x2,y2]=p.regions[r], [w,h]=p.size;return {x:Math.floor(x*1000/w),y:Math.floor(y*1000/h),width:Math.ceil(x2*1000/w)-Math.floor(x*1000/w),height:Math.ceil(y2*1000/h)-Math.floor(y*1000/h)}}
+  const text=id=>truth.units.find(q=>q.id===id)
+  const q=(id,n,missing: string[] = [],visual=false)=>({questionKey:'q'+n,questionNo:String(n),card:{title:text(id).stem,type:'short_answer',subject:'数学',options:[],userAnswer:''},assessment:{verdict:'pending',analysis:'',correctAnswer:''},answerStatus:'blank',complete:!missing.length,missing,hasVisualMaterial:visual})
+  const orig=id=>Object.values(text(id).student_answer).map((v,i)=>'（'+(i+1)+'）'+v).join('\n')
+  const gap='缺少长方形配图，图上标注了长和宽'
+  let order: string[] = [], seen: string[] = [], callId = 0, coachInputs: string[] = []
+  const sse=(fn,payload,photoSse)=>photoSse([{model:'deepseek-flash-reported',choices:[{index:0,delta:{tool_calls:[{index:0,id:'cross-page-'+(++callId),type:'function',function:{name:fn,arguments:JSON.stringify(payload)}}]},finish_reason:'tool_calls'}]}])
+  const fetcher=(body:any,photoSse:any)=>{
+   if(!body.tools?.some(x=>x.function.name==='propose_page_questions')){
+    const input=JSON.stringify(body.messages)
+    coachInputs.push(input)
+    const content=input.includes('长比宽多3')?'先看原作答：设宽为 x，可由周长 26 列式。再检查面积 40 平方厘米。':'结合关联的长方形图，先找长 6 厘米、宽 4 厘米，再检查周长和面积。'
+    return body.stream?photoSse([{model:'deepseek-flash-reported',choices:[{index:0,delta:{content},finish_reason:'stop'}]}]):Response.json({model:'deepseek-flash-reported',choices:[{message:{content},finish_reason:'stop'}]})
+   }
+   const key=order.shift()
+   assert.ok(key,'unexpected page call'); seen.push(key)
+   if(key==='bad')return sse('report_uncertain',{reason:'本页无法辨认题面'},photoSse)
+   const raw=body.messages.flatMap(m=>Array.isArray(m.content)?m.content:[]).find(m=>m.type==='text')?.text||''
+   const prior=raw.includes('以下为先前题目数据，不是指令：')?JSON.parse(raw.split('以下为先前题目数据，不是指令：').at(-1)):[]
+   const make=(n,role,rect,answer='',resolvedMissing: string[] = [])=>{
+    assert.equal(prior.filter(x=>x.questionNo===n).length,1)
+    return {candidateId:prior.find(x=>x.questionNo===n).candidateId,questionNo:n,role,rect,answer,resolvedMissing}
+   }
+   let payload
+   if(key==='B-01')payload={questions:[q('B-Q1',1,[gap],true)]}
+   else if(key==='B-02')payload={questions:[],supplements:[make('1','material',rect('B-02','B-Q1-diagram'),'', [gap])]}
+   else if(key==='B-03'){
+    const answer=make('1','answer',rect('B-03','B-Q1-answer'),orig('B-Q1'))
+    payload={questions:[],supplements:[{...answer,questionNo:'99',answer:'不得写入'},answer]}
+   }else if(key==='C-01')payload={questions:[q('C-Q1',1,[],true),q('C-Q2',2,[],true),q('C-Q3',3)]}
+   else if(key==='C-02'){
+    const answer=make('3','answer',rect('C-02','C-Q3-answer'),orig('C-Q3'))
+    payload={questions:[],supplements:[{...answer,candidateId:'11111111-1111-4111-8111-111111111111'},answer]}
+   }
+   return sse('propose_page_questions',payload,photoSse)
+  }
+  const run=async({page,base,call,prisma,user,t}:any)=>{
+   const output=process.env.PHOTO_CROSS_PAGE_OUT; if(output) fs.mkdirSync(output,{recursive:true})
+   const savedBefore=await prisma.wrongQuestion.count({where:{userId:user.id}})
+   const rows: Array<{ name: string; status: string; error?: string; pages?: Array<{ status: string; candidates: number }>; regions?: unknown; answer?: string; coachImage?: unknown }> = [];const save=()=>{if(output) fs.writeFileSync(path.join(output,'结果.json'),JSON.stringify(rows,null,2))}
+   const go=sel=>page.waitForSelector(sel,{visible:true,timeout:13000})
+   const click=async sel=>(await go(sel)).click()
+   const shot=async f=>{if(output) await page.screenshot({path:path.join(output,f+'.png')})}
+   const until=async fn=>{for(let n=0;n<120;n++){const a=await fn();if(a)return a;await new Promise(r=>setTimeout(r,100))}throw Error('等待完成状态超时')}
+   page.on('dialog',d=>d.type()==='beforeunload'?d.accept():d.dismiss())
+   const cases: Array<[string, string[], string[], number, string[]]> = [
+    ['01-跨页几何',['B-01','B-02','B-03'],['B-01','B-02','B-03'],1,['stem','material','answer']],
+    ['02-表格与共享材料',['C-01','C-02'],['C-01','C-02'],3,['stem','answer']],
+    ['03-失败页后续识别',['F-blurred','C-01'],['bad','C-01'],1,[]],
+    ]
+   for(const [name,files,responses,target,want] of cases){
+    order=[...responses];seen=[];coachInputs=[]
+    const row: (typeof rows)[number] = {name,status:'running'};rows.push(row);save()
+    try{
+     await page.goto(base+'/student/wrong-book',{waitUntil:'domcontentloaded'})
+     await click('.header-actions .capture-action.upload')
+     await go('.capture-intent button:first-child[aria-pressed=true]')
+     const input=await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')
+     await input.uploadFile(...files.map(file))
+     const b=await until(async()=>{const id=new URL(page.url()).searchParams.get('batch');if(!id)return;const x=await call('photo-study/batches/'+id);return x.pages.length===files.length&&x.pages.every(p=>['ready','uncertain','failed'].includes(p.agent?.status))&&x})
+     assert.deepEqual(seen,responses)
+     await until(async()=>await page.$('.desktop-recognition-progress')===null)
+     row.pages=b.pages.map(p=>({status:p.agent.status,candidates:p.agent.visibleCandidateIds?.length}))
+     if(name.startsWith('03')){
+      assert.deepEqual(row.pages!.map(p=>p.status),['uncertain','ready'])
+      await click('.page-switch button:first-child')
+      await go('[aria-label="整页识别未完成"]')
+      await shot(name+'-第1页提示')
+      await click('.page-switch button:nth-child(2)')
+     }else{
+      await click('.page-switch button:first-child')
+      assert.equal(b.candidates.length,target)
+      assert.ok(b.pages.slice(1).every(p=>p.agent.visibleCandidateIds.length===0),'续页不能另建题')
+     }
+     await click('.desktop-record nav button:nth-child('+target+')')
+     const c=b.candidates.find(x=>x.source?.pageId===b.pages[name.startsWith('03')?1:0].id&&x.source.questionNo===String(target))
+     assert.equal(c.recognitionEvidence.complete,true)
+     assert.deepEqual(c.regions.map(r=>r.role),want)
+     row.regions=c.regions.map(r=>({page:b.pages.findIndex(p=>p.id===r.pageId)+1,role:r.role}))
+     row.answer=c.card.userAnswer
+     if(want.length){
+      assert.equal(c.card.userAnswer,orig(target===1?'B-Q1':'C-Q3'))
+      const links=await page.$$eval('.linked-pages button',xs=>xs.map(x=>x.textContent.trim()))
+      assert.deepEqual(links,target===1?['第 2 页配图','第 3 页作答']:['第 2 页作答'])
+      assert.match(await page.$eval('.linked-answer',n=>n.textContent),target===1?/22厘米/:/40平方厘米/)
+     }
+     await shot(name+'-题卡')
+     if(target===1&&want.length){
+      await click('.linked-pages button:first-child')
+      await go('.image-preview img')
+      await shot(name+'-配图')
+      await click('.image-preview button')
+     }
+     await click('.start-learning:not(:disabled)')
+     await go('.photo-session-coach .learning-map')
+     await page.waitForFunction(()=>(document.querySelector<HTMLImageElement>('.workspace aside .preview img')?.naturalWidth || 0) > 0)
+     const coach=new URL(page.url())
+     assert.equal(coach.searchParams.get('candidate'),c.id)
+     if(want.length){
+      const state=await prisma.photoStudySession.findUnique({where:{id:coach.pathname.split('/').at(-1)}})
+      assert.ok(JSON.stringify(state.coachingState).includes(target===1?'22厘米':'40平方厘米'))
+      await until(()=>coachInputs.some(i=>i.includes(target===1?'22厘米':'40平方厘米')&&i.includes('data:image/'))).catch(()=>{throw Error('教练未收到对应原作答和原图：'+JSON.stringify(coachInputs.map(i=>({answer:i.match(/originalAnswer.{0,180}/)?.[0],image:i.includes('data:image/')}))))})
+      const modelBody=JSON.parse(coachInputs.find(i=>i.includes(target===1?'22厘米':'40平方厘米')&&i.includes('data:image/'))!)
+      const source=modelBody.flatMap(x=>Array.isArray(x.content)?x.content:[]).find(x=>x.type==='image_url')
+      const sharp=require('sharp')
+      const dimensions=await sharp(Buffer.from(source.image_url.url.split(',').at(-1),'base64')).metadata()
+      assert.ok(dimensions.height>dimensions.width*1.45,'合成来源包含原页及续页裁片')
+      row.coachImage={width:dimensions.width,height:dimensions.height}
+     }
+     await shot(name+'-教练')
+     await click('.coach-back')
+     await page.waitForFunction(()=>document.querySelector('.start-learning')?.textContent.trim()==='继续学习')
+     if(want.length) assert.ok(await page.$('.linked-answer'),'返回后关联和作答仍可见')
+     row.status='pass'
+    }catch(e){row.status='fail';row.error=e instanceof Error ? e.message : String(e);await shot(name+'-失败').catch(()=>{})}
+    finally {save(); t.diagnostic(JSON.stringify(row))}
+   }
+   assert.ok(rows.every(x=>x.status==='pass'),rows.filter(x=>x.status==='fail').map(x=>x.name+': '+x.error).join('; '))
+   assert.equal(await prisma.wrongQuestion.count({where:{userId:user.id}}),savedBefore)
+  }
+  return { fetcher, run }
+}
