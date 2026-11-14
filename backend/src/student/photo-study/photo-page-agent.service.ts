@@ -8,7 +8,7 @@ import { WrongQuestionAnalysisUnavailableError } from '../wrong-question-ai-erro
 import { PhotoStudyService } from './photo-study.service'
 import { PhotoReferenceService } from './photo-reference.service'
 import { candidatePageIds, photoPageAgentView, photoUserEdited, wholePageSource, wholePageTeachingBatch } from './photo-candidate-source'
-import { decodePhotoTranscribeCommand, type PhotoPageAgentView, type PhotoTranscribeCommand } from './photo-agent-contract'
+import { decodePhotoTranscribeCommand, type PhotoAssessment, type PhotoPageAgentView, type PhotoTranscribeCommand } from './photo-agent-contract'
 import { PHOTO_PAGE_AGENT_TOOLS, PHOTO_TEACHING_PAGE_TOOLS, type PhotoTeachingPageProposal, type PhotoPageSupplement, type PhotoPageProposal as Proposal } from './photo-agent-tools'
 import { cropRegions, normalizedRectToPixels, preparePhotoModelImage, validateRect } from './photo-regions'
 import type { Rect, Region } from './photo-study.types'
@@ -17,6 +17,7 @@ import type { ChatCompletionPort } from '../../learning-core/ports/chat-completi
 import type { PhotoImageLayout } from '../../ocr/photo-image-layout'
 import { OcrService } from '../../ocr/ocr.service'
 import { matchPhotoLocations } from './photo-location-match'
+import { validPhotoChoiceAnswer } from './photo-choice-options'
 import sharp = require('sharp')
 export { PHOTO_PAGE_AGENT_TOOLS } from './photo-agent-tools'
 
@@ -25,6 +26,22 @@ type Prepared = Awaited<ReturnType<StudentWrongQuestionAiAnalysisService['prepar
 const json = (value: unknown) => value as Prisma.InputJsonValue
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 const uuid = (id: string) => { if (typeof id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) throw new BadRequestException('图片编号无效') }
+const pendingAssessment: PhotoAssessment = { verdict: 'pending', correctAnswer: '', analysis: '' }
+function verifiedAssessment(item: Proposal, reference?: { correctAnswer: string; analysis: string }): PhotoAssessment {
+  if (!reference) return pendingAssessment
+  const normalize = (value: string) => value.normalize('NFKC').trim().toUpperCase()
+  const answer = normalize(item.card.userAnswer), expected = normalize(reference.correctAnswer)
+  let verdict: PhotoAssessment['verdict'] = 'pending'
+  if (item.answerStatus === 'readable' && answer) {
+    if (['single_choice', 'multiple_choice'].includes(item.card.type)) {
+      const labels = item.card.options.map(option => normalize(option.label))
+      const splitLetters = item.card.type === 'multiple_choice' && labels.every(label => /^[A-Z]$/.test(label))
+      const key = (value: string) => value.split(/[,，、\s]+/).flatMap(part => splitLetters && !labels.includes(part) ? [...part] : [part]).sort().join(',')
+      if (validPhotoChoiceAnswer(item.card, answer) && validPhotoChoiceAnswer(item.card, expected)) verdict = key(answer) === key(expected) ? 'correct' : 'wrong'
+    } else if (answer === expected) verdict = 'correct'
+  }
+  return { ...reference, verdict }
+}
 const fallback = '整页识别未完成，请人工框选题目。'
 const capacityMessage = (candidates: Array<{ status: string; recognitionEvidence?: unknown }>) => candidates.some(candidate => candidate.status !== 'collected' && photoUserEdited(candidate))
   ? '本批次已满20题，此前编辑的题已保留；返回错题本，再次拍题开始新一批。'
@@ -190,7 +207,22 @@ export class PhotoPageAgentService {
             await prepared.assertActive(signal)
             await this.prisma.$transaction(async tx => { await this.lockPage(tx, pageId); this.assertRun(await this.page(tx, userId, pageId), state, signal) })
           }),
-          execute: input => timePhotoPhase('tool_database', () => this.execute(userId, pageId, state, prepared, input, prior.map(item => item.candidateId))),
+          execute: async input => {
+            const desktop = wholePageTeachingBatch(initial.batch)
+            const previousIds = new Set(initial.batch.candidates.map(candidate => candidate.id))
+            const fresh = (key: string) => !previousIds.has(state.candidateKeys?.[key] || '')
+            const questions = desktop && input.name === 'propose_page_questions'
+              ? (input.input as PhotoTeachingPageProposal).questions.filter(item => fresh(item.questionKey) && item.complete && !item.missing.length && !item.hasVisualMaterial)
+              : []
+            let verified: Awaited<ReturnType<StudentWrongQuestionAiAnalysisService['verifyDesktopPhotoReferences']>> | undefined
+            const remaining = Math.min(30000, Date.parse(state.deadlineAt) - Date.now() - 2000)
+            if (questions.length && remaining > 0) {
+              try {
+                verified = await this.ai.verifyDesktopPhotoReferences(questions.map(({ questionKey, card }) => ({ questionKey, card })), prepared.binding.modelId, AbortSignal.any([input.signal, AbortSignal.timeout(remaining)]))
+              } catch { this.logger.log('desktop_photo_verification outcome=unavailable') }
+            }
+            return timePhotoPhase('tool_database', () => this.execute(userId, pageId, state, prepared, input, prior.map(item => item.candidateId), desktop ? new Map(questions.map(item => [item.questionKey, verifiedAssessment(item, verified?.get(item.questionKey))])) : undefined))
+          },
         })) {
           // A committed page result is terminal. No extra model call is needed to narrate its receipt.
           if (event.type === 'tool_status' && event.status === 'completed' && state.status !== 'running') break
@@ -342,7 +374,7 @@ export class PhotoPageAgentService {
       if (page.batch.candidates.length >= 20) throw new BadRequestException(capacityMessage(page.batch.candidates))
       const complete = item.complete && !item.missing.length
       const readable = item.answerStatus === 'readable' && !!item.card.userAnswer.trim()
-      const current = complete && readable ? item.assessment : { ...item.assessment, verdict: 'pending' as const }
+      const current = wholePageTeachingBatch(page.batch) ? pendingAssessment : complete && readable ? item.assessment : { ...item.assessment, verdict: 'pending' as const }
       const evidence = { complete, missing: item.missing, answerStatus: item.answerStatus, source: 'image', ...(typeof item.hasVisualMaterial === 'boolean' ? { hasVisualMaterial: item.hasVisualMaterial } : {}) }
       const card = { ...item.card, correctAnswer: current.correctAnswer, analysis: current.analysis, difficulty: 2, knowledgePoints: [], stepHints: [], pitfalls: [], variants: [], errorReason: '', remediation: '', recognitionEvidence: evidence }
       const changed = await tx.photoStudyBatch.updateMany({ where: { id: page.batchId, userId, revision: state.batchRevision, status: 'draft', mode: page.batch.mode, acquisitionStatus: 'ended' }, data: { revision: { increment: 1 } } })
@@ -357,7 +389,7 @@ export class PhotoPageAgentService {
     })
   }
 
-  private async execute(userId: number, pageId: string, state: PageState, prepared: Prepared, input: CoachAgentExecution, eligibleSupplements: string[]) {
+  private async execute(userId: number, pageId: string, state: PageState, prepared: Prepared, input: CoachAgentExecution, eligibleSupplements: string[], verified?: Map<string, PhotoAssessment>) {
     return this.prisma.$transaction(async tx => {
       await this.lockPage(tx, pageId)
       const page = await this.page(tx, userId, pageId)
@@ -386,10 +418,19 @@ export class PhotoPageAgentService {
       if (proposal) {
         for (const [index, item] of proposal.questions.entries()) {
           const published = state.incremental ? state.candidateKeys?.[item.questionKey] : undefined
-          if (published) { finalIds.push(published); continue }
+          if (published) {
+            finalIds.push(published)
+            const current = verified?.get(item.questionKey)
+            const saved = current?.correctAnswer && page.batch.candidates.find(candidate => candidate.id === published)
+            if (current && saved && !saved.session && !photoUserEdited(saved) && saved.status === 'needs_review') {
+              const card = { ...(saved.card as object), correctAnswer: current.correctAnswer, analysis: current.analysis }
+              await tx.photoStudyCandidate.update({ where: { id: saved.id }, data: { card: json(card), review: json({ model: item.assessment, current, decision: 'pending' }), selected: current.verdict === 'wrong', status: 'ready', revision: { increment: 1 } } })
+            }
+            continue
+          }
           const complete = item.complete && !item.missing.length
           const readable = item.answerStatus === 'readable' && !!item.card.userAnswer.trim()
-          const current = complete && readable ? item.assessment : { ...item.assessment, verdict: 'pending' }
+          const current = verified ? verified.get(item.questionKey) || pendingAssessment : complete && readable ? item.assessment : { ...item.assessment, verdict: 'pending' }
           const ready = complete && !!current.correctAnswer.trim() && !!current.analysis.trim()
           const evidence = { complete, missing: item.missing, answerStatus: item.answerStatus, source: 'image', ...(typeof item.hasVisualMaterial === 'boolean' ? { hasVisualMaterial: item.hasVisualMaterial } : {}) }
           const card = { ...item.card, correctAnswer: current.correctAnswer, analysis: current.analysis, difficulty: 2, knowledgePoints: [], stepHints: [], pitfalls: [], variants: [], errorReason: '', remediation: '', recognitionEvidence: evidence }
