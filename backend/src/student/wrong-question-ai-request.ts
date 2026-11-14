@@ -14,6 +14,7 @@ type Request = {
   purpose: 'recognition' | 'guidance' | 'generation'
   /** Dispatch the supplied checked model instead of reloading it by ID in LlmService. */
   useModelSnapshot?: boolean
+  reasoning?: boolean
   signal?: AbortSignal
 }
 
@@ -49,7 +50,7 @@ export class WrongQuestionAiRequest {
           ? (await this.chatCompletion.complete({ modelAlias: alias, messages, maxTokens, temperature, topP: 1, signal: lifetime.signal })).content
           : request.purpose === 'guidance' && !request.useModelSnapshot && this.llm && Number.isInteger(model.id)
             ? await this.llm.completeWithModelMessages(model.id, messages, maxTokens, temperature, model.modelCode, lifetime.signal)
-            : await this.completeWithCompatibilityAdapter(model, messages, maxTokens, temperature, timeout, lifetime.signal)
+            : await this.completeWithCompatibilityAdapter(model, messages, maxTokens, temperature, timeout, lifetime.signal, request.reasoning)
         return content
       })
     } catch (error) {
@@ -110,6 +111,7 @@ export class WrongQuestionAiRequest {
     temperature = 0.7,
     timeoutMs = 90_000,
     signal?: AbortSignal,
+    reasoning = false,
   ): Promise<string> {
     signal?.throwIfAborted()
     const apiKey = decrypt(model.encryptedApiKey)
@@ -126,6 +128,9 @@ export class WrongQuestionAiRequest {
       temperature,
       topP: 1,
     })
+    if (reasoning && model.provider === 'deepseek' && request.body) {
+      (request.body as Record<string, unknown>).thinking = { type: 'enabled' }
+    }
     try {
       const response = await this.fetcher(String(model.apiEndpoint || request.url).replace(/\/+$/, ''), {
         method: request.method,

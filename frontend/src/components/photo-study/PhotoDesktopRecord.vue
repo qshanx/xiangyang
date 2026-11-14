@@ -1,11 +1,11 @@
 <template>
   <section class="desktop-record" aria-label="识别结果">
     <header><h2>识别结果</h2><span><slot name="progress" /> 已识别 {{ questions.length }} 题</span></header>
-    <div v-if="!learning && questions.length" class="summary" aria-label="批改概况">
+    <div v-if="questions.length" class="summary" aria-label="批改概况">
       <span>正确 {{ counts.correct }}</span><span>错误 {{ counts.wrong }}</span><span>未判断 {{ counts.pending }}</span>
     </div>
     <nav v-if="questions.length" aria-label="切换题目">
-      <button v-for="(item, index) in questions" :key="item.id" type="button" :disabled="editing && item.id !== candidateId" :aria-pressed="item.id === candidateId" :aria-label="`第 ${index + 1} 题`" :title="learning ? undefined : verdict(item)" @click="selectQuestion(item.id)">{{ index + 1 }}<span v-if="!learning" class="question-status" :class="item.review?.current.verdict || 'pending'" aria-hidden="true" /></button>
+      <button v-for="(item, index) in questions" :key="item.id" type="button" :disabled="editing && item.id !== candidateId" :aria-pressed="item.id === candidateId" :aria-label="`第 ${index + 1} 题`" :title="verdict(item)" @click="selectQuestion(item.id)">{{ index + 1 }}<span class="question-status" :class="item.review?.current.verdict || 'pending'" aria-hidden="true" /></button>
     </nav>
     <div v-if="previousQuestions.length" class="previous-questions" aria-label="此前编辑的题">
       <button type="button" :aria-expanded="showPrevious" :disabled="editing" @click="showPrevious = !showPrevious">{{ learning ? '此前学习的题' : '此前编辑的题' }} {{ previousQuestions.length }} 道</button>
@@ -21,8 +21,17 @@
         <svg :viewBox="sourceView" role="img" aria-label="原题截图" preserveAspectRatio="xMidYMid meet"><image :href="imageUrl" :width="sourcePage?.width" :height="sourcePage?.height" /></svg>
         <figcaption>{{ sourceRegions.length ? '原题截图，请对照左侧原图' : '原题图片' }}</figcaption>
       </figure>
-      <div v-if="!learning" class="answer"><span>原作答 <b>{{ current.card.userAnswer || '未识别' }}</b></span><span>参考答案 <b>{{ current.review?.current.correctAnswer || '暂未识别' }}</b></span><span class="verdict">{{ verdict(current) }}</span><button v-if="!editing" type="button" class="edit" :disabled="!!current.sessionId || !!saving" @click="startEdit">修改作答</button></div>
+      <div class="answer">
+        <span :class="{ 'linked-answer': learning && linkedPages.some(item => item.role === 'answer') }">原作答 <b v-if="learning && current.card.userAnswer" v-html="renderRichInline(current.card.userAnswer)" /><b v-else>{{ current.card.userAnswer || '未识别' }}</b></span>
+        <span>参考答案 <b>{{ current.review?.current.correctAnswer || '暂未识别' }}</b></span>
+        <span class="verdict">{{ verdict(current) }}</span>
+        <button v-if="!learning && !editing" type="button" class="edit" :disabled="!!current.sessionId || !!saving" @click="startEdit">修改作答</button>
+      </div>
       <form v-if="editing" class="edit-form" @submit.prevent="saveEdit"><label>原作答 <input v-model="draftAnswer" maxlength="8000" /></label><button type="submit" :disabled="!!saving">{{ saving === current.id ? '保存中…' : '保存修改' }}</button><button type="button" :disabled="!!saving" @click="editing = false">取消</button><p>请先保存或取消修改，再切题或录入。</p></form>
+      <div v-if="learning && linkedPages.length" class="linked-source">
+        <p>已关联跨页材料</p>
+        <div class="linked-pages"><button v-for="item in linkedPages" :key="item.pageId + item.role" type="button" @click="$emit('preview-page', item.pageId)">第 {{ item.order + 1 }} 页{{ item.role === 'material' ? '配图' : '作答' }}</button></div>
+      </div>
       <div v-if="learning" class="learning-action">
         <button v-if="current.sessionId || photoWholePageStudyReady(current, batch)" class="start-learning" type="button" :disabled="learningBusy" @click="$emit('learn', current.id, !!current.sessionId)">{{ current.sessionId ? '继续学习' : '开始学习' }}</button>
         <p v-else-if="!running" role="alert">{{ current.error || current.recognitionEvidence?.missing.join('；') || '题面尚未完整识别' }}。请补拍或重新识别。</p>
@@ -38,7 +47,7 @@ import { renderRichInline } from '@/utils/richMarkdown'
 import { photoCardDisplayTitle } from '@/modules/photo-study-display'
 import { photoWholePageStudyReady, type BatchView, type CandidateView } from '@/modules/photo-study'
 const props = defineProps<{ batch: BatchView; candidateId: string | null; pageId: string | null; imageUrl?: string; saving: string | null; error: string; running: boolean; learning?: boolean; learningBusy?: boolean }>()
-const emit = defineEmits<{ (event: 'select', id: string): void; (event: 'learn', id: string, resume: boolean): void; (event: 'record', id: string): void; (event: 'edit', id: string, answer: string): void; (event: 'dirty-state', dirty: boolean): void }>()
+const emit = defineEmits<{ (event: 'preview-page', id: string): void; (event: 'select', id: string): void; (event: 'learn', id: string, resume: boolean): void; (event: 'record', id: string): void; (event: 'edit', id: string, answer: string): void; (event: 'dirty-state', dirty: boolean): void }>()
 const questions = computed(() => {
   const page = props.batch.pages.find(item => item.id === props.pageId)
   const visible = page?.agent?.visibleCandidateIds
@@ -52,6 +61,11 @@ const index = computed(() => questions.value.findIndex(item => item.id === props
 const previousIndex = computed(() => previousQuestions.value.findIndex(item => item.id === props.candidateId))
 const isPrevious = computed(() => index.value < 0 && previousIndex.value >= 0)
 const current = computed(() => questions.value[index.value] || (showPrevious.value ? previousQuestions.value[previousIndex.value] : null) || null)
+const linkedPages = computed(() => (current.value?.regions || []).flatMap(region => {
+  if (region.pageId === current.value?.source?.pageId || (region.role !== 'material' && region.role !== 'answer')) return []
+  const page = props.batch.pages.find(page => page.id === region.pageId)
+  return page ? [{ pageId: page.id, order: page.order, role: region.role }] : []
+}))
 const sourcePage = computed(() => props.batch.pages.find(item => item.id === props.pageId))
 const sourceRegions = computed(() => {
   const item = current.value
@@ -84,5 +98,6 @@ function typeName(type: string) { return ({ single_choice: '单选题', multiple
 .desktop-record{min-width:0;display:flex;flex-direction:column;gap:12px}header,.card-head{display:flex;align-items:center;justify-content:space-between;gap:12px}h2{font-size:18px;margin:0}header span,.summary{font-size:13px;color:var(--color-text-secondary)}.summary{display:flex;gap:8px;flex-wrap:wrap}.summary span,.kind{background:var(--color-bg-secondary);border-radius:6px;padding:5px 9px}nav{display:flex;gap:7px;flex-wrap:wrap}button{font:inherit;cursor:pointer;border:1px solid var(--color-control-border);background:var(--color-bg-card);color:var(--color-text-primary)}nav button{position:relative;width:36px;height:36px;border-radius:50%;padding:0}nav button[aria-pressed=true]{background:var(--color-bg-secondary);color:var(--color-secondary-dark);font-weight:700}.question-status{position:absolute;right:1px;bottom:1px;width:7px;height:7px;border-radius:50%;background:#aab9aa}.question-status.correct{background:#50aa70}.question-status.wrong{background:#d88170}.card{background:var(--color-bg-card);border:1px solid var(--color-border);border-radius:12px;padding:18px;overflow:auto;max-height:calc(100vh - 320px);line-height:1.7}.card-head{margin-bottom:16px}.card-head strong{color:var(--color-secondary-dark)}.kind{margin-left:8px;font-size:12px;color:var(--color-text-secondary)}.record{padding:8px 16px;border-radius:9px}.record:disabled{opacity:.6;cursor:default}.title,.option{overflow-wrap:anywhere}.option{display:flex;gap:8px;margin-top:9px}.answer{display:flex;gap:12px 18px;flex-wrap:wrap;border-top:1px solid var(--color-border);margin-top:16px;padding-top:14px;font-size:14px;color:var(--color-text-secondary)}.answer b{color:var(--color-text-primary)}.verdict{color:var(--color-secondary-dark)}.edit{border:0;background:transparent;color:var(--color-secondary-dark);padding:2px 4px}.edit-form{display:flex;align-items:end;gap:8px;flex-wrap:wrap;margin-top:12px}.edit-form label{display:grid;gap:4px;flex:1;min-width:120px}.edit-form input{font:inherit;min-height:38px;border:1px solid var(--color-control-border);border-radius:8px;padding:6px 9px}.edit-form button{padding:7px 10px;border-radius:8px}.empty{padding:60px 20px;text-align:center;color:var(--color-text-secondary)}[role=alert]{color:var(--el-color-danger)}button:focus-visible{outline:3px solid var(--color-focus-ring);outline-offset:2px}
 .previous-questions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13px}.previous-questions button{border-radius:8px;padding:6px 10px}.previous-questions button[aria-pressed=true]{background:var(--color-bg-secondary);font-weight:700}.previous-questions p{flex-basis:100%;margin:0;color:var(--color-text-secondary)}
 .source-image{margin:14px 0 0}.source-image svg{display:block;width:100%;max-height:320px}.source-image figcaption{font-size:12px;color:var(--color-text-secondary);margin-top:4px}
+.linked-source{margin-top:16px;border-top:1px solid var(--color-border);padding-top:12px}.linked-source p{margin:0 0 8px;font-weight:600}.linked-pages{display:flex;gap:8px;flex-wrap:wrap}.linked-pages button{min-height:36px;padding:4px 10px;border-radius:8px}.linked-answer{flex-basis:100%;white-space:pre-line}
 .learning-action{margin-top:16px}.start-learning{min-height:44px;border:0;border-radius:999px;padding:8px 16px;background:var(--gradient-sun);color:var(--color-text-on-bright);font-weight:700}.start-learning:disabled{opacity:.6;cursor:default}
 </style>
