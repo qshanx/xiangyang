@@ -160,7 +160,7 @@ test('desktop question switch only shows verified crops for questions with visua
  } finally { await browser.close() }
 })
 
-for (const mode of ['teacher', 'collect']) test(`desktop ${mode} reads the same full-page results and keeps its own next action`, { skip: !base || !chrome, timeout: 25000 }, async () => {
+for (const mode of ['teacher', 'collect']) test(`desktop ${mode} shows the same full-page grading and keeps its own next action`, { skip: !base || !chrome, timeout: 25000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
  let photo
@@ -171,9 +171,9 @@ for (const mode of ['teacher', 'collect']) test(`desktop ${mode} reads the same 
  const result = Array.from({ length: 10 }, (_, index) => ({
   id: `shared-q${index+1}`, revision: 1, regions: [], status: 'needs_review', selected: false, verification: null,
   source: { kind: 'whole_page', pageId, questionKey: `q${index+1}`, questionNo: String(index+1) },
-  card: { title: `第 ${index+1} 题：计算 ${index+1} + 1。`, type: 'single_choice', subject: '数学', options: ['A','B','C','D'].map(label => ({ label, content: `选项 ${label}` })), userAnswer: '' },
-  recognitionEvidence: { complete: index !== 1, missing: index === 1 ? ['缺少必要图形'] : [], answerStatus: 'blank', source: 'image' },
-  review: { current: { verdict: 'pending', correctAnswer: '', analysis: '' }, decision: 'pending' },
+  card: { title: `第 ${index+1} 题：计算 ${index+1} + 1。`, type: 'single_choice', subject: '数学', options: ['A','B','C','D'].map(label => ({ label, content: `选项 ${label}` })), userAnswer: index === 0 ? 'B' : index === 2 ? 'A' : '' },
+  recognitionEvidence: { complete: index !== 1, missing: index === 1 ? ['缺少必要图形'] : [], answerStatus: index === 0 || index === 2 ? 'readable' : 'blank', source: 'image' },
+  review: { current: { verdict: index === 0 ? 'wrong' : index === 2 ? 'correct' : 'pending', correctAnswer: index === 0 ? 'D' : index === 2 ? 'A' : '', analysis: '' }, decision: 'pending' },
  }))
  try {
   const page = await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({ width: 1440, height: 900 })
@@ -186,6 +186,7 @@ for (const mode of ['teacher', 'collect']) test(`desktop ${mode} reads the same 
    for (const [index, item] of items.entries()) {
     const y = 255 + index * 195
     ctx.fillText(item.card.title, 100, y)
+    if (item.card.userAnswer) ctx.fillText(`作答：${item.card.userAnswer}`, 1030, y)
     for (const [i, option] of item.card.options.entries()) ctx.fillText(`${option.label}. ${option.content}`, i % 2 ? 930 : 125, y + 56 + 55*Math.floor(i/2))
    }
    return sheet.toDataURL('image/png').split(',')[1]
@@ -259,13 +260,22 @@ for (const mode of ['teacher', 'collect']) test(`desktop ${mode} reads the same 
   assert.deepEqual(await page.$$eval('.desktop-record .option b', nodes => nodes.map(node=>node.textContent)), ['A.','B.','C.','D.'])
   assert.equal(await page.$('.photo-session-coach'), null)
   await page.waitForFunction(() => document.querySelector('.original-panel img')?.naturalWidth > 0)
+  assert.deepEqual(await page.$$eval('[aria-label="批改概况"] span', nodes => nodes.map(node => node.textContent)), ['正确 1', '错误 1', '未判断 8'])
+  assert.deepEqual(await page.$$eval('.desktop-record nav button', nodes => nodes.slice(0, 3).map(node => node.title)), ['回答错误', '未识别到作答', '回答正确'])
+  assert.ok(await page.$('.desktop-record .question-status.wrong'))
+  assert.ok(await page.$('.desktop-record .question-status.correct'))
+  assert.match(await page.$eval('.desktop-record .answer', node => node.textContent), /原作答 B\s*参考答案 D\s*回答错误/)
   await shot('full-page')
+  await page.click('.desktop-record nav button:nth-child(3)')
+  assert.match(await page.$eval('.desktop-record .answer', node => node.textContent), /原作答 A\s*参考答案 A\s*回答正确/)
+  if (mode === 'teacher') await shot('correct-answer')
   if (mode === 'teacher') {
    assert.equal(await page.$('.desktop-record .record,.desktop-record .edit'), null)
    await page.click('.desktop-record nav button:nth-child(2)')
    assert.equal(await page.$('.start-learning'), null)
    assert.equal(await page.$$eval('.desktop-record [role=alert]', nodes=>nodes.filter(node=>node.textContent.includes('缺少必要图形')).length), 1)
    await page.click('.desktop-record nav button:nth-child(10)')
+   assert.match(await page.$eval('.desktop-record .answer', node => node.textContent), /未识别到作答/)
    await page.locator('.start-learning:not(:disabled)').click()
    await page.waitForSelector('.photo-session-coach .learning-map')
    assert.equal(new URL(page.url()).searchParams.get('candidate'), 'shared-q10')

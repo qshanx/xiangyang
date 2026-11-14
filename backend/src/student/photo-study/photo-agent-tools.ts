@@ -1,5 +1,6 @@
 import type { CoachAgentTool } from '../../learning-core/coach-agent/coach-agent-runner'
 import { decodePhotoAssessment, decodePhotoReviewCard, PHOTO_ASSESSMENT_SCHEMA, PHOTO_REVIEW_CARD_SCHEMA, type PhotoAssessment, type PhotoReviewCard } from './photo-agent-contract'
+import type { Rect } from './photo-study.types'
 import { validPhotoChoiceOptions } from './photo-choice-options'
 
 export type PhotoPageProposal = { questionKey: string; questionNo: string; card: PhotoReviewCard; assessment: PhotoAssessment; answerStatus: 'readable' | 'blank' | 'unreadable' | 'partial'; complete: boolean; missing: string[]; hasVisualMaterial?: boolean }
@@ -55,6 +56,38 @@ export const PHOTO_PAGE_AGENT_TOOLS: CoachAgentTool[] = [
   } },
 ]
 
+
+export type PhotoPageSupplement = { candidateId: string; questionNo: string; role: 'material' | 'answer'; rect: Rect; resolvedMissing: string[]; answer: string }
+export type PhotoTeachingPageProposal = { questions: Proposal[]; supplements?: PhotoPageSupplement[] }
+
+const supplementSchema = exact({
+  candidateId: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' }, questionNo: { type: 'string', minLength: 1, maxLength: 80 },
+  role: { enum: ['material', 'answer'] },
+  rect: exact({ x: { type: 'integer', minimum: 0, maximum: 999 }, y: { type: 'integer', minimum: 0, maximum: 999 }, width: { type: 'integer', minimum: 1, maximum: 1000 }, height: { type: 'integer', minimum: 1, maximum: 1000 } }),
+  resolvedMissing: { type: 'array', maxItems: 20, items: { type: 'string', minLength: 1, maxLength: 500 } },
+  answer: { type: 'string', maxLength: 8000 },
+})
+
+export const PHOTO_TEACHING_PAGE_TOOLS: CoachAgentTool[] = [{
+  ...PHOTO_PAGE_AGENT_TOOLS[0],
+  description: '提交本页的新题和明确属于先前题目的续页配图/作答。没有独立新题时 questions 可为空。',
+  parameters: { ...exact({ questions: { type: 'array', maxItems: 20, items: proposalSchema }, supplements: { type: 'array', maxItems: 20, items: supplementSchema } }), required: ['questions'] },
+  decode(value): PhotoTeachingPageProposal | null {
+    if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => key !== 'questions' && key !== 'supplements')) return null
+    const { questions, supplements = [] } = value as PhotoTeachingPageProposal
+    if (!Array.isArray(questions) || !Array.isArray(supplements) || supplements.length > 20 || !questions.length && !supplements.length || questions.length && !decodeQuestions({ questions })) return null
+    for (const item of supplements) {
+      if (!item || typeof item !== 'object' || Object.keys(item).sort().join() !== 'answer,candidateId,questionNo,rect,resolvedMissing,role' || typeof item.candidateId !== 'string' || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(item.candidateId)
+        || typeof item.questionNo !== 'string' || !item.questionNo.trim() || item.questionNo.length > 80 || !['material', 'answer'].includes(item.role)
+        || typeof item.answer !== 'string' || item.answer.length > 8000 || (item.role === 'answer' ? !item.answer.trim() : !!item.answer.trim())
+        || !Array.isArray(item.resolvedMissing) || item.resolvedMissing.length > 20 || item.resolvedMissing.some(reason => typeof reason !== 'string' || !reason.trim() || reason.length > 500)
+        || item.role === 'answer' && item.resolvedMissing.length || !item.rect || Object.keys(item.rect).sort().join() !== 'height,width,x,y') return null
+      const { x, y, width, height } = item.rect
+      if (![x, y, width, height].every(Number.isSafeInteger) || x < 0 || y < 0 || width < 1 || height < 1 || x + width > 1000 || y + height > 1000) return null
+    }
+    return { questions, supplements }
+  },
+}, PHOTO_PAGE_AGENT_TOOLS[1]]
 
 /** Transcription only: references and collection remain with their existing owners. */
 export type PhotoQuestionSourceProposal = Pick<PhotoPageProposal, 'card' | 'answerStatus' | 'complete' | 'missing'> & { diagramDescription?: string }

@@ -25,9 +25,10 @@ import { repairWrongQuestionTeachingJson, repairWrongQuestionTeachingResponse } 
 import { recognitionPreview, type RecognitionPreview } from './wrong-question-recognition-preview'
 import type { Rect } from './photo-study/photo-study.types'
 import { cropRegions, normalizedRectToPixels, preparePhotoModelImage } from './photo-study/photo-regions'
+import type { PhotoReviewCard } from './photo-study/photo-agent-contract'
 import { PHOTO_SOURCE_AGENT_TOOLS, type PhotoQuestionSourceProposal } from './photo-study/photo-agent-tools'
 import { photoSubject } from './photo-study/photo-subject'
-import { PHOTO_CHOICE_OPTIONS_ERROR, validPhotoChoiceOptions } from './photo-study/photo-choice-options'
+import { PHOTO_CHOICE_OPTIONS_ERROR, validPhotoChoiceAnswer, validPhotoChoiceOptions } from './photo-study/photo-choice-options'
 import { OcrService } from '../ocr/ocr.service'
 import type { PhotoImageLayout } from '../ocr/photo-image-layout'
 import { groundedPhotoRegions } from './photo-study/photo-grounded-regions'
@@ -281,6 +282,38 @@ export class StudentWrongQuestionAiAnalysisService {
     this.assertPhotoStudyOfficialDestination(model)
     signal?.throwIfAborted()
     return this.reviewPhotoStudyQuestionWithModel(rawCard, model, PHOTO_STUDY_INDEPENDENT_REFERENCE_PROMPT, signal, true)
+  }
+
+  /** Independent desktop grading: send only the recognized question and options. */
+  async verifyDesktopPhotoReferences(items: Array<{ questionKey: string; card: PhotoReviewCard }>, modelId: number, signal: AbortSignal): Promise<Map<string, { correctAnswer: string; analysis: string }>> {
+    signal.throwIfAborted()
+    const model = await this.prisma.aiModel.findUnique({ where: { id: modelId } })
+    if (!model || model.isActive !== 1) throw new WrongQuestionAnalysisUnavailableError('拍题验算模型暂不可用')
+    this.assertPhotoStudyOfficialDestination(model)
+    const groups = Array.from({ length: Math.ceil(items.length / 3) }, (_, index) => items.slice(index * 3, index * 3 + 3))
+    const attempts = await Promise.allSettled(groups.map(group => this.measureAttempt('recognition_review', randomUUID(), 1, model, async () => {
+      const content = await this.photoRequests.complete({ model, purpose: 'recognition', signal, maxTokens: 6500, temperature: 0, reasoning: true, messages: [
+        { role: 'system', content: PHOTO_STUDY_INDEPENDENT_REFERENCE_PROMPT + '\n用户输入是多道独立的题。返回一个 JSON 对象 {"results":[{"questionKey":"原键","solvable":true,"analysis":"逐题验算依据","correctAnswer":"答案"}]}，不省略键。单选只返回一个选项字母。判定充分/必要条件要分别检验两个方向，用边界或反例检查：若前件含边界而后件不含，直接代入该边界反驳充分性，不得把闭区间说成能推出开区间。含参数恒成立先求精确最值，再核算参数阈值和等号，最后将结果代回原式并核对选项。分析如出现两个不同结论，消除矛盾后才能作答；无法消除则返回 solvable:false。没有匹配选项、有歧义或拿不准时，该题只返回 questionKey 和 solvable:false。' },
+        { role: 'user', content: JSON.stringify({ questions: group.map(({ questionKey, card }) => ({ questionKey, title: card.title, type: card.type, options: card.options })) }) },
+      ] })
+      const value = parseJson(content) as { results?: unknown[] } | null
+      const references = new Map<string, { correctAnswer: string; analysis: string }>()
+      if (!Array.isArray(value?.results) || value.results.length > group.length) return references
+      const seen = new Set<string>()
+      for (const row of value.results) {
+        if (!row || typeof row !== 'object') continue
+        const { questionKey, solvable, correctAnswer, analysis } = row as Record<string, unknown>
+        if (typeof questionKey !== 'string') continue
+        if (seen.has(questionKey)) { references.delete(questionKey); continue }
+        seen.add(questionKey)
+        const card = group.find(item => item.questionKey === questionKey)?.card
+        if (!card || solvable !== true || typeof correctAnswer !== 'string' || !correctAnswer.trim() || correctAnswer.length > 4000 ||
+          typeof analysis !== 'string' || !analysis.trim() || analysis.length > 8000 || !validPhotoChoiceAnswer(card, correctAnswer.normalize('NFKC'))) continue
+        references.set(questionKey, { correctAnswer: correctAnswer.trim(), analysis: analysis.trim() })
+      }
+      return references
+    }, true)))
+    return new Map(attempts.flatMap(attempt => attempt.status === 'fulfilled' ? [...attempt.value] : []))
   }
 
   async locatePhotoStudyQuestionSource(image: { mimeType: string; data: Buffer }, signal?: AbortSignal): Promise<Array<{ rect: Rect; materialRects: Rect[]; source?: PhotoStudySourceRecognition }>> {

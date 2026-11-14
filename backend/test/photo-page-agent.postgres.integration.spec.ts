@@ -68,7 +68,12 @@ async function fixture() {
       }
     },
   }
-  const ai = { preparePhotoPageAgent: async (signal?: AbortSignal) => {
+  const verificationCalls: Array<Array<{ questionKey: string }>> = []
+  let verified = new Map<string, { correctAnswer: string; analysis: string }>()
+  const ai = { verifyDesktopPhotoReferences: async (items: Array<{ questionKey: string }>) => {
+    verificationCalls.push(items)
+    return verified
+  }, preparePhotoPageAgent: async (signal?: AbortSignal) => {
     signal?.throwIfAborted()
     if (!active) throw new Error('synthetic capability revoked')
     return { port, modelAlias: 'synthetic-photo', routeRevision: 'synthetic-route', actualModel: 'synthetic-model', binding: { modelId: model.id, syntheticProof: 'private-not-for-browser' }, assertActive: async (signal: AbortSignal) => { signal.throwIfAborted(); if (!active) throw new Error('synthetic capability revoked') } }
@@ -88,7 +93,8 @@ async function fixture() {
   const transcribe = (batch: BatchView, requestId = randomUUID()) => agent.transcribe(user.id, batch.pages[0].id, { expectedBatchRevision: batch.revision, requestId })
   const reviewCommand = (batch: BatchView, index: number, decision: PhotoReviewCommand['decision']): PhotoReviewCommand => ({ expectedRevision: batch.candidates[index].revision, expectedBatchRevision: batch.revision, requestId: randomUUID(), card: batch.candidates[index].card!, assessment: { ...batch.candidates[index].review!.current, ...(decision === 'correct' ? { verdict: 'correct' as const } : {}) }, decision })
   const collectCommand = (batch: BatchView, index = 0) => ({ expectedBatchRevision: batch.revision, targetNotebookId: batch.targetNotebookId, candidates: [{ id: batch.candidates[index].id, expectedRevision: batch.candidates[index].revision }] })
-  return { prisma, user, other, photos, agent, refs, collection, image, calls, ai, owner, notebooks, stage, transcribe, reviewCommand, collectCommand,
+  return { prisma, user, other, photos, agent, refs, collection, image, calls, ai, owner, notebooks, stage, transcribe, reviewCommand, collectCommand, verificationCalls,
+    setVerified(value: typeof verified) { verified = value },
     setResponse(value: unknown, name = 'propose_page_questions') { payload = value; toolName = name }, setHold(value?: Promise<void>) { hold = value }, setHoldAfterQuestion(value?: Promise<void>) { holdAfterQuestion = value }, revoke() { active = false },
     async close() { await refs.onModuleDestroy(); await prisma.aiModel.delete({ where: { id: model.id } }); await prisma.$disconnect() },
   }
@@ -869,15 +875,25 @@ test('desktop solve uses the full page, keeps right-column options and starts on
   try {
     const batch = await f.stage(f.user.id, true, 'teacher'), pageId = batch.pages[0].id
     const options = ['A', 'B', 'C', 'D'].map(label => ({ label, content: `选项 ${label}` }))
+    const firstPass = { verdict: 'correct', correctAnswer: 'B', analysis: '首轮错误结论。' }
+    const correct = { verdict: 'correct', correctAnswer: 'A', analysis: '独立计算得到 A。' }
     const questions = Array.from({ length: 10 }, (_, index) => ({
-      ...question(`q${index + 1}`, 'pending', ''),
-      card: { ...question('q1').card, title: `原图第 ${index + 1} 题`, type: 'single_choice', options, userAnswer: '' },
-      assessment: { verdict: 'pending', correctAnswer: '', analysis: '' },
+      ...question(`q${index + 1}`, 'pending', index === 0 || index === 4 ? 'B' : index === 2 ? 'A' : ''),
+      card: { ...question('q1').card, title: `原图第 ${index + 1} 题`, type: 'single_choice', options, userAnswer: index === 0 || index === 4 ? 'B' : index === 2 ? 'A' : '' },
+      assessment: index === 0 || index === 4 ? firstPass : index === 2 || index === 3 ? correct : { verdict: 'pending', correctAnswer: '', analysis: '' },
       ...(index === 1 ? { complete: false, missing: ['缺图'] } : {}),
     }))
     f.setResponse({ questions })
+    f.setVerified(new Map<string, { correctAnswer: string; analysis: string }>([
+      ['q1', { correctAnswer: 'D', analysis: '独立验算得到 D。' }],
+      ['q3', correct],
+      ['q4', correct],
+    ]))
     const requestId = randomUUID()
     const result = await f.agent.transcribeIncremental(f.user.id, pageId, { expectedBatchRevision: batch.revision, requestId }, () => {})
+    assert.equal(f.verificationCalls.length, 1)
+    assert.ok(!f.verificationCalls[0].some(item => item.questionKey === 'q2'))
+    assert.equal(f.calls.length, 1)
     const image = f.calls[0].messages.flatMap(message => Array.isArray(message.content) ? message.content : []).find(part => part.type === 'image_url')
     assert.ok(image && image.type === 'image_url')
     const dimensions = await sharp(Buffer.from(image.image_url.url.split(',')[1], 'base64')).metadata()
@@ -890,6 +906,10 @@ test('desktop solve uses the full page, keeps right-column options and starts on
     await assert.rejects(f.photos.startTeaching(f.other.id, first.id, randomUUID(), first.revision, result.revision, true), /不存在/)
     const learned = await f.photos.startTeaching(f.user.id, first.id, randomUUID(), first.revision, result.revision, true)
     const saved = await f.photos.readBatch(f.user.id, result.id)
+    assert.deepEqual(saved.candidates.slice(0, 5).map(item => [item.card?.userAnswer, item.review?.current.correctAnswer, item.review?.current.verdict]), [
+      ['B', 'D', 'wrong'], ['', '', 'pending'], ['A', 'A', 'correct'], ['', 'A', 'pending'], ['B', '', 'pending'],
+    ])
+    assert.equal(saved.candidates[0].review?.model.verdict, 'correct', 'retain the first-pass evidence separately')
     assert.equal(saved.candidates[0].sessionId, learned.sessionId)
     assert.equal(saved.candidates[0].verification, null)
     assert.equal(saved.candidates[0].savedQuestionId, null)
@@ -901,6 +921,17 @@ test('desktop solve uses the full page, keeps right-column options and starts on
     const repeated = await f.agent.transcribeIncremental(f.user.id, pageId, { expectedBatchRevision: reselected.revision, requestId: randomUUID() }, () => {})
     assert.equal(repeated.candidates.length, 10)
     assert.equal(repeated.candidates[0].sessionId, learned.sessionId)
+
+    const intake = await f.stage(f.user.id, true, 'collect')
+    const recognized = await f.agent.transcribeIncremental(f.user.id, intake.pages[0].id, { expectedBatchRevision: intake.revision, requestId: randomUUID() }, () => {})
+    const teachRequest = f.calls[0], intakeRequest = f.calls.at(-1)!
+    assert.deepEqual(teachRequest.messages.slice(0, 2), intakeRequest.messages.slice(0, 2), 'the same page gets the same first-pass recognition instructions')
+    assert.deepEqual(teachRequest.tools, intakeRequest.tools)
+    assert.equal(teachRequest.modelAlias, intakeRequest.modelAlias)
+    assert.equal(f.verificationCalls.length, 2, 'collect does not dispatch a second pass')
+    assert.ok(!f.verificationCalls[1].some(item => item.questionKey === 'q1'), 'do not regrade a resumed session')
+    assert.deepEqual(result.candidates.map(item => item.card), recognized.candidates.map(item => item.card))
+    assert.equal(recognized.candidates[0].review?.current.verdict, 'correct', 'collection retains its original result')
   } finally { await f.close() }
 })
 
