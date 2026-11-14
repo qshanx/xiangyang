@@ -212,6 +212,55 @@ test('完成本题只消费显式正确作答，保存后可重放恢复，保�
   await assert.rejects(f.common.learningAction(8, target, { ...command, message: 'changed' }), /请求内容已变化/)
 })
 
+test('拍题答错后“好了”仍能继续练习，显式答对后才可完成并回读', async () => {
+  const target: CoachTarget = { kind: 'photo-session', id: 'practice-acknowledgement' }, f = fixture(target)
+  const question = (prompt: string) => ({ prompt, answer: 'A', rubric: '展开验证', responseMode: 'choice', questionType: 'single_choice', options: [{ label: 'A', content: '8' }, { label: 'B', content: '6' }] })
+  f.ai.dialoguePracticeTurn = async (input: any) => {
+    f.calls.push(input)
+    const base = { target: '平方公式', hintProvided: false, reply: '请选择。', decision: 'ask', reason: '变式练习', assessment: null }
+    if (input.intent === 'conversation') return { ...base, decision: 'explain', reply: '好的，练习先到这里。', question: null }
+    if (input.intent === 'submit_answer') return { ...base, decision: 'explain', question: null, assessment: { verdict: input.message === 'A' ? 'correct' : 'incorrect', quote: input.message, feedback: '作答反馈' } }
+    return { ...base, question: input.practice.rounds.length ? question('计算 3+5 的结果。')
+      : { prompt: '计算 2+3 的结果。', answer: '5', rubric: '相加得到5', responseMode: 'open', questionType: 'fill_blank', blanks: [{ id: 'blank-1' }] } }
+  }
+  let snapshot = await f.common.coaching(8, target)
+  const act = async (action: string, message = '', extra = {}) => snapshot = await f.common.learningAction(8, target, { action, message, version: snapshot.version, requestId: `practice-flow-${snapshot.version}`, ...extra })
+  await act('navigate', '', { viewPhase: 'practice' })
+  assert.equal(snapshot.dialoguePractice!.rounds[0].questionType, 'fill_blank')
+  await act('dialogue_answer', JSON.stringify({ answers: [{ id: 'blank-1', value: '0' }] }), { questionId: snapshot.dialoguePractice!.rounds[0].id })
+  assert.equal(snapshot.dialoguePractice!.rounds[0].responses[0].verdict, 'incorrect')
+  const rounds = snapshot.dialoguePractice!.rounds
+  await assert.rejects(act('complete'), /先完成并答对/)
+
+  const command = { action: 'dialogue_chat', message: '好了', version: snapshot.version, requestId: 'practice-ack' }
+  const callsBeforeAck = f.calls.length
+  snapshot = await f.common.learningAction(8, target, command)
+  assert.match(snapshot.messages.at(-1)!.content, /继续练习/)
+  assert.doesNotMatch(snapshot.messages.at(-1)!.content, /先到这里/)
+  assert.equal(f.calls.length, callsBeforeAck, '纯确认不需要模型决定下一步')
+  assert.deepEqual(snapshot.dialoguePractice!.rounds, rounds)
+  assert.equal(snapshot.dialoguePractice?.canContinue, true)
+  assert.equal(snapshot.dialoguePending, undefined)
+  assert.equal(snapshot.canComplete, false)
+  assert.deepEqual(await f.common.learningAction(8, target, command), snapshot)
+
+  await act('dialogue_chat', '请继续练习。')
+  const next = snapshot.dialoguePractice!.rounds.at(-1)!
+  assert.notEqual(next.id, rounds[0].id)
+  assert.equal(next.questionType, 'single_choice')
+  assert.equal(next.closed, false)
+  await act('dialogue_chat', '好了！')
+  assert.match(snapshot.messages.at(-1)!.content, /提交答案/)
+  assert.equal(snapshot.dialoguePractice!.rounds.at(-1)!.closed, false)
+  await act('dialogue_answer', 'A', { questionId: next.id })
+  await act('dialogue_chat', '好了')
+  assert.match(snapshot.messages.at(-1)!.content, /完成本题/)
+  assert.equal(snapshot.canComplete, true)
+  await act('complete')
+  assert.ok(snapshot.completion?.completedAt)
+  assert.deepEqual((await f.common.coaching(8, target)).completion, snapshot.completion)
+})
+
 test('同一待处理题卡作答重发只调用一次模型判分', async () => {
   const target: CoachTarget = { kind: 'photo-session', id: 'same-inflight-answer' }, f = fixture(target)
   let snapshot = await f.common.learningAction(8, target, { action: 'navigate', message: '', viewPhase: 'practice', version: 0, requestId: 'start-practice' })

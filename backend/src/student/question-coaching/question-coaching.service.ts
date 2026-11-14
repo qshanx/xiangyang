@@ -340,6 +340,21 @@ export class QuestionCoachingService {
         if ((!activeQuestion.question.multiple && labels.length !== 1) || new Set(labels).size !== labels.length || labels.some((label: string) => !activeQuestion.question.options!.some(option => option.label === label))) throw new BadRequestException('请选择有效选项')
       }
     }
+    // An acknowledgement is neither an answer nor a request to end an
+    // active photo exercise. Guide from saved state instead of model prose.
+    const message = body.message.trim()
+    if ((row.photoStudyOrigin || row.target.kind === 'photo-session') && state.dialoguePractice?.status === 'active'
+      && body.action === 'dialogue_chat' && /^(好了|好|好的|明白了|懂了|知道了|理解了|会了|我学会了|ok)[。！!\s]*$/i.test(message)) {
+      stream?.signal.throwIfAborted()
+      const reply = canCompleteCoaching(state) ? '你已答对一道变式题，可以点击“完成本题”，也可以继续练习。'
+        : activeQuestion && !activeQuestion.closed ? '请在当前变式题卡上作答，再点击“提交答案”。'
+        : '点击“继续练习”做下一道变式题，答对一道后即可完成本题。'
+      const messages: CoachingState['messages'] = [...state.messages, { role: 'user', content: message, requestId: body.requestId }, { role: 'assistant', content: reply }]
+      await this.saveCoaching(row, { ...state, dialoguePending: undefined, version: state.version + 1, messages,
+        modelMessages: compactModelMessages([...readModelMessages(state, row), ...messages.slice(-2)]),
+        learningRequests: [...(state.learningRequests || []), { requestId: body.requestId, fingerprint }] })
+      return this.coaching(userId, id)
+    }
     const adjusting = body.action === 'dialogue_adjust' || /^(?:请)?(?:难一点|简单一点|换一道)[。！!\s]*$/.test(body.message.trim())
     const continuing = /^(?:请)?继续练习[。！!\s]*$/.test(body.message.trim())
     if (adjusting && activeQuestion && !activeQuestion.closed) activeQuestion.closed = true
