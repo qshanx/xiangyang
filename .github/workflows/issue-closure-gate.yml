@@ -17,10 +17,6 @@ permissions:
   statuses: read
   issues: write
 
-concurrency:
-  group: issue-closure-${{ github.event.issue.number || inputs.issue_number }}
-  cancel-in-progress: false
-
 jobs:
   verify:
     # Ordinary new comments do not affect acceptance or task relations.
@@ -35,6 +31,9 @@ jobs:
       contains(github.event.comment.body, '/accept') ||
       contains(github.event.comment.body, '[ ]') ||
       contains(github.event.comment.body, '[x]')))))
+    concurrency:
+      group: issue-closure-${{ github.event.issue.number || inputs.issue_number }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

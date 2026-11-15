@@ -104,3 +104,5 @@ GH_TOKEN="$(gh auth token)" GITHUB_REPOSITORY=qshanx/xiangyang ISSUE_NUMBER=825 
 普通新评论在 job 条件处跳过，不分配 runner。新评论含验收记录标记、`/accept` 或任务复选框 `[ ]`、`[x]`（含大写 X）时仍检查；采用宽匹配，宁可多检查，不遗漏合法任务清单。
 
 编辑和删除评论保守保留全部检查，因为删除验收标记或任务清单可能使已有验收失效。Issue 关闭、重开、编辑及手动只读检查保持不变，机器人和 PR 评论沿用原有排除规则。过滤不改变验收权限、验收证据规则或任务同步实现。GitHub 仍可能显示 skipped 工作流记录，优化目标是避免 runner 分钟消耗，并非消除所有运行记录。
+
+并发控制置于 verify job 内：普通评论跳过后不会进入同 Issue 的 pending 队列，避免挤掉必要验收。必要 job 仍按 Issue 串行，且不取消正在执行的 job。

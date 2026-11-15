@@ -75,7 +75,7 @@ test('PR numbers are ignored', async () => { const f = fixture({ pull_request: {
 // Evaluate the actual job guard (restricted boolean/contains subset), not a copy.
 // GitHub contains is case-insensitive; undefined optional context is empty.
 const workflow = readFileSync(new URL('../../.github/workflows/issue-closure-gate.yml', import.meta.url), 'utf8')
-const guard = workflow.match(/    if: >-\n([\s\S]*?)    runs-on:/)[1].trim()
+const guard = workflow.match(/    if: >-\n([\s\S]*?)    concurrency:/)[1].trim()
 function admitted(eventName, event = {}) {
   const issue = { pull_request: undefined, ...event.issue }
   const comment = { body: '', ...event.comment, user: { type: 'User', ...event.comment?.user } }
@@ -109,4 +109,9 @@ test('job guard still excludes PR comments and bots without changing subscriptio
   assert.match(workflow, /types: \[closed, reopened, edited\]/)
   assert.match(workflow, /types: \[created, edited, deleted\]/)
   assert.match(workflow, /cancel-in-progress: false/)
+})
+
+test('skipped comments cannot enter the workflow-level pending queue', () => {
+  assert.doesNotMatch(workflow, /^concurrency:/m)
+  assert.match(workflow, /    concurrency:\n      group: issue-closure-\$\{\{ github.event.issue.number \|\| inputs.issue_number \}\}\n      cancel-in-progress: false/)
 })
