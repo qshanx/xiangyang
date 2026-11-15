@@ -285,8 +285,10 @@ verify_legacy_ingress() {
 }
 if [[ -z "${XIANGYANG_RELEASE_ARTIFACT_FILE:-}" ]]; then
   verify_legacy_ingress
+  release_retention_prepare_storage "$RELEASE_PATH" "$BACKUP_PATH" "$DEPLOY_PATH"
+else
+  release_retention_assert_free_space "$DEPLOY_PATH"
 fi
-release_retention_assert_free_space "$DEPLOY_PATH"
 mkdir -p "$release_dir" "$backup_dir"
 chmod 700 "$backup_dir"
 git -C "$PROJECT_DIR" archive "$DEPLOY_SHA" | tar -x -C "$release_dir"
@@ -324,8 +326,8 @@ fi
 # A standard artifact that requires the normal release must pass all legacy checks.
 if [[ -n "${XIANGYANG_RELEASE_ARTIFACT_FILE:-}" ]]; then
   verify_legacy_ingress
+  release_retention_prepare_storage "$RELEASE_PATH" "$BACKUP_PATH" "$DEPLOY_PATH"
 fi
-release_retention_prepare_storage "$RELEASE_PATH" "$BACKUP_PATH" "$DEPLOY_PATH"
 legacy_release_armed=1
 bash "$PROJECT_DIR/deploy/scripts/ensure-pdf-runtime.sh"
 
