@@ -28,6 +28,7 @@ export function validateBundle(bundle, { repository, sha, tree, target, surface 
   const { manifest: m, signature, contents } = bundle
   if (!components[target] || !shaPattern.test(sha) || !shaPattern.test(tree)) throw Error('发布目标或版本无效')
   if (m?.version !== 1 || m.repository !== repository || m.sha !== sha || m.tree !== tree || m.target !== target) throw Error('构建包仓库、版本或目标不匹配')
+  if (m.appOnly !== undefined && (m.appOnly !== true || target !== 'domestic')) throw Error('构建包发布模式无效')
   if (!['true', 'false'].includes(surface) || JSON.stringify(m.buildEnv) !== JSON.stringify({ VITE_AI_LEARNING_ROUND_SURFACE: surface })) throw Error('构建参数与服务器不匹配')
   if (!/^v22\./.test(m.node || '') || Number(process.versions.node.split('.')[0]) < 22) throw Error('发布构建要求 Node 22，接收端要求 Node 22 或更新版本')
   if (!Number.isSafeInteger(m.issuedAt) || !Number.isSafeInteger(m.expiresAt) || m.issuedAt > now + 300 || m.expiresAt <= now || m.expiresAt <= m.issuedAt || m.expiresAt - m.issuedAt > 7 * 86400) throw Error('构建包已过期或有效期无效')
@@ -64,8 +65,8 @@ export function validateBundle(bundle, { repository, sha, tree, target, surface 
   return files
 }
 
-export function packBundle({ root, repository, sha, tree, target, surface = 'false', keyId, runner, privateKey, registry, statuses, now = nowSeconds() }) {
-  if (!components[target]) throw Error('不支持的发布目标')
+export function packBundle({ root, repository, sha, tree, target, surface = 'false', appOnly = false, keyId, runner, privateKey, registry, statuses, now = nowSeconds() }) {
+  if (!components[target] || typeof appOnly !== 'boolean' || (appOnly && target !== 'domestic')) throw Error('不支持的发布目标或模式')
   const ciProof = verifyStatuses({ statuses, repository, sha, tree, registry, now })
   const status = statuses.find(item => item?.context === 'local-ci')
   const ciStatus = { context: status.context, state: status.state, target_url: status.target_url }
@@ -86,7 +87,7 @@ export function packBundle({ root, repository, sha, tree, target, surface = 'fal
     contents.push(bytes.toString('base64'))
   }
   for (const component of components[target]) visit(`${component}/dist`)
-  const manifest = { version: 1, repository, sha, tree, target, buildEnv: { VITE_AI_LEARNING_ROUND_SURFACE: surface }, node: process.version, platform: process.platform, arch: process.arch, keyId, runner, issuedAt: now, expiresAt: Math.min(now + 7 * 86400, ciProof.expiresAt), ciStatus, files }
+  const manifest = { version: 1, repository, sha, tree, target, ...(appOnly ? { appOnly: true } : {}), buildEnv: { VITE_AI_LEARNING_ROUND_SURFACE: surface }, node: process.version, platform: process.platform, arch: process.arch, keyId, runner, issuedAt: now, expiresAt: Math.min(now + 7 * 86400, ciProof.expiresAt), ciStatus, files }
   const key = createPrivateKey(privateKey)
   if (key.asymmetricKeyType !== 'ed25519') throw Error('发布私钥必须使用 Ed25519')
   const bundle = { manifest, signature: sign(null, signingBytes(manifest), key).toString('base64url'), contents }
@@ -141,12 +142,12 @@ async function main() {
   if (command === 'receive' && args.length === 2) return receiveBundle(process.stdin, args[0], args[1])
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
   const registry = loadSignerRegistry(join(root, '.github/local-ci-trusted-signers.json'))
-  if (command === 'extract' && args.length === 4) {
-    const [file, sha, target, directory] = args
+  if (command === 'extract' && (args.length === 4 || (args.length === 5 && args[4] === '--print-mode'))) {
+    const [file, sha, target, directory, printMode] = args
     if (lstatSync(file).size > limits.compressed) throw Error('压缩构建包超过大小限制')
     const tree = execFileSync('git', ['rev-parse', `${sha}^{tree}`], { cwd: root, encoding: 'utf8' }).trim()
-    extractBundle(readFileSync(file), directory, { repository: 'qshanx/xiangyang', sha, tree, target, registry, surface: process.env.VITE_AI_LEARNING_ROUND_SURFACE || 'false' })
-    console.log(`使用已验签的本地构建产物：${target} ${sha}；服务器跳过编译`)
+    const manifest = extractBundle(readFileSync(file), directory, { repository: 'qshanx/xiangyang', sha, tree, target, registry, surface: process.env.VITE_AI_LEARNING_ROUND_SURFACE || 'false' })
+    console.log(printMode ? (manifest.appOnly ? 'app-only' : 'standard') : `使用已验签的本地构建产物：${target} ${sha}；服务器跳过编译`)
     return
   }
   if (command === 'pack' && args.length === 5) {
@@ -154,7 +155,9 @@ async function main() {
     if (!shaPattern.test(sha)) throw Error('非法 Git SHA')
     const git = (...values) => execFileSync('git', values, { cwd: source, encoding: 'utf8' }).trim()
     if (git('rev-parse', 'HEAD') !== sha || git('status', '--porcelain', '--untracked-files=normal')) throw Error('只能打包干净的精确提交')
-    const bytes = packBundle({ root: source, repository: 'qshanx/xiangyang', sha, tree: git('rev-parse', 'HEAD^{tree}'), target, registry, statuses: JSON.parse(readFileSync(statusesFile, 'utf8')),
+    const appOnly = process.env.XIANGYANG_RELEASE_APP_ONLY ?? '0'
+    if (!['0', '1'].includes(appOnly)) throw Error('XIANGYANG_RELEASE_APP_ONLY 只能为 0 或 1')
+    const bytes = packBundle({ root: source, appOnly: appOnly === '1', repository: 'qshanx/xiangyang', sha, tree: git('rev-parse', 'HEAD^{tree}'), target, registry, statuses: JSON.parse(readFileSync(statusesFile, 'utf8')),
       surface: process.env.VITE_AI_LEARNING_ROUND_SURFACE || 'false', keyId: process.env.LOCAL_CI_SIGNER_ID, runner: process.env.LOCAL_CI_RUNNER_ID,
       privateKey: readFileSync(process.env.LOCAL_CI_SIGNING_KEY_FILE || '', 'utf8') })
     writeFileSync(output, bytes, { flag: 'wx', mode: 0o600 })

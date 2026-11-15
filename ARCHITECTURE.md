@@ -66,7 +66,7 @@ collect 批量录入复用 CoachAgentRunner，模型通过拍题工具提交全�
 
 ## 构建产物发布边界（#1083，本地实现，未上线）
 
-`scripts/local-release.sh` 在独立源码 checkout 中经 local-ci 构建，仅打包 dist；`scripts/release-artifact.mjs` 持有发布包格式、版本/参数绑定、Ed25519 验签和受限文件写入。默认由本机经受限 SSH 直接传包，发布权限来自操作人执行命令及 SSH 授权；发送前查询 GitHub 最新 local-ci 状态，包内携带同 SHA/tree 的签名 CI 成功证明，服务器独立验签。可选 --via-github 仍由原有 production 工作流审批及传包。服务器负责 current main、摘要/签名、Linux 依赖、Prisma 和原有备份/迁移/应用回滚。Mac 原生依赖及业务数据不跨此边界；签名产物失败不回退编译。无需数据库/API 迁移，旧 SHA 发布兼容；启用和操作边界见 `docs/GitHub-CI-CD发布手册.md`。
+`scripts/local-release.sh` 在独立源码 checkout 中经 local-ci 构建，仅打包 dist；`scripts/release-artifact.mjs` 持有发布包格式、版本/参数绑定、Ed25519 验签和受限文件写入。默认由本机经受限 SSH 直接传包，发布权限来自操作人执行命令及 SSH 授权；发送前查询 GitHub 最新 local-ci 状态，包内携带同 SHA/tree 的签名 CI 成功证明，服务器独立验签。可选 --via-github 仍由原有 production 工作流审批及传包。服务器负责 current main、摘要/签名、Linux 依赖、Prisma 和原有备份/迁移/应用回滚。Mac 原生依赖及业务数据不跨此边界；签名产物失败不回退编译。无需数据库/API 迁移，旧 SHA 发布兼容；启用和操作边界见 `docs/GitHub-CI-CD发布手册.md`。 国内前后端签名产物可声明仅替换应用；服务器核对已部署依赖和 Prisma，不一致时停止，不回退常规发布。该路径只切换 dist，失败只回滚应用。
 
 ## 拍题 OCR 坐标约束（#1066，已部署基线，专项验收待完成）
 

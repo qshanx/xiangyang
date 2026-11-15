@@ -7,6 +7,11 @@ if [[ "$#" -lt 2 || "$#" -gt 3 || ( "$#" == 3 && "$3" != --prepare && "$3" != --
   echo '用法: bash scripts/local-release.sh domestic|domestic-frontend <main完整SHA> [--prepare（只打包）|--via-github（经 GitHub 发布）]' >&2
   exit 2
 fi
+app_only="${XIANGYANG_RELEASE_APP_ONLY:-0}"
+if [[ "$app_only" != 0 && ( "$app_only" != 1 || "$target" != domestic ) ]]; then
+  echo 'XIANGYANG_RELEASE_APP_ONLY=1 仅适用于国内前后端产物。' >&2
+  exit 2
+fi
 release_started=$SECONDS
 phase_started=$SECONDS
 phase_mark() { printf '发布耗时 本机/%s: %ss\n' "$1" "$((SECONDS - phase_started))"; phase_started=$SECONDS; }
@@ -64,7 +69,7 @@ bash scripts/local-ci.sh --verify
 [[ "$(git rev-parse HEAD)" == "$sha" ]] || { echo '原工作区版本已变化。' >&2; exit 1; }
 check_ci
 temporary="$state/bundle-$$.xyb.gz"
-artifact_digest="$(VITE_AI_LEARNING_ROUND_SURFACE="$surface" node scripts/release-artifact.mjs pack "$source_dir" "$sha" "$target" "$temporary" "$state/statuses.json")"
+artifact_digest="$(XIANGYANG_RELEASE_APP_ONLY="$app_only" VITE_AI_LEARNING_ROUND_SURFACE="$surface" node scripts/release-artifact.mjs pack "$source_dir" "$sha" "$target" "$temporary" "$state/statuses.json")"
 asset="$state/$target-$artifact_digest.xyb.gz"
 mv "$temporary" "$asset"
 temporary=""
