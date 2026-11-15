@@ -877,6 +877,9 @@ export class StudentWrongQuestionAiAnalysisService {
     if (photoStudyOfficialOnly && context.intent === 'submit_answer' && current?.question.questionType) {
       return this.assessPhotoPracticeCard(current, message, observation, desktopPhotoSolve === true && current.question.questionType === 'fill_blank')
     }
+    const desktopSingleChoiceRule = photoStudyOfficialOnly && desktopPhotoSolve === true
+      ? '\n电脑版单选变式：先独立求解，再逐项代回或比较。必须恰有一个正确选项；选项内容不能重复或数学等价，其他选项必须确实不成立。answer 只填唯一正确选项的标签。'
+      : ''
     // Structured generation treats saved dialogue as reference data, so plain
     // assistant replies are not examples of the required JSON output.
     const generatingQuestion = ['start_practice', 'replace_without_assessment'].includes(String(context.intent))
@@ -900,7 +903,7 @@ export class StudentWrongQuestionAiAnalysisService {
     }
     const currentTurn = context.intent === 'submit_answer' && current ? JSON.stringify({ intent: 'submit_answer', currentQuestion: { id: current.id, responseMode: current.question.responseMode, questionType: current.question.questionType, blanks: current.question.blanks, requireReason: current.question.requireReason, prompt: current.question.prompt, options: current.question.options, diagram: current.question.diagram }, studentAnswer: message }) : generatingQuestion ? JSON.stringify({ intent: context.intent, message, requiredQuestionFormat: newQuestionFormat, previousQuestions: context.practice.rounds.map(round => ({ prompt: round.question.prompt, options: round.question.options || [] })) }) : message
     const assessmentInstruction = (context.intent === 'submit_answer' ? '\n最后一条消息的 currentQuestion 是服务端绑定的本次提交题目，studentAnswer 是此次学生原话；只评估这对题目与作答，不从历史记录猜测当前题，不把历史答案当成本次提交。只用 studentAnswer 判断是否满足 currentQuestion 的全部明确作答要求，不以历史讲解或本次教练补讲补齐学生缺失的证据。assessment.quote 必须逐字摘自 studentAnswer。即使作答与题意无关，也返回有原话依据的 unclear 评估和具体说明，不用重复出题代替评估。' : '') + (independentAssessment ? '\n本次是开放题作答评估：先依据当前练习题干独立解答，再核对学生实际作答，不把生成时的参考答案当权威。题目有矛盾、条件不足或你无法可靠判断时用 unclear，明确说明问题，不强行判学生错误。矩形和平行四边形的对边必定相等；反例和必要条件反证都是有效理由。' : '')
-    return this.learningJsonMessages('dialogue_practice', DIALOGUE_PRACTICE_PROMPT + '\n' + AI_COACH_FEEDBACK_VERIFICATION_PROMPT + assessmentInstruction + formatInstruction + '\n几何题可以配图：在 question 中添加 requiresDiagram 和 diagram 字段。有图才能判断的题目必须 requiresDiagram=true 并给出有效图形；无需图形时使用完整文字条件。' + WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA,
+    return this.learningJsonMessages('dialogue_practice', DIALOGUE_PRACTICE_PROMPT + '\n' + AI_COACH_FEEDBACK_VERIFICATION_PROMPT + assessmentInstruction + formatInstruction + desktopSingleChoiceRule + '\n几何题可以配图：在 question 中添加 requiresDiagram 和 diagram 字段。有图才能判断的题目必须 requiresDiagram=true 并给出有效图形；无需图形时使用完整文字条件。' + WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA,
       [{ role: 'user', content: JSON.stringify(reference) }, ...(!generatingQuestion && Array.isArray(messages) ? messages : []), { role: 'user', content: currentTurn }],
       value => {
         // A follow-up may explain the existing task, never assess, replace, or
@@ -916,6 +919,17 @@ export class StudentWrongQuestionAiAnalysisService {
           throw new WrongQuestionDialogueValidationError('replace_without_assessment.question_required', '换题需要一道完整新题，不能只返回讲解或评估旧题')
         }
         if (result.question) {
+          if (desktopSingleChoiceRule && result.question.questionType === 'single_choice') {
+            const options = result.question.options!
+            const keys = options.map(({ content }) => content
+              .replace(/^\$([^$]+)\$$|^\\\(([\s\S]+)\\\)$/g, '$1$2')
+              .replace(/\\(?:left|right)\b/g, '')
+              .replace(/\\infty\b/g, '∞').replace(/\\cup\b/g, '∪').replace(/−/g, '-')
+              .replace(/\s+/g, ' ').replace(/\s*([(),∪])\s*/g, '$1').trim())
+            if (new Set(keys).size !== options.length) {
+              throw new WrongQuestionDialogueValidationError('question.options.duplicate_content')
+            }
+          }
           let needsOpenQuestion = ['start_practice', 'replace_without_assessment'].includes(String(context.intent)) && (context.progress as any)?.correctStreak === 1
           if (context.intent === 'submit_answer' && result.assessment && current) {
             // Validate the proposed next task against this assessment, before

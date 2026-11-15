@@ -31,6 +31,7 @@ export const DIALOGUE_VALIDATION_HINTS = {
   'question.options.label.invalid_text': '每项选项 label 必须是非空文本且不超过8字。',
   'question.options.content.invalid_text': '每项选项 content 必须是非空文本且不超过2000字。',
   'question.options.duplicate_label': '选项 label 不能重复。',
+  'question.options.duplicate_content': '单选题选项内容重复或等价。保留题干与条件，重新核对全部选项，只保留一个真正正确的选项，其余设计为不同且错误的干扰项，并更新 answer 与 rubric。',
   'question.answer.invalid_labels': 'answer 仅填写已有选项标签，多选用英文逗号分隔，不得重复标签，单选仅一个标签。',
   'finish.assessment_required': 'finish 必须有当前题正确作答评估，不能仅凭确认理解结束。',
   'start_practice.question_required': '开始练习需要一道完整新题，decision=ask、question 非空、assessment=null，不能只返回讲解。',

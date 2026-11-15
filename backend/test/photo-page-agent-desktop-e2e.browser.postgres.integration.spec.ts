@@ -270,6 +270,11 @@ function crossPageScenarios() {
   const q=(id,n,missing: string[] = [],visual=false)=>({questionKey:'q'+n,questionNo:String(n),card:{title:text(id).stem,type:'short_answer',subject:'数学',options:[],userAnswer:''},assessment:{verdict:'pending',analysis:'',correctAnswer:''},answerStatus:'blank',complete:!missing.length,missing,hasVisualMaterial:visual})
   const orig=id=>Object.values(text(id).student_answer).map((v,i)=>'（'+(i+1)+'）'+v).join('\n')
   const gap='缺少长方形配图，图上标注了长和宽'
+  const originalQ8 = '关于 x 的不等式 ax-b>0 的解集为 (1,+∞)，求 (ax+b)/(x-2)>0 的解集。'
+  const variantQ8 = '已知关于 $x$ 的不等式 $ax-b>0$ 的解集为 $(2,+∞)$，求 $\\dfrac{ax+b}{x-1}>0$ 的解集。'
+  const correctQ8 = '$(-\\infty,-2)\\cup(1,+\\infty)$'
+  const optionsQ8 = [correctQ8, '$(-2,1)$', correctQ8, '$(-\\infty,-1)\\cup(2,+\\infty)$']
+  let q8Repairs = 0
   let order: string[] = [], seen: string[] = [], callId = 0, coachInputs: string[] = []
   const sse=(fn,payload,photoSse)=>photoSse([{model:'deepseek-flash-reported',choices:[{index:0,delta:{tool_calls:[{index:0,id:'cross-page-'+(++callId),type:'function',function:{name:fn,arguments:JSON.stringify(payload)}}]},finish_reason:'tool_calls'}]}])
   const fetcher=(body:any,photoSse:any)=>{
@@ -280,6 +285,17 @@ function crossPageScenarios() {
     const request = !body.stream && typeof data === 'string' && data.startsWith('{') ? JSON.parse(data) : undefined
     const turn = { target:'参数恒成立', hintProvided:false, reply:'请作答。', reason:'检验区间', assessment:null }
     const respond = value => Response.json({ choices:[{ message:{ content:JSON.stringify(value) }, finish_reason:'stop' }] })
+    if (!body.stream && input.includes(originalQ8) && typeof data === 'string' && (request?.intent === 'start_practice' || data.includes('question.options.duplicate_content'))) {
+      const repairing = data.includes('question.options.duplicate_content')
+      if (repairing) q8Repairs++
+      return respond({ ...turn, decision:'ask', question:{ prompt:variantQ8, answer:'A', rubric:'分式符号由 -2 和 1 分隔',
+        responseMode:'choice', questionType:'single_choice', multiple:false, requireReason:false,
+        options:optionsQ8.map((content,index)=>({label:'ABCD'[index],content:repairing&&index===2?'$(-\\infty,-2)\\cup(2,+\\infty)$':content})) } })
+    }
+    if (request?.currentQuestion?.stem === variantQ8 && request?.studentAnswer) {
+      return respond({ ...turn, decision:'explain', question:null, verifiedAnswers:['A'], explanation:'由 b=2a、a>0 得到 (x+2)/(x-1)>0。',
+        assessment:{ verdict:'correct', quote:'A', feedback:'选对了。' } })
+    }
     if (request?.intent === 'start_practice' && request.previousQuestions?.length === 0 && input.includes('2/x+m/y')) {
       assert.equal(request.requiredQuestionFormat,'fill_blank')
       return respond({ ...turn, decision:'ask', question:{ prompt:liveIntervalStem, answer:'[1,+∞)', rubric:'核对恒成立值域', responseMode:'open', questionType:'fill_blank', blanks:[{id:'answer'}], requireReason:false } })
@@ -306,9 +322,9 @@ function crossPageScenarios() {
    else if(key==='B-03'){
     const answer=make('1','answer',rect('B-03','B-Q1-answer'),orig('B-Q1'))
     payload={questions:[],supplements:[{...answer,questionNo:'99',answer:'不得写入'},answer]}
-   }else if(key==='live-interval'){
-    const item=q('C-Q3',5)
-    Object.assign(item.card,{title:'已知 m>0，xy>0，当 x+y=2 时，不等式 2/x+m/y≥4 恒成立，求 m 的取值范围。'})
+   }else if(key==='live-interval'||key==='live-q8'){
+    const item=q('C-Q3',key==='live-q8'?8:5)
+    Object.assign(item.card,{title:key==='live-q8'?originalQ8:'已知 m>0，xy>0，当 x+y=2 时，不等式 2/x+m/y≥4 恒成立，求 m 的取值范围。'})
     payload={questions:[item]}
    }else if(key==='C-01')payload={questions:[q('C-Q1',1,[],true),q('C-Q2',2,[],true),q('C-Q3',3)]}
    else if(key==='C-02'){
@@ -447,6 +463,55 @@ function crossPageScenarios() {
    await shot('1233-原变式-首答完成重进')
    t.diagnostic('issue #1233: first answer on original variant correct; same card, answer receipt and completion survive re-entry')
    assert.equal(await prisma.wrongQuestion.count({where:{userId:user.id}}),savedBefore)
+
+   order=['live-q8']
+   await page.goto(base+'/student/wrong-book',{waitUntil:'domcontentloaded'})
+   await click('.header-actions .capture-action.upload')
+   await go('.capture-intent button:first-child[aria-pressed=true]')
+   await (await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')).uploadFile(process.env.PHOTO_Q8_SOURCE_IMAGE || imageFile)
+   await go('.start-learning:not(:disabled)')
+   assert.match(await page.$eval('.desktop-record .title', n=>n.textContent), /ax-b>0/)
+   const q8Source = page.url()
+   await click('.start-learning:not(:disabled)')
+   await go('.photo-session-coach .learning-map')
+   const q8Path=new URL(page.url()).pathname
+   const q8Snapshot=()=>call('photo-study/sessions/'+q8Path.split('/').at(-1)+'/coaching')
+   Math.random=()=>0.1
+   try {
+    await click('.phase-steps button:last-child:not(:disabled)')
+    await go('.question-card .coach-options input')
+   } finally {
+    Math.random=originalRandom
+   }
+   const q8Open=await q8Snapshot()
+   const q8Round=q8Open.dialoguePractice.rounds[0]
+   assert.equal(q8Round.prompt,variantQ8)
+   assert.equal(new Set(q8Round.options.map(o=>o.content)).size,4,'原卷第 8 题同一个正确区间不得出现在 A 和 C')
+   assert.equal(q8Repairs,1,'duplicate draft is repaired before reaching the learner')
+   assert.deepEqual(q8Round.responses,[])
+   const q8Shot=async name=>{if(output) await (await go('.photo-session-coach .learning-panel')).screenshot({path:path.join(output,name+'.png')})}
+   await q8Shot('1172-Q8-01-单选修正')
+   await click('.question-card .coach-options input[value="A"]')
+   await click('.question-card button.primary:not(:disabled)')
+   const q8Graded=await until(async()=>{const result=await q8Snapshot();return result.dialoguePractice.rounds[0].responses.length&&result})
+   assert.deepEqual(q8Graded.dialoguePractice.rounds.map(r=>[r.id,r.responses.map(x=>x.verdict)]),[[q8Round.id,['correct']]])
+   assert.equal(q8Graded.canComplete,true)
+   await go('.learning-controls .stage-next:not(:disabled)')
+   await q8Shot('1172-Q8-02-首答正确')
+   await click('.learning-controls .stage-next')
+   await page.waitForFunction(()=>location.pathname==='/student/wrong-book')
+   const q8Done=await q8Snapshot()
+   assert.ok(q8Done.completion?.completedAt)
+   await page.goto(q8Source,{waitUntil:'domcontentloaded'})
+   await page.waitForFunction(()=>document.querySelector('.start-learning')?.textContent?.trim()==='继续学习')
+   await click('.start-learning:not(:disabled)')
+   await go('.coaching-completed')
+   assert.equal(new URL(page.url()).pathname,q8Path)
+   const q8Readback=await q8Snapshot()
+   assert.deepEqual(q8Readback.completion,q8Done.completion)
+   assert.deepEqual(q8Readback.dialoguePractice.rounds,q8Graded.dialoguePractice.rounds)
+   await q8Shot('1172-Q8-03-完成后重进')
+   t.diagnostic('issue #1172 PHOTO-03: identical A and C replayed, repaired once; first answer correct, completion and re-entry persisted')
   }
   return { fetcher, run }
 }
