@@ -23,10 +23,18 @@ concurrency:
 
 jobs:
   verify:
+    # Ordinary new comments do not affect acceptance or task relations.
+    # Keep edits/deletions: removing a record/checklist must still invalidate it.
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (!github.event.issue.pull_request &&
-      (github.event_name == 'issues' || github.event.comment.user.type != 'Bot'))
+      (github.event_name == 'issues' ||
+      (github.event.comment.user.type != 'Bot' &&
+      (github.event.action != 'created' ||
+      contains(github.event.comment.body, '<!-- xiangyang-acceptance:v1 -->') ||
+      contains(github.event.comment.body, '/accept') ||
+      contains(github.event.comment.body, '[ ]') ||
+      contains(github.event.comment.body, '[x]')))))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import vm from 'node:vm'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { assess, digest, marker, runGate } from '../issue-closure-gate.mjs'
@@ -69,3 +71,42 @@ test('concurrent record replacement invalidates the original verification', asyn
   const f = fixture(), h = harness(f); const verifyCI = async () => { h.childComments.push({ ...f.evidence, id: 20 }) }; await runGate({ ...options(h), verifyCI }); assert.equal(f.issue.state, 'open')
 })
 test('PR numbers are ignored', async () => { const f = fixture({ pull_request: {} }), h = harness(f); assert.ok((await runGate(options(h))).skipped); assert.equal(h.writes.length, 0) })
+
+// Evaluate the actual job guard (restricted boolean/contains subset), not a copy.
+// GitHub contains is case-insensitive; undefined optional context is empty.
+const workflow = readFileSync(new URL('../../.github/workflows/issue-closure-gate.yml', import.meta.url), 'utf8')
+const guard = workflow.match(/    if: >-\n([\s\S]*?)    runs-on:/)[1].trim()
+function admitted(eventName, event = {}) {
+  const issue = { pull_request: undefined, ...event.issue }
+  const comment = { body: '', ...event.comment, user: { type: 'User', ...event.comment?.user } }
+  return Boolean(vm.runInNewContext(guard, {
+    github: { event_name: eventName, event: { ...event, issue, comment } },
+    contains: (body, needle) => String(body ?? '').toLowerCase().includes(needle.toLowerCase()),
+  }))
+}
+test('job guard skips ordinary new comments before runner allocation', () => {
+  for (const body of ['', '收到，谢谢', '进度更新，关联 #123', '> 普通引用', 'https://example.com']) {
+    assert.equal(admitted('issue_comment', { action: 'created', comment: { body } }), false, body)
+  }
+})
+test('job guard preserves evidence, approval and all supported task checkbox forms', () => {
+  for (const body of [marker + '\n{', '/accept #8 abc 10', '- [ ] #8', '* [x] #8', '+ [X] #8', '- [ ] [任务](https://github.com/qshanx/xiangyang/issues/8)']) {
+    assert.equal(admitted('issue_comment', { action: 'created', comment: { body } }), true, body)
+  }
+})
+test('job guard preserves removals, lifecycle events and read-only dispatch', () => {
+  for (const action of ['edited', 'deleted']) {
+    assert.equal(admitted('issue_comment', { action, comment: { body: '已移除所有标记' } }), true)
+  }
+  for (const action of ['closed', 'reopened', 'edited']) assert.equal(admitted('issues', { action }), true)
+  assert.equal(admitted('workflow_dispatch'), true)
+})
+test('job guard still excludes PR comments and bots without changing subscriptions', () => {
+  for (const action of ['created', 'edited', 'deleted']) {
+    assert.equal(admitted('issue_comment', { action, issue: { pull_request: {} }, comment: { body: marker } }), false)
+    assert.equal(admitted('issue_comment', { action, comment: { body: marker, user: { type: 'Bot' } } }), false)
+  }
+  assert.match(workflow, /types: \[closed, reopened, edited\]/)
+  assert.match(workflow, /types: \[created, edited, deleted\]/)
+  assert.match(workflow, /cancel-in-progress: false/)
+})
