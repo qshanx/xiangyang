@@ -51,6 +51,27 @@ export function validateLocatedQuestions(value: unknown, page: { id: string; wid
   })
 }
 
+/** In one aligned column, unlettered figures belong to the question above them. */
+export function mobileQuestionBands(questions: Region[][], page: { width: number; height: number }): Region[][] {
+  if (questions.length < 2) return questions
+  const stems = questions.map((regions, index) => ({ index, region: regions[regions.length - 1] }))
+    .sort((a, b) => a.region.rect.y - b.region.rect.y)
+  const left = stems[0].region.rect.x
+  if (stems.some(({ region: { rect } }, i) => Math.abs(rect.x - left) > page.width * 0.1
+    || (i > 0 && stems[i - 1].region.rect.y + stems[i - 1].region.rect.height > rect.y))) return questions
+  const result = [...questions]
+  const edgeTolerance = Math.max(1, Math.round(page.height * 0.012))
+  for (const [i, { index, region }] of stems.entries()) {
+    const y = region.rect.y
+    const bottom = stems[i + 1]?.region.rect.y ?? page.height
+    // A detection box can extend slightly into adjacent whitespace. Preserve
+    // truly separate/shared materials, without duplicating diagrams within a band.
+    if (questions[index].slice(0, -1).some(({ rect }) => rect.y < y - edgeTolerance || rect.y + rect.height > bottom + edgeTolerance)) return questions
+    result[index] = [{ ...region, rect: { x: 0, y, width: page.width, height: bottom - y } }]
+  }
+  return result
+}
+
 export async function cropRegions(regions: Region[], pages: Array<{ id: string; width: number; height: number; data: Buffer }>): Promise<{ mimeType: 'image/jpeg'; data: Buffer }> {
   const checked = validateRegions(regions, pages)
   const width = Math.max(...checked.map(region => region.rect.width))

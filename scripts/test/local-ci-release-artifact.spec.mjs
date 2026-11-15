@@ -30,7 +30,7 @@ function fixture(target = 'domestic') {
   put(root, 'frontend/dist/assets/app.js', 'window.fixture = true')
   put(root, 'frontend/dist/assets/old.js', 'old asset')
   const expected = { repository: 'qshanx/xiangyang', sha: 'a'.repeat(40), tree: 'b'.repeat(40), target, registry, now }
-  const pack = () => packBundle({ root, ...expected, keyId: 'fixture', runner: 'fixture-runner', privateKey: key, statuses: ciStatuses(expected) })
+  const pack = (options = {}) => packBundle({ root, ...expected, ...options, keyId: 'fixture', runner: 'fixture-runner', privateKey: key, statuses: ciStatuses(expected) })
   const mutate = (callback, resign = false) => {
     const bundle = JSON.parse(gunzipSync(pack()))
     callback(bundle)
@@ -56,6 +56,106 @@ test('both release targets round-trip dist only, with portable file permissions'
       assert.throws(() => extractBundle(bytes, out, f.expected), /空的发布目录/)
     } finally { f.clean() }
   }
+})
+
+test('only a signed domestic artifact can carry the no-data-write mode', () => {
+  const f = fixture()
+  const frontend = fixture('domestic-frontend')
+  try {
+    assert.equal(decodeBundle(f.pack({ appOnly: true }), f.expected).manifest.appOnly, true)
+    assert.equal(decodeBundle(f.pack(), f.expected).manifest.appOnly, undefined)
+    assert.throws(() => decodeBundle(f.mutate(bundle => { bundle.manifest.appOnly = true }), f.expected), /签名无效/)
+    assert.throws(() => frontend.pack({ appOnly: true }), /不支持的发布目标或模式/)
+  } finally { f.clean(); frontend.clean() }
+})
+
+test('signed app-only release runs only health and app operations, fails closed on drift, and rolls back app files', () => {
+  const f = fixture()
+  const { root } = f
+  try {
+    const git = (...args) => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd: root, encoding: 'utf8', stdio: 'pipe' }).trim()
+    const scriptFile = 'deploy/scripts/deploy-domestic.sh'
+    const source = readFileSync(join(project, scriptFile), 'utf8')
+    put(root, scriptFile, source.replace('if [[ "$PROJECT_DIR" != /data/xiangyang-source ]]; then', 'if [[ "$PROJECT_DIR" != "$FIXTURE_ROOT" ]]; then'))
+    for (const file of ['scripts/release-artifact.mjs', 'scripts/local-ci-attestation.mjs']) put(root, file, readFileSync(join(project, file)))
+    put(root, '.github/local-ci-trusted-signers.json', JSON.stringify(registry))
+    put(root, '.gitignore', '**/dist/\nbundle.gz\nreleases/\nbackups/\nlive/\nbin/\ncommands\n')
+    put(root, 'frontend/package.json', '{"name":"fixture-frontend"}')
+    put(root, 'deploy/targets/domestic-production.env', `DEPLOY_PATH="$FIXTURE_ROOT/live"
+RELEASE_PATH="$FIXTURE_ROOT/releases"
+BACKUP_PATH="$FIXTURE_ROOT/backups"
+PUBLIC_FRONTEND_DIR="$FIXTURE_ROOT/live/public"
+BACKEND_PM2_NAME=fixture-backend
+HEALTH_HOST=fixture.invalid
+HEALTH_URL=http://127.0.0.1/api/health
+`)
+    put(root, 'deploy/scripts/release-retention.sh', 'release_retention_assert_free_space() { :; }; release_retention_prepare_storage() { echo legacy-retention >> "$TEST_COMMANDS"; return 9; }\n')
+    for (const [file, body] of Object.entries({
+      'package.json': '{"name":"fixture"}', 'package-lock.json': '{}', 'prisma/schema.prisma': 'schema', 'prisma/migrations/fixture/migration.sql': '-- fixture',
+    })) for (const prefix of ['backend', 'live/backend']) put(root, `${prefix}/${file}`, body)
+    for (const [file, body] of Object.entries({
+      'backend/.env': 'fixture-only', 'backend/node_modules/@prisma/client/index.js': 'existing-client', 'backend/dist/main.js': 'old-backend',
+      'frontend/dist/index.html': 'old-frontend', 'public/dist/index.html': 'old-public', 'public/dist/assets/retained.js': 'old-asset',
+    })) put(root, `live/${file}`, body)
+    git('init', '-q'); git('add', '.'); git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'fixture')
+    f.expected.sha = git('rev-parse', 'HEAD'); f.expected.tree = git('rev-parse', 'HEAD^{tree}')
+    const bundle = join(root, 'bundle.gz')
+    writeFileSync(bundle, f.pack({ appOnly: true }))
+    const bin = join(root, 'bin'), commands = join(root, 'commands')
+    const mocks = {
+      node: `case "$1" in */scripts/release-artifact.mjs) exec ${JSON.stringify(process.execPath)} "$@";; esac
+echo "unexpected-node $*" >> "$TEST_COMMANDS"; exit 9`,
+      date: 'echo "$TEST_STAMP"',
+      npm: 'echo "unexpected-npm $*" >> "$TEST_COMMANDS"; exit 9',
+      npx: 'echo "unexpected-npx $*" >> "$TEST_COMMANDS"; exit 9',
+      docker: 'echo "unexpected-docker $*" >> "$TEST_COMMANDS"; exit 9',
+      pg_isready: 'echo pg_isready >> "$TEST_COMMANDS"; exit "$TEST_DB_EXIT"',
+      pm2: 'echo "pm2 $*" >> "$TEST_COMMANDS"',
+      curl: `case "${'${*: -1}'}" in
+  https://fixture.invalid/) printf '%s\n' '<script src="/assets/app.js"></script>';;
+  https://fixture.invalid/assets/app.js) exit "$TEST_ASSET_EXIT";;
+  http://127.0.0.1/api/health) :;;
+  *) echo "unexpected-curl $*" >> "$TEST_COMMANDS"; exit 9;;
+esac`,
+    }
+    for (const [name, body] of Object.entries(mocks)) {
+      const file = `bin/${name}`
+      put(root, file, `#!/bin/bash\n${body}\n`)
+      chmodSync(join(root, file), 0o755)
+    }
+    const run = (stamp, db = 0, asset = 0) => {
+      writeFileSync(commands, '')
+      return spawnSync('bash', [join(root, scriptFile), f.expected.sha], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}`,
+        FIXTURE_ROOT: root, XIANGYANG_RELEASE_ARTIFACT_FILE: bundle, VITE_AI_LEARNING_ROUND_SURFACE: 'false',
+        TEST_STAMP: stamp, TEST_DB_EXIT: String(db), TEST_ASSET_EXIT: String(asset), TEST_COMMANDS: commands,
+      } })
+    }
+    const read = file => readFileSync(join(root, file), 'utf8')
+    put(root, 'live/backend/prisma/schema.prisma', 'runtime drift')
+    const drift = run('drift')
+    assert.notEqual(drift.status, 0)
+    assert.match(drift.stderr, /拒绝回退到常规发布/)
+    assert.equal(read('commands'), '')
+    put(root, 'live/backend/prisma/schema.prisma', 'schema')
+    const offline = run('offline', 1)
+    assert.notEqual(offline.status, 0)
+    assert.match(offline.stderr, /未开始切换应用/)
+    assert.equal(read('commands'), 'pg_isready\n')
+    const unhealthy = run('rollback', 0, 1)
+    assert.notEqual(unhealthy.status, 0, unhealthy.stdout)
+    assert.match(unhealthy.stderr, /入口脚本不可访问/)
+    assert.equal(read('commands'), 'pg_isready\npm2 restart fixture-backend\npm2 restart fixture-backend\n')
+    for (const [file, body] of Object.entries({ 'backend/dist/main.js': 'old-backend', 'frontend/dist/index.html': 'old-frontend', 'public/dist/index.html': 'old-public' })) assert.equal(read('live/' + file), body)
+    const success = run('success')
+    assert.equal(success.status, 0, success.stdout + success.stderr)
+    assert.match(success.stdout, /仅替换应用成功/)
+    assert.equal(read('commands'), 'pg_isready\npm2 restart fixture-backend\n')
+    assert.equal(read('live/backend/dist/main.js'), 'console.log("fixture")')
+    assert.match(read('live/public/dist/index.html'), /assets\/app.js/)
+    assert.equal(read('live/public/dist/assets/retained.js'), 'old-asset')
+    assert.equal(read('live/backend/node_modules/@prisma/client/index.js'), 'existing-client')
+    assert.equal(read('live/backend/.env'), 'fixture-only')
+  } finally { f.clean() }
 })
 
 test('current-sized static media above 64 MiB can be packed and verified within bounded limits', () => {
@@ -268,7 +368,7 @@ test('repeating a full artifact release replaces only generated dist in the owne
     const bundle = join(f.root, 'bundle.gz')
     writeFileSync(bundle, f.pack())
     const script = readFileSync(join(project, 'deploy/scripts/deploy-domestic.sh'), 'utf8')
-    const preparation = script.slice(script.indexOf('mkdir -p "$release_dir"'), script.indexOf('bash "$PROJECT_DIR/deploy/scripts/ensure-pdf-runtime.sh"'))
+    const preparation = script.slice(script.indexOf('mkdir -p "$release_dir"'), script.indexOf('phase_mark "归档及产物校验"'))
     assert.ok(preparation.length > 100)
     const relative = `releases/${f.expected.sha}`
     put(f.root, 'live/backend/dist/main.js', 'running version')

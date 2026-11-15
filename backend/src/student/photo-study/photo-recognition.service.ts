@@ -6,7 +6,7 @@ import { StudentWrongQuestionAiAnalysisService, type PhotoStudySourceRecognition
 import { WrongQuestionAnalysisUnavailableError, wrongQuestionRequestError } from '../wrong-question-ai-errors'
 import { PhotoStudyService } from './photo-study.service'
 import { candidatePageIds, wholePageSource } from './photo-candidate-source'
-import { cropRegions, validateLocatedQuestions, validateRegions } from './photo-regions'
+import { cropRegions, mobileQuestionBands, validateLocatedQuestions, validateRegions } from './photo-regions'
 import type { BatchView, CandidateView, EditableCard, Region } from './photo-study.types'
 import { PhotoReferenceService, type PhotoReferenceBudget } from './photo-reference.service'
 import { PHOTO_CHOICE_OPTIONS_ERROR, validPhotoChoiceOptions } from './photo-choice-options'
@@ -49,7 +49,7 @@ export class PhotoRecognitionService {
     @Optional() private readonly references?: PhotoReferenceService,
   ) {}
 
-  async locate(userId: number, pageId: string, expectedBatchRevision: number): Promise<BatchView> {
+  async locate(userId: number, pageId: string, expectedBatchRevision: number, mobileSolve = false): Promise<BatchView> {
     validId(pageId); validRevision(expectedBatchRevision)
     const page = await this.prisma.photoStudyPage.findFirst({ where: { id: pageId, batch: { userId } }, include: { batch: { include: { candidates: { where: { status: { not: 'superseded' } } } } } } })
     if (!page) throw new NotFoundException('图片不存在')
@@ -57,12 +57,13 @@ export class PhotoRecognitionService {
     return this.withModelBudget(userId, page.batchId, page.batch.contractVersion, async (signal, budget) => {
       const image = { mimeType: page.mimeType, data: Buffer.from(page.data) }
       const sourceFirst = page.batch.contractVersion >= 2 && !!this.references
-      const result: Awaited<ReturnType<StudentWrongQuestionAiAnalysisService['locateUploadedQuestionImage']>> = await timePhotoPhase('locate_model', () => sourceFirst ? this.ai.locatePhotoStudyQuestionSource(image, signal) : this.ai.locateUploadedQuestionImage(image, signal, page.batch.contractVersion >= 2))
+      const useQuestionImage = mobileSolve && sourceFirst && page.batch.mode === 'solve'
+      const result: Awaited<ReturnType<StudentWrongQuestionAiAnalysisService['locateUploadedQuestionImage']>> = await timePhotoPhase('locate_model', () => sourceFirst ? (useQuestionImage ? this.ai.locatePhotoStudyQuestionSource(image, signal, true) : this.ai.locatePhotoStudyQuestionSource(image, signal)) : this.ai.locateUploadedQuestionImage(image, signal, page.batch.contractVersion >= 2))
       const detected = result.map(item => ({ ...item, recognizedCard: item.source?.displayCard || item.recognizedCard }))
       const source = result.length === 1 ? result[0].source : undefined
       const questions = validateLocatedQuestions(detected, page)
       if (!questions.length) throw new BadRequestException('未定位到题目，请手动框选')
-      const locatedRegions = questions
+      const locatedRegions = useQuestionImage ? mobileQuestionBands(questions, page) : questions
       const recognized = detected.length === 1 && detected[0].recognizedCard ? normalizeAnswerStatus(detected[0].recognizedCard) : undefined
       if (recognized?.type === 'multiple_choice' && /^[A-Z]{2,}$/i.test(recognized.correctAnswer?.trim() || '') && recognized.options.every(option => /^[A-Z]$/i.test(option.label))) {
         recognized.correctAnswer = recognized.correctAnswer.trim().toUpperCase().split('').join(',')
@@ -81,7 +82,7 @@ export class PhotoRecognitionService {
         if (changed.count !== 1) throw new ConflictException('内容已更新，请重新加载')
         for (const regions of checked) {
           const candidate = await tx.photoStudyCandidate.create({ data: { batchId: current.batchId, regions: regions as unknown as Prisma.InputJsonValue, ...recognizedData } })
-          if (sourceReady && source) await this.references!.createPending(tx, { userId, batchId: current.batchId, candidateId: candidate.id, source: { ...source, displayCard: recognized! }, regions }, budget)
+          if (sourceReady && source) await this.references!.createPending(tx, { userId, batchId: current.batchId, candidateId: candidate.id, source: { ...source, displayCard: recognized! }, regions, useQuestionImage }, budget)
         }
       })
       if (sourceReady) this.references!.wake()
@@ -95,7 +96,7 @@ export class PhotoRecognitionService {
     if (batch.candidates.some(candidate => usesPage(candidate, pageId))) throw new ConflictException('本页已有题目，请保留现有题目并手动框选新题')
   }
 
-  async recognize(userId: number, candidateId: string, expectedRevision: number): Promise<CandidateView> {
+  async recognize(userId: number, candidateId: string, expectedRevision: number, mobileSolve = false): Promise<CandidateView> {
     validId(candidateId); validRevision(expectedRevision)
     const claimed = await this.prisma.$transaction(async tx => {
       const candidate = await tx.photoStudyCandidate.findFirst({ where: { id: candidateId, batch: { userId } }, include: { session: true, batch: { include: { pages: true } } } })
@@ -112,8 +113,9 @@ export class PhotoRecognitionService {
       await this.references?.cancel(tx, [candidateId])
       const storedCard = candidate.card && typeof candidate.card === 'object' && !Array.isArray(candidate.card) ? candidate.card as Record<string, unknown> : null
       // Source-first cards remain the saved student draft even when only the answer or subject changed.
-      const editedCard = storedCard && (!Object.prototype.hasOwnProperty.call(storedCard, 'correctAnswer') || reference) ? storedCard as EditableCard : null
-      return { batchId: candidate.batchId, contractVersion: candidate.batch.contractVersion, batchRevision: candidate.batch.revision + 1, candidateRevision: candidate.revision + 1, editedCard,
+      const useQuestionImage = mobileSolve && candidate.batch.mode === 'solve'
+      const editedCard = storedCard && (!Object.prototype.hasOwnProperty.call(storedCard, 'correctAnswer') || (useQuestionImage ? reference?.status === 'cancelled' : reference)) ? storedCard as EditableCard : null
+      return { batchId: candidate.batchId, contractVersion: candidate.batch.contractVersion, useQuestionImage, batchRevision: candidate.batch.revision + 1, candidateRevision: candidate.revision + 1, editedCard,
         regions, pages: candidate.batch.pages.map(page => ({ id: page.id, width: page.width, height: page.height, data: Buffer.from(page.data) })) }
     })
     let card: UploadedWrongQuestionCard
@@ -129,7 +131,7 @@ export class PhotoRecognitionService {
       const image = await timePhotoPhase('image_crop', () => cropRegions(claimed.regions, claimed.pages))
       if (claimed.contractVersion >= 2 && this.references && !claimed.editedCard) {
         return await this.withModelBudget(userId, claimed.batchId, claimed.contractVersion, async (signal, budget) => {
-          const source = await timePhotoPhase('recognition_model', () => this.ai.recognizePhotoStudyQuestionSource(image, signal))
+          const source = await timePhotoPhase('recognition_model', () => claimed.useQuestionImage ? this.ai.recognizePhotoStudyQuestionSource(image, signal, true) : this.ai.recognizePhotoStudyQuestionSource(image, signal))
           const displayCard = normalizeAnswerStatus(source.displayCard)
           if (displayCard.type === 'multiple_choice' && /^[A-Z]{2,}$/i.test(displayCard.correctAnswer?.trim() || '') && displayCard.options.every(option => /^[A-Z]$/i.test(option.label))) {
             displayCard.correctAnswer = displayCard.correctAnswer.trim().toUpperCase().split('').join(',')
@@ -154,7 +156,7 @@ export class PhotoRecognitionService {
         card = { ...card, ...edited, type: type as UploadedWrongQuestionCard['type'] }
         if (needsReview) {
           const reviewed = claimed.contractVersion >= 2 && this.ai.reviewPhotoStudyQuestion
-            ? await this.withModelBudget(userId, claimed.batchId, claimed.contractVersion, signal => this.ai.reviewPhotoStudyQuestion(card as UploadedWrongQuestionCard, signal))
+            ? await this.withModelBudget(userId, claimed.batchId, claimed.contractVersion, signal => claimed.useQuestionImage ? this.ai.reviewPhotoStudyQuestion(card as UploadedWrongQuestionCard, signal, image) : this.ai.reviewPhotoStudyQuestion(card as UploadedWrongQuestionCard, signal))
             : await this.ai.reviewUploadedQuestion(card as UploadedWrongQuestionCard, true)
           card = { ...card, ...reviewed, recognitionEvidence: { complete: true, missing: [], answerStatus: card.recognitionEvidence?.answerStatus ?? 'unreadable', source: 'user' } }
           reviewedAfterEdit = true
@@ -164,7 +166,7 @@ export class PhotoRecognitionService {
       if (!reviewedAfterEdit && needsReferenceReview(card, claimed.contractVersion >= 2)) {
         try {
           const reviewed = claimed.contractVersion >= 2 && this.ai.reviewPhotoStudyQuestion
-            ? await this.withModelBudget(userId, claimed.batchId, claimed.contractVersion, signal => this.ai.reviewPhotoStudyQuestion(card as UploadedWrongQuestionCard, signal))
+            ? await this.withModelBudget(userId, claimed.batchId, claimed.contractVersion, signal => claimed.useQuestionImage ? this.ai.reviewPhotoStudyQuestion(card as UploadedWrongQuestionCard, signal, image) : this.ai.reviewPhotoStudyQuestion(card as UploadedWrongQuestionCard, signal))
             : await this.ai.reviewUploadedQuestion(card as UploadedWrongQuestionCard, true)
           card = { ...card, ...reviewed }
         } catch (error) {
@@ -247,7 +249,7 @@ export class PhotoRecognitionService {
     } catch { /* A competing edit owns the newer state. */ }
   }
 
-  private async finishRecognition(userId: number, candidateId: string, claimed: { batchId: string; contractVersion: number; batchRevision: number; candidateRevision: number }, data: { status: 'source_ready' | 'ready' | 'failed' | 'needs_review'; rawCard?: Prisma.InputJsonValue; recognitionEvidence?: Prisma.InputJsonValue; card?: Prisma.InputJsonValue; error: string | null }, pending?: { source: PhotoStudySourceRecognition; budget?: PhotoReferenceBudget }): Promise<CandidateView> {
+  private async finishRecognition(userId: number, candidateId: string, claimed: { batchId: string; contractVersion: number; useQuestionImage?: boolean; batchRevision: number; candidateRevision: number }, data: { status: 'source_ready' | 'ready' | 'failed' | 'needs_review'; rawCard?: Prisma.InputJsonValue; recognitionEvidence?: Prisma.InputJsonValue; card?: Prisma.InputJsonValue; error: string | null }, pending?: { source: PhotoStudySourceRecognition; budget?: PhotoReferenceBudget }): Promise<CandidateView> {
     await this.prisma.$transaction(async tx => {
       if (pending?.budget && Date.now() >= pending.budget.deadlineAt) throw new ConflictException('单次识别超过45秒，原图已保留，请重试')
       if (pending?.source.agentBinding) await this.ai.assertPhotoSourceCurrent(pending.source, tx)
@@ -258,7 +260,7 @@ export class PhotoRecognitionService {
       if (batchChanged.count !== 1) throw new ConflictException('内容已更新，请重新加载')
       if (pending && data.status === 'source_ready') {
         const candidate = await tx.photoStudyCandidate.findUniqueOrThrow({ where: { id: candidateId } })
-        await this.references!.createPending(tx, { userId, batchId: claimed.batchId, candidateId, source: pending.source, regions: candidate.regions as Region[] }, pending.budget)
+        await this.references!.createPending(tx, { userId, batchId: claimed.batchId, candidateId, source: pending.source, regions: candidate.regions as Region[], useQuestionImage: claimed.useQuestionImage }, pending.budget)
       } else if (data.status === 'ready') await this.references?.retireCancelled(tx, userId, candidateId)
       if (pending?.budget && Date.now() >= pending.budget.deadlineAt) throw new ConflictException('单次识别超过45秒，原图已保留，请重试')
     })

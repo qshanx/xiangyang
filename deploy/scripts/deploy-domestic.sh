@@ -21,11 +21,6 @@ if [[ "$PROJECT_DIR" != /data/xiangyang-source ]]; then
   exit 1
 fi
 
-# The two fixed Grade 7 teacher-review packages are release prerequisites.
-# Validate a completed restricted receipt or the exact staged files before any
-# archive, dependency install, backup, migration, or application mutation.
-node "$PROJECT_DIR/deploy/scripts/verify-grade7-math-review-ingress.cjs"
-
 timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
 release_dir="$RELEASE_PATH/$DEPLOY_SHA"
 backup_dir="$BACKUP_PATH/${timestamp}-pre-$DEPLOY_SHA"
@@ -33,6 +28,7 @@ backend_dir="$DEPLOY_PATH/backend"
 frontend_dir="$DEPLOY_PATH/frontend"
 public_frontend_dir="${PUBLIC_FRONTEND_DIR:-$frontend_dir}"
 switched=0
+legacy_release_armed=0
 backend_env_mutated=0
 coach_gateway_mutated=0
 coach_gateway_previous_release=''
@@ -80,6 +76,102 @@ stage_frontend_dist() {
   fi
   cp -a "$release_dir/frontend/dist/." "$next/"
 }
+
+verify_running_app() {
+  health_started=$SECONDS
+  health_ok=0
+  for attempt in {1..15}; do
+    if curl --fail --silent --show-error \
+      --header "Host: $HEALTH_HOST" \
+      "$HEALTH_URL" >/dev/null; then
+      health_ok=1
+      break
+    fi
+    sleep 2
+  done
+  if [[ "$health_ok" -ne 1 ]]; then
+    echo "健康检查未在 30 秒内通过" >&2
+    false
+  fi
+
+  printf '发布耗时 服务器/正式服务健康检查: %ss\n' "$((SECONDS - health_started))"
+  # Health only proves that the API process is alive. Verify the public SPA and
+  # its versioned entry asset as well, otherwise a partially switched frontend
+  # would make the browser receive index.html for /assets/*.js.
+  static_base_url="${FRONTEND_ACCEPTANCE_BASE_URL:-https://$HEALTH_HOST}"
+  if [[ ! "$static_base_url" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]]; then
+    echo "前端静态资源验收地址必须是不带路径的 HTTPS 基础地址" >&2
+    false
+  fi
+  asset_path="$(sed -n 's#.*src="\(/assets/[^"]*\.js\)".*#\1#p' "$release_dir/frontend/dist/index.html" | head -n 1)"
+  if [[ -z "$asset_path" ]]; then
+    echo "前端构建产物缺少入口脚本" >&2
+    false
+  fi
+  if ! curl --fail --silent --show-error --retry 3 "$static_base_url/" | grep -F "$asset_path" >/dev/null; then
+    echo "前端静态资源验收失败：首页未引用当前入口脚本" >&2
+    false
+  fi
+  if ! curl --fail --silent --show-error --retry 3 "$static_base_url$asset_path" >/dev/null; then
+    echo "前端静态资源验收失败：入口脚本不可访问" >&2
+    false
+  fi
+}
+
+# The artifact branch exits before any maintenance/configuration path is armed.
+release_application_only() (
+  # EXIT runs after the function scope unwinds; the subshell owns this flag.
+  changed=0
+  trap - ERR
+  restore_application_swap() {
+    local rc=$?
+    trap - EXIT
+    if (( rc != 0 && changed == 1 )); then
+      restore_path "$backup_dir/backend-dist" "$backend_dir/dist" || echo '后端应用回滚需人工处理。' >&2
+      restore_path "$backup_dir/frontend-dist" "$frontend_dir/dist" || echo '前端应用回滚需人工处理。' >&2
+      if [[ "$public_frontend_dir" != "$frontend_dir" ]]; then
+        restore_path "$backup_dir/public-frontend-dist" "$public_frontend_dir/dist" || echo '公开前端应用回滚需人工处理。' >&2
+      fi
+      pm2 restart "$BACKEND_PM2_NAME" || echo '回滚后重启需人工处理。' >&2
+    fi
+    exit "$rc"
+  }
+  trap restore_application_swap EXIT
+  if [[ -e "$rag_maintenance_marker" || ! -f "$backend_dir/.env" ||
+        ! -d "$backend_dir/node_modules/@prisma/client" || ! -d "$backend_dir/dist" ||
+        ! -d "$frontend_dir/dist" || ! -d "$public_frontend_dir/dist" ||
+        -L "$backend_dir/dist" || -L "$frontend_dir/dist" || -L "$public_frontend_dir/dist" ]] ||
+      ! pg_isready --host=127.0.0.1 --port=5432 >/dev/null 2>&1; then
+    echo "仅替换应用要求现有运行环境和 PostgreSQL 已就绪；未开始切换应用。" >&2
+    return 1
+  fi
+  if [[ -e "$backup_dir/backend-dist" || -e "$backup_dir/frontend-dist" || -e "$backup_dir/public-frontend-dist" ]]; then
+    echo "本次应用备份路径已存在；未开始切换应用。" >&2
+    return 1
+  fi
+  echo "仅替换应用：跳过本次数据库迁移、种子和配套入库。"
+  echo "跳过切换前重复启动，直接替换产物后做正式健康检查。"
+  backup_path "$backend_dir/dist" "$backup_dir/backend-dist"
+  backup_path "$frontend_dir/dist" "$backup_dir/frontend-dist"
+  rm -rf "$backend_dir/dist.next"
+  cp -a "$release_dir/backend/dist" "$backend_dir/dist.next"
+  stage_frontend_dist "$frontend_dir/dist" "$frontend_dir/dist.next"
+  if [[ "$public_frontend_dir" != "$frontend_dir" ]]; then
+    backup_path "$public_frontend_dir/dist" "$backup_dir/public-frontend-dist"
+    stage_frontend_dist "$public_frontend_dir/dist" "$public_frontend_dir/dist.next"
+  fi
+
+  changed=1
+  rm -rf "$backend_dir/dist" "$frontend_dir/dist"
+  mv "$backend_dir/dist.next" "$backend_dir/dist"
+  mv "$frontend_dir/dist.next" "$frontend_dir/dist"
+  if [[ "$public_frontend_dir" != "$frontend_dir" ]]; then
+    rm -rf "$public_frontend_dir/dist"
+    mv "$public_frontend_dir/dist.next" "$public_frontend_dir/dist"
+  fi
+  pm2 restart "$BACKEND_PM2_NAME"
+  verify_running_app
+)
 
 rollback_grade7_math_triangle_candidate() {
   if (( grade7_math_triangle_candidate_compensation_armed != 1 )); then
@@ -145,6 +237,7 @@ rollback() {
   local exit_code=$?
   trap - ERR EXIT
   (( exit_code != 0 )) || return 0
+  (( ${legacy_release_armed:-1} == 1 )) || exit "$exit_code"
   rollback_grade7_math_recaps_candidate
   rollback_grade7_math_triangle_candidate
   if [[ -f "$rag_maintenance_marker" ]]; then
@@ -187,19 +280,56 @@ rollback() {
 }
 trap rollback ERR EXIT
 
-release_retention_prepare_storage "$RELEASE_PATH" "$BACKUP_PATH" "$DEPLOY_PATH"
+verify_legacy_ingress() {
+  node "$PROJECT_DIR/deploy/scripts/verify-grade7-math-review-ingress.cjs"
+}
+if [[ -z "${XIANGYANG_RELEASE_ARTIFACT_FILE:-}" ]]; then
+  verify_legacy_ingress
+  release_retention_prepare_storage "$RELEASE_PATH" "$BACKUP_PATH" "$DEPLOY_PATH"
+else
+  release_retention_assert_free_space "$DEPLOY_PATH"
+fi
 mkdir -p "$release_dir" "$backup_dir"
 chmod 700 "$backup_dir"
 git -C "$PROJECT_DIR" archive "$DEPLOY_SHA" | tar -x -C "$release_dir"
+artifact_mode=standard
+app_swap_only=0
 if [[ -n "${XIANGYANG_RELEASE_ARTIFACT_FILE:-}" ]]; then
   # Repeated releases keep the SHA directory required by OCR/Pi. Clear only
   # generated output in this owned source archive, never the running app.
   rm -rf "$release_dir/backend/dist" "$release_dir/frontend/dist"
-  VITE_AI_LEARNING_ROUND_SURFACE="${VITE_AI_LEARNING_ROUND_SURFACE:-false}" \
-    node "$PROJECT_DIR/scripts/release-artifact.mjs" extract "$XIANGYANG_RELEASE_ARTIFACT_FILE" "$DEPLOY_SHA" domestic "$release_dir"
+  artifact_mode="$(VITE_AI_LEARNING_ROUND_SURFACE="${VITE_AI_LEARNING_ROUND_SURFACE:-false}" \
+    node "$PROJECT_DIR/scripts/release-artifact.mjs" extract "$XIANGYANG_RELEASE_ARTIFACT_FILE" "$DEPLOY_SHA" domestic "$release_dir" --print-mode)"
+  case "$artifact_mode" in standard|app-only) ;; *) echo "未知构建包发布模式" >&2; exit 1;; esac
+  echo "使用已验签的本地构建产物：domestic ${DEPLOY_SHA}；服务器跳过编译"
 fi
-bash "$PROJECT_DIR/deploy/scripts/ensure-pdf-runtime.sh"
 phase_mark "归档及产物校验"
+if [[ -n "${XIANGYANG_RELEASE_ARTIFACT_FILE:-}" ]]; then
+  same_tree() { [[ -e "$1" && -e "$2" ]] && diff -qr "$1" "$2" >/dev/null; }
+  if same_tree "$release_dir/backend/package.json" "$backend_dir/package.json" &&
+     same_tree "$release_dir/backend/package-lock.json" "$backend_dir/package-lock.json" &&
+     same_tree "$release_dir/backend/prisma/schema.prisma" "$backend_dir/prisma/schema.prisma" &&
+     same_tree "$release_dir/backend/prisma/migrations" "$backend_dir/prisma/migrations"; then
+    app_swap_only=1
+  fi
+fi
+if [[ "$artifact_mode" == app-only && "$app_swap_only" -ne 1 ]]; then
+  echo "仅替换应用要求已部署的依赖锁和 Prisma 与候选一致；拒绝回退到常规发布。" >&2
+  exit 1
+fi
+if (( app_swap_only == 1 )); then
+  release_application_only
+  echo "✅ 国内业务服务仅替换应用成功: $DEPLOY_SHA"
+  echo "应用回滚文件与发布记录: $backup_dir"
+  exit 0
+fi
+# A standard artifact that requires the normal release must pass all legacy checks.
+if [[ -n "${XIANGYANG_RELEASE_ARTIFACT_FILE:-}" ]]; then
+  verify_legacy_ingress
+  release_retention_prepare_storage "$RELEASE_PATH" "$BACKUP_PATH" "$DEPLOY_PATH"
+fi
+legacy_release_armed=1
+bash "$PROJECT_DIR/deploy/scripts/ensure-pdf-runtime.sh"
 
 mkdir -p "$backend_dir" "$frontend_dir"
 mkdir -p "$public_frontend_dir"
@@ -219,20 +349,6 @@ fi
 # access secret. DashScope credentials stay in the Gateway-owned restricted
 # file, so neither PM2 nor the business release needs provider credentials.
 domestic_gateway_env=/data/xiangyang-ai-gateway/shared/.env
-app_swap_only=0
-if [[ -n "${XIANGYANG_RELEASE_ARTIFACT_FILE:-}" ]]; then
-  same_tree() {
-    [[ -e "$1" && -e "$2" ]] || return 1
-    diff -qr "$1" "$2" >/dev/null
-  }
-  if same_tree "$release_dir/backend/package-lock.json" "$backend_dir/package-lock.json"     && same_tree "$release_dir/backend/prisma/schema.prisma" "$backend_dir/prisma/schema.prisma"     && same_tree "$release_dir/backend/prisma/migrations" "$backend_dir/prisma/migrations"; then
-    app_swap_only=1
-  fi
-fi
-if (( app_swap_only == 1 )); then
-  echo "依赖锁和数据库迁移未变化，只替换应用产物。"
-  ln -sfn "$backend_dir/.env" "$release_dir/backend/.env"
-else
 domestic_gateway_env=/data/xiangyang-ai-gateway/shared/.env
 backup_path "$backend_dir/.env" "$backup_dir/backend.env"
 backup_path "$domestic_gateway_env" "$backup_dir/domestic-gateway.env"
@@ -255,7 +371,6 @@ ln -sfn "$backend_dir/.env" "$release_dir/backend/.env"
 # New OCR capability is proven before the backend reads its endpoint on restart.
 # The previous OCR stays live; rollback restores its URL and removes only our candidate.
 OCR_RELEASE_ENTRY=domestic node "$release_dir/deploy/scripts/deploy-ocr.cjs" start "$release_dir" "$backup_dir"
-fi
 phase_mark "网关和 OCR 准备"
 
 (
@@ -357,15 +472,11 @@ phase_mark "应用文件备份"
   # Database backups are managed on a separate schedule, not on each release.
   # Special one-off operations below still refuse to run without their required backup.
   phase_mark "数据库准备（定时备份独立管理）"
-  if (( app_swap_only == 1 )); then
-    echo "跳过本次数据库迁移、种子和配套入库。"
-  else
   node -r dotenv/config "$PROJECT_DIR/deploy/scripts/recover-vocabulary-version-migration.cjs"
   node "$PROJECT_DIR/deploy/scripts/apply-rag-cutover.cjs" \
     "$release_dir/backend" "$backup_dir/database.dump" \
     "$rag_maintenance_marker" "$BACKEND_PM2_NAME"
   npx prisma migrate deploy
-  fi
   cleanup_marker=/data/xiangyang-release-test-accounts-20260920.done
   if [[ ! -f "$cleanup_marker" ]]; then
     node -r dotenv/config scripts/cleanup-release-test-accounts.cjs \
@@ -846,18 +957,13 @@ if [[ -f "$markdown_corpus_marker" && ! -f "$markdown_corpus_course_marker" ]]; 
   echo "✅ Markdown 教材学生课程卡发布完成，验收报告: $markdown_corpus_course_report"
 fi
 
-if (( app_swap_only == 0 )); then
 (
   cd "$release_dir/backend"
   npm prune --omit=dev --no-audit --no-fund
 )
-fi
 
 phase_mark "数据库处理和配套服务"
 
-if (( app_swap_only == 1 )); then
-  echo "跳过切换前重复启动，直接替换产物后做正式健康检查。"
-else
 smoke_started=$SECONDS
 smoke_port="${RELEASE_SMOKE_PORT:-3002}"
 smoke_log="$release_dir/backend-startup-smoke.log"
@@ -882,7 +988,6 @@ fi
 )
 
 printf '发布耗时 服务器/切换前启动验收: %ss\n' "$((SECONDS - smoke_started))"
-fi
 staging_started=$SECONDS
 rm -rf "$backend_dir/dist.next" "$backend_dir/node_modules.next" "$backend_dir/prisma.next"
 cp -a "$release_dir/backend/dist" "$backend_dir/dist.next"
@@ -932,44 +1037,7 @@ node "$PROJECT_DIR/deploy/scripts/assert-pm2-learning-round-flag.cjs" \
 pm2 save
 printf '发布耗时 服务器/应用切换与重启: %ss\n' "$((SECONDS - swap_started))"
 phase_mark "启动验收和应用切换"
-health_started=$SECONDS
-health_ok=0
-for attempt in {1..15}; do
-  if curl --fail --silent --show-error \
-    --header "Host: $HEALTH_HOST" \
-    "$HEALTH_URL" >/dev/null; then
-    health_ok=1
-    break
-  fi
-  sleep 2
-done
-if [[ "$health_ok" -ne 1 ]]; then
-  echo "健康检查未在 30 秒内通过" >&2
-  false
-fi
-
-printf '发布耗时 服务器/正式服务健康检查: %ss\n' "$((SECONDS - health_started))"
-# Health only proves that the API process is alive. Verify the public SPA and
-# its versioned entry asset as well, otherwise a partially switched frontend
-# would make the browser receive index.html for /assets/*.js.
-static_base_url="${FRONTEND_ACCEPTANCE_BASE_URL:-https://$HEALTH_HOST}"
-if [[ ! "$static_base_url" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]]; then
-  echo "前端静态资源验收地址必须是不带路径的 HTTPS 基础地址" >&2
-  false
-fi
-asset_path="$(sed -n 's#.*src="\(/assets/[^"]*\.js\)".*#\1#p' "$release_dir/frontend/dist/index.html" | head -n 1)"
-if [[ -z "$asset_path" ]]; then
-  echo "前端构建产物缺少入口脚本" >&2
-  false
-fi
-if ! curl --fail --silent --show-error --retry 3 "$static_base_url/" | grep -F "$asset_path" >/dev/null; then
-  echo "前端静态资源验收失败：首页未引用当前入口脚本" >&2
-  false
-fi
-if ! curl --fail --silent --show-error --retry 3 "$static_base_url$asset_path" >/dev/null; then
-  echo "前端静态资源验收失败：入口脚本不可访问" >&2
-  false
-fi
+verify_running_app
 
 # Production release checks are read-only; do not register acceptance users.
 
