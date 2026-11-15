@@ -2,16 +2,17 @@ import { BadRequestException, ConflictException, Inject, Injectable, OnModuleDes
 import { createHash, randomUUID } from 'node:crypto'
 import { Prisma, PrismaClient } from '@prisma/client'
 import { PHOTO_REFERENCE_PROTOCOL, photoStudySolverInput, StudentWrongQuestionAiAnalysisService, type PhotoStudySourceRecognition, type UploadedWrongQuestionCard } from '../student-wrong-question-ai-analysis.service'
-import { PHOTO_STUDY_INDEPENDENT_REFERENCE_PROMPT } from '../wrong-question-coach-instructions'
+import { PHOTO_STUDY_IMAGE_REFERENCE_PROMPT, PHOTO_STUDY_INDEPENDENT_REFERENCE_PROMPT } from '../wrong-question-coach-instructions'
 import { WrongQuestionAnalysisUnavailableError } from '../wrong-question-ai-errors'
 import type { Region } from './photo-study.types'
+import { cropRegions } from './photo-regions'
 import { PHOTO_CHOICE_OPTIONS_ERROR, validPhotoChoiceOptions } from './photo-choice-options'
 
 type Tx = Prisma.TransactionClient
 export type PhotoReferenceBudget = { startedAt: number; deadlineAt: number; token: string }
 export type PhotoReferenceBinding = { candidateId: string; sourceEpoch: string; fingerprint: string }
 export type PhotoReferenceView = PhotoReferenceBinding & { status: 'pending' | 'running' | 'ready' | 'failed' | 'unsolvable' | 'cancelled'; reference?: { correctAnswer: string; analysis: string }; error: string | null }
-type Task = PhotoReferenceView & { version: 1; batchId: string; source: PhotoStudySourceRecognition; regions: Region[]; budget: PhotoReferenceBudget; leaseToken?: string; leaseUntil?: number; attempt: number; budgetReleased?: boolean }
+type Task = PhotoReferenceView & { version: 1; batchId: string; source: PhotoStudySourceRecognition; regions: Region[]; useQuestionImage?: true; budget: PhotoReferenceBudget; leaseToken?: string; leaseUntil?: number; attempt: number; budgetReleased?: boolean }
 type Candidate = { id: string; batchId: string; status: string; regions: unknown; card: unknown; batch: { userId: number; status: string } }
 const namespace = 'candidate:reference:'
 const taskKey = (userId: number, candidateId: string) => ({ userId_operation_requestId: { userId, operation: `${namespace}${candidateId}`, requestId: 'current' } })
@@ -21,7 +22,7 @@ const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, m
 const timeoutMessage = '单次识别超过45秒，已完成结果已保留，请重试'
 const staleMessage = '题目来源或内容已更新，请重新识别'
 const leaseMs = 5000
-const fingerprint = (source: PhotoStudySourceRecognition) => createHash('sha256').update(JSON.stringify({ input: photoStudySolverInput(source.rawCard), model: { id: source.model.id, provider: source.model.provider, modelCode: source.model.modelCode, apiEndpoint: source.model.apiEndpoint, updatedAt: source.model.updatedAt }, protocol: PHOTO_REFERENCE_PROTOCOL, prompt: PHOTO_STUDY_INDEPENDENT_REFERENCE_PROMPT, maxTokens: 6000, temperature: 0.2, topP: 1, thinking: 'disabled' })).digest('hex')
+const fingerprint = (source: PhotoStudySourceRecognition, imageRegions?: Region[]) => createHash('sha256').update(JSON.stringify({ input: photoStudySolverInput(source.rawCard), model: { id: source.model.id, provider: source.model.provider, modelCode: source.model.modelCode, apiEndpoint: source.model.apiEndpoint, updatedAt: source.model.updatedAt }, protocol: PHOTO_REFERENCE_PROTOCOL, prompt: imageRegions ? PHOTO_STUDY_IMAGE_REFERENCE_PROMPT : PHOTO_STUDY_INDEPENDENT_REFERENCE_PROMPT, ...(imageRegions ? { imageRegions: regionInput(imageRegions) } : {}), maxTokens: 6000, temperature: 0.2, topP: 1, thinking: 'disabled' })).digest('hex')
 const regionInput = (regions: unknown) => Array.isArray(regions) ? regions.map(region => ({ pageId: region.pageId, rect: { x: region.rect?.x, y: region.rect?.y, width: region.rect?.width, height: region.rect?.height }, role: region.role || 'stem' })) : regions
 const referenceComplete = (reference: PhotoReferenceView['reference']) => !!reference?.correctAnswer?.trim() && !!reference.analysis?.trim()
 const sourceOptionsValid = (source: PhotoStudySourceRecognition) => validPhotoChoiceOptions(source.rawCard?.options) && validPhotoChoiceOptions(source.displayCard?.options)
@@ -119,13 +120,13 @@ export class PhotoReferenceService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  async createPending(tx: Tx, input: { userId: number; batchId: string; candidateId: string; source: PhotoStudySourceRecognition; regions: Region[] }, budget?: PhotoReferenceBudget): Promise<PhotoReferenceBinding> {
+  async createPending(tx: Tx, input: { userId: number; batchId: string; candidateId: string; source: PhotoStudySourceRecognition; regions: Region[]; useQuestionImage?: boolean }, budget?: PhotoReferenceBudget): Promise<PhotoReferenceBinding> {
     const card = input.source.rawCard
     if (!budget || Date.now() >= budget.deadlineAt) throw new ConflictException(timeoutMessage)
     if (!sourceOptionsValid(input.source)) throw new BadRequestException(PHOTO_CHOICE_OPTIONS_ERROR)
     if (!input.source.requiresReference || !card.title.trim() || card.recognitionEvidence?.complete !== true || card.recognitionEvidence.missing.length || !Array.isArray(card.options) || (['choice', 'single_choice', 'multiple_choice'].includes(card.type) && (card.options.length < 2 || card.options.some(option => !option.label.trim() || !option.content.trim())))) throw new BadRequestException('完整题面校验通过后才能生成参考答案')
     await this.lock(tx, `${input.userId}:${namespace}${input.candidateId}`)
-    const task: Task = { version: 1, candidateId: input.candidateId, batchId: input.batchId, sourceEpoch: randomUUID(), fingerprint: fingerprint(input.source), source: input.source, regions: input.regions, budget, status: 'pending', error: null, attempt: 0, budgetReleased: false }
+    const task: Task = { version: 1, candidateId: input.candidateId, batchId: input.batchId, sourceEpoch: randomUUID(), fingerprint: fingerprint(input.source, input.useQuestionImage ? input.regions : undefined), source: input.source, regions: input.regions, ...(input.useQuestionImage ? { useQuestionImage: true as const } : {}), budget, status: 'pending', error: null, attempt: 0, budgetReleased: false }
     const candidate = await tx.photoStudyCandidate.findFirst({ where: { id: input.candidateId, batch: { userId: input.userId } }, include: { batch: true } })
     if (candidate?.status !== 'source_ready' || !matches(candidate, task, input.userId)) throw new ConflictException('完整题面必须与参考任务在同一事务内保存')
     const where = taskKey(input.userId, input.candidateId)
@@ -224,7 +225,7 @@ export class PhotoReferenceService implements OnModuleInit, OnModuleDestroy {
         await tx.photoStudyReceipt.update({ where: taskKey(userId, candidateId), data: { result: json(next) } })
         return next
       }
-      if (fingerprint(task.source) !== task.fingerprint) {
+      if (fingerprint(task.source, task.useQuestionImage ? task.regions : undefined) !== task.fingerprint) {
         const next: Task = { ...task, status: 'failed', error: '参考模型协议已变化，请重新识别' }
         await tx.photoStudyReceipt.update({ where: taskKey(userId, candidateId), data: { result: json(next) } })
         return next
@@ -249,7 +250,16 @@ export class PhotoReferenceService implements OnModuleInit, OnModuleDestroy {
       void this.renew(userId, claimed).then(valid => { if (!valid) abort.abort(new ConflictException(staleMessage)) }).catch(() => abort.abort(new Error('reference lease unavailable'))).finally(() => { renewing = false })
     }, 1500)
     try {
-      const reference = await this.untilAborted(abort.signal, () => this.ai.reviewPhotoStudySource(claimed.source.rawCard, claimed.source.model, abort.signal))
+      const reference = await this.untilAborted(abort.signal, async () => {
+        if (!claimed.useQuestionImage) return this.ai.reviewPhotoStudySource(claimed.source.rawCard, claimed.source.model, abort.signal)
+        const pages = await this.prisma.photoStudyPage.findMany({
+          where: { id: { in: [...new Set(claimed.regions.map(region => region.pageId))] }, batchId: claimed.batchId, batch: { userId } },
+          select: { id: true, width: true, height: true, data: true },
+        })
+        const image = await cropRegions(claimed.regions, pages.map(page => ({ ...page, data: Buffer.from(page.data) })))
+        abort.signal.throwIfAborted()
+        return this.ai.reviewPhotoStudySource(claimed.source.rawCard, claimed.source.model, abort.signal, image)
+      })
       if (!referenceComplete(reference)) throw new Error('incomplete reference')
       await this.settle(userId, claimed, 'ready', reference, null)
     } catch (error) {

@@ -16,7 +16,7 @@ import { Inject, Injectable, Logger, NotFoundException, Optional, ConflictExcept
 import { randomUUID } from 'node:crypto'
 import { PrismaClient, type Prisma } from '@prisma/client'
 import { AdapterRegistry } from '../ai-models/adapters/adapter-registry'
-import { WRONG_QUESTION_AGENT_PRESENTATION_RULES, WRONG_QUESTION_CHAT_DIAGRAM_PROMPT, WRONG_QUESTION_FREE_DISCUSSION_PROMPT, WRONG_QUESTION_PRESENTATION_RULES, WRONG_QUESTION_LEARNING_MAP_PROMPT, WRONG_QUESTION_LEARNING_MAP_DIAGRAM_PROMPT, WRONG_QUESTION_LEARNING_MAP_STREAM_PROMPT, FIXED_WRONG_QUESTION_GUIDANCE, FIXED_WRONG_QUESTION_RECOGNITION, PHOTO_STUDY_RECOGNITION, PHOTO_STUDY_SOURCE_RECOGNITION, PHOTO_STUDY_INDEPENDENT_REFERENCE_PROMPT, PHOTO_STUDY_TASK_BOUNDARY_RULES, FIXED_WRONG_QUESTION_VARIANTS, WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA } from './wrong-question-coach-instructions'
+import { WRONG_QUESTION_AGENT_PRESENTATION_RULES, WRONG_QUESTION_CHAT_DIAGRAM_PROMPT, WRONG_QUESTION_FREE_DISCUSSION_PROMPT, WRONG_QUESTION_PRESENTATION_RULES, WRONG_QUESTION_LEARNING_MAP_PROMPT, WRONG_QUESTION_LEARNING_MAP_DIAGRAM_PROMPT, WRONG_QUESTION_LEARNING_MAP_STREAM_PROMPT, FIXED_WRONG_QUESTION_GUIDANCE, FIXED_WRONG_QUESTION_RECOGNITION, PHOTO_STUDY_RECOGNITION, PHOTO_STUDY_SOURCE_RECOGNITION, PHOTO_STUDY_IMAGE_REFERENCE_PROMPT, PHOTO_STUDY_INDEPENDENT_REFERENCE_PROMPT, PHOTO_STUDY_TASK_BOUNDARY_RULES, FIXED_WRONG_QUESTION_VARIANTS, WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA } from './wrong-question-coach-instructions'
 import { readTeachBack, type WrongQuestionTeachBack } from './wrong-question-teachback-assessment'
 export type { WrongQuestionTeachBack } from './wrong-question-teachback-assessment'
 import { proxyFetch, type ProxyFetchOptions } from '../common/proxy-fetch'
@@ -212,7 +212,7 @@ export class StudentWrongQuestionAiAnalysisService {
     }, true)
   }
 
-  async recognizePhotoStudyQuestionSource(image: { mimeType: string; data: Buffer }, signal?: AbortSignal): Promise<PhotoStudySourceRecognition> {
+  async recognizePhotoStudyQuestionSource(image: { mimeType: string; data: Buffer }, signal?: AbortSignal, mobileSolve = false): Promise<PhotoStudySourceRecognition> {
     this.assertRecognizableImage(image)
     const model = await this.photoStudyRecognitionModel()
     if (!model) throw new WrongQuestionAnalysisUnavailableError('AI 识别暂时不可用（无可用模型）')
@@ -226,7 +226,7 @@ export class StudentWrongQuestionAiAnalysisService {
       const parsed = parseJson(content) as any
       const card = this.photoRecognitionCard(parsed)
       if (typeof parsed?.title !== 'string' || !parsed.title.trim()) card.recognitionEvidence = { ...card.recognitionEvidence!, complete: false, missing: ['题干未提供'] }
-      return this.photoStudySource(card, model, independent)
+      return this.photoStudySource(card, model, independent || mobileSolve)
     }, true)
   }
 
@@ -278,12 +278,12 @@ export class StudentWrongQuestionAiAnalysisService {
     return { rawCard, displayCard: requiresReference ? photoStudyDisplayCard(rawCard) : rawCard, model: photoStudyModelIdentity(model), requiresReference }
   }
 
-  async reviewPhotoStudySource(rawCard: UploadedWrongQuestionCard, identity: PhotoStudyReferenceModel, signal?: AbortSignal): Promise<{ correctAnswer: string; analysis: string }> {
+  async reviewPhotoStudySource(rawCard: UploadedWrongQuestionCard, identity: PhotoStudyReferenceModel, signal?: AbortSignal, image?: { mimeType: string; data: Buffer }): Promise<{ correctAnswer: string; analysis: string }> {
     const model = await this.prisma.aiModel.findUnique({ where: { id: identity.id } })
     if (!model || model.isActive !== 1 || Object.entries(photoStudyModelIdentity(model)).some(([key, value]) => identity[key as keyof PhotoStudyReferenceModel] !== value)) throw new WrongQuestionAnalysisUnavailableError('参考模型配置已变化，请重新识别')
     this.assertPhotoStudyOfficialDestination(model)
     signal?.throwIfAborted()
-    return this.reviewPhotoStudyQuestionWithModel(rawCard, model, PHOTO_STUDY_INDEPENDENT_REFERENCE_PROMPT, signal, true)
+    return this.reviewPhotoStudyQuestionWithModel(rawCard, model, image ? PHOTO_STUDY_IMAGE_REFERENCE_PROMPT : PHOTO_STUDY_INDEPENDENT_REFERENCE_PROMPT, signal, true, image)
   }
 
   /** Independent desktop grading: send only the recognized question and options. */
@@ -318,7 +318,7 @@ export class StudentWrongQuestionAiAnalysisService {
     return new Map(attempts.flatMap(attempt => attempt.status === 'fulfilled' ? [...attempt.value] : []))
   }
 
-  async locatePhotoStudyQuestionSource(image: { mimeType: string; data: Buffer }, signal?: AbortSignal): Promise<Array<{ rect: Rect; materialRects: Rect[]; source?: PhotoStudySourceRecognition }>> {
+  async locatePhotoStudyQuestionSource(image: { mimeType: string; data: Buffer }, signal?: AbortSignal, mobileSolve = false): Promise<Array<{ rect: Rect; materialRects: Rect[]; source?: PhotoStudySourceRecognition }>> {
     const detected = await this.ocr?.recognizeImageLayout(image, signal)
     // A tiny isolated number at the centered bottom margin is page furniture,
     // not student work. Numeric answers near their question remain available.
@@ -328,7 +328,7 @@ export class StudentWrongQuestionAiAnalysisService {
         && r.x >= 350 && r.x + r.width <= 650
         && detected.lines.every(other => other.id === line.id || other.rect.y + other.rect.height <= r.y - 50))
     }) }
-    const located = await this.locateUploadedQuestionImage(image, signal, true, true, layout || undefined)
+    const located = await this.locateUploadedQuestionImage(image, signal, true, true, layout || undefined, mobileSolve)
     if (!layout?.lines.length) return located
     const dimensions = await sharp(image.data).metadata()
     const width = dimensions.width!, height = dimensions.height!
@@ -351,7 +351,7 @@ export class StudentWrongQuestionAiAnalysisService {
       try {
         const localLayout = await this.ocr?.recognizeImageLayout(crop, signal)
         signal?.throwIfAborted()
-        const refined = await this.locateUploadedQuestionImage(crop, signal, true, true, localLayout || undefined)
+        const refined = await this.locateUploadedQuestionImage(crop, signal, true, true, localLayout || undefined, mobileSolve)
         if (refined.length < 2) { result.push(item); continue }
         const original = (local: Rect): Rect => ({ ...local, x: local.x + rect.x, y: local.y + rect.y })
         pending.unshift(...refined.map(child => ({ rect: original(child.rect), materialRects: child.materialRects.map(original) })))
@@ -408,19 +408,23 @@ export class StudentWrongQuestionAiAnalysisService {
     return { ...uploadCardBase({ ...parsed, title: parsed?.title || '题干未拍到，请补拍' }), userAnswer: typeof parsed?.userAnswer === 'string' ? parsed.userAnswer : '', recognitionEvidence: { complete, missing, answerStatus, source: 'image' }, variants: [] }
   }
 
-  async reviewPhotoStudyQuestion(card: UploadedWrongQuestionCard, signal?: AbortSignal): Promise<{ correctAnswer: string; analysis: string }> {
+  async reviewPhotoStudyQuestion(card: UploadedWrongQuestionCard, signal?: AbortSignal, image?: { mimeType: string; data: Buffer }): Promise<{ correctAnswer: string; analysis: string }> {
     const model = await this.photoStudyRecognitionModel()
     if (!model) throw new WrongQuestionAnalysisUnavailableError('AI 识别暂时不可用（无可用模型）')
+    if (image) return this.reviewPhotoStudyQuestionWithModel(card, model, PHOTO_STUDY_IMAGE_REFERENCE_PROMPT, signal, true, image)
     return this.reviewPhotoStudyQuestionWithModel(card, model, '用户有来源地补录并核对题面。仅依据给出的题干、选项及图形说明独立求解，不能沿用旧答案、猜造缺失条件。条件不足、缺必要材料或图表、选项无正确项时返回 {"solvable":false}；可解时返回 {"solvable":true,"correctAnswer":"标准答案","analysis":"解题依据"}。多选答案只用已有标签以逗号分隔，不批改学生答案。', signal)
   }
 
-  private async reviewPhotoStudyQuestionWithModel(card: UploadedWrongQuestionCard, model: any, systemPrompt: string, signal?: AbortSignal, strictIntake = false): Promise<{ correctAnswer: string; analysis: string }> {
+  private async reviewPhotoStudyQuestionWithModel(card: UploadedWrongQuestionCard, model: any, systemPrompt: string, signal?: AbortSignal, strictIntake = false, image?: { mimeType: string; data: Buffer }): Promise<{ correctAnswer: string; analysis: string }> {
     if (!validPhotoChoiceOptions(card.options)) throw new WrongQuestionAnalysisUnavailableError(PHOTO_CHOICE_OPTIONS_ERROR)
     this.assertPhotoStudyOfficialDestination(model)
     return this.measureAttempt('recognition_review', randomUUID(), 1, model, async () => {
       const content = await this.photoRequests.complete({ model, purpose: 'recognition', signal, maxTokens: 6000, temperature: 0.2, messages: [
         { role: 'system', content: systemPrompt },
-        { role: 'user', content: JSON.stringify(photoStudySolverInput(card)) },
+        { role: 'user', content: image ? [
+          { type: 'text', text: JSON.stringify(photoStudySolverInput(card)) },
+          { type: 'image_url', image_url: { url: `data:${image.mimeType};base64,${image.data.toString('base64')}` } },
+        ] : JSON.stringify(photoStudySolverInput(card)) },
       ] })
       const value = parseJson(content) as any
       if (strictIntake) {
@@ -439,7 +443,7 @@ export class StudentWrongQuestionAiAnalysisService {
     }, true)
   }
 
-  async locateUploadedQuestionImage(image: { mimeType: string; data: Buffer }, signal?: AbortSignal, recognizeSingle = false, deferReference = false, layout?: PhotoImageLayout): Promise<Array<{ rect: Rect; materialRects: Rect[]; recognizedCard?: UploadedWrongQuestionCard; source?: PhotoStudySourceRecognition }>> {
+  async locateUploadedQuestionImage(image: { mimeType: string; data: Buffer }, signal?: AbortSignal, recognizeSingle = false, deferReference = false, layout?: PhotoImageLayout, mobileSolve = false): Promise<Array<{ rect: Rect; materialRects: Rect[]; recognizedCard?: UploadedWrongQuestionCard; source?: PhotoStudySourceRecognition }>> {
     this.assertRecognizableImage(image)
     const dimensions = await sharp(image.data).metadata()
     const pageWidth = dimensions.width, pageHeight = dimensions.height
@@ -463,6 +467,7 @@ export class StudentWrongQuestionAiAnalysisService {
         } catch { /* Optional encoding must not block an otherwise valid original request. */ }
       }
       signal?.throwIfAborted()
+      if (mobileSolve) locationPrompt += '\n分题后逐一检查题干下方和旁边的可见图形，包括没有任何OCR文字的图案、刻度和连线。即使图形下没有文字，也必须用题框或materialRects框全图形；成组图案要覆盖全部行列。材料框应包括全部图形和标注，不要跨到相邻独立题。'
       locationPrompt += `\n${PHOTO_STUDY_TASK_BOUNDARY_RULES}`
       const content = await this.photoRequests.complete({ model, purpose: 'recognition', signal, maxTokens: UPLOADED_COACH_RECOGNITION_MAX_TOKENS, temperature: 0.2, messages: [
         { role: 'system', content: layout?.lines.length ? locationPrompt : (recognizeSingle ? `${instruction.systemPrompt}\n【整页首次判读协议，替代上方根对象格式】先检查整张图片的独立题目数量，不把多道独立题合并成一道。仅能明确确认整张图片只有一道独立题时，直接识别整张原图并输出 {"kind":"single","questionCount":1,"question":上述完整题卡对象}，包含该题全部小问、图表及完整性依据；题干不完整仍在question中如实标记，不猜造。若有多道独立题，或不能确认只有一道，则仅定位各独立题及共用材料，输出下述坐标对象并加上 "kind":"regions"；此分支不识别或求解，不包含question字段。\n` : '') + locationPrompt.replace('{"coordinateSpace"', recognizeSingle ? '{"kind":"regions","coordinateSpace"' : '{"coordinateSpace"') },
@@ -479,7 +484,7 @@ export class StudentWrongQuestionAiAnalysisService {
         if (typeof parsed.question.title !== 'string' || !parsed.question.title.trim()) {
           recognizedCard.recognitionEvidence = { ...recognizedCard.recognitionEvidence!, complete: false, missing: ['题干未提供'] }
         }
-        return [{ rect: { x: 0, y: 0, width: pageWidth, height: pageHeight }, materialRects: [], ...(deferReference ? { source: this.photoStudySource(recognizedCard, model, independentReference) } : { recognizedCard: independentReference ? await this.completePhotoStudyIntake(recognizedCard, model, signal) : recognizedCard }) }]
+        return [{ rect: { x: 0, y: 0, width: pageWidth, height: pageHeight }, materialRects: [], ...(deferReference ? { source: this.photoStudySource(recognizedCard, model, independentReference || mobileSolve) } : { recognizedCard: independentReference ? await this.completePhotoStudyIntake(recognizedCard, model, signal) : recognizedCard }) }]
       }
       if (recognizeSingle && ((parsed?.kind !== undefined && parsed.kind !== 'regions') || parsed.question !== undefined)) throw new WrongQuestionAnalysisUnavailableError('AI 未返回有效的题目区域，请手动框选')
       if (!layout?.lines.length && (!parsed || parsed.coordinateSpace !== 'normalized_1000' || parsed.pageWidth !== pageWidth || parsed.pageHeight !== pageHeight

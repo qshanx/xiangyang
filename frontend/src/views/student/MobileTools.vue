@@ -8,7 +8,7 @@
     <section aria-labelledby="learning-entry-title">
       <h2 id="learning-entry-title" class="sr-only">学习工具</h2>
       <div class="entry-grid">
-        <button v-if="!guest" type="button" @click="router.push({ path: '/student/photo-study', query: { returnTo: '/student/mobile-tools' } })"><Camera aria-hidden="true" /><strong>拍题解题</strong></button>
+        <button v-if="!guest" type="button" @click="router.push({ path: '/student/photo-study', query: { mode: 'solve', returnTo: '/student/mobile-tools' } })"><Camera aria-hidden="true" /><strong>拍题解题</strong></button>
         <button type="button" @click="router.push('/student/learn')"><Collection aria-hidden="true" /><strong>我的课程</strong></button>
         <button type="button" @click="router.push('/student/test-center')"><Reading aria-hidden="true" /><strong>测试中心</strong></button>
       </div>

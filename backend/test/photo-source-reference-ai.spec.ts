@@ -4,7 +4,7 @@ import * as assert from 'node:assert/strict'
 import sharp = require('sharp')
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
-import { cropRegions, validateLocatedQuestions } from '../src/student/photo-study/photo-regions'
+import { cropRegions, mobileQuestionBands, validateLocatedQuestions } from '../src/student/photo-study/photo-regions'
 
 const flash = { id: 2, isActive: 1, allowStudentSelect: 1, provider: 'deepseek', modelCode: 'deepseek-flash', connectionStatus: 1, apiEndpoint: 'https://api.deepseek.com/v1/chat/completions', updatedAt: new Date('2026-10-07T00:00:00.000Z'), encryptedApiKey: 'synthetic-never-dispatched' }
 const source = () => ({ title: '解方程组：\\begin{cases}x+y=3\\\\x-y=1\\end{cases}', type: 'short_answer', options: [], subject: '数学', difficulty: 1, userAnswer: '旧作答', correctAnswer: '旧答案', analysis: '旧解析', stepHints: ['旧提示'], diagramDescription: '图中AB平行CD', recognitionEvidence: { complete: true, missing: [], answerStatus: 'readable', source: 'image' } })
@@ -263,6 +263,38 @@ test('OCR material crops reject other question anchors but retain legitimate sha
     assert.equal(metadata.width, shared.width)
     assert.equal(metadata.height, shared.height + item.rect.height, 'shared diagram remains in actual composite')
   }
+})
+
+test('mobile preserves the non-OCR figure below a short stem, without including the next question', async () => {
+  const svg = '<svg width="400" height="300"><rect width="400" height="300" fill="white"/><rect x="10" y="35" width="80" height="10" fill="black"/><circle cx="260" cy="100" r="20" fill="#ee0000"/><rect x="10" y="200" width="100" height="10" fill="black"/></svg>'
+  const page = { id: 'page', width: 400, height: 300, data: await sharp(Buffer.from(svg)).png().toBuffer() }
+  const stem = { x: 10, y: 30, width: 90, height: 25 }
+  const next = { x: 10, y: 195, width: 110, height: 20 }
+  const located = validateLocatedQuestions([{ rect: stem, materialRects: [] }, { rect: next, materialRects: [] }], page)
+  const bands = mobileQuestionBands(located, page)
+  const crop = await cropRegions(bands[0], [page])
+  const { data, info } = await sharp(crop.data).raw().toBuffer({ resolveWithObject: true })
+  const offset = ((100 - stem.y) * info.width + 260) * info.channels
+  assert.ok(data[offset] > 200 && data[offset + 1] < 30 && data[offset + 2] < 30, 'unreadable by OCR, but the figure pixels are in the actual crop')
+  assert.equal(info.height + stem.y, next.y, 'does not include the next question')
+  const twoColumns = validateLocatedQuestions([{ rect: stem, materialRects: [] }, { rect: { ...stem, x: 220 }, materialRects: [] }], page)
+  assert.deepEqual(mobileQuestionBands(twoColumns, page), twoColumns)
+  const shared = validateLocatedQuestions([{ rect: stem, materialRects: [{ x: 120, y: 5, width: 50, height: 20 }] }, { rect: next, materialRects: [] }], page)
+  assert.deepEqual(mobileQuestionBands(shared, page), shared, 'shared source stays separate')
+})
+
+test('mobile reference sends the original question crop while the existing reference stays text-only', async () => {
+  const { service, requests } = fixture()
+  const recognized = await service.recognizePhotoStudyQuestionSource(image)
+  const crop = { mimeType: 'image/jpeg', data: await sharp({ create: { width: 21, height: 35, channels: 3, background: '#eee' } }).jpeg().toBuffer() }
+  const result = await service.reviewPhotoStudySource(recognized.rawCard, recognized.model, undefined, crop)
+  assert.equal(result.correctAnswer, answer.correctAnswer)
+  const [text, picture] = requests[1].messages[1].content
+  assert.equal(JSON.parse(text.text).title, source().title)
+  assert.equal(picture.image_url.url, 'data:image/jpeg;base64,' + crop.data.toString('base64'))
+  assert.match(requests[1].messages[0].content, /原裁图/)
+  await service.reviewPhotoStudySource(recognized.rawCard, recognized.model)
+  assert.equal(typeof requests[2].messages[1].content, 'string')
 })
 
 test('source returns after one call and persists raw cases separately from rendered cases', async () => {

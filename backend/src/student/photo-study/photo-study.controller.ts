@@ -256,9 +256,9 @@ export class PhotoStudyController {
   @Post('pages/:id/locate')
   @HttpCode(200)
   @Header('Cache-Control', 'private, no-store')
-  locate(@Req() req: any, @Param('id') id: string, @Body() body: { expectedBatchRevision: number }) {
-    if (!body || Object.keys(body).some(key => key !== 'expectedBatchRevision')) throw new BadRequestException('版本号无效')
-    return this.recognition.locate(this.studentId(req), id, body.expectedBatchRevision)
+  locate(@Req() req: any, @Param('id') id: string, @Body() body: { expectedBatchRevision: number; mobileSolve?: true }) {
+    if (!body || Object.keys(body).some(key => !['expectedBatchRevision', 'mobileSolve'].includes(key)) || (body.mobileSolve !== undefined && body.mobileSolve !== true)) throw new BadRequestException('版本号无效')
+    return this.recognition.locate(this.studentId(req), id, body.expectedBatchRevision, body.mobileSolve)
   }
 
   @Post('candidates/:id/conversation')
@@ -272,9 +272,9 @@ export class PhotoStudyController {
   @Post('candidates/:id/recognize')
   @HttpCode(200)
   @Header('Cache-Control', 'private, no-store')
-  recognize(@Req() req: any, @Param('id') id: string, @Body() body: { expectedRevision: number }) {
-    if (!body || Object.keys(body).some(key => key !== 'expectedRevision')) throw new BadRequestException('版本号无效')
-    return this.recognition.recognize(this.studentId(req), id, body.expectedRevision)
+  recognize(@Req() req: any, @Param('id') id: string, @Body() body: { expectedRevision: number; mobileSolve?: true }) {
+    if (!body || Object.keys(body).some(key => !['expectedRevision', 'mobileSolve'].includes(key)) || (body.mobileSolve !== undefined && body.mobileSolve !== true)) throw new BadRequestException('版本号无效')
+    return this.recognition.recognize(this.studentId(req), id, body.expectedRevision, body.mobileSolve)
   }
 
   @Post('batches/:id/abandon')
