@@ -16,6 +16,7 @@ async function withSourcePage(mode, run, width = 1440) {
   other.candidates[0].referenceStatus = 'ready'; other.candidates[0].referenceAnswer = { value: '5', source: 'model_reference' }
   const state = { batch, other, calls: [], errors: [], reads: 0, heldReads: [], holdReads: false, teacher: null }
   const candidate = batch.candidates[0]
+  let coaching = { sessionId, version: 1, phase: 'guide', question: { title: candidate.card.title, hasSourceImage: true }, learningMap: { content: '两边同时减去 3，得到 x=5。' }, messages: [] }
   state.ready = () => { candidate.referenceStatus = 'ready'; candidate.referenceAnswer = { value: '5', source: 'model_reference' }; batch.modelBudget.busy = false }
   try {
     const page = await browser.newPage()
@@ -77,7 +78,22 @@ async function withSourcePage(mode, run, width = 1440) {
           if (!state.holdCollection) return void state.collection()
           return
         }
-        if (path.endsWith('/coaching')) return void reply({ sessionId, version: 1, phase: 'guide', question: { title: candidate.card.title, hasSourceImage: true }, learningMap: { content: '两边同时减去 3，得到 x=5。' }, messages: [] })
+        if (mode === 'solve' && path.endsWith('/solve')) return void reply({ answer: '5', explanation: '两边同时减去 3' })
+        if (path.endsWith('/coaching')) return void reply(coaching)
+        if (mode === 'solve' && path.endsWith('/coaching/action')) {
+          const body = JSON.parse(request.postData())
+          assert.equal(body.version, coaching.version)
+          if (body.action === 'complete') {
+            assert.equal(coaching.viewPhase, 'review')
+            state.calls.push('complete')
+            coaching = { ...coaching, version: coaching.version + 1, completion: { completedAt: '2026-11-16T10:00:00Z' } }
+            return void reply(coaching)
+          }
+          assert.equal(body.action, 'navigate')
+          state.calls.push(body.viewPhase)
+          coaching = { ...coaching, version: coaching.version + 1, viewPhase: body.viewPhase, canComplete: body.viewPhase === 'practice' || body.viewPhase === 'review' }
+          return void reply(coaching)
+        }
         if (path.endsWith('/voice-input/availability')) return void reply({ enabled: false })
         if (path === '/api/student/photo-study/saved-questions' && request.method() === 'GET') return reply([])
         if (path.startsWith('/api/student/photo-study/')) assert.fail(`unexpected photo request ${request.method()} ${path}`)
@@ -85,7 +101,7 @@ async function withSourcePage(mode, run, width = 1440) {
       } catch (error) { state.errors.push(error.message); return void request.respond({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: error.message }) }) }
     })
     await page.goto(`${base}/student/photo-study?mode=${mode}&batch=${batch.id}&candidate=${candidate.id}`)
-    await page.waitForSelector('.batch-review .candidate-detail')
+    await page.waitForSelector(mode === 'solve' && width <= 768 ? '.is-mobile-solve' : '.batch-review .candidate-detail')
     await run(page, state)
     assert.deepEqual(state.errors, [])
   } finally { await browser.close() }
@@ -271,4 +287,37 @@ test('cancelled, unsolvable and missing reference tasks keep unedited collection
     assert.equal(state.batch.candidates[0].wrongQuestionId, null)
     assert.deepEqual(state.calls, [])
   })
+})
+
+
+test('mobile solve opens follow-up without confirmation and keeps stage progress on the same session', options, async () => {
+  await withSourcePage('solve', async (page, state) => {
+    const followup = await page.waitForSelector('.mobile-solve footer .primary:not(:disabled)')
+    assert.equal(await followup.evaluate(button => button.textContent.trim()), '追问本题')
+    await followup.click()
+    await waitUntil(() => state.teacher, 'a single click verifies the source and starts the existing session')
+    assert.deepEqual(state.calls, ['verify', 'teacher'])
+    await state.teacher()
+    await page.waitForSelector('.followup-topbar')
+    await page.waitForSelector('.followup-progress')
+    assert.equal(new URL(page.url()).searchParams.get('mobileFollowup'), '1')
+    assert.equal(await page.$('summary'), null)
+    assert.equal(await page.$eval('.followup-phases > small', el => el.textContent), '1/4 步')
+    assert.equal(await page.$eval('.followup-progress button:last-child', el => el.disabled), true)
+    await page.click('.followup-phases nav button:nth-child(2)')
+    await page.waitForFunction(() => document.querySelector('.followup-phases > small')?.textContent === '2/4 步')
+    await page.click('.followup-phases nav button:nth-child(3)')
+    await page.waitForFunction(() => document.querySelector('.followup-phases > small')?.textContent === '3/4 步')
+    await page.click('.followup-progress button:last-child')
+    await page.waitForFunction(() => document.querySelector('.followup-phases > small')?.textContent === '4/4 步')
+    assert.deepEqual(state.calls, ['verify', 'teacher', 'explain', 'practice', 'review'])
+    await page.reload()
+    await page.waitForSelector('.followup-progress button:last-child[aria-current="step"]')
+    const complete = await page.waitForSelector('.stage-next:not(:disabled)')
+    assert.equal(await complete.evaluate(button => button.textContent.trim()), '完成本题')
+    await complete.click()
+    await page.waitForSelector('.is-mobile-solve')
+    assert.equal(new URL(page.url()).searchParams.get('candidate'), state.batch.candidates[0].id)
+    assert.equal(state.calls.at(-1), 'complete')
+  }, 390)
 })

@@ -98,7 +98,7 @@ import { timePhotoStep, beginPhotoStep, photoResponseTrace, recordPhotoBusinessO
 import { createPhotoTranscriptionStream, photoCombinedTranscriptionEnabled, photoStreamPreviewEnabled } from '@/modules/photo-study-stream'
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { UploadFilled } from '@element-plus/icons-vue'
-import { ElButton, ElDialog, ElMessageBox } from 'element-plus'
+import { ElButton, ElDialog } from 'element-plus'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import PhotoSingleCrop from '@/components/photo-study/PhotoSingleCrop.vue'
 import PhotoCamera from '@/components/photo-study/PhotoCamera.vue'
@@ -1183,13 +1183,11 @@ async function solveMobileQuestion(retry = false) {
 async function askMobileCoach() {
   const item = currentCandidate.value
   if (!item || busy.value || hasLocalChanges()) return
-  if (item.sessionId) { await resumeLearning(item.id); return }
+  if (item.sessionId) { await resumeLearning(item.id, false, true); return }
   if (item.wrongQuestionId) { const target = wrongQuestionCoachRoute(item.wrongQuestionId); if (target) await router.push(target); return }
   const verification = sourceVerification(item)
   if (!verification) return
-  try { await ElMessageBox.confirm('请确认原题、选项和必要图表都完整。确认后进入这道题的 AI 辅导。', '核对本题', { confirmButtonText: '确认并追问', cancelButtonText: '取消' }) }
-  catch { return }
-  if (currentCandidate.value?.id === item.id && currentCandidate.value.revision === item.revision) await confirmLearning(item.id, verification)
+  await confirmLearning(item.id, verification, true)
 }
 watch([mobileSolve, mobileSolveEdit, stage, busy, initializing, candidateId, () => currentCandidate.value?.revision], () => {
   if (mobileSolve.value) void solveMobileQuestion()
@@ -1221,11 +1219,12 @@ async function confirmForCollection(id: string, verification: PhotoVerification)
   finally { busy.value = false; activity.value = '' }
 }
 let recognizedStartIntent: { id: string; revision: number; batchRevision: number; requestId: string } | null = null
-async function resumeLearning(id: string, useRecognizedSource = false) {
+async function resumeLearning(id: string, useRecognizedSource = false, mobileFollowup = false) {
   await persistViewState()
   if (!await waitForViewSave()) return
   const candidate = batch.value?.candidates.find(item => item.id === id)
   if (!batch.value || !candidate || busy.value || hasLocalChanges()) return
+  if (mobileFollowup && (disposed || !captureIdentityCurrent() || candidateId.value !== id)) return
   if (useRecognizedSource && (disposed || !captureIdentityCurrent() || candidateId.value !== id
     || (desktopPageSolve.value ? !photoWholePageStudyReady(candidate, batch.value) : !desktopTeacher.value || !photoSourceReady(candidate)))) return
   const batchId = batch.value.id
@@ -1234,23 +1233,26 @@ async function resumeLearning(id: string, useRecognizedSource = false) {
   busy.value = true; error.value = ''; activity.value = useRecognizedSource ? '正在开启这道题的学习…' : '正在恢复这道题的学习…'
   try {
     const result = await photoStudyApi.teacher(id, { requestId: useRecognizedSource ? recognizedStartIntent!.requestId : crypto.randomUUID(), expectedRevision: candidate.revision, expectedBatchRevision: batchRevision, ...(useRecognizedSource ? { useRecognizedSource: true } : {}) })
-    if (useRecognizedSource && (disposed || !captureIdentityCurrent() || batch.value?.id !== batchId || candidateId.value !== id)) return
-    await openSessionRoute(id, result.sessionId)
+    if ((useRecognizedSource || mobileFollowup) && (disposed || !captureIdentityCurrent() || batch.value?.id !== batchId || candidateId.value !== id)) return
+    await openSessionRoute(id, result.sessionId, mobileFollowup)
   } catch (cause) { error.value = photoError(cause) }
   finally { busy.value = false; activity.value = '' }
 }
-async function openSessionRoute(id: string, sessionId: string) {
-  const target = { name: 'StudentPhotoSessionCoach', params: { sessionId }, query: { returnTo: `/student/photo-study?batch=${batch.value!.id}&candidate=${id}`, candidate: id } }
+async function openSessionRoute(id: string, sessionId: string, mobileFollowup = false) {
+  const target = { name: 'StudentPhotoSessionCoach', params: { sessionId }, query: { returnTo: `/student/photo-study?batch=${batch.value!.id}&candidate=${id}`, candidate: id, ...(mobileFollowup ? { mobileFollowup: '1' } : {}) } }
   internalRoutePath = router.resolve(target).fullPath
   try { await router.push(target) } finally { internalRoutePath = null }
 }
 let learningIntent: { id: string; revision: number; batchRevision: number; verification: PhotoVerification; verifyRequestId: string; teacherRequestId: string; verified?: CandidateView } | null = null
-async function confirmLearning(id: string, verification: PhotoVerification) {
+async function confirmLearning(id: string, verification: PhotoVerification, mobileFollowup = false) {
   await persistViewState()
   if (!await waitForViewSave()) return false
   let candidate = batch.value?.candidates.find(item => item.id === id)
   if (!batch.value || !candidate || busy.value || hasLocalChanges()) return false
-  busy.value = true; error.value = ''; activity.value = '正在确认题目…'
+  const batchId = batch.value.id
+  const stillSelected = () => !disposed && captureIdentityCurrent() && batch.value?.id === batchId && candidateId.value === id
+  if (mobileFollowup && !stillSelected()) return false
+  busy.value = true; error.value = ''; activity.value = mobileFollowup ? '正在进入追问…' : '正在确认题目…'
   try {
     if (needsEditedRecheck(candidate)) {
       candidate = await recheckEdited(candidate)
@@ -1260,7 +1262,8 @@ async function confirmLearning(id: string, verification: PhotoVerification) {
     const intent = learningIntent
     if (!intent.verified) { const view = await photoStudyApi.verify({ ...batch.value, revision: intent.batchRevision }, { ...candidate, revision: intent.revision }, verification, intent.verifyRequestId); setBatch(view); intent.verified = view.candidates.find(item => item.id === id)!; intent.batchRevision = view.revision }
     const result = await photoStudyApi.teacher(id, { requestId: intent.teacherRequestId, expectedRevision: intent.verified.revision, expectedBatchRevision: intent.batchRevision })
-    await openSessionRoute(id, result.sessionId)
+    if (mobileFollowup && !stillSelected()) return false
+    await openSessionRoute(id, result.sessionId, mobileFollowup)
     return true
   } catch (cause) { error.value = photoError(cause); return false }
   finally { busy.value = false; activity.value = '' }
