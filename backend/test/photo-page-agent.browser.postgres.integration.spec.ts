@@ -734,18 +734,50 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
       await uploadPages([imageFile]); await click('识别全部题目')
       await page.waitForSelector('.question-preview')
       const batchId = new URL(page.url()).searchParams.get('batch')!
-      const recognized = await call(`photo-study/batches/${batchId}`)
+      const recognized = await reload(batchId)
+      await page.waitForSelector('.collection-primary:not(:disabled)')
       const preview = await page.$eval('.question-preview', (node: Element) => node.textContent)
       for (const n of [1, 2, 3, 4]) assert.equal(preview.split(`合成结论 ${n}`).length - 1, 1)
+      await page.setViewport({ width: 1440, height: 200 })
+      await page.waitForFunction(() => { const node = document.querySelector('.content-body')!; return node.scrollHeight > node.clientHeight })
       const blocked = new Promise<void>((resolve, reject) => { const timer = setTimeout(() => reject(new Error('position save did not reach the actual HTTP middleware')), 12_000); pausePresentation = () => { clearTimeout(timer); resolve() } })
-      await page.evaluate(() => { const node = document.querySelector('.content-body')!; node.scrollTop = node.scrollTop > 0 ? 0 : 100; node.dispatchEvent(new Event('scroll')) })
+      const backgroundScrollTop = await page.$eval('.content-body', (node: Element) => { node.scrollTop = 100; node.dispatchEvent(new Event('scroll')); return node.scrollTop })
+      assert.ok(backgroundScrollTop > 0, 'background save must capture a position different from the collection click')
       await blocked
       assert.equal(await page.$eval('.collection-primary', (node: HTMLButtonElement) => node.disabled), false)
       await page.screenshot({ path: join(evidence, 'compact-choice-background-save.png'), fullPage: true })
       const before = writes.length
-      await click('收录已选题目（1道）')
+      const beforeCollect = await prisma.wrongQuestion.count({ where: { userId: user.id } })
+      const cdp = await page.createCDPSession()
+      await cdp.send('Fetch.enable', { patterns: [{ urlPattern: `*/batches/${batchId}/presentation`, requestStage: 'Response' }] })
+      const dropped = new Promise<number>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('collection did not save the latest position')), 12_000)
+        cdp.on('Fetch.requestPaused', async (event: any) => {
+          try {
+            if (JSON.parse(event.request.postData || '{}').viewState?.scrollTop !== 0) {
+              await cdp.send('Fetch.continueRequest', { requestId: event.requestId })
+              return
+            }
+            await cdp.send('Fetch.failRequest', { requestId: event.requestId, errorReason: 'Failed' })
+            clearTimeout(timer)
+            resolve(event.responseStatusCode)
+          } catch (error) { clearTimeout(timer); reject(error) }
+        })
+      })
+      await page.$eval('.content-body', (node: Element) => {
+        node.scrollTop = 0
+        node.dispatchEvent(new Event('scroll'))
+        node.querySelector<HTMLButtonElement>('.collection-primary')!.click()
+      })
       assert.equal(writes.slice(before).some(item => /\/(collect|review)$/.test(item.path)), false)
+      const firstWrite = page.waitForResponse((item: any) => /\/(review|collect)$/.test(new URL(item.url()).pathname))
       resumePresentation!(); resumePresentation = null
+      assert.equal(await dropped, 200, 'the server saved the position before the browser lost the response')
+      await cdp.detach()
+      const persistedPosition = await call(`photo-study/batches/${batchId}`)
+      assert.ok(persistedPosition.revision > recognized.revision)
+      assert.equal(persistedPosition.viewState.scrollTop, 0)
+      assert.equal((await firstWrite).status(), 200, 'the first collection click uses the latest position revision after response loss')
       await page.waitForFunction(() => location.pathname === '/student/wrong-book')
       const completed = await call(`photo-study/batches/${batchId}`)
       assert.equal(completed.status, 'completed')
@@ -753,6 +785,11 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
       assert.equal(completed.candidates[0].review.current.correctAnswer, 'ACD')
       const saved = await prisma.wrongQuestion.findUniqueOrThrow({ where: { id: completed.candidates[0].wrongQuestionId } })
       assert.equal(saved.correctAnswer, 'ACD')
+      assert.equal(await prisma.wrongQuestion.count({ where: { userId: user.id } }), beforeCollect + 1)
+      const collection = writes.slice(before).find(item => item.path.endsWith('/collect'))!
+      const replay = await call(collection.path.replace('/api/student/', ''), 'POST', collection.body)
+      assert.equal(replay[0].wrongQuestionId, saved.id)
+      assert.equal(await prisma.wrongQuestion.count({ where: { userId: user.id } }), beforeCollect + 1)
       const collectionCount = writes.filter(item => item.path.endsWith('/collect')).length
       await page.goto(`${base}/student/photo-study?mode=collect&batch=${batchId}`, { waitUntil: 'domcontentloaded' })
       await page.waitForSelector('[aria-label="整理已完成"]')
@@ -763,7 +800,7 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
       assert.equal(restored.candidates[0].card.title, recognized.candidates[0].card.title)
       assert.equal(writes.filter(item => item.path.endsWith('/collect')).length, collectionCount)
       assert.deepEqual(await prisma.wrongQuestion.findUniqueOrThrow({ where: { id: saved.id } }), saved)
-      t.diagnostic('compact ACD: actual Runner/HTTP/PostgreSQL recognition, duplicate-free preview, stable controls during held position save, collection, full document refresh and authoritative answer/source readback passed')
+      t.diagnostic('compact ACD: position save committed before its response was dropped; first collection click succeeded, exact replay kept one row, refresh read back the same record')
     }
     // Mixed pages exercise the real failed Agent -> manual rectangle -> legacy
     // recognition/collection path before resolving the remaining whole-page cards.
