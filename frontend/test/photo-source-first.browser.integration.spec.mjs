@@ -136,6 +136,7 @@ async function waitUntil(predicate, message) {
   assert.ok(predicate(), message)
 }
 async function input(page, selector, value) {
+  await page.waitForSelector(selector, { visible: true })
   await page.$eval(selector, (element, text) => { element.value = text; element.dispatchEvent(new Event('input', { bubbles: true })) }, value)
 }
 
@@ -343,6 +344,34 @@ test('mobile solve opens follow-up without confirmation and keeps stage progress
     await page.waitForSelector('.is-mobile-solve')
     assert.equal(new URL(page.url()).searchParams.get('candidate'), state.batch.candidates[0].id)
     assert.equal(state.calls.at(-1), 'complete')
+  }, 390)
+})
+
+test('mobile question crops keep their proportions and place the explanation below a compact preview', options, async () => {
+  await withSourcePage('solve', async (page, state) => {
+    const candidate = state.batch.candidates[0]
+    const pageId = state.batch.pages[0].id
+    candidate.regions = [
+      { pageId, role: 'stem', rect: { x: 90, y: 205, width: 800, height: 80 } },
+      { pageId, role: 'material', rect: { x: 100, y: 325, width: 410, height: 800 } },
+    ]
+    state.ready()
+    await page.setViewport({ width: 390, height: 720, isMobile: true, hasTouch: true })
+    await page.reload()
+    await page.waitForSelector('.mobile-solve .answer-label')
+    await page.waitForFunction(() => [...document.querySelectorAll('.source-crop img')].filter(img => img.complete && img.naturalWidth).length === 2)
+    const display = await page.$eval('.mobile-solve', root => {
+      const bounds = selector => root.querySelector(selector).getBoundingClientRect()
+      const stem = bounds('.source-crop[data-role="stem"]')
+      const material = bounds('.source-crop[data-role="material"]')
+      const explanation = bounds('.copy h2')
+      return { stemWidth: stem.width, stemHeight: stem.height, materialWidth: material.width, materialHeight: material.height,
+        explanationTop: explanation.top, explanationBottom: explanation.bottom, copyBottom: bounds('.copy').bottom }
+    })
+    assert.ok(display.stemWidth > 340 && Math.abs(display.stemWidth / display.stemHeight - 10) < 0.02, 'wide question text should use the available width at its original ratio')
+    assert.ok(display.materialHeight > 100 && display.materialHeight <= 121, `tall material should fit the mobile preview, got ${display.materialHeight}px`)
+    assert.ok(Math.abs(display.materialWidth / display.materialHeight - 410 / 800) < 0.01, 'material should retain its original ratio')
+    assert.ok(display.explanationTop > 0 && display.explanationBottom <= display.copyBottom, 'the explanation heading should be visible without scrolling')
   }, 390)
 })
 
