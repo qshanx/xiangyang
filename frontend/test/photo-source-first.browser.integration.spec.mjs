@@ -375,6 +375,25 @@ test('mobile question crops keep their proportions and place the explanation bel
   }, 390)
 })
 
+test('mobile results show a figure once when its entire crop is already inside the question crop', options, async () => {
+  await withSourcePage('solve', async (page, state) => {
+    const candidate = state.batch.candidates[0]
+    const pageId = state.batch.pages[0].id
+    candidate.regions = [
+      { pageId, rect: { x: 180, y: 943, width: 487, height: 224 } },
+      { pageId, rect: { x: 51, y: 876, width: 949, height: 300 } },
+    ]
+    state.ready()
+    await page.reload()
+    await page.waitForSelector('.mobile-solve .answer-label')
+    await page.waitForSelector('.source-crop img')
+    assert.equal(await page.$$('.mobile-solve .original .frame').then(frames => frames.length), 2, 'both source frames remain in the upper original')
+    const crops = await page.$$eval('.source-crop img', images => images.map(img => parseFloat(img.style.width)))
+    assert.equal(crops.length, 1, 'the lower preview should show the complete crop once')
+    assert.ok(Math.abs(crops[0] - 1024 / 949 * 100) < 0.01, 'the complete crop preserves text and figure')
+  }, 390)
+})
+
 for (const budget of ['expired', 'active', 'expired since opening']) {
   test(`mobile locate retries the same page when its budget is ${budget}`, options, async () => {
     await withSourcePage('solve', async (page, state) => {

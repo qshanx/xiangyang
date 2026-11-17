@@ -91,7 +91,14 @@ function questionRegions(item?: CandidateView | null) {
   if (!width || !height) return []
   return (item?.regions || []).filter(region => region.pageId === id && region.role !== 'answer' && region.rect.width > 0 && region.rect.height > 0)
 }
-const sourceRegions = computed(() => questionRegions(props.candidate))
+const sourceRegions = computed(() => {
+  const regions = questionRegions(props.candidate)
+  return regions.filter(({ rect }, index) => !regions.some(({ rect: other }, otherIndex) =>
+    (other.width > rect.width || other.height > rect.height || otherIndex < index) &&
+    other.x <= rect.x && other.y <= rect.y &&
+    other.x + other.width >= rect.x + rect.width && other.y + other.height >= rect.y + rect.height,
+  ))
+})
 const frames = computed(() => questions.value.flatMap(item => questionRegions(item).map(({ role, rect }, index) => {
   const { width, height } = props.page
   return { id: item.id, role, key: `${item.id}:${index}`, style: { left: `${rect.x / width * 100}%`, top: `${rect.y / height * 100}%`, width: `${rect.width / width * 100}%`, height: `${rect.height / height * 100}%` } }
