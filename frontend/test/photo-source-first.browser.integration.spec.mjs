@@ -9,13 +9,17 @@ const options = { skip: !base || !chrome, timeout: 30_000 }
 function sourceBatch(id = 'source-a', mode = 'teacher') {
   return { id, revision: 3, contractVersion: 2, acquisitionStatus: 'ended', mode, collectionStyle: 'batch', targetNotebookId: 7, status: 'draft', modelBudget: { busy: true, paused: false }, pages: [{ id: `${id}-page`, order: 0, width: 1024, height: 1536 }], candidates: [{ id: `${id}-candidate`, revision: 2, status: 'source_ready', referenceStatus: 'pending', selected: true, error: null, wrongQuestionId: null, regions: [{ pageId: `${id}-page`, role: 'stem', rect: { x: 100, y: 200, width: 800, height: 420 } }], card: { title: `题目 ${id}：解方程 $x+3=8$`, type: 'short_answer', subject: '数学', options: [], userAnswer: '' }, recognitionEvidence: { complete: true, missing: [], answerStatus: 'blank', source: 'image' } }] }
 }
-async function withSourcePage(mode, run, width = 1440) {
+async function withSourcePage(mode, run, width = 1440, locationBudgetPaused) {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] })
   const batch = sourceBatch('source-a', mode), other = sourceBatch('source-b', mode)
   other.candidates[0].referenceStatus = 'ready'; other.candidates[0].referenceAnswer = { value: '5', source: 'model_reference' }
   const state = { batch, other, calls: [], errors: [], reads: 0, heldReads: [], holdReads: false, teacher: null }
   const candidate = batch.candidates[0]
+  if (locationBudgetPaused !== undefined) {
+    batch.candidates = []
+    batch.modelBudget = { paused: locationBudgetPaused, busy: false, deadlineAt: new Date(Date.now() + (locationBudgetPaused ? -60_000 : 60_000)).toISOString() }
+  }
   let coaching = { sessionId, version: 1, phase: 'guide', question: { title: candidate.card.title, hasSourceImage: true }, learningMap: { content: '两边同时减去 3，得到 x=5。' }, messages: [] }
   state.ready = () => { candidate.referenceStatus = 'ready'; candidate.referenceAnswer = { value: '5', source: 'model_reference' }; batch.modelBudget.busy = false }
   try {
@@ -40,6 +44,26 @@ async function withSourcePage(mode, run, width = 1440) {
         }
         if (request.method() === 'GET' && path.endsWith(`/batches/${other.id}`)) return void reply(other)
         if (path.endsWith('/presentation')) { const body = JSON.parse(request.postData()); batch.viewState = body.viewState; batch.revision++; return void reply(batch) }
+        if (locationBudgetPaused !== undefined && path.endsWith('/acquisition')) {
+          const body = JSON.parse(request.postData())
+          assert.equal(body.action, 'end')
+          assert.equal(body.expectedRevision, batch.revision)
+          state.calls.push('restart-budget')
+          batch.modelBudget = { paused: false, busy: false, deadlineAt: new Date(Date.now() + 600_000).toISOString() }
+          batch.revision++
+          return void reply(batch)
+        }
+        if (locationBudgetPaused !== undefined && path.endsWith('/locate')) {
+          const body = JSON.parse(request.postData())
+          assert.equal(body.expectedBatchRevision, batch.revision)
+          assert.equal(body.mobileSolve, true)
+          state.calls.push('locate')
+          if (batch.modelBudget.paused) return void request.respond({ status: 409, contentType: 'application/json', body: JSON.stringify({ message: '整批识别已达到10分钟预算，已完成结果已保留；请重新开始识别以继续' }) })
+          state.ready()
+          batch.candidates = [candidate]
+          batch.revision++
+          return void reply(batch)
+        }
         if (path.endsWith('/verify')) {
           const body = JSON.parse(request.postData())
           assert.equal(body.expectedRevision, candidate.revision); assert.equal(body.expectedBatchRevision, batch.revision)
@@ -100,7 +124,7 @@ async function withSourcePage(mode, run, width = 1440) {
         return void reply([])
       } catch (error) { state.errors.push(error.message); return void request.respond({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: error.message }) }) }
     })
-    await page.goto(`${base}/student/photo-study?mode=${mode}&batch=${batch.id}&candidate=${candidate.id}`)
+    await page.goto(`${base}/student/photo-study?mode=${mode}&batch=${batch.id}${locationBudgetPaused === undefined ? `&candidate=${candidate.id}` : ''}`)
     await page.waitForSelector(mode === 'solve' && width <= 768 ? '.is-mobile-solve' : '.batch-review .candidate-detail')
     await run(page, state)
     assert.deepEqual(state.errors, [])
@@ -321,3 +345,28 @@ test('mobile solve opens follow-up without confirmation and keeps stage progress
     assert.equal(state.calls.at(-1), 'complete')
   }, 390)
 })
+
+for (const budget of ['expired', 'active', 'expired since opening']) {
+  test(`mobile locate retries the same page when its budget is ${budget}`, options, async () => {
+    await withSourcePage('solve', async (page, state) => {
+      assert.equal(await page.$('.mobile-solve .numbers button'), null)
+      const retry = async () => {
+        const locate = page.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith('/locate'))
+        await page.locator('.mobile-solve .copy button').filter(el => el.textContent.trim() === '重试定位').click()
+        return (await locate).status()
+      }
+      if (budget === 'expired since opening') {
+        state.batch.modelBudget.paused = true
+        assert.equal(await retry(), 409)
+        await page.waitForFunction(() => document.querySelector('.mobile-solve .copy')?.textContent.includes('10分钟预算'))
+      }
+      assert.equal(await retry(), 200, 'the same batch must be able to locate a question after retry')
+      await page.waitForSelector('.mobile-solve .numbers button[aria-pressed="true"]')
+      await page.waitForFunction(() => document.querySelector('.mobile-solve .answer-label')?.nextElementSibling?.textContent.trim() === '5')
+      const expected = { expired: ['restart-budget', 'locate'], active: ['locate'], 'expired since opening': ['locate', 'restart-budget', 'locate'] }
+      assert.deepEqual(state.calls, expected[budget])
+      assert.equal(new URL(page.url()).searchParams.get('batch'), state.batch.id)
+      assert.equal(state.batch.pages.length, 1)
+    }, 390, budget === 'expired')
+  })
+}
