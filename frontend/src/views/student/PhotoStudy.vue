@@ -1089,8 +1089,7 @@ async function selectTeacherPage(id: string) {
 function closeCamera() { if (mobileSolve.value && batch.value?.pages.length) { if (!busy.value && !failedUploads.value.length) { cameraVisible.value = false; void finishCapture() }; return }; if (!manualSingle.value && batch.value?.pages.length) cameraVisible.value = false; else close() }
 function previewCapturedPage(index: number) { const page = batch.value?.pages[index]; if (!page) return; if (manualSingle.value) previewIndex.value = index; else { cameraVisible.value = false; selectPage(page.id) } }
 function setReviewFilter(value: PhotoFilter) { reviewFilter.value = value; scheduleViewState() }
-async function waitForViewSave() {
-  const id = batch.value?.id
+async function waitForViewSave(id = batch.value?.id) {
   await viewSavePromise
   if (disposed || !captureIdentityCurrent() || batch.value?.id !== id) return false
   if (id && uncertainViewBatch === id) {
@@ -1396,9 +1395,11 @@ const wholeSubmitKeys = new Map<string, { revision: number; batchRevision: numbe
 async function collectWholePage(ids: string[]) {
   if (!await waitForViewSave() || collectionExitAction.value) return
   if (!batch.value || busy.value || collectionExitAction.value || hasLocalChanges() || collectionReceipt.value?.pendingRead) return
+  const batchId = batch.value.id
   await persistViewState()
-  if (disposed || !captureIdentityCurrent() || !batch.value || busy.value || collectionExitAction.value || hasLocalChanges() || recognitionSyncPending.value || latest.value) return
-  const batchId = batch.value.id, current = () => !disposed && captureIdentityCurrent() && batch.value?.id === batchId
+  if (!await waitForViewSave(batchId)) return
+  if (disposed || !captureIdentityCurrent() || batch.value?.id !== batchId || busy.value || collectionExitAction.value || hasLocalChanges() || recognitionSyncPending.value || latest.value) return
+  const current = () => !disposed && captureIdentityCurrent() && batch.value?.id === batchId
   const keepReceipt = (result: CollectionResult & { savedQuestionId?: string }) => {
     const previous = collectionReceipt.value?.batchId === batchId ? collectionReceipt.value : null
     collectionReceipt.value = { batchId, results: [...(previous?.results.filter(item => item.candidateId !== result.candidateId) || []), result], candidateIds: [...new Set([...(previous?.candidateIds || []), result.candidateId])], pendingRead: true }
@@ -1498,9 +1499,11 @@ async function collectWholePage(ids: string[]) {
 async function collect(ids: string[]) {
   if (pendingTranscribeRecovery.value || !await waitForViewSave() || collectionExitAction.value) return
   if (batch.value?.candidates.some(item => item.source?.kind === 'whole_page')) { await collectWholePage(ids); return }
-  if (collectionReceipt.value?.pendingRead) return
+  if (!batch.value || collectionReceipt.value?.pendingRead) return
+  const batchId = batch.value.id
   await persistViewState()
-  if (disposed || !captureIdentityCurrent() || !batch.value || !ids.length || busy.value || collectionExitAction.value || hasLocalChanges() || recognitionSyncPending.value || latest.value) return
+  if (!await waitForViewSave(batchId)) return
+  if (disposed || !captureIdentityCurrent() || batch.value?.id !== batchId || !ids.length || busy.value || collectionExitAction.value || hasLocalChanges() || recognitionSyncPending.value || latest.value) return
   if (!manualSingle.value || (batch.value.contractVersion || 1) >= 2) {
     const selected = ids.map(id => batch.value!.candidates.find(item => item.id === id))
     if (selected.some(item => !item || !item.selected || (!needsEditedRecheck(item) && !collectionVerification(item)))) return
