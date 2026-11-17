@@ -1159,7 +1159,13 @@ async function retryMobileSolve() {
 async function solveMobileQuestion(retry = false) {
   const id = candidateId.value, batchId = batch.value?.id
   if (!mobileSolve.value || mobileSolveEdit.value || stage.value !== 'review' || mobileQuestionInFlight || busy.value || initializing.value || uploadRecoveryBlocked.value || hasLocalChanges() || failedUploads.value.length) return
-  if (!id) { if (retry) await finishCapture(); return }
+  if (!id) {
+    if (retry) {
+      const reopenBudget = batch.value?.modelBudget?.paused || error.value.includes('10分钟预算')
+      await finishCapture(undefined, reopenBudget)
+    }
+    return
+  }
   const current = () => !disposed && captureIdentityCurrent() && batch.value?.id === batchId && candidateId.value === id
   let item = currentCandidate.value
   if (!item || mobileAnswer.value) return
