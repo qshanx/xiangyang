@@ -36,7 +36,7 @@
           <figure v-if="image && sourceRegions.length" class="question-source" aria-label="本题原图">
             <figcaption>本题原图</figcaption>
             <div v-for="(region, index) in sourceRegions" :key="index" class="source-crop"
-              :data-role="region.role || 'stem'" :style="{ aspectRatio: `${region.rect.width} / ${region.rect.height}` }">
+              :data-role="region.role || 'stem'" :style="{ '--source-ratio': region.rect.width / region.rect.height }">
               <img :src="image" :style="cropImageStyle(region.rect)" :alt="region.role === 'material' ? '本题配图' : '本题原卷截图'">
             </div>
           </figure>
@@ -139,7 +139,7 @@ watch([() => props.page.id, () => props.candidate?.id, () => props.image, source
 .pages button,.numbers button{flex:none}.numbers button{width:44px;padding:0;border-radius:50%}.pages button{min-height:38px;border-radius:99px}.pages button[aria-pressed=true],.numbers button[aria-pressed=true]{background:#a5efc1;color:#123121;font-weight:700}
 .copy{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:12px 16px 20px;line-height:1.6;overflow-wrap:anywhere}.copy h2{font-size:18px;margin:16px 0 6px}.label{font-size:13px;color:#176342;font-weight:700;margin:0 0 8px}.stem{font-weight:650}.option{display:flex;gap:6px}.answer-label{font-weight:700;color:#176342;margin-bottom:2px}.edit{margin-top:16px;font-size:13px;color:#475d51;background:transparent;padding:0}
 .question-source{margin:12px 0 16px}.question-source figcaption{font-size:13px;color:var(--color-text-secondary);margin-bottom:4px}
-.source-crop{position:relative;overflow:hidden;background:var(--color-bg-secondary);width:100%;max-width:100%;margin:4px 0}
+.source-crop{position:relative;overflow:hidden;background:var(--color-bg-secondary);width:100%;max-width:calc(var(--source-ratio) * 120px);max-width:calc(var(--source-ratio) * min(120px,20svh));aspect-ratio:var(--source-ratio);margin:4px 0}
 .source-crop img{position:absolute;display:block;max-width:none}
 footer{display:flex;justify-content:space-between;gap:6px;padding:10px 12px max(10px,env(safe-area-inset-bottom));border-top:1px solid var(--color-border)}
 button{min-height:44px;border:0;border-radius:10px;background:var(--color-bg-secondary);color:inherit;padding:0 10px;font:inherit;cursor:pointer}
