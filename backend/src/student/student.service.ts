@@ -3,7 +3,7 @@ import { StudentReportTool, reportAttachment } from './student-report-tool'
 import { ConversationContext, buildConversationPrompt, type CoachImageRecognition } from '../rag/conversation-context'
 import { AI_COACH_INTERACTIVE_QUESTION_PROMPT, AI_COACH_AGENT_INTERACTIVE_QUESTION_PROMPT } from '../rag/ai-learning-coach.prompt'
 import { CHAT_COMPLETION_PORT, type ChatCompletionPort, type ChatCompletionMessage, type ChatCompletionRequest } from '../learning-core/ports/chat-completion.port'
-import { CoachAgentError, CoachAgentRunner } from '../learning-core/coach-agent/coach-agent-runner'
+import { CoachAgentRunner } from '../learning-core/coach-agent/coach-agent-runner'
 import { COACH_UI_TOOL, COACH_SEARCH_TOOL } from '../learning-core/coach-agent/coach-agent-tools'
 import { modelAgentFingerprint, readVerifiedCoachAgentBinding, sameCoachAgentBinding, type CoachAgentBinding } from '../learning-core/coach-agent/coach-agent-capability'
 import { ChatCompletionError } from '../learning-core/ports/chat-completion.port'
@@ -2775,34 +2775,10 @@ async *streamMessage(
     const port = this.agentChat!
     let activeRevision = routeRevision
     const refreshRoute = (signal?: AbortSignal) => this.refreshStaleAgentRoute(binding, !!dto.attachments?.some(item => item.type === 'image'), signal)
-    // #1181 Temporary probe for the owner-verified synthetic production session and its test input.
-    const diagnostic = session.id === 1096 && dto.content.includes('十二份微教案')
-    const observations: Array<{ finishReason: string | null; maxTokens: number; elapsedMs: number }> = []
-    const logger = this.logger
-    const openUpstream = (request: ChatCompletionRequest) => port.stream({ ...request, expectedRouteRevision: activeRevision })
-    const observeUpstream = async function* (request: ChatCompletionRequest) {
-      const startedAt = performance.now()
-      const observation = { finishReason: null as string | null, maxTokens: request.maxTokens, elapsedMs: 0 }
-      observations.push(observation)
-      try {
-        for await (const event of openUpstream(request)) {
-          if (event.finishReason) {
-            observation.finishReason = ['stop', 'tool_calls', 'length', 'content_filter', 'function_call', 'insufficient_system_resource'].includes(event.finishReason)
-              ? event.finishReason : 'other'
-            observation.elapsedMs = Math.round(performance.now() - startedAt)
-          }
-          yield event
-        }
-      } finally {
-        observation.elapsedMs = Math.round(performance.now() - startedAt)
-        logger.log(JSON.stringify({ event: 'coach_stream_diagnostic_1181', ...observation }))
-      }
-    }
-    const upstream = diagnostic ? observeUpstream : openUpstream
     const stream = async function* (request: ChatCompletionRequest) {
       let started = false
       try {
-        for await (const event of upstream(request)) {
+        for await (const event of port.stream({ ...request, expectedRouteRevision: activeRevision })) {
           started = true
           yield event
         }
@@ -2813,24 +2789,14 @@ async *streamMessage(
         if (!refreshed || refreshed.primary.capability.routeRevision === routeRevision || refreshed.primary.capability.actualModel !== actualModel) throw error
         await owner.refreshBinding(refreshed, request.signal)
         activeRevision = refreshed.primary.capability.routeRevision
-        yield* upstream(request)
+        yield* port.stream({ ...request, expectedRouteRevision: activeRevision })
       }
     }
     const resumed = savedWaiting ? (async function* () { yield { type: 'completed' as const, content: process.resumeContent!, waiting: true } })()
       : new CoachAgentRunner({ complete: request => port.complete(request), stream }).run({ runId, modelAlias: model.modelAlias, routeRevision, actualModel, messages, initialContent: process.resumeContent,
       tools: [COACH_UI_TOOL, ...(kbIds.length && !sameArticleOnly ? [COACH_SEARCH_TOOL] : [])], maxTokens: Math.min(model.maxTokens, 8000), signal, allowLongStreaming: true,
       assertActive: activeSignal => owner.assertActive(activeSignal), execute: call => owner.execute(call, search) })
-    const observedReply = async function* () {
-      try {
-        yield* resumed
-      } catch (error) {
-        if (error instanceof CoachAgentError && error.code === 'invalid_response' && observations.length) {
-          throw new CoachAgentError(error.code, `${error.message} [coach_stream_diagnostic_1181] ${JSON.stringify(observations)}`)
-        }
-        throw error
-      }
-    }
-    for await (const event of diagnostic ? observedReply() : resumed) {
+    for await (const event of resumed) {
       if (event.type === 'text_delta') { yield event; continue }
       if (event.type === 'tool_status') continue
       if (event.type === 'ui') {
