@@ -884,10 +884,11 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
         assert.deepEqual(changedVersion?.chunks, [])
       })
       ;(service as any).prepareTeachingInstruction = originals.prepareTeachingInstruction
-      await t.test('教材首问没有可核验来源时不能冒称教材原文', async () => {
+      await t.test('同一教材请求重试须重新核验来源，沿用一问一答', async () => {
         ;(service as any).filterAccessibleKbIds = async (_userId: number, ids: number[]) => ids.filter(id => id === material.id)
         ;(service as any).conversation = new ConversationContext(db, { readConversationContext: async () => ({ chunks: [], background: '本轮索引未就绪，背景不可作为原文依据。' }) } as any)
-        ;(service as any).retrieval = { retrieve: async () => [] }
+        let sourceAvailable = false
+        ;(service as any).retrieval = { retrieve: async () => sourceAvailable ? [chunks[0]] : [] }
         ;(service as any).sourceCitations = new SourceCitationService(db)
         const target = await session()
         await db.chatSession.update({ where: { id: target.id }, data: { selectedKbIds: JSON.stringify([material.id]) } })
@@ -896,12 +897,32 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
         const evidence = { idempotencyKey: `no-source-${suffix}`, conversationRef: `student-v1-session:${target.id}`,
           requestId: randomUUID(), correlationId: randomUUID(), occurredAt: new Date().toISOString(),
           record: async () => { recorded++; return { results: [{ status: 'recorded', evidenceRef: 'synthetic-evidence' }] } } }
-        await assert.rejects(send(target.id, { content: '教材第九页写了什么', agentUiVersion: 1 }, undefined, evidence), /无法核验/)
-        assert.equal(recorded, 0, '不可用提示不得记录为 tutor_answered completed')
+        const question = { content: '教材第九页写了什么', agentUiVersion: 1 }
+        const before = calls
+        await assert.rejects(send(target.id, question, undefined, evidence), /无法核验/)
         const saved = await read(target.id)
         assert.equal(saved.at(-1)?.contentType, 'process_failed')
         assert.match(saved.at(-1)?.content || '', /无法核验/)
-        assert.doesNotMatch(saved.at(-1)?.content || '', /教材原文说/)
+        assert.equal(calls, before)
+        await assert.rejects(send(target.id, question, undefined, evidence), /无法核验/,
+          '仍缺来源时，重试应保留原来的无法核验提示')
+        assert.equal(calls, before)
+        assert.equal(recorded, 0, '不可用提示不得记录为 tutor_answered completed')
+        const failedAgain = await read(target.id)
+        assert.deepEqual(failedAgain.map(row => row.id), saved.map(row => row.id))
+        assert.equal(failedAgain.at(-1)?.content, saved.at(-1)?.content)
+
+        sourceAvailable = true
+        replyText = '参考这次找到的教材片段[S1]。'
+        const finished = await send(target.id, question, undefined, evidence)
+        assert.equal(calls, before + 1)
+        assert.equal(recorded, 1)
+        assert.equal(finished.at(-1)?.content, replyText)
+        assert.equal(finished.at(-1)?.sources[0].documentId, chunks[0].documentId)
+        assert.doesNotMatch(JSON.stringify(requests.at(-1).messages), /当前无法核验所选教材/)
+        const persisted = await read(target.id)
+        assert.deepEqual(persisted.map(row => row.id), saved.map(row => row.id))
+        assert.equal(persisted.at(-1)?.content, replyText)
       })
       for (const question of ['我要学三角形', '书上是怎么讲的', '请依据我选择的教材说明三角形定义，并标明原文来源。']) await t.test(`自然教材提问可恢复来源：${question}`, async () => {
         ;(service as any).filterAccessibleKbIds = async (_userId: number, ids: number[]) => ids.filter(id => id === material.id)

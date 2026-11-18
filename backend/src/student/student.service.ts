@@ -117,6 +117,8 @@ type StudentMessageStreamEvent =
       assistantMessage?: StudentV1LearningUnitMessage & { sources?: SourceCitation[] }
     }
 
+const unverifiedTextbookSourceNotice = '当前无法核验所选教材的相关原文和来源，请稍后重试或换个问题。'
+
 class StudentMessageStreamError extends Error {
   constructor(readonly code: string, message: string) {
     super(message)
@@ -2220,7 +2222,10 @@ async *streamMessage(
           const state = readCoachAgentState(assistant.agentState) || newCoachAgentState(randomUUID(), dto.agentUiVersion || 1)
           state.runId = randomUUID(); state.status = 'running'; if (dto.agentSubmission) state.submission = dto.agentSubmission
           await tx.chatMessage.update({ where: { id: assistant.id }, data: { contentType: 'process_pending', agentState: state as any } })
-          return { userMessageId: existing.id, assistantMessageId: assistant.id, sequence: existing.sequence, agentRunId: state.runId, resumeContent: assistant.content, resumeUi: state.ui }
+          // A pre-model source check has no generated answer to continue.
+          const retrySourceCheck = !state.materialContext && assistant.content === unverifiedTextbookSourceNotice
+          return { userMessageId: existing.id, assistantMessageId: assistant.id, sequence: existing.sequence, agentRunId: state.runId,
+            resumeContent: retrySourceCheck ? undefined : assistant.content, resumeUi: state.ui }
         }
         throw new ConflictException('本次操作已保存，请刷新查看；重新提问会创建新的尝试')
       }
@@ -2548,9 +2553,8 @@ async *streamMessage(
         conversationTurn.options.conversationBackground = priorBackground ? `${priorBackground}\n${grounding}` : grounding
       }
       if (candidateSources.length === 0 && asksForTextbook) {
-        const unavailable = '当前无法核验所选教材的相关原文和来源，请稍后重试或换个问题。'
-        yield { type: 'text_delta', text: unavailable }
-        throw new StudentMessageStreamError('KNOWLEDGE_BASE_UNAVAILABLE', unavailable)
+        yield { type: 'text_delta', text: unverifiedTextbookSourceNotice }
+        throw new StudentMessageStreamError('KNOWLEDGE_BASE_UNAVAILABLE', unverifiedTextbookSourceNotice)
       }
     }
     const options = ordinaryConversation || selectedKbIds.length === 0
