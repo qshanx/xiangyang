@@ -19,7 +19,7 @@
 
 | ID | 摘要 | 状态 | Seen |
 |---|---|---|---|
-| LESSON-001 | 测试实际触达目标动作、分支与完成后状态 | 已转正 | 3× |
+| LESSON-001 | 测试实际触达目标动作、分支与完成后状态 | 已转正 | 4× |
 | LESSON-002 | 旧异步操作失效后停止整条副作用链 | 候选 | 2× |
 | LESSON-003 | 重试复用原请求快照 | 候选 | 1× |
 | LESSON-004 | 共享判定覆盖最终保存者 | 候选 | 1× |
@@ -42,7 +42,7 @@
 
 **通俗地说：** 测试变绿之前，要确认真的做了要保护的操作，并检查完成后的结果。
 
-状态：已转正；Seen：3×。触发：修复缺陷，或新增、修改、删除回归测试及其夹具。
+状态：已转正；Seen：4×。触发：修复缺陷，或新增、修改、删除回归测试及其夹具。
 
 教训摘要：测试标题和绿色结果不能代替目标行为证据；正式条款只维护在 [回归行为证据](spec-contract.md#regression-behavior-evidence)。
 
@@ -51,6 +51,8 @@
 | 2026-10-09 | #984：旧 worker 保护测试未实际使用旧 token 写入，原通过标题不能证明拒绝旧写入。 | [当日复盘](https://github.com/qshanx/xiangyang/blob/205e659212fd161389b1f0a2c8ee7c002082e0a3/PROJECT_LOG.md)、[补测 fff17851](https://github.com/qshanx/xiangyang/commit/fff17851ef76376c3bd061fc66d8dec9a2fe7244) |
 | 2026-10-11 | #998：Mock 同题干回执耗尽，另一种失败掩盖真正的 needs_review 恢复分支。 | [当日复盘与修复 3dfbe00e](https://github.com/qshanx/xiangyang/commit/3dfbe00e6280fdb1b62069111ac8a0626d527142) |
 | 2026-10-15 | #1055：CI 全绿，但暂停场景仅断言恢复前，漏掉恢复后和刷新后的聊天草稿丢失。 | [当日复盘与修复 bd758f31](https://github.com/qshanx/xiangyang/commit/bd758f31a8267dffc2ac172dae57c34e700b5ab8) |
+
+| 2026-11-18 | 事件 `photo-first-answer-model-1233`：受控回放验证了页面和落库，真实模型却将原卷第 5 题的正确首答判错，导致原题完成按钮不可用。同题后续首答、完成及重进得到生产回执。 | [受控回放](https://github.com/qshanx/xiangyang/issues/1233#issuecomment-6875902257)、[生产失败](https://github.com/qshanx/xiangyang/issues/1233#issuecomment-6876211824)、[生产复验](https://github.com/qshanx/xiangyang/issues/1233#issuecomment-6879128826) |
 
 **Done right：** 10-09 用最新 stateVersion 配旧 token 实际调用 writeArtifacts，断言 409、零产物和指针不变（[测试](https://github.com/qshanx/xiangyang/blob/fff17851ef76376c3bd061fc66d8dec9a2fe7244/backend/test/document-version-write-cutover.spec.ts)）；10-11 为目标失败准备足量响应并拒绝未配置请求（[测试](https://github.com/qshanx/xiangyang/blob/3dfbe00e6280fdb1b62069111ac8a0626d527142/backend/test/photo-source-first.postgres.integration.spec.ts)）；10-15 增加恢复及刷新后的草稿断言，保留同例旧行为 4 项目标失败及修复后 9/9 的原记录（[测试](https://github.com/qshanx/xiangyang/blob/bd758f31a8267dffc2ac172dae57c34e700b5ab8/frontend/test/photo-practice-cards.browser.integration.spec.mjs)）。这些是历史专项证据，不是本轮或线上复验。
 
@@ -290,3 +292,11 @@
 - `frontend-archive-missing-choice-options-1152` 已归入 LESSON-009。重读其提交、Issue、PR 或发布日志不再次增加 Seen；正文或评论出现有意义的修改时再核对，沿用同一事件 ID。
 - 优先续查 #1203 的后续发布与原自然问法验收，以及 #1030 尚未展开的人工复核／生产导入记录。缺少新证据就保留待验，不将上轮候选测试通过改写为线上修复。
 - 上表未读的 PR review、较早对话及历史提交仍未覆盖；新增、修订内容分别按来源推进检查点，不用本轮结束时间跨过未读材料。
+
+
+## 2026-11-18 交付复盘
+
+- 范围为北京时间 2026-10-19 14:36:25 至 11-18 14:36:25。核对 GitHub 中该窗内开出、合并、关闭或更新的 147 个 PR，146 个合并与主线第一父链逐项对齐。按耗时和事件线索深查相关评论、差异及发布日志。基线 `e31720e4f88b655deadbf7423b415e8838c635f1`。历史本机发布、早期聊天和全部 PR 行级讨论仍无完整清单。
+- LESSON-001 新增一个独立发现日。#1233 已将固定五题录入 Skill；本轮补入需要对应环境的原始失败复验，避免把受控回放覆盖率作为真实模型或真机结果。#1227 的手机前后端版本错配与裁图重叠分别有原始反馈和局部复现，支持补充同一 Skill 的预检及样本约定；两条线索不额外增加发现日。[上传回执缺字段](https://github.com/qshanx/xiangyang/issues/1227#issuecomment-6892706554) · [真机反馈与复现边界](https://github.com/qshanx/xiangyang/issues/1227#issuecomment-6965737692)。
+- 长尾 PR #1136 在首日多次补齐原始回执，之后近两周才同步主线及合并；时间线没有足够记录归属等待。#1084 有明确浏览器超时和输入漂移拒签。已有定向复核和同树证明复用，最小改动是在[任务工作流](ai-task-workflow.md#阻塞与停止条件)记录可接续的阻塞、实际版本和失败阶段，复用原报告。#1152 已归入 LESSON-009，重读不增加 Seen。[#1136](https://github.com/qshanx/xiangyang/pull/1136) · [#1084 CI](https://github.com/qshanx/xiangyang/issues/1082#issuecomment-6397286434) · [#1152](https://github.com/qshanx/xiangyang/issues/1152)。
+- 复查位置为本轮固定主线及上述外部记录。文档接入可以核对原失败与适用反例，后续以真实任务是否发现错配、保留首答和减少重复 CI 复验。此次未运行生产专项或重新执行历史 CI，有效复验次数保持原记录。
