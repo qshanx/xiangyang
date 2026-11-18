@@ -448,6 +448,42 @@ test('mobile preview merges overlapping crops without losing the part beyond the
   }, 390)
 })
 
+test('mobile preview keeps a source in the empty corner of an overlap group separate', options, async () => {
+  await withSourcePage('solve', async (page, state) => {
+    const candidate = state.batch.candidates[0]
+    const pageId = state.batch.pages[0].id
+    candidate.regions = [
+      { pageId, role: 'stem', rect: { x: 100, y: 200, width: 200, height: 100 } },
+      { pageId, role: 'material', rect: { x: 100, y: 250, width: 100, height: 150 } },
+      { pageId, role: 'material', rect: { x: 250, y: 350, width: 40, height: 40 } },
+    ]
+    const original = structuredClone(candidate.regions)
+    state.ready()
+    await page.reload()
+    await page.waitForSelector('.mobile-solve .answer-label')
+    await page.waitForSelector('.source-crop img')
+    const crops = await page.$$eval('.source-crop img', images => images.map(img => ({
+      width: parseFloat(img.style.width), height: parseFloat(img.style.height), left: parseFloat(img.style.left), top: parseFloat(img.style.top), role: img.parentElement.dataset.role,
+    })))
+    assert.equal(crops.length, 2, 'an independent source inside the merged bounding box must remain separate')
+    for (const [index, expected] of [
+      { width: 1024 / 200 * 100, height: 1536 / 200 * 100, left: -100 / 200 * 100, top: -200 / 200 * 100 },
+      { width: 1024 / 40 * 100, height: 1536 / 40 * 100, left: -250 / 40 * 100, top: -350 / 40 * 100 },
+    ].entries()) {
+      for (const [property, value] of Object.entries(expected)) assert.ok(Math.abs(crops[index][property] - value) < 0.01, `source ${index} ${property} keeps its complete bounds`)
+    }
+    assert.deepEqual(crops.map(crop => crop.role), ['stem', 'material'])
+    assert.equal(await page.$$('.original .frame').then(frames => frames.length), 3, 'upper original keeps every source frame')
+    assert.deepEqual(candidate.regions, original, 'display grouping leaves source regions unchanged')
+    candidate.regions.push({ pageId, role: 'material', rect: { x: 300, y: 200, width: 40, height: 40 } })
+    await page.reload()
+    await page.waitForSelector('.source-crop img')
+    assert.equal(await page.$$('.source-crop img').then(images => images.length), 3, 'a source that only touches the group edge stays separate')
+    assert.equal(await page.$$('.original .frame').then(frames => frames.length), 4)
+    assert.deepEqual(state.calls, [])
+  }, 390)
+})
+
 test('mobile preview merges an overlap chain while keeping an independent figure separate', options, async () => {
   await withSourcePage('solve', async (page, state) => {
     const candidate = state.batch.candidates[0]

@@ -92,22 +92,24 @@ function questionRegions(item?: CandidateView | null) {
   return (item?.regions || []).filter(region => region.pageId === id && region.role !== 'answer' && region.rect.width > 0 && region.rect.height > 0)
 }
 const sourceRegions = computed(() => {
-  const regions = questionRegions(props.candidate)
-  for (let index = 0; index < regions.length; index++) {
-    const region = regions[index], rect = region.rect
-    const otherIndex = regions.findIndex(({ rect: other }, next) => next > index &&
+  const groups = questionRegions(props.candidate).map(region => [region])
+  for (let index = 0; index < groups.length; index++) {
+    const group = groups[index]
+    const otherIndex = groups.findIndex((other, next) => next > index && group.some(({ rect }) => other.some(({ rect: other }) =>
       rect.x < other.x + other.width && other.x < rect.x + rect.width &&
-      rect.y < other.y + other.height && other.y < rect.y + rect.height)
+      rect.y < other.y + other.height && other.y < rect.y + rect.height)))
     if (otherIndex < 0) continue
-    const other = regions[otherIndex], x = Math.min(rect.x, other.rect.x), y = Math.min(rect.y, other.rect.y)
-    regions[index] = { ...region, role: region.role === 'material' && other.role === 'material' ? 'material' : 'stem', rect: {
+    group.push(...groups[otherIndex])
+    groups.splice(otherIndex, 1)
+    index = -1
+  }
+  return groups.map(group => group.reduce((region, other) => {
+    const rect = region.rect, x = Math.min(rect.x, other.rect.x), y = Math.min(rect.y, other.rect.y)
+    return { ...region, role: region.role === 'material' && other.role === 'material' ? 'material' : 'stem', rect: {
       x, y, width: Math.max(rect.x + rect.width, other.rect.x + other.rect.width) - x,
       height: Math.max(rect.y + rect.height, other.rect.y + other.rect.height) - y,
     } }
-    regions.splice(otherIndex, 1)
-    index = -1
-  }
-  return regions
+  }))
 })
 const frames = computed(() => questions.value.flatMap(item => questionRegions(item).map(({ role, rect }, index) => {
   const { width, height } = props.page
