@@ -8,6 +8,9 @@ export const questionLearningCompletionMessage = '做得好，你完成了这次
 
 type Pending = { requestId: string; message: string; stage: LearningPhase; imageId?: number; imagePending?: boolean }
 export type LearningIntent = { path: string; body: any; stream: boolean; preserveComposer?: boolean; submittedAnswer?: { questionId: string; requestId: string; fromComposer?: true } }
+export function isSamePhotoPracticeRequest(local: LearningIntent, remote: { requestId: string; action: string }): boolean {
+  return local.path === '/action' && local.body?.requestId === remote.requestId && local.body?.action === remote.action
+}
 // Prepared transport bytes only; coaching state and assessment remain server-owned.
 type IntentImages = { scope: string; files: Record<string, Blob> }
 type IntentImageStore = { put(key: string, value: IntentImages): Promise<void>; get(key: string): Promise<IntentImages | undefined>; remove(key: string): Promise<void>; clearScope(scope: string): Promise<void> }
