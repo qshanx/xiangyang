@@ -93,11 +93,21 @@ function questionRegions(item?: CandidateView | null) {
 }
 const sourceRegions = computed(() => {
   const regions = questionRegions(props.candidate)
-  return regions.filter(({ rect }, index) => !regions.some(({ rect: other }, otherIndex) =>
-    (other.width > rect.width || other.height > rect.height || otherIndex < index) &&
-    other.x <= rect.x && other.y <= rect.y &&
-    other.x + other.width >= rect.x + rect.width && other.y + other.height >= rect.y + rect.height,
-  ))
+  for (let index = 0; index < regions.length; index++) {
+    const region = regions[index], rect = region.rect
+    const otherIndex = regions.findIndex(({ rect: other }, next) => next > index &&
+      rect.x < other.x + other.width && other.x < rect.x + rect.width &&
+      rect.y < other.y + other.height && other.y < rect.y + rect.height)
+    if (otherIndex < 0) continue
+    const other = regions[otherIndex], x = Math.min(rect.x, other.rect.x), y = Math.min(rect.y, other.rect.y)
+    regions[index] = { ...region, role: region.role === 'material' && other.role === 'material' ? 'material' : 'stem', rect: {
+      x, y, width: Math.max(rect.x + rect.width, other.rect.x + other.rect.width) - x,
+      height: Math.max(rect.y + rect.height, other.rect.y + other.rect.height) - y,
+    } }
+    regions.splice(otherIndex, 1)
+    index = -1
+  }
+  return regions
 })
 const frames = computed(() => questions.value.flatMap(item => questionRegions(item).map(({ role, rect }, index) => {
   const { width, height } = props.page

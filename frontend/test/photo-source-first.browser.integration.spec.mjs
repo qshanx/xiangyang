@@ -394,6 +394,94 @@ test('mobile results show a figure once when its entire crop is already inside t
   }, 390)
 })
 
+test('mobile preview merges overlapping crops without losing the part beyond the question edge', options, async () => {
+  await withSourcePage('solve', async (page, state) => {
+    const candidate = state.batch.candidates[0]
+    const pageId = state.batch.pages[0].id
+    candidate.regions = [
+      { pageId, rect: { x: 180, y: 943, width: 487, height: 234 } },
+      { pageId, rect: { x: 51, y: 876, width: 949, height: 300 } },
+    ]
+    state.ready()
+    const original = structuredClone(candidate.regions)
+    state.batch.candidates.push({ ...structuredClone(candidate), id: 'second-candidate', regions: [{ pageId, rect: { x: 90, y: 200, width: 800, height: 80 } }] })
+    await page.reload()
+    await page.waitForSelector('.mobile-solve .answer-label')
+    const checkPreview = async () => {
+      await page.waitForSelector('.source-crop img')
+      await page.waitForFunction(() => {
+        const images = [...document.querySelectorAll('.source-crop img')]
+        return images.length > 0 && images.every(img => img.complete && img.naturalWidth)
+      })
+      const crops = await page.$$eval('.source-crop img', images => images.map(img => ({
+        width: parseFloat(img.style.width), height: parseFloat(img.style.height), left: parseFloat(img.style.left), top: parseFloat(img.style.top),
+      })))
+      assert.equal(crops.length, 1, 'overlapping question and figure should appear once in the lower preview')
+      for (const [property, expected] of Object.entries({ width: 1024 / 949 * 100, height: 1536 / 301 * 100, left: -51 / 949 * 100, top: -876 / 301 * 100 })) {
+        assert.ok(Math.abs(crops[0][property] - expected) < 0.01, `merged preview ${property} must preserve the full union, including the extra pixel`)
+      }
+      const frames = await page.$$eval('.original .frame[aria-pressed="true"]', elements => elements.map(el => ({ left: parseFloat(el.style.left), top: parseFloat(el.style.top), width: parseFloat(el.style.width), height: parseFloat(el.style.height) })))
+      assert.equal(frames.length, original.length, 'upper original keeps both source frames')
+      for (const [index, { rect }] of original.entries()) {
+        for (const [property, expected] of Object.entries({ left: rect.x / 1024 * 100, top: rect.y / 1536 * 100, width: rect.width / 1024 * 100, height: rect.height / 1536 * 100 })) {
+          assert.ok(Math.abs(frames[index][property] - expected) < 0.01, `upper frame ${index} ${property} must retain the source coordinates`)
+        }
+      }
+    }
+    await checkPreview()
+    const secondSaved = page.waitForResponse(response => response.url().endsWith('/presentation') && JSON.parse(response.request().postData() || '{}').viewState?.selectedCandidateId === 'second-candidate')
+    await page.click('.numbers button:nth-child(2):not(:disabled)')
+    await page.waitForFunction(() => document.querySelector('.numbers button:nth-child(2)')?.getAttribute('aria-pressed') === 'true' && !!document.querySelector('.mobile-solve .answer-label'))
+    assert.equal((await (await secondSaved).json()).data.viewState.selectedCandidateId, 'second-candidate')
+    await page.waitForNetworkIdle({ idleTime: 100 })
+    const firstSaved = page.waitForResponse(response => response.url().endsWith('/presentation') && JSON.parse(response.request().postData() || '{}').viewState?.selectedCandidateId === candidate.id)
+    await page.click('.numbers button:first-child:not(:disabled)')
+    await page.waitForFunction(() => document.querySelector('.numbers button:first-child')?.getAttribute('aria-pressed') === 'true' && !!document.querySelector('.mobile-solve .answer-label'))
+    await checkPreview()
+    assert.equal((await (await firstSaved).json()).data.viewState.selectedCandidateId, candidate.id)
+    await page.waitForNetworkIdle({ idleTime: 100 })
+    await page.reload()
+    await page.waitForSelector('.mobile-solve .answer-label')
+    await checkPreview()
+    assert.deepEqual(candidate.regions, original, 'preview does not change the stored source regions')
+    assert.deepEqual(state.calls, [], 'preview and switching do not recognize or collect another question')
+  }, 390)
+})
+
+test('mobile preview merges an overlap chain while keeping an independent figure separate', options, async () => {
+  await withSourcePage('solve', async (page, state) => {
+    const candidate = state.batch.candidates[0]
+    const pageId = state.batch.pages[0].id
+    candidate.regions = [
+      { pageId, rect: { x: 100, y: 200, width: 200, height: 100 } },
+      { pageId, rect: { x: 400, y: 200, width: 200, height: 100 } },
+      { pageId, rect: { x: 700, y: 400, width: 100, height: 100 } },
+      { pageId, rect: { x: 250, y: 200, width: 200, height: 100 } },
+    ]
+    state.ready()
+    await page.reload()
+    await page.waitForSelector('.mobile-solve .answer-label')
+    await page.waitForSelector('.source-crop img')
+    await page.waitForFunction(() => {
+      const images = [...document.querySelectorAll('.source-crop img')]
+      return images.length > 0 && images.every(img => img.complete && img.naturalWidth)
+    })
+    const crops = await page.$$eval('.source-crop img', images => images.map(img => ({ width: parseFloat(img.style.width), height: parseFloat(img.style.height), left: parseFloat(img.style.left), top: parseFloat(img.style.top) })))
+    assert.equal(crops.length, 2, 'connected overlapping crops appear once and the independent figure remains')
+    const merged = crops.find(crop => Math.abs(crop.width - 1024 / 500 * 100) < 0.01)
+    assert.ok(merged, 'the connected crops retain their complete combined width')
+    assert.ok(Math.abs(merged.height - 1536 / 100 * 100) < 0.01)
+    assert.ok(Math.abs(merged.left - -100 / 500 * 100) < 0.01)
+    assert.ok(Math.abs(merged.top - -200 / 100 * 100) < 0.01)
+    const independent = crops.find(crop => Math.abs(crop.width - 1024 / 100 * 100) < 0.01)
+    assert.ok(independent, 'the disjoint figure is still rendered at its own size')
+    assert.ok(Math.abs(independent.left - -700 / 100 * 100) < 0.01)
+    assert.ok(Math.abs(independent.top - -400 / 100 * 100) < 0.01)
+    assert.equal(await page.$$('.mobile-solve .original .frame').then(frames => frames.length), 4, 'all upper source frames remain unchanged')
+    assert.deepEqual(state.calls, [])
+  }, 390)
+})
+
 for (const budget of ['expired', 'active', 'expired since opening']) {
   test(`mobile locate retries the same page when its budget is ${budget}`, options, async () => {
     await withSourcePage('solve', async (page, state) => {
