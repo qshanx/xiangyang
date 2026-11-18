@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { createServer } from 'node:http'
 import { promisify } from 'node:util'
 import { resolve } from 'node:path'
 import { syntheticAgentEvidence } from './fixtures/coach-agent-evidence'
@@ -47,11 +48,118 @@ function input(execute: CoachAgentRun['execute']): CoachAgentRun {
 }
 async function collect(events: AsyncIterable<CoachAgentEvent>) { const result: CoachAgentEvent[] = []; for await (const event of events) result.push(event); return result }
 
+test('ordinary Agent drains an active real Gateway response beyond the response-header deadline', async () => {
+  const parts = Array.from({ length: 10 }, (_, index) => `第${index + 1}步。`)
+  const upstream = createServer((_request, response) => {
+    response.writeHead(200, { 'Content-Type': 'text/event-stream', 'X-AI-Route-Revision': revision })
+    const write = (delta: object, finishReason: string | null = null) => {
+      response.write(`data: ${JSON.stringify({ model: 'synthetic-v1', choices: [{ delta, finish_reason: finishReason }] })}\n\n`)
+    }
+    write({ content: parts[0] })
+    let next = 1
+    const timer = setInterval(() => {
+      if (next < parts.length) { write({ content: parts[next++] }); return }
+      clearInterval(timer)
+      write({}, 'stop')
+      response.end('data: [DONE]\n\n')
+    }, 120)
+    response.on('close', () => clearInterval(timer))
+  })
+  await new Promise<void>(resolve => upstream.listen(0, '127.0.0.1', resolve))
+  try {
+    const address = upstream.address()
+    assert.ok(address && typeof address !== 'string')
+    const port = new HttpChatCompletionAdapter({ baseUrl: `http://127.0.0.1:${address.port}`, accessSecret: 'synthetic', timeoutMs: 750 })
+    const events = await collect(new CoachAgentRunner(port).run({ ...input(async () => { assert.fail('plain teaching text does not need a tool') }), allowLongStreaming: true }))
+    const deltas = events.flatMap(event => event.type === 'text_delta' ? [event.text] : [])
+    assert.deepEqual(deltas, parts)
+    assert.deepEqual(events.at(-1), { type: 'completed', messages: [{ role: 'assistant', content: parts.join('') }], waiting: false, content: parts.join('') })
+  } finally {
+    upstream.closeAllConnections()
+    await new Promise<void>(resolve => upstream.close(() => resolve()))
+  }
+})
+
+test('a stalled non-success Gateway body still has an HTTP deadline', { timeout: 5000 }, async () => {
+  const upstream = createServer((_request, response) => {
+    response.writeHead(503, { 'Content-Type': 'application/json' })
+    response.write('{')
+  })
+  await new Promise<void>(resolve => upstream.listen(0, '127.0.0.1', resolve))
+  try {
+    const address = upstream.address()
+    assert.ok(address && typeof address !== 'string')
+    const port = new HttpChatCompletionAdapter({ baseUrl: `http://127.0.0.1:${address.port}`, accessSecret: 'synthetic', timeoutMs: 750 })
+    const result = new CoachAgentRunner(port).run(input(async () => { assert.fail('Gateway error cannot execute a tool') }))
+    const deadline = AbortSignal.timeout(2000)
+    const stillPending = new Promise((_, reject) => deadline.addEventListener('abort', () => reject(new Error('error response lost its HTTP deadline')), { once: true }))
+    await assert.rejects(Promise.race([collect(result), stillPending]), { name: 'AbortError' })
+  } finally {
+    upstream.closeAllConnections()
+    await new Promise<void>(resolve => upstream.close(() => resolve()))
+  }
+})
+
 test('Agent allows zero tools and returns only this turn transcript', async () => {
   const fake = scripted([[{ content: '你好。' }, { content: '', finishReason: 'stop' }]])
   const events = await collect(new CoachAgentRunner(fake.port).run(input(async () => { throw new Error('must not execute') })))
   assert.deepEqual(events.at(-1), { type: 'completed', messages: [{ role: 'assistant', content: '你好。' }], waiting: false, content: '你好。' })
   assert.equal(fake.requests[0].expectedRouteRevision, revision)
+})
+
+test('ordinary Agent continues once after a provider length finish and completes the same answer', async () => {
+  const fake = scripted([
+    [{ content: '先把两边同时加', finishReason: 'length' }],
+    [{ content: '上 2。' }, { content: '', finishReason: 'stop' }],
+  ])
+  const events = await collect(new CoachAgentRunner(fake.port).run({ ...input(async () => { assert.fail('plain answer cannot execute a tool') }), allowLongStreaming: true }))
+  assert.equal(fake.requests.length, 2)
+  assert.equal(fake.requests[1].maxTokens, fake.requests[0].maxTokens)
+  assert.equal(fake.requests[1].toolChoice, 'none')
+  assert.deepEqual(fake.requests[1].messages.at(-2), { role: 'assistant', content: '先把两边同时加' })
+  assert.equal(fake.requests[1].messages.at(-1)?.role, 'user')
+  assert.deepEqual(events.filter(event => event.type === 'text_delta'), [
+    { type: 'text_delta', text: '先把两边同时加' }, { type: 'text_delta', text: '上 2。' },
+  ])
+  const completed = events.filter(event => event.type === 'completed')
+  assert.equal(completed.length, 1)
+  assert.equal(completed[0].content, '先把两边同时加上 2。')
+})
+
+test('ordinary Agent keeps partial text and does not open a third generation after another length finish', async () => {
+  const fake = scripted([
+    [{ content: '前段' }, { content: '', finishReason: 'length' }],
+    [{ content: '后段' }, { content: '', finishReason: 'length' }],
+  ])
+  const seen: CoachAgentEvent[] = []
+  const collectFailed = async () => {
+    for await (const event of new CoachAgentRunner(fake.port).run({ ...input(async () => { assert.fail('unexpected tool') }), allowLongStreaming: true })) seen.push(event)
+  }
+  await assert.rejects(collectFailed, /输出上限/)
+  assert.equal(fake.requests.length, 2)
+  assert.deepEqual(seen, [{ type: 'text_delta', text: '前段' }, { type: 'text_delta', text: '后段' }])
+})
+
+test('a model cannot execute a tool instead of finishing the plain-text continuation', async () => {
+  const fake = scripted([
+    [{ content: '这是前段。' }, { content: '', finishReason: 'length' }],
+    callEvents(COACH_UI_TOOL.name, card),
+  ])
+  let executed = 0
+  const run = new CoachAgentRunner(fake.port).run({ ...input(async () => { executed++; return { output: {} } }), allowLongStreaming: true })
+  await assert.rejects(() => collect(run), /不完整/)
+  assert.equal(executed, 0)
+})
+
+test('an empty continuation does not mark the known partial answer as complete', async () => {
+  const fake = scripted([
+    [{ content: '这只是前段。' }, { content: '', finishReason: 'length' }],
+    [{ content: '  ' }, { content: '', finishReason: 'stop' }],
+  ])
+  const events: CoachAgentEvent[] = []
+  const run = new CoachAgentRunner(fake.port).run({ ...input(async () => { assert.fail('unexpected tool') }), allowLongStreaming: true })
+  await assert.rejects(async () => { for await (const event of run) events.push(event) }, /续写未返回内容/)
+  assert.equal(events.some(event => event.type === 'completed'), false)
 })
 
 test('Agent recovery retains saved text in completion and subsequent UI offsets without emitting it twice', async () => {
@@ -92,10 +200,11 @@ test('Agent returns search result to model and continues mixed text without earl
 })
 
 test('Agent rejects truncated calls before any execution', async () => {
-  const fake = scripted([[...callEvents(COACH_UI_TOOL.name, card).slice(0, -1), { content: '', finishReason: 'length' }]])
+  const fake = scripted([[{ content: '先看题。' }, ...callEvents(COACH_UI_TOOL.name, card).slice(0, -1), { content: '', finishReason: 'length' }]])
   let calls = 0
-  await assert.rejects(() => collect(new CoachAgentRunner(fake.port).run(input(async () => { calls++; return { output: {} } }))), /不完整/)
+  await assert.rejects(() => collect(new CoachAgentRunner(fake.port).run({ ...input(async () => { calls++; return { output: {} } }), allowLongStreaming: true })), /不完整/)
   assert.equal(calls, 0)
+  assert.equal(fake.requests.length, 1)
 })
 
 test('Agent invalid/unknown tools return correction data without executing', async () => {

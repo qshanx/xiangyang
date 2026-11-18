@@ -60,6 +60,8 @@ export interface ProxyFetchOptions extends RequestInit {
   timeout?: number | null
   /** 保留响应体流，不在代理层预先缓冲完整内容。 */
   streamResponse?: boolean
+  /** 流式调用方自行管控正文空闲时间时，HTTP 时限仅覆盖收到响应头之前。 */
+  timeoutUntilHeaders?: boolean
 }
 
 export async function proxyFetch(
@@ -85,11 +87,12 @@ export async function proxyFetch(
     if (externalSignal?.aborted) abort()
     else externalSignal?.addEventListener('abort', abort, { once: true })
     const cleanup = () => { if (timer) clearTimeout(timer); externalSignal?.removeEventListener('abort', abort) }
-    const { proxyUrl: _proxyUrl, bypassProxy: _bypassProxy, timeout: _timeout, streamResponse: _streamResponse, ...fetchOptions } = options || {}
+    const { proxyUrl: _proxyUrl, bypassProxy: _bypassProxy, timeout: _timeout, streamResponse: _streamResponse, timeoutUntilHeaders, ...fetchOptions } = options || {}
     let ownsStream = false
     try {
       const response = await fetch(url, { ...fetchOptions, signal: controller.signal } as RequestInit)
       if (options?.streamResponse && response.body) {
+        if (timeoutUntilHeaders && response.ok && timer) clearTimeout(timer)
         const reader = response.body.getReader()
         const body = new ReadableStream<Uint8Array>({
           async pull(sink) {
@@ -133,6 +136,7 @@ export async function proxyFetch(
 
     const req = mod.request(requestOptions, (res) => {
       if (options?.streamResponse) {
+        if (options.timeoutUntilHeaders && res.statusCode && res.statusCode >= 200 && res.statusCode < 300) req.setTimeout(0)
         const body = new ReadableStream<Uint8Array>({
           start(controller) {
             res.on('data', (chunk: Buffer) => controller.enqueue(new Uint8Array(chunk)))

@@ -83,6 +83,7 @@ export class CoachAgentRunner {
     const timer = input.allowLongStreaming ? undefined : setTimeout(() => controller.abort(new CoachAgentError('budget_exceeded', '本次回答已到时间上限，请继续提问。')), COACH_AGENT_LIMITS.milliseconds)
     const signal = controller.signal, messages = structuredClone(input.messages), transcript: ChatCompletionMessage[] = []
     let content = input.initialContent || '', callsUsed = 0, presentations = 0
+    let continuedText = false
     const boundedTool = async <T>(work: Promise<T>) => {
       const deadline = input.allowLongStreaming ? setTimeout(() => controller.abort(new CoachAgentError('budget_exceeded', '本次工具处理已到时间上限，请继续提问。')), COACH_AGENT_LIMITS.milliseconds) : undefined
       try { return await bounded(work, signal) } finally { if (deadline) clearTimeout(deadline) }
@@ -95,7 +96,7 @@ export class CoachAgentRunner {
         let turnText = '', finishReason: string | undefined, modelVerified = false
         const iterator = this.port.stream({ modelAlias: input.modelAlias, expectedRouteRevision: input.routeRevision,
           messages, maxTokens: input.maxTokens, temperature: 0.3, signal,
-          tools: input.tools.map(tool => ({ type: 'function', function: { name: tool.name, description: tool.description, parameters: tool.parameters } })), toolChoice: 'auto',
+          tools: input.tools.map(tool => ({ type: 'function', function: { name: tool.name, description: tool.description, parameters: tool.parameters } })), toolChoice: continuedText ? 'none' : 'auto',
         })[Symbol.asyncIterator]()
         try {
           while (true) {
@@ -104,21 +105,37 @@ export class CoachAgentRunner {
             const event = next.value
             if (event.model) { if (event.model !== input.actualModel) throw invalid(); modelVerified = true }
             if ((event.content || event.toolCallDeltas?.length) && !modelVerified) throw invalid()
-            if (event.toolCallDeltas) collector.add(event.toolCallDeltas)
+            if (event.toolCallDeltas?.length) {
+              if (continuedText) throw invalid()
+              collector.add(event.toolCallDeltas)
+            }
             if (event.finishReason) { if (finishReason && finishReason !== event.finishReason) throw invalid(); finishReason = event.finishReason }
             if (event.content) {
-              if (finishReason && finishReason !== 'stop' && finishReason !== 'tool_calls') throw invalid()
+              if (finishReason && finishReason !== 'stop' && finishReason !== 'tool_calls'
+                && !(input.allowLongStreaming && finishReason === 'length')) throw invalid()
               turnText += event.content; content += event.content
               if (content.length > COACH_AGENT_LIMITS.textChars) throw new CoachAgentError('budget_exceeded', '本次回答过长，请缩小问题范围。')
               await active(); yield { type: 'text_delta', text: event.content }
             }
           }
         } finally { void iterator.return?.().catch(() => {}) }
+        if (input.allowLongStreaming && finishReason === 'length' && turnText.trim()) {
+          collector.finish('stop') // Never resume an incomplete tool call as text.
+          if (continuedText || round + 1 === COACH_AGENT_LIMITS.rounds) {
+            throw new CoachAgentError('budget_exceeded', '本次回答已达输出上限，请继续提问。')
+          }
+          const partial: ChatCompletionMessage = { role: 'assistant', content: turnText }
+          messages.push(partial, { role: 'user', content: '请从上一段的末尾接着完成原问题。直接续写，不要重复已写的内容、题目或开场说明。' })
+          transcript.push(partial)
+          continuedText = true
+          continue
+        }
         if (!['stop', 'tool_calls'].includes(finishReason || '')) throw invalid()
         const calls = collector.finish(finishReason)
         const assistant: ChatCompletionMessage = { role: 'assistant', content: turnText, ...(calls.length ? { tool_calls: calls } : {}) }
         messages.push(assistant); transcript.push(assistant)
         if (!calls.length) {
+          if (continuedText && !turnText.trim()) throw new CoachAgentError('empty_response', '续写未返回内容，请继续提问。')
           if (!content.trim() && !presentations) throw new CoachAgentError('empty_response', 'AI 没有返回内容，请重试。')
           yield { type: 'completed', messages: transcript, waiting: false, content }; return
         }

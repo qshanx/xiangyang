@@ -113,8 +113,7 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
   let model = await db.aiModel.create({ data: { name: modelCode, provider: 'ollama', modelCode, encryptedApiKey: 'synthetic-unused', maxTokensLimit: 2000, allowStudentSelect: 1, connectionStatus: 1 } })
   model = await db.aiModel.update({ where: { id: model.id }, data: { agentCapability: { protocolVersion: 1, alias: modelCode, routeRevision: 'a'.repeat(64), configFingerprint: modelAgentFingerprint(model), verifiedAt: new Date().toISOString(), tools: true, streaming: true, vision: false, actualModel: modelCode, evidence: syntheticAgentEvidence(modelCode) } } })
   const routing = new ChatGatewayRouting(true, { [`ollama:${modelCode}`]: modelCode })
-  let response: 'card' | 'text' | 'fail' | 'partial-fail' | 'search-fail' | 'search-replay' | 'search-conflict' = 'card'
-  let truncated = false
+  let response: 'card' | 'text' | 'length-then-stop' | 'fail' | 'partial-fail' | 'search-fail' | 'search-replay' | 'search-conflict' = 'card'
   let replyText = '一起检查符号。'
   let beforeResponse: (() => Promise<void>) | undefined
   let toolCard = card
@@ -144,6 +143,12 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
     }
     if (response === 'fail') throw new Error('synthetic upstream interruption')
     if (response === 'partial-fail') { yield { content: '先检查条件。' }; throw new Error('synthetic partial interruption') }
+    if (response === 'length-then-stop') {
+      const continuing = request.toolChoice === 'none'
+      yield { content: continuing ? '上 2。' : '先把两边同时加' }
+      yield { content: '', finishReason: continuing ? 'stop' : 'length' }
+      return
+    }
     if (response === 'card') {
       if (toolCard === geometry) {
         const toolResults = request.messages.filter((message: any) => message.role === 'tool')
@@ -157,7 +162,7 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
       }
       yield { content: '', toolCallDeltas: [{ index: 0, id: `call-${calls}`, function: { name: 'present_learning_ui', arguments: JSON.stringify(toolCard) } }] }
       yield { content: '', finishReason: 'tool_calls' }
-    } else { yield { content: replyText }; yield { content: '', finishReason: truncated ? 'length' : 'stop' } }
+    } else { yield { content: replyText }; yield { content: '', finishReason: 'stop' } }
   } }
   const sessions = new StudentChatSessionService(db, {} as any)
   const identity = new TutorAnswerIdentityTransactionParticipant()
@@ -177,35 +182,6 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
     return events
   }
   try {
-    await t.test('临时诊断只返回给合成会话的已授权测试请求，并保留原错误和半段正文', async () => {
-      await db.chatSession.create({ data: { id: 1096, userId: student.id, selectedKbIds: '[]', selectedModelId: model.id, title: '合成流式诊断' } })
-      const ordinary = await session()
-      const dto = { content: '十二份微教案的合成测试', agentUiVersion: 1 as const }
-      const otherReply = async () => {
-        for await (const _ of service.streamMessage(1096, other.id, other.name || undefined, dto)) {}
-      }
-      response = 'text'
-      truncated = true
-      try {
-        await assert.rejects(otherReply, /不存在|无权/)
-        await assert.rejects(send(ordinary.id, dto), { message: 'AI 工具回复不完整，请重试。' })
-        await assert.rejects(send(1096, { ...dto, content: '同一测试会话的其他问题' }), { message: 'AI 工具回复不完整，请重试。' })
-        await assert.rejects(send(1096, dto), (error: Error) => {
-          const json = error.message.split('[coach_stream_diagnostic_1181] ')[1]
-          assert.ok(json)
-          const [observation] = JSON.parse(json)
-          assert.deepEqual({ ...observation, elapsedMs: 0 }, { finishReason: 'length', maxTokens: 2000, elapsedMs: 0 })
-          assert.equal(Number.isSafeInteger(observation.elapsedMs) && observation.elapsedMs >= 0, true)
-          return true
-        })
-        const last = (await read(1096)).at(-1)!
-        assert.equal(last.content, replyText)
-        assert.equal(last.contentType, 'process_failed')
-      } finally {
-        truncated = false
-        response = 'card'
-      }
-    })
     await t.test('v1 HTTP SSE retry of a v2 pure-UI continuation keeps the original v1 submission and returns one safe readable projection', async () => {
       const compat = await session()
       toolCard = card; response = 'card'
@@ -770,6 +746,29 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
       assert.equal(repeated.at(-1).content, first.at(-1).content)
       assert.equal((await read(target.id)).length, 2)
       response = 'card'; replyText = '一起检查符号。'
+    })
+
+    await t.test('普通教练连续两段仍只保存一条完整回答，同键重放不重新生成', async () => {
+      const target = await session()
+      const dto = { content: '请完整讲解原始合成例题', agentUiVersion: 1 }
+      const context = { idempotencyKey: `length-then-stop-${suffix}`, conversationRef: `student-v1-session:${target.id}` }
+      response = 'length-then-stop'
+      try {
+        const before = calls
+        const first = await send(target.id, dto, undefined, context)
+        assert.equal(calls, before + 2)
+        assert.equal(first.filter(event => event.type === 'completed').length, 1)
+        assert.equal(first.at(-1).content, '先把两边同时加上 2。')
+        const saved = await read(target.id)
+        assert.equal(saved.length, 2)
+        assert.equal(saved[0].content, dto.content)
+        assert.equal(saved[1].content, first.at(-1).content)
+        assert.equal(saved[1].contentType, null)
+        const repeated = await send(target.id, dto, undefined, context)
+        assert.equal(calls, before + 2)
+        assert.equal(repeated.at(-1).content, saved[1].content)
+        assert.deepEqual((await read(target.id)).map(row => row.id), saved.map(row => row.id))
+      } finally { response = 'card' }
     })
 
     await t.test('普通追问流中断后以同一请求恢复，保留前文且不重复消息', async () => {
