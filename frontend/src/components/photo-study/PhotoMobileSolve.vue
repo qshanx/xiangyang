@@ -92,12 +92,24 @@ function questionRegions(item?: CandidateView | null) {
   return (item?.regions || []).filter(region => region.pageId === id && region.role !== 'answer' && region.rect.width > 0 && region.rect.height > 0)
 }
 const sourceRegions = computed(() => {
-  const regions = questionRegions(props.candidate)
-  return regions.filter(({ rect }, index) => !regions.some(({ rect: other }, otherIndex) =>
-    (other.width > rect.width || other.height > rect.height || otherIndex < index) &&
-    other.x <= rect.x && other.y <= rect.y &&
-    other.x + other.width >= rect.x + rect.width && other.y + other.height >= rect.y + rect.height,
-  ))
+  const groups = questionRegions(props.candidate).map(region => [region])
+  for (let index = 0; index < groups.length; index++) {
+    const group = groups[index]
+    const otherIndex = groups.findIndex((other, next) => next > index && group.some(({ rect }) => other.some(({ rect: other }) =>
+      rect.x < other.x + other.width && other.x < rect.x + rect.width &&
+      rect.y < other.y + other.height && other.y < rect.y + rect.height)))
+    if (otherIndex < 0) continue
+    group.push(...groups[otherIndex])
+    groups.splice(otherIndex, 1)
+    index = -1
+  }
+  return groups.map(group => group.reduce((region, other) => {
+    const rect = region.rect, x = Math.min(rect.x, other.rect.x), y = Math.min(rect.y, other.rect.y)
+    return { ...region, role: region.role === 'material' && other.role === 'material' ? 'material' : 'stem', rect: {
+      x, y, width: Math.max(rect.x + rect.width, other.rect.x + other.rect.width) - x,
+      height: Math.max(rect.y + rect.height, other.rect.y + other.rect.height) - y,
+    } }
+  }))
 })
 const frames = computed(() => questions.value.flatMap(item => questionRegions(item).map(({ role, rect }, index) => {
   const { width, height } = props.page
