@@ -66,7 +66,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElButton, ElMessage } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
 import request, { postJsonWithHeaderTime } from '@/api/request'
-import { createQuestionLearningSession, questionLearningSteps, questionLearningCompletionMessage, type LearningAction, type LearningIntent } from '@/modules/wrong-question-learning-session'
+import { createQuestionLearningSession, isSamePhotoPracticeRequest, questionLearningSteps, questionLearningCompletionMessage, type LearningAction, type LearningIntent } from '@/modules/wrong-question-learning-session'
 import { showCoachingCompletionFireworks } from './components/coaching-completion-fireworks'
 import { createWrongQuestionStream } from '@/modules/wrong-question-stream'
 import { subscribeSessionEpoch } from '@/modules/auth-session'
@@ -333,7 +333,20 @@ async function completeQuestion(){
  if(!snapshot.value.canComplete){error.value='先完成并答对一道变式题';return}
  try{await execute('/action',session.completionCommand())}catch{error.value='本浏览器暂时无法保存完成请求，请释放存储空间后重试。'}
 }
-function retryDialogue(){const value=snapshot.value?.dialoguePending;if(value)void execute('/action',{...value,version:snapshot.value!.version,...(value.action==='navigate'?{viewPhase:'practice'}:{})})}
+function retryDialogue() {
+  const practice = snapshot.value
+  const intent = practice?.dialoguePending
+  if (!practice || !intent) return
+  if (pending.value) {
+    if (isSamePhotoPracticeRequest(pending.value, intent)) {
+      void retry()
+    } else {
+      error.value = '还有一条请求未确认，请先重试原请求或同步进度。'
+    }
+    return
+  }
+  void execute('/action', { ...intent, version: practice.version, ...(intent.action === 'navigate' ? { viewPhase: 'practice' } : {}) })
+}
 function answerRound(round:Round){if(!snapshot.value||snapshot.value.historicalVersion||busy.value||pending.value||imageRestoreFailed.value||voiceInputState.value!=='idle'||round.closed||phase.value!=='practice'||!roundAnswerComplete(round))return;const question=questionForRound(round),source=roundAnswer(round),answer=source.answer;if(!source.fromCard&&(image.value||imagePreparing.value||imageOptimizationFailed.value))return;if(question&&answer.length>2000){error.value='题卡答案过长，请缩短答案，详细过程可以在对话框补充。';return}if(question&&!source.fromCard)answers.value[round.id]='';void execute('/action',session.command('answer',answer,{questionId:round.id}),false,source.fromCard)}
 async function acceptImage(file?:File) {
   if(!file || snapshot.value?.historicalVersion || busy.value || pending.value || imagePreparing.value || voiceInputState.value !== 'idle')return

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createQuestionLearningSession, questionLearningSteps } from '../src/modules/wrong-question-learning-session.ts'
+import { createQuestionLearningSession, isSamePhotoPracticeRequest, questionLearningSteps } from '../src/modules/wrong-question-learning-session.ts'
 import { invalidateSessionEpoch } from '../src/modules/auth-session.ts'
 const memory=()=>{const entries=new Map();return {getItem:key=>entries.get(key)||null,setItem:(key,value)=>entries.set(key,value),removeItem:key=>entries.delete(key)}}
 const imageStore=()=>{const records=new Map();return {records,async put(key,value){records.set(key,value)},async get(key){return records.get(key)},async remove(key){records.delete(key)},async clearScope(scope){for(const [key,value]of records)if(value.scope===scope)records.delete(key)}}}
@@ -314,4 +314,18 @@ for(const source of [false,undefined])test(`restored answer source ${source===fa
  const restored=createQuestionLearningSession(target,storage),actual=await restored.restoreIntent()
  assert.deepEqual(actual,intent);assert.equal(actual.preserveComposer,source);assert.equal(restored.draft('practice'),'独立草稿')
  assert.equal('preserveComposer' in actual.body,false)
+})
+
+test('photo practice can replay only the corresponding saved action', async () => {
+ const storage=memory(),target=targets[1],session=createQuestionLearningSession(target,storage,()=> 'original-practice-request')
+ session.accept(snapshot(target,'practice',6))
+ const command=session.command('answer','8',{questionId:'round-1'})
+ const ownIntent={path:'/action',body:command,stream:false,preserveComposer:true}
+ await session.persistIntent(ownIntent)
+ const restored=await createQuestionLearningSession(target,storage).restoreIntent()
+ assert.equal(isSamePhotoPracticeRequest(restored,command),true)
+ assert.equal(isSamePhotoPracticeRequest(restored,{...command,requestId:'another-request'}),false)
+ assert.equal(isSamePhotoPracticeRequest(restored,{...command,action:'dialogue_pause'}),false)
+ assert.equal(isSamePhotoPracticeRequest({...restored,path:'/image'},command),false)
+ assert.deepEqual(restored,ownIntent)
 })

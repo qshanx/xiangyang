@@ -344,13 +344,18 @@ for (const closed of [false, true]) test(`upgrade recovery: legacy answer source
  }finally{await browser.close()}
 })
 
-for (const legacyLocal of [true, false]) test(`upgrade recovery: ${legacyLocal ? 'legacy local retry' : 'server pending retry'} keeps safe discussion in the card`, { skip: !base || !chrome, timeout: 30000 }, async () => {
+for (const { legacyLocal, recoveryButton, mobile } of [
+ { legacyLocal: true, recoveryButton: '重试原请求', mobile: false },
+ { legacyLocal: false, recoveryButton: '继续处理', mobile: false },
+ { legacyLocal: true, recoveryButton: '继续处理', mobile: true },
+]) test(`upgrade recovery: ${mobile ? 'mobile with both pending notices' : legacyLocal ? 'legacy local retry' : 'server pending retry'} keeps safe discussion in the card`, { skip: !base || !chrome, timeout: 30000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
  const browser=await puppeteer.launch({executablePath:chrome,headless:true,args:['--no-sandbox']})
  const sid='10551055-1055-4055-8055-105510551055',draft=legacyLocal?'独立重试草稿':''
  const command={action:'dialogue_answer',questionId:'legacy-safe',requestId:'legacy-retry',message:'8',version:1}
  try {
   const page=await browser.newPage();page.setDefaultTimeout(5000)
+  if (mobile) await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true})
   await page.evaluateOnNewDocument(({sid,draft,command,legacyLocal})=>{
    localStorage.setItem('xy-token','e30.'+btoa(JSON.stringify({sub:1055,activeRole:'student'}))+'.synthetic');localStorage.setItem('xy-role','student')
    if(!sessionStorage.getItem('legacy-safe-seeded')){
@@ -379,14 +384,35 @@ for (const legacyLocal of [true, false]) test(`upgrade recovery: ${legacyLocal ?
   })
   await page.goto(`${base}/student/ai-teacher/wrong-question/1055`)
   await page.waitForSelector('.question-card input[aria-label="题卡答案"]')
-  await page.evaluate(label=>[...document.querySelectorAll('button')].find(button=>button.textContent.trim()===label).click(),legacyLocal?'重试原请求':'继续处理')
+  if (mobile) {
+   await page.waitForFunction(() => document.querySelector('.learning-panel > .error')?.textContent.includes('上次请求尚未确认')
+    && document.querySelector('.learning-panel')?.textContent.includes('上次练习尚未完成'))
+   assert.equal(await page.$eval('.photo-session-coach button[type="submit"]', button => button.disabled), true)
+   assert.equal(await page.$eval('textarea[aria-label="给教练的消息"]', input => input.value), draft)
+  }
+  const capture = async phase => {
+   if (!mobile || !process.env.PHOTO_LAYOUT_SCREENSHOTS) return
+   await mkdir(process.env.PHOTO_LAYOUT_SCREENSHOTS, {recursive:true})
+   await page.screenshot({path:join(process.env.PHOTO_LAYOUT_SCREENSHOTS, `issue-1005-${phase}.png`)})
+  }
+  await capture('both-pending')
+  const recovery = page.waitForRequest(request => request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/coaching/action'))
+   .catch(() => null)
+  await page.evaluate(label=>{
+   const button=[...document.querySelectorAll('button')].find(button=>button.textContent.trim()===label)
+   if (!button || button.disabled) throw Error('恢复按钮未启用')
+   button.click()
+  },recoveryButton)
+  assert.ok(await recovery, '恢复按钮必须发送原练习请求')
   await page.waitForFunction(()=>document.querySelector('[role="log"]')?.textContent.includes('暂时无法可靠核对')&&!document.querySelector('textarea[aria-label="给教练的消息"]')?.readOnly)
+  if (mobile) assert.equal(await page.$eval('.photo-session-coach button[type="submit"]', button => button.disabled), false)
+  await capture('recovered')
   for(const reload of [false,true]){
    if(reload){await page.reload();await page.waitForSelector('.question-card input[aria-label="题卡答案"]:not(:disabled)')}
    assert.equal(await page.$eval('textarea[aria-label="给教练的消息"]',el=>el.value),draft)
    assert.equal(await page.$eval('.question-card input[aria-label="题卡答案"]',el=>el.value),'8')
   }
-  assert.equal(actions.length,1);assert.equal(round.responses.length,0);assert.equal('preserveComposer' in actions[0],false)
+  assert.deepEqual(actions,[command]);assert.equal(round.responses.length,0)
  }finally{await browser.close()}
 })
 
