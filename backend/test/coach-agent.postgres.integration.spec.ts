@@ -114,6 +114,7 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
   model = await db.aiModel.update({ where: { id: model.id }, data: { agentCapability: { protocolVersion: 1, alias: modelCode, routeRevision: 'a'.repeat(64), configFingerprint: modelAgentFingerprint(model), verifiedAt: new Date().toISOString(), tools: true, streaming: true, vision: false, actualModel: modelCode, evidence: syntheticAgentEvidence(modelCode) } } })
   const routing = new ChatGatewayRouting(true, { [`ollama:${modelCode}`]: modelCode })
   let response: 'card' | 'text' | 'fail' | 'partial-fail' | 'search-fail' | 'search-replay' | 'search-conflict' = 'card'
+  let truncated = false
   let replyText = '一起检查符号。'
   let beforeResponse: (() => Promise<void>) | undefined
   let toolCard = card
@@ -156,7 +157,7 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
       }
       yield { content: '', toolCallDeltas: [{ index: 0, id: `call-${calls}`, function: { name: 'present_learning_ui', arguments: JSON.stringify(toolCard) } }] }
       yield { content: '', finishReason: 'tool_calls' }
-    } else { yield { content: replyText }; yield { content: '', finishReason: 'stop' } }
+    } else { yield { content: replyText }; yield { content: '', finishReason: truncated ? 'length' : 'stop' } }
   } }
   const sessions = new StudentChatSessionService(db, {} as any)
   const identity = new TutorAnswerIdentityTransactionParticipant()
@@ -176,6 +177,35 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
     return events
   }
   try {
+    await t.test('临时诊断只返回给合成会话的已授权测试请求，并保留原错误和半段正文', async () => {
+      await db.chatSession.create({ data: { id: 1096, userId: student.id, selectedKbIds: '[]', selectedModelId: model.id, title: '合成流式诊断' } })
+      const ordinary = await session()
+      const dto = { content: '十二份微教案的合成测试', agentUiVersion: 1 as const }
+      const otherReply = async () => {
+        for await (const _ of service.streamMessage(1096, other.id, other.name || undefined, dto)) {}
+      }
+      response = 'text'
+      truncated = true
+      try {
+        await assert.rejects(otherReply, /不存在|无权/)
+        await assert.rejects(send(ordinary.id, dto), { message: 'AI 工具回复不完整，请重试。' })
+        await assert.rejects(send(1096, { ...dto, content: '同一测试会话的其他问题' }), { message: 'AI 工具回复不完整，请重试。' })
+        await assert.rejects(send(1096, dto), (error: Error) => {
+          const json = error.message.split('[coach_stream_diagnostic_1181] ')[1]
+          assert.ok(json)
+          const [observation] = JSON.parse(json)
+          assert.deepEqual({ ...observation, elapsedMs: 0 }, { finishReason: 'length', maxTokens: 2000, elapsedMs: 0 })
+          assert.equal(Number.isSafeInteger(observation.elapsedMs) && observation.elapsedMs >= 0, true)
+          return true
+        })
+        const last = (await read(1096)).at(-1)!
+        assert.equal(last.content, replyText)
+        assert.equal(last.contentType, 'process_failed')
+      } finally {
+        truncated = false
+        response = 'card'
+      }
+    })
     await t.test('v1 HTTP SSE retry of a v2 pure-UI continuation keeps the original v1 submission and returns one safe readable projection', async () => {
       const compat = await session()
       toolCard = card; response = 'card'
