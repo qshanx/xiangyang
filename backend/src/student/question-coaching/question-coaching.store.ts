@@ -3,6 +3,7 @@ import type { CoachingState } from './question-coaching.service'
 
 export type CoachTarget = { kind: 'wrong-question'; id: number } | { kind: 'photo-session'; id: string }
 export type CoachingImage = { mimeType: string; data: Buffer }
+export type SourceImagePurpose = 'wrong-book-preview'
 /** Normalized private context. Bytes are available only through authorized image reads. */
 export type CoachingContext = {
   id: number | string; userId: number; target: CoachTarget; wrongQuestionId?: number | null
@@ -22,5 +23,5 @@ export interface QuestionCoachingStore {
   compareAndSwap(userId: number, target: CoachTarget, expected: CoachingState | null, next: CoachingState, expectedRevision?: number): Promise<CoachingState>
   saveImageAndState(userId: number, target: CoachTarget, image: CoachingImage, expected: CoachingState | null, next: CoachingState, expectedRevision?: number): Promise<CoachingState>
   readImage(userId: number, target: CoachTarget, imageId: number): Promise<CoachingImage>
-  readSourceImage(userId: number, target: CoachTarget): Promise<CoachingImage>
+  readSourceImage(userId: number, target: CoachTarget, purpose?: SourceImagePurpose): Promise<CoachingImage>
 }

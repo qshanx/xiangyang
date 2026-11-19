@@ -25,7 +25,7 @@ import request from '@/api/request'
 import { captureSessionEpoch, isSessionEpochCurrent } from '@/modules/auth-session'
 import type { GeometryDiagram } from '@/modules/wrong-question-geometry'
 import WrongQuestionGeometryDiagram from './WrongQuestionGeometryDiagram.vue'
-const props = defineProps<{ wrongQuestionId?: number; photoSessionId?: string; hasSourceImage?: boolean; coachingImageId?: number; diagram?: GeometryDiagram }>()
+const props = defineProps<{ wrongQuestionId?: number; photoSessionId?: string; hasSourceImage?: boolean; coachingImageId?: number; diagram?: GeometryDiagram; wrongBookPreview?: boolean }>()
 const supplemented = ref(false)
 const hasImage = computed(() => !!props.photoSessionId || !!props.coachingImageId || props.hasSourceImage || supplemented.value)
 const imageUrl = ref(''), candidateUrl = ref(''), error = ref(''), loading = ref(false), saving = ref(false)
@@ -44,7 +44,7 @@ async function loadImage() {
   const current = ++generation, epoch = captureSessionEpoch()
   loading.value = true; error.value = ''
   try {
-    const blob = await request.get(path(), { responseType: 'blob' }) as unknown as Blob
+    const blob = await request.get(path(), { responseType: 'blob', params: props.wrongBookPreview ? { view: 'preview' } : undefined }) as unknown as Blob
     if (disposed || current !== generation || !isSessionEpochCurrent(epoch)) return
     if (!(blob instanceof Blob) || !['image/jpeg', 'image/png', 'image/webp'].includes(blob.type)) throw new Error('invalid_image')
     if (imageUrl.value) URL.revokeObjectURL(imageUrl.value)

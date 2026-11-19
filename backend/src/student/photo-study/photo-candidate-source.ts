@@ -1,7 +1,7 @@
 import { ConflictException, NotFoundException } from '@nestjs/common'
 import type { PhotoPageAgentView, WholePageReview, WholePageSource } from './photo-agent-contract'
 import { decodePhotoAssessment } from './photo-agent-contract'
-import { cropRegions, validateRegions } from './photo-regions'
+import { cropRegions, mergeOverlappingPreviewRegions, validateRegions } from './photo-regions'
 import type { Region } from './photo-study.types'
 
 type CandidateSource = { source?: unknown; regions: unknown; review?: unknown; status?: string }
@@ -33,10 +33,12 @@ export function wholePageResolved(candidate: CandidateSource): boolean {
   const review = wholePageReview(candidate)
   return review?.decision === 'correct' || review?.decision === 'excluded'
 }
-export async function photoCandidateImage(candidate: CandidateSource, pages: Array<{ id: string; mimeType?: string; width: number; height: number; data: Uint8Array }>) {
+export async function photoCandidateImage(candidate: CandidateSource, pages: Array<{ id: string; mimeType?: string; width: number; height: number; data: Uint8Array }>, mergePreviewRegions = false) {
   const source = wholePageSource(candidate)
-  if (!source) return cropRegions(validateRegions(candidate.regions as Region[], pages), pages.map(page => ({ ...page, data: Buffer.from(page.data) })))
-  if (Array.isArray(candidate.regions) && candidate.regions.length) return cropRegions(validateRegions(candidate.regions as Region[], pages), pages.map(page => ({ ...page, data: Buffer.from(page.data) })))
+  if (!source || (Array.isArray(candidate.regions) && candidate.regions.length)) {
+    const regions = validateRegions(candidate.regions as Region[], pages)
+    return cropRegions(mergePreviewRegions && !source ? mergeOverlappingPreviewRegions(regions) : regions, pages.map(page => ({ ...page, data: Buffer.from(page.data) })))
+  }
   const page = pages.find(page => page.id === source.pageId)
   if (!page?.mimeType) throw new NotFoundException('原题图片不存在')
   return { mimeType: page.mimeType, data: Buffer.from(page.data) }

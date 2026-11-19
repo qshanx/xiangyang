@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ServiceUnavailableException } from '@nestjs/common'
 import { readFile } from 'node:fs/promises'
-import type { CoachTarget, QuestionCoachingStore } from './question-coaching.store'
+import type { CoachTarget, QuestionCoachingStore, SourceImagePurpose } from './question-coaching.store'
 import type { ConversationStream, WrongQuestionConversation } from '../wrong-question-conversation'
 import { dialogueProgress, isRepeatedDialogueQuestion, publicDialoguePractice, startsGuidedRound, type DialoguePractice } from '../wrong-question-dialogue-practice'
 import { readCoachJudgment, validateCoachAnswer } from '../wrong-question-card-protocol'
@@ -31,7 +31,7 @@ export class QuestionCoachingService {
   private readonly dialogueRequests = new Map<string, Promise<unknown>>()
   constructor(private readonly store: QuestionCoachingStore, private readonly coach: StudentWrongQuestionAiAnalysisService) {}
   private ownedQuestion(userId: number, target: CoachTarget) { return this.store.load(userId, target) }
-  sourceImage(userId: number, target: CoachTarget) { return this.store.readSourceImage(userId, target) }
+  sourceImage(userId: number, target: CoachTarget, purpose?: SourceImagePurpose) { return this.store.readSourceImage(userId, target, purpose) }
   async coaching(userId: number, id: CoachTarget) {
     const row = await this.ownedQuestion(userId, id)
     const state = readCoaching(row.coachingState)

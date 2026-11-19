@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import sharp = require('sharp')
 import { sourceImageData, validatedSourceImageData } from './wrong-question-source-image'
+import type { SourceImagePurpose } from './question-coaching/question-coaching.store'
 import type { RecognitionPreview } from './wrong-question-recognition-preview'
 import { StudentWrongQuestionAiAnalysisService, type UploadedWrongQuestionCard, type UploadedWrongQuestionVariant } from './student-wrong-question-ai-analysis.service'
 import { readTeachBack, TEACH_BACK_PROTOCOL_VERSION, TEACH_BACK_QUOTE_KEYS, type WrongQuestionTeachBack } from './wrong-question-teachback-assessment'
@@ -337,8 +338,8 @@ export class StudentUploadedWrongQuestionService {
     return this.coaching(userId, id)
   }
 
-  async sourceImage(userId: number, id: number) {
-    if (await this.prisma.photoStudyCandidate?.findFirst({ where: { wrongQuestionId: id, batch: { userId } }, select: { id: true } })) return this.common.sourceImage(userId, { kind: 'wrong-question', id })
+  async sourceImage(userId: number, id: number, purpose?: SourceImagePurpose) {
+    if (await this.prisma.photoStudyCandidate?.findFirst({ where: { wrongQuestionId: id, batch: { userId } }, select: { id: true } })) return this.common.sourceImage(userId, { kind: 'wrong-question', id }, purpose)
     await this.ownedQuestion(userId, id)
     const source = await (this.prisma as any).studentWrongQuestionSourceImage.findFirst({ where: { wrongQuestionId: id }, select: { mimeType: true, data: true, sha256: true } })
     if (!source) throw new NotFoundException('这道题尚未保留原图，请补传原图')
@@ -354,7 +355,7 @@ export class StudentUploadedWrongQuestionService {
     // Only read metadata here; cached previews never reread or crop the full page.
     const row = await this.prisma.wrongQuestion.findFirst({ where: { id, userId }, select: {
       sourceImage: { select: { sha256: true } },
-      photoStudyCandidate: { select: { id: true, revision: true, regions: true, source: true, batch: { select: { userId: true, pages: { select: { id: true, sha256: true }, orderBy: { id: 'asc' } } } } } },
+      photoStudyCandidate: { select: { id: true, revision: true, regions: true, source: true, batch: { select: { userId: true, mode: true, pages: { select: { id: true, sha256: true }, orderBy: { id: 'asc' } } } } } },
     } })
     if (!row || (row.photoStudyCandidate && row.photoStudyCandidate.batch.userId !== userId)) throw new NotFoundException('错题图片不存在')
     if (!row.sourceImage && !row.photoStudyCandidate) throw new NotFoundException('这道题尚未保留原图')
@@ -363,7 +364,7 @@ export class StudentUploadedWrongQuestionService {
     for (const [cachedKey, value] of this.thumbnails) if (value.expiresAt <= now) this.thumbnails.delete(cachedKey)
     const cached = this.thumbnails.get(key)
     if (cached) return cached
-    const source = await this.sourceImage(userId, id)
+    const source = await this.sourceImage(userId, id, 'wrong-book-preview')
     const data = await sharp(source.data, { limitInputPixels: 40_000_000 }).rotate().resize({ width: 480, height: 480, fit: 'inside', withoutEnlargement: true }).webp({ quality: 75 }).toBuffer()
     const result = { data, etag: `"${createHash('sha256').update(key).update(data).digest('hex')}"`, expiresAt: now + 300_000 }
     // Bound both entry count and retained bytes (at most 16 MiB per process).
