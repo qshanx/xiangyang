@@ -165,7 +165,9 @@ export function moduleTests(component, root = process.cwd()) {
     return tests
   }
   const focused = changedModuleTests(component, root)
-  if (focused) return focused
+  const frontendBrowserOnly = component === 'frontend-student-learning'
+    && focused?.every(file => file.includes('.browser.integration.'))
+  if (focused && !frontendBrowserOnly) return focused
   if (!['backend-student-learning', 'frontend-student-learning'].includes(component)) throw Error('未知业务模块')
   const owner = component.split('-')[0]
   const extension = owner === 'backend' ? '.spec.ts' : '.spec.mjs'
@@ -178,6 +180,9 @@ export function moduleTests(component, root = process.cwd()) {
   }
   const tests = [...names].filter(name => owner !== 'frontend' || !/^mobile[-.]/i.test(name)).sort().map(name => `test/${name}`)
   if (!tests.length) throw Error('模块缺少测试，拒绝空检查')
+  // A focused browser change still needs unit tests because the runners
+  // execute and verify those two test groups separately.
+  if (frontendBrowserOnly) return [...tests.filter(file => !file.includes('.browser.integration.')), ...focused].sort()
   return tests
 }
 export function moduleBrowserTests(component, root = process.cwd()) {
