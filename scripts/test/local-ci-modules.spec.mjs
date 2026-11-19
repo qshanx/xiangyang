@@ -213,6 +213,23 @@ test('focused registry points to existing reviewed sources and tests', () => {
   }
 })
 
+test('frontend browser-only focus keeps module unit coverage alongside the selected browser file', () => {
+  const previous = process.env.LOCAL_CI_CHANGED_FILES
+  const browser = 'test/wrong-question-coach-entry.browser.integration.spec.mjs'
+  try {
+    process.env.LOCAL_CI_CHANGED_FILES = JSON.stringify([
+      'frontend/src/views/student/WrongQuestionCoach.vue',
+      'frontend/' + browser,
+    ])
+    const main = 'frontend-student-learning'
+    assert.ok(moduleTests(main).includes('test/wrong-question-learning-session.spec.mjs'))
+    assert.deepEqual(moduleBrowserTests(main), [browser])
+  } finally {
+    if (previous === undefined) delete process.env.LOCAL_CI_CHANGED_FILES
+    else process.env.LOCAL_CI_CHANGED_FILES = previous
+  }
+})
+
 test('changed source selects only its directly named module test', () => {
   const previous = process.env.LOCAL_CI_CHANGED_FILES
   process.env.LOCAL_CI_CHANGED_FILES = JSON.stringify([
