@@ -555,6 +555,40 @@ async function withConversation(content,verify,{stage='practice',learningMap,bac
 }
 
 
+test('错题辅导输入4001字时保留原草稿并阻止发送，缩到4000字后原样发送', { skip, timeout: 20_000 }, async () => {
+  await withConversation('请说说你的思路', async (page, requests) => {
+    await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true })
+    const editor = 'textarea[aria-label="给教练的消息"]'
+    const send = '.composer button[type="submit"]'
+    const withinLimit = '甲'.repeat(4000)
+    const rawDraft = withinLimit + '终'
+    const evidence = process.env.WRONG_QUESTION_DRAFT_EVIDENCE
+    await page.waitForSelector(editor, { visible: true })
+    await page.focus(editor)
+    await page.keyboard.sendCharacter(rawDraft)
+    if (evidence) await page.screenshot({ path: evidence + '/before-refresh.png' })
+    assert.equal(await page.$eval(editor, el => el.value.length), 4001, '输入框必须保留所有 4001 字')
+    assert.equal(await page.$eval(editor, el => el.value), rawDraft)
+    await page.waitForSelector('#wrong-draft-limit', { visible: true })
+    assert.equal(await page.$eval(send, el => el.disabled), true)
+    await page.keyboard.press('Enter')
+    assert.equal(requests.length, 0)
+
+    await page.reload()
+    await page.waitForSelector('#wrong-draft-limit', { visible: true })
+    assert.equal(await page.$eval(editor, el => el.value), rawDraft)
+    assert.equal(await page.$eval(send, el => el.disabled), true)
+    if (evidence) await page.screenshot({ path: evidence + '/after-refresh.png' })
+    await page.$eval(editor, el => { el.focus(); el.setSelectionRange(4000, 4001) })
+    await page.keyboard.press('Backspace')
+    await page.waitForSelector(send + ':not(:disabled)', { visible: true })
+    await page.click(send)
+    await page.waitForFunction(() => document.querySelector('.conversation')?.textContent.includes('作答已收到'))
+    assert.equal(requests.length, 1)
+    assert.equal(requests[0].message, withinLimit)
+  })
+})
+
 test('错题语音超限保留全文并禁止按钮和回车发送，缩短后恢复', { skip, timeout: 20_000 }, async () => {
   await withVoiceReceiver(async ({ setupVoice, received }) => {
     await withConversation('请说说你的思路', async (page, requests) => {
