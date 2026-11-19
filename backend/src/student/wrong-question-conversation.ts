@@ -31,6 +31,13 @@ function requestsOriginalDiagram(message: string) {
   return /(?:画|绘|作|补).{0,16}(?:图|示意|几何)|(?:图|示意图|几何图).{0,16}(?:画|绘|作|补)|(?:出|生成).{0,16}(?:带图|图形|几何图)/.test(sourceRequest)
 }
 
+function isCollectedPhotoOrigin(candidate: { id: string; status: string; batch: { mode: string; contractVersion: number } }, sourceContextRef?: string | null) {
+  if (candidate.status === 'collected') return true
+  // A mobile explanation read used to reset the candidate status after it was collected.
+  return candidate.status === 'ready' && sourceContextRef === `photo-study:${candidate.id}`
+    && candidate.batch.mode === 'solve' && candidate.batch.contractVersion === 2
+}
+
 /** Private implementation of the existing uploaded wrong-question service, not a second learning owner. */
 export class WrongQuestionConversationSession {
   constructor(private readonly prisma: PrismaClient, private readonly coach: StudentWrongQuestionAiAnalysisService) {}
@@ -38,8 +45,11 @@ export class WrongQuestionConversationSession {
   private async owned(userId: number, id: number) {
     const row = await this.prisma.wrongQuestion.findFirst({ where: { id, userId }, include: { question: { include: { options: true } } } })
     if (!row) throw new NotFoundException('错题不存在')
-    const photo = await this.prisma.photoStudyCandidate?.findFirst({ where: { wrongQuestionId: id, batch: { userId }, wrongQuestion: { userId } }, select: { status: true, session: { select: { id: true } } } })
-    if (photo && (photo.status !== 'collected' || photo.session)) throw new ConflictException('此题使用拍题四步辅导，请返回当前学习会话')
+    const photo = await this.prisma.photoStudyCandidate?.findFirst({
+      where: { wrongQuestionId: id, batch: { userId }, wrongQuestion: { userId } },
+      select: { id: true, status: true, session: { select: { id: true } }, batch: { select: { mode: true, contractVersion: true } } },
+    })
+    if (photo && (photo.session || !isCollectedPhotoOrigin(photo, row.sourceContextRef))) throw new ConflictException('此题使用拍题四步辅导，请返回当前学习会话')
     return { ...row, photoStudyOrigin: !!photo }
   }
 
@@ -47,8 +57,11 @@ export class WrongQuestionConversationSession {
 
   private async source(userId: number, id: number, photo: boolean) {
     if (!photo) return this.prisma.studentWrongQuestionSourceImage.findFirst({ where: { wrongQuestionId: id } })
-    const candidate = await this.prisma.photoStudyCandidate.findFirst({ where: { wrongQuestionId: id, status: 'collected', session: null, batch: { userId }, wrongQuestion: { userId } }, include: { batch: { include: { pages: true } } } })
-    if (!candidate) throw new NotFoundException('原题图片不存在')
+    const candidate = await this.prisma.photoStudyCandidate.findFirst({
+      where: { wrongQuestionId: id, session: null, batch: { userId }, wrongQuestion: { userId } },
+      include: { batch: { include: { pages: true } }, wrongQuestion: { select: { sourceContextRef: true } } },
+    })
+    if (!candidate || !isCollectedPhotoOrigin(candidate, candidate.wrongQuestion?.sourceContextRef)) throw new NotFoundException('原题图片不存在')
     return photoCandidateImage(candidate, candidate.batch.pages)
   }
 

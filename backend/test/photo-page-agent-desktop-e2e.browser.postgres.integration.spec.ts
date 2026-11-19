@@ -43,8 +43,13 @@ import { PhotoPageAgentService } from '../src/student/photo-study/photo-page-age
 import { photoSse, syntheticPhotoModel, syntheticPhotoProbeFetcher } from './fixtures/photo-agent-official'
 
 const database = process.env.PHOTO_AGENT_BROWSER_DATABASE_URL
+const rectangleStem = '下图是一个长方形，长8厘米，宽5厘米，求它的周长。'
+const rectangleExplanation = '长方形有两条长和两条宽，所以周长是（8＋5）×2＝26 厘米。'
+const firstMessage = '为什么要把长和宽相加后乘 2？'
+const legacyMessage = '请画个示意图。如果宽增加 1 厘米，周长会增加多少？'
+const legacyReply = '两条宽各增加 1 厘米，所以周长增加 2 厘米。'
 
-test('desktop real HTTP and PostgreSQL: incremental blank-answer save, switching and readback', { skip: !database, timeout: 240_000 }, async t => {
+test('real HTTP and PostgreSQL: mobile collection and desktop save, switching and readback', { skip: !database, timeout: 240_000 }, async t => {
   assert.equal(new URL(database!).hostname, '127.0.0.1')
   assert.match(new URL(database!).pathname, /test/)
   process.env.JWT_SECRET ||= 'synthetic-photo-agent-browser-secret'
@@ -71,6 +76,27 @@ test('desktop real HTTP and PostgreSQL: incremental blank-answer save, switching
     }
     if (body.tools?.some((tool: any) => tool.function.name === 'agent_probe_echo')) return probe.fetcher(destination, options)
     if (crossPage) return matrix.fetcher(body, photoSse)
+    if (sample === 'mobile-collection') {
+      const instruction = body.messages[0].content as string
+      const answer = { solvable: true, correctAnswer: '26厘米', analysis: rectangleExplanation }
+      if (body.stream) {
+        const lastMessage = JSON.stringify(body.messages.at(-1)?.content)
+        if (lastMessage.includes('学习地图') || lastMessage.includes(legacyMessage)) {
+          assert.ok(body.messages.some((message: any) => Array.isArray(message.content) && message.content.some((part: any) => part.type === 'image_url')))
+        }
+        const content = lastMessage.includes(legacyMessage) ? legacyReply : lastMessage.includes(firstMessage) ? rectangleExplanation : '先在原图上找出两条长和两条宽。'
+        return photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { content }, finish_reason: 'stop' }] }])
+      }
+      const result = instruction.includes('整页首次判读协议') ? {
+        kind: 'single', questionCount: 1,
+        question: {
+          title: rectangleStem, type: 'short_answer', subject: '数学', options: [], userAnswer: '',
+          knowledgePoints: ['长方形的周长'], difficulty: 1, correctAnswer: '', analysis: '',
+          recognitionEvidence: { complete: true, missing: [], answerStatus: 'not_provided', source: 'image' },
+        },
+      } : answer
+      return Response.json({ model: 'deepseek-flash-reported', choices: [{ message: { content: JSON.stringify(result) }, finish_reason: 'stop' }] })
+    }
     if (body.tools?.some((tool: any) => tool.function.name === 'propose_question_source')) {
       sourceCalls++
       assert.equal(body.stream, true)
@@ -249,6 +275,21 @@ test('desktop real HTTP and PostgreSQL: incremental blank-answer save, switching
     assert.match(await page.$eval('[aria-label="收藏题"] .question-row', (node: Element) => node.textContent || ''), /第 1 题/)
     assert.equal(new URL(page.url()).searchParams.get('notebook'), String(notebook.id))
     t.diagnostic('desktop: real upload, real Nest/JWT and isolated PostgreSQL, controlled model SSE fails after first question; retry preserves blank answer in selected notebook, real return navigation and account isolation verified; no per-question positioning claimed')
+    sample = 'mobile-collection'
+    const mobile = await browser.newPage()
+    try {
+      await mobile.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true })
+      await mobile.evaluateOnNewDocument((jwt: string) => {
+        localStorage.setItem('xy-token', jwt); localStorage.setItem('xy-role', 'student')
+      }, token)
+      const rectangleFile = process.env.PHOTO_RECTANGLE_IMAGE || join(temporary, 'rectangle.png')
+      if (!process.env.PHOTO_RECTANGLE_IMAGE) {
+        await sharp(Buffer.from('<svg width="400" height="170" xmlns="http://www.w3.org/2000/svg"><rect width="400" height="170" fill="white"/><rect x="24" y="16" width="240" height="104" fill="none" stroke="black" stroke-width="3"/><text x="116" y="150">8 cm</text><text x="285" y="75">5 cm</text></svg>')).png().toFile(rectangleFile)
+      }
+      await verifyMobileCollection({ page: mobile, base, call, request, prisma, userId: user.id, outsiderToken, rectangleFile, evidence: process.env.PHOTO_RECTANGLE_EVIDENCE })
+    } finally {
+      await mobile.close()
+    }
     crossPage = true
     await matrix.run({ page, base, call, prisma, user, t, imageFile })
   } finally {
@@ -257,6 +298,125 @@ test('desktop real HTTP and PostgreSQL: incremental blank-answer save, switching
     await refs.onModuleDestroy(); await app.close(); await prisma.$disconnect(); await rm(temporary, { recursive: true, force: true })
   }
 })
+
+// The mobile UI calls solve again with the post-collection candidate revision.
+async function verifyMobileCollection({ page, base, call, request, prisma, userId, outsiderToken, rectangleFile, evidence }: {
+  page: any; base: string; call: (path: string) => Promise<any>;
+  request: (path: string, method?: string, body?: unknown, actor?: string) => Promise<Response>;
+  prisma: PrismaClient; userId: number; outsiderToken: string; rectangleFile: string; evidence?: string;
+}) {
+  const shot = async (name: string) => {
+    if (!evidence) return
+    await mkdir(evidence, { recursive: true })
+    await page.screenshot({ path: join(evidence, name + '.png') })
+  }
+  await page.goto(base + '/student/photo-study?mode=solve')
+  const input = await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled),input[aria-label="选择题目图片"]:not(:disabled)')
+  await input.uploadFile(rectangleFile)
+  await page.waitForFunction(() => document.querySelector('.mobile-solve .copy h2')?.textContent === '解析')
+  const batchId = new URL(page.url()).searchParams.get('batch')
+  assert.ok(batchId)
+  const batchPath = 'photo-study/batches/' + batchId
+  const first = await call(batchPath)
+  const candidate = first.candidates[0]
+  assert.equal(first.mode, 'solve')
+  assert.equal(first.contractVersion, 2)
+  assert.equal(candidate.card.title, rectangleStem)
+  const collect = page.waitForResponse((response: any) => response.url().endsWith('/' + batchId + '/collect') && response.request().method() === 'POST')
+  const postCollectionSolve = page.waitForResponse((response: any) => response.url().endsWith('/' + candidate.id + '/solve') && response.request().method() === 'POST')
+  const save = await page.waitForFunction(() => Array.from(document.querySelectorAll('.mobile-solve footer button')).find(button => button.textContent === '加错题本' && !(button as HTMLButtonElement).disabled))
+  await save.asElement().click()
+  const receipt = await collect
+  assert.equal(receipt.status(), 200)
+  const [{ wrongQuestionId }] = (await receipt.json()).data
+  assert.ok(wrongQuestionId)
+  const solve = await postCollectionSolve
+  assert.equal(solve.status(), 200)
+  assert.ok(JSON.parse(solve.request().postData()).expectedRevision > candidate.revision)
+  const collected = (await call(batchPath)).candidates[0]
+  await shot('01-mobile-collected')
+  assert.equal(collected.wrongQuestionId, wrongQuestionId)
+  assert.equal(collected.sessionId, null)
+  const target = 'wrong-questions/' + wrongQuestionId + '/coaching'
+  await page.goto(base + '/student/wrong-book?book=list&status=pending')
+  const pending = await page.waitForFunction((stem: string) => Array.from(document.querySelectorAll('button.question-row')).find(button =>
+    button.textContent?.includes(stem) && button.querySelector('.card-status')?.textContent?.trim() === '待订正'
+  ), {}, rectangleStem)
+  await shot('02-pending-list')
+  await pending.asElement().click()
+  const learn = await page.waitForSelector('[data-testid="learn-question"]', { visible: true })
+  assert.equal(new URL(page.url()).searchParams.get('detail'), String(wrongQuestionId))
+  await page.waitForFunction(() => {
+    const drawer = document.querySelector('.notebook-detail-drawer')?.getBoundingClientRect()
+    return drawer && drawer.left >= 0 && Math.abs(drawer.right - innerWidth) < 1
+  })
+  await shot('02-pending')
+  const entry = page.waitForResponse((response: any) => response.url().includes('/' + target + '?') && response.request().method() === 'GET')
+  await learn.click()
+  const entryResponse = await entry
+  if (entryResponse.status() !== 200) {
+    const body = await entryResponse.json()
+    await page.waitForFunction((message: string) => document.body.innerText.includes(message), {}, body.message)
+    await shot('03-entry-failed')
+    if (evidence) await writeFile(join(evidence, 'result.json'), JSON.stringify({
+      candidateStatus: collected.status, candidateId: candidate.id, wrongQuestionId, photoSessionId: collected.sessionId,
+      collectStatus: receipt.status(), solveStatus: solve.status(), entryStatus: entryResponse.status(), message: body.message,
+    }, null, 2))
+  }
+  assert.equal(collected.status, 'collected', 'a successful solve after collection must preserve the collected state')
+  assert.equal(entryResponse.status(), 200)
+  const textarea = 'textarea[aria-label="给教练的消息"]'
+  const send = async (message: string) => {
+    await page.waitForSelector(textarea, { visible: true })
+    await page.type(textarea, message)
+    const submit = await page.waitForSelector('.composer button[type="submit"]:not(:disabled)', { visible: true })
+    await submit.click()
+  }
+  const waitForReply = (content: string) => page.waitForFunction((reply: string) => [...document.querySelectorAll('.conversation .messages .message.assistant[data-status="complete"]')].some(node => node.textContent?.includes(reply)), {}, content)
+  await send(firstMessage)
+  await waitForReply(rectangleExplanation)
+  const saved = (await call(target)).conversation
+  assert.equal(saved.sessionId, 'wrong-question:' + wrongQuestionId)
+  const turn = saved.messages.find((message: any) => message.role === 'user' && message.content === firstMessage)
+  const reply = saved.messages.find((message: any) => message.replyTo === turn?.id)
+  assert.ok(turn)
+  assert.equal(reply?.status, 'complete')
+  assert.equal(reply?.content, rectangleExplanation)
+  await shot('03-first-reply')
+  await page.reload()
+  await page.waitForSelector(textarea, { visible: true })
+  await waitForReply(rectangleExplanation)
+  const reloaded = (await call(target)).conversation
+  assert.equal(reloaded.sessionId, saved.sessionId)
+  assert.deepEqual(reloaded.messages, saved.messages)
+  await shot('04-reloaded')
+
+  // Recreate the historical ready state in isolated PostgreSQL only.
+  await prisma.photoStudyCandidate.update({ where: { id: candidate.id }, data: { status: 'ready' } })
+  await page.reload()
+  await send(legacyMessage)
+  await waitForReply(legacyReply)
+  const legacy = (await call(target)).conversation
+  assert.equal(legacy.sessionId, saved.sessionId)
+  const legacyTurns = legacy.messages.filter((message: any) => message.role === 'user' && message.content === legacyMessage)
+  assert.equal(legacyTurns.length, 1)
+  const continued = legacy.messages.find((message: any) => message.replyTo === legacyTurns[0].id)
+  assert.equal(continued?.status, 'complete')
+  assert.equal(continued?.content, legacyReply)
+  assert.ok(legacy.messages.some((message: any) => message.id === reply.id))
+  assert.equal(await prisma.photoStudySession.count({ where: { candidateId: candidate.id } }), 0)
+  assert.equal(await prisma.wrongQuestion.count({ where: { userId, sourceContextRef: 'photo-study:' + candidate.id } }), 1)
+  const outsider = await request(target, 'GET', undefined, outsiderToken)
+  assert.equal(outsider.status, 404)
+  await shot('05-legacy-continues')
+  if (evidence) await writeFile(join(evidence, 'result.json'), JSON.stringify({
+    candidateStatus: collected.status, candidateId: candidate.id, wrongQuestionId, photoSessionId: collected.sessionId,
+    collectStatus: receipt.status(), solveStatus: solve.status(), entryStatus: entryResponse.status(), postCollectRevision: collected.revision,
+    sessionId: saved.sessionId, refreshedSessionId: reloaded.sessionId, legacySessionId: legacy.sessionId,
+    firstMessageId: turn.id, replyMessageId: reply.id, legacyReplyId: continued.id, messagesAfterRefresh: reloaded.messages.length,
+    outsiderStatus: outsider.status,
+  }, null, 2))
+}
 
 // Model replies for the real desktop cross-page browser scenarios; expectations come from the registered sheets.
 function crossPageScenarios() {
