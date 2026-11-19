@@ -149,6 +149,61 @@ for (const content of ['教材第九页写了什么？', '书上是怎么讲的�
   })
 }
 
+test('教材单词查询只允许包含完整目标词的片段作为出处', async () => {
+  const f = createFixture(true)
+  const retrieval = (f.service as any).retrieval
+  const citations = (f.service as any).sourceCitations
+  const unrelated = { id: 1, documentId: 21, content: 'The class went to a party.' }
+  const matching = { id: 2, documentId: 22, content: 'Art is a school subject.' }
+  const source = { documentId: 22, citationLabel: 'S1' }
+  let results = [unrelated]
+  retrieval.readConversationContext = async () => ({ background: '词汇示例', chunks: [unrelated] })
+  retrieval.retrieve = async () => results
+  citations.resolve = async (chunks: typeof results) => chunks.map(chunk => ({ ...source, documentId: chunk.documentId }))
+  citations.selectForAnswer = (_: string, sources: unknown[]) => sources
+  const question = { content: '请根据教材说明：art，标明出处并给出可点击教材来源。' }
+  const send = async () => {
+    const events: any[] = []
+    for await (const event of f.service.streamMessage(41, 8, '小满', question)) events.push(event)
+    return events
+  }
+
+  await assert.rejects(send, /无法核验所选教材/)
+  question.content = '请根据教材说明：art，给我 PDF 页码和出处。'
+  await assert.rejects(send, /无法核验所选教材/)
+  assert.equal(f.calls.length, 0)
+
+  results = [unrelated, matching]
+  const events = await send()
+  assert.equal(f.calls.length, 1)
+  assert.deepEqual(events.at(-1).sources, [source])
+
+  retrieval.readConversationContext = async () => ({ background: '词汇示例', chunks: [matching, unrelated] })
+  retrieval.retrieve = async () => assert.fail('已找到可核验的原词时不重复检索')
+  assert.deepEqual((await send()).at(-1).sources, [source])
+
+  matching.content = 'Please don’t run in class.'
+  question.content = "教材里的单词 don't 是什么意思？请给出处。"
+  assert.deepEqual((await send()).at(-1).sources, [source])
+})
+
+test('教材单元编号和语法请求仍可使用语义匹配的来源', async () => {
+  const f = createFixture(true)
+  const chunk = { id: 1, documentId: 21, content: '第三单元学习一般过去时。' }
+  const source = { documentId: 21, citationLabel: 'S1' }
+  const retrieval = (f.service as any).retrieval
+  const citations = (f.service as any).sourceCitations
+  retrieval.readConversationContext = async () => ({ background: '第三单元', chunks: [chunk] })
+  retrieval.retrieve = async () => assert.fail('已有单元片段，无须补查')
+  citations.resolve = async (chunks: unknown[]) => chunks.length ? [source] : []
+  citations.selectForAnswer = (_: string, sources: unknown[]) => sources
+  const events: any[] = []
+  for await (const event of f.service.streamMessage(41, 8, '小满', { content: '请根据教材解释 Unit 3 的语法，并标明出处。' })) events.push(event)
+
+  assert.equal(f.calls.length, 1)
+  assert.deepEqual(events.at(-1).sources, [source])
+})
+
 test('带图片要求教材原文但没有可核验来源时拒绝编造', async () => {
   const f = createFixture(true)
   ;(f.service as any).aiRouter = {

@@ -119,6 +119,26 @@ type StudentMessageStreamEvent =
 
 const unverifiedTextbookSourceNotice = '当前无法核验所选教材的相关原文和来源，请稍后重试或换个问题。'
 
+function normalizeTextbookWordText(text: string): string {
+  return text.normalize('NFKC').toLowerCase().replace(/(?<=[a-z])’(?=[a-z])/g, "'")
+}
+
+function textbookLookupWord(question: string): string | undefined {
+  const normalized = normalizeTextbookWordText(question)
+  const introduced = normalized.match(/(?:说明|解释)\s*:\s*["“「]?([a-z]+(?:[-'][a-z]+)*)["”」]?\s*(?=[。.!！?？]?\s*$|,\s*(?:请|并)?(?:标明|注明|给|提供|附|标注|列出|引用)[^。.!！?？]*(?:出处|来源|页码))/)
+  const named = normalized.match(/(?:单词|词条)\s*:?\s*["“「]?([a-z]+(?:[-'][a-z]+)*)\b/)
+  const asked = normalized.match(/\b([a-z]+(?:[-'][a-z]+)*)["”」]?\s*(?:这个(?:单词|词条|词)|是?什么意思|的含义|(?:是否|有没有)出现)/)
+  const word = introduced?.[1] ?? named?.[1] ?? asked?.[1]
+  const words = normalized.match(/\b[a-z]+(?:[-'][a-z]+)*\b/g)
+  return word && words?.every(candidate => candidate === word || candidate === 'pdf') ? word : undefined
+}
+
+function chunksContainingWord(chunks: ChunkResult[], word: string | undefined): ChunkResult[] {
+  if (!word) return chunks
+  return chunks.filter(chunk => normalizeTextbookWordText(chunk.content)
+    .match(/\b[a-z]+(?:[-'][a-z]+)*\b/g)?.includes(word))
+}
+
 class StudentMessageStreamError extends Error {
   constructor(readonly code: string, message: string) {
     super(message)
@@ -2512,6 +2532,11 @@ async *streamMessage(
       }
     }
 
+    const outsideTextbook = /教材外|课本外|书外/.test(dto.content)
+    const asksForTextbook = !outsideTextbook && /教材|课本|书上|书中|书里|这本书|原文|出处|来源|页码/.test(dto.content)
+    const lookupWord = ordinaryConversation && asksForTextbook && !boundCard && !conversationTurn.articleFocused
+      && !dto.agentSubmission ? textbookLookupWord(dto.content) : undefined
+    chunks = chunksContainingWord(chunks, lookupWord)
     const conversationBackground = conversationTurn.options.conversationBackground
     if (conversationBackground !== undefined && chunks.length) {
       try {
@@ -2527,8 +2552,6 @@ async *streamMessage(
       yield* completeTurn(notice, [])
       return
     }
-    const outsideTextbook = /教材外|课本外|书外/.test(dto.content)
-    const asksForTextbook = !outsideTextbook && /教材|课本|书上|书中|书里|这本书|原文|出处|来源|页码/.test(dto.content)
     const casual = isStudentGreeting(dto.content) || /^(?:谢谢|多谢|感谢|好的|明白了|再见|不用了)[！!。.?？~～\s]*$/i.test(dto.content.trim())
     if (!boundCard && ordinaryConversation && selectedKbIds.length > 0 && !dto.agentSubmission && !casual && !conversationTurn.articleFocused
       && dto[processTurn]?.resumeContent === undefined && candidateSources.length === 0) {
@@ -2537,7 +2560,7 @@ async *streamMessage(
           .slice(-2).map(row => row.content.slice(0, 600)).join('\n')
         const query = previous && /这|那|刚才|上[一句步题]|继续|为什么|怎么/.test(dto.content)
           ? `${previous}\n追问：${llmQuestion}` : llmQuestion
-        chunks = await this.retrieval.retrieve(query, selectedKbIds, 5)
+        chunks = chunksContainingWord(await this.retrieval.retrieve(query, selectedKbIds, 5), lookupWord)
         candidateSources = await this.sourceCitations.resolve(chunks)
       } catch {
         signal?.throwIfAborted()
@@ -2575,7 +2598,7 @@ async *streamMessage(
       if (binding) {
         yield* this.streamAgentReply(session, userId, dto, studentName, gatewayModel, binding,
           buildConversationPrompt(chunks.map((chunk, index) => conversationTurn.articleFocused ? `[S${index + 1}] ${chunk.content}` : chunk.content).join('\n\n'), options), llmQuestion, selectedKbIds,
-          candidateSources, evidenceContext, signal, options.historyMessages, undefined, conversationTurn.articleFocused)
+          candidateSources, evidenceContext, signal, options.historyMessages, undefined, conversationTurn.articleFocused, lookupWord)
         return
       }
     }
@@ -2695,7 +2718,7 @@ async *streamMessage(
     session: { id: number; selectedKbIds: string | null }, userId: number, dto: LearningUnitMessageDto, studentName: string | undefined,
     model: { modelAlias: string; maxTokens: number }, binding: CoachAgentBinding, system: string, question: string,
     kbIds: number[], candidateSources: SourceCitation[], evidenceContext?: LearningUnitEvidenceContext, signal?: AbortSignal,
-    ownerContext?: AnswerOptions['historyMessages'], expectedInstructionVersionId?: number, articleScoped = false,
+    ownerContext?: AnswerOptions['historyMessages'], expectedInstructionVersionId?: number, articleScoped = false, lookupWord?: string,
   ): AsyncIterable<StudentMessageStreamEvent> {
     const process = dto[processTurn]!
     const runId = process.agentRunId || randomUUID()
@@ -2769,7 +2792,7 @@ async *streamMessage(
       if (!kbIds.length || accessible.length !== kbIds.length) throw new BadRequestException('教材范围已变化')
       const documents = await this.prisma.knowledgeDocument.findMany({ where: { knowledgeBaseId: { in: accessible }, qualityStatus: { not: 3 } }, select: { id: true } })
       if (!documents.length) return { sources: [] }
-      const chunks = await this.retrieval.retrieve(query, accessible, 5, documents.map(item => item.id))
+      const chunks = chunksContainingWord(await this.retrieval.retrieve(query, accessible, 5, documents.map(item => item.id)), lookupWord)
       const sources = await this.sourceCitations.resolve(chunks)
       return { sources, ...(chunks.length === 1 && chunks[0].retrievalKind === 'figure_location'
         ? { figureContext: chunks[0].content } : {}) }
