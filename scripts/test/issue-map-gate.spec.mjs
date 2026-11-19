@@ -13,7 +13,6 @@ function fixture() {
     const issue=issues.get(n);issue.state='closed';issue.state_reason='completed'
     const r={kind:'delivered',scope:'functional',summary:'完成',revision,requirementsHash:digest(issue),parents:[],remaining:[],requirements:[{name:'完整路径',result:'passed',evidence:'https://example.com/record'}],tests:[{command:'e2e',kind:'real-integration',result:'passed',evidence:'https://example.com/record'}]}
     const c=addComment(n,marker+'\n'+JSON.stringify(r),{updated_at:'2026-09-21T10:00:00Z'});c.html_url=`https://github.com/${repo}/issues/${n}#issuecomment-${c.id}`
-    addComment(n,`/accept #${n} ${revision} ${c.id}`,{user:{login:'qshanx',type:'User'}})
     addComment(n,`${auditMarker}\n关闭校验通过。\n验收记录：${c.html_url}`,{user:bot})
   }
   const api=async(method,path,body)=>{
@@ -70,7 +69,7 @@ test('cycles and cross-repository native children fail instead of silently compl
  const f=fixture();f.issues.get(1).body='- [ ] #2';f.issues.get(2).body='- [ ] #1';await assert.rejects(async()=> (await loadMap(f.api,repo)).descendants(1),/循环/)
  const g=fixture();g.native.set(1,[2]);g.issues.get(2).repository_url='https://api.github.com/repos/other/repo';await assert.rejects(async()=> (await loadMap(g.api,repo)).descendants(1),/跨仓库/)
 })
-test('closed parent with its own approval is rejected for unfinished child',async()=>{
+test('closed parent with its own delivery evidence is rejected for unfinished child',async()=>{
  const f=fixture();f.issues.get(1).body='- [ ] #2';f.accepted(1);const r=await runGate({api:f.api,repository:repo,number:1,approvers:['qshanx'],verifyCI:async()=>{},mapChecks:true});assert.match(r.errors.join(),/子任务 #2/);assert.equal(f.issues.get(1).state,'open')
 })
 test('graph API failure cannot accept a closed issue',async()=>{
