@@ -812,9 +812,11 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
           documentVersionChunk: { findMany: async () => [{ id: chunks[0].chunkId, metadata,
             content: `1a Read the captions. 1b The Ugly Duckling ${story} 1c Answer the questions.` }] },
         } as any, embedder, {} as any)
-        ;(retrieval as any).captureSnapshot = async () => new Map([[doc.id, {
-          versionId, fileName: doc.fileName, fileHash: doc.fileHash, knowledgeBaseId: material.id,
-        }]])
+        let indexUnavailable = false
+        ;(retrieval as any).captureSnapshot = async () => {
+          if (indexUnavailable) throw new Error('synthetic textbook index outage')
+          return new Map([[doc.id, { versionId, fileName: doc.fileName, fileHash: doc.fileHash, knowledgeBaseId: material.id }]])
+        }
         // Any generic fallback is deliberately less useful than the same-version RAG.
         let fallbackCount = 0
         retrieval.readConversationBackground = async () => '同版第107页的无关通用背景'
@@ -871,10 +873,36 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
         assert.equal((reloaded.sources as any)[0].documentVersionId, versionId)
         assert.equal((reloaded.sources as any)[0].chunkId, chunks[0].chunkId)
 
+        const naturalQuestion = '接着讲开头之后的两处情节，每处说明词组、语法和自拟例句。'
+        replyText = '从同一篇课文继续讲桥边和池塘的情节。[S1]'
+        const natural = await send(target.id, { content: naturalQuestion, agentUiVersion: 2 })
+        const naturalInput = JSON.stringify(requests.at(-1).messages)
+        assert.equal(fallbackCount, 0, '这条学生原话不能回到整册检索')
+        assert.ok(naturalInput.includes(later) && naturalInput.includes(ending), '须将同一篇课文的后续正文交给模型')
+        assert.equal(natural.at(-1).sources[0].documentVersionId, versionId)
+        assert.equal((await read(target.id)).at(-1)?.content, replyText)
+
+        const modelRequestsBeforeOutage = calls
+        indexUnavailable = true
+        const unavailable = await send(target.id, { content: naturalQuestion, agentUiVersion: 2 })
+        assert.equal(unavailable.at(-1).type, 'completed')
+        assert.match(unavailable.at(-1).content, /暂时读不到所选教材的索引/)
+        assert.deepEqual(unavailable.at(-1).sources, [])
+        assert.equal(calls, modelRequestsBeforeOutage)
+        assert.equal((await read(target.id)).at(-1)?.content, unavailable.at(-1).content)
+        indexUnavailable = false
+        const recovered = await send(target.id, { content: naturalQuestion, agentUiVersion: 2 })
+        assert.equal(recovered.at(-1).sources[0].documentVersionId, versionId)
+        assert.equal(recovered.at(-1).sources[0].chunkId, chunks[0].chunkId)
+        assert.equal(calls, modelRequestsBeforeOutage + 1)
+        assert.equal(fallbackCount, 0, '索引故障和恢复均不应切到整册检索')
+
         const history = (await read(target.id)).map(row => ({ role: row.role, content: row.content || '', sources: row.sources }))
         assert.equal(await retrieval.readConversationArticleContext('然后呢？', [material.id], [
           ...history, { role: 'user', content: '请举一个圆周长的例子。' },
         ]), undefined, '换题后普通续问不能被更早的课文锁定')
+        assert.equal(await retrieval.readConversationArticleContext('接着讲开头之后的两处计算，每处说明步骤。', [material.id], history),
+          undefined, '类似的数学追问仍走普通聊天')
         ;(retrieval as any).captureSnapshot = async () => new Map([[doc.id, {
           versionId: versionId + 1, fileName: doc.fileName, fileHash: doc.fileHash, knowledgeBaseId: material.id,
         }]])
@@ -882,6 +910,11 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
         assert.equal(changedVersion?.articleFocused, true)
         assert.ok(changedVersion?.articleNotice, '已保存版本不再可用时要说明缺少同版正文')
         assert.deepEqual(changedVersion?.chunks, [])
+        const olderVersionFollowup = await send(target.id, { content: naturalQuestion, agentUiVersion: 2 })
+        assert.equal(olderVersionFollowup.at(-1).type, 'completed')
+        assert.match(olderVersionFollowup.at(-1).content, /没有找到能核对的教材正文/)
+        assert.deepEqual(olderVersionFollowup.at(-1).sources, [])
+        assert.equal(calls, modelRequestsBeforeOutage + 1)
       })
       ;(service as any).prepareTeachingInstruction = originals.prepareTeachingInstruction
       await t.test('同一教材请求重试须重新核验来源，沿用一问一答', async () => {

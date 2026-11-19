@@ -47,8 +47,15 @@ type ConversationTurn = { role: string; content: string; sources?: unknown }
 
 const ARTICLE_FOLLOWUP = /逐段|一段\s*一段|分段讲解|按段落|(?:下一|接着讲[下后]一)段/
 const ARTICLE_CONTINUATION = /^(?:(?:然后|后来|接下来|后面)呢[。.!！？?，,\s]*)?(?:(?:请)?(?:继续|接着)(?:讲(?:解)?|说)(?:一下)?(?:后(?:面|续)(?:的)?(?:内容|部分|情节|几段))?|(?:然后|后来|接下来|后面)呢)[。.!！？?\s]*$/
+const ARTICLE_PLOT_CONTINUATION = /^(?:请)?(?:继续|接着)讲(?:解)?(?:开头之后|开头以后|后面|后续)的?(?:[一二两三四五六七八九十\d]+(?:处|段))?(?:情节|剧情|故事|段落)(?:[，,。]\s*每(?:处|段)[^。.!！？?]*)?[。.!！？?\s]*$/
 const ARTICLE_REQUEST = /概括|总结|课文|故事|阅读|\bUnit\s*\d+\b/i
 const NEW_ARTICLE_SCOPE = /\b(?:Unit\s*\d+|Section\s+[AB]|\d{1,2}[a-z])\b|《|「|[“"]|换(?:一篇|课文|教材)|改讲/i
+
+function isArticleContinuation(question: string): boolean {
+  const text = question.trim()
+  return ARTICLE_CONTINUATION.test(text)
+    || (!NEW_ARTICLE_SCOPE.test(text) && ARTICLE_PLOT_CONTINUATION.test(text))
+}
 
 function articleTitle(question: string): string | undefined {
   if (!ARTICLE_REQUEST.test(question) && !ARTICLE_FOLLOWUP.test(question)) return
@@ -62,7 +69,7 @@ function articleTitle(question: string): string | undefined {
 export function isConversationArticleCandidate(question: string): boolean {
   if (/教材外|课本外|书外/.test(question)) return false
   const title = articleTitle(question)
-  return title === 'The Ugly Duckling' || Boolean(title && /\b1b\b/i.test(question)) || ARTICLE_FOLLOWUP.test(question) || ARTICLE_CONTINUATION.test(question.trim())
+  return title === 'The Ugly Duckling' || Boolean(title && /\b1b\b/i.test(question)) || ARTICLE_FOLLOWUP.test(question) || isArticleContinuation(question)
 }
 
 function escapeArticleTitle(title: string): string {
@@ -327,7 +334,7 @@ export class RetrievalService {
   async readConversationArticleContext(question: string, kbIds: number[], history: ConversationTurn[]) {
     if (!isConversationArticleCandidate(question)) return
     const title = articleTitle(question)
-    const continuation = ARTICLE_CONTINUATION.test(question.trim())
+    const continuation = isArticleContinuation(question)
     const paragraph = continuation || ARTICLE_FOLLOWUP.test(question)
     if (paragraph && !title && !/教材|课文|词组|语法|关键句|\b1b\b/i.test(question)
       && !history.some(message => message.role === 'user' && articleTitle(message.content))) return
@@ -408,7 +415,7 @@ export class RetrievalService {
         }
         sources.push(...pending)
         pending = []
-        if ((ARTICLE_FOLLOWUP.test(message.content) || ARTICLE_CONTINUATION.test(message.content.trim()))
+        if ((ARTICLE_FOLLOWUP.test(message.content) || isArticleContinuation(message.content))
           && !NEW_ARTICLE_SCOPE.test(message.content) && !articleTitle(message.content)) continue
         title = articleTitle(message.content)
         targetQuestion = message.content
