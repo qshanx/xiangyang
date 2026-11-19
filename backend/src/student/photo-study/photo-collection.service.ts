@@ -147,7 +147,9 @@ export class PhotoCollectionService {
       const completed = wholePageSource(candidate) ? null : candidate.solution as SolveView | null
       const result = { candidateId, revision: expectedRevision, answer: completed?.answer ?? currentReference.correctAnswer, explanation: completed?.explanation ?? currentReference.analysis }
       const card = { ...(candidate.card as any), correctAnswer: result.answer, analysis: result.explanation }
-      const saved = await tx.photoStudyCandidate.updateMany({ where: { id: candidateId, revision: expectedRevision }, data: { solution: result, card, ...(binding ? { status: 'ready' } : {}) } })
+      // Mobile requests the explanation again after collection advances the revision.
+      const status = binding && candidate.status === 'source_ready' ? { status: 'ready' } : {}
+      const saved = await tx.photoStudyCandidate.updateMany({ where: { id: candidateId, revision: expectedRevision }, data: { solution: result, card, ...status } })
       if (saved.count !== 1) throw new ConflictException('内容已更新，请重新加载')
       await this.fenceChangedContext(tx, userId, candidateId, candidate.card, card, initial.batch.contractVersion)
       await tx.photoStudyReceipt.create({ data: { userId, operation, requestId, fingerprint, result } })
