@@ -1,7 +1,8 @@
 import 'reflect-metadata'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
-import { cropRegions, normalizedRectToPixels, validateLocatedQuestions, validateRect } from '../src/student/photo-study/photo-regions'
+import { cropRegions, mergeOverlappingPreviewRegions, normalizedRectToPixels, validateLocatedQuestions, validateRect } from '../src/student/photo-study/photo-regions'
+import type { Region } from '../src/student/photo-study/photo-study.types'
 import sharp = require('sharp')
 
 test('rectangle validation keeps normalized pixel boundaries exact', () => {
@@ -40,6 +41,19 @@ test('explicit thousandth coordinates map deterministically into natural pixels'
   assert.deepEqual(normalizedRectToPixels({ x: 0, y: 0, width: 1000, height: 1000 }, 1000, 650), { x: 0, y: 0, width: 1000, height: 650 })
   assert.throws(() => normalizedRectToPixels({ x: 990, y: 0, width: 20, height: 100 }, 1000, 650))
   assert.throws(() => normalizedRectToPixels({ x: 0.5, y: 0, width: 100, height: 100 }, 1000, 650))
+})
+
+test('preview combines connected same-page crops and keeps separate sources', () => {
+  const inner: Region = { pageId: 'one', role: 'material', rect: { x: 5, y: 5, width: 10, height: 10 } }
+  const stem: Region = { pageId: 'one', role: 'stem', rect: { x: 0, y: 0, width: 20, height: 20 } }
+  const continuation: Region = { pageId: 'one', role: 'material', rect: { x: 19, y: 8, width: 6, height: 10 } }
+  const separate: Region = { pageId: 'one', role: 'material', rect: { x: 25, y: 0, width: 3, height: 3 } }
+  const nextPage: Region = { ...inner, pageId: 'two' }
+  const answer: Region = { ...inner, role: 'answer' }
+
+  assert.deepEqual(mergeOverlappingPreviewRegions([inner, separate, nextPage, continuation, stem, answer]), [
+    { ...inner, rect: { x: 0, y: 0, width: 25, height: 20 } }, separate, nextPage, answer,
+  ])
 })
 
 test('crop keeps ordered material and question pixels from two normalized pages', async () => {

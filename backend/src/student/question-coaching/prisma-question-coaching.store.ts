@@ -4,7 +4,7 @@ import type { WrongQuestionCoachingOwner } from '../../learning-core/correction/
 import type { WrongQuestionConversationSession } from '../wrong-question-conversation'
 import { photoCandidateImage, wholePageSource, wholePageTeachingBatch } from '../photo-study/photo-candidate-source'
 import type { CoachingState } from './question-coaching.service'
-import type { CoachTarget, CoachingContext, CoachingImage, QuestionCoachingStore } from './question-coaching.store'
+import type { CoachTarget, CoachingContext, CoachingImage, QuestionCoachingStore, SourceImagePurpose } from './question-coaching.store'
 
 export class PrismaQuestionCoachingStore implements QuestionCoachingStore {
   constructor(private readonly prisma: PrismaClient, private readonly owner: WrongQuestionCoachingOwner, private readonly conversations?: WrongQuestionConversationSession) {}
@@ -112,11 +112,12 @@ export class PrismaQuestionCoachingStore implements QuestionCoachingStore {
     return { mimeType: image.mimeType, data: Buffer.from(image.data) }
   }
 
-  async readSourceImage(userId: number, requested: CoachTarget): Promise<CoachingImage> {
+  async readSourceImage(userId: number, requested: CoachTarget, purpose?: SourceImagePurpose): Promise<CoachingImage> {
     const target = await this.resolve(userId, requested)
+    const preview = purpose === 'wrong-book-preview' && requested.kind === 'wrong-question'
     if (target.kind === 'wrong-question') {
       const candidate = await this.prisma.photoStudyCandidate?.findFirst({ where: { wrongQuestionId: target.id, batch: { userId }, wrongQuestion: { userId } }, include: { batch: { include: { pages: true } } } })
-      if (candidate) return photoCandidateImage(candidate, candidate.batch.pages)
+      if (candidate) return photoCandidateImage(candidate, candidate.batch.pages, preview && candidate.batch.mode === 'solve')
       await this.load(userId, target)
       const image = await this.prisma.studentWrongQuestionSourceImage.findFirst({ where: { wrongQuestionId: target.id }, select: { mimeType: true, data: true } })
       if (!image) throw new NotFoundException('原题图片不存在')
@@ -124,6 +125,6 @@ export class PrismaQuestionCoachingStore implements QuestionCoachingStore {
     }
     const session = await this.prisma.photoStudySession.findFirst({ where: { id: target.id, userId, candidate: { batch: { userId } } }, include: { candidate: { include: { batch: { include: { pages: true } } } } } })
     if (!session) throw new NotFoundException('学习会话不存在')
-    return photoCandidateImage(session.candidate, session.candidate.batch.pages)
+    return photoCandidateImage(session.candidate, session.candidate.batch.pages, preview && session.candidate.batch.mode === 'solve')
   }
 }

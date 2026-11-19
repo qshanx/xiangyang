@@ -72,6 +72,30 @@ export function mobileQuestionBands(questions: Region[][], page: { width: number
   return result
 }
 
+export function mergeOverlappingPreviewRegions(regions: Region[]): Region[] {
+  const groups = regions.map(region => [region])
+  for (let index = 0; index < groups.length; index++) {
+    const group = groups[index]
+    const otherIndex = groups.findIndex((other, next) => next > index && group.some(a => other.some(b =>
+      a.pageId === b.pageId && a.role !== 'answer' && b.role !== 'answer' &&
+      a.rect.x < b.rect.x + b.rect.width && b.rect.x < a.rect.x + a.rect.width &&
+      a.rect.y < b.rect.y + b.rect.height && b.rect.y < a.rect.y + a.rect.height)))
+    if (otherIndex < 0) continue
+    group.push(...groups[otherIndex])
+    groups.splice(otherIndex, 1)
+    index = -1
+  }
+  return groups.map(group => group.reduce((region, other) => {
+    const a = region.rect, b = other.rect
+    const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y)
+    return { ...region, rect: {
+      x, y,
+      width: Math.max(a.x + a.width, b.x + b.width) - x,
+      height: Math.max(a.y + a.height, b.y + b.height) - y,
+    } }
+  }))
+}
+
 export async function cropRegions(regions: Region[], pages: Array<{ id: string; width: number; height: number; data: Buffer }>): Promise<{ mimeType: 'image/jpeg'; data: Buffer }> {
   const checked = validateRegions(regions, pages)
   const width = Math.max(...checked.map(region => region.rect.width))

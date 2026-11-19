@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { WrongQuestionLatency, latencyTrace, messageKind } from './wrong-question-latency'
-import { BadRequestException, Body, Controller, Get, Header, HttpException, Param, ParseIntPipe, Post, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common'
+import { BadRequestException, Body, Controller, Get, Header, HttpException, Param, ParseIntPipe, Post, Query, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common'
 import { FileInterceptor } from '@nestjs/platform-express'
 import { Response } from 'express'
 import { diskStorage } from 'multer'
@@ -81,8 +81,8 @@ export class StudentUploadedWrongQuestionController {
   confirm(@Body() body: unknown, @Req() req: any) { return this.uploads.confirm(req.user.id, body) }
 
   @Get('wrong-questions/:id/source-image')
-  async sourceImage(@Param('id', ParseIntPipe) id: number, @Req() req: any, @Res() res: Response) {
-    const source = await this.uploads.sourceImage(req.user.id, id)
+  async sourceImage(@Param('id', ParseIntPipe) id: number, @Req() req: any, @Res() res: Response, @Query('view') view?: string) {
+    const source = await this.uploads.sourceImage(req.user.id, id, view === 'preview' ? 'wrong-book-preview' : undefined)
     res.setHeader('Cache-Control', 'private, no-store')
     res.setHeader('Content-Type', source.mimeType)
     res.setHeader('Content-Length', source.data.length)
