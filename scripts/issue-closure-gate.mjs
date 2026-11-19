@@ -34,15 +34,17 @@ export function assess(issue, comments, approvers) {
     if (!Array.isArray(record.tests) || !record.tests.length || record.tests.some(t => !text(t?.command) || t.result !== 'passed' || !link(t.evidence) || !['unit', 'mock-browser', 'real-integration', 'live', 'document'].includes(t.kind))) errors.push('测试必须注明命令、类型、passed 结果和证据链接；未跑、失败或跳过不能算通过。')
     if (!['functional', 'non-functional'].includes(record.scope)) errors.push('scope 必须区分 functional 与 non-functional。')
     if (record.scope === 'functional' && !(Array.isArray(record.tests) && record.tests.some(t => ['real-integration', 'live'].includes(t.kind) && t.result === 'passed'))) errors.push('功能交付需要真实集成或线上路径证据，模拟浏览器测试不能独自代替。')
-  } else if (record.kind === 'not_planned' && issue.state === 'closed' && issue.state_reason !== 'not_planned') {
-    errors.push('取消、重复或不再处理的任务应以 not_planned 关闭。')
+  } else if (record.kind === 'not_planned') {
+    if (issue.state === 'closed' && issue.state_reason !== 'not_planned') {
+      errors.push('取消、重复或不再处理的任务应以 not_planned 关闭。')
+    }
+    const command = `/accept #${issue.number} not-planned ${comment.id}`
+    // Cancellation still requires the designated maintainer to confirm the current record.
+    const approved = comments.some(c => c.user?.type === 'User' && approvers.includes(c.user.login) && trusted(c) && c.body?.trim() === command && Date.parse(c.created_at) > Date.parse(comment.updated_at))
+    if (!approved) errors.push(`缺少指定验收人的新确认：${command}（必须晚于验收记录最后编辑）。`)
+    return { errors, record, comment, command }
   }
-  const revision = record.kind === 'not_planned' ? 'not-planned' : record.revision
-  const command = `/accept #${issue.number} ${revision} ${comment.id}`
-  // Bind approval to the exact record bytes, including late edits and its creation time.
-  const approved = comments.some(c => c.user?.type === 'User' && approvers.includes(c.user.login) && trusted(c) && c.body?.trim() === command && Date.parse(c.created_at) > Date.parse(comment.updated_at))
-  if (!approved) errors.push(`缺少指定验收人的新确认：${command}（必须晚于验收记录最后编辑）。`)
-  return { errors, record, comment, command }
+  return { errors, record, comment }
 }
 
 export async function runGate({ api, repository, number, approvers, verifyCI, dryRun = false, mapChecks = false }) {
@@ -89,11 +91,14 @@ export async function runGate({ api, repository, number, approvers, verifyCI, dr
   if (digest(fresh) !== digest(issue)) result.errors.push('校验期间需求改变，请重新核查。')
   const latestComments = await api('LIST', `${root}/issues/${number}/comments`)
   const latest = assess(fresh, latestComments, approvers)
-  if (!result.errors.length && (latest.errors.length || latest.comment?.id !== result.comment.id || latest.comment?.body !== result.comment.body)) result.errors.push('校验期间验收记录或确认发生变化。')
+  if (!result.errors.length && (latest.errors.length || latest.comment?.id !== result.comment.id || latest.comment?.body !== result.comment.body)) result.errors.push('校验期间验收记录或关闭授权发生变化。')
   const ok = !result.errors.length
   if (!ok) await api('PATCH', `${root}/issues/${number}`, { state: 'open' })
   const revision = result.record?.revision || result.record?.kind || 'missing'
-  const body = `${auditMarker}\n${ok ? '关闭校验通过' : '关闭校验未通过，已重新打开'}。\n\n${ok ? `验收记录：${result.comment.html_url}\n版本：${revision}\n已核对明确验收确认及所需 CI 证明。程序核对证据结构与 CI，不代替人工判断业务结果。` : result.errors.map(e => `- ${e}`).join('\n')}\n\n配置说明：docs/agents/issue-closure-gate.md`
+  const verified = result.record?.kind === 'not_planned'
+    ? '已核对关闭理由及维护者确认。'
+    : '已核对交付证据结构及所需 CI 证明。业务验收依据见验收记录。'
+  const body = `${auditMarker}\n${ok ? '关闭校验通过' : '关闭校验未通过，已重新打开'}。\n\n${ok ? `验收记录：${result.comment.html_url}\n版本：${revision}\n${verified}` : result.errors.map(e => `- ${e}`).join('\n')}\n\n配置说明：docs/agents/issue-closure-gate.md`
   if (!comments.some(c => c.user?.type === 'Bot' && c.body === body)) await api('POST', `${root}/issues/${number}/comments`, { body })
   // Upsert a single roll-up comment per child, also correcting a stale success after reopening.
   const parents = result.parents || (Array.isArray(result.record?.parents) ? result.record.parents : [])
