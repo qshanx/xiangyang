@@ -566,16 +566,22 @@ export class StudentWrongQuestionAiAnalysisService {
             right = Math.max(right, Math.min(pageWidth, rect.x + rect.width + guardX)); bottom = Math.max(bottom, Math.min(pageHeight, rect.y + rect.height + guardY))
           }
           const padded = { x, y, width: right - x, height: bottom - y }
-          const crossedAnchor = (candidate: Rect) => anchors.findIndex((anchor, otherIndex) => {
+          const crossedAnchor = (candidate: Rect, checkMaterialEdge = false) => anchors.findIndex((anchor, otherIndex) => {
+            if (index === otherIndex) return false
             const cx = anchor.x + anchor.width / 2, cy = anchor.y + anchor.height / 2
-            return index !== otherIndex && cx > candidate.x && cx < candidate.x + candidate.width && cy > candidate.y && cy < candidate.y + candidate.height
+            if (cx > candidate.x && cx < candidate.x + candidate.width && cy > candidate.y && cy < candidate.y + candidate.height) return true
+            const owner = anchors[index]
+            if (!checkMaterialEdge || candidate.y < owner.y || candidate.y >= anchor.y || Math.abs(owner.x - anchor.x) > pageWidth * 0.08) return false
+            const horizontal = Math.min(candidate.x + candidate.width, anchor.x + anchor.width) - Math.max(candidate.x, anchor.x)
+            const vertical = Math.min(candidate.y + candidate.height, anchor.y + anchor.height) - anchor.y
+            return horizontal > Math.min(candidate.width, anchor.width) / 2 && vertical >= Math.max(1, anchor.height / 4)
           })
           // Diagonal neighbours also constrain whitespace. Keep the observed
           // bounds if padding introduces a collision; never crop away glyphs.
           const safe = crossedAnchor(padded) >= 0 ? rect : padded
           if (crossedAnchor(safe) >= 0) throw new WrongQuestionAnalysisUnavailableError('AI 分题与文字位置不一致，请手动调整题目区域')
           for (const material of item.materialRects) {
-            const otherIndex = crossedAnchor(material)
+            const otherIndex = crossedAnchor(material, mobileSolve)
             if (otherIndex >= 0) {
               const groups = parsed.questions.map((group: { anchorLineId: number; materialRects: Rect[] }) =>
                 ({ anchorLineId: group.anchorLineId, hadMaterial: group.materialRects.length > 0 }),

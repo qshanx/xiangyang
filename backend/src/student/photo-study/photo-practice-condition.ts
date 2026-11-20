@@ -4,7 +4,7 @@ export function solvePhotoPracticeCondition(stem: string, options?: Array<{ labe
   if (/\d\s+\d|\$\$/.test(stem)) return
   const text = stem.replace(/\\leq?(?![a-z])|<=/g, '≤').replace(/\s+/g, '').replace(/\$([^$]+)\$/g, '$1')
     .replace(/x²|x\^\{2\}/g, 'x^2').replace(/−/g, '-')
-  const match = /^设p[:：]0≤a≤([1-9]\d{0,3})[;；]q[:：]关于x的不等式ax\^2-([1-9]\d{0,3})ax\+([1-9]\d{0,3})>0对任意实数x恒成立[。.]则p是q的(?:（）|\(\))条件[。.]?$/.exec(text)
+  const match = /^设p[:：]0≤a≤([1-9]\d{0,3})[;；,，]q[:：]关于x的不等式ax\^2-([1-9]\d{0,3})ax\+([1-9]\d{0,3})>0对任意实数x恒成立[。.]则p是q的(?:（）|\(\))条件[。.]?$/.exec(text)
   if (!match) return
   const [pEnd, twiceShift, constant] = match.slice(1).map(Number)
   if (twiceShift % 2) return
