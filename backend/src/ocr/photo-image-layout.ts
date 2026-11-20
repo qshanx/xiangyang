@@ -1,7 +1,3 @@
-export type PhotoLayoutStatus =
-  | 'not_run' | 'unsupported' | 'timeout' | 'http_error' | 'invalid_response'
-  | 'unavailable' | 'empty' | 'available'
-
 export type PhotoImageLine = { id: number; text: string; confidence: number; rect: { x: number; y: number; width: number; height: number } }
 export type PhotoImageLayout = { version: 1; coordinateSpace: 'normalized_1000'; lines: PhotoImageLine[] }
 
