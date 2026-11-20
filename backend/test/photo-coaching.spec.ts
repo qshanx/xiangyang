@@ -17,13 +17,13 @@ import { PhotoStudyService } from '../src/student/photo-study/photo-study.servic
 import { StudentUploadedWrongQuestionController } from '../src/student/student-uploaded-wrong-question.controller'
 import { StudentUploadedWrongQuestionService } from '../src/student/student-uploaded-wrong-question.service'
 
-function fixture(target: CoachTarget, photoStudyOrigin = false) {
+function fixture(target: CoachTarget, photoStudyOrigin = false, mobilePhotoSolve = false) {
   let state: any = newCoaching()
   const calls: any[] = []
   const store: QuestionCoachingStore = {
     async load(userId, requested) {
       assert.equal(userId, 8); assert.deepEqual(requested, target)
-      return { id: target.id, userId, target, photoStudyOrigin, coachingState: structuredClone(state), userAnswer: 'B', correctAnswer: 'A', difficulty: 2,
+      return { id: target.id, userId, target, photoStudyOrigin, mobilePhotoSolve, coachingState: structuredClone(state), userAnswer: 'B', correctAnswer: 'A', difficulty: 2,
         question: { title: '展开平方', type: 'short_answer', options: [], knowledgePoints: [], subject: { name: '数学' }, analysis: '展开验证' },
         user: { studentProfile: { grade: { name: '七年级' } } }, hasSourceImage: true,
         readConversation: async () => null, readTraining: async () => null, readHistory: async () => [],
@@ -612,7 +612,22 @@ for (const collected of [false,true]) for (const repairSucceeds of [false,true])
   assert.deepEqual(await common.learningAction(8,target,command),after);assert.equal(requests.length,2,'重放不追加模型调用')
 })
 
+const liveRadicalDomainStem = String.raw`已知函数 $y=\dfrac{1}{\sqrt{ax^2-2ax+1}}$ 的定义域为 $\mathbb R$，则实数 $a$ 的取值范围是______（用区间表示）。`
+
 for (const scenario of [
+  { name: '1227-radical-domain-first-answer', type: 'fill_blank', stem: liveRadicalDomainStem,
+    key: '错误草稿', submitted: '[0,1)', verified: ['[0,1)'], verdict: 'correct', feedback: '独立判分回包字段不合法。',
+    invalidProvider: true, solvedLocally: true },
+  { name: '1227-radical-domain-signed-zero', type: 'fill_blank', stem: liveRadicalDomainStem,
+    key: '错误草稿', submitted: '[-0.0,1)', verified: ['[0,1)'], verdict: 'correct', feedback: '负零与零相等。',
+    invalidProvider: true, solvedLocally: true },
+  { name: '1227-radical-domain-excludes-upper-bound', type: 'fill_blank', stem: liveRadicalDomainStem,
+    key: '错误草稿', submitted: '[0,1]', verified: ['[0,1)'], verdict: 'incorrect', feedback: '上界 1 不可取。',
+    expected: 'incorrect', solvedLocally: true },
+  { name: '1227-radical-domain-other-entry', type: 'fill_blank', stem: liveRadicalDomainStem,
+    key: '错误草稿', submitted: '[0,1)', verified: ['[0,1)'], verdict: 'correct', feedback: '沿用模型独立判分。' },
+  { name: '1227-radical-domain-different-domain', type: 'fill_blank', stem: liveRadicalDomainStem.replace(String.raw`的定义域为 $\mathbb R$`, '在 $[0,1]$ 上有定义'),
+    key: '错误草稿', submitted: '(-∞,1)', verified: ['(-∞,1)'], verdict: 'correct', feedback: '只要求在指定定义域上分母为正。' },
   { name: 'choice', type: 'single_choice', stem: '下列等式正确的是？', options: [{ label: 'A', content: '2+2=5' }, { label: 'B', content: '2+2=4' }], key: 'A', submitted: 'B', verified: ['B'], verdict: 'correct', feedback: 'B 中的等式正确。' },
   { name: '1227-condition-correct-choice', type: 'single_choice', stem: liveConditionStem, options: liveConditionOptions, key: 'B', submitted: 'A', verified: ['B'], verdict: 'correct', feedback: liveConditionExplanation, modelExplanation: liveConditionExplanation, solvedLocally: true },
   { name: '1227-condition-incorrect-choice', type: 'single_choice', stem: liveConditionStem, options: liveConditionOptions, key: 'B', submitted: 'B', verified: ['B'], verdict: 'incorrect', feedback: liveConditionExplanation, modelExplanation: liveConditionExplanation, expected: 'incorrect', solvedLocally: true },
@@ -638,7 +653,8 @@ for (const scenario of [
   { name: 'whole-number', type: 'fill_blank', stem: '长9米宽4米，周长是多少米？', key: '旧生成草稿', submitted: '26', verified: ['26'], verdict: 'incorrect', feedback: '算得 26，却说不一致。' },
   { name: 'required-reason', type: 'fill_blank', stem: '长9米宽4米，求周长并说明理由。', key: '26', submitted: '26', verified: ['26'], reason: '因为长方形只有一条边。', verdict: 'incorrect', feedback: '数值正确，理由错误。' },
 ] as const) test(`拍题独立判分后按本次答案与理由保存完成事实：${scenario.name}`, async () => {
-  const target: CoachTarget = { kind: 'photo-session', id: `independent-${scenario.name}` }, f = fixture(target)
+  const target: CoachTarget = { kind: 'photo-session', id: `independent-${scenario.name}` }
+  const f = fixture(target, false, scenario.name.startsWith('1227-radical-domain') && scenario.name !== '1227-radical-domain-other-entry')
   const options = 'options' in scenario ? scenario.options : undefined
   const reason = 'reason' in scenario ? scenario.reason : undefined
   f.ai.dialoguePracticeTurn = async () => ({ target: '独立判分', hintProvided: false, reply: '请作答。', decision: 'ask', reason: '当前变式', assessment: null,
@@ -655,15 +671,15 @@ for (const scenario of [
       requests.push(JSON.parse(init!.body as string))
       const content = { target: '独立判分', hintProvided: false, reply: '核对完成。', decision: 'explain', reason: '已独立求解', question: null,
         assessment: { verdict: scenario.verdict, quote: scenario.submitted, feedback: scenario.feedback },
-        verifiedAnswers: scenario.verified, explanation: 'modelExplanation' in scenario ? scenario.modelExplanation : scenario.name === '1233-live-interval' ? liveIntervalMistake : '根据完整题干独立求解。' }
+        verifiedAnswers: 'invalidProvider' in scenario ? { range: scenario.verified[0] } : scenario.verified, explanation: 'modelExplanation' in scenario ? scenario.modelExplanation : scenario.name === '1233-live-interval' ? liveIntervalMistake : '根据完整题干独立求解。' }
       return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(content) } }] }), { status: 200 })
     })
   const common = new QuestionCoachingService(f.store, ai)
   const command = { action: 'dialogue_answer', message, questionId, version: opened.version, requestId: 'independent-submit' }
   const assessed = await common.learningAction(8, target, command)
   const expected = 'expected' in scenario ? scenario.expected : reason ? 'incorrect' : 'correct'
+  assert.equal(assessed.dialoguePractice?.rounds[0].responses[0]?.verdict, expected, '首答必须产生权威判分回执')
   assert.equal(assessed.canComplete, expected === 'correct')
-  assert.equal(assessed.dialoguePractice?.rounds[0].responses[0].verdict, expected)
   if (scenario.name.startsWith('1227-condition')) {
     const feedback = assessed.dialoguePractice!.rounds[0].responses[0].feedback
     assert.match(feedback, expected === 'correct' ? /^选对了。/ : /^本次选项不正确。/)

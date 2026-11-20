@@ -91,7 +91,13 @@ async function groundedMobileBands(groups: QuestionGroup[], lines: Map<number, P
       const horizontalOverlap = Math.min(box.x + box.width, anchor.x + anchor.width) - Math.max(box.x, anchor.x)
       if (horizontalOverlap <= Math.min(box.width, anchor.width) / 2) return undefined
       const nextLines = next.lineRects.map(rect => normalizedRectToPixels(rect, width, height))
-      if (!await tailInkBelongsToNext(correctionImage, box, stems[index + 1], nextLines, tops[index + 1])) return undefined
+      const bandEnd = ordered[index + 2]?.rect.y ?? 1000
+      const boxBottom = box.y + box.height
+      const continuations = next.materialRects
+        .filter(rect => rect.y >= next.anchor.y + next.anchor.height && rect.y + rect.height <= bandEnd)
+        .map(rect => normalizedRectToPixels(rect, width, height))
+        .filter(rect => rect.y < boxBottom && rect.y + rect.height > boxBottom)
+      if (!await tailInkBelongsToNext(correctionImage, box, stems[index + 1], nextLines, tops[index + 1], continuations)) return undefined
       needsBlankSeparator = true
     }
     if (needsBlankSeparator) {
@@ -106,10 +112,11 @@ async function groundedMobileBands(groups: QuestionGroup[], lines: Map<number, P
 }
 
 /** A drawing can extend outside a text box and still touch a separately observed label. */
-async function tailInkBelongsToNext(image: Buffer, box: Rect, nextStem: Rect, nextLines: Rect[], cut: number): Promise<boolean> {
+async function tailInkBelongsToNext(image: Buffer, box: Rect, nextStem: Rect, nextLines: Rect[], cut: number, continuations: Rect[]): Promise<boolean> {
   const left = Math.min(box.x, nextStem.x)
   const width = Math.max(box.x + box.width, nextStem.x + nextStem.width) - left
-  const height = Math.max(box.y + box.height, nextStem.y + nextStem.height) - cut
+  const boxBottom = box.y + box.height
+  const height = Math.max(boxBottom + Number(continuations.length > 0), nextStem.y + nextStem.height) - cut
   if (width * height > 4_000_000) return false
   const ink = await sharp(image).extract({ left, top: cut, width, height })
     .flatten({ background: '#fff' }).greyscale().raw().toBuffer()
@@ -125,8 +132,12 @@ async function tailInkBelongsToNext(image: Buffer, box: Rect, nextStem: Rect, ne
       for (let x = line.x - left; x < line.x + line.width - left; x++) visit(y * width + x)
     }
   }
-  // Only ink connected to an observed line can be reassigned. Unlabeled
-  // islands in a model's material rectangle remain ambiguous.
+  // A following question's separate diagram can claim strokes that
+  // continue beyond the offending box. Detached ink still needs OCR evidence.
+  for (const rect of continuations) {
+    const start = Math.max(box.x, rect.x), end = Math.min(box.x + box.width, rect.x + rect.width)
+    for (let x = start; x < end; x++) visit((boxBottom - cut) * width + x - left)
+  }
   for (let index = 0; index < size; index++) {
     const pixel = queue[index], x = pixel % width, y = Math.floor(pixel / width)
     for (let row = Math.max(0, y - 1); row <= Math.min(height - 1, y + 1); row++) {

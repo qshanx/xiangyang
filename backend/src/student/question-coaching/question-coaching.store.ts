@@ -12,6 +12,7 @@ export type CoachingContext = {
   hasSourceImage: boolean
   photoStudyOrigin?: boolean
   desktopPhotoSolve?: boolean
+  mobilePhotoSolve?: boolean
   coachingRevision?: number
   runConversationAction?(body: unknown, stream?: ConversationStream): Promise<void>
   readConversation(): Promise<any>

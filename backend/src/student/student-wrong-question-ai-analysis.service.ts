@@ -837,7 +837,7 @@ export class StudentWrongQuestionAiAnalysisService {
       }, undefined, photoStudyOfficialOnly)
   }
 
-  private async assessPhotoPracticeCard(current: DialoguePractice['rounds'][number], message: string, observation?: Record<string, unknown>, desktopFillIn = false): Promise<DialogueTurn> {
+  private async assessPhotoPracticeCard(current: DialoguePractice['rounds'][number], message: string, observation?: Record<string, unknown>, desktopFillIn = false, mobilePhotoSolve = false): Promise<DialogueTurn> {
     const { prompt, questionType: type, options, blanks, requireReason, diagram } = current.question
     const card = { type: type!, options: options?.map(({ label, content }) => ({ label, text: content })), blanks, requireReason }
     const selected = validateCoachAnswer(card, message)
@@ -881,16 +881,27 @@ export class StudentWrongQuestionAiAnalysisService {
         decision: 'explain', reason: condition.explanation, question: null, assessment: { verdict, quote: message, feedback } }
     }
     const interval = type === 'fill_blank' && answers.length === 1 && !requireReason && !diagram
-      ? solvePhotoPracticeInterval(prompt) : undefined
+      ? solvePhotoPracticeInterval(prompt, mobilePhotoSolve) : undefined
     if (interval) {
       const answer = normalized(answers[0])
-      const bounds = /^([\[(])\s*([+-]?\d+)(?:\.(\d+))?,\+?\s*∞\s*\)$/.exec(answer)
-      if (bounds || /^(?:∅|空集)$/.test(answer)) {
-        const matches = bounds && bounds[1] === interval.lower &&
+      let matches: boolean | undefined
+      if (/^(?:∅|空集)$/.test(answer)) {
+        matches = false
+      } else if (interval.upper === undefined) {
+        const bounds = /^([\[(])\s*([+-]?\d+)(?:\.(\d+))?,\+?\s*∞\s*\)$/.exec(answer)
+        if (bounds) matches = bounds[1] === interval.lower &&
           bounds[2].replace(/^\+?0*(?=\d)/, '') === String(interval.endpoint) && (!bounds[3] || /^0+$/.test(bounds[3]))
+      } else {
+        const bounds = /^([\[(])\s*([+-]?\d+(?:\.\d+)?),(\+?\s*∞|[+-]?\d+(?:\.\d+)?)\s*([)\]])$/.exec(answer)
+        const integerBound = (value: string) => value.replace(/^-0+(?:\.0+)?$/, '0')
+          .replace(/^\+?0*(?=\d)/, '').replace(/\.0+$/, '')
+        if (bounds) matches = bounds[1] === interval.lower && integerBound(bounds[2]) === String(interval.endpoint) &&
+          bounds[4] === ')' && integerBound(bounds[3]) === String(interval.upper)
+      }
+      if (matches !== undefined) {
         const verdict = matches ? 'correct' : 'incorrect'
         const feedback = (matches ? '答案正确。' : '本次区间不正确。') + interval.explanation
-        return { independentlyAssessed: true, hintProvided: false, target: '参数恒成立', reply: feedback, decision: 'explain',
+        return { independentlyAssessed: true, hintProvided: false, target: interval.target, reply: feedback, decision: 'explain',
           reason: '按可取到的最小值核对区间', question: null, assessment: { verdict, quote: message, feedback } }
       }
     }
@@ -933,9 +944,9 @@ export class StudentWrongQuestionAiAnalysisService {
 
   async dialoguePracticeTurn(context: { message: string; practice: DialoguePractice; observation?: Record<string, unknown>; [key: string]: unknown }, photoStudyOfficialOnly = false) {
     const current = context.practice.rounds.at(-1)
-    const { messages, message, observation, desktopPhotoSolve, ...reference } = context
+    const { messages, message, observation, desktopPhotoSolve, mobilePhotoSolve, ...reference } = context
     if (photoStudyOfficialOnly && context.intent === 'submit_answer' && current?.question.questionType) {
-      return this.assessPhotoPracticeCard(current, message, observation, desktopPhotoSolve === true && current.question.questionType === 'fill_blank')
+      return this.assessPhotoPracticeCard(current, message, observation, desktopPhotoSolve === true && current.question.questionType === 'fill_blank', mobilePhotoSolve === true)
     }
     const desktopSingleChoiceRule = photoStudyOfficialOnly && desktopPhotoSolve === true
       ? '\n电脑版单选变式：先独立求解，再逐项代回或比较。必须恰有一个正确选项；选项内容不能重复或数学等价，其他选项必须确实不成立。answer 只填唯一正确选项的标签。'
