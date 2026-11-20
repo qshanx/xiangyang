@@ -1,32 +1,25 @@
 import type { PhotoImageLayout } from '../../ocr/photo-image-layout'
 import { normalizedRectToPixels } from './photo-regions'
 import type { Rect } from './photo-study.types'
-import { notePhotoLocateRule, type PhotoLocateDiagnostic, type PhotoLocateRule } from './photo-locate-diagnostic'
 import { WrongQuestionAnalysisUnavailableError } from '../wrong-question-ai-errors'
 
 type QuestionGroup = { anchorLineId: number; rect: Rect; materialRects: Rect[] }
 export type GroundedPhotoQuestion = { rect: Rect; materialRects: Rect[]; numberedBand?: true }
 
 /** The model chooses source IDs; only observed OCR rectangles determine position. */
-export function groundedPhotoRegions(groups: unknown, layout: PhotoImageLayout, width: number, height: number, mobileSolve = false, diagnostic?: PhotoLocateDiagnostic): GroundedPhotoQuestion[] {
-  const invalid = (rule: PhotoLocateRule) => {
-    notePhotoLocateRule(diagnostic, rule)
-    return new WrongQuestionAnalysisUnavailableError('AI 分题与文字位置不一致，请手动调整题目区域')
-  }
-  if (!Array.isArray(groups) || !groups.length || groups.length > 50) throw invalid('ocr.groups_shape')
+export function groundedPhotoRegions(groups: unknown, layout: PhotoImageLayout, width: number, height: number, mobileSolve = false): GroundedPhotoQuestion[] {
+  const invalid = () => new WrongQuestionAnalysisUnavailableError('AI 分题与文字位置不一致，请手动调整题目区域')
+  if (!Array.isArray(groups) || !groups.length || groups.length > 50) throw invalid()
   const lines = new Map(layout.lines.map(line => [line.id, line]))
   const used = new Set<number>(), anchors = new Set<number>()
   const result: QuestionGroup[] = groups.map(group => {
-    if (!Number.isSafeInteger(group?.anchorLineId)) throw invalid('ocr.anchor_invalid')
-    if (anchors.has(group.anchorLineId)) throw invalid('ocr.anchor_reused')
-    if (!Array.isArray(group.lineIds) || !group.lineIds.length || group.lineIds.length > 400
-      || !Array.isArray(group.materialRects) || group.materialRects.length > 20) throw invalid('ocr.group_shape')
-    if (!group.lineIds.includes(group.anchorLineId)) throw invalid('ocr.anchor_not_in_group')
+    if (!Number.isSafeInteger(group?.anchorLineId) || anchors.has(group.anchorLineId)
+      || !Array.isArray(group.lineIds) || !group.lineIds.length || group.lineIds.length > 400
+      || !group.lineIds.includes(group.anchorLineId) || !Array.isArray(group.materialRects) || group.materialRects.length > 20) throw invalid()
     anchors.add(group.anchorLineId)
     const rects = group.lineIds.map((id: number) => {
       const line = lines.get(id)
-      if (!Number.isSafeInteger(id) || !line) throw invalid('ocr.line_unknown')
-      if (used.has(id)) throw invalid('ocr.line_reused')
+      if (!Number.isSafeInteger(id) || !line || used.has(id)) throw invalid()
       used.add(id)
       return line.rect
     })
@@ -38,20 +31,13 @@ export function groundedPhotoRegions(groups: unknown, layout: PhotoImageLayout, 
     if (item === other) continue
     const anchor = lines.get(other.anchorLineId)!.rect
     const centerX = anchor.x + anchor.width / 2, centerY = anchor.y + anchor.height / 2
-    if (centerX > item.rect.x && centerX < item.rect.x + item.rect.width && centerY > item.rect.y && centerY < item.rect.y + item.rect.height) throw invalid('ocr.group_crosses_anchor')
-  }
-  const convert = (rect: Rect, rule: PhotoLocateRule) => {
-    try { return normalizedRectToPixels(rect, width, height) }
-    catch { throw invalid(rule) }
+    if (centerX > item.rect.x && centerX < item.rect.x + item.rect.width && centerY > item.rect.y && centerY < item.rect.y + item.rect.height) throw invalid()
   }
   try {
     const bands = mobileSolve ? groundedMobileBands(result, lines, width, height) : undefined
     if (bands) return bands
-    return result.map(item => ({
-      rect: convert(item.rect, 'geometry.stem_bounds'),
-      materialRects: item.materialRects.map(rect => convert(rect, 'geometry.material_bounds')),
-    }))
-  } catch { throw invalid('geometry.invalid') }
+    return result.map(item => ({ rect: normalizedRectToPixels(item.rect, width, height), materialRects: item.materialRects.map((r: Rect) => normalizedRectToPixels(r, width, height)) }))
+  } catch { throw invalid() }
 }
 
 function printedQuestionNumber(text: string): number | undefined {

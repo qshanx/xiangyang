@@ -5,7 +5,6 @@ import sharp = require('sharp')
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
 import { cropRegions, mobileQuestionBands, validateLocatedQuestions } from '../src/student/photo-study/photo-regions'
-import type { PhotoLocateDiagnostic } from '../src/student/photo-study/photo-locate-diagnostic'
 
 const flash = { id: 2, isActive: 1, allowStudentSelect: 1, provider: 'deepseek', modelCode: 'deepseek-flash', connectionStatus: 1, apiEndpoint: 'https://api.deepseek.com/v1/chat/completions', updatedAt: new Date('2026-10-07T00:00:00.000Z'), encryptedApiKey: 'synthetic-never-dispatched' }
 const source = () => ({ title: '解方程组：\\begin{cases}x+y=3\\\\x-y=1\\end{cases}', type: 'short_answer', options: [], subject: '数学', difficulty: 1, userAnswer: '旧作答', correctAnswer: '旧答案', analysis: '旧解析', stepHints: ['旧提示'], diagramDescription: '图中AB平行CD', recognitionEvidence: { complete: true, missing: [], answerStatus: 'readable', source: 'image' } })
@@ -341,24 +340,50 @@ test('full-width OCR fallback still rejects material that contains another stem'
   await assert.rejects(service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data }, undefined, true), /题目区域/)
 })
 
-test('mobile locate diagnostics record the first rejection without changing the public error', async () => {
-  const data = await sharp({ create: { width: 100, height: 100, channels: 3, background: '#fff' } }).png().toBuffer()
-  const line = { id: 1, text: 'private source', confidence: .9, rect: { x: 100, y: 100, width: 250, height: 25 } }
-  const { service } = fixture(() => ({ kind: 'regions', questions: [
-    { anchorLineId: 1, lineIds: [1, 1], materialRects: [{ x: 0, y: 950, width: 50, height: 200 }] },
-  ] }), flash, { recognizeImageLayout: async () => ({ version: 1, coordinateSpace: 'normalized_1000', lines: [line] }) })
-  const diagnostic: PhotoLocateDiagnostic = { requestId: 'test-request', ocr: 'not_run', ocrLineCount: null, modelReply: 'not_received', firstRule: null }
-  const input = { mimeType: 'image/png', data }
-  const failures: unknown[] = []
-  for (const probe of [undefined, diagnostic]) {
-    try { await service.locatePhotoStudyQuestionSource(input, undefined, true, probe); assert.fail('must reject') }
-    catch (error) {
-      assert.equal(error.getStatus(), 503)
-      failures.push(error.getResponse())
-    }
-  }
-  assert.deepEqual(failures[0], failures[1])
-  assert.deepEqual(diagnostic, { requestId: 'test-request', ocr: 'available', ocrLineCount: 1, modelReply: 'regions', firstRule: 'ocr.line_reused' })
+test('mobile location corrects a material frame over a different question anchor at most once', async () => {
+  const data = await sharp({ create: { width: 1000, height: 1000, channels: 3, background: '#fff' } }).png().toBuffer()
+  const lines = [
+    { id: 21, text: '1. 数一数苹果。', rect: { x: 100, y: 100, width: 560, height: 32 }, confidence: 0.9 },
+    { id: 34, text: '2. 看钟面填一填。', rect: { x: 110, y: 350, width: 600, height: 34 }, confidence: 0.9 },
+  ]
+  const group = (material: { x: number; y: number; width: number; height: number }) => ({
+    kind: 'regions', questions: [
+      { anchorLineId: 21, lineIds: [21], materialRects: [material] },
+      { anchorLineId: 34, lineIds: [34], materialRects: [] },
+    ],
+  })
+  const invalid = group({ x: 90, y: 180, width: 630, height: 250 })
+  const corrected = group({ x: 90, y: 180, width: 630, height: 125 })
+  const ocr = { recognizeImageLayout: async () => ({ version: 1, coordinateSpace: 'normalized_1000', lines }) }
+  const image = { mimeType: 'image/png', data }
+  const mobile = fixture(attempt => attempt === 1 ? invalid : corrected, flash, ocr)
+  const signal = new AbortController().signal
+  const located = await mobile.service.locatePhotoStudyQuestionSource(image, signal, true)
+  assert.equal(located.length, 2)
+  assert.equal(mobile.requests.length, 2)
+  assert.strictEqual(mobile.requests[1].signal, signal)
+  assert.match(mobile.requests[1].messages[0].content, /OCR 行 ID 21.*OCR 行 ID 34/)
+  assert.ok(located[0].rect.y + located[0].rect.height <= located[1].rect.y)
+
+  const stillInvalid = fixture(() => invalid, flash, ocr)
+  await assert.rejects(stillInvalid.service.locatePhotoStudyQuestionSource(image, undefined, true), /未返回有效的题目区域/)
+  assert.equal(stillInvalid.requests.length, 2)
+
+  const dropsQuestion = fixture(attempt => attempt === 1 ? invalid : { ...corrected, questions: corrected.questions.slice(0, 1) }, flash, ocr)
+  await assert.rejects(dropsQuestion.service.locatePhotoStudyQuestionSource(image, undefined, true), /未返回有效的题目区域/)
+  const dropsMaterial = fixture(attempt => attempt === 1 ? invalid : {
+    ...corrected, questions: corrected.questions.map(group => ({ ...group, materialRects: [] })),
+  }, flash, ocr)
+  await assert.rejects(dropsMaterial.service.locatePhotoStudyQuestionSource(image, undefined, true), /未返回有效的题目区域/)
+
+  const controller = new AbortController()
+  const cancelled = fixture(() => { controller.abort(new Error('定位已取消')); return invalid }, flash, ocr)
+  await assert.rejects(cancelled.service.locatePhotoStudyQuestionSource(image, controller.signal, true), /定位已取消/)
+  assert.equal(cancelled.requests.length, 1)
+
+  const desktop = fixture(() => invalid, flash, ocr)
+  await assert.rejects(desktop.service.locatePhotoStudyQuestionSource(image), /未返回有效的题目区域/)
+  assert.equal(desktop.requests.length, 1)
 })
 
 test('mobile reference sends the original question crop while the existing reference stays text-only', async () => {

@@ -1,4 +1,3 @@
-import { notePhotoLocateRule, type PhotoLocateDiagnostic } from './photo-locate-diagnostic'
 import { timePhotoPhase } from './photo-timing'
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common'
 import { randomUUID } from 'node:crypto'
@@ -50,7 +49,7 @@ export class PhotoRecognitionService {
     @Optional() private readonly references?: PhotoReferenceService,
   ) {}
 
-  async locate(userId: number, pageId: string, expectedBatchRevision: number, mobileSolve = false, diagnostic?: PhotoLocateDiagnostic): Promise<BatchView> {
+  async locate(userId: number, pageId: string, expectedBatchRevision: number, mobileSolve = false): Promise<BatchView> {
     validId(pageId); validRevision(expectedBatchRevision)
     const page = await this.prisma.photoStudyPage.findFirst({ where: { id: pageId, batch: { userId } }, include: { batch: { include: { candidates: { where: { status: { not: 'superseded' } } } } } } })
     if (!page) throw new NotFoundException('图片不存在')
@@ -59,14 +58,11 @@ export class PhotoRecognitionService {
       const image = { mimeType: page.mimeType, data: Buffer.from(page.data) }
       const sourceFirst = page.batch.contractVersion >= 2 && !!this.references
       const useQuestionImage = mobileSolve && sourceFirst && page.batch.mode === 'solve'
-      const result: Awaited<ReturnType<StudentWrongQuestionAiAnalysisService['locateUploadedQuestionImage']>> = await timePhotoPhase('locate_model', () => sourceFirst ? (useQuestionImage ? this.ai.locatePhotoStudyQuestionSource(image, signal, true, diagnostic) : this.ai.locatePhotoStudyQuestionSource(image, signal)) : this.ai.locateUploadedQuestionImage(image, signal, page.batch.contractVersion >= 2))
+      const result: Awaited<ReturnType<StudentWrongQuestionAiAnalysisService['locateUploadedQuestionImage']>> = await timePhotoPhase('locate_model', () => sourceFirst ? (useQuestionImage ? this.ai.locatePhotoStudyQuestionSource(image, signal, true) : this.ai.locatePhotoStudyQuestionSource(image, signal)) : this.ai.locateUploadedQuestionImage(image, signal, page.batch.contractVersion >= 2))
       const detected = result.map(item => ({ ...item, recognizedCard: item.source?.displayCard || item.recognizedCard }))
       const source = result.length === 1 ? result[0].source : undefined
       const questions = validateLocatedQuestions(detected, page)
-      if (!questions.length) {
-        if (useQuestionImage) notePhotoLocateRule(diagnostic, 'geometry.no_questions')
-        throw new BadRequestException('未定位到题目，请手动框选')
-      }
+      if (!questions.length) throw new BadRequestException('未定位到题目，请手动框选')
       const locatedRegions = useQuestionImage ? mobileQuestionBands(questions, page) : questions
       const recognized = detected.length === 1 && detected[0].recognizedCard ? normalizeAnswerStatus(detected[0].recognizedCard) : undefined
       if (recognized?.type === 'multiple_choice' && /^[A-Z]{2,}$/i.test(recognized.correctAnswer?.trim() || '') && recognized.options.every(option => /^[A-Z]$/i.test(option.label))) {
