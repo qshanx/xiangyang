@@ -30,7 +30,7 @@ import { OutlineService } from '../outline/outline.service'
 import { EmbeddingService } from '../rag/embedding.service'
 import { BlockifyService } from '../blockify/blockify.service'
 import { splitOcrPages } from './ocr-pages.util'
-import { readPhotoImageLayout, type PhotoImageLayout } from './photo-image-layout'
+import { readPhotoImageLayout, type PhotoImageLayout, type PhotoLayoutStatus } from './photo-image-layout'
 
 @Injectable()
 export class OcrService {
@@ -58,9 +58,10 @@ export class OcrService {
   /**
    * 只读取拍题文字位置，不写文档、知识库或学习事实。
    */
-  async recognizeImageLayout(image: { mimeType: string; data: Buffer }, signal?: AbortSignal): Promise<PhotoImageLayout | null> {
+  async recognizeImageLayout(image: { mimeType: string; data: Buffer }, signal?: AbortSignal, onOutcome?: (status: PhotoLayoutStatus) => void): Promise<PhotoImageLayout | null> {
     signal?.throwIfAborted()
-    if (!this.PHOTO_LAYOUT_SERVICE_URL || !['image/png', 'image/jpeg', 'image/webp'].includes(image.mimeType) || image.data.length > 10 * 1024 * 1024) return null
+    const unavailable = (status: PhotoLayoutStatus): null => { onOutcome?.(status); return null }
+    if (!this.PHOTO_LAYOUT_SERVICE_URL || !['image/png', 'image/jpeg', 'image/webp'].includes(image.mimeType) || image.data.length > 10 * 1024 * 1024) return unavailable('unsupported')
     const controller = new AbortController()
     const cancel = () => controller.abort(signal?.reason)
     signal?.addEventListener('abort', cancel, { once: true })
@@ -70,14 +71,17 @@ export class OcrService {
       const extension = image.mimeType === 'image/jpeg' ? 'jpg' : image.mimeType.slice(6)
       form.set('file', new Blob([new Uint8Array(image.data)], { type: image.mimeType }), `question.${extension}`)
       const response = await fetch(this.PHOTO_LAYOUT_SERVICE_URL, { method: 'POST', body: form, headers: { 'x-xiangyang-photo-layout': '1' }, redirect: 'error', signal: controller.signal })
-      if (!response.ok) return null
+      if (!response.ok) return unavailable('http_error')
       const bytes = await response.arrayBuffer()
-      if (bytes.byteLength > 2 * 1024 * 1024) return null
+      if (bytes.byteLength > 2 * 1024 * 1024) return unavailable('invalid_response')
       const value = JSON.parse(Buffer.from(bytes).toString('utf8'))
-      return value.success === true && value.pages === 1 ? readPhotoImageLayout(value.layout) : null
-    } catch {
+      const layout = value.success === true && value.pages === 1 ? readPhotoImageLayout(value.layout) : null
+      if (!layout) return unavailable('invalid_response')
+      onOutcome?.(layout.lines.length ? 'available' : 'empty')
+      return layout
+    } catch (error) {
       signal?.throwIfAborted()
-      return null
+      return unavailable(controller.signal.aborted ? 'timeout' : error instanceof SyntaxError ? 'invalid_response' : 'unavailable')
     } finally { clearTimeout(timer); signal?.removeEventListener('abort', cancel) }
   }
 

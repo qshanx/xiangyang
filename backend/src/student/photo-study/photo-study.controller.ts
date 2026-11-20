@@ -5,6 +5,7 @@ import { Response } from 'express'
 import { ActiveRole } from '../../auth/decorators/active-role.decorator'
 import { PhotoStudyService } from './photo-study.service'
 import { PhotoRecognitionService } from './photo-recognition.service'
+import { PHOTO_LOCATE_DIAGNOSTIC_HEADER, startPhotoLocateDiagnostic } from './photo-locate-diagnostic'
 import { PhotoCollectionService } from './photo-collection.service'
 import { PhotoPageAgentService } from './photo-page-agent.service'
 import { decodePhotoSaveCommand, decodePhotoCompleteSelection, decodePhotoTranscribeStreamCommand, decodePhotoIncrementalStreamCommand, decodePhotoTranscribeCommand, decodePhotoEditAnswerCommand, type PhotoReviewCommand, type PhotoTranscribeCommand } from './photo-agent-contract'
@@ -256,9 +257,19 @@ export class PhotoStudyController {
   @Post('pages/:id/locate')
   @HttpCode(200)
   @Header('Cache-Control', 'private, no-store')
-  locate(@Req() req: any, @Param('id') id: string, @Body() body: { expectedBatchRevision: number; mobileSolve?: true }) {
+  async locate(@Req() req: any, @Param('id') id: string, @Body() body: { expectedBatchRevision: number; mobileSolve?: true }, @Res({ passthrough: true }) response: Response) {
     if (!body || Object.keys(body).some(key => !['expectedBatchRevision', 'mobileSolve'].includes(key)) || (body.mobileSolve !== undefined && body.mobileSolve !== true)) throw new BadRequestException('版本号无效')
-    return this.recognition.locate(this.studentId(req), id, body.expectedBatchRevision, body.mobileSolve)
+    const studentId = this.studentId(req)
+    const diagnostic = body.mobileSolve === true ? startPhotoLocateDiagnostic(studentId, req.headers?.[PHOTO_LOCATE_DIAGNOSTIC_HEADER.toLowerCase()]) : undefined
+    if (!diagnostic) return this.recognition.locate(studentId, id, body.expectedBatchRevision, body.mobileSolve)
+    try {
+      return await this.recognition.locate(studentId, id, body.expectedBatchRevision, body.mobileSolve, diagnostic)
+    } finally {
+      if (diagnostic.ocr !== 'not_run') {
+        response.setHeader('Cache-Control', 'private, no-store')
+        response.setHeader(PHOTO_LOCATE_DIAGNOSTIC_HEADER, JSON.stringify(diagnostic))
+      }
+    }
   }
 
   @Post('candidates/:id/conversation')
