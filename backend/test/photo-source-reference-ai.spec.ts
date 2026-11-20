@@ -465,6 +465,20 @@ test('mobile correction separates a narrow clock crop that covers the next stem 
     await assert.rejects(ambiguous.service.locatePhotoStudyQuestionSource({ ...image, data: await paper(extraInk) }, undefined, true), /未返回有效的题目区域/)
     assert.equal(ambiguous.requests.length, 2)
   }
+
+  // The provider assigns the second diagram only as material, without any
+  // OCR lines on that diagram. Its strokes continue below the first box.
+  const bounded = () => ({ kind: 'regions', questions: [
+    { ...questions[0], materialRects: [{ ...questions[0].materialRects[0], height: 278 }] },
+    { ...questions[1], lineIds: [7] },
+  ] })
+  const separateMaterial = fixture(bounded, flash, ocr)
+  assert.deepEqual(await separateMaterial.service.locatePhotoStudyQuestionSource(image, undefined, true), recovered)
+  assert.equal(separateMaterial.requests.length, 2)
+  const isolatedInk = fixture(bounded, flash, ocr)
+  const withIsolatedInk = await paper('<rect x="200" y="625" width="20" height="5" fill="red"/>')
+  await assert.rejects(isolatedInk.service.locatePhotoStudyQuestionSource({ ...image, data: withIsolatedInk }, undefined, true), /未返回有效的题目区域/)
+  assert.equal(isolatedInk.requests.length, 2)
 })
 
 test('mobile reference sends the original question crop while the existing reference stays text-only', async () => {
