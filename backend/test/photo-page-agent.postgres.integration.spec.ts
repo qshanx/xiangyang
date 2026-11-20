@@ -1126,6 +1126,64 @@ test('two concurrent page runs retain their revision fences while questions and 
   } finally { firstGate.resolve(); secondGate.resolve(); if (firstRun) await firstRun.catch(() => {}); if (secondRun) await secondRun.catch(() => {}); await f.close() }
 })
 
+test('linked cross-page diagram fulfills its explicitly resolved evidence and permits teacher learning', { skip: !url, timeout: 20000 }, async () => {
+  const f = await fixture()
+  try {
+    const diagramGap = '下一页中标注长方形边长的图及其数据'
+    const productionDiagramGap = '下一页中标注长方形边长的图及具体数据'
+    const otherGap = '下一页中标注题干和选项的图'
+    const transcribe = (batch: BatchView, page: number) => f.agent.transcribeIncremental(f.user.id, batch.pages[page].id, { expectedBatchRevision: batch.revision, requestId: randomUUID() }, () => {})
+    let batch = await f.photos.createBatch(f.user.id, 'teacher', randomUUID(), null, 'batch', true)
+    for (const width of [64, 65, 66]) {
+      const image = await sharp({ create: { width, height: 48, channels: 3, background: '#fff' } }).png().toBuffer()
+      batch = await f.photos.savePage(f.user.id, batch.id, { mimetype: 'image/png', buffer: image } as Express.Multer.File, randomUUID())
+    }
+    batch = await f.photos.acquisition(f.user.id, batch.id, 'end', batch.revision, randomUUID())
+    const first = question('q1', 'pending', '')
+    first.card.title = '如下一页图所示，求长方形的周长和面积。'
+    const second = question('q2', 'pending', '')
+    second.card.title = '如下一页图所示，求另一个长方形的面积。'
+    f.setResponse({ questions: [
+      { ...first, complete: false, missing: [diagramGap, productionDiagramGap], hasVisualMaterial: true },
+      { ...second, complete: false, missing: [diagramGap, otherGap], hasVisualMaterial: true },
+    ] })
+    batch = await transcribe(batch, 0)
+    const [firstCandidate, secondCandidate] = batch.candidates
+    assert.equal(firstCandidate.card?.title, first.card.title)
+    assert.equal(firstCandidate.recognitionEvidence?.complete, false)
+    const rect = { x: 100, y: 100, width: 700, height: 600 }
+    const material = { role: 'material', rect, answer: '', resolvedMissing: [diagramGap, productionDiagramGap] }
+    f.setResponse({ questions: [], supplements: [
+      { ...material, candidateId: firstCandidate.id, questionNo: '1' },
+      { ...material, candidateId: secondCandidate.id, questionNo: '99' },
+    ] })
+    batch = await transcribe(batch, 1)
+    assert.deepEqual(batch.candidates[1].regions, [])
+    f.setResponse({ questions: [], supplements: [
+      { role: 'answer', rect, answer: '20 厘米，24 平方厘米', resolvedMissing: [], candidateId: firstCandidate.id, questionNo: '1' },
+      { ...material, resolvedMissing: ['长方形图', otherGap], candidateId: secondCandidate.id, questionNo: '2' },
+    ] })
+    await transcribe(batch, 2)
+    batch = await f.photos.readBatch(f.user.id, batch.id)
+    const [learnable, incomplete] = batch.candidates
+    assert.deepEqual(batch.pages.map(page => page.agent?.status), ['ready', 'ready', 'ready'])
+    assert.deepEqual(learnable.regions.map(region => [region.pageId, region.role]), batch.pages.map((page, index) => [page.id, ['stem', 'material', 'answer'][index]]))
+    assert.equal(learnable.card?.userAnswer, '20 厘米，24 平方厘米')
+    assert.deepEqual(incomplete.regions.map(region => region.role), ['stem', 'material'])
+    assert.deepEqual(incomplete.recognitionEvidence?.missing, [diagramGap, otherGap])
+    assert.equal(incomplete.recognitionEvidence?.complete, false)
+    assert.equal(learnable.recognitionEvidence?.complete, true)
+    assert.deepEqual(learnable.recognitionEvidence?.missing, [])
+    assert.equal(learnable.error, null)
+    const start = (candidate: BatchView['candidates'][number]) => f.photos.startTeaching(f.user.id, candidate.id, randomUUID(), candidate.revision, batch.revision, true)
+    await assert.rejects(start(incomplete), /题面尚未完整识别/)
+    const { sessionId } = await start(learnable)
+    batch = await f.photos.readBatch(f.user.id, batch.id)
+    assert.equal(batch.candidates[0].sessionId, sessionId)
+    assert.equal(batch.candidates[1].sessionId, null)
+  } finally { await f.close() }
+})
+
 test('reselect of a fully recorded page still allows the model to return reusable questions', { skip: !url, timeout: 20000 }, async () => {
   const f = await fixture()
   try {

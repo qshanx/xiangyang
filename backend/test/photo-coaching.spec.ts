@@ -1,4 +1,4 @@
-import { liveIntervalMistake, liveIntervalStem } from './fixtures/photo-practice-first-answer'
+import { liveConditionExplanation, liveConditionOptions, liveConditionStem, liveIntervalMistake, liveIntervalStem } from './fixtures/photo-practice-first-answer'
 import 'reflect-metadata'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
@@ -614,6 +614,11 @@ for (const collected of [false,true]) for (const repairSucceeds of [false,true])
 
 for (const scenario of [
   { name: 'choice', type: 'single_choice', stem: '下列等式正确的是？', options: [{ label: 'A', content: '2+2=5' }, { label: 'B', content: '2+2=4' }], key: 'A', submitted: 'B', verified: ['B'], verdict: 'correct', feedback: 'B 中的等式正确。' },
+  { name: '1227-condition-correct-choice', type: 'single_choice', stem: liveConditionStem, options: liveConditionOptions, key: 'B', submitted: 'A', verified: ['B'], verdict: 'correct', feedback: liveConditionExplanation, modelExplanation: liveConditionExplanation, solvedLocally: true },
+  { name: '1227-condition-incorrect-choice', type: 'single_choice', stem: liveConditionStem, options: liveConditionOptions, key: 'B', submitted: 'B', verified: ['B'], verdict: 'incorrect', feedback: liveConditionExplanation, modelExplanation: liveConditionExplanation, expected: 'incorrect', solvedLocally: true },
+  { name: '1227-condition-compares-bounds-and-option-text', type: 'single_choice', stem: liveConditionStem.replace('-2ax+2>0', '-4ax+11>0'),
+    options: [liveConditionOptions[0], { ...liveConditionOptions[2], label: 'B' }, { ...liveConditionOptions[1], label: 'C' }, liveConditionOptions[3]],
+    key: 'A', submitted: 'C', verified: ['A'], verdict: 'incorrect', feedback: '出题标签需要核验。', solvedLocally: true },
   { name: 'judgment-synonym', type: 'true_false', stem: '判断：2+2=4。', options: [{ label: '正确', content: '正确' }, { label: '错误', content: '错误' }], key: '正确', submitted: '正确', verified: ['对'], verdict: 'correct', feedback: '等式成立。' },
   { name: 'fraction-grouping', type: 'fill_blank', stem: '用分式写出 $9/4$，可保留幂。', key: '9/4', submitted: '$3/2^{2}$', verified: ['$\\frac{3}{2}^{2}$'], verdict: 'incorrect', feedback: '分母平方后是 4，提交的值是 3/4。', expected: 'incorrect' },
   { name: '1233-live-interval', type: 'fill_blank', stem: liveIntervalStem, key: '错误草稿', submitted: '[1,+∞)', verified: ['∅'], verdict: 'incorrect', feedback: liveIntervalMistake, solvedLocally: true },
@@ -647,7 +652,7 @@ for (const scenario of [
       requests.push(JSON.parse(init!.body as string))
       const content = { target: '独立判分', hintProvided: false, reply: '核对完成。', decision: 'explain', reason: '已独立求解', question: null,
         assessment: { verdict: scenario.verdict, quote: scenario.submitted, feedback: scenario.feedback },
-        verifiedAnswers: scenario.verified, explanation: scenario.name === '1233-live-interval' ? liveIntervalMistake : '根据完整题干独立求解。' }
+        verifiedAnswers: scenario.verified, explanation: 'modelExplanation' in scenario ? scenario.modelExplanation : scenario.name === '1233-live-interval' ? liveIntervalMistake : '根据完整题干独立求解。' }
       return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(content) } }] }), { status: 200 })
     })
   const common = new QuestionCoachingService(f.store, ai)
@@ -656,6 +661,12 @@ for (const scenario of [
   const expected = 'expected' in scenario ? scenario.expected : reason ? 'incorrect' : 'correct'
   assert.equal(assessed.canComplete, expected === 'correct')
   assert.equal(assessed.dialoguePractice?.rounds[0].responses[0].verdict, expected)
+  if (scenario.name.startsWith('1227-condition')) {
+    const feedback = assessed.dialoguePractice!.rounds[0].responses[0].feedback
+    assert.match(feedback, expected === 'correct' ? /^选对了。/ : /^本次选项不正确。/)
+    assert.match(feedback, scenario.name === '1227-condition-compares-bounds-and-option-text'
+      ? /11-4a.*充分不必要条件/ : /2-a.*必要不充分条件/)
+  }
   const calls = 'solvedLocally' in scenario ? 0 : 1
   assert.equal(requests.length, calls)
   if (calls) {

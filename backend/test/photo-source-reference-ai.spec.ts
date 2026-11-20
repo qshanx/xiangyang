@@ -369,6 +369,41 @@ test('mobile location corrects a material frame over a different question anchor
   await assert.rejects(stillInvalid.service.locatePhotoStudyQuestionSource(image, undefined, true), /未返回有效的题目区域/)
   assert.equal(stillInvalid.requests.length, 2)
 
+  // Even the correction reaches beyond the next heading, but the original
+  // image has a blank separator and most of the proposed figure lies above it.
+  const boundedOverlap = group({ x: 90, y: 155, width: 630, height: 245 })
+  const coloredPage = (extraInk = '') => sharp(Buffer.from(`<svg width="1000" height="1000">
+    <rect width="1000" height="1000" fill="white"/>
+    <rect x="110" y="193" width="500" height="136" fill="red"/>
+    <rect x="110" y="350" width="600" height="30" fill="blue"/>
+    ${extraInk}
+  </svg>`)).png().toBuffer()
+  const repeatedOverlap = fixture(() => boundedOverlap, flash, ocr)
+  const paper = { id: 'paper', width: 1000, height: 1000, data: await coloredPage() }
+  const recovered = await repeatedOverlap.service.locatePhotoStudyQuestionSource({ ...image, data: paper.data }, signal, true)
+  assert.equal(repeatedOverlap.requests.length, 2)
+  assert.deepEqual(recovered.map(item => item.rect.y), [98, 348])
+  const bands = validateLocatedQuestions(recovered, paper)
+  const crop = await cropRegions(bands[0], [paper])
+  const { data: pixels, info } = await sharp(crop.data).raw().toBuffer({ resolveWithObject: true })
+  const figure = ((290 - bands[0][0].rect.y) * info.width + 400) * info.channels
+  assert.ok(pixels[figure] > 230 && pixels[figure + 1] < 25 && pixels[figure + 2] < 25, 'the crop retains the first question figure')
+  assert.equal(bands[0][0].rect.y + info.height, bands[1][0].rect.y)
+  assert.ok(bands[1][0].rect.y < 350)
+  for (const extraInk of [
+    '<rect x="300" y="315" width="15" height="50" fill="red"/>',
+    '<rect x="300" y="391" width="60" height="7" fill="red"/>',
+  ]) {
+    const ambiguous = fixture(() => boundedOverlap, flash, ocr)
+    await assert.rejects(ambiguous.service.locatePhotoStudyQuestionSource({ ...image, data: await coloredPage(extraInk) }, signal, true), /未返回有效的题目区域/)
+    assert.equal(ambiguous.requests.length, 2)
+  }
+
+  const besideStem = { x: 850, y: 155, width: 100, height: 245 }
+  const sideMaterial = fixture(attempt => attempt === 1 ? boundedOverlap : group(besideStem), flash, ocr)
+  const separate = await sideMaterial.service.locatePhotoStudyQuestionSource({ ...image, data: paper.data }, signal, true)
+  assert.deepEqual(separate[0].materialRects, [besideStem], 'side material that misses the next anchor stays whole')
+
   const dropsQuestion = fixture(attempt => attempt === 1 ? invalid : { ...corrected, questions: corrected.questions.slice(0, 1) }, flash, ocr)
   await assert.rejects(dropsQuestion.service.locatePhotoStudyQuestionSource(image, undefined, true), /未返回有效的题目区域/)
   const dropsMaterial = fixture(attempt => attempt === 1 ? invalid : {

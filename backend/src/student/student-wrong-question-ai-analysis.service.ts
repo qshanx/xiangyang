@@ -1,5 +1,6 @@
 import { solvePhotoPracticeSet } from './photo-study/photo-practice-set'
 import { solvePhotoPracticeInterval } from './photo-study/photo-practice-interval'
+import { solvePhotoPracticeCondition } from './photo-study/photo-practice-condition'
 import { photoTimingMilestone } from './photo-study/photo-timing'
 import { TEACHING_PRESENTATION_RULES } from '../rag/teaching-presentation.prompt'
 import { CoachAgentRunner, type CoachAgentRun } from '../learning-core/coach-agent/coach-agent-runner'
@@ -520,7 +521,7 @@ export class StudentWrongQuestionAiAnalysisService {
         throw new WrongQuestionAnalysisUnavailableError('AI 未返回有效的题目区域，请手动框选')
       }
       try {
-        const questions: GroundedPhotoQuestion[] = layout?.lines.length ? groundedPhotoRegions(parsed?.questions, layout, pageWidth, pageHeight, mobileSolve) : parsed.questions.map((item: { rect: Rect; materialRects: Rect[] }) => ({
+        const questions: GroundedPhotoQuestion[] = layout?.lines.length ? await groundedPhotoRegions(parsed?.questions, layout, pageWidth, pageHeight, mobileSolve, correction && image.data) : parsed.questions.map((item: { rect: Rect; materialRects: Rect[] }) => ({
           rect: normalizedRectToPixels(item.rect, pageWidth, pageHeight),
           materialRects: item.materialRects.map(rect => normalizedRectToPixels(rect, pageWidth, pageHeight)),
         }))
@@ -864,6 +865,14 @@ export class StudentWrongQuestionAiAnalysisService {
             assessment: { verdict: correct ? 'correct' : 'incorrect', quote: message, feedback } }
         }
       }
+    }
+    const condition = type === 'single_choice' && !requireReason && !diagram
+      ? solvePhotoPracticeCondition(prompt, options) : undefined
+    if (condition) {
+      const verdict = selected.trim() === condition.label ? 'correct' : 'incorrect'
+      const feedback = (verdict === 'correct' ? '选对了。' : '本次选项不正确。') + condition.explanation
+      return { independentlyAssessed: true, hintProvided: false, target: '必要与充分条件', reply: feedback,
+        decision: 'explain', reason: condition.explanation, question: null, assessment: { verdict, quote: message, feedback } }
     }
     const interval = type === 'fill_blank' && answers.length === 1 && !requireReason && !diagram
       ? solvePhotoPracticeInterval(prompt) : undefined

@@ -480,7 +480,8 @@ export class PhotoPageAgentService {
       { pageId: page.id, rect, role: supplement.role },
     ]
     const resolved = new Set(supplement.resolvedMissing)
-    const missing = supplement.role === 'material' ? evidence.missing.filter(reason => !resolved.has(reason) || !/配图|图形|图中|图上|图表|表格|示意图|插图|坐标图/.test(reason) || /缺[^，。；]*选项|缺[^，。；]*题干/.test(reason)) : evidence.missing
+    const visualMaterialGap = /配图|图形|图中|图上|图表|表格|示意图|插图|坐标图|^(?:下一页|续页)[中上]?标[注明有](?![^，。；]*(?:题干|选项))[^，。；]+的图(?:及(?:其|具体)?数据)?。?$/
+    const missing = supplement.role === 'material' ? evidence.missing.filter(reason => !resolved.has(reason) || !visualMaterialGap.test(reason.trim()) || /缺[^，。；]*(?:选项|题干)/.test(reason)) : evidence.missing
     const updatedEvidence = { ...evidence, missing, complete: evidence.complete || evidence.missing.length > 0 && !missing.length, ...(supplement.role === 'material' ? { hasVisualMaterial: true } : { answerStatus: 'readable' }) }
     const updatedCard = { ...card, ...(supplement.role === 'answer' ? { userAnswer: supplement.answer.trim() } : {}), recognitionEvidence: updatedEvidence }
     const result = await tx.photoStudyCandidate.updateMany({ where: { id: candidate.id, revision: candidate.revision, session: { is: null } }, data: {
