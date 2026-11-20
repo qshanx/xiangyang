@@ -8,6 +8,7 @@ import { modelAgentFingerprint } from '../src/learning-core/coach-agent/coach-ag
 import { syntheticAgentEvidence } from './fixtures/coach-agent-evidence'
 import sharp = require('sharp')
 import { AdapterRegistry } from '../src/ai-models/adapters/adapter-registry'
+import { AiCallStatisticsService } from '../src/ai-models/ai-call-statistics.service'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
 import { createPrismaPhotoCollectionOwner, createPrismaWrongQuestionNotebookOwner } from '../src/learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
 import { encrypt } from '../src/common/crypto.util'
@@ -84,10 +85,15 @@ async function fixture(provider: 'deepseek' | 'zhipu' = 'deepseek') {
   const responses = new Map<string, Array<ReturnType<typeof deferred<unknown>>>>()
   const unexpectedReferenceRequests: string[] = []
   let nextSource: any, sourceHold: Promise<void> | undefined, sequence = 0, sourceFailure = false, agentStream: string | undefined
+  let rejectSourceRequest = false
   const ai = new StudentWrongQuestionAiAnalysisService(prisma, new AdapterRegistry(), {} as any, ChatGatewayRouting.disabled(), async (destination, options) => {
     assert.equal(destination, endpoint)
     assert.ok(options?.signal)
     const body = JSON.parse(options!.body as string)
+    if (rejectSourceRequest) {
+      sourceRequests.push(body)
+      return new Response('synthetic provider secret', { status: 429 })
+    }
     if (body.stream) {
       sourceRequests.push(body)
       assert.ok(agentStream, 'every Agent dispatch has an explicitly configured stream')
@@ -147,7 +153,7 @@ async function fixture(provider: 'deepseek' | 'zhipu' = 'deepseek') {
   const verify = async (batch: BatchView) => photos.verifyCandidate(user.id, batch.candidates[0].id, verification, batch.candidates[0].revision, batch.revision, `verify-${randomUUID()}`)
   const command = (batch: BatchView) => ({ expectedBatchRevision: batch.revision, targetNotebookId: book.id, candidates: batch.candidates.map(candidate => ({ id: candidate.id, expectedRevision: candidate.revision })) })
   const restart = () => { const worker = new PhotoReferenceService(prisma, ai); workers.push(worker); return worker }
-  return { prisma, user, other, book, ai, refs, photos, recognition, collection, image, sourceRequests, referenceRequests, responses, unexpectedReferenceRequests, stage, task, budget, verify, command, restart, setAgentStream: (value: string) => { agentStream = value }, setSource: (card: unknown) => { nextSource = card }, failSource: () => { sourceFailure = true },
+  return { prisma, user, other, book, ai, refs, photos, recognition, collection, image, sourceRequests, referenceRequests, responses, unexpectedReferenceRequests, stage, task, budget, verify, command, restart, setAgentStream: (value: string) => { agentStream = value }, setSource: (card: unknown) => { nextSource = card }, failSource: () => { sourceFailure = true }, rateLimitSource: () => { rejectSourceRequest = true },
     async close() {
       await Promise.all(workers.map(worker => worker.onModuleDestroy()))
       await prisma.photoStudyReceipt.deleteMany({ where: { userId: user.id } })
@@ -787,23 +793,59 @@ test('single-source report_uncertain uses the actual Runner and official Port th
   } finally { await f.close() }
 })
 
-for (const failure of ['unconfigured', 'empty_response', 'invalid_response'] as const) test(`single-source ${failure} returns a safe actionable failure through the actual owner and PostgreSQL`, { skip: !url, timeout: 20000 }, async () => {
+const singleSourceFailures = [
+  { name: 'unconfigured', failure: 'model_unconfigured' },
+  { name: 'empty_response', failure: 'empty_response' },
+  { name: 'invalid_response', failure: 'invalid_response' },
+  { name: 'agent_rate_limit', failure: 'upstream_rejected', upstreamStatus: 429 },
+  { name: 'compatibility_rate_limit', failure: 'upstream_http', upstreamStatus: 429 },
+] as const
+
+for (const scenario of singleSourceFailures) test(`single-source ${scenario.name} returns a safe actionable failure through the actual owner and PostgreSQL`, { skip: !url, timeout: 20000 }, async () => {
   const f = await fixture()
   try {
-    const model = await verifySourceAgent(f)
-    if (failure === 'unconfigured') await f.prisma.aiModel.update({ where: { id: model.id }, data: { isActive: 0 } })
-    else f.setAgentStream(failure === 'empty_response' ? sourceAgentStream({ content: '' }, 'stop') : sourceAgentStream({ tool_calls: [
+    const { name, failure } = scenario
+    const upstreamStatus = 'upstreamStatus' in scenario ? scenario.upstreamStatus : undefined
+    const stats = new AiCallStatisticsService(f.prisma)
+    const readMetrics = async (traceId?: string) => (await stats.read({ operation: 'photo_question_recognize', traceId })).recent as Array<{ id: number; outcome: string; details: { traceId: string } | null }>
+    const metricIds = new Set((await readMetrics()).map(row => row.id))
+    if (name !== 'compatibility_rate_limit') {
+      const model = await verifySourceAgent(f)
+      if (name === 'unconfigured') await f.prisma.aiModel.update({ where: { id: model.id }, data: { isActive: 0 } })
+    }
+    if (upstreamStatus === 429) f.rateLimitSource()
+    if (name === 'empty_response') f.setAgentStream(sourceAgentStream({ content: '' }, 'stop'))
+    if (name === 'invalid_response') f.setAgentStream(sourceAgentStream({ tool_calls: [
       { index: 0, id: 'first', type: 'function', function: { name: 'report_uncertain', arguments: '{"reason":"synthetic provider secret"}' } },
       { index: 0, id: 'different', type: 'function', function: { name: 'report_uncertain', arguments: '{}' } },
     ] }, 'tool_calls'))
     const batch = await stageUnrecognizedSource(f), candidate = batch.candidates[0]
     const result = await f.recognition.recognize(f.user.id, candidate.id, candidate.revision)
-    const expected = failure === 'unconfigured' ? '识别服务的模型配置未通过，请联系管理员检查；原图已保留' : '模型没有返回完整题目，原图已保留，可重试识别或调整题框'
+    const expected = name === 'unconfigured' ? '识别服务的模型配置未通过，请联系管理员检查；原图已保留'
+      : upstreamStatus === 429 ? '识别服务繁忙，请稍后重试；原图已保留'
+        : '模型没有返回完整题目，原图已保留，可重试识别或调整题框'
     assert.equal(result.status, 'failed'); assert.equal(result.error, expected)
     const restored = await f.photos.readBatch(f.user.id, batch.id)
     assert.equal(restored.candidates[0].error, expected); assert.equal(restored.candidates[0].card, null)
-    assert.equal(f.sourceRequests.length, failure === 'unconfigured' ? 0 : 1, 'no dispatch for missing config and no alternate request after a dispatched failure')
+    assert.equal(f.sourceRequests.length, name === 'unconfigured' ? 0 : 1, 'no dispatch for missing config and no alternate request after a dispatched failure')
     assert.equal(f.referenceRequests.length, 0); assert.equal(await f.prisma.photoStudyReceipt.findUnique({ where: receiptWhere(f.user.id, candidate.id) }), null)
     assert.doesNotMatch(JSON.stringify(restored), /synthetic provider secret|agentBinding|configFingerprint/)
+    const newMetrics = async () => (await readMetrics()).filter(row => !metricIds.has(row.id))
+    if (name === 'unconfigured') {
+      assert.deepEqual(await newMetrics(), [], 'when no model dispatches, there is no attempt metric')
+    } else {
+      assert.equal(Boolean(f.sourceRequests[0].stream), name !== 'compatibility_rate_limit')
+      await eventually(async () => (await newMetrics()).length > 0, 'recognition attempt metric was not written')
+      const rows = await newMetrics()
+      assert.equal(rows.length, 1)
+      const [storedMetric] = rows
+      assert.equal(storedMetric.outcome, 'failed')
+      assert.ok(storedMetric.details, 'single-photo failure category must survive in the private statistics readback')
+      const { details } = storedMetric
+      assert.match(details.traceId, /^[0-9a-f-]{36}$/)
+      assert.deepEqual(details, { traceId: details.traceId, failure, ...(upstreamStatus === undefined ? {} : { upstreamStatus }) })
+      assert.equal((await readMetrics(details.traceId))[0]?.id, storedMetric.id)
+      assert.doesNotMatch(JSON.stringify(storedMetric), /synthetic provider secret|synthetic-provider-key|api\.deepseek/)
+    }
   } finally { await f.close() }
 })

@@ -23,7 +23,7 @@ export type { WrongQuestionTeachBack } from './wrong-question-teachback-assessme
 import { proxyFetch, type ProxyFetchOptions } from '../common/proxy-fetch'
 import { LlmService } from '../rag/llm.service'
 import { WrongQuestionAiRequest } from './wrong-question-ai-request'
-import { DIALOGUE_VALIDATION_HINTS, WrongQuestionAnalysisUnavailableError, WrongQuestionDialogueValidationError, canTryNextWrongQuestionModel, dialogueValidationReason } from './wrong-question-ai-errors'
+import { DIALOGUE_VALIDATION_HINTS, WrongQuestionAnalysisUnavailableError, WrongQuestionDialogueValidationError, canTryNextWrongQuestionModel, dialogueValidationReason, wrongQuestionRequestError } from './wrong-question-ai-errors'
 import { repairWrongQuestionTeachingJson, repairWrongQuestionTeachingResponse } from './wrong-question-teaching-response'
 import { recognitionPreview, type RecognitionPreview } from './wrong-question-recognition-preview'
 import type { Rect } from './photo-study/photo-study.types'
@@ -51,6 +51,12 @@ type Fetcher = (url: string, options?: ProxyFetchOptions) => Promise<Response>
 
 const STUDENT_WRONG_QUESTION_ANALYSIS_FETCHER = Symbol('STUDENT_WRONG_QUESTION_ANALYSIS_FETCHER')
 const UPLOADED_COACH_RECOGNITION_MAX_TOKENS = 4096
+const PHOTO_QUESTION_FAILURE_CODES = new Set([
+  'model_unconfigured', 'model_not_available', 'agent_route_unavailable', 'route_revision_mismatch', 'unauthorized',
+  'upstream_http', 'upstream_rejected', 'upstream_unavailable', 'upstream_stream_failed', 'upstream_timeout', 'timeout', 'first_content_timeout',
+  'invalid_response', 'invalid_provider_response', 'invalid_gateway_response', 'empty_content', 'empty_response', 'budget_exceeded',
+  'connection_or_response', 'request_failed',
+])
 
 class PhotoMaterialAnchorOverlap extends WrongQuestionAnalysisUnavailableError {
   constructor(
@@ -881,7 +887,7 @@ export class StudentWrongQuestionAiAnalysisService {
         decision: 'explain', reason: condition.explanation, question: null, assessment: { verdict, quote: message, feedback } }
     }
     const interval = type === 'fill_blank' && answers.length === 1 && !requireReason && !diagram
-      ? solvePhotoPracticeInterval(prompt, mobilePhotoSolve) : undefined
+      ? solvePhotoPracticeInterval(prompt, desktopFillIn || mobilePhotoSolve) : undefined
     if (interval) {
       const answer = normalized(answers[0])
       let matches: boolean | undefined
@@ -1394,6 +1400,7 @@ export class StudentWrongQuestionAiAnalysisService {
 
   private async measureAttempt<T>(operation: string, traceId: string, attempt: number, model: any, work: () => Promise<T>, officialOnly = false): Promise<T> {
     const started = performance.now()
+    const singlePhoto = operation === 'photo_question_recognize'
     let outcome = 'success', upstreamStatus: number | undefined
     try {
       const result = await work()
@@ -1401,19 +1408,28 @@ export class StudentWrongQuestionAiAnalysisService {
       return result
     }
     catch (error) {
-      outcome = error instanceof WrongQuestionAnalysisUnavailableError
-        ? error.failure
-        : error instanceof ChatCompletionError
-          ? error.code
+      const diagnostic = singlePhoto ? wrongQuestionRequestError(error) : error
+      outcome = diagnostic instanceof WrongQuestionAnalysisUnavailableError
+        ? diagnostic.failure
+        : diagnostic instanceof ChatCompletionError
+          ? diagnostic.code
           : 'gateway_or_internal_failure'
-      upstreamStatus = error instanceof WrongQuestionAnalysisUnavailableError
-        ? error.upstreamStatus
-        : error instanceof ChatCompletionError
-          ? error.status
+      upstreamStatus = diagnostic instanceof WrongQuestionAnalysisUnavailableError
+        ? diagnostic.upstreamStatus
+        : diagnostic instanceof ChatCompletionError
+          ? diagnostic.status
           : undefined
       throw error
     } finally {
-      void recordAiCall(this.prisma, { ...callIdentity(operation, model, !officialOnly && !!this.gatewayRouting.resolve(model)), streaming: false, outcome: outcome.startsWith('success') ? 'success' : 'failed', elapsedMs: Math.round(performance.now() - started), firstContentMs: null })
+      const success = outcome.startsWith('success')
+      const hasHttpStatus = upstreamStatus !== undefined && Number.isInteger(upstreamStatus) && upstreamStatus >= 100 && upstreamStatus <= 599
+      // The private statistics view needs stable codes, never the provider response or student content.
+      const details = singlePhoto && !success ? {
+        traceId,
+        failure: PHOTO_QUESTION_FAILURE_CODES.has(outcome) ? outcome : 'request_failed',
+        ...(hasHttpStatus ? { upstreamStatus } : {}),
+      } : undefined
+      void recordAiCall(this.prisma, { ...callIdentity(operation, model, !officialOnly && !!this.gatewayRouting.resolve(model)), streaming: false, outcome: success ? 'success' : 'failed', elapsedMs: Math.round(performance.now() - started), firstContentMs: null, details })
       // No image, question, answer, credential, endpoint URL or raw provider error.
       this.logger.log(JSON.stringify({ event: 'wrong_question_ai_attempt', operation, traceId, attempt, modelId: Number.isSafeInteger(model.id) ? model.id : null, elapsedMs: Math.round(performance.now() - started), outcome, upstreamStatus }))
     }
