@@ -254,6 +254,8 @@ test('OCR material crops reject other question anchors but retain legitimate sha
     group.materialRects = [shared]
   }
   const located = await service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data })
+  const mobileLocated = await service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data }, undefined, true)
+  assert.deepEqual(mobileLocated, located, 'shared material preceding both stems retains the existing mobile geometry')
   const page = { id: 'paper', width: 1000, height: 1000, data }
   const regions = validateLocatedQuestions(located, page)
   for (const [index, item] of located.entries()) {
@@ -283,6 +285,61 @@ test('mobile preserves the non-OCR figure below a short stem, without including 
   assert.deepEqual(mobileQuestionBands(shared, page), shared, 'shared source stays separate')
 })
 
+test('mobile OCR location salvages bounded material errors and crops each independently numbered task once', async () => {
+  const width = 1000, height = 1000
+  const svg = `<svg width="1000" height="1000"><rect width="1000" height="1000" fill="white"/>
+    <rect x="72" y="328" width="650" height="12" fill="#0000dd"/>
+    <circle cx="285" cy="465" r="74" fill="#ee0000"/>
+    <rect x="65" y="594" width="815" height="15" fill="#0000dd"/>
+    <rect x="720" y="958" width="70" height="19" fill="#00bb00"/></svg>`
+  const data = await sharp(Buffer.from(svg)).png().toBuffer()
+  const lines = [
+    { id: 2, text: '1. 数一数苹果。', rect: { x: 61, y: 91, width: 432, height: 34 } },
+    { id: 3, text: '2. 看钟面填一填。', rect: { x: 59, y: 328, width: 794, height: 32 } },
+    { id: 4, text: '12', rect: { x: 273, y: 395, width: 33, height: 17 } },
+    { id: 15, text: '3. 求长方形周长。', rect: { x: 59, y: 593, width: 880, height: 31 } },
+    { id: 19, text: '4. 看图求总距离。', rect: { x: 53, y: 812, width: 666, height: 37 } },
+  ].map(line => ({ ...line, confidence: 0.5 }))
+  const groups = lines.filter(line => line.id !== 4).map(line => ({ anchorLineId: line.id, lineIds: [line.id], materialRects: [] as Array<{ x: number; y: number; width: number; height: number }> }))
+  groups[0].materialRects.push({ x: 95, y: 135, width: 410, height: 228 })
+  groups[1].materialRects.push({ x: 160, y: 382, width: 266, height: 244 })
+  groups[3].materialRects.push({ x: 80, y: 847, width: 860, height: 163 })
+  const { service } = fixture(() => ({ kind: 'regions', questions: groups }), flash,
+    { recognizeImageLayout: async () => ({ version: 1, coordinateSpace: 'normalized_1000', lines }) })
+  const image = { mimeType: 'image/png', data }
+  const page = { id: 'paper', width, height, data }
+  const located = await service.locatePhotoStudyQuestionSource(image, undefined, true)
+  assert.equal(located.length, 4)
+  assert.ok(located.every(group => group.materialRects.length === 0), 'one actual source crop per task')
+  const crops = mobileQuestionBands(validateLocatedQuestions(located, page), page)
+  const clock = await cropRegions(crops[1], [page])
+  const pixels = await sharp(clock.data).raw().toBuffer({ resolveWithObject: true })
+  const rgb = (x: number, pageY: number) => Array.from(pixels.data.subarray(((pageY - crops[1][0].rect.y) * pixels.info.width + x) * 3, ((pageY - crops[1][0].rect.y) * pixels.info.width + x) * 3 + 3))
+  assert.ok(rgb(100, 332)[2] > 175 && rgb(100, 332)[0] < 45, 'current stem is in the clock crop')
+  assert.ok(rgb(285, 465)[0] > 200 && rgb(285, 465)[1] < 40, 'clock is in the image sent to recognition')
+  assert.ok(crops[1][0].rect.y + pixels.info.height < 594, 'following question ink is outside the source')
+  assert.equal(crops.at(-1)![0].rect.y + crops.at(-1)![0].rect.height, height, 'last visible figure stays in bounds')
+
+  await assert.rejects(service.locatePhotoStudyQuestionSource(image), /文字位置|题目区域/, 'desktop keeps strict coordinate validation')
+  groups[3].materialRects[0].height = 350
+  await assert.rejects(service.locatePhotoStudyQuestionSource(image, undefined, true), /文字位置|题目区域/, 'grossly invalid material is not treated as a minor overrun')
+})
+
+test('full-width OCR fallback still rejects material that contains another stem', async () => {
+  const data = await sharp({ create: { width: 1000, height: 1000, channels: 3, background: '#fff' } }).png().toBuffer()
+  const lines = [
+    { id: 1, text: '数一数苹果。', rect: { x: 0, y: 100, width: 1000, height: 35 }, confidence: 0.8 },
+    { id: 2, text: '看钟面填一填。', rect: { x: 0, y: 350, width: 1000, height: 36 }, confidence: 0.8 },
+  ]
+  const questions = [
+    { anchorLineId: 1, lineIds: [1], materialRects: [{ x: 40, y: 160, width: 700, height: 226 }] },
+    { anchorLineId: 2, lineIds: [2], materialRects: [] },
+  ]
+  const { service } = fixture(() => ({ kind: 'regions', questions }), flash,
+    { recognizeImageLayout: async () => ({ version: 1, coordinateSpace: 'normalized_1000', lines }) })
+  await assert.rejects(service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data }, undefined, true), /题目区域/)
+})
+
 test('mobile reference sends the original question crop while the existing reference stays text-only', async () => {
   const { service, requests } = fixture()
   const recognized = await service.recognizePhotoStudyQuestionSource(image)
@@ -293,6 +350,7 @@ test('mobile reference sends the original question crop while the existing refer
   assert.equal(JSON.parse(text.text).title, source().title)
   assert.equal(picture.image_url.url, 'data:image/jpeg;base64,' + crop.data.toString('base64'))
   assert.match(requests[1].messages[0].content, /原裁图/)
+  assert.match(requests[1].messages[0].content, /圆心到针尖的长度.*较长分针和较短时针.*分针指向12是0分/)
   await service.reviewPhotoStudySource(recognized.rawCard, recognized.model)
   assert.equal(typeof requests[2].messages[1].content, 'string')
 })
