@@ -15,6 +15,28 @@ import { photoSse, syntheticPhotoModel, syntheticPhotoProbeFetcher } from './fix
 const adapters = new AdapterRegistry()
 const request = (model = syntheticPhotoModel()) => ({ modelAlias: photoOfficialRoute(model).modelAlias, expectedRouteRevision: photoOfficialRoute(model).routeRevision,
   messages: [{ role: 'user' as const, content: '合成测试' }], temperature: 0, maxTokens: 512 })
+
+test('photo SSE accepts a short tool payload in per-token envelopes and rejects streams over the wire budget', async () => {
+  const model = syntheticPhotoModel()
+  const args = JSON.stringify({ expression: '1+'.repeat(3300) + '1' })
+  const frames: unknown[] = Array.from(args, (character, index) => ({
+    id: 'synthetic-request', object: 'chat.completion.chunk', created: 1700000000, system_fingerprint: 'synthetic-version', model: 'model-v1',
+    choices: [{ index: 0, delta: { tool_calls: [{ index: 0, ...(index === 0 ? { id: 'call-one', type: 'function' } : {}),
+      function: { ...(index === 0 ? { name: 'propose_page_questions' } : {}), arguments: character } }] }, finish_reason: null }],
+  }))
+  frames.push({ model: 'model-v1', choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] })
+  const wire = frames.map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('') + 'data: [DONE]\n\n'
+  assert.ok(Buffer.byteLength(wire) > 1_000_000)
+  const port = new PhotoOfficialChatCompletionPort(model, adapters, async () => new Response(wire))
+  const result = await port.complete({ ...request(model), maxTokens: 8000 })
+  assert.equal(result.toolCalls?.[0].function.arguments, args)
+  assert.equal(result.finishReason, 'tool_calls')
+
+  const padding = (': ' + ' '.repeat(1024) + '\n').repeat(4096)
+  const oversized = new PhotoOfficialChatCompletionPort(model, adapters, async () => new Response(padding + wire))
+  await assert.rejects(oversized.complete(request(model)), (error: any) => error.code === 'invalid_gateway_response')
+})
+
 async function proof(model = syntheticPhotoModel()) {
   const fake = syntheticPhotoProbeFetcher(), port = new PhotoOfficialChatCompletionPort(model, adapters, fake.fetcher)
   const capability = await probeCoachAgentCapability(port, port.route.modelAlias, modelAgentFingerprint(model), true,

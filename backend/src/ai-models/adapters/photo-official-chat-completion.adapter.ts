@@ -14,6 +14,8 @@ export type PhotoOfficialModel = {
   temperature?: unknown; topP?: unknown; timeoutMs?: number | null; photoAgentCapability?: unknown
 }
 const POLICY = 'photo-official-stream-tools-v1:deepseek-thinking-disabled'
+// Allow for per-token SSE envelopes while bounding the wire independently of model output.
+const MAX_PHOTO_SSE_BYTES = 4 * 1024 * 1024
 const ENDPOINTS: Record<string, string> = {
   deepseek: 'https://api.deepseek.com/v1/chat/completions',
   zhipu: 'https://open.bigmodel.cn/api/paas/v4/chat/completions',
@@ -131,7 +133,7 @@ export class PhotoOfficialChatCompletionPort implements ChatCompletionPort {
         if (chunk.done) break
         if (!bytes && chunk.value.byteLength) this.mark('model_first_chunk_at')
         bytes += chunk.value.byteLength
-        if (bytes > 1_000_000) throw invalid()
+        if (bytes > MAX_PHOTO_SSE_BYTES) throw invalid()
         buffer += decoder.decode(chunk.value, { stream: true })
         const lines = buffer.split('\n'); buffer = lines.pop() || ''
         for (const line of lines) {
