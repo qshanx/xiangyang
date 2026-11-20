@@ -3,8 +3,9 @@ import type { PrismaClient } from '@prisma/client'
 import { isConversationArticleCandidate, type RetrievalService, type ChunkResult } from './retrieval.service'
 import type { AnswerOptions } from './llm.service'
 import { resolveCoachAnswer, formatCoachAnswer } from './ai-coach-answer-context'
-import { coachAgentCardContext } from '../student/coach-agent-state'
+import { canReuseCoachHistory, coachAgentCardContext } from '../student/coach-agent-state'
 import { coachUiText, decodeCoachAgentUi, type CoachUiSubmission } from '../learning-core/public/v1/coach-agent-ui'
+import { ConflictException } from '@nestjs/common'
 
 type History = NonNullable<AnswerOptions['historyMessages']>
 export type CoachImageRecognition = { version: 1; text: string }
@@ -26,6 +27,8 @@ type TurnInput = {
   sessionId: number
   /** Already checked against the current student's access. */
   knowledgeBaseIds: number[]
+  /** The configured coach prepares retrieval separately but shares this history. */
+  historyKnowledgeBaseIds?: number[]
   question: string
   ordinary: boolean
   /** Explicit UI receipt notes are data, never a legacy exercise command. */
@@ -73,6 +76,7 @@ export class ConversationContext {
   private async prepareTurn(input: TurnInput): Promise<{ options: AnswerOptions; chunks: ChunkResult[]; instructionSource: string; articleFocused?: boolean; articleNotice?: string }> {
     const observation = input.ordinary ? { observationOperation: 'coach_chat' as const } : {}
     const ids = [...new Set(input.knowledgeBaseIds)]
+    const historyKbIds = new Set(input.historyKnowledgeBaseIds ?? ids)
     const firstImage = /(?:最初|最早|最开始|第一次)(?:我)?(?:上传|发来|发送|拍摄|拍下)(?:的|了)?(?:那|这)?(?:张|幅)?(?:题图|图片|照片|图)|(?:最初|最早|最开始)(?:的)?(?:那(?:张|幅))?(?:题图|图片|照片|图)|第一(?:张|幅)(?:题图|图片|照片|图)/.test(input.question)
     const boundary = historyBoundary(input)
     const [rows, bindings, imageRows] = await Promise.all([
@@ -93,12 +97,14 @@ export class ConversationContext {
     const submitted = typeof input.agentSubmission === 'object' && input.agentSubmission ? input.agentSubmission : undefined
     const cardSource = submitted ? await this.prisma.chatMessage.findFirst({ where: { sessionId: input.sessionId, role: 'assistant', ...boundary,
       agentState: { path: ['ui', 'presentations'], array_contains: [{ id: submitted.presentationId }] } } }) : null
+    if (cardSource && !canReuseCoachHistory(cardSource, historyKbIds)) throw new ConflictException('原题卡的教材已不可用，请重新提问。')
     const cardContext = submitted ? coachAgentCardContext(cardSource, submitted.presentationId) : undefined
-    const boundAnswer = input.agentSubmission ? undefined : await resolveCoachAnswer(this.prisma, input)
+    const boundAnswer = input.agentSubmission ? undefined : await resolveCoachAnswer(this.prisma, { ...input, historyKbIds })
     const history: History = []
     let remaining = 6000
     for (const row of rows) {
       if (cardSource && row.id === cardSource.id) continue
+      if (!canReuseCoachHistory(row, historyKbIds)) continue
       let content = row.content || ''
       if (row.role === 'assistant') {
         // Only strip legacy assistant metadata; user wording and caveats are conversation evidence.

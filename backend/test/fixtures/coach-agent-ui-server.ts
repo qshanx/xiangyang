@@ -10,6 +10,7 @@ import { SendMessageDto } from '../../src/student/dto/chat-session.dto'
 import { AppController } from '../../src/app.controller'
 import { StudentController } from '../../src/student/student.controller'
 import { StudentService } from '../../src/student/student.service'
+import { newCoachAgentState } from '../../src/student/coach-agent-state'
 import { LlmService } from '../../src/rag/llm.service'
 import { SourceCitationService } from '../../src/rag/source-citation.service'
 import { StudentChatSessionService } from '../../src/student/student-chat-session.service'
@@ -129,6 +130,18 @@ async function main() {
     citationService.resolve([chapter, triangle, rightTriangle]),
   ])
   const gradingSession = await db.chatSession.create({ data: { userId: student.id, selectedKbIds: JSON.stringify([textbook.id]), selectedModelId: model.id, title: '三角形批改本地验收', subject: '数学' } })
+  const privateTextbook = await db.knowledgeBase.create({ data: { name: '权限复验合成教材', status: 1, createdById: student.id } })
+  const chosenBooks = JSON.stringify([privateTextbook.id])
+  const revokeSession = await db.chatSession.create({ data: { userId: student.id, selectedKbIds: chosenBooks, selectedModelId: model.id, title: '教材权限复验', subject: '英语', totalMessages: 2 } })
+  const savedMaterial = newCoachAgentState(randomUUID(), 2)
+  savedMaterial.status = 'completed'
+  savedMaterial.materialContext = { system: '', selectedKbIds: chosenBooks, knowledgeBaseIds: [privateTextbook.id] }
+  savedMaterial.receipts.push({ callId: 'local-1203-book', name: 'search_learning_material', fingerprint: 'fixture',
+    input: { query: '合成课文' }, output: { sources: [{ snippet: 'SYNTHETIC_1203_OLD_TOOL' }] }, afterTextOffset: 0 })
+  await db.chatMessage.createMany({ data: [
+    { sessionId: revokeSession.id, sequence: 1, role: 'user', content: '请用中文和我练习英语。' },
+    { sessionId: revokeSession.id, sequence: 2, role: 'assistant', content: '这是之前已保存的合成教材讲解。', agentState: savedMaterial as any },
+  ] })
   const gradingCards = [
     { id: 'tri-side', type: 'single_choice', stem: '在 △ABC 中，∠B 的对边是哪一条边？', options: ['AB', 'BC', 'AC'] },
     { id: 'tri-collinear', type: 'single_choice', stem: '已知平面上的三个点 A、B、C，下列判断正确的是（　）', options: [
@@ -165,11 +178,15 @@ async function main() {
   const health = new AppController(db)
   const app = express(); app.use(express.json())
   app.use('/api', async (request: any, response: any, next: any) => {
-    if (request.path === '/acceptance/fixture') return response.json({ sessionId: session.id, wrongQuestionId: wrong.id, gradingSessionId: gradingSession.id, token })
+    if (request.path === '/acceptance/fixture') return response.json({ sessionId: session.id, wrongQuestionId: wrong.id, gradingSessionId: gradingSession.id, revokeSessionId: revokeSession.id, token })
     // Production health is public; exercise the real isolated database check.
     if (request.method === 'GET' && request.path === '/health') return response.json({ code: 200, data: await health.health() })
     if (request.headers.authorization !== `Bearer ${token}`) return response.status(401).json({ message: 'Local synthetic identity required' })
     request.user = { id: student.id, name: student.name, roles: ['student'] }
+    if (request.method === 'POST' && request.path === '/acceptance/revoke-textbook') {
+      await db.knowledgeBase.update({ where: { id: privateTextbook.id }, data: { isActive: 0 } })
+      return response.json({ code: 200 })
+    }
     if (request.method === 'POST' && request.path === '/acceptance/next-legacy-multi') {
       nextCard = groupCard; return response.json({ code: 200, data: true })
     }
@@ -215,6 +232,7 @@ async function main() {
         data = { ordinaryMessages: await db.chatMessage.findMany({ where: { sessionId: session.id }, orderBy: { sequence: 'asc' },
           include: { tutorAnswerIdentity: { select: { publicId: true, availability: true, deletedAt: true } } } }),
           gradingMessages: await db.chatMessage.findMany({ where: { sessionId: gradingSession.id }, orderBy: { sequence: 'asc' } }),
+          revokedMessages: await db.chatMessage.findMany({ where: { sessionId: revokeSession.id }, orderBy: { sequence: 'asc' } }),
           wrongConversation: (saved.coachingState as any)?.conversation, isMastered: saved.isMastered, apiRequests, apiResponses, modelRequests }
       }
       response.json({ code: 200, data })
