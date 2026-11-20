@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdir } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
@@ -35,6 +35,49 @@ test('Agent actual pages persist choices through real controllers and PostgreSQL
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
   t.after(() => browser.close())
   if (process.env.CAPTURE_SCREENSHOTS) await mkdir(process.env.CAPTURE_SCREENSHOTS, { recursive: true })
+  await t.test('#1203 撤权后续问不再使用旧教材，原会话刷新可读', async () => {
+    const page = await browser.newPage()
+    const original = '这是之前已保存的合成教材讲解。'
+    const reply = '收到你的回答，我们继续检查条件与结论的关系。'
+    const evidence = process.env.CAPTURE_SCREENSHOTS
+    try {
+      await page.setViewport({ width: 1440, height: 1000 })
+      await page.evaluateOnNewDocument(token => localStorage.setItem('xy-token', token), fixture.token)
+      await page.goto(base + `/student/ai-teacher?session=${fixture.revokeSessionId}`)
+      await page.waitForFunction(text => document.querySelector('.messages-area')?.textContent.includes(text), {}, original)
+      const before = await state()
+      const changed = await fetch(base + '/api/acceptance/revoke-textbook', { method: 'POST', headers: { Authorization: `Bearer ${fixture.token}` } })
+      assert.equal(changed.status, 200)
+      await page.type('.chat-input', '然后呢？继续说说后面的内容。')
+      await page.click('.send-btn')
+      await page.waitForFunction(text => [...document.querySelectorAll('.message-row.assistant')].some(row =>
+        row.textContent.includes(text) && !!row.querySelector('.answer-actions')), {}, reply)
+      const after = await state()
+      assert.equal(after.revokedMessages.length, 4)
+      assert.equal(after.revokedMessages[1].id, before.revokedMessages[1].id)
+      assert.equal(after.revokedMessages[3].content, reply)
+      assert.deepEqual(after.revokedMessages[3].sources ?? [], [])
+      const requests = after.modelRequests.slice(before.modelRequests.length).filter(request =>
+        request.messages.some(message => message.content === '然后呢？继续说说后面的内容。'))
+      assert.equal(requests.length, 1)
+      const transcript = JSON.stringify(requests[0].messages)
+      assert.ok(transcript.includes('请用中文和我练习英语。'))
+      assert.ok(!transcript.includes(original) && !transcript.includes('SYNTHETIC_1203_OLD_TOOL'))
+      assert.ok(!requests[0].tools?.some(tool => tool.function?.name === 'search_learning_material'))
+      const savedIds = after.revokedMessages.map(row => row.id)
+      await page.reload()
+      await page.waitForFunction((old, current) => {
+        const text = document.querySelector('.messages-area')?.textContent || ''
+        return text.includes(old) && text.includes(current)
+      }, {}, original, reply)
+      assert.deepEqual((await state()).revokedMessages.map(row => row.id), savedIds)
+      if (evidence) {
+        await page.screenshot({ path: join(evidence, '1203-revocation-reloaded.png') })
+        await writeFile(join(evidence, '1203-revocation.json'), JSON.stringify({ savedIds, newSourceCount: 0,
+          oldMaterialSent: false, oldSearchResultSent: false, originalAndNewReplyVisibleAfterReload: true }, null, 2))
+      }
+    } finally { await page.close() }
+  })
   await t.test('#996 exact triangle cards retain their source through grading and reload', async () => {
     const trianglePage = await browser.newPage()
     try {

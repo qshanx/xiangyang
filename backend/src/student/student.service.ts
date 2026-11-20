@@ -8,7 +8,7 @@ import { COACH_UI_TOOL, COACH_SEARCH_TOOL } from '../learning-core/coach-agent/c
 import { modelAgentFingerprint, readVerifiedCoachAgentBinding, sameCoachAgentBinding, type CoachAgentBinding } from '../learning-core/coach-agent/coach-agent-capability'
 import { ChatCompletionError } from '../learning-core/ports/chat-completion.port'
 import { probeCoachAgentCapability } from '../ai-models/coach-agent-capability-probe'
-import { coachAgentHistory, coachAgentText, newCoachAgentState, publicCoachAgentMessage, publicCoachAgentUi, readAgentSubmission, readCoachAgentState, submissionFingerprint, supportsCoachAgentUi } from './coach-agent-state'
+import { canReuseCoachHistory, coachAgentHistory, coachAgentText, newCoachAgentState, publicCoachAgentMessage, publicCoachAgentUi, readAgentSubmission, readCoachAgentState, submissionFingerprint, supportsCoachAgentUi } from './coach-agent-state'
 import { coachModelCitation, StudentCoachAgentOwner } from './student-coach-agent'
 import { isCoachUiVersion, type CoachAgentUi, type CoachAgentUiUpdate } from '../learning-core/public/v1/coach-agent-ui'
 import { Injectable, Inject, NotFoundException, BadRequestException, ConflictException, Logger, Optional } from '@nestjs/common'
@@ -493,7 +493,8 @@ export class StudentService {
       const instruction = resolution.instruction
       let chunks: ChunkResult[] = []
       const process = dto[processTurn]
-      const historyMessages = await this.buildConversationHistory(session.id, process?.userMessageId, process?.sequence, dto.content, dto.agentSubmission)
+      const historyMessages = await this.buildConversationHistory(session.id, kbIds, process?.userMessageId, process?.sequence, dto.content,
+        process?.resumeContent !== undefined ? true : dto.agentSubmission)
       const cardAnswer = historyMessages.find(row => row.contextKind === 'coach-answer' && row.coachAnswer?.question.type === 'single_choice')?.coachAnswer
       const boundCard = cardAnswer && !dto.learningMode && !dto.contentScope && !dto.taskRef && process?.resumeContent === undefined
       const article = !boundCard && !dto.learningMode && !dto.contentScope && !dto.taskRef && !dto.agentSubmission && process?.resumeContent === undefined
@@ -1222,12 +1223,12 @@ export class StudentService {
 
 
   // ═══ Phase24-G.3: 构建对话历史上下文 ═══
-  private async buildConversationHistory(sessionId: number, excludeMessageId?: number, beforeSequence?: number, question?: string, agentSubmission?: LearningUnitMessageDto['agentSubmission']) {
+  private async buildConversationHistory(sessionId: number, historyKnowledgeBaseIds: number[], excludeMessageId?: number, beforeSequence?: number, question?: string, agentSubmission?: true | LearningUnitMessageDto['agentSubmission']) {
     // Configured coaching already resolves its materials above; share only the
     // conversation owner's history, including complete server-recognized images.
     const { options } = await this.conversation.prepare({
       sessionId, excludeMessageId, beforeSequence, question: question || '',
-      knowledgeBaseIds: [], ordinary: true, agentSubmission,
+      knowledgeBaseIds: [], historyKnowledgeBaseIds, ordinary: true, agentSubmission,
     })
     const history = options.historyMessages || []
     const totalChars = history.reduce((sum, row) => sum + row.content.length, 0)
@@ -2492,7 +2493,8 @@ async *streamMessage(
     const ordinaryConversation = !dto.contentScope && !dto.learningMode && !dto.taskRef
     const conversationTurn = await this.conversation.prepare({
       sessionId, knowledgeBaseIds: dto[processTurn]?.resumeContent !== undefined ? [] : selectedKbIds, question: dto.content, ordinary: ordinaryConversation,
-      agentSubmission: dto.agentSubmission,
+      historyKnowledgeBaseIds: selectedKbIds,
+      agentSubmission: dto[processTurn]?.resumeContent !== undefined ? true : dto.agentSubmission,
       hasCurrentImages: dto.attachments?.some(att => att.type === 'image'),
       excludeMessageId: dto[processTurn]?.userMessageId,
       beforeSequence: dto[processTurn]?.sequence,
@@ -2759,16 +2761,21 @@ async *streamMessage(
     })
     process.agentRunId = runId
     const owner = new StudentCoachAgentOwner(this.prisma, userId, session.id, process.assistantMessageId, runId, session.selectedKbIds, signal, expectedInstructionVersionId)
+    const historyKbIds = new Set(kbIds)
     const rows = await this.prisma.chatMessage.findMany({ where: { sessionId: session.id, sequence: { lt: process.sequence } }, orderBy: { sequence: 'desc' }, take: 12 })
     const submitted = dto.agentSubmission || initial.submission
     if (submitted) {
       const source = await this.prisma.chatMessage.findFirst({ where: { sessionId: session.id, role: 'assistant', sequence: { lt: process.sequence },
         agentState: { path: ['ui', 'presentations'], array_contains: [{ id: submitted.presentationId }] } } })
-      if (!source || !readCoachAgentState(source.agentState)) throw new ConflictException('原互动卡片上下文不可用，请刷新后重试')
+      if (!source || !readCoachAgentState(source.agentState) || !canReuseCoachHistory(source, historyKbIds)) {
+        throw new ConflictException('原互动卡片上下文不可用，请刷新后重试')
+      }
       if (!rows.some(row => row.id === source.id)) rows.push(source)
     }
-    const history: ChatCompletionMessage[] = rows.sort((a, b) => a.sequence - b.sequence).flatMap(row => row.role === 'assistant'
-      ? (row.contentType?.startsWith('process_') && !readCoachAgentState(row.agentState) ? [] : coachAgentHistory(row.content, row.agentState, !sameArticleOnly))
+    // Old retrieval receipts are not fresh reference material. Only the
+    // separately revalidated resume below can replay the interrupted turn.
+    const history: ChatCompletionMessage[] = rows.filter(row => canReuseCoachHistory(row, historyKbIds)).sort((a, b) => a.sequence - b.sequence).flatMap(row => row.role === 'assistant'
+      ? (row.contentType?.startsWith('process_') && !readCoachAgentState(row.agentState) ? [] : coachAgentHistory(row.content, row.agentState, false))
       : [{ role: 'user' as const, content: row.content }])
     // Preserve complete recognized-image/answer context assembled by the existing owner.
     history.unshift(...(ownerContext || []).filter(row => row.contextKind !== 'coach-ui' && (row.contextKind || row.content.startsWith('【本会话'))).map(row => ({ role: row.role, content: row.content })))

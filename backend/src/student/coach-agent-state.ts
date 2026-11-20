@@ -38,6 +38,18 @@ export function readCoachAgentState(value: unknown): CoachAgentState | null {
     || !Number.isSafeInteger(receipt.afterTextOffset) || receipt.afterTextOffset < 0 || receipt.input === undefined || receipt.output === undefined)) return null
   return structuredClone(state)
 }
+
+/** Scope saved assistant material to the textbooks authorized for the new turn. */
+export function canReuseCoachHistory(row: { role: string; sources?: unknown; agentState?: unknown }, authorizedKbIds: ReadonlySet<number>): boolean {
+  if (row.role !== 'assistant') return true
+  const state = readCoachAgentState(row.agentState)
+  const savedScope = state?.materialContext?.knowledgeBaseIds
+  if (savedScope !== undefined && (!Array.isArray(savedScope) || savedScope.some(id => !authorizedKbIds.has(id)))) return false
+  if (state?.receipts.some(receipt => receipt.name === 'search_learning_material') && !savedScope?.length) return false
+  return [row.sources, state?.sourceCitations].every(sources => !Array.isArray(sources) ||
+    sources.every(source => authorizedKbIds.has(source?.knowledgeBaseId)))
+}
+
 export function publicCoachAgentUi(value: unknown): CoachAgentUi | undefined { return readCoachAgentState(value)?.ui }
 export function supportsCoachAgentUi(value: unknown, version: unknown): value is CoachAgentUi {
   const ui = decodeCoachAgentUi(value)
@@ -105,7 +117,7 @@ export function coachAgentCardContext(source: { id: number | string; content: st
 export function coachAgentHistory(content: string, value: unknown, includeMaterialSearch = true): ChatCompletionMessage[] {
   const state = readCoachAgentState(value)
   if (!state) return content ? [{ role: 'assistant', content }] : []
-  // In a scoped article turn, an older answer based on broad search is not evidence either.
+  // An older answer based on a raw search receipt is not evidence for the new turn.
   // Keep its teaching cards and other tool receipts available; the saved reply is unchanged.
   if (!includeMaterialSearch && state.receipts.some(receipt => receipt.name === 'search_learning_material')) content = ''
   const messages: ChatCompletionMessage[] = []

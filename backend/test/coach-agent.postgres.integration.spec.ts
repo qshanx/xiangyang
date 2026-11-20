@@ -917,6 +917,44 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
         assert.equal(calls, modelRequestsBeforeOutage + 1)
       })
       ;(service as any).prepareTeachingInstruction = originals.prepareTeachingInstruction
+      await t.test('撤销合成教材后后续问答不复用旧教材内容，原会话仍可回读', async () => {
+        const target = await session()
+        await db.chatSession.update({ where: { id: target.id }, data: { selectedKbIds: JSON.stringify([material.id]) } })
+        const oldContext = 'SYNTHETIC_PRIVATE_MATERIAL_1203'
+        const oldToolOutput = 'SYNTHETIC_PRIVATE_SEARCH_1203'
+        const userQuestion = '我希望用中文练习理解。'
+        const prior = newCoachAgentState(randomUUID(), 2)
+        prior.status = 'completed'
+        prior.materialContext = { system: '', selectedKbIds: JSON.stringify([material.id]), knowledgeBaseIds: [material.id] }
+        prior.receipts.push({
+          callId: 'earlier-material-search', name: 'search_learning_material', fingerprint: 'fixture',
+          input: { query: '合成教科书' }, output: { sources: [{ snippet: oldToolOutput }] }, afterTextOffset: 0,
+        })
+        await db.chatMessage.create({ data: { sessionId: target.id, sequence: 1, role: 'user', content: userQuestion } })
+        const old = await db.chatMessage.create({ data: {
+          sessionId: target.id, sequence: 2, role: 'assistant', content: oldContext, agentState: prior as any,
+        } })
+        ;(service as any).filterAccessibleKbIds = originals.filterAccessibleKbIds
+        ;(service as any).conversation = new ConversationContext(db, (service as any).retrieval)
+        response = 'text'
+        replyText = '我们可以继续使用普通例子练习。'
+        await db.knowledgeBase.update({ where: { id: material.id }, data: { isActive: 0 } })
+        try {
+          const before = calls
+          const after = await send(target.id, { content: '然后呢？继续讲后面的内容。', agentUiVersion: 2 })
+          assert.equal(after.at(-1).type, 'completed')
+          assert.equal(calls, before + 1, '普通追问仍进入模型')
+          const request = JSON.stringify(requests.at(-1).messages)
+          assert.ok(request.includes(userQuestion), '保留正常的学生历史')
+          assert.ok(!request.includes(oldContext) && !request.includes(oldToolOutput), '模型输入排除已撤权历史正文与工具结果')
+          assert.deepEqual(after.at(-1).sources, [])
+          const history = await read(target.id)
+          assert.equal(history.find(message => message.id === old.id)?.content, oldContext, '存档正文仍可回读')
+          assert.equal(history.at(-1)?.content, replyText)
+        } finally {
+          await db.knowledgeBase.update({ where: { id: material.id }, data: { isActive: 1 } })
+        }
+      })
       await t.test('同一教材请求重试须重新核验来源，沿用一问一答', async () => {
         ;(service as any).filterAccessibleKbIds = async (_userId: number, ids: number[]) => ids.filter(id => id === material.id)
         ;(service as any).conversation = new ConversationContext(db, { readConversationContext: async () => ({ chunks: [], background: '本轮索引未就绪，背景不可作为原文依据。' }) } as any)
