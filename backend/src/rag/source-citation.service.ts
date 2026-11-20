@@ -325,7 +325,11 @@ export class SourceCitationService {
     return ranked[0].score >= 2 && ranked[0].score > ranked[1].score ? ranked[0].sources : []
   }
 
-  selectForAnswer(answer: string, sources: SourceCitation[]): SourceCitation[] {
+  selectForAnswer(answer: string, sources: SourceCitation[], explicitOnly = false): SourceCitation[] {
+    if (explicitOnly) {
+      const opening = answer.trim().replace(/^[-*#>\s]+/, '').split(/[。！？\n]/u, 1)[0]
+      if (/教材资料不足以支持本题|(?:本书|这本书|教材|本册).{0,18}(?:没有|不包含|未涉及|不涉及|未找到)|不在.{0,36}(?:这本书|本书|本册|这册|教材)/u.test(opening)) return []
+    }
     const labels = new Set<string>()
     const normalizedAnswer = answer.normalize('NFKC')
       .replace(/[【〔]/g, '[')
@@ -343,7 +347,7 @@ export class SourceCitationService {
     const selected = sources.filter(source => labels.has(source.citationLabel))
     // 模型偶尔会遗漏 [S1]，但检索已经命中了授权教材。此时仍须保留
     // 一个可核验的来源入口，不能把“没有引用编号”伪装成“没有来源”。
-    return selected.length > 0 ? selected : sources.slice(0, 3)
+    return explicitOnly || selected.length > 0 ? selected : sources.slice(0, 3)
   }
 
   private findOutline(outlines: any[], chunkIndex?: number, page?: number): any | undefined {
