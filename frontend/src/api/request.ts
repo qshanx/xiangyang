@@ -11,9 +11,21 @@ function ownsCurrentSession(config: object | undefined): boolean {
 
 let redirectingToLogin = false
 let sessionInvalidationHandler: (() => void) | undefined
+let studentRoleForbiddenHandler: (() => void) | undefined
 
 export function setSessionInvalidationHandler(handler: () => void) {
   sessionInvalidationHandler = handler
+}
+
+export function handleStudentRoleForbidden(handler: () => void) {
+  studentRoleForbiddenHandler = handler
+  return () => {
+    if (studentRoleForbiddenHandler === handler) studentRoleForbiddenHandler = undefined
+  }
+}
+
+export function isActiveRoleForbidden(status?: number, data?: { errorCode?: unknown } | null): boolean {
+  return status === 403 && data?.errorCode === 'active_role_forbidden'
 }
 
 function clearLocalSession() {
@@ -67,6 +79,9 @@ request.interceptors.response.use(
       clearLocalSession()
       sessionInvalidationHandler?.()
       redirectToLogin()
+    } else if (error.config?.url?.startsWith('/student/')
+      && isActiveRoleForbidden(error.response?.status, error.response?.data) && ownsCurrentSession(error.config)) {
+      studentRoleForbiddenHandler?.()
     }
     return Promise.reject(error)
   },

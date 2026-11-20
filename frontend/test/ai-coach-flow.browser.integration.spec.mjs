@@ -420,7 +420,7 @@ async function withMockedCoach(options, verify) {
     await page.setRequestInterception(true)
     page.on('request', request => void mockApi(request, options))
     await page.goto(`${baseUrl}/student/ai-teacher${options.route ?? '?session=31'}`, { waitUntil: 'domcontentloaded', timeout: 15_000 })
-    await page.waitForSelector('.input-area', { timeout: 15_000 })
+    if (options.waitForInput !== false) await page.waitForSelector('.input-area', { timeout: 15_000 })
     await verify(page)
   } catch (error) { await captureCoreFailure(browser, 'ai-coach-flow').catch(() => {}); throw error } finally {
     await browser.close()
@@ -519,12 +519,146 @@ test('跨标签切换身份后，旧 AI 教练页会重新校验会话而不拿�
     assert.equal(await studentTab.evaluate(() => localStorage.getItem('xy-token')), 'parent-token')
     assert.deepEqual(forbiddenStudentReads, [])
     assert.equal(await studentTab.$('.connection-error-banner'), null)
+    if (process.env.ISSUE1026_EVIDENCE) await studentTab.screenshot({ path: process.env.ISSUE1026_EVIDENCE + '/cross-tab-parent.png' })
   } catch (error) {
     await captureCoreFailure(browser, 'ai-coach-cross-tab-role').catch(() => {})
     throw error
   } finally {
     await browser.close()
   }
+})
+
+for (const serverRole of ['parent', 'student']) {
+  test(`#1026 直接角色 403 只重查一次身份：${serverRole}`, { skip: skipReason, timeout: 25_000 }, async () => {
+    const requests = []
+    let authChecks = 0, forbidden = 0
+    const evidence = process.env.ISSUE1026_EVIDENCE
+    await withMockedCoach({ requests, route: '', sessions: [], waitForInput: false, intercept: async request => {
+      const path = new URL(request.url()).pathname
+      const activeRole = request.headers().authorization === 'Bearer parent-token' ? 'parent' : 'student'
+      if (path === '/api/auth/me') {
+        authChecks++
+        // An already-open tab can see the new bearer before a storage event
+        // runs. The first identity request still belongs to its old token.
+        if (authChecks === 1 && serverRole === 'parent') await request.frame().evaluate(() => localStorage.setItem('xy-token', 'parent-token'))
+        return request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({
+          code: 200, data: { activeRole, availableRoles: ['student', 'parent'] },
+        }) }).then(() => true)
+      }
+      if (!['/api/student/available-ai-models', '/api/student/learning-projects'].includes(path)) return false
+      forbidden++
+      await request.respond({ status: 403, contentType: 'application/json', body: JSON.stringify({
+        code: 403, errorCode: 'active_role_forbidden', message: '当前角色无权访问', data: null,
+      }) })
+      return true
+    } }, async page => {
+      await page.waitForFunction(role => role === 'parent' ? location.pathname === '/parent/dashboard' : document.querySelector('.coach-role-notice')?.textContent.includes('当前身份无法访问'),
+        { timeout: 7000 }, serverRole).catch(error => {
+        if (error.name !== 'TimeoutError') throw error
+      })
+      const outcome = await page.evaluate(role => ({
+        path: location.pathname,
+        wrongStatus: /页面数据尚未恢复|项目暂不可用|暂无可用模型/.test(document.body.innerText),
+        notice: document.querySelector('.coach-role-notice')?.textContent.trim(),
+        tokenRetained: localStorage.getItem('xy-token') === (role === 'parent' ? 'parent-token' : 'ai-coach-flow-test'),
+      }), serverRole)
+      if (evidence) {
+        await page.screenshot({ path: `${evidence}/direct-403-${serverRole}.png` })
+        const { writeFile } = await import('node:fs/promises')
+        await writeFile(`${evidence}/direct-403-${serverRole}.json`, JSON.stringify({ authChecks, forbidden, outcome, health: requests.filter(item => item.path === '/api/health').length }, null, 2))
+      }
+      assert.ok(forbidden > 0, 'the target returned the role-specific 403')
+      assert.equal(outcome.path, serverRole === 'parent' ? '/parent/dashboard' : '/student/ai-teacher')
+      assert.equal(authChecks, 2)
+      assert.equal(outcome.wrongStatus, false)
+      assert.equal(outcome.tokenRetained, true)
+      if (serverRole === 'student') {
+        assert.match(outcome.notice, /当前身份无法访问/)
+        assert.equal(requests.filter(item => item.path === '/api/health').length, 0)
+      }
+    })
+  })
+}
+
+for (const firstSend of [true, false]) test(`#1026 ${firstSend ? '首次创建会话' : '流式续问'}遇到角色 403 时离开旧页面`, { skip: skipReason, timeout: 25_000 }, async () => {
+  const blockedPath = firstSend ? '/api/student/chat-sessions' : '/api/student/chat-sessions/31/messages/stream'
+  let authChecks = 0, blockedRequests = 0
+  await withMockedCoach({ ...(firstSend ? { route: '', sessions: [] } : {}), intercept: async request => {
+    const path = new URL(request.url()).pathname
+    const activeRole = request.headers().authorization === 'Bearer parent-token' ? 'parent' : 'student'
+    if (path === '/api/auth/me') {
+      authChecks++
+      await request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({
+        code: 200, data: { activeRole, availableRoles: ['student', 'parent'] },
+      }) })
+      return true
+    }
+    if (path !== blockedPath || request.method() !== 'POST') return false
+    blockedRequests++
+    await request.respond({ status: 403, contentType: 'application/json', body: JSON.stringify({
+      code: 403, errorCode: 'active_role_forbidden', message: '当前角色无权访问',
+    }) })
+    return true
+  } }, async page => {
+    if (!firstSend) await page.waitForSelector('.conv-select[aria-pressed="true"]')
+    await page.type('.chat-input', '请解释提公因式法')
+    await page.evaluate(() => localStorage.setItem('xy-token', 'parent-token'))
+    await page.click('.send-btn')
+    await page.waitForFunction(() => location.pathname === '/parent/dashboard', { timeout: 7000 })
+    assert.equal(blockedRequests, 1)
+    assert.equal(authChecks, 2)
+    assert.doesNotMatch(await page.evaluate(() => document.body.innerText), /当前没有可用对话|当前角色无权访问|创建对话失败/)
+    if (process.env.ISSUE1026_EVIDENCE) await page.screenshot({ path: process.env.ISSUE1026_EVIDENCE + (firstSend ? '/create-403-parent.png' : '/stream-403-parent.png') })
+  })
+})
+
+test('#1026 重查后仍是学生时保留未发草稿和离开确认', { skip: skipReason, timeout: 25_000 }, async () => {
+  let denied = 0
+  await withMockedCoach({ models: [{ id: 1, label: '老师甲' }, { id: 2, label: '老师乙' }], intercept: async request => {
+    if (request.method() !== 'PUT' || new URL(request.url()).pathname !== '/api/student/chat-sessions/31/model') return false
+    denied++
+    await request.respond({ status: 403, contentType: 'application/json', body: JSON.stringify({
+      code: 403, errorCode: 'active_role_forbidden', message: '当前角色无权访问',
+    }) })
+    return true
+  } }, async page => {
+    await page.waitForSelector('.conv-select[aria-pressed="true"]')
+    await page.type('.chat-input', '这段草稿还没有发送')
+    await page.click('.model-selector')
+    await page.click('.model-item:nth-child(2)')
+    await page.waitForFunction(() => document.querySelector('.coach-role-notice')?.textContent.includes('当前身份无法访问'))
+    assert.equal(denied, 1)
+    await page.click('.coach-role-notice button')
+    await page.waitForSelector('.el-message-box', { visible: true })
+    assert.match(await page.$eval('.el-message-box', node => node.textContent), /还有未发送内容/)
+    if (process.env.ISSUE1026_EVIDENCE) await page.screenshot({ path: process.env.ISSUE1026_EVIDENCE + '/same-role-draft-kept.png' })
+    await page.click('.el-message-box .el-button:not(.el-button--primary)')
+    await page.waitForSelector('.el-message-box', { hidden: true })
+    assert.equal(new URL(page.url()).pathname, '/student/ai-teacher')
+  })
+})
+
+test('#1026 普通业务 403 和正常空模型保持原语义', { skip: skipReason, timeout: 25_000 }, async () => {
+  const requests = []
+  await withMockedCoach({ requests, models: [], intercept: async request => {
+    if (new URL(request.url()).pathname !== '/api/student/learning-projects') return false
+    await request.respond({ status: 403, contentType: 'application/json', body: JSON.stringify({
+      code: 403, errorCode: 'project_forbidden', message: '没有项目访问权限',
+    }) })
+    return true
+  } }, async page => {
+    await page.waitForFunction(() => document.body.innerText.includes('项目暂不可用'))
+    await page.click('.model-selector')
+    await page.waitForSelector('.model-empty')
+    await page.waitForFunction(() => {
+      const panel = document.querySelector('.model-panel')
+      return panel && getComputedStyle(panel).opacity === '1'
+    })
+    assert.match(await page.$eval('.model-empty', item => item.textContent), /暂无可用模型/)
+    assert.equal(new URL(page.url()).pathname, '/student/ai-teacher')
+    assert.equal(requests.filter(item => item.path === '/api/auth/me').length, 1)
+    if (process.env.ISSUE1026_EVIDENCE) await page.screenshot({ path: process.env.ISSUE1026_EVIDENCE + '/business-403-empty-models.png' })
+  })
 })
 
 

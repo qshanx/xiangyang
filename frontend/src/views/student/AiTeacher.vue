@@ -1,5 +1,9 @@
 <template>
-<div class="ai-teacher-page" :class="{ 'history-collapsed': !desktopHistoryOpen }" :inert="Boolean(roundState.confirmation)" :aria-hidden="roundState.confirmation ? 'true' : undefined">
+<section v-if="roleRecovery" class="coach-role-notice" role="status">
+  <p>{{ roleRecovery === 'checking' ? '正在核对登录身份…' : '当前身份无法访问学生 AI 教练。' }}</p>
+  <button v-if="roleRecovery !== 'checking'" type="button" class="round-button secondary" @click="router.replace(authStore.activeRole === 'student' ? '/student/dashboard#today-learning' : '/')">返回当前身份首页</button>
+</section>
+<div v-else class="ai-teacher-page" :class="{ 'history-collapsed': !desktopHistoryOpen }" :inert="Boolean(roundState.confirmation)" :aria-hidden="roundState.confirmation ? 'true' : undefined">
   <div class="ai-teacher-layout">
     <slot name="navigation" />
     <div v-if="!$slots.navigation && mobileHistoryOpen" class="mobile-history-backdrop" aria-hidden="true" @click="mobileHistoryOpen = false"></div>
@@ -659,7 +663,7 @@
   </div>
 </div>
 <Teleport to="body">
-  <div v-if="roundState.confirmation" class="round-confirm-backdrop" @click.self="cancelLearningRoundSwitch">
+  <div v-if="!roleRecovery && roundState.confirmation" class="round-confirm-backdrop" @click.self="cancelLearningRoundSwitch">
     <section ref="switchDialog" class="round-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="round-switch-title" aria-describedby="round-switch-description" tabindex="-1" @keydown="onLearningRoundDialogKeydown">
       <h2 id="round-switch-title">确认切换学习目标</h2>
       <p id="round-switch-description" aria-live="assertive">当前学习轮次会暂停，然后开始新的目标。</p>
@@ -670,7 +674,7 @@
     </section>
   </div>
 </Teleport>
-  <VoiceRecordingFeedback v-if="voiceInputState === 'recording'" :keyboard-held="voiceKeyboardHeld" :anchor="chatInput" />
+  <VoiceRecordingFeedback v-if="!roleRecovery && voiceInputState === 'recording'" :keyboard-held="voiceKeyboardHeld" :anchor="chatInput" />
 </template>
 
 
@@ -694,7 +698,8 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { createChatSession, updateChatSession, deleteChatSession, clearAllChatSessions, getChatMessages, uploadFile, getStudentAccount, learningRoundApi } from '@/api/student'
 import { decodeStudentAccount } from '@/modules/student-account'
 import type { Attachment } from '@/types/index'
-import request from '@/api/request'
+import request, { handleStudentRoleForbidden, isActiveRoleForbidden } from '@/api/request'
+import { useAuthStore } from '@/stores/auth'
 import { createCoachConnection } from './coach-connection'
 import { createCoachPreview } from './coach-preview'
 import { sendChatTurn, ChatTurnTimeoutError } from '@/modules/chat-turn'
@@ -733,6 +738,20 @@ import { buildAiCoachAnswerMessage, findAiCoachSubmission, parseAiCoachAnswer, s
 // ─── Router and learning-round resources ───
 const route = useRoute()
 const router = useRouter()
+const authStore = useAuthStore()
+const roleRecovery = ref<'checking' | 'forbidden' | null>(null)
+async function recoverStudentRole() {
+  if (roleRecovery.value || routedCoachDisposed || route.path !== '/student/ai-teacher') return
+  roleRecovery.value = 'checking'
+  stopHealthCheck()
+  try {
+    const session = await authStore.recheckSession()
+    if (!routedCoachDisposed && session.activeRole !== 'student') await router.replace('/')
+  } finally {
+    if (!routedCoachDisposed) roleRecovery.value = 'forbidden'
+  }
+}
+const stopStudentRoleRecovery = handleStudentRoleForbidden(() => { void recoverStudentRole().catch(() => {}) })
 // 教师任务保留已有的“复习 → 题卡 → 阐述”闭环；普通 AI 对话不启用旧 LearningRound UI。
 const isLearningRoundReleased = computed(() => Boolean(roundTaskRef.value))
 const activeCoachSurface = ref<'dialogue' | 'assessment'>('dialogue')
@@ -2367,6 +2386,7 @@ async function createNewSession(): Promise<boolean> {
       await router.replace({ query: { ...route.query, project: undefined, session: String(session.id) } })
       return true
     } catch (error: any) {
+      if (roleRecovery.value || routedCoachDisposed) return false
       dataLoadError.value = true
       if (activeLearningProjectId.value) await loadProjects()
       ElMessage.error(error.response?.data?.message || '创建对话失败，请检查网络连接')
@@ -2495,6 +2515,7 @@ async function sendMessage(edited?: { content: string; attachments: any[]; agent
   const latencyEpoch = captureSessionEpoch()
   if (!currentSessionId.value) {
     const created = await createNewSession()
+    if (roleRecovery.value || routedCoachDisposed || !isSessionEpochCurrent(latencyEpoch)) return
     if (!created || !currentSessionId.value) {
       ElMessage.error('当前没有可用对话，请新建对话后再发送')
       return
@@ -2575,15 +2596,23 @@ async function sendMessage(edited?: { content: string; attachments: any[]; agent
       signal: operation.signal,
       reconnect: !learningMode && !edited?.agentSubmission,
       stream: async ({ headers, signal }) => {
+        const token = localStorage.getItem('xy-token')
         const response = await fetch(`${import.meta.env.VITE_API_BASE_URL || '/api'}/student/chat-sessions/${sendingSessionId}/messages/stream`, {
           method: 'POST', signal,
-          headers: { ...headers, 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('xy-token')}` },
+          headers: { ...headers, 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
           body: JSON.stringify(body),
         })
         latency.mark('headersMs')
+        if (response.status === 403) {
+          const data = await response.clone().json().catch(() => undefined)
+          if (isActiveRoleForbidden(response.status, data) && isCurrentOperation() && token === localStorage.getItem('xy-token')) {
+            void recoverStudentRole().catch(() => {})
+          }
+        }
         return response
       },
       fallback: learningMode ? async ({ headers, signal }) => {
+        if (roleRecovery.value) throw new Error('当前身份无法访问学生 AI 教练')
         const response = await request.post(`/student/chat-sessions/${sendingSessionId}/messages`, body, { headers, signal, timeout: 60000 })
         return (response as any).data
       } : undefined,
@@ -2709,13 +2738,18 @@ onMounted(async () => {
     void initializeLearningRound()
   }
   await loadStudentGrade()
+  if (roleRecovery.value || routedCoachDisposed) return
   await loadAvailableModels()
+  if (roleRecovery.value || routedCoachDisposed) return
   await loadSubjects()
+  if (roleRecovery.value || routedCoachDisposed) return
   if (!hasRoutedCoachTarget.value && !roundTaskRef.value && !roundWrongQuestionRef.value && restoreSubject) currentSubject.value = restoreSubject
   if (routeCoachSubject.value && hasRoutedCoachTarget.value) currentSubject.value = routeCoachSubject.value
   {
     await loadProjects()
+    if (roleRecovery.value || routedCoachDisposed) return
     await loadKBs(currentSubject.value)
+    if (roleRecovery.value || routedCoachDisposed) return
     const enteredKnowledgePoint = await enterRoutedKnowledgePointConversation()
     if (routedCoachDisposed) return
     if (!enteredKnowledgePoint) await loadSessions()
@@ -2733,11 +2767,12 @@ onMounted(async () => {
     }
   }
   // Phase26-B: 启动健康检查，后端断连时用户可见
-  startHealthCheck()
+  if (!roleRecovery.value && !routedCoachDisposed) startHealthCheck()
 })
 
 onUnmounted(() => {
   routedCoachDisposed = true
+  stopStudentRoleRecovery()
   invalidateRoutedCoachEntry()
   stopRoutedCoachSession()
   preview.dispose()
@@ -2870,6 +2905,7 @@ onUnmounted(() => {
 .round-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 .round-target-label { font-size: 12px; color: var(--color-text-secondary); }
 .round-target-select { max-width: 240px; min-height: 30px; border: 1px solid var(--color-border); border-radius: 6px; background: #fff; padding: 0 8px; }
+.coach-role-notice { padding: var(--space-lg); color: var(--color-text-primary); }
 .connection-error-banner { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 8px 16px; background: #FFF6E0; color: #FF7A00; font-size: 13px; border-bottom: 1px solid #FFE1A8; }
 .retry-btn { padding: 4px 12px; border: 1px solid #FF7A00; background: #fff; color: #FF7A00; border-radius: 4px; cursor: pointer; font-size: 12px; }
 .retry-btn:hover { background: #FF7A00; color: #fff; }

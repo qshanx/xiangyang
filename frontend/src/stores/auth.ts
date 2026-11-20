@@ -167,6 +167,13 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  async function recheckSession() {
+    const epoch = captureSessionEpoch()
+    const session = unwrapSession(await request.get('/auth/me'))
+    if (!isSessionEpochCurrent(epoch)) throw new Error('会话已失效')
+    return applySession(session, session.activeRole === activeRole.value ? epoch : invalidateSessionEpoch())
+  }
+
   async function switchActiveRole(role: string) {
     const transition = beginSessionTransition()
     try {
@@ -193,6 +200,7 @@ export const useAuthStore = defineStore('auth', () => {
     login,
     register,
     restoreSession,
+    recheckSession,
     switchActiveRole,
     logout,
   }
