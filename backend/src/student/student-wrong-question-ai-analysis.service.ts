@@ -33,7 +33,7 @@ import { photoSubject } from './photo-study/photo-subject'
 import { PHOTO_CHOICE_OPTIONS_ERROR, validPhotoChoiceAnswer, validPhotoChoiceOptions } from './photo-study/photo-choice-options'
 import { OcrService } from '../ocr/ocr.service'
 import type { PhotoImageLayout } from '../ocr/photo-image-layout'
-import { groundedPhotoRegions } from './photo-study/photo-grounded-regions'
+import { groundedPhotoRegions, type GroundedPhotoQuestion } from './photo-study/photo-grounded-regions'
 import sharp = require('sharp')
 import {
   ChatGatewayRouting,
@@ -339,6 +339,10 @@ export class StudentWrongQuestionAiAnalysisService {
       const item = pending.shift()!
       signal?.throwIfAborted()
       const rect = item.rect
+      if (item.numberedBand) {
+        result.push({ rect, materialRects: item.materialRects })
+        continue
+      }
       const dense = layout.lines.filter(line => {
         const bounds = normalizedRectToPixels(line.rect, width, height)
         return bounds.x >= rect.x && bounds.y >= rect.y && bounds.x + bounds.width <= rect.x + rect.width && bounds.y + bounds.height <= rect.y + rect.height
@@ -443,7 +447,7 @@ export class StudentWrongQuestionAiAnalysisService {
     }, true)
   }
 
-  async locateUploadedQuestionImage(image: { mimeType: string; data: Buffer }, signal?: AbortSignal, recognizeSingle = false, deferReference = false, layout?: PhotoImageLayout, mobileSolve = false): Promise<Array<{ rect: Rect; materialRects: Rect[]; recognizedCard?: UploadedWrongQuestionCard; source?: PhotoStudySourceRecognition }>> {
+  async locateUploadedQuestionImage(image: { mimeType: string; data: Buffer }, signal?: AbortSignal, recognizeSingle = false, deferReference = false, layout?: PhotoImageLayout, mobileSolve = false): Promise<Array<GroundedPhotoQuestion & { recognizedCard?: UploadedWrongQuestionCard; source?: PhotoStudySourceRecognition }>> {
     this.assertRecognizableImage(image)
     const dimensions = await sharp(image.data).metadata()
     const pageWidth = dimensions.width, pageHeight = dimensions.height
@@ -492,7 +496,7 @@ export class StudentWrongQuestionAiAnalysisService {
         throw new WrongQuestionAnalysisUnavailableError('AI 未返回有效的题目区域，请手动框选')
       }
       try {
-        const questions: Array<{ rect: Rect; materialRects: Rect[] }> = layout?.lines.length ? groundedPhotoRegions(parsed?.questions, layout, pageWidth, pageHeight) : parsed.questions.map((item: { rect: Rect; materialRects: Rect[] }) => ({
+        const questions: GroundedPhotoQuestion[] = layout?.lines.length ? groundedPhotoRegions(parsed?.questions, layout, pageWidth, pageHeight, mobileSolve) : parsed.questions.map((item: { rect: Rect; materialRects: Rect[] }) => ({
           rect: normalizedRectToPixels(item.rect, pageWidth, pageHeight),
           materialRects: item.materialRects.map(rect => normalizedRectToPixels(rect, pageWidth, pageHeight)),
         }))
@@ -507,7 +511,7 @@ export class StudentWrongQuestionAiAnalysisService {
           }
           return { ...item, rect: { ...rect, height: bottom - rect.y } }
         })
-        if (separated.length < 2) return separated
+        if (separated.length < 2 || separated.every(item => item.numberedBand)) return separated
         // Detector edges are approximate, especially above fraction numerators.
         // Share only the gap between neighbours; never pad across another crop.
         const horizontal = Math.round(pageWidth * 0.016), vertical = Math.round(pageHeight * 0.02)
