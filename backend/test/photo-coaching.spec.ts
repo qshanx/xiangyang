@@ -613,11 +613,21 @@ for (const collected of [false,true]) for (const repairSucceeds of [false,true])
 })
 
 const liveRadicalDomainStem = String.raw`已知函数 $y=\dfrac{1}{\sqrt{ax^2-2ax+1}}$ 的定义域为 $\mathbb R$，则实数 $a$ 的取值范围是______（用区间表示）。`
+const liveRadicalConditionStem = String.raw`“$0\le a<1$”是“函数 $y=\dfrac{1}{\sqrt{ax^2-2ax+1}}$ 的定义域为 $\mathbb R$”的（　）条件`
+const liveRadicalConditionOptions = [
+  { label: 'A', content: '充分不必要' },
+  { label: 'B', content: '必要不充分' },
+  { label: 'C', content: '充分必要' },
+  { label: 'D', content: '既不充分也不必要' },
+]
 
 for (const scenario of [
   { name: '1227-radical-domain-first-answer', type: 'fill_blank', stem: liveRadicalDomainStem,
     key: '错误草稿', submitted: '[0,1)', verified: ['[0,1)'], verdict: 'correct', feedback: '独立判分回包字段不合法。',
     invalidProvider: true, solvedLocally: true },
+  { name: '1227-desktop-radical-domain-first-answer', type: 'fill_blank', stem: liveRadicalDomainStem,
+    key: '错误草稿', submitted: '[0,1)', verified: ['[0,1)'], verdict: 'correct', feedback: '独立判分回包字段不合法。',
+    invalidProvider: true, solvedLocally: true, desktopPhotoSolve: true },
   { name: '1227-radical-domain-signed-zero', type: 'fill_blank', stem: liveRadicalDomainStem,
     key: '错误草稿', submitted: '[-0.0,1)', verified: ['[0,1)'], verdict: 'correct', feedback: '负零与零相等。',
     invalidProvider: true, solvedLocally: true },
@@ -628,6 +638,22 @@ for (const scenario of [
     key: '错误草稿', submitted: '[0,1)', verified: ['[0,1)'], verdict: 'correct', feedback: '沿用模型独立判分。' },
   { name: '1227-radical-domain-different-domain', type: 'fill_blank', stem: liveRadicalDomainStem.replace(String.raw`的定义域为 $\mathbb R$`, '在 $[0,1]$ 上有定义'),
     key: '错误草稿', submitted: '(-∞,1)', verified: ['(-∞,1)'], verdict: 'correct', feedback: '只要求在指定定义域上分母为正。' },
+  { name: '1227-radical-condition-first-answer', type: 'single_choice', stem: liveRadicalConditionStem,
+    options: liveRadicalConditionOptions, key: 'A', submitted: 'C', verified: ['B'], verdict: 'incorrect',
+    feedback: '本次选项不正确。', modelExplanation: '定义域为 R 的充要条件是 0≤a<1，故应选 C。',
+    solvedLocally: true, desktopPhotoSolve: true, feedbackPattern: /1-a.*充分必要条件/ },
+  { name: '1227-radical-condition-closed-upper-bound', type: 'single_choice',
+    stem: liveRadicalConditionStem.replace('a<1', String.raw`a\le 1`), options: liveRadicalConditionOptions,
+    key: 'C', submitted: 'C', verified: ['C'], verdict: 'correct', feedback: '闭区间条件等价。',
+    expected: 'incorrect', solvedLocally: true, feedbackPattern: /1-a.*必要不充分条件/ },
+  { name: '1227-radical-condition-compares-different-bounds', type: 'single_choice',
+    stem: liveRadicalConditionStem.replace('-2ax+1', '-4ax+12'), options: liveRadicalConditionOptions,
+    key: 'C', submitted: 'A', verified: ['C'], verdict: 'incorrect', feedback: '未比较两个上界。',
+    solvedLocally: true, feedbackPattern: /12-4a.*充分不必要条件/ },
+  { name: '1227-radical-condition-different-domain', type: 'single_choice',
+    stem: liveRadicalConditionStem.replace(String.raw`的定义域为 $\mathbb R$`, '在 $[0,0.5]$ 上有定义'),
+    options: liveRadicalConditionOptions, key: 'C', submitted: 'A', verified: ['A'], verdict: 'correct',
+    feedback: '只需核对限定区间上的分母。' },
   { name: 'choice', type: 'single_choice', stem: '下列等式正确的是？', options: [{ label: 'A', content: '2+2=5' }, { label: 'B', content: '2+2=4' }], key: 'A', submitted: 'B', verified: ['B'], verdict: 'correct', feedback: 'B 中的等式正确。' },
   { name: '1227-condition-correct-choice', type: 'single_choice', stem: liveConditionStem, options: liveConditionOptions, key: 'B', submitted: 'A', verified: ['B'], verdict: 'correct', feedback: liveConditionExplanation, modelExplanation: liveConditionExplanation, solvedLocally: true },
   { name: '1227-condition-incorrect-choice', type: 'single_choice', stem: liveConditionStem, options: liveConditionOptions, key: 'B', submitted: 'B', verified: ['B'], verdict: 'incorrect', feedback: liveConditionExplanation, modelExplanation: liveConditionExplanation, expected: 'incorrect', solvedLocally: true },
@@ -655,12 +681,17 @@ for (const scenario of [
 ] as const) test(`拍题独立判分后按本次答案与理由保存完成事实：${scenario.name}`, async () => {
   const target: CoachTarget = { kind: 'photo-session', id: `independent-${scenario.name}` }
   const f = fixture(target, false, scenario.name.startsWith('1227-radical-domain') && scenario.name !== '1227-radical-domain-other-entry')
+  if ('desktopPhotoSolve' in scenario) {
+    const load = f.store.load
+    f.store.load = async (...args) => ({ ...await load(...args), desktopPhotoSolve: true, mobilePhotoSolve: false })
+  }
   const options = 'options' in scenario ? scenario.options : undefined
   const reason = 'reason' in scenario ? scenario.reason : undefined
   f.ai.dialoguePracticeTurn = async () => ({ target: '独立判分', hintProvided: false, reply: '请作答。', decision: 'ask', reason: '当前变式', assessment: null,
     question: { prompt: scenario.stem, responseMode: scenario.type === 'true_false' ? 'judgment' : options ? 'choice' : 'open', questionType: scenario.type, answer: scenario.key, rubric: '出题时的旧依据', options,
       ...(options ? {} : { blanks: [{ id: 'blank-1' }], requireReason: !!reason }) } })
   const opened = await f.common.learningAction(8, target, { action: 'navigate', message: '', viewPhase: 'practice', version: 0, requestId: 'independent-open' })
+  if ('desktopPhotoSolve' in scenario) assert.equal(opened.desktopPhotoSolve, true)
   const questionId = opened.dialoguePractice!.rounds[0].id
   const message = options ? scenario.submitted : JSON.stringify({ answers: [{ id: 'blank-1', value: scenario.submitted }], ...(reason ? { reason } : {}) })
   process.env.ENCRYPTION_KEY ||= 'photo-coaching-test-key-32-characters'
@@ -680,7 +711,7 @@ for (const scenario of [
   const expected = 'expected' in scenario ? scenario.expected : reason ? 'incorrect' : 'correct'
   assert.equal(assessed.dialoguePractice?.rounds[0].responses[0]?.verdict, expected, '首答必须产生权威判分回执')
   assert.equal(assessed.canComplete, expected === 'correct')
-  if (scenario.name.startsWith('1227-condition')) {
+  if (scenario.name.startsWith('1227-condition') || 'feedbackPattern' in scenario) {
     const feedback = assessed.dialoguePractice!.rounds[0].responses[0].feedback
     assert.match(feedback, expected === 'correct' ? /^选对了。/ : /^本次选项不正确。/)
     const expectedFeedback = scenario.name === '1227-condition-compares-bounds-and-option-text'

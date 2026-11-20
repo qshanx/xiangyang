@@ -12,14 +12,14 @@ function solveRadicalDomain(stem: string) {
   return { endpoint: 0, lower: '[', upper, target: '函数定义域', explanation }
 }
 
-export function solvePhotoPracticeInterval(stem: string, mobilePhotoSolve = false) {
+export function solvePhotoPracticeInterval(stem: string, allowRadicalDomain = false) {
   if (/\d\s+\d|\$\$/.test(stem)) return
   const text = stem.replace(/\s+/g, '').replace(/\$([^$]+)\$/g, '$1')
     .replace(/\\(?:dfrac|tfrac|frac)\{([1-9]\d{0,3}|m)\}\{([xy])\}/g, '$1/$2')
     .replace(/\\(?:geq|ge)(?![a-z])/g, '≥').replace(/>=/g, '≥')
     .replace(/,/g, '，').replace(/\(用区间表示\)/g, '（用区间表示）').replace(/\.$/, '。')
   const match = /^已知m>0，(?:xy>0|x>0，y>0)，(?:当)?x\+y=([1-9]\d{0,3})时，不等式([1-9]\d{0,3})\/x\+m\/y≥([1-9]\d{0,3})恒成立，则m的取值范围是_+（用区间表示）。?$/.exec(text)
-  if (!match) return mobilePhotoSolve ? solveRadicalDomain(text.replace(/x²|x\^\{2\}/g, 'x^2').replace(/−/g, '-')) : undefined
+  if (!match) return allowRadicalDomain ? solveRadicalDomain(text.replace(/x²|x\^\{2\}/g, 'x^2').replace(/−/g, '-')) : undefined
   // For x+y=s, the attainable minimum of a/x+m/y is (sqrt(a)+sqrt(m))²/s.
   const [sum, coefficient, lowerBound] = match.slice(1).map(Number)
   const product = sum * lowerBound
