@@ -619,6 +619,9 @@ for (const scenario of [
   { name: '1227-condition-compares-bounds-and-option-text', type: 'single_choice', stem: liveConditionStem.replace('-2ax+2>0', '-4ax+11>0'),
     options: [liveConditionOptions[0], { ...liveConditionOptions[2], label: 'B' }, { ...liveConditionOptions[1], label: 'C' }, liveConditionOptions[3]],
     key: 'A', submitted: 'C', verified: ['A'], verdict: 'incorrect', feedback: '出题标签需要核验。', solvedLocally: true },
+  { name: '1227-condition-comma-between-propositions', type: 'single_choice', stem: liveConditionStem.replace('；', '，').replace('-2ax+2>0', '-2ax+1>0'),
+    options: [{ label: 'A', content: '充分不必要' }, { label: 'B', content: '必要不充分' }, liveConditionOptions[2], liveConditionOptions[3]],
+    key: 'A', submitted: 'B', verified: ['A'], verdict: 'incorrect', feedback: '本次选项不正确，选 A。', solvedLocally: true, feedbackPattern: /1-a.*必要不充分条件/ },
   { name: 'judgment-synonym', type: 'true_false', stem: '判断：2+2=4。', options: [{ label: '正确', content: '正确' }, { label: '错误', content: '错误' }], key: '正确', submitted: '正确', verified: ['对'], verdict: 'correct', feedback: '等式成立。' },
   { name: 'fraction-grouping', type: 'fill_blank', stem: '用分式写出 $9/4$，可保留幂。', key: '9/4', submitted: '$3/2^{2}$', verified: ['$\\frac{3}{2}^{2}$'], verdict: 'incorrect', feedback: '分母平方后是 4，提交的值是 3/4。', expected: 'incorrect' },
   { name: '1233-live-interval', type: 'fill_blank', stem: liveIntervalStem, key: '错误草稿', submitted: '[1,+∞)', verified: ['∅'], verdict: 'incorrect', feedback: liveIntervalMistake, solvedLocally: true },
@@ -664,8 +667,9 @@ for (const scenario of [
   if (scenario.name.startsWith('1227-condition')) {
     const feedback = assessed.dialoguePractice!.rounds[0].responses[0].feedback
     assert.match(feedback, expected === 'correct' ? /^选对了。/ : /^本次选项不正确。/)
-    assert.match(feedback, scenario.name === '1227-condition-compares-bounds-and-option-text'
-      ? /11-4a.*充分不必要条件/ : /2-a.*必要不充分条件/)
+    const expectedFeedback = scenario.name === '1227-condition-compares-bounds-and-option-text'
+      ? /11-4a.*充分不必要条件/ : /2-a.*必要不充分条件/
+    assert.match(feedback, ('feedbackPattern' in scenario ? scenario.feedbackPattern : undefined) ?? expectedFeedback)
   }
   const calls = 'solvedLocally' in scenario ? 0 : 1
   assert.equal(requests.length, calls)

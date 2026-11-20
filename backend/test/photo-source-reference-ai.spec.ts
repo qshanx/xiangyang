@@ -421,6 +421,52 @@ test('mobile location corrects a material frame over a different question anchor
   assert.equal(desktop.requests.length, 1)
 })
 
+test('mobile correction separates a narrow clock crop that covers the next stem and figure without its center', async () => {
+  const width = 1000, height = 1000
+  const paper = (extraInk = '') => sharp(Buffer.from(`<svg width="1000" height="1000">
+    <rect width="1000" height="1000" fill="white"/>
+    <rect x="64" y="342" width="760" height="21" fill="black"/>
+    <circle cx="285" cy="470" r="90" fill="red"/>
+    <rect x="64" y="594" width="830" height="20" fill="blue"/>
+    <rect x="182" y="637" width="360" height="122" fill="green"/>
+    ${extraInk}
+  </svg>`)).png().toBuffer()
+  const lines = [
+    { id: 3, text: '2. 看钟面填一填。', rect: { x: 48, y: 336, width: 810, height: 33 } },
+    { id: 7, text: '3. 求长方形周长。', rect: { x: 46, y: 592, width: 900, height: 28 } },
+    { id: 8, text: '5 厘米', rect: { x: 540, y: 734, width: 53, height: 27 } },
+  ].map(line => ({ ...line, confidence: 0.9 }))
+  const questions = [
+    { anchorLineId: 3, lineIds: [3], materialRects: [{ x: 159, y: 369, width: 291, height: 292 }] },
+    { anchorLineId: 7, lineIds: [7, 8], materialRects: [{ x: 182, y: 621, width: 360, height: 138 }] },
+  ]
+  const ocr = { recognizeImageLayout: async () => ({ version: 1, coordinateSpace: 'normalized_1000', lines }) }
+  const location = () => ({ kind: 'regions', questions })
+  const data = await paper(), image = { mimeType: 'image/png', data }
+  const mobile = fixture(location, flash, ocr)
+  const recovered = await mobile.service.locatePhotoStudyQuestionSource(image, undefined, true)
+  assert.equal(mobile.requests.length, 2)
+  assert.deepEqual(recovered, [
+    { rect: { x: 0, y: 334, width, height: 256 }, materialRects: [] },
+    { rect: { x: 0, y: 590, width, height: 410 }, materialRects: [] },
+  ])
+  const page = { id: 'paper', width, height, data }
+  const regions = validateLocatedQuestions(recovered, page)
+  const clock = await cropRegions(regions[0], [page]), rectangle = await cropRegions(regions[1], [page])
+  const ownClock = await sharp(clock.data).extract({ left: 285, top: 470 - 334, width: 1, height: 1 }).raw().toBuffer()
+  const ownFigure = await sharp(rectangle.data).extract({ left: 220, top: 655 - 590, width: 1, height: 1 }).raw().toBuffer()
+  assert.ok(ownClock[0] > 200 && ownClock[1] < 30, 'the clock remains in its own crop')
+  assert.ok(ownFigure[1] > 100 && ownFigure[0] < 30, 'the following figure remains in its own crop')
+  for (const extraInk of [
+    '<rect x="200" y="575" width="20" height="35" fill="red"/>',
+    '<rect x="200" y="625" width="20" height="5" fill="red"/>',
+  ]) {
+    const ambiguous = fixture(location, flash, ocr)
+    await assert.rejects(ambiguous.service.locatePhotoStudyQuestionSource({ ...image, data: await paper(extraInk) }, undefined, true), /未返回有效的题目区域/)
+    assert.equal(ambiguous.requests.length, 2)
+  }
+})
+
 test('mobile reference sends the original question crop while the existing reference stays text-only', async () => {
   const { service, requests } = fixture()
   const recognized = await service.recognizePhotoStudyQuestionSource(image)

@@ -4,7 +4,7 @@ import { normalizedRectToPixels } from './photo-regions'
 import type { Rect } from './photo-study.types'
 import { WrongQuestionAnalysisUnavailableError } from '../wrong-question-ai-errors'
 
-type QuestionGroup = { anchorLineId: number; rect: Rect; materialRects: Rect[] }
+type QuestionGroup = { anchorLineId: number; rect: Rect; lineRects: Rect[]; materialRects: Rect[] }
 export type GroundedPhotoQuestion = { rect: Rect; materialRects: Rect[]; numberedBand?: true }
 
 /** The model chooses source IDs; only observed OCR rectangles determine position. */
@@ -26,7 +26,7 @@ export async function groundedPhotoRegions(groups: unknown, layout: PhotoImageLa
     })
     const x = Math.min(...rects.map((r: Rect) => r.x)), y = Math.min(...rects.map((r: Rect) => r.y))
     const right = Math.max(...rects.map((r: Rect) => r.x + r.width)), bottom = Math.max(...rects.map((r: Rect) => r.y + r.height))
-    return { anchorLineId: group.anchorLineId, rect: { x, y, width: right - x, height: bottom - y }, materialRects: group.materialRects }
+    return { anchorLineId: group.anchorLineId, rect: { x, y, width: right - x, height: bottom - y }, lineRects: rects, materialRects: group.materialRects }
   })
   for (const item of result) for (const other of result) {
     if (item === other) continue
@@ -80,24 +80,18 @@ async function groundedMobileBands(groups: QuestionGroup[], lines: Map<number, P
       if (![x, y, materialWidth, materialHeight].every(Number.isSafeInteger) || x < 0 || materialWidth <= 0 || materialHeight <= 0 || x + materialWidth > 1000
         || y < item.rect.y || y >= (next?.rect.y ?? 1000)) return undefined
       if (bottom <= materialLimit) continue
-      // On the correction only, allow a small tail into the immediately
-      // following stem if the original pixels also prove a clear cut.
-      if (!correctionImage || !next || bottom > Math.min(1000, next.anchor.y + next.anchor.height * 2, ordered[index + 2]?.rect.y ?? 1000)
-        || (bottom - next.rect.y) * 4 > materialHeight) return undefined
+      // Only trim bounded overlap when the next question's observed lines
+      // account for all ink in the overlapping tail.
+      if (!correctionImage || !next) return undefined
+      const nextBounds = Math.max(next.anchor.y + next.anchor.height * 2, next.rect.y + next.rect.height)
+      if (bottom > Math.min(1000, nextBounds, ordered[index + 2]?.rect.y ?? 1000)
+        || (bottom - next.rect.y) * 3 > materialHeight) return undefined
       const box = normalizedRectToPixels(material, width, height)
       const anchor = normalizedRectToPixels(next.anchor, width, height)
-      const centerX = anchor.x + anchor.width / 2, centerY = anchor.y + anchor.height / 2
-      if (centerX <= box.x || centerX >= box.x + box.width || centerY <= box.y || centerY >= box.y + box.height) return undefined
-      const cut = tops[index + 1]
-      const tail = await sharp(correctionImage).extract({ left: box.x, top: cut, width: box.width, height: box.y + box.height - cut })
-        .flatten({ background: '#fff' }).greyscale().raw().toBuffer()
-      // Beyond the cut, only allow ink already located in the next stem.
-      // An isolated label or a disconnected part of a diagram must survive.
-      if (tail.some((pixel, offset) => {
-        if (pixel >= 180) return false
-        const px = box.x + offset % box.width, py = cut + Math.floor(offset / box.width)
-        return px < anchor.x || px >= anchor.x + anchor.width || py < anchor.y || py >= anchor.y + anchor.height
-      })) return undefined
+      const horizontalOverlap = Math.min(box.x + box.width, anchor.x + anchor.width) - Math.max(box.x, anchor.x)
+      if (horizontalOverlap <= Math.min(box.width, anchor.width) / 2) return undefined
+      const nextLines = next.lineRects.map(rect => normalizedRectToPixels(rect, width, height))
+      if (!await tailInkBelongsToNext(correctionImage, box, stems[index + 1], nextLines, tops[index + 1])) return undefined
       needsBlankSeparator = true
     }
     if (needsBlankSeparator) {
@@ -109,4 +103,39 @@ async function groundedMobileBands(groups: QuestionGroup[], lines: Map<number, P
     }
   }
   return tops.map((y, index) => ({ rect: { x: 0, y, width, height: (tops[index + 1] ?? height) - y }, materialRects: [], numberedBand: true }))
+}
+
+/** A drawing can extend outside a text box and still touch a separately observed label. */
+async function tailInkBelongsToNext(image: Buffer, box: Rect, nextStem: Rect, nextLines: Rect[], cut: number): Promise<boolean> {
+  const left = Math.min(box.x, nextStem.x)
+  const width = Math.max(box.x + box.width, nextStem.x + nextStem.width) - left
+  const height = Math.max(box.y + box.height, nextStem.y + nextStem.height) - cut
+  if (width * height > 4_000_000) return false
+  const ink = await sharp(image).extract({ left, top: cut, width, height })
+    .flatten({ background: '#fff' }).greyscale().raw().toBuffer()
+  const queue = new Uint32Array(ink.length)
+  let size = 0
+  function visit(pixel: number) {
+    if (ink[pixel] >= 180) return
+    ink[pixel] = 255
+    queue[size++] = pixel
+  }
+  for (const line of nextLines) {
+    for (let y = line.y - cut; y < line.y + line.height - cut; y++) {
+      for (let x = line.x - left; x < line.x + line.width - left; x++) visit(y * width + x)
+    }
+  }
+  // Only ink connected to an observed line can be reassigned. Unlabeled
+  // islands in a model's material rectangle remain ambiguous.
+  for (let index = 0; index < size; index++) {
+    const pixel = queue[index], x = pixel % width, y = Math.floor(pixel / width)
+    for (let row = Math.max(0, y - 1); row <= Math.min(height - 1, y + 1); row++) {
+      for (let column = Math.max(0, x - 1); column <= Math.min(width - 1, x + 1); column++) visit(row * width + column)
+    }
+  }
+  for (let y = 0; y < box.y + box.height - cut; y++) {
+    const start = y * width + box.x - left
+    if (ink.subarray(start, start + box.width).some(pixel => pixel < 180)) return false
+  }
+  return true
 }
