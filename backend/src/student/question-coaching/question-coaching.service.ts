@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ServiceUnavailableException } from '@nestjs/common'
 import { readFile } from 'node:fs/promises'
-import type { CoachTarget, QuestionCoachingStore, SourceImagePurpose } from './question-coaching.store'
+import type { CoachTarget, CoachingContext, QuestionCoachingStore, SourceImagePurpose } from './question-coaching.store'
 import type { ConversationStream, WrongQuestionConversation } from '../wrong-question-conversation'
 import { dialogueProgress, isRepeatedDialogueQuestion, publicDialoguePractice, startsGuidedRound, type DialoguePractice } from '../wrong-question-dialogue-practice'
 import { readCoachJudgment, validateCoachAnswer } from '../wrong-question-card-protocol'
@@ -60,7 +60,10 @@ export class QuestionCoachingService {
     const completion = conversation?.completion || state.completion
     const staleMap = isStalePhotoMap(row, state)
     if (isLegacyHintMap(row, state) || staleMap) delete publicState.learningMap
-    return { wrongQuestionId: row.target.kind === 'wrong-question' ? row.target.id : row.wrongQuestionId ?? null, ...(row.target.kind === 'photo-session' ? { sessionId: row.target.id } : {}), ...publicState, ...(row.desktopPhotoSolve ? { desktopPhotoSolve: true } : {}), completion: completion ? { completedAt: completion.completedAt } : undefined, canComplete: conversation ? (conversation as any).canComplete === true : canCompleteCoaching(state), ...(staleMap ? { learningMapNeedsRefresh: true } : {}), conversation, dialoguePractice: publicDialoguePractice(state.dialoguePractice), dialoguePending: state.dialoguePending ? { questionId: state.dialoguePending.questionId, requestId: state.dialoguePending.requestId, message: state.dialoguePending.message, action: state.dialoguePending.action } : undefined, manualAdvance: last?.verdict === 'manual' && last.phaseAfter === state.phase, question: { hasSourceImage: !!source, ...(card?.diagram ? { diagram: card.diagram } : {}), title: row.question.title, type: row.question.type, subject: row.question.subject?.name || null, difficulty: row.difficulty, options: row.question.options.map(option => ({ label: option.label, content: option.content })), userAnswer: row.userAnswer, knowledgePoints: points.length ? points : Array.isArray(card?.knowledgePoints) ? card.knowledgePoints : [] },
+    const practice = publicDialoguePractice(state.dialoguePractice)
+    const current = practice?.rounds.at(-1)
+    if (current && canCorrectCurrentDesktopPhotoRound(row, state)) current.closed = false
+    return { wrongQuestionId: row.target.kind === 'wrong-question' ? row.target.id : row.wrongQuestionId ?? null, ...(row.target.kind === 'photo-session' ? { sessionId: row.target.id } : {}), ...publicState, ...(row.desktopPhotoSolve ? { desktopPhotoSolve: true } : {}), completion: completion ? { completedAt: completion.completedAt } : undefined, canComplete: conversation ? (conversation as any).canComplete === true : canCompleteCoaching(state), ...(staleMap ? { learningMapNeedsRefresh: true } : {}), conversation, dialoguePractice: practice, dialoguePending: state.dialoguePending ? { questionId: state.dialoguePending.questionId, requestId: state.dialoguePending.requestId, message: state.dialoguePending.message, action: state.dialoguePending.action } : undefined, manualAdvance: last?.verdict === 'manual' && last.phaseAfter === state.phase, question: { hasSourceImage: !!source, ...(card?.diagram ? { diagram: card.diagram } : {}), title: row.question.title, type: row.question.type, subject: row.question.subject?.name || null, difficulty: row.difficulty, options: row.question.options.map(option => ({ label: option.label, content: option.content })), userAnswer: row.userAnswer, knowledgePoints: points.length ? points : Array.isArray(card?.knowledgePoints) ? card.knowledgePoints : [] },
       training: state.phase === 'practice' && lastSet?.status === 'active' ? lastSet.publicTraining : null,
       results: state.phase === 'review' || lastSet?.status === 'retry_required' ? (Array.isArray(lastSet?.submittedAnswers) ? (lastSet!.submittedAnswers as any[]).map(({ requestId: _requestId, version: _version, ...result }) => result) : null) : null }
   }
@@ -311,7 +314,7 @@ export class QuestionCoachingService {
     return { title: row.question.title, type: row.question.type, options: row.question.options.map(({ label, content }: any) => ({ label, content })), originalAnswer: row.userAnswer, correctAnswer: row.correctAnswer, ...(row.uploadCoachCard?.originalVerdict ? { originalVerdict: row.uploadCoachCard.originalVerdict, studyIntent: '主动收藏复习，不视为答错' } : {}), analysis: row.question.analysis, subject: row.question.subject?.name, grade: row.user?.studentProfile?.grade?.name || null, difficulty: row.difficulty, knowledgePoints: row.question.knowledgePoints.map((item: any) => item.knowledgePoint.name), savedCard: row.uploadCoachCard ? { stepHints: row.uploadCoachCard.stepHints, pitfalls: row.uploadCoachCard.pitfalls, knowledgePoints: row.uploadCoachCard.knowledgePoints, diagramDescription: row.uploadCoachCard.diagramDescription, diagram: row.uploadCoachCard.diagram } : null }
   }
 
-  private async dialogueAction(userId: number, id: CoachTarget, row: any, state: CoachingState, body: any, fingerprint: string, stream?: ConversationStream) {
+  private async dialogueAction(userId: number, id: CoachTarget, row: CoachingContext, state: CoachingState, body: any, fingerprint: string, stream?: ConversationStream) {
     if (!['guide', 'explain'].includes(state.phase)) throw new BadRequestException('请先返回教练对话')
     const practice: DialoguePractice = structuredClone(state.dialoguePractice || { status: 'active', target: '', rounds: [] })
     if (body.action === 'dialogue_pause' || body.action === 'dialogue_resume') {
@@ -328,10 +331,13 @@ export class QuestionCoachingService {
     if (body.action === 'dialogue_start' && state.dialoguePractice && practice.status !== 'complete' && !state.dialoguePending) throw new ConflictException('已有练习，请继续当前练习')
     if (body.action === 'dialogue_start' && practice.status === 'complete') { practice.sessionStart = practice.rounds.length; practice.target = ''; practice.endReason = undefined }
     const activeQuestion = practice.rounds.at(-1)
+    const canCorrect = canCorrectCurrentDesktopPhotoRound(row, state)
     const activeType = activeQuestion?.question.questionType || (activeQuestion?.question.responseMode === 'judgment' ? 'true_false' : undefined)
     const activeJudgment = activeType === 'true_false' ? readCoachJudgment(activeQuestion?.question.options, activeQuestion?.question.answer) : undefined
     if (body.action === 'dialogue_answer') {
-      if (practice.status !== 'active' || !activeQuestion || activeQuestion.closed || body.questionId !== activeQuestion.id || !body.message.trim()) throw new ConflictException('题目已变化，请同步后再提交')
+      if (practice.status !== 'active' || !activeQuestion || (activeQuestion.closed && !canCorrect) || body.questionId !== activeQuestion.id || !body.message.trim()) throw new ConflictException('题目已变化，请同步后再提交')
+      // The model validates an open round. Leave the stored snapshot intact for CAS.
+      if (canCorrect) activeQuestion.closed = false
       if (activeType === 'true_false' && !activeJudgment?.answer) throw new BadRequestException('这道判断题暂时无法可靠核对，请继续讨论或换一道练习')
       if (activeType) {
         validateCoachAnswer({ type: activeType, options: activeQuestion.question.options?.map(o => ({ label: o.label, text: o.content })), blanks: activeQuestion.question.blanks, requireReason: activeQuestion.question.requireReason }, body.message.trim())
@@ -347,7 +353,7 @@ export class QuestionCoachingService {
       && body.action === 'dialogue_chat' && /^(好了|好|好的|明白了|懂了|知道了|理解了|会了|我学会了|ok)[。！!\s]*$/i.test(message)) {
       stream?.signal.throwIfAborted()
       const reply = canCompleteCoaching(state) ? '你已答对一道变式题，可以点击“完成本题”，也可以继续练习。'
-        : row.desktopPhotoSolve && activeQuestion?.responses.at(-1)?.verdict === 'unclear' ? '可补充答案后重新提交，或点击“再练一道”换题。'
+        : (canCorrect || row.desktopPhotoSolve && activeQuestion?.responses.at(-1)?.verdict === 'unclear') ? '可补充答案后重新提交，或点击“再练一道”换题。'
         : activeQuestion && !activeQuestion.closed ? '请在当前变式题卡上作答，再点击“提交答案”。'
         : '点击“继续练习”做下一道变式题，答对一道后即可完成本题。'
       const messages: CoachingState['messages'] = [...state.messages, { role: 'user', content: message, requestId: body.requestId }, { role: 'assistant', content: reply }]
@@ -409,11 +415,11 @@ export class QuestionCoachingService {
         result.assessment.verdict = correct ? 'correct' : 'incorrect'
       }
     }
+    const failedDesktopAnswer = body.action === 'dialogue_answer' && result.assessment?.verdict === 'incorrect' && isEditableDesktopPhotoSession(row, state)
     if (result.assessment && current) {
-      const independent = !current.hinted
+      const independent = !current.hinted && !canCorrect
       current.responses.push({ ...result.assessment, independent, answer: body.message.trim(), requestId: body.requestId })
-      // A submitted question counts only once; further explanation cannot become a second success.
-      current.closed = result.assessment.verdict !== 'unclear'
+      current.closed = canCorrect || result.assessment.verdict !== 'unclear'
     }
     if (current && !current.closed && result.hintProvided) current.hinted = true
     practice.draftAnswer = undefined
@@ -423,7 +429,7 @@ export class QuestionCoachingService {
     practice.status = progress.stop ? 'complete' : 'active'
     practice.conclusion = progress.stop === 'passed' ? '已连续独立答对两道，本次检验通过，之后再复习巩固。'
       : progress.stop === 'needs_review' ? progress.incorrectStreak >= 3 ? '连续三道题需要改正，先暂停出题，回到卡点补讲。' : '本轮已评估五道题，先休息或回看讲解，当前还需巩固。' : undefined
-    const nextQuestion = progress.stop ? null : result.question
+    const nextQuestion = progress.stop || failedDesktopAnswer ? null : result.question
     if (nextQuestion) {
       if (progress.correctStreak === 1 && nextQuestion.responseMode !== 'open') throw new ServiceUnavailableException('下一题需要检验独立解释或运用，请重试')
       if (practice.rounds.some(round => isRepeatedDialogueQuestion(nextQuestion, round.question))) throw new ServiceUnavailableException('新题与之前的练习重复，请重试')
@@ -434,7 +440,7 @@ export class QuestionCoachingService {
       practice.rounds.push({ id: body.requestId, question: nextQuestion, hinted: startsGuidedRound(result, current), closed: false, responses: [] })
     }
     const recovery = row.desktopPhotoSolve && body.action === 'dialogue_answer' && result.assessment && result.assessment.verdict !== 'correct' && !nextQuestion && !progress.stop
-      ? current?.closed ? '点击“再练一道”换题。' : '可补充答案后重新提交，或点击“再练一道”换题。'
+      ? current?.closed && !failedDesktopAnswer && !canCorrect ? '点击“再练一道”换题。' : '可补充答案后重新提交，或点击“再练一道”换题。'
       : undefined
     const reply = [result.assessment ? result.assessment.feedback : result.reply, practice.conclusion, recovery].filter(Boolean).join('\n\n')
     const messages: CoachingState['messages'] = [...state.messages, { role: 'user', content: body.message.trim() || '针对这里练一下', requestId: body.requestId }, { role: 'assistant', content: reply, ...(nextQuestion ? { roundId: body.requestId } : {}) }]
@@ -452,17 +458,32 @@ export class QuestionCoachingService {
     Object.assign(state, saved)
   }
 }
+
+function isEditableDesktopPhotoSession(row: CoachingContext, state: CoachingState & { historicalVersion?: boolean }) {
+  return row.target.kind === 'photo-session' && row.desktopPhotoSolve === true && !state.historicalVersion && !state.completion
+}
+
+function canCorrectCurrentDesktopPhotoRound(row: CoachingContext, state: CoachingState): boolean {
+  const practice = state.dialoguePractice
+  const current = practice?.rounds.at(-1)
+  if (!isEditableDesktopPhotoSession(row, state) || practice?.status !== 'active' || !current) return false
+  return !current.responses.some(response => response.verdict === 'correct')
+    && current.responses.some(response => response.verdict === 'incorrect' && hasDialogueAnswerReceipt(state, current.id, response))
+}
+
+function hasDialogueAnswerReceipt(state: CoachingState, roundId: string, response: { requestId: string; answer: string }): boolean {
+  const receipt = state.learningRequests?.find(item => item.requestId === response.requestId)
+  if (!receipt) return false
+  try {
+    const fields = JSON.parse(receipt.fingerprint)
+    return fields[1] === 'dialogue_answer' && fields[2] === response.answer.trim() && fields[4] === roundId
+  } catch { return false }
+}
+
 /** Only an explicit, durable answer receipt can satisfy this page's exit condition. */
 export function canCompleteCoaching(state: CoachingState): boolean {
-  return !!state.dialoguePractice?.rounds.some(round => round.responses.some(response => {
-    if (response.verdict !== 'correct') return false
-    const receipt = state.learningRequests?.find(item => item.requestId === response.requestId)
-    if (!receipt) return false
-    try {
-      const fields = JSON.parse(receipt.fingerprint)
-      return fields[1] === 'dialogue_answer' && fields[2] === response.answer.trim() && fields[4] === round.id
-    } catch { return false }
-  }))
+  return !!state.dialoguePractice?.rounds.some(round => round.responses.some(response =>
+    response.verdict === 'correct' && hasDialogueAnswerReceipt(state, round.id, response)))
 }
 export function readCoaching(value: any): CoachingState {
   if (!value) return newCoaching()
