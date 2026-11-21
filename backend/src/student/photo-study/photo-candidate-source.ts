@@ -5,6 +5,7 @@ import { cropRegions, mergeOverlappingPreviewRegions, validateRegions } from './
 import type { Region } from './photo-study.types'
 
 type CandidateSource = { source?: unknown; regions: unknown; review?: unknown; status?: string }
+type SourcePage = { id: string; mimeType?: string; width: number; height: number; data: Uint8Array; agentState?: unknown }
 export function wholePageTeachingBatch(batch: { mode: string; contractVersion: number }) {
   return batch.mode === 'teacher' && batch.contractVersion === 3
 }
@@ -33,7 +34,7 @@ export function wholePageResolved(candidate: CandidateSource): boolean {
   const review = wholePageReview(candidate)
   return review?.decision === 'correct' || review?.decision === 'excluded'
 }
-export async function photoCandidateImage(candidate: CandidateSource, pages: Array<{ id: string; mimeType?: string; width: number; height: number; data: Uint8Array }>, mergePreviewRegions = false) {
+export async function photoCandidateImage(candidate: CandidateSource, pages: SourcePage[], mergePreviewRegions = false) {
   const source = wholePageSource(candidate)
   if (!source || (Array.isArray(candidate.regions) && candidate.regions.length)) {
     const regions = validateRegions(candidate.regions as Region[], pages)
@@ -42,6 +43,43 @@ export async function photoCandidateImage(candidate: CandidateSource, pages: Arr
   const page = pages.find(page => page.id === source.pageId)
   if (!page?.mimeType) throw new NotFoundException('原题图片不存在')
   return { mimeType: page.mimeType, data: Buffer.from(page.data) }
+}
+export async function photoCandidateCoachingImage(candidate: CandidateSource & { id: string }, pages: SourcePage[]) {
+  const source = wholePageSource(candidate)
+  if (!source) return photoCandidateImage(candidate, pages)
+
+  const page = pages.find(item => item.id === source.pageId)
+  if (!page?.mimeType) throw new NotFoundException('原题图片不存在')
+  const saved = (candidate.source as { displayRegions?: Region[] }).displayRegions
+  const projected = photoPageAgentView(page.agentState)
+  const current = projected?.status === 'ready' ? projected : undefined
+  const frame = current?.questionFrames?.find(item => item.candidateId === candidate.id)?.regions
+  const storedRegions: Region[] = Array.isArray(candidate.regions) ? candidate.regions : []
+  const scope = current?.region
+  // A student's narrowed scope can be trusted only when that exact run produced this single candidate.
+  const selectedScope = scope && current?.visibleCandidateIds?.length === 1 && current.visibleCandidateIds[0] === candidate.id
+    ? storedRegions.find(region => region?.pageId === page.id && !region.role && region.rect?.x === scope.x && region.rect.y === scope.y && region.rect.width === scope.width && region.rect.height === scope.height)
+    : undefined
+  const bounded = (regions?: Region[]) => {
+    if (!Array.isArray(regions) || !regions.length || regions.some(region => region?.pageId !== page.id)) return []
+    try {
+      return validateRegions(regions.slice(0, 20), [page]).filter(({ rect }) => rect.width < page.width || rect.height < page.height)
+    } catch { return [] }
+  }
+  const savedFrame = bounded(saved)
+  const projectedFrame = bounded(frame)
+  const question = [savedFrame, projectedFrame, bounded(selectedScope ? [selectedScope] : undefined)].find(regions => regions.length) || []
+  // Whole-page scopes and fallback stems can contain several unrelated questions.
+  const supplements = storedRegions.filter(region => region?.role === 'material' || region?.role === 'answer')
+  // Keep the question and its explicitly linked material ahead of inferred image regions.
+  const regionsByBounds = new Map<string, Region>()
+  for (const region of [...question.slice(0, 1), ...supplements, ...question.slice(1)]) {
+    const { x, y, width, height } = region.rect
+    regionsByBounds.set(JSON.stringify([region.pageId, x, y, width, height]), region)
+  }
+  const regions = [...regionsByBounds.values()].slice(0, 20)
+  if (!regions.length) return undefined
+  return cropRegions(regions, pages.map(item => ({ ...item, data: Buffer.from(item.data) })))
 }
 export function photoPageAgentView(value: unknown): PhotoPageAgentView | null {
   if (!value || typeof value !== 'object') return null

@@ -347,6 +347,44 @@ test('完成后的消息身份不会影响下一轮生成状态', { skip: skipRe
   })
 })
 
+test('普通聊天在第一段输出前显示准备中，停止后不提供快捷追问', { skip: skipReason, timeout: 20_000 }, async () => {
+  await withMockedCoach({}, async page => {
+    await page.waitForSelector('.conv-select[aria-pressed="true"]')
+    await page.evaluate(() => {
+      const fetch = window.fetch.bind(window)
+      window.fetch = (input, options) => {
+        if (input !== '/api/student/chat-sessions/31/messages/stream') return fetch(input, options)
+        const stream = new ReadableStream({
+          start(controller) {
+            window.writeTestReply = text => controller.enqueue(
+              new TextEncoder().encode('data: ' + JSON.stringify({ t: text }) + '\n\n'),
+            )
+            options.signal.addEventListener('abort', () => controller.error(options.signal.reason), { once: true })
+          },
+        })
+        return Promise.resolve(new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } }))
+      }
+    })
+    await page.type('.chat-input', '请讲一道合成数学题')
+    await page.click('button[aria-label="发送"]')
+    await page.waitForFunction(() => window.writeTestReply && document.querySelector('.stop-btn'))
+    const waiting = () => page.$eval('.conversation-help .waiting', element => element.textContent)
+    assert.match(await waiting(), /^正在准备回复/, 'the placeholder is separate from actual assistant output')
+    await page.waitForFunction(() => /· [1-9] 秒/.test(document.querySelector('.conversation-help .waiting')?.textContent ?? ''))
+    if (process.env.CAPTURE_SCREENSHOTS) await page.screenshot({ path: `${process.env.CAPTURE_SCREENSHOTS}/561-fixed-preparing.png` })
+
+    await page.evaluate(() => window.writeTestReply('先算括号里的内容。'))
+    await page.waitForFunction(() => document.querySelector('.message-row.assistant:last-child .msg-text')?.textContent.includes('先算括号'))
+    assert.match(await waiting(), /^正在回复/)
+    if (process.env.CAPTURE_SCREENSHOTS) await page.screenshot({ path: `${process.env.CAPTURE_SCREENSHOTS}/561-fixed-streaming.png` })
+    await page.click('.stop-btn')
+    await page.waitForFunction(() => document.querySelector('.process-status')?.textContent.includes('已停止'))
+    assert.match(await page.$eval('.message-row.assistant:last-child .msg-text', element => element.textContent), /先算括号/)
+    assert.equal(await page.$('.conversation-help .prompts button'), null, 'stopped partial output is not eligible for follow-ups')
+    if (process.env.CAPTURE_SCREENSHOTS) await page.screenshot({ path: `${process.env.CAPTURE_SCREENSHOTS}/561-fixed-stopped.png` })
+  })
+})
+
 test('普通聊天掉线后按原请求恢复完整回答及教材引用', { skip: skipReason, timeout: 20_000 }, async () => {
   const turns = []
   const savedReply = { id: 82, createdAt: '2026-09-02T10:02:00Z', sources: [{
