@@ -63,7 +63,8 @@ export class PhotoRecognitionService {
       const source = result.length === 1 ? result[0].source : undefined
       const questions = validateLocatedQuestions(detected, page)
       if (!questions.length) throw new BadRequestException('未定位到题目，请手动框选')
-      const locatedRegions = useQuestionImage ? mobileQuestionBands(questions, page) : questions
+      const locatedRegions = useQuestionImage && result.every(item => !item.numberedBand && !item.preserveBounds)
+        ? mobileQuestionBands(questions, page) : questions
       const recognized = detected.length === 1 && detected[0].recognizedCard ? normalizeAnswerStatus(detected[0].recognizedCard) : undefined
       if (recognized?.type === 'multiple_choice' && /^[A-Z]{2,}$/i.test(recognized.correctAnswer?.trim() || '') && recognized.options.every(option => /^[A-Z]$/i.test(option.label))) {
         recognized.correctAnswer = recognized.correctAnswer.trim().toUpperCase().split('').join(',')
