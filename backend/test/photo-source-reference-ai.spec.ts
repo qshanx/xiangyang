@@ -322,15 +322,16 @@ test('mobile OCR location salvages bounded material errors and crops each indepe
     { id: 19, text: '4. 看图求总距离。', rect: { x: 53, y: 812, width: 666, height: 37 } },
   ].map(line => ({ ...line, confidence: 0.5 }))
   const groups = lines.filter(line => line.id !== 4).map(line => ({ anchorLineId: line.id, lineIds: [line.id], materialRects: [] as Array<{ x: number; y: number; width: number; height: number }> }))
-  groups[0].materialRects.push({ x: 95, y: 135, width: 410, height: 228 })
+  groups[0].materialRects.push({ x: 95, y: 135, width: 410, height: 240 })
   groups[1].materialRects.push({ x: 160, y: 382, width: 266, height: 244 })
   groups[3].materialRects.push({ x: 80, y: 847, width: 860, height: 163 })
-  const { service } = fixture(() => ({ kind: 'regions', questions: groups }), flash,
+  const { service, requests } = fixture(() => ({ kind: 'regions', questions: groups }), flash,
     { recognizeImageLayout: async () => ({ version: 1, coordinateSpace: 'normalized_1000', lines }) })
   const image = { mimeType: 'image/png', data }
   const page = { id: 'paper', width, height, data }
   const located = await service.locatePhotoStudyQuestionSource(image, undefined, true)
   assert.equal(located.length, 4)
+  assert.equal(requests.length, 1, 'independent ink proof can recover a rough material box on the first attempt')
   assert.ok(located.every(group => group.materialRects.length === 0), 'one actual source crop per task')
   const crops = mobileQuestionBands(validateLocatedQuestions(located, page), page)
   const clock = await cropRegions(crops[1], [page])
@@ -533,8 +534,8 @@ test('mobile location corrects a material frame over a different question anchor
   await assert.rejects(stillInvalid.service.locatePhotoStudyQuestionSource(image, undefined, true), /未返回有效的题目区域/)
   assert.equal(stillInvalid.requests.length, 2)
 
-  // Even the correction reaches beyond the next heading, but the original
-  // image has a blank separator and most of the proposed figure lies above it.
+  // The material reaches beyond the next heading, but the original image
+  // has a blank separator and the overlapping ink belongs to the next question.
   const boundedOverlap = group({ x: 90, y: 155, width: 630, height: 245 })
   const coloredPage = (extraInk = '') => sharp(Buffer.from(`<svg width="1000" height="1000">
     <rect width="1000" height="1000" fill="white"/>
@@ -545,7 +546,7 @@ test('mobile location corrects a material frame over a different question anchor
   const repeatedOverlap = fixture(() => boundedOverlap, flash, ocr)
   const paper = { id: 'paper', width: 1000, height: 1000, data: await coloredPage() }
   const recovered = await repeatedOverlap.service.locatePhotoStudyQuestionSource({ ...image, data: paper.data }, signal, true)
-  assert.equal(repeatedOverlap.requests.length, 2)
+  assert.equal(repeatedOverlap.requests.length, 1)
   assert.deepEqual(recovered.map(item => item.rect.y), [98, 348])
   const bands = validateLocatedQuestions(recovered, paper)
   const crop = await cropRegions(bands[0], [paper])
@@ -564,7 +565,7 @@ test('mobile location corrects a material frame over a different question anchor
   }
 
   const besideStem = { x: 850, y: 155, width: 100, height: 245 }
-  const sideMaterial = fixture(attempt => attempt === 1 ? boundedOverlap : group(besideStem), flash, ocr)
+  const sideMaterial = fixture(attempt => attempt === 1 ? invalid : group(besideStem), flash, ocr)
   const separate = await sideMaterial.service.locatePhotoStudyQuestionSource({ ...image, data: paper.data }, signal, true)
   assert.deepEqual(separate[0].materialRects, [besideStem], 'side material that misses the next anchor stays whole')
 
@@ -609,7 +610,7 @@ test('mobile correction separates a narrow clock crop that covers the next stem 
   const data = await paper(), image = { mimeType: 'image/png', data }
   const mobile = fixture(location, flash, ocr)
   const recovered = await mobile.service.locatePhotoStudyQuestionSource(image, undefined, true)
-  assert.equal(mobile.requests.length, 2)
+  assert.equal(mobile.requests.length, 1)
   assert.deepEqual(recovered.map(({ rect, materialRects }) => ({ rect, materialRects })), [
     { rect: { x: 0, y: 334, width, height: 256 }, materialRects: [] },
     { rect: { x: 0, y: 590, width, height: 410 }, materialRects: [] },
@@ -638,7 +639,7 @@ test('mobile correction separates a narrow clock crop that covers the next stem 
   ] })
   const separateMaterial = fixture(bounded, flash, ocr)
   assert.deepEqual(await separateMaterial.service.locatePhotoStudyQuestionSource(image, undefined, true), recovered)
-  assert.equal(separateMaterial.requests.length, 2)
+  assert.equal(separateMaterial.requests.length, 1, 'the original image also proves the next question’s unlabelled figure')
   const isolatedInk = fixture(bounded, flash, ocr)
   const withIsolatedInk = await paper('<rect x="200" y="625" width="20" height="5" fill="red"/>')
   await assert.rejects(isolatedInk.service.locatePhotoStudyQuestionSource({ ...image, data: withIsolatedInk }, undefined, true), /未返回有效的题目区域/)
@@ -780,6 +781,32 @@ test('a mobile single-question strip with left-only OCR can be verified from the
     assert.equal(kept.source, undefined)
     assert.equal(uncertain.requests.length, 2)
   }
+})
+
+test('mobile photo reference preserves the crop and corrects a reversed necessary-condition conclusion', async () => {
+  const data = await sharp({ create: { width: 1057, height: 118, channels: 3, background: '#fff' } }).png().toBuffer()
+  const photo = { mimeType: 'image/png', data }
+  const title = String.raw`“0≤a≤1”是“函数 y=\frac{1}{\sqrt{ax^2-2ax+1}} 的定义域为 \mathbf{R}”的（  ）条件。`
+  const options = ['充分不必要', '必要不充分', '充分必要', '既不充分也不必要']
+    .map((content, index) => ({ label: 'ABCD'[index], content }))
+  const question = { ...source(), title, type: 'single_choice', options, diagramDescription: '' }
+  const reversed = { solvable: true, correctAnswer: 'A', analysis: '定义域为实数要求 0≤a<1，因此 0≤a≤1 是充分不必要条件。' }
+  const { service, requests } = fixture(count => count === 1 ? { kind: 'single', questionCount: 1, question } : reversed)
+  const [located] = await service.locatePhotoStudyQuestionSource(photo, undefined, true)
+  assert.ok(located.source)
+  const mobile = await service.reviewPhotoStudySource(located.source.rawCard, located.source.model, undefined, photo)
+  assert.equal(mobile.correctAnswer, 'B')
+  assert.match(mobile.analysis, /必要不充分/)
+  assert.match(mobile.analysis, /\$q\$ 能推出 \$p\$/)
+  assert.match(located.source.displayCard.title, /\$y=\\frac/)
+  assert.match(located.source.displayCard.title, /\$\\(?:mathbb|mathbf)\{R\}\$/)
+  const payload = requests[1].messages[1].content.find((part: any) => part.type === 'image_url').image_url.url
+  assert.deepEqual(Buffer.from(payload.split(',')[1], 'base64'), data, 'the independent reference still receives the original question image')
+
+  const desktop = await service.reviewPhotoStudySource({ ...located.source.rawCard, title }, located.source.model)
+  assert.equal(desktop.correctAnswer, 'A', 'the mobile image-backed verification does not alter the desktop reference route')
+  const unresolved = await service.reviewPhotoStudySource({ ...located.source.rawCard, title: title.replace('2ax', '3ax') }, located.source.model, undefined, photo)
+  assert.equal(unresolved.correctAnswer, 'A', 'format-only matches outside the existing deterministic solver stay on the reference model')
 })
 
 test('photo reference rejects historical mixed or empty-body choice cards before provider dispatch', async () => {
