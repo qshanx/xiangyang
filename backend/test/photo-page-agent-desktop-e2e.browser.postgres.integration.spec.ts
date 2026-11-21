@@ -434,6 +434,8 @@ function crossPageScenarios() {
   const variantQ8 = '已知关于 $x$ 的不等式 $ax-b>0$ 的解集为 $(2,+∞)$，求 $\\dfrac{ax+b}{x-1}>0$ 的解集。'
   const correctQ8 = '$(-\\infty,-2)\\cup(1,+\\infty)$'
   const optionsQ8 = [correctQ8, '$(-2,1)$', correctQ8, '$(-\\infty,-1)\\cup(2,+\\infty)$']
+  const recurrenceStem = '已知数列的首项 $a_1=3$，且当 $n\\ge 1$ 时，$a_{n+1}=\\dfrac{1}{1-a_n}$。先算出前几项，判断数列的周期，再求 $a_{50}$ 的值。$a_{50}=$ ____'
+  const recurrenceCorrection = '首项是 3，第二项是 -1/2，第三项是 2/3，第四项回到 3。50=3×16+2，所以第 50 项是 -1/2。'
   let q8Repairs = 0
   let order: string[] = [], seen: string[] = [], callId = 0, coachInputs: string[] = []
   const sse=(fn,payload,photoSse)=>photoSse([{model:'deepseek-flash-reported',choices:[{index:0,delta:{tool_calls:[{index:0,id:'cross-page-'+(++callId),type:'function',function:{name:fn,arguments:JSON.stringify(payload)}}]},finish_reason:'tool_calls'}]}])
@@ -445,6 +447,19 @@ function crossPageScenarios() {
     const request = !body.stream && typeof data === 'string' && data.startsWith('{') ? JSON.parse(data) : undefined
     const turn = { target:'参数恒成立', hintProvided:false, reply:'请作答。', reason:'检验区间', assessment:null }
     const respond = value => Response.json({ choices:[{ message:{ content:JSON.stringify(value) }, finish_reason:'stop' }] })
+    if (request?.intent === 'start_practice' && input.includes('数列首项为 2')) {
+      assert.equal(request.requiredQuestionFormat, 'fill_blank')
+      return respond({ ...turn, target:'数列周期', decision:'ask', question:{ prompt:recurrenceStem, answer:'-1/2', rubric:'周期为 3，余 2 对应第 2 项', responseMode:'open', questionType:'fill_blank', blanks:[{id:'answer'}] } })
+    }
+    if (request?.currentQuestion?.stem === recurrenceStem && request?.studentAnswer) {
+      const answer = JSON.parse(request.studentAnswer).answers[0].value
+      assert.ok(answer === '-2' || answer === '-1/2')
+      const correct = answer === '-1/2'
+      const explanation = '第二项是 -1/2，第三项是 2/3，第四项是 3。周期为 3，50 除以 3 余 2。'
+      return respond({ ...turn, target:'数列周期', decision:'explain', question:null, verifiedAnswers:['-1/2'], explanation,
+        assessment:{ verdict:correct?'correct':'incorrect', quote:answer, feedback:explanation } })
+    }
+    if (!body.stream && data === recurrenceCorrection) return respond({ ...turn, target:'数列周期', decision:'explain', question:null, reply:'这段订正完整且正确。' })
     if (!body.stream && input.includes(originalQ8) && typeof data === 'string' && (request?.intent === 'start_practice' || data.includes('question.options.duplicate_content'))) {
       const repairing = data.includes('question.options.duplicate_content')
       if (repairing) q8Repairs++
@@ -482,6 +497,10 @@ function crossPageScenarios() {
    else if(key==='B-03'){
     const answer=make('1','answer',rect('B-03','B-Q1-answer'),orig('B-Q1'))
     payload={questions:[],supplements:[{...answer,questionNo:'99',answer:'不得写入'},answer]}
+   }else if(key==='991-recurrence'){
+    const item=q('C-Q3',1)
+    item.card.title='数列首项为 2，递推式为 a(n+1)=1/(1-a(n))，求 a(100) 并写出推导。'
+    payload={questions:[item]}
    }else if(key==='live-interval'||key==='live-q8'){
     const item=q('C-Q3',key==='live-q8'?8:5)
     Object.assign(item.card,{title:key==='live-q8'?originalQ8:'已知 m>0，xy>0，当 x+y=2 时，不等式 2/x+m/y≥4 恒成立，求 m 的取值范围。'})
@@ -672,6 +691,91 @@ function crossPageScenarios() {
    assert.deepEqual(q8Readback.dialoguePractice.rounds,q8Graded.dialoguePractice.rounds)
    await q8Shot('1172-Q8-03-完成后重进')
    t.diagnostic('issue #1172 PHOTO-03: identical A and C replayed, repaired once; first answer correct, completion and re-entry persisted')
+
+   order=['991-recurrence']
+   await page.goto(base+'/student/wrong-book',{waitUntil:'domcontentloaded'})
+   await click('.header-actions .capture-action.upload')
+   await go('.capture-intent button:first-child[aria-pressed=true]')
+   await (await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')).uploadFile(imageFile)
+   await go('.start-learning:not(:disabled)')
+   assert.match(await page.$eval('.desktop-record .title', node=>node.textContent), /数列首项为 2/)
+   const recurrenceSource = page.url()
+   await click('.start-learning:not(:disabled)')
+   await go('.photo-session-coach .learning-map')
+   const recurrencePath = new URL(page.url()).pathname
+   const recurrenceId = recurrencePath.split('/').at(-1)
+   const recurrenceEndpoint = 'photo-study/sessions/'+recurrenceId+'/coaching'
+   const recurrenceSnapshot = () => call(recurrenceEndpoint)
+   const answerInput = '[aria-label="题卡答案"]:not(:disabled)'
+   const submitAnswer = '.question-card button.primary:not(:disabled)'
+   const completeQuestion = '.learning-controls .stage-next:not(:disabled)'
+   Math.random=()=>0.9
+   try {
+    await click('.phase-steps button:last-child:not(:disabled)')
+    await go(answerInput)
+   } finally {
+    Math.random=originalRandom
+   }
+   const firstRound = (await recurrenceSnapshot()).dialoguePractice.rounds[0]
+   assert.equal(firstRound.prompt, recurrenceStem)
+   await page.locator(answerInput).fill('-2')
+   await click(submitAnswer)
+   const wrong = await until(async()=>{const state=await recurrenceSnapshot();return state.dialoguePractice.rounds[0].responses.length&&state})
+   const wrongRound = wrong.dialoguePractice.rounds[0]
+   assert.equal(wrongRound.id, firstRound.id)
+   assert.deepEqual(wrongRound.responses.map(receipt=>receipt.verdict), ['incorrect'])
+   assert.equal(wrong.canComplete, false)
+   await shot('991-01-首次答错')
+   assert.equal(wrongRound.closed, false, '#991: one wrong answer must keep the current card open for a formal correction')
+
+   const saved = await prisma.photoStudySession.findUniqueOrThrow({where:{id:recurrenceId}})
+   assert.equal((saved.coachingState as any).dialoguePractice.rounds[0].closed,true,'a persisted failed round remains compatible with earlier versions')
+   await page.reload({waitUntil:'domcontentloaded'})
+   await go(answerInput)
+   assert.deepEqual((await recurrenceSnapshot()).dialoguePractice.rounds[0].responses,wrongRound.responses)
+   await shot('991-02-旧记录刷新后可补交')
+
+   await page.locator('[aria-label="给教练的消息"]').fill(recurrenceCorrection)
+   await click('.input-row button[type="submit"]:not(:disabled)')
+   await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent?.includes('这段订正完整且正确。'))
+   const discussed = await recurrenceSnapshot()
+   assert.deepEqual(discussed.dialoguePractice.rounds[0].responses,wrongRound.responses)
+   assert.equal(discussed.canComplete,false)
+
+   await page.locator(answerInput).fill('-1/2')
+   const correctedResponse = page.waitForResponse(response => response.url().endsWith('/coaching/action') &&
+    JSON.parse(response.request().postData() || '{}').action === 'dialogue_answer')
+   await click(submitAnswer)
+   const response = await correctedResponse
+   assert.ok(response.ok(),await response.text())
+   const correctionRequest = JSON.parse(response.request().postData())
+   const corrected = await recurrenceSnapshot()
+   assert.deepEqual(corrected.dialoguePractice.rounds.map(round=>[round.id,round.responses.map(receipt=>receipt.verdict)]), [[firstRound.id,['incorrect','correct']]])
+   const receipts = corrected.dialoguePractice.rounds[0].responses
+   assert.deepEqual(receipts[0],wrongRound.responses[0])
+   assert.equal(receipts[1].requestId,correctionRequest.requestId)
+   assert.equal(corrected.canComplete,true)
+   assert.deepEqual(corrected.dialoguePractice.progress,wrong.dialoguePractice.progress)
+   const replayed = await call(recurrenceEndpoint+'/action','POST',correctionRequest)
+   assert.deepEqual(replayed.dialoguePractice.rounds,corrected.dialoguePractice.rounds)
+   await go(completeQuestion)
+   await shot('991-03-同题订正判对')
+   await click(completeQuestion)
+   await page.waitForFunction(()=>location.pathname==='/student/wrong-book')
+   const completed = await recurrenceSnapshot()
+   assert.ok(completed.completion?.completedAt)
+   await page.goto(recurrenceSource,{waitUntil:'domcontentloaded'})
+   await page.waitForFunction(()=>document.querySelector('.start-learning')?.textContent?.trim()==='继续学习')
+   await click('.start-learning:not(:disabled)')
+   await go('.coaching-completed')
+   assert.equal(new URL(page.url()).pathname,recurrencePath)
+   const recurrenceReadback = await recurrenceSnapshot()
+   assert.deepEqual(recurrenceReadback.completion,completed.completion)
+   assert.deepEqual(recurrenceReadback.dialoguePractice.rounds,corrected.dialoguePractice.rounds)
+   assert.equal(await page.$eval('[aria-label="题卡答案"]', (input: HTMLInputElement)=>input.value),'-1/2')
+   assert.equal(await page.$(answerInput),null)
+   await shot('991-04-完成后重进')
+   t.diagnostic('issue #991: same recurrence card accepts a correction after refresh, preserves both receipts once, completes and survives re-entry')
   }
   return { fetcher, run }
 }

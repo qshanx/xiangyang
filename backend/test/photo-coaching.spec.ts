@@ -308,6 +308,41 @@ test('电脑版两道集合变式直接判分，保持换题、完成和原作�
   assert.equal(noSolution.assessment?.verdict, 'correct')
 })
 
+test('电脑版已判错题的补交待核对时仍可继续，完成后原题关闭且不能再提交', async () => {
+  const target: CoachTarget = { kind: 'photo-session', id: 'desktop-correction-no-post-completion' }
+  const f = fixture(target)
+  const load = f.store.load
+  f.store.load = async (...args) => ({ ...await load(...args), desktopPhotoSolve: true })
+  f.ai.dialoguePracticeTurn = async (input: any) => {
+    const base = { target: '计算', hintProvided: false, reply: '请作答。', reason: '核对计算' }
+    if (input.intent === 'submit_answer') {
+      const verdict = input.message === '5' ? 'correct' : input.message === '9' ? 'incorrect' : 'unclear'
+      return { ...base, decision: 'explain', question: null, assessment: { verdict, quote: input.message, feedback: '已核对。' } }
+    }
+    return { ...base, decision: 'ask', assessment: null, question: { responseMode: 'open',
+      prompt: input.intent === 'start_practice' ? '计算 2+3。' : '用分数表示六个苹果中的两个。',
+      answer: input.intent === 'start_practice' ? '5' : '1/3', rubric: '按题意核对' } }
+  }
+  let state = await f.common.coaching(8, target)
+  let command = 0
+  const act = async (action: string, message = '', extra = {}) => state = await f.common.learningAction(8, target, {
+    action, message, version: state.version, requestId: 'completed-correction-' + (++command), ...extra,
+  })
+  await act('navigate', '', { viewPhase: 'practice' })
+  await act('dialogue_answer', '5', { questionId: state.dialoguePractice!.rounds[0].id })
+  await act('dialogue_adjust', '换一道')
+  const questionId = state.dialoguePractice!.rounds[1].id
+  await act('dialogue_answer', '9', { questionId })
+  await act('dialogue_answer', '还需计算', { questionId })
+  assert.equal(state.dialoguePractice!.rounds[1].closed, false)
+  assert.deepEqual(state.dialoguePractice!.rounds[1].responses.map(receipt => receipt.verdict), ['incorrect', 'unclear'])
+  assert.match(state.messages.at(-1)!.content, /补充答案后重新提交/)
+  await act('complete')
+  assert.ok(state.completion?.completedAt)
+  assert.equal(state.dialoguePractice!.rounds[1].closed, true)
+  await assert.rejects(act('dialogue_answer', '1/3', { questionId }), /题目已变化/)
+})
+
 test('电脑版集合变式独立判分，无法判定时提示可换题且不计通过', async t => {
   t.mock.method(Math, 'random', () => 0.9)
   process.env.ENCRYPTION_KEY ||= 'photo-coaching-test-key-32-characters'
