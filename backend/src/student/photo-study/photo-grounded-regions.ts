@@ -4,7 +4,7 @@ import { normalizedRectToPixels } from './photo-regions'
 import type { Rect } from './photo-study.types'
 import { WrongQuestionAnalysisUnavailableError } from '../wrong-question-ai-errors'
 
-type QuestionGroup = { anchor: Rect; number: number | undefined; rect: Rect; lineRects: Rect[]; materialRects: Rect[] }
+type QuestionGroup = { anchor: Rect; number: number | undefined; leadingNumber?: number; rect: Rect; lineRects: Rect[]; materialRects: Rect[] }
 type PrintedAnchor = { number: number; anchor: Rect }
 export type GroundedPhotoQuestion = { rect: Rect; materialRects: Rect[]; numberedBand?: true; preserveBounds?: true }
 
@@ -28,7 +28,9 @@ export async function groundedPhotoRegions(groups: unknown, layout: PhotoImageLa
     const x = Math.min(...rects.map((r: Rect) => r.x)), y = Math.min(...rects.map((r: Rect) => r.y))
     const right = Math.max(...rects.map((r: Rect) => r.x + r.width)), bottom = Math.max(...rects.map((r: Rect) => r.y + r.height))
     const anchor = lines.get(group.anchorLineId)!
-    return { anchor: anchor.rect, number: mobileSolve ? printedQuestionNumber(anchor.text) : undefined,
+    const number = mobileSolve ? printedQuestionNumber(anchor.text) : undefined
+    const leadingNumber = mobileSolve && number === undefined ? leadingQuestionNumber(anchor.text) : undefined
+    return { anchor: anchor.rect, number, leadingNumber,
       rect: { x, y, width: right - x, height: bottom - y }, lineRects: rects, materialRects: group.materialRects }
   })
   for (const item of result) for (const other of result) {
@@ -42,20 +44,61 @@ export async function groundedPhotoRegions(groups: unknown, layout: PhotoImageLa
       const number = printedQuestionNumber(line.text)
       if (number === undefined || result.some(item => item.number === number
         && Math.abs(item.anchor.x - line.rect.x) <= 80 && Math.abs(item.anchor.y - line.rect.y) <= 12)) return []
-      return [{ number, anchor: line.rect }]
+      return [{ id: line.id, number, anchor: line.rect }]
     }).sort((a, b) => a.anchor.y - b.anchor.y) : []
     const bands = mobileSolve ? await groundedMobileBands(result, omitted, width, height, correctionImage) : undefined
     if (bands) return bands
-    // A second pass using only the returned questions cannot see omitted anchors.
-    return result.map(item => ({ rect: normalizedRectToPixels(item.rect, width, height),
+    const ordered = mobileSolve ? [...result].sort((a, b) => a.anchor.y - b.anchor.y) : []
+    const foreignAnchors = omitted.filter(item => !used.has(item.id)).map(item => item.anchor)
+    // Weak, unassigned markers can veto local recovery without defining a band.
+    if (mobileSolve) for (const line of lines.values()) {
+      if (used.has(line.id) || printedQuestionNumber(line.text) !== undefined) continue
+      if (leadingQuestionNumber(line.text) !== undefined || printedQuestionNumber(line.text, true) !== undefined) foreignAnchors.push(line.rect)
+    }
+    const preserveBounds = omitted.length > 0 || result.length === 1 && foreignAnchors.length > 0
+    return result.map(item => (mobileSolve ? recoverMobileQuestionBand(item, ordered, foreignAnchors, width, height) : undefined) ?? ({
+      rect: normalizedRectToPixels(item.rect, width, height),
       materialRects: item.materialRects.map((r: Rect) => normalizedRectToPixels(r, width, height)),
-      ...(omitted.length ? { preserveBounds: true as const } : {}) }))
+      ...(preserveBounds ? { preserveBounds: true as const } : {}) }))
   } catch { throw invalid() }
 }
 
-function printedQuestionNumber(text: string): number | undefined {
-  const match = /^(?:\((\d{1,3})\)|(?:第\s*)?(\d{1,3})\s*[.、:)])\s*\S/u.exec(text.normalize('NFKC').trim())
-  return match ? Number(match[1] ?? match[2]) : undefined
+function printedQuestionNumber(text: string, allowBare = false): number | undefined {
+  const match = /^(?:\((\d{1,3})\)|(?:第\s*)?(\d{1,3})\s*[.、:)])(?:\s*(\S)|$)/u.exec(text.normalize('NFKC').trim())
+  return match && (allowBare || match[3]) ? Number(match[1] ?? match[2]) : undefined
+}
+
+function leadingQuestionNumber(text: string): number | undefined {
+  const match = /^(\d{1,3})\s+\S/u.exec(text.normalize('NFKC').trim())
+  return match ? Number(match[1]) : undefined
+}
+
+/** A local numbered sequence can bound a left-only OCR crop even when the full page cannot be split into bands. */
+function recoverMobileQuestionBand(item: QuestionGroup, ordered: QuestionGroup[], foreignAnchors: Rect[], width: number, height: number): GroundedPhotoQuestion | undefined {
+  const number = item.number ?? item.leadingNumber
+  if (number === undefined || item.rect.x + item.rect.width > 500 || item.materialRects.length) return undefined
+
+  const column = ordered.filter(other => Math.abs(other.anchor.x - item.anchor.x) <= 80)
+  const index = column.indexOf(item)
+  const previous = column[index - 1], next = column[index + 1]
+  if (!previous || !next || (previous.number ?? previous.leadingNumber) !== number - 1 || next.number !== number + 1
+    || Math.abs(previous.anchor.x - next.anchor.x) > 80) return undefined
+
+  const stem = normalizedRectToPixels(item.rect, width, height)
+  const prior = normalizedRectToPixels(previous.rect, width, height)
+  const priorBottom = prior.y + prior.height
+  const bottom = normalizedRectToPixels(next.anchor, width, height).y
+  if (stem.y < priorBottom || stem.y + stem.height > bottom) return undefined
+  const y = Math.max(stem.y - Math.round(height * 0.02), Math.floor((priorBottom + stem.y) / 2))
+  const x = Math.max(0, stem.x - Math.round(width * 0.016))
+  const overlaps = (rect: Rect) => {
+    const bounds = normalizedRectToPixels(rect, width, height)
+    return bounds.x + bounds.width > x && bounds.y < bottom && bounds.y + bounds.height > y
+  }
+  if (foreignAnchors.some(overlaps)) return { rect: stem, materialRects: [], preserveBounds: true }
+  if (ordered.some(other => other !== item && (overlaps(other.rect) || other.materialRects.some(overlaps)))) return undefined
+
+  return { rect: { x, y, width: width - x, height: bottom - y }, materialRects: [], numberedBand: true }
 }
 
 /** Use the gap before the next printed stem only when every numbered anchor supports one column. */

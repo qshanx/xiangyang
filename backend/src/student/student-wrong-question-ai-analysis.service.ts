@@ -335,7 +335,7 @@ export class StudentWrongQuestionAiAnalysisService {
     return new Map(attempts.flatMap(attempt => attempt.status === 'fulfilled' ? [...attempt.value] : []))
   }
 
-  async locatePhotoStudyQuestionSource(image: { mimeType: string; data: Buffer }, signal?: AbortSignal, mobileSolve = false): Promise<Array<GroundedPhotoQuestion & { source?: PhotoStudySourceRecognition }>> {
+  async locatePhotoStudyQuestionSource(image: { mimeType: string; data: Buffer }, signal?: AbortSignal, mobileSolve = false, modelDeadlineAt?: number): Promise<Array<GroundedPhotoQuestion & { source?: PhotoStudySourceRecognition }>> {
     const detected = await this.ocr?.recognizeImageLayout(image, signal)
     // A tiny isolated number at the centered bottom margin is page furniture,
     // not student work. Numeric answers near their question remain available.
@@ -354,6 +354,36 @@ export class StudentWrongQuestionAiAnalysisService {
     if (!layout?.lines.length) return located
     const dimensions = await sharp(image.data).metadata()
     const width = dimensions.width!, height = dimensions.height!
+    const [single] = located
+    const verificationMs = 10_000, referenceReserveMs = 10_000
+    if (mobileSolve && located.length === 1 && !single.source && !single.numberedBand && !single.preserveBounds && !single.materialRects.length
+      && width >= height * 3 && layout.lines.every(({ rect }) => rect.x + rect.width <= 500)
+      && (modelDeadlineAt === undefined || modelDeadlineAt - Date.now() >= verificationMs + referenceReserveMs)) {
+      // In a wide strip, OCR can miss formulas or options to the right of its only group.
+      // Keep the grounded crop unless the original verifies as one complete question.
+      signal?.throwIfAborted()
+      const deadline = AbortSignal.timeout(verificationMs)
+      const verificationSignal = signal ? AbortSignal.any([signal, deadline]) : deadline
+      let stopWaiting!: () => void
+      const cancelled = new Promise<never>((_, reject) => {
+        stopWaiting = () => reject(verificationSignal.reason)
+        verificationSignal.addEventListener('abort', stopWaiting, { once: true })
+      })
+      try {
+        const verified = await Promise.race([
+          this.locateUploadedQuestionImage(image, verificationSignal, true, true, undefined, true),
+          cancelled,
+        ])
+        verificationSignal.throwIfAborted()
+        const card = verified[0]?.source?.rawCard
+        if (verified.length === 1 && card?.recognitionEvidence?.complete === true && !card.recognitionEvidence.missing.length
+          && (!['choice', 'single_choice', 'multiple_choice'].includes(card.type) || card.options.length >= 2)) return verified
+      } catch (error) {
+        signal?.throwIfAborted()
+        if (!(deadline.aborted && error === deadline.reason) && !isRecoverableRecognitionFormatError(error) && !canTryNextWrongQuestionModel(error)
+          && !(error instanceof WrongQuestionAnalysisUnavailableError && ['empty_content', 'invalid_provider_response', 'invalid_gateway_response'].includes(error.failure))) throw error
+      } finally { verificationSignal.removeEventListener('abort', stopWaiting) }
+    }
     const result: typeof located = []
     const pending = [...located]
     let refinements = 0
@@ -552,6 +582,7 @@ export class StudentWrongQuestionAiAnalysisService {
         const anchors: Rect[] = layout?.lines.length ? parsed.questions.map((group: { anchorLineId: number }) =>
           normalizedRectToPixels(layout.lines.find(line => line.id === group.anchorLineId)!.rect, pageWidth, pageHeight)) : []
         return separated.map((item, index) => {
+          if (item.numberedBand) return item
           const rect = item.rect
           let x = Math.max(0, rect.x - horizontal), y = Math.max(0, rect.y - vertical)
           let right = Math.min(pageWidth, rect.x + rect.width + horizontal), bottom = Math.min(pageHeight, rect.y + rect.height + vertical)

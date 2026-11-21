@@ -58,13 +58,14 @@ export class PhotoRecognitionService {
       const image = { mimeType: page.mimeType, data: Buffer.from(page.data) }
       const sourceFirst = page.batch.contractVersion >= 2 && !!this.references
       const useQuestionImage = mobileSolve && sourceFirst && page.batch.mode === 'solve'
-      const result: Awaited<ReturnType<StudentWrongQuestionAiAnalysisService['locateUploadedQuestionImage']>> = await timePhotoPhase('locate_model', () => sourceFirst ? (useQuestionImage ? this.ai.locatePhotoStudyQuestionSource(image, signal, true) : this.ai.locatePhotoStudyQuestionSource(image, signal)) : this.ai.locateUploadedQuestionImage(image, signal, page.batch.contractVersion >= 2))
+      const result: Awaited<ReturnType<StudentWrongQuestionAiAnalysisService['locateUploadedQuestionImage']>> = await timePhotoPhase('locate_model', () => sourceFirst ? (useQuestionImage ? this.ai.locatePhotoStudyQuestionSource(image, signal, true, budget?.deadlineAt) : this.ai.locatePhotoStudyQuestionSource(image, signal)) : this.ai.locateUploadedQuestionImage(image, signal, page.batch.contractVersion >= 2))
       const detected = result.map(item => ({ ...item, recognizedCard: item.source?.displayCard || item.recognizedCard }))
       const source = result.length === 1 ? result[0].source : undefined
       const questions = validateLocatedQuestions(detected, page)
       if (!questions.length) throw new BadRequestException('未定位到题目，请手动框选')
-      const locatedRegions = useQuestionImage && result.every(item => !item.numberedBand && !item.preserveBounds)
-        ? mobileQuestionBands(questions, page) : questions
+      const locatedRegions = useQuestionImage && result.every(item => !item.preserveBounds) && result.some(item => !item.numberedBand)
+        ? mobileQuestionBands(questions, page, result.map(item => item.numberedBand === true))
+        : questions
       const recognized = detected.length === 1 && detected[0].recognizedCard ? normalizeAnswerStatus(detected[0].recognizedCard) : undefined
       if (recognized?.type === 'multiple_choice' && /^[A-Z]{2,}$/i.test(recognized.correctAnswer?.trim() || '') && recognized.options.every(option => /^[A-Z]$/i.test(option.label))) {
         recognized.correctAnswer = recognized.correctAnswer.trim().toUpperCase().split('').join(',')
