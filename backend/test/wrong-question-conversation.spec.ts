@@ -127,6 +127,44 @@ test('whole-page intake sends only the collected question material to the coach'
   }
  }
 })
+test('wrong-question conversations distinguish the original student answer from the reference answer', async () => {
+ for (const referenceAnswer of ['500 米', '']) {
+  const f = fixture()
+  f.row.coachingState = { version: 0, phase: 'guide', messages: [] }
+  f.row.question.title = '学校到公园 200 米，公园到图书馆 300 米，学校到图书馆共多少米？'
+  f.row.userAnswer = '400 米'
+  f.row.correctAnswer = referenceAnswer
+  const pageId = '5d6bb92f-e468-41df-8987-7e24dce65d1c'
+  const candidate = {
+   status: 'collected',
+   session: null,
+   source: { kind: 'whole_page', pageId, questionKey: 'question-4', questionNo: '4' },
+   regions: [],
+   batch: { pages: [{ id: pageId, width: 8, height: 16, mimeType: 'image/png', data: Buffer.alloc(0) }] },
+  }
+  f.prisma.photoStudyCandidate = { findFirst: async () => candidate }
+  const preparedContexts: string[] = []
+  f.ai.prepareConversationAgent = async (input: any) => {
+   assert.equal(input.photoStudyOrigin, true)
+   preparedContexts.push(input.messages[0].content)
+   return null
+  }
+  const result = await f.command('conversation_send', { stage: 'guide', message: '请讲解本题，说明我当时的答案与参考答案。', agentUiVersion: 1 })
+  assert.equal(result.conversation.messages.at(-1).status, 'complete')
+  assert.equal(preparedContexts.length, 1)
+  assert.equal(f.calls.length, 1)
+  const prompt = preparedContexts[0]
+  assert.equal(f.calls[0].messages[0].content, prompt)
+  const context = JSON.parse(prompt.slice(prompt.indexOf('{')))
+  assert.equal(context.title, f.row.question.title)
+  assert.equal(context.studentOriginalAnswer, '400 米')
+  assert.equal(context.referenceAnswer, referenceAnswer || null)
+  assert.match(prompt, /不得用学生原作答填补参考答案/)
+  assert.match(prompt, /不用于当前变式判分/)
+  assert.equal(f.row.userAnswer, '400 米')
+  assert.equal(f.row.correctAnswer, referenceAnswer)
+ }
+})
 test('the original page remains available to direct photo-study sessions outside collection', async () => {
  const pageId = '5d6bb92f-e468-41df-8987-7e24dce65d1c'
  const target = { kind: 'photo-session' as const, id: '266c403d-0eae-4aa2-a741-14fb84bf0999' }

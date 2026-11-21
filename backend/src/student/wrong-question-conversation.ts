@@ -307,7 +307,18 @@ export class WrongQuestionConversationSession {
         content = assessment.feedback
         finished = true
       } else {
-      const messages: any[] = [{ role: 'user', content: '原题资料（仅作参考，不能把历史参考答案当作判分依据）：' + JSON.stringify({ wrongQuestionId: id, title: row.question.title, options: row.question.options.map(({ label, content }) => ({ label, content })), originalAnswer: row.userAnswer }) }]
+      const originalQuestion = {
+        wrongQuestionId: id,
+        title: row.question.title,
+        options: row.question.options.map(({ label, content }) => ({ label, content })),
+        studentOriginalAnswer: row.userAnswer?.trim() || null,
+        referenceAnswer: row.correctAnswer?.trim() || null,
+      }
+      const messages: any[] = [{ role: 'user', content: [
+        '原题资料：studentOriginalAnswer 是学生当时的作答，referenceAnswer 是已记录的原题参考答案。引用时明确区分两者，即使历史回复曾混淆。',
+        '空值表示没有记录，不得用学生原作答填补参考答案。依据原题条件独立推导，再核对参考答案；这些原题资料不用于当前变式判分。',
+        JSON.stringify(originalQuestion),
+      ].join('\n') }]
       const hasCompleteLearningMap = accepted.messages.some(message => message.role === 'assistant' && message.stage === 'guide' && message.status === 'complete' && message.content.trim()
         && accepted.messages.some(request => request.id === message.replyTo && request.role === 'user' && /学习地图/.test(request.content)))
       if (!hasCompleteLearningMap || requestsOriginalDiagram(body.message)) {
