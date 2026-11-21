@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto'
 import type { PrismaClient } from '@prisma/client'
 import type { StudentWrongQuestionAiAnalysisService } from './student-wrong-question-ai-analysis.service'
 import { saveUploadedCoaching } from '../learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
-import { photoCandidateImage } from './photo-study/photo-candidate-source'
+import { photoCandidateCoachingImage } from './photo-study/photo-candidate-source'
 import { taskFromMessage, readCoachAnswer, validateCoachAnswer, type CoachTask } from './wrong-question-card-protocol'
 import type { DialogueAssessment } from './wrong-question-dialogue-practice'
 
@@ -62,7 +62,7 @@ export class WrongQuestionConversationSession {
       include: { batch: { include: { pages: true } }, wrongQuestion: { select: { sourceContextRef: true } } },
     })
     if (!candidate || !isCollectedPhotoOrigin(candidate, candidate.wrongQuestion?.sourceContextRef)) throw new NotFoundException('原题图片不存在')
-    return photoCandidateImage(candidate, candidate.batch.pages)
+    return photoCandidateCoachingImage(candidate, candidate.batch.pages)
   }
 
   private initial(row: any): WrongQuestionConversation {

@@ -495,10 +495,10 @@
       <div v-show="activeCoachSurface === 'dialogue'" class="input-area" :class="{ 'voice-recording': voiceInputState === 'recording' }" @paste="handlePaste" @dragover.prevent @drop.prevent="handleDrop">
         <CoachConversationHelp
           :starter="false"
-          :followup="Boolean(messages.length && messages[messages.length - 1]?.role === 'assistant' && messages[messages.length - 1]?.content && !coachQuestionForMessage(messages[messages.length - 1]) && !hasLearningRoundContext)"
+          :followup="Boolean(messages.length && messages[messages.length - 1]?.role === 'assistant' && messages[messages.length - 1]?.content && !messages[messages.length - 1]?.contentType?.startsWith('process_') && !coachQuestionForMessage(messages[messages.length - 1]) && !hasLearningRoundContext)"
           :busy="isLoading || isUploading"
           :uploading="isUploading"
-          :replying="Boolean(isLoading && messages[messages.length - 1]?.role === 'assistant' && messages[messages.length - 1]?.content)"
+          :replying="isLoading && replyContentStarted"
           :disabled="sessionHistoryState !== 'ready' || isCreatingSession || kbSwitchPending"
           :has-draft="Boolean(userInput.trim())"
           @choose="fillConversationPrompt"
@@ -1503,6 +1503,7 @@ function handleHistoryKeydown(event: KeyboardEvent) {
   else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }
 }
 const isLoading = ref(false)
+const replyContentStarted = ref(false)
 const messagesRef = ref<HTMLElement | null>(null)
 const chatInput = ref<HTMLTextAreaElement | null>(null)
 const voiceDraftRevision = ref(0)
@@ -2523,6 +2524,7 @@ async function sendMessage(edited?: { content: string; attachments: any[]; agent
   const retryMessage = edited?.retryMessage || retainedAgentReply
   if (!retryMessage) sendingMessages.push({ role: 'user', content, attachments })
   scrollToBottom(true)
+  replyContentStarted.value = false
   isLoading.value = true
 
   const assistantMessage = retryMessage || reactive<Record<string, unknown>>({
@@ -2592,6 +2594,7 @@ async function sendMessage(edited?: { content: string; attachments: any[]; agent
         receivedText = true
         fullContent = text
         assistantMessage.content = text
+        if (text.trim()) replyContentStarted.value = true
         markFirstContent(text)
         scrollToBottom(false)
       },
@@ -2600,6 +2603,7 @@ async function sendMessage(edited?: { content: string; attachments: any[]; agent
         applyCoachAgentUpdates(sendingMessages, updates)
         if (!edited?.retryMessage || agentUi.presentations.length) assistantMessage.agentUi = agentUi
         if (!edited?.retryMessage || receivedText) assistantMessage.content = fullContent
+        if (agentUi.presentations.length) replyContentStarted.value = true
         markFirstContent('互动内容')
         scrollToBottom(false)
       },

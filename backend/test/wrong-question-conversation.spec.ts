@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { StudentUploadedWrongQuestionService } from '../src/student/student-uploaded-wrong-question.service'
+import { PrismaQuestionCoachingStore } from '../src/student/question-coaching/prisma-question-coaching.store'
 import sharp = require('sharp')
 function fixture() {
  const row:any={id:7,userId:8,coachingState:{version:0,phase:'practice',messages:[],dialoguePending:{requestId:'old-pending'}},question:{title:'原题',type:'short_answer',options:[],knowledgePoints:[]},userAnswer:'',correctAnswer:''}
@@ -50,6 +51,95 @@ test('collected photo conversations use only their crop and official routes in e
  await f.service.collectConversations()
  assert.deepEqual(flags,[true,true,true,true,true,true])
  assert.equal(f.row.coachingState.conversation.collection.status,'complete')
+})
+test('whole-page intake sends only the collected question material to the coach', async () => {
+ const pageId = '5d6bb92f-e468-41df-8987-7e24dce65d1c', supplementId = 'bfe518bd-16f9-48cf-a07c-4bd8cb9082c1', id = '266c403d-0eae-4aa2-a741-14fb84bf0999'
+ const data = await sharp({ create: { width: 26, height: 32, channels: 3, background: 'white' } }).png().toBuffer()
+ const region = (page: string, y: number, width: number, height: number) => ({ pageId: page, rect: { x: 0, y, width, height } })
+ const source = { kind: 'whole_page', pageId, questionKey: 'question-4', questionNo: '4' }
+ const frame = region(pageId, 24, 18, 4)
+ const narrowed = region(pageId, 22, 23, 8)
+ const diagram = { ...region(supplementId, 8, 15, 5), role: 'material' }
+ const pageScope = { ...region(pageId, 0, 26, 32), role: 'stem' }
+ const cases = [
+  { title: 'no trusted frame', regions: [], expected: undefined },
+  { title: 'full-page capture scope', regions: [pageScope], expected: undefined },
+  { title: 'confirmed question frame', regions: [pageScope], frames: [frame], expected: [18, 4] },
+  { title: 'single candidate in a confirmed manual scope', regions: [narrowed], scope: narrowed.rect, visible: [id], expected: [23, 8] },
+  { title: 'multiple candidates sharing a manual scope', regions: [narrowed], scope: narrowed.rect, visible: [id, supplementId], expected: undefined },
+  { title: 'persisted frame and explicit cross-page diagram', regions: [pageScope, diagram, diagram], saved: [frame], expected: [18, 9] },
+  { title: 'explicit diagram without a trusted stem', regions: [pageScope, diagram], expected: [15, 5] },
+  { title: 'bounded combined material', regions: [pageScope, ...Array.from({ length: 19 }, (_, index) => ({ ...region(supplementId, index, 15, 1), role: 'material' }))], saved: [frame, region(pageId, 5, 20, 5)], expected: [18, 23] },
+ ]
+ for (const scenario of cases) {
+  for (const entry of ['conversation', 'learning-map', 'streamed-learning-map']) {
+   const f = fixture()
+   f.row.coachingState = { version: 0, phase: 'guide', messages: [] }
+   f.row.question.title = '解方程 x + 3 = 8'
+   const candidate = { id, status: 'collected', session: null, regions: scenario.regions, source: { ...source, displayRegions: scenario.saved }, batch: { pages: [
+    { id: pageId, width: 26, height: 32, mimeType: 'image/png', data, agentState: { status: 'ready', requestId: 'recognized-page', deadlineAt: new Date().toISOString(), region: scenario.scope, visibleCandidateIds: scenario.visible || [id], questionFrames: scenario.frames ? [{ candidateId: id, regions: scenario.frames }] : undefined } },
+    { id: supplementId, width: 26, height: 32, mimeType: 'image/png', data },
+   ] } }
+   f.row.photoStudyCandidate = { source: candidate.source, regions: candidate.regions }
+   f.prisma.photoStudyCandidate = { findFirst: async ({ where }: any) => where.wrongQuestionId === 7 && where.batch.userId === 8 ? candidate : null }
+   let modelCalls = 0
+   let receivedImage: Array<number | undefined> | undefined
+   async function captureImage(image?: Buffer) {
+    modelCalls++
+    if (image) { const { width, height } = await sharp(image).metadata(); receivedImage = [width, height] }
+   }
+   if (entry === 'conversation') {
+    f.ai.prepareConversationAgent = async (input: any) => {
+     assert.equal(input.photoStudyOrigin, true)
+     assert.match(input.messages[0].content, /解方程 x \+ 3 = 8/)
+     const attachment = input.messages.flatMap((message: any) => Array.isArray(message.content) ? message.content : []).find((part: any) => part.type === 'image_url')
+     await captureImage(attachment && Buffer.from(attachment.image_url.url.split(',')[1], 'base64'))
+     return null
+    }
+    f.ai.discussLearningStream = async function* (_input: any, _signal: unknown, official: boolean) {
+     assert.equal(official, true)
+     yield '第4题的解法保留在这道题的会话中。'
+    }
+    const result: any = await f.command('conversation_send', { stage: 'guide', message: '请生成学习地图。', requestId: 'whole-page-map', agentUiVersion: 1 })
+    assert.equal(result.conversation.messages.at(-1).status, 'complete')
+    assert.equal((await f.service.coaching(8, 7) as any).conversation.messages.at(-1).content, '第4题的解法保留在这道题的会话中。')
+   } else if (entry === 'learning-map') {
+    f.ai.learningMap = async (reference: any, official: boolean, image?: { data: Buffer }) => {
+     assert.equal(official, true); assert.equal(reference.title, f.row.question.title)
+     await captureImage(image?.data); return '只讲这一题。'
+    }
+    await f.service.prepareLearningMap(8, 7)
+    assert.equal(f.row.coachingState.learningMap.content, '只讲这一题。')
+   } else {
+    f.ai.learningMapStream = async function* (reference: any, official: boolean, _signal: unknown, _observation: unknown, image?: { data: Buffer }) {
+     assert.equal(official, true); assert.equal(reference.title, f.row.question.title)
+     await captureImage(image?.data); yield { type: 'completed', content: '只讲这一题。' }
+    }
+    for await (const event of f.service.prepareLearningMapStream(8, 7)) assert.equal(event.type, 'completed')
+    assert.equal(f.row.coachingState.learningMap.content, '只讲这一题。')
+   }
+   assert.equal(modelCalls, 1)
+   assert.deepEqual(receivedImage, scenario.expected, `${entry}: ${scenario.title}`)
+   if (scenario.title === 'no trusted frame') {
+    const original = await f.service.sourceImage(8, 7)
+    assert.ok(original.data.equals(data), 'the public image is still the original private page')
+   }
+  }
+ }
+})
+test('the original page remains available to direct photo-study sessions outside collection', async () => {
+ const pageId = '5d6bb92f-e468-41df-8987-7e24dce65d1c'
+ const target = { kind: 'photo-session' as const, id: '266c403d-0eae-4aa2-a741-14fb84bf0999' }
+ const data = await sharp({ create: { width: 26, height: 32, channels: 3, background: 'white' } }).png().toBuffer()
+ for (const mode of ['teacher', 'collect', 'solve']) {
+  const candidate = { id: target.id, source: { kind: 'whole_page', pageId, questionKey: 'question-4', questionNo: '4' }, regions: [], batch: { mode, pages: [{ id: pageId, mimeType: 'image/png', width: 26, height: 32, data }] } }
+  const prisma = { photoStudySession: { findFirst: async ({ where }: any) => where.id === target.id && where.userId === 8 && where.candidate.batch.userId === 8 ? { candidate } : null } }
+  const store = new PrismaQuestionCoachingStore(prisma as any, {} as any)
+  const original = await store.readSourceImage(8, target)
+  const teaching = await store.readSourceImage(8, target, 'coaching-model')
+  assert.ok(original.data.equals(data))
+  assert.deepEqual(teaching?.data, mode === 'collect' ? undefined : data, mode)
+ }
 })
 test('photo collector forwards official-only policy to its existing validated model boundary',async()=>{
  const {StudentWrongQuestionAiAnalysisService}=await import('../src/student/student-wrong-question-ai-analysis.service')

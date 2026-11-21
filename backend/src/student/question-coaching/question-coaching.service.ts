@@ -94,7 +94,7 @@ export class QuestionCoachingService {
     const conversation = await row.readConversation()
     const completedMap = [...(conversation?.messages || [])].reverse().find(message => message.role === 'assistant' && message.stage === 'guide' && message.status === 'complete' && message.content.trim()
       && conversation?.messages.some(request => request.id === message.replyTo && request.role === 'user' && /学习地图/.test(request.content)))
-    const sourceImage = !completedMap && row.photoStudyOrigin && row.hasSourceImage ? await this.store.readSourceImage(userId, row.target) : undefined
+    const sourceImage = !completedMap && row.photoStudyOrigin && row.hasSourceImage ? await this.store.readSourceImage(userId, id, 'coaching-model') : undefined
     const content = completedMap?.content || await this.coach.learningMap(reference, row.photoStudyOrigin || row.target.kind === 'photo-session', sourceImage)
     const next = nextLearningMap(row, state, content)
     if (completedMap) {
@@ -122,7 +122,7 @@ export class QuestionCoachingService {
     const answerPreview = learningDisplayText(String(row.correctAnswer || '').trim())
     if (answerPreview) yield { type: 'answer_preview', content: answerPreview }
     const reference = this.learningReference(row)
-    const sourceImage = row.photoStudyOrigin && row.hasSourceImage ? await this.store.readSourceImage(userId, row.target) : undefined
+    const sourceImage = row.photoStudyOrigin && row.hasSourceImage ? await this.store.readSourceImage(userId, id, 'coaching-model') : undefined
     for await (const event of this.coach.learningMapStream(reference, row.photoStudyOrigin || row.target.kind === 'photo-session', signal, observation?.context, sourceImage)) {
       signal?.throwIfAborted()
       if (event.type === 'first_content') {
