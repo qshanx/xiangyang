@@ -28,7 +28,17 @@ for (const protection of ['editable', 'learned', 'collected']) test(`exclude wro
    if (path.endsWith('/image') || path.endsWith('/source-image')) return request.respond({ status: 200, contentType: 'image/png', body: Buffer.from(png, 'base64') })
    return reply(null)
   })
-  await page.goto(`${base}/student/photo-study?batch=unlink-batch`); await page.waitForSelector('.correction-toggle'); await page.click('.correction-toggle'); await page.click('.advanced-toggle'); await page.waitForSelector('[data-testid=exclude-photo-region]')
+  await page.goto(`${base}/student/photo-study?batch=unlink-batch`)
+  // In single-column review the original image can move the controls below it.
+  await page.waitForFunction(() => {
+   const image = document.querySelector('.original-panel .region-stage img')
+   return image?.complete && image.naturalWidth > 0
+  })
+  await page.locator('.correction-toggle[aria-expanded="false"]').click()
+  await page.waitForSelector('.correction-toggle[aria-expanded="true"]')
+  await page.locator('.advanced-toggle[aria-expanded="false"]').click()
+  await page.waitForSelector('.advanced-toggle[aria-expanded="true"]')
+  await page.waitForSelector('[data-testid=exclude-photo-region]')
   const disabled = await page.$$eval('[data-testid=exclude-photo-region]', buttons => buttons.map(button => button.disabled))
   if (protection !== 'editable') { assert.deepEqual(disabled, [true, true]); assert.equal(calls.length, 0); return }
   assert.deepEqual(disabled, [true, false], 'the only stem cannot be excluded')
