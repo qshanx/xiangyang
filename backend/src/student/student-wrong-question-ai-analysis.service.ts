@@ -1,6 +1,6 @@
 import { solvePhotoPracticeSet } from './photo-study/photo-practice-set'
 import { solvePhotoPracticeInterval } from './photo-study/photo-practice-interval'
-import { solvePhotoPracticeCondition } from './photo-study/photo-practice-condition'
+import { solveMobilePhotoPracticeCondition, solvePhotoPracticeCondition } from './photo-study/photo-practice-condition'
 import { photoTimingMilestone } from './photo-study/photo-timing'
 import { TEACHING_PRESENTATION_RULES } from '../rag/teaching-presentation.prompt'
 import { CoachAgentRunner, type CoachAgentRun } from '../learning-core/coach-agent/coach-agent-runner'
@@ -132,7 +132,15 @@ export function photoStudySolverInput(card: UploadedWrongQuestionCard) {
 function photoStudyModelIdentity(model: any): PhotoStudyReferenceModel {
   return { id: model.id, provider: model.provider, modelCode: model.modelCode, apiEndpoint: model.apiEndpoint || null, updatedAt: model.updatedAt ? new Date(model.updatedAt).toISOString() : null }
 }
-function photoStudyDisplayCard(card: UploadedWrongQuestionCard): UploadedWrongQuestionCard {
+function completeMobilePhotoCondition(card: UploadedWrongQuestionCard) {
+  const evidence = card.recognitionEvidence
+  if (card.type !== 'single_choice' || evidence?.complete !== true || evidence.missing.length
+    || card.diagram || card.diagramDescription?.trim() || !validPhotoChoiceOptions(card.options)) return
+  return solveMobilePhotoPracticeCondition(card.title, card.options)
+}
+function photoStudyDisplayCard(card: UploadedWrongQuestionCard, mobileSolve: boolean): UploadedWrongQuestionCard {
+  const condition = mobileSolve ? completeMobilePhotoCondition(card) : undefined
+  if (condition) return { ...card, title: condition.title }
   const title = /[$`]|\\[()[\]]/.test(card.title) || (card.title.match(/\\begin\{/g)?.length ?? 0) !== 1 ? card.title
     : card.title.replace(/\\begin\{cases\}(?:(?!\\(?:begin|end)\{)[\s\S])*?\\end\{cases\}/g, formula => `$${formula}$`)
   return { ...card, title }
@@ -237,17 +245,17 @@ export class StudentWrongQuestionAiAnalysisService {
     const independent = model.provider === 'deepseek' && model.modelCode === 'deepseek-flash'
     return this.measureAttempt('photo_question_recognize', randomUUID(), 1, model, async () => {
       const route = photoOfficialRoute(model)
-      if (readVerifiedPhotoAgentCapability(model, route.modelAlias, route.routeRevision)) return this.recognizePhotoSourceWithAgent(image, model, signal)
+      if (readVerifiedPhotoAgentCapability(model, route.modelAlias, route.routeRevision)) return this.recognizePhotoSourceWithAgent(image, model, signal, mobileSolve)
       const instruction = independent ? PHOTO_STUDY_SOURCE_RECOGNITION : PHOTO_STUDY_RECOGNITION
       const content = await this.photoRequests.complete({ model, messages: this.recognitionMessages(instruction, image), maxTokens: UPLOADED_COACH_RECOGNITION_MAX_TOKENS, temperature: 0.2, purpose: 'recognition', signal })
       const parsed = parseJson(content) as any
       const card = this.photoRecognitionCard(parsed)
       if (typeof parsed?.title !== 'string' || !parsed.title.trim()) card.recognitionEvidence = { ...card.recognitionEvidence!, complete: false, missing: ['题干未提供'] }
-      return this.photoStudySource(card, model, independent || mobileSolve)
+      return this.photoStudySource(card, model, independent || mobileSolve, mobileSolve)
     }, true)
   }
 
-  private async recognizePhotoSourceWithAgent(image: { mimeType: string; data: Buffer }, model: any, signal?: AbortSignal): Promise<PhotoStudySourceRecognition> {
+  private async recognizePhotoSourceWithAgent(image: { mimeType: string; data: Buffer }, model: any, signal: AbortSignal | undefined, mobileSolve: boolean): Promise<PhotoStudySourceRecognition> {
     const deadline = AbortSignal.timeout(45_000), activeSignal = signal ? AbortSignal.any([signal, deadline]) : deadline
     activeSignal.throwIfAborted()
     const prepared = await this.preparePhotoPageAgent(activeSignal), route = photoOfficialRoute(model)
@@ -275,7 +283,7 @@ export class StudentWrongQuestionAiAnalysisService {
     }
     await prepared.assertActive(activeSignal)
     if (!recognized) throw new WrongQuestionAnalysisUnavailableError('模型没有返回完整题目，原图已保留，请重试识别')
-    return { ...this.photoStudySource(recognized, model, true), agentBinding: { modelId: model.id, capability: structuredClone(readVerifiedPhotoAgentCapability(model, route.modelAlias, route.routeRevision)!) } }
+    return { ...this.photoStudySource(recognized, model, true, mobileSolve), agentBinding: { modelId: model.id, capability: structuredClone(readVerifiedPhotoAgentCapability(model, route.modelAlias, route.routeRevision)!) } }
   }
 
   /** Called by the candidate owner inside its final transaction; no credentials leave this module. */
@@ -289,10 +297,10 @@ export class StudentWrongQuestionAiAnalysisService {
     if (!current || !isDeepStrictEqual(current, binding.capability)) throw new ConflictException('拍题模型配置或能力已改变，原图已保留，请重试识别')
   }
 
-  private photoStudySource(card: UploadedWrongQuestionCard, model: any, requiresReference: boolean): PhotoStudySourceRecognition {
+  private photoStudySource(card: UploadedWrongQuestionCard, model: any, requiresReference: boolean, mobileSolve: boolean): PhotoStudySourceRecognition {
     requiresReference ||= !card.correctAnswer.trim() || !card.analysis.trim()
     const rawCard = requiresReference ? { ...card, correctAnswer: '', analysis: '', stepHints: [] } : card
-    return { rawCard, displayCard: requiresReference ? photoStudyDisplayCard(rawCard) : rawCard, model: photoStudyModelIdentity(model), requiresReference }
+    return { rawCard, displayCard: requiresReference ? photoStudyDisplayCard(rawCard, mobileSolve) : rawCard, model: photoStudyModelIdentity(model), requiresReference }
   }
 
   async reviewPhotoStudySource(rawCard: UploadedWrongQuestionCard, identity: PhotoStudyReferenceModel, signal?: AbortSignal, image?: { mimeType: string; data: Buffer }): Promise<{ correctAnswer: string; analysis: string }> {
@@ -300,7 +308,11 @@ export class StudentWrongQuestionAiAnalysisService {
     if (!model || model.isActive !== 1 || Object.entries(photoStudyModelIdentity(model)).some(([key, value]) => identity[key as keyof PhotoStudyReferenceModel] !== value)) throw new WrongQuestionAnalysisUnavailableError('参考模型配置已变化，请重新识别')
     this.assertPhotoStudyOfficialDestination(model)
     signal?.throwIfAborted()
-    return this.reviewPhotoStudyQuestionWithModel(rawCard, model, image ? PHOTO_STUDY_IMAGE_REFERENCE_PROMPT : PHOTO_STUDY_INDEPENDENT_REFERENCE_PROMPT, signal, true, image)
+    const reference = await this.reviewPhotoStudyQuestionWithModel(rawCard, model, image ? PHOTO_STUDY_IMAGE_REFERENCE_PROMPT : PHOTO_STUDY_INDEPENDENT_REFERENCE_PROMPT, signal, true, image)
+    if (!image) return reference
+    signal?.throwIfAborted()
+    const condition = completeMobilePhotoCondition(rawCard)
+    return condition ? { correctAnswer: condition.label.trim().toUpperCase(), analysis: condition.explanation } : reference
   }
 
   /** Independent desktop grading: send only the recognized question and options. */
@@ -552,7 +564,7 @@ export class StudentWrongQuestionAiAnalysisService {
         if (typeof parsed.question.title !== 'string' || !parsed.question.title.trim()) {
           recognizedCard.recognitionEvidence = { ...recognizedCard.recognitionEvidence!, complete: false, missing: ['题干未提供'] }
         }
-        return [{ rect: { x: 0, y: 0, width: pageWidth, height: pageHeight }, materialRects: [], ...(deferReference ? { source: this.photoStudySource(recognizedCard, model, independentReference || mobileSolve) } : { recognizedCard: independentReference ? await this.completePhotoStudyIntake(recognizedCard, model, signal) : recognizedCard }) }]
+        return [{ rect: { x: 0, y: 0, width: pageWidth, height: pageHeight }, materialRects: [], ...(deferReference ? { source: this.photoStudySource(recognizedCard, model, independentReference || mobileSolve, mobileSolve) } : { recognizedCard: independentReference ? await this.completePhotoStudyIntake(recognizedCard, model, signal) : recognizedCard }) }]
       }
       if (recognizeSingle && ((parsed?.kind !== undefined && parsed.kind !== 'regions') || parsed.question !== undefined)) throw new WrongQuestionAnalysisUnavailableError('AI 未返回有效的题目区域，请手动框选')
       if (!layout?.lines.length && (!parsed || parsed.coordinateSpace !== 'normalized_1000' || parsed.pageWidth !== pageWidth || parsed.pageHeight !== pageHeight
@@ -560,7 +572,7 @@ export class StudentWrongQuestionAiAnalysisService {
         throw new WrongQuestionAnalysisUnavailableError('AI 未返回有效的题目区域，请手动框选')
       }
       try {
-        const questions: GroundedPhotoQuestion[] = layout?.lines.length ? await groundedPhotoRegions(parsed?.questions, layout, pageWidth, pageHeight, mobileSolve, correction && image.data) : parsed.questions.map((item: { rect: Rect; materialRects: Rect[] }) => ({
+        const questions: GroundedPhotoQuestion[] = layout?.lines.length ? await groundedPhotoRegions(parsed?.questions, layout, pageWidth, pageHeight, mobileSolve, mobileSolve ? image.data : undefined) : parsed.questions.map((item: { rect: Rect; materialRects: Rect[] }) => ({
           rect: normalizedRectToPixels(item.rect, pageWidth, pageHeight),
           materialRects: item.materialRects.map(rect => normalizedRectToPixels(rect, pageWidth, pageHeight)),
         }))

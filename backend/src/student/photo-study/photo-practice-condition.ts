@@ -32,3 +32,18 @@ export function solvePhotoPracticeCondition(stem: string, options?: Array<{ labe
     conclusion + '，所以 $p$ 是 $q$ 的' + relation + '条件。'
   return { label: options[relationOptions.indexOf(relation)].label, explanation }
 }
+
+/** Accept the visual transcription of the same radical-domain condition. */
+export function solveMobilePhotoPracticeCondition(stem: string, options: Array<{ label: string; content: string }>) {
+  if (!stem.includes('定义域为')) return
+  const latex = stem.replace(/1\s*\/\s*√\(([^()]+)\)/g, (_, radicand: string) => `\\frac{1}{\\sqrt{${radicand.replace(/x²/g, 'x^2')}}}`)
+  const canonical = latex
+    .replace(/\\\(([\s\S]*?)\\\)|\\\[([\s\S]*?)\\\]|\$\$([^$]+)\$\$/g, (_, inline, display, dollars) => `$${inline ?? display ?? dollars}$`)
+    .replace(/\\(?:mathbf|mathrm)\s*(?:\{\s*R\s*\}|R\b)/g, '\\mathbb{R}')
+    .replace(/(定义域为\s*\$?\s*)[Rℝ](?=\s*\$?\s*”)/g, '$1\\mathbb{R}')
+  const solved = solvePhotoPracticeCondition(canonical, options)
+  if (!solved) return
+  const title = latex.replace(/(\$\$[^$]*\$\$|\$[^$]*\$|\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\])|(?:y\s*=\s*)?\\(?:dfrac|tfrac|frac)\s*\{\s*1\s*\}\s*\{\s*\\sqrt\s*\{(?:[^{}]|\{\s*2\s*\})+\}\s*\}|\\(?:mathbb|mathbf|mathrm)\s*(?:\{\s*R\s*\}|R\b)/g,
+    (part, delimited) => delimited ? part : `$${part}$`)
+  return { ...solved, title }
+}
