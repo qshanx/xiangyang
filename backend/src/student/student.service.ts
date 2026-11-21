@@ -2,6 +2,7 @@ import { studentModelAvailability, studentModelPreference } from '../ai/student-
 import { StudentReportTool, reportAttachment } from './student-report-tool'
 import { ConversationContext, buildConversationPrompt, type CoachImageRecognition } from '../rag/conversation-context'
 import { AI_COACH_INTERACTIVE_QUESTION_PROMPT, AI_COACH_AGENT_INTERACTIVE_QUESTION_PROMPT } from '../rag/ai-learning-coach.prompt'
+import { TEACHING_PRESENTATION_RULES } from '../rag/teaching-presentation.prompt'
 import { CHAT_COMPLETION_PORT, type ChatCompletionPort, type ChatCompletionMessage, type ChatCompletionRequest } from '../learning-core/ports/chat-completion.port'
 import { CoachAgentRunner } from '../learning-core/coach-agent/coach-agent-runner'
 import { COACH_UI_TOOL, COACH_SEARCH_TOOL } from '../learning-core/coach-agent/coach-agent-tools'
@@ -2733,7 +2734,12 @@ async *streamMessage(
       throw new StudentMessageStreamError('COACH_RESUME_UNAVAILABLE', '旧回复缺少可核验的教材来源或原上下文，已保存内容保留，请重新发起交流。')
     }
     initial.sourceCitations ??= candidateSources
-    initial.materialContext ??= { system, knowledgeBaseIds: kbIds, selectedKbIds: session.selectedKbIds, ...(articleScoped ? { articleScoped: true } : {}) }
+    initial.materialContext ??= {
+      system: `${TEACHING_PRESENTATION_RULES}\n\n${system}`,
+      knowledgeBaseIds: kbIds,
+      selectedKbIds: session.selectedKbIds,
+      ...(articleScoped ? { articleScoped: true } : {}),
+    }
     const sameArticleOnly = initial.materialContext.articleScoped === true
     if (process.resumeContent !== undefined) {
       const original = initial.materialContext
