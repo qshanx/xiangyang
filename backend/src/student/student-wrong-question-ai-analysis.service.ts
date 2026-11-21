@@ -335,7 +335,7 @@ export class StudentWrongQuestionAiAnalysisService {
     return new Map(attempts.flatMap(attempt => attempt.status === 'fulfilled' ? [...attempt.value] : []))
   }
 
-  async locatePhotoStudyQuestionSource(image: { mimeType: string; data: Buffer }, signal?: AbortSignal, mobileSolve = false): Promise<Array<{ rect: Rect; materialRects: Rect[]; source?: PhotoStudySourceRecognition }>> {
+  async locatePhotoStudyQuestionSource(image: { mimeType: string; data: Buffer }, signal?: AbortSignal, mobileSolve = false): Promise<Array<GroundedPhotoQuestion & { source?: PhotoStudySourceRecognition }>> {
     const detected = await this.ocr?.recognizeImageLayout(image, signal)
     // A tiny isolated number at the centered bottom margin is page furniture,
     // not student work. Numeric answers near their question remain available.
@@ -362,7 +362,7 @@ export class StudentWrongQuestionAiAnalysisService {
       signal?.throwIfAborted()
       const rect = item.rect
       if (item.numberedBand) {
-        result.push({ rect, materialRects: item.materialRects })
+        result.push({ rect, materialRects: item.materialRects, numberedBand: true })
         continue
       }
       const dense = layout.lines.filter(line => {
@@ -380,7 +380,10 @@ export class StudentWrongQuestionAiAnalysisService {
         const refined = await this.locateUploadedQuestionImage(crop, signal, true, true, localLayout || undefined, mobileSolve)
         if (refined.length < 2) { result.push(item); continue }
         const original = (local: Rect): Rect => ({ ...local, x: local.x + rect.x, y: local.y + rect.y })
-        pending.unshift(...refined.map(child => ({ rect: original(child.rect), materialRects: child.materialRects.map(original) })))
+        pending.unshift(...refined.map(child => ({
+          rect: original(child.rect), materialRects: child.materialRects.map(original),
+          ...(item.preserveBounds || child.preserveBounds ? { preserveBounds: true as const } : {}),
+        })))
       } catch (error) {
         signal?.throwIfAborted()
         if (!(error instanceof WrongQuestionAnalysisUnavailableError) || error.failure !== 'invalid_response') throw error

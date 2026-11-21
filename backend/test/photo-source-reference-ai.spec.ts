@@ -5,6 +5,8 @@ import sharp = require('sharp')
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
 import { cropRegions, mobileQuestionBands, validateLocatedQuestions } from '../src/student/photo-study/photo-regions'
+import { PhotoRecognitionService } from '../src/student/photo-study/photo-recognition.service'
+import type { Region } from '../src/student/photo-study/photo-study.types'
 
 const flash = { id: 2, isActive: 1, allowStudentSelect: 1, provider: 'deepseek', modelCode: 'deepseek-flash', connectionStatus: 1, apiEndpoint: 'https://api.deepseek.com/v1/chat/completions', updatedAt: new Date('2026-10-07T00:00:00.000Z'), encryptedApiKey: 'synthetic-never-dispatched' }
 const source = () => ({ title: '解方程组：\\begin{cases}x+y=3\\\\x-y=1\\end{cases}', type: 'short_answer', options: [], subject: '数学', difficulty: 1, userAnswer: '旧作答', correctAnswer: '旧答案', analysis: '旧解析', stepHints: ['旧提示'], diagramDescription: '图中AB平行CD', recognitionEvidence: { complete: true, missing: [], answerStatus: 'readable', source: 'image' } })
@@ -325,6 +327,77 @@ test('mobile OCR location salvages bounded material errors and crops each indepe
   await assert.rejects(service.locatePhotoStudyQuestionSource(image, undefined, true), /文字位置|题目区域/, 'grossly invalid material is not treated as a minor overrun')
 })
 
+test('mobile OCR keeps the formula and right choices when the model omits a later printed question', async () => {
+  const width = 1000, height = 1000
+  const lines = [
+    { id: 1, text: '3. 求式子的值。', rect: { x: 150, y: 170, width: 290, height: 28 } },
+    { id: 2, text: '学生演算', rect: { x: 12, y: 240, width: 205, height: 30 } },
+    { id: 3, text: '4. 判断条件。', rect: { x: 155, y: 359, width: 218, height: 30 } },
+    { id: 4, text: 'A. 充分条件', rect: { x: 157, y: 412, width: 155, height: 34 } },
+    { id: 5, text: 'y=1/√(x²+a)', rect: { x: 460, y: 364, width: 244, height: 24 } },
+    { id: 6, text: 'B. 必要条件', rect: { x: 500, y: 417, width: 228, height: 26 } },
+    { id: 7, text: '5. 求参数范围。', rect: { x: 140, y: 553, width: 203, height: 34 } },
+  ].map(line => ({ ...line, confidence: 0.95 }))
+  const questions = [
+    { anchorLineId: 1, lineIds: [1, 2], materialRects: [] },
+    { anchorLineId: 3, lineIds: [3, 4], materialRects: [] },
+    { anchorLineId: 7, lineIds: [7], materialRects: [] },
+  ]
+  const locate = async (omittedRect: (typeof lines)[number]['rect']) => {
+    const { x, y, width: inkWidth, height: inkHeight } = omittedRect
+    const svg = `<svg width="1000" height="1000"><rect width="1000" height="1000" fill="white"/>
+      <rect x="460" y="365" width="244" height="20" fill="red"/>
+      <rect x="500" y="420" width="228" height="20" fill="#00dd00"/>
+      <rect x="141" y="560" width="200" height="20" fill="blue"/>
+      <rect x="${x}" y="${y}" width="${inkWidth}" height="${inkHeight}" fill="magenta"/></svg>`
+    const data = await sharp(Buffer.from(svg)).png().toBuffer()
+    const batch = { id: '00000000-0000-4000-8000-000000000001', userId: 7, revision: 1, contractVersion: 2, mode: 'solve', status: 'draft', candidates: [] }
+    const page = { id: '00000000-0000-4000-8000-000000000002', batchId: batch.id, width, height, mimeType: 'image/png', data, batch }
+    const returnedGroups = x > 800
+      ? [{ ...questions[0], lineIds: [questions[0].anchorLineId] }, ...questions.slice(1)] : questions
+    const { service } = fixture(() => ({ kind: 'regions', questions: returnedGroups }), flash, {
+      recognizeImageLayout: async () => ({ version: 1, coordinateSpace: 'normalized_1000', lines: [
+        ...lines, { id: 8, text: '6. 另一道题。', rect: omittedRect, confidence: 0.95 },
+      ] }),
+    })
+    const candidates: Array<{ id: string; regions: Region[] }> = []
+    const tx = {
+      photoStudyPage: { findFirst: async () => page },
+      photoStudyBatch: { updateMany: async () => ({ count: 1 }) },
+      photoStudyCandidate: { create: async ({ data }: { data: { regions: Region[] } }) => {
+        const candidate = { id: String(candidates.length + 1), regions: data.regions }
+        candidates.push(candidate)
+        return candidate
+      } },
+    }
+    const prisma = { ...tx, $transaction: async (action: (client: typeof tx) => Promise<unknown>) => action(tx) }
+    const recognition = new PhotoRecognitionService(prisma as any, service, { readBatch: async () => ({ candidates }) } as any,
+      { withBudget: async (_userId: number, _batchId: string, _version: number, action: () => Promise<unknown>) => action() } as any)
+    const batchView = await recognition.locate(batch.userId, page.id, batch.revision, true)
+    return Promise.all(batchView.candidates.map(async question => {
+      const crop = await cropRegions(question.regions, [page])
+      return sharp(crop.data).removeAlpha().raw().toBuffer()
+    }))
+  }
+  const contains = (pixels: Buffer, ink: (r: number, g: number, b: number) => boolean) => {
+    for (let i = 0; i < pixels.length; i += 3) if (ink(pixels[i], pixels[i + 1], pixels[i + 2])) return true
+    return false
+  }
+  const red = (r: number, g: number, b: number) => r > 220 && g < 35 && b < 35
+  const green = (r: number, g: number, b: number) => r < 35 && g > 175 && b < 35
+  const blue = (r: number, g: number, b: number) => r < 35 && g < 35 && b > 220
+  const magenta = (r: number, g: number, b: number) => r > 220 && g < 35 && b > 220
+
+  const [, fourth, fifth] = await locate({ x: 146, y: 747, width: 214, height: 26 })
+  assert.ok(contains(fourth, red), 'question 4 formula pixels reach the recognition crop')
+  assert.ok(contains(fourth, green), 'question 4 right-choice pixels reach the recognition crop')
+  assert.ok(!contains(fourth, blue), 'question 5 stays outside question 4')
+  assert.ok(!contains(fifth, magenta), 'the omitted question stays outside question 5')
+
+  const [, beside] = await locate({ x: 808, y: 370, width: 84, height: 28 })
+  assert.ok(!contains(beside, magenta), 'an independent stem in another column stays outside question 4')
+})
+
 test('full-width OCR fallback still rejects material that contains another stem', async () => {
   const data = await sharp({ create: { width: 1000, height: 1000, channels: 3, background: '#fff' } }).png().toBuffer()
   const lines = [
@@ -446,7 +519,7 @@ test('mobile correction separates a narrow clock crop that covers the next stem 
   const mobile = fixture(location, flash, ocr)
   const recovered = await mobile.service.locatePhotoStudyQuestionSource(image, undefined, true)
   assert.equal(mobile.requests.length, 2)
-  assert.deepEqual(recovered, [
+  assert.deepEqual(recovered.map(({ rect, materialRects }) => ({ rect, materialRects })), [
     { rect: { x: 0, y: 334, width, height: 256 }, materialRects: [] },
     { rect: { x: 0, y: 590, width, height: 410 }, materialRects: [] },
   ])
