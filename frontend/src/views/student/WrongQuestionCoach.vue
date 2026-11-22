@@ -2,7 +2,11 @@
   <PhotoSessionCoach v-if="photoSessionId" :key="photoSessionId" :session-id="photoSessionId" :wrong-question-id="id" />
   <main v-else class="coach-page wrong-coach question-learning-page" :style="{ height: viewportHeight + 'px' }" @keydown.esc="closeMobilePanels">
     <div class="coach-topbar" :inert="mobileSourceOpen">
-      <header class="coach-header"><button class="secondary coach-back mobile-back-icon" aria-label="返回错题本" @click="back">← 错题本</button></header>
+      <header class="coach-header">
+        <button class="secondary coach-back" :class="{ 'mobile-back-icon': !returnToToday }" type="button" :aria-label="returnToToday ? '返回今日安排' : '返回错题本'" @click="back">
+          ← {{ returnToToday ? '今日安排' : '错题本' }}
+        </button>
+      </header>
       <button v-if="snapshot" ref="mobileStepButton" class="mobile-step-button quiet" type="button" :aria-expanded="mobileStepsOpen" aria-controls="wrong-coach-steps" @click="mobileStepsOpen=!mobileStepsOpen">{{currentStep.label}} · {{stepIndex+1}}/{{steps.length}}⌄</button>
       <button v-if="snapshot" ref="mobileSourceButton" class="mobile-source-button quiet" type="button" @click="openMobileSource">原题</button>
       <nav v-if="snapshot" id="wrong-coach-steps" class="phase-steps" :class="{'mobile-open':mobileStepsOpen}" aria-label="错题学习目录"><button v-for="(step,index) in steps" :key="step.phase" :class="{active:displayStage===step.phase}" :aria-current="displayStage===step.phase?'step':undefined" :disabled="controlling" @click="chooseMobileStage(step.phase)"><b>{{ index+1 }}</b>{{ step.label }}</button></nav>
@@ -185,6 +189,7 @@ function chooseMobileStage(stage:Phase){mobileStepsOpen.value=false;void navigat
 function sourceKeydown(event:KeyboardEvent){if(!mobileSourceOpen.value||event.key!=='Tab')return;const items=Array.from(sourceElement.value?.querySelectorAll<HTMLElement>('button:not(:disabled),summary,[tabindex="0"]')||[]).filter(el=>el.getClientRects().length);const first=items[0],last=items.at(-1);if(event.shiftKey&&(document.activeElement===first||document.activeElement===sourceElement.value)){event.preventDefault();last?.focus()}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus()}}
 function resizeViewport(){viewportHeight.value=window.visualViewport?.height||window.innerHeight;isMobile.value=window.innerWidth<=768;if(window.innerWidth>768)closeMobilePanels()}
 const route=useRoute(),router=useRouter(),id=Number(route.params.id),base=`/student/wrong-questions/${id}/coaching`
+const returnToToday = computed(() => isMobile.value && route.query.from === 'today')
 const session = createQuestionLearningSession({kind:'wrong-question',id})
 const controlling=ref(false)
 const draftViewer=ref<HTMLDialogElement|null>(null)
@@ -297,8 +302,15 @@ async function completeQuestion(){
  remember();controlling.value=true;error.value=''
  await session.perform(signal=>request.post(base+'/action',{...session.completionCommand(),agentUiVersion:2},{signal}),{async complete(value){apply(value);if(!chat.value.completion)throw new Error('完成状态尚未确认，请同步记录后重试。');session.clearCompletion();if(await router.push(bookReturnPath())||router.currentRoute.value.path!=='/student/wrong-book')return;ElMessage({message:questionLearningCompletionMessage,type:'success',duration:7000,showClose:true,customClass:'coaching-completion-feedback',appendTo:document.querySelector<HTMLElement>('[data-student-garden]')||document.body});showCoachingCompletionFireworks()},failed(e){if([400,409].includes(e?.response?.status))session.clearCompletion();error.value=e?.response?.data?.message||e?.message||'完成状态未保存，请重试。'},settled(){controlling.value=false}})
 }
-async function finish(){remember();abort();if(await control('end'))await router.push(bookReturnPath())}
-async function back(){if(snapshot.value)await finish();else await router.push(bookReturnPath())}
+async function back() {
+  const target = returnToToday.value ? '/student/dashboard#today-learning' : bookReturnPath()
+  if (snapshot.value) {
+    remember()
+    abort()
+    if (!await control('end')) return
+  }
+  await router.push(target)
+}
 async function acceptImage(file?:File){
  if(!file||busy.value||waitingForSavedReply.value||imagePreparing.value)return
  const ticket=session.capture();imagePreparing.value=true
