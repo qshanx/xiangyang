@@ -106,8 +106,9 @@
 .app-main-layout[data-student-garden][data-student-style="garden"] .composer-toolbar .send-btn { background-color: #f3b544; color: #252a27; }
 .app-main-layout[data-student-garden][data-student-style="garden"] .composer-toolbar .send-btn:hover:not(:disabled) { background-color: #e5a931; color: #252a27; }
 .app-main-layout[data-student-garden][data-student-style="garden"] .composer-toolbar .send-btn:disabled { background-color: #e9ede3; color: #626b65; }
-.app-main-layout[data-student-garden][data-student-style="garden"] .conversation-sidebar .sidebar-header .sidebar-new-chat { background-color: #3f7a45; border-color: #3f7a45; }
+.app-main-layout[data-student-garden][data-student-style="garden"] .conversation-sidebar .sidebar-header .sidebar-new-chat { background-color: #3f7a45; border-color: #3f7a45; color: var(--color-text-inverse); }
 .app-main-layout[data-student-garden][data-student-style="garden"] .conversation-sidebar .sidebar-header .sidebar-new-chat:hover:not(:disabled) { background-color: #2e5e35; border-color: #2e5e35; }
+.app-main-layout[data-student-garden][data-student-style="garden"] .conversation-sidebar .sidebar-header .sidebar-new-chat:disabled { background-color: var(--student-disabled-bg); border-color: var(--color-control-border); color: #121611; }
 
 /* 导航保留原选中边框及全部交互，只替换其颜色。 */
 .app-main-layout[data-student-garden][data-student-style="garden"] > .sidebar { background-color: var(--student-sidebar); }
@@ -154,6 +155,7 @@
 [data-student-garden][data-student-style="garden"] .self-directed-page .course-count { border-color: rgba(72, 121, 154, .32); }
 [data-student-garden][data-student-style="garden"] .self-directed-page .course-card { border-color: rgba(37, 42, 39, .12) !important; box-shadow: 0 1px 2px rgba(37, 42, 39, .04) !important; }
 [data-student-garden][data-student-style="garden"] .self-directed-page .course-card:hover { border-color: var(--course-tone) !important; box-shadow: var(--shadow-card-hover) !important; }
+[data-student-garden][data-student-style="garden"] .garden-course-list .card button { color: var(--color-text-on-bright); }
 
 /* 错题本：选中/已订正为绿；待订正与错误仍保留各自语义。 */
 [data-student-garden][data-student-style="garden"] .wrongbook-page .primary { background-color: var(--color-primary); color: var(--color-text-on-bright); }
