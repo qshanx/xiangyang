@@ -26,6 +26,7 @@ export function useEnglishReadAloud(options: {
     text: string
   }
 
+  let activeReadAloudSource: ReadAloudPlayback | undefined
   let activeReadAudio: HTMLAudioElement | undefined
   let activeReadUrl: string | undefined
   let activeReadAudioCleanup: (() => void) | undefined
@@ -62,6 +63,9 @@ export function useEnglishReadAloud(options: {
     const messageId = String(value.message?.id ?? '')
     const contentVersion = readAloudContentVersion(value.message)
     if (!value.enabled || !messageId || !contentVersion) return
+    const sessionId = options.scope()
+    const sourceRef = options.sourceRef(messageId)
+    const visibleContent = value.message.content
 
     const rendered = [...element.querySelectorAll<HTMLElement>('p, li')]
     const claimed = new Set<number>()
@@ -79,7 +83,10 @@ export function useEnglishReadAloud(options: {
       button.title = '朗读这一句'
       button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg><span class="inline-read-aloud-spinner" aria-hidden="true"></span><span class="inline-read-aloud-label" role="status" aria-live="polite"></span>'
       syncReadAloudButton(button, key)
-      button.addEventListener('click', () => void playReadAloud({ key, sessionId: options.scope(), messageId, blockRef: block.id, contentVersion: serverVersions.get(readAloudBlockCacheKey(messageId, contentVersion)) || contentVersion }))
+      button.addEventListener('click', () => void playReadAloud({
+        key, sessionId, messageId, blockRef: block.id, sourceRef, visibleContent, visibleVersion: contentVersion,
+        contentVersion: serverVersions.get(readAloudBlockCacheKey(messageId, contentVersion)) || contentVersion,
+      }))
       paragraph.append(button)
     }
     if (value.failed) {
@@ -207,6 +214,7 @@ export function useEnglishReadAloud(options: {
   }
 
   function releaseReadAloudAudio() {
+    activeReadAloudSource = undefined
     activeReadAudioCleanup?.()
     activeReadAudioCleanup = undefined
     activeReadAudio = undefined
@@ -225,6 +233,7 @@ export function useEnglishReadAloud(options: {
   }
 
   type ReadAloudInput = { key: string; sessionId: string | null; messageId: string; blockRef: string; contentVersion: string }
+  type ReadAloudPlayback = ReadAloudInput & { sourceRef: string; visibleContent: unknown; visibleVersion: string }
   const preparedReadAloud = new Map<string, Blob>()
   const preparingReadAloud = new Map<string, Promise<Blob>>()
   let preparationEpoch = 0
@@ -318,8 +327,16 @@ export function useEnglishReadAloud(options: {
     readAloudBlockLoads.clear()
   }
 
-  async function playReadAloud(input: { key: string; sessionId: string | null; messageId: string; blockRef: string; contentVersion: string }) {
-    if (!input.sessionId) return
+  function isCurrentReadAloudSource(input: ReadAloudPlayback, messages = options.messages()) {
+    return options.scope() === input.sessionId && options.sourceRef(input.messageId) === input.sourceRef
+      && messages.some(message => String(message.id ?? '') === input.messageId
+        && message.role === 'assistant' && !message.streaming && message.content === input.visibleContent
+        && !(typeof message.contentType === 'string' && message.contentType.startsWith('process_'))
+        && readAloudContentVersion(message) === input.visibleVersion)
+  }
+
+  async function playReadAloud(input: ReadAloudPlayback) {
+    if (!input.sessionId || !isCurrentReadAloudSource(input)) return
     if (readAloudState.key === input.key && activeReadAudio) {
       const audio = activeReadAudio
       if (audio.paused) await startReadAloudPlayback(audio, input.key, readAloudRequestId)
@@ -329,6 +346,7 @@ export function useEnglishReadAloud(options: {
     if (isReadAloudCoolingDown(input.key)) return
     if (readAloudState.key === input.key && ['loading', 'cooldown', 'blocked'].includes(readAloudState.status)) return
     stopReadAloud()
+    activeReadAloudSource = input
     const requestId = ++readAloudRequestId
     const controller = new AbortController()
     readAloudController = controller
@@ -346,7 +364,8 @@ export function useEnglishReadAloud(options: {
         : await fetchReadAloudBlob(input, controller.signal))
       window.clearTimeout(timeout)
       if (readAloudController === controller) readAloudController = undefined
-      if (!readAloudMounted || requestId !== readAloudRequestId || options.scope() !== input.sessionId) return
+      if (!readAloudMounted || requestId !== readAloudRequestId) return
+      if (!isCurrentReadAloudSource(input)) { stopReadAloud(); return }
       activeReadUrl = URL.createObjectURL(blob)
       const audio = new Audio(activeReadUrl)
       activeReadAudio = audio
@@ -381,6 +400,7 @@ export function useEnglishReadAloud(options: {
       await startReadAloudPlayback(audio, input.key, requestId)
     } catch (error) {
       if (requestId !== readAloudRequestId || (controller.signal.aborted && !timedOut)) return
+      if (!isCurrentReadAloudSource(input)) { stopReadAloud(); return }
       releaseReadAloudAudio()
       const failure = error instanceof ReadAloudFailure ? error : undefined
       console.warn(JSON.stringify({ event: 'read_aloud_client_failed', code: timedOut ? 'client_timeout' : failure?.code || 'client_failure' }))
@@ -488,9 +508,11 @@ export function useEnglishReadAloud(options: {
     return load
   }
 
-  watch(() => [options.scope(), options.context?.()], () => { stopReadAloud(); resetReadAloudPreparation() })
-  watch(() => options.messages().map(message => [message.id, message.createdAt, message.content, message.role, message.streaming]), () => {
-    for (const message of options.messages()) {
+  watch([() => options.scope(), () => options.context?.()], () => { stopReadAloud(); resetReadAloudPreparation() })
+  watch(() => options.messages().map(message => [message.id, message.createdAt, message.content, message.role, message.streaming, message.contentType]), () => {
+    const messages = options.messages()
+    if (activeReadAloudSource && !isCurrentReadAloudSource(activeReadAloudSource, messages)) stopReadAloud()
+    for (const message of messages) {
       if (message.role === 'assistant' && !message.streaming) void loadReadAloudBlocks(message as Record<string, unknown>)
     }
   }, { deep: true, flush: 'post' })
