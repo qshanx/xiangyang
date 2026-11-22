@@ -211,3 +211,70 @@ test('课程已绑定教材但无知识点时仍可进入，共享会话切换�
   await page.setViewport({width:1440,height:900});assert.equal(await page.$eval('.composer textarea',e=>e.getBoundingClientRect().width>0),true)
  }finally{await browser.close()}
 })
+
+if (process.env.XIANGYANG_VERIFY_MOBILE_TODAY_RETURN === '1') test('手机从今日安排进入错题辅导，返回后重新读取待订正摘要', {
+ skip: !base || !chrome,
+ timeout: 45000,
+}, async () => {
+ const { default: puppeteer } = await import('puppeteer-core')
+ const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+ try {
+  const page = await browser.newPage()
+  await page.setViewport({ width: 390, height: 950 })
+  await page.evaluateOnNewDocument(() => {
+   localStorage.setItem('xy-token', 'synthetic-today-wrong-return')
+   localStorage.setItem('xy-role', 'student')
+  })
+  let reads = 0
+  const coachActions = []
+  const snapshot = {
+   wrongQuestionId: 2,
+   question: { title: '计算 2 + 3', subject: '数学', userAnswer: '7', options: [] },
+   messages: [], learningMap: { content: '先核对加法。' },
+   conversation: { sessionId: 'wrong-question:2', revision: 2, stage: 'guide', drafts: {}, collection: { status: 'idle', through: 0 }, messages: [] },
+  }
+  await page.setRequestInterception(true)
+  page.on('request', req => {
+   const path = new URL(req.url()).pathname
+   if (!path.startsWith('/api/')) return void req.continue()
+   let data = []
+   if (path === '/api/auth/me') data = { activeRole: 'student', availableRoles: ['student'] }
+   if (path === '/api/student/dashboard') data = dashboard
+   if (path === '/api/student/today-learning') data = { planRef: 'learning-plan:1', localDate: '2026-09-20', timezone: 'Asia/Shanghai', version: 1, changeReason: 'initial', mainItem: main, optionalItems: [], coachAction: null }
+   if (path === '/api/student/vocabulary/overview') data = { scopes: [] }
+   if (path === '/api/student/family-agreements') data = { agreements: [] }
+   if (path === '/api/student/wrong-questions/summary') {
+    reads++
+    data = { pendingCount: reads === 1 ? 2 : 1, resolvedCount: 0, nextWrongRef: 'wrong-question:2', nextWrongCoachingStarted: true }
+   }
+   if (path === '/api/student/wrong-questions/2/coaching') data = snapshot
+   if (path === '/api/student/wrong-questions/2/coaching/action') {
+    coachActions.push(JSON.parse(req.postData()).action)
+    data = snapshot
+   }
+   void req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+  })
+  await page.goto(`${base}/student/dashboard#today-learning`, { waitUntil: 'domcontentloaded' })
+  await page.waitForFunction(() => document.querySelector('.wrong-card')?.textContent.includes('2题'))
+  for (const selector of ['.wrong-card .module-cell-action', '.hub-panel a.button-primary']) {
+   const button = await page.waitForSelector(selector, { visible: true })
+   await button.scrollIntoView()
+   await page.waitForFunction(element => {
+    const rect = element.getBoundingClientRect()
+    return element.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2))
+   }, {}, button)
+   await button.click()
+  }
+  await page.waitForFunction(() => document.querySelector('.source-title')?.textContent.includes('计算 2 + 3'))
+  assert.equal(new URL(page.url()).searchParams.get('from'), 'today')
+  assert.equal(await page.$eval('.coach-back', button => button.getAttribute('aria-label')), '返回今日安排')
+  assert.equal(await page.$eval('.today-return a', link => link.getClientRects().length), 0)
+  await page.locator('.coach-back').click()
+  await page.waitForFunction(() => location.pathname === '/student/dashboard' && location.hash === '#today-learning')
+  await page.waitForFunction(() => document.querySelector('.wrong-card')?.textContent.includes('1题'))
+  assert.equal(reads, 2)
+  assert.deepEqual(coachActions, ['conversation_end'])
+ } finally {
+  await browser.close()
+ }
+})

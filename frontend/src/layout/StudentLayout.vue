@@ -160,6 +160,9 @@ function isActive(basePath: string): boolean {
 .today-return { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:10px 16px; margin-bottom:16px; border:1px solid #dce7d5; border-radius:8px; background:#f5f8f0; color:#6b7a66; font-size:13px; flex-shrink:0; }
 .today-return a { color:#426c46; text-decoration:none; white-space:nowrap; min-height:32px; display:inline-flex; align-items:center; }
 .today-return a:focus-visible { outline:3px solid #80a77c; outline-offset:3px; }
+@media (max-width:768px) {
+  .learning-from-today :deep(.content-body:has(.wrong-coach) > .today-return) { display:none; }
+}
 @media(max-width:600px) { .today-return { padding:8px 12px; font-size:12px; }.today-return > span { display:none; } }
 
 
