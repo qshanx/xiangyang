@@ -22,6 +22,7 @@
 - 基础控件沿用 Element Plus；普通页头复用 `PageHeader`，需要页宽容器与正文时用 `StudentPageHeader` 默认 slot；业务共享组件按合同使用。不要推广遗留 `StudentCard`，不要把 Demo 的 `useLearningCoach` 当作生产统一层。
 - 同时审查组件选择和组件内部主题消费。默认 garden 保留黄色行动、绿色选中，smart-blue、教师/管理端、品牌与已批准的录音/手机错题本局部主题分别遵守适用范围；不得机械地把所有绿色替换为 primary。
 - 修改组件时，在关联 Issue 写明最低功能保证、受保护行为、例外及源码/单测、真实浏览器、真实后端三层证据。开发专用 `URL /prototype/ui-components` 示例仅在 `npm run preview:student-ui` 可用，不能当作生产路径验收。
+- 用户可见的改动按 [UI 验收证据](docs/local-ci.md#ui-验收证据) 提交关键对照图和完整 H5，交互改动同时提供关键路径录屏。
 
 ## 电脑端 UI 与手机端范围
 
