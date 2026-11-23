@@ -58,9 +58,9 @@
         <button v-for="question in filteredList" :key="question.id" type="button" class="question-row" :class="{ selected: archiveMode ? archiveIds.includes(question.id) : selectedId === question.id }" :aria-pressed="archiveMode ? archiveIds.includes(question.id) : selectedId === question.id" :disabled="submitting || archiving" @click="archiveMode ? toggleArchiveQuestion(question.id) : selectQuestion(question.id, true)">
           <span v-if="archiveMode" class="archive-check">{{ archiveIds.includes(question.id) ? '☑ 已选' : '☐ 选择此题' }}</span>
           <div class="card-meta"><span>{{ question.subject || '未分类' }} · <time>{{ formatDate(question.createdAt) }}</time></span><span class="card-status" :class="{ resolved: question.isResolved }">{{ question.isResolved ? '已订正' : '待订正' }}</span></div>
-          <div class="card-preview" :class="{ 'with-image': question.hasSourceImage }">
+          <div class="card-preview" :class="{ 'with-image': !isPreview && question.hasSourceImage }">
             <div v-if="question.title.trim() && question.title !== '上传的原题（请查看图片）'" class="card-stem rich-copy" v-html="renderRichMarkdown(mobileViewport || question.hasSourceImage ? question.title : photoCardDisplayTitle(question.title, question.options))" />
-            <WrongQuestionThumbnail v-if="question.hasSourceImage" :wrong-question-id="question.id" />
+            <WrongQuestionThumbnail v-if="!isPreview && question.hasSourceImage" :wrong-question-id="question.id" />
             <template v-else>
               <div v-for="option in question.options" :key="option.label" class="card-option"><span>{{ option.label }}.</span><span class="rich-copy" v-html="renderRichMarkdown(option.content)" /></div>
               <span v-if="!question.title.trim()" class="card-missing">题目内容暂缺</span>
@@ -84,13 +84,13 @@
       <article v-if="selected" class="question-detail" aria-label="错题详情">
         <div class="detail-top"><button type="button" class="quiet back-button mobile-back-icon" aria-label="返回列表" :disabled="submitting" @click="returnToList">← 返回列表</button><span>{{ selected.subject || '未分类' }} / {{ wrongQuestionTypeLabel(selected.questionType) }}</span><span class="status-pill" :class="{ resolved: selected.isResolved }">{{ selected.isResolved ? '已订正' : '待订正' }}</span></div>
         <div class="detail-content">
-          <div ref="detailHeading" class="question-heading" tabindex="-1"><h2>作答这道题</h2><div v-if="selected.hasSourceImage" class="question-heading-actions"><button type="button" class="quiet source-image-button" :aria-expanded="showSourceImage" @click="showSourceImage = !showSourceImage">{{ showSourceImage ? '收起原题' : '查看原题' }}</button></div></div>
+          <div ref="detailHeading" class="question-heading" tabindex="-1"><h2>作答这道题</h2><div v-if="!isPreview && selected.hasSourceImage" class="question-heading-actions"><button type="button" class="quiet source-image-button" :aria-expanded="showSourceImage" @click="showSourceImage = !showSourceImage">{{ showSourceImage ? '收起原题' : '查看原题' }}</button></div></div>
           <section v-if="selected.knowledgePoints.length" class="knowledge-context" :class="`status-${selected.knowledgePointStatus}`" aria-label="关联知识点">
             <div class="knowledge-context-heading"><span>关联知识点</span><strong>{{ selected.knowledgePointStatus === 'matched' ? '已关联' : selected.knowledgePointStatus === 'pending' ? '待确认' : '待补充' }}</strong></div>
             <div v-if="selected.knowledgePoints.length" class="knowledge-chips"><span v-for="point in selected.knowledgePoints" :key="point">{{ point }}</span></div>
             <p>{{ selected.knowledgePointStatus === 'matched' ? '已从题库知识点目录关联，可据此回看同类题。' : '题目识别到了这些知识点，后台核对后会自动归档。' }}</p>
           </section>
-          <WrongQuestionSourceImage v-if="showSourceImage && selected.hasSourceImage" :key="selected.id" :wrong-question-id="selected.id" :has-source-image="selected.hasSourceImage" wrong-book-preview />
+          <WrongQuestionSourceImage v-if="!isPreview && showSourceImage && selected.hasSourceImage" :key="selected.id" :wrong-question-id="selected.id" :has-source-image="selected.hasSourceImage" wrong-book-preview />
           <div class="question-stem rich-copy" v-html="renderRichMarkdown(selected.title || reviewQuestion?.title || '题目内容暂缺')" />
 
           <section v-if="uploadedTraining" class="uploaded-training" aria-label="上传错题变式训练">
@@ -146,15 +146,17 @@
     <template #header>
       <div v-if="mobileViewport" class="notebook-detail-header" @keydown.esc="closeDetailMore">
         <button type="button" class="quiet notebook-detail-back mobile-back-icon" aria-label="关闭错题详情" @click="closeQuestionDetail">← 错题本</button>
-        <strong>题目</strong>
-        <button ref="detailMoreTrigger" type="button" class="quiet notebook-more" data-testid="move-question-menu" aria-label="更多" :aria-expanded="detailMoreOpen" aria-controls="notebook-detail-more" @click="detailMoreOpen = !detailMoreOpen">···</button>
-        <div v-show="detailMoreOpen" id="notebook-detail-more" class="notebook-detail-more">
-          <p data-testid="question-notebook">{{ notebooks.find(b => b.id === viewedQuestion?.notebookId)?.name || '未归档' }}</p>
-          <label>移动到其他本<select v-model="moveTarget" aria-label="移入错题本" :disabled="moving"><option value="">请选择</option><option v-for="book in notebooks" :key="book.id" :value="String(book.id)">{{ book.name }}</option></select></label>
-          <button type="button" class="quiet" data-testid="move-question-submit" :disabled="moving || !moveTarget" @click="moveQuestion">{{ moving ? '移动中…' : '移动' }}</button>
-          <ElButton native-type="button" class="quiet create-question-notebook" :disabled="moving" @click="createForQuestion">新建错题本并归档</ElButton>
-          <p v-if="moveError" role="alert">{{ moveError }}</p>
-        </div>
+        <strong>{{ isPreview ? '示例体验' : '题目' }}</strong>
+        <template v-if="!isPreview">
+          <button ref="detailMoreTrigger" type="button" class="quiet notebook-more" data-testid="move-question-menu" aria-label="更多" :aria-expanded="detailMoreOpen" aria-controls="notebook-detail-more" @click="detailMoreOpen = !detailMoreOpen">···</button>
+          <div v-show="detailMoreOpen" id="notebook-detail-more" class="notebook-detail-more">
+            <p data-testid="question-notebook">{{ notebooks.find(b => b.id === viewedQuestion?.notebookId)?.name || '未归档' }}</p>
+            <label>移动到其他本<select v-model="moveTarget" aria-label="移入错题本" :disabled="moving"><option value="">请选择</option><option v-for="book in notebooks" :key="book.id" :value="String(book.id)">{{ book.name }}</option></select></label>
+            <button type="button" class="quiet" data-testid="move-question-submit" :disabled="moving || !moveTarget" @click="moveQuestion">{{ moving ? '移动中…' : '移动' }}</button>
+            <ElButton native-type="button" class="quiet create-question-notebook" :disabled="moving" @click="createForQuestion">新建错题本并归档</ElButton>
+            <p v-if="moveError" role="alert">{{ moveError }}</p>
+          </div>
+        </template>
       </div>
       <div v-else class="desktop-drawer-header"><strong>题目</strong><button type="button" class="quiet notebook-detail-back" aria-label="关闭错题详情" @click="closeQuestionDetail">×</button></div>
     </template>
@@ -167,7 +169,7 @@
       <div v-if="!mobileViewport || !viewedQuestion.hasSourceImage || viewedQuestion.title !== '上传的原题（请查看图片）'" class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.title)" />
       <div v-for="option in viewedQuestion.options" :key="option.label" class="rich-copy"><strong>{{ option.label }}</strong><div v-html="renderRichMarkdown(option.content)" /></div>
       <p v-if="viewedQuestion.sourceCourseName || viewedQuestion.sourceLessonTitle">{{ viewedQuestion.sourceCourseName }} {{ viewedQuestion.sourceLessonTitle }}</p>
-      <details v-if="viewedQuestion.hasSourceImage" class="detail-fold source-image-fold"><summary>原题图片<WrongQuestionThumbnail class="fold-thumb" :wrong-question-id="viewedQuestion.id" /></summary><WrongQuestionSourceImage :wrong-question-id="viewedQuestion.id" :has-source-image="true" wrong-book-preview /></details>
+      <details v-if="!isPreview && viewedQuestion.hasSourceImage" class="detail-fold source-image-fold"><summary>原题图片<WrongQuestionThumbnail class="fold-thumb" :wrong-question-id="viewedQuestion.id" /></summary><WrongQuestionSourceImage :wrong-question-id="viewedQuestion.id" :has-source-image="true" wrong-book-preview /></details>
       <div v-if="viewedQuestion.hasSourceImage && !isPreview" class="detail-fold split-repair">
         <ElButton native-type="button" :disabled="splittingQuestion" @click="splitViewedQuestion">{{ splittingQuestion ? '正在准备原图…' : '按小题重新整理' }}</ElButton>
         <p>原题和已有学习记录会保留；重新识别后可逐题核对。</p>
@@ -182,7 +184,7 @@
         <p v-if="viewedSavedQuestion && savedError" role="alert">{{ savedError }}</p>
         <button type="button" class="primary notebook-learn" data-testid="learn-question" :disabled="!!savedBusy" @click="viewedSavedQuestion ? learnSavedQuestion(viewedSavedQuestion) : learnViewedQuestion()">跟着学习</button>
       </template>
-      <template v-else-if="mobileViewport"><button v-if="viewedQuestion" type="button" class="primary notebook-learn" data-testid="learn-question" @click="learnViewedQuestion">{{ viewedQuestion.coachingStarted ? '继续学习' : '跟 AI 教练学习' }}</button></template>
+      <template v-else-if="mobileViewport"><button v-if="viewedQuestion" type="button" class="primary notebook-learn" data-testid="learn-question" @click="learnViewedQuestion">{{ isPreview ? '登录后学习' : viewedQuestion.coachingStarted ? '继续学习' : '跟 AI 教练学习' }}</button></template>
     </template>
   </el-drawer>
 </template>
@@ -370,6 +372,7 @@ async function moveQuestion() {
 }
 function closeQuestionDetail() { void router.replace({query:{...route.query,detail:undefined}}) }
 function learnViewedQuestion() {
+  if (isPreview.value) { emit('login-required'); return }
   const target = wrongQuestionCoachRoute(viewedQuestion.value?.id)
   if (target) void router.push({...target, query:{returnTo:route.fullPath}})
 }
@@ -493,12 +496,11 @@ function resetReview() {
 function selectQuestion(id: number | null, openMobile = false) {
   if (submitting.value) return
   if (openMobile && id !== null && (!isPreview.value || window.matchMedia('(max-width: 768px)').matches)) {
-    if (isPreview.value) { emit('login-required'); return }
     void router.push({query:{...route.query,detail:String(id)}}); return
   }
   resetReview()
   selectedId.value = id
-  if (id !== null && !viewedQuestions.has(id)) {
+  if (id !== null && !isPreview.value && !viewedQuestions.has(id)) {
     viewedQuestions.add(id)
     trackProductEvent('wrong_book', 'question_viewed', id)
   }
