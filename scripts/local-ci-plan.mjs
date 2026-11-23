@@ -30,7 +30,7 @@ const ciFiles = new Set([
   'scripts/health-check.sh', 'scripts/health-check.bat', 'scripts/test/local-staging.spec.mjs', 'scripts/test/local-staging-snapshot.spec.mjs',
   'scripts/local-ci-contract.test.mjs', 'scripts/setup-local-ci.sh',
   'scripts/publish-local-ci.sh', 'scripts/require-successful-ci.sh', 'scripts/local-ci-attestation.mjs',
-  'scripts/audit-release-protection.sh', 'scripts/verified-pr.sh',
+  'scripts/audit-release-protection.sh', 'scripts/verified-pr.sh', 'scripts/pr-ui-evidence.mjs',
   'scripts/local-ci-serial.mjs', 'scripts/local-ci-proof.mjs', 'scripts/local-ci-coverage.mjs', 'scripts/local-ci-tree-reuse.mjs',
   'scripts/textbook-deployment-verify.mjs', 'scripts/test/textbook-deployment-verify.spec.mjs',
   'scripts/textbook-deployment-benchmark.mjs',
@@ -453,7 +453,7 @@ const releaseFlowFiles = new Set([
   'deploy/scripts/release-deps-cache.cjs', 'scripts/test/release-deps-cache.spec.mjs',
   'AGENTS.md', 'docs/local-ci.md', 'docs/GitHub-CI-CD发布手册.md', '.githooks/pre-push',
   'scripts/local-ci.sh', 'scripts/local-ci-env.sh', 'scripts/local-ci-serial.mjs',
-  'scripts/local-ci-plan.mjs', 'scripts/local-ci-coverage.mjs', 'scripts/local-ci-modules.mjs', 'scripts/local-ci-proof.mjs', 'scripts/local-ci-tree-reuse.mjs', 'scripts/local-ci-build.mjs', 'scripts/publish-local-ci.sh', 'scripts/local-release.sh', 'scripts/verified-pr.sh',
+  'scripts/local-ci-plan.mjs', 'scripts/local-ci-coverage.mjs', 'scripts/local-ci-modules.mjs', 'scripts/local-ci-proof.mjs', 'scripts/local-ci-tree-reuse.mjs', 'scripts/local-ci-build.mjs', 'scripts/publish-local-ci.sh', 'scripts/local-release.sh', 'scripts/verified-pr.sh', 'scripts/pr-ui-evidence.mjs',
   'scripts/test/local-ci-plan.spec.mjs', 'scripts/test/local-ci-coverage.spec.mjs', 'scripts/test/local-ci-pre-push.spec.mjs',
   'scripts/test/local-ci-verified-pr.spec.mjs', 'scripts/test/local-ci-serial.spec.mjs',
   'scripts/test/local-ci-release-artifact.spec.mjs', 'scripts/test/local-ci-build.spec.mjs', 'scripts/test/local-ci-modules.spec.mjs', 'scripts/test/local-ci-tree-reuse.spec.mjs'
