@@ -507,3 +507,81 @@ test('guest home offers trial and redirects after login', { skip: !process.env.T
     }
   } finally { await browser.close() }
 })
+
+// The #795 mobile regression is opt-in so the daily desktop CI scope stays intact.
+if (process.env.XIANGYANG_VERIFY_MOBILE_WRONGBOOK_PREVIEW === '1') test('mobile guest can read a filtered wrong-book sample before choosing to log in', {
+  skip: !process.env.TEST_BASE_URL || !process.env.CHROME_EXECUTABLE_PATH,
+  timeout: 60000,
+}, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
+  try {
+    const page = await browser.newPage()
+    await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true })
+    const privateRequests = []
+    await page.setRequestInterception(true)
+    page.on('request', request => {
+      const path = new URL(request.url()).pathname
+      if (!path.startsWith('/api/')) return void request.continue()
+      if (path.startsWith('/api/student/') || path.startsWith('/api/product-analytics/')) privateRequests.push(path)
+      void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: { messages: [], remaining: 3 } }) })
+    })
+
+    const clickNamedButton = async (selector, label) => {
+      const button = await page.waitForFunction((selector, label) => [...document.querySelectorAll(selector)].find(el =>
+        !el.disabled && el.getClientRects().length && (el.querySelector('strong')?.textContent ?? el.textContent).trim() === label), {}, selector, label)
+      try {
+        await button.asElement().click()
+      } finally {
+        await button.dispose()
+      }
+    }
+    await page.goto(process.env.TEST_BASE_URL)
+    await clickNamedButton('.mobile-bottom-navigation button', '错题本')
+    await page.waitForSelector('.wrongbook-preview-note > span', { visible: true })
+    assert.match(await page.$eval('.wrongbook-preview-note > span', el => el.textContent), /示例体验/)
+    await clickNamedButton('.mobile-subject-book', '科学')
+    await page.waitForSelector('.home-wrongbook .question-row', { visible: true })
+    assert.equal(await page.$$eval('.home-wrongbook .question-row', rows => rows.length), 1)
+
+    const drawer = '.notebook-detail-drawer'
+    const sample = `${drawer} .notebook-question-detail`
+    const learn = `${drawer} [data-testid="learn-question"]`
+    const openSample = async () => {
+      await page.locator('.home-wrongbook .question-row').click()
+      await page.waitForSelector(sample, { visible: true })
+      await page.waitForFunction(selector => document.querySelector(selector)?.getBoundingClientRect().left <= 1, {}, drawer)
+    }
+    await openSample()
+    assert.equal(new URL(page.url()).pathname, '/')
+    assert.equal(await page.$eval(`${drawer} .notebook-detail-header strong`, el => el.textContent), '示例体验')
+    assert.match(await page.$eval(sample, el => el.textContent), /立春/)
+    await page.locator(`${sample} .notebook-analysis summary`).click()
+    await page.waitForSelector(`${sample} .notebook-analysis[open] .rich-copy`, { visible: true })
+    assert.match(await page.$eval(`${sample} .notebook-analysis .rich-copy`, el => el.textContent), /开始/)
+    assert.equal(await page.$(`${drawer} [data-testid="move-question-menu"], ${sample} .source-image-fold, ${sample} .knowledge-fold`), null)
+
+    await page.locator(`${drawer} .notebook-detail-back`).click()
+    await page.waitForSelector(drawer, { hidden: true })
+    assert.deepEqual(Object.fromEntries(new URL(page.url()).searchParams), { tab: 'wrong', book: 'list', subject: '科学', status: 'pending' })
+    assert.equal(await page.$$eval('.home-wrongbook .question-row', rows => rows.length), 1)
+
+    await openSample()
+    await page.waitForSelector(learn, { visible: true })
+    assert.equal(await page.$eval(learn, el => el.textContent), '登录后学习')
+    await page.locator(learn).click()
+    await page.waitForSelector('.auth-layout .back-link', { visible: true })
+    const login = new URL(page.url())
+    assert.equal(login.pathname, '/login')
+    assert.deepEqual(Object.fromEntries(login.searchParams), { homeCoach: 'wrong', role: 'student' })
+    await page.locator('.auth-layout .back-link').click()
+    await page.waitForSelector('.mobile-capture-button', { visible: true })
+    const home = new URL(page.url())
+    assert.equal(home.pathname + home.search, '/?tab=wrong')
+
+    await page.locator('.mobile-capture-button').click()
+    await page.waitForSelector('.auth-layout .back-link', { visible: true })
+    assert.equal(new URL(page.url()).pathname, '/login')
+    assert.deepEqual(privateRequests, [])
+  } catch (error) { await captureCoreFailure(browser, 'mobile-guest-wrongbook-sample').catch(() => {}); throw error } finally { await browser.close() }
+})

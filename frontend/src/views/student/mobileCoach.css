@@ -37,7 +37,6 @@
   .upload-btn .mobile-camera-icon { display:block; width:24px; height:24px; color:#326f5c; }
   .mobile-public-entry .home-wrongbook, .mobile-home-content { background:#f7faf8; }
   .mobile-public-entry .wrongbook-preview-note { font-size:12px; margin:0 0 12px; }
-  .mobile-public-entry .wrongbook-preview-note > span { display:none; }
   .mobile-public-entry .wrongbook-preview-note button { min-height:44px; color:#326f5c; }
   .mobile-public-header button, .mobile-guest-profile button { background:#e1f2e9; color:#326f5c; }
 }
