@@ -15,7 +15,7 @@ import { PhotoReferenceService } from '../src/student/photo-study/photo-referenc
 import { PhotoCollectionService } from '../src/student/photo-study/photo-collection.service'
 import { PhotoPageAgentService } from '../src/student/photo-study/photo-page-agent.service'
 import { PrismaQuestionCoachingStore } from '../src/student/question-coaching/prisma-question-coaching.store'
-import { PHOTO_AGENT_VIEW_SCHEMA, type PhotoReviewCommand } from '../src/student/photo-study/photo-agent-contract'
+import { decodePhotoEditQuestionCommand, PHOTO_AGENT_VIEW_SCHEMA, PHOTO_EDIT_QUESTION_COMMAND_SCHEMA, type PhotoEditQuestionCommand, type PhotoReviewCommand } from '../src/student/photo-study/photo-agent-contract'
 import type { BatchView } from '../src/student/photo-study/photo-study.types'
 
 const url = process.env.PHOTO_STUDY_TEST_DATABASE_URL
@@ -1342,6 +1342,146 @@ test('editing a recorded answer updates the saved card without inventing a wrong
     assert.equal(batch.candidates[0].card?.userAnswer, 'A')
     assert.equal(batch.candidates[0].review?.current.verdict, 'correct')
     assert.equal((await f.photos.listFavorites(f.user.id))[0].card.userAnswer, 'A')
+    assert.equal(await f.prisma.wrongQuestion.count({ where: { userId: f.user.id } }), 0)
+  } finally { await f.close() }
+})
+
+function questionEdit(batch: BatchView, change: Pick<PhotoEditQuestionCommand, 'title' | 'options'>, requestId = randomUUID()): PhotoEditQuestionCommand {
+  return { expectedRevision: batch.candidates[0].revision, expectedBatchRevision: batch.revision, requestId, ...change }
+}
+
+test('question edits accept a stem, options, or both without accepting other candidate fields', () => {
+  const schema = new Ajv({ strict: false }).compile(PHOTO_EDIT_QUESTION_COMMAND_SCHEMA)
+  const base = { expectedRevision: 1, expectedBatchRevision: 2, requestId: 'edit-question' }
+  const options = [{ label: 'A', content: '2' }, { label: 'B', content: '3' }]
+  for (const body of [{ ...base, title: '修正后的题干' }, { ...base, options }, { ...base, title: '新题干', options }]) {
+    assert.equal(schema(body), true, JSON.stringify(schema.errors))
+    assert.deepEqual(decodePhotoEditQuestionCommand(body), body)
+  }
+  for (const body of [base, { ...base, title: ' \n ' }, { ...base, title: '字'.repeat(16_001) }, { ...base, title: '新题干', options: options.slice(0, 1) }, { ...base, title: '新题干', answer: 'A' }]) {
+    assert.equal(schema(body), false)
+    assert.equal(decodePhotoEditQuestionCommand(body), null)
+  }
+})
+
+test('desktop collect preserves edited stem and choices while recognition runs and keeps the original answer and model evidence', { skip: !url, timeout: 20000 }, async () => {
+  const f = await fixture()
+  const gate = deferred()
+  try {
+    const original = question('q1', 'wrong', 'B')
+    const choices = [{ label: 'A', content: '2' }, { label: 'B', content: '3' }]
+    f.setResponse({ questions: [{ ...original, card: { ...original.card, type: 'single_choice', options: choices } }] })
+    const initial = await f.stage(f.user.id, true)
+    const pageId = initial.pages[0].id
+    f.setHoldAfterQuestion(gate.promise)
+    const recognition = f.agent.transcribeIncremental(f.user.id, pageId, { expectedBatchRevision: initial.revision, requestId: randomUUID() }, () => {})
+    await eventually(async () => (await f.photos.readBatch(f.user.id, initial.id)).candidates.length === 1)
+    const draft = await f.photos.readBatch(f.user.id, initial.id)
+    const candidate = draft.candidates[0]
+    assert.equal(draft.pages[0].agent?.status, 'running')
+    const editedOptions = [{ label: 'A', content: '等于 2' }, { label: 'C', content: '4' }]
+    const title = '请选择 1 + 1 的结果'
+    const id = randomUUID()
+    const command = questionEdit(draft, { title, options: editedOptions }, id)
+    const update = () => f.photos.editRecordedQuestion(f.user.id, candidate.id, command)
+    const edited = await update()
+    assert.equal(edited.revision, draft.revision + 1)
+    assert.equal(edited.candidates[0].revision, candidate.revision + 1)
+    assert.deepEqual(await update(), edited)
+    await assert.rejects(f.photos.editRecordedQuestion(f.other.id, candidate.id, command), /题目不存在/)
+    await assert.rejects(f.photos.editRecordedQuestion(f.user.id, candidate.id, { ...command, title: '不同的内容' }), /请求编号已用于其他内容/)
+    await assert.rejects(f.photos.editRecordedQuestion(f.user.id, candidate.id, questionEdit(draft, { options: choices })), /内容已更新/)
+    gate.resolve()
+    const final = await recognition
+    assert.equal(final.pages[0].agent?.status, 'ready')
+    const persisted = final.candidates.find(item => item.id === candidate.id)!
+    assert.deepEqual(persisted.card?.options, editedOptions)
+    assert.equal(persisted.card?.title, title)
+    assert.equal(persisted.card?.userAnswer, 'B')
+    assert.equal(persisted.recognitionEvidence?.source, 'user')
+    assert.deepEqual(persisted.source, candidate.source)
+    assert.deepEqual(persisted.review?.model, candidate.review?.model)
+    assert.deepEqual(persisted.review?.current, { verdict: 'pending', correctAnswer: '', analysis: '' })
+    assert.equal(persisted.review?.decision, 'pending')
+    await f.photos.recordCandidate(f.user.id, candidate.id, persisted.revision, final.revision, randomUUID())
+    const recorded = await f.photos.readBatch(f.user.id, initial.id)
+    await assert.rejects(f.photos.editRecordedQuestion(f.user.id, candidate.id, questionEdit(recorded, { title: '不能修改已录入题' })), /未录入/)
+    const favorites = await f.photos.listFavorites(f.user.id)
+    assert.equal(favorites.length, 1)
+    assert.equal(favorites[0].card.title, title)
+    assert.equal(await f.prisma.wrongQuestion.count({ where: { userId: f.user.id } }), 0)
+  } finally {
+    gate.resolve()
+    await f.close()
+  }
+})
+
+test('option edits invalidate a prior review decision and leave solved-mode candidates untouched', { skip: !url, timeout: 20000 }, async () => {
+  const f = await fixture()
+  try {
+    const original = question('q1', 'wrong', 'B')
+    const options = [{ label: 'A', content: '2' }, { label: 'B', content: '3' }]
+    f.setResponse({ questions: [{ ...original, card: { ...original.card, type: 'single_choice', options } }] })
+    const recognize = (batch: BatchView) => f.agent.transcribeIncremental(f.user.id, batch.pages[0].id, { expectedBatchRevision: batch.revision, requestId: randomUUID() }, () => {})
+    const recognized = await recognize(await f.stage(f.user.id, true))
+    const candidate = recognized.candidates[0]
+    const reviewed = await f.photos.reviewWholePageCandidate(f.user.id, candidate.id, {
+      ...f.reviewCommand(recognized, 0, 'correct'),
+      assessment: { verdict: 'correct', correctAnswer: 'A', analysis: '以前核对的答案。' },
+    })
+    assert.equal(reviewed.candidates[0].review?.decision, 'correct')
+    const newOptions = [...options, { label: 'C', content: '4' }]
+    const equivalent = await f.photos.editRecordedQuestion(f.user.id, candidate.id, questionEdit(reviewed, { title: ` ${candidate.card!.title}\n`, options: options.map(option => ({ ...option, content: ` ${option.content} ` })) }))
+    assert.equal(equivalent.revision, reviewed.revision)
+    assert.equal(equivalent.candidates[0].revision, reviewed.candidates[0].revision)
+    assert.deepEqual(equivalent.candidates[0].review, reviewed.candidates[0].review)
+    const after = await f.photos.editRecordedQuestion(f.user.id, candidate.id, questionEdit(reviewed, { options: newOptions }))
+    assert.equal(after.candidates[0].review?.decision, 'pending')
+    assert.equal(after.candidates[0].review?.current.verdict, 'pending')
+    const excluded = await f.photos.reviewWholePageCandidate(f.user.id, candidate.id, f.reviewCommand(after, 0, 'excluded'))
+    await assert.rejects(f.photos.editRecordedQuestion(f.user.id, candidate.id, questionEdit(excluded, { title: '不能修改已排除题' })), /未录入/)
+    const solve = await recognize(await f.stage(f.user.id, true, 'teacher'))
+    assert.equal(solve.mode, 'teacher')
+    const solveCandidate = solve.candidates[0]
+    await assert.rejects(f.photos.editRecordedQuestion(f.user.id, solveCandidate.id, questionEdit(solve, { title: '不能修改解题入口的题目' })), /未录入/)
+    assert.equal((await f.photos.readBatch(f.user.id, solve.id)).revision, solve.revision)
+  } finally { await f.close() }
+})
+
+test('stem-only edit preserves the source and can be recorded with incomplete existing choices', { skip: !url, timeout: 20000 }, async () => {
+  const f = await fixture()
+  try {
+    const original = question('q1', 'wrong', 'B')
+    const options = [{ label: 'A', content: '2' }, { label: 'B', content: '3' }]
+    f.setResponse({ questions: [{ ...original, card: { ...original.card, type: 'single_choice', options } }] })
+    const staged = await f.stage(f.user.id, true)
+    const recognized = await f.agent.transcribeIncremental(f.user.id, staged.pages[0].id, { expectedBatchRevision: staged.revision, requestId: randomUUID() }, () => {})
+    const candidate = recognized.candidates[0]
+    const databaseRow = await f.prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: candidate.id } })
+    const partialOptions = options.slice(0, 1)
+    const evidence = { complete: false, missing: ['选项识别不全'], answerStatus: 'readable', source: 'image' }
+    await f.prisma.photoStudyCandidate.update({ where: { id: candidate.id }, data: { card: { ...(databaseRow.card as object), options: partialOptions }, recognitionEvidence: evidence } })
+    const before = await f.photos.readBatch(f.user.id, recognized.id)
+    assert.equal(before.candidates[0].card?.options.length, 1)
+    const title = '1 + 1 等于几？'
+    const edit = questionEdit(before, { title: ` ${title} ` })
+    const edited = await f.photos.editRecordedQuestion(f.user.id, candidate.id, edit)
+    assert.equal(edited.revision, before.revision + 1)
+    const refreshed = await f.photos.readBatch(f.user.id, recognized.id)
+    const item = refreshed.candidates[0]
+    assert.equal(item.card?.title, title)
+    assert.deepEqual(item.card?.options, partialOptions)
+    assert.equal(item.card?.userAnswer, original.card.userAnswer)
+    assert.deepEqual(item.source, candidate.source)
+    assert.deepEqual(item.review?.model, candidate.review?.model)
+    assert.deepEqual(item.review?.current, { verdict: 'pending', correctAnswer: '', analysis: '' })
+    assert.deepEqual(item.recognitionEvidence, { ...evidence, source: 'user' })
+    assert.deepEqual((await f.prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: candidate.id } })).rawCard, databaseRow.rawCard)
+    await f.photos.recordCandidate(f.user.id, candidate.id, item.revision, refreshed.revision, randomUUID())
+    const [favorite] = await f.photos.listFavorites(f.user.id)
+    assert.equal(favorite.card.title, title)
+    assert.deepEqual(favorite.card.options, partialOptions)
+    assert.equal(favorite.card.userAnswer, original.card.userAnswer)
     assert.equal(await f.prisma.wrongQuestion.count({ where: { userId: f.user.id } }), 0)
   } finally { await f.close() }
 })

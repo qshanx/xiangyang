@@ -29,6 +29,7 @@ export type PhotoReviewCommand = {
   card: PhotoReviewCard; assessment: PhotoAssessment; decision: PhotoReviewDecision
 }
 export type PhotoSaveCommand = { expectedRevision: number; expectedBatchRevision: number; requestId: string }
+export type PhotoEditQuestionCommand = PhotoSaveCommand & { title?: string; options?: PhotoReviewCard['options'] }
 export type PhotoCompleteSelectionCommand = { expectedRevision: number; requestId: string; discardRemaining?: boolean }
 export type PhotoSavedResult = { candidateId: string; savedQuestionId: string }
 export type PhotoSavedQuestion = {
@@ -42,7 +43,8 @@ const revision = { type: 'integer', minimum: 1 }
 const requestId = { type: 'string', pattern: '^[a-zA-Z0-9-]{1,80}$' }
 const photoQuestionTypes = ['short_answer', 'fill_blank', 'single_choice', 'multiple_choice', 'true_false']
 export const PHOTO_ASSESSMENT_SCHEMA = exact({ analysis: text(8000), correctAnswer: text(4000), verdict: { enum: ['correct', 'wrong', 'pending'] } })
-export const PHOTO_REVIEW_CARD_SCHEMA = exact({ title: text(16000, 1), type: { type: 'string', enum: photoQuestionTypes }, subject: { anyOf: [text(80), { type: 'null' }] }, options: { type: 'array', maxItems: 8, items: exact({ label: text(10, 1), content: text(4000, 1) }) }, userAnswer: text(8000) })
+const photoOptions = { type: 'array', maxItems: 8, items: exact({ label: text(10, 1), content: text(4000, 1) }) }
+export const PHOTO_REVIEW_CARD_SCHEMA = exact({ title: text(16000, 1), type: { type: 'string', enum: photoQuestionTypes }, subject: { anyOf: [text(80), { type: 'null' }] }, options: photoOptions, userAnswer: text(8000) })
 export const PHOTO_TRANSCRIBE_COMMAND_SCHEMA = exact({ expectedBatchRevision: revision, requestId })
 const uuid = { type: 'string', pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' }
 export const PHOTO_TRANSCRIBE_STREAM_COMMAND_SCHEMA = { ...exact({ expectedBatchRevision: revision, requestId, stage: { const: 'photo_transcribe' }, traceId: uuid }), properties: { expectedBatchRevision: revision, requestId, stage: { const: 'photo_transcribe' }, traceId: uuid, endAcquisition: { type: 'boolean' } } }
@@ -57,6 +59,11 @@ export const PHOTO_PROGRESS_CARD_SCHEMA = exact({
 export const PHOTO_INCREMENTAL_DELTA_SCHEMA = exact({ content: { const: '' }, candidateId: uuid })
 export const PHOTO_EDIT_ANSWER_COMMAND_SCHEMA = exact({ expectedRevision: revision, expectedBatchRevision: revision, requestId, answer: text(8000) })
 export const PHOTO_SAVE_COMMAND_SCHEMA = exact({ expectedRevision: revision, expectedBatchRevision: revision, requestId })
+export const PHOTO_EDIT_QUESTION_COMMAND_SCHEMA = {
+  ...PHOTO_SAVE_COMMAND_SCHEMA,
+  properties: { ...PHOTO_SAVE_COMMAND_SCHEMA.properties, title: { ...text(16000, 1), pattern: '\\S' }, options: { ...photoOptions, minItems: 2 } },
+  anyOf: [{ required: ['title'] }, { required: ['options'] }],
+}
 export const PHOTO_COMPLETE_SELECTION_SCHEMA = { ...exact({ expectedRevision: revision, requestId }), properties: { expectedRevision: revision, requestId, discardRemaining: { type: 'boolean' } } }
 export const PHOTO_SAVED_RESULT_SCHEMA = exact({ candidateId: uuid, savedQuestionId: uuid })
 export const PHOTO_SAVED_QUESTION_SCHEMA = exact({ id: uuid, notebookId: { anyOf: [revision, { type: 'null' }] }, createdAt: text(40, 1), batchId: uuid, batchRevision: revision, revision, sessionId: nullableUuid, card: PHOTO_REVIEW_CARD_SCHEMA, assessment: PHOTO_ASSESSMENT_SCHEMA })
@@ -85,6 +92,19 @@ export function decodePhotoEditAnswerCommand(value: unknown): (PhotoSaveCommand 
   if (!object(value) || !keys(value, ['expectedRevision', 'expectedBatchRevision', 'requestId', 'answer']) || !string(value.answer, 8000)) return null
   const command = decodePhotoSaveCommand({ expectedRevision: value.expectedRevision, expectedBatchRevision: value.expectedBatchRevision, requestId: value.requestId })
   return command ? { ...command, answer: value.answer } : null
+}
+export function decodePhotoEditQuestionCommand(value: unknown): PhotoEditQuestionCommand | null {
+  if (!object(value)) return null
+  const { title, options, ...save } = value
+  const command = decodePhotoSaveCommand(save)
+  if (!command || (title === undefined && options === undefined)
+    || (Object.prototype.hasOwnProperty.call(value, 'title') && !string(title, 16000, true))
+    || (Object.prototype.hasOwnProperty.call(value, 'options') && (!validOptionsShape(options) || options.length < 2))) return null
+  return {
+    ...command,
+    ...(typeof title === 'string' ? { title } : {}),
+    ...(Array.isArray(options) ? { options } : {}),
+  }
 }
 export function decodePhotoSaveCommand(value: unknown): PhotoSaveCommand | null {
   if (!object(value) || !keys(value, ['expectedRevision', 'expectedBatchRevision', 'requestId']) || !positive(value.expectedRevision) || !decodePhotoTranscribeCommand({ expectedBatchRevision: value.expectedBatchRevision, requestId: value.requestId })) return null
@@ -126,9 +146,11 @@ export function decodePhotoAssessment(value: unknown): PhotoAssessment | null {
   if (!object(value) || !keys(value, ['verdict', 'correctAnswer', 'analysis']) || typeof value.verdict !== 'string' || !['correct', 'wrong', 'pending'].includes(value.verdict) || !string(value.correctAnswer, 4000) || !string(value.analysis, 8000)) return null
   return value as PhotoAssessment
 }
+function validOptionsShape(value: unknown): value is PhotoReviewCard['options'] {
+  return Array.isArray(value) && value.length <= 8 && value.every(option => object(option) && keys(option, ['label', 'content']) && string(option.label, 10, true) && string(option.content, 4000, true))
+}
 export function decodePhotoReviewCard(value: unknown): PhotoReviewCard | null {
-  if (!object(value) || !keys(value, ['title', 'type', 'subject', 'options', 'userAnswer']) || !string(value.title, 16000, true) || typeof value.type !== 'string' || !photoQuestionTypes.includes(value.type) || !(value.subject === null || string(value.subject, 80)) || !string(value.userAnswer, 8000) || !Array.isArray(value.options) || value.options.length > 8) return null
-  if (!value.options.every(option => object(option) && keys(option, ['label', 'content']) && string(option.label, 10, true) && string(option.content, 4000, true))) return null
+  if (!object(value) || !keys(value, ['title', 'type', 'subject', 'options', 'userAnswer']) || !string(value.title, 16000, true) || typeof value.type !== 'string' || !photoQuestionTypes.includes(value.type) || !(value.subject === null || string(value.subject, 80)) || !string(value.userAnswer, 8000) || !validOptionsShape(value.options)) return null
   return value as PhotoReviewCard
 }
 export function decodePhotoProgressCard(value: unknown): PhotoProgressCard | null {

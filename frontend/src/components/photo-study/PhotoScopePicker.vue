@@ -13,7 +13,9 @@ const emit = defineEmits<{ (event: 'change', value: Rect): void; (event: 'select
 const imageBox = ref<HTMLElement | null>(null), draft = ref<Rect>({ ...props.value })
 const corners = ['tl', 'tr', 'bl', 'br']
 let drag: { startX: number; startY: number; width: number; height: number; corner: string; original: Rect } | null = null
-watch(() => props.value, value => { if (!drag) draft.value = { ...value } }, { deep: true })
+watch([() => props.value.x, () => props.value.y, () => props.value.width, () => props.value.height], ([x, y, width, height]) => {
+  if (!drag) draft.value = { x, y, width, height }
+})
 watch(() => props.resetKey, () => { drag = null; draft.value = { ...props.value } })
 function rectStyle(rect: Rect) { return { left: `${rect.x / props.width * 100}%`, top: `${rect.y / props.height * 100}%`, width: `${rect.width / props.width * 100}%`, height: `${rect.height / props.height * 100}%` } }
 const selectionStyle = computed(() => rectStyle(draft.value))

@@ -1,7 +1,7 @@
 import request from './request'
 import { installPhotoTiming, photoTraceHeaders } from '@/modules/photo-study-timing'
 installPhotoTiming(request)
-import { unwrapPhotoResponse, type BatchView, type BatchViewState, type CandidateView, type CollectionIntent, type CollectionResult, type EditableCard, type PhotoMode, type PhotoVerification, type Region, type PhotoReviewCommand } from '@/modules/photo-study'
+import { unwrapPhotoResponse, type BatchView, type BatchViewState, type CandidateView, type CollectionIntent, type CollectionResult, type PhotoQuestionEdit, type EditableCard, type PhotoMode, type PhotoVerification, type Region, type PhotoReviewCommand } from '@/modules/photo-study'
 import type { WrongQuestionNotebook } from '@/modules/wrong-question-notebooks'
 
 import { decodePhotoSavedList, type PhotoSavedQuestion, type PhotoSavedResult, type PhotoSaveCommand, type PhotoCompleteSelectionCommand } from '../../../backend/src/student/photo-study/photo-agent-contract'
@@ -29,6 +29,7 @@ export const photoStudyApi = {
   cancelTranscribe: (pageId: string, revision: number, requestId: string) => data<BatchView>(request.post(`${base}/pages/${pageId}/transcribe/cancel`, { expectedBatchRevision: revision, requestId })),
   review: (candidateId: string, command: PhotoReviewCommand) => data<BatchView>(request.post(`${base}/candidates/${candidateId}/review`, command)),
   editCandidateAnswer: (candidate: CandidateView, batch: BatchView, answer: string, requestId: string) => data<BatchView>(request.post(`${base}/candidates/${candidate.id}/edit-answer`, { expectedRevision: candidate.revision, expectedBatchRevision: batch.revision, requestId, answer })),
+  editCandidateQuestion: (candidate: CandidateView, batch: BatchView, edit: PhotoQuestionEdit, requestId: string) => data<BatchView>(request.post(`${base}/candidates/${candidate.id}/edit-question`, { expectedRevision: candidate.revision, expectedBatchRevision: batch.revision, requestId, ...edit })),
   recordCandidate: (candidate: CandidateView, batch: BatchView, requestId: string) => data<PhotoSavedResult>(request.post(`${base}/candidates/${candidate.id}/record`, { expectedRevision: candidate.revision, expectedBatchRevision: batch.revision, requestId } satisfies PhotoSaveCommand)),
   saveFavorite: (candidate: CandidateView, batch: BatchView, requestId: string) => data<PhotoSavedResult>(request.post(`${base}/candidates/${candidate.id}/save-to-book`, { expectedRevision: candidate.revision, expectedBatchRevision: batch.revision, requestId } satisfies PhotoSaveCommand)),
   favorites: async () => { const value = await data<unknown>(request.get(`${base}/saved-questions`)); const items = decodePhotoSavedList(value); if (!items) throw new Error('收藏题响应无效'); return items },

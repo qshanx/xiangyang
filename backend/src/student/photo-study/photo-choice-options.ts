@@ -19,3 +19,11 @@ export function validPhotoChoiceOptions(options: unknown): boolean {
   return labels.every(Boolean) && new Set(labels).size === labels.length
     && options.every(option => typeof option?.content === 'string' && !!option.content.trim())
 }
+
+type EditableOptions = readonly { label: string; content: string }[]
+
+export function samePhotoChoiceOptions(left: EditableOptions | undefined, right: EditableOptions): boolean {
+  return !!left && left.length === right.length && left.every((option, index) =>
+    typeof option?.label === 'string' && option.label.trim() === right[index].label.trim()
+    && typeof option.content === 'string' && option.content.trim() === right[index].content.trim())
+}

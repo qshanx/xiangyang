@@ -13,9 +13,9 @@ import { newCoaching, uploadedQuestionContext } from '../question-coaching/quest
 import { recordAiCall, type CallObservation } from '../../ai-models/ai-call-metrics'
 import { clientLatency } from '../wrong-question-latency'
 import { PhotoReferenceService, type PhotoReferenceBinding } from './photo-reference.service'
-import { PHOTO_CHOICE_ANSWER_ERROR, PHOTO_CHOICE_OPTIONS_ERROR, validPhotoChoiceAnswer, validPhotoChoiceOptions } from './photo-choice-options'
+import { PHOTO_CHOICE_ANSWER_ERROR, PHOTO_CHOICE_OPTIONS_ERROR, samePhotoChoiceOptions, validPhotoChoiceAnswer, validPhotoChoiceOptions } from './photo-choice-options'
 import { candidatePageIds, photoCandidateImage, photoPageAgentView, photoUserEdited, wholePageResolved, wholePageReview, wholePageSource, wholePageTeachingBatch } from './photo-candidate-source'
-import { decodePhotoReviewCommand, type PhotoReviewCommand, type PhotoSavedQuestion, type PhotoSavedResult } from './photo-agent-contract'
+import { decodePhotoEditQuestionCommand, decodePhotoReviewCommand, type PhotoEditQuestionCommand, type PhotoReviewCommand, type PhotoSavedQuestion, type PhotoSavedResult } from './photo-agent-contract'
 
 const batchInclude = { pages: { select: { id: true, order: true, width: true, height: true, agentState: true }, orderBy: { order: 'asc' as const } }, candidates: { where: { status: { not: 'superseded' } }, select: { id: true, revision: true, regions: true, source: true, review: true, selected: true, status: true, card: true, wrongQuestionId: true, error: true, verification: true, rawCard: true, recognitionEvidence: true, lineage: true, displayOrder: true, session: { select: { id: true } }, savedQuestion: { select: { candidateId: true } } }, orderBy: { id: 'asc' as const } } }
 const modes = new Set(['solve', 'teacher', 'collect'])
@@ -265,9 +265,24 @@ export class PhotoStudyService {
   }
 
   async editRecordedAnswer(userId: number, candidateId: string, answer: string, expectedRevision: number, expectedBatchRevision: number, requestId: string): Promise<BatchView> {
+    if (typeof answer !== 'string' || answer.length > 8000) throw new BadRequestException('作答无效')
+    return this.editRecordedCandidate(userId, candidateId, { answer }, expectedRevision, expectedBatchRevision, requestId)
+  }
+
+  async editRecordedQuestion(userId: number, candidateId: string, value: unknown): Promise<BatchView> {
+    const command = decodePhotoEditQuestionCommand(value)
+    if (!command) throw new BadRequestException('题目修改请求无效')
+    const { expectedRevision, expectedBatchRevision, requestId, ...change } = command
+    if (change.options && !validPhotoChoiceOptions(change.options)) throw new BadRequestException('请填写 2 到 8 个标签不同且内容完整的选项')
+    return this.editRecordedCandidate(userId, candidateId, change, expectedRevision, expectedBatchRevision, requestId)
+  }
+
+  private async editRecordedCandidate(userId: number, candidateId: string, change: { answer: string } | Pick<PhotoEditQuestionCommand, 'title' | 'options'>, expectedRevision: number, expectedBatchRevision: number, requestId: string): Promise<BatchView> {
     validId(candidateId); validRequestId(requestId)
-    if (typeof answer !== 'string' || answer.length > 8000 || !Number.isSafeInteger(expectedRevision) || expectedRevision < 1 || !Number.isSafeInteger(expectedBatchRevision) || expectedBatchRevision < 1) throw new BadRequestException('作答或版本无效')
-    return this.receipt(userId, `candidate:edit-answer:${candidateId}`, requestId, digest({ candidateId, answer, expectedRevision, expectedBatchRevision }), async tx => {
+    if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1 || !Number.isSafeInteger(expectedBatchRevision) || expectedBatchRevision < 1) throw new BadRequestException('版本无效')
+    const editingQuestion = !('answer' in change)
+    const action = editingQuestion ? 'edit-question' : 'edit-answer'
+    return this.receipt(userId, `candidate:${action}:${candidateId}`, requestId, digest({ candidateId, ...change, expectedRevision, expectedBatchRevision }), async tx => {
       const initial = await tx.photoStudyCandidate.findFirst({ where: { id: candidateId, batch: { userId } }, select: { batchId: true } })
       if (!initial) throw new NotFoundException('题目不存在')
       await tx.$queryRaw`SELECT id FROM "photo_study_pages" WHERE batch_id = ${initial.batchId}::uuid ORDER BY id FOR UPDATE`
@@ -278,20 +293,38 @@ export class PhotoStudyService {
       if (candidate.batch.contractVersion !== 3 || candidate.batch.status !== 'draft' || candidate.wrongQuestionId || candidate.session || candidate.status === 'superseded') throw new ConflictException('题目已有学习记录或状态已改变，请返回错题本查看')
       if (candidate.revision !== expectedRevision || candidate.batch.revision !== expectedBatchRevision) throw new ConflictException('内容已更新，请刷新')
       const review = wholePageReview(candidate), card = candidate.card as Record<string, unknown> | null
-      if (!review || !card || typeof card.type !== 'string' || !Array.isArray(card.options)) throw new ConflictException('题目内容不可用，请重新识别')
-      const normalized = answer.normalize('NFKC').trim().toUpperCase()
-      const reference = review.current.correctAnswer.normalize('NFKC').trim().toUpperCase()
-      const choiceCard = { type: card.type, options: card.options as Array<{ label: string }> }
+      if (!review || !card || typeof card.type !== 'string' || (!editingQuestion && !Array.isArray(card.options))) throw new ConflictException('题目内容不可用，请重新识别')
       const evidence = candidate.recognitionEvidence as Record<string, unknown> | null
-      let verdict: 'correct' | 'wrong' | 'pending' = 'pending'
-      if (evidence?.complete === true && validPhotoChoiceOptions(card.options) && ['single_choice', 'multiple_choice'].includes(card.type) && validPhotoChoiceAnswer(choiceCard, normalized) && validPhotoChoiceAnswer(choiceCard, reference)) {
-        const optionLabels = choiceCard.options.map(option => option.label.trim().toUpperCase())
-        const normalizeChoice = (value: string) => {
-          if (card.type !== 'multiple_choice') return value
-          const parts = value.split(/[,，、\s]+/).filter(Boolean).flatMap(part => optionLabels.every(label => /^[A-Z]$/.test(label)) && !optionLabels.includes(part) ? [...part] : [part])
-          return parts.sort().join('\u0000')
+      let draftCard = card
+      let draftReview = review
+      let answerStatus = evidence?.answerStatus
+      if (editingQuestion) {
+        if (candidate.batch.mode !== 'collect' || ['collected', 'excluded'].includes(candidate.status) || review.decision === 'excluded') throw new ConflictException('只有未录入的识别题目可以修改题面')
+        if (change.options && !['single_choice', 'multiple_choice'].includes(card.type)) throw new ConflictException('只有选择题可以修改选项')
+        const title = change.title?.trim()
+        const titleChanged = title !== undefined && title !== (typeof card.title === 'string' ? card.title.trim() : card.title)
+        const optionsChanged = change.options !== undefined && !samePhotoChoiceOptions(Array.isArray(card.options) ? card.options : undefined, change.options)
+        if (!titleChanged && !optionsChanged) return this.view(await this.owned(userId, candidate.batchId, tx))
+        draftReview = { ...review, current: { verdict: 'pending', correctAnswer: '', analysis: '' }, decision: 'pending' }
+        draftCard = { ...card, ...(titleChanged ? { title } : {}), ...(optionsChanged ? { options: change.options } : {}), correctAnswer: '', analysis: '', stepHints: [] }
+      } else {
+        const choiceCard = { type: card.type, options: card.options as EditableCard['options'] }
+        const { answer } = change
+        const normalized = answer.normalize('NFKC').trim().toUpperCase()
+        const reference = review.current.correctAnswer.normalize('NFKC').trim().toUpperCase()
+        let verdict: 'correct' | 'wrong' | 'pending' = 'pending'
+        if (evidence?.complete === true && validPhotoChoiceOptions(card.options) && ['single_choice', 'multiple_choice'].includes(card.type) && validPhotoChoiceAnswer(choiceCard, normalized) && validPhotoChoiceAnswer(choiceCard, reference)) {
+          const optionLabels = choiceCard.options.map(option => option.label.trim().toUpperCase())
+          const normalizeChoice = (value: string) => {
+            if (card.type !== 'multiple_choice') return value
+            const parts = value.split(/[,，、\s]+/).filter(Boolean).flatMap(part => optionLabels.every(label => /^[A-Z]$/.test(label)) && !optionLabels.includes(part) ? [...part] : [part])
+            return parts.sort().join('\u0000')
+          }
+          verdict = normalizeChoice(normalized) === normalizeChoice(reference) ? 'correct' : 'wrong'
         }
-        verdict = normalizeChoice(normalized) === normalizeChoice(reference) ? 'correct' : 'wrong'
+        draftReview = { ...review, current: { ...review.current, verdict } }
+        draftCard = { ...card, userAnswer: answer }
+        answerStatus = answer.trim() ? 'readable' : 'blank'
       }
       const updated = await tx.photoStudyBatch.updateMany({ where: { id: candidate.batchId, userId, revision: expectedBatchRevision, status: 'draft' }, data: { revision: { increment: 1 } } })
       if (updated.count !== 1) throw new ConflictException('内容已更新，请刷新')
@@ -303,9 +336,11 @@ export class PhotoStudyService {
         }
       }
       const changed = await tx.photoStudyCandidate.updateMany({ where: { id: candidateId, revision: expectedRevision, wrongQuestionId: null }, data: {
-        card: { ...card, userAnswer: answer } as Prisma.InputJsonValue,
-        review: { ...review, current: { ...review.current, verdict } } as Prisma.InputJsonValue,
-        recognitionEvidence: { ...(evidence || { complete: false, missing: ['题面完整性未确认'] }), answerStatus: answer.trim() ? 'readable' : 'blank', source: 'user' } as Prisma.InputJsonValue, revision: { increment: 1 },
+        card: draftCard as Prisma.InputJsonValue,
+        review: draftReview as Prisma.InputJsonValue,
+        recognitionEvidence: { ...(evidence || { complete: false, missing: ['题面完整性未确认'] }), ...(answerStatus ? { answerStatus } : {}), source: 'user' } as Prisma.InputJsonValue,
+        ...(editingQuestion ? { solution: Prisma.DbNull, status: 'needs_review', error: null } : {}),
+        revision: { increment: 1 },
       } })
       if (changed.count !== 1) throw new ConflictException('内容已更新，请刷新')
       return this.view(await this.owned(userId, candidate.batchId, tx))

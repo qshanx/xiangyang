@@ -74,6 +74,8 @@ Gateway 的 `AI_GATEWAY_MODEL_ROUTES` direct 路由新增可选布尔 `disableTh
 
 `POST /student/photo-study/candidates/:id/edit-answer` 使用 `PHOTO_EDIT_ANSWER_COMMAND_SCHEMA`，仅由本人修改版本 3 的原作答；保留模型原判定，完整单/多选且作答及参考答案均合法时重算对错，其他情况如实标为待判断。更新候选和批次版本，已有学习会话受保护；新客户端负责失败回读。
 
+`POST /student/photo-study/candidates/:id/edit-question`（#563）由电脑版「识别题目」调用，使用 `PHOTO_EDIT_QUESTION_COMMAND_SCHEMA`，成功返回当前批次。请求携带候选和批次版本、请求号，以及 `title`、`options` 中至少一项。仅本人版本 3 的收录模式、未录入且未开始学习的整页候选可修改。题干去除首尾空白后须有正文，最多 16,000 字符，现有选项不完整仍可单独修正题干。选项只接受单选或多选题的 2 至 8 个有效条目，标签不得重复。内容相同保留版本与核对结果。实际修改使处理决定和判定回到待核对，清空当前参考答案与解析，保留原作答、原图与原始识别结果。候选、批次与在途识别版本在同一事务内更新，相同提交按请求号重放。只改题面与逐题录入是独立操作，原有录入条件继续有效。旧客户端可继续用原作答接口，已有回执按原指纹重放。无需数据迁移，前后端按本节的兼容部署顺序发布和回退。
+
 `POST /student/photo-study/pages/:id/reselect` 使用 `PHOTO_TRANSCRIBE_COMMAND_SCHEMA`。版本 3 批次须先停止目标页识别；重选后保留已录入题，停止展示旧范围内未录入候选，并递增批次版本；重复请求按本人、页面与请求身份回放。新识别以题号、题型、题干及选项完全匹配已有记录时复用，无法确认时不得猜测归属。
 
 版本 3 的 candidate 可选 `possibleDuplicate: true` 表示同页同题号存在已录入题但不能唯一确认相同；客户端仅提示用户对照原图，不自动合并或阻止录入。缺省表示不提供提示，不代表已排除所有重复。

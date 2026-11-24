@@ -1,7 +1,15 @@
 import type { WholePageSource, WholePageReview, PhotoPageAgentView } from '../../../backend/src/student/photo-study/photo-agent-contract.ts'
+import { samePhotoChoiceOptions } from '../../../backend/src/student/photo-study/photo-choice-options.ts'
 export type { WholePageSource, WholePageReview, PhotoPageAgentView, PhotoAssessment, PhotoReviewDecision, PhotoReviewCommand } from '../../../backend/src/student/photo-study/photo-agent-contract.ts'
 export { decodePhotoReviewCard } from '../../../backend/src/student/photo-study/photo-agent-contract.ts'
-export { validPhotoChoiceAnswer, validPhotoChoiceOptions } from '../../../backend/src/student/photo-study/photo-choice-options.ts'
+export { samePhotoChoiceOptions, validPhotoChoiceAnswer, validPhotoChoiceOptions } from '../../../backend/src/student/photo-study/photo-choice-options.ts'
+export type PhotoQuestionEdit = Partial<Pick<EditableCard, 'title' | 'options'>>
+
+export function photoQuestionEditMatches(card: EditableCard | null | undefined, edit: PhotoQuestionEdit): boolean {
+  return !!card && (edit.title === undefined || card.title === edit.title)
+    && (edit.options === undefined || samePhotoChoiceOptions(card.options, edit.options))
+}
+
 export type PhotoMode = 'solve' | 'teacher' | 'collect'
 export type Rect = { x: number; y: number; width: number; height: number }
 export type Region = { role?: 'stem' | 'material' | 'answer'; pageId: string; rect: Rect }

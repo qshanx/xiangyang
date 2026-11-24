@@ -35,6 +35,13 @@ export class PhotoStudyController {
     return this.photos.editRecordedAnswer(this.studentId(req), id, command.answer, command.expectedRevision, command.expectedBatchRevision, command.requestId)
   }
 
+  @Post('candidates/:id/edit-question')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  editQuestion(@Req() req: any, @Param('id') id: string, @Body() body: unknown) {
+    return this.photos.editRecordedQuestion(this.studentId(req), id, body)
+  }
+
   @Post('candidates/:id/record')
   @HttpCode(200)
   @Header('Cache-Control', 'private, no-store')
