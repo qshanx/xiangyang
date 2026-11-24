@@ -20,8 +20,8 @@ async function startGateway(t, environment) {
     processHandle.once('exit', code => { clearTimeout(timeout); reject(new Error(`gateway exited ${code}`)) })
     processHandle.stdout.on('data', bytes => { if (String(bytes).includes('"event":"ready"')) { clearTimeout(timeout); resolve() } })
   })
-  return (body, revision) => fetch(`http://127.0.0.1:${port}/v1/chat/completions`, { method: 'POST', headers: {
-    Authorization: 'Bearer synthetic-gateway-secret', 'Content-Type': 'application/json', ...(revision ? { 'X-AI-Expected-Route-Revision': revision } : {}),
+  return (body, revision, headers = {}) => fetch(`http://127.0.0.1:${port}/v1/chat/completions`, { method: 'POST', headers: {
+    Authorization: 'Bearer synthetic-gateway-secret', 'Content-Type': 'application/json', ...(revision ? { 'X-AI-Expected-Route-Revision': revision } : {}), ...headers,
   }, body: JSON.stringify({ model: 'coach', stream: true, ...body }) })
 }
 
@@ -134,4 +134,47 @@ test('网关心跳不能代替有效模型内容延长等待', async t => {
     AI_GATEWAY_MODEL_ROUTES: JSON.stringify({ coach: { model: 'synthetic-v1', endpointEnv: 'PROVIDER_URL', apiKeyEnv: 'PROVIDER_KEY' } }) })
   const response = await send({ messages: [{ role: 'user', content: '等待回答' }] })
   assert.doesNotMatch(await response.text(), /\[DONE\]/, '只有心跳而无有效内容时仍须超时')
+})
+
+test('只有已鉴权的错题讲解流可跨过网关默认等待时间', async t => {
+  const upstreamCalls = []
+  const upstream = createServer(async (request, response) => {
+    const parts = []
+    for await (const part of request) parts.push(part)
+    const body = JSON.parse(Buffer.concat(parts).toString('utf8'))
+    upstreamCalls.push({ label: body.messages[0].content, timing: request.headers['x-ai-stream-timing'] })
+    const timer = setTimeout(() => {
+      response.writeHead(200, { 'Content-Type': 'text/event-stream' })
+      response.end('data: {"choices":[{"delta":{"content":"错题讲解正文"}}]}\n\ndata: [DONE]\n\n')
+    }, 450)
+    response.once('close', () => clearTimeout(timer))
+  })
+  const port = await listen(upstream)
+  t.after(() => stop(upstream))
+  const send = await startGateway(t, {
+    AI_GATEWAY_TIMEOUT_MS: '200',
+    PROVIDER_KEY: 'synthetic-key',
+    PROVIDER_URL: `http://127.0.0.1:${port}`,
+    AI_GATEWAY_MODEL_ROUTES: JSON.stringify({ coach: { model: 'synthetic', endpointEnv: 'PROVIDER_URL', apiKeyEnv: 'PROVIDER_KEY' } }),
+  })
+  const request = (label, stream = true) => ({ messages: [{ role: 'user', content: label }], stream })
+  const timing = { 'X-AI-Stream-Timing': 'wrong-question-guidance' }
+  const results = await Promise.all([
+    send(request('guidance'), undefined, timing),
+    send(request('ordinary')),
+    send(request('unknown'), undefined, { 'X-AI-Stream-Timing': 'unknown' }),
+    send(request('non-stream', false), undefined, timing),
+    send(request('unauthorized'), undefined, { ...timing, Authorization: 'Bearer invalid' }),
+  ])
+  const [guidance, ordinary, unknown, nonStream, unauthorized] = results
+  assert.equal(guidance.status, 200)
+  assert.match(await guidance.text(), /错题讲解正文/)
+  for (const response of [ordinary, unknown, nonStream]) {
+    assert.equal(response.status, 504)
+    assert.equal((await response.json()).error.code, 'upstream_timeout')
+  }
+  assert.equal(unauthorized.status, 401)
+  await unauthorized.text()
+  assert.deepEqual(upstreamCalls.map(entry => entry.label).sort(), ['guidance', 'non-stream', 'ordinary', 'unknown'])
+  assert.ok(upstreamCalls.every(entry => entry.timing === undefined))
 })
