@@ -27,6 +27,7 @@
         <span class="verdict">{{ verdict(current) }}</span>
         <button v-if="!learning && !editing" type="button" class="edit" :disabled="!!current.sessionId || !!saving" @click="startEdit">修改作答</button>
       </div>
+      <p v-if="showReferenceIssue" class="reference-issue" role="status">{{ current.error }}</p>
       <form v-if="editing" class="edit-form" @submit.prevent="saveEdit"><label>原作答 <input v-model="draftAnswer" maxlength="8000" /></label><button type="submit" :disabled="!!saving">{{ saving === current.id ? '保存中…' : '保存修改' }}</button><button type="button" :disabled="!!saving" @click="editing = false">取消</button><p>请先保存或取消修改，再切题或录入。</p></form>
       <div v-if="learning && linkedPages.length" class="linked-source">
         <p>已关联跨页材料</p>
@@ -34,7 +35,7 @@
       </div>
       <div v-if="learning" class="learning-action">
         <p v-if="current.coachingCompleted" class="learning-completed">本题已完成</p>
-        <button v-if="current.sessionId || photoWholePageStudyReady(current, batch)" class="start-learning" type="button" :disabled="learningBusy" @click="$emit('learn', current.id, !!current.sessionId)">{{ current.coachingCompleted ? '查看学习记录' : current.sessionId ? '继续学习' : '开始学习' }}</button>
+        <button v-if="canLearn" class="start-learning" type="button" :disabled="learningBusy" @click="$emit('learn', current.id, !!current.sessionId)">{{ current.coachingCompleted ? '查看学习记录' : current.sessionId ? '继续学习' : '开始学习' }}</button>
         <p v-else-if="!running" role="alert">{{ current.error || current.recognitionEvidence?.missing.join('；') || '题面尚未完整识别' }}。请补拍或重新识别。</p>
       </div>
       <p v-if="error" role="alert">{{ error }}</p>
@@ -62,6 +63,16 @@ const index = computed(() => questions.value.findIndex(item => item.id === props
 const previousIndex = computed(() => previousQuestions.value.findIndex(item => item.id === props.candidateId))
 const isPrevious = computed(() => index.value < 0 && previousIndex.value >= 0)
 const current = computed(() => questions.value[index.value] || (showPrevious.value ? previousQuestions.value[previousIndex.value] : null) || null)
+const canLearn = computed(() => !!current.value && (!!current.value.sessionId || photoWholePageStudyReady(current.value, props.batch)))
+const referenceIssues = [
+  '首轮识别校验未通过，参考答案与选项标签或题型不匹配，请重新核对',
+  '独立验算校验未通过，参考答案与选项标签或题型不匹配，请重新核对',
+]
+const showReferenceIssue = computed(() => {
+  const candidate = current.value
+  return referenceIssues.includes(candidate?.error || '') && candidate?.recognitionEvidence?.complete === true &&
+    !candidate.review?.current.correctAnswer && (!props.learning || canLearn.value)
+})
 const linkedPages = computed(() => (current.value?.regions || []).flatMap(region => {
   if (region.pageId === current.value?.source?.pageId || (region.role !== 'material' && region.role !== 'answer')) return []
   const page = props.batch.pages.find(page => page.id === region.pageId)
@@ -100,5 +111,6 @@ function typeName(type: string) { return ({ single_choice: '单选题', multiple
 .previous-questions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13px}.previous-questions button{border-radius:8px;padding:6px 10px}.previous-questions button[aria-pressed=true]{background:var(--color-bg-secondary);font-weight:700}.previous-questions p{flex-basis:100%;margin:0;color:var(--color-text-secondary)}
 .source-image{margin:14px 0 0}.source-image svg{display:block;width:100%;max-height:320px}.source-image figcaption{font-size:12px;color:var(--color-text-secondary);margin-top:4px}
 .linked-source{margin-top:16px;border-top:1px solid var(--color-border);padding-top:12px}.linked-source p{margin:0 0 8px;font-weight:600}.linked-pages{display:flex;gap:8px;flex-wrap:wrap}.linked-pages button{min-height:36px;padding:4px 10px;border-radius:8px}.linked-answer{flex-basis:100%;white-space:pre-line}
+.reference-issue{margin:8px 0 0;font-size:13px;color:var(--color-text-secondary)}
 .learning-action{margin-top:16px}.learning-completed{margin:0 0 8px;color:var(--color-secondary-dark);font-weight:600}.start-learning{min-height:44px;border:0;border-radius:999px;padding:8px 16px;background:var(--gradient-sun);color:var(--color-text-on-bright);font-weight:700}.start-learning:disabled{opacity:.6;cursor:default}
 </style>

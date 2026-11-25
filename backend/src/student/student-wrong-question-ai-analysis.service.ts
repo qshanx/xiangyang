@@ -125,6 +125,7 @@ export type UploadedWrongQuestionCard = UploadedWrongQuestionVariant & {
 /** Persistable model identity. Credentials are always reloaded by the reference worker. */
 export type PhotoStudyReferenceModel = { id: number; provider: string; modelCode: string; apiEndpoint: string | null; updatedAt: string | null }
 export type PhotoStudySourceRecognition = { rawCard: UploadedWrongQuestionCard; displayCard: UploadedWrongQuestionCard; model: PhotoStudyReferenceModel; requiresReference: boolean; agentBinding?: { modelId: number; capability: CoachAgentCapability } }
+export type DesktopPhotoReferenceCheck = { correctAnswer: string; analysis: string } | { invalidChoiceAnswer: true }
 export const PHOTO_REFERENCE_PROTOCOL = 'photo-independent-reference-v1'
 export function photoStudySolverInput(card: UploadedWrongQuestionCard) {
   return { title: card.title, type: card.type, options: card.options.map(option => ({ label: option.label, content: option.content })), diagramDescription: card.diagramDescription || '' }
@@ -316,7 +317,7 @@ export class StudentWrongQuestionAiAnalysisService {
   }
 
   /** Independent desktop grading: send only the recognized question and options. */
-  async verifyDesktopPhotoReferences(items: Array<{ questionKey: string; card: PhotoReviewCard }>, modelId: number, signal: AbortSignal): Promise<Map<string, { correctAnswer: string; analysis: string }>> {
+  async verifyDesktopPhotoReferences(items: Array<{ questionKey: string; card: PhotoReviewCard }>, modelId: number, signal: AbortSignal): Promise<Map<string, DesktopPhotoReferenceCheck>> {
     signal.throwIfAborted()
     const model = await this.prisma.aiModel.findUnique({ where: { id: modelId } })
     if (!model || model.isActive !== 1) throw new WrongQuestionAnalysisUnavailableError('拍题验算模型暂不可用')
@@ -328,7 +329,7 @@ export class StudentWrongQuestionAiAnalysisService {
         { role: 'user', content: JSON.stringify({ questions: group.map(({ questionKey, card }) => ({ questionKey, title: card.title, type: card.type, options: card.options })) }) },
       ] })
       const value = parseJson(content) as { results?: unknown[] } | null
-      const references = new Map<string, { correctAnswer: string; analysis: string }>()
+      const references = new Map<string, DesktopPhotoReferenceCheck>()
       if (!Array.isArray(value?.results) || value.results.length > group.length) return references
       const seen = new Set<string>()
       for (const row of value.results) {
@@ -339,7 +340,11 @@ export class StudentWrongQuestionAiAnalysisService {
         seen.add(questionKey)
         const card = group.find(item => item.questionKey === questionKey)?.card
         if (!card || solvable !== true || typeof correctAnswer !== 'string' || !correctAnswer.trim() || correctAnswer.length > 4000 ||
-          typeof analysis !== 'string' || !analysis.trim() || analysis.length > 8000 || !validPhotoChoiceAnswer(card, correctAnswer.normalize('NFKC'))) continue
+          typeof analysis !== 'string' || !analysis.trim() || analysis.length > 8000) continue
+        if (!validPhotoChoiceAnswer(card, correctAnswer.normalize('NFKC'))) {
+          references.set(questionKey, { invalidChoiceAnswer: true })
+          continue
+        }
         references.set(questionKey, { correctAnswer: correctAnswer.trim(), analysis: analysis.trim() })
       }
       return references
