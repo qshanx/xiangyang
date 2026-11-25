@@ -1105,3 +1105,8 @@ Schema 为 additive migration `20260904090000_pin_coach_instruction_version`，�
 该诊断的 `before_handler` 单独表示拍题路由中间件至业务拦截器的耗时（含 guards）；其余 `*_at` 与 `elapsedMs` 仍从业务拦截器开始，避免更改已有计时含义。它不覆盖请求到达应用之前的网络/反向代理，也不能单独等同于鉴权耗时。
 
 仅诊断快照的 delta 带 `diagnosticOnly=true` 和空 content；前端保留当前预览。普通空 content 仍按原有预览重置语义处理，诊断帧不计入首内容时间。
+
+
+### #1296 桌面拍题完成后返回批次
+
+从桌面上传批次开始的同题辅导在保存后留在原会话，学生可主动返回同一批次。授权后的 `BatchView` 候选可带 `coachingCompleted?: true`，由本人关联拍题会话的已保存完成回执投影。字段定义见 `backend/src/student/photo-study/photo-study.types.ts`。旧响应缺少该字段时照常显示既有的继续学习入口。该投影不改变原题判定、收录状态或掌握度。前后端可独立回滚，无数据迁移。

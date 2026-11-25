@@ -33,7 +33,8 @@
         <div class="linked-pages"><button v-for="item in linkedPages" :key="item.pageId + item.role" type="button" @click="$emit('preview-page', item.pageId)">第 {{ item.order + 1 }} 页{{ item.role === 'material' ? '配图' : '作答' }}</button></div>
       </div>
       <div v-if="learning" class="learning-action">
-        <button v-if="current.sessionId || photoWholePageStudyReady(current, batch)" class="start-learning" type="button" :disabled="learningBusy" @click="$emit('learn', current.id, !!current.sessionId)">{{ current.sessionId ? '继续学习' : '开始学习' }}</button>
+        <p v-if="current.coachingCompleted" class="learning-completed">本题已完成</p>
+        <button v-if="current.sessionId || photoWholePageStudyReady(current, batch)" class="start-learning" type="button" :disabled="learningBusy" @click="$emit('learn', current.id, !!current.sessionId)">{{ current.coachingCompleted ? '查看学习记录' : current.sessionId ? '继续学习' : '开始学习' }}</button>
         <p v-else-if="!running" role="alert">{{ current.error || current.recognitionEvidence?.missing.join('；') || '题面尚未完整识别' }}。请补拍或重新识别。</p>
       </div>
       <p v-if="error" role="alert">{{ error }}</p>
@@ -99,5 +100,5 @@ function typeName(type: string) { return ({ single_choice: '单选题', multiple
 .previous-questions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13px}.previous-questions button{border-radius:8px;padding:6px 10px}.previous-questions button[aria-pressed=true]{background:var(--color-bg-secondary);font-weight:700}.previous-questions p{flex-basis:100%;margin:0;color:var(--color-text-secondary)}
 .source-image{margin:14px 0 0}.source-image svg{display:block;width:100%;max-height:320px}.source-image figcaption{font-size:12px;color:var(--color-text-secondary);margin-top:4px}
 .linked-source{margin-top:16px;border-top:1px solid var(--color-border);padding-top:12px}.linked-source p{margin:0 0 8px;font-weight:600}.linked-pages{display:flex;gap:8px;flex-wrap:wrap}.linked-pages button{min-height:36px;padding:4px 10px;border-radius:8px}.linked-answer{flex-basis:100%;white-space:pre-line}
-.learning-action{margin-top:16px}.start-learning{min-height:44px;border:0;border-radius:999px;padding:8px 16px;background:var(--gradient-sun);color:var(--color-text-on-bright);font-weight:700}.start-learning:disabled{opacity:.6;cursor:default}
+.learning-action{margin-top:16px}.learning-completed{margin:0 0 8px;color:var(--color-secondary-dark);font-weight:600}.start-learning{min-height:44px;border:0;border-radius:999px;padding:8px 16px;background:var(--gradient-sun);color:var(--color-text-on-bright);font-weight:700}.start-learning:disabled{opacity:.6;cursor:default}
 </style>
