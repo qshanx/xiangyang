@@ -96,7 +96,16 @@ type Snapshot = { desktopPhotoSolve?:boolean; historicalVersion?: boolean; canCo
 const mapEntryTarget = ref<HTMLElement | null>(null)
 const props = withDefaults(defineProps<{ wrongQuestionId?:number|null; sessionId:string; embedded?:boolean }>(), { embedded: false })
 const route = useRoute(), router = useRouter(), wide = window.matchMedia('(min-width:900px)').matches
-const returnToUpload = computed(() => typeof route.query.returnTo === 'string' && /^\/student\/photo-study\?batch=[a-zA-Z0-9-]+(?:&candidate=[a-zA-Z0-9-]+)?$/.test(route.query.returnTo))
+const wrongBookReturn = /^\/student\/wrong-book(?:\?[^#]*)?$/
+const returnToUpload = computed(() => {
+  const target = route.query.returnTo
+  if (typeof target !== 'string') return false
+  const upload = /^\/student\/photo-study\?batch=[a-zA-Z0-9-]+(?:&candidate=[a-zA-Z0-9-]+)?(?:&returnTo=([^&#]+))?$/.exec(target)
+  if (!upload) return false
+  if (!upload[1]) return true
+  try { return wrongBookReturn.test(decodeURIComponent(upload[1])) }
+  catch { return false }
+})
 const mobileAtEntry = window.matchMedia('(max-width:768px)').matches
 const mobileFollowup = computed(() => !props.embedded && mobileAtEntry && returnToUpload.value && route.query.mobileFollowup === '1')
 const base = `/student/photo-study/sessions/${props.sessionId}/coaching`
@@ -376,7 +385,7 @@ async function prepareMap(){
   finally{if(current(ticket)){busy.value=false;mapGenerating.value=false;streamed.value=''}}
 }
 function stop(){const wasMapGenerating=mapGenerating.value;voiceInput.cancel();remember();session.stop();controller?.abort();chatStream.cancel();mapStream.cancel();busy.value=false;mapGenerating.value=false;streamed.value='';error.value=wasMapGenerating?'讲解已停止，可重试讲解。':'已停止等待。未确认的请求与输入已保留，可同步进度或重试原请求。'}
-async function back(){stop();const target=route.query.returnTo;await router.push(typeof target==='string'&&(/^\/student\/wrong-book(?:\?[^#]*)?$/.test(target) || returnToUpload.value)?target:'/student/wrong-book')}
+async function back(){stop();const target=route.query.returnTo;await router.push(typeof target==='string'&&(wrongBookReturn.test(target) || returnToUpload.value)?target:'/student/wrong-book')}
 const unsubscribe=subscribeSessionEpoch(()=>{authorized=false;stop();snapshot.value=null;clearPending();input.value='';image.value=null;session.clear()})
 onMounted(async()=>{window.addEventListener('resize',resizeComposer);let restoreError='';try{await restoreIntent()}catch(cause){restoreError=cause instanceof Error?cause.message:'待发送图片暂时无法恢复，已停止重试。'}if(disposed||!authorized)return;imageRestoreFailed.value=!!restoreError;await load();if(restoreError&&!disposed&&authorized)error.value=restoreError})
 onUnmounted(()=>{window.removeEventListener('resize',resizeComposer);remember();disposed=true;session.dispose();controller?.abort();chatStream.dispose();mapStream.dispose();unsubscribe();if(imagePreview.value)URL.revokeObjectURL(imagePreview.value)})
