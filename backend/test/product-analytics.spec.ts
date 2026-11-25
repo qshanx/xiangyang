@@ -121,7 +121,16 @@ test('experience events accept only flat bounded client timings and never carry 
   await service.captureEvent(student, render)
   await service.captureEvent(student, { eventId: 'event-1234567890123457', module: 'ai_coach', action: 'render_timing', details: { entry: 'chat_v2', metric: 'view_ready', elapsedMs: 320, sinceLoad: 8400 } })
   assert.equal(inserts, 3)
+  const metrics = ['practice_question_ready', 'practice_feedback_ready']
+  for (const [entry, module] of [['photo_coach', 'wrong_book'], ['wrong_coach', 'wrong_book'], ['chat_v1', 'ai_coach']]) {
+    for (const metric of metrics) await service.captureEvent(student, { ...render, module, details: { entry, metric, elapsedMs: 840 } })
+  }
   for (const invalid of [
+    { ...render, details: { entry: 'photo_coach', metric: 'view_ready', elapsedMs: 80 } },
+    { ...render, module: 'ai_coach', details: { entry: 'photo_coach', metric: metrics[0], elapsedMs: 80 } },
+    { ...render, module: 'ai_coach', details: { entry: 'chat_v2', metric: metrics[1], elapsedMs: 80 } },
+    { ...render, details: { entry: 'wrong_book', metric: metrics[1], elapsedMs: 80 } },
+    { ...render, details: { entry: 'wrong_coach', metric: metrics[0], elapsedMs: 80, sinceLoad: 10 } },
     { ...answer, module: 'wrong_book' },
     { ...answer, details: { entry: 'wrong_coach', outcome: 'success', elapsedMs: 100 } },
     { ...answer, details: { entry: 'chat_v1', outcome: 'success', elapsedMs: 100 } },
@@ -139,7 +148,7 @@ test('experience events accept only flat bounded client timings and never carry 
   ]) {
     await assert.rejects(service.captureEvent(student, invalid), /无效/)
   }
-  assert.equal(inserts, 3)
+  assert.equal(inserts, 9)
 })
 
 test('experience summary derives success rate and keeps render percentiles', () => {
