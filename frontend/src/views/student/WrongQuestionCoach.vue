@@ -57,7 +57,7 @@
           <div v-if="isMobile||chat.stage==='practice'||hasReadAloudContent" id="wrong-coach-actions" class="quick-actions" :class="{'mobile-open':mobileMoreOpen,'mobile-read-aloud':chat.stage!=='practice'&&hasReadAloudContent}">
             <button class="mobile-upload quiet" type="button" :disabled="busy || voiceInputState !== 'idle'" @click="imageInput?.click()">上传解题过程</button>
             <span v-if="isMobile && mobileMoreOpen && voiceInputAvailable" class="voice-input-hint">按住输入框说话</span>
-            <ReadAloudOptions v-if="hasReadAloudContent" :expanded="readAloudExpanded" @toggle="toggleReadAloudExtras" />
+            <ReadAloudOptions v-if="hasReadAloudContent" :expanded="readAloudExpanded" :playback-rate="readAloudRate" @toggle="toggleReadAloudExtras" @toggle-slow="toggleReadAloudSlow" />
             <template v-if="chat.stage==='practice'"><button v-for="label in ['给点提示','简单一点','难一点','换一道']" :key="label" class="quiet" type="button" :disabled="busy" @click="send(label)">{{label==='换一道'?'再练一道':label}}</button><button class="quiet" type="button" @click="stop">暂停</button></template>
           </div>
           <div v-if="imagePreview" class="image-draft"><button class="preview-draft" type="button" aria-label="放大待发送图片" @click="draftViewer?.showModal()"><img :src="imagePreview" alt="待发送解题图片" /></button><button class="quiet" type="button" :disabled="busy || imagePreparing" @click="removeSelectedImage">移除图片</button><span v-if="imageOptimizing" role="status">正在优化图片…</span><ElButton v-if="imageOptimizationFailed" class="quiet learning-action-button" native-type="button" @click="acceptImage(pendingImage || undefined)">重试优化</ElButton></div>
@@ -224,7 +224,7 @@ const mapReadAloud = computed(() => ({
   content: mapContent.value, role: 'assistant' as const,
   streaming: !snapshot.value?.learningMap?.content && mapReply.value?.status !== 'complete',
 }))
-const { vReadAloud, readAloudBlocksFor, readAloudBlocksFailedFor, readAloudExpanded, hasReadAloudContent, toggleReadAloudExtras } = useEnglishReadAloud({
+const { vReadAloud, readAloudBlocksFor, readAloudBlocksFailedFor, readAloudExpanded, hasReadAloudContent, toggleReadAloudExtras, readAloudRate, toggleReadAloudSlow } = useEnglishReadAloud({
   scope: () => `/student/wrong-questions/${id}`,
   sourceType: 'wrong_question', sourceRef: id => id, blockPath: () => '/read-aloud-blocks',
   messages: () => snapshot.value ? [

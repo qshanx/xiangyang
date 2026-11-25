@@ -173,21 +173,25 @@ v2 每个呈现使用一个原生 form，所有可答块填写完整后一次提
 
 | API | 合同 |
 | --- | --- |
-| 组件 props / events / slots | `expanded: boolean` 必需；`toggle()`；无 slot |
+| 组件 props / events / slots | 必需 `expanded: boolean`，可选 `playbackRate?: 1 \| 0.8`，事件为 `toggle()` 和 `toggleSlow()`。 |
 | composable 配置 | `scope: () => string \| null`；`sourceType: 'assistant_message' \| 'wrong_question'`；`sourceRef`、`blockPath`、`messages`、`reload`；可选 `context` |
-| composable 返回 | `vReadAloud`、`readAloudBlocksFor`、`readAloudBlocksFailedFor`、`stopReadAloud`、`readAloudExpanded`、`hasReadAloudContent`、`toggleReadAloudExtras` |
+| composable 返回 | `vReadAloud`、`readAloudBlocksFor`、`readAloudBlocksFailedFor`、`stopReadAloud`、`readAloudExpanded`、`hasReadAloudContent`、`toggleReadAloudExtras`、`readAloudRate`、`toggleReadAloudSlow` |
 
 ```vue
 <!-- 使用页面已创建的 useEnglishReadAloud 返回值。 -->
 <ReadAloudOptions
   v-if="hasReadAloudContent"
   :expanded="readAloudExpanded"
+  :playback-rate="readAloudRate"
   @toggle="toggleReadAloudExtras"
+  @toggle-slow="toggleReadAloudSlow"
 />
 <!-- 内容节点继续沿用生产页的 v-read-aloud 绑定与 renderRichMarkdown。 -->
 ```
 
 最低保证：展开状态通过 `aria-expanded` 表达，按钮可键盘操作；可读块、加载/播放/暂停/重试等由 composable 管理，组件自身不生成音频。受保护行为：不改来源引用、服务端 contentVersion、请求/缓存、取消和跨会话停止逻辑；流式未完成文本不得当作稳定已保存来源。收起会停止当前朗读，不将按钮包装成任意文本播放器。
+
+桌面展开后提供慢速切换，初始为正常速度，慢速设置为 0.8 倍。速度仅作用于当前页面的播放实例，沿用已准备或已播放的音频。进入窄布局后回到正常速度并隐藏该控件。
 
 当前生产边界：AI 对话使用 `assistant_message` 和真实会话/消息；错题教练用 `wrong_question`；拍照教练已接入，但 scope 依赖 `snapshot.wrongQuestionId`，来源为 `photo:<sessionId>:<ref>`，不能宣传未关联错题 ID 的拍照会话一定可播放。主题/例外：普通入口按主题文字、边框、选中层消费，音频状态保留现有语义。验证：展开/收起、可读块、播放暂停、切会话/阶段停止、失败重试与来源更新；真实播放必须有后端来源及音频证据。
 
