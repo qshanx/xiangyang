@@ -256,6 +256,36 @@ test('AI 教练一轮回答只上报耗时与关联编号，上报失败不改�
   })
 })
 
+test('普通教练单独计时出题与题卡答后回复', { skip: skipReason, timeout: 20000 }, async () => {
+  const requests = []
+  const question = '[AI_COACH_QUESTION]{"id":"timing-card","type":"single_choice","stem":"2 加 3 等于多少？","options":[{"label":"A","text":"5"},{"label":"B","text":"6"}]}[/AI_COACH_QUESTION]'
+  await withMockedCoach({ requests, intercept: async request => {
+    if (!request.url().endsWith('/31/messages/stream')) return false
+    const content = JSON.parse(request.postData()).content
+    const reply = content.includes('[AI_COACH_ANSWER]') ? '你的作答正确。' : question
+    await request.respond({ status: 200, contentType: 'text/event-stream', body: 'data: ' + JSON.stringify({ t: reply }) + '\n\nevent: done\ndata: {}\n\n' })
+    return true
+  } }, async page => {
+    await page.waitForSelector('.conv-select[aria-pressed="true"]')
+    const observe = metric => page.waitForResponse(response => response.url().endsWith('/api/product-analytics/events') && response.request().postData()?.includes(metric))
+    const generation = observe('practice_question_ready')
+    await page.type('.chat-input', '给我一道题')
+    await page.click('.send-btn')
+    await page.waitForSelector('.ai-coach-question-card')
+    await generation
+    const grading = observe('practice_feedback_ready')
+    await page.click('.ai-coach-question-card input[value="A"]')
+    await page.click('.ai-coach-question-card .ai-coach-submit')
+    await grading
+    assert.match(await page.$eval('.messages-area', element => element.textContent), /你的作答正确/)
+    const events = requests.filter(item => item.path.endsWith('/product-analytics/events')).map(item => JSON.parse(item.body))
+      .filter(event => event.details?.metric?.startsWith('practice_'))
+    assert.deepEqual(events.map(event => [event.module, event.details.entry, event.details.metric]), [
+      ['ai_coach', 'chat_v1', 'practice_question_ready'], ['ai_coach', 'chat_v1', 'practice_feedback_ready'],
+    ])
+  })
+})
+
 test('AI 教练已有报告卡读取进度、重试并在刷新后恢复同一下载', { skip: skipReason, timeout: 25_000 }, async () => {
   const reportId = '19b1e09e-043a-4c51-90b8-0727e8c10101'
   const jobId = '19b1e09e-043a-4c51-90b8-0727e8c10102'

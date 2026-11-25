@@ -83,9 +83,12 @@ export class ProductAnalyticsService {
       if (integer('chars', 0, 100_000) === undefined) return undefined
     } else {
       const elapsedMs = integer('elapsedMs', 1, 300_000, true)
-      if (!text('entry', ['chat_v1', 'chat_v2', 'wrong_coach', 'wrong_book']) || !text('metric', ['view_ready', 'history_rendered', 'answer_rendered']) || elapsedMs == null) return undefined
-      const entry = picked.entry as string
+      const entry = text('entry', ['chat_v1', 'chat_v2', 'wrong_coach', 'wrong_book', 'photo_coach'])
+      const metric = text('metric', ['view_ready', 'history_rendered', 'answer_rendered', 'practice_question_ready', 'practice_feedback_ready'])
+      if (!entry || !metric || elapsedMs == null) return undefined
       if ((module === 'ai_coach') !== (entry === 'chat_v1' || entry === 'chat_v2')) return undefined
+      const practiceMetric = metric === 'practice_question_ready' || metric === 'practice_feedback_ready'
+      if (practiceMetric ? entry === 'chat_v2' || entry === 'wrong_book' : entry === 'photo_coach') return undefined
       const sinceLoad = integer('sinceLoad', 1, 3_600_000)
       if (sinceLoad === undefined || (sinceLoad !== null && picked.metric !== 'view_ready')) return undefined
     }

@@ -36,7 +36,7 @@
         <p v-if="!item.card && !item.rawCard" :role="busy || item.status === 'recognizing' ? 'status' : undefined">{{ item.status === 'recognizing' ? '正在识别题目…' : busy ? '正在准备题目…' : manualSingle ? '尚未识别，请重试。' : '请先识别题目。' }}</p>
         <div class="question-actions" :class="{ 'question-actions-row': desktopActions }">
           <button v-if="!manualSingle && !compactCollection && (item.sessionId || item.wrongQuestionId)" type="button" class="correct-recognition" :disabled="busy" @click="$emit('structure', [item.id], [{ regions: item.regions }])">纠正识别</button>
-          <button v-if="!manualSingle && !compactCollection && (item.sessionId || item.status === 'collected')" type="button" class="resume-question" :class="{ primary: desktopActions }" :disabled="busy || (desktopActions && hasDirty)" @click="$emit('resume', item.id)">继续学习</button>
+          <button v-if="!manualSingle && !compactCollection && (item.sessionId || item.status === 'collected')" type="button" class="resume-question" :class="{ primary: desktopActions }" :disabled="busy || (desktopActions && hasDirty)" @click="$emit('resume', item.id)">{{ desktopActions && item.coachingCompleted ? '查看学习记录（本题已完成）' : '继续学习' }}</button>
           <button v-if="desktopActions && !item.sessionId && item.status !== 'collected' && canStartRecognized(item)" type="button" class="primary start-recognized-learning" :disabled="busy" @click="$emit('start-recognized', item.id)">开始学习</button>
           <button v-if="!desktopActions && simple && (item.card || item.rawCard || !busy)" type="button" class="correction-toggle" :disabled="busy" :aria-expanded="corrections" @click="toggleCorrections">{{ corrections ? '收起编辑' : '修改题目' }}</button>
         </div>

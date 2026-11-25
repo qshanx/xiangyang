@@ -19,7 +19,7 @@
     <section class="results" aria-label="本页解题结果">
       <div class="grip" aria-hidden="true"></div>
       <nav v-if="batch.pages.length > 1" class="pages" aria-label="切换页码">
-        <button v-for="(item, index) in batch.pages" :key="item.id" type="button" :disabled="busy"
+        <button v-for="(item, index) in batch.pages" :key="item.id" type="button" :disabled="busy && !previewPages"
           :aria-pressed="page.id === item.id" @click="$emit('page', item.id)">第 {{ index + 1 }} 页</button>
       </nav>
       <nav v-if="questions.length" ref="numbers" class="numbers" aria-label="切换题目">
@@ -33,16 +33,19 @@
           <div v-for="option in candidate.card?.options" :key="option.label" class="option">
             <strong>{{ option.label }}.</strong><span v-html="renderRichMarkdown(option.content)" />
           </div>
-          <figure v-if="image && sourceRegions.length" class="question-source" aria-label="本题原图">
+          <figure v-if="sourceRegions.length" class="question-source" aria-label="本题原图">
             <figcaption>本题原图</figcaption>
-            <div v-for="(region, index) in sourceRegions" :key="index" class="source-crop"
+            <div v-for="(region, index) in sourceRegions" :key="`${region.pageId}:${index}`" class="source-crop"
               :data-role="region.role || 'stem'" :style="{ '--source-ratio': region.rect.width / region.rect.height }">
-              <img :src="image" :style="cropImageStyle(region.rect)" :alt="region.role === 'material' ? '本题配图' : '本题原卷截图'">
+              <img :src="linkedImages ? linkedImages[region.pageId] : image" :style="cropImageStyle(region)" :alt="region.role === 'material' ? '本题配图' : '本题原卷截图'">
             </div>
           </figure>
           <template v-if="answer">
-            <h2>解析</h2><div v-html="renderRichMarkdown(answer.explanation)" />
+            <h2>解析</h2><div v-html="renderRichMarkdown(answer.explanation.replace(/\\n(?![A-Za-z])/g, '\n'))" />
             <p class="answer-label">答案</p><div v-html="renderRichMarkdown(answer.answer)" />
+            <template v-if="linkedImages && candidate.card?.userAnswer">
+              <p class="answer-label">原作答</p><div v-html="renderRichMarkdown(candidate.card.userAnswer)" />
+            </template>
             <p v-if="error" role="alert">{{ error }}</p>
           </template>
           <template v-else-if="syncPending">
@@ -59,6 +62,10 @@
           <p role="status">{{ busy ? status || '正在定位题目…' : error || '本页还没有识别到题目。' }}</p>
           <button v-if="!busy && batch.status === 'draft'" type="button" @click="$emit('retry')">重试定位</button>
         </template>
+        <template v-if="collectionSyncPending">
+          <p role="status">收录结果已保留，列表暂未同步。</p>
+          <button type="button" :disabled="busy" @click="$emit('retry-collection-read')">重试读取收录结果</button>
+        </template>
         <button v-if="!busy && !syncPending && batch.status === 'draft'" class="edit" type="button" :disabled="busy" @click="$emit('edit')">题框有误？</button>
       </div>
       <footer>
@@ -72,31 +79,42 @@
 
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { photoCandidateOnPage, type BatchView, type CandidateView, type Rect } from '@/modules/photo-study'
+import { photoCandidateOnPage, type BatchView, type CandidateView, type Region } from '@/modules/photo-study'
 import { renderRichMarkdown } from '@/utils/richMarkdown'
 
 const props = defineProps<{
   batch: BatchView; page: BatchView['pages'][number]; image?: string; imageFailed: boolean
   candidate?: CandidateView | null; answer?: { answer: string; explanation: string }; busy: boolean
-  status: string; error: string; syncPending: boolean; canSave: boolean; canAsk: boolean
+  status: string; error: string; syncPending: boolean; canSave: boolean; canAsk: boolean; previewPages?: boolean; linkedImages?: Record<string, string>; collectionSyncPending?: boolean
 }>()
 defineEmits<{
-  page: [id: string]; question: [id: string]; capture: []; close: []; retry: []; 'image-retry': []; edit: []; save: []; ask: []
+  page: [id: string]; question: [id: string]; capture: []; close: []; retry: []; 'image-retry': []; 'retry-collection-read': []; edit: []; save: []; ask: []
 }>()
 const paper = ref<HTMLElement>(), copy = ref<HTMLElement>(), numbers = ref<HTMLElement>()
-const questions = computed(() => props.batch.candidates.filter(item => photoCandidateOnPage(item, props.page.id)))
+const questions = computed(() => {
+  const onPage = props.batch.candidates.filter(item => photoCandidateOnPage(item, props.page.id) || props.linkedImages && item.regions.some(region => region.pageId === props.page.id))
+  return !onPage.length && props.linkedImages && props.candidate ? [props.candidate] : onPage
+})
 const number = (id: string) => questions.value.findIndex(item => item.id === id) + 1
-function questionRegions(item?: CandidateView | null) {
-  const { id, width, height } = props.page
-  if (!width || !height) return []
-  return (item?.regions || []).filter(region => region.pageId === id && region.role !== 'answer' && region.rect.width > 0 && region.rect.height > 0)
+function questionRegions(item?: CandidateView | null): Region[] {
+  const regions = item?.regions || []
+  const frame = props.linkedImages && item ? props.page.agent?.questionFrames?.find(entry => entry.candidateId === item.id) : undefined
+  if (frame && regions.every(region => region.pageId !== props.page.id)) return frame.regions
+  return regions.filter(region => region.pageId === props.page.id && region.role !== 'answer' && region.rect.width > 0 && region.rect.height > 0)
 }
 const sourceRegions = computed(() => {
-  const groups = questionRegions(props.candidate).map(region => [region])
+  const candidate = props.candidate
+  const linked = props.linkedImages && candidate?.regions.filter(region => {
+    const page = props.batch.pages.find(item => item.id === region.pageId)
+    return page && props.linkedImages?.[region.pageId] && region.role !== 'answer' && region.rect.width > 0 && region.rect.height > 0
+      && (region.rect.width < page.width || region.rect.height < page.height)
+  })
+  const regions = linked && linked.length ? linked : props.image ? questionRegions(candidate) : []
+  const groups = regions.map(region => [region])
   for (let index = 0; index < groups.length; index++) {
     const group = groups[index]
-    const otherIndex = groups.findIndex((other, next) => next > index && group.some(({ rect }) => other.some(({ rect: other }) =>
-      rect.x < other.x + other.width && other.x < rect.x + rect.width &&
+    const otherIndex = groups.findIndex((other, next) => next > index && group.some(({ rect, pageId }) => other.some(({ rect: other, pageId: otherPage }) =>
+      pageId === otherPage && rect.x < other.x + other.width && other.x < rect.x + rect.width &&
       rect.y < other.y + other.height && other.y < rect.y + rect.height)))
     if (otherIndex < 0) continue
     group.push(...groups[otherIndex])
@@ -109,16 +127,32 @@ const sourceRegions = computed(() => {
       x, y, width: Math.max(rect.x + rect.width, other.rect.x + other.rect.width) - x,
       height: Math.max(rect.y + rect.height, other.rect.y + other.rect.height) - y,
     } }
-  }))
+  })).map(region => {
+    if (!props.linkedImages || region.role !== 'material') return region
+    const page = props.batch.pages.find(item => item.id === region.pageId)
+    const containsQuestion = candidate?.regions.some(item => item.pageId === region.pageId && item.role !== 'material')
+      || props.batch.candidates.some(item => item.id !== candidate?.id && (photoCandidateOnPage(item, region.pageId)
+        || item.regions.some(other => other.pageId === region.pageId)))
+      || page?.agent?.questionFrames?.some(frame => frame.candidateId !== candidate?.id)
+    if (!page || containsQuestion) return region
+    // Give a dedicated continuation figure room for labels clipped by its detected box.
+    const { rect } = region
+    const horizontal = Math.ceil(page.width * 0.07), vertical = Math.ceil(page.height * 0.04)
+    const x = Math.max(0, rect.x - horizontal), y = Math.max(0, rect.y - vertical)
+    const width = Math.min(page.width, rect.x + rect.width + horizontal) - x
+    const height = Math.min(page.height, rect.y + rect.height + vertical) - y
+    return { ...region, rect: { x, y, width, height } }
+  })
 })
 const frames = computed(() => questions.value.flatMap(item => questionRegions(item).map(({ role, rect }, index) => {
   const { width, height } = props.page
   return { id: item.id, role, key: `${item.id}:${index}`, style: { left: `${rect.x / width * 100}%`, top: `${rect.y / height * 100}%`, width: `${rect.width / width * 100}%`, height: `${rect.height / height * 100}%` } }
 })))
-function cropImageStyle(rect: Rect) {
+function cropImageStyle({ pageId, rect }: Region) {
+  const page = props.batch.pages.find(item => item.id === pageId) || props.page
   return {
-    width: `${props.page.width / rect.width * 100}%`,
-    height: `${props.page.height / rect.height * 100}%`,
+    width: `${page.width / rect.width * 100}%`,
+    height: `${page.height / rect.height * 100}%`,
     left: `${-rect.x / rect.width * 100}%`,
     top: `${-rect.y / rect.height * 100}%`,
   }
