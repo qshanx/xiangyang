@@ -549,7 +549,7 @@ function crossPageScenarios() {
    }else if(key==='live-interval'||key==='live-q8'){
     const item=q('C-Q3',key==='live-q8'?8:5)
     Object.assign(item.card,{title:key==='live-q8'?originalQ8:'已知 m>0，xy>0，当 x+y=2 时，不等式 2/x+m/y≥4 恒成立，求 m 的取值范围。'})
-    payload={questions:[item]}
+    payload={questions:key==='live-interval'?[item,q('C-Q2',6)]:[item]}
    }else if(key==='C-01')payload={questions:[q('C-Q1',1,[],true),q('C-Q2',2,[],true),q('C-Q3',3)]}
    else if(key==='C-02'){
     const answer=make('3','answer',rect('C-02','C-Q3-answer'),orig('C-Q3'))
@@ -640,12 +640,31 @@ function crossPageScenarios() {
     finally {save(); t.diagnostic(JSON.stringify(row))}
    }
    assert.ok(rows.every(x=>x.status==='pass'),rows.filter(x=>x.status==='fail').map(x=>x.name+': '+x.error).join('; '))
+   async function returnCompletedToBatch(sessionPath: string, source: string) {
+    await go('.coaching-completed')
+    assert.equal(new URL(page.url()).pathname, sessionPath, '已保存后留在同一辅导页')
+    assert.equal(await page.$eval('.coaching-completed', node => node.textContent?.trim()), '本题已完成')
+    const target = new URL(new URL(page.url()).searchParams.get('returnTo')!, base)
+    assert.equal(target.searchParams.get('batch'), new URL(source).searchParams.get('batch'))
+    assert.equal(await page.$eval('.learning-controls .stage-next', node => node.textContent?.trim()), '返回本次上传')
+    await click('.learning-controls .stage-next')
+    await page.waitForFunction((batchId: string, candidateId: string) => location.pathname === '/student/photo-study'
+      && new URLSearchParams(location.search).get('batch') === batchId
+      && new URLSearchParams(location.search).get('candidate') === candidateId, {}, target.searchParams.get('batch'), target.searchParams.get('candidate'))
+    await go('.desktop-record .learning-completed')
+    await page.waitForFunction(() => document.querySelector('.start-learning')?.textContent?.trim() === '查看学习记录')
+    return target
+   }
    order=['live-interval']
    await page.goto(base+'/student/wrong-book',{waitUntil:'domcontentloaded'})
    await click('.header-actions .capture-action.upload')
    await go('.capture-intent button:first-child[aria-pressed=true]')
    await (await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')).uploadFile(imageFile)
    await until(async()=>await page.$('.start-learning:not(:disabled)'))
+   await go('.desktop-record nav button:nth-child(2)')
+   const intervalSource = '.desktop-record .title'
+   if (!await page.$eval(intervalSource, node => node.textContent?.includes('恒成立'))) await click('.desktop-record nav button[aria-pressed="false"]')
+   await page.waitForFunction(selector => document.querySelector(selector)?.textContent?.includes('恒成立'), {}, intervalSource)
    const sourceUrl=page.url()
    await click('.start-learning:not(:disabled)')
    await go('.photo-session-coach .learning-map')
@@ -671,11 +690,24 @@ function crossPageScenarios() {
    assert.equal(assessed.dialoguePractice.rounds.length,1)
    await page.waitForFunction(()=>document.querySelector<HTMLButtonElement>('.learning-controls .stage-next')?.textContent?.trim()==='完成本题' && !document.querySelector<HTMLButtonElement>('.learning-controls .stage-next')?.disabled)
    await click('.learning-controls .stage-next')
-   await page.waitForFunction(()=>location.pathname==='/student/wrong-book')
+   const batchTarget = await returnCompletedToBatch(sessionPath, sourceUrl)
    const done=await snapshot()
    assert.ok(done.completion?.completedAt)
-   await page.goto(sourceUrl,{waitUntil:'domcontentloaded'})
-   await page.waitForFunction(()=>document.querySelector('.start-learning')?.textContent?.trim()==='继续学习')
+   const restoredBatch = await call('photo-study/batches/' + batchTarget.searchParams.get('batch'))
+   const finishedCandidate = restoredBatch.candidates.find(candidate => candidate.id === batchTarget.searchParams.get('candidate'))
+   assert.equal(finishedCandidate.sessionId, sessionId)
+   assert.equal(finishedCandidate.coachingCompleted, true)
+   assert.equal(restoredBatch.candidates.filter(candidate => candidate.coachingCompleted).length, 1)
+   await click('.desktop-record nav button[aria-pressed="false"]')
+   await page.waitForFunction(() => document.querySelector('.start-learning')?.textContent?.trim() === '开始学习')
+   assert.equal(await page.$('.desktop-record .learning-completed'), null)
+   await click('.start-learning:not(:disabled)')
+   await go('.photo-session-coach .learning-map')
+   assert.notEqual(new URL(page.url()).pathname, sessionPath, '同一批次另一道题仍可直接学习')
+   await click('.coach-back')
+   await go('.desktop-record nav button[aria-pressed="false"]')
+   await click('.desktop-record nav button[aria-pressed="false"]')
+   await go('.desktop-record .learning-completed')
    await click('.start-learning:not(:disabled)')
    await go('.coaching-completed')
    assert.equal(new URL(page.url()).pathname,sessionPath)
@@ -724,11 +756,9 @@ function crossPageScenarios() {
    await go('.learning-controls .stage-next:not(:disabled)')
    await q8Shot('1172-Q8-02-首答正确')
    await click('.learning-controls .stage-next')
-   await page.waitForFunction(()=>location.pathname==='/student/wrong-book')
+   await returnCompletedToBatch(q8Path, q8Source)
    const q8Done=await q8Snapshot()
    assert.ok(q8Done.completion?.completedAt)
-   await page.goto(q8Source,{waitUntil:'domcontentloaded'})
-   await page.waitForFunction(()=>document.querySelector('.start-learning')?.textContent?.trim()==='继续学习')
    await click('.start-learning:not(:disabled)')
    await go('.coaching-completed')
    assert.equal(new URL(page.url()).pathname,q8Path)
@@ -807,11 +837,9 @@ function crossPageScenarios() {
    await go(completeQuestion)
    await shot('991-03-同题订正判对')
    await click(completeQuestion)
-   await page.waitForFunction(()=>location.pathname==='/student/wrong-book')
+   await returnCompletedToBatch(recurrencePath, recurrenceSource)
    const completed = await recurrenceSnapshot()
    assert.ok(completed.completion?.completedAt)
-   await page.goto(recurrenceSource,{waitUntil:'domcontentloaded'})
-   await page.waitForFunction(()=>document.querySelector('.start-learning')?.textContent?.trim()==='继续学习')
    await click('.start-learning:not(:disabled)')
    await go('.coaching-completed')
    assert.equal(new URL(page.url()).pathname,recurrencePath)

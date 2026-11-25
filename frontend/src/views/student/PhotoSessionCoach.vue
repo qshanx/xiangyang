@@ -39,7 +39,7 @@
         <p v-if="imageRestoreFailed" class="error" role="alert">待发送图片尚未恢复，未发送任何替代文字。请重新选择图片，或明确放弃后继续。<ElButton native-type="button" class="photo-added-control" data-testid="discard-unrestorable-image" :disabled="busy || snapshot?.historicalVersion" @click="discardUnrestorableImage">放弃待发送图片</ElButton></p>
         <p v-if="error" class="error" role="alert">{{ error }} <button v-if="pending" type="button" :disabled="snapshot?.historicalVersion || busy" @click="retry">重试原请求</button><button type="button" :disabled="snapshot?.historicalVersion || busy" @click="load">同步进度</button></p>
         <p v-if="snapshot.dialoguePending" role="status">上次练习尚未完成。<button type="button" :disabled="snapshot?.historicalVersion || busy" @click="retryDialogue">继续处理</button><button type="button" :disabled="snapshot?.historicalVersion || busy" @click="pausePractice">暂停练习</button></p>
-        <p v-if="snapshot.completion" class="coaching-completed" role="status">本次辅导已结束</p>
+        <p v-if="snapshot.completion" class="coaching-completed" role="status">{{ desktopBatchCompletion ? '本题已完成' : '本次辅导已结束' }}</p>
         <form class="composer" :class="{'voice-recording': voiceInputState === 'recording'}" @submit.prevent="send" @paste="pasteImage" @dragover.prevent @drop.prevent="dropImage">
           <div v-if="!mobileFollowup || phase === 'practice' || phase === 'review'" class="learning-controls">
             <div v-if="phase === 'practice'" class="practice-actions"><button v-if="!snapshot.dialoguePractice" type="button" :disabled="snapshot?.historicalVersion || busy || !!pending" @click="act('start', input || '请根据原题出一道变式题。')">开始练习</button><template v-else-if="snapshot.dialoguePractice.status === 'active'"><button v-if="snapshot.dialoguePractice.canContinue" type="button" :disabled="snapshot?.historicalVersion || busy || !!pending" @click="act('chat','请继续练习。')">继续练习</button><button type="button" :disabled="snapshot?.historicalVersion || busy || !!pending" @click="act('hint','给我一点提示')">给点提示</button><button v-for="label in ['简单一点','难一点','换一道']" :key="label" type="button" :disabled="snapshot?.historicalVersion || busy || !!pending" @click="act(label==='简单一点'?'easier':label==='难一点'?'harder':'next',label)">{{ label === '换一道' ? '再练一道' : label }}</button><button type="button" :disabled="snapshot?.historicalVersion || busy" @click="pausePractice">暂停</button></template><button v-else-if="snapshot.dialoguePractice.status === 'paused'" type="button" :disabled="snapshot?.historicalVersion || busy || !!pending" @click="act('resume','')">继续练习</button></div>
@@ -48,7 +48,7 @@
               <span v-if="!snapshot.completion && !snapshot.canComplete" role="status">先完成并答对一道变式题</span>
               <ElButton class="primary stage-next photo-added-control" native-type="button"
                 :disabled="snapshot.historicalVersion || busy || !!pending || voiceInputState !== 'idle' || (!snapshot.completion && !snapshot.canComplete)"
-                @click="completeQuestion">{{ snapshot.completion ? (mobileFollowup ? '返回本次上传' : '返回错题本') : '完成本题' }}</ElButton>
+                @click="completeQuestion">{{ snapshot.completion ? (mobileFollowup || desktopBatchCompletion ? '返回本次上传' : '返回错题本') : '完成本题' }}</ElButton>
             </template>
             <span v-else-if="!snapshot.canComplete" role="status">先完成并答对一道变式题</span>
           </div>
@@ -117,6 +117,7 @@ const returnToUpload = computed(() => {
 })
 const mobileAtEntry = window.matchMedia('(max-width:768px)').matches
 const mobileFollowup = computed(() => !props.embedded && mobileAtEntry && returnToUpload.value && route.query.mobileFollowup === '1')
+const desktopBatchCompletion = computed(() => !props.embedded && !mobileAtEntry && returnToUpload.value)
 const base = `/student/photo-study/sessions/${props.sessionId}/coaching`
 const api = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/,'')
 function reportLatency(kind: 'map' | 'action') {
@@ -282,7 +283,10 @@ async function load() {
   const loaded = await session.perform(signal => request.get(base,{signal}), {
     complete(value) {
       apply(value)
-      if(pending.value && (conflicted.value || pending.value.body?.action==='dialogue_chat')){
+      if (desktopBatchCompletion.value && pending.value?.body?.action === 'complete' && snapshot.value?.completion) {
+        clearPending()
+        session.clearCompletion()
+      } else if(pending.value && (conflicted.value || pending.value.body?.action==='dialogue_chat')){
         const body=pending.value.body, requestId=body instanceof FormData?body.get('requestId'):body.requestId
         if(snapshot.value?.dialoguePending?.requestId!==requestId){
           if(body.action!=='dialogue_answer'&&!pending.value.submittedAnswer&&snapshot.value?.messages.some(message=>message.role==='user'&&message.requestId===requestId)){if(!pending.value.preserveComposer){input.value='';session.remember(phase.value,'')}image.value=null}
@@ -319,7 +323,12 @@ async function run(intent:Intent) {
       apply(value); clearPending()
       if(intent.body?.action==='complete') {
         if(!snapshot.value?.completion)throw new Error('完成状态尚未确认，请同步记录后重试。')
-        session.clearCompletion();if(mobileFollowup.value){await back();return}if(await router.push(bookReturnPath())||router.currentRoute.value.path!=='/student/wrong-book')return;ElMessage({message:questionLearningCompletionMessage,type:'success',duration:7000,showClose:true,customClass:'coaching-completion-feedback',appendTo:document.querySelector<HTMLElement>('[data-student-garden]')||document.body});showCoachingCompletionFireworks();return
+        session.clearCompletion()
+        if (mobileFollowup.value) { await back(); return }
+        if (!desktopBatchCompletion.value && (await router.push(bookReturnPath()) || router.currentRoute.value.path !== '/student/wrong-book')) return
+        ElMessage({message:questionLearningCompletionMessage,type:'success',duration:7000,showClose:true,customClass:'coaching-completion-feedback',appendTo:document.querySelector<HTMLElement>('[data-student-garden]')||document.body})
+        showCoachingCompletionFireworks()
+        return
       }
       if(intent.body?.action==='dialogue_answer'&&snapshot.value?.dialoguePractice?.draftAnswer&&!snapshot.value.dialoguePractice.rounds.some(round=>round.id===intent.body.questionId&&round.responses.some(response=>response.requestId===intent.body.requestId))){
         const round=snapshot.value.dialoguePractice.rounds.find(round=>round.id===intent.body.questionId)
@@ -372,7 +381,7 @@ function navigate(viewPhase:Phase){if(viewPhase!==phase.value)void act('enter','
 function bookReturnPath(){const value=route.query.returnTo;return typeof value==='string'&&/^\/student\/wrong-book(?:\?[^#]*)?$/.test(value)?value:'/student/wrong-book'}
 async function completeQuestion(){
  if(!snapshot.value||snapshot.value.historicalVersion||busy.value||pending.value||imageRestoreFailed.value||voiceInputState.value!=='idle')return
- if(snapshot.value.completion){if(mobileFollowup.value)await back();else await router.push(bookReturnPath());return}
+ if(snapshot.value.completion){if(mobileFollowup.value || desktopBatchCompletion.value)await back();else await router.push(bookReturnPath());return}
  if(!snapshot.value.canComplete){error.value='先完成并答对一道变式题';return}
  try{await execute('/action',session.completionCommand())}catch{error.value='本浏览器暂时无法保存完成请求，请释放存储空间后重试。'}
 }

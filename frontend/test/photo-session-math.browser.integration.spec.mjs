@@ -181,13 +181,16 @@ async function openMapFixture(browser, changes = {}, options = {}) {
     snapshot = { ...snapshot, messages: [...snapshot.messages, { role: 'user', content: body.message, requestId: body.requestId }] }
    }
    snapshot = { ...snapshot, version: snapshot.version + 1 }
+   if (body.action === 'complete' && options.completionResponseLost) return request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '合成完成响应丢失' }) })
    return reply(snapshot)
   }
   if (path.endsWith('/read-aloud-blocks')) { readAloudRefs.push(url.searchParams.get('sourceRef')); return reply({ blocks: [], contentVersion: 'fixture' }) }
   if (path.endsWith(`/sessions/${sid}/source-image`)) return request.respond(options.sourceImage ? { status: 200, contentType: 'image/png', body: options.sourceImage } : { status: options.sourceImageStatus || 404, contentType: 'application/json', body: '{}' })
   return reply([])
  })
- await page.goto(`${base}/student/photo-study/sessions/${sid}`)
+ const route = new URL(`/student/photo-study/sessions/${sid}`, base)
+ if (options.returnTo) route.searchParams.set('returnTo', options.returnTo)
+ await page.goto(route.href)
  await page.waitForSelector(options.loadFailures ? '.photo-session-coach > [role="status"]' : '.workspace')
  const settled = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
  async function stream(index = 0) {
@@ -278,6 +281,27 @@ test('拍题复合作答和判分反馈留在原题卡，提交刷新不改原�
   const historical = await openMapFixture(browser, { ...history, historicalVersion: true }, { actorId: 41 })
   try { await visibleAnswers(historical.page, true); assert.equal(await historical.page.$eval('.stage-next', button => button.disabled), true); assert.equal(historical.actionRequests.length, 0) }
   finally { await historical.close() }
+ } finally { await fixture.close() }
+}))
+
+test('桌面拍题保存响应丢失时先留页，重读完成回执后可直接返回原批次', { skip: !base || !chrome, timeout: 30000 }, () => mapBrowser(async browser => {
+ const returnTo = '/student/photo-study?batch=synthetic-batch&candidate=synthetic-question'
+ const fixture = await openMapFixture(browser, { phase: 'practice', canComplete: true }, { actorId: 41, returnTo, completionResponseLost: true })
+ const { page } = fixture
+ try {
+  await page.click('.stage-next:not(:disabled)')
+  await page.waitForFunction(() => document.querySelector('.learning-panel > .error')?.textContent.includes('合成完成响应丢失'))
+  assert.equal(new URL(page.url()).pathname, '/student/photo-study/sessions/' + fixture.sid)
+  assert.equal(await page.$('.coaching-completed'), null)
+  assert.ok(fixture.snapshot().completion?.completedAt)
+  await page.reload()
+  await page.waitForSelector('.coaching-completed', { visible: true })
+  assert.equal(await page.$eval('.coaching-completed', node => node.textContent.trim()), '本题已完成')
+  const back = await page.waitForSelector('.stage-next:not(:disabled)')
+  assert.equal(await back.evaluate(button => button.textContent.trim()), '返回本次上传')
+  await back.click()
+  await page.waitForFunction(target => location.pathname + location.search === target, {}, returnTo)
+  assert.deepEqual(fixture.actionRequests.map(({ body }) => body.action), ['complete'])
  } finally { await fixture.close() }
 }))
 
