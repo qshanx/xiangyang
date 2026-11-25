@@ -18,6 +18,13 @@ import { createHash, randomUUID } from 'crypto'
 import { SendMessageDto } from './dto/chat-session.dto'
 import { ChunkResult, RetrievalService } from '../rag/retrieval.service'
 import { LlmService, type AnswerOptions } from '../rag/llm.service'
+import { resolveCoachAnswer } from '../rag/ai-coach-answer-context'
+import type { VerifiedIncorrectCoachAnswer } from '../rag/coach-answer-feedback'
+import {
+  COACH_CARD_WRONG_QUESTION_OWNER,
+  PRIVATE_COACH_CARD_ORIGIN,
+  type CoachCardWrongQuestionOwner,
+} from '../learning-core/correction/public/v1'
 import { EmbeddingService } from '../rag/embedding.service'
 import { AiRouterService } from '../ai/ai-router.service'
 import type { AttachmentInfo } from '../ai/ai-router.service'
@@ -110,6 +117,7 @@ type StudentMessageStreamEvent =
       agentUiUpdates?: CoachAgentUiUpdate[]
       modelName?: string
       content: string
+      committedAppendix?: string
       sources: SourceCitation[]
       stateVersion: number
       evidenceRefs?: string[]
@@ -118,6 +126,7 @@ type StudentMessageStreamEvent =
       assistantMessage?: StudentV1LearningUnitMessage & { sources?: SourceCitation[] }
     }
 
+const coachCardCollectedText = '\n\n已加入错题本。'
 const unverifiedTextbookSourceNotice = '当前无法核验所选教材的相关原文和来源，请稍后重试或换个问题。'
 
 function normalizeTextbookWordText(text: string): string {
@@ -190,6 +199,7 @@ export class StudentService {
     private readonly versionSourceStorage: Pick<DocumentVersionSourceStorage, 'resolveImmutablePath'> = new LocalDocumentVersionSourceStorage(),
     @Optional() private readonly reportTool?: StudentReportTool,
     @Optional() @Inject(CHAT_COMPLETION_PORT) private readonly agentChat?: ChatCompletionPort,
+    @Optional() @Inject(COACH_CARD_WRONG_QUESTION_OWNER) private readonly coachCardWrongQuestions?: CoachCardWrongQuestionOwner,
   ) { this.conversation = new ConversationContext(prisma, retrieval) }
 
   private async findGatewayStreamModel(modelId?: number): Promise<{
@@ -488,6 +498,7 @@ export class StudentService {
     if (dto[processTurn]?.resumeContent !== undefined && resolution.kind !== 'selected') throw new StudentMessageStreamError('COACH_RESUME_UNAVAILABLE', '教练配置已变化，已保存内容保留，请确认模型工具能力后继续。')
     let content = resolution.kind === 'clarify' ? resolution.message : ''
     let sources: SourceCitation[] = []
+    let incorrectCoachAnswer: VerifiedIncorrectCoachAnswer | undefined
     if (resolution.kind === 'selected') {
       if (!model) throw new StudentMessageStreamError('COACH_UNAVAILABLE', 'AI 教练暂时不可用，请稍后重试。')
       if (dto.attachments?.length) throw new StudentMessageStreamError('COACH_TEXT_REQUIRED', '本次学习请先用文字描述问题或粘贴要学习的单词。')
@@ -563,6 +574,7 @@ export class StudentService {
             subject: session.subject || '数学',
             grade: session.grade || '',
             historyMessages,
+            ...(boundCard ? { onIncorrectCoachAnswer: (grade: VerifiedIncorrectCoachAnswer) => { incorrectCoachAnswer = grade } } : {}),
             ...(signal ? { signal } : {}),
           })
           for await (const token of result.stream) { signal?.throwIfAborted(); content += token; yield { type: 'text_delta', text: token } }
@@ -580,11 +592,12 @@ export class StudentService {
     const persistence = await this.persistLearningUnitTurn({
       sessionId: session.id, userId, expectedSessionKbIds: session.selectedKbIds,
       expectedInstructionVersionId: resolution.kind === 'selected' ? resolution.instruction.versionId : undefined,
-      dto, studentName, assistantContent: content, responseSources, evidenceContext,
+      dto, studentName, assistantContent: content, responseSources, evidenceContext, incorrectCoachAnswer, signal,
     })
     const replay = persistence.kind === 'replay' ? persistence.response : null
     const turn = persistence.kind === 'recorded' ? persistence.turn : null
-    yield { type: 'completed', content: replay?.content || content, sources: replay?.sources || responseSources,
+    yield { type: 'completed', content: replay?.content || turn?.assistantMessage.content || content, sources: replay?.sources || responseSources,
+      ...(turn?.assistantMessage.content === content + coachCardCollectedText ? { committedAppendix: coachCardCollectedText } : {}),
       stateVersion: replay?.stateVersion || turn?.assistantMessage.sequence || 0,
       evidenceRefs: replay?.evidenceRefs || turn?.evidenceRefs || [], evidenceCorrelationId: evidenceContext?.correlationId,
       userMessage: replay?.userMessage || turn?.userMessage,
@@ -680,6 +693,10 @@ export class StudentService {
       ordinary: !dto.contentScope && !dto.learningMode && !dto.taskRef,
       subject: session.subject || undefined, grade: session.grade || undefined, studentName,
     })
+    let incorrectCoachAnswer: VerifiedIncorrectCoachAnswer | undefined
+    if (conversationTurn.options.historyMessages?.some(row => row.coachAnswer?.question.type === 'single_choice')) {
+      conversationTurn.options.onIncorrectCoachAnswer = grade => { incorrectCoachAnswer = grade }
+    }
     const { instructionPrompts = [], instructionNames = [], historyMessages = [] } = conversationTurn.options
     const instructionPromptSource = conversationTurn.instructionSource
 
@@ -919,13 +936,14 @@ export class StudentService {
       assistantContent: reply,
       responseSources,
       evidenceContext,
+      incorrectCoachAnswer,
     })
     if (persistence.kind === 'replay') return persistence.response
     const transactionResult = persistence.turn
 
     const response: StudentV1SendMessageResponse = {
       role: 'assistant',
-      content: reply,
+      content: transactionResult.assistantMessage.content,
       sources: responseSources,
       modelName: modelLabel,
     }
@@ -946,6 +964,8 @@ export class StudentService {
     assistantContent: string
     responseSources: SourceCitation[]
     evidenceContext?: LearningUnitEvidenceContext
+    incorrectCoachAnswer?: VerifiedIncorrectCoachAnswer
+    signal?: AbortSignal
     agentCompletion?: { runId: string; waiting: boolean; signal?: AbortSignal }
   }): Promise<StudentV1TurnPersistence> {
     const {
@@ -960,6 +980,7 @@ export class StudentService {
     } = input
     try {
       const turn = await this.prisma.$transaction(async tx => {
+        input.signal?.throwIfAborted()
         input.agentCompletion?.signal?.throwIfAborted()
         const process = dto[processTurn]
         const nextSeq = process?.sequence ?? (await tx.chatMessage.count({ where: { sessionId } })) + 1
@@ -988,6 +1009,20 @@ export class StudentService {
             ...(dto[recognizedImageContext] ? { sources: { coachImageRecognition: dto[recognizedImageContext] } } : {}),
           },
         })
+        let committedContent = assistantContent
+        const grade = input.incorrectCoachAnswer
+        const card = grade?.answer
+        if (grade && card?.sourceMessageDigest && card.question.options && this.coachCardWrongQuestions
+          && !dto.learningMode && !dto.contentScope && !dto.taskRef && !dto.agentSubmission && !dto.attachments?.length
+          && process?.resumeContent === undefined) {
+          await this.coachCardWrongQuestions.record({
+            userId, sessionId, sourceMessageId: card.sourceMessageId, sourceMessageDigest: card.sourceMessageDigest,
+            answerMessageId: userMessage.id, answerMessageDigest: createHash('sha256').update(dto.content).digest('hex'),
+            stem: card.question.stem, options: card.question.options.map(({ label, text }) => ({ label, content: text })),
+            selectedLabel: grade.selectedLabel, correctLabel: grade.correctLabel, hint: grade.hint,
+          }, tx)
+          committedContent += coachCardCollectedText
+        }
         if (process) {
           const expectedRunId = input.agentCompletion?.runId || process.agentRunId
           const running = expectedRunId ? readCoachAgentState((await tx.chatMessage.findUniqueOrThrow({ where: { id: process.assistantMessageId } })).agentState) : null
@@ -995,7 +1030,7 @@ export class StudentService {
           if (running) running.status = input.agentCompletion?.waiting ? 'waiting' : 'completed'
           const completed = await tx.chatMessage.updateMany({
             where: { id: process.assistantMessageId, sessionId, contentType: 'process_pending' },
-            data: { content: assistantContent, sources: responseSources as any, contentType: null, ...(running ? { agentState: running } : {}) },
+            data: { content: committedContent, sources: responseSources as any, contentType: null, ...(running ? { agentState: running } : {}) },
           })
           if (completed.count !== 1) throw new ConflictException('本次回答已结束，请重新提问')
         }
@@ -1005,7 +1040,7 @@ export class StudentService {
           data: {
             sessionId,
             role: 'assistant',
-            content: assistantContent,
+            content: committedContent,
             sequence: nextSeq + 1,
             sources: responseSources as any,
           },
@@ -1047,6 +1082,7 @@ export class StudentService {
           if (result.status !== 'recorded') throw new LearningEvidenceReplayRequired()
           evidenceRefs = [result.evidenceRef]
         }
+        input.signal?.throwIfAborted()
         input.agentCompletion?.signal?.throwIfAborted()
         return {
           userMessage: publicCoachAgentMessage(userMessage),
@@ -2246,8 +2282,11 @@ async *streamMessage(
           await tx.chatMessage.update({ where: { id: assistant.id }, data: { contentType: 'process_pending', agentState: state as any } })
           // A pre-model source check has no generated answer to continue.
           const retrySourceCheck = !state.materialContext && assistant.content === unverifiedTextbookSourceNotice
+          const retryNativeCard = !dto.agentSubmission && !dto.learningMode && !dto.attachments?.length
+            && existing.content.includes('[AI_COACH_ANSWER]')
+            && (await resolveCoachAnswer(tx, { sessionId, question: existing.content, beforeSequence: existing.sequence }))?.question.type === 'single_choice'
           return { userMessageId: existing.id, assistantMessageId: assistant.id, sequence: existing.sequence, agentRunId: state.runId,
-            resumeContent: retrySourceCheck ? undefined : assistant.content, resumeUi: state.ui }
+            resumeContent: retrySourceCheck || retryNativeCard ? undefined : assistant.content, resumeUi: state.ui }
         }
         throw new ConflictException('本次操作已保存，请刷新查看；重新提问会创建新的尝试')
       }
@@ -2340,6 +2379,7 @@ async *streamMessage(
             ...(event.assistantMessage ? { assistantMessage: { ...event.assistantMessage, content: publicContent, agentUi: undefined } } : {}) }
           continue
         }
+        if (event.type === 'completed' && event.committedAppendix) yield { type: 'text_delta', text: event.committedAppendix }
         yield event.type === 'completed' && dto[submittedAgentUi] && !event.agentUiUpdates ? { ...event, agentUiUpdates: dto[submittedAgentUi] } : event
       }
     } finally {
@@ -2372,6 +2412,7 @@ async *streamMessage(
     }
     this.assertRequestKbIdsMatch(session.selectedKbIds, dto.kbIds)
 
+    let incorrectCoachAnswer: VerifiedIncorrectCoachAnswer | undefined
     const completeTurn = async function* (assistantContent: string, candidateSources: SourceCitation[]) {
       signal?.throwIfAborted()
       const responseSources = this.sourceCitations.selectForAnswer(assistantContent, candidateSources)
@@ -2384,6 +2425,8 @@ async *streamMessage(
         assistantContent,
         responseSources,
         evidenceContext,
+        incorrectCoachAnswer,
+        signal,
       })
       if (persistence.kind === 'replay') {
         const replayAfterConflict = persistence.response
@@ -2402,7 +2445,8 @@ async *streamMessage(
       const transactionResult = persistence.turn
       yield {
         type: 'completed' as const,
-        content: assistantContent,
+        content: transactionResult.assistantMessage.content,
+        ...(transactionResult.assistantMessage.content === assistantContent + coachCardCollectedText ? { committedAppendix: coachCardCollectedText } : {}),
         sources: responseSources,
         stateVersion: transactionResult.assistantMessage.sequence,
         evidenceRefs: transactionResult.evidenceRefs,
@@ -2593,6 +2637,7 @@ async *streamMessage(
           promptProfile: 'ai_learning_coach' as const,
         }
 
+    if (boundCard) options.onIncorrectCoachAnswer = grade => { incorrectCoachAnswer = grade }
     const nativeSingleAnswer = Boolean(cardAnswer)
     if (!nativeSingleAnswer && ordinaryConversation && isCoachUiVersion(dto.agentUiVersion) && dto[processTurn] && gatewayModel && this.agentChat) {
       const model = await this.prisma.aiModel.findUnique({ where: { id: gatewayModel.id } })
@@ -3208,14 +3253,14 @@ async *streamMessage(
 
   // ═══ Phase B: 错题本重新练习 ═══
 
-  async getQuestion(questionId: number) {
+  async getQuestion(questionId: number, learnerId?: number) {
     const q = await this.prisma.question.findUnique({
       where: { id: questionId },
       include: {
         options: { orderBy: { sortOrder: 'asc' } },
       },
     })
-    if (!q) throw new NotFoundException('题目不存在')
+    if (!q || q.origin === PRIVATE_COACH_CARD_ORIGIN && q.createdById !== learnerId) throw new NotFoundException('题目不存在')
 
     // 不返回正确答案和解析
     return {

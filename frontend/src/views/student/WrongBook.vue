@@ -550,6 +550,12 @@ function beginPractice() {
   if (submitting.value || loadState.value !== 'ready') return
   const question = filteredList.value.find(q => q.id === selectedId.value) || filteredList.value[0]
   if (!question) return
+  if (!isPreview.value && !mobileViewport.value && filterStatus.value === 'pending' && question.canCorrectOriginal) {
+    if (selectedId.value !== question.id) selectQuestion(question.id)
+    else if (reviewState.value === 'idle') void startReview(question)
+    revealQuestion()
+    return
+  }
   if (selectedId.value !== question.id) selectQuestion(question.id, true)
   else {
     mobileDetail.value = true
@@ -615,6 +621,7 @@ async function submitReview() {
     const outcome = decodeReviewOutcome(unwrap(response))
     reviewResult.value = outcome
     question.isResolved = outcome.resolved
+    if (outcome.resolved) delete question.canCorrectOriginal
     question.wrongCount = outcome.wrongCount
     submissionKeys.clear()
   } catch {

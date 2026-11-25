@@ -75,6 +75,7 @@ export class WrongQuestionBookHandler implements WrongQuestionBook {
     const value = item as Record<string, unknown>
     return isCanonicalNumericLearningRef(value.wrongQuestionRef, 'wrong-question')
       && isCanonicalNumericLearningRef(value.questionRef, 'question')
+      && (value.canCorrectOriginal === undefined || value.canCorrectOriginal === true && value.resolved === false)
       && this.isOptionalString(value.subject)
       && typeof value.title === 'string'
       && this.isOptionalString(value.questionType)
