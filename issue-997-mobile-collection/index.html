@@ -1,0 +1,33 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>#997 手机错题本三页同题验收</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:#edf4ed;color:#25352b;font-family:-apple-system,"PingFang SC",system-ui,sans-serif}
+  main{max-width:956px;margin:auto;padding:20px}
+  h1{margin:0;font-size:23px} h2{font-size:16px;margin:7px 0}
+  p{margin:5px 0 12px;color:#506457;font-size:14px}
+  .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
+  article{padding:12px;background:white;border:1px solid #d8e7dc;border-radius:12px}
+  img,video{display:block;width:100%;height:auto;border:1px solid #d8e7dc;border-radius:8px}
+  video{max-width:390px;margin:0 auto}
+  section+section{margin-top:18px}
+  @media(max-width:640px){.grid{grid-template-columns:1fr}}
+</style>
+<main>
+ <section>
+  <h1>#997 手机错题本三页同题验收</h1>
+  <p>390 × 844 手机视口 · 同一份 B 组三页测试卷</p>
+  <div class="grid">
+   <article><h2>改前 · ecd6a198</h2><p>生产专用账号。第 2 页识别期间显示整页批量提示。</p><img src="before-progress.png" alt="改前，第2页识别时预览第3页"></article>
+   <article><h2>改后 · df4d2bac</h2><p>候选隔离环境。识别提示放在同一道题的正文里。</p><img src="after-progress.png" alt="改后，第2页识别时预览第3页"></article>
+  </div>
+ </section>
+ <section class="grid">
+  <article><h2>第 2 页配图与第 1 题</h2><img src="after-linked-figure.png" alt="第2页配图仍关联第1题"></article>
+  <article><h2>刷新后仍是一道已收录的题</h2><img src="after-refresh.png" alt="参考答案和原作答在同一道已收录的题中"></article>
+ </section>
+ <section><h2>从错题本入口到收录后刷新</h2><video controls playsinline preload="metadata" src="recording.mp4"></video></section>
+ <p>候选录屏使用真实浏览器、业务服务与隔离 PostgreSQL，模型响应受控。专用账号的线上复验待发布。</p>
+</main>
