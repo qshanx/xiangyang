@@ -1,0 +1,238 @@
+{
+  "baseline": [
+    {
+      "mode": "before",
+      "transport": "compatibility",
+      "commit": "56f32c90bdf64bdbe13860f156ee0a85a9d0ebbc",
+      "blob": "d7788707ae81b8b3dc3b08f7fcace2c735ae3c88",
+      "modelCalls": [
+        {
+          "type": "compatibility",
+          "turn": "first"
+        },
+        {
+          "type": "compatibility",
+          "turn": "judge"
+        },
+        {
+          "type": "compatibility",
+          "turn": "replace-1"
+        },
+        {
+          "type": "compatibility",
+          "turn": "replace-2"
+        }
+      ],
+      "savedCardIds": [
+        "initial-variant",
+        "new-id-same-content"
+      ],
+      "historicalAssessment": "preserved",
+      "sameSessionAfterReload": false,
+      "unchangedOriginalAnswer": "4",
+      "replacementRequests": 2,
+      "sameReplacementRequestId": true,
+      "streamErrors": [
+        {
+          "event": "error",
+          "status": 503,
+          "message": "AI 分析暂时不可用（API错误）"
+        }
+      ]
+    },
+    {
+      "mode": "before",
+      "transport": "agent",
+      "commit": "56f32c90bdf64bdbe13860f156ee0a85a9d0ebbc",
+      "blob": "d7788707ae81b8b3dc3b08f7fcace2c735ae3c88",
+      "modelCalls": [
+        {
+          "type": "agent",
+          "turn": "first"
+        },
+        {
+          "type": "agent",
+          "turn": "judge"
+        },
+        {
+          "type": "agent",
+          "turn": "replace-1"
+        },
+        {
+          "type": "agent",
+          "turn": "replace-2"
+        }
+      ],
+      "savedCardIds": [
+        "initial-variant",
+        "new-id-same-content"
+      ],
+      "historicalAssessment": "preserved",
+      "sameSessionAfterReload": false,
+      "unchangedOriginalAnswer": "4",
+      "replacementRequests": 2,
+      "sameReplacementRequestId": true,
+      "streamErrors": [
+        {
+          "event": "error",
+          "status": 503,
+          "message": "教练回复暂未完成，已保存的内容会保留，请重试。"
+        }
+      ]
+    }
+  ],
+  "candidate": [
+    {
+      "mode": "accepted",
+      "transport": "compatibility",
+      "commit": "d3d98526d4c5fd29d62775e6dd2ab5e8ad8b7e7b",
+      "blob": "bde97a2666142da7c306995245a401a52c8d1058",
+      "modelCalls": [
+        {
+          "type": "compatibility",
+          "turn": "guide"
+        },
+        {
+          "type": "compatibility",
+          "turn": "first"
+        },
+        {
+          "type": "compatibility",
+          "turn": "judge"
+        },
+        {
+          "type": "compatibility",
+          "turn": "replace-1"
+        },
+        {
+          "type": "compatibility",
+          "turn": "replace-2"
+        },
+        {
+          "type": "compatibility",
+          "turn": "replace-3"
+        }
+      ],
+      "savedCardIds": [
+        "initial-variant",
+        "really-new-options"
+      ],
+      "historicalAssessment": "preserved",
+      "sameSessionAfterReload": true,
+      "unchangedOriginalAnswer": "4",
+      "replacementRequests": 3,
+      "sameReplacementRequestId": true,
+      "streamErrors": [
+        {
+          "event": "error",
+          "status": 503,
+          "message": "AI 分析暂时不可用（API错误）"
+        },
+        {
+          "event": "error",
+          "status": 503,
+          "message": "这道练习与当前题目重复，原题和已保存的作答仍在，请重新回复。"
+        }
+      ]
+    },
+    {
+      "mode": "accepted",
+      "transport": "agent",
+      "commit": "d3d98526d4c5fd29d62775e6dd2ab5e8ad8b7e7b",
+      "blob": "bde97a2666142da7c306995245a401a52c8d1058",
+      "modelCalls": [
+        {
+          "type": "agent",
+          "turn": "first"
+        },
+        {
+          "type": "agent",
+          "turn": "judge"
+        },
+        {
+          "type": "agent",
+          "turn": "replace-1"
+        },
+        {
+          "type": "agent",
+          "turn": "replace-2"
+        },
+        {
+          "type": "agent",
+          "turn": "replace-3"
+        }
+      ],
+      "savedCardIds": [
+        "initial-variant",
+        "really-new-options"
+      ],
+      "historicalAssessment": "preserved",
+      "sameSessionAfterReload": true,
+      "unchangedOriginalAnswer": "4",
+      "replacementRequests": 3,
+      "sameReplacementRequestId": true,
+      "streamErrors": [
+        {
+          "event": "error",
+          "status": 503,
+          "message": "教练回复暂未完成，已保存的内容会保留，请重试。"
+        },
+        {
+          "event": "error",
+          "status": 503,
+          "message": "这道练习与当前题目重复，原题和已保存的作答仍在，请重新回复。"
+        }
+      ]
+    }
+  ],
+  "fixedFive": [
+    {
+      "tag": "PHOTO-01",
+      "status": "passed",
+      "verdict": "correct",
+      "receiptCount": 1,
+      "completion": true,
+      "sameSession": true,
+      "sameReceipt": true
+    },
+    {
+      "tag": "PHOTO-02",
+      "status": "passed",
+      "verdict": "correct",
+      "receiptCount": 1,
+      "completion": true,
+      "sameSession": true,
+      "sameReceipt": true
+    },
+    {
+      "tag": "PHOTO-03",
+      "status": "passed",
+      "verdict": "correct",
+      "receiptCount": 1,
+      "completion": true,
+      "sameSession": true,
+      "sameReceipt": true
+    },
+    {
+      "tag": "PHOTO-04",
+      "status": "passed",
+      "verdict": "correct",
+      "receiptCount": 1,
+      "completion": true,
+      "sameSession": true,
+      "sameReceipt": true
+    },
+    {
+      "tag": "PHOTO-05",
+      "status": "passed",
+      "verdict": "correct",
+      "receiptCount": 1,
+      "completion": true,
+      "sameSession": true,
+      "sameReceipt": true
+    }
+  ],
+  "frontendSourceTree": "87a2ad778ac70f0fab7a45130276d532682dbaf7",
+  "frontendIndexSha256": "71bb17f4bd3258f6f80acd23b320304da4c7149e5e8c375837203d5207f27417",
+  "testOnly": "Synthetic provider and gateway stream. Real Nest/JWT, Chromium and isolated PostgreSQL."
+}
