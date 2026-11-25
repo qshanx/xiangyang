@@ -112,6 +112,8 @@ Gateway 的 `AI_GATEWAY_MODEL_ROUTES` direct 路由新增可选布尔 `disableTh
 - `POST /student/wrong-question-notebooks {name}` 创建本人本；trim 后 1–24 字符，同用户唯一，系统视图名称保留。重名 409，输入错误 400。
 - `PATCH /student/wrong-question-notebooks/:id/questions {wrongQuestionIds}` 通过 correction owner 原子移本，只改分类，不改原题、原图或教学记录；混入他人题/本时拒绝且不部分写入。
 - 旧 `GET /student/wrong-questions` 增加 `notebookId:number|null`；旧题未归本为 null，不按前端学科猜测关联。
+- #492 本人列表兼容增量见 [私有错题列表类型](backend/src/learning-core/correction/implementation/wrong-question-book-legacy.ts) 和 [HTTP 投影](backend/src/student/student-wrong-question-book.controller.ts)。历史累计采用已知生命周期计数，未迁移旧题返回 null，待订正次数沿用原口径。部署可独立回滚，旧服务缺失该字段时保持可读。
+- #492 电脑版可按本人列表中的可选 `catalogKnowledgePoints` 筛选。每项包含正式目录 `ref:knowledge-point:<id>` 与名称，所属章节标题仅在正式绑定指向该题既有章节时提供。私有标签和未核准的识别名称不生成目录引用。按知识点统计待订正题数与累计错误至少两次的题数，缺失累计不用于推断复错。旧列表缺字段时保持普通显示，无数据库迁移或历史回填。
 - 新建/移动以服务端确认展示成功；错误保留输入。手机点题先详情，学习显式启动，返回地址仅允许本站 `URL /student/wrong-book` 路径及查询参数。完整多页收录尚未集成，不作已验收承诺。
 
 ## 拍题错题练习评估投影（#1055，兼容增量）
