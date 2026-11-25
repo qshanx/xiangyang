@@ -1,0 +1,64 @@
+{
+  "productionRevision": "56f32c90bdf64bdbe13860f156ee0a85a9d0ebbc",
+  "desktopViewport": [
+    1440,
+    970
+  ],
+  "browserVersion": "Chrome/156.0.8078.4",
+  "entry": "/assets/index-BV2Z9klX.js",
+  "testedAt": "2026-11-25T23:37:17.456Z",
+  "checks": [
+    {
+      "name": "home",
+      "requested": "/",
+      "landing": "/",
+      "redirect": null,
+      "entryHash": "1011e0ceacddcfed097b18ecfb4b7ce5dc53660e9b006f0f45cb3e428286f2b2",
+      "screenshot": "01-home.png",
+      "blockedApi": [
+        {
+          "method": "GET",
+          "path": "/api/home-coach/trial"
+        }
+      ],
+      "publicPerspectiveStaysOnRoot": true,
+      "sample": {
+        "stem": "一块饼平均分成 4 份，拿走 3 份，用分数怎么表示？",
+        "landing": "/",
+        "screenshot": "02-public-sample.png"
+      }
+    },
+    {
+      "name": "student",
+      "requested": "/student/ai-teacher",
+      "landing": "/login",
+      "redirect": "/student/ai-teacher",
+      "entryHash": "1011e0ceacddcfed097b18ecfb4b7ce5dc53660e9b006f0f45cb3e428286f2b2",
+      "screenshot": "03-anonymous-student-login.png",
+      "blockedApi": [],
+      "selectedRole": "我是学生"
+    },
+    {
+      "name": "teacher",
+      "requested": "/teacher/dashboard",
+      "landing": "/login",
+      "redirect": "/teacher/dashboard",
+      "entryHash": "1011e0ceacddcfed097b18ecfb4b7ce5dc53660e9b006f0f45cb3e428286f2b2",
+      "screenshot": "04-anonymous-teacher-login.png",
+      "blockedApi": [],
+      "selectedRole": "我是学生"
+    },
+    {
+      "name": "explicitTeacher",
+      "requested": "/login?role=teacher",
+      "landing": "/login",
+      "redirect": null,
+      "entryHash": "1011e0ceacddcfed097b18ecfb4b7ce5dc53660e9b006f0f45cb3e428286f2b2",
+      "screenshot": "05-explicit-teacher-login.png",
+      "blockedApi": [],
+      "selectedRole": "我是教师"
+    }
+  ],
+  "policy": "only exact public static paths, all app API and non-GET held or blocked before sending, no auth and no models",
+  "passed": true
+}
