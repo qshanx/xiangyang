@@ -13,14 +13,19 @@ for binary in $binaries; do
   command -v "$binary" >/dev/null || { echo "缺少 $binary；请安装 Node 22 / PostgreSQL 后重试。" >&2; exit 1; }
 done
 [[ "$(node -p 'process.versions.node.split(".")[0]')" == 22 ]] || { echo '本地 CI 要求 Node 22。' >&2; exit 1; }
-if [[ "${build_only:-false}" != true && ( "$components" == *,full,* || "$components" == *,frontend,* || "$components" == *,frontend-*,* ) ]]; then
-if [[ -z "${CHROME_EXECUTABLE_PATH:-}" ]]; then
-  if [[ -x '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' ]]; then
-    export CHROME_EXECUTABLE_PATH='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-  else
-    export CHROME_EXECUTABLE_PATH="$(command -v google-chrome || command -v chromium || true)"
+if [[ "${build_only:-false}" != true && ( "$components" == *,full,* || "$components" == *,frontend,* || "$components" == *,frontend-*,* || "$components" == *,browser-file,* || "$components" == *,desktop-smoke,* || "$components" == *,*browser-postgres,* || "$components" == *,photo-desktop-postgres,* || "$components" == *,coach-agent,* ) ]]; then
+  if [[ -z "${CHROME_EXECUTABLE_PATH:-}" ]]; then
+    chrome_pin="${XDG_CONFIG_HOME:-$HOME/.config}/xiangyang/local-ci/chrome-path"
+    if [[ -f "$chrome_pin" ]]; then
+      IFS= read -r CHROME_EXECUTABLE_PATH < "$chrome_pin" || true
+    elif [[ -x '/Applications/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing' ]]; then
+      CHROME_EXECUTABLE_PATH='/Applications/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing'
+    elif [[ -x '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' ]]; then
+      CHROME_EXECUTABLE_PATH='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+    else
+      CHROME_EXECUTABLE_PATH="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || true)"
+    fi
   fi
-fi
-[[ -x "$CHROME_EXECUTABLE_PATH" ]] || { echo '请安装 Chrome 或配置 CHROME_EXECUTABLE_PATH。' >&2; exit 1; }
-
+  [[ -x "$CHROME_EXECUTABLE_PATH" ]] || { echo '请检查 Chrome 安装、chrome-path 或 CHROME_EXECUTABLE_PATH。' >&2; exit 1; }
+  export CHROME_EXECUTABLE_PATH
 fi

@@ -853,7 +853,7 @@ export class StudentWrongQuestionAiAnalysisService {
         }, undefined, observation)
       } catch (error) {
         if (error instanceof WrongQuestionAnalysisUnavailableError) lastValidationError = error
-        if (!canTryNextWrongQuestionModel(error)) throw error
+        if (repairUsed || !canTryNextWrongQuestionModel(error)) throw error
       }
     }
     throw lastValidationError || new WrongQuestionAnalysisUnavailableError('暂时没能可靠完成这次学习请求，记录没有改变，请重试。')
@@ -1007,15 +1007,25 @@ export class StudentWrongQuestionAiAnalysisService {
     // assistant replies are not examples of the required JSON output.
     const generatingQuestion = ['start_practice', 'replace_without_assessment'].includes(String(context.intent))
     if (generatingQuestion) reference.history = Array.isArray(messages) ? messages : []
-    // Suggest a fresh format for an on-demand card, independent of the source
-    // question. Explicit requests and the existing independent-check rule win.
-    if (context.intent !== 'conversation') reference.suggestedQuestionFormat = (context.progress as any)?.correctStreak === 1 || Math.random() >= 0.5 ? 'fill_blank' : 'single_choice'
-    const newQuestionFormat = ['start_practice', 'replace_without_assessment'].includes(String(context.intent))
+    const singleBlank = generatingQuestion && photoStudyOfficialOnly && desktopPhotoSolve === true
+      && /单空/.test(message) && !/(?:不要|不用|避免)\s*(?:出|用)?\s*单空/.test(message)
+    const withoutReason = singleBlank && /无理由|不(?:需|用|要求)(?:要)?(?:写|说明)?理由/.test(message)
+    const withoutDiagram = singleBlank && /无配图|不(?:需|用|要求)(?:要)?配图/.test(message)
+    // Explicit single-blank requests use the same enforced format as default cards.
+    if (context.intent !== 'conversation') reference.suggestedQuestionFormat =
+      singleBlank || (context.progress as any)?.correctStreak === 1 || Math.random() >= 0.5 ? 'fill_blank' : 'single_choice'
+    const newQuestionFormat = singleBlank ? 'fill_blank' : generatingQuestion
       && (context.progress as any)?.correctStreak !== 1
       && !/选择|单选|多选|填空|判断|证明|解释|开放|(?:说明|写出).*(?:理由|过程)|single_choice|fill_blank|short_answer|proof|essay/i.test(message)
       ? reference.suggestedQuestionFormat : undefined
+    const singleBlankInstruction = singleBlank
+      ? '\n学生明确要求单空题：保留指定题干和数学条件，只留一个可填写空位，blanks 恰有一项，不添加选项。'
+        + (withoutReason ? '不要求理由，requireReason=false。' : '')
+        + (withoutDiagram ? '不提供图形，requiresDiagram=false、diagram=null。' : '')
+      : ''
+    const formatOrigin = singleBlank ? '本轮指定的单空题型为' : '本轮默认新题由服务端选定为'
     const formatInstruction = newQuestionFormat
-      ? `\n本轮默认新题由服务端选定为 ${newQuestionFormat}，这是本轮题卡协议要求：${newQuestionFormat === 'single_choice' ? 'question.questionType=single_choice、responseMode=choice、multiple=false，提供完整选项和唯一正确标签' : 'question.questionType=fill_blank、responseMode=open、multiple=false、options=[]，提供可填写的完整题干和明确blanks'}。不能因为原题或历史题型不同而改用另一种题型。`
+      ? `\n${formatOrigin} ${newQuestionFormat}，这是本轮题卡协议要求：${newQuestionFormat === 'single_choice' ? 'question.questionType=single_choice、responseMode=choice、multiple=false，提供完整选项和唯一正确标签' : 'question.questionType=fill_blank、responseMode=open、multiple=false、options=[]，提供可填写的完整题干和明确blanks'}。不能因为原题或历史题型不同而改用另一种题型。`
       : ''
     const independentAssessment = context.intent === 'submit_answer' && current?.question.responseMode === 'open'
     if (independentAssessment) {
@@ -1026,7 +1036,7 @@ export class StudentWrongQuestionAiAnalysisService {
     }
     const currentTurn = context.intent === 'submit_answer' && current ? JSON.stringify({ intent: 'submit_answer', currentQuestion: { id: current.id, responseMode: current.question.responseMode, questionType: current.question.questionType, blanks: current.question.blanks, requireReason: current.question.requireReason, prompt: current.question.prompt, options: current.question.options, diagram: current.question.diagram }, studentAnswer: message }) : generatingQuestion ? JSON.stringify({ intent: context.intent, message, requiredQuestionFormat: newQuestionFormat, previousQuestions: context.practice.rounds.map(round => ({ prompt: round.question.prompt, options: round.question.options || [] })) }) : message
     const assessmentInstruction = (context.intent === 'submit_answer' ? '\n最后一条消息的 currentQuestion 是服务端绑定的本次提交题目，studentAnswer 是此次学生原话；只评估这对题目与作答，不从历史记录猜测当前题，不把历史答案当成本次提交。只用 studentAnswer 判断是否满足 currentQuestion 的全部明确作答要求，不以历史讲解或本次教练补讲补齐学生缺失的证据。assessment.quote 必须逐字摘自 studentAnswer。即使作答与题意无关，也返回有原话依据的 unclear 评估和具体说明，不用重复出题代替评估。' : '') + (independentAssessment ? '\n本次是开放题作答评估：先依据当前练习题干独立解答，再核对学生实际作答，不把生成时的参考答案当权威。题目有矛盾、条件不足或你无法可靠判断时用 unclear，明确说明问题，不强行判学生错误。矩形和平行四边形的对边必定相等；反例和必要条件反证都是有效理由。' : '')
-    return this.learningJsonMessages('dialogue_practice', DIALOGUE_PRACTICE_PROMPT + '\n' + AI_COACH_FEEDBACK_VERIFICATION_PROMPT + assessmentInstruction + formatInstruction + desktopSingleChoiceRule + '\n几何题可以配图：在 question 中添加 requiresDiagram 和 diagram 字段。有图才能判断的题目必须 requiresDiagram=true 并给出有效图形；无需图形时使用完整文字条件。' + WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA,
+    return this.learningJsonMessages('dialogue_practice', DIALOGUE_PRACTICE_PROMPT + '\n' + AI_COACH_FEEDBACK_VERIFICATION_PROMPT + assessmentInstruction + formatInstruction + singleBlankInstruction + desktopSingleChoiceRule + '\n几何题可以配图：在 question 中添加 requiresDiagram 和 diagram 字段。有图才能判断的题目必须 requiresDiagram=true 并给出有效图形；无需图形时使用完整文字条件。' + WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA,
       [{ role: 'user', content: JSON.stringify(reference) }, ...(!generatingQuestion && Array.isArray(messages) ? messages : []), { role: 'user', content: currentTurn }],
       value => {
         // A follow-up may explain the existing task, never assess, replace, or
@@ -1065,8 +1075,14 @@ export class StudentWrongQuestionAiAnalysisService {
           if (needsOpenQuestion && result.question.responseMode !== 'open') {
             throw new WrongQuestionDialogueValidationError('question.responseMode.open_required', '已有一道独立答对，下一题必须检验独立解释或运用，使用开放作答 responseMode=open，不能用选择或判断题')
           }
-          if (!needsOpenQuestion && newQuestionFormat && (result.question.questionType !== newQuestionFormat || result.question.responseMode !== (newQuestionFormat === 'single_choice' ? 'choice' : 'open') || result.question.multiple)) {
+          if (newQuestionFormat && (singleBlank || !needsOpenQuestion)
+            && (result.question.questionType !== newQuestionFormat || result.question.responseMode !== (newQuestionFormat === 'single_choice' ? 'choice' : 'open') || result.question.multiple)) {
             throw new WrongQuestionDialogueValidationError('question.responseMode.selected_required', '新题未采用本轮选定的题型，请按系统题卡要求修复')
+          }
+          if (singleBlank && (result.question.blanks?.length !== 1 || value.question.options?.length
+            || withoutReason && result.question.requireReason
+            || withoutDiagram && (value.question.requiresDiagram || value.question.diagram))) {
+            throw new WrongQuestionDialogueValidationError('question.responseMode.selected_required', '请保留指定题面并遵守单空、理由和配图要求')
           }
           if (context.practice.rounds.some(round => isRepeatedDialogueQuestion(result.question!, round.question))) {
             throw new WrongQuestionDialogueValidationError('question.prompt.duplicate', '新题与历史完整题目重复，请围绕同一知识目标重新设计条件和提问；选择题只改标签或选项顺序不算新题')
@@ -1368,6 +1384,7 @@ export class StudentWrongQuestionAiAnalysisService {
     const traceId = input.requestId || randomUUID()
     let lastError: unknown
     for (const [index, model] of (await this.uploadedCoachModels()).entries()) {
+      let repairStarted = false
       try {
         const response = await this.measureAttempt('guidance', traceId, index + 1, model, async () => {
           const maxTokens = uploadedCoachMaxTokens(model, instruction)
@@ -1377,6 +1394,7 @@ export class StudentWrongQuestionAiAnalysisService {
             () => parsed = this.guidanceResponse(content, input.phase, input.teachBackResponses),
             parsed => parsed.responseFormatFallback === true,
             async parsed => {
+              repairStarted = true
               this.logger.warn(JSON.stringify({ event: 'wrong_question_guidance_repair', traceId, phase: input.phase, reason: parsed.repairReason || 'invalid_json', modelId: Number.isSafeInteger(model.id) ? model.id : null }))
               return this.guidanceResponse(await this.completeGuidance(model, [...messages, { role: 'user', content: guidanceFormatRepairPrompt(content, input.phase, parsed.repairReason, input.teachBackResponses || []) }], maxTokens), input.phase, input.teachBackResponses)
             },
@@ -1397,7 +1415,7 @@ export class StudentWrongQuestionAiAnalysisService {
         return { reply: response.reply, nextStep: response.nextStep, ...(response.teachBack ? { teachBack: response.teachBack } : {}) }
       } catch (error) {
         lastError = error
-        if (!canTryNextWrongQuestionModel(error)) throw error
+        if (repairStarted || !canTryNextWrongQuestionModel(error)) throw error
       }
     }
     throw lastError || new WrongQuestionAnalysisUnavailableError('AI 辅导暂时不可用，你的输入已保留，请稍后重试')

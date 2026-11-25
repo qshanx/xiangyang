@@ -59,30 +59,36 @@ GitHub 不对日常推送运行 CI。发布工作流只负责国内业务服务�
 
 ### 本机构建与公网产物发布
 
+同批涉及多个 PR 时，发布负责人先按[批次发布流程](local-ci.md#批次发布流程)准备最终主干版本的本地 CI 和可信证明，再进入以下产物发布步骤。
+
 该通道的代码已准备；服务器固定入口需要管理员升级后才能使用，尚未完成真实线上验收。默认从家里本机通过公网 SSH 直接上传服务器并执行发布，不经过 GitHub 附件或 Actions，也不需要公司内网。直接发布由执行本机命令的操作人和既有受限 SSH 权限控制，不经过 GitHub Environment 审批队列；GitHub 仍用于校验 main SHA 和已登记的 local-ci 状态。显式 `--via-github` 才走附件中转及原有 production 工作流。
 
 前置条件：干净的精确 `main` 提交、本地 CI 成功记录及已登记的可信 `local-ci` 状态；本机构建使用 Node 22，服务器接收端使用 Node 22 或更新版本（2026-10-23 只读确认当前为 Node 24.15.0）；本机还需已登录且可读取仓库状态的 `gh`；--via-github 另需附件上传和工作流调度权限。签名沿用 `LOCAL_CI_SIGNING_KEY_FILE`、`LOCAL_CI_SIGNER_ID`、`LOCAL_CI_RUNNER_ID`，公钥注册表中的 `releaseTargets` 还须授权对应目标。若环境变量未配置，入口会加载 `~/.config/xiangyang/local-ci/signer.env`。不要把私钥内容写入脚本、Issue 或附件。
 
 ```bash
-# 在已经验证的 main 工作区，明确指定完整 SHA：
+# 在已经验证的 main 工作区
 release_sha="$(git rev-parse HEAD)"
-# 仅生成本地包，检查成功后可用于下一步正式发布：
-bash scripts/local-release.sh domestic-frontend "$release_sha" --prepare
-# 默认直接发布前端：本机构建并通过 SSH 直传服务器。
-bash scripts/local-release.sh domestic-frontend "$release_sha"
-# 全量业务发布使用 domestic，数据库备份独立管理，仍执行迁移：
-# bash scripts/local-release.sh domestic "$release_sha"
-# 可选：仍要经 GitHub 附件和 production 审批时显式指定：
-# bash scripts/local-release.sh domestic-frontend "$release_sha" --via-github
+node deploy/scripts/release-version.cjs read https://xiangyang.rippa.com
+bash scripts/local-release.sh auto "$release_sha" --prepare
+# 用上一条输出的 SHA256，经受限 SSH 发布原包
+bash scripts/local-release.sh auto "$release_sha" --deploy-prepared "$bundle_sha256"
+# 需要 production 审批时可以经 GitHub 晋级同一原包
+bash scripts/local-release.sh auto "$release_sha" --deploy-prepared "$bundle_sha256" --via-github
 ```
 
-`--prepare` 不上传或部署；默认命令直接部署，`--via-github` 则创建附件并调度生产部署，均需要已有发布授权。提交或推送源码、登记 CI 状态不是此命令的隐式步骤。命令不会自动提交当前工作区。重复运行保留隔离 checkout 的锁定依赖和构建缓存，首次会安装依赖。源码位于 `.runtime/local-release/source`，不复制开发 `.env`，构建子进程只继承 PATH/HOME/TMPDIR 与明确的公开构建开关。默认沿用目标提交 `deploy/targets/domestic-production.env` 中的 `VITE_AI_LEARNING_ROUND_SURFACE`（当前为 `true`）；可显式设置覆盖，接收端要求与生产配置一致。
+`--prepare` 生成并回读压缩包，校验完整包摘要、签名和首页所需的 JS/CSS 都在包内。取得输出的 SHA256 后，从同一工作区执行 `--deploy-prepared`。该命令再次检查精确 main 和可信 CI、按摘要读取原包并验包，随后直接发送原字节。构建、打包和签发只在准备阶段发生。GitHub 中转可复用已上传且摘要相同的附件。依赖安装、重新构建和业务验收各有自己的验证记录，包级校验记录的是实际归档及入口文件。
+
+`auto` 根据正式站实际回读的前后端 SHA 决策。只有两个版本都是目标提交的祖先，且相对两个运行版本的累积差异只在 `frontend/src` 的样式文件中，才选 `domestic-frontend`。带此声明的签名包在服务器切换前还会重新核对生产版本和差异。其他情况走 `domestic`，包括首轮尚无回执、业务与配置有变化或无法验证线上版本。显式指定目标的兼容入口仍可用。部署操作需要既有授权。
+
+本地隔离 checkout 位于 `.runtime/local-release/source`，保留锁定依赖和构建缓存。构建环境只继承 PATH、HOME、TMPDIR 及明确的公开构建开关。默认读取目标提交的 `VITE_AI_LEARNING_ROUND_SURFACE`，接收端按生产配置复核。
+
+线上后端在启动时从编译目录加载完整提交，`/api/health` 的 `data.releaseSha` 返回该值。线上前端从公开的 `/release-version.json` 返回完整提交及首页和入口 JS/CSS 的 SHA256。服务器从真实入口回读并逐项核对。组件分开发布后两个 SHA 可以不同。没有版本标记的旧部署显示未知，首次常规发布后才有两份可验证标记。应用回滚随各自 `dist` 恢复旧文件和回执，回滚后可用上面只读命令复核。
 
 直接模式优先使用 `DOMESTIC_SSH_ALIAS`；否则使用 `DOMESTIC_SSH_HOST/PORT/USER`，缺省从 GitHub production 的非敏感 Variables 读取。密钥路径可用 `DOMESTIC_SSH_IDENTITY_FILE` 指定；无 alias 且未指定时复用本机已有的 `~/.ssh/xiangyang-actions-deploy`，否则采用 SSH 默认认证。始终校验已知主机指纹，不自动登记新公钥或扩大 sudo 权限。2026-10-23 已使用这把现有密钥只读登录成功，受限账号只允许 domestic/domestic-frontend 固定入口。
 
 上传包仅含目标组件的 `dist`，清单绑定仓库、SHA、Git tree、目标、构建开关、Node 版本、签发人、有效期和逐文件 SHA256，并携带服务器可独立验签的同版本 CI 成功证明。本机在发送前查询最新 local-ci 状态；服务器校验的是签名快照，不自行请求 GitHub API。包有效期不超过 7 天且不超过 CI 证明到期时间，传输上限 128 MiB、接收时限 5 分钟，解压 JSON 上限 256 MiB（当前前端公开资源约 66 MiB，需计入视频等静态文件）；文件路径限定在 backend/frontend 的 dist 内，禁止链接、隐藏文件、原生 `.node`、密钥/数据库扩展名和路径逃逸。Mac 的 node_modules、Prisma 二进制及开发配置不会上传。完整包摘要通过受限 SSH 参数锁定；包被替换、缺失、签名/CI 证明过期或参数不匹配均失败，不能退回服务器编译。
 
-国内前后端如要求只替换应用，用 `XIANGYANG_RELEASE_APP_ONLY=1 bash scripts/local-release.sh domestic "$release_sha" --via-github`，或以同一变量配合 `--prepare` 先打包。模式由产物签名绑定，无需扩大服务器入口权限。服务器必须核对已部署的 package、依赖锁和 Prisma 文件、现有运行环境及 PostgreSQL 就绪状态；不满足即停止，不退回常规发布。仅切换前后端 dist，保留依赖、配置和数据库；不执行恢复、迁移、种子、教材入库、网关或 OCR 发布。普通旧构建包兼容；其满足仅替换条件时也进入同一保护分支。
+国内前后端如要求只替换应用，用 `XIANGYANG_RELEASE_APP_ONLY=1 bash scripts/local-release.sh domestic "$release_sha" --via-github`，或以同一变量配合 `--prepare` 先打包。模式由产物签名绑定，无需扩大服务器入口权限。服务器必须核对已部署的 package、依赖锁和 Prisma 文件、现有运行环境及 PostgreSQL 就绪状态；不满足即停止，不退回常规发布。仅切换前后端 dist，保留依赖、配置和数据库；不执行恢复、迁移、种子、教材入库、网关或 OCR 发布。普通构建包走常规发布。
 
 仅 `--via-github` 模式：工作流在等待 production 审批后再次校验最新 `local-ci` 状态，然后从 `build-<SHA>` 下载精确附件，经原有受限 SSH 以 stdin 传给 `xiangyang-release <domestic|domestic-frontend> <SHA> --artifact <SHA256>`。服务器仍要求当前 origin/main，先校验传输摘要，再校验清单签名并写入空的 dist。完整发布沿用 `/data/xiangyang-releases/<SHA>`，保持 OCR/Pi 的路径和镜像身份契约；重复同 SHA 时只先清理该源码发布副本的 backend/frontend dist，不清理正在运行的应用目录。后端准备 Linux 依赖、生成 Prisma 并执行数据库迁移；数据库备份独立管理，不在每次发布时生成；前端不安装依赖或编译，后端跳过 TypeScript 编译。旧的不带产物参数的发布方式继续可用。
 

@@ -52,6 +52,9 @@ A0 补齐（2026-10-23，PR 候选，未发布）：模型 owner 在配置了备
 
 ## 整页拍题 Agent（#1109，实施分支，未发布）
 
+#997 手机从错题本发起的收录共用既有单题结果页。单页复用手机题框定位和按题解答。多页由拍题 Agent 顺序归并明确属于同一题的配图和原作答，保留三页及同一候选身份。完整候选沿现有按区域识别与参考答案链路处理；本人校验、版本、回执和正式收录仍由拍题业务服务负责。用户主动点「加错题本」才写入错题。
+
+
 #1145 本地变更（未发布、待完整验收）：整页核对保留同一页面和拍题候选 owner；答错题仍由 WrongQuestion owner 保存，答对或待判断的显式收藏由 `photo_saved_questions` 独立引用本人候选及目标错题本。收藏不创建错题生命周期和错误次数；错题本投影将其标为收藏题，辅导复用本人 PhotoStudySession 与原图，不把辅导显示当作订正或掌握。批次、回执、版本检查和本人授权仍由拍题业务服务负责。新旧接口、迁移和回滚见 [CONTRACT](CONTRACT.md) 的整页拍题 Agent。
 
 collect 批量录入复用 CoachAgentRunner，模型通过拍题工具提交全页候选或无法处理的原因；该入口直接替换自动定位，失败提示人工框选。错题本桌面、手机和空列表的新录入按钮统一进入此 collect 批量路径；继续草稿及上传记录按保存的 collectionStyle 恢复，显式 manual_single 链接仍走原单题流程。原 solve/teacher/manual_single 和拍题专属学习阶段保留原流程。页面仍是 PhotoStudyEntry → PhotoStudy 与 PhotoBatchReview，没有新增聊天会话或另造学习 owner。
@@ -68,7 +71,7 @@ collect 批量录入复用 CoachAgentRunner，模型通过拍题工具提交全�
 
 ## 构建产物发布边界（#1083，本地实现，未上线）
 
-`scripts/local-release.sh` 在独立源码 checkout 中经 local-ci 构建，仅打包 dist；`scripts/release-artifact.mjs` 持有发布包格式、版本/参数绑定、Ed25519 验签和受限文件写入。默认由本机经受限 SSH 直接传包，发布权限来自操作人执行命令及 SSH 授权；发送前查询 GitHub 最新 local-ci 状态，包内携带同 SHA/tree 的签名 CI 成功证明，服务器独立验签。可选 --via-github 仍由原有 production 工作流审批及传包。服务器负责 current main、摘要/签名、Linux 依赖、Prisma 和原有备份/迁移/应用回滚。Mac 原生依赖及业务数据不跨此边界；签名产物失败不回退编译。无需数据库/API 迁移，旧 SHA 发布兼容；启用和操作边界见 `docs/GitHub-CI-CD发布手册.md`。 国内前后端签名产物可声明仅替换应用；服务器核对已部署依赖和 Prisma，不一致时停止，不回退常规发布。该路径只切换 dist，失败只回滚应用。
+`scripts/local-release.sh` 在独立源码 checkout 中经 local-ci 构建，仅打包 dist；`scripts/release-artifact.mjs` 持有发布包格式、版本/参数绑定、Ed25519 验签和受限文件写入。默认由本机经受限 SSH 直接传包，发布权限来自操作人执行命令及 SSH 授权；发送前查询 GitHub 最新 local-ci 状态，包内携带同 SHA/tree 的签名 CI 成功证明，服务器独立验签。可选 --via-github 仍由原有 production 工作流审批及传包。服务器负责 current main、摘要/签名、Linux 依赖、Prisma 和原有备份/迁移/应用回滚。Mac 原生依赖及业务数据不跨此边界；签名产物失败不回退编译。无需数据库/API 迁移，旧 SHA 发布兼容；启用和操作边界见 `docs/GitHub-CI-CD发布手册.md`。 国内前后端签名产物可声明仅替换应用；服务器核对已部署依赖和 Prisma，不一致时停止，不回退常规发布。该路径只切换 dist，失败只回滚应用。 后端健康接口从当前进程读出启动时加载的提交，前端回执与 dist 同步切换，从公开入口校验首页和入口 JS/CSS。两份版本记录随各自组件回滚。打包校验后的压缩包可按 SHA256 原样进入既有传输通道。自动样式发布以两个实际运行版本的累积差异为依据，并在服务器重新判定。
 
 ## 拍题 OCR 坐标约束（#1066，已部署基线，专项验收待完成）
 

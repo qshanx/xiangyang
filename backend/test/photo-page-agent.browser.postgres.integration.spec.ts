@@ -328,12 +328,12 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
       assert.equal(new URL(page.url()).searchParams.get('mode'), width >= 769 ? 'teacher' : 'collect')
       if (width >= 769) {
         assert.equal(new URL(page.url()).searchParams.get('flow'), 'incremental', 'the actual WrongBook entry selects the current desktop flow')
-        // Keep exercising the established V2 review/collection and security
-        // contract below; the independent desktop E2E covers V3 end to end.
-        await page.goto(`${base}/student/photo-study?mode=collect&returnTo=${encodeURIComponent('/student/wrong-book')}`, { waitUntil: 'domcontentloaded' })
       }
       assert.equal(new URL(page.url()).searchParams.get('collectionStyle'), null)
       assert.equal(new URL(page.url()).searchParams.get('returnTo'), '/student/wrong-book')
+      // Keep the original batch review contract covered at every viewport.
+      // The dedicated photo E2E covers both current wrong-book entries.
+      await page.goto(`${base}/student/photo-study?mode=collect`, { waitUntil: 'domcontentloaded' })
       await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')
       await uploadPages([imageFile])
       if (timingScenario) {
@@ -578,14 +578,15 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
         await page.waitForFunction(() => location.pathname === '/student/photo-study' && !!new URL(location.href).searchParams.get('batch'))
         const repairId = new URL(page.url()).searchParams.get('batch')!
         assert.notEqual(repairId, batchId)
-        await page.setViewport({ width, height: 900 })
+        const repairOrigin = new URL(new URL(page.url()).searchParams.get('returnTo')!, base)
+        assert.equal(repairOrigin.searchParams.get('detail'), String(wrongId))
         await click('识别全部题目')
         await page.waitForSelector('.whole-page-review')
         await page.waitForFunction(() => document.querySelectorAll('.candidate-card').length === 3)
         const repair = await call(`photo-study/batches/${repairId}`)
         assert.equal(repair.candidates.length, 3)
         assert.ok(repair.candidates.every((item: any) => item.review.decision === 'pending' && !item.wrongQuestionId))
-        await click('下一题')
+        await click(null, '.candidate-card:nth-child(2) .candidate-summary')
         await page.click('.candidate-card.active .candidate-top input[type=checkbox]')
         await page.waitForFunction(() => !(document.querySelector('.collection-primary') as HTMLButtonElement)?.disabled)
         await reload(repairId); await page.waitForSelector('.whole-page-review')
