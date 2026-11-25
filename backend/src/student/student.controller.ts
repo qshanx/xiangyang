@@ -4,6 +4,7 @@ import { Public } from '../auth/decorators/public.decorator'
 import { Response } from 'express'
 import { FileInterceptor } from '@nestjs/platform-express'
 import { diskStorage } from 'multer'
+import { chatAttachmentStorage, isChatImageMimeType, saveChatImage } from './chat-attachment-upload'
 import { extname, join } from 'path'
 import { existsSync, mkdirSync } from 'fs'
 import { StudentService } from './student.service'
@@ -60,21 +61,21 @@ const sseProxyFlushPadding = `:${' '.repeat(8192)}\n\n`
 if (!existsSync(chatUploadDir)) mkdirSync(chatUploadDir, { recursive: true })
 
 const chatFileFilter = (_req: any, file: Express.Multer.File, cb: (error: Error | null, accept: boolean) => void) => {
-  const allowedMimes = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'text/plain', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'text/csv']
-  if (allowedMimes.includes(file.mimetype) || file.mimetype.startsWith('image/')) {
+  const allowedDocuments = ['application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'text/plain', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'text/csv']
+  if (isChatImageMimeType(file.mimetype) || allowedDocuments.includes(file.mimetype)) {
     cb(null, true)
   } else {
     cb(new BadRequestException(`不支持的文件类型: ${file.mimetype}`), false)
   }
 }
 
-const chatStorage = diskStorage({
+const chatStorage = chatAttachmentStorage(diskStorage({
   destination: chatUploadDir,
   filename: (_req, file, cb) => {
     const name = Date.now() + '-' + Math.round(Math.random() * 1E9) + extname(file.originalname)
     cb(null, name)
   },
-})
+}))
 
 function readAloudHttpFailure(error: SpeechSynthesisError) {
   if (error.code === 'upstream_timeout') {
@@ -825,7 +826,7 @@ export class StudentController {
     limits: { fileSize: 100 * 1024 * 1024 }, // 100MB
     fileFilter: chatFileFilter,
   }))
-  uploadFile(@UploadedFile() file: Express.Multer.File, @Req() req: any) {
+  async uploadFile(@UploadedFile() file: Express.Multer.File) {
     if (!file) throw new BadRequestException('请选择要上传的文件')
     // 修复中文文件名乱码（multer Windows latin1 → 原始编码）
     // 浏览器/curl 发送文件名经 multer 按 latin1 解析，需还原原始字节后用正确编码重新解码
@@ -843,11 +844,14 @@ export class StudentController {
         originalName = file.originalname
       }
     }
-    let type = 'image'
+    if (isChatImageMimeType(file.mimetype)) {
+      const image = await saveChatImage(chatUploadDir, file.mimetype, file.buffer)
+      return { url: '/uploads/chat/' + image.filename, fileName: originalName, mimeType: image.mimeType, size: image.size, type: 'image' }
+    }
+    let type = 'txt'
     if (file.mimetype.includes('pdf')) type = 'pdf'
     else if (file.mimetype.includes('word')) type = 'word'
     else if (file.mimetype.includes('spreadsheet') || file.mimetype.includes('csv')) type = file.mimetype.includes('csv') ? 'csv' : 'excel'
-    else if (file.mimetype === 'text/plain') type = 'txt'
     return {
       url: '/uploads/chat/' + file.filename,
       fileName: originalName,
