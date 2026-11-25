@@ -1,0 +1,102 @@
+{
+  "baseline": "56f32c90bdf64bdbe13860f156ee0a85a9d0ebbc",
+  "head": "ca744d26c5a16c5da3201d69e89b012a7c006428",
+  "tree": "58d68d84d9ef43bcd30e523043b571e67b2710ec",
+  "frontendBuildIndexSha256": "193b4ec187c99b6754d1ffcb1282fe2c703d59fec6d6b62ad6d3571165b9dad4",
+  "actualReadAloudServiceBlob": "3acb5664a8b72bfe2409198930edd0b0735817a1",
+  "desktopChrome": "real DOM and native HTMLAudioElement",
+  "businessContext": "loopback HTTP with actual read-aloud service and in-memory ownership fixture",
+  "audio": "synthetic 24-second WAV",
+  "baselineResults": {
+    "ordinary": {
+      "path": "/student/ai-teacher?session=31",
+      "expanded": true,
+      "hasRateControl": false,
+      "buttons": [
+        "收起朗读"
+      ]
+    },
+    "wrongbook": {
+      "path": "/student/ai-teacher/wrong-question/12",
+      "expanded": true,
+      "hasRateControl": false,
+      "buttons": [
+        "收起朗读"
+      ]
+    },
+    "photo": {
+      "path": "/student/photo-study/sessions/11111111-1111-4111-8111-111111111111",
+      "expanded": true,
+      "hasRateControl": false,
+      "buttons": [
+        "收起朗读"
+      ]
+    }
+  },
+  "tests": {
+    "ordinary": {
+      "path": "/student/ai-teacher?session=31",
+      "defaultRate": 1,
+      "changedRate": 0.8,
+      "samePlayer": true,
+      "pausedAt": 1.204463,
+      "resumedFromPause": true,
+      "resumedWithoutRequest": true,
+      "differentSentenceRequests": 0,
+      "keptSlowRateOnNewSentence": true,
+      "restoredRate": 1,
+      "speedChangeRequests": 0,
+      "wideDesktopResize": {
+        "viewports": [
+          1440,
+          880,
+          1440
+        ],
+        "normalRateRestored": true,
+        "newRequests": 0,
+        "samePlayer": true
+      }
+    },
+    "wrongbook": {
+      "path": "/student/ai-teacher/wrong-question/12",
+      "defaultRate": 1,
+      "changedRate": 0.8,
+      "samePlayer": true,
+      "pausedAt": 1.182347,
+      "resumedFromPause": true,
+      "resumedWithoutRequest": true,
+      "differentSentenceRequests": 1,
+      "keptSlowRateOnNewSentence": true,
+      "restoredRate": 1,
+      "speedChangeRequests": 0
+    },
+    "photo": {
+      "path": "/student/photo-study/sessions/11111111-1111-4111-8111-111111111111",
+      "defaultRate": 1,
+      "changedRate": 0.8,
+      "samePlayer": true,
+      "pausedAt": 1.183976,
+      "resumedFromPause": true,
+      "resumedWithoutRequest": true,
+      "differentSentenceRequests": 1,
+      "keptSlowRateOnNewSentence": true,
+      "restoredRate": 1,
+      "speedChangeRequests": 0
+    }
+  },
+  "allAudioRequests": 6,
+  "allSyntheticProviderCalls": 6,
+  "desktopTargetedRegressions": {
+    "passed": 4,
+    "failed": 0
+  },
+  "mediaSha256": {
+    "comparison.png": "20a34c76ef4cddd9c01c8ac8e7c9f995f8aebcf25fc31bdcf871ecd4a4efe091",
+    "ordinary-baseline.png": "59aaa4d1462c7f4a7368fce448cb7695dae676cc25a7f0513f20ad940fceefa8",
+    "ordinary-desktop-narrow.png": "ae5ce3da53b148a8c7af84f079730004cf3d01fed23402ce62806752c8cdd21f",
+    "ordinary-slow.png": "97825dcf60e9e523a64b6b21095ee1deb1821b13a4a0b638442f5ae7f65bbe50",
+    "photo-slow.png": "2bea7be33ec5787711850c6e794273310fc715b91127c76032cf691bca426970",
+    "recording.mp4": "a79b86bd0c70998cbe641d91d9152d0c83b319af12e27abbbceb07de79cf1849",
+    "wrongbook-slow.png": "77fa8cce5cee471760ba0d76e57615d6e2308e7f4aef88a6dd7924c0b416520e"
+  }
+}
