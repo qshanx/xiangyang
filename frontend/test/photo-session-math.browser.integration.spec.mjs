@@ -150,6 +150,11 @@ async function openMapFixture(browser, changes = {}, options = {}) {
   const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
   if (path === '/api/auth/me') return reply({ activeRole: 'student', availableRoles: ['student'] })
   if (path === '/api/student/voice-input/availability') return reply({ enabled: !!options.setupVoice })
+  if (path === '/api/product-analytics/events' && options.practiceMetrics) {
+   const event = JSON.parse(request.postData())
+   if (event.details?.entry === 'photo_coach') options.practiceMetrics.push(event)
+   return reply({ accepted: true })
+  }
   if (path.endsWith('/map/stream')) { requests.push(request.method()); return request.continue({ url: `http://127.0.0.1:${port}/map` }) }
   if (path.endsWith('/action/stream')) { actionRequests.push({ path, body: JSON.parse(request.postData()) }); return request.continue({ url: `http://127.0.0.1:${port}/action` }) }
   if (path.endsWith(`/sessions/${sid}/coaching`)) {
@@ -173,6 +178,8 @@ async function openMapFixture(browser, changes = {}, options = {}) {
     const feedback = options.answerFeedback || '变式作答正确。'
     round.responses.push({ answer: body.message, requestId: body.requestId, verdict: 'correct', quote: body.message, feedback }); round.closed = true
     snapshot = { ...snapshot, canComplete: true, messages: [...snapshot.messages, { role: 'user', content: body.message, requestId: body.requestId, ...(options.bindAnswerRound ? { roundId: round.id } : {}) }, { role: 'assistant', content: options.answerReply || feedback }] }
+   } else if (body.action === 'navigate' && body.viewPhase === 'practice' && options.generatedRound) {
+    snapshot = { ...snapshot, viewPhase: 'practice', dialoguePractice: { status: 'active', rounds: [{ ...options.generatedRound, id: body.requestId }] } }
    } else if (body.action === 'complete') {
     assert.equal(snapshot.canComplete, true, 'completion consumes the server-confirmed correct submission')
     snapshot = { ...snapshot, completion: { completedAt: '2026-10-13T02:00:00.000Z' } }
@@ -206,6 +213,35 @@ async function mapBrowser(run, args = []) {
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox', ...args] })
  try { await run(browser) } finally { await browser.close() }
 }
+
+test('拍题从新题可用到同次判分分别上报耗时，重进不补报', { skip: !base || !chrome, timeout: 30000 }, () => mapBrowser(async browser => {
+ const metrics = []
+ const generatedRound = { prompt: '请作答合成变式题', options: [], multiple: false, closed: false, responses: [], responseMode: 'open' }
+ const fixture = await openMapFixture(browser, { learningMap: { content: '已有讲解' } }, { generatedRound, practiceMetrics: metrics })
+ try {
+  const { page } = fixture
+  const observe = metric => page.waitForResponse(response => {
+   const request = response.request()
+   return request.url().endsWith('/api/product-analytics/events') && request.postData()?.includes(metric)
+  })
+  const generation = observe('practice_question_ready')
+  await page.click('.phase-steps > button:nth-child(3)')
+  await page.waitForSelector('.question-card')
+  await generation
+  const grading = observe('practice_feedback_ready')
+  await page.type('.question-card [aria-label="题卡答案"]', '(x-3)^2')
+  await page.click('.question-card > button.primary')
+  await page.waitForFunction(() => document.querySelector('.question-card')?.textContent.includes('回答正确'))
+  await grading
+  await page.reload({ waitUntil: 'networkidle0' })
+  await page.waitForSelector('.question-card')
+  assert.deepEqual(metrics.map(event => [event.module, event.action, event.details.metric]), [
+   ['wrong_book', 'render_timing', 'practice_question_ready'],
+   ['wrong_book', 'render_timing', 'practice_feedback_ready'],
+  ])
+  assert.ok(metrics.every(event => Object.keys(event.details).sort().join(',') === 'elapsedMs,entry,metric' && event.details.elapsedMs > 0))
+ } finally { await fixture.close() }
+}))
 
 test('拍题复合作答和判分反馈留在原题卡，提交刷新不改原编码收据', { skip: !base || !chrome, timeout: 45000 }, () => mapBrowser(async browser => {
  const pastAnswer = '{"answers":[{"id":"second","value":"is"},{"id":"first","value":"are"}],"reason":"Parents is plural."}'

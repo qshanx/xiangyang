@@ -21,6 +21,16 @@ export function coachAgentParts(content: string, value: unknown): CoachAgentPart
   return parts
 }
 
+/** A practice receipt confirms a submission, while the linked assistant reply supplies its feedback. */
+export function hasCoachPractice(value: unknown, submission?: CoachUiSubmission) {
+  return !!decodeCoachAgentUi(value)?.presentations.some(card => {
+    if (submission && (card.id !== submission.presentationId || card.version !== submission.version
+      || !card.submissions.some(receipt => receipt.requestId === submission.requestId))) return false
+    return card.blocks.some(block => (block.type === 'choice' || block.type === 'fill_blank') && block.purpose === 'practice'
+      && (!submission || (submission.version === 1 ? submission.blockId === block.id : submission.answers.some(answer => answer.blockId === block.id))))
+  })
+}
+
 export function applyCoachAgentUpdates(messages: Array<Record<string, any>>, updates: unknown) {
   if (!Array.isArray(updates)) return
   for (const update of updates) {

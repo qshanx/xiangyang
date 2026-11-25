@@ -81,6 +81,7 @@ import { useRoute, useRouter } from 'vue-router'
 import request, { postJsonWithHeaderTime } from '@/api/request'
 import { createQuestionLearningSession, isSamePhotoPracticeRequest, questionLearningSteps, questionLearningCompletionMessage, type LearningAction, type LearningIntent } from '@/modules/wrong-question-learning-session'
 import { showCoachingCompletionFireworks } from './components/coaching-completion-fireworks'
+import { beginPracticeTiming } from '@/modules/product-analytics'
 import { createWrongQuestionStream } from '@/modules/wrong-question-stream'
 import { subscribeSessionEpoch } from '@/modules/auth-session'
 import { renderRichMarkdown, renderStreamingMarkdown } from '@/utils/richMarkdown'
@@ -307,12 +308,16 @@ async function execute(path:string,body:any,stream=false,preserveComposer?:boole
   if(busy.value || pending.value)return
   voiceInput.cancel()
   const intent={path,body,stream,...(typeof preserveComposer==='boolean'?{preserveComposer}:{})}; pending.value=intent
-  try{if(await persistIntent(intent))await run(intent)}catch{if(body instanceof FormData){pending.value=null;conflicted.value=false;imageRestoreFailed.value=true;error.value='本浏览器暂时无法保存重试记录，图片和文字仍保留，请释放存储空间后重新选择图片，或明确放弃后继续。'}else{clearPending();error.value='本浏览器暂时无法保存重试记录，图片和文字仍保留，请释放存储空间后重试。'}}
+  const timing = path === '/action' && body.requestId !== snapshot.value?.dialoguePending?.requestId ? beginPracticeTiming('photo_coach') : undefined
+  try{if(await persistIntent(intent))await run(intent, timing)}catch{if(body instanceof FormData){pending.value=null;conflicted.value=false;imageRestoreFailed.value=true;error.value='本浏览器暂时无法保存重试记录，图片和文字仍保留，请释放存储空间后重新选择图片，或明确放弃后继续。'}else{clearPending();error.value='本浏览器暂时无法保存重试记录，图片和文字仍保留，请释放存储空间后重试。'}}
 }
-async function run(intent:Intent) {
+async function run(intent:Intent, timing?: ReturnType<typeof beginPracticeTiming>) {
   if(busy.value)return
   busy.value=true; error.value=''; streamed.value=''; remember()
   const previousPhase=phase.value
+  const requestId = intent.body?.requestId
+  const observed = timing && snapshot.value?.dialoguePractice?.rounds.some(round => round.id === requestId
+    || round.responses.some(response => response.requestId === requestId))
   await session.perform((signal,publish) => intent.stream
     ? (async()=>{const cancel=()=>chatStream.cancel();signal.addEventListener('abort',cancel,{once:true});try{return await chatStream.run(async()=>({...intent.body,stage:phase.value}),publish)}finally{signal.removeEventListener('abort',cancel)}})()
     : intent.body?.action==='dialogue_chat' ? practiceChat(intent.body,signal)
@@ -338,6 +343,16 @@ async function run(intent:Intent) {
       else if(phase.value!==previousPhase) input.value=session.draft(phase.value)
       else if(intent.path==='/image'||intent.path==='/reflection'||!['navigate','dialogue_pause','dialogue_resume','dialogue_answer'].includes(intent.body.action)){if(!intent.preserveComposer)input.value='';image.value=null}
       remember(); await nextTick(); if(conversation.value)conversation.value.scrollTop=conversation.value.scrollHeight
+      if (timing && !disposed && !observed && typeof requestId === 'string') {
+        const rounds = snapshot.value?.dialoguePractice?.rounds || []
+        if (intent.body.action === 'dialogue_answer') {
+          if (rounds.some(round => round.id === intent.body.questionId && round.responses.some(response => response.requestId === requestId && response.verdict))) {
+            timing('practice_feedback_ready')
+          }
+        } else if (rounds.some(round => round.id === requestId && !round.closed && round.prompt.trim())) {
+          timing('practice_question_ready')
+        }
+      }
     },
     failed(e) { const status=e?.response?.status || e?.status;if(intent.body?.action==='complete'&&[400,409].includes(status)){clearPending();session.clearCompletion()}else if(status===400)clearPending();else conflicted.value=status===409;error.value=e?.response?.data?.message || e?.message || '请求尚未确认，输入已保留，请重试原请求。' },
     settled() { busy.value=false;streamed.value='' },
