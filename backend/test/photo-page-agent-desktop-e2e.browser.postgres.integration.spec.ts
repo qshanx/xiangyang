@@ -292,6 +292,8 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
     }
     crossPage = true
     await matrix.run({ page, base, call, prisma, user, t, imageFile })
+    await matrix.runMobileCollection({ page, base, call, prisma, user, t })
+    if (process.env.PHOTO_997_FOUR_SHEET) await matrix.runMobileFour({ page, base, call, prisma, user, t, sheet: process.env.PHOTO_997_FOUR_SHEET })
   } finally {
     resumeModel?.()
     if (browser) await browser.close()
@@ -438,9 +440,52 @@ function crossPageScenarios() {
   const recurrenceCorrection = '首项是 3，第二项是 -1/2，第三项是 2/3，第四项回到 3。50=3×16+2，所以第 50 项是 -1/2。'
   let q8Repairs = 0
   let order: string[] = [], seen: string[] = [], callId = 0, coachInputs: string[] = []
+  let mobileCollection = false
+  let mobileFour = false
+  let fourQuestion = 0
+  const fourRecognitionOrder: number[] = []
+  const fourCards = [
+    { title:'数一数，有几个苹果？', correctAnswer:'12 个苹果', analysis:'逐行相加得到 12。', diagramDescription:'三行分别为 4、5、3 个苹果。' },
+    { title:'看钟面，填一填现在的时间。', correctAnswer:'3 时 0 分', analysis:'时针指向 3，分针指向 12。', diagramDescription:'短针指向 3，长针指向 12。' },
+    { title:'长方形长 8 厘米，宽 5 厘米，求它的周长。', correctAnswer:'26 厘米', analysis:'（8 + 5）× 2 = 26。', diagramDescription:'长方形的上边是 8 厘米，侧边是 5 厘米。' },
+  ]
+  let mobileReferenceSeen = false
+  let releaseMobilePage: (() => void) | undefined
+  let mobilePageGate: Promise<void> | undefined
   const sse=(fn,payload,photoSse)=>photoSse([{model:'deepseek-flash-reported',choices:[{index:0,delta:{tool_calls:[{index:0,id:'cross-page-'+(++callId),type:'function',function:{name:fn,arguments:JSON.stringify(payload)}}]},finish_reason:'tool_calls'}]}])
   const fetcher=(body:any,photoSse:any)=>{
+   if (mobileFour) {
+    const system = body.messages[0].content as string
+    if (system.includes('【定位分支】')) {
+     const dimensions = body.messages.at(-1).content.find((part: any) => part.type === 'text').text.match(/宽 (\d+)、高 (\d+)/)
+     assert.ok(dimensions)
+     const questions = [
+      [49, 88, 570, 224], [47, 329, 824, 240], [45, 584, 902, 208], [44, 803, 897, 167],
+     ].map(([x,y,width,height]) => ({rect:{x,y,width,height}, materialRects:[]}))
+     return Response.json({model:'deepseek-flash-reported',choices:[{message:{content:JSON.stringify({kind:'regions', coordinateSpace:'normalized_1000', pageWidth:Number(dimensions[1]), pageHeight:Number(dimensions[2]), questions})},finish_reason:'stop'}]})
+    }
+    if (body.tools?.some((tool: any) => tool.function.name === 'propose_question_source')) {
+     fourQuestion = [0, 1, 1, 2][fourRecognitionOrder.length]
+     assert.ok(fourQuestion !== undefined)
+     fourRecognitionOrder.push(fourQuestion)
+     const {title, diagramDescription} = fourCards[fourQuestion]
+     if (fourRecognitionOrder.length === 2) return sse('report_uncertain', { reason:'本题缺少钟面配图' }, photoSse)
+     return sse('propose_question_source', { card:{title, type:'short_answer', subject:'数学', options:[], userAnswer:''}, diagramDescription, answerStatus:'blank', complete:true, missing:[] }, photoSse)
+    }
+    assert.ok(!body.stream, 'unexpected stream in four-question case')
+    const {correctAnswer, analysis} = fourCards[fourQuestion]
+    return Response.json({model:'deepseek-flash-reported',choices:[{message:{content:JSON.stringify({solvable:true, correctAnswer, analysis})},finish_reason:'stop'}]})
+   }
    if(!body.tools?.some(x=>x.function.name==='propose_page_questions')){
+    if (mobileCollection && body.tools?.some(tool => tool.function.name === 'propose_question_source')) {
+     const original = q('B-Q1', 1, [], true)
+     return sse('propose_question_source', { card: { ...original.card, userAnswer: orig('B-Q1') }, diagramDescription:'长方形长 6 厘米、宽 4 厘米', answerStatus:'readable', complete:true, missing:[] }, photoSse)
+    }
+    if (mobileCollection && !body.stream) {
+     assert.ok(body.messages.some(message => Array.isArray(message.content) && message.content.some(part => part.type === 'image_url')), 'the reference must see the linked figure')
+     mobileReferenceSeen = true
+     return Response.json({model:'deepseek-flash-reported',choices:[{message:{content:JSON.stringify({solvable:true, correctAnswer:'周长 20 厘米，面积 24 平方厘米。', analysis:'周长是（6 + 4）× 2，面积是 6 × 4。'})},finish_reason:'stop'}]})
+    }
     const input=JSON.stringify(body.messages)
     coachInputs.push(input)
     const data = body.messages.at(-1)?.content
@@ -510,7 +555,8 @@ function crossPageScenarios() {
     const answer=make('3','answer',rect('C-02','C-Q3-answer'),orig('C-Q3'))
     payload={questions:[],supplements:[{...answer,candidateId:'11111111-1111-4111-8111-111111111111'},answer]}
    }
-   return sse('propose_page_questions',payload,photoSse)
+   const response = sse('propose_page_questions',payload,photoSse)
+   return mobileCollection && key === 'B-02' && mobilePageGate ? mobilePageGate.then(() => response) : response
   }
   const run=async({page,base,call,prisma,user,t,imageFile}:any)=>{
    const output=process.env.PHOTO_CROSS_PAGE_OUT; if(output) fs.mkdirSync(output,{recursive:true})
@@ -777,5 +823,174 @@ function crossPageScenarios() {
    await shot('991-04-完成后重进')
    t.diagnostic('issue #991: same recurrence card accepts a correction after refresh, preserves both receipts once, completes and survives re-entry')
   }
-  return { fetcher, run }
+  const runMobileCollection = async ({ page, base, call, prisma, user, t }: any) => {
+    mobileCollection = true
+    order = ['B-01', 'B-02', 'B-03']
+    seen = []
+    mobilePageGate = new Promise<void>(resolve => { releaseMobilePage = resolve })
+    const evidence = process.env.PHOTO_CROSS_PAGE_OUT
+    const count = () => prisma.wrongQuestion.count({ where: { userId: user.id } })
+    const before = await count()
+    const go = (selector: string) => page.waitForSelector(selector, { visible:true, timeout:20000 })
+    const click = async (selector: string) => (await go(selector)).click()
+    const recording = process.env.PHOTO_997_RECORDING
+    let recorder: { stop(): Promise<void> } | undefined
+    const shot = async (name: string) => {
+      if (evidence) await page.screenshot({ path: path.join(evidence, name + '.png') })
+      if (recording) await new Promise(resolve => setTimeout(resolve, 1050))
+    }
+    const selected = '.mobile-solve .pages button[aria-pressed="true"]'
+    const batchRead = () => call('photo-study/batches/' + new URL(page.url()).searchParams.get('batch'))
+    const originalAnswer = orig('B-Q1')
+    const referenceAnswer = '周长 20 厘米，面积 24 平方厘米。'
+    const readQuestion = () => page.$eval('.mobile-solve .copy', (panel: Element) => ({
+      title: panel.querySelector('.stem')?.textContent?.trim(),
+      answers: [...panel.querySelectorAll('.answer-label')].map(node => [node.textContent?.trim(), node.nextElementSibling?.textContent?.replace(/\s+/g, '')]),
+      diagram: panel.querySelector<HTMLImageElement>('.source-crop[data-role="material"] img')?.src,
+    }))
+    const assertOneQuestion = async () => {
+      const numbers = await page.$$eval('.mobile-solve .numbers button', (nodes: Element[]) =>
+        nodes.map(node => [node.textContent?.trim(), node.getAttribute('aria-pressed')]))
+      assert.deepEqual(numbers, [['1', 'true']], 'the three pages and both subquestions share one question number')
+      const question = await readQuestion()
+      assert.match(question.title || '', /求这个长方形的周长/)
+      assert.match(question.title || '', /求它的面积/)
+      assert.deepEqual(question.answers, [
+        ['答案', referenceAnswer.replace(/\s+/g, '')],
+        ['原作答', originalAnswer.replace(/\s+/g, '')],
+      ])
+      assert.ok(question.diagram, 'the same question displays the linked diagram')
+      assert.equal(await page.$$('.mobile-solve .source-crop').then(nodes => nodes.length), 1)
+      return question
+    }
+    try {
+      await page.setViewport({ width:390, height:844, isMobile:true, hasTouch:true })
+      await page.goto(base + '/student/wrong-book', {waitUntil:'domcontentloaded'})
+      await go('.mobile-capture-button')
+      if (recording) {
+        recorder = await page.screencast({ path: recording, format: 'webm', fps: 24 })
+        await new Promise(resolve => setTimeout(resolve, 1000))
+      }
+      await click('.mobile-capture-button')
+      const upload = await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')
+      await upload.uploadFile(...order.map(file))
+      await click('.capture-recognize:not(:disabled)')
+      await go('.mobile-solve .copy .label')
+      await click('.mobile-solve .pages button:nth-child(1)')
+      await click('.mobile-solve .pages button:nth-child(3)')
+      assert.equal(await page.$eval(selected, node => node.textContent.trim()), '第 3 页')
+      assert.equal(await page.$eval('.mobile-solve .copy [role=status]', node => node.textContent.trim()), '正在同步识别结果…')
+      assert.equal(await page.$('[aria-label="整页识别进度"]'), null)
+      assert.equal(await count(), before)
+      await shot('997-01-识别中查看第3页')
+      releaseMobilePage!()
+      await page.waitForFunction(() => document.querySelector('.mobile-solve .copy')?.textContent?.includes('20 厘米'), {timeout:25000})
+      assert.equal(await page.$eval(selected, node => node.textContent.trim()), '第 3 页')
+      assert.deepEqual(seen, ['B-01','B-02','B-03'])
+      const preview = await batchRead()
+      assert.equal(preview.candidates.length, 1)
+      const item = preview.candidates[0]
+      assert.deepEqual(item.regions.map((region: any) => [region.role, region.pageId]), [
+        ['stem', preview.pages[0].id],
+        ['material', preview.pages[1].id],
+        ['answer', preview.pages[2].id],
+      ])
+      assert.equal(item.card.userAnswer, originalAnswer)
+      assert.ok(mobileReferenceSeen)
+      const question = await assertOneQuestion()
+      const pageImages = new Set<string>()
+      for (const number of [1, 2, 3]) {
+        await click(`.mobile-solve .pages button:nth-child(${number}):not(:disabled)`)
+        assert.equal(await page.$eval(selected, node => node.textContent.trim()), `第 ${number} 页`)
+        const pageImage = await page.$eval('.mobile-solve .sheet img', (image: HTMLImageElement) => image.src)
+        pageImages.add(pageImage)
+        if (number === 2) assert.equal(pageImage, question.diagram)
+        assert.deepEqual(await assertOneQuestion(), question, 'flipping the original must retain the same two subquestions, diagram and answers')
+        await shot(`997-02-第${number}页仍是同一道题`)
+      }
+      assert.equal(pageImages.size, 3, 'the original preview actually changed on each tap')
+      await page.$eval('.mobile-solve .copy', (panel: HTMLElement) => { panel.scrollTop = panel.scrollHeight })
+      await shot('997-03-两问及原作答')
+      assert.equal(await count(), before)
+      const save = '.mobile-solve footer button:nth-child(2)'
+      await click(save + ':not(:disabled)')
+      await page.waitForFunction(() => document.querySelector('.mobile-solve footer button:nth-child(2)')?.textContent?.trim() === '已加入')
+      assert.equal(await count(), before + 1)
+      const reread = await batchRead()
+      assert.equal(reread.candidates.length, 1)
+      assert.equal(reread.candidates[0].id, item.id)
+      assert.ok(reread.candidates[0].wrongQuestionId)
+      const stored = await prisma.wrongQuestion.findMany({
+        where: { userId: user.id, sourceContextRef: 'photo-study:' + item.id },
+        select: { id: true, userAnswer: true, correctAnswer: true },
+      })
+      assert.deepEqual(stored, [{ id: reread.candidates[0].wrongQuestionId, userAnswer: originalAnswer, correctAnswer: referenceAnswer }])
+      await page.reload({waitUntil:'domcontentloaded'})
+      await page.waitForFunction(() => {
+        const copy = document.querySelector('.mobile-solve .copy')
+        return document.querySelector('.mobile-solve footer button:nth-child(2)')?.textContent?.trim() === '已加入'
+          && copy?.textContent?.includes('22厘米')
+          && !!copy.querySelector('.source-crop img')
+      })
+      assert.equal(await page.$eval(selected, node => node.textContent.trim()), '第 3 页')
+      const refreshed = await assertOneQuestion()
+      assert.deepEqual({ ...refreshed, diagram: question.diagram }, question, 'only the authorized image URL is renewed by reload')
+      assert.equal(await page.$eval(save, (button: HTMLButtonElement) => button.disabled), true)
+      const afterRefresh = await batchRead()
+      assert.deepEqual(afterRefresh.candidates.map((candidate: any) => [candidate.id, candidate.wrongQuestionId]), [[item.id, stored[0].id]])
+      await page.$eval('.mobile-solve .copy', (panel: HTMLElement) => { panel.scrollTop = panel.scrollHeight })
+      await shot('997-04-刷新后仍是同一道题')
+      assert.equal(await count(), before + 1)
+      t.diagnostic('issue #997: all three originals keep one selected question with both subquestions; one saved record retained both answers after refresh')
+    } finally {
+      releaseMobilePage?.()
+      mobileCollection = false
+      await recorder?.stop()
+    }
+  }
+  const runMobileFour = async ({ page, base, call, prisma, user, t, sheet }: any) => {
+    const evidence = process.env.PHOTO_CROSS_PAGE_OUT
+    const go = (selector: string) => page.waitForSelector(selector, { visible:true, timeout:22000 })
+    const click = async (selector: string) => (await go(selector)).click()
+    const shot = async (name: string) => { if (evidence) await page.screenshot({ path:path.join(evidence, name + '.png') }) }
+    const expectAnswer = (value: string) => page.waitForFunction((answer: string) =>
+      Array.from(document.querySelectorAll('.mobile-solve .answer-label + div')).some(node => node.textContent?.includes(answer)), {}, value)
+    const stored = () => prisma.wrongQuestion.count({ where:{ userId:user.id } })
+    const before = await stored()
+    mobileFour = true
+    try {
+      await page.goto(base + '/student/wrong-book', {waitUntil:'domcontentloaded'})
+      await click('.mobile-capture-button')
+      const upload = await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')
+      await upload.uploadFile(sheet)
+      await click('.capture-recognize:not(:disabled)')
+      await expectAnswer('12 个苹果')
+      assert.equal(await page.$$('.mobile-solve .numbers button').then(nodes => nodes.length), 4)
+      await click('.mobile-solve .numbers button:nth-child(2):not(:disabled)')
+      await page.waitForFunction(() => document.querySelector('.mobile-solve .copy')?.textContent?.includes('本题缺少钟面配图'))
+      const batchId = new URL(page.url()).searchParams.get('batch')
+      const initial = await call('photo-study/batches/' + batchId)
+      const second = initial.candidates[1].id
+      assert.equal(await page.$eval('.mobile-solve footer button:nth-child(2)', node => (node as HTMLButtonElement).disabled), true)
+      await shot('997-04-钟面缺图')
+      await click('.mobile-solve .copy button:not(.edit)')
+      await expectAnswer('3 时 0 分')
+      const clock = await page.$eval('.mobile-solve .source-crop img', node => node.getAttribute('style'))
+      assert.equal(await page.$$('.mobile-solve .source-crop').then(nodes => nodes.length), 1)
+      await shot('997-05-第2题重试后')
+      await click('.mobile-solve .numbers button:nth-child(3):not(:disabled)')
+      await expectAnswer('26 厘米')
+      assert.match(await page.$eval('.mobile-solve .copy', node => node.textContent), /（8 \+ 5）× 2/)
+      assert.notEqual(await page.$eval('.mobile-solve .source-crop img', node => node.getAttribute('style')), clock)
+      assert.equal(await page.$$('.mobile-solve .source-crop').then(nodes => nodes.length), 1)
+      const current = await call('photo-study/batches/' + batchId)
+      assert.equal(current.candidates.length, 4)
+      assert.equal(current.candidates[1].id, second)
+      assert.deepEqual(fourRecognitionOrder, [0, 1, 1, 2])
+      assert.equal(await stored(), before)
+      await shot('997-06-切到第3题')
+      t.diagnostic('issue #997: original four-question sheet, current-only retry, crop/explanation/answer switch and no implicit collection')
+    } finally { mobileFour = false }
+  }
+  return { fetcher, run, runMobileCollection, runMobileFour }
 }
