@@ -309,7 +309,12 @@ const currentPage = computed(() => batch.value?.pages.find(page => page.id === p
 const manualSingle = computed(() => batch.value?.collectionStyle === 'manual_single' || (!batch.value && route.query.collectionStyle === 'manual_single'))
 const mobileDirectEntry = computed(() => mobile.value && (mode.value === 'solve' || route.query.returnTo === '/student/mobile-tools'))
 const mobileSolve = computed(() => mobileAtEntry && mobile.value && !manualSingle.value && mode.value === 'solve')
-const mobileCollection = computed(() => mobileAtEntry && mobile.value && !manualSingle.value && mode.value === 'collect' && typeof route.query.returnTo === 'string' && returnTo.value.split(/[?#]/, 1)[0] === '/student/wrong-book')
+const mobileCollection = computed(() => {
+  if (!mobileAtEntry || !mobile.value || manualSingle.value || mode.value !== 'collect' || typeof route.query.returnTo !== 'string') return false
+  const origin = router.resolve(returnTo.value)
+  // Reorganizing an existing entry opens from its detail drawer for batch review.
+  return origin.path === '/student/wrong-book' && !origin.query.detail
+})
 const mobileQuestionView = computed(() => mobileSolve.value || mobileCollection.value)
 const mobileCollectionSinglePage = computed(() => mobileCollection.value && batch.value?.pages.length === 1 && !batch.value.pages[0]?.agent)
 const mobileSolveEdit = ref(false)
