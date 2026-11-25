@@ -1,0 +1,71 @@
+{
+  "baseline": "56f32c90bdf64bdbe13860f156ee0a85a9d0ebbc",
+  "candidate": "7a69ca282037c85a0483ac34bdfcb67683d319d5",
+  "tree": "776917d4411fd62f972996c32d579356c86954bf",
+  "desktop": "1440x900",
+  "auth": [
+    201,
+    201
+  ],
+  "before": {
+    "normalDamaged": {
+      "status": 201,
+      "storageDelta": 1
+    }
+  },
+  "after": {
+    "normalDamaged": {
+      "status": 400,
+      "storageDelta": 0
+    },
+    "mismatch": {
+      "status": 400,
+      "storageDelta": 0
+    },
+    "notImage": {
+      "status": 400,
+      "storageDelta": 0
+    },
+    "oversized": {
+      "status": 413,
+      "storageDelta": 0
+    },
+    "anonymous": {
+      "status": 401,
+      "storageDelta": 0
+    }
+  },
+  "positive": [
+    {
+      "name": "合成示例.png",
+      "status": 201,
+      "type": "image",
+      "size": 428
+    },
+    {
+      "name": "合成示例.jpeg",
+      "status": 201,
+      "type": "image",
+      "size": 526
+    },
+    {
+      "name": "合成示例.webp",
+      "status": 201,
+      "type": "image",
+      "size": 92
+    },
+    {
+      "name": "合成说明.txt",
+      "status": 201,
+      "type": "txt",
+      "size": 36
+    }
+  ],
+  "syntheticLegacyImageRead": true,
+  "directed": {
+    "passed": 8,
+    "failed": 0
+  },
+  "backendBuild": "passed",
+  "frontendArtifact": "unchanged source and reused build for baseline 56f32c90"
+}
