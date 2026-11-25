@@ -20,10 +20,18 @@
             <div class="rich-copy" v-html="renderRichMarkdown(round.prompt)" /><WrongQuestionGeometryDiagram v-if="round.diagram" :diagram="round.diagram" />
             <CoachQuestionAnswer v-if="questionForRound(round)" :question="questionForRound(round)!" v-model="answers[round.id]" :disabled="snapshot?.historicalVersion || busy || !!pending || round.closed || phase !== 'practice'" @submit="answerRound(round)" />
             <CoachOpenAnswer v-else v-model="answers[round.id]" :maxlength="4000" :disabled="snapshot?.historicalVersion || busy || !!pending || round.closed || phase !== 'practice'" />
-            <p v-if="round.closed">{{ round.responses.length ? '已作答，反馈保留在对话中' : '已换题，未计作答' }}</p>
-            <template v-else-if="phase === 'practice'"><button class="primary" type="button" :disabled="snapshot?.historicalVersion || busy || !!pending || imageRestoreFailed || voiceInputState !== 'idle' || !roundAnswerComplete(round)" @click="answerRound(round)">{{busy && pending?.body?.questionId===round.id ? (desktopCardGrading ? '正在判分…' : '正在提交…') : '提交答案'}}</button>
+            <p v-if="round.closed && !round.responses.length">已换题，未计作答</p>
+            <template v-if="!round.closed && phase === 'practice'"><button class="primary" type="button" :disabled="snapshot?.historicalVersion || busy || !!pending || imageRestoreFailed || voiceInputState !== 'idle' || !roundAnswerComplete(round)" @click="answerRound(round)">{{busy && pending?.body?.questionId===round.id ? (desktopCardGrading ? '正在判分…' : '正在提交…') : '提交答案'}}</button>
               <p v-if="desktopCardGrading && pending?.body?.questionId===round.id" role="status">正在核对这道题，判分后会显示结果。</p>
             </template>
+            <section v-for="({ response, reply }, index) in practiceFeedback.byRound.get(round.id)" :key="response.requestId || index"
+              class="practice-feedback" aria-label="本题作答反馈">
+              <p v-if="!round.closed || index < round.responses.length - 1" class="submitted-answer">本次提交：{{ practiceAnswerText(round, response.answer) }}</p>
+              <strong>{{ round.closed && index === round.responses.length - 1 ? '已作答 · ' : '' }}{{ response.verdict ? practiceVerdict[response.verdict] : '已收到作答' }}</strong>
+              <div v-if="reply" class="rich-copy" v-read-aloud="readAloudBinding(readAloudMessage(reply.message, reply.index))"
+                v-html="renderRichMarkdown(visibleAssistantContent(reply.message.content))" />
+              <div v-else-if="response.feedback" class="rich-copy" v-html="renderRichMarkdown(response.feedback)" />
+            </section>
           </section>
           <article v-if="snapshot.reflection"><h2>我的反思</h2><div class="rich-copy" v-html="renderRichMarkdown(snapshot.reflection)" /></article>
           <article v-if="streamed && !mapGenerating" class="message"><div class="rich-copy" v-html="renderStreamingMarkdown(visibleAssistantContent(streamed))" /></article>
@@ -91,7 +99,8 @@ import ReadAloudOptions from '@/components/ReadAloudOptions.vue'
 import LearningMapSteps from '@/components/student/LearningMapSteps.vue'
 import { useEnglishReadAloud } from '@/composables/useEnglishReadAloud'
 type Phase = 'guide' | 'explain' | 'practice' | 'review'
-type Round = { id:string; prompt:string; options:Array<{label:string;content:string}>; multiple:boolean; closed:boolean; responses:Array<{answer:string;requestId?:string}>; diagram?:GeometryDiagram; questionType?:AiCoachQuestion['type']; responseMode?:'open'|'choice'|'judgment'; blanks?:AiCoachBlank[]; requireReason?:boolean }
+type PracticeResponse = { answer: string; requestId?: string; verdict?: 'correct' | 'incorrect' | 'unclear'; feedback?: string }
+type Round = { id:string; prompt:string; options:Array<{label:string;content:string}>; multiple:boolean; closed:boolean; responses:PracticeResponse[]; diagram?:GeometryDiagram; questionType?:AiCoachQuestion['type']; responseMode?:'open'|'choice'|'judgment'; blanks?:AiCoachBlank[]; requireReason?:boolean }
 type Snapshot = { desktopPhotoSolve?:boolean; historicalVersion?: boolean; canComplete?:boolean; completion?:{completedAt:string}; sessionId:string; wrongQuestionId:number|null; version:number; phase:Phase; viewPhase?:Phase; question:{title:string;hasSourceImage:boolean}; messages:Array<{role:string;content:string;imageId?:number;requestId?:string;roundId?:string}>; learningMap?:{content:string;diagram?:GeometryDiagram;steps?:Array<{title:string;content:string}>}; reflection?:string; dialoguePending?:{action:string;message:string;requestId:string;questionId?:string}; dialoguePractice?:{status:string;rounds:Round[];draftAnswer?:string;canContinue?:boolean} }
 const mapEntryTarget = ref<HTMLElement | null>(null)
 const props = withDefaults(defineProps<{ wrongQuestionId?:number|null; sessionId:string; embedded?:boolean }>(), { embedded: false })
@@ -130,7 +139,29 @@ const mapGenerating = ref(false), mapAttempted = ref(false)
 const desktopCardGrading = computed(() => snapshot.value?.desktopPhotoSolve && !props.embedded &&
   !window.matchMedia('(max-width: 768px)').matches && busy.value && pending.value?.body?.action === 'dialogue_answer')
 const phase = computed(() => { const saved=snapshot.value?.viewPhase || snapshot.value?.phase || 'guide';return saved==='review' && !mobileFollowup.value ? 'practice' : saved })
-const visibleMessages = computed(() => (snapshot.value?.messages || []).map((message,index) => ({message,index})).filter(({message,index}) => !(index === 0 && message.role === 'assistant' && !message.imageId && !message.requestId && !message.roundId && message.content === '这道题的讲解与对话会保存在这里。哪里不懂可以随时问，也可以直接进入变式练习。')))
+const historyMessages = computed(() => (snapshot.value?.messages || []).map((message,index) => ({message,index})).filter(({message,index}) => !(index === 0 && message.role === 'assistant' && !message.imageId && !message.requestId && !message.roundId && message.content === '这道题的讲解与对话会保存在这里。哪里不懂可以随时问，也可以直接进入变式练习。')))
+const practiceVerdict = { correct: '回答正确', incorrect: '回答有误', unclear: '暂未判定' }
+const practiceFeedback = computed(() => {
+  const messages = snapshot.value?.messages || []
+  const answerPositions = new Map<string, number>()
+  const inlineIndexes = new Set<number>()
+  messages.forEach((message, index) => {
+    if (message.role === 'user' && message.roundId && message.requestId) answerPositions.set(message.requestId, index)
+  })
+  const byRound = new Map((snapshot.value?.dialoguePractice?.rounds || []).map(round => [round.id, round.responses.map(response => {
+    const index = answerPositions.get(response.requestId || '')
+    if (index === undefined || messages[index].roundId !== round.id || messages[index].content !== response.answer || messages[index].imageId) return { response }
+    inlineIndexes.add(index)
+    const reply = messages[index + 1]
+    // Use the original feedback message when it matches this receipt, including any saved conclusion or recovery advice.
+    if (reply?.role !== 'assistant' || reply.imageId || !response.feedback
+      || (reply.content !== response.feedback && !reply.content.startsWith(response.feedback + '\n\n'))) return { response }
+    inlineIndexes.add(index + 1)
+    return { response, reply: { message: reply, index: index + 1 } }
+  })]))
+  return { byRound, inlineIndexes }
+})
+const visibleMessages = computed(() => historyMessages.value.filter(({index}) => !practiceFeedback.value.inlineIndexes.has(index)))
 function visibleAssistantContent(content:string) {
   const { markdown, question } = splitAiCoachMessage(content)
   if(!question)return markdown
@@ -157,8 +188,11 @@ function visibleUserAnswer(message:Snapshot['messages'][number]) {
   if(message.role !== 'user' || !message.roundId)return message.content
   const round=snapshot.value?.dialoguePractice?.rounds.find(round=>round.id===message.roundId)
   if(!round || !round.responses.some(response=>response.answer===message.content))return message.content
-  const question=questionForRound(round)
-  return question ? displayAiCoachAnswer(question,message.content) : message.content
+  return practiceAnswerText(round, message.content)
+}
+function practiceAnswerText(round: Round, answer: string) {
+  const question = questionForRound(round)
+  return question ? displayAiCoachAnswer(question, answer) : answer
 }
 function roundAnswer(round:Round) {
   return {answer:answers.value[round.id]||'',fromCard:true}
@@ -198,7 +232,7 @@ function readAloudMessage(message:Snapshot['messages'][number],index:number) { r
 const { vReadAloud, readAloudBlocksFor, readAloudBlocksFailedFor, readAloudExpanded, hasReadAloudContent, toggleReadAloudExtras } = useEnglishReadAloud({
   scope: () => snapshot.value?.wrongQuestionId ? `/student/wrong-questions/${snapshot.value.wrongQuestionId}` : null,
   sourceType: 'wrong_question', sourceRef: ref => `photo:${props.sessionId}:${ref}`, blockPath: () => '/read-aloud-blocks',
-  messages: () => snapshot.value ? [...(phase.value === 'guide' && snapshot.value.learningMap ? [mapReadAloud.value] : []), ...visibleMessages.value.map(({message,index}) => readAloudMessage(message,index))] : [],
+  messages: () => snapshot.value ? [...(phase.value === 'guide' && snapshot.value.learningMap ? [mapReadAloud.value] : []), ...historyMessages.value.map(({message,index}) => readAloudMessage(message,index))] : [],
   reload: () => load(), context: () => phase.value,
 })
 function readAloudBinding(message:Record<string,unknown>) {
@@ -412,6 +446,8 @@ aside summary { cursor:pointer; padding:12px 0; font-weight:600; }
 .rich-copy :deep(.katex-display) { max-width:100%; overflow:auto; }
 .question-card { padding:20px; border:1px solid var(--color-border); border-radius:12px; }
 .question-card > .primary { margin-top:12px; }
+.practice-feedback { margin-top:12px; padding-top:12px; border-top:1px solid var(--color-border); }
+.practice-feedback .submitted-answer { margin:0 0 6px; white-space:pre-line; overflow-wrap:anywhere; }
 :deep(.coach-card-answer .el-input__inner),:deep(.coach-card-answer .el-textarea__inner) { border-color:color-mix(in srgb,var(--color-control-border) 80%,var(--color-text-primary)); }
 .composer { padding:12px 20px; }
 .coaching-image-draft img { display:block; max-width:min(220px,100%); max-height:96px; object-fit:contain; margin-bottom:8px; border:1px solid var(--color-border); border-radius:8px; }
