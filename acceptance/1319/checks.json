@@ -1,0 +1,237 @@
+{
+  "geometry": [
+    {
+      "revision": "56f32c90bdf64bdbe13860f156ee0a85a9d0ebbc 95f2b01438e4f9571f114c25400bb5b71c7ad88d",
+      "mode": "before",
+      "requestStatus": 201,
+      "preservedSession": true,
+      "generatedRounds": 1,
+      "sameRoundAfterReload": true,
+      "responses": 0,
+      "calls": [
+        "initial"
+      ],
+      "visibleSvgHasZeroLengthLine": true,
+      "geometry": {
+        "type": "geometry",
+        "points": [
+          {
+            "x": 20,
+            "y": 20,
+            "id": "A",
+            "label": "A"
+          },
+          {
+            "x": 20,
+            "y": 20,
+            "id": "B",
+            "label": "B"
+          },
+          {
+            "x": 20,
+            "y": 60,
+            "id": "C",
+            "label": "C"
+          },
+          {
+            "x": 20,
+            "y": 90,
+            "id": "D",
+            "label": "D"
+          },
+          {
+            "x": 36,
+            "y": 8,
+            "id": "E",
+            "label": "E"
+          },
+          {
+            "x": 52,
+            "y": 85,
+            "id": "F",
+            "label": "F"
+          }
+        ],
+        "segments": [
+          {
+            "to": "B",
+            "from": "A"
+          },
+          {
+            "to": "D",
+            "from": "C"
+          },
+          {
+            "to": "F",
+            "from": "E"
+          }
+        ],
+        "parallelGroups": [
+          [
+            {
+              "to": "B",
+              "from": "A"
+            },
+            {
+              "to": "D",
+              "from": "C"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "revision": "a350336cd55c98a97beab995267432dda633137e edfd9a693027e31f08f596870b1e296abd036086",
+      "mode": "after",
+      "requestStatus": 201,
+      "preservedSession": true,
+      "generatedRounds": 1,
+      "sameRoundAfterReload": true,
+      "responses": 0,
+      "calls": [
+        "initial",
+        "repair:question.diagram.relations_invalid"
+      ],
+      "visibleSvgHasZeroLengthLine": false,
+      "geometry": {
+        "type": "geometry",
+        "points": [
+          {
+            "x": 20,
+            "y": 20,
+            "id": "A",
+            "label": "A"
+          },
+          {
+            "x": 80,
+            "y": 20,
+            "id": "B",
+            "label": "B"
+          },
+          {
+            "x": 20,
+            "y": 60,
+            "id": "C",
+            "label": "C"
+          },
+          {
+            "x": 80,
+            "y": 60,
+            "id": "D",
+            "label": "D"
+          },
+          {
+            "x": 36,
+            "y": 8,
+            "id": "E",
+            "label": "E"
+          },
+          {
+            "x": 52,
+            "y": 85,
+            "id": "F",
+            "label": "F"
+          }
+        ],
+        "segments": [
+          {
+            "to": "B",
+            "from": "A"
+          },
+          {
+            "to": "D",
+            "from": "C"
+          },
+          {
+            "to": "F",
+            "from": "E"
+          }
+        ],
+        "parallelGroups": [
+          [
+            {
+              "to": "B",
+              "from": "A"
+            },
+            {
+              "to": "D",
+              "from": "C"
+            }
+          ]
+        ]
+      }
+    }
+  ],
+  "savedDiagramReuse": {
+    "revision": "a350336cd55c98a97beab995267432dda633137e",
+    "validSavedMapReuseModelCalls": 0,
+    "degenerateSavedMapRegeneratedModelCalls": 1,
+    "nonGeometryDropsDegenerateInput": true,
+    "degenerateFreshMapRejected": true,
+    "legacyVariantUsesOnlyValidSavedDiagram": true,
+    "savedInputUnchanged": true
+  },
+  "fixedFive": [
+    {
+      "tag": "PHOTO-01",
+      "no": 4,
+      "status": "passed",
+      "answer": [
+        "A"
+      ],
+      "verdict": "correct",
+      "completion": true,
+      "sameSession": true,
+      "sameReceipt": true
+    },
+    {
+      "tag": "PHOTO-02",
+      "no": 5,
+      "status": "passed",
+      "answer": [
+        "[1,+∞)"
+      ],
+      "verdict": "correct",
+      "completion": true,
+      "sameSession": true,
+      "sameReceipt": true
+    },
+    {
+      "tag": "PHOTO-03",
+      "no": 8,
+      "status": "passed",
+      "answer": [
+        "(-∞,-2)∪(3,+∞)"
+      ],
+      "verdict": "correct",
+      "completion": true,
+      "sameSession": true,
+      "sameReceipt": true
+    },
+    {
+      "tag": "PHOTO-04",
+      "no": 3,
+      "status": "passed",
+      "answer": [
+        "B"
+      ],
+      "verdict": "correct",
+      "completion": true,
+      "sameSession": true,
+      "sameReceipt": true
+    },
+    {
+      "tag": "PHOTO-05",
+      "no": 1,
+      "status": "passed",
+      "answer": [
+        "20",
+        "21"
+      ],
+      "verdict": "correct",
+      "completion": true,
+      "sameSession": true,
+      "sameReceipt": true
+    }
+  ]
+}
