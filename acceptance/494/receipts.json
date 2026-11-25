@@ -1,0 +1,238 @@
+{
+  "baseline": {
+    "base": "56f32c90bdf64bdbe13860f156ee0a85a9d0ebbc",
+    "route": "/teacher/prompts",
+    "role": "admin_super",
+    "headers": [
+      "ID",
+      "指令名称",
+      "用途",
+      "适用场景",
+      "绑定知识库",
+      "状态",
+      "教学提示词",
+      "创建时间",
+      "操作"
+    ],
+    "actions": [
+      "编辑",
+      "停用"
+    ],
+    "attemptedScope": {
+      "status": 400,
+      "message": "请求参数校验失败: property coachScope should not exist",
+      "unchanged": true
+    }
+  },
+  "administrator": {
+    "base": "56f32c90bdf64bdbe13860f156ee0a85a9d0ebbc",
+    "route": "/teacher/prompts",
+    "cases": [
+      {
+        "name": "合成全局指令",
+        "coachScope": {
+          "subjectId": null,
+          "materialId": null
+        },
+        "currentVersionId": 4
+      },
+      {
+        "name": "合成数学指令",
+        "coachScope": {
+          "subjectId": 1,
+          "materialId": null
+        },
+        "currentVersionId": 5
+      },
+      {
+        "name": "合成教材指令",
+        "coachScope": {
+          "subjectId": 1,
+          "materialId": 1
+        },
+        "currentVersionId": 6
+      }
+    ],
+    "cancelThenReload": {
+      "subjectId": 1,
+      "materialId": 1
+    },
+    "repeatVersion": 6,
+    "conflicts": 400,
+    "mismatch": 400,
+    "roles": {
+      "teacher": [
+        403,
+        403
+      ],
+      "student": [
+        403,
+        403
+      ],
+      "parent": [
+        403,
+        403
+      ]
+    },
+    "editDialogUsesScope": true,
+    "teacherListStatus": 200
+  },
+  "studentV1": {
+    "result": [
+      {
+        "marker": "SYNTHETIC_SCOPE_BOOK",
+        "versionId": 4,
+        "replyVersion": 2
+      },
+      {
+        "marker": "SYNTHETIC_SCOPE_SUBJECT",
+        "versionId": 5,
+        "replyVersion": 2
+      },
+      {
+        "marker": "SYNTHETIC_SCOPE_GLOBAL",
+        "versionId": 6,
+        "replyVersion": 2
+      },
+      {
+        "marker": "SYNTHETIC_SCOPE_BOOK",
+        "versionId": 4,
+        "replyVersion": 4
+      },
+      {
+        "marker": "SYNTHETIC_SCOPE_SUBJECT",
+        "versionId": 5,
+        "replyVersion": 2
+      },
+      {
+        "marker": "SYNTHETIC_SCOPE_REVISED",
+        "versionId": 7,
+        "replyVersion": 2
+      }
+    ],
+    "finalModelRequests": [
+      {
+        "marker": "SYNTHETIC_SCOPE_BOOK",
+        "modelAlias": "synthetic-answer-model",
+        "maxTokens": 4096,
+        "messageCount": 3
+      },
+      {
+        "marker": "SYNTHETIC_SCOPE_SUBJECT",
+        "modelAlias": "synthetic-answer-model",
+        "maxTokens": 4096,
+        "messageCount": 3
+      },
+      {
+        "marker": "SYNTHETIC_SCOPE_GLOBAL",
+        "modelAlias": "synthetic-answer-model",
+        "maxTokens": 4096,
+        "messageCount": 3
+      },
+      {
+        "marker": "SYNTHETIC_SCOPE_BOOK",
+        "modelAlias": "synthetic-answer-model",
+        "maxTokens": 4096,
+        "messageCount": 5
+      },
+      {
+        "marker": "SYNTHETIC_SCOPE_SUBJECT",
+        "modelAlias": "synthetic-answer-model",
+        "maxTokens": 4096,
+        "messageCount": 3
+      },
+      {
+        "marker": "SYNTHETIC_SCOPE_REVISED",
+        "modelAlias": "synthetic-answer-model",
+        "maxTokens": 4096,
+        "messageCount": 3
+      }
+    ],
+    "sharedTextbookDictionaryId": 1,
+    "concreteMaterialIds": [
+      3,
+      1,
+      2
+    ],
+    "modelBoundary": "controlled ChatCompletionPort; real LlmService, V1 LearningUnit adapter, StudentService and PostgreSQL",
+    "start": "explicit socratic_guidance command through legacy-tutor-learning-unit",
+    "responseReadBack": true
+  },
+  "persistenceAndConcurrency": {
+    "environment": "隔离 PostgreSQL 与现有服务，模型选择器使用可控响应",
+    "catalogueSubjects": 2,
+    "cataloguePairs": 3,
+    "invalidScope": [
+      400,
+      400,
+      400
+    ],
+    "nonAdminWrite": 403,
+    "nonOwnerRead": 404,
+    "concurrentResult": [
+      "fulfilled",
+      "rejected"
+    ],
+    "exactSaveReusesVersion": true,
+    "resolutions": [
+      {
+        "label": "教材",
+        "versionId": 3
+      },
+      {
+        "label": "同科多教材",
+        "versionId": 2
+      },
+      {
+        "label": "跨科",
+        "versionId": 1
+      }
+    ],
+    "savedOldVersion": 3,
+    "publishedVersion": 4,
+    "immutableOldVersion": true,
+    "freshSessionUsedPublishedVersion": true,
+    "legacyBindingKept": true,
+    "stoppedPromptUnavailable": true,
+    "inactiveLegacyBindingPreserved": true,
+    "inactiveLegacyBindingRowFieldsPreserved": true,
+    "inactiveLegacyScopePublishesVersion": true,
+    "inactiveLegacySameScopeReusesVersion": true,
+    "legacyOrdinaryEditStillRejectsInactiveBinding": true,
+    "scopedNameEditPreservesInactiveBinding": true,
+    "explicitBindingEditStillRejectsInactiveBinding": true,
+    "changeToNonTextbookModeStillValidatesBinding": true,
+    "contextChangedBeforeSelection": {
+      "status": 409,
+      "selectorCalls": 0,
+      "pinnedVersion": null
+    },
+    "ordinaryChatStillSkipsSelection": true,
+    "retryUsesNewTextbook": true,
+    "contextChangedDuringSelection": {
+      "status": 409,
+      "pinnedVersion": null
+    },
+    "contextChangedAfterPinBeforeFirstMessage": {
+      "priorPinCleared": true,
+      "newTextbookSelected": true
+    },
+    "sameMaterialKeptPin": true,
+    "lateSameMaterialDidNotOverwriteNewMaterialAndPin": true,
+    "contextChangedAfterFirstMessage": {
+      "status": 409,
+      "pinPreserved": true
+    },
+    "simultaneousArchiveAndScopeSave": {
+      "sharedAdvisoryLock": true,
+      "status": 2,
+      "reusedPublishedVersion": true
+    },
+    "noTextbookFallback": "legacy"
+  },
+  "focusedTests": {
+    "passed": 19,
+    "failed": 0
+  },
+  "candidateTree": "dcfd1eca5fd409f79479ceae26796ed41ff1b1da"
+}
