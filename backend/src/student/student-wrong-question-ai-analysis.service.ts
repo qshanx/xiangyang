@@ -853,7 +853,7 @@ export class StudentWrongQuestionAiAnalysisService {
         }, undefined, observation)
       } catch (error) {
         if (error instanceof WrongQuestionAnalysisUnavailableError) lastValidationError = error
-        if (!canTryNextWrongQuestionModel(error)) throw error
+        if (repairUsed || !canTryNextWrongQuestionModel(error)) throw error
       }
     }
     throw lastValidationError || new WrongQuestionAnalysisUnavailableError('暂时没能可靠完成这次学习请求，记录没有改变，请重试。')
@@ -1368,6 +1368,7 @@ export class StudentWrongQuestionAiAnalysisService {
     const traceId = input.requestId || randomUUID()
     let lastError: unknown
     for (const [index, model] of (await this.uploadedCoachModels()).entries()) {
+      let repairStarted = false
       try {
         const response = await this.measureAttempt('guidance', traceId, index + 1, model, async () => {
           const maxTokens = uploadedCoachMaxTokens(model, instruction)
@@ -1377,6 +1378,7 @@ export class StudentWrongQuestionAiAnalysisService {
             () => parsed = this.guidanceResponse(content, input.phase, input.teachBackResponses),
             parsed => parsed.responseFormatFallback === true,
             async parsed => {
+              repairStarted = true
               this.logger.warn(JSON.stringify({ event: 'wrong_question_guidance_repair', traceId, phase: input.phase, reason: parsed.repairReason || 'invalid_json', modelId: Number.isSafeInteger(model.id) ? model.id : null }))
               return this.guidanceResponse(await this.completeGuidance(model, [...messages, { role: 'user', content: guidanceFormatRepairPrompt(content, input.phase, parsed.repairReason, input.teachBackResponses || []) }], maxTokens), input.phase, input.teachBackResponses)
             },
@@ -1397,7 +1399,7 @@ export class StudentWrongQuestionAiAnalysisService {
         return { reply: response.reply, nextStep: response.nextStep, ...(response.teachBack ? { teachBack: response.teachBack } : {}) }
       } catch (error) {
         lastError = error
-        if (!canTryNextWrongQuestionModel(error)) throw error
+        if (repairStarted || !canTryNextWrongQuestionModel(error)) throw error
       }
     }
     throw lastError || new WrongQuestionAnalysisUnavailableError('AI 辅导暂时不可用，你的输入已保留，请稍后重试')
