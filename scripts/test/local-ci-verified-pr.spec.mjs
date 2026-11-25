@@ -10,6 +10,10 @@ const nonUiBody = '关联 #1083\nTargeted release\n'
 const uiFile = 'frontend/src/assets/styles/student-sage.scss'
 const backendSource = 'backend/src/student/student.service.ts'
 const noVisibleBody = '关联 #1283\n\n## UI 验收\n- 类型：无可见变化\n- 版本：' + sha + '\n- 原因：仅提取私有辅助函数，页面及操作结果相同。\n'
+const evidenceBase = 'https://github.com/fixture/repo/blob/' + 'c'.repeat(40) + '/evidence/'
+const comparisonUrl = evidenceBase + 'comparison.png?raw=true'
+const h5Url = evidenceBase + 'README.md'
+const videoUrl = 'https://github.com/user-attachments/assets/9f388ed1-7151-4113-9487-d40b17f36cc3'
 const visualBody = `关联 #1283
 
 ## UI 验收
@@ -17,10 +21,11 @@ const visualBody = `关联 #1283
 - 类型：视觉
 - 版本：\`${sha}\`
 - 环境：隔离 staging，Chrome 1440 px，合成数据
-- 对照图：![创建中禁用态改前和改后](https://github.com/user-attachments/assets/example-image)
-- H5：[浏览三个状态](https://preview.example.com/ui/1283)
+- 对照图：![创建中禁用态改前和改后](${comparisonUrl})
+- H5：[浏览三个状态](${h5Url})
+- 证据清单：${evidenceBase}ui-evidence.json
 `
-const recording = '- 录屏：[创建会话](https://github.com/user-attachments/assets/example-video)\n'
+const recording = `- 录屏：[创建会话](${videoUrl})\n`
 const interactionBody = visualBody.replace('类型：视觉', '类型：交互') + recording
 
 function run(mode, { files = [], body = nonUiBody, remoteBody = body, ...overrides } = {}) {
@@ -50,6 +55,7 @@ esac
 echo "gh $*" >> "$CALLS"
 case "$*" in
   'repo view '*) echo fixture/repo ;;
+  'api repos/fixture/repo/contents/evidence/ui-evidence.json?ref='*) [[ "$FAIL_STEP" != manifest ]] && echo "$UI_EVIDENCE" ;;
   'issue view '*) [[ "$FAIL_STEP" != issue ]] ;;
   'pr view '*'--json body'*) [[ "$FAIL_STEP" != body ]] && cat "$REMOTE_BODY" ;;
   'pr view '*) echo "$PR_META" ;;
@@ -58,8 +64,10 @@ case "$*" in
 esac
 `, { mode: 0o755 })
     const calls = join(root, 'calls')
+    const candidate = mode === 'merge' ? remoteBody : body
+    const uiEvidence = { head: sha, comparison: comparisonUrl, h5: h5Url, recording: candidate.includes(recording) ? videoUrl : null }
     const result = spawnSync('bash', ['scripts/verified-pr.sh', ...(mode === 'create' ? ['create', 'Release', join(root, 'body.md')] : ['merge', '123'])], {
-      cwd: root, encoding: 'utf8', env: { ...process.env, PATH: `${root}/bin:${process.env.PATH}`, CALLS: calls, CHANGED_FILES: join(root, 'changed-files'), REMOTE_BODY: join(root, 'remote-body.md'), FAIL_STEP: '', PR_META: JSON.stringify({headRefOid: sha, baseRefName:'main', state:'OPEN', isDraft:false, isCrossRepository:false}), ...overrides },
+      cwd: root, encoding: 'utf8', env: { ...process.env, PATH: `${root}/bin:${process.env.PATH}`, CALLS: calls, CHANGED_FILES: join(root, 'changed-files'), REMOTE_BODY: join(root, 'remote-body.md'), FAIL_STEP: '', UI_EVIDENCE: Buffer.from(JSON.stringify(uiEvidence)).toString('base64'), PR_META: JSON.stringify({headRefOid: sha, baseRefName:'main', state:'OPEN', isDraft:false, isCrossRepository:false}), ...overrides },
     })
     return { ...result, calls: readFileSync(calls, 'utf8') }
   } finally { rmSync(root, { recursive: true, force: true }) }
@@ -115,7 +123,10 @@ test('incomplete or stale evidence blocks before push even when markup appears e
     [visualBody.replace(sha, 'b'.repeat(40)), /版本/],
     [visualBody.replace(/^.*环境.*\n/m, ''), /环境/],
     [visualBody.replace('类型：视觉', '类型：交互'), /录屏/],
-    [interactionBody.replace('assets/example-video', 'assets/example-image'), /不同/],
+    [interactionBody.replace(videoUrl, h5Url), /不同/],
+    [visualBody.replace(/^.*证据清单.*\n/m, ''), /证据清单/],
+    [visualBody.replace(h5Url, 'https://example.com/mutable-preview'), /固定提交/],
+    [visualBody.replace(comparisonUrl, evidenceBase + 'other.png?raw=true'), /证据清单不符/],
     [noVisibleBody.replace(/^.*原因.*\n/m, ''), /原因/],
   ]
   for (const [body, message] of cases) {
@@ -158,5 +169,17 @@ test('backend source also requires a declaration for the exact head before creat
     const accepted = run(mode, { files: [backendSource], body: noVisibleBody })
     assert.equal(accepted.status, 0, accepted.stderr)
     assert.match(accepted.calls, new RegExp('gh pr ' + mode + ' '))
+  }
+})
+
+
+test('pre-push and pre-merge both reject evidence pinned to an earlier PR head', () => {
+  const prior = { head: 'd'.repeat(40), comparison: comparisonUrl, h5: h5Url, recording: null }
+  const UI_EVIDENCE = Buffer.from(JSON.stringify(prior)).toString('base64')
+  for (const mode of ['create', 'merge']) {
+    const result = run(mode, { body: visualBody, files: [uiFile], UI_EVIDENCE })
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /证据清单属于其他提交/)
+    assert.doesNotMatch(result.calls, / push |gh pr create |gh pr merge /)
   }
 })

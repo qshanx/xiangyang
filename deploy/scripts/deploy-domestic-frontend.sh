@@ -86,10 +86,16 @@ release_retention_prepare_storage "$RELEASE_PATH" "$BACKUP_PATH" "$DEPLOY_PATH"
 mkdir -p "$release_dir" "$backup_dir" "$frontend_dir" "$public_frontend_dir"
 chmod 700 "$backup_dir"
 phase_mark "空间准备"
+release_version="$PROJECT_DIR/deploy/scripts/release-version.cjs"
+static_base_url="${FRONTEND_ACCEPTANCE_BASE_URL:-https://$HEALTH_HOST}"
 if [[ -n "${XIANGYANG_RELEASE_ARTIFACT_FILE:-}" ]]; then
   mkdir "$release_dir/frontend"
-  VITE_AI_LEARNING_ROUND_SURFACE="${VITE_AI_LEARNING_ROUND_SURFACE:-false}" \
-    node "$PROJECT_DIR/scripts/release-artifact.mjs" extract "$XIANGYANG_RELEASE_ARTIFACT_FILE" "$DEPLOY_SHA" domestic-frontend "$release_dir"
+  artifact_mode="$(VITE_AI_LEARNING_ROUND_SURFACE="${VITE_AI_LEARNING_ROUND_SURFACE:-false}" \
+    node "$PROJECT_DIR/scripts/release-artifact.mjs" extract "$XIANGYANG_RELEASE_ARTIFACT_FILE" "$DEPLOY_SHA" domestic-frontend "$release_dir" --print-mode)"
+  if [[ "$artifact_mode" == frontend-style-only ]]; then
+    node "$release_version" require-style-only "$static_base_url" "$DEPLOY_SHA"
+  fi
+  echo "使用已验签的本地构建产物：domestic-frontend ${DEPLOY_SHA}；服务器跳过编译"
 else
   # Frontend imports portable contracts and the shared diagram renderer by repository path.
   # Include these from the same commit without unrelated backend services.
@@ -103,7 +109,7 @@ else
       node "$PROJECT_DIR/scripts/local-ci-build.mjs" frontend "$PROJECT_DIR/.runtime/release-build-cache" --install
   )
 fi
-test -f "$release_dir/frontend/dist/index.html"
+node "$release_version" stamp-frontend "$release_dir/frontend/dist" "$DEPLOY_SHA"
 phase_mark "验签解包或构建"
 
 if [[ -e "$frontend_dir/dist" ]]; then
@@ -132,18 +138,7 @@ if [[ "$public_frontend_dir" != "$frontend_dir" ]]; then
 fi
 
 phase_mark "暂存与切换"
-static_base_url="${FRONTEND_ACCEPTANCE_BASE_URL:-https://$HEALTH_HOST}"
-if [[ ! "$static_base_url" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]]; then
-  echo "前端验收地址必须是不带路径的 HTTPS 基础地址" >&2
-  exit 1
-fi
-asset_path="$(sed -n 's#.*src="\(/assets/[^"]*\.js\)".*#\1#p' "$release_dir/frontend/dist/index.html" | head -n 1)"
-if [[ -z "$asset_path" ]]; then
-  echo "前端构建产物缺少入口脚本" >&2
-  exit 1
-fi
-curl --fail --silent --show-error --retry 3 "$static_base_url/" | grep -F "$asset_path" >/dev/null
-curl --fail --silent --show-error --retry 3 "$static_base_url$asset_path" >/dev/null
+node "$release_version" check-frontend "$release_dir/frontend/dist" "$static_base_url"
 
 phase_mark "线上静态验收"
 completed=1

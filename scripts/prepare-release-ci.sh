@@ -3,8 +3,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 base="${1:-}"; sha="${2:-}"
+if [[ "$#" == 2 && "$base" == --production && "$sha" =~ ^[a-f0-9]{40}$ ]]; then
+  production_host="$(sed -n 's/^HEALTH_HOST=//p' deploy/targets/domestic-production.env)"
+  base="$(node deploy/scripts/release-version.cjs baseline "https://$production_host" "$sha")"
+fi
 if [[ "$#" != 2 || ! "$base" =~ ^[a-f0-9]{40}$ || ! "$sha" =~ ^[a-f0-9]{40}$ || "$base" == "$sha" ]]; then
-  echo '用法 bash scripts/prepare-release-ci.sh <上次生产发布SHA> <待发布main的SHA>' >&2
+  echo '用法 bash scripts/prepare-release-ci.sh <--production 或上次生产发布SHA> <待发布main的SHA>' >&2
   exit 2
 fi
 

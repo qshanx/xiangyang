@@ -6,7 +6,7 @@ import { moduleBrowserTests, moduleComponent, moduleComponents, normalizeCompone
 import { localProofs, revokedComponents } from './local-ci-proof.mjs'
 
 const ciFiles = new Set([
-  'deploy/scripts/release-deps-cache.cjs', 'scripts/test/release-deps-cache.spec.mjs',
+  'deploy/scripts/release-deps-cache.cjs', 'deploy/scripts/release-version.cjs', 'scripts/test/release-deps-cache.spec.mjs',
   'scripts/local-ci-backend-selection.mjs',
   'scripts/prepare-release-ci.sh', 'scripts/local-ci-chrome-startup.mjs',
   'scripts/pr-agent-review.mjs', 'scripts/install-pr-review-hook.mjs', 'scripts/hooks/pr-review-guard.py',
@@ -451,7 +451,7 @@ const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
 // Closed set for the release workflow itself. Any other changed file keeps the
 // ordinary component checks; this never covers application or schema changes.
 const releaseFlowFiles = new Set([
-  'deploy/scripts/release-deps-cache.cjs', 'scripts/test/release-deps-cache.spec.mjs',
+  'deploy/scripts/release-deps-cache.cjs', 'deploy/scripts/release-version.cjs', 'scripts/test/release-deps-cache.spec.mjs',
   'AGENTS.md', 'CLAUDE_MAP.md', 'docs/local-ci.md', 'docs/GitHub-CI-CD发布手册.md', '.githooks/pre-push',
   'scripts/local-ci.sh', 'scripts/local-ci-env.sh', 'scripts/local-ci-serial.mjs',
   'scripts/prepare-release-ci.sh', 'scripts/local-ci-chrome-startup.mjs', 'scripts/test/local-ci-release-batch.spec.mjs',
