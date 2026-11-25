@@ -16,8 +16,9 @@ test('学习地图分步真实组件：刷新位置、身份隔离、双主题�
   const source = `import {createApp,h,ref} from 'vue';
 import Map from '/src/components/student/LearningMapSteps.vue';
 import '/src/assets/styles/index.scss';
+import 'katex/dist/katex.min.css';
 const original=${JSON.stringify('完整地图：已知三角形的条件，先求值，再检查。\\n保留原地图。')};
-const ordered=${JSON.stringify([{ title: '读出条件', content: '已知 $x=2$。' + diagram }, { title: '代入计算', content: '$$x+3=5$$' }])};
+const ordered=${JSON.stringify([{ title: '读出条件', content: '已知 $x=2$。' + diagram }, { title: '代入计算 $\\sqrt{12}-1$', content: '$$x+3=5$$' }])};
 createApp({setup(){const entryTarget=ref(null);const steps=ref(sessionStorage.getItem('fixture-steps')?ordered:undefined),calls=ref(Number(sessionStorage.getItem('fixture-calls')||0)),input=ref('原有草稿'),revision=ref(9),scope=ref('user-8:question-7'),content=ref(sessionStorage.getItem('fixture-content')||original),theme=ref('garden'),loadingScope=ref('original'),loadingContent=ref('异步整理'),loadingSteps=ref();let finishLoading;
 const load=async()=>{calls.value++;sessionStorage.setItem('fixture-calls',String(calls.value));sessionStorage.setItem('fixture-steps','1');content.value=${JSON.stringify('完整地图：已知三角形的条件，先求值，再检查。\n保留原地图。')};sessionStorage.setItem('fixture-content',content.value);steps.value=ordered};
 return()=>h('main',{class:'app-main-layout','data-student-meadow':'','data-student-garden':'','data-student-style':theme.value},[h('section',{id:'main-map'},[h(Map,{entryTarget:entryTarget.value,content:content.value,steps:steps.value,loadSteps:load,storageKey:'map-reading:'+scope.value},()=>h('p',{class:'original'},content.value))]),
@@ -106,10 +107,11 @@ h('div',{id:'composer-step-actions',ref:entryTarget}),h('textarea',{'aria-label'
     assert.ok(await page.$('#main-map .katex')); assert.match(await page.$eval('#main-map .geometry-diagram img', image => image.src), /^data:image\/svg\+xml,/)
     assert.equal(await page.$('#main-map .original'), null)
     await page.$$eval('#main-map nav button', buttons => buttons[1].click())
-    assert.match(await page.$eval('#main-map h3', el => el.textContent), /代入计算/)
+    await assertRadicalStepHeading(page)
     assert.equal(await page.$$eval('#main-map nav button', buttons => buttons[1].disabled), true)
     await page.reload(); await page.waitForSelector('#main-map .step-position')
     assert.match(await page.$eval('#main-map .step-position', el => el.textContent), /2 \/ 2/, '刷新恢复同一用户、同一题、同一地图的阅读位置')
+    await assertRadicalStepHeading(page)
     const colors = []
     for (const [theme, expected] of [['garden', 'rgb(98, 107, 101)'], ['blue', 'rgb(101, 119, 139)']]) {
       await page.click('#' + theme + '-theme')
@@ -162,6 +164,16 @@ h('div',{id:'composer-step-actions',ref:entryTarget}),h('textarea',{'aria-label'
     assert.deepEqual(errors, [])
   } finally { await browser?.close(); await server.close() }
 })
+
+async function assertRadicalStepHeading(page) {
+  const heading = await page.$eval('#main-map h3', element => ({
+    text: element.innerText,
+    radical: element.querySelector('.katex .katex-html .sqrt')?.getBoundingClientRect().width || 0,
+  }))
+  assert.match(heading.text, /代入计算/)
+  assert.doesNotMatch(heading.text, /\\sqrt|\$/)
+  assert.ok(heading.radical > 0, '分步标题在浏览器中显示根号')
+}
 
 async function assertReadingButtons(page, selector) {
   await page.waitForFunction(selector => [...document.querySelectorAll(selector)].every(button => button.getAnimations().every(animation => animation.playState !== 'running')), {}, selector)

@@ -30,6 +30,16 @@ ${String.raw`$\angle A = 50^\circ$`}
   assert.match(html, /<code class="language-text">\$\\angle A = 50\^\\circ\$\n<\/code>/)
 })
 
+test('变式判分反馈中的裸根式可读，保留不等号和代码示例', () => {
+  const feedback = '因为 25<30<36，所以 \\sqrt{25}<\\sqrt{30}<\\sqrt{36}，即 5<\\sqrt{30}<6。得到 7<\\sqrt{30}+2<8。'
+  const html = renderRichMarkdown(feedback)
+  const text = visibleText(html)
+  assert.equal((html.match(/class="katex"/g) || []).length, 5)
+  assert.match(text, /7&lt;.*30.*\+2&lt;8/)
+  assert.doesNotMatch(text, /\\sqrt|XY_MATH_EXPRESSION_/)
+  assert.match(renderRichMarkdown('写法：`\\sqrt{30}`'), /<code>\\sqrt\{30\}<\/code>/)
+})
+
 test('AI 教练题卡用安全的行内 KaTeX 渲染题干和选项', () => {
   const html = renderRichInline('把 $x^2 + 12x + 36$ 分解因式，正确结果是 $\\left(x + 6\\right)^2$。')
   const text = visibleText(html)

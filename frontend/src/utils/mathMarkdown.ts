@@ -57,6 +57,7 @@ export function extractMathExpressions(markdown: string): { markdown: string; ex
       .replace(/\\\[([\s\S]+?)\\\]/g, (_original, source: string) => markerFor(source, true))
       .replace(/\$([^$\n]+?)\$/g, (_original, source: string) => markerFor(source, false))
       .replace(/\\\(([\s\S]+?)\\\)/g, (_original, source: string) => markerFor(source, false))
+      .replace(/(?<!\\)\\sqrt[ \t]*\{(?:[^{}\r\n]|\{[^{}\r\n]*\})+\}/g, source => markerFor(source, false))
       .replace(/\\frac\s*\{([^{}]+)\}\s*\{([^{}]+)\}/g, (_original, numerator: string, denominator: string) =>
         markerFor(`\\frac{${numerator}}{${denominator}}`, false),
       )
