@@ -2,6 +2,15 @@
 # --verify checks an existing successful, clean HEAD; never runs tests or publishes.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+unset LOCAL_CI_PR
+if [[ "${1:-}" == --pr ]]; then
+  if [[ "$#" != 4 || ! "$2" =~ ^[1-9][0-9]*$ || ( "$3" != --check && "$3" != --check-browser-file ) ]]; then
+    echo '用法：bash scripts/local-ci.sh --pr PR编号 --check 组件 或 --check-browser-file 文件' >&2
+    exit 2
+  fi
+  export LOCAL_CI_PR="$2"
+  shift 2
+fi
 desktop_only=false
 if [[ "${1:-}" == --desktop-only ]]; then
   desktop_only=true

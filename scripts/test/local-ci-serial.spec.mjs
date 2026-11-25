@@ -283,3 +283,59 @@ test('cancellation gives the owned isolated postgres runner time to stop its clu
     assert.equal(existsSync(stopped), true, 'the owned temporary cluster is stopped on cancellation')
   } finally { rmSync(root, {recursive:true,force:true}) }
 })
+
+test('new head cancels only that PR diagnostic and preserves its previous proof', { timeout: 25000 }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'ci-pr-serial-'))
+  let old
+  try {
+    const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
+    git('init', '-q')
+    mkdirSync(join(root, 'scripts'))
+    mkdirSync(join(root, '.runtime/local-ci'), { recursive: true })
+    mkdirSync(join(root, '.runtime/bin'))
+    writeFileSync(join(root, '.gitignore'), '.runtime/\n')
+    writeFileSync(join(root, 'scripts/local-ci.sh'), `
+const fs = require('node:fs')
+fs.writeFileSync(process.env.FIXTURE_MARKER, String(process.pid))
+if (process.env.FIXTURE_HOLD === '1') setInterval(() => {}, 500)
+`)
+    git('add', '.')
+    git('-c', 'core.hooksPath=/dev/null', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'fixture')
+    const sha = git('rev-parse', 'HEAD')
+    const change = pr => join(root, '.runtime', 'head-' + pr)
+    const committed = join(root, '.runtime/local-ci/success')
+    for (const pr of ['111', '222']) writeFileSync(change(pr), sha)
+    writeFileSync(committed, sha)
+    writeFileSync(join(root, '.runtime/bin/gh'), `#!/bin/bash
+head=$(cat "$FIXTURE_RUNTIME/head-$3")
+printf '{"headRefOid":"%s","state":"OPEN","baseRefName":"main","isCrossRepository":false}' "$head"
+`, { mode: 0o755 })
+    function diagnostic(pr, hold) {
+      const marker = join(root, '.runtime', 'started-' + pr)
+      const run = startCommand(join(root, '.runtime'), process.execPath, ['scripts/local-ci.sh', '--check', 'backend'], root, {
+        PATH: `${root}/.runtime/bin:${process.env.PATH}`, LOCAL_CI_SCOPE: 'backend', LOCAL_CI_COMPONENTS: 'backend',
+        LOCAL_CI_PR: pr, FIXTURE_RUNTIME: join(root, '.runtime'), FIXTURE_MARKER: marker, FIXTURE_HOLD: hold ? '1' : '0',
+      })
+      return { ...run, marker }
+    }
+    old = diagnostic('111', true)
+    await until(() => existsSync(old.marker))
+    const other = diagnostic('222', false)
+    writeFileSync(change('111'), 'f'.repeat(40))
+    const skipped = await diagnostic('111', false).done
+    assert.equal(skipped.code, 75, skipped.output)
+    assert.match(skipped.output, /已跳过 PR #111/)
+    assert.equal(existsSync(other.marker), false)
+    const cancelled = await old.done
+    assert.equal(cancelled.code, 75, cancelled.output)
+    assert.match(cancelled.output, /已取消 PR #111/)
+    assertGone(Number(readFileSync(old.marker, 'utf8')))
+    const completed = await other.done
+    assert.equal(completed.code, 0, completed.output)
+    assert.equal(existsSync(other.marker), true)
+    assert.equal(readFileSync(committed, 'utf8'), sha)
+  } finally {
+    if (old?.child.exitCode === null) old.child.kill('SIGTERM')
+    rmSync(root, { recursive: true, force: true })
+  }
+})

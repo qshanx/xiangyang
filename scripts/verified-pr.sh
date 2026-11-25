@@ -22,7 +22,7 @@ if [[ "$1" == create ]]; then
   while IFS= read -r issue; do
     gh issue view "${issue#关联 #}" --repo "$repo" --json number >/dev/null
   done < <(rg -o '关联 #[0-9]+' "$body_file" | sort -u)
-  node scripts/pr-ui-evidence.mjs "$sha" < "$body_file"
+  node scripts/pr-ui-evidence.mjs "$sha" "$repo" < "$body_file"
   [[ "$(git rev-parse HEAD)" == "$sha" && -z "$(git status --porcelain --untracked-files=normal)" ]] || { echo '工作区已变化。' >&2; exit 1; }
   configured_hooks=$(git config --path --get core.hooksPath || git rev-parse --git-path hooks)
   XIANGYANG_ADDITIONAL_HOOKS_PATH="$configured_hooks" git -c core.hooksPath="$PWD/.githooks" push origin "$branch"
@@ -33,7 +33,7 @@ else
   git merge-base --is-ancestor origin/main "$sha" || { echo '请同步最新 main 后再合并。' >&2; exit 1; }
   body=$(gh pr view "$2" --repo "$repo" --json body --jq .body)
   printf '%s\n' "$body" | rg -q '关联 #[0-9]+' || { echo 'PR 必须关联 Issue。' >&2; exit 1; }
-  printf '%s\n' "$body" | node scripts/pr-ui-evidence.mjs "$sha"
+  printf '%s\n' "$body" | node scripts/pr-ui-evidence.mjs "$sha" "$repo"
   [[ "$(git rev-parse HEAD)" == "$sha" && -z "$(git status --porcelain --untracked-files=normal)" ]] || { echo '工作区已变化。' >&2; exit 1; }
   gh pr merge "$2" --repo "$repo" --merge --match-head-commit "$sha"
   echo '合并后在最终 main 提交上运行受影响定向 CI 并登记证明，然后发布。'
