@@ -62,6 +62,8 @@ test('only a signed domestic artifact can carry the no-data-write mode', () => {
   const f = fixture()
   const frontend = fixture('domestic-frontend')
   try {
+    assert.equal(decodeBundle(frontend.pack({ frontendStyleOnly: true }), frontend.expected).manifest.frontendStyleOnly, true)
+    assert.throws(() => f.pack({ frontendStyleOnly: true }), /不支持的发布目标或模式/)
     assert.equal(decodeBundle(f.pack({ appOnly: true }), f.expected).manifest.appOnly, true)
     assert.equal(decodeBundle(f.pack(), f.expected).manifest.appOnly, undefined)
     assert.throws(() => decodeBundle(f.mutate(bundle => { bundle.manifest.appOnly = true }), f.expected), /签名无效/)
@@ -77,7 +79,7 @@ test('signed app-only release runs only health and app operations, fails closed 
     const scriptFile = 'deploy/scripts/deploy-domestic.sh'
     const source = readFileSync(join(project, scriptFile), 'utf8')
     put(root, scriptFile, source.replace('if [[ "$PROJECT_DIR" != /data/xiangyang-source ]]; then', 'if [[ "$PROJECT_DIR" != "$FIXTURE_ROOT" ]]; then'))
-    for (const file of ['scripts/release-artifact.mjs', 'scripts/local-ci-attestation.mjs']) put(root, file, readFileSync(join(project, file)))
+    for (const file of ['scripts/release-artifact.mjs', 'scripts/local-ci-attestation.mjs', 'deploy/scripts/release-version.cjs']) put(root, file, readFileSync(join(project, file)))
     put(root, '.github/local-ci-trusted-signers.json', JSON.stringify(registry))
     put(root, '.gitignore', '**/dist/\nbundle.gz\nreleases/\nbackups/\nlive/\nbin/\ncommands\n')
     put(root, 'frontend/package.json', '{"name":"fixture-frontend"}')
@@ -103,7 +105,7 @@ HEALTH_URL=http://127.0.0.1/api/health
     writeFileSync(bundle, f.pack({ appOnly: true }))
     const bin = join(root, 'bin'), commands = join(root, 'commands')
     const mocks = {
-      node: `case "$1" in */scripts/release-artifact.mjs) exec ${JSON.stringify(process.execPath)} "$@";; esac
+      node: `case "$1" in */scripts/release-artifact.mjs|*/deploy/scripts/release-version.cjs) exec ${JSON.stringify(process.execPath)} "$@";; esac
 echo "unexpected-node $*" >> "$TEST_COMMANDS"; exit 9`,
       date: 'echo "$TEST_STAMP"',
       npm: 'echo "unexpected-npm $*" >> "$TEST_COMMANDS"; exit 9',
@@ -112,9 +114,14 @@ echo "unexpected-node $*" >> "$TEST_COMMANDS"; exit 9`,
       pg_isready: 'echo pg_isready >> "$TEST_COMMANDS"; exit "$TEST_DB_EXIT"',
       pm2: 'echo "pm2 $*" >> "$TEST_COMMANDS"',
       curl: `case "${'${*: -1}'}" in
-  https://fixture.invalid/) printf '%s\n' '<script src="/assets/app.js"></script>';;
-  https://fixture.invalid/assets/app.js) exit "$TEST_ASSET_EXIT";;
-  http://127.0.0.1/api/health) :;;
+  https://fixture.invalid/assets/app.js)
+    [[ "$TEST_ASSET_EXIT" == 0 ]] || { printf '<html>SPA fallback</html>'; exit 0; }
+    cat "$FIXTURE_ROOT/live/public/dist/assets/app.js";;
+  https://fixture.invalid/api/health|http://127.0.0.1/api/health)
+    printf '{"data":{"status":"operational","releaseSha":"%s"}}' "$TEST_BACKEND_SHA";;
+  https://fixture.invalid/*)
+    path="${'\${*: -1}'}"; path="${'\${path#https://fixture.invalid/}'}"
+    cat "$FIXTURE_ROOT/live/public/dist/${'${path:-index.html}'}";;
   *) echo "unexpected-curl $*" >> "$TEST_COMMANDS"; exit 9;;
 esac`,
     }
@@ -127,7 +134,7 @@ esac`,
       writeFileSync(commands, '')
       return spawnSync('bash', [join(root, scriptFile), f.expected.sha], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}`,
         FIXTURE_ROOT: root, XIANGYANG_RELEASE_ARTIFACT_FILE: bundle, VITE_AI_LEARNING_ROUND_SURFACE: 'false',
-        TEST_STAMP: stamp, TEST_DB_EXIT: String(db), TEST_ASSET_EXIT: String(asset), TEST_COMMANDS: commands,
+        TEST_STAMP: stamp, TEST_BACKEND_SHA: f.expected.sha, TEST_DB_EXIT: String(db), TEST_ASSET_EXIT: String(asset), TEST_COMMANDS: commands,
       } })
     }
     const read = file => readFileSync(join(root, file), 'utf8')
@@ -143,7 +150,7 @@ esac`,
     assert.equal(read('commands'), 'pg_isready\n')
     const unhealthy = run('rollback', 0, 1)
     assert.notEqual(unhealthy.status, 0, unhealthy.stdout)
-    assert.match(unhealthy.stderr, /入口脚本不可访问/)
+    assert.match(unhealthy.stderr, /正式前端入口资源内容不匹配/)
     assert.equal(read('commands'), 'pg_isready\npm2 restart fixture-backend\npm2 restart fixture-backend\n')
     for (const [file, body] of Object.entries({ 'backend/dist/main.js': 'old-backend', 'frontend/dist/index.html': 'old-frontend', 'public/dist/index.html': 'old-public' })) assert.equal(read('live/' + file), body)
     const success = run('success')
@@ -155,6 +162,8 @@ esac`,
     assert.equal(read('live/public/dist/assets/retained.js'), 'old-asset')
     assert.equal(read('live/backend/node_modules/@prisma/client/index.js'), 'existing-client')
     assert.equal(read('live/backend/.env'), 'fixture-only')
+    assert.equal(JSON.parse(read('live/backend/dist/release-version.json')).sha, f.expected.sha)
+    assert.equal(JSON.parse(read('live/public/dist/release-version.json')).sha, f.expected.sha)
   } finally { f.clean() }
 })
 
@@ -294,7 +303,7 @@ test('frontend deploy consumes signed output without npm, preserves old assets a
     put(f.root, 'backend/src/learning-core/coach-agent/diagram/geometryDiagram.ts', 'export const fixture = true')
     put(f.root, 'backend/src/student/photo-study/photo-agent-contract.ts', readFileSync(join(project, 'backend/src/student/photo-study/photo-agent-contract.ts')))
     put(f.root, 'backend/src/student/photo-study/photo-choice-options.ts', readFileSync(join(project, 'backend/src/student/photo-study/photo-choice-options.ts')))
-    for (const file of ['scripts/release-artifact.mjs', 'scripts/local-ci-attestation.mjs']) put(f.root, file, readFileSync(join(project, file)))
+    for (const file of ['scripts/release-artifact.mjs', 'scripts/local-ci-attestation.mjs', 'deploy/scripts/release-version.cjs']) put(f.root, file, readFileSync(join(project, file)))
     put(f.root, '.github/local-ci-trusted-signers.json', JSON.stringify(registry))
     put(f.root, 'deploy/scripts/deploy-domestic-frontend.sh', readFileSync(join(project, 'deploy/scripts/deploy-domestic-frontend.sh'), 'utf8').replace('/data/xiangyang-source', f.root))
     put(f.root, 'deploy/scripts/release-retention.sh', 'release_retention_prepare_storage() { :; }\nrelease_retention_prune() { :; }\n')
@@ -304,7 +313,15 @@ test('frontend deploy consumes signed output without npm, preserves old assets a
     put(f.root, 'live/frontend/dist/index.html', 'previous page')
     put(f.root, 'live/frontend/dist/assets/previous.js', 'previous immutable asset')
     put(f.root, 'bin/npm', '#!/bin/bash\necho unexpected-npm >&2\nexit 99\n')
-    put(f.root, 'bin/curl', '#!/bin/bash\n[[ "${FAIL_HTTP:-0}" == 0 ]] || exit 22\necho \'<script src="/assets/app.js"></script>\'\n')
+    put(f.root, 'bin/curl', `#!/bin/bash
+url="${'\${*: -1}'}"
+path="${'\${url#https://fixture.example/}'}"
+if [[ "${'\${FAIL_HTTP:-0}'}" == 1 && "$path" == assets/* ]]; then
+  printf '<html>SPA fallback</html>'
+else
+  cat "${f.root}/live/frontend/dist/${'\${path:-index.html}'}"
+fi
+`)
     put(f.root, 'bin/date', '#!/bin/bash\necho "$TEST_STAMP"\n')
     for (const name of ['npm', 'curl', 'date']) chmodSync(join(f.root, 'bin', name), 0o755)
     const artifact = join(f.root, 'bundle.gz')
@@ -314,15 +331,20 @@ test('frontend deploy consumes signed output without npm, preserves old assets a
     })
     const success = run()
     assert.equal(success.status, 0, success.stdout + success.stderr)
-    assert.match(success.stdout, /服务器跳过编译/)
+    assert.match(success.stdout, /服务器跳过编译/, success.stderr)
     assert.equal(existsSync(join(f.root, 'releases', f.expected.sha, 'frontend-first/frontend/package.json')), false, '签名包发布不归档源码')
     assert.equal(readFileSync(join(f.root, 'live/frontend/dist/assets/previous.js'), 'utf8'), 'previous immutable asset')
     const previous = readFileSync(join(f.root, 'live/frontend/dist/index.html'), 'utf8')
+    const previousReceipt = readFileSync(join(f.root, 'live/frontend/dist/release-version.json'), 'utf8')
+    assert.equal(JSON.parse(previousReceipt).sha, f.expected.sha)
+    assert.match(previousReceipt, new RegExp(digest(Buffer.from(previous))))
     put(f.root, 'frontend/dist/index.html', '<script src="/assets/app.js"></script>new version')
     writeFileSync(artifact, f.pack())
     const failure = run({ FAIL_HTTP: '1', TEST_STAMP: 'second' })
     assert.notEqual(failure.status, 0)
+    assert.match(failure.stderr, /正式前端入口资源内容不匹配/)
     assert.match(failure.stderr, /恢复静态文件/)
+    assert.equal(readFileSync(join(f.root, 'live/frontend/dist/release-version.json'), 'utf8'), previousReceipt)
     assert.equal(readFileSync(join(f.root, 'live/frontend/dist/index.html'), 'utf8'), previous)
     writeFileSync(artifact, 'corrupt')
     assert.notEqual(run({ TEST_STAMP: 'third' }).status, 0)
@@ -359,7 +381,7 @@ test('repeating a full artifact release replaces only generated dist in the owne
   const f = fixture()
   try {
     const git = (...args) => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd: f.root, encoding: 'utf8', stdio: 'pipe' }).trim()
-    for (const file of ['scripts/release-artifact.mjs', 'scripts/local-ci-attestation.mjs']) put(f.root, file, readFileSync(join(project, file)))
+    for (const file of ['scripts/release-artifact.mjs', 'scripts/local-ci-attestation.mjs', 'deploy/scripts/release-version.cjs']) put(f.root, file, readFileSync(join(project, file)))
     put(f.root, '.github/local-ci-trusted-signers.json', JSON.stringify(registry))
     put(f.root, '.gitignore', '**/dist/\nbundle.gz\nreleases/\nbackups/\nlive/\n')
     for (const component of ['backend', 'frontend']) put(f.root, `${component}/package.json`, '{}')
@@ -388,7 +410,7 @@ test('full release build section skips both compilers with an artifact but keeps
   const f = fixture()
   try {
     const script = readFileSync(join(project, 'deploy/scripts/deploy-domestic.sh'), 'utf8')
-    const section = script.slice(script.indexOf('(\n  cd "$release_dir/backend"'), script.indexOf('\n# Same-filesystem renames'))
+    const section = script.slice(script.indexOf('(\n  cd "$release_dir/backend"'), script.indexOf('\nif [[ -z "\${XIANGYANG_RELEASE_ARTIFACT_FILE:-}" ]]; then stamp_release; fi'))
     assert.ok(section.length > 100)
     for (const name of ['npm', 'npx', 'node']) {
       const rejectCache = name === 'node' ? `case "$*" in *release-deps-cache.cjs*restore*) [ "$CACHE_HIT" = 1 ] && exit 0 || exit 1;; esac\n` : ''
@@ -419,7 +441,7 @@ test('local entry prepares, deploys directly without GitHub writes, and supports
   const f = fixture('domestic-frontend')
   try {
     const git = (...args) => execFileSync('git', args, { cwd: f.root, encoding: 'utf8', stdio: 'pipe' }).trim()
-    for (const file of ['scripts/local-release.sh', 'scripts/release-artifact.mjs', 'scripts/local-ci-attestation.mjs', 'deploy/scripts/send-domestic-artifact.sh']) put(f.root, file, readFileSync(join(project, file)))
+    for (const file of ['scripts/local-release.sh', 'scripts/release-artifact.mjs', 'scripts/local-ci-attestation.mjs', 'deploy/scripts/release-version.cjs', 'deploy/scripts/send-domestic-artifact.sh']) put(f.root, file, readFileSync(join(project, file)))
     put(f.root, '.github/local-ci-trusted-signers.json', JSON.stringify(registry))
     put(f.root, '.gitignore', '.runtime/\n**/dist/\n**/.env\nfixture-private.pem\nbin/\ncommands\n')
     put(f.root, 'frontend/package.json', '{}')
@@ -447,7 +469,11 @@ fi
     put(f.root, 'bin/gh', `#!/bin/bash
 set -eu
 if [[ "$1" == api ]]; then
-  if [[ "$2" == *statuses* ]]; then cat '${f.root}/.runtime/fixture-statuses.json'; else echo '${f.expected.sha}'; fi
+  case "$2" in
+    *statuses*) cat '${f.root}/.runtime/fixture-statuses.json';;
+    *releases/tags/*) printf '%s' "\${EXISTING_DIGEST:-}";;
+    *) echo '${f.expected.sha}';;
+  esac
   exit
 fi
 printf '%s\\n' "$*" >> '${f.root}/commands'
@@ -462,7 +488,7 @@ fi
     chmodSync(join(f.root, 'bin/ssh'), 0o755)
     chmodSync(join(f.root, 'bin/gh'), 0o755)
     const env = { ...process.env, PATH: `${f.root}/bin:${process.env.PATH}`, DOMESTIC_SSH_HOST: 'fixture.example', DOMESTIC_SSH_PORT: '22', DOMESTIC_SSH_USER: 'xiangyang-deploy', DOMESTIC_SSH_IDENTITY_FILE: '/fixture/key', LOCAL_CI_SIGNING_KEY_FILE: join(f.root, 'fixture-private.pem'), LOCAL_CI_SIGNER_ID: 'fixture', LOCAL_CI_RUNNER_ID: 'fixture-runner', VITE_AI_LEARNING_ROUND_SURFACE: 'false', VITE_NOT_ALLOWED: 'must-not-enter-build' }
-    const run = args => spawnSync('bash', [join(f.root, 'scripts/local-release.sh'), 'domestic-frontend', f.expected.sha, ...args], { env, encoding: 'utf8' })
+    const run = (args, target = 'domestic-frontend') => spawnSync('bash', [join(f.root, 'scripts/local-release.sh'), target, f.expected.sha, ...args], { env, encoding: 'utf8' })
     delete env.VITE_AI_LEARNING_ROUND_SURFACE
     const prepared = run(['--prepare'])
     assert.equal(prepared.status, 0, prepared.stdout + prepared.stderr)
@@ -470,6 +496,34 @@ fi
     const preparedBundle = decodeBundle(readFileSync(preparedPath), { ...f.expected, surface: 'true' })
     assert.equal(preparedBundle.files.find(file => file.path.endsWith('assets/app.js')).bytes.toString(), 'surface=true')
     assert.equal(existsSync(join(f.root, 'commands')), false)
+    const preparedBytes = readFileSync(preparedPath)
+    const hash = digest(preparedBytes)
+    const promotionArgs = ['--deploy-prepared', hash]
+    const source = join(f.root, '.runtime/local-release/source')
+    rmSync(source, { recursive: true })
+    assert.match(run(promotionArgs, 'auto').stderr, /自动发布必须使用带签名样式分流标记/)
+    assert.equal(existsSync(join(f.root, '.runtime/uploaded.gz')), false)
+    const promoted = run(promotionArgs)
+    assert.equal(promoted.status, 0, promoted.stdout + promoted.stderr)
+    assert.equal(existsSync(source), false, 'promotion never re-checks out or builds')
+    assert.deepEqual(readFileSync(join(f.root, '.runtime/uploaded.gz')), preparedBytes)
+    rmSync(join(f.root, '.runtime/uploaded.gz'))
+    writeFileSync(preparedPath, 'tampered')
+    assert.match(run(promotionArgs).stderr, /构建包摘要不匹配/)
+    assert.equal(existsSync(join(f.root, '.runtime/uploaded.gz')), false)
+    writeFileSync(preparedPath, preparedBytes)
+    const initialRelay = run([...promotionArgs, '--via-github'])
+    assert.equal(initialRelay.status, 0, initialRelay.stdout + initialRelay.stderr)
+    const attachmentCommands = readFileSync(join(f.root, 'commands'), 'utf8')
+    assert.ok(attachmentCommands.includes(preparedPath))
+    assert.ok(attachmentCommands.includes('artifact_digest=' + hash))
+    env.EXISTING_DIGEST = 'sha256:' + hash
+    writeFileSync(join(f.root, 'commands'), '')
+    const repeatedRelay = run([...promotionArgs, '--via-github'])
+    assert.equal(repeatedRelay.status, 0, repeatedRelay.stdout + repeatedRelay.stderr)
+    assert.doesNotMatch(readFileSync(join(f.root, 'commands'), 'utf8'), /release upload/)
+    delete env.EXISTING_DIGEST
+    rmSync(join(f.root, 'commands'))
     env.VITE_AI_LEARNING_ROUND_SURFACE = 'false'
     const direct = run([])
     assert.equal(direct.status, 0, direct.stdout + direct.stderr)
@@ -595,5 +649,53 @@ test('dependency staging moves on one filesystem and copies across filesystems',
       assert.equal(readFileSync(join(backend, 'node_modules.next', 'fixture'), 'utf8'), 'dependency')
       assert.equal(existsSync(join(release, 'backend', 'node_modules')), !same)
     }
+  } finally { f.clean() }
+})
+
+test('production routing reads both running SHAs and only permits styles since both versions', () => {
+  const f = fixture('domestic-frontend')
+  try {
+    const git = (...args) => execFileSync('git', args, { cwd: f.root, stdio: 'pipe', encoding: 'utf8' }).trim()
+    function commit() {
+      git('add', '.')
+      git('-c', 'core.hooksPath=/dev/null', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'fixture')
+      return git('rev-parse', 'HEAD')
+    }
+    put(f.root, '.gitignore', 'frontend/dist/\nbackend/dist/\n.runtime/\n')
+    put(f.root, 'frontend/src/theme.scss', 'body { color: red; }')
+    git('init', '-q')
+    const base = commit()
+    put(f.root, 'frontend/src/theme.scss', 'body { color: blue; }')
+    const styles = commit()
+    put(f.root, 'backend/src/health.ts', 'changed backend')
+    const mixed = commit()
+    const relativeVersion = 'deploy/scripts/release-version.cjs'
+    put(f.root, relativeVersion, readFileSync(join(project, relativeVersion)))
+    const version = join(f.root, relativeVersion)
+    const env = { ...process.env, PATH: `${f.root}/.runtime/bin:${process.env.PATH}`, LIVE_DIST: join(f.root, 'frontend/dist'), BACKEND_SHA: base }
+    const run = (command, first, second, extra) => spawnSync(process.execPath, [version, command, first, second], {
+      cwd: f.root, env: { ...env, ...extra }, encoding: 'utf8',
+    })
+    put(f.root, '.runtime/bin/curl', `#!/bin/bash
+path="\${*: -1}"; path="\${path#https://fixture.example/}"
+if [[ "$path" == api/health ]]; then
+  printf '{"data":{"status":"operational","releaseSha":"%s"}}' "$BACKEND_SHA"
+else
+  cat "$LIVE_DIST/\${path:-index.html}"
+fi
+`)
+    chmodSync(join(f.root, '.runtime/bin/curl'), 0o755)
+    assert.equal(run('stamp-frontend', env.LIVE_DIST, base).status, 0)
+    const origin = 'https://fixture.example'
+    assert.deepEqual(JSON.parse(run('read', origin, '').stdout), { frontendSha: base, backendSha: base })
+    assert.equal(run('mode', origin, styles).stdout.trim(), 'domestic-frontend')
+    assert.equal(run('mode', origin, mixed).stdout.trim(), 'domestic')
+    assert.match(run('require-style-only', origin, mixed).stderr, /当前生产基线不允许/)
+    assert.equal(run('stamp-frontend', env.LIVE_DIST, mixed).status, 0)
+    assert.equal(run('baseline', origin, mixed).stdout.trim(), base, 'a newer frontend does not hide unapplied backend changes')
+    assert.match(run('require-style-only', origin, mixed).stderr, /当前生产基线不允许/)
+    assert.equal(run('mode', origin, mixed, { BACKEND_SHA: '' }).stdout.trim(), 'domestic')
+    put(f.root, 'frontend/dist/assets/app.js', '<html>wrong bytes</html>')
+    assert.match(run('mode', origin, mixed).stderr, /前端入口资源内容不匹配/)
   } finally { f.clean() }
 })

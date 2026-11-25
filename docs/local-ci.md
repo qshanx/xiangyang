@@ -138,14 +138,14 @@ git config --worktree core.hooksPath "$(git config --get xiangyang.previousHooks
 
 ### 批次发布流程
 
-1. PR 终端用 `bash scripts/local-ci.sh --plan` 确认影响范围。用已登记的模块或单浏览器文件验证本次变更，在关联 Issue 或 PR 记录实际提交、执行项、复用项和剩余范围。只复测一个失败文件时使用 `bash scripts/local-ci.sh --check-browser-file frontend/test/文件名.mjs`。
+1. PR 终端用 `bash scripts/local-ci.sh --plan` 确认影响范围。用已登记的模块或单浏览器文件验证本次变更，在关联 Issue 或 PR 记录实际提交、执行项、复用项和剩余范围。只复测一个失败文件时使用 `bash scripts/local-ci.sh --check-browser-file frontend/test/文件名.mjs`。已有开放 PR 后可用 `bash scripts/local-ci.sh --pr 123 --check-browser-file frontend/test/文件名.mjs` 或 `bash scripts/local-ci.sh --pr 123 --check 组件`，把诊断绑定到该 PR 的远端完整 head。需要干净工作区。排队或执行期间发现同一个 PR 的 head 已更新，旧诊断以状态码 `75` 退出，运行中的子进程会先清理，再释放队列；它不会撤销既有有效证明。独立 PR 和主干发布检查继续原流程。
 2. 相关 PR 分别审阅、按现有入口合并。同一批由一个发布负责人确认上次成功生产发布的完整 SHA，以及本次最终的 `origin/main` 完整 SHA。在该版本的干净工作区执行以下命令。签发环境沿用现有本机 CI 配置。
 
    ```bash
-   bash scripts/prepare-release-ci.sh <上次生产发布SHA> <最终main的SHA>
+   bash scripts/prepare-release-ci.sh --production <最终main的SHA>
    ```
 
-3. 入口核验上次发布提交的签名记录，从该提交到最终 SHA 计算受影响范围，调用现有 CI 并登记精确 SHA 的可信证明。同一用户和临时目录内，同批次并发准备只由一个终端执行和登记，后续调用复用仍有效的证明。期间 main 前移时，核对新增改动后按新 SHA 重来。成功后按[生产发布手册](GitHub-CI-CD发布手册.md)触发已获授权的部署。
+3. 入口读取实际运行的前后端版本，取两个版本中经祖先关系核实的较早版本来计算累积影响，再验证该基线签名和待发布 SHA 的 CI。首次尚无版本回执时，可沿用 `bash scripts/prepare-release-ci.sh <已核实的上次生产SHA> <最终main的SHA>`。同一用户和临时目录内，同批次并发准备只由一个终端执行和登记，后续调用复用仍有效的证明。期间 main 前移时，核对新增改动后按新 SHA 重来。成功后按[生产发布手册](GitHub-CI-CD发布手册.md)触发已获授权的部署。
 
 同机各终端可将已实际启动过的 Chrome for Testing 完整路径保存为 `${XDG_CONFIG_HOME:-$HOME/.config}/xiangyang/local-ci/chrome-path` 的一行文本。任务明确提供 `CHROME_EXECUTABLE_PATH` 时优先使用该值。批次需要浏览器时先用独立临时配置实际启动 Chrome。启动失败时先复核浏览器环境；原检查进入具体用例后失败时，先复测受影响的文件并保留失败证据，再由发布负责人重试同一批次。
 
@@ -159,14 +159,21 @@ git config --worktree core.hooksPath "$(git config --get xiangyang.previousHooks
 - 类型：视觉
 - 版本：<git rev-parse HEAD 输出的完整 SHA>
 - 环境：隔离 staging，Chrome 1440 px，合成测试数据
-- 对照图：![关键状态的改前改后对照](https://github.com/user-attachments/assets/图片附件ID)
-- H5：[打开完整验收](https://preview.example.com/ui/123)
+- 对照图：![关键状态的改前改后对照](https://github.com/组织/仓库/blob/证据提交SHA/目录/comparison.png?raw=true)
+- H5：[打开完整验收](https://github.com/组织/仓库/blob/证据提交SHA/目录/README.md)
+- 证据清单：[对应版本和材料](https://github.com/组织/仓库/blob/证据提交SHA/目录/ui-evidence.json)
 ```
 
-交互改动填写 `类型：交互`，加上 `- 录屏：[从入口到操作结果](HTTPS 视频链接)`。录屏演示改变的入口、关键操作和可观察结果。H5 集中保留完整前后截图、视口、状态和验证结果，可使用与 PR 审阅人权限一致的 GitHub Issue HTML 附件，或团队已授权的 H5。图、H5 与视频各用对应的链接。创建 PR 前可以先在关联 Issue 使用 GitHub 原生附件上传截图或录屏（也可使用支持 `--attach` 的官方 CLI），再把附件链接写进 PR 正文。提交前实际打开这几个链接，确认参与审阅的人可见，使用合成数据或已脱敏的画面。
+交互改动填写 `类型：交互` 并加上录屏链接，录下改变的入口、关键操作和可观察结果。图、H5 与录屏可用本仓库内固定提交的链接或 GitHub 原生附件。完整场景放在 H5，可在固定页面中附团队预览链接。使用合成数据或已脱敏的画面。
 
-本地入口在推送前检查即将提交的正文，合并前回读远端当前正文并重新检查。结构校验确认必要字段、HTTPS 链接和精确提交；图像内容、分享权限和录屏所展示的路径由审阅人实际打开核对。证据涉及的是候选提交时，应在发布后按原约定补正式环境验收。
+在实际运行过的干净 PR 工作区用下列命令生成清单。视觉改动省略最后的录屏地址。先固定图、H5 和录屏的链接，可以先发布素材提交或原生附件。再将生成的 `ui-evidence.json` 保存到证据分支的新提交，把清单的固定提交地址填回 PR 正文。证据提交和候选代码提交各有独立的 SHA，清单里的 `head` 对应候选代码。
 
+```bash
+mkdir -p .runtime
+node scripts/pr-ui-evidence.mjs record "$comparison_url" "$h5_url" "$recording_url" > .runtime/ui-evidence.json
+```
+
+创建 PR 推送前和合并前，门禁都会读取固定版本的清单并核对其 `head` 和正文中的三类材料。代码提交变化后，需要核对并生成新版本的材料及清单。审阅人仍须实际查看图、页面和录屏，确认分享权限及演示轨迹。候选证据按原约定补正式环境验收。
 
 ## 已知影响范围默认部分 CI（2026-10-01 更新）
 
