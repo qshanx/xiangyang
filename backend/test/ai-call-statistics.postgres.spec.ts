@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
 import { PrismaClient } from '@prisma/client'
 import { AiCallStatisticsService } from '../src/ai-models/ai-call-statistics.service'
 import { recordAiCall } from '../src/ai-models/ai-call-metrics'
@@ -83,4 +84,38 @@ test('AI coach client trace deduplicates and reports visible-frame P95 separatel
    await prisma.$executeRaw`DELETE FROM telemetry.journey_latency WHERE trace_id = ${traceId}::uuid`
    await prisma.$disconnect()
  }
+})
+
+test('AI coach statistics count waiting timeouts independently without changing legacy failure totals', { skip: !process.env.AI_METRICS_TEST_DATABASE_URL }, async () => {
+  const url = process.env.AI_METRICS_TEST_DATABASE_URL!
+  assert.equal(new URL(url).hostname, '127.0.0.1')
+  const prisma = new PrismaClient({ datasources: { db: { url } } })
+  const service = new AiCallStatisticsService(prisma)
+  const samples = [
+    { traceId: randomUUID(), outcome: 'success', timedOut: false },
+    { traceId: randomUUID(), outcome: 'failed', timedOut: false },
+    { traceId: randomUUID(), outcome: 'cancelled', timedOut: false },
+    { traceId: randomUUID(), outcome: 'failed', timedOut: true },
+  ] as const
+  try {
+    for (const sample of samples) {
+      await recordJourneyLatency(prisma, { ...sample, source: 'client', sessionId: 7, mode: 'learning', elapsedMs: 500, firstContentMs: null })
+    }
+    const filter = { operation: 'coach_client_chat', model: 'learning' }
+    const { groups }: any = await service.read(filter)
+    const group = groups.find((entry: any) => entry.operation === filter.operation && entry.modelCode === filter.model)
+    assert.deepEqual({ succeeded: group.succeeded, failed: group.failed, cancelled: group.cancelled, timedOut: group.timedOut },
+      { succeeded: 1, failed: 2, cancelled: 1, timedOut: 1 })
+    for (const sample of samples) {
+      const { recent }: any = await service.read({ ...filter, traceId: sample.traceId })
+      assert.equal(recent.length, 1)
+      assert.equal(recent[0].outcome, sample.outcome)
+      assert.equal(recent[0].timedOut, sample.timedOut)
+    }
+  } finally {
+    for (const { traceId } of samples) {
+      await prisma.$executeRaw`DELETE FROM telemetry.journey_latency WHERE trace_id = ${traceId}::uuid`
+    }
+    await prisma.$disconnect()
+  }
 })
