@@ -51,6 +51,9 @@ diagnostic=false
 browser_file=
 if [[ "${1:-}" == --check-browser-file && "$#" == 2 ]]; then
   [[ "$2" =~ ^frontend/test/[a-zA-Z0-9][a-zA-Z0-9._-]*\.mjs$ && -f "$2" ]] || { echo '无效的浏览器测试文件。' >&2; exit 2; }
+  if [[ "${LOCAL_CI_SERIALIZED:-}" != "$PPID" ]]; then
+    node scripts/run-core-learning-tests.mjs browser --validate-browser-file "$2" || exit 2
+  fi
   browser_file="$2"
   diagnostic=true
 elif [[ "${1:-}" == --check && "$#" == 2 ]]; then
@@ -68,14 +71,14 @@ elif [[ "$build_only" == false && "$#" != 0 && !( "$#" == 1 && "$1" == --plan ) 
 fi
 # A verified clean commit needs no second test run. --full explicitly forces a rerun.
 # Recover only an existing same-SHA shared proof; failed validation falls back to CI.
-if [[ "$#" == 0 && "${LOCAL_CI_SERIALIZED:-}" != "$PPID" ]] && clean && [[ ! -f "$state/success" && -f "$(git rev-parse --git-common-dir)/local-ci-proofs/$sha.json" ]]; then
+if [[ "$#" == 0 && "${LOCAL_CI_SERIALIZED:-}" != "$PPID" && "${LOCAL_CI_RELEASE_RECHECK:-}" != 1 ]] && clean && [[ ! -f "$state/success" && -f "$(git rev-parse --git-common-dir)/local-ci-proofs/$sha.json" ]]; then
   if [[ "$desktop_only" == true ]]; then restore_args=(--desktop-only --restore-proof); else restore_args=(--restore-proof); fi
   if bash scripts/local-ci.sh "${restore_args[@]}" >/dev/null 2>&1; then
     echo "恢复当前提交的 CI 通过记录：${sha}（原始日志以原工作区为准）"
     exit 0
   fi
 fi
-if [[ "$#" == 0 ]] && clean && [[ -f "$state/success" && "$(cat "$state/success")" == "$sha $(node --version)" ]] && verify_proof; then
+if [[ "$#" == 0 && "${LOCAL_CI_RELEASE_RECHECK:-}" != 1 ]] && clean && [[ -f "$state/success" && "$(cat "$state/success")" == "$sha $(node --version)" ]] && verify_proof; then
   echo "复用当前提交的 CI 通过记录：$sha"
   exit 0
 fi
@@ -133,7 +136,7 @@ unset PHOTO_AGENT_DESKTOP_ONLY PHOTO_STUDY_REAL_BROWSER
 unset LOCAL_CI_TEST_FILES LOCAL_CI_BUSINESS_MODULE LOCAL_CI_MODULE_COMPONENTS LOCAL_CI_CHANGED_FILES LOCAL_CI_REUSE_BROWSER_FILE LOCAL_CI_DIAGNOSTIC_FILE_REUSE
 for key in $(node -e 'for(const k of Object.keys(process.env)) if(k.endsWith("DATABASE_URL")) console.log(k)'); do unset "$key"; done
 export DATABASE_URL='postgresql://codex@127.0.0.1:1/local_ci_unavailable'
-if [[ "$#" == 0 ]] && clean && node scripts/local-ci-tree-reuse.mjs promote; then
+if [[ "$#" == 0 && -z "${LOCAL_CI_RELEASE_BASE:-}" ]] && clean && node scripts/local-ci-tree-reuse.mjs promote; then
   exit 0
 fi
 retry_failed=false
@@ -155,7 +158,7 @@ backend_browser_prepared=false
 frontend_browser_prepared=false
 frontend_modules_checked=false
 export LOCAL_CI_REPORT="$report" LOCAL_CI_FORCE_RUN=0
-if [[ "$diagnostic" == true || "${1:-}" == --full || "$retry_failed" == true ]]; then export LOCAL_CI_FORCE_RUN=1; fi
+if [[ "$diagnostic" == true || "${1:-}" == --full || "$retry_failed" == true || "${LOCAL_CI_RELEASE_RECHECK:-}" == 1 ]]; then export LOCAL_CI_FORCE_RUN=1; fi
 # A focused diagnostic still runs the group, but can reuse an identical successful file.
 if [[ "${1:-}" == --check && "$retry_failed" == false ]]; then export LOCAL_CI_DIAGNOSTIC_FILE_REUSE=1; fi
 step() {
@@ -199,6 +202,9 @@ step() {
 }
 reuse_before=
 reuse_kind=backend
+if [[ -n "${LOCAL_CI_RELEASE_BASE:-}" && ",$LOCAL_CI_COMPONENTS," == *,frontend*,* && "${1:-}" != --check ]]; then
+  step chrome-startup node scripts/local-ci-chrome-startup.mjs || exit 1
+fi
 if [[ "$diagnostic" == false ]]; then
   step repository-safety bash scripts/repository-safety-check.sh || true
 fi
@@ -234,8 +240,8 @@ frontend_checks() {
 }
 release_flow_checks() {
   local result=0
-  step release-flow node --test scripts/test/local-ci-tree-reuse.spec.mjs scripts/test/local-ci-proof.spec.mjs scripts/test/core-learning-runner.spec.mjs scripts/test/local-ci-modules.spec.mjs scripts/local-ci-contract.test.mjs scripts/test/local-ci-plan.spec.mjs scripts/test/local-ci-coverage.spec.mjs scripts/test/local-ci-pre-push.spec.mjs scripts/test/local-ci-verified-pr.spec.mjs scripts/test/local-ci-serial.spec.mjs scripts/test/local-ci-build.spec.mjs scripts/test/local-ci-release-artifact.spec.mjs scripts/test/release-deps-cache.spec.mjs || result=1
-  step release-shell bash -n .githooks/pre-push scripts/verified-pr.sh scripts/local-ci.sh scripts/local-ci-env.sh scripts/local-release.sh deploy/scripts/deploy-domestic.sh || result=1
+  step release-flow node --test scripts/test/local-ci-tree-reuse.spec.mjs scripts/test/local-ci-proof.spec.mjs scripts/test/core-learning-runner.spec.mjs scripts/test/local-ci-modules.spec.mjs scripts/local-ci-contract.test.mjs scripts/test/local-ci-plan.spec.mjs scripts/test/local-ci-coverage.spec.mjs scripts/test/local-ci-pre-push.spec.mjs scripts/test/local-ci-verified-pr.spec.mjs scripts/test/local-ci-serial.spec.mjs scripts/test/local-ci-build.spec.mjs scripts/test/local-ci-release-artifact.spec.mjs scripts/test/release-deps-cache.spec.mjs scripts/test/local-ci-release-batch.spec.mjs || result=1
+  step release-shell bash -c 'for file in .githooks/pre-push scripts/verified-pr.sh scripts/local-ci.sh scripts/local-ci-env.sh scripts/prepare-release-ci.sh scripts/publish-local-ci.sh scripts/local-release.sh deploy/scripts/deploy-domestic.sh; do bash -n "$file" || exit; done' || result=1
   step release-rag node --test deploy/scripts/rag-release-maintenance.spec.cjs || result=1
   return "$result"
 }
