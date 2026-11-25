@@ -209,6 +209,60 @@ test('英语 UNIT 1 正文提问不能把导读或词汇附录中的裸 sectionC
   assert.equal(results[0].sectionCode, '1-A')
 })
 
+test('明确的英语单元缺正文时，普通教练不回退到其他单元与裸编号片段', async () => {
+  const document = { id: 395, fileName: '【教材】合成英语.pdf', knowledgeBaseId: 60 }
+  const chunks = [
+    { id: 1, label: '导读', sectionCode: '1', content: 'UNIT 1 和 UNIT 7 目录简介' },
+    { id: 2, label: '版权', sectionCode: '1', content: 'UNIT 1 教材版权' },
+    { id: 3, label: '词汇附录', sectionCode: '1', content: 'Unit 1 主题的附录词汇' },
+    { id: 4, label: 'UNIT 7', sectionCode: '7-A', content: 'UNIT 7 的主题是纸鹞。' },
+  ].map((row, chunkIndex) => ({ ...row, document, documentId: document.id, chunkIndex,
+    metadata: { chapterPath: row.label, sectionCode: row.sectionCode } }))
+  const outline = [{ chapterLabel: 'UNIT 1', chapterTitle: 'Pine Trip', sections: [] },
+    { chapterLabel: 'UNIT 7', chapterTitle: 'Kites', sections: [] }]
+  const service = new RetrievalService({
+    knowledgeDocument: { findMany: async () => [document] },
+    knowledgeChunk: { findMany: async () => chunks },
+  } as any, { isLexicalMode: () => true, areKnowledgeBasesReady: async () => true } as any, {
+    getOutline: async () => outline,
+  } as any)
+  service.readConversationBackground = async () => chunks.map(row => row.content).join('\n')
+
+  const bodyQuestion = 'UNIT 1 的主题是什么？'
+  assert.deepEqual(await service.retrieve(bodyQuestion, [60], 5, [395]), [])
+  assert.deepEqual(await service.retrieve('UNIT 1 的主题是什么？只根据 unit 1 回答。', [60], 5, [395]), [])
+
+  const turn = await service.readConversationContext(bodyQuestion, [60], [])
+  assert.deepEqual(turn.chunks, [])
+  assert.match(turn.background, /没有.*该单元.*正文/)
+  assert.doesNotMatch(turn.background, /纸鹞|教材版权|附录词汇/)
+
+  const history = [{ role: 'user', content: 'UNIT 7 的主题是什么？' }]
+  const newUnitQuestion = '那 UNIT 1 的主题是什么？'
+  const followUp = await service.readConversationContext(newUnitQuestion, [60], history)
+  assert.deepEqual(followUp.chunks, [])
+  assert.match(followUp.background, /没有.*该单元.*正文/)
+  assert.deepEqual(await service.retrieve(`${history[0].content}\n追问：${newUnitQuestion}`, [60], 5, [395]), [])
+
+  const unknown = await service.readConversationContext('UNIT 99 的主题是什么？', [60], [])
+  assert.equal(unknown.chunks[0]?.chunkId, -99)
+  assert.match(unknown.background, /不存在.*UNIT99/)
+  assert.doesNotMatch(unknown.background, /纸鹞|教材版权|附录词汇/)
+
+  const combined = await service.retrieve('请比较 UNIT 1 和 UNIT 7 的主题', [60], 5, [395])
+  assert.ok(combined.some(result => result.sectionCode === '7-A'))
+  const general = await service.retrieve('纸鹞是什么？', [60], 5, [395])
+  assert.ok(general.some(result => result.sectionCode === '7-A'))
+
+  chunks.push({ id: 5, label: 'UNIT 1', sectionCode: '1-A', content: 'UNIT 1 的主题是松间旅行。',
+    document, documentId: document.id, chunkIndex: 4, metadata: { chapterPath: 'UNIT 1', sectionCode: '1-A' } })
+  const found = await service.readConversationContext(newUnitQuestion, [60], history)
+  assert.deepEqual(found.chunks.map(result => result.sectionCode), ['1-A'])
+  assert.doesNotMatch(found.background, /纸鹞|教材版权|附录词汇/)
+  const sameUnit = await service.readConversationContext('那纸鹞应该怎么玩？', [60], history)
+  assert.deepEqual(sameUnit.chunks.map(result => result.sectionCode), ['7-A'])
+})
+
 test('目录展示同时保留统一章节码与活动单元原始任务层级', async () => {
   const service = new RetrievalService({
     knowledgeDocument: { findUnique: async () => ({ fileName: '【教材】七年级下册语文.pdf' }) },
