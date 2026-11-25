@@ -13,12 +13,13 @@ export function createPhotoTranscriptionStream() {
     async run(pageId: string, revision: number, requestId: string, onPreview: (content: string, first?: string) => void, endAcquisition = false, traceId = crypto.randomUUID(), onCandidate?: (candidateId: string) => void, region?: { x: number; y: number; width: number; height: number }): Promise<BatchView> {
       if (disposed) throw new Error('页面已关闭，请重新进入。')
       active?.dispose()
-      const endpoint = `${(import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '')}/student/photo-study/pages/${encodeURIComponent(pageId)}/transcribe/${onCandidate ? 'incremental-stream' : 'stream'}`
+      const incremental = Boolean(onCandidate)
+      const endpoint = `${(import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '')}/student/photo-study/pages/${encodeURIComponent(pageId)}/transcribe/${incremental ? 'incremental-stream' : 'stream'}`
       const stream = createWrongQuestionStream(endpoint, (input, init) => {
         const headers = new Headers(init?.headers), command = JSON.parse(init!.body as string)
         for (const [name, value] of Object.entries(photoTraceHeaders(command.traceId))) headers.set(name, value)
         return fetch(input, { ...init, headers })
-      }, recordPhotoStreamTiming)
+      }, metric => recordPhotoStreamTiming(metric, incremental))
       active = stream
       const started = performance.now()
       try {
