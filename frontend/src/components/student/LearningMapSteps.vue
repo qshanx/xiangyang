@@ -2,7 +2,7 @@
   <section ref="readingPanel" class="map-reading" aria-label="学习地图阅读方式" tabindex="-1">
     <template v-if="stepMode && currentStep">
       <p class="step-position" role="status">第 {{ position + 1 }} / {{ steps!.length }} 步</p>
-      <h3>{{ currentStep.title }}</h3>
+      <h3 v-html="renderRichInline(currentStep.title)" />
       <div class="rich-copy" v-html="renderRichMarkdown(currentStep.content)" />
       <nav class="step-actions" aria-label="解题步骤">
         <ElButton native-type="button" :disabled="position === 0" @click="position--">上一步</ElButton>
@@ -22,7 +22,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { ElButton } from 'element-plus'
-import { renderRichMarkdown } from '@/utils/richMarkdown'
+import { renderRichInline, renderRichMarkdown } from '@/utils/richMarkdown'
 const props = defineProps<{ content: string; steps?: Array<{ title: string; content: string }>; disabled?: boolean; loadSteps?: () => Promise<void>; storageKey?: string; entryTarget?: HTMLElement | null }>()
 const stepMode = ref(false), position = ref(0), loading = ref(false), unavailable = ref(false)
 const readingPanel = ref<HTMLElement | null>(null)
