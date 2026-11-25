@@ -99,9 +99,9 @@ test('original English fill-in persists through actual Vue HTTP PG, legacy pendi
     await startVite()
     browser = await require('../../frontend/node_modules/puppeteer-core').launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--no-sandbox'] })
     async function pageFor(width: number) { const page = await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({ width, height: 900 }); await page.evaluateOnNewDocument((value: string) => { localStorage.setItem('xy-token', value); localStorage.setItem('xy-role', 'student') }, token); return page }
-    async function showFeedback(page: any, value: string) {
+    async function showFeedback(page: any, value: string, selector = '.conversation .message.assistant') {
       const text = `合成英语核对：${value} ${value === 'are' ? '正确' : '不正确'}`
-      const message = await page.waitForFunction((text: string) => Array.from(document.querySelectorAll('.conversation .message.assistant')).find(node => node.textContent?.includes(text)), {}, text)
+      const message = await page.waitForFunction((text: string, selector: string) => Array.from(document.querySelectorAll(selector)).find(node => node.textContent?.includes(text)), {}, text, selector)
       await message.evaluate((node: HTMLElement) => node.scrollIntoView({ block: 'center' }))
       await page.waitForFunction((node: HTMLElement) => { const rect = node.getBoundingClientRect(); return rect.width > 0 && rect.top >= 0 && rect.bottom <= innerHeight && node.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)) }, {}, message)
       await message.dispose()
@@ -136,7 +136,7 @@ test('original English fill-in persists through actual Vue HTTP PG, legacy pendi
       await page.reload(); await page.waitForFunction(() => document.querySelector('.conversation')?.textContent?.includes('合成英语核对'))
       assert.equal((await call(path + '/action', command)).status, 201); assert.equal((await read(path)).dialoguePractice.rounds[0].responses.length, 1)
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
-      await showFeedback(page, value)
+      await showFeedback(page, value, '.question-card .practice-feedback')
       await page.screenshot({ path: join(screenshotDir, id + '.png'), fullPage: true }); await page.close()
       records.push({ kind: 'photo', width, structured, value, id: row.id, sessionId: session.id, path, requestId: command.requestId, answer: expected, verdict: saved.dialoguePractice.rounds[0].responses[0].verdict, attempts: attempts.length, feedbackVisible: true })
     }
@@ -235,7 +235,8 @@ test('original English fill-in persists through actual Vue HTTP PG, legacy pendi
       assert.equal(privateReceipts.length, 1); assert.equal(privateReceipts[0].answer, record.answer); assert.equal(privateReceipts[0].verdict, record.verdict)
     }
     for (const record of records.filter(record => record.kind === 'natural' || record.structured && record.value === 'are')) {
-      const page = await pageFor(record.width); await page.goto(`${frontend}/student/ai-teacher/wrong-question/${record.id}`); await showFeedback(page, 'are'); await page.reload(); await showFeedback(page, 'are'); await page.close()
+      const selector = record.kind === 'photo' ? '.question-card .practice-feedback' : undefined
+      const page = await pageFor(record.width); await page.goto(`${frontend}/student/ai-teacher/wrong-question/${record.id}`); await showFeedback(page, 'are', selector); await page.reload(); await showFeedback(page, 'are', selector); await page.close()
     }
     assert.equal(judgments.length, callsBeforeReads, 'reconstructed reads/reloads cannot invoke grading')
     const fingerprints = Object.fromEntries(['frontend/src/views/student/PhotoSessionCoach.vue', 'frontend/src/views/student/WrongQuestionCoach.vue', 'backend/test/photo-coach-entry.browser.postgres.integration.spec.ts'].map(path => [path, require('node:crypto').createHash('sha256').update(require('node:fs').readFileSync('../' + path)).digest('hex')]))

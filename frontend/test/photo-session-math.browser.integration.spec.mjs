@@ -170,8 +170,9 @@ async function openMapFixture(browser, changes = {}, options = {}) {
     const round = snapshot.dialoguePractice.rounds.at(-1)
     assert.equal(body.questionId, round.id); assert.equal(body.message, options.expectedAnswer || '(x-3)^2')
     if (answerFailures-- > 0) return request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '合成作答请求尚未确认' }) })
-    round.responses.push({ answer: body.message, requestId: body.requestId, verdict: 'correct', quote: body.message, feedback: '变式作答正确。' }); round.closed = true
-    snapshot = { ...snapshot, canComplete: true, messages: [...snapshot.messages, { role: 'user', content: body.message, requestId: body.requestId, ...(options.bindAnswerRound ? { roundId: round.id } : {}) }, { role: 'assistant', content: '变式作答正确。' }] }
+    const feedback = options.answerFeedback || '变式作答正确。'
+    round.responses.push({ answer: body.message, requestId: body.requestId, verdict: 'correct', quote: body.message, feedback }); round.closed = true
+    snapshot = { ...snapshot, canComplete: true, messages: [...snapshot.messages, { role: 'user', content: body.message, requestId: body.requestId, ...(options.bindAnswerRound ? { roundId: round.id } : {}) }, { role: 'assistant', content: options.answerReply || feedback }] }
    } else if (body.action === 'complete') {
     assert.equal(snapshot.canComplete, true, 'completion consumes the server-confirmed correct submission')
     snapshot = { ...snapshot, completion: { completedAt: '2026-10-13T02:00:00.000Z' } }
@@ -203,24 +204,60 @@ async function mapBrowser(run, args = []) {
  try { await run(browser) } finally { await browser.close() }
 }
 
-test('拍题复合作答按历史题号可读展示，提交刷新不改原编码收据', { skip: !base || !chrome, timeout: 45000 }, () => mapBrowser(async browser => {
+test('拍题复合作答和判分反馈留在原题卡，提交刷新不改原编码收据', { skip: !base || !chrome, timeout: 45000 }, () => mapBrowser(async browser => {
  const pastAnswer = '{"answers":[{"id":"second","value":"is"},{"id":"first","value":"are"}],"reason":"Parents is plural."}'
  const judgmentAnswer = '{"answers":[{"id":"answer","value":"错误"}],"reason":"I takes am."}'
- const submitted = '{"answers":[{"id":"new-first","value":"am"},{"id":"new-second","value":"are"}],"reason":"We choose by subject."}'
- const past = { id: 'past-blanks', prompt: '旧题两空', responseMode: 'open', questionType: 'fill_blank', blanks: [{ id: 'first', label: '第一句' }, { id: 'second', label: '第二句' }], requireReason: true, options: [], closed: true, responses: [{ answer: pastAnswer, verdict: 'correct', feedback: '已核对' }] }
- const judgment = { id: 'past-judgment', prompt: '旧判断题', responseMode: 'judgment', questionType: 'true_false', requireReason: true, options: [{ label: '正确', content: '正确' }, { label: '错误', content: '错误' }], closed: true, responses: [{ answer: judgmentAnswer, verdict: 'correct', feedback: '已核对' }] }
- const current = { id: 'current-blanks', prompt: '新题两空', responseMode: 'open', questionType: 'fill_blank', blanks: [{ id: 'new-first', label: '新题甲' }, { id: 'new-second', label: '新题乙' }], requireReason: true, options: [], closed: false, responses: [] }
- const messages = [{ role: 'user', content: pastAnswer, requestId: 'ordinary-json-chat' }, { role: 'user', content: pastAnswer, requestId: 'past-submission', roundId: past.id }, { role: 'user', content: judgmentAnswer, requestId: 'judgment-submission', roundId: judgment.id }]
- const fixture = await openMapFixture(browser, { phase: 'practice', messages, dialoguePractice: { status: 'active', rounds: [past, judgment, current] } }, { actorId: 41, expectedAnswer: submitted, bindAnswerRound: true })
- const expectedPast = '第一句：are；第二句：is\n理由：Parents is plural.', expectedJudgment = '错误\n理由：I takes am.', expectedCurrent = '新题甲：am；新题乙：are\n理由：We choose by subject.'
- async function visibleAnswers(page, expected) {
-  assert.deepEqual(await page.$$eval('.message.user > .rich-copy', nodes => nodes.map(node => node.innerText.trim())), expected)
+ const submitted = '{"answers":[{"id":"new-first","value":"7"},{"id":"new-second","value":"8"}],"reason":"25 < 30 < 36"}'
+ const past = { id: 'past-blanks', prompt: '旧题两空', responseMode: 'open', questionType: 'fill_blank', blanks: [{ id: 'first', label: '第一句' }, { id: 'second', label: '第二句' }], requireReason: true, options: [], closed: true, responses: [{ answer: pastAnswer, requestId: 'past-submission', verdict: 'correct', feedback: '旧两空反馈。' }] }
+ const judgment = { id: 'past-judgment', prompt: '旧判断题', responseMode: 'judgment', questionType: 'true_false', requireReason: true, options: [{ label: '正确', content: '正确' }, { label: '错误', content: '错误' }], closed: true, responses: [{ answer: judgmentAnswer, requestId: 'judgment-submission', verdict: 'incorrect', feedback: '旧判断题反馈。' }] }
+ const current = { id: 'current-blanks', prompt: '估计 √30 + 2 所在的范围。', responseMode: 'open', questionType: 'fill_blank', blanks: [{ id: 'new-first', label: '下界' }, { id: 'new-second', label: '上界' }], requireReason: true, options: [], closed: false, responses: [] }
+ const messages = [
+  { role: 'user', content: pastAnswer, requestId: 'ordinary-json-chat' },
+  { role: 'assistant', content: '这是独立追问的回复。' },
+  { role: 'user', content: pastAnswer, requestId: 'past-submission', roundId: past.id },
+  { role: 'assistant', content: '旧两空反馈。' },
+  { role: 'user', content: judgmentAnswer, requestId: 'judgment-submission', roundId: judgment.id },
+  { role: 'assistant', content: '旧判断题反馈。' },
+ ]
+ const finalFeedback = String.raw`25 < 30 < 36，所以 7 < $\sqrt{30}$ + 2 < 8。`
+ const finalReply = finalFeedback + '\n\n' + '也可以回顾同类题。'
+ const fixture = await openMapFixture(browser, { phase: 'practice', messages, dialoguePractice: { status: 'active', rounds: [past, judgment, current] } }, { actorId: 41, expectedAnswer: submitted, bindAnswerRound: true, answerFeedback: finalFeedback, answerReply: finalReply })
+ async function visibleAnswers(page, submitted) {
+  const cards = await page.$$eval('.question-card', nodes => nodes.map(card => {
+   const feedback = card.querySelector('.practice-feedback')
+   const visibleFeedback = feedback?.cloneNode(true)
+   visibleFeedback?.querySelectorAll('.katex-mathml').forEach(mathml => mathml.remove())
+   const formulaBounds = feedback?.querySelector('.katex-html')?.getBoundingClientRect()
+   return {
+    values: [...card.querySelectorAll('input[aria-label^="题卡第"]')].map(input => input.value),
+    reason: card.querySelector('textarea[aria-label="题卡理由"]')?.value,
+    feedback: visibleFeedback?.textContent,
+    feedbackAfterControls: !!(card.querySelector('.coach-card-answer')?.compareDocumentPosition(feedback || card) & Node.DOCUMENT_POSITION_FOLLOWING),
+    readableSquareRoot: feedback?.querySelector('.katex msqrt')?.textContent === '30' && formulaBounds?.width > 0 && formulaBounds?.height > 0,
+   }
+  }))
+  assert.deepEqual(cards[0].values, ['are', 'is'])
+  assert.equal(cards[0].reason, 'Parents is plural.')
+  assert.match(cards[0].feedback || '', /回答正确.*旧两空反馈。/s)
+  assert.equal(cards[0].feedbackAfterControls, true)
+  assert.equal(cards[1].reason, 'I takes am.')
+  assert.match(cards[1].feedback || '', /回答有误.*旧判断题反馈。/s)
+  if (submitted) {
+   assert.deepEqual(cards[2].values, ['7', '8'])
+   assert.equal(cards[2].reason, '25 < 30 < 36')
+   assert.match(cards[2].feedback || '', /回答正确.*7 < .* \+ 2 < 8。.*也可以回顾同类题。/s)
+   assert.doesNotMatch(cards[2].feedback, /\\sqrt/)
+   assert.equal(cards[2].readableSquareRoot, true)
+   assert.equal(cards[2].feedbackAfterControls, true)
+  } else assert.equal(cards[2].feedback, undefined)
+  assert.deepEqual(await page.$$eval('.message.user > .rich-copy', nodes => nodes.map(node => node.innerText.trim())), [pastAnswer], '未绑收据的独立对话仍能查阅')
+  assert.deepEqual(await page.$$eval('.message.assistant > .rich-copy', nodes => nodes.map(node => node.innerText.trim())), ['这是独立追问的回复。'], '题卡反馈不会在普通消息中重复')
   assert.equal(await page.$('.message.user .inline-read-aloud'), null, '用户消息保持既有无英文朗读按钮行为')
  }
  try {
-  await visibleAnswers(fixture.page, [pastAnswer, expectedPast, expectedJudgment])
+  await visibleAnswers(fixture.page, false)
   const active = '.question-card:last-of-type'
-  await fixture.page.type(`${active} input[aria-label="题卡第1空"]`, 'am'); await fixture.page.type(`${active} input[aria-label="题卡第2空"]`, 'are'); await fixture.page.type(`${active} textarea[aria-label="题卡理由"]`, 'We choose by subject.')
+  await fixture.page.type(`${active} input[aria-label="题卡第1空"]`, '7'); await fixture.page.type(`${active} input[aria-label="题卡第2空"]`, '8'); await fixture.page.type(`${active} textarea[aria-label="题卡理由"]`, '25 < 30 < 36')
   const chatDraft = '题卡提交后仍待发送的追问'
   await fixture.page.type('[aria-label="给教练的消息"]', chatDraft)
   const chooser = fixture.page.waitForFileChooser()
@@ -233,13 +270,13 @@ test('拍题复合作答按历史题号可读展示，提交刷新不改原编�
   assert.ok(await fixture.page.$('.coaching-image-draft img'), '题卡提交不清空未发送的解题图片')
   const saved = structuredClone(fixture.snapshot())
   assert.equal(saved.messages.at(-2).content, submitted); assert.equal(saved.dialoguePractice.rounds.at(-1).responses[0].answer, submitted)
-  await visibleAnswers(fixture.page, [pastAnswer, expectedPast, expectedJudgment, expectedCurrent])
+  await visibleAnswers(fixture.page, true)
   await fixture.page.reload({ waitUntil: 'domcontentloaded' }); await fixture.page.waitForSelector('.workspace')
-  await visibleAnswers(fixture.page, [pastAnswer, expectedPast, expectedJudgment, expectedCurrent])
+  await visibleAnswers(fixture.page, true)
   assert.deepEqual(fixture.snapshot(), saved); assert.equal(fixture.actionRequests.length, 1)
   const { sessionId, ...history } = saved
   const historical = await openMapFixture(browser, { ...history, historicalVersion: true }, { actorId: 41 })
-  try { await visibleAnswers(historical.page, [pastAnswer, expectedPast, expectedJudgment, expectedCurrent]); assert.equal(await historical.page.$eval('.stage-next', button => button.disabled), true); assert.equal(historical.actionRequests.length, 0) }
+  try { await visibleAnswers(historical.page, true); assert.equal(await historical.page.$eval('.stage-next', button => button.disabled), true); assert.equal(historical.actionRequests.length, 0) }
   finally { await historical.close() }
  } finally { await fixture.close() }
 }))
