@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>桌面错题辅导原图验收</title>
+  <style>
+    body { margin: 0; padding: 2rem 1rem; background: #f3f5f0; color: #243729; font: 1rem/1.6 system-ui, sans-serif; }
+    main { max-width: 76rem; margin: auto; }
+    h1, h2 { line-height: 1.3; }
+    figure { margin: 0; }
+    img, video { display: block; width: 100%; border: 1px solid #cbd7cb; border-radius: .5rem; }
+    .comparison { display: grid; gap: 1rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    video { max-width: 56rem; }
+    @media (max-width: 48rem) { .comparison { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+<main>
+  <h1>桌面错题辅导原图验收</h1>
+  <p>Chrome 1440 × 900，合成题卷。进入错题本，选中合成题，点击「跟着学习」，再打开「原题图片」。</p>
+  <div class="comparison">
+    <figure>
+      <figcaption>改前 · 1600 × 2200 原图的实际显示约 131 × 180</figcaption>
+      <img src="before.png" alt="错题辅导放大弹窗内的题卷很小，弹窗上只有关闭按钮">
+    </figure>
+    <figure>
+      <figcaption>改后 · 默认按 911 像素宽显示，支持缩放和拖动</figcaption>
+      <img src="after.png" alt="适合宽度状态下，能看清题干、选项和学生作答字样，顶部有四个缩放控件">
+    </figure>
+  </div>
+  <h2>打开、放大和返回练习</h2>
+  <p>录屏从错题本开始，展示打开原图、放大、还原、切到原始像素和拖动浏览。关闭后可继续原练习，原选项、反馈和草稿都在。</p>
+  <video controls preload="metadata" src="recording.mp4"></video>
+  <p><a href="after-close.png">查看关闭后的练习截图</a></p>
+  <p>生产基线 56f32c90bdf64bdbe13860f156ee0a85a9d0ebbc。候选 12059df9a428f128e206aad71ff78551023a0155。</p>
+</main>
+</body>
+</html>
