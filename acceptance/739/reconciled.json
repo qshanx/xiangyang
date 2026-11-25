@@ -1,0 +1,145 @@
+{
+  "baseline": "56f32c90bdf64bdbe13860f156ee0a85a9d0ebbc",
+  "candidate": "abad721bcfc7088f542cd0a69173ef149f4bcda8",
+  "tree": "93dd73f1a709164c332b7da8f6abfcda75aa43fc",
+  "sampleGroups": 60,
+  "measuredHttpResponses": 80,
+  "warmupHttpResponses": 20,
+  "uniqueMeasuredTasks": 40,
+  "uniqueWarmupTasks": 20,
+  "gatewayGenerationAttemptsIncludingWarmup": 90,
+  "gatewayDownloadAttemptsIncludingWarmup": 90,
+  "benchmarkGroups": [
+    {
+      "kind": "short",
+      "phase": "cold",
+      "samples": 10,
+      "successful": 10,
+      "p50": 48.33,
+      "p95": 62.67,
+      "failed": 0,
+      "calls": 10,
+      "audioDownloads": 10
+    },
+    {
+      "kind": "short",
+      "phase": "cache-hit",
+      "samples": 10,
+      "successful": 10,
+      "p50": 2.53,
+      "p95": 3.04,
+      "failed": 0,
+      "calls": 0,
+      "audioDownloads": 0
+    },
+    {
+      "kind": "short",
+      "phase": "concurrent",
+      "samples": 10,
+      "successful": 20,
+      "p50": 48.8,
+      "p95": 51.04,
+      "failed": 0,
+      "calls": 10,
+      "audioDownloads": 10
+    },
+    {
+      "kind": "multi-segment",
+      "phase": "cold",
+      "samples": 10,
+      "successful": 10,
+      "p50": 94.46,
+      "p95": 97.03,
+      "failed": 0,
+      "calls": 20,
+      "audioDownloads": 20
+    },
+    {
+      "kind": "multi-segment",
+      "phase": "cache-hit",
+      "samples": 10,
+      "successful": 10,
+      "p50": 2.18,
+      "p95": 3.39,
+      "failed": 0,
+      "calls": 0,
+      "audioDownloads": 0
+    },
+    {
+      "kind": "multi-segment",
+      "phase": "concurrent",
+      "samples": 10,
+      "successful": 20,
+      "p50": 94.17,
+      "p95": 96.68,
+      "failed": 0,
+      "calls": 20,
+      "audioDownloads": 20
+    }
+  ],
+  "gatewayTerminalCases": [
+    [
+      "speech-attempts-direct",
+      "success",
+      null,
+      1,
+      0
+    ],
+    [
+      "speech-contract-1",
+      "success",
+      1,
+      1,
+      1
+    ],
+    [
+      "speech-attempts-multi",
+      "success",
+      2,
+      2,
+      2
+    ],
+    [
+      "speech-attempts-rejected",
+      "failed",
+      3,
+      2,
+      1
+    ],
+    [
+      "speech-attempts-retried",
+      "failed",
+      3,
+      2,
+      1
+    ],
+    [
+      "speech-attempts-generate-timeout",
+      "timeout",
+      1,
+      1,
+      0
+    ],
+    [
+      "speech-attempts-download-timeout",
+      "timeout",
+      1,
+      1,
+      1
+    ],
+    [
+      "speech-attempts-invalid",
+      "failed",
+      null,
+      0,
+      0
+    ],
+    [
+      "speech-attempts-cancelled",
+      "cancelled",
+      2,
+      1,
+      1
+    ]
+  ]
+}
