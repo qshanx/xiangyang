@@ -729,10 +729,18 @@ async function mergeWavAudio(buffers, signal) {
   return output
 }
 
+function fetchSpeech(telemetry, kind, url, options) {
+  return measured(telemetry, `speech_${kind}`, () => {
+    options.signal.throwIfAborted()
+    telemetry.speechAttempts[kind] += 1
+    return fetch(url, options)
+  })
+}
+
 async function requestDashscopeSpeechSegment(route, input, signal, telemetry) {
   let synthesis
   try {
-    synthesis = await measured(telemetry, 'speech_generate', () => fetch(route.endpoint, {
+    synthesis = await fetchSpeech(telemetry, 'generate', route.endpoint, {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + route.providerKey, 'Content-Type': 'application/json' },
       body: JSON.stringify({ model: route.model, input: {
@@ -740,7 +748,7 @@ async function requestDashscopeSpeechSegment(route, input, signal, telemetry) {
         ...(route.provider === 'dashscope-audio-tts' ? { format: 'wav', sample_rate: 24000 } : { language_type: 'English' }),
       } }),
       signal,
-    }))
+    })
   } catch (error) {
     if (error?.name === 'AbortError') throw new GatewayError('upstream_timeout', 504, 'Upstream speech request timed out')
     throw new GatewayError('upstream_unavailable', 502, 'Upstream speech service is unavailable')
@@ -777,7 +785,7 @@ async function requestDashscopeSpeechSegment(route, input, signal, telemetry) {
   }
   let audio
   try {
-    audio = await measured(telemetry, 'speech_download', () => fetch(audioUrl, { signal }))
+    audio = await fetchSpeech(telemetry, 'download', audioUrl, { signal })
   } catch (error) {
     if (error?.name === 'AbortError') throw new GatewayError('upstream_timeout', 504, 'Upstream speech request timed out')
     throw new GatewayError('upstream_unavailable', 502, 'Upstream speech audio is unavailable')
@@ -826,12 +834,12 @@ async function requestSpeechUpstream(route, body, signal, telemetry) {
   }
   let upstream
   try {
-    upstream = await measured(telemetry, 'speech_generate', () => fetch(route.endpoint, {
+    upstream = await fetchSpeech(telemetry, 'generate', route.endpoint, {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + route.providerKey, 'Content-Type': 'application/json' },
       body: JSON.stringify({ model: route.model, input, voice: route.voice, response_format: 'mp3' }),
       signal,
-    }))
+    })
   } catch (error) {
     if (error?.name === 'AbortError') throw new GatewayError('upstream_timeout', 504, 'Upstream speech request timed out')
     throw new GatewayError('upstream_unavailable', 502, 'Upstream speech service is unavailable')
@@ -947,7 +955,11 @@ function writeStreamFailure(response) {
 const server = createServer(async (request, response) => {
   const startedAt = Date.now()
   const requestId = correlationId(request.headers['x-correlation-id'])
-  const telemetry = { stage: 'request', failedStage: undefined, stageDurations: {}, speechChunks: 0 }
+  const isSpeech = request.method === 'POST' && request.url === '/v1/audio/speech'
+  const telemetry = {
+    stage: 'request', failedStage: undefined, stageDurations: {}, speechChunks: 0,
+    speechAttempts: isSpeech ? { generate: 0, download: 0 } : undefined,
+  }
   let status = 500
   let streamRequested = false
   let terminalLogged = false
@@ -968,6 +980,10 @@ const server = createServer(async (request, response) => {
       outcome,
       durationMs: Date.now() - startedAt,
       ...(telemetry.speechChunks ? { speechChunks: telemetry.speechChunks } : {}),
+      ...(telemetry.speechAttempts ? {
+        speechGenerateAttempts: telemetry.speechAttempts.generate,
+        speechDownloadAttempts: telemetry.speechAttempts.download,
+      } : {}),
       ...(telemetry.failedStage ? { failedStage: telemetry.failedStage } : {}),
       ...(Object.keys(telemetry.stageDurations).length ? { stageDurations: telemetry.stageDurations } : {}),
       ...(telemetry.transcriptionHttpStatus ? { transcriptionHttpStatus: telemetry.transcriptionHttpStatus } : {}),
@@ -996,7 +1012,6 @@ const server = createServer(async (request, response) => {
 
   const isChatCompletion = request.url === '/v1/chat/completions'
   const isEmbedding = request.url === '/v1/embeddings'
-  const isSpeech = request.url === '/v1/audio/speech'
   const isTranscription = request.url === '/v1/audio/transcriptions'
   if (request.method !== 'POST' || (!isChatCompletion && !isEmbedding && !isSpeech && !isTranscription)) {
     status = 404
