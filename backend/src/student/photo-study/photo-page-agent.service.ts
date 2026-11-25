@@ -57,12 +57,12 @@ const sameQuestion = (candidate: { source: unknown; card: unknown }, pageId: str
 
 type PriorPage = { id: string; order: number; agentState: unknown }
 type PriorCandidate = { id: string; source: unknown; card: unknown; recognitionEvidence: unknown; session: { id: string } | null }
-function earlierQuestion(candidate: PriorCandidate, pages: PriorPage[], order: number) {
+function earlierQuestion(candidate: PriorCandidate, pages: PriorPage[], order: number, nonIncremental = false) {
   const source = wholePageSource(candidate)
   const origin = source && pages.find(page => page.id === source.pageId && page.order < order)
   const state = photoPageAgentView(origin?.agentState)
   const card = candidate.card as { title?: string; userAnswer?: string } | null
-  if (!source || state?.status !== 'ready' || !state.visibleCandidateIds?.includes(candidate.id) || candidate.session || photoUserEdited(candidate) || !card?.title) return null
+  if (!source || state?.status !== 'ready' || (!nonIncremental && !state.visibleCandidateIds?.includes(candidate.id)) || candidate.session || photoUserEdited(candidate) || !card?.title) return null
   return { candidateId: candidate.id, questionNo: source.questionNo, page: origin!.order + 1, title: card.title.slice(0, 800), hasAnswer: !!card.userAnswer?.trim(), missing: (candidate.recognitionEvidence as { missing?: string[] } | null)?.missing || [] }
 }
 
@@ -191,9 +191,10 @@ export class PhotoPageAgentService {
             }
           },
         }
-        const prior = !selected && wholePageTeachingBatch(initial.batch) && initial.order > 0
+        const batchCollection = initial.batch.mode === 'collect' && initial.batch.contractVersion === 2 && initial.batch.pages.length > 1 && !onCandidate
+        const prior = !selected && (wholePageTeachingBatch(initial.batch) || batchCollection) && initial.order > 0
           ? initial.batch.candidates.flatMap(candidate => {
-            const question = earlierQuestion(candidate, initial.batch.pages, initial.order)
+            const question = earlierQuestion(candidate, initial.batch.pages, initial.order, batchCollection)
             return question ? [question] : []
           })
           : []
@@ -445,7 +446,7 @@ export class PhotoPageAgentService {
       if (supplements.length) {
         const pages = await tx.photoStudyPage.findMany({ where: { batchId: page.batchId }, select: { id: true, order: true, width: true, height: true, agentState: true } })
         const current = pages.find(item => item.id === pageId)!
-        for (const supplement of supplements) if (await this.linkSupplement(tx, page.batchId, current, pages, supplement)) linked++
+        for (const supplement of supplements) if (await this.linkSupplement(tx, page.batchId, current, pages, supplement, !state.incremental)) linked++
       }
       input.signal.throwIfAborted()
       const recognized = !!(proposal?.questions.length || linked)
@@ -462,10 +463,10 @@ export class PhotoPageAgentService {
     })
   }
 
-  private async linkSupplement(tx: Prisma.TransactionClient, batchId: string, page: PriorPage & { width: number; height: number }, pages: Array<PriorPage & { width: number; height: number }>, supplement: PhotoPageSupplement) {
+  private async linkSupplement(tx: Prisma.TransactionClient, batchId: string, page: PriorPage & { width: number; height: number }, pages: Array<PriorPage & { width: number; height: number }>, supplement: PhotoPageSupplement, nonIncremental: boolean) {
     const candidate = await tx.photoStudyCandidate.findFirst({ where: { id: supplement.candidateId, batchId, status: { in: ['ready', 'needs_review'] }, wrongQuestionId: null, savedQuestion: { is: null } }, include: { session: { select: { id: true } } } })
     if (!candidate) return false
-    const target = earlierQuestion(candidate, pages, page.order)
+    const target = earlierQuestion(candidate, pages, page.order, nonIncremental)
     const normalize = (value: string) => value.normalize('NFKC').replace(/\s+/g, '')
     if (!target || normalize(target.questionNo) !== normalize(supplement.questionNo)) return false
     const source = wholePageSource(candidate)!

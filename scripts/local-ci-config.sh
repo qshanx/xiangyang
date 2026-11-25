@@ -2,6 +2,9 @@
 # Shared by config-only and full checks.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# The configuration tests create their own repositories and signing fixtures.
+unset LOCAL_CI_RELEASE_BASE LOCAL_CI_RELEASE_RECHECK
+unset LOCAL_CI_RUNNER_ID LOCAL_CI_SIGNER_ID LOCAL_CI_SIGNING_KEY_FILE LOCAL_CI_TRUSTED_SIGNERS_FILE LOCAL_CI_PROOF_TTL_SECONDS
 if [[ "${1:-}" == --postgres ]]; then
   node --test scripts/test/textbook-upload.postgres.spec.mjs
   exit 0

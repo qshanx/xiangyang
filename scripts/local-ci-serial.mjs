@@ -14,7 +14,9 @@ const configurationOnly = ['config', 'docs', 'partial', 'pr-entry', 'ci-queue', 
   && components.every(component => ['config', 'docs', 'pr-entry', 'ci-queue', 'release-cache', 'release-flow', 'tree-reuse'].includes(component))
 const desktopSmoke = scope === 'desktop-smoke' && components.length === 1 && components[0] === 'desktop-smoke'
 const frontendBuildOnly = process.argv[3] === 'scripts/local-ci.sh' && process.argv[4] === '--build' && process.argv[5] === 'frontend' && process.argv.length === 6
-const lock = join(tmpdir(), `xiangyang-ci-${process.getuid()}${configurationOnly ? '-config' : desktopSmoke ? '-desktop' : frontendBuildOnly ? '-frontend-build' : ''}.lock`)
+const releasePreparation = scope === 'release-prepare' && process.argv[3] === 'scripts/prepare-release-ci.sh'
+const lane = releasePreparation ? '-release-prepare' : configurationOnly ? '-config' : desktopSmoke ? '-desktop' : frontendBuildOnly ? '-frontend-build' : ''
+const lock = join(tmpdir(), `xiangyang-ci-${process.getuid()}${lane}.lock`)
 let child
 let ownsLock = false
 const heldLocks = []

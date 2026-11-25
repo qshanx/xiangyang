@@ -1088,6 +1088,10 @@ Schema 为 additive migration `20260904090000_pin_coach_instruction_version`，�
 
 整页/单题工具定义和解码唯一来源为 `backend/src/student/photo-study/photo-agent-tools.ts`。单题工具只转录题面、原作答及可准确描述的必要图形关系，或报告不确定，不写参考答案、批次/错题归属和正式收录。私有 `PhotoStudySourceRecognition.agentBinding` 保存当前模型ID与能力证明，候选owner在最终事务中调用分析服务复验；不投影到公开BatchView。未核验模型保留原识别协议，分发后不换模型或通路。模型输入副本通过 `preparePhotoModelImage` 适配，原图和区域身份不变；无新公开字段、端点或数据库迁移。
 
+### #997 手机错题本拍题收录
+
+现有 `locate` 和 `recognize` 的 `mobileSolve: true` 也支持手机 collect 批次，仍校验本人、版本和有效题框。V2 多页非增量转录可将明确匹配的续页材料关联到已完成转录的原候选。对已补齐且存在已关联配图的候选，按题识别复用该候选和区域，保留独立原作答，允许重试。缺必要来源时禁止收录。既有接口字段、数据库结构和请求幂等口径保持兼容。回滚时前后端一起回滚，已保存的题图、题框和单题记录可继续读取。
+
 ### #1154 拍题流式诊断候选（未部署）
 
 增量 `POST /student/photo-study/pages/:id/transcribe/stream` 接受原转录命令加 `stage: photo_transcribe`、UUID `traceId`，可选布尔 `endAcquisition`。默认客户端关闭；旧JSON转录命令与响应保持不变。SSE `delta.content` 是替换式临时题面快照，`done` 是原已保存BatchView，`error` 是安全消息与状态码。客户端不得将delta收录或当最终判分。`endAcquisition=true` 明确拒绝且不改动批次；客户端先经原采集接口结束采集，再发送流式转录。无数据库迁移；回滚关闭标签页实验开关或退回原JSON路径。详细复测限制见 [#1154记录](docs/acceptance/photo-study-latency/issue1154.md)。
@@ -1101,3 +1105,8 @@ Schema 为 additive migration `20260904090000_pin_coach_instruction_version`，�
 该诊断的 `before_handler` 单独表示拍题路由中间件至业务拦截器的耗时（含 guards）；其余 `*_at` 与 `elapsedMs` 仍从业务拦截器开始，避免更改已有计时含义。它不覆盖请求到达应用之前的网络/反向代理，也不能单独等同于鉴权耗时。
 
 仅诊断快照的 delta 带 `diagnosticOnly=true` 和空 content；前端保留当前预览。普通空 content 仍按原有预览重置语义处理，诊断帧不计入首内容时间。
+
+
+### #1296 桌面拍题完成后返回批次
+
+从桌面上传批次开始的同题辅导在保存后留在原会话，学生可主动返回同一批次。授权后的 `BatchView` 候选可带 `coachingCompleted?: true`，由本人关联拍题会话的已保存完成回执投影。字段定义见 `backend/src/student/photo-study/photo-study.types.ts`。旧响应缺少该字段时照常显示既有的继续学习入口。该投影不改变原题判定、收录状态或掌握度。前后端可独立回滚，无数据迁移。

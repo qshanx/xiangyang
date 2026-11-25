@@ -59,6 +59,8 @@ GitHub 不对日常推送运行 CI。发布工作流只负责国内业务服务�
 
 ### 本机构建与公网产物发布
 
+同批涉及多个 PR 时，发布负责人先按[批次发布流程](local-ci.md#批次发布流程)准备最终主干版本的本地 CI 和可信证明，再进入以下产物发布步骤。
+
 该通道的代码已准备；服务器固定入口需要管理员升级后才能使用，尚未完成真实线上验收。默认从家里本机通过公网 SSH 直接上传服务器并执行发布，不经过 GitHub 附件或 Actions，也不需要公司内网。直接发布由执行本机命令的操作人和既有受限 SSH 权限控制，不经过 GitHub Environment 审批队列；GitHub 仍用于校验 main SHA 和已登记的 local-ci 状态。显式 `--via-github` 才走附件中转及原有 production 工作流。
 
 前置条件：干净的精确 `main` 提交、本地 CI 成功记录及已登记的可信 `local-ci` 状态；本机构建使用 Node 22，服务器接收端使用 Node 22 或更新版本（2026-10-23 只读确认当前为 Node 24.15.0）；本机还需已登录且可读取仓库状态的 `gh`；--via-github 另需附件上传和工作流调度权限。签名沿用 `LOCAL_CI_SIGNING_KEY_FILE`、`LOCAL_CI_SIGNER_ID`、`LOCAL_CI_RUNNER_ID`，公钥注册表中的 `releaseTargets` 还须授权对应目标。若环境变量未配置，入口会加载 `~/.config/xiangyang/local-ci/signer.env`。不要把私钥内容写入脚本、Issue 或附件。

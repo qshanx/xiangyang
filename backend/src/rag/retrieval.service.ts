@@ -76,6 +76,18 @@ function escapeArticleTitle(title: string): string {
   return title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')
 }
 
+function preferCurrentEnglishUnitQuestion(question: string): string {
+  const current = question.split('\n追问：').at(-1) ?? question
+  return /\bunit\s*\d{1,2}\b/i.test(current.split(/\nEnglish search terms:/i)[0]) ? current : question
+}
+
+function hasSingleExplicitEnglishUnit(question: string): boolean {
+  const text = preferCurrentEnglishUnitQuestion(question).split(/\nEnglish search terms:/i)[0]
+  const units = Array.from(text.matchAll(/\b(bridging\s+)?unit\s*(\d{1,2})\b/gi),
+    ([, bridging, number]) => `${bridging ? 'B' : ''}${number}`)
+  return new Set(units).size === 1
+}
+
 type IntentType = 'toc' | 'chapter' | 'full_read' | 'section_location' | 'none'
 
 /** 连字符章节码形态：3-1 / 3-1-2 */
@@ -368,7 +380,10 @@ export class RetrievalService {
     const previous = history.filter(message => message.role === 'user').slice(-2).map(message => message.content.slice(0, 600)).join('\n')
     const query = previous && /这|那|刚才|上[一句步题]|继续|为什么|怎么/.test(question)
       ? `${previous}\n追问：${question}` : question
-    let background = await this.readConversationBackground(kbIds, snapshot, query)
+    const singleUnit = hasSingleExplicitEnglishUnit(query)
+    let background = singleUnit
+      ? '本轮没有在所选教材中找到该单元可核对的正文。请说明资料缺口，不要把其他单元、目录或附录当作正文。'
+      : await this.readConversationBackground(kbIds, snapshot, query)
     let chunks: ChunkResult[] = []
     try {
       if (await this.embedder.areKnowledgeBasesReady(kbIds, snapshot)) {
@@ -380,6 +395,11 @@ export class RetrievalService {
           .filter(documentId => !snapshot || snapshot.has(documentId))
         if (snapshotDocumentIds.length) {
           chunks = await this.retrieve(query, kbIds, 5, snapshotDocumentIds, undefined, snapshot)
+          if (singleUnit && chunks.length > 0) {
+            background = this.isMissingChapterResult(chunks)
+              ? chunks[0].content
+              : '本轮教材依据以按单元范围核对的片段及其来源为准。'
+          }
         }
       } else {
         background += '\n本轮语义索引未就绪，只有上述背景可参考。'
@@ -588,7 +608,8 @@ export class RetrievalService {
 
     // `English search terms` 是词面召回的辅助词，不能参与教材、章节和目录
     // 的结构判断；否则一个错误的改写词会把请求误判到另一个 UNIT。
-    const structureQuestion = question.split(/\nEnglish search terms:/i)[0]
+    const unitQuestion = preferCurrentEnglishUnitQuestion(question)
+    const structureQuestion = unitQuestion.split(/\nEnglish search terms:/i)[0]
     const userIntents = detectIntent(structureQuestion)
     const hasIntent = userIntents.length > 0 && userIntents[0] !== 'none'
     if (hasIntent) {
@@ -610,8 +631,8 @@ export class RetrievalService {
     // 结构打分用的问题文本：确认后的点分隔章节码改写为连字符形态，
     // 让 structureMatchScore 的既有连字符匹配无需感知点分隔。
     const sectionScoredQuestion = explicitSection && sectionFocusCode && explicitSection.raw !== sectionFocusCode
-      ? question.replace(explicitSection.raw, sectionFocusCode)
-      : question
+      ? unitQuestion.replace(explicitSection.raw, sectionFocusCode)
+      : unitQuestion
 
     const missingDocumentResult = !scope && await this.buildMissingExplicitDocumentResult(
       structureQuestion,
@@ -774,7 +795,7 @@ export class RetrievalService {
 
     // 文件名、页码和“给出来源”是回答约束，不是正文语义。将它们留给文档范围
     // 和回答层处理，避免英文教材的中文提问被这些模板词稀释而错召回其他 UNIT。
-    const semanticQuestion = this.stripRetrievalScaffolding(question)
+    const semanticQuestion = this.stripRetrievalScaffolding(unitQuestion)
     const keywords = this.extractKeywords(semanticQuestion)
 
     const docFilter: any = { knowledgeBaseId: { in: knowledgeBaseIds } }
@@ -947,11 +968,12 @@ export class RetrievalService {
           : new RegExp(`\\bunit\\s*${requestedUnit}\\b`, 'i')
         return sectionCode.startsWith(`${unitPrefix}-`) || unitPathPattern.test(unitPath)
       })
-      if (unitResults.length > 0) {
+      if (unitResults.length > 0 || hasSingleExplicitEnglishUnit(structureQuestion)) {
         ranked = unitResults
         this.logger.log(
           `[RAG_UNIT_FOCUS] unit=${requestedBridgingUnit ? `BRIDGING-${requestedUnit}` : requestedUnit} scopedResults=${ranked.length}`,
         )
+        if (ranked.length === 0) return []
       }
     }
 

@@ -81,7 +81,7 @@ import LearningMapSteps from '@/components/student/LearningMapSteps.vue'
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import request from '@/api/request'
-import { trackProductEvent } from '@/modules/product-analytics'
+import { beginPracticeTiming, trackProductEvent } from '@/modules/product-analytics'
 import { createQuestionLearningSession, questionLearningSteps, questionLearningCompletionMessage, type LearningAction } from '@/modules/wrong-question-learning-session'
 import { createWrongQuestionStream } from '@/modules/wrong-question-stream'
 import { flowingCoachText } from '@/utils/wrongCoachPresentation'
@@ -90,7 +90,7 @@ import { useRequestElapsed } from '@/composables/useRequestElapsed'
 import { renderRichMarkdown, renderStreamingMarkdown } from '@/utils/richMarkdown'
 import CoachQuestionAnswer from '@/components/student/CoachQuestionAnswer.vue'
 import CoachAgentContent from '@/components/student/CoachAgentContent.vue'
-import { decodeCoachAgentUi, applyCoachAgentUpdates, coachUiAnswerText, type CoachAgentUi, type CoachUiSubmission } from '@/modules/coach-agent-ui'
+import { decodeCoachAgentUi, hasCoachPractice, applyCoachAgentUpdates, coachUiAnswerText, type CoachAgentUi, type CoachUiSubmission } from '@/modules/coach-agent-ui'
 import CoachOpenAnswer from '@/components/student/CoachOpenAnswer.vue'
 import { useVoiceInput } from '@/composables/useVoiceInput'
 import VoiceRecordingFeedback from '@/components/VoiceRecordingFeedback.vue'
@@ -113,7 +113,7 @@ function compactOptions(content:string){
 }
 type Phase = 'guide' | 'explain' | 'practice' | 'review'
 type Message = { id:string; role:'user'|'assistant'; content:string; stage:Phase; status:'complete'|'streaming'|'stopped'|'failed'; requestId?:string; replyTo?:string; imageId?:number; agentUi?:CoachAgentUi; agentSubmission?:CoachUiSubmission }
-type Chat = { sessionId:string; revision:number; stage:Phase; canComplete?:boolean; completion?:{completedAt:string}; messages:Message[]; drafts:Partial<Record<Phase,string>>; practiceSubmissions?:Array<{questionId:string;questionMessageId:string;questionType:import('@/utils/aiCoachQuestion').AiCoachQuestion['type']|'open';answer:string;verdict:'correct'|'incorrect'|'unclear'}>; collection:{status:string; through:number; summary?:string; items?:Array<{id:string; questionQuote:string; answerQuote:string; reason:string; answerMessageId:string}>} }
+type Chat = { sessionId:string; revision:number; stage:Phase; canComplete?:boolean; completion?:{completedAt:string}; messages:Message[]; drafts:Partial<Record<Phase,string>>; practiceSubmissions?:Array<{requestId?:string;questionId:string;questionMessageId:string;questionType:import('@/utils/aiCoachQuestion').AiCoachQuestion['type']|'open';answer:string;verdict:'correct'|'incorrect'|'unclear'}>; collection:{status:string; through:number; summary?:string; items?:Array<{id:string; questionQuote:string; answerQuote:string; reason:string; answerMessageId:string}>} }
 type Snapshot = {wrongQuestionId:number; conversation:Chat; messages:Array<{role:string;content:string}>; learningMap?:{content:string;diagram?:GeometryDiagram;steps?:Array<{title:string;content:string}>}; question:{subject?:string;type?:string;title:string;userAnswer:string;hasSourceImage?:boolean;diagram?:GeometryDiagram;options:Array<{label:string;content:string}>}}
 let analyticsOpened = false
 const steps = questionLearningSteps
@@ -166,6 +166,7 @@ function renderAgentText(text:string,streaming=false){const visible=flowingCoach
 async function submitAgentAnswer(submission:CoachUiSubmission){
  const presentation=chat.value.messages.flatMap(message=>decodeCoachAgentUi(message.agentUi)?.presentations||[]).find(item=>item.id===submission.presentationId)
  if(!presentation||agentUiDisabled.value)return
+ const timing = beginPracticeTiming('wrong_coach')
  const ticket=session.capture()
  if(!await load(true,true))throw new Error('暂时无法同步回答记录，请重试。')
  if(!session.current(ticket)||agentUiDisabled.value) return
@@ -177,7 +178,7 @@ async function submitAgentAnswer(submission:CoachUiSubmission){
   if(reply)await retry(reply)
   return
  }
- await send(coachUiAnswerText(current,submission),undefined,submission.requestId,false,submission)
+ await send(coachUiAnswerText(current,submission),undefined,submission.requestId,false,submission,timing)
 }
 const wideScreen=window.matchMedia('(min-width:900px)').matches
 const viewportHeight=ref(window.visualViewport?.height||window.innerHeight)
@@ -287,10 +288,11 @@ async function control(action:LearningAction,targetStage?:Phase){if(!snapshot.va
 function abort(){session.stop();replyStream.cancel();busy.value=false;for(const message of snapshot.value?.conversation.messages||[])if(message.status==='streaming')message.status='stopped'}
 async function navigateStage(stage:Phase){
  if(!snapshot.value||controlling.value||stage===chat.value.stage)return
+ const timing = stage === 'practice' ? beginPracticeTiming('wrong_coach') : undefined
  voiceInput.cancel();remember();abort()
  if(await control('enter',stage)){
   input.value=composerDraft(session.draft(stage,chat.value.drafts[stage]??''));error.value=''
-  const opening=session.entryMessage(stage);if(opening)await send(opening)
+  const opening=session.entryMessage(stage);if(opening)await send(opening, undefined, undefined, true, undefined, timing)
  }
 }
 async function stop(){remember();abort();await control('stop')}
@@ -339,7 +341,7 @@ async function uploadAttachment(signal:AbortSignal,requestId:string,message:stri
  if(!Number.isSafeInteger(imageId)||imageId<=0)throw new Error('图片上传尚未确认，请重试。')
  return imageId as number
 }
-async function send(quick?:string,replay?:Message,stableRequestId?:string,includeImage=true,agentSubmission?:CoachUiSubmission){
+async function send(quick?:string,replay?:Message,stableRequestId?:string,includeImage=true,agentSubmission?:CoachUiSubmission,entryTiming?:ReturnType<typeof beginPracticeTiming>){
  if(!snapshot.value||busy.value||waitingForSavedReply.value||imagePreparing.value||imageOptimizationFailed.value||imageRestoreFailed.value||voiceInputState.value!=='idle')return
  if(pendingSend?.imagePending&&pendingSend.stage!==chat.value.stage){error.value='请回到原阶段重试待发送图片，或明确移除后继续。';return}
  const text=quick??input.value.trim();if(!text&&includeImage&&!pendingImage.value&&!replay?.imageId&&!(pendingSend?.stage===chat.value.stage&&pendingSend.imageId))return
@@ -350,6 +352,7 @@ async function send(quick?:string,replay?:Message,stableRequestId?:string,includ
  const retainedDraft=input.value,retainedImageId=includeImage?(replay?.imageId??(pendingSend?.requestId===requestId?pendingSend.imageId:undefined)):undefined
  if(!agentSubmission)keepPending({requestId,message:text,stage,...(retainedImageId?{imageId:retainedImageId}:includeImage&&pendingImage.value?{imagePending:true}:{})})
  const retainedUser=chat.value.messages.find(m=>m.role==='user'&&m.requestId===requestId)
+ const timing = replay || retainedUser ? undefined : entryTiming ?? beginPracticeTiming('wrong_coach')
  if(retainedUser)userId=retainedUser.id
  if(!replay){if(!retainedUser)chat.value.messages.push({id:userId,role:'user',content:text,stage,status:'complete',requestId,...(agentSubmission?{agentSubmission}:{})});if(quick===undefined){input.value='';session.remember(stage,'')}}
  const retainedReply=chat.value.messages.find(m=>m.id===assistantId)
@@ -377,7 +380,18 @@ async function send(quick?:string,replay?:Message,stableRequestId?:string,includ
    if(event==='delta'){const message=chat.value.messages.find(m=>m.id===assistantId);if(message){message.content+=value.content;hasReply.value=true}}
    if(event==='agent_ui'){applyCoachAgentUpdates(chat.value.messages,value.agentUiUpdates);const message=chat.value.messages.find(m=>m.id===assistantId);if(message){message.agentUi=value.agentUi;hasReply.value=true}}
    void scroll()
-  },async complete(completed){apply(completed);if(!agentSubmission)keepPending(null);if(includeImage){await session.clearIntent();clearImage()}},async failed(e){
+  },async complete(completed){
+   apply(completed)
+   if (timing) {
+    const reply = chat.value.messages.find(message => message.id === assistantId && message.status === 'complete')
+    const graded = chat.value.practiceSubmissions?.some(receipt => receipt.requestId === requestId)
+    const generated = reply && ((stage === 'practice' && (questionFor(reply) || parseAiCoachOpenTask(reply.content))) || hasCoachPractice(reply.agentUi))
+    if (graded || generated) {
+     void nextTick(() => { if (!disposed) timing(graded ? 'practice_feedback_ready' : 'practice_question_ready') })
+    }
+   }
+   if(!agentSubmission)keepPending(null);if(includeImage){await session.clearIntent();clearImage()}
+  },async failed(e){
    const message=chat.value.messages.find(m=>m.id===assistantId)
    if(message)message.status='failed'
    error.value=/NetworkError|Failed to fetch|Load failed|fetch resource/i.test(e.message||'')?'网络连接中断，当前作答已保留，请同步记录后重试。':e.message||'回复未完成，请重试'

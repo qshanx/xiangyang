@@ -35,16 +35,16 @@
         <div class="blocked-events"><h3>关键受阻</h3><p v-if="!data.testCenter.blocked.some(item => item.attempts)">尚未记录关键受阻事件。</p><dl v-else><div v-for="item in data.testCenter.blocked" :key="item.action"><dt>{{ item.label }}</dt><dd>{{ item.attempts }} 次尝试 · {{ item.students }} 名学生</dd></div></dl></div>
       </section>
       <section class="test-flow-card" aria-label="学生端体验时延">
-        <div class="section-heading"><div><h2>学生端体验时延</h2><p>浏览器实测：AI 回答按点击发送到回答完成计时（覆盖教练对话 V2）；渲染按数据就绪到界面更新计时。格式为中位数 / P90。</p></div><span class="badge">{{ experienceTotal }} 次实测</span></div>
+        <div class="section-heading"><div><h2>学生端体验时延</h2><p>浏览器实测。V2 回答从点击发送起计，页面渲染从数据就绪起计。练习耗时从发起出题或作答到页面显示完整结果。格式为中位数 / P90。</p></div><span class="badge">{{ experienceTotal }} 次实测</span></div>
         <p v-if="!data.experience.answers.length && !data.experience.renders.length" class="empty-notice">所选时间还没有学生端实测数据。学生使用 AI 教练或错题页面后自动采集。</p>
         <template v-else>
           <div class="blocked-events"><h3>AI 回答（学生视角）</h3>
             <p v-if="!data.experience.answers.length">尚无 AI 回答实测样本。</p>
             <dl v-else><div v-for="row in data.experience.answers" :key="`${row.module}-${row.entry}`"><dt>{{ moduleLabel(row.module) }} · {{ entryLabel(row.entry) }}</dt><dd>{{ row.count }} 次 · 成功率 {{ percent(row.successRate) }}<span v-if="row.failed"> · {{ row.failed }} 失败</span><span v-if="row.cancelled"> · {{ row.cancelled }} 取消</span><br />首字可见 {{ ms(row.firstContentP50) }} / {{ ms(row.firstContentP90) }} · 回答完成 {{ ms(row.elapsedP50) }} / {{ ms(row.elapsedP90) }}</dd></div></dl>
           </div>
-          <div class="blocked-events"><h3>前端渲染耗时</h3>
-            <dl v-if="data.experience.renders.length"><div v-for="row in data.experience.renders" :key="`${row.module}-${row.entry}-${row.metric}`"><dt>{{ moduleLabel(row.module) }} · {{ entryLabel(row.entry) }} · {{ metricLabel(row.metric) }}</dt><dd>{{ row.count }} 次 · {{ ms(row.p50) }} / {{ ms(row.p90) }}</dd></div></dl>
-            <p v-else>尚无渲染实测样本。</p>
+          <div class="blocked-events"><h3>页面渲染与练习耗时</h3>
+            <dl v-if="data.experience.renders.length"><div v-for="row in data.experience.renders" :key="`${row.module}-${row.entry}-${row.metric}`"><dt>{{ moduleLabel(row.module) }} · {{ entryLabel(row.entry) }} · {{ metricLabel(row.metric, row.entry) }}</dt><dd>{{ row.count }} 次 · {{ ms(row.p50) }} / {{ ms(row.p90) }}</dd></div></dl>
+            <p v-else>尚无页面渲染或练习实测样本。</p>
           </div>
         </template>
       </section>
@@ -144,10 +144,10 @@ const pointLabel = (point: Trend) => `${point.date}：${pointCovered(point) ? `A
 const duration = (seconds: number | null) => seconds === null ? '—' : seconds < 60 ? `${Math.round(seconds)} 秒` : `${(seconds / 60).toFixed(1)} 分钟`
 const ms = (value: number | null) => value === null ? '—' : value < 1000 ? `${Math.round(value)} 毫秒` : `${(value / 1000).toFixed(1)} 秒`
 const moduleLabel = (module: string) => module === 'ai_coach' ? 'AI 教练' : '错题本'
-const entryLabels: Record<string, string> = { chat_v1: '教练对话 V1', chat_v2: '教练对话 V2', wrong_coach: '错题辅导', wrong_book: '错题本列表' }
-const metricLabels: Record<string, string> = { view_ready: '页面首帧', history_rendered: '历史渲染', answer_rendered: '回答渲染' }
+const entryLabels: Record<string, string> = { chat_v1: '教练对话 V1', chat_v2: '教练对话 V2', wrong_coach: '错题辅导', wrong_book: '错题本列表', photo_coach: '拍题学习' }
+const metricLabels: Record<string, string> = { view_ready: '页面首帧', history_rendered: '历史渲染', answer_rendered: '回答渲染', practice_question_ready: '出题完成', practice_feedback_ready: '判分反馈完成' }
 const entryLabel = (entry: string) => entryLabels[entry] || entry
-const metricLabel = (metric: string) => metricLabels[metric] || metric
+const metricLabel = (metric: string, entry: string) => metric === 'practice_feedback_ready' && entry === 'chat_v1' ? '题卡答后回复完成' : metricLabels[metric] || metric
 const experienceTotal = computed(() => (data.value?.experience.answers.length ? data.value.experience.answers.reduce((sum, row) => sum + row.count, 0) : 0)
   + (data.value?.experience.renders.length ? data.value.experience.renders.reduce((sum, row) => sum + row.count, 0) : 0))
 const percent = (value: number | null) => value === null ? '—' : `${(value * 100).toFixed(1)}%`

@@ -80,7 +80,7 @@
 ## PR 验证衔接
 
 - 干净任务分支使用 `bash scripts/verified-pr.sh create "标题" 正文文件` 推送并创建 PR；任务分支推送不自动运行 CI 或登记证明。
-- 已获合并授权时使用 `bash scripts/verified-pr.sh merge PR编号`；核对 PR head、最新 main 并锁定合并对象。合并后对最终 main 运行一次实际受影响的定向 CI 和构建、登记真实证明，再发布。
+- 已获合并授权时使用 `bash scripts/verified-pr.sh merge PR编号`，核对 PR head 与最新 main 并锁定合并对象。同批 PR 由各终端做定向验证，发布负责人统一锁定最终 main、运行批次 CI 并登记证明。操作沿用[批次发布流程](docs/local-ci.md#批次发布流程)。
 - 此本地流程不能替代 GitHub 分支保护；平台保护缺失时必须保留限制说明，不能声称服务端已强制 CI。合并提交仍需单独验证并登记，才能部署。
 
 ## Issue 关闭门禁

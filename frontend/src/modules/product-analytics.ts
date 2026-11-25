@@ -18,10 +18,12 @@ export function trackAiAnswer(entry: 'chat_v2', outcome: 'success' | 'failed' | 
     ...(Number.isSafeInteger(extra?.chars) ? { chars: Math.min(100_000, Math.max(0, extra!.chars!)) } : {}) } })
 }
 
-export type RenderEntry = 'chat_v1' | 'chat_v2' | 'wrong_coach' | 'wrong_book'
-export type RenderMetric = 'view_ready' | 'history_rendered' | 'answer_rendered'
+type PracticeEntry = 'chat_v1' | 'wrong_coach' | 'photo_coach'
+type PracticeMetric = 'practice_question_ready' | 'practice_feedback_ready'
+export type RenderEntry = PracticeEntry | 'chat_v2' | 'wrong_book'
+export type RenderMetric = 'view_ready' | 'history_rendered' | 'answer_rendered' | PracticeMetric
 
-/** Frontend rendering cost of one surface; `sinceLoad` (view_ready only) marks cold-entry distance from page load. */
+/** Browser timing for page updates and practice milestones. `sinceLoad` applies to `view_ready` only. */
 export function trackRenderTiming(entry: RenderEntry, metric: RenderMetric, elapsedMs: number, sinceLoad?: number) {
   const module = entry === 'chat_v1' || entry === 'chat_v2' ? 'ai_coach' : 'wrong_book'
   const bounded = (value: number, max: number) => Math.min(max, Math.max(1, Math.round(value)))
@@ -39,6 +41,18 @@ export function beginViewRender(entry: RenderEntry) {
       reported = true
       requestAnimationFrame(() => { trackRenderTiming(entry, 'view_ready', Math.max(0, Math.round(performance.now() - startedAt)), sinceLoad) })
     },
+  }
+}
+
+export function beginPracticeTiming(entry: PracticeEntry) {
+  const startedAt = performance.now()
+  const epoch = captureSessionEpoch()
+  let reported = false
+  return (metric: PracticeMetric) => {
+    if (reported || !isSessionEpochCurrent(epoch) || document.visibilityState !== 'visible') return
+    reported = true
+    try { trackRenderTiming(entry, metric, performance.now() - startedAt) }
+    catch { /* Telemetry cannot interrupt the practice flow. */ }
   }
 }
 
