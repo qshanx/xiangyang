@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>#997 三页原卷验收</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f7f1;color:#25332a;font:16px/1.5 system-ui,sans-serif}main{max-width:880px;margin:auto}section{padding:24px}h1{font-size:25px;margin:0 0 6px}h2{font-size:17px;margin:0 0 10px}p{margin:0 0 12px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}figure{margin:0;padding:12px;border:1px solid #dbe6d6;border-radius:10px;background:#fff}img,video{display:block;width:100%;height:auto}figcaption{margin-top:8px}.sample{color:#45614d}@media(max-width:520px){section{padding:12px}.grid{gap:8px}figure{padding:6px}h1{font-size:21px}}
+</style>
+<main>
+<section>
+<h1>#997 · 原三页卷同一道题</h1>
+<p class="sample">从错题本录入 · 原作答保留 · 收录后刷新</p>
+<div class="grid">
+<figure><h2>修复前 · 生产</h2><img src="before.png" alt="解析里出现换行标记，配图右侧缺少单位"><figcaption>解析出现换行标记，配图右侧只显示「4」。</figcaption></figure>
+<figure><h2>修复后 · 本地候选</h2><img src="after.png" alt="两个尺寸单位可见，解析分行，收录刷新后仍显示已加入"><figcaption>尺寸和单位完整，解析分行，刷新后仍显示「已加入」。</figcaption></figure>
+</div>
+</section>
+<section><h2>手机视口复测</h2><p>使用原三页合成卷、业务 HTTP 和隔离 PostgreSQL。模型响应受控。</p><video controls playsinline src="recording.mp4"></video></section>
+</main>
+</html>
