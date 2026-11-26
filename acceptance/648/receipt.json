@@ -1,0 +1,177 @@
+{
+  "sourceRevision": "9897043c68b6cb4ee043cfdc86987d46cae06245",
+  "sourceTree": "d1399c79edc997af7cac6d5354e89a552fd4601a",
+  "environment": "real desktop Vue + Nest HTTP + production projection and Prisma reader against disposable PostgreSQL",
+  "fixture": "synthetic guardian login/binding and wrong-question facts on loopback; unrelated complete-report inventory synthetic",
+  "initial": {
+    "route": "/parent/dashboard",
+    "dates": [
+      "今天",
+      "近 7 天",
+      "近 30 天"
+    ],
+    "selected": "今天",
+    "metrics": [
+      [
+        "上传",
+        "2"
+      ],
+      [
+        "已确认处理",
+        "2"
+      ],
+      [
+        "已确认完成",
+        "1"
+      ],
+      [
+        "已确认仍在进行",
+        "2"
+      ]
+    ],
+    "practice": [
+      [
+        "练习已通过",
+        "1 道"
+      ],
+      [
+        "仍需巩固",
+        "1 道"
+      ],
+      [
+        "待验证",
+        "1 道"
+      ]
+    ],
+    "opened": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "isFirstScreen": true,
+    "noLongRules": true,
+    "noRawData": true
+  },
+  "basis": "对话练习已结束，本轮尚未达到独立作答通过条件。",
+  "requests": [
+    {
+      "path": "/api/parent/children/2/progress-report",
+      "status": 200,
+      "dates": {
+        "from": "2026-11-26",
+        "to": "2026-11-26"
+      }
+    },
+    {
+      "path": "/api/parent/children/2/progress-report",
+      "status": 200,
+      "dates": {
+        "from": "2026-11-20",
+        "to": "2026-11-26"
+      }
+    },
+    {
+      "path": "/api/parent/children/2/progress-report",
+      "status": 200,
+      "dates": {
+        "from": "2026-10-28",
+        "to": "2026-11-26"
+      }
+    },
+    {
+      "path": "/api/parent/children/2/progress-report",
+      "status": 200,
+      "dates": {
+        "from": "2026-11-25",
+        "to": "2026-11-25"
+      }
+    }
+  ],
+  "guardianRoleNegativeStatus": 403,
+  "observed": [
+    {
+      "dates": {
+        "from": "2026-11-26",
+        "to": "2026-11-26"
+      },
+      "confirmedSummary": {
+        "processed": 2,
+        "completed": 1,
+        "unfinished": 2
+      },
+      "coverage": "partial",
+      "summary": {
+        "uploaded": 2,
+        "processed": null,
+        "completed": null,
+        "unfinished": null
+      },
+      "legacyCount": 1,
+      "itemCount": 3
+    },
+    {
+      "dates": {
+        "from": "2026-11-20",
+        "to": "2026-11-26"
+      },
+      "confirmedSummary": {
+        "processed": 2,
+        "completed": 1,
+        "unfinished": 2
+      },
+      "coverage": "partial",
+      "summary": {
+        "uploaded": 4,
+        "processed": null,
+        "completed": null,
+        "unfinished": null
+      },
+      "legacyCount": 1,
+      "itemCount": 4
+    },
+    {
+      "dates": {
+        "from": "2026-10-28",
+        "to": "2026-11-26"
+      },
+      "confirmedSummary": {
+        "processed": 2,
+        "completed": 1,
+        "unfinished": 2
+      },
+      "coverage": "partial",
+      "summary": {
+        "uploaded": 4,
+        "processed": null,
+        "completed": null,
+        "unfinished": null
+      },
+      "legacyCount": 1,
+      "itemCount": 4
+    },
+    {
+      "dates": {
+        "from": "2026-11-25",
+        "to": "2026-11-25"
+      },
+      "confirmedSummary": {
+        "processed": 0,
+        "completed": 0,
+        "unfinished": 1
+      },
+      "coverage": "partial",
+      "summary": {
+        "uploaded": 1,
+        "processed": null,
+        "completed": null,
+        "unfinished": null
+      },
+      "legacyCount": 1,
+      "itemCount": 1
+    }
+  ]
+}
