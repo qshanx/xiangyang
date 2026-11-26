@@ -23,6 +23,68 @@ function grade8Pdf() {
     currentReadyVersion: { ...pdf.currentReadyVersion, sourceFileHash: fileHash, sourceFileNameSnapshot: '八上数学.pdf' } }
 }
 
+test('明确知识点按正文排名并保留同版跨页，章名可用于整章总览', async t => {
+  const documentId = 8801
+  const knowledgeBaseId = 8047
+  const versionId = 711
+  const fileHash = 'a'.repeat(64)
+  const fileName = '合成科学实验教材.pdf'
+  const chapter = { chapterNo: 3, chapterLabel: '第三章', chapterTitle: '科学实验',
+    pageStart: 10, pageEnd: 22, chunkStartIndex: 1, chunkEndIndex: 4, sections: [] }
+  const chunks = [
+    { id: 1, content: '目录\n第三章 科学实验 ........ 10\n第四章 记录方法 ........ 25', pageStart: 6 },
+    { id: 2, content: '第三章 科学实验：本章介绍制作、测量和记录实验结果的方法。', pageStart: 10 },
+    { id: 3, content: '折纸校验：先把纸样折成两半，确认蓝线重合。', pageStart: 14 },
+    { id: 4, content: '折纸校验：蓝线重合后，用紫色校验条检查折痕有无偏移。', pageStart: 15 },
+    { id: 5, content: '纸桥承重实验：承重条件是两端固定并逐级加载。', pageStart: 22 },
+  ].map(({ id, content, pageStart }, chunkIndex) => ({
+    id, documentVersionId: versionId, documentVersion: { documentId }, chunkIndex, content,
+    metadata: { pageStart, pageEnd: pageStart, ...(id !== 1 && { chapterPath: '第三章 科学实验' }) },
+  }))
+  const root = {
+    id: documentId, knowledgeBaseId, fileName, fileType: 'pdf', fileHash, currentReadyVersionId: versionId,
+    _count: { chunks: 0 },
+    currentReadyVersion: { id: versionId, status: 'ready', retrievalMode: 'lexical', parserVersion: 'synthetic/v1',
+      sourceFileNameSnapshot: fileName, sourceFileType: 'pdf', sourceFileHash: fileHash, _count: { chunks: chunks.length } },
+  }
+  const prisma = {
+    knowledgeBase: { findUnique: async () => ({ name: '合成科学实验' }) },
+    knowledgeDocument: { findMany: async () => [root], findUnique: async () => root },
+    knowledgeChunk: { findMany: async () => [] },
+    documentOutlineVersion: { findMany: async () => [chapter] },
+    documentVersionChunk: { findMany: async ({ where, take }) => {
+      assert.ok(where.documentVersionId === versionId || where.documentVersionId.in.includes(versionId))
+      const scope = where.chunkIndex
+      return chunks.filter(chunk => !scope || (chunk.chunkIndex >= scope.gte && chunk.chunkIndex <= scope.lte))
+        .slice(0, take)
+    } },
+  }
+  const service = new RetrievalService(prisma as any, {
+    isLexicalMode: () => true, areKnowledgeBasesReady: async () => true,
+  } as any, { getOutline: async () => [chapter] } as any)
+  t.mock.method(service as any, 'versionedReadDocumentIds', () => new Set([documentId]))
+  const ask = async (question: string, history: Array<{ role: string; content: string }> = []) =>
+    (await service.readConversationContext(question, [knowledgeBaseId], history)).chunks
+
+  const bodyQuestion = '解释第三章的折纸校验和蓝线重合。'
+  const body = await ask(bodyQuestion)
+  assert.deepEqual(body.slice(0, 2).map(chunk => [chunk.documentVersionId, chunk.pageStart]), [[versionId, 14], [versionId, 15]])
+
+  const history = [{ role: 'user', content: bodyQuestion }]
+  const followUp = await ask('为什么需要紫色校验条？', history)
+  assert.equal(followUp[0]?.pageStart, 15)
+  assert.equal(followUp[0]?.documentVersionId, versionId)
+
+  const changedTopic = await ask('现在换到第三章的纸桥承重实验，解释承重条件。', history)
+  assert.equal(changedTopic[0]?.pageStart, 22)
+  assert.equal(changedTopic[0]?.documentVersionId, versionId)
+
+  for (const question of ['第三章', '请概括第三章的主要内容。', '帮我总结一下第三章', '详细讲一下第三章']) {
+    const overview = await ask(question, history)
+    assert.deepEqual(overview.map(chunk => [chunk.documentVersionId, chunk.pageStart]), [[versionId, 6], [versionId, 10]])
+  }
+})
+
 test('八上数学真实检索与带历史续问只读native-v3，并从清单定位空目录表中的合法小节', async () => {
   const pdf = grade8Pdf()
   const legacy = { id: 413, knowledgeBaseId: 56, fileName: 'old.md', _count: { chunks: 102 } }
