@@ -120,6 +120,21 @@ test('planner verifies the complete working tree diff against the real baseline'
     assert.deepEqual(plan().components, ['backend', 'frontend'], 'logic edits require the backend component, not the literal exemption')
     rmSync(join(root, readAloudPath))
     assert.deepEqual(plan().components, ['backend', 'frontend'], 'deletion still requires the backend component')
+
+    git('restore', '--', readAloudPath)
+    rmSync(join(root, 'frontend/src/Test.vue'))
+    const oldGatewayRoot = 'prototypes/ai-gateway-prototype'
+    mkdirSync(join(root, oldGatewayRoot), { recursive: true })
+    writeFileSync(join(root, oldGatewayRoot, 'server.mjs'), 'export {}\n')
+    writeFileSync(join(root, oldGatewayRoot, 'Dockerfile'), 'FROM node:22-alpine\n')
+    git('add', oldGatewayRoot)
+    git('commit', '-qm', 'old gateway layout')
+    git('mv', oldGatewayRoot, 'ai-gateway')
+    assert.deepEqual(plan().components, ['gateway'])
+    writeFileSync(join(root, 'ai-gateway/server.mjs'), 'export const counter = 1\n')
+    assert.deepEqual(plan().components, ['gateway'], 'known source still selects gateway after changes')
+    writeFileSync(join(root, 'ai-gateway/Dockerfile'), 'FROM node:23-alpine\n')
+    assert.equal(plan().scope, 'full', 'changed unknown build inputs cannot use the relocation scope')
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
 
@@ -348,6 +363,8 @@ test('isolated component changes select the component gate', () => {
 test('the transcription contract already executed by gateway npm test belongs to gateway', () => {
   assert.equal(classify(['prototypes/ai-gateway-prototype/transcription.spec.mjs']), 'gateway')
   assert.equal(classify(['prototypes/ai-gateway-prototype/unreviewed.spec.mjs']), 'full')
+  assert.equal(classify(['ai-gateway/transcription.spec.mjs']), 'gateway')
+  assert.equal(classify(['ai-gateway/unreviewed.spec.mjs']), 'full')
 })
 test('the browser server runner covers config and both consumers without accepting unknown neighbors', () => {
   assert.equal(classify(['scripts/run-core-learning-browser.sh']), 'partial')

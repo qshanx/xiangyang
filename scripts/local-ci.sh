@@ -438,7 +438,7 @@ case "$LOCAL_CI_SCOPE" in
     step core-learning-browser-postgres bash scripts/run-core-learning-ci.sh --prepared-browser-postgres
     ;;
   ocr) install_package ocr-service; step ocr npm --prefix ocr-service test || true ;;
-  gateway) step gateway npm --prefix prototypes/ai-gateway-prototype test || true ;;
+  gateway) step gateway npm --prefix ai-gateway test || true ;;
   partial)
     IFS=',' read -r -a components <<< "$LOCAL_CI_COMPONENTS"
     for component in "${components[@]}"; do
@@ -467,7 +467,7 @@ case "$LOCAL_CI_SCOPE" in
         backend-textbook|backend-student-learning|backend-learning-report|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card) module_checks "$component" ;;
   backend) backend_checks ;;
         ocr) install_package ocr-service; step ocr npm --prefix ocr-service test || true ;;
-        gateway) step gateway npm --prefix prototypes/ai-gateway-prototype test || true ;;
+        gateway) step gateway npm --prefix ai-gateway test || true ;;
         *) echo "未知部分检查范围，拒绝执行" >&2; exit 1 ;;
       esac
     done
@@ -485,7 +485,7 @@ case "$LOCAL_CI_SCOPE" in
     if frontend_checks; then step core-learning bash scripts/run-core-learning-ci.sh --prepared || true; fi
     install_package ocr-service
     step ocr npm --prefix ocr-service test || true
-    step gateway npm --prefix prototypes/ai-gateway-prototype test || true
+    step gateway npm --prefix ai-gateway test || true
     ;;
   *) echo "未知检查范围，拒绝执行" >&2; exit 1 ;;
 esac

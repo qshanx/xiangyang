@@ -14,7 +14,7 @@ const model = { id: 42, name: 'deepseek-direct', provider: 'deepseek', modelCode
 const key = 'synthetic-deepseek-credential-only'
 
 test('the deployed DeepSeek route, non-thinking mode and both business entrances agree', () => {
-  const runtime = readFileSync('prototypes/ai-gateway-prototype/runtime.domestic.env', 'utf8')
+  const runtime = readFileSync('ai-gateway/runtime.domestic.env', 'utf8')
   const routes = JSON.parse(runtime.match(/^AI_GATEWAY_MODEL_ROUTES=(.+)$/m)[1])
   const result = configuration(model, key, { AI_GATEWAY_MODEL_ALIASES: '{"qwen:qwen-plus":"coach-main"}' })
   const aliases = JSON.parse(result.backend.get('AI_GATEWAY_MODEL_ALIASES'))
