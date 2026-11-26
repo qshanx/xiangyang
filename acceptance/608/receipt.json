@@ -1,0 +1,15 @@
+{
+  "buildRevision": "9897043c68b6cb4ee043cfdc86987d46cae06245",
+  "deployedRevision": "218924564e3e44cbf2128f76166ecd5c861859ef",
+  "environment": "local real Vue and vocabulary HTTP/PG, synthetic identity, no coach model call",
+  "comparison": "only photo study paths changed",
+  "observed": {
+    "warning": "离开前要放弃草稿吗？\n\n当前页面还有未发送内容（包括其他对话中暂存的草稿）。离开后这些内容不会保留，已发送的对话不受影响。\n\n继续编辑\n放弃草稿并离开",
+    "coachDraftInitially": "合成验收草稿：返回后还在吗？",
+    "coachDraftAfterReturning": "",
+    "vocabularyDraftBeforeExit": "待提交的词义草稿",
+    "vocabularyDraftAfterReturning": "待提交的词义草稿",
+    "round": "b0251c22-0d89-4b22-96ed-6c0aca1f17fa"
+  },
+  "acceptance": "ordinary coach draft unsuccessful; preserved only by cancelling the entry"
+}
