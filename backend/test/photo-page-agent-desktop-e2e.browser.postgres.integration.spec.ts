@@ -49,6 +49,14 @@ const firstMessage = '为什么要把长和宽相加后乘 2？'
 const legacyMessage = '请画个示意图。如果宽增加 1 厘米，周长会增加多少？'
 const legacyReply = '两条宽各增加 1 厘米，所以周长增加 2 厘米。'
 
+const sharedClozeStem = 'Last month I 1 (visit) a farm with my family. We 2 (walk) among the trees and 3 (pick) apples. '
+  + 'It 4 (be) sunny, so we 5 (eat) outside. My sister 6 (take) photos and I 7 (write) a note. '
+  + 'We 8 (buy) some fruit before we 9 (leave). I really 10 (enjoy) the trip.'
+const clozeCandidate = (questionKey: string, questionNo: string, title: string) => ({
+  questionKey, questionNo, card: { title, type: 'fill_blank', subject: '英语', options: [], userAnswer: '' },
+  assessment: { verdict: 'pending', correctAnswer: '', analysis: '' }, answerStatus: 'blank', complete: true, missing: [],
+})
+
 test('real HTTP and PostgreSQL: mobile collection and desktop save, switching and readback', { skip: !database, timeout: 240_000 }, async t => {
   assert.equal(new URL(database!).hostname, '127.0.0.1')
   assert.match(new URL(database!).pathname, /test/)
@@ -63,6 +71,7 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
   let pageCalls = 0, sourceCalls = 0, sample = 'desktop', mixedPageCalls = 0, failFavoriteOnce = false, pendingContextSeen = false
   let pausePresentation: (() => void) | null = null, resumePresentation: (() => void) | null = null
   let reselectCalls = 0
+  let sharedClozeCalls = 0
   // The only synthetic dependency is the remote model HTTP response. Its official
   // adapter, administrator capability probe and Agent Runner remain real.
   const matrix = crossPageScenarios()
@@ -111,6 +120,27 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
       return body.stream ? photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { content }, finish_reason: 'stop' }] }]) : Response.json({ model: 'deepseek-flash-reported', choices: [{ message: { content }, finish_reason: 'stop' }] })
     }
     pageCalls++
+    if (sample === 'shared-cloze') {
+      sharedClozeCalls++
+      const split = Array.from({ length: 10 }, (_, index) => {
+        const number = String(index + 1)
+        return clozeCandidate('split-' + number, number, sharedClozeStem + '\n\n' + number + '. _____')
+      })
+      const grouped = [
+        clozeCandidate('word-bank', 'I', '选词填空（book, chair, pen, ruler, basket, ball, clock, desk）\n'
+          + Array.from({ length: 8 }, (_, index) => (index + 1) + '. Fill the blank from the same word bank.').join('\n')),
+        ...Array.from({ length: 12 }, (_, index) => {
+          const number = String(index + 1)
+          return clozeCandidate('sentence-' + number, 'II-' + number, '独立句子 ' + number + '：Yesterday I _____ (walk) to school.')
+        }),
+        clozeCandidate('passage', 'III', sharedClozeStem),
+      ]
+      const questions = sharedClozeCalls === 1 ? split : grouped
+      return photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { tool_calls: [{
+        index: 0, id: 'shared-cloze-' + sharedClozeCalls, type: 'function',
+        function: { name: 'propose_page_questions', arguments: JSON.stringify({ questions }) },
+      }] }, finish_reason: 'tool_calls' }] }])
+    }
     if (sample === 'mixed-fallback' && ++mixedPageCalls > 1) return photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: `uncertain-page-${mixedPageCalls}`, type: 'function', function: { name: 'report_uncertain', arguments: JSON.stringify({ reason: '合成第二页无法可靠整页转录' }) } }] }, finish_reason: 'tool_calls' }] }])
     assert.equal(body.stream, true)
     assert.ok(body.messages.some((message: any) => Array.isArray(message.content) && message.content.some((part: any) => part.type === 'image_url')))
@@ -294,6 +324,61 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
     await t.test('desktop photo practice and cross-page study', t => matrix.run({ page, base, call, prisma, user, t, imageFile }))
     await t.test('mobile linked material, solution formatting and collection', t => matrix.runMobileCollection({ page, base, call, prisma, user, t }))
     if (process.env.PHOTO_997_FOUR_SHEET) await matrix.runMobileFour({ page, base, call, prisma, user, t, sheet: process.env.PHOTO_997_FOUR_SHEET })
+
+    crossPage = false
+    sample = 'shared-cloze'
+    await page.setViewport({ width: 1440, height: 900, isMobile: false, hasTouch: false })
+    const clozeImage = process.env.PHOTO_WX1900_ORIGINAL || imageFile
+    for (const mode of ['teacher', 'collect']) await t.test('desktop ' + mode + ' keeps one card for all ten blanks of a passage', async () => {
+      sharedClozeCalls = 0
+      const previousReselects = reselectCalls
+      await page.goto(base + '/student/wrong-book', { waitUntil: 'domcontentloaded' })
+      await page.waitForSelector('.header-actions .capture-action.upload', { visible: true })
+      await page.click('.header-actions .capture-action.upload')
+      await page.waitForSelector('.capture-intent button:first-child[aria-pressed="true"]')
+      if (mode === 'collect') await page.click('.capture-intent button:nth-child(2)')
+      await page.waitForFunction((expected: string) => new URL(location.href).searchParams.get('mode') === expected, {}, mode)
+      const upload = await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')
+      await upload.uploadFile(clozeImage)
+      await page.waitForFunction(() => new URL(location.href).searchParams.has('batch'))
+      const batchId = new URL(page.url()).searchParams.get('batch')
+      assert.ok(batchId)
+      const batchPath = 'photo-study/batches/' + batchId
+      let batch = await call(batchPath)
+      const deadline = Date.now() + 12000
+      while (Date.now() < deadline && [undefined, 'running'].includes(batch.pages[0]?.agent?.status)) {
+        await new Promise(resolve => setTimeout(resolve, 30))
+        batch = await call(batchPath)
+      }
+      assert.equal(batch.pages[0]?.agent?.status, 'ready', batch.pages[0]?.agent?.message || 'recognition did not finish')
+      assert.deepEqual(batch.candidates.map(candidate => candidate.source?.questionNo),
+        ['I', ...Array.from({ length: 12 }, (_, index) => 'II-' + (index + 1)), 'III'],
+        'automatic full-page recognition must save the word bank and the ten-blank passage once each')
+      assert.equal(sharedClozeCalls, 2, 'the split upstream proposal needs a correction before acceptance')
+      assert.equal(reselectCalls, previousReselects, 'full-page recognition does not need a manual reframe')
+      const stored = await prisma.photoStudyCandidate.findMany({ where: { batchId } })
+      assert.equal(stored.length, 14, 'the stream must never save the discarded per-blank candidates')
+      const candidates = '.desktop-record nav button'
+      await page.waitForFunction((selector: string) => document.querySelectorAll(selector).length === 14, {}, candidates)
+      await page.click(candidates + ':last-child')
+      const passage = '.desktop-record .title'
+      await page.waitForFunction((selector: string) => document.querySelector(selector)?.textContent?.includes('Last month I'), {}, passage)
+      const visibleCard = await page.$eval(passage, (node: Element) => node.textContent || '')
+      const slots = [...visibleCard.matchAll(/\b(\d+) \([a-z]+\)/g)].map(match => Number(match[1]))
+      assert.deepEqual(slots, Array.from({ length: 10 }, (_, index) => index + 1))
+      assert.equal(visibleCard.split('Last month I').length - 1, 1)
+      assert.ok(await page.$(mode === 'teacher' ? '.desktop-record .start-learning:not(:disabled)' : '.desktop-record .record:not(:disabled)'))
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await page.waitForFunction((selector: string) => document.querySelectorAll(selector).length === 14, {}, candidates)
+      const readback = await call('photo-study/batches/' + batchId)
+      assert.deepEqual(readback.candidates.map(candidate => candidate.id), batch.candidates.map(candidate => candidate.id))
+      if (process.env.PHOTO_CLOZE_EVIDENCE) {
+        await mkdir(process.env.PHOTO_CLOZE_EVIDENCE, { recursive: true })
+        await page.click(candidates + ':last-child')
+        await page.waitForFunction((selector: string) => document.querySelector(selector)?.textContent?.includes('10 (enjoy)'), {}, passage)
+        await page.screenshot({ path: join(process.env.PHOTO_CLOZE_EVIDENCE, 'cloze-' + mode + '.png') })
+      }
+    })
   } finally {
     resumeModel?.()
     if (browser) await browser.close()
