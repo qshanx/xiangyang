@@ -1,0 +1,95 @@
+[
+  {
+    "label": "baseline",
+    "sourceIdentity": {
+      "versionId": 1,
+      "fileHash": "e20f7f5c0529fce66268d1edcc18c5d875c1d8440a9d3cc1b7ff03a9a55fe88f"
+    },
+    "firstRefs": [
+      {
+        "documentVersionId": 1,
+        "pageStart": 6,
+        "pageEnd": 7,
+        "fileHash": "e20f7f5c0529fce66268d1edcc18c5d875c1d8440a9d3cc1b7ff03a9a55fe88f"
+      }
+    ],
+    "afterReload": [
+      {
+        "documentVersionId": 1,
+        "pageStart": 6,
+        "pageEnd": 7,
+        "fileHash": "e20f7f5c0529fce66268d1edcc18c5d875c1d8440a9d3cc1b7ff03a9a55fe88f"
+      }
+    ],
+    "topicRefs": [
+      {
+        "documentVersionId": 1,
+        "pageStart": 6,
+        "pageEnd": 7,
+        "fileHash": "e20f7f5c0529fce66268d1edcc18c5d875c1d8440a9d3cc1b7ff03a9a55fe88f"
+      }
+    ],
+    "tocRefs": [
+      {
+        "documentVersionId": 1,
+        "pageStart": 136,
+        "pageEnd": 161,
+        "fileHash": "e20f7f5c0529fce66268d1edcc18c5d875c1d8440a9d3cc1b7ff03a9a55fe88f"
+      }
+    ]
+  },
+  {
+    "label": "candidate-final",
+    "sourceIdentity": {
+      "versionId": 1,
+      "fileHash": "e20f7f5c0529fce66268d1edcc18c5d875c1d8440a9d3cc1b7ff03a9a55fe88f"
+    },
+    "firstRefs": [
+      {
+        "documentVersionId": 1,
+        "pageStart": 160,
+        "pageEnd": 160,
+        "fileHash": "e20f7f5c0529fce66268d1edcc18c5d875c1d8440a9d3cc1b7ff03a9a55fe88f"
+      },
+      {
+        "documentVersionId": 1,
+        "pageStart": 161,
+        "pageEnd": 161,
+        "fileHash": "e20f7f5c0529fce66268d1edcc18c5d875c1d8440a9d3cc1b7ff03a9a55fe88f"
+      }
+    ],
+    "afterReload": [
+      {
+        "documentVersionId": 1,
+        "pageStart": 160,
+        "pageEnd": 160,
+        "fileHash": "e20f7f5c0529fce66268d1edcc18c5d875c1d8440a9d3cc1b7ff03a9a55fe88f"
+      },
+      {
+        "documentVersionId": 1,
+        "pageStart": 161,
+        "pageEnd": 161,
+        "fileHash": "e20f7f5c0529fce66268d1edcc18c5d875c1d8440a9d3cc1b7ff03a9a55fe88f"
+      }
+    ],
+    "topicRefs": [
+      {
+        "documentVersionId": 1,
+        "pageStart": 136,
+        "pageEnd": 142,
+        "fileHash": "e20f7f5c0529fce66268d1edcc18c5d875c1d8440a9d3cc1b7ff03a9a55fe88f"
+      }
+    ],
+    "tocRefs": [
+      {
+        "documentVersionId": 1,
+        "pageStart": 136,
+        "pageEnd": 161,
+        "fileHash": "e20f7f5c0529fce66268d1edcc18c5d875c1d8440a9d3cc1b7ff03a9a55fe88f"
+      }
+    ],
+    "viewerPath": "/api/student/source-files/1",
+    "openedHash": "e20f7f5c0529fce66268d1edcc18c5d875c1d8440a9d3cc1b7ff03a9a55fe88f",
+    "viewerHash": "#page=161"
+  }
+]
