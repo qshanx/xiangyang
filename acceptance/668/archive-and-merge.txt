@@ -1,0 +1,11 @@
+Baseline 56f32c90bdf64bdbe13860f156ee0a85a9d0ebbc
+Candidate 34c6e32890b0bc8fc17a9abf4cdecdc8ea35806c
+PR #1323 abad721bcfc7088f542cd0a69173ef149f4bcda8
+Gateway subtree: identical Git tree 1d41c1ef116abfceab75d9660107788c79218652 (17 byte- and mode-identical files)
+Git archive + tar from both selected release scripts: identical extracted files and root layout
+fatal: pathspec 'ai-gateway' did not match any files
+New release script requires ai-gateway/ and fails on a target without it
+Legacy source references in deployment scripts and workflows: zero
+PR #1323 server.mjs in the merged new path: 155c3000f2f26186496f9a8c1362530ff88059c4
+PR #1323 verify.mjs in the merged new path: 651b654ee40ff2e9103f7140d0a5c5e2f237e61e
+Two merge directions produced one identical tree: ee34f0f304c012f55ab27860d0ced96e6cdc5288

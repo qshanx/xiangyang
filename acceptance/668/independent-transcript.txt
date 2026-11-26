@@ -1,0 +1,27 @@
+$ git rev-parse HEAD
+34c6e32890b0bc8fc17a9abf4cdecdc8ea35806c
+
+$ git rev-parse 56f32c90:prototypes/ai-gateway-prototype 34c6e32:ai-gateway
+1d41c1ef116abfceab75d9660107788c79218652
+1d41c1ef116abfceab75d9660107788c79218652
+
+$ diff -qr legacy candidate && find candidate -type f | wc -l
+      21
+
+$ git merge-tree --write-tree 34c6e32 abad721
+ee34f0f304c012f55ab27860d0ced96e6cdc5288
+$ git merge-tree --write-tree abad721 34c6e32
+ee34f0f304c012f55ab27860d0ced96e6cdc5288
+$ git show <merged tree>:ai-gateway/server.mjs | rg speech.*Attempts
+        speechGenerateAttempts: telemetry.speechAttempts.generate,
+        speechDownloadAttempts: telemetry.speechAttempts.download,
+
+$ independently replay workflow step on the three archived revisions
+workflow-old: {"passed":16,"total":16}
+workflow-new: {"passed":16,"total":16}
+workflow-merged: {"passed":16,"total":16}
+
+$ independently exercise rollback using the extracted old release
+Restart read old archive Compose and runtime manifest
+Model probe selected the old archive's executable and manifest
+Rollback restored the previously extracted archive. Failure exit preserved: 1

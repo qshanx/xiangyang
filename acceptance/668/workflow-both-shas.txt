@@ -1,0 +1,8 @@
+Historical SHA selection
++ [[ -f ai-gateway/verify.mjs ]]
++ node prototypes/ai-gateway-prototype/verify.mjs
+{"health":"passed","authentication":"passed","modelAliasAllowlist":"passed","defaultAlias":"passed","fallback":"passed","providerErrorContract":"passed","timeoutContract":"passed","streaming":"passed","multimodal":"passed","embedding":"passed","speech":"passed","dashscopeSpeech":"passed","britishSpeech":"passed","dashscopeLongText":"passed","unifiedGateway":"passed","providerCredentialReplacement":"passed"}
+Candidate SHA selection
++ [[ -f ai-gateway/verify.mjs ]]
++ node ai-gateway/verify.mjs
+{"health":"passed","authentication":"passed","modelAliasAllowlist":"passed","defaultAlias":"passed","fallback":"passed","providerErrorContract":"passed","timeoutContract":"passed","streaming":"passed","multimodal":"passed","embedding":"passed","speech":"passed","dashscopeSpeech":"passed","britishSpeech":"passed","dashscopeLongText":"passed","unifiedGateway":"passed","providerCredentialReplacement":"passed"}
