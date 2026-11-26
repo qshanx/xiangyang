@@ -180,6 +180,8 @@ async function openMapFixture(browser, changes = {}, options = {}) {
     snapshot = { ...snapshot, canComplete: true, messages: [...snapshot.messages, { role: 'user', content: body.message, requestId: body.requestId, ...(options.bindAnswerRound ? { roundId: round.id } : {}) }, { role: 'assistant', content: options.answerReply || feedback }] }
    } else if (body.action === 'navigate' && body.viewPhase === 'practice' && options.generatedRound) {
     snapshot = { ...snapshot, viewPhase: 'practice', dialoguePractice: { status: 'active', rounds: [{ ...options.generatedRound, id: body.requestId }] } }
+   } else if (body.action === 'navigate' && body.viewPhase === 'explain') {
+    snapshot = { ...snapshot, viewPhase: 'explain' }
    } else if (body.action === 'complete') {
     assert.equal(snapshot.canComplete, true, 'completion consumes the server-confirmed correct submission')
     snapshot = { ...snapshot, completion: { completedAt: '2026-10-13T02:00:00.000Z' } }
@@ -434,6 +436,54 @@ test('核对后的 guide 自动生成一次学习地图，delta 在地图内展�
  } finally { await fixture.close() }
 }))
 
+
+test('桌面拍题折叠讲解可任意回看，读完按原学习阶段继续', { skip: !base || !chrome, timeout: 25000 }, () => mapBrowser(async browser => {
+ const steps = [
+  { title: '看清题目求什么', content: '先估算根号，再减去 1。' },
+  { title: '先估计 $\\sqrt{12}$ 的范围', content: '得到 $3 < \\sqrt{12} < 4$。' },
+  { title: '把上下界同时减 1', content: '得到 $2 < \\sqrt{12}-1 < 3$。' },
+  { title: '回到选项，选 B', content: '结果在 2 和 3 之间。' },
+ ]
+ const content = '完整讲解，先估算根号，再处理减法。'
+ const fixture = await openMapFixture(browser, {
+  question: { title: '估算 $\\sqrt{12}-1$ 的值', hasSourceImage: false },
+  learningMap: { content, steps },
+ }, { returnTo: '/student/photo-study?batch=synthetic-batch&candidate=synthetic-question', actorId: 41 })
+ const { page } = fixture
+ const headers = '.map-reading button[aria-expanded]'
+ const expansion = () => page.$$eval(headers, buttons => buttons.map(button => button.getAttribute('aria-expanded') === 'true'))
+ try {
+  await page.click('.composer .step-entry')
+  await page.waitForFunction(() => !document.querySelector('.composer .step-entry'))
+  assert.deepEqual(await expansion(), [true, false, false, false], '折叠视图列出全部四个步骤，默认打开第一步')
+  const names = await page.$$eval(headers, buttons => buttons.map(button => button.innerText))
+  for (const [index, title] of ['看清题目求什么', '先估计', '把上下界同时减 1', '回到选项，选 B'].entries()) assert.ok(names[index].includes(title))
+  assert.ok((await page.$$eval(headers, buttons => buttons.map(button => button.getBoundingClientRect().height))).every(height => height >= 44))
+  await (await page.$$(headers)).at(-1).click()
+  assert.deepEqual(await expansion(), [false, false, false, true])
+  assert.match(await page.$eval('.map-reading', panel => panel.innerText), /结果在 2 和 3 之间/)
+  await page.keyboard.press('Enter')
+  assert.deepEqual(await expansion(), [false, false, false, false], '键盘可收起，标题保留')
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  await page.waitForSelector(headers)
+  assert.deepEqual(await expansion(), [false, false, false, false], '同题刷新恢复全部收起的阅读位置')
+  const second = (await page.$$(headers))[1]
+  await second.click()
+  assert.deepEqual(await expansion(), [false, true, false, false])
+  assert.equal(await page.$$eval('.map-reading button', buttons => buttons.filter(button => ['上一步', '下一步'].includes(button.textContent.trim())).length), 0)
+  const back = (await page.$$('.map-reading button')).at(-1)
+  assert.equal(await back.evaluate(button => button.textContent.trim()), '返回学习地图')
+  await back.click()
+  assert.match(await page.$eval('.map-reading', panel => panel.innerText), /完整讲解/)
+  assert.deepEqual(fixture.actionRequests, [], '讲解阅读不发送阶段推进命令')
+  assert.deepEqual(fixture.requests, [], '已保存的步骤可直接复用')
+  const next = await page.waitForSelector('.stage-next:not(:disabled)')
+  assert.match(await next.evaluate(button => button.innerText), /继续下一步/)
+  await next.click()
+  await page.waitForFunction(() => document.querySelector('.phase-steps button[aria-current="step"]')?.textContent.includes('费曼'))
+  assert.deepEqual(fixture.actionRequests.map(({ body }) => [body.action, body.viewPhase]), [['navigate', 'explain']])
+ } finally { await fixture.close() }
+}))
 
 const savedPhotoDiagram = {
  type:'geometry',
