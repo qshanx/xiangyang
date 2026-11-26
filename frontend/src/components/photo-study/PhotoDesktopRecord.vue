@@ -35,7 +35,7 @@
         <p>已关联跨页材料</p>
         <div class="linked-pages"><button v-for="item in linkedPages" :key="item.pageId + item.role" type="button" @click="$emit('preview-page', item.pageId)">第 {{ item.order + 1 }} 页{{ item.role === 'material' ? '配图' : '作答' }}</button></div>
       </div>
-      <div v-if="learning" class="learning-action">
+      <div v-if="learning || (current.sessionId && (current.savedQuestionId || current.wrongQuestionId))" class="learning-action">
         <p v-if="current.coachingCompleted" class="learning-completed">本题已完成</p>
         <button v-if="current.sessionId || photoWholePageStudyReady(current, batch)" class="start-learning" type="button" :disabled="learningBusy" @click="$emit('learn', current.id, !!current.sessionId)">{{ current.coachingCompleted ? '查看学习记录' : current.sessionId ? '继续学习' : '开始学习' }}</button>
         <p v-else-if="!running" role="alert">{{ current.error || current.recognitionEvidence?.missing.join('；') || '题面尚未完整识别' }}。请补拍或重新识别。</p>
