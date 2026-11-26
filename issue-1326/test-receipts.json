@@ -1,0 +1,26 @@
+{
+  "1326-sets": {
+    "before": {
+      "verdict": "incorrect",
+      "canComplete": false,
+      "feedback": "本次选项不正确。只有 a=1 可能，但代回两集合并不相等，所以无解，应选 A。"
+    },
+    "after": {
+      "verdict": "correct",
+      "canComplete": true,
+      "feedback": "选对了。因为 a∈B，候选值只有 1。逐一代回比较两集合，都不相等，所以无解。因此集合中有 0 个元素。"
+    }
+  },
+  "1326-rotation": {
+    "before": {
+      "verdict": "incorrect",
+      "canComplete": false,
+      "feedback": "本次选项不正确。逆时针转得 $(4,1)$，加回中心得到 $(5,4)$，所以选 B。"
+    },
+    "after": {
+      "verdict": "correct",
+      "canComplete": true,
+      "feedback": "选对了。点 P 相对旋转中心 M 的向量为 $(1,-4)$，逆时针旋转 90° 后为 $(4,1)$，加回中心坐标，得到 $(5,4)$。"
+    }
+  }
+}
