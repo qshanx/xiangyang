@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>#1216 AI 教练缺章处理验收</title>
+<style>
+body {margin:0;background:#f2f5f0;color:#1d2c23;font:16px/1.65 system-ui,sans-serif;}
+main {max-width:1080px;margin:auto;padding:2rem 1rem 3rem;}
+h1 {font-size:clamp(1.6rem,4vw,2.5rem);line-height:1.2;}
+h2 {font-size:1.2rem;margin-top:2rem;}
+p,li {max-width:76ch;}
+img,video {width:100%;height:auto;display:block;border:1px solid #cad5cd;border-radius:.6rem;background:white;}
+a {color:#216040;} code {overflow-wrap:anywhere;}
+.grid {display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));}
+figure {margin:0;} figcaption {padding:.3rem 0 .65rem;}
+</style>
+<main>
+<h1>AI 教练缺章处理验收 · #1216</h1>
+<p>修前 <code>9897043c68b6cb4ee043cfdc86987d46cae06245</code><br>候选 <code>7070bd75745a9ff93a1a77c3c0bcafa061d5e876</code></p>
+<p>从真实桌面普通 AI 教练入口提问。检索、流式返回、来源投影和刷新走项目代码，学生、教材、数据库和模型替身均为本机合成数据。</p>
+<h2>询问不存在的章</h2>
+<p>修前调用模型替身一次，流式回执和数据库将目录状态作为错误出处保存，页面保留无对应卡片的 <code>[S1]</code>。候选明确告知已验目录中没有第九十九章，模型调用和来源均为零。</p>
+<a href="1216-missing-before-after.png"><img src="1216-missing-before-after.png" alt="同一道缺章问题修前留有无对应卡的引用，候选明确告知第九十九章不存在"></a>
+<p><a href="1216-missing-before.png">修前全图</a> · <a href="1216-missing-after.png">候选全图</a></p>
+<h2>浏览器操作录屏</h2>
+<p>录屏从输入缺章问题开始，展示同会话刷新、改问纸桥正文、刷新后续问，以及独立会话纯目录查询。</p>
+<video controls muted playsinline preload="metadata" src="1216-missing-browser.mp4"></video>
+<h2>同会话继续问与纯目录对照</h2>
+<div class="grid">
+<figure><a href="1216-missing-refresh.png"><img src="1216-missing-refresh.png" alt="刷新后仍显示明确缺章提示"></a><figcaption>第一次刷新保留原提示和零来源。</figcaption></figure>
+<figure><a href="1216-missing-follow.png"><img src="1216-missing-follow.png" alt="同会话继续问纸桥，显示真实合成正文"></a><figcaption>同一次会话改问纸桥承重，引用同版正文第 136–142 页。</figcaption></figure>
+<figure><a href="1216-missing-follow-refresh.png"><img src="1216-missing-follow-refresh.png" alt="纸桥回复刷新后仍显示同一条来源"></a><figcaption>再次刷新后，纸桥答案和引用保持完整。</figcaption></figure>
+<figure><a href="1216-missing-light-follow.png"><img src="1216-missing-light-follow.png" alt="普通轻追问两端固定后显示正文引用"></a><figcaption>继续追问“两端固定”，仍使用对应正文。</figcaption></figure>
+<figure><a href="1216-missing-directory.png"><img src="1216-missing-directory.png" alt="第十一章目录控制组回复"></a><figcaption>独立会话查询已验第十一章目录，继续列出已有两个小节。</figcaption></figure>
+</div>
+<h2>回执和适用范围</h2>
+<p><a href="1216-before-receipt.json">修前 SSE 与数据库回执</a> · <a href="1216-after-receipt.json">候选 SSE 与数据库回执</a></p>
+<p>该证据覆盖本地合成样本。刷新画面中的反馈状态来自仅接入问答接口的验收环境。原 Issue 的真实鲁教版七下指定页、真实模型、生产路径及响应时间仍待专项验证。</p>
+</main>
+</html>

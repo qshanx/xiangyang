@@ -1,0 +1,135 @@
+{
+  "commit": "9897043c68b6cb4ee043cfdc86987d46cae06245",
+  "tree": "d1399c79edc997af7cac6d5354e89a552fd4601a",
+  "label": "baseline-control",
+  "sourceIdentity": {
+    "versionId": 1,
+    "fileHash": "e20f7f5c0529fce66268d1edcc18c5d875c1d8440a9d3cc1b7ff03a9a55fe88f"
+  },
+  "missing": {
+    "status": 200,
+    "answer": "当前只找到目录，无法据此讲解实验细节。[S1]",
+    "modelCallCount": 1,
+    "storageSources": [
+      {
+        "chunkId": -99,
+        "documentVersionId": 1,
+        "pageStart": 136,
+        "pageEnd": 161,
+        "fileHash": "e20f7f5c0529fce66268d1edcc18c5d875c1d8440a9d3cc1b7ff03a9a55fe88f"
+      }
+    ],
+    "streamSources": [
+      {
+        "chunkId": -99,
+        "documentVersionId": 1,
+        "pageStart": 136,
+        "pageEnd": 161,
+        "fileHash": "e20f7f5c0529fce66268d1edcc18c5d875c1d8440a9d3cc1b7ff03a9a55fe88f"
+      }
+    ],
+    "chromeSseCaptured": null,
+    "visibleSources": 0
+  },
+  "reload": {
+    "sameUrl": true,
+    "sources": [
+      {
+        "chunkId": -99,
+        "documentVersionId": 1,
+        "pageStart": 136,
+        "pageEnd": 161,
+        "fileHash": "e20f7f5c0529fce66268d1edcc18c5d875c1d8440a9d3cc1b7ff03a9a55fe88f"
+      }
+    ],
+    "visibleSources": 0
+  },
+  "follow": {
+    "status": 200,
+    "answer": "当前只找到目录，无法据此讲解实验细节。[S1]",
+    "modelCallCount": 1,
+    "storageSources": [
+      {
+        "chunkId": -99,
+        "documentVersionId": 1,
+        "pageStart": 136,
+        "pageEnd": 161,
+        "fileHash": "e20f7f5c0529fce66268d1edcc18c5d875c1d8440a9d3cc1b7ff03a9a55fe88f"
+      }
+    ],
+    "streamSources": [
+      {
+        "chunkId": -99,
+        "documentVersionId": 1,
+        "pageStart": 136,
+        "pageEnd": 161,
+        "fileHash": "e20f7f5c0529fce66268d1edcc18c5d875c1d8440a9d3cc1b7ff03a9a55fe88f"
+      }
+    ],
+    "chromeSseCaptured": null,
+    "visibleSources": 0
+  },
+  "followRefresh": {
+    "sameUrl": true,
+    "sources": [
+      {
+        "chunkId": -99,
+        "documentVersionId": 1,
+        "pageStart": 136,
+        "pageEnd": 161,
+        "fileHash": "e20f7f5c0529fce66268d1edcc18c5d875c1d8440a9d3cc1b7ff03a9a55fe88f"
+      }
+    ],
+    "visibleSources": 0
+  },
+  "light": {
+    "status": 200,
+    "answer": "当前只找到目录，无法据此讲解实验细节。[S1]",
+    "modelCallCount": 1,
+    "storageSources": [
+      {
+        "chunkId": -99,
+        "documentVersionId": 1,
+        "pageStart": 136,
+        "pageEnd": 161,
+        "fileHash": "e20f7f5c0529fce66268d1edcc18c5d875c1d8440a9d3cc1b7ff03a9a55fe88f"
+      }
+    ],
+    "streamSources": [
+      {
+        "chunkId": -99,
+        "documentVersionId": 1,
+        "pageStart": 136,
+        "pageEnd": 161,
+        "fileHash": "e20f7f5c0529fce66268d1edcc18c5d875c1d8440a9d3cc1b7ff03a9a55fe88f"
+      }
+    ],
+    "chromeSseCaptured": null,
+    "visibleSources": 0
+  },
+  "directory": {
+    "status": 200,
+    "answer": "第十一章列出纸桥承重实验与折纸校验两节。[S1]",
+    "modelCallCount": 1,
+    "storageSources": [
+      {
+        "chunkId": 0,
+        "documentVersionId": 1,
+        "pageStart": 136,
+        "pageEnd": 161,
+        "fileHash": "e20f7f5c0529fce66268d1edcc18c5d875c1d8440a9d3cc1b7ff03a9a55fe88f"
+      }
+    ],
+    "streamSources": [
+      {
+        "chunkId": 0,
+        "documentVersionId": 1,
+        "pageStart": 136,
+        "pageEnd": 161,
+        "fileHash": "e20f7f5c0529fce66268d1edcc18c5d875c1d8440a9d3cc1b7ff03a9a55fe88f"
+      }
+    ],
+    "chromeSseCaptured": null,
+    "visibleSources": 1
+  }
+}

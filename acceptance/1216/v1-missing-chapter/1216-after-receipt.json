@@ -1,0 +1,111 @@
+{
+  "commit": "7070bd75745a9ff93a1a77c3c0bcafa061d5e876",
+  "tree": "a83ca7d01f46cf51ea99131a40e71349a2aa63a4",
+  "label": "candidate-r2-sse",
+  "sourceIdentity": {
+    "versionId": 1,
+    "fileHash": "e20f7f5c0529fce66268d1edcc18c5d875c1d8440a9d3cc1b7ff03a9a55fe88f"
+  },
+  "missing": {
+    "status": 200,
+    "answer": "当前已验收的教材目录中不存在“第九十九章”。我不会编造章节标题或内容。你可以问“知识库有哪些章节”查看完整目录。",
+    "modelCallCount": 0,
+    "storageSources": [],
+    "streamSources": [],
+    "chromeSseCaptured": false,
+    "visibleSources": 0
+  },
+  "reload": {
+    "sameUrl": true,
+    "sources": [],
+    "visibleSources": 0
+  },
+  "follow": {
+    "status": 200,
+    "answer": "纸桥实验要求两端固定、逐级加载。[S1]",
+    "modelCallCount": 1,
+    "storageSources": [
+      {
+        "chunkId": 2,
+        "documentVersionId": 1,
+        "pageStart": 136,
+        "pageEnd": 142,
+        "fileHash": "e20f7f5c0529fce66268d1edcc18c5d875c1d8440a9d3cc1b7ff03a9a55fe88f"
+      }
+    ],
+    "streamSources": [
+      {
+        "chunkId": 2,
+        "documentVersionId": 1,
+        "pageStart": 136,
+        "pageEnd": 142,
+        "fileHash": "e20f7f5c0529fce66268d1edcc18c5d875c1d8440a9d3cc1b7ff03a9a55fe88f"
+      }
+    ],
+    "chromeSseCaptured": true,
+    "visibleSources": 1
+  },
+  "followRefresh": {
+    "sameUrl": true,
+    "sources": [
+      {
+        "chunkId": 2,
+        "documentVersionId": 1,
+        "pageStart": 136,
+        "pageEnd": 142,
+        "fileHash": "e20f7f5c0529fce66268d1edcc18c5d875c1d8440a9d3cc1b7ff03a9a55fe88f"
+      }
+    ],
+    "visibleSources": 1
+  },
+  "light": {
+    "status": 200,
+    "answer": "纸桥实验要求两端固定、逐级加载。[S1]",
+    "modelCallCount": 1,
+    "storageSources": [
+      {
+        "chunkId": 2,
+        "documentVersionId": 1,
+        "pageStart": 136,
+        "pageEnd": 142,
+        "fileHash": "e20f7f5c0529fce66268d1edcc18c5d875c1d8440a9d3cc1b7ff03a9a55fe88f"
+      }
+    ],
+    "streamSources": [
+      {
+        "chunkId": 2,
+        "documentVersionId": 1,
+        "pageStart": 136,
+        "pageEnd": 142,
+        "fileHash": "e20f7f5c0529fce66268d1edcc18c5d875c1d8440a9d3cc1b7ff03a9a55fe88f"
+      }
+    ],
+    "chromeSseCaptured": true,
+    "visibleSources": 1
+  },
+  "directory": {
+    "status": 200,
+    "answer": "第十一章列出纸桥承重实验与折纸校验两节。[S1]",
+    "modelCallCount": 1,
+    "storageSources": [
+      {
+        "chunkId": 0,
+        "documentVersionId": 1,
+        "pageStart": 136,
+        "pageEnd": 161,
+        "fileHash": "e20f7f5c0529fce66268d1edcc18c5d875c1d8440a9d3cc1b7ff03a9a55fe88f"
+      }
+    ],
+    "streamSources": [
+      {
+        "chunkId": 0,
+        "documentVersionId": 1,
+        "pageStart": 136,
+        "pageEnd": 161,
+        "fileHash": "e20f7f5c0529fce66268d1edcc18c5d875c1d8440a9d3cc1b7ff03a9a55fe88f"
+      }
+    ],
+    "chromeSseCaptured": true,
+    "visibleSources": 1
+  }
+}
