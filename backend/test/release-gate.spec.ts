@@ -19,25 +19,23 @@ test('上线门禁保留本地质量检查但不注册生产验收账号', () =>
   assert.match(script, /ocr-service/)
 })
 
-test('国内发布只做只读检查，不注册教练验收账号', () => {
+test('国内发布验收不注册教练验收账号', () => {
   const script = readFileSync(resolve(projectRoot, 'deploy/scripts/deploy-domestic.sh'), 'utf8')
   assert.doesNotMatch(script, /run-ai-coach-release-smoke|auth\/register/)
-  assert.match(script, /健康检查未在 30 秒内通过/)
-  assert.match(script, /前端静态资源验收失败/)
 })
 
-test('国内直发在健康检查后必须确认生产首页引用的前端入口资源可用', () => {
+test('国内直发在宣布成功前必须回读正式后端版本并核对前端入口资源', () => {
   const domesticRelease = readFileSync(resolve(projectRoot, 'deploy/scripts/deploy-domestic.sh'), 'utf8')
-  const healthCheck = domesticRelease.indexOf('健康检查未在 30 秒内通过')
-  const staticCheck = domesticRelease.indexOf('前端静态资源验收失败')
-  const releaseSucceeded = domesticRelease.indexOf('✅ 国内业务服务发布成功')
-
-  assert.ok(staticCheck > healthCheck, '前端静态资源验收必须在健康检查通过后执行')
-  assert.ok(staticCheck < releaseSucceeded, '前端静态资源验收失败时不得宣布发布成功')
+  const verify = domesticRelease.match(/^verify_running_app\(\) \{\n([\s\S]*?)^\}/m)?.[1]
+  assert.ok(verify, '缺少正式站版本验收入口')
+  assert.match(verify, /check-backend "\$DEPLOY_SHA"/)
+  assert.match(verify, /check-public-backend "\$DEPLOY_SHA" "\$static_base_url"\s*\n\s*node "\$release_version" check-frontend "\$release_dir\/frontend\/dist" "\$static_base_url"/)
   assert.match(domesticRelease, /FRONTEND_ACCEPTANCE_BASE_URL/)
-  assert.match(domesticRelease, /前端构建产物缺少入口脚本/)
-  assert.match(domesticRelease, /curl --fail --silent --show-error --retry 3 "\$static_base_url\/" \| grep -F "\$asset_path" >\/dev\/null/)
-  assert.match(domesticRelease, /curl --fail --silent --show-error --retry 3 "\$static_base_url\$asset_path" >\/dev\/null/)
+
+  const restart = domesticRelease.lastIndexOf('pm2 restart "$BACKEND_PM2_NAME" --update-env')
+  const verification = domesticRelease.lastIndexOf('\nverify_running_app\n')
+  const success = domesticRelease.indexOf('✅ 国内业务服务发布成功')
+  assert.ok(restart >= 0 && verification > restart && success > verification, '正式服务重启后必须通过版本回读才能宣布成功')
 })
 
 test('生产检查工作流不注册账号且保留健康检查', () => {

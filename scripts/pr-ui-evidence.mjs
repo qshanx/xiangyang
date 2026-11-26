@@ -36,7 +36,7 @@ function evidenceFields(body) {
     }
     if (!inSection) continue
 
-    const field = /^ {0,3}(?:[-*][ \t]+)?(类型|版本|环境|对照图|H5|录屏|原因)[ \t]*[:：][ \t]*(.*)$/.exec(line)
+    const field = /^ {0,3}(?:[-*][ \t]+)?(类型|版本|环境|对照图|H5|录屏|证据清单|原因)[ \t]*[:：][ \t]*(.*)$/.exec(line)
     if (!field) continue
     if (fields.has(field[1])) fail('正文中的「' + field[1] + '」应只写一次。')
     fields.set(field[1], field[2].trim())
@@ -58,7 +58,51 @@ function evidenceUrl(value, image = false) {
   }
 }
 
-const head = process.argv[2]
+const shaPattern = /^[0-9a-f]{40}$/
+const repoPattern = /^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/
+
+function pinnedGitHubFile(url, repo) {
+  if (url?.origin !== 'https://github.com') return null
+  const [owner, name, kind, ref, ...path] = url.pathname.slice(1).split('/')
+  if (`${owner}/${name}`.toLowerCase() !== repo.toLowerCase() || kind !== 'blob'
+    || !shaPattern.test(ref) || !path.length
+    || path.some(part => !/^[a-zA-Z0-9_.-]+$/.test(part) || ['.', '..'].includes(part))) return null
+  return { ref, path: path.join('/') }
+}
+
+function pinnedMedia(url, repo) {
+  return pinnedGitHubFile(url, repo) ||
+    (url.origin === 'https://github.com' && /^\/user-attachments\/assets\/[a-f0-9-]{36}$/.test(url.pathname))
+}
+
+function readManifest(url, repo) {
+  const file = pinnedGitHubFile(url, repo)
+  if (!file || file.path.split('/').at(-1) !== 'ui-evidence.json') fail('「证据清单」请链接本仓库固定提交中的 ui-evidence.json。')
+  try {
+    const encoded = execFileSync('gh', ['api', `repos/${repo}/contents/${file.path}?ref=${file.ref}`,
+      '--jq', '.content'], { encoding: 'utf8', timeout: 12000, maxBuffer: 16384, stdio: ['ignore', 'pipe', 'pipe'] })
+    return JSON.parse(Buffer.from(encoded, 'base64').toString('utf8'))
+  } catch {
+    fail('无法从固定提交读到证据清单，请核对附件提交、路径与权限。')
+  }
+}
+
+if (process.argv[2] === 'record') {
+  const args = process.argv.slice(3)
+  const urls = args.map(value => evidenceUrl(value)?.href)
+  if (args.length < 2 || args.length > 3 || urls.some(url => !url)) {
+    fail('用法：node scripts/pr-ui-evidence.mjs record 对照图URL H5_URL [录屏URL]')
+  }
+  if (execFileSync('git', ['status', '--porcelain', '--untracked-files=normal'], { encoding: 'utf8' }).trim()) {
+    fail('请从实际验收的干净工作区生成证据清单。')
+  }
+  const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+  const [comparison, h5, recording] = urls
+  console.log(JSON.stringify({ head, comparison, h5, recording: recording ?? null }, null, 2))
+  process.exit(0)
+}
+
+const [head, repo] = process.argv.slice(2)
 const body = readFileSync(0, 'utf8')
 let changed
 try {
@@ -100,10 +144,21 @@ if (!h5 || imageFile.test(h5.pathname) || videoFile.test(h5.pathname)) {
 }
 if (comparison.href === h5.href) fail('「对照图」与「H5」必须分别指向不同的证据。')
 
+let recording
 if (type === '交互') {
-  const recording = evidenceUrl(fields.get('录屏'))
+  recording = evidenceUrl(fields.get('录屏'))
   if (!recording || imageFile.test(recording.pathname)) fail('请在「录屏」填写演示入口、操作与结果的可播放 HTTPS 链接或附件。')
   if (recording.href === comparison.href || recording.href === h5.href) {
     fail('「录屏」必须指向不同于对照图和 H5 的播放入口。')
   }
+}
+
+
+if (!repoPattern.test(repo || '')) fail('无法确认当前 GitHub 仓库。')
+const media = [comparison, h5, ...(recording ? [recording] : [])]
+if (media.some(url => !pinnedMedia(url, repo))) fail('对照图、H5 和录屏请使用本仓库固定提交的链接或 GitHub 原生附件。')
+const manifest = readManifest(evidenceUrl(fields.get('证据清单')), repo)
+if (manifest?.head !== head) fail('证据清单属于其他提交，请使用当前 PR head 的验收材料。')
+if (manifest.comparison !== comparison.href || manifest.h5 !== h5.href || (manifest.recording ?? null) !== (recording?.href ?? null)) {
+  fail('正文中的对照图、H5 或录屏和证据清单不符。')
 }

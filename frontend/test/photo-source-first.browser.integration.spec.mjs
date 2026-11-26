@@ -9,7 +9,7 @@ const options = { skip: !base || !chrome, timeout: 30_000 }
 function sourceBatch(id = 'source-a', mode = 'teacher') {
   return { id, revision: 3, contractVersion: 2, acquisitionStatus: 'ended', mode, collectionStyle: 'batch', targetNotebookId: 7, status: 'draft', modelBudget: { busy: true, paused: false }, pages: [{ id: `${id}-page`, order: 0, width: 1024, height: 1536 }], candidates: [{ id: `${id}-candidate`, revision: 2, status: 'source_ready', referenceStatus: 'pending', selected: true, error: null, wrongQuestionId: null, regions: [{ pageId: `${id}-page`, role: 'stem', rect: { x: 100, y: 200, width: 800, height: 420 } }], card: { title: `题目 ${id}：解方程 $x+3=8$`, type: 'short_answer', subject: '数学', options: [], userAnswer: '' }, recognitionEvidence: { complete: true, missing: [], answerStatus: 'blank', source: 'image' } }] }
 }
-async function withSourcePage(mode, run, width = 1440, locationBudgetPaused) {
+async function withSourcePage(mode, run, width = 1440, locationBudgetPaused, returnTo) {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] })
   const batch = sourceBatch('source-a', mode), other = sourceBatch('source-b', mode)
@@ -102,7 +102,7 @@ async function withSourcePage(mode, run, width = 1440, locationBudgetPaused) {
           if (!state.holdCollection) return void state.collection()
           return
         }
-        if (mode === 'solve' && path.endsWith('/solve')) return void reply({ answer: '5', explanation: '两边同时减去 3' })
+        if ((mode === 'solve' || returnTo) && path.endsWith('/solve')) return void reply({ answer: '5', explanation: '两边同时减去 3' })
         if (path.endsWith('/coaching')) return void reply(coaching)
         if (mode === 'solve' && request.method() === 'POST' && path.endsWith('/coaching/action/latency')) {
           const metric = JSON.parse(request.postData())
@@ -154,8 +154,10 @@ async function withSourcePage(mode, run, width = 1440, locationBudgetPaused) {
         return void reply([])
       } catch (error) { state.errors.push(error.message); return void request.respond({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: error.message }) }) }
     })
-    await page.goto(`${base}/student/photo-study?mode=${mode}&batch=${batch.id}${locationBudgetPaused === undefined ? `&candidate=${candidate.id}` : ''}`)
-    await page.waitForSelector(mode === 'solve' && width <= 768 ? '.is-mobile-solve' : '.batch-review .candidate-detail')
+    const origin = returnTo ? `&returnTo=${encodeURIComponent(returnTo)}` : ''
+    await page.goto(`${base}/student/photo-study?mode=${mode}&batch=${batch.id}${locationBudgetPaused === undefined ? `&candidate=${candidate.id}` : ''}${origin}`)
+    const mobileQuestionView = width <= 768 && (mode === 'solve' || mode === 'collect' && returnTo)
+    await page.waitForSelector(mobileQuestionView ? '.mobile-solve' : '.batch-review .candidate-detail')
     await run(page, state)
     assert.deepEqual(state.errors, [])
   } finally { await browser.close() }
@@ -228,7 +230,7 @@ test('a same revision complete reference can be collected without a source edit'
 
 for (const field of ['title', 'userAnswer']) test(`final learning after ${field} edit accepts source-ready recheck and reuses answer-only work`, options, async () => {
   await withSourcePage('teacher', async (page, state) => {
-    await page.click('.correction-toggle')
+    await (await page.waitForSelector('.correction-toggle:not(:disabled)', { visible: true })).click()
     await input(page, field === 'title' ? '.card-fields textarea' : '.card-fields > label > input', field === 'title' ? '修正题目：解方程 x+3=8' : '5')
     await page.click('.verification button.primary')
     await waitUntil(() => state.teacher, 'final learning must continue through a source-ready result')
@@ -399,6 +401,24 @@ test('mobile follow-up uses one stage row and keeps practice, chat and return on
     assert.equal(new URL(page.url()).searchParams.get('candidate'), state.batch.candidates[0].id)
     assert.equal(state.calls.at(-1), 'complete')
   }, 390)
+})
+
+test('mobile wrong-book follow-up returns to the same question and original notebook', options, async () => {
+  const wrongBook = '/student/wrong-book?notebook=7'
+  await withSourcePage('collect', async (page, state) => {
+    const ask = await page.waitForSelector('.mobile-solve footer .primary:not(:disabled)')
+    await ask.click()
+    await waitUntil(() => state.teacher, 'follow-up starts a session from the selected candidate')
+    await state.teacher()
+    const back = await page.waitForSelector('.followup-topbar button[aria-label="返回本次上传"]', { visible: true })
+    await back.click()
+    await page.waitForSelector('.mobile-solve .numbers button[aria-pressed="true"]')
+    const target = new URL(page.url())
+    assert.equal(target.pathname, '/student/photo-study')
+    assert.equal(target.searchParams.get('batch'), state.batch.id)
+    assert.equal(target.searchParams.get('candidate'), state.batch.candidates[0].id)
+    assert.equal(target.searchParams.get('returnTo'), wrongBook)
+  }, 390, undefined, wrongBook)
 })
 
 test('mobile question crops keep their proportions and place the explanation below a compact preview', options, async () => {

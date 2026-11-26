@@ -6,8 +6,9 @@ import { moduleBrowserTests, moduleComponent, moduleComponents, normalizeCompone
 import { localProofs, revokedComponents } from './local-ci-proof.mjs'
 
 const ciFiles = new Set([
-  'deploy/scripts/release-deps-cache.cjs', 'scripts/test/release-deps-cache.spec.mjs',
+  'deploy/scripts/release-deps-cache.cjs', 'deploy/scripts/release-version.cjs', 'scripts/test/release-deps-cache.spec.mjs',
   'scripts/local-ci-backend-selection.mjs',
+  'scripts/prepare-release-ci.sh', 'scripts/local-ci-chrome-startup.mjs',
   'scripts/pr-agent-review.mjs', 'scripts/install-pr-review-hook.mjs', 'scripts/hooks/pr-review-guard.py',
   'scripts/test/pr-agent-review.spec.mjs', 'scripts/test/pr-agent-review-runtime.spec.mjs', 'scripts/test/pr-review-hook.spec.mjs',
   'scripts/local-staging-lease.mjs', 'scripts/test/local-staging-lease.spec.mjs',
@@ -450,9 +451,11 @@ const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
 // Closed set for the release workflow itself. Any other changed file keeps the
 // ordinary component checks; this never covers application or schema changes.
 const releaseFlowFiles = new Set([
-  'deploy/scripts/release-deps-cache.cjs', 'scripts/test/release-deps-cache.spec.mjs',
-  'AGENTS.md', 'docs/local-ci.md', 'docs/GitHub-CI-CD发布手册.md', '.githooks/pre-push',
+  'deploy/scripts/release-deps-cache.cjs', 'deploy/scripts/release-version.cjs', 'scripts/test/release-deps-cache.spec.mjs',
+  'AGENTS.md', 'CLAUDE_MAP.md', 'docs/local-ci.md', 'docs/GitHub-CI-CD发布手册.md', '.githooks/pre-push',
   'scripts/local-ci.sh', 'scripts/local-ci-env.sh', 'scripts/local-ci-serial.mjs',
+  'scripts/prepare-release-ci.sh', 'scripts/local-ci-chrome-startup.mjs', 'scripts/test/local-ci-release-batch.spec.mjs',
+  'scripts/run-core-learning-tests.mjs',
   'scripts/local-ci-plan.mjs', 'scripts/local-ci-coverage.mjs', 'scripts/local-ci-modules.mjs', 'scripts/local-ci-proof.mjs', 'scripts/local-ci-tree-reuse.mjs', 'scripts/local-ci-build.mjs', 'scripts/publish-local-ci.sh', 'scripts/local-release.sh', 'scripts/verified-pr.sh', 'scripts/pr-ui-evidence.mjs',
   'scripts/test/local-ci-plan.spec.mjs', 'scripts/test/local-ci-coverage.spec.mjs', 'scripts/test/local-ci-pre-push.spec.mjs',
   'scripts/test/local-ci-verified-pr.spec.mjs', 'scripts/test/local-ci-serial.spec.mjs',
@@ -652,6 +655,15 @@ export function plan() {
     const required = requireFailedComponents(candidate, revokedComponents())
     if (required.files.some(file => /^frontend\/test\/mobile[-.]/i.test(file) && existsSync(file))) return { ...required, blocked: true, reason: '手机端测试不属于当前电脑端 CI；请在单独的手机适配任务中配置并验证。' }
     return required
+  }
+  const releaseBase = process.env.LOCAL_CI_RELEASE_BASE
+  if (releaseBase) {
+    const sha = git('rev-parse', 'HEAD')
+    if (!/^[a-f0-9]{40}$/.test(releaseBase) || releaseBase === sha ||
+      !git('rev-list', '--first-parent', sha).split('\n').includes(releaseBase)) {
+      throw Error('发布批次基线必须是当前 HEAD 的主线祖先。')
+    }
+    return requireExplicitFull(requireFailedScope(changes(releaseBase, 'release-batch')))
   }
   const taskPartial = () => {
     // A task branch based on local main should not inherit unrelated, unverified
