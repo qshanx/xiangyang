@@ -1,0 +1,53 @@
+{
+  "firstStages": [
+    {
+      "elapsedMs": 28,
+      "outcome": "observed",
+      "operation": "server_recognition",
+      "phases": {
+        "before_handler": 2,
+        "request_read_at": 3,
+        "run_claimed_at": 12,
+        "model_prepare": 3,
+        "model_image": 2,
+        "model_request_at": 20,
+        "model_headers_at": 20,
+        "model_first_chunk_at": 20,
+        "model_first_delta_at": 20,
+        "model_first_arguments_at": 20,
+        "first_candidate_validated_at": 20,
+        "first_candidate_committed_at": 28,
+        "agent_checks": 2
+      }
+    }
+  ],
+  "recognitionStillRunning": true,
+  "enabled": {
+    "requests": 2,
+    "differentTraces": 2,
+    "outcomes": [
+      [
+        "delta",
+        "delta"
+      ],
+      [
+        "delta",
+        "delta"
+      ]
+    ]
+  },
+  "refresh": {
+    "confirmationAccepted": true,
+    "sameBatch": true,
+    "savedCount": 1,
+    "editedAnswerPreserved": true
+  },
+  "disabled": {
+    "traceHeader": false,
+    "diagnosticFrames": 0,
+    "browserTimingRecords": 0,
+    "terminal": "done",
+    "savedCount": 1,
+    "separateBatch": true
+  }
+}
