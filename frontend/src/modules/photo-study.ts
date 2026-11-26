@@ -2,6 +2,11 @@ import type { WholePageSource, WholePageReview, PhotoPageAgentView } from '../..
 export type { WholePageSource, WholePageReview, PhotoPageAgentView, PhotoAssessment, PhotoReviewDecision, PhotoReviewCommand } from '../../../backend/src/student/photo-study/photo-agent-contract.ts'
 export { decodePhotoReviewCard } from '../../../backend/src/student/photo-study/photo-agent-contract.ts'
 export { validPhotoChoiceAnswer, validPhotoChoiceOptions } from '../../../backend/src/student/photo-study/photo-choice-options.ts'
+// The browser stops waiting independently of the service's 45-second page budget.
+export const PHOTO_TRANSCRIPTION_TIMEOUT = {
+  timeout: 50_000,
+  timeoutErrorMessage: '整页识别等待超时，原图已保留。',
+}
 export type PhotoMode = 'solve' | 'teacher' | 'collect'
 export type Rect = { x: number; y: number; width: number; height: number }
 export type Region = { role?: 'stem' | 'material' | 'answer'; pageId: string; rect: Rect }
