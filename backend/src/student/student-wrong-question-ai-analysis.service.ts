@@ -1870,9 +1870,12 @@ function geometryRelationsMatch(diagram: UploadedWrongQuestionGeometryDiagram) {
   }
   for (const group of diagram.parallelGroups || []) {
     const baseline = vector(group[0])
+    const baselineLength = Math.hypot(baseline.x, baseline.y)
+    if (baselineLength === 0) return false
     if (!group.slice(1).every(segment => {
       const item = vector(segment)
-      return Math.abs(baseline.x * item.y - baseline.y * item.x) <= 0.04 * Math.max(1, Math.hypot(baseline.x, baseline.y) * Math.hypot(item.x, item.y))
+      const itemLength = Math.hypot(item.x, item.y)
+      return itemLength !== 0 && Math.abs(baseline.x * item.y - baseline.y * item.x) <= 0.04 * Math.max(1, baselineLength * itemLength)
     })) return false
   }
   for (const group of diagram.equalGroups || []) {
