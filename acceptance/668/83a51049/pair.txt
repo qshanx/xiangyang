@@ -1,0 +1,10 @@
+Candidate 83a5104924a2aacc82efaccb61c7debc2e1a42f2
+Main 9897043c68b6cb4ee043cfdc86987d46cae06245
+PR #1323 abad721bcfc7088f542cd0a69173ef149f4bcda8
+The two argument orders produce one tree: f5e343309e7c5591ec76b6d66b04bd4e907d91b3
+Pre-relocation merge with #1323 yields identical Git tree at its old root.
+M	ai-gateway/server.mjs
+M	ai-gateway/verify.mjs
+#1323 counter and assertion retained: speechGenerateAttempts
+#1323 counter and assertion retained: speechDownloadAttempts
+#1286 coach-agent flow regression retained in the simulated merge exactly.

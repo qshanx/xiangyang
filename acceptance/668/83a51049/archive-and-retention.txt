@@ -1,0 +1,23 @@
+Production baseline: 56f32c90bdf64bdbe13860f156ee0a85a9d0ebbc
+Latest main: 9897043c68b6cb4ee043cfdc86987d46cae06245
+Candidate tree: 79bf7bff420ee1d57b65b6e26daac474db0299f0
+Latest main source == relocated candidate (exact Git blob/tree/modes): 0d82d0fa8e3aef69c8fdaaed8be7037a3bd78f01
+#1286 old directory Gateway payload survives relocation byte-for-byte.
+Release archive root file count: 21 old path, 21 relocated path.
+Difference from last production release is the two already-merged #1286 Gateway files: coach-agent.spec.mjs, server.mjs.
+Files PROOF_DIR/production-baseline/coach-agent.spec.mjs and PROOF_DIR/candidate-archive/coach-agent.spec.mjs differ
+Files PROOF_DIR/production-baseline/server.mjs and PROOF_DIR/candidate-archive/server.mjs differ
+#1286 and #1287 architecture retained; only the release-directory reference changed.
+#1286 exact at latest main: backend/src/learning-core/adapters/ai-gateway/http-chat-completion.adapter.ts
+#1286 exact at latest main: backend/src/learning-core/coach-agent/coach-agent-runner.ts
+#1286 exact at latest main: backend/src/learning-core/ports/chat-completion.port.ts
+#1286 exact at latest main: backend/src/student/question-coaching/question-coaching.service.ts
+#1286 exact at latest main: backend/src/student/student-wrong-question-ai-analysis.service.ts
+#1286 exact at latest main: backend/src/student/wrong-question-ai-request.ts
+#1286 exact at latest main: backend/src/student/wrong-question-conversation.ts
+#1286 exact at latest main: backend/test/chat-completion-port.spec.ts
+#1286 exact at latest main: backend/test/coach-agent-runner.spec.ts
+#1286 exact at latest main: backend/test/photo-coaching.spec.ts
+#1286 exact relocated: ai-gateway/coach-agent.spec.mjs
+#1286 exact relocated: ai-gateway/server.mjs
+Archive, tree compatibility, and merged changes passed.
