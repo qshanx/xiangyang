@@ -149,6 +149,20 @@ git config --worktree core.hooksPath "$(git config --get xiangyang.previousHooks
 
 同机各终端可将已实际启动过的 Chrome for Testing 完整路径保存为 `${XDG_CONFIG_HOME:-$HOME/.config}/xiangyang/local-ci/chrome-path` 的一行文本。任务明确提供 `CHROME_EXECUTABLE_PATH` 时优先使用该值。批次需要浏览器时先用独立临时配置实际启动 Chrome。启动失败时先复核浏览器环境；原检查进入具体用例后失败时，先复测受影响的文件并保留失败证据，再由发布负责人重试同一批次。
 
+### 桌面上传记录续学自动验收试跑
+
+启动时指定同仓库的草稿 PR、试跑分支和独立的 detached Git 工作树。本机程序读取 GitHub PR 的 head，发现新提交后运行现有 `--pr` 拍题桌面诊断。它每次给版本单独留日志，发材料前再次核对 PR 的 head。收到更新版本时跳过旧结果。
+
+```bash
+python3 scripts/watch-photo-upload-resume.py --repo qshanx/xiangyang \
+  --pr <草稿PR编号> --branch <试跑分支> --worktree <独立工作树> \
+  --output <私有证据目录> --after <试跑前SHA> --once
+```
+
+录屏由 Puppeteer 在本机 Chrome 里录，从打开错题本的「上传记录」开始，覆盖继续学习、刷新返回以及回看完成记录。测试使用真实 Nest 和只监听本机的临时 PostgreSQL。外部模型回包受控，题图和账号都是合成数据。输出包含当前提交的 PNG、MP4 和诊断日志。
+
+试跑的钉钉私聊发送可加 `--ding-user <已经授权的收件人>`。程序先发验收说明，再发附件和查询回执。试跑由本机进程轮询 GitHub，需要 Python 3、gh、Node 22、Chrome、PostgreSQL、ffmpeg；开启消息投递时还需要已有授权的 dws 会话。按上面的命令只处理一次有效提交。正式 CI 仍按批次运行，合并沿用现有授权。
+
 ### UI 验收证据
 
 关联 [#1283](https://github.com/qshanx/xiangyang/issues/1283)。前端源码、公开资源、入口、Vite/TypeScript 配置及依赖清单，或 `backend/src/` 源码有改动时，在 PR 正文填写一个 `## UI 验收`。按用户可观察的结果选择类型，包括由后端引起的界面或操作变化。若没有可见变化，在该节填 `类型：无可见变化`、`版本：<完整提交 SHA>` 和 `原因：<为什么页面或操作结果未变>`。
