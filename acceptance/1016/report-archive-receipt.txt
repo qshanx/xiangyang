@@ -1,0 +1,13 @@
+23606: ok 1 - report vertical slice: 32 messages → StudentService → recovered worker → DOCX → guardian HTTP, revision and revocation
+23613: ok 1 - UTC: Beijing day boundaries
+23619: ok 2 - UTC: equal-time pagination
+23625: ok 3 - Asia/Shanghai: Beijing day boundaries
+23631: ok 4 - Asia/Shanghai: equal-time pagination
+23637: ok 5 - Asia/Kathmandu: Beijing day boundaries
+23643: ok 6 - Asia/Kathmandu: equal-time pagination
+23655: ok 3 - published report dates include only the Shanghai day boundaries in UTC and Shanghai DB sessions
+23661: ok 4 - published report cursor returns all same-timestamp reports once in UTC and Shanghai DB sessions
+23835: # tests 38
+23837: # pass 38
+23838: # fail 0
+23840: # skipped 0

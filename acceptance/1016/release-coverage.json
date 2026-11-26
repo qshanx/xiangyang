@@ -1,0 +1,10 @@
+{
+  "sha": "9897043c68b6cb4ee043cfdc86987d46cae06245",
+  "tree": "d1399c79edc997af7cac6d5354e89a552fd4601a",
+  "scope": "partial",
+  "components": [
+    "backend",
+    "frontend",
+    "gateway"
+  ]
+}
