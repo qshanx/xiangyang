@@ -35,7 +35,9 @@ export function solvePhotoPracticeSetCardinality(stem: string, options?: Array<{
   const solved = solvePhotoPracticeSet(stem, 'cardinality')
   if (!solved || !options) return
   const count = solved.values.length
-  const matching = options.filter(({ content }) => normalizeSetMath(content).replace(/个$/, '') === String(count))
+  const values = options.map(({ content }) => normalizeSetMath(content).replace(/个$/, ''))
+  if (values.some(value => !/^\d{1,4}$/.test(value))) return
+  const matching = options.filter((_, index) => Number(values[index]) === count)
   if (matching.length !== 1) return
   return { label: matching[0].label, explanation: solved.explanation + `因此集合中有 ${count} 个元素。`, target: '集合相等' }
 }

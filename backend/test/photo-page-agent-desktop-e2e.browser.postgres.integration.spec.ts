@@ -602,6 +602,12 @@ function crossPageScenarios() {
     const request = !body.stream && typeof data === 'string' && data.startsWith('{') ? JSON.parse(data) : undefined
     const turn = { target:'参数恒成立', hintProvided:false, reply:'请作答。', reason:'检验区间', assessment:null }
     const respond = value => Response.json({ choices:[{ message:{ content:JSON.stringify(value) }, finish_reason:'stop' }] })
+    if (request?.prompt && Array.isArray(request.options) && body.messages[0].content.includes('不使用出题者参考答案')) {
+      const known = additionalCases.find(item => item.prompt === request.prompt && item.options)
+      const correct = known?.answer || (request.prompt === variantQ8 ? 'A' : undefined)
+      assert.ok(correct, 'only a known synthetic exercise can request a choice check')
+      return respond({ optionChecks: request.options.map(({ label }) => ({ label, correct: label === correct })) })
+    }
     const exercise = additionalCases.find(item => request?.intent === 'start_practice' && input.includes(item.original)
       || request?.currentQuestion?.stem === item.prompt)
     if (exercise && request.intent === 'start_practice') {
@@ -617,6 +623,7 @@ function crossPageScenarios() {
       const student = exercise.options ? request.studentAnswer : JSON.parse(request.studentAnswer).answers[0].value
       assert.equal(student, exercise.answer)
       return respond({ ...turn, decision:'explain', question:null, verifiedAnswers:[exercise.answer], explanation:exercise.explanation,
+        optionChecks:exercise.options?.map(({ label }) => ({ label, correct: label === exercise.answer })),
         assessment:{ verdict:'correct', quote:student, feedback:exercise.explanation } })
     }
     if (request?.intent === 'start_practice' && input.includes('数列首项为 2')) {
@@ -641,6 +648,7 @@ function crossPageScenarios() {
     }
     if (request?.currentQuestion?.stem === variantQ8 && request?.studentAnswer) {
       return respond({ ...turn, decision:'explain', question:null, verifiedAnswers:['A'], explanation:'由 b=2a、a>0 得到 (x+2)/(x-1)>0。',
+        optionChecks:request.currentQuestion.options.map(({ label }) => ({ label, correct: label === 'A' })),
         assessment:{ verdict:'correct', quote:'A', feedback:'选对了。' } })
     }
     if (request?.intent === 'start_practice' && request.message === intervalRequest) {
