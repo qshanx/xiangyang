@@ -1,12 +1,36 @@
 <template>
   <section ref="readingPanel" class="map-reading" aria-label="学习地图阅读方式" tabindex="-1">
-    <template v-if="stepMode && currentStep">
-      <p class="step-position" role="status">第 {{ position + 1 }} / {{ steps!.length }} 步</p>
-      <h3 v-html="renderRichInline(currentStep.title)" />
-      <div class="rich-copy" v-html="renderRichMarkdown(currentStep.content)" />
+    <template v-if="stepMode && (accordion ? steps?.length : currentStep)">
+      <ol v-if="accordion" class="folded-steps">
+        <li v-for="(step, index) in steps" :key="index">
+          <h3>
+            <ElButton
+              native-type="button"
+              class="step-toggle"
+              :aria-expanded="position === index"
+              :aria-controls="`${stepPanelId}-${index}`"
+              @click="position = position === index ? -1 : index"
+            >
+              <span class="step-number" aria-hidden="true">{{ index + 1 }}</span>
+              <span class="step-title" v-html="renderRichInline(step.title)" />
+              <span class="step-indicator" aria-hidden="true">{{ position === index ? '−' : '+' }}</span>
+            </ElButton>
+          </h3>
+          <div v-show="position === index" :id="`${stepPanelId}-${index}`" class="step-panel">
+            <div v-if="position === index" class="rich-copy" v-html="renderRichMarkdown(step.content)" />
+          </div>
+        </li>
+      </ol>
+      <template v-else-if="currentStep">
+        <p class="step-position" role="status">第 {{ position + 1 }} / {{ steps!.length }} 步</p>
+        <h3 v-html="renderRichInline(currentStep.title)" />
+        <div class="rich-copy" v-html="renderRichMarkdown(currentStep.content)" />
+      </template>
       <nav class="step-actions" aria-label="解题步骤">
-        <ElButton native-type="button" :disabled="position === 0" @click="position--">上一步</ElButton>
-        <ElButton native-type="button" :disabled="position === steps!.length - 1" @click="position++">下一步</ElButton>
+        <template v-if="!accordion">
+          <ElButton native-type="button" :disabled="position === 0" @click="position--">上一步</ElButton>
+          <ElButton native-type="button" :disabled="position === steps!.length - 1" @click="position++">下一步</ElButton>
+        </template>
         <ElButton native-type="button" @click="stepMode = false">返回学习地图</ElButton>
       </nav>
     </template>
@@ -20,12 +44,13 @@
   </section>
 </template>
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, useId, watch } from 'vue'
 import { ElButton } from 'element-plus'
 import { renderRichInline, renderRichMarkdown } from '@/utils/richMarkdown'
-const props = defineProps<{ content: string; steps?: Array<{ title: string; content: string }>; disabled?: boolean; loadSteps?: () => Promise<void>; storageKey?: string; entryTarget?: HTMLElement | null }>()
+const props = defineProps<{ content: string; steps?: Array<{ title: string; content: string }>; disabled?: boolean; loadSteps?: () => Promise<void>; storageKey?: string; entryTarget?: HTMLElement | null; accordion?: boolean }>()
 const stepMode = ref(false), position = ref(0), loading = ref(false), unavailable = ref(false)
 const readingPanel = ref<HTMLElement | null>(null)
+const stepPanelId = useId()
 const currentStep = computed(() => props.steps?.[position.value])
 let restoring = false, readingGeneration = 0
 // This is tab-local reading position, not a learning phase or completion fact.
@@ -39,8 +64,9 @@ watch([() => props.storageKey, () => props.content], ([storageKey], [previousKey
     try {
       const saved = JSON.parse(sessionStorage.getItem(props.storageKey) || 'null')
       if (saved?.content === props.content && typeof saved.stepMode === 'boolean' && Number.isSafeInteger(saved.position)
-        && saved.position >= 0 && saved.position < 20 && (!props.steps?.length || saved.position < props.steps.length)) {
-        position.value = saved.position; stepMode.value = saved.stepMode
+        && saved.position >= -1 && saved.position < 20 && (!props.steps?.length || saved.position < props.steps.length)) {
+        position.value = props.accordion ? saved.position : Math.max(0, saved.position)
+        stepMode.value = saved.stepMode
       }
     } catch { /* Unavailable storage must not prevent reading the full map. */ }
   }
@@ -52,6 +78,9 @@ watch([stepMode, position], () => {
 }, { flush: 'sync' })
 watch(() => props.steps?.length, length => {
   if (length && position.value >= length) { stepMode.value = false; position.value = 0 }
+})
+watch(() => props.accordion, accordion => {
+  if (!accordion && position.value === -1) position.value = 0
 })
 async function begin() {
   if (props.disabled || loading.value) return
@@ -80,4 +109,33 @@ async function begin() {
 .step-entry:not(:disabled):hover,.map-reading .step-actions .el-button:not(:disabled):hover{background:var(--color-secondary-bg)}
 .step-entry:focus-visible,.map-reading .step-actions button:focus-visible{outline:3px solid var(--color-focus-ring);outline-offset:2px}
 .step-entry:disabled,.map-reading .step-actions .el-button:disabled{cursor:not-allowed;opacity:.5}
+.folded-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius-button);
+}
+.folded-steps li + li { border-top: 1px solid var(--color-control-border); }
+.folded-steps h3 { margin: 0; font: inherit; }
+.map-reading .step-toggle {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  height: auto;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--color-text-primary);
+  font: inherit;
+  text-align: left;
+  white-space: normal;
+}
+.step-toggle :deep(> span) { display: flex; align-items: baseline; gap: .75rem; width: 100%; min-width: 0; }
+.step-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.step-number, .step-indicator { color: var(--color-text-secondary); }
+.map-reading .step-toggle:hover, .map-reading .step-toggle[aria-expanded='true'] { background: var(--color-secondary-bg); }
+.map-reading .step-toggle:focus-visible { outline: 3px solid var(--color-focus-ring); outline-offset: -3px; }
+.step-panel { padding: .75rem 12px; }
 </style>
