@@ -996,6 +996,10 @@ ContentSupply 不拥有教材业务真相，也不把 OCR、解析、Blockify、
 
 V2 payload、事件和 replay 不得含 ORM ID、答案、题目正文、讲解正文、私有备注、模型输出、文件路径或内部错误。家长 delivery 只允许 `{ contractVersion, feedbackRef, taskRef, deliveredAt, parentDestination }` 的安全元数据；反馈正文只可由独立详情路由在重新授权、核对 task 属于目标 learner 后返回。delivery/detail 由生产 V2 processor 执行这些授权与白名单约束。
 
+## 普通 AI 教练附件上传
+
+`POST /student/upload` 继续使用现有学生登录与活动角色校验。新上传的静态 JPEG、PNG、WebP 图片以 10 MiB 为输入和重编码输出上限，实际像素解码通过后才以检测到的图片格式写入兼容的 `/uploads/chat/` 地址。同时限制单边 20,000 像素及总计 80,000,000 像素。返回仍为 `url, fileName, mimeType, size, type`，其中图片 `size` 是实际保存的字节数。普通文档仍走现有上传路径和大小限制。已有图片地址和聊天消息无需迁移，私有资产与历史图片授权由 #692 后续切片接续。
+
 ## 学生上传错题闭环
 
 | 方法 | 路径 | 请求 | 约束 |
