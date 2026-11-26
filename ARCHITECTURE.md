@@ -125,6 +125,8 @@ StudentService 在普通 V1 SSE 生成前锁定本人 ChatSession，先写入用
 
 #1181 增量：普通 V1 对话的页面遇到连接错误或未收到完成事件即 EOF 时，使用原会话、原请求体和原幂等键重连一次；浏览器明确离线时至多等 15 秒。已完成时复用后端持久回放，符合既有续写条件时沿原消息继续；不覆盖已显示正文，也不把重连视为新的用户消息。主动停止、切换会话、超时、明确业务失败和卡片提交不走此重连。刷新仍只读取已有历史；服务进程中断留下的 pending 不会被重连强行接管。不修改 SSE 协议、存储或模型路由；前端回滚保留原有过程保存。
 
+#884 错题本目标的学习地图、引导和讲解沿用业务侧 90 秒总期限。兼容讲解和已绑定模型能力的错题 Agent 共用 ChatCompletionPort 的 `wrong-question-guidance` 流式等待策略。已鉴权的 AI 网关据此允许较晚到达的正文。独立拍题会话、普通教练、变式、回顾、识图和非流式继续使用各自的计时，Agent 工具预算和取消不变。新业务服务与旧网关兼容，可在网关先更新后完整取得较长等待。
+
 ## 词库内容结构（2026-09-13，迁移文件已准备）
 
 2026-09-13 的初始结构为 VocabularyEntry（vocabulary_entries），每行保存单词目标义项及年级、教材版本、册别、单元、顺序与内容版本；当时仅准备内容表迁移。当前运行入口以 `backend/src/vocabulary/vocabulary-learning.service.ts` 与词汇 Controller 为准，`VocabularyLearningService` 已持有内容发布/失效及词汇学习轮次、任务与方向状态，不替代 LearningEvidence 或 LearningPlan。
