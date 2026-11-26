@@ -2,7 +2,11 @@ import 'reflect-metadata'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import * as fs from 'node:fs'
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import sharp = require('sharp')
 import * as path from 'node:path'
+import { saveChatImage } from '../src/student/chat-attachment-upload'
 import { AiRouterService } from '../src/ai/ai-router.service'
 import { LlmService } from '../src/rag/llm.service'
 import { ChatGatewayRouting, chatImageGatewayRoutingFromEnv } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
@@ -87,4 +91,36 @@ test('识图异常向上传递，已停止请求不再发起识图', async () =>
   await assert.rejects(router.parseAttachments([att]), /recognition failed/)
   const controller = new AbortController(); controller.abort()
   await assert.rejects(router.parseAttachments([att], controller.signal), { name: 'AbortError' })
+})
+
+test('新的普通教练图片只保存解码后的栅格文件，旧图片地址格式仍可解析', async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'coach-image-upload-test-'))
+  try {
+    const files = [
+      { mime: 'image/png', format: 'png' },
+      { mime: 'image/jpeg', format: 'jpeg' },
+      { mime: 'image/webp', format: 'webp' },
+    ] as const
+    for (const { mime, format } of files) {
+      const original = await sharp({ create: { width: 64, height: 36, channels: 3, background: '#1f5f93' } })
+        .withMetadata({ orientation: 1 }).toFormat(format).toBuffer()
+      const saved = await saveChatImage(directory, mime, original)
+      assert.match(saved.filename, new RegExp(`^\\d+-\\d+\\.${format}$`))
+      assert.equal(saved.mimeType, mime)
+      const bytes = await readFile(path.join(directory, saved.filename))
+      assert.equal(bytes.length, saved.size)
+      const decoded = await sharp(bytes).metadata()
+      assert.deepEqual([decoded.format, decoded.width, decoded.height, decoded.exif], [format, 64, 36, undefined])
+      assert.notDeepEqual(bytes, original)
+    }
+    const before = (await readdir(directory)).sort()
+    const png = await sharp({ create: { width: 72, height: 58, channels: 3, background: '#476c49' } }).png().toBuffer()
+    await assert.rejects(saveChatImage(directory, 'image/png', png.subarray(0, Math.floor(png.length / 2))), /图片无法完整读取/)
+    await assert.rejects(saveChatImage(directory, 'image/jpeg', png), /真实 JPEG、PNG 或 WebP/)
+    const tooWide = await sharp({ create: { width: 20_001, height: 1, channels: 3, background: '#476c49' } }).png().toBuffer()
+    await assert.rejects(saveChatImage(directory, 'image/png', tooWide), /尺寸过大/)
+    assert.deepEqual((await readdir(directory)).sort(), before)
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
 })

@@ -37,6 +37,10 @@ export function photoTimingOutcome(outcome: 'ready' | 'failed' | 'uncertain' | '
   if (context) context.businessOutcome = outcome
 }
 
+export function photoTimingTraceId(): string | undefined {
+  return timing.getStore()?.traceId
+}
+
 export function photoTimingSnapshot(): PhotoServerTiming | undefined {
   const context = timing.getStore()
   if (!context) return undefined

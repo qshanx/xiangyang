@@ -16,10 +16,10 @@ export class WrongQuestionStreamError extends Error {
 }
 
 /** Transport lifecycle shared by the learning map and follow-up conversation.
- * prepare includes the existing optional image upload in the same 105-second budget.
+ * prepare includes the existing optional image upload in the same client wait budget.
  * Only a done event returns a saved snapshot; progress never implies completion.
  */
-export function createWrongQuestionStream(endpoint: string, transport: typeof fetch = globalThis.fetch, observe?: (metric: StreamLatency) => void, now = () => performance.now()) {
+export function createWrongQuestionStream(endpoint: string, transport: typeof fetch = globalThis.fetch, observe?: (metric: StreamLatency) => void, now = () => performance.now(), waiting = { timeout: 105_000, timeoutErrorMessage: '回复等待超时，内容已保留，请重试。' }) {
   let active: AbortController | undefined
   let disposed = false
   const cancel = () => active?.abort(new WrongQuestionStreamError('回复已中断，内容已保留。', 'cancelled'))
@@ -45,7 +45,7 @@ export function createWrongQuestionStream(endpoint: string, transport: typeof fe
     const onAbort = () => rejectAbort(signal.reason)
     signal.addEventListener('abort', onAbort, { once: true })
     const wait = <T>(work: Promise<T>): Promise<T> => Promise.race([work, aborted])
-    const timeout = setTimeout(() => controller.abort(new WrongQuestionStreamError('回复等待超时，内容已保留，请重试。', 'timeout')), 105_000)
+    const timeout = setTimeout(() => controller.abort(new WrongQuestionStreamError(waiting.timeoutErrorMessage, 'timeout')), waiting.timeout)
     try {
       check()
       const prepared = await wait(prepare(signal))

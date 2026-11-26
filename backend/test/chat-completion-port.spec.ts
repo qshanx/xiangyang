@@ -282,6 +282,39 @@ test('HTTP Chat Adapter keeps waiting for the first answer while the connection 
   assert.deepEqual(deltas, ['第二题。'])
 })
 
+test('wrong-question guidance uses the caller wait profile through the Gateway adapter', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const encoder = new TextEncoder()
+  let sawProfile = false
+  const adapter = new HttpChatCompletionAdapter({
+    baseUrl: 'https://gateway.example.com',
+    accessSecret: 'gateway-access-secret',
+    timeoutMs: 45_000,
+  }, async (_url, options) => {
+    sawProfile = new Headers(options?.headers).get('X-AI-Stream-Timing') === 'wrong-question-guidance'
+    assert.equal(options?.timeout, 90_000)
+    assert.equal(JSON.parse(String(options?.body)).streamTiming, undefined)
+    return new Response(new ReadableStream<Uint8Array>({
+      start(controller) {
+        setTimeout(() => {
+          controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"继续解题"}}]}\n\ndata: [DONE]\n\n'))
+          controller.close()
+        }, 20_000)
+      },
+    }), { status: 200, headers: { 'content-type': 'text/event-stream' } })
+  })
+
+  const pending = (async () => {
+    const chunks: string[] = []
+    for await (const event of adapter.stream({ ...request, streamTiming: 'wrong-question-guidance' })) chunks.push(event.content)
+    return chunks
+  })()
+  await new Promise<void>(resolve => setImmediate(resolve))
+  t.mock.timers.tick(20_000)
+  assert.deepEqual(await pending, ['继续解题'])
+  assert.equal(sawProfile, true)
+})
+
 test('HTTP Chat Adapter rejects heartbeat-only Gateway streams before the tutor appears to answer', async () => {
   const encoder = new TextEncoder()
   const adapter = new HttpChatCompletionAdapter({
