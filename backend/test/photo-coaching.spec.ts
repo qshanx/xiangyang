@@ -540,6 +540,31 @@ test('拍题学习地图按学生身份读取原题图并传给视觉识别', as
   assert.equal((await f.common.coaching(8, target)).learningMap?.content, '依据原图讲解。')
 })
 
+test('只给错题本目标的学习地图和追问延长网关等待，拍题会话沿用原预算', async () => {
+  const targets: CoachTarget[] = [{ kind: 'photo-session', id: 'session-1' }, { kind: 'wrong-question', id: 7 }]
+  for (const target of targets) {
+    const { store } = fixture(target, true)
+    const requests: Array<{ official: boolean; timing: unknown }> = []
+    const model = { modelCode: 'synthetic', provider: 'deepseek' }
+    const ai: any = Object.create(StudentWrongQuestionAiAnalysisService.prototype)
+    Object.assign(ai, {
+      prisma: { $executeRaw: async () => 1 }, logger: { log() {} },
+      uploadedCoachModels: async () => [model], uploadedCoachVisionModels: async () => [model], assertPhotoStudyOfficialDestination() {},
+      async *streamLearningMapContent(_model: unknown, _messages: unknown, _maxTokens: number, _signal: unknown, official: boolean, timing: unknown) {
+        requests.push({ official, timing })
+        yield '已知长为8厘米，宽为5厘米，所以周长是26厘米。'
+      },
+    })
+    const common = new QuestionCoachingService(store, ai)
+    for await (const event of common.prepareLearningMapStream(8, target)) void event
+    const state = await common.coaching(8, target)
+    await common.learningAction(8, target, { action: 'chat', message: '为什么是26厘米？', version: state.version, requestId: 'timing-guide-001' },
+      { signal: new AbortController().signal, onDelta() {} })
+    const timing = target.kind === 'wrong-question' ? 'wrong-question-guidance' : undefined
+    assert.deepEqual(requests, [{ official: true, timing }, { official: true, timing }], target.kind)
+  }
+})
+
 test('每条拍题教学模型入口拒绝非官方地址；教练网关不改变已核验拍题快照', async () => {
   process.env.ENCRYPTION_KEY ||= 'photo-coaching-test-key-32-characters'
   const destination = 'https://api.deepseek.com/v1/chat/completions'
@@ -656,6 +681,17 @@ const liveRadicalConditionOptions = [
   { label: 'D', content: '既不充分也不必要' },
 ]
 
+const liveSetCardinalityStem = String.raw`已知集合 $A=\{1,a,a^2\}$，$B=\{1,2a-1,a+1\}$，且 $A=B$。若 $a$ 的所有可能取值组成集合 $S$，则 $S$ 中元素的个数为（　　）`
+const liveSetCardinalityOptions = [
+  { label: 'A', content: '$0$' }, { label: 'B', content: '$1$' },
+  { label: 'C', content: '$2$' }, { label: 'D', content: '$3$' },
+]
+const liveRotationStem = String.raw`在平面直角坐标系中，点 $P(2,-1)$，点 $M(1,3)$。将点 $P$ 绕点 $M$ 逆时针旋转 $90^\circ$ 得到点 $P'$，则点 $P'$ 的坐标是（　　）`
+const liveRotationOptions = [
+  { label: 'A', content: '$(4,1)$' }, { label: 'B', content: '$(5,4)$' },
+  { label: 'C', content: '$(-3,2)$' }, { label: 'D', content: '$(3,-2)$' },
+]
+
 for (const scenario of [
   { name: '1227-radical-domain-first-answer', type: 'fill_blank', stem: liveRadicalDomainStem,
     key: '错误草稿', submitted: '[0,1)', verified: ['[0,1)'], verdict: 'correct', feedback: '独立判分回包字段不合法。',
@@ -707,6 +743,25 @@ for (const scenario of [
   { name: '1227-condition-comma-between-propositions', type: 'single_choice', stem: liveConditionStem.replace('；', '，').replace('-2ax+2>0', '-2ax+1>0'),
     options: [{ label: 'A', content: '充分不必要' }, { label: 'B', content: '必要不充分' }, liveConditionOptions[2], liveConditionOptions[3]],
     key: 'A', submitted: 'B', verified: ['A'], verdict: 'incorrect', feedback: '本次选项不正确，选 A。', solvedLocally: true, feedbackPattern: /1-a.*必要不充分条件/ },
+  { name: '1326-set-cardinality-correct-first-answer', type: 'single_choice', stem: liveSetCardinalityStem, options: liveSetCardinalityOptions,
+    key: 'B', submitted: 'A', verified: ['B'], verdict: 'incorrect', feedback: '选项不正确。',
+    modelExplanation: '只有 a=1 可能，但代回两集合并不相等，所以无解，应选 A。',
+    solvedLocally: true, desktopPhotoSolve: true, feedbackPattern: /无解.*0/ },
+  { name: '1326-set-cardinality-compares-choice-content', type: 'single_choice',
+    stem: liveSetCardinalityStem.replace('2a-1', '2a-2').replace('a+1', 'a+2'),
+    options: [liveSetCardinalityOptions[1], liveSetCardinalityOptions[0]].map((option, index) => ({ ...option, label: ['A', 'B'][index] })),
+    key: 'B', submitted: 'A', verified: ['B'], verdict: 'incorrect', feedback: '判分依据错误。',
+    solvedLocally: true, desktopPhotoSolve: true, feedbackPattern: /满足条件的值为 2.*有 1 个元素/ },
+  { name: '1326-coordinate-rotation-correct-first-answer', type: 'single_choice', stem: liveRotationStem, options: liveRotationOptions,
+    key: 'C', submitted: 'B', verified: ['C'], verdict: 'incorrect', feedback: '选项不正确。',
+    modelExplanation: '逆时针转得 $(4,1)$，加回中心得到 $(5,4)$，所以选 B。',
+    solvedLocally: true, desktopPhotoSolve: true, feedbackPattern: /\(1,-4\).*\(4,1\).*\(5,4\)/ },
+  { name: '1326-clockwise-rotation-preserves-incorrect-verdict', type: 'single_choice', stem: liveRotationStem.replace('逆时针', '顺时针'),
+    options: liveRotationOptions,
+    key: 'B', submitted: 'B', verified: ['B'], verdict: 'correct', feedback: '选对了。', expected: 'incorrect',
+    solvedLocally: true, desktopPhotoSolve: true, feedbackPattern: /\(1,-4\).*\(-4,-1\).*\(-3,2\)/ },
+  { name: '1326-other-rotation-falls-back-to-independent-review', type: 'single_choice', stem: liveRotationStem.replace('90', '45'),
+    options: liveRotationOptions, key: 'A', submitted: 'C', verified: ['C'], verdict: 'correct', feedback: '沿用独立核对。', desktopPhotoSolve: true },
   { name: 'judgment-synonym', type: 'true_false', stem: '判断：2+2=4。', options: [{ label: '正确', content: '正确' }, { label: '错误', content: '错误' }], key: '正确', submitted: '正确', verified: ['对'], verdict: 'correct', feedback: '等式成立。' },
   { name: 'fraction-grouping', type: 'fill_blank', stem: '用分式写出 $9/4$，可保留幂。', key: '9/4', submitted: '$3/2^{2}$', verified: ['$\\frac{3}{2}^{2}$'], verdict: 'incorrect', feedback: '分母平方后是 4，提交的值是 3/4。', expected: 'incorrect' },
   { name: '1233-live-interval', type: 'fill_blank', stem: liveIntervalStem, key: '错误草稿', submitted: '[1,+∞)', verified: ['∅'], verdict: 'incorrect', feedback: liveIntervalMistake, solvedLocally: true },
