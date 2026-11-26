@@ -1,7 +1,8 @@
 import { solvePhotoPracticeSet } from './photo-study/photo-practice-set'
 import { solvePhotoPracticeInterval } from './photo-study/photo-practice-interval'
 import { solveMobilePhotoPracticeCondition, solvePhotoPracticeCondition } from './photo-study/photo-practice-condition'
-import { photoTimingMilestone } from './photo-study/photo-timing'
+import { photoTimingMilestone, photoTimingTraceId } from './photo-study/photo-timing'
+import { latencyTrace } from './wrong-question-latency'
 import { TEACHING_PRESENTATION_RULES } from '../rag/teaching-presentation.prompt'
 import { CoachAgentRunner, type CoachAgentRun } from '../learning-core/coach-agent/coach-agent-runner'
 import { COACH_UI_TOOL } from '../learning-core/coach-agent/coach-agent-tools'
@@ -12,7 +13,7 @@ import { LEARNING_MAP_STEPS_PROMPT, readLearningMapSteps } from './wrong-questio
 import { AI_COACH_FEEDBACK_VERIFICATION_PROMPT, AI_COACH_INTERACTIVE_QUESTION_PROMPT } from '../rag/ai-learning-coach.prompt'
 import { DIALOGUE_PRACTICE_PROMPT, WRONG_QUESTION_ANSWER_VERIFICATION_RULES, dialogueProgress, isRepeatedDialogueQuestion, validateDialogueTurn, type DialoguePractice, type DialogueTurn } from './wrong-question-dialogue-practice'
 import { readCoachCard, validateCoachAnswer, type CoachTask } from './wrong-question-card-protocol'
-import { callIdentity, recordAiCall, measureAiCall } from '../ai-models/ai-call-metrics'
+import { callIdentity, recordAiCall, measureAiCall, type CallIdentity, type CallObservation } from '../ai-models/ai-call-metrics'
 import { Inject, Injectable, Logger, NotFoundException, Optional, ConflictException } from '@nestjs/common'
 import { randomUUID } from 'node:crypto'
 import { PrismaClient, type Prisma } from '@prisma/client'
@@ -50,6 +51,7 @@ import {
 } from '../learning-core/ports/chat-completion.port'
 
 type Fetcher = (url: string, options?: ProxyFetchOptions) => Promise<Response>
+type PhotoPageObservation = { deadlineAt: number; requestId: string }
 
 const STUDENT_WRONG_QUESTION_ANALYSIS_FETCHER = Symbol('STUDENT_WRONG_QUESTION_ANALYSIS_FETCHER')
 const UPLOADED_COACH_RECOGNITION_MAX_TOKENS = 4096
@@ -1561,13 +1563,13 @@ export class StudentWrongQuestionAiAnalysisService {
   }
 
   /** The selected official model and its independently verified photo proof stay bound for the whole run. */
-  async preparePhotoPageAgent(signal?: AbortSignal) {
+  async preparePhotoPageAgent(signal?: AbortSignal, pageObservation?: PhotoPageObservation) {
     signal?.throwIfAborted()
     const model = await this.photoStudyRecognitionModel()
     if (!model) throw new WrongQuestionAnalysisUnavailableError('未配置可用的拍题模型，请人工框选或联系管理员。')
     this.assertPhotoStudyOfficialDestination(model)
-    const port = new PhotoOfficialChatCompletionPort(model, this.adapterRegistry, this.photoAgentFetcher, photoTimingMilestone)
-    const { modelAlias, routeRevision } = port.route
+    const officialPort = new PhotoOfficialChatCompletionPort(model, this.adapterRegistry, this.photoAgentFetcher, photoTimingMilestone)
+    const { modelAlias, routeRevision } = officialPort.route
     const capability = readVerifiedPhotoAgentCapability(model, modelAlias, routeRevision)
     if (!capability) throw new WrongQuestionAnalysisUnavailableError('拍题模型的图像与工具能力尚未验证，请管理员在模型管理中验证“拍题官方通道”；可继续人工框选。')
     const binding = structuredClone({ version: 1, modelId: model.id as number, capability })
@@ -1585,7 +1587,44 @@ export class StudentWrongQuestionAiAnalysisService {
       if (!proof || !isDeepStrictEqual(proof, binding.capability)) throw new WrongQuestionAnalysisUnavailableError('拍题模型配置或能力已改变，请重新识别或人工框选。')
     }
     if (signal) await assertActive(signal)
+    const port = pageObservation
+      ? this.observePhotoPagePort(officialPort, callIdentity('photo_page_agent', model), pageObservation)
+      : officialPort
     return { port, modelAlias, routeRevision, actualModel: capability.actualModel, binding, assertActive }
+  }
+
+  private observePhotoPagePort(port: ChatCompletionPort, identity: CallIdentity, observation: PhotoPageObservation): ChatCompletionPort {
+    const prisma = this.prisma
+    const traceId = photoTimingTraceId() ?? (latencyTrace(observation.requestId) ? observation.requestId : undefined)
+    return {
+      complete: request => port.complete(request),
+      async *stream(request) {
+        const started = performance.now()
+        let outcome: CallObservation['outcome'] = 'failed'
+        let firstContentMs: number | null = null
+        let receivedToolArguments = false
+        let abortedAt: number | undefined
+        const markAbort = () => { abortedAt = Date.now() }
+        if (request.signal?.aborted) markAbort()
+        else request.signal?.addEventListener('abort', markAbort, { once: true })
+        try {
+          for await (const event of port.stream(request)) {
+            if (event.content.trim() && firstContentMs === null) firstContentMs = Math.round(performance.now() - started)
+            receivedToolArguments ||= Boolean(event.toolCallDeltas?.some(delta => delta.function?.arguments))
+            yield event
+          }
+          if (firstContentMs !== null || receivedToolArguments) outcome = 'success'
+        } finally {
+          request.signal?.removeEventListener('abort', markAbort)
+          if (abortedAt !== undefined) outcome = abortedAt < observation.deadlineAt ? 'cancelled' : 'failed'
+          void recordAiCall(prisma, {
+            ...identity, streaming: true, outcome,
+            elapsedMs: Math.round(performance.now() - started), firstContentMs,
+            ...(traceId ? { details: { traceId } } : {}),
+          })
+        }
+      },
+    }
   }
 
   private async uploadedCoachRecognitionModel(officialOnly = false): Promise<any | null> {
