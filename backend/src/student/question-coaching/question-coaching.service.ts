@@ -123,7 +123,7 @@ export class QuestionCoachingService {
     if (answerPreview) yield { type: 'answer_preview', content: answerPreview }
     const reference = this.learningReference(row)
     const sourceImage = row.photoStudyOrigin && row.hasSourceImage ? await this.store.readSourceImage(userId, id, 'coaching-model') : undefined
-    for await (const event of this.coach.learningMapStream(reference, row.photoStudyOrigin || row.target.kind === 'photo-session', signal, observation?.context, sourceImage)) {
+    for await (const event of this.coach.learningMapStream(reference, row.photoStudyOrigin || row.target.kind === 'photo-session', signal, observation?.context, sourceImage, row.target.kind)) {
       signal?.throwIfAborted()
       if (event.type === 'first_content') {
         observation?.mark('modelFirstContentMs')
@@ -282,7 +282,8 @@ export class QuestionCoachingService {
       const discussionMessages: CoachingModelMessage[] = [{ role: 'user', content: JSON.stringify({ learnerGrade: row.user?.studentProfile?.grade?.name || null, viewingStage: state.viewPhase || state.phase }) }, ...modelMessages]
       if (stream) {
         stream.observation?.mark('contextReadyMs')
-        for await (const chunk of this.coach.discussLearningStream({ mode: state.viewPhase || next, messages: discussionMessages, observation: stream.observation?.context }, stream.signal, row.photoStudyOrigin || row.target.kind === 'photo-session')) {
+        for await (const chunk of this.coach.discussLearningStream({ mode: state.viewPhase || next, messages: discussionMessages,
+          observation: stream.observation?.context, targetKind: row.target.kind }, stream.signal, row.photoStudyOrigin || row.target.kind === 'photo-session')) {
           stream.signal.throwIfAborted()
           stream.observation?.mark('firstDeltaMs')
           reply += chunk

@@ -1,6 +1,6 @@
 import { createWrongQuestionStream } from './wrong-question-stream'
 import { photoTraceHeaders, recordPhotoStreamTiming, recordPhotoServerTiming, observePhotoResource } from './photo-study-timing'
-import { unwrapPhotoResponse, type BatchView } from './photo-study'
+import { PHOTO_TRANSCRIPTION_TIMEOUT, unwrapPhotoResponse, type BatchView } from './photo-study'
 
 // A/B switch for the local benchmark candidate, independent of diagnostics.
 export const photoStreamPreviewEnabled = () => { try { return ['1', 'combined'].includes(sessionStorage.getItem('xy-photo-stream-preview') || '') } catch { return false } }
@@ -19,7 +19,7 @@ export function createPhotoTranscriptionStream() {
         const headers = new Headers(init?.headers), command = JSON.parse(init!.body as string)
         for (const [name, value] of Object.entries(photoTraceHeaders(command.traceId))) headers.set(name, value)
         return fetch(input, { ...init, headers })
-      }, metric => recordPhotoStreamTiming(metric, incremental))
+      }, metric => recordPhotoStreamTiming(metric, incremental), undefined, PHOTO_TRANSCRIPTION_TIMEOUT)
       active = stream
       const started = performance.now()
       try {

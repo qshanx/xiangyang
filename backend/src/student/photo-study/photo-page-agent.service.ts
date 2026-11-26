@@ -144,7 +144,9 @@ export class PhotoPageAgentService {
         claimed = true
         photoTimingMilestone('run_claimed_at')
         const [prepared, image] = await Promise.all([
-          timePhotoPhase('model_prepare', () => this.ai.preparePhotoPageAgent(abort.signal)),
+          timePhotoPhase('model_prepare', () => this.ai.preparePhotoPageAgent(abort.signal, {
+            deadlineAt: Date.parse(state.deadlineAt), requestId: command.requestId,
+          })),
           timePhotoPhase('model_image', () => selected ? cropRegions([{ pageId, rect: selected }], [{ id: pageId, width: initial.width, height: initial.height, data: Buffer.from(initial.data) }]) : preparePhotoModelImage({ mimeType: initial.mimeType, data: Buffer.from(initial.data) }, abort.signal)),
         ])
         const locationAbort = new AbortController()
