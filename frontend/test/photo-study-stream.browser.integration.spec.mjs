@@ -6,33 +6,70 @@ import { resolve } from 'node:path'
 const base = process.env.TEST_BASE_URL, chrome = process.env.CHROME_EXECUTABLE_PATH
 const scenarios = ['1', 'combined'].flatMap(mode => [1024, 1440].flatMap(width => ['done', 'disconnect', 'identity'].map(outcome => ({ mode, width, outcome }))))
 scenarios.push({ mode: 'combined', width: 1440, outcome: 'wide_formula' }, { mode: 'combined', width: 1440, outcome: 'partial_overlay' }, { mode: 'combined', width: 1440, outcome: 'preclaim_disconnect_stop' }, { mode: 'combined', width: 1440, outcome: 'preclaim' }, { mode: 'combined', width: 1440, outcome: 'preclaim_ready_race' }, { mode: 'combined', width: 1440, outcome: 'preclaim_cancel' }, { mode: 'combined', width: 1440, outcome: 'preclaim_disconnect_stop' }, { mode: 'combined', width: 1440, outcome: 'conflict' }, { mode: 'combined', width: 1440, outcome: 'overlay' }, { mode: 'combined', width: 1440, outcome: 'sameframe' }, { mode: 'combined', width: 1440, outcome: 'multicard' }, { mode: 'combined', width: 1440, outcome: 'long' }, { mode: 'combined', width: 1440, outcome: 'running_replay' }, { mode: 'combined', width: 1440, outcome: 'running_replay_takeover' }, { mode: 'combined', width: 1440, outcome: 'running_replay_missing' }, { mode: 'combined', width: 1440, outcome: 'running_replay_removed' }, { mode: 'combined', width: 1440, outcome: 'stop_during_disconnect' }, { mode: 'off', width: 1440, outcome: 'legacy_resume' }, { mode: 'off', width: 1440, outcome: 'legacy_resume_busy' }, { mode: 'combined', width: 1440, outcome: 'combined_resume' }, { mode: 'combined', width: 1440, outcome: 'combined_resume_retry' }, { mode: 'combined', width: 1440, outcome: 'combined_resume_drop' }, { mode: 'off', width: 1440, outcome: 'legacy_stop_hung' }, { mode: 'off', width: 1440, outcome: 'legacy_resume_busy_stop' }, { mode: 'off', width: 1440, outcome: 'legacy_resume_busy_stop_fail' }, { mode: 'combined', width: 1440, outcome: 'combined_resume_lost_upload' }, { mode: 'combined', width: 1440, outcome: 'stop_ready_race' }, { mode: 'combined', width: 1440, outcome: 'running_replay_stop' })
+
+scenarios.push({ mode: 'off', width: 1440, outcome: 'deadline_sse' }, { mode: 'off', width: 1440, outcome: 'deadline_json' })
+const deadlineScale = 25
 for (const { mode, width, outcome } of scenarios) test(`photo stream previews remain provisional and owned: ${mode} ${width}px ${outcome}`, { skip: !base || !chrome, timeout: 30000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const image = await readFile(new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url))
   const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
   const page = await browser.newPage(), errors = [], writes = []
+  const deadlineProbe = outcome.startsWith('deadline_'), deadlineSse = outcome === 'deadline_sse'
+  const holdDeadlineRead = outcome === 'deadline_json'
+  let heldDeadlineRead
   let receiptStatus = null, holdStopRead = false, heldStopRead, heldJson, heldAcquisition, lateResult, jsonCalls = 0, uploadCalls = 0, batchReads = 0
   const uploadRequestIds = []
   page.setDefaultTimeout(8000); await page.setViewport({ width, height: 900, hasTouch: width < 769 })
-  const batch = { id: 'd5286f7b-caa1-4b9e-9f50-550ceec3a113', revision: 1, contractVersion: 2, mode: 'collect', collectionStyle: 'batch', acquisitionStatus: 'collecting', status: 'draft', pages: [{ id: 'd5286f7b-caa1-4b9e-9f50-550ceec3a114', order: 0, width: 1024, height: 1536 }], candidates: [] }
+  const batch = { id: 'd5286f7b-caa1-4b9e-9f50-550ceec3a113', revision: 1, contractVersion: deadlineSse ? 3 : 2, mode: 'collect', collectionStyle: 'batch', acquisitionStatus: 'collecting', status: 'draft', pages: [{ id: 'd5286f7b-caa1-4b9e-9f50-550ceec3a114', order: 0, width: 1024, height: 1536 }], candidates: [] }
   if (outcome === 'stop_ready_race') batch.pages.push({ id: 'd5286f7b-caa1-4b9e-9f50-550ceec3a115', order: 1, width: 1024, height: 1536 })
   page.on('pageerror', error => errors.push(error.message))
-  await page.evaluateOnNewDocument(mode => {
+  if (deadlineProbe) page.on('dialog', dialog => { void dialog.accept() })
+  await page.evaluateOnNewDocument((mode, deadlineProbe, deadlineSse, deadlineScale) => {
     localStorage.setItem('xy-token', `test.${btoa(JSON.stringify({ sub: 101, activeRole: 'student' }))}.signature`)
     localStorage.setItem('xy-role', 'student'); sessionStorage.setItem('xy-photo-stream-preview', mode); sessionStorage.setItem('xy-photo-timing', '1')
+    if (deadlineProbe) {
+      const timer = window.setTimeout.bind(window)
+      const deadline = window.__photoDeadline = { waits: [], started: null, ended: null, endKind: null }
+      window.setTimeout = (callback, duration, ...args) => {
+        if (duration >= 45_000 && duration <= 120_000) { deadline.waits.push(duration); duration /= deadlineScale }
+        return timer(callback, duration, ...args)
+      }
+      const timeout = Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype, 'timeout')
+      const open = XMLHttpRequest.prototype.open
+      XMLHttpRequest.prototype.open = function (method, url, ...args) {
+        this.__photoDeadlineRequest = String(url).endsWith('/transcribe')
+        return open.call(this, method, url, ...args)
+      }
+      Object.defineProperty(XMLHttpRequest.prototype, 'timeout', { ...timeout, set(value) {
+        if (this.__photoDeadlineRequest && value >= 45_000 && value <= 120_000) {
+          deadline.waits.push(value); value /= deadlineScale; deadline.started = performance.now()
+          for (const event of ['timeout', 'abort']) this.addEventListener(event, () => {
+            deadline.ended = performance.now(); deadline.endKind = event
+          }, { once: true })
+        }
+        timeout.set.call(this, value)
+      } })
+    }
     const native = window.fetch
     window.fetch = (input, init) => {
-      if (!String(input).endsWith('/transcribe/stream')) return native(input, init)
+      if (!String(input).endsWith(deadlineSse ? '/transcribe/incremental-stream' : '/transcribe/stream')) return native(input, init)
+      if (deadlineProbe) {
+        window.__photoDeadline.started = performance.now()
+        init.signal.addEventListener('abort', () => {
+          window.__photoDeadline.ended = performance.now(); window.__photoDeadline.endKind = init.signal.reason?.kind || 'abort'
+        }, { once: true })
+      }
       window.__photoStreamRuns = (window.__photoStreamRuns || 0) + 1
       window.__photoStreamCommand = JSON.parse(init.body)
       const body = new ReadableStream({ start(controller) {
         window.__emitPhotoStream = (event, value) => controller.enqueue(new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(value)}\n\n`))
         window.__endPhotoStream = () => controller.close()
+        window.__photoHeartbeat = () => controller.enqueue(new TextEncoder().encode(': heartbeat\n\n'))
         window.__emitPhotoPair = (first, final) => controller.enqueue(new TextEncoder().encode(`event: delta\ndata: ${JSON.stringify(first)}\n\nevent: done\ndata: ${JSON.stringify(final)}\n\n`))
       } })
       return Promise.resolve(new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } }))
     }
-  }, mode)
+  }, mode, deadlineProbe, deadlineSse, deadlineScale)
   await page.setRequestInterception(true)
   page.on('request', async request => {
     const path = new URL(request.url()).pathname
@@ -53,6 +90,11 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
       if (outcome === 'combined_resume_lost_upload' && uploadCalls === 1) return void request.abort('failed')
       return void reply({ ...batch, uploadedPageId: batch.pages.at(-1).id })
     }
+    if (path.endsWith('/transcribe') && request.method() === 'POST' && deadlineProbe) {
+      jsonCalls++
+      heldJson = { command: JSON.parse(request.postData()), reply }
+      return
+    }
     if (path.endsWith('/transcribe') && request.method() === 'POST' && (outcome.startsWith('legacy_resume') || outcome === 'legacy_stop_hung')) {
       jsonCalls++
       if (outcome === 'legacy_stop_hung' && jsonCalls === 1) { const command = JSON.parse(request.postData()); batch.pages[0].agent = { status: 'running', requestId: command.requestId, deadlineAt: new Date(Date.now() + 45000).toISOString(), message: null }; batch.revision++; heldJson = () => reply(batch); return }
@@ -68,14 +110,72 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
     if (path.endsWith('/outcome')) { if (outcome === 'preclaim_ready_race' && lateResult) { Object.assign(batch, lateResult); return void reply({ status: 'ready' }) }; return void reply({ status: receiptStatus }) }
     if (path.endsWith('/transcribe/cancel')) { if (!batch.pages[0].agent) return void reply({ ...batch, transcribeCancelled: true }); batch.pages[0].agent.status = 'cancelled'; batch.revision++; return void reply(batch) }
     if (path.endsWith('/acquisition')) { batch.acquisitionStatus = JSON.parse(request.postData()).action === 'resume' ? 'collecting' : 'ended'; batch.revision++; if (outcome === 'overlay') { heldAcquisition = () => reply(batch); return }; return void reply(batch) }
-    if (request.method() === 'GET' && path.endsWith(batch.id)) batchReads++
+    if (request.method() === 'GET' && path.endsWith(batch.id)) {
+      batchReads++
+      if (holdDeadlineRead && jsonCalls === 1 && !heldDeadlineRead) { heldDeadlineRead = () => reply(batch); return }
+    }
     if (holdStopRead && request.method() === 'GET' && path.endsWith(batch.id)) { holdStopRead = false; heldStopRead = () => outcome === 'legacy_resume_busy_stop_fail' ? request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '停止读取失败' }) }) : reply(batch); return }
     if (path.endsWith('/presentation') || path.endsWith(batch.id)) return void reply(batch)
     return void reply([])
   })
   try {
-    await page.goto(`${base}/student/photo-study?mode=collect&batch=${batch.id}`, { waitUntil: 'domcontentloaded' })
+    await page.goto(`${base}/student/photo-study?mode=collect&batch=${batch.id}${deadlineSse ? '&flow=incremental' : ''}${deadlineProbe ? '&returnTo=/student/wrong-book' : ''}`, { waitUntil: 'domcontentloaded' })
     await page.waitForSelector('.capture-recognize:not(:disabled)'); await page.click('.capture-recognize')
+    if (deadlineProbe) {
+      await page.waitForFunction(() => window.__photoDeadline.started !== null)
+      if (deadlineSse) await page.waitForFunction(() => !!window.__photoStreamCommand)
+      else {
+        const until = Date.now() + 3000
+        while (!heldJson && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 10))
+        assert.ok(heldJson, 'the page should send the JSON recognition command')
+      }
+      const command = deadlineSse ? await page.evaluate(() => window.__photoStreamCommand) : heldJson.command
+      const pageId = batch.pages[0].id
+      batch.pages[0].agent = { status: 'running', requestId: command.requestId, deadlineAt: new Date(Date.now() + 45000).toISOString(), message: null, visibleCandidateIds: [] }
+      batch.revision++
+      const advance = ms => page.waitForFunction(wait => performance.now() - window.__photoDeadline.started >= wait, { timeout: ms / deadlineScale + 5000 }, ms / deadlineScale)
+      if (deadlineSse) {
+        await advance(22_500)
+        await page.evaluate(() => window.__photoHeartbeat())
+      }
+      await advance(45_000)
+      assert.equal(await page.evaluate(() => window.__photoDeadline.endKind), null, 'a result arriving within the service budget can still be read')
+      await advance(52_500)
+      const observed = await page.evaluate(() => ({ ...window.__photoDeadline, runs: window.__photoStreamRuns || 0 }))
+      assert.deepEqual(observed.waits, [50_000])
+      assert.equal(observed.endKind, 'timeout')
+      assert.ok((observed.ended - observed.started) * deadlineScale <= 52_500)
+      assert.equal(deadlineSse ? observed.runs : jsonCalls, 1)
+      await page.waitForFunction(() => document.body.innerText.includes('整页识别等待超时，原图已保留。'))
+      assert.equal(writes.filter(path => path.endsWith('/transcribe/cancel')).length, 0)
+      const until = Date.now() + 2500
+      while (batchReads < 2 && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 10))
+      assert.ok(batchReads >= 2, 'the same batch is read after the browser wait expires')
+      if (holdDeadlineRead) {
+        assert.ok(heldDeadlineRead, 'the batch response is still held')
+        const pending = await page.$eval('.photo-study', node => node.innerText)
+        assert.match(pending, /正在核对本次识别结果/)
+        assert.doesNotMatch(pending, /正在识别第 1 页全部题目|整页识别未完成|重试整页识别/)
+        await page.waitForSelector('.photo-agent-action:not(:disabled)')
+        const candidateId = 'd5286f7b-caa1-4b9e-9f50-550ceec3a116'
+        batch.pages[0].agent = { ...batch.pages[0].agent, status: 'ready', visibleCandidateIds: [candidateId] }
+        batch.candidates = [{ id: candidateId, revision: 1, selected: true, status: 'ready', regions: [], wrongQuestionId: null, source: { kind: 'whole_page', pageId, questionKey: 'q1', questionNo: '1' }, card: { title: '分解因式：$x^2-6x+9=(\\phantom{x})$', type: 'single_choice', subject: '数学', userAnswer: 'B', options: [{ label: 'A', content: '$(x-3)^2$' }, { label: 'B', content: '$(x+3)^2$' }] }, review: { model: { verdict: 'wrong', correctAnswer: 'A', analysis: '$(x-3)^2=x^2-6x+9$。' }, current: { verdict: 'wrong', correctAnswer: 'A', analysis: '$(x-3)^2=x^2-6x+9$。' }, decision: 'pending' } }]
+        batch.revision++
+        await heldDeadlineRead()
+        await page.waitForFunction(() => /原作答：\s*B/.test(document.body.innerText) && /参考答案：\s*A/.test(document.body.innerText) && !document.body.innerText.includes('整页识别等待超时'))
+        assert.equal(jsonCalls, 1)
+      } else {
+        await page.waitForSelector('.photo-agent-action:not(:disabled)')
+        await page.click('.photo-agent-action')
+        await page.waitForFunction(() => document.body.innerText.includes('整页识别未完成'))
+        assert.equal(writes.filter(path => path.endsWith('/transcribe/cancel')).length, 1)
+      }
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await page.waitForFunction(() => [...document.images].some(image => image.complete && image.naturalWidth > 0 && image.src.startsWith('blob:')))
+      assert.equal(new URL(page.url()).searchParams.get('batch'), batch.id)
+      assert.equal(uploadCalls, 0)
+      return
+    }
     if (outcome === 'overlay') {
       // Open the image while acquisition is in flight. After its response the
       // page enters review, where this capture-only control is no longer mounted.
