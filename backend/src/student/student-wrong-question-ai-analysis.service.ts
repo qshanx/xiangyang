@@ -1,4 +1,5 @@
-import { solvePhotoPracticeSet } from './photo-study/photo-practice-set'
+import { solvePhotoPracticeSet, solvePhotoPracticeSetCardinality } from './photo-study/photo-practice-set'
+import { solvePhotoPracticeRotation } from './photo-study/photo-practice-rotation'
 import { solvePhotoPracticeInterval } from './photo-study/photo-practice-interval'
 import { solveMobilePhotoPracticeCondition, solvePhotoPracticeCondition } from './photo-study/photo-practice-condition'
 import { photoTimingMilestone, photoTimingTraceId } from './photo-study/photo-timing'
@@ -893,8 +894,9 @@ export class StudentWrongQuestionAiAnalysisService {
       }, undefined, photoStudyOfficialOnly)
   }
 
-  private async assessPhotoPracticeCard(current: DialoguePractice['rounds'][number], message: string, observation?: Record<string, unknown>, desktopFillIn = false, mobilePhotoSolve = false): Promise<DialogueTurn> {
+  private async assessPhotoPracticeCard(current: DialoguePractice['rounds'][number], message: string, observation?: Record<string, unknown>, desktopPhotoSolve = false, mobilePhotoSolve = false): Promise<DialogueTurn> {
     const { prompt, questionType: type, options, blanks, requireReason, diagram } = current.question
+    const desktopFillIn = desktopPhotoSolve && type === 'fill_blank'
     const card = { type: type!, options: options?.map(({ label, content }) => ({ label, text: content })), blanks, requireReason }
     const selected = validateCoachAnswer(card, message)
     const ids = blanks?.map(blank => blank.id) || ['answer']
@@ -928,13 +930,15 @@ export class StudentWrongQuestionAiAnalysisService {
         }
       }
     }
-    const condition = type === 'single_choice' && !requireReason && !diagram
-      ? solvePhotoPracticeCondition(prompt, options) : undefined
-    if (condition) {
-      const verdict = selected.trim() === condition.label ? 'correct' : 'incorrect'
-      const feedback = (verdict === 'correct' ? '选对了。' : '本次选项不正确。') + condition.explanation
-      return { independentlyAssessed: true, hintProvided: false, target: '必要与充分条件', reply: feedback,
-        decision: 'explain', reason: condition.explanation, question: null, assessment: { verdict, quote: message, feedback } }
+    const canSolveChoice = type === 'single_choice' && !requireReason && !diagram
+    const condition = canSolveChoice ? solvePhotoPracticeCondition(prompt, options) : undefined
+    const solvedChoice = condition ? { ...condition, target: '必要与充分条件' }
+      : canSolveChoice && desktopPhotoSolve ? solvePhotoPracticeSetCardinality(prompt, options) ?? solvePhotoPracticeRotation(prompt, options) : undefined
+    if (solvedChoice) {
+      const verdict = selected.trim() === solvedChoice.label ? 'correct' : 'incorrect'
+      const feedback = (verdict === 'correct' ? '选对了。' : '本次选项不正确。') + solvedChoice.explanation
+      return { independentlyAssessed: true, hintProvided: false, target: solvedChoice.target, reply: feedback,
+        decision: 'explain', reason: solvedChoice.explanation, question: null, assessment: { verdict, quote: message, feedback } }
     }
     const interval = type === 'fill_blank' && answers.length === 1 && !requireReason && !diagram
       ? solvePhotoPracticeInterval(prompt, desktopFillIn || mobilePhotoSolve) : undefined
@@ -1002,7 +1006,7 @@ export class StudentWrongQuestionAiAnalysisService {
     const current = context.practice.rounds.at(-1)
     const { messages, message, observation, desktopPhotoSolve, mobilePhotoSolve, ...reference } = context
     if (photoStudyOfficialOnly && context.intent === 'submit_answer' && current?.question.questionType) {
-      return this.assessPhotoPracticeCard(current, message, observation, desktopPhotoSolve === true && current.question.questionType === 'fill_blank', mobilePhotoSolve === true)
+      return this.assessPhotoPracticeCard(current, message, observation, desktopPhotoSolve === true, mobilePhotoSolve === true)
     }
     const desktopSingleChoiceRule = photoStudyOfficialOnly && desktopPhotoSolve === true
       ? '\n电脑版单选变式：先独立求解，再逐项代回或比较。必须恰有一个正确选项；选项内容不能重复或数学等价，其他选项必须确实不成立。answer 只填唯一正确选项的标签。'
