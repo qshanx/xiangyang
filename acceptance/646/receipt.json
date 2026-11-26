@@ -1,0 +1,218 @@
+{
+  "source": "9897043c68b6cb4ee043cfdc86987d46cae06245",
+  "evidenceKind": "desktop Chromium + actual Nest vocabulary HTTP + disposable PostgreSQL",
+  "fixture": "synthetic login, vocabulary and semantic judgment; all requests restricted to loopback",
+  "entry": "/student/ai-teacher -> 词汇学习 -> 学习本单元",
+  "rows": [
+    {
+      "word": "harvest",
+      "answer": "太阳",
+      "verdict": "incorrect",
+      "feedback": "先记一记",
+      "next": "parcel",
+      "screenshot": "02-incorrect-before-next.png",
+      "review": {
+        "word": "harvest",
+        "dueAt": "2026-11-27T02:52:59.380Z",
+        "lastOutcome": "explained",
+        "direction": "english_to_chinese"
+      }
+    },
+    {
+      "word": "parcel",
+      "answer": "包装",
+      "verdict": "partial",
+      "feedback": "接近答案",
+      "next": "valley",
+      "screenshot": "04-partial-before-next.png",
+      "review": {
+        "word": "parcel",
+        "dueAt": "2026-11-27T02:52:59.594Z",
+        "lastOutcome": "explained",
+        "direction": "english_to_chinese"
+      }
+    }
+  ],
+  "reviewPlan": [
+    "harvest · 第 1 层 · 英译中 · 11月27日复习",
+    "parcel · 第 1 层 · 英译中 · 11月27日复习",
+    "valley · 第 1 层 · 英译中 · 11月29日复习"
+  ],
+  "calls": [
+    [
+      "GET",
+      "/api/student/vocabulary/scopes",
+      200
+    ],
+    [
+      "GET",
+      "/api/student/vocabulary/plan",
+      200
+    ],
+    [
+      "GET",
+      "/api/student/vocabulary/progress",
+      200
+    ],
+    [
+      "GET",
+      "/api/student/vocabulary/progress/units/U1",
+      200
+    ],
+    [
+      "GET",
+      "/api/student/vocabulary/plan",
+      304
+    ],
+    [
+      "POST",
+      "/api/student/vocabulary/rounds",
+      201
+    ],
+    [
+      "POST",
+      "/api/student/vocabulary/round-tasks/38057c2b-e5e8-484c-845f-70aeb3e96dfd/input",
+      201
+    ],
+    [
+      "POST",
+      "/api/student/vocabulary/round-tasks/38057c2b-e5e8-484c-845f-70aeb3e96dfd/input",
+      201
+    ],
+    [
+      "POST",
+      "/api/student/vocabulary/answers",
+      201
+    ],
+    [
+      "POST",
+      "/api/student/vocabulary/round-tasks/38057c2b-e5e8-484c-845f-70aeb3e96dfd/advance",
+      201
+    ],
+    [
+      "POST",
+      "/api/student/vocabulary/round-tasks/2b38bcc9-5ff7-4365-90e6-5af69df23e51/input",
+      201
+    ],
+    [
+      "POST",
+      "/api/student/vocabulary/round-tasks/2b38bcc9-5ff7-4365-90e6-5af69df23e51/input",
+      201
+    ],
+    [
+      "POST",
+      "/api/student/vocabulary/answers",
+      201
+    ],
+    [
+      "POST",
+      "/api/student/vocabulary/round-tasks/2b38bcc9-5ff7-4365-90e6-5af69df23e51/advance",
+      201
+    ],
+    [
+      "GET",
+      "/api/student/vocabulary/scopes",
+      304
+    ],
+    [
+      "GET",
+      "/api/student/vocabulary/plan",
+      200
+    ],
+    [
+      "GET",
+      "/api/student/vocabulary/next",
+      200
+    ],
+    [
+      "POST",
+      "/api/student/vocabulary/round-tasks/c74cf3f8-c435-4059-a0e3-258bc6cd182e/input",
+      201
+    ],
+    [
+      "POST",
+      "/api/student/vocabulary/round-tasks/c74cf3f8-c435-4059-a0e3-258bc6cd182e/input",
+      201
+    ],
+    [
+      "POST",
+      "/api/student/vocabulary/answers",
+      201
+    ],
+    [
+      "POST",
+      "/api/student/vocabulary/round-tasks/c74cf3f8-c435-4059-a0e3-258bc6cd182e/advance",
+      201
+    ]
+  ],
+  "final": {
+    "attempts": [
+      {
+        "word": "valley",
+        "verdict": "correct",
+        "isRetry": false,
+        "direction": "english_to_chinese"
+      },
+      {
+        "word": "parcel",
+        "verdict": "partial",
+        "isRetry": false,
+        "direction": "english_to_chinese"
+      },
+      {
+        "word": "harvest",
+        "verdict": "incorrect",
+        "isRetry": false,
+        "direction": "english_to_chinese"
+      }
+    ],
+    "directions": [
+      {
+        "word": "parcel",
+        "dueAt": "2026-11-27T02:52:59.594Z",
+        "lastOutcome": "explained",
+        "direction": "english_to_chinese"
+      },
+      {
+        "word": "valley",
+        "dueAt": "2026-11-29T02:52:59.909Z",
+        "lastOutcome": "independent",
+        "direction": "english_to_chinese"
+      },
+      {
+        "word": "harvest",
+        "dueAt": "2026-11-27T02:52:59.380Z",
+        "lastOutcome": "explained",
+        "direction": "english_to_chinese"
+      }
+    ],
+    "rounds": [
+      {
+        "id": "5b9c876f-a9cb-4244-91f3-6005be35524e",
+        "status": "completed",
+        "unitCode": "U1",
+        "tasks": [
+          {
+            "word": "harvest",
+            "id": "38057c2b-e5e8-484c-845f-70aeb3e96dfd",
+            "status": "advanced",
+            "verdict": "incorrect"
+          },
+          {
+            "word": "parcel",
+            "id": "2b38bcc9-5ff7-4365-90e6-5af69df23e51",
+            "status": "advanced",
+            "verdict": "partial"
+          },
+          {
+            "word": "valley",
+            "id": "c74cf3f8-c435-4059-a0e3-258bc6cd182e",
+            "status": "advanced",
+            "verdict": "correct"
+          }
+        ]
+      }
+    ],
+    "controlledModelCalls": 2
+  }
+}
