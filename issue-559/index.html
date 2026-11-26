@@ -1,0 +1,4 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>整页拍题识别复验 #559</title><body>
+<h1>整页识别超时后读取同一次结果</h1><p>实际编译、验收提交 9be162613e2b6fcd98d9d93cb1fab8ab006c2fc6，已包含 #1286。隔离 Chrome 使用同一合成题图与真实 55 秒流式回包。</p>
+<p>左图基线仍在显示识别，右图候选显示正在核对本次识别结果，原图依旧存在。候选第 50.003 秒停止等原连接，随后查询同一批次，第 55.311 秒显示题卡。只发起一次识别，刷新保留题卡。候选 44 秒的正常流式回包也通过。</p>
+<img src="comparison.png" alt="旧版持续等待和候选查同一批次的对照" style="width: min(100%,1440px)"><video src="recording.mp4" controls style="width: min(100%,960px)"></video></body></html>
