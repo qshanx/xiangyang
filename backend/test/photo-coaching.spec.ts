@@ -540,6 +540,31 @@ test('拍题学习地图按学生身份读取原题图并传给视觉识别', as
   assert.equal((await f.common.coaching(8, target)).learningMap?.content, '依据原图讲解。')
 })
 
+test('只给错题本目标的学习地图和追问延长网关等待，拍题会话沿用原预算', async () => {
+  const targets: CoachTarget[] = [{ kind: 'photo-session', id: 'session-1' }, { kind: 'wrong-question', id: 7 }]
+  for (const target of targets) {
+    const { store } = fixture(target, true)
+    const requests: Array<{ official: boolean; timing: unknown }> = []
+    const model = { modelCode: 'synthetic', provider: 'deepseek' }
+    const ai: any = Object.create(StudentWrongQuestionAiAnalysisService.prototype)
+    Object.assign(ai, {
+      prisma: { $executeRaw: async () => 1 }, logger: { log() {} },
+      uploadedCoachModels: async () => [model], uploadedCoachVisionModels: async () => [model], assertPhotoStudyOfficialDestination() {},
+      async *streamLearningMapContent(_model: unknown, _messages: unknown, _maxTokens: number, _signal: unknown, official: boolean, timing: unknown) {
+        requests.push({ official, timing })
+        yield '已知长为8厘米，宽为5厘米，所以周长是26厘米。'
+      },
+    })
+    const common = new QuestionCoachingService(store, ai)
+    for await (const event of common.prepareLearningMapStream(8, target)) void event
+    const state = await common.coaching(8, target)
+    await common.learningAction(8, target, { action: 'chat', message: '为什么是26厘米？', version: state.version, requestId: 'timing-guide-001' },
+      { signal: new AbortController().signal, onDelta() {} })
+    const timing = target.kind === 'wrong-question' ? 'wrong-question-guidance' : undefined
+    assert.deepEqual(requests, [{ official: true, timing }, { official: true, timing }], target.kind)
+  }
+})
+
 test('每条拍题教学模型入口拒绝非官方地址；教练网关不改变已核验拍题快照', async () => {
   process.env.ENCRYPTION_KEY ||= 'photo-coaching-test-key-32-characters'
   const destination = 'https://api.deepseek.com/v1/chat/completions'

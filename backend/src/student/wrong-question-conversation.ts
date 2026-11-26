@@ -439,7 +439,7 @@ export class WrongQuestionConversationSession {
         }
       } else {
       if (resumed) throw new ConflictException('教练配置已变化，已保存内容保留，请确认模型工具能力后继续')
-      const iterator = this.coach.discussLearningStream({ mode: body.stage, messages, observation: observation?.context }, cancellation.signal, row.photoStudyOrigin)[Symbol.asyncIterator]()
+      const iterator = this.coach.discussLearningStream({ mode: body.stage, messages, observation: observation?.context, targetKind: 'wrong-question' }, cancellation.signal, row.photoStudyOrigin)[Symbol.asyncIterator]()
       let published = 0, lastFlush = 0
       const flush = async () => {
         if (content.length === published) return

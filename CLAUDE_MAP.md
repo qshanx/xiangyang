@@ -84,7 +84,8 @@
 ## 本地签名产物发布入口（#1083）
 
 - `scripts/prepare-release-ci.sh` 负责多 PR 的批次 CI 准备与证明登记，流程见[本地 CI](docs/local-ci.md#批次发布流程)。
-- `scripts/local-release.sh`：干净版本的独立构建及本机 SSH 直传部署；`--prepare` 只打包，`--via-github` 可选附件中转。
+- `scripts/local-release.sh`：干净版本的独立构建及本机 SSH 直传部署；`--prepare` 准备并校验原包，`--deploy-prepared` 按摘要发布，`--via-github` 可选附件中转。
+- `deploy/scripts/release-version.cjs`：实际生产版本回读、静态入口摘要和样式发布判断。
 - `scripts/release-artifact.mjs`：签名包格式、校验、受限解包；`deploy/scripts/send-domestic-artifact.sh`：本机/GitHub→服务器传输。
 - `deploy/server-bootstrap/domestic-release.sh`：固定受限接收程序，须由管理员安装后启用。
 - `.runtime/local-release/`：生成的隔离源码、依赖缓存与构建包，不是维护源码，不提交。操作文档为 `docs/GitHub-CI-CD发布手册.md`。
