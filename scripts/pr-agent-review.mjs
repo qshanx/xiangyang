@@ -145,6 +145,7 @@ const scopeSchema = { type: 'object', additionalProperties: false, required: ['m
 
 function parseReviewScope(specs, criteria, requireReason = true) {
   const moduleEntrypoints = new Set(), preservedBehaviors = [], noPreservationReasons = [], seen = new Set()
+  const declaredCriteria = new Set()
   for (const spec of specs) {
     const blocks = [...spec.content.matchAll(/^ {0,3}```review-scope[ \t]*\r?\n([\s\S]*?)^ {0,3}```[ \t]*\r?$/gm)]
     if (blocks.length !== 1) throw new Error(`${spec.path} 必须有且只有一个 review-scope 块`)
@@ -152,6 +153,7 @@ function parseReviewScope(specs, criteria, requireReason = true) {
     validateShape(scope, scopeSchema, `${spec.path} review-scope`)
     const specText = spec.content.replace(blocks[0][0], '')
     const declared = new Set(specText.match(/\bAC-[0-9]+\b/g) ?? [])
+    for (const id of declared) declaredCriteria.add(id)
     for (const path of scope.moduleEntrypoints) {
       if (!/^docs\/agents\/(?:[^/\s]+\/)+AGENTS\.md$/.test(path) || path.split('/').some(part => part === '.' || part === '..')) throw new Error(`模块入口路径无效：${path}`)
       moduleEntrypoints.add(path)
@@ -167,6 +169,9 @@ function parseReviewScope(specs, criteria, requireReason = true) {
       if (scope.noPreservationReason.trim()) noPreservationReasons.push({ spec: spec.path, reason: scope.noPreservationReason })
     }
   }
+  if (requireReason) {
+    for (const id of criteria) if (!declaredCriteria.has(id)) throw new Error(`Spec 未在范围块外声明 ${id}`)
+  }
   return { moduleEntrypoints: [...moduleEntrypoints], preservedBehaviors, noPreservationReasons }
 }
 
@@ -177,7 +182,7 @@ function gitSource(cwd, ref, path, optional = false) {
   return { path, content: rawCommand('git', ['show', `${ref}:${path}`], cwd) }
 }
 
-const diffOptions = ['--no-ext-diff', '--no-color', '--no-renames', '--no-textconv', '--binary']
+const diffOptions = ['--no-ext-diff', '--no-color', '--no-renames', '--no-textconv', '--full-index']
 function auditDiff(cwd, base, head, scoped = false) {
   return scoped ? rawCommand('git', ['diff', ...diffOptions, base, head], cwd)
     : command('git', ['diff', '--no-ext-diff', base, head], cwd)
