@@ -4,7 +4,7 @@
 
 需要独立审查时可在正式 CI 前执行 `node scripts/pr-agent-review.mjs run /absolute/path/pr-body.md`。该命令要求干净的已提交树，项目 PR 和发布操作沿用 [本地 CI 与 PR 门禁](../local-ci.md)。
 
-用 `node scripts/pr-agent-review.mjs context` 接续任务时，可只读查看实际工作区、当前分支、HEAD、代码树、缓存的 `origin/main` 和共同祖先。规则文件记实际工作区的摘要，未提交的规则变化也会反映。命令不联网，不生成审查凭据。
+用 `node scripts/pr-agent-review.mjs context` 接续任务时，可只读查看实际工作区、当前分支、HEAD、代码树、缓存的 `origin/main` 和共同祖先。输出还会显示工作区规则的摘要及本地 PR review Skill 的指纹或不可用原因。命令不联网，不生成审查凭据。
 
 同仓库、HEAD/tree、main/base、完整需求和审查运行配置完全相同时，自动复用 24 小时内的最新通过凭据。脚本自身 SHA256 为 `reviewPolicyHash`，策略变更也需重审。复用前重新读取全部输入，核对原始需求/差异及两个审查输出与回执；过期、损坏、不完整或最新同输入尝试失败/中断时重新执行，不回退旧通过结果。缓存仍是本机可信材料，不防本机写权限持有者重写全部文件；它不减少发布前漂移核验。
 
@@ -19,6 +19,14 @@ Spec: docs/specs/2026-10-02-collaboration-quality-gates.md
 正式入口核对已提交、干净代码树、local-ci 证明和签发环境。没有可复用结果时，以现有 Codex 登录态运行两个新只读进程。Standards / Spec 各用独立上下文，包含固定 Git 差异、跟踪文件快照、Spec、Issue 全部分页评论和项目标准。进程使用 `--ignore-user-config`，不继承共享用户配置中的模型、MCP 和 Agent 设置，并显式关闭 `features.apps`、`features.multi_agent`；不修改全局配置或凭据。沙箱限制文件写入，审查指令禁止运行 CI、推送、发送消息和读取快照外内容；它不构成仅能读取该目录的操作系统隔离。问题修复仍由实施 Agent 负责。
 
 完整需求和差异原样写入固定快照内 `.pr-review-input/requirements.json`、`diff.patch`，默认以短启动提示要求审查员读取全部材料，长内容分段或结构化核对；不内联全部历史证据而触发 CLI 单次输入长度限制，不删减、摘要或过滤历史失败。该目录名已存在时拒绝覆盖。原始 UTF-8 需求字节的 SHA256 继续作为 `requirementsHash`，相同材料另存于本轮 `.runtime/pr-agent-review/` 供复核；模型、独立进程、判定门槛和最终需求漂移复核均保持。
+
+## 带行为边界的审查
+
+在 Spec 中声明 `review-scope` 后，两轴先读取冻结的本地 PR review Skill、附件和项目需求，记录独立思路，再读取实现。工作区的 `.runtime/pr-review-skills` 指向已安装的治理插件 `skills` 根目录。范围审查要求该目录中存在 `engineering/pr-review/SKILL.md`、`verification.md` 和它们的本地附件。固定副本及其字节进入需求指纹，缺失或变动使同一次旧凭据失效。
+
+一个范围块声明 `moduleEntrypoints`、`preservedBehaviors` 和 `noPreservationReason`。保护行为填写稳定的 `PB-` ID、关联 AC、行为、确认来源和验证要求。没有适用保护行为时说明原因。多个关联 Spec 使用范围审查时分别声明。当前及基线的 Spec、模块入口和所指规则随本次审查冻结。新增的模块入口允许基线尚无该文件。
+
+Spec 回执逐项覆盖本次固定差异的文件元数据及各差异块，列出涉及的 AC、确认依据、实际证据和必要适配的理由。当前与基线保护 ID 都要核对。增量复核使用仍适用的原证据，按当前差异单元回填，并逐项复核受影响的行为。范围及回执完整性由脚本检查，需求语义和测试充分性仍由审查员核实。普通 PR 和现有未声明范围的 Spec 继续使用原入口。
 
 [工程经验](../../LESSONS.md) 是两轴审查固定加载的经验输入。审查员读取当前版本及 base 版本，按每条的触发条件记录适用性、证据或不适用理由；详细复盘按需读取 [工程经验复盘证据](pr-review-lessons-evidence.md)。已转正规则同时核对其正式规范主源，不能只看错题本摘要。当前正式增量是 [回归行为证据](spec-contract.md#regression-behavior-evidence)：适用的必需行为缺少验证时，不能给出依赖它的通过结论。候选仅提供复核线索，其本身不新增阻断；发现既有标准、已批准 Spec 违规或实际缺陷仍按原门槛报告。Done right 用于复用正确方法，不充当本次执行证据，也不计入 Seen。
 
