@@ -6,7 +6,13 @@
     <template v-if="report">
       <p class="version-caption">版本 {{ report.version }} · {{ date(report.publishedAt) }} 发布</p>
       <p v-if="latestVersion > report.version" class="update-notice" role="status">已有版本 {{ latestVersion }}。<button @click="load(null)">查看最新版本</button></p>
-      <nav aria-label="报告章节"><a v-for="(section, index) in report.content.sections" :key="section.id" :href="`#report-section-${index}`" @click.prevent="jump(index)">{{ section.title }}</a></nav>
+      <details ref="chapterPicker" class="chapter-picker">
+        <summary>报告章节</summary>
+        <nav aria-label="报告章节">
+          <a v-for="(section, index) in report.content.sections" :key="section.id"
+             :href="`#report-section-${index}`" @click.prevent="jump(index)">{{ section.title }}</a>
+        </nav>
+      </details>
       <details class="version-picker"><summary>历史版本</summary><label>选择版本 <select :value="report.version" :disabled="loading" @change="load(Number(($event.target as HTMLSelectElement).value))"><option v-for="item in versions" :key="item.version" :value="item.version">版本 {{ item.version }} · {{ date(item.publishedAt) }}</option></select></label><button @click="checkVersions">刷新版本列表</button></details>
       <LearningReportContent :content="report.content" :image-urls="images" />
       <p v-if="readFailed" role="status">已读状态未保存。<button @click="markRead">重试保存</button></p>
@@ -24,6 +30,7 @@ const route = useRoute(), router = useRouter()
 const childId = computed(() => Number(route.query.child)), reportId = computed(() => String(route.params.reportId))
 const report = ref<ReportVersion | null>(null), versions = ref<Array<{ version: number; publishedAt: string }>>([]), images = ref<Record<string, string>>({})
 const loading = ref(false), downloading = ref(false), error = ref(''), readFailed = ref(false)
+const chapterPicker = ref<HTMLDetailsElement | null>(null)
 const latestVersion = computed(() => Math.max(0, ...versions.value.map(v => v.version)))
 let generation = 0, controller: AbortController | undefined, timer: ReturnType<typeof setInterval> | undefined
 function clearImages() { Object.values(images.value).forEach(URL.revokeObjectURL); images.value = {} }
@@ -75,7 +82,13 @@ async function download() {
   finally { if (own === generation) downloading.value = false }
 }
 function back() { void router.push({ path: route.query.list === 'report' ? '/parent/report' : '/parent/dashboard', query: { child: route.query.child, from: route.query.from, to: route.query.to, scroll: route.query.scroll, pages: route.query.pages } }) }
-function jump(index: number) { document.getElementById(`report-section-${index}`)?.scrollIntoView({ block: 'start' }) }
+function jump(index: number) {
+  const section = document.getElementById(`report-section-${index}`)
+  if (!section) return
+  if (chapterPicker.value) chapterPicker.value.open = false
+  section.focus({ preventScroll: true })
+  section.scrollIntoView({ block: 'start' })
+}
 const date = (value: string) => new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', dateStyle: 'medium' }).format(new Date(value))
 watch(() => [route.params.reportId, route.query.child], () => void load(null), { immediate: true })
 onMounted(() => { timer = setInterval(() => void checkVersions(), 30000); document.addEventListener('visibilitychange', checkVersions); window.addEventListener('focus', checkVersions) })
@@ -86,10 +99,12 @@ onUnmounted(() => { clear(); clearInterval(timer); document.removeEventListener(
 .reader-actions { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 button, select { font: inherit; color: inherit; border: 1px solid var(--color-control-border); background: var(--color-bg-card); border-radius: 8px; min-height: 44px; padding: 8px 12px; max-width: 100%; cursor: pointer; }
 button:disabled { opacity: .6; cursor: wait; } .download { background: var(--gradient-sun); font-weight: 600; }
-nav { display: flex; flex-wrap: wrap; gap: 8px; border-block: 1px solid var(--color-border); padding: 14px 0; }
-nav a { color: var(--color-brand-ink); background: var(--color-bg-secondary); padding: 8px 12px; border-radius: 8px; text-decoration: none; overflow-wrap: anywhere; }
+.chapter-picker { border-block: 1px solid var(--color-border); }
+.chapter-picker summary { box-sizing: border-box; min-height: 44px; padding: 12px 0; line-height: 20px; }
+.chapter-picker nav { display: grid; gap: 4px; padding-bottom: 8px; }
+.chapter-picker a { display: block; min-height: 44px; box-sizing: border-box; color: var(--color-brand-ink); background: var(--color-bg-secondary); padding: 10px 12px; border-radius: 8px; text-decoration: none; overflow-wrap: anywhere; }
 .version-caption, .version-picker { color: var(--color-text-secondary); font-size: 14px; } .version-picker { margin-top: 14px; } summary { cursor: pointer; min-height: 32px; } .version-picker label { display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px; max-width: 100%; }
 .update-notice { padding: 12px; background: var(--color-primary-bg); border-radius: 8px; }
-@media(max-width: 600px) { .reader-actions { gap: 8px; } .reader-actions button { padding: 8px 10px; font-size: 14px; } nav { gap: 6px; } nav a { padding: 8px 10px; font-size: 14px; } }
+@media(max-width: 600px) { .reader-actions { gap: 8px; } .reader-actions button { padding: 8px 10px; font-size: 14px; } }
 @media(max-width: 360px) { .report-reader :deep(.learning-report-content h1) { font-size: 22px; } }
 </style>

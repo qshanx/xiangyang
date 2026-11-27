@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { StudentUploadedWrongQuestionService } from '../src/student/student-uploaded-wrong-question.service'
 import { PrismaQuestionCoachingStore } from '../src/student/question-coaching/prisma-question-coaching.store'
+import { extractMathDiagrams } from '../src/learning-core/coach-agent/diagram/mathDiagram'
 import sharp = require('sharp')
 function fixture() {
  const row:any={id:7,userId:8,coachingState:{version:0,phase:'practice',messages:[],dialoguePending:{requestId:'old-pending'}},question:{title:'原题',type:'short_answer',options:[],knowledgePoints:[]},userAnswer:'',correctAnswer:''}
@@ -211,6 +212,141 @@ test('natural practice streams and saves plain speech despite legacy pending JSO
  assert.deepEqual(replay.conversation.messages,result.conversation.messages)
  assert.equal(f.calls.length,1)
  assert.equal(f.row.isMastered,undefined)
+})
+for (const mode of ['compatibility', 'agent']) {
+ test(`explicit replacement rejects duplicate practice content and reuses the failed request (${mode})`, async () => {
+  const f = fixture()
+  const stem = '下列哪一项等于 2 + 2？'
+  const card = (id: string, choices: string[]) => '请作答。\n[AI_COACH_QUESTION]' + JSON.stringify({
+   id, type: 'single_choice', stem, options: choices.map((text, i) => ({ label: 'ABC'[i], text })),
+  }) + '[/AI_COACH_QUESTION]'
+  let modelCalls = 0, assessments = 0, repairs = 0
+  let reply = card('original-card', ['3', '4', '5'])
+  async function* model() {
+   modelCalls++
+   if (!reply) throw new Error('fixture transport failure')
+   yield reply
+  }
+  f.ai.prepareConversationAgent = async () => mode === 'agent' ? { binding: {} } : null
+  f.ai.discussLearningStream = model
+  f.ai.runConversationAgent = async function* () {
+   for await (const text of model()) yield { type: 'text_delta', text }
+   yield { type: 'completed', waiting: false }
+  }
+  f.ai.repairConversationCard = async () => { repairs++; throw new Error('unexpected repair') }
+  f.ai.assessConversationCard = async () => { assessments++; throw new Error('unexpected assessment') }
+  const send = (message: string, requestId: string) => f.command('conversation_send', { message, requestId, agentUiVersion: 2 })
+  const state = async () => (await f.service.coaching(8, 7) as any).conversation
+  const cards = (conversation: any) => conversation.messages.filter((m: any) => m.status === 'complete' && m.content.includes('[AI_COACH_QUESTION]'))
+
+  await send('请出一道练习', 'original-practice')
+  const original = cards(await state())[0]
+  reply = ''
+  await assert.rejects(send('换一道', 'replace-practice'), /fixture transport failure/)
+  assert.deepEqual(cards(await state()), [original])
+
+  for (const choices of [['3', '4', '5'], ['5', '3', '4']]) {
+   reply = card('new-id-same-content', choices)
+   await assert.rejects(send('换一道', 'replace-practice'), /重复|同一道/)
+   const rejected = await state()
+   assert.deepEqual(cards(rejected), [original])
+   assert.equal(rejected.messages.at(-1).status, 'failed')
+   assert.doesNotMatch(rejected.messages.at(-1).content, /AI_COACH_QUESTION|new-id-same-content/)
+  }
+
+  reply = card('same-stem-new-option', ['3', '4', '6'])
+  await send('换一道', 'replace-practice')
+  const recovered = await state()
+  assert.equal(recovered.sessionId, 'wrong-question:7')
+  assert.equal(recovered.stage, 'practice')
+  assert.equal(recovered.messages.filter((m: any) => m.requestId === 'replace-practice').length, 1)
+  assert.deepEqual(cards(recovered).map((m: any) => m.content), [original.content, reply])
+  assert.equal(recovered.practiceSubmissions, undefined)
+  const callsBeforeReplay = modelCalls
+  await send('换一道', 'replace-practice')
+  assert.equal(modelCalls, callsBeforeReplay)
+  assert.deepEqual(cards(await state()), cards(recovered))
+
+  reply = card('intentional-repeat', ['3', '4', '6'])
+  await send('再做这道题', 'repeat-on-purpose')
+  assert.equal(cards(await state()).length, 3)
+  for (const message of ['给点提示', '图错了', '难一点', '简单一点']) {
+   reply = '我们先继续讨论。'
+   await send(message, `discussion-${modelCalls}`)
+  }
+  assert.equal(cards(await state()).length, 3)
+  reply = '```geometry\nA=point(0,0)\nB=point(3,0)\nAB=line(A,B)\n```\n' + card('same-text-with-new-diagram', ['3', '4', '6'])
+  await send('换一道', 'replace-with-separate-diagram')
+  assert.equal(cards(await state()).length, 4)
+  assert.equal(repairs, 0)
+  assert.equal(assessments, 0)
+ })
+}
+test('ordinary replacement leaves historical standalone tool figures out of the text-only comparison', async () => {
+ for (const storedForm of ['agentUi', 'agentState']) {
+  const f = fixture()
+  const card = (id: string) => '[AI_COACH_QUESTION]' + JSON.stringify({ id, type: 'single_choice',
+   stem: '指出图中的线段长。', options: [{ label: 'A', text: '3' }, { label: 'B', text: '4' }],
+  }) + '[/AI_COACH_QUESTION]'
+  f.ai.discussLearningStream = async function* () { yield card('original-card') }
+  await f.command('conversation_send', { message: '请出一道练习' })
+  const previous = f.row.coachingState.conversation.messages.at(-1)
+  const ui = { version: 2, presentations: [{ id: 'original-diagram', version: 2, layout: 'stack', status: 'active', afterTextOffset: 0, submissions: [],
+   blocks: [{ id: 'geometry', type: 'math', format: 'geometry', title: '原题的独立插图', source: 'A=point(0,0)\nB=point(3,0)\nAB=line(A,B)' }],
+  }] }
+  if (storedForm === 'agentState') previous.agentState = { version: 1, ui, receipts: [], status: 'completed', runId: 'original-figure' }
+  else previous.agentUi = ui
+  const original = await f.service.coaching(8, 7) as any
+  assert.equal(original.conversation.messages.at(-1).agentUi.presentations[0].id, 'original-diagram')
+
+  f.ai.discussLearningStream = async function* () { yield card('independent-text-card') }
+  await f.command('conversation_send', { message: '换一道' })
+  const changed = await f.service.coaching(8, 7) as any
+  assert.equal(changed.conversation.messages.at(-1).status, 'complete')
+  assert.match(changed.conversation.messages.at(-1).content, /independent-text-card/)
+
+  f.ai.prepareConversationAgent = async () => ({ binding: {} })
+  f.ai.runConversationAgent = async function* (_agent: unknown, run: any) {
+   const oldFigure = ui.presentations[0].blocks[0]
+   const figure = { ...oldFigure, source: oldFigure.source.replace('3,0', '4,0') }
+   const { presentation } = await run.execute({ callId: 'new-figure', name: 'present_learning_ui', inputFingerprint: 'new-figure', signal: run.signal,
+    afterTextOffset: 0, input: { layout: 'stack', blocks: [figure] } })
+   yield { type: 'ui', presentation }
+   yield { type: 'text_delta', text: card('same-text-with-new-tool-figure') }
+   yield { type: 'completed', waiting: false }
+  }
+  await f.command('conversation_send', { message: '换一道', agentUiVersion: 2 })
+  const withFigure = await f.service.coaching(8, 7) as any
+  assert.equal(withFigure.conversation.messages.at(-1).status, 'complete')
+  assert.match(withFigure.conversation.messages.at(-1).content, /same-text-with-new-tool-figure/)
+  assert.match(withFigure.conversation.messages.at(-1).agentUi.presentations[0].blocks[0].source, /B=point\(4,0\)/)
+ }
+})
+test('explicit replacement accepts different accompanying rendered diagrams with the same text card', async () => {
+ for (const format of ['bare', 'json', 'unlabeled']) {
+  const f = fixture()
+  const figure = (endY: number) => {
+   const source = JSON.stringify({ lines: [{ from: [0, 0], to: [3, endY] }] })
+   if (format === 'bare') return source
+   const fence = '```'
+   return fence + (format === 'json' ? 'json' : '') + '\n' + source + '\n' + fence
+  }
+  const first = extractMathDiagrams(figure(0)).diagrams
+  const next = extractMathDiagrams(figure(2)).diagrams
+  assert.equal(first.length, 1, format)
+  assert.equal(next.length, 1, format)
+  assert.notEqual(first[0], next[0], format)
+  const card = (id: string, endY: number) => figure(endY) + '\n\n[AI_COACH_QUESTION]' + JSON.stringify({
+   id, type: 'single_choice', stem: '图中哪一项成立？', options: [{ label: 'A', text: '甲' }, { label: 'B', text: '乙' }],
+  }) + '[/AI_COACH_QUESTION]'
+  f.ai.discussLearningStream = async function* () { yield card('first-figure', 0) }
+  await f.command('conversation_send', { message: '出一道练习' })
+  f.ai.discussLearningStream = async function* () { yield card('next-figure', 2) }
+  await f.command('conversation_send', { message: '换一道' })
+  const saved = await f.service.coaching(8, 7) as any
+  assert.equal(saved.conversation.messages.at(-1).status, 'complete')
+  assert.match(saved.conversation.messages.at(-1).content, /next-figure/)
+ }
 })
 test('source image is kept for the first learning map and omitted after its complete guide reply',async()=>{
  const f=fixture()

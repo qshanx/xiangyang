@@ -50,6 +50,7 @@ test('工具栏只保留一个可搜索错题本下拉，新建在下拉底部',
     data: () => ({
       filterSubject: '', filterStatus: 'pending', filteredList: [{ id: 1 }],
       loadState: 'ready', submitting: false, notebookSelection: '', notebookOptions: [], notebookState: 'ready', isPreview: false, mobileViewport: false,
+      knowledgePointGroups: [],
       subjects: ['', '数学'], statuses: [{ value: 'pending', label: '待订正' }, { value: 'resolved', label: '已订正' }, { value: 'all', label: '全部' }],
       statusCount: status => ({ pending: 2, resolved: 1, all: 3 })[status], changeNotebook() {}, createFromPicker() {}, loadNotebooks() {}, changeStatus() {}, openCapture() {}, beginPractice() {},
     }),
@@ -57,7 +58,7 @@ test('工具栏只保留一个可搜索错题本下拉，新建在下拉底部',
   assert.match(output, /待订正 <span>2<\/span>/)
   assert.match(output, /已订正 <span>1<\/span>/)
   assert.match(output, /全部 <span>3<\/span>/)
-  assert.match(output, /role="combobox"/)
+  assert.equal((output.match(/role="combobox"/g) || []).length, 1)
   assert.doesNotMatch(output, /<summary>筛选<\/summary>|搜索错题…/)
   assert.doesNotMatch(output, /刷新|收录总数/)
   assert.match(output, />拍题</)

@@ -11,6 +11,7 @@ const wrongQuestionSelect = {
   correctAnswer: true,
   errorReason: true,
   wrongCount: true,
+  errorOccurrenceCount: true,
   uploadCoachCard: true,
   sourceImage: { select: { id: true } },
   coachingState: true,
@@ -26,13 +27,14 @@ const questionSelect = {
   analysis: true,
   chapter: {
     select: {
+      id: true,
       title: true,
       courseId: true,
       course: { select: { name: true } },
     },
   },
   knowledgePoints: {
-    select: { knowledgePoint: { select: { name: true } } },
+    select: { knowledgePoint: { select: { id: true, name: true, chapterId: true } } },
   },
   options: {
     select: { label: true, content: true },
@@ -138,6 +140,15 @@ export class PrismaWrongQuestionBookReader implements WrongQuestionBookReader {
         ? typeof recognized?.subject === 'string' ? recognized.subject : undefined
         : subjectById.get(question.subjectId)
       const matchedKnowledgePoints = question?.knowledgePoints.flatMap(link => link.knowledgePoint?.name ? [link.knowledgePoint.name] : []) || []
+      const catalogKnowledgePoints = question?.knowledgePoints.flatMap(({ knowledgePoint: point }) => {
+        if (!Number.isSafeInteger(point?.id) || point.id < 1 || !point.name.trim()) return []
+        const chapter = question?.chapter
+        return [{
+          ref: `knowledge-point:${point.id}`,
+          name: point.name,
+          ...(chapter && point.chapterId === chapter.id && chapter.title.trim() ? { chapterTitle: chapter.title } : {}),
+        }]
+      }) || []
       const candidateKnowledgePoints = uploadedKnowledgePoints(item.uploadCoachCard)
       const privateTags = (item.uploadCoachCard as any)?.knowledgeTags
       const hasPrivateTags = Number.isSafeInteger(privateTags?.revision) && privateTags.revision > 0 && Array.isArray(privateTags.labels)
@@ -159,6 +170,7 @@ export class PrismaWrongQuestionBookReader implements WrongQuestionBookReader {
           : {}),
         knowledgePoints,
         knowledgePointStatus: hasPrivateTags ? !knowledgePoints.length ? 'missing' : privateTags.status === 'matched' ? 'matched' : 'pending' : matchedKnowledgePoints.length ? 'matched' : candidateKnowledgePoints.length ? 'pending' : 'missing',
+        ...(catalogKnowledgePoints.length ? { catalogKnowledgePoints } : {}),
         coachingStarted: Number(((item.photoStudyCandidate?.session?.coachingState ?? item.coachingState) as any)?.version) > 0,
         ...(typeof completedAt === 'string' && Number.isFinite(Date.parse(completedAt)) ? { coachingCompletedAt: completedAt } : {}),
         hasSourceImage: !!item.sourceImage || (item.photoStudyCandidate?.source as { kind?: string } | null)?.kind === 'whole_page' || (Array.isArray(item.photoStudyCandidate?.regions) && item.photoStudyCandidate.regions.length > 0),
@@ -168,6 +180,9 @@ export class PrismaWrongQuestionBookReader implements WrongQuestionBookReader {
         ...(item.photoStudyCandidate && typeof (item.uploadCoachCard as any)?.analysis === 'string' && (item.uploadCoachCard as any).analysis ? { analysis: (item.uploadCoachCard as any).analysis } : question?.analysis ? { analysis: question.analysis } : {}),
         errorReason: item.errorReason || '练习错误',
         wrongCount: item.wrongCount,
+        ...(item.errorOccurrenceCount !== null && item.errorOccurrenceCount > 0
+          ? { errorOccurrenceCount: item.errorOccurrenceCount }
+          : {}),
         resolved: item.wrongCount === 0,
         createdAt: item.createdAt.toISOString(),
       }

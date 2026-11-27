@@ -7,13 +7,14 @@ import type { CoachTarget } from '../src/student/question-coaching/question-coac
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
 
 const steps = [{ title: '确认条件', content: '已知 $x=2$。' }, { title: '代入求值', content: '$$x+3=5$$' }]
-function fixture(target: CoachTarget) {
-  let state: any = newCoaching(), calls = 0, maps = 0, failure = false, race = false, waitForSteps: Promise<void> | undefined, enteredSteps: (() => void) | undefined
+function fixture(target: CoachTarget, desktopPhotoSolve = false) {
+  let state: any = newCoaching(), calls = 0, maps = 0, foldedTitles: boolean | undefined, failure = false, race = false, waitForSteps: Promise<void> | undefined, enteredSteps: (() => void) | undefined
   let conversation: any = null
   const ai: any = {
     learningMap: async () => { maps++; return '已知 $x=2$，代入得到 $x+3=5$。' },
     learningMapStream: async function* () { maps++; yield { type: 'completed', content: '已知 $x=2$，代入得到 $x+3=5$。' } },
-    learningMapSteps: async (_question: unknown, content: string) => {
+    learningMapSteps: async (_question: unknown, content: string, _photoStudyOfficialOnly: boolean, folded: boolean) => {
+      foldedTitles = folded
       calls++; assert.match(content, /x/)
       enteredSteps?.()
       if (waitForSteps) await waitForSteps
@@ -25,7 +26,7 @@ function fixture(target: CoachTarget) {
   const store: any = {
     load: async (userId: number) => {
       if (userId !== 8) throw Error('not found')
-      return { target, id: target.id, userId, coachingState: structuredClone(state), hasSourceImage: false, userAnswer: '', correctAnswer: '5',
+      return { target, id: target.id, userId, coachingState: structuredClone(state), desktopPhotoSolve, hasSourceImage: false, userAnswer: '', correctAnswer: '5',
         question: { title: '已知 x=2，求 x+3', type: 'fill_blank', options: [], knowledgePoints: [] },
         readConversation: async () => structuredClone(conversation), readTraining: async () => null, readHistory: async () => [] }
     },
@@ -34,7 +35,7 @@ function fixture(target: CoachTarget) {
       state = structuredClone(next); return structuredClone(next)
     },
   }
-  return { common: new QuestionCoachingService(store, ai), state: () => state, calls: () => calls, maps: () => maps,
+  return { common: new QuestionCoachingService(store, ai), state: () => state, calls: () => calls, maps: () => maps, foldedTitles: () => foldedTitles,
     fail: () => { failure = true }, race: () => { race = true }, legacy: () => { state.learningMap = { content: '旧讲解 $x+3=5$。', recordedAt: '2026-10-12' } },
     blockSteps: () => {
       let release!: () => void, entered!: () => void
@@ -71,6 +72,29 @@ test('错题与拍题地图先保存正文，点击分步才生成步骤，重�
     await f.common.prepareLearningMap(8, target)
     assert.equal(f.calls(), 1); assert.equal(f.maps(), 1)
     await assert.rejects(() => f.common.prepareLearningMap(9, target), /not found/)
+  }
+})
+test('桌面拍题的步骤请求写出折叠后的关键思路，错题本和其他拍题沿用原提示', async () => {
+  const photo: CoachTarget = { kind: 'photo-session', id: 'p-1' }
+  const bookmark: CoachTarget = { kind: 'wrong-question', id: 7 }
+  const ai: any = Object.create(StudentWrongQuestionAiAnalysisService.prototype)
+  let prompt = ''
+  const reasoning = [{ title: '第 2 空：have fun 后接动词的 -ing 形式', content: '所以填 playing。' }]
+  ai.learningJson = async (operation: string, system: string, input: unknown, validate: any) => {
+    assert.equal(operation, 'learning_map_steps')
+    assert.deepEqual(input, { question: { title: 'have fun ___ (play)' }, content: '用 have fun doing 判断词形。' })
+    prompt = system
+    return validate({ steps: reasoning })
+  }
+  for (const [target, desktop] of [[photo, true], [photo, false], [bookmark, false]] as const) {
+    const f = fixture(target, desktop)
+    await f.common.prepareLearningMap(8, target)
+    await f.common.prepareLearningMap(8, target)
+    assert.equal(f.foldedTitles(), desktop)
+    const result = await ai.learningMapSteps({ title: 'have fun ___ (play)' }, '用 have fun doing 判断词形。', target === photo, f.foldedTitles())
+    assert.deepEqual(result, reasoning)
+    assert.equal(prompt.includes('只看每段 title'), desktop)
+    assert.equal(prompt.includes('简单题合并重复及连续化简'), desktop)
   }
 })
 test('同一地图并发补步骤只调用一次模型', async () => {

@@ -107,7 +107,9 @@ export class QuestionCoachingService {
 
   private async mapSteps(row: any, content: string) {
     try {
-      return await this.coach.learningMapSteps?.(this.learningReference(row), content, row.photoStudyOrigin || row.target.kind === 'photo-session')
+      return await this.coach.learningMapSteps?.(
+        this.learningReference(row), content, row.photoStudyOrigin || row.target.kind === 'photo-session', row.desktopPhotoSolve === true,
+      )
     } catch { return undefined } // Optional reading aid must never invalidate the original map.
   }
 

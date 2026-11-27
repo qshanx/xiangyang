@@ -34,14 +34,25 @@ export function shanghaiDayBounds(from: string | null, to: string | null): { fro
 }
 export const reportAttachment = (job: ReportJob) => ({ type: 'learning_report', reportId: job.reportId, jobId: job.id, version: job.requestedVersion })
 export const reportStatusText = (status: string) => status === 'completed' ? '学习报告已生成，可下载 Word。' : status === 'failed' ? '这次报告未生成成功，可以重试。' : status === 'rendering' ? '正在制作 Word 文档…' : '正在整理学习报告，完成后可在这里下载 Word。'
+const reportReference = /^(?:(?:刚才|刚刚)的?|这份|那份|我的)?\s*(?:Word\s*)?(?:学习)?报告\s*/i
+const progressQuestion = /^(?:还没好吗|好了吗|好了没|生成好了吗|生成好了没|生成完成了吗|还要多久|的?(?:生成)?进度(?:怎么样|如何)?)$/
+const attachmentSchema = z.object({ type: z.literal('learning_report'), jobId: z.uuid(), reportId: z.uuid(), version: z.number().int().positive() })
 
 @Injectable()
 export class StudentReportTool {
   constructor(@Inject('PRISMA') private readonly prisma: PrismaClient, @Inject(REPORT_COMMANDS) private readonly reports: ReportCommands, private readonly llm: LlmService) {}
-  async route(sessionId: number, learnerId: number, requestMessageId: number, signal?: AbortSignal): Promise<{ content: string; job?: ReportJob } | null> {
+  async route(sessionId: number, learnerId: number, requestMessageId: number, signal?: AbortSignal): Promise<{ content: string; job?: ReportJob; contentType?: 'report_progress' } | null> {
     const session = await this.prisma.chatSession.findFirst({ where: { id: sessionId, userId: learnerId, status: 1 } })
     const message = await this.prisma.chatMessage.findFirst({ where: { id: requestMessageId, sessionId, role: 'user' } })
     if (!session || !message) throw new Error('report_source_forbidden')
+    const question = message.content.trim().replace(/^请问[，,\s]*/, '').replace(/[？?！!。\s]+$/, '')
+    const reference = reportReference.exec(question)
+    if (progressQuestion.test(question.slice(reference?.[0].length ?? 0))) {
+      const job = await this.readProgressJob(sessionId, learnerId, message.sequence, Boolean(reference))
+      signal?.throwIfAborted()
+      if (job) return { content: reportStatusText(job.status), contentType: 'report_progress' }
+      return null
+    }
     const model = await selectStudentSessionModel(this.prisma, session)
     if (!model) return null
     const reports = await this.prisma.learningReport.findMany({ where: { sessionId, learnerId, publishedVersion: { gt: 0 } }, orderBy: { createdAt: 'desc' }, select: { id: true, publishedVersion: true, createdAt: true } })
@@ -78,5 +89,31 @@ export class StudentReportTool {
       requestKey: `report-message:${requestMessageId}`, instruction: intent.instruction,
       reportId: intent.action === 'revise' ? intent.reportId : null, baseVersion: intent.action === 'revise' ? intent.baseVersion : null })
     return { content: reportStatusText(job.status), job }
+  }
+
+  private async readProgressJob(sessionId: number, learnerId: number, sequence: number, namesReport: boolean): Promise<ReportJob | null> {
+    // A bare progress question only follows a report card or a progress reply saved by this tool.
+    const adjacent = namesReport ? null : await this.prisma.chatMessage.findFirst({ where: {
+      sessionId, sequence: sequence - 1, role: 'assistant', contentType: { in: ['learning_report', 'report_progress'] },
+    }, select: { contentType: true, attachments: true } })
+    if (!namesReport && !adjacent) return null
+    const previous = adjacent?.contentType === 'learning_report' ? adjacent : await this.prisma.chatMessage.findFirst({ where: {
+      sessionId, sequence: { lt: sequence }, role: 'assistant', contentType: 'learning_report',
+    }, orderBy: { sequence: 'desc' }, select: { attachments: true } })
+    if (!Array.isArray(previous?.attachments)) return null
+    const attachment = attachmentSchema.safeParse(previous.attachments.find(value => value && typeof value === 'object' && !Array.isArray(value) && value.type === 'learning_report'))
+    if (!attachment.success) return null
+    const { reportId, jobId, version } = attachment.data
+    const report = await this.prisma.learningReport.findFirst({
+      where: { id: reportId, learnerId, sessionId, publishedVersion: { lt: version } }, select: { id: true },
+    })
+    if (!report) return null
+    try {
+      const job = await this.reports.job({ userId: learnerId, role: 'student' }, jobId)
+      return job.reportId === reportId && job.requestedVersion === version && job.status !== 'completed' ? job : null
+    } catch (error) {
+      if (error instanceof Error && error.message === 'report_not_found') return null
+      throw error
+    }
   }
 }
