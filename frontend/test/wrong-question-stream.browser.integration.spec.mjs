@@ -12,8 +12,8 @@ async function button(page,text){for(const item of await page.$$('button'))if(aw
 async function until(predicate){for(let n=0;n<100;n++){if(predicate())return;await new Promise(resolve=>setTimeout(resolve,20))}assert.ok(predicate())}
 
 async function fixture(options,verify){
- const snapshot={wrongQuestionId:1,question:{title:'测试原题',userAnswer:'原答案',options:[]},messages:[],conversation:{sessionId:'synthetic',revision:1,stage:options.map?'guide':'explain',drafts:{},collection:{status:'idle',through:0},messages:[]}}
- const sends=[],controls=[],connections=[]
+ const snapshot={wrongQuestionId:1,question:{title:'测试原题',userAnswer:'原答案',options:[]},messages:[],conversation:{sessionId:'synthetic',revision:1,stage:options.practice?'practice':options.map?'guide':'explain',drafts:{},collection:{status:'idle',through:0},messages:[]}}
+ const sends=[],controls=[],connections=[],practiceMetrics=[]
  const server=createServer(async(req,res)=>{
   res.setHeader('Access-Control-Allow-Origin','*');res.setHeader('Access-Control-Allow-Headers','Authorization,Content-Type');res.setHeader('Access-Control-Allow-Methods','POST,OPTIONS')
   if(req.method==='OPTIONS'){res.writeHead(204);res.end();return}
@@ -28,6 +28,14 @@ async function fixture(options,verify){
   snapshot.conversation.messages.push(reply);snapshot.conversation.revision++
   res.write(frame('accepted',{conversation:clone(snapshot.conversation)}))
   reply.content=options.reply ?? (options.map?'学习地图完整答案':'已保存的回复')
+  if (options.practice) {
+   if (body.message.includes('[AI_COACH_ANSWER]')) {
+    reply.content = '本次作答不正确，请重新计算。'
+    snapshot.conversation.practiceSubmissions = [{ requestId: body.requestId, questionId: 'practice-1', questionMessageId: 'reply-1', questionType: 'single_choice', answer: 'B', verdict: 'incorrect', feedback: reply.content }]
+   } else {
+    reply.content = '[AI_COACH_QUESTION]{"id":"practice-1","type":"single_choice","stem":"2 加 3 等于多少？","options":[{"label":"A","text":"5"},{"label":"B","text":"6"}]}[/AI_COACH_QUESTION]'
+   }
+  }
   res.write(frame('delta',{content:reply.content}))
   if(options.hang&&sends.length===1){res.on('close',()=>{if(reply.status==='streaming'){reply.status='stopped';snapshot.conversation.revision++}});return}
   reply.status='complete';snapshot.conversation.revision++
@@ -53,6 +61,11 @@ async function fixture(options,verify){
    if(!path.startsWith('/api/'))return request.continue()
    let data=[]
    if(path==='/api/auth/me')data={activeRole:'student',availableRoles:['student']}
+   else if (path === '/api/product-analytics/events') {
+    const event = JSON.parse(request.postData())
+    if (event.details?.entry === 'wrong_coach') practiceMetrics.push(event)
+    data = { accepted: true }
+   }
    else if(path.endsWith('/coaching/action')){
     const body=JSON.parse(request.postData());controls.push(body)
     for(const m of snapshot.conversation.messages)if(m.status==='streaming')m.status='stopped'
@@ -63,9 +76,25 @@ async function fixture(options,verify){
   })
   await page.goto(`${baseUrl}/student/ai-teacher/wrong-question/1`,{waitUntil:'domcontentloaded'})
   await page.waitForSelector(input)
-  await verify({page,snapshot,sends,controls,connections})
+  await verify({page,snapshot,sends,controls,connections,practiceMetrics})
  }catch(error){await captureCoreFailure(browser,'wrong-question-stream').catch(()=>{});throw error}finally{await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve))}
 }
+
+test('错题辅导记录新题和正确绑定的错答判分耗时', { skip, timeout: 20000 }, async () => {
+ await fixture({ practice: true }, async ({ page, practiceMetrics }) => {
+  await page.type(input, '给我一道变式题')
+  await button(page, '问教练')
+  await page.waitForSelector('.question-card input[value="B"]')
+  await until(() => practiceMetrics.some(event => event.details.metric === 'practice_question_ready'))
+  await page.click('.question-card input[value="B"]')
+  await button(page, '提交答案')
+  await page.waitForFunction(() => document.querySelector('.conversation')?.textContent.includes('本次作答不正确'))
+  await until(() => practiceMetrics.some(event => event.details.metric === 'practice_feedback_ready'))
+  assert.deepEqual(practiceMetrics.map(event => [event.module, event.details.entry, event.details.metric]), [
+   ['wrong_book', 'wrong_coach', 'practice_question_ready'], ['wrong_book', 'wrong_coach', 'practice_feedback_ready'],
+  ])
+ })
+})
 
 test('学习地图 done 无需 EOF 即结束等待，刷新只读已保存结果',{skip,timeout:20000},async()=>{
  await fixture({map:true},async({page,sends,connections})=>{

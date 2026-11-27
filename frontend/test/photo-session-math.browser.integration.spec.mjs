@@ -150,6 +150,11 @@ async function openMapFixture(browser, changes = {}, options = {}) {
   const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
   if (path === '/api/auth/me') return reply({ activeRole: 'student', availableRoles: ['student'] })
   if (path === '/api/student/voice-input/availability') return reply({ enabled: !!options.setupVoice })
+  if (path === '/api/product-analytics/events' && options.practiceMetrics) {
+   const event = JSON.parse(request.postData())
+   if (event.details?.entry === 'photo_coach') options.practiceMetrics.push(event)
+   return reply({ accepted: true })
+  }
   if (path.endsWith('/map/stream')) { requests.push(request.method()); return request.continue({ url: `http://127.0.0.1:${port}/map` }) }
   if (path.endsWith('/action/stream')) { actionRequests.push({ path, body: JSON.parse(request.postData()) }); return request.continue({ url: `http://127.0.0.1:${port}/action` }) }
   if (path.endsWith(`/sessions/${sid}/coaching`)) {
@@ -170,8 +175,13 @@ async function openMapFixture(browser, changes = {}, options = {}) {
     const round = snapshot.dialoguePractice.rounds.at(-1)
     assert.equal(body.questionId, round.id); assert.equal(body.message, options.expectedAnswer || '(x-3)^2')
     if (answerFailures-- > 0) return request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '合成作答请求尚未确认' }) })
-    round.responses.push({ answer: body.message, requestId: body.requestId, verdict: 'correct', quote: body.message, feedback: '变式作答正确。' }); round.closed = true
-    snapshot = { ...snapshot, canComplete: true, messages: [...snapshot.messages, { role: 'user', content: body.message, requestId: body.requestId, ...(options.bindAnswerRound ? { roundId: round.id } : {}) }, { role: 'assistant', content: '变式作答正确。' }] }
+    const feedback = options.answerFeedback || '变式作答正确。'
+    round.responses.push({ answer: body.message, requestId: body.requestId, verdict: 'correct', quote: body.message, feedback }); round.closed = true
+    snapshot = { ...snapshot, canComplete: true, messages: [...snapshot.messages, { role: 'user', content: body.message, requestId: body.requestId, ...(options.bindAnswerRound ? { roundId: round.id } : {}) }, { role: 'assistant', content: options.answerReply || feedback }] }
+   } else if (body.action === 'navigate' && body.viewPhase === 'practice' && options.generatedRound) {
+    snapshot = { ...snapshot, viewPhase: 'practice', dialoguePractice: { status: 'active', rounds: [{ ...options.generatedRound, id: body.requestId }] } }
+   } else if (body.action === 'navigate' && body.viewPhase === 'explain') {
+    snapshot = { ...snapshot, viewPhase: 'explain' }
    } else if (body.action === 'complete') {
     assert.equal(snapshot.canComplete, true, 'completion consumes the server-confirmed correct submission')
     snapshot = { ...snapshot, completion: { completedAt: '2026-10-13T02:00:00.000Z' } }
@@ -180,13 +190,16 @@ async function openMapFixture(browser, changes = {}, options = {}) {
     snapshot = { ...snapshot, messages: [...snapshot.messages, { role: 'user', content: body.message, requestId: body.requestId }] }
    }
    snapshot = { ...snapshot, version: snapshot.version + 1 }
+   if (body.action === 'complete' && options.completionResponseLost) return request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '合成完成响应丢失' }) })
    return reply(snapshot)
   }
   if (path.endsWith('/read-aloud-blocks')) { readAloudRefs.push(url.searchParams.get('sourceRef')); return reply({ blocks: [], contentVersion: 'fixture' }) }
   if (path.endsWith(`/sessions/${sid}/source-image`)) return request.respond(options.sourceImage ? { status: 200, contentType: 'image/png', body: options.sourceImage } : { status: options.sourceImageStatus || 404, contentType: 'application/json', body: '{}' })
   return reply([])
  })
- await page.goto(`${base}/student/photo-study/sessions/${sid}`)
+ const route = new URL(`/student/photo-study/sessions/${sid}`, base)
+ if (options.returnTo) route.searchParams.set('returnTo', options.returnTo)
+ await page.goto(route.href)
  await page.waitForSelector(options.loadFailures ? '.photo-session-coach > [role="status"]' : '.workspace')
  const settled = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
  async function stream(index = 0) {
@@ -203,24 +216,89 @@ async function mapBrowser(run, args = []) {
  try { await run(browser) } finally { await browser.close() }
 }
 
-test('拍题复合作答按历史题号可读展示，提交刷新不改原编码收据', { skip: !base || !chrome, timeout: 45000 }, () => mapBrowser(async browser => {
+test('拍题从新题可用到同次判分分别上报耗时，重进不补报', { skip: !base || !chrome, timeout: 30000 }, () => mapBrowser(async browser => {
+ const metrics = []
+ const generatedRound = { prompt: '请作答合成变式题', options: [], multiple: false, closed: false, responses: [], responseMode: 'open' }
+ const fixture = await openMapFixture(browser, { learningMap: { content: '已有讲解' } }, { generatedRound, practiceMetrics: metrics })
+ try {
+  const { page } = fixture
+  const observe = metric => page.waitForResponse(response => {
+   const request = response.request()
+   return request.url().endsWith('/api/product-analytics/events') && request.postData()?.includes(metric)
+  })
+  const generation = observe('practice_question_ready')
+  await page.click('.phase-steps > button:nth-child(3)')
+  await page.waitForSelector('.question-card')
+  await generation
+  const grading = observe('practice_feedback_ready')
+  await page.type('.question-card [aria-label="题卡答案"]', '(x-3)^2')
+  await page.click('.question-card > button.primary')
+  await page.waitForFunction(() => document.querySelector('.question-card')?.textContent.includes('回答正确'))
+  await grading
+  await page.reload({ waitUntil: 'networkidle0' })
+  await page.waitForSelector('.question-card')
+  assert.deepEqual(metrics.map(event => [event.module, event.action, event.details.metric]), [
+   ['wrong_book', 'render_timing', 'practice_question_ready'],
+   ['wrong_book', 'render_timing', 'practice_feedback_ready'],
+  ])
+  assert.ok(metrics.every(event => Object.keys(event.details).sort().join(',') === 'elapsedMs,entry,metric' && event.details.elapsedMs > 0))
+ } finally { await fixture.close() }
+}))
+
+test('拍题复合作答和判分反馈留在原题卡，提交刷新不改原编码收据', { skip: !base || !chrome, timeout: 45000 }, () => mapBrowser(async browser => {
  const pastAnswer = '{"answers":[{"id":"second","value":"is"},{"id":"first","value":"are"}],"reason":"Parents is plural."}'
  const judgmentAnswer = '{"answers":[{"id":"answer","value":"错误"}],"reason":"I takes am."}'
- const submitted = '{"answers":[{"id":"new-first","value":"am"},{"id":"new-second","value":"are"}],"reason":"We choose by subject."}'
- const past = { id: 'past-blanks', prompt: '旧题两空', responseMode: 'open', questionType: 'fill_blank', blanks: [{ id: 'first', label: '第一句' }, { id: 'second', label: '第二句' }], requireReason: true, options: [], closed: true, responses: [{ answer: pastAnswer, verdict: 'correct', feedback: '已核对' }] }
- const judgment = { id: 'past-judgment', prompt: '旧判断题', responseMode: 'judgment', questionType: 'true_false', requireReason: true, options: [{ label: '正确', content: '正确' }, { label: '错误', content: '错误' }], closed: true, responses: [{ answer: judgmentAnswer, verdict: 'correct', feedback: '已核对' }] }
- const current = { id: 'current-blanks', prompt: '新题两空', responseMode: 'open', questionType: 'fill_blank', blanks: [{ id: 'new-first', label: '新题甲' }, { id: 'new-second', label: '新题乙' }], requireReason: true, options: [], closed: false, responses: [] }
- const messages = [{ role: 'user', content: pastAnswer, requestId: 'ordinary-json-chat' }, { role: 'user', content: pastAnswer, requestId: 'past-submission', roundId: past.id }, { role: 'user', content: judgmentAnswer, requestId: 'judgment-submission', roundId: judgment.id }]
- const fixture = await openMapFixture(browser, { phase: 'practice', messages, dialoguePractice: { status: 'active', rounds: [past, judgment, current] } }, { actorId: 41, expectedAnswer: submitted, bindAnswerRound: true })
- const expectedPast = '第一句：are；第二句：is\n理由：Parents is plural.', expectedJudgment = '错误\n理由：I takes am.', expectedCurrent = '新题甲：am；新题乙：are\n理由：We choose by subject.'
- async function visibleAnswers(page, expected) {
-  assert.deepEqual(await page.$$eval('.message.user > .rich-copy', nodes => nodes.map(node => node.innerText.trim())), expected)
+ const submitted = '{"answers":[{"id":"new-first","value":"7"},{"id":"new-second","value":"8"}],"reason":"25 < 30 < 36"}'
+ const past = { id: 'past-blanks', prompt: '旧题两空', responseMode: 'open', questionType: 'fill_blank', blanks: [{ id: 'first', label: '第一句' }, { id: 'second', label: '第二句' }], requireReason: true, options: [], closed: true, responses: [{ answer: pastAnswer, requestId: 'past-submission', verdict: 'correct', feedback: '旧两空反馈。' }] }
+ const judgment = { id: 'past-judgment', prompt: '旧判断题', responseMode: 'judgment', questionType: 'true_false', requireReason: true, options: [{ label: '正确', content: '正确' }, { label: '错误', content: '错误' }], closed: true, responses: [{ answer: judgmentAnswer, requestId: 'judgment-submission', verdict: 'incorrect', feedback: '旧判断题反馈。' }] }
+ const current = { id: 'current-blanks', prompt: '估计 √30 + 2 所在的范围。', responseMode: 'open', questionType: 'fill_blank', blanks: [{ id: 'new-first', label: '下界' }, { id: 'new-second', label: '上界' }], requireReason: true, options: [], closed: false, responses: [] }
+ const messages = [
+  { role: 'user', content: pastAnswer, requestId: 'ordinary-json-chat' },
+  { role: 'assistant', content: '这是独立追问的回复。' },
+  { role: 'user', content: pastAnswer, requestId: 'past-submission', roundId: past.id },
+  { role: 'assistant', content: '旧两空反馈。' },
+  { role: 'user', content: judgmentAnswer, requestId: 'judgment-submission', roundId: judgment.id },
+  { role: 'assistant', content: '旧判断题反馈。' },
+ ]
+ const finalFeedback = String.raw`25 < 30 < 36，所以 7 < $\sqrt{30}$ + 2 < 8。`
+ const finalReply = finalFeedback + '\n\n' + '也可以回顾同类题。'
+ const fixture = await openMapFixture(browser, { phase: 'practice', messages, dialoguePractice: { status: 'active', rounds: [past, judgment, current] } }, { actorId: 41, expectedAnswer: submitted, bindAnswerRound: true, answerFeedback: finalFeedback, answerReply: finalReply })
+ async function visibleAnswers(page, submitted) {
+  const cards = await page.$$eval('.question-card', nodes => nodes.map(card => {
+   const feedback = card.querySelector('.practice-feedback')
+   const visibleFeedback = feedback?.cloneNode(true)
+   visibleFeedback?.querySelectorAll('.katex-mathml').forEach(mathml => mathml.remove())
+   const formulaBounds = feedback?.querySelector('.katex-html')?.getBoundingClientRect()
+   return {
+    values: [...card.querySelectorAll('input[aria-label^="题卡第"]')].map(input => input.value),
+    reason: card.querySelector('textarea[aria-label="题卡理由"]')?.value,
+    feedback: visibleFeedback?.textContent,
+    feedbackAfterControls: !!(card.querySelector('.coach-card-answer')?.compareDocumentPosition(feedback || card) & Node.DOCUMENT_POSITION_FOLLOWING),
+    readableSquareRoot: feedback?.querySelector('.katex msqrt')?.textContent === '30' && formulaBounds?.width > 0 && formulaBounds?.height > 0,
+   }
+  }))
+  assert.deepEqual(cards[0].values, ['are', 'is'])
+  assert.equal(cards[0].reason, 'Parents is plural.')
+  assert.match(cards[0].feedback || '', /回答正确.*旧两空反馈。/s)
+  assert.equal(cards[0].feedbackAfterControls, true)
+  assert.equal(cards[1].reason, 'I takes am.')
+  assert.match(cards[1].feedback || '', /回答有误.*旧判断题反馈。/s)
+  if (submitted) {
+   assert.deepEqual(cards[2].values, ['7', '8'])
+   assert.equal(cards[2].reason, '25 < 30 < 36')
+   assert.match(cards[2].feedback || '', /回答正确.*7 < .* \+ 2 < 8。.*也可以回顾同类题。/s)
+   assert.doesNotMatch(cards[2].feedback, /\\sqrt/)
+   assert.equal(cards[2].readableSquareRoot, true)
+   assert.equal(cards[2].feedbackAfterControls, true)
+  } else assert.equal(cards[2].feedback, undefined)
+  assert.deepEqual(await page.$$eval('.message.user > .rich-copy', nodes => nodes.map(node => node.innerText.trim())), [pastAnswer], '未绑收据的独立对话仍能查阅')
+  assert.deepEqual(await page.$$eval('.message.assistant > .rich-copy', nodes => nodes.map(node => node.innerText.trim())), ['这是独立追问的回复。'], '题卡反馈不会在普通消息中重复')
   assert.equal(await page.$('.message.user .inline-read-aloud'), null, '用户消息保持既有无英文朗读按钮行为')
  }
  try {
-  await visibleAnswers(fixture.page, [pastAnswer, expectedPast, expectedJudgment])
+  await visibleAnswers(fixture.page, false)
   const active = '.question-card:last-of-type'
-  await fixture.page.type(`${active} input[aria-label="题卡第1空"]`, 'am'); await fixture.page.type(`${active} input[aria-label="题卡第2空"]`, 'are'); await fixture.page.type(`${active} textarea[aria-label="题卡理由"]`, 'We choose by subject.')
+  await fixture.page.type(`${active} input[aria-label="题卡第1空"]`, '7'); await fixture.page.type(`${active} input[aria-label="题卡第2空"]`, '8'); await fixture.page.type(`${active} textarea[aria-label="题卡理由"]`, '25 < 30 < 36')
   const chatDraft = '题卡提交后仍待发送的追问'
   await fixture.page.type('[aria-label="给教练的消息"]', chatDraft)
   const chooser = fixture.page.waitForFileChooser()
@@ -233,14 +311,35 @@ test('拍题复合作答按历史题号可读展示，提交刷新不改原编�
   assert.ok(await fixture.page.$('.coaching-image-draft img'), '题卡提交不清空未发送的解题图片')
   const saved = structuredClone(fixture.snapshot())
   assert.equal(saved.messages.at(-2).content, submitted); assert.equal(saved.dialoguePractice.rounds.at(-1).responses[0].answer, submitted)
-  await visibleAnswers(fixture.page, [pastAnswer, expectedPast, expectedJudgment, expectedCurrent])
+  await visibleAnswers(fixture.page, true)
   await fixture.page.reload({ waitUntil: 'domcontentloaded' }); await fixture.page.waitForSelector('.workspace')
-  await visibleAnswers(fixture.page, [pastAnswer, expectedPast, expectedJudgment, expectedCurrent])
+  await visibleAnswers(fixture.page, true)
   assert.deepEqual(fixture.snapshot(), saved); assert.equal(fixture.actionRequests.length, 1)
   const { sessionId, ...history } = saved
   const historical = await openMapFixture(browser, { ...history, historicalVersion: true }, { actorId: 41 })
-  try { await visibleAnswers(historical.page, [pastAnswer, expectedPast, expectedJudgment, expectedCurrent]); assert.equal(await historical.page.$eval('.stage-next', button => button.disabled), true); assert.equal(historical.actionRequests.length, 0) }
+  try { await visibleAnswers(historical.page, true); assert.equal(await historical.page.$eval('.stage-next', button => button.disabled), true); assert.equal(historical.actionRequests.length, 0) }
   finally { await historical.close() }
+ } finally { await fixture.close() }
+}))
+
+test('桌面拍题保存响应丢失时先留页，重读完成回执后可直接返回原批次', { skip: !base || !chrome, timeout: 30000 }, () => mapBrowser(async browser => {
+ const returnTo = '/student/photo-study?batch=synthetic-batch&candidate=synthetic-question'
+ const fixture = await openMapFixture(browser, { phase: 'practice', canComplete: true }, { actorId: 41, returnTo, completionResponseLost: true })
+ const { page } = fixture
+ try {
+  await page.click('.stage-next:not(:disabled)')
+  await page.waitForFunction(() => document.querySelector('.learning-panel > .error')?.textContent.includes('合成完成响应丢失'))
+  assert.equal(new URL(page.url()).pathname, '/student/photo-study/sessions/' + fixture.sid)
+  assert.equal(await page.$('.coaching-completed'), null)
+  assert.ok(fixture.snapshot().completion?.completedAt)
+  await page.reload()
+  await page.waitForSelector('.coaching-completed', { visible: true })
+  assert.equal(await page.$eval('.coaching-completed', node => node.textContent.trim()), '本题已完成')
+  const back = await page.waitForSelector('.stage-next:not(:disabled)')
+  assert.equal(await back.evaluate(button => button.textContent.trim()), '返回本次上传')
+  await back.click()
+  await page.waitForFunction(target => location.pathname + location.search === target, {}, returnTo)
+  assert.deepEqual(fixture.actionRequests.map(({ body }) => body.action), ['complete'])
  } finally { await fixture.close() }
 }))
 
@@ -337,6 +436,147 @@ test('核对后的 guide 自动生成一次学习地图，delta 在地图内展�
  } finally { await fixture.close() }
 }))
 
+
+const originalRotationDiagram = [
+ 'A=point(2,1)', 'B=point(4,1)', 'C=point(2,3)', 'O=point(0,0)',
+ 'AB=line(A,B)', 'BC=line(B,C)', 'CA=line(C,A)',
+]
+const rotationDiagram = [
+ ...originalRotationDiagram,
+ 'D=point(-1,2,label="A′")', 'E=point(-1,4,label="B′")', 'F=point(-3,2,label="C′")',
+ 'DE=line(D,E)', 'EF=line(E,F)', 'FD=line(F,D)',
+]
+const geometryBlock = lines => ['```geometry', ...lines, '```'].join('\n')
+
+const foldedCases = [
+ {
+  name: '英语十空', question: 'Last week I … (have) a holiday. We had fun … (play). Then it … (be) sunny. We … (visit) a park, … (buy) food, and … (eat) out. We went … (shop). We … (be) tired, but … (feel) happy. I … (enjoy) the trip.',
+  steps: [
+   { title: 'Last week 提示叙述动作发生在过去', content: '回顾上周时，谓语通常使用一般过去时。' },
+   ...[
+    ['have 的过去式是不规则变化', 'had'],
+    ['have fun 后接动词的 -ing 形式', 'playing'],
+    ['主语 it 用单数的 be 动词过去式', 'was'],
+    ['visit 的过去式加 -ed', 'visited'],
+    ['buy 的不规则过去式', 'bought'],
+    ['eat 与 buy 并列，也用过去式', 'ate'],
+    ['went 已表过去，购物用 go shopping 搭配', 'shopping'],
+    ['主语 we 用复数的 be 动词过去式', 'were'],
+    ['feel 表示过去的状态', 'felt'],
+    ['enjoy 是规则动词，过去式加 -ed', 'enjoyed'],
+   ].map(([reason, answer], index) => ({ title: '第 ' + (index + 1) + ' 空：' + reason, content: '这一空填写 **' + answer + '**。' })),
+  ],
+  title: '第 2 空：have fun 后接动词的 -ing 形式', detail: 'playing',
+ },
+ {
+  name: '根式单选', question: '估算 $\\sqrt{12}-1$ 在哪两个相邻整数之间？',
+  options: ['1 到 2', '2 到 3', '3 到 4', '4 到 5'],
+  steps: [
+   { title: '第 1 步', content: '用 3² 和 4² 夹住 12。于是 $3<\\sqrt{12}<4$。' },
+   { title: '将 $\\sqrt{12}$ 的上下界同时减 1', content: '得到 $2<\\sqrt{12}-1<3$。选 B。' },
+  ],
+  title: '用 3² 和 4² 夹住 12', detail: '于是', formula: true,
+ },
+ {
+  name: '因数多选', question: '哪些数是 18 的因数？',
+  options: ['2', '4', '6', '12'],
+  steps: [
+   { title: '用 18 除以每个选项，余数为 0 才是因数', content: '逐一检查除法的余数。' },
+   { title: '直接检验 2、4、6、12 是否整除 18', content: '18 ÷ 2 = 9，18 ÷ 6 = 3；除以 4 和 12 都有余数。选 A、C。' },
+  ],
+  title: '直接检验 2、4、6、12 是否整除 18', detail: '选 A、C',
+ },
+ {
+  name: '简单方程', question: '解方程 $x+3=8$，并写出过程。',
+  steps: [
+   { title: '等式两边同时减 3，消去左边的 +3', content: '$x+3-3=8-3$。' },
+   { title: '把右边的减法算完，求出 x', content: '计算右边得到 $x=5$。' },
+   { title: '把 x 的值代回原式，检查等式成立', content: '代回得到 $5+3=8$。' },
+  ],
+  title: '把右边的减法算完，求出 x', detail: '计算右边', formula: true,
+ },
+ {
+  name: '两问应用', question: '长方形长比宽多 3 厘米，周长 26 厘米。（1）求长和宽。（2）求面积。',
+  steps: [
+   { title: '第（1）问：周长除以 2，得到长与宽的和', content: '$26\\div 2=13$ 厘米。' },
+   { title: '第（1）问：用长和宽相差 3，列式求边长', content: '长 8 厘米，宽 5 厘米。' },
+   { title: '第（2）问：用第一问得到的长与宽相乘', content: '面积是 40 平方厘米。' },
+  ],
+  title: '第（2）问：用第一问得到的长与宽相乘', detail: '40 平方厘米',
+ },
+ {
+  name: '带图旋转', question: '如图，△ABC 绕原点 O 逆时针旋转 90°。求旋转后的顶点坐标。\n\n' + geometryBlock(originalRotationDiagram),
+  steps: [
+   { title: '以 O 为中心，逆时针 90° 让向右转成向上', content: '先用一个顶点检验旋转方向。' },
+   { title: '横纵坐标交换，原纵坐标变为相反数', content: '变换规则是 $(x,y)\\to(-y,x)$。' },
+   { title: '三个顶点各自代入规则，再连接对应点', content: 'B 的对应点是 B′(−1, 4)。\n\n' + geometryBlock(rotationDiagram) },
+  ],
+  title: '三个顶点各自代入规则，再连接对应点', detail: 'B′(−1, 4)', diagram: true,
+ },
+]
+
+test('桌面拍题按关键思路折叠，六类题型都沿原阶段继续', { skip: !base || !chrome, timeout: 100000 }, context => mapBrowser(async browser => {
+ const headers = '.map-reading .step-toggle'
+ const openPanel = '.map-reading .step-panel:not([style*="display: none"])'
+ for (const sample of foldedCases) await context.test(sample.name, async () => {
+  const steps = sample.steps
+  const content = '完整讲解\n\n' + steps.map(step => step.content).join('\n\n')
+  const fixture = await openMapFixture(browser, {
+   question: { title: sample.question, hasSourceImage: false, options: sample.options?.map((content, index) => ({ label: String.fromCharCode(65 + index), content })) },
+   learningMap: { content, steps },
+  }, { returnTo: '/student/photo-study?batch=synthetic-batch&candidate=synthetic-question', actorId: 41,
+   generatedRound: { prompt: '请作答合成变式题', options: [], multiple: false, closed: false, responses: [], responseMode: 'open' },
+  })
+  const { page } = fixture
+  const expansion = () => page.$$eval(headers, buttons => buttons.map(button => button.getAttribute('aria-expanded') === 'true'))
+  const allClosed = steps.map(() => false)
+  const assertOpened = async index => assert.deepEqual(await expansion(), steps.map((_, i) => i === index))
+  try {
+   await page.click('.composer .step-entry')
+   await page.waitForSelector(headers, { visible: true })
+   assert.deepEqual(await expansion(), allClosed, '先显示全部标题供学生扫读')
+   assert.equal(await page.$('.map-reading [aria-label="解题步骤"]'), null, '折叠内容区没有单独的步骤栏')
+   assert.equal(await page.$('.map-reading .step-number'), null)
+   assert.equal(await page.$(openPanel), null, '正文在展开前不可见')
+   const labels = await page.$$eval(headers, buttons => buttons.map(button => button.querySelector('.step-title').textContent.trim()))
+   const target = labels.indexOf(sample.title)
+   assert.ok(target >= 0, '收起时就能找到本题的关键思路')
+   assert.ok((await page.$$eval(headers, buttons => buttons.map(button => button.getBoundingClientRect().height))).every(height => height >= 44))
+   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+   await (await page.$$(headers))[target].click()
+   await assertOpened(target)
+   assert.ok((await page.$eval(openPanel, panel => panel.innerText)).includes(sample.detail))
+   if (sample.formula) assert.ok(await page.$(openPanel + ' .katex'))
+   if (sample.diagram) {
+    for (const selector of ['.workspace aside .geometry-diagram img', openPanel + ' .geometry-diagram img']) {
+     await page.waitForFunction(selector => document.querySelector(selector)?.naturalWidth > 0, {}, selector)
+    }
+   }
+   await page.reload({ waitUntil: 'domcontentloaded' })
+   await page.waitForSelector(headers)
+   await assertOpened(target)
+   const nextIndex = target === steps.length - 1 ? 0 : steps.length - 1
+   await (await page.$$(headers))[nextIndex].click()
+   await assertOpened(nextIndex)
+   await page.keyboard.press('Enter')
+   assert.deepEqual(await expansion(), allClosed, '复点同一行可收起')
+   await page.reload({ waitUntil: 'domcontentloaded' })
+   await page.waitForSelector(headers)
+   assert.deepEqual(await expansion(), allClosed, '刷新保持收起且可回看')
+   await page.click('.map-reading .step-return')
+   assert.match(await page.$eval('.map-reading', panel => panel.innerText), /完整讲解/)
+   assert.deepEqual(fixture.actionRequests, [], '讲解阅读不会发送阶段推进命令')
+   assert.deepEqual(fixture.requests, [], '已保存的步骤可直接复用')
+   const next = await page.waitForSelector('.stage-next:not(:disabled)')
+   assert.match(await next.evaluate(button => button.innerText), /继续下一步/)
+   await next.click()
+   await page.waitForFunction(() => document.querySelector('.phase-steps button[aria-current="step"]')?.textContent.includes('费曼'))
+   await page.click('.stage-next:not(:disabled)')
+   await page.waitForFunction(() => document.querySelector('.phase-steps button[aria-current="step"]')?.textContent.includes('变式练习'))
+   assert.deepEqual(fixture.actionRequests.map(({ body }) => [body.action, body.viewPhase]), [['navigate', 'explain'], ['navigate', 'practice']])
+  } finally { await fixture.close() }
+ })
+}))
 
 const savedPhotoDiagram = {
  type:'geometry',

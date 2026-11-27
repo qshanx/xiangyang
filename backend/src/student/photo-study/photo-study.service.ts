@@ -405,6 +405,7 @@ export class PhotoStudyService {
         }
         return {
           ...(displayRegions ? { displayRegions } : {}),
+          ...(candidate.session && row.completedSessions?.has(candidate.session.id) ? { coachingCompleted: true } : {}),
           source, ...(possibleDuplicate ? { possibleDuplicate: true } : {}), review: wholePageReview(candidate), sessionId: candidate.session?.id ?? null, savedQuestionId: candidate.savedQuestion?.candidateId ?? null, lineage: candidate.lineage as any ?? null, verification: candidate.verification as QuestionVerification | null ?? null, rawCard: this.editableCard(candidate.rawCard), ...(row.contractVersion >= 2 && answer ? { referenceAnswer: { value: answer, source: 'model_reference' as const } } : {}), ...(reference ? { referenceStatus: reference.status } : {}), recognitionEvidence: candidate.recognitionEvidence as any ?? null, id: candidate.id, revision: candidate.revision, regions: candidate.regions as Region[], selected: candidate.selected,
           status: candidate.status, card: this.editableCard(candidate.card), wrongQuestionId: candidate.wrongQuestionId, error: candidate.error || reference?.error || null,
         }
@@ -421,9 +422,21 @@ export class PhotoStudyService {
   private async owned(userId: number, id: string, tx: Prisma.TransactionClient | PrismaClient = this.prisma) {
     const row = await tx.photoStudyBatch.findFirst({ where: { id: validId(id), userId }, include: batchInclude })
     if (!row) throw new NotFoundException('拍题批次不存在')
-    const budget = await tx.photoStudyReceipt.findUnique({ where: { userId_operation_requestId: { userId, operation: `batch:model:${id}`, requestId: 'budget' } } })
-    const references = await this.references?.readMany(userId, row.candidates.map(candidate => candidate.id), tx)
-    return { ...row, modelBudget: budget?.result, references }
+    const showRecordedCompletion = row.mode === 'collect' && row.contractVersion === 3
+    const sessionIds = row.candidates.flatMap(candidate => {
+      const recorded = candidate.savedQuestion || candidate.wrongQuestionId
+      return candidate.session && (row.mode === 'teacher' || (showRecordedCompletion && recorded)) ? [candidate.session.id] : []
+    })
+    const [budget, references, completed] = await Promise.all([
+      tx.photoStudyReceipt.findUnique({ where: { userId_operation_requestId: { userId, operation: `batch:model:${id}`, requestId: 'budget' } } }),
+      this.references?.readMany(userId, row.candidates.map(candidate => candidate.id), tx),
+      sessionIds.length ? tx.photoStudySession.findMany({
+        where: { userId, id: { in: sessionIds }, coachingState: { path: ['completion', 'completedAt'], not: Prisma.AnyNull } },
+        select: { id: true },
+      }) : [],
+    ])
+    const completedSessions = new Set(completed.map(session => session.id))
+    return { ...row, modelBudget: budget?.result, references, completedSessions }
   }
 
   private async receipt<T>(userId: number, operation: string, requestId: string, fingerprint: string, action: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {

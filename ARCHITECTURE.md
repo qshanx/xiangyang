@@ -69,7 +69,7 @@ collect 批量录入复用 CoachAgentRunner，模型通过拍题工具提交全�
 
 ## 构建产物发布边界（#1083，本地实现，未上线）
 
-`scripts/local-release.sh` 在独立源码 checkout 中经 local-ci 构建，仅打包 dist；`scripts/release-artifact.mjs` 持有发布包格式、版本/参数绑定、Ed25519 验签和受限文件写入。默认由本机经受限 SSH 直接传包，发布权限来自操作人执行命令及 SSH 授权；发送前查询 GitHub 最新 local-ci 状态，包内携带同 SHA/tree 的签名 CI 成功证明，服务器独立验签。可选 --via-github 仍由原有 production 工作流审批及传包。服务器负责 current main、摘要/签名、Linux 依赖、Prisma 和原有备份/迁移/应用回滚。Mac 原生依赖及业务数据不跨此边界；签名产物失败不回退编译。无需数据库/API 迁移，旧 SHA 发布兼容；启用和操作边界见 `docs/GitHub-CI-CD发布手册.md`。 国内前后端签名产物可声明仅替换应用；服务器核对已部署依赖和 Prisma，不一致时停止，不回退常规发布。该路径只切换 dist，失败只回滚应用。
+`scripts/local-release.sh` 在独立源码 checkout 中经 local-ci 构建，仅打包 dist；`scripts/release-artifact.mjs` 持有发布包格式、版本/参数绑定、Ed25519 验签和受限文件写入。默认由本机经受限 SSH 直接传包，发布权限来自操作人执行命令及 SSH 授权；发送前查询 GitHub 最新 local-ci 状态，包内携带同 SHA/tree 的签名 CI 成功证明，服务器独立验签。可选 --via-github 仍由原有 production 工作流审批及传包。服务器负责 current main、摘要/签名、Linux 依赖、Prisma 和原有备份/迁移/应用回滚。Mac 原生依赖及业务数据不跨此边界；签名产物失败不回退编译。无需数据库/API 迁移，旧 SHA 发布兼容；启用和操作边界见 `docs/GitHub-CI-CD发布手册.md`。 国内前后端签名产物可声明仅替换应用；服务器核对已部署依赖和 Prisma，不一致时停止，不回退常规发布。该路径只切换 dist，失败只回滚应用。 后端健康接口从当前进程读出启动时加载的提交，前端回执与 dist 同步切换，从公开入口校验首页和入口 JS/CSS。两份版本记录随各自组件回滚。打包校验后的压缩包可按 SHA256 原样进入既有传输通道。自动样式发布以两个实际运行版本的累积差异为依据，并在服务器重新判定。
 
 ## 拍题 OCR 坐标约束（#1066，已部署基线，专项验收待完成）
 
@@ -123,7 +123,9 @@ StudentService / ConversationContext 从同会话、当前轮之前的已完成�
 
 StudentService 在普通 V1 SSE 生成前锁定本人 ChatSession，先写入用户原话与助手过程消息；每块正文提交后才推送。ChatMessage 的可空 requestKey/requestHash 约束一次操作身份，contentType 的 process_pending/process_failed/process_stopped 表示未完成过程。原成功事务更新同一消息并记录回答身份与 tutor_answered；取消仅能结束 pending，不能降级已提交成功。刷新读取现有授权投影；pending 明示未完成，不自动重发。ConversationContext 和配置教练历史排除未完成助手正文，保留用户原话。正式任务持久流不变；网关无状态。迁移、回滚限制和实际验收见 `docs/acceptance/2026-09-21-issue-474-process-persistence.md`。
 
-#1181 增量：普通 V1 对话的页面遇到连接错误或未收到完成事件即 EOF 时，使用原会话、原请求体和原幂等键重连一次；浏览器明确离线时至多等 15 秒。已完成时复用后端持久回放，符合既有续写条件时沿原消息继续；不覆盖已显示正文，也不把重连视为新的用户消息。主动停止、切换会话、超时、明确业务失败和卡片提交不走此重连。刷新仍只读取已有历史；服务进程中断留下的 pending 不会被重连强行接管。不修改 SSE 协议、存储或模型路由；前端回滚保留原有过程保存。
+#1181 增量：普通 V1 对话的页面遇到连接错误或未收到完成事件即 EOF 时，使用原会话、原请求体和原幂等键重连一次；浏览器明确离线时至多等 15 秒。已完成时复用后端持久回放，符合既有续写条件时沿原消息继续；不覆盖已显示正文，也不把重连视为新的用户消息。主动停止、切换会话、超时、明确业务失败和卡片提交不走此重连。刷新仍只读取已有历史；服务进程中断留下的 pending 不会被重连强行接管。原断线恢复沿用 SSE 事件、存储和模型路由。普通 V1 教练确认上游首字或正文空闲超时时，现有会话 owner 将尚未完成的助手消息终结为停止，保留已持久化正文。SSE 终止原因和兼容语义见 [CONTRACT](CONTRACT.md) 的 #1181 补充。
+
+#884 错题本目标的学习地图、引导和讲解沿用业务侧 90 秒总期限。兼容讲解和已绑定模型能力的错题 Agent 共用 ChatCompletionPort 的 `wrong-question-guidance` 流式等待策略。已鉴权的 AI 网关据此允许较晚到达的正文。独立拍题会话、普通教练、变式、回顾、识图和非流式继续使用各自的计时，Agent 工具预算和取消不变。新业务服务与旧网关兼容，可在网关先更新后完整取得较长等待。
 
 ## 词库内容结构（2026-09-13，迁移文件已准备）
 
@@ -586,7 +588,7 @@ flowchart LR
 
 #1154 本地诊断增量（未部署）：上传/整页识别由 `PhotoStudyController` 内的请求级 `PhotoTimingInterceptor` 观测。合法 `X-Photo-Trace` 启用 AsyncLocalStorage 阶段计时及结构化日志；尚可写的响应附加 Server-Timing。前端当前标签页显式 opt-in 后保留最近200条内存耗时，不发送独立遥测请求，不写入学习事实或指标表。原服务继续拥有授权、状态与事务；不改变 AI Gateway 或数据库依赖。旧客户端无追踪头时保持原行为，无迁移，移除诊断增量可回滚。计时边界、样本和实测证据见 [#1154 诊断记录](docs/acceptance/photo-study-latency/issue1154.md)。
 
-正式四步学习页的地图和普通文字对话继续使用现有 SSE 接口；练习题进行中的文字追问继续使用现有非流式 `URL /coaching/action`。前端对每次请求生成 UUID trace，后端在现有 PhotoCoaching Controller 记录服务耗时，并把同一 trace 传给现有模型调用指标。本人会话授权的 `URL /coaching/map/latency` 与 `URL /coaching/action/latency` 仅收有界、无正文的浏览器耗时；指标写入失败不改变学习结果。练习中非流式追问的 client/server/model 三层也共用 trace，首个正文时间以完整响应到达时间表示，模型非流式调用不伪造首帧。指标都留在已有 `ai_call_metrics`，没有新的学习事实 owner 或数据表。自动定位、逐题识别分别使用 `photo_question_locate` 和 `photo_question_recognize`；旧上传识别仍为 `recognition`。
+正式四步学习页的地图和普通文字对话继续使用现有 SSE 接口；练习题进行中的文字追问继续使用现有非流式 `URL /coaching/action`。前端对每次请求生成 UUID trace，后端在现有 PhotoCoaching Controller 记录服务耗时，并把同一 trace 传给现有模型调用指标。本人会话授权的 `URL /coaching/map/latency` 与 `URL /coaching/action/latency` 仅收有界、无正文的浏览器耗时；指标写入失败不改变学习结果。练习中非流式追问的 client/server/model 三层也共用 trace，首个正文时间以完整响应到达时间表示，模型非流式调用不伪造首帧。指标都留在已有 `ai_call_metrics`，没有新的学习事实 owner 或数据表。自动定位、逐题识别分别使用 `photo_question_locate` 和 `photo_question_recognize`；旧上传识别仍为 `recognition`。整页 Agent 在官方模型流尝试结束时记录 `photo_page_agent`，沿用有效的拍题 trace，或使用 UUID 格式的识别请求编号。首次正文只计可读正文，纯工具输出没有首次正文样本。后台任务的重复读取不增加模型调用记录。
 
 兼容与迁移：旧客户端可不传 trace，原地图、对话和练习响应格式不变；新报送接口只在新客户端调用。先在低流量窗口运行 `20261006090000_photo_study_client_latency_trace`，为新的 `photo_client_%` 操作加部分唯一索引，再部署后端和前端。旧数据没有这些新操作，不回填耗时；管理员页面保留旧操作及旧记录。部署回退先回退前端和后端到兼容版本，索引可保留且不影响旧业务；如需移除，仅在写入新客户端指标停止后单独删除该索引，不做破坏性数据回滚。索引建立期间观察 `ai_call_metrics` 写入锁等待，失败则停止发布并保持旧代码。
 

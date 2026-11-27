@@ -55,12 +55,14 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     if (Array.isArray(suites[suite])) suites[suite] = suites[suite].filter(file => !/^test\/mobile[-.]/i.test(file))
   }
   if (!Object.hasOwn(suites, name)) throw new Error(`Choose a suite: ${Object.keys(suites).join(', ')}`)
-  const singleBrowserFile = name === 'browser' && process.argv[3] === '--browser-file'
+  const validateBrowserFile = name === 'browser' && process.argv[3] === '--validate-browser-file'
+  const singleBrowserFile = name === 'browser' && (process.argv[3] === '--browser-file' || validateBrowserFile)
   if (singleBrowserFile) {
     const file = process.argv[4]
     if (process.argv.length !== 5) throw Error('无效的浏览器测试文件')
     const allowed = new Set([...suites.browser, ...moduleBrowserTests('frontend-student-learning', root)])
     suites.browser = [selectBrowserFile(file, allowed)]
+    if (validateBrowserFile) process.exit(0)
   }
   if (name === 'browser' && process.argv[3] === '--desktop-smoke') {
     suites.browser = ['test/desktop-photo-study.browser.integration.spec.mjs', 'test/desktop-wrongbook.browser.integration.spec.mjs', 'test/wrongbook-subject-archive.browser.integration.spec.mjs']

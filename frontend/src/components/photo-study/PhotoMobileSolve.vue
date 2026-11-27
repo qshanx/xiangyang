@@ -41,7 +41,7 @@
             </div>
           </figure>
           <template v-if="answer">
-            <h2>解析</h2><div v-html="renderRichMarkdown(answer.explanation)" />
+            <h2>解析</h2><div v-html="renderRichMarkdown(answer.explanation.replace(/\\n(?![A-Za-z])/g, '\n'))" />
             <p class="answer-label">答案</p><div v-html="renderRichMarkdown(answer.answer)" />
             <template v-if="linkedImages && candidate.card?.userAnswer">
               <p class="answer-label">原作答</p><div v-html="renderRichMarkdown(candidate.card.userAnswer)" />
@@ -127,7 +127,22 @@ const sourceRegions = computed(() => {
       x, y, width: Math.max(rect.x + rect.width, other.rect.x + other.rect.width) - x,
       height: Math.max(rect.y + rect.height, other.rect.y + other.rect.height) - y,
     } }
-  }))
+  })).map(region => {
+    if (!props.linkedImages || region.role !== 'material') return region
+    const page = props.batch.pages.find(item => item.id === region.pageId)
+    const containsQuestion = candidate?.regions.some(item => item.pageId === region.pageId && item.role !== 'material')
+      || props.batch.candidates.some(item => item.id !== candidate?.id && (photoCandidateOnPage(item, region.pageId)
+        || item.regions.some(other => other.pageId === region.pageId)))
+      || page?.agent?.questionFrames?.some(frame => frame.candidateId !== candidate?.id)
+    if (!page || containsQuestion) return region
+    // Give a dedicated continuation figure room for labels clipped by its detected box.
+    const { rect } = region
+    const horizontal = Math.ceil(page.width * 0.07), vertical = Math.ceil(page.height * 0.04)
+    const x = Math.max(0, rect.x - horizontal), y = Math.max(0, rect.y - vertical)
+    const width = Math.min(page.width, rect.x + rect.width + horizontal) - x
+    const height = Math.min(page.height, rect.y + rect.height + vertical) - y
+    return { ...region, rect: { x, y, width, height } }
+  })
 })
 const frames = computed(() => questions.value.flatMap(item => questionRegions(item).map(({ role, rect }, index) => {
   const { width, height } = props.page

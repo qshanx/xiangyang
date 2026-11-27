@@ -2,12 +2,17 @@ import type { WholePageSource, WholePageReview, PhotoPageAgentView } from '../..
 export type { WholePageSource, WholePageReview, PhotoPageAgentView, PhotoAssessment, PhotoReviewDecision, PhotoReviewCommand } from '../../../backend/src/student/photo-study/photo-agent-contract.ts'
 export { decodePhotoReviewCard } from '../../../backend/src/student/photo-study/photo-agent-contract.ts'
 export { validPhotoChoiceAnswer, validPhotoChoiceOptions } from '../../../backend/src/student/photo-study/photo-choice-options.ts'
+// The browser stops waiting independently of the service's 45-second page budget.
+export const PHOTO_TRANSCRIPTION_TIMEOUT = {
+  timeout: 50_000,
+  timeoutErrorMessage: '整页识别等待超时，原图已保留。',
+}
 export type PhotoMode = 'solve' | 'teacher' | 'collect'
 export type Rect = { x: number; y: number; width: number; height: number }
 export type Region = { role?: 'stem' | 'material' | 'answer'; pageId: string; rect: Rect }
 export type EditableCard = { title: string; type: string; subject: string | null; options: Array<{ label: string; content: string }>; userAnswer: string }
 export type PhotoVerification = { complete: boolean; structureConfirmed: boolean; missing: string[]; answerStatus: 'readable' | 'blank' | 'not_provided' | 'unreadable' | 'partial'; source: 'image' | 'user' }
-export type CandidateView = { possibleDuplicate?: boolean; source?: WholePageSource | null; displayRegions?: Region[]; review?: WholePageReview | null; sessionId?: string | null; savedQuestionId?: string | null; verification?: PhotoVerification | null; rawCard?: EditableCard | null; referenceStatus?: 'pending' | 'running' | 'ready' | 'failed' | 'unsolvable' | 'cancelled'; referenceAnswer?: { value: string; source: 'model_reference' | 'provided_reference' } | null; recognitionEvidence?: { complete: boolean; missing: string[]; hasVisualMaterial?: boolean; answerStatus: PhotoVerification['answerStatus']; source: 'image' | 'user' } | null; id: string; revision: number; regions: Region[]; selected: boolean; status: 'located' | 'recognizing' | 'source_ready' | 'ready' | 'failed' | 'needs_review' | 'collected' | 'excluded'; card: EditableCard | null; wrongQuestionId: number | null; error: string | null }
+export type CandidateView = { possibleDuplicate?: boolean; coachingCompleted?: true; source?: WholePageSource | null; displayRegions?: Region[]; review?: WholePageReview | null; sessionId?: string | null; savedQuestionId?: string | null; verification?: PhotoVerification | null; rawCard?: EditableCard | null; referenceStatus?: 'pending' | 'running' | 'ready' | 'failed' | 'unsolvable' | 'cancelled'; referenceAnswer?: { value: string; source: 'model_reference' | 'provided_reference' } | null; recognitionEvidence?: { complete: boolean; missing: string[]; hasVisualMaterial?: boolean; answerStatus: PhotoVerification['answerStatus']; source: 'image' | 'user' } | null; id: string; revision: number; regions: Region[]; selected: boolean; status: 'located' | 'recognizing' | 'source_ready' | 'ready' | 'failed' | 'needs_review' | 'collected' | 'excluded'; card: EditableCard | null; wrongQuestionId: number | null; error: string | null }
 export function photoSourceReady(candidate: CandidateView): boolean {
   const evidence = candidate.recognitionEvidence
   return (candidate.status === 'ready' || candidate.status === 'source_ready') && !!candidate.card?.title.trim() && !!candidate.card.type && evidence?.complete === true && Array.isArray(evidence.missing) && !evidence.missing.length
