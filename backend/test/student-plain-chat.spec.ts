@@ -149,6 +149,45 @@ for (const content of ['教材第九页写了什么？', '书上是怎么讲的�
   })
 }
 
+test('普通流式明确请求不存在的教材章节时，初查与补查均不调用模型或保存目录来源', async () => {
+  for (const initialResult of [true, false]) {
+    const f = createFixture(true)
+    const missing = { chunkId: -99, documentId: 21, content: '当前已验收的教材目录中不存在“第九十九章”。' }
+    const retrieval = (f.service as any).retrieval
+    retrieval.readConversationContext = async () => ({ background: '已核对合成教材', chunks: initialResult ? [missing] : [] })
+    retrieval.retrieve = async () => {
+      assert.equal(initialResult, false, '初查已确认章节不存在时不应再次检索')
+      return [missing]
+    }
+    const sourceCitations = (f.service as any).sourceCitations
+    let resolutions = 0
+    sourceCitations.resolve = async () => {
+      resolutions++
+      return [{ citationLabel: 'S1', documentId: 21 }]
+    }
+    sourceCitations.selectForAnswer = (_: string, sources: unknown[]) => sources
+
+    const send = async (content: string) => {
+      const events: any[] = []
+      for await (const event of f.service.streamMessage(41, 8, '合成学生', { content })) events.push(event)
+      return events
+    }
+    const events = await send('请根据教材说明第九十九章的主题。')
+    assert.equal(f.calls.length, 0)
+    assert.equal(resolutions, 0)
+    assert.deepEqual(events[0], { type: 'text_delta', text: missing.content })
+    assert.deepEqual(events.at(-1).sources, [])
+    assert.deepEqual(f.messages.at(-1).sources, [])
+
+    await send('为什么呢？')
+    assert.equal(f.calls.length, 1, '旧问题提到的不存在章节不得阻止普通追问')
+    assert.ok(f.calls[0].options.historyMessages?.length)
+
+    await send('那第一章是怎么讲的？')
+    assert.equal(f.calls.length, 2, '旧章的标记不得冒充当前章的检索结果')
+  }
+})
+
 test('教材单词查询只允许包含完整目标词的片段作为出处', async () => {
   const f = createFixture(true)
   const retrieval = (f.service as any).retrieval

@@ -120,6 +120,13 @@ type StudentMessageStreamEvent =
 
 const unverifiedTextbookSourceNotice = '当前无法核验所选教材的相关原文和来源，请稍后重试或换个问题。'
 
+function confirmedMissingChapterNotice(question: string, chunks: ChunkResult[]): string | undefined {
+  if (chunks.length !== 1 || chunks[0].chunkId !== -99) return
+  // Retrieval can prepend earlier turns. Its deterministic notice must refer to this turn's chapter.
+  const chapter = question.replace(/\s+/g, '').match(/第[一二三四五六七八九十百零〇\d]+章/)?.[0]
+  if (chapter && chunks[0].content.startsWith(`当前已验收的教材目录中不存在“${chapter}”`)) return chunks[0].content
+}
+
 function normalizeTextbookWordText(text: string): string {
   return text.normalize('NFKC').toLowerCase().replace(/(?<=[a-z])’(?=[a-z])/g, "'")
 }
@@ -2542,9 +2549,18 @@ async *streamMessage(
 
     const outsideTextbook = /教材外|课本外|书外/.test(dto.content)
     const asksForTextbook = !outsideTextbook && /教材|课本|书上|书中|书里|这本书|原文|出处|来源|页码/.test(dto.content)
+    const canReportMissingChapter = ordinaryConversation && !boundCard && !dto.agentSubmission
+      && !conversationTurn.articleFocused && !outsideTextbook && !dto.attachments?.length
+      && dto[processTurn]?.resumeContent === undefined
     const lookupWord = ordinaryConversation && asksForTextbook && !boundCard && !conversationTurn.articleFocused
       && !dto.agentSubmission ? textbookLookupWord(dto.content) : undefined
     chunks = chunksContainingWord(chunks, lookupWord)
+    const initialMissingChapter = canReportMissingChapter ? confirmedMissingChapterNotice(dto.content, chunks) : undefined
+    if (initialMissingChapter) {
+      yield { type: 'text_delta', text: initialMissingChapter }
+      yield* completeTurn(initialMissingChapter, [])
+      return
+    }
     const conversationBackground = conversationTurn.options.conversationBackground
     if (conversationBackground !== undefined && chunks.length) {
       try {
@@ -2563,16 +2579,23 @@ async *streamMessage(
     const casual = isStudentGreeting(dto.content) || /^(?:谢谢|多谢|感谢|好的|明白了|再见|不用了)[！!。.?？~～\s]*$/i.test(dto.content.trim())
     if (!boundCard && ordinaryConversation && selectedKbIds.length > 0 && !dto.agentSubmission && !casual && !conversationTurn.articleFocused
       && dto[processTurn]?.resumeContent === undefined && candidateSources.length === 0) {
+      let missingChapter: string | undefined
       try {
         const previous = (conversationTurn.options.historyMessages || []).filter(row => row.role === 'user' && !row.contextKind)
           .slice(-2).map(row => row.content.slice(0, 600)).join('\n')
         const query = previous && /这|那|刚才|上[一句步题]|继续|为什么|怎么/.test(dto.content)
           ? `${previous}\n追问：${llmQuestion}` : llmQuestion
         chunks = chunksContainingWord(await this.retrieval.retrieve(query, selectedKbIds, 5), lookupWord)
-        candidateSources = await this.sourceCitations.resolve(chunks)
+        missingChapter = canReportMissingChapter ? confirmedMissingChapterNotice(dto.content, chunks) : undefined
+        if (!missingChapter) candidateSources = await this.sourceCitations.resolve(chunks)
       } catch {
         signal?.throwIfAborted()
         chunks = []
+      }
+      if (missingChapter) {
+        yield { type: 'text_delta', text: missingChapter }
+        yield* completeTurn(missingChapter, [])
+        return
       }
       if (candidateSources.length > 0) {
         conversationTurn.options.conversationBackground = '教材依据以本轮检索片段及其来源为准。'
