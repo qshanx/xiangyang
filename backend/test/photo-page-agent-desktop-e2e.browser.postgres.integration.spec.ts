@@ -791,7 +791,10 @@ function crossPageScenarios() {
    assert.ok(rows.every(x=>x.status==='pass'),rows.filter(x=>x.status==='fail').map(x=>x.name+': '+x.error).join('; '))
    async function returnCompletedToBatch(sessionPath: string, source: string) {
     await go('.coaching-completed')
-    assert.equal(new URL(page.url()).pathname, sessionPath, '已保存后留在同一辅导页')
+    assert.equal(new URL(page.url()).pathname, sessionPath, '完成后回到同一会话的原题解题页')
+    await go('.original-review-title')
+    assert.equal(await page.$eval('.phase-steps [aria-current="step"]', button => button.textContent?.replace(/^\d+/, '').trim()), '学习地图')
+    assert.equal(await page.$('.question-card'), null, '原题页不继续显示变式卡')
     assert.equal(await page.$eval('.coaching-completed', node => node.textContent?.trim()), '本题已完成')
     const target = new URL(new URL(page.url()).searchParams.get('returnTo')!, base)
     assert.equal(target.searchParams.get('batch'), new URL(source).searchParams.get('batch'))
@@ -886,6 +889,9 @@ function crossPageScenarios() {
    await click('.start-learning:not(:disabled)')
    await go('.coaching-completed')
    assert.equal(new URL(page.url()).pathname,sessionPath)
+   await go('.original-review-title')
+   await click('.phase-steps button:last-child:not(:disabled)')
+   await go('.question-card')
    await page.waitForFunction(()=>document.querySelector('.photo-session-coach .conversation')?.textContent?.includes('答案正确。'))
    assert.equal(await page.$eval('[aria-label="题卡答案"]',(input: HTMLInputElement)=>input.value),'[1,+∞)')
    const reopened=await snapshot()
@@ -908,6 +914,13 @@ function crossPageScenarios() {
    await go('.photo-session-coach .learning-map')
    const q8Path=new URL(page.url()).pathname
    const q8Snapshot=()=>call('photo-study/sessions/'+q8Path.split('/').at(-1)+'/coaching')
+   const originalQ8Answer = '原题我的答案是 x<-1 或 x>2。'
+   const originalComposer = '[aria-label="给教练的消息"]:not([readonly])'
+   await go(originalComposer)
+   await page.locator(originalComposer).fill(originalQ8Answer)
+   await click('.photo-session-coach .input-row button[type="submit"]:not(:disabled)')
+   await until(async () => (await q8Snapshot()).messages.some(message => message.role === 'user' && message.content === originalQ8Answer))
+   await go('.phase-steps button:last-child:not(:disabled)')
    Math.random=()=>0.1
    try {
     await click('.phase-steps button:last-child:not(:disabled)')
@@ -931,12 +944,24 @@ function crossPageScenarios() {
    await go('.learning-controls .stage-next:not(:disabled)')
    await q8Shot('1172-Q8-02-首答正确')
    await click('.learning-controls .stage-next')
+   async function expectOriginalQ8Answer() {
+    await page.waitForFunction(text => {
+     const answer = document.querySelector('[data-original-answer]')
+     const conversation = answer?.closest('.conversation')
+     if (!answer?.textContent?.includes(text) || !conversation) return false
+     const row = answer.getBoundingClientRect(), viewport = conversation.getBoundingClientRect()
+     return row.top >= viewport.top - 1 && row.bottom <= viewport.bottom + 1
+    }, {}, originalQ8Answer)
+   }
+   await expectOriginalQ8Answer()
    await returnCompletedToBatch(q8Path, q8Source)
    const q8Done=await q8Snapshot()
    assert.ok(q8Done.completion?.completedAt)
    await click('.start-learning:not(:disabled)')
    await go('.coaching-completed')
    assert.equal(new URL(page.url()).pathname,q8Path)
+   await go('.original-review-title')
+   await expectOriginalQ8Answer()
    const q8Readback=await q8Snapshot()
    assert.deepEqual(q8Readback.completion,q8Done.completion)
    assert.deepEqual(q8Readback.dialoguePractice.rounds,q8Graded.dialoguePractice.rounds)
@@ -1018,6 +1043,9 @@ function crossPageScenarios() {
    await click('.start-learning:not(:disabled)')
    await go('.coaching-completed')
    assert.equal(new URL(page.url()).pathname,recurrencePath)
+   await go('.original-review-title')
+   await click('.phase-steps button:last-child:not(:disabled)')
+   await go('.question-card')
    const recurrenceReadback = await recurrenceSnapshot()
    assert.deepEqual(recurrenceReadback.completion,completed.completion)
    assert.deepEqual(recurrenceReadback.dialoguePractice.rounds,corrected.dialoguePractice.rounds)
@@ -1089,6 +1117,7 @@ function crossPageScenarios() {
     await click('.start-learning:not(:disabled)')
     await go('.coaching-completed')
     assert.equal(new URL(page.url()).pathname,session.pathname)
+    await go('.original-review-title')
     const restarted = await snapshot()
     assert.deepEqual(restarted.completion,finished.completion)
     assert.deepEqual(restarted.dialoguePractice.rounds,graded.dialoguePractice.rounds)

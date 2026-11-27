@@ -236,7 +236,11 @@ export class QuestionCoachingService {
     if (!['dialogue_pause', 'dialogue_cancel'].includes(body.action) && state.dialoguePending && (state.dialoguePending.requestId !== body.requestId || state.dialoguePending.fingerprint !== fingerprint)) throw new ConflictException('有一条练习回答等待处理，请先重试该回答')
     if (body.action === 'complete') {
       if (!['practice', 'review'].includes(state.viewPhase || state.phase) || !canCompleteCoaching(state)) throw new BadRequestException('先完成并答对一道变式题')
+      const returnToOriginal = row.target.kind === 'photo-session' && body.viewPhase === 'guide'
       await this.saveCoaching(row, { ...state, completion: state.completion || { requestId: body.requestId, completedAt: new Date().toISOString() }, version: state.version + 1,
+        ...(returnToOriginal ? { viewPhase: 'guide' as const } : {}),
+        ...(returnToOriginal && state.dialoguePractice?.status === 'active'
+          ? { dialoguePractice: { ...state.dialoguePractice, status: 'paused' as const } } : {}),
         learningRequests: [...(state.learningRequests || []), { requestId: body.requestId, fingerprint }] })
       return this.coaching(userId, id)
     }
