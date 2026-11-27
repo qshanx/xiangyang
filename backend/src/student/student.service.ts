@@ -2299,7 +2299,7 @@ async *streamMessage(
         if (result) {
           const attachments = result.job ? [reportAttachment(result.job)] : undefined
           const assistant = await this.prisma.chatMessage.update({ where: { id: process.assistantMessageId }, data: {
-            content: result.content, contentType: result.job ? 'learning_report' : null,
+            content: result.content, contentType: result.job ? 'learning_report' : result.contentType ?? null,
             ...(attachments ? { attachments } : {}),
           } })
           const user = await this.prisma.chatMessage.findUniqueOrThrow({ where: { id: process.userMessageId } })
