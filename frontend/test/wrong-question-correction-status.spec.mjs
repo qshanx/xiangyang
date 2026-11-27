@@ -10,6 +10,8 @@ import {
   formatWrongQuestionAnswer,
   wrongQuestionTypeLabel,
   encodeLegacyMultiChoiceAnswer,
+  prioritizeWrongQuestions,
+  groupWrongQuestionsByKnowledgePoint,
 } from '../src/modules/wrong-question-correction.ts'
 
 const wrongBookSource = readFileSync(
@@ -56,6 +58,41 @@ test('错题列表只接受明确的知识点关联状态，并兼容旧接口�
     id: 9, questionId: 11, resolved: false, title: '坏状态', wrongCount: 1,
     knowledgePoints: [], knowledgePointStatus: 'guess', options: [], userAnswer: '', correctAnswer: '',
   }]), /wrong_question_invalid_response/)
+})
+
+test('已知复错优先，同组保留收录顺序，旧题累计未知', () => {
+  const [resolvedRepeated, pendingSingle, pendingUnknown, pendingRepeated, pendingRepeatedLater, resolvedSingle] =
+    decodeWrongQuestionList([
+      { id: 1, questionId: 1, resolved: true, wrongCount: 0, errorOccurrenceCount: 4 },
+      { id: 2, questionId: 2, resolved: false, wrongCount: 1, errorOccurrenceCount: 1 },
+      { id: 3, questionId: 3, resolved: false, wrongCount: 5, errorOccurrenceCount: null },
+      { id: 4, questionId: 4, resolved: false, wrongCount: 1, errorOccurrenceCount: 2 },
+      { id: 5, questionId: 5, resolved: false, wrongCount: 2, errorOccurrenceCount: 3 },
+      { id: 6, questionId: 6, resolved: true, wrongCount: 0 },
+    ])
+  assert.equal(pendingUnknown.errorOccurrenceCount, undefined)
+  assert.equal(resolvedSingle.errorOccurrenceCount, undefined)
+  assert.deepEqual([pendingRepeated.wrongCount, pendingRepeated.errorOccurrenceCount], [1, 2])
+  const input = [resolvedRepeated, pendingSingle, pendingUnknown, pendingRepeated, pendingRepeatedLater, resolvedSingle]
+  assert.deepEqual(prioritizeWrongQuestions(input).map(item => item.id), [4, 5, 2, 3, 1, 6])
+  assert.deepEqual(input.map(item => item.id), [1, 2, 3, 4, 5, 6])
+})
+
+test('知识点按正式目录区分同名项，未知历史不推断为复错或从未复错', () => {
+  const first = { ref: 'knowledge-point:11', name: '因式分解', chapterTitle: '第一章' }
+  const second = { ref: 'knowledge-point:22', name: '因式分解', chapterTitle: '第二章' }
+  const rows = decodeWrongQuestionList([
+    { id: 1, questionId: 1, resolved: false, wrongCount: 1, errorOccurrenceCount: 3, catalogKnowledgePoints: [first, first] },
+    { id: 2, questionId: 2, resolved: false, wrongCount: 5, catalogKnowledgePoints: [first] },
+    { id: 3, questionId: 3, resolved: true, wrongCount: 0, catalogKnowledgePoints: [second] },
+    { id: 4, questionId: 4, resolved: false, wrongCount: 1, knowledgePoints: [first.name], knowledgePointStatus: 'pending' },
+    { id: 5, questionId: 5, resolved: false, wrongCount: 1, knowledgePoints: [first.name], catalogKnowledgePoints: [{ ...first, ref: 'wrong-question:11' }] },
+  ])
+  assert.deepEqual(groupWrongQuestionsByKnowledgePoint(rows), [
+    { ref: first.ref, label: '因式分解 · 第一章', summary: '待订正 2 题 · 已知复错 1 题' },
+    { ref: second.ref, label: '因式分解 · 第二章', summary: '待订正 0 题' },
+  ])
+  assert.deepEqual(groupWrongQuestionsByKnowledgePoint(rows.slice(3)), [])
 })
 
 test('错题详情展示已有知识点，不用空占位挤占作答区', () => {
