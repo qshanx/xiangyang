@@ -200,6 +200,12 @@
                     <button v-if="readerFrameUrl" type="button" class="reader-window-button" @click="openReaderInNewWindow">新窗口打开</button>
                   </div>
                   <div v-if="readerLoading" class="reader-state">正在载入教材原页...</div>
+                  <img
+                    v-else-if="readerVersionRef && readerFrameUrl"
+                    :src="readerFrameUrl"
+                    class="reader-image"
+                    :alt="`${selectedOutlineDocument.fileName} 第 ${readerPage} 页`"
+                  />
                   <iframe
                     v-else-if="readerFrameUrl"
                     :key="readerFrameUrl"
@@ -414,6 +420,7 @@
 
     <el-dialog v-model="structuredSourceVisible" :title="`原书 PDF 第 ${readerPage} 页`" width="90vw" top="3vh" append-to-body destroy-on-close @closed="closeOutlinePreview">
       <div v-if="readerLoading" class="reader-state">正在载入教材原页...</div>
+      <img v-else-if="readerVersionRef && readerFrameUrl" :src="readerFrameUrl" class="reader-image" :alt="`原书 PDF 第 ${readerPage} 页`" />
       <iframe v-else-if="readerFrameUrl" :key="readerFrameUrl" :src="readerFrameUrl" class="reader-frame" :title="`原书 PDF 第 ${readerPage} 页`" />
       <div v-else class="reader-state">教材原页暂未载入，请关闭后重试。</div>
     </el-dialog>
@@ -541,6 +548,7 @@ const selectedOutlineDocId = ref<number | null>(null)
 const openingOutlinePage = ref('')
 const readerBlobUrl = ref('')
 const readerDocumentId = ref<number | null>(null)
+const readerVersionRef = ref('')
 const readerPage = ref(1)
 const readerLoading = ref(false)
 let readerRun = 0
@@ -629,9 +637,10 @@ const selectedOutlineDocument = computed<any | null>(() => {
   return outlineDocuments.value.find(doc => doc.id === selectedOutlineDocId.value)
     || preferredOutlineDocument(outlineDocuments.value)
 })
-const readerFrameUrl = computed(() => readerBlobUrl.value
-  ? `${readerBlobUrl.value}#page=${readerPage.value}&view=FitH`
-  : '')
+const readerFrameUrl = computed(() => {
+  if (!readerBlobUrl.value || readerVersionRef.value) return readerBlobUrl.value
+  return `${readerBlobUrl.value}#page=${readerPage.value}&view=FitH`
+})
 const outlineSectionCount = computed(() => (selectedOutlineDocument.value?.outlines || [])
   .reduce((total: number, chapter: any) => total + (chapter.sections?.length || 0), 0))
 const embeddingStatusLabel = (status: number) => ['待向量化', '向量化中', '已入向量', '向量化失败'][status] || '待向量化'
@@ -969,6 +978,7 @@ function closeOutlinePreview() {
   if (readerBlobUrl.value) URL.revokeObjectURL(readerBlobUrl.value)
   readerBlobUrl.value = ''
   readerDocumentId.value = null
+  readerVersionRef.value = ''
   openingOutlinePage.value = ''
   readerLoading.value = false
 }
@@ -978,19 +988,27 @@ async function openOutlinePage(document: any, pageNumber: number) {
   readerController?.abort()
   const controller = new AbortController()
   readerController = controller
+  const versionRef = document.versionRef || ''
   openingOutlinePage.value = `${document.id}-${pageNumber}`
   readerLoading.value = true
   try {
-    if (readerDocumentId.value !== document.id || !readerBlobUrl.value) {
+    const sameSource = readerDocumentId.value === document.id && readerVersionRef.value === versionRef
+    if (!sameSource || !readerBlobUrl.value || (versionRef && readerPage.value !== pageNumber)) {
       if (readerBlobUrl.value) URL.revokeObjectURL(readerBlobUrl.value)
       readerBlobUrl.value = ''
       readerDocumentId.value = null
-      const blob = await request.get(`/knowledge-admin/documents/${document.id}/file`, {
-        responseType: 'blob', timeout: 120000, signal: controller.signal,
+      readerVersionRef.value = ''
+      const documentPath = `/knowledge-admin/documents/${document.id}`
+      const path = versionRef ? `${documentPath}/pages/${pageNumber}` : `${documentPath}/file`
+      const blob = await request.get(path, {
+        ...(versionRef ? { params: { versionRef } } : {}),
+        responseType: 'blob', timeout: versionRef ? 20_000 : 120_000, signal: controller.signal,
       }) as Blob
       if (current !== readerRun) return
+      if (versionRef && blob.type !== 'image/png') throw new Error('Invalid textbook page image')
       readerBlobUrl.value = URL.createObjectURL(blob)
       readerDocumentId.value = document.id
+      readerVersionRef.value = versionRef
     }
     readerPage.value = pageNumber
   } catch (error: any) {
@@ -1458,6 +1476,7 @@ async function copyPreviewText() {
 .reader-window-button:active { transform: translateY(1px); }
 .reader-window-button:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 .reader-frame { display: block; width: 100%; height: 660px; border: 0; background: #fff; }
+.reader-image { display: block; width: 100%; height: auto; background: #fff; }
 .reader-state { min-height: 660px; display: grid; place-items: center; padding: 24px; color: var(--color-text-secondary); font-size: 13px; text-align: center; }
 
 @media (max-width: 767px) {
