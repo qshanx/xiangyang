@@ -1,3 +1,4 @@
+import { learnerMaterialCatalogWhere, learnerMaterialDocumentWhere } from '../../../common/learner-material-catalog-where'
 import type {
   AvailableLearningMaterial,
   ContentCatalog,
@@ -268,13 +269,7 @@ export class PrismaContentCatalog implements ContentCatalog {
     let candidates: Awaited<ReturnType<ContentCatalogStore['knowledgeBase']['findMany']>>
     try {
       candidates = await this.store.knowledgeBase.findMany({
-        where: {
-          isActive: 1,
-          parseStatus: 2,
-          embeddingStatus: 2,
-          totalChunks: { gt: 0 },
-          subjectId: { not: null },
-        },
+        where: learnerMaterialCatalogWhere,
         select: {
           id: true,
           name: true,
@@ -284,7 +279,7 @@ export class PrismaContentCatalog implements ContentCatalog {
           subject: { select: { id: true, name: true, sortOrder: true } },
           grade: { select: { name: true } },
           textbook: { select: { name: true } },
-          _count: { select: { documents: { where: { qualityStatus: { not: 3 } } } } },
+          _count: { select: { documents: { where: learnerMaterialDocumentWhere } } },
         },
         orderBy: [{ subject: { sortOrder: 'asc' } }, { subjectId: 'asc' }, { sortOrder: 'asc' }, { id: 'asc' }],
       })

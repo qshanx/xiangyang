@@ -488,7 +488,7 @@ export class StudentService {
     const resolution = await this.chatSessions.resolveTeachingInstruction(session.id, userId, {
       question: dto.content, subject: session.subject || '', authorizedKnowledgeBaseIds: kbIds,
       modelAlias: model?.modelAlias || null, requireKnowledgeBase: !!dto.taskRef || !!dto.contentScope,
-    }, signal ? { signal } : undefined)
+    }, { observedSelectedKbIds: session.selectedKbIds, signal })
     return { resolution, model, kbIds }
   }
 

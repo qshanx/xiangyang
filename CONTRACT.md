@@ -1042,6 +1042,10 @@ V2 payload、事件和 replay 不得含 ORM ID、答案、题目正文、讲解�
 
 创建/修改新增 `coachEnabled?: boolean`、`requiresKnowledgeBase?: boolean`，同时使用已有 `description` 作为适用场景（教练指令必填，最多 1000 字）、`systemPrompt`（1–30000 字）、`knowledgeBaseIds` 和 `status: 0 | 1 | 2`。省略 coachEnabled 保持已有指令用途；前端新建默认为教练指令草稿。通用指令不绑定知识库；教材指令绑定为空时适用于当前学生已授权教材。已发布配置最多 100 条进入选择候选，超限返回 unavailable。
 
+#494 和 #880 的列表行内配置沿用现有创建和更新入口。可选 `coachScope: { subjectId: number | null; materialId: number | null }` 随指令回读，省略时保留原配置。双空适用全局，仅指定学科适用该学科全部教材。选择具体教材时同时提供所属学科；`materialId` 对应学生「选择教材」里所选的具体材料，与教材所属版本字典分组分开。服务端校验材料与学科关系，在原版本发布事务内拒绝同一已发布范围的重复指令。`GET /prompt-admin/coach-scope-options` 仅允许当前超级管理员角色访问，沿用 `prompt:view`，返回 `{ subjects: [{ id, name }], textbooks: [{ id, name, subjectId, gradeName }] }`，其中 `textbooks[].id` 对应 `materialId`，`gradeName` 可为空。未显式配置范围的指令继续使用旧知识库绑定。
+
+教学范围取自服务端已授权且所选的材料。新选择按具体教材、学科、全局筛选，再走现有教学选择与版本固定。选中同学科的多册时匹配学科范围；材料范围无法确定时使用全局或现有兼容规则。已有会话沿用固定版本及现行换目标条件。空会话在首条消息写入前换教材时清除旧指令引用，下一次发送重新选择。范围和旧绑定保存在现有配置与不可变 JSON 快照，无需数据库迁移；回滚前可停用显式范围规则，旧版仍能读取旧知识库绑定。
+
 发布在事务中生成不可变 KnowledgePromptVersion，并更新 currentVersionId；同内容保存不生成重复版本。升级为教练指令时脱离旧知识库 1:1 写入口；旧 N:N 默认指令保留兼容。DELETE 语义改为停用并保留历史，不再物理删除；释放默认绑定。停用后下一轮提问停止使用该指令，已经开始的模型请求不做远程撤回。
 
 内部 `TeachingInstructions.resolve` 返回 selected / legacy / clarify / unavailable。服务端会话参与者持久化指令版本引用，客户端不提供指令正文或版本；模型只能选已发布、适用的候选。普通追问使用旧版本，明确换目标后切换；回答落库会重新检查会话版本，另一页面已换目标时不写入旧回答。选择和教学均使用 ChatCompletionPort，复用 `STUDENT_V1_SSE_AI_GATEWAY_ENABLED` 与 `AI_GATEWAY_MODEL_ALIASES`；未配置时新路径失败关闭，不直连模型。

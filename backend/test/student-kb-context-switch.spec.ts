@@ -101,7 +101,7 @@ test('a message request cannot override the knowledge bases stored on its conver
   assert.equal(messageWriteCount, 0)
 })
 
-test('an empty conversation can adopt a different knowledge base', async () => {
+test('an empty conversation adopts a different knowledge base and clears its pinned instruction in the same write', async () => {
   let savedData: any = null
   const prisma: any = {
     chatSession: {
@@ -109,6 +109,7 @@ test('an empty conversation can adopt a different knowledge base', async () => {
         id: 300,
         userId: 1,
         selectedKbIds: '[62]',
+        instructionVersionId: 9,
         totalMessages: 0,
         _count: { messages: 0 },
       }),
@@ -128,7 +129,7 @@ test('an empty conversation can adopt a different knowledge base', async () => {
 
   await createChatSessions(prisma).update(300, 1, { kbIds: [73] })
 
-  assert.deepEqual(savedData, { selectedKbIds: '[73]' })
+  assert.deepEqual(savedData, { selectedKbIds: '[73]', instructionVersionId: null })
 })
 
 test('a concurrent first message wins over an in-place knowledge-base switch', async () => {
@@ -238,10 +239,12 @@ test('the same knowledge-base set in a different order is not treated as a switc
         totalMessages: 2,
         _count: { messages: 2 },
       }),
-      update: async ({ data }: any) => {
+      updateMany: async ({ where, data }: any) => {
+        assert.deepEqual(where, { id: 302, userId: 1, selectedKbIds: '[73,62]' })
         savedData = data
-        return { id: 302, ...data }
+        return { count: 1 }
       },
+      findUnique: async () => ({ id: 302, ...savedData }),
     },
     userRole: {
       findMany: async () => [{ roleId: 1, role: { name: 'admin_super' } }],

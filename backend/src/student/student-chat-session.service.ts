@@ -32,16 +32,20 @@ export class StudentChatSessionService {
     sessionId: number,
     userId: number,
     input: Omit<Parameters<TeachingInstructions['resolve']>[0], 'currentVersionId'>,
-    options?: Parameters<TeachingInstructions['resolve']>[1],
+    options?: NonNullable<Parameters<TeachingInstructions['resolve']>[1]> & { observedSelectedKbIds?: string | null },
   ) {
     if (!this.teachingInstructions) throw new Error('TeachingInstructions is unavailable')
     const session = await this.prisma.chatSession.findFirst({ where: { id: sessionId, userId, status: 1 } })
     if (!session) throw new NotFoundException('对话不存在')
-    options?.signal?.throwIfAborted()
-    const result = await this.teachingInstructions.resolve({ ...input, currentVersionId: session.instructionVersionId }, options)
+    const { signal, observedSelectedKbIds = session.selectedKbIds } = options ?? {}
+    signal?.throwIfAborted()
+    if (observedSelectedKbIds !== session.selectedKbIds) throw new ConflictException('学习目标已在其他页面变化，请重试')
+    const result = await this.teachingInstructions.resolve(
+      { ...input, currentVersionId: session.instructionVersionId }, signal ? { signal } : undefined,
+    )
     if (result.kind === 'selected' && result.instruction.versionId !== session.instructionVersionId) {
       const changed = await this.prisma.chatSession.updateMany({
-        where: { id: sessionId, userId, status: 1, instructionVersionId: session.instructionVersionId, selectedKbIds: session.selectedKbIds },
+        where: { id: sessionId, userId, status: 1, instructionVersionId: session.instructionVersionId, selectedKbIds: observedSelectedKbIds },
         data: { instructionVersionId: result.instruction.versionId },
       })
       if (changed.count !== 1) throw new ConflictException('学习目标已在其他页面变化，请重试')
@@ -103,14 +107,14 @@ export class StudentChatSessionService {
       const messageCount = Math.max(session.totalMessages, session._count.messages)
       if (messageCount > 0 && kbChanged) throw this.kbSwitchRequiresNewSession()
 
-      data.selectedKbIds = JSON.stringify(nextKbIds)
-      if (kbChanged) {
+      const selectedKbIds = JSON.stringify(nextKbIds)
+      if (kbChanged || session.selectedKbIds !== selectedKbIds) {
         const updated = await this.prisma.chatSession.updateMany({
-          where: { id, userId, totalMessages: 0, selectedKbIds: session.selectedKbIds },
-          data,
+          where: { id, userId, selectedKbIds: session.selectedKbIds, ...(kbChanged ? { totalMessages: 0 } : {}) },
+          data: { ...data, selectedKbIds, ...(kbChanged ? { instructionVersionId: null } : {}) },
         })
-        if (updated.count !== 1) throw this.kbSwitchRequiresNewSession()
-        return this.prisma.chatSession.findUnique({ where: { id } })
+        if (updated.count === 1) return this.prisma.chatSession.findUnique({ where: { id } })
+        if (kbChanged) throw this.kbSwitchRequiresNewSession()
       }
     }
 
