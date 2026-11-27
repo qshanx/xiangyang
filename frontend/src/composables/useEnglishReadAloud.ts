@@ -46,6 +46,24 @@ export function useEnglishReadAloud(options: {
   const readAloudBlockLoads = new Map<string, Promise<void>>()
   const READ_ALOUD_REQUEST_TIMEOUT_MS = 30_000
   const readAloudExpanded = ref(false)
+  // Match the wide coaching layout and exclude ordinary chat's short landscape layout.
+  const desktopViewport = window.matchMedia('(min-width: 901px), (min-width: 900px) and (min-height: 501px)')
+  const readAloudRate = ref<1 | 0.8 | undefined>(desktopViewport.matches ? 1 : undefined)
+
+  function setReadAloudRate(rate: 1 | 0.8 | undefined) {
+    readAloudRate.value = rate
+    if (activeReadAudio) activeReadAudio.playbackRate = rate ?? 1
+  }
+
+  function syncReadAloudViewport() {
+    setReadAloudRate(desktopViewport.matches ? 1 : undefined)
+  }
+
+  function toggleReadAloudSlow() {
+    if (readAloudRate.value !== undefined) setReadAloudRate(readAloudRate.value === 1 ? 0.8 : 1)
+  }
+
+  desktopViewport.addEventListener('change', syncReadAloudViewport)
 
   // A display heuristic, not a grammar check. Never join words across Chinese
   // explanations or slash-separated lists to manufacture a sentence.
@@ -368,6 +386,7 @@ export function useEnglishReadAloud(options: {
       if (!isCurrentReadAloudSource(input)) { stopReadAloud(); return }
       activeReadUrl = URL.createObjectURL(blob)
       const audio = new Audio(activeReadUrl)
+      audio.playbackRate = readAloudRate.value ?? 1
       activeReadAudio = audio
       const onPlay = () => {
         if (requestId === readAloudRequestId && activeReadAudio === audio) setReadAloudState(input.key, 'playing')
@@ -516,7 +535,10 @@ export function useEnglishReadAloud(options: {
       if (message.role === 'assistant' && !message.streaming) void loadReadAloudBlocks(message as Record<string, unknown>)
     }
   }, { deep: true, flush: 'post' })
-  onUnmounted(() => { readAloudMounted = false; stopReadAloud(); resetReadAloudPreparation(); disposeReadAloudCooldowns() })
+  onUnmounted(() => {
+    desktopViewport.removeEventListener('change', syncReadAloudViewport)
+    readAloudMounted = false; stopReadAloud(); resetReadAloudPreparation(); disposeReadAloudCooldowns()
+  })
 
-  return { vReadAloud, readAloudBlocksFor, readAloudBlocksFailedFor, stopReadAloud, readAloudExpanded, hasReadAloudContent, toggleReadAloudExtras }
+  return { vReadAloud, readAloudBlocksFor, readAloudBlocksFailedFor, stopReadAloud, readAloudExpanded, hasReadAloudContent, toggleReadAloudExtras, readAloudRate, toggleReadAloudSlow }
 }
