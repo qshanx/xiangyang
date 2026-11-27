@@ -293,7 +293,7 @@ function followUpContext(cwd, selection, state) {
   if (requirements.reviewScope) {
     if (read('context.json') !== scopedContext(requirements)) throw new Error('增量复核基线上下文不一致。')
     if (parent.standards.verdict === 'pass' && parent.spec.verdict === 'pass') {
-      validateScopeEvidence(parent, requirements.criteria, requirements)
+      validateReview(parent, captured.identity, requirements.criteria, requirements)
     }
   }
   if (requirements.followUp) {
