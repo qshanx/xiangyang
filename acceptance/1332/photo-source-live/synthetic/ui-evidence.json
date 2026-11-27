@@ -1,0 +1,14 @@
+{
+  "head": "6a855f53b90117e331821b56a29efde864e13880",
+  "photoSource": {
+    "version": "xiangyang-photo-source/v1",
+    "repository": "qshanx/xiangyang",
+    "head": "6a855f53b90117e331821b56a29efde864e13880",
+    "caseId": "WX-20261125-1888-Q23",
+    "imageSha256": "13fdb4a4b117301425627951b94e2ba2e3b56cdcdcce1ef0183a9472d1d239f1",
+    "runner": "daoer-mac-ci",
+    "keyId": "mac-20260920",
+    "issuedAt": 1795794701,
+    "expiresAt": 1796399501
+  }
+}
