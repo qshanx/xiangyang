@@ -533,6 +533,20 @@ export class KnowledgeAdminController {
     return res.sendFile(file.filePath)
   }
 
+  @Get('documents/:docId/pages/:page') @Permission('knowledge_base:view')
+  async getDocumentPage(@Param('docId') docId: string, @Param('page', ParseIntPipe) page: number,
+    @Query('versionRef') versionRef: string | undefined, @Req() req: any, @Res() res: Response) {
+    this.assertVersionReaderQuery(req, ['versionRef'])
+    const documentId = this.versionReaderDocumentId(docId)
+    const expectedVersionRef = versionRef === undefined ? undefined : this.versionReaderVersionRef(versionRef)
+    if (expectedVersionRef) this.assertVersionBelongsToDocument(expectedVersionRef, documentId)
+    const preview = await this.service.getDocumentPage(documentId, page, expectedVersionRef, req?.user?.id, req?.user?.activeRole)
+    res.setHeader('Cache-Control', 'private, no-store')
+    res.setHeader('X-Textbook-Document-Version', preview.versionRef)
+    res.setHeader('X-Textbook-PDF-Page', String(preview.page))
+    return res.type('image/png').send(preview.png)
+  }
+
   @Put('documents/:docId/content') @Permission('knowledge_base:edit')
   saveDocumentContent(@Param('docId', ParseIntPipe) docId: number, @Body() body: { text: string }) {
     if (!body.text) throw new BadRequestException('内容不能为空')

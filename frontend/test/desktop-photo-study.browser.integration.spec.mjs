@@ -261,6 +261,7 @@ for (const mode of ['teacher', 'collect']) test(`desktop ${mode} shows the same 
   assert.equal(await page.$('.photo-session-coach'), null)
   await page.waitForFunction(() => document.querySelector('.original-panel img')?.naturalWidth > 0)
   assert.deepEqual(await page.$$eval('[aria-label="批改概况"] span', nodes => nodes.map(node => node.textContent)), ['正确 1', '错误 1', '未判断 8'])
+  assert.equal(await page.$('[aria-label="识别达到批次上限"]'), null)
   assert.deepEqual(await page.$$eval('.desktop-record nav button', nodes => nodes.slice(0, 3).map(node => node.title)), ['回答错误', '未识别到作答', '回答正确'])
   assert.match(await page.$eval('.desktop-record .answer', node => node.textContent), /原作答 B\s*参考答案 D\s*回答错误/)
   await shot('full-page')
@@ -304,5 +305,78 @@ for (const mode of ['teacher', 'collect']) test(`desktop ${mode} shows the same 
    assert.equal(await page.$('.start-learning'), null)
   }
   assert.deepEqual(unexpected, [])
+ } finally { await browser.close() }
+})
+
+for (const mode of ['teacher', 'collect']) test(`desktop ${mode} warns at the batch limit and can scan the remaining area`, { skip: !base || !chrome, timeout: 25000 }, async () => {
+ const { default: puppeteer } = await import('puppeteer-core')
+ const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+ const image = readFileSync(new URL('../../docs/acceptance/photo-two-entry/images/diagram-desktop.png', import.meta.url))
+ const candidate = n => ({ id: `capacity-${n}`, revision: 1, regions: [], status: 'needs_review', selected: false,
+  source: { kind: 'whole_page', pageId: 'p1', questionKey: `q${n}`, questionNo: String(n) },
+  card: { title: `合成第 ${n} 空`, type: 'fill_blank', options: [], userAnswer: '' },
+  recognitionEvidence: { complete: true, missing: [], answerStatus: 'blank', source: 'image' } })
+ const first = Array.from({ length: 20 }, (_, index) => candidate(index + 1))
+ const rest = Array.from({ length: 10 }, (_, index) => candidate(index + 21))
+ const retained = [{ ...first[0], ...(mode === 'teacher' ? { sessionId: 'existing-session' } : { status: 'collected', savedQuestionId: 'existing-record' }) }]
+ if (mode === 'collect') retained.push({ ...first[1], card: { ...first[1].card, userAnswer: '保留我的修改' }, recognitionEvidence: { ...first[1].recognitionEvidence, source: 'user' } })
+ const sourcePage = { id: 'p1', order: 0, width: 1055, height: 1491 }
+ const ready = (items, region) => ({ status: 'ready', requestId: 'run-1', deadlineAt: new Date(Date.now() + 60000).toISOString(), message: null, visibleCandidateIds: items.map(item => item.id), ...(region ? { region } : {}) })
+ const fullPage = { ...sourcePage, agent: ready(first) }
+ const batch = { id: 'capacity-batch', mode, contractVersion: 3, status: 'draft', collectionStyle: 'batch', acquisitionStatus: 'ended', revision: 1,
+  pages: [fullPage], candidates: [...retained, ...first.slice(retained.length)] }
+ const actions = []
+ try {
+  const page = await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({ width: 1440, height: 900 })
+  await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', 'photo-test'); localStorage.setItem('xy-role', 'student') })
+  await page.setRequestInterception(true)
+  page.on('request', request => {
+   const path = new URL(request.url()).pathname
+   if (!path.startsWith('/api/')) return void request.continue()
+   const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+   if (path === '/api/auth/me') return void reply({ activeRole: 'student', availableRoles: ['student'] })
+   if (path.endsWith('/image')) return void request.respond({ status: 200, contentType: 'image/png', body: image })
+   if (path.endsWith('/reselect')) {
+    actions.push('reselect'); batch.pages = [sourcePage]; batch.candidates = retained; batch.revision++
+    return void reply(batch)
+   }
+   if (path.endsWith('/incremental-stream')) {
+    const { region } = JSON.parse(request.postData())
+    actions.push(region); batch.pages = [{ ...sourcePage, agent: ready(rest, region) }]; batch.candidates = [...retained, ...rest]; batch.revision++
+    return void request.respond({ status: 200, contentType: 'text/event-stream', body: `event: done\ndata: ${JSON.stringify({ ...batch, transcribeOutcome: 'ready' })}\n\n` })
+   }
+   if (path.endsWith('/presentation')) { batch.revision++; return void reply(batch) }
+   return void reply(path.endsWith('/capacity-batch') ? batch : [])
+  })
+  const notice = '[aria-label="识别达到批次上限"]'
+  await page.goto(`${base}/student/photo-study?mode=${mode}&flow=incremental&batch=capacity-batch`)
+  await page.waitForFunction(() => document.querySelectorAll('.desktop-record nav button').length === 20)
+  assert.match(await page.$eval(notice, node => node.textContent), /可能还有未识别的题.*拖动左侧选框.*新开一批/)
+  assert.ok(await page.$(mode === 'teacher' ? '.start-learning:not(:disabled)' : '.desktop-record .record:disabled'))
+  await page.reload()
+  await page.waitForSelector(notice, { visible: true })
+  assert.deepEqual(actions, [])
+  batch.pages = [{ ...sourcePage, agent: { ...fullPage.agent, status: 'uncertain', message: '无法完整识别本页' } }]
+  await page.reload()
+  await page.waitForSelector('[aria-label="整页识别未完成"]', { visible: true })
+  assert.equal(await page.$(notice), null)
+  batch.pages = [fullPage]
+  await page.reload()
+  await page.waitForSelector(notice, { visible: true })
+  await page.waitForFunction(() => document.querySelector('.scope-picker img')?.naturalWidth > 0)
+  const box = await page.$eval('.scope-picker .image-box', node => node.getBoundingClientRect().toJSON())
+  await page.mouse.move(box.left + 2, box.top + 2); await page.mouse.down()
+  await page.mouse.move(box.left + box.width / 2, box.top + box.height / 2, { steps: 8 }); await page.mouse.up()
+  await page.waitForFunction(() => document.querySelectorAll('.desktop-record nav button').length === 10)
+  assert.equal(actions[0], 'reselect')
+  assert.ok(actions[1].x > 0 && actions[1].y > 0)
+  assert.equal(await page.$(notice), null)
+  await page.click('.desktop-record nav button:first-child')
+  await page.waitForFunction(() => document.querySelector('.desktop-record .title')?.textContent.includes('合成第 21 空'))
+  await page.click('[aria-label="此前编辑的题"] > button')
+  await page.waitForSelector('[aria-label="此前编辑的题"] > button:nth-of-type(2)', { visible: true })
+  await page.click('[aria-label="此前编辑的题"] > button:nth-of-type(2)')
+  if (mode === 'teacher') assert.match(await page.$eval('.start-learning', node => node.textContent), /继续学习/)
+  else assert.match(await page.$eval('.desktop-record .answer', node => node.textContent), /保留我的修改/)
  } finally { await browser.close() }
 })

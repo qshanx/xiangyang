@@ -452,7 +452,11 @@ export class PhotoStudyService {
   private async owned(userId: number, id: string, tx: Prisma.TransactionClient | PrismaClient = this.prisma) {
     const row = await tx.photoStudyBatch.findFirst({ where: { id: validId(id), userId }, include: batchInclude })
     if (!row) throw new NotFoundException('拍题批次不存在')
-    const sessionIds = row.mode === 'teacher' ? row.candidates.flatMap(candidate => candidate.session ? [candidate.session.id] : []) : []
+    const showRecordedCompletion = row.mode === 'collect' && row.contractVersion === 3
+    const sessionIds = row.candidates.flatMap(candidate => {
+      const recorded = candidate.savedQuestion || candidate.wrongQuestionId
+      return candidate.session && (row.mode === 'teacher' || (showRecordedCompletion && recorded)) ? [candidate.session.id] : []
+    })
     const [budget, references, completed] = await Promise.all([
       tx.photoStudyReceipt.findUnique({ where: { userId_operation_requestId: { userId, operation: `batch:model:${id}`, requestId: 'budget' } } }),
       this.references?.readMany(userId, row.candidates.map(candidate => candidate.id), tx),

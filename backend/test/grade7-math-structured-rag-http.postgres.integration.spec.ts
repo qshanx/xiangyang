@@ -1,5 +1,6 @@
 import 'reflect-metadata'
 import * as assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -716,6 +717,23 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
     const nativeFile = await fetch(nativeFileUrl, { headers: { 'x-test-permission': 'knowledge_base:view' } })
     assert.equal(nativeFile.status, 200); assert.match(nativeFile.headers.get('content-type') || '', /application\/pdf/)
     assert.equal(sha256(Buffer.from(await nativeFile.arrayBuffer())), sourceHash)
+    const pageUrl = (page: number, versionRef = nativeVersion.versionRef) =>
+      `${api}/knowledge-admin/documents/${documentId}/pages/${page}?versionRef=${encodeURIComponent(versionRef)}`
+    const pageHeaders = { 'x-test-permission': 'knowledge_base:view' }
+    for (const page of [1, 2]) {
+      const preview = await fetch(pageUrl(page), { headers: pageHeaders })
+      assert.equal(preview.status, 200)
+      assert.match(preview.headers.get('content-type') || '', /^image\/png/)
+      assert.equal(preview.headers.get('cache-control'), 'private, no-store')
+      assert.equal(preview.headers.get('x-textbook-pdf-page'), String(page))
+      assert.equal(preview.headers.get('x-textbook-document-version'), nativeVersion.versionRef)
+      const originalPage = execFileSync('pdftoppm', ['-f', String(page), '-l', String(page), '-scale-to', '1800', '-singlefile', '-png', '-'], { input: sourcePdf })
+      assert.deepEqual(Buffer.from(await preview.arrayBuffer()), originalPage, 'each preview renders only the requested physical page of the original PDF')
+    }
+    assert.equal((await fetch(pageUrl(0), { headers: pageHeaders })).status, 400)
+    assert.equal((await fetch(pageUrl(3), { headers: pageHeaders })).status, 404)
+    assert.equal((await fetch(pageUrl(1, resumed.versionRef), { headers: pageHeaders })).status, 409)
+    assert.equal((await fetch(pageUrl(1, genericVersion.versionRef), { headers: pageHeaders })).status, 409)
     process.env.DOCUMENT_VERSIONING_WRITE_CUTOVER = 'disabled'
     try {
       const publishedFile = await fetch(nativeFileUrl, { headers: { 'x-test-permission': 'knowledge_base:view' } })
@@ -733,12 +751,15 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
     await prisma.knowledgeBasePermission.create({ data: { knowledgeBaseId: targetKb.id, grantType: 'role', grantId: reviewRole.id, permissionLevel: 'view', createdById: user.id } })
     await prisma.knowledgeBasePermission.create({ data: { knowledgeBaseId: genericKb.id, grantType: 'role', grantId: reviewRole.id, permissionLevel: 'view', createdById: user.id } })
     const currentTeacher = { 'x-test-user': 'outsider', 'x-test-permission': 'knowledge_base:view', 'x-test-active-role': 'teacher' }
-    const protectedReads = [genericDirectoryUrl, directoryUrl, nativeFileUrl, `${api}/knowledge-admin/documents/${documentId}/content`, `${api}/knowledge-admin/documents/${documentId}/versions?limit=10`, `${api}/knowledge-admin/documents/${documentId}/versions/${encodeURIComponent(nativeVersion.versionRef)}/outline?limit=10`, `${api}/knowledge-admin/documents/${documentId}/versions/compare?leftVersionRef=${encodeURIComponent(nativeVersion.versionRef)}&rightVersionRef=${encodeURIComponent(resumed.versionRef)}`]
+    const protectedReads = [genericDirectoryUrl, directoryUrl, nativeFileUrl, pageUrl(1), `${api}/knowledge-admin/documents/${documentId}/content`, `${api}/knowledge-admin/documents/${documentId}/versions?limit=10`, `${api}/knowledge-admin/documents/${documentId}/versions/${encodeURIComponent(nativeVersion.versionRef)}/outline?limit=10`, `${api}/knowledge-admin/documents/${documentId}/versions/compare?leftVersionRef=${encodeURIComponent(nativeVersion.versionRef)}&rightVersionRef=${encodeURIComponent(resumed.versionRef)}`]
     for (const url of protectedReads) assert.equal((await fetch(url, { headers: currentTeacher })).status, 403, 'inactive role grant cannot authorize the current teacher session')
     assert.equal((await fetch(directoryUrl, { headers: { ...currentTeacher, 'x-test-active-role': 'admin_authorized' } })).status, 200)
     assert.equal((await fetch(genericDirectoryUrl, { headers: { ...currentTeacher, 'x-test-active-role': 'admin_authorized' } })).status, 200)
     const activeReviewFile = await fetch(nativeFileUrl, { headers: { ...currentTeacher, 'x-test-active-role': 'admin_authorized' } })
     assert.equal(activeReviewFile.status, 200); assert.equal(sha256(Buffer.from(await activeReviewFile.arrayBuffer())), sourceHash)
+    const activeReviewPage = await fetch(pageUrl(1), { headers: { ...currentTeacher, 'x-test-active-role': 'admin_authorized' } })
+    assert.equal(activeReviewPage.status, 200)
+    await activeReviewPage.arrayBuffer()
     await prisma.userRole.create({ data: { userId: outsider.id, roleId: superRole.id } })
     for (const url of protectedReads) assert.equal((await fetch(url, { headers: currentTeacher })).status, 403, 'inactive admin_super cannot authorize the current teacher session')
     for (const url of protectedReads) assert.equal((await fetch(url, { headers: { 'x-test-permission': 'knowledge_base:view', 'x-test-active-role': 'unowned-role' } })).status, 403, 'a claimed unowned role cannot use a direct user grant')

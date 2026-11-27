@@ -21,6 +21,8 @@ import { modelAgentFingerprint, readVerifiedCoachAgentCapability, readVerifiedCo
 import type { ChatCompletionPort, ChatCompletionRequest, ChatCompletionStreamEvent } from '../src/learning-core/ports/chat-completion.port'
 import { HttpChatCompletionAdapter } from '../src/learning-core/adapters/ai-gateway/http-chat-completion.adapter'
 import { probeCoachAgentCapability } from '../src/ai-models/coach-agent-capability-probe'
+import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
+import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
 
 const revision = 'a'.repeat(64)
 test('Agent practice instructions route diagrams through the tool while legacy prompts keep fenced diagrams', () => {
@@ -349,6 +351,31 @@ test('Agent capabilities fail closed on protocol, model configuration, alias or 
   assert.equal(readVerifiedCoachAgentCapability(model, 'coach', true), null)
   assert.equal(readVerifiedCoachAgentCapability(model, 'other'), null)
   assert.equal(readVerifiedCoachAgentCapability({ ...model, modelCode: 'changed' }, 'coach'), null)
+})
+
+test('同一错题已绑定 Agent 仅在引导和讲解使用较长等待策略', async () => {
+  const modes = ['guide', 'explain', 'practice', 'review']
+  const fake = scripted(modes.map(() => [{ content: '合成讲解', finishReason: 'stop' }]))
+  const model: any = { id: 7, isActive: 1, provider: 'openai', modelCode: 'synthetic', capability: 'chat' }
+  model.agentCapability = {
+    protocolVersion: 1, alias: 'coach', routeRevision: revision, configFingerprint: modelAgentFingerprint(model),
+    verifiedAt: new Date().toISOString(), tools: true, streaming: true, vision: false, actualModel: 'synthetic-v1',
+    evidence: syntheticAgentEvidence('synthetic', 'synthetic-v1'),
+  }
+  const service = new StudentWrongQuestionAiAnalysisService(
+    { aiModel: { findMany: async () => [model] } } as any,
+    {} as any, fake.port, new ChatGatewayRouting(true, { 'openai:synthetic': 'coach' }),
+  )
+  for (const mode of modes) {
+    const prepared = await service.prepareConversationAgent({ mode, messages: [{ role: 'user', content: '解释这道合成题。' }] })
+    assert.ok(prepared, '必须命中已验证绑定')
+    const events = await collect(service.runConversationAgent(prepared, {
+      runId: `run-${mode}`, execute: async () => { throw new Error('unexpected tool') },
+    }))
+    assert.equal(events.at(-1)?.type, 'completed')
+  }
+  assert.deepEqual(fake.requests.map(request => request.streamTiming), ['wrong-question-guidance', 'wrong-question-guidance', undefined, undefined])
+  assert.ok(fake.requests.every(request => request.expectedRouteRevision === revision))
 })
 
 test('HTTP Agent transport preserves fragments, terminal reason and route lock', async () => {

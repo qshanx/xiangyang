@@ -2,7 +2,8 @@ import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import Ajv from 'ajv'
 import { validPhotoChoiceAnswer } from '../src/student/photo-study/photo-choice-options'
-import { PHOTO_PAGE_AGENT_TOOLS } from '../src/student/photo-study/photo-page-agent.service'
+import { PHOTO_PAGE_AGENT_TOOLS, PHOTO_TEACHING_PAGE_TOOLS } from '../src/student/photo-study/photo-agent-tools'
+import { photoPageClosedQuestions, photoPagePreview } from '../src/student/photo-study/photo-page-preview'
 import {
   PHOTO_PROGRESS_CARD_SCHEMA, decodePhotoProgressCard, PHOTO_ASSESSMENT_SCHEMA, PHOTO_REVIEW_CARD_SCHEMA, PHOTO_TRANSCRIBE_COMMAND_SCHEMA, PHOTO_TRANSCRIBE_STREAM_COMMAND_SCHEMA, PHOTO_REVIEW_COMMAND_SCHEMA,
   PHOTO_SOURCE_SCHEMA, PHOTO_REVIEW_SCHEMA, PHOTO_PAGE_AGENT_SCHEMA, PHOTO_AGENT_VIEW_SCHEMA,
@@ -94,6 +95,35 @@ test('whole-page calculation questions receive correction feedback when grouped 
   assert.equal(tool.validate!(sharedNumbers), null, '共享条件不能仅因小题是算式就被丢弃')
   const ambiguousReference = { questions: [{ ...question, card: { ...question.card, title: '计算（每小题5分）\n(1) 2+3\n(2) (1)×2' } }] }
   assert.equal(tool.validate!(ambiguousReference), null, '含可能的前问引用时不强制拆分')
+})
+
+test('a word-form passage is held back when the tool returns only one of its numbered blanks', () => {
+  const passage = 'Last summer I 1 (visit) my grandparents. We 2 (walk) to the lake. ' +
+    'My cousin 3 (bring) a kite. We 4 (be) happy. Mum 5 (take) photos. We 6 (have) lunch. ' +
+    'It 7 (start) to rain. We 8 (run) home. Dad 9 (make) tea. I 10 (enjoy) the day.'
+  const assessment = { verdict: 'pending', correctAnswer: '', analysis: '' }
+  const item = { questionKey: 'cloze', questionNo: 'III', card: { ...review.card, title: passage, type: 'fill_blank', subject: '英语', userAnswer: '' }, assessment, answerStatus: 'blank', complete: true, missing: [] }
+  const split = { ...item, questionNo: '3', card: { ...item.card, title: passage + '\n\n3. ______' } }
+  const splitMidStream = '{"questions":[' + JSON.stringify(split)
+  assert.deepEqual(photoPageClosedQuestions(splitMidStream), [])
+  assert.equal(photoPagePreview(splitMidStream), '')
+
+  for (const [tool] of [PHOTO_PAGE_AGENT_TOOLS, PHOTO_TEACHING_PAGE_TOOLS]) {
+    const badOutput = tool.decode({ questions: [split] })
+    assert.ok(badOutput)
+    assert.equal((tool.validate!(badOutput) as { error: string }).error, 'split_cloze_passage')
+    const answerSheet = Array.from({ length: 10 }, (_, index) => (index + 1) + '. ______').join('\n')
+    const withAnswerSheet = { ...item, card: { ...item.card, title: passage + '\n\n' + answerSheet } }
+    const sharedReading = { ...item, questionNo: '3', card: { ...item.card, title: passage + '\n\n3. Where did the family go? ______' } }
+    const independent = { ...item, questionNo: '8', card: { ...item.card, title: '8. We usually ______ (walk) after dinner.' } }
+    for (const question of [item, withAnswerSheet, sharedReading, independent]) {
+      const value = { questions: [question] }
+      const decoded = tool.decode(value)
+      assert.ok(decoded)
+      assert.equal(tool.validate!(decoded), null)
+      assert.deepEqual(photoPageClosedQuestions(JSON.stringify(value)), [question])
+    }
+  }
 })
 
 test('photo wire schemas compile and accept all serialized public commands and view fields', () => {

@@ -1,6 +1,7 @@
 <template>
   <section class="desktop-record" aria-label="识别结果">
     <header><h2>识别结果</h2><span><slot name="progress" /> 已识别 {{ questions.length }} 题</span></header>
+    <p v-if="batchLimitReached" class="capacity-notice" role="status" aria-label="识别达到批次上限">本批已达 {{ batchQuestionLimit }} 题，选框内可能还有未识别的题。拖动左侧选框，只识别剩余部分。如需保留当前识别结果，请返回错题本，重新拍题新开一批再框选。</p>
     <div v-if="questions.length" class="summary" aria-label="批改概况">
       <span>正确 {{ counts.correct }}</span><span>错误 {{ counts.wrong }}</span><span>未判断 {{ counts.pending }}</span>
     </div>
@@ -35,7 +36,7 @@
         <p>已关联跨页材料</p>
         <div class="linked-pages"><button v-for="item in linkedPages" :key="item.pageId + item.role" type="button" @click="$emit('preview-page', item.pageId)">第 {{ item.order + 1 }} 页{{ item.role === 'material' ? '配图' : '作答' }}</button></div>
       </div>
-      <div v-if="learning" class="learning-action">
+      <div v-if="learning || (current.sessionId && (current.savedQuestionId || current.wrongQuestionId))" class="learning-action">
         <p v-if="current.coachingCompleted" class="learning-completed">本题已完成</p>
         <button v-if="canLearn" class="start-learning" type="button" :disabled="learningBusy" @click="$emit('learn', current.id, !!current.sessionId)">{{ current.coachingCompleted ? '查看学习记录' : current.sessionId ? '继续学习' : '开始学习' }}</button>
         <p v-else-if="!running" role="alert">{{ current.error || current.recognitionEvidence?.missing.join('；') || '题面尚未完整识别' }}。请补拍或重新识别。</p>
@@ -81,6 +82,8 @@ const linkedPages = computed(() => (current.value?.regions || []).flatMap(region
   return page ? [{ pageId: page.id, order: page.order, role: region.role }] : []
 }))
 const sourcePage = computed(() => props.batch.pages.find(item => item.id === props.pageId))
+const batchQuestionLimit = 20
+const batchLimitReached = computed(() => props.batch.status === 'draft' && !props.running && sourcePage.value?.agent?.status === 'ready' && props.batch.candidates.length >= batchQuestionLimit)
 const sourceRegions = computed(() => {
   const item = current.value
   const regions = item?.savedQuestionId ? item.displayRegions : sourcePage.value?.agent?.questionFrames?.find(frame => frame.candidateId === item?.id)?.regions
@@ -111,6 +114,7 @@ function typeName(type: string) { return ({ single_choice: '单选题', multiple
 <style scoped>
 .desktop-record{min-width:0;display:flex;flex-direction:column;gap:12px}header,.card-head{display:flex;align-items:center;justify-content:space-between;gap:12px}h2{font-size:18px;margin:0}header span,.summary{font-size:13px;color:var(--color-text-secondary)}.summary{display:flex;gap:8px;flex-wrap:wrap}.summary span,.kind{background:var(--color-bg-secondary);border-radius:6px;padding:5px 9px}nav{display:flex;gap:7px;flex-wrap:wrap}button{font:inherit;cursor:pointer;border:1px solid var(--color-control-border);background:var(--color-bg-card);color:var(--color-text-primary)}.card{background:var(--color-bg-card);border:1px solid var(--color-border);border-radius:12px;padding:18px;overflow:auto;max-height:calc(100vh - 320px);line-height:1.7}.card-head{margin-bottom:16px}.card-head strong{color:var(--color-secondary-dark)}.kind{margin-left:8px;font-size:12px;color:var(--color-text-secondary)}.record{padding:8px 16px;border-radius:9px}.record:disabled{opacity:.6;cursor:default}.title,.option{overflow-wrap:anywhere}.option{display:flex;gap:8px;margin-top:9px}.answer{display:flex;gap:12px 18px;flex-wrap:wrap;border-top:1px solid var(--color-border);margin-top:16px;padding-top:14px;font-size:14px;color:var(--color-text-secondary)}.answer b{color:var(--color-text-primary)}.verdict{color:var(--color-secondary-dark)}.edit{border:0;background:transparent;color:var(--color-secondary-dark);padding:2px 4px}.edit-form{display:flex;align-items:end;gap:8px;flex-wrap:wrap;margin-top:12px}.edit-form label{display:grid;gap:4px;flex:1;min-width:120px}.edit-form input{font:inherit;min-height:38px;border:1px solid var(--color-control-border);border-radius:8px;padding:6px 9px}.edit-form button{padding:7px 10px;border-radius:8px}.empty{padding:60px 20px;text-align:center;color:var(--color-text-secondary)}[role=alert]{color:var(--el-color-danger)}button:focus-visible{outline:3px solid var(--color-focus-ring);outline-offset:2px}
 .previous-questions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13px}.previous-questions button{border-radius:8px;padding:6px 10px}.previous-questions button[aria-pressed=true]{background:var(--color-bg-secondary);font-weight:700}.previous-questions p{flex-basis:100%;margin:0;color:var(--color-text-secondary)}
+.capacity-notice{margin:0;padding:8px 12px;border-radius:8px;background:var(--color-bg-secondary);font-size:13px;line-height:1.6}
 .source-image{margin:14px 0 0}.source-image svg{display:block;width:100%;max-height:320px}.source-image figcaption{font-size:12px;color:var(--color-text-secondary);margin-top:4px}
 .linked-source{margin-top:16px;border-top:1px solid var(--color-border);padding-top:12px}.linked-source p{margin:0 0 8px;font-weight:600}.linked-pages{display:flex;gap:8px;flex-wrap:wrap}.linked-pages button{min-height:36px;padding:4px 10px;border-radius:8px}.linked-answer{flex-basis:100%;white-space:pre-line}
 .reference-issue{margin:8px 0 0;font-size:13px;color:var(--color-text-secondary)}
