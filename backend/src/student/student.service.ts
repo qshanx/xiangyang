@@ -2291,6 +2291,7 @@ async *streamMessage(
     // public boundary; the loop below continues persisting raw model text first.
     let resumeUi: CoachAgentUi | undefined = 'resumeUi' in process && !supportsCoachAgentUi(process.resumeUi, dto.agentUiVersion) ? process.resumeUi : undefined
     let completed = false
+    let upstreamTimedOut = false
     try {
       if (dto[submittedAgentUi]) yield { type: 'agent_ui', agentUi: { version: dto.agentUiVersion || 1, presentations: [] }, agentUiUpdates: dto[submittedAgentUi] }
       if (this.reportTool && !dto.agentSubmission) {
@@ -2298,7 +2299,7 @@ async *streamMessage(
         if (result) {
           const attachments = result.job ? [reportAttachment(result.job)] : undefined
           const assistant = await this.prisma.chatMessage.update({ where: { id: process.assistantMessageId }, data: {
-            content: result.content, contentType: result.job ? 'learning_report' : null,
+            content: result.content, contentType: result.job ? 'learning_report' : result.contentType ?? null,
             ...(attachments ? { attachments } : {}),
           } })
           const user = await this.prisma.chatMessage.findUniqueOrThrow({ where: { id: process.userMessageId } })
@@ -2342,16 +2343,20 @@ async *streamMessage(
         }
         yield event.type === 'completed' && dto[submittedAgentUi] && !event.agentUiUpdates ? { ...event, agentUiUpdates: dto[submittedAgentUi] } : event
       }
+    } catch (error) {
+      upstreamTimedOut = error instanceof ChatCompletionError && error.code === 'upstream_timeout'
+      throw error
     } finally {
+      const stopped = signal?.aborted || upstreamTimedOut
       if (!completed) await this.prisma.$transaction(async tx => {
         await tx.chatSession.updateMany({ where: { id: sessionId, userId }, data: { updatedAt: new Date() } })
         const fence = process.agentRunId ? { agentState: { path: ['runId'], equals: process.agentRunId } } : {}
         const row = await tx.chatMessage.findFirst({ where: { id: process.assistantMessageId, sessionId, contentType: 'process_pending', ...fence } })
         const state = readCoachAgentState(row?.agentState)
-        if (state) state.status = signal?.aborted ? 'stopped' : 'failed'
+        if (state) state.status = stopped ? 'stopped' : 'failed'
         await tx.chatMessage.updateMany({
           where: { id: process.assistantMessageId, contentType: 'process_pending', ...fence },
-          data: { contentType: signal?.aborted ? 'process_stopped' : 'process_failed', ...(state ? { agentState: state } : {}) },
+          data: { contentType: stopped ? 'process_stopped' : 'process_failed', ...(state ? { agentState: state } : {}) },
         })
       })
     }

@@ -158,12 +158,14 @@ v2 每个呈现使用一个原生 form，所有可答块填写完整后一次提
 
 | API | 合同 |
 | --- | --- |
-| props | 必需 `content: string`；可选 `steps?: Array<{title:string;content:string}>`、`disabled?: boolean`、`loadSteps?: () => Promise<void>`、`storageKey?: string`、`entryTarget?: HTMLElement | null` |
+| props | 必需 `content: string`；可选 `steps?: Array<{title:string;content:string}>`、`disabled?: boolean`、`loadSteps?: () => Promise<void>`、`storageKey?: string`、`entryTarget?: HTMLElement \| null`、`accordion?: boolean` |
 | events / slots | 无 event；默认 slot 保留完整地图及原有朗读绑定 |
 
 最低保证：首次点击按需整理步骤，可上一步/下一步及返回完整地图；内容切换重置阅读位置。受保护行为：不自行请求、判分或改学习阶段；父页面沿当前会话加载并持久化步骤，失败保留全文和安全提示，不阻塞普通地图展示。`storageKey` 复用父页面会话草稿隔离键，sessionStorage 仅记阅读方式、位置及对应地图正文；身份失效时随草稿清理，跨题/正文变化不能继承，不是第二学习状态。图、公式及原会话仍由既有消费者保留；disabled/loading 阻止重复准备，不限制只读翻阅。主题：提示用 text-secondary；组件自身保证按钮至少 44×44px，边框、底色、文字和焦点消费语义主题，禁用态保留原生 disabled 及不可点击提示，不依赖父页面 scoped 样式；公式/图片自身可滚动或缩放而不撑破布局。验证：已保存/首次加载/失败/重复点击/切内容、刷新位置/跨scope/存储损坏、前后边界、全文恢复、公式题图、garden/smart-blue及手机电脑布局；真实服务端持久化与刷新恢复另行验证。
 
 可选 `entryTarget` 将既有入口放进消费者的输入区操作行，未提供时仍在组件内显示。两种辅导页的入口均在输入框上方，不重复显示、不藏入更多菜单，点击后聚焦并定位步骤阅读区。
+
+`accordion` 由电脑端拍题核对页进入的会话使用。全部标题始终可见，每次展开一步，可全部收起。同题刷新恢复当前展开或收起位置；切入逐步翻页时，全部收起的位置按第一步显示。父页面仍通过既有按钮推进学习阶段。
 
 同一非空 `storageKey` 整理步骤期间，仅字面量换行规范化保持首次点击；换身份、换题或正文实际变化继续取消旧请求。验证首次正文与步骤同时返回、五种宽度的可达性、草稿保护及异步取消；规格见 `docs/specs/2026-10-12-学习地图分步解题-Spec.md`。
 
@@ -173,21 +175,25 @@ v2 每个呈现使用一个原生 form，所有可答块填写完整后一次提
 
 | API | 合同 |
 | --- | --- |
-| 组件 props / events / slots | `expanded: boolean` 必需；`toggle()`；无 slot |
+| 组件 props / events / slots | 必需 `expanded: boolean`，可选 `playbackRate?: 1 \| 0.8`，事件为 `toggle()` 和 `toggleSlow()`。 |
 | composable 配置 | `scope: () => string \| null`；`sourceType: 'assistant_message' \| 'wrong_question'`；`sourceRef`、`blockPath`、`messages`、`reload`；可选 `context` |
-| composable 返回 | `vReadAloud`、`readAloudBlocksFor`、`readAloudBlocksFailedFor`、`stopReadAloud`、`readAloudExpanded`、`hasReadAloudContent`、`toggleReadAloudExtras` |
+| composable 返回 | `vReadAloud`、`readAloudBlocksFor`、`readAloudBlocksFailedFor`、`stopReadAloud`、`readAloudExpanded`、`hasReadAloudContent`、`toggleReadAloudExtras`、`readAloudRate`、`toggleReadAloudSlow` |
 
 ```vue
 <!-- 使用页面已创建的 useEnglishReadAloud 返回值。 -->
 <ReadAloudOptions
   v-if="hasReadAloudContent"
   :expanded="readAloudExpanded"
+  :playback-rate="readAloudRate"
   @toggle="toggleReadAloudExtras"
+  @toggle-slow="toggleReadAloudSlow"
 />
 <!-- 内容节点继续沿用生产页的 v-read-aloud 绑定与 renderRichMarkdown。 -->
 ```
 
 最低保证：展开状态通过 `aria-expanded` 表达，按钮可键盘操作；可读块、加载/播放/暂停/重试等由 composable 管理，组件自身不生成音频。受保护行为：不改来源引用、服务端 contentVersion、请求/缓存、取消和跨会话停止逻辑；流式未完成文本不得当作稳定已保存来源。收起会停止当前朗读，不将按钮包装成任意文本播放器。
+
+桌面展开后提供慢速切换，初始为正常速度，慢速设置为 0.8 倍。速度仅作用于当前页面的播放实例，沿用已准备或已播放的音频。进入窄布局后回到正常速度并隐藏该控件。
 
 当前生产边界：AI 对话使用 `assistant_message` 和真实会话/消息；错题教练用 `wrong_question`；拍照教练已接入，但 scope 依赖 `snapshot.wrongQuestionId`，来源为 `photo:<sessionId>:<ref>`，不能宣传未关联错题 ID 的拍照会话一定可播放。主题/例外：普通入口按主题文字、边框、选中层消费，音频状态保留现有语义。验证：展开/收起、可读块、播放暂停、切会话/阶段停止、失败重试与来源更新；真实播放必须有后端来源及音频证据。
 
