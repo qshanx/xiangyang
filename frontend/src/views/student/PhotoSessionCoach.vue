@@ -11,12 +11,17 @@
       <section class="learning-panel" aria-label="原拍题会话">
         <div ref="conversation" class="conversation" role="log" aria-label="学习对话">
           <article v-if="phase === 'guide'" class="message assistant learning-map"><span class="coach-avatar" aria-hidden="true">AI</span><span class="speaker">AI 学习教练</span>
+            <h2 v-if="desktopOriginalReview" class="original-review-title">本次解题</h2>
+            <div v-if="desktopOriginalReview && originalAnswerIndex < 0 && snapshot.question.userAnswer" class="original-source-answer">
+              <strong>题图中的原作答</strong>
+              <div class="rich-copy" v-html="renderRichMarkdown(snapshot.question.userAnswer)" />
+            </div>
             <LearningMapSteps :entry-target="mapEntryTarget" v-if="snapshot.learningMap" :accordion="desktopUploadSession" :content="snapshot.learningMap.content" :storage-key="session.key + ':map-reading'" :steps="snapshot.learningMap.steps" :disabled="busy || !!pending || snapshot.historicalVersion" :load-steps="prepareMapSteps"><div class="rich-copy" v-read-aloud="readAloudBinding(mapReadAloud)" v-html="renderRichMarkdown(snapshot.learningMap.content)" /></LearningMapSteps>
             <template v-else-if="mapGenerating"><div v-if="streamed" class="rich-copy map-stream" aria-busy="true" v-html="renderStreamingMarkdown(streamed)" /><p v-else role="status">正在生成学习地图…</p></template><button v-else-if="canPrepareMap" type="button" @click="prepareMap">{{ mapAttempted ? '重试讲解' : '开始讲解' }}</button><WrongQuestionGeometryDiagram v-if="snapshot.learningMap?.diagram" :diagram="snapshot.learningMap.diagram" />
             <div v-if="mobileFollowup" ref="mapEntryTarget" class="map-body-actions" />
           </article>
-          <article v-for="{message,index} in visibleMessages" :key="index" class="message" :class="message.role"><span v-if="message.role === 'assistant'" class="coach-avatar" aria-hidden="true">AI</span><span v-if="message.role === 'assistant'" class="speaker">AI 学习教练</span><div class="rich-copy" v-read-aloud="readAloudBinding(readAloudMessage(message,index))" v-html="renderRichMarkdown(message.role === 'assistant' ? visibleAssistantContent(message.content) : visibleUserAnswer(message))" /><WrongQuestionSourceImage v-if="message.imageId" :photo-session-id="sessionId" :wrong-question-id="snapshot.wrongQuestionId || undefined" :coaching-image-id="message.imageId" /></article>
-          <section v-for="round in snapshot.dialoguePractice?.rounds || []" :key="round.id" class="question-card" aria-label="练习题卡">
+          <article v-for="{message,index} in visibleMessages" :key="index" class="message" :class="message.role" :data-original-answer="desktopOriginalReview && index === originalAnswerIndex || undefined"><span v-if="desktopOriginalReview && index === originalAnswerIndex" class="original-answer-label">本次解题 · 原题作答</span><span v-if="message.role === 'assistant'" class="coach-avatar" aria-hidden="true">AI</span><span v-if="message.role === 'assistant'" class="speaker">AI 学习教练</span><div class="rich-copy" v-read-aloud="readAloudBinding(readAloudMessage(message,index))" v-html="renderRichMarkdown(message.role === 'assistant' ? visibleAssistantContent(message.content) : visibleUserAnswer(message))" /><WrongQuestionSourceImage v-if="message.imageId" :photo-session-id="sessionId" :wrong-question-id="snapshot.wrongQuestionId || undefined" :coaching-image-id="message.imageId" /></article>
+          <section v-for="round in desktopOriginalReview ? [] : snapshot.dialoguePractice?.rounds || []" :key="round.id" class="question-card" aria-label="练习题卡">
             <div class="rich-copy" v-html="renderRichMarkdown(round.prompt)" /><WrongQuestionGeometryDiagram v-if="round.diagram" :diagram="round.diagram" />
             <CoachQuestionAnswer v-if="questionForRound(round)" :question="questionForRound(round)!" v-model="answers[round.id]" :disabled="snapshot?.historicalVersion || busy || !!pending || round.closed || phase !== 'practice'" @submit="answerRound(round)" />
             <CoachOpenAnswer v-else v-model="answers[round.id]" :maxlength="4000" :disabled="snapshot?.historicalVersion || busy || !!pending || round.closed || phase !== 'practice'" />
@@ -102,7 +107,7 @@ import { useEnglishReadAloud } from '@/composables/useEnglishReadAloud'
 type Phase = 'guide' | 'explain' | 'practice' | 'review'
 type PracticeResponse = { answer: string; requestId?: string; verdict?: 'correct' | 'incorrect' | 'unclear'; feedback?: string }
 type Round = { id:string; prompt:string; options:Array<{label:string;content:string}>; multiple:boolean; closed:boolean; responses:PracticeResponse[]; diagram?:GeometryDiagram; questionType?:AiCoachQuestion['type']; responseMode?:'open'|'choice'|'judgment'; blanks?:AiCoachBlank[]; requireReason?:boolean }
-type Snapshot = { desktopPhotoSolve?:boolean; historicalVersion?: boolean; canComplete?:boolean; completion?:{completedAt:string}; sessionId:string; wrongQuestionId:number|null; version:number; phase:Phase; viewPhase?:Phase; question:{title:string;hasSourceImage:boolean}; messages:Array<{role:string;content:string;imageId?:number;requestId?:string;roundId?:string}>; learningMap?:{content:string;diagram?:GeometryDiagram;steps?:Array<{title:string;content:string}>}; reflection?:string; dialoguePending?:{action:string;message:string;requestId:string;questionId?:string}; dialoguePractice?:{status:string;rounds:Round[];draftAnswer?:string;canContinue?:boolean} }
+type Snapshot = { desktopPhotoSolve?:boolean; historicalVersion?: boolean; canComplete?:boolean; completion?:{completedAt:string}; sessionId:string; wrongQuestionId:number|null; version:number; phase:Phase; viewPhase?:Phase; question:{title:string;hasSourceImage:boolean;userAnswer?:string}; messages:Array<{role:string;content:string;imageId?:number;requestId?:string;roundId?:string}>; learningMap?:{content:string;diagram?:GeometryDiagram;steps?:Array<{title:string;content:string}>}; reflection?:string; dialoguePending?:{action:string;message:string;requestId:string;questionId?:string}; dialoguePractice?:{status:string;rounds:Round[];draftAnswer?:string;canContinue?:boolean} }
 const mapEntryTarget = ref<HTMLElement | null>(null)
 const props = withDefaults(defineProps<{ wrongQuestionId?:number|null; sessionId:string; embedded?:boolean }>(), { embedded: false })
 const route = useRoute(), router = useRouter(), wide = window.matchMedia('(min-width:900px)').matches
@@ -171,12 +176,31 @@ function visibleAssistantContent(content:string) {
   const options = 'options' in question ? question.options.map(option => `${option.label}. ${option.text}`).join('\n\n') : ''
   return [markdown, question.stem, options].filter(Boolean).join('\n\n')
 }
-const nextStep = computed(() => phase.value === 'review' ? undefined : steps[steps.findIndex(step => step.id === phase.value) + 1])
+const desktopOriginalReview = computed(() => desktopUploadSession.value && !!snapshot.value?.completion && phase.value === 'guide')
+const originalAnswerIndex = computed(() => {
+  if (!desktopOriginalReview.value || !snapshot.value) return -1
+  const { messages, dialoguePractice } = snapshot.value
+  const firstRoundId = dialoguePractice?.rounds[0]?.id
+  if (!firstRoundId) return -1
+  const practiceStart = messages.findIndex(message => message.requestId === firstRoundId || message.roundId === firstRoundId)
+  for (let index = practiceStart - 1; index >= 0; index--) {
+    const message = messages[index]
+    if (message.role === 'user' && (message.content.trim() || message.imageId)) return index
+  }
+  return -1
+})
+const nextStep = computed(() => phase.value === 'review' || desktopOriginalReview.value ? undefined : steps[steps.findIndex(step => step.id === phase.value) + 1])
 const recommendedMobileStep = computed(() => {
   if (phase.value === 'guide' || phase.value === 'explain') return 'practice'
   if (phase.value === 'practice' && snapshot.value?.canComplete && !snapshot.value.completion) return 'review'
 })
 const answers = ref<Record<string,string>>({}), image = ref<File|null>(null), imageInput = ref<HTMLInputElement|null>(null), conversation = ref<HTMLElement|null>(null)
+watch(desktopOriginalReview, reviewing => {
+  const log = conversation.value
+  if (!reviewing || !log) return
+  const answer = log.querySelector('[data-original-answer]')
+  log.scrollTop = answer ? log.scrollTop + answer.getBoundingClientRect().top - log.getBoundingClientRect().top - 12 : 0
+}, { flush: 'post' })
 const imagePreparing=ref(false), imageOptimizing=ref(false), imageOptimizationFailed=ref(false), imageRestoreFailed=ref(false)
 const imagePreview=ref('')
 watch(image,file=>{if(imagePreview.value)URL.revokeObjectURL(imagePreview.value);imagePreview.value=file?URL.createObjectURL(file):''},{flush:'sync'})
@@ -299,7 +323,10 @@ async function load() {
     },
     failed(e) { if([403,404].includes(e?.response?.status))snapshot.value=null;error.value=e?.response?.data?.message || '原拍题记录暂时无法读取，请重试。' },
   })
-  if(loaded && snapshot.value && !autoMapChecked){autoMapChecked=true;if(canPrepareMap.value)void prepareMap()}
+  if (loaded && snapshot.value && !autoMapChecked) {
+    autoMapChecked = true
+    if (canPrepareMap.value && !desktopOriginalReview.value) void prepareMap()
+  }
   return loaded
 }
 async function execute(path:string,body:any,stream=false,preserveComposer?:boolean) {
@@ -342,7 +369,11 @@ async function run(intent:Intent, timing?: ReturnType<typeof beginPracticeTiming
       }
       else if(phase.value!==previousPhase) input.value=session.draft(phase.value)
       else if(intent.path==='/image'||intent.path==='/reflection'||!['navigate','dialogue_pause','dialogue_resume','dialogue_answer'].includes(intent.body.action)){if(!intent.preserveComposer)input.value='';image.value=null}
-      remember(); await nextTick(); if(conversation.value)conversation.value.scrollTop=conversation.value.scrollHeight
+      remember()
+      await nextTick()
+      if (conversation.value && !(desktopOriginalReview.value && previousPhase !== 'guide')) {
+        conversation.value.scrollTop = conversation.value.scrollHeight
+      }
       if (timing && !disposed && !observed && typeof requestId === 'string') {
         const rounds = snapshot.value?.dialoguePractice?.rounds || []
         if (intent.body.action === 'dialogue_answer') {
@@ -398,7 +429,7 @@ async function completeQuestion(){
  if(!snapshot.value||snapshot.value.historicalVersion||busy.value||pending.value||imageRestoreFailed.value||voiceInputState.value!=='idle')return
  if(snapshot.value.completion){if(mobileFollowup.value || desktopUploadSession.value)await back();else await router.push(bookReturnPath());return}
  if(!snapshot.value.canComplete){error.value='先完成并答对一道变式题';return}
- try{await execute('/action',session.completionCommand())}catch{error.value='本浏览器暂时无法保存完成请求，请释放存储空间后重试。'}
+ try{await execute('/action',session.completionCommand(desktopUploadSession.value ? 'guide' : undefined))}catch{error.value='本浏览器暂时无法保存完成请求，请释放存储空间后重试。'}
 }
 function retryDialogue() {
   const practice = snapshot.value
@@ -451,6 +482,9 @@ onUnmounted(()=>{window.removeEventListener('resize',resizeComposer);remember();
 <style scoped>
 .map-composer-actions { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:8px; }
 .map-composer-actions:empty { display:none; }
+.original-review-title { margin:8px 0; font-size:1.1rem; }
+.original-source-answer { margin:8px 0 12px; }
+.original-answer-label { display:block; margin-bottom:4px; font-size:.82rem; font-weight:600; }
 .composer:has(> .map-composer-actions:not(:empty)) { display:grid; grid-template-columns:auto minmax(0,1fr); column-gap:8px; }
 .composer:has(> .map-composer-actions:not(:empty)) > * { grid-column:1 / -1; }
 .composer:has(> .map-composer-actions:not(:empty)) > .learning-controls { grid-column:2; grid-row:1; }

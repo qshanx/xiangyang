@@ -184,7 +184,7 @@ async function openMapFixture(browser, changes = {}, options = {}) {
     snapshot = { ...snapshot, viewPhase: 'explain' }
    } else if (body.action === 'complete') {
     assert.equal(snapshot.canComplete, true, 'completion consumes the server-confirmed correct submission')
-    snapshot = { ...snapshot, completion: { completedAt: '2026-10-13T02:00:00.000Z' } }
+    snapshot = { ...snapshot, ...(body.viewPhase === 'guide' ? { viewPhase: 'guide' } : {}), completion: { completedAt: '2026-10-13T02:00:00.000Z' } }
    } else {
     assert.equal(body.action, 'dialogue_chat')
     snapshot = { ...snapshot, messages: [...snapshot.messages, { role: 'user', content: body.message, requestId: body.requestId }] }
@@ -322,7 +322,7 @@ test('拍题复合作答和判分反馈留在原题卡，提交刷新不改原�
  } finally { await fixture.close() }
 }))
 
-test('桌面拍题保存响应丢失时先留页，重读完成回执后可直接返回原批次', { skip: !base || !chrome, timeout: 30000 }, () => mapBrowser(async browser => {
+test('桌面拍题完成响应丢失时先留页，重读回执后恢复本次解题并可返回原批次', { skip: !base || !chrome, timeout: 30000 }, () => mapBrowser(async browser => {
  const returnTo = '/student/photo-study?batch=synthetic-batch&candidate=synthetic-question'
  const fixture = await openMapFixture(browser, { phase: 'practice', canComplete: true }, { actorId: 41, returnTo, completionResponseLost: true })
  const { page } = fixture
@@ -335,11 +335,14 @@ test('桌面拍题保存响应丢失时先留页，重读完成回执后可直�
   await page.reload()
   await page.waitForSelector('.coaching-completed', { visible: true })
   assert.equal(await page.$eval('.coaching-completed', node => node.textContent.trim()), '本题已完成')
+  assert.equal(await page.$eval('.original-review-title', node => node.textContent.trim()), '本次解题')
+  assert.equal(fixture.actionRequests[0].body.viewPhase, 'guide')
   const back = await page.waitForSelector('.stage-next:not(:disabled)')
   assert.equal(await back.evaluate(button => button.textContent.trim()), '返回本次上传')
   await back.click()
   await page.waitForFunction(target => location.pathname + location.search === target, {}, returnTo)
   assert.deepEqual(fixture.actionRequests.map(({ body }) => body.action), ['complete'])
+  assert.deepEqual(fixture.requests, [], '完成回读即使没有学习地图，也无需等待模型重新生成')
  } finally { await fixture.close() }
 }))
 
