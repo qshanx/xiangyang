@@ -25,6 +25,7 @@ export interface ChunkResult {
 /** Internal constraint produced by ContentSupply from a stable learner scope. */
 export type ContentRetrievalScope = {
   documentId: number
+  lexicalOnly?: true
   chunkStartIndex?: number
   chunkEndIndex?: number
   pageStart?: number
@@ -596,7 +597,7 @@ export class RetrievalService {
     snapshot?: RetrievalSnapshot,
   ): Promise<ChunkResult[]> {
     if (!knowledgeBaseIds || knowledgeBaseIds.length === 0) return []
-    snapshot ??= await this.captureSnapshot(knowledgeBaseIds, documentIds)
+    snapshot ??= await this.captureSnapshot(knowledgeBaseIds, documentIds, scope?.lexicalOnly)
     if (snapshot) {
       documentIds = documentIds
         ? documentIds.filter(documentId => snapshot!.has(documentId))
@@ -807,7 +808,7 @@ export class RetrievalService {
       this.logger.log(`[Retrieval] Filtered to ${effectiveDocumentIds.length} documents by documentIds`)
     }
 
-    const scopedVectors = [...(snapshot?.entries() || [])].filter(([documentId, selection]) => selection.vectorTarget && effectiveDocumentIds.includes(documentId))
+    const scopedVectors = scope?.lexicalOnly ? [] : [...(snapshot?.entries() || [])].filter(([documentId, selection]) => selection.vectorTarget && effectiveDocumentIds.includes(documentId))
     const scopedIds = scopedVectors.map(([documentId]) => documentId)
     const standardDocFilter = scopedIds.length ? { AND: [docFilter, { id: { notIn: scopedIds } }] } : docFilter
     const scored: Array<{ result: ChunkResult; score: number }> = []
@@ -846,7 +847,7 @@ export class RetrievalService {
     }
     if (scopedIds.length > 0 && scopedIds.length === effectiveDocumentIds.length) {
       // Every selected document uses its immutable scoped target below.
-    } else if (this.embedder.isLexicalMode?.() === true) {
+    } else if (scope?.lexicalOnly || this.embedder.isLexicalMode?.() === true) {
       await scoreLexically()
     } else {
       let queryVec: number[] | null = null

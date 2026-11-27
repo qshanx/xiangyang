@@ -1,3 +1,10 @@
+import { createHash } from 'node:crypto'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { LlmService } from '../src/rag/llm.service'
+import { SourceCitationService } from '../src/rag/source-citation.service'
+import { selectTextbookPilot } from '../src/student/local-v19-textbook-coach'
 import 'reflect-metadata'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
@@ -5,6 +12,7 @@ import { buildConversationPrompt } from '../src/rag/conversation-context'
 import { StudentService } from '../src/student/student.service'
 import { HttpChatCompletionAdapter } from '../src/learning-core/adapters/ai-gateway/http-chat-completion.adapter'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
+import type { ChatCompletionRequest } from '../src/learning-core/ports/chat-completion.port'
 import { modelAgentFingerprint } from '../src/learning-core/coach-agent/coach-agent-capability'
 import { syntheticAgentEvidence } from './fixtures/coach-agent-evidence'
 
@@ -70,8 +78,327 @@ function createFixture(withKb = false, teacherPrompt?: string) {
     llm, { areKnowledgeBasesReady: async () => true } as any, {} as any, { resolve: async () => [], selectForAnswer: () => [] } as any,
   )
   ;(service as any).filterAccessibleKbIds = async (_user: number, ids: number[]) => ids
-  return { service, calls, llm, messages, prisma, getRetrievalCalls: () => retrievalCalls }
+  return { service, calls, llm, messages, prisma, session, getRetrievalCalls: () => retrievalCalls }
 }
+
+test('本地 v19 只通过固定主模型发送获准片段，落点变更或主模型失败均直接停止', async t => {
+  const fixture = createFixture(true)
+  const { service, session, prisma, messages } = fixture
+  const dir = await mkdtemp(join(tmpdir(), 'v19-coach-test-'))
+  const path = join(dir, 'approval.json')
+  const env = { APP_HOST: '127.0.0.1', LOCAL_V19_COACH_APPROVAL_PATH: path,
+    DATABASE_URL: 'postgresql://xiangyang_staging@127.0.0.1:55433/xiangyang_staging?schema=public',
+    TEXTBOOK_COACH_PILOT_TARGETS: '', TEXTBOOK_COACH_PILOT_APPROVAL_PATH: '' }
+  const previous = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]))
+  Object.assign(process.env, env)
+  t.after(async () => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+    await rm(dir, { recursive: true, force: true })
+  })
+  const digest = (s: string) => createHash('sha256').update(s).digest('hex')
+  const url = 'https://primary.example.test/chat'
+  const primary = { id: 7, provider: 'ollama', modelCode: 'fixture-model', apiEndpoint: url, maxTokensLimit: 100,
+    isActive: 1, allowStudentSelect: 1, connectionStatus: 1, encryptedApiKey: '' }
+  const otherModelIds: number[] = []
+  prisma.aiModel.findFirst = async ({ where }: any) => {
+    if (where.id !== primary.id) otherModelIds.push(where.id)
+    return primary
+  }
+  prisma.aiModel.findUnique = async () => primary
+  prisma.$executeRaw = async () => 1
+  session.selectedKbIds = '[51]'
+  const core = '已准核心段。'
+  const adjacent = '已准相邻段。'
+  const prefix = '未批准页首。'
+  const source = { documentId: 397, documentVersionId: 19, knowledgeBaseId: 51, documentName: '测试教材.pdf',
+    fileType: 'pdf', fileHash: '6eb27c9dcc379a0250ab0340853351b4cedd28d7fd5e45d5079f397e35043aea',
+    chunkId: 45, pageStart: 10, pageEnd: 10, knowledgeBaseName: '测试教材', snippet: '未批准摘要。' }
+  prisma.documentVersionContent = { findMany: async ({ where }: any) => {
+    assert.equal(where.documentVersionId, 19)
+    assert.equal(where.documentVersion.document.currentReadyVersionId, 19)
+    return [
+      { id: 20, pageNumber: 10, content: prefix + core + '未批准页尾。' },
+      { id: 21, pageNumber: 11, content: adjacent + '未批准邻页。' },
+    ]
+  } }
+  const defaultFindMessage = prisma.chatMessage.findFirst
+  prisma.chatMessage.findFirst = async (args: any) => typeof args.where.sequence === 'number'
+    ? messages.find(m => m.role === args.where.role && m.sequence === args.where.sequence)
+    : defaultFindMessage(args)
+  const citationService = new SourceCitationService(prisma)
+  ;(service as any).retrieval = { retrieve: async (_q: string, ids: number[], count: number, documentIds: number[], scope: unknown) => {
+    assert.deepEqual([ids, count, documentIds, scope], [[51], 1, [397], { documentId: 397, lexicalOnly: true }])
+    return [{ ...source, content: '未批准整节内容。' }]
+  } }
+  ;(service as any).sourceCitations = { resolve: async () => [source], selectForAnswer: citationService.selectForAnswer.bind(citationService) }
+  let providerAnswer = '任意两根木条的长度之和，必须大于第三根。'
+  ;(service as any).llm = new LlmService(prisma, { get: () => ({
+    displayName: 'mock', supportsStreaming: () => true,
+    buildStreamRequest: (_key: string, payload: unknown) => ({ url, method: 'POST', body: payload }),
+    parseStreamLine: (line: string) => line === 'data: [DONE]' ? { done: true } : { content: providerAnswer },
+  }) } as any, {} as any)
+
+  let fail = false
+  const outbound: Array<Array<{ role: string; content: string }>> = []
+  t.mock.method(globalThis, 'fetch', async (destination: string, init: RequestInit) => {
+    assert.equal(destination, url)
+    assert.equal(init.redirect, 'error')
+    outbound.push(JSON.parse(String(init.body)).messages)
+    return fail ? new Response('', { status: 503 }) : new Response('data: test\n\ndata: [DONE]\n\n')
+  })
+  const ask = async (content: string, onDelta?: (text: string) => void) => {
+    for await (const event of service.streamMessage(41, 8, undefined, { content })) {
+      if (event.type === 'text_delta') onDelta?.(event.text)
+      if (event.type === 'completed') return event
+    }
+  }
+  await assert.rejects(ask('这条定义怎么理解？'), /缺少授权/)
+  assert.equal(outbound.length, 0)
+  const approval = {
+    routeEvidence: 'test: route', excerptEvidence: 'test: excerpt', studentUserId: 8,
+    model: { id: 7, provider: 'ollama', modelCode: primary.modelCode, endpointSha256: digest(url) },
+    excerpts: [{ corePage: 10, passages: [
+      { contentId: 20, start: prefix.length, end: prefix.length + core.length, sha256: digest(core) },
+      { contentId: 21, start: 0, end: adjacent.length, sha256: digest(adjacent) },
+    ] }],
+  }
+  await writeFile(path, JSON.stringify(approval))
+  assert.equal(await selectTextbookPilot(9, 41, [51]), undefined)
+  const firstQuestion = '三根木条要满足什么条件，才能围成一个三角形？'
+  const answer = await ask(firstQuestion)
+  assert.equal(answer?.type, 'completed')
+  assert.match(answer?.content || '', /教材依据.*\[S1\]/)
+  assert.deepEqual(answer?.sources.map(x => [x.documentVersionId, x.fileHash, x.pageStart]),
+    [[19, source.fileHash, 10]])
+  assert.deepEqual(messages.at(-1).sources, answer?.sources)
+  const followUp = '那要是两条短的加起来刚好一样长呢？'
+  await ask(followUp)
+  assert.deepEqual(outbound[1].slice(1), [{ role: 'user', content: firstQuestion }, { role: 'user', content: followUp }])
+  assert.match(outbound[1][0].content, /等于最长边.*恰能连接.*三个顶点共线/)
+  for (const prompt of outbound.flat().filter(message => message.role === 'system')) {
+    assert.ok(prompt.content.includes(core) && prompt.content.includes(adjacent))
+    assert.doesNotMatch(prompt.content, /未批准|课堂约定|测试教材背景/)
+  }
+
+  const switchTopic = await ask('换个知识点，为什么三角形的内角和是180度？')
+  assert.match(switchTopic?.content || '', /教材片段没有足够依据/)
+  assert.deepEqual(switchTopic?.sources, [])
+  assert.equal(messages.at(-1).contentType, null)
+  const followUpAfterSwitch = await ask('为什么？')
+  assert.deepEqual(followUpAfterSwitch?.sources, [])
+  const exerciseSource = await ask('三角形的三边关系一节，请给出练习题原文和标准答案。')
+  assert.match(exerciseSource?.content || '', /教材片段没有足够依据/)
+  assert.deepEqual(exerciseSource?.sources, [])
+  assert.equal(outbound.length, 2)
+  providerAnswer = '教材资料不足以支持本题。一般来说，任意两边之和大于第三边。'
+  const ungrounded = await ask(firstQuestion)
+  assert.doesNotMatch(ungrounded?.content || '', /\[S1\]/)
+  assert.deepEqual(ungrounded?.sources, [])
+  assert.equal(outbound.length, 3)
+  primary.apiEndpoint = 'https://alternate.example.test/chat'
+  await assert.rejects(ask(firstQuestion), /主模型回答失败/)
+  assert.equal(outbound.length, 3)
+  primary.apiEndpoint = url
+  fail = true
+  await assert.rejects(ask(firstQuestion), /主模型回答失败/)
+  assert.equal(outbound.length, 4)
+  assert.deepEqual(otherModelIds, [])
+  assert.equal(messages.at(-1).contentType, 'process_failed')
+  await assert.rejects(service.sendMessage(41, 8, { content: '请解释三条边。' }), /请使用学生端流式对话/)
+  assert.equal(outbound.length, 4)
+
+  fail = false
+  providerAnswer = '任意两边之和大于第三边。可以组成三角形。'
+  const paperQuestion = '有三根纸条，长4、6、9厘米，能把它们首尾相接做出三角形吗？为什么？'
+  const paperAnswer = await ask(paperQuestion)
+  assert.deepEqual(paperAnswer?.sources.map(x => x.pageStart), [10])
+  assert.match(outbound[4][0].content, /4\s*\+\s*6\s*=\s*10\s*>\s*9/)
+  assert.equal(outbound[4].at(-1)?.content, paperQuestion)
+  const numberQuestion = '边长分别为5、7、11，这三条能组成一个三角形吗？'
+  providerAnswer = '任意两边之和大于第三边。[S1]\n若 $5+7=11$，三点共线。'
+  const numberDeltas: string[] = []
+  const numberAnswer = await ask(numberQuestion, text => numberDeltas.push(text))
+  assert.deepEqual(numberAnswer?.sources.map(x => x.pageStart), [10])
+  assert.match(outbound[5][0].content, /5\s*\+\s*7\s*=\s*12\s*>\s*11/)
+  assert.match(numberDeltas.join(''), /5\s*\+\s*7\s*=\s*12\s*>\s*11/)
+  assert.doesNotMatch(numberDeltas.join(''), /5\s*\+\s*7\s*=\s*11/)
+  assert.equal(numberDeltas.join(''), numberAnswer?.content)
+  const mixedTopic = await ask('用三根木条拼成三角形以后，内角和是多少？')
+  assert.match(mixedTopic?.content || '', /教材片段没有足够依据/)
+  assert.deepEqual(mixedTopic?.sources, [])
+  assert.equal(outbound.length, 6)
+
+  const otherBook = { kbId: 11, documentId: 82, versionId: 47, fileHash: digest('fixture source PDF') }
+  const otherSource = {
+    ...source, knowledgeBaseId: otherBook.kbId, documentId: otherBook.documentId,
+    documentVersionId: otherBook.versionId, fileHash: otherBook.fileHash, pageStart: 42, pageEnd: 42,
+  }
+  const otherPassage = '一周有七天。'
+  const otherPrefix = '未批准页首。'
+  session.selectedKbIds = '[11]'
+  await writeFile(path, JSON.stringify({ approvals: [approval, {
+    ...approval,
+    book: otherBook,
+    excerpts: [{ corePage: 42, queryTerms: ['星期与星期几'], passages: [{
+      contentId: 90, start: otherPrefix.length, end: otherPrefix.length + otherPassage.length, sha256: digest(otherPassage),
+    }] }],
+  }] }))
+  prisma.documentVersionContent = { findMany: async ({ where }: any) => {
+    assert.equal(where.documentVersionId, otherBook.versionId)
+    assert.equal(where.documentVersion.documentId, otherBook.documentId)
+    assert.equal(where.documentVersion.document.knowledgeBaseId, otherBook.kbId)
+    assert.equal(where.documentVersion.document.currentReadyVersionId, otherBook.versionId)
+    return [{ id: 90, pageNumber: 42, content: otherPrefix + otherPassage + '未批准页尾。' }]
+  } }
+  const otherQuestion = '我想学星期与星期几，一周有几天？'
+  ;(service as any).retrieval = { retrieve: async (query: string, ids: number[], count: number, documentIds: number[], scope: unknown) => {
+    assert.equal(query, otherQuestion)
+    assert.deepEqual([ids, count, documentIds, scope], [[11], 1, [82], { documentId: 82, lexicalOnly: true }])
+    return [otherSource]
+  } }
+  let resolvedSource = otherSource
+  ;(service as any).sourceCitations.resolve = async () => [resolvedSource]
+  providerAnswer = '一周有七天。[S1]'
+  const otherAnswer = await ask(otherQuestion)
+  assert.deepEqual(otherAnswer?.sources.map(x => [x.documentId, x.documentVersionId, x.fileHash, x.pageStart]),
+    [[82, 47, otherBook.fileHash, 42]])
+  assert.deepEqual(messages.at(-1).sources, otherAnswer?.sources)
+  assert.ok(outbound[6][0].content.includes(otherPassage))
+  assert.doesNotMatch(outbound[6][0].content, /未批准|两条短边之和等于最长边|已准核心段/)
+  const otherFollowUp = await ask('那为什么呢？')
+  assert.equal(otherFollowUp?.sources[0]?.pageStart, 42)
+  assert.deepEqual(outbound[7].slice(1), [{ role: 'user', content: otherQuestion }, { role: 'user', content: '那为什么呢？' }])
+
+  resolvedSource = { ...otherSource, documentVersionId: 46 }
+  const stale = await ask(otherQuestion)
+  assert.match(stale?.content || '', /教材片段没有足够依据/)
+  assert.deepEqual(stale?.sources, [])
+  const noEvidence = await ask('请问土星的公转周期？')
+  assert.deepEqual(noEvidence?.sources, [])
+  assert.equal(outbound.length, 8)
+
+  session.selectedKbIds = '[53]'
+  await assert.rejects(ask(otherQuestion), /缺少授权/)
+  await assert.rejects(service.sendMessage(41, 8, { content: otherQuestion }), /请使用学生端流式对话/)
+  assert.equal(outbound.length, 8)
+
+  delete process.env.LOCAL_V19_COACH_APPROVAL_PATH
+  process.env.TEXTBOOK_COACH_PILOT_APPROVAL_PATH = path
+  assert.equal(await selectTextbookPilot(8, 41, [11]), undefined)
+  process.env.TEXTBOOK_COACH_PILOT_TARGETS = '8:41:11'
+  assert.deepEqual(await selectTextbookPilot(8, 41, [11]), {})
+  assert.equal(await selectTextbookPilot(9, 41, [11]), undefined)
+  assert.equal(await selectTextbookPilot(8, 42, [11]), undefined)
+  const routeRevision = digest('approved gateway route')
+  await writeFile(path, JSON.stringify({ approvals: [{
+    ...approval, book: otherBook,
+    model: { id: 7, alias: 'approved-school-coach', routeRevision },
+    excerpts: [{ corePage: 42, queryTerms: ['星期与星期几'], passages: [{
+      contentId: 90, start: otherPrefix.length, end: otherPrefix.length + otherPassage.length, sha256: digest(otherPassage),
+    }] }],
+  }] }))
+  session.selectedKbIds = '[11]'
+  resolvedSource = otherSource
+  const gatewayCalls: ChatCompletionRequest[] = []
+  let gatewayFailure = false
+  let gatewayAlias = 'different-alias'
+  ;(service as any).streamGatewayRouting = { enabled: true }
+  ;(service as any).reportTool = { route: async () => assert.fail('试点问答不得把问题交给普通报告模型') }
+  ;(service as any).findGatewayStreamModel = async () => ({ id: 7, modelAlias: gatewayAlias, maxTokens: 100 })
+  ;(service as any).llm = new LlmService(prisma, {} as any, {
+    complete: async () => { assert.fail('pilot must not fall back to a non-streaming request') },
+    async *stream(request) {
+      gatewayCalls.push(request)
+      if (gatewayFailure) throw new Error('approved route changed')
+      yield { content: '一周有七天。[S1]' }
+    },
+  })
+  await assert.rejects(ask(otherQuestion), /指定的主模型不可用/)
+  assert.equal(gatewayCalls.length, 0)
+  gatewayAlias = 'approved-school-coach'
+  const viaGateway = await ask(otherQuestion)
+  assert.deepEqual(viaGateway?.sources.map(x => [x.documentVersionId, x.pageStart]), [[47, 42]])
+  assert.equal(gatewayCalls[0].modelAlias, gatewayAlias)
+  assert.equal(gatewayCalls[0].expectedRouteRevision, routeRevision)
+  const prompt = String(gatewayCalls[0].messages[0].content)
+  assert.match(prompt, /一周有七天/)
+  assert.doesNotMatch(prompt, /未批准/)
+  gatewayFailure = true
+  await assert.rejects(ask(otherQuestion), /主模型回答失败/)
+  assert.equal(gatewayCalls.length, 2)
+  assert.equal(outbound.length, 8)
+})
+
+test('已存在的选书会话保留普通原页入口，试点仅作用于登记的单册会话', async t => {
+  const fixture = createFixture(true)
+  const env = {
+    APP_HOST: '0.0.0.0',
+    TEXTBOOK_COACH_PILOT_ACCOUNT_IDS: '8',
+    TEXTBOOK_COACH_PILOT_TARGETS: '8:42:11',
+    TEXTBOOK_COACH_PILOT_APPROVAL_PATH: '',
+  }
+  const previous = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]))
+  Object.assign(process.env, env)
+  t.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+  })
+  const ordinarySource = {
+    documentId: 82, documentVersionId: 47, fileHash: 'f'.repeat(64), citationLabel: 'S1',
+    knowledgeBaseId: 11, documentName: '合成教材.pdf', fileType: 'pdf',
+    chunkId: 85, pageStart: 42, pageEnd: 42, knowledgeBaseName: '合成教材', snippet: '合成原页。',
+  }
+  const secondSource = {
+    ...ordinarySource, knowledgeBaseId: 12, documentId: 83, documentVersionId: 48,
+    fileHash: 'e'.repeat(64), pageStart: 19, pageEnd: 19,
+  }
+  const sources = new Map([[11, ordinarySource], [12, secondSource]])
+  const citationService = new SourceCitationService(fixture.prisma)
+  ;(fixture.service as any).retrieval.retrieve = async (_question: string, ids: number[]) =>
+    [{ ...sources.get(ids[0]), content: '等式的两边同加一个数，等式仍成立。' }]
+  ;(fixture.service as any).sourceCitations = {
+    resolve: async (chunks: { knowledgeBaseId: number }[]) => chunks.map(chunk => sources.get(chunk.knowledgeBaseId)),
+    selectForAnswer: citationService.selectForAnswer.bind(citationService),
+  }
+  const reportCalls: number[] = []
+  ;(fixture.service as any).reportTool = { route: async (id: number) => {
+    assert.equal(id, 41, '登记会话缺批准时也不能进入普通报告模型')
+    reportCalls.push(id)
+    return null
+  } }
+  const ask = async (id: number) => {
+    for await (const event of fixture.service.streamMessage(id, 8, undefined, { content: '请说明这道教材问题。' })) {
+      if (event.type === 'completed') return event
+    }
+  }
+  for (const [selectedKbIds, source] of [
+    ['[12]', secondSource], ['[11,12]', ordinarySource], ['[11]', ordinarySource],
+  ] as const) {
+    fixture.session.selectedKbIds = selectedKbIds
+    const answer = await ask(41)
+    assert.equal(answer?.content, '这是普通对话回答。')
+    assert.deepEqual(answer?.sources, [source])
+    assert.deepEqual(fixture.messages.at(-1).sources, [source])
+  }
+  assert.equal(fixture.calls.length, 3)
+
+  fixture.session.id = 42
+  await assert.rejects(ask(42), /缺少授权/)
+  await assert.rejects(async () => {
+    for await (const event of fixture.service.streamMessage(42, 8, undefined, {
+      content: '你好', learningMode: 'socratic_guidance',
+    })) assert.notEqual(event.type, 'completed', '缺批准时不能用普通问候完成登记会话')
+  }, /缺少授权/)
+  fixture.session.selectedKbIds = '[12]'
+  await assert.rejects(ask(42), /缺少授权/)
+  assert.equal(fixture.calls.length, 3, '登记者缺批准或换教材时，普通模型也不能接管')
+  assert.deepEqual(reportCalls, [41, 41, 41])
+})
 
 test('未选教材的普通消息直接调用模型，不检索教材也不附加教练提示词', async () => {
   const fixture = createFixture()

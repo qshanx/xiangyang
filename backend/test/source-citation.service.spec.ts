@@ -177,7 +177,7 @@ test('resolve omits documentVersionRef when a ready source row cannot prove one'
   assert.equal(Object.prototype.hasOwnProperty.call(source, 'documentVersionRef'), false)
 })
 
-test('selectForAnswer only exposes sources explicitly cited by the answer', () => {
+test('selectForAnswer keeps the existing fallback and can require explicit citations for the pilot', () => {
   const service = new SourceCitationService({} as any)
   const sources = [1, 2, 3, 4].map(i => ({
     citationLabel: `S${i}`,
@@ -222,6 +222,9 @@ test('selectForAnswer only exposes sources explicitly cited by the answer', () =
     service.selectForAnswer('模型输出了无效编号 [S99]。', sources).map(s => s.citationLabel),
     ['S1', 'S2', 'S3'],
   )
+  assert.deepEqual(service.selectForAnswer('模型没有输出编号。', sources, true), [])
+  assert.deepEqual(service.selectForAnswer('教材资料不足以支持本题。[S1]', sources, true), [])
+  assert.deepEqual(service.selectForAnswer('依据第 2 段。[S2]', sources, true), [sources[1]])
 })
 
 test('resolve gives synthetic outline results a durable textbook page range', async () => {

@@ -119,6 +119,12 @@ StudentService / ConversationContext 从同会话、当前轮之前的已完成�
 
 学生 notebook controller/service 负责本人本目录与名称创建；`WrongQuestionNotebookOwner` 在 correction owner 内事务化修改题目 `notebookId`，复合外键限制题与本同用户。实体本不是学科或生命周期 revision。旧列表 reader/兼容 DTO 增加可空 notebookId，保留其原授权和学习事实。手机目录消费真实 ID；详情再显式进入既有教练，不以查看详情记为学习完成。拍题三模式、改名/删本与题面版本管理仍为待集成范围，不能据此段宣称已实现。
 
+## 教材原页问答试点（#1216）
+
+试点复用 V1 学生聊天的身份、选书权限、流式过程和保存。按测试账号、单册教材、就绪版本和原件哈希约束检索，校验获准段落的页码、位置及内容哈希后才形成模型输入。试点没有依据时保存无引用的回复。正式教练的候选来源兜底沿用原行为。
+
+非本地试点默认关闭。启用时以 `TEXTBOOK_COACH_PILOT_TARGETS` 登记试点的账号、会话和单册教材（`账号ID:会话ID:教材ID`，多条以逗号分隔），并使用私有 `TEXTBOOK_COACH_PILOT_APPROVAL_PATH` 核对教材版本、片段和主模型 alias／路由指纹。同账号的其他会话沿用普通 AI 教练及其原页入口。登记会话跳过普通报告意图分流，选书或审批不匹配时停止本轮。获批请求经现有国内 AI 网关调用，主模型不匹配、路由变化或请求失败时停止本轮。仅隔离 staging 保留获准的旧直连测试入口。撤下试点登记可恢复会话的普通入口，无数据迁移。
+
 ## 普通 AI 教练过程保存（#474，2026-09-21）
 
 StudentService 在普通 V1 SSE 生成前锁定本人 ChatSession，先写入用户原话与助手过程消息；每块正文提交后才推送。ChatMessage 的可空 requestKey/requestHash 约束一次操作身份，contentType 的 process_pending/process_failed/process_stopped 表示未完成过程。原成功事务更新同一消息并记录回答身份与 tutor_answered；取消仅能结束 pending，不能降级已提交成功。刷新读取现有授权投影；pending 明示未完成，不自动重发。ConversationContext 和配置教练历史排除未完成助手正文，保留用户原话。正式任务持久流不变；网关无状态。迁移、回滚限制和实际验收见 `docs/acceptance/2026-09-21-issue-474-process-persistence.md`。

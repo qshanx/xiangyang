@@ -1,3 +1,9 @@
+import { statesTriangleSideRule } from '../rag/triangle-side-relation'
+import {
+  hasIncorrectLocalV19Arithmetic, hasLocalTextbookSource, isLocalTextbookContextualFollowUp,
+  isLocalV19TriangleSideFollowUp, isLocalV19TriangleSideQuestion, localV19TriangleMathFacts,
+  matchLocalTextbookTopics, retrieveLocalTextbookExcerpt, selectTextbookPilot,
+} from './local-v19-textbook-coach'
 import { studentModelAvailability, studentModelPreference } from '../ai/student-model-selection'
 import { StudentReportTool, reportAttachment } from './student-report-tool'
 import { ConversationContext, buildConversationPrompt, type CoachImageRecognition } from '../rag/conversation-context'
@@ -637,6 +643,10 @@ export class StudentService {
     })
     if (!session) throw new NotFoundException('对话不存在')
     this.assertRequestKbIdsMatch(session.selectedKbIds, dto.kbIds)
+
+    if (await selectTextbookPilot(userId, sessionId, this.parseSessionKbIds(session.selectedKbIds))) {
+      throw new BadRequestException('教材问答试点请使用学生端流式对话。')
+    }
 
     const replay = await this.findLearningUnitEvidenceReplay(
       sessionId,
@@ -2340,7 +2350,9 @@ async *streamMessage(
     let upstreamTimedOut = false
     try {
       if (dto[submittedAgentUi]) yield { type: 'agent_ui', agentUi: { version: dto.agentUiVersion || 1, presentations: [] }, agentUiUpdates: dto[submittedAgentUi] }
-      if (this.reportTool && !dto.agentSubmission) {
+      // The report intent classifier can send the question and its history to the ordinary model.
+      if (this.reportTool && !dto.agentSubmission
+        && !await selectTextbookPilot(userId, sessionId, this.parseSessionKbIds(session.selectedKbIds))) {
         const result = await this.reportTool.route(sessionId, userId, process.userMessageId, signal)
         if (result) {
           const attachments = result.job ? [reportAttachment(result.job)] : undefined
@@ -2425,9 +2437,9 @@ async *streamMessage(
     this.assertRequestKbIdsMatch(session.selectedKbIds, dto.kbIds)
 
     let incorrectCoachAnswer: VerifiedIncorrectCoachAnswer | undefined
-    const completeTurn = async function* (assistantContent: string, candidateSources: SourceCitation[]) {
+    const completeTurn = async function* (assistantContent: string, candidateSources: SourceCitation[], requireExplicitCitation = false) {
       signal?.throwIfAborted()
-      const responseSources = this.sourceCitations.selectForAnswer(assistantContent, candidateSources)
+      const responseSources = this.sourceCitations.selectForAnswer(assistantContent, candidateSources, requireExplicitCitation)
       const persistence = await this.persistLearningUnitTurn({
         sessionId,
         userId,
@@ -2468,11 +2480,11 @@ async *streamMessage(
       }
     }.bind(this)
 
-    const initialSelectedKbIds = await this.filterAccessibleKbIds(
-      userId,
-      this.parseSessionKbIds(session.selectedKbIds),
-    )
-    if (initialSelectedKbIds.length > 0 && (dto.contentScope || dto.learningMode) && !dto.attachments?.length && isStudentGreeting(dto.content)) {
+    const sessionKbIds = this.parseSessionKbIds(session.selectedKbIds)
+    const textbookPilot = await selectTextbookPilot(userId, sessionId, sessionKbIds)
+    const initialSelectedKbIds = await this.filterAccessibleKbIds(userId, sessionKbIds)
+    if (!textbookPilot && initialSelectedKbIds.length > 0 && (dto.contentScope || dto.learningMode)
+      && !dto.attachments?.length && isStudentGreeting(dto.content)) {
       const greeting = buildStudentGreetingReply()
       yield { type: 'text_delta', text: greeting }
       this.logger.log('[sendMessageStream] 本地问候语回复')
@@ -2501,6 +2513,113 @@ async *streamMessage(
         assistantMessage: replay.assistantMessage,
         agentUi: replay.agentUi,
       }
+      return
+    }
+
+    if (textbookPilot) {
+      const { approval } = textbookPilot
+      if (!approval || initialSelectedKbIds.length !== 1 || initialSelectedKbIds[0] !== approval.book.kbId
+        || !dto[processTurn] || dto[processTurn].resumeContent !== undefined || dto.attachments?.length
+        || dto.agentSubmission || dto.taskRef || dto.contentScope || dto.learningMode || session.instructionVersionId
+        || (session.selectedModelId && session.selectedModelId !== approval.model.id)) {
+        throw new StudentMessageStreamError('COACH_UNAVAILABLE', '教材问答试点缺少授权或未使用指定的学生问答。')
+      }
+      const model = approval.model
+      const gatewayModel = this.streamGatewayRouting.enabled ? await this.findGatewayStreamModel(model.id) : null
+      if (!await this.isModelAvailableForStudent(model.id)
+        || (model.kind === 'gateway' ? gatewayModel?.modelAlias !== model.alias : !!gatewayModel)) {
+        throw new StudentMessageStreamError('CHAT_MODEL_UNAVAILABLE', '指定的主模型不可用，试点已停止。')
+      }
+
+      const requestsExerciseSource = /(?:练习|习题|例题|题目).{0,14}(?:原文|标准答案|编号)|(?:原文|标准答案|第几道|哪一道).{0,10}(?:练习|习题|例题|题目)/u.test(dto.content)
+      const isSideRelation = approval.legacyTriangle && isLocalV19TriangleSideQuestion(dto.content)
+      let eligibleCorePages = approval.legacyTriangle ? undefined : matchLocalTextbookTopics(approval, dto.content)
+      const isFollowUp = approval.legacyTriangle
+        ? isLocalV19TriangleSideFollowUp(dto.content)
+        : isLocalTextbookContextualFollowUp(dto.content)
+      let history: string | undefined
+      if (!requestsExerciseSource && !isSideRelation && !eligibleCorePages?.length && isFollowUp) {
+        const previousSequence = dto[processTurn].sequence - 1
+        const prior = await this.prisma.chatMessage.findFirst({
+          where: { sessionId, role: 'assistant', sequence: previousSequence }, select: { sources: true },
+        })
+        if (hasLocalTextbookSource(prior?.sources, approval)) {
+          const previousQuestion = await this.prisma.chatMessage.findFirst({
+            where: { sessionId, role: 'user', sequence: previousSequence - 1 }, select: { content: true },
+          })
+          history = previousQuestion?.content.trim().slice(0, 600)
+          if (history && !approval.legacyTriangle) eligibleCorePages = matchLocalTextbookTopics(approval, history)
+        }
+      }
+      const canReadExcerpt = !requestsExerciseSource && (approval.legacyTriangle
+        ? isSideRelation || !!history
+        : eligibleCorePages?.length === 1)
+      const query = approval.legacyTriangle ? '三角形的三边关系 任意两边之和大于第三边' : (history || dto.content)
+      const excerpt = canReadExcerpt ? await retrieveLocalTextbookExcerpt(this.prisma, async documentId => {
+        const [top] = await this.retrieval.retrieve(query, initialSelectedKbIds, 1, [documentId], { documentId, lexicalOnly: true })
+        if (!top?.documentVersionId || top.chunkId <= 0) return
+        const [source] = await this.sourceCitations.resolve([top])
+        return source
+      }, approval, eligibleCorePages) : undefined
+      if (!excerpt) {
+        const reply = approval.legacyTriangle
+          ? '当前可用的教材片段没有足够依据回答这个问题。你可以继续问三角形的三边关系，或用具体边长举个例子。'
+          : '当前可用的教材片段没有足够依据回答这个问题。'
+        yield { type: 'text_delta', text: reply }
+        yield* completeTurn(reply, [])
+        return
+      }
+
+      let content = ''
+      try {
+        signal?.throwIfAborted()
+        const evidenceInstruction = approval.legacyTriangle
+          ? '本轮只使用下方段落作为教材证据。讲到两边之和必须大于第三边时，句末标 [S1]。直接回答当前问题，只在学生要求时另举例子。把按教材规则做出的推导与教材原文区分。逐项判断时，让每一组的文字判断与该组算式一致。'
+          : '本轮只使用下方段落作为教材证据。直接回答当前问题，并以对应的 [S1]、[S2] 等实际资料编号引用支持结论的片段。推导与教材原文分开。依据不足时明确说明，不能编造页码或原文。'
+        const boundaryInstruction = approval.legacyTriangle
+          ? '若解释不能围成的原因，区分两种情况。两条短边之和等于最长边时，放直后恰能连接最长边的两个端点，但三个顶点共线，无法围成三角形。只有两条短边之和小于最长边时才够不到端点。'
+          : ''
+        const mathFacts = approval.legacyTriangle ? localV19TriangleMathFacts(dto.content) : undefined
+        const computationInstruction = mathFacts
+          ? `以下是按教材规则对本题验算的结果。用这些结果核对结论、算式和每组说明。当前问题给出的数字固定，用文字或字母说明其他情形。${mathFacts}`
+          : ''
+        const options: AnswerOptions = {
+          signal, observationOperation: 'coach_chat',
+          textbookPilotInstruction: [evidenceInstruction, boundaryInstruction, computationInstruction].filter(Boolean).join('\n'),
+          historyMessages: history && !mathFacts ? [{ role: 'user', content: history }] : undefined,
+        }
+        const { stream } = model.kind === 'gateway'
+          ? await this.llm.answerWithGatewayModelStream(dto.content, excerpt.chunks, model.alias, gatewayModel!.maxTokens,
+            { ...options, pinnedGatewayRevision: model.routeRevision })
+          : await this.llm.answerWithModelStream(dto.content, excerpt.chunks, model.id,
+            { ...options, pinnedDirectStream: model })
+        for await (const text of stream) {
+          signal?.throwIfAborted()
+          content += text
+          if (!mathFacts) yield { type: 'text_delta', text }
+        }
+        if (!content.trim()) throw new Error('主模型返回空正文')
+        if (mathFacts) {
+          if (hasIncorrectLocalV19Arithmetic(content)) {
+            content = `教材依据：三角形的任意两边之和大于第三边。[S1]\n\n${mathFacts}`
+          }
+          yield { type: 'text_delta', text: content }
+        }
+      } catch {
+        signal?.throwIfAborted()
+        throw new StudentMessageStreamError('CHAT_MODEL_STREAM_FAILED', '指定的主模型回答失败，试验已停止。')
+      }
+      const statesRule = approval.legacyTriangle && statesTriangleSideRule(content)
+      const sources = !approval.legacyTriangle || statesRule ? excerpt.sources : []
+      if (statesRule && !this.sourceCitations.selectForAnswer(content, sources, true).length) {
+        const citation = '\n\n教材依据：任意两边之和大于第三边。[S1]'
+        const annotatedAnswer = content + citation
+        if (this.sourceCitations.selectForAnswer(annotatedAnswer, sources, true).length) {
+          content = annotatedAnswer
+          yield { type: 'text_delta', text: citation }
+        }
+      }
+      yield* completeTurn(content, sources, true)
       return
     }
 
