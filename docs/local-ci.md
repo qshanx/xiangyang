@@ -149,6 +149,14 @@ git config --worktree core.hooksPath "$(git config --get xiangyang.previousHooks
 
 同机各终端可将已实际启动过的 Chrome for Testing 完整路径保存为 `${XDG_CONFIG_HOME:-$HOME/.config}/xiangyang/local-ci/chrome-path` 的一行文本。任务明确提供 `CHROME_EXECUTABLE_PATH` 时优先使用该值。批次需要浏览器时先用独立临时配置实际启动 Chrome。启动失败时先复核浏览器环境；原检查进入具体用例后失败时，先复测受影响的文件并保留失败证据，再由发布负责人重试同一批次。
 
+### 拍题原图来源检查
+
+当 PR 改到拍题入口、题卡与错题辅导相关代码，`verified-pr.sh merge` 在合并前检查 UI 证据清单中的 `photoSource` 回执。该检查也适用于声明「无可见变化」的相应代码改动。用 `bash scripts/verified-pr.sh merge PR编号 --check` 可只运行同一套合并前检查。普通 PR 与创建流程沿用原门禁。
+
+- 主干 `.github/photo-acceptance-sources.json` 登记允许的用例 ID 与图片 SHA-256。默认用例为微信第 23 题。添加其他用户原图时只登记哈希和 ID，私有题图留在已登记的素材目录。
+- 录屏驱动从 `scripts/photo-source-evidence.mjs` 导入 `uploadRegisteredPhoto(page, input, { imagePath, caseId, repository, head })`，从实际受测版本调用。函数将校验过的同一缓冲区交给浏览器，收到业务上传页回执后才签发来源回执。使用现有本机 CI 签发配置。回执只记录摘要、题号、上传页标识和版本。
+- 将函数返回值保存为私有 JSON。用 `node scripts/pr-ui-evidence.mjs record 对照图URL H5_URL [录屏URL] --photo-source 回执文件` 生成证据清单，沿下方流程链接固定提交。合并时从主干读取登记表和签发人公钥，校验来源、签名、有效期和精确 PR head。受阻结果保留在验收记录。
+
 ### UI 验收证据
 
 关联 [#1283](https://github.com/qshanx/xiangyang/issues/1283)。前端源码、公开资源、入口、Vite/TypeScript 配置及依赖清单，或 `backend/src/` 源码有改动时，在 PR 正文填写一个 `## UI 验收`。按用户可观察的结果选择类型，包括由后端引起的界面或操作变化。若没有可见变化，在该节填 `类型：无可见变化`、`版本：<完整提交 SHA>` 和 `原因：<为什么页面或操作结果未变>`。

@@ -2,10 +2,10 @@
 # PR operation is separate from the final main CI and production release.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-usage() { echo '用法: bash scripts/verified-pr.sh create "标题" 正文文件 | merge PR编号' >&2; exit 2; }
+usage() { echo '用法: bash scripts/verified-pr.sh create "标题" 正文文件 | merge PR编号 [--check]' >&2; exit 2; }
 case "${1:-}" in
   create) [[ "$#" == 3 && -n "$2" && -f "$3" ]] || usage ;;
-  merge) [[ "$#" == 2 && "$2" =~ ^[1-9][0-9]*$ ]] || usage ;;
+  merge) [[ "${2:-}" =~ ^[1-9][0-9]*$ && ( "$#" == 2 || ( "$#" == 3 && "$3" == --check ) ) ]] || usage ;;
   *) usage ;;
 esac
 sha=$(git rev-parse HEAD)
@@ -33,8 +33,12 @@ else
   git merge-base --is-ancestor origin/main "$sha" || { echo '请同步最新 main 后再合并。' >&2; exit 1; }
   body=$(gh pr view "$2" --repo "$repo" --json body --jq .body)
   printf '%s\n' "$body" | rg -q '关联 #[0-9]+' || { echo 'PR 必须关联 Issue。' >&2; exit 1; }
-  printf '%s\n' "$body" | node scripts/pr-ui-evidence.mjs "$sha" "$repo"
+  printf '%s\n' "$body" | node scripts/pr-ui-evidence.mjs "$sha" "$repo" --merge
   [[ "$(git rev-parse HEAD)" == "$sha" && -z "$(git status --porcelain --untracked-files=normal)" ]] || { echo '工作区已变化。' >&2; exit 1; }
+  if [[ "${3:-}" == --check ]]; then
+    echo "PR #$2 合并前检查通过（${sha}）。"
+    exit 0
+  fi
   gh pr merge "$2" --repo "$repo" --merge --match-head-commit "$sha"
   echo '合并后在最终 main 提交上运行受影响定向 CI 并登记证明，然后发布。'
 fi
