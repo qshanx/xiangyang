@@ -1,5 +1,5 @@
 // One policy for capture, paste, drop and coaching attachments. Keep the successful
-// result by original File identity so a lost upload response reuses identical bytes.
+// result by original File identity so a retry after a lost response reuses identical bytes.
 export const PHOTO_IMAGE_TARGET_BYTES = 8 * 1024 * 1024
 export const PHOTO_IMAGE_MAX_LONG_EDGE = 4096
 const MAX_INPUT_BYTES = 64 * 1024 * 1024
