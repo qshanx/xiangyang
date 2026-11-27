@@ -801,6 +801,7 @@ for (const scenario of [
       requests.push(JSON.parse(init!.body as string))
       const content = { target: '独立判分', hintProvided: false, reply: '核对完成。', decision: 'explain', reason: '已独立求解', question: null,
         assessment: { verdict: scenario.verdict, quote: scenario.submitted, feedback: scenario.feedback },
+        optionChecks: scenario.type === 'single_choice' ? options?.map(({ label }) => ({ label, correct: label === scenario.verified[0] })) : undefined,
         verifiedAnswers: 'invalidProvider' in scenario ? { range: scenario.verified[0] } : scenario.verified, explanation: 'modelExplanation' in scenario ? scenario.modelExplanation : scenario.name === '1233-live-interval' ? liveIntervalMistake : '根据完整题干独立求解。' }
       return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(content) } }] }), { status: 200 })
     })
@@ -837,4 +838,99 @@ for (const scenario of [
     assert.equal(reopened.dialoguePractice?.rounds[0].id, questionId)
     assert.equal(reopened.dialoguePractice?.rounds.length, 1)
   }
+})
+
+for (const outcome of ['rejected', 'repaired', 'transport-failure']) test(`#1343 拍题单选独立核验 ${outcome}`, async () => {
+  const target = { kind: 'photo-session' as const, id: 'single-choice-1343' }
+  const f = fixture(target, true)
+  const load = f.store.load
+  f.store.load = async (...args) => ({ ...await load(...args), desktopPhotoSolve: true })
+  const stem = '下列哪一个算式的计算结果是 5？'
+  const oldOptions = ['2+3', '10÷2', '7−1', '2×4']
+  const validOptions = ['2+3', '12÷2', '7−1', '2×4']
+  const cases = { generated: 0, verified: 0 }
+  const model = {
+    id: 9, provider: 'deepseek', modelCode: 'deepseek-flash', apiEndpoint: 'https://api.deepseek.com/v1/chat/completions',
+    isActive: 1, connectionStatus: 1, encryptedApiKey: encrypt('synthetic-choice-uniqueness'),
+  }
+  const coach = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] }, $executeRaw: async () => 1 } as any,
+    { get: () => new DeepSeekAdapter() } as any, {} as any, ChatGatewayRouting.disabled(), async (_url, init) => {
+      const { messages } = JSON.parse(String(init?.body))
+      const current = messages.at(-1).content
+      let response: unknown
+      if (messages[0].content.includes('不使用出题者参考答案')) {
+        cases.verified++
+        assert.ok(init?.signal)
+        if (outcome === 'transport-failure' && cases.verified === 2) throw new Error('scope fixture transport failure')
+        const data = JSON.parse(current)
+        assert.equal(data.prompt, stem)
+        assert.equal(data.answer, undefined)
+        response = { optionChecks: data.options.map(option => ({ label: option.label, correct: ['2+3', '10÷2'].includes(option.content) })) }
+      } else {
+        cases.generated++
+        const options = outcome === 'repaired' && cases.generated === 2 ? validOptions : oldOptions
+        if (cases.generated === 2) assert.match(current, /question\.options\.correctness_not_unique/)
+        response = { target: '计算', hintProvided: false, reply: '请独立作答。', reason: '开始练习', assessment: null, decision: 'ask',
+          question: { prompt: stem, questionType: 'single_choice', responseMode: 'choice', answer: 'A', rubric: '逐项计算。',
+            options: options.map((content, index) => ({ label: 'ABCD'[index], content })) } }
+      }
+      return Response.json({ choices: [{ message: { content: JSON.stringify(response) } }] })
+    })
+  const service = new QuestionCoachingService(f.store, coach)
+  const command = { action: 'navigate', viewPhase: 'practice', message: '请出单选题', version: 0, requestId: 'issue-1343-start' }
+  if (outcome === 'transport-failure') {
+    await assert.rejects(() => service.learningAction(8, target, command),
+      (error: any) => error.failure === 'choice_verification_unavailable')
+    const pending = await service.coaching(8, target)
+    assert.equal(pending.dialoguePending?.requestId, command.requestId)
+    assert.equal(pending.dialoguePractice?.rounds.length ?? 0, 0)
+    assert.deepEqual(cases, { generated: 2, verified: 2 })
+    return
+  }
+  const started = await service.learningAction(8, target, command)
+  assert.equal(started.canComplete, false)
+  if (outcome === 'repaired') {
+    assert.deepEqual(started.dialoguePractice?.rounds.map(round => round.options.map(option => option.content)), [validOptions])
+    assert.deepEqual(started.dialoguePractice?.rounds[0].responses, [])
+  } else {
+    assert.equal(started.dialoguePractice?.rounds.length, 0)
+    assert.match(started.messages.at(-1)?.content || '', /换一道练习/)
+  }
+  assert.deepEqual(cases, { generated: 2, verified: 2 })
+  assert.deepEqual(await service.learningAction(8, target, command), started)
+  assert.deepEqual(await service.coaching(8, target), started)
+  assert.deepEqual(cases, { generated: 2, verified: 2 })
+})
+
+for (const typed of [false, true]) test(`#1343 历史歧义单选提交 B，保留待确认回执且不扣错（${typed ? '显式题型' : '旧无题型'}）`, async () => {
+  const target = { kind: 'photo-session' as const, id: 'historical-choice-1343' }
+  const f = fixture(target, true)
+  const load = f.store.load
+  f.store.load = async (...args) => ({ ...await load(...args), desktopPhotoSolve: true })
+  f.ai.dialoguePracticeTurn = async () => ({ target: '计算', hintProvided: false, reply: '请作答。', reason: '旧题', decision: 'ask',
+    assessment: null, question: { prompt: '下列哪一个算式的计算结果是 5？', responseMode: 'choice', ...(typed ? { questionType: 'single_choice' } : {}),
+      answer: 'A', rubric: '旧草稿仅记录 A', options: [{ label: 'A', content: '2+3' }, { label: 'B', content: '10÷2' }] } })
+  const started = await f.common.learningAction(8, target, { action: 'navigate', viewPhase: 'practice', message: '', version: 0, requestId: 'old-1343-open' })
+  let checks = 0
+  let gradingPrompt = ''
+  const coach = Object.create(StudentWrongQuestionAiAnalysisService.prototype)
+  coach.learningJsonMessages = async (_name, prompt, _messages, validate) => {
+    gradingPrompt = prompt
+    checks++
+    return validate({ target: '计算', hintProvided: false, reply: '核对完成。', reason: '发现多解', decision: 'explain', question: null,
+      verifiedAnswers: ['A'], optionChecks: [{ label: 'A', correct: true }, { label: 'B', correct: true }],
+      explanation: '两项都等于 5。', assessment: { verdict: 'incorrect', quote: 'B', feedback: '旧判分会称作答有误。' } })
+  }
+  const service = new QuestionCoachingService(f.store, coach)
+  const command = { action: 'dialogue_answer', message: 'B', questionId: 'old-1343-open', version: started.version, requestId: 'old-1343-submit' }
+  const saved = await service.learningAction(8, target, command)
+  assert.equal(saved.dialoguePractice?.rounds[0].responses.length, 1)
+  assert.equal(saved.dialoguePractice?.rounds[0].responses[0].answer, 'B')
+  assert.equal(saved.dialoguePractice?.rounds[0].responses[0].verdict, 'unclear')
+  assert.equal(saved.dialoguePractice?.progress.incorrectStreak, 0)
+  assert.equal(saved.canComplete, false)
+  assert.match(gradingPrompt, /optionChecks 包含全部选项/)
+  assert.deepEqual(await service.coaching(8, target), saved)
+  assert.deepEqual(await service.learningAction(8, target, command), saved)
+  assert.equal(checks, 1)
 })
