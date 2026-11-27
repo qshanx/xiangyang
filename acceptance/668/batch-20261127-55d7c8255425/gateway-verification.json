@@ -1,0 +1,54 @@
+{
+  "head": "55d7c825542593dc3efb65f0fc7e4f88921b5c34",
+  "tree": "be1e293650d92e143bcac27c6a3bb3e782c088ff",
+  "checkedTree": "e0a61a59862aad53a67d6398f80deb827014fd73",
+  "archive": {
+    "files": 21,
+    "gatewayFiles": 17,
+    "sharedSubtree": "846b7c0ed992c2e7692c9388ede23e57cf759d24"
+  },
+  "bootstrap": [
+    {
+      "region": "domestic",
+      "target": "old",
+      "expectedExit": 0
+    },
+    {
+      "region": "foreign",
+      "target": "old",
+      "expectedExit": 0
+    },
+    {
+      "region": "domestic",
+      "target": "old",
+      "expectedExit": 1
+    },
+    {
+      "region": "foreign",
+      "target": "candidate",
+      "expectedExit": 23
+    },
+    {
+      "region": "foreign",
+      "target": "candidate",
+      "expectedExit": 0
+    },
+    {
+      "region": "domestic",
+      "target": "candidate",
+      "expectedExit": 23
+    },
+    {
+      "region": "domestic",
+      "target": "candidate",
+      "expectedExit": 0
+    }
+  ],
+  "checks": {
+    "protocolPassed": 16,
+    "nodeGatewayPassed": 7,
+    "focusedDeployPassed": 6,
+    "isolatedImageHealthy": true,
+    "rollbackPassed": true
+  }
+}
