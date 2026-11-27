@@ -1,6 +1,6 @@
 import { TEACHING_PRESENTATION_RULES } from './teaching-presentation.prompt'
 import type { BoundCoachAnswer } from './ai-coach-answer-context'
-import { coachAnswerFeedback, coachAnswerSolverMessages, coachAnswerPendingFeedback } from './coach-answer-feedback'
+import { evaluateCoachAnswerFeedback, coachAnswerSolverMessages, coachAnswerPendingFeedback, type VerifiedIncorrectCoachAnswer } from './coach-answer-feedback'
 import { callIdentity, measureAiCall, measureAiStream } from '../ai-models/ai-call-metrics'
 import { buildConversationPrompt } from './conversation-context'
 import { Injectable, Logger } from '@nestjs/common'
@@ -45,6 +45,7 @@ export interface AnswerOptions {
   observationOperation?: 'coach_chat'
   /** Per-request cancellation; never serialized into prompts or persisted. */
   signal?: AbortSignal
+  onIncorrectCoachAnswer?: (grade: VerifiedIncorrectCoachAnswer) => void
   /** 未选择教材时，不加载教学流程或默认系统提示词。 */
   rawConversation?: boolean
   /** Formal coach turns without textbooks may still request the client rendering protocol. */
@@ -575,14 +576,17 @@ export class LlmService {
     const answer = options?.historyMessages?.slice().reverse().find(row => row.contextKind === 'coach-answer')?.coachAnswer
     if (answer?.question.type !== 'single_choice') return undefined
     options?.signal?.throwIfAborted()
+    let output: string
     try {
-      const output = await complete(coachAnswerSolverMessages(answer))
-      options?.signal?.throwIfAborted()
-      return { content: coachAnswerFeedback(answer, output), sources: [] }
+      output = await complete(coachAnswerSolverMessages(answer))
     } catch {
       options?.signal?.throwIfAborted()
       return { content: coachAnswerPendingFeedback(answer), sources: [] }
     }
+    options?.signal?.throwIfAborted()
+    const result = evaluateCoachAnswerFeedback(answer, output)
+    if (result.incorrect) options?.onIncorrectCoachAnswer?.(result.incorrect)
+    return { content: result.content, sources: [] }
   }
   /**
    * Phase24-G.3: Build the complete messages array for LLM calls.

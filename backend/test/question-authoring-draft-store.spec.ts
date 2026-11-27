@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { PrismaQuestionAuthoringDraftStore } from '../src/learning-core/content/adapters/prisma-question-authoring-draft-store'
+import { PRIVATE_COACH_CARD_ORIGIN } from '../src/learning-core/correction/public/v1'
 import { LearningCoreError } from '../src/learning-core/public/v1/errors'
 
 const outsideTransaction = {
@@ -143,7 +144,7 @@ test('question authoring lists only the authorized course projection without sel
     questionRef: 'question:19', title: '题干摘要', type: 'choice', difficulty: 2, origin: 'manual', sourceLabel: '手工题',
     authoringState: 'draft', contentVersion: 1, placementVersion: 0, isOwner: true,
   }] })
-  assert.deepEqual(query.where, { questionBankId: 11, authoringState: 'draft' })
+  assert.deepEqual(query.where, { questionBankId: 11, origin: { not: PRIVATE_COACH_CARD_ORIGIN }, authoringState: 'draft' })
   assert.equal(query.take, 21)
   assert.equal('correctAnswer' in query.select, false)
   assert.equal('analysis' in query.select, false)
@@ -170,7 +171,7 @@ test('question authoring list uses a stable id cursor instead of silently trunca
   })
   assert.deepEqual(query.orderBy, { id: 'desc' })
   await store.listQuestions({ command: input.command, cursor: 'q1:19', limit: 1 })
-  assert.deepEqual(query.where, { questionBankId: 11, id: { lt: 19 } })
+  assert.deepEqual(query.where, { questionBankId: 11, origin: { not: PRIVATE_COACH_CARD_ORIGIN }, id: { lt: 19 } })
 })
 
 test('question authoring reads a current-course management detail through a strict answer-bearing whitelist', async () => {
@@ -198,7 +199,7 @@ test('question authoring reads a current-course management detail through a stri
   assert.equal('contentHash' in questionQuery.select, false)
   assert.equal('reviewedById' in questionQuery.select, false)
   assert.deepEqual(bankQuery.where, { courseId: 3 })
-  assert.deepEqual(questionQuery.where, { id: 19, questionBankId: 11 })
+  assert.deepEqual(questionQuery.where, { id: 19, questionBankId: 11, origin: { not: PRIVATE_COACH_CARD_ORIGIN } })
 })
 
 test('question authoring hides a detail outside the currently authorized course', async () => {

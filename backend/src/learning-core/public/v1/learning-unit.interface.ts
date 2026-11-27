@@ -938,6 +938,7 @@ export type CorrectionOutcome = {
     analysis: string | null
     wrongCount: number
     resolved: boolean
+    mastered?: boolean
   }
   variantPractice?: VariantPracticeQuestion
   evidenceRefs: string[]

@@ -8,6 +8,7 @@ import type {
   CorrectionAttemptResult,
 } from '../../implementation/ports'
 import { requireCanonicalNumericLearningRef } from '../../implementation/require-command-learning-ref'
+import { PRIVATE_COACH_CARD_ORIGIN } from '../../correction/public/v1/coach-card-wrong-question-owner.interface'
 import type { WrongQuestionLifecycleWriter } from '../../correction/implementation/wrong-question-lifecycle-writer'
 
 type CorrectionTarget = {
@@ -76,10 +77,14 @@ export class PrismaCorrectionAttemptProcessor implements CorrectionAttemptProces
         if (target.sourceType === 'student_upload') {
           throw new LearningCoreError('invalid_command', '学生上传错题必须完成当前五道变式训练')
         }
+        const privateCoachCard = target.sourceType === PRIVATE_COACH_CARD_ORIGIN
+        if (privateCoachCard && !lifecycleFence) throw new LearningCoreError('invalid_state', '私有题卡缺少错题本来源')
         const evidenceContext = this.evidenceContext(target, lifecycleFence)
         const correct = request.answer === target.question.correctAnswer.trim().toUpperCase()
+        // The legacy list uses outstanding errors. The lifecycle retains the
+        // separate cumulative occurrence count after this private card is corrected.
         const wrongCount = correct
-          ? Math.max(0, target.wrongCount - 1)
+          ? privateCoachCard ? 0 : Math.max(0, target.wrongCount - 1)
           : target.wrongCount + 1
         const resolved = correct && wrongCount === 0
         const occurredAt = new Date(request.context.occurredAt)
@@ -91,8 +96,8 @@ export class PrismaCorrectionAttemptProcessor implements CorrectionAttemptProces
           where: { id: target.id },
           data: {
             wrongCount,
-            isMastered: resolved ? 1 : 0,
-            masteredAt: resolved ? occurredAt : null,
+            isMastered: !privateCoachCard && resolved ? 1 : 0,
+            masteredAt: !privateCoachCard && resolved ? occurredAt : null,
             ...(correct ? {} : { lastWrongAt: occurredAt }),
           },
         })
@@ -138,7 +143,7 @@ export class PrismaCorrectionAttemptProcessor implements CorrectionAttemptProces
         }
         if (receipt.results[0].status === 'duplicate') throw new ReplayCorrection()
 
-        return {
+        const result: CorrectionAttemptResult = {
           stateVersion: review.id,
           questionRef: `question:${target.questionId}`,
           correct,
@@ -146,11 +151,16 @@ export class PrismaCorrectionAttemptProcessor implements CorrectionAttemptProces
           analysis: target.question.analysis,
           wrongCount,
           resolved,
+          ...(privateCoachCard ? { mastered: false } : {}),
           ...(variantPractice ? { variantPractice } : {}),
           effectRef: receipt.results[0].evidenceRef,
           evidenceRefs: [receipt.results[0].evidenceRef],
         }
+        if (!privateCoachCard) return result
+        const lifecycle = await this.recordLifecycle(request, result, lifecycleFence, false, transaction)
+        return { ...result, ...lifecycle }
       })
+      if (outcome.mastered === false) return outcome
       const lifecycle = await this.recordLifecycle(request, outcome, lifecycleFence)
       return { ...outcome, effectRef: outcome.evidenceRefs[0], ...(lifecycle ? lifecycle : {}) }
     } catch (error) {
@@ -173,8 +183,10 @@ export class PrismaCorrectionAttemptProcessor implements CorrectionAttemptProces
     outcome: CorrectionAttemptResult,
     fence?: Awaited<ReturnType<WrongQuestionLifecycleWriter['read']>>,
     replayReceipt = false,
+    transaction?: CorrectionStore,
   ): Promise<{ beforeSourceRevision: string; afterSourceRevision: string } | undefined> {
     if (!this.lifecycle || !fence) return undefined
+    if (outcome.mastered === false && replayReceipt) return undefined
     const current = fence
     const result = {
       learnerRef: request.learnerRef,
@@ -192,6 +204,11 @@ export class PrismaCorrectionAttemptProcessor implements CorrectionAttemptProces
         correctionIdempotencyKey: request.context.idempotencyKey,
       })).digest('hex'),
       occurredAt: request.context.occurredAt,
+    }
+    if (transaction) {
+      if (!this.lifecycle.recordCorrectionInTransaction) throw new LearningCoreError('dependency_unavailable', '私有题卡订正暂不可用')
+      const after = await this.lifecycle.recordCorrectionInTransaction(result, transaction)
+      return { beforeSourceRevision: fence.sourceVersion, afterSourceRevision: after.sourceVersion }
     }
     if (replayReceipt) {
       const after = await this.lifecycle.recordCorrection(result, { replayReceipt: true })
@@ -265,6 +282,7 @@ export class PrismaCorrectionAttemptProcessor implements CorrectionAttemptProces
       analysis: target.question.analysis,
       wrongCount: existing.result.wrongCount,
       resolved: existing.result.resolved,
+      ...(target.sourceType === PRIVATE_COACH_CARD_ORIGIN ? { mastered: false } : {}),
       ...(variantPractice ? { variantPractice } : {}),
       effectRef: existing.evidenceRef,
       evidenceRefs: [existing.evidenceRef],

@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import { InMemoryQuestionReviewOwner, InMemoryQuestionSupply } from '../src/learning-core/content/adapters/in-memory-question-supply'
 import type { TeacherTaskQuestionSelectionOwner } from '../src/learning-core/content/implementation/teacher-task-question-selection-owner'
 import { PrismaQuestionSupply } from '../src/learning-core/content/adapters/prisma-question-supply'
+import { PRIVATE_COACH_CARD_ORIGIN } from '../src/learning-core/correction/public/v1'
 import { LearningCoreError } from '../src/learning-core/public/v1/errors'
 
 const question = (id: number, difficulty: 1 | 2 | 3, status: 'pending_review' | 'approved' | 'rejected' | 'retired' = 'approved') => ({
@@ -205,4 +206,40 @@ test('QuestionSupply rejects a stored snapshot that carries grading data in its 
   }
   const supply = new PrismaQuestionSupply(store as never)
   await assert.rejects(() => supply.select(request), (error: unknown) => error instanceof LearningCoreError && error.code === 'invalid_state')
+})
+
+
+test('ordinary coach private question cannot enter formal supply or review; an old uploaded origin keeps its review path', async () => {
+  const row = {
+    id: 9, type: 'single_choice', title: '计算 1 + 1', correctAnswer: 'A', analysis: '解析', difficulty: 1,
+    chapterId: 41, knowledgePointId: 3, origin: PRIVATE_COACH_CARD_ORIGIN, sourceLabel: '测试题', reviewStatus: 'approved', reviewVersion: 2,
+    contentHash: '', authoringState: null, status: 1,
+    options: [{ label: 'A', content: '2', isCorrect: 1 }, { label: 'B', content: '3', isCorrect: 0 }],
+    knowledgePoints: [{ knowledgePointId: 3 }],
+  }
+  row.contentHash = createHash('sha256').update(JSON.stringify({
+    type: row.type, title: row.title, correctAnswer: row.correctAnswer, analysis: row.analysis, difficulty: row.difficulty,
+    chapterId: row.chapterId, knowledgePointId: row.knowledgePointId, origin: row.origin, sourceLabel: row.sourceLabel, options: row.options,
+  })).digest('hex')
+  const writes: unknown[] = []
+  const store = {
+    $transaction: async (work: any) => work(store),
+    user: { findUnique: async () => ({ id: 3, status: 1, roles: [{ role: { name: 'admin_super' } }] }) },
+    question: { findMany: async () => [row], findUnique: async () => row, updateMany: async (args: unknown) => { writes.push(args); return { count: 1 } } },
+    questionReviewEvent: { findUnique: async () => null, create: async (args: unknown) => { writes.push(args) } },
+  }
+  const supply = new PrismaQuestionSupply(store as never)
+  assert.deepEqual(await supply.suggestForPaperCandidate({
+    requesterRef: 'student:5', learnerRef: 'student:5', lessonRef: 'lesson:41', candidateRef: 'ocr-candidate:4', recognizedText: row.title, limit: 5,
+  }), [])
+  const command = { actorRef: 'admin:3', questionRef: 'question:9', expectedReviewVersion: 2, idempotencyKey: 'review-private-origin' }
+  for (const decision of ['approve', 'reject', 'retire'] as const) {
+    await assert.rejects(() => supply.reviewInternal({ ...command, decision }), (error: unknown) => error instanceof LearningCoreError && error.code === 'not_found')
+  }
+  assert.equal(writes.length, 0)
+  row.origin = 'student_uploaded'
+  row.status = 0
+  row.reviewStatus = 'pending_review'
+  assert.equal((await supply.reviewInternal({ ...command, decision: 'reject' })).reviewStatus, 'rejected')
+  assert.equal(writes.length, 2)
 })

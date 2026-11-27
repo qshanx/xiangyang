@@ -23,21 +23,38 @@ export function coachAnswerSolverMessages(answer: BoundCoachAnswer): ChatComplet
   ]
 }
 
+function usableCoachHint(value: unknown): string {
+  if (typeof value !== 'string' || value.trim().length > 160 || /[\r\n\[\]<>]/.test(value)) return ''
+  const normalized = value.normalize('NFKC').replace(/[\s\p{P}\p{Cf}]/gu, '')
+  // Persistence statements come from the transaction, never from the solver.
+  if (/(?:错题[本库]|数据库|入库|入本|收录|(?:保存|存储|归档)(?:成功|失败|完毕|完成)|(?:已|尚未|已经)(?:保存|存储|归档))/.test(normalized)) return ''
+  return value.trim()
+}
+
+export type VerifiedIncorrectCoachAnswer = { answer: BoundCoachAnswer; selectedLabel: string; correctLabel: string; hint: string }
+
 export function coachAnswerFeedback(answer: BoundCoachAnswer, solverOutput: string): string {
+  return evaluateCoachAnswerFeedback(answer, solverOutput).content
+}
+
+export function evaluateCoachAnswerFeedback(answer: BoundCoachAnswer, solverOutput: string): { content: string; incorrect?: VerifiedIncorrectCoachAnswer } {
+  const pending = () => ({ content: coachAnswerPendingFeedback(answer) })
   let reference: unknown, hint: unknown
   try {
     // Match the flat shape before parsing so duplicate keys cannot be folded.
     const fields = /^\s*\{\s*("(?:\\.|[^"\\])*")\s*:\s*("(?:\\.|[^"\\])*"|null)(?:\s*,\s*("(?:\\.|[^"\\])*")\s*:\s*("(?:\\.|[^"\\])*"))?\s*\}\s*$/.exec(solverOutput)
-    if (!fields || JSON.parse(fields[1]) !== 'answer' || (fields[3] && JSON.parse(fields[3]) !== 'hint')) return coachAnswerPendingFeedback(answer)
+    if (!fields || JSON.parse(fields[1]) !== 'answer' || (fields[3] && JSON.parse(fields[3]) !== 'hint')) return pending()
     reference = JSON.parse(fields[2])
     hint = fields[4] ? JSON.parse(fields[4]) : undefined
-  } catch { return coachAnswerPendingFeedback(answer) }
-  if (typeof reference !== 'string' || !/^[A-H]$/.test(reference)) return coachAnswerPendingFeedback(answer)
+  } catch { return pending() }
+  if (typeof reference !== 'string' || !/^[A-H]$/.test(reference)) return pending()
   const selected = answer.selectedLabel || answer.studentAnswer.toUpperCase()
   if (!answer.question.options?.some(option => option.label === reference)
-    || !answer.question.options.some(option => option.label === selected)) return coachAnswerPendingFeedback(answer)
-  const safeHint = typeof hint === 'string' && hint.trim().length <= 160 && !/[\r\n\[\]<>]/.test(hint) ? hint.trim() : ''
-  return selected === reference
-    ? `你选择了 ${selected}，本次独立核对得到的参考选项也是 ${reference}，这次选择正确。`
-    : `你选择了 ${selected}，本次独立核对得到的参考选项是 ${reference}，两者不一致。${safeHint ? `重做提示：${safeHint}` : '原因待确认；请对照题干逐条检查你选的选项是否满足条件，再告诉我哪一条不符。'}`
+    || !answer.question.options.some(option => option.label === selected)) return pending()
+  const safeHint = usableCoachHint(hint)
+  if (selected === reference) return { content: `你选择了 ${selected}，本次独立核对得到的参考选项也是 ${reference}，这次选择正确。` }
+  return {
+    content: `你选择了 ${selected}，本次独立核对得到的参考选项是 ${reference}，两者不一致。${safeHint ? `重做提示：${safeHint}` : '原因待确认；请对照题干逐条检查你选的选项是否满足条件，再告诉我哪一条不符。'}`,
+    ...(safeHint ? { incorrect: { answer, selectedLabel: selected, correctLabel: reference, hint: safeHint } } : {}),
+  }
 }
