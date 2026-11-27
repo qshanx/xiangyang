@@ -31,6 +31,10 @@
               <ElButton v-if="!isPreview" native-type="button" class="quiet create-notebook-option" data-testid="list-archive-start" :disabled="loadState !== 'ready' || !filteredList.length || submitting || archiving" @click="beginListArchive">整理错题</ElButton>
             </template>
           </el-select>
+          <el-select v-if="filterStatus !== 'saved' && knowledgePointGroups.length" class="knowledge-point-picker" popper-class="wrongbook-picker-menu" :model-value="knowledgePointFilter" :teleported="false" filterable aria-label="按知识点筛选" placeholder="全部知识点" no-match-text="没有匹配的知识点" :disabled="submitting || archiving" @change="changeKnowledgePoint">
+            <el-option label="全部知识点" value="" />
+            <el-option v-for="point in knowledgePointGroups" :key="point.ref" :label="point.label" :value="point.ref"><span>{{ point.label }} · {{ point.summary }}</span></el-option>
+          </el-select>
           <button v-if="!isPreview" type="button" class="quiet source-history-toggle" :aria-expanded="sourcesOpen" aria-controls="upload-source-list" @click="toggleSources">上传记录</button>
           <button type="button" class="secondary capture-action upload" :disabled="submitting || archiving" @click="openCapture">{{ mobileViewport ? '录入错题' : '拍题' }}</button>
           <button v-if="filterStatus !== 'saved'" type="button" class="primary start-correction" :disabled="loadState !== 'ready' || !filteredList.length || submitting || archiving" @click="beginPractice">{{ filterStatus === 'resolved' ? '开始回顾' : '开始订正' }} <span aria-hidden="true">→</span></button>
@@ -58,6 +62,10 @@
         <button v-for="question in filteredList" :key="question.id" type="button" class="question-row" :class="{ selected: archiveMode ? archiveIds.includes(question.id) : selectedId === question.id }" :aria-pressed="archiveMode ? archiveIds.includes(question.id) : selectedId === question.id" :disabled="submitting || archiving" @click="archiveMode ? toggleArchiveQuestion(question.id) : selectQuestion(question.id, true)">
           <span v-if="archiveMode" class="archive-check">{{ archiveIds.includes(question.id) ? '☑ 已选' : '☐ 选择此题' }}</span>
           <div class="card-meta"><span>{{ question.subject || '未分类' }} · <time>{{ formatDate(question.createdAt) }}</time></span><span class="card-status" :class="{ resolved: question.isResolved }">{{ question.isResolved ? '已订正' : '待订正' }}</span></div>
+          <div v-if="!mobileViewport && !isPreview && question.errorOccurrenceCount !== undefined" class="card-counts">
+            <span>待订正 {{ question.wrongCount }} 次</span>
+            <span>累计错 {{ question.errorOccurrenceCount }} 次</span>
+          </div>
           <div class="card-preview" :class="{ 'with-image': !isPreview && question.hasSourceImage }">
             <div v-if="question.title.trim() && question.title !== '上传的原题（请查看图片）'" class="card-stem rich-copy" v-html="renderRichMarkdown(mobileViewport || question.hasSourceImage ? question.title : photoCardDisplayTitle(question.title, question.options))" />
             <WrongQuestionThumbnail v-if="!isPreview && question.hasSourceImage" :wrong-question-id="question.id" />
@@ -206,7 +214,7 @@ import request from '@/api/request'
 import { photoStudyApi, type PhotoSavedQuestion } from '@/api/photo-study'
 import { trackProductEvent } from '@/modules/product-analytics'
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
-import { encodeLegacyMultiChoiceAnswer, decodeReviewOutcome, decodeReviewQuestion, decodeWrongQuestionList, formatWrongQuestionAnswer, wrongQuestionTypeLabel, type ReviewOutcome, type ReviewQuestion, type WrongQuestionItem } from '@/modules/wrong-question-correction'
+import { encodeLegacyMultiChoiceAnswer, decodeReviewOutcome, decodeReviewQuestion, decodeWrongQuestionList, formatWrongQuestionAnswer, groupWrongQuestionsByKnowledgePoint, prioritizeWrongQuestions, wrongQuestionTypeLabel, type ReviewOutcome, type ReviewQuestion, type WrongQuestionItem } from '@/modules/wrong-question-correction'
 import { renderRichMarkdown } from '@/utils/richMarkdown'
 import 'katex/dist/katex.min.css'
 
@@ -313,6 +321,10 @@ async function changeNotebook(value: string) {
   const subject = value.startsWith('subject:') ? value.slice(8) : undefined
   await router.push({query:{...route.query, book:'list', notebook:subject ? undefined : value || undefined, subject, status:filterStatus.value, detail:undefined}})
 }
+async function changeKnowledgePoint(value: string) {
+  if (submitting.value || archiving.value) return
+  await router.push({ query: { ...route.query, knowledgePoint: value || undefined, status: filterStatus.value, detail: undefined } })
+}
 function openBook(book: {id?: number; key:string; subject?:string}) {
   if (isPreview.value) { void openMobileList('pending', book.subject); return }
   void router.push({query:{...route.query,book:'list',notebook:book.id ? String(book.id) : book.key === 'unfiled' ? 'unfiled' : undefined,subject:book.subject || undefined,status:'all',detail:undefined}})
@@ -396,7 +408,7 @@ const mobileBookGroups = computed(() => [
   { label: '', books: mobileBooks.value.filter(book => book.subject !== undefined || book.key === 'all') },
   { label: '个人错题本（手动整理）', books: mobileBooks.value.filter(book => book.id !== undefined || book.key === 'unfiled').map(book => book.key === 'unfiled' ? { ...book, label: '未加入个人本' } : book) },
 ].filter(group => group.books.length))
-const filteredSaved = computed(() => filterStatus.value !== 'saved' && filterStatus.value !== 'all' ? [] : savedQuestions.value.filter(item => (!filterSubject.value || (item.card.subject || '未分类') === filterSubject.value) && (!notebookFilter.value || (notebookFilter.value === 'unfiled' ? item.notebookId == null : String(item.notebookId) === notebookFilter.value))))
+const filteredSaved = computed(() => (filterStatus.value !== 'saved' && filterStatus.value !== 'all') || knowledgePointFilter.value ? [] : savedQuestions.value.filter(item => (!filterSubject.value || (item.card.subject || '未分类') === filterSubject.value) && (!notebookFilter.value || (notebookFilter.value === 'unfiled' ? item.notebookId == null : String(item.notebookId) === notebookFilter.value))))
 async function loadSavedQuestions() {
   if (isPreview.value) return
   const epoch = captureSessionEpoch()
@@ -412,9 +424,18 @@ async function learnSavedQuestion(item: PhotoSavedQuestion) {
   } catch { if (current(epoch)) { await loadSavedQuestions(); if (current(epoch)) savedError.value = '辅导暂时无法打开，请重试。' } }
   finally { savedBusy.value = null }
 }
-const matchingQuestions = computed(() => wrongList.value.filter(q => (!filterSubject.value || (q.subject || '未分类') === filterSubject.value)
+const questionsInBook = computed(() => wrongList.value.filter(q => (!filterSubject.value || (q.subject || '未分类') === filterSubject.value)
   && (!notebookFilter.value || (notebookFilter.value === 'unfiled' ? q.notebookId == null : String(q.notebookId) === notebookFilter.value))))
-const filteredList = computed(() => matchingQuestions.value.filter(q => filterStatus.value !== 'saved' && (filterStatus.value === 'all' || q.isResolved === (filterStatus.value === 'resolved'))))
+const knowledgePointGroups = computed(() => mobileViewport.value || isPreview.value ? [] : groupWrongQuestionsByKnowledgePoint(questionsInBook.value))
+const knowledgePointFilter = computed(() => filterStatus.value === 'saved' ? '' : knowledgePointGroups.value.find(point => point.ref === route.query.knowledgePoint)?.ref ?? '')
+const matchingQuestions = computed(() => {
+  const ref = knowledgePointFilter.value
+  return ref ? questionsInBook.value.filter(question => question.catalogKnowledgePoints?.some(point => point.ref === ref)) : questionsInBook.value
+})
+const filteredList = computed(() => {
+  const questions = matchingQuestions.value.filter(q => filterStatus.value !== 'saved' && (filterStatus.value === 'all' || q.isResolved === (filterStatus.value === 'resolved')))
+  return mobileViewport.value || isPreview.value ? questions : prioritizeWrongQuestions(questions)
+})
 const viewedSavedQuestion = computed(() => mobileViewport.value ? undefined : savedQuestions.value.find(item => 'saved:' + item.id === route.query.detail))
 const desktopDrawerQuestion = computed(() => viewedSavedQuestion.value?.card || viewedQuestion.value)
 function openSavedDetail(id: string) {
@@ -465,7 +486,7 @@ function unwrap(value: unknown): unknown {
   return typeof value === 'object' && value !== null && 'data' in value ? value.data : value
 }
 function current(epoch: number) { return !disposed && isSessionEpochCurrent(epoch) }
-function statusCount(status: Status): number { if (status === 'saved') return savedQuestions.value.filter(item => (!filterSubject.value || (item.card.subject || '未分类') === filterSubject.value) && (!notebookFilter.value || (notebookFilter.value === 'unfiled' ? item.notebookId == null : String(item.notebookId) === notebookFilter.value))).length; return matchingQuestions.value.filter(q => status === 'all' || q.isResolved === (status === 'resolved')).length + (status === 'all' ? statusCount('saved') : 0) }
+function statusCount(status: Status): number { if (status === 'saved') return savedQuestions.value.filter(item => (!filterSubject.value || (item.card.subject || '未分类') === filterSubject.value) && (!notebookFilter.value || (notebookFilter.value === 'unfiled' ? item.notebookId == null : String(item.notebookId) === notebookFilter.value))).length; return matchingQuestions.value.filter(q => status === 'all' || q.isResolved === (status === 'resolved')).length + (status === 'all' && !knowledgePointFilter.value ? statusCount('saved') : 0) }
 function formatDate(value: string) {
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' })
@@ -517,7 +538,7 @@ function revealQuestion() {
 function returnToList() { selectQuestion(null) }
 function syncSelection() { selectQuestion(null) }
 function changeStatus(status: Status) { if (archiving.value) return; resetListArchive(); archiveMessage.value = ''; filterStatus.value = status; syncSelection() }
-watch(() => [route.query.book, route.query.subject, route.query.status, route.query.notebook], () => {
+watch(() => [route.query.book, route.query.subject, route.query.status, route.query.notebook, route.query.knowledgePoint], () => {
   resetListArchive(); archiveMessage.value = ''
   filterSubject.value = typeof route.query.subject === 'string' ? route.query.subject : ''
   filterStatus.value = route.query.status === 'all' ? 'all' : route.query.status === 'resolved' ? 'resolved' : route.query.status === 'saved' ? 'saved' : 'pending'
@@ -679,10 +700,10 @@ onUnmounted(() => { window.removeEventListener('resize', updateMobileViewport); 
 
 .notebook-heading { display:flex; justify-content:space-between; align-items:center; gap:12px; }
 .notebook-heading button { min-height:44px; white-space:nowrap; }
-.notebook-picker { width:200px; min-width:0; --el-border-color:var(--color-control-border); --el-border-color-hover:var(--color-secondary); --el-color-primary:var(--color-secondary-dark); }
-.notebook-picker :deep(.el-select__wrapper) { min-height:44px; border-radius:var(--radius-button); background:var(--color-bg-card); }
-.notebook-picker :deep(.el-select__placeholder) { color:var(--color-text-primary); }
-.notebook-picker :deep(.el-select__input:focus-visible) { outline:none; }
+.notebook-picker, .knowledge-point-picker { width:200px; min-width:0; --el-border-color:var(--color-control-border); --el-border-color-hover:var(--color-secondary); --el-color-primary:var(--color-secondary-dark); }
+.notebook-picker :deep(.el-select__wrapper), .knowledge-point-picker :deep(.el-select__wrapper) { min-height:44px; border-radius:var(--radius-button); background:var(--color-bg-card); }
+.notebook-picker :deep(.el-select__placeholder), .knowledge-point-picker :deep(.el-select__placeholder) { color:var(--color-text-primary); }
+.notebook-picker :deep(.el-select__input:focus-visible), .knowledge-point-picker :deep(.el-select__input:focus-visible) { outline:none; }
 :global(.wrongbook-picker-menu) { max-width:calc(100vw - 32px); --el-color-primary:var(--color-secondary-dark); }
 :global(.wrongbook-picker-menu .el-select-dropdown__item) { min-height:44px; display:flex; align-items:center; }
 :global(.wrongbook-picker-menu .el-select-dropdown__item span) { overflow:hidden; text-overflow:ellipsis; }
@@ -961,6 +982,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .mobile-capture-button:focus-visible { outline:3px solid var(--color-focus-ring); outline-offset:3px; }
 }
 .question-row .card-meta { display:flex; width:100%; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; color:var(--color-text-secondary); font-size:12px; }
+.question-row .card-counts { display:flex; width:100%; flex-wrap:wrap; gap:6px 12px; color:var(--color-text-secondary); font-size:12px; }
 .question-row .card-status { padding:3px 8px; border-radius:20px; background:var(--color-primary-bg); color:var(--color-warning); white-space:nowrap; }
 .question-row .card-status.resolved { background:var(--color-secondary-bg); color:var(--color-success); }
 .question-row .card-preview { position:relative; width:100%; height:248px; min-width:0; overflow:hidden; font-size:17px; line-height:1.85; overflow-wrap:anywhere; }

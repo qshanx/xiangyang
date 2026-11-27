@@ -1064,9 +1064,13 @@ export class RetrievalService {
       }
     }
 
-    // Chapter-specific query: metadata missing → direct chunk content match
-    const chapterRef = question.match(/第([一二三四五六七八九十]+)章/)
-    if (!scope && chapterRef && topResults.length > 0 && !namedSection) {
+    // Only a chapter overview may replace ranked excerpts with a chapter scan.
+    // A chapter mentioned as context, including in a previous turn, must not replace the current topic.
+    const chapterRef = latestQuestion.match(/第([一二三四五六七八九十]+)章/)
+    const chapterRequest = chapterRef && latestQuestion.replace(chapterRef[0], '').replace(/[\s，,。！!？?]/g, '')
+    const chapterOverview = chapterRequest !== null
+      && /^(?:请)?(?:给我|帮我)?(?:完整|详细)?(?:概括|总结|介绍|解释|讲[讲解]?|复习|学习)?(?:一下)?(?:的?(?:整章|(?:主要)?(?:内容|知识点)|要点|概览|总览|概述))?(?:是什么|讲了?什么)?$/.test(chapterRequest)
+    if (!scope && chapterRef && chapterOverview && topResults.length > 0 && !namedSection) {
       const chPattern = '第' + chapterRef[1] + '章'
       const docIds = [...new Set(topResults.map(r => r.documentId))]
       const legacyChapterChunks = await this.prisma.knowledgeChunk.findMany({

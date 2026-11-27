@@ -1,6 +1,7 @@
 import { withVoiceReceiver, voiceBrowserArgs, verifyHoldSpace, verifyNoSpeechRecovery } from './helpers/voice-input-browser.mjs'
 import { captureCoreFailure } from './helpers/core-learning-artifacts.mjs'
 import assert from 'node:assert/strict'
+import { join } from 'node:path'
 import test from 'node:test'
 
 const baseUrl = process.env.TEST_BASE_URL
@@ -282,6 +283,51 @@ test('普通教练单独计时出题与题卡答后回复', { skip: skipReason, 
     assert.deepEqual(events.map(event => [event.module, event.details.entry, event.details.metric]), [
       ['ai_coach', 'chat_v1', 'practice_question_ready'], ['ai_coach', 'chat_v1', 'practice_feedback_ready'],
     ])
+  })
+})
+
+test('AI 教练已有报告卡读取进度、重试并在刷新后恢复同一下载', { skip: skipReason, timeout: 25_000 }, async () => {
+  const reportId = '19b1e09e-043a-4c51-90b8-0727e8c10101'
+  const jobId = '19b1e09e-043a-4c51-90b8-0727e8c10102'
+  const jobPath = '/api/student/learning-report-jobs/' + jobId
+  let reads = 0, retries = 0
+  const job = status => ({ id: jobId, reportId, requestedVersion: 1, status, errorCode: status === 'failed' ? 'report_generation_failed' : null })
+  await withMockedCoach({
+    messages: [{
+      id: 1, role: 'assistant', contentType: 'learning_report', content: '正在整理学习报告，完成后可在这里下载 Word。',
+      attachments: [{ type: 'learning_report', reportId, jobId, version: 1 }],
+    }],
+    intercept: async request => {
+      const path = new URL(request.url()).pathname
+      let status
+      if (request.method() === 'GET' && path === jobPath) {
+        reads++
+        status = retries ? 'completed' : reads === 1 ? 'collecting' : 'failed'
+      } else if (request.method() === 'POST' && path === jobPath + '/retry') {
+        retries++
+        status = 'collecting'
+      } else return false
+      await request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: job(status) }) })
+      return true
+    },
+  }, async page => {
+    const directory = process.env.CORE_CI_ARTIFACTS
+    await page.waitForSelector('.report-attachment', { visible: true, timeout: 6000 })
+    await page.waitForFunction(() => document.querySelector('.report-attachment button')?.textContent.trim() === '重新生成', { timeout: 7000 })
+    assert.ok(reads >= 2, 'report status changes from collecting to failed')
+    if (directory) await page.screenshot({ path: join(directory, 'coach-report-failed-can-retry.png') })
+
+    await page.click('.report-attachment button')
+    await page.waitForFunction(() => document.querySelector('.report-attachment button')?.textContent.trim() === '下载 Word', { timeout: 7000 })
+    const beforeRefresh = reads
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.waitForFunction(() => document.querySelector('.report-attachment button')?.textContent.trim() === '下载 Word', { timeout: 7000 })
+    assert.equal(new URL(page.url()).searchParams.get('session'), '31')
+    assert.equal(await page.$$eval('.report-attachment', cards => cards.length), 1)
+    assert.equal(await page.$eval('.report-attachment small', version => version.textContent.trim()), '第 1 版')
+    assert.ok(reads > beforeRefresh, 'refresh reads the same persisted report job')
+    assert.equal(retries, 1, 'refresh does not trigger a second retry')
+    if (directory) await page.screenshot({ path: join(directory, 'coach-report-refresh-same-download.png') })
   })
 })
 

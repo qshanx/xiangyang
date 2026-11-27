@@ -34,7 +34,8 @@ export class ReportGenerator {
 
   private async json(task: string, payload: unknown): Promise<unknown> {
     const response = await this.complete([{ role: 'system', content: `${rules}\n${task}` }, { role: 'user', content: JSON.stringify(payload) }])
-    try { return JSON.parse(response) } catch { throw new Error('report_model_json_invalid') }
+    const fenced = /^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/i.exec(response.trim())
+    try { return JSON.parse(fenced ? fenced[1] : response) } catch { throw new Error('report_model_json_invalid') }
   }
 
   async generateReport(source: ReportSource, instruction: string, previous: ReportContent | null): Promise<ReportContent> {
