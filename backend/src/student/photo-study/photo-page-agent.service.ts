@@ -181,9 +181,13 @@ export class PhotoPageAgentService {
                 if (call.name !== 'propose_page_questions') continue
                 if (onCandidate) for (const [index, question] of photoPageClosedQuestions(call.arguments).entries()) {
                   if (published.has(question.questionKey)) continue
+                  photoTimingMilestone('first_candidate_validated_at')
                   const id = await self.persistIncremental(userId, pageId, state, prepared, question, index, abort.signal)
                   published.add(question.questionKey)
-                  if (id) { try { onCandidate(id) } catch { /* A disconnected viewer does not roll back a candidate. */ } }
+                  if (id) {
+                    photoTimingMilestone('first_candidate_committed_at')
+                    try { onCandidate(id) } catch { /* A disconnected viewer does not roll back a candidate. */ }
+                  }
                 }
                 const preview = photoPagePreview(call.arguments)
                 if (preview !== previous) { previous = preview; if (preview) photoTimingMilestone('model_first_card_at'); report(preview, photoPagePreview(call.arguments, true)) }
