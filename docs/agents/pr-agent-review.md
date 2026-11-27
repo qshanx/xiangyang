@@ -1,8 +1,10 @@
 # 自动独立 PR 审查
 
-关联 #1012、#1044、#1078。正式入口为 `bash scripts/verified-pr.sh create "标题" 正文文件`；入口在审查和推送前预检签发环境，合并需阿磊独立授权，使用同入口 `merge 编号`。
+关联 #1012、#1044、#1078。自动独立审查是项目的可选工具。
 
-可在正式 CI 前执行 `node scripts/pr-agent-review.mjs run /absolute/path/pr-body.md`，提前解决审查问题；该只读命令仍要求干净的已提交树，不能替代 CI 或发布入口。
+需要独立审查时可在正式 CI 前执行 `node scripts/pr-agent-review.mjs run /absolute/path/pr-body.md`。该命令要求干净的已提交树，项目 PR 和发布操作沿用 [本地 CI 与 PR 门禁](../local-ci.md)。
+
+用 `node scripts/pr-agent-review.mjs context` 接续任务时，可只读查看实际工作区、当前分支、HEAD、代码树、缓存的 `origin/main` 和共同祖先。规则文件记实际工作区的摘要，未提交的规则变化也会反映。命令不联网，不生成审查凭据。
 
 同仓库、HEAD/tree、main/base、完整需求和审查运行配置完全相同时，自动复用 24 小时内的最新通过凭据。脚本自身 SHA256 为 `reviewPolicyHash`，策略变更也需重审。复用前重新读取全部输入，核对原始需求/差异及两个审查输出与回执；过期、损坏、不完整或最新同输入尝试失败/中断时重新执行，不回退旧通过结果。缓存仍是本机可信材料，不防本机写权限持有者重写全部文件；它不减少发布前漂移核验。
 

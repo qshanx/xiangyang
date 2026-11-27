@@ -400,6 +400,37 @@ export async function review(cwd, bodyFile, receiptFile) {
     return receipt
   } finally { rmSync(snapshot, { recursive: true, force: true }) }
 }
+export function reviewContext(cwd) {
+  const root = command('git', ['rev-parse', '--show-toplevel'], cwd)
+  const git = (...args) => command('git', args, root)
+  const optional = (...args) => { try { return git(...args) } catch { return null } }
+  const originMain = optional('rev-parse', '--verify', 'refs/remotes/origin/main')
+  const rulePaths = ['AGENTS.md', 'LESSONS.md', 'docs/agents/pr-agent-review.md',
+    'docs/agents/spec-contract.md', 'scripts/pr-agent-review.mjs']
+  const files = rulePaths.map(path => {
+    const file = join(root, path)
+    const stat = lstatSync(file, { throwIfNoEntry: false })
+    if (!stat) return { path, status: 'missing', sha256: null }
+    if (!stat.isFile()) return { path, status: 'not-regular-file', sha256: null }
+    return { path, status: 'present', sha256: digest(readFileSync(file)) }
+  })
+  const status = execFileSync('git', ['--no-optional-locks', 'status', '--porcelain=v1', '-z'], {
+    cwd: root, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024,
+  }).split('\0').filter(Boolean)
+  return {
+    cwd: resolve(cwd),
+    root,
+    branch: optional('symbolic-ref', '--quiet', '--short', 'HEAD'),
+    head: git('rev-parse', 'HEAD'),
+    tree: git('rev-parse', 'HEAD^{tree}'),
+    originMain,
+    originMainStatus: originMain ? 'cached' : 'missing',
+    mergeBase: originMain ? optional('merge-base', originMain, 'HEAD') : null,
+    status,
+    files,
+  }
+}
+
 export function verify(cwd, bodyFile, receipt) {
   const state = capture(cwd, bodyFile)
   const report = JSON.parse(readFileSync(receipt, 'utf8'))
@@ -412,6 +443,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     const [mode, bodyFile, receipt] = process.argv.slice(2)
     if (mode === 'run' && bodyFile) await review(process.cwd(), resolve(bodyFile), receipt && resolve(receipt))
     else if (mode === 'verify' && bodyFile && receipt) verify(process.cwd(), resolve(bodyFile), resolve(receipt))
-    else throw new Error('用法: node scripts/pr-agent-review.mjs run 正文文件 [凭据文件] | verify 正文文件 审查凭据')
+    else if (mode === 'context' && !bodyFile) console.log(JSON.stringify(reviewContext(process.cwd()), null, 2))
+    else throw new Error('用法: node scripts/pr-agent-review.mjs run 正文文件 [凭据文件] | verify 正文文件 审查凭据 | context')
   } catch (error) { console.error(error.message); process.exitCode = 1 }
 }
