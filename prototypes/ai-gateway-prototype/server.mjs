@@ -1016,12 +1016,13 @@ const server = createServer(async (request, response) => {
 
   const controller = new AbortController()
   let timeout
+  let idleTimeoutMs = isSpeech ? speechTimeoutMs : upstreamTimeoutMs
   const armTimeout = () => {
     clearTimeout(timeout)
     timeout = setTimeout(() => {
       cancellationSource = 'timeout'
       controller.abort()
-    }, isSpeech ? speechTimeoutMs : upstreamTimeoutMs)
+    }, idleTimeoutMs)
   }
   armTimeout()
   request.on('aborted', () => {
@@ -1080,6 +1081,10 @@ const server = createServer(async (request, response) => {
     }
 
     streamRequested = body.stream === true
+    if (streamRequested && request.headers['x-ai-stream-timing'] === 'wrong-question-guidance') {
+      idleTimeoutMs = Math.max(idleTimeoutMs, 90_000)
+      armTimeout()
+    }
     const route = resolveRoute(body)
     const routeRevision = chatRouteRevision(route)
     const expectedRevision = request.headers['x-ai-expected-route-revision']
