@@ -154,6 +154,56 @@ test('photo admin scope is explicit, vision-required and still super-admin-only'
   assert.equal(Reflect.getMetadata(ACTIVE_ROLE_KEY, controller.revokeAgentCapability), 'admin_super')
 })
 
+test('whole-page model metrics distinguish tool-only success, rejection, stop and budget expiry', async () => {
+  const verified = await proof()
+  const records: unknown[][] = []
+  const db = {
+    aiModel: { findMany: async () => [verified.model], findUnique: async () => verified.model },
+    $executeRaw: async (_statement: TemplateStringsArray, ...values: unknown[]) => { records.push(values) },
+  }
+  const frames = [
+    { model: 'model-v1', choices: [{ delta: { tool_calls: [{ index: 0, id: 'tool-1', type: 'function', function: {
+      name: 'propose_page_questions', arguments: '{}',
+    } }] }, finish_reason: null }] },
+    { model: 'model-v1', choices: [{ delta: {}, finish_reason: 'tool_calls' }] },
+  ]
+  let controller = new AbortController()
+  let scenario: 'tool' | 'rejected' | 'abort' = 'tool'
+  const gateway: any = { complete: async () => { throw new Error('must not use gateway') } }
+  const service = new StudentWrongQuestionAiAnalysisService(db as any, adapters, gateway, ChatGatewayRouting.disabled(), async () => {
+    if (scenario === 'tool') return photoSse(frames)
+    if (scenario === 'rejected') return new Response(null, { status: 504 })
+    controller.abort()
+    throw new Error('abort transport')
+  })
+  const requestId = '11111111-1111-4111-8111-111111111111'
+  const read = async (deadlineAt?: number) => {
+    controller = new AbortController()
+    const { port } = await service.preparePhotoPageAgent(controller.signal, deadlineAt === undefined ? undefined : { deadlineAt, requestId })
+    let finishReason: string | undefined
+    for await (const event of port.stream({ ...request(verified.model), signal: controller.signal })) {
+      if (event.finishReason) finishReason = event.finishReason
+    }
+    return finishReason
+  }
+
+  await read()
+  assert.equal(records.length, 0, 'non-page callers still have their own metrics')
+  assert.equal(await read(Date.now() + 45_000), 'tool_calls')
+  scenario = 'rejected'
+  await assert.rejects(read(Date.now() + 45_000))
+  scenario = 'abort'
+  await assert.rejects(read(Date.now() + 45_000))
+  await assert.rejects(read(Date.now() - 1))
+  assert.deepEqual(records.map(row => [row[0], row[4], row[5], row[7]]), [
+    ['photo_page_agent', true, 'success', null],
+    ['photo_page_agent', true, 'failed', null],
+    ['photo_page_agent', true, 'cancelled', null],
+    ['photo_page_agent', true, 'failed', null],
+  ])
+  assert.ok(records.every(row => row[9] === JSON.stringify({ traceId: requestId })))
+})
+
 test('official transport reports timing boundaries and ignores observer failures', async () => {
   const model = syntheticPhotoModel(), phases: string[] = []
   const frames = [{ model: 'model-v1', choices: [{ delta: { content: '有效题面' }, finish_reason: 'stop' }] }]

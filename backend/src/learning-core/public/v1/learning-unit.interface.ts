@@ -1037,7 +1037,7 @@ export type LearningStreamEvent =
   | { type: 'agent_ui'; agentUi: CoachAgentUi; agentUiUpdates?: CoachAgentUiUpdate[]; eventId?: number }
   /** `outcome` is absent only for a durable journal replay: the original result was already committed. */
   | { type: 'completed'; outcome?: LearningOutcome; eventId?: number }
-  | { type: 'failed'; code: LearningCoreErrorCode; message: string; eventId?: number }
+  | { type: 'failed'; code: LearningCoreErrorCode; message: string; eventId?: number; reason?: 'upstream_timeout' }
 
 export interface LearningUnit {
   read(query: PaperAssessmentQuery): Promise<PaperAssessmentProjection>

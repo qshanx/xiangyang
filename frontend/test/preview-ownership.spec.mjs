@@ -11,9 +11,9 @@ function page(kind) {
   const ast = ts.createSourceFile(file, script, ts.ScriptTarget.Latest, true)
   const names = admin ? ['openOutlinePage', 'closeOutlinePreview'] : ['openSource', 'closeSourcePreview', 'releaseSourceBlob']
   const nodes = ast.statements.filter(n => (ts.isFunctionDeclaration(n) && names.includes(n.name?.text)) || (ts.isVariableStatement(n) && n.declarationList.declarations.some(d => ['readerRun', 'readerController', 'sourcePreviewRun', 'sourcePreviewController'].includes(d.name.getText(ast)))) || (ts.isExpressionStatement(n) && ts.isCallExpression(n.expression) && n.expression.expression.getText(ast) === 'onBeforeUnmount'))
-  const state = Object.fromEntries((admin ? ['openingOutlinePage','readerLoading','readerBlobUrl','readerDocumentId','readerPage'] : ['sourceFileUrl','selectedSource','sourcePreviewContent','sourcePreviewError','openingSourceKey','sourcePreviewLoading']).map(k => [k, { value: '' }]))
+  const state = Object.fromEntries((admin ? ['openingOutlinePage','readerLoading','readerBlobUrl','readerDocumentId','readerVersionRef','readerPage'] : ['sourceFileUrl','selectedSource','sourcePreviewContent','sourcePreviewError','openingSourceKey','sourcePreviewLoading']).map(k => [k, { value: '' }]))
   const requests = [], created = [], revoked = [], errors = [], hooks = []
-  const pending = () => new Promise((resolve, reject) => requests.push({ resolve, reject }))
+  const pending = (path, options) => new Promise((resolve, reject) => requests.push({ path, options, resolve, reject }))
   const bindings = { ...state, request: { get: pending }, learningMaterialsHttpAdapter: { preview: pending, file: pending }, URL: { createObjectURL: blob => { created.push(blob); return `blob:${blob}` }, revokeObjectURL: url => revoked.push(url) }, ElMessage: { error: message => errors.push(message) }, console: { warn() {} }, sourceKey: source => source.documentRef, onBeforeUnmount: hook => hooks.push(hook), detailDisposed: false, closeDetail() {}, processingPollTimer: undefined, processingDisposed: false, stopProcessingPoll() {}, clearTimeout, AbortController }
   const js = ts.transpileModule(nodes.map(n => n.getText(ast)).join('\n'), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
   const handlers = new Function(...Object.keys(bindings), `${js}; return {open: ${admin ? 'openOutlinePage' : 'openSource'}, close: ${admin ? "typeof closeOutlinePreview === 'function' ? closeOutlinePreview : () => {}" : 'closeSourcePreview'}}`)(...Object.values(bindings))
@@ -63,4 +63,25 @@ test('admin: page changes in a loaded document reuse its URL and release it once
   assert.equal(p.state.readerBlobUrl.value, 'blob:A')
   p.close(); p.unmount()
   assert.deepEqual(p.revoked, ['blob:A'])
+})
+
+test('admin: versioned page switches fetch only the selected physical page and keep the version', async () => {
+  const p = page('admin')
+  const document = { id: 523, versionRef: 'document-version:523:1' }
+  const first = p.open(document, 12)
+  const next = p.open(document, 16)
+  assert.deepEqual(p.requests.map(request => request.path), [
+    '/knowledge-admin/documents/523/pages/12', '/knowledge-admin/documents/523/pages/16',
+  ])
+  assert.ok(p.requests.every(request => request.options.params.versionRef === document.versionRef))
+  assert.equal(p.requests[0].options.signal.aborted, true)
+  assert.equal(p.requests[1].options.signal.aborted, false)
+  const page16 = { type: 'image/png', toString: () => 'page16' }
+  p.requests[1].resolve(page16)
+  await next
+  p.requests[0].resolve({ type: 'image/png' })
+  await first
+  assert.equal(p.state.readerPage.value, 16)
+  assert.equal(p.state.readerBlobUrl.value, 'blob:page16')
+  assert.deepEqual(p.created, [page16])
 })

@@ -19,6 +19,7 @@ test('the Prisma correction-book Adapter hides joins and derives canonical resol
           correctAnswer: 'B',
           errorReason: null,
           wrongCount: 0,
+          errorOccurrenceCount: 4,
           uploadCoachCard: null,
           sourceImage: null,
           isMastered: 0,
@@ -31,6 +32,7 @@ test('the Prisma correction-book Adapter hides joins and derives canonical resol
           correctAnswer: 'B',
           errorReason: null,
           wrongCount: 2,
+          errorOccurrenceCount: null,
           uploadCoachCard: {
             title: 'x² - 6x + 9 = （ ）',
             type: 'multiple_choice',
@@ -102,6 +104,7 @@ test('the Prisma correction-book Adapter hides joins and derives canonical resol
       correctAnswer: true,
       errorReason: true,
       wrongCount: true,
+      errorOccurrenceCount: true,
       uploadCoachCard: true,
       sourceImage: { select: { id: true } },
       coachingState: true,
@@ -170,6 +173,9 @@ test('the Prisma correction-book Adapter hides joins and derives canonical resol
     ],
   )
   assert.equal('isMastered' in result.items[0], false)
+  assert.deepEqual(result.items.map(item => [item.wrongCount, item.errorOccurrenceCount]), [
+    [0, 4], [2, undefined], [1, undefined],
+  ])
   assert.equal(result.items[0].notebookId, 7)
   assert.equal(result.items[1].notebookId, null)
   assert.equal('legacyMastered' in result.items[0], false)

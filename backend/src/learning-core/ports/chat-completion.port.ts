@@ -23,6 +23,8 @@ export type ChatCompletionRequest = {
   maxTokens: number
   temperature: number
   topP?: number
+  /** Internal timing policy for a stream with the wrong-question teaching deadline. */
+  streamTiming?: 'wrong-question-guidance'
   tools?: ChatToolDefinition[]
   toolChoice?: 'auto' | 'none' | 'required'
   /** Opaque gateway route revision verified by the administrator; never a provider URL. */

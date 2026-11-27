@@ -579,6 +579,48 @@ test('不存在章节即使带“全部内容”也必须先拒答，不能回�
   assert.match(unitResult.content, /不存在.*第九单元|第九单元.*不存在/)
 })
 
+test('前一轮的缺章标记不拦截同一本教材中本轮可定位的正文', async () => {
+  const kbId = fixtureKnowledgeBaseId
+  const document = { id: 881, fileName: '合成实验教材.pdf', knowledgeBaseId: kbId, _count: { chunks: 1 } }
+  const outline = [{ chapterLabel: '第一章', chapterTitle: '纸桥实验', sections: [] }]
+  const chapterContent = '纸桥承重实验要逐级加载，观察每一级的纸桥变形。'
+  const chapterChunk = {
+    id: 901, documentId: document.id, document, chunkIndex: 0, content: chapterContent,
+    metadata: { pageStart: 20, pageEnd: 20, chapterPath: '第一章 纸桥实验' },
+  }
+  const prisma = {
+    knowledgeBase: { findUnique: async () => ({ name: '合成实验' }) },
+    knowledgeDocument: { findMany: async () => [document], findUnique: async () => document },
+    documentOutline: { findMany: async () => outline },
+    knowledgeChunk: { findMany: async ({ where }: { where: { content?: { contains: string } } }) =>
+      !where.content || chapterContent.includes(where.content.contains) ? [chapterChunk] : [] },
+  }
+  const service = new RetrievalService(prisma as any, {
+    areKnowledgeBasesReady: async () => true, isLexicalMode: () => true,
+  } as any, { getOutline: async () => outline } as any)
+  const missingQuestion = '请根据教材解释第九十九章的折纸办法，标明原文出处。'
+  const initial = await service.readConversationContext(missingQuestion, [kbId], [])
+  assert.equal(service.isMissingChapterResult(initial.chunks), true)
+
+  const history = [{ role: 'user', content: missingQuestion }, { role: 'assistant', content: initial.chunks[0].content }]
+  for (const question of ['纸桥承重实验为什么要逐级加载？', '为什么第一章的纸桥承重要逐级加载？']) {
+    const followUp = await service.readConversationContext(question, [kbId], history)
+    assert.equal(followUp.chunks[0]?.chunkId, 901)
+    assert.equal(followUp.chunks[0]?.pageStart, 20)
+    assert.equal(followUp.chunks[0]?.content, chapterContent)
+  }
+
+  const unitFollowUp = await service.readConversationContext('还能继续讲吗？', [kbId], [
+    { role: 'user', content: '请说明 Unit 9 的内容。' },
+  ])
+  assert.equal(service.isMissingChapterResult(unitFollowUp.chunks), true)
+  assert.match(unitFollowUp.chunks[0].content, /不存在“Unit9”/)
+
+  outline.length = 0
+  const unverified = await service.readConversationContext('第九十九章的冰川火山是怎么形成的？', [kbId], [])
+  assert.deepEqual(unverified.chunks, [])
+})
+
 test('阿拉伯数字章号能匹配中文数字目录，只返回所在分册', async () => {
   const prisma: any = {
     knowledgeDocument: {

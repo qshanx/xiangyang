@@ -98,7 +98,7 @@ export class PrismaCorrectionAttemptProcessor implements CorrectionAttemptProces
             wrongCount,
             isMastered: !privateCoachCard && resolved ? 1 : 0,
             masteredAt: !privateCoachCard && resolved ? occurredAt : null,
-            lastWrongAt: occurredAt,
+            ...(correct ? {} : { lastWrongAt: occurredAt }),
           },
         })
         const review = await transaction.wrongQuestionReview.create({

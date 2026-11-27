@@ -816,3 +816,7 @@ test('app-only release swaps unchanged locks without repeating migration work', 
   assert.match(source, /跳过本次数据库迁移、种子和配套入库/)
   assert.match(source, /跳过切换前重复启动/)
 })
+
+test('the ordinary-coach wrong-book browser runner selects both app components and configuration', () => {
+  assert.equal(classify(['scripts/run-coach-card-wrongbook.sh']), 'partial')
+})

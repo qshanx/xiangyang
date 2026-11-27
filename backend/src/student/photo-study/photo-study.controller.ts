@@ -225,10 +225,26 @@ export class PhotoStudyController {
       res.write(`event: ${event}\ndata: ${JSON.stringify(value)}\n\n`)
       ;(res as Response & { flush?: () => void }).flush?.()
     }
+    let sentFirstCandidate = false
+    const sendTiming = () => {
+      try {
+        const photoTiming = photoTimingSnapshot()
+        if (photoTiming) send('delta', { content: '', photoTiming, diagnosticOnly: true })
+      } catch { /* Optional diagnostics cannot change candidate or terminal frames. */ }
+    }
     try {
-      const result = await this.pageAgent!.transcribeIncremental(userId, id, { expectedBatchRevision: command.expectedBatchRevision, requestId: command.requestId }, candidateId => send('delta', { content: '', candidateId }), command.region)
+      const result = await this.pageAgent!.transcribeIncremental(userId, id, { expectedBatchRevision: command.expectedBatchRevision, requestId: command.requestId }, candidateId => {
+        send('delta', { content: '', candidateId })
+        if (!sentFirstCandidate) {
+          sentFirstCandidate = true
+          sendTiming()
+        }
+      }, command.region)
+      sendTiming()
       send('done', result)
     } catch (error) {
+      photoTimingOutcome('failed')
+      sendTiming()
       send('error', { message: error instanceof HttpException ? error.message : '整页识别暂未完成，请重新读取结果后重试。', status: error instanceof HttpException ? error.getStatus() : 503 })
     } finally { res.end() }
   }
