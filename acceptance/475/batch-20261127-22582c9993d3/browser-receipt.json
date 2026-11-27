@@ -1,0 +1,15 @@
+{
+  "head": "22582c9993d3dce46cc15307c58c35fb80699cb9",
+  "tree": "5a6377a469e1012611dd7f09bba9401248346439",
+  "worktreeDirty": false,
+  "mode": "smoke",
+  "planned": 1,
+  "executed": 1,
+  "collected": 1,
+  "restored": 1,
+  "corrected": 1,
+  "failed": 0,
+  "model": "controlled-loopback",
+  "frontendIndexSha256": "b09a15c2a0dc5ba40b3a5a2394fe6cd0364fa25497f0adf7ef5805960352ec3e",
+  "backendEntrypointSha256": "c7a9a2f1ec11bd27df4e26b622a4ba0e8fd6ea8437d99a6232187e991dcefa2a"
+}
