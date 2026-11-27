@@ -1,14 +1,17 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { createHash, generateKeyPairSync } from 'node:crypto'
 import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { extname, join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 
 const sha = 'a'.repeat(40)
 const nonUiBody = '关联 #1083\nTargeted release\n'
 const uiFile = 'frontend/src/assets/styles/student-sage.scss'
 const backendSource = 'backend/src/student/student.service.ts'
+const photoFile = 'backend/src/student/photo-study/photo-study.service.ts'
+const photoCase = 'WX-20261125-1888-Q23'
 const noVisibleBody = '关联 #1283\n\n## UI 验收\n- 类型：无可见变化\n- 版本：' + sha + '\n- 原因：仅提取私有辅助函数，页面及操作结果相同。\n'
 const evidenceBase = 'https://github.com/fixture/repo/blob/' + 'c'.repeat(40) + '/evidence/'
 const comparisonUrl = evidenceBase + 'comparison.png?raw=true'
@@ -28,12 +31,15 @@ const visualBody = `关联 #1283
 const recording = `- 录屏：[创建会话](${videoUrl})\n`
 const interactionBody = visualBody.replace('类型：视觉', '类型：交互') + recording
 
-function run(mode, { files = [], body = nonUiBody, remoteBody = body, ...overrides } = {}) {
+function run(mode, { files = [], body = nonUiBody, remoteBody = body, photo, mergeCheck = false, ...overrides } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'verified-pr-'))
   try {
     mkdirSync(join(root, 'scripts')); mkdirSync(join(root, 'bin'))
     copyFileSync(new URL('../verified-pr.sh', import.meta.url), join(root, 'scripts/verified-pr.sh'))
-    copyFileSync(new URL('../pr-ui-evidence.mjs', import.meta.url), join(root, 'scripts/pr-ui-evidence.mjs'))
+    for (const name of ['pr-ui-evidence.mjs', 'photo-source-evidence.mjs', 'local-ci-attestation.mjs']) {
+      copyFileSync(new URL('../' + name, import.meta.url), join(root, 'scripts', name))
+    }
+    mkdirSync(join(root, '.github'))
     writeFileSync(join(root, 'body.md'), body)
     writeFileSync(join(root, 'remote-body.md'), remoteBody)
     writeFileSync(join(root, 'changed-files'), files.map(file => file + '\0').join(''))
@@ -48,6 +54,8 @@ case "$*" in
   'diff --name-only -z --no-renames origin/main...'*' --') [[ "$FAIL_STEP" != diff ]] && cat "$CHANGED_FILES" ;;
   '-c core.hooksPath='*' push '*) [[ "$FAIL_STEP" != push ]] ;;
   'fetch origin main') [[ "$FAIL_STEP" != fetch ]] ;;
+  'show origin/main:.github/photo-acceptance-sources.json') cat .github/photo-acceptance-sources.json ;;
+  'show origin/main:.github/local-ci-trusted-signers.json') cat .github/local-ci-trusted-signers.json ;;
   *) exit 2 ;;
 esac
 `, { mode: 0o755 })
@@ -66,10 +74,57 @@ esac
     const calls = join(root, 'calls')
     const candidate = mode === 'merge' ? remoteBody : body
     const uiEvidence = { head: sha, comparison: comparisonUrl, h5: h5Url, recording: candidate.includes(recording) ? videoUrl : null }
-    const result = spawnSync('bash', ['scripts/verified-pr.sh', ...(mode === 'create' ? ['create', 'Release', join(root, 'body.md')] : ['merge', '123'])], {
+    let recorded
+    if (photo) {
+      const originalBytes = photo.original ? readFileSync(photo.original) : Buffer.from('fixture registered photo bytes')
+      const actualBytes = photo.replacement ? readFileSync(photo.replacement) : originalBytes
+      const digest = createHash('sha256').update(originalBytes).digest('hex')
+      const key = generateKeyPairSync('ed25519')
+      writeFileSync(join(root, 'private.pem'), key.privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 })
+      const policy = photo.original
+        ? JSON.parse(readFileSync(new URL('../../.github/photo-acceptance-sources.json', import.meta.url)))
+        : { defaultCase: photoCase, sources: { [photoCase]: digest } }
+      writeFileSync(join(root, '.github/photo-acceptance-sources.json'), JSON.stringify(policy))
+      writeFileSync(join(root, '.github/local-ci-trusted-signers.json'), JSON.stringify({ version: 1, signers: [{
+        id: 'fixture', repositories: ['fixture/repo'], scopes: ['partial'], runners: ['fixture-runner'],
+        notBefore: new Date(Date.now() - 60_000).toISOString(),
+        notAfter: new Date(Date.now() + 8 * 86400_000).toISOString(),
+        publicKey: key.publicKey.export({ type: 'spki', format: 'pem' }),
+      }] }))
+      const filename = 'input' + extname(photo.replacement ?? photo.original ?? 'fixture.png')
+      writeFileSync(join(root, filename), actualBytes)
+      recorded = spawnSync(process.execPath, ['--input-type=module', '-e', `
+        import assert from 'node:assert/strict'
+        import { createHash } from 'node:crypto'
+        import { uploadRegisteredPhoto } from './scripts/photo-source-evidence.mjs'
+        const origin = 'http://127.0.0.1:5010'
+        const reply = { url: () => origin + '/api/student/photo-study/batches/demo/pages',
+          request: () => ({ method: () => 'POST' }), ok: () => process.env.UPLOAD_FAILED !== '1',
+          json: async () => ({ data: { uploadedPageId: 'recorded-photo-page' } }) }
+        let uploaded
+        const page = { url: () => origin + '/student/photo-study',
+          waitForResponse: async accepts => { assert.equal(accepts(reply), true); return reply } }
+        const input = { setInputFiles: async file => {
+          uploaded = createHash('sha256').update(file.buffer).digest('hex')
+          console.error('浏览器接收原图字节')
+        } }
+        const proof = await uploadRegisteredPhoto(page, input, { imagePath: process.env.PHOTO_INPUT,
+          repository: 'fixture/repo', head: process.env.PHOTO_HEAD })
+        assert.equal(uploaded, proof.imageSha256)
+        console.log(JSON.stringify(proof))
+      `], { cwd: root, encoding: 'utf8', env: { ...process.env, PATH: `${root}/bin:${process.env.PATH}`,
+        CALLS: calls, LOCAL_CI_RUNNER_ID: 'fixture-runner', LOCAL_CI_SIGNER_ID: 'fixture',
+        LOCAL_CI_SIGNING_KEY_FILE: join(root, 'private.pem'), PHOTO_HEAD: photo.head ?? sha, PHOTO_INPUT: filename,
+        UPLOAD_FAILED: photo.uploadFailed ? '1' : '' } })
+      if (recorded.status === 0) {
+        uiEvidence.photoSource = { ...JSON.parse(recorded.stdout), ...photo.alter }
+      }
+    }
+    const args = mode === 'create' ? ['create', 'Release', join(root, 'body.md')] : ['merge', '123', ...(mergeCheck ? ['--check'] : [])]
+    const result = spawnSync('bash', ['scripts/verified-pr.sh', ...args], {
       cwd: root, encoding: 'utf8', env: { ...process.env, PATH: `${root}/bin:${process.env.PATH}`, CALLS: calls, CHANGED_FILES: join(root, 'changed-files'), REMOTE_BODY: join(root, 'remote-body.md'), FAIL_STEP: '', UI_EVIDENCE: Buffer.from(JSON.stringify(uiEvidence)).toString('base64'), PR_META: JSON.stringify({headRefOid: sha, baseRefName:'main', state:'OPEN', isDraft:false, isCrossRepository:false}), ...overrides },
     })
-    return { ...result, calls: readFileSync(calls, 'utf8') }
+    return { ...result, calls: readFileSync(calls, 'utf8'), recorded }
   } finally { rmSync(root, { recursive: true, force: true }) }
 }
 test('clean task branch creates PR without running or claiming CI', () => {
@@ -182,4 +237,59 @@ test('pre-push and pre-merge both reject evidence pinned to an earlier PR head',
     assert.match(result.stderr, /证据清单属于其他提交/)
     assert.doesNotMatch(result.calls, / push |gh pr create |gh pr merge /)
   }
+})
+
+test('photo PR merge needs a fresh, signed receipt and creation can proceed before acceptance', () => {
+  const create = run('create', { files: [photoFile], body: interactionBody })
+  assert.equal(create.status, 0, create.stderr)
+  const check = (photo, body = interactionBody) => run('merge', { files: [photoFile], body, photo })
+  const passed = check({})
+  assert.equal(passed.recorded.status, 0, passed.recorded.stderr)
+  assert.equal(passed.status, 0, passed.stderr)
+  assert.match(passed.calls, /gh pr merge /)
+
+  const noVisible = noVisibleBody + `- 证据清单：${evidenceBase}ui-evidence.json\n`
+  for (const [photo, body, message] of [
+    [undefined, interactionBody, /缺少当前 PR head 的原图验收回执/],
+    [undefined, noVisible, /缺少当前 PR head 的原图验收回执/],
+    [{ head: 'b'.repeat(40) }, interactionBody, /缺少当前 PR head 的原图验收回执/],
+    [{ alter: { uploadedPageId: 'substituted-page' } }, interactionBody, /签名无效/],
+    [{ alter: { imageSha256: 'a'.repeat(64) } }, interactionBody, /SHA-256 与登记原图不一致/],
+    [{ uploadFailed: true }, interactionBody, /缺少当前 PR head 的原图验收回执/],
+  ]) {
+    const stopped = check(photo, body)
+    assert.notEqual(stopped.status, 0)
+    assert.match(stopped.stderr, message)
+    assert.doesNotMatch(stopped.calls, /gh pr merge /)
+  }
+})
+
+const realOriginal = process.env.XIANGYANG_TEST_REAL_PHOTO23
+const synthetic07 = process.env.XIANGYANG_TEST_SYNTHETIC_PHOTO07
+test('registered WeChat 23 passes the merge gate while synthetic 07 stops before upload', {
+  skip: !(realOriginal && synthetic07),
+}, () => {
+  const check = photo => run('merge', { files: [photoFile], body: interactionBody, photo })
+  const actual = check({ original: realOriginal })
+  assert.equal(actual.recorded.status, 0, actual.recorded.stderr)
+  assert.equal(actual.status, 0, actual.stderr)
+  assert.match(actual.calls, /gh pr merge /)
+
+  const substituted = check({ original: realOriginal, replacement: synthetic07 })
+  assert.notEqual(substituted.recorded.status, 0)
+  assert.match(substituted.recorded.stderr, /实际上传文件的 SHA-256 与登记原图不一致/)
+  assert.doesNotMatch(substituted.recorded.stderr, /浏览器接收原图字节/)
+  assert.notEqual(substituted.status, 0)
+  assert.doesNotMatch(substituted.calls, /gh pr merge /)
+})
+
+test('merge --check runs the same gate without changing remote state', () => {
+  const options = { files: [photoFile], body: interactionBody, mergeCheck: true }
+  const missing = run('merge', options)
+  assert.notEqual(missing.status, 0)
+  assert.match(missing.stderr, /缺少当前 PR head 的原图验收回执/)
+  const valid = run('merge', { ...options, photo: {} })
+  assert.equal(valid.status, 0, valid.stderr)
+  assert.match(valid.stdout, /合并前检查通过/)
+  assert.doesNotMatch(missing.calls + valid.calls, /--match-head-commit/)
 })

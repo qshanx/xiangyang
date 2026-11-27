@@ -31,7 +31,7 @@ const ciFiles = new Set([
   'scripts/health-check.sh', 'scripts/health-check.bat', 'scripts/test/local-staging.spec.mjs', 'scripts/test/local-staging-snapshot.spec.mjs',
   'scripts/local-ci-contract.test.mjs', 'scripts/setup-local-ci.sh',
   'scripts/publish-local-ci.sh', 'scripts/require-successful-ci.sh', 'scripts/local-ci-attestation.mjs',
-  'scripts/audit-release-protection.sh', 'scripts/verified-pr.sh', 'scripts/pr-ui-evidence.mjs',
+  'scripts/audit-release-protection.sh', 'scripts/verified-pr.sh', 'scripts/pr-ui-evidence.mjs', 'scripts/photo-source-evidence.mjs', '.github/photo-acceptance-sources.json',
   'scripts/local-ci-serial.mjs', 'scripts/local-ci-proof.mjs', 'scripts/local-ci-coverage.mjs', 'scripts/local-ci-tree-reuse.mjs',
   'scripts/textbook-deployment-verify.mjs', 'scripts/test/textbook-deployment-verify.spec.mjs',
   'scripts/textbook-deployment-benchmark.mjs',
