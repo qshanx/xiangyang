@@ -655,8 +655,8 @@ export class StudentController {
     this.writeStreamFailure(res, errorCode, message)
   }
 
-  private writeStreamFailure(res: Response, errorCode: string, message: string, eventId?: number) {
-    res.write(`${eventId === undefined ? '' : `id: ${eventId}\n`}event: error\ndata: ${JSON.stringify({ errorCode, message })}\n\n`)
+  private writeStreamFailure(res: Response, errorCode: string, message: string, eventId?: number, reason?: 'upstream_timeout') {
+    res.write(`${eventId === undefined ? '' : `id: ${eventId}\n`}event: error\ndata: ${JSON.stringify({ errorCode, message, ...(reason ? { reason } : {}) })}\n\n`)
     res.end()
   }
 
@@ -779,7 +779,7 @@ export class StudentController {
           continue
         }
         if (event.type === 'failed') {
-          this.writeStreamFailure(res, event.code, event.message)
+          this.writeStreamFailure(res, event.code, event.message, undefined, event.reason)
           return
         }
         if (!event.outcome) throw new Error('LearningUnit stream completed without outcome')
