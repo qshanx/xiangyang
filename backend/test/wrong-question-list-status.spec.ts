@@ -104,7 +104,6 @@ test('the Prisma correction-book Adapter hides joins and derives canonical resol
       correctAnswer: true,
       errorReason: true,
       wrongCount: true,
-      errorOccurrenceCount: true,
       uploadCoachCard: true,
       sourceImage: { select: { id: true } },
       coachingState: true,
