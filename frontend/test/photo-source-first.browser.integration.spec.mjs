@@ -9,7 +9,7 @@ const options = { skip: !base || !chrome, timeout: 30_000 }
 function sourceBatch(id = 'source-a', mode = 'teacher') {
   return { id, revision: 3, contractVersion: 2, acquisitionStatus: 'ended', mode, collectionStyle: 'batch', targetNotebookId: 7, status: 'draft', modelBudget: { busy: true, paused: false }, pages: [{ id: `${id}-page`, order: 0, width: 1024, height: 1536 }], candidates: [{ id: `${id}-candidate`, revision: 2, status: 'source_ready', referenceStatus: 'pending', selected: true, error: null, wrongQuestionId: null, regions: [{ pageId: `${id}-page`, role: 'stem', rect: { x: 100, y: 200, width: 800, height: 420 } }], card: { title: `题目 ${id}：解方程 $x+3=8$`, type: 'short_answer', subject: '数学', options: [], userAnswer: '' }, recognitionEvidence: { complete: true, missing: [], answerStatus: 'blank', source: 'image' } }] }
 }
-async function withSourcePage(mode, run, width = 1440, locationBudgetPaused) {
+async function withSourcePage(mode, run, width = 1440, locationBudgetPaused, returnTo) {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] })
   const batch = sourceBatch('source-a', mode), other = sourceBatch('source-b', mode)
@@ -20,7 +20,7 @@ async function withSourcePage(mode, run, width = 1440, locationBudgetPaused) {
     batch.candidates = []
     batch.modelBudget = { paused: locationBudgetPaused, busy: false, deadlineAt: new Date(Date.now() + (locationBudgetPaused ? -60_000 : 60_000)).toISOString() }
   }
-  let coaching = { sessionId, version: 1, phase: 'guide', question: { title: candidate.card.title, hasSourceImage: true }, learningMap: { content: '两边同时减去 3，得到 x=5。' }, messages: [] }
+  let coaching = { sessionId, version: 1, phase: 'guide', question: { title: candidate.card.title, hasSourceImage: true }, learningMap: { content: '两边同时减去 3，得到 x=5。', steps: [{ title: '移项', content: '在等式两边减去 3。' }, { title: '检验', content: '把 5 代回原式。' }] }, messages: [] }
   state.ready = () => { candidate.referenceStatus = 'ready'; candidate.referenceAnswer = { value: '5', source: 'model_reference' }; batch.modelBudget.busy = false }
   try {
     const page = await browser.newPage()
@@ -102,8 +102,14 @@ async function withSourcePage(mode, run, width = 1440, locationBudgetPaused) {
           if (!state.holdCollection) return void state.collection()
           return
         }
-        if (mode === 'solve' && path.endsWith('/solve')) return void reply({ answer: '5', explanation: '两边同时减去 3' })
+        if ((mode === 'solve' || returnTo) && path.endsWith('/solve')) return void reply({ answer: '5', explanation: '两边同时减去 3' })
         if (path.endsWith('/coaching')) return void reply(coaching)
+        if (mode === 'solve' && request.method() === 'POST' && path.endsWith('/coaching/action/latency')) {
+          const metric = JSON.parse(request.postData())
+          assert.equal(metric.stage, 'practice')
+          assert.equal(metric.outcome, 'success')
+          return void reply(null)
+        }
         if (mode === 'solve' && path.endsWith('/coaching/action')) {
           const body = JSON.parse(request.postData())
           assert.equal(body.version, coaching.version)
@@ -113,9 +119,33 @@ async function withSourcePage(mode, run, width = 1440, locationBudgetPaused) {
             coaching = { ...coaching, version: coaching.version + 1, completion: { completedAt: '2026-11-16T10:00:00Z' } }
             return void reply(coaching)
           }
-          assert.equal(body.action, 'navigate')
-          state.calls.push(body.viewPhase)
-          coaching = { ...coaching, version: coaching.version + 1, viewPhase: body.viewPhase, canComplete: body.viewPhase === 'practice' || body.viewPhase === 'review' }
+          if (body.action === 'dialogue_chat') {
+            assert.equal(coaching.viewPhase, 'practice')
+            assert.equal(body.message, '这道练习怎么开始？')
+            state.calls.push('practice-chat')
+            coaching.messages.push({ role: 'user', content: body.message }, { role: 'assistant', content: '先把等式两边同时减去 4。' })
+          } else if (body.action === 'dialogue_answer') {
+            assert.equal(coaching.viewPhase, 'practice')
+            assert.equal(body.questionId, 'same-session-practice')
+            assert.equal(body.message, '8')
+            state.calls.push('practice-answer')
+            const round = coaching.dialoguePractice.rounds[0]
+            round.responses.push({ requestId: body.requestId, answer: body.message, verdict: 'correct', feedback: '答案正确。' })
+            round.closed = true
+            coaching.canComplete = true
+          } else {
+            assert.equal(body.action, 'navigate')
+            if (body.viewPhase === 'review') assert.equal(coaching.canComplete, true)
+            state.calls.push(body.viewPhase)
+            coaching.viewPhase = body.viewPhase
+            if (body.viewPhase === 'practice' && !coaching.dialoguePractice) {
+              coaching.dialoguePractice = {
+                status: 'active',
+                rounds: [{ id: 'same-session-practice', prompt: '求 x + 4 = 12 的解。', questionType: 'fill_blank', responseMode: 'open', options: [], responses: [], closed: false }],
+              }
+            }
+          }
+          coaching.version++
           return void reply(coaching)
         }
         if (path.endsWith('/voice-input/availability')) return void reply({ enabled: false })
@@ -124,8 +154,10 @@ async function withSourcePage(mode, run, width = 1440, locationBudgetPaused) {
         return void reply([])
       } catch (error) { state.errors.push(error.message); return void request.respond({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: error.message }) }) }
     })
-    await page.goto(`${base}/student/photo-study?mode=${mode}&batch=${batch.id}${locationBudgetPaused === undefined ? `&candidate=${candidate.id}` : ''}`)
-    await page.waitForSelector(mode === 'solve' && width <= 768 ? '.is-mobile-solve' : '.batch-review .candidate-detail')
+    const origin = returnTo ? `&returnTo=${encodeURIComponent(returnTo)}` : ''
+    await page.goto(`${base}/student/photo-study?mode=${mode}&batch=${batch.id}${locationBudgetPaused === undefined ? `&candidate=${candidate.id}` : ''}${origin}`)
+    const mobileQuestionView = width <= 768 && (mode === 'solve' || mode === 'collect' && returnTo)
+    await page.waitForSelector(mobileQuestionView ? '.mobile-solve' : '.batch-review .candidate-detail')
     await run(page, state)
     assert.deepEqual(state.errors, [])
   } finally { await browser.close() }
@@ -198,7 +230,7 @@ test('a same revision complete reference can be collected without a source edit'
 
 for (const field of ['title', 'userAnswer']) test(`final learning after ${field} edit accepts source-ready recheck and reuses answer-only work`, options, async () => {
   await withSourcePage('teacher', async (page, state) => {
-    await page.click('.correction-toggle')
+    await (await page.waitForSelector('.correction-toggle:not(:disabled)', { visible: true })).click()
     await input(page, field === 'title' ? '.card-fields textarea' : '.card-fields > label > input', field === 'title' ? '修正题目：解方程 x+3=8' : '5')
     await page.click('.verification button.primary')
     await waitUntil(() => state.teacher, 'final learning must continue through a source-ready result')
@@ -315,7 +347,7 @@ test('cancelled, unsolvable and missing reference tasks keep unedited collection
 })
 
 
-test('mobile solve opens follow-up without confirmation and keeps stage progress on the same session', options, async () => {
+test('mobile follow-up uses one stage row and keeps practice, chat and return on the same question', options, async () => {
   await withSourcePage('solve', async (page, state) => {
     const followup = await page.waitForSelector('.mobile-solve footer .primary:not(:disabled)')
     assert.equal(await followup.evaluate(button => button.textContent.trim()), '追问本题')
@@ -323,21 +355,45 @@ test('mobile solve opens follow-up without confirmation and keeps stage progress
     await waitUntil(() => state.teacher, 'a single click verifies the source and starts the existing session')
     assert.deepEqual(state.calls, ['verify', 'teacher'])
     await state.teacher()
-    await page.waitForSelector('.followup-topbar')
+    await page.waitForSelector('.followup-topbar button[aria-label="返回本次上传"]')
     await page.waitForSelector('.followup-progress')
-    assert.equal(new URL(page.url()).searchParams.get('mobileFollowup'), '1')
-    assert.equal(await page.$('summary'), null)
-    assert.equal(await page.$eval('.followup-phases > small', el => el.textContent), '1/4 步')
-    assert.equal(await page.$eval('.followup-progress button:last-child', el => el.disabled), true)
-    await page.click('.followup-phases nav button:nth-child(2)')
-    await page.waitForFunction(() => document.querySelector('.followup-phases > small')?.textContent === '2/4 步')
-    await page.click('.followup-phases nav button:nth-child(3)')
-    await page.waitForFunction(() => document.querySelector('.followup-phases > small')?.textContent === '3/4 步')
-    await page.click('.followup-progress button:last-child')
-    await page.waitForFunction(() => document.querySelector('.followup-phases > small')?.textContent === '4/4 步')
-    assert.deepEqual(state.calls, ['verify', 'teacher', 'explain', 'practice', 'review'])
+    const followupUrl = new URL(page.url())
+    assert.equal(followupUrl.pathname, `/student/photo-study/sessions/${sessionId}`)
+    assert.equal(followupUrl.searchParams.get('mobileFollowup'), '1')
+    assert.equal(await page.$eval('.followup-topbar', el => el.children.length), 1)
+    assert.equal(await page.$('.followup-topbar h1, .followup-topbar nav, .stage-next'), null)
+    assert.equal(await page.$$eval('.followup-progress > button', buttons => buttons.length), 4)
+    const step = phase => `.followup-progress button[data-phase="${phase}"]`
+    const active = phase => `${step(phase)}[aria-current="step"]`
+    await page.waitForSelector(active('guide'))
+    assert.match(await page.$eval(step('explain'), el => el.textContent), /可选/)
+    assert.equal(await page.$eval(step('review'), el => el.disabled), true)
+    await page.click('.learning-map .step-entry')
+    await page.waitForSelector('.learning-map .step-position')
+    assert.ok(await page.$(active('guide')), 'reading steps must stay in the explanation phase')
+
+    await page.click(`${step('practice')}[data-next="true"]:not(:disabled)`)
+    const answer = '.question-card input[aria-label="题卡答案"]'
+    await page.waitForSelector(answer)
+    assert.ok(await page.$(active('practice')), 'one tap opens the first practice card')
+    assert.deepEqual(state.calls, ['verify', 'teacher', 'practice'], 'no second start action or intermediate phase')
+    assert.equal(await page.$eval(step('review'), el => el.disabled), true)
+
+    await input(page, 'textarea[aria-label="给教练的消息"]', '这道练习怎么开始？')
+    await page.click('.input-row button[type="submit"]:not(:disabled)')
+    await page.waitForFunction(() => document.querySelector('.conversation')?.innerText.includes('先把等式两边同时减去 4。'))
+    assert.ok(await page.$(active('practice')), 'asking the coach must keep the practice phase')
+    assert.equal(new URL(page.url()).pathname, followupUrl.pathname)
+    assert.equal(await page.$eval(step('review'), el => el.disabled), true)
+
+    await input(page, answer, '8')
+    await page.click('.question-card button.primary:not(:disabled)')
+    const review = await page.waitForSelector(`${step('review')}[data-next="true"]:not(:disabled)`)
+    await review.click()
+    await page.waitForSelector(active('review'))
+    assert.deepEqual(state.calls, ['verify', 'teacher', 'practice', 'practice-chat', 'practice-answer', 'review'])
     await page.reload()
-    await page.waitForSelector('.followup-progress button:last-child[aria-current="step"]')
+    await page.waitForSelector(active('review'))
     const complete = await page.waitForSelector('.stage-next:not(:disabled)')
     assert.equal(await complete.evaluate(button => button.textContent.trim()), '完成本题')
     await complete.click()
@@ -345,6 +401,24 @@ test('mobile solve opens follow-up without confirmation and keeps stage progress
     assert.equal(new URL(page.url()).searchParams.get('candidate'), state.batch.candidates[0].id)
     assert.equal(state.calls.at(-1), 'complete')
   }, 390)
+})
+
+test('mobile wrong-book follow-up returns to the same question and original notebook', options, async () => {
+  const wrongBook = '/student/wrong-book?notebook=7'
+  await withSourcePage('collect', async (page, state) => {
+    const ask = await page.waitForSelector('.mobile-solve footer .primary:not(:disabled)')
+    await ask.click()
+    await waitUntil(() => state.teacher, 'follow-up starts a session from the selected candidate')
+    await state.teacher()
+    const back = await page.waitForSelector('.followup-topbar button[aria-label="返回本次上传"]', { visible: true })
+    await back.click()
+    await page.waitForSelector('.mobile-solve .numbers button[aria-pressed="true"]')
+    const target = new URL(page.url())
+    assert.equal(target.pathname, '/student/photo-study')
+    assert.equal(target.searchParams.get('batch'), state.batch.id)
+    assert.equal(target.searchParams.get('candidate'), state.batch.candidates[0].id)
+    assert.equal(target.searchParams.get('returnTo'), wrongBook)
+  }, 390, undefined, wrongBook)
 })
 
 test('mobile question crops keep their proportions and place the explanation below a compact preview', options, async () => {

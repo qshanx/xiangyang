@@ -31,6 +31,38 @@ test('transient gateway failures try at most two distinct candidates without dir
   await assert.rejects(f.service.guideWrongQuestion(input))
   assert.equal(calls, 2); assert.equal(f.direct(), 0)
 })
+const repairConsumers = {
+  discussion: (service: StudentWrongQuestionAiAnalysisService) => service.discussLearning({ mode: 'guide', messages: input.messages }),
+  practice: (service: StudentWrongQuestionAiAnalysisService) => service.dialoguePracticeTurn({
+    message: '请出一道开放解释题', intent: 'start_practice', practice: { status: 'active', target: '', rounds: [] },
+  }),
+  teachBack: (service: StudentWrongQuestionAiAnalysisService) => service.guideWrongQuestion({
+    ...input, phase: 'explain', teachBackResponses: ['把边相加，因为要求的是周长。'],
+  }),
+}
+
+for (const [consumer, request] of Object.entries(repairConsumers)) {
+  test(`${consumer} does not change model when its one format repair returns 503`, async () => {
+    const aliases: string[] = []
+    const f = fixture(async ({ modelAlias, messages }) => {
+      aliases.push(modelAlias)
+      if (aliases.length === 1) return { content: '{"reply":' }
+      if (aliases.length === 2) {
+        assert.match(String(messages.at(-1)?.content), /修复|修正|校验/)
+        throw new ChatCompletionError('upstream_unavailable', 'controlled repair failure', 503)
+      }
+      return { content: JSON.stringify({ reply: 'unexpected backup reply' }) }
+    })
+
+    await assert.rejects(() => request(f.service), (error: any) => (
+      error.getResponse?.().errors?.failure === 'upstream_unavailable'
+      && error.getResponse().errors.upstreamStatus === 503
+    ))
+    assert.deepEqual(aliases, ['model-1', 'model-1'])
+    assert.equal(f.direct(), 0)
+  })
+}
+
 test('models routed to one gateway alias are not retried as separate targets', async () => {
   let calls = 0
   const f = fixture(async () => { calls++; throw new ChatCompletionError('upstream_unavailable', 'synthetic', 503) }, () => 'same-alias')

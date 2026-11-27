@@ -4,8 +4,9 @@ import { normalizedRectToPixels } from './photo-regions'
 import type { Rect } from './photo-study.types'
 import { WrongQuestionAnalysisUnavailableError } from '../wrong-question-ai-errors'
 
-type QuestionGroup = { anchorLineId: number; rect: Rect; lineRects: Rect[]; materialRects: Rect[] }
-export type GroundedPhotoQuestion = { rect: Rect; materialRects: Rect[]; numberedBand?: true }
+type QuestionGroup = { anchor: Rect; number: number | undefined; leadingNumber?: number; rect: Rect; lineRects: Rect[]; materialRects: Rect[] }
+type PrintedAnchor = { number: number; anchor: Rect }
+export type GroundedPhotoQuestion = { rect: Rect; materialRects: Rect[]; numberedBand?: true; preserveBounds?: true }
 
 /** The model chooses source IDs; only observed OCR rectangles determine position. */
 export async function groundedPhotoRegions(groups: unknown, layout: PhotoImageLayout, width: number, height: number, mobileSolve = false, correctionImage?: Buffer): Promise<GroundedPhotoQuestion[]> {
@@ -26,50 +27,109 @@ export async function groundedPhotoRegions(groups: unknown, layout: PhotoImageLa
     })
     const x = Math.min(...rects.map((r: Rect) => r.x)), y = Math.min(...rects.map((r: Rect) => r.y))
     const right = Math.max(...rects.map((r: Rect) => r.x + r.width)), bottom = Math.max(...rects.map((r: Rect) => r.y + r.height))
-    return { anchorLineId: group.anchorLineId, rect: { x, y, width: right - x, height: bottom - y }, lineRects: rects, materialRects: group.materialRects }
+    const anchor = lines.get(group.anchorLineId)!
+    const number = mobileSolve ? printedQuestionNumber(anchor.text) : undefined
+    const leadingNumber = mobileSolve && number === undefined ? leadingQuestionNumber(anchor.text) : undefined
+    return { anchor: anchor.rect, number, leadingNumber,
+      rect: { x, y, width: right - x, height: bottom - y }, lineRects: rects, materialRects: group.materialRects }
   })
   for (const item of result) for (const other of result) {
     if (item === other) continue
-    const anchor = lines.get(other.anchorLineId)!.rect
+    const anchor = other.anchor
     const centerX = anchor.x + anchor.width / 2, centerY = anchor.y + anchor.height / 2
     if (centerX > item.rect.x && centerX < item.rect.x + item.rect.width && centerY > item.rect.y && centerY < item.rect.y + item.rect.height) throw invalid()
   }
   try {
-    const bands = mobileSolve ? await groundedMobileBands(result, lines, width, height, correctionImage) : undefined
+    const omitted = mobileSolve ? [...lines.values()].flatMap(line => {
+      const number = printedQuestionNumber(line.text)
+      if (number === undefined || result.some(item => item.number === number
+        && Math.abs(item.anchor.x - line.rect.x) <= 80 && Math.abs(item.anchor.y - line.rect.y) <= 12)) return []
+      return [{ id: line.id, number, anchor: line.rect }]
+    }).sort((a, b) => a.anchor.y - b.anchor.y) : []
+    const bands = mobileSolve ? await groundedMobileBands(result, omitted, width, height, correctionImage) : undefined
     if (bands) return bands
-    return result.map(item => ({ rect: normalizedRectToPixels(item.rect, width, height), materialRects: item.materialRects.map((r: Rect) => normalizedRectToPixels(r, width, height)) }))
+    const ordered = mobileSolve ? [...result].sort((a, b) => a.anchor.y - b.anchor.y) : []
+    const foreignAnchors = omitted.filter(item => !used.has(item.id)).map(item => item.anchor)
+    // Weak, unassigned markers can veto local recovery without defining a band.
+    if (mobileSolve) for (const line of lines.values()) {
+      if (used.has(line.id) || printedQuestionNumber(line.text) !== undefined) continue
+      if (leadingQuestionNumber(line.text) !== undefined || printedQuestionNumber(line.text, true) !== undefined) foreignAnchors.push(line.rect)
+    }
+    const preserveBounds = omitted.length > 0 || result.length === 1 && foreignAnchors.length > 0
+    return result.map(item => (mobileSolve ? recoverMobileQuestionBand(item, ordered, foreignAnchors, width, height) : undefined) ?? ({
+      rect: normalizedRectToPixels(item.rect, width, height),
+      materialRects: item.materialRects.map((r: Rect) => normalizedRectToPixels(r, width, height)),
+      ...(preserveBounds ? { preserveBounds: true as const } : {}) }))
   } catch { throw invalid() }
 }
 
-function printedQuestionNumber(text: string): number | undefined {
-  const match = /^(?:\((\d{1,3})\)|(?:第\s*)?(\d{1,3})\s*[.、:)])\s*\S/u.exec(text.normalize('NFKC').trim())
-  return match ? Number(match[1] ?? match[2]) : undefined
+function printedQuestionNumber(text: string, allowBare = false): number | undefined {
+  const match = /^(?:\((\d{1,3})\)|(?:第\s*)?(\d{1,3})\s*[.、:)])(?:\s*(\S)|$)/u.exec(text.normalize('NFKC').trim())
+  return match && (allowBare || match[3]) ? Number(match[1] ?? match[2]) : undefined
+}
+
+function leadingQuestionNumber(text: string): number | undefined {
+  const match = /^(\d{1,3})\s+\S/u.exec(text.normalize('NFKC').trim())
+  return match ? Number(match[1]) : undefined
+}
+
+/** A local numbered sequence can bound a left-only OCR crop even when the full page cannot be split into bands. */
+function recoverMobileQuestionBand(item: QuestionGroup, ordered: QuestionGroup[], foreignAnchors: Rect[], width: number, height: number): GroundedPhotoQuestion | undefined {
+  const number = item.number ?? item.leadingNumber
+  if (number === undefined || item.rect.x + item.rect.width > 500 || item.materialRects.length) return undefined
+
+  const column = ordered.filter(other => Math.abs(other.anchor.x - item.anchor.x) <= 80)
+  const index = column.indexOf(item)
+  const previous = column[index - 1], next = column[index + 1]
+  if (!previous || !next || (previous.number ?? previous.leadingNumber) !== number - 1 || next.number !== number + 1
+    || Math.abs(previous.anchor.x - next.anchor.x) > 80) return undefined
+
+  const stem = normalizedRectToPixels(item.rect, width, height)
+  const prior = normalizedRectToPixels(previous.rect, width, height)
+  const priorBottom = prior.y + prior.height
+  const bottom = normalizedRectToPixels(next.anchor, width, height).y
+  if (stem.y < priorBottom || stem.y + stem.height > bottom) return undefined
+  const y = Math.max(stem.y - Math.round(height * 0.02), Math.floor((priorBottom + stem.y) / 2))
+  const x = Math.max(0, stem.x - Math.round(width * 0.016))
+  const overlaps = (rect: Rect) => {
+    const bounds = normalizedRectToPixels(rect, width, height)
+    return bounds.x + bounds.width > x && bounds.y < bottom && bounds.y + bounds.height > y
+  }
+  if (foreignAnchors.some(overlaps)) return { rect: stem, materialRects: [], preserveBounds: true }
+  if (ordered.some(other => other !== item && (overlaps(other.rect) || other.materialRects.some(overlaps)))) return undefined
+
+  return { rect: { x, y, width: width - x, height: bottom - y }, materialRects: [], numberedBand: true }
 }
 
 /** Use the gap before the next printed stem only when every numbered anchor supports one column. */
-async function groundedMobileBands(groups: QuestionGroup[], lines: Map<number, PhotoImageLayout['lines'][number]>, width: number, height: number, correctionImage?: Buffer): Promise<GroundedPhotoQuestion[] | undefined> {
+async function groundedMobileBands(groups: QuestionGroup[], omitted: PrintedAnchor[], width: number, height: number, correctionImage?: Buffer): Promise<GroundedPhotoQuestion[] | undefined> {
   if (groups.length < 2) return undefined
-  const ordered = groups.map(group => {
-    const anchor = lines.get(group.anchorLineId)!
-    return { ...group, anchor: anchor.rect, number: printedQuestionNumber(anchor.text) }
-  }).sort((a, b) => a.anchor.y - b.anchor.y)
+  const ordered = [...groups].sort((a, b) => a.anchor.y - b.anchor.y)
   const left = ordered[0].anchor.x
   if (ordered.some((item, index) => item.number === undefined || Math.abs(item.anchor.x - left) > 80
     || (index > 0 && item.number !== ordered[index - 1].number! + 1))) return undefined
 
-  // A numbered stem omitted by the model or in another column rules out full-width crops.
-  for (const line of lines.values()) {
-    const number = printedQuestionNumber(line.text)
-    if (number !== undefined && !ordered.some(item => item.number === number
-      && Math.abs(item.anchor.x - line.rect.x) <= 80 && Math.abs(item.anchor.y - line.rect.y) <= 12)) return undefined
+  // An omitted stem can bound the final crop only as part of the same column's numbered suffix.
+  let previous: { number?: number; anchor: Rect } = ordered[ordered.length - 1]
+  let previousBottom = previous.anchor.y + previous.anchor.height
+  for (const item of omitted) {
+    if (Math.abs(item.anchor.x - left) > 80) return undefined
+    if (item.number === previous.number && Math.abs(item.anchor.x - previous.anchor.x) <= 80 && Math.abs(item.anchor.y - previous.anchor.y) <= 12) {
+      previousBottom = Math.max(previousBottom, item.anchor.y + item.anchor.height)
+      continue
+    }
+    if (item.number !== previous.number! + 1 || item.anchor.y < previousBottom) return undefined
+    previous = item
+    previousBottom = item.anchor.y + item.anchor.height
   }
 
   const stems = ordered.map(item => normalizedRectToPixels(item.rect, width, height))
   const guard = Math.max(1, Math.round(height * 0.002))
   const tops = stems.map(rect => Math.max(0, rect.y - guard))
+  const end = omitted.length ? normalizedRectToPixels(omitted[0].anchor, width, height).y - guard : height
   for (const [index, item] of ordered.entries()) {
     const next = ordered[index + 1], stem = stems[index]
-    if (next && stem.y + stem.height > tops[index + 1]) return undefined
+    if (stem.y + stem.height > (tops[index + 1] ?? end)) return undefined
     // A little overhang into the next stem, or past the page edge, is only a rough material box.
     // Separate/shared material and major coordinate errors still go through the original validation.
     const materialLimit = next ? next.anchor.y + next.anchor.height + 12 : 1020
@@ -79,6 +139,10 @@ async function groundedMobileBands(groups: QuestionGroup[], lines: Map<number, P
       const bottom = y + materialHeight
       if (![x, y, materialWidth, materialHeight].every(Number.isSafeInteger) || x < 0 || materialWidth <= 0 || materialHeight <= 0 || x + materialWidth > 1000
         || y < item.rect.y || y >= (next?.rect.y ?? 1000)) return undefined
+      if (!next && omitted.length) {
+        const bounds = normalizedRectToPixels(material, width, height)
+        if (bounds.y + bounds.height > end) return undefined
+      }
       if (bottom <= materialLimit) continue
       // Only trim bounded overlap when the next question's observed lines
       // account for all ink in the overlapping tail.
@@ -108,7 +172,7 @@ async function groundedMobileBands(groups: QuestionGroup[], lines: Map<number, P
       if (separator.some(pixel => pixel < 180)) return undefined
     }
   }
-  return tops.map((y, index) => ({ rect: { x: 0, y, width, height: (tops[index + 1] ?? height) - y }, materialRects: [], numberedBand: true }))
+  return tops.map((y, index) => ({ rect: { x: 0, y, width, height: (tops[index + 1] ?? end) - y }, materialRects: [], numberedBand: true }))
 }
 
 /** A drawing can extend outside a text box and still touch a separately observed label. */

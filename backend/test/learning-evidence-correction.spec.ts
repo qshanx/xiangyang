@@ -186,6 +186,7 @@ test('LearningUnit atomically updates a correction, review and evidence, then re
   assert.deepEqual(outcome.evidenceRefs, ['learning-evidence:1'])
   assert.equal(wrongQuestion.wrongCount, 0)
   assert.equal(wrongQuestion.isMastered, 1)
+  assert.equal(wrongQuestion.lastWrongAt.toISOString(), '2026-08-23T10:00:00.000Z')
   assert.equal(reviews.length, 1)
   assert.equal(lifecycleCalls.length, 2)
   assert.equal(lifecycleCalls[0].input.correct, true)
@@ -227,6 +228,24 @@ test('LearningUnit atomically updates a correction, review and evidence, then re
     wrongQuestionRef: 'wrong-question:9', answer: 'B',
   })
   assert.equal(legacyOutcome.correct, true)
+
+  const newWrongCommand = {
+    ...command,
+    context: {
+      ...command.context,
+      requestId: 'request-correction-2',
+      idempotencyKey: 'correction-2',
+      occurredAt: '2026-08-31T10:00:00.000Z',
+    },
+    answer: 'A',
+  } as const
+  const newWrongOutcome = await learningUnit.execute(newWrongCommand)
+  const newWrongReplay = await learningUnit.execute(newWrongCommand)
+  assert.equal(newWrongOutcome.correction.correct, false)
+  assert.deepEqual(newWrongReplay, newWrongOutcome)
+  assert.equal(wrongQuestion.lastWrongAt.toISOString(), newWrongCommand.context.occurredAt)
+  assert.equal(wrongQuestion.wrongCount, 1)
+  assert.equal(reviews.filter(review => review.reviewResult === 0).length, 1)
 })
 
 test('a changed lifecycle question source blocks the correction before Review or Evidence is written', async () => {
@@ -291,4 +310,48 @@ test('a correction receipt replay revalidates its lifecycle source before readin
     (error: unknown) => error instanceof LearningCoreError && error.code === 'not_found',
   )
   assert.equal(targetReads, 0)
+})
+
+test('a private coach-card correction uses the same transaction and replays without touching a newer error', async () => {
+  const target = {
+    id: 9, userId: 8, questionId: 2, sourceType: 'private_coach_card', sourceId: 41, wrongCount: 2,
+    question: { id: 2, chapterId: null, correctAnswer: 'B', analysis: '先移项', knowledgePointId: null, knowledgePoints: [] },
+  }
+  const transaction = {
+    wrongQuestion: { findFirst: async () => target, update: async ({ data }: any) => { target.wrongCount = data.wrongCount } },
+    wrongQuestionReview: { create: async () => ({ id: 1 }) },
+  }
+  const store = { ...transaction, $transaction: async (work: any) => work(transaction) }
+  let saved: any
+  let commits = 0
+  const evidence: any = {
+    query: async () => ({ records: saved ? [saved] : [] }),
+    record: async ([row]: any[]) => {
+      saved = { ...row, evidenceRef: 'learning-evidence:1' }
+      return { results: [{ status: 'recorded', evidenceRef: saved.evidenceRef }] }
+    },
+  }
+  const lifecycle: WrongQuestionLifecycleWriter = {
+    read: async () => ({ wrongQuestionRef: 'wrong-question:9', questionRef: 'question:2', contentRefs: ['question:2'], knowledgePointRefs: [], status: 'pending', stateVersion: 1, sourceVersion: 'a'.repeat(64), errorOccurrenceCount: 2, lastOccurredAt: '2026-08-23T10:00:00.000Z', title: '私有题', question: { type: 'single_choice', stem: '私有题', options: [] }, action: 'submit_correction' }),
+    recordOccurrence: async () => assert.fail('the intake owns new wrong answers'),
+    recordCorrection: async () => assert.fail('must not start a separate transaction or reapply the old correction'),
+    recordCorrectionInTransaction: async (input, tx) => {
+      assert.equal(tx, transaction)
+      assert.equal(input.correct, true)
+      assert.equal(saved.result.resolved, true)
+      assert.equal(target.wrongCount, 0)
+      commits += 1
+      return { ...(await lifecycle.read({ actorRef: input.learnerRef, wrongQuestionRef: input.wrongQuestionRef })), status: 'resolved', stateVersion: 2 }
+    },
+  }
+  const processor = new PrismaCorrectionAttemptProcessor(store as any, evidence, () => evidence, lifecycle)
+  const request = { learnerRef: 'student:8', wrongQuestionRef: 'wrong-question:9', answer: 'B', context: { requestId: 'native-1', idempotencyKey: 'native-1', correlationId: 'native-1', occurredAt: '2026-08-24T10:00:00.000Z' } }
+  const correction = await processor.submit(request)
+  assert.equal(correction.resolved, true)
+  assert.equal(correction.mastered, false)
+  target.wrongCount = 1
+  const replay = await processor.submit(request)
+  assert.equal(replay.effectRef, correction.effectRef)
+  assert.equal(target.wrongCount, 1)
+  assert.equal(commits, 1)
 })

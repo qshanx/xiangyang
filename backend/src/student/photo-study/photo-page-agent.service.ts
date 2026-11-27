@@ -3,7 +3,7 @@ import { BadRequestException, ConflictException, Inject, Injectable, Logger, Not
 import { Prisma, PrismaClient } from '@prisma/client'
 import { createHash, randomUUID } from 'node:crypto'
 import { CoachAgentRunner, type CoachAgentExecution } from '../../learning-core/coach-agent/coach-agent-runner'
-import { StudentWrongQuestionAiAnalysisService } from '../student-wrong-question-ai-analysis.service'
+import { StudentWrongQuestionAiAnalysisService, type DesktopPhotoReferenceCheck } from '../student-wrong-question-ai-analysis.service'
 import { WrongQuestionAnalysisUnavailableError } from '../wrong-question-ai-errors'
 import { PhotoStudyService } from './photo-study.service'
 import { PhotoReferenceService } from './photo-reference.service'
@@ -17,7 +17,7 @@ import type { ChatCompletionPort } from '../../learning-core/ports/chat-completi
 import type { PhotoImageLayout } from '../../ocr/photo-image-layout'
 import { OcrService } from '../../ocr/ocr.service'
 import { matchPhotoLocations } from './photo-location-match'
-import { validPhotoChoiceAnswer } from './photo-choice-options'
+import { PHOTO_CHOICE_ANSWER_ERROR, PHOTO_INITIAL_CHOICE_ANSWER_ERROR, invalidPhotoChoiceReference, validPhotoChoiceAnswer } from './photo-choice-options'
 import sharp = require('sharp')
 export { PHOTO_PAGE_AGENT_TOOLS } from './photo-agent-tools'
 
@@ -27,8 +27,18 @@ const json = (value: unknown) => value as Prisma.InputJsonValue
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 const uuid = (id: string) => { if (typeof id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) throw new BadRequestException('图片编号无效') }
 const pendingAssessment: PhotoAssessment = { verdict: 'pending', correctAnswer: '', analysis: '' }
-function verifiedAssessment(item: Proposal, reference?: { correctAnswer: string; analysis: string }): PhotoAssessment {
-  if (!reference) return pendingAssessment
+type AssessmentResult = { current: PhotoAssessment; referenceError: string | null }
+function recognizedAssessment(item: Proposal, complete: boolean): AssessmentResult {
+  if (invalidPhotoChoiceReference(item.card, item.assessment)) {
+    return { current: pendingAssessment, referenceError: PHOTO_INITIAL_CHOICE_ANSWER_ERROR }
+  }
+  const readable = item.answerStatus === 'readable' && !!item.card.userAnswer.trim()
+  const current = complete && readable ? item.assessment : { ...item.assessment, verdict: 'pending' as const }
+  return { current, referenceError: null }
+}
+function verifiedAssessment(item: Proposal, reference?: DesktopPhotoReferenceCheck): AssessmentResult {
+  if (!reference) return { current: pendingAssessment, referenceError: null }
+  if ('invalidChoiceAnswer' in reference) return { current: pendingAssessment, referenceError: `独立验算校验未通过，${PHOTO_CHOICE_ANSWER_ERROR}` }
   const normalize = (value: string) => value.normalize('NFKC').trim().toUpperCase()
   const answer = normalize(item.card.userAnswer), expected = normalize(reference.correctAnswer)
   let verdict: PhotoAssessment['verdict'] = 'pending'
@@ -40,7 +50,7 @@ function verifiedAssessment(item: Proposal, reference?: { correctAnswer: string;
       if (validPhotoChoiceAnswer(item.card, answer) && validPhotoChoiceAnswer(item.card, expected)) verdict = key(answer) === key(expected) ? 'correct' : 'wrong'
     } else if (answer === expected) verdict = 'correct'
   }
-  return { ...reference, verdict }
+  return { current: { ...reference, verdict }, referenceError: null }
 }
 const fallback = '整页识别未完成，请人工框选题目。'
 const capacityMessage = (candidates: Array<{ status: string; recognitionEvidence?: unknown }>) => candidates.some(candidate => candidate.status !== 'collected' && photoUserEdited(candidate))
@@ -57,12 +67,12 @@ const sameQuestion = (candidate: { source: unknown; card: unknown }, pageId: str
 
 type PriorPage = { id: string; order: number; agentState: unknown }
 type PriorCandidate = { id: string; source: unknown; card: unknown; recognitionEvidence: unknown; session: { id: string } | null }
-function earlierQuestion(candidate: PriorCandidate, pages: PriorPage[], order: number) {
+function earlierQuestion(candidate: PriorCandidate, pages: PriorPage[], order: number, nonIncremental = false) {
   const source = wholePageSource(candidate)
   const origin = source && pages.find(page => page.id === source.pageId && page.order < order)
   const state = photoPageAgentView(origin?.agentState)
   const card = candidate.card as { title?: string; userAnswer?: string } | null
-  if (!source || state?.status !== 'ready' || !state.visibleCandidateIds?.includes(candidate.id) || candidate.session || photoUserEdited(candidate) || !card?.title) return null
+  if (!source || state?.status !== 'ready' || (!nonIncremental && !state.visibleCandidateIds?.includes(candidate.id)) || candidate.session || photoUserEdited(candidate) || !card?.title) return null
   return { candidateId: candidate.id, questionNo: source.questionNo, page: origin!.order + 1, title: card.title.slice(0, 800), hasAnswer: !!card.userAnswer?.trim(), missing: (candidate.recognitionEvidence as { missing?: string[] } | null)?.missing || [] }
 }
 
@@ -144,7 +154,9 @@ export class PhotoPageAgentService {
         claimed = true
         photoTimingMilestone('run_claimed_at')
         const [prepared, image] = await Promise.all([
-          timePhotoPhase('model_prepare', () => this.ai.preparePhotoPageAgent(abort.signal)),
+          timePhotoPhase('model_prepare', () => this.ai.preparePhotoPageAgent(abort.signal, {
+            deadlineAt: Date.parse(state.deadlineAt), requestId: command.requestId,
+          })),
           timePhotoPhase('model_image', () => selected ? cropRegions([{ pageId, rect: selected }], [{ id: pageId, width: initial.width, height: initial.height, data: Buffer.from(initial.data) }]) : preparePhotoModelImage({ mimeType: initial.mimeType, data: Buffer.from(initial.data) }, abort.signal)),
         ])
         const locationAbort = new AbortController()
@@ -179,9 +191,13 @@ export class PhotoPageAgentService {
                 if (call.name !== 'propose_page_questions') continue
                 if (onCandidate) for (const [index, question] of photoPageClosedQuestions(call.arguments).entries()) {
                   if (published.has(question.questionKey)) continue
+                  photoTimingMilestone('first_candidate_validated_at')
                   const id = await self.persistIncremental(userId, pageId, state, prepared, question, index, abort.signal)
                   published.add(question.questionKey)
-                  if (id) { try { onCandidate(id) } catch { /* A disconnected viewer does not roll back a candidate. */ } }
+                  if (id) {
+                    photoTimingMilestone('first_candidate_committed_at')
+                    try { onCandidate(id) } catch { /* A disconnected viewer does not roll back a candidate. */ }
+                  }
                 }
                 const preview = photoPagePreview(call.arguments)
                 if (preview !== previous) { previous = preview; if (preview) photoTimingMilestone('model_first_card_at'); report(preview, photoPagePreview(call.arguments, true)) }
@@ -189,9 +205,10 @@ export class PhotoPageAgentService {
             }
           },
         }
-        const prior = !selected && wholePageTeachingBatch(initial.batch) && initial.order > 0
+        const batchCollection = initial.batch.mode === 'collect' && initial.batch.contractVersion === 2 && initial.batch.pages.length > 1 && !onCandidate
+        const prior = !selected && (wholePageTeachingBatch(initial.batch) || batchCollection) && initial.order > 0
           ? initial.batch.candidates.flatMap(candidate => {
-            const question = earlierQuestion(candidate, initial.batch.pages, initial.order)
+            const question = earlierQuestion(candidate, initial.batch.pages, initial.order, batchCollection)
             return question ? [question] : []
           })
           : []
@@ -221,7 +238,7 @@ export class PhotoPageAgentService {
                 verified = await this.ai.verifyDesktopPhotoReferences(questions.map(({ questionKey, card }) => ({ questionKey, card })), prepared.binding.modelId, AbortSignal.any([input.signal, AbortSignal.timeout(remaining)]))
               } catch { this.logger.log('desktop_photo_verification outcome=unavailable') }
             }
-            return timePhotoPhase('tool_database', () => this.execute(userId, pageId, state, prepared, input, prior.map(item => item.candidateId), desktop ? new Map(questions.map(item => [item.questionKey, verifiedAssessment(item, verified?.get(item.questionKey))])) : undefined))
+            return timePhotoPhase('tool_database', () => this.execute(userId, pageId, state, prepared, input, prior.map(item => item.candidateId), desktop ? verified ?? new Map<string, DesktopPhotoReferenceCheck>() : undefined))
           },
         })) {
           // A committed page result is terminal. No extra model call is needed to narrate its receipt.
@@ -373,14 +390,16 @@ export class PhotoPageAgentService {
       }
       if (page.batch.candidates.length >= 20) throw new BadRequestException(capacityMessage(page.batch.candidates))
       const complete = item.complete && !item.missing.length
-      const readable = item.answerStatus === 'readable' && !!item.card.userAnswer.trim()
-      const current = wholePageTeachingBatch(page.batch) ? pendingAssessment : complete && readable ? item.assessment : { ...item.assessment, verdict: 'pending' as const }
+      const { current, referenceError } = wholePageTeachingBatch(page.batch)
+        ? { current: pendingAssessment, referenceError: null }
+        : recognizedAssessment(item, complete)
       const evidence = { complete, missing: item.missing, answerStatus: item.answerStatus, source: 'image', ...(typeof item.hasVisualMaterial === 'boolean' ? { hasVisualMaterial: item.hasVisualMaterial } : {}) }
       const card = { ...item.card, correctAnswer: current.correctAnswer, analysis: current.analysis, difficulty: 2, knowledgePoints: [], stepHints: [], pitfalls: [], variants: [], errorReason: '', remediation: '', recognitionEvidence: evidence }
       const changed = await tx.photoStudyBatch.updateMany({ where: { id: page.batchId, userId, revision: state.batchRevision, status: 'draft', mode: page.batch.mode, acquisitionStatus: 'ended' }, data: { revision: { increment: 1 } } })
       if (changed.count !== 1) throw new ConflictException('内容已更新，请重新加载')
       await this.syncOtherRunningPages(tx, page.batchId, pageId, state.batchRevision)
-      const candidate = await tx.photoStudyCandidate.create({ data: { batchId: page.batchId, regions: state.region ? [{ pageId, rect: state.region }] : [], displayOrder: page.order * 20 + index, source: { kind: 'whole_page', pageId, questionKey: item.questionKey, questionNo: item.questionNo }, review: json({ model: item.assessment, current, decision: 'pending' }), card: json(card), rawCard: json(card), recognitionEvidence: evidence, selected: current.verdict === 'wrong', status: complete && !!current.correctAnswer.trim() && !!current.analysis.trim() ? 'ready' : 'needs_review', error: complete ? null : item.missing.join('；') || '题面不完整' } })
+      const candidate = await tx.photoStudyCandidate.create({ data: { batchId: page.batchId, regions: state.region ? [{ pageId, rect: state.region }] : [], displayOrder: page.order * 20 + index, source: { kind: 'whole_page', pageId, questionKey: item.questionKey, questionNo: item.questionNo }, review: json({ model: item.assessment, current, decision: 'pending' }), card: json(card), rawCard: json({ ...card, correctAnswer: item.assessment.correctAnswer, analysis: item.assessment.analysis }), recognitionEvidence: evidence,
+        selected: current.verdict === 'wrong', status: complete && !!current.correctAnswer.trim() && !!current.analysis.trim() ? 'ready' : 'needs_review', error: complete ? referenceError : item.missing.join('；') || '题面不完整' } })
       const next = { ...state, batchRevision: state.batchRevision + 1, visibleCandidateIds: [...(state.visibleCandidateIds || []), candidate.id], candidateKeys: { ...state.candidateKeys, [item.questionKey]: candidate.id } }
       await tx.photoStudyPage.update({ where: { id: pageId }, data: { agentState: json(next) } })
       signal.throwIfAborted()
@@ -389,7 +408,7 @@ export class PhotoPageAgentService {
     })
   }
 
-  private async execute(userId: number, pageId: string, state: PageState, prepared: Prepared, input: CoachAgentExecution, eligibleSupplements: string[], verified?: Map<string, PhotoAssessment>) {
+  private async execute(userId: number, pageId: string, state: PageState, prepared: Prepared, input: CoachAgentExecution, eligibleSupplements: string[], verified?: ReadonlyMap<string, DesktopPhotoReferenceCheck>) {
     return this.prisma.$transaction(async tx => {
       await this.lockPage(tx, pageId)
       const page = await this.page(tx, userId, pageId)
@@ -417,25 +436,29 @@ export class PhotoPageAgentService {
       const finalIds: string[] = []
       if (proposal) {
         for (const [index, item] of proposal.questions.entries()) {
+          const complete = item.complete && !item.missing.length
+          const { current, referenceError } = verified
+            ? verifiedAssessment(item, verified.get(item.questionKey))
+            : recognizedAssessment(item, complete)
           const published = state.incremental ? state.candidateKeys?.[item.questionKey] : undefined
           if (published) {
             finalIds.push(published)
-            const current = verified?.get(item.questionKey)
-            const saved = current?.correctAnswer && page.batch.candidates.find(candidate => candidate.id === published)
-            if (current && saved && !saved.session && !photoUserEdited(saved) && saved.status === 'needs_review') {
-              const card = { ...(saved.card as object), correctAnswer: current.correctAnswer, analysis: current.analysis }
-              await tx.photoStudyCandidate.update({ where: { id: saved.id }, data: { card: json(card), review: json({ model: item.assessment, current, decision: 'pending' }), selected: current.verdict === 'wrong', status: 'ready', revision: { increment: 1 } } })
+            const saved = verified && (current.correctAnswer || referenceError) && page.batch.candidates.find(candidate => candidate.id === published)
+            if (saved && !saved.session && !photoUserEdited(saved) && saved.status === 'needs_review') {
+              if (current.correctAnswer) {
+                const card = { ...(saved.card as object), correctAnswer: current.correctAnswer, analysis: current.analysis }
+                await tx.photoStudyCandidate.update({ where: { id: saved.id }, data: { card: json(card), review: json({ model: item.assessment, current, decision: 'pending' }), selected: current.verdict === 'wrong', status: 'ready', revision: { increment: 1 } } })
+              } else if (referenceError && !saved.error) {
+                await tx.photoStudyCandidate.update({ where: { id: saved.id }, data: { error: referenceError } })
+              }
             }
             continue
           }
-          const complete = item.complete && !item.missing.length
-          const readable = item.answerStatus === 'readable' && !!item.card.userAnswer.trim()
-          const current = verified ? verified.get(item.questionKey) || pendingAssessment : complete && readable ? item.assessment : { ...item.assessment, verdict: 'pending' }
           const ready = complete && !!current.correctAnswer.trim() && !!current.analysis.trim()
           const evidence = { complete, missing: item.missing, answerStatus: item.answerStatus, source: 'image', ...(typeof item.hasVisualMaterial === 'boolean' ? { hasVisualMaterial: item.hasVisualMaterial } : {}) }
           const card = { ...item.card, correctAnswer: current.correctAnswer, analysis: current.analysis, difficulty: 2, knowledgePoints: [], stepHints: [], pitfalls: [], variants: [], errorReason: '', remediation: '', recognitionEvidence: evidence }
           const created = await tx.photoStudyCandidate.create({ data: { batchId: page.batchId, regions: state.region ? [{ pageId, rect: state.region }] : [], displayOrder: page.order * 20 + index, source: { kind: 'whole_page', pageId, questionKey: item.questionKey, questionNo: item.questionNo }, review: json({ model: item.assessment, current, decision: 'pending' }), card: json(card), rawCard: json({ ...card, correctAnswer: item.assessment.correctAnswer, analysis: item.assessment.analysis }), recognitionEvidence: evidence,
-            selected: current.verdict === 'wrong', status: ready ? 'ready' : 'needs_review', error: complete ? null : item.missing.join('；') || '题面不完整，请人工框选或补录。' } })
+            selected: current.verdict === 'wrong', status: ready ? 'ready' : 'needs_review', error: complete ? referenceError : item.missing.join('；') || '题面不完整，请人工框选或补录。' } })
           if (state.incremental) finalIds.push(created.id)
         }
       }
@@ -443,7 +466,7 @@ export class PhotoPageAgentService {
       if (supplements.length) {
         const pages = await tx.photoStudyPage.findMany({ where: { batchId: page.batchId }, select: { id: true, order: true, width: true, height: true, agentState: true } })
         const current = pages.find(item => item.id === pageId)!
-        for (const supplement of supplements) if (await this.linkSupplement(tx, page.batchId, current, pages, supplement)) linked++
+        for (const supplement of supplements) if (await this.linkSupplement(tx, page.batchId, current, pages, supplement, !state.incremental)) linked++
       }
       input.signal.throwIfAborted()
       const recognized = !!(proposal?.questions.length || linked)
@@ -460,10 +483,10 @@ export class PhotoPageAgentService {
     })
   }
 
-  private async linkSupplement(tx: Prisma.TransactionClient, batchId: string, page: PriorPage & { width: number; height: number }, pages: Array<PriorPage & { width: number; height: number }>, supplement: PhotoPageSupplement) {
+  private async linkSupplement(tx: Prisma.TransactionClient, batchId: string, page: PriorPage & { width: number; height: number }, pages: Array<PriorPage & { width: number; height: number }>, supplement: PhotoPageSupplement, nonIncremental: boolean) {
     const candidate = await tx.photoStudyCandidate.findFirst({ where: { id: supplement.candidateId, batchId, status: { in: ['ready', 'needs_review'] }, wrongQuestionId: null, savedQuestion: { is: null } }, include: { session: { select: { id: true } } } })
     if (!candidate) return false
-    const target = earlierQuestion(candidate, pages, page.order)
+    const target = earlierQuestion(candidate, pages, page.order, nonIncremental)
     const normalize = (value: string) => value.normalize('NFKC').replace(/\s+/g, '')
     if (!target || normalize(target.questionNo) !== normalize(supplement.questionNo)) return false
     const source = wholePageSource(candidate)!
@@ -507,7 +530,7 @@ export class PhotoPageAgentService {
     if (page.batch.candidates.some(candidate => candidatePageIds(candidate).includes(page.id) && !(incremental && (candidate.status === 'collected' || photoUserEdited(candidate) || wholePageTeachingBatch(page.batch) && !!candidate.session)))) throw new ConflictException('本页已有题目，请保留现有结果并人工框选新题')
   }
   private async page(tx: PrismaClient | Prisma.TransactionClient, userId: number, pageId: string) {
-    const page = await tx.photoStudyPage.findFirst({ where: { id: pageId, batch: { userId } }, select: { id: true, batchId: true, order: true, agentState: true, batch: { select: { revision: true, status: true, mode: true, collectionStyle: true, acquisitionStatus: true, contractVersion: true, candidates: { where: { status: { not: 'superseded' } }, select: { id: true, revision: true, status: true, source: true, regions: true, card: true, recognitionEvidence: true, session: { select: { id: true } } } } } } } })
+    const page = await tx.photoStudyPage.findFirst({ where: { id: pageId, batch: { userId } }, select: { id: true, batchId: true, order: true, agentState: true, batch: { select: { revision: true, status: true, mode: true, collectionStyle: true, acquisitionStatus: true, contractVersion: true, candidates: { where: { status: { not: 'superseded' } }, select: { id: true, revision: true, status: true, source: true, regions: true, card: true, recognitionEvidence: true, error: true, session: { select: { id: true } } } } } } } })
     if (!page) throw new NotFoundException('图片不存在')
     return page
   }

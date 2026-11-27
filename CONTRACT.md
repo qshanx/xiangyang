@@ -8,6 +8,13 @@
 
 计时起点在 Nest Controller 拦截器，包含 multipart 接收与方法执行，不包括前置代理缓冲、鉴权前处理、响应序列化和回传。`agent_total` 包含工具保存及运行校验，不得与其子阶段直接相加或当作纯模型生成时间；HTTP 成功也不表示识别业务成功。使用方式、样本及真实站点基线见 [性能诊断记录](docs/acceptance/photo-study-latency/issue1154.md)。
 
+## 普通 AI 教练原生题卡错题收录
+
+- 普通学生教练中的已保存原生单选卡，绑定本人实际作答与独立判错后，才在聊天完成事务中收录。必须具备题干、完整选项、提交选项、独立参考选项与有效提示。正确、不确定、无法建立来源的作答继续原反馈。拍题、课堂、订正练习和互动诊断工具不进入此路径。
+- 同一作答消息只记录一次，同卡新的错误作答递增本题发生次数。回合完成事件及刷新回读保留已提交的收录信息，未成功不显示收录。私有题仍为 `status=0`、`pending_review`，正式供给、管理审核和教师题库均按专属来源排除；原题读取与订正只允许本人，订正同时核验 WrongQuestion 归属、来源与题面内容版本。私有题订正的审核、学习证据和生命周期收据同事务提交，旧订正回执的重放不再写入状态。
+- 已登录学生本人错题列表可为待订正且通过来源和题面核验的私有单选题返回 `canCorrectOriginal: true`。桌面「待订正」中的「开始订正」沿既有顺序选择这一题时，打开既有原题作答区。详情、跟着学习和其它列表入口照原有方式操作。
+- 继续复用已有消息、题目、错题本与生命周期表，无迁移，公开请求字段兼容。启用首条私有写入之前先部署私有题目读取门禁；有记录后，回退写入时继续保留私有读取授权和现存历史。不得回滚到会跨学生读取私有题目的旧版本。
+
 ## 整页拍题 Agent（#1109）
 
 新增网络字段与命令的唯一机器契约为 [photo-agent-contract.ts](backend/src/student/photo-study/photo-agent-contract.ts)，由拍题模块维护，前后端直接引用类型/解码；JSON Schema 校验实际序列化投影。旧 BatchView 基础字段仍沿原拍题接口，本文不复制其字段表。最低保证及验证合同见 [Spec](docs/specs/2026-10-26-photo-page-agent.md)。
@@ -42,6 +49,8 @@ PhotoCollectionOwner 新增事务内的本人完整题重复检查；collect 沿
 
 普通 V1 教练与错题自然对话使用原发送/历史接口，增加版本协商及显式卡片提交。没有声明版本时保留旧文字路径；新客户端接受 `agent_ui` 过程事件和最终/历史安全投影，过程事件不能当作完成。UI 内容只有在原业务 owner 已持久化后发布；无正文但存在有效 UI 是合法回复。原消息、旧题卡协议、普通文字、语音、图像入口及 V2/拍题专属阶段保留。
 
+#1181 补充：普通 V1 对话的终止原因沿用 [LearningStreamEvent](backend/src/learning-core/public/v1/learning-unit.interface.ts) 定义，由聊天 SSE 透传。已知上游超时保留原错误事件和错误码，增加可选终止原因。新旧前后端可混用，旧前端仍按通用错误显示，刷新读取服务端实际状态。没有迁移或历史回填。
+
 前端按用户、会话、呈现与版本隔离未提交草稿；服务端从保存的卡片校验原始答案、版本及可提交状态，同一请求同载荷重放，同键异载荷拒绝。自由文字继续对话，不自动生成结构化提交。诊断/展示/模型评价不产生正式学习完成事实。
 
 普通教练卡片提交后续答失败/停止时，安全历史投影可返回原 `agentRetry` 提交；页面“继续上次回复”复用同一请求及原消息，只更换执行 runId。已完成卡片提交同键重放读取并返回原 active answerRef，保留原评价入口，不生成新回答身份。保留已存正文、工具结果与卡片，所有迟到写入重验 runId；有后续讨论或成功回答身份时拒绝恢复。能力撤销或教学配置不再支持安全续答时保留原记录并拒绝重生成；恢复本身再次失败也保留页面已有正文/UI。该字段只供本人历史恢复，不公开私有调用凭证。错题自然对话同键恢复也复用原消息和新 runId，已保存等待卡片不再调用模型；原位续写使派生整理从零重建并撤销旧 token，保留原题与图片转写。普通页面在首次出卡后最终事务失败时，仅允许唯一的无数据库 ID assistant 通过已存在的 presentationId/version 匹配权威更新，绑定原消息 ID 并回显收据；歧义不绑定。显式 agentSubmission 的补充原文只作为卡片数据；普通和配置教学组装上下文时均跳过旧 AI_COACH_ANSWER 解析，含有效旧题引用、无效引用或损坏JSON也不能触发批改，失败恢复同样遵守。旧多选、判断、多空练习继续使用既有题卡协议及统一答案校验。
@@ -67,6 +76,8 @@ Gateway 的 `AI_GATEWAY_MODEL_ROUTES` direct 路由新增可选布尔 `disableTh
 `POST /student/photo-study/candidates/:id/record` 复用 `photo-agent-contract.ts` 的 `PHOTO_SAVE_COMMAND_SCHEMA` 和 `PHOTO_SAVED_RESULT_SCHEMA`。对已持久化且属于本人的整页候选，用户显式记录时保存 `PhotoSavedQuestion`，保留原图、题面与已有判断；空白作答、未完成判断、不完整题面或模型判错均不伪造错题发生，也不以完整性作记录门槛。它不改变旧 `save-to-book` 和批量错题收录语义。请求号以本人、候选、指纹保护回放，候选及批次版本、目标本归属需核对；重复请求不得创建重复记录。新记录由已有 `GET saved-questions` 读取。
 
 `POST /student/photo-study/pages/:id/transcribe/incremental-stream` 接受 `PHOTO_INCREMENTAL_STREAM_COMMAND_SCHEMA`（兼容既有流请求并支持可选原图像素选区）；新 `delta` 的机器形状为 `PHOTO_INCREMENTAL_DELTA_SCHEMA`，只通知已持久化 candidateId，客户端读取本人批次取得权威数据。最终 `done` 仍返回 BatchView；版本 3 的 Page agent 以可选 `visibleCandidateIds` 标识当前运行已识别的候选，避免上次范围中已录入的题混入当前展示；`region` 记录当前范围。旧 `transcribe/stream` 的预览和原子行为不变。
+
+`incremental-stream` 在带有效 `X-Photo-Trace` 的诊断请求中，另发符合 `PHOTO_TIMING_DELTA_SCHEMA` 的空正文 `delta`，仅包含白名单阶段耗时。首候选结构校验、持久化后通知与最终结果分别可观测。旧客户端可忽略空正文；关掉诊断即保持原有响应，诊断不表示候选已收录。
 
 版本 3 的 Page agent 可选 `questionFrames` 是仅供展示的逐题定位投影，每项以 `candidateId` 关联 `regions: [{pageId, rect}]`，坐标为原图像素。仅可信关联的题生成位置；定位失败、超时或歧义可缺省。此投影不更改候选的原图范围、作答及已保存事实；仅当前运行可更新，客户端读取批次并联动题框。
 
@@ -112,6 +123,8 @@ Gateway 的 `AI_GATEWAY_MODEL_ROUTES` direct 路由新增可选布尔 `disableTh
 - `POST /student/wrong-question-notebooks {name}` 创建本人本；trim 后 1–24 字符，同用户唯一，系统视图名称保留。重名 409，输入错误 400。
 - `PATCH /student/wrong-question-notebooks/:id/questions {wrongQuestionIds}` 通过 correction owner 原子移本，只改分类，不改原题、原图或教学记录；混入他人题/本时拒绝且不部分写入。
 - 旧 `GET /student/wrong-questions` 增加 `notebookId:number|null`；旧题未归本为 null，不按前端学科猜测关联。
+- #492 本人列表兼容增量见 [私有错题列表类型](backend/src/learning-core/correction/implementation/wrong-question-book-legacy.ts) 和 [HTTP 投影](backend/src/student/student-wrong-question-book.controller.ts)。历史累计采用已知生命周期计数，未迁移旧题返回 null，待订正次数沿用原口径。部署可独立回滚，旧服务缺失该字段时保持可读。
+- #492 电脑版可按本人列表中的可选 `catalogKnowledgePoints` 筛选。每项包含正式目录 `ref:knowledge-point:<id>` 与名称，所属章节标题仅在正式绑定指向该题既有章节时提供。私有标签和未核准的识别名称不生成目录引用。按知识点统计待订正题数与累计错误至少两次的题数，缺失累计不用于推断复错。旧列表缺字段时保持普通显示，无数据库迁移或历史回填。
 - 新建/移动以服务端确认展示成功；错误保留输入。手机点题先详情，学习显式启动，返回地址仅允许本站 `URL /student/wrong-book` 路径及查询参数。完整多页收录尚未集成，不作已验收承诺。
 
 ## 拍题错题练习评估投影（#1055，兼容增量）
@@ -996,6 +1009,10 @@ ContentSupply 不拥有教材业务真相，也不把 OCR、解析、Blockify、
 
 V2 payload、事件和 replay 不得含 ORM ID、答案、题目正文、讲解正文、私有备注、模型输出、文件路径或内部错误。家长 delivery 只允许 `{ contractVersion, feedbackRef, taskRef, deliveredAt, parentDestination }` 的安全元数据；反馈正文只可由独立详情路由在重新授权、核对 task 属于目标 learner 后返回。delivery/detail 由生产 V2 processor 执行这些授权与白名单约束。
 
+## 普通 AI 教练附件上传
+
+`POST /student/upload` 继续使用现有学生登录与活动角色校验。新上传的静态 JPEG、PNG、WebP 图片以 10 MiB 为输入和重编码输出上限，实际像素解码通过后才以检测到的图片格式写入兼容的 `/uploads/chat/` 地址。同时限制单边 20,000 像素及总计 80,000,000 像素。返回仍为 `url, fileName, mimeType, size, type`，其中图片 `size` 是实际保存的字节数。普通文档仍走现有上传路径和大小限制。已有图片地址和聊天消息无需迁移，私有资产与历史图片授权由 #692 后续切片接续。
+
 ## 学生上传错题闭环
 
 | 方法 | 路径 | 请求 | 约束 |
@@ -1024,6 +1041,10 @@ V2 payload、事件和 replay 不得含 ORM ID、答案、题目正文、讲解�
 `URL /teacher/prompts` 复用现有指令管理 HTTP。`POST /prompt-admin`、`PUT /prompt-admin/:id`、`DELETE /prompt-admin/:id` 和排序要求服务端当前角色为 `admin_super`；既有角色或权限清单不替代当前角色校验。读取仍要求 `prompt:view`。
 
 创建/修改新增 `coachEnabled?: boolean`、`requiresKnowledgeBase?: boolean`，同时使用已有 `description` 作为适用场景（教练指令必填，最多 1000 字）、`systemPrompt`（1–30000 字）、`knowledgeBaseIds` 和 `status: 0 | 1 | 2`。省略 coachEnabled 保持已有指令用途；前端新建默认为教练指令草稿。通用指令不绑定知识库；教材指令绑定为空时适用于当前学生已授权教材。已发布配置最多 100 条进入选择候选，超限返回 unavailable。
+
+#494 和 #880 的列表行内配置沿用现有创建和更新入口。可选 `coachScope: { subjectId: number | null; materialId: number | null }` 随指令回读，省略时保留原配置。双空适用全局，仅指定学科适用该学科全部教材。选择具体教材时同时提供所属学科；`materialId` 对应学生「选择教材」里所选的具体材料，与教材所属版本字典分组分开。服务端校验材料与学科关系，在原版本发布事务内拒绝同一已发布范围的重复指令。`GET /prompt-admin/coach-scope-options` 仅允许当前超级管理员角色访问，沿用 `prompt:view`，返回 `{ subjects: [{ id, name }], textbooks: [{ id, name, subjectId, gradeName }] }`，其中 `textbooks[].id` 对应 `materialId`，`gradeName` 可为空。未显式配置范围的指令继续使用旧知识库绑定。
+
+教学范围取自服务端已授权且所选的材料。新选择按具体教材、学科、全局筛选，再走现有教学选择与版本固定。选中同学科的多册时匹配学科范围；材料范围无法确定时使用全局或现有兼容规则。已有会话沿用固定版本及现行换目标条件。空会话在首条消息写入前换教材时清除旧指令引用，下一次发送重新选择。范围和旧绑定保存在现有配置与不可变 JSON 快照，无需数据库迁移；回滚前可停用显式范围规则，旧版仍能读取旧知识库绑定。
 
 发布在事务中生成不可变 KnowledgePromptVersion，并更新 currentVersionId；同内容保存不生成重复版本。升级为教练指令时脱离旧知识库 1:1 写入口；旧 N:N 默认指令保留兼容。DELETE 语义改为停用并保留历史，不再物理删除；释放默认绑定。停用后下一轮提问停止使用该指令，已经开始的模型请求不做远程撤回。
 
@@ -1071,7 +1092,7 @@ Schema 为 additive migration `20260904090000_pin_coach_instruction_version`，�
 
 ## 语音转写无语音错误（#877，2026-10-25，本地修复）
 
-提供者为 AI 网关和 StudentVoiceInputService，消费者为 HttpVoiceTranscriptionAdapter 及既有三种语音输入宿主。沿用原路由、JSON错误结构和成功响应，仅兼容性新增 `no_speech` 字符串码；内部唯一机器类型见 `backend/src/learning-core/ports/voice-transcription.port.ts`，网关实际序列化约束由 `prototypes/ai-gateway-prototype/transcription.spec.mjs` 校验，学生侧异常映射由后端服务/Adapter回归校验。
+提供者为 AI 网关和 StudentVoiceInputService，消费者为 HttpVoiceTranscriptionAdapter 及既有三种语音输入宿主。沿用原路由、JSON错误结构和成功响应，仅兼容性新增 `no_speech` 字符串码；内部唯一机器类型见 `backend/src/learning-core/ports/voice-transcription.port.ts`，网关实际序列化约束由 `ai-gateway/transcription.spec.mjs` 校验，学生侧异常映射由后端服务/Adapter回归校验。
 
 仅提供商HTTP成功且明确返回静音20000003或空音频45000002时，网关返回HTTP422、error.code=no_speech；Adapter使用固定可行动中文提示，不透传上游消息，学生接口经既有异常过滤器返回HTTP400、code=400、errorCode=no_speech及固定message。前端保留草稿并允许重录，仅手动发送文字。提供商HTTP失败、限流、认证、超时或未知业务码不能被降级成无语音或成功；原有关闭、所有权、配额、并发与取消保护保持。
 
@@ -1088,6 +1109,10 @@ Schema 为 additive migration `20260904090000_pin_coach_instruction_version`，�
 
 整页/单题工具定义和解码唯一来源为 `backend/src/student/photo-study/photo-agent-tools.ts`。单题工具只转录题面、原作答及可准确描述的必要图形关系，或报告不确定，不写参考答案、批次/错题归属和正式收录。私有 `PhotoStudySourceRecognition.agentBinding` 保存当前模型ID与能力证明，候选owner在最终事务中调用分析服务复验；不投影到公开BatchView。未核验模型保留原识别协议，分发后不换模型或通路。模型输入副本通过 `preparePhotoModelImage` 适配，原图和区域身份不变；无新公开字段、端点或数据库迁移。
 
+### #997 手机错题本拍题收录
+
+现有 `locate` 和 `recognize` 的 `mobileSolve: true` 也支持手机 collect 批次，仍校验本人、版本和有效题框。V2 多页非增量转录可将明确匹配的续页材料关联到已完成转录的原候选。对已补齐且存在已关联配图的候选，按题识别复用该候选和区域，保留独立原作答，允许重试。缺必要来源时禁止收录。既有接口字段、数据库结构和请求幂等口径保持兼容。回滚时前后端一起回滚，已保存的题图、题框和单题记录可继续读取。
+
 ### #1154 拍题流式诊断候选（未部署）
 
 增量 `POST /student/photo-study/pages/:id/transcribe/stream` 接受原转录命令加 `stage: photo_transcribe`、UUID `traceId`，可选布尔 `endAcquisition`。默认客户端关闭；旧JSON转录命令与响应保持不变。SSE `delta.content` 是替换式临时题面快照，`done` 是原已保存BatchView，`error` 是安全消息与状态码。客户端不得将delta收录或当最终判分。`endAcquisition=true` 明确拒绝且不改动批次；客户端先经原采集接口结束采集，再发送流式转录。无数据库迁移；回滚关闭标签页实验开关或退回原JSON路径。详细复测限制见 [#1154记录](docs/acceptance/photo-study-latency/issue1154.md)。
@@ -1101,3 +1126,8 @@ Schema 为 additive migration `20260904090000_pin_coach_instruction_version`，�
 该诊断的 `before_handler` 单独表示拍题路由中间件至业务拦截器的耗时（含 guards）；其余 `*_at` 与 `elapsedMs` 仍从业务拦截器开始，避免更改已有计时含义。它不覆盖请求到达应用之前的网络/反向代理，也不能单独等同于鉴权耗时。
 
 仅诊断快照的 delta 带 `diagnosticOnly=true` 和空 content；前端保留当前预览。普通空 content 仍按原有预览重置语义处理，诊断帧不计入首内容时间。
+
+
+### #1296 桌面拍题完成后返回批次
+
+从桌面上传批次开始的同题辅导在保存后留在原会话，学生可主动返回同一批次。授权后的 `BatchView` 候选可带 `coachingCompleted?: true`，由本人关联拍题会话的已保存完成回执投影。字段定义见 `backend/src/student/photo-study/photo-study.types.ts`。旧响应缺少该字段时照常显示既有的继续学习入口。该投影不改变原题判定、收录状态或掌握度。前后端可独立回滚，无数据迁移。

@@ -57,13 +57,15 @@ export class PhotoRecognitionService {
     return this.withModelBudget(userId, page.batchId, page.batch.contractVersion, async (signal, budget) => {
       const image = { mimeType: page.mimeType, data: Buffer.from(page.data) }
       const sourceFirst = page.batch.contractVersion >= 2 && !!this.references
-      const useQuestionImage = mobileSolve && sourceFirst && page.batch.mode === 'solve'
-      const result: Awaited<ReturnType<StudentWrongQuestionAiAnalysisService['locateUploadedQuestionImage']>> = await timePhotoPhase('locate_model', () => sourceFirst ? (useQuestionImage ? this.ai.locatePhotoStudyQuestionSource(image, signal, true) : this.ai.locatePhotoStudyQuestionSource(image, signal)) : this.ai.locateUploadedQuestionImage(image, signal, page.batch.contractVersion >= 2))
+      const useQuestionImage = mobileSolve && sourceFirst && ['solve', 'collect'].includes(page.batch.mode)
+      const result: Awaited<ReturnType<StudentWrongQuestionAiAnalysisService['locateUploadedQuestionImage']>> = await timePhotoPhase('locate_model', () => sourceFirst ? (useQuestionImage ? this.ai.locatePhotoStudyQuestionSource(image, signal, true, budget?.deadlineAt) : this.ai.locatePhotoStudyQuestionSource(image, signal)) : this.ai.locateUploadedQuestionImage(image, signal, page.batch.contractVersion >= 2))
       const detected = result.map(item => ({ ...item, recognizedCard: item.source?.displayCard || item.recognizedCard }))
       const source = result.length === 1 ? result[0].source : undefined
       const questions = validateLocatedQuestions(detected, page)
       if (!questions.length) throw new BadRequestException('未定位到题目，请手动框选')
-      const locatedRegions = useQuestionImage ? mobileQuestionBands(questions, page) : questions
+      const locatedRegions = useQuestionImage && result.every(item => !item.preserveBounds) && result.some(item => !item.numberedBand)
+        ? mobileQuestionBands(questions, page, result.map(item => item.numberedBand === true))
+        : questions
       const recognized = detected.length === 1 && detected[0].recognizedCard ? normalizeAnswerStatus(detected[0].recognizedCard) : undefined
       if (recognized?.type === 'multiple_choice' && /^[A-Z]{2,}$/i.test(recognized.correctAnswer?.trim() || '') && recognized.options.every(option => /^[A-Z]$/i.test(option.label))) {
         recognized.correctAnswer = recognized.correctAnswer.trim().toUpperCase().split('').join(',')
@@ -101,21 +103,31 @@ export class PhotoRecognitionService {
     const claimed = await this.prisma.$transaction(async tx => {
       const candidate = await tx.photoStudyCandidate.findFirst({ where: { id: candidateId, batch: { userId } }, include: { session: true, batch: { include: { pages: true } } } })
       if (!candidate) throw new NotFoundException('题目不存在')
-      if (wholePageSource(candidate)) throw new ConflictException('整页题卡请核对原图和内容，或另行人工框选')
+      const source = wholePageSource(candidate)
+      const pageRegions = candidate.regions as Region[]
+      const evidence = candidate.recognitionEvidence as { complete?: boolean; missing?: string[] } | null
+      const linkedCandidate = !!source && mobileSolve && candidate.batch.mode === 'collect' && candidate.batch.contractVersion === 2
+        && candidate.batch.acquisitionStatus === 'ended' && evidence?.complete === true && evidence.missing?.length === 0
+        && Array.isArray(pageRegions) && pageRegions.some(region => region.pageId !== source.pageId && region.role === 'material')
+      if (source && !linkedCandidate) throw new ConflictException('整页题卡请核对原图和内容，或另行人工框选')
       if (candidate.batch.status !== 'draft' || (candidate.batch.contractVersion < 2 && !candidate.selected) || candidate.status === 'collected' || candidate.wrongQuestionId !== null || candidate.session) throw new ConflictException('题目已停用或已有学习记录')
       if (candidate.revision !== expectedRevision) throw new ConflictException('内容已更新，请重新加载')
       const regions = validateRegions(candidate.regions as Region[], candidate.batch.pages)
       const reference = await this.references?.readCurrent(userId, candidateId, tx)
-      const changed = await tx.photoStudyCandidate.updateMany({ where: { id: candidateId, revision: expectedRevision, ...(candidate.batch.contractVersion < 2 ? { selected: true } : {}), status: { in: ['located', 'failed', 'source_ready', 'ready', 'needs_review'] }, wrongQuestionId: null, session: { is: null } }, data: { status: 'recognizing', verification: Prisma.DbNull, error: null, revision: { increment: 1 } } })
+      const changed = await tx.photoStudyCandidate.updateMany({ where: { id: candidateId, revision: expectedRevision, ...(candidate.batch.contractVersion < 2 ? { selected: true } : {}), status: { in: ['located', 'failed', 'source_ready', 'ready', 'needs_review'] }, wrongQuestionId: null, session: { is: null } }, data: {
+        status: 'recognizing', verification: Prisma.DbNull, error: null, revision: { increment: 1 },
+        ...(linkedCandidate ? { source: Prisma.DbNull, review: Prisma.DbNull, selected: true } : {}),
+      } })
       if (changed.count !== 1) throw new ConflictException('内容已更新，请重新加载')
       const batchChanged = await tx.photoStudyBatch.updateMany({ where: { id: candidate.batchId, userId, revision: candidate.batch.revision, status: 'draft' }, data: { revision: { increment: 1 } } })
       if (batchChanged.count !== 1) throw new ConflictException('内容已更新，请重新加载')
       await this.references?.cancel(tx, [candidateId])
       const storedCard = candidate.card && typeof candidate.card === 'object' && !Array.isArray(candidate.card) ? candidate.card as Record<string, unknown> : null
       // Source-first cards remain the saved student draft even when only the answer or subject changed.
-      const useQuestionImage = mobileSolve && candidate.batch.mode === 'solve'
+      const useQuestionImage = mobileSolve && ['solve', 'collect'].includes(candidate.batch.mode)
       const editedCard = storedCard && (!Object.prototype.hasOwnProperty.call(storedCard, 'correctAnswer') || (useQuestionImage ? reference?.status === 'cancelled' : reference)) ? storedCard as EditableCard : null
       return { batchId: candidate.batchId, contractVersion: candidate.batch.contractVersion, useQuestionImage, batchRevision: candidate.batch.revision + 1, candidateRevision: candidate.revision + 1, editedCard,
+        linkedAnswer: useQuestionImage && candidate.batch.mode === 'collect' && regions.some(region => region.role === 'answer') && typeof storedCard?.userAnswer === 'string' ? storedCard.userAnswer : '',
         regions, pages: candidate.batch.pages.map(page => ({ id: page.id, width: page.width, height: page.height, data: Buffer.from(page.data) })) }
     })
     let card: UploadedWrongQuestionCard
@@ -133,6 +145,11 @@ export class PhotoRecognitionService {
         return await this.withModelBudget(userId, claimed.batchId, claimed.contractVersion, async (signal, budget) => {
           const source = await timePhotoPhase('recognition_model', () => claimed.useQuestionImage ? this.ai.recognizePhotoStudyQuestionSource(image, signal, true) : this.ai.recognizePhotoStudyQuestionSource(image, signal))
           const displayCard = normalizeAnswerStatus(source.displayCard)
+          // The answer linked by the page agent is the student's original work.
+          if (claimed.linkedAnswer && displayCard.recognitionEvidence) {
+            displayCard.userAnswer = claimed.linkedAnswer
+            displayCard.recognitionEvidence = { ...displayCard.recognitionEvidence, answerStatus: 'readable' }
+          }
           if (displayCard.type === 'multiple_choice' && /^[A-Z]{2,}$/i.test(displayCard.correctAnswer?.trim() || '') && displayCard.options.every(option => /^[A-Z]$/i.test(option.label))) {
             displayCard.correctAnswer = displayCard.correctAnswer.trim().toUpperCase().split('').join(',')
           }

@@ -25,4 +25,5 @@ export interface QuestionCoachingStore {
   saveImageAndState(userId: number, target: CoachTarget, image: CoachingImage, expected: CoachingState | null, next: CoachingState, expectedRevision?: number): Promise<CoachingState>
   readImage(userId: number, target: CoachTarget, imageId: number): Promise<CoachingImage>
   readSourceImage(userId: number, target: CoachTarget, purpose?: SourceImagePurpose): Promise<CoachingImage>
+  readSourceImage(userId: number, target: CoachTarget, purpose: 'coaching-model'): Promise<CoachingImage | undefined>
 }

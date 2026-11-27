@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { StudentUploadedWrongQuestionService } from '../src/student/student-uploaded-wrong-question.service'
+import { PrismaQuestionCoachingStore } from '../src/student/question-coaching/prisma-question-coaching.store'
+import { extractMathDiagrams } from '../src/learning-core/coach-agent/diagram/mathDiagram'
 import sharp = require('sharp')
 function fixture() {
  const row:any={id:7,userId:8,coachingState:{version:0,phase:'practice',messages:[],dialoguePending:{requestId:'old-pending'}},question:{title:'原题',type:'short_answer',options:[],knowledgePoints:[]},userAnswer:'',correctAnswer:''}
@@ -51,6 +53,133 @@ test('collected photo conversations use only their crop and official routes in e
  assert.deepEqual(flags,[true,true,true,true,true,true])
  assert.equal(f.row.coachingState.conversation.collection.status,'complete')
 })
+test('whole-page intake sends only the collected question material to the coach', async () => {
+ const pageId = '5d6bb92f-e468-41df-8987-7e24dce65d1c', supplementId = 'bfe518bd-16f9-48cf-a07c-4bd8cb9082c1', id = '266c403d-0eae-4aa2-a741-14fb84bf0999'
+ const data = await sharp({ create: { width: 26, height: 32, channels: 3, background: 'white' } }).png().toBuffer()
+ const region = (page: string, y: number, width: number, height: number) => ({ pageId: page, rect: { x: 0, y, width, height } })
+ const source = { kind: 'whole_page', pageId, questionKey: 'question-4', questionNo: '4' }
+ const frame = region(pageId, 24, 18, 4)
+ const narrowed = region(pageId, 22, 23, 8)
+ const diagram = { ...region(supplementId, 8, 15, 5), role: 'material' }
+ const pageScope = { ...region(pageId, 0, 26, 32), role: 'stem' }
+ const cases = [
+  { title: 'no trusted frame', regions: [], expected: undefined },
+  { title: 'full-page capture scope', regions: [pageScope], expected: undefined },
+  { title: 'confirmed question frame', regions: [pageScope], frames: [frame], expected: [18, 4] },
+  { title: 'single candidate in a confirmed manual scope', regions: [narrowed], scope: narrowed.rect, visible: [id], expected: [23, 8] },
+  { title: 'multiple candidates sharing a manual scope', regions: [narrowed], scope: narrowed.rect, visible: [id, supplementId], expected: undefined },
+  { title: 'persisted frame and explicit cross-page diagram', regions: [pageScope, diagram, diagram], saved: [frame], expected: [18, 9] },
+  { title: 'explicit diagram without a trusted stem', regions: [pageScope, diagram], expected: [15, 5] },
+  { title: 'bounded combined material', regions: [pageScope, ...Array.from({ length: 19 }, (_, index) => ({ ...region(supplementId, index, 15, 1), role: 'material' }))], saved: [frame, region(pageId, 5, 20, 5)], expected: [18, 23] },
+ ]
+ for (const scenario of cases) {
+  for (const entry of ['conversation', 'learning-map', 'streamed-learning-map']) {
+   const f = fixture()
+   f.row.coachingState = { version: 0, phase: 'guide', messages: [] }
+   f.row.question.title = '解方程 x + 3 = 8'
+   const candidate = { id, status: 'collected', session: null, regions: scenario.regions, source: { ...source, displayRegions: scenario.saved }, batch: { pages: [
+    { id: pageId, width: 26, height: 32, mimeType: 'image/png', data, agentState: { status: 'ready', requestId: 'recognized-page', deadlineAt: new Date().toISOString(), region: scenario.scope, visibleCandidateIds: scenario.visible || [id], questionFrames: scenario.frames ? [{ candidateId: id, regions: scenario.frames }] : undefined } },
+    { id: supplementId, width: 26, height: 32, mimeType: 'image/png', data },
+   ] } }
+   f.row.photoStudyCandidate = { source: candidate.source, regions: candidate.regions }
+   f.prisma.photoStudyCandidate = { findFirst: async ({ where }: any) => where.wrongQuestionId === 7 && where.batch.userId === 8 ? candidate : null }
+   let modelCalls = 0
+   let receivedImage: Array<number | undefined> | undefined
+   async function captureImage(image?: Buffer) {
+    modelCalls++
+    if (image) { const { width, height } = await sharp(image).metadata(); receivedImage = [width, height] }
+   }
+   if (entry === 'conversation') {
+    f.ai.prepareConversationAgent = async (input: any) => {
+     assert.equal(input.photoStudyOrigin, true)
+     assert.match(input.messages[0].content, /解方程 x \+ 3 = 8/)
+     const attachment = input.messages.flatMap((message: any) => Array.isArray(message.content) ? message.content : []).find((part: any) => part.type === 'image_url')
+     await captureImage(attachment && Buffer.from(attachment.image_url.url.split(',')[1], 'base64'))
+     return null
+    }
+    f.ai.discussLearningStream = async function* (_input: any, _signal: unknown, official: boolean) {
+     assert.equal(official, true)
+     yield '第4题的解法保留在这道题的会话中。'
+    }
+    const result: any = await f.command('conversation_send', { stage: 'guide', message: '请生成学习地图。', requestId: 'whole-page-map', agentUiVersion: 1 })
+    assert.equal(result.conversation.messages.at(-1).status, 'complete')
+    assert.equal((await f.service.coaching(8, 7) as any).conversation.messages.at(-1).content, '第4题的解法保留在这道题的会话中。')
+   } else if (entry === 'learning-map') {
+    f.ai.learningMap = async (reference: any, official: boolean, image?: { data: Buffer }) => {
+     assert.equal(official, true); assert.equal(reference.title, f.row.question.title)
+     await captureImage(image?.data); return '只讲这一题。'
+    }
+    await f.service.prepareLearningMap(8, 7)
+    assert.equal(f.row.coachingState.learningMap.content, '只讲这一题。')
+   } else {
+    f.ai.learningMapStream = async function* (reference: any, official: boolean, _signal: unknown, _observation: unknown, image?: { data: Buffer }) {
+     assert.equal(official, true); assert.equal(reference.title, f.row.question.title)
+     await captureImage(image?.data); yield { type: 'completed', content: '只讲这一题。' }
+    }
+    for await (const event of f.service.prepareLearningMapStream(8, 7)) assert.equal(event.type, 'completed')
+    assert.equal(f.row.coachingState.learningMap.content, '只讲这一题。')
+   }
+   assert.equal(modelCalls, 1)
+   assert.deepEqual(receivedImage, scenario.expected, `${entry}: ${scenario.title}`)
+   if (scenario.title === 'no trusted frame') {
+    const original = await f.service.sourceImage(8, 7)
+    assert.ok(original.data.equals(data), 'the public image is still the original private page')
+   }
+  }
+ }
+})
+test('wrong-question conversations distinguish the original student answer from the reference answer', async () => {
+ for (const referenceAnswer of ['500 米', '']) {
+  const f = fixture()
+  f.row.coachingState = { version: 0, phase: 'guide', messages: [] }
+  f.row.question.title = '学校到公园 200 米，公园到图书馆 300 米，学校到图书馆共多少米？'
+  f.row.userAnswer = '400 米'
+  f.row.correctAnswer = referenceAnswer
+  const pageId = '5d6bb92f-e468-41df-8987-7e24dce65d1c'
+  const candidate = {
+   status: 'collected',
+   session: null,
+   source: { kind: 'whole_page', pageId, questionKey: 'question-4', questionNo: '4' },
+   regions: [],
+   batch: { pages: [{ id: pageId, width: 8, height: 16, mimeType: 'image/png', data: Buffer.alloc(0) }] },
+  }
+  f.prisma.photoStudyCandidate = { findFirst: async () => candidate }
+  const preparedContexts: string[] = []
+  f.ai.prepareConversationAgent = async (input: any) => {
+   assert.equal(input.photoStudyOrigin, true)
+   preparedContexts.push(input.messages[0].content)
+   return null
+  }
+  const result = await f.command('conversation_send', { stage: 'guide', message: '请讲解本题，说明我当时的答案与参考答案。', agentUiVersion: 1 })
+  assert.equal(result.conversation.messages.at(-1).status, 'complete')
+  assert.equal(preparedContexts.length, 1)
+  assert.equal(f.calls.length, 1)
+  const prompt = preparedContexts[0]
+  assert.equal(f.calls[0].messages[0].content, prompt)
+  const context = JSON.parse(prompt.slice(prompt.indexOf('{')))
+  assert.equal(context.title, f.row.question.title)
+  assert.equal(context.studentOriginalAnswer, '400 米')
+  assert.equal(context.referenceAnswer, referenceAnswer || null)
+  assert.match(prompt, /不得用学生原作答填补参考答案/)
+  assert.match(prompt, /不用于当前变式判分/)
+  assert.equal(f.row.userAnswer, '400 米')
+  assert.equal(f.row.correctAnswer, referenceAnswer)
+ }
+})
+test('the original page remains available to direct photo-study sessions outside collection', async () => {
+ const pageId = '5d6bb92f-e468-41df-8987-7e24dce65d1c'
+ const target = { kind: 'photo-session' as const, id: '266c403d-0eae-4aa2-a741-14fb84bf0999' }
+ const data = await sharp({ create: { width: 26, height: 32, channels: 3, background: 'white' } }).png().toBuffer()
+ for (const mode of ['teacher', 'collect', 'solve']) {
+  const candidate = { id: target.id, source: { kind: 'whole_page', pageId, questionKey: 'question-4', questionNo: '4' }, regions: [], batch: { mode, pages: [{ id: pageId, mimeType: 'image/png', width: 26, height: 32, data }] } }
+  const prisma = { photoStudySession: { findFirst: async ({ where }: any) => where.id === target.id && where.userId === 8 && where.candidate.batch.userId === 8 ? { candidate } : null } }
+  const store = new PrismaQuestionCoachingStore(prisma as any, {} as any)
+  const original = await store.readSourceImage(8, target)
+  const teaching = await store.readSourceImage(8, target, 'coaching-model')
+  assert.ok(original.data.equals(data))
+  assert.deepEqual(teaching?.data, mode === 'collect' ? undefined : data, mode)
+ }
+})
 test('photo collector forwards official-only policy to its existing validated model boundary',async()=>{
  const {StudentWrongQuestionAiAnalysisService}=await import('../src/student/student-wrong-question-ai-analysis.service')
  const ai:any=new StudentWrongQuestionAiAnalysisService({} as any,{} as any,{} as any,{} as any)
@@ -83,6 +212,141 @@ test('natural practice streams and saves plain speech despite legacy pending JSO
  assert.deepEqual(replay.conversation.messages,result.conversation.messages)
  assert.equal(f.calls.length,1)
  assert.equal(f.row.isMastered,undefined)
+})
+for (const mode of ['compatibility', 'agent']) {
+ test(`explicit replacement rejects duplicate practice content and reuses the failed request (${mode})`, async () => {
+  const f = fixture()
+  const stem = '下列哪一项等于 2 + 2？'
+  const card = (id: string, choices: string[]) => '请作答。\n[AI_COACH_QUESTION]' + JSON.stringify({
+   id, type: 'single_choice', stem, options: choices.map((text, i) => ({ label: 'ABC'[i], text })),
+  }) + '[/AI_COACH_QUESTION]'
+  let modelCalls = 0, assessments = 0, repairs = 0
+  let reply = card('original-card', ['3', '4', '5'])
+  async function* model() {
+   modelCalls++
+   if (!reply) throw new Error('fixture transport failure')
+   yield reply
+  }
+  f.ai.prepareConversationAgent = async () => mode === 'agent' ? { binding: {} } : null
+  f.ai.discussLearningStream = model
+  f.ai.runConversationAgent = async function* () {
+   for await (const text of model()) yield { type: 'text_delta', text }
+   yield { type: 'completed', waiting: false }
+  }
+  f.ai.repairConversationCard = async () => { repairs++; throw new Error('unexpected repair') }
+  f.ai.assessConversationCard = async () => { assessments++; throw new Error('unexpected assessment') }
+  const send = (message: string, requestId: string) => f.command('conversation_send', { message, requestId, agentUiVersion: 2 })
+  const state = async () => (await f.service.coaching(8, 7) as any).conversation
+  const cards = (conversation: any) => conversation.messages.filter((m: any) => m.status === 'complete' && m.content.includes('[AI_COACH_QUESTION]'))
+
+  await send('请出一道练习', 'original-practice')
+  const original = cards(await state())[0]
+  reply = ''
+  await assert.rejects(send('换一道', 'replace-practice'), /fixture transport failure/)
+  assert.deepEqual(cards(await state()), [original])
+
+  for (const choices of [['3', '4', '5'], ['5', '3', '4']]) {
+   reply = card('new-id-same-content', choices)
+   await assert.rejects(send('换一道', 'replace-practice'), /重复|同一道/)
+   const rejected = await state()
+   assert.deepEqual(cards(rejected), [original])
+   assert.equal(rejected.messages.at(-1).status, 'failed')
+   assert.doesNotMatch(rejected.messages.at(-1).content, /AI_COACH_QUESTION|new-id-same-content/)
+  }
+
+  reply = card('same-stem-new-option', ['3', '4', '6'])
+  await send('换一道', 'replace-practice')
+  const recovered = await state()
+  assert.equal(recovered.sessionId, 'wrong-question:7')
+  assert.equal(recovered.stage, 'practice')
+  assert.equal(recovered.messages.filter((m: any) => m.requestId === 'replace-practice').length, 1)
+  assert.deepEqual(cards(recovered).map((m: any) => m.content), [original.content, reply])
+  assert.equal(recovered.practiceSubmissions, undefined)
+  const callsBeforeReplay = modelCalls
+  await send('换一道', 'replace-practice')
+  assert.equal(modelCalls, callsBeforeReplay)
+  assert.deepEqual(cards(await state()), cards(recovered))
+
+  reply = card('intentional-repeat', ['3', '4', '6'])
+  await send('再做这道题', 'repeat-on-purpose')
+  assert.equal(cards(await state()).length, 3)
+  for (const message of ['给点提示', '图错了', '难一点', '简单一点']) {
+   reply = '我们先继续讨论。'
+   await send(message, `discussion-${modelCalls}`)
+  }
+  assert.equal(cards(await state()).length, 3)
+  reply = '```geometry\nA=point(0,0)\nB=point(3,0)\nAB=line(A,B)\n```\n' + card('same-text-with-new-diagram', ['3', '4', '6'])
+  await send('换一道', 'replace-with-separate-diagram')
+  assert.equal(cards(await state()).length, 4)
+  assert.equal(repairs, 0)
+  assert.equal(assessments, 0)
+ })
+}
+test('ordinary replacement leaves historical standalone tool figures out of the text-only comparison', async () => {
+ for (const storedForm of ['agentUi', 'agentState']) {
+  const f = fixture()
+  const card = (id: string) => '[AI_COACH_QUESTION]' + JSON.stringify({ id, type: 'single_choice',
+   stem: '指出图中的线段长。', options: [{ label: 'A', text: '3' }, { label: 'B', text: '4' }],
+  }) + '[/AI_COACH_QUESTION]'
+  f.ai.discussLearningStream = async function* () { yield card('original-card') }
+  await f.command('conversation_send', { message: '请出一道练习' })
+  const previous = f.row.coachingState.conversation.messages.at(-1)
+  const ui = { version: 2, presentations: [{ id: 'original-diagram', version: 2, layout: 'stack', status: 'active', afterTextOffset: 0, submissions: [],
+   blocks: [{ id: 'geometry', type: 'math', format: 'geometry', title: '原题的独立插图', source: 'A=point(0,0)\nB=point(3,0)\nAB=line(A,B)' }],
+  }] }
+  if (storedForm === 'agentState') previous.agentState = { version: 1, ui, receipts: [], status: 'completed', runId: 'original-figure' }
+  else previous.agentUi = ui
+  const original = await f.service.coaching(8, 7) as any
+  assert.equal(original.conversation.messages.at(-1).agentUi.presentations[0].id, 'original-diagram')
+
+  f.ai.discussLearningStream = async function* () { yield card('independent-text-card') }
+  await f.command('conversation_send', { message: '换一道' })
+  const changed = await f.service.coaching(8, 7) as any
+  assert.equal(changed.conversation.messages.at(-1).status, 'complete')
+  assert.match(changed.conversation.messages.at(-1).content, /independent-text-card/)
+
+  f.ai.prepareConversationAgent = async () => ({ binding: {} })
+  f.ai.runConversationAgent = async function* (_agent: unknown, run: any) {
+   const oldFigure = ui.presentations[0].blocks[0]
+   const figure = { ...oldFigure, source: oldFigure.source.replace('3,0', '4,0') }
+   const { presentation } = await run.execute({ callId: 'new-figure', name: 'present_learning_ui', inputFingerprint: 'new-figure', signal: run.signal,
+    afterTextOffset: 0, input: { layout: 'stack', blocks: [figure] } })
+   yield { type: 'ui', presentation }
+   yield { type: 'text_delta', text: card('same-text-with-new-tool-figure') }
+   yield { type: 'completed', waiting: false }
+  }
+  await f.command('conversation_send', { message: '换一道', agentUiVersion: 2 })
+  const withFigure = await f.service.coaching(8, 7) as any
+  assert.equal(withFigure.conversation.messages.at(-1).status, 'complete')
+  assert.match(withFigure.conversation.messages.at(-1).content, /same-text-with-new-tool-figure/)
+  assert.match(withFigure.conversation.messages.at(-1).agentUi.presentations[0].blocks[0].source, /B=point\(4,0\)/)
+ }
+})
+test('explicit replacement accepts different accompanying rendered diagrams with the same text card', async () => {
+ for (const format of ['bare', 'json', 'unlabeled']) {
+  const f = fixture()
+  const figure = (endY: number) => {
+   const source = JSON.stringify({ lines: [{ from: [0, 0], to: [3, endY] }] })
+   if (format === 'bare') return source
+   const fence = '```'
+   return fence + (format === 'json' ? 'json' : '') + '\n' + source + '\n' + fence
+  }
+  const first = extractMathDiagrams(figure(0)).diagrams
+  const next = extractMathDiagrams(figure(2)).diagrams
+  assert.equal(first.length, 1, format)
+  assert.equal(next.length, 1, format)
+  assert.notEqual(first[0], next[0], format)
+  const card = (id: string, endY: number) => figure(endY) + '\n\n[AI_COACH_QUESTION]' + JSON.stringify({
+   id, type: 'single_choice', stem: '图中哪一项成立？', options: [{ label: 'A', text: '甲' }, { label: 'B', text: '乙' }],
+  }) + '[/AI_COACH_QUESTION]'
+  f.ai.discussLearningStream = async function* () { yield card('first-figure', 0) }
+  await f.command('conversation_send', { message: '出一道练习' })
+  f.ai.discussLearningStream = async function* () { yield card('next-figure', 2) }
+  await f.command('conversation_send', { message: '换一道' })
+  const saved = await f.service.coaching(8, 7) as any
+  assert.equal(saved.conversation.messages.at(-1).status, 'complete')
+  assert.match(saved.conversation.messages.at(-1).content, /next-figure/)
+ }
 })
 test('source image is kept for the first learning map and omitted after its complete guide reply',async()=>{
  const f=fixture()

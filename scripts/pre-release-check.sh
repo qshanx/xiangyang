@@ -51,7 +51,7 @@ run_step "后端构建" bash -c "cd '$BACKEND_DIR' && npm run build"
 run_step "前端回归测试" bash -c "cd '$FRONTEND_DIR' && npm run test:ci"
 run_step "前端构建" bash -c "cd '$FRONTEND_DIR' && npm run build"
 run_step "OCR 服务测试" bash -c "cd '$OCR_DIR' && npm test"
-run_step "AI 网关协议测试" bash -c "cd '$PROJECT_DIR/prototypes/ai-gateway-prototype' && npm test"
+run_step "AI 网关协议测试" bash -c "cd '$PROJECT_DIR/ai-gateway' && npm test"
 
 if [[ "$MODE" == "--live" ]]; then
   run_step "目标环境健康检查" curl --fail --silent --show-error "$XIANGYANG_ACCEPTANCE_BASE_URL/api/health"

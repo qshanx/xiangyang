@@ -52,6 +52,7 @@ export class StudentWrongQuestionBookController {
     const id = this.readRefId(item.wrongQuestionRef, 'wrong-question')
     return {
       id,
+      ...(item.canCorrectOriginal ? { canCorrectOriginal: true } : {}),
       notebookId: item.notebookId ?? null,
       questionId: this.readRefId(item.questionRef, 'question'),
       subject: item.subject ?? null,
@@ -61,6 +62,7 @@ export class StudentWrongQuestionBookController {
       sourceLessonTitle: item.sourceLessonTitle ?? null,
       knowledgePoints: item.knowledgePoints,
       knowledgePointStatus: item.knowledgePointStatus ?? 'missing',
+      ...(item.catalogKnowledgePoints?.length ? { catalogKnowledgePoints: item.catalogKnowledgePoints } : {}),
       coachingStarted: item.coachingStarted === true,
       ...(item.coachingCompletedAt ? { coachingCompletedAt: item.coachingCompletedAt } : {}),
       hasSourceImage: item.hasSourceImage === true,
@@ -70,6 +72,7 @@ export class StudentWrongQuestionBookController {
       analysis: item.analysis ?? null,
       errorReason: item.errorReason,
       wrongCount: item.wrongCount,
+      errorOccurrenceCount: item.errorOccurrenceCount ?? null,
       resolved: item.resolved,
       isMastered: masteryByWrongQuestionId.get(id) ?? 0,
       createdAt: item.createdAt,

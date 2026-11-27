@@ -16,7 +16,7 @@ test('CI binds success to a clean commit and fails closed after a failed rerun',
   const git = (...args) => { const r = run('git', ['-c', 'core.hooksPath=/dev/null', ...args]); assert.equal(r.status, 0, r.stderr); return r.stdout.trim() }
   const put = (path, value) => writeFileSync(join(root, path), value, { mode: 0o755 })
   try {
-    for (const path of ['scripts', 'backend/scripts', 'backend/test', 'backend/prisma', 'backend/node_modules/.prisma/client', 'backend/node_modules/ts-node', 'frontend', 'frontend/test', 'ocr-service', 'prototypes/ai-gateway-prototype', 'bin', '.githooks']) mkdirSync(join(root, path), { recursive: true })
+    for (const path of ['scripts', 'backend/scripts', 'backend/test', 'backend/prisma', 'backend/node_modules/.prisma/client', 'backend/node_modules/ts-node', 'frontend', 'frontend/test', 'ocr-service', 'ai-gateway', 'bin', '.githooks']) mkdirSync(join(root, path), { recursive: true })
     put('backend/node_modules/ts-node/register.js', '')
     put('backend/prisma/schema.prisma', 'fixture schema')
     put('backend/node_modules/.prisma/client/schema.prisma', 'fixture generated schema')

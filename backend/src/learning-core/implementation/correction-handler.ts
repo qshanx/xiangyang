@@ -56,6 +56,7 @@ export class CorrectionHandler {
         analysis: result.analysis,
         wrongCount: result.wrongCount,
         resolved: result.resolved,
+        ...(result.mastered === undefined ? {} : { mastered: result.mastered }),
       },
       ...(result.variantPractice ? { variantPractice: result.variantPractice } : {}),
       evidenceRefs: result.evidenceRefs,

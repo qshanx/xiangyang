@@ -43,7 +43,7 @@ LiteLLM 在本期只承担已验证的标准聊天模型管理：模型别名、
 ## 启用顺序
 
 1. 默认 `AI_GATEWAY_CHAT_BACKEND=direct`，保留当前生产行为。
-2. 德国网关的非密钥运行配置在版本控制的 `prototypes/ai-gateway-prototype/runtime.env` 修改，提交后通过既有发布入口发布该 SHA：
+2. 德国网关的非密钥运行配置在版本控制的 `ai-gateway/runtime.env` 修改，提交后通过既有发布入口发布该 SHA：
 
    ```dotenv
    AI_GATEWAY_CHAT_BACKEND=litellm

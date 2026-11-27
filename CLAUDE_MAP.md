@@ -60,7 +60,7 @@
 | `生成目录 backend/dist/（构建后生成）`、`生成目录 frontend/dist/（构建后生成）` | 构建产物，禁止手改；修改对应源码后重新构建 |
 | `deploy-package/` | 已跟踪的部署快照/副本，不是日常开发源码入口；变更前先确认发布流程是否仍消费它 |
 | `忽略目录 deliverables/（不随 Git 提供）` | 交接副本和历史证据，已被 `.gitignore` 忽略；不要从这里反向覆盖主工作区 |
-| `prototypes/ai-gateway-prototype/` | 名字仍叫 prototype，但 `deploy/scripts/deploy-ai-gateway.sh` 当前会发布其中的 `server.mjs`；它不是国内业务服务，却是迁出前的真实网关运行源码 |
+| `ai-gateway/` | 正式网关源码及构建、运行清单。国内与德国发布从选定提交归档该目录；迁移前的提交仍保留原路径及其发布入口 |
 | `历史隔离实验目录 prototypes/deeptutor-core-lab/（当前快照缺失）` | 真正的隔离后端试验：固定 DeepTutor chat 核心 + 本机 Ollama + 合成教材/题库。`历史实验入口 run.sh（随上述实验目录缺失）` 为终端入口；没有接入正式 RAG、批改、画像、网关或发布流程，不能据此判断正式 Agent 已上线 |
 | `docs/Phase*.md`、历史设计报告 | 历史阶段材料，可能与当前代码和 PRD 漂移；先查当前架构、状态和 ADR |
 | `.github/`、`deploy/` | 当前尚未纳入本分支基线的发布资产；不能因本地存在就认定已进入主干 |
@@ -83,7 +83,9 @@
 
 ## 本地签名产物发布入口（#1083）
 
-- `scripts/local-release.sh`：干净版本的独立构建及本机 SSH 直传部署；`--prepare` 只打包，`--via-github` 可选附件中转。
+- `scripts/prepare-release-ci.sh` 负责多 PR 的批次 CI 准备与证明登记，流程见[本地 CI](docs/local-ci.md#批次发布流程)。
+- `scripts/local-release.sh`：干净版本的独立构建及本机 SSH 直传部署；`--prepare` 准备并校验原包，`--deploy-prepared` 按摘要发布，`--via-github` 可选附件中转。
+- `deploy/scripts/release-version.cjs`：实际生产版本回读、静态入口摘要和样式发布判断。
 - `scripts/release-artifact.mjs`：签名包格式、校验、受限解包；`deploy/scripts/send-domestic-artifact.sh`：本机/GitHub→服务器传输。
 - `deploy/server-bootstrap/domestic-release.sh`：固定受限接收程序，须由管理员安装后启用。
 - `.runtime/local-release/`：生成的隔离源码、依赖缓存与构建包，不是维护源码，不提交。操作文档为 `docs/GitHub-CI-CD发布手册.md`。

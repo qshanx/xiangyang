@@ -34,4 +34,10 @@ jobs:
           node-version: 22
 
       - name: 验证网关路由与流式契约
-        run: node prototypes/ai-gateway-prototype/verify.mjs
+        run: |
+          if [[ -f ai-gateway/verify.mjs ]]; then
+            node ai-gateway/verify.mjs
+          else
+            # The selected historical SHA may predate the directory move.
+            node prototypes/ai-gateway-prototype/verify.mjs
+          fi

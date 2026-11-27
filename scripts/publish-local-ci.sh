@@ -2,9 +2,17 @@
 # Run after git push; registers metadata only, never uploads local logs or secrets.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-[[ "$#" == 0 ]] || { echo '用法: bash scripts/publish-local-ci.sh' >&2; exit 2; }
-bash scripts/local-ci.sh --verify
+[[ "$#" == 0 || ( "$#" == 1 && "$1" =~ ^[a-f0-9]{40}$ ) ]] || {
+  echo '用法 bash scripts/publish-local-ci.sh [预期完整SHA]' >&2
+  exit 2
+}
 sha=$(git rev-parse HEAD)
+[[ "$sha" == "${1:-$sha}" ]] || { echo '当前 HEAD 与待登记提交不符。' >&2; exit 1; }
+bash scripts/local-ci.sh --verify
+[[ "$(git rev-parse HEAD)" == "$sha" && -z "$(git status --porcelain --untracked-files=normal)" ]] || {
+  echo 'CI 核验后工作区版本已变化。' >&2
+  exit 1
+}
 tree=$(git rev-parse HEAD^{tree})
 scope=$(cat .runtime/local-ci/scope)
 repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
@@ -24,4 +32,4 @@ if node -e 'const c=require("./.runtime/local-ci/coverage.json");process.exit(c.
 fi
 gh api --method POST "repos/$repo/statuses/$sha" \
   -f state=success -f context=local-ci -f description="$description" -f target_url="$target_url" \
-  --jq '{state, context, sha}'
+  --jq '{state, context, sha, target_url}'

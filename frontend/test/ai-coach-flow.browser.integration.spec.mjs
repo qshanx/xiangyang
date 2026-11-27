@@ -1,6 +1,7 @@
 import { withVoiceReceiver, voiceBrowserArgs, verifyHoldSpace, verifyNoSpeechRecovery } from './helpers/voice-input-browser.mjs'
 import { captureCoreFailure } from './helpers/core-learning-artifacts.mjs'
 import assert from 'node:assert/strict'
+import { join } from 'node:path'
 import test from 'node:test'
 
 const baseUrl = process.env.TEST_BASE_URL
@@ -255,6 +256,81 @@ test('AI 教练一轮回答只上报耗时与关联编号，上报失败不改�
   })
 })
 
+test('普通教练单独计时出题与题卡答后回复', { skip: skipReason, timeout: 20000 }, async () => {
+  const requests = []
+  const question = '[AI_COACH_QUESTION]{"id":"timing-card","type":"single_choice","stem":"2 加 3 等于多少？","options":[{"label":"A","text":"5"},{"label":"B","text":"6"}]}[/AI_COACH_QUESTION]'
+  await withMockedCoach({ requests, intercept: async request => {
+    if (!request.url().endsWith('/31/messages/stream')) return false
+    const content = JSON.parse(request.postData()).content
+    const reply = content.includes('[AI_COACH_ANSWER]') ? '你的作答正确。' : question
+    await request.respond({ status: 200, contentType: 'text/event-stream', body: 'data: ' + JSON.stringify({ t: reply }) + '\n\nevent: done\ndata: {}\n\n' })
+    return true
+  } }, async page => {
+    await page.waitForSelector('.conv-select[aria-pressed="true"]')
+    const observe = metric => page.waitForResponse(response => response.url().endsWith('/api/product-analytics/events') && response.request().postData()?.includes(metric))
+    const generation = observe('practice_question_ready')
+    await page.type('.chat-input', '给我一道题')
+    await page.click('.send-btn')
+    await page.waitForSelector('.ai-coach-question-card')
+    await generation
+    const grading = observe('practice_feedback_ready')
+    await page.click('.ai-coach-question-card input[value="A"]')
+    await page.click('.ai-coach-question-card .ai-coach-submit')
+    await grading
+    assert.match(await page.$eval('.messages-area', element => element.textContent), /你的作答正确/)
+    const events = requests.filter(item => item.path.endsWith('/product-analytics/events')).map(item => JSON.parse(item.body))
+      .filter(event => event.details?.metric?.startsWith('practice_'))
+    assert.deepEqual(events.map(event => [event.module, event.details.entry, event.details.metric]), [
+      ['ai_coach', 'chat_v1', 'practice_question_ready'], ['ai_coach', 'chat_v1', 'practice_feedback_ready'],
+    ])
+  })
+})
+
+test('AI 教练已有报告卡读取进度、重试并在刷新后恢复同一下载', { skip: skipReason, timeout: 25_000 }, async () => {
+  const reportId = '19b1e09e-043a-4c51-90b8-0727e8c10101'
+  const jobId = '19b1e09e-043a-4c51-90b8-0727e8c10102'
+  const jobPath = '/api/student/learning-report-jobs/' + jobId
+  let reads = 0, retries = 0
+  const job = status => ({ id: jobId, reportId, requestedVersion: 1, status, errorCode: status === 'failed' ? 'report_generation_failed' : null })
+  await withMockedCoach({
+    messages: [{
+      id: 1, role: 'assistant', contentType: 'learning_report', content: '正在整理学习报告，完成后可在这里下载 Word。',
+      attachments: [{ type: 'learning_report', reportId, jobId, version: 1 }],
+    }],
+    intercept: async request => {
+      const path = new URL(request.url()).pathname
+      let status
+      if (request.method() === 'GET' && path === jobPath) {
+        reads++
+        status = retries ? 'completed' : reads === 1 ? 'collecting' : 'failed'
+      } else if (request.method() === 'POST' && path === jobPath + '/retry') {
+        retries++
+        status = 'collecting'
+      } else return false
+      await request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: job(status) }) })
+      return true
+    },
+  }, async page => {
+    const directory = process.env.CORE_CI_ARTIFACTS
+    await page.waitForSelector('.report-attachment', { visible: true, timeout: 6000 })
+    await page.waitForFunction(() => document.querySelector('.report-attachment button')?.textContent.trim() === '重新生成', { timeout: 7000 })
+    assert.ok(reads >= 2, 'report status changes from collecting to failed')
+    if (directory) await page.screenshot({ path: join(directory, 'coach-report-failed-can-retry.png') })
+
+    await page.click('.report-attachment button')
+    await page.waitForFunction(() => document.querySelector('.report-attachment button')?.textContent.trim() === '下载 Word', { timeout: 7000 })
+    const beforeRefresh = reads
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.waitForFunction(() => document.querySelector('.report-attachment button')?.textContent.trim() === '下载 Word', { timeout: 7000 })
+    assert.equal(new URL(page.url()).searchParams.get('session'), '31')
+    assert.equal(await page.$$eval('.report-attachment', cards => cards.length), 1)
+    assert.equal(await page.$eval('.report-attachment small', version => version.textContent.trim()), '第 1 版')
+    assert.ok(reads > beforeRefresh, 'refresh reads the same persisted report job')
+    assert.equal(retries, 1, 'refresh does not trigger a second retry')
+    if (directory) await page.screenshot({ path: join(directory, 'coach-report-refresh-same-download.png') })
+  })
+})
+
 test('首次提问把创建会话计入同一轮等待', { skip: skipReason, timeout: 20_000 }, async () => {
   const requests = []
   await withMockedCoach({ route: '', sessions: [], requests }, async page => {
@@ -344,6 +420,44 @@ test('完成后的消息身份不会影响下一轮生成状态', { skip: skipRe
     assert.equal(await page.$eval('.send-btn', el => el.getAttribute('aria-label')), '发送')
     assert.doesNotMatch(await page.$eval('.messages-area', el => el.textContent), /迟到回答/)
     assert.equal(calls, 2, 'manually stopping does not reconnect the stream')
+  })
+})
+
+test('普通聊天在第一段输出前显示准备中，停止后不提供快捷追问', { skip: skipReason, timeout: 20_000 }, async () => {
+  await withMockedCoach({}, async page => {
+    await page.waitForSelector('.conv-select[aria-pressed="true"]')
+    await page.evaluate(() => {
+      const fetch = window.fetch.bind(window)
+      window.fetch = (input, options) => {
+        if (input !== '/api/student/chat-sessions/31/messages/stream') return fetch(input, options)
+        const stream = new ReadableStream({
+          start(controller) {
+            window.writeTestReply = text => controller.enqueue(
+              new TextEncoder().encode('data: ' + JSON.stringify({ t: text }) + '\n\n'),
+            )
+            options.signal.addEventListener('abort', () => controller.error(options.signal.reason), { once: true })
+          },
+        })
+        return Promise.resolve(new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } }))
+      }
+    })
+    await page.type('.chat-input', '请讲一道合成数学题')
+    await page.click('button[aria-label="发送"]')
+    await page.waitForFunction(() => window.writeTestReply && document.querySelector('.stop-btn'))
+    const waiting = () => page.$eval('.conversation-help .waiting', element => element.textContent)
+    assert.match(await waiting(), /^正在准备回复/, 'the placeholder is separate from actual assistant output')
+    await page.waitForFunction(() => /· [1-9] 秒/.test(document.querySelector('.conversation-help .waiting')?.textContent ?? ''))
+    if (process.env.CAPTURE_SCREENSHOTS) await page.screenshot({ path: `${process.env.CAPTURE_SCREENSHOTS}/561-fixed-preparing.png` })
+
+    await page.evaluate(() => window.writeTestReply('先算括号里的内容。'))
+    await page.waitForFunction(() => document.querySelector('.message-row.assistant:last-child .msg-text')?.textContent.includes('先算括号'))
+    assert.match(await waiting(), /^正在回复/)
+    if (process.env.CAPTURE_SCREENSHOTS) await page.screenshot({ path: `${process.env.CAPTURE_SCREENSHOTS}/561-fixed-streaming.png` })
+    await page.click('.stop-btn')
+    await page.waitForFunction(() => document.querySelector('.process-status')?.textContent.includes('已停止'))
+    assert.match(await page.$eval('.message-row.assistant:last-child .msg-text', element => element.textContent), /先算括号/)
+    assert.equal(await page.$('.conversation-help .prompts button'), null, 'stopped partial output is not eligible for follow-ups')
+    if (process.env.CAPTURE_SCREENSHOTS) await page.screenshot({ path: `${process.env.CAPTURE_SCREENSHOTS}/561-fixed-stopped.png` })
   })
 })
 

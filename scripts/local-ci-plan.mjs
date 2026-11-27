@@ -6,8 +6,9 @@ import { moduleBrowserTests, moduleComponent, moduleComponents, normalizeCompone
 import { localProofs, revokedComponents } from './local-ci-proof.mjs'
 
 const ciFiles = new Set([
-  'deploy/scripts/release-deps-cache.cjs', 'scripts/test/release-deps-cache.spec.mjs',
+  'deploy/scripts/release-deps-cache.cjs', 'deploy/scripts/release-version.cjs', 'scripts/test/release-deps-cache.spec.mjs',
   'scripts/local-ci-backend-selection.mjs',
+  'scripts/prepare-release-ci.sh', 'scripts/local-ci-chrome-startup.mjs',
   'scripts/pr-agent-review.mjs', 'scripts/install-pr-review-hook.mjs', 'scripts/hooks/pr-review-guard.py',
   'scripts/test/pr-agent-review.spec.mjs', 'scripts/test/pr-agent-review-runtime.spec.mjs', 'scripts/test/pr-review-hook.spec.mjs',
   'scripts/local-staging-lease.mjs', 'scripts/test/local-staging-lease.spec.mjs',
@@ -30,7 +31,7 @@ const ciFiles = new Set([
   'scripts/health-check.sh', 'scripts/health-check.bat', 'scripts/test/local-staging.spec.mjs', 'scripts/test/local-staging-snapshot.spec.mjs',
   'scripts/local-ci-contract.test.mjs', 'scripts/setup-local-ci.sh',
   'scripts/publish-local-ci.sh', 'scripts/require-successful-ci.sh', 'scripts/local-ci-attestation.mjs',
-  'scripts/audit-release-protection.sh', 'scripts/verified-pr.sh',
+  'scripts/audit-release-protection.sh', 'scripts/verified-pr.sh', 'scripts/pr-ui-evidence.mjs',
   'scripts/local-ci-serial.mjs', 'scripts/local-ci-proof.mjs', 'scripts/local-ci-coverage.mjs', 'scripts/local-ci-tree-reuse.mjs',
   'scripts/textbook-deployment-verify.mjs', 'scripts/test/textbook-deployment-verify.spec.mjs',
   'scripts/textbook-deployment-benchmark.mjs',
@@ -47,6 +48,8 @@ const ciFiles = new Set([
   'deploy/scripts/ai-gateway-release-lib.sh', 'deploy/scripts/ai-gateway-release-lib.spec.sh',
   'deploy/scripts/deploy-ai-gateway-release.sh', 'deploy/scripts/verify-ai-gateway-model.sh',
   'deploy/scripts/speech-probe-failure.mjs', 'deploy/scripts/speech-probe-failure.spec.mjs',
+  'deploy/scripts/gateway-build-context.spec.mjs', 'deploy/scripts/configure-domestic-coach-agent.spec.mjs', 'scripts/pre-release-check.sh',
+  'ai-gateway/.env.example', 'ai-gateway/runtime.domestic.env',
   'prototypes/ai-gateway-prototype/.env.example',
   'prototypes/ai-gateway-prototype/runtime.domestic.env',
 ])
@@ -390,7 +393,9 @@ function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles, integratio
 
   if (/^docs\/acceptance\/photo-study-latency\/[^/]+\.png$/.test(file)) return []
   if (/^(docs\/.*\.md|README\.md|AGENTS\.md|CLAUDE\.md|CLAUDE_MAP\.md|PROJECT_STATUS\.md|ARCHITECTURE\.md|CONTEXT\.md|CONTRACT\.md|PROJECT_LOG\.md|TESTS\.md|REGRESSION\.md|LESSONS\.md)$/.test(file)) return []
-  if (file === 'scripts/run-core-learning-browser.sh') return ['backend', 'config', 'frontend']
+  if (file === 'scripts/run-core-learning-browser.sh' || file === 'scripts/run-coach-card-wrongbook.sh') {
+    return ['backend', 'config', 'frontend']
+  }
   if (ciFiles.has(file) || file === '.github/local-ci-trusted-signers.json' || /^scripts\/test\/local-ci-.*\.spec\.mjs$/.test(file) || file.startsWith('.githooks/') || /^\.github\/(workflows\/[^/]+\.yml|actions\/[^/]+\/action\.yml)$/.test(file)) return ['config']
   if (diagramOnlyFiles.has(file) || coachPromptFiles.has(file)) return ['coach-prompts']
   if (readAloudTests.has(file) || (file === readAloudService && readAloudVersionOnly)) return ['read-aloud']
@@ -412,7 +417,7 @@ function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles, integratio
     const packageName = file.split('/')[0]
     return [packageName === 'ocr-service' ? 'ocr' : packageName]
   }
-  if (/^prototypes\/ai-gateway-prototype\/package(-lock)?\.json$/.test(file)) return ['gateway']
+  if (/^(?:ai-gateway|prototypes\/ai-gateway-prototype)\/package(-lock)?\.json$/.test(file)) return ['gateway']
   if (/^services\/pi-report\/package(-lock)?\.json$/.test(file)) return ['backend', 'config']
   if (/^deploy-package\/backend\/(package(-lock)?\.json|tsconfig[^/]*|prisma\/tsconfig\.json)$/.test(file)) return ['backend', 'config']
   if (/^tests\/e2e\/package(-lock)?\.json$/.test(file)) return ['backend', 'frontend']
@@ -426,7 +431,7 @@ function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles, integratio
   if (file === 'backend/scripts/ocr-page-images.swift') return ['backend', 'ocr']
   if (/^ocr-service\/(Dockerfile|photo-layout\.js|photo-layout\.schema\.json)$/.test(file)) return ['ocr']
   if (/^ocr-service\/(server\.js|test\/)/.test(file)) return ['ocr']
-  if (/^prototypes\/ai-gateway-prototype\/(server|verify|coach-agent\.spec|transcription\.spec)\.mjs$/.test(file)) return ['gateway']
+  if (/^(?:ai-gateway|prototypes\/ai-gateway-prototype)\/(server|verify|coach-agent\.spec|transcription\.spec)\.mjs$/.test(file)) return ['gateway']
   return null
 }
 export function classify(files, readAloudVersionOnly = false, diagramOnlyFiles = new Set(), integrationComponents = new Map()) {
@@ -450,10 +455,12 @@ const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
 // Closed set for the release workflow itself. Any other changed file keeps the
 // ordinary component checks; this never covers application or schema changes.
 const releaseFlowFiles = new Set([
-  'deploy/scripts/release-deps-cache.cjs', 'scripts/test/release-deps-cache.spec.mjs',
-  'AGENTS.md', 'docs/local-ci.md', 'docs/GitHub-CI-CD发布手册.md', '.githooks/pre-push',
+  'deploy/scripts/release-deps-cache.cjs', 'deploy/scripts/release-version.cjs', 'scripts/test/release-deps-cache.spec.mjs',
+  'AGENTS.md', 'CLAUDE_MAP.md', 'docs/local-ci.md', 'docs/GitHub-CI-CD发布手册.md', '.githooks/pre-push',
   'scripts/local-ci.sh', 'scripts/local-ci-env.sh', 'scripts/local-ci-serial.mjs',
-  'scripts/local-ci-plan.mjs', 'scripts/local-ci-coverage.mjs', 'scripts/local-ci-modules.mjs', 'scripts/local-ci-proof.mjs', 'scripts/local-ci-tree-reuse.mjs', 'scripts/local-ci-build.mjs', 'scripts/publish-local-ci.sh', 'scripts/local-release.sh', 'scripts/verified-pr.sh',
+  'scripts/prepare-release-ci.sh', 'scripts/local-ci-chrome-startup.mjs', 'scripts/test/local-ci-release-batch.spec.mjs',
+  'scripts/run-core-learning-tests.mjs',
+  'scripts/local-ci-plan.mjs', 'scripts/local-ci-coverage.mjs', 'scripts/local-ci-modules.mjs', 'scripts/local-ci-proof.mjs', 'scripts/local-ci-tree-reuse.mjs', 'scripts/local-ci-build.mjs', 'scripts/publish-local-ci.sh', 'scripts/local-release.sh', 'scripts/verified-pr.sh', 'scripts/pr-ui-evidence.mjs',
   'scripts/test/local-ci-plan.spec.mjs', 'scripts/test/local-ci-coverage.spec.mjs', 'scripts/test/local-ci-pre-push.spec.mjs',
   'scripts/test/local-ci-verified-pr.spec.mjs', 'scripts/test/local-ci-serial.spec.mjs',
   'scripts/test/local-ci-release-artifact.spec.mjs', 'scripts/test/local-ci-build.spec.mjs', 'scripts/test/local-ci-modules.spec.mjs', 'scripts/test/local-ci-tree-reuse.spec.mjs'
@@ -549,6 +556,22 @@ export function changes(base, source) {
     } catch { /* New/deleted/unreadable files cannot use the prompt exception. */ }
   }
   const integrationComponents = new Map()
+  const previousGatewayRoot = 'prototypes/ai-gateway-prototype/'
+  const gatewayRoot = 'ai-gateway/'
+  if (files.includes(previousGatewayRoot + 'server.mjs') && files.includes(gatewayRoot + 'server.mjs')) {
+    // A byte- and mode-identical relocation keeps the existing gateway scope.
+    // Edits to previously unknown inputs remain subject to the ordinary gate.
+    const renames = git('diff', '--raw', '--diff-filter=R', '--find-renames=100%', '-z', base, '--', previousGatewayRoot, gatewayRoot).split('\0')
+    for (let i = 0; i + 2 < renames.length; i += 3) {
+      const [modeBefore, modeAfter, , , status] = renames[i].slice(1).split(' ')
+      const [, previous, current] = renames.slice(i, i + 3)
+      if (status !== 'R100' || modeBefore !== modeAfter || !previous.startsWith(previousGatewayRoot)
+        || current !== gatewayRoot + previous.slice(previousGatewayRoot.length)) continue
+      for (const file of [previous, current]) {
+        if (classify([file]) === 'full') integrationComponents.set(file, 'gateway')
+      }
+    }
+  }
   for (const runner of ['backend/scripts/test-with-isolated-postgres.sh', 'backend/scripts/test-photo-study-postgres.sh', 'backend/scripts/test-test-center-postgres.sh', 'backend/scripts/test-learning-report-postgres.sh']) {
     if (!files.includes(runner)) continue
     try {
@@ -652,6 +675,15 @@ export function plan() {
     const required = requireFailedComponents(candidate, revokedComponents())
     if (required.files.some(file => /^frontend\/test\/mobile[-.]/i.test(file) && existsSync(file))) return { ...required, blocked: true, reason: '手机端测试不属于当前电脑端 CI；请在单独的手机适配任务中配置并验证。' }
     return required
+  }
+  const releaseBase = process.env.LOCAL_CI_RELEASE_BASE
+  if (releaseBase) {
+    const sha = git('rev-parse', 'HEAD')
+    if (!/^[a-f0-9]{40}$/.test(releaseBase) || releaseBase === sha ||
+      !git('rev-list', '--first-parent', sha).split('\n').includes(releaseBase)) {
+      throw Error('发布批次基线必须是当前 HEAD 的主线祖先。')
+    }
+    return requireExplicitFull(requireFailedScope(changes(releaseBase, 'release-batch')))
   }
   const taskPartial = () => {
     // A task branch based on local main should not inherit unrelated, unverified

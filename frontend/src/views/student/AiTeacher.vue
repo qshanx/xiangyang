@@ -495,16 +495,16 @@
       <div v-show="activeCoachSurface === 'dialogue'" class="input-area" :class="{ 'voice-recording': voiceInputState === 'recording' }" @paste="handlePaste" @dragover.prevent @drop.prevent="handleDrop">
         <CoachConversationHelp
           :starter="false"
-          :followup="Boolean(messages.length && messages[messages.length - 1]?.role === 'assistant' && messages[messages.length - 1]?.content && !coachQuestionForMessage(messages[messages.length - 1]) && !hasLearningRoundContext)"
+          :followup="Boolean(messages.length && messages[messages.length - 1]?.role === 'assistant' && messages[messages.length - 1]?.content && !messages[messages.length - 1]?.contentType?.startsWith('process_') && !coachQuestionForMessage(messages[messages.length - 1]) && !hasLearningRoundContext)"
           :busy="isLoading || isUploading"
           :uploading="isUploading"
-          :replying="Boolean(isLoading && messages[messages.length - 1]?.role === 'assistant' && messages[messages.length - 1]?.content)"
+          :replying="isLoading && replyContentStarted"
           :disabled="sessionHistoryState !== 'ready' || isCreatingSession || kbSwitchPending"
           :has-draft="Boolean(userInput.trim())"
           @choose="fillConversationPrompt"
         >
           <template v-if="hasReadAloudContent" #actions>
-            <ReadAloudOptions :expanded="readAloudExpanded" @toggle="toggleReadAloudExtras" />
+            <ReadAloudOptions :expanded="readAloudExpanded" :playback-rate="readAloudRate" @toggle="toggleReadAloudExtras" @toggle-slow="toggleReadAloudSlow" />
           </template>
         </CoachConversationHelp>
         <div class="composer-shell">
@@ -699,7 +699,7 @@ import { createCoachConnection } from './coach-connection'
 import { createCoachPreview } from './coach-preview'
 import { sendChatTurn, ChatTurnTimeoutError } from '@/modules/chat-turn'
 import { createCoachLatency, type CoachLatency } from '@/modules/ai-coach-latency'
-import { trackRenderTiming, beginViewRender } from '@/modules/product-analytics'
+import { beginPracticeTiming, trackRenderTiming, beginViewRender } from '@/modules/product-analytics'
 import { learningProjectsApi, type LearningProject } from '@/api/learning-projects'
 import { Folder, ArrowRight, Plus, Camera, Top, VideoPause, Check, Close, EditPen, Sunny, House, ChatDotRound, Reading, Document, Back } from '@element-plus/icons-vue'
 import { welcomeTasks } from './coachWelcomeTasks'
@@ -722,7 +722,7 @@ import type { LearningCoachTodayAction } from '@/modules/learning-coach-action'
 import LearningAssessmentWorkspace from '@/components/student/LearningAssessmentWorkspace.vue'
 import CoachQuestionAnswer from '@/components/student/CoachQuestionAnswer.vue'
 import CoachAgentContent from '@/components/student/CoachAgentContent.vue'
-import { decodeCoachAgentUi, decodeCoachUiSubmission, applyCoachAgentUpdates, coachUiAnswerText, type CoachUiSubmission } from '@/modules/coach-agent-ui'
+import { decodeCoachAgentUi, decodeCoachUiSubmission, hasCoachPractice, applyCoachAgentUpdates, coachUiAnswerText, type CoachUiSubmission } from '@/modules/coach-agent-ui'
 import AssessmentAnswerCard from '@/components/student/AssessmentAnswerCard.vue'
 import { learningAssessmentApi } from '@/api/learning-assessment'
 import { numericReference } from '@/modules/learning-assessment'
@@ -1503,6 +1503,7 @@ function handleHistoryKeydown(event: KeyboardEvent) {
   else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }
 }
 const isLoading = ref(false)
+const replyContentStarted = ref(false)
 const messagesRef = ref<HTMLElement | null>(null)
 const chatInput = ref<HTMLTextAreaElement | null>(null)
 const voiceDraftRevision = ref(0)
@@ -1532,7 +1533,7 @@ function beginVoiceInput(event: PointerEvent) {
 function finishVoiceInput(event: PointerEvent) { voiceInput.finish(event) }
 function cancelVoiceInput(event: PointerEvent) { voiceInput.cancel(event) }
 
-const { vReadAloud, readAloudBlocksFor, readAloudBlocksFailedFor, readAloudExpanded, hasReadAloudContent, toggleReadAloudExtras } = useEnglishReadAloud({
+const { vReadAloud, readAloudBlocksFor, readAloudBlocksFailedFor, readAloudExpanded, hasReadAloudContent, toggleReadAloudExtras, readAloudRate, toggleReadAloudSlow } = useEnglishReadAloud({
   scope: () => currentSessionId.value ? '/student/chat-sessions/' + currentSessionId.value : null,
   sourceType: 'assistant_message',
   sourceRef: id => 'chat-message:' + id,
@@ -2454,6 +2455,7 @@ async function syncAgentHistory() {
 }
 async function submitAgentAnswer(submission: CoachUiSubmission) {
   if (isLoading.value || sessionHistoryState.value !== 'ready') return
+  const timing = beginPracticeTiming('chat_v1')
   const current = await syncAgentHistory()
   if (!current || isLoading.value) return
   const presentation = current.flatMap(message => decodeCoachAgentUi(message.agentUi)?.presentations || []).find(item => item.id === submission.presentationId && item.version === submission.version)
@@ -2463,7 +2465,7 @@ async function submitAgentAnswer(submission: CoachUiSubmission) {
     if (reply) await sendMessage({ content: '我的回答已通过卡片提交。', attachments: [], agentSubmission: submission, retryMessage: reply })
     return
   }
-  await sendMessage({ content: coachUiAnswerText(presentation, submission), attachments: [], agentSubmission: submission })
+  await sendMessage({ content: coachUiAnswerText(presentation, submission), attachments: [], agentSubmission: submission, practiceTiming: timing })
 }
 
 async function retryAgentAnswer(message: Record<string, any>) {
@@ -2476,7 +2478,7 @@ async function retryAgentAnswer(message: Record<string, any>) {
   } catch { ElMessage.warning('暂时无法同步已保存的回答，请重试。') }
 }
 
-async function sendMessage(edited?: { content: string; attachments: any[]; agentSubmission?: CoachUiSubmission; retryMessage?: Record<string, any> }) {
+async function sendMessage(edited?: { content: string; attachments: any[]; agentSubmission?: CoachUiSubmission; retryMessage?: Record<string, any>; practiceTiming?: ReturnType<typeof beginPracticeTiming> }) {
   if (voiceInputState.value !== 'idle') return
   if (isVocabularyDemoPreview) { ElMessage.info('这是现有教练页面的前端预览，请点击背单词体验卡片。'); return }
   if (sessionHistoryState.value !== 'ready' || isUploading.value || isLoading.value) return
@@ -2492,6 +2494,7 @@ async function sendMessage(edited?: { content: string; attachments: any[]; agent
   ++agentHistoryRevision
   const traceId = edited?.agentSubmission?.requestId || crypto.randomUUID()
   const latency = createCoachLatency(traceId, 'ordinary')
+  const practiceTiming = edited?.retryMessage ? undefined : edited?.practiceTiming ?? beginPracticeTiming('chat_v1')
   const latencyEpoch = captureSessionEpoch()
   if (!currentSessionId.value) {
     const created = await createNewSession()
@@ -2523,6 +2526,7 @@ async function sendMessage(edited?: { content: string; attachments: any[]; agent
   const retryMessage = edited?.retryMessage || retainedAgentReply
   if (!retryMessage) sendingMessages.push({ role: 'user', content, attachments })
   scrollToBottom(true)
+  replyContentStarted.value = false
   isLoading.value = true
 
   const assistantMessage = retryMessage || reactive<Record<string, unknown>>({
@@ -2592,6 +2596,7 @@ async function sendMessage(edited?: { content: string; attachments: any[]; agent
         receivedText = true
         fullContent = text
         assistantMessage.content = text
+        if (text.trim()) replyContentStarted.value = true
         markFirstContent(text)
         scrollToBottom(false)
       },
@@ -2600,6 +2605,7 @@ async function sendMessage(edited?: { content: string; attachments: any[]; agent
         applyCoachAgentUpdates(sendingMessages, updates)
         if (!edited?.retryMessage || agentUi.presentations.length) assistantMessage.agentUi = agentUi
         if (!edited?.retryMessage || receivedText) assistantMessage.content = fullContent
+        if (agentUi.presentations.length) replyContentStarted.value = true
         markFirstContent('互动内容')
         scrollToBottom(false)
       },
@@ -2633,6 +2639,15 @@ async function sendMessage(edited?: { content: string; attachments: any[]; agent
     latencyOutcome = 'success'
     await nextTick()
     trackRenderTiming('chat_v1', 'answer_rendered', Math.max(0, Math.round(performance.now() - finalRenderFrom)))
+    if (practiceTiming && isCurrentOperation()) {
+      const submission = edited?.agentSubmission
+      const feedbackReady = msg.content.trim() && (parseAiCoachAnswer(content)
+        || (submission && sendingMessages.some(message => hasCoachPractice(message.agentUi, submission))))
+      if (feedbackReady) practiceTiming('practice_feedback_ready')
+      else if (splitAiCoachMessage(msg.content).question || hasCoachPractice(assistantMessage.agentUi)) {
+        practiceTiming('practice_question_ready')
+      }
+    }
   } catch (error) {
     latencyOutcome = error instanceof ChatTurnTimeoutError ? 'timeout' : operation.signal.aborted ? 'cancelled' : 'failed'
     if (!isActiveOperation()) return

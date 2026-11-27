@@ -13,9 +13,9 @@ import { newCoaching, uploadedQuestionContext } from '../question-coaching/quest
 import { recordAiCall, type CallObservation } from '../../ai-models/ai-call-metrics'
 import { clientLatency } from '../wrong-question-latency'
 import { PhotoReferenceService, type PhotoReferenceBinding } from './photo-reference.service'
-import { PHOTO_CHOICE_ANSWER_ERROR, PHOTO_CHOICE_OPTIONS_ERROR, validPhotoChoiceAnswer, validPhotoChoiceOptions } from './photo-choice-options'
+import { PHOTO_CHOICE_ANSWER_ERROR, PHOTO_CHOICE_OPTIONS_ERROR, PHOTO_INITIAL_CHOICE_ANSWER_ERROR, invalidPhotoChoiceReference, validPhotoChoiceAnswer, validPhotoChoiceOptions } from './photo-choice-options'
 import { candidatePageIds, photoCandidateImage, photoPageAgentView, photoUserEdited, wholePageResolved, wholePageReview, wholePageSource, wholePageTeachingBatch } from './photo-candidate-source'
-import { decodePhotoReviewCommand, type PhotoReviewCommand, type PhotoSavedQuestion, type PhotoSavedResult } from './photo-agent-contract'
+import { decodePhotoReviewCommand, type PhotoReviewCommand, type PhotoSavedQuestion, type PhotoSavedResult, type WholePageReview } from './photo-agent-contract'
 
 const batchInclude = { pages: { select: { id: true, order: true, width: true, height: true, agentState: true }, orderBy: { order: 'asc' as const } }, candidates: { where: { status: { not: 'superseded' } }, select: { id: true, revision: true, regions: true, source: true, review: true, selected: true, status: true, card: true, wrongQuestionId: true, error: true, verification: true, rawCard: true, recognitionEvidence: true, lineage: true, displayOrder: true, session: { select: { id: true } }, savedQuestion: { select: { candidateId: true } } }, orderBy: { id: 'asc' as const } } }
 const modes = new Set(['solve', 'teacher', 'collect'])
@@ -34,6 +34,27 @@ function canStudyRecordedPageQuestion(candidate: { source: unknown; status: stri
   const evidence = candidate.recognitionEvidence as { complete?: boolean; missing?: unknown[] } | null
   return candidate.batch.contractVersion === 3 && candidate.status === 'collected' && candidate.savedQuestion?.userId === userId
     && !!wholePageSource(candidate) && evidence?.complete === true && Array.isArray(evidence.missing) && evidence.missing.length === 0
+}
+
+function pendingModelChoiceReview(card: EditableCard | null, review: WholePageReview | null | undefined): WholePageReview | null {
+  if (!card || !validPhotoChoiceOptions(card.options) || review?.decision !== 'pending' || !review.model || typeof review.current?.correctAnswer !== 'string') return null
+  if (review.current.correctAnswer !== review.model.correctAnswer || review.current.analysis !== review.model.analysis || !invalidPhotoChoiceReference(card, review.current)) return null
+  return { ...review, current: { verdict: 'pending', correctAnswer: '', analysis: '' } }
+}
+
+function photoChoiceReferenceView<T>(result: T): T {
+  if (!result || typeof result !== 'object') return result
+  const batch = result as Partial<BatchView>
+  if (batch.mode !== 'collect' || !Array.isArray(batch.pages) || !Array.isArray(batch.candidates)) return result
+  const candidates = batch.candidates.map(candidate => {
+    if (candidate.source?.kind !== 'whole_page' || candidate.wrongQuestionId != null) return candidate
+    const review = pendingModelChoiceReview(candidate.card, candidate.review)
+    if (!review) return candidate
+    const projected = { ...candidate, review, status: candidate.status === 'ready' ? 'needs_review' as const : candidate.status, error: candidate.error || PHOTO_INITIAL_CHOICE_ANSWER_ERROR }
+    if (projected.referenceAnswer?.value === candidate.review?.current.correctAnswer) delete projected.referenceAnswer
+    return projected
+  })
+  return { ...result, candidates }
 }
 
 @Injectable()
@@ -116,7 +137,10 @@ export class PhotoStudyService {
         if (!run || run.status === 'running' || !run.visibleCandidateIds?.includes(candidate.id)) throw new ConflictException('请等待整页识别完成，或重新选择题目')
       }
       if (pageReview && (pageReview.decision === 'excluded' || (pageReview.decision === 'pending' && !pageSource && !canStudyRecordedPageQuestion(candidate, userId)))) throw new ConflictException('请先核对题目后再学习')
-      const reference = pageReview ? pageReview.current : await this.references?.requireReady(tx, candidate, binding)
+      const recordedReview = candidate.batch.mode === 'collect' && candidate.savedQuestion && candidate.wrongQuestionId == null
+        ? pendingModelChoiceReview(this.editableCard(candidate.card), pageReview)
+        : null
+      const reference = pageReview ? (recordedReview || pageReview).current : await this.references?.requireReady(tx, candidate, binding)
       const card = { ...(candidate.card as any), ...reference }
       if (pageSource && (!card.correctAnswer?.trim() || !card.analysis?.trim() || !validPhotoChoiceAnswer(card, card.correctAnswer))) {
         card.correctAnswer = ''
@@ -370,12 +394,18 @@ export class PhotoStudyService {
   }
 
   async listFavorites(userId: number): Promise<PhotoSavedQuestion[]> {
-    const rows = await this.prisma.photoSavedQuestion.findMany({ where: { userId, candidate: { batch: { userId }, status: 'collected' } }, include: { candidate: { include: { batch: { select: { id: true, revision: true } }, session: { select: { id: true } } } } }, orderBy: { createdAt: 'desc' } })
-    return rows.map(row => ({ id: row.candidateId, notebookId: row.notebookId, createdAt: row.createdAt.toISOString(), batchId: row.candidate.batchId, batchRevision: row.candidate.batch.revision, revision: row.candidate.revision, sessionId: row.candidate.session?.id ?? null, card: this.editableCard(row.candidate.card)!, assessment: wholePageReview(row.candidate)!.current }))
+    const rows = await this.prisma.photoSavedQuestion.findMany({ where: { userId, candidate: { batch: { userId }, status: 'collected' } }, include: { candidate: { include: { batch: { select: { id: true, revision: true, mode: true } }, session: { select: { id: true } } } } }, orderBy: { createdAt: 'desc' } })
+    return rows.map(row => {
+      const candidate = row.candidate
+      const card = this.editableCard(candidate.card)!
+      const review = wholePageReview(candidate)!
+      const safeReview = candidate.batch.mode === 'collect' && candidate.wrongQuestionId == null ? pendingModelChoiceReview(card, review) : null
+      return { id: row.candidateId, notebookId: row.notebookId, createdAt: row.createdAt.toISOString(), batchId: candidate.batchId, batchRevision: candidate.batch.revision, revision: candidate.revision, sessionId: candidate.session?.id ?? null, card, assessment: (safeReview || review).current }
+    })
   }
 
   private view(row: any): BatchView {
-    return {
+    return photoChoiceReferenceView<BatchView>({
       viewState: row.viewState as BatchViewState | null ?? null, modelBudget: { startedAt: row.modelBudget?.startedAt ? new Date(row.modelBudget.startedAt).toISOString() : null, deadlineAt: row.modelBudget?.startedAt ? new Date(row.modelBudget.startedAt + 600_000).toISOString() : null, paused: !!row.modelBudget?.startedAt && Date.now() - row.modelBudget.startedAt >= 600_000, busy: (row.modelBudget?.busyUntil ?? 0) > Date.now() }, name: row.displayName || `本次上传 ${new Date(row.createdAt ?? Date.now()).toISOString().slice(0, 10)}`, contractVersion: row.contractVersion ?? 1, acquisitionStatus: row.acquisitionStatus ?? 'ended', decisionRevision: row.decisionRevision ?? 1, id: row.id, revision: row.revision, mode: row.mode, collectionStyle: row.collectionStyle, targetNotebookId: row.targetNotebookId, status: row.status,
       pages: row.pages.map((page: any) => ({ id: page.id, order: page.order, width: page.width, height: page.height, agent: photoPageAgentView(page.agentState) })),
       candidates: [...row.candidates].sort((left: any, right: any) => {
@@ -405,11 +435,12 @@ export class PhotoStudyService {
         }
         return {
           ...(displayRegions ? { displayRegions } : {}),
+          ...(candidate.session && row.completedSessions?.has(candidate.session.id) ? { coachingCompleted: true } : {}),
           source, ...(possibleDuplicate ? { possibleDuplicate: true } : {}), review: wholePageReview(candidate), sessionId: candidate.session?.id ?? null, savedQuestionId: candidate.savedQuestion?.candidateId ?? null, lineage: candidate.lineage as any ?? null, verification: candidate.verification as QuestionVerification | null ?? null, rawCard: this.editableCard(candidate.rawCard), ...(row.contractVersion >= 2 && answer ? { referenceAnswer: { value: answer, source: 'model_reference' as const } } : {}), ...(reference ? { referenceStatus: reference.status } : {}), recognitionEvidence: candidate.recognitionEvidence as any ?? null, id: candidate.id, revision: candidate.revision, regions: candidate.regions as Region[], selected: candidate.selected,
           status: candidate.status, card: this.editableCard(candidate.card), wrongQuestionId: candidate.wrongQuestionId, error: candidate.error || reference?.error || null,
         }
       }),
-    }
+    })
   }
 
   private editableCard(value: unknown): EditableCard | null {
@@ -421,9 +452,21 @@ export class PhotoStudyService {
   private async owned(userId: number, id: string, tx: Prisma.TransactionClient | PrismaClient = this.prisma) {
     const row = await tx.photoStudyBatch.findFirst({ where: { id: validId(id), userId }, include: batchInclude })
     if (!row) throw new NotFoundException('拍题批次不存在')
-    const budget = await tx.photoStudyReceipt.findUnique({ where: { userId_operation_requestId: { userId, operation: `batch:model:${id}`, requestId: 'budget' } } })
-    const references = await this.references?.readMany(userId, row.candidates.map(candidate => candidate.id), tx)
-    return { ...row, modelBudget: budget?.result, references }
+    const showRecordedCompletion = row.mode === 'collect' && row.contractVersion === 3
+    const sessionIds = row.candidates.flatMap(candidate => {
+      const recorded = candidate.savedQuestion || candidate.wrongQuestionId
+      return candidate.session && (row.mode === 'teacher' || (showRecordedCompletion && recorded)) ? [candidate.session.id] : []
+    })
+    const [budget, references, completed] = await Promise.all([
+      tx.photoStudyReceipt.findUnique({ where: { userId_operation_requestId: { userId, operation: `batch:model:${id}`, requestId: 'budget' } } }),
+      this.references?.readMany(userId, row.candidates.map(candidate => candidate.id), tx),
+      sessionIds.length ? tx.photoStudySession.findMany({
+        where: { userId, id: { in: sessionIds }, coachingState: { path: ['completion', 'completedAt'], not: Prisma.AnyNull } },
+        select: { id: true },
+      }) : [],
+    ])
+    const completedSessions = new Set(completed.map(session => session.id))
+    return { ...row, modelBudget: budget?.result, references, completedSessions }
   }
 
   private async receipt<T>(userId: number, operation: string, requestId: string, fingerprint: string, action: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
@@ -439,7 +482,7 @@ export class PhotoStudyService {
             const active = await tx.photoStudySession.findFirst({ where: { id: sessionId, userId, candidate: { batch: { userId } } }, include: { candidate: { select: { batchId: true, status: true } } } })
             if (!active || active.candidate.status === 'superseded') throw new ConflictException({ message: '题目已有后继版本，请返回本次上传核对', ...(active ? { recovery: { batchId: active.candidate.batchId } } : {}) })
           }
-          return existing.result as T
+          return photoChoiceReferenceView(existing.result as T)
         }
         const result = await action(tx)
         await tx.photoStudyReceipt.create({ data: { userId, operation, requestId, fingerprint, result: result as Prisma.InputJsonValue } })
@@ -448,7 +491,7 @@ export class PhotoStudyService {
     } catch (error) {
       if ((error as { code?: string }).code !== 'P2002') throw error
       const raced = await this.prisma.photoStudyReceipt.findUnique({ where: { userId_operation_requestId: { userId, operation, requestId } } })
-      if (raced && raced.fingerprint === fingerprint) return raced.result as T
+      if (raced && raced.fingerprint === fingerprint) return photoChoiceReferenceView(raced.result as T)
       throw new ConflictException('请求编号已用于其他内容')
     }
   }

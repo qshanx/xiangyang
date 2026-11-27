@@ -11,6 +11,11 @@ const read = path => JSON.parse(readFileSync(path, 'utf8'))
 const covers = (selected, required) => required.every(component =>
   component === 'docs' || selected.some(candidate => componentCovers(candidate, component)))
 
+function requireReleaseBase(proof) {
+  const base = process.env.LOCAL_CI_RELEASE_BASE
+  if (base && proof.scope !== 'full' && proof.base !== base) throw Error('CI 证明未覆盖当前发布批次基线。')
+}
+
 try {
   switch (process.argv[2]) {
     case 'select': {
@@ -55,6 +60,7 @@ try {
       if (git('status', '--porcelain', '--untracked-files=normal')) throw Error('只能在干净工作区恢复证明。')
       if (revokedComponents() !== null) throw Error('共享 CI 证明已撤销，不能恢复。')
       const proof = verifyCurrentProof()
+      requireReleaseBase(proof)
       if (desktopProofMode(proof.scope, proof.checks) !== (desktopModeDeclared() ? 'desktop-only' : 'standard')) throw Error('CI 证明与请求的桌面模式不一致。')
       if (!Array.isArray(proof.components) || !proof.components.length || (proof.components.includes('frontend-browser-files') && (!(proof.checks || []).includes('frontend-browser-files') || !Array.isArray(proof.browserFiles) || !proof.browserFiles.length))) throw Error('缺少单文件覆盖明细，不能恢复。')
       if (proof.scope !== 'full') {
@@ -78,6 +84,8 @@ try {
       if (revokedComponents() !== null) throw Error('共享 CI 证明已撤销，请重新运行本地 CI。')
       const shared = verifyCurrentProof()
       const proof = read(file)
+      requireReleaseBase(shared)
+      requireReleaseBase(proof)
       if (proof.sha !== git('rev-parse', 'HEAD') || proof.tree !== git('rev-parse', 'HEAD^{tree}')
         || proof.node !== process.version || proof.scope !== readFileSync('.runtime/local-ci/scope', 'utf8').trim()
         || proof.environment !== proofEnvironment()) {

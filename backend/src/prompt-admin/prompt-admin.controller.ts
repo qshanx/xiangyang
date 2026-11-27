@@ -16,6 +16,9 @@ export class PromptAdminController {
   @Get('coach-default-template') @Permission('prompt:view')
   coachDefaultTemplate() { return this.service.coachDefaultTemplate() }
 
+  @Get('coach-scope-options') @Permission('prompt:view') @ActiveRole('admin_super')
+  coachScopeOptions() { return this.service.coachScopeOptions() }
+
   @Get(':id') @Permission('prompt:view')
   findOne(@Param('id', ParseIntPipe) id: number) { return this.service.findOne(id) }
 

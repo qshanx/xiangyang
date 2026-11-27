@@ -232,13 +232,19 @@ export async function readTextbookPilotApprovals(path: string, kind: ApprovedMod
 
 export async function selectTextbookPilot(
   userId: number,
+  sessionId: number,
   kbIds: number[],
 ): Promise<{ approval?: Approval } | undefined> {
-  if (!kbIds.length) return
   const localPath = localTextbookPilotPath()
-  const pilotAccounts = (process.env.TEXTBOOK_COACH_PILOT_ACCOUNT_IDS || '').split(',').map(id => id.trim())
-  const isGatewayPilot = !localPath && pilotAccounts.includes(String(userId))
-  if (!localPath && !isGatewayPilot) return
+  if (localPath) {
+    if (!kbIds.length) return
+  } else {
+    const sessionPrefix = `${userId}:${sessionId}:`
+    const registrations = (process.env.TEXTBOOK_COACH_PILOT_TARGETS || '').split(',')
+      .map(target => target.trim()).filter(target => target.startsWith(sessionPrefix))
+    if (!registrations.length) return
+    if (registrations.length !== 1 || kbIds.length !== 1 || registrations[0] !== sessionPrefix + kbIds[0]) return {}
+  }
 
   const path = localPath || process.env.TEXTBOOK_COACH_PILOT_APPROVAL_PATH
   if (!path) return {}

@@ -7,8 +7,10 @@ export type CorrectionResult = Record<string, unknown> & {
 }
 
 export type WrongQuestionOption = { label: string; content: string }
+type CatalogKnowledgePoint = { ref: string; name: string; chapterTitle?: string }
 export type WrongQuestionItem = {
   notebookId?: number | null
+  canCorrectOriginal?: true
   coachingStarted?: boolean
   coachingCompletedAt?: string
   id: number
@@ -20,6 +22,7 @@ export type WrongQuestionItem = {
   sourceLessonTitle: string
   knowledgePoints: string[]
   knowledgePointStatus: 'matched' | 'pending' | 'missing'
+  catalogKnowledgePoints?: CatalogKnowledgePoint[]
   hasSourceImage: boolean
   options: WrongQuestionOption[]
   userAnswer: string
@@ -28,6 +31,7 @@ export type WrongQuestionItem = {
   errorReason: string
   createdAt: string
   wrongCount: number
+  errorOccurrenceCount?: number
   isResolved: boolean
 }
 export type ReviewQuestion = { id: number; type: string; title: string; options: WrongQuestionOption[] }
@@ -99,6 +103,19 @@ function decodeOptions(value: unknown): WrongQuestionOption[] {
   })
 }
 
+function decodeCatalogKnowledgePoints(value: unknown): CatalogKnowledgePoint[] {
+  if (!Array.isArray(value)) return []
+  const points = new Map<string, CatalogKnowledgePoint>()
+  for (const point of value) {
+    if (!isRecord(point) || typeof point.ref !== 'string' || typeof point.name !== 'string' || !point.name.trim()) continue
+    const match = /^knowledge-point:([1-9]\d*)$/.exec(point.ref)
+    if (!match || !Number.isSafeInteger(Number(match[1])) || points.has(point.ref)) continue
+    const chapterTitle = typeof point.chapterTitle === 'string' ? point.chapterTitle.trim() : ''
+    points.set(point.ref, { ref: point.ref, name: point.name.trim(), ...(chapterTitle ? { chapterTitle } : {}) })
+  }
+  return [...points.values()]
+}
+
 export type WrongQuestionSummary = {
   pendingCount: number
   resolvedCount: number
@@ -137,8 +154,11 @@ export function decodeWrongQuestionList(value: unknown): WrongQuestionItem[] {  
     ids.add(id)
     const knowledgePoints = view.knowledgePoints ?? []
     if (!Array.isArray(knowledgePoints) || knowledgePoints.some(point => typeof point !== 'string')) invalidResponse()
+    const errorOccurrenceCount = view.errorOccurrenceCount == null ? null : count(view.errorOccurrenceCount)
+    const catalogKnowledgePoints = decodeCatalogKnowledgePoints(view.catalogKnowledgePoints)
     return {
       id, questionId: positiveId(view.questionId), isResolved: view.isResolved,
+      ...(view.canCorrectOriginal === true && view.isResolved === false ? { canCorrectOriginal: true as const } : {}),
       notebookId: view.notebookId == null ? null : positiveId(view.notebookId),
       coachingStarted: view.coachingStarted === true,
       ...(typeof view.coachingCompletedAt === 'string' && Number.isFinite(Date.parse(view.coachingCompletedAt)) ? { coachingCompletedAt: view.coachingCompletedAt } : {}),
@@ -146,12 +166,46 @@ export function decodeWrongQuestionList(value: unknown): WrongQuestionItem[] {  
       subject: optionalText(view.subject), sourceCourseName: optionalText(view.sourceCourseName),
       sourceLessonTitle: optionalText(view.sourceLessonTitle), knowledgePoints: [...knowledgePoints],
       knowledgePointStatus: knowledgePointStatus(view.knowledgePointStatus),
+      ...(catalogKnowledgePoints.length ? { catalogKnowledgePoints } : {}),
       hasSourceImage: view.hasSourceImage === true,
       options: decodeOptions(view.options), userAnswer: optionalText(view.userAnswer),
       correctAnswer: optionalText(view.correctAnswer), analysis: optionalText(view.analysis),
       errorReason: optionalText(view.errorReason), createdAt: optionalText(view.createdAt),
       wrongCount: count(view.wrongCount),
+      ...(errorOccurrenceCount !== null && errorOccurrenceCount > 0 ? { errorOccurrenceCount } : {}),
     }
+  })
+}
+
+export function prioritizeWrongQuestions(items: WrongQuestionItem[]): WrongQuestionItem[] {
+  const rank = (item: WrongQuestionItem) => {
+    const statusRank = item.isResolved ? 2 : 0
+    const recurrenceRank = (item.errorOccurrenceCount ?? 0) >= 2 ? 0 : 1
+    return statusRank + recurrenceRank
+  }
+  return [...items].sort((left, right) => rank(left) - rank(right))
+}
+
+export function groupWrongQuestionsByKnowledgePoint(items: WrongQuestionItem[]) {
+  const groups = new Map<string, { ref: string; label: string; pending: number; repeated: number; unknown: boolean }>()
+  for (const item of items) {
+    for (const point of item.catalogKnowledgePoints ?? []) {
+      let group = groups.get(point.ref)
+      if (!group) {
+        group = { ref: point.ref, label: point.chapterTitle ? `${point.name} · ${point.chapterTitle}` : point.name, pending: 0, repeated: 0, unknown: false }
+        groups.set(point.ref, group)
+      }
+      if (!item.isResolved) group.pending++
+      if (item.errorOccurrenceCount === undefined) group.unknown = true
+      else if (item.errorOccurrenceCount >= 2) group.repeated++
+    }
+  }
+  const labelCounts = new Map<string, number>()
+  for (const group of groups.values()) labelCounts.set(group.label, (labelCounts.get(group.label) ?? 0) + 1)
+  return [...groups.values()].map(group => {
+    const label = (labelCounts.get(group.label) ?? 0) > 1 ? `${group.label}（目录 ${group.ref.split(':')[1]}）` : group.label
+    const repeated = group.repeated > 0 || !group.unknown ? ` · ${group.unknown ? '已知复错' : '复错'} ${group.repeated} 题` : ''
+    return { ref: group.ref, label, summary: `待订正 ${group.pending} 题${repeated}` }
   })
 }
 

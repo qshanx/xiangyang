@@ -3,15 +3,15 @@
 
     <el-card class="search-bar">
       <el-form :inline="true">
-        <el-form-item label="关键词"><el-input v-model="search.keyword" placeholder="指令名称" clearable @keyup.enter="fetchData" /></el-form-item>
+        <el-form-item label="关键词"><el-input v-model="search.keyword" placeholder="指令名称" :disabled="!!scopeEditor" clearable @keyup.enter="fetchData" /></el-form-item>
         <el-form-item label="状态">
-          <el-select v-model="search.status" clearable placeholder="全部" @change="fetchData">
+          <el-select v-model="search.status" :disabled="!!scopeEditor" clearable placeholder="全部" @change="fetchData">
             <el-option label="已发布" value="active" /><el-option label="草稿" value="inactive" /><el-option label="已停用" value="archived" />
           </el-select>
         </el-form-item>
-        <el-form-item><el-button type="primary" @click="fetchData">查询</el-button></el-form-item>
+        <el-form-item><el-button type="primary" :disabled="!!scopeEditor" @click="fetchData">查询</el-button></el-form-item>
       </el-form>
-    <div class="action-bar" v-if="canConfigure"><el-button type="primary" @click="openCreate">+ 新建指令</el-button></div>
+    <div class="action-bar" v-if="canConfigure"><el-button type="primary" :disabled="!!scopeEditor" @click="openCreate">+ 新建指令</el-button></div>
     </el-card>
     <el-card>
       <el-table :data="list" v-loading="loading" border stripe style="width:100%">
@@ -19,7 +19,34 @@
         <el-table-column prop="name" label="指令名称" min-width="160" />
         <el-table-column label="用途" width="125"><template #default="{row}">{{ row.coachEnabled ? (row.requiresKnowledgeBase ? 'AI 教练 · 教材' : 'AI 教练 · 通用') : '知识库指令' }}</template></el-table-column>
         <el-table-column prop="description" label="适用场景" min-width="160" show-overflow-tooltip />
-        <el-table-column label="绑定知识库" width="200">
+        <el-table-column v-if="canConfigure" label="适用学科" min-width="146">
+          <template #default="{row}">
+            <el-select v-if="scopeEditor?.id === row.id" :model-value="scopeEditor?.subjectId ?? ''"
+              aria-label="适用学科" :empty-values="[null, undefined]" :disabled="scopeSaving || !scopeOptions" @change="changeScopeSubject">
+              <el-option label="全部学科" value="" />
+              <el-option v-for="subject in scopeOptions?.subjects" :key="subject.id" :label="subject.name" :value="subject.id" />
+            </el-select>
+            <span v-else>{{ subjectLabel(row.coachScope) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column v-if="canConfigure" label="适用教材" min-width="185">
+          <template #default="{row}">
+            <el-select v-if="scopeEditor?.id === row.id"
+              :model-value="selectedScopeTextbook"
+              aria-label="适用教材" :empty-values="[null, undefined]" :disabled="scopeSaving || !scopeOptions" @change="changeScopeTextbook">
+              <el-option label="全部教材" value="" />
+              <el-option v-for="option in filteredScopeTextbooks" :key="textbookScopeKey(option)"
+                :label="textbookOptionLabel(option)" :value="textbookScopeKey(option)" />
+            </el-select>
+            <span v-else>{{ textbookLabel(row.coachScope) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column v-if="canConfigure" label="命中范围" min-width="155" show-overflow-tooltip>
+          <template #default="{row}">
+            {{ scopeSummary(scopeEditor?.id === row.id ? scopeEditor : row.coachScope, row) }}
+          </template>
+        </el-table-column>
+        <el-table-column v-else label="绑定知识库" width="200">
           <template #default="{row}">
             <span v-if="row.kbBindings && row.kbBindings.length > 0">
               <template v-for="(b, i) in row.kbBindings.slice(0, 2)" :key="b.id">
@@ -37,14 +64,22 @@
           <template #default="{row}">"{{ (row.systemPrompt || '').substring(0, 60) }}..."</template>
         </el-table-column>
         <el-table-column prop="createdAt" label="创建时间" width="170" />
-        <el-table-column label="操作" width="160" fixed="right" v-if="canConfigure" align="center">
+        <el-table-column label="操作" width="192" fixed="right" v-if="canConfigure" align="center">
           <template #default="{row}">
-            <el-button type="primary" link size="small" @click="openEdit(row)">编辑</el-button>
-            <el-button type="danger" link size="small" :disabled="row.status === 2" @click="handleDelete(row)">停用</el-button>
+            <template v-if="scopeEditor?.id === row.id">
+              <el-button type="primary" link size="small" :loading="scopeSaving" :disabled="!scopeOptions" @click="saveScope">保存</el-button>
+              <el-button link size="small" :disabled="scopeSaving" @click="scopeEditor = null">取消</el-button>
+              <el-button v-if="scopeOptionsError" link size="small" @click="loadScopeOptions">重试目录</el-button>
+            </template>
+            <template v-else>
+              <el-button v-if="row.coachEnabled" type="primary" link size="small" :disabled="!!scopeEditor" @click="openScope(row)">配置</el-button>
+              <el-button type="primary" link size="small" :disabled="!!scopeEditor" @click="openEdit(row)">编辑</el-button>
+              <el-button type="danger" link size="small" :disabled="row.status === 2 || !!scopeEditor" @click="handleDelete(row)">停用</el-button>
+            </template>
           </template>
         </el-table-column>
       </el-table>
-      <el-pagination v-model:current-page="p.page" v-model:page-size="p.pageSize" :total="p.total" layout="total,sizes,prev,pager,next" @change="fetchData" style="margin-top:16px" />
+      <el-pagination v-model:current-page="p.page" v-model:page-size="p.pageSize" :total="p.total" :disabled="!!scopeEditor" layout="total,sizes,prev,pager,next" @change="fetchData" style="margin-top:16px" />
     </el-card>
 
     <el-dialog v-model="dialogVisible" :title="isEdit ? '编辑指令' : '新建指令'" width="min(680px, 94vw)" append-to-body class="coach-instruction-dialog">
@@ -61,7 +96,10 @@
             </el-radio-group>
           </el-form-item>
         </template>
-        <el-form-item v-if="!form.coachEnabled || form.requiresKnowledgeBase" label="生效知识库">
+        <el-form-item v-if="editingScopedCoach" label="适用范围">
+          在指令库对应行点击「配置」修改学科和教材。
+        </el-form-item>
+        <el-form-item v-else-if="!form.coachEnabled || form.requiresKnowledgeBase" label="生效知识库">
           <el-select v-model="form.knowledgeBaseIds" multiple filterable placeholder="选择生效知识库" style="width:100%">
             <el-option
               v-for="kb in availableKBs"
@@ -96,10 +134,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import request from '@/api/request'
+import { captureSessionEpoch, isSessionEpochCurrent } from '@/modules/auth-session'
 
 const auth = useAuthStore()
 const canConfigure = computed(() => auth.activeRole === 'admin_super')
@@ -111,9 +150,25 @@ const saving = ref(false)
 const formRef = ref<any>(null)
 const editingId = ref(0)
 const availableKBs = ref<any[]>([])
+type CoachScope = { subjectId: number | null; materialId: number | null }
+type ScopeTextbook = { id: number; name: string; subjectId: number; gradeName: string | null }
+type ScopeOptions = { subjects: { id: number; name: string }[]; textbooks: ScopeTextbook[] }
+const scopeOptions = ref<ScopeOptions | null>(null)
+const scopeEditor = ref<(CoachScope & { id: number }) | null>(null)
+const scopeSaving = ref(false)
+const scopeOptionsError = ref(false)
+const filteredScopeTextbooks = computed(() => (scopeOptions.value?.textbooks || []).filter(
+  option => scopeEditor.value?.subjectId == null || scopeEditor.value.subjectId === option.subjectId,
+))
+const selectedScopeTextbook = computed(() => {
+  const editor = scopeEditor.value
+  return editor?.materialId == null ? '' : `${editor.subjectId}:${editor.materialId}`
+})
 const p = reactive({ page: 1, pageSize: 10, total: 0 })
 const search = reactive({ keyword: '', status: '' })
 const form = reactive({ name: '', description: '', systemPrompt: '', knowledgeBaseIds: [] as number[], coachEnabled: true, requiresKnowledgeBase: false, status: 0 })
+const editingRow = computed(() => isEdit.value ? list.value.find(row => row.id === editingId.value) : undefined)
+const editingScopedCoach = computed(() => form.coachEnabled && !!editingRow.value?.coachScope)
 const rules: any = { name: [{ required: true, message: '请输入指令名称' }], systemPrompt: [{ required: true, message: '请输入教学提示词' }] }
 
 function fillVocabularyExample() {
@@ -139,7 +194,103 @@ async function fillMathCoachTemplate() {
   }
 }
 
-onMounted(() => { fetchData() })
+onMounted(fetchData)
+watch(canConfigure, allowed => {
+  if (allowed) void loadScopeOptions()
+  else {
+    scopeEditor.value = null
+    scopeOptions.value = null
+  }
+}, { immediate: true })
+
+async function loadScopeOptions() {
+  if (!canConfigure.value) return
+  const epoch = captureSessionEpoch()
+  scopeOptionsError.value = false
+  try {
+    const response = await request.get('/prompt-admin/coach-scope-options')
+    if (canConfigure.value && isSessionEpochCurrent(epoch)) scopeOptions.value = response.data
+  } catch {
+    if (canConfigure.value && isSessionEpochCurrent(epoch)) scopeOptionsError.value = true
+  }
+}
+
+function subjectLabel(scope?: CoachScope) {
+  if (!scope) return '—'
+  return scope.subjectId === null ? '全部学科'
+    : scopeOptions.value?.subjects.find(subject => subject.id === scope.subjectId)?.name || '已选学科'
+}
+
+function textbookLabel(scope?: CoachScope) {
+  if (!scope) return '—'
+  if (scope.materialId === null) return '全部教材'
+  const material = scopeOptions.value?.textbooks.find(option => option.id === scope.materialId && option.subjectId === scope.subjectId)
+  return material ? textbookDisplayName(material) : '已选教材'
+}
+
+function scopeSummary(scope: CoachScope | undefined, row: any) {
+  if (!scope) {
+    const savedNames = (row.kbBindings || []).map((binding: any) => binding.knowledgeBase?.name).filter(Boolean)
+    return savedNames.length ? savedNames.join('、') : '现有规则'
+  }
+  if (scope.materialId !== null) return `仅 ${textbookLabel(scope)}`
+  return scope.subjectId === null ? '全部学科和教材' : `${subjectLabel(scope)}全部教材`
+}
+
+function textbookScopeKey(option: ScopeTextbook) {
+  return `${option.subjectId}:${option.id}`
+}
+
+function textbookDisplayName(option: ScopeTextbook) {
+  return option.gradeName ? `${option.name} · ${option.gradeName}` : option.name
+}
+
+function textbookOptionLabel(option: ScopeTextbook) {
+  const name = textbookDisplayName(option)
+  if (scopeEditor.value?.subjectId !== null) return name
+  return `${name} · ${subjectLabel({ subjectId: option.subjectId, materialId: option.id })}`
+}
+
+function openScope(row: { id: number; coachScope?: CoachScope }) {
+  if (!canConfigure.value || scopeEditor.value) return
+  scopeEditor.value = { id: row.id, ...(row.coachScope || { subjectId: null, materialId: null }) }
+}
+
+function changeScopeSubject(value: number | '') {
+  const editor = scopeEditor.value
+  if (!editor) return
+  editor.subjectId = value || null
+  if (!filteredScopeTextbooks.value.some(option => option.id === editor.materialId && option.subjectId === editor.subjectId)) {
+    editor.materialId = null
+  }
+}
+
+function changeScopeTextbook(value: string) {
+  const editor = scopeEditor.value
+  if (!editor) return
+  const selected = filteredScopeTextbooks.value.find(option => textbookScopeKey(option) === value)
+  editor.materialId = selected?.id ?? null
+  if (selected) editor.subjectId = selected.subjectId
+}
+
+async function saveScope() {
+  const editor = scopeEditor.value
+  if (!editor || !canConfigure.value || scopeSaving.value || !scopeOptions.value) return
+  const epoch = captureSessionEpoch()
+  scopeSaving.value = true
+  try {
+    const { id, subjectId, materialId } = editor
+    const response = await request.put(`/prompt-admin/${id}`, { coachScope: { subjectId, materialId } })
+    if (scopeEditor.value !== editor || !canConfigure.value || !isSessionEpochCurrent(epoch)) return
+    list.value = list.value.map(row => row.id === id ? response.data : row)
+    scopeEditor.value = null
+    ElMessage.success('适用范围已保存')
+  } catch (error: any) {
+    if (scopeEditor.value === editor && isSessionEpochCurrent(epoch)) ElMessage.error(error?.response?.data?.message || '适用范围保存失败')
+  } finally {
+    scopeSaving.value = false
+  }
+}
 
 async function loadAvailableKBs() {
   try {
@@ -151,6 +302,7 @@ async function loadAvailableKBs() {
 }
 
 async function fetchData() {
+  if (scopeEditor.value) return
   loading.value = true
   try {
     const r = await request.get('/prompt-admin', { params: { ...p, ...search } })
@@ -181,7 +333,15 @@ async function handleSubmit() {
   if (form.coachEnabled && !form.description.trim()) { ElMessage.warning('请填写适用场景，帮助 AI 教练选择指令'); return }
   saving.value = true
   try {
-    const payload = { ...form, knowledgeBaseIds: form.coachEnabled && !form.requiresKnowledgeBase ? [] : form.knowledgeBaseIds }
+    const { knowledgeBaseIds, ...fields } = form
+    const noMaterialRequired = form.coachEnabled && !form.requiresKnowledgeBase
+    const editingMaterialRequirement = editingRow.value?.requiresKnowledgeBase !== form.requiresKnowledgeBase
+    const payload = {
+      ...fields,
+      ...(!editingScopedCoach.value || noMaterialRequired && editingMaterialRequirement
+        ? { knowledgeBaseIds: noMaterialRequired ? [] : knowledgeBaseIds }
+        : {}),
+    }
     if (isEdit.value) { await request.put(`/prompt-admin/${editingId.value}`, payload); ElMessage.success('保存成功') }
     else { await request.post('/prompt-admin', payload); ElMessage.success('创建成功') }
     dialogVisible.value = false; fetchData()
@@ -201,8 +361,6 @@ async function handleDelete(row: any) {
 .prompt-page { max-width: 1200px; }
 .search-bar { margin-bottom: 16px; }
 .action-bar { margin-bottom: 16px; }
-.no-val { color: var(--color-text-placeholder); }
-.kb-more { font-size: 12px; color: var(--color-text-secondary); }
 .kb-occupied-hint { font-size: 11px; color: var(--color-warning); margin-left: 4px; }
 </style>
 

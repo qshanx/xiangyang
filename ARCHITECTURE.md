@@ -50,6 +50,9 @@ A0 补齐（2026-10-23，PR 候选，未发布）：模型 owner 在配置了备
 
 ## 整页拍题 Agent（#1109，实施分支，未发布）
 
+#997 手机从错题本发起的收录共用既有单题结果页。单页复用手机题框定位和按题解答。多页由拍题 Agent 顺序归并明确属于同一题的配图和原作答，保留三页及同一候选身份。完整候选沿现有按区域识别与参考答案链路处理；本人校验、版本、回执和正式收录仍由拍题业务服务负责。用户主动点「加错题本」才写入错题。
+
+
 #1145 本地变更（未发布、待完整验收）：整页核对保留同一页面和拍题候选 owner；答错题仍由 WrongQuestion owner 保存，答对或待判断的显式收藏由 `photo_saved_questions` 独立引用本人候选及目标错题本。收藏不创建错题生命周期和错误次数；错题本投影将其标为收藏题，辅导复用本人 PhotoStudySession 与原图，不把辅导显示当作订正或掌握。批次、回执、版本检查和本人授权仍由拍题业务服务负责。新旧接口、迁移和回滚见 [CONTRACT](CONTRACT.md) 的整页拍题 Agent。
 
 collect 批量录入复用 CoachAgentRunner，模型通过拍题工具提交全页候选或无法处理的原因；该入口直接替换自动定位，失败提示人工框选。错题本桌面、手机和空列表的新录入按钮统一进入此 collect 批量路径；继续草稿及上传记录按保存的 collectionStyle 恢复，显式 manual_single 链接仍走原单题流程。原 solve/teacher/manual_single 和拍题专属学习阶段保留原流程。页面仍是 PhotoStudyEntry → PhotoStudy 与 PhotoBatchReview，没有新增聊天会话或另造学习 owner。
@@ -66,7 +69,7 @@ collect 批量录入复用 CoachAgentRunner，模型通过拍题工具提交全�
 
 ## 构建产物发布边界（#1083，本地实现，未上线）
 
-`scripts/local-release.sh` 在独立源码 checkout 中经 local-ci 构建，仅打包 dist；`scripts/release-artifact.mjs` 持有发布包格式、版本/参数绑定、Ed25519 验签和受限文件写入。默认由本机经受限 SSH 直接传包，发布权限来自操作人执行命令及 SSH 授权；发送前查询 GitHub 最新 local-ci 状态，包内携带同 SHA/tree 的签名 CI 成功证明，服务器独立验签。可选 --via-github 仍由原有 production 工作流审批及传包。服务器负责 current main、摘要/签名、Linux 依赖、Prisma 和原有备份/迁移/应用回滚。Mac 原生依赖及业务数据不跨此边界；签名产物失败不回退编译。无需数据库/API 迁移，旧 SHA 发布兼容；启用和操作边界见 `docs/GitHub-CI-CD发布手册.md`。 国内前后端签名产物可声明仅替换应用；服务器核对已部署依赖和 Prisma，不一致时停止，不回退常规发布。该路径只切换 dist，失败只回滚应用。
+`scripts/local-release.sh` 在独立源码 checkout 中经 local-ci 构建，仅打包 dist；`scripts/release-artifact.mjs` 持有发布包格式、版本/参数绑定、Ed25519 验签和受限文件写入。默认由本机经受限 SSH 直接传包，发布权限来自操作人执行命令及 SSH 授权；发送前查询 GitHub 最新 local-ci 状态，包内携带同 SHA/tree 的签名 CI 成功证明，服务器独立验签。可选 --via-github 仍由原有 production 工作流审批及传包。服务器负责 current main、摘要/签名、Linux 依赖、Prisma 和原有备份/迁移/应用回滚。Mac 原生依赖及业务数据不跨此边界；签名产物失败不回退编译。无需数据库/API 迁移，旧 SHA 发布兼容；启用和操作边界见 `docs/GitHub-CI-CD发布手册.md`。 国内前后端签名产物可声明仅替换应用；服务器核对已部署依赖和 Prisma，不一致时停止，不回退常规发布。该路径只切换 dist，失败只回滚应用。 后端健康接口从当前进程读出启动时加载的提交，前端回执与 dist 同步切换，从公开入口校验首页和入口 JS/CSS。两份版本记录随各自组件回滚。打包校验后的压缩包可按 SHA256 原样进入既有传输通道。自动样式发布以两个实际运行版本的累积差异为依据，并在服务器重新判定。
 
 ## 拍题 OCR 坐标约束（#1066，已部署基线，专项验收待完成）
 
@@ -120,13 +123,15 @@ StudentService / ConversationContext 从同会话、当前轮之前的已完成�
 
 试点复用 V1 学生聊天的身份、选书权限、流式过程和保存。按测试账号、单册教材、就绪版本和原件哈希约束检索，校验获准段落的页码、位置及内容哈希后才形成模型输入。试点没有依据时保存无引用的回复。正式教练的候选来源兜底沿用原行为。
 
-非本地试点默认关闭。启用时同时配置 `TEXTBOOK_COACH_PILOT_ACCOUNT_IDS` 和私有 `TEXTBOOK_COACH_PILOT_APPROVAL_PATH`。后者仅接收登记了账号、教材版本、片段和主模型 alias／路由指纹的清单，并经现有国内 AI 网关调用。主模型不匹配、路由变更或请求失败时停止本轮。仅隔离 staging 保留获准的旧直连测试入口。撤下试点账号配置即可恢复原有入口，无数据迁移。
+非本地试点默认关闭。启用时以 `TEXTBOOK_COACH_PILOT_TARGETS` 登记试点的账号、会话和单册教材（`账号ID:会话ID:教材ID`，多条以逗号分隔），并使用私有 `TEXTBOOK_COACH_PILOT_APPROVAL_PATH` 核对教材版本、片段和主模型 alias／路由指纹。同账号的其他会话沿用普通 AI 教练及其原页入口。登记会话跳过普通报告意图分流，选书或审批不匹配时停止本轮。获批请求经现有国内 AI 网关调用，主模型不匹配、路由变化或请求失败时停止本轮。仅隔离 staging 保留获准的旧直连测试入口。撤下试点登记可恢复会话的普通入口，无数据迁移。
 
 ## 普通 AI 教练过程保存（#474，2026-09-21）
 
 StudentService 在普通 V1 SSE 生成前锁定本人 ChatSession，先写入用户原话与助手过程消息；每块正文提交后才推送。ChatMessage 的可空 requestKey/requestHash 约束一次操作身份，contentType 的 process_pending/process_failed/process_stopped 表示未完成过程。原成功事务更新同一消息并记录回答身份与 tutor_answered；取消仅能结束 pending，不能降级已提交成功。刷新读取现有授权投影；pending 明示未完成，不自动重发。ConversationContext 和配置教练历史排除未完成助手正文，保留用户原话。正式任务持久流不变；网关无状态。迁移、回滚限制和实际验收见 `docs/acceptance/2026-09-21-issue-474-process-persistence.md`。
 
-#1181 增量：普通 V1 对话的页面遇到连接错误或未收到完成事件即 EOF 时，使用原会话、原请求体和原幂等键重连一次；浏览器明确离线时至多等 15 秒。已完成时复用后端持久回放，符合既有续写条件时沿原消息继续；不覆盖已显示正文，也不把重连视为新的用户消息。主动停止、切换会话、超时、明确业务失败和卡片提交不走此重连。刷新仍只读取已有历史；服务进程中断留下的 pending 不会被重连强行接管。不修改 SSE 协议、存储或模型路由；前端回滚保留原有过程保存。
+#1181 增量：普通 V1 对话的页面遇到连接错误或未收到完成事件即 EOF 时，使用原会话、原请求体和原幂等键重连一次；浏览器明确离线时至多等 15 秒。已完成时复用后端持久回放，符合既有续写条件时沿原消息继续；不覆盖已显示正文，也不把重连视为新的用户消息。主动停止、切换会话、超时、明确业务失败和卡片提交不走此重连。刷新仍只读取已有历史；服务进程中断留下的 pending 不会被重连强行接管。原断线恢复沿用 SSE 事件、存储和模型路由。普通 V1 教练确认上游首字或正文空闲超时时，现有会话 owner 将尚未完成的助手消息终结为停止，保留已持久化正文。SSE 终止原因和兼容语义见 [CONTRACT](CONTRACT.md) 的 #1181 补充。
+
+#884 错题本目标的学习地图、引导和讲解沿用业务侧 90 秒总期限。兼容讲解和已绑定模型能力的错题 Agent 共用 ChatCompletionPort 的 `wrong-question-guidance` 流式等待策略。已鉴权的 AI 网关据此允许较晚到达的正文。独立拍题会话、普通教练、变式、回顾、识图和非流式继续使用各自的计时，Agent 工具预算和取消不变。新业务服务与旧网关兼容，可在网关先更新后完整取得较长等待。
 
 ## 词库内容结构（2026-09-13，迁移文件已准备）
 
@@ -159,6 +164,8 @@ AI 模型配置统一使用向阳现有 `URL /teacher/models` 与 AiModelsServic
 > 修正：本文件下方历史文字中 “V2 继续兼容原有私表 upsert” 已失效。TutorQualityFeedback 的 V1/V2 提交现共用 context reader 与 sanitizer，唯一写入 canonical aggregate、不可变 revision 和 submit receipt；`chat_message_feedback_v2` 只在 V2 历史 canonical 缺失时作批量只读兼容回退。
 
 学生 V1 AI 教练是一个提示词能力，不另建本地测试状态机。页内教材入口直接把整本教材绑定到新会话；外部知识点入口通过稳定 `contentRef + knowledgePointRef` 调用同一页面，再由 `ContentCatalog.listLearnerKnowledgeScopes` 授权解析展示名，直接创建以知识点命名的会话。两种入口共用服务端提示词读取路径，会话保留所属学科。现有 PromptAdmin 深 Module 经 `TeachingInstructions.resolve` 提供已发布的教练指令：超级管理员配置适用场景与通用/教材资料规则，选择器只经 ChatCompletionPort 请求已配置的 AI Gateway，并校验候选、发布状态及适用范围。其可选运行参数仅传递请求级取消信号，不进入指令、幂等指纹或会话状态。`StudentChatSessionService` 独占新增 `ChatSession.instructionVersionId` 的 CAS 写入；指令正文和版本由 PromptAdmin 独占，普通追问保留不可变版本，明确换目标才更换引用。普通选库聊天没有已固定版本时仍使用轻量上下文，不因后台发布配置隐式切换流程。V1 非流式和 SSE 共用配置教学路径，通用指令可无教材，教材指令仍要求授权和有效检索；缺少教练配置时保留旧教材指令与数学提示词兼容路径。AI 生成的选择/填空题与学生作答通过受限标记保存在既有聊天消息中，只用于交互和后续统计，不直接写掌握度、错题、任务或 LearningRound 状态。
+
+PromptAdmin 持有教练指令的适用范围、发布和版本。行内配置复用原发布事务，将显式教材、学科或全局范围随不可变指令版本冻结。具体教材使用学生教材选择器同一份材料的身份，教材版本字典只用于分组。新选择从会话已授权的所选材料派生范围，按教材、学科、全局的顺序缩小已有选择器的候选范围。省略范围的旧指令继续使用旧绑定，固定版本、普通对话入口和模型边界沿用现有流程。
 
 质量审核员仅通过独立前端入口进入 TutorQualityFeedback 复核页，不获得知识库或通用管理工作区权限。关闭决定与 reviewer、decision、reviewedAt 及 actor-scoped Idempotency-Key/请求指纹 receipt 同事务持久化；同键同载荷重放、同键异载荷失败关闭。
 
@@ -217,6 +224,8 @@ Learning Core 内部的数字稳定引用统一由纯 `canonical-learning-ref` M
 `LearningUnit` 内部的 `LearningRoundHandler` 已拥有自主课时轮次、目标版本、固定三题快照与命令收据；它只组合四个私有窄 capability：`LearnerCourseJourney` 的本人课时资格/撤权复核、`ContentSupply` 的教材修订引用、Teaching Administration 的正式知识点目录，以及 Content 内部的 round-only 题目选择。round 只保存私有题面/判分快照和 claim，不读取角色 HTTP、不复制课程/教材/任务状态，也不直接写聊天消息、`LearningEvidence`、Outbox 或 `StudyTasksDaily`；既有 MicroAssessment 和 Intervention 仍是各自唯一 writer。
 
 `WrongQuestionBook` Stage A 的 lifecycle 安全读在 canonical correction 前提供唯一 owner 的 stable question/content/knowledge-point refs 和 source fence。该 fence 由 lifecycle 状态、已审核或已停用 `Question` 的 review/content version、正式课时归属及完整 question→knowledge-point 关联共同派生；映射或题目版本变化使旧 fence 失效。已停用题保留历史错题只读投影但 action 固定为 `none`，生命周期 writer 不再接受新的订正；它不会重新进入 `QuestionSupply`。该读侧只复用已有 Question 的权威事实，不创建 #73 的 round、assessment、phase 或知识点掌握状态；这是 `Related to #78` 的 A0，而非 #78 完成声明。
+
+普通 AI 教练原生单选卡的结构化独立判错，由 Correction 私有收录 owner 在聊天完成事务中保存。来源绑定本人会话中已保存的原卡和实际作答消息，错题本沿用现有 WrongQuestion 生命周期、回执和列表版本。私有题目保持未公开、待审核，只有完整可核验的来源和本人错题可用于订正，无公共题库发布、课时、小测或知识点掌握写入。
 
 - 只读 preview 不写库；学生带 preview 的 `goalVersion` 明确 `start` 后才创建/恢复 `active` 轮次。状态为 `active | paused | completed`；阶段为 `explanation | micro_assessment | correction | variant_practice | teachback | completed`。开始时 Content 私有 selection owner 返回三题，LearningRound 将安全题面与私有判分快照同 round 保存；非满分时同一 round 固定错题绑定，依次 claim 既有 Correction/Variant writer，变式正确后由 Content owner 排除旧题固定新三题并回到可提交的 `micro_assessment`。学生只提交 opaque selection 或 round/version/答案，不提交题目、错题、教材或知识点身份。通过的费曼阐述只经内部 `LearningTaskScheduler → Intervention` bridge 请求调度；Intervention 从不可变 micro/teachback 因果链计算第 3—7 天窗口，并在同一事务创建/恢复唯一 task 与 `retest_scheduled` receipt。
 - `learning_rounds` 与 `learning_round_command_receipts` 为追加 migration；按 learner 的 PostgreSQL advisory lock、部分唯一 active index、目标唯一键和 `(learner,idempotencyKey)` 收据共同保证同一学生至多一个 active、同键重放或稳定冲突。开始/暂停/恢复均先复核授权和目标/round version；切换或恢复另一轮必须显式 `confirmSwitch`，旧 active 只会被暂停。
@@ -409,6 +418,8 @@ flowchart LR
 
 V18 的 `xiangyang.textbook-local-review/v3` 与 `xiangyang.textbook-question-cards/local-v3` 走独立解码器，保留上述 v2 校验。v3 以同版连续页正文的 Unicode codepoint 跨度核对定义、题干、分问、前置情境与原解；允许同册跨节知识点关联及没有印刷图号的原书裁图，图与题干、原解及知识点文章须分别有双向一致的归属；更宽泛的原始概念关联独立保留，不混作文章配图。题卡全文由跨度生成并完整持久化；结构片段未覆盖全文或丢失水平空白时按原文呈现，JSON 仍保留分问树；教材定义、带跨度分问及原解由原文跨度重建。原书裁图使用附带 SHA256 的无损 WebP 内嵌在同一不可变版本 manifest，由服务器验证格式、大小和解码；不接受远程图片地址。题卡/活动/例解及解答块不进通用 RAG；AI 讲解与精确教材定义继续标记人工待核。服务器维护 CLI 可成对传入 `--book-package`/`--question-cards`，仍调用 VerifiedTextbookImportService，不直接 SQL 写指针。知识库管理预览及原书文件读取均复用目标文档授权；文件授权在打开来源前执行。共享文档读取器仅使用JWT当前角色的有效数据库归属、当前角色grant或直接用户grant；当前admin_super才适用例外，版本化内容/文件及版本读接口均传入同一角色上下文；已有ready原件的不可变读取不受写入开关影响。知识库管理预览经授权后，从同一 current-ready generation 返回结构 manifest 与 contents，按章节及四栏目展示；原解折叠、前置材料不自动带出原解。没有新增数据库 Schema、学生题库或评分入口。已锁定包也可经现有发布上下文的单册步骤进入同一版本服务：真实备份之后才接受固定哈希的三份JSON，复用已留存原书，逐项读回后记录回执；没有通用命令或SQL入口，重放不会把已被后续修订替代的版本切回。
 
+教师知识库的版本化教材目录和结构化正文弹窗通过 `GET /knowledge-admin/documents/:docId/pages/:page` 读取指定物理原页。请求携带目录对应的 `versionRef`，服务端核对当前角色、目标知识库和同一文档的当前就绪版本，再用已校验的私有 PDF 生成单页 PNG。非版本化教材沿用既有原件读取入口。
+
 版本私有 source/content/block/chunk/outline/section 与 retrieval generation/vector 均只归属 `documentVersionId`（或版本私有 parent）；旧 artifact 表继续是 legacy 兼容 owner，直到后续 B2 全入口切流与 generation-1 apply 票完成。#107-A 的私有 seam 不解除 #108/#109 的 B2 依赖。B1 的回填脚本只接受人工 policy manifest，默认 `--dry-run` 以 document ID 稳定分页、读取并核验 legacy source/artifact 后输出脱敏候选/失败报告；本二进制拒绝 `--apply`。没有新增前端或课程内容 binding，不能以旧 outline/section 数字 ID 作为 versioned 教材的长期 binding 身份。
 
 七上数学 V18 的管理浏览与 RAG 章节定位共用 OutlineService，从 current-ready structured manifest 与 source-block 页关系只读投影，有本节sourceOnly原栏目时以其页域定位入口，无此来源才回退全部来源页；前置知识依据保持真实原页；原栏目末页保留同页小节接续，不按下节起页减一截断。当前v3的唯一图号只读清单定位物理页，挂接同版覆盖该页的真实chunk并明确未传像素，不引入题卡或图描述；来源解析保留该准确页。管理入口先核验当前角色和 grant，不要求把不可变版本回填到 legacy 或版本 outline 表；目录保留原稳定引用，四栏目仍复用同版内容预览。新学习的 RAG 快照仅对 KB63 的同源 document522/v3 加入现有固定 PDF 切流，排除该库旧 Markdown，失效失败关闭；其他教材及历史来源读取保持原规则。图表编号与章节码分开识别；当前v3的自然定义问法在既有候选中优先精确原定义，历史问法不覆盖本轮追问，其他解析器保持排名。普通教练来源预览复用既有同版短期文件ticket按需导航原页，前端严格校验本次文档相对同源URL，不先下载整本Blob，不缓存或记录票据；取消、身份变化与晚响应不导航，无新能力调用者保留旧Blob兼容。普通教练持久化适配仅将正整数来源ID组成正式contentRefs；确定性定位的临时负数chunk不伪造实体，原对话来源仍保留，Evidence核心校验不放宽。
@@ -450,7 +461,7 @@ flowchart LR
 
 ### 错题本读取与订正
 
-学生 `WrongBook.vue` 当前使用 A 方案：桌面目录与详情并列，手机点入题目后收起概览与筛选；题面/选项/解析复用共享安全数学富文本渲染。默认兼容路径仍读取 `URL /student/wrong-questions`，重新作答由既有数字订正路由进入 LearningUnit；学习轮次开关开启时保留携带 `wrongQuestionRef` 跳转 V1 的路径。前端严格解码服务端 `isCorrect` / `resolved`，两者独立显示，网络重试复用本次答案的幂等键；不将会下降的兼容 `wrongCount` 说成历史错误累计。多选只兼容无歧义的旧标签序列化格式，不在前端判分。结构化 AI 错题自动入库、上传选五题、诊断档案和回顾排期不由该页面创建，验收边界见 `docs/错题本A方案实施验收.md`。
+学生 `WrongBook.vue` 当前使用 A 方案：桌面目录与详情并列，手机点入题目后收起概览与筛选；题面/选项/解析复用共享安全数学富文本渲染。默认兼容路径仍读取 `URL /student/wrong-questions`，重新作答由既有数字订正路由进入 LearningUnit；学习轮次开关开启时保留携带 `wrongQuestionRef` 跳转 V1 的路径。前端严格解码服务端 `isCorrect` / `resolved`，两者独立显示，网络重试复用本次答案的幂等键；不将会下降的兼容 `wrongCount` 说成历史错误累计。本人列表从同一读侧取得已知累计次数。桌面先展示待订正和已知复错，同组保留原收录次序。多选只兼容无歧义的旧标签序列化格式，不在前端判分。结构化 AI 错题自动入库、上传选五题、诊断档案和回顾排期不由该页面创建，验收边界见 `docs/错题本A方案实施验收.md`。
 
 ```mermaid
 flowchart LR
@@ -540,7 +551,7 @@ flowchart LR
 | 模型提供商适配 Interface | `backend/src/ai-models/adapters/provider-adapter.interface.ts` | RAG、AI 模型管理 | DeepSeek、OpenAI、Anthropic、Ollama 等 Adapter | 代码 Interface |
 | OCR 网络 Seam | `backend/src/ocr/ocr.service.ts` 的 OCR 请求行为 | Knowledge Ingestion | `ocr-service/server.js` 的 HTTP 实现 | 代码 + `OCR_SERVICE_URL` |
 | 数据库连接 Interface | `backend/src/database/database.module.ts` 的 `PRISMA` token | 多数后端 Module | Prisma/PostgreSQL | Prisma Schema |
-| AI 网关部署 Seam | 网关 HTTP | 业务服务模型调用 | 现有发布脚本部署 `prototypes/ai-gateway-prototype/`；独立 New API 接入已按用户缩减范围撤下 | ADR-0001；生产切流状态见 PROJECT_STATUS |
+| AI 网关部署 Seam | 网关 HTTP | 业务服务模型调用 | 现有发布脚本部署 `ai-gateway/`；独立 New API 接入已按用户缩减范围撤下 | ADR-0001；生产切流状态见 PROJECT_STATUS |
 
 ## 学生上传错题闭环
 
@@ -587,7 +598,7 @@ flowchart LR
 
 #1154 本地诊断增量（未部署）：上传/整页识别由 `PhotoStudyController` 内的请求级 `PhotoTimingInterceptor` 观测。合法 `X-Photo-Trace` 启用 AsyncLocalStorage 阶段计时及结构化日志；尚可写的响应附加 Server-Timing。前端当前标签页显式 opt-in 后保留最近200条内存耗时，不发送独立遥测请求，不写入学习事实或指标表。原服务继续拥有授权、状态与事务；不改变 AI Gateway 或数据库依赖。旧客户端无追踪头时保持原行为，无迁移，移除诊断增量可回滚。计时边界、样本和实测证据见 [#1154 诊断记录](docs/acceptance/photo-study-latency/issue1154.md)。
 
-正式四步学习页的地图和普通文字对话继续使用现有 SSE 接口；练习题进行中的文字追问继续使用现有非流式 `URL /coaching/action`。前端对每次请求生成 UUID trace，后端在现有 PhotoCoaching Controller 记录服务耗时，并把同一 trace 传给现有模型调用指标。本人会话授权的 `URL /coaching/map/latency` 与 `URL /coaching/action/latency` 仅收有界、无正文的浏览器耗时；指标写入失败不改变学习结果。练习中非流式追问的 client/server/model 三层也共用 trace，首个正文时间以完整响应到达时间表示，模型非流式调用不伪造首帧。指标都留在已有 `ai_call_metrics`，没有新的学习事实 owner 或数据表。自动定位、逐题识别分别使用 `photo_question_locate` 和 `photo_question_recognize`；旧上传识别仍为 `recognition`。
+正式四步学习页的地图和普通文字对话继续使用现有 SSE 接口；练习题进行中的文字追问继续使用现有非流式 `URL /coaching/action`。前端对每次请求生成 UUID trace，后端在现有 PhotoCoaching Controller 记录服务耗时，并把同一 trace 传给现有模型调用指标。本人会话授权的 `URL /coaching/map/latency` 与 `URL /coaching/action/latency` 仅收有界、无正文的浏览器耗时；指标写入失败不改变学习结果。练习中非流式追问的 client/server/model 三层也共用 trace，首个正文时间以完整响应到达时间表示，模型非流式调用不伪造首帧。指标都留在已有 `ai_call_metrics`，没有新的学习事实 owner 或数据表。自动定位、逐题识别分别使用 `photo_question_locate` 和 `photo_question_recognize`；旧上传识别仍为 `recognition`。整页 Agent 在官方模型流尝试结束时记录 `photo_page_agent`，沿用有效的拍题 trace，或使用 UUID 格式的识别请求编号。首次正文只计可读正文，纯工具输出没有首次正文样本。后台任务的重复读取不增加模型调用记录。
 
 兼容与迁移：旧客户端可不传 trace，原地图、对话和练习响应格式不变；新报送接口只在新客户端调用。先在低流量窗口运行 `20261006090000_photo_study_client_latency_trace`，为新的 `photo_client_%` 操作加部分唯一索引，再部署后端和前端。旧数据没有这些新操作，不回填耗时；管理员页面保留旧操作及旧记录。部署回退先回退前端和后端到兼容版本，索引可保留且不影响旧业务；如需移除，仅在写入新客户端指标停止后单独删除该索引，不做破坏性数据回滚。索引建立期间观察 `ai_call_metrics` 写入锁等待，失败则停止发布并保持旧代码。
 

@@ -88,7 +88,7 @@ test('本地 v19 只通过固定主模型发送获准片段，落点变更或主
   const path = join(dir, 'approval.json')
   const env = { APP_HOST: '127.0.0.1', LOCAL_V19_COACH_APPROVAL_PATH: path,
     DATABASE_URL: 'postgresql://xiangyang_staging@127.0.0.1:55433/xiangyang_staging?schema=public',
-    TEXTBOOK_COACH_PILOT_ACCOUNT_IDS: '', TEXTBOOK_COACH_PILOT_APPROVAL_PATH: '' }
+    TEXTBOOK_COACH_PILOT_TARGETS: '', TEXTBOOK_COACH_PILOT_APPROVAL_PATH: '' }
   const previous = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]))
   Object.assign(process.env, env)
   t.after(async () => {
@@ -166,7 +166,7 @@ test('本地 v19 只通过固定主模型发送获准片段，落点变更或主
     ] }],
   }
   await writeFile(path, JSON.stringify(approval))
-  assert.equal(await selectTextbookPilot(9, [51]), undefined)
+  assert.equal(await selectTextbookPilot(9, 41, [51]), undefined)
   const firstQuestion = '三根木条要满足什么条件，才能围成一个三角形？'
   const answer = await ask(firstQuestion)
   assert.equal(answer?.type, 'completed')
@@ -287,10 +287,11 @@ test('本地 v19 只通过固定主模型发送获准片段，落点变更或主
 
   delete process.env.LOCAL_V19_COACH_APPROVAL_PATH
   process.env.TEXTBOOK_COACH_PILOT_APPROVAL_PATH = path
-  assert.equal(await selectTextbookPilot(8, [11]), undefined)
-  process.env.TEXTBOOK_COACH_PILOT_ACCOUNT_IDS = '8'
-  assert.deepEqual(await selectTextbookPilot(8, [11]), {})
-  assert.equal(await selectTextbookPilot(9, [11]), undefined)
+  assert.equal(await selectTextbookPilot(8, 41, [11]), undefined)
+  process.env.TEXTBOOK_COACH_PILOT_TARGETS = '8:41:11'
+  assert.deepEqual(await selectTextbookPilot(8, 41, [11]), {})
+  assert.equal(await selectTextbookPilot(9, 41, [11]), undefined)
+  assert.equal(await selectTextbookPilot(8, 42, [11]), undefined)
   const routeRevision = digest('approved gateway route')
   await writeFile(path, JSON.stringify({ approvals: [{
     ...approval, book: otherBook,
@@ -305,6 +306,7 @@ test('本地 v19 只通过固定主模型发送获准片段，落点变更或主
   let gatewayFailure = false
   let gatewayAlias = 'different-alias'
   ;(service as any).streamGatewayRouting = { enabled: true }
+  ;(service as any).reportTool = { route: async () => assert.fail('试点问答不得把问题交给普通报告模型') }
   ;(service as any).findGatewayStreamModel = async () => ({ id: 7, modelAlias: gatewayAlias, maxTokens: 100 })
   ;(service as any).llm = new LlmService(prisma, {} as any, {
     complete: async () => { assert.fail('pilot must not fall back to a non-streaming request') },
@@ -328,6 +330,74 @@ test('本地 v19 只通过固定主模型发送获准片段，落点变更或主
   await assert.rejects(ask(otherQuestion), /主模型回答失败/)
   assert.equal(gatewayCalls.length, 2)
   assert.equal(outbound.length, 8)
+})
+
+test('已存在的选书会话保留普通原页入口，试点仅作用于登记的单册会话', async t => {
+  const fixture = createFixture(true)
+  const env = {
+    APP_HOST: '0.0.0.0',
+    TEXTBOOK_COACH_PILOT_ACCOUNT_IDS: '8',
+    TEXTBOOK_COACH_PILOT_TARGETS: '8:42:11',
+    TEXTBOOK_COACH_PILOT_APPROVAL_PATH: '',
+  }
+  const previous = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]))
+  Object.assign(process.env, env)
+  t.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+  })
+  const ordinarySource = {
+    documentId: 82, documentVersionId: 47, fileHash: 'f'.repeat(64), citationLabel: 'S1',
+    knowledgeBaseId: 11, documentName: '合成教材.pdf', fileType: 'pdf',
+    chunkId: 85, pageStart: 42, pageEnd: 42, knowledgeBaseName: '合成教材', snippet: '合成原页。',
+  }
+  const secondSource = {
+    ...ordinarySource, knowledgeBaseId: 12, documentId: 83, documentVersionId: 48,
+    fileHash: 'e'.repeat(64), pageStart: 19, pageEnd: 19,
+  }
+  const sources = new Map([[11, ordinarySource], [12, secondSource]])
+  const citationService = new SourceCitationService(fixture.prisma)
+  ;(fixture.service as any).retrieval.retrieve = async (_question: string, ids: number[]) =>
+    [{ ...sources.get(ids[0]), content: '等式的两边同加一个数，等式仍成立。' }]
+  ;(fixture.service as any).sourceCitations = {
+    resolve: async (chunks: { knowledgeBaseId: number }[]) => chunks.map(chunk => sources.get(chunk.knowledgeBaseId)),
+    selectForAnswer: citationService.selectForAnswer.bind(citationService),
+  }
+  const reportCalls: number[] = []
+  ;(fixture.service as any).reportTool = { route: async (id: number) => {
+    assert.equal(id, 41, '登记会话缺批准时也不能进入普通报告模型')
+    reportCalls.push(id)
+    return null
+  } }
+  const ask = async (id: number) => {
+    for await (const event of fixture.service.streamMessage(id, 8, undefined, { content: '请说明这道教材问题。' })) {
+      if (event.type === 'completed') return event
+    }
+  }
+  for (const [selectedKbIds, source] of [
+    ['[12]', secondSource], ['[11,12]', ordinarySource], ['[11]', ordinarySource],
+  ] as const) {
+    fixture.session.selectedKbIds = selectedKbIds
+    const answer = await ask(41)
+    assert.equal(answer?.content, '这是普通对话回答。')
+    assert.deepEqual(answer?.sources, [source])
+    assert.deepEqual(fixture.messages.at(-1).sources, [source])
+  }
+  assert.equal(fixture.calls.length, 3)
+
+  fixture.session.id = 42
+  await assert.rejects(ask(42), /缺少授权/)
+  await assert.rejects(async () => {
+    for await (const event of fixture.service.streamMessage(42, 8, undefined, {
+      content: '你好', learningMode: 'socratic_guidance',
+    })) assert.notEqual(event.type, 'completed', '缺批准时不能用普通问候完成登记会话')
+  }, /缺少授权/)
+  fixture.session.selectedKbIds = '[12]'
+  await assert.rejects(ask(42), /缺少授权/)
+  assert.equal(fixture.calls.length, 3, '登记者缺批准或换教材时，普通模型也不能接管')
+  assert.deepEqual(reportCalls, [41, 41, 41])
 })
 
 test('未选教材的普通消息直接调用模型，不检索教材也不附加教练提示词', async () => {
@@ -405,6 +475,45 @@ for (const content of ['教材第九页写了什么？', '书上是怎么讲的�
     assert.equal(f.calls.length, 0)
   })
 }
+
+test('普通流式明确请求不存在的教材章节时，初查与补查均不调用模型或保存目录来源', async () => {
+  for (const initialResult of [true, false]) {
+    const f = createFixture(true)
+    const missing = { chunkId: -99, documentId: 21, content: '当前已验收的教材目录中不存在“第九十九章”。' }
+    const retrieval = (f.service as any).retrieval
+    retrieval.readConversationContext = async () => ({ background: '已核对合成教材', chunks: initialResult ? [missing] : [] })
+    retrieval.retrieve = async () => {
+      assert.equal(initialResult, false, '初查已确认章节不存在时不应再次检索')
+      return [missing]
+    }
+    const sourceCitations = (f.service as any).sourceCitations
+    let resolutions = 0
+    sourceCitations.resolve = async () => {
+      resolutions++
+      return [{ citationLabel: 'S1', documentId: 21 }]
+    }
+    sourceCitations.selectForAnswer = (_: string, sources: unknown[]) => sources
+
+    const send = async (content: string) => {
+      const events: any[] = []
+      for await (const event of f.service.streamMessage(41, 8, '合成学生', { content })) events.push(event)
+      return events
+    }
+    const events = await send('请根据教材说明第九十九章的主题。')
+    assert.equal(f.calls.length, 0)
+    assert.equal(resolutions, 0)
+    assert.deepEqual(events[0], { type: 'text_delta', text: missing.content })
+    assert.deepEqual(events.at(-1).sources, [])
+    assert.deepEqual(f.messages.at(-1).sources, [])
+
+    await send('为什么呢？')
+    assert.equal(f.calls.length, 1, '旧问题提到的不存在章节不得阻止普通追问')
+    assert.ok(f.calls[0].options.historyMessages?.length)
+
+    await send('那第一章是怎么讲的？')
+    assert.equal(f.calls.length, 2, '旧章的标记不得冒充当前章的检索结果')
+  }
+})
 
 test('教材单词查询只允许包含完整目标词的片段作为出处', async () => {
   const f = createFixture(true)

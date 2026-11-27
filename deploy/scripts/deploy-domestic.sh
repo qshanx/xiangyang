@@ -77,45 +77,33 @@ stage_frontend_dist() {
   cp -a "$release_dir/frontend/dist/." "$next/"
 }
 
+release_version="$PROJECT_DIR/deploy/scripts/release-version.cjs"
+static_base_url="${FRONTEND_ACCEPTANCE_BASE_URL:-https://$HEALTH_HOST}"
+
+stamp_release() {
+  node "$release_version" stamp-backend "$release_dir/backend/dist" "$DEPLOY_SHA"
+  node "$release_version" stamp-frontend "$release_dir/frontend/dist" "$DEPLOY_SHA"
+}
+
 verify_running_app() {
-  health_started=$SECONDS
-  health_ok=0
+  local health_started=$SECONDS health_ok=0 attempt
   for attempt in {1..15}; do
-    if curl --fail --silent --show-error \
-      --header "Host: $HEALTH_HOST" \
-      "$HEALTH_URL" >/dev/null; then
+    if curl --fail --silent --show-error --max-time 5 \
+      --header "Host: $HEALTH_HOST" --header "Cache-Control: no-cache" "$HEALTH_URL" |
+      node "$release_version" check-backend "$DEPLOY_SHA"; then
       health_ok=1
       break
     fi
     sleep 2
   done
   if [[ "$health_ok" -ne 1 ]]; then
-    echo "健康检查未在 30 秒内通过" >&2
-    false
+    echo "正式服务未报告预期的后端版本：$DEPLOY_SHA" >&2
+    return 1
   fi
 
   printf '发布耗时 服务器/正式服务健康检查: %ss\n' "$((SECONDS - health_started))"
-  # Health only proves that the API process is alive. Verify the public SPA and
-  # its versioned entry asset as well, otherwise a partially switched frontend
-  # would make the browser receive index.html for /assets/*.js.
-  static_base_url="${FRONTEND_ACCEPTANCE_BASE_URL:-https://$HEALTH_HOST}"
-  if [[ ! "$static_base_url" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]]; then
-    echo "前端静态资源验收地址必须是不带路径的 HTTPS 基础地址" >&2
-    false
-  fi
-  asset_path="$(sed -n 's#.*src="\(/assets/[^"]*\.js\)".*#\1#p' "$release_dir/frontend/dist/index.html" | head -n 1)"
-  if [[ -z "$asset_path" ]]; then
-    echo "前端构建产物缺少入口脚本" >&2
-    false
-  fi
-  if ! curl --fail --silent --show-error --retry 3 "$static_base_url/" | grep -F "$asset_path" >/dev/null; then
-    echo "前端静态资源验收失败：首页未引用当前入口脚本" >&2
-    false
-  fi
-  if ! curl --fail --silent --show-error --retry 3 "$static_base_url$asset_path" >/dev/null; then
-    echo "前端静态资源验收失败：入口脚本不可访问" >&2
-    false
-  fi
+  node "$release_version" check-public-backend "$DEPLOY_SHA" "$static_base_url"
+  node "$release_version" check-frontend "$release_dir/frontend/dist" "$static_base_url"
 }
 
 # The artifact branch exits before any maintenance/configuration path is armed.
@@ -304,7 +292,8 @@ if [[ -n "${XIANGYANG_RELEASE_ARTIFACT_FILE:-}" ]]; then
   echo "使用已验签的本地构建产物：domestic ${DEPLOY_SHA}；服务器跳过编译"
 fi
 phase_mark "归档及产物校验"
-if [[ -n "${XIANGYANG_RELEASE_ARTIFACT_FILE:-}" ]]; then
+if [[ -n "${XIANGYANG_RELEASE_ARTIFACT_FILE:-}" ]]; then stamp_release; fi
+if [[ "$artifact_mode" == app-only ]]; then
   same_tree() { [[ -e "$1" && -e "$2" ]] && diff -qr "$1" "$2" >/dev/null; }
   if same_tree "$release_dir/backend/package.json" "$backend_dir/package.json" &&
      same_tree "$release_dir/backend/package-lock.json" "$backend_dir/package-lock.json" &&
@@ -420,6 +409,7 @@ if [[ -z "${XIANGYANG_RELEASE_ARTIFACT_FILE:-}" ]]; then
   )
 fi
 phase_mark "依赖安装及客户端生成"
+if [[ -z "${XIANGYANG_RELEASE_ARTIFACT_FILE:-}" ]]; then stamp_release; fi
 
 # Same-filesystem renames preserve independent old app trees without copying them.
 # Across filesystems retain the original copy-based rollback path.
@@ -977,7 +967,8 @@ fi
   smoke_pid=$!
   trap 'kill "$smoke_pid" 2>/dev/null || true; wait "$smoke_pid" 2>/dev/null || true' EXIT
   for attempt in {1..15}; do
-    if curl --fail --silent --show-error "http://127.0.0.1:$smoke_port/api/health" >/dev/null; then
+    if curl --fail --silent --show-error --max-time 5 "http://127.0.0.1:$smoke_port/api/health" |
+      node "$release_version" check-backend "$DEPLOY_SHA"; then
       exit 0
     fi
     sleep 1

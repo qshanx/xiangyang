@@ -10,7 +10,8 @@ import {
 } from './adapters/prisma-wrong-question-lifecycle-processor'
 import { WrongQuestionBookHandler } from './implementation/wrong-question-book-handler'
 import { createPrismaWrongQuestionNotebookOwner, createPrismaWrongQuestionCoachingOwner, createPrismaPhotoCollectionOwner } from './adapters/prisma/uploaded-wrong-question-state'
-import { WRONG_QUESTION_BOOK, WRONG_QUESTION_NOTEBOOK_OWNER, WRONG_QUESTION_COACHING_OWNER, PHOTO_COLLECTION_OWNER } from './public/v1'
+import { createPrismaCoachCardWrongQuestionOwner } from './adapters/prisma/coach-card-wrong-questions'
+import { WRONG_QUESTION_BOOK, WRONG_QUESTION_NOTEBOOK_OWNER, WRONG_QUESTION_COACHING_OWNER, PHOTO_COLLECTION_OWNER, COACH_CARD_WRONG_QUESTION_OWNER } from './public/v1'
 
 @Module({
   providers: [
@@ -40,7 +41,8 @@ import { WRONG_QUESTION_BOOK, WRONG_QUESTION_NOTEBOOK_OWNER, WRONG_QUESTION_COAC
     { provide: WRONG_QUESTION_NOTEBOOK_OWNER, useFactory: createPrismaWrongQuestionNotebookOwner, inject: ['PRISMA'] },
     { provide: WRONG_QUESTION_COACHING_OWNER, useFactory: createPrismaWrongQuestionCoachingOwner, inject: ['PRISMA'] },
     { provide: PHOTO_COLLECTION_OWNER, useFactory: createPrismaPhotoCollectionOwner, inject: ['PRISMA'] },
+    { provide: COACH_CARD_WRONG_QUESTION_OWNER, useFactory: createPrismaCoachCardWrongQuestionOwner },
   ],
-  exports: [WRONG_QUESTION_BOOK, WRONG_QUESTION_NOTEBOOK_OWNER, WRONG_QUESTION_COACHING_OWNER, PHOTO_COLLECTION_OWNER],
+  exports: [WRONG_QUESTION_BOOK, WRONG_QUESTION_NOTEBOOK_OWNER, WRONG_QUESTION_COACHING_OWNER, PHOTO_COLLECTION_OWNER, COACH_CARD_WRONG_QUESTION_OWNER],
 })
 export class WrongQuestionBookNestModule {}

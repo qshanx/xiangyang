@@ -4,6 +4,7 @@
  */
 export type WrongQuestionBookLegacyItem = {
   wrongQuestionRef: string
+  canCorrectOriginal?: true
   notebookId?: number | null
   questionRef: string
   subject?: string
@@ -13,6 +14,7 @@ export type WrongQuestionBookLegacyItem = {
   sourceLessonTitle?: string
   knowledgePoints: string[]
   knowledgePointStatus?: 'matched' | 'pending' | 'missing'
+  catalogKnowledgePoints?: Array<{ ref: string; name: string; chapterTitle?: string }>
   coachingStarted?: boolean
   coachingCompletedAt?: string
   hasSourceImage?: boolean
@@ -22,6 +24,7 @@ export type WrongQuestionBookLegacyItem = {
   analysis?: string
   errorReason: string
   wrongCount: number
+  errorOccurrenceCount?: number
   resolved: boolean
   createdAt: string
 }

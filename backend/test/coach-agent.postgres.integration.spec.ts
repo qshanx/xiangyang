@@ -182,6 +182,34 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
     return events
   }
   try {
+    await t.test('普通教练 Agent 流式请求沿用排版与答案披露规则', async () => {
+      const target = await session()
+      const question = '解 2x+3=11，只给我第一步提示。'
+      const routed = new RoutedLearningUnit(new LegacyTutorLearningUnit(service, {} as any), {} as any)
+      const http = new StudentController(service, {} as any, {} as any, {} as any, routed as any, {} as any)
+      const frames: string[] = []
+      const before = calls
+      const previousReply = replyText
+      response = 'text'; replyText = '先让等式两边同时减去 3。'
+      try {
+        await http.sendMessageStream(target.id, { content: question, agentUiVersion: 2 }, req,
+          { setHeader() {}, flushHeaders() {}, on() {}, off() {}, write(chunk: string) { frames.push(chunk) }, end() {} } as any)
+        assert.match(frames.join(''), /event: done\b/)
+        assert.equal(calls, before + 1)
+        const request = requests.at(-1)
+        assert.equal(request.tools?.[0]?.function.name, 'present_learning_ui')
+        assert.equal(request.messages.findLast((message: { role: string }) => message.role === 'user')?.content, question)
+        assert.equal((await read(target.id)).at(-1)?.content, replyText)
+        const system = request.messages[0].content
+        assert.match(system, /【教学回复排版】/)
+        assert.ok(system.includes('\\boxed{...}'))
+        assert.ok(system.includes('> **结论：**'))
+        assert.match(system, /只给提示、等待学生作答时，不提前给出或加框答案/)
+      } finally {
+        response = 'card'; replyText = previousReply
+      }
+    })
+
     await t.test('v1 HTTP SSE retry of a v2 pure-UI continuation keeps the original v1 submission and returns one safe readable projection', async () => {
       const compat = await session()
       toolCard = card; response = 'card'
