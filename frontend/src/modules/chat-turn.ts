@@ -183,7 +183,10 @@ async function readTurnStream(
         if (!data.length) continue
         const payload = JSON.parse(data.join('\n'))
         if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('无效回答事件')
-        if (event === 'error') throw new Error('回答流失败')
+        if (event === 'error') {
+          if (payload.reason === 'upstream_timeout') throw new ChatTurnTimeoutError()
+          throw new Error('回答流失败')
+        }
         if (event === 'agent_ui') {
           const decoded = decodeCoachAgentUi(payload.agentUi)
           if (!decoded) throw new Error('互动内容暂时无法读取，请同步记录后重试')
