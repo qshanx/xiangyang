@@ -21,7 +21,7 @@ async function listen(server) {
 async function stop(server) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)) }
 async function gateway(t, routes, env) {
   const reservation = createServer(), port = await listen(reservation); await stop(reservation)
-  const child = spawn(process.execPath, [path.join(root, 'prototypes/ai-gateway-prototype/server.mjs')], {
+  const child = spawn(process.execPath, [path.join(root, 'ai-gateway/server.mjs')], {
     env: { HOST: '127.0.0.1', PORT: String(port), GATEWAY_SECRET: 'a0-synthetic-only',
       AI_GATEWAY_MODEL_ROUTES: JSON.stringify(routes), ...env }, stdio: ['ignore', 'pipe', 'pipe'],
   })

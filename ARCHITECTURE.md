@@ -545,7 +545,7 @@ flowchart LR
 | 模型提供商适配 Interface | `backend/src/ai-models/adapters/provider-adapter.interface.ts` | RAG、AI 模型管理 | DeepSeek、OpenAI、Anthropic、Ollama 等 Adapter | 代码 Interface |
 | OCR 网络 Seam | `backend/src/ocr/ocr.service.ts` 的 OCR 请求行为 | Knowledge Ingestion | `ocr-service/server.js` 的 HTTP 实现 | 代码 + `OCR_SERVICE_URL` |
 | 数据库连接 Interface | `backend/src/database/database.module.ts` 的 `PRISMA` token | 多数后端 Module | Prisma/PostgreSQL | Prisma Schema |
-| AI 网关部署 Seam | 网关 HTTP | 业务服务模型调用 | 现有发布脚本部署 `prototypes/ai-gateway-prototype/`；独立 New API 接入已按用户缩减范围撤下 | ADR-0001；生产切流状态见 PROJECT_STATUS |
+| AI 网关部署 Seam | 网关 HTTP | 业务服务模型调用 | 现有发布脚本部署 `ai-gateway/`；独立 New API 接入已按用户缩减范围撤下 | ADR-0001；生产切流状态见 PROJECT_STATUS |
 
 ## 学生上传错题闭环
 

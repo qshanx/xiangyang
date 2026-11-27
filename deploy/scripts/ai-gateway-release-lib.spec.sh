@@ -77,7 +77,7 @@ grep -F "model-probe $previous_release|$previous_release/deploy/scripts/verify-a
 # The actual release entry point uses start_gateway: only the versioned manifest
 # selects the profile, even when shared environment values disagree.
 : > "$calls"
-domestic_image="$(read_env_value "$PROJECT_DIR" "$PROJECT_DIR/prototypes/ai-gateway-prototype/runtime.domestic.env" AI_GATEWAY_NODE_BASE_IMAGE)"
+domestic_image="$(read_env_value "$PROJECT_DIR" "$PROJECT_DIR/ai-gateway/runtime.domestic.env" AI_GATEWAY_NODE_BASE_IMAGE)"
 [[ "$domestic_image" == public.ecr.aws/docker/library/node@sha256:* ]]
 printf 'AI_GATEWAY_NODE_BASE_IMAGE=%s\n' "$domestic_image" >> "$release_dir/runtime.env"
 start_gateway "$release_dir"

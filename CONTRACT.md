@@ -1092,7 +1092,7 @@ Schema 为 additive migration `20260904090000_pin_coach_instruction_version`，�
 
 ## 语音转写无语音错误（#877，2026-10-25，本地修复）
 
-提供者为 AI 网关和 StudentVoiceInputService，消费者为 HttpVoiceTranscriptionAdapter 及既有三种语音输入宿主。沿用原路由、JSON错误结构和成功响应，仅兼容性新增 `no_speech` 字符串码；内部唯一机器类型见 `backend/src/learning-core/ports/voice-transcription.port.ts`，网关实际序列化约束由 `prototypes/ai-gateway-prototype/transcription.spec.mjs` 校验，学生侧异常映射由后端服务/Adapter回归校验。
+提供者为 AI 网关和 StudentVoiceInputService，消费者为 HttpVoiceTranscriptionAdapter 及既有三种语音输入宿主。沿用原路由、JSON错误结构和成功响应，仅兼容性新增 `no_speech` 字符串码；内部唯一机器类型见 `backend/src/learning-core/ports/voice-transcription.port.ts`，网关实际序列化约束由 `ai-gateway/transcription.spec.mjs` 校验，学生侧异常映射由后端服务/Adapter回归校验。
 
 仅提供商HTTP成功且明确返回静音20000003或空音频45000002时，网关返回HTTP422、error.code=no_speech；Adapter使用固定可行动中文提示，不透传上游消息，学生接口经既有异常过滤器返回HTTP400、code=400、errorCode=no_speech及固定message。前端保留草稿并允许重录，仅手动发送文字。提供商HTTP失败、限流、认证、超时或未知业务码不能被降级成无语音或成功；原有关闭、所有权、配额、并发与取消保护保持。
 

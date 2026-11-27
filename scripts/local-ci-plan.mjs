@@ -48,6 +48,8 @@ const ciFiles = new Set([
   'deploy/scripts/ai-gateway-release-lib.sh', 'deploy/scripts/ai-gateway-release-lib.spec.sh',
   'deploy/scripts/deploy-ai-gateway-release.sh', 'deploy/scripts/verify-ai-gateway-model.sh',
   'deploy/scripts/speech-probe-failure.mjs', 'deploy/scripts/speech-probe-failure.spec.mjs',
+  'deploy/scripts/gateway-build-context.spec.mjs', 'deploy/scripts/configure-domestic-coach-agent.spec.mjs', 'scripts/pre-release-check.sh',
+  'ai-gateway/.env.example', 'ai-gateway/runtime.domestic.env',
   'prototypes/ai-gateway-prototype/.env.example',
   'prototypes/ai-gateway-prototype/runtime.domestic.env',
 ])
@@ -415,7 +417,7 @@ function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles, integratio
     const packageName = file.split('/')[0]
     return [packageName === 'ocr-service' ? 'ocr' : packageName]
   }
-  if (/^prototypes\/ai-gateway-prototype\/package(-lock)?\.json$/.test(file)) return ['gateway']
+  if (/^(?:ai-gateway|prototypes\/ai-gateway-prototype)\/package(-lock)?\.json$/.test(file)) return ['gateway']
   if (/^services\/pi-report\/package(-lock)?\.json$/.test(file)) return ['backend', 'config']
   if (/^deploy-package\/backend\/(package(-lock)?\.json|tsconfig[^/]*|prisma\/tsconfig\.json)$/.test(file)) return ['backend', 'config']
   if (/^tests\/e2e\/package(-lock)?\.json$/.test(file)) return ['backend', 'frontend']
@@ -429,7 +431,7 @@ function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles, integratio
   if (file === 'backend/scripts/ocr-page-images.swift') return ['backend', 'ocr']
   if (/^ocr-service\/(Dockerfile|photo-layout\.js|photo-layout\.schema\.json)$/.test(file)) return ['ocr']
   if (/^ocr-service\/(server\.js|test\/)/.test(file)) return ['ocr']
-  if (/^prototypes\/ai-gateway-prototype\/(server|verify|coach-agent\.spec|transcription\.spec)\.mjs$/.test(file)) return ['gateway']
+  if (/^(?:ai-gateway|prototypes\/ai-gateway-prototype)\/(server|verify|coach-agent\.spec|transcription\.spec)\.mjs$/.test(file)) return ['gateway']
   return null
 }
 export function classify(files, readAloudVersionOnly = false, diagramOnlyFiles = new Set(), integrationComponents = new Map()) {
@@ -554,6 +556,22 @@ export function changes(base, source) {
     } catch { /* New/deleted/unreadable files cannot use the prompt exception. */ }
   }
   const integrationComponents = new Map()
+  const previousGatewayRoot = 'prototypes/ai-gateway-prototype/'
+  const gatewayRoot = 'ai-gateway/'
+  if (files.includes(previousGatewayRoot + 'server.mjs') && files.includes(gatewayRoot + 'server.mjs')) {
+    // A byte- and mode-identical relocation keeps the existing gateway scope.
+    // Edits to previously unknown inputs remain subject to the ordinary gate.
+    const renames = git('diff', '--raw', '--diff-filter=R', '--find-renames=100%', '-z', base, '--', previousGatewayRoot, gatewayRoot).split('\0')
+    for (let i = 0; i + 2 < renames.length; i += 3) {
+      const [modeBefore, modeAfter, , , status] = renames[i].slice(1).split(' ')
+      const [, previous, current] = renames.slice(i, i + 3)
+      if (status !== 'R100' || modeBefore !== modeAfter || !previous.startsWith(previousGatewayRoot)
+        || current !== gatewayRoot + previous.slice(previousGatewayRoot.length)) continue
+      for (const file of [previous, current]) {
+        if (classify([file]) === 'full') integrationComponents.set(file, 'gateway')
+      }
+    }
+  }
   for (const runner of ['backend/scripts/test-with-isolated-postgres.sh', 'backend/scripts/test-photo-study-postgres.sh', 'backend/scripts/test-test-center-postgres.sh', 'backend/scripts/test-learning-report-postgres.sh']) {
     if (!files.includes(runner)) continue
     try {
