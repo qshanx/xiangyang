@@ -1,0 +1,6 @@
+{
+  "phase": "before",
+  "condition": "same synthetic B session fails under old account-wide gate",
+  "runtimeErrors": [],
+  "fixturePeripheralResponses": []
+}

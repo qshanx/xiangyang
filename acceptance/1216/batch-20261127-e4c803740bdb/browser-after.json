@@ -1,0 +1,37 @@
+{
+  "phase": "after",
+  "calls": [
+    [
+      "ordinary-report-intent",
+      false
+    ],
+    [
+      "gateway",
+      false
+    ],
+    [
+      "gateway",
+      true
+    ]
+  ],
+  "originalPages": [
+    {
+      "book": "a",
+      "page": 12,
+      "path": "/api/student/source-files/1",
+      "actualPdf": true,
+      "version": "1",
+      "hash": "8fd13e5c010b343067c2c05b5bc948f5052da2be052f0e279f888e51856ac6cb"
+    },
+    {
+      "book": "a",
+      "page": 12,
+      "path": "/api/student/source-files/1",
+      "actualPdf": true,
+      "version": "1",
+      "hash": "8fd13e5c010b343067c2c05b5bc948f5052da2be052f0e279f888e51856ac6cb"
+    }
+  ],
+  "runtimeErrors": [],
+  "fixturePeripheralResponses": []
+}

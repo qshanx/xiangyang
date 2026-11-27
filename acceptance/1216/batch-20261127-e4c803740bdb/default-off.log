@@ -1,0 +1,2 @@
+[Nest] 42980  - 11/27/2026, 7:08:49 PM     LOG [AdapterRegistry] AdapterRegistry initialized: 16 adapters
+{"name":"PASS","data":{"mode":"空登记且同账号同书审批文件存在","write":201,"stream":201,"events":["start","done"],"reload":200,"restored":"普通合成回答。","source":[1,1,1,"2909adbafdfc535e9100743278dbb358cf114f3534ffe09eb6b9828009b43f27",12,12],"databasePersisted":true,"modelCalls":[["ordinary-report-intent","unpinned"],["gateway","unpinned"]]}}
