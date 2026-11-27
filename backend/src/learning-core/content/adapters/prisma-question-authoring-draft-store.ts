@@ -1,3 +1,4 @@
+import { PRIVATE_COACH_CARD_ORIGIN } from '../../correction/public/v1/coach-card-wrong-question-owner.interface'
 import { LearningCoreError } from '../../public/v1/errors'
 import { createHash, randomUUID } from 'node:crypto'
 import type { BindPublishedQuestionCommand, BoundPublishedQuestion, CopyQuestionAsDraftCommand, CreateQuestionDraftCommand, CreatedQuestionDraft, ImportQuestionBankMarkdownCommand, ImportedQuestionBank, PublishedQuestionDraft, PublishQuestionDraftCommand, QuestionAuthoringDetail, QuestionAuthoringDraftStore, QuestionAuthoringListItem, QuestionAuthoringListResult, QuestionDraftInput, RetiredPublishedQuestion, RetirePublishedQuestionCommand, RevisedQuestionDraft, ReviseQuestionDraftCommand } from '../implementation/question-authoring-owner'
@@ -179,6 +180,7 @@ export class PrismaQuestionAuthoringDraftStore implements QuestionAuthoringDraft
       const questions = await this.prisma.question.findMany({
         where: {
           questionBankId: bank.id,
+          origin: { not: PRIVATE_COACH_CARD_ORIGIN },
           ...(afterId === undefined ? {} : { id: { lt: afterId } }),
           ...(input.state === 'draft' ? { authoringState: 'draft' } : {}),
           ...(input.state === 'published' ? { authoringState: { in: ['published_unbound', 'published_ready'] } } : {}),
@@ -207,7 +209,7 @@ export class PrismaQuestionAuthoringDraftStore implements QuestionAuthoringDraft
       if (questionId === null) throw new LearningCoreError('invalid_command', '题目详情请求无效')
       const bank = await this.prisma.questionBank.findUnique({ where: { courseId }, select: { id: true } })
       if (!bank) throw new LearningCoreError('not_found', '题目不存在')
-      const question = await this.prisma.question.findFirst({ where: { id: questionId, questionBankId: bank.id }, select: questionForDetailSelect })
+      const question = await this.prisma.question.findFirst({ where: { id: questionId, questionBankId: bank.id, origin: { not: PRIVATE_COACH_CARD_ORIGIN } }, select: questionForDetailSelect })
       if (!question) throw new LearningCoreError('not_found', '题目不存在')
       return this.toDetail(question, teacherId)
     } catch (error) {

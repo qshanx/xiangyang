@@ -1,5 +1,7 @@
 import type { Prisma, PrismaClient } from '@prisma/client'
 import type { WrongQuestionBookLegacyItem, WrongQuestionBookSummary } from '../implementation/wrong-question-book-legacy'
+import { PRIVATE_COACH_CARD_ORIGIN } from '../public/v1/coach-card-wrong-question-owner.interface'
+import { isPrivateCoachCardSource } from './prisma/coach-card-wrong-questions'
 import type { WrongQuestionBookReader } from '../implementation/wrong-question-book-reader'
 import { requireCanonicalNumericLearningRef } from '../../implementation/require-command-learning-ref'
 
@@ -7,11 +9,17 @@ const wrongQuestionSelect = {
   id: true,
   notebookId: true,
   questionId: true,
+  sourceType: true,
+  sourceContextRef: true,
+  sourceContentVersion: true,
+  correctionStatus: true,
+  stateVersion: true,
+  errorOccurrenceCount: true,
+  sourceVersion: true,
   userAnswer: true,
   correctAnswer: true,
   errorReason: true,
   wrongCount: true,
-  errorOccurrenceCount: true,
   uploadCoachCard: true,
   sourceImage: { select: { id: true } },
   coachingState: true,
@@ -23,6 +31,17 @@ const questionSelect = {
   id: true,
   type: true,
   subjectId: true,
+  createdById: true,
+  origin: true,
+  status: true,
+  chapterId: true,
+  knowledgePointId: true,
+  authoringState: true,
+  reviewStatus: true,
+  reviewVersion: true,
+  contentHash: true,
+  sourceRef: true,
+  correctAnswer: true,
   title: true,
   analysis: true,
   chapter: {
@@ -34,7 +53,7 @@ const questionSelect = {
     },
   },
   knowledgePoints: {
-    select: { knowledgePoint: { select: { id: true, name: true, chapterId: true } } },
+    select: { knowledgePointId: true, knowledgePoint: { select: { id: true, name: true, chapterId: true } } },
   },
   options: {
     select: { label: true, content: true },
@@ -133,6 +152,11 @@ export class PrismaWrongQuestionBookReader implements WrongQuestionBookReader {
 
     return wrongQuestions.map(item => {
       const question = questionById.get(item.questionId)
+      const canCorrectOriginal = item.sourceType === PRIVATE_COACH_CARD_ORIGIN && item.correctionStatus === 'pending'
+        && item.wrongCount > 0 && Number.isSafeInteger(item.stateVersion) && Number(item.stateVersion) > 0
+        && Number.isSafeInteger(item.errorOccurrenceCount) && Number(item.errorOccurrenceCount) > 0
+        && typeof item.sourceVersion === 'string' && /^[a-f0-9]{64}$/.test(item.sourceVersion)
+        && question && isPrivateCoachCardSource({ ...item, userId, question })
       const uploaded = uploadedQuestion(item.uploadCoachCard)
       const recognized = (item.uploadCoachCard as any)?.knowledgeTags?.recognizedQuestion
       const recognizedQuestion = uploadedQuestion(recognized)
@@ -157,6 +181,7 @@ export class PrismaWrongQuestionBookReader implements WrongQuestionBookReader {
       const completedAt = (coachingState?.conversation?.completion ?? coachingState?.completion)?.completedAt
       return {
         wrongQuestionRef: `wrong-question:${item.id}`,
+        ...(canCorrectOriginal ? { canCorrectOriginal: true as const } : {}),
         notebookId: item.notebookId ?? null,
         questionRef: `question:${item.questionId}`,
         ...(subject ? { subject } : {}),

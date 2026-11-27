@@ -8,6 +8,13 @@
 
 计时起点在 Nest Controller 拦截器，包含 multipart 接收与方法执行，不包括前置代理缓冲、鉴权前处理、响应序列化和回传。`agent_total` 包含工具保存及运行校验，不得与其子阶段直接相加或当作纯模型生成时间；HTTP 成功也不表示识别业务成功。使用方式、样本及真实站点基线见 [性能诊断记录](docs/acceptance/photo-study-latency/issue1154.md)。
 
+## 普通 AI 教练原生题卡错题收录
+
+- 普通学生教练中的已保存原生单选卡，绑定本人实际作答与独立判错后，才在聊天完成事务中收录。必须具备题干、完整选项、提交选项、独立参考选项与有效提示。正确、不确定、无法建立来源的作答继续原反馈。拍题、课堂、订正练习和互动诊断工具不进入此路径。
+- 同一作答消息只记录一次，同卡新的错误作答递增本题发生次数。回合完成事件及刷新回读保留已提交的收录信息，未成功不显示收录。私有题仍为 `status=0`、`pending_review`，正式供给、管理审核和教师题库均按专属来源排除；原题读取与订正只允许本人，订正同时核验 WrongQuestion 归属、来源与题面内容版本。私有题订正的审核、学习证据和生命周期收据同事务提交，旧订正回执的重放不再写入状态。
+- 已登录学生本人错题列表可为待订正且通过来源和题面核验的私有单选题返回 `canCorrectOriginal: true`。桌面「待订正」中的「开始订正」沿既有顺序选择这一题时，打开既有原题作答区。详情、跟着学习和其它列表入口照原有方式操作。
+- 继续复用已有消息、题目、错题本与生命周期表，无迁移，公开请求字段兼容。启用首条私有写入之前先部署私有题目读取门禁；有记录后，回退写入时继续保留私有读取授权和现存历史。不得回滚到会跨学生读取私有题目的旧版本。
+
 ## 整页拍题 Agent（#1109）
 
 新增网络字段与命令的唯一机器契约为 [photo-agent-contract.ts](backend/src/student/photo-study/photo-agent-contract.ts)，由拍题模块维护，前后端直接引用类型/解码；JSON Schema 校验实际序列化投影。旧 BatchView 基础字段仍沿原拍题接口，本文不复制其字段表。最低保证及验证合同见 [Spec](docs/specs/2026-10-26-photo-page-agent.md)。
@@ -1034,6 +1041,10 @@ V2 payload、事件和 replay 不得含 ORM ID、答案、题目正文、讲解�
 `URL /teacher/prompts` 复用现有指令管理 HTTP。`POST /prompt-admin`、`PUT /prompt-admin/:id`、`DELETE /prompt-admin/:id` 和排序要求服务端当前角色为 `admin_super`；既有角色或权限清单不替代当前角色校验。读取仍要求 `prompt:view`。
 
 创建/修改新增 `coachEnabled?: boolean`、`requiresKnowledgeBase?: boolean`，同时使用已有 `description` 作为适用场景（教练指令必填，最多 1000 字）、`systemPrompt`（1–30000 字）、`knowledgeBaseIds` 和 `status: 0 | 1 | 2`。省略 coachEnabled 保持已有指令用途；前端新建默认为教练指令草稿。通用指令不绑定知识库；教材指令绑定为空时适用于当前学生已授权教材。已发布配置最多 100 条进入选择候选，超限返回 unavailable。
+
+#494 和 #880 的列表行内配置沿用现有创建和更新入口。可选 `coachScope: { subjectId: number | null; materialId: number | null }` 随指令回读，省略时保留原配置。双空适用全局，仅指定学科适用该学科全部教材。选择具体教材时同时提供所属学科；`materialId` 对应学生「选择教材」里所选的具体材料，与教材所属版本字典分组分开。服务端校验材料与学科关系，在原版本发布事务内拒绝同一已发布范围的重复指令。`GET /prompt-admin/coach-scope-options` 仅允许当前超级管理员角色访问，沿用 `prompt:view`，返回 `{ subjects: [{ id, name }], textbooks: [{ id, name, subjectId, gradeName }] }`，其中 `textbooks[].id` 对应 `materialId`，`gradeName` 可为空。未显式配置范围的指令继续使用旧知识库绑定。
+
+教学范围取自服务端已授权且所选的材料。新选择按具体教材、学科、全局筛选，再走现有教学选择与版本固定。选中同学科的多册时匹配学科范围；材料范围无法确定时使用全局或现有兼容规则。已有会话沿用固定版本及现行换目标条件。空会话在首条消息写入前换教材时清除旧指令引用，下一次发送重新选择。范围和旧绑定保存在现有配置与不可变 JSON 快照，无需数据库迁移；回滚前可停用显式范围规则，旧版仍能读取旧知识库绑定。
 
 发布在事务中生成不可变 KnowledgePromptVersion，并更新 currentVersionId；同内容保存不生成重复版本。升级为教练指令时脱离旧知识库 1:1 写入口；旧 N:N 默认指令保留兼容。DELETE 语义改为停用并保留历史，不再物理删除；释放默认绑定。停用后下一轮提问停止使用该指令，已经开始的模型请求不做远程撤回。
 

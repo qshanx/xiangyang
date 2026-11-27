@@ -159,6 +159,8 @@ AI 模型配置统一使用向阳现有 `URL /teacher/models` 与 AiModelsServic
 
 学生 V1 AI 教练是一个提示词能力，不另建本地测试状态机。页内教材入口直接把整本教材绑定到新会话；外部知识点入口通过稳定 `contentRef + knowledgePointRef` 调用同一页面，再由 `ContentCatalog.listLearnerKnowledgeScopes` 授权解析展示名，直接创建以知识点命名的会话。两种入口共用服务端提示词读取路径，会话保留所属学科。现有 PromptAdmin 深 Module 经 `TeachingInstructions.resolve` 提供已发布的教练指令：超级管理员配置适用场景与通用/教材资料规则，选择器只经 ChatCompletionPort 请求已配置的 AI Gateway，并校验候选、发布状态及适用范围。其可选运行参数仅传递请求级取消信号，不进入指令、幂等指纹或会话状态。`StudentChatSessionService` 独占新增 `ChatSession.instructionVersionId` 的 CAS 写入；指令正文和版本由 PromptAdmin 独占，普通追问保留不可变版本，明确换目标才更换引用。普通选库聊天没有已固定版本时仍使用轻量上下文，不因后台发布配置隐式切换流程。V1 非流式和 SSE 共用配置教学路径，通用指令可无教材，教材指令仍要求授权和有效检索；缺少教练配置时保留旧教材指令与数学提示词兼容路径。AI 生成的选择/填空题与学生作答通过受限标记保存在既有聊天消息中，只用于交互和后续统计，不直接写掌握度、错题、任务或 LearningRound 状态。
 
+PromptAdmin 持有教练指令的适用范围、发布和版本。行内配置复用原发布事务，将显式教材、学科或全局范围随不可变指令版本冻结。具体教材使用学生教材选择器同一份材料的身份，教材版本字典只用于分组。新选择从会话已授权的所选材料派生范围，按教材、学科、全局的顺序缩小已有选择器的候选范围。省略范围的旧指令继续使用旧绑定，固定版本、普通对话入口和模型边界沿用现有流程。
+
 质量审核员仅通过独立前端入口进入 TutorQualityFeedback 复核页，不获得知识库或通用管理工作区权限。关闭决定与 reviewer、decision、reviewedAt 及 actor-scoped Idempotency-Key/请求指纹 receipt 同事务持久化；同键同载荷重放、同键异载荷失败关闭。
 
 会话删除只在已验证本人会话的同一事务内调用 TutorQualityFeedback 私有 deletion participant；V1 单删仅将 identity 标为 `soft_deleted` 并递增 identityVersion，保留 canonical feedback/revision/receipt 但所有读取与提交失败关闭。V1 clearAll/V2 删除先锁定 identity，再按 receipt、revision、aggregate、identity 顺序物理清理后继续消息/会话；失败整单回滚，跨用户会话不触发清理。
@@ -216,6 +218,8 @@ Learning Core 内部的数字稳定引用统一由纯 `canonical-learning-ref` M
 `LearningUnit` 内部的 `LearningRoundHandler` 已拥有自主课时轮次、目标版本、固定三题快照与命令收据；它只组合四个私有窄 capability：`LearnerCourseJourney` 的本人课时资格/撤权复核、`ContentSupply` 的教材修订引用、Teaching Administration 的正式知识点目录，以及 Content 内部的 round-only 题目选择。round 只保存私有题面/判分快照和 claim，不读取角色 HTTP、不复制课程/教材/任务状态，也不直接写聊天消息、`LearningEvidence`、Outbox 或 `StudyTasksDaily`；既有 MicroAssessment 和 Intervention 仍是各自唯一 writer。
 
 `WrongQuestionBook` Stage A 的 lifecycle 安全读在 canonical correction 前提供唯一 owner 的 stable question/content/knowledge-point refs 和 source fence。该 fence 由 lifecycle 状态、已审核或已停用 `Question` 的 review/content version、正式课时归属及完整 question→knowledge-point 关联共同派生；映射或题目版本变化使旧 fence 失效。已停用题保留历史错题只读投影但 action 固定为 `none`，生命周期 writer 不再接受新的订正；它不会重新进入 `QuestionSupply`。该读侧只复用已有 Question 的权威事实，不创建 #73 的 round、assessment、phase 或知识点掌握状态；这是 `Related to #78` 的 A0，而非 #78 完成声明。
+
+普通 AI 教练原生单选卡的结构化独立判错，由 Correction 私有收录 owner 在聊天完成事务中保存。来源绑定本人会话中已保存的原卡和实际作答消息，错题本沿用现有 WrongQuestion 生命周期、回执和列表版本。私有题目保持未公开、待审核，只有完整可核验的来源和本人错题可用于订正，无公共题库发布、课时、小测或知识点掌握写入。
 
 - 只读 preview 不写库；学生带 preview 的 `goalVersion` 明确 `start` 后才创建/恢复 `active` 轮次。状态为 `active | paused | completed`；阶段为 `explanation | micro_assessment | correction | variant_practice | teachback | completed`。开始时 Content 私有 selection owner 返回三题，LearningRound 将安全题面与私有判分快照同 round 保存；非满分时同一 round 固定错题绑定，依次 claim 既有 Correction/Variant writer，变式正确后由 Content owner 排除旧题固定新三题并回到可提交的 `micro_assessment`。学生只提交 opaque selection 或 round/version/答案，不提交题目、错题、教材或知识点身份。通过的费曼阐述只经内部 `LearningTaskScheduler → Intervention` bridge 请求调度；Intervention 从不可变 micro/teachback 因果链计算第 3—7 天窗口，并在同一事务创建/恢复唯一 task 与 `retest_scheduled` receipt。
 - `learning_rounds` 与 `learning_round_command_receipts` 为追加 migration；按 learner 的 PostgreSQL advisory lock、部分唯一 active index、目标唯一键和 `(learner,idempotencyKey)` 收据共同保证同一学生至多一个 active、同键重放或稳定冲突。开始/暂停/恢复均先复核授权和目标/round version；切换或恢复另一轮必须显式 `confirmSwitch`，旧 active 只会被暂停。

@@ -4,6 +4,7 @@
  */
 export type WrongQuestionBookLegacyItem = {
   wrongQuestionRef: string
+  canCorrectOriginal?: true
   notebookId?: number | null
   questionRef: string
   subject?: string

@@ -393,7 +393,9 @@ function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles, integratio
 
   if (/^docs\/acceptance\/photo-study-latency\/[^/]+\.png$/.test(file)) return []
   if (/^(docs\/.*\.md|README\.md|AGENTS\.md|CLAUDE\.md|CLAUDE_MAP\.md|PROJECT_STATUS\.md|ARCHITECTURE\.md|CONTEXT\.md|CONTRACT\.md|PROJECT_LOG\.md|TESTS\.md|REGRESSION\.md|LESSONS\.md)$/.test(file)) return []
-  if (file === 'scripts/run-core-learning-browser.sh') return ['backend', 'config', 'frontend']
+  if (file === 'scripts/run-core-learning-browser.sh' || file === 'scripts/run-coach-card-wrongbook.sh') {
+    return ['backend', 'config', 'frontend']
+  }
   if (ciFiles.has(file) || file === '.github/local-ci-trusted-signers.json' || /^scripts\/test\/local-ci-.*\.spec\.mjs$/.test(file) || file.startsWith('.githooks/') || /^\.github\/(workflows\/[^/]+\.yml|actions\/[^/]+\/action\.yml)$/.test(file)) return ['config']
   if (diagramOnlyFiles.has(file) || coachPromptFiles.has(file)) return ['coach-prompts']
   if (readAloudTests.has(file) || (file === readAloudService && readAloudVersionOnly)) return ['read-aloud']

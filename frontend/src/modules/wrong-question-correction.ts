@@ -10,6 +10,7 @@ export type WrongQuestionOption = { label: string; content: string }
 type CatalogKnowledgePoint = { ref: string; name: string; chapterTitle?: string }
 export type WrongQuestionItem = {
   notebookId?: number | null
+  canCorrectOriginal?: true
   coachingStarted?: boolean
   coachingCompletedAt?: string
   id: number
@@ -157,6 +158,7 @@ export function decodeWrongQuestionList(value: unknown): WrongQuestionItem[] {  
     const catalogKnowledgePoints = decodeCatalogKnowledgePoints(view.catalogKnowledgePoints)
     return {
       id, questionId: positiveId(view.questionId), isResolved: view.isResolved,
+      ...(view.canCorrectOriginal === true && view.isResolved === false ? { canCorrectOriginal: true as const } : {}),
       notebookId: view.notebookId == null ? null : positiveId(view.notebookId),
       coachingStarted: view.coachingStarted === true,
       ...(typeof view.coachingCompletedAt === 'string' && Number.isFinite(Date.parse(view.coachingCompletedAt)) ? { coachingCompletedAt: view.coachingCompletedAt } : {}),

@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { LlmService, type AnswerOptions } from '../src/rag/llm.service'
 import { ConversationContext } from '../src/rag/conversation-context'
-import { COACH_ANSWER_PENDING } from '../src/rag/coach-answer-feedback'
+import { COACH_ANSWER_PENDING, type VerifiedIncorrectCoachAnswer } from '../src/rag/coach-answer-feedback'
 import { resolveCoachAnswer } from '../src/rag/ai-coach-answer-context'
 import { OpenAiAdapter } from '../src/ai-models/adapters/providers/openai.adapter'
 import { encrypt } from '../src/common/crypto.util'
@@ -210,4 +210,36 @@ test('pending result offers a new attempt that binds its saved source and can be
   assert.doesNotMatch(JSON.stringify(requests[1]), /studentAnswer|selectedOption|AI_COACH_ANSWER|参考答案暂时/)
   assert.deepEqual(saved.slice(0, 2), originalSnapshot)
   assert.equal(saved[2].content, first.content, 'new success does not overwrite the old pending reply')
+})
+
+
+test('only a fully bound independently verified wrong selection with a usable hint reaches collection', async () => {
+  for (const scenario of [
+    { selection: 'A', payload: { answer: 'C', hint: '先给等式两边同时除以 3。' }, expected: 1 },
+    { selection: 'C', payload: { answer: 'C', hint: '先给等式两边同时除以 3。' }, expected: 0 },
+    { selection: 'A', payload: { answer: null }, expected: 0 },
+    { selection: 'A', payload: { answer: 'C' }, expected: 0 },
+    { selection: 'A', payload: { answer: 'C', hint: '已加入错题本。' }, expected: 0, rejectedHint: true },
+    { selection: 'A', payload: { answer: 'C', hint: '系统已保 存，收​录成功。' }, expected: 0, rejectedHint: true },
+    { selection: 'A', payload: { answer: 'C', hint: '[不安全字段]' }, expected: 0 },
+  ]) {
+    const grading: VerifiedIncorrectCoachAnswer[] = []
+    const service = new LlmService({} as any, {} as any, { complete: async () => ({ content: JSON.stringify(scenario.payload) }) } as any)
+    const input = await options(scenario.selection)
+    input.onIncorrectCoachAnswer = answer => { grading.push(answer) }
+    const result = await service.answerWithGatewayModel('本次作答', [], 'test', 8192, input)
+    if (scenario.rejectedHint) {
+      assert.match(result.content, /两者不一致/)
+      assert.match(result.content, /原因待确认/)
+      assert.doesNotMatch(result.content, /加入错题本|收​录成功|系统已保/)
+    }
+    assert.equal(grading.length, scenario.expected)
+    if (scenario.expected) {
+      assert.equal(grading[0].answer.sourceMessageId, 42)
+      assert.match(grading[0].answer.sourceMessageDigest || '', /^[a-f0-9]{64}$/)
+      assert.equal(grading[0].selectedLabel, 'A')
+      assert.equal(grading[0].correctLabel, 'C')
+      assert.equal(grading[0].hint, scenario.payload.hint)
+    }
+  }
 })

@@ -1,3 +1,4 @@
+import { PRIVATE_COACH_CARD_ORIGIN } from '../../correction/public/v1/coach-card-wrong-question-owner.interface'
 import { createHash } from 'node:crypto'
 import { LearningCoreError } from '../../public/v1/errors'
 import { readCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
@@ -573,7 +574,7 @@ export class PrismaQuestionSupply implements QuestionSupply, PaperQuestionSelect
           sourceLabel: true, reviewStatus: true, reviewVersion: true, contentHash: true, authoringState: true, status: true,
           options: { select: { label: true, content: true, isCorrect: true }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] }, knowledgePoints: { select: { knowledgePointId: true } },
         } })
-        if (!current) throw new LearningCoreError('not_found', '题目不存在')
+        if (!current || current.origin === PRIVATE_COACH_CARD_ORIGIN) throw new LearningCoreError('not_found', '题目不存在')
         if (current.reviewVersion !== command.expectedReviewVersion) throw new LearningCoreError('invalid_state', '题目审核版本已变化')
         const contentHash = this.contentHash(current)
         const status = command.decision === 'approve' ? 'approved' : command.decision === 'reject' ? 'rejected' : 'retired'
@@ -663,7 +664,8 @@ export class PrismaQuestionSupply implements QuestionSupply, PaperQuestionSelect
 
   private isUsable(question: QuestionRow, scope: { chapterId: number | null; knowledgePointId: number | null }) {
     const hasPrimary = question.knowledgePointId !== null && question.knowledgePointId === scope.knowledgePointId && question.knowledgePoints.some(item => item.knowledgePointId === question.knowledgePointId)
-    return (question.authoringState === null || question.authoringState === 'published_ready')
+    return question.origin !== PRIVATE_COACH_CARD_ORIGIN
+      && (question.authoringState === null || question.authoringState === 'published_ready')
       && question.reviewStatus === 'approved' && question.status === 1 && question.chapterId === scope.chapterId && hasPrimary
       && isCompleteReviewedQuestionContent(question) && Boolean(question.contentHash)
       && question.contentHash === this.contentHash(question)
