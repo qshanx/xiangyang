@@ -1,0 +1,39 @@
+{
+  "revision": "4b1fd50d27b3dd71ada3cadc4aed3637df5e9f50",
+  "frontendBundleSha256": "624d37d52e1efcdcf6c3db98d0bb6cb94e45eca5de6c333226aa8df7e0f2d030",
+  "observations": [
+    {
+      "mode": "first",
+      "upstreamCloseMs": 15029,
+      "beforeStatus": "已停止 · 已保存现有内容，请刷新查看",
+      "afterStatus": "已停止 · 已保存现有内容",
+      "modelAttempts": 1,
+      "refreshResponseStatus": 200,
+      "requestCount": 1,
+      "assistantIdPreserved": true,
+      "terminalReason": "upstream_timeout"
+    },
+    {
+      "mode": "idle",
+      "upstreamCloseMs": 45008,
+      "beforeStatus": "已停止 · 已保存现有内容，请刷新查看",
+      "afterStatus": "已停止 · 已保存现有内容",
+      "modelAttempts": 1,
+      "refreshResponseStatus": 200,
+      "requestCount": 1,
+      "assistantIdPreserved": true,
+      "terminalReason": "upstream_timeout"
+    },
+    {
+      "mode": "generic",
+      "upstreamCloseMs": 75,
+      "beforeStatus": "回答未完成，请刷新查看保存结果；可重新提问重试。",
+      "afterStatus": "回答失败 · 已保存现有内容，请重新提问重试",
+      "modelAttempts": 1,
+      "refreshResponseStatus": 200,
+      "requestCount": 1,
+      "assistantIdPreserved": true,
+      "terminalReason": null
+    }
+  ]
+}
