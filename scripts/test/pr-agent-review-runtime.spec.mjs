@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { copyFileSync, cpSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, readdirSync } from 'node:fs'
+import { copyFileSync, cpSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, readdirSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
@@ -406,4 +406,114 @@ test('timeout kills a reviewer that ignores SIGTERM and waits for it to exit', a
     if (previousBinary === undefined) delete process.env.PR_REVIEW_CODEX_BIN; else process.env.PR_REVIEW_CODEX_BIN = previousBinary
     rmSync(root, { recursive: true, force: true })
   }
+})
+
+test('explicit review scope rejects omitted behavior and binds both CLI processes to the installed Skill', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'review-scoped-runtime-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const saved = Object.fromEntries(['PATH', 'PR_REVIEW_CODEX_BIN', 'PR_REVIEW_FOLLOWUP', 'PR_REVIEW_AUTO_FOLLOWUP'].map(key => [key, process.env[key]]))
+  t.after(() => {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+  })
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: 'pipe' }).trim()
+  const write = (path, value, options) => writeFileSync(join(root, path), value, options)
+  for (const path of ['docs/agents/module', 'docs/specs', 'scripts', 'bin', '.runtime/pr-review-skills/engineering/pr-review', '.runtime/pr-review-skills/engineering/dependency']) {
+    mkdirSync(join(root, path), { recursive: true })
+  }
+  write('.gitignore', '.runtime/\nbin/\n')
+  git('init', '-q', '-b', 'main')
+  git('config', 'user.name', 'Scoped Review Fixture')
+  git('config', 'user.email', 'fixture@example.invalid')
+  write('docs/agents/spec-contract.md', 'original contract\n')
+  write('docs/agents/pr-agent-review.md', 'review method before\n')
+  write('docs/agents/module/AGENTS.md', 'approved module rules before [contract](../../../CONTRACT.md)\n')
+  write('CONTRACT.md', 'root contract before\n')
+  write('LESSONS.md', 'original lessons\n')
+  copyFileSync(new URL('../pr-agent-review.mjs', import.meta.url), join(root, 'scripts/pr-agent-review.mjs'))
+  write('subject.txt', 'original retained behavior\n')
+  git('add', '.'); git('commit', '-qm', 'base fixture')
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+  const scope = { moduleEntrypoints: ['docs/agents/module/AGENTS.md'], preservedBehaviors: [{
+    id: 'PB-ORIGINAL', acIds: ['AC-01'], behavior: 'original retained behavior',
+    source: 'fixture requirement', verification: 'exact old and new output',
+  }], noPreservationReason: '' }
+  write('docs/specs/task.md', 'AC-01: preserve the original behavior with a new result\n\x60\x60\x60review-scope\n' + JSON.stringify(scope) + '\n\x60\x60\x60\n')
+  write('docs/agents/module/AGENTS.md', 'approved module rules after [contract](../../../CONTRACT.md)\n')
+  write('CONTRACT.md', 'root contract after\n')
+  write('subject.txt', 'original retained behavior\nnew required result\n')
+  git('add', '.'); git('commit', '-qm', 'scoped fixture')
+  write('.runtime/body.md', '关联 #1\nSpec: docs/specs/task.md\n验收范围: AC-01\n')
+  const body = join(root, '.runtime/body.md')
+  write('bin/gh', `#!/bin/sh
+case "$1" in
+ repo) printf 'test/repo\\n' ;;
+ issue) printf '{"number":1}\\n' ;;
+ api) printf '[[]]\\n' ;;
+ *) exit 1 ;;
+esac
+`, { mode: 0o755 })
+  write('bin/codex', `#!/usr/bin/env node
+const fs=require('node:fs'), p=require('node:path');
+if (process.argv.includes('--version')) { console.log('fixture scoped 1'); process.exit(); }
+const prompt=fs.readFileSync(0,'utf8'), snapshot=process.argv[process.argv.indexOf('-C')+1];
+const at=name=>p.join(snapshot,'.pr-review-input',name);
+const material=JSON.parse(fs.readFileSync(at('requirements.json'),'utf8'));
+const identity=JSON.parse(prompt.match(/身份必须原样回填：(.*)\\n/)[1]);
+const spec=prompt.includes('审查轴：Spec。');
+const out={...identity, verdict:'pass', findings:[], criteria:spec?[{id:'AC-01',verdict:'pass',evidence:'actual fixture result'}]:[], limitations:[]};
+if (material.reviewScope) {
+  if (JSON.parse(fs.readFileSync(at('context.json'),'utf8')).changeUnits) throw Error('implementation leaked into first read');
+  if (!prompt.includes('第一阶段') || !prompt.includes('第二阶段') || prompt.indexOf('第一阶段') > prompt.indexOf('第二阶段')) throw Error('review order missing');
+  if (fs.readFileSync(at('skills/engineering/pr-review/SKILL.md'),'utf8') !== '[verification](verification.md)\\n') throw Error('Skill incorrect');
+  if (fs.readFileSync(at('skills/engineering/dependency/SKILL.md'),'utf8') !== 'shared attachment\\n') throw Error('relative attachment missing');
+  if (!material.modules[0].content.includes('approved module rules after') || !material.baselineModules[0].content.includes('approved module rules before')) throw Error('module baseline missing');
+  if (material.modules.find(item=>item.path==='CONTRACT.md').content !== 'root contract after\\n' || material.baselineModules.find(item=>item.path==='CONTRACT.md').content !== 'root contract before\\n') throw Error('referenced root contract missing');
+  out.changes=spec?material.changeUnits.map(unit=>({unitIds:[unit.id],behavior:'fixture',kind:'direct',acIds:['AC-01'],basis:'fixture approval',necessity:'',verdict:'pass',evidence:'actual fixture result'})):[];
+  out.preservedBehaviors=spec?[{id:'PB-ORIGINAL',verdict:'pass',evidence:'original result still present'}]:[];
+  if (spec && fs.existsSync(p.join(${JSON.stringify(root)},'.runtime/omit'))) out.changes.pop();
+  if (material.followUp) out.resolutions=[];
+}
+fs.writeFileSync(process.argv[process.argv.indexOf('--output-last-message')+1],JSON.stringify(out));
+`, { mode: 0o755 })
+  process.env.PATH = join(root, 'bin') + ':' + saved.PATH
+  process.env.PR_REVIEW_CODEX_BIN = join(root, 'bin/codex')
+  delete process.env.PR_REVIEW_FOLLOWUP
+  delete process.env.PR_REVIEW_AUTO_FOLLOWUP
+  await assert.rejects(review(root, body), /PR review Skill/)
+  write('.runtime/pr-review-skills/engineering/pr-review/SKILL.md', '[verification](verification.md)\n')
+  write('.runtime/pr-review-skills/engineering/pr-review/verification.md', '[dependent](../dependency/SKILL.md)\n')
+  write('.runtime/pr-review-skills/engineering/dependency/SKILL.md', 'shared attachment\n')
+  write('.runtime/omit', 'omit last change')
+  await assert.rejects(review(root, body), /未覆盖全部变更单元/)
+  rmSync(join(root, '.runtime/omit'))
+  const reviewRoot = join(root, '.runtime/pr-agent-review')
+  process.env.PR_REVIEW_FOLLOWUP = join(reviewRoot, readdirSync(reviewRoot)[0])
+  await assert.rejects(review(root, body), /未覆盖全部变更单元/, 'a rejected scoped result cannot become a passing follow-up baseline')
+  delete process.env.PR_REVIEW_FOLLOWUP
+  const receipt = await review(root, body)
+  assert.doesNotThrow(() => verify(root, body, receipt))
+  assert.equal(await review(root, body), receipt)
+  write('.runtime/pr-review-skills/engineering/pr-review/verification.md', '[dependent](../dependency/SKILL.md)\nnew instructions\n')
+  assert.throws(() => verify(root, body, receipt), /requirementsHash/)
+  const rereview = await review(root, body)
+  assert.notEqual(rereview, receipt)
+  assert.doesNotThrow(() => verify(root, body, rereview))
+  process.env.PR_REVIEW_FOLLOWUP = join(rereview, '..')
+  write('subject.txt', 'original retained behavior\nnew required result\nfollow-up evidence\n')
+  git('add', 'subject.txt'); git('commit', '-qm', 'scoped follow-up')
+  const followUpReceipt = await review(root, body)
+  assert.doesNotThrow(() => verify(root, body, followUpReceipt))
+  const previousContext = join(followUpReceipt, '../context.json')
+  writeFileSync(previousContext, '{}')
+  assert.throws(() => verify(root, body, followUpReceipt), /材料损坏/)
+  delete process.env.PR_REVIEW_FOLLOWUP
+  rmSync(join(root, 'CONTRACT.md'))
+  symlinkSync('LESSONS.md', join(root, 'CONTRACT.md'))
+  git('add', 'CONTRACT.md'); git('commit', '-qm', 'non-regular current contract')
+  await assert.rejects(review(root, body), /普通跟踪文件.*CONTRACT.md/)
+  rmSync(join(root, '.runtime/pr-review-skills/engineering/dependency/SKILL.md'))
+  assert.throws(() => verify(root, body, followUpReceipt), /PR review Skill.*dependency/)
 })

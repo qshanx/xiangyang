@@ -22,3 +22,42 @@ Seen 按 Asia/Shanghai 不同自然日的独立问题复盘累计；同一事故
 正式条款唯一主源为 `docs/agents/spec-contract.md`；开发前经验在 `LESSONS.md`，案例、计数和验证边界在 `docs/agents/pr-review-lessons-evidence.md`，审核流程仍以 `docs/agents/pr-agent-review.md` 为主源。复用现有两个审查进程、快照、requirementsHash、reviewPolicyHash 和回执结构。基线尚未迁移时读取旧经验路径并记录来源；首次引入经验文档时允许 base 无该文件。当前必需材料缺失及已有基线读取失败必须停止，不能将读取故障误报为不存在。
 
 受控 CLI 测试证明材料传递、版本绑定与失败关闭，不代替实际模型审查；历史业务证据只证明其原版本。此治理变更不要求业务浏览器、真实业务模型或线上数据验收，不授权全量 CI、合并、部署、关闭 Issue、安装 Hook 或定时自动化。实际结果及限制持续记录在 #1078；PR 使用“关联 #1078”，不自动关闭 Issue。
+
+## 当前审查器的范围验证
+
+沿用 [#1078 的差异覆盖确认](https://github.com/qshanx/xiangyang/issues/1078#issuecomment-6339509974)及[本地 Skill 确认](https://github.com/qshanx/xiangyang/issues/1078#issuecomment-6342002019)。自动独立审查按当前项目规则作为可选工具。此轮把范围审查接入现行双轴与增量复核。
+
+| 编号 | 可核验结果 |
+| --- | --- |
+| AC-05 | Spec 回执覆盖全部固定差异单元，逐项关联已批准的 AC、确认依据和实证。必要的适配要说明理由，未知、遗漏和超范围条目不能通过。 |
+| AC-06 | 回执按 ID 核对适用的当前与基线保护行为及其依据、验证要求。证据不足或遗漏的保护行为不能通过。 |
+| AC-07 | context 只读回报本地工作树、分支、代码树、缓存主线和规则摘要。范围审查把当前与基线 Spec、模块入口及契约纳入需求指纹。 |
+| AC-08 | 用现有 config/docs 检查和实际 CLI 夹具验证通过、缺源、缓存过期及增量原问题复核。保留精确版本与适用范围。 |
+| AC-10 | 根 AGENTS 指向实际审查入口及正式合同和经验。可选审查沿用两轴和既有 PR 门禁。 |
+| AC-11 | 两个只读审查进程读取同一份冻结 Skill、附件及项目材料，先记录处理思路，再阅读实现。 |
+| AC-12 | Skill 与附件按字节进入需求指纹。缺失、漂移和范围回执拒绝均不能成为通过凭据。 |
+
+原 AC-09 的创建及更新事件验收单独跟踪，现行手动入口不代表真实事件接线。
+
+```review-scope
+{
+  "moduleEntrypoints": [],
+  "preservedBehaviors": [
+    {
+      "id": "PB-REVIEW-IDENTITY",
+      "acIds": ["AC-05", "AC-06", "AC-07", "AC-08", "AC-11", "AC-12"],
+      "behavior": "现有两个独立审查轴、完整材料、精确版本绑定与既有增量问题复核保持可用。",
+      "source": "本 Spec 的 AC-03 以及基线审查文档的增量复核约定。",
+      "verification": "运行既有双轴、缓存、漂移和原问题复核测试，再用声明范围的同一夹具验证缺源、漏项拒绝及正例。"
+    },
+    {
+      "id": "PB-REVIEW-OPTIONAL",
+      "acIds": ["AC-08", "AC-10", "AC-11", "AC-12"],
+      "behavior": "现有未声明范围的 Spec 可运行原审查入口，普通 PR 的验证、合并和批次发布保留各自入口。",
+      "source": "当前主线 docs/local-ci.md 的 PR 串联约定。",
+      "verification": "执行既有未声明范围回归和 config/docs 检查，核对 verified-pr 与分支操作的实际差异。"
+    }
+  ],
+  "noPreservationReason": ""
+}
+```

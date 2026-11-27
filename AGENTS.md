@@ -49,6 +49,7 @@
 - 创建 PR 前核对关联 Issue 已存在且 PR 描述包含关联编号。
 - PR 描述说明最终行为、影响范围、验证结果和仍未完成的验收；不把聊天历史当作 PR 描述。
 - 无法确定应关联哪个 Issue 时，先创建或补充 Issue，再创建 PR。
+- 已声明行为范围的可选独立审查见[审查入口](docs/agents/pr-agent-review.md#带行为边界的审查)。审查使用本地 PR review Skill、[正式验收合同](docs/agents/spec-contract.md)、[工程经验](LESSONS.md)及受影响模块的入口。
 
 ## CI 执行位置
 
