@@ -88,6 +88,22 @@ test('ordinary reconnect never resends a turn after a definite business error', 
   assert.deepEqual(f.calls.map(c => c[0]), ['stream'])
 })
 
+test('a gateway timeout preserves partial text and is terminal without automatic reconnect', async () => {
+  const f = fixture(stream('data: {"t":"已收到正文"}\n\n', 'event: error\ndata: {"errorCode":"dependency_unavailable","reason":"upstream_timeout"}\n\n'))
+  delete f.input.fallback
+  f.input.reconnect = true
+  await assert.rejects(sendChatTurn(f.input), ChatTurnTimeoutError)
+  assert.deepEqual(f.texts, ['已收到正文'])
+  assert.deepEqual(f.calls.map(call => call[0]), ['stream'])
+})
+
+test('a generic dependency failure remains a failure', async () => {
+  const f = fixture(stream('event: error\ndata: {"errorCode":"dependency_unavailable"}\n\n'))
+  delete f.input.fallback
+  await assert.rejects(sendChatTurn(f.input), error => error instanceof Error && !(error instanceof ChatTurnTimeoutError))
+  assert.deepEqual(f.calls.map(call => call[0]), ['stream'])
+})
+
 test('done terminates a still-open connection without waiting for EOF', async () => {
   let cancelled = false
   const f = fixture(new Response(new ReadableStream({

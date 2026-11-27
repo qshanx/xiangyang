@@ -123,7 +123,9 @@ StudentService / ConversationContext 从同会话、当前轮之前的已完成�
 
 StudentService 在普通 V1 SSE 生成前锁定本人 ChatSession，先写入用户原话与助手过程消息；每块正文提交后才推送。ChatMessage 的可空 requestKey/requestHash 约束一次操作身份，contentType 的 process_pending/process_failed/process_stopped 表示未完成过程。原成功事务更新同一消息并记录回答身份与 tutor_answered；取消仅能结束 pending，不能降级已提交成功。刷新读取现有授权投影；pending 明示未完成，不自动重发。ConversationContext 和配置教练历史排除未完成助手正文，保留用户原话。正式任务持久流不变；网关无状态。迁移、回滚限制和实际验收见 `docs/acceptance/2026-09-21-issue-474-process-persistence.md`。
 
-#1181 增量：普通 V1 对话的页面遇到连接错误或未收到完成事件即 EOF 时，使用原会话、原请求体和原幂等键重连一次；浏览器明确离线时至多等 15 秒。已完成时复用后端持久回放，符合既有续写条件时沿原消息继续；不覆盖已显示正文，也不把重连视为新的用户消息。主动停止、切换会话、超时、明确业务失败和卡片提交不走此重连。刷新仍只读取已有历史；服务进程中断留下的 pending 不会被重连强行接管。不修改 SSE 协议、存储或模型路由；前端回滚保留原有过程保存。
+#1181 增量：普通 V1 对话的页面遇到连接错误或未收到完成事件即 EOF 时，使用原会话、原请求体和原幂等键重连一次；浏览器明确离线时至多等 15 秒。已完成时复用后端持久回放，符合既有续写条件时沿原消息继续；不覆盖已显示正文，也不把重连视为新的用户消息。主动停止、切换会话、超时、明确业务失败和卡片提交不走此重连。刷新仍只读取已有历史；服务进程中断留下的 pending 不会被重连强行接管。原断线恢复沿用 SSE 事件、存储和模型路由。普通 V1 教练确认上游首字或正文空闲超时时，现有会话 owner 将尚未完成的助手消息终结为停止，保留已持久化正文。SSE 终止原因和兼容语义见 [CONTRACT](CONTRACT.md) 的 #1181 补充。
+
+#884 错题本目标的学习地图、引导和讲解沿用业务侧 90 秒总期限。兼容讲解和已绑定模型能力的错题 Agent 共用 ChatCompletionPort 的 `wrong-question-guidance` 流式等待策略。已鉴权的 AI 网关据此允许较晚到达的正文。独立拍题会话、普通教练、变式、回顾、识图和非流式继续使用各自的计时，Agent 工具预算和取消不变。新业务服务与旧网关兼容，可在网关先更新后完整取得较长等待。
 
 ## 词库内容结构（2026-09-13，迁移文件已准备）
 
@@ -406,6 +408,8 @@ flowchart LR
 
 V18 的 `xiangyang.textbook-local-review/v3` 与 `xiangyang.textbook-question-cards/local-v3` 走独立解码器，保留上述 v2 校验。v3 以同版连续页正文的 Unicode codepoint 跨度核对定义、题干、分问、前置情境与原解；允许同册跨节知识点关联及没有印刷图号的原书裁图，图与题干、原解及知识点文章须分别有双向一致的归属；更宽泛的原始概念关联独立保留，不混作文章配图。题卡全文由跨度生成并完整持久化；结构片段未覆盖全文或丢失水平空白时按原文呈现，JSON 仍保留分问树；教材定义、带跨度分问及原解由原文跨度重建。原书裁图使用附带 SHA256 的无损 WebP 内嵌在同一不可变版本 manifest，由服务器验证格式、大小和解码；不接受远程图片地址。题卡/活动/例解及解答块不进通用 RAG；AI 讲解与精确教材定义继续标记人工待核。服务器维护 CLI 可成对传入 `--book-package`/`--question-cards`，仍调用 VerifiedTextbookImportService，不直接 SQL 写指针。知识库管理预览及原书文件读取均复用目标文档授权；文件授权在打开来源前执行。共享文档读取器仅使用JWT当前角色的有效数据库归属、当前角色grant或直接用户grant；当前admin_super才适用例外，版本化内容/文件及版本读接口均传入同一角色上下文；已有ready原件的不可变读取不受写入开关影响。知识库管理预览经授权后，从同一 current-ready generation 返回结构 manifest 与 contents，按章节及四栏目展示；原解折叠、前置材料不自动带出原解。没有新增数据库 Schema、学生题库或评分入口。已锁定包也可经现有发布上下文的单册步骤进入同一版本服务：真实备份之后才接受固定哈希的三份JSON，复用已留存原书，逐项读回后记录回执；没有通用命令或SQL入口，重放不会把已被后续修订替代的版本切回。
 
+教师知识库的版本化教材目录和结构化正文弹窗通过 `GET /knowledge-admin/documents/:docId/pages/:page` 读取指定物理原页。请求携带目录对应的 `versionRef`，服务端核对当前角色、目标知识库和同一文档的当前就绪版本，再用已校验的私有 PDF 生成单页 PNG。非版本化教材沿用既有原件读取入口。
+
 版本私有 source/content/block/chunk/outline/section 与 retrieval generation/vector 均只归属 `documentVersionId`（或版本私有 parent）；旧 artifact 表继续是 legacy 兼容 owner，直到后续 B2 全入口切流与 generation-1 apply 票完成。#107-A 的私有 seam 不解除 #108/#109 的 B2 依赖。B1 的回填脚本只接受人工 policy manifest，默认 `--dry-run` 以 document ID 稳定分页、读取并核验 legacy source/artifact 后输出脱敏候选/失败报告；本二进制拒绝 `--apply`。没有新增前端或课程内容 binding，不能以旧 outline/section 数字 ID 作为 versioned 教材的长期 binding 身份。
 
 七上数学 V18 的管理浏览与 RAG 章节定位共用 OutlineService，从 current-ready structured manifest 与 source-block 页关系只读投影，有本节sourceOnly原栏目时以其页域定位入口，无此来源才回退全部来源页；前置知识依据保持真实原页；原栏目末页保留同页小节接续，不按下节起页减一截断。当前v3的唯一图号只读清单定位物理页，挂接同版覆盖该页的真实chunk并明确未传像素，不引入题卡或图描述；来源解析保留该准确页。管理入口先核验当前角色和 grant，不要求把不可变版本回填到 legacy 或版本 outline 表；目录保留原稳定引用，四栏目仍复用同版内容预览。新学习的 RAG 快照仅对 KB63 的同源 document522/v3 加入现有固定 PDF 切流，排除该库旧 Markdown，失效失败关闭；其他教材及历史来源读取保持原规则。图表编号与章节码分开识别；当前v3的自然定义问法在既有候选中优先精确原定义，历史问法不覆盖本轮追问，其他解析器保持排名。普通教练来源预览复用既有同版短期文件ticket按需导航原页，前端严格校验本次文档相对同源URL，不先下载整本Blob，不缓存或记录票据；取消、身份变化与晚响应不导航，无新能力调用者保留旧Blob兼容。普通教练持久化适配仅将正整数来源ID组成正式contentRefs；确定性定位的临时负数chunk不伪造实体，原对话来源仍保留，Evidence核心校验不放宽。
@@ -584,7 +588,7 @@ flowchart LR
 
 #1154 本地诊断增量（未部署）：上传/整页识别由 `PhotoStudyController` 内的请求级 `PhotoTimingInterceptor` 观测。合法 `X-Photo-Trace` 启用 AsyncLocalStorage 阶段计时及结构化日志；尚可写的响应附加 Server-Timing。前端当前标签页显式 opt-in 后保留最近200条内存耗时，不发送独立遥测请求，不写入学习事实或指标表。原服务继续拥有授权、状态与事务；不改变 AI Gateway 或数据库依赖。旧客户端无追踪头时保持原行为，无迁移，移除诊断增量可回滚。计时边界、样本和实测证据见 [#1154 诊断记录](docs/acceptance/photo-study-latency/issue1154.md)。
 
-正式四步学习页的地图和普通文字对话继续使用现有 SSE 接口；练习题进行中的文字追问继续使用现有非流式 `URL /coaching/action`。前端对每次请求生成 UUID trace，后端在现有 PhotoCoaching Controller 记录服务耗时，并把同一 trace 传给现有模型调用指标。本人会话授权的 `URL /coaching/map/latency` 与 `URL /coaching/action/latency` 仅收有界、无正文的浏览器耗时；指标写入失败不改变学习结果。练习中非流式追问的 client/server/model 三层也共用 trace，首个正文时间以完整响应到达时间表示，模型非流式调用不伪造首帧。指标都留在已有 `ai_call_metrics`，没有新的学习事实 owner 或数据表。自动定位、逐题识别分别使用 `photo_question_locate` 和 `photo_question_recognize`；旧上传识别仍为 `recognition`。
+正式四步学习页的地图和普通文字对话继续使用现有 SSE 接口；练习题进行中的文字追问继续使用现有非流式 `URL /coaching/action`。前端对每次请求生成 UUID trace，后端在现有 PhotoCoaching Controller 记录服务耗时，并把同一 trace 传给现有模型调用指标。本人会话授权的 `URL /coaching/map/latency` 与 `URL /coaching/action/latency` 仅收有界、无正文的浏览器耗时；指标写入失败不改变学习结果。练习中非流式追问的 client/server/model 三层也共用 trace，首个正文时间以完整响应到达时间表示，模型非流式调用不伪造首帧。指标都留在已有 `ai_call_metrics`，没有新的学习事实 owner 或数据表。自动定位、逐题识别分别使用 `photo_question_locate` 和 `photo_question_recognize`；旧上传识别仍为 `recognition`。整页 Agent 在官方模型流尝试结束时记录 `photo_page_agent`，沿用有效的拍题 trace，或使用 UUID 格式的识别请求编号。首次正文只计可读正文，纯工具输出没有首次正文样本。后台任务的重复读取不增加模型调用记录。
 
 兼容与迁移：旧客户端可不传 trace，原地图、对话和练习响应格式不变；新报送接口只在新客户端调用。先在低流量窗口运行 `20261006090000_photo_study_client_latency_trace`，为新的 `photo_client_%` 操作加部分唯一索引，再部署后端和前端。旧数据没有这些新操作，不回填耗时；管理员页面保留旧操作及旧记录。部署回退先回退前端和后端到兼容版本，索引可保留且不影响旧业务；如需移除，仅在写入新客户端指标停止后单独删除该索引，不做破坏性数据回滚。索引建立期间观察 `ai_call_metrics` 写入锁等待，失败则停止发布并保持旧代码。
 

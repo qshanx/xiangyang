@@ -151,7 +151,7 @@ export function decodePhotoReviewCommand(value: unknown): PhotoReviewCommand | n
 }
 
 /** Opt-in diagnostic metadata; offsets are relative to this server request, never wall-clock times. */
-export const PHOTO_TIMING_PHASES = ['before_handler', 'request_read_at', 'run_claimed_at', 'model_prepare', 'model_image', 'model_request_at', 'model_headers_at', 'model_first_chunk_at', 'model_first_delta_at', 'model_first_arguments_at', 'model_first_card_at', 'preview_sent_at', 'model_stream_end_at', 'agent_total', 'agent_checks', 'tool_database', 'result_read_at'] as const
+export const PHOTO_TIMING_PHASES = ['before_handler', 'request_read_at', 'run_claimed_at', 'model_prepare', 'model_image', 'model_request_at', 'model_headers_at', 'model_first_chunk_at', 'model_first_delta_at', 'model_first_arguments_at', 'model_first_card_at', 'preview_sent_at', 'first_candidate_validated_at', 'first_candidate_committed_at', 'model_stream_end_at', 'agent_total', 'agent_checks', 'tool_database', 'result_read_at'] as const
 export type PhotoServerTiming = { elapsedMs: number; phases: Partial<Record<typeof PHOTO_TIMING_PHASES[number], number>> }
 export const PHOTO_SERVER_TIMING_SCHEMA = {
   type: 'object', additionalProperties: false, required: ['elapsedMs', 'phases'],
@@ -160,6 +160,7 @@ export const PHOTO_SERVER_TIMING_SCHEMA = {
     properties: Object.fromEntries(PHOTO_TIMING_PHASES.map(name => [name, { type: 'integer', minimum: 0, maximum: 600000 }])),
   } },
 }
+export const PHOTO_TIMING_DELTA_SCHEMA = exact({ content: { const: '' }, diagnosticOnly: { const: true }, photoTiming: PHOTO_SERVER_TIMING_SCHEMA })
 export function decodePhotoServerTiming(value: unknown): PhotoServerTiming | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const item = value as PhotoServerTiming

@@ -6,8 +6,19 @@ import { validPhotoChoiceOptions } from './photo-choice-options'
 export type PhotoPageProposal = { questionKey: string; questionNo: string; card: PhotoReviewCard; assessment: PhotoAssessment; answerStatus: 'readable' | 'blank' | 'unreadable' | 'partial'; complete: boolean; missing: string[]; hasVisualMaterial?: boolean }
 type Proposal = PhotoPageProposal
 const exact = (properties: Record<string, unknown>) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false })
+const pageQuestionGrouping = '同一连续语篇正文里的编号空位，以及共同使用一个词库完成的一道选词填空，均按一道题提交。' +
+  '只转录一次完整正文或词库和全部小问，原有编号和空位都保留，不为每个空重复提交正文和单空答题行。' +
+  '仅共享栏目标题、题型说明，或共享材料但各有独立题干与作答要求的题，仍各自单列。'
+const pageQuestionsSchema = {
+  type: 'array', maxItems: 20, description: '每项是一个独立作答任务，容量按候选题计数；一道语篇填空的多个空只占一项。' + pageQuestionGrouping,
+}
 const proposalSchema = {
-  ...exact({ questionKey: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$' }, questionNo: { type: 'string', minLength: 1, maxLength: 80 }, card: PHOTO_REVIEW_CARD_SCHEMA, assessment: PHOTO_ASSESSMENT_SCHEMA,
+  ...exact({
+    questionKey: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$' },
+    questionNo: { type: 'string', minLength: 1, maxLength: 80, description: '合在一起作答的一题使用原大题号，空位编号保留在题干中。' },
+    card: { ...PHOTO_REVIEW_CARD_SCHEMA, description: pageQuestionGrouping +
+      '多空题的 userAnswer 按原空号列出学生实际写下的内容，保留缺答状态。全空白时填写空字符串。' },
+    assessment: { ...PHOTO_ASSESSMENT_SCHEMA, description: '多空题的 correctAnswer 按原空号列出全部参考答案。' },
     answerStatus: { enum: ['readable', 'blank', 'unreadable', 'partial'], description: '学生作答状态：可读、空白、无法辨认或未完成；不影响题面是否完整。' },
     complete: { type: 'boolean', description: '仅指题干、条件、选项等题面是否完整可解；学生未作答或未写完不等于题面缺失。' },
     hasVisualMaterial: { type: 'boolean', description: '原题自带需要呈现的图、图表、数据表、插图或地图时为 true；纯文字、公式、选项、手写和装饰为 false。' },
@@ -29,12 +40,28 @@ function decodeQuestions(value: unknown): { questions: Proposal[] } | null {
   }
   return new Set(questions.map(item => item.questionKey)).size === questions.length ? { questions } : null
 }
+function singleBlankFromClozePassage(title: string): boolean {
+  const answerLine = /^[ \t]*(\d{1,2})[.)、][ \t]*_{3,}[ \t]*$/
+  const lines = title.normalize('NFKC').trimEnd().split(/\r?\n/)
+  const target = answerLine.exec(lines.pop() || '')
+  if (!target || lines.some(line => answerLine.test(line))) return false
+  const passage = lines.join('\n').trim()
+  if (!/[.!?]$/.test(passage) || !/[.!?]\s+[A-Z]/.test(passage)) return false
+  const slots = [...passage.matchAll(/(?:^|[\s_])(\d{1,2})(?:[ \t]*_+)?[ \t]*\([A-Za-z]+(?:[ '’-][A-Za-z]+){0,3}\)/g)]
+  return slots.length >= 3 && Number(target[1]) >= 1 && Number(target[1]) <= slots.length
+    && slots.every((slot, index) => Number(slot[1]) === index + 1)
+}
+
 export const PHOTO_PAGE_AGENT_TOOLS: CoachAgentTool[] = [
-  { name: 'propose_page_questions', description: '保存整页全部题目的候选草稿，包含判对、判错和待判断题，等待学生核对。试卷中独立编号的计算小题各为一张候选卡；依赖同一题目条件的分问保留共同题干。不能创建正式错题。', parameters: exact({ questions: { type: 'array', minItems: 1, maxItems: 20, items: proposalSchema } }), decode: decodeQuestions,
+  { name: 'propose_page_questions', description: '保存整页全部题目的候选草稿，包含判对、判错和待判断题，等待学生核对。试卷中独立编号的计算小题各为一张候选卡；依赖同一题目条件的分问保留共同题干。不能创建正式错题。' + pageQuestionGrouping, parameters: exact({ questions: { ...pageQuestionsSchema, minItems: 1, items: proposalSchema } }), decode: decodeQuestions,
     validate(value) {
       const questions = (value as { questions: Proposal[] }).questions
       for (const item of questions) {
         const title = item.card.title
+        if (item.card.type === 'fill_blank' && singleBlankFromClozePassage(title)) {
+          return { error: 'split_cloze_passage', questionKey: item.questionKey,
+            message: '完整语篇包含连续编号的多个填空，但候选末尾只要求填写一个空。请在同一次调用中重提整页，整篇填空只保留一个候选，保留完整正文和所有编号空位，删除单独的空位答题行。其余题目保持原 questionKey 与顺序。' }
+        }
         if (!/每\s*小\s*题/.test(title)) continue
         const lines = title.split(/\r?\n/)
         const numbered = lines.filter(line => /^\s*[（(]\s*\d+\s*[）)]/.test(line))
@@ -70,8 +97,8 @@ const supplementSchema = exact({
 
 export const PHOTO_TEACHING_PAGE_TOOLS: CoachAgentTool[] = [{
   ...PHOTO_PAGE_AGENT_TOOLS[0],
-  description: '提交本页的新题和明确属于先前题目的续页配图/作答。没有独立新题时 questions 可为空。',
-  parameters: { ...exact({ questions: { type: 'array', maxItems: 20, items: proposalSchema }, supplements: { type: 'array', maxItems: 20, items: supplementSchema } }), required: ['questions'] },
+  description: '提交本页的新题和明确属于先前题目的续页配图/作答。没有独立新题时 questions 可为空。' + pageQuestionGrouping,
+  parameters: { ...exact({ questions: { ...pageQuestionsSchema, items: proposalSchema }, supplements: { type: 'array', maxItems: 20, items: supplementSchema } }), required: ['questions'] },
   decode(value): PhotoTeachingPageProposal | null {
     if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => key !== 'questions' && key !== 'supplements')) return null
     const { questions, supplements = [] } = value as PhotoTeachingPageProposal

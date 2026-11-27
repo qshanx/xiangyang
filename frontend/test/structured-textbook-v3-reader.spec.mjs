@@ -46,15 +46,7 @@ async function literalSpaces(page, selector) {
     return false
   })
 }
-function syntheticPdf() {
-  const stream = 'BT /F1 18 Tf 20 80 Td (Synthetic textbook page 1) Tj ET'
-  const objects = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 150] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>', '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>', `<< /Length ${Buffer.byteLength(stream)} >>\nstream\n${stream}\nendstream`]
-  let text = '%PDF-1.4\n'; const offsets = [0]
-  objects.forEach((body, i) => { offsets.push(Buffer.byteLength(text)); text += `${i + 1} 0 obj\n${body}\nendobj\n` })
-  const xref = Buffer.byteLength(text)
-  text += `xref\n0 ${offsets.length}\n0000000000 65535 f \n` + offsets.slice(1).map(offset => `${String(offset).padStart(10, '0')} 00000 n \n`).join('') + `trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`
-  return Buffer.from(text)
-}
+const sourcePagePng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC', 'base64')
 
 test('V3 reader exercises all four modules, complete original text, nested context, exports and navigation at five widths', { skip: !process.env.CHROME_EXECUTABLE_PATH, timeout: 120000 }, async () => {
   const { createServer } = await import('vite'), { default: vue } = await import('@vitejs/plugin-vue'), { default: puppeteer } = await import('puppeteer-core')
@@ -113,7 +105,10 @@ test('knowledge-base V18 preview scrolls, opens source PDF, closes and returns a
   try {
     server = await createServer({ root, cacheDir, plugins: [{ name: 'native-textbook-api-fixture', configureServer(s) { s.middlewares.use((req,res,next) => {
       const path = req.url.split('?')[0]; if (!path.startsWith('/api/')) return next()
-      if (path === '/api/knowledge-admin/documents/7001/file') { fileRequests++; res.setHeader('Content-Type', 'application/pdf'); res.end(syntheticPdf()); return }
+      if (path === '/api/knowledge-admin/documents/7001/pages/1') {
+        if (new URL(req.url, 'http://localhost').searchParams.get('versionRef') !== 'v18-fixture') { res.statusCode = 400; res.end(); return }
+        fileRequests++; res.setHeader('Content-Type', 'image/png'); res.end(sourcePagePng); return
+      }
       let response = []
       if (path === '/api/auth/me') response = { activeRole: 'admin_authorized', availableRoles: ['admin_authorized'], permissions: ['knowledge_base:view'] }
       else if (path === '/api/knowledge-admin') response = { list: [kb], total: 1 }
@@ -177,12 +172,13 @@ test('knowledge-base V18 preview scrolls, opens source PDF, closes and returns a
       assert.match(await page.$eval('.structured-reader main', node => node.innerText), /AI讲解标记/)
       assert.equal(fileRequests, results.length, 'four modules must not preload the original PDF')
       await page.locator('.structured-reader .knowledge > details > summary').click(); await page.locator('.structured-reader .knowledge > details > details > summary').click()
-      const originalResponse = page.waitForResponse(response => response.url().endsWith('/knowledge-admin/documents/7001/file'))
+      const originalResponse = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/knowledge-admin/documents/7001/pages/1'))
       await page.locator('.structured-reader .knowledge > details > details button').click(); assert.equal((await originalResponse).status(), 200)
-      await page.waitForSelector('iframe[title="原书 PDF 第 1 页"]', { visible: true }); assert.match(await page.$eval('iframe[title="原书 PDF 第 1 页"]', node => node.src), /^blob:.*#page=1&view=FitH$/)
-      await page.waitForFunction(() => { const frame = document.querySelector('iframe[title="原书 PDF 第 1 页"]'), overlay = frame?.closest('.el-overlay'), button = frame?.closest('.el-dialog')?.querySelector('.el-dialog__headerbtn'); if (!overlay || !button || overlay.getAnimations({ subtree: true }).some(animation => animation.playState === 'running')) return false; const r = button.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && button.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) })
+      const image = 'img[alt="原书 PDF 第 1 页"]'
+      await page.waitForSelector(image, { visible: true }); assert.match(await page.$eval(image, node => node.src), /^blob:[^#]+$/)
+      await page.waitForFunction(() => { const frame = document.querySelector('img[alt="原书 PDF 第 1 页"]'), overlay = frame?.closest('.el-overlay'), button = frame?.closest('.el-dialog')?.querySelector('.el-dialog__headerbtn'); if (!frame?.naturalWidth || !overlay || !button || overlay.getAnimations({ subtree: true }).some(animation => animation.playState === 'running')) return false; const r = button.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && button.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) })
       await noOverflow(page, `source ${width}`); await capture(page, 'knowledge-base-source', width)
-      await page.locator('.el-dialog:has(iframe) .el-dialog__headerbtn').click(); await page.waitForSelector('iframe[title="原书 PDF 第 1 页"]', { hidden: true }); assert.match(await page.$eval('.structured-reader', node => node.innerText), /合成知识点/)
+      await page.locator('.el-dialog:has(.reader-image) .el-dialog__headerbtn').click(); await page.waitForSelector(image, { hidden: true }); assert.match(await page.$eval('.structured-reader', node => node.innerText), /合成知识点/)
       await page.locator('.pv-dialog-custom .el-dialog__headerbtn').click(); await page.waitForSelector('.pv-dialog-custom', { hidden: true }); await page.locator('.back-btn').click(); await page.waitForSelector('.el-table__row'); assert.match(await page.$eval('.el-table__row', node => node.innerText), /合成教材库/)
       results.push({ width, modules: 4, exportedContextClosure: true, imageZoomedAndReturned: true, lessonNavigationReturned: true, scrolled: true, closeUncovered: true, pdfPage: 1, returnedToList: true, overflow: false })
     }

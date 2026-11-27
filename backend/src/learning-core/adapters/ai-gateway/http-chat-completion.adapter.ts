@@ -28,6 +28,7 @@ const gatewayErrorCodes = new Set<ChatCompletionErrorCode>([
   'agent_route_unavailable',
 ])
 const FIRST_CONTENT_TIMEOUT_MS = 15_000
+const WRONG_QUESTION_GUIDANCE_TIMEOUT_MS = 90_000
 
 export class HttpChatCompletionAdapter implements ChatCompletionPort {
   constructor(
@@ -75,11 +76,14 @@ export class HttpChatCompletionAdapter implements ChatCompletionPort {
     if (agent && routeRevision) yield { content: '', routeRevision }
     let buffer = ''
     let receivedContent = false
+    const guidance = request.streamTiming === 'wrong-question-guidance'
+    const streamTimeoutMs = guidance ? WRONG_QUESTION_GUIDANCE_TIMEOUT_MS : this.streamTimeoutMs()
+    const firstContentTimeoutMs = guidance ? streamTimeoutMs : Math.min(streamTimeoutMs, FIRST_CONTENT_TIMEOUT_MS)
     try {
     while (true) {
       let readResult: ReadableStreamReadResult<Uint8Array>
       try {
-        const timeoutMs = receivedContent ? this.streamTimeoutMs() : Math.min(this.streamTimeoutMs(), FIRST_CONTENT_TIMEOUT_MS)
+        const timeoutMs = receivedContent ? streamTimeoutMs : firstContentTimeoutMs
         readResult = await this.readStreamChunk(reader, timeoutMs)
       } catch (error: any) {
         if (error instanceof ChatCompletionError) throw error
@@ -148,12 +152,14 @@ export class HttpChatCompletionAdapter implements ChatCompletionPort {
       )
     }
 
+    const guidance = stream && request.streamTiming === 'wrong-question-guidance'
     try {
       const response = await this.fetcher(`${baseUrl}/v1/chat/completions`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${accessSecret}`,
+          ...(guidance ? { 'X-AI-Stream-Timing': 'wrong-question-guidance' } : {}),
           ...(request.expectedRouteRevision ? { 'X-AI-Expected-Route-Revision': request.expectedRouteRevision } : {}),
         },
         body: JSON.stringify({
@@ -166,7 +172,7 @@ export class HttpChatCompletionAdapter implements ChatCompletionPort {
           ...(request.tools ? { tools: request.tools, parallel_tool_calls: false } : {}),
           ...(request.toolChoice ? { tool_choice: request.toolChoice } : {}),
         }),
-        timeout: this.config.timeoutMs || 45000,
+        timeout: guidance ? WRONG_QUESTION_GUIDANCE_TIMEOUT_MS : this.streamTimeoutMs(),
         streamResponse: stream,
         timeoutUntilHeaders: stream,
         signal: request.signal,

@@ -3,7 +3,7 @@ import { decrypt } from '../common/crypto.util'
 import { type ProxyFetchOptions } from '../common/proxy-fetch'
 import { LlmService, ModelCompletionError } from '../rag/llm.service'
 import { ChatGatewayRouting } from '../learning-core/adapters/ai-gateway/chat-gateway-routing'
-import { type ChatCompletionMessage, type ChatCompletionPort } from '../learning-core/ports/chat-completion.port'
+import { type ChatCompletionMessage, type ChatCompletionPort, type ChatCompletionRequest } from '../learning-core/ports/chat-completion.port'
 import { WrongQuestionAnalysisUnavailableError, wrongQuestionRequestError } from './wrong-question-ai-errors'
 
 type Request = {
@@ -15,6 +15,7 @@ type Request = {
   /** Dispatch the supplied checked model instead of reloading it by ID in LlmService. */
   useModelSnapshot?: boolean
   reasoning?: boolean
+  streamTiming?: ChatCompletionRequest['streamTiming']
   signal?: AbortSignal
 }
 
@@ -69,13 +70,14 @@ export class WrongQuestionAiRequest {
     const recognition = request.purpose === 'recognition'
     // Explanation generation may exceed 12 seconds before producing visible text.
     // Keep it within the existing total budget instead of aborting a healthy stream early.
-    const lifetime = requestLifetime(request.signal, recognition ? 45_000 : 90_000, recognition ? 15_000 : 0)
+    const totalTimeoutMs = recognition ? 45_000 : 90_000
+    const lifetime = requestLifetime(request.signal, totalTimeoutMs, recognition ? 15_000 : 0)
     let iterator: AsyncIterator<string> | undefined
     let contentSeen = false
     try {
       const alias = this.gatewayRouting.resolve(model)
       const source = alias ? this.gatewayStream(alias, request, lifetime.signal)
-        : this.streamWithCompatibilityAdapter(model, messages, maxTokens, temperature, recognition ? 45_000 : 90_000, lifetime.signal, !recognition)
+        : this.streamWithCompatibilityAdapter(model, messages, maxTokens, temperature, totalTimeoutMs, lifetime.signal, !recognition)
       iterator = source[Symbol.asyncIterator]()
       while (true) {
         const next = await lifetime.run(() => iterator!.next())
@@ -98,7 +100,9 @@ export class WrongQuestionAiRequest {
 
   private async *gatewayStream(alias: string, request: Request, signal: AbortSignal): AsyncIterable<string> {
     for await (const event of this.chatCompletion.stream({ modelAlias: alias, messages: request.messages, maxTokens: request.maxTokens,
-      temperature: request.temperature, topP: 1, signal })) {
+      temperature: request.temperature, topP: 1, signal,
+      ...(request.purpose === 'guidance' && request.streamTiming ? { streamTiming: request.streamTiming } : {}),
+    })) {
       signal.throwIfAborted()
       if (event.content) yield event.content
     }
