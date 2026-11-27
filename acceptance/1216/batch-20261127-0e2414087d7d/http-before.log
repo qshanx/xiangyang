@@ -1,0 +1,34 @@
+┌─────────────────────────────────────────────────────────┐
+│  Update available 5.22.0 -> 8.0.0-rc.36                 │
+│                                                         │
+│  This is a major update - please follow the guide at    │
+│  https://pris.ly/d/major-version-upgrade                │
+│                                                         │
+│  Run the following to update                            │
+│    npm i --save-dev prisma@latest                       │
+│    npm i @prisma/client@latest                          │
+└─────────────────────────────────────────────────────────┘
+[Nest] 93184  - 11/27/2026, 5:12:27 PM     LOG [AdapterRegistry] AdapterRegistry initialized: 16 adapters
+{"name":"已有普通 A","data":{"outcome":["start","done"],"calls":[["ordinary-report-intent","unpinned"],["gateway","unpinned"]]}}
+{"name":"PASS","data":"已有普通 A"}
+{"name":"已有普通 B","data":{"outcome":["start","done"],"calls":[["ordinary-report-intent","unpinned"],["gateway","unpinned"]]}}
+{"name":"PASS","data":"已有普通 B"}
+{"name":"已有双册","data":{"outcome":["start","done"],"calls":[["ordinary-report-intent","unpinned"],["gateway","unpinned"]]}}
+{"name":"PASS","data":"已有双册"}
+{"name":"合法试点","data":{"outcome":["start","done"],"calls":[["ordinary-report-intent","unpinned"],["gateway","c085859d71f7ffd4cb294a95fff9e4c9717521ca3ab7b8399d846c463425e003"]]}}
+{"name":"FAIL","data":{"name":"合法登记且授权：仅固定网关及授权片段","problem":"Expected values to be strictly deep-equal:\n+ actual - expected\n\n  [\n    [\n+     'ordinary-report-intent',\n+     'unpinned'\n+   ],\n+   [\n      'gateway',\n      'c085859d71f7ffd4cb294a95fff9e4c9717521ca3ab7b8399d846c463425e003'\n    ]\n  ]\n"}}
+{"name":"审批文件撤下","data":{"outcome":["start","error"],"errors":["dependency_unavailable"],"calls":[["ordinary-report-intent","unpinned"]]}}
+{"name":"FAIL","data":{"name":"审批文件撤下时无模型调用","problem":"Expected values to be strictly deep-equal:\n+ actual - expected\n\n+ [\n+   [\n+     'ordinary-report-intent',\n+     'unpinned'\n+   ]\n+ ]\n- []\n"}}
+{"name":"撤下授权的带模式问候语","data":{"outcome":["start","error"],"calls":[["ordinary-report-intent","unpinned"]]}}
+{"name":"FAIL","data":{"name":"审批撤下时带学习模式的问候语也停止且无模型调用","problem":"Expected values to be strictly deep-equal:\n+ actual - expected\n\n+ [\n+   [\n+     'ordinary-report-intent',\n+     'unpinned'\n+   ]\n+ ]\n- []\n"}}
+{"name":"审批内容换书","data":{"outcome":["start","error"],"errors":["dependency_unavailable"],"calls":[["ordinary-report-intent","unpinned"]]}}
+{"name":"FAIL","data":{"name":"审批内容变成 B 书时无模型调用","problem":"Expected values to be strictly deep-equal:\n+ actual - expected\n\n+ [\n+   [\n+     'ordinary-report-intent',\n+     'unpinned'\n+   ]\n+ ]\n- []\n"}}
+{"name":"会话改选 B 书","data":{"outcome":["start","error"],"errors":["dependency_unavailable"],"calls":[["ordinary-report-intent","unpinned"]]}}
+{"name":"FAIL","data":{"name":"登记会话改选 B 书时无模型调用","problem":"Expected values to be strictly deep-equal:\n+ actual - expected\n\n+ [\n+   [\n+     'ordinary-report-intent',\n+     'unpinned'\n+   ]\n+ ]\n- []\n"}}
+{"name":"书库停用","data":{"outcome":["start","error"],"errors":["dependency_unavailable"],"calls":[["ordinary-report-intent","unpinned"]]}}
+{"name":"FAIL","data":{"name":"书库原授权收回时无模型调用","problem":"Expected values to be strictly deep-equal:\n+ actual - expected\n\n+ [\n+   [\n+     'ordinary-report-intent',\n+     'unpinned'\n+   ]\n+ ]\n- []\n"}}
+{"name":"固定网关失败","data":{"outcome":["start","error"],"errors":["dependency_unavailable"],"calls":[["ordinary-report-intent","unpinned"],["gateway","c085859d71f7ffd4cb294a95fff9e4c9717521ca3ab7b8399d846c463425e003"]]}}
+{"name":"FAIL","data":{"name":"固定网关故障时只尝试一次登记网关","problem":"Expected values to be strictly deep-equal:\n+ actual - expected\n\n  [\n    [\n+     'ordinary-report-intent',\n+     'unpinned'\n+   ],\n+   [\n      'gateway',\n      'c085859d71f7ffd4cb294a95fff9e4c9717521ca3ab7b8399d846c463425e003'\n    ]\n  ]\n"}}
+{"name":"外部会话拥有者拒绝","data":{"outcome":["start","error"],"calls":[]}}
+{"name":"PASS","data":"其他已鉴权学生无法使用此试点会话"}
+{"name":"summary","data":{"passed":4,"failed":7}}
