@@ -39,8 +39,9 @@ export function recordPhotoServerTiming(traceId: string, value: unknown) {
 export function recordPhotoBusinessOutcome(traceId: string, outcome: string) {
   if (enabled()) record({ operation: 'recognition_business_outcome', traceId, outcome, elapsedMs: 0 })
 }
-export function recordPhotoStreamTiming(metric: { traceId: string; outcome: string; elapsedMs: number; headersMs: number | null; firstContentMs: number | null }) {
-  if (enabled()) record({ operation: 'POST /student/photo-study/pages/:id/transcribe/stream', traceId: metric.traceId, outcome: metric.outcome, elapsedMs: metric.elapsedMs, headersMs: metric.headersMs, firstContentMs: metric.firstContentMs })
+export function recordPhotoStreamTiming(metric: { traceId: string; outcome: string; elapsedMs: number; headersMs: number | null; firstContentMs: number | null }, incremental: boolean) {
+  const kind = incremental ? 'incremental-stream' : 'stream'
+  if (enabled()) record({ operation: `POST /student/photo-study/pages/:id/transcribe/${kind}`, traceId: metric.traceId, outcome: metric.outcome, elapsedMs: metric.elapsedMs, headersMs: metric.headersMs, firstContentMs: metric.firstContentMs })
 }
 export function beginPhotoStep(operation: string, trace: string | (() => string | undefined) | undefined = undefined) {
   const active = enabled(), start = performance.now()

@@ -99,11 +99,12 @@ test('指令适用范围只使用已授权资料，并按教材、学科、全�
     publishedInstruction(4, { subjectId: 9, materialId: 11 }),
   ]
   const catalogue = [
-    { id: 11, subjectId: 9, textbookId: 71 },
-    { id: 12, subjectId: 9, textbookId: 71 },
-    { id: 13, subjectId: 9, textbookId: 72 },
-    { id: 14, subjectId: 8, textbookId: 73 },
-    { id: 15, subjectId: null, textbookId: null },
+    { id: 11, subjectId: 9, textbookId: 71, status: 0, ready: true },
+    { id: 12, subjectId: 9, textbookId: 71, status: 0, ready: true },
+    { id: 13, subjectId: 9, textbookId: 72, status: 1, ready: true },
+    { id: 14, subjectId: 8, textbookId: 73, status: 1, ready: true },
+    { id: 15, subjectId: null, textbookId: null, status: 1, ready: true },
+    { id: 16, subjectId: 9, textbookId: 71, status: 1, ready: false },
   ]
   let offered: number[] = []
   const service = new PromptAdminService({
@@ -112,9 +113,12 @@ test('指令适用范围只使用已授权资料，并按教材、学科、全�
       findFirst: async (query: { where: { id: number } }) => instructions.find(row => row.id === query.where.id),
     },
     knowledgeBase: {
-      findMany: async (query: { where: { id: { in: number[] }; isActive: number } }) => {
-        assert.equal(query.where.isActive, 1)
-        return catalogue.filter(row => query.where.id.in.includes(row.id))
+      findMany: async (query: { where: { id: { in: number[] }; isActive: number; status?: number; totalChunks?: { gt: number } } }) => {
+        const { id, isActive, status, totalChunks } = query.where
+        assert.equal(isActive, 1)
+        return catalogue.filter(row => id.in.includes(row.id)
+          && (status === undefined || row.status === status)
+          && (!totalChunks || row.ready))
       },
     },
   } as any, {
@@ -131,6 +135,7 @@ test('指令适用范围只使用已授权资料，并按教材、学科、全�
     [[11, 13], 3],
     [[11, 14], 2],
     [[11, 15], 2],
+    [[11, 16], 2],
     [[11, 999], 2],
   ] as const) {
     const result = await service.resolve({ question: '练习', subject: '客户端教材文字不确定范围',

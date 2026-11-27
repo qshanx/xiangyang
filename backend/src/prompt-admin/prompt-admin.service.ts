@@ -6,10 +6,11 @@ import { CreatePromptDto, UpdatePromptDto } from './dto/prompt.dto'
 import { CHAT_COMPLETION_PORT, type ChatCompletionPort } from '../learning-core/ports/chat-completion.port'
 import type { CoachInstruction, TeachingInstructions, TeachingInstructionResolution } from './public'
 import { AI_LEARNING_COACH_SYSTEM_PROMPT } from '../rag/ai-learning-coach.prompt'
+import { learnerMaterialCatalogWhere } from '../common/learner-material-catalog-where'
 import { coachScopeRank, commonCoachScope, isCoachScope, type CoachScope } from './coach-scope'
 
 type CoachConfig = { enabled: true; requiresKnowledgeBase: boolean; name: string; description: string; knowledgeBaseIds: number[]; scope?: CoachScope }
-const publishedCoachMaterial = { isActive: 1, status: 1, subject: { isActive: 1 } } satisfies Prisma.KnowledgeBaseWhereInput
+const configurableCoachMaterial = { ...learnerMaterialCatalogWhere, subject: { isActive: 1 } }
 
 function coachConfig(constraints: unknown): CoachConfig | null {
   const value = (constraints as any)?.coach
@@ -88,7 +89,7 @@ export class PromptAdminService implements TeachingInstructions {
         where: { isActive: 1 }, select: { id: true, name: true }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
       }),
       this.prisma.knowledgeBase.findMany({
-        where: publishedCoachMaterial,
+        where: configurableCoachMaterial,
         select: { id: true, name: true, subjectId: true, grade: { select: { name: true } } },
         orderBy: [{ name: 'asc' }, { id: 'asc' }],
       }),
@@ -194,7 +195,7 @@ export class PromptAdminService implements TeachingInstructions {
       throw new BadRequestException('所选学科不存在或已停用')
     }
     if (materialId !== null && !await tx.knowledgeBase.findFirst({
-      where: { ...publishedCoachMaterial, id: materialId, subjectId },
+      where: { ...configurableCoachMaterial, id: materialId, subjectId },
       select: { id: true },
     })) {
       throw new BadRequestException('所选教材与适用学科不匹配，或教材已停用')
@@ -245,7 +246,7 @@ export class PromptAdminService implements TeachingInstructions {
     const ids = [...new Set(authorizedKnowledgeBaseIds)]
     if (!ids.length) return commonCoachScope([])
     const sources = await this.prisma.knowledgeBase.findMany({
-      where: { ...publishedCoachMaterial, id: { in: ids } },
+      where: { ...learnerMaterialCatalogWhere, id: { in: ids } },
       select: { id: true, subjectId: true },
     })
     return commonCoachScope(sources.length === ids.length

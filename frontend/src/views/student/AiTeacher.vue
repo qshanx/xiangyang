@@ -504,7 +504,7 @@
           @choose="fillConversationPrompt"
         >
           <template v-if="hasReadAloudContent" #actions>
-            <ReadAloudOptions :expanded="readAloudExpanded" @toggle="toggleReadAloudExtras" />
+            <ReadAloudOptions :expanded="readAloudExpanded" :playback-rate="readAloudRate" @toggle="toggleReadAloudExtras" @toggle-slow="toggleReadAloudSlow" />
           </template>
         </CoachConversationHelp>
         <div class="composer-shell">
@@ -1533,7 +1533,7 @@ function beginVoiceInput(event: PointerEvent) {
 function finishVoiceInput(event: PointerEvent) { voiceInput.finish(event) }
 function cancelVoiceInput(event: PointerEvent) { voiceInput.cancel(event) }
 
-const { vReadAloud, readAloudBlocksFor, readAloudBlocksFailedFor, readAloudExpanded, hasReadAloudContent, toggleReadAloudExtras } = useEnglishReadAloud({
+const { vReadAloud, readAloudBlocksFor, readAloudBlocksFailedFor, readAloudExpanded, hasReadAloudContent, toggleReadAloudExtras, readAloudRate, toggleReadAloudSlow } = useEnglishReadAloud({
   scope: () => currentSessionId.value ? '/student/chat-sessions/' + currentSessionId.value : null,
   sourceType: 'assistant_message',
   sourceRef: id => 'chat-message:' + id,

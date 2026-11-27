@@ -11,6 +11,7 @@ import { DeepSeekAdapter } from '../src/ai-models/adapters/providers/deepseek.ad
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
 import { encrypt } from '../src/common/crypto.util'
 import { readCoachCard } from '../src/student/wrong-question-card-protocol'
+import { syntheticPhotoModel } from './fixtures/photo-agent-official'
 const ask = { hintProvided:false, target:'核对中间项', reply:'检验刚才的符号问题。', decision:'ask', reason:'辨别反例', assessment:null, question:{responseMode:'open',prompt:'$x^2-8x+9$ 是否等于 $(x-3)^2$？说明理由。',answer:'不等于',rubric:'展开后中间项为 -6x，与 -8x 不同'} }
 test('判断语义：生成的A对B错归一化为公开控件正确错误且不修改输入',()=>{
  const value={...ask,question:{...ask.question,responseMode:'judgment',options:[{label:'A',content:'对'},{label:'B',content:'错'}],answer:'A'}}
@@ -329,6 +330,50 @@ test('几何图校验失败时修复请求指出图形问题，而不是重复�
  await service.dialoguePracticeTurn({intent:'start_practice',message:'开始练习，请出开放解释题',practice:{status:'active',target:'',rounds:[]}})
  assert.match(requests[1].messages.at(-1).content,/练习图形无效/)
  assert.match(requests[1].messages.at(-1).content,/不依赖示意图/)
+})
+test('几何变式的平行组任一位置为零长度时只交付合法修复稿', async () => {
+ const left = { from: 'A', to: 'B' }
+ const right = { from: 'C', to: 'D' }
+ const points = [
+  { id: 'A', label: 'A', x: 20, y: 20 }, { id: 'B', label: 'B', x: 80, y: 20 },
+  { id: 'C', label: 'C', x: 20, y: 60 }, { id: 'D', label: 'D', x: 80, y: 60 },
+ ]
+ const diagram = { type: 'geometry', points, segments: [left, right], parallelGroups: [[left, right]] }
+ const question = { ...ask.question, prompt: '如图，说明 AB 与 CD 平行时的同位角关系。', requiresDiagram: true, diagram }
+ const legacy = { title: question.prompt, type: 'short_answer', difficulty: 1, correctAnswer: '同位角相等', analysis: '两直线平行，同位角相等。', options: [], requiresDiagram: true }
+ const start = { intent: 'start_practice', message: '请出一道开放解释题', practice: { status: 'active' as const, target: '', rounds: [] } }
+ const createCoach = (responses: unknown[]) => {
+  const repairPrompts: string[] = []
+  const model = syntheticPhotoModel()
+  const coach = new StudentWrongQuestionAiAnalysisService(
+   { aiModel: { findMany: async () => [model] }, $executeRaw: async () => undefined } as any,
+   { get: () => new DeepSeekAdapter() } as any, {} as any, ChatGatewayRouting.disabled(), async (_url, init) => {
+    const request = JSON.parse(String(init?.body))
+    repairPrompts.push(request.messages.at(-1).content)
+    return Response.json({ choices: [{ message: { content: JSON.stringify(responses.shift()) } }] })
+   },
+  )
+  return { coach, repairPrompts }
+ }
+ const vertical = { ...points[3], x: points[2].x, y: 90 }
+ for (const parallelGroup of [[left, right], [right, left]]) {
+  const degenerate = { ...diagram, points: [points[0], { ...points[0], id: 'B', label: 'B' }, points[2], vertical], parallelGroups: [parallelGroup] }
+  const { coach, repairPrompts } = createCoach([{ ...ask, question: { ...question, diagram: degenerate } }, { ...ask, question }])
+  const result = await coach.dialoguePracticeTurn(start, true)
+  assert.deepEqual(result.question?.diagram, diagram)
+  assert.equal(repairPrompts.length, 2)
+  assert.match(repairPrompts[1], /question\.diagram\.relations_invalid/)
+  await assert.rejects(() => createCoach([{ ...legacy, diagram: degenerate }]).coach.generateSingleVariant({}), /变式图形与标注关系不一致/)
+ }
+ const nonparallel = { ...diagram, points: [...points.slice(0, 3), vertical] }
+ await assert.rejects(() => createCoach([{ ...legacy, diagram: nonparallel }]).coach.generateSingleVariant({}), /变式图形与标注关系不一致/)
+ const short = { ...diagram, points: [points[0], { ...points[1], x: 20 + 1e-10 }, ...points.slice(2), { ...points[0], id: 'E', label: 'E' }] }
+ for (const valid of [diagram, short]) {
+  const { coach, repairPrompts } = createCoach([{ ...ask, question: { ...question, diagram: valid } }])
+  assert.deepEqual((await coach.dialoguePracticeTurn(start, true)).question?.diagram, valid)
+  assert.equal(repairPrompts.length, 1)
+  assert.deepEqual((await createCoach([{ ...legacy, diagram: valid }]).coach.generateSingleVariant({})).diagram, valid)
+ }
 })
 test('开始动作收到合法 JSON 但只有解释时必须修复出题', async () => {
  let calls=0
