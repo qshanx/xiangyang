@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:http'
@@ -21,6 +22,7 @@ const litellmServiceKey = 'prototype-litellm-service-key'
 const received = []
 const gatewayLogs = []
 let dashscopeClip = 0
+let cancelSpeechOnDownload
 
 function wav(data) {
   const bytes = Buffer.from(data)
@@ -153,6 +155,7 @@ function createDashscopeAudioUpstream() {
   const server = createServer((request, response) => {
     const url = new URL(request.url, 'http://127.0.0.1')
     const clip = Number(url.searchParams.get('clip'))
+    received.push({ kind: 'dashscope-audio' })
     const audio = wav([clip, 0])
     if (url.searchParams.has('placeholder')) {
       audio.writeUInt32LE(0x7fffffbf, 4)
@@ -176,6 +179,7 @@ function createDashscopeAudioUpstream() {
     }
     if (url.searchParams.get('slow') === '1') {
       response.write(audio.subarray(0, 24))
+      cancelSpeechOnDownload?.()
       setTimeout(() => response.end(audio.subarray(24)), 400)
       return
     }
@@ -317,7 +321,7 @@ async function gatewayEmbeddingRequest(body, authorization = `Bearer ${gatewaySe
   })
 }
 
-async function gatewaySpeechRequest(body, authorization = `Bearer ${gatewaySecret}`, correlationId) {
+async function gatewaySpeechRequest(body, authorization = `Bearer ${gatewaySecret}`, correlationId, signal) {
   return fetch(`http://127.0.0.1:${gatewayPort}/v1/audio/speech`, {
     method: 'POST',
     headers: {
@@ -326,6 +330,7 @@ async function gatewaySpeechRequest(body, authorization = `Bearer ${gatewaySecre
       ...(correlationId ? { 'X-Correlation-ID': correlationId } : {}),
     },
     body: JSON.stringify(body),
+    signal,
   })
 }
 
@@ -511,7 +516,7 @@ try {
   const speechResponse = await gatewaySpeechRequest({
     model: 'english-speech', input: 'My brother watches TV after dinner.', voice: 'client-selected-voice-must-not-pass-through', locale: 'en-GB',
     apiKey: 'client-key-must-not-pass-through', providerKey: 'client-provider-key-must-not-pass-through',
-  })
+  }, undefined, 'speech-attempts-direct')
   const speechPayload = new Uint8Array(await speechResponse.arrayBuffer())
   const speechCall = received.find(item => item.kind === 'speech')
   if (
@@ -546,7 +551,7 @@ try {
   const boundary599 = await gatewaySpeechRequest({ model: 'student-en-gb', input: 'A'.repeat(599), locale: 'en-GB' })
   const boundary600 = await gatewaySpeechRequest({ model: 'student-en-gb', input: 'B'.repeat(600), locale: 'en-GB' })
   const boundary601Text = `${'C'.repeat(299)}. ${'D'.repeat(300)}`
-  const boundary601 = await gatewaySpeechRequest({ model: 'student-en-gb', input: boundary601Text, locale: 'en-GB' })
+  const boundary601 = await gatewaySpeechRequest({ model: 'student-en-gb', input: boundary601Text, locale: 'en-GB' }, undefined, 'speech-attempts-multi')
   const boundary601Audio = new Uint8Array(await boundary601.arrayBuffer())
   const boundaryCalls = received.filter(item => item.kind === 'dashscope-speech').slice(dashscopeCallsBeforeBoundaries)
   if (
@@ -580,12 +585,19 @@ try {
     throw new Error('unsupported audio and corrupted WAV must remain distinguishable')
   }
 
-  const failedSegment = await gatewaySpeechRequest({
-    model: 'student-en-gb', input: `${'E'.repeat(590)}. [FAIL_SEGMENT] ${'F'.repeat(280)}.`, locale: 'en-GB',
-  })
-  const failedSegmentBody = await failedSegment.json()
-  if (failedSegment.status !== 502 || failedSegmentBody.error?.code !== 'upstream_rejected') {
-    throw new Error('DashScope segment failure must not return partial audio')
+  const failOnSecondSegment = `${'E'.repeat(589)}. [FAIL_SEGMENT] ${'F'.repeat(530)}. ${'G'.repeat(560)}.`
+  for (const requestId of ['speech-attempts-rejected', 'speech-attempts-retried']) {
+    const callsBefore = received.length
+    const failedSegment = await gatewaySpeechRequest({
+      model: 'student-en-gb', input: failOnSecondSegment, locale: 'en-GB',
+    }, undefined, requestId)
+    const failedSegmentBody = await failedSegment.json()
+    if (failedSegment.status !== 502 || failedSegmentBody.error?.code !== 'upstream_rejected') {
+      throw new Error('DashScope segment failure must not return partial audio')
+    }
+    assert.deepEqual(received.slice(callsBefore).map(call => call.kind), [
+      'dashscope-speech', 'dashscope-audio', 'dashscope-speech',
+    ])
   }
 
   const rateLimitedSpeech = await gatewaySpeechRequest({
@@ -617,7 +629,7 @@ try {
   const speechBodyTimeoutStartedAt = Date.now()
   const bodyTimedOutSpeech = await gatewaySpeechRequest({
     model: 'student-en-gb', input: '[SLOW_BODY] Please read this.', locale: 'en-GB',
-  })
+  }, undefined, 'speech-attempts-generate-timeout')
   const bodyTimedOutPayload = await bodyTimedOutSpeech.json()
   if (
     bodyTimedOutSpeech.status !== 504
@@ -629,7 +641,7 @@ try {
 
   const audioBodyTimedOutSpeech = await gatewaySpeechRequest({
     model: 'student-en-gb', input: '[SLOW_AUDIO] Please read this.', locale: 'en-GB',
-  })
+  }, undefined, 'speech-attempts-download-timeout')
   const audioBodyTimedOutPayload = await audioBodyTimedOutSpeech.json()
   if (audioBodyTimedOutSpeech.status !== 504 || audioBodyTimedOutPayload.error?.code !== 'upstream_timeout') {
     throw new Error('The TTS-only total budget must include audio response-body downloads')
@@ -656,11 +668,49 @@ try {
 
   const unknownSpeech = await gatewaySpeechRequest({
     model: 'unknown-speech', input: 'Hello world.', locale: 'en-GB',
-  })
+  }, undefined, 'speech-attempts-invalid')
   const unknownSpeechBody = await unknownSpeech.json()
   if (unknownSpeech.status !== 400 || unknownSpeechBody.error?.code !== 'model_not_available') {
     throw new Error('Speech model alias allowlist failed')
   }
+
+
+  const cancelSpeech = new AbortController()
+  const callsBeforeCancellation = received.length
+  cancelSpeechOnDownload = () => cancelSpeech.abort()
+  await assert.rejects(gatewaySpeechRequest({
+    model: 'student-en-gb',
+    input: `[SLOW_AUDIO] ${'H'.repeat(570)}. ${'I'.repeat(560)}.`,
+    locale: 'en-GB',
+  }, undefined, 'speech-attempts-cancelled', cancelSpeech.signal), { name: 'AbortError' })
+  cancelSpeechOnDownload = undefined
+  assert.deepEqual(received.slice(callsBeforeCancellation).map(call => call.kind), [
+    'dashscope-speech', 'dashscope-audio',
+  ])
+
+  const expectedSpeechAttempts = [
+    ['speech-attempts-direct', 'success', undefined, 1, 0],
+    ['speech-contract-1', 'success', 1, 1, 1],
+    ['speech-attempts-multi', 'success', 2, 2, 2],
+    ['speech-attempts-rejected', 'failed', 3, 2, 1],
+    ['speech-attempts-retried', 'failed', 3, 2, 1],
+    ['speech-attempts-generate-timeout', 'timeout', 1, 1, 0],
+    ['speech-attempts-download-timeout', 'timeout', 1, 1, 1],
+    ['speech-attempts-invalid', 'failed', undefined, 0, 0],
+    ['speech-attempts-cancelled', 'cancelled', 2, 1, 1],
+  ]
+  let actualSpeechAttempts
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    const lines = gatewayLogs.join('').split('\n').slice(0, -1)
+    const terminals = lines.filter(line => line.startsWith('{')).map(line => JSON.parse(line))
+      .filter(record => record.event === 'gateway_request_finished')
+    actualSpeechAttempts = expectedSpeechAttempts.flatMap(([requestId]) =>
+      terminals.filter(entry => entry.requestId === requestId).map(entry =>
+        [entry.requestId, entry.outcome, entry.speechChunks, entry.speechGenerateAttempts, entry.speechDownloadAttempts]))
+    if (actualSpeechAttempts.length >= expectedSpeechAttempts.length) break
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  assert.deepEqual(actualSpeechAttempts, expectedSpeechAttempts, 'speech terminal counts must reflect attempted fetches and appear once per request')
 
   const defaultAlias = await gatewayRequest({
     messages: [{ role: 'user', content: '默认别名' }],

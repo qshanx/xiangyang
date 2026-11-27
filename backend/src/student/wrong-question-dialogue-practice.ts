@@ -15,10 +15,12 @@ export type DialoguePractice = {
   rounds: Array<{ id: string; question: DialogueQuestion; hinted: boolean; responses: Array<DialogueAssessment & { answer: string; requestId: string }>; closed: boolean }>
 }
 
-export function isRepeatedDialogueQuestion(question: DialogueQuestion, previous: DialogueQuestion): boolean {
+type ComparableDialogueQuestion = Pick<DialogueQuestion, 'prompt' | 'responseMode' | 'options'>
+
+export function isRepeatedDialogueQuestion(question: ComparableDialogueQuestion, previous: ComparableDialogueQuestion): boolean {
   const normalized = (text: string) => text.replace(/\s+/g, '').toUpperCase()
   if (normalized(question.prompt) !== normalized(previous.prompt)) return false
-  const choiceOptions = (value: DialogueQuestion) => value.responseMode === 'choice'
+  const choiceOptions = (value: ComparableDialogueQuestion) => value.responseMode === 'choice'
     && Array.isArray(value.options) && value.options.length >= 2
     && value.options.every(option => option && typeof option.content === 'string' && option.content.trim())
     ? value.options.map(option => normalized(option.content)).sort() : undefined

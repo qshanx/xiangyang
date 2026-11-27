@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import type { ChatCompletionMessage, ChatCompletionPort, ChatToolCall, ChatToolCallDelta } from '../ports/chat-completion.port'
+import type { ChatCompletionMessage, ChatCompletionPort, ChatCompletionRequest, ChatToolCall, ChatToolCallDelta } from '../ports/chat-completion.port'
 import type { CoachUiPresentation } from '../public/v1/coach-agent-ui'
 
 export type CoachAgentTool = { name: string; description: string; parameters: Record<string, unknown>; decode(value: unknown): unknown | null; validate?(value: unknown): unknown | null }
@@ -21,6 +21,7 @@ export type CoachAgentRun = {
   initialContent?: string
   /** Ordinary coaching permits a healthy stream to run beyond the tool budget. */
   allowLongStreaming?: boolean
+  streamTiming?: ChatCompletionRequest['streamTiming']
   assertActive?(signal: AbortSignal): Promise<void>
   execute(input: CoachAgentExecution): Promise<CoachAgentToolResult>
 }
@@ -96,6 +97,7 @@ export class CoachAgentRunner {
         let turnText = '', finishReason: string | undefined, modelVerified = false
         const iterator = this.port.stream({ modelAlias: input.modelAlias, expectedRouteRevision: input.routeRevision,
           messages, maxTokens: input.maxTokens, temperature: 0.3, signal,
+          ...(input.streamTiming ? { streamTiming: input.streamTiming } : {}),
           tools: input.tools.map(tool => ({ type: 'function', function: { name: tool.name, description: tool.description, parameters: tool.parameters } })), toolChoice: continuedText ? 'none' : 'auto',
         })[Symbol.asyncIterator]()
         try {
