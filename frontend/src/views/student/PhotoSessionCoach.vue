@@ -52,7 +52,7 @@
             </template>
             <span v-else-if="!snapshot.canComplete" role="status">先完成并答对一道变式题</span>
           </div>
-          <ReadAloudOptions v-if="hasReadAloudContent" :expanded="readAloudExpanded" @toggle="toggleReadAloudExtras" />
+          <ReadAloudOptions v-if="hasReadAloudContent" :expanded="readAloudExpanded" :playback-rate="readAloudRate" @toggle="toggleReadAloudExtras" @toggle-slow="toggleReadAloudSlow" />
           <div v-if="image" class="coaching-image-draft"><p>已选解题图片：{{ image.name }} <button type="button" :disabled="snapshot?.historicalVersion || busy || !!pending || imagePreparing" @click="image=null;imageOptimizationFailed=false">移除</button><span v-if="imageOptimizing" role="status">正在优化图片…</span><ElButton v-if="imageOptimizationFailed" native-type="button" class="photo-added-control" @click="acceptImage(image || undefined)">重试优化</ElButton></p><img v-if="imagePreview && !imagePreparing && !imageOptimizationFailed" :src="imagePreview" alt="待发送解题图片" /></div>
           <div v-if="!mobileFollowup" ref="mapEntryTarget" class="map-composer-actions" />
           <nav v-if="mobileFollowup" class="followup-progress" aria-label="学习进度">
@@ -231,7 +231,7 @@ async function prepareMapSteps() {
   await session.perform(signal => request.post(base + '/map', {}, { signal, timeout: 100000 }), { complete: apply })
 }
 function readAloudMessage(message:Snapshot['messages'][number],index:number) { return { ...message, content: visibleUserAnswer(message), id: 'message:' + index, streaming: false } }
-const { vReadAloud, readAloudBlocksFor, readAloudBlocksFailedFor, readAloudExpanded, hasReadAloudContent, toggleReadAloudExtras } = useEnglishReadAloud({
+const { vReadAloud, readAloudBlocksFor, readAloudBlocksFailedFor, readAloudExpanded, hasReadAloudContent, toggleReadAloudExtras, readAloudRate, toggleReadAloudSlow } = useEnglishReadAloud({
   scope: () => snapshot.value?.wrongQuestionId ? `/student/wrong-questions/${snapshot.value.wrongQuestionId}` : null,
   sourceType: 'wrong_question', sourceRef: ref => `photo:${props.sessionId}:${ref}`, blockPath: () => '/read-aloud-blocks',
   messages: () => snapshot.value ? [...(phase.value === 'guide' && snapshot.value.learningMap ? [mapReadAloud.value] : []), ...historyMessages.value.map(({message,index}) => readAloudMessage(message,index))] : [],
