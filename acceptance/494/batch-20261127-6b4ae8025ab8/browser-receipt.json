@@ -1,0 +1,61 @@
+{
+  "tree": "2aeb0d18b70ae1afa91b27495c343b15b1c84acb",
+  "checks": [
+    {
+      "test": "真实 Nest 学生教材目录与超管范围使用同一组已就绪教材，未索引、质检失败、无可用文档、停用均排除",
+      "result": [
+        "待发布但已索引教材",
+        "另一册已索引教材",
+        "物理索引教材"
+      ]
+    },
+    {
+      "test": "原 PR 的实际 Prisma 选项漏列已索引 status=0，且列出未索引 status=1",
+      "result": [
+        "全部质检失败教材",
+        "未索引教材",
+        "没有可用文档教材",
+        "物理索引教材"
+      ]
+    },
+    {
+      "test": "真实 HTTP 拒绝教师写入、未就绪或停用的教材及学科错配",
+      "result": true
+    },
+    {
+      "test": "真实 Chrome 超管打开指令库、选择 status=0 教材、保存并刷新回读",
+      "result": true
+    },
+    {
+      "test": "学生原会话实际固定指令版本 待发布但已索引教材",
+      "result": {
+        "previous": "全局教练",
+        "candidate": "指定教材教练"
+      }
+    },
+    {
+      "test": "学生原会话实际固定指令版本 另一册已索引教材",
+      "result": {
+        "previous": "全局教练",
+        "candidate": "学科教练"
+      }
+    },
+    {
+      "test": "学生原会话实际固定指令版本 物理索引教材",
+      "result": {
+        "previous": "全局教练",
+        "candidate": "全局教练"
+      }
+    },
+    {
+      "test": "超管写入真实 PostgreSQL，真实 HTTP GET 读回教材身份与当前版本",
+      "result": {
+        "scope": {
+          "subjectId": 1,
+          "materialId": 1
+        },
+        "version": 4
+      }
+    }
+  ]
+}
