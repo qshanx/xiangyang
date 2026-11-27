@@ -17,7 +17,7 @@
       <aside ref="sourceElement" class="source-panel" :class="{'mobile-open':mobileSourceOpen}" :role="mobileSourceOpen?'dialog':undefined" :aria-modal="mobileSourceOpen||undefined" aria-label="原题" tabindex="-1" @keydown="sourceKeydown"><button type="button" class="mobile-source-close quiet" @click="closeMobilePanels">关闭原题</button><details :open="wideScreen||mobileSourceOpen"><summary>查看原题</summary><div class="source-content">
         <small>{{ snapshot.question.subject }}</small><div class="rich-copy source-title" v-html="renderRichMarkdown(snapshot.question.title)" />
         <div class="source-options"><div v-for="option in snapshot.question.options" :key="option.label"><strong>{{ option.label }}</strong><div class="rich-copy" v-html="renderRichMarkdown(option.content)" /></div></div>
-        <WrongQuestionSourceImage :key="id" :wrong-question-id="id" :has-source-image="snapshot.question.hasSourceImage" :diagram="snapshot.question.diagram" />
+        <WrongQuestionSourceImage :key="id" :wrong-question-id="id" :has-source-image="snapshot.question.hasSourceImage" :diagram="snapshot.question.diagram" :zoomable="!isMobile" />
         <div class="old-answer">我当时的答案<div class="rich-copy" v-html="renderRichMarkdown(snapshot.question.userAnswer)" /></div>
       </div></details></aside>
       <section class="learning-panel" aria-label="同一教练对话" :inert="mobileSourceOpen">

@@ -1,5 +1,7 @@
 import 'reflect-metadata'
 import { PhotoStudyController } from '../src/student/photo-study/photo-study.controller'
+import { PHOTO_INCREMENTAL_DELTA_SCHEMA, PHOTO_TIMING_DELTA_SCHEMA } from '../src/student/photo-study/photo-agent-contract'
+import Ajv from 'ajv'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { defer, lastValueFrom, of } from 'rxjs'
@@ -100,5 +102,59 @@ test('stream diagnostics precede final success/error and do not add content when
     assert.ok(events.at(-1)!.startsWith(failed ? 'event: error' : 'event: done'))
     assert.equal(events.join('').includes('private detail'), false)
     if (enabled) assert.ok(events.at(-2)!.includes('"content":""'))
+  }
+})
+
+test('incremental candidate notifications and terminal frames retain opt-in timing without changing business data', async () => {
+  const ajv = new Ajv()
+  const validateCandidate = ajv.compile(PHOTO_INCREMENTAL_DELTA_SCHEMA)
+  const validateTiming = ajv.compile(PHOTO_TIMING_DELTA_SCHEMA)
+  for (const enabled of [true, false]) for (const { candidate, failed } of [
+    { candidate: true, failed: false }, { candidate: true, failed: true },
+    { candidate: false, failed: false }, { candidate: false, failed: true },
+  ]) {
+    const item = fixture(enabled ? traces[0] : 'bad'), chunks: string[] = []
+    const controller = new PhotoStudyController({} as any, {} as any, {} as any, {
+      transcribeIncremental: async (_user: unknown, _id: unknown, _command: unknown, publish: (id: string) => void) => {
+        photoTimingMilestone('private_value')
+        if (candidate) {
+          photoTimingMilestone('first_candidate_validated_at')
+          photoTimingMilestone('first_candidate_committed_at')
+          publish(traces[1])
+        }
+        photoTimingMilestone('result_read_at')
+        if (failed) throw new Error('private failure')
+        return { candidates: [] }
+      },
+    } as any)
+    const res: any = { status() {}, setHeader() {}, flushHeaders() {}, write: (s: string) => chunks.push(s), end() {} }
+    await lastValueFrom(item.interceptor.intercept(item.context, { handle: () => defer(() => controller.transcribeIncremental(
+      { user: { id: 1, roles: ['student'] } }, traces[0], { requestId: traces[1], expectedBatchRevision: 1, stage: 'photo_transcribe', traceId: traces[0] }, res,
+    )) }))
+    const events = chunks.filter(chunk => chunk.startsWith('event:')).map(chunk => {
+      const [event, payload] = chunk.split('\n')
+      return { event: event.slice(7), value: JSON.parse(payload.slice(6)) }
+    })
+    const diagnostic = events.filter(({ value }) => value.diagnosticOnly === true)
+    assert.equal(diagnostic.length, enabled ? (candidate ? 2 : 1) : 0)
+    const business = events.filter(({ value }) => !value.diagnosticOnly)
+    if (candidate) {
+      assert.deepEqual(business[0], { event: 'delta', value: { content: '', candidateId: traces[1] } })
+      assert.equal(validateCandidate(business[0].value), true)
+    }
+    assert.equal(diagnostic.every(({ value }) => validateTiming(value) && !validateCandidate(value)), true)
+    assert.equal(business.length, candidate ? 2 : 1)
+    assert.equal(events.at(-1)?.event, failed ? 'error' : 'done')
+    assert.equal(JSON.stringify(events).includes('private failure'), false)
+    if (enabled) {
+      assert.deepEqual(Object.keys(diagnostic[0].value).sort(), ['content', 'diagnosticOnly', 'photoTiming'])
+      const phases = diagnostic[0].value.photoTiming.phases
+      if (candidate) {
+        assert.deepEqual(Object.keys(phases), ['first_candidate_validated_at', 'first_candidate_committed_at'])
+        assert.ok(phases.first_candidate_committed_at >= phases.first_candidate_validated_at)
+      } else assert.deepEqual(Object.keys(phases), ['result_read_at'])
+      assert.equal(events.at(-2), diagnostic.at(-1))
+      assert.ok(diagnostic.at(-1)?.value.photoTiming.phases.result_read_at >= 0)
+    }
   }
 })
