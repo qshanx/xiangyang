@@ -186,6 +186,7 @@ test('LearningUnit atomically updates a correction, review and evidence, then re
   assert.deepEqual(outcome.evidenceRefs, ['learning-evidence:1'])
   assert.equal(wrongQuestion.wrongCount, 0)
   assert.equal(wrongQuestion.isMastered, 1)
+  assert.equal(wrongQuestion.lastWrongAt.toISOString(), '2026-08-23T10:00:00.000Z')
   assert.equal(reviews.length, 1)
   assert.equal(lifecycleCalls.length, 2)
   assert.equal(lifecycleCalls[0].input.correct, true)
@@ -227,6 +228,24 @@ test('LearningUnit atomically updates a correction, review and evidence, then re
     wrongQuestionRef: 'wrong-question:9', answer: 'B',
   })
   assert.equal(legacyOutcome.correct, true)
+
+  const newWrongCommand = {
+    ...command,
+    context: {
+      ...command.context,
+      requestId: 'request-correction-2',
+      idempotencyKey: 'correction-2',
+      occurredAt: '2026-08-31T10:00:00.000Z',
+    },
+    answer: 'A',
+  } as const
+  const newWrongOutcome = await learningUnit.execute(newWrongCommand)
+  const newWrongReplay = await learningUnit.execute(newWrongCommand)
+  assert.equal(newWrongOutcome.correction.correct, false)
+  assert.deepEqual(newWrongReplay, newWrongOutcome)
+  assert.equal(wrongQuestion.lastWrongAt.toISOString(), newWrongCommand.context.occurredAt)
+  assert.equal(wrongQuestion.wrongCount, 1)
+  assert.equal(reviews.filter(review => review.reviewResult === 0).length, 1)
 })
 
 test('a changed lifecycle question source blocks the correction before Review or Evidence is written', async () => {

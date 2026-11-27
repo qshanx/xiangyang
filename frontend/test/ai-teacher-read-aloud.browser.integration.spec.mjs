@@ -309,10 +309,11 @@ test('latest reply prepares audio in order, joins an early click, and replays wi
   const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
   try {
     const page = await browser.newPage()
+    await page.setViewport({ width: 1440, height: 900 })
     await page.evaluateOnNewDocument(() => {
       localStorage.setItem('xy-token', 'read-aloud-browser-test')
-      window.__plays = 0
-      HTMLMediaElement.prototype.play = function () { window.__plays += 1; this.dispatchEvent(new Event('play')); return Promise.resolve() }
+      window.__players = []
+      HTMLMediaElement.prototype.play = function () { window.__players.push(this); this.dispatchEvent(new Event('play')); return Promise.resolve() }
       HTMLMediaElement.prototype.pause = function () {}
     })
     await page.setRequestInterception(true)
@@ -323,17 +324,27 @@ test('latest reply prepares audio in order, joins an early click, and replays wi
     await page.waitForFunction(() => document.querySelector('.inline-read-aloud')?.textContent.includes('准备中'), { timeout: 4_000 })
     await firstRequest
     assert.equal(countAudioRequests(requests), 1, 'first paragraph starts without a click; later paragraphs wait')
-    assert.equal(await page.evaluate(() => window.__plays), 0, 'preparation must not autoplay')
+    assert.equal(await page.evaluate(() => window.__players.length), 0, 'preparation must not autoplay')
     await clickReadAloud(page, 0)
     assert.equal(countAudioRequests(requests), 1, 'click joins preparation')
     releaseFirst()
     await page.waitForFunction(() => document.querySelectorAll('.inline-read-aloud')[1]?.textContent.includes('可播放'))
     assert.equal(countAudioRequests(requests), 2)
-    assert.equal(await page.evaluate(() => window.__plays), 1)
+    assert.equal(await page.evaluate(() => window.__players.length), 1)
+    assert.equal(await page.evaluate(() => window.__players[0].playbackRate), 1)
+    assert.equal(await page.$('.read-aloud-rate'), null, 'speed controls stay in the expanded options')
+    await page.click('.read-aloud-toggle')
+    await page.click('.read-aloud-rate')
+    assert.equal(await page.evaluate(() => window.__players[0].playbackRate), 0.8)
+    assert.equal(await page.$eval('.read-aloud-rate', button => button.getAttribute('aria-pressed')), 'true')
+    assert.equal(countAudioRequests(requests), 2, 'changing speed uses the current player without another request')
     await clickReadAloud(page, 1)
-    await page.waitForFunction(() => window.__plays === 2)
+    await page.waitForFunction(() => window.__players.length === 2)
+    assert.equal(await page.evaluate(() => window.__players[1].playbackRate), 0.8)
     await clickReadAloud(page, 0)
-    await page.waitForFunction(() => window.__plays === 3)
+    await page.waitForFunction(() => window.__players.length === 3)
+    await page.click('.read-aloud-rate')
+    assert.equal(await page.evaluate(() => window.__players[2].playbackRate), 1)
     assert.equal(countAudioRequests(requests), 2, 'replay reuses prepared audio')
     if (process.env.READ_ALOUD_SCREENSHOT) await page.screenshot({ path: process.env.READ_ALOUD_SCREENSHOT })
     controls.firstReady = new Promise(resolve => { releaseFirst = resolve })

@@ -1,5 +1,7 @@
-import { Injectable, Inject, NotFoundException, BadRequestException, ConflictException, ForbiddenException, Logger, Optional } from '@nestjs/common'
+import { Injectable, Inject, NotFoundException, BadRequestException, ConflictException, ForbiddenException, Logger, Optional, ServiceUnavailableException } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import { CreateKnowledgeBaseDto, UpdateKnowledgeBaseDto } from './dto/knowledge-admin.dto'
 import * as path from 'path'
 import * as fs from 'fs'
@@ -19,6 +21,8 @@ import { DocumentVersionReaderService } from './document-version-reader.service'
 // yauzl: use require for CommonJS compatibility
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const yauzl = require('yauzl')
+const renderPdfPage = promisify(execFile)
+const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 
 // ─── Encoding utilities ───
 
@@ -1692,6 +1696,47 @@ export class KnowledgeAdminService {
       }
     }
     return document
+  }
+
+  async getDocumentPage(docId: number, page: number, versionRef: string | undefined, actorId: number, activeRole: string) {
+    if (!Number.isSafeInteger(page) || page < 1) throw new BadRequestException('教材物理页码不合法')
+    if (!Number.isSafeInteger(actorId) || actorId < 1 || !activeRole || !this.documentVersionReader) {
+      throw new ForbiddenException('无权读取该知识库的文档版本')
+    }
+    await this.documentVersionReader.authorizeDocument(docId, `user:${actorId}`, activeRole)
+
+    const document = await this.prisma.knowledgeDocument.findUnique({
+      where: { id: docId },
+      select: { currentReadyVersionId: true, totalPages: true },
+    })
+    if (!document?.currentReadyVersionId || !this.documentVersionSourceStorage) {
+      throw new ConflictException('versioned_document_file_not_ready')
+    }
+    const version = await this.prisma.knowledgeDocumentVersion.findFirst({
+      where: { id: document.currentReadyVersionId, documentId: docId, status: 'ready' },
+      select: { versionRef: true, sourceFileType: true, source: { select: { storageObjectRef: true } } },
+    })
+    if (!version?.source) throw new ConflictException('versioned_document_file_not_ready')
+    if (versionRef !== undefined && versionRef !== version.versionRef) {
+      throw new ConflictException('教材版本已更新，请重新打开目录')
+    }
+    if (!['pdf', 'application/pdf'].includes(version.sourceFileType.toLowerCase())) {
+      throw new BadRequestException('仅支持查看 PDF 原页')
+    }
+    if (page > document.totalPages) throw new NotFoundException('教材原页不存在')
+
+    const { trustedPath } = await this.documentVersionSourceStorage.resolveImmutablePath(version.source.storageObjectRef)
+      .catch(() => { throw new ConflictException('versioned_document_file_not_ready') })
+    const pageArgument = String(page)
+    try {
+      const { stdout } = await renderPdfPage('pdftoppm', [
+        '-f', pageArgument, '-l', pageArgument, '-scale-to', '1800', '-singlefile', '-png', trustedPath,
+      ], { encoding: 'buffer', timeout: 10000, maxBuffer: 12 * 1024 * 1024 })
+      if (!stdout.subarray(0, pngSignature.length).equals(pngSignature)) throw new Error('INVALID_PAGE_IMAGE')
+      return { page, versionRef: version.versionRef, png: stdout }
+    } catch {
+      throw new ServiceUnavailableException('教材原页暂时无法生成，请稍后重试')
+    }
   }
 
   /** 获取文档解析后的文本内容（用于预览） */

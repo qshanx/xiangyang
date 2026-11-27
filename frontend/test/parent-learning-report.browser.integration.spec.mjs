@@ -71,8 +71,19 @@ test('real parent pages with isolated synthetic API: navigation, versions, auth 
       assert.ok(measurement.pageWidth <= width); assert.ok(measurement.readerWidth <= measurement.available + 1, JSON.stringify(measurement))
       geometry.push(measurement); await page.screenshot({ path: resolve(evidence, `reader-${width}.png`) })
     }
-    await page.click('nav[aria-label="报告章节"] a:last-child')
-    await page.waitForFunction(() => document.querySelector('#report-section-3').getBoundingClientRect().top < innerHeight && document.querySelector('.content-body').scrollTop > 0)
+    await page.waitForSelector('.chapter-picker > summary', { visible: true, timeout: 3000 })
+    assert.equal(await page.$eval('.chapter-picker', picker => picker.open), false)
+    await page.focus('.chapter-picker > summary')
+    await page.keyboard.press('Enter')
+    await page.focus('nav[aria-label="报告章节"] a:last-child')
+    await page.keyboard.press('Enter')
+    await page.waitForFunction(() => {
+      const section = document.querySelector('#report-section-3')
+      const heading = section?.querySelector('h2')?.getBoundingClientRect()
+      const reader = document.querySelector('.content-body')?.getBoundingClientRect()
+      return !document.querySelector('.chapter-picker').open && document.activeElement === section
+        && heading && reader && heading.top >= reader.top && heading.bottom <= reader.bottom
+    })
     await page.evaluate(() => { document.querySelector('.content-body').scrollTop = 0 })
     await page.click('.version-picker summary'); await page.select('.version-picker select', '1')
     await page.waitForFunction(() => document.querySelector('.version-caption')?.textContent.includes('版本 1'))
