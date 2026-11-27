@@ -10,7 +10,7 @@ import { COACH_UI_TOOL } from '../learning-core/coach-agent/coach-agent-tools'
 import { readVerifiedCoachAgentBinding, readVerifiedPhotoAgentCapability, type CoachAgentCapability } from '../learning-core/coach-agent/coach-agent-capability'
 import { PhotoOfficialChatCompletionPort, photoOfficialRoute, type PhotoOfficialFetcher } from '../ai-models/adapters/photo-official-chat-completion.adapter'
 import { isDeepStrictEqual } from 'node:util'
-import { LEARNING_MAP_STEPS_PROMPT, readLearningMapSteps } from './wrong-question-map-steps'
+import { FOLDED_LEARNING_MAP_TITLE_PROMPT, LEARNING_MAP_STEPS_PROMPT, readLearningMapSteps } from './wrong-question-map-steps'
 import { AI_COACH_FEEDBACK_VERIFICATION_PROMPT, AI_COACH_INTERACTIVE_QUESTION_PROMPT } from '../rag/ai-learning-coach.prompt'
 import { DIALOGUE_PRACTICE_PROMPT, WRONG_QUESTION_ANSWER_VERIFICATION_RULES, dialogueProgress, isRepeatedDialogueQuestion, validateDialogueTurn, type DialoguePractice, type DialogueTurn } from './wrong-question-dialogue-practice'
 import { readCoachCard, validateCoachAnswer, type CoachTask } from './wrong-question-card-protocol'
@@ -1106,11 +1106,12 @@ export class StudentWrongQuestionAiAnalysisService {
       }, 'dialogue', photoStudyOfficialOnly, observation)
   }
 
-  async learningMapSteps(question: unknown, content: string, photoStudyOfficialOnly = false) {
-    return this.learningJson('learning_map_steps', LEARNING_MAP_STEPS_PROMPT, { question, content }, value => {
+  async learningMapSteps(question: unknown, content: string, photoStudyOfficialOnly = false, foldedTitles = false) {
+    const prompt = foldedTitles ? `${LEARNING_MAP_STEPS_PROMPT}\n${FOLDED_LEARNING_MAP_TITLE_PROMPT}` : LEARNING_MAP_STEPS_PROMPT
+    return this.learningJson('learning_map_steps', prompt, { question, content }, value => {
       if (value?.steps === null) return undefined
       const steps = readLearningMapSteps(value?.steps)
-      if (!steps || steps.some(step => hasUnclosedMath(step.content))) throw new WrongQuestionAnalysisUnavailableError('学习步骤暂时不可用')
+      if (!steps || steps.some(step => hasUnclosedMath(step.content) || (foldedTitles && hasUnclosedMath(step.title)))) throw new WrongQuestionAnalysisUnavailableError('学习步骤暂时不可用')
       const diagrams = [...content.matchAll(/```(?:geometry|geometry-dsl|geom|math-diagram)[^\n]*\n[\s\S]*?```/g)].map(match => match[0])
       if (diagrams.some(diagram => !steps.some(step => step.content.includes(diagram)))) throw new WrongQuestionAnalysisUnavailableError('学习步骤缺少原有图形')
       return steps
@@ -1870,9 +1871,12 @@ function geometryRelationsMatch(diagram: UploadedWrongQuestionGeometryDiagram) {
   }
   for (const group of diagram.parallelGroups || []) {
     const baseline = vector(group[0])
+    const baselineLength = Math.hypot(baseline.x, baseline.y)
+    if (baselineLength === 0) return false
     if (!group.slice(1).every(segment => {
       const item = vector(segment)
-      return Math.abs(baseline.x * item.y - baseline.y * item.x) <= 0.04 * Math.max(1, Math.hypot(baseline.x, baseline.y) * Math.hypot(item.x, item.y))
+      const itemLength = Math.hypot(item.x, item.y)
+      return itemLength !== 0 && Math.abs(baseline.x * item.y - baseline.y * item.x) <= 0.04 * Math.max(1, baselineLength * itemLength)
     })) return false
   }
   for (const group of diagram.equalGroups || []) {

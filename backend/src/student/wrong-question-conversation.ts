@@ -1,16 +1,17 @@
 import type { WrongQuestionLatency } from './wrong-question-latency'
 import { sameCoachAgentBinding } from '../learning-core/coach-agent/coach-agent-capability'
+import { extractMathDiagrams } from '../learning-core/coach-agent/diagram/mathDiagram'
 import { isCoachUiVersion } from '../learning-core/public/v1/coach-agent-ui'
 import { applyAgentSubmission, coachAgentCardContext, coachAgentHistory, coachAgentJson, coachAgentText, createAgentPresentation, newCoachAgentState, publicCoachAgentUi, readAgentSubmission, readCoachAgentState, submissionFingerprint, type CoachAgentState } from './coach-agent-state'
 import type { CoachAgentUi, CoachAgentUiUpdate, CoachUiInput, CoachUiSubmission } from '../learning-core/public/v1/coach-agent-ui'
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common'
+import { BadRequestException, ConflictException, NotFoundException, ServiceUnavailableException } from '@nestjs/common'
 import { randomUUID } from 'node:crypto'
 import type { PrismaClient } from '@prisma/client'
 import type { StudentWrongQuestionAiAnalysisService } from './student-wrong-question-ai-analysis.service'
 import { saveUploadedCoaching } from '../learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
 import { photoCandidateCoachingImage } from './photo-study/photo-candidate-source'
 import { taskFromMessage, readCoachAnswer, validateCoachAnswer, type CoachTask } from './wrong-question-card-protocol'
-import type { DialogueAssessment } from './wrong-question-dialogue-practice'
+import { isRepeatedDialogueQuestion, type DialogueAssessment } from './wrong-question-dialogue-practice'
 
 export type ConversationStage = 'guide' | 'explain' | 'practice' | 'review'
 export type ConversationMessage = { id: string; role: 'user' | 'assistant'; content: string; stage: ConversationStage; status: 'complete' | 'streaming' | 'stopped' | 'failed'; replyTo?: string; requestId?: string; imageId?: number; updatedAt: number; agentState?: CoachAgentState; agentUi?: CoachAgentUi; agentSubmission?: CoachUiSubmission }
@@ -25,6 +26,42 @@ export type PublicWrongQuestionConversation = Omit<WrongQuestionConversation, 'c
 export type ConversationStream = { onDelta: (content: string) => void; onAccepted?: (value: PublicWrongQuestionConversation) => void; onAgentUi?: (value: CoachAgentUi, updates?: CoachAgentUiUpdate[]) => void; signal: AbortSignal; observation?: WrongQuestionLatency }
 const stages = ['guide', 'explain', 'practice', 'review']
 const idleMs = 5 * 60_000
+
+function isExplicitPracticeReplacement(message: string) {
+  const command = message.trim().replace(/[。.!！?？]+$/, '')
+  return command === '换一道' || command === '请围绕同一知识目标换一道练习'
+}
+
+function hasSeparateCardMaterial(message: ConversationMessage, content: string) {
+  return !!(message.agentState?.ui?.presentations?.length || message.agentUi?.presentations?.length) || /!\[|<img\b|(?:`{3,}|~{3,})[ \t]*(?:geometry(?:-dsl)?|geom|math-diagram)\b/i.test(content)
+}
+
+function repeatedPracticeTextCard(messages: ConversationMessage[], reply: ConversationMessage, content: string) {
+  if (hasSeparateCardMaterial(reply, content)) return false
+  const candidate = taskFromMessage(content)
+  if (!candidate) return false
+  for (let index = messages.indexOf(reply) - 1; index >= 0; index--) {
+    const message = messages[index]
+    if (message.role !== 'assistant' || message.stage !== 'practice' || message.status !== 'complete') continue
+    // Tool presentations and accompanying images can supply different problem conditions.
+    if (hasSeparateCardMaterial(message, message.content)) return false
+    const current = taskFromMessage(message.content)
+    if (!current) continue
+    if (current.type !== candidate.type) return false
+    const requirements = (task: CoachTask) => task.type === 'open' ? [] : [
+      !!task.requireReason, task.blanks?.map(blank => [blank.label, blank.placeholder]),
+    ]
+    if (JSON.stringify(requirements(current)) !== JSON.stringify(requirements(candidate))) return false
+    const comparable = (task: CoachTask) => ({
+      prompt: task.stem,
+      responseMode: task.type === 'single_choice' || task.type === 'multiple_choice' ? 'choice' as const : 'open' as const,
+      options: 'options' in task ? task.options?.map(option => ({ label: option.label, content: option.text })) : undefined,
+    })
+    if (!isRepeatedDialogueQuestion(comparable(candidate), comparable(current))) return false
+    return ![content, message.content].some(value => extractMathDiagrams(value.split('[AI_COACH_QUESTION]', 1)[0]).diagrams.length)
+  }
+  return false
+}
 
 function requestsOriginalDiagram(message: string) {
   const sourceRequest = message.replace(/(?:节点)?流程(?:示意)?图|步骤(?:示意)?图|节点(?:示意)?图/g, '')
@@ -488,11 +525,15 @@ export class WrongQuestionConversationSession {
     } finally {
       clearTimeout(deadline); stream?.signal.removeEventListener('abort', abort)
       const saving = performance.now()
+      const replacing = finished && body.stage === 'practice' && !body.imageId && !submission && !agentSubmission && isExplicitPracticeReplacement(body.message)
+      let repeatedCard = false
       await this.change(userId, id, s => {
+        repeatedCard = false
         const m = s.messages.find(m => m.id === assistantId)!
         if (m.agentState && m.agentState.runId !== runId) throw new ConflictException('本次回复已结束')
         if (m.status === 'streaming' && (!m.agentState || m.agentState.runId === runId)) {
-          m.content = content; m.status = finished && (content.trim() || m.agentState?.ui.presentations.length) ? 'complete' : stream?.signal.aborted ? 'stopped' : 'failed'; m.updatedAt = Date.now()
+          repeatedCard = replacing && repeatedPracticeTextCard(s.messages, m, content)
+          m.content = repeatedCard ? '' : content; m.status = finished && !repeatedCard && (content.trim() || m.agentState?.ui.presentations.length) ? 'complete' : stream?.signal.aborted ? 'stopped' : 'failed'; m.updatedAt = Date.now()
           if (m.agentState) m.agentState.status = m.status === 'complete' ? agentWaiting ? 'waiting' : 'completed' : m.status === 'stopped' ? 'stopped' : 'failed'
           if (m.status === 'complete' && submission && assessment) {
             s.practiceSubmissions ||= []
@@ -503,6 +544,7 @@ export class WrongQuestionConversationSession {
         if (s.collection.status !== 'running') s.collection = { ...s.collection, status: 'pending', attempts: 0, dueAt: s.stage === 'review' ? Date.now() : Date.now() + idleMs }
       })
       observation?.add('finalSaveMs', performance.now() - saving)
+      if (repeatedCard) throw new ServiceUnavailableException('这道练习与当前题目重复，原题和已保存的作答仍在，请重新回复。')
     }
   }
 }
