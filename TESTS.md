@@ -1,5 +1,7 @@
 # TESTS.md —— 关键特征与契约测试目录
 
+- #475 普通教练答错自动入本的独立桌面专项：先在同一候选用 `bash scripts/local-ci.sh --build backend` 和 `bash scripts/local-ci.sh --build frontend` 准备构建，再运行 `bash scripts/run-coach-card-wrongbook.sh regression` 检查十道不同题的自动收录、重登、原题订正和失败重试，或用 `smoke` 检查一题。使用真实 Chrome、Nest 和一次性 PostgreSQL，外部模型为受控回包；可用 `CORE_CI_ARTIFACTS` 指定本地截图和结果目录。该入口供手工复验，结果不会签发或代替批次发布证明。
+
 ## TEST-PHOTO-PAGE-AGENT-001（#1109）
 
 - `photo-agent-contract.spec.ts` 校验共享机器契约；`photo-page-agent.postgres.integration.spec.ts` 经实际业务服务、Runner 和隔离 PostgreSQL 检查候选、核对、收录、原图、幂等、权限、取消及过期恢复。`photo-agent-model.spec.ts` / `photo-agent-model.postgres.integration.spec.ts` 检查官方 Port、独立图像工具证明及配置失效，不借用聊天证明。

@@ -1343,7 +1343,7 @@ export class StudentController {
 
   @Get('questions/:id')
   getQuestion(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
-    return this.service.getQuestion(id)
+    return this.service.getQuestion(id, req.user.id)
   }
 
   private requireCanonicalId(value: string): number {
@@ -1419,7 +1419,7 @@ export class StudentController {
       analysis: outcome.correction.analysis || '',
       wrongCount: outcome.correction.wrongCount,
       resolved: outcome.correction.resolved,
-      isMastered: outcome.correction.resolved ? 1 : 0,
+      isMastered: (outcome.correction.mastered ?? outcome.correction.resolved) ? 1 : 0,
       ...(outcome.variantPractice ? { variantPractice: outcome.variantPractice } : {}),
     }
   }

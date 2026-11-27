@@ -172,6 +172,7 @@ export type CorrectionAttemptResult = {
   analysis: string | null
   wrongCount: number
   resolved: boolean
+  mastered?: boolean
   effectRef: string
   beforeSourceRevision?: string
   afterSourceRevision?: string
