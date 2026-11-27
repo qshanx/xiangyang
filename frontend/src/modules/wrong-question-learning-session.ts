@@ -176,7 +176,7 @@ export function createQuestionLearningSession(target: SessionTarget, storage: St
   function completionCommand(targetStage?: LearningPhase) {
     const saved = read(':completion')
     if (saved?.action === (target.kind === 'wrong-question' ? 'conversation_complete' : 'complete')) return saved
-    const body = command('complete', '', { targetStage })
+    const body = targetStage ? command('complete', '', { targetStage }) : command('complete', '')
     write(':completion', body)
     return body
   }
