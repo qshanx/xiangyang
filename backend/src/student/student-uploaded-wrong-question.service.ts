@@ -3,7 +3,7 @@ import { PrismaQuestionCoachingStore } from './question-coaching/prisma-question
 import { recordAiCall, type CallObservation } from '../ai-models/ai-call-metrics'
 import { clientLatency } from './wrong-question-latency'
 import { WrongQuestionConversationSession, type ConversationStream } from './wrong-question-conversation'
-import { createUploadedWrongQuestion, saveUploadedCoaching, recordUploadedPracticeResult, saveUploadedCoachCard, saveUploadedKnowledgeTags, finishUploadedKnowledgeTagRecognition } from '../learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
+import { createUploadedWrongQuestion, saveUploadedCoaching, recordUploadedPracticeResult, saveUploadedCoachCard, saveUploadedKnowledgeTags, finishUploadedKnowledgeTagRecognition, IMAGE_FIRST_WRONG_QUESTION_TITLE } from '../learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
 import { BadRequestException, ConflictException, Inject, Injectable, Optional, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common'
 import type { Prisma, PrismaClient } from '@prisma/client'
 import { createHash } from 'node:crypto'
@@ -17,6 +17,7 @@ import { readTeachBack, TEACH_BACK_PROTOCOL_VERSION, TEACH_BACK_QUOTE_KEYS, type
 import { normalizeAnswer } from '../common/answer-normalization'
 import { privateKnowledgeTags } from './uploaded-wrong-question-knowledge-matcher'
 import { resolvePhotoSubject } from './photo-study/photo-subject'
+import { readablePhotoText } from './photo-study/photo-recognition-text'
 
 type UploadedImage = { path: string; filename: string; originalname: string; mimetype: string; size: number }
 type RecognizedUpload = { draftId: number; recognized: UploadedWrongQuestionCard; warnings: string[] }
@@ -73,12 +74,25 @@ export class StudentUploadedWrongQuestionService {
     try { recognized = await this.coach.recognizePhotoStudyQuestionImage(image) }
     catch { throw new ServiceUnavailableException('知识点识别暂未完成，原标签已保留，请稍后重试或手动编辑') }
     const tags = await privateKnowledgeTags(this.prisma, row.question.subjectId, recognized.knowledgePoints || [], revision + 1)
-    if (!tags.labels.length) throw new ServiceUnavailableException('没有识别到可靠知识点，原标签已保留，可手动编辑')
+    // Display-only metadata stays private and cannot change scoring or coaching context.
+    const recognizedQuestion = { title: recognized.title, subject: recognized.subject, type: recognized.type, options: recognized.options }
+    const imageFirst = row.sourceContextRef?.startsWith('conversation-upload:')
+    const readableTitle = recognized.recognitionEvidence?.complete
+      && readablePhotoText(recognized.title) && recognized.title !== '题干未拍到，请补拍'
+      && recognized.title !== IMAGE_FIRST_WRONG_QUESTION_TITLE
+    if (!tags.labels.length) {
+      if (expectedRevision === undefined && card?.knowledgeTagRecognition === 'pending' && (!card.title || card.title === IMAGE_FIRST_WRONG_QUESTION_TITLE)
+        && imageFirst && readableTitle) {
+        await finishUploadedKnowledgeTagRecognition(this.prisma, { id, userId }, {
+          expectedCard: row.uploadCoachCard!, expectedUpdatedAt: row.updatedAt, status: 'failed', recognizedQuestion,
+        })
+      }
+      throw new ServiceUnavailableException('没有识别到可靠知识点，原标签已保留，可手动编辑')
+    }
     await this.saveKnowledgeTags(userId, id, row.uploadCoachCard, row.updatedAt, {
       ...tags,
       recognizedAt: new Date().toISOString(),
-      // Display-only metadata stays private and cannot change scoring or coaching context.
-      recognizedQuestion: { title: recognized.title, subject: recognized.subject, type: recognized.type, options: recognized.options },
+      recognizedQuestion: imageFirst && !readableTitle && previous?.recognizedQuestion ? previous.recognizedQuestion : recognizedQuestion,
     })
     return 'recognized' as const
   }
@@ -139,7 +153,7 @@ export class StudentUploadedWrongQuestionService {
     }
     if (notebookId !== undefined && !await tx.studentWrongQuestionNotebook.findFirst({ where: { id: notebookId, userId }, select: { id: true } })) throw new NotFoundException('错题本不存在')
     const bank = await publicBank(tx, userId)
-    const question = await tx.question.create({ data: { questionBankId: bank.id, createdById: userId, title: '上传的原题（请查看图片）', type: 'short_answer', content: {}, correctAnswer: '', status: 0, reviewStatus: 'pending_review', sourceLabel: '学生上传', sourceRef: ref } })
+    const question = await tx.question.create({ data: { questionBankId: bank.id, createdById: userId, title: IMAGE_FIRST_WRONG_QUESTION_TITLE, type: 'short_answer', content: {}, correctAnswer: '', status: 0, reviewStatus: 'pending_review', sourceLabel: '学生上传', sourceRef: ref } })
     const wrong = await createUploadedWrongQuestion(tx, { userId, questionId: question.id, notebookId, sourceContextRef: targetRef, userAnswer: body.userAnswer, correctAnswer: '', errorReason: '待核对', remediation: '', analysis: '', difficulty: 1, sourceVersion: source.sha256, card: { knowledgeTagRecognition: 'pending' }, coaching: newCoaching() })
     await tx.studentWrongQuestionSourceImage.create({ data: { ...source, wrongQuestionId: wrong.id } })
     return { wrongQuestionId: wrong.id, startCoaching: true }
