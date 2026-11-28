@@ -1,0 +1,113 @@
+{
+  "release": "32bb199eafe475aee7972eff8385787b4b09722c",
+  "inputSha256": "7e1917924b99684783a06be5278535bb1956fc9b36c5645217783aea04816704",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "selectionZero": "调用文件选择器提交已登记原卷，桌面解题自动进入识别",
+  "recognitionZero": "浏览器实际发出整页增量识别 HTTP 请求",
+  "cardDefinition": "页面出现第一题题干与完整 A-D 选项，参考答案可随后回填",
+  "results": [
+    {
+      "run": 1,
+      "network": {
+        "when": "2026-11-28T07:43:16.058Z",
+        "responseStatus": 200,
+        "termination": "Network.loadingFailed",
+        "detail": "net::ERR_ABORTED",
+        "canceled": true,
+        "durationMs": 38845
+      },
+      "selectionToRecognitionRequestMs": 1043,
+      "selectionToFirstCardMs": {
+        "lastAbsent": 1073,
+        "firstObserved": 3709
+      },
+      "recognitionRequestToFirstCardMs": {
+        "lastAbsent": 30,
+        "firstObserved": 2666
+      },
+      "selectionToNineCardsFirstObservedMs": 9755,
+      "selectionToTerminalUiMs": {
+        "lastRunning": 30841,
+        "firstNotRunning": 41250
+      },
+      "refresh": {
+        "sameUrl": true,
+        "count": "9",
+        "q9": true
+      },
+      "questionCount": 9,
+      "missingReferenceAnswers": [
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "run": 2,
+      "network": {
+        "when": "2026-11-28T07:45:23.571Z",
+        "responseStatus": 200,
+        "termination": "Network.loadingFailed",
+        "detail": "net::ERR_ABORTED",
+        "canceled": true,
+        "durationMs": 26348
+      },
+      "selectionToRecognitionRequestMs": 3676,
+      "selectionToFirstCardMs": {
+        "lastAbsent": 5231,
+        "firstObserved": 5388
+      },
+      "recognitionRequestToFirstCardMs": {
+        "lastAbsent": 1555,
+        "firstObserved": 1712
+      },
+      "selectionToNineCardsFirstObservedMs": 12361,
+      "selectionToTerminalUiMs": {
+        "lastRunning": 30038,
+        "firstNotRunning": 30198
+      },
+      "refresh": {
+        "sameUrl": true,
+        "count": "9",
+        "q9": true
+      },
+      "questionCount": 9,
+      "missingReferenceAnswers": []
+    },
+    {
+      "run": 3,
+      "network": {
+        "when": "2026-11-28T07:46:30.828Z",
+        "responseStatus": 200,
+        "termination": "Network.loadingFailed",
+        "detail": "net::ERR_ABORTED",
+        "canceled": true,
+        "durationMs": 27796
+      },
+      "selectionToRecognitionRequestMs": 2079,
+      "selectionToFirstCardMs": {
+        "lastAbsent": 3843,
+        "firstObserved": 4091
+      },
+      "recognitionRequestToFirstCardMs": {
+        "lastAbsent": 1764,
+        "firstObserved": 2012
+      },
+      "selectionToNineCardsFirstObservedMs": 9931,
+      "selectionToTerminalUiMs": {
+        "lastRunning": 14690,
+        "firstNotRunning": 33852
+      },
+      "refresh": {
+        "sameUrl": true,
+        "count": "9",
+        "q9": true
+      },
+      "questionCount": 9,
+      "missingReferenceAnswers": []
+    }
+  ]
+}
