@@ -59,6 +59,20 @@ export class OcrService {
    * 只读取拍题文字位置，不写文档、知识库或学习事实。
    */
   async recognizeImageLayout(image: { mimeType: string; data: Buffer }, signal?: AbortSignal): Promise<PhotoImageLayout | null> {
+    const result = await this.requestImageLayout(image, '1', signal)
+    return result ? readPhotoImageLayout(result.layout) : null
+  }
+
+  async recognizeAngleChoiceLayouts(image: { mimeType: string; data: Buffer }, signal: AbortSignal): Promise<PhotoImageLayout[]> {
+    const result = await this.requestImageLayout(image, 'angle_choices', signal)
+    if (!Array.isArray(result?.layouts) || result.layouts.length > 3) return []
+    return result.layouts.flatMap(value => {
+      const layout = readPhotoImageLayout(value)
+      return layout ? [layout] : []
+    })
+  }
+
+  private async requestImageLayout(image: { mimeType: string; data: Buffer }, mode: '1' | 'angle_choices', signal?: AbortSignal): Promise<{ layout?: unknown; layouts?: unknown } | null> {
     signal?.throwIfAborted()
     if (!this.PHOTO_LAYOUT_SERVICE_URL || !['image/png', 'image/jpeg', 'image/webp'].includes(image.mimeType) || image.data.length > 10 * 1024 * 1024) return null
     const controller = new AbortController()
@@ -69,12 +83,12 @@ export class OcrService {
       const form = new FormData()
       const extension = image.mimeType === 'image/jpeg' ? 'jpg' : image.mimeType.slice(6)
       form.set('file', new Blob([new Uint8Array(image.data)], { type: image.mimeType }), `question.${extension}`)
-      const response = await fetch(this.PHOTO_LAYOUT_SERVICE_URL, { method: 'POST', body: form, headers: { 'x-xiangyang-photo-layout': '1' }, redirect: 'error', signal: controller.signal })
+      const response = await fetch(this.PHOTO_LAYOUT_SERVICE_URL, { method: 'POST', body: form, headers: { 'x-xiangyang-photo-layout': mode }, redirect: 'error', signal: controller.signal })
       if (!response.ok) return null
       const bytes = await response.arrayBuffer()
       if (bytes.byteLength > 2 * 1024 * 1024) return null
       const value = JSON.parse(Buffer.from(bytes).toString('utf8'))
-      return value.success === true && value.pages === 1 ? readPhotoImageLayout(value.layout) : null
+      return value?.success === true && value.pages === 1 ? value : null
     } catch {
       signal?.throwIfAborted()
       return null
