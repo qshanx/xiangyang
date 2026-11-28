@@ -122,6 +122,9 @@ test('separate acquisition streams previews before atomic persistence', { skip: 
     const replay = await f.agent.transcribeStream(f.user.id, pageId, command, false, () => {})
     assert.equal(replay.revision, ready.revision); assert.equal(replay.candidates[0].id, ready.candidates[0].id)
     assert.equal(f.calls.length, 1, 'retry does not call the model again')
+    const prompt = f.calls[0].messages.find(message => message.role === 'system')?.content
+    assert.ok(typeof prompt === 'string')
+    assert.match(prompt, /第 1 题必须最先完整闭合.*assessment:\{"verdict":"pending".*全部题面都闭合后/s)
   } finally { gate.resolve(); await f.close() }
 })
 
