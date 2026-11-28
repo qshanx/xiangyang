@@ -1,0 +1,19 @@
+{
+  "head": "8df1b48c6736f65e25e19fe6ebeca3e14eca0e14",
+  "comparison": "https://github.com/qshanx/xiangyang/blob/186afcfdd0664d2a15c04a37de5fb06f2680c937/issue-1354-photo-choice/comparison.png?raw=true",
+  "h5": "https://github.com/qshanx/xiangyang/blob/186afcfdd0664d2a15c04a37de5fb06f2680c937/issue-1354-photo-choice/README.md",
+  "recording": null,
+  "photoSource": {
+    "version": "xiangyang-photo-source/v1",
+    "repository": "qshanx/xiangyang",
+    "head": "8df1b48c6736f65e25e19fe6ebeca3e14eca0e14",
+    "caseId": "WX-20261125-1900",
+    "imageSha256": "7ae7c9d4aa7e1ee842eb77f784a8de10374888abf28873713a5d16aa66d7b810",
+    "runner": "daoer-mac-ci",
+    "keyId": "mac-20260920",
+    "issuedAt": 1795867106,
+    "expiresAt": 1796471906,
+    "uploadedPageId": "068655bc-4020-40a0-840c-0885b3dbfd5b",
+    "signature": "zSGOe5OBaYQowS2sjHF9948mUrvZy4Xsmkh89i2QB3lyHWukywhUb2YuvtH4QB7IAgSPEKFqzRMDGff5wzCZCg"
+  }
+}
