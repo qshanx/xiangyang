@@ -1,7 +1,9 @@
 // Solve only when the complete stem specifies the two points and a directed quarter turn.
 export function solvePhotoPracticeRotation(stem: string, options?: Array<{ label: string; content: string }>) {
   if (!options || /\d\s+\d/.test(stem)) return
-  const match = /^在平面直角坐标系中,点(?<point>[A-Z])\(([+-]?\d{1,4}),([+-]?\d{1,4})\),点(?<center>[A-Z])\(([+-]?\d{1,4}),([+-]?\d{1,4})\)。将点\k<point>绕点\k<center>(顺|逆)时针旋转90°得到点\k<point>',则点\k<point>'的坐标是\(\)[。.]?$/.exec(normalizeRotationMath(stem))
+  const normalizedStem = normalizeRotationMath(stem)
+  const match = /^在平面直角坐标系中,点(?<point>[A-Z])\(([+-]?\d{1,4}),([+-]?\d{1,4})\),点(?<center>[A-Z])\(([+-]?\d{1,4}),([+-]?\d{1,4})\)。将点\k<point>绕点\k<center>(顺|逆)时针旋转90°得到点\k<point>',则点\k<point>'的坐标是\(\)[。.]?$/.exec(normalizedStem)
+    ?? /^点(?<point>[A-Z])\(([+-]?\d{1,4}),([+-]?\d{1,4})\)绕点(?<center>[A-Z])\(([+-]?\d{1,4}),([+-]?\d{1,4})\)(顺|逆)时针旋转90°后?得到点\k<point>',则(?:点)?\k<point>'的坐标是\(\)[。.]?$/.exec(normalizedStem)
   if (!match || match[1] === match[4]) return
   const [, point, px, py, center, cx, cy, direction] = match
   const dx = Number(px) - Number(cx)

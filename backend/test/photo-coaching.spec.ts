@@ -692,6 +692,12 @@ const liveRotationOptions = [
   { label: 'C', content: '$(-3,2)$' }, { label: 'D', content: '$(3,-2)$' },
 ]
 
+const compactRotationStem = String.raw`点 $P(2,-1)$ 绕点 $M(1,3)$ 逆时针旋转 $90^\circ$ 后得到点 $P'$，则 $P'$ 的坐标是（　）`
+const compactRotationOptions = [
+  { label: 'A', content: '$(-3,4)$' }, { label: 'B', content: '$(5,4)$' },
+  { label: 'C', content: '$(5,2)$' }, { label: 'D', content: '$(-3,2)$' },
+]
+
 for (const scenario of [
   { name: '1227-radical-domain-first-answer', type: 'fill_blank', stem: liveRadicalDomainStem,
     key: '错误草稿', submitted: '[0,1)', verified: ['[0,1)'], verdict: 'correct', feedback: '独立判分回包字段不合法。',
@@ -756,6 +762,13 @@ for (const scenario of [
     key: 'C', submitted: 'B', verified: ['C'], verdict: 'incorrect', feedback: '选项不正确。',
     modelExplanation: '逆时针转得 $(4,1)$，加回中心得到 $(5,4)$，所以选 B。',
     solvedLocally: true, desktopPhotoSolve: true, feedbackPattern: /\(1,-4\).*\(4,1\).*\(5,4\)/ },
+  { name: '1326-compact-coordinate-rotation-correct-first-answer', type: 'single_choice',
+    stem: compactRotationStem, options: compactRotationOptions, key: 'C', submitted: 'B', verified: null,
+    verdict: 'unclear', feedback: '模型无法可靠判定。',
+    solvedLocally: true, desktopPhotoSolve: true, feedbackPattern: /\(1,-4\).*\(4,1\).*\(5,4\)/ },
+  { name: '1326-compact-rotation-mismatched-point-falls-back', type: 'single_choice',
+    stem: compactRotationStem.replace("则 $P'$", "则 $Q'$"), options: compactRotationOptions, key: 'C', submitted: 'B',
+    verified: null, verdict: 'unclear', expected: 'unclear', feedback: '题干没有定义 Q′。', desktopPhotoSolve: true },
   { name: '1326-clockwise-rotation-preserves-incorrect-verdict', type: 'single_choice', stem: liveRotationStem.replace('逆时针', '顺时针'),
     options: liveRotationOptions,
     key: 'B', submitted: 'B', verified: ['B'], verdict: 'correct', feedback: '选对了。', expected: 'incorrect',
@@ -801,8 +814,8 @@ for (const scenario of [
       requests.push(JSON.parse(init!.body as string))
       const content = { target: '独立判分', hintProvided: false, reply: '核对完成。', decision: 'explain', reason: '已独立求解', question: null,
         assessment: { verdict: scenario.verdict, quote: scenario.submitted, feedback: scenario.feedback },
-        optionChecks: scenario.type === 'single_choice' ? options?.map(({ label }) => ({ label, correct: label === scenario.verified[0] })) : undefined,
-        verifiedAnswers: 'invalidProvider' in scenario ? { range: scenario.verified[0] } : scenario.verified, explanation: 'modelExplanation' in scenario ? scenario.modelExplanation : scenario.name === '1233-live-interval' ? liveIntervalMistake : '根据完整题干独立求解。' }
+        optionChecks: scenario.type === 'single_choice' ? options?.map(({ label }) => ({ label, correct: label === scenario.verified?.[0] })) : undefined,
+        verifiedAnswers: 'invalidProvider' in scenario ? { range: scenario.verified?.[0] } : scenario.verified, explanation: 'modelExplanation' in scenario ? scenario.modelExplanation : scenario.name === '1233-live-interval' ? liveIntervalMistake : '根据完整题干独立求解。' }
       return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(content) } }] }), { status: 200 })
     })
   const common = new QuestionCoachingService(f.store, ai)
