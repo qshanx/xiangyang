@@ -12,7 +12,10 @@ const pageQuestionGrouping = sharedClozeGrouping + '仅共享栏目标题、题�
 export const DESKTOP_WORD_FORM_GROUPING = '同一印刷大题号下，按统一要求作答并带有连续小题编号的英语词形填空，全部放在同一张题卡。' +
   '编号跨栏接续时，先找齐该大题在各栏的小题，再按原编号顺序保留题目说明、每个小题和所有空位。一小题有多个空时，作答和参考答案按该小题内的空位顺序记录。' +
   '不同大题、独立编号的计算题和仅共用栏目标题但没有大题归属的题各自单列。'
-const desktopPageQuestionGrouping = sharedClozeGrouping + DESKTOP_WORD_FORM_GROUPING
+export const DESKTOP_QUESTION_SOURCE_BOUNDARY = '逐题用印刷题号和题干确定选项归属，先读本题题干，再转录其后到下一个独立题号前的本组选项。' +
+  '裁切页首在首个完整题干之前的孤立选项仍属于上一题，不能作为本题选项，也不单独生成题卡。另排的配图按印刷图号匹配本题，不能借用相邻题图。' +
+  '题面被裁切或选项归属无法确认时，在 missing 说明缺失并标 complete=false，不从邻题补齐。'
+const desktopPageQuestionGrouping = sharedClozeGrouping + DESKTOP_WORD_FORM_GROUPING + DESKTOP_QUESTION_SOURCE_BOUNDARY
 const proposalSchema = (grouping: string) => ({
   ...exact({
     questionKey: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$' },

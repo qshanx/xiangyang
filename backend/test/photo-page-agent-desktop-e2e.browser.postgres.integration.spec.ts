@@ -120,6 +120,22 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
       return body.stream ? photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { content }, finish_reason: 'stop' }] }]) : Response.json({ model: 'deepseek-flash-reported', choices: [{ message: { content }, finish_reason: 'stop' }] })
     }
     pageCalls++
+    if (sample === 'cropped-previous-choices') {
+      const proposal = body.tools.find((tool: any) => tool.function.name === 'propose_page_questions').function
+      const bindsOptions = (text: string) => /印刷题号.*确定选项归属/.test(text)
+        && /首个完整题干之前的孤立选项仍属于上一题/.test(text) && /配图按印刷图号匹配本题/.test(text)
+      const scoped = bindsOptions(body.messages[0].content) && bindsOptions(proposal.parameters.properties.questions.description)
+      const question = (questionNo: string, stem: string, angles: number[]) => ({
+        ...clozeCandidate('q' + questionNo, questionNo, stem), hasVisualMaterial: true,
+        card: { title: stem, type: 'single_choice', subject: '数学', userAnswer: '', options: angles.map((angle, index) => ({ label: 'ABCD'[index], content: `${angle}°` })) },
+      })
+      const questions = [
+        question('11', '11. 如图，三角板绕 A 顺时针旋转，求旋转角。', scoped ? [30, 60, 90, 120] : [60, 30, 15, 45]),
+        question('12', '12. 如图，求旋转前后两条边所夹的角。', [82, 80, 78, 76]),
+      ]
+      const changes = { index: 0, id: 'cropped-choice-proposal', type: 'function', function: { name: proposal.name, arguments: JSON.stringify({ questions }) } }
+      return photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { tool_calls: [changes] }, finish_reason: 'tool_calls' }] }])
+    }
     if (sample === 'shared-cloze' || sample === 'full-page-coverage') {
       sharedClozeCalls++
       const split = Array.from({ length: 10 }, (_, index) => {
@@ -437,6 +453,35 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
         await page.waitForFunction((selector: string) => document.querySelector(selector)?.textContent?.includes('10 (enjoy)'), {}, title)
         await page.screenshot({ path: join(process.env.PHOTO_CLOZE_EVIDENCE, 'cloze-' + mode + '.png') })
       }
+    })
+    await t.test('desktop photo keeps a cropped preceding choice group out of question 11', async () => {
+      sample = 'cropped-previous-choices'
+      const previousPageCalls = pageCalls
+      const previousReselects = reselectCalls
+      await page.goto(base + '/student/photo-study?mode=teacher', { waitUntil: 'domcontentloaded' })
+      const upload = await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')
+      await upload.uploadFile(process.env.PHOTO_WX1898_ORIGINAL || imageFile)
+      const cards = '.desktop-record nav button'
+      await page.waitForFunction((selector: string) => document.querySelectorAll(selector).length === 2, {}, cards)
+      const path = 'photo-study/batches/' + new URL(page.url()).searchParams.get('batch')
+      let initial = await call(path)
+      const deadline = Date.now() + 12000
+      while (Date.now() < deadline && initial.pages[0]?.agent?.status === 'running') {
+        await new Promise(resolve => setTimeout(resolve, 30))
+        initial = await call(path)
+      }
+      assert.equal(initial.pages[0]?.agent?.status, 'ready')
+      const optionsByQuestion = (batch: typeof initial) => batch.candidates.map(candidate => [
+        candidate.source?.questionNo, candidate.card?.options.map(option => option.content),
+      ])
+      assert.deepEqual(optionsByQuestion(initial), [
+        ['11', ['30°', '60°', '90°', '120°']], ['12', ['82°', '80°', '78°', '76°']],
+      ])
+      assert.equal(pageCalls, previousPageCalls + 1)
+      assert.equal(reselectCalls, previousReselects)
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await page.waitForFunction((selector: string) => document.querySelectorAll(selector).length === 2, {}, cards)
+      assert.deepEqual(optionsByQuestion(await call(path)), optionsByQuestion(initial))
     })
   } finally {
     resumeModel?.()

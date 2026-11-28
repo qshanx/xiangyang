@@ -1,5 +1,6 @@
 import { solvePhotoPracticeSet, solvePhotoPracticeSetCardinality } from './photo-study/photo-practice-set'
-import { solvePhotoPracticeRotation } from './photo-study/photo-practice-rotation'
+import { detectPhotoPracticeTranslationContradiction, solvePhotoPracticeRotation } from './photo-study/photo-practice-rotation'
+import { missingTriangleBoardOrientation } from './photo-study/photo-practice-triangle-board'
 import { solvePhotoPracticeInterval } from './photo-study/photo-practice-interval'
 import { solveMobilePhotoPracticeCondition, solvePhotoPracticeCondition } from './photo-study/photo-practice-condition'
 import { photoTimingMilestone, photoTimingTraceId } from './photo-study/photo-timing'
@@ -945,6 +946,11 @@ export class StudentWrongQuestionAiAnalysisService {
     const answers = submitted ? ids.map(id => submitted.find(answer => answer.id === id)!.value) : [selected]
     const choice = type !== 'fill_blank'
     const verifyUniqueChoice = desktopPhotoSolve && type === 'single_choice'
+    if (verifyUniqueChoice && missingTriangleBoardOrientation(prompt, diagram)) {
+      const feedback = '题干缺少三角板的初始方位，无法唯一确定旋转角度。已保留你的作答，可以换一道题。'
+      return { independentlyAssessed: true, hintProvided: false, target: '旋转角度', reply: feedback,
+        decision: 'explain', reason: feedback, question: null, assessment: { verdict: 'unclear', quote: message, feedback } }
+    }
     const normalizeAnswer = (value: string) => value.trim()
       .replace(/[！-～]/g, char => String.fromCharCode(char.charCodeAt(0) - 0xFEE0))
       .replace(/^\$([^$]+)\$$|^\\\(([\s\S]+)\\\)$|^\\\[([\s\S]+)\\\]$/g, '$1$2$3')
@@ -971,6 +977,12 @@ export class StudentWrongQuestionAiAnalysisService {
             assessment: { verdict: correct ? 'correct' : 'incorrect', quote: message, feedback } }
         }
       }
+    }
+    if (verifyUniqueChoice && detectPhotoPracticeTranslationContradiction(prompt, options || [])) {
+      const reason = '两组对应点的位移完全相同且不为零，对应的变换是平移；保持线段方向和长度的旋转只能是 0°，与两点同时移动矛盾，不存在满足全部条件的旋转中心。'
+      const feedback = '这道题的旋转条件互相矛盾：两组对应点的位移相同，对应的变换是平移，不存在满足全部条件的旋转中心。这次无法可靠判定，当前题与作答记录已保留，可以换一道题。'
+      return { independentlyAssessed: true, hintProvided: false, target: '坐标旋转', reply: feedback,
+        decision: 'explain', reason, question: null, assessment: { verdict: 'unclear', quote: message, feedback } }
     }
     const canSolveChoice = type === 'single_choice' && !requireReason && !diagram
     const condition = canSolveChoice ? solvePhotoPracticeCondition(prompt, options) : undefined
@@ -1151,9 +1163,16 @@ export class StudentWrongQuestionAiAnalysisService {
           if ((value.question?.requiresDiagram === true || /如图|下图|图中/.test(result.question.prompt)) && !diagram) throw new WrongQuestionDialogueValidationError('question.diagram.required', '练习缺少必要图形，请重试')
           if (diagram && !geometryRelationsMatch(diagram)) throw new WrongQuestionDialogueValidationError('question.diagram.relations_invalid', '练习图形与条件不一致，请重试')
           if (diagram) result.question.diagram = diagram
-          if (desktopPracticeDeadline && result.question.questionType === 'single_choice'
-            && await this.verifyDesktopPhotoChoice(result.question, model, desktopPracticeDeadline, observation) !== result.question.answer) {
-            throw new WrongQuestionDialogueValidationError('question.options.correctness_not_unique')
+          if (desktopPracticeDeadline && result.question.questionType === 'single_choice') {
+            if (missingTriangleBoardOrientation(result.question.prompt, diagram)) {
+              throw new WrongQuestionDialogueValidationError('question.rotation.initial_orientation_required')
+            }
+            if (detectPhotoPracticeTranslationContradiction(result.question.prompt, result.question.options || [])) {
+              throw new WrongQuestionDialogueValidationError('question.rotation.translation_contradiction')
+            }
+            if (await this.verifyDesktopPhotoChoice(result.question, model, desktopPracticeDeadline, observation) !== result.question.answer) {
+              throw new WrongQuestionDialogueValidationError('question.options.correctness_not_unique')
+            }
           }
         }
         if ([result.reply, result.question?.prompt, result.assessment?.feedback].some(text => text && hasUnclosedMath(text))) throw new WrongQuestionDialogueValidationError('math.unclosed', '练习公式不完整，请重试')

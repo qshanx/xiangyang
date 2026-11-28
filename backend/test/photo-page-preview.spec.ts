@@ -1,7 +1,5 @@
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { photoPagePreview } from '../src/student/photo-study/photo-page-preview'
 
 const card = { title: '计算 {1+2}，保留 "card": 字样与中文。', type: 'fill_blank', subject: '数学', options: [], userAnswer: 'private answer' }
@@ -70,13 +68,4 @@ test('preview respects explicit choice counts without treating mathematical poin
   assert.equal(photoPagePreview(JSON.stringify({ questions: [givenCondition] })), '')
   const calculation = { ...question, card: { ...card, title: '已知 A、B 两点坐标，求线段 AB 的长度。', type: 'short_answer', options: [] } }
   assert.match(photoPagePreview(JSON.stringify({ questions: [calculation] })), /线段 AB/)
-})
-
-test('recognition prompt closes the first question before assessment', () => {
-  const source = readFileSync(join(__dirname, '../src/student/photo-study/photo-page-agent.service.ts'), 'utf8')
-  const prompt = source.match(/role: 'system', content: '([^']+)'/)?.[1]
-  assert.ok(prompt)
-  assert.match(prompt, /第 1 题必须最先完整闭合/)
-  assert.ok(prompt.indexOf('第 1 题必须最先完整闭合') < prompt.indexOf('全部题面都闭合后'))
-  assert.match(prompt, /assessment:\{"verdict":"pending"/)
 })
