@@ -1,0 +1,131 @@
+{
+  "desktop": {
+    "fit": {
+      "h": 1214.6640625,
+      "nh": 4096,
+      "nw": 3072,
+      "scrollH": 1215,
+      "scrollW": 911,
+      "sx": 0,
+      "sy": 0,
+      "vh": 709,
+      "vw": 911,
+      "w": 911,
+      "x": 17,
+      "y": 113.796875
+    },
+    "bigger": {
+      "h": 1518.6640625,
+      "nh": 4096,
+      "nw": 3072,
+      "scrollH": 1519,
+      "scrollW": 1139,
+      "sx": 114,
+      "sy": 96,
+      "vh": 694,
+      "vw": 911,
+      "w": 1139,
+      "x": 17,
+      "y": 113.796875
+    },
+    "smaller": {
+      "h": 1214.6640625,
+      "nh": 4096,
+      "nw": 3072,
+      "scrollH": 1215,
+      "scrollW": 911,
+      "sx": 0,
+      "sy": 0,
+      "vh": 709,
+      "vw": 911,
+      "w": 911,
+      "x": 17,
+      "y": 113.796875
+    },
+    "actual": {
+      "h": 4096,
+      "nh": 4096,
+      "nw": 3072,
+      "scrollH": 4096,
+      "scrollW": 3072,
+      "sx": 1080.5,
+      "sy": 848.5,
+      "vh": 694,
+      "vw": 911,
+      "w": 3072,
+      "x": 17,
+      "y": 113.796875
+    },
+    "beforeDrag": {
+      "h": 4096,
+      "nh": 4096,
+      "nw": 3072,
+      "scrollH": 4096,
+      "scrollW": 3072,
+      "sx": 0,
+      "sy": 0,
+      "vh": 694,
+      "vw": 911,
+      "w": 3072,
+      "x": 17,
+      "y": 113.796875
+    },
+    "afterDrag": {
+      "h": 4096,
+      "nh": 4096,
+      "nw": 3072,
+      "scrollH": 4096,
+      "scrollW": 3072,
+      "sx": 140,
+      "sy": 100,
+      "vh": 694,
+      "vw": 911,
+      "w": 3072,
+      "x": 17,
+      "y": 113.796875
+    },
+    "escapeFocus": "放大查看原图",
+    "close": {
+      "sameUrl": true,
+      "focus": "放大查看原图",
+      "draftPreserved": true,
+      "dialogClosed": true
+    }
+  },
+  "mobile": {
+    "image": {
+      "fit": "contain",
+      "h": 180,
+      "maxH": "180px",
+      "nh": 4096,
+      "nw": 3072,
+      "viewport": 390,
+      "w": 324
+    },
+    "controls": {
+      "zoomButtons": 0,
+      "text": [
+        "    - dialog \"原题\":",
+        "        - dialog \"查看错题原图\":",
+        "          - button \"关闭原图\" [active]"
+      ]
+    },
+    "nestedCloseFocus": "放大查看原图",
+    "close": {
+      "sameUrl": true,
+      "draftPreserved": true,
+      "focus": "读取时未聚焦顶部原题按钮"
+    },
+    "afterDrawerFocus": false,
+    "draftRestored": true,
+    "phasePreserved": true
+  },
+  "draftSubmitted": false,
+  "release": "32bb199eafe475aee7972eff8385787b4b09722c",
+  "scenario": "原单巧克力条形图，从错题本已有练习进入普通错题辅导",
+  "evidenceNotes": [
+    "两张图片遮挡全部原卷像素后保留弹窗控件及原图轮廓。",
+    "拖动以真实浏览器滚动坐标为证，截图不证明像素内容移动。",
+    "草稿用浏览器回读核对，测试后恢复，未提交答案。"
+  ]
+}
