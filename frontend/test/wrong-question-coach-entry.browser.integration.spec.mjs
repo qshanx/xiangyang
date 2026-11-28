@@ -2,6 +2,8 @@ import { withVoiceReceiver, voiceBrowserArgs, verifyHoldSpace, verifyNoSpeechRec
 import { captureCoreFailure } from './helpers/core-learning-artifacts.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 
 const baseUrl = process.env.TEST_BASE_URL
 const chrome = process.env.CHROME_EXECUTABLE_PATH
@@ -474,7 +476,7 @@ test('完成本题保存失败留在当前页，刷新重试保持身份并返�
  },{canComplete:true,completionFailure:true})
 })
 
-async function withConversation(content,verify,{stage='practice',learningMap,backfillDiagram,setupVoice,question={},conversationMap=false,initialMessages,streamReply,streamFailure,setupDraft,canComplete=false,completionFailure=false,imageId,voiceAvailabilityFailure=false}={}) {
+async function withConversation(content,verify,{stage='practice',learningMap,backfillDiagram,setupVoice,question={},conversationMap=false,initialMessages,streamReply,streamFailure,setupDraft,canComplete=false,completionFailure=false,imageId,voiceAvailabilityFailure=false,sourceImage}={}) {
   const {default:puppeteer}=await import('puppeteer-core')
   const browser=await puppeteer.launch({executablePath:chrome,headless:true,args:['--no-sandbox',...(setupVoice?voiceBrowserArgs:[])]})
   try {
@@ -483,7 +485,16 @@ async function withConversation(content,verify,{stage='practice',learningMap,bac
     await setupVoice?.(page)
     await setupDraft?.(page)
     await page.evaluateOnNewDocument(()=>localStorage.setItem('xy-token','card-regression'))
-    const snapshot={wrongQuestionId:1,question:{subject:'数学',title:'如图，三角形 ABC 中求角。',userAnswer:'',options:[],...question},messages:[],...(learningMap?{learningMap}:{}),conversation:{sessionId:'test',revision:1,stage,drafts:{},collection:{status:'idle',through:0},messages:initialMessages || (conversationMap?[{id:'map-prompt',role:'user',stage:'guide',status:'complete',content:'查看讲解',requestId:'learning-map-1'},{id:'map-reply',role:'assistant',stage:'guide',status:'complete',content,replyTo:'map-prompt'}]:[{id:'question-message',role:'assistant',stage,status:'complete',content}])}}
+    if(sourceImage && !sourceImage.body){
+      const png=await page.evaluate(()=>{
+        const canvas=document.createElement('canvas');canvas.width=768;canvas.height=1024
+        const context=canvas.getContext('2d');context.fillStyle='#fff';context.fillRect(0,0,768,1024)
+        return canvas.toDataURL('image/png').split(',')[1]
+      })
+      sourceImage={contentType:'image/png',body:Buffer.from(png,'base64')}
+    }
+    const wrongQuestionId=sourceImage?145:1
+    const snapshot={wrongQuestionId,question:{subject:'数学',title:'如图，三角形 ABC 中求角。',userAnswer:'',options:[],...question},messages:[],...(learningMap?{learningMap}:{}),conversation:{sessionId:'test',revision:1,stage,drafts:{},collection:{status:'idle',through:0},messages:initialMessages || (conversationMap?[{id:'map-prompt',role:'user',stage:'guide',status:'complete',content:'查看讲解',requestId:'learning-map-1'},{id:'map-reply',role:'assistant',stage:'guide',status:'complete',content,replyTo:'map-prompt'}]:[{id:'question-message',role:'assistant',stage,status:'complete',content}])}}
     const requests=[]
     let diagramRequestCount=0, completionCalls=0, imageUploadCount=0, voiceAvailabilityRequests=0
     snapshot.conversation.canComplete=canComplete
@@ -495,6 +506,8 @@ async function withConversation(content,verify,{stage='practice',learningMap,bac
       let data=[]
       if(path==='/api/student/voice-input/availability')data=voiceAvailabilityFailure && ++voiceAvailabilityRequests===1 ? {enabled:false,reason:'temporarily_unavailable'} : {enabled:!!setupVoice}
       else if(path==='/api/auth/me')data={activeRole:'student',availableRoles:['student']}
+      else if(sourceImage && /\/(source-image|thumbnail)$/.test(path))return request.respond({status:200,...sourceImage})
+      else if(sourceImage && path==='/api/student/wrong-questions')data=[{ id:wrongQuestionId,questionId:wrongQuestionId,wrongCount:1,resolved:false,...snapshot.question }]
       else if(path.endsWith('/coaching'))data=snapshot
       else if(path.endsWith('/action/stream')){
         const body=JSON.parse(request.postData());requests.push(body)
@@ -549,10 +562,100 @@ async function withConversation(content,verify,{stage='practice',learningMap,bac
       }
       return request.respond({status:200,contentType:'application/json',body:JSON.stringify({code:200,data})})
     })
-    await page.goto(`${baseUrl}/student/ai-teacher/wrong-question/1`,{waitUntil:'domcontentloaded'})
+    if(sourceImage){
+      await page.goto(`${baseUrl}/student/wrong-book?book=list&status=pending`)
+      await page.waitForSelector('.question-row',{visible:true})
+      await page.click('.question-row')
+      await page.waitForSelector('[data-testid="learn-question"]',{visible:true})
+      await page.click('[data-testid="learn-question"]')
+      await page.waitForFunction(id=>location.pathname===`/student/ai-teacher/wrong-question/${id}`,{},wrongQuestionId)
+    }else await page.goto(`${baseUrl}/student/ai-teacher/wrong-question/${wrongQuestionId}`,{waitUntil:'domcontentloaded'})
     await verify(page,requests,{diagramRequests:()=>diagramRequestCount,imageUploads:()=>imageUploadCount,submissions:()=>snapshot.conversation.practiceSubmissions})
   } catch (error) { await captureCoreFailure(browser, 'wrong-question-coach-entry').catch(() => {}); throw error } finally {await browser.close()}
 }
+
+test('手机错题原图使用可用宽度与触摸浏览，关图后回到原变式和草稿', { skip, timeout: 30_000 }, async () => {
+  const fixturePath = process.env.WRONG_SOURCE_VIEWER_FIXTURE
+  const evidenceDir = process.env.WRONG_SOURCE_VIEWER_EVIDENCE_DIR
+  const sourceImage = fixturePath
+    ? { contentType: 'image/jpeg', body: await readFile(fixturePath) }
+    : {}
+  const stem = '蓝色铅笔17支，红色铅笔比蓝色铅笔少8支，两种铅笔共有多少支？'
+  const content = `[AI_COACH_QUESTION]${JSON.stringify({id:'chocolate-same-skill',type:'short_answer',stem})}[/AI_COACH_QUESTION]`
+  const mobileSource = '.mobile-source-button'
+  const openImage = '[aria-label="放大查看原图"]'
+  const viewer = 'dialog[aria-label="查看错题原图"][open]'
+  const image = `${viewer} img`
+  const browserArea = `${viewer} [aria-label="原图浏览区域"]`
+  const draftSelector = `${card} [aria-label="题卡答案"]`
+  const exercise = `.message.assistant:has(${card})`
+  let recording
+  const showRecordingStep = async () => { if (recording) await new Promise(resolve => setTimeout(resolve, 700)) }
+  if (evidenceDir) await mkdir(evidenceDir, { recursive: true, mode: 0o700 })
+  await withConversation(content, async (page, requests) => {
+    const sameUrl = page.url()
+    const draft = '先用减法求红色铅笔的支数。'
+    await page.waitForSelector(draftSelector, { visible: true })
+    await page.type(draftSelector, draft)
+    const sameExercise = await page.$eval(exercise, node => node.textContent)
+    assert.match(sameExercise, /蓝色铅笔17支/)
+    await showRecordingStep()
+    await page.tap(mobileSource)
+    await page.waitForSelector(openImage, { visible: true })
+    await page.tap(openImage)
+    await page.waitForFunction(selector => document.querySelector(selector)?.naturalWidth > 0, {}, image)
+    const fit = await page.$eval(image, el => ({width:el.clientWidth,height:el.clientHeight,naturalWidth:el.naturalWidth}))
+    assert.ok(fit.width >= 320 && fit.height > 180, `expected a readable initial portrait, got ${JSON.stringify(fit)}`)
+    if(evidenceDir)await page.screenshot({path:join(evidenceDir,'mobile-fit.png')})
+    await showRecordingStep()
+    await page.tap(`${viewer} [aria-label="放大一级"]`)
+    await page.waitForFunction((selector, width) => document.querySelector(selector).clientWidth > width, {}, image, fit.width)
+    const enlarged = await page.$eval(image, el => el.clientWidth)
+    if(evidenceDir)await page.screenshot({path:join(evidenceDir,'mobile-zoomed.png')})
+    await showRecordingStep()
+    await page.tap(`${viewer} [aria-label="缩小原图"]`)
+    await page.waitForFunction((selector, width) => document.querySelector(selector).clientWidth === width, {}, image, fit.width)
+    await page.tap(`${viewer} button::-p-text(原始尺寸)`)
+    await page.waitForFunction(selector => document.querySelector(selector).clientWidth === document.querySelector(selector).naturalWidth, {}, image)
+    const offsets = () => page.$eval(browserArea, el => ({x:el.scrollLeft,y:el.scrollTop}))
+    const bounds = await page.$eval(browserArea, el => { const r = el.getBoundingClientRect(); return {x:r.left+r.width*0.75,y:r.top+r.height*0.65} })
+    const beforeSwipe = await offsets()
+    await page.touchscreen.touchStart(bounds.x,bounds.y)
+    for (let i = 1; i <= 8; i++) await page.touchscreen.touchMove(bounds.x-18*i,bounds.y-18*i)
+    await page.touchscreen.touchEnd()
+    await page.waitForFunction((selector, before) => {const area=document.querySelector(selector);return area.scrollLeft>before.x+20 || area.scrollTop>before.y+20}, {}, browserArea, beforeSwipe)
+    const afterSwipe = await offsets()
+    await showRecordingStep()
+    await page.tap(`${viewer} button::-p-text(关闭原图)`)
+    await page.waitForFunction(selector => document.activeElement?.matches(selector), {}, mobileSource)
+    assert.equal(await page.$(viewer),null)
+    assert.equal(await page.$('.source-panel.mobile-open'),null)
+    assert.equal(page.url(),sameUrl)
+    assert.equal(await page.$eval(exercise, el => el.textContent),sameExercise)
+    assert.equal(await page.$eval(draftSelector, el => el.value),draft)
+    assert.deepEqual(requests,[])
+    if(evidenceDir){
+      await page.screenshot({path:join(evidenceDir,'mobile-back-to-practice.png')})
+      await writeFile(join(evidenceDir,'mobile-checks.json'),JSON.stringify({fit,enlarged,beforeSwipe,afterSwipe,originalFixture:Boolean(fixturePath),sameExercise:true,sameUrl:true,draftPreserved:true,focusRestored:true},null,2)+'\n')
+    }
+    await showRecordingStep()
+    await recording?.stop()
+    await page.setViewport({width:1440,height:900})
+    await page.reload({waitUntil:'domcontentloaded'})
+    await page.waitForSelector(openImage,{visible:true})
+    await page.click(openImage)
+    await page.waitForSelector(`${viewer} [aria-label="放大一级"]`,{visible:true})
+    await page.keyboard.press('Escape')
+    await page.waitForFunction(selector => document.activeElement?.matches(selector), {}, openImage)
+    assert.equal(await page.$(viewer),null)
+  }, { question:{title:'这两种巧克力一共有多少块？（列综合算式解答）',hasSourceImage:true}, sourceImage,
+    setupDraft:async page=>{
+      await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true})
+      if(evidenceDir && process.env.WRONG_SOURCE_VIEWER_RECORD === '1') {
+        recording=await page.screencast({path:join(evidenceDir,'recording.webm'),ffmpegPath:process.env.FFMPEG_PATH||'ffmpeg'})
+      }
+    } })
+})
 
 
 test('错题辅导输入4001字时保留原草稿并阻止发送，缩到4000字后原样发送', { skip, timeout: 20_000 }, async () => {

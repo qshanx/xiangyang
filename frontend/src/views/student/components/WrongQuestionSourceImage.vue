@@ -13,7 +13,7 @@
       <div v-if="candidateUrl" class="candidate"><img :src="candidateUrl" alt="待确认的原图" /><p>请核对：是否为当前这道题？</p><button type="button" :disabled="saving" @click="save">{{ saving ? '正在保存…' : '确认补传原图' }}</button><button type="button" :disabled="saving" @click="clearCandidate">取消</button></div>
     </template>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
-    <dialog ref="viewer" aria-label="查看错题原图" :class="{ 'zoom-viewer': zoomable }" @click="closeBackdrop" @keydown.esc="stopViewerEscape" @close="pan = null">
+    <dialog ref="viewer" aria-label="查看错题原图" :class="{ 'zoom-viewer': zoomable }" @click="closeBackdrop" @keydown.esc="stopViewerKey" @keydown.tab="stopViewerKey" @close="onViewerClose">
       <div class="viewer-toolbar"><strong>{{ coachingImageId ? '解题过程图片' : '原题图片' }}</strong><button type="button" autofocus @click="viewer?.close()">关闭原图</button></div>
       <div v-if="zoomable" class="zoom-toolbar" role="group" aria-label="原图缩放">
         <button type="button" :aria-pressed="zoom === null" @click="changeZoom(null)">适合宽度</button>
@@ -35,6 +35,7 @@ import { captureSessionEpoch, isSessionEpochCurrent } from '@/modules/auth-sessi
 import type { GeometryDiagram } from '@/modules/wrong-question-geometry'
 import WrongQuestionGeometryDiagram from './WrongQuestionGeometryDiagram.vue'
 const props = defineProps<{ wrongQuestionId?: number; photoSessionId?: string; hasSourceImage?: boolean; coachingImageId?: number; diagram?: GeometryDiagram; wrongBookPreview?: boolean; zoomable?: boolean }>()
+const emit = defineEmits<{ viewerClosed: [] }>()
 const supplemented = ref(false)
 const hasImage = computed(() => !!props.photoSessionId || !!props.coachingImageId || props.hasSourceImage || supplemented.value)
 const imageUrl = ref(''), candidateUrl = ref(''), error = ref(''), loading = ref(false), saving = ref(false)
@@ -102,8 +103,13 @@ function endPan(event: PointerEvent) {
   if (event.pointerId === pan.value?.id) pan.value = null
 }
 
-function stopViewerEscape(event: KeyboardEvent) {
+function stopViewerKey(event: KeyboardEvent) {
   if (props.zoomable) event.stopPropagation()
+}
+
+function onViewerClose() {
+  pan.value = null
+  emit('viewerClosed')
 }
 let candidate: File | null = null, disposed = false, generation = 0
 const path = () => props.photoSessionId ? `/student/photo-study/sessions/${props.photoSessionId}/${props.coachingImageId ? `coaching/images/${props.coachingImageId}` : 'source-image'}` : props.coachingImageId ? `/student/wrong-questions/${props.wrongQuestionId}/coaching/images/${props.coachingImageId}` : '/student/wrong-questions/' + props.wrongQuestionId + '/source-image'
@@ -152,5 +158,6 @@ onUnmounted(() => { disposed = true; generation++; resizeObserver?.disconnect();
 .zoom-viewport.panning{cursor:grabbing}
 .zoom-viewport:focus-visible{outline:3px solid var(--color-focus-ring);outline-offset:-3px}
 .zoom-viewport .zoom-image{display:block;max-width:none;max-height:none;height:auto;margin-inline:auto;user-select:none}
+@media (max-width:768px){.zoom-viewer .viewer-toolbar button{min-height:44px}}
 .original-image { margin:18px 0; padding:12px; border:1px solid #dfe5d8; border-radius:9px; font-size:13px; line-height:1.6; }.heading { display:flex; justify-content:space-between; gap:8px; margin-bottom:10px; }.heading span { color:#738069; font-size:11px; }button { font:inherit; cursor:pointer; padding:7px 10px; border:1px solid #cbd7bf; border-radius:7px; background:white; color:#34432e; }button:disabled { opacity:.6; cursor:default; }button:focus-visible,input:focus-visible { outline:3px solid #548334; outline-offset:3px; }.preview { display:block; width:100%; padding:6px; }.preview img,.candidate img { display:block; max-width:100%; max-height:280px; margin:auto; object-fit:contain; }.preview span { display:block; margin-top:6px; color:#526740; }.file-label { display:grid; gap:8px; }input { max-width:100%; }.candidate { margin-top:12px; }.candidate button + button { margin-left:8px; }.error { color:#b13c2a; }dialog { box-sizing:border-box; width:min(960px,96vw); max-height:94dvh; padding:16px; border:1px solid #dfe5d8; border-radius:12px; color:#34432e; }dialog::backdrop { background:rgb(0 0 0 / .55); }.viewer-toolbar { display:flex; align-items:center; justify-content:space-between; position:sticky; top:-16px; background:white; padding:8px 0; }dialog > img { display:block; width:100%; height:auto; }
 </style>

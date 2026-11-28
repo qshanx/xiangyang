@@ -17,7 +17,7 @@
       <aside ref="sourceElement" class="source-panel" :class="{'mobile-open':mobileSourceOpen}" :role="mobileSourceOpen?'dialog':undefined" :aria-modal="mobileSourceOpen||undefined" aria-label="原题" tabindex="-1" @keydown="sourceKeydown"><button type="button" class="mobile-source-close quiet" @click="closeMobilePanels">关闭原题</button><details :open="wideScreen||mobileSourceOpen"><summary>查看原题</summary><div class="source-content">
         <small>{{ snapshot.question.subject }}</small><div class="rich-copy source-title" v-html="renderRichMarkdown(snapshot.question.title)" />
         <div class="source-options"><div v-for="option in snapshot.question.options" :key="option.label"><strong>{{ option.label }}</strong><div class="rich-copy" v-html="renderRichMarkdown(option.content)" /></div></div>
-        <WrongQuestionSourceImage :key="id" :wrong-question-id="id" :has-source-image="snapshot.question.hasSourceImage" :diagram="snapshot.question.diagram" :zoomable="!isMobile" />
+        <WrongQuestionSourceImage :key="id" :wrong-question-id="id" :has-source-image="snapshot.question.hasSourceImage" :diagram="snapshot.question.diagram" zoomable @viewer-closed="closeMobileSourceViewer" />
         <div class="old-answer">我当时的答案<div class="rich-copy" v-html="renderRichMarkdown(snapshot.question.userAnswer)" /></div>
       </div></details></aside>
       <section class="learning-panel" aria-label="同一教练对话" :inert="mobileSourceOpen">
@@ -185,7 +185,12 @@ const viewportHeight=ref(window.visualViewport?.height||window.innerHeight)
 const mobileStepsOpen=ref(false),mobileSourceOpen=ref(false),mobileMoreOpen=ref(false)
 const mobileStepButton=ref<HTMLButtonElement|null>(null),mobileSourceButton=ref<HTMLButtonElement|null>(null)
 async function openMobileSource(){mobileStepsOpen.value=false;mobileSourceOpen.value=true;await nextTick();sourceElement.value?.focus()}
-function closeMobilePanels(){const source=mobileSourceOpen.value,steps=mobileStepsOpen.value;mobileStepsOpen.value=false;mobileSourceOpen.value=false;mobileMoreOpen.value=false;if(source)mobileSourceButton.value?.focus();else if(steps)mobileStepButton.value?.focus()}
+async function closeMobilePanels(){
+ const trigger=mobileSourceOpen.value?mobileSourceButton.value:mobileStepsOpen.value?mobileStepButton.value:null
+ mobileStepsOpen.value=false;mobileSourceOpen.value=false;mobileMoreOpen.value=false
+ if(trigger){await nextTick();trigger.focus()}
+}
+function closeMobileSourceViewer(){if(isMobile.value&&mobileSourceOpen.value)void closeMobilePanels()}
 function chooseMobileStage(stage:Phase){mobileStepsOpen.value=false;void navigateStage(stage)}
 function sourceKeydown(event:KeyboardEvent){if(!mobileSourceOpen.value||event.key!=='Tab')return;const items=Array.from(sourceElement.value?.querySelectorAll<HTMLElement>('button:not(:disabled),summary,[tabindex="0"]')||[]).filter(el=>el.getClientRects().length);const first=items[0],last=items.at(-1);if(event.shiftKey&&(document.activeElement===first||document.activeElement===sourceElement.value)){event.preventDefault();last?.focus()}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus()}}
 function resizeViewport(){viewportHeight.value=window.visualViewport?.height||window.innerHeight;isMobile.value=window.innerWidth<=768;if(window.innerWidth>768)closeMobilePanels()}
