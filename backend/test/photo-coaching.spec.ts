@@ -5,6 +5,7 @@ import * as assert from 'node:assert/strict'
 import { QuestionCoachingService, newCoaching } from '../src/student/question-coaching/question-coaching.service'
 import type { CoachTarget, QuestionCoachingStore } from '../src/student/question-coaching/question-coaching.store'
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
+import { detectPhotoPracticeTranslationContradiction } from '../src/student/photo-study/photo-practice-rotation'
 import { DeepSeekAdapter } from '../src/ai-models/adapters/providers/deepseek.adapter'
 import { GenericOpenAiCompatibleAdapter } from '../src/ai-models/adapters/providers/generic-openai-compatible.adapter'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
@@ -946,4 +947,92 @@ for (const typed of [false, true]) test(`#1343 历史歧义单选提交 B，保�
   assert.deepEqual(await service.coaching(8, target), saved)
   assert.deepEqual(await service.learningAction(8, target, command), saved)
   assert.equal(checks, 1)
+})
+
+const translationStem = String.raw`在平面直角坐标系中，点 $A(0,0)$，点 $B(2,0)$ 绕同一点旋转后分别得到 $A'(1,1)$，$B'(3,1)$，则旋转中心的坐标是（　　）`
+const translationOptions = [
+  { label: 'A', content: '$(1,1)$' }, { label: 'B', content: '$(2,0)$' },
+  { label: 'C', content: '$(0,1)$' }, { label: 'D', content: '$(-1,0)$' },
+]
+
+test('#1344 同向平移矛盾检测只拦截题面自相矛盾的旋转中心题', () => {
+  const ask = (body: string) => String.raw`点 $A(0,0)$，点 $B(2,0)$ ${body}，则旋转中心的坐标是（　　）`
+  assert.equal(detectPhotoPracticeTranslationContradiction(translationStem), true)
+  assert.equal(detectPhotoPracticeTranslationContradiction('A(0,0)、B(2,0) 绕同一点旋转后分别变成 A′(1,1)、B′(3,1)，问旋转中心。'), true)
+  assert.equal(detectPhotoPracticeTranslationContradiction(ask(String.raw`绕点 $O$ 旋转后分别得到 $A'(1,1)$，$B'(1,-1)$`)), false, '对应点位移相反的旋转合法')
+  assert.equal(detectPhotoPracticeTranslationContradiction(ask(String.raw`绕某点旋转后分别得到 $A'(2,0)$，$B'(0,0)$`)), false, '180° 旋转存在中心')
+  assert.equal(detectPhotoPracticeTranslationContradiction(ask(String.raw`绕某点旋转后分别得到 $A(0,0)$，$B(2,0)$`)), false, '位移为零不判定')
+  assert.equal(detectPhotoPracticeTranslationContradiction(String.raw`点 $A(1,1)$，点 $B(1,1)$ 绕同一点旋转后分别得到 $A'(2,2)$，$B'(2,2)$，则旋转中心的坐标是（　　）`), false, '线段退化时不判定')
+  assert.equal(detectPhotoPracticeTranslationContradiction(String.raw`点 $A(0,0)$，点 $B(2,0)$ 绕旋转中心 $O(1,2)$ 旋转后分别得到 $A'(1,1)$，$B'(3,1)$，则旋转角度是（　　）`), false, '已给中心坐标的题不在本单范围')
+  assert.equal(detectPhotoPracticeTranslationContradiction(ask(String.raw`绕同一点旋转后分别得到 $A'(1,1)$，$B'(4,1)$`)), false, '位移不同留给独立核对')
+  assert.equal(detectPhotoPracticeTranslationContradiction(String.raw`点 $A(0,0)$，点 $B(2,0)$ 平移后分别得到 $A'(1,1)$，$B'(3,1)$，则平移的距离是（　　）`), false, '没有旋转中心字样不拦截')
+})
+
+for (const outcome of ['rejected', 'repaired']) test(`#1344 桌面单选同向平移矛盾题 ${outcome === 'rejected' ? '一次纠正仍拦截并保留重试' : '纠正为合法旋转题后交付'}`, async () => {
+  const target = { kind: 'photo-session' as const, id: 'translation-contradiction-1344' }
+  const f = fixture(target, true)
+  const load = f.store.load
+  f.store.load = async (...args) => ({ ...await load(...args), desktopPhotoSolve: true })
+  process.env.ENCRYPTION_KEY ||= 'photo-coaching-test-key-32-characters'
+  const counts = { generated: 0, verified: 0 }
+  const model = { id: 9, provider: 'deepseek', modelCode: 'deepseek-flash', apiEndpoint: 'https://api.deepseek.com/v1/chat/completions', isActive: 1, connectionStatus: 1, encryptedApiKey: encrypt('synthetic-translation-contradiction') }
+  const legitStem = String.raw`在平面直角坐标系中，点 $A(0,0)$，点 $B(2,0)$ 绕点 $O$ 旋转后分别得到 $A'(1,1)$，$B'(1,-1)$，则旋转中心的坐标是（　　）`
+  const legitOptions = [{ label: 'A', content: '$(1,0)$' }, { label: 'B', content: '$(0,1)$' }, { label: 'C', content: '$(1,1)$' }, { label: 'D', content: '$(1,-1)$' }]
+  const draft = (stem: string, options: Array<{ label: string; content: string }>) => ({ target: '坐标旋转', hintProvided: false, reply: '请独立作答。', reason: '变式练习', assessment: null, decision: 'ask',
+    question: { prompt: stem, questionType: 'single_choice', responseMode: 'choice', answer: 'A', rubric: '按旋转性质核对对应点。', options } })
+  const coach = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] }, $executeRaw: async () => 1 } as any,
+    { get: () => new DeepSeekAdapter() } as any, {} as any, ChatGatewayRouting.disabled(), async (_url, init) => {
+      const { messages } = JSON.parse(String(init?.body))
+      if (messages[0].content.includes('不使用出题者参考答案')) {
+        counts.verified++
+        const data = JSON.parse(messages.at(-1).content)
+        const checks = { optionChecks: data.options.map((option: any) => ({ label: option.label, correct: option.label === 'A' })) }
+        return Response.json({ choices: [{ message: { content: JSON.stringify(checks) } }] })
+      }
+      counts.generated++
+      if (counts.generated === 2) assert.match(messages.at(-1).content, /question\.rotation\.translation_contradiction/)
+      return Response.json({ choices: [{ message: { content: JSON.stringify(outcome === 'repaired' && counts.generated === 2
+        ? draft(legitStem, legitOptions) : draft(translationStem, translationOptions)) } }] })
+    })
+  const service = new QuestionCoachingService(f.store, coach)
+  const command = { action: 'navigate', viewPhase: 'practice', message: '请出单选题', version: 0, requestId: 'issue-1344-start' }
+  const started = await service.learningAction(8, target, command)
+  assert.equal(started.canComplete, false)
+  assert.deepEqual(counts, outcome === 'rejected' ? { generated: 2, verified: 0 } : { generated: 2, verified: 1 }, '矛盾题稿本地拦截，不消耗独立核对')
+  if (outcome === 'repaired') {
+    assert.deepEqual(started.dialoguePractice?.rounds.map(round => round.options.map(option => option.content)), [legitOptions.map(option => option.content)])
+    assert.deepEqual(started.dialoguePractice?.rounds[0].responses, [])
+  } else {
+    assert.equal(started.dialoguePractice?.rounds.length, 0)
+    assert.match(started.messages.at(-1)?.content || '', /换一道练习/)
+  }
+  assert.deepEqual(await service.learningAction(8, target, command), started)
+  assert.deepEqual(await service.coaching(8, target), started)
+  assert.deepEqual(counts, outcome === 'rejected' ? { generated: 2, verified: 0 } : { generated: 2, verified: 1 }, '重放不追加模型调用')
+})
+
+test('#1344 历史同向平移矛盾题提交后保留一条暂未判定回执且不扣错', async () => {
+  const target = { kind: 'photo-session' as const, id: 'historical-translation-1344' }
+  const f = fixture(target, true)
+  const load = f.store.load
+  f.store.load = async (...args) => ({ ...await load(...args), desktopPhotoSolve: true })
+  f.ai.dialoguePracticeTurn = async () => ({ target: '坐标旋转', hintProvided: false, reply: '请作答。', reason: '旧题', decision: 'ask', assessment: null,
+    question: { prompt: translationStem, questionType: 'single_choice', responseMode: 'choice', answer: 'A', rubric: '旧草稿仅记录 A', options: translationOptions } })
+  const started = await f.common.learningAction(8, target, { action: 'navigate', viewPhase: 'practice', message: '', version: 0, requestId: 'old-1344-open' })
+  let gradingCalls = 0
+  const coach = Object.create(StudentWrongQuestionAiAnalysisService.prototype)
+  coach.learningJsonMessages = async () => { gradingCalls++; throw new Error('矛盾题判分必须本地落 unclear，不应再调用模型') }
+  const service = new QuestionCoachingService(f.store, coach)
+  const command = { action: 'dialogue_answer', message: 'A', questionId: 'old-1344-open', version: started.version, requestId: 'old-1344-submit' }
+  const saved = await service.learningAction(8, target, command)
+  assert.equal(saved.dialoguePractice?.rounds[0].responses.length, 1)
+  assert.equal(saved.dialoguePractice?.rounds[0].responses[0].answer, 'A')
+  assert.equal(saved.dialoguePractice?.rounds[0].responses[0].verdict, 'unclear')
+  assert.match(saved.dialoguePractice?.rounds[0].responses[0].feedback || '', /平移/)
+  assert.equal(saved.dialoguePractice?.progress.incorrectStreak, 0)
+  assert.equal(saved.canComplete, false)
+  assert.deepEqual(await service.coaching(8, target), saved)
+  assert.deepEqual(await service.learningAction(8, target, command), saved)
+  assert.equal(gradingCalls, 0)
+  await assert.rejects(service.learningAction(8, target, { action: 'complete', version: saved.version, requestId: 'old-1344-complete', message: '' }), /先完成并答对/)
 })

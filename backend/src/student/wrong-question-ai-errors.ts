@@ -32,6 +32,7 @@ export const DIALOGUE_VALIDATION_HINTS = {
   'question.options.content.invalid_text': '每项选项 content 必须是非空文本且不超过2000字。',
   'question.options.duplicate_label': '选项 label 不能重复。',
   'question.options.correctness_not_unique': '独立核对未确认单选题只有一个成立选项且与参考答案一致。保留学习目标，重新设计明确题面和选项，并核对每项真假。',
+  'question.rotation.translation_contradiction': '题面以旋转为条件，但两组对应点的位移相同且不为零，对应的变换是平移，不存在满足全部条件的旋转中心。保留知识目标，重新设计条件自洽的题：绕明确的中心、方向和角度旋转并核对每组对应点，或改用平移表述重新提问，不能混合两种变换。',
   'question.options.duplicate_content': '单选题选项内容重复或等价。保留题干与条件，重新核对全部选项，只保留一个真正正确的选项，其余设计为不同且错误的干扰项，并更新 answer 与 rubric。',
   'question.answer.invalid_labels': 'answer 仅填写已有选项标签，多选用英文逗号分隔，不得重复标签，单选仅一个标签。',
   'finish.assessment_required': 'finish 必须有当前题正确作答评估，不能仅凭确认理解结束。',

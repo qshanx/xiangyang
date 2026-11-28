@@ -1,3 +1,25 @@
+// Only the documented #1344 sample: the stem asks for a rotation center, but the
+// two labeled integer points move by the same nonzero vector. That map is a pure
+// translation — a rotation preserving a segment's direction and length is a full
+// turn and cannot move either endpoint — so no rotation center exists.
+export function detectPhotoPracticeTranslationContradiction(stem: string) {
+  const text = normalizeRotationMath(stem)
+  if (!text.includes('旋转中心')) return false
+  const points = new Map<string, [number, number]>()
+  for (const [, label, prime, x, y] of text.matchAll(/点?([A-Z])('?)\(([+-]?\d{1,4}),([+-]?\d{1,4})\)/g)) {
+    const coordinate: [number, number] = [Number(x), Number(y)]
+    const known = points.get(label + prime)
+    if (known && (known[0] !== coordinate[0] || known[1] !== coordinate[1])) return false
+    points.set(label + prime, coordinate)
+  }
+  const base = [...points.keys()].filter(label => !label.endsWith("'"))
+  if (base.length !== 2 || !base.every(label => points.has(label + "'"))) return false
+  const [[ax, ay], [bx, by]] = base.map(label => points.get(label)!)
+  if (ax === bx && ay === by) return false
+  const [[apx, apy], [bpx, bpy]] = base.map(label => points.get(label + "'")!)
+  return apx - ax === bpx - bx && apy - ay === bpy - by && (apx !== ax || apy !== ay)
+}
+
 // Solve only when the complete stem specifies the two points and a directed quarter turn.
 export function solvePhotoPracticeRotation(stem: string, options?: Array<{ label: string; content: string }>) {
   if (!options || /\d\s+\d/.test(stem)) return
