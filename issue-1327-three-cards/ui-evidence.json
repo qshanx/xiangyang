@@ -1,6 +1,19 @@
 {
-  "head": "f2cea8d5fe0ebd28170a4f8da7c3655b07dd1905",
+  "head": "d3157548da0fa5456232370cb2b94e2c0759b80a",
   "comparison": "https://github.com/qshanx/xiangyang/blob/bc8ba2e13f43fb90907d478209ca6f3d435059ae/issue-1327-three-cards/comparison.png?raw=true",
   "h5": "https://github.com/qshanx/xiangyang/blob/bc8ba2e13f43fb90907d478209ca6f3d435059ae/issue-1327-three-cards/README.md",
-  "recording": "https://github.com/qshanx/xiangyang/blob/bc8ba2e13f43fb90907d478209ca6f3d435059ae/issue-1327-three-cards/two-entry.mp4?raw=true"
+  "recording": "https://github.com/qshanx/xiangyang/blob/bc8ba2e13f43fb90907d478209ca6f3d435059ae/issue-1327-three-cards/two-entry.mp4?raw=true",
+  "photoSource": {
+    "version": "xiangyang-photo-source/v1",
+    "repository": "qshanx/xiangyang",
+    "head": "d3157548da0fa5456232370cb2b94e2c0759b80a",
+    "caseId": "WX-20261125-1900",
+    "imageSha256": "7ae7c9d4aa7e1ee842eb77f784a8de10374888abf28873713a5d16aa66d7b810",
+    "runner": "daoer-mac-ci",
+    "keyId": "mac-20260920",
+    "issuedAt": 1795860347,
+    "expiresAt": 1796465147,
+    "uploadedPageId": "99e24550-dc34-4a40-ab43-683486d4fe99",
+    "signature": "Egel-octWU9DK7fiuUr2GertgQWtgRw0km3C0mGMiSbAU3NcyvUwOb4Ols5LVJy6aEZya75NZePwS6nLRRaVBg"
+  }
 }
