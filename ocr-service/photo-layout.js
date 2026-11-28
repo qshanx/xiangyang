@@ -22,7 +22,7 @@ async function recognizePhotoLayout(imagePath, options) {
   const controller = new AbortController()
   let timer, worker, finished = false
   const work = async () => {
-    if (options.platform === 'darwin') {
+    if (options.platform === 'darwin' && !options.angleChoices) {
       try {
         const pages = await options.runAppleVisionBatch([imagePath], controller.signal)
         controller.signal.throwIfAborted()
@@ -33,8 +33,9 @@ async function recognizePhotoLayout(imagePath, options) {
     // The production subprocess contains model loading and its WASM worker.
     // Killing it also ends initialization, which createWorker cannot cancel.
     if (!options.createWorker) {
-      const output = await runPhotoProcess(process.execPath, [__filename, imagePath], controller.signal)
-      return photoLayout(JSON.parse(output))
+      const args = [__filename, imagePath, ...(options.angleChoices ? ['--angle-choices'] : [])]
+      const output = JSON.parse(await runPhotoProcess(process.execPath, args, controller.signal))
+      return options.angleChoices ? output.map(photoLayout) : photoLayout(output)
     }
     const image = await options.loadImage(imagePath)
     controller.signal.throwIfAborted()
@@ -106,13 +107,32 @@ module.exports = { photoLayout, recognizePhotoLayout, runPhotoProcess }
 
 if (require.main === module) {
   const { createWorker } = require('tesseract.js')
-  const { loadImage } = require('@napi-rs/canvas')
+  const { createCanvas, loadImage } = require('@napi-rs/canvas')
   const imagePath = process.argv[2]
+  const angleChoices = process.argv[3] === '--angle-choices'
   ;(async () => {
     const image = await loadImage(imagePath)
     const tessdata = process.env.OCR_TESSDATA_DIR
-    const worker = await createWorker('chi_sim+eng', 1, tessdata ? { langPath: tessdata, gzip: false, cacheMethod: 'none' } : {})
+    const worker = await createWorker(angleChoices ? 'eng+chi_sim' : 'chi_sim+eng', 1, tessdata ? { langPath: tessdata, gzip: false, cacheMethod: 'none' } : {})
     try {
+      if (angleChoices) {
+        await worker.setParameters({ tessedit_pageseg_mode: '11' })
+        const scale = Math.min(1, 2200 / Math.max(image.width, image.height))
+        const width = Math.round(image.width * scale), height = Math.round(image.height * scale)
+        const layouts = []
+        for (const turn of [0, 270, 90]) {
+          const canvas = createCanvas(turn ? height : width, turn ? width : height)
+          const context = canvas.getContext('2d')
+          context.imageSmoothingQuality = 'high'
+          context.translate(canvas.width / 2, canvas.height / 2)
+          context.rotate(turn * Math.PI / 180)
+          context.drawImage(image, -width / 2, -height / 2, width, height)
+          const result = await worker.recognize(canvas.toBuffer('image/png'))
+          layouts.push(tesseractRows(result.data.lines, canvas).slice(0, contract.properties.lines.maxItems))
+        }
+        process.stdout.write(JSON.stringify(layouts))
+        return
+      }
       const result = await worker.recognize(imagePath)
       process.stdout.write(JSON.stringify(tesseractRows(result.data.lines, image)))
     } finally { await worker.terminate() }
