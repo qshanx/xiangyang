@@ -1,0 +1,21 @@
+{
+  "fit": {
+    "width": 324,
+    "height": 432,
+    "naturalWidth": 3072
+  },
+  "enlarged": 405,
+  "beforeSwipe": {
+    "x": 1374,
+    "y": 2778
+  },
+  "afterSwipe": {
+    "x": 1516,
+    "y": 2920
+  },
+  "originalFixture": true,
+  "sameExercise": true,
+  "sameUrl": true,
+  "draftPreserved": true,
+  "focusRestored": true
+}
