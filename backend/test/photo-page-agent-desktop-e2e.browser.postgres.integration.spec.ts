@@ -120,22 +120,54 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
       return body.stream ? photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { content }, finish_reason: 'stop' }] }]) : Response.json({ model: 'deepseek-flash-reported', choices: [{ message: { content }, finish_reason: 'stop' }] })
     }
     pageCalls++
-    if (sample === 'shared-cloze') {
+    if (sample === 'shared-cloze' || sample === 'full-page-coverage') {
       sharedClozeCalls++
       const split = Array.from({ length: 10 }, (_, index) => {
         const number = String(index + 1)
         return clozeCandidate('split-' + number, number, sharedClozeStem + '\n\n' + number + '. _____')
       })
-      const grouped = [
-        clozeCandidate('word-bank', 'I', '选词填空（book, chair, pen, ruler, basket, ball, clock, desk）\n'
-          + Array.from({ length: 8 }, (_, index) => (index + 1) + '. Fill the blank from the same word bank.').join('\n')),
-        ...Array.from({ length: 12 }, (_, index) => {
-          const number = String(index + 1)
-          return clozeCandidate('sentence-' + number, 'II-' + number, '独立句子 ' + number + '：Yesterday I _____ (walk) to school.')
-        }),
-        clozeCandidate('passage', 'III', sharedClozeStem),
+      const wordBank = clozeCandidate('word-bank', 'I', '选词填空（book, chair, pen, ruler, basket, ball, clock, desk）\n'
+        + Array.from({ length: 8 }, (_, index) => (index + 1) + '. Fill the blank from the same word bank.').join('\n'))
+      const passage = clozeCandidate('passage', 'III', sharedClozeStem)
+      const wordForms = [
+        'There is _____ (something) for everyone.',
+        'Did _____ (someone) stay after class?',
+        'I did not eat _____ (something) for lunch.',
+        'I did not know _____ (someone) in that room.',
+        'There is _____ (something) in this box.',
+        'Does _____ (someone) want to come with us?',
+        'Our friends _____ (drive) us home.',
+        'My sister _____ (become) a teacher.',
+        'How long _____ he _____ (sleep) yesterday?',
+        'I never _____ (think) he would come.',
+        'He _____ (watch) TV every day, but he _____ (read) books last night.',
+        'Jack _____ (find) the key under the table.',
       ]
-      const questions = sharedClozeCalls === 1 ? split : grouped
+      const separatedWordForms = wordForms.map((stem, index) =>
+        clozeCandidate('sentence-' + (index + 1), 'II-' + (index + 1), stem))
+      const wordFormGroup = clozeCandidate('word-forms', 'II', '用括号内所给词的适当形式填空\n'
+        + wordForms.map((stem, index) => (index + 1) + '. ' + stem).join('\n'))
+      const missedPassage = [
+        ...Array.from({ length: 8 }, (_, index) => {
+          const number = String(index + 1)
+          return clozeCandidate('word-' + number, 'I-' + number, 'Word-bank sentence ' + number + ': Fill the blank _____.')
+        }),
+        ...separatedWordForms,
+      ]
+      const instruction = body.messages[0].content as string
+      const scansFullPage = /全页.*所有栏.*最后/.test(instruction)
+        && /共用同一词库.*一张题卡/.test(instruction)
+        && /连续语篇.*一张题卡/.test(instruction)
+        && /不得.*截掉/.test(instruction)
+      const proposalTool = body.tools.find((tool: any) => tool.function.name === 'propose_page_questions')
+      const specifiesColumnGrouping = (text: string) => /词形填空[^。]*同一(?:张)?题卡/.test(text)
+        && /跨栏[^。]*(?:接续|续排)/.test(text)
+      const groupsWordForms = specifiesColumnGrouping(instruction)
+        && specifiesColumnGrouping(proposalTool.function.parameters.properties.questions.description)
+      const grouped = [wordBank, ...groupsWordForms ? [wordFormGroup] : separatedWordForms, passage]
+      const questions = sample === 'full-page-coverage'
+        ? (scansFullPage ? grouped : missedPassage)
+        : (sharedClozeCalls === 1 ? split : [wordBank, ...separatedWordForms, passage])
       return photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { tool_calls: [{
         index: 0, id: 'shared-cloze-' + sharedClozeCalls, type: 'function',
         function: { name: 'propose_page_questions', arguments: JSON.stringify({ questions }) },
@@ -326,10 +358,14 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
     if (process.env.PHOTO_997_FOUR_SHEET) await matrix.runMobileFour({ page, base, call, prisma, user, t, sheet: process.env.PHOTO_997_FOUR_SHEET })
 
     crossPage = false
-    sample = 'shared-cloze'
     await page.setViewport({ width: 1440, height: 900, isMobile: false, hasTouch: false })
     const clozeImage = process.env.PHOTO_WX1900_ORIGINAL || imageFile
-    for (const mode of ['teacher', 'collect']) await t.test('desktop ' + mode + ' keeps one card for all ten blanks of a passage', async () => {
+    const clozeScenarios = [
+      { sample: 'shared-cloze', title: 'repairs split blanks as one passage card', calls: 2 },
+      { sample: 'full-page-coverage', title: 'includes all sections on the first whole-page recognition', calls: 1 },
+    ]
+    for (const scenario of clozeScenarios) for (const mode of ['teacher', 'collect']) await t.test('desktop ' + mode + ' ' + scenario.title, async () => {
+      sample = scenario.sample
       sharedClozeCalls = 0
       const previousReselects = reselectCalls
       await page.goto(base + '/student/wrong-book', { waitUntil: 'domcontentloaded' })
@@ -351,31 +387,54 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
         batch = await call(batchPath)
       }
       assert.equal(batch.pages[0]?.agent?.status, 'ready', batch.pages[0]?.agent?.message || 'recognition did not finish')
-      assert.deepEqual(batch.candidates.map(candidate => candidate.source?.questionNo),
-        ['I', ...Array.from({ length: 12 }, (_, index) => 'II-' + (index + 1)), 'III'],
-        'automatic full-page recognition must save the word bank and the ten-blank passage once each')
-      assert.equal(sharedClozeCalls, 2, 'the split upstream proposal needs a correction before acceptance')
+      const wholePage = scenario.sample === 'full-page-coverage'
+      const expectedNumbers = wholePage ? ['I', 'II', 'III']
+        : ['I', ...Array.from({ length: 12 }, (_, index) => 'II-' + (index + 1)), 'III']
+      assert.deepEqual(batch.candidates.map(candidate => candidate.source?.questionNo), expectedNumbers,
+        wholePage ? 'the first whole-page result must contain exactly the three original sections'
+          : 'the corrected proposal must save the full passage once')
+      assert.equal(sharedClozeCalls, scenario.calls, 'first recognition uses one proposal; a split upstream proposal requires correction')
       assert.equal(reselectCalls, previousReselects, 'full-page recognition does not need a manual reframe')
       const stored = await prisma.photoStudyCandidate.findMany({ where: { batchId } })
-      assert.equal(stored.length, 14, 'the stream must never save the discarded per-blank candidates')
+      assert.equal(stored.length, expectedNumbers.length, 'the stream must never save discarded split candidates')
       const candidates = '.desktop-record nav button'
-      await page.waitForFunction((selector: string) => document.querySelectorAll(selector).length === 14, {}, candidates)
+      await page.waitForFunction((selector: string, count: number) => document.querySelectorAll(selector).length === count, {}, candidates, expectedNumbers.length)
+      await page.click(candidates + ':first-child')
+      await page.waitForFunction(() => document.querySelector('.desktop-record .title')?.textContent?.includes('book, chair, pen, ruler, basket, ball, clock, desk'))
+      const wordBank = await page.$eval('.desktop-record .title', (node: Element) => node.textContent || '')
+      assert.deepEqual([...wordBank.matchAll(/\b(\d+)\. Fill the blank/g)].map(match => Number(match[1])),
+        Array.from({ length: 8 }, (_, index) => index + 1), 'the grouped word bank retains all eight sentences')
+      const title = '.desktop-record .title'
+      let visibleWordForms = ''
+      if (wholePage) {
+        await page.click(candidates + ':nth-child(2)')
+        await page.waitForFunction((selector: string) => document.querySelector(selector)?.textContent?.includes('用括号内所给词的适当形式填空'), {}, title)
+        visibleWordForms = await page.$eval(title, (node: Element) => node.textContent || '')
+        assert.deepEqual([...visibleWordForms.matchAll(/\b(\d+)\. /g)].map(match => Number(match[1])),
+          Array.from({ length: 12 }, (_, index) => index + 1), 'the word-form card combines both columns in the original order')
+        assert.match(visibleWordForms, /9\. How long _{5} he _{5} \(sleep\)/)
+        assert.match(visibleWordForms, /11\. He _{5} \(watch\) TV every day, but he _{5} \(read\)/)
+      }
       await page.click(candidates + ':last-child')
-      const passage = '.desktop-record .title'
-      await page.waitForFunction((selector: string) => document.querySelector(selector)?.textContent?.includes('Last month I'), {}, passage)
-      const visibleCard = await page.$eval(passage, (node: Element) => node.textContent || '')
+      await page.waitForFunction((selector: string) => document.querySelector(selector)?.textContent?.includes('Last month I'), {}, title)
+      const visibleCard = await page.$eval(title, (node: Element) => node.textContent || '')
       const slots = [...visibleCard.matchAll(/\b(\d+) \([a-z]+\)/g)].map(match => Number(match[1]))
       assert.deepEqual(slots, Array.from({ length: 10 }, (_, index) => index + 1))
       assert.equal(visibleCard.split('Last month I').length - 1, 1)
       assert.ok(await page.$(mode === 'teacher' ? '.desktop-record .start-learning:not(:disabled)' : '.desktop-record .record:not(:disabled)'))
       await page.reload({ waitUntil: 'domcontentloaded' })
-      await page.waitForFunction((selector: string) => document.querySelectorAll(selector).length === 14, {}, candidates)
+      await page.waitForFunction((selector: string, count: number) => document.querySelectorAll(selector).length === count, {}, candidates, expectedNumbers.length)
       const readback = await call('photo-study/batches/' + batchId)
-      assert.deepEqual(readback.candidates.map(candidate => candidate.id), batch.candidates.map(candidate => candidate.id))
-      if (process.env.PHOTO_CLOZE_EVIDENCE) {
+      assert.deepEqual(readback.candidates.map(candidate => [candidate.id, candidate.source?.questionNo, candidate.card?.title]),
+        batch.candidates.map(candidate => [candidate.id, candidate.source?.questionNo, candidate.card?.title]))
+      if (wholePage) {
+        await page.click(candidates + ':nth-child(2)')
+        await page.waitForFunction((selector: string, expected: string) => document.querySelector(selector)?.textContent === expected, {}, title, visibleWordForms)
+      }
+      if (process.env.PHOTO_CLOZE_EVIDENCE && wholePage) {
         await mkdir(process.env.PHOTO_CLOZE_EVIDENCE, { recursive: true })
         await page.click(candidates + ':last-child')
-        await page.waitForFunction((selector: string) => document.querySelector(selector)?.textContent?.includes('10 (enjoy)'), {}, passage)
+        await page.waitForFunction((selector: string) => document.querySelector(selector)?.textContent?.includes('10 (enjoy)'), {}, title)
         await page.screenshot({ path: join(process.env.PHOTO_CLOZE_EVIDENCE, 'cloze-' + mode + '.png') })
       }
     })
