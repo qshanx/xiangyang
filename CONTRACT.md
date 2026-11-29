@@ -109,7 +109,7 @@ Gateway 的 `AI_GATEWAY_MODEL_ROUTES` direct 路由新增可选布尔 `disableTh
 
 机器契约：[photo-layout.schema.json](ocr-service/photo-layout.schema.json)，版本 1；提供者为既有 OCR 服务，消费者为 OcrService 与拍题定位服务。请求为既有 POST OCR 端点的 multipart 图片，并带 `x-xiangyang-photo-layout: 1`。布局只接受单张 PNG/JPEG/WebP，沿用 10MiB 上传硬上限；成功响应含 `success=true`、`pages=1` 及符合 Schema 的 `layout`。无此请求头的文本/PDF调用保持原协议。服务端与消费者都拒绝非法坐标，模型只选已有行 ID；完整字段与约束不在本文复制。
 
-桌面整页解题的角度选项核对可在同一端点用 `x-xiangyang-photo-layout: angle_choices` 请求单张图片。成功响应以最多三个独立的版本 1 布局 `layouts` 代替 `layout`，坐标分别相对于该方向的识别图，仅供当前候选的选项归属核对。请求共用页面时限且最多 12 秒。旧 OCR 未返回 `layouts`、证据缺失或冲突时，继续现有识别流程。已有布局模式、无此请求头的文本调用、客户端接口及数据库均保持兼容。
+桌面整页解题的角度选项核对在同一端点用 `x-xiangyang-photo-layout: angle_choices` 请求单张图片。成功响应以最多三个独立的版本 1 布局 `layouts` 代替 `layout`，坐标分别相对于该方向的识别图，仅供当前候选的选项归属核对。同页最多一次请求，共用页面时限且最多 20 秒。已识别选项只匹配到上题选项行且本题待核时，沿用既有题面不完整状态提示重新框选。旧 OCR 未返回 `layouts` 或归属无法验证时保留兼容识别流程。已有布局模式、无此请求头的文本调用、客户端接口及数据库均保持兼容。
 
 独立 `PHOTO_LAYOUT_SERVICE_URL` 只影响拍题坐标，缺省复用 `OCR_SERVICE_URL`。拍题调用拒绝重定向、有 20 秒预算，非成功/非法响应返回不可用，调用方显式取消继续抛取消。OCR 不可用仍可使用现有无坐标定位，不能据此声称已受 OCR 约束。布局服务不写业务数据；手动修正、最终收录及原权限协议不变。
 

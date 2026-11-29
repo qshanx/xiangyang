@@ -6,6 +6,7 @@ import { QuestionCoachingService, newCoaching } from '../src/student/question-co
 import type { CoachTarget, QuestionCoachingStore } from '../src/student/question-coaching/question-coaching.store'
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
 import { detectPhotoPracticeTranslationContradiction } from '../src/student/photo-study/photo-practice-rotation'
+import { missingTriangleBoardOrientation } from '../src/student/photo-study/photo-practice-triangle-board'
 import { DeepSeekAdapter } from '../src/ai-models/adapters/providers/deepseek.adapter'
 import { GenericOpenAiCompatibleAdapter } from '../src/ai-models/adapters/providers/generic-openai-compatible.adapter'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
@@ -1184,6 +1185,94 @@ test('#1344 历史同向平移矛盾题提交后保留一条暂未判定回执�
   assert.deepEqual(await service.learningAction(8, target, command), saved)
   assert.equal(gradingCalls, 0)
   await assert.rejects(service.learningAction(8, target, { action: 'complete', version: saved.version, requestId: 'old-1344-complete', message: '' }), /先完成并答对/)
+})
+
+const liveTriangleFillIn = '将一块含 30° 角的直角三角板 ABC（∠C=90°，∠B=30°）绕点 A 按顺时针方向旋转到 △AB₁C₁ 的位置，使点 C、A、B₁ 在同一条直线上。旋转角等于 ______ 度。'
+const liveTriangleFillInCard = { prompt: liveTriangleFillIn, questionType: 'fill_blank' as const, responseMode: 'open' as const,
+  answer: '120', rubric: '按三角板方位计算旋转角。', blanks: [{ id: 'angle' }] }
+const liveTriangleFillInDraft = { target: '旋转角度', hintProvided: false, reply: '请独立作答。', reason: '开始练习',
+  assessment: null, decision: 'ask' as const, question: liveTriangleFillInCard }
+
+test('#1354 生产首张共线旋转填空在一次点击内重新出题并回读', async t => {
+  t.mock.method(Math, 'random', () => 0.9)
+  const target = { kind: 'photo-session' as const, id: 'first-rotation-fill-in-1354' }
+  const f = fixture(target)
+  const load = f.store.load
+  f.store.load = async (...args) => ({ ...await load(...args), desktopPhotoSolve: true })
+  const ordered = '从射线 AC 顺时针转过 60° 到达射线 AB。' + liveTriangleFillIn
+    .replace('B₁ 在', 'B₁ 依次在').replace('旋转到', '旋转不到一周，到')
+  const positioned = { ...liveTriangleFillInCard, prompt: ordered }
+  const { common, requests } = brokenPhotoDialogue(f, body => {
+    const regenerates = body.messages.at(-1).content.includes('丢弃上一份题稿，重新出一道题')
+    return JSON.stringify({ ...liveTriangleFillInDraft, question: regenerates ? positioned : liveTriangleFillInCard })
+  })
+  const command = { action: 'navigate', message: '', viewPhase: 'practice', version: 0, requestId: 'first-rotation-fill-in' }
+  const opened = await common.learningAction(8, target, command)
+  assert.deepEqual(opened.dialoguePractice?.rounds.map(round => round.prompt), [ordered], '不得展示缺少初始方位和终止射线的生产坏题')
+  assert.equal(opened.canComplete, false)
+  assert.equal(requests.length, 2)
+  assert.match(requests[1].messages.at(-1).content, /question\.rotation\.initial_orientation_required/)
+  assert.deepEqual(await common.learningAction(8, target, command), opened)
+  assert.deepEqual(await common.coaching(8, target), opened)
+  assert.equal(requests.length, 2)
+})
+
+test('#1354 三角板共线题需要初始方位及确定的终止射线', () => {
+  const initial = '从射线 AC 顺时针转过 60° 到达射线 AB。'
+  const fixed = liveTriangleFillIn.replace('在同一条直线上。', '在同一条直线上，射线 AB₁ 与射线 AC 反向。')
+  const diagram = {
+    type: 'geometry' as const,
+    points: [
+      { id: 'a', label: 'A', x: 50, y: 50 }, { id: 'b', label: 'B', x: 70, y: 85 },
+      { id: 'c', label: 'C', x: 90, y: 50 }, { id: 'b1', label: 'B₁', x: 10, y: 50 },
+    ],
+    segments: [{ from: 'a', to: 'b' }, { from: 'a', to: 'c' }, { from: 'a', to: 'b1' }],
+  }
+  const rayWords = liveTriangleFillIn.replace('点 C、A、B₁ 在同一条直线上', '射线 AB₁ 与 AC 共线')
+  const alignedRays = rayWords.replace('射线 AB₁ 与 AC 共线', '射线 AB₁ 与射线 AC 反向')
+  assert.equal(missingTriangleBoardOrientation(liveTriangleFillIn.replace(/旋转角等于.*$/, '求转角。')), true)
+  assert.equal(missingTriangleBoardOrientation(rayWords), true)
+  assert.equal(missingTriangleBoardOrientation(alignedRays), true)
+  assert.equal(missingTriangleBoardOrientation(initial + alignedRays), false)
+  assert.equal(missingTriangleBoardOrientation(initial + liveTriangleFillIn), true)
+  assert.equal(missingTriangleBoardOrientation(fixed), true)
+  assert.equal(missingTriangleBoardOrientation(initial + fixed), false)
+  assert.equal(missingTriangleBoardOrientation(liveTriangleFillIn, { ...diagram, segments: diagram.segments.slice(0, 2) }), true)
+  assert.equal(missingTriangleBoardOrientation(liveTriangleFillIn, diagram), false)
+  assert.equal(missingTriangleBoardOrientation('将三角板绕点 A 顺时针旋转 30°，求点 B 的坐标。'), false)
+})
+
+test('#1354 历史共线旋转填空保留作答且不强行判分', async () => {
+  const target = { kind: 'photo-session' as const, id: 'historical-rotation-fill-in-1354' }
+  const f = fixture(target)
+  const load = f.store.load
+  f.store.load = async (...args) => ({ ...await load(...args), desktopPhotoSolve: true })
+  f.ai.dialoguePracticeTurn = async () => liveTriangleFillInDraft
+  const opened = await f.common.learningAction(8, target, { action: 'navigate', viewPhase: 'practice', message: '',
+    version: 0, requestId: 'old-rotation-fill-in-open' })
+  const answer = JSON.stringify({ answers: [{ id: 'angle', value: '60' }] })
+  let gradingCalls = 0
+  const coach = Object.create(StudentWrongQuestionAiAnalysisService.prototype)
+  coach.learningJsonMessages = async (_name, _prompt, _messages, validate) => {
+    gradingCalls++
+    return validate({ ...liveTriangleFillInDraft, question: null, decision: 'explain', reply: '核对完成。',
+      verifiedAnswers: ['120'], explanation: '假定旋转后的射线与 AC 反向。',
+      assessment: { verdict: 'incorrect', quote: answer, feedback: '本次答案不正确。' } })
+  }
+  const service = new QuestionCoachingService(f.store, coach)
+  const command = { action: 'dialogue_answer', message: answer, questionId: opened.dialoguePractice!.rounds[0].id,
+    version: opened.version, requestId: 'old-rotation-fill-in-submit' }
+  const saved = await service.learningAction(8, target, command)
+  const responses = saved.dialoguePractice!.rounds[0].responses
+  assert.equal(responses.length, 1)
+  assert.equal(responses[0].answer, answer)
+  assert.equal(responses[0].verdict, 'unclear')
+  assert.match(responses[0].feedback, /初始方位/)
+  assert.equal(saved.dialoguePractice?.progress.incorrectStreak, 0)
+  assert.equal(saved.canComplete, false)
+  assert.deepEqual(await service.coaching(8, target), saved)
+  assert.deepEqual(await service.learningAction(8, target, command), saved)
+  assert.equal(gradingCalls, 0)
 })
 
 const triangleAroundA = '将一块含 30° 角的直角三角板 ABC（∠BAC=30°，∠ACB=90°）绕点 A 按顺时针方向旋转到△AB₁C₁的位置。若点 B、A、C₁ 在同一条直线上，且 C₁ 落在射线 AB 的反向延长线上，则旋转角等于（ ）'
