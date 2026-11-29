@@ -13,10 +13,12 @@ test('#538: 上传错题五题训练的判分忽略 LaTeX 包裹与大小写，�
     { id: 5, title: 'x', options: [], correctAnswer: '２．５', analysis: '' },
   ]
   let savedResults: any = null
+  const coachingState = { version: 3, phase: 'practice', messages: [] }
   const prisma: any = {
     $transaction: async (work: any) => work(prisma),
+    $queryRaw: async () => [{ coachingState }],
     wrongQuestion: {
-      findFirst: async () => ({ id: 9, userId: 8, coachingState: { version: 3, phase: 'practice', messages: [] } }),
+      findFirst: async () => ({ id: 9, userId: 8, coachingState }),
       updateMany: async () => ({ count: 1 }),
       update: async () => ({}),
     },
@@ -53,10 +55,12 @@ test('#538: 上传错题五题训练的判分忽略 LaTeX 包裹与大小写，�
 test('#538: 上传错题五题训练将全角小数和半角小数判为同一答案', async () => {
   const questionIds = [1, 2, 3, 4, 5]
   let savedResults: any = null
+  const coachingState = { version: 3, phase: 'practice', messages: [] }
   const prisma: any = {
     $transaction: async (work: any) => work(prisma),
+    $queryRaw: async () => [{ coachingState }],
     wrongQuestion: {
-      findFirst: async () => ({ id: 9, userId: 8, coachingState: { version: 3, phase: 'practice', messages: [] } }),
+      findFirst: async () => ({ id: 9, userId: 8, coachingState }),
       updateMany: async () => ({ count: 1 }),
     },
     studentUploadedWrongQuestionTrainingSet: {
