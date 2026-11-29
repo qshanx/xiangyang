@@ -26,7 +26,7 @@ import { PhotoRecognitionService } from '../src/student/photo-study/photo-recogn
 import { PhotoCollectionService } from '../src/student/photo-study/photo-collection.service'
 import { StudentNotebooksService } from '../src/student/notebooks/student-notebooks.service'
 import { PHOTO_COLLECTION_OWNER, WRONG_QUESTION_NOTEBOOK_OWNER } from '../src/learning-core/public/v1'
-import { createPrismaPhotoCollectionOwner, createPrismaWrongQuestionNotebookOwner } from '../src/learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
+import { createPrismaPhotoCollectionOwner, createPrismaWrongQuestionNotebookOwner, saveUploadedCoachCard } from '../src/learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
 import { StudentNotebooksController } from '../src/student/notebooks/student-notebooks.controller'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -45,6 +45,8 @@ test('student edits private knowledge tags and refreshes without changing anothe
   const { JwtStrategy } = await import('../src/auth/strategies/jwt.strategy')
   let aiFailure = false, aiCalls = 0, variantsMode = false
   let aiLabels = ['因式分解']
+  let fixedSubject = false
+  let recognizedTitle = '分解 x² − 6x + 9'
   let aiChoice = false
   let onAiRequest: (() => Promise<void>) | undefined
   let variantRequest = ''
@@ -55,7 +57,7 @@ test('student edits private knowledge tags and refreshes without changing anothe
     if (onAiRequest) await onAiRequest()
     if (aiFailure) return new Response('unavailable', { status: 503 })
     if (variantsMode) return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ variants: Array.from({ length: 5 }, (_, index) => ({ title: `计算 ${index}+1`, type: 'short_answer', difficulty: 2, level: index < 2 ? 'basic' : index < 4 ? 'intermediate' : 'advanced', correctAnswer: String(index + 1), analysis: '相加', options: [] })) }) } }] }))
-    return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ title: '分解 x² − 6x + 9', type: aiChoice ? 'multiple_choice' : 'short_answer', subject: subjectName, knowledgePoints: aiLabels, difficulty: 2, userAnswer: '', correctAnswer: aiChoice ? 'A' : '(x-3)²', analysis: '完全平方', errorReason: '待确认', remediation: '', stepHints: [], pitfalls: [], options: aiChoice ? [{ key: 'A', text: '(x-3)²' }, { key: 'B', text: '(x+3)²' }] : [], variants: [] }) } }] }))
+    return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ title: recognizedTitle, type: aiChoice ? 'multiple_choice' : 'short_answer', subject: fixedSubject ? '数学' : subjectName, knowledgePoints: aiLabels, difficulty: 2, userAnswer: '', correctAnswer: aiChoice ? 'A' : '(x-3)²', analysis: '完全平方', errorReason: '待确认', remediation: '', stepHints: [], pitfalls: [], options: aiChoice ? [{ key: 'A', text: '(x-3)²' }, { key: 'B', text: '(x+3)²' }] : [], variants: [], recognitionEvidence: { complete: true, missing: [], answerStatus: 'blank' } }) } }] }))
   })
   @Module({ imports: [PassportModule.register({ defaultStrategy: 'jwt' })], controllers: [StudentKnowledgeTagsController, StudentWrongQuestionBookController, StudentUploadedWrongQuestionController, StudentNotebooksController, PhotoStudyController], providers: [
     JwtStrategy, StudentKnowledgeTagsService, { provide: 'PRISMA', useValue: prisma },
@@ -236,9 +238,59 @@ test('student edits private knowledge tags and refreshes without changing anothe
     assert.equal(retryBook.find(item => item.id === failedId).subject, null, 'recognition retry keeps a non-fixed subject unclassified')
     assert.equal(retryBook.find(item => item.id === uploadedId).subject, null, 'manual knowledge tag edits cannot invent a fixed subject')
     aiLabels = ['待确认']
+    fixedSubject = true
     const uncertainId = await uploadImage('uncertain-tags-upload')
     await app.get(StudentUploadedWrongQuestionService).collectKnowledgeTags()
     assert.equal((await (await send(userIds[0], uncertainId)).json() as any).status, 'missing', 'uncertainty placeholders are not knowledge labels')
+    const readBook = async () => (await fetch(`${base}/student/wrong-questions`, { headers: imageHeaders })).json() as Promise<any[]>
+    for (let read = 0; read < 2; read++) {
+      const book = await readBook()
+      const uploaded = book.find(item => item.id === uncertainId)
+
+      assert.equal(uploaded.title, '分解 x² − 6x + 9', '#680 preserves the valid stem even without reliable knowledge tags')
+      assert.equal(uploaded.subject, '数学')
+      assert.equal(uploaded.knowledgePointStatus, 'missing')
+      assert.deepEqual(uploaded.knowledgePoints, [])
+      assert.equal(uploaded.hasSourceImage, true)
+    }
+    assert.equal(await uploadImage('uncertain-tags-upload'), uncertainId)
+
+    const stored = await prisma.wrongQuestion.findUniqueOrThrow({ where: { id: uncertainId }, include: { question: { include: { knowledgePoints: true } } } })
+    assert.equal(stored.question.title, '上传的原题（请查看图片）', 'preview must not rewrite the question in the bank')
+    assert.equal(stored.question.reviewStatus, 'pending_review')
+    assert.deepEqual(stored.question.knowledgePoints, [])
+    assert.equal((stored.uploadCoachCard as any).knowledgeTagRecognition, 'failed')
+    await saveUploadedCoachCard(prisma, { id: uncertainId, userId: userIds[0] }, { title: stored.question.title, type: 'short_answer' })
+    assert.equal((await readBook()).find(item => item.id === uncertainId).title, '分解 x² − 6x + 9', 'legacy practice saving the placeholder must not hide the preview')
+    aiLabels = ['因式分解']
+    for (const [revision, title] of ['无法辨认。', stored.question.title].entries()) {
+      recognizedTitle = title
+      assert.equal((await recognize(userIds[0], uncertainId, revision)).status, 201)
+      assert.equal((await readBook()).find(item => item.id === uncertainId).title, '分解 x² − 6x + 9', 'tag recognition with an unreadable title must preserve usable text')
+    }
+    aiLabels = ['待确认']
+    for (const [requestId, title] of [['missing-stem-upload-680', ''], ['placeholder-stem-upload-680', '无法辨认。']]) {
+      recognizedTitle = title
+      const missingId = await uploadImage(requestId)
+      await app.get(StudentUploadedWrongQuestionService).collectKnowledgeTags()
+      assert.equal((await readBook()).find(item => item.id === missingId).title, stored.question.title)
+    }
+    recognizedTitle = '分解 x² − 6x + 9'
+    let finishLate!: () => void
+    const modelReached = new Promise<void>(resolve => {
+      onAiRequest = () => new Promise<void>(release => { finishLate = release; resolve() })
+    })
+    const editedId = await uploadImage('manual-edit-while-recognizing-680')
+    await modelReached
+    onAiRequest = undefined
+    try {
+      assert.equal((await send(userIds[0], editedId, 'PATCH', { expectedRevision: 0, labels: ['手工标签'] })).status, 200)
+    } finally { finishLate() }
+    await app.get(StudentUploadedWrongQuestionService).collectKnowledgeTags()
+    const edited = (await readBook()).find(item => item.id === editedId)
+    assert.deepEqual(edited.knowledgePoints, ['手工标签'])
+    assert.equal(edited.title, stored.question.title, 'late recognition cannot change a manually edited row')
+    fixedSubject = false
     await prisma.wrongQuestion.update({ where: { id: uncertainId }, data: { uploadCoachCard: { knowledgePoints: ['待确认'] } } })
     const backfill = (apply: boolean) => backfillWrongQuestionAiTags(prisma, app.get(StudentUploadedWrongQuestionService), userIds[0], [uncertainId, uploadedId], apply)
     aiLabels = ['因式分解']
