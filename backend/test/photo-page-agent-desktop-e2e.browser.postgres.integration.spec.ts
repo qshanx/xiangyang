@@ -73,6 +73,8 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
   let pausePresentation: (() => void) | null = null, resumePresentation: (() => void) | null = null
   let reselectCalls = 0
   let sharedClozeCalls = 0, angleLayoutCalls = 0
+  const firstRotationPractice = '一块三角板绕点 O 顺时针旋转不到一周。射线 OA 由水平向右转到竖直向下，旋转角是 ____ 度。'
+  let rotationPracticeCalls = 0
   // The model HTTP response and angle-choice OCR evidence are supplied by fixtures.
   // The model adapter, administrator capability probe and Agent Runner remain real.
   const matrix = crossPageScenarios()
@@ -115,6 +117,25 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
       return photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: `source-call-${sourceCalls}`, type: 'function', function: { name: 'propose_question_source', arguments: JSON.stringify(input) } }] }, finish_reason: 'tool_calls' }] }])
     }
     if (!body.tools?.some((tool: any) => tool.function.name === 'propose_page_questions')) {
+      if (sample === 'cropped-previous-choices' && !body.stream) {
+        const start = body.messages.find(({ content }: { content: unknown }) =>
+          typeof content === 'string' && content.startsWith('{"intent":"start_practice"'))
+        if (start) {
+          assert.equal(JSON.parse(start.content).requiredQuestionFormat, 'fill_blank')
+          rotationPracticeCalls++
+          const repair = body.messages.at(-1).content as string
+          const regenerated = repair.includes('丢弃上一份题稿，重新出一道题')
+          if (regenerated) assert.match(repair, /question.diagram.required/)
+          const turn = { decision: 'ask', target: '旋转角', reply: '请独立作答。', reason: '检查能否确定旋转角',
+            hintProvided: false, assessment: null, question: {
+              questionType: 'fill_blank', responseMode: 'open', blanks: [{ id: 'answer' }],
+              prompt: regenerated ? firstRotationPractice : '如图，将三角板旋转后，旋转角是 ____ 度。',
+              answer: '90', rubric: '水平向右顺时针转到竖直向下，旋转 90 度。',
+            },
+          }
+          return Response.json({ choices: [{ message: { content: JSON.stringify(turn) }, finish_reason: 'stop' }] })
+        }
+      }
       // The existing coach opens its guide automatically. Keep that external
       // model reply synthetic while exercising its real controller and store.
       const content = sample === 'mixed-fallback' || sample.startsWith('single-fast') ? JSON.stringify({ solvable: true, title: '人工框选题：计算 1+1。', type: 'fill_blank', subject: '数学', options: [], userAnswer: '3', correctAnswer: '2', analysis: '1 加 1 得 2。', stepHints: [], recognitionEvidence: { complete: true, missing: [], answerStatus: 'readable', source: 'image' } }) : '请先对照左侧原题图片核对题目和原作答。计算 1 加 1 得 2，再比较原作答。'
@@ -509,6 +530,50 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
       await page.reload({ waitUntil: 'domcontentloaded' })
       await page.waitForFunction((selector: string) => document.querySelectorAll(selector).length === 2, {}, cards)
       assert.deepEqual(optionsByQuestion(await call(path)), optionsByQuestion(initial))
+
+      await page.click(cards + ':first-child')
+      await page.click('.desktop-record .start-learning:not(:disabled)')
+      await page.waitForSelector('.photo-session-coach .learning-map')
+      assert.equal(new URL(page.url()).searchParams.get('candidate'), initial.candidates[0].id)
+      const practiceButton = '.phase-steps button:last-child:not(:disabled)'
+      await page.waitForSelector(practiceButton, { visible: true })
+      const readPractice = () => call('photo-study/sessions/' + new URL(page.url()).pathname.split('/').at(-1) + '/coaching')
+      const originalRandom = Math.random
+      const practiceEvidence = process.env.PHOTO_FIRST_PRACTICE_EVIDENCE
+      if (practiceEvidence) {
+        await mkdir(practiceEvidence, { recursive: true })
+        await (await page.waitForSelector('.phase-steps')).screenshot({ path: join(practiceEvidence, 'before-click.png') })
+      }
+      const recording = practiceEvidence ? await page.screencast({ path: join(practiceEvidence, 'first-practice.webm'), fps: 12, overwrite: true }) : undefined
+      Math.random = () => 0.8
+      let opened
+      try {
+        const navigated = page.waitForResponse(response => {
+          if (!response.url().endsWith('/coaching/action')) return false
+          const action = JSON.parse(response.request().postData() || '{}')
+          return action.action === 'navigate' && action.viewPhase === 'practice' && action.message === ''
+        })
+        if (recording) await new Promise(resolve => setTimeout(resolve, 500))
+        await page.click(practiceButton)
+        assert.ok((await navigated).ok())
+        opened = await readPractice()
+        assert.deepEqual(opened.dialoguePractice?.rounds.map(round => round.prompt), [firstRotationPractice],
+          'one click must save the regenerated first practice, without requiring a manual replacement turn')
+        await page.waitForSelector('.question-card input[aria-label="题卡答案"]:not(:disabled)')
+        if (practiceEvidence) {
+          await (await page.waitForSelector('.question-card')).screenshot({ path: join(practiceEvidence, 'first-practice-card.png') })
+          await new Promise(resolve => setTimeout(resolve, 750))
+        }
+      } finally {
+        Math.random = originalRandom
+        await recording?.stop()
+      }
+      assert.equal(rotationPracticeCalls, 2, 'the first practice uses only the initial draft and one regeneration')
+      assert.equal(opened.canComplete, false)
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await page.waitForSelector('.question-card input[aria-label="题卡答案"]:not(:disabled)')
+      assert.deepEqual((await readPractice()).dialoguePractice.rounds, opened.dialoguePractice.rounds)
+      assert.equal(rotationPracticeCalls, 2, 'refresh must read the same card instead of making another model request')
     })
   } finally {
     resumeModel?.()

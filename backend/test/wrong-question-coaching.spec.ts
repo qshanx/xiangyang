@@ -25,6 +25,7 @@ function practiceFixture() {
   const questions = [101, 102, 103, 104, 105].map(id => ({ id, title: `变式 ${id}`, options: [], correctAnswer: 'A', analysis: `解析 ${id}` }))
   const set: any = { id: 17, userId: 8, wrongQuestionId: 7, attempt: 1, questionIds: questions.map(question => question.id), status: 'active', submittedAnswers: null }
   const prisma: any = {
+    $queryRaw: async () => [{ coachingState: structuredClone(row.coachingState) }],
     studentWrongQuestionSourceImage: { findFirst: async () => null },
     wrongQuestion: {
       findFirst: async ({ where }: any) => where.id === row.id && where.userId === row.userId ? structuredClone(row) : null,
