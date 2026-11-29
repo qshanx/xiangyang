@@ -9,7 +9,7 @@ description: Check textbook import recovery when changing receipt claims, lease 
 
 运行 `bash scripts/local-ci.sh --check backend-textbook`。本地 CI 会发现 `backend/test/document-version-lease-recovery.model.spec.ts` 并执行状态穷举，还会运行真实 Nest HTTP 与隔离 PostgreSQL 的 `backend/test/grade7-math-structured-rag-http.postgres.integration.spec.ts`。前者应报告遍历状态数及旧规则反例，后者验证已提交产物、旧版本和同一回执的真实读回。
 
-模型使用一张回执、至多三次领取和两次中断、以及此前的 ready 版本。动作与代码的对应关系以 `17177bc7c260596a8dc46f903604800fd58d3e08` 为基准。
+模型使用一张回执、至多三次领取和两次中断。指针值 `0` 表示领取前的 ready 指针，旧版本的内部状态由真实数据库回归检查。动作与代码的对应关系以 `8eaf7e310e57f9666b267535ba9059a5c4d86ae9` 为基准。
 
 - `backend/src/knowledge-admin/document-versioning.service.ts` 中的 `beginReceiptBound`、`writeArtifacts`、`recoverExpiredReceiptBound` 和 `promoteDocument` 各对应一次成功提交的事务。恢复和再次领取分开。两者之间断开后，重试仍从持久化的 accepted 回执开始。
 - `backend/src/knowledge-admin/document-version-write-cutover.service.ts` 的 `compileVerifiedTextbook` 重读已重开的回执后继续编译。`DocumentImportService.compileVersionedCandidate` 每次领取后只调用一次 `writeArtifacts`。
