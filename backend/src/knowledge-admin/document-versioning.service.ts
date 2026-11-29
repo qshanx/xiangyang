@@ -254,37 +254,6 @@ export class DocumentVersioningService {
     }
   }
 
-  async reclaimReceiptBound(commandRef: string, expectedReceiptStateVersion: number, now = new Date()): Promise<VersionAttempt> {
-    const token = randomUUID()
-    const db = this.prisma as any
-    return db.$transaction(async (tx: any) => {
-      await tx.$executeRawUnsafe?.('SELECT "id" FROM rag."document_version_write_receipts" WHERE "command_ref" = $1 FOR UPDATE', commandRef)
-      const receipt = await tx.documentVersionWriteReceipt.findUnique({ where: { commandRef } })
-      if (!receipt || receipt.status !== 'building' || receipt.stateVersion !== expectedReceiptStateVersion || !receipt.versionRef || !receipt.leaseExpiresAt || new Date(receipt.leaseExpiresAt).valueOf() > now.valueOf()) {
-        throw new ConflictException('receipt reclaim 不可用')
-      }
-      const version = await tx.knowledgeDocumentVersion.findUnique({ where: { versionRef: receipt.versionRef } })
-      if (!version || version.status !== 'building' || version.attemptTokenHash !== receipt.leaseTokenHash) throw new ConflictException('receipt/version attempt 已漂移')
-      await tx.$executeRawUnsafe?.('SELECT "id" FROM rag."knowledge_document_versions" WHERE "id" = $1 FOR UPDATE', version.id)
-      const receiptUpdate = await tx.documentVersionWriteReceipt.updateMany({
-        where: { id: receipt.id, status: 'building', stateVersion: expectedReceiptStateVersion, leaseTokenHash: receipt.leaseTokenHash, leaseExpiresAt: { lte: now } },
-        data: { leaseTokenHash: sha256(token), leaseExpiresAt: new Date(now.valueOf() + 5 * 60_000), stateVersion: { increment: 1 } },
-      })
-      const versionUpdate = await tx.knowledgeDocumentVersion.updateMany({
-        where: { id: version.id, status: 'building', stateVersion: version.stateVersion, attemptTokenHash: receipt.leaseTokenHash },
-        data: { attemptTokenHash: sha256(token), stateVersion: { increment: 1 } },
-      })
-      if (receiptUpdate.count !== 1 || versionUpdate.count !== 1) throw new ConflictException('receipt reclaim 已过期或状态已变化')
-      return { versionRef: version.versionRef, generation: version.generation, stateVersion: version.stateVersion + 1, attemptToken: token, status: 'building' }
-    })
-  }
-
-  /**
-   * An expired receipt may have written its immutable rows before a worker
-   * process died.  Resuming that generation would try to insert the same
-   * stable artifact refs again.  Preserve it as a failed audit record and
-   * reopen the receipt so the next compile creates a fresh generation.
-   */
   async recoverExpiredReceiptBound(commandRef: string, expectedReceiptStateVersion: number, now = new Date()): Promise<{ stateVersion: number }> {
     const db = this.prisma as any
     return db.$transaction(async (tx: any) => {
@@ -431,7 +400,7 @@ export class DocumentVersioningService {
       if (!version) throw new NotFoundException('文档版本不存在')
       if (tx.documentVersionWriteReceipt?.findFirst) {
         const receipt = await tx.documentVersionWriteReceipt.findFirst({ where: { versionRef } })
-        if (receipt) throw new ConflictException('receipt_bound_attempt_requires_reclaim')
+        if (receipt) throw new ConflictException('receipt-bound 版本不能直接恢复，请重放原 commandRef 以开启新 generation')
       }
       await tx.$executeRawUnsafe?.('SELECT pg_advisory_xact_lock($1)', version.documentId)
       const result = await tx.knowledgeDocumentVersion.updateMany({
