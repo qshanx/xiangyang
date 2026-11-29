@@ -185,9 +185,9 @@ cd backend && DATABASE_URL="$ISSUE23_DATABASE_URL" npx prisma validate
 
 | 测试项 | 验收断言 | 覆盖 | 状态 |
 |---|---|---|---|
-| TEST-UPLOADED-WRONG-QUESTION-001 | 题图通过既有 Chat Gateway 的 GPT/Kimi alias 以 `text + image_url` 发送；不调用 OCR、模型返回必须是完整原题卡与 5 道变式；确认创建私有错题与匿名公共 1+5 题；仅五题全对才能掌握 | `student-wrong-question-ai-analysis.spec.ts`、`student-uploaded-wrong-question.spec.ts`、`chat-completion-multimodal.spec.ts`、`ai-gateway/verify.mjs` | 定向覆盖 |
+| TEST-UPLOADED-WRONG-QUESTION-001 | 题图通过既有 Chat Gateway 的 GPT/Kimi alias 以 `text + image_url` 发送；不调用 OCR、模型返回必须是完整原题卡与 5 道变式；确认创建私有错题与匿名公共 1+5 题；仅五题全对才能掌握 | `student-wrong-question-ai-analysis.spec.ts`、`student-uploaded-wrong-question.spec.ts`、`wrong-question-legacy-training.postgres.integration.spec.ts`、`chat-completion-multimodal.spec.ts`、`ai-gateway/verify.mjs` | 定向覆盖 |
 
-`backend/test/student-uploaded-wrong-question.spec.ts` 覆盖确认时一题原题加五题变式的匿名公共归因、五题全对才掌握，以及不完整提交失败关闭。改动上传、草稿或训练集合时，同时运行它与 `student-wrong-question-ai-analysis.spec.ts`，再执行 Prisma validate 与前端类型检查。
+`backend/test/student-uploaded-wrong-question.spec.ts` 覆盖确认时一题原题加五题变式的匿名公共归因及不完整提交拒绝。`backend/test/wrong-question-legacy-training.postgres.integration.spec.ts` 通过实际 Nest HTTP 与隔离 PostgreSQL 验证五题全对后掌握、答错后保留待巩固状态、进入反思和重读已保存的反思。改动上传、草稿或训练集合时，同时运行相关回归与 `student-wrong-question-ai-analysis.spec.ts`，再执行 Prisma validate 与前端类型检查。
 
 | TEST-ID | 要保护的行为 | 现有证据 | 状态 |
 |---|---|---|---|
