@@ -193,10 +193,12 @@ for (const variantCount of [0, 5]) test(`confirmation accepts ${variantCount} pr
 
 test('only a complete five-question submission can mark the uploaded wrong question mastered', async () => {
   const updates: any[] = []
+  const wrong = { coachingState: null }
   const tx: any = {
+    $queryRaw: async () => [wrong],
     studentUploadedWrongQuestionTrainingSet: { findFirst: async () => ({ id: 11, questionIds: [1, 2, 3, 4, 5], attempt: 1 }), updateMany: async () => ({ count: 1 }), update: async ({ data }: any) => updates.push(data) },
     question: { findMany: async () => [1, 2, 3, 4, 5].map(id => ({ id, correctAnswer: 'A', analysis: '解析' })) },
-    wrongQuestion: { findFirst: async () => ({ coachingState: null }), update: async ({ data }: any) => updates.push(data) },
+    wrongQuestion: { findFirst: async () => wrong, update: async ({ data }: any) => updates.push(data) },
   }
   const prisma: any = { $transaction: async (work: any) => work(tx) }
   const service = new StudentUploadedWrongQuestionService(prisma, {} as any)

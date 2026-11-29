@@ -108,17 +108,60 @@ for (const target of [{ kind: 'photo-session', id: 'receipt-projection' }, { kin
   } finally { await app.close() }
 })
 
-function brokenPhotoDialogue(f: ReturnType<typeof fixture>) {
+function brokenPhotoDialogue(f: ReturnType<typeof fixture>, reply: (body: any) => string = () => '{broken dialogue') {
   process.env.ENCRYPTION_KEY ||= 'photo-coaching-test-key-32-characters'
   const requests: any[] = []
   const model = { id: 9, provider: 'deepseek', modelCode: 'deepseek-flash', apiEndpoint: 'https://api.deepseek.com/v1/chat/completions', isActive: 1, allowStudentSelect: 1, connectionStatus: 1, encryptedApiKey: encrypt('synthetic-dialogue-repair') }
   const ai = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] }, $executeRaw: async () => 1 } as any,
     { get: () => new DeepSeekAdapter() } as any, {} as any, ChatGatewayRouting.disabled(), async (_url, init) => {
-      requests.push(JSON.parse(init!.body as string))
-      return new Response(JSON.stringify({ choices: [{ message: { content: '{broken dialogue' } }] }), { status: 200 })
+      const body = JSON.parse(init!.body as string)
+      requests.push(body)
+      return Response.json({ choices: [{ message: { content: reply(body) } }] })
     })
   return { common: new QuestionCoachingService(f.store, ai), requests }
 }
+
+for (const retrySucceeds of [true, false]) test(`桌面拍题首次进变式只重新出题一次，${retrySucceeds ? '保存首题并回读' : '坏题仍安全降级'}`, async t => {
+  t.mock.method(Math, 'random', () => 0.9)
+  const target = { kind: 'photo-session' as const, id: 'first-desktop-practice' }
+  const f = fixture(target)
+  const load = f.store.load
+  f.store.load = async (...args) => ({ ...await load(...args), desktopPhotoSolve: true })
+  const question = { prompt: '计算 $(x+4)^2$ 的展开式____。', questionType: 'fill_blank', responseMode: 'open', multiple: false,
+    answer: 'x^2+8x+16', rubric: '使用完全平方公式。', blanks: [{ id: 'answer' }], options: [] }
+  const freshTurn = { target: '平方公式', hintProvided: false, reply: '请独立作答。', reason: '开始练习', assessment: null, decision: 'ask', question }
+  const invalidTurn = { ...freshTurn, question: { ...question, prompt: '图中用面积表示 $(x+3)^2$，展开式为____。', requiresDiagram: true } }
+  const { common, requests } = brokenPhotoDialogue(f, body => {
+    const regenerates = body.messages.at(-1).content.includes('丢弃上一份题稿，重新出一道题')
+    return JSON.stringify(regenerates && retrySucceeds ? freshTurn : invalidTurn)
+  })
+  const command = { action: 'navigate', message: '', viewPhase: 'practice', version: 0, requestId: 'first-practice-1354' }
+  const started = await common.learningAction(8, target, command)
+  assert.equal(started.viewPhase, 'practice')
+  assert.equal(started.canComplete, false)
+  assert.equal(started.dialoguePending, undefined)
+  if (retrySucceeds) {
+    assert.equal(started.dialoguePractice?.rounds.length, 1, '首次点击应返回纠正后的一道可作答新题')
+    const [round] = started.dialoguePractice!.rounds
+    assert.equal(round.id, command.requestId)
+    assert.equal(round.prompt, question.prompt)
+    assert.equal(round.questionType, 'fill_blank')
+    assert.deepEqual(round.responses, [])
+    assert.doesNotMatch(started.messages.at(-1)!.content, /暂时没准备好/)
+  } else {
+    assert.equal(started.dialoguePractice?.rounds.length, 0)
+    assert.match(started.messages.at(-1)!.content, /暂时没准备好/)
+  }
+  assert.equal(requests.length, 2)
+  assert.equal(JSON.parse(requests[0].messages.at(-1).content).requiredQuestionFormat, 'fill_blank')
+  assert.deepEqual(requests[1].messages.slice(0, -1), requests[0].messages)
+  const repair = requests[1].messages.at(-1).content
+  assert.match(repair, /本次校验原因码：question\.diagram\.required/)
+  assert.doesNotMatch(repair, /图中用面积表示/)
+  assert.deepEqual(await common.learningAction(8, target, command), started)
+  assert.deepEqual(await common.coaching(8, target), started)
+  assert.equal(requests.length, 2, '请求重放和刷新不再调用出题')
+})
 
 for (const collected of [false, true]) test(`拍题${collected ? '已收录' : '独立会话'}练习连续坏稿只修复一次，然后保存安全对话且释放等待，不伪造题卡和通过`, async () => {
   const target: CoachTarget = collected ? { kind: 'wrong-question', id: 7 } : { kind: 'photo-session', id: 'broken-photo' }, f = fixture(target, collected), broken = brokenPhotoDialogue(f)
