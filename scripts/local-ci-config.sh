@@ -10,7 +10,7 @@ if [[ "${1:-}" == --postgres ]]; then
   exit 0
 fi
 if [[ "${1:-}" == --archive ]]; then
-  node --test deploy/scripts/frontend-build-context.spec.mjs
+  node --test deploy/scripts/frontend-build-context.spec.mjs frontend/test/frontend-only-release.spec.mjs
   exit 0
 fi
 node --test deploy/scripts/configure-domestic-coach-agent.spec.mjs
