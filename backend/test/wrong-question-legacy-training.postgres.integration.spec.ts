@@ -84,11 +84,12 @@ test('#538 legacy HTTP grading preserves equivalent reasoning and atomic five-qu
       headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     })
-    const create = async () => {
+    const create = async (withCoaching = true) => {
       const original = await prisma.question.create({ data: { ...definitions[0], title: '触发五题的原始错题', content: {}, questionBankId: bank.id, createdById: user.id } })
       const wrong = await prisma.wrongQuestion.create({ data: { userId: user.id, questionId: original.id,
         sourceType: 'student_upload', userAnswer: 'B', correctAnswer: 'A', wrongCount: 1,
-        coachingState: { ...newCoaching(), phase: 'practice' } as any } })
+        ...(withCoaching ? { coachingState: { ...newCoaching(), phase: 'practice' } } : {}),
+      } })
       const set = await prisma.studentUploadedWrongQuestionTrainingSet.create({ data: { wrongQuestionId: wrong.id, userId: user.id, attempt: 1, questionIds } })
       return { wrong, set }
     }
@@ -116,6 +117,52 @@ test('#538 legacy HTTP grading preserves equivalent reasoning and atomic five-qu
     const reflection = '先比较一次项的符号，再展开核对。'
     assert.equal((await send(stable.wrong.id, '/coaching/reflection', { reflection })).status, 201)
     assert.equal((await (await send(stable.wrong.id, '/coaching')).json() as any).reflection, reflection)
+    await t.test('a legacy upload is mastered only after all five answers are submitted correctly', async () => {
+      const { wrong, set } = await create(false)
+      const complete = input(correct)
+      const partial = await send(wrong.id, '/upload-training', { answers: complete.answers.slice(0, 4) })
+      assert.equal(partial.status, 400, await partial.clone().text())
+      const unsubmitted = await prisma.studentUploadedWrongQuestionTrainingSet.findUniqueOrThrow({ where: { id: set.id } })
+      assert.equal(unsubmitted.status, 'active')
+      assert.equal(unsubmitted.submittedAnswers, null)
+      assert.equal((await prisma.wrongQuestion.findUniqueOrThrow({ where: { id: wrong.id } })).isMastered, 0)
+
+      const submitted = await send(wrong.id, '/upload-training', complete)
+      assert.equal(submitted.status, 201, await submitted.clone().text())
+      const receipt = await submitted.json() as Awaited<ReturnType<StudentUploadedWrongQuestionService['submitTraining']>>
+      assert.equal(receipt.mastered, true)
+      assert.equal(receipt.retryRequired, false)
+      const savedSet = await prisma.studentUploadedWrongQuestionTrainingSet.findUniqueOrThrow({ where: { id: set.id } })
+      assert.equal(savedSet.status, 'mastered')
+      const savedWrong = await prisma.wrongQuestion.findUniqueOrThrow({ where: { id: wrong.id } })
+      assert.equal(savedWrong.isMastered, 1)
+      assert.equal(savedWrong.coachingState, null)
+    })
+
+    await t.test('五道变式有错仍进入反思回顾并保留待巩固状态', async () => {
+      const { wrong, set } = await create()
+      const practice = input(correct)
+      practice.answers[1].answer = 'A'
+      const submitted = await send(wrong.id, '/coaching/practice/submit', practice)
+      assert.equal(submitted.status, 201, await submitted.clone().text())
+      const view = await submitted.json() as Awaited<ReturnType<StudentUploadedWrongQuestionService['submitCoachingPractice']>>
+      assert.equal(view.phase, 'review')
+      assert.ok(Array.isArray(view.results))
+      assert.deepEqual(view.results.filter(result => !result.correct).map(result => result.questionId), [questionIds[1]])
+      const savedWrong = await prisma.wrongQuestion.findUniqueOrThrow({ where: { id: wrong.id } })
+      assert.equal(savedWrong.correctionStatus, 'pending')
+      const savedSet = await prisma.studentUploadedWrongQuestionTrainingSet.findUniqueOrThrow({ where: { id: set.id } })
+      assert.equal(savedSet.status, 'retry_required')
+
+      const reflection = '我漏看了中间项的负号，下次先展开检查。'
+      const reflected = await send(wrong.id, '/coaching/reflection', { reflection })
+      assert.equal(reflected.status, 201, await reflected.clone().text())
+      assert.equal((await reflected.json() as { reflection: string }).reflection, reflection)
+      const restored = await send(wrong.id, '/coaching')
+      assert.equal(restored.status, 200)
+      assert.equal((await restored.json() as { reflection: string }).reflection, reflection)
+    })
+
     for (const last of [wrongSign, wrongExpansion, wrongReason]) {
       const next = await create()
       const graded = await (await send(next.wrong.id, '/upload-training', input(last))).json() as any
