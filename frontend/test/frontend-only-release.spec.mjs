@@ -9,11 +9,6 @@ test('domestic frontend release is a fixed static-only target', () => {
   const release = source('../../deploy/scripts/deploy-domestic-frontend.sh')
   const bootstrap = source('../../deploy/server-bootstrap/domestic-release.sh')
   const workflow = source('../../.github/workflows/deploy-domestic-frontend.yml')
-  const publicContract = 'backend/src/learning-core/learning-report/public/v1/learning-report.interface.ts'
-  const agentContract = 'backend/src/learning-core/public/v1/coach-agent-ui.ts'
-  const diagramRenderer = 'backend/src/learning-core/coach-agent/diagram'
-  const photoAgentContract = 'backend/src/student/photo-study/photo-agent-contract.ts'
-  const photoChoiceOptions = 'backend/src/student/photo-study/photo-choice-options.ts'
 
   assert.match(target, /domestic-frontend\)/)
   assert.match(target, /deploy-domestic-frontend\.sh/)
@@ -33,14 +28,8 @@ test('domestic frontend release is a fixed static-only target', () => {
   assert.match(release, /trap 'exit 1' HUP INT QUIT TERM/)
   assert.match(release, /had_frontend_dist/)
   assert.match(release, /had_public_frontend_dist/)
-  const publicTypeArchive = /^[ \t]*git -C "\$PROJECT_DIR" archive "\$DEPLOY_SHA" frontend backend\/src\/learning-core\/learning-report\/public\/v1\/learning-report\.interface\.ts backend\/src\/learning-core\/public\/v1\/coach-agent-ui\.ts backend\/src\/learning-core\/coach-agent\/diagram backend\/src\/student\/photo-study\/photo-agent-contract\.ts backend\/src\/student\/photo-study\/photo-choice-options\.ts > "\$archive_file"$/m
-  assert.match(release, publicTypeArchive)
-  assert.match(release, /^[ \t]*archive_file="\$release_dir\/\.frontend-source\.tar"$/m)
-  assert.match(release, /^[ \t]*tar -xf "\$archive_file" -C "\$release_dir"$/m)
-  assert.match(release, /^[ \t]*rm -f "\$archive_file"$/m)
-  assert.doesNotMatch(release.replace(publicTypeArchive, ''), /backend\//)
-  assert.match(release, /git -C "\$PROJECT_DIR" archive "\$DEPLOY_SHA" frontend backend\/src\/learning-core\/learning-report\/public\/v1\/learning-report\.interface\.ts/)
-  assert.deepEqual(release.match(/backend\/(?:[\w.-]+\/)*[\w.-]+/g), [publicContract, agentContract, diagramRenderer, photoAgentContract, photoChoiceOptions])
+  assert.match(release, /^[ \t]*node "\$PROJECT_DIR\/scripts\/local-ci-build\.mjs" --stage-frontend-source "\$DEPLOY_SHA" "\$release_dir"$/m)
+  assert.doesNotMatch(release, /backend\//)
   assert.match(release, /deploy\/targets\/domestic-production\.env/)
   assert.doesNotMatch(release, /backend\/\.env|frontend\/\.env/)
   assert.doesNotMatch(release, /prisma/)

@@ -3,6 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 unset LOCAL_CI_PR
+unset CODEX_APP_RUNTIME_GIT_PATH
 if [[ "${1:-}" == --pr ]]; then
   if [[ "$#" != 4 || ! "$2" =~ ^[1-9][0-9]*$ || ( "$3" != --check && "$3" != --check-browser-file ) ]]; then
     echo '用法：bash scripts/local-ci.sh --pr PR编号 --check 组件 或 --check-browser-file 文件' >&2
