@@ -383,10 +383,13 @@ export class QuestionCoachingService {
     stream?.signal.throwIfAborted()
     stream?.observation?.mark('contextReadyMs')
     const discussingWithoutQuestion = !activeQuestion && body.action === 'dialogue_chat' && !continuing && (row.photoStudyOrigin || row.target.kind === 'photo-session')
+    const regenerateFirstQuestionOnRepair = row.target.kind === 'photo-session' && row.desktopPhotoSolve === true
+      && body.action === 'navigate' && body.viewPhase === 'practice' && !state.dialoguePractice && !message
     let result: Awaited<ReturnType<StudentWrongQuestionAiAnalysisService['dialoguePracticeTurn']>>
     try {
       result = await this.coach.dialoguePracticeTurn({ question: this.learningReference(row), learningMap: isStalePhotoMap(row, state) ? undefined : state.learningMap?.content, observation: stream?.observation?.context,
-        messages: state.messages.slice(-30).map(({ role, content }) => ({ role, content })), desktopPhotoSolve: row.desktopPhotoSolve, mobilePhotoSolve: row.mobilePhotoSolve, practice, progress: dialogueProgress(practice), message: body.message.trim() || '请根据前面的对话，针对我需要掌握的知识出题练习。', intent: adjusting ? 'replace_without_assessment' : body.action === 'dialogue_answer' ? 'submit_answer' : discussingWithoutQuestion ? 'conversation' : body.action === 'dialogue_start' || !activeQuestion || activeQuestion.closed && continuing ? 'start_practice' : 'conversation' }, row.photoStudyOrigin || row.target.kind === 'photo-session')
+        messages: state.messages.slice(-30).map(({ role, content }) => ({ role, content })), desktopPhotoSolve: row.desktopPhotoSolve, mobilePhotoSolve: row.mobilePhotoSolve, regenerateFirstQuestionOnRepair,
+        practice, progress: dialogueProgress(practice), message: message || '请根据前面的对话，针对我需要掌握的知识出题练习。', intent: adjusting ? 'replace_without_assessment' : body.action === 'dialogue_answer' ? 'submit_answer' : discussingWithoutQuestion ? 'conversation' : body.action === 'dialogue_start' || !activeQuestion || activeQuestion.closed && continuing ? 'start_practice' : 'conversation' }, row.photoStudyOrigin || row.target.kind === 'photo-session')
     } catch (error) {
       stream?.signal.throwIfAborted()
       // Only a completed, bounded protocol repair may become a safe discussion

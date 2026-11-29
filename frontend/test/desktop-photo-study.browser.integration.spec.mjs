@@ -380,3 +380,80 @@ for (const mode of ['teacher', 'collect']) test(`desktop ${mode} warns at the ba
   else assert.match(await page.$eval('.desktop-record .answer', node => node.textContent), /保留我的修改/)
  } finally { await browser.close() }
 })
+
+test('shared mileage table stays readable in the desktop review and narrow coach', { skip: !base || !chrome, timeout: 25000 }, async () => {
+ const { default: puppeteer } = await import('puppeteer-core')
+ const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+ const title = [
+  '23. 连续七天记录车辆里程偏差。',
+  '',
+  '| | 第一天 | 第二天 | 第三天 | 第四天 | 第五天 | 第六天 | 第七天 |',
+  '|---|---|---|---|---|---|---|---|',
+  '| 路程(km) | -8 | -12 | -16 | 0 | +22 | +31 | +33 |',
+  '',
+  '（1）求最大差值。',
+  '（2）求总里程。',
+  '（3）求行驶费用。',
+ ].join('\n')
+ const assessment = { verdict: 'pending', correctAnswer: '', analysis: '' }
+ const card = { title, type: 'short_answer', subject: '数学', options: [], userAnswer: '122 km' }
+ const batch = {
+  id: 'table-batch', revision: 1, contractVersion: 3, mode: 'teacher', status: 'draft', acquisitionStatus: 'ended', collectionStyle: 'batch',
+  pages: [{ id: 'p1', order: 0, width: 1280, height: 2774, agent: {
+   status: 'ready', requestId: 'run-1', deadlineAt: null, message: null, visibleCandidateIds: ['c1'],
+  } }],
+  candidates: [{ id: 'c1', revision: 1, status: 'needs_review', selected: true, regions: [], card,
+   source: { kind: 'whole_page', pageId: 'p1', questionKey: 'q23', questionNo: '23' },
+   review: { model: assessment, current: assessment, decision: 'pending' } }],
+ }
+ const sessionId = '00000000-0000-4000-8000-000000000023'
+ const session = { sessionId, wrongQuestionId: null, version: 1, phase: 'guide', question: card, messages: [], learningMap: { content: '用同一张表依次核对三问。' } }
+ const expected = ['路程(km)', '-8', '-12', '-16', '0', '+22', '+31', '+33']
+ const expectedHeader = ['', '第一天', '第二天', '第三天', '第四天', '第五天', '第六天', '第七天']
+ const stemOrder = /连续七天记录车辆里程偏差。[\s\S]*第一天[\s\S]*\+33[\s\S]*（1）求最大差值。[\s\S]*（2）求总里程。[\s\S]*（3）求行驶费用。/
+ try {
+  const page = await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({ width: 1440, height: 1000 })
+  await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', 'photo-test'); localStorage.setItem('xy-role', 'student') })
+  await page.setRequestInterception(true)
+  page.on('request', request => {
+   const path = new URL(request.url()).pathname
+   if (!path.startsWith('/api/')) return request.continue()
+   if (path.endsWith('/image')) return request.respond({ status: 200, contentType: 'image/png', body: Buffer.from(png, 'base64') })
+   const data = path === '/api/auth/me' ? { activeRole: 'student', availableRoles: ['student'] } : path.endsWith('/table-batch') ? batch : path.endsWith('/coaching') ? session : []
+   return request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+  })
+  await page.goto(base + '/student/photo-study?mode=teacher&flow=incremental&batch=table-batch')
+  await page.waitForSelector('.desktop-record .card .title')
+  assert.deepEqual(await page.$$eval('.desktop-record .title table tbody td', cells => cells.map(cell => cell.textContent.trim())), expected)
+  assert.deepEqual(await page.$$eval('.desktop-record .title table thead th', cells => cells.map(cell => cell.textContent.trim())), expectedHeader)
+  assert.match(await page.$eval('.desktop-record .title', node => node.textContent), stemOrder)
+  await page.setViewport({ width: 390, height: 850 })
+  const returnTo = encodeURIComponent('/student/photo-study?batch=table-batch&candidate=c1')
+  await page.goto(base + '/student/photo-study/sessions/' + sessionId + '?returnTo=' + returnTo)
+  await page.waitForSelector('aside details summary')
+  const summary = await page.$('aside details:not([open]) summary')
+  if (summary) await summary.click()
+  const scroll = await page.$eval('aside [aria-label="题目表格"]', node => {
+   const cell = node.querySelector('tbody td:last-child')
+   const bounds = node.getBoundingClientRect()
+   const clippedBeforeScroll = cell.getBoundingClientRect().right > bounds.right
+   node.scrollLeft = node.scrollWidth
+   const cellRight = cell.getBoundingClientRect().right
+   return {
+    overflow: node.scrollWidth > node.clientWidth,
+    clippedBeforeScroll,
+    scrolled: node.scrollLeft > 0,
+    fitsViewport: bounds.left >= 0 && bounds.right <= window.innerWidth,
+    reached: cellRight <= bounds.right + 1 && cellRight <= window.innerWidth,
+    noWrap: getComputedStyle(cell).whiteSpace === 'nowrap',
+    last: cell.textContent.trim(),
+   }
+  })
+  assert.deepEqual(scroll, {
+   overflow: true, clippedBeforeScroll: true, scrolled: true, fitsViewport: true, reached: true, noWrap: true, last: '+33',
+  })
+  assert.deepEqual(await page.$$eval('aside table tbody td', cells => cells.map(cell => cell.textContent.trim())), expected)
+  assert.deepEqual(await page.$$eval('aside table thead th', cells => cells.map(cell => cell.textContent.trim())), expectedHeader)
+  assert.match(await page.$eval('aside .photo-question-stem', node => node.textContent), stemOrder)
+ } finally { await browser.close() }
+})

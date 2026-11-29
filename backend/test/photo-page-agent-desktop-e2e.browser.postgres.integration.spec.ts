@@ -72,7 +72,12 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
   let pageCalls = 0, sourceCalls = 0, sample = 'desktop', mixedPageCalls = 0, failFavoriteOnce = false, pendingContextSeen = false
   let pausePresentation: (() => void) | null = null, resumePresentation: (() => void) | null = null
   let reselectCalls = 0
-  let sharedClozeCalls = 0, angleLayoutCalls = 0
+  let sharedClozeCalls = 0, angleLayoutCalls = 0, earlyAngleLayoutCalls = 0
+  let finishRotationProposal: (() => void) | undefined
+  const ambiguousRotationPractice = '将一块含 $30^\\circ$ 角的直角三角板 $ABC$（$\\angle C=90^\\circ$，$\\angle B=30^\\circ$）'
+    + '绕点 $A$ 按顺时针方向旋转到 $\\triangle AB_1C_1$ 的位置，使点 $C$、$A$、$B_1$ 在同一条直线上。旋转角等于 ______ 度。'
+  const firstRotationPractice = '一块三角板绕点 O 顺时针旋转不到一周。射线 OA 由水平向右转到竖直向下，旋转角是 ____ 度。'
+  let rotationPracticeCalls = 0
   // The model HTTP response and angle-choice OCR evidence are supplied by fixtures.
   // The model adapter, administrator capability probe and Agent Runner remain real.
   const matrix = crossPageScenarios()
@@ -115,6 +120,25 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
       return photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: `source-call-${sourceCalls}`, type: 'function', function: { name: 'propose_question_source', arguments: JSON.stringify(input) } }] }, finish_reason: 'tool_calls' }] }])
     }
     if (!body.tools?.some((tool: any) => tool.function.name === 'propose_page_questions')) {
+      if (sample === 'cropped-previous-choices' && !body.stream) {
+        const start = body.messages.find(({ content }: { content: unknown }) =>
+          typeof content === 'string' && content.startsWith('{"intent":"start_practice"'))
+        if (start) {
+          assert.equal(JSON.parse(start.content).requiredQuestionFormat, 'fill_blank')
+          rotationPracticeCalls++
+          const repair = body.messages.at(-1).content as string
+          const regenerated = repair.includes('丢弃上一份题稿，重新出一道题')
+          if (regenerated) assert.match(repair, /question.rotation.initial_orientation_required/)
+          const turn = { decision: 'ask', target: '旋转角', reply: '请独立作答。', reason: '检查能否确定旋转角',
+            hintProvided: false, assessment: null, question: {
+              questionType: 'fill_blank', responseMode: 'open', blanks: [{ id: 'answer' }],
+              prompt: regenerated ? firstRotationPractice : ambiguousRotationPractice,
+              answer: '90', rubric: '水平向右顺时针转到竖直向下，旋转 90 度。',
+            },
+          }
+          return Response.json({ choices: [{ message: { content: JSON.stringify(turn) }, finish_reason: 'stop' }] })
+        }
+      }
       // The existing coach opens its guide automatically. Keep that external
       // model reply synthetic while exercising its real controller and store.
       const content = sample === 'mixed-fallback' || sample.startsWith('single-fast') ? JSON.stringify({ solvable: true, title: '人工框选题：计算 1+1。', type: 'fill_blank', subject: '数学', options: [], userAnswer: '3', correctAnswer: '2', analysis: '1 加 1 得 2。', stepHints: [], recognitionEvidence: { complete: true, missing: [], answerStatus: 'readable', source: 'image' } }) : '请先对照左侧原题图片核对题目和原作答。计算 1 加 1 得 2，再比较原作答。'
@@ -131,8 +155,23 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
         { ...question('11', '11. 如图，将一块含30°的直角三角板绕点A按顺时针方向旋转到△AB₁C₁的位置，使得点C、A、B₁在同一直线上，那么旋转角等于（　　）', [60, 30, 15, 45]), hasVisualMaterial: false },
         question('12', '12. 如图，求旋转前后两条边所夹的角。', [82, 80, 78, 76]),
       ]
-      const changes = { index: 0, id: 'cropped-choice-proposal', type: 'function', function: { name: proposal.name, arguments: JSON.stringify({ questions }) } }
-      return photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { tool_calls: [changes] }, finish_reason: 'tool_calls' }] }])
+      const first = await photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { tool_calls: [
+        { index: 0, id: 'cropped-choice-proposal', type: 'function', function: { name: proposal.name,
+          arguments: '{"questions":[' + JSON.stringify(questions[0]) + ',' } },
+      ] } }] }], false).arrayBuffer()
+      const last = await photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { tool_calls: [
+        { index: 0, function: { arguments: JSON.stringify(questions[1]) + ']}' } },
+      ] }, finish_reason: 'tool_calls' }] }]).arrayBuffer()
+      return new Response(new ReadableStream({ start(controller) {
+        controller.enqueue(new Uint8Array(first))
+        finishRotationProposal = () => {
+          clearTimeout(timer)
+          finishRotationProposal = undefined
+          controller.enqueue(new Uint8Array(last))
+          controller.close()
+        }
+        const timer = setTimeout(finishRotationProposal, 1500)
+      } }), { headers: { 'content-type': 'text/event-stream' } })
     }
     if (sample === 'shared-cloze' || sample === 'full-page-coverage') {
       sharedClozeCalls++
@@ -225,17 +264,20 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
     async recognizeAngleChoiceLayouts() {
       assert.equal(sample, 'cropped-previous-choices')
       angleLayoutCalls++
+      if (finishRotationProposal) { earlyAngleLayoutCalls++; finishRotationProposal() }
+      // Replay this band from the registered photo using the same Debian OCR language data as production.
       const lines = [
-        ['A. 60°', 227, 77, 36, 19, .9], ['B. 30°', 339, 86, 29, 19, .9],
-        ['C. 15°', 454, 92, 31, 18, .9], ['D. 45°', 565, 95, 40, 22, .9],
-        ['LL | 如 图 ， 将 一 块 念 30" 的 直角 IRAE A 1%', 213, 129, 244, 40, .556],
-        ['ify 4 向 旗 转 到 AIG 的 位 置 ， 使 得 点 C, A By 1', 460, 131, 287, 52, .609],
-        ['条 直线 上 ， 那 么 旋转 角 等 于 (', 251, 187, 147, 33, .797],
-        ['A', 227, 246, 6, 18, .929], ['30°', 245, 246, 16, 19, .967],
-        ['B.', 338, 254, 10, 18, .924], ['60°', 357, 255, 16, 18, .956],
-        ['(el', 453, 263, 11, 18, .342], ['90°', 472, 264, 17, 18, .965],
-        ['D.', 564, 268, 11, 19, .920], ['120°', 585, 268, 21, 20, .944],
-        ['12.| 如 网 ， 将 A4BC 绕 点 4 逆 时 镍 旋转 80° 后 得 到 A4d/ BY (c"', 211, 299, 321, 55, .757],
+        ['B，', 339, 83, 11, 18, .867], ['30°', 359, 84, 16, 18, .958],
+        ['ays 60', 215, 77, 44, 40, .682], ['Cis?', 455, 91, 36, 29, .353],
+        ['D. 45°', 567, 93, 37, 21, .909],
+        ['11.) WAT, EP 30° 的 直角 SARI A He', 213, 129, 244, 40, .541],
+        ['WED Ay 向 旗 转 到 AIG 的 位 置 ， 使 得 点 C, A. By', 460, 131, 287, 52, .626],
+        ['伺', 226, 187, 10, 22, .682], ['条 直线 上 ， 那 么 旋转 角 等 于 (', 251, 187, 147, 33, .828],
+        ['A', 227, 246, 6, 18, .929], ['30°', 245, 246, 16, 19, .965],
+        ['B.', 338, 254, 10, 18, .799], ['60°', 357, 255, 16, 18, .967],
+        ['Gs', 453, 263, 11, 18, .591], ['90°', 472, 264, 17, 18, .964],
+        ['D.', 564, 268, 11, 19, .438], ['120°', 585, 268, 21, 20, .964],
+        ['12.) 如 网 ， 将 A4BC 绕 点 4 逆 时 镍 旋转 80° 后 得 到 A4d/ B! Gi', 211, 299, 321, 42, .742],
         ['A. 82°', 225, 470, 35, 21, .9], ['B. 80°', 333, 477, 34, 21, .9],
         ['C. 78°', 450, 485, 30, 21, .9], ['D. 76°', 560, 493, 31, 21, .9],
       ] as const
@@ -483,15 +525,16 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
       const upload = await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')
       await upload.uploadFile(process.env.PHOTO_WX1898_ORIGINAL || imageFile)
       const cards = '.desktop-record nav button'
-      await page.waitForFunction((selector: string) => document.querySelectorAll(selector).length === 2, {}, cards)
+      await page.waitForFunction(() => new URL(location.href).searchParams.has('batch'))
       const path = 'photo-study/batches/' + new URL(page.url()).searchParams.get('batch')
       let initial = await call(path)
       const deadline = Date.now() + 12000
-      while (Date.now() < deadline && initial.pages[0]?.agent?.status === 'running') {
+      while (Date.now() < deadline && [undefined, 'running'].includes(initial.pages[0]?.agent?.status)) {
         await new Promise(resolve => setTimeout(resolve, 30))
         initial = await call(path)
       }
-      assert.equal(initial.pages[0]?.agent?.status, 'ready')
+      assert.equal(initial.pages[0]?.agent?.status, 'ready', initial.pages[0]?.agent?.message || 'source replay did not finish')
+      await page.waitForFunction((selector: string) => document.querySelectorAll(selector).length === 2, {}, cards)
       const optionsByQuestion = (batch: typeof initial) => batch.candidates.map(candidate => [
         candidate.source?.questionNo, candidate.card?.options.map(option => option.content),
       ])
@@ -500,6 +543,7 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
       ])
       assert.equal(initial.candidates[0]?.recognitionEvidence?.hasVisualMaterial, true)
       assert.equal(angleLayoutCalls, 1)
+      assert.equal(earlyAngleLayoutCalls, 1, 'angle OCR starts before the rest of the model proposal arrives')
       assert.equal(pageCalls, previousPageCalls + 1, 'recognition never asks the model to change the fixture reply')
       assert.equal(reselectCalls, previousReselects)
       await page.click(cards + ':first-child')
@@ -509,6 +553,51 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
       await page.reload({ waitUntil: 'domcontentloaded' })
       await page.waitForFunction((selector: string) => document.querySelectorAll(selector).length === 2, {}, cards)
       assert.deepEqual(optionsByQuestion(await call(path)), optionsByQuestion(initial))
+
+      await page.click(cards + ':first-child')
+      const practiceEvidence = process.env.PHOTO_FIRST_PRACTICE_EVIDENCE
+      if (practiceEvidence) {
+        await mkdir(practiceEvidence, { recursive: true })
+        await (await page.waitForSelector('.desktop-record article')).screenshot({ path: join(practiceEvidence, 'source-card.png') })
+      }
+      const recording = practiceEvidence ? await page.screencast({ path: join(practiceEvidence, 'first-practice.webm'), fps: 12, overwrite: true }) : undefined
+      const readPractice = () => call('photo-study/sessions/' + new URL(page.url()).pathname.split('/').at(-1) + '/coaching')
+      const originalRandom = Math.random
+      let opened
+      try {
+        if (recording) await new Promise(resolve => setTimeout(resolve, 800))
+        await page.click('.desktop-record .start-learning:not(:disabled)')
+        await page.waitForSelector('.photo-session-coach .learning-map')
+        assert.equal(new URL(page.url()).searchParams.get('candidate'), initial.candidates[0].id)
+        const practiceButton = '.phase-steps button:last-child:not(:disabled)'
+        await page.waitForSelector(practiceButton, { visible: true })
+        Math.random = () => 0.8
+        const navigated = page.waitForResponse(response => {
+          if (!response.url().endsWith('/coaching/action')) return false
+          const action = JSON.parse(response.request().postData() || '{}')
+          return action.action === 'navigate' && action.viewPhase === 'practice' && action.message === ''
+        })
+        if (recording) await new Promise(resolve => setTimeout(resolve, 500))
+        await page.click(practiceButton)
+        assert.ok((await navigated).ok())
+        opened = await readPractice()
+        assert.deepEqual(opened.dialoguePractice?.rounds.map(round => round.prompt), [firstRotationPractice],
+          'one click must save the regenerated first practice, without requiring a manual replacement turn')
+        await page.waitForSelector('.question-card input[aria-label="题卡答案"]:not(:disabled)')
+        if (recording) await new Promise(resolve => setTimeout(resolve, 1800))
+      } finally {
+        Math.random = originalRandom
+        await recording?.stop()
+      }
+      if (practiceEvidence) {
+        await (await page.waitForSelector('.question-card')).screenshot({ path: join(practiceEvidence, 'first-practice-card.png') })
+      }
+      assert.equal(rotationPracticeCalls, 2, 'the first practice uses only the initial draft and one regeneration')
+      assert.equal(opened.canComplete, false)
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await page.waitForSelector('.question-card input[aria-label="题卡答案"]:not(:disabled)')
+      assert.deepEqual((await readPractice()).dialoguePractice.rounds, opened.dialoguePractice.rounds)
+      assert.equal(rotationPracticeCalls, 2, 'refresh must read the same card instead of making another model request')
     })
   } finally {
     resumeModel?.()

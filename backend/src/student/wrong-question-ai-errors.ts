@@ -44,7 +44,7 @@ export const DIALOGUE_VALIDATION_HINTS = {
   'question.diagram.invalid': '练习图形无效，检查坐标、点线引用和图形协议。',
   'question.diagram.required': '练习缺少必要图形，补齐有效图形或重新设计条件完整、不依赖图形的题目。',
   'question.diagram.relations_invalid': '练习图形与条件不一致，检查平行、等长和中点关系。',
-  'question.rotation.initial_orientation_required': '三角板题需要初始方位才能唯一判断转角。写清初始时相关点或射线位于基准线哪一侧，并明确基准线方向，或附上画出两条初始射线的题图。也可以重新设计同知识点且转角唯一的题目。',
+  'question.rotation.initial_orientation_required': '三角板的旋转角应唯一。写清初始射线相对有向基准线的方位，并给出旋转后的射线方向，仅给共线不足。也可附上明确初始与终止射线的题图，或换一道文字条件完整的同考点题。',
   'question.rotation.angle_position_required': '题面未限定相关射线在所求角的内部还是外部，所求角有两个成立值。补足射线的相对位置或给出与题面一致的题图，再核对选项与参考答案。',
   'math.unclosed': '练习公式不完整，补齐数学定界符。',
 } as const

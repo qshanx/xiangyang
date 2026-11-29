@@ -15,7 +15,55 @@ export const DESKTOP_WORD_FORM_GROUPING = '同一印刷大题号下，按统一�
 export const DESKTOP_QUESTION_SOURCE_BOUNDARY = '逐题用印刷题号和题干确定选项归属，先读本题题干，再转录其后到下一个独立题号前的本组选项。' +
   '裁切页首在首个完整题干之前的孤立选项仍属于上一题，不能作为本题选项，也不单独生成题卡。另排的配图按印刷图号匹配本题，不能借用相邻题图。' +
   '题面被裁切或选项归属无法确认时，在 missing 说明缺失并标 complete=false，不从邻题补齐。'
-const desktopPageQuestionGrouping = sharedClozeGrouping + DESKTOP_WORD_FORM_GROUPING + DESKTOP_QUESTION_SOURCE_BOUNDARY
+export const DESKTOP_TABLE_QUESTION_GROUPING = '同一印刷题号下共用题干和数据表、后续小问会沿用前问计算量时，使用印刷大题号提交一张解答题卡。' +
+  '表格只转录一次，保留全部小问和各自原作答。不同印刷题号的题即使共用一张表仍分别提交。'
+const desktopPageQuestionGrouping = sharedClozeGrouping + DESKTOP_WORD_FORM_GROUPING + DESKTOP_TABLE_QUESTION_GROUPING + DESKTOP_QUESTION_SOURCE_BOUNDARY
+
+/** A split proposal repeats the printed parent title and table above one numbered part. */
+export function desktopTableQuestionPart(item: Proposal) {
+  if (!item.complete || !['fill_blank', 'short_answer'].includes(item.card.type) || item.card.options.length) return null
+  const number = /^(\d+)\s*\(\s*([1-9]\d*)\s*\)$/.exec(item.questionNo.normalize('NFKC').trim())
+  if (!number) return null
+  const [ , parent, part ] = number
+  const title = item.card.title.trim()
+  const printed = /^(\d+)[.、]/.exec(title.normalize('NFKC'))?.[1]
+  if (printed && printed !== parent) return null
+  const markers = [...title.matchAll(/\n[ \t]*[（(][ \t]*([1-9]\d*)[ \t]*[）)]/g)]
+  if (markers.length !== 1 || markers[0][1] !== part) return null
+  const stem = title.slice(0, markers[0].index).trim()
+  if (!/^[ \t]*\|(?:[ \t]*:?-{3,}:?[ \t]*\|){2,}[ \t]*\r?$/m.test(stem)) return null
+  return { parent, part: Number(part), stem, prompt: title.slice(markers[0].index).trim() }
+}
+
+/** Only adjacent, consecutive parts with the same full source can be reassembled. */
+export function groupDesktopTableQuestions(questions: Proposal[]): Proposal[] {
+  const sourceKey = (stem: string) => stem.normalize('NFKC').replace(/[ \t\r]+/g, '')
+  const grouped: Proposal[] = []
+  for (let index = 0; index < questions.length; index++) {
+    const first = questions[index], source = desktopTableQuestionPart(first)
+    if (source?.part !== 1) { grouped.push(first); continue }
+    const prompts = [source.prompt]
+    const parts = [first]
+    const key = sourceKey(source.stem)
+    for (const candidate of questions.slice(index + 1)) {
+      const next = desktopTableQuestionPart(candidate)
+      if (!next || next.parent !== source.parent || sourceKey(next.stem) !== key
+        || next.part !== parts.length + 1 || candidate.card.subject !== first.card.subject) break
+      prompts.push(next.prompt)
+      parts.push(candidate)
+    }
+    if (parts.length === 1) { grouped.push(first); continue }
+    const userAnswer = parts.flatMap((item, offset) => item.card.userAnswer.trim()
+      ? [`（${offset + 1}）${item.card.userAnswer.trim()}`] : []).join('\n')
+    const card = decodePhotoReviewCard({ ...first.card, type: 'short_answer', title: `${source.stem}\n\n${prompts.join('\n')}`, userAnswer })
+    if (!card) { grouped.push(first); continue }
+    const answerStatus = parts.every(item => item.answerStatus === first.answerStatus) ? first.answerStatus : 'partial'
+    grouped.push({ ...first, questionNo: source.parent, card, answerStatus, hasVisualMaterial: true,
+      assessment: { verdict: 'pending', correctAnswer: '', analysis: '' } })
+    index += parts.length - 1
+  }
+  return grouped
+}
 const proposalSchema = (grouping: string) => ({
   ...exact({
     questionKey: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$' },

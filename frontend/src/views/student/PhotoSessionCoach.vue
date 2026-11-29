@@ -7,7 +7,7 @@
     <p v-if="!snapshot" role="status">{{ error || '正在恢复原拍题会话…' }} <button v-if="error" type="button" @click="load">重试读取</button></p>
     <p v-if="snapshot?.historicalVersion" class="error" role="status">旧版本依据 · 仅供查看历史。请返回本次上传，核对并学习有效新版题目。</p>
     <div v-if="snapshot" class="workspace">
-      <aside v-if="!embedded && !mobileFollowup"><details :open="wide"><summary>查看原题</summary><div class="rich-copy" v-html="renderRichMarkdown(snapshot.question.title)" /><WrongQuestionSourceImage :photo-session-id="sessionId" :wrong-question-id="snapshot.wrongQuestionId || undefined" :has-source-image="snapshot.question.hasSourceImage" /></details></aside>
+      <aside v-if="!embedded && !mobileFollowup"><details :open="wide"><summary>查看原题</summary><PhotoQuestionStem class="rich-copy" :text="snapshot.question.title" /><WrongQuestionSourceImage :photo-session-id="sessionId" :wrong-question-id="snapshot.wrongQuestionId || undefined" :has-source-image="snapshot.question.hasSourceImage" /></details></aside>
       <section class="learning-panel" aria-label="原拍题会话">
         <div ref="conversation" class="conversation" role="log" aria-label="学习对话">
           <article v-if="phase === 'guide'" class="message assistant learning-map"><span class="coach-avatar" aria-hidden="true">AI</span><span class="speaker">AI 学习教练</span>
@@ -90,6 +90,7 @@ import { beginPracticeTiming } from '@/modules/product-analytics'
 import { createWrongQuestionStream } from '@/modules/wrong-question-stream'
 import { subscribeSessionEpoch } from '@/modules/auth-session'
 import { renderRichMarkdown, renderStreamingMarkdown } from '@/utils/richMarkdown'
+import PhotoQuestionStem from '@/components/photo-study/PhotoQuestionStem.vue'
 import 'katex/dist/katex.min.css'
 import CoachQuestionAnswer from '@/components/student/CoachQuestionAnswer.vue'
 import CoachOpenAnswer from '@/components/student/CoachOpenAnswer.vue'

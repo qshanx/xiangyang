@@ -7,15 +7,16 @@ const MAX_INPUT_PIXELS = 80_000_000
 const optimized = new WeakMap<File, File>()
 const preparedSizes = new WeakMap<File, { width: number; height: number }>()
 export const preparedPhotoImageSize = (file: File) => preparedSizes.get(file)
-const guidance = '图片暂时无法清晰优化，原始选择已保留。请裁剪题目区域、重新拍摄或分图上传。'
+const optimizationGuidance = '图片暂时无法清晰优化，原始选择已保留。请裁剪题目区域、重新拍摄或分图上传。'
+const desktopFormatGuidance = '无法读取所选图片。请重新选择 JPEG、PNG 或 WebP 图片，或用看图软件另存为 JPEG 后重选。'
+const desktopPreparationGuidance = '这张图片无法清晰读取或优化。请裁剪、重拍或分图后重新选择 JPEG、PNG 或 WebP 图片。'
 
 async function actualMime(file: File) {
   const bytes = new Uint8Array(await file.slice(0, 12).arrayBuffer())
   const equal = (signature: number[]) => signature.every((value, index) => bytes[index] === value)
-  const type = equal([137, 80, 78, 71, 13, 10, 26, 10]) ? 'image/png'
+  return equal([137, 80, 78, 71, 13, 10, 26, 10]) ? 'image/png'
     : equal([255, 216, 255]) ? 'image/jpeg'
     : equal([82, 73, 70, 70]) && bytes[8] === 87 && bytes[9] === 69 && bytes[10] === 66 && bytes[11] === 80 ? 'image/webp' : ''
-  if (!type || type !== file.type) throw new Error('请选择真实的 JPEG、PNG 或 WebP 图片，文件类型与内容需要一致。')
 }
 
 async function needsOrientationNormalization(file: File) {
@@ -53,11 +54,23 @@ async function needsOrientationNormalization(file: File) {
   return false
 }
 
-export async function preparePhotoUpload(file: File, onOptimizing: () => void = () => {}): Promise<File> {
+export async function preparePhotoUpload(file: File, onOptimizing: () => void = () => {}, { normalizeFormat = false } = {}): Promise<File> {
   const cached = optimized.get(file)
-  if (cached) return cached
+  if (cached && !normalizeFormat) return cached
+  const guidance = normalizeFormat ? desktopPreparationGuidance : optimizationGuidance
   if (!file.size || file.size > MAX_INPUT_BYTES) throw new Error(guidance)
-  await actualMime(file)
+  const type = await actualMime(file).catch(cause => {
+    if (!normalizeFormat) throw cause
+    throw new Error(desktopFormatGuidance)
+  })
+  if (normalizeFormat) {
+    if (!type) throw new Error(desktopFormatGuidance)
+    const suffix = type === 'image/jpeg' ? '.jpg' : type === 'image/png' ? '.png' : '.webp'
+    const name = file.name.toLowerCase()
+    if (file.type !== type || !(name.endsWith(suffix) || type === 'image/jpeg' && name.endsWith('.jpeg'))) {
+      file = new File([file], file.name.replace(/\.[^.]+$/, '') + suffix, { type, lastModified: file.lastModified })
+    }
+  } else if (!type || type !== file.type) throw new Error('请选择真实的 JPEG、PNG 或 WebP 图片，文件类型与内容需要一致。')
   const url = URL.createObjectURL(file)
   const image = new Image()
   try {
