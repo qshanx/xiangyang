@@ -17,6 +17,7 @@ import type { ChatCompletionPort } from '../../learning-core/ports/chat-completi
 import type { PhotoImageLayout } from '../../ocr/photo-image-layout'
 import { OcrService } from '../../ocr/ocr.service'
 import { matchPhotoLocations } from './photo-location-match'
+import { canVerifyPhotoAngleChoices, photoAngleChoiceCorrections, withPhotoAngleChoices } from './photo-angle-choice-source'
 import { PHOTO_CHOICE_ANSWER_ERROR, PHOTO_INITIAL_CHOICE_ANSWER_ERROR, invalidPhotoChoiceReference, validPhotoChoiceAnswer } from './photo-choice-options'
 import sharp = require('sharp')
 export { PHOTO_PAGE_AGENT_TOOLS } from './photo-agent-tools'
@@ -171,6 +172,8 @@ export class PhotoPageAgentService {
           await tx.photoStudyPage.update({ where: { id: pageId }, data: { agentState: json(state) } })
         })
         const report = (content: string, first?: string) => { try { onPreview?.(content, first) } catch { /* A closed viewer must not alter the persisted result. */ } }
+        const verifyAngleSources = !!onCandidate && !selected && !!this.ocr && wholePageTeachingBatch(initial.batch)
+          && !initial.batch.candidates.some(candidate => candidatePageIds(candidate).includes(pageId))
         const self = this
         const port: ChatCompletionPort = !onPreview && !onCandidate ? prepared.port : {
           complete: request => prepared.port.complete(request),
@@ -190,7 +193,7 @@ export class PhotoPageAgentService {
                 calls.set(delta.index, call)
                 if (call.name !== 'propose_page_questions') continue
                 if (onCandidate) for (const [index, question] of photoPageClosedQuestions(call.arguments).entries()) {
-                  if (published.has(question.questionKey)) continue
+                  if (published.has(question.questionKey) || verifyAngleSources && canVerifyPhotoAngleChoices(question)) continue
                   photoTimingMilestone('first_candidate_validated_at')
                   const id = await self.persistIncremental(userId, pageId, state, prepared, question, index, abort.signal)
                   published.add(question.questionKey)
@@ -240,8 +243,18 @@ export class PhotoPageAgentService {
             const desktop = wholePageTeachingBatch(initial.batch)
             const previousIds = new Set(initial.batch.candidates.map(candidate => candidate.id))
             const fresh = (key: string) => !previousIds.has(state.candidateKeys?.[key] || '')
-            const questions = desktop && input.name === 'propose_page_questions'
-              ? (input.input as PhotoTeachingPageProposal).questions.filter(item => fresh(item.questionKey) && item.complete && !item.missing.length && !item.hasVisualMaterial)
+            const proposal = input.name === 'propose_page_questions' ? input.input as PhotoTeachingPageProposal : undefined
+            const angleBudget = Math.min(12000, Date.parse(state.deadlineAt) - Date.now() - 2500)
+            let correctedChoices: ReturnType<typeof photoAngleChoiceCorrections> | undefined
+            if (verifyAngleSources && proposal && angleBudget > 0 && proposal.questions.slice(0, -1).some(canVerifyPhotoAngleChoices)) {
+              try {
+                const layout = await this.ocr!.recognizeAngleChoiceLayouts(image, AbortSignal.any([input.signal, AbortSignal.timeout(angleBudget)]))
+                correctedChoices = photoAngleChoiceCorrections(proposal.questions, layout)
+              } catch { this.logger.log('desktop_photo_angle_choices outcome=unavailable') }
+            }
+            const questions = desktop && proposal
+              ? proposal.questions.filter(item => fresh(item.questionKey) && item.complete && !item.missing.length && !item.hasVisualMaterial
+                  && !correctedChoices?.has(item.questionKey))
               : []
             let verified: Awaited<ReturnType<StudentWrongQuestionAiAnalysisService['verifyDesktopPhotoReferences']>> | undefined
             const remaining = Math.min(30000, Date.parse(state.deadlineAt) - Date.now() - 2000)
@@ -250,7 +263,7 @@ export class PhotoPageAgentService {
                 verified = await this.ai.verifyDesktopPhotoReferences(questions.map(({ questionKey, card }) => ({ questionKey, card })), prepared.binding.modelId, AbortSignal.any([input.signal, AbortSignal.timeout(remaining)]))
               } catch { this.logger.log('desktop_photo_verification outcome=unavailable') }
             }
-            return timePhotoPhase('tool_database', () => this.execute(userId, pageId, state, prepared, input, prior.map(item => item.candidateId), desktop ? verified ?? new Map<string, DesktopPhotoReferenceCheck>() : undefined))
+            return timePhotoPhase('tool_database', () => this.execute(userId, pageId, state, prepared, input, prior.map(item => item.candidateId), desktop ? verified ?? new Map<string, DesktopPhotoReferenceCheck>() : undefined, correctedChoices))
           },
         })) {
           // A committed page result is terminal. No extra model call is needed to narrate its receipt.
@@ -420,7 +433,7 @@ export class PhotoPageAgentService {
     })
   }
 
-  private async execute(userId: number, pageId: string, state: PageState, prepared: Prepared, input: CoachAgentExecution, eligibleSupplements: string[], verified?: ReadonlyMap<string, DesktopPhotoReferenceCheck>) {
+  private async execute(userId: number, pageId: string, state: PageState, prepared: Prepared, input: CoachAgentExecution, eligibleSupplements: string[], verified?: ReadonlyMap<string, DesktopPhotoReferenceCheck>, correctedChoices?: ReturnType<typeof photoAngleChoiceCorrections>) {
     return this.prisma.$transaction(async tx => {
       await this.lockPage(tx, pageId)
       const page = await this.page(tx, userId, pageId)
@@ -467,9 +480,12 @@ export class PhotoPageAgentService {
             continue
           }
           const ready = complete && !!current.correctAnswer.trim() && !!current.analysis.trim()
-          const evidence = { complete, missing: item.missing, answerStatus: item.answerStatus, source: 'image', ...(typeof item.hasVisualMaterial === 'boolean' ? { hasVisualMaterial: item.hasVisualMaterial } : {}) }
-          const card = { ...item.card, correctAnswer: current.correctAnswer, analysis: current.analysis, difficulty: 2, knowledgePoints: [], stepHints: [], pitfalls: [], variants: [], errorReason: '', remediation: '', recognitionEvidence: evidence }
-          const created = await tx.photoStudyCandidate.create({ data: { batchId: page.batchId, regions: state.region ? [{ pageId, rect: state.region }] : [], displayOrder: page.order * 20 + index, source: { kind: 'whole_page', pageId, questionKey: item.questionKey, questionNo: item.questionNo }, review: json({ model: item.assessment, current, decision: 'pending' }), card: json(card), rawCard: json({ ...card, correctAnswer: item.assessment.correctAnswer, analysis: item.assessment.analysis }), recognitionEvidence: evidence,
+          const sourceOptions = correctedChoices?.get(item.questionKey)
+          const sourceCard = sourceOptions ? withPhotoAngleChoices(item.card, sourceOptions) : item.card
+          const hasVisualMaterial = sourceOptions ? true : item.hasVisualMaterial
+          const evidence = { complete, missing: item.missing, answerStatus: item.answerStatus, source: 'image', ...(typeof hasVisualMaterial === 'boolean' ? { hasVisualMaterial } : {}) }
+          const card = { ...sourceCard, correctAnswer: current.correctAnswer, analysis: current.analysis, difficulty: 2, knowledgePoints: [], stepHints: [], pitfalls: [], variants: [], errorReason: '', remediation: '', recognitionEvidence: evidence }
+          const created = await tx.photoStudyCandidate.create({ data: { batchId: page.batchId, regions: state.region ? [{ pageId, rect: state.region }] : [], displayOrder: page.order * 20 + index, source: { kind: 'whole_page', pageId, questionKey: item.questionKey, questionNo: item.questionNo }, review: json({ model: item.assessment, current, decision: 'pending' }), card: json(card), rawCard: json({ ...card, ...item.card, correctAnswer: item.assessment.correctAnswer, analysis: item.assessment.analysis }), recognitionEvidence: evidence,
             selected: current.verdict === 'wrong', status: ready ? 'ready' : 'needs_review', error: complete ? referenceError : item.missing.join('；') || '题面不完整，请人工框选或补录。' } })
           if (state.incremental) finalIds.push(created.id)
         }
