@@ -35,7 +35,7 @@ fs.mkdirSync('.runtime',{recursive:true});
 fs.appendFileSync('.runtime/invocations','run\\n');
 fs.appendFileSync('.runtime/reuse-browser', (process.env.LOCAL_CI_REUSE_BROWSER_FILE || 'none') + '\\n');
 if(process.env.CACHE_TEST_MUTATE==='1'){const p='frontend/src/page.vue',s=fs.readFileSync(p);fs.writeFileSync(p,'changed while running');fs.writeFileSync(p,s);}
-if(process.env.CACHE_TEST_WAIT==='1'){fs.writeFileSync('.runtime/started','ready');setInterval(()=>{},1000);}
+if(process.env.CACHE_TEST_WAIT==='1'){fs.writeFileSync('.runtime/started','ready');setInterval(()=>{if(!fs.existsSync('.runtime/started')) process.exit(0);},1000);}
 else if(process.env.CACHE_TEST_FAIL==='1'){console.log('not ok 1 - deliberate failure');process.exitCode=1;}
 else if(process.env.CACHE_TEST_INCOMPLETE==='1'){console.log('no TAP summary');}
 else console.log(${JSON.stringify(tap)});
@@ -331,22 +331,33 @@ test('browser reuse binds the built bundle and Chrome version; external state an
   } finally { f.cleanup() }
 })
 
-test('cancelling the wrapper returns failure and cannot preserve an earlier success record', async () => {
+test('cancelling the wrapper returns failure and cannot preserve an earlier success record', { timeout: 30_000 }, async t => {
   const f = fixture()
   let child
   try {
-    await f.run()
+    assert.equal((await f.run()).status, 0)
+    assert.ok(existsSync(f.record()), 'initial run must store a receipt')
     child = spawn(process.execPath, [script, 'frontend-student-learning', '--', ...unit], {
-      cwd: f.root, env: { ...f.env, LOCAL_CI_FORCE_RUN: '1', CACHE_TEST_WAIT: '1' }, stdio: 'ignore',
+      cwd: f.root, env: { ...f.env, LOCAL_CI_FORCE_RUN: '1', CACHE_TEST_WAIT: '1' }, stdio: 'ignore', signal: t.signal,
     })
-    const completed = new Promise(resolveResult => child.once('exit', (status, signal) => resolveResult({ status, signal })))
-    for (let attempt = 0; attempt < 100 && !existsSync(join(f.root, '.runtime/started')); attempt++) await delay(20)
-    assert.equal(existsSync(join(f.root, '.runtime/started')), true)
-    child.kill('SIGTERM')
-    const result = await completed
-    assert.equal(result.status, 143); assert.equal(existsSync(f.record()), false)
-    assert.doesNotMatch((await f.run()).output, /^REUSE /)
-  } finally { child?.kill('SIGKILL'); f.cleanup() }
+    const completed = new Promise(resolveResult => {
+      child.once('error', error => resolveResult({ error }))
+      child.once('exit', status => resolveResult({ status }))
+    })
+    const started = join(f.root, '.runtime/started')
+    while (!existsSync(started) && child.pid && child.exitCode === null && child.signalCode === null) {
+      await delay(20, undefined, { signal: t.signal })
+    }
+    assert.ok(existsSync(started), 'wrapper exited before the stage became ready')
+    assert.equal(child.kill('SIGTERM'), true)
+    const { status, error } = await completed
+    assert.ifError(error)
+    assert.equal(status, 143)
+    assert.equal(existsSync(f.record()), false)
+    const fresh = await f.run()
+    assert.equal(fresh.status, 0)
+    assert.doesNotMatch(fresh.output, /^REUSE /)
+  } finally { child?.kill('SIGTERM'); f.cleanup() }
 })
 
 test('external manifests, upload files and mutable tool state always execute even when the same path is reused', async () => {
