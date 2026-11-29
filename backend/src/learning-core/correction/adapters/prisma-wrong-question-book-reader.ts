@@ -4,6 +4,7 @@ import { PRIVATE_COACH_CARD_ORIGIN } from '../public/v1/coach-card-wrong-questio
 import { isPrivateCoachCardSource } from './prisma/coach-card-wrong-questions'
 import type { WrongQuestionBookReader } from '../implementation/wrong-question-book-reader'
 import { requireCanonicalNumericLearningRef } from '../../implementation/require-command-learning-ref'
+import { IMAGE_FIRST_WRONG_QUESTION_TITLE } from './prisma/uploaded-wrong-question-state'
 
 const wrongQuestionSelect = {
   id: true,
@@ -160,6 +161,7 @@ export class PrismaWrongQuestionBookReader implements WrongQuestionBookReader {
       const uploaded = uploadedQuestion(item.uploadCoachCard)
       const recognized = (item.uploadCoachCard as any)?.knowledgeTags?.recognizedQuestion
       const recognizedQuestion = uploadedQuestion(recognized)
+      const uploadedTitle = uploaded.title === IMAGE_FIRST_WRONG_QUESTION_TITLE ? '' : uploaded.title
       const subject = question?.subjectId === null || question?.subjectId === undefined
         ? typeof recognized?.subject === 'string' ? recognized.subject : undefined
         : subjectById.get(question.subjectId)
@@ -185,7 +187,7 @@ export class PrismaWrongQuestionBookReader implements WrongQuestionBookReader {
         notebookId: item.notebookId ?? null,
         questionRef: `question:${item.questionId}`,
         ...(subject ? { subject } : {}),
-        title: uploaded.title || recognizedQuestion.title || question?.title || '',
+        title: uploadedTitle || recognizedQuestion.title || uploaded.title || question?.title || '',
         ...(uploaded.type || question?.type ? { questionType: uploaded.type || question?.type } : {}),
         ...(question?.chapter?.course?.name
           ? { sourceCourseName: question.chapter.course.name }

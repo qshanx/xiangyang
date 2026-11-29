@@ -8,6 +8,8 @@ type Store = Pick<Prisma.TransactionClient, 'wrongQuestion'>
 type OwnedQuestion = { id: number; userId: number }
 type CoachingChange = { expected: Prisma.JsonValue | null; next: Prisma.InputJsonValue }
 
+export const IMAGE_FIRST_WRONG_QUESTION_TITLE = '上传的原题（请查看图片）'
+
 export function createPrismaWrongQuestionCoachingOwner(prisma: PrismaClient): WrongQuestionCoachingOwner {
   return { async save(userId, id, expected, next, transaction) {
     const saved = await saveUploadedCoaching((transaction || prisma) as Store, { userId, id }, { expected: expected as Prisma.JsonValue | null, next: next as Prisma.InputJsonValue })
@@ -110,18 +112,24 @@ export async function saveUploadedCoachCard(store: Store, question: OwnedQuestio
   const tags = (row.uploadCoachCard as any)?.knowledgeTags
   const recognition = (row.uploadCoachCard as any)?.knowledgeTagRecognition
   const next = card && typeof card === 'object' && !Array.isArray(card)
-    ? { ...card, ...(tags?.revision ? { knowledgeTags: tags } : {}), ...(recognition ? { knowledgeTagRecognition: recognition } : {}) } : card
+    ? { ...card, ...(tags?.revision || tags?.recognizedQuestion ? { knowledgeTags: tags } : {}), ...(recognition ? { knowledgeTagRecognition: recognition } : {}) } : card
   const result = await store.wrongQuestion.updateMany({ where: { ...question, uploadCoachCard: { equals: row.uploadCoachCard ?? Prisma.DbNull } }, data: { uploadCoachCard: next } })
   if (result.count !== 1) throw new LearningCoreError('idempotency_conflict', '题目已更新，请重试')
   return result
 }
 
 /** Private annotations use the correction owner's existing JSON persistence boundary. */
-export function finishUploadedKnowledgeTagRecognition(store: Store, question: OwnedQuestion, change: { expectedCard: Prisma.JsonValue; expectedUpdatedAt: Date; status: string }) {
+export function finishUploadedKnowledgeTagRecognition(store: Store, question: OwnedQuestion, change: {
+  expectedCard: Prisma.JsonValue; expectedUpdatedAt: Date; status: string; recognizedQuestion?: Prisma.InputJsonObject
+}) {
   const card = change.expectedCard && typeof change.expectedCard === 'object' && !Array.isArray(change.expectedCard) ? change.expectedCard : {}
+  const previous = card.knowledgeTags
+  const tags = previous && typeof previous === 'object' && !Array.isArray(previous) ? previous : {}
   return store.wrongQuestion.updateMany({
     where: { ...question, updatedAt: change.expectedUpdatedAt, uploadCoachCard: { equals: change.expectedCard ?? Prisma.DbNull } },
-    data: { uploadCoachCard: { ...card, knowledgeTagRecognition: change.status } },
+    data: { uploadCoachCard: { ...card, knowledgeTagRecognition: change.status,
+      ...(change.recognizedQuestion ? { knowledgeTags: { ...tags, recognizedQuestion: change.recognizedQuestion } } : {}),
+    } },
   })
 }
 
