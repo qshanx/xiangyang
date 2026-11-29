@@ -18,7 +18,7 @@
     <article v-if="current?.card" class="card" :key="current.id">
       <div class="card-head"><div><strong>{{ isPrevious ? (learning ? '此前学习 · ' : '此前编辑 · ') : '' }}第 {{ isPrevious ? current.source?.questionNo || previousIndex + 1 : index + 1 }} 题</strong><span class="kind">{{ typeName(current.card.type) }}</span></div><button v-if="!learning" class="record" type="button" :disabled="!!current.savedQuestionId || !!current.wrongQuestionId || !!saving || editing" @click="$emit('record', current.id)">{{ current.savedQuestionId || current.wrongQuestionId ? '已录入' : saving === current.id ? '处理中…' : saving ? '请稍候' : '录入' }}</button></div>
       <p v-if="!learning && current.possibleDuplicate" class="duplicate-hint" role="status">可能与已录入题重复，请对照原图</p>
-      <div class="title" v-html="renderRichInline(photoCardDisplayTitle(current.card.title, current.card.options))" />
+      <PhotoQuestionStem class="title" :text="photoCardDisplayTitle(current.card.title, current.card.options)" compact />
       <div v-for="option in current.card.options" :key="option.label" class="option"><b>{{ option.label }}.</b><span v-html="renderRichInline(option.content)" /></div>
       <figure v-if="current.recognitionEvidence?.hasVisualMaterial === true && imageUrl && sourceView" class="source-image">
         <svg :viewBox="sourceView" role="img" aria-label="原题截图" preserveAspectRatio="xMidYMid meet"><image :href="imageUrl" :width="sourcePage?.width" :height="sourcePage?.height" /></svg>
@@ -49,6 +49,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { renderRichInline } from '@/utils/richMarkdown'
+import PhotoQuestionStem from './PhotoQuestionStem.vue'
 import { photoCardDisplayTitle } from '@/modules/photo-study-display'
 import { photoWholePageStudyReady, type BatchView, type CandidateView } from '@/modules/photo-study'
 const props = defineProps<{ batch: BatchView; candidateId: string | null; pageId: string | null; imageUrl?: string; saving: string | null; error: string; running: boolean; learning?: boolean; learningBusy?: boolean }>()

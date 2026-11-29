@@ -46,6 +46,7 @@ async function fixture() {
   const other = await prisma.user.create({ data: { username: `page-foreign-${randomUUID()}`, password: 'synthetic', name: 'foreign' } })
   const model = await prisma.aiModel.create({ data: { name: `page-model-${randomUUID()}`, provider: 'synthetic', modelCode: 'synthetic-model', encryptedApiKey: 'synthetic-unused', maxTokensLimit: 8192 } })
   let payload: unknown = { questions: [question('q1')] }, toolName = 'propose_page_questions', hold: Promise<void> | undefined, holdAfterQuestion: Promise<void> | undefined, active = true
+  let firstQuestionSent: (() => void) | undefined
   const calls: ChatCompletionRequest[] = []
   const port: ChatCompletionPort = {
     complete: async () => { throw new Error('unexpected nonstreaming request') },
@@ -62,6 +63,7 @@ async function fixture() {
         const args = JSON.stringify(response), firstQuestion = (response as { questions?: unknown[] } | null)?.questions?.[0], split = holdAfterQuestion && firstQuestion ? '{"questions":['.length + JSON.stringify(firstQuestion).length : -1
         if (split > 0) {
           yield { content: '', toolCallDeltas: [{ index: 0, id: `call-${calls.length}`, type: 'function' as const, function: { name, arguments: args.slice(0, split) } }] }
+          firstQuestionSent?.()
           await holdAfterQuestion
           yield { content: '', toolCallDeltas: [{ index: 0, function: { arguments: args.slice(split) } }], finishReason: 'tool_calls' }
         } else yield { content: '', toolCallDeltas: [{ index: 0, id: `call-${calls.length}`, type: 'function' as const, function: { name, arguments: args } }], finishReason: 'tool_calls' }
@@ -95,7 +97,7 @@ async function fixture() {
   const collectCommand = (batch: BatchView, index = 0) => ({ expectedBatchRevision: batch.revision, targetNotebookId: batch.targetNotebookId, candidates: [{ id: batch.candidates[index].id, expectedRevision: batch.candidates[index].revision }] })
   return { prisma, user, other, photos, agent, refs, collection, image, calls, ai, owner, notebooks, stage, transcribe, reviewCommand, collectCommand, verificationCalls,
     setVerified(value: typeof verified) { verified = value },
-    setResponse(value: unknown, name = 'propose_page_questions') { payload = value; toolName = name }, setHold(value?: Promise<void>) { hold = value }, setHoldAfterQuestion(value?: Promise<void>) { holdAfterQuestion = value }, revoke() { active = false },
+    setResponse(value: unknown, name = 'propose_page_questions') { payload = value; toolName = name }, setHold(value?: Promise<void>) { hold = value }, setHoldAfterQuestion(value?: Promise<void>, sent?: () => void) { holdAfterQuestion = value; firstQuestionSent = sent }, revoke() { active = false },
     async close() { await refs.onModuleDestroy(); await prisma.aiModel.delete({ where: { id: model.id } }); await prisma.$disconnect() },
   }
 }
@@ -1211,6 +1213,46 @@ test('cancelling recognition prevents late location from publishing frames', { s
     assert.equal(result.pages[0].agent?.questionFrames, undefined)
     assert.deepEqual(events, [])
   } finally { locatorGate.resolve(); modelGate.resolve(); if (running) await running.catch(() => {}); await f.close() }
+})
+
+test('desktop recognition keeps consecutive parts that repeat the same numbered table on one saved card', { skip: !url, timeout: 20000 }, async () => {
+  const f = await fixture(), sent = deferred(), rest = deferred()
+  let running: Promise<BatchView> | undefined
+  try {
+    const batch = await f.stage(f.user.id, true, 'teacher'), pageId = batch.pages[0].id, requestId = randomUUID()
+    const table = '| | 第一天 | 第二天 | 第三天 | 第四天 | 第五天 | 第六天 | 第七天 |\n|---|---|---|---|---|---|---|---|\n| 路程(km) | -8 | -12 | -16 | 0 | +22 | +31 | +33 |'
+    const part = (key: string, parent: number, number: number, prompt: string, answer: string) => ({
+      ...question(key, 'pending', answer), questionNo: `${parent}(${number})`, hasVisualMaterial: true,
+      card: { ...question(key).card, type: number === 1 ? 'fill_blank' : 'short_answer', userAnswer: answer,
+        title: `以每天行驶50千米为基准，以下是七天的里程偏差。\n\n${table}\n\n(${number}) ${prompt}` },
+    })
+    f.setResponse({ questions: [
+      part('q1', 23, 1, '最多与最少相差多少千米？', '49 千米'),
+      part('q2', 23, 2, '七天共行驶多少千米？', '350 千米'),
+      part('q3', 23, 3, '每100千米耗电15度，每度0.56元，求总费用。', '按122千米计算'),
+      part('q4', 24, 1, '第四天行驶多少千米？', '50 千米'),
+      part('q5', 25, 2, '第七天行驶多少千米？', '83 千米'),
+    ] })
+    const visible: string[] = []
+    f.setHoldAfterQuestion(rest.promise, sent.resolve)
+    running = f.agent.transcribeIncremental(f.user.id, pageId, { expectedBatchRevision: batch.revision, requestId }, id => visible.push(id))
+    await Promise.race([sent.promise, running.then(() => assert.fail('recognition ended before the first fragment'))])
+    assert.deepEqual(visible, [])
+    assert.deepEqual((await f.photos.readBatch(f.user.id, batch.id)).candidates, [])
+    rest.resolve()
+    const result = await running
+    assert.equal(result.pages[0].agent?.status, 'ready')
+    const readback = await f.photos.readBatch(f.user.id, batch.id)
+    assert.deepEqual(readback.candidates.map(candidate => candidate.source?.questionNo), ['23', '24(1)', '25(2)'])
+    const grouped = readback.candidates[0]
+    assert.equal(grouped.card?.type, 'short_answer')
+    assert.equal(grouped.card?.title.split(table).length, 2)
+    assert.match(grouped.card?.title ?? '', /\(1\)[\s\S]+\(2\)[\s\S]+\(3\)/)
+    assert.equal(grouped.card?.userAnswer, '（1）49 千米\n（2）350 千米\n（3）按122千米计算')
+    assert.equal(grouped.review?.current.verdict, 'pending')
+    const sameRequest = await f.agent.transcribeIncremental(f.user.id, pageId, { expectedBatchRevision: batch.revision, requestId }, () => assert.fail('replayed request cannot publish new fragments'))
+    assert.deepEqual(sameRequest.candidates.map(candidate => candidate.id), readback.candidates.map(candidate => candidate.id))
+  } finally { rest.resolve(); if (running) await running.catch(() => {}); await f.close() }
 })
 
 test('location timeout aborts the extra call without blocking the recognized result', { skip: !url, timeout: 20000 }, async () => {
