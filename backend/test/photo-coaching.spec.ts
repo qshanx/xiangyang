@@ -5,7 +5,7 @@ import * as assert from 'node:assert/strict'
 import { QuestionCoachingService, newCoaching } from '../src/student/question-coaching/question-coaching.service'
 import type { CoachTarget, QuestionCoachingStore } from '../src/student/question-coaching/question-coaching.store'
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
-import { detectPhotoPracticeTranslationContradiction } from '../src/student/photo-study/photo-practice-rotation'
+import { detectPhotoPracticeAngleAmbiguity, detectPhotoPracticeTranslationContradiction } from '../src/student/photo-study/photo-practice-rotation'
 import { missingTriangleBoardOrientation } from '../src/student/photo-study/photo-practice-triangle-board'
 import { DeepSeekAdapter } from '../src/ai-models/adapters/providers/deepseek.adapter'
 import { GenericOpenAiCompatibleAdapter } from '../src/ai-models/adapters/providers/generic-openai-compatible.adapter'
@@ -997,36 +997,53 @@ const rotationAngleStem = String.raw`将 $\triangle ABC$ 绕点 $A$ 顺时针旋
 const rotationAngleOptions = ['60°', '85°', '35°', '55°'].map((content, index) => ({ label: 'ABCD'[index], content }))
 const rotationAngleQuestion = { prompt: rotationAngleStem, responseMode: 'choice', questionType: 'single_choice',
   options: rotationAngleOptions, answer: 'B', rubric: '按旋转性质核对角度。' }
+const rotatedAngleStem = String.raw`将 $\triangle ABC$ 绕点 $A$ 逆时针旋转 $60^\circ$ 得到 $\triangle A′B′C′$，点 $B$ 的对应点是 $B′$，点 $C$ 的对应点是 $C′$。连接 $BB′$，若 $\angle B′BC=25^\circ$，则 $\angle BB′C′$ 的大小是（ ）`
+const rotatedAngleQuestion = { ...rotationAngleQuestion, prompt: rotatedAngleStem, answer: 'A',
+  options: ['95°', '85°', '60°', '35°'].map((content, index) => ({ label: 'ABCD'[index], content })) }
 const rotationAngleDraft = { target: '三角形旋转', hintProvided: false, reply: '请独立作答。', reason: '开始练习', assessment: null,
   decision: 'ask', question: rotationAngleQuestion }
 const unrelatedRotationDiagram = { type: 'geometry', points: [
   { id: 'D', label: 'D', x: 30, y: 66 }, { id: 'E', label: 'E', x: 62, y: 66 }, { id: 'F', label: 'F', x: 49, y: 36 },
 ], segments: [{ from: 'D', to: 'E' }, { from: 'D', to: 'F' }, { from: 'E', to: 'F' }] }
-const positionedRotationDiagram = { type: 'geometry', points: [
+const positionedRotationDiagram = { type: 'geometry' as const, points: [
   { id: 'B', label: 'B', x: 52, y: 66 }, { id: 'A', label: 'A', x: 82, y: 66 },
   { id: 'Bp', label: 'B′', x: 67, y: 40 }, { id: 'C', label: 'C', x: 54.6, y: 36.1 },
 ], segments: [{ from: 'B', to: 'A' }, { from: 'B', to: 'Bp' }, { from: 'C', to: 'B' }] }
 
-for (const { description, originalDiagram, repair } of [
+test('#1343 旋转后角按原三角形区分共线退化与有效解', () => {
+  const angles = (rotation: number, given: number) => rotatedAngleStem
+    .replace('60^', `${rotation}^`).replace('25^', `${given}^`)
+  assert.equal(detectPhotoPracticeAngleAmbiguity(angles(90, 45)), false, '一个候选使原三角形共线，另一候选唯一')
+  assert.equal(detectPhotoPracticeAngleAmbiguity(angles(80, 80)), true, '转后角等于 180° 的候选仍可能来自有效三角形')
+  assert.equal(detectPhotoPracticeAngleAmbiguity(rotatedAngleStem, positionedRotationDiagram), false, '原顶点清晰三射线能确定方位')
+})
+
+for (const { description, originalDiagram, repair, rotated } of [
   { description: '纠正后仍有两个成立答案时不下发', originalDiagram: undefined, repair: null },
   { description: '补充方位文字后可判对并完成', originalDiagram: undefined, repair: 'text' },
   { description: '无关配图也不能下发', originalDiagram: unrelatedRotationDiagram, repair: null },
   { description: '只标出点但没有画出第三条射线也不能下发', originalDiagram: { ...positionedRotationDiagram, segments: positionedRotationDiagram.segments.slice(0, 2) }, repair: null },
   { description: '有效配图明确三条射线后可判对并完成', originalDiagram: undefined, repair: 'diagram' },
+  { description: '生产旋转后角有 95° 和 145°，只列出 95° 仍不能下发', originalDiagram: undefined, repair: null, rotated: true },
+  { description: '生产旋转后角补足方位后可判对并完成', originalDiagram: undefined, repair: 'text', rotated: true },
 ]) test(`#1343 无方位旋转单选 ${description}`, async () => {
   const target = { kind: 'photo-session' as const, id: 'rotation-angle-1343' }
   const f = fixture(target, true)
   const load = f.store.load
   f.store.load = async (...args) => ({ ...await load(...args), desktopPhotoSolve: true })
   process.env.ENCRYPTION_KEY ||= 'photo-coaching-test-key-32-characters'
-  const positioned = rotationAngleStem.replace(String.raw`则 $\angle ABC$`, String.raw`且射线 $BB'$ 位于 $\angle ABC$ 的内部，则 $\angle ABC$`)
-  const illustrated = `如图，${rotationAngleStem}`
-  const originalQuestion = { ...rotationAngleQuestion, ...(originalDiagram ? { prompt: illustrated, diagram: originalDiagram } : {}) }
-  const repairedQuestion = repair === 'text' ? { ...rotationAngleQuestion, prompt: positioned }
-    : repair === 'diagram' ? { ...rotationAngleQuestion, prompt: illustrated, diagram: positionedRotationDiagram } : originalQuestion
+  const question = rotated ? rotatedAngleQuestion : rotationAngleQuestion
+  const positioned = rotated
+    ? rotatedAngleStem.replace('，则', '，且点 C 和点 A 位于直线 BB′ 的同一侧，则')
+    : rotationAngleStem.replace(String.raw`则 $\angle ABC$`, String.raw`且射线 $BB'$ 位于 $\angle ABC$ 的内部，则 $\angle ABC$`)
+  const illustrated = `如图，${question.prompt}`
+  const originalQuestion = { ...question, ...(originalDiagram ? { prompt: illustrated, diagram: originalDiagram } : {}) }
+  const repairedQuestion = repair === 'text' ? { ...question, prompt: positioned }
+    : repair === 'diagram' ? { ...question, prompt: illustrated, diagram: positionedRotationDiagram } : originalQuestion
   const model = { id: 9, provider: 'deepseek', modelCode: 'deepseek-flash', apiEndpoint: 'https://api.deepseek.com/v1/chat/completions',
     isActive: 1, connectionStatus: 1, encryptedApiKey: encrypt('synthetic-rotation-angle-1343') }
-  const optionChecks = rotationAngleOptions.map(({ label }) => ({ label, correct: label === 'B' }))
+  const answer = question.answer
+  const optionChecks = question.options.map(({ label }) => ({ label, correct: label === answer }))
   let drafted = 0
   const coach = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] }, $executeRaw: async () => 1 } as any,
     { get: () => new DeepSeekAdapter() } as any, {} as any, ChatGatewayRouting.disabled(), async (_url, init) => {
@@ -1035,9 +1052,10 @@ for (const { description, originalDiagram, repair } of [
       let response: unknown
       if (system.includes('不使用出题者参考答案')) response = { optionChecks }
       else if (system.includes('独立判分，只使用 currentQuestion')) {
-        const explanation = '射线 BB′ 在角 ABC 内部，两个角相加得到 85°。'
+        const explanation = rotated ? '由 C 与 A 同侧可知，旋转后所求角为 180°−(60°+25°)=95°。'
+          : '射线 BB′ 在角 ABC 内部，两个角相加得到 85°。'
         response = { target: '三角形旋转', hintProvided: false, reply: '核对完成。', reason: explanation, decision: 'explain', question: null,
-          verifiedAnswers: ['B'], optionChecks, explanation, assessment: { verdict: 'correct', quote: 'B', feedback: explanation } }
+          verifiedAnswers: [answer], optionChecks, explanation, assessment: { verdict: 'correct', quote: answer, feedback: explanation } }
       } else {
         drafted++
         response = { ...rotationAngleDraft, question: drafted === 2 ? repairedQuestion : originalQuestion }
@@ -1054,7 +1072,7 @@ for (const { description, originalDiagram, repair } of [
   const round = started.dialoguePractice!.rounds[0]
   assert.equal(round.prompt, repairedQuestion.prompt, '学生只能收到补齐方位的题卡')
   assert.deepEqual(round.diagram, repair === 'diagram' ? positionedRotationDiagram : undefined)
-  const graded = await service.learningAction(8, target, { action: 'dialogue_answer', message: 'B', questionId: round.id,
+  const graded = await service.learningAction(8, target, { action: 'dialogue_answer', message: answer, questionId: round.id,
     version: started.version, requestId: 'rotation-angle-answer' })
   assert.equal(graded.dialoguePractice?.rounds[0].responses[0].verdict, 'correct')
   assert.equal(graded.canComplete, true)
@@ -1063,18 +1081,22 @@ for (const { description, originalDiagram, repair } of [
   assert.deepEqual(await service.coaching(8, target), completed)
 })
 
-for (const diagram of [undefined, unrelatedRotationDiagram]) test(`#1343 历史无方位旋转单选提交 C 保留待确认回执且不解锁完成（${diagram ? '无关配图' : '无图'}）`, async () => {
+for (const { question, diagram, description } of [
+  { question: rotationAngleQuestion, diagram: undefined, description: '无图' },
+  { question: rotationAngleQuestion, diagram: unrelatedRotationDiagram, description: '无关配图' },
+  { question: rotatedAngleQuestion, diagram: undefined, description: '生产旋转后角 95°／145°' },
+]) test(`#1343 历史无方位旋转单选提交 C 保留待确认回执且不解锁完成（${description}）`, async () => {
   const target = { kind: 'photo-session' as const, id: 'old-rotation-angle-1343' }
   const f = fixture(target, true)
   const load = f.store.load
   f.store.load = async (...args) => ({ ...await load(...args), desktopPhotoSolve: true })
-  f.ai.dialoguePracticeTurn = async () => ({ ...rotationAngleDraft, question: { ...rotationAngleQuestion, ...(diagram ? { diagram } : {}) } })
+  f.ai.dialoguePracticeTurn = async () => ({ ...rotationAngleDraft, question: { ...question, ...(diagram ? { diagram } : {}) } })
   const started = await f.common.learningAction(8, target, { action: 'navigate', viewPhase: 'practice', message: '', version: 0, requestId: 'old-rotation-open' })
   const coach = Object.create(StudentWrongQuestionAiAnalysisService.prototype)
   coach.learningJsonMessages = async (_name, _prompt, _messages, validate) => {
-    const explanation = '假设射线 BB′ 在角 ABC 内部，选择 B。'
+    const explanation = `未核对方位，假设只有选项 ${question.answer} 成立。`
     return validate({ target: '三角形旋转', hintProvided: false, reply: '核对完成。', reason: explanation, decision: 'explain', question: null,
-      verifiedAnswers: ['B'], optionChecks: rotationAngleOptions.map(({ label }) => ({ label, correct: label === 'B' })), explanation,
+      verifiedAnswers: [question.answer], optionChecks: question.options.map(({ label }) => ({ label, correct: label === question.answer })), explanation,
       assessment: { verdict: 'incorrect', quote: 'C', feedback: explanation } })
   }
   const service = new QuestionCoachingService(f.store, coach)
