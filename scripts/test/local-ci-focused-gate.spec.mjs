@@ -310,6 +310,7 @@ test('a browser failure blocks the default gate and a later dirty pass still can
 
 test('configuration diagnostic evidence survives commit but never bypasses clean proof, coverage or failed recovery', t => {
   const f = fixture(t, [], { commitChange: false })
+  const desktopEnvironment = { CODEX_APP_RUNTIME_GIT_PATH: '/synthetic/codex-desktop/git' }
   f.put('scripts/local-ci-config.sh', `if [[ "\${1:-}" == --archive ]]; then
 node - <<'NODE'
 const fs = require('node:fs'), cp = require('node:child_process')
@@ -328,12 +329,12 @@ else
   node scripts/fixture-config.cjs
 fi
 `)
-  f.assertPass(f.gate('--check', 'config'))
+  f.assertPass(f.gateWithEnv(desktopEnvironment, '--check', 'config'))
   assert.equal(f.success(), false, 'diagnostics never issue a commit proof')
   const count = () => f.events().filter(event => event.phase === 'config').length
   assert.equal(count(), 1)
   f.git('add', '.'); f.git('commit', '-qm', 'commit the diagnosed configuration bytes')
-  const finalized = f.gate()
+  const finalized = f.gateWithEnv(desktopEnvironment)
   f.assertPass(finalized)
   assert.equal(count(), 1, 'committing unchanged bytes must not execute config again')
   assert.ok(existsSync(join(f.root, '.runtime/archive-trees')), 'HEAD archive checks must execute even when configuration is reused')
