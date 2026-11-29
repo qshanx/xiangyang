@@ -1,5 +1,5 @@
 import { solvePhotoPracticeSet, solvePhotoPracticeSetCardinality } from './photo-study/photo-practice-set'
-import { detectPhotoPracticeTranslationContradiction, solvePhotoPracticeRotation } from './photo-study/photo-practice-rotation'
+import { detectPhotoPracticeAngleAmbiguity, detectPhotoPracticeTranslationContradiction, solvePhotoPracticeRotation } from './photo-study/photo-practice-rotation'
 import { missingTriangleBoardOrientation } from './photo-study/photo-practice-triangle-board'
 import { solvePhotoPracticeInterval } from './photo-study/photo-practice-interval'
 import { solveMobilePhotoPracticeCondition, solvePhotoPracticeCondition } from './photo-study/photo-practice-condition'
@@ -951,6 +951,11 @@ export class StudentWrongQuestionAiAnalysisService {
       return { independentlyAssessed: true, hintProvided: false, target: '旋转角度', reply: feedback,
         decision: 'explain', reason: feedback, question: null, assessment: { verdict: 'unclear', quote: message, feedback } }
     }
+    if (verifyUniqueChoice && detectPhotoPracticeAngleAmbiguity(prompt, diagram)) {
+      const feedback = '题干缺少射线的相对方位，无法唯一确定所求角度。已保留你的作答，可以换一道题。'
+      return { independentlyAssessed: true, hintProvided: false, target: '三角形旋转', reply: feedback,
+        decision: 'explain', reason: feedback, question: null, assessment: { verdict: 'unclear', quote: message, feedback } }
+    }
     const normalizeAnswer = (value: string) => value.trim()
       .replace(/[！-～]/g, char => String.fromCharCode(char.charCodeAt(0) - 0xFEE0))
       .replace(/^\$([^$]+)\$$|^\\\(([\s\S]+)\\\)$|^\\\[([\s\S]+)\\\]$/g, '$1$2$3')
@@ -1166,6 +1171,9 @@ export class StudentWrongQuestionAiAnalysisService {
           if (desktopPracticeDeadline && result.question.questionType === 'single_choice') {
             if (missingTriangleBoardOrientation(result.question.prompt, diagram)) {
               throw new WrongQuestionDialogueValidationError('question.rotation.initial_orientation_required')
+            }
+            if (detectPhotoPracticeAngleAmbiguity(result.question.prompt, diagram)) {
+              throw new WrongQuestionDialogueValidationError('question.rotation.angle_position_required')
             }
             if (detectPhotoPracticeTranslationContradiction(result.question.prompt, result.question.options || [])) {
               throw new WrongQuestionDialogueValidationError('question.rotation.translation_contradiction')

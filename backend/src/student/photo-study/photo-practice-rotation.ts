@@ -1,4 +1,43 @@
+import type { UploadedWrongQuestionGeometryDiagram } from '../student-wrong-question-ai-analysis.service'
+
 const coordinateOption = /^\(([+-]?\d{1,5}),([+-]?\d{1,5})\)$/
+const triangleAngleQuestion = new RegExp(
+  String.raw`^(?:如图(?:所示)?[,。])?(?:将|把)△(?<center>[A-Z])(?<point>[A-Z])(?<other>[A-Z])绕点\k<center>(?:按)?(?:顺|逆)时针旋转(?<rotation>\d{1,3})°(?:后)?得到△\k<center>\k<point>'\k<other>'` +
+  String.raw`(?:\(点?\k<point>的对应点是\k<point>',点?\k<other>的对应点是\k<other>'\))?[。,]连接(?:线段)?\k<point>\k<point>'[。,]` +
+  String.raw`(?:若|已知|如果)∠(?:\k<point>'\k<point>\k<other>|\k<other>\k<point>\k<point>')=(?<offset>\d{1,3})°[,。]` +
+  String.raw`(?:则|求)∠(?:\k<center>\k<point>\k<other>|\k<other>\k<point>\k<center>)(?:的大小)?(?:是|为|等于)?(?:\(\))?[。?]?$`,
+)
+
+export function detectPhotoPracticeAngleAmbiguity(stem: string, diagram?: UploadedWrongQuestionGeometryDiagram) {
+  const prompt = normalizeRotationMath(stem.replace(/\\(?:triangle|Delta)\b/g, '△').replace(/\\angle\b/g, '∠'))
+  const match = triangleAngleQuestion.exec(prompt)?.groups
+  if (!match || new Set([match.center, match.point, match.other]).size !== 3) return false
+  const rotation = Number(match.rotation)
+  const offset = Number(match.offset)
+  if (rotation <= 0 || rotation >= 180 || offset <= 0 || offset >= 180) return false
+  // Both reflected rays are allowed. The requested angle is the smaller angle between the two rays.
+  const baseAngle = (180 - rotation) / 2
+  const difference = Math.abs(baseAngle - offset)
+  const sum = baseAngle + offset
+  const reflected = Math.min(sum, 360 - sum)
+  return difference > 0 && reflected < 180 && difference !== reflected
+    && !(diagram && showsTriangleAnglePosition(diagram, match.point, [match.center, `${match.point}'`, match.other]))
+}
+
+function showsTriangleAnglePosition(diagram: UploadedWrongQuestionGeometryDiagram, vertex: string, ends: string[]) {
+  const matches = [vertex, ...ends].map(label => diagram.points.filter(point => normalizeRotationMath(point.label) === label))
+  if (matches.some(points => points.length !== 1)) return false
+  const [[origin], ...endpoints] = matches
+  const points = endpoints.flat()
+  const hasRay = (point: typeof origin) => diagram.segments.some(({ from, to }) =>
+    (from === origin.id && to === point.id) || (to === origin.id && from === point.id))
+  if (!points.every(hasRay)) return false
+
+  const [first, rotated, last] = points.map(point => ({ x: point.x - origin.x, y: point.y - origin.y }))
+  const nonCollinear = (a: typeof first, b: typeof first) =>
+    Math.abs(a.x * b.y - a.y * b.x) > 1e-9 * Math.hypot(a.x, a.y) * Math.hypot(b.x, b.y)
+  return nonCollinear(first, rotated) && nonCollinear(rotated, last) && nonCollinear(first, last)
+}
 
 // A rotation that preserves a segment's vector cannot move its endpoints.
 // Coordinate-only choices leave no valid answer for a nonzero translation.

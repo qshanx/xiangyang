@@ -949,6 +949,105 @@ for (const typed of [false, true]) test(`#1343 历史歧义单选提交 B，保�
   assert.equal(checks, 1)
 })
 
+const rotationAngleStem = String.raw`将 $\triangle ABC$ 绕点 $A$ 顺时针旋转 $60^\circ$ 得到 $\triangle AB'C'$（点 $B$ 的对应点是 $B'$，点 $C$ 的对应点是 $C'$），连接 $BB'$。若 $\angle B'BC=25^\circ$，则 $\angle ABC$ 的大小是（　　）`
+const rotationAngleOptions = ['60°', '85°', '35°', '55°'].map((content, index) => ({ label: 'ABCD'[index], content }))
+const rotationAngleQuestion = { prompt: rotationAngleStem, responseMode: 'choice', questionType: 'single_choice',
+  options: rotationAngleOptions, answer: 'B', rubric: '按旋转性质核对角度。' }
+const rotationAngleDraft = { target: '三角形旋转', hintProvided: false, reply: '请独立作答。', reason: '开始练习', assessment: null,
+  decision: 'ask', question: rotationAngleQuestion }
+const unrelatedRotationDiagram = { type: 'geometry', points: [
+  { id: 'D', label: 'D', x: 30, y: 66 }, { id: 'E', label: 'E', x: 62, y: 66 }, { id: 'F', label: 'F', x: 49, y: 36 },
+], segments: [{ from: 'D', to: 'E' }, { from: 'D', to: 'F' }, { from: 'E', to: 'F' }] }
+const positionedRotationDiagram = { type: 'geometry', points: [
+  { id: 'B', label: 'B', x: 52, y: 66 }, { id: 'A', label: 'A', x: 82, y: 66 },
+  { id: 'Bp', label: 'B′', x: 67, y: 40 }, { id: 'C', label: 'C', x: 54.6, y: 36.1 },
+], segments: [{ from: 'B', to: 'A' }, { from: 'B', to: 'Bp' }, { from: 'C', to: 'B' }] }
+
+for (const { description, originalDiagram, repair } of [
+  { description: '纠正后仍有两个成立答案时不下发', originalDiagram: undefined, repair: null },
+  { description: '补充方位文字后可判对并完成', originalDiagram: undefined, repair: 'text' },
+  { description: '无关配图也不能下发', originalDiagram: unrelatedRotationDiagram, repair: null },
+  { description: '只标出点但没有画出第三条射线也不能下发', originalDiagram: { ...positionedRotationDiagram, segments: positionedRotationDiagram.segments.slice(0, 2) }, repair: null },
+  { description: '有效配图明确三条射线后可判对并完成', originalDiagram: undefined, repair: 'diagram' },
+]) test(`#1343 无方位旋转单选 ${description}`, async () => {
+  const target = { kind: 'photo-session' as const, id: 'rotation-angle-1343' }
+  const f = fixture(target, true)
+  const load = f.store.load
+  f.store.load = async (...args) => ({ ...await load(...args), desktopPhotoSolve: true })
+  process.env.ENCRYPTION_KEY ||= 'photo-coaching-test-key-32-characters'
+  const positioned = rotationAngleStem.replace(String.raw`则 $\angle ABC$`, String.raw`且射线 $BB'$ 位于 $\angle ABC$ 的内部，则 $\angle ABC$`)
+  const illustrated = `如图，${rotationAngleStem}`
+  const originalQuestion = { ...rotationAngleQuestion, ...(originalDiagram ? { prompt: illustrated, diagram: originalDiagram } : {}) }
+  const repairedQuestion = repair === 'text' ? { ...rotationAngleQuestion, prompt: positioned }
+    : repair === 'diagram' ? { ...rotationAngleQuestion, prompt: illustrated, diagram: positionedRotationDiagram } : originalQuestion
+  const model = { id: 9, provider: 'deepseek', modelCode: 'deepseek-flash', apiEndpoint: 'https://api.deepseek.com/v1/chat/completions',
+    isActive: 1, connectionStatus: 1, encryptedApiKey: encrypt('synthetic-rotation-angle-1343') }
+  const optionChecks = rotationAngleOptions.map(({ label }) => ({ label, correct: label === 'B' }))
+  let drafted = 0
+  const coach = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] }, $executeRaw: async () => 1 } as any,
+    { get: () => new DeepSeekAdapter() } as any, {} as any, ChatGatewayRouting.disabled(), async (_url, init) => {
+      const { messages } = JSON.parse(String(init?.body))
+      const system = messages[0].content as string
+      let response: unknown
+      if (system.includes('不使用出题者参考答案')) response = { optionChecks }
+      else if (system.includes('独立判分，只使用 currentQuestion')) {
+        const explanation = '射线 BB′ 在角 ABC 内部，两个角相加得到 85°。'
+        response = { target: '三角形旋转', hintProvided: false, reply: '核对完成。', reason: explanation, decision: 'explain', question: null,
+          verifiedAnswers: ['B'], optionChecks, explanation, assessment: { verdict: 'correct', quote: 'B', feedback: explanation } }
+      } else {
+        drafted++
+        response = { ...rotationAngleDraft, question: drafted === 2 ? repairedQuestion : originalQuestion }
+      }
+      return Response.json({ choices: [{ message: { content: JSON.stringify(response) } }] })
+    })
+  const service = new QuestionCoachingService(f.store, coach)
+  const started = await service.learningAction(8, target, { action: 'navigate', viewPhase: 'practice', message: '请出单选题', version: 0, requestId: 'rotation-angle-start' })
+  if (!repair) {
+    assert.equal(started.dialoguePractice?.rounds.length, 0, '条件不足的题不能作为单选题发放')
+    assert.match(started.messages.at(-1)?.content || '', /换一道练习/)
+    return
+  }
+  const round = started.dialoguePractice!.rounds[0]
+  assert.equal(round.prompt, repairedQuestion.prompt, '学生只能收到补齐方位的题卡')
+  assert.deepEqual(round.diagram, repair === 'diagram' ? positionedRotationDiagram : undefined)
+  const graded = await service.learningAction(8, target, { action: 'dialogue_answer', message: 'B', questionId: round.id,
+    version: started.version, requestId: 'rotation-angle-answer' })
+  assert.equal(graded.dialoguePractice?.rounds[0].responses[0].verdict, 'correct')
+  assert.equal(graded.canComplete, true)
+  const completed = await service.learningAction(8, target, { action: 'complete', version: graded.version, requestId: 'rotation-angle-complete', message: '' })
+  assert.ok(completed.completion)
+  assert.deepEqual(await service.coaching(8, target), completed)
+})
+
+for (const diagram of [undefined, unrelatedRotationDiagram]) test(`#1343 历史无方位旋转单选提交 C 保留待确认回执且不解锁完成（${diagram ? '无关配图' : '无图'}）`, async () => {
+  const target = { kind: 'photo-session' as const, id: 'old-rotation-angle-1343' }
+  const f = fixture(target, true)
+  const load = f.store.load
+  f.store.load = async (...args) => ({ ...await load(...args), desktopPhotoSolve: true })
+  f.ai.dialoguePracticeTurn = async () => ({ ...rotationAngleDraft, question: { ...rotationAngleQuestion, ...(diagram ? { diagram } : {}) } })
+  const started = await f.common.learningAction(8, target, { action: 'navigate', viewPhase: 'practice', message: '', version: 0, requestId: 'old-rotation-open' })
+  const coach = Object.create(StudentWrongQuestionAiAnalysisService.prototype)
+  coach.learningJsonMessages = async (_name, _prompt, _messages, validate) => {
+    const explanation = '假设射线 BB′ 在角 ABC 内部，选择 B。'
+    return validate({ target: '三角形旋转', hintProvided: false, reply: '核对完成。', reason: explanation, decision: 'explain', question: null,
+      verifiedAnswers: ['B'], optionChecks: rotationAngleOptions.map(({ label }) => ({ label, correct: label === 'B' })), explanation,
+      assessment: { verdict: 'incorrect', quote: 'C', feedback: explanation } })
+  }
+  const service = new QuestionCoachingService(f.store, coach)
+  const command = { action: 'dialogue_answer', message: 'C', questionId: started.dialoguePractice!.rounds[0].id,
+    version: started.version, requestId: 'old-rotation-submit' }
+  const graded = await service.learningAction(8, target, command)
+  const responses = graded.dialoguePractice!.rounds[0].responses
+  assert.equal(responses.length, 1)
+  assert.equal(responses[0].answer, 'C')
+  assert.equal(responses[0].verdict, 'unclear')
+  assert.equal(graded.dialoguePractice?.progress.incorrectStreak, 0)
+  assert.equal(graded.canComplete, false)
+  assert.deepEqual(await service.coaching(8, target), graded)
+  assert.deepEqual(await service.learningAction(8, target, command), graded)
+  await assert.rejects(service.learningAction(8, target, { action: 'complete', version: graded.version, requestId: 'old-rotation-complete', message: '' }), /先完成并答对/)
+})
+
 const translationStem = String.raw`在平面直角坐标系中，点 $A(0,0)$，点 $B(2,0)$ 绕同一点旋转后分别得到 $A'(1,1)$，$B'(3,1)$，则旋转中心的坐标是（　　）`
 const translationOptions = [
   { label: 'A', content: '$(1,1)$' }, { label: 'B', content: '$(2,0)$' },
