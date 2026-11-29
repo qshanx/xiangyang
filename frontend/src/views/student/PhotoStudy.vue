@@ -11,7 +11,7 @@
     <section v-if="stage === 'draft-choice'" class="draft-choice"><h2>未完成的整理</h2><p>已保存的图片、题框和核对内容可以继续使用。</p><div v-for="(item,index) in drafts" :key="item.id"><button type="button" @click="resumeDraft(item)">继续第 {{ index + 1 }} 批 · {{ notebooks.find(book => book.id === item.targetNotebookId)?.name || '未分类' }}（{{ item.pages.length }} 张图片）</button></div><div><button v-if="nextDraftOffset !== null" type="button" :disabled="loadingDrafts" @click="loadMoreDrafts">{{ loadingDrafts ? '正在加载…' : '查看更多未完成批次' }}</button><button type="button" @click="startNew">开始新一批</button></div></section>
     <section v-if="structureConfirmation" class="notice leave-choice" role="alertdialog" aria-modal="true" aria-label="确认纠正识别"><p>纠正后保留旧题与学习历史，新题面需要{{ desktopTeacher ? '重新识别' : '重新识别和核对' }}。旧版本收录与完成结果退出当前有效统计，不增加一次答错。</p><button type="button" :disabled="busy" @click="structureConfirmation=null">取消，保留当前版本</button><button type="button" :disabled="busy" @click="confirmStructureRevision">确认纠正，建立新版本</button></section>
     <section v-if="leaveTarget" ref="leaveDialog" class="notice leave-choice" role="alertdialog" aria-modal="true" aria-label="离开拍题" @keydown="onLeaveKeydown"><p>{{ leaveTarget.kind === 'mode' ? (unsaved ? '请先保存题面修改，再切换模式。本次图片与核对内容会保留。' : '切换模式后将保留本次图片，并按新模式继续核对。') : saving || activeOperation || serverAgentRunning ? '正在保存，请等待完成后再离开。' : unsaved ? '本地修改尚未保存。继续编辑，或放弃未保存修改后离开。' : '修改已保存，可以离开。' }}</p><button type="button" @click="leaveTarget=null">继续编辑</button><button type="button" :disabled="saving || activeOperation || serverAgentRunning || (leaveTarget.kind === 'mode' && (busy || unsaved))" @click="discardAndLeave">{{ leaveTarget.kind === 'mode' ? '确认切换，保留图片' : unsaved ? '放弃未保存修改' : '离开' }}</button></section>
-    <input ref="fileInput" type="file" :multiple="!manualSingle && (!mobileAtEntry || mode === 'collect' || !singleQuestion)" accept="image/jpeg,image/png,image/webp" hidden :disabled="uploadLocked" aria-label="选择题图" @change="chooseFiles" />
+    <input ref="fileInput" type="file" :multiple="!manualSingle && (!mobileAtEntry || mode === 'collect' || !singleQuestion)" :accept="mobileAtEntry ? 'image/jpeg,image/png,image/webp' : 'image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp'" hidden :disabled="uploadLocked" aria-label="选择题图" @change="chooseFiles" />
     <section v-if="stage === 'capture' && !batch?.pages.length && !initializing && !batchLoadFailed" class="desktop-upload" aria-label="上传题图"><div class="upload-target"><UploadFilled class="upload-icon" aria-hidden="true" /><strong>拍照或上传题图</strong><p v-if="manualSingle">也可粘贴图片 · JPEG、PNG、WebP · 较大图片将自动优化</p><button type="button" :disabled="uploadLocked || busy || !!pending.length || !!saveError" @click="fileInput?.click()">选择图片</button></div></section>
     <section v-if="stage === 'capture' && batch?.pages.length && !manualSingle && !inlineTeacher && !desktopPageSolve && !mobileSolve" class="capture-pages" :class="{ 'collect-capture': mode === 'collect' }" aria-label="本次图片">
       <div class="capture-toolbar"><div v-if="batch.pages.length > 1" class="capture-thumbnails" role="group" aria-label="切换题图"><button v-for="(page,index) in batch.pages" :key="page.id" type="button" :aria-pressed="pageId === page.id" :aria-label="`查看第 ${index + 1} 张图片`" @click="selectPage(page.id)"><img :src="imageUrls[page.id]" :alt="`第 ${index + 1} 张图片`" /><span>{{ index + 1 }}</span></button></div><button type="button" :disabled="uploadLocked || busy || !!pending.length || !!saveError || !!failedUploads.length" @click="openCaptureInput">{{ mobile ? '继续拍' : '继续添加图片' }}</button></div>
@@ -40,6 +40,7 @@
     <section v-if="!showMobileSolve && !desktopPageFlow && activeTranscribe && transcriptionPreview" class="notice photo-transcription-preview" aria-label="识别内容预览"><p>正在识别，完成后可逐题核对。</p><div class="photo-first-question" v-html="renderRichMarkdown(transcriptionFirst || transcriptionPreview)" /><div v-if="transcriptionFirst && transcriptionPreview.length > transcriptionFirst.length" v-html="renderRichMarkdown(transcriptionPreview.slice(transcriptionFirst.length).trimStart())" /></section>
     <section v-if="!showMobileSolve && !transcribeReadbackPending && currentPage?.agent && ['failed', 'uncertain', 'cancelled'].includes(currentPage.agent.status) && !serverAgentRunning && !(desktopPageFlow && (scopeBusy || scopeError))" class="notice error" aria-label="整页识别未完成"><p>{{ currentPage.agent.message || '整页识别未完成，请在原图上人工框选题目。' }}</p><ElButton v-if="desktopPageFlow" class="photo-agent-action" native-type="button" :disabled="scopeBusy || cardDirty" @click="retryDesktopRecognition">重新识别</ElButton><template v-else><ElButton class="photo-agent-action" native-type="button" :disabled="busy || pendingTranscribeRecovery || hasLocalChanges()" @click="manualFallback">人工框选题目</ElButton><ElButton v-if="!pageCandidates.length" native-type="button" :disabled="busy || !!pending.length" @click="retryLocate">重试整页识别</ElButton></template></section>
     <section v-if="recognitionSyncPending" class="notice error" role="alert" aria-label="识别结果同步失败"><p>题目已识别，结果暂未同步。</p><button type="button" :disabled="activeOperation" @click="retryReadRecognition">重试读取识别结果</button></section>
+    <p v-if="uploadSelectionError" class="notice error" role="alert">{{ uploadSelectionError }}</p>
     <div v-if="error && !recognitionSyncPending && (!showCollectionResult || saveError) && (!collectionProblems.length || saveError) && !(desktopPageFlow && currentPage?.agent && ['failed', 'uncertain', 'cancelled'].includes(currentPage.agent.status))" class="notice error" role="alert">{{ error }} <button v-if="!transcribeReadbackPending" type="button" :disabled="desktopPageFlow ? scopeBusy || cardDirty : busy" @click="desktopPageFlow ? retryDesktopRecognition() : retryPending()">{{ desktopPageFlow ? '重新识别' : saveError ? '重试保存' : '关闭提示' }}</button></div>
     <div v-if="(saveError || latest) && batch" class="notice" role="status"><span v-if="saveError">本地修改尚未保存。</span><button type="button" :disabled="busy || saving" @click="checkLatest">查看服务端最新版本</button><button v-if="latest" type="button" :disabled="busy || saving" @click="replaceWithLatest">{{ unsaved ? '放弃本地未保存修改并载入最新版本' : '载入最新版本并重新核对' }}</button></div>
     <section v-if="stage === 'crop' && !cameraSubmitting && manualSingle && batch && currentPage" class="manual-crop">
@@ -170,7 +171,7 @@ const cameraSubmitting = ref(false)
 const captureSubmitting = ref(false)
 let captureSubmitEpoch = 0
 const cameraVisible = ref(true)
-const failedUploads = ref<PhotoCaptureUpload[]>([]), uploadRecoveryBlocked = ref(false)
+const failedUploads = ref<PhotoCaptureUpload[]>([]), uploadRecoveryBlocked = ref(false), uploadSelectionError = ref('')
 // Local selection is never a persisted candidate until the original upload is acknowledged.
 const singleQuestion = ref(false), singleSubmitting = ref(false), singleCropOpening = ref(false)
 let cropOpeningGeneration = 0
@@ -498,23 +499,37 @@ async function uploadFiles(files: File[], cameraRect?: Rect, retry = false) {
   try {
   if (!await waitForViewSave()) return
   if (!captureIdentityCurrent() || uploadRecoveryBlocked.value || uploadLocked.value || batchLoadFailed.value || initializing.value || busy.value || pending.length || saveError.value || (!retry && failedUploads.value.length) || !files.length || (manualSingle.value && stage.value !== 'capture')) return
+  uploadSelectionError.value = ''
   const uploads = files
   const singleUpload = !manualSingle.value && ((mobileAtEntry && mode.value === 'teacher' && singleQuestion.value) || !!singleDraft.value)
   if (singleUpload && files.length !== 1) { error.value = '框选单题一次请选择一张图片。'; return }
   let reviewCandidateId: string | undefined
   if (!retry && !manualSingle.value && (batch.value?.pages.length || 0) + uploads.length > 3) { error.value = '每批最多 3 张图片，请移除多余图片后再添加。'; return }
   if (manualSingle.value && files.length > 1) { error.value = '历史单题整理一次只能添加一张图片。'; return }
-  if (!uploads.every(validFile)) return
+  if (mobileAtEntry && !uploads.every(validFile)) return
   const intents: PhotoCaptureUpload[] = retry ? [...failedUploads.value] : uploads.map(file => ({ file, requestId: crypto.randomUUID(), cameraRect }))
   const uploadTraces = new Map(intents.map(intent => [intent.requestId, crypto.randomUUID()]))
   finishTiming = intents.map(intent => beginPhotoStep('upload_interaction', uploadTraces.get(intent.requestId)))
-  failedUploads.value = [...intents]
+  const prepare = (intent: PhotoCaptureUpload, normalizeFormat = false) => timePhotoStep('image_prepare', () => preparePhotoUpload(intent.file, () => { activity.value = '正在优化图片…' }, { normalizeFormat }), uploadTraces.get(intent.requestId))
   busy.value = true; cameraSubmitting.value = !!cameraRect; error.value = ''
   try {
+    if (!mobileAtEntry && !retry) {
+      activity.value = '正在检查图片…'
+      try {
+        for (const intent of intents) {
+          intent.file = await prepare(intent, true)
+          if (disposed || !captureIdentityCurrent()) return
+        }
+      } catch (cause) {
+        if (!disposed && captureIdentityCurrent()) uploadSelectionError.value = photoError(cause)
+        return
+      }
+    }
+    failedUploads.value = [...intents]
     let view = await ensureBatch()
     if (disposed || !captureIdentityCurrent()) return
     const durable = captureUploads(view.id)
-    for (const intent of intents) intent.file = await timePhotoStep('image_prepare', () => preparePhotoUpload(intent.file, () => { activity.value = '正在优化图片…' }), uploadTraces.get(intent.requestId))
+    if (mobileAtEntry) for (const intent of intents) intent.file = await prepare(intent)
     if (singleUpload) await previewSingleUpload(intents[0].file, view, intents[0].requestId)
     await timePhotoStep('local_image_save', () => durable.save(intents), intents.map(intent => uploadTraces.get(intent.requestId)!))
     if (disposed || !durable.isCurrent()) return
@@ -577,7 +592,7 @@ async function uploadFiles(files: File[], cameraRect?: Rect, retry = false) {
   else if (mobileSolve.value && !singleUpload && !failedUploads.value.length && !error.value) await finishCapture()
   else if (reviewCandidateId) await finishCapture(reviewCandidateId)
   else if (desktopPageFlow.value && !singleUpload && !failedUploads.value.length && !error.value && batch.value?.pages.length) await finishCapture()
-  } finally { finishTiming.forEach(end => end(error.value ? 'failed' : failedUploads.value.length ? 'incomplete' : 'settled')) }
+  } finally { finishTiming.forEach(end => end(error.value || uploadSelectionError.value ? 'failed' : failedUploads.value.length ? 'incomplete' : 'settled')) }
 }
 async function retryUploads() { if (!failedUploads.value.length) return; await uploadFiles(failedUploads.value.map(item => item.file), undefined, true) }
 async function submitCapture(value: 'teacher' | 'collect') {
@@ -1376,7 +1391,7 @@ async function completeManual() {
 }
 async function retryLocate() { if (mode.value === 'collect' && !manualSingle.value) { await finishCapture(); return }; if (!batch.value || !currentPage.value || busy.value || pending.length || saveError.value) return; const id = currentPage.value.id; busy.value = true; activity.value = '正在重新框选题目…'; error.value = ''; try { await locatePages([id]); selectPage(id) } finally { busy.value = false; activity.value = '' }; if (desktopTeacher.value && candidateId.value && !error.value) await selectForReview(candidateId.value) }
 function chooseFiles(event: Event) { const input = event.target as HTMLInputElement; const files = [...(input.files || [])]; input.value = ''; void uploadFiles(files) }
-function dropFiles(event: DragEvent) { const files = [...(event.dataTransfer?.files || [])].filter(file => file.type.startsWith('image/')); void uploadFiles(files) }
+function dropFiles(event: DragEvent) { const files = [...(event.dataTransfer?.files || [])]; void uploadFiles(mobileAtEntry ? files.filter(file => file.type.startsWith('image/')) : files) }
 function pasteFile(event: ClipboardEvent) { const files = [...(event.clipboardData?.items || [])].filter(item => item.kind === 'file').map(item => item.getAsFile()).filter((file): file is File => !!file); if (files.length) { event.preventDefault(); void uploadFiles(files) } }
 async function addRegion() { if (pendingTranscribeRecovery.value || !await waitForViewSave()) return; if (!batch.value || !currentPage.value || !canEditPhotoRegion(imageStates[currentPage.value.id]) || busy.value || hasLocalChanges()) return; busy.value = true; try { const page = currentPage.value, previousIds = new Set(batch.value.candidates.map(item => item.id)); const view = await photoStudyApi.addCandidate(batch.value, [{ pageId: page.id, rect: { x: 0, y: 0, width: page.width, height: page.height } }]); const added = view.candidates.filter(item => !previousIds.has(item.id)); setBatch(view); if (added.length !== 1) { candidateId.value = null; throw new Error('新题框未能唯一确认，请重新选择题目区域。') }; selectCandidate(added[0].id) } catch (cause) { error.value = photoError(cause) } finally { busy.value = false } }
 async function splitCandidateFrame(id: string) {
@@ -1768,6 +1783,7 @@ onMounted(async () => {
 })
 onUnmounted(() => { if (scopeTimer) clearTimeout(scopeTimer); scopeGeneration++; if (singleDraft.value) URL.revokeObjectURL(singleDraft.value.url); disposed = true; transcribeGeneration++; if (agentTimer) clearTimeout(agentTimer); uploadIntent?.dispose(); pauseReferenceRefresh(); stopReferenceNavigation(); if (viewTimer) clearTimeout(viewTimer); (scrollContainer || window).removeEventListener('scroll', recordScroll); patchQueue.discard(); mobileQuery.removeEventListener('change', updateMobile); window.removeEventListener('beforeunload', beforeUnload); Object.values(imageUrls).forEach(url => URL.revokeObjectURL(url)) })
 watch(() => route.query.batch, () => { collectionMessage.value = '' })
+watch([() => route.query.batch, mode], () => { uploadSelectionError.value = '' })
 watch(() => [pending.length, currentCandidate.value?.selected, collectedCount.value], () => { if (manualSingle.value && (stage.value === 'crop' || stage.value === 'review') && !pending.length && !saveError.value && collectedCount.value && !batch.value?.candidates.some(item => item.selected && item.status !== 'collected')) stage.value = 'collected' })
 watch(leaveTarget, async target => { await nextTick(); if (target) leaveDialog.value?.querySelector<HTMLButtonElement>('button')?.focus(); else if (returnFocus?.isConnected) returnFocus.focus() })
 </script>
