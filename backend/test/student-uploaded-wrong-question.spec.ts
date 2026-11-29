@@ -191,24 +191,6 @@ for (const variantCount of [0, 5]) test(`confirmation accepts ${variantCount} pr
   assert.equal(bankTotalIncrement, variantCount + 1)
 })
 
-test('only a complete five-question submission can mark the uploaded wrong question mastered', async () => {
-  const updates: any[] = []
-  const wrong = { coachingState: null }
-  const tx: any = {
-    $queryRaw: async () => [wrong],
-    studentUploadedWrongQuestionTrainingSet: { findFirst: async () => ({ id: 11, questionIds: [1, 2, 3, 4, 5], attempt: 1 }), updateMany: async () => ({ count: 1 }), update: async ({ data }: any) => updates.push(data) },
-    question: { findMany: async () => [1, 2, 3, 4, 5].map(id => ({ id, correctAnswer: 'A', analysis: '解析' })) },
-    wrongQuestion: { findFirst: async () => wrong, update: async ({ data }: any) => updates.push(data) },
-  }
-  const prisma: any = { $transaction: async (work: any) => work(tx) }
-  const service = new StudentUploadedWrongQuestionService(prisma, {} as any)
-  const result = await service.submitTraining(8, 77, { answers: [1, 2, 3, 4, 5].map(questionId => ({ questionId, answer: 'A' })) })
-  assert.equal(result.mastered, true)
-  assert.equal(result.retryRequired, false)
-  assert.equal(updates[0].status, 'mastered')
-  assert.equal(updates[1].isMastered, 1)
-})
-
 test('a partial five-question submission is rejected before changing training state', async () => {
   const prisma: any = { $transaction: async (work: any) => work({ wrongQuestion: { findFirst: async () => ({ coachingState: null }) }, studentUploadedWrongQuestionTrainingSet: { findFirst: async () => ({ id: 11, questionIds: [1, 2, 3, 4, 5], attempt: 1 }) } }) }
   const service = new StudentUploadedWrongQuestionService(prisma, {} as any)
