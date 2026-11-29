@@ -155,18 +155,19 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
         { ...question('11', '11. 如图，将一块含30°的直角三角板绕点A按顺时针方向旋转到△AB₁C₁的位置，使得点C、A、B₁在同一直线上，那么旋转角等于（　　）', [60, 30, 15, 45]), hasVisualMaterial: false },
         question('12', '12. 如图，求旋转前后两条边所夹的角。', [82, 80, 78, 76]),
       ]
-      const encoder = new TextEncoder()
-      const encode = (delta: unknown, finishReason?: string) => encoder.encode('data: ' + JSON.stringify({
-        model: 'deepseek-flash-reported', choices: [{ index: 0, delta, finish_reason: finishReason }],
-      }) + '\n\n')
+      const first = await photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { tool_calls: [
+        { index: 0, id: 'cropped-choice-proposal', type: 'function', function: { name: proposal.name,
+          arguments: '{"questions":[' + JSON.stringify(questions[0]) + ',' } },
+      ] } }] }], false).arrayBuffer()
+      const last = await photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { tool_calls: [
+        { index: 0, function: { arguments: JSON.stringify(questions[1]) + ']}' } },
+      ] }, finish_reason: 'tool_calls' }] }]).arrayBuffer()
       return new Response(new ReadableStream({ start(controller) {
-        controller.enqueue(encode({ tool_calls: [{ index: 0, id: 'cropped-choice-proposal', type: 'function',
-          function: { name: proposal.name, arguments: '{"questions":[' + JSON.stringify(questions[0]) + ',' },
-        }] }))
+        controller.enqueue(new Uint8Array(first))
         finishRotationProposal = () => {
           clearTimeout(timer)
           finishRotationProposal = undefined
-          controller.enqueue(encode({ tool_calls: [{ index: 0, function: { arguments: JSON.stringify(questions[1]) + ']}' } }] }, 'tool_calls'))
+          controller.enqueue(new Uint8Array(last))
           controller.close()
         }
         const timer = setTimeout(finishRotationProposal, 1500)
@@ -524,15 +525,16 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
       const upload = await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')
       await upload.uploadFile(process.env.PHOTO_WX1898_ORIGINAL || imageFile)
       const cards = '.desktop-record nav button'
-      await page.waitForFunction((selector: string) => document.querySelectorAll(selector).length === 2, {}, cards)
+      await page.waitForFunction(() => new URL(location.href).searchParams.has('batch'))
       const path = 'photo-study/batches/' + new URL(page.url()).searchParams.get('batch')
       let initial = await call(path)
       const deadline = Date.now() + 12000
-      while (Date.now() < deadline && initial.pages[0]?.agent?.status === 'running') {
+      while (Date.now() < deadline && [undefined, 'running'].includes(initial.pages[0]?.agent?.status)) {
         await new Promise(resolve => setTimeout(resolve, 30))
         initial = await call(path)
       }
-      assert.equal(initial.pages[0]?.agent?.status, 'ready')
+      assert.equal(initial.pages[0]?.agent?.status, 'ready', initial.pages[0]?.agent?.message || 'source replay did not finish')
+      await page.waitForFunction((selector: string) => document.querySelectorAll(selector).length === 2, {}, cards)
       const optionsByQuestion = (batch: typeof initial) => batch.candidates.map(candidate => [
         candidate.source?.questionNo, candidate.card?.options.map(option => option.content),
       ])
