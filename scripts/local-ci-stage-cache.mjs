@@ -1,14 +1,20 @@
 // Local execution results only. Commit-bound CI proofs remain owned by local-ci.sh.
 import { createHash, createHmac, randomBytes } from 'node:crypto'
 import { execFileSync, spawn } from 'node:child_process'
-import { accessSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { accessSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { release } from 'node:os'
-import { delimiter, join, resolve } from 'node:path'
+import { delimiter, dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { hostIdentity } from './local-ci-proof.mjs'
 
 const unitPhases = new Set(['frontend', 'frontend-student-learning'])
 const browserPhases = new Set(['browser', 'student-learning-browser', 'browser-file'])
+// The default entry runs the production CI contract independently of the
+// backend cache. Browser tests use their own runner, not the top-level entry.
+const orchestrationOnly = new Set([
+  'scripts/local-ci.sh', 'scripts/test/local-ci-focused-gate.spec.mjs', 'scripts/test/local-ci-stage-cache.spec.mjs',
+])
+const backendCommand = ['bash', 'backend/scripts/test-with-isolated-postgres.sh', '--ci']
 const browserSelectionEnv = ['LOCAL_CI_TEST_FILES', 'LOCAL_CI_BUSINESS_MODULE', 'LOCAL_CI_MODULE_COMPONENTS', 'LOCAL_CI_REUSE_BROWSER_FILE', 'LOCAL_CI_DESKTOP_ONLY', 'LOCAL_CI_DIAGNOSTIC_FILE_REUSE']
 const roots = ['frontend', 'backend/src', 'scripts', 'deploy', '.github', 'docs/acceptance/photo-two-entry']
 const excluded = /(^|\/)(?:\.env(?:\.|$)|node_modules(?:\/|$)|dist(?:\/|$)|uploads(?:\/|$)|private-data(?:\/|$)|backups(?:\/|$))|\.(?:pem|key|dump)$/
@@ -23,7 +29,8 @@ const externalInputs = new Set(['TEXTBOOK_PREVIEW_MANIFEST', 'ANIMATION_MANIFEST
 const transient = new Set(['_', 'SHLVL', 'OLDPWD', 'CODEX_TOOL_CALL_ID', 'LOCAL_CI_SERIALIZED', 'LOCAL_CI_SCOPE', 'LOCAL_CI_COMPONENTS', 'LOCAL_CI_REPORT', 'LOCAL_CI_FORCE_RUN', 'LOCAL_CI_DIAGNOSTIC_FILE_REUSE'])
 // These controls are consumed only by backend PostgreSQL tests. Remove them
 // from both the frontend child and its identity, never from the caller's env.
-const backendOnly = ['PHOTO_COACH_ENTRY_BROWSER', 'WRONGBOOK_ORGANIZER_BROWSER', 'ISSUE1074_EVIDENCE_PATH', 'ISSUE1074_EVIDENCE_COMMIT']
+const backendOnly = ['PHOTO_COACH_ENTRY_BROWSER', 'WRONGBOOK_ORGANIZER_BROWSER', 'PHOTO_BATCH_RESUME_BROWSER',
+  'PHOTO_STUDY_REAL_BROWSER', 'UPLOAD_TARGET_REAL_BROWSER', 'ISSUE1074_EVIDENCE_PATH', 'ISSUE1074_EVIDENCE_COMMIT']
 // Host control paths are not external test fixtures. Keep their values bound
 // in the environment identity; do not disable caching just for their presence.
 const hostControlPaths = new Set(['CHROME_EXECUTABLE_PATH', 'GIT_EXEC_PATH',
@@ -72,12 +79,13 @@ function filesBelow(root, directory) {
 
 function snapshot(root, phase, command, env, selectionEnv = env) {
   const browser = browserPhases.has(phase)
+  const backend = phase === 'backend'
   const configuration = phase === 'configuration'
   const single = phase === 'browser-file'
-  const expected = configuration ? ['bash', 'scripts/local-ci-config.sh']
+  const expected = backend ? backendCommand : configuration ? ['bash', 'scripts/local-ci-config.sh']
     : single ? ['bash', 'scripts/run-core-learning-browser.sh', 'browser-file', command[3]]
     : browser ? ['bash', 'scripts/run-core-learning-browser.sh', 'browser'] : ['npm', '--prefix', 'frontend', 'run', 'test:ci']
-  if ((!configuration && !browser && !unitPhases.has(phase)) || JSON.stringify(command) !== JSON.stringify(expected)
+  if ((!configuration && !backend && !browser && !unitPhases.has(phase)) || JSON.stringify(command) !== JSON.stringify(expected)
     || (single && !/^frontend\/test\/[A-Za-z0-9][A-Za-z0-9._-]*\.mjs$/.test(command[3] || ''))) return { disabled: 'unsupported-command' }
   if (single) { env = { ...env }; for (const name of browserSelectionEnv) delete env[name] }
   // These optional modes use state outside the deterministic frontend fixture.
@@ -92,12 +100,24 @@ function snapshot(root, phase, command, env, selectionEnv = env) {
     && !(name === 'GIT_CONFIG_PARAMETERS' && value === configurationGitParameters)
     && !(name === 'NPM_CONFIG_GLOBALCONFIG' && value === join(root, '.runtime/local-ci/stage-cache/npm-global-unset') && !existsSync(value))
     && !hostControlPaths.has(name))) return { disabled: 'external-input' }
+  if (backend && (existsSync(join(root, 'backend/reports')) || backendOnly.some(name => env[name]) || Object.entries(env).some(([name, value]) => value
+    && !hostControlPaths.has(name) && !transient.has(name)
+    && (configurationExternal.has(name) || /_(?:FILE|PATH|DIR|ROOT|SCRIPT|MANIFEST|IMAGE|URL|BASE)$/.test(name))
+    && !(name === 'DATABASE_URL' && value === 'postgresql://codex@127.0.0.1:1/local_ci_unavailable')
+    && !(name === 'LOCAL_CI_RELEASE_BASE' && /^[0-9a-f]{40}$/.test(value))))) return { disabled: 'external-input' }
   // Never open local environment files. Their presence disables reuse instead.
-  for (const directory of configuration ? ['.', 'frontend', 'backend', 'ocr-service'] : ['frontend']) {
+  for (const directory of configuration ? ['.', 'frontend', 'backend', 'ocr-service'] : backend ? ['.', 'frontend', 'backend'] : ['frontend']) {
     if (existsSync(join(root, directory)) && readdirSync(join(root, directory)).some(name => /^\.env(?:\.|$)/.test(name) && !/\.(?:example|sample)$/.test(name))) return { disabled: 'local-env-file' }
   }
-  const gitFiles = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...(configuration ? [] : roots)], { cwd: root, env: selectionEnv, encoding: 'utf8' }).split('\0').filter(Boolean)
-  const files = [...new Set(gitFiles.filter(file => !excluded.test(file) && (configuration || !generatedEvidence.test(file))))].sort()
+  const gitFiles = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...(configuration || backend ? [] : roots)], { cwd: root, env: selectionEnv, encoding: 'utf8' }).split('\0').filter(Boolean)
+  const files = [...new Set(gitFiles.filter(file => !excluded.test(file)
+    && (configuration || !generatedEvidence.test(file))
+    && (!(backend || browser) || !orchestrationOnly.has(file))))].sort()
+  if (backend) {
+    const generatedClient = 'backend/node_modules/.prisma/client'
+    if (!existsSync(join(root, generatedClient, 'schema.prisma'))) return { disabled: 'missing-prisma-client' }
+    files.push(...filesBelow(root, generatedClient).sort())
+  }
   // Bind the actual served bundle as well as its source. A build is still required.
   if (browser) {
     if (!existsSync(join(root, 'frontend/dist/index.html'))) return { disabled: 'missing-build-output' }
@@ -108,18 +128,25 @@ function snapshot(root, phase, command, env, selectionEnv = env) {
     const path = join(root, file)
     if (!existsSync(path)) { hash.update(JSON.stringify([file, 'missing'])); continue }
     const stat = lstatSync(path)
-    if (!stat.isFile() || realpathSync(path) !== path) return { disabled: 'unsupported-file' }
     observations.push([file, stat.ino, stat.mtimeMs, stat.ctimeMs])
+    if (backend && stat.isSymbolicLink() && file.startsWith('.agents/skills/')) {
+      const target = realpathSync(path)
+      if (!target.startsWith(join(root, 'skills') + '/') || !files.some(input => join(root, input).startsWith(target + '/'))) return { disabled: 'unsupported-file' }
+      // The actual skill files are already hashed from inside the working tree.
+      hash.update(JSON.stringify([file, readlinkSync(path)]))
+      continue
+    }
+    if (!stat.isFile() || realpathSync(path) !== path) return { disabled: 'unsupported-file' }
     hash.update(JSON.stringify([file, stat.mode & 0o777, stat.size]))
     hash.update(readFileSync(path))
   }
-  const installed = join(root, configuration ? 'backend/node_modules/.package-lock.json' : 'frontend/node_modules/.package-lock.json')
+  const installed = join(root, configuration || backend ? 'backend/node_modules/.package-lock.json' : 'frontend/node_modules/.package-lock.json')
   if (!existsSync(installed)) return { disabled: 'missing-install-lock' }
   hash.update(readFileSync(installed))
   const installedStat = lstatSync(installed)
   observations.push(['installed-lock', installedStat.ino, installedStat.mtimeMs, installedStat.ctimeMs])
-  if (configuration) {
-    for (const directory of ['frontend', 'ocr-service']) {
+  if (configuration || backend) {
+    for (const directory of configuration ? ['frontend', 'ocr-service'] : ['frontend']) {
       const path = join(root, directory, 'node_modules/.package-lock.json')
       hash.update(JSON.stringify([directory, existsSync(path)]))
       if (existsSync(path)) {
@@ -128,17 +155,23 @@ function snapshot(root, phase, command, env, selectionEnv = env) {
         observations.push([directory, stat.ino, stat.mtimeMs, stat.ctimeMs])
       }
     }
-    // Config checks use host tools as well as Node; an in-place tool upgrade
-    // must not inherit a diagnostic result just because PATH stayed the same.
-    for (const tool of ['bash', '/bin/bash', 'sh', 'node', process.execPath, 'git', 'npm', 'python3', 'curl', 'tar', 'openssl', 'psql', 'pg_ctl', 'initdb', 'createdb', 'shasum', 'perl',
+    // An in-place tool upgrade must invalidate results even when PATH stays the same.
+    const configTools = ['bash', '/bin/bash', 'sh', 'node', process.execPath, 'git', 'npm', 'python3', 'curl', 'tar', 'openssl', 'psql', 'pg_ctl', 'initdb', 'createdb', 'shasum', 'perl',
       'cp', 'chmod', 'awk', 'mv', 'rm', 'mkdir', 'mktemp', 'cat', 'sed', 'grep', 'head', 'tail', 'sort', 'cut', 'tr', 'wc',
       'date', 'sleep', 'ln', 'readlink', 'basename', 'dirname', 'find', 'xargs', 'tee', 'diff', 'cmp', 'env', 'stat', 'touch',
       'hostname', 'ps', 'lsof', 'uname', 'id', 'gzip', 'gunzip', 'unzip', 'install', 'cksum', 'which', 'rmdir', 'rg',
-      ...(process.platform === 'darwin' ? ['/usr/sbin/ioreg'] : [])]) {
+      ...(process.platform === 'darwin' ? ['/usr/sbin/ioreg'] : [])]
+    const backendTools = ['bash', 'node', process.execPath, 'git', 'npm', 'pg_ctl', 'initdb', 'createdb', 'psql']
+    const tools = configuration ? configTools : backendTools
+    for (const tool of tools) {
       const path = (env.PATH || '').split(delimiter).map(directory => resolve(directory, tool)).find(path => {
         try { accessSync(path, constants.X_OK); return lstatSync(realpathSync(path)).isFile() } catch { return false }
       })
-      if (!path) return { disabled: 'missing-config-tool' }
+      if (!path) return { disabled: configuration ? 'missing-config-tool' : 'missing-backend-tool' }
+      if (backend && tool === 'pg_ctl') {
+        // The isolated runner takes these programs from pg_ctl's own directory.
+        tools.push(...['initdb', 'createdb', 'psql', 'postgres'].map(name => join(dirname(path), name)))
+      }
       const resolved = realpathSync(path), stat = lstatSync(resolved)
       if (!stat.isFile()) return { disabled: 'unsupported-file' }
       hash.update(JSON.stringify([tool, resolved, stat.mode & 0o777]))
@@ -167,7 +200,7 @@ function snapshot(root, phase, command, env, selectionEnv = env) {
   return { key: hash.digest('hex'), observed: digest(JSON.stringify(observations)), environmentKey: digest(JSON.stringify(environment)), environmentFingerprint: environmentFingerprint(root, environment) }
 }
 
-function successfulLog(output, browser) {
+function successfulLog(output, phase) {
   const numbers = key => [...output.matchAll(new RegExp(`^# ${key} (\\d+)\\r?$`, 'gm'))].map(match => Number(match[1]))
   const tests = numbers('tests'), failures = numbers('fail'), cancellations = numbers('cancelled'), passed = numbers('pass'), skipped = numbers('skipped'), todo = numbers('todo')
   return tests.length > 0 && tests.every(count => count > 0) && failures.length === tests.length
@@ -175,11 +208,21 @@ function successfulLog(output, browser) {
     && cancellations.every(count => count === 0) && !/^not ok /m.test(output)
     && passed.length === tests.length && skipped.length === tests.length && todo.length === tests.length
     && tests.every((count, index) => passed[index] + skipped[index] === count && todo[index] === 0)
-    && (!browser || skipped.every(count => count === 0))
+    && (!browserPhases.has(phase) || skipped.every(count => count === 0))
+    && (phase !== 'backend' || passed.every(count => count > 0))
 }
 
 export async function runStage(phase, command, { cwd = process.cwd(), env = process.env, stdout = process.stdout, stderr = process.stderr } = {}) {
   if (!/^[a-z][a-z0-9-]*$/.test(phase) || !command.length) throw Error('Use phase -- command [arguments]')
+  const business = phase === 'backend' || browserPhases.has(phase)
+  const forced = env.LOCAL_CI_FORCE_RUN === '1' && !(business && env.LOCAL_CI_REUSE_PASSED_BUSINESS === '1')
+  env = { ...env }
+  delete env.LOCAL_CI_REUSE_PASSED_BUSINESS
+  if (business) {
+    delete env.CODEX_APP_RUNTIME_GIT_PATH
+    // Release proof signing runs outside the test stage.
+    delete env.LOCAL_CI_SIGNING_KEY_FILE
+  }
   if (unitPhases.has(phase) || browserPhases.has(phase)) {
     env = { ...env }
     for (const name of [...backendOnly, 'LOCAL_CI_REUSE_BROWSER_FILE']) delete env[name]
@@ -212,7 +255,6 @@ export async function runStage(phase, command, { cwd = process.cwd(), env = proc
     mkdirSync(target, { recursive: true })
     writeFileSync(join(target, `${phase}-execution.json`), JSON.stringify({ phase, elapsedMs: Date.now() - started, environmentFingerprint: before.environmentFingerprint, ...diagnostic, ...details }, null, 2) + '\n')
   }
-  const forced = env.LOCAL_CI_FORCE_RUN === '1'
   const previous = forced ? null : readJson(recordPath)
   let cacheDecision = before.disabled || (forced ? 'forced-execution' : existsSync(recordPath) ? 'invalid-record' : 'no-record')
   if (!before.disabled && previous) {
@@ -223,7 +265,7 @@ export async function runStage(phase, command, { cwd = process.cwd(), env = proc
   if (key && previous?.version === 1 && previous.key === key && previous.state === 'success'
     && previous.exitCode === 0 && previous.phase === phase && previous.root === root && existsSync(logPath)) {
     const output = readFileSync(logPath, 'utf8')
-    if (digest(output) === previous.logHash && successfulLog(output, browserPhases.has(phase))) {
+    if (digest(output) === previous.logHash && successfulLog(output, phase)) {
       if (unchanged()) {
         stdout.write(`REUSE ${phase}（原始阶段日志：${previous.sourceLog || logPath}；执行时间：${previous.completedAt}）\n`)
         stdout.write(output)
@@ -252,7 +294,7 @@ export async function runStage(phase, command, { cwd = process.cwd(), env = proc
       if (Array.isArray(selected) && selected.length > 1 && typeof file === 'string' && selected.includes(file.replace(/^frontend\//, ''))
         && fileRecord.version === 1 && fileRecord.phase === 'browser-file' && fileRecord.root === root
         && fileRecord.state === 'success' && fileRecord.exitCode === 0 && fileSnapshot.key
-        && fileRecord.key === fileSnapshot.key && digest(prior) === fileRecord.logHash && successfulLog(prior, true)) {
+        && fileRecord.key === fileSnapshot.key && digest(prior) === fileRecord.logHash && successfulLog(prior, 'browser-file')) {
         reusedFile = file.replace(/^frontend\//, '')
         reusedOutput = prior
         let evidenceLog = fileLog
@@ -301,7 +343,7 @@ export async function runStage(phase, command, { cwd = process.cwd(), env = proc
       stderr.write('阶段执行期间输入发生变化，拒绝将不稳定结果计为通过。\n')
       status = 1
     }
-    if (status === 0 && !cancelled && !overflow && stable && successfulLog(output, browserPhases.has(phase))) {
+    if (status === 0 && !cancelled && !overflow && stable && successfulLog(output, phase)) {
       mkdirSync(directory, { recursive: true })
       writeFileSync(logPath, output)
       const sourceLog = phase === 'browser-file' ? logPath : env.LOCAL_CI_REPORT ? resolve(root, env.LOCAL_CI_REPORT, `${phase}.log`) : logPath

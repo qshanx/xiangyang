@@ -124,6 +124,64 @@ test('source, tests, untracked input, CI runner, dependency locks and selected u
   } finally { f.cleanup() }
 })
 
+test('the business stages reuse a completed result across CI-only commits', async () => {
+  const f = fixture()
+  try {
+    const backend = ['bash', 'backend/scripts/test-with-isolated-postgres.sh', '--ci']
+    f.put('backend/src/service.ts', 'export const answer = 1')
+    f.put('backend/node_modules/.package-lock.json', '{}')
+    f.put('backend/node_modules/.prisma/client/schema.prisma', '// generated schema')
+    f.put('backend/scripts/test-with-isolated-postgres.sh', '# fixture')
+    f.put('skills/project-skill/SKILL.md', 'checked-in worktree skill')
+    mkdirSync(join(f.root, '.agents/skills'), { recursive: true })
+    symlinkSync('../../skills/project-skill', join(f.root, '.agents/skills/project-skill'))
+    for (const tool of ['pg_ctl', 'initdb', 'createdb', 'psql', 'postgres', '../psql']) {
+      f.put(`bin/postgresql/${tool}`, '#!/bin/sh\nexit 0\n')
+      execFileSync('chmod', ['+x', join(f.root, 'bin/postgresql', tool)])
+    }
+    const run = (phase, command, extra = {}) => f.run({ PATH: `${f.root}/bin:${f.root}/bin/postgresql:${process.env.PATH}`, ...extra }, phase, command)
+    const stages = [['backend', backend], ['browser', browser]]
+    for (const [phase, command] of stages) {
+      assert.match((await run(phase, command, { LOCAL_CI_SIGNING_KEY_FILE: '/synthetic/release-signer' })).output, /^CACHE MISS /)
+    }
+
+    // Same three paths as the f0d3a074 → 7853f076 release-batch change.
+    f.put('scripts/local-ci.sh', '# runner fixture\nunset CODEX_APP_RUNTIME_GIT_PATH')
+    f.put('scripts/test/local-ci-focused-gate.spec.mjs', '// CI-only regression test')
+    f.put('scripts/test/local-ci-stage-cache.spec.mjs', '// CI-only cache test')
+    f.git('add', '.'); f.git('commit', '-qm', 'CI-only batch update')
+    const retry = { LOCAL_CI_FORCE_RUN: '1', LOCAL_CI_REUSE_PASSED_BUSINESS: '1' }
+    for (const [phase, command] of stages) {
+      const reused = await run(phase, command, { ...retry, CODEX_APP_RUNTIME_GIT_PATH: '/different/desktop/git',
+        LOCAL_CI_SIGNING_KEY_FILE: '/synthetic/other-release-signer' })
+      assert.equal(reused.status, 0)
+      assert.match(reused.output, /^REUSE /)
+    }
+    assert.equal(f.count(), 2)
+
+    f.put('backend/src/service.ts', 'export const answer = 2')
+    for (const [phase, command] of stages) assert.match((await run(phase, command)).output, /inputs-changed/)
+    f.put('frontend/dist/index.html', '<p>changed bundle</p>')
+    assert.match((await run('browser', browser)).output, /inputs-changed/)
+    f.put('backend/node_modules/.prisma/client/schema.prisma', '// changed generated schema')
+    assert.match((await run('backend', backend)).output, /inputs-changed/)
+    for (const tool of ['psql', 'postgres']) {
+      f.put(`bin/postgresql/${tool}`, '#!/bin/sh\n# upgraded\nexit 0\n')
+      assert.match((await run('backend', backend)).output, /inputs-changed/)
+    }
+    assert.match((await run('backend', backend, { LOCAL_CI_TEST_FILES: '["test/other.spec.ts"]' })).output, /environment-changed/)
+    assert.match((await run('backend', backend, { PHOTO_BATCH_RESUME_BROWSER: '1' })).output, /external-input/)
+    assert.match((await run('backend', backend, { ISSUE1074_EVIDENCE_PATH: '/private/unread-fixture.json' })).output, /external-input/)
+    assert.equal(existsSync(f.record('backend')), false)
+
+    assert.equal((await run('backend', backend)).status, 0)
+    assert.equal((await run('backend', backend, { ...retry, CACHE_TEST_FAIL: '1' })).status, 1)
+    assert.equal(existsSync(f.record('backend')), false)
+    assert.match((await run('backend', backend, retry)).output, /^CACHE MISS /)
+    assert.equal(existsSync(join(f.root, '.runtime/local-ci/success')), false)
+  } finally { f.cleanup() }
+})
+
 test('generated acceptance reports and screenshots do not invalidate unit or browser results, but fixtures still do', async () => {
   for (const [phase, command] of [['frontend', unit], ['browser', browser]]) {
     const f = fixture()
