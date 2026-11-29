@@ -230,7 +230,9 @@ test('a same revision complete reference can be collected without a source edit'
 
 for (const field of ['title', 'userAnswer']) test(`final learning after ${field} edit accepts source-ready recheck and reuses answer-only work`, options, async () => {
   await withSourcePage('teacher', async (page, state) => {
-    await (await page.waitForSelector('.correction-toggle:not(:disabled)', { visible: true })).click()
+    const correction = await page.waitForSelector('.correction-toggle:not(:disabled)', { visible: true })
+    await correction.press('Enter')
+    await page.waitForSelector('.correction-toggle[aria-expanded="true"]')
     await input(page, field === 'title' ? '.card-fields textarea' : '.card-fields > label > input', field === 'title' ? '修正题目：解方程 x+3=8' : '5')
     await page.click('.verification button.primary')
     await waitUntil(() => state.teacher, 'final learning must continue through a source-ready result')
