@@ -97,12 +97,7 @@ if [[ -n "${XIANGYANG_RELEASE_ARTIFACT_FILE:-}" ]]; then
   fi
   echo "使用已验签的本地构建产物：domestic-frontend ${DEPLOY_SHA}；服务器跳过编译"
 else
-  # Frontend imports portable contracts and the shared diagram renderer by repository path.
-  # Include these from the same commit without unrelated backend services.
-  archive_file="$release_dir/.frontend-source.tar"
-  git -C "$PROJECT_DIR" archive "$DEPLOY_SHA" frontend backend/src/learning-core/learning-report/public/v1/learning-report.interface.ts backend/src/learning-core/public/v1/coach-agent-ui.ts backend/src/learning-core/coach-agent/diagram backend/src/student/photo-study/photo-agent-contract.ts backend/src/student/photo-study/photo-choice-options.ts > "$archive_file"
-  tar -xf "$archive_file" -C "$release_dir"
-  rm -f "$archive_file"
+  node "$PROJECT_DIR/scripts/local-ci-build.mjs" --stage-frontend-source "$DEPLOY_SHA" "$release_dir"
   (
     cd "$release_dir"
     VITE_AI_LEARNING_ROUND_SURFACE="${VITE_AI_LEARNING_ROUND_SURFACE:-false}" \

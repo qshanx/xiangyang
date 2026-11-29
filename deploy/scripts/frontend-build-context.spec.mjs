@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, relative, resolve } from 'node:path'
+import { join, relative, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
 
 const source = resolve('.')
@@ -11,11 +11,6 @@ const agentContract = 'backend/src/learning-core/public/v1/coach-agent-ui.ts'
 const photoAgentContract = 'backend/src/student/photo-study/photo-agent-contract.ts'
 const photoChoiceOptions = 'backend/src/student/photo-study/photo-choice-options.ts'
 const diagramDirectory = 'backend/src/learning-core/coach-agent/diagram'
-const archiveLines = readFileSync(join(source, 'deploy/scripts/deploy-domestic-frontend.sh'), 'utf8')
-  .split('\n').map(line => line.trim()).filter(line => line.startsWith('git -C "$PROJECT_DIR" archive ')
-    || line.startsWith('tar -xf "$archive_file" ')
-    || line === 'rm -f "$archive_file"')
-
 function filesBelow(directory) {
   return readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
     const path = join(directory, entry.name)
@@ -35,35 +30,38 @@ function stageArchive(t, command) {
   return staged
 }
 
-function missingExternalImports(staged) {
-  const frontend = join(staged, 'frontend')
-  const missing = new Set()
-  // Match the production tsconfig inputs; frontend/test also imports backend test code.
-  const inputs = [...filesBelow(join(frontend, 'src')), join(frontend, 'vite.config.ts')]
-  for (const file of inputs.filter(file => /\.(?:[cm]?[jt]sx?|vue)$/.test(file))) {
-    for (const match of readFileSync(file, 'utf8').matchAll(/\b(?:from\s*|import\s*\(\s*)['"](\.[^'"]+)['"]/g)) {
-      const target = resolve(dirname(file), match[1])
-      if (!relative(frontend, target).startsWith('../')) continue
-      const candidates = [target, `${target}.ts`, `${target}.js`, join(target, 'index.ts')]
-      if (!candidates.some(existsSync)) missing.add(relative(staged, target))
-    }
-  }
-  return [...missing].sort()
+function checkSharedImports(staged) {
+  return spawnSync(process.execPath, [join(source, 'scripts/local-ci-build.mjs'), '--check-frontend-shared-imports', staged], {
+    cwd: staged, encoding: 'utf8', timeout: 30000,
+  })
 }
 
-test('a frontend-only release archive reproduces the missing public type dependency', t => {
-  const staged = stageArchive(t, 'archive_file="$release_dir/.frontend-source.tar"\ngit -C "$PROJECT_DIR" archive "$DEPLOY_SHA" frontend > "$archive_file"\ntar -xf "$archive_file" -C "$release_dir"')
-  assert.deepEqual(missingExternalImports(staged), [contract.slice(0, -3), `${diagramDirectory}/geometryDiagram.ts`, `${diagramDirectory}/mathDiagram.ts`, agentContract, photoAgentContract.slice(0, -3), photoAgentContract, photoChoiceOptions].sort())
+test('the frontend archive check explains the two historical missing dependencies', t => {
+  for (const [revision, consumer, dependency] of [
+    ['1994ec55', 'frontend/src/modules/learning-report.ts', 'learning-report.interface'],
+    ['07821e33', 'frontend/src/modules/photo-study.ts', 'photo-choice-options.ts'],
+  ]) {
+    const original = spawnSync('git', ['show', `${revision}:deploy/scripts/deploy-domestic-frontend.sh`], { cwd: source, encoding: 'utf8' })
+    assert.equal(original.status, 0, original.stderr)
+    const paths = original.stdout.match(/archive "\$DEPLOY_SHA" (frontend[^|>\r\n]*)[|>]/)?.[1].trim()
+    assert.ok(paths && /^[-\w./ ]+$/.test(paths), '历史归档命令必须有可核对的固定路径')
+    const staged = stageArchive(t, `archive_file="$release_dir/.frontend-source.tar"\ngit -C "$PROJECT_DIR" archive ${revision} ${paths} > "$archive_file"\ntar -xf "$archive_file" -C "$release_dir"`)
+    const result = checkSharedImports(staged)
+    assert.equal(result.status, 1, result.stdout + result.stderr)
+    assert.ok(result.stderr.split('\n').some(line => line.startsWith(`${consumer} → `) && line.endsWith(dependency)), result.stderr)
+    assert.match(result.stderr, /frontendSharedSources/)
+  }
 })
 
 test('the actual frontend release archive resolves shared imports without backend services or private inputs', t => {
-  assert.deepEqual(archiveLines, [
-    'git -C "$PROJECT_DIR" archive "$DEPLOY_SHA" frontend backend/src/learning-core/learning-report/public/v1/learning-report.interface.ts backend/src/learning-core/public/v1/coach-agent-ui.ts backend/src/learning-core/coach-agent/diagram backend/src/student/photo-study/photo-agent-contract.ts backend/src/student/photo-study/photo-choice-options.ts > "$archive_file"',
-    'tar -xf "$archive_file" -C "$release_dir"',
-    'rm -f "$archive_file"',
-  ], 'Update staging if the deployment archive command changes shape')
-  const staged = stageArchive(t, `archive_file="$release_dir/.frontend-source.tar"\n${archiveLines.join('\n')}`)
-  assert.deepEqual(missingExternalImports(staged), [])
+  const staged = mkdtempSync(join(tmpdir(), 'frontend-release-files-'))
+  t.after(() => rmSync(staged, { recursive: true, force: true }))
+  const archived = spawnSync(process.execPath, [join(source, 'scripts/local-ci-build.mjs'), '--stage-frontend-source', 'HEAD', staged], {
+    cwd: staged, encoding: 'utf8', timeout: 30000,
+  })
+  assert.equal(archived.status, 0, archived.stdout + archived.stderr)
+  const imports = checkSharedImports(staged)
+  assert.equal(imports.status, 0, imports.stdout + imports.stderr)
   const backendFiles = filesBelow(join(staged, 'backend')).map(file => relative(staged, file))
   const diagramFiles = filesBelow(join(source, diagramDirectory)).map(file => relative(source, file))
   assert.deepEqual(backendFiles.sort(), [contract, agentContract, photoAgentContract, photoChoiceOptions, ...diagramFiles].sort())
@@ -77,7 +75,6 @@ test('the actual frontend release archive resolves shared imports without backen
     return path === 'frontend/.env.example' || !/(?:^|\/)\.env(?:\.[^/]+)?$|\.(?:sql|sqlite|db)$/.test(path)
   }), 'The frontend archive must not include private environment or database files')
 
-  // This decoder is a runtime import. Exercise the actual archived consumer, not only path existence.
   const consumer = spawnSync(process.execPath, ['--experimental-strip-types', '--input-type=module', '-e', `
     import assert from 'node:assert/strict'
     import { pathToFileURL } from 'node:url'
@@ -90,4 +87,20 @@ test('the actual frontend release archive resolves shared imports without backen
     cwd: staged, encoding: 'utf8', timeout: 30000,
   })
   assert.equal(consumer.status, 0, consumer.stdout + consumer.stderr)
+
+  const newConsumer = join(staged, 'frontend/src/modules/archive-consumer.ts')
+  writeFileSync(newConsumer, [
+    "// Documentation from '../../../backend/src/no-example-file'",
+    "import type { CoachAgentUi } from '../../../backend/src/learning-core/public/v1/coach-agent-ui.js'",
+  ].join('\n'))
+  const validImports = checkSharedImports(staged)
+  assert.equal(validImports.status, 0, validImports.stderr)
+  writeFileSync(newConsumer, [
+    "import /* optional script */ '../../../backend/src/unlisted-side-effect.ts'",
+    "void import(`../../../backend/src/unlisted-lazy-module.ts`)",
+  ].join('\n'))
+  const missingImports = checkSharedImports(staged)
+  assert.equal(missingImports.status, 1, missingImports.stderr)
+  assert.match(missingImports.stderr, /unlisted-side-effect\.ts/)
+  assert.match(missingImports.stderr, /unlisted-lazy-module\.ts/)
 })
