@@ -18,6 +18,7 @@ test('CI binds success to a clean commit and fails closed after a failed rerun',
   try {
     for (const path of ['scripts', 'backend/scripts', 'backend/test', 'backend/prisma', 'backend/node_modules/.prisma/client', 'backend/node_modules/ts-node', 'frontend', 'frontend/test', 'ocr-service', 'ai-gateway', 'bin', '.githooks']) mkdirSync(join(root, path), { recursive: true })
     put('backend/node_modules/ts-node/register.js', '')
+    put('backend/test/production-ci-gate.spec.ts', 'if (process.env.FAIL_BACKEND_CI_GATE === "1") throw Error("CI gate fixture failed")\n')
     put('backend/prisma/schema.prisma', 'fixture schema')
     put('backend/node_modules/.prisma/client/schema.prisma', 'fixture generated schema')
     for (const name of ['read-aloud-audio-store', 'student-read-aloud.service', 'student-wrongbook-read-aloud', 'student-read-aloud-http', 'chat-completion-port', 'coach-image-recognition']) {
@@ -121,6 +122,11 @@ test('CI binds success to a clean commit and fails closed after a failed rerun',
       }
     }
     const beforeSingleSide = readFileSync(join(root, '.runtime/core-invocations'), 'utf8')
+    const ciGateFailed = run('bash', ['scripts/local-ci.sh', '--check', 'backend'], { FAIL_BACKEND_CI_GATE: '1' })
+    assert.equal(ciGateFailed.status, 1)
+    assert.match(ciGateFailed.stdout, /FAIL backend-ci-gate/)
+    assert.doesNotMatch(ciGateFailed.stdout, /PASS backend \(/)
+    assert.equal(existsSync(join(root, '.runtime/local-ci/success')), false)
     const frontendOnly = run('bash', ['scripts/local-ci.sh', '--check', 'frontend'], { FAIL_CORE: '1' })
     assert.equal(frontendOnly.status, 0, frontendOnly.stdout + frontendOnly.stderr)
     assert.equal(readFileSync(join(root, '.runtime/core-invocations'), 'utf8'), beforeSingleSide, 'frontend-only diagnostics do not run an unprepared backend')
@@ -223,6 +229,34 @@ test('CI binds success to a clean commit and fails closed after a failed rerun',
     assert.equal(existsSync(join(root, '.runtime/local-ci/success')), false, 'failed rerun must revoke cached success')
     assert.equal(existsSync(join(root, '.runtime/local-ci/lock')), false, 'failure must clean lock')
     assert.equal(push(`(delete) ${zero} refs/heads/test ${sha}\n`).status, 0)
+
+    put('scripts/local-ci-chrome-startup.mjs', '')
+    put('scripts/local-ci-stage-cache.mjs', `import { appendFileSync } from 'node:fs'
+if (process.argv[2] === 'browser') {
+  appendFileSync('.runtime/release-retries', process.env.LOCAL_CI_FORCE_RUN + ':' + process.env.LOCAL_CI_REUSE_PASSED_BUSINESS + '\\n')
+  if (process.env.FAIL_BROWSER === '1') process.exitCode = 1
+}
+`)
+    git('add', '.'); git('commit', '-qm', 'release retry fixture')
+    const releaseEnv = { LOCAL_CI_RELEASE_BASE: sha, FIXTURE_SCOPE: 'partial', FIXTURE_COMPONENTS: '["backend","config","frontend"]' }
+    const runRelease = (extra = {}) => run('bash', ['scripts/local-ci.sh'], { ...releaseEnv, ...extra })
+    const failedBrowser = runRelease({ FAIL_BROWSER: '1' })
+    assert.equal(failedBrowser.status, 1, failedBrowser.stdout + failedBrowser.stderr)
+    assert.match(failedBrowser.stdout, /FAIL browser \(/)
+    assert.equal(existsSync(join(root, '.runtime/local-ci/success')), false)
+    const retryRelease = runRelease()
+    assert.equal(retryRelease.status, 0, retryRelease.stdout + retryRelease.stderr)
+    const remoteRecheck = runRelease({ LOCAL_CI_RELEASE_RECHECK: '1' })
+    assert.equal(remoteRecheck.status, 0, remoteRecheck.stdout + remoteRecheck.stderr)
+    const proofPath = `.git/local-ci-proofs/${git('rev-parse', 'HEAD')}.json`
+    const published = JSON.parse(readFileSync(join(root, proofPath), 'utf8'))
+    put(proofPath, JSON.stringify({ ...published, state: 'revoked', source: `${root}-other`, environment: 'other Node version' }))
+    const failedForcedRetry = runRelease({ FAIL_BROWSER: '1' })
+    assert.match(failedForcedRetry.stdout, /FAIL browser \(/)
+    assert.equal(failedForcedRetry.status, 1)
+    const recovered = runRelease()
+    assert.equal(recovered.status, 0, recovered.stdout + recovered.stderr)
+    assert.equal(readFileSync(join(root, '.runtime/release-retries'), 'utf8'), '0:0\n1:1\n1:0\n1:0\n1:0\n')
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
 

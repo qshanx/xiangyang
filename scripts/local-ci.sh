@@ -150,7 +150,8 @@ if [[ "$#" == 0 && -z "${LOCAL_CI_RELEASE_BASE:-}" ]] && clean && node scripts/l
   exit 0
 fi
 retry_failed=false
-if node --input-type=module -e 'import {revokedComponents} from "./scripts/local-ci-proof.mjs"; process.exit(revokedComponents() === null ? 1 : 0)'; then retry_failed=true; fi
+retry_mode="$(node --input-type=module -e 'import {retryMode} from "./scripts/local-ci-proof.mjs"; console.log(retryMode())')" || retry_mode=forced
+if [[ "$retry_mode" != none ]]; then retry_failed=true; fi
 if [[ "$diagnostic" == false ]]; then
   node scripts/local-ci-proof.mjs revoke
   rm -f "$state/success" "$state/scope" "$state/coverage.json"
@@ -169,6 +170,11 @@ frontend_browser_prepared=false
 frontend_modules_checked=false
 export LOCAL_CI_REPORT="$report" LOCAL_CI_FORCE_RUN=0
 if [[ "$diagnostic" == true || "${1:-}" == --full || "$retry_failed" == true || "${LOCAL_CI_RELEASE_RECHECK:-}" == 1 ]]; then export LOCAL_CI_FORCE_RUN=1; fi
+# A local retry of a scoped release may still have valid proofs for individual stages.
+export LOCAL_CI_REUSE_PASSED_BUSINESS=0
+if [[ "$retry_mode" == partial && -n "${LOCAL_CI_RELEASE_BASE:-}" && "$LOCAL_CI_SCOPE" == partial && "$diagnostic" == false && "${LOCAL_CI_RELEASE_RECHECK:-}" != 1 ]]; then
+  export LOCAL_CI_REUSE_PASSED_BUSINESS=1
+fi
 # A focused diagnostic still runs the group, but can reuse an identical successful file.
 if [[ "${1:-}" == --check && "$retry_failed" == false ]]; then export LOCAL_CI_DIAGNOSTIC_FILE_REUSE=1; fi
 step() {
@@ -237,7 +243,9 @@ backend_checks() {
   backend_test_dependencies
   step prisma npm --prefix backend run prisma:generate || exit 1
   photo_study_checks || true
-  step backend bash backend/scripts/test-with-isolated-postgres.sh --ci || true
+  # This spec reads the CI entry itself. Recheck it even on a business cache hit.
+  step backend-ci-gate bash -c 'cd backend && node --test --require ts-node/register test/production-ci-gate.spec.ts' || return 1
+  step backend node scripts/local-ci-stage-cache.mjs backend -- bash backend/scripts/test-with-isolated-postgres.sh --ci || true
   step test-center-postgres bash backend/scripts/test-test-center-postgres.sh || true
   step rag-tests npm --prefix backend run test:rag-quality || true
   step rag-cases bash -c 'cd backend && npm run rag:quality -- --cases test/fixtures/textbook-rag-quality-cases.json' || true
