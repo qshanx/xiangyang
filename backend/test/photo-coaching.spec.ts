@@ -592,7 +592,7 @@ test('#1332 桌面第 23 题用原题带符号偏差为三个小问提供一致�
   historical = false
   f.ai.learningMap = async () => assert.fail('可核对的表格使用题设计算')
   f.ai.learningMapStream = async function* () { yield { type: 'completed', content: incorrectPhotoMileageMap } }
-  const events = []
+  const events: string[] = []
   for await (const event of f.common.prepareLearningMapStream(8, target)) events.push(event.type)
   assert.deepEqual(events, ['completed'])
   const state = (await f.store.load(8, target)).coachingState!
