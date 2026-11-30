@@ -537,7 +537,17 @@ function revealQuestion() {
 }
 function returnToList() { selectQuestion(null) }
 function syncSelection() { selectQuestion(null) }
-function changeStatus(status: Status) { if (archiving.value) return; resetListArchive(); archiveMessage.value = ''; filterStatus.value = status; syncSelection() }
+function changeStatus(status: Status) {
+  if (archiving.value) return
+  if (!isPreview.value && status !== filterStatus.value) {
+    void router.replace({ query: { ...route.query, status, detail: undefined } })
+    return
+  }
+  resetListArchive()
+  archiveMessage.value = ''
+  filterStatus.value = status
+  syncSelection()
+}
 watch(() => [route.query.book, route.query.subject, route.query.status, route.query.notebook, route.query.knowledgePoint], () => {
   resetListArchive(); archiveMessage.value = ''
   filterSubject.value = typeof route.query.subject === 'string' ? route.query.subject : ''
