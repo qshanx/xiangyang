@@ -1,3 +1,4 @@
+import { incorrectPhotoMileageMap, photoMileageStem } from './fixtures/photo-mileage-learning-map'
 import { liveConditionExplanation, liveConditionOptions, liveConditionStem, liveIntervalMistake, liveIntervalStem } from './fixtures/photo-practice-first-answer'
 import 'reflect-metadata'
 import { test } from 'node:test'
@@ -569,6 +570,42 @@ test('地图流取消不落库，同请求上下文可重新生成', async () =>
   f.ai.learningMapStream = async function* () { yield { type: 'completed', content: '完整讲解' } }
   for await (const event of f.common.prepareLearningMapStream(8, target)) void event
   assert.equal((await f.common.coaching(8, target)).learningMap?.content, '完整讲解')
+})
+
+test('#1332 桌面第 23 题用原题带符号偏差为三个小问提供一致的讲解', async () => {
+  const target = { kind: 'photo-session' as const, id: 'mileage-learning-map' }
+  const f = fixture(target, true)
+  const load = f.store.load
+  let enriched = false, historical = false
+  f.store.load = async (...args) => {
+    const row = await load(...args)
+    const coachingState = historical ? { ...row.coachingState!, historicalVersion: true } : row.coachingState
+    return { ...row, coachingState, desktopPhotoSolve: true, userAnswer: '第三问：以绝对值合计 122 千米', correctAnswer: enriched ? '33.60 元' : '',
+      question: { ...row.question, title: photoMileageStem, analysis: enriched ? '已补参考解析' : '' } }
+  }
+  const recognized = await f.store.load(8, target)
+  const previous = { ...recognized.coachingState!, learningMapContext: JSON.stringify(['', '']),
+    learningMap: { content: incorrectPhotoMileageMap, recordedAt: '2026-11-29T01:00:00.000Z' } }
+  await f.store.compareAndSwap(8, target, recognized.coachingState, previous)
+  historical = true
+  assert.equal((await f.common.coaching(8, target)).learningMap?.content, incorrectPhotoMileageMap)
+  historical = false
+  f.ai.learningMap = async () => assert.fail('可核对的表格使用题设计算')
+  f.ai.learningMapStream = async function* () { yield { type: 'completed', content: incorrectPhotoMileageMap } }
+  const events: string[] = []
+  for await (const event of f.common.prepareLearningMapStream(8, target)) events.push(event.type)
+  assert.deepEqual(events, ['completed'])
+  const state = (await f.store.load(8, target)).coachingState!
+  assert.match(state.learningMap!.content, /49/)
+  assert.match(state.learningMap!.content, /400/)
+  assert.match(state.learningMap!.content, /33\.60/)
+  assert.doesNotMatch(state.learningMap!.content, /10\.25/)
+  assert.equal(state.learningMapHistory?.[0].content, incorrectPhotoMileageMap)
+  const readback = await f.common.coaching(8, target)
+  assert.equal(readback.learningMap?.content, state.learningMap?.content)
+  assert.equal((await f.common.prepareLearningMap(8, target)).version, state.version)
+  enriched = true
+  assert.equal((await f.common.coaching(8, target)).learningMap?.recordedAt, readback.learningMap?.recordedAt)
 })
 
 test('拍题学习地图按学生身份读取原题图并传给视觉识别', async () => {

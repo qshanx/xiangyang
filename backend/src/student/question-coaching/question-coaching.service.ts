@@ -11,6 +11,7 @@ import type { UploadedWrongQuestionLearningMapStreamEvent } from '../student-upl
 import type { WrongQuestionLatency } from '../wrong-question-latency'
 import { readLearningMapSteps, type LearningMapStep } from '../wrong-question-map-steps'
 import { WrongQuestionAnalysisUnavailableError } from '../wrong-question-ai-errors'
+import { solvePhotoMileageLearningMap } from '../photo-study/photo-mileage-learning-map'
 
 type UploadedImage = { path: string; mimetype: string; buffer?: Buffer }
 
@@ -90,6 +91,11 @@ export class QuestionCoachingService {
       }
       return this.coaching(userId, id)
     }
+    const checkedMap = checkedPhotoMileageMap(row)
+    if (checkedMap) {
+      await this.saveCoaching(row, nextLearningMap(row, state, checkedMap))
+      return this.coaching(userId, id)
+    }
     const reference = this.learningReference(row)
     const conversation = await row.readConversation()
     const completedMap = [...(conversation?.messages || [])].reverse().find(message => message.role === 'assistant' && message.stage === 'guide' && message.status === 'complete' && message.content.trim()
@@ -118,6 +124,12 @@ export class QuestionCoachingService {
     const row = await this.ownedQuestion(userId, id), state = readCoaching(row.coachingState)
     observation?.mark('contextReadyMs')
     if (state.learningMap && !isLegacyHintMap(row, state) && !isStalePhotoMap(row, state)) {
+      yield { type: 'completed', result: await this.coaching(userId, id) }
+      return
+    }
+    const checkedMap = checkedPhotoMileageMap(row)
+    if (checkedMap) {
+      await this.saveCoaching(row, nextLearningMap(row, state, checkedMap))
       yield { type: 'completed', result: await this.coaching(userId, id) }
       return
     }
@@ -538,7 +550,14 @@ export function readModelMessages(state: CoachingState, row: any): CoachingModel
   return state.learningMap?.content && !isStalePhotoMap(row, state) ? [source, { role: 'assistant', content: state.learningMap.content }] : [source]
 }
 
-function mapContext(row: any): string { return JSON.stringify([row.correctAnswer, row.question.analysis || '']) }
+function checkedPhotoMileageMap(row: CoachingContext): string | undefined {
+  if (row.desktopPhotoSolve && row.target.kind === 'photo-session') return solvePhotoMileageLearningMap(row.question.title)
+}
+
+function mapContext(row: CoachingContext): string {
+  const checkedMap = checkedPhotoMileageMap(row)
+  return JSON.stringify(checkedMap ? { checkedMap } : [row.correctAnswer, row.question.analysis || ''])
+}
 function recordedMapContext(state: CoachingState): string {
   if (state.learningMapContext) return state.learningMapContext
   try {
@@ -558,8 +577,12 @@ export function preservePhotoMapAfterReferenceEnrichment(state: CoachingState, p
   }
   return sameAnswer ? { ...state, learningMapContext: JSON.stringify([current.correctAnswer, current.analysis || '']) } : null
 }
-function isStalePhotoMap(row: any, state: CoachingState): boolean {
-  return !!state.learningMap && (row.photoStudyOrigin || row.target.kind === 'photo-session') && recordedMapContext(state) !== mapContext(row)
+function isStalePhotoMap(row: CoachingContext, state: CoachingState & { historicalVersion?: boolean }): boolean {
+  if (!state.learningMap || (!row.photoStudyOrigin && row.target.kind !== 'photo-session')) return false
+  const recorded = recordedMapContext(state)
+  // A read-only revision cannot regenerate a map. Keep its original reference context readable.
+  if (state.historicalVersion && row.desktopPhotoSolve && recorded === JSON.stringify([row.correctAnswer, row.question.analysis || ''])) return false
+  return recorded !== mapContext(row)
 }
 function preserveMapContext(row: any, next: CoachingState) {
   if ((row.photoStudyOrigin || row.target.kind === 'photo-session') && next.learningMap && !next.learningMapContext) next.learningMapContext = recordedMapContext(row.coachingState || next)
