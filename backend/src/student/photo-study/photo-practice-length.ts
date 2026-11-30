@@ -27,8 +27,9 @@ type LengthSolution = { value: number; answerUnit: LengthUnit; target: string; e
 type InconsistentDistance = { invalid: true; target: string }
 
 function normalize(value: string) {
+  const unwrapMath = (_match: string, math: string) => ` ${math.replace(/\\ /g, ' ')} `
   const text = value.replace(/[！-～]/g, char => String.fromCharCode(char.charCodeAt(0) - 0xFEE0))
-    .replace(/\$([^$]+)\$/g, ' $1 ').replace(/\\\(([^]+?)\\\)/g, ' $1 ')
+    .replace(/\$([^$]+)\$/g, unwrapMath).replace(/\\\(([^]+?)\\\)/g, unwrapMath)
   if (/\d\s+\d/.test(text)) return
   return text.replace(/\s+/g, '').replace(/[−–﹣]/g, '-').toLowerCase()
 }

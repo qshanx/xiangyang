@@ -95,7 +95,7 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
   const invariantPractice = '把 $\\triangle ABC$ 绕点 $A$ 按逆时针方向旋转得到 $\\triangle AB^{\\prime}C^{\\prime}$。已知 $\\angle BAC=40^\\circ$，$AB=5$ cm，$AC=3$ cm，则下列结论正确的是（　）。'
   const invariantOptions = ['旋转角为 $140^\\circ$', '$AB^{\\prime}=5$ cm', '$AC^{\\prime}=5$ cm', '$\\angle B^{\\prime}AC^{\\prime}=140^\\circ$']
     .map((content, index) => ({ label: 'ABCD'[index], content }))
-  const mileagePractice = '某同学连续5天记录每天跑步路程，以8 km为标准，多于8 km记为正，不足记为负，记录如下：$-2,+3,-1,0,+4$（单位：km）。这5天一共跑了多少千米？'
+  const mileagePractice = '某同学连续5天记录每天跑步路程，以8 km为标准，多于8 km记为正，不足记为负，记录如下：$-2,\\ +3,\\ -1,\\ 0,\\ +4$（单位：km）。这5天一共跑了多少千米？'
   const mileageOptions = ['$8\\times5+(2+3+1+0+4)=50$ km', '$8\\times5+(-2+3-1+0+4)=44$ km', '$-2+3-1+0+4=4$ km', '$8\\times5+4+4=48$ km']
     .map((content, index) => ({ label: 'ABCD'[index], content }))
   let mileageGradeCalls = 0
