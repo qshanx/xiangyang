@@ -1,0 +1,19 @@
+{
+  "head": "1490a544022f63df63de1f31df5678190969d6a8",
+  "comparison": "https://github.com/qshanx/xiangyang/blob/fa8727dcdee380c79a05be6feec42e2d95361c39/issue-1399-photo-practice/comparison.png?raw=true",
+  "h5": "https://github.com/qshanx/xiangyang/blob/fa8727dcdee380c79a05be6feec42e2d95361c39/issue-1399-photo-practice/README.md",
+  "recording": "https://github.com/qshanx/xiangyang/blob/fa8727dcdee380c79a05be6feec42e2d95361c39/issue-1399-photo-practice/practice.mp4?raw=true",
+  "photoSource": {
+    "version": "xiangyang-photo-source/v1",
+    "repository": "qshanx/xiangyang",
+    "head": "1490a544022f63df63de1f31df5678190969d6a8",
+    "caseId": "WX-20261125-1888-Q23",
+    "imageSha256": "c42038f740638f12a38324f848623510a26a6ea7450f5477c75014a46bb75051",
+    "runner": "daoer-mac-ci",
+    "keyId": "mac-20260920",
+    "issuedAt": 1796051109,
+    "expiresAt": 1796655909,
+    "uploadedPageId": "85f1dce7-73b8-47b3-b355-ccb09fe790e3",
+    "signature": "-pY7p9r9ZaO8ZBG_ZG8haSab-Bg_mv28Z-puzORvGTY0nP3kng7A9uSEBb6VItsu8F-dGp4d0KkX5tIaEvGRAw"
+  }
+}
