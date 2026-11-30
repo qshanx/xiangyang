@@ -991,12 +991,14 @@ async function withPhotoVoice(setupVoice, verify, capabilities=false, options={}
   try {
     const page=await browser.newPage();page.setDefaultTimeout(8000)
     await page.setViewport({width:1440,height:900});await setupVoice(page)
-    await page.evaluateOnNewDocument(()=>localStorage.setItem('xy-token','photo-voice-test'))
+    await page.evaluateOnNewDocument(direct=>localStorage.setItem('xy-token',direct
+      ? 'header.'+btoa(JSON.stringify({sub:41,activeRole:'student'}))+'.synthetic-signature' : 'photo-voice-test'),options.direct)
     const snapshot={sessionId:'11111111-1111-4111-8111-111111111111',wrongQuestionId:1,version:1,phase:'guide',viewPhase:'guide',question:{title:'计算 2 + 3',hasSourceImage:false},messages:[]}
     if(options.practice){snapshot.viewPhase='practice';snapshot.canComplete=options.canComplete===true}
+    if(options.openPractice)snapshot.dialoguePractice={status:'active',rounds:[{id:'practice-1398',prompt:'计算 3 + 2',responseMode:'open',options:[],multiple:false,closed:false,responses:[]}]}
     if(capabilities){snapshot.learningMap={content:'She goes to school.'};snapshot.messages=[{role:'assistant',content:'She goes to school.'}]}
     if(options.historical)snapshot.historicalVersion=true
-    const actions=[];let gatewayAvailable=!['recover','disabled'].includes(capabilities),completeCalls=0
+    const actions=[];let gatewayAvailable=!['recover','disabled'].includes(capabilities),completeCalls=0,availabilityRequests=0
     const sourceImage=Buffer.from(await page.evaluate(()=>{
       const canvas=document.createElement('canvas');canvas.width=32;canvas.height=32
       const context=canvas.getContext('2d');context.fillStyle='#fff';context.fillRect(0,0,32,32)
@@ -1009,6 +1011,7 @@ async function withPhotoVoice(setupVoice, verify, capabilities=false, options={}
       let data=[]
       if(path==='/api/auth/me')data={activeRole:'student',availableRoles:['student']}
       else if(path==='/api/student/voice-input/availability'){
+        availabilityRequests++
         if(capabilities==='loading')return
         data=gatewayAvailable?{enabled:true}:{enabled:false,reason:capabilities==='disabled'?'not_configured':'temporarily_unavailable'}
       }
@@ -1025,19 +1028,22 @@ async function withPhotoVoice(setupVoice, verify, capabilities=false, options={}
           snapshot.completion={completedAt:'2026-10-13T00:00:00.000Z'}
         }
         if(body.action==='navigate')snapshot.viewPhase=body.viewPhase
-        if(body.action==='chat')snapshot.messages.push({role:'user',content:body.message})
+        if(body.action==='dialogue_answer'&&options.openPractice){
+          const round=snapshot.dialoguePractice.rounds[0]
+          round.responses.push({answer:body.message,requestId:body.requestId,verdict:'correct',feedback:'答案已核对'})
+          round.closed=true
+          snapshot.canComplete=true
+        }
+        if(body.action==='chat'||body.action==='dialogue_chat')snapshot.messages.push({role:'user',content:body.message,requestId:body.requestId})
         snapshot.version++
         if(path.endsWith('/stream'))return void request.respond({status:200,contentType:'text/event-stream',body:'event: done\ndata: '+JSON.stringify(snapshot)+'\n\n'})
         data=snapshot
       }
       void request.respond({status:200,contentType:'application/json',body:JSON.stringify({code:200,data})})
     })
-    await page.goto(`${baseUrl}/student/ai-teacher/wrong-question/1`)
+    await page.goto(options.direct ? `${baseUrl}/student/photo-study/sessions/${snapshot.sessionId}?returnTo=/student/photo-study` : `${baseUrl}/student/ai-teacher/wrong-question/1`)
     await page.waitForSelector('.photo-session-coach textarea')
-    if(capabilities==='loading'||capabilities==='disabled')await page.waitForFunction(()=>document.querySelector('textarea')?.placeholder==='说说你的想法，或上传解题过程…')
-    else if(capabilities==='recover')await page.waitForSelector('.voice-availability button')
-    else await page.waitForFunction(()=>document.querySelector('textarea')?.placeholder.includes('按住空格'))
-    await verify(page,actions,()=>{gatewayAvailable=true})
+    await verify(page,actions,()=>{gatewayAvailable=true},()=>availabilityRequests)
   } finally {await browser.close()}
 }
 
@@ -1295,14 +1301,82 @@ test('拍题学习补齐原记录英文朗读与粘贴拖入图片，双端保�
 })
 
 
-test('拍题语音连接失败可直接重试恢复，原文字草稿不丢失',{skip,timeout:20000},async()=>{
- await withPhotoVoice(async()=>{},async (page,_actions,recoverGateway)=>{
-  await page.type('.photo-session-coach textarea','保留我的证明')
-  recoverGateway()
-  await page.click('.voice-availability button')
-  await page.waitForFunction(()=>!document.querySelector('.voice-availability'))
-  assert.equal(await page.$eval('.photo-session-coach textarea',field=>field.value),'保留我的证明')
-  await page.$eval('.photo-session-coach textarea',field=>{field.value='';field.dispatchEvent(new Event('input',{bubbles:true}))})
-  await page.waitForFunction(()=>document.querySelector('textarea')?.placeholder.includes('按住空格'))
- },'recover')
+test('拍题变式辅导仅长按后检查语音，失败可继续打字、重试后须再长按',{skip,timeout:25000},async()=>{
+ await withVoiceReceiver(async ({setupVoice,received})=>{
+  await withPhotoVoice(async page=>{
+   await setupVoice(page)
+   await page.evaluateOnNewDocument(()=>{
+    const open=XMLHttpRequest.prototype.open
+    XMLHttpRequest.prototype.open=function(method,target,...rest){
+     if(method==='GET'&&new URL(target,document.baseURI).pathname==='/api/student/voice-input/availability'){
+      this.addEventListener('loadend',()=>{
+       if(this.status===200&&JSON.parse(this.responseText).data?.enabled===true){
+        // Let the response handler and render microtasks finish before the next gesture.
+        setTimeout(()=>{window.photoVoiceAvailabilitySettled=true},0)
+       }
+      },{once:true})
+     }
+     return open.call(this,method,target,...rest)
+    }
+   })
+  },async (page,actions,recoverGateway,availabilityRequests)=>{
+   const input='.photo-session-coach textarea[aria-label="给教练的消息"]'
+   const hold=async()=>{await page.focus(input);await page.keyboard.down('Space')}
+   assert.equal(availabilityRequests(),0,'打开拍题辅导不检查语音')
+   assert.equal(await page.$('.voice-availability'),null)
+   await page.type('.question-card [aria-label="题卡答案"]','5')
+   await page.click('.question-card > .primary')
+   await page.waitForSelector('[aria-label="本题作答反馈"]')
+   assert.equal(actions[0]?.action,'dialogue_answer')
+   assert.equal(actions[0]?.message,'5')
+   await page.type(input,'保留我的证明')
+   await page.keyboard.press('Space')
+   await page.type(input,'再补一步')
+   assert.equal(availabilityRequests(),0,'提交文字、打字和短按空格不检查语音')
+   await hold()
+   await page.waitForSelector('.voice-availability button')
+   await page.keyboard.up('Space')
+   assert.equal(availabilityRequests(),1)
+   assert.match(await page.$eval('.composer .voice-availability',field=>field.textContent),/语音暂时不可用，可以继续打字/)
+   assert.equal(await page.$eval(input,field=>field.value),'保留我的证明 再补一步')
+   await page.type(input,'，还能打字')
+   recoverGateway()
+   await page.click('.voice-availability button')
+   // The failure hint also disappears while the retry is still loading.
+   await page.waitForFunction(()=>window.photoVoiceAvailabilitySettled&&!document.querySelector('.voice-availability'))
+   assert.equal(availabilityRequests(),2,'重试只重新检查')
+   assert.equal(received.length,0)
+   assert.equal(await page.$('.voice-recording-feedback'),null)
+   await hold()
+   await page.waitForSelector('.voice-recording-feedback')
+   await page.keyboard.up('Space')
+   await page.waitForFunction(selector=>document.querySelector(selector)?.value==='保留我的证明 再补一步，还能打字音频已接收',{},input)
+   assert.equal(received.length,1)
+   assert.equal(actions.length,1,'语音回填不自动发送')
+   await page.click('.input-row button[type=submit]')
+   await page.waitForFunction(selector=>document.querySelector(selector)?.value==='',{},input)
+   assert.equal(actions[1]?.message,'保留我的证明 再补一步，还能打字音频已接收')
+  },'recover',{direct:true,practice:true,openPractice:true})
+ })
+})
+
+test('拍题变式辅导麦克风被拒后说明如何开启权限，保留草稿',{skip,timeout:15000},async()=>{
+ await withPhotoVoice(async page=>{
+  await page.evaluateOnNewDocument(()=>{
+   if(navigator.mediaDevices)Object.defineProperty(navigator.mediaDevices,'getUserMedia',{
+    value:()=>Promise.reject(new DOMException('Permission denied','NotAllowedError')),
+   })
+  })
+ },async(page,actions,_recover,availabilityRequests)=>{
+  const input='.photo-session-coach textarea[aria-label="给教练的消息"]'
+  await page.type(input,'保留草稿')
+  await page.keyboard.down('Space')
+  await page.waitForFunction(()=>document.querySelector('.learning-panel > .error')?.textContent?.includes('在网站权限中允许录音'))
+  await page.keyboard.up('Space')
+  assert.equal(availabilityRequests(),1)
+  assert.equal(await page.$eval(input,field=>field.value),'保留草稿')
+  assert.equal(await page.$eval(input,field=>field.readOnly),false)
+  assert.equal(await page.$('.voice-recording-feedback'),null)
+  assert.equal(actions.length,0)
+ },true,{direct:true,practice:true})
 })

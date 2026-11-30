@@ -250,3 +250,73 @@ test('一个下拉框选择与搜索错题本，搜索不改变题目范围，�
     assert.match(await page.$eval('.notebook-picker', e => e.textContent), /期末复习/)
   } finally { await browser.close() }
 })
+
+test('错题本切换订正状态后打开详情、关闭和刷新仍保留筛选', { skip: !base || !process.env.CHROME_EXECUTABLE_PATH, timeout: 45000 }, async t => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
+  const questions = [
+    { id: 1, questionId: 1, notebookId: 1, subject: '数学', title: '待订正合成题：计算 2+3', resolved: false, wrongCount: 1, knowledgePoints: [] },
+    { id: 2, questionId: 2, notebookId: 1, subject: '数学', title: '已订正合成题：计算 3+4', resolved: true, wrongCount: 1, knowledgePoints: [] },
+  ]
+  const replies = {
+    '/api/auth/me': { activeRole: 'student', availableRoles: ['student'] },
+    '/api/student/wrong-question-notebooks': [{ id: 1, name: '数学', count: 2 }],
+    '/api/student/wrong-questions': questions,
+    '/api/student/photo-study/batches/draft': null,
+  }
+  try {
+    for (const width of [1440, 390]) await t.test('宽度 ' + width, async t => {
+      const page = await browser.newPage()
+      try {
+        page.setDefaultTimeout(5000)
+        await page.setViewport({ width, height: 900, isMobile: width === 390, hasTouch: width === 390 })
+        await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'wrongbook-status-fixture'))
+        await page.setRequestInterception(true)
+        page.on('request', request => {
+          const path = new URL(request.url()).pathname
+          if (!path.startsWith('/api/')) return void request.continue()
+          void request.respond({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({ code: 200, data: Object.hasOwn(replies, path) ? replies[path] : [] }),
+          })
+        })
+        const state = async () => ({
+          status: await page.$eval('.statuses button[aria-pressed=true]', button => button.innerText.trim().split(/\s+/)[0]),
+          titles: await page.$$eval('.question-row', rows => rows.map(row => row.innerText.includes('已订正合成题') ? '已订正题' : '待订正题')),
+        })
+        const evidence = process.env.CORE_CI_ARTIFACTS
+        const screenshot = async name => {
+          if (!evidence) return
+          await mkdir(evidence, { recursive: true })
+          await page.screenshot({ path: join(evidence, 'wrongbook-status-' + width + '-' + name + '.png') })
+        }
+        await page.goto(base + '/student/wrong-book?book=list&notebook=1&status=pending')
+        await page.waitForSelector('.question-row', { visible: true })
+        assert.deepEqual(await state(), { status: '待订正', titles: ['待订正题'] })
+        await page.click('.statuses button:nth-child(2)')
+        await page.waitForFunction(() => document.querySelector('.question-row')?.innerText.includes('已订正合成题'))
+        await screenshot('01-filtered')
+        await page.click('.question-row')
+        await page.waitForSelector('[aria-label="查看错题"]', { visible: true })
+        assert.match(await page.$eval('[aria-label="查看错题"]', drawer => drawer.innerText), /已订正合成题/)
+        await page.click('button[aria-label="关闭错题详情"]')
+        await page.waitForSelector('[aria-label="查看错题"]', { hidden: true })
+        const returned = await state()
+        await screenshot('02-returned')
+        await page.reload({ waitUntil: 'domcontentloaded' })
+        await page.waitForSelector('.question-row', { visible: true })
+        const refreshed = await state()
+        await screenshot('03-refreshed')
+        t.diagnostic(JSON.stringify({ returned, refreshed, query: new URL(page.url()).search }))
+        const expected = { status: '已订正', titles: ['已订正题'] }
+        assert.deepEqual({ returned, refreshed }, { returned: expected, refreshed: expected })
+        assert.equal(new URL(page.url()).searchParams.get('notebook'), '1')
+      } finally {
+        await page.close()
+      }
+    })
+  } finally {
+    await browser.close()
+  }
+})
