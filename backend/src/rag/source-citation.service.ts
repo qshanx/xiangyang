@@ -4,6 +4,14 @@ import type { BoundCoachAnswer } from './ai-coach-answer-context'
 import { ChunkResult } from './retrieval.service'
 import { readBlockSourcePages } from '../blockify/blockify.types'
 
+const pageNumber = String.raw`(?:第\s*)?\d+`
+const pageRange = String.raw`${pageNumber}(?:\s*(?:页\s*)?[-–—~至到]\s*${pageNumber})?`
+const pageListSeparator = String.raw`(?:[、,]|以及|和|及|与|或)`
+const pdfPageClaim = new RegExp(
+  String.raw`(?:\bPDF\s*(?:物理(?:\s*页(?:码)?)?|页码|原页)?|物理\s*页(?:码)?)\s*:?\s*((?:${pageRange}(?:\s*页)?\s*${pageListSeparator}\s*)*${pageRange}\s*页)((?:\s*\[S\d+\])*)`,
+  'gi',
+)
+
 export interface SourceCitation {
   citationLabel: string
   knowledgeBaseId: number
@@ -334,7 +342,10 @@ export class SourceCitationService {
     const explicitOnly = policy === true || verifyPdf
     if (explicitOnly) {
       const opening = answer.trim().replace(/^[-*#>\s]+/, '').split(/[。！？\n]/u, 1)[0]
-      if (/教材资料不足以支持本题|(?:本书|这本书|教材|本册).{0,18}(?:没有|不包含|未涉及|不涉及|未找到)|不在.{0,36}(?:这本书|本书|本册|这册|教材)/u.test(opening)) return []
+      const refusal = policy === true
+        ? /教材资料不足以支持本题|(?:本书|这本书|教材|本册).{0,18}(?:没有|不包含|未涉及|不涉及|未找到)|不在.{0,36}(?:这本书|本书|本册|这册|教材)/u
+        : /教材资料不足以支持本题|(?:教材|课本|本书|本册).{0,10}(?:没有|未找到|未检索到)(?:可(?:核验|核对)的|(?:能)?(?:支持|回答)本题的|本题所需的|与本题相关的)(?:原文|资料|片段|依据)/u
+      if (refusal.test(opening)) return []
     }
     const labels = new Set<string>()
     const normalizedAnswer = answer.normalize('NFKC')
@@ -352,14 +363,21 @@ export class SourceCitationService {
     }
     const selected = sources.filter(source => labels.has(source.citationLabel))
     if (verifyPdf) {
-      const physicalPages = [...normalizedAnswer.replace(/\*\*/g, '').matchAll(/(?:\bPDF\s*(?:物理(?:页(?:码)?)?\s*)?|物理\s*页(?:码)?\s*)[:：]?\s*第?\s*(\d+)\s*(?:[-–—~至到]\s*(\d+)\s*)?页/gi)]
-        .map(([, start, end]) => [Number(start), Number(end ?? start)] as const)
+      const claims = [...normalizedAnswer.replace(/\*\*/g, '').matchAll(pdfPageClaim)].map(([, pages, adjacentLabels]) => ({
+        ranges: pages.split(new RegExp(pageListSeparator)).map(page => {
+          const [start, end = start] = page.match(/\d+/g)!.map(Number)
+          return { start, end }
+        }),
+        labels: Array.from(adjacentLabels.matchAll(/\[S(\d+)\]/gi), ([, label]) => `S${Number(label)}`),
+      }))
       return selected.filter(source => {
         if (!isPdfExcerpt(source)) return true
         const { pageStart, pageEnd = pageStart } = source
         if (!pageStart || !pageEnd) return false
         // The current reply can contradict an index match, but cannot supply a new source or move its link.
-        return physicalPages.length === 0 || physicalPages.some(([start, end]) => start <= pageEnd && end >= pageStart)
+        const linked = claims.filter(claim => claim.labels.includes(source.citationLabel))
+        const applicable = linked.length > 0 ? linked : claims
+        return applicable.length === 0 || applicable.some(claim => claim.ranges.some(({ start, end }) => start <= pageEnd && end >= pageStart))
       })
     }
     // 模型偶尔会遗漏 [S1]，但检索已经命中了授权教材。此时仍须保留

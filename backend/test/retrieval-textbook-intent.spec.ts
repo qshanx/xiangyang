@@ -83,6 +83,30 @@ test('普通教材对话用中文单元序号同时问标题和举例时召回�
   assert.match(missing[0].content, /第三单元/)
 })
 
+test('按教材查英文单元时，旧 Markdown 有章节标记也不替代缺少标记的正式 PDF', async () => {
+  const knowledgeBaseId = 90070
+  const pdf = { id: 90400, knowledgeBaseId, fileName: '【教材】八年级上册英语合成.pdf', qualityStatus: 2, _count: { chunks: 1 } }
+  const markdown = { ...pdf, id: 90401, fileName: '【教材】八年级上册英语合成.md' }
+  const documents = [pdf, markdown]
+  const outlines = [{ chapterLabel: 'UNIT 1', chapterTitle: 'Fun and Games', pageStart: 10, pageEnd: 19, sections: [] }]
+  const chunks = [
+    { id: 1, documentId: pdf.id, chunkIndex: 0, document: pdf, content: 'UNIT 1 Fun and Games. We play chess.', metadata: { pageStart: 10 } },
+    { id: 2, documentId: markdown.id, chunkIndex: 0, document: markdown, content: 'UNIT 1 Fun and Games. We play chess.',
+      metadata: { chapterPath: 'UNIT 1 Fun and Games', pageStart: 2 } },
+  ]
+  const service = new RetrievalService({
+    knowledgeBase: { findUnique: async () => ({ name: '合成教材' }) },
+    knowledgeDocument: { findMany: async () => documents, findUnique: async ({ where }: { where: { id: number } }) => documents.find(doc => doc.id === where.id) },
+    knowledgeChunk: { findMany: async () => chunks },
+    documentOutline: { findMany: async () => outlines },
+  } as any, { isLexicalMode: () => true, areKnowledgeBasesReady: async () => true } as any, {
+    getOutline: async () => outlines,
+  } as any)
+
+  const results = await service.retrieve('请按教材给第一单元的 chess 练习例句。', [knowledgeBaseId], 5, documents.map(doc => doc.id))
+  assert.deepEqual(results.map(result => [result.documentId, result.pageStart]), [[pdf.id, 10]])
+})
+
 test('英文教材不存在的 UNIT 必须返回确定性拒答', async () => {
   const service = new RetrievalService({} as any, {} as any, {
     getOutline: async () => [

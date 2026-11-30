@@ -936,16 +936,16 @@ export class RetrievalService {
       }
     }
 
-    // Chinese unit ordinals can refer to English UNIT labels. Only use this scope
-    // when the selected document's own indexed chapter paths confirm that label.
-    const localizedUnitResults = englishUnitPath
-      ? scored.filter(({ result }) => englishUnitPath.test(result.chapterPath || result.sectionPath || ''))
-      : []
-    const scopedHits = localizedUnitResults.length > 0 ? localizedUnitResults : scored
     const formalTextbookResults = /教材|课本|本书|本册/.test(question)
-      ? scopedHits.filter(item => /(?:教材|教科书).*\.pdf$/i.test(item.result.fileName))
+      ? scored.filter(item => /(?:教材|教科书).*\.pdf$/i.test(item.result.fileName))
       : []
-    let ranked = formalTextbookResults.length > 0 ? formalTextbookResults : scopedHits
+    const preferredResults = formalTextbookResults.length > 0 ? formalTextbookResults : scored
+    // Narrow to a matching UNIT only within the preferred sources. Legacy text
+    // with richer metadata must not displace the requested textbook PDF.
+    const localizedUnitResults = englishUnitPath
+      ? preferredResults.filter(({ result }) => englishUnitPath.test(result.chapterPath || result.sectionPath || ''))
+      : []
+    let ranked = localizedUnitResults.length > 0 ? localizedUnitResults : preferredResults
     // 学生的“X是什么”应先给出本版原定义，不能被较长片段中的聊天用语稀释。
     const concept = latestQuestion.match(/(?:^|[，,。！？!?])\s*(?:请问|请解释|解释一下)?([\u3400-\u9fffA-Za-z]{2,24})(?:是什么|的定义)/)?.[1]
       || latestQuestion.match(/(?:^|[，,。！？!?])\s*(?:请问)?什么是([\u3400-\u9fffA-Za-z]{2,24})(?=[，,。！？!?]|$)/)?.[1]
