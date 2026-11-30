@@ -72,7 +72,7 @@
           <div class="input-row"><button class="desktop-upload" type="button" aria-label="上传解题图片" :disabled="snapshot?.historicalVersion || busy || !!pending || voiceInputState !== 'idle'" @click="imageInput?.click()">＋<span> 上传解题过程</span></button><input ref="imageInput" type="file" accept="image/jpeg,image/png,image/webp" hidden @change="chooseImage" /><textarea ref="composerInput" v-model="input" aria-label="给教练的消息" rows="1" maxlength="4000" :aria-invalid="input.length > 4000" :aria-describedby="input.length > 4000 ? 'photo-coach-draft-limit' : undefined" :readonly="snapshot?.historicalVersion || busy || !!pending || voiceInputState !== 'idle'" :aria-busy="voiceInputState !== 'idle'" :placeholder="voiceInputState === 'preparing' ? '正在准备麦克风…' : voiceInputState === 'recording' ? (voiceKeyboardHeld ? '正在听，松开空格结束' : '正在听，请松开结束') : voiceInputState === 'transcribing' ? '正在识别语音…' : voiceInputAvailable && !input.trim() ? '输入想法，' + voiceInput.holdHint : '说说你的想法，或上传解题过程…'" @keydown="keydown" @pointerdown="beginVoiceInput" @pointerup="voiceInput.finish" @pointercancel="voiceInput.cancel" @keyup="voiceInput.keyup" @blur="voiceInputState !== 'transcribing' && voiceInput.cancel()" @compositionstart="voiceInput.cancelKeyboard" /><button v-if="busy" type="button" @click="stop">停止</button><button v-else class="primary" type="submit" :disabled="imagePreparing || imageOptimizationFailed || imageRestoreFailed || snapshot?.historicalVersion || !!pending || voiceInputState !== 'idle' || (!input.trim() && !image) || input.length > 4000">问教练</button></div>
           <p v-if="input.length > 4000" id="photo-coach-draft-limit" class="draft-limit-error" role="alert">文字超过 4000 字（当前 {{ input.length }} 字），已完整保留，请缩短后发送。</p>
           <p v-if="voiceInputState === 'preparing' || voiceInputState === 'transcribing'" class="voice-input-hint" role="status">{{ voiceInputState === 'preparing' ? '正在准备麦克风…' : '正在识别语音…' }}</p>
-          <VoiceInputAvailability :status="voiceInput.availabilityStatus.value" @retry="voiceInput.refreshAvailability" />
+          <VoiceInputAvailability :status="voiceInput.availabilityStatus.value" message="语音暂时不可用，可以继续打字。" @retry="voiceInput.refreshAvailability" />
         </form>
       </section>
     </div>
@@ -249,7 +249,9 @@ const voiceInput = useVoiceInput({
   },
   onError: message => { error.value = message },
 })
-const voiceInputState = voiceInput.state, voiceKeyboardHeld = voiceInput.keyboardHeld, voiceInputAvailable = voiceInput.available
+const voiceInputState = voiceInput.state, voiceKeyboardHeld = voiceInput.keyboardHeld
+const voiceInputAvailable = computed(() => !snapshot.value?.historicalVersion
+  && (voiceInput.available.value || voiceInput.availabilityStatus.value === 'unchecked'))
 const mapReadAloud = computed(() => ({ id: 'learning-map', content: snapshot.value?.learningMap?.content || '', role: 'assistant', streaming: false }))
 async function prepareMapSteps() {
   if (snapshot.value?.historicalVersion || busy.value || pending.value) return

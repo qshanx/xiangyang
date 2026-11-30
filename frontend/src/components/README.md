@@ -204,7 +204,7 @@ v2 每个呈现使用一个原生 form，所有可答块填写完整后一次提
 | 项目 | API / 正式消费者 |
 | --- | --- |
 | `VoiceRecordingFeedback` | 必需 `keyboardHeld: boolean`，可选 `anchor?: HTMLElement \| null`；无 slot/event；`AiTeacher`、`WrongQuestionCoach`、`PhotoSessionCoach` |
-| `VoiceInputAvailability` | 必需 `status: 'loading' \| 'ready' \| 'disabled' \| 'error'`；`retry()`；无 slot；当前仅 `WrongQuestionCoach`、`PhotoSessionCoach` |
+| `VoiceInputAvailability` | 必需 `status: 'unchecked' \| 'loading' \| 'ready' \| 'disabled' \| 'error'`，可选 `message?: string`；`retry()`；无 slot；当前仅 `WrongQuestionCoach`、`PhotoSessionCoach` |
 | `useVoiceInput` | 三页均接入；`surface` 为 `ai_coach` / `wrong_question` / `photo_session`；必需 `contextId`、`onTranscript`、`onError`，可选 `ensureContext`、`targetKey`、`draft`、`draftRevision` |
 | 返回状态 / 事件方法 | `available`、`availabilityStatus`、`state`、`keyboardHeld`、`holdHint`、`begin` / `finish` / `cancel`、`keydown` / `keyup` / `cancelKeyboard`、`refreshAvailability` |
 
@@ -224,6 +224,8 @@ v2 每个呈现使用一个原生 form，所有可答块填写完整后一次提
 这不是完整输入框集成范例；新消费者应读三页的 gesture/keydown、busy、历史版本、阶段与草稿修订条件，不能只复制两段展示标签。`AiTeacher` 有语音输入/录音展示，但目前未消费可用性提示组件，不扩大该提示的覆盖声明。
 
 最低保证：availability 仅 error 时提示重试且文字输入可继续；录音光晕仅 recording 时展示，pointer 与 keyboard 文案不同、`role=status`、不拦截点击并适配 viewport/输入框锚点。录音专用变量 `--gradient-voice-recording`、`--color-voice-recording-*` 是已批准的局部例外，保留 reduced-motion；不能改成每种主题主色。
+
+拍题辅导仅在确认长按后检查语音可用性。检查失败时，输入框旁的重试只重新检查；恢复后仍由学生再次长按发起录音。[#1398](https://github.com/qshanx/xiangyang/issues/1398)
 
 错题辅导和拍题辅导只保留输入框语音入口：电脑聚焦后按住空格、松开回填，手机长按空输入框；不再增加独立“按住说话”或话筒按钮。识别文字仅回填草稿，须手动发送。确认来源：[#1066 输入区纠正](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6379011293)。
 
