@@ -34,7 +34,7 @@ import {
 import { EmbeddingService } from '../rag/embedding.service'
 import { AiRouterService } from '../ai/ai-router.service'
 import type { AttachmentInfo } from '../ai/ai-router.service'
-import { SourceCitation, SourceCitationService } from '../rag/source-citation.service'
+import { isPdfCitation, SourceCitation, SourceCitationService } from '../rag/source-citation.service'
 import { getStudentAccessibleKbIds } from './student-kb-access'
 import { LocalDocumentVersionSourceStorage } from '../knowledge-admin/local-document-version-source-storage'
 import { DOCUMENT_VERSION_SOURCE_STORAGE, type DocumentVersionSourceStorage } from '../knowledge-admin/document-versioning.ports'
@@ -137,7 +137,7 @@ const unverifiedTextbookSourceNotice = '当前无法核验所选教材的相关�
 const pdfCitationInstruction = '引用教材时，在实际由本轮片段支持的结论后标注对应编号（如 [S1]）。PDF 物理页只使用该片段的物理页码；没有支持时说明，勿引用其他页。'
 
 function guidePdfCitations(options: AnswerOptions, sources: SourceCitation[]): void {
-  if (sources.some(source => source.fileType === 'pdf')) {
+  if (sources.some(isPdfCitation)) {
     options.conversationBackground = [options.conversationBackground, pdfCitationInstruction].filter(Boolean).join('\n')
   }
 }

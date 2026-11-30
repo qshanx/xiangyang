@@ -31,6 +31,10 @@ export interface SourceCitation {
   snippet: string
 }
 
+export function isPdfCitation(source: Pick<SourceCitation, 'fileType'>): boolean {
+  return ['pdf', 'application/pdf'].includes(source.fileType?.toLowerCase())
+}
+
 @Injectable()
 export class SourceCitationService {
   constructor(@Inject('PRISMA') private readonly prisma: PrismaClient) {}
@@ -337,7 +341,7 @@ export class SourceCitationService {
   }
 
   selectForAnswer(answer: string, sources: SourceCitation[], policy: boolean | 'textbook-pdf' = false): SourceCitation[] {
-    const isPdfExcerpt = (source: SourceCitation) => source.fileType === 'pdf' && source.chunkId !== 0
+    const isPdfExcerpt = (source: SourceCitation) => isPdfCitation(source) && source.chunkId !== 0
     const verifyPdf = policy === 'textbook-pdf' && sources.some(isPdfExcerpt)
     const explicitOnly = policy === true || verifyPdf
     if (explicitOnly) {

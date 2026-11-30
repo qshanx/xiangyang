@@ -91,7 +91,7 @@ test('resolve projects a ready document version ref without deriving it from the
           versionRef: 'document-version:7:3',
           documentId: 7,
           sourceFileNameSnapshot: '数学七年级下册.pdf',
-          sourceFileType: 'pdf',
+          sourceFileType: 'application/pdf',
           sourceFileHash: 'version-hash',
           document: {
             id: 7,
@@ -106,7 +106,7 @@ test('resolve projects a ready document version ref without deriving it from the
         id: 11,
         chunkIndex: 4,
         content: '三角形任意两边之和大于第三边。',
-        metadata: {},
+        metadata: { pageStart: 42 },
         blockIdRange: { blockIndices: [] },
       }],
     },
@@ -127,6 +127,9 @@ test('resolve projects a ready document version ref without deriving it from the
   assert.equal(source.documentVersionId, 41)
   assert.equal(source.documentVersionRef, 'document-version:7:3')
   assert.equal(source.fileHash, 'version-hash')
+  assert.equal(source.fileType, 'application/pdf')
+  assert.deepEqual(service.selectForAnswer('正文没有明确引用。', [source], 'textbook-pdf'), [])
+  assert.deepEqual(service.selectForAnswer('教材依据见 PDF 第 42 页。[S1]', [source], 'textbook-pdf'), [source])
   assert.deepEqual(versionQueries, [{
     where: { id: 41, documentId: { in: [7] }, status: 'ready' },
     include: { document: { include: { knowledgeBase: { select: { id: true, name: true } } } } },

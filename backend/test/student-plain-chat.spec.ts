@@ -409,7 +409,7 @@ test('普通选书问答保存实际引用的同版 PDF 原页，不保存与正
   const candidates = [33, 10, 12].map((pageStart, index) => ({
     citationLabel: `S${index + 1}`, knowledgeBaseId: 11, knowledgeBaseName: '合成数学',
     documentId: 21, documentVersionId: 7, documentVersionRef: 'document-version:21:1',
-    chunkId: 50 + index, documentName: '合成教材.pdf', fileType: 'pdf', fileHash: 'f'.repeat(64),
+    chunkId: 50 + index, documentName: '合成教材.pdf', fileType: 'Application/PDF', fileHash: 'f'.repeat(64),
     pageStart, pageEnd: pageStart, snippet: `第${pageStart}页正文`,
   }))
   const citationService = new SourceCitationService(f.prisma)
