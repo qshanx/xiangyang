@@ -1,11 +1,11 @@
 <template>
   <p v-if="status === 'error'" class="voice-availability" role="status">
-    语音连接暂时失败，文字输入可以继续。
+    {{ message || '语音连接暂时失败，文字输入可以继续。' }}
     <button type="button" @click="$emit('retry')">重试语音连接</button>
   </p>
 </template>
 <script setup lang="ts">
-defineProps<{ status: 'loading' | 'ready' | 'disabled' | 'error' }>()
+defineProps<{ status: 'unchecked' | 'loading' | 'ready' | 'disabled' | 'error'; message?: string }>()
 defineEmits<{ retry: [] }>()
 </script>
 <style scoped>

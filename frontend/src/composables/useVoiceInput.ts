@@ -30,14 +30,16 @@ type VoiceOperation = {
 
 const LONG_PRESS_MS = 350
 const SPACE_HOLD_MS = 300
+const AVAILABILITY_TIMEOUT_MS = 5_000
 const TRANSCRIPTION_TIMEOUT_MS = 5_000
 
 // getUserMedia cannot be aborted. Keep its pending request across component lifetimes.
 let pendingMicrophoneRequest: Promise<MediaStream> | undefined
 
 export function useVoiceInput(options: VoiceInputOptions) {
+  const checkOnGesture = options.surface === 'photo_session'
   const available = ref(false)
-  const availabilityStatus = ref<'loading' | 'ready' | 'disabled' | 'error'>('loading')
+  const availabilityStatus = ref<'unchecked' | 'loading' | 'ready' | 'disabled' | 'error'>(checkOnGesture ? 'unchecked' : 'loading')
   let availabilityRevision = 0, mounted = true
   const state = ref<VoiceInputState>('idle')
   const keyboardHeld = ref(false)
@@ -52,24 +54,33 @@ export function useVoiceInput(options: VoiceInputOptions) {
   let nextOperationId = 0
   let operation: VoiceOperation | undefined
 
-  async function refreshAvailability() {
+  async function refreshAvailability(signal?: AbortSignal) {
     const revision = ++availabilityRevision
+    const previousStatus = availabilityStatus.value
     availabilityStatus.value = 'loading'
     try {
-      const response: any = await request.get('/student/voice-input/availability')
-      if (!mounted || revision !== availabilityRevision) return
+      const response: any = await request.get('/student/voice-input/availability',
+        checkOnGesture ? { signal, timeout: AVAILABILITY_TIMEOUT_MS } : undefined)
+      if (!mounted || revision !== availabilityRevision || signal?.aborted) return false
       const value = response?.data || response
       available.value = value?.enabled === true
       availabilityStatus.value = available.value ? 'ready' : value?.reason === 'temporarily_unavailable' ? 'error' : 'disabled'
     } catch {
-      if (!mounted || revision !== availabilityRevision) return
+      if (!mounted || revision !== availabilityRevision || signal?.aborted) return false
       available.value = false
       availabilityStatus.value = 'error'
+    } finally {
+      if (mounted && revision === availabilityRevision && signal?.aborted) availabilityStatus.value = previousStatus
     }
+    return available.value
+  }
+
+  function canBeginGesture() {
+    return checkOnGesture ? availabilityStatus.value === 'unchecked' || availabilityStatus.value === 'ready' : available.value
   }
 
   function begin(event: PointerEvent) {
-    if (!available.value || state.value !== 'idle' || operation || keyboardHeld.value) return
+    if (!canBeginGesture() || state.value !== 'idle' || operation || keyboardHeld.value) return
     pointerId = event.pointerId
     ;(event.currentTarget as HTMLElement | null)?.setPointerCapture?.(event.pointerId)
     const current = startOperation(event.currentTarget as HTMLTextAreaElement | null)
@@ -84,7 +95,7 @@ export function useVoiceInput(options: VoiceInputOptions) {
     }
     if (keyboardHeld.value) { event.preventDefault(); return true }
     const target = event.currentTarget as HTMLTextAreaElement | null
-    if (!canStart || !available.value || state.value !== 'idle' || operation || event.repeat || !target) return false
+    if (!canStart || !canBeginGesture() || state.value !== 'idle' || operation || event.repeat || !target) return false
     const original = target.value
     const start = target.selectionStart, end = target.selectionEnd
     const withSpace = original.slice(0, start) + ' ' + original.slice(end)
@@ -184,6 +195,14 @@ export function useVoiceInput(options: VoiceInputOptions) {
       }
       current.contextId = contextId as VoiceContext
       current.targetKey = targetKeyFor(current.contextId)
+      if (checkOnGesture) {
+        const enabled = await refreshAvailability(current.controller.signal)
+        if (!isCurrent(current)) return
+        if (!enabled) {
+          invalidate('idle')
+          return
+        }
+      }
       stage = '申请麦克风'
       const candidate = await acquireMicrophone(() => isCurrent(current))
       if (!candidate) return
@@ -309,7 +328,7 @@ export function useVoiceInput(options: VoiceInputOptions) {
   const cancelWhenHidden = () => { if (document.visibilityState === 'hidden') cancel() }
   const cancelOnPageHide = () => cancel()
   onMounted(() => {
-    void refreshAvailability()
+    if (!checkOnGesture) void refreshAvailability()
     document.addEventListener('visibilitychange', cancelWhenHidden)
     window.addEventListener('pagehide', cancelOnPageHide)
     window.addEventListener('blur', cancelKeyboard)
