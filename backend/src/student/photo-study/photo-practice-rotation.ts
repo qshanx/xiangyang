@@ -1,11 +1,12 @@
 import type { UploadedWrongQuestionGeometryDiagram } from '../student-wrong-question-ai-analysis.service'
 
 const coordinateOption = /^\(([+-]?\d{1,5}),([+-]?\d{1,5})\)$/
+const angleCorrespondence = String.raw`点?\k<point>的对应点是点?\k<point>',点?\k<other>的对应点是点?\k<other>'`
 const triangleAngleQuestion = new RegExp(
-  String.raw`^(?:如图(?:所示)?[,。])?(?:将|把)△(?<center>[A-Z])(?<point>[A-Z])(?<other>[A-Z])绕点\k<center>(?:按)?(?:顺|逆)时针旋转(?<rotation>\d{1,3})°(?:后)?得到△\k<center>\k<point>'\k<other>'` +
-  String.raw`(?:\(点?\k<point>的对应点是\k<point>',点?\k<other>的对应点是\k<other>'\))?[。,]连接(?:线段)?\k<point>\k<point>'[。,]` +
+  String.raw`^(?:如图(?:所示)?[,。])?(?:将|把)△(?<center>[A-Z])(?<point>[A-Z])(?<other>[A-Z])绕点\k<center>(?:按)?(?:顺|逆)时针旋转(?<rotation>\d{1,3})°(?:后)?得到△\k<center>'?\k<point>'\k<other>'` +
+  String.raw`(?:\(${angleCorrespondence}\)|[。,]${angleCorrespondence})?[。,]连接(?:线段)?\k<point>\k<point>'[。,]` +
   String.raw`(?:若|已知|如果)∠(?:\k<point>'\k<point>\k<other>|\k<other>\k<point>\k<point>')=(?<offset>\d{1,3})°[,。]` +
-  String.raw`(?:则|求)∠(?:\k<center>\k<point>\k<other>|\k<other>\k<point>\k<center>)(?:的大小)?(?:是|为|等于)?(?:\(\))?[。?]?$`,
+  String.raw`(?:则|求)∠(?:\k<center>\k<point>\k<other>|\k<other>\k<point>\k<center>|\k<point>\k<point>'\k<other>'|\k<other>'\k<point>'\k<point>)(?:的大小)?(?:是|为|等于)?(?:\(\))?[。?]?$`,
 )
 
 export function detectPhotoPracticeAngleAmbiguity(stem: string, diagram?: UploadedWrongQuestionGeometryDiagram) {
@@ -15,13 +16,11 @@ export function detectPhotoPracticeAngleAmbiguity(stem: string, diagram?: Upload
   const rotation = Number(match.rotation)
   const offset = Number(match.offset)
   if (rotation <= 0 || rotation >= 180 || offset <= 0 || offset >= 180) return false
-  // Both reflected rays are allowed. The requested angle is the smaller angle between the two rays.
-  const baseAngle = (180 - rotation) / 2
-  const difference = Math.abs(baseAngle - offset)
-  const sum = baseAngle + offset
-  const reflected = Math.min(sum, 360 - sum)
-  return difference > 0 && reflected < 180 && difference !== reflected
-    && !(diagram && showsTriangleAnglePosition(diagram, match.point, [match.center, `${match.point}'`, match.other]))
+  // Check whether either reflected ray makes the original triangle collinear.
+  // When both triangles are possible, they give different angles at either vertex.
+  const originalBaseAngle = (180 - rotation) / 2
+  if (originalBaseAngle === offset || originalBaseAngle + offset === 180) return false
+  return !(diagram && showsTriangleAnglePosition(diagram, match.point, [match.center, `${match.point}'`, match.other]))
 }
 
 function showsTriangleAnglePosition(diagram: UploadedWrongQuestionGeometryDiagram, vertex: string, ends: string[]) {
@@ -84,4 +83,41 @@ function normalizeRotationMath(value: string) {
   return value.normalize('NFKC').replace(/−/g, '-').replace(/[′’]/g, "'")
     .replace(/\^\{?\\circ\}?/g, '°').replace(/\^\{?\\prime\}?/g, "'")
     .replace(/\\(?:left|right)\b/g, '').replace(/\\[()[\]]/g, '').replace(/[\s$]/g, '')
+}
+
+const segmentOverlap = new RegExp(
+  String.raw`绕点?[A-Z](?:按)?(?:(?:顺|逆)时针(?:方向)?)?旋转(?:了?\d{1,3}(?:\.\d+)?°)?` +
+  String.raw`(?:后[,。]?(?:使得?|让)?|[,。]?(?:使得?|让))(?:(?:两条)?线段|边)?([A-Z]'?[A-Z]'?)(?:与|和)(?:线段|边)?([A-Z]'?[A-Z]'?)(?:完全)?重合(?=[,。.;]|$)`,
+)
+const segmentLength = /(?:^|[,.。;:!?、(]|已知|且|其中|及|和|与)(?:线段|边)?([A-Z]'?[A-Z]'?)=(\d{1,6})(?:\.(\d{1,3}))?(毫米|厘米|米|mm|cm|m)(?=$|[,。;:!?、)及且和与])/g
+const micrometersPerUnit = { 毫米: 1_000, 厘米: 10_000, 米: 1_000_000, mm: 1_000, cm: 10_000, m: 1_000_000 }
+
+function segmentKey(label: string) {
+  return label.split(/(?=[A-Z])/).sort().join('')
+}
+
+export function detectPhotoPracticeSegmentOverlapContradiction(stem: string): boolean {
+  const text = normalizeRotationMath(stem.replace(/\\(?:[,;! ]|qquad\b|quad\b)|~/g, ''))
+    .replace(/\\(?:text|mathrm)\{(毫米|厘米|米|mm|cm|m)\}/g, '$1')
+    .replace(/\\overline\{([A-Z]'?[A-Z]'?)\}/g, '$1')
+  // A question about whether coincidence is possible may have a valid negative answer.
+  if (/(?:能否|可否|能不能|可不可以|是否(?:能|可以|可行|成立|可能)|(?:可行|可能|成立|可以|能做到|能实现)吗|(?:无法|不能|不可能|未能)(?:将|把))/.test(text)) return false
+
+  const overlap = segmentOverlap.exec(text)
+  if (!overlap) return false
+  const first = segmentKey(overlap[1]), second = segmentKey(overlap[2])
+  if (first === second) return false
+
+  const lengths = new Map<string, number>()
+  const givens = text.slice(0, overlap.index)
+  for (const [, label, whole, fraction = '', unit] of givens.matchAll(segmentLength)) {
+    const key = segmentKey(label)
+    if (key !== first && key !== second) continue
+    // Use integer micrometers so equivalent decimal lengths compare exactly.
+    const length = Number(whole + fraction) * micrometersPerUnit[unit as keyof typeof micrometersPerUnit] / 10 ** fraction.length
+    const previous = lengths.get(key)
+    if (length === 0 || (previous !== undefined && previous !== length)) return false
+    lengths.set(key, length)
+  }
+  return lengths.size === 2 && lengths.get(first) !== lengths.get(second)
 }
