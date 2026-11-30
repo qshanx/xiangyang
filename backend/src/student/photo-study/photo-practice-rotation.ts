@@ -84,3 +84,40 @@ function normalizeRotationMath(value: string) {
     .replace(/\^\{?\\circ\}?/g, '°').replace(/\^\{?\\prime\}?/g, "'")
     .replace(/\\(?:left|right)\b/g, '').replace(/\\[()[\]]/g, '').replace(/[\s$]/g, '')
 }
+
+const segmentOverlap = new RegExp(
+  String.raw`绕点?[A-Z](?:按)?(?:(?:顺|逆)时针(?:方向)?)?旋转(?:了?\d{1,3}(?:\.\d+)?°)?` +
+  String.raw`(?:后[,。]?(?:使得?|让)?|[,。]?(?:使得?|让))(?:(?:两条)?线段|边)?([A-Z]'?[A-Z]'?)(?:与|和)(?:线段|边)?([A-Z]'?[A-Z]'?)(?:完全)?重合(?=[,。.;]|$)`,
+)
+const segmentLength = /(?:^|[,.。;:!?、(]|已知|且|其中|及|和|与)(?:线段|边)?([A-Z]'?[A-Z]'?)=(\d{1,6})(?:\.(\d{1,3}))?(毫米|厘米|米|mm|cm|m)(?=$|[,。;:!?、)及且和与])/g
+const micrometersPerUnit = { 毫米: 1_000, 厘米: 10_000, 米: 1_000_000, mm: 1_000, cm: 10_000, m: 1_000_000 }
+
+function segmentKey(label: string) {
+  return label.split(/(?=[A-Z])/).sort().join('')
+}
+
+export function detectPhotoPracticeSegmentOverlapContradiction(stem: string): boolean {
+  const text = normalizeRotationMath(stem.replace(/\\(?:[,;! ]|qquad\b|quad\b)|~/g, ''))
+    .replace(/\\(?:text|mathrm)\{(毫米|厘米|米|mm|cm|m)\}/g, '$1')
+    .replace(/\\overline\{([A-Z]'?[A-Z]'?)\}/g, '$1')
+  // A question about whether coincidence is possible may have a valid negative answer.
+  if (/(?:能否|可否|能不能|可不可以|是否(?:能|可以|可行|成立|可能)|(?:可行|可能|成立|可以|能做到|能实现)吗|(?:无法|不能|不可能|未能)(?:将|把))/.test(text)) return false
+
+  const overlap = segmentOverlap.exec(text)
+  if (!overlap) return false
+  const first = segmentKey(overlap[1]), second = segmentKey(overlap[2])
+  if (first === second) return false
+
+  const lengths = new Map<string, number>()
+  const givens = text.slice(0, overlap.index)
+  for (const [, label, whole, fraction = '', unit] of givens.matchAll(segmentLength)) {
+    const key = segmentKey(label)
+    if (key !== first && key !== second) continue
+    // Use integer micrometers so equivalent decimal lengths compare exactly.
+    const length = Number(whole + fraction) * micrometersPerUnit[unit as keyof typeof micrometersPerUnit] / 10 ** fraction.length
+    const previous = lengths.get(key)
+    if (length === 0 || (previous !== undefined && previous !== length)) return false
+    lengths.set(key, length)
+  }
+  return lengths.size === 2 && lengths.get(first) !== lengths.get(second)
+}

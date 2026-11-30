@@ -1,5 +1,5 @@
 import { solvePhotoPracticeSet, solvePhotoPracticeSetCardinality } from './photo-study/photo-practice-set'
-import { detectPhotoPracticeAngleAmbiguity, detectPhotoPracticeTranslationContradiction, solvePhotoPracticeRotation } from './photo-study/photo-practice-rotation'
+import { detectPhotoPracticeAngleAmbiguity, detectPhotoPracticeSegmentOverlapContradiction, detectPhotoPracticeTranslationContradiction, solvePhotoPracticeRotation } from './photo-study/photo-practice-rotation'
 import { missingTriangleBoardOrientation } from './photo-study/photo-practice-triangle-board'
 import { solvePhotoPracticeInterval } from './photo-study/photo-practice-interval'
 import { solveMobilePhotoPracticeCondition, solvePhotoPracticeCondition } from './photo-study/photo-practice-condition'
@@ -993,6 +993,12 @@ export class StudentWrongQuestionAiAnalysisService {
       return { independentlyAssessed: true, hintProvided: false, target: '坐标旋转', reply: feedback,
         decision: 'explain', reason, question: null, assessment: { verdict: 'unclear', quote: message, feedback } }
     }
+    if (verifyUniqueChoice && detectPhotoPracticeSegmentOverlapContradiction(prompt)) {
+      const reason = '旋转保持线段长度，两条不等长的线段不能完全重合。'
+      const feedback = reason + '这次无法可靠判定，已保留你的作答，可以换一道题。'
+      return { independentlyAssessed: true, hintProvided: false, target: '旋转性质', reply: feedback,
+        decision: 'explain', reason, question: null, assessment: { verdict: 'unclear', quote: message, feedback } }
+    }
     const canSolveChoice = type === 'single_choice' && !requireReason && !diagram
     const condition = canSolveChoice ? solvePhotoPracticeCondition(prompt, options) : undefined
     const solvedChoice = condition ? { ...condition, target: '必要与充分条件' }
@@ -1185,6 +1191,9 @@ export class StudentWrongQuestionAiAnalysisService {
             }
             if (detectPhotoPracticeTranslationContradiction(result.question.prompt, result.question.options || [])) {
               throw new WrongQuestionDialogueValidationError('question.rotation.translation_contradiction')
+            }
+            if (detectPhotoPracticeSegmentOverlapContradiction(result.question.prompt)) {
+              throw new WrongQuestionDialogueValidationError('question.rotation.segment_overlap_contradiction')
             }
             if (await this.verifyDesktopPhotoChoice(result.question, model, desktopPracticeDeadline, observation) !== result.question.answer) {
               throw new WrongQuestionDialogueValidationError('question.options.correctness_not_unique')

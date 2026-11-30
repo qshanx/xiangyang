@@ -1209,6 +1209,38 @@ test('#1344 历史同向平移矛盾题提交后保留一条暂未判定回执�
   await assert.rejects(service.learningAction(8, target, { action: 'complete', version: saved.version, requestId: 'old-1344-complete', message: '' }), /先完成并答对/)
 })
 
+test('#1344 历史不等长线段重合题选择 B 保留暂未判定且不能完成', async () => {
+  const target = { kind: 'photo-session' as const, id: 'historical-segment-overlap-1344' }
+  const f = fixture(target, true)
+  const load = f.store.load
+  f.store.load = async (...args) => ({ ...await load(...args), desktopPhotoSolve: true })
+  const prompt = '在 △ABC 中，AB = 6 cm，AC = 4 cm，∠BAC = 80°。将 △ABC 绕点 A 逆时针旋转，使 AB 与 AC 重合，点 B 的对应点为 B′，点 C 的对应点为 C′。下列结论正确的是（　）。'
+  const options = ['旋转角为100°', 'AB′=6 cm', 'AC′=6 cm', '∠B′AC′=100°']
+    .map((content, index) => ({ label: 'ABCD'[index], content }))
+  f.ai.dialoguePracticeTurn = async () => ({ target: '旋转性质', hintProvided: false, reply: '请作答。', reason: '旧题', decision: 'ask', assessment: null,
+    question: { prompt, questionType: 'single_choice', responseMode: 'choice', answer: 'B', rubric: '旧题记录 B', options } })
+  const started = await f.common.learningAction(8, target, { action: 'navigate', viewPhase: 'practice', message: '', version: 0, requestId: 'old-segment-open' })
+  const { common, requests } = brokenPhotoDialogue(f, () => JSON.stringify({
+    target: '旋转性质', hintProvided: false, reply: '选对了。', reason: '旋转保持长度。', decision: 'explain', question: null,
+    verifiedAnswers: ['B'], explanation: 'AB′=6 cm。',
+    optionChecks: options.map(({ label }) => ({ label, correct: label === 'B' })),
+    assessment: { verdict: 'correct', quote: 'B', feedback: '选对了。' },
+  }))
+  const command = { action: 'dialogue_answer', message: 'B', questionId: 'old-segment-open', version: started.version, requestId: 'old-segment-submit' }
+  const saved = await common.learningAction(8, target, command)
+  const responses = saved.dialoguePractice?.rounds[0].responses
+  assert.equal(responses?.length, 1)
+  assert.equal(responses?.[0].answer, 'B')
+  assert.equal(responses?.[0].verdict, 'unclear')
+  assert.match(responses?.[0].feedback || '', /不等长的线段/)
+  assert.equal(saved.dialoguePractice?.progress.incorrectStreak, 0)
+  assert.equal(saved.canComplete, false)
+  assert.deepEqual(await common.coaching(8, target), saved)
+  assert.deepEqual(await common.learningAction(8, target, command), saved)
+  assert.equal(requests.length, 0)
+  await assert.rejects(common.learningAction(8, target, { action: 'complete', version: saved.version, requestId: 'old-segment-complete', message: '' }), /先完成并答对/)
+})
+
 const liveTriangleFillIn = '将一块含 30° 角的直角三角板 ABC（∠C=90°，∠B=30°）绕点 A 按顺时针方向旋转到 △AB₁C₁ 的位置，使点 C、A、B₁ 在同一条直线上。旋转角等于 ______ 度。'
 const liveTriangleFillInCard = { prompt: liveTriangleFillIn, questionType: 'fill_blank' as const, responseMode: 'open' as const,
   answer: '120', rubric: '按三角板方位计算旋转角。', blanks: [{ id: 'angle' }] }
