@@ -1,0 +1,19 @@
+{
+  "head": "4b6f4c09552ba246d602489ef0406fc85015d987",
+  "comparison": "https://github.com/qshanx/xiangyang/blob/c8b52c29c98b79140e7faf9356bad52f80749f2c/segment-overlap-1344/comparison.png?raw=true",
+  "h5": "https://github.com/qshanx/xiangyang/blob/c8b52c29c98b79140e7faf9356bad52f80749f2c/segment-overlap-1344/README.md",
+  "recording": "https://github.com/qshanx/xiangyang/blob/c8b52c29c98b79140e7faf9356bad52f80749f2c/segment-overlap-1344/first-practice.mp4",
+  "photoSource": {
+    "version": "xiangyang-photo-source/v1",
+    "repository": "qshanx/xiangyang",
+    "head": "4b6f4c09552ba246d602489ef0406fc85015d987",
+    "caseId": "WX-20261125-1898",
+    "imageSha256": "ae245cd57d5b2cda6bb9611227b0f147b01de61ff46516114ba42ee23bc00f86",
+    "runner": "daoer-mac-ci",
+    "keyId": "mac-20260920",
+    "issuedAt": 1796003397,
+    "expiresAt": 1796608197,
+    "uploadedPageId": "02b9d924-b1bc-4c30-ae5e-7573ec81a69f",
+    "signature": "_RxuAViPc675NXaZo_8qVJ98R0ZoF0cI-an9KJmTQ2YUgHwE28rYkirRXVOLK-nU2evAXjN4-U9EkEk4J0seDg"
+  }
+}
