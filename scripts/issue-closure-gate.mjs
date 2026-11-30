@@ -10,6 +10,7 @@ export const digest = issue => createHash('sha256').update(`${issue.title}\n${is
 const text = v => typeof v === 'string' && v.trim().length > 0
 const sha = v => typeof v === 'string' && /^[a-f0-9]{40}$/.test(v)
 const trusted = c => ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(c.author_association)
+const designatedMaintainer = (c, approvers) => trusted(c) && c.user?.type === 'User' && approvers.includes(c.user.login)
 const link = v => typeof v === 'string' && /^https:\/\/[^\s]+$/.test(v)
 
 // Parse data only. Never execute a test command or follow a URL supplied in a comment.
@@ -38,9 +39,13 @@ export function assess(issue, comments, approvers) {
     if (issue.state === 'closed' && issue.state_reason !== 'not_planned') {
       errors.push('取消、重复或不再处理的任务应以 not_planned 关闭。')
     }
+    if (Object.hasOwn(record, 'decision')) {
+      if (!text(record.decision)) errors.push('缺少明确的关闭决定及来源。')
+      if (!designatedMaintainer(comment, approvers)) errors.push('关闭决定记录须由指定维护账号提交。')
+      return { errors, record, comment }
+    }
     const command = `/accept #${issue.number} not-planned ${comment.id}`
-    // Cancellation still requires the designated maintainer to confirm the current record.
-    const approved = comments.some(c => c.user?.type === 'User' && approvers.includes(c.user.login) && trusted(c) && c.body?.trim() === command && Date.parse(c.created_at) > Date.parse(comment.updated_at))
+    const approved = comments.some(c => designatedMaintainer(c, approvers) && c.body?.trim() === command && Date.parse(c.created_at) > Date.parse(comment.updated_at))
     if (!approved) errors.push(`缺少指定验收人的新确认：${command}（必须晚于验收记录最后编辑）。`)
     return { errors, record, comment, command }
   }
@@ -96,7 +101,7 @@ export async function runGate({ api, repository, number, approvers, verifyCI, dr
   if (!ok) await api('PATCH', `${root}/issues/${number}`, { state: 'open' })
   const revision = result.record?.revision || result.record?.kind || 'missing'
   const verified = result.record?.kind === 'not_planned'
-    ? '已核对关闭理由及维护者确认。'
+    ? '已核对关闭理由及维护者决定记录。'
     : '已核对交付证据结构及所需 CI 证明。业务验收依据见验收记录。'
   const body = `${auditMarker}\n${ok ? '关闭校验通过' : '关闭校验未通过，已重新打开'}。\n\n${ok ? `验收记录：${result.comment.html_url}\n版本：${revision}\n${verified}` : result.errors.map(e => `- ${e}`).join('\n')}\n\n配置说明：docs/agents/issue-closure-gate.md`
   if (!comments.some(c => c.user?.type === 'Bot' && c.body === body)) await api('POST', `${root}/issues/${number}/comments`, { body })

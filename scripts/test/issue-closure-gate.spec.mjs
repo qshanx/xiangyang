@@ -38,7 +38,7 @@ test('rejects failed/skipped tests, remaining work and mock-only functional chec
 test('rejects local file evidence and self/cyclic immediate parent', () => {
   const f = fixture(); f.record.tests[0].evidence = '/tmp/results'; f.record.parents = [8]; f.update(); assert.ok(check(f).errors.length >= 2)
 })
-test('cancellation requires a fresh confirmation from the designated maintainer', () => {
+test('legacy cancellation requires a fresh confirmation from the designated maintainer', () => {
   const f = fixture({ state_reason: 'not_planned' })
   f.record.kind = 'not_planned'
   delete f.record.tests
@@ -85,6 +85,50 @@ test('successful closure audits and updates parent once; duplicate delivery is i
 })
 test('read-only preflight provides body hash without any mutations', async () => {
   const f = fixture({ state: 'open' }); f.comments = []; const h = harness(f); const r = await runGate({ ...options(h), dryRun: true }); assert.equal(r.requirementsHash, digest(f.issue)); assert.equal(h.writes.length, 0)
+})
+test('recorded maintainer decision supports preflight and cancellation without a separate command', async () => {
+  const f = fixture({ state: 'open', state_reason: null })
+  Object.assign(f.record, {
+    kind: 'not_planned',
+    summary: '重复任务，后续由 #9 跟踪',
+    decision: '维护者确认关闭，见 https://github.com/a/b/issues/8#issuecomment-9',
+  })
+  delete f.record.tests
+  delete f.record.revision
+  f.update()
+  const h = harness(f)
+  const opts = { ...options(h), verifyCI: async () => assert.fail('cancellation does not require CI') }
+  assert.deepEqual((await runGate({ ...opts, dryRun: true })).errors, [])
+  assert.deepEqual(h.writes, [])
+
+  Object.assign(f.issue, { state: 'closed', state_reason: 'not_planned' })
+  assert.deepEqual((await runGate(opts)).errors, [])
+  assert.equal(f.issue.state, 'closed')
+  assert.equal(h.writes.length, 1)
+  assert.match(h.writes[0].body.body, /关闭校验通过/)
+})
+test('rejects malformed cancellation decisions, unauthorized authors and stale scope', () => {
+  const f = fixture({ state_reason: 'not_planned' })
+  f.record.kind = 'not_planned'
+  const decision = '维护者确认关闭，后续由 #9 跟踪'
+  for (const invalid of ['', '   ', { decision }, null]) {
+    f.record.decision = invalid
+    f.update()
+    assert.match(check(f).errors.join(), /缺少明确的关闭决定/)
+  }
+  f.record.decision = decision
+  f.update()
+  const maintainer = f.evidence.user
+  for (const user of [{ login: 'other', type: 'User' }, { ...maintainer, type: 'Bot' }]) {
+    f.evidence.user = user
+    assert.match(check(f).errors.join(), /须由指定维护账号/)
+  }
+  f.evidence.user = maintainer
+  f.issue.state_reason = 'completed'
+  assert.match(check(f).errors.join(), /not_planned/)
+  f.issue.state_reason = 'not_planned'
+  f.issue.body += ' 新增条件'
+  assert.match(check(f).errors.join(), /需求标题/)
 })
 test('already reopened issue never gets closed automatically', async () => { const f = fixture({ state: 'open' }), h = harness(f); assert.ok((await runGate(options(h))).skipped); assert.equal(h.writes.length, 0) })
 test('concurrent record replacement invalidates the original verification', async () => {
