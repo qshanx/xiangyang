@@ -1,0 +1,59 @@
+{
+  "comparison": "mime-repro",
+  "runtimeHead": "618f2b02c6d528b04457c204ecaa0add958c8a08",
+  "baselineSha": "618f2b02c6d528b04457c204ecaa0add958c8a08",
+  "backendSha256": {
+    "backend/src/student/student.service.ts": "77a55f8ad9d5839db4c9e8adc18c084734598f51bf08998eed55b092275e2ad8",
+    "backend/src/rag/retrieval.service.ts": "cce2cb516c52a4c0d0460e99aad366d948859007fc70e6a17309689697b7d22a",
+    "backend/src/rag/source-citation.service.ts": "075cd367cee2d519794f6102f6a83e3f102a0a8f00f6bca8d0b84cbb875e1ec2"
+  },
+  "frontendEntrySha256": "c0b41e80a8d177b9a635e9cb68b1de2704019a72cc864674436971754eaae546",
+  "frontend": "same compiled official student coach",
+  "preview": "real student source ticket and hash-checked 33-page PDF; stored source version from isolated PostgreSQL",
+  "model": "controlled outputs",
+  "retrieval": "controlled p33, p10, p12 order",
+  "reloadedCounts": [
+    3,
+    1,
+    2
+  ],
+  "results": [
+    {
+      "question": "按这本八下数学教材，菱形的两条对角线有什么关系？分别讲讲性质和判定。",
+      "firstUsefulMs": 385,
+      "renderedCards": 3,
+      "savedSourcePages": [
+        33,
+        10,
+        12
+      ],
+      "openedPages": [
+        33
+      ]
+    },
+    {
+      "question": "刚才的定理在这本教材哪里？请说出具体物理页。",
+      "firstUsefulMs": 229,
+      "renderedCards": 1,
+      "savedSourcePages": [
+        33
+      ],
+      "openedPages": [
+        33
+      ]
+    },
+    {
+      "question": "请只引用本册能直接支持刚才菱形性质和判定的 PDF 原页。",
+      "firstUsefulMs": 234,
+      "renderedCards": 2,
+      "savedSourcePages": [
+        10,
+        12
+      ],
+      "openedPages": [
+        10,
+        12
+      ]
+    }
+  ]
+}
