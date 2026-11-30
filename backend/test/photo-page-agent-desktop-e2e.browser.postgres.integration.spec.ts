@@ -4,6 +4,7 @@ import { liveIntervalMistake, liveIntervalStem } from './fixtures/photo-practice
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
 import { mkdtemp, mkdir, readFile, writeFile, rm, access } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -59,7 +60,8 @@ const clozeCandidate = (questionKey: string, questionNo: string, title: string) 
   assessment: { verdict: 'pending', correctAnswer: '', analysis: '' }, answerStatus: 'blank', complete: true, missing: [],
 })
 
-test('real HTTP and PostgreSQL: mobile collection and desktop save, switching and readback', { skip: !database, timeout: 360_000 }, async t => {
+test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !database, timeout: 360_000 }, async t => {
+  const desktopOnly = process.env.PHOTO_AGENT_DESKTOP_ONLY === '1' || process.env.LOCAL_CI_DESKTOP_ONLY === '1'
   assert.equal(new URL(database!).hostname, '127.0.0.1')
   assert.match(new URL(database!).pathname, /test/)
   process.env.JWT_SECRET ||= 'synthetic-photo-agent-browser-secret'
@@ -93,6 +95,10 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
   const invariantPractice = '把 $\\triangle ABC$ 绕点 $A$ 按逆时针方向旋转得到 $\\triangle AB^{\\prime}C^{\\prime}$。已知 $\\angle BAC=40^\\circ$，$AB=5$ cm，$AC=3$ cm，则下列结论正确的是（　）。'
   const invariantOptions = ['旋转角为 $140^\\circ$', '$AB^{\\prime}=5$ cm', '$AC^{\\prime}=5$ cm', '$\\angle B^{\\prime}AC^{\\prime}=140^\\circ$']
     .map((content, index) => ({ label: 'ABCD'[index], content }))
+  const mileagePractice = '某同学连续5天记录每天跑步路程，以8 km为标准，多于8 km记为正，不足记为负，记录如下：$-2,+3,-1,0,+4$（单位：km）。这5天一共跑了多少千米？'
+  const mileageOptions = ['$8\\times5+(2+3+1+0+4)=50$ km', '$8\\times5+(-2+3-1+0+4)=44$ km', '$-2+3-1+0+4=4$ km', '$8\\times5+4+4=48$ km']
+    .map((content, index) => ({ label: 'ABCD'[index], content }))
+  let mileageGradeCalls = 0
   let segmentPracticeCalls = 0
   let crossPage = false
   const fetcher: typeof probe.fetcher = async (destination, options) => {
@@ -111,6 +117,31 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
       if (body.stream) return photoSse([{ model: 'deepseek-flash-reported', choices: [
         { index: 0, delta: { content: incorrectPhotoMileageMap }, finish_reason: 'stop' },
       ] }])
+      const system = body.messages[0].content as string
+      const respond = (value: object) => Response.json({ choices: [{ message: { content: JSON.stringify(value) }, finish_reason: 'stop' }] })
+      const optionChecks = mileageOptions.map(({ label }) => ({ label, correct: label === 'B' }))
+      if (system.includes('不使用出题者参考答案')) return respond({ optionChecks })
+      if (system.includes('独立判分，只使用 currentQuestion')) {
+        const { currentQuestion, studentAnswer } = JSON.parse(body.messages.at(-1).content)
+        assert.equal(currentQuestion.stem, mileagePractice)
+        assert.equal(studentAnswer, 'B')
+        mileageGradeCalls++
+        return respond({
+          decision: 'explain', target: '路程', reply: '暂时无法可靠核对。', reason: '核对结果不足。', hintProvided: false,
+          question: null, verifiedAnswers: null, optionChecks,
+          assessment: { verdict: 'unclear', quote: studentAnswer, feedback: '暂时无法可靠核对。' },
+        })
+      }
+      const start = body.messages.find(({ content }: { content: unknown }) =>
+        typeof content === 'string' && content.startsWith('{"intent":"start_practice"'))
+      if (start) {
+        assert.equal(JSON.parse(start.content).requiredQuestionFormat, 'single_choice')
+        return respond({
+          decision: 'ask', target: '路程', reply: '请独立作答。', reason: '变式练习', hintProvided: false, assessment: null,
+          question: { questionType: 'single_choice', responseMode: 'choice', prompt: mileagePractice, options: mileageOptions,
+            answer: 'B', rubric: '实际路程为基准路程与各天带符号偏差之和。' },
+        })
+      }
     }
     if (JSON.stringify(body.messages).includes('收藏辅导恢复验证')) {
       assert.match(JSON.stringify(body.messages), /originalVerdict/)
@@ -508,43 +539,67 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
     assert.match(await page.$eval('[aria-label="收藏题"] .question-row', (node: Element) => node.textContent || ''), /第 1 题/)
     assert.equal(new URL(page.url()).searchParams.get('notebook'), String(notebook.id))
     t.diagnostic('desktop: real upload, real Nest/JWT and isolated PostgreSQL, controlled model SSE fails after first question; retry preserves blank answer in selected notebook, real return navigation and account isolation verified; no per-question positioning claimed')
-    sample = 'mobile-collection'
-    const mobile = await browser.newPage()
-    try {
-      await mobile.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true })
-      await mobile.evaluateOnNewDocument((jwt: string) => {
-        localStorage.setItem('xy-token', jwt); localStorage.setItem('xy-role', 'student')
-      }, token)
-      const rectangleFile = process.env.PHOTO_RECTANGLE_IMAGE || join(temporary, 'rectangle.png')
-      if (!process.env.PHOTO_RECTANGLE_IMAGE) {
-        await sharp(Buffer.from('<svg width="400" height="170" xmlns="http://www.w3.org/2000/svg"><rect width="400" height="170" fill="white"/><rect x="24" y="16" width="240" height="104" fill="none" stroke="black" stroke-width="3"/><text x="116" y="150">8 cm</text><text x="285" y="75">5 cm</text></svg>')).png().toFile(rectangleFile)
+    if (!desktopOnly) {
+      sample = 'mobile-collection'
+      const mobile = await browser.newPage()
+      try {
+        await mobile.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true })
+        await mobile.evaluateOnNewDocument((jwt: string) => {
+          localStorage.setItem('xy-token', jwt); localStorage.setItem('xy-role', 'student')
+        }, token)
+        const rectangleFile = process.env.PHOTO_RECTANGLE_IMAGE || join(temporary, 'rectangle.png')
+        if (!process.env.PHOTO_RECTANGLE_IMAGE) {
+          await sharp(Buffer.from('<svg width="400" height="170" xmlns="http://www.w3.org/2000/svg"><rect width="400" height="170" fill="white"/><rect x="24" y="16" width="240" height="104" fill="none" stroke="black" stroke-width="3"/><text x="116" y="150">8 cm</text><text x="285" y="75">5 cm</text></svg>')).png().toFile(rectangleFile)
+        }
+        await verifyMobileCollection({ page: mobile, base, call, request, prisma, userId: user.id, outsiderToken, rectangleFile, evidence: process.env.PHOTO_RECTANGLE_EVIDENCE })
+      } finally {
+        await mobile.close()
       }
-      await verifyMobileCollection({ page: mobile, base, call, request, prisma, userId: user.id, outsiderToken, rectangleFile, evidence: process.env.PHOTO_RECTANGLE_EVIDENCE })
-    } finally {
-      await mobile.close()
     }
     sample = 'upload-formats'
     await t.test('JPEG, PNG, WebP and HEIC reach recognition from both entries', t =>
-      verifyUploadFormats({ t, browser, base, token, call, prisma, temporary, evidence }))
+      verifyUploadFormats({ t, browser, base, token, call, prisma, temporary, evidence, desktopOnly }))
 
     crossPage = true
     await t.test('desktop photo practice and cross-page study', t => matrix.run({ page, base, call, prisma, user, t, imageFile }))
-    await t.test('mobile linked material, solution formatting and collection', t => matrix.runMobileCollection({ page, base, call, prisma, user, t }))
-    if (process.env.PHOTO_997_FOUR_SHEET) await matrix.runMobileFour({ page, base, call, prisma, user, t, sheet: process.env.PHOTO_997_FOUR_SHEET })
+    if (!desktopOnly) {
+      await t.test('mobile linked material, solution formatting and collection', t => matrix.runMobileCollection({ page, base, call, prisma, user, t }))
+      if (process.env.PHOTO_997_FOUR_SHEET) await matrix.runMobileFour({ page, base, call, prisma, user, t, sheet: process.env.PHOTO_997_FOUR_SHEET })
+    }
 
     crossPage = false
     await page.setViewport({ width: 1440, height: 900, isMobile: false, hasTouch: false })
-    await t.test('#1332 desktop photo maps each shared-table subquestion to the same checked total', async () => {
+    await t.test('#1332 desktop photo maps the shared table and completes the first signed-mileage variant', async () => {
       sample = 'mileage-learning-map'
       await page.goto(base + '/student/photo-study?mode=teacher', { waitUntil: 'domcontentloaded' })
       const upload = await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')
-      await upload.uploadFile(process.env.PHOTO_WX1888_ORIGINAL || imageFile)
+      const image = process.env.PHOTO_WX1888_ORIGINAL || imageFile
+      const receiptPath = process.env.PHOTO_MILEAGE_SOURCE_RECEIPT
+      if (receiptPath) {
+        const { uploadRegisteredPhoto } = require('../../scripts/photo-source-evidence.mjs')
+        const receipt = await uploadRegisteredPhoto(page, {
+          async setInputFiles({ name, buffer }: { name: string; buffer: Buffer }) {
+            const verifiedImage = join(temporary, name)
+            await writeFile(verifiedImage, buffer, { mode: 0o600 })
+            await upload.uploadFile(verifiedImage)
+          },
+        }, {
+          imagePath: image, caseId: 'WX-20261125-1888-Q23', repository: 'qshanx/xiangyang',
+          head: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
+        })
+        await writeFile(receiptPath, JSON.stringify(receipt), { mode: 0o600 })
+      } else {
+        await upload.uploadFile(image)
+      }
       await page.waitForSelector('.desktop-record .question-table-scroll')
       assert.equal((await page.$$('.desktop-record nav button')).length, 1)
+      const batch = new URL(page.url()).searchParams.get('batch')
+      assert.ok(batch)
       await (await page.waitForSelector('.desktop-record .start-learning:not(:disabled)')).click()
       const map = await page.waitForSelector('.photo-session-coach .learning-map', { visible: true })
       await page.waitForFunction(() => !!document.querySelector('.photo-session-coach .learning-map .rich-copy'))
-      const path = 'photo-study/sessions/' + new URL(page.url()).pathname.split('/').at(-1) + '/coaching'
+      const session = new URL(page.url())
+      const path = 'photo-study/sessions/' + session.pathname.split('/').at(-1) + '/coaching'
       const opened = await call(path)
       assert.match(opened.learningMap?.content || '', /33\.60/)
       assert.doesNotMatch(opened.learningMap.content, /10\.25/)
@@ -557,6 +612,62 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
       await page.reload({ waitUntil: 'domcontentloaded' })
       await page.waitForFunction(() => document.querySelector('.photo-session-coach .learning-map')?.textContent?.includes('33.60'))
       assert.deepEqual((await call(path)).learningMap, opened.learningMap)
+
+      const originalRandom = Math.random
+      let recording
+      try {
+        if (process.env.PHOTO_MILEAGE_RECORDING) {
+          await page.addStyleTag({ content: 'img { visibility: hidden !important; }' })
+          recording = await page.screencast({ path: process.env.PHOTO_MILEAGE_RECORDING, fps: 15, overwrite: true })
+        }
+        const holdFrame = () => recording ? new Promise<void>(resolve => setTimeout(resolve, 800)) : Promise.resolve()
+        await holdFrame()
+        Math.random = () => 0.2
+        await (await page.waitForSelector('.phase-steps button:last-child:not(:disabled)')).click()
+        const choice = '.question-card input[type="radio"][value="B"]'
+        await page.waitForSelector(choice + ':not(:disabled)')
+        const initial = (await call(path)).dialoguePractice.rounds[0]
+        assert.equal(initial.prompt, mileagePractice)
+        assert.deepEqual(initial.options, mileageOptions)
+        assert.deepEqual(initial.responses, [])
+        assert.match(await page.$eval(choice, node => node.closest('label')?.querySelector('.katex-html')?.textContent || ''), /=44/)
+        await holdFrame()
+        await page.click(choice)
+        const answered = page.waitForResponse(response => response.url().endsWith('/coaching/action') &&
+          JSON.parse(response.request().postData() || '{}').action === 'dialogue_answer')
+        await page.click('.question-card button.primary:not(:disabled)')
+        assert.ok((await answered).ok())
+        await page.waitForFunction(() => /回答正确|暂未判定/.test(document.querySelector('.question-card')?.textContent || ''))
+        await holdFrame()
+        if (evidenceDir) await (await page.waitForSelector('.question-card')).screenshot({ path: join(evidenceDir, 'mileage-first-answer.png') })
+        const graded = await call(path)
+        assert.deepEqual(graded.dialoguePractice.rounds[0].responses.map(receipt => [receipt.answer, receipt.verdict]), [['B', 'correct']],
+          'the first 44 km answer must be correct even when the independent model lacks a reliable result')
+        assert.equal(mileageGradeCalls, 0)
+        assert.equal(graded.canComplete, true)
+        await page.click('.learning-controls .stage-next:not(:disabled)')
+        await page.waitForSelector('.coaching-completed')
+        await holdFrame()
+        const finished = await call(path)
+        assert.ok(finished.completion?.completedAt)
+        await page.click('.learning-controls .stage-next')
+        await page.waitForFunction(() => document.querySelector('.start-learning')?.textContent?.trim() === '查看学习记录')
+        await holdFrame()
+        assert.equal(new URL(page.url()).searchParams.get('batch'), batch)
+        await page.click('.start-learning:not(:disabled)')
+        await page.waitForSelector('.coaching-completed')
+        assert.equal(new URL(page.url()).pathname, session.pathname)
+        await page.click('.phase-steps button:last-child:not(:disabled)')
+        await page.waitForFunction(() => document.querySelector('.question-card')?.textContent?.includes('回答正确'))
+        const restored = await call(path)
+        assert.deepEqual(restored.completion, finished.completion)
+        assert.deepEqual(restored.dialoguePractice.rounds, graded.dialoguePractice.rounds)
+        if (evidenceDir) await page.screenshot({ path: join(evidenceDir, 'mileage-restored.png') })
+        await holdFrame()
+      } finally {
+        Math.random = originalRandom
+        await recording?.stop()
+      }
     })
     const clozeImage = process.env.PHOTO_WX1900_ORIGINAL || imageFile
     const clozeScenarios = [
@@ -858,9 +969,9 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
 })
 
 // The mobile UI calls solve again with the post-collection candidate revision.
-async function verifyUploadFormats({ t, browser, base, token, call, prisma, temporary, evidence }: {
+async function verifyUploadFormats({ t, browser, base, token, call, prisma, temporary, evidence, desktopOnly }: {
   t: import('node:test').TestContext; browser: any; base: string; token: string; call: (path: string) => Promise<any>;
-  prisma: PrismaClient; temporary: string; evidence: string;
+  prisma: PrismaClient; temporary: string; evidence: string; desktopOnly: boolean;
 }) {
   const drawing = Buffer.from('<svg width="400" height="220" xmlns="http://www.w3.org/2000/svg"><rect width="400" height="220" fill="white"/><text x="24" y="28" font-size="22">Find the perimeter</text><rect x="24" y="50" width="240" height="104" fill="none" stroke="black" stroke-width="3"/><text x="116" y="182" font-size="18">8 cm</text><text x="285" y="108" font-size="18">5 cm</text><text x="24" y="206" font-size="13">P = 2 × (8 + 5)</text></svg>')
   const files = await Promise.all((['jpeg', 'png', 'webp'] as const).map(async format => {
@@ -872,7 +983,7 @@ async function verifyUploadFormats({ t, browser, base, token, call, prisma, temp
   const jpegBytes = (await readFile(files[0].path)).toString('base64')
   const reportDir = join(evidence, 'upload-formats')
   await mkdir(reportDir, { recursive: true })
-  for (const mobile of [false, true]) for (const entry of ['solve', 'collect'] as const) {
+  for (const mobile of desktopOnly ? [false] : [false, true]) for (const entry of ['solve', 'collect'] as const) {
     const mode = entry === 'collect' ? 'collect' : mobile ? 'solve' : 'teacher'
     const query = new URLSearchParams({ mode })
     if (entry === 'collect') query.set('returnTo', '/student/wrong-book')
@@ -1089,6 +1200,12 @@ function crossPageScenarios() {
       options:['19 米','38 米','31 米','84 米'].map((content,index)=>({label:'ABCD'[index],content})),
     },
     {
+      id:'#1386 PHOTO-04 周长首答', questionNo:3, pages:['fixed-q3-perimeter'], images:[diagramSource],
+      original:'下图是一个长方形，长 8 厘米、宽 5 厘米，求它的周长。',
+      prompt:'一个长方形的长是9厘米，宽是4厘米，它的周长是多少厘米？只填数值。',
+      answer:'26', explanation:'（9+4）×2=26 厘米。',
+    },
+    {
       id:'PHOTO-05', questionNo:1, pages:['B-01','B-02','B-03'], images:['B-01','B-02','B-03'].map(file),
       original:text('B-Q1').stem,
       prompt:'一个长方形的长是 8 厘米，宽是 5 厘米。它的周长是 ______ 厘米（只填数值）。',
@@ -1157,7 +1274,7 @@ function crossPageScenarios() {
       assert.ok(correct, 'only a known synthetic exercise can request a choice check')
       return respond({ optionChecks: request.options.map(({ label }) => ({ label, correct: label === correct })) })
     }
-    const exercise = additionalCases.find(item => request?.intent === 'start_practice' && input.includes(item.original)
+    const exercise = additionalCases.find(item => request?.intent === 'start_practice' && seen[0] === item.pages[0] && input.includes(item.original)
       || request?.currentQuestion?.stem === item.prompt)
     if (exercise && request.intent === 'start_practice') {
       const format = exercise.options ? 'single_choice' : 'fill_blank'
@@ -1171,6 +1288,8 @@ function crossPageScenarios() {
     if (exercise && request.studentAnswer) {
       const student = exercise.options ? request.studentAnswer : JSON.parse(request.studentAnswer).answers[0].value
       assert.equal(student, exercise.answer)
+      if (exercise.pages[0] === 'fixed-q3-perimeter') return respond({ ...turn, decision:'explain', question:null,
+        verifiedAnswers:null, assessment:{ verdict:'unclear', quote:student, feedback:'暂未判定。' } })
       return respond({ ...turn, decision:'explain', question:null, verifiedAnswers:[exercise.answer], explanation:exercise.explanation,
         optionChecks:exercise.options?.map(({ label }) => ({ label, correct: label === exercise.answer })),
         assessment:{ verdict:'correct', quote:student, feedback:exercise.explanation } })
@@ -1235,9 +1354,9 @@ function crossPageScenarios() {
    else if(key==='B-03'){
     const answer=make('1','answer',rect('B-03','B-Q1-answer'),orig('B-Q1'))
     payload={questions:[],supplements:[{...answer,questionNo:'99',answer:'不得写入'},answer]}
-   }else if(key==='fixed-q4'||key==='fixed-q3'){
+   }else if(key==='fixed-q4'||key==='fixed-q3'||key==='fixed-q3-perimeter'){
     const exercise = additionalCases.find(item => item.pages[0] === key)!
-    const item = q('C-Q3', exercise.questionNo, [], key === 'fixed-q3')
+    const item = q('C-Q3', exercise.questionNo, [], key !== 'fixed-q4')
     item.card.title = exercise.original
     payload = {questions:[item]}
    }else if(key==='991-recurrence'){

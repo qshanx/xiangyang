@@ -2,6 +2,7 @@ import { solvePhotoPracticeSet, solvePhotoPracticeSetCardinality } from './photo
 import { detectPhotoPracticeAngleAmbiguity, detectPhotoPracticeSegmentOverlapContradiction, detectPhotoPracticeTranslationContradiction, solvePhotoPracticeRotation } from './photo-study/photo-practice-rotation'
 import { missingTriangleBoardOrientation } from './photo-study/photo-practice-triangle-board'
 import { solvePhotoPracticeInterval } from './photo-study/photo-practice-interval'
+import { checkPhotoPracticeLengthBlank, solvePhotoPracticeLengthChoice } from './photo-study/photo-practice-length'
 import { solveMobilePhotoPracticeCondition, solvePhotoPracticeCondition } from './photo-study/photo-practice-condition'
 import { photoTimingMilestone, photoTimingTraceId } from './photo-study/photo-timing'
 import { latencyTrace } from './wrong-question-latency'
@@ -921,9 +922,11 @@ export class StudentWrongQuestionAiAnalysisService {
   }
 
   private async verifyDesktopPhotoChoice(question: DialogueQuestion, model: any, deadline: AbortSignal, observation?: Record<string, unknown>) {
-    const { prompt, options, diagram } = question
+    const { prompt, options, diagram, requireReason } = question
     if (!options?.length) return
     deadline.throwIfAborted()
+    const numeric = !diagram && !requireReason ? solvePhotoPracticeLengthChoice(prompt, options) : undefined
+    if (numeric) return numeric.label
     const solved = !diagram && (solvePhotoPracticeCondition(prompt, options)
       ?? solvePhotoPracticeSetCardinality(prompt, options) ?? solvePhotoPracticeRotation(prompt, options))
     if (solved) return solved.label
@@ -976,6 +979,13 @@ export class StudentWrongQuestionAiAnalysisService {
       : ''
     if (desktopFillIn && answers.length === 1 && !requireReason && !diagram) {
       const answer = normalized(answers[0])
+      const length = checkPhotoPracticeLengthBlank(prompt, answer)
+      if (length) {
+        const feedback = (length.correct ? '答案正确。' : '本次答案不正确。') + length.explanation
+        return { independentlyAssessed: true, hintProvided: false, target: length.target, reply: feedback,
+          decision: 'explain', reason: length.explanation, question: null,
+          assessment: { verdict: length.correct ? 'correct' : 'incorrect', quote: message, feedback } }
+      }
       if (answer === '∅' || /^[+-]?\d{1,4}(?:\.0+)?$/.test(answer)) {
         const solved = solvePhotoPracticeSet(prompt)
         if (solved && solved.values.length <= 1) {
@@ -1000,12 +1010,15 @@ export class StudentWrongQuestionAiAnalysisService {
         decision: 'explain', reason, question: null, assessment: { verdict: 'unclear', quote: message, feedback } }
     }
     const canSolveChoice = type === 'single_choice' && !requireReason && !diagram
+    const numeric = canSolveChoice && desktopPhotoSolve ? solvePhotoPracticeLengthChoice(prompt, options) : undefined
     const condition = canSolveChoice ? solvePhotoPracticeCondition(prompt, options) : undefined
-    const solvedChoice = condition ? { ...condition, target: '必要与充分条件' }
-      : canSolveChoice && desktopPhotoSolve ? solvePhotoPracticeSetCardinality(prompt, options) ?? solvePhotoPracticeRotation(prompt, options) : undefined
+    const solvedChoice = numeric ?? (condition ? { ...condition, target: '必要与充分条件' }
+      : canSolveChoice && desktopPhotoSolve ? solvePhotoPracticeSetCardinality(prompt, options) ?? solvePhotoPracticeRotation(prompt, options) : undefined)
     if (solvedChoice) {
-      const verdict = selected.trim() === solvedChoice.label ? 'correct' : 'incorrect'
-      const feedback = (verdict === 'correct' ? '选对了。' : '本次选项不正确。') + solvedChoice.explanation
+      const verdict = solvedChoice.label === undefined ? 'unclear' : selected.trim() === solvedChoice.label ? 'correct' : 'incorrect'
+      const feedback = verdict === 'unclear'
+        ? '这道题的条件或选项无法确定唯一正确答案。已保留你的作答，可以换一道题。'
+        : (verdict === 'correct' ? '选对了。' : '本次选项不正确。') + solvedChoice.explanation
       return { independentlyAssessed: true, hintProvided: false, target: solvedChoice.target, reply: feedback,
         decision: 'explain', reason: solvedChoice.explanation, question: null, assessment: { verdict, quote: message, feedback } }
     }
@@ -1184,6 +1197,13 @@ export class StudentWrongQuestionAiAnalysisService {
           if (desktopPracticeDeadline && (result.question.questionType === 'single_choice' || result.question.questionType === 'fill_blank')
             && missingTriangleBoardOrientation(result.question.prompt, diagram)) {
             throw new WrongQuestionDialogueValidationError('question.rotation.initial_orientation_required')
+          }
+          if (desktopPracticeDeadline && result.question.questionType === 'fill_blank'
+            && !diagram && !result.question.requireReason && (result.question.blanks?.length ?? 1) === 1) {
+            const length = checkPhotoPracticeLengthBlank(result.question.prompt, result.question.answer)
+            if (length?.correct === false) {
+              throw new WrongQuestionDialogueValidationError('question.answer.inconsistent')
+            }
           }
           if (desktopPracticeDeadline && result.question.questionType === 'single_choice') {
             if (detectPhotoPracticeAngleAmbiguity(result.question.prompt, diagram)) {
