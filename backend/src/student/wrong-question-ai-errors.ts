@@ -26,6 +26,7 @@ export const DIALOGUE_VALIDATION_HINTS = {
   'question.type_mode.mismatch': 'questionType 与 responseMode 必须一致：single_choice/multiple_choice 使用 choice，true_false 使用 judgment，fill_blank 使用 open；显式 multiple 标记必须与单选/多选题型一致。',
   'question.prompt.invalid_text': 'question.prompt 必须是非空文本且不超过6000字。',
   'question.answer.invalid_text': 'question.answer 必须是非空参考答案且不超过6000字。',
+  'question.answer.inconsistent': '题面计算结果与填空参考答案不一致，请重新核对题目和答案。',
   'question.rubric.invalid_text': 'question.rubric 必须是非空判定依据且不超过6000字。',
   'question.options.invalid': '选择或判断题 options 必须含2至26项。',
   'question.options.label.invalid_text': '每项选项 label 必须是非空文本且不超过8字。',
