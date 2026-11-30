@@ -45,6 +45,7 @@ export const DIALOGUE_VALIDATION_HINTS = {
   'question.diagram.required': '练习缺少必要图形，补齐有效图形或重新设计条件完整、不依赖图形的题目。',
   'question.diagram.relations_invalid': '练习图形与条件不一致，检查平行、等长和中点关系。',
   'question.rotation.initial_orientation_required': '三角板的旋转角应唯一。写清初始射线相对有向基准线的方位，并给出旋转后的射线方向，仅给共线不足。也可附上明确初始与终止射线的题图，或换一道文字条件完整的同考点题。',
+  'question.rotation.segment_overlap_contradiction': '旋转保持线段长度，两条不等长的线段不能完全重合。请重新出一道条件自洽的题。如果只要求方向一致，明确使用射线表述，再核对全部选项和答案。',
   'question.rotation.angle_position_required': '题面未限定相关射线在所求角的内部还是外部，所求角有两个成立值。补足射线的相对位置或给出与题面一致的题图，再核对选项与参考答案。',
   'math.unclosed': '练习公式不完整，补齐数学定界符。',
 } as const

@@ -81,6 +81,11 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
   // The model HTTP response and angle-choice OCR evidence are supplied by fixtures.
   // The model adapter, administrator capability probe and Agent Runner remain real.
   const matrix = crossPageScenarios()
+  const segmentPractice = '在 △ABC 中，AB = 6 cm，AC = 4 cm，∠BAC = 80°。将 △ABC 绕点 A 逆时针旋转，使 AB 与 AC 重合，点 B 的对应点为 B′，点 C 的对应点为 C′。下列结论正确的是（　）。'
+  const rayPractice = segmentPractice.replace('使 AB 与 AC 重合', '使射线 AB 与射线 AC 重合')
+  const segmentOptions = ['旋转角为100°', 'AB′=6 cm', 'AC′=6 cm', '∠B′AC′=100°']
+    .map((content, index) => ({ label: 'ABCD'[index], content }))
+  let segmentPracticeCalls = 0
   let crossPage = false
   const fetcher: typeof probe.fetcher = async (destination, options) => {
     const body = JSON.parse(String(options?.body))
@@ -91,6 +96,35 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
     }
     if (body.tools?.some((tool: any) => tool.function.name === 'agent_probe_echo')) return probe.fetcher(destination, options)
     if (crossPage) return matrix.fetcher(body, photoSse)
+    if (sample === 'segment-overlap') {
+      const proposal = body.tools?.find((tool: any) => tool.function.name === 'propose_page_questions')?.function
+      if (proposal) {
+        const source = '第 15 题：辨识在旋转前后保持不变的量。'
+        const question = { ...clozeCandidate('q15', '15', source),
+          card: { title: source, type: 'single_choice', subject: '数学', options: segmentOptions, userAnswer: '' } }
+        return photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { tool_calls: [
+          { index: 0, id: 'segment-overlap-proposal', type: 'function', function: { name: proposal.name,
+            arguments: JSON.stringify({ questions: [question] }) } },
+        ] }, finish_reason: 'tool_calls' }] }])
+      }
+      if (!body.stream) {
+        const start = body.messages.find(({ content }: { content: unknown }) =>
+          typeof content === 'string' && content.startsWith('{"intent":"start_practice"'))
+        if (start) {
+          assert.equal(JSON.parse(start.content).requiredQuestionFormat, 'single_choice')
+          const regenerated = ++segmentPracticeCalls === 2
+          if (regenerated) assert.match(body.messages.at(-1).content, /question.rotation.segment_overlap_contradiction/)
+          const turn = { decision: 'ask', target: '旋转性质', reply: '请独立作答。', reason: '变式练习', hintProvided: false, assessment: null,
+            question: { questionType: 'single_choice', responseMode: 'choice', prompt: regenerated ? rayPractice : segmentPractice,
+              options: segmentOptions, answer: 'B', rubric: '旋转保持线段长度。' } }
+          return Response.json({ choices: [{ message: { content: JSON.stringify(turn) }, finish_reason: 'stop' }] })
+        }
+        if (body.messages[0].content.includes('不使用出题者参考答案')) {
+          const optionChecks = segmentOptions.map(({ label }) => ({ label, correct: label === 'B' }))
+          return Response.json({ choices: [{ message: { content: JSON.stringify({ optionChecks }) }, finish_reason: 'stop' }] })
+        }
+      }
+    }
     if (sample === 'mobile-collection') {
       const instruction = body.messages[0].content as string
       const answer = { solvable: true, correctAnswer: '26厘米', analysis: rectangleExplanation }
@@ -516,6 +550,45 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
         await page.waitForFunction((selector: string) => document.querySelector(selector)?.textContent?.includes('10 (enjoy)'), {}, title)
         await page.screenshot({ path: join(process.env.PHOTO_CLOZE_EVIDENCE, 'cloze-' + mode + '.png') })
       }
+    })
+    await t.test('#1344 desktop photo replaces the impossible first segment-overlap card and refresh keeps the replacement', async () => {
+      sample = 'segment-overlap'
+      await page.goto(base + '/student/photo-study?mode=teacher', { waitUntil: 'domcontentloaded' })
+      const upload = await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')
+      const evidenceDir = process.env.PHOTO_SEGMENT_OVERLAP_EVIDENCE
+      if (evidenceDir) await mkdir(evidenceDir, { recursive: true })
+      const recording = evidenceDir ? await page.screencast({ path: join(evidenceDir, 'first-practice.webm'), fps: 12, overwrite: true }) : undefined
+      const readPractice = () => call('photo-study/sessions/' + new URL(page.url()).pathname.split('/').at(-1) + '/coaching')
+      const originalRandom = Math.random
+      let opened
+      try {
+        if (recording) await new Promise(resolve => setTimeout(resolve, 500))
+        await upload.uploadFile(process.env.PHOTO_WX1897_ORIGINAL || imageFile)
+        await (await page.waitForSelector('.desktop-record .start-learning:not(:disabled)')).click()
+        await page.waitForSelector('.photo-session-coach .learning-map')
+        if (recording) await new Promise(resolve => setTimeout(resolve, 1000))
+        Math.random = () => 0.2
+        const started = page.waitForResponse(response => {
+          if (!response.url().endsWith('/coaching/action')) return false
+          const action = JSON.parse(response.request().postData() || '{}')
+          return action.action === 'navigate' && action.viewPhase === 'practice'
+        })
+        await page.click('.phase-steps button:last-child:not(:disabled)')
+        assert.ok((await started).ok())
+        opened = await readPractice()
+        await page.waitForSelector('.question-card input[type="radio"]:not(:disabled)')
+        if (recording) await new Promise(resolve => setTimeout(resolve, 1600))
+      } finally {
+        Math.random = originalRandom
+        await recording?.stop()
+      }
+      if (evidenceDir) await (await page.waitForSelector('.question-card')).screenshot({ path: join(evidenceDir, 'practice-card.png') })
+      assert.deepEqual(opened.dialoguePractice?.rounds.map(round => round.prompt), [rayPractice])
+      assert.equal(opened.canComplete, false)
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await page.waitForSelector('.question-card input[type="radio"]:not(:disabled)')
+      assert.deepEqual((await readPractice()).dialoguePractice.rounds, opened.dialoguePractice.rounds)
+      assert.equal(segmentPracticeCalls, 2)
     })
     await t.test('desktop photo keeps a cropped preceding choice group out of question 11', async () => {
       sample = 'cropped-previous-choices'
