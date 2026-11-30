@@ -1,3 +1,4 @@
+import { incorrectPhotoMileageMap, photoMileageStem } from './fixtures/photo-mileage-learning-map'
 import 'reflect-metadata'
 import { liveIntervalMistake, liveIntervalStem } from './fixtures/photo-practice-first-answer'
 import { test } from 'node:test'
@@ -84,6 +85,21 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
   let crossPage = false
   const fetcher: typeof probe.fetcher = async (destination, options) => {
     const body = JSON.parse(String(options?.body))
+    if (sample === 'mileage-learning-map') {
+      const proposal = body.tools?.find((tool: any) => tool.function.name === 'propose_page_questions')?.function
+      if (proposal) {
+        const question = { ...clozeCandidate('q23', '23', photoMileageStem), hasVisualMaterial: true,
+          card: { title: photoMileageStem, type: 'short_answer', subject: '数学', options: [], userAnswer: '第三问：以绝对值合计 122 千米' },
+          answerStatus: 'readable' }
+        return photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { tool_calls: [
+          { index: 0, id: 'mileage-source-proposal', type: 'function', function: { name: proposal.name,
+            arguments: JSON.stringify({ questions: [question] }) } },
+        ] }, finish_reason: 'tool_calls' }] }])
+      }
+      if (body.stream) return photoSse([{ model: 'deepseek-flash-reported', choices: [
+        { index: 0, delta: { content: incorrectPhotoMileageMap }, finish_reason: 'stop' },
+      ] }])
+    }
     if (JSON.stringify(body.messages).includes('收藏辅导恢复验证')) {
       assert.match(JSON.stringify(body.messages), /originalVerdict/)
       assert.match(JSON.stringify(body.messages), /pending/)
@@ -438,6 +454,30 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
 
     crossPage = false
     await page.setViewport({ width: 1440, height: 900, isMobile: false, hasTouch: false })
+    await t.test('#1332 desktop photo maps each shared-table subquestion to the same checked total', async () => {
+      sample = 'mileage-learning-map'
+      await page.goto(base + '/student/photo-study?mode=teacher', { waitUntil: 'domcontentloaded' })
+      const upload = await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')
+      await upload.uploadFile(process.env.PHOTO_WX1888_ORIGINAL || imageFile)
+      await page.waitForSelector('.desktop-record .question-table-scroll')
+      assert.equal((await page.$$('.desktop-record nav button')).length, 1)
+      await (await page.waitForSelector('.desktop-record .start-learning:not(:disabled)')).click()
+      const map = await page.waitForSelector('.photo-session-coach .learning-map', { visible: true })
+      await page.waitForFunction(() => !!document.querySelector('.photo-session-coach .learning-map .rich-copy'))
+      const path = 'photo-study/sessions/' + new URL(page.url()).pathname.split('/').at(-1) + '/coaching'
+      const opened = await call(path)
+      assert.match(opened.learningMap?.content || '', /33\.60/)
+      assert.doesNotMatch(opened.learningMap.content, /10\.25/)
+      assert.match(await map.evaluate(element => element!.textContent || ''), /33\.60/)
+      const evidenceDir = process.env.PHOTO_MILEAGE_MAP_EVIDENCE
+      if (evidenceDir) {
+        await mkdir(evidenceDir, { recursive: true })
+        await map.screenshot({ path: join(evidenceDir, 'mileage-map.png') })
+      }
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await page.waitForFunction(() => document.querySelector('.photo-session-coach .learning-map')?.textContent?.includes('33.60'))
+      assert.deepEqual((await call(path)).learningMap, opened.learningMap)
+    })
     const clozeImage = process.env.PHOTO_WX1900_ORIGINAL || imageFile
     const clozeScenarios = [
       { sample: 'shared-cloze', title: 'repairs split blanks as one passage card', calls: 2 },
