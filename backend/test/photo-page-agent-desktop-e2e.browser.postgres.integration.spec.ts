@@ -90,6 +90,9 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
   const rayPractice = segmentPractice.replace('使 AB 与 AC 重合', '使射线 AB 与射线 AC 重合')
   const segmentOptions = ['旋转角为100°', 'AB′=6 cm', 'AC′=6 cm', '∠B′AC′=100°']
     .map((content, index) => ({ label: 'ABCD'[index], content }))
+  const invariantPractice = '把 $\\triangle ABC$ 绕点 $A$ 按逆时针方向旋转得到 $\\triangle AB^{\\prime}C^{\\prime}$。已知 $\\angle BAC=40^\\circ$，$AB=5$ cm，$AC=3$ cm，则下列结论正确的是（　）。'
+  const invariantOptions = ['旋转角为 $140^\\circ$', '$AB^{\\prime}=5$ cm', '$AC^{\\prime}=5$ cm', '$\\angle B^{\\prime}AC^{\\prime}=140^\\circ$']
+    .map((content, index) => ({ label: 'ABCD'[index], content }))
   let segmentPracticeCalls = 0
   let crossPage = false
   const fetcher: typeof probe.fetcher = async (destination, options) => {
@@ -116,12 +119,14 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
     }
     if (body.tools?.some((tool: any) => tool.function.name === 'agent_probe_echo')) return probe.fetcher(destination, options)
     if (crossPage) return matrix.fetcher(body, photoSse)
-    if (sample === 'segment-overlap') {
+    if (sample === 'segment-overlap' || sample === 'rotation-invariant') {
+      const invariant = sample === 'rotation-invariant'
+      const choiceOptions = invariant ? invariantOptions : segmentOptions
       const proposal = body.tools?.find((tool: any) => tool.function.name === 'propose_page_questions')?.function
       if (proposal) {
         const source = '第 15 题：辨识在旋转前后保持不变的量。'
         const question = { ...clozeCandidate('q15', '15', source),
-          card: { title: source, type: 'single_choice', subject: '数学', options: segmentOptions, userAnswer: '' } }
+          card: { title: source, type: 'single_choice', subject: '数学', options: choiceOptions, userAnswer: '' } }
         return photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { tool_calls: [
           { index: 0, id: 'segment-overlap-proposal', type: 'function', function: { name: proposal.name,
             arguments: JSON.stringify({ questions: [question] }) } },
@@ -132,16 +137,24 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
           typeof content === 'string' && content.startsWith('{"intent":"start_practice"'))
         if (start) {
           assert.equal(JSON.parse(start.content).requiredQuestionFormat, 'single_choice')
-          const regenerated = ++segmentPracticeCalls === 2
+          const regenerated = !invariant && ++segmentPracticeCalls === 2
           if (regenerated) assert.match(body.messages.at(-1).content, /question.rotation.segment_overlap_contradiction/)
           const turn = { decision: 'ask', target: '旋转性质', reply: '请独立作答。', reason: '变式练习', hintProvided: false, assessment: null,
-            question: { questionType: 'single_choice', responseMode: 'choice', prompt: regenerated ? rayPractice : segmentPractice,
-              options: segmentOptions, answer: 'B', rubric: '旋转保持线段长度。' } }
+            question: { questionType: 'single_choice', responseMode: 'choice',
+              prompt: invariant ? invariantPractice : regenerated ? rayPractice : segmentPractice,
+              options: choiceOptions, answer: 'B', rubric: '旋转保持线段长度。' } }
           return Response.json({ choices: [{ message: { content: JSON.stringify(turn) }, finish_reason: 'stop' }] })
         }
         if (body.messages[0].content.includes('不使用出题者参考答案')) {
-          const optionChecks = segmentOptions.map(({ label }) => ({ label, correct: label === 'B' }))
+          const optionChecks = choiceOptions.map(({ label }) => ({ label, correct: label === 'B' }))
           return Response.json({ choices: [{ message: { content: JSON.stringify({ optionChecks }) }, finish_reason: 'stop' }] })
+        }
+        if (invariant && body.messages[0].content.includes('独立判分，只使用 currentQuestion')) {
+          const optionChecks = choiceOptions.map(({ label }) => ({ label, correct: label === 'A' ? null : label === 'B' }))
+          const grade = { decision: 'explain', target: '旋转性质', reply: '核对完成', reason: '旋转保持线段长度。',
+            question: null, hintProvided: false, verifiedAnswers: ['B'], explanation: 'AB′=AB=5 cm。旋转角无法推出。',
+            assessment: { verdict: 'correct', quote: 'B', feedback: 'AB′=5 cm。' }, optionChecks }
+          return Response.json({ choices: [{ message: { content: JSON.stringify(grade) }, finish_reason: 'stop' }] })
         }
       }
     }
@@ -633,7 +646,7 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
           const action = JSON.parse(response.request().postData() || '{}')
           return action.action === 'navigate' && action.viewPhase === 'practice'
         })
-        await page.click('.phase-steps button:last-child:not(:disabled)')
+        await (await page.waitForSelector('.phase-steps button:last-child:not(:disabled)')).click()
         assert.ok((await started).ok())
         opened = await readPractice()
         await page.waitForSelector('.question-card input[type="radio"]:not(:disabled)')
@@ -649,6 +662,58 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
       await page.waitForSelector('.question-card input[type="radio"]:not(:disabled)')
       assert.deepEqual((await readPractice()).dialoguePractice.rounds, opened.dialoguePractice.rounds)
       assert.equal(segmentPracticeCalls, 2)
+    })
+    await t.test('#1344 desktop photo grades the guaranteed length even when the rotation angle is unspecified', async () => {
+      sample = 'rotation-invariant'
+      const evidenceDir = process.env.PHOTO_EXACT_ROTATION_EVIDENCE
+      if (evidenceDir) await mkdir(evidenceDir, { recursive: true })
+      await page.goto(base + '/student/photo-study?mode=teacher', { waitUntil: 'domcontentloaded' })
+      const upload = await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')
+      await upload.uploadFile(process.env.PHOTO_WX1897_ORIGINAL || imageFile)
+      await (await page.waitForSelector('.desktop-record .start-learning:not(:disabled)')).click()
+      await page.waitForSelector('.photo-session-coach .learning-map')
+      const session = new URL(page.url()).pathname
+      const path = 'photo-study/sessions/' + session.split('/').at(-1) + '/coaching'
+      const originalRandom = Math.random
+      let recording
+      try {
+        if (evidenceDir) recording = await page.screencast({ path: join(evidenceDir, 'first-practice.webm'), fps: 12, overwrite: true })
+        Math.random = () => 0.2
+        await (await page.waitForSelector('.phase-steps button:last-child:not(:disabled)')).click()
+        const choices = '.question-card input[type="radio"]'
+        await page.waitForSelector(choices + ':not(:disabled)')
+        const initial = await call(path)
+        assert.equal(initial.dialoguePractice.rounds[0].prompt, invariantPractice)
+        await page.click(choices + '[value="B"]')
+        const answer = page.waitForResponse(response => response.url().endsWith('/coaching/action') &&
+          JSON.parse(response.request().postData() || '{}').action === 'dialogue_answer')
+        await page.click('.question-card button.primary:not(:disabled)')
+        assert.ok((await answer).ok())
+        await page.waitForFunction(() => /回答正确|暂未判定/.test(document.querySelector('.question-card')?.textContent || ''))
+        if (evidenceDir) await (await page.waitForSelector('.question-card')).screenshot({ path: join(evidenceDir, 'first-answer.png') })
+        const graded = await call(path)
+        assert.deepEqual(graded.dialoguePractice.rounds[0].responses.map(receipt => receipt.verdict), ['correct'],
+          'B is guaranteed by rotation preserving length even though option A is undetermined')
+        assert.equal(graded.canComplete, true)
+        await page.click('.learning-controls .stage-next:not(:disabled)')
+        await page.waitForSelector('.coaching-completed')
+        const finished = await call(path)
+        assert.ok(finished.completion?.completedAt)
+        await page.click('.learning-controls .stage-next')
+        await page.waitForFunction(() => document.querySelector('.start-learning')?.textContent?.trim() === '查看学习记录')
+        await page.click('.start-learning:not(:disabled)')
+        await page.waitForSelector('.coaching-completed')
+        await page.click('.phase-steps button:last-child:not(:disabled)')
+        await page.waitForFunction(() => document.querySelector('.question-card')?.textContent?.includes('回答正确'))
+        assert.equal(new URL(page.url()).pathname, session)
+        const restored = await call(path)
+        assert.deepEqual(restored.completion, finished.completion)
+        assert.deepEqual(restored.dialoguePractice.rounds, graded.dialoguePractice.rounds)
+        if (recording) await new Promise(resolve => setTimeout(resolve, 1000))
+      } finally {
+        Math.random = originalRandom
+        await recording?.stop()
+      }
     })
     await t.test('desktop photo keeps a cropped preceding choice group out of question 11', async () => {
       sample = 'cropped-previous-choices'

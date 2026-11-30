@@ -59,9 +59,10 @@ export function detectPhotoPracticeTranslationContradiction(stem: string, option
   return apx - ax === bpx - bx && apy - ay === bpy - by && (apx !== ax || apy !== ay)
 }
 
-// Solve only when the complete stem specifies the two points and a directed quarter turn.
 export function solvePhotoPracticeRotation(stem: string, options?: Array<{ label: string; content: string }>) {
   if (!options || /\d\s+\d/.test(stem)) return
+  const invariants = solveTriangleRotationInvariants(stem, options)
+  if (invariants) return invariants
   const normalizedStem = normalizeRotationMath(stem)
   const match = /^在平面直角坐标系中,点(?<point>[A-Z])\(([+-]?\d{1,4}),([+-]?\d{1,4})\),点(?<center>[A-Z])\(([+-]?\d{1,4}),([+-]?\d{1,4})\)。将点\k<point>绕点\k<center>(顺|逆)时针旋转90°得到点\k<point>',则点\k<point>'的坐标是\(\)[。.]?$/.exec(normalizedStem)
     ?? /^点(?<point>[A-Z])\(([+-]?\d{1,4}),([+-]?\d{1,4})\)绕点(?<center>[A-Z])\(([+-]?\d{1,4}),([+-]?\d{1,4})\)(顺|逆)时针旋转90°后?得到点\k<point>',则(?:点)?\k<point>'的坐标是\(\)[。.]?$/.exec(normalizedStem)
@@ -96,6 +97,74 @@ function segmentKey(label: string) {
   return label.split(/(?=[A-Z])/).sort().join('')
 }
 
+const triangleInvariantQuestion = /^(?:将|把)(?:△|三角形)(?<center>[A-Z])(?<first>[A-Z])(?<second>[A-Z])绕点\k<center>(?:按)?(?:顺|逆)时针(?:方向)?旋转(?:后)?得到(?:△|三角形)(?<imageCenter>\k<center>'?)\k<first>'\k<second>'[。,.]已知(?<givens>[^,]+,[^,]+,[^,]+),则下列结论(?:一定)?正确的是\(\)[。.？?]?$/
+const lengthEquality = /^([A-Z]'?[A-Z]'?)=(\d{1,6})(?:\.(\d{1,3}))?(毫米|厘米|米|mm|cm|m)$/
+const angleEquality = /^∠([A-Z]'?)([A-Z]'?)([A-Z]'?)=(\d{1,3}(?:\.\d{1,3})?)°$/
+const unspecifiedTurnEquality = /^旋转角(?:度)?(?:为|是|等于|=)\d{1,3}(?:\.\d{1,3})?°$/
+
+function normalizeRotationGeometry(value: string) {
+  return normalizeRotationMath(value.replace(/\\(?:triangle|Delta)\b/g, '△').replace(/\\angle\b/g, '∠')
+    .replace(/\\(?:[,;! ]|qquad\b|quad\b)|~/g, ''))
+    .replace(/\\(?:text|mathrm)\{(毫米|厘米|米|mm|cm|m)\}/g, '$1')
+    .replace(/\\overline\{([A-Z]'?[A-Z]'?)\}/g, '$1')
+}
+
+function centeredAngleKey(first: string, center: string, second: string) {
+  const [start, end] = [first, second].sort()
+  return `∠${start}${center}${end}`
+}
+
+function lengthInMicrometers(whole: string, fraction: string, unit: string) {
+  return Number(whole + fraction) * micrometersPerUnit[unit as keyof typeof micrometersPerUnit] / 10 ** fraction.length
+}
+
+function readRotationMeasurement(text: string) {
+  const length = lengthEquality.exec(text)
+  if (length) {
+    const [, points, whole, fraction = '', unit] = length
+    return { key: segmentKey(points), value: lengthInMicrometers(whole, fraction, unit) }
+  }
+  const angle = angleEquality.exec(text)
+  if (angle) {
+    const [, first, center, second, value] = angle
+    return { key: centeredAngleKey(first, center, second), value: Number(value) }
+  }
+}
+
+function solveTriangleRotationInvariants(stem: string, options: Array<{ label: string; content: string }>) {
+  const match = triangleInvariantQuestion.exec(normalizeRotationGeometry(stem))?.groups
+  if (!match || options.length < 2 || new Set(options.map(({ label }) => label)).size !== options.length) return
+  const { center, first, second, imageCenter, givens } = match
+  if (new Set([center, first, second]).size !== 3) return
+
+  const measurements = new Map(givens.split(',').flatMap(text => {
+    const measured = readRotationMeasurement(text)
+    return measured ? [[measured.key, measured.value] as const] : []
+  }))
+  const firstRadius = measurements.get(segmentKey(center + first))
+  const secondRadius = measurements.get(segmentKey(center + second))
+  const angle = measurements.get(centeredAngleKey(first, center, second))
+  if (!firstRadius || !secondRadius || !angle || angle >= 180) return
+
+  const invariants = new Map([
+    [segmentKey(imageCenter + first + "'"), firstRadius],
+    [segmentKey(imageCenter + second + "'"), secondRadius],
+    [centeredAngleKey(first + "'", imageCenter, second + "'"), angle],
+  ])
+  const correct: Array<{ label: string; text: string }> = []
+  for (const option of options) {
+    const content = normalizeRotationGeometry(option.content).replace(/[。.]$/, '')
+    // This stem does not constrain the turn angle. No particular turn is implied.
+    if (unspecifiedTurnEquality.test(content)) continue
+    const measured = readRotationMeasurement(content)
+    if (!measured || !invariants.has(measured.key)) return
+    if (invariants.get(measured.key) === measured.value) correct.push({ label: option.label, text: content })
+  }
+  if (correct.length !== 1) return
+  const [{ label, text }] = correct
+  return { label, explanation: `旋转保持对应边的长度和对应角的大小，所以 ${text}。题干没有限定旋转角。`, target: '旋转性质' }
+}
+
 export function detectPhotoPracticeSegmentOverlapContradiction(stem: string): boolean {
   const text = normalizeRotationMath(stem.replace(/\\(?:[,;! ]|qquad\b|quad\b)|~/g, ''))
     .replace(/\\(?:text|mathrm)\{(毫米|厘米|米|mm|cm|m)\}/g, '$1')
@@ -114,7 +183,7 @@ export function detectPhotoPracticeSegmentOverlapContradiction(stem: string): bo
     const key = segmentKey(label)
     if (key !== first && key !== second) continue
     // Use integer micrometers so equivalent decimal lengths compare exactly.
-    const length = Number(whole + fraction) * micrometersPerUnit[unit as keyof typeof micrometersPerUnit] / 10 ** fraction.length
+    const length = lengthInMicrometers(whole, fraction, unit)
     const previous = lengths.get(key)
     if (length === 0 || (previous !== undefined && previous !== length)) return false
     lengths.set(key, length)
