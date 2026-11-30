@@ -1,0 +1,19 @@
+{
+  "head": "43735c1ba49180ef4b8df97e2d8b55838451268d",
+  "comparison": "https://github.com/qshanx/xiangyang/blob/3a21a84899b647bc4ce7a1f9c7eae8fbac23b1fb/issue-1332-running-math-spacing/comparison.png?raw=true",
+  "h5": "https://github.com/qshanx/xiangyang/blob/3a21a84899b647bc4ce7a1f9c7eae8fbac23b1fb/issue-1332-running-math-spacing/README.md",
+  "recording": "https://github.com/qshanx/xiangyang/blob/3a21a84899b647bc4ce7a1f9c7eae8fbac23b1fb/issue-1332-running-math-spacing/practice.mp4?raw=true",
+  "photoSource": {
+    "version": "xiangyang-photo-source/v1",
+    "repository": "qshanx/xiangyang",
+    "head": "43735c1ba49180ef4b8df97e2d8b55838451268d",
+    "caseId": "WX-20261125-1888-Q23",
+    "imageSha256": "c42038f740638f12a38324f848623510a26a6ea7450f5477c75014a46bb75051",
+    "runner": "daoer-mac-ci",
+    "keyId": "mac-20260920",
+    "issuedAt": 1796037694,
+    "expiresAt": 1796642494,
+    "uploadedPageId": "833fad70-4cc0-4dfe-bf24-85f1ac33b660",
+    "signature": "7Ii-mElaoGhyq7dHrbMa-64f9VcC1ttiTgci3fThHLNrAX7H3PvrXRsMvMizBTOeH1EU24hBo8vOx3Kt2aAjDA"
+  }
+}
