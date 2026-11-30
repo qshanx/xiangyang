@@ -34,7 +34,7 @@ import {
 import { EmbeddingService } from '../rag/embedding.service'
 import { AiRouterService } from '../ai/ai-router.service'
 import type { AttachmentInfo } from '../ai/ai-router.service'
-import { SourceCitation, SourceCitationService } from '../rag/source-citation.service'
+import { isPdfCitation, SourceCitation, SourceCitationService } from '../rag/source-citation.service'
 import { getStudentAccessibleKbIds } from './student-kb-access'
 import { LocalDocumentVersionSourceStorage } from '../knowledge-admin/local-document-version-source-storage'
 import { DOCUMENT_VERSION_SOURCE_STORAGE, type DocumentVersionSourceStorage } from '../knowledge-admin/document-versioning.ports'
@@ -134,12 +134,22 @@ type StudentMessageStreamEvent =
 
 const coachCardCollectedText = '\n\n已加入错题本。'
 const unverifiedTextbookSourceNotice = '当前无法核验所选教材的相关原文和来源，请稍后重试或换个问题。'
+const pdfCitationInstruction = '引用教材时，在实际由本轮片段支持的结论后标注对应编号（如 [S1]）。PDF 物理页只使用该片段的物理页码；没有支持时说明，勿引用其他页。'
+
+function guidePdfCitations(options: AnswerOptions, sources: SourceCitation[]): void {
+  if (sources.some(isPdfCitation)) {
+    options.conversationBackground = [options.conversationBackground, pdfCitationInstruction].filter(Boolean).join('\n')
+  }
+}
 
 function confirmedMissingChapterNotice(question: string, chunks: ChunkResult[]): string | undefined {
   if (chunks.length !== 1 || chunks[0].chunkId !== -99) return
   // Retrieval can prepend earlier turns. Its deterministic notice must refer to this turn's chapter.
-  const chapter = question.replace(/\s+/g, '').match(/第[一二三四五六七八九十百零〇\d]+章/)?.[0]
-  if (chapter && chunks[0].content.startsWith(`当前已验收的教材目录中不存在“${chapter}”`)) return chunks[0].content
+  const missing = chunks[0].content.match(/^当前已验收的教材目录中不存在“([^”]+)”/u)?.[1]
+  if (!missing) return
+  const normalize = (text: string) => text.replace(/\s+/g, '').toLowerCase()
+  const requested = question.matchAll(/第\s*[一二三四五六七八九十百零〇\d]+\s*(?:章|单元)|\b(?:bridging\s+)?unit\s*\d+\b/giu)
+  if (Array.from(requested, ([label]) => normalize(label)).includes(normalize(missing))) return chunks[0].content
 }
 
 function normalizeTextbookWordText(text: string): string {
@@ -675,6 +685,7 @@ export class StudentService {
     let llmLatencyMs = 0
     let responseLength = 0
     let candidateSources: SourceCitation[] = []
+    let verifyPdfCitations = false
 
     const subjectInfo = session.subject || '数学'
 
@@ -770,6 +781,12 @@ export class StudentService {
 
     if (selectedKbIds.length > 0 && !dto.contentScope && !dto.learningMode && !dto.taskRef) {
       const { options, chunks } = conversationTurn
+      const cardAnswer = options.historyMessages?.find(row => row.contextKind === 'coach-answer' && row.coachAnswer?.question.type === 'single_choice')?.coachAnswer
+      candidateSources = cardAnswer
+        ? (cardAnswer.sourceCitations?.length ? await this.sourceCitations.resolveCoachCardSources(cardAnswer, selectedKbIds) : [])
+        : await this.sourceCitations.resolve(chunks)
+      verifyPdfCitations = !cardAnswer && !dto.agentSubmission
+      if (verifyPdfCitations) guidePdfCitations(options, candidateSources)
       const llmStartTime = Date.now()
       try {
         const response = activeModelId
@@ -788,10 +805,6 @@ export class StudentService {
       } finally {
         llmLatencyMs = Date.now() - llmStartTime
       }
-      const cardAnswer = options.historyMessages?.find(row => row.contextKind === 'coach-answer' && row.coachAnswer?.question.type === 'single_choice')?.coachAnswer
-      candidateSources = cardAnswer
-        ? (cardAnswer.sourceCitations?.length && selectedKbIds.length ? await this.sourceCitations.resolveCoachCardSources(cardAnswer, selectedKbIds) : [])
-        : await this.sourceCitations.resolve(chunks)
       retrievedChunkCount = chunks.length
     } else if (selectedKbIds.length > 0 && !dto.attachments?.length && isStudentGreeting(dto.content)) {
       answer = buildStudentGreetingReply()
@@ -927,7 +940,7 @@ export class StudentService {
       ? (activeModel.usageTag ? `${activeModel.displayName} - ${activeModel.usageTag}` : (activeModel.displayName || 'AI老师'))
       : 'AI老师'
 
-    const responseSources = this.sourceCitations.selectForAnswer(answer, candidateSources)
+    const responseSources = this.sourceCitations.selectForAnswer(answer, candidateSources, verifyPdfCitations ? 'textbook-pdf' : false)
 
     // 来源作为结构化字段返回，不拼进正文
     const reply = answer
@@ -2437,9 +2450,9 @@ async *streamMessage(
     this.assertRequestKbIdsMatch(session.selectedKbIds, dto.kbIds)
 
     let incorrectCoachAnswer: VerifiedIncorrectCoachAnswer | undefined
-    const completeTurn = async function* (assistantContent: string, candidateSources: SourceCitation[], requireExplicitCitation = false) {
+    const completeTurn = async function* (assistantContent: string, candidateSources: SourceCitation[], citationPolicy: boolean | 'textbook-pdf' = false) {
       signal?.throwIfAborted()
-      const responseSources = this.sourceCitations.selectForAnswer(assistantContent, candidateSources, requireExplicitCitation)
+      const responseSources = this.sourceCitations.selectForAnswer(assistantContent, candidateSources, citationPolicy)
       const persistence = await this.persistLearningUnitTurn({
         sessionId,
         userId,
@@ -2783,6 +2796,7 @@ async *streamMessage(
           ...(dto.learningTarget ? { learningTarget: dto.learningTarget } : {}),
           promptProfile: 'ai_learning_coach' as const,
         }
+    const verifyPdfCitations = ordinaryConversation && selectedKbIds.length > 0 && !boundCard && !dto.agentSubmission
 
     if (boundCard) options.onIncorrectCoachAnswer = grade => { incorrectCoachAnswer = grade }
     const nativeSingleAnswer = Boolean(cardAnswer)
@@ -2801,6 +2815,7 @@ async *streamMessage(
     if (dto[processTurn]?.resumeContent !== undefined) throw new StudentMessageStreamError('COACH_RESUME_UNAVAILABLE', '教练配置已变化，已保存内容保留，请确认模型工具能力后继续。')
 
     signal?.throwIfAborted()
+    if (verifyPdfCitations) guidePdfCitations(options, candidateSources)
     if (signal) options.signal = signal
 
     let fullAnswer = ''
@@ -2906,7 +2921,7 @@ async *streamMessage(
       throw new StudentMessageStreamError('CHAT_MODEL_UNAVAILABLE', '当前老师暂时无法回答，请稍后再试。')
     }
 
-    yield* completeTurn(fullAnswer, candidateSources)
+    yield* completeTurn(fullAnswer, candidateSources, verifyPdfCitations ? 'textbook-pdf' : false)
   }
 
   private async *streamAgentReply(
@@ -2983,7 +2998,9 @@ async *streamMessage(
       const { snippet: _preview, ...identity } = citation
       return identity
     })
-    const messages: ChatCompletionMessage[] = [{ role: 'system', content: initial.materialContext.system + '\n本轮教材引用编号以以下保存来源及本轮检索工具结果为准；pdfPhysicalPageStart/pdfPhysicalPageEnd 是可直接向学生说明的 PDF 物理页码：' + JSON.stringify(modelCitations) + '\n' + AI_COACH_AGENT_INTERACTIVE_QUESTION_PROMPT
+    const verifyPdfCitations = expectedInstructionVersionId === undefined && kbIds.length > 0 && !submitted
+    const messages: ChatCompletionMessage[] = [{ role: 'system', content: initial.materialContext.system + '\n本轮教材引用编号以以下保存来源及本轮检索工具结果为准；pdfPhysicalPageStart/pdfPhysicalPageEnd 是可直接向学生说明的 PDF 物理页码：' + JSON.stringify(modelCitations)
+      + (verifyPdfCitations ? `\n${pdfCitationInstruction}` : '') + '\n' + AI_COACH_AGENT_INTERACTIVE_QUESTION_PROMPT
       + '\n需要时自主调用教学呈现工具，可直接回答，不按轮次插卡。诊断卡无标准答案；原有单选、多选、判断、多空练习继续使用上述题卡协议，不用诊断选择替代正式题型，同一道题不重复生成工具卡和协议卡。练习不提前泄露答案。需要画图时必须调用 present_learning_ui 的 math 块，format 选 geometry 或 math-diagram，source 写受控图形内容；不要在正文输出图形代码围栏。工具反馈图形错误时修正并重新调用；没有成功展示时如实说明，不能声称已画好。学生自由追问不是卡片提交，原始提交以服务端保存记录为准。' }, ...history, { role: 'user', content: sameArticleOnly
         ? `${question}\n（请以本轮授权参考资料中标注的正文为准，读完片段再回答；不要沿用旧轮的检索结论。）` : question }]
     if (process.resumeContent !== undefined) {
@@ -3037,7 +3054,7 @@ async *streamMessage(
         yield { type: 'agent_ui', agentUi, ...(owner.uiUpdates.length ? { agentUiUpdates: owner.uiUpdates } : {}) }; continue
       }
       const saved = await this.prisma.chatMessage.findUniqueOrThrow({ where: { id: process.assistantMessageId } })
-      const sources = this.sourceCitations.selectForAnswer(event.content, readCoachAgentState(saved.agentState)?.sourceCitations || [])
+      const sources = this.sourceCitations.selectForAnswer(event.content, readCoachAgentState(saved.agentState)?.sourceCitations || [], verifyPdfCitations ? 'textbook-pdf' : false)
       const persistence = await this.persistLearningUnitTurn({ sessionId: session.id, userId, expectedSessionKbIds: session.selectedKbIds,
         dto, studentName, assistantContent: event.content, responseSources: sources, evidenceContext, expectedInstructionVersionId, agentCompletion: { runId, waiting: event.waiting, signal } })
       const response = persistence.kind === 'replay' ? persistence.response : undefined

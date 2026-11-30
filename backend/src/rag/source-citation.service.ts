@@ -4,6 +4,14 @@ import type { BoundCoachAnswer } from './ai-coach-answer-context'
 import { ChunkResult } from './retrieval.service'
 import { readBlockSourcePages } from '../blockify/blockify.types'
 
+const pageNumber = String.raw`(?:第\s*)?\d+`
+const pageRange = String.raw`${pageNumber}(?:\s*(?:页\s*)?[-–—~至到]\s*${pageNumber})?`
+const pageListSeparator = String.raw`(?:[、,]|以及|和|及|与|或)`
+const pdfPageClaim = new RegExp(
+  String.raw`(?:\bPDF\s*(?:物理(?:\s*页(?:码)?)?|页码|原页)?|物理\s*页(?:码)?)\s*:?\s*((?:${pageRange}(?:\s*页)?\s*${pageListSeparator}\s*)*${pageRange}\s*页)((?:\s*\[S\d+\])*)`,
+  'gi',
+)
+
 export interface SourceCitation {
   citationLabel: string
   knowledgeBaseId: number
@@ -23,6 +31,10 @@ export interface SourceCitation {
   snippet: string
 }
 
+export function isPdfCitation(source: Pick<SourceCitation, 'fileType'>): boolean {
+  return ['pdf', 'application/pdf'].includes(source.fileType?.toLowerCase())
+}
+
 @Injectable()
 export class SourceCitationService {
   constructor(@Inject('PRISMA') private readonly prisma: PrismaClient) {}
@@ -30,6 +42,8 @@ export class SourceCitationService {
   async resolve(results: ChunkResult[]): Promise<SourceCitation[]> {
     const groups = new Map<number | undefined, Array<{ result: ChunkResult; index: number }>>()
     results.forEach((result, index) => {
+      // Negative retrieval notices describe missing evidence; only verified locations can open an original.
+      if (result.chunkId < 0 && !result.retrievalKind) return
       const group = groups.get(result.documentVersionId) || []
       group.push({ result, index })
       groups.set(result.documentVersionId, group)
@@ -43,7 +57,7 @@ export class SourceCitationService {
       }
     }
     return [...resolved].sort(([left], [right]) => left - right)
-      .map(([, citation], index) => ({ ...citation, citationLabel: `S${index + 1}` }))
+      .map(([index, citation]) => ({ ...citation, citationLabel: `S${index + 1}` }))
   }
 
   private async resolveSelected(results: ChunkResult[], documentVersionId?: number): Promise<SourceCitation[]> {
@@ -134,6 +148,7 @@ export class SourceCitationService {
     const citations: SourceCitation[] = []
     for (const [resultIndex, result] of results.entries()) {
       const chunk: any = chunkMap.get(result.chunkId)
+      if (result.chunkId > 0 && (!chunk || chunk.documentId !== result.documentId)) continue
       const document: any = chunk?.document || documentMap.get(result.documentId)
       if (!document) continue
 
@@ -325,10 +340,16 @@ export class SourceCitationService {
     return ranked[0].score >= 2 && ranked[0].score > ranked[1].score ? ranked[0].sources : []
   }
 
-  selectForAnswer(answer: string, sources: SourceCitation[], explicitOnly = false): SourceCitation[] {
+  selectForAnswer(answer: string, sources: SourceCitation[], policy: boolean | 'textbook-pdf' = false): SourceCitation[] {
+    const isPdfExcerpt = (source: SourceCitation) => isPdfCitation(source) && source.chunkId !== 0
+    const verifyPdf = policy === 'textbook-pdf' && sources.some(isPdfExcerpt)
+    const explicitOnly = policy === true || verifyPdf
     if (explicitOnly) {
       const opening = answer.trim().replace(/^[-*#>\s]+/, '').split(/[。！？\n]/u, 1)[0]
-      if (/教材资料不足以支持本题|(?:本书|这本书|教材|本册).{0,18}(?:没有|不包含|未涉及|不涉及|未找到)|不在.{0,36}(?:这本书|本书|本册|这册|教材)/u.test(opening)) return []
+      const refusal = policy === true
+        ? /教材资料不足以支持本题|(?:本书|这本书|教材|本册).{0,18}(?:没有|不包含|未涉及|不涉及|未找到)|不在.{0,36}(?:这本书|本书|本册|这册|教材)/u
+        : /教材资料不足以支持本题|(?:教材|课本|本书|本册).{0,10}(?:没有|未找到|未检索到)(?:可(?:核验|核对)的|(?:能)?(?:支持|回答)本题的|本题所需的|与本题相关的)(?:原文|资料|片段|依据)/u
+      if (refusal.test(opening)) return []
     }
     const labels = new Set<string>()
     const normalizedAnswer = answer.normalize('NFKC')
@@ -345,6 +366,24 @@ export class SourceCitationService {
       for (const match of bracket[0].matchAll(/\bS(\d+)\b/gi)) labels.add(`S${Number(match[1])}`)
     }
     const selected = sources.filter(source => labels.has(source.citationLabel))
+    if (verifyPdf) {
+      const claims = [...normalizedAnswer.replace(/\*\*/g, '').matchAll(pdfPageClaim)].map(([, pages, adjacentLabels]) => ({
+        ranges: pages.split(new RegExp(pageListSeparator)).map(page => {
+          const [start, end = start] = page.match(/\d+/g)!.map(Number)
+          return { start, end }
+        }),
+        labels: Array.from(adjacentLabels.matchAll(/\[S(\d+)\]/gi), ([, label]) => `S${Number(label)}`),
+      }))
+      return selected.filter(source => {
+        if (!isPdfExcerpt(source)) return true
+        const { pageStart, pageEnd = pageStart } = source
+        if (!pageStart || !pageEnd) return false
+        // The current reply can contradict an index match, but cannot supply a new source or move its link.
+        const linked = claims.filter(claim => claim.labels.includes(source.citationLabel))
+        const applicable = linked.length > 0 ? linked : claims
+        return applicable.length === 0 || applicable.some(claim => claim.ranges.some(({ start, end }) => start <= pageEnd && end >= pageStart))
+      })
+    }
     // 模型偶尔会遗漏 [S1]，但检索已经命中了授权教材。此时仍须保留
     // 一个可核验的来源入口，不能把“没有引用编号”伪装成“没有来源”。
     return explicitOnly || selected.length > 0 ? selected : sources.slice(0, 3)

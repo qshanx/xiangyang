@@ -23,6 +23,7 @@ function createFixture(withKb = false, teacherPrompt?: string) {
     selectedModel: { id: 7, displayName: '普通模型', usageTag: null },
   }
   let retrievalCalls = 0
+  let modelReply = '这是普通对话回答。'
   const calls: Array<{ kind: 'record' | 'stream'; question: string; chunks: unknown[]; options: any }> = []
   const prisma: any = {
     knowledgeBase: { findMany: async () => [{ id: 11, name: '测试教材' }] },
@@ -64,11 +65,11 @@ function createFixture(withKb = false, teacherPrompt?: string) {
   const llm: any = {
     answerWithModel: async (question: string, chunks: unknown[], _modelId: number, options: any) => {
       calls.push({ kind: 'record', question, chunks, options })
-      return { content: '这是普通对话回答。', sources: [] }
+      return { content: modelReply, sources: [] }
     },
     answerWithModelStream: async (question: string, chunks: unknown[], _modelId: number, options: any) => {
       calls.push({ kind: 'stream', question, chunks, options })
-      const stream = async function* () { yield '这是普通'; yield '对话回答。' }
+      const stream = async function* () { yield modelReply.slice(0, 4); yield modelReply.slice(4) }
       return { sources: [], stream: stream() }
     },
   }
@@ -78,7 +79,8 @@ function createFixture(withKb = false, teacherPrompt?: string) {
     llm, { areKnowledgeBasesReady: async () => true } as any, {} as any, { resolve: async () => [], selectForAnswer: () => [] } as any,
   )
   ;(service as any).filterAccessibleKbIds = async (_user: number, ids: number[]) => ids
-  return { service, calls, llm, messages, prisma, session, getRetrievalCalls: () => retrievalCalls }
+  return { service, calls, llm, messages, prisma, session, getRetrievalCalls: () => retrievalCalls,
+    setModelReply: (text: string) => { modelReply = text } }
 }
 
 test('本地 v19 只通过固定主模型发送获准片段，落点变更或主模型失败均直接停止', async t => {
@@ -358,6 +360,8 @@ test('已存在的选书会话保留普通原页入口，试点仅作用于登�
     fileHash: 'e'.repeat(64), pageStart: 19, pageEnd: 19,
   }
   const sources = new Map([[11, ordinarySource], [12, secondSource]])
+  const ordinaryAnswer = '等式的两边同加一个数，等式仍成立。[S1]'
+  fixture.setModelReply(ordinaryAnswer)
   const citationService = new SourceCitationService(fixture.prisma)
   ;(fixture.service as any).retrieval.retrieve = async (_question: string, ids: number[]) =>
     [{ ...sources.get(ids[0]), content: '等式的两边同加一个数，等式仍成立。' }]
@@ -381,7 +385,7 @@ test('已存在的选书会话保留普通原页入口，试点仅作用于登�
   ] as const) {
     fixture.session.selectedKbIds = selectedKbIds
     const answer = await ask(41)
-    assert.equal(answer?.content, '这是普通对话回答。')
+    assert.equal(answer?.content, ordinaryAnswer)
     assert.deepEqual(answer?.sources, [source])
     assert.deepEqual(fixture.messages.at(-1).sources, [source])
   }
@@ -398,6 +402,40 @@ test('已存在的选书会话保留普通原页入口，试点仅作用于登�
   await assert.rejects(ask(42), /缺少授权/)
   assert.equal(fixture.calls.length, 3, '登记者缺批准或换教材时，普通模型也不能接管')
   assert.deepEqual(reportCalls, [41, 41, 41])
+})
+
+test('普通选书问答保存实际引用的同版 PDF 原页，不保存与正文物理页冲突的来源', async () => {
+  const f = createFixture(true)
+  const candidates = [33, 10, 12].map((pageStart, index) => ({
+    citationLabel: `S${index + 1}`, knowledgeBaseId: 11, knowledgeBaseName: '合成数学',
+    documentId: 21, documentVersionId: 7, documentVersionRef: 'document-version:21:1',
+    chunkId: 50 + index, documentName: '合成教材.pdf', fileType: 'Application/PDF', fileHash: 'f'.repeat(64),
+    pageStart, pageEnd: pageStart, snippet: `第${pageStart}页正文`,
+  }))
+  const citationService = new SourceCitationService(f.prisma)
+  ;(f.service as any).sourceCitations = {
+    resolve: async () => candidates,
+    selectForAnswer: citationService.selectForAnswer.bind(citationService),
+  }
+  ;(f.service as any).retrieval.readConversationContext = async () => ({
+    background: '合成教材', chunks: candidates.map(source => ({ ...source, content: source.snippet })),
+  })
+  const ask = async (dto: { content: string }) => {
+    for await (const event of f.service.streamMessage(41, 8, undefined, dto)) {
+      if (event.type === 'completed') return event
+    }
+  }
+
+  f.setModelReply('性质见 PDF 物理页第 10 页，判定见 PDF 物理第 12 页。[S1]')
+  const stale = await ask({ content: '请说明菱形的性质和判定。' })
+  assert.deepEqual(stale?.sources, [])
+  assert.deepEqual(f.messages.at(-1).sources, [])
+  assert.match(f.calls.at(-1)?.options.conversationBackground || '', /实际由本轮片段支持的结论后标注对应编号/)
+
+  f.setModelReply('性质见 PDF 第 10 页 [S2]，判定见 PDF 第 12 页 [S3]。')
+  const matched = await ask({ content: '请给两条结论各自的教材依据。' })
+  assert.deepEqual(matched?.sources, candidates.slice(1))
+  assert.deepEqual(f.messages.at(-1).sources, candidates.slice(1))
 })
 
 test('未选教材的普通消息直接调用模型，不检索教材也不附加教练提示词', async () => {
