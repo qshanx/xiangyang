@@ -210,6 +210,7 @@ function detectIntent(question: string): IntentType[] {
   // 容易因为 topK 截断而被漏掉。
   const requestsEnglishUnitDirectory = !requestsContentAnswer
     && /\bunit\s*\d+\b.*(?:直属目录项|目录项|目录|小章节|小节|几个|多少|分别是什么)/i.test(intentQuestion)
+  const requestsUnitExample = /[，,。！？!?；;]\s*(?:请(?:再|并)?|再|并)?(?:列?举)(?:出)?(?:一[种个例]|个|例)/.test(intentQuestion)
   const hasQuotedReference = /(?:「[^」\n]{2,160}」|[“"][^”"\n]{2,120}[”"])/.test(q)
   const quotedSectionLocation = hasQuotedReference
     && /属于\s*(?:\d+\s*[-—–]\s*几|第几(?:章|单元|节|小节)|哪个(?:章|单元|章节|小节))/.test(q)
@@ -250,7 +251,7 @@ function detectIntent(question: string): IntentType[] {
       /有哪些单元|本册.*单元|有多少个单元|所有单元|全部单元|列出.*单元|罗列.*单元|输出.*单元|单元列表|单元结构|单元目录/.test(intentQuestion) ||
       requestsChapterDirectory ||
       requestsEnglishUnitDirectory ||
-      (!requestsContentAnswer && /(?:第[一二三四五六七八九十\d]+|最后一个)单元.*(?:哪些|什么|课文|内容)/.test(intentQuestion))) {
+      (!requestsContentAnswer && !requestsUnitExample && /(?:第[一二三四五六七八九十\d]+|最后一个)单元.*(?:哪些|什么|课文|内容)/.test(intentQuestion))) {
     intents.push('toc')
     intents.push('chapter')
   }
@@ -801,6 +802,13 @@ export class RetrievalService {
     // 和回答层处理，避免英文教材的中文提问被这些模板词稀释而错召回其他 UNIT。
     const semanticQuestion = this.stripRetrievalScaffolding(unitQuestion)
     const keywords = this.extractKeywords(semanticQuestion)
+    const localizedUnits = new Set(Array.from(structureQuestion.matchAll(/第\s*([一二三四五六七八九十百零〇\d]+)\s*单元/gu),
+      ([, ordinal]) => parseChineseNumeral(ordinal)))
+    const localizedUnitNumber = knowledgeBaseIds.length === 1 && localizedUnits.size === 1 && !/\bUnit\s*\d+\b/i.test(structureQuestion)
+      ? [...localizedUnits][0] : null
+    const englishUnitPath = localizedUnitNumber ? new RegExp(`^Unit\\s*${localizedUnitNumber}\\b`, 'i') : null
+    const scoreStructure = (metadata: unknown) =>
+      this.structureMatchScore(metadata, keywords, sectionScoredQuestion, englishUnitPath)
 
     const docFilter: any = { knowledgeBaseId: { in: knowledgeBaseIds } }
     if (effectiveDocumentIds.length > 0) {
@@ -819,7 +827,7 @@ export class RetrievalService {
       })
       for (const chunk of chunks) {
         const score = this.keywordMatchScore(chunk.content, keywords)
-          + this.structureMatchScore(chunk.metadata, keywords, sectionScoredQuestion)
+          + scoreStructure(chunk.metadata)
         if (score <= 0 || !this.isChunkInScope(chunk, scope)) continue
         scored.push({
           result: {
@@ -836,7 +844,7 @@ export class RetrievalService {
       }
       for (const chunk of await this.readyVersionChunks(standardDocFilter, snapshot)) {
         const score = this.keywordMatchScore(chunk.content, keywords)
-          + this.structureMatchScore(chunk.metadata, keywords, sectionScoredQuestion)
+          + scoreStructure(chunk.metadata)
         if (score <= 0 || !this.isChunkInScope(chunk, scope)) continue
         scored.push({ result: {
           chunkId: chunk.id, documentId: chunk.documentId, documentVersionId: chunk.documentVersionId, fileName: chunk.fileName, content: chunk.content,
@@ -875,7 +883,7 @@ export class RetrievalService {
             if (!vec || vec.length === 0) continue
             const cosScore = this.embedder.cosineSimilarity(queryVec, vec)
             const kwScore = this.keywordMatchScore(emb.chunk.content, keywords)
-              + this.structureMatchScore(emb.chunk.metadata, keywords, sectionScoredQuestion)
+              + scoreStructure(emb.chunk.metadata)
             if (!this.isChunkInScope(emb.chunk, scope)) continue
             scored.push({
               result: {
@@ -898,7 +906,7 @@ export class RetrievalService {
       for (const vector of versionVectors) {
         const cosScore = this.embedder.cosineSimilarity(queryVec, vector.vector)
         const kwScore = this.keywordMatchScore(vector.content, keywords)
-          + this.structureMatchScore(vector.metadata, keywords, sectionScoredQuestion)
+          + scoreStructure(vector.metadata)
         if (!this.isChunkInScope(vector, scope)) continue
         scored.push({ result: {
           chunkId: vector.id, documentId: vector.documentId, documentVersionId: vector.documentVersionId, fileName: vector.fileName, content: vector.content,
@@ -919,7 +927,7 @@ export class RetrievalService {
       for (const vector of vectors) {
         if (!this.isChunkInScope(vector, scope)) continue
         const score = this.keywordMatchScore(vector.content, keywords)
-          + this.structureMatchScore(vector.metadata, keywords, sectionScoredQuestion)
+          + scoreStructure(vector.metadata)
           + this.embedder.cosineSimilarity(query, vector.vector)
         scored.push({ result: {
           chunkId: vector.id, documentId, documentVersionId: vector.documentVersionId, fileName: vector.fileName,
@@ -928,10 +936,16 @@ export class RetrievalService {
       }
     }
 
-    const formalTextbookResults = /教材|课本|本书|本册/.test(question)
-      ? scored.filter(item => /(?:教材|教科书).*\.pdf$/i.test(item.result.fileName))
+    // Chinese unit ordinals can refer to English UNIT labels. Only use this scope
+    // when the selected document's own indexed chapter paths confirm that label.
+    const localizedUnitResults = englishUnitPath
+      ? scored.filter(({ result }) => englishUnitPath.test(result.chapterPath || result.sectionPath || ''))
       : []
-    let ranked = formalTextbookResults.length > 0 ? formalTextbookResults : scored
+    const scopedHits = localizedUnitResults.length > 0 ? localizedUnitResults : scored
+    const formalTextbookResults = /教材|课本|本书|本册/.test(question)
+      ? scopedHits.filter(item => /(?:教材|教科书).*\.pdf$/i.test(item.result.fileName))
+      : []
+    let ranked = formalTextbookResults.length > 0 ? formalTextbookResults : scopedHits
     // 学生的“X是什么”应先给出本版原定义，不能被较长片段中的聊天用语稀释。
     const concept = latestQuestion.match(/(?:^|[，,。！？!?])\s*(?:请问|请解释|解释一下)?([\u3400-\u9fffA-Za-z]{2,24})(?:是什么|的定义)/)?.[1]
       || latestQuestion.match(/(?:^|[，,。！？!?])\s*(?:请问)?什么是([\u3400-\u9fffA-Za-z]{2,24})(?=[，,。！？!?]|$)/)?.[1]
@@ -1426,7 +1440,7 @@ export class RetrievalService {
     }
   }
 
-  private structureMatchScore(value: unknown, keywords: string[], question: string): number {
+  private structureMatchScore(value: unknown, keywords: string[], question: string, englishUnitPath: RegExp | null): number {
     const structure = this.readChunkStructureMetadata(value)
     const structureText = [
       structure.chapterPath,
@@ -1434,6 +1448,7 @@ export class RetrievalService {
       structure.sectionCode,
     ].filter(Boolean).join(' ')
     let score = structureText ? this.keywordMatchScore(structureText, keywords) * 4 : 0
+    if (englishUnitPath?.test(structure.chapterPath || structure.sectionPath || '')) score += 1
     const requestedSectionCode = extractExplicitSectionCode(question)?.normalized
     if (requestedSectionCode && structure.sectionCode === requestedSectionCode) score += 1000
     return score
@@ -1461,6 +1476,7 @@ export class RetrievalService {
         return parsed === null ? match : `第${parsed}${suffix}`
       })
       .toLocaleLowerCase('zh-CN')
+      .replace(/(^|[\/／])unit(\d{1,2})(?=$|[\/／])/g, (_, prefix, unit) => `${prefix}第${Number(unit)}单元`)
   }
 
   private structureLabelMatches(value: string, requested: string): boolean {

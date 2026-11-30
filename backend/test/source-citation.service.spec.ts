@@ -227,6 +227,44 @@ test('selectForAnswer keeps the existing fallback and can require explicit citat
   assert.deepEqual(service.selectForAnswer('依据第 2 段。[S2]', sources, true), [sources[1]])
 })
 
+test('ordinary textbook answers retain only cited, compatible PDF pages without changing legacy text citations', () => {
+  const service = new SourceCitationService({} as any)
+  const sources = [33, 10, 12].map((pageStart, index) => ({
+    citationLabel: `S${index + 1}`, knowledgeBaseId: 1, knowledgeBaseName: '合成数学',
+    documentId: 2, chunkId: index + 1, documentName: '合成教材.pdf', fileType: 'pdf', fileHash: 'hash',
+    pageStart, pageEnd: pageStart, snippet: `片段${index + 1}`,
+  }))
+  const choose = (answer: string, candidates = sources) =>
+    service.selectForAnswer(answer, candidates, 'textbook-pdf').map(source => source.citationLabel)
+
+  assert.deepEqual(choose('性质见 PDF 物理页第 10 页，判定见 PDF 物理第 12 页。'), [])
+  assert.deepEqual(choose('性质见 PDF 物理页第 10 页，判定见 PDF 物理第 12 页。[S1]'), [])
+  assert.deepEqual(choose('性质见 PDF 第 10 页 [S2]，判定见 PDF 物理页第 12—13 页 [S3]。'), ['S2', 'S3'])
+  assert.deepEqual(choose('性质见 PDF **第 10 页** [S2]，判定见 PDF 第 12 页 [S3]。', [sources[2], sources[0], sources[1]]), ['S3', 'S2'])
+  assert.deepEqual(choose('练习题位于书面第 2 页。根据相关例题可得 [S2]。'), ['S2'])
+  assert.deepEqual(choose('教材资料不足以支持本题。[S1]'), [])
+  assert.deepEqual(choose('旧文本的定义。', [{ ...sources[0], fileType: 'md', documentName: '合成教材.md' }]), ['S1'])
+  assert.deepEqual(choose('目录显示第一章从 PDF 第 10 页开始。', [{ ...sources[0], chunkId: 0, pageStart: 4, pageEnd: 5 }]), ['S1'])
+})
+
+test('resolving unavailable material preserves the surviving chunk labels and never cites a refusal as an outline', async () => {
+  const document = { id: 2, fileType: 'pdf', fileName: '合成教材.pdf', fileHash: 'hash', knowledgeBaseId: 1,
+    knowledgeBase: { name: '合成数学' } }
+  const service = new SourceCitationService({
+    knowledgeDocument: { findMany: async () => [document] },
+    knowledgeDocumentVersion: { findFirst: async () => null },
+    knowledgeChunk: { findMany: async () => [{ id: 12, documentId: 2, chunkIndex: 2, document, metadata: { pageStart: 10 } }] },
+    documentOutline: { findMany: async () => [{ documentId: 2, pageStart: 10, pageEnd: 15 }] },
+  } as any)
+  const base = { documentId: 2, fileName: document.fileName, knowledgeBaseId: 1, score: 1 }
+  const results = await service.resolve([
+    { ...base, chunkId: 11, documentVersionId: 9, content: '不可用的历史版本' },
+    { ...base, chunkId: 12, content: '唯一可核对的正文' },
+    { ...base, chunkId: -99, content: '当前已验收的教材目录中不存在“第九十九章”。' },
+  ])
+  assert.deepEqual(results.map(source => [source.citationLabel, source.chunkId, source.pageStart]), [['S2', 12, 10]])
+})
+
 test('resolve gives synthetic outline results a durable textbook page range', async () => {
   const prisma: any = {
     knowledgeChunk: { findMany: async () => [] },
