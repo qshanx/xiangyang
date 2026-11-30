@@ -7,7 +7,20 @@
     <p v-if="!snapshot" role="status">{{ error || '正在恢复原拍题会话…' }} <button v-if="error" type="button" @click="load">重试读取</button></p>
     <p v-if="snapshot?.historicalVersion" class="error" role="status">旧版本依据 · 仅供查看历史。请返回本次上传，核对并学习有效新版题目。</p>
     <div v-if="snapshot" class="workspace">
-      <aside v-if="!embedded && !mobileFollowup"><details :open="wide"><summary>查看原题</summary><PhotoQuestionStem class="rich-copy" :text="snapshot.question.title" /><WrongQuestionSourceImage :photo-session-id="sessionId" :wrong-question-id="snapshot.wrongQuestionId || undefined" :has-source-image="snapshot.question.hasSourceImage" /></details></aside>
+      <aside v-if="!embedded && !mobileFollowup">
+        <details :open="wide">
+          <summary>查看原题</summary>
+          <PhotoQuestionStem v-if="!practiceSourcePreview" class="rich-copy" :text="snapshot.question.title" />
+          <WrongQuestionSourceImage
+            :photo-session-id="sessionId"
+            :wrong-question-id="snapshot.wrongQuestionId || undefined"
+            :has-source-image="snapshot.question.hasSourceImage"
+            :photo-practice-preview="practiceSourcePreview"
+          >
+            <template #fallback><PhotoQuestionStem class="rich-copy" :text="snapshot.question.title" /></template>
+          </WrongQuestionSourceImage>
+        </details>
+      </aside>
       <section class="learning-panel" aria-label="原拍题会话">
         <div ref="conversation" class="conversation" role="log" aria-label="学习对话">
           <article v-if="phase === 'guide'" class="message assistant learning-map"><span class="coach-avatar" aria-hidden="true">AI</span><span class="speaker">AI 学习教练</span>
@@ -147,6 +160,7 @@ const mapGenerating = ref(false), mapAttempted = ref(false)
 const desktopCardGrading = computed(() => snapshot.value?.desktopPhotoSolve && !props.embedded &&
   !window.matchMedia('(max-width: 768px)').matches && busy.value && pending.value?.body?.action === 'dialogue_answer')
 const phase = computed(() => { const saved=snapshot.value?.viewPhase || snapshot.value?.phase || 'guide';return saved==='review' && !mobileFollowup.value ? 'practice' : saved })
+const practiceSourcePreview = computed(() => wide && desktopUploadSession.value && phase.value === 'practice')
 const historyMessages = computed(() => (snapshot.value?.messages || []).map((message,index) => ({message,index})).filter(({message,index}) => !(index === 0 && message.role === 'assistant' && !message.imageId && !message.requestId && !message.roundId && message.content === '这道题的讲解与对话会保存在这里。哪里不懂可以随时问，也可以直接进入变式练习。')))
 const practiceVerdict = { correct: '回答正确', incorrect: '回答有误', unclear: '暂未判定' }
 const practiceFeedback = computed(() => {
