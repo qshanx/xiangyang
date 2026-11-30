@@ -59,7 +59,7 @@ const clozeCandidate = (questionKey: string, questionNo: string, title: string) 
   assessment: { verdict: 'pending', correctAnswer: '', analysis: '' }, answerStatus: 'blank', complete: true, missing: [],
 })
 
-test('real HTTP and PostgreSQL: mobile collection and desktop save, switching and readback', { skip: !database, timeout: 240_000 }, async t => {
+test('real HTTP and PostgreSQL: mobile collection and desktop save, switching and readback', { skip: !database, timeout: 360_000 }, async t => {
   assert.equal(new URL(database!).hostname, '127.0.0.1')
   assert.match(new URL(database!).pathname, /test/)
   process.env.JWT_SECRET ||= 'synthetic-photo-agent-browser-secret'
@@ -158,7 +158,16 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
         }
       }
     }
-    if (sample === 'mobile-collection') {
+    if (sample === 'mobile-collection' || sample === 'upload-formats') {
+      const proposal = body.tools?.find((tool: any) => tool.function.name === 'propose_page_questions')?.function
+      if (sample === 'upload-formats' && proposal) {
+        assert.ok(body.messages.some((message: any) => Array.isArray(message.content) && message.content.some((part: any) => part.type === 'image_url')))
+        const question = { ...clozeCandidate('rectangle', '1', rectangleStem), hasVisualMaterial: true,
+          card: { title: rectangleStem, type: 'short_answer', subject: '数学', options: [], userAnswer: '' } }
+        return photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { tool_calls: [{
+          index: 0, id: 'format-matrix-source', type: 'function', function: { name: proposal.name, arguments: JSON.stringify({ questions: [question] }) },
+        }] }, finish_reason: 'tool_calls' }] }])
+      }
       const instruction = body.messages[0].content as string
       const answer = { solvable: true, correctAnswer: '26厘米', analysis: rectangleExplanation }
       if (body.stream) {
@@ -514,6 +523,10 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
     } finally {
       await mobile.close()
     }
+    sample = 'upload-formats'
+    await t.test('JPEG, PNG, WebP and HEIC reach recognition from both entries', t =>
+      verifyUploadFormats({ t, browser, base, token, call, prisma, temporary, evidence }))
+
     crossPage = true
     await t.test('desktop photo practice and cross-page study', t => matrix.run({ page, base, call, prisma, user, t, imageFile }))
     await t.test('mobile linked material, solution formatting and collection', t => matrix.runMobileCollection({ page, base, call, prisma, user, t }))
@@ -845,6 +858,84 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
 })
 
 // The mobile UI calls solve again with the post-collection candidate revision.
+async function verifyUploadFormats({ t, browser, base, token, call, prisma, temporary, evidence }: {
+  t: import('node:test').TestContext; browser: any; base: string; token: string; call: (path: string) => Promise<any>;
+  prisma: PrismaClient; temporary: string; evidence: string;
+}) {
+  const drawing = Buffer.from('<svg width="400" height="220" xmlns="http://www.w3.org/2000/svg"><rect width="400" height="220" fill="white"/><text x="24" y="28" font-size="22">Find the perimeter</text><rect x="24" y="50" width="240" height="104" fill="none" stroke="black" stroke-width="3"/><text x="116" y="182" font-size="18">8 cm</text><text x="285" y="108" font-size="18">5 cm</text><text x="24" y="206" font-size="13">P = 2 × (8 + 5)</text></svg>')
+  const files = await Promise.all((['jpeg', 'png', 'webp'] as const).map(async format => {
+    const path = join(temporary, 'format-rectangle.' + format)
+    await sharp(drawing).toFormat(format).toFile(path)
+    return { format, path }
+  }))
+  const sources = [...files, { format: 'heic', path: join(__dirname, 'fixtures/photo-format-rectangle.heic') }]
+  const jpegBytes = (await readFile(files[0].path)).toString('base64')
+  const reportDir = join(evidence, 'upload-formats')
+  await mkdir(reportDir, { recursive: true })
+  for (const mobile of [false, true]) for (const entry of ['solve', 'collect'] as const) {
+    const mode = entry === 'collect' ? 'collect' : mobile ? 'solve' : 'teacher'
+    const query = new URLSearchParams({ mode })
+    if (entry === 'collect') query.set('returnTo', '/student/wrong-book')
+    if (!mobile && entry === 'collect') query.set('flow', 'incremental')
+    const selector = mobile ? '.photo-camera input[type=file]' : 'input[aria-label="选择题图"]'
+    for (const source of sources) {
+      const label = (mobile ? 'mobile viewport' : 'desktop') + ' ' + entry + ' ' + source.format
+      await t.test(label, async () => {
+        const context = await browser.createBrowserContext()
+        try {
+          const page = await context.newPage()
+          page.setDefaultTimeout(12_000)
+          await page.setViewport({ width: mobile ? 390 : 1440, height: 900, isMobile: mobile, hasTouch: mobile })
+          await page.evaluateOnNewDocument((jwt: string) => {
+            localStorage.setItem('xy-token', jwt); localStorage.setItem('xy-role', 'student')
+          }, token)
+          await page.goto(base + '/student/photo-study?' + query, { waitUntil: 'domcontentloaded' })
+          const upload = await page.waitForSelector(selector + ':not(:disabled)')
+          const accepts = await upload.evaluate((node: HTMLInputElement) => node.accept.toLowerCase())
+          assert.match(accepts, /(?:image\/heic|\.heic)/, 'system picker offers HEIC')
+          const chooseJpeg = (content: string, mime: string) => upload.evaluate((node: HTMLInputElement, payload: { content: string; mime: string }) => {
+            const selection = new DataTransfer()
+            selection.items.add(new File([Uint8Array.from(atob(payload.content), char => char.charCodeAt(0))], 'selected.png', { type: payload.mime }))
+            node.files = selection.files
+            node.dispatchEvent(new Event('change', { bubbles: true }))
+          }, { content, mime })
+          // A valid signature with truncated image bytes must fail before batch creation.
+          if (source.format === 'jpeg' && entry === 'solve') {
+            let creates = 0
+            page.on('request', (request: any) => {
+              if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/photo-study/batches')) creates++
+            })
+            await chooseJpeg(jpegBytes.slice(0, 12), 'image/jpeg')
+            await page.waitForFunction(() => Array.from(document.querySelectorAll('[role="alert"]')).some(node => node.textContent?.includes('无法清晰读取')))
+            assert.equal(creates, 0)
+            assert.equal(new URL(page.url()).searchParams.has('batch'), false)
+          }
+          const receipt = page.waitForResponse((response: any) =>
+            response.request().method() === 'POST' && /\/batches\/[^/]+\/pages$/.test(new URL(response.url()).pathname))
+          if (source.format === 'jpeg') await chooseJpeg(jpegBytes, entry === 'solve' ? 'image/png' : '')
+          else await upload.uploadFile(source.path)
+          assert.equal((await receipt).status(), 201)
+          await page.waitForFunction(() => new URL(location.href).searchParams.has('batch'))
+          if (mobile && entry === 'collect') await (await page.waitForSelector('.capture-recognize:not(:disabled)', { visible: true })).click()
+          await page.waitForFunction((stem: string) => document.body.innerText.includes(stem), {}, rectangleStem)
+          const batchId = new URL(page.url()).searchParams.get('batch')!
+          const batch = await call('photo-study/batches/' + batchId)
+          assert.equal(batch.pages.length, 1)
+          assert.equal(batch.candidates[0].card.title, rectangleStem)
+          const stored = await prisma.photoStudyPage.findUniqueOrThrow({ where: { id: batch.pages[0].id } })
+          const output = source.format === 'heic' ? 'jpeg' : source.format
+          assert.equal(stored.mimeType, 'image/' + output)
+          const image = await sharp(stored.data).metadata()
+          assert.equal(image.format, output)
+          assert.deepEqual([image.width, image.height], [400, 220])
+          t.diagnostic(label + ' → ' + stored.mimeType + ' · 400×220 · question visible and saved')
+          await page.screenshot({ path: join(reportDir, (mobile ? 'mobile-viewport' : 'desktop') + '-' + entry + '-' + source.format + '.png') })
+        } finally { await context.close() }
+      })
+    }
+  }
+}
+
 async function verifyMobileCollection({ page, base, call, request, prisma, userId, outsiderToken, rectangleFile, evidence }: {
   page: any; base: string; call: (path: string) => Promise<any>;
   request: (path: string, method?: string, body?: unknown, actor?: string) => Promise<Response>;

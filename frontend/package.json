@@ -16,6 +16,7 @@
     "@element-plus/icons-vue": "^2.3.2",
     "axios": "^1.7.0",
     "element-plus": "^2.9.0",
+    "heic-to": "1.6.7",
     "katex": "^0.18.1",
     "markdown-it": "^14.1.0",
     "pinia": "^2.2.0",

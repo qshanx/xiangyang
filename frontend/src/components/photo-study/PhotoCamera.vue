@@ -11,13 +11,14 @@
     </div>
     <div class="camera-bottom">
       <div v-if="error" class="capture-error" role="alert">{{ error }}<div v-if="failedUploads"><button type="button" :disabled="busy" @click="$emit('retry-upload')">重试未完成图片</button><button type="button" :disabled="busy" @click="$emit('discard-uploads')">移除未完成图片</button></div></div>
-      <p v-if="manualSingle" class="crop-guidance">{{ busy || capturing ? '正在处理…' : '框住题目，点击拍照' }}</p>
+      <p v-if="status" class="crop-guidance" role="status">{{ status }}</p>
+      <p v-else-if="manualSingle" class="crop-guidance">{{ busy || capturing ? '正在处理…' : '框住题目，点击拍照' }}</p>
       <div v-if="!automaticSolve && !manualSingle && pageUrls.length" class="captured-pages" aria-label="本次已拍题图"><button v-for="(url,index) in pageUrls" :key="index" type="button" :aria-label="`预览第 ${index + 1} 张图片`" @click="$emit('preview', index)"><img :src="url" :alt="`第 ${index + 1} 页缩略图`" /></button></div>
       <div v-if="!automaticSolve && !manualSingle && mode === 'solve' && count" class="camera-next" role="group" aria-label="选择下一步"><button type="button" :disabled="busy || capturing || !!failedUploads" @click="$emit('finish')">继续解答</button></div>
       <div v-if="!automaticSolve && !manualSingle && (directSolve || mode !== 'solve')" class="camera-intent" role="group" aria-label="拍题用途"><button v-for="item in (directSolve ? directModes : modes)" :key="item.value" type="button" :aria-pressed="mode === item.value" :disabled="busy || capturing" @click="$emit('intent', item.value)">{{ item.label }}</button></div>
       <div v-if="!automaticSolve && !manualSingle && (mode === 'teacher' || mode === 'solve')" class="camera-intent" role="group" aria-label="识别范围"><ElButton native-type="button" :aria-pressed="singleQuestion" :disabled="busy || capturing" @click="$emit('range', true)">框选单题</ElButton><ElButton native-type="button" :aria-pressed="!singleQuestion" :disabled="busy || capturing" @click="$emit('range', false)">整页题目</ElButton></div>
       <div class="camera-actions"><button class="icon-button" type="button" aria-label="从相册选图" :disabled="busy || capturing" @click="fileInput?.click()"><Picture /></button><button class="shutter" type="button" aria-label="拍照" :disabled="state !== 'ready' || busy || capturing" @click="takePhoto"><Camera /></button><button v-if="torchAvailable" class="icon-button" type="button" :aria-label="torchOn ? '关闭闪光灯' : '打开闪光灯'" :aria-pressed="torchOn" @click="toggleTorch"><Lightning /></button><span v-else class="camera-spacer" /></div>
-      <input ref="fileInput" type="file" accept="image/jpeg,image/png,image/webp" :multiple="!manualSingle && (automaticSolve || mode === 'collect' || !singleQuestion)" hidden aria-label="选择题目图片" @change="selectFiles" />
+      <input ref="fileInput" type="file" :accept="PHOTO_IMAGE_ACCEPT" :multiple="!manualSingle && (automaticSolve || mode === 'collect' || !singleQuestion)" hidden aria-label="选择题目图片" @change="selectFiles" />
     </div>
   </section>
 </template>
@@ -28,8 +29,9 @@ import { Camera, Close, Lightning, Picture } from '@element-plus/icons-vue'
 import { usePhotoCamera } from '@/composables/usePhotoCamera'
 import PhotoCameraCrop from './PhotoCameraCrop.vue'
 import { cameraCropToSource } from '@/modules/photo-camera-crop'
+import { PHOTO_IMAGE_ACCEPT } from '@/modules/photo-upload-image'
 import type { PhotoMode, Rect } from '@/modules/photo-study'
-const props = defineProps<{ mode: PhotoMode; count: number; pageUrls: string[]; manualSingle?: boolean; directSolve?: boolean; automaticSolve?: boolean; singleQuestion?: boolean; busy?: boolean; error?: string; failedUploads?: number }>()
+const props = defineProps<{ mode: PhotoMode; count: number; pageUrls: string[]; manualSingle?: boolean; directSolve?: boolean; automaticSolve?: boolean; singleQuestion?: boolean; busy?: boolean; status?: string; error?: string; failedUploads?: number }>()
 const emit = defineEmits<{ range: [boolean]; capture: [File, Rect?]; select: [File[]]; close: []; finish: [mode?: 'teacher' | 'collect']; preview: [number]; 'retry-upload': []; 'discard-uploads': []; intent: [mode: PhotoMode] }>()
 const modes: Array<{ value: 'teacher' | 'collect'; label: string }> = [{ value: 'teacher', label: '解题' }, { value: 'collect', label: '识别题目' }]
 const directModes = [{ value: 'solve', label: '解题' }, { value: 'collect', label: '录入错题' }] as const

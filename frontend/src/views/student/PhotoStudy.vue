@@ -1,6 +1,6 @@
 <template>
   <main ref="workspaceElement" class="photo-study" :class="{ 'is-manual': manualSingle, 'is-capture': stage === 'capture', 'is-review': stage === 'review', 'is-inline': inlineTeacher && !!batch?.pages.length, 'is-desktop-record': desktopPageFlow, 'is-mobile-solve': showMobileSolve }" @dragover.prevent @drop.prevent="dropFiles" @paste="pasteFile">
-    <PhotoCamera v-if="stage === 'capture' && mobile && (manualSingle || cameraVisible) && !initializing && !batchLoadFailed" :mode="mode" :manual-single="manualSingle" :single-question="singleQuestion" @range="singleQuestion=$event" :count="batch?.pages.length || 0" :page-urls="batch?.pages.map(page => imageUrls[page.id] || '') || []" :busy="busy || captureSubmitting || uploadLocked" :error="error" :failed-uploads="activeOperation ? 0 : failedUploads.length" @retry-upload="retryUploads" @discard-uploads="discardCaptureUploads" @capture="(file, rect) => uploadFiles([file], rect)" @select="uploadFiles" @close="closeCamera" @finish="value => value ? submitCapture(value) : finishCapture()" @preview="previewCapturedPage" @intent="chooseIntent" :direct-solve="mobileDirectEntry" :automatic-solve="mobileSolve" />
+    <PhotoCamera v-if="stage === 'capture' && mobile && (manualSingle || cameraVisible) && !initializing && !batchLoadFailed" :mode="mode" :manual-single="manualSingle" :single-question="singleQuestion" @range="singleQuestion=$event" :count="batch?.pages.length || 0" :page-urls="batch?.pages.map(page => imageUrls[page.id] || '') || []" :busy="busy || captureSubmitting || uploadLocked" :status="activity" :error="uploadSelectionError || error" :failed-uploads="activeOperation ? 0 : failedUploads.length" @retry-upload="retryUploads" @discard-uploads="discardCaptureUploads" @capture="(file, rect) => uploadFiles([file], rect)" @select="uploadFiles" @close="closeCamera" @finish="value => value ? submitCapture(value) : finishCapture()" @preview="previewCapturedPage" @intent="chooseIntent" :direct-solve="mobileDirectEntry" :automatic-solve="mobileSolve" />
     <PhotoSingleCrop v-if="singleDraft" :image-url="singleDraft.url" :width="singleDraft.width" :height="singleDraft.height" :waiting="!singleDraft.pageId && busy" :locked="singleSubmitting || !!singleDraft.confirmed && busy" :editing-locked="!!singleDraft.intent" :error="error" @confirm="confirmSingleCrop" @close="closeSingleCrop" />
     <header class="photo-header"><button type="button" @click="close">← 返回</button><h1>{{ stage === 'capture' ? '拍题' : mode === 'collect' ? '识别题目' : mode === 'solve' ? '直接解答' : '拍题' }}</h1><span v-if="batch && stage !== 'review'">{{ batch.pages.length }} 页</span></header>
     <div v-if="(mobile || (route.query.flow !== 'incremental' && !desktopRecordFlow) || (stage === 'capture' && !batch?.pages.length)) && !(desktopPageSolve && batch?.pages.length) && !manualSingle && mode !== 'solve' && !initializing && !batchLoadFailed && !showCollectionResult" class="capture-intent" role="group" aria-label="拍题用途"><button type="button" :aria-pressed="mode === 'teacher'" :disabled="busy || pendingTranscribeRecovery || captureSubmitting || !!pending.length || !!saveError || batch?.candidates.some(item => item.source)" @click="chooseIntent('teacher')">解题</button><button type="button" :aria-pressed="mode === 'collect'" :disabled="busy || pendingTranscribeRecovery || captureSubmitting || !!pending.length || !!saveError" @click="chooseIntent('collect')">识别题目</button></div>
@@ -11,8 +11,8 @@
     <section v-if="stage === 'draft-choice'" class="draft-choice"><h2>未完成的整理</h2><p>已保存的图片、题框和核对内容可以继续使用。</p><div v-for="(item,index) in drafts" :key="item.id"><button type="button" @click="resumeDraft(item)">继续第 {{ index + 1 }} 批 · {{ notebooks.find(book => book.id === item.targetNotebookId)?.name || '未分类' }}（{{ item.pages.length }} 张图片）</button></div><div><button v-if="nextDraftOffset !== null" type="button" :disabled="loadingDrafts" @click="loadMoreDrafts">{{ loadingDrafts ? '正在加载…' : '查看更多未完成批次' }}</button><button type="button" @click="startNew">开始新一批</button></div></section>
     <section v-if="structureConfirmation" class="notice leave-choice" role="alertdialog" aria-modal="true" aria-label="确认纠正识别"><p>纠正后保留旧题与学习历史，新题面需要{{ desktopTeacher ? '重新识别' : '重新识别和核对' }}。旧版本收录与完成结果退出当前有效统计，不增加一次答错。</p><button type="button" :disabled="busy" @click="structureConfirmation=null">取消，保留当前版本</button><button type="button" :disabled="busy" @click="confirmStructureRevision">确认纠正，建立新版本</button></section>
     <section v-if="leaveTarget" ref="leaveDialog" class="notice leave-choice" role="alertdialog" aria-modal="true" aria-label="离开拍题" @keydown="onLeaveKeydown"><p>{{ leaveTarget.kind === 'mode' ? (unsaved ? '请先保存题面修改，再切换模式。本次图片与核对内容会保留。' : '切换模式后将保留本次图片，并按新模式继续核对。') : saving || activeOperation || serverAgentRunning ? '正在保存，请等待完成后再离开。' : unsaved ? '本地修改尚未保存。继续编辑，或放弃未保存修改后离开。' : '修改已保存，可以离开。' }}</p><button type="button" @click="leaveTarget=null">继续编辑</button><button type="button" :disabled="saving || activeOperation || serverAgentRunning || (leaveTarget.kind === 'mode' && (busy || unsaved))" @click="discardAndLeave">{{ leaveTarget.kind === 'mode' ? '确认切换，保留图片' : unsaved ? '放弃未保存修改' : '离开' }}</button></section>
-    <input ref="fileInput" type="file" :multiple="!manualSingle && (!mobileAtEntry || mode === 'collect' || !singleQuestion)" :accept="mobileAtEntry ? 'image/jpeg,image/png,image/webp' : 'image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp'" hidden :disabled="uploadLocked" aria-label="选择题图" @change="chooseFiles" />
-    <section v-if="stage === 'capture' && !batch?.pages.length && !initializing && !batchLoadFailed" class="desktop-upload" aria-label="上传题图"><div class="upload-target"><UploadFilled class="upload-icon" aria-hidden="true" /><strong>拍照或上传题图</strong><p v-if="manualSingle">也可粘贴图片 · JPEG、PNG、WebP · 较大图片将自动优化</p><button type="button" :disabled="uploadLocked || busy || !!pending.length || !!saveError" @click="fileInput?.click()">选择图片</button></div></section>
+    <input ref="fileInput" type="file" :multiple="!manualSingle && (!mobileAtEntry || mode === 'collect' || !singleQuestion)" :accept="PHOTO_IMAGE_ACCEPT" hidden :disabled="uploadLocked" aria-label="选择题图" @change="chooseFiles" />
+    <section v-if="stage === 'capture' && !batch?.pages.length && !initializing && !batchLoadFailed" class="desktop-upload" aria-label="上传题图"><div class="upload-target"><UploadFilled class="upload-icon" aria-hidden="true" /><strong>拍照或上传题图</strong><p v-if="manualSingle">也可粘贴图片 · JPEG、PNG、WebP、HEIC · 较大图片将自动优化</p><button type="button" :disabled="uploadLocked || busy || !!pending.length || !!saveError" @click="fileInput?.click()">选择图片</button></div></section>
     <section v-if="stage === 'capture' && batch?.pages.length && !manualSingle && !inlineTeacher && !desktopPageSolve && !mobileSolve" class="capture-pages" :class="{ 'collect-capture': mode === 'collect' }" aria-label="本次图片">
       <div class="capture-toolbar"><div v-if="batch.pages.length > 1" class="capture-thumbnails" role="group" aria-label="切换题图"><button v-for="(page,index) in batch.pages" :key="page.id" type="button" :aria-pressed="pageId === page.id" :aria-label="`查看第 ${index + 1} 张图片`" @click="selectPage(page.id)"><img :src="imageUrls[page.id]" :alt="`第 ${index + 1} 张图片`" /><span>{{ index + 1 }}</span></button></div><button type="button" :disabled="uploadLocked || busy || !!pending.length || !!saveError || !!failedUploads.length" @click="openCaptureInput">{{ mobile ? '继续拍' : '继续添加图片' }}</button></div>
       <p v-if="activeOperation" role="status" class="capture-progress">{{ activity }}</p>
@@ -112,7 +112,7 @@ import { wrongQuestionCoachRoute } from '@/modules/wrong-question-coach-route'
 import { photoStudyApi } from '@/api/photo-study'
 import { createPhotoSaveQueue } from '@/modules/photo-study-save'
 import { canEditPhotoRegion, loadDecodedPhotoImage } from '@/modules/photo-study-image'
-import { preparePhotoUpload, preparedPhotoImageSize } from '@/modules/photo-upload-image'
+import { PHOTO_IMAGE_ACCEPT, preparePhotoUpload, preparedPhotoImageSize } from '@/modules/photo-upload-image'
 import { captureImageTransferIdentity, createPhotoCaptureUploads, type PhotoCaptureUpload } from '@/modules/wrong-question-learning-session'
 import { photoRouteDecision } from '@/modules/photo-study-navigation'
 import { PHOTO_TRANSCRIPTION_TIMEOUT, decodePhotoReviewCard, validPhotoChoiceAnswer, validPhotoChoiceOptions, photoCandidateOnPage, photoWholePageStudyReady, photoCollectionIntent, photoError, photoEntryMode, photoSourceReady, photoReferenceReady, type BatchView, type BatchViewState, type CandidateView, type CollectionIntent, type CollectionResult, type EditableCard, type PhotoMode, type PhotoVerification, type PhotoFilter, type Rect, type Region, type PhotoAssessment, type PhotoReviewCommand } from '@/modules/photo-study'
@@ -493,7 +493,6 @@ async function updateRoute(view: BatchView) {
   await replaceInternalRoute({ path: '/student/photo-study', query: { ...query, ...(view.collectionStyle === 'manual_single' ? { collectionStyle: view.collectionStyle } : {}), mode: view.mode, batch: view.id, notebook: view.targetNotebookId || undefined } })
 }
 async function ensureBatch() { if (batch.value && batch.value.mode === mode.value && batch.value.status === 'draft') return batch.value; const created = await photoStudyApi.create(mode.value, requestedNotebook.value, manualSingle.value ? 'manual_single' : undefined, undefined, (!mobileAtEntry && mode.value === 'teacher' && !manualSingle.value) || (!mobile.value && mode.value === 'collect' && route.query.flow === 'incremental')); if (disposed || !captureIdentityCurrent()) throw new Error('登录身份已变化，已停止上传。'); setBatch(created); await updateRoute(created); return created }
-function validFile(file: File) { if (!['image/jpeg','image/png','image/webp'].includes(file.type)) { error.value = '请选择 JPEG、PNG 或 WebP 图片。'; return false }; return true }
 async function uploadFiles(files: File[], cameraRect?: Rect, retry = false) {
   let finishTiming: Array<(outcome: string) => void> = []
   try {
@@ -506,18 +505,18 @@ async function uploadFiles(files: File[], cameraRect?: Rect, retry = false) {
   let reviewCandidateId: string | undefined
   if (!retry && !manualSingle.value && (batch.value?.pages.length || 0) + uploads.length > 3) { error.value = '每批最多 3 张图片，请移除多余图片后再添加。'; return }
   if (manualSingle.value && files.length > 1) { error.value = '历史单题整理一次只能添加一张图片。'; return }
-  if (mobileAtEntry && !uploads.every(validFile)) return
   const intents: PhotoCaptureUpload[] = retry ? [...failedUploads.value] : uploads.map(file => ({ file, requestId: crypto.randomUUID(), cameraRect }))
   const uploadTraces = new Map(intents.map(intent => [intent.requestId, crypto.randomUUID()]))
   finishTiming = intents.map(intent => beginPhotoStep('upload_interaction', uploadTraces.get(intent.requestId)))
-  const prepare = (intent: PhotoCaptureUpload, normalizeFormat = false) => timePhotoStep('image_prepare', () => preparePhotoUpload(intent.file, () => { activity.value = '正在优化图片…' }, { normalizeFormat }), uploadTraces.get(intent.requestId))
   busy.value = true; cameraSubmitting.value = !!cameraRect; error.value = ''
   try {
-    if (!mobileAtEntry && !retry) {
+    if (!retry) {
       activity.value = '正在检查图片…'
       try {
         for (const intent of intents) {
-          intent.file = await prepare(intent, true)
+          intent.file = await timePhotoStep('image_prepare', () => preparePhotoUpload(intent.file, step => {
+            activity.value = step === 'convert' ? '正在转换图片…' : '正在优化图片…'
+          }, { normalizeFormat: true }), uploadTraces.get(intent.requestId))
           if (disposed || !captureIdentityCurrent()) return
         }
       } catch (cause) {
@@ -529,7 +528,6 @@ async function uploadFiles(files: File[], cameraRect?: Rect, retry = false) {
     let view = await ensureBatch()
     if (disposed || !captureIdentityCurrent()) return
     const durable = captureUploads(view.id)
-    if (mobileAtEntry) for (const intent of intents) intent.file = await prepare(intent)
     if (singleUpload) await previewSingleUpload(intents[0].file, view, intents[0].requestId)
     await timePhotoStep('local_image_save', () => durable.save(intents), intents.map(intent => uploadTraces.get(intent.requestId)!))
     if (disposed || !durable.isCurrent()) return
@@ -1391,7 +1389,7 @@ async function completeManual() {
 }
 async function retryLocate() { if (mode.value === 'collect' && !manualSingle.value) { await finishCapture(); return }; if (!batch.value || !currentPage.value || busy.value || pending.length || saveError.value) return; const id = currentPage.value.id; busy.value = true; activity.value = '正在重新框选题目…'; error.value = ''; try { await locatePages([id]); selectPage(id) } finally { busy.value = false; activity.value = '' }; if (desktopTeacher.value && candidateId.value && !error.value) await selectForReview(candidateId.value) }
 function chooseFiles(event: Event) { const input = event.target as HTMLInputElement; const files = [...(input.files || [])]; input.value = ''; void uploadFiles(files) }
-function dropFiles(event: DragEvent) { const files = [...(event.dataTransfer?.files || [])]; void uploadFiles(mobileAtEntry ? files.filter(file => file.type.startsWith('image/')) : files) }
+function dropFiles(event: DragEvent) { const files = [...(event.dataTransfer?.files || [])]; void uploadFiles(files) }
 function pasteFile(event: ClipboardEvent) { const files = [...(event.clipboardData?.items || [])].filter(item => item.kind === 'file').map(item => item.getAsFile()).filter((file): file is File => !!file); if (files.length) { event.preventDefault(); void uploadFiles(files) } }
 async function addRegion() { if (pendingTranscribeRecovery.value || !await waitForViewSave()) return; if (!batch.value || !currentPage.value || !canEditPhotoRegion(imageStates[currentPage.value.id]) || busy.value || hasLocalChanges()) return; busy.value = true; try { const page = currentPage.value, previousIds = new Set(batch.value.candidates.map(item => item.id)); const view = await photoStudyApi.addCandidate(batch.value, [{ pageId: page.id, rect: { x: 0, y: 0, width: page.width, height: page.height } }]); const added = view.candidates.filter(item => !previousIds.has(item.id)); setBatch(view); if (added.length !== 1) { candidateId.value = null; throw new Error('新题框未能唯一确认，请重新选择题目区域。') }; selectCandidate(added[0].id) } catch (cause) { error.value = photoError(cause) } finally { busy.value = false } }
 async function splitCandidateFrame(id: string) {
