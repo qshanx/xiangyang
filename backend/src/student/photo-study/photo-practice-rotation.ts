@@ -1,11 +1,12 @@
 import type { UploadedWrongQuestionGeometryDiagram } from '../student-wrong-question-ai-analysis.service'
 
 const coordinateOption = /^\(([+-]?\d{1,5}),([+-]?\d{1,5})\)$/
+const angleCorrespondence = String.raw`点?\k<point>的对应点是点?\k<point>',点?\k<other>的对应点是点?\k<other>'`
 const triangleAngleQuestion = new RegExp(
-  String.raw`^(?:如图(?:所示)?[,。])?(?:将|把)△(?<center>[A-Z])(?<point>[A-Z])(?<other>[A-Z])绕点\k<center>(?:按)?(?:顺|逆)时针旋转(?<rotation>\d{1,3})°(?:后)?得到△\k<center>\k<point>'\k<other>'` +
-  String.raw`(?:\(点?\k<point>的对应点是\k<point>',点?\k<other>的对应点是\k<other>'\))?[。,]连接(?:线段)?\k<point>\k<point>'[。,]` +
+  String.raw`^(?:如图(?:所示)?[,。])?(?:将|把)△(?<center>[A-Z])(?<point>[A-Z])(?<other>[A-Z])绕点\k<center>(?:按)?(?:顺|逆)时针旋转(?<rotation>\d{1,3})°(?:后)?得到△\k<center>'?\k<point>'\k<other>'` +
+  String.raw`(?:\(${angleCorrespondence}\)|[。,]${angleCorrespondence})?[。,]连接(?:线段)?\k<point>\k<point>'[。,]` +
   String.raw`(?:若|已知|如果)∠(?:\k<point>'\k<point>\k<other>|\k<other>\k<point>\k<point>')=(?<offset>\d{1,3})°[,。]` +
-  String.raw`(?:则|求)∠(?:\k<center>\k<point>\k<other>|\k<other>\k<point>\k<center>)(?:的大小)?(?:是|为|等于)?(?:\(\))?[。?]?$`,
+  String.raw`(?:则|求)∠(?:\k<center>\k<point>\k<other>|\k<other>\k<point>\k<center>|\k<point>\k<point>'\k<other>'|\k<other>'\k<point>'\k<point>)(?:的大小)?(?:是|为|等于)?(?:\(\))?[。?]?$`,
 )
 
 export function detectPhotoPracticeAngleAmbiguity(stem: string, diagram?: UploadedWrongQuestionGeometryDiagram) {
@@ -15,13 +16,11 @@ export function detectPhotoPracticeAngleAmbiguity(stem: string, diagram?: Upload
   const rotation = Number(match.rotation)
   const offset = Number(match.offset)
   if (rotation <= 0 || rotation >= 180 || offset <= 0 || offset >= 180) return false
-  // Both reflected rays are allowed. The requested angle is the smaller angle between the two rays.
-  const baseAngle = (180 - rotation) / 2
-  const difference = Math.abs(baseAngle - offset)
-  const sum = baseAngle + offset
-  const reflected = Math.min(sum, 360 - sum)
-  return difference > 0 && reflected < 180 && difference !== reflected
-    && !(diagram && showsTriangleAnglePosition(diagram, match.point, [match.center, `${match.point}'`, match.other]))
+  // Check whether either reflected ray makes the original triangle collinear.
+  // When both triangles are possible, they give different angles at either vertex.
+  const originalBaseAngle = (180 - rotation) / 2
+  if (originalBaseAngle === offset || originalBaseAngle + offset === 180) return false
+  return !(diagram && showsTriangleAnglePosition(diagram, match.point, [match.center, `${match.point}'`, match.other]))
 }
 
 function showsTriangleAnglePosition(diagram: UploadedWrongQuestionGeometryDiagram, vertex: string, ends: string[]) {

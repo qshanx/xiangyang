@@ -78,6 +78,10 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
     + '绕点 $A$ 按顺时针方向旋转到 $\\triangle AB_1C_1$ 的位置，使点 $C$、$A$、$B_1$ 在同一条直线上。旋转角等于 ______ 度。'
   const firstRotationPractice = '一块三角板绕点 O 顺时针旋转不到一周。射线 OA 由水平向右转到竖直向下，旋转角是 ____ 度。'
   let rotationPracticeCalls = 0
+  let postRotationPracticeCalls = 0, verifyPostRotation = false
+  const ambiguousPostRotation = '将 △ABC 绕点 A 逆时针旋转 60° 得到 △A′B′C′，点 B 的对应点是 B′，点 C 的对应点是 C′。连接 BB′，若 ∠B′BC=25°，则 ∠BB′C′ 的大小是（ ）'
+  const positionedPostRotation = ambiguousPostRotation.replace('，则', '，且点 C 和点 A 位于直线 BB′ 的同一侧，则')
+  const postRotationOptions = ['95°', '85°', '60°', '35°'].map((content, index) => ({ label: 'ABCD'[index], content }))
   // The model HTTP response and angle-choice OCR evidence are supplied by fixtures.
   // The model adapter, administrator capability probe and Agent Runner remain real.
   const matrix = crossPageScenarios()
@@ -155,9 +159,25 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
     }
     if (!body.tools?.some((tool: any) => tool.function.name === 'propose_page_questions')) {
       if (sample === 'cropped-previous-choices' && !body.stream) {
+        if (verifyPostRotation && body.messages[0].content.includes('不使用出题者参考答案')) {
+          const optionChecks = postRotationOptions.map(({ label }) => ({ label, correct: label === 'A' }))
+          return Response.json({ choices: [{ message: { content: JSON.stringify({ optionChecks }) }, finish_reason: 'stop' }] })
+        }
         const start = body.messages.find(({ content }: { content: unknown }) =>
           typeof content === 'string' && content.startsWith('{"intent":"start_practice"'))
         if (start) {
+          if (verifyPostRotation) {
+            assert.equal(JSON.parse(start.content).requiredQuestionFormat, 'single_choice')
+            postRotationPracticeCalls++
+            const repair = body.messages.at(-1).content as string
+            const regenerated = repair.includes('丢弃上一份题稿，重新出一道题')
+            if (regenerated) assert.match(repair, /question\.rotation\.angle_position_required/)
+            const turn = { decision: 'ask', target: '旋转后角度', reply: '请独立作答。', reason: '核对方位和对应角',
+              hintProvided: false, assessment: null, question: { questionType: 'single_choice', responseMode: 'choice',
+                prompt: regenerated ? positionedPostRotation : ambiguousPostRotation, options: postRotationOptions,
+                answer: 'A', rubric: 'C 与 A 同侧时，180°−(60°+25°)=95°。' } }
+            return Response.json({ choices: [{ message: { content: JSON.stringify(turn) }, finish_reason: 'stop' }] })
+          }
           assert.equal(JSON.parse(start.content).requiredQuestionFormat, 'fill_blank')
           rotationPracticeCalls++
           const repair = body.messages.at(-1).content as string
@@ -671,6 +691,46 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
       await page.waitForSelector('.question-card input[aria-label="题卡答案"]:not(:disabled)')
       assert.deepEqual((await readPractice()).dialoguePractice.rounds, opened.dialoguePractice.rounds)
       assert.equal(rotationPracticeCalls, 2, 'refresh must read the same card instead of making another model request')
+    })
+    await t.test('desktop photo replaces the ambiguous post-rotation single-choice question before display (#1343)', async () => {
+      verifyPostRotation = true
+      const originalRandom = Math.random
+      try {
+        await page.goto(base + '/student/photo-study?mode=teacher', { waitUntil: 'domcontentloaded' })
+        const upload = await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')
+        await upload.uploadFile(process.env.PHOTO_WX1898_ORIGINAL || imageFile)
+        const cards = '.desktop-record nav button'
+        await page.waitForFunction((selector: string) => document.querySelectorAll(selector).length === 2, {}, cards)
+        const batch = await call('photo-study/batches/' + new URL(page.url()).searchParams.get('batch'))
+        const source = batch.candidates.find(candidate => candidate.source?.questionNo === '12')
+        assert.ok(source, 'printed question 12 must be present')
+        await page.click(cards + ':last-child')
+        await page.click('.desktop-record .start-learning:not(:disabled)')
+        await page.waitForSelector('.photo-session-coach .learning-map')
+        assert.equal(new URL(page.url()).searchParams.get('candidate'), source.id)
+        const practice = '.phase-steps button:last-child:not(:disabled)'
+        await page.waitForSelector(practice, { visible: true })
+        Math.random = () => 0.2
+        const navigated = page.waitForResponse(response => response.url().endsWith('/coaching/action')
+          && JSON.parse(response.request().postData() || '{}').viewPhase === 'practice')
+        await page.click(practice)
+        assert.ok((await navigated).ok())
+        const readPractice = () => call('photo-study/sessions/' + new URL(page.url()).pathname.split('/').at(-1) + '/coaching')
+        const opened = await readPractice()
+        assert.deepEqual(opened.dialoguePractice?.rounds.map(round => round.prompt), [positionedPostRotation])
+        await page.waitForFunction(() => document.querySelector('.question-card')?.textContent?.includes('同一侧'))
+        if (process.env.PHOTO_1343_EVIDENCE) {
+          await mkdir(process.env.PHOTO_1343_EVIDENCE, { recursive: true })
+          await (await page.waitForSelector('.question-card')).screenshot({ path: join(process.env.PHOTO_1343_EVIDENCE, 'repaired-card.png') })
+        }
+        await page.reload({ waitUntil: 'domcontentloaded' })
+        await page.waitForSelector('.question-card input[type="radio"]:not(:disabled)')
+        assert.deepEqual((await readPractice()).dialoguePractice.rounds, opened.dialoguePractice.rounds)
+        assert.equal(postRotationPracticeCalls, 2, 'one click should use exactly the initial draft and one repaired draft')
+      } finally {
+        Math.random = originalRandom
+        verifyPostRotation = false
+      }
     })
   } finally {
     resumeModel?.()
