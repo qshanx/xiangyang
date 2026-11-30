@@ -1,0 +1,19 @@
+{
+  "head": "7ac1d937af427a9fe2fed6a51caea5a622b3abd4",
+  "comparison": "https://github.com/qshanx/xiangyang/blob/a5bb65a07e931f703a3d91aeb5a56b298470c28c/wx1888-q23/comparison.png?raw=true",
+  "h5": "https://github.com/qshanx/xiangyang/blob/a5bb65a07e931f703a3d91aeb5a56b298470c28c/wx1888-q23/README.md",
+  "recording": null,
+  "photoSource": {
+    "version": "xiangyang-photo-source/v1",
+    "repository": "qshanx/xiangyang",
+    "head": "7ac1d937af427a9fe2fed6a51caea5a622b3abd4",
+    "caseId": "WX-20261125-1888-Q23",
+    "imageSha256": "c42038f740638f12a38324f848623510a26a6ea7450f5477c75014a46bb75051",
+    "runner": "daoer-mac-ci",
+    "keyId": "mac-20260920",
+    "issuedAt": 1796005235,
+    "expiresAt": 1796610035,
+    "uploadedPageId": "6b499c34-7c12-478f-be1e-9523affda537",
+    "signature": "AWii_yVjZecLCz0BrezoozJL_EmfLTJYQ3k-FzCjh9XHUT8m8zwF3KY1AOcM8GLsiBnXuTLBGBoxXSMf1UimCg"
+  }
+}
