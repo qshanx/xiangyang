@@ -1,0 +1,29 @@
+Candidate db884ef5a3414d115b4a439423f64a5be24b4f56
+Tree 5388ba3a2dfb0d53a5ed69769cc56c8614c18df8
+Parents 2cd99842225cda3294643be9c55956dbb80051f1 2b346add513054ded49ecd6f63279c6c622ffa0c
+
+Relevant files carried from candidate without changes
+4ddde3ffff9770eb902410110d3c4c5feee32bd9 backend/src/learning-core/public/v1/learning-unit.interface.ts
+5d3a6ff1574ee24173c712656dbaa06d4f5e9138 backend/src/learning-core/round/adapters/prisma-learning-round-store.ts
+9651870ebb16196fe774c6c9d6ed300a62a5617a backend/src/learning-core/round/implementation/learning-round-handler.ts
+cb2b26b79dfdfc3dcc4d825b412ddc11d1d92cc0 backend/src/student/student-learning-round.controller.ts
+259bfdecfc4daac9431a31d574f22a753fcfb746 backend/test/learning-round-http-adapter.spec.ts
+75264eec81a0c37becb5339f4563552746f931b8 backend/test/learning-round-interface.spec.ts
+428de6bf7cbd6138bf12e87b43fd3240cd667f30 backend/test/learning-round-postgres.integration.spec.ts
+667d1f2fb0e63054a5a42e15c33c3e1d4c08b9b9 frontend/src/api/student.ts
+daa4e2bb2bd14c1bf806664c7c34456634d5cd9d frontend/src/modules/learning-round.ts
+dc69ed05a37f6f811991641e5995cd8566be383f frontend/src/views/student/AiTeacher.vue
+d8de089217f9645ce4854b0f41fa05538f2917ab frontend/test/today-learning.browser.integration.spec.mjs
+
+Both contract additions retained
+438:- 普通 SSE 在本次已输出文字增量、且已保存答复与增量拼接值不同时，`done` 附可选的 `content`。支持该字段的客户端用它替换草稿，缺少该字段时沿用文字增量。仍在流式生成时即时展示增量。
+566:- 轮次 `target` 是严格 sealed `goal-contract.v1` union：既有 `knowledge_point` variant 必须同时携带 lesson/course/KP/教材 stable refs；新增无-KP `teacher_task` variant 只携带 daily task、正式 publication/target refs、`student_confirmation` completionPolicy，禁止混合字段或假 KP。其对应 `learning_rounds` 三个知识目标列均为 NULL；receipt 同样保存 target kind binding。`POST /api/student/learning-rounds/:roundId/complete-teacher-task` 仅接受 `{ expectedRoundVersion }` 且必须有 `Idempotency-Key`，响应 `private, no-store`；它经 LearningRound 后只委托 Intervention 写任务。`teacher_task` 无 KP 确认恢复时，Intervention 从同一幂等键的已提交 `task_completed` receipt 重建 proof，重试仅推进 round；对外 recovery 为 `return_to_tasks`，不伪造课时。单 KP 教师任务为 `learning_closure`：仅同一 learner/task/round 的满分 `practice_submitted → teachback_submitted` 因果链通过后才由 Intervention 完成任务并保存 durable proof receipt。旧 `PATCH /daily-tasks/:id/complete` 在任何写入前拒绝受管理的 `teacher_assignment` 和 `spaced_retest` task。知识点轮次的 `goalVersion` 包含课程资格、教材修订、目录成员与知识点修订，不包含展示文案。round 开始时由 Content 内部私有 selection owner 固定三题题面与私有正确答案快照；公开 `SubmitLearningRoundMicroAssessmentCommand` 只接受 round/version/opaque selection 和按序答案，`SubmitLearningRoundTeachbackCommand` 只接受 round/version 与阐述正文。非满分时 round 固定错题绑定，round-scoped correction/variant 命令只接收 round/version/答案，既有 Correction/Variant owner 仍是错题与证据唯一 writer；变式通过后 Content owner 排除旧题并固定新三题。所有步骤先持久 claim；客户端不提交题目 identity、assessment/content/knowledge-point。
+817:`PaperIntakeAssetOwner` 是同目录私有组合 Port：`stagePaperIntake` 只接收已由私有 ingress 收到的文件并返回 opaque assetRef；`claimPaperIntakeForOcr` 只把该 asset 绑定到规范 `paper-assessment:<id>` usage；`readPaperIntakeOnce` 仅接受前一步进程内 capability，在重验 student、purpose、有效 usage、期限与私有对象后向受信 OCR adapter 返回一次内存字节。它不返回路径、storage key、grant 或 URL；学生 HTTP 已完成 ingress→assetRef→OCR 接线，OCR 完成或失败以 `revokePaperIntake` 复用既有 revoke/cleanup intent。已有 attempt 与教师收集上传保留只读兼容边界，不新建 Blob 或删除管线。
+
+Incoming shared-path diff
+ CONTRACT.md                                      |  1 +
+ backend/src/student/student.controller.ts        |  4 ++++
+ backend/test/learning-unit-http-adapter.spec.ts  | 26 ++++++++++++++++++++++++
+ frontend/src/modules/chat-turn.ts                |  2 +-
+ frontend/test/student-ai-stream-timeout.spec.mjs | 10 +++++++++
+ 5 files changed, 42 insertions(+), 1 deletion(-)

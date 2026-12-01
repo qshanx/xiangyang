@@ -1,0 +1,74 @@
+{
+  "head": "db884ef5a3414d115b4a439423f64a5be24b4f56",
+  "browser": "Chrome/156.0.8078.4",
+  "viewport": "390 × 900",
+  "address": "/student/ai-teacher?taskRef=daily-task%3A41",
+  "observed": [
+    {
+      "step": "initial",
+      "path": "/api/student/learning-tasks/daily-task%3A41/learning-round",
+      "status": 200,
+      "method": "GET"
+    },
+    {
+      "step": "refresh",
+      "path": "/api/student/learning-tasks/daily-task%3A41/learning-round",
+      "status": 200,
+      "method": "GET"
+    },
+    {
+      "step": "new-tab",
+      "path": "/api/student/learning-tasks/daily-task%3A41/learning-round",
+      "status": 200,
+      "method": "GET"
+    }
+  ],
+  "writes": [],
+  "ordinaryCoach": "普通入口欢迎语且无教师任务请求",
+  "expected": {
+    "roundRef": "learning-round:1",
+    "roundVersion": 5,
+    "state": "completed",
+    "goalVersion": "94d78948ba82e91de4047d5e00a2d8770041c3c7cfdedebc82abc41dfa768dfb",
+    "source": "teacher_task"
+  },
+  "other": {
+    "view": "learning_round",
+    "round": null
+  },
+  "absent": {
+    "view": "learning_round",
+    "round": null
+  },
+  "before": {
+    "rounds": [
+      {
+        "id": 1,
+        "taskRef": "daily-task:41",
+        "state": "completed",
+        "roundVersion": 5
+      }
+    ],
+    "taskCount": 1,
+    "evidenceCount": 3,
+    "commands": 0
+  },
+  "after": {
+    "rounds": [
+      {
+        "id": 1,
+        "taskRef": "daily-task:41",
+        "state": "completed",
+        "roundVersion": 5
+      }
+    ],
+    "taskCount": 1,
+    "evidenceCount": 3,
+    "commands": 0
+  },
+  "screenshots": [
+    "initial.png",
+    "refresh.png",
+    "new-tab.png"
+  ]
+}

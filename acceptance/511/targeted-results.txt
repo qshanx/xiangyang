@@ -1,0 +1,42 @@
+
+backend-http
+ok 5 - completed teacher task reads use the exact canonical task and reject client selectors
+ok 19 - TEST-TUTOR-010: V1 SSE HTTP Adapter consumes LearningUnit.stream and preserves frames and sources
+ok 20 - 普通 V1 SSE 完成帧在保存正文不同于流式草稿时返回保存正文
+ok 21 - TEST-TUTOR-010: V1 SSE sends its start frame before an upstream model produces a delta
+ok 22 - TEST-TUTOR-010: V1 SSE terminal appends a goal suggestion while retaining legacy sources
+ok 23 - TEST-TUTOR-010: V1 SSE HTTP Adapter preserves a stable LearningUnit failure code
+ok 24 - TEST-TUTOR-010: V1 SSE emits a stable error after partial output without a done frame
+ok 65 - 教师指令和历史在普通连续对话中一起传给模型
+ok 66 - 教师指令和历史在流式连续对话中一起传给模型
+ok 69 - HTTP 断开经 LearningUnit 路由与兼容适配传到普通聊天模型，响应不再写完成事件
+# tests 83
+# pass 83
+# fail 0
+# skipped 0
+
+frontend-stream
+ok 1 - 国内生产构建显式启用 AI 教练学习轮次入口
+ok 2 - 无学习轮次上下文时，AI 教练直接提供课程、课时与知识点选择卡
+ok 6 - 学习轮次 resource 只接收服务端权威预览和轮次字段
+ok 7 - 学习轮次预览只接受服务端签发的首次、非昨日或上一课复习入口，并由 AI 教练呈现两个选择
+ok 8 - 教师任务和到期复测共用 task source，即使与当前课时目标相同仍交由服务端开始
+ok 9 - 读取已完成教师任务轮次区分无记录、无权、无效响应和过期响应
+ok 10 - 教师任务只接受题库签发的五题卡片，不把参考答案交给学生端
+ok 13 - 学习轮次允许服务端签发填空题，并从 AI 教练进入安全答题工作区
+ok 23 - AI 学习教练只以 canonical lessonRef 接收轮次上下文，入口模式控制导航兼容面
+ok 24 - split CRLF frames complete only on done and preserve answer metadata
+ok 25 - done 正文覆盖已展示的草稿，保留流式首段与引用
+ok 30 - ordinary chat without a recovery Adapter rejects incomplete streams without resending
+# tests 49
+# pass 49
+# fail 0
+# skipped 0
+
+browser-preview
+ok 1 - 教师任务原地址刷新及新标签只读回已完成轮次，空结果才进入预览
+# tests 1
+# pass 1
+# fail 0
+# skipped 0
+完成 frontend 构建（12496 ms）
