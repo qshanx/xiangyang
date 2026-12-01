@@ -1,0 +1,27 @@
+Candidate 46d8ddeff1da50bdae80399a1bb54defdfe9375e
+Parents 4b2ffd05953c84276153f44dcc89d4a48a26f150 2b346add513054ded49ecd6f63279c6c622ffa0c
+Tree 9f15aa9708a9ceef90bf1503ca77b9067ab5a37a
+
+#879 runtime and regression files
+M	backend/src/student/student.controller.ts
+M	backend/test/wrong-question-lifecycle-http-adapter.spec.ts
+2808b865e400a5b641e1ad201a49268ea9ae4d32 0000000000000000000000000000000000000000
+
+#1431 controller hunk
+diff --git a/backend/src/student/student.controller.ts b/backend/src/student/student.controller.ts
+index e38018087..14a2515f5 100644
+--- a/backend/src/student/student.controller.ts
++++ b/backend/src/student/student.controller.ts
+@@ -766,0 +767 @@ export class StudentController {
++      let streamedContent = ''
+@@ -775,0 +777 @@ export class StudentController {
++          streamedContent += event.text
+@@ -790,0 +793 @@ export class StudentController {
++        const savedContent = legacyResponse?.content ?? event.outcome.answer.content
+@@ -792,0 +796 @@ export class StudentController {
++          ...(streamedContent.length > 0 && typeof savedContent === 'string' && savedContent !== streamedContent ? { content: savedContent } : {}),
+
+#1420 separate review head and tree-level rehearsal
+review 00aa785e21c86a7cc335980b7001d7eca47cead8
+combined tree 8f06a6a8381314449ac729baa7dd5b6f2ff372b8
+M	backend/test/wrong-question-lifecycle-http-adapter.spec.ts

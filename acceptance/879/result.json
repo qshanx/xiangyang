@@ -1,0 +1,250 @@
+{
+  "main": {
+    "sha": "2b346add513054ded49ecd6f63279c6c622ffa0c",
+    "controller": "14a2515f511dedade10e5c1910800ab6e81ed631",
+    "errors": [
+      500,
+      500,
+      500
+    ]
+  },
+  "head": {
+    "sha": "46d8ddeff1da50bdae80399a1bb54defdfe9375e",
+    "controller": "8416bb950aa3b097c925380c0412570bf585e13a",
+    "errors": [
+      404,
+      400,
+      409
+    ]
+  },
+  "rejectionWrites": 0,
+  "successfulResponsesEqual": true,
+  "twoPublishedAttemptsEqual": true,
+  "teacherTaskReadbackEqual": true,
+  "reviewEvidenceAndLifecycleEqual": true,
+  "modelCalls": 0,
+  "successfulResponses": {
+    "failed": {
+      "isCorrect": false,
+      "correctAnswer": "A",
+      "analysis": "两个 1 相加等于 2。",
+      "wrongCount": 3,
+      "resolved": false,
+      "isMastered": 0
+    },
+    "passed": {
+      "isCorrect": true,
+      "correctAnswer": "A",
+      "analysis": "两个 1 相加等于 2。",
+      "wrongCount": 2,
+      "resolved": false,
+      "isMastered": 0
+    },
+    "replay": {
+      "isCorrect": true,
+      "correctAnswer": "A",
+      "analysis": "两个 1 相加等于 2。",
+      "wrongCount": 2,
+      "resolved": false,
+      "isMastered": 0
+    }
+  },
+  "published": [
+    {
+      "state": "published",
+      "revision": 3,
+      "answers": [
+        {
+          "text": "B",
+          "imageIds": []
+        }
+      ],
+      "snapshot": {
+        "title": "同一版试卷两次派发",
+        "subject": "数学",
+        "questions": [
+          {
+            "stem": "1 + 1 等于多少？",
+            "type": "single",
+            "answer": "A",
+            "number": "1",
+            "rubric": "",
+            "options": [
+              {
+                "label": "A",
+                "content": "2"
+              },
+              {
+                "label": "B",
+                "content": "3"
+              },
+              {
+                "label": "C",
+                "content": "4"
+              }
+            ],
+            "analysis": "两个 1 相加等于 2。",
+            "imageIds": [],
+            "material": "",
+            "maxCenti": 500,
+            "warnings": [],
+            "questionId": 1
+          }
+        ]
+      },
+      "finalGrades": [
+        {
+          "comment": "第一次派发的原评分依据",
+          "earnedCenti": 0
+        }
+      ],
+      "totalCenti": 0
+    },
+    {
+      "state": "published",
+      "revision": 3,
+      "answers": [
+        {
+          "text": "C",
+          "imageIds": []
+        }
+      ],
+      "snapshot": {
+        "title": "同一版试卷两次派发",
+        "subject": "数学",
+        "questions": [
+          {
+            "stem": "1 + 1 等于多少？",
+            "type": "single",
+            "answer": "A",
+            "number": "1",
+            "rubric": "",
+            "options": [
+              {
+                "label": "A",
+                "content": "2"
+              },
+              {
+                "label": "B",
+                "content": "3"
+              },
+              {
+                "label": "C",
+                "content": "4"
+              }
+            ],
+            "analysis": "两个 1 相加等于 2。",
+            "imageIds": [],
+            "material": "",
+            "maxCenti": 500,
+            "warnings": [],
+            "questionId": 1
+          }
+        ]
+      },
+      "finalGrades": [
+        {
+          "comment": "第二次派发的原评分依据",
+          "earnedCenti": 0
+        }
+      ],
+      "totalCenti": 0
+    }
+  ],
+  "teacherTasks": [
+    [
+      {
+        "studentId": 2,
+        "state": "published",
+        "totalCenti": 0,
+        "name": "同一位验收学生"
+      }
+    ],
+    [
+      {
+        "studentId": 2,
+        "state": "published",
+        "totalCenti": 0,
+        "name": "同一位验收学生"
+      }
+    ]
+  ],
+  "reviewRows": [
+    {
+      "id": 1,
+      "wrongQuestionId": 1,
+      "userId": 2,
+      "reviewResult": 0,
+      "durationSeconds": null
+    },
+    {
+      "id": 2,
+      "wrongQuestionId": 1,
+      "userId": 2,
+      "reviewResult": 1,
+      "durationSeconds": null
+    }
+  ],
+  "learningEvidence": [
+    {
+      "id": 1,
+      "sourceType": "wrong_question",
+      "sourceRef": "wrong-question:1",
+      "contentRefs": [
+        "question:1"
+      ],
+      "knowledgePointRefs": [],
+      "result": {
+        "status": "completed",
+        "correct": false,
+        "resolved": false,
+        "wrongCount": 3,
+        "stateVersion": 1
+      },
+      "evidence": {
+        "refs": [
+          "question:1",
+          "wrong-question-review:1"
+        ],
+        "inputHash": "52f0dbb975449bfebe8445a6d461cecadea0c623589584f48a0fbda61c33d88a"
+      }
+    },
+    {
+      "id": 2,
+      "sourceType": "wrong_question",
+      "sourceRef": "wrong-question:1",
+      "contentRefs": [
+        "question:1"
+      ],
+      "knowledgePointRefs": [],
+      "result": {
+        "status": "completed",
+        "correct": true,
+        "resolved": false,
+        "wrongCount": 2,
+        "stateVersion": 2
+      },
+      "evidence": {
+        "refs": [
+          "question:1",
+          "wrong-question-review:2"
+        ],
+        "inputHash": "7c54d7a41f96ca9ec881cb297b6e482acb6f23d3b78f412963df7e397259f06b"
+      }
+    }
+  ],
+  "lifecycleReceipts": [
+    {
+      "wrongQuestionId": 1,
+      "resultStatus": "pending",
+      "resultStateVersion": 3,
+      "reviewRef": "0dc11765cd5e753ccbdcbfdb72ab2871b858e02c6d9ad2e490d46c49b497d3a4"
+    },
+    {
+      "wrongQuestionId": 1,
+      "resultStatus": "resolved",
+      "resultStateVersion": 4,
+      "reviewRef": "c15d463a63492cade8961345aba0c130f8ec400e63c1ffa381075069e87f7a7d"
+    }
+  ]
+}

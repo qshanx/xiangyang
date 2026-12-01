@@ -1,0 +1,14 @@
+Backend HTTP, correction evidence
+ok 12 - 普通 V1 SSE 完成帧在保存正文不同于流式草稿时返回保存正文
+ok 29 - wrong-question review maps the owner’s resource denial to HTTP 404
+# tests 29
+# pass 29
+# fail 0
+# skipped 0
+
+Frontend ordinary SSE
+ok 2 - done 正文覆盖已展示的草稿，保留流式首段与引用
+# tests 26
+# pass 26
+# fail 0
+# skipped 0
