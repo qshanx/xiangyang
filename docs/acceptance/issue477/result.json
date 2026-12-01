@@ -1,0 +1,435 @@
+{
+  "version": 1,
+  "issue": 477,
+  "mode": "scheduled-review",
+  "sha": "f563e3b11a2e562378973a0ee505ab02b48a9290",
+  "tree": "b686349c2511a9c843567c48c35098834c77bdf9",
+  "worktreeDirty": false,
+  "learningRoundSurface": null,
+  "frontendIndexSha256": "89fb8f0823462ab6a4d7bcefe4025ca30cf2ee628f14eeed652e898269d97269",
+  "backendEntrypointSha256": "a26ea90d1e1e02cae1782e151c6a349c06f9ebe0823570186c4fb6a80db8dd1b",
+  "model": "controlled-loopback",
+  "planned": 3,
+  "executed": 3,
+  "collected": 3,
+  "restored": 3,
+  "corrected": 3,
+  "failed": 0,
+  "unexecuted": 0,
+  "perQuestion": [
+    {
+      "sample": 1,
+      "title": "合成样本1：在 △ABC 中，∠B 的对边是哪一条边？",
+      "sessionId": 1,
+      "stemOptions": [
+        "AB",
+        "BC",
+        "AC"
+      ],
+      "wrongQuestionId": 1,
+      "questionId": 1,
+      "cardContext": "coach-card:1:2",
+      "cardMessageId": 2,
+      "answerMessageId": 3,
+      "learnerAnswer": "A",
+      "correctAnswer": "C",
+      "firstStoredAt": "2026-12-01T13:27:48.657Z",
+      "firstAnswerMessageId": 3,
+      "firstWrongAt": "2026-12-01T13:27:48.614Z",
+      "latestWrongAt": "2026-12-01T13:27:48.614Z",
+      "analysis": "先找顶点 B，再排除两条经过 B 的边。",
+      "reLoginRead": true,
+      "correctionStatus": "resolved",
+      "reviewId": 3,
+      "reviewResult": 1,
+      "knowledgePointStatus": "missing",
+      "isMastered": 0
+    },
+    {
+      "sample": 2,
+      "title": "合成样本2：计算 6 + 3 的结果是多少？",
+      "sessionId": 1,
+      "stemOptions": [
+        "8",
+        "10",
+        "9"
+      ],
+      "wrongQuestionId": 2,
+      "questionId": 2,
+      "cardContext": "coach-card:1:6",
+      "cardMessageId": 6,
+      "answerMessageId": 7,
+      "learnerAnswer": "A",
+      "correctAnswer": "C",
+      "firstStoredAt": "2026-12-01T13:27:50.868Z",
+      "firstAnswerMessageId": 7,
+      "firstWrongAt": "2026-12-01T13:27:50.851Z",
+      "latestWrongAt": "2026-12-01T13:27:50.851Z",
+      "analysis": "把两个加数按个位对齐后相加。",
+      "reLoginRead": true,
+      "correctionStatus": "resolved",
+      "reviewId": 2,
+      "reviewResult": 1,
+      "knowledgePointStatus": "missing",
+      "isMastered": 0
+    },
+    {
+      "sample": 3,
+      "title": "合成样本3：计算 9 + 4 的结果是多少？",
+      "sessionId": 1,
+      "stemOptions": [
+        "12",
+        "14",
+        "13"
+      ],
+      "wrongQuestionId": 3,
+      "questionId": 3,
+      "cardContext": "coach-card:1:10",
+      "cardMessageId": 10,
+      "answerMessageId": 11,
+      "learnerAnswer": "A",
+      "correctAnswer": "C",
+      "firstStoredAt": "2026-12-01T13:27:53.045Z",
+      "firstAnswerMessageId": 11,
+      "firstWrongAt": "2026-12-01T13:27:53.019Z",
+      "latestWrongAt": "2026-12-01T13:27:53.019Z",
+      "analysis": "把两个加数按个位对齐后相加。",
+      "reLoginRead": true,
+      "correctionStatus": "resolved",
+      "reviewId": 1,
+      "reviewResult": 1,
+      "knowledgePointStatus": "missing",
+      "isMastered": 0
+    }
+  ],
+  "authenticatedLogins": [
+    {
+      "userId": 1,
+      "loginType": "password",
+      "status": 1
+    },
+    {
+      "userId": 1,
+      "loginType": "password",
+      "status": 1
+    },
+    {
+      "userId": 1,
+      "loginType": "password",
+      "status": 1
+    }
+  ],
+  "reviewChecks": [
+    "提前回顾只完成第 3 天，保留原第 7 天日期",
+    "第 3 天的首页题数、原题、到期理由与全部到期列表互相对应，未判定保留周期，刷新后同步",
+    "第 7 天仍欠两轮只显示一次，独立答对后同时清除",
+    "第 3 天正常答对后，第 7 天正常答对完成第二轮",
+    "再次明确答错回到待订正，再次成功后按新的业务日重排，三个入口清除旧到期状态"
+  ],
+  "unsigned": 401,
+  "forged": 401,
+  "regressionBoundaries": [],
+  "errors": [],
+  "httpStatuses": [
+    {
+      "method": "POST",
+      "path": "/api/auth/login",
+      "status": 201
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/me",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/student/wrong-questions",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/me",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/me",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/me",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/student/wrong-questions",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/auth/login",
+      "status": 201
+    },
+    {
+      "method": "GET",
+      "path": "/api/student/wrong-questions",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/student/wrong-questions/3/upload-training",
+      "status": 404
+    },
+    {
+      "method": "POST",
+      "path": "/api/student/wrong-questions/3/review",
+      "status": 201
+    },
+    {
+      "method": "GET",
+      "path": "/api/student/wrong-questions",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/student/wrong-questions/2/upload-training",
+      "status": 404
+    },
+    {
+      "method": "POST",
+      "path": "/api/student/wrong-questions/2/review",
+      "status": 201
+    },
+    {
+      "method": "GET",
+      "path": "/api/student/wrong-questions",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/student/wrong-questions/1/upload-training",
+      "status": 404
+    },
+    {
+      "method": "POST",
+      "path": "/api/student/wrong-questions/1/review",
+      "status": 201
+    },
+    {
+      "method": "GET",
+      "path": "/api/student/wrong-questions",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/auth/login",
+      "status": 201
+    },
+    {
+      "method": "GET",
+      "path": "/api/student/wrong-questions",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/me",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/student/wrong-questions/summary",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/me",
+      "status": 304
+    },
+    {
+      "method": "GET",
+      "path": "/api/student/wrong-questions",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/student/wrong-questions/1/review",
+      "status": 201
+    },
+    {
+      "method": "GET",
+      "path": "/api/student/wrong-questions",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/me",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/student/wrong-questions/summary",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/student/wrong-questions",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/me",
+      "status": 304
+    },
+    {
+      "method": "GET",
+      "path": "/api/student/wrong-questions/summary",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/student/wrong-questions/summary",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/student/wrong-questions",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/student/wrong-questions/2/review",
+      "status": 201
+    },
+    {
+      "method": "GET",
+      "path": "/api/student/wrong-questions",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/student/wrong-questions/summary",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/me",
+      "status": 304
+    },
+    {
+      "method": "GET",
+      "path": "/api/student/wrong-questions/summary",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/me",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/student/wrong-questions/summary",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/student/wrong-questions",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/student/wrong-questions/3/review",
+      "status": 201
+    },
+    {
+      "method": "GET",
+      "path": "/api/student/wrong-questions",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/me",
+      "status": 304
+    },
+    {
+      "method": "GET",
+      "path": "/api/student/wrong-questions",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/student/wrong-questions/2/review",
+      "status": 201
+    },
+    {
+      "method": "GET",
+      "path": "/api/student/wrong-questions",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/me",
+      "status": 304
+    },
+    {
+      "method": "GET",
+      "path": "/api/student/wrong-questions",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/student/wrong-questions/1/review",
+      "status": 201
+    },
+    {
+      "method": "GET",
+      "path": "/api/student/wrong-questions",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/me",
+      "status": 304
+    },
+    {
+      "method": "GET",
+      "path": "/api/student/wrong-questions",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/student/wrong-questions/1/upload-training",
+      "status": 404
+    },
+    {
+      "method": "POST",
+      "path": "/api/student/wrong-questions/1/review",
+      "status": 201
+    },
+    {
+      "method": "GET",
+      "path": "/api/student/wrong-questions",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/me",
+      "status": 304
+    },
+    {
+      "method": "GET",
+      "path": "/api/student/wrong-questions",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/me",
+      "status": 304
+    },
+    {
+      "method": "GET",
+      "path": "/api/student/wrong-questions/summary",
+      "status": 200
+    }
+  ]
+}
