@@ -1133,3 +1133,18 @@ Schema 为 additive migration `20260904090000_pin_coach_instruction_version`，�
 ### #1296 桌面拍题完成后返回批次
 
 从桌面上传批次开始的同题辅导在保存后留在原会话，学生可主动返回同一批次。授权后的 `BatchView` 候选可带 `coachingCompleted?: true`，由本人关联拍题会话的已保存完成回执投影。字段定义见 `backend/src/student/photo-study/photo-study.types.ts`。旧响应缺少该字段时照常显示既有的继续学习入口。该投影不改变原题判定、收录状态或掌握度。前后端可独立回滚，无数据迁移。
+
+## 学校档案与教师任职
+
+管理工作区的「学校与任职」仅向当前 `admin_super` 开放。`SchoolOrganization` 通过 `/api/admin/school-organization` 提供以下接口，公开字段和输入约束见 `backend/src/school-organization/school-organization.contract.ts`。
+
+| 方法和相对路径 | 操作 |
+| --- | --- |
+| `GET /schools` | 按 `query` 搜索学校名称或编码，按 `page` 分页 |
+| `POST /schools`、`PATCH /schools/:schoolId` | 新增、编辑和启停学校。编码在去除首尾空白后全局唯一 |
+| `GET /teachers` | 按 `query` 查询启用教师，返回最多 20 个标识和名称 |
+| `GET /schools/:schoolId/appointments` | 按 `page` 回读该校任职，包括离职记录 |
+| `PUT /schools/:schoolId/appointments/:teacherId` | 任命或恢复启用教师的任职，重复提交复用该校与教师的唯一关系 |
+| `POST /schools/:schoolId/appointments/:teacherId/leave` | 标为离职并保留关系历史，重复离职返回原记录 |
+
+任职 `role` 为 `teacher` 或 `school_admin`，只记录该校职责。学校和任职的 `status` 为 `1` 或 `0`，分别表示启用／停用、在职／离职。停用学校可以回读与办理离职。新表零回填，既有班级、账号和授权保持当前数据库结构。应用回滚时一并撤回新页面与 API，保留新增表及已录入档案，重启旧版本无需降级数据库。
