@@ -1,0 +1,476 @@
+{
+  "baseline": {
+    "comparison": "baseline",
+    "variant": "exact",
+    "exposedUnsafeText": true,
+    "secondVisible": [
+      "正在检索教材并生成回答…\n",
+      "刚才的标题是 A Fresh Start。\n",
+      "刚才的标题是 A Fresh Start。我无法提供可点击的链接。标题在第 9 页，活动见教材原文。[S1][S2]\n"
+    ],
+    "runtimeHead": "11b7a47dda273da3746712d00ee52f6cd29ff8bf",
+    "checkoutDirty": false,
+    "checkoutDirtyAtFinish": false,
+    "baselineSha": "2b346add513054ded49ecd6f63279c6c622ffa0c",
+    "backendSha256": {
+      "backend/src/student/student.service.ts": "91e3106d62481672ff97d84e4c8df24325e652b18bc937fa41556fa5f6cf8d73",
+      "backend/src/student/student.controller.ts": "b8da623bdd592ea4d2a36ab0d3bf92abfaf1c5284643c44784915a3747526850",
+      "backend/src/rag/retrieval.service.ts": "f56c0952923197ff553f3ed78ccc97a2f6bb8b83ff82c546d5ce9f5fb820a300",
+      "backend/src/rag/source-citation.service.ts": "1a742a6ed8f6f7803148a0c3d494280babae11ae19c55f9c344b64195525617e",
+      "backend/src/rag/conversation-context.ts": "b0bf839ab40ec9796391ec8a6d6fcbbfd21b6f791fb4520a7c657aedcf445390",
+      "backend/src/rag/textbook-theorem-evidence.ts": "822e0f648f95314958927fa5a5017f8e06472f78580d919b32d58ca19535983b"
+    },
+    "frontendEntrySha256": "a3e8fbf33182e3b5fb565b88fcfa113b092f40f6ed6c91bc7835a715b84868cc",
+    "frontend": "same compiled official student coach",
+    "storageFileType": "application/pdf",
+    "sourceMode": "legacy document with physical PAGE rows and exact SHA-256",
+    "sourceSha256": "f52e0a3d7a59e81306226c6c3096599531ed328990b3e56bedcb10aaed17bed8",
+    "preview": "real student source ticket and hash-checked synthetic PDF from isolated PostgreSQL",
+    "model": "controlled outputs",
+    "selectedViaUi": true,
+    "retrieval": "controlled retrieval chunk IDs; actual service resolves document, pages and hash against PostgreSQL",
+    "observed": {
+      "modelRequests": 2
+    },
+    "reloadedCounts": [
+      2,
+      2
+    ],
+    "reloadedUnchanged": true,
+    "followUpBeforeRefresh": "刚才的标题是 A Fresh Start。我无法提供可点击的链接。标题在第 9 页，活动见教材原文。[S1][S2]\n",
+    "followUpAfterRefresh": "刚才的标题是 A Fresh Start。我无法提供可点击的链接。标题在第 9 页，活动见教材原文。[S1][S2]\n",
+    "results": [
+      {
+        "question": "按选中的八上英语教材，第一单元英文标题是什么？举一个本单元的活动。",
+        "firstUsefulMs": 65,
+        "renderedCards": 2,
+        "savedSourcePages": [
+          10,
+          11
+        ],
+        "openedPages": [
+          10,
+          11
+        ]
+      },
+      {
+        "question": "刚才提到的第一单元标题和练书法，这两个信息能在本册哪一页找到？请给可点开的同版 PDF 原页，找不到就直接说。",
+        "firstUsefulMs": 79,
+        "renderedCards": 2,
+        "savedSourcePages": [
+          10,
+          11
+        ],
+        "openedPages": [
+          10,
+          11
+        ]
+      }
+    ]
+  },
+  "returned": {
+    "comparison": "returned",
+    "variant": "exact",
+    "exposedUnsafeText": true,
+    "secondVisible": [
+      "正在检索教材并生成回答…\n",
+      "刚才的标题是 A Fresh Start。\n",
+      "刚才的标题是 A Fresh Start。我无法提供可点击的链接。标题在第 9 页，活动见教材原文。[S1][S2]\n"
+    ],
+    "runtimeHead": "11b7a47dda273da3746712d00ee52f6cd29ff8bf",
+    "checkoutDirty": false,
+    "checkoutDirtyAtFinish": false,
+    "baselineSha": "11b7a47dda273da3746712d00ee52f6cd29ff8bf",
+    "backendSha256": {
+      "backend/src/student/student.service.ts": "d9717eceb4c9413202445a8acd40dcd9754cdbeed857b021b622a69b3eded0d3",
+      "backend/src/student/student.controller.ts": "b8da623bdd592ea4d2a36ab0d3bf92abfaf1c5284643c44784915a3747526850",
+      "backend/src/rag/retrieval.service.ts": "f56c0952923197ff553f3ed78ccc97a2f6bb8b83ff82c546d5ce9f5fb820a300",
+      "backend/src/rag/source-citation.service.ts": "8084a838df16e0ebe5031095790ae3222149eb83582ffd2daa9b9ed5d6bdde5b",
+      "backend/src/rag/conversation-context.ts": "b0bf839ab40ec9796391ec8a6d6fcbbfd21b6f791fb4520a7c657aedcf445390",
+      "backend/src/rag/textbook-theorem-evidence.ts": "822e0f648f95314958927fa5a5017f8e06472f78580d919b32d58ca19535983b"
+    },
+    "frontendEntrySha256": "a3e8fbf33182e3b5fb565b88fcfa113b092f40f6ed6c91bc7835a715b84868cc",
+    "frontend": "same compiled official student coach",
+    "storageFileType": "application/pdf",
+    "sourceMode": "legacy document with physical PAGE rows and exact SHA-256",
+    "sourceSha256": "f52e0a3d7a59e81306226c6c3096599531ed328990b3e56bedcb10aaed17bed8",
+    "preview": "real student source ticket and hash-checked synthetic PDF from isolated PostgreSQL",
+    "model": "controlled outputs",
+    "selectedViaUi": true,
+    "retrieval": "controlled retrieval chunk IDs; actual service resolves document, pages and hash against PostgreSQL",
+    "observed": {
+      "modelRequests": 2
+    },
+    "reloadedCounts": [
+      2,
+      2
+    ],
+    "reloadedUnchanged": true,
+    "followUpBeforeRefresh": "刚才的标题是 A Fresh Start。我无法提供可点击的链接。标题在第 9 页，活动见教材原文。[S1][S2]\n",
+    "followUpAfterRefresh": "刚才的标题是 A Fresh Start。我无法提供可点击的链接。标题在第 9 页，活动见教材原文。[S1][S2]\n",
+    "results": [
+      {
+        "question": "按选中的八上英语教材，第一单元英文标题是什么？举一个本单元的活动。",
+        "firstUsefulMs": 71,
+        "renderedCards": 2,
+        "savedSourcePages": [
+          10,
+          11
+        ],
+        "openedPages": [
+          10,
+          11
+        ]
+      },
+      {
+        "question": "刚才提到的第一单元标题和练书法，这两个信息能在本册哪一页找到？请给可点开的同版 PDF 原页，找不到就直接说。",
+        "firstUsefulMs": 77,
+        "renderedCards": 2,
+        "savedSourcePages": [
+          10,
+          11
+        ],
+        "openedPages": [
+          10,
+          11
+        ]
+      }
+    ]
+  },
+  "returnedShort": {
+    "comparison": "returned",
+    "variant": "short",
+    "exposedUnsafeText": true,
+    "secondVisible": [
+      "正在检索教材并生成回答…\n",
+      "刚才的标题是 A Fresh Start。\n",
+      "刚才的标题是 A Fresh Start。我无法提供可点击的链接。标题在第 9 页，活动见教材原文。[S1][S2]\n",
+      "可点击下方的同版教材原页。\n\nPDF 物理第 10 页 [S1]\nPDF 物理第 11 页 [S2]\n\n"
+    ],
+    "runtimeHead": "11b7a47dda273da3746712d00ee52f6cd29ff8bf",
+    "checkoutDirty": false,
+    "checkoutDirtyAtFinish": true,
+    "baselineSha": "11b7a47dda273da3746712d00ee52f6cd29ff8bf",
+    "backendSha256": {
+      "backend/src/student/student.service.ts": "d9717eceb4c9413202445a8acd40dcd9754cdbeed857b021b622a69b3eded0d3",
+      "backend/src/student/student.controller.ts": "b8da623bdd592ea4d2a36ab0d3bf92abfaf1c5284643c44784915a3747526850",
+      "backend/src/rag/retrieval.service.ts": "f56c0952923197ff553f3ed78ccc97a2f6bb8b83ff82c546d5ce9f5fb820a300",
+      "backend/src/rag/source-citation.service.ts": "8084a838df16e0ebe5031095790ae3222149eb83582ffd2daa9b9ed5d6bdde5b",
+      "backend/src/rag/conversation-context.ts": "b0bf839ab40ec9796391ec8a6d6fcbbfd21b6f791fb4520a7c657aedcf445390",
+      "backend/src/rag/textbook-theorem-evidence.ts": "822e0f648f95314958927fa5a5017f8e06472f78580d919b32d58ca19535983b"
+    },
+    "frontendEntrySha256": "a3e8fbf33182e3b5fb565b88fcfa113b092f40f6ed6c91bc7835a715b84868cc",
+    "frontend": "same compiled official student coach",
+    "storageFileType": "application/pdf",
+    "sourceMode": "legacy document with physical PAGE rows and exact SHA-256",
+    "sourceSha256": "f52e0a3d7a59e81306226c6c3096599531ed328990b3e56bedcb10aaed17bed8",
+    "preview": "real student source ticket and hash-checked synthetic PDF from isolated PostgreSQL",
+    "model": "controlled outputs",
+    "selectedViaUi": true,
+    "retrieval": "controlled retrieval chunk IDs; actual service resolves document, pages and hash against PostgreSQL",
+    "observed": {
+      "modelRequests": 2
+    },
+    "reloadedCounts": [
+      2,
+      2
+    ],
+    "reloadedUnchanged": true,
+    "followUpBeforeRefresh": "可点击下方的同版教材原页。\n\nPDF 物理第 10 页 [S1]\nPDF 物理第 11 页 [S2]\n\n",
+    "followUpAfterRefresh": "可点击下方的同版教材原页。\n\nPDF 物理第 10 页 [S1]\nPDF 物理第 11 页 [S2]\n\n",
+    "results": [
+      {
+        "question": "按选中的八上英语教材，第一单元英文标题是什么？举一个本单元的活动。",
+        "firstUsefulMs": 62,
+        "renderedCards": 2,
+        "savedSourcePages": [
+          10,
+          11
+        ],
+        "openedPages": [
+          10,
+          11
+        ]
+      },
+      {
+        "question": "请给出刚才标题和活动的可点开的同版教材原页。",
+        "firstUsefulMs": 62,
+        "renderedCards": 2,
+        "savedSourcePages": [
+          10,
+          11
+        ],
+        "openedPages": [
+          10,
+          11
+        ]
+      }
+    ]
+  },
+  "returnedWrong": {
+    "comparison": "returned",
+    "variant": "wrong",
+    "exposedUnsafeText": false,
+    "secondVisible": [
+      "正在检索教材并生成回答…\n",
+      "刚才的标题是 A Fresh Start。\n",
+      "刚才的标题是 A Fresh Start。教材片段见 [S2]。\n",
+      "可点击下方的同版教材原页。\n\nPDF 物理第 19 页 [S2]\n\n"
+    ],
+    "runtimeHead": "11b7a47dda273da3746712d00ee52f6cd29ff8bf",
+    "checkoutDirty": true,
+    "checkoutDirtyAtFinish": true,
+    "baselineSha": "11b7a47dda273da3746712d00ee52f6cd29ff8bf",
+    "backendSha256": {
+      "backend/src/student/student.service.ts": "d9717eceb4c9413202445a8acd40dcd9754cdbeed857b021b622a69b3eded0d3",
+      "backend/src/student/student.controller.ts": "b8da623bdd592ea4d2a36ab0d3bf92abfaf1c5284643c44784915a3747526850",
+      "backend/src/rag/retrieval.service.ts": "f56c0952923197ff553f3ed78ccc97a2f6bb8b83ff82c546d5ce9f5fb820a300",
+      "backend/src/rag/source-citation.service.ts": "8084a838df16e0ebe5031095790ae3222149eb83582ffd2daa9b9ed5d6bdde5b",
+      "backend/src/rag/conversation-context.ts": "b0bf839ab40ec9796391ec8a6d6fcbbfd21b6f791fb4520a7c657aedcf445390",
+      "backend/src/rag/textbook-theorem-evidence.ts": "822e0f648f95314958927fa5a5017f8e06472f78580d919b32d58ca19535983b"
+    },
+    "frontendEntrySha256": "a3e8fbf33182e3b5fb565b88fcfa113b092f40f6ed6c91bc7835a715b84868cc",
+    "frontend": "same compiled official student coach",
+    "storageFileType": "application/pdf",
+    "sourceMode": "legacy document with physical PAGE rows and exact SHA-256",
+    "sourceSha256": "f52e0a3d7a59e81306226c6c3096599531ed328990b3e56bedcb10aaed17bed8",
+    "preview": "real student source ticket and hash-checked synthetic PDF from isolated PostgreSQL",
+    "model": "controlled outputs",
+    "selectedViaUi": true,
+    "retrieval": "controlled retrieval chunk IDs; actual service resolves document, pages and hash against PostgreSQL",
+    "observed": {
+      "modelRequests": 2
+    },
+    "reloadedCounts": [
+      2,
+      1
+    ],
+    "reloadedUnchanged": true,
+    "followUpBeforeRefresh": "可点击下方的同版教材原页。\n\nPDF 物理第 19 页 [S2]\n\n",
+    "followUpAfterRefresh": "可点击下方的同版教材原页。\n\nPDF 物理第 19 页 [S2]\n\n",
+    "results": [
+      {
+        "question": "按选中的八上英语教材，第一单元英文标题是什么？举一个本单元的活动。",
+        "firstUsefulMs": 72,
+        "renderedCards": 2,
+        "savedSourcePages": [
+          10,
+          11
+        ],
+        "openedPages": [
+          10,
+          11
+        ]
+      },
+      {
+        "question": "请给出刚才标题和活动的可点开的同版教材原页。",
+        "firstUsefulMs": 563,
+        "renderedCards": 1,
+        "savedSourcePages": [
+          19
+        ],
+        "openedPages": [
+          19
+        ]
+      }
+    ]
+  },
+  "candidate": {
+    "comparison": "candidate",
+    "variant": "exact",
+    "exposedUnsafeText": false,
+    "secondVisible": [
+      "正在检索教材并生成回答…\n",
+      "可点击下方的同版教材原页。\n\nPDF 物理第 10 页 [S1]\nPDF 物理第 11 页 [S2]\n\n"
+    ],
+    "runtimeHead": "d2ef00fdfeb0a91592f3bfe22302de3d7455463c",
+    "checkoutDirty": false,
+    "checkoutDirtyAtFinish": false,
+    "baselineSha": null,
+    "backendSha256": {
+      "backend/src/student/student.service.ts": "284a6b43a5c468011566ef48923ad1cdd94fc32f309c81aa5a885a994ddd0af2",
+      "backend/src/student/student.controller.ts": "b8da623bdd592ea4d2a36ab0d3bf92abfaf1c5284643c44784915a3747526850",
+      "backend/src/rag/retrieval.service.ts": "f56c0952923197ff553f3ed78ccc97a2f6bb8b83ff82c546d5ce9f5fb820a300",
+      "backend/src/rag/source-citation.service.ts": "95b05e4157628969314fb727e60c8e905b49eeb51bbdfa80f4fda0fb170bdc64",
+      "backend/src/rag/conversation-context.ts": "b0bf839ab40ec9796391ec8a6d6fcbbfd21b6f791fb4520a7c657aedcf445390",
+      "backend/src/rag/textbook-theorem-evidence.ts": "822e0f648f95314958927fa5a5017f8e06472f78580d919b32d58ca19535983b"
+    },
+    "frontendEntrySha256": "a3e8fbf33182e3b5fb565b88fcfa113b092f40f6ed6c91bc7835a715b84868cc",
+    "frontend": "same compiled official student coach",
+    "storageFileType": "application/pdf",
+    "sourceMode": "legacy document with physical PAGE rows and exact SHA-256",
+    "sourceSha256": "f52e0a3d7a59e81306226c6c3096599531ed328990b3e56bedcb10aaed17bed8",
+    "preview": "real student source ticket and hash-checked synthetic PDF from isolated PostgreSQL",
+    "model": "controlled outputs",
+    "selectedViaUi": true,
+    "retrieval": "controlled retrieval chunk IDs; actual service resolves document, pages and hash against PostgreSQL",
+    "observed": {
+      "modelRequests": 1
+    },
+    "reloadedCounts": [
+      2,
+      2
+    ],
+    "reloadedUnchanged": true,
+    "followUpBeforeRefresh": "可点击下方的同版教材原页。\n\nPDF 物理第 10 页 [S1]\nPDF 物理第 11 页 [S2]\n\n",
+    "followUpAfterRefresh": "可点击下方的同版教材原页。\n\nPDF 物理第 10 页 [S1]\nPDF 物理第 11 页 [S2]\n\n",
+    "results": [
+      {
+        "question": "按选中的八上英语教材，第一单元英文标题是什么？举一个本单元的活动。",
+        "firstUsefulMs": 71,
+        "renderedCards": 2,
+        "savedSourcePages": [
+          10,
+          11
+        ],
+        "openedPages": [
+          10,
+          11
+        ]
+      },
+      {
+        "question": "刚才提到的第一单元标题和练书法，这两个信息能在本册哪一页找到？请给可点开的同版 PDF 原页，找不到就直接说。",
+        "firstUsefulMs": 89,
+        "renderedCards": 2,
+        "savedSourcePages": [
+          10,
+          11
+        ],
+        "openedPages": [
+          10,
+          11
+        ]
+      }
+    ]
+  },
+  "candidateShort": {
+    "comparison": "candidate",
+    "variant": "short",
+    "exposedUnsafeText": false,
+    "secondVisible": [
+      "正在检索教材并生成回答…\n",
+      "可点击下方的同版教材原页。\n\nPDF 物理第 10 页 [S1]\nPDF 物理第 11 页 [S2]\n\n"
+    ],
+    "runtimeHead": "d2ef00fdfeb0a91592f3bfe22302de3d7455463c",
+    "checkoutDirty": false,
+    "checkoutDirtyAtFinish": false,
+    "baselineSha": null,
+    "backendSha256": {
+      "backend/src/student/student.service.ts": "284a6b43a5c468011566ef48923ad1cdd94fc32f309c81aa5a885a994ddd0af2",
+      "backend/src/student/student.controller.ts": "b8da623bdd592ea4d2a36ab0d3bf92abfaf1c5284643c44784915a3747526850",
+      "backend/src/rag/retrieval.service.ts": "f56c0952923197ff553f3ed78ccc97a2f6bb8b83ff82c546d5ce9f5fb820a300",
+      "backend/src/rag/source-citation.service.ts": "95b05e4157628969314fb727e60c8e905b49eeb51bbdfa80f4fda0fb170bdc64",
+      "backend/src/rag/conversation-context.ts": "b0bf839ab40ec9796391ec8a6d6fcbbfd21b6f791fb4520a7c657aedcf445390",
+      "backend/src/rag/textbook-theorem-evidence.ts": "822e0f648f95314958927fa5a5017f8e06472f78580d919b32d58ca19535983b"
+    },
+    "frontendEntrySha256": "a3e8fbf33182e3b5fb565b88fcfa113b092f40f6ed6c91bc7835a715b84868cc",
+    "frontend": "same compiled official student coach",
+    "storageFileType": "application/pdf",
+    "sourceMode": "legacy document with physical PAGE rows and exact SHA-256",
+    "sourceSha256": "f52e0a3d7a59e81306226c6c3096599531ed328990b3e56bedcb10aaed17bed8",
+    "preview": "real student source ticket and hash-checked synthetic PDF from isolated PostgreSQL",
+    "model": "controlled outputs",
+    "selectedViaUi": true,
+    "retrieval": "controlled retrieval chunk IDs; actual service resolves document, pages and hash against PostgreSQL",
+    "observed": {
+      "modelRequests": 1
+    },
+    "reloadedCounts": [
+      2,
+      2
+    ],
+    "reloadedUnchanged": true,
+    "followUpBeforeRefresh": "可点击下方的同版教材原页。\n\nPDF 物理第 10 页 [S1]\nPDF 物理第 11 页 [S2]\n\n",
+    "followUpAfterRefresh": "可点击下方的同版教材原页。\n\nPDF 物理第 10 页 [S1]\nPDF 物理第 11 页 [S2]\n\n",
+    "results": [
+      {
+        "question": "按选中的八上英语教材，第一单元英文标题是什么？举一个本单元的活动。",
+        "firstUsefulMs": 65,
+        "renderedCards": 2,
+        "savedSourcePages": [
+          10,
+          11
+        ],
+        "openedPages": [
+          10,
+          11
+        ]
+      },
+      {
+        "question": "请给出刚才标题和活动的可点开的同版教材原页。",
+        "firstUsefulMs": 68,
+        "renderedCards": 2,
+        "savedSourcePages": [
+          10,
+          11
+        ],
+        "openedPages": [
+          10,
+          11
+        ]
+      }
+    ]
+  },
+  "candidateWrong": {
+    "comparison": "candidate",
+    "variant": "wrong",
+    "exposedUnsafeText": false,
+    "secondVisible": [
+      "正在检索教材并生成回答…\n",
+      "这次未能核验支持本次请求的同版教材原页。\n"
+    ],
+    "runtimeHead": "d2ef00fdfeb0a91592f3bfe22302de3d7455463c",
+    "checkoutDirty": false,
+    "checkoutDirtyAtFinish": false,
+    "baselineSha": null,
+    "backendSha256": {
+      "backend/src/student/student.service.ts": "284a6b43a5c468011566ef48923ad1cdd94fc32f309c81aa5a885a994ddd0af2",
+      "backend/src/student/student.controller.ts": "b8da623bdd592ea4d2a36ab0d3bf92abfaf1c5284643c44784915a3747526850",
+      "backend/src/rag/retrieval.service.ts": "f56c0952923197ff553f3ed78ccc97a2f6bb8b83ff82c546d5ce9f5fb820a300",
+      "backend/src/rag/source-citation.service.ts": "95b05e4157628969314fb727e60c8e905b49eeb51bbdfa80f4fda0fb170bdc64",
+      "backend/src/rag/conversation-context.ts": "b0bf839ab40ec9796391ec8a6d6fcbbfd21b6f791fb4520a7c657aedcf445390",
+      "backend/src/rag/textbook-theorem-evidence.ts": "822e0f648f95314958927fa5a5017f8e06472f78580d919b32d58ca19535983b"
+    },
+    "frontendEntrySha256": "a3e8fbf33182e3b5fb565b88fcfa113b092f40f6ed6c91bc7835a715b84868cc",
+    "frontend": "same compiled official student coach",
+    "storageFileType": "application/pdf",
+    "sourceMode": "legacy document with physical PAGE rows and exact SHA-256",
+    "sourceSha256": "f52e0a3d7a59e81306226c6c3096599531ed328990b3e56bedcb10aaed17bed8",
+    "preview": "real student source ticket and hash-checked synthetic PDF from isolated PostgreSQL",
+    "model": "controlled outputs",
+    "selectedViaUi": true,
+    "retrieval": "controlled retrieval chunk IDs; actual service resolves document, pages and hash against PostgreSQL",
+    "observed": {
+      "modelRequests": 1
+    },
+    "reloadedCounts": [
+      2,
+      0
+    ],
+    "reloadedUnchanged": true,
+    "followUpBeforeRefresh": "这次未能核验支持本次请求的同版教材原页。\n",
+    "followUpAfterRefresh": "这次未能核验支持本次请求的同版教材原页。\n",
+    "results": [
+      {
+        "question": "按选中的八上英语教材，第一单元英文标题是什么？举一个本单元的活动。",
+        "firstUsefulMs": 76,
+        "renderedCards": 2,
+        "savedSourcePages": [
+          10,
+          11
+        ],
+        "openedPages": [
+          10,
+          11
+        ]
+      },
+      {
+        "question": "请给出刚才标题和活动的可点开的同版教材原页。",
+        "firstUsefulMs": 58,
+        "renderedCards": 0,
+        "savedSourcePages": [],
+        "openedPages": []
+      }
+    ]
+  }
+}
