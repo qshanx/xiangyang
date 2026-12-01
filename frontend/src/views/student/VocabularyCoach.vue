@@ -17,6 +17,7 @@
         <button type="button" :aria-pressed="learningMode === 'review'" :disabled="submitting" @click="selectMode('review')"><strong>复习到期单词</strong><small>单独巩固已学词，不插入新词</small></button>
         <p>新词按原书词表顺序推进；学习进度与熟练程度分别记录。</p>
       </section>
+      <el-button v-if="canStartDueReview" type="primary" class="start-due-review" :disabled="submitting" @click="startDueReview">开始整册复习</el-button>
       <p v-if="notice && plan?.status !== 'existing_round' && plan?.status !== 'content_pending'" class="inline-notice" role="alert">{{ notice }}</p>
       <div v-if="plan?.status === 'content_pending'" class="content-pending" role="status"><strong>本单元教材词条待复核发布</strong><p>{{ plan.message }}</p><el-button v-if="plan.recoverRoundId" class="recover-round" type="primary" :disabled="submitting" @click="recoverRound">按已复核内容恢复学习</el-button></div>
       <VocabularyProgressMap v-if="scope" :scope="scope" :active-unit-code="plan?.activeRound?.unitCode" :selected-unit-code="scope.sourceOrder || route.query.unitCode ? lessonCode : undefined" :study-label="studyLabel" :learnable-unit-codes="learnableUnitCodes" @select="selectUnit" @study="startUnit" />
@@ -112,6 +113,8 @@ onMounted(() => { window.addEventListener('beforeunload', beforeUnload); window.
 onUnmounted(() => { disposed = true; resetCardRequests(); window.removeEventListener('beforeunload', beforeUnload); window.removeEventListener('resize', updateViewport) })
 const scopes = ref<VocabularyScope[]>([]); const scopeKey = ref(''); const lessonCode = ref(''); const newWordQuota = ref(5); const plan = ref<any>(); const card = ref<any>(); const completedRound = ref<any>(); const result = ref<any>(); const answer = ref(''); const loading = ref(true); const error = ref(''); const notice = ref(''); const submitting = ref(false); const retrying = ref(false); const paused = ref(false); const view = ref<'prepare' | 'study' | 'complete'>('prepare'); const audio = ref<HTMLAudioElement>(); const audioStatus = ref<'idle' | 'loading' | 'playing' | 'failed'>('idle'); const feedbackOpen = ref(false); const feedbackReason = ref('audio_unclear'); const feedbackDetail = ref(''); const feedbackMessage = ref(''); const feedbackDialog = ref<HTMLDialogElement>(); const touchStartX = ref<number>(); const answerRequestId = ref(''); const contextHintVisible = ref(false); const hintUsed = ref(false)
 const learningMode = ref<VocabularyLearningMode>('mixed'), activeRoundId = ref('')
+const todayBookReview = ref(false)
+const canStartDueReview = computed(() => todayBookReview.value && plan.value?.status === 'ready' && !plan.value.activeRound)
 const scope = computed(() => scopes.value.find(item => scopeId(item) === scopeKey.value)); const scopeId = (item: VocabularyScope) => `${item.grade}|${item.edition}|${item.volume}`; const selectedScope = () => scope.value && ({ grade: scope.value.grade, edition: scope.value.edition, volume: scope.value.volume, ...(lessonCode.value ? { unitCode: lessonCode.value } : {}), ...(learningMode.value !== 'mixed' ? { learningMode: learningMode.value } : {}), continuous: true }); const canPlayAudio = computed(() => Boolean(card.value?.audioRef && (card.value?.direction === 'english_to_chinese' || result.value)));
 const isStagedChoice = computed(() => card.value?.direction === 'english_to_chinese' && card.value?.maxHintLevel === 3 && Array.isArray(card.value?.options))
 const firstStudyComplete = computed(() => Boolean(completedRound.value?.firstStudyComplete || completedRound.value?.lessonFirstStudyComplete || completedRound.value?.status === 'unit_complete'))
@@ -136,7 +139,7 @@ let targetedQueryHandled = false
 let planRequest = 0, loadRequest = 0
 async function syncRoute(read = cardRead) {
   if (!scope.value || !isCurrentRead(read)) return
-  await router.replace({ query: { ...route.query, grade: scope.value.grade, edition: scope.value.edition, volume: scope.value.volume, unitCode: lessonCode.value || undefined, learningMode: learningMode.value !== 'mixed' ? learningMode.value : undefined, roundId: activeRoundId.value || undefined } })
+  await router.replace({ query: { ...route.query, grade: scope.value.grade, edition: scope.value.edition, volume: scope.value.volume, unitCode: lessonCode.value || undefined, learningMode: !todayBookReview.value && learningMode.value !== 'mixed' ? learningMode.value : undefined, roundId: activeRoundId.value || undefined, reviewDue: todayBookReview.value ? '1' : undefined } })
 }
 async function load() {
   if (disposed) return
@@ -155,7 +158,10 @@ async function load() {
       const requestedMode = route.query.learningMode
       if (requestedMode !== undefined && (typeof requestedMode !== 'string' || !['mixed', 'ordered', 'review'].includes(requestedMode))) throw new Error('学习方式无效，请重新选择。')
       if ((requestedMode === 'ordered' || requestedMode === 'review') && !preferred.sourceOrder) throw new Error('指定教材尚未提供原书顺序学习，请重新选择教材。')
-      learningMode.value = preferred.sourceOrder && route.query.targeted === '1' ? 'review' : requestedMode as VocabularyLearningMode || (preferred.sourceOrder ? 'ordered' : 'mixed')
+      const targetedReview = preferred.sourceOrder && route.query.targeted === '1'
+      todayBookReview.value = Boolean(preferred.sourceOrder && route.query.from === 'today' && route.query.reviewDue === '1'
+        && requestedMode === undefined && route.query.unitCode === undefined && route.query.roundId === undefined && !targetedReview)
+      learningMode.value = targetedReview || todayBookReview.value ? 'review' : requestedMode as VocabularyLearningMode || (preferred.sourceOrder ? 'ordered' : 'mixed')
       if (route.query.unitCode !== undefined) {
         if (typeof route.query.unitCode !== 'string' || !preferred.lessons.some(lesson => lesson.code === route.query.unitCode)) throw new Error('指定单元当前不可学习，请重新选择单元。')
         lessonCode.value = route.query.unitCode
@@ -165,7 +171,7 @@ async function load() {
       if (typeof route.query.roundId === 'string') activeRoundId.value = route.query.roundId
     }
     if (!scope.value) throw new Error('指定教材当前不可学习，请重新选择教材。')
-    if (!lessonCode.value) lessonCode.value = currentLessonCode()
+    if (!lessonCode.value && !todayBookReview.value) lessonCode.value = currentLessonCode()
     if (lessonCode.value && !scope.value.lessons.some(lesson => lesson.code === lessonCode.value)) throw new Error('指定单元当前不可学习，请重新选择单元。')
     const planSeq = await loadPlan()
     if (!isCurrentPlan(planSeq, read)) return
@@ -187,6 +193,7 @@ async function loadPlan() {
 async function selectScope() {
   if (disposed) return
   const read = ++cardRead
+  todayBookReview.value = false
   learningMode.value = scope.value?.sourceOrder ? 'ordered' : 'mixed'; lessonCode.value = currentLessonCode(); activeRoundId.value = ''; card.value = undefined; notice.value = ''
   try { const seq = await loadPlan(); if (isCurrentPlan(seq, read)) await syncRoute(read) }
   catch (cause: any) { if (isCurrentRead(read)) notice.value = cause?.response?.data?.message || '暂时无法读取教材学习安排，请重试' }
@@ -195,6 +202,7 @@ async function selectMode(mode: VocabularyLearningMode) {
   if (disposed || submitting.value) return
   const read = ++cardRead
   learningMode.value = mode; activeRoundId.value = ''; notice.value = ''; submitting.value = true
+  if (todayBookReview.value) { todayBookReview.value = false; lessonCode.value = currentLessonCode() }
   try { const seq = await loadPlan(); if (isCurrentPlan(seq, read)) await syncRoute(read) }
   catch (cause: any) { if (isCurrentRead(read)) notice.value = cause?.response?.data?.message || '暂时无法切换学习方式，请重试' }
   finally { if (isCurrentRead(read)) submitting.value = false }
@@ -202,6 +210,7 @@ async function selectMode(mode: VocabularyLearningMode) {
 async function selectUnit(code: string) {
   if (disposed || submitting.value) return
   const read = ++cardRead
+  todayBookReview.value = false
   lessonCode.value = code; activeRoundId.value = ''; notice.value = ''
   try { const seq = await loadPlan(); if (isCurrentPlan(seq, read)) await syncRoute(read) }
   catch (cause: any) { if (isCurrentRead(read)) notice.value = cause?.response?.data?.message || '暂时无法读取本单元学习安排，请重试' }
@@ -209,6 +218,7 @@ async function selectUnit(code: string) {
 async function continueExistingRound() {
   const round = plan.value?.activeRound
   if (!round || submitting.value) return
+  todayBookReview.value = false
   lessonCode.value = round.unitCode; learningMode.value = round.learningMode || 'mixed'; activeRoundId.value = round.id; notice.value = ''; submitting.value = true
   const read = ++cardRead
   try { applyCard(await vocabularyApi.next({ ...selectedScope()!, roundId: round.id }), read) }
@@ -227,6 +237,7 @@ async function recoverRound() {
 async function startUnit(unitCode: string) {
   if (disposed || !scope.value || submitting.value || !learnableUnitCodes.value.includes(unitCode)) return
   const read = ++cardRead
+  todayBookReview.value = false
   lessonCode.value = unitCode
   notice.value = ''
   submitting.value = true
@@ -241,10 +252,12 @@ function applyCard(response: any, read?: number) {
   resetCardRequests(); error.value = ''
   if (data.learningMode && data.status !== 'existing_round') learningMode.value = data.learningMode
   if (['round_complete', 'daily_complete', 'complete', 'unit_complete'].includes(data.status)) {
+    todayBookReview.value = false
     completedRound.value = data.status === 'complete' ? { ...data, status: 'unit_complete' } : data
     activeRoundId.value = ''; paused.value = false; view.value = 'complete'; void syncRoute(); return
   }
   if (data.status === 'ready') {
+    todayBookReview.value = false
     card.value = data; activeRoundId.value = data.roundId; lessonCode.value = data.roundUnitCode || data.lesson.code; paused.value = Boolean(data.paused)
     newWordQuota.value = data.progress?.newWordQuota || newWordQuota.value; result.value = data.result; answer.value = data.draft || ''; draftFailed.value = false; notice.value = data.choiceUpgradeNotice || ''; answerRequestId.value = ''; retrying.value = false; audioStatus.value = 'idle'; contextHintVisible.value = Boolean(data.hintUsed); hintUsed.value = Boolean(data.hintUsed); view.value = 'study'; void syncRoute()
   } else if (['existing_round', 'content_pending', 'locked'].includes(data.status)) {
@@ -286,6 +299,13 @@ async function returnToMap() {
   return isCurrentRead(read) ? read : undefined
 }
 async function continueLearning() { const read = await returnToMap(); if (read !== undefined && isCurrentRead(read) && !error.value && plan.value?.status === 'ready' && lessonCode.value) await startRound(read) }
+async function startDueReview() {
+  if (!canStartDueReview.value || submitting.value) return
+  const read = ++cardRead
+  submitting.value = true
+  try { await startRound(read) }
+  finally { if (isCurrentRead(read)) submitting.value = false }
+}
 async function startRound(read = ++cardRead) {
   if (!scope.value || !isCurrentRead(read)) return
   try { applyCard(await vocabularyApi.startRound(selectedScope()!), read) }
@@ -541,7 +561,7 @@ function playAudio() { if (!audio.value) return; audio.value.currentTime = 0; au
 .learning-mode-entry p{grid-column:1/-1;margin:0;font-size:13px}
 .content-pending,.existing-round{padding:12px 16px;border:1px solid var(--color-border);border-radius:12px;background:var(--color-bg-card);line-height:1.6}
 .content-pending p,.existing-round p{margin:4px 0;font-size:14px}
-.existing-round .el-button,.content-pending .recover-round{min-height:44px;margin-top:8px}
+.existing-round .el-button,.content-pending .recover-round,.start-due-review{min-height:44px;margin-top:8px}
 @media(max-width:700px){.vocabulary-coach.map-mode{padding:12px 12px 24px}.map-entry .scope-label{max-width:none}.learning-mode-entry{grid-template-columns:minmax(0,1fr);gap:8px;margin:8px 0}.learning-mode-entry button{min-height:64px;padding:10px 12px}.learning-mode-entry p{font-size:12px}}
 </style>
 
