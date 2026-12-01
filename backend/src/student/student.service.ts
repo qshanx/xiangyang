@@ -149,8 +149,10 @@ function guidePdfCitations(options: AnswerOptions, sources: SourceCitation[]): v
 function originalPageRequestKbId(dto: LearningUnitMessageDto, kbIds: number[]): number | undefined {
   if (kbIds.length !== 1 || dto.attachments?.length || dto.agentSubmission || dto.contentScope || dto.learningMode || dto.taskRef) return
   const question = dto.content.normalize('NFKC').replace(/\s+/gu, '')
+  const hasTeachingClause = /(?:^|[。!?;,])(?:请(?:你)?|能否|可以|能不能|能)?(?:只|先|再)?(?:(?:给|帮)我)?(?:讲解|解释|翻译|举例|总结)/u.test(question)
   if (!/原页/u.test(question) || !/点击|点开|打开/u.test(question)
     || !/同(?:一)?版(?:本)?|同一本|(?:所选|选中)的?(?:这本)?(?:教材|课本)/u.test(question)
+    || hasTeachingClause
     || /教材外|课本外|书外|报告|为什么|怎么|如何|是什么|什么意思|有哪些|(?:并且?|再|还要?|顺便|同时)(?:讲解|解释|回答|翻译|举例|总结|说明)/u.test(question)) return
   const onlyCitation = /^(?:请(?:你)?|能否|可以|能不能|能)?(?:只|再)?(?:给出?|给我|提供|发(?:一下|给我)|贴出).*原页(?:链接)?(?:吗|呢)?(?:,(?:找不到|查不到|不能核验)(?:就)?(?:直接|明确)?(?:说|说明|告诉我))?$/u
   const clauses = question.split(/[。!?;]+/u).filter(Boolean)

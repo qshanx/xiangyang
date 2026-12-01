@@ -506,6 +506,10 @@ test('八上英语原追问只从正文写出有依据的同版页，流式到�
   restorePriorTurn()
   const natural = await ask('能发一下刚才那两处的同版教材原页吗？我想直接点开。')
   assert.deepEqual(natural.sources.map(source => source.pageStart), [10, 11])
+  restorePriorTurn()
+  const asksForPages = await ask('请说明刚才的标题和活动在哪一页？请提供同版可点开的教材原页，找不到就说明。')
+  assert.deepEqual(asksForPages.sources.map(source => source.pageStart), [10, 11])
+  assert.deepEqual(asksForPages.deltas, [asksForPages.content], '说明页码和无依据提示仍是纯原页请求')
 
   for (const sources of [
     candidates.slice(2),
@@ -529,6 +533,22 @@ test('八上英语原追问只从正文写出有依据的同版页，流式到�
   const mixed = await ask('请给出同版教材可点开的原页并说明第一单元的英文标题是什么。')
   assert.match(mixed.content, /英文标题是 A Fresh Start/)
   assert.ok(mixed.deltas.length > 1, '包含解释的新问题保留普通流式')
+
+  restorePriorTurn()
+  const explanationQuestion = '给我解释一下第一单元标题和练书法的意思，并附上可点开的同版教材原页'
+  const explanation = 'A Fresh Start 表示重新开始。[S1] 练书法是练习有章法地写汉字。[S2]'
+  fixture.setModelReply(explanation)
+  const explained = await ask(explanationQuestion)
+  assert.equal(explained.content, explanation, '混合请求必须保留教学解释')
+  assert.ok(explained.deltas.length > 1, '教学解释从首段开始按普通问答流式显示')
+  assert.deepEqual(explained.sources.map(source => source.pageStart), [10, 11])
+  const explainedOnReload = (await new StudentChatSessionService(fixture.prisma, {} as any).listMessages(41, 8))
+    .filter(message => message.role === 'assistant').at(-1)
+  assert.deepEqual([explainedOnReload?.content, explainedOnReload?.sources], [explained.content, explained.sources])
+
+  restorePriorTurn()
+  const explainedWithoutStream = await fixture.service.sendMessage(41, 8, { content: explanationQuestion })
+  assert.deepEqual([explainedWithoutStream.content, explainedWithoutStream.sources], [explained.content, explained.sources])
 
   restorePriorTurn()
   fixture.setModelReply('请说明你要查看第二单元的哪一段。')
