@@ -1,0 +1,55 @@
+{
+  "issue": 504,
+  "base": "186533f5bdcf95edbf389532d8774221cf2fedff",
+  "head": "63ad968719f493f0c5f288ccd9df1dd3607802c1",
+  "headTree": "1eca0b58e58b7d8f2ed320f24838cd68601bf41d",
+  "layer": "built Vue frontend and two independent controlled HTTP fixtures",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "baseline": {
+    "rows": [
+      "5042合成教学班504七年级20261启用2026-12-01查看编辑禁用",
+      "5041合成旧行政班七年级20261启用2026-09-01查看编辑禁用"
+    ]
+  },
+  "candidate": {
+    "joins": [
+      0,
+      1
+    ],
+    "roster": [
+      "验收学生小林fixture-student-504"
+    ],
+    "rows": [
+      "5041合成旧行政班七年级20261启用2026-09-01查看编辑禁用"
+    ],
+    "emptyMessage": "No Data",
+    "visibleOldClassDetails": true,
+    "pageErrors": []
+  },
+  "ci": [
+    {
+      "id": "20261201-205531-7178",
+      "case": 2622,
+      "verified": [
+        "backend",
+        "frontend",
+        "browser",
+        "core-learning-browser-postgres"
+      ],
+      "failed": [
+        "photo-study-migration"
+      ]
+    },
+    {
+      "id": "20261201-212335-58370",
+      "verified": [
+        "photo-study-migration",
+        "backend-student-learning",
+        "backend-build"
+      ]
+    }
+  ]
+}
