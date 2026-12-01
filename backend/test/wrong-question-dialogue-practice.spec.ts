@@ -1105,7 +1105,7 @@ function historyProvider(drafts: string[] | ((request: { messages: Array<{ role:
  const requests:any[]=[]
  const model={id:1,provider:'deepseek',modelCode:'deepseek-flash',apiEndpoint:'https://api.deepseek.com/v1/chat/completions',isActive:1,encryptedApiKey:encrypt('synthetic-history-protocol')}
  const service=new StudentWrongQuestionAiAnalysisService(
-  {aiModel:{findMany:async()=>[model]},$executeRaw:async()=>undefined} as any,
+  {aiModel:{findMany:async()=>[model],findUnique:async()=>model},$executeRaw:async()=>undefined} as any,
   {get:()=>new DeepSeekAdapter()} as any,{} as any,ChatGatewayRouting.disabled(),async(_url,init)=>{
    const request = JSON.parse(init!.body as string)
    requests.push(request)
@@ -1370,6 +1370,86 @@ test('desktop choice repairs an incomplete stem before requesting independent ve
  assert.deepEqual(result.question?.options, freshChoiceQuestion.options)
  assert.deepEqual(stages, ['generate', 'repair', 'verify'])
  assert.match(f.requests[1].messages.at(-1).content, /math\.unclosed/)
+})
+
+test('desktop photo only sends unresolved, ambiguous or image-dependent questions for model verification', async () => {
+ const options = ['19 米', '38 米', '31 米', '84 米'].map((content, index) => ({ label: 'ABCD'[index], content }))
+ const card = { title: '一个长方形花坛长 12 米、宽 7 米，求它的周长。', type: 'single_choice', subject: '数学', options, userAnswer: 'A' }
+ const f = historyProvider(request => {
+  const { questions } = JSON.parse(request.messages.at(-1)!.content)
+  assert.deepEqual(questions.map(({ questionKey }: { questionKey: string }) => questionKey), ['ambiguous', 'image'])
+  assert.ok(questions.every((question: object) => !('userAnswer' in question)))
+  return JSON.stringify({ results: [
+   { questionKey: 'ambiguous', solvable: false },
+   { questionKey: 'image', solvable: true, correctAnswer: 'B', analysis: '按图读取长宽以后求周长。' },
+  ] })
+ })
+ const signal = new AbortController().signal
+ const local = await f.service.verifyDesktopPhotoReferences([{ questionKey: 'local', card }], 1, signal)
+ assert.equal(f.requests.length, 0)
+ assert.deepEqual([...local.keys()], ['local'])
+ const reference = local.get('local')
+ assert.ok(reference && 'correctAnswer' in reference)
+ assert.equal(reference.correctAnswer, 'B')
+ assert.match(reference.analysis, /38/)
+ const mixed = await f.service.verifyDesktopPhotoReferences([
+  { questionKey: 'local', card },
+  { questionKey: 'ambiguous', card: { ...card, options: options.map((option, index) => index === 0 ? { ...option, content: '38 米' } : option) } },
+  { questionKey: 'image', card: { ...card, title: '如图，' + card.title } },
+ ], 1, signal)
+ assert.equal(f.requests.length, 1)
+ assert.deepEqual([...mixed.keys()], ['local', 'image'])
+ assert.deepEqual(mixed.get('local'), local.get('local'))
+})
+
+test('desktop objective grading uses the saved independent check only for its unchanged question', async () => {
+ const optionChecks = freshChoiceQuestion.options.map(({ label }) => ({ label, correct: label === 'C' }))
+ const explanation = '展开右侧得到中间项 −6x，常数项为 9。'
+ for (const mode of ['correct', 'incorrect', 'changed', 'legacy', 'reason']) {
+  const f = historyProvider(request => {
+   const system = request.messages[0].content
+   if (system.includes('独立判分，只使用 currentQuestion')) {
+    const { studentAnswer } = JSON.parse(request.messages.at(-1)!.content)
+    return JSON.stringify({ ...ask, decision: 'explain', question: null, optionChecks, verifiedAnswers: ['C'], explanation,
+     assessment: { verdict: mode === 'reason' ? 'incorrect' : 'correct', quote: studentAnswer, feedback: '理由需说明展开式。' } })
+   }
+   if (system.includes('"optionChecks"')) return JSON.stringify({ optionChecks, ...(mode === 'legacy' ? {} : { explanation }) })
+   return JSON.stringify({ ...ask, question: { ...freshChoiceQuestion, requireReason: mode === 'reason' } })
+  })
+  const { target, store, service } = desktopPracticeFixture('verified-choice-' + mode, f.service)
+  const started = await service.learningAction(8, target, { action: 'navigate', viewPhase: 'practice', message: '请出一道单选题', version: 0, requestId: 'verified-choice-open' })
+  const round = started.dialoguePractice!.rounds[0]
+  assert.equal(f.requests.length, 2)
+  assert.doesNotMatch(JSON.stringify(started.dialoguePractice), /independentChoiceCheck|fingerprint|展开右侧/)
+  if (mode === 'changed') {
+   const loaded = await store.load(8, target)
+   const current = loaded!.coachingState as ReturnType<typeof newCoaching>
+   const changed = structuredClone(current)
+   changed.dialoguePractice!.rounds[0].question.options![0].content += '（题面修订）'
+   await store.compareAndSwap(8, target, current, changed)
+  }
+  const message = mode === 'reason' ? JSON.stringify({ answers: [{ id: 'answer', value: 'C' }], reason: '因为看起来一样。' }) : mode === 'incorrect' ? 'A' : 'C'
+  const command = { action: 'dialogue_answer', questionId: round.id, message, version: started.version, requestId: 'verified-choice-answer' }
+  const answered = await new QuestionCoachingService(store, f.service).learningAction(8, target, command)
+  const expected = mode === 'incorrect' || mode === 'reason' ? 'incorrect' : 'correct'
+  const receipt = answered.dialoguePractice!.rounds[0].responses[0]
+  assert.equal(receipt.verdict, expected, mode)
+  assert.equal(receipt.answer, message)
+  assert.equal(receipt.requestId, command.requestId)
+  assert.equal(answered.canComplete, expected === 'correct')
+  if (expected === 'correct') {
+   const completed = await service.learningAction(8, target, { action: 'complete', viewPhase: 'guide', message: '', version: answered.version, requestId: 'verified-choice-complete' })
+   assert.ok(completed.completion?.completedAt)
+  }
+  const reopened = await service.coaching(8, target)
+  assert.deepEqual(reopened.dialoguePractice!.rounds[0].responses, [receipt])
+  assert.equal(f.requests.length, ['correct', 'incorrect'].includes(mode) ? 2 : 3, mode)
+  if (mode === 'correct') {
+   const saved = (await store.load(8, target))!.coachingState as ReturnType<typeof newCoaching>
+   await f.service.dialoguePracticeTurn({ intent: 'conversation', message: '为什么？', practice: saved.dialoguePractice!, desktopPhotoSolve: true }, true)
+   assert.doesNotMatch(f.requests.at(-1)!.messages[1].content, /independentChoiceCheck|fingerprint/)
+  }
+ }
 })
 
 for(const defect of ['relabel','missing','empty','partial','invalid','non-choice'])test(`完整选择题去重：${defect} 仍拒绝相同历史题目且只修复一次`,async t=>{

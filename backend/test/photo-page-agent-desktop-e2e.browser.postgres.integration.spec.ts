@@ -1206,6 +1206,13 @@ function crossPageScenarios() {
       answer:'26', explanation:'（9+4）×2=26 厘米。',
     },
     {
+      id:'已核验单选首答', questionNo:3, pages:['fixed-q3-verified-choice'], images:[diagramSource],
+      original:'下图是一个长方形，长 8 厘米、宽 5 厘米，求它的周长。',
+      prompt:'一个长方形花坛长 12 米、宽 7 米，求它的面积。',
+      answer:'B', explanation:'面积等于长乘宽，12×7=84 平方米。',
+      options:['38 平方米','84 平方米','19 平方米','72 平方米'].map((content,index)=>({label:'ABCD'[index],content})),
+    },
+    {
       id:'PHOTO-05', questionNo:1, pages:['B-01','B-02','B-03'], images:['B-01','B-02','B-03'].map(file),
       original:text('B-Q1').stem,
       prompt:'一个长方形的长是 8 厘米，宽是 5 厘米。它的周长是 ______ 厘米（只填数值）。',
@@ -1272,7 +1279,7 @@ function crossPageScenarios() {
       const known = additionalCases.find(item => item.prompt === request.prompt && item.options)
       const correct = known?.answer || (request.prompt === variantQ8 ? 'A' : undefined)
       assert.ok(correct, 'only a known synthetic exercise can request a choice check')
-      return respond({ optionChecks: request.options.map(({ label }) => ({ label, correct: label === correct })) })
+      return respond({ optionChecks: request.options.map(({ label }) => ({ label, correct: label === correct })), explanation: known?.explanation })
     }
     const exercise = additionalCases.find(item => request?.intent === 'start_practice' && seen[0] === item.pages[0] && input.includes(item.original)
       || request?.currentQuestion?.stem === item.prompt)
@@ -1354,7 +1361,7 @@ function crossPageScenarios() {
    else if(key==='B-03'){
     const answer=make('1','answer',rect('B-03','B-Q1-answer'),orig('B-Q1'))
     payload={questions:[],supplements:[{...answer,questionNo:'99',answer:'不得写入'},answer]}
-   }else if(key==='fixed-q4'||key==='fixed-q3'||key==='fixed-q3-perimeter'){
+   }else if(key==='fixed-q4'||key==='fixed-q3'||key==='fixed-q3-perimeter'||key==='fixed-q3-verified-choice'){
     const exercise = additionalCases.find(item => item.pages[0] === key)!
     const item = q('C-Q3', exercise.questionNo, [], key !== 'fixed-q4')
     item.card.title = exercise.original
@@ -1788,9 +1795,15 @@ function crossPageScenarios() {
     await shot(exercise.id+'-首张题卡')
     await pauseForRecording()
     if (exercise.options) await click(input); else await page.locator(input).fill(exercise.answer)
+    const modelCallsBeforeSubmit = coachInputs.length
     await click(submitAnswer)
     const graded = await until(async()=>{const state=await snapshot();return state.dialoguePractice.rounds[0].responses.length&&state})
     assert.deepEqual(graded.dialoguePractice.rounds.map(round=>[round.id,round.responses.map(receipt=>receipt.verdict)]),[[opened.id,['correct']]])
+    if (exercise.pages[0] === 'fixed-q3-verified-choice') {
+      assert.match(JSON.stringify(graded.dialoguePractice.rounds[0].responses[0]), /面积等于长乘宽/)
+      assert.equal(coachInputs.length, modelCallsBeforeSubmit, '学生提交后复用独立核验，无模型请求')
+      assert.doesNotMatch(JSON.stringify(opened), /independentChoiceCheck|fingerprint|面积等于长乘宽/)
+    }
     assert.equal(graded.canComplete,true)
     await go(completeQuestion)
     await shot(exercise.id+'-首次判对')
