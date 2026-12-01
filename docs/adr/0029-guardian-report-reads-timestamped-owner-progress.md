@@ -1,4 +1,4 @@
-# 家长报告按错题 owner 的带时间进度还原历史
+# ADR-0029：家长报告按错题 owner 的带时间进度还原历史
 
 家长报告需要区分上传、处理和整道题的流程完成，但 `resolvedAt` 只表达订正结果，页面阶段又允许自由浏览。上传错题 owner 在现有 JSON 乐观更新中同时保留无正文的步骤快照，家长仍经 LearningAccess 授权、LearningProjection 裁剪后读取；该记录不改变 canonical 订正状态，也不提供新的掌握度或替代 LearningEvidence 的正式作答事实。
 
