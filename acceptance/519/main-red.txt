@@ -1,0 +1,6 @@
+Node v22.22.3, source 2b346add513054ded49ecd6f63279c6c622ffa0c, same regression assertions
+not ok 10 - test center: private authoring, immutable dispatch, online answers, review and existing wrong book
+# tests 15
+# pass 14
+# fail 1
+# skipped 0

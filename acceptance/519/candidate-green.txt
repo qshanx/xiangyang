@@ -1,0 +1,16 @@
+Node v22.22.3, head 4f2d450192a652da8c0ceea726bffd6d35e968c9
+ok 1 - test-center analytics: real migrations, Nest injection, start cohort and persisted blockers
+ok 2 - confirm HTTP persists an unbound reviewed question under the production CHECK constraint
+ok 3 - material-only recognition retains the entire geometry question in the visible stem
+ok 4 - unreviewed payload excludes answers, provenance, rubric and analysis
+ok 5 - fixed objective grading and teacher-reviewed subjective grading
+ok 6 - deadline, submission and withdrawal enforce write boundaries
+ok 7 - publish requires complete reviewed questions and unique response identities
+ok 8 - recognition accepts numeric question numbers and null optional text fields
+ok 9 - recognition treats a null optional answer source as absent
+ok 10 - test center: private authoring, immutable dispatch, online answers, review and existing wrong book
+ok 11 - test center: malformed recognition output is rejected without an internal server error
+# tests 15
+# pass 15
+# fail 0
+# skipped 0

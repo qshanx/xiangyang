@@ -1,0 +1,111 @@
+{
+  "passed": true,
+  "frontendRevision": "2b346add513054ded49ecd6f63279c6c622ffa0c",
+  "backendCandidate": "4f2d450192a652da8c0ceea726bffd6d35e968c9",
+  "artifact": {
+    "entry": "/assets/index-DxfFRQmJ.js",
+    "sha256": "d7df66a2afb07207f9b185af08198de1fa61c46bb218e7ac8327fc901e8f3e47"
+  },
+  "factCounts": [
+    {
+      "stage": "before_submission",
+      "testAttemptFactRows": 0,
+      "knowledgePointSnapshots": 0,
+      "genericLearningEvidence": 0
+    },
+    {
+      "stage": "after_submission_before_publication",
+      "testAttemptFactRows": 0,
+      "knowledgePointSnapshots": 0,
+      "genericLearningEvidence": 0
+    },
+    {
+      "stage": "after_teacher_publication",
+      "testAttemptFactRows": 3,
+      "knowledgePointSnapshots": 0,
+      "genericLearningEvidence": 0
+    },
+    {
+      "stage": "after_same_publish_replay",
+      "testAttemptFactRows": 3,
+      "knowledgePointSnapshots": 0,
+      "genericLearningEvidence": 0
+    },
+    {
+      "stage": "after_real_retake_and_second_student_same_frozen_paper",
+      "testAttemptFactRows": 9,
+      "knowledgePointSnapshots": 0,
+      "genericLearningEvidence": 0
+    }
+  ],
+  "scopeIsolation": {
+    "crossRead": 404,
+    "crossWrite": 404,
+    "crossTeacherRead": 404
+  },
+  "fixtures": [
+    {
+      "outcome": "incorrect",
+      "earnedScore": "0",
+      "maxScore": "5",
+      "questionContentVersion": 1,
+      "questionContentHash": "bc542437f9b6ac24463bb5a5782a44098dc232300b507bc0ff4169ffbb7e4ea9",
+      "durationSeconds": null,
+      "knowledgePointCount": 0,
+      "canonicalSource": true
+    },
+    {
+      "outcome": "partial",
+      "earnedScore": "2.5",
+      "maxScore": "5",
+      "questionContentVersion": 1,
+      "questionContentHash": "a03c87a22dc7c28f6b1dea6d6c20c81d14e3ba8f76de672d096acd2516e70af0",
+      "durationSeconds": null,
+      "knowledgePointCount": 0,
+      "canonicalSource": true
+    },
+    {
+      "outcome": "correct",
+      "earnedScore": "5",
+      "maxScore": "5",
+      "questionContentVersion": 1,
+      "questionContentHash": "f55828f1faaabf645eb9893d1db8c7626b918f733a07dff086607bb3a701297f",
+      "durationSeconds": null,
+      "knowledgePointCount": 0,
+      "canonicalSource": true
+    }
+  ],
+  "crossPublish": 404,
+  "concurrentPublish": [
+    {
+      "statuses": [
+        201,
+        409
+      ],
+      "replayed": true
+    },
+    {
+      "statuses": [
+        201,
+        409
+      ],
+      "replayed": true
+    }
+  ],
+  "learnerFactCounts": [
+    6,
+    3
+  ],
+  "totalCenti": 750,
+  "existingWrongCount": 2,
+  "activeDbConstraints": [
+    {
+      "conname": "learner_question_attempts_knowledge_point_count_check",
+      "definition": "CHECK (((knowledge_point_count > 0) OR (((source_type)::text = 'test_center'::text) AND (knowledge_point_count = 0))))"
+    },
+    {
+      "conname": "learner_question_attempts_source_type_check",
+      "definition": "CHECK (((source_type)::text = ANY ((ARRAY['question_set'::character varying, 'learning_round'::character varying, 'wrong_question'::character varying, 'practice'::character varying, 'test_center'::character varying])::text[])))"
+    }
+  ]
+}

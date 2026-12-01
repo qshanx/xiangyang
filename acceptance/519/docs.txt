@@ -1,0 +1,4 @@
+检查范围：docs；计划：.runtime/local-ci/20261202-034134-21439/plan.json
+PASS whitespace (0s)
+PASS whitespace (0s)
+组件诊断通过：docs；未签发发布证明。报告：.runtime/local-ci/20261202-034134-21439
