@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Inject, Param, Post, Req } from '@nestjs/common'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
-import { throwLearningCoreHttpException } from '../common/learning-core-http'
+import { learningCoreHttpResponse } from '../common/learning-core-http'
 import { LearningCoreError } from '../learning-core/public/v1'
 import { LessonFiveStepProgressHandler } from '../learning-core/five-step/implementation/lesson-five-step-progress-handler'
 import { LESSON_FIVE_STEP_PROGRESS } from './student-lesson-five-step.tokens'
@@ -20,59 +20,51 @@ export class StudentLessonFiveStepController {
 
   @Get('learning-lessons/:lessonRef/five-step')
   async read(@Param('lessonRef') lessonRef: string, @Req() req: any) {
-    try {
+    return learningCoreHttpResponse(async () => {
       const lessonId = numericLessonRef(lessonRef)
       return await this.progress.read({ learnerId: this.learnerId(req), lessonId })
-    } catch (error) { throwLearningCoreHttpException(error) }
+    })
   }
 
   @Post('learning-lessons/:lessonRef/five-step/steps/:step/enter')
   async enter(@Param('lessonRef') lessonRef: string, @Param('step') step: string, @Body() body: unknown, @Req() req: any) {
-    try {
-      return await this.progress.enter({
-        learnerId: this.learnerId(req),
-        lessonId: numericLessonRef(lessonRef),
-        step: positiveInt(step, 'step'),
-        expectedRevision: revisionField(body),
-      })
-    } catch (error) { throwLearningCoreHttpException(error) }
+    return learningCoreHttpResponse(() => this.progress.enter({
+      learnerId: this.learnerId(req),
+      lessonId: numericLessonRef(lessonRef),
+      step: positiveInt(step, 'step'),
+      expectedRevision: revisionField(body),
+    }))
   }
 
   @Post('learning-lessons/:lessonRef/five-step/steps/:step/complete')
   async complete(@Param('lessonRef') lessonRef: string, @Param('step') step: string, @Body() body: unknown, @Req() req: any) {
-    try {
-      return await this.progress.completeStep({
-        learnerId: this.learnerId(req),
-        lessonId: numericLessonRef(lessonRef),
-        step: positiveInt(step, 'step'),
-        expectedRevision: revisionField(body),
-      })
-    } catch (error) { throwLearningCoreHttpException(error) }
+    return learningCoreHttpResponse(() => this.progress.completeStep({
+      learnerId: this.learnerId(req),
+      lessonId: numericLessonRef(lessonRef),
+      step: positiveInt(step, 'step'),
+      expectedRevision: revisionField(body),
+    }))
   }
 
   @Post('learning-lessons/:lessonRef/five-step/pre-class/not-applicable')
   async markPreClassNotApplicable(@Param('lessonRef') lessonRef: string, @Body() body: unknown, @Req() req: any) {
-    try {
-      return await this.progress.markPreClassNotApplicable({
-        learnerId: this.learnerId(req),
-        lessonId: numericLessonRef(lessonRef),
-        expectedRevision: revisionField(body),
-      })
-    } catch (error) { throwLearningCoreHttpException(error) }
+    return learningCoreHttpResponse(() => this.progress.markPreClassNotApplicable({
+      learnerId: this.learnerId(req),
+      lessonId: numericLessonRef(lessonRef),
+      expectedRevision: revisionField(body),
+    }))
   }
 
   // ─── Step 2: in-page guided learning (issue #530 review item 2) ───
 
   @Get('learning-lessons/:lessonRef/five-step/guided/relations')
   async guidedRelations(@Param('lessonRef') lessonRef: string, @Req() req: any) {
-    try {
-      return await this.guided.relations({ learnerId: this.learnerId(req), lessonId: numericLessonRef(lessonRef) })
-    } catch (error) { throwLearningCoreHttpException(error) }
+    return learningCoreHttpResponse(() => this.guided.relations({ learnerId: this.learnerId(req), lessonId: numericLessonRef(lessonRef) }))
   }
 
   @Post('learning-lessons/:lessonRef/five-step/guided/turn')
   async guidedTurn(@Param('lessonRef') lessonRef: string, @Body() body: unknown, @Req() req: any) {
-    try {
+    return learningCoreHttpResponse(async () => {
       if (!plain(body)) throw new LearningCoreError('invalid_command', '引导学习回合请求格式错误')
       return await this.guided.turn({
         learnerId: this.learnerId(req),
@@ -82,32 +74,28 @@ export class StudentLessonFiveStepController {
         message: messageField(body),
         expectedRevision: revisionField(body),
       })
-    } catch (error) { throwLearningCoreHttpException(error) }
+    })
   }
 
   // ─── Step 3: real question-type summary from the fixed bank ───
 
   @Get('learning-lessons/:lessonRef/five-step/question-type-summary')
   async questionTypeSummary(@Param('lessonRef') lessonRef: string, @Req() req: any) {
-    try {
-      return await this.guided.questionTypeSummary({ learnerId: this.learnerId(req), lessonId: numericLessonRef(lessonRef) })
-    } catch (error) { throwLearningCoreHttpException(error) }
+    return learningCoreHttpResponse(() => this.guided.questionTypeSummary({ learnerId: this.learnerId(req), lessonId: numericLessonRef(lessonRef) }))
   }
 
   // ─── Step 4: lesson-wide post-class quiz ───
 
   @Post('learning-lessons/:lessonRef/five-step/post-class')
   async startPostClass(@Param('lessonRef') lessonRef: string, @Req() req: any) {
-    try {
-      return await this.guided.startPostClass({ learnerId: this.learnerId(req), lessonId: numericLessonRef(lessonRef) })
-    } catch (error) { throwLearningCoreHttpException(error) }
+    return learningCoreHttpResponse(() => this.guided.startPostClass({ learnerId: this.learnerId(req), lessonId: numericLessonRef(lessonRef) }))
   }
 
   // ─── Step 5: reflection contract (卡点 / 易错点 / 下一次行动) ───
 
   @Post('learning-lessons/:lessonRef/five-step/reflection')
   async saveReflection(@Param('lessonRef') lessonRef: string, @Body() body: unknown, @Req() req: any) {
-    try {
+    return learningCoreHttpResponse(async () => {
       if (!plain(body)) throw new LearningCoreError('invalid_command', '反思卡请求格式错误')
       return await this.guided.saveReflection({
         learnerId: this.learnerId(req),
@@ -116,7 +104,7 @@ export class StudentLessonFiveStepController {
         errorPatterns: textField(body, 'errorPatterns'),
         nextAction: textField(body, 'nextAction'),
       })
-    } catch (error) { throwLearningCoreHttpException(error) }
+    })
   }
 
   private learnerId(req: any) {

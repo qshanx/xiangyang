@@ -6,7 +6,7 @@ import {
   type Intervention,
   type LearningAccess,
 } from '../learning-core/public/v1'
-import { learningCoreHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
+import { learningCoreHttpContext, learningCoreHttpResponse } from '../common/learning-core-http'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 
 /** Parent adapters authorize first and expose only safe, owner-produced projections. */
@@ -21,7 +21,7 @@ export class ParentTeacherTaskHistoryController {
   @Get('children/:childId/teacher-task-feedback-deliveries')
   @Header('Cache-Control', 'private, no-store')
   async deliveries(@Param('childId') childId: string, @Query('cursor') cursor: unknown, @Query('limit') limit: unknown, @Req() req: any) {
-    try {
+    return learningCoreHttpResponse(async () => {
       const actor = this.actor(req)
       const learnerRef = this.learnerRef(childId)
       const context = learningCoreHttpContext(req)
@@ -32,13 +32,13 @@ export class ParentTeacherTaskHistoryController {
         ...(limit === undefined ? {} : { limit: this.limit(limit) }),
         context,
       })
-    } catch (error) { throwLearningCoreHttpException(error) }
+    })
   }
 
   @Get('children/:childId/learning-task-history')
   @Header('Cache-Control', 'private, no-store')
   async history(@Param('childId') childId: string, @Query('cursor') cursor: unknown, @Query('limit') limit: unknown, @Req() req: any, @Query('from') from?: unknown, @Query('until') until?: unknown) {
-    try {
+    return learningCoreHttpResponse(async () => {
       const actor = this.actor(req)
       const learnerRef = this.learnerRef(childId)
       const context = learningCoreHttpContext(req)
@@ -51,13 +51,13 @@ export class ParentTeacherTaskHistoryController {
         ...(until === undefined ? {} : { until: this.instant(until) }),
         context,
       })
-    } catch (error) { throwLearningCoreHttpException(error) }
+    })
   }
 
   @Get('children/:childId/learning-task-history/:taskId')
   @Header('Cache-Control', 'private, no-store')
   async detail(@Param('childId') childId: string, @Param('taskId') taskId: string, @Req() req: any) {
-    try {
+    return learningCoreHttpResponse(async () => {
       const actor = this.actor(req)
       const learnerRef = this.learnerRef(childId)
       const context = learningCoreHttpContext(req)
@@ -65,7 +65,7 @@ export class ParentTeacherTaskHistoryController {
       return await this.intervention.progress({
         view: 'authorized_teacher_task_history_detail', actor, learnerRef, taskRef: this.taskRef(taskId), context,
       })
-    } catch (error) { throwLearningCoreHttpException(error) }
+    })
   }
 
   private actor(req: any): { actorId: `parent:${number}`; role: 'parent' } {

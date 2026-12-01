@@ -13,6 +13,16 @@ import {
   stableRetrievalRef,
 } from '../implementation/canonical-content-supply'
 
+const chunkSectionSelect = {
+  id: true,
+  documentId: true,
+  chunkStartIndex: true,
+  chunkEndIndex: true,
+  pageStart: true,
+  pageEnd: true,
+  sections: { select: { id: true, pageNumber: true, sortOrder: true }, orderBy: { sortOrder: 'asc' } },
+} as const
+
 type ContentStore = {
   knowledgeBase: {
     findUnique(args: unknown): Promise<{
@@ -245,15 +255,7 @@ export class PrismaContentSupplyAdapter implements ContentSupply {
       if (chapterId === null) return null
       outline = await this.dependencies.store.documentOutline.findUnique({
         where: { id: chapterId },
-        select: {
-          id: true,
-          documentId: true,
-          chunkStartIndex: true,
-          chunkEndIndex: true,
-          pageStart: true,
-          pageEnd: true,
-          sections: { select: { id: true, pageNumber: true, sortOrder: true }, orderBy: { sortOrder: 'asc' } },
-        },
+        select: chunkSectionSelect,
       })
       if (!outline || outline.documentId !== documentId) return null
     }
@@ -267,15 +269,7 @@ export class PrismaContentSupplyAdapter implements ContentSupply {
         select: {
           id: true,
           outline: {
-            select: {
-              id: true,
-              documentId: true,
-              chunkStartIndex: true,
-              chunkEndIndex: true,
-              pageStart: true,
-              pageEnd: true,
-              sections: { select: { id: true, pageNumber: true, sortOrder: true }, orderBy: { sortOrder: 'asc' } },
-            },
+            select: chunkSectionSelect,
           },
         },
       })
