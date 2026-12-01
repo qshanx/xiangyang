@@ -1,0 +1,18 @@
+Baseline test
+not ok 1 - 八上英语同版原页追问的正文、可点击引用和历史使用同一组物理页
+    '我无法提供可点击的链接。标题在第 9 页，活动见教材原文。[S1][S2]'
+Candidate test
+ok 1 - 八上英语同版原页追问的正文、可点击引用和历史使用同一组物理页
+# tests 1
+# pass 1
+# fail 0
+Backend focused regression
+# tests 99
+# pass 99
+# fail 0
+# skipped 0
+SSE frontend compatibility
+# tests 26
+# pass 26
+# fail 0
+# skipped 0
