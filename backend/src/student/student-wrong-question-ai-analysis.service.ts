@@ -133,6 +133,11 @@ export type UploadedWrongQuestionCard = UploadedWrongQuestionVariant & {
 export type PhotoStudyReferenceModel = { id: number; provider: string; modelCode: string; apiEndpoint: string | null; updatedAt: string | null }
 export type PhotoStudySourceRecognition = { rawCard: UploadedWrongQuestionCard; displayCard: UploadedWrongQuestionCard; model: PhotoStudyReferenceModel; requiresReference: boolean; agentBinding?: { modelId: number; capability: CoachAgentCapability } }
 export type DesktopPhotoReferenceCheck = { correctAnswer: string; analysis: string } | { invalidChoiceAnswer: true }
+export const DESKTOP_PHOTO_REFERENCE_GROUP_SIZE = 3
+export function desktopPhotoReferenceInput({ questionKey, card }: { questionKey: string; card: PhotoReviewCard }) {
+  return { questionKey, title: card.title, type: card.type, options: card.options }
+}
+
 export const PHOTO_REFERENCE_PROTOCOL = 'photo-independent-reference-v1'
 export function photoStudySolverInput(card: UploadedWrongQuestionCard) {
   return { title: card.title, type: card.type, options: card.options.map(option => ({ label: option.label, content: option.content })), diagramDescription: card.diagramDescription || '' }
@@ -341,11 +346,12 @@ export class StudentWrongQuestionAiAnalysisService {
     const model = await this.prisma.aiModel.findUnique({ where: { id: modelId } })
     if (!model || model.isActive !== 1) throw new WrongQuestionAnalysisUnavailableError('拍题验算模型暂不可用')
     this.assertPhotoStudyOfficialDestination(model)
-    const groups = Array.from({ length: Math.ceil(items.length / 3) }, (_, index) => items.slice(index * 3, index * 3 + 3))
+    const groupSize = DESKTOP_PHOTO_REFERENCE_GROUP_SIZE
+    const groups = Array.from({ length: Math.ceil(items.length / groupSize) }, (_, index) => items.slice(index * groupSize, (index + 1) * groupSize))
     const attempts = await Promise.allSettled(groups.map(group => this.measureAttempt('recognition_review', randomUUID(), 1, model, async () => {
       const content = await this.photoRequests.complete({ model, purpose: 'recognition', signal, maxTokens: 6500, temperature: 0, reasoning: true, messages: [
         { role: 'system', content: PHOTO_STUDY_INDEPENDENT_REFERENCE_PROMPT + '\n用户输入是多道独立的题。返回一个 JSON 对象 {"results":[{"questionKey":"原键","solvable":true,"analysis":"逐题验算依据","correctAnswer":"答案"}]}，不省略键。单选只返回一个选项字母。判定充分/必要条件要分别检验两个方向，用边界或反例检查：若前件含边界而后件不含，直接代入该边界反驳充分性，不得把闭区间说成能推出开区间。含参数恒成立先求精确最值，再核算参数阈值和等号，最后将结果代回原式并核对选项。分析如出现两个不同结论，消除矛盾后才能作答；无法消除则返回 solvable:false。没有匹配选项、有歧义或拿不准时，该题只返回 questionKey 和 solvable:false。' },
-        { role: 'user', content: JSON.stringify({ questions: group.map(({ questionKey, card }) => ({ questionKey, title: card.title, type: card.type, options: card.options })) }) },
+        { role: 'user', content: JSON.stringify({ questions: group.map(desktopPhotoReferenceInput) }) },
       ] })
       const value = parseJson(content) as { results?: unknown[] } | null
       const references = new Map<string, DesktopPhotoReferenceCheck>()
@@ -1215,12 +1221,13 @@ export class StudentWrongQuestionAiAnalysisService {
             if (detectPhotoPracticeSegmentOverlapContradiction(result.question.prompt)) {
               throw new WrongQuestionDialogueValidationError('question.rotation.segment_overlap_contradiction')
             }
-            if (await this.verifyDesktopPhotoChoice(result.question, model, desktopPracticeDeadline, observation) !== result.question.answer) {
-              throw new WrongQuestionDialogueValidationError('question.options.correctness_not_unique')
-            }
           }
         }
         if ([result.reply, result.question?.prompt, result.assessment?.feedback].some(text => text && hasUnclosedMath(text))) throw new WrongQuestionDialogueValidationError('math.unclosed', '练习公式不完整，请重试')
+        if (desktopPracticeDeadline && result.question?.questionType === 'single_choice'
+          && await this.verifyDesktopPhotoChoice(result.question, model, desktopPracticeDeadline, observation) !== result.question.answer) {
+          throw new WrongQuestionDialogueValidationError('question.options.correctness_not_unique')
+        }
         return result
       }, regenerateFirstQuestionOnRepair ? 'fresh_first_question' : 'dialogue', photoStudyOfficialOnly, observation, false, desktopPracticeDeadline)
   }

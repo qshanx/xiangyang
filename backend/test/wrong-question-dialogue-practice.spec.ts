@@ -1338,6 +1338,40 @@ test('完整选择题去重：真实失败稿同通用题干但新数学选项�
  assert.deepEqual(JSON.parse(f.requests[0].messages.at(-1).content).previousQuestions,[{prompt:historicalChoiceQuestion.prompt,options:historicalChoiceQuestion.options}])
  assert.deepEqual(context,before)
 })
+test('desktop rectangle word problem generates in one call with independently checked options', async () => {
+ const question = {
+  ...freshChoiceQuestion, prompt: '一个长方形花坛长 12 米、宽 7 米，求它的周长。', answer: 'B',
+  options: ['19 米', '38 米', '31 米', '84 米'].map((content, index) => ({ label: 'ABCD'[index], content })),
+ }
+ const f = historyProvider([JSON.stringify({ ...ask, question })])
+ const result = await f.service.dialoguePracticeTurn({ intent: 'start_practice', message: '请出一道单选题',
+  desktopPhotoSolve: true, practice: { status: 'active', target: '长方形周长', rounds: [] } }, true)
+ assert.deepEqual(result.question?.options, question.options)
+ assert.equal(result.question?.answer, 'B')
+ assert.equal(f.requests.length, 1)
+})
+
+test('desktop choice repairs an incomplete stem before requesting independent verification', async t => {
+ t.mock.method(Math, 'random', () => 0.1)
+ const stages: string[] = []
+ const f = historyProvider(request => {
+  if (request.messages[0].content.includes('"optionChecks"')) {
+   stages.push('verify')
+   return JSON.stringify({ optionChecks: freshChoiceQuestion.options.map(({ label }) => ({ label, correct: label === 'C' })) })
+  }
+  if (request.messages.at(-1)!.content.includes('本次校验原因码：')) {
+   stages.push('repair')
+   return JSON.stringify({ ...ask, question: freshChoiceQuestion })
+  }
+  stages.push('generate')
+  return JSON.stringify({ ...ask, question: { ...freshChoiceQuestion, prompt: freshChoiceQuestion.prompt + ' $x' } })
+ })
+ const result = await f.service.dialoguePracticeTurn({ ...choiceHistoryContext(), desktopPhotoSolve: true }, true)
+ assert.deepEqual(result.question?.options, freshChoiceQuestion.options)
+ assert.deepEqual(stages, ['generate', 'repair', 'verify'])
+ assert.match(f.requests[1].messages.at(-1).content, /math\.unclosed/)
+})
+
 for(const defect of ['relabel','missing','empty','partial','invalid','non-choice'])test(`完整选择题去重：${defect} 仍拒绝相同历史题目且只修复一次`,async t=>{
  t.mock.method(Math,'random',()=>0.1)
  let previous:any=structuredClone(historicalChoiceQuestion),question:any=structuredClone(historicalChoiceQuestion)

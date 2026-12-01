@@ -74,7 +74,13 @@ export class PhotoRecognitionService {
       const recognizedData = recognized ? { status: sourceReady ? 'source_ready' : ready ? 'ready' : 'needs_review', rawCard: (source?.rawCard || recognized) as unknown as Prisma.InputJsonValue, card: recognized as unknown as Prisma.InputJsonValue,
         recognitionEvidence: recognized.recognitionEvidence as unknown as Prisma.InputJsonValue, error: ready || sourceReady ? null : recognized.recognitionEvidence?.missing.join('；') || '题面或参考答案不完整，请核对后重新识别' } : {}
       await this.prisma.$transaction(async tx => {
-        const current = await tx.photoStudyPage.findFirst({ where: { id: pageId, batch: { userId } }, include: { batch: { include: { candidates: { where: { status: { not: 'superseded' } } } } } } })
+        // Revalidate the page and regions without transferring the original image a second time.
+        const current = await tx.photoStudyPage.findFirst({
+          where: { id: pageId, batch: { userId } },
+          select: { id: true, batchId: true, width: true, height: true, batch: { select: {
+            revision: true, status: true, candidates: { where: { status: { not: 'superseded' } }, select: { regions: true } },
+          } } },
+        })
         if (!current) throw new NotFoundException('图片不存在')
         this.assertLocatable(current.batch, pageId, expectedBatchRevision)
         if (current.batch.candidates.length + locatedRegions.length > 20) throw new BadRequestException('每批最多20道独立题，请保留本次草稿并手动核对')

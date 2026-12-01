@@ -2665,31 +2665,31 @@ async *streamMessage(
 
     const selectedKbIds = initialSelectedKbIds
 
-    let activeModelId = session.selectedModelId
-    let gatewayModel: Awaited<ReturnType<StudentService['findGatewayStreamModel']>> = null
-    if (activeModelId) {
-      const available = await this.isModelAvailableForStudent(activeModelId)
-      if (!available) activeModelId = null
+    const prepareModel = async () => {
+      let modelId = session.selectedModelId
+      if (modelId && !await this.isModelAvailableForStudent(modelId)) modelId = null
+      if (!modelId) modelId = await this.getFirstAvailableModel()
+      const gateway = this.streamGatewayRouting.enabled && modelId ? await this.findGatewayStreamModel(modelId) : null
+      if (modelId && modelId !== session.selectedModelId) {
+        await this.prisma.chatSession.update({ where: { id: sessionId }, data: { selectedModelId: modelId } })
+      }
+      return { modelId, gateway }
     }
-    if (!activeModelId) activeModelId = await this.getFirstAvailableModel()
-    if (this.streamGatewayRouting.enabled && activeModelId) {
-      gatewayModel = await this.findGatewayStreamModel(activeModelId)
-    }
-    if (activeModelId && activeModelId !== session.selectedModelId) {
-      await this.prisma.chatSession.update({ where: { id: sessionId }, data: { selectedModelId: activeModelId } })
-    }
-
     const ordinaryConversation = !dto.contentScope && !dto.learningMode && !dto.taskRef
-    const conversationTurn = await this.conversation.prepare({
-      sessionId, knowledgeBaseIds: dto[processTurn]?.resumeContent !== undefined ? [] : selectedKbIds, question: dto.content, ordinary: ordinaryConversation,
-      historyKnowledgeBaseIds: selectedKbIds,
-      agentSubmission: dto[processTurn]?.resumeContent !== undefined ? true : dto.agentSubmission,
-      hasCurrentImages: dto.attachments?.some(att => att.type === 'image'),
-      excludeMessageId: dto[processTurn]?.userMessageId,
-      beforeSequence: dto[processTurn]?.sequence,
-      learningRequirements: session.learningRequirements,
-      subject: session.subject || undefined, grade: session.grade || undefined, studentName,
-    })
+    const [{ modelId: activeModelId, gateway: gatewayModel }, conversationTurn] = await Promise.all([
+      prepareModel(),
+      this.conversation.prepare({
+        sessionId, knowledgeBaseIds: dto[processTurn]?.resumeContent !== undefined ? [] : selectedKbIds, question: dto.content, ordinary: ordinaryConversation,
+        historyKnowledgeBaseIds: selectedKbIds,
+        agentSubmission: dto[processTurn]?.resumeContent !== undefined ? true : dto.agentSubmission,
+        hasCurrentImages: dto.attachments?.some(att => att.type === 'image'),
+        excludeMessageId: dto[processTurn]?.userMessageId,
+        beforeSequence: dto[processTurn]?.sequence,
+        learningRequirements: session.learningRequirements,
+        subject: session.subject || undefined, grade: session.grade || undefined, studentName,
+      }),
+    ])
+
     const cardAnswer = conversationTurn.options.historyMessages?.find(row => row.contextKind === 'coach-answer' && row.coachAnswer?.question.type === 'single_choice')?.coachAnswer
     const boundCard = ordinaryConversation && dto[processTurn]?.resumeContent === undefined ? cardAnswer : undefined
     let chunks: ChunkResult[] = conversationTurn.chunks

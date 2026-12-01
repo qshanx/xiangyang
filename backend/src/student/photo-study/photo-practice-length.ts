@@ -18,7 +18,7 @@ const runningDistance = new RegExp(
   'u',
 )
 const rectanglePerimeter = new RegExp(
-  `^(?:一个)?长方形(?:的)?长(?:是|为)?(?<length>${decimal})(?<lengthUnit>${unit})[,、]?宽(?:是|为)?(?<width>${decimal})(?<widthUnit>${unit})[。,]`
+  `^(?:一个|某个|某)?长方形(?:的?(?:花坛|草坪|水池|花园|纸片|纸板|菜地|地块))?(?:的)?长(?:是|为)?(?<length>${decimal})(?<lengthUnit>${unit})[,、]?宽(?:是|为)?(?<width>${decimal})(?<widthUnit>${unit})[。,]`
   + `(?:求(?:(?:它|这个长方形)的)?周长[。?]?|(?:它的|这个长方形的)?周长(?:是)?(?:多少(?<answerUnit>${unit})[?。]?|_+(?<blankUnit>${unit})[。?]?))`
   + `(?:(?:\\(只填数值\\)|只填数值)[。.]?)?$`,
 )
