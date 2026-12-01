@@ -1,5 +1,11 @@
 import request from './request'
 import { requireLearningRef } from '@/modules/learner-course-journey'
+import { decodeWrongQuestionSummary } from '@/modules/wrong-question-correction'
+
+export async function getWrongQuestionSummary() {
+  const result = await request.get('/student/wrong-questions/summary')
+  return decodeWrongQuestionSummary(result.data ?? result)
+}
 
 // ─── Chat Sessions ───
 export function getChatSessions(subject?: string) {

@@ -57,6 +57,9 @@
               <svg class="module-chev" viewBox="0 0 14 14" width="14" height="14" fill="none" aria-hidden="true"><path d="M5 2.5L9.5 7L5 11.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </router-link>
           </div>
+          <router-link v-if="wrongSummary?.nextReviewWrongId" class="module-cell review-link" data-testid="wrong-question-review-today" :to="wrongQuestionReviewRoute(wrongSummary.nextReviewWrongId, 'today')">
+            <span class="module-label">错题回顾</span><span>{{ wrongSummary.reviewDueCount }} 题待回顾 →</span>
+          </router-link>
           <div v-if="wrongStatus === 'failed'" class="module-retry-row"><button type="button" class="text-button" @click="loadWrong">重新读取</button></div>
         </article>
 
@@ -155,11 +158,12 @@ import { computed, onMounted, onUnmounted, ref, type DeepReadonly } from 'vue'
 import request from '@/api/request'
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
 import type { LearnerTodayPlan, TodayPlanItem } from '@/modules/learning-plan'
-import { decodeWrongQuestionSummary, type WrongQuestionSummary } from '@/modules/wrong-question-correction'
+import { getWrongQuestionSummary } from '@/api/student'
+import { wrongQuestionReviewRoute, type WrongQuestionSummary } from '@/modules/wrong-question-correction'
 import { decodeVocabularyOverview, vocabularyScopeKey, type VocabularyOverviewScope } from '@/modules/today-learning-overview'
 
 const props = defineProps<{ plan: DeepReadonly<LearnerTodayPlan> | null; planStatus: 'loading' | 'loaded' | 'failed'; startingItemRef: string | null; todayStudyMinutes: number; vocabularyTiming?: { isRecommendedNow?: boolean; timing?: { status?: string; recommendedWindow?: string } } | null }>()
-const emit = defineEmits<{ start: [item: TodayPlanItem]; refresh: [] }>()
+const emit = defineEmits<{ start: [item: TodayPlanItem]; refresh: []; wrongSummary: [summary: WrongQuestionSummary | null] }>()
 type Status = 'loading' | 'loaded' | 'failed'
 type LearningTab = 'course' | 'wrong' | 'words'
 
@@ -198,10 +202,12 @@ async function loadWrong() {
   const epoch = captureSessionEpoch()
   wrongStatus.value = 'loading'
   wrongSummary.value = null
+  emit('wrongSummary', null)
   try {
-    const result: any = await request.get('/student/wrong-questions/summary')
+    const summary = await getWrongQuestionSummary()
     if (disposed || run !== wrongRun || !isSessionEpochCurrent(epoch)) return
-    wrongSummary.value = decodeWrongQuestionSummary(result.data ?? result)
+    wrongSummary.value = summary
+    emit('wrongSummary', summary)
     wrongStatus.value = 'loaded'
   } catch {
     if (!disposed && run === wrongRun && isSessionEpochCurrent(epoch)) wrongStatus.value = 'failed'
@@ -253,6 +259,7 @@ const unsubscribe = subscribeSessionEpoch(() => {
   ++wrongRun
   ++vocabularyRun
   wrongSummary.value = null
+  emit('wrongSummary', null)
   scopes.value = []
   selectedScopeKey.value = ''
   wrongStatus.value = 'loading'
@@ -272,6 +279,7 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+.review-link { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:10px; min-height:44px; }
 .more-arrangements { margin-top:18px; }.more-arrangements ul { padding:0; list-style:none; }.more-arrangements li { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; padding:14px 0; border-top:1px solid var(--color-border); }.more-arrangements h3 { margin:0; font-size:16px; }.more-arrangements p { margin:4px 0; font-size:13px; color:var(--color-text-secondary); }
 .today-learning { color:var(--color-text-primary); margin:0 0 34px; }
 button,select { font:inherit; } button { cursor:pointer; } button:disabled { cursor:wait; opacity:.58; }

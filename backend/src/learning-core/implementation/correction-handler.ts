@@ -20,6 +20,10 @@ export class CorrectionHandler {
       ...(command.durationSeconds === undefined
         ? {}
         : { durationSeconds: command.durationSeconds }),
+      ...(command.review ? { review: {
+        cycleId: command.review.cycleId,
+        completedThrough: command.review.completedThrough,
+      } } : {}),
     })
     validateDependencyRef(
       result.questionRef,
@@ -76,12 +80,18 @@ export class CorrectionHandler {
     if (!isCanonicalNumericLearningRef(command.wrongQuestionRef, 'wrong-question')) {
       throw new LearningCoreError('invalid_command', '错题引用格式错误')
     }
-    if (!command.answer.trim()) {
+    if (typeof command.answer !== 'string' || !command.answer.trim()) {
       throw new LearningCoreError('invalid_command', '请先提交订正答案')
     }
     if (command.durationSeconds !== undefined
       && (!Number.isInteger(command.durationSeconds) || command.durationSeconds < 0)) {
       throw new LearningCoreError('invalid_command', '订正用时必须是非负整数')
+    }
+    const review = command.review
+    if (review !== undefined && (!review || typeof review !== 'object' || Array.isArray(review)
+      || !Number.isSafeInteger(review.cycleId) || review.cycleId < 1
+      || (review.completedThrough !== 0 && review.completedThrough !== 3 && review.completedThrough !== 7))) {
+      throw new LearningCoreError('invalid_command', '回顾安排参数无效')
     }
   }
 }
