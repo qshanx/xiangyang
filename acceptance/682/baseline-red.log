@@ -1,0 +1,52 @@
+TAP version 13
+# Subtest: 今日学习先预览整册到期复习，开始后可刷新继续同一张已学词卡
+not ok 1 - 今日学习先预览整册到期复习，开始后可刷新继续同一张已学词卡
+  ---
+  duration_ms: 1512.246958
+  type: 'test'
+  location: '/private/tmp/xiangyang-682-exec02.iPDsX7/evidence/baseline-test/today-learning.browser.integration.spec.mjs:102:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    
+      {
+        continuous: 'true',
+        edition: '鲁教版',
+        grade: '七年级',
+    +   learningMode: 'ordered',
+    +   unitCode: 'U2',
+    -   learningMode: 'review',
+        volume: '上册'
+      }
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    grade: '七年级'
+    edition: '鲁教版'
+    volume: '上册'
+    learningMode: 'review'
+    continuous: 'true'
+  actual:
+    grade: '七年级'
+    edition: '鲁教版'
+    volume: '上册'
+    unitCode: 'U2'
+    learningMode: 'ordered'
+    continuous: 'true'
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///private/tmp/xiangyang-682-exec02.iPDsX7/evidence/baseline-test/today-learning.browser.integration.spec.mjs:144:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1687.713083
