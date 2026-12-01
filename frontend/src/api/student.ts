@@ -1,6 +1,7 @@
 import request from './request'
 import { requireLearningRef } from '@/modules/learner-course-journey'
 import { decodeWrongQuestionSummary } from '@/modules/wrong-question-correction'
+import { decodeReflectionOverview, type ReflectionRange } from '@/modules/wrong-question-reflection'
 
 export async function getWrongQuestionSummary() {
   const result = await request.get('/student/wrong-questions/summary')
@@ -293,6 +294,11 @@ export function getStudyAnalysis() {
 // ─── Wrong Questions ───
 export function getWrongQuestions() {
   return request.get('/student/wrong-questions')
+}
+
+export async function getWrongQuestionReflection(range: ReflectionRange) {
+  const result = await request.get('/student/wrong-questions/reflection', { params: { range } })
+  return decodeReflectionOverview(result.data ?? result, range)
 }
 
 // ─── Canonical self account ───

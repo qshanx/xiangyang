@@ -1397,14 +1397,14 @@ export class StudentController {
   @Post('wrong-questions/:id/review')
   async reviewWrongQuestion(
     @Param('id', ParseIntPipe) id: number,
-    @Body() body: Pick<SubmitCorrectionCommand, 'answer' | 'durationSeconds' | 'review'>,
+    @Body() body: Pick<SubmitCorrectionCommand, 'answer' | 'durationSeconds' | 'review' | 'reflection'>,
     @Req() req: any,
   ) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
       throw new BadRequestException('请先提交订正答案')
     }
     const requestId = this.readLearningHeader(req, 'x-request-id') || randomUUID()
-    const idempotencyKey = body.review === undefined
+    const idempotencyKey = body.review === undefined && body.reflection === undefined
       ? this.readLearningHeader(req, 'idempotency-key') || requestId
       : this.requireIdempotencyKey(req)
     const command: SubmitCorrectionCommand = {
@@ -1422,10 +1422,15 @@ export class StudentController {
         ? {}
         : { durationSeconds: body.durationSeconds }),
       ...(body.review === undefined ? {} : { review: body.review }),
+      ...(body.reflection === undefined ? {} : { reflection: body.reflection }),
     }
     try {
       const outcome = await this.learningUnit.execute(command)
+      if (outcome.reflection?.status === 'pending') {
+        return { isCorrect: null, wrongCount: outcome.correction.wrongCount, resolved: outcome.correction.resolved, reflection: outcome.reflection }
+      }
       return {
+        ...(outcome.reflection ? { reflection: outcome.reflection } : {}),
         isCorrect: outcome.correction.correct,
         correctAnswer: outcome.correction.correctAnswer,
         analysis: outcome.correction.analysis || '',
