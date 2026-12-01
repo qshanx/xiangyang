@@ -203,6 +203,7 @@ export interface LearningRoundStore {
   transaction<T>(learnerRef: string, work: (transaction: LearningRoundTransaction) => Promise<T>): Promise<T>
   readRound(learnerRef: string, roundRef: string): Promise<StoredLearningRound | null>
   readActive(learnerRef: string): Promise<StoredLearningRound | null>
+  readCompletedTeacherKnowledgeTask(learnerRef: string, taskRef: string): Promise<StoredLearningRound | null>
   readLatestCompletedLesson(learnerRef: string): Promise<Pick<StoredLearningRound, 'lessonRef' | 'knowledgePointRef' | 'updatedAt'> | null>
 }
 
@@ -284,15 +285,24 @@ export class LearningRoundHandler {
     if (query.lessonRef !== undefined && (!isCanonicalNumericLearningRef(query.lessonRef, 'lesson') || query.roundRef !== undefined)) {
       throw new LearningCoreError('invalid_command', '无效的课时范围学习轮次读取')
     }
-    const round = query.roundRef
-      ? await this.dependencies.store.readRound(learnerRef, query.roundRef)
-      : await this.dependencies.store.readActive(learnerRef)
+    if (query.taskRef !== undefined && (!isCanonicalNumericLearningRef(query.taskRef, 'daily-task')
+      || query.roundRef !== undefined || query.lessonRef !== undefined)) {
+      throw new LearningCoreError('invalid_command', '无效的教师任务轮次读取')
+    }
+    const round = query.taskRef !== undefined
+      ? await this.dependencies.store.readCompletedTeacherKnowledgeTask(learnerRef, query.taskRef)
+      : query.roundRef
+        ? await this.dependencies.store.readRound(learnerRef, query.roundRef)
+        : await this.dependencies.store.readActive(learnerRef)
     if (!round) {
       if (query.roundRef) throw new LearningCoreError('not_found', '学习轮次不存在')
       return { view: 'learning_round', round: null }
     }
     if (query.lessonRef !== undefined && round.lessonRef !== query.lessonRef) {
       return { view: 'learning_round', round: null }
+    }
+    if (query.taskRef !== undefined && (round.phase !== 'completed' || !round.courseRef || !round.taskEffectReceipt)) {
+      throw this.invalidRound(round.lessonRef)
     }
     const goal = await this.validateStoredRound(learnerRef, round)
     return { view: 'learning_round', round: this.toResult(round, goal, query.context.correlationId) }
@@ -1068,9 +1078,8 @@ export class LearningRoundHandler {
       if (!round.taskRef || !round.sourceRevision || !this.dependencies.taskSource) throw this.invalidRound(round.lessonRef)
       if (round.source === 'teacher_task' && round.lessonRef && round.courseRef && round.knowledgePointRef && round.taskEffectReceipt) {
         const { targetRef, publicationRef } = round.taskEffectReceipt
-        const verify = this.dependencies.taskSource.verifyTeacherTaskLearningClosure
-        if (!targetRef || !publicationRef || !verify) throw this.invalidRound(round.lessonRef)
-        const after = await verify({
+        if (!targetRef || !publicationRef || !this.dependencies.taskSource.verifyTeacherTaskLearningClosure) throw this.invalidRound(round.lessonRef)
+        const after = await this.dependencies.taskSource.verifyTeacherTaskLearningClosure({
           actorRef: learnerRef, taskRef: round.taskRef, roundRef: round.roundRef,
           lessonRef: round.lessonRef, knowledgePointRef: round.knowledgePointRef,
           effectRef: round.taskEffectReceipt.effectRef, targetRef, publicationRef,
@@ -2301,6 +2310,13 @@ export class InMemoryLearningRoundStore implements LearningRoundStore, LearningR
 
   async readActive(learnerRef: string) {
     return this.clone(this.rounds.find(round => round.learnerRef === learnerRef && round.state === 'active') || null)
+  }
+
+  async readCompletedTeacherKnowledgeTask(learnerRef: string, taskRef: string) {
+    return this.clone(this.rounds.find(round => (
+      round.learnerRef === learnerRef && round.taskRef === taskRef && round.source === 'teacher_task'
+      && round.state === 'completed' && round.lessonRef && round.knowledgePointRef
+    )) || null)
   }
 
   async readLatestCompletedLesson(learnerRef: string) {
