@@ -160,6 +160,7 @@ model User {
   // 班级关联
   classStudentEntries ClassStudent[] @relation("ClassStudentUser")
   classTeacherEntries ClassTeacher[] @relation("ClassTeacherUser")
+  ownedTeachingClasses Class[] @relation("TeachingClassOwner")
 
   // 题库关联
   createdQuestionBanks QuestionBank[]
@@ -881,6 +882,8 @@ model Class {
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
+  teachingOwnerId Int? @map("teaching_owner_id")
+  teachingOwner User? @relation("TeachingClassOwner", fields: [teachingOwnerId], references: [id], onDelete: Restrict)
   grade Grade @relation(fields: [gradeId], references: [id])
 
   students       ClassStudent[]
@@ -888,6 +891,7 @@ model Class {
   projectClasses ProjectClass[]
 
   @@index([gradeId])
+  @@unique([teachingOwnerId, gradeId, name])
   @@map("classes")
   @@schema("public")
 }
