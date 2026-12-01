@@ -197,7 +197,7 @@ async function readTurnStream(
         if (event === 'done') {
           const decoded = payload.agentUi === undefined ? agentUi : decodeCoachAgentUi(payload.agentUi)
           if (payload.agentUi !== undefined && !decoded) throw new Error('互动内容暂时无法读取，请同步记录后重试')
-          return { ...payload, content, ...(decoded ? { agentUi: decoded } : {}) }
+          return { ...payload, content: typeof payload.content === 'string' ? payload.content : content, ...(decoded ? { agentUi: decoded } : {}) }
         }
         if (event === 'message' && typeof payload.t === 'string') {
           content += payload.t
