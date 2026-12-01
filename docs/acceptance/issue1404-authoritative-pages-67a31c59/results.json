@@ -1,0 +1,138 @@
+{
+  "baseline": {
+    "comparison": "baseline",
+    "runtimeHead": "67a31c59cf3f408b81a8031b2d397a73526f5a00",
+    "checkoutDirty": false,
+    "checkoutDirtyAtFinish": false,
+    "baselineSha": "dca81fa4446b53c4c1286c94ae81856793e3785f",
+    "backendSha256": {
+      "backend/src/student/student.service.ts": "1c9f0f5b81f00400ae31651e42de6624db16788d4a941757c8548754cd924785",
+      "backend/src/student/student.controller.ts": "5a3d43ab748c45c69ef05ea9ce575cb7c044e78c50c989102b52c18f28ae96b0",
+      "backend/src/rag/retrieval.service.ts": "cce2cb516c52a4c0d0460e99aad366d948859007fc70e6a17309689697b7d22a",
+      "backend/src/rag/source-citation.service.ts": "30abe94feb9e669c6e6dddabbf8b669e806281e0036a8128e9ae0d366f1006f4",
+      "backend/src/rag/conversation-context.ts": "1c883950846eaa53c764d29116ab32588f0b5133569e9ad631d7e4a3395078f3"
+    },
+    "frontendEntrySha256": "03e6b39de6470626a1f230bf251d89f697427dfb90eeecc750c00e02bb0ed1d5",
+    "frontend": "same compiled official student coach",
+    "storageFileType": "application/pdf",
+    "sourceMode": "legacy document with physical PAGE rows and exact SHA-256",
+    "sourceSha256": "f3f8695c15beeec74ea63db787c526cb08eaca1e1e85b4dae56748c11266529f",
+    "preview": "real student source ticket and hash-checked 33-page PDF; source page and document identity from isolated PostgreSQL",
+    "model": "controlled outputs",
+    "selectedViaUi": true,
+    "retrieval": "controlled generic legacy chunk ordering; first is the page 33 distractor",
+    "observed": {
+      "pageEvidenceReads": [],
+      "modelRequests": 2,
+      "firstModelPageEvidenceOnly": false
+    },
+    "reloadedCounts": [
+      1,
+      0
+    ],
+    "reloadedUnchanged": true,
+    "firstReplyHadWrongPageAtAnyRender": true,
+    "firstReplyHadWrongPageBeforeRefresh": true,
+    "firstReplyHadWrongPageAfterRefresh": true,
+    "results": [
+      {
+        "question": "按所选的八下数学教材，菱形的两条对角线有什么关系？分别说说性质和判定。",
+        "firstUsefulMs": 134,
+        "renderedCards": 1,
+        "savedSourcePages": [
+          33
+        ],
+        "openedPages": [
+          33
+        ]
+      },
+      {
+        "question": "刚才这两条结论在教材哪一小节？请只给直接支持性质和判定的 PDF 原页，找不到就说明。",
+        "firstUsefulMs": 76,
+        "renderedCards": 0,
+        "savedSourcePages": [],
+        "openedPages": []
+      }
+    ]
+  },
+  "candidate": {
+    "comparison": "candidate",
+    "runtimeHead": "67a31c59cf3f408b81a8031b2d397a73526f5a00",
+    "checkoutDirty": false,
+    "checkoutDirtyAtFinish": false,
+    "baselineSha": null,
+    "backendSha256": {
+      "backend/src/student/student.service.ts": "91e3106d62481672ff97d84e4c8df24325e652b18bc937fa41556fa5f6cf8d73",
+      "backend/src/student/student.controller.ts": "b8da623bdd592ea4d2a36ab0d3bf92abfaf1c5284643c44784915a3747526850",
+      "backend/src/rag/retrieval.service.ts": "f56c0952923197ff553f3ed78ccc97a2f6bb8b83ff82c546d5ce9f5fb820a300",
+      "backend/src/rag/source-citation.service.ts": "1a742a6ed8f6f7803148a0c3d494280babae11ae19c55f9c344b64195525617e",
+      "backend/src/rag/conversation-context.ts": "b0bf839ab40ec9796391ec8a6d6fcbbfd21b6f791fb4520a7c657aedcf445390",
+      "backend/src/rag/textbook-theorem-evidence.ts": "822e0f648f95314958927fa5a5017f8e06472f78580d919b32d58ca19535983b"
+    },
+    "frontendEntrySha256": "03e6b39de6470626a1f230bf251d89f697427dfb90eeecc750c00e02bb0ed1d5",
+    "frontend": "same compiled official student coach",
+    "storageFileType": "application/pdf",
+    "sourceMode": "legacy document with physical PAGE rows and exact SHA-256",
+    "sourceSha256": "f3f8695c15beeec74ea63db787c526cb08eaca1e1e85b4dae56748c11266529f",
+    "preview": "real student source ticket and hash-checked 33-page PDF; source page and document identity from isolated PostgreSQL",
+    "model": "controlled outputs",
+    "selectedViaUi": true,
+    "retrieval": "real RetrievalService with selected-book physical PAGE rows and outline from isolated PostgreSQL",
+    "observed": {
+      "pageEvidenceReads": [
+        {
+          "mode": "answer",
+          "pages": [
+            10,
+            12
+          ]
+        },
+        {
+          "mode": "sources",
+          "pages": [
+            10,
+            12
+          ]
+        }
+      ],
+      "modelRequests": 1,
+      "firstModelPageEvidenceOnly": true
+    },
+    "reloadedCounts": [
+      2,
+      2
+    ],
+    "reloadedUnchanged": true,
+    "firstReplyHadWrongPageAtAnyRender": true,
+    "firstReplyHadWrongPageBeforeRefresh": false,
+    "firstReplyHadWrongPageAfterRefresh": false,
+    "results": [
+      {
+        "question": "按所选的八下数学教材，菱形的两条对角线有什么关系？分别说说性质和判定。",
+        "firstUsefulMs": 133,
+        "renderedCards": 2,
+        "savedSourcePages": [
+          10,
+          12
+        ],
+        "openedPages": [
+          10,
+          12
+        ]
+      },
+      {
+        "question": "刚才这两条结论在教材哪一小节？请只给直接支持性质和判定的 PDF 原页，找不到就说明。",
+        "firstUsefulMs": 63,
+        "renderedCards": 2,
+        "savedSourcePages": [
+          10,
+          12
+        ],
+        "openedPages": [
+          10,
+          12
+        ]
+      }
+    ]
+  }
+}
