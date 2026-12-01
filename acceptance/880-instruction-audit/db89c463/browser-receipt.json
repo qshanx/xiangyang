@@ -1,0 +1,17 @@
+{
+  "head": "db89c463b11f00a137214963fb9b530ea1e836de",
+  "environment": "桌面 Chrome 1500×920，实际前端构建与受控 HTTP",
+  "requests": [
+    "/api/prompt-admin/31/usage",
+    "/api/prompt-admin/31/usage",
+    "/api/prompt-admin/31/usage",
+    "/api/prompt-admin/31/usage"
+  ],
+  "covered": [
+    "新版尚无采用且旧版历史可读",
+    "刷新显示已实际采用的新版",
+    "读取失败提示与刷新重试",
+    "教师可读指令列表且无审计入口"
+  ],
+  "browserErrors": []
+}
