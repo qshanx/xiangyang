@@ -1,0 +1,41 @@
+[
+  {
+    "claim": "PDF 第 13—12 页 [S1]。",
+    "baseline": [
+      "S1"
+    ],
+    "candidate": []
+  },
+  {
+    "claim": "PDF 第 0—13 页 [S1]。",
+    "baseline": [
+      "S1"
+    ],
+    "candidate": []
+  },
+  {
+    "claim": "PDF 第 12—9007199254740992 页 [S1]。",
+    "baseline": [
+      "S1"
+    ],
+    "candidate": []
+  },
+  {
+    "claim": "PDF 第 13—12、12 页 [S1]。",
+    "baseline": [
+      "S1"
+    ],
+    "candidate": [
+      "S1"
+    ]
+  },
+  {
+    "claim": "PDF 第 12—13 页 [S1]。",
+    "baseline": [
+      "S1"
+    ],
+    "candidate": [
+      "S1"
+    ]
+  }
+]
