@@ -684,20 +684,23 @@ test('the V1 POST adapter routes creation through LearningUnit and restores the 
   })
 })
 
-test('TutorConversation atomically updates a message-free V1 title and normalized authorized KB context', async () => {
+test('TutorConversation switches an empty V1 conversation to authorized KBs and clears its old instruction pin', async () => {
   const sessionQueries: any[] = []
   let accessInput: any = null
   let updateManyArgs: any = null
+  let current = { ...row('旧标题'), totalMessages: 0, instructionVersionId: 9, _count: { messages: 0 } }
   const handler = new TutorConversationHandler({
     chatSession: {
       findFirst: async (args: any) => {
         sessionQueries.push(args)
-        return sessionQueries.length === 1
-          ? { ...row('旧标题'), totalMessages: 0, _count: { messages: 0 } }
-          : { ...row('新标题'), totalMessages: 0, selectedKbIds: '[62,73]' }
+        return { ...current }
       },
       update: async () => assert.fail('a changed KB context must use compare-and-set'),
-      updateMany: async (args: any) => { updateManyArgs = args; return { count: 1 } },
+      updateMany: async (args: any) => {
+        updateManyArgs = args
+        current = { ...current, ...args.data }
+        return { count: 1 }
+      },
     },
   }, undefined, undefined, {
     filterActiveAccessible: async (input: any) => {
@@ -717,9 +720,10 @@ test('TutorConversation atomically updates a message-free V1 title and normalize
     { where: { id: 41, userId: 8 } },
   ])
   assert.deepEqual(accessInput, { actorRef: 'student:8', knowledgeBaseRefs: ['knowledge-base:62', 'knowledge-base:73'] })
+  assert.equal(current.instructionVersionId, null, 'the old instruction must not survive the scope change')
   assert.deepEqual(updateManyArgs, {
     where: { id: 41, userId: 8, totalMessages: 0, selectedKbIds: '[73]', messages: { none: {} } },
-    data: { title: '新标题', selectedKbIds: '[62,73]' },
+    data: { title: '新标题', selectedKbIds: '[62,73]', instructionVersionId: null },
   })
   assert.equal(outcome.title, '新标题')
 })
