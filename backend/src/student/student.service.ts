@@ -147,12 +147,18 @@ function guidePdfCitations(options: AnswerOptions, sources: SourceCitation[]): v
 }
 
 function originalPageRequestKbId(dto: LearningUnitMessageDto, kbIds: number[]): number | undefined {
-  if (kbIds.length !== 1 || dto.attachments?.length) return
-  const question = dto.content.normalize('NFKC').replace(/\s+/gu, '').replace(/[。!?]+$/u, '')
-  if (!/^(?:请(?:你)?|能否|可以|能不能)?(?:只|再)?(?:给出|给我|提供|发给我|贴出)/u.test(question)
-    || /[。!?;]|教材外|课本外|书外|为什么|怎么|如何|(?:并|再|还|顺便|同时)(?:讲解|解释|回答|翻译|举例|总结)/u.test(question)) return
-  if (/原页/u.test(question) && /(?:可(?:以)?|能)(?:直接)?(?:点击|点开|打开)/u.test(question)
-    && /同(?:一)?版(?:本)?|同一本|(?:所选|选中)的?(?:这本)?(?:教材|课本)/u.test(question)) return kbIds[0]
+  if (kbIds.length !== 1 || dto.attachments?.length || dto.agentSubmission || dto.contentScope || dto.learningMode || dto.taskRef) return
+  const question = dto.content.normalize('NFKC').replace(/\s+/gu, '')
+  if (!/原页/u.test(question) || !/点击|点开|打开/u.test(question)
+    || !/同(?:一)?版(?:本)?|同一本|(?:所选|选中)的?(?:这本)?(?:教材|课本)/u.test(question)
+    || /教材外|课本外|书外|报告|为什么|怎么|如何|是什么|什么意思|有哪些|(?:并且?|再|还要?|顺便|同时)(?:讲解|解释|回答|翻译|举例|总结|说明)/u.test(question)) return
+  const onlyCitation = /^(?:请(?:你)?|能否|可以|能不能|能)?(?:只|再)?(?:给出?|给我|提供|发(?:一下|给我)|贴出).*原页(?:链接)?(?:吗|呢)?(?:,(?:找不到|查不到|不能核验)(?:就)?(?:直接|明确)?(?:说|说明|告诉我))?$/u
+  const clauses = question.split(/[。!?;]+/u).filter(Boolean)
+  if (clauses.every(clause =>
+    onlyCitation.test(clause)
+    || /(?:哪(?:一|几)?页|第几页)(?:找到|看到|查到)?(?:吗|呢)?$/u.test(clause)
+    || /^(?:我想|我要|以便|方便)(?:直接)?(?:点击|点开|打开)(?:原页|链接)?$/u.test(clause)
+    || /^(?:找不到|查不到|不能核验)(?:就)?(?:直接|明确)?(?:说|说明|告诉我)$/u.test(clause))) return kbIds[0]
 }
 
 function verifiedTextbookPageReply(mode: 'answer' | 'sources' | undefined, notice: string | undefined, sources: SourceCitation[]) {
@@ -653,9 +659,22 @@ export class StudentService {
     }
   }
 
-  private finalizeTutorReply(content: string, candidates: SourceCitation[], citationPolicy: boolean | 'textbook-pdf', originalPagesKbId?: number) {
-    if (originalPagesKbId !== undefined) return this.sourceCitations.completeOriginalPageReply(content, candidates, originalPagesKbId)
-    return { content, sources: this.sourceCitations.selectForAnswer(content, candidates, citationPolicy) }
+  private resolveOriginalPageRequest(
+    question: string,
+    history: AnswerOptions['historyMessages'],
+    chunks: ChunkResult[],
+    candidates: SourceCitation[],
+    knowledgeBaseId: number,
+  ) {
+    const [previousQuestion, previousAnswer] = history?.filter(row => !row.contextKind).slice(-2) ?? []
+    return this.sourceCitations.completeOriginalPageReply({
+      question,
+      ...(previousQuestion?.role === 'user' && previousAnswer?.role === 'assistant'
+        ? { previousQuestion: previousQuestion.content, previousAnswer: previousAnswer.content } : {}),
+      chunks,
+      candidates,
+      knowledgeBaseId,
+    })
   }
 
   // ─── Send Message with selected model ───
@@ -716,6 +735,7 @@ export class StudentService {
     let responseLength = 0
     let candidateSources: SourceCitation[] = []
     let verifyPdfCitations = false
+    let originalPageSources: SourceCitation[] | undefined
 
     const subjectInfo = session.subject || '数学'
 
@@ -818,9 +838,19 @@ export class StudentService {
         : await this.sourceCitations.resolve(chunks)
       verifyPdfCitations = !cardAnswer && !dto.agentSubmission
       const pageReply = verifiedTextbookPageReply(conversationTurn.pageEvidence, conversationTurn.pageEvidenceNotice, candidateSources)
+      const originalPagesKbId = verifyPdfCitations && !conversationTurn.articleFocused && !conversationTurn.pageEvidence
+        && dto[processTurn]?.resumeContent === undefined ? originalPageRequestKbId(dto, selectedKbIds) : undefined
+      const missingChapter = originalPagesKbId !== undefined ? confirmedMissingChapterNotice(dto.content, chunks) : undefined
+      const originalPageReply = originalPagesKbId === undefined ? undefined : missingChapter
+        ? { content: missingChapter, sources: [] }
+        : this.resolveOriginalPageRequest(dto.content, historyMessages, chunks, candidateSources, originalPagesKbId)
       if (pageReply) {
         answer = pageReply.content
         candidateSources = pageReply.sources
+        responseLength = answer.length
+      } else if (originalPageReply) {
+        answer = originalPageReply.content
+        originalPageSources = originalPageReply.sources
         responseLength = answer.length
       } else {
         if (verifyPdfCitations) guidePdfCitations(options, candidateSources)
@@ -978,11 +1008,8 @@ export class StudentService {
       ? (activeModel.usageTag ? `${activeModel.displayName} - ${activeModel.usageTag}` : (activeModel.displayName || 'AI老师'))
       : 'AI老师'
 
-    const originalPagesKbId = verifyPdfCitations && !conversationTurn.articleFocused && !conversationTurn.pageEvidence
-      ? originalPageRequestKbId(dto, selectedKbIds) : undefined
-    const { content: reply, sources: responseSources } = this.finalizeTutorReply(
-      answer, candidateSources, verifyPdfCitations ? 'textbook-pdf' : false, originalPagesKbId,
-    )
+    const responseSources = originalPageSources
+      ?? this.sourceCitations.selectForAnswer(answer, candidateSources, verifyPdfCitations ? 'textbook-pdf' : false)
 
     // Phase24-G.0: 打印汇总日志
     const totalLatency = logEndTime - logStartTime
@@ -1002,7 +1029,7 @@ export class StudentService {
       expectedSessionKbIds: session.selectedKbIds,
       dto,
       studentName,
-      assistantContent: reply,
+      assistantContent: answer,
       responseSources,
       evidenceContext,
       incorrectCoachAnswer,
@@ -2404,6 +2431,7 @@ async *streamMessage(
       if (dto[submittedAgentUi]) yield { type: 'agent_ui', agentUi: { version: dto.agentUiVersion || 1, presentations: [] }, agentUiUpdates: dto[submittedAgentUi] }
       // The report intent classifier can send the question and its history to the ordinary model.
       if (this.reportTool && !dto.agentSubmission
+        && originalPageRequestKbId(dto, this.parseSessionKbIds(session.selectedKbIds)) === undefined
         && !await selectTextbookPilot(userId, sessionId, this.parseSessionKbIds(session.selectedKbIds))) {
         const result = await this.reportTool.route(sessionId, userId, process.userMessageId, signal)
         if (result) {
@@ -2489,11 +2517,8 @@ async *streamMessage(
     this.assertRequestKbIdsMatch(session.selectedKbIds, dto.kbIds)
 
     let incorrectCoachAnswer: VerifiedIncorrectCoachAnswer | undefined
-    const completeTurn = async function* (
-      answer: string, candidateSources: SourceCitation[], citationPolicy: boolean | 'textbook-pdf' = false, originalPagesKbId?: number,
-    ) {
+    const persistReply = async function* (assistantContent: string, responseSources: SourceCitation[]) {
       signal?.throwIfAborted()
-      const { content: assistantContent, sources: responseSources } = this.finalizeTutorReply(answer, candidateSources, citationPolicy, originalPagesKbId)
       const persistence = await this.persistLearningUnitTurn({
         sessionId,
         userId,
@@ -2533,6 +2558,8 @@ async *streamMessage(
         assistantMessage: { ...transactionResult.assistantMessage, sources: responseSources },
       }
     }.bind(this)
+    const completeTurn = (answer: string, candidates: SourceCitation[], policy: boolean | 'textbook-pdf' = false) =>
+      persistReply(answer, this.sourceCitations.selectForAnswer(answer, candidates, policy))
 
     const sessionKbIds = this.parseSessionKbIds(session.selectedKbIds)
     const textbookPilot = await selectTextbookPilot(userId, sessionId, sessionKbIds)
@@ -2769,7 +2796,7 @@ async *streamMessage(
     const asksForTextbook = !outsideTextbook && /教材|课本|书上|书中|书里|这本书|原文|出处|来源|页码/.test(dto.content)
     const fixedTextbookEvidence = conversationTurn.articleFocused || conversationTurn.pageEvidence !== undefined
     const verifyPdfCitations = ordinaryConversation && selectedKbIds.length > 0 && !boundCard && !dto.agentSubmission
-    const originalPagesKbId = verifyPdfCitations && !fixedTextbookEvidence
+    const originalPagesKbId = verifyPdfCitations && !fixedTextbookEvidence && dto[processTurn]?.resumeContent === undefined
       ? originalPageRequestKbId(dto, selectedKbIds) : undefined
     const canReportMissingChapter = ordinaryConversation && !boundCard && !dto.agentSubmission
       && !fixedTextbookEvidence && !outsideTextbook && !dto.attachments?.length
@@ -2805,8 +2832,9 @@ async *streamMessage(
       return
     }
     const casual = isStudentGreeting(dto.content) || /^(?:谢谢|多谢|感谢|好的|明白了|再见|不用了)[！!。.?？~～\s]*$/i.test(dto.content.trim())
-    if (!boundCard && ordinaryConversation && selectedKbIds.length > 0 && !dto.agentSubmission && !casual && !fixedTextbookEvidence
-      && dto[processTurn]?.resumeContent === undefined && candidateSources.length === 0) {
+    const retryMissingSources = !boundCard && ordinaryConversation && selectedKbIds.length > 0 && !dto.agentSubmission && !casual && !fixedTextbookEvidence
+      && dto[processTurn]?.resumeContent === undefined && candidateSources.length === 0
+    if (retryMissingSources) {
       let missingChapter: string | undefined
       try {
         const previous = (conversationTurn.options.historyMessages || []).filter(row => row.role === 'user' && !row.contextKind)
@@ -2834,16 +2862,19 @@ async *streamMessage(
           : ''
         conversationTurn.options.conversationBackground = priorBackground ? `${priorBackground}\n${grounding}` : grounding
       }
-      if (candidateSources.length === 0 && originalPagesKbId !== undefined) {
-        const { content } = this.sourceCitations.completeOriginalPageReply('', [], originalPagesKbId)
-        yield { type: 'text_delta', text: content }
-        yield* completeTurn(content, [])
-        return
-      }
-      if (candidateSources.length === 0 && asksForTextbook) {
-        yield { type: 'text_delta', text: unverifiedTextbookSourceNotice }
-        throw new StudentMessageStreamError('KNOWLEDGE_BASE_UNAVAILABLE', unverifiedTextbookSourceNotice)
-      }
+    }
+    const originalPageReply = originalPagesKbId === undefined ? undefined : this.resolveOriginalPageRequest(
+      dto.content, conversationTurn.options.historyMessages, chunks, candidateSources, originalPagesKbId,
+    )
+    if (originalPageReply) {
+      signal?.throwIfAborted()
+      yield { type: 'text_delta', text: originalPageReply.content }
+      yield* persistReply(originalPageReply.content, originalPageReply.sources)
+      return
+    }
+    if (retryMissingSources && candidateSources.length === 0 && asksForTextbook) {
+      yield { type: 'text_delta', text: unverifiedTextbookSourceNotice }
+      throw new StudentMessageStreamError('KNOWLEDGE_BASE_UNAVAILABLE', unverifiedTextbookSourceNotice)
     }
     const options = ordinaryConversation || selectedKbIds.length === 0
       ? conversationTurn.options
@@ -2978,7 +3009,7 @@ async *streamMessage(
     }
 
     if (conversationTurn.pageEvidence === 'answer') fullAnswer = useSourceCardsForPdfPages(fullAnswer)
-    yield* completeTurn(fullAnswer, candidateSources, verifyPdfCitations ? 'textbook-pdf' : false, originalPagesKbId)
+    yield* completeTurn(fullAnswer, candidateSources, verifyPdfCitations ? 'textbook-pdf' : false)
   }
 
   private async *streamAgentReply(
@@ -3057,7 +3088,6 @@ async *streamMessage(
       return identity
     })
     const verifyPdfCitations = expectedInstructionVersionId === undefined && kbIds.length > 0 && !submitted
-    const originalPagesKbId = verifyPdfCitations && !fixedTextbookEvidence ? originalPageRequestKbId(dto, kbIds) : undefined
     const messages: ChatCompletionMessage[] = [{ role: 'system', content: initial.materialContext.system + '\n本轮教材引用编号以以下保存来源及本轮检索工具结果为准；pdfPhysicalPageStart/pdfPhysicalPageEnd 是可直接向学生说明的 PDF 物理页码：' + JSON.stringify(modelCitations)
       + (verifyPdfCitations ? `\n${verifiedPages ? verifiedPageCitationInstruction : pdfCitationInstruction}` : '') + '\n' + AI_COACH_AGENT_INTERACTIVE_QUESTION_PROMPT
       + '\n需要时自主调用教学呈现工具，可直接回答，不按轮次插卡。诊断卡无标准答案；原有单选、多选、判断、多空练习继续使用上述题卡协议，不用诊断选择替代正式题型，同一道题不重复生成工具卡和协议卡。练习不提前泄露答案。需要画图时必须调用 present_learning_ui 的 math 块，format 选 geometry 或 math-diagram，source 写受控图形内容；不要在正文输出图形代码围栏。工具反馈图形错误时修正并重新调用；没有成功展示时如实说明，不能声称已画好。学生自由追问不是卡片提交，原始提交以服务端保存记录为准。' }, ...history, { role: 'user', content: fixedTextbookEvidence
@@ -3113,9 +3143,9 @@ async *streamMessage(
         yield { type: 'agent_ui', agentUi, ...(owner.uiUpdates.length ? { agentUiUpdates: owner.uiUpdates } : {}) }; continue
       }
       const saved = await this.prisma.chatMessage.findUniqueOrThrow({ where: { id: process.assistantMessageId } })
-      const answer = verifiedPages ? useSourceCardsForPdfPages(event.content) : event.content
-      const { content, sources } = this.finalizeTutorReply(answer, readCoachAgentState(saved.agentState)?.sourceCitations || [],
-        verifyPdfCitations ? 'textbook-pdf' : false, event.waiting ? undefined : originalPagesKbId)
+      const content = verifiedPages ? useSourceCardsForPdfPages(event.content) : event.content
+      const sources = this.sourceCitations.selectForAnswer(content, readCoachAgentState(saved.agentState)?.sourceCitations || [],
+        verifyPdfCitations ? 'textbook-pdf' : false)
       const persistence = await this.persistLearningUnitTurn({ sessionId: session.id, userId, expectedSessionKbIds: session.selectedKbIds,
         dto, studentName, assistantContent: content, responseSources: sources, evidenceContext, expectedInstructionVersionId, agentCompletion: { runId, waiting: event.waiting, signal } })
       const response = persistence.kind === 'replay' ? persistence.response : undefined

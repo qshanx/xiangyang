@@ -441,15 +441,19 @@ test('普通选书问答保存实际引用的同版 PDF 原页，不保存与正
   assert.deepEqual(f.messages.at(-1).sources, candidates.slice(1))
 })
 
-test('八上英语同版原页追问的正文、可点击引用和历史使用同一组物理页', async () => {
+test('八上英语原追问只从正文写出有依据的同版页，流式到刷新均一致', async () => {
   const fixture = createFixture(true)
   const citationService = new SourceCitationService(fixture.prisma)
-  const candidates = [10, 11, 68].map((pageStart, index) => ({
+  const candidates = [
+    [10, 'Unit 1 A Fresh Start. Section A.', 'Unit 1 A Fresh Start'],
+    [11, 'Unit 1. We practice calligraphy in our free time.', 'Unit 1 A Fresh Start'],
+    [18, 'Unit 8 A Different Topic. A lesson about cloud formations.', 'Unit 8 A Different Topic'],
+    [19, 'Section B. A class project about the weather forecast.', 'Unit 1 A Fresh Start'],
+  ].map(([page, snippet, chapter], index) => ({
     citationLabel: `S${index + 1}`, knowledgeBaseId: 11, knowledgeBaseName: '合成八上英语',
     documentId: 21, documentVersionId: 7, documentVersionRef: 'document-version:21:1',
     chunkId: 51 + index, documentName: '合成八上英语.pdf', fileType: 'application/pdf',
-    fileHash: 'a'.repeat(64), pageStart, pageEnd: pageStart,
-    snippet: ['Unit 1 A Fresh Start', 'Unit 1 We enjoy sketching in the park.', 'Unit 8 A different topic.'][index],
+    fileHash: 'a'.repeat(64), pageStart: Number(page), pageEnd: Number(page), snippet: String(snippet), chapter: String(chapter),
   }))
   let resolved = candidates
   fixture.session.subject = '英语'
@@ -457,58 +461,80 @@ test('八上英语同版原页追问的正文、可点击引用和历史使用�
   citationService.resolve = async () => resolved
   Object.assign(fixture.service, { sourceCitations: citationService })
   ;(fixture.service as any).retrieval.readConversationContext = async () => ({
-    background: '合成单元正文', chunks: resolved.map(source => ({ ...source, content: source.snippet })),
+    background: '合成单元正文',
+    chunks: resolved.map(source => ({ ...source, chapterPath: source.chapter, content: source.snippet })),
   })
   const firstQuestion = '按目前选的八上英语教材，第一单元英文标题是什么？举一个本单元的活动。'
-  const sourceQuestion = '请给出刚才标题和活动的可点开的同版教材原页。'
+  const sourceQuestion = '刚才提到的第一单元标题和练书法，这两个信息能在本册哪一页找到？请给可点开的同版 PDF 原页，找不到就直接说。'
+  const shortQuestion = '请给出刚才标题和活动的可点开的同版教材原页。'
   const ask = async (content: string) => {
+    const deltas: string[] = []
     for await (const event of fixture.service.streamMessage(41, 8, undefined, { content })) {
-      if (event.type === 'completed') return event
+      if (event.type === 'text_delta') deltas.push(event.text)
+      if (event.type === 'completed') return { ...event, deltas }
     }
     assert.fail('受控问答应正常完成')
   }
-  fixture.setModelReply('标题是 A Fresh Start [S1]，活动是在公园写生 [S2]。')
+  fixture.setModelReply('标题是 A Fresh Start [S1]，活动是练书法（practice calligraphy）[S2]。')
   const first = await ask(firstQuestion)
   assert.match(first.content, /A Fresh Start/)
   assert.deepEqual(first.sources, candidates.slice(0, 2))
+  assert.ok(first.deltas.length > 1, '普通解释继续即时流式')
 
-  fixture.setModelReply('我无法提供可点击的链接。标题在第 9 页，活动见教材原文。[S1][S2]')
+  const priorTurn = fixture.messages.slice()
+  const restorePriorTurn = () => { fixture.messages.splice(0, fixture.messages.length, ...priorTurn) }
+  fixture.setModelReply('我无法提供可点击的链接。标题在第 9 页，活动见教材原文。[S3]')
+  const callsBeforeFollowUp = fixture.calls.length
   const followUp = await ask(sourceQuestion)
-  assert.deepEqual(followUp.sources, candidates.slice(0, 2))
-  assert.doesNotMatch(followUp.content, /无法提供|第\s*9\s*页/)
+  assert.equal(fixture.calls.length, callsBeforeFollowUp, '纯原页请求不把模型草稿发到学生端')
+  assert.deepEqual(followUp.sources.map(source => source.pageStart), [10, 11])
+  assert.deepEqual(followUp.deltas, [followUp.content])
+  assert.doesNotMatch(followUp.deltas.join(''), /无法提供|第\s*(?:9|18|19)\s*页/)
   assert.match(followUp.content, /第\s*10\s*页/)
   assert.match(followUp.content, /第\s*11\s*页/)
   const restored = (await new StudentChatSessionService(fixture.prisma, {} as any).listMessages(41, 8))
     .filter(message => message.role === 'assistant').at(-1)
   assert.deepEqual([restored?.content, restored?.sources], [followUp.content, followUp.sources])
+
+  restorePriorTurn()
   const nonStreaming = await fixture.service.sendMessage(41, 8, { content: sourceQuestion })
   assert.deepEqual([nonStreaming.content, nonStreaming.sources], [followUp.content, followUp.sources])
 
-  resolved = candidates.slice(2)
-  fixture.setModelReply('标题在第 9 页和第 27 页。[S1][S2]')
-  const unsupported = await ask('请给出 Unit 99 可点开的同版教材原页。')
-  assert.deepEqual(unsupported.sources, [])
-  assert.match(unsupported.content, /核验/)
-  assert.doesNotMatch(unsupported.content, /第\s*(?:9|27|68)\s*页/)
+  restorePriorTurn()
+  const shorthand = await ask(shortQuestion)
+  assert.deepEqual(shorthand.sources.map(source => source.pageStart), [10, 11])
+  restorePriorTurn()
+  const natural = await ask('能发一下刚才那两处的同版教材原页吗？我想直接点开。')
+  assert.deepEqual(natural.sources.map(source => source.pageStart), [10, 11])
 
+  for (const sources of [
+    candidates.slice(2),
+    [candidates[0], candidates[3]],
+    [candidates[0], { ...candidates[1], documentVersionId: 8, fileHash: 'b'.repeat(64) }],
+    [],
+  ]) {
+    restorePriorTurn()
+    resolved = sources
+    fixture.setModelReply('教材片段见 [S3][S4]。')
+    const unsupported = await ask(sourceQuestion)
+    assert.deepEqual(unsupported.sources, [])
+    assert.deepEqual(unsupported.deltas, [unsupported.content])
+    assert.match(unsupported.content, /核验/)
+  }
+  assert.equal(fixture.calls.length, callsBeforeFollowUp)
+
+  restorePriorTurn()
   resolved = candidates
-  fixture.setModelReply('标题见 PDF 物理第 9 页 [S1]。')
-  const contradicted = await ask(sourceQuestion)
-  assert.deepEqual(contradicted.sources, [])
-  assert.doesNotMatch(contradicted.content, /第\s*9\s*页/)
+  fixture.setModelReply('第一单元的英文标题是 A Fresh Start。')
+  const mixed = await ask('请给出同版教材可点开的原页并说明第一单元的英文标题是什么。')
+  assert.match(mixed.content, /英文标题是 A Fresh Start/)
+  assert.ok(mixed.deltas.length > 1, '包含解释的新问题保留普通流式')
 
-  resolved = [candidates[0], { ...candidates[1], documentVersionId: 8, fileHash: 'b'.repeat(64) }]
-  fixture.setModelReply('标题见 [S1]，活动见 [S2]。')
-  const mixedEditions = await ask(sourceQuestion)
-  assert.deepEqual(mixedEditions.sources, [])
-  assert.match(mixedEditions.content, /核验/)
-
-  resolved = []
-  const callsBeforeMissingSource = fixture.calls.length
-  const missingSource = await ask('请给出 Unit 99 可点开的同版教材原页。')
-  assert.deepEqual(missingSource.sources, [])
-  assert.match(missingSource.content, /核验/)
-  assert.equal(fixture.calls.length, callsBeforeMissingSource)
+  restorePriorTurn()
+  fixture.setModelReply('请说明你要查看第二单元的哪一段。')
+  const otherPages = await ask('请给出 Unit 2 可点开的同版教材原页。')
+  assert.match(otherPages.content, /第二单元/)
+  assert.ok(otherPages.deltas.length > 1, '其他原页需求继续沿原问答路径')
 })
 
 test('普通数学问答先核对同版两条定理的物理页，追问和历史保留实际页码', async () => {
