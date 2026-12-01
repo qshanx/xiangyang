@@ -1,0 +1,7 @@
+previous head 63ad968719f493f0c5f288ccd9df1dd3607802c1
+main parent 2b346add513054ded49ecd6f63279c6c622ffa0c
+aligned head 0427c12ae7c57174fd711dcbfcbe2f456dc64a5b
+aligned tree f150a1c21112ecaec7055b53bc77c79cd694d2be
+教学班 API、迁移、现有权限读回和上述页面/路由/HTTP 输入的 git diff 为空。
+frontend/src/modules/chat-turn.ts
+管理员目录实际路由 /teacher/classes 及源码 frontend/src/views/teacher/Classes.vue 判定无差异。chat-turn.ts 的直接消费者为学生 AiTeacher.vue。
