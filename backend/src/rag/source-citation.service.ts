@@ -7,8 +7,9 @@ import { readBlockSourcePages } from '../blockify/blockify.types'
 const pageNumber = String.raw`(?:第\s*)?\d+`
 const pageRange = String.raw`${pageNumber}(?:\s*(?:页\s*)?[-–—~至到]\s*${pageNumber})?`
 const pageListSeparator = String.raw`(?:[、,]|以及|和|及|与|或)`
+const pageEmphasis = String.raw`(?:\*\*|__)?`
 const pdfPageClaim = new RegExp(
-  String.raw`(?:\bPDF\s*(?:物理(?:\s*页(?:码)?)?|页码|原页)?|物理\s*页(?:码)?)\s*:?\s*((?:${pageRange}(?:\s*页)?\s*${pageListSeparator}\s*)*${pageRange}\s*页)((?:\s*\[S\d+\])*)`,
+  String.raw`${pageEmphasis}(?:\bPDF\s*(?:物理(?:\s*页(?:码)?)?|页码|原页)?|物理\s*页(?:码)?)${pageEmphasis}\s*[:：]?\s*${pageEmphasis}((?:${pageRange}(?:\s*页)?\s*${pageListSeparator}\s*)*${pageRange}\s*页)${pageEmphasis}((?:\s*\[S\d+\])*)`,
   'gi',
 )
 
@@ -28,11 +29,16 @@ export interface SourceCitation {
   sectionCode?: string
   pageStart?: number
   pageEnd?: number
+  verifiedPdfPage?: true
   snippet: string
 }
 
 export function isPdfCitation(source: Pick<SourceCitation, 'fileType'>): boolean {
   return ['pdf', 'application/pdf'].includes(source.fileType?.toLowerCase())
+}
+
+export function useSourceCardsForPdfPages(answer: string): string {
+  return answer.replace(pdfPageClaim, (_claim, _pages, labels: string) => `教材原页${labels}`)
 }
 
 @Injectable()
@@ -64,7 +70,7 @@ export class SourceCitationService {
     if (results.length === 0) return []
     const chunkIds = [...new Set(results.map(result => result.chunkId).filter(id => id > 0))]
     const documentIds = [...new Set(results.map(result => result.documentId))]
-    const outlineDocumentIds = [...new Set(results.filter(result => result.chunkId <= 0).map(result => result.documentId))]
+    const outlineDocumentIds = [...new Set(results.filter(result => result.chunkId <= 0 && result.retrievalKind !== 'page_evidence').map(result => result.documentId))]
 
     const version = documentVersionId ? await this.prisma.knowledgeDocumentVersion.findFirst({
       where: { id: documentVersionId, documentId: { in: documentIds }, status: 'ready' },
@@ -152,6 +158,12 @@ export class SourceCitationService {
       const document: any = chunk?.document || documentMap.get(result.documentId)
       if (!document) continue
 
+      const pageEvidence = result.retrievalKind === 'page_evidence'
+      const evidencePage = pageEvidence ? this.readPositiveInteger(result.pageStart) : undefined
+      if (pageEvidence && (!evidencePage || evidencePage !== result.pageEnd || result.knowledgeBaseId !== document.knowledgeBaseId
+        || !result.evidenceFileHash || result.evidenceFileHash !== document.fileHash
+        || !isPdfCitation(document) || !result.content.trim())) continue
+
       const blockIndices = this.readBlockIndices(chunk?.blockIdRange)
       const matchedBlocks = (blocksByDocument.get(result.documentId) || [])
         .filter((block: any) => blockIndices.includes(block.blockIndex))
@@ -172,9 +184,11 @@ export class SourceCitationService {
         pageStart = result.pageStart
         pageEnd = Math.max(result.pageStart, result.pageEnd || result.pageStart)
       }
+      if (evidencePage) pageStart = pageEnd = evidencePage
       const documentOutlines = outlinesByDocument.get(result.documentId) || []
       const isOutlineResult = !chunk
         && result.chunkId <= 0
+        && !pageEvidence
         && result.retrievalKind !== 'section_location'
         && documentOutlines.length > 0
       if (isOutlineResult) {
@@ -265,7 +279,7 @@ export class SourceCitationService {
       const section = !isOutlineResult && metadataSection && metadataSection !== metadataChapter
         ? metadataSection
         : undefined
-      const snippet = result.retrievalKind === 'article_excerpt'
+      const snippet = pageEvidence || result.retrievalKind === 'article_excerpt'
         ? this.buildSnippet([], result.content) : this.buildSnippet(matchedBlocks, chunk?.content || result.content)
 
       citations.push({
@@ -273,7 +287,7 @@ export class SourceCitationService {
         knowledgeBaseId: document.knowledgeBaseId,
         knowledgeBaseName: document.knowledgeBase.name,
         documentId: document.id,
-        chunkId: result.chunkId,
+        chunkId: pageEvidence ? 0 : result.chunkId,
         ...(documentVersionId ? { documentVersionId } : {}),
         ...(version?.versionRef ? { documentVersionRef: version.versionRef } : {}),
         documentName: document.fileName,
@@ -284,6 +298,7 @@ export class SourceCitationService {
         ...(metadataSectionCode ? { sectionCode: metadataSectionCode } : {}),
         ...(pageStart !== undefined ? { pageStart } : {}),
         ...(pageEnd !== undefined ? { pageEnd } : {}),
+        ...(pageEvidence ? { verifiedPdfPage: true as const } : {}),
         snippet,
       })
     }
@@ -341,7 +356,8 @@ export class SourceCitationService {
   }
 
   selectForAnswer(answer: string, sources: SourceCitation[], policy: boolean | 'textbook-pdf' = false): SourceCitation[] {
-    const isPdfExcerpt = (source: SourceCitation) => isPdfCitation(source) && source.chunkId !== 0
+    const verifiedPages = policy === 'textbook-pdf' ? sources.filter(source => source.verifiedPdfPage) : []
+    const isPdfExcerpt = (source: SourceCitation) => isPdfCitation(source) && (source.chunkId !== 0 || source.verifiedPdfPage)
     const verifyPdf = policy === 'textbook-pdf' && sources.some(isPdfExcerpt)
     const explicitOnly = policy === true || verifyPdf
     if (explicitOnly) {
@@ -351,6 +367,7 @@ export class SourceCitationService {
         : /教材资料不足以支持本题|(?:教材|课本|本书|本册).{0,10}(?:没有|未找到|未检索到)(?:可(?:核验|核对)的|(?:能)?(?:支持|回答)本题的|本题所需的|与本题相关的)(?:原文|资料|片段|依据)/u
       if (refusal.test(opening)) return []
     }
+    if (verifiedPages.length) return verifiedPages
     const labels = new Set<string>()
     const normalizedAnswer = answer.normalize('NFKC')
       .replace(/[【〔]/g, '[')
