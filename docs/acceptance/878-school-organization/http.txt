@@ -1,0 +1,19 @@
+3a664177a1c336171702eca17a15723a87fd9aab
+PASS migration preserves classes and class_teachers schema
+PASS migration introduces no new Prisma model drift
+TAP version 13
+# Subtest: school organization manages independent appointments through authenticated HTTP and PostgreSQL
+ok 1 - school organization manages independent appointments through authenticated HTTP and PostgreSQL
+  ---
+  duration_ms: 449.734875
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2295.317875

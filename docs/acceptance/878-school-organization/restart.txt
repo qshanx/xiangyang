@@ -1,0 +1,4 @@
+3a664177a1c336171702eca17a15723a87fd9aab
+PASS migration preserves classes and class_teachers schema
+PASS migration introduces no new Prisma model drift
+{"freshNestInstance":true,"signedInAgain":true,"schoolId":1,"status":"appointment persisted"}

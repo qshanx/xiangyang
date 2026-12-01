@@ -1,0 +1,24 @@
+{
+  "browser": "Chrome/158.0.8127.38",
+  "teacherActiveRoleStatus": 403,
+  "baselinePageHadLink": false,
+  "refreshReadBothStates": true,
+  "rows": [
+    {
+      "role": "school_admin",
+      "status": 0,
+      "school": {
+        "code": "demo-a",
+        "name": "敬业实验学校 · 合成"
+      }
+    },
+    {
+      "role": "teacher",
+      "status": 1,
+      "school": {
+        "code": "demo-b",
+        "name": "湖畔学校 · 合成"
+      }
+    }
+  ]
+}
