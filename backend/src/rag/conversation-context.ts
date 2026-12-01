@@ -35,10 +35,21 @@ type TurnInput = {
   agentSubmission?: boolean | CoachUiSubmission
   /** Derived by StudentService from this request's successfully parsed original images. */
   hasCurrentImages?: boolean
+  allowPageEvidence?: boolean
   learningRequirements?: string | null
   studentName?: string
   subject?: string
   grade?: string
+}
+
+type PreparedTurn = {
+  options: AnswerOptions
+  chunks: ChunkResult[]
+  instructionSource: string
+  articleFocused?: boolean
+  articleNotice?: string
+  pageEvidence?: 'answer' | 'sources'
+  pageEvidenceNotice?: string
 }
 
 function historyBoundary(input: Pick<TurnInput, 'excludeMessageId' | 'beforeSequence'>) {
@@ -68,12 +79,12 @@ export class ConversationContext {
       rows.reverse().map(row => ({ role: row.role, content: row.content || '', sources: row.sources })))
   }
 
-  async prepare(input: TurnInput): Promise<{ options: AnswerOptions; chunks: ChunkResult[]; instructionSource: string; articleFocused?: boolean; articleNotice?: string }> {
+  async prepare(input: TurnInput): Promise<PreparedTurn> {
     if (!input.ordinary) return this.prepareTurn(input)
     return measureAiCall(this.prisma, { operation: 'coach_context', modelCode: 'context', provider: 'internal', route: 'provider_default' }, () => this.prepareTurn(input))
   }
 
-  private async prepareTurn(input: TurnInput): Promise<{ options: AnswerOptions; chunks: ChunkResult[]; instructionSource: string; articleFocused?: boolean; articleNotice?: string }> {
+  private async prepareTurn(input: TurnInput): Promise<PreparedTurn> {
     const observation = input.ordinary ? { observationOperation: 'coach_chat' as const } : {}
     const ids = [...new Set(input.knowledgeBaseIds)]
     const historyKbIds = new Set(input.historyKnowledgeBaseIds ?? ids)
@@ -157,9 +168,9 @@ export class ConversationContext {
       instructionNames.push(instruction.name)
     }
     const context = input.ordinary && boundAnswer?.question.type === 'single_choice'
-      ? { background: '本轮核对原题卡作答。', chunks: [], articleFocused: undefined, articleNotice: undefined }
+      ? { background: '本轮核对原题卡作答。', chunks: [], articleFocused: undefined, articleNotice: undefined, pageEvidence: undefined, pageEvidenceNotice: undefined }
       : input.ordinary ? await this.retrieval.readConversationContext(input.question, ids, history,
-      rows.slice().reverse().map(row => ({ role: row.role, content: row.content || '', sources: row.sources }))) : undefined
+      rows.slice().reverse().map(row => ({ role: row.role, content: row.content || '', sources: row.sources, contentType: row.contentType })), input.allowPageEvidence) : undefined
     return {
       options: {
         ...observation,
@@ -173,6 +184,8 @@ export class ConversationContext {
       chunks: context?.chunks || [],
       articleFocused: context?.articleFocused,
       articleNotice: context?.articleNotice,
+      pageEvidence: context?.pageEvidence,
+      pageEvidenceNotice: context?.pageEvidenceNotice,
       instructionSource: instructionPrompts.length ? 'KnowledgeBaseInstruction' : 'safeDefaultInstruction',
     }
   }
