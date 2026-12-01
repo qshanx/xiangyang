@@ -764,6 +764,7 @@ export class StudentController {
         }
       }
       ensureStarted()
+      let streamedContent = ''
       for await (const event of this.learningUnit.stream(this.buildLearningCommand(id, dto, req), { signal: abort.signal })) {
         if (abort.signal.aborted) return
         if (event.type === 'agent_ui') {
@@ -773,6 +774,7 @@ export class StudentController {
           continue
         }
         if (event.type === 'text_delta') {
+          streamedContent += event.text
           markContent(event.text)
           ensureStarted()
           res.write('data: ' + JSON.stringify({ t: event.text }) + '\n\n')
@@ -788,8 +790,10 @@ export class StudentController {
         outcome = 'success'
         const sources = legacyResponse?.sources
           || event.outcome.answer.sources.map(source => this.toLegacyStreamSource(source))
+        const savedContent = legacyResponse?.content ?? event.outcome.answer.content
         res.write('event: done\ndata: ' + JSON.stringify({
           sources,
+          ...(typeof savedContent === 'string' && savedContent !== streamedContent ? { content: savedContent } : {}),
           ...(supportsCoachAgentUi(legacyResponse?.agentUi, dto.agentUiVersion) ? { agentUi: legacyResponse!.agentUi } : {}),
           ...(Array.isArray(legacyResponse?.agentUiUpdates) ? { agentUiUpdates: legacyResponse.agentUiUpdates.filter(update => supportsCoachAgentUi(update.agentUi, dto.agentUiVersion)) } : {}),
           ...(legacyResponse?.attachments ? { attachments: legacyResponse.attachments } : {}),
