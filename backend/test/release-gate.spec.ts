@@ -1,5 +1,7 @@
 import * as assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
 
@@ -7,16 +9,51 @@ const projectRoot = resolve(__dirname, '../..')
 const preReleaseScript = resolve(projectRoot, 'scripts/pre-release-check.sh')
 const liveGateWorkflow = resolve(projectRoot, '.github/workflows/release-gate.yml')
 
-test('上线门禁保留本地质量检查但不注册生产验收账号', () => {
+test('兼容入口转交本地 CI，线上模式只执行无 curl 配置的 HTTPS 健康检查', () => {
   assert.equal(existsSync(preReleaseScript), true, '缺少上线前检查脚本')
   const script = readFileSync(preReleaseScript, 'utf8')
+  assert.doesNotMatch(script, /run-ai-coach-release-smoke|auth\/register|ephemeral-student|run_live_rag/)
 
-  assert.match(script, /npm test/)
-  assert.match(script, /npm run test:rag-quality/)
-  assert.match(script, /npm run rag:quality -- --cases/)
-  assert.doesNotMatch(script, /run-ai-coach-release-smoke|ephemeral-student|run_live_rag/)
-  assert.match(script, /npm run build/)
-  assert.match(script, /ocr-service/)
+  const fixture = mkdtempSync(resolve(tmpdir(), 'release-gate-'))
+  try {
+    copyFileSync(preReleaseScript, resolve(fixture, 'pre-release-check.sh'))
+    writeFileSync(resolve(fixture, 'local-ci.sh'), 'printf "%s\n" "$@"\nexit 23\n')
+    writeFileSync(resolve(fixture, 'curl'), '#!/bin/sh\nprintf "%s\n" "$@"\n', { mode: 0o755 })
+
+    const run = (args: string[], url?: string) => spawnSync('bash', ['pre-release-check.sh', ...args], {
+      cwd: fixture,
+      encoding: 'utf8',
+      env: { PATH: `${fixture}:/usr/bin:/bin`, ...(url ? { XIANGYANG_ACCEPTANCE_BASE_URL: url } : {}) },
+    })
+
+    const ci = run(['--ci', '--check', 'config'])
+    assert.equal(ci.status, 23, ci.stderr)
+    assert.equal(ci.stdout, '--check\nconfig\n')
+
+    const live = run(['--live'], 'https://acceptance.invalid')
+    assert.equal(live.status, 0, live.stderr)
+    assert.deepEqual(live.stdout.trimEnd().split('\n'), [
+      '--disable', '--fail', '--silent', '--show-error', 'https://acceptance.invalid/api/health',
+    ])
+
+    const insecure = run(['--live'], 'http://acceptance.invalid')
+    assert.equal(insecure.status, 2)
+    assert.equal(insecure.stdout, '')
+    assert.match(insecure.stderr, /HTTPS 基础地址/)
+  } finally {
+    rmSync(fixture, { recursive: true, force: true })
+  }
+})
+
+test('本地 CI 保留原有代码、RAG、构建和 OCR 质量检查', () => {
+  const localCi = readFileSync(resolve(projectRoot, 'scripts/local-ci.sh'), 'utf8')
+  assert.match(localCi, /step backend .*bash backend\/scripts\/test-with-isolated-postgres\.sh --ci/)
+  assert.match(localCi, /npm --prefix backend run test:rag-quality/)
+  assert.match(localCi, /npm run rag:quality -- --cases/)
+  assert.match(localCi, /step backend-build node scripts\/local-ci-build\.mjs backend/)
+  assert.match(localCi, /npm --prefix frontend run test:ci/)
+  assert.match(localCi, /step frontend-build node scripts\/local-ci-build\.mjs frontend/)
+  assert.match(localCi, /npm --prefix ocr-service test/)
 })
 
 test('国内发布验收不注册教练验收账号', () => {
