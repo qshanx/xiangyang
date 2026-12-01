@@ -406,6 +406,27 @@ export class SourceCitationService {
     return explicitOnly || selected.length > 0 ? selected : sources.slice(0, 3)
   }
 
+  completeOriginalPageReply(answer: string, candidates: SourceCitation[], knowledgeBaseId: number) {
+    const pdfExcerpts = candidates.filter((source): source is SourceCitation & { pageStart: number } => {
+      const { pageStart, pageEnd = pageStart } = source
+      return source.knowledgeBaseId === knowledgeBaseId && source.chunkId > 0 && isPdfCitation(source)
+        && /^[a-f0-9]{64}$/i.test(source.fileHash)
+        && pageStart !== undefined && Number.isSafeInteger(pageStart) && pageStart > 0
+        && pageEnd !== undefined && Number.isSafeInteger(pageEnd) && pageEnd >= pageStart
+    })
+    const sources = this.selectForAnswer(answer, pdfExcerpts, 'textbook-pdf') as typeof pdfExcerpts
+    const edition = sources[0]
+    if (!edition || sources.some(source => source.documentId !== edition.documentId
+      || source.documentVersionId !== edition.documentVersionId || source.fileHash !== edition.fileHash)) {
+      return { content: '这次未能核验支持本次请求的同版教材原页。', sources: [] }
+    }
+    const locations = sources.map(({ pageStart, pageEnd = pageStart, citationLabel }) => {
+      const pages = pageStart === pageEnd ? `第 ${pageStart} 页` : `第 ${pageStart} 至 ${pageEnd} 页`
+      return `- PDF 物理${pages} [${citationLabel}]`
+    })
+    return { content: `可点击下方的同版教材原页。\n\n${locations.join('\n')}`, sources }
+  }
+
   private findOutline(outlines: any[], chunkIndex?: number, page?: number): any | undefined {
     if (page !== undefined) {
       const byPage = outlines.find(outline =>
