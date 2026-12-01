@@ -1,0 +1,19 @@
+{
+  "head": "00aa785e21c86a7cc335980b7001d7eca47cead8",
+  "comparison": "https://github.com/qshanx/xiangyang/blob/c567d4897abfc13d726cb3b8ead1bfa3f514ca2a/docs/acceptance/issue477-sync-00aa785e/comparison.png?raw=true",
+  "h5": "https://github.com/qshanx/xiangyang/blob/c567d4897abfc13d726cb3b8ead1bfa3f514ca2a/docs/acceptance/issue477-sync-00aa785e/README.md",
+  "recording": "https://github.com/qshanx/xiangyang/blob/c567d4897abfc13d726cb3b8ead1bfa3f514ca2a/docs/acceptance/issue477-sync-00aa785e/477-wrong-question-review.mp4?raw=true",
+  "photoSource": {
+    "version": "xiangyang-photo-source/v1",
+    "repository": "qshanx/xiangyang",
+    "head": "00aa785e21c86a7cc335980b7001d7eca47cead8",
+    "caseId": "WX-20261125-1888-Q23",
+    "imageSha256": "c42038f740638f12a38324f848623510a26a6ea7450f5477c75014a46bb75051",
+    "runner": "daoer-mac-ci",
+    "keyId": "mac-20260920",
+    "issuedAt": 1796147423,
+    "expiresAt": 1796752223,
+    "uploadedPageId": "37137565-5368-4abe-9410-6eaf68d842ff",
+    "signature": "kHUhLRvfbmEM2by3FmCy-lVjyL4IXWx6N2J32ZaPpoPtVwFoef-Spl49fiBdeGzH2hVJPtslOWaWQf0g7JHqAg"
+  }
+}
