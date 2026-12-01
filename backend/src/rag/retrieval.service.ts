@@ -4,6 +4,7 @@ import { PrismaClient } from '@prisma/client'
 import { EmbeddingService } from './embedding.service'
 import { OutlineService } from '../outline/outline.service'
 import { textbookEmbeddingTarget, type TextbookEmbeddingTarget } from './textbook-embedding-policy'
+import { findTheoremPages, theoremPageQuestion, theoremSectionScope, type TheoremPageQuestion } from './textbook-theorem-evidence'
 
 export interface ChunkResult {
   chunkId: number
@@ -19,7 +20,8 @@ export interface ChunkResult {
   sectionCode?: string
   pageStart?: number
   pageEnd?: number
-  retrievalKind?: 'section_location' | 'figure_location' | 'article_excerpt'
+  retrievalKind?: 'section_location' | 'figure_location' | 'article_excerpt' | 'page_evidence'
+  evidenceFileHash?: string
 }
 
 /** Internal constraint produced by ContentSupply from a stable learner scope. */
@@ -41,10 +43,24 @@ export type RetrievalSnapshot = ReadonlyMap<number, {
   knowledgeBaseId: number
   chunkCount: number
   parserVersion?: string
+  readyParserVersion?: string
   vectorTarget?: TextbookEmbeddingTarget
 }>
 
-type ConversationTurn = { role: string; content: string; sources?: unknown }
+type ConversationTurn = { role: string; content: string; contentType?: string | null; sources?: unknown }
+
+type ConversationMaterial = {
+  background: string
+  chunks: ChunkResult[]
+  articleFocused?: boolean
+  articleNotice?: string
+  pageEvidence?: TheoremPageQuestion['mode']
+  pageEvidenceNotice?: string
+}
+
+const unverifiedTheoremPages = '当前所选教材没有找到同时支持性质和判定的可核验原页。'
+const unboundTheoremFollowUp = '刚才的原页无法与当前所选教材核对。请在当前教材中重新问这两条结论。'
+const maxTheoremPageRows = 400
 
 const ARTICLE_FOLLOWUP = /逐段|一段\s*一段|分段讲解|按段落|(?:下一|接着讲[下后]一)段/
 const ARTICLE_CONTINUATION = /^(?:(?:然后|后来|接下来|后面)呢[。.!！？?，,\s]*)?(?:(?:请)?(?:继续|接着)(?:讲(?:解)?|说)(?:一下)?(?:后(?:面|续)(?:的)?(?:内容|部分|情节|几段))?|(?:然后|后来|接下来|后面)呢)[。.!！？?\s]*$/
@@ -370,9 +386,14 @@ export class RetrievalService {
     }
   }
 
-  async readConversationContext(question: string, kbIds: number[], history: ConversationTurn[], articleHistory = history): Promise<{ background: string; chunks: ChunkResult[]; articleFocused?: boolean; articleNotice?: string }> {
+  async readConversationContext(question: string, kbIds: number[], history: ConversationTurn[], articleHistory = history, allowPageEvidence = true): Promise<ConversationMaterial> {
     const article = await this.readConversationArticleContext(question, kbIds, articleHistory)
     if (article) return article
+    const theoremQuestion = allowPageEvidence ? theoremPageQuestion(question, articleHistory, history) : undefined
+    if (theoremQuestion && (kbIds.length === 1 || (theoremQuestion.mode === 'sources' && theoremQuestion.previousSources))) {
+      const evidence = await this.readTheoremPageEvidence(theoremQuestion, kbIds)
+      if (evidence) return evidence
+    }
     let snapshot: RetrievalSnapshot | undefined
     try {
       snapshot = await this.captureSnapshot(kbIds)
@@ -411,6 +432,64 @@ export class RetrievalService {
       this.logger.warn('[conversation-background] related retrieval unavailable')
     }
     return { background, chunks }
+  }
+
+  private async readTheoremPageEvidence(question: TheoremPageQuestion, kbIds: number[]): Promise<ConversationMaterial | undefined> {
+    const notice = question.mode === 'sources' ? unboundTheoremFollowUp : unverifiedTheoremPages
+    const unavailable = { background: notice, chunks: [], pageEvidence: question.mode, pageEvidenceNotice: notice }
+    const previousSources = question.mode === 'sources' ? question.previousSources : undefined
+    if (kbIds.length !== 1) return unavailable
+    try {
+      const snapshot = await this.captureSnapshot(kbIds, undefined, false, true)
+      if (!snapshot?.size) return unavailable
+      const mathBooks = [...snapshot].filter(([, document]) => document.knowledgeBaseId === kbIds[0]
+        && /数学/u.test(document.fileName) && /教材|教科书/u.test(document.fileName))
+      if (mathBooks.length === 0) return previousSources ? unavailable : undefined
+      const mathPdfs = mathBooks.filter(([, document]) => /\.pdf$/iu.test(document.fileName)
+        && /^(?:pdf|application\/pdf)$/iu.test(document.fileType))
+      if (mathPdfs.length !== 1) return unavailable
+      const [documentId, document] = mathPdfs[0]
+      if (!/^[a-f\d]{64}$/iu.test(document.fileHash)) return unavailable
+      if (previousSources?.some(source => source.documentId !== documentId || source.knowledgeBaseId !== document.knowledgeBaseId
+        || (source.documentVersionId ?? null) !== document.versionId || source.fileHash !== document.fileHash)) return unavailable
+      if (/^codex-structured-textbook-rag\/v[23]$/u.test(document.readyParserVersion ?? document.parserVersion ?? '')) {
+        return previousSources ? unavailable : undefined
+      }
+      if (question.mode === 'sources' && !previousSources) return unavailable
+      const outline = await this.outlineService.getOutline(documentId, document.versionId)
+      const section = theoremSectionScope(outline, question.topic)
+      if (section === null) return unavailable
+      const pageNumber = { gte: section?.pageStart ?? 1, ...(section?.pageEnd ? { lte: section.pageEnd } : {}) }
+      const pageQuery = {
+        select: { pageNumber: true, content: true, metadata: true },
+        orderBy: { pageNumber: 'asc' as const },
+        take: maxTheoremPageRows + 1,
+      }
+      const pages = document.versionId ? await this.prisma.documentVersionContent.findMany({
+        ...pageQuery,
+        where: { documentVersionId: document.versionId, contentType: 'PAGE', pageNumber,
+          documentVersion: { documentId, status: 'ready', sourceFileHash: document.fileHash } },
+      }) : await this.prisma.documentContent.findMany({
+        ...pageQuery,
+        where: { documentId, knowledgeBaseId: document.knowledgeBaseId, contentType: 'PAGE', pageNumber,
+          document: { fileHash: document.fileHash, qualityStatus: { not: 3 } } },
+      })
+      if (pages.length > maxTheoremPageRows) return unavailable
+      const evidence = findTheoremPages(pages, question, section)
+      if (!evidence || previousSources?.some((source, index) => source.pageStart !== evidence[index].page)) return unavailable
+      const chunks = evidence.map(({ page, statement }, index): ChunkResult => ({
+        chunkId: -1001 - index,
+        retrievalKind: 'page_evidence', documentId, knowledgeBaseId: document.knowledgeBaseId, fileName: document.fileName,
+        ...(document.versionId ? { documentVersionId: document.versionId } : {}),
+        ...(section ? { chapterPath: section.chapterPath, sectionPath: section.sectionPath, sectionCode: section.sectionCode } : {}),
+        evidenceFileHash: document.fileHash, pageStart: page, pageEnd: page, score: 1, content: statement,
+      }))
+      return { background: '本轮教材依据仅限下方编号对应的同版原页定理。只用这些片段说明结论，并将自行推导与教材依据区分。',
+        chunks, pageEvidence: question.mode }
+    } catch {
+      this.logger.warn('[coach-textbook] theorem page evidence unavailable')
+      return unavailable
+    }
   }
 
   private async readConversationArticle(question: string, title: string | undefined, kbIds: number[], history: ConversationTurn[], continuation: boolean): Promise<{
@@ -1154,7 +1233,7 @@ export class RetrievalService {
       .split(',').map(value => Number(value.trim())).filter(value => Number.isSafeInteger(value) && value > 0))
   }
 
-  private async captureSnapshot(kbIds: number[], documentIds?: number[], lexicalArticle = false): Promise<RetrievalSnapshot | undefined> {
+  private async captureSnapshot(kbIds: number[], documentIds?: number[], lexicalArticle = false, pinLegacy = false): Promise<RetrievalSnapshot | undefined> {
     if (kbIds.length === 0) return undefined
     const scopedDocumentIds = this.versionedReadDocumentIds()
     const allDocumentsEnabled = String(process.env.DOCUMENT_VERSION_RETRIEVAL_READ || '').trim().toLowerCase() === 'enabled'
@@ -1195,7 +1274,7 @@ export class RetrievalService {
     const articleVersionRead = (document: any) => lexicalArticle && document.currentReadyVersion?.status === 'ready'
       && document.currentReadyVersion.retrievalMode === 'lexical' && document.currentReadyVersion.sourceFileHash === document.fileHash
     const hasSelectedVersion = selectedDocuments.some(document => automaticVersionRead(document) || articleVersionRead(document))
-    if (!allDocumentsEnabled && scopedDocumentIds.size === 0 && !hasSelectedVersion) return undefined
+    if (!allDocumentsEnabled && scopedDocumentIds.size === 0 && !hasSelectedVersion && !pinLegacy) return undefined
     return new Map(selectedDocuments.map(document => {
       const version = document.currentReadyVersion
       const useVersionedRead = allDocumentsEnabled || scopedDocumentIds.has(document.id)
@@ -1223,6 +1302,8 @@ export class RetrievalService {
         chunkCount: useVersionedRead ? version?._count.chunks ?? document._count.chunks : document._count.chunks,
         ...(vectorTarget ? { vectorTarget } : {}),
         ...(useVersionedRead && version?.parserVersion ? { parserVersion: version.parserVersion } : {}),
+        ...(pinLegacy && version?.parserVersion && version.status === 'ready' && version.sourceFileHash === document.fileHash
+          ? { readyParserVersion: version.parserVersion } : {}),
       }]
     }))
   }
