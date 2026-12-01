@@ -1,0 +1,11 @@
+{
+  "head": "4608a605fb5dbc285304cb7a2d8f6abea26aa866",
+  "caseId": "WX-20261125-1888-Q23",
+  "imageSha256": "c42038f740638f12a38324f848623510a26a6ea7450f5477c75014a46bb75051",
+  "runner": "daoer-mac-ci",
+  "keyId": "mac-20260920",
+  "issuedAt": 1796143262,
+  "expiresAt": 1796748062,
+  "uploadPageReceiptReceived": true,
+  "signatureValid": true
+}

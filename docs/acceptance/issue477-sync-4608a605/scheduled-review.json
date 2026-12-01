@@ -1,0 +1,22 @@
+{
+  "sha": "4608a605fb5dbc285304cb7a2d8f6abea26aa866",
+  "tree": "c219d1795fd61667c3f836639b34c845f8a1016a",
+  "worktreeDirty": false,
+  "mode": "scheduled-review",
+  "model": "controlled-loopback",
+  "planned": 3,
+  "executed": 3,
+  "collected": 3,
+  "restored": 3,
+  "corrected": 3,
+  "failed": 0,
+  "learningRoundSurface": null,
+  "reviewChecks": [
+    "提前回顾只完成第 3 天，保留原第 7 天日期",
+    "第 3 天的首页题数、原题、到期理由与全部到期列表互相对应，未判定保留周期，刷新后同步",
+    "第 7 天仍欠两轮只显示一次，独立答对后同时清除",
+    "第 3 天正常答对后，第 7 天正常答对完成第二轮",
+    "再次明确答错回到待订正，再次成功后按新的业务日重排，三个入口清除旧到期状态"
+  ],
+  "regressionBoundaries": []
+}
