@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>向阳 #880 指令生效审计</title>
+<style>
+  body { margin: 0 auto; padding: 2rem 1rem 4rem; max-width: 70rem; color: #22334d; background: #f3f5f8; font: 1rem/1.65 system-ui, sans-serif; }
+  h1, h2 { line-height: 1.25; }
+  section { background: #fff; border: 1px solid #d6e0ec; padding: 1rem 1.25rem; margin: 1rem 0; border-radius: .6rem; }
+  figure { margin: 1.5rem 0 0; }
+  img, video { display: block; width: 100%; height: auto; border: 1px solid #d6e0ec; border-radius: .4rem; }
+  figcaption { margin-top: .45rem; }
+  a { color: #294778; }
+</style>
+<main>
+  <h1>指令生效审计</h1>
+  <p>向阳 #880 原单既有的配置保存与发布行为在「指令库管理」中增加了实际采用的回读入口。</p>
+  <section>
+    <h2>怎样查看</h2>
+    <ol>
+      <li>用超级管理员角色进入「指令库管理」，在已有某条配置的「生效审计」列点击「查看采用」。</li>
+      <li>查看当前版本、该版本最近一次采用和所有版本最近一次采用。样例中新发布的 v-audit002 还没实际使用，旧版仍保留采用记录。</li>
+      <li>对应版本收到成功回答后，点击「刷新记录」回读该版本采用时间和模型路由别名。</li>
+    </ol>
+    <figure><img src="comparison.png" alt="左为基线指令库列表，右为候选版回读采用弹窗"><figcaption>左为基线指令库，右为候选版实际操作。</figcaption></figure>
+    <figure><img src="new-version-unused.png" alt="新版尚无采用记录，历史显示旧版"><figcaption>当前版本尚未使用，历史区仍显示上一版本。</figcaption></figure>
+    <figure><video src="recording.mp4" controls preload="metadata" aria-label="查看并刷新采用记录"></video><figcaption>从列表打开生效审计并刷新。</figcaption></figure>
+  </section>
+  <section>
+    <h2>验证环境</h2>
+    <p>桌面 Chrome，视口 1500 × 920。页面来自实际前端构建，HTTP 由本机回环上的合成响应提供。页面核对正常打开、刷新前后版本和采用状态、读取失败后重新加载，以及教师账号没有审计入口。此录像证明浏览器显示与操作，模型、HTTP 服务和数据库以独立回归证据为准。</p>
+    <a href="browser-receipt.json">浏览器请求回执</a>
+  </section>
+</main>
