@@ -793,7 +793,7 @@ export class StudentController {
         const savedContent = legacyResponse?.content ?? event.outcome.answer.content
         res.write('event: done\ndata: ' + JSON.stringify({
           sources,
-          ...(typeof savedContent === 'string' && savedContent !== streamedContent ? { content: savedContent } : {}),
+          ...(streamedContent.length > 0 && typeof savedContent === 'string' && savedContent !== streamedContent ? { content: savedContent } : {}),
           ...(supportsCoachAgentUi(legacyResponse?.agentUi, dto.agentUiVersion) ? { agentUi: legacyResponse!.agentUi } : {}),
           ...(Array.isArray(legacyResponse?.agentUiUpdates) ? { agentUiUpdates: legacyResponse.agentUiUpdates.filter(update => supportsCoachAgentUi(update.agentUi, dto.agentUiVersion)) } : {}),
           ...(legacyResponse?.attachments ? { attachments: legacyResponse.attachments } : {}),
