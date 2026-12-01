@@ -1412,15 +1412,19 @@ export class StudentController {
         ? {}
         : { durationSeconds: body.durationSeconds }),
     }
-    const outcome = await this.learningUnit.execute(command)
-    return {
-      isCorrect: outcome.correction.correct,
-      correctAnswer: outcome.correction.correctAnswer,
-      analysis: outcome.correction.analysis || '',
-      wrongCount: outcome.correction.wrongCount,
-      resolved: outcome.correction.resolved,
-      isMastered: (outcome.correction.mastered ?? outcome.correction.resolved) ? 1 : 0,
-      ...(outcome.variantPractice ? { variantPractice: outcome.variantPractice } : {}),
+    try {
+      const outcome = await this.learningUnit.execute(command)
+      return {
+        isCorrect: outcome.correction.correct,
+        correctAnswer: outcome.correction.correctAnswer,
+        analysis: outcome.correction.analysis || '',
+        wrongCount: outcome.correction.wrongCount,
+        resolved: outcome.correction.resolved,
+        isMastered: (outcome.correction.mastered ?? outcome.correction.resolved) ? 1 : 0,
+        ...(outcome.variantPractice ? { variantPractice: outcome.variantPractice } : {}),
+      }
+    } catch (error) {
+      throwLearningCoreHttpException(error)
     }
   }
 
