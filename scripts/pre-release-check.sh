@@ -1,61 +1,27 @@
 #!/usr/bin/env bash
-# 向阳学力 — 上线门禁
+# 向阳学力 — 旧预检入口
 # 用法：
-#   bash scripts/pre-release-check.sh --ci    # 代码/构建门禁
+#   bash scripts/pre-release-check.sh --ci    # 转交本地 CI
 #   XIANGYANG_ACCEPTANCE_BASE_URL=https://staging.example.com \
-#     bash scripts/pre-release-check.sh --live # 追加只读生产健康检查
+#     bash scripts/pre-release-check.sh --live # 只读健康检查
 
 set -euo pipefail
 
-MODE="${1:---ci}"
-if [[ "$MODE" != "--ci" && "$MODE" != "--live" ]]; then
-  echo "用法：bash scripts/pre-release-check.sh [--ci|--live]" >&2
-  exit 2
-fi
-if [[ "$MODE" == "--live" ]]; then
-  : "${XIANGYANG_ACCEPTANCE_BASE_URL:?--live 模式必须配置 XIANGYANG_ACCEPTANCE_BASE_URL}"
-  if [[ ! "$XIANGYANG_ACCEPTANCE_BASE_URL" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]]; then
-    echo "验收地址必须是不带路径的 HTTPS 基础地址" >&2
+case "${1:---ci}" in
+  --ci)
+    SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+    exec bash "$SCRIPT_DIR/local-ci.sh" "${@:2}"
+    ;;
+  --live)
+    : "${XIANGYANG_ACCEPTANCE_BASE_URL:?--live 模式必须配置 XIANGYANG_ACCEPTANCE_BASE_URL}"
+    if [[ ! "$XIANGYANG_ACCEPTANCE_BASE_URL" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]]; then
+      echo "验收地址必须是不带路径的 HTTPS 基础地址" >&2
+      exit 2
+    fi
+    exec curl --disable --fail --silent --show-error "$XIANGYANG_ACCEPTANCE_BASE_URL/api/health"
+    ;;
+  *)
+    echo "用法：bash scripts/pre-release-check.sh [--ci|--live]" >&2
     exit 2
-  fi
-fi
-
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-BACKEND_DIR="$PROJECT_DIR/backend"
-FRONTEND_DIR="$PROJECT_DIR/frontend"
-OCR_DIR="$PROJECT_DIR/ocr-service"
-
-run_step() {
-  local label="$1"
-  shift
-  echo ""
-  echo "▶ $label"
-  "$@"
-}
-
-echo "============================================"
-echo " 向阳学力 — 上线前质量门禁（${MODE}）"
-echo "============================================"
-
-run_step "仓库安全检查" bash "$PROJECT_DIR/scripts/repository-safety-check.sh"
-run_step "生成 Prisma Client" bash -c "cd '$BACKEND_DIR' && npx prisma generate"
-if [[ "$MODE" == "--ci" ]]; then
-  run_step "后端 CI 代码回归（不上传教材/对话数据）" bash "$BACKEND_DIR/scripts/test-with-isolated-postgres.sh" --ci
-else
-  run_step "后端全量回归测试（含本地教材数据验收）" bash -c "cd '$BACKEND_DIR' && npm test"
-fi
-run_step "教材 RAG 质量规则测试" bash -c "cd '$BACKEND_DIR' && npm run test:rag-quality"
-run_step "教材 RAG 用例配置校验" bash -c "cd '$BACKEND_DIR' && npm run rag:quality -- --cases test/fixtures/textbook-rag-quality-cases.json"
-run_step "后端构建" bash -c "cd '$BACKEND_DIR' && npm run build"
-run_step "前端回归测试" bash -c "cd '$FRONTEND_DIR' && npm run test:ci"
-run_step "前端构建" bash -c "cd '$FRONTEND_DIR' && npm run build"
-run_step "OCR 服务测试" bash -c "cd '$OCR_DIR' && npm test"
-run_step "AI 网关协议测试" bash -c "cd '$PROJECT_DIR/ai-gateway' && npm test"
-
-if [[ "$MODE" == "--live" ]]; then
-  run_step "目标环境健康检查" curl --fail --silent --show-error "$XIANGYANG_ACCEPTANCE_BASE_URL/api/health"
-fi
-
-echo ""
-echo "✅ 上线门禁通过"
+    ;;
+esac
