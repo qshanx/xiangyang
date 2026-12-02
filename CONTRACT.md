@@ -1152,6 +1152,19 @@ Schema 为 additive migration `20260904090000_pin_coach_instruction_version`，�
 
 从桌面上传批次开始的同题辅导在保存后留在原会话，学生可主动返回同一批次。授权后的 `BatchView` 候选可带 `coachingCompleted?: true`，由本人关联拍题会话的已保存完成回执投影。字段定义见 `backend/src/student/photo-study/photo-study.types.ts`。旧响应缺少该字段时照常显示既有的继续学习入口。该投影不改变原题判定、收录状态或掌握度。前后端可独立回滚，无数据迁移。
 
+## 行政班归属学校
+
+超级管理员从管理工作区进入「班级管理」，查看指定行政班并设置归属。已有班级列表、详情及通用编辑接口保持原契约。
+
+| 方法 | 权限 | 结果 |
+| --- | --- | --- |
+| `GET /api/classes/:id/school` | 当前 `admin_super` 与 `class:view` | `{ school: { id, name, code, status } \| null }` |
+| `PUT /api/classes/:id/school` | 当前 `admin_super` 与 `class:edit` | 接收必填的 `{ schoolId: number \| null }`，返回同一投影 |
+
+首次归属或改绑须选择启用的学校。已关联学校停用后仍可回读，重复提交相同归属保持原关系和时间戳。明确保存空值可取消归属。不存在或已停用的新目标返回 400，教学班及不存在的班级返回 404。只有行政班的学校字段变化。
+
+新增可空外键，存量默认空，没有数据回填。回退应用时保留新列与已有归属，旧应用照常读取班级。只有确认可以丢弃已有归属或完成备份后，才可另行移除该列及相关约束。学校维度的 LearningAccess 与教师列表行为沿原合同。
+
 ## 学校档案与教师任职
 
 管理工作区的「学校与任职」仅向当前 `admin_super` 开放。`SchoolOrganization` 通过 `/api/admin/school-organization` 提供以下接口，公开字段和输入约束见 `backend/src/school-organization/school-organization.contract.ts`。
