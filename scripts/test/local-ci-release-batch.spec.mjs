@@ -172,7 +172,7 @@ test('formal failure attempts one terminal relay and preserves the failure when 
   assert.equal(f.events(), `test ${f.base} 0\nrelay ${f.sha} 8\n`)
 })
 
-test('configured release batches relay matching signed scope; diagnostics cannot publish', t => {
+test('configured release batches relay matching signed scope and early failures; diagnostics cannot publish', t => {
   const f = fixture(t)
   const report = join(f.checkout, '.runtime/local-ci/20261202-214124-46413')
   mkdirSync(report, { recursive: true })
@@ -180,7 +180,7 @@ test('configured release batches relay matching signed scope; diagnostics cannot
   const delivered = join(f.root, 'relay.json')
   writeFileSync(summary, 'PASS configuration (1s)\n')
   const env = { ...f.env, FIXTURE_SIGNED_SCOPE: 'config' }
-  const publish = () => execFileSync('bash', ['scripts/publish-ci-terminal-real.sh', f.sha, summary, '0'],
+  const publish = (exitCode = '0') => execFileSync('bash', ['scripts/publish-ci-terminal-real.sh', f.sha, summary, exitCode],
     { cwd: f.checkout, env })
   json(join(report, 'plan.json'), { scope: 'config', base: f.base, source: 'diagnostic' })
   assert.throws(publish)
@@ -190,5 +190,11 @@ test('configured release batches relay matching signed scope; diagnostics cannot
   assert.deepEqual(JSON.parse(readFileSync(delivered)), {
     event_type: 'xiangyang-ci-terminal-v1',
     client_payload: { sha: f.sha, run: '20261202-214124-46413', result: 'verified' },
+  })
+  writeFileSync(summary, 'FAIL chrome-startup (1s)\n')
+  publish('1')
+  assert.deepEqual(JSON.parse(readFileSync(delivered)), {
+    event_type: 'xiangyang-ci-terminal-v1',
+    client_payload: { sha: f.sha, run: '20261202-214124-46413', result: 'failed' },
   })
 })

@@ -230,7 +230,7 @@ test('CI binds success to a clean commit and fails closed after a failed rerun',
     assert.equal(existsSync(join(root, '.runtime/local-ci/lock')), false, 'failure must clean lock')
     assert.equal(push(`(delete) ${zero} refs/heads/test ${sha}\n`).status, 0)
 
-    put('scripts/local-ci-chrome-startup.mjs', '')
+    put('scripts/local-ci-chrome-startup.mjs', 'if (process.env.FAIL_CHROME_STARTUP === "1") process.exitCode = 1\n')
     put('scripts/local-ci-stage-cache.mjs', `import { appendFileSync } from 'node:fs'
 if (process.argv[2] === 'browser') {
   appendFileSync('.runtime/release-retries', process.env.LOCAL_CI_FORCE_RUN + ':' + process.env.LOCAL_CI_REUSE_PASSED_BUSINESS + '\\n')
@@ -257,6 +257,15 @@ if (process.argv[2] === 'browser') {
     const recovered = runRelease()
     assert.equal(recovered.status, 0, recovered.stdout + recovered.stderr)
     assert.equal(readFileSync(join(root, '.runtime/release-retries'), 'utf8'), '0:0\n1:1\n1:0\n1:0\n1:0\n')
+    for (const [failure, stage] of [[{ FAIL_CHROME_STARTUP: '1' }, 'chrome-startup'], [{ FAIL_CI: '1' }, 'install-backend']]) {
+      const pointer = join(root, '.runtime', `${stage}-report-pointer`)
+      const earlyFailure = runRelease({ ...failure, LOCAL_CI_TERMINAL_POINTER: pointer })
+      assert.equal(earlyFailure.status, 1, earlyFailure.stdout + earlyFailure.stderr)
+      assert.match(earlyFailure.stdout, new RegExp(`FAIL ${stage} \\(`))
+      const summary = readFileSync(pointer, 'utf8').trim()
+      assert.match(readFileSync(join(root, summary), 'utf8'), new RegExp(`FAIL ${stage} \\(`))
+      assert.equal(existsSync(join(root, '.runtime/local-ci/success')), false)
+    }
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
 

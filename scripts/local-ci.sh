@@ -161,6 +161,10 @@ clean && was_clean=true
 report="$state/$(date +%Y%m%d-%H%M%S)-$$"
 mkdir -p "$report"
 printf '%s\n' "$plan" > "$report/plan.json"
+# Register this run before a stage can exit early. The release wrapper reads it after exit.
+if [[ -n "${LOCAL_CI_TERMINAL_POINTER:-}" ]]; then
+  printf '%s\n' "$report/summary.txt" > "$LOCAL_CI_TERMINAL_POINTER" || true
+fi
 echo "检查范围：${LOCAL_CI_SCOPE}；计划：$report/plan.json"
 failed=0
 photo_study_checked=false
@@ -502,10 +506,6 @@ if [[ "$(printf '%s' "$plan" | node -e 'let s="";process.stdin.on("data",d=>s+=d
   base=$(printf '%s' "$plan" | node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>console.log(JSON.parse(s).base))')
   step whitespace git diff --check "$base" || true
   photo_study_checks || true
-fi
-# The release wrapper reads only this invocation's completed report.
-if [[ -n "${LOCAL_CI_TERMINAL_POINTER:-}" ]]; then
-  printf '%s\n' "$report/summary.txt" > "$LOCAL_CI_TERMINAL_POINTER" || true
 fi
 cat "$report/summary.txt"
 [[ "$failed" == 0 ]] || { echo "CI 失败，禁止推送。报告：$report"; exit 1; }
