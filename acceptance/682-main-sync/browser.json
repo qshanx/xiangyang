@@ -1,0 +1,135 @@
+{
+  "head": "2908d67a658dbe658b6a91a2daf395c53f960300",
+  "href": "/student/ai-teacher/vocabulary?grade=%E4%B8%83%E5%B9%B4%E7%BA%A7&edition=%E9%B2%81%E6%95%99%E7%89%88%EF%BC%88%E4%BA%94%E5%9B%9B%E5%AD%A6%E5%88%B6%EF%BC%89&volume=%E4%B8%8A%E5%86%8C&from=today&reviewDue=1",
+  "preview": "复习到期单词",
+  "firstCard": "第 1 层 · 英译中 · 复习\n隔离教材单元 1 · 第 1 词",
+  "plans": [
+    {
+      "query": {
+        "grade": "七年级",
+        "edition": "鲁教版（五四学制）",
+        "volume": "上册",
+        "learningMode": "review",
+        "continuous": "true"
+      },
+      "status": 200,
+      "mode": "review",
+      "statusName": "ready",
+      "due": 1,
+      "new": 0
+    },
+    {
+      "query": {
+        "grade": "七年级",
+        "edition": "鲁教版（五四学制）",
+        "volume": "上册",
+        "unitCode": "UNIT-2",
+        "learningMode": "review",
+        "continuous": "true"
+      },
+      "status": 200,
+      "mode": "review",
+      "statusName": "ready",
+      "due": 1,
+      "new": 0
+    },
+    {
+      "query": {
+        "grade": "七年级",
+        "edition": "鲁教版（五四学制）",
+        "volume": "上册",
+        "unitCode": "UNIT-2",
+        "learningMode": "ordered",
+        "continuous": "true"
+      },
+      "status": 200,
+      "mode": "ordered",
+      "statusName": "ready",
+      "due": 0,
+      "new": 5
+    },
+    {
+      "query": {
+        "grade": "七年级",
+        "edition": "鲁教版（五四学制）",
+        "volume": "上册",
+        "unitCode": "UNIT-2",
+        "learningMode": "ordered",
+        "continuous": "true"
+      },
+      "status": 200,
+      "mode": "ordered",
+      "statusName": "ready",
+      "due": 0,
+      "new": 5
+    },
+    {
+      "query": {
+        "grade": "七年级",
+        "edition": "鲁教版（五四学制）",
+        "volume": "上册",
+        "learningMode": "review",
+        "continuous": "true"
+      },
+      "status": 200,
+      "mode": "ordered",
+      "statusName": "existing_round"
+    }
+  ],
+  "pausedRound": {
+    "sameRound": true,
+    "mode": "ordered",
+    "unit": "UNIT-2",
+    "task": "answered",
+    "pausedOnOpen": true,
+    "roundsBefore": 2,
+    "roundsAfter": 2,
+    "attemptsBefore": 2,
+    "attemptsAfter": 2
+  },
+  "vocabularyWrites": [
+    {
+      "path": "/api/student/vocabulary/rounds",
+      "learningMode": "review"
+    },
+    {
+      "path": "/api/student/vocabulary/round-tasks/f5622ad2-fdde-47a5-ace9-5f4e0d94e1de/input"
+    },
+    {
+      "path": "/api/student/vocabulary/answers"
+    },
+    {
+      "path": "/api/student/vocabulary/round-tasks/f5622ad2-fdde-47a5-ace9-5f4e0d94e1de/advance"
+    },
+    {
+      "path": "/api/student/vocabulary/rounds",
+      "learningMode": "ordered",
+      "unitCode": "UNIT-2"
+    },
+    {
+      "path": "/api/student/vocabulary/round-tasks/64e09edf-5bfb-406e-b548-b31d7309c264/input"
+    },
+    {
+      "path": "/api/student/vocabulary/answers"
+    },
+    {
+      "path": "/api/student/vocabulary/pause",
+      "learningMode": "ordered",
+      "unitCode": "UNIT-2"
+    },
+    {
+      "path": "/api/student/vocabulary/resume",
+      "learningMode": "ordered",
+      "unitCode": "UNIT-2"
+    }
+  ],
+  "reloadSameRound": true,
+  "db": {
+    "reviewRoundCount": 1,
+    "reviewTaskCount": 1,
+    "attemptCount": 1,
+    "state": "completed",
+    "upcomingStarted": 0
+  },
+  "normal": "按教材顺序学新词"
+}

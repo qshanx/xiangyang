@@ -1,0 +1,17 @@
+Candidate 2908d67a658dbe658b6a91a2daf395c53f960300
+Tree 049492896a35754f85cd2c5cef3373702f80d4fe
+Parents 26f1f746df879644c06d4a6a0762f12a3efa3bfd 2b346add513054ded49ecd6f63279c6c622ffa0c
+
+Runtime/test paths introduced by main sync within frontend
+M	frontend/src/modules/chat-turn.ts
+M	frontend/test/student-ai-stream-timeout.spec.mjs
+
+Only application consumer of the changed chat module
+frontend/src/views/student/AiTeacher.vue:700:import { sendChatTurn, ChatTurnTimeoutError } from '@/modules/chat-turn'
+
+Vocabulary inputs unchanged
+M	frontend/src/components/TodayLearningSection.vue
+M	frontend/src/views/student/VocabularyCoach.vue
+M	frontend/test/today-learning.browser.integration.spec.mjs
+8153ff8fb0dbd96b3fa2e4597d5a8d94a19e8e8a 0000000000000000000000000000000000000000
+8153ff8fb0dbd96b3fa2e4597d5a8d94a19e8e8a 0000000000000000000000000000000000000000
