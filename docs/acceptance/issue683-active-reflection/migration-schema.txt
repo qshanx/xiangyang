@@ -1,0 +1,6 @@
+HEAD 0744e606f53dc44b14414cb6013255c7a2265205
+psql:prisma/migrations/20261002220000_lesson_animation_progress/migration.sql:22: NOTICE:  identifier "lesson_animation_progress_learner_id_lesson_id_catalog_version_key" will be truncated to "lesson_animation_progress_learner_id_lesson_id_catalog_version_"
+psql:prisma/migrations/20261024210000_product_analytics_experience_timing/migration.sql:5: NOTICE:  constraint "product_analytics_events_action_check" of relation "product_analytics_events" does not exist, skipping
+psql:prisma/migrations/20261024210000_product_analytics_experience_timing/migration.sql:8: NOTICE:  constraint "product_analytics_events_module_action_check" of relation "product_analytics_events" does not exist, skipping
+psql:prisma/migrations/20261024210000_product_analytics_experience_timing/migration.sql:16: NOTICE:  constraint "product_analytics_events_timing_check" of relation "product_analytics_events" does not exist, skipping
+PASS project migration schema comparison

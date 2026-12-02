@@ -1,0 +1,42 @@
+[
+  {
+    "issue": 683,
+    "mode": "active-reflection",
+    "sha": "0744e606f53dc44b14414cb6013255c7a2265205",
+    "tree": "f4b214f1d7a245ab21a4d0d4ed5b93eb46ef75d5",
+    "worktreeDirty": false,
+    "model": "controlled-loopback",
+    "executed": 3,
+    "collected": 3,
+    "restored": 3,
+    "corrected": 3,
+    "failed": 0,
+    "reviewChecks": [
+      "三段时间共用真实历史，浏览资料或打开原题无写入",
+      "主动复盘答对同题同步首页提醒，重放和已打开的其他入口只完成一次",
+      "20 天前收录的题今天再答错，今天显示一次并保留服务端回执",
+      "缺正式判分依据保存待确认和作答，刷新后可见且不影响原题及到期",
+      "移动端可从错题本进入主动复盘并切换日期范围"
+    ]
+  },
+  {
+    "issue": 477,
+    "mode": "scheduled-review",
+    "sha": "0744e606f53dc44b14414cb6013255c7a2265205",
+    "tree": "f4b214f1d7a245ab21a4d0d4ed5b93eb46ef75d5",
+    "worktreeDirty": false,
+    "model": "controlled-loopback",
+    "executed": 3,
+    "collected": 3,
+    "restored": 3,
+    "corrected": 3,
+    "failed": 0,
+    "reviewChecks": [
+      "提前回顾只完成第 3 天，保留原第 7 天日期",
+      "第 3 天的首页题数、原题、到期理由与全部到期列表互相对应，未判定保留周期，刷新后同步",
+      "第 7 天仍欠两轮只显示一次，独立答对后同时清除",
+      "第 3 天正常答对后，第 7 天正常答对完成第二轮",
+      "再次明确答错回到待订正，再次成功后按新的业务日重排，三个入口清除旧到期状态"
+    ]
+  }
+]

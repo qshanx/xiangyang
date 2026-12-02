@@ -1,0 +1,59 @@
+HEAD 0744e606f53dc44b14414cb6013255c7a2265205
+TAP version 13
+# Subtest: learning-core 深路径 import 只减不增（\#474 依赖边界棘轮）
+ok 1 - learning-core 深路径 import 只减不增（\#474 依赖边界棘轮）
+  ---
+  duration_ms: 82.026
+  type: 'test'
+  ...
+# Subtest: canonical correction validates the source fence then delegates grading to LearningUnit
+ok 2 - canonical correction validates the source fence then delegates grading to LearningUnit
+  ---
+  duration_ms: 1.19725
+  type: 'test'
+  ...
+# Subtest: canonical correction rejects a retired history projection before invoking the sole LearningUnit writer
+ok 3 - canonical correction rejects a retired history projection before invoking the sole LearningUnit writer
+  ---
+  duration_ms: 0.317583
+  type: 'test'
+  ...
+# Subtest: wrong-question review maps the owner’s resource denial to HTTP 404
+ok 4 - wrong-question review maps the owner’s resource denial to HTTP 404
+  ---
+  duration_ms: 0.286917
+  type: 'test'
+  ...
+# Subtest: the Prisma correction-book Adapter hides joins and derives canonical resolved status
+ok 5 - the Prisma correction-book Adapter hides joins and derives canonical resolved status
+  ---
+  duration_ms: 14.684083
+  type: 'test'
+  ...
+# Subtest: only a verified private pending original becomes actionable on the student list
+ok 6 - only a verified private pending original becomes actionable on the student list
+  ---
+  duration_ms: 0.782625
+  type: 'test'
+  ...
+# Subtest: the Prisma correction-book summary keeps the legacy list precedence in one ranked started read
+ok 7 - the Prisma correction-book summary keeps the legacy list precedence in one ranked started read
+  ---
+  duration_ms: 0.329583
+  type: 'test'
+  ...
+# Subtest: the Prisma correction-book summary falls back to the newest pending row when nothing started
+ok 8 - the Prisma correction-book summary falls back to the newest pending row when nothing started
+  ---
+  duration_ms: 0.152584
+  type: 'test'
+  ...
+1..8
+# tests 8
+# suites 0
+# pass 8
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2833.880291
