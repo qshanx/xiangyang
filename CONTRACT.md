@@ -843,6 +843,14 @@ interface LearningEvidence {
 
 P2-A 不表示全部学习事实已迁移。旧练习提交旁路、学生每日任务完成和教师任务发布/反馈已收口；家长支持和其他旧进度写入仍处于兼容窗。
 
+<a id="test-center-published-question-attempts"></a>
+
+### 测试中心公布的逐题作答事实（#519）
+
+- 教师首次公布成绩时，从该提交绑定的冻结卷、学生提交答案和教师最终逐题分数生成 `LearnerQuestionAttempt`。来源为 `test_center`，作答事实的 `sourceRef` 为 `test_center:<attemptId>`，错题记录保留 `test-attempt:<attemptId>` 的 `sourceContextRef`。每道题的版本与摘要必须匹配原确认记录。满分、零分、部分得分分别记录，缺答保存 JSON null。
+- 作答事实、公布状态、原错题逻辑和审计同事务。重试同一个已公布提交返回原结果。重新派发有新的提交身份。无法核验旧题版的成绩按原兼容路径公布，审计记录未形成事实的题数。实际写入失败会使公布事务回滚。
+- 无冻结知识点和逐题用时的记录保存零个关联和空用时。本期无画像投影、评分更正、旧已公布数据迁移或新 HTTP 字段。发布应先应用数据库检查迁移再切换后端。回退后端时保留已记录的追加式事实与兼容检查。
+
 ## P2-D LearningEvents v1 与事务型 Outbox 契约
 
 `backend/src/learning-core/public/v1/` 公开一个订阅行为，不公开 Outbox 仓储或轮询控制：
