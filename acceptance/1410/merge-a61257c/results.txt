@@ -1,0 +1,37 @@
+Candidate SHA, tree and parents
+3187906df2df88c43285e2eb15c8793ca44a6d35
+49470ff60a44da11593386bae2284f0f97542b66
+5add0a8d0274d9c52e762730e66b3f1c5c2c8046
+a61257c0cfff69d6340746018aa4ae387dc50995
+
+Project component diagnostic 20261202-115606-8441
+PASS install-backend (5s)
+PASS install-frontend (3s)
+PASS prisma (2s)
+PASS backend-build (15s)
+PASS frontend-build (21s)
+PASS photo-desktop-postgres (48s)
+    # PHOTO-01: registered source unavailable
+    # PHOTO-04: registered original image; correct first answer, completion, and the same round and receipt on re-entry
+    # PHOTO-05: registered original image; correct first answer, completion, and the same round and receipt on re-entry
+    ok 3 - \#1332 desktop photo maps the shared table and completes the first signed-mileage variant
+# tests 24
+# pass 24
+# fail 0
+# skipped 0
+
+Ordinary coach, exact head
+938:# Subtest: 普通选书问答保存实际引用的同版 PDF 原页，不保存与正文物理页冲突的来源
+939:ok 3 - 普通选书问答保存实际引用的同版 PDF 原页，不保存与正文物理页冲突的来源
+944:# Subtest: 八上英语原追问只从正文写出有依据的同版页，流式到刷新均一致
+945:ok 4 - 八上英语原追问只从正文写出有依据的同版页，流式到刷新均一致
+950:# Subtest: 普通数学问答先核对同版两条定理的物理页，追问和历史保留实际页码
+951:ok 5 - 普通数学问答先核对同版两条定理的物理页，追问和历史保留实际页码
+# tests 50
+# suites 0
+# pass 50
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 3503.810625
