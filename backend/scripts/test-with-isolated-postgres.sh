@@ -42,6 +42,7 @@ const source = fs.readFileSync('prisma/schema.prisma', 'utf8')
   .replace(/^  ownedTeachingClasses Class\[\] @relation\("TeachingClassOwner"\)\n/m, '')
   .replace(/^  teachingOwnerId Int\?.*\n/m, '')
   .replace(/^  teachingOwner User\?.*\n/m, '')
+  .replace(/^  teachingInvite(?:Code|Paused) .*\n/gm, '')
   .replace(/^  teacherClosedAt .*\n/m, '')
   .replace(/^  @@unique\(\[teachingOwnerId, gradeId, name\]\)\n/m, '')
   .replace(/^\s*@@schema\([^\n]*\)\n/gm, '')
@@ -64,6 +65,7 @@ PGOPTIONS="-c xiangyang.rag_cutover=on" "$pg_bin/psql" "$regression_url" -v ON_E
   -f prisma/migrations/20261006090000_photo_study_client_latency_trace/migration.sql \
   -f prisma/migrations/20261002100000_telemetry_journey_latency/migration.sql \
   -f prisma/migrations/20261201203000_teaching_class_owner/migration.sql \
+  -f prisma/migrations/20261202120000_teaching_class_shared_invite/migration.sql \
   -f prisma/migrations/20261202130000_teaching_class_task_closure/migration.sql >/dev/null
 export DATABASE_URL="$regression_url"
 export ISSUE107_DATABASE_URL="$regression_url"
@@ -73,6 +75,11 @@ export NOTEBOOK_TEST_DATABASE_URL="$regression_url"
 export AI_METRICS_TEST_DATABASE_URL="$regression_url"
 export VOCABULARY_LEARNING_TEST_DATABASE_URL="$regression_url"
 export TEACHING_CLASS_TEST_DATABASE_URL="$regression_url"
+selected_teaching_invite=$(node -e 'const files = process.env.LOCAL_CI_TEST_FILES ? JSON.parse(process.env.LOCAL_CI_TEST_FILES) : null; if (files !== null && !Array.isArray(files)) throw new Error("LOCAL_CI_TEST_FILES must be an array"); console.log(files === null || files.includes("test/teaching-class-invite.postgres.integration.spec.ts") ? "1" : "0")')
+if [[ "$selected_teaching_invite" == 1 ]]; then
+  "$pg_bin/createdb" -h 127.0.0.1 -p "$regression_port" -U codex -T xiangyang_regression teaching_class_invite_test
+  export TEACHING_CLASS_INVITE_TEST_DATABASE_URL="postgresql://codex@127.0.0.1:$regression_port/teaching_class_invite_test"
+fi
 selected_teaching_class_exit=$(node -e 'const files = process.env.LOCAL_CI_TEST_FILES ? JSON.parse(process.env.LOCAL_CI_TEST_FILES) : null; if (files !== null && !Array.isArray(files)) throw new Error("LOCAL_CI_TEST_FILES must be an array"); console.log(files === null || files.includes("test/teaching-class-exit.postgres.integration.spec.ts") ? "1" : "0")')
 if [[ "$selected_teaching_class_exit" == 1 ]]; then
   "$pg_bin/createdb" -h 127.0.0.1 -p "$regression_port" -U codex -T xiangyang_regression teaching_class_exit_test

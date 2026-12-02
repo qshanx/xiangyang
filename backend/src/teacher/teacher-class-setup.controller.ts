@@ -35,6 +35,12 @@ export class TeacherClassSetupController {
   @Post('classes')
   createClass(@Req() req: any, @Body() dto: CreateTeacherClassDto) { return this.service.createClass(req.user.id, dto) }
 
+  @Get('classes/:classId/invitation')
+  @Header('Cache-Control', 'private, no-store')
+  readInvitation(@Req() req: any, @Param('classId', ParseIntPipe) classId: number) {
+    return this.service.readInvitation(req.user.id, classId)
+  }
+
   @Get('students')
   searchStudents(@Query('keyword') keyword?: string) { return this.service.searchStudents(keyword || '') }
 

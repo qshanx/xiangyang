@@ -14,6 +14,7 @@
         <button v-if="!guest" type="button" @click="router.push({ path: '/student/photo-study', query: { mode: 'solve', returnTo: '/student/mobile-tools' } })"><Camera aria-hidden="true" /><strong>拍题解题</strong></button>
         <button type="button" @click="router.push('/student/learn')"><Collection aria-hidden="true" /><strong>我的课程</strong></button>
         <button type="button" @click="router.push('/student/test-center')"><Reading aria-hidden="true" /><strong>测试中心</strong></button>
+        <button v-if="!guest" type="button" @click="router.push('/student/join-class')"><OfficeBuilding aria-hidden="true" /><strong>加入教学班</strong></button>
       </div>
       <router-link v-if="hasTrialConversation" class="today-link" to="/?tab=chat">继续体验对话 →</router-link>
     </section>
@@ -22,7 +23,7 @@
 </template>
 
 <script setup lang="ts">
-import { Collection, Reading, Calendar, Camera, School } from '@element-plus/icons-vue'
+import { Collection, Reading, Calendar, Camera, OfficeBuilding, School } from '@element-plus/icons-vue'
 import { onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { getWrongQuestionSummary } from '@/api/student'

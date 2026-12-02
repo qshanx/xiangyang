@@ -63,6 +63,7 @@ const revision = 'b'.repeat(64), modelCode = 'synthetic-browser-agent'
 const modelRequests: Array<{ purpose: 'grade'; sample: number }> = []
 let failInitialFinal = false
 const reviewAcceptance = process.env.CORE_CI_WRONG_QUESTION_REVIEW === '1'
+const reflectionAcceptance = process.env.CORE_CI_WRONG_QUESTION_REFLECTION === '1'
 const RealDate = Date
 let acceptanceTime: number
 if (reviewAcceptance) {
@@ -213,6 +214,36 @@ async function main() {
         if (typeof request.body.available !== 'boolean') return response.sendStatus(400)
         await db.question.update({ where: { id: row.questionId }, data: { correctAnswer: request.body.available ? 'C' : '' } })
         return response.sendStatus(204)
+      }
+      if (reflectionAcceptance && request.method === 'POST' && request.path === '/acceptance/reflection-fixtures') {
+        const aged = new RealDate('2026-12-07T16:00:00.000Z')
+        const collected = new RealDate('2026-12-27T16:08:00.000Z')
+        const controls = await db.$transaction(async transaction => {
+          const updated = await transaction.wrongQuestion.updateMany({
+            where: { userId: student.id, sourceType: 'private_coach_card' },
+            data: { createdAt: aged, lastWrongAt: aged },
+          })
+          if (updated.count !== 3) throw Error('Expected three isolated baseline cards')
+          const bank = await transaction.questionBank.create({ data: { createdById: student.id, name: '复盘测试题库' } })
+          const createControl = async (title: string, correctAnswer: string, createdAt: Date) => {
+            const question = await transaction.question.create({ data: {
+              title, origin: 'manual', type: 'single_choice',
+              questionBankId: bank.id, createdById: student.id, status: 1, reviewStatus: 'approved', reviewVersion: 1,
+              content: {}, correctAnswer, options: { create: [
+                { label: 'A', content: '1', sortOrder: 1 },
+                { label: 'B', content: '3', sortOrder: 2 },
+              ] },
+            } })
+            return transaction.wrongQuestion.create({ data: {
+              userId: student.id, questionId: question.id, sourceType: 'exercise', userAnswer: 'A', correctAnswer,
+              createdAt, lastWrongAt: createdAt,
+            }, select: { id: true } })
+          }
+          const todayItem = await createControl('合成样本4：需要核对判分依据的算式', '', collected)
+          const olderItem = await createControl('合成样本5：近30天收录但没有重做', 'B', aged)
+          return { todayId: todayItem.id, olderOnlyId: olderItem.id }
+        })
+        return response.json(controls)
       }
     if (request.method === 'POST' && request.path === '/acceptance/formal-review') {
       const role = await db.role.create({ data: { name: 'admin_super', displayName: '本机隔离管理员' } })
