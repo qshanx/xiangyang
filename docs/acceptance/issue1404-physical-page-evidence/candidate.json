@@ -1,0 +1,65 @@
+{
+  "comparison": "candidate",
+  "variant": "exact",
+  "exposedUnsafeText": false,
+  "secondVisible": [
+    "正在检索教材并生成回答…\n",
+    "可点击下方的同版教材原页。\n\nPDF 物理第 10 页 [S1]\nPDF 物理第 12 页 [S2]\n\n"
+  ],
+  "runtimeHead": "07b76652a7c9ad77d5a7cf18115407b134b1ab50",
+  "checkoutDirty": false,
+  "checkoutDirtyAtFinish": false,
+  "baselineSha": null,
+  "backendSha256": {
+    "backend/src/student/student.service.ts": "33615529dd5752e57566264321e1173006faf2597d594ee939e1fdfbc1409009",
+    "backend/src/student/student.controller.ts": "f3e0613647bd1b6e629ea2aa9de3efa84da9fe29f9a66d5770ff1e31ee1d746f",
+    "backend/src/rag/retrieval.service.ts": "f56c0952923197ff553f3ed78ccc97a2f6bb8b83ff82c546d5ce9f5fb820a300",
+    "backend/src/rag/source-citation.service.ts": "1951fe8a152bfa7f2e98eb2920fe7325e3c17afcbc5eb17fd47a8614febaeb59",
+    "backend/src/rag/conversation-context.ts": "b0bf839ab40ec9796391ec8a6d6fcbbfd21b6f791fb4520a7c657aedcf445390",
+    "backend/src/rag/textbook-theorem-evidence.ts": "822e0f648f95314958927fa5a5017f8e06472f78580d919b32d58ca19535983b"
+  },
+  "frontendEntrySha256": "0f4ce341d0182fc0d5f6be73fa4c30d67a6a6a581ef343b9f97e19c2680aee6e",
+  "frontend": "same compiled official student coach",
+  "storageFileType": "application/pdf",
+  "sourceMode": "ready version and indexed blocks, immutable PDF with exact SHA-256",
+  "sourceSha256": "63ac314a746ccd4dbea96e9eb6bee8e533fecfb27131b2bcab3cae40a8eea3f1",
+  "preview": "real student source ticket and hash-checked synthetic PDF from isolated PostgreSQL",
+  "model": "controlled outputs",
+  "selectedViaUi": true,
+  "retrieval": "controlled retrieval chunk IDs; actual service resolves document, pages and hash against PostgreSQL",
+  "observed": {
+    "modelRequests": 1
+  },
+  "reloadedCounts": [
+    2,
+    2
+  ],
+  "reloadedUnchanged": true,
+  "followUpBeforeRefresh": "可点击下方的同版教材原页。\n\nPDF 物理第 10 页 [S1]\nPDF 物理第 12 页 [S2]\n\n",
+  "followUpAfterRefresh": "可点击下方的同版教材原页。\n\nPDF 物理第 10 页 [S1]\nPDF 物理第 12 页 [S2]\n\n",
+  "results": [
+    {
+      "question": "按选中的八上英语教材，第一单元英文标题是什么？举一个本单元的活动。",
+      "firstUsefulMs": 73,
+      "renderedCards": 2,
+      "savedSourcePages": [
+        10,
+        11
+      ],
+      "openedPages": []
+    },
+    {
+      "question": "刚才提到的第一单元标题和练书法，这两个信息能在本册哪一页找到？请给可点开的同版 PDF 原页，找不到就直接说。",
+      "firstUsefulMs": 59,
+      "renderedCards": 2,
+      "savedSourcePages": [
+        10,
+        12
+      ],
+      "openedPages": [
+        10,
+        12
+      ]
+    }
+  ]
+}
