@@ -73,7 +73,7 @@ Gateway 的 `AI_GATEWAY_MODEL_ROUTES` direct 路由新增可选布尔 `disableTh
 
 新客户端创建批次时在现有 `POST /student/photo-study/batches` 请求增加可选 `incremental: true`，仅允许 collect/batch，创建 contractVersion 3；缺省不变，旧批次继续原流程。请求身份包含该标记。
 
-`POST /student/photo-study/candidates/:id/record` 复用 `photo-agent-contract.ts` 的 `PHOTO_SAVE_COMMAND_SCHEMA` 和 `PHOTO_SAVED_RESULT_SCHEMA`。对已持久化且属于本人的整页候选，用户显式记录时保存 `PhotoSavedQuestion`，保留原图、题面与已有判断；空白作答、未完成判断、不完整题面或模型判错均不伪造错题发生，也不以完整性作记录门槛。它不改变旧 `save-to-book` 和批量错题收录语义。请求号以本人、候选、指纹保护回放，候选及批次版本、目标本归属需核对；重复请求不得创建重复记录。新记录由已有 `GET saved-questions` 读取。
+`POST /student/photo-study/candidates/:id/record` 复用 `photo-agent-contract.ts` 的 `PHOTO_RECORD_COMMAND_SCHEMA` 和 `PHOTO_SAVED_RESULT_SCHEMA`。对已持久化且属于本人的整页候选，用户显式记录时保存 `PhotoSavedQuestion`，保留原图、题面与已有判断；空白作答、未完成判断、不完整题面或模型判错均不伪造错题发生，也不以完整性作记录门槛。它不改变旧 `save-to-book` 和批量错题收录语义。请求号以本人、候选、指纹保护回放，候选及批次版本、目标本归属需核对；重复请求不得创建重复记录。新记录由已有 `GET saved-questions` 读取。
 
 `POST /student/photo-study/pages/:id/transcribe/incremental-stream` 接受 `PHOTO_INCREMENTAL_STREAM_COMMAND_SCHEMA`（兼容既有流请求并支持可选原图像素选区）；新 `delta` 的机器形状为 `PHOTO_INCREMENTAL_DELTA_SCHEMA`，只通知已持久化 candidateId，客户端读取本人批次取得权威数据。最终 `done` 仍返回 BatchView；版本 3 的 Page agent 以可选 `visibleCandidateIds` 标识当前运行已识别的候选，避免上次范围中已录入的题混入当前展示；`region` 记录当前范围。旧 `transcribe/stream` 的预览和原子行为不变。
 
@@ -84,6 +84,8 @@ Gateway 的 `AI_GATEWAY_MODEL_ROUTES` direct 路由新增可选布尔 `disableTh
 本地待验增量：录入时若已有属于该题原页且坐标有效的定位框，将其快照保存在候选来源中，批次投影以可选 `displayRegions` 返回；没有快照的旧记录及录入时尚未定位的记录继续使用完整原图。此字段仅用于显示，既有原图来源和裁切供辅导的行为不变；旧客户端可忽略该可选字段，回滚后仍可读取原有来源。跨页来源不属于此增量。
 
 `POST /student/photo-study/candidates/:id/edit-answer` 使用 `PHOTO_EDIT_ANSWER_COMMAND_SCHEMA`，仅由本人修改版本 3 的原作答；保留模型原判定，完整单/多选且作答及参考答案均合法时重算对错，其他情况如实标为待判断。更新候选和批次版本，已有学习会话受保护；新客户端负责失败回读。
+
+桌面「识别题目」中已录入且尚无学习会话的整页题，更改原作答须同时提交 `confirmProtectedRevision: true`，否则返回 409。事务保留原作答、原图及原收藏，退役旧候选，创建同源的待核对后继并切换本批次选题引用。后继可返回 `revisionNeedsReview: true`，须通过原 `record` 入口提交 `confirmCorrectedSource: true` 后才进入有效收藏。相同请求回放复用原业务结果，历史候选拒绝新的录入请求。此修订不增加正式错题或作答事实，不要求 schema 迁移。回退应用前保留后继数据与旧历史。
 
 `POST /student/photo-study/pages/:id/reselect` 使用 `PHOTO_TRANSCRIBE_COMMAND_SCHEMA`。版本 3 批次须先停止目标页识别；重选后保留已录入题，停止展示旧范围内未录入候选，并递增批次版本；重复请求按本人、页面与请求身份回放。新识别以题号、题型、题干及选项完全匹配已有记录时复用，无法确认时不得猜测归属。
 
@@ -1151,6 +1153,19 @@ Schema 为 additive migration `20260904090000_pin_coach_instruction_version`，�
 ### #1296 桌面拍题完成后返回批次
 
 从桌面上传批次开始的同题辅导在保存后留在原会话，学生可主动返回同一批次。授权后的 `BatchView` 候选可带 `coachingCompleted?: true`，由本人关联拍题会话的已保存完成回执投影。字段定义见 `backend/src/student/photo-study/photo-study.types.ts`。旧响应缺少该字段时照常显示既有的继续学习入口。该投影不改变原题判定、收录状态或掌握度。前后端可独立回滚，无数据迁移。
+
+## 行政班归属学校
+
+超级管理员从管理工作区进入「班级管理」，查看指定行政班并设置归属。已有班级列表、详情及通用编辑接口保持原契约。
+
+| 方法 | 权限 | 结果 |
+| --- | --- | --- |
+| `GET /api/classes/:id/school` | 当前 `admin_super` 与 `class:view` | `{ school: { id, name, code, status } \| null }` |
+| `PUT /api/classes/:id/school` | 当前 `admin_super` 与 `class:edit` | 接收必填的 `{ schoolId: number \| null }`，返回同一投影 |
+
+首次归属或改绑须选择启用的学校。已关联学校停用后仍可回读，重复提交相同归属保持原关系和时间戳。明确保存空值可取消归属。不存在或已停用的新目标返回 400，教学班及不存在的班级返回 404。只有行政班的学校字段变化。
+
+新增可空外键，存量默认空，没有数据回填。回退应用时保留新列与已有归属，旧应用照常读取班级。只有确认可以丢弃已有归属或完成备份后，才可另行移除该列及相关约束。学校维度的 LearningAccess 与教师列表行为沿原合同。
 
 ## 学校档案与教师任职
 
