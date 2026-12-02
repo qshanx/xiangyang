@@ -4,8 +4,13 @@ import type { BoundCoachAnswer } from './ai-coach-answer-context'
 import type { ChunkResult } from './retrieval.service'
 import { readBlockSourcePages } from '../blockify/blockify.types'
 
-const pageNumber = String.raw`(?:第\s*)?\d+`
-const pageRange = String.raw`${pageNumber}(?:\s*(?:页\s*)?[-–—~至到]\s*${pageNumber})?`
+const pageToken = String.raw`[−-]?\d+(?:\.\d+)?`
+function pdfPageRange(token: string) {
+  const page = String.raw`(?:第\s*)?${token}`
+  return String.raw`${page}(?:\s*(?:页\s*)?[-–—~至到]\s*${page})?`
+}
+const pageRange = pdfPageRange(pageToken)
+const pageBounds = new RegExp(String.raw`^${pdfPageRange(`(${pageToken})`)}(?:\s*页)?$`)
 const pageListSeparator = String.raw`(?:[、,]|以及|和|及|与|或)`
 const pageEmphasis = String.raw`(?:\*\*|__)?`
 const pdfPageClaim = new RegExp(
@@ -412,7 +417,8 @@ export class SourceCitationService {
     if (verifyPdf) {
       const claims = [...normalizedAnswer.replace(/\*\*/g, '').matchAll(pdfPageClaim)].map(([, pages, adjacentLabels]) => ({
         ranges: pages.split(new RegExp(pageListSeparator)).map(page => {
-          const [start, end = start] = page.match(/\d+/g)!.map(Number)
+          const [, first, last = first] = pageBounds.exec(page.trim()) ?? []
+          const [start, end] = [first, last].map(digits => /^\d+$/.test(digits ?? '') ? Number(digits) : NaN)
           return { start, end }
         }),
         labels: Array.from(adjacentLabels.matchAll(/\[S(\d+)\]/gi), ([, label]) => `S${Number(label)}`),
@@ -420,11 +426,14 @@ export class SourceCitationService {
       return selected.filter(source => {
         if (!isPdfExcerpt(source)) return true
         const { pageStart, pageEnd = pageStart } = source
-        if (!pageStart || !pageEnd) return false
+        if (!pageStart || !pageEnd || !Number.isSafeInteger(pageStart) || !Number.isSafeInteger(pageEnd)
+          || pageStart < 1 || pageEnd < pageStart) return false
         // The current reply can contradict an index match, but cannot supply a new source or move its link.
         const linked = claims.filter(claim => claim.labels.includes(source.citationLabel))
         const applicable = linked.length > 0 ? linked : claims
-        return applicable.length === 0 || applicable.some(claim => claim.ranges.some(({ start, end }) => start <= pageEnd && end >= pageStart))
+        return applicable.length === 0 || applicable.some(claim => claim.ranges.some(({ start, end }) =>
+          Number.isSafeInteger(start) && Number.isSafeInteger(end) && start > 0 && start <= end
+          && start <= pageEnd && end >= pageStart))
       })
     }
     // 模型偶尔会遗漏 [S1]，但检索已经命中了授权教材。此时仍须保留
