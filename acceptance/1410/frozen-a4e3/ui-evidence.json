@@ -1,0 +1,19 @@
+{
+  "head": "5275e5c636846bd1022a2277c101673e73a18187",
+  "comparison": "https://github.com/qshanx/xiangyang/blob/9d5769a1ff098700f368f028f72dffecf0eed019/acceptance/1410/frozen-a4e3/comparison.png?raw=true",
+  "h5": "https://github.com/qshanx/xiangyang/blob/9d5769a1ff098700f368f028f72dffecf0eed019/acceptance/1410/frozen-a4e3/README.md",
+  "recording": "https://github.com/qshanx/xiangyang/blob/9d5769a1ff098700f368f028f72dffecf0eed019/acceptance/1410/frozen-a4e3/photo-practice.mp4?raw=true",
+  "photoSource": {
+    "version": "xiangyang-photo-source/v1",
+    "repository": "qshanx/xiangyang",
+    "head": "5275e5c636846bd1022a2277c101673e73a18187",
+    "caseId": "WX-20261125-1888-Q23",
+    "imageSha256": "c42038f740638f12a38324f848623510a26a6ea7450f5477c75014a46bb75051",
+    "runner": "daoer-mac-ci",
+    "keyId": "mac-20260920",
+    "issuedAt": 1796230653,
+    "expiresAt": 1796835453,
+    "uploadedPageId": "ca1afb73-81c7-4919-897f-8a053db0d85a",
+    "signature": "A91V-_pD8P0ikPLakPRje-YrVEQO-MeqPPQS4wfvCArbkznPbHOKVhwZB-kvZxsoLWEPTA-uolWl-GiDb4PXCg"
+  }
+}
