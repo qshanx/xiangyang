@@ -21,7 +21,14 @@
       <PhotoQuestionStem class="title" :text="photoCardDisplayTitle(current.card.title, current.card.options)" compact />
       <div v-for="option in current.card.options" :key="option.label" class="option"><b>{{ option.label }}.</b><span v-html="renderRichInline(option.content)" /></div>
       <figure v-if="current.recognitionEvidence?.hasVisualMaterial === true && imageUrl && sourceView" class="source-image">
-        <svg :viewBox="sourceView" role="img" aria-label="原题截图" preserveAspectRatio="xMidYMid meet"><image :href="imageUrl" :width="sourcePage?.width" :height="sourcePage?.height" /></svg>
+        <svg :viewBox="sourceView" role="img" aria-label="原题截图" preserveAspectRatio="xMidYMid meet">
+          <defs v-if="clipSource">
+            <clipPath :id="sourceClipId">
+              <rect v-for="(region, index) in sourceRegions" :key="index" v-bind="region.rect" />
+            </clipPath>
+          </defs>
+          <image :href="imageUrl" :width="sourcePage?.width" :height="sourcePage?.height" :clip-path="clipSource ? `url(#${sourceClipId})` : undefined" />
+        </svg>
         <figcaption>{{ sourceRegions.length ? '原题截图，请对照左侧原图' : '原题图片' }}</figcaption>
       </figure>
       <div class="answer">
@@ -47,7 +54,7 @@
   </section>
 </template>
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, useId, watch } from 'vue'
 import { renderRichInline } from '@/utils/richMarkdown'
 import PhotoQuestionStem from './PhotoQuestionStem.vue'
 import { photoCardDisplayTitle } from '@/modules/photo-study-display'
@@ -90,6 +97,8 @@ const sourceRegions = computed(() => {
   const regions = item?.savedQuestionId ? item.displayRegions : sourcePage.value?.agent?.questionFrames?.find(frame => frame.candidateId === item?.id)?.regions
   return (regions || []).filter(region => region.pageId === props.pageId)
 })
+const sourceClipId = `photo-source-${useId()}`
+const clipSource = computed(() => props.learning && sourceRegions.value.length > 1)
 const sourceView = computed(() => {
   const page = sourcePage.value
   if (!page || !page.width || !page.height) return ''
