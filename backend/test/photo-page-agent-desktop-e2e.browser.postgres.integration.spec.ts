@@ -46,11 +46,17 @@ import type { OcrService } from '../src/ocr/ocr.service'
 import { photoSse, syntheticPhotoModel, syntheticPhotoProbeFetcher } from './fixtures/photo-agent-official'
 
 const database = process.env.PHOTO_AGENT_BROWSER_DATABASE_URL
+const formatStem = 'Find the perimeter'
 const rectangleStem = '下图是一个长方形，长8厘米，宽5厘米，求它的周长。'
 const rectangleExplanation = '长方形有两条长和两条宽，所以周长是（8＋5）×2＝26 厘米。'
 const firstMessage = '为什么要把长和宽相加后乘 2？'
 const legacyMessage = '请画个示意图。如果宽增加 1 厘米，周长会增加多少？'
 const legacyReply = '两条宽各增加 1 厘米，所以周长增加 2 厘米。'
+
+const rotationSource = '第 15 题：辨识在旋转前后保持不变的量。'
+const croppedRotationStem = '11. 如图，将一块含30°的直角三角板绕点A按顺时针方向旋转到△AB₁C₁的位置，使得点C、A、B₁在同一直线上，那么旋转角等于（　　）'
+const followingRotationStem = '12. 如图，求旋转前后两条边所夹的角。'
+const choiceAngles = (angles: number[]) => angles.map((angle, index) => ({ label: 'ABCD'[index], content: `${angle}°` }))
 
 const sharedClozeStem = 'Last month I 1 (visit) a farm with my family. We 2 (walk) among the trees and 3 (pick) apples. '
   + 'It 4 (be) sunny, so we 5 (eat) outside. My sister 6 (take) photos and I 7 (write) a note. '
@@ -59,6 +65,50 @@ const clozeCandidate = (questionKey: string, questionNo: string, title: string) 
   questionKey, questionNo, card: { title, type: 'fill_blank', subject: '英语', options: [], userAnswer: '' },
   assessment: { verdict: 'pending', correctAnswer: '', analysis: '' }, answerStatus: 'blank', complete: true, missing: [],
 })
+
+const clozeOriginals = (() => {
+  const wordBank = clozeCandidate('word-bank', 'I', '选词填空（book, chair, pen, ruler, basket, ball, clock, desk）\n'
+    + Array.from({ length: 8 }, (_, index) => (index + 1) + '. Fill the blank from the same word bank.').join('\n'))
+  const passage = clozeCandidate('passage', 'III', sharedClozeStem)
+  const wordForms = [
+    'There is _____ (something) for everyone.',
+    'Did _____ (someone) stay after class?',
+    'I did not eat _____ (something) for lunch.',
+    'I did not know _____ (someone) in that room.',
+    'There is _____ (something) in this box.',
+    'Does _____ (someone) want to come with us?',
+    'Our friends _____ (drive) us home.',
+    'My sister _____ (become) a teacher.',
+    'How long _____ he _____ (sleep) yesterday?',
+    'I never _____ (think) he would come.',
+    'He _____ (watch) TV every day, but he _____ (read) books last night.',
+    'Jack _____ (find) the key under the table.',
+  ]
+  const separatedWordForms = wordForms.map((stem, index) =>
+    clozeCandidate('sentence-' + (index + 1), 'II-' + (index + 1), stem))
+  const wordFormGroup = clozeCandidate('word-forms', 'II', '用括号内所给词的适当形式填空\n'
+    + wordForms.map((stem, index) => (index + 1) + '. ' + stem).join('\n'))
+  return { grouped: [wordBank, wordFormGroup, passage], separatedWordForms }
+})()
+
+type StemFixture = { questionKey: string; questionNo: string; card: { title: string; options: Array<{ label: string; content: string }> } }
+
+function sendStemProof(body: any, sources: StemFixture[]) {
+  assert.equal(body.stream, true)
+  const input = body.messages.at(-1).content
+  assert.ok(input.some((part: any) => part.type === 'image_url'))
+  const { questions } = JSON.parse(input.find((part: any) => part.type === 'text').text)
+  assert.ok(questions.every((question: object) => Object.keys(question).sort().join(',') === 'questionKey,questionNo'))
+  const results = sources.filter(source => questions.some((question: { questionKey: string; questionNo: string }) =>
+    question.questionKey === source.questionKey && (source.questionNo === '' || question.questionNo === source.questionNo)))
+    .map(({ questionKey, questionNo, card }) => ({
+      questionKey, questionNo, title: card.title, options: card.options, rect: { x: 25, y: 25, width: 950, height: 950 },
+    }))
+  return photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, finish_reason: 'tool_calls', delta: { tool_calls: [{
+    index: 0, id: 'fixture-visible-stems', type: 'function',
+    function: { name: 'confirm_page_question_stems', arguments: JSON.stringify({ results }) },
+  }] } }] }])
+}
 
 test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !database, timeout: 360_000 }, async t => {
   const desktopOnly = process.env.PHOTO_AGENT_DESKTOP_ONLY === '1' || process.env.LOCAL_CI_DESKTOP_ONLY === '1'
@@ -101,8 +151,38 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
   let mileageGradeCalls = 0
   let segmentPracticeCalls = 0
   let crossPage = false
+  let missingFormatProof = false
   const fetcher: typeof probe.fetcher = async (destination, options) => {
     const body = JSON.parse(String(options?.body))
+    const hasTool = (name: string) => body.tools?.some((tool: any) => tool.function.name === name)
+    if (hasTool('confirm_page_question_stems')) {
+      if (crossPage) return matrix.fetcher(body, photoSse)
+      switch (sample) {
+        case 'upload-formats':
+          if (missingFormatProof) return photoSse([{
+            model: 'deepseek-flash-reported', choices: [{ index: 0, finish_reason: 'stop', delta: { content: '未返回独立转录' } }],
+          }])
+          return sendStemProof(body, [clozeCandidate('rectangle', '', formatStem)])
+        case 'mileage-learning-map':
+          return sendStemProof(body, [clozeCandidate('q23', '23', photoMileageStem)])
+        case 'segment-overlap':
+        case 'rotation-invariant':
+          return sendStemProof(body, [{ questionKey: 'q15', questionNo: '15', card: {
+            title: rotationSource, options: sample === 'rotation-invariant' ? invariantOptions : segmentOptions,
+          } }])
+        case 'cropped-previous-choices':
+          return sendStemProof(body, [
+            { questionKey: 'q11', questionNo: '11', card: { title: croppedRotationStem, options: choiceAngles([30, 60, 90, 120]) } },
+            { questionKey: 'q12', questionNo: '12', card: { title: followingRotationStem, options: choiceAngles([82, 80, 78, 76]) } },
+          ])
+        case 'shared-cloze':
+          return sendStemProof(body, [...clozeOriginals.grouped, ...clozeOriginals.separatedWordForms])
+        case 'full-page-coverage':
+          return sendStemProof(body, clozeOriginals.grouped)
+        default:
+          assert.fail(`No independent stem fixture for ${sample}`)
+      }
+    }
     if (sample === 'mileage-learning-map') {
       const proposal = body.tools?.find((tool: any) => tool.function.name === 'propose_page_questions')?.function
       if (proposal) {
@@ -155,7 +235,7 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
       const choiceOptions = invariant ? invariantOptions : segmentOptions
       const proposal = body.tools?.find((tool: any) => tool.function.name === 'propose_page_questions')?.function
       if (proposal) {
-        const source = '第 15 题：辨识在旋转前后保持不变的量。'
+        const source = rotationSource
         const question = { ...clozeCandidate('q15', '15', source),
           card: { title: source, type: 'single_choice', subject: '数学', options: choiceOptions, userAnswer: '' } }
         return photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { tool_calls: [
@@ -193,8 +273,8 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
       const proposal = body.tools?.find((tool: any) => tool.function.name === 'propose_page_questions')?.function
       if (sample === 'upload-formats' && proposal) {
         assert.ok(body.messages.some((message: any) => Array.isArray(message.content) && message.content.some((part: any) => part.type === 'image_url')))
-        const question = { ...clozeCandidate('rectangle', '1', rectangleStem), hasVisualMaterial: true,
-          card: { title: rectangleStem, type: 'short_answer', subject: '数学', options: [], userAnswer: '' } }
+        const question = { ...clozeCandidate('rectangle', '1', formatStem), hasVisualMaterial: true,
+          card: { title: formatStem, type: 'short_answer', subject: '数学', options: [], userAnswer: '' } }
         return photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { tool_calls: [{
           index: 0, id: 'format-matrix-source', type: 'function', function: { name: proposal.name, arguments: JSON.stringify({ questions: [question] }) },
         }] }, finish_reason: 'tool_calls' }] }])
@@ -212,7 +292,7 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
       const result = instruction.includes('整页首次判读协议') ? {
         kind: 'single', questionCount: 1,
         question: {
-          title: rectangleStem, type: 'short_answer', subject: '数学', options: [], userAnswer: '',
+          title: sample === 'upload-formats' ? formatStem : rectangleStem, type: 'short_answer', subject: '数学', options: [], userAnswer: '',
           knowledgePoints: ['长方形的周长'], difficulty: 1, correctAnswer: '', analysis: '',
           recognitionEvidence: { complete: true, missing: [], answerStatus: 'not_provided', source: 'image' },
         },
@@ -272,11 +352,11 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
       const proposal = body.tools.find((tool: any) => tool.function.name === 'propose_page_questions').function
       const question = (questionNo: string, stem: string, angles: number[]) => ({
         ...clozeCandidate('q' + questionNo, questionNo, stem), hasVisualMaterial: true,
-        card: { title: stem, type: 'single_choice', subject: '数学', userAnswer: '', options: angles.map((angle, index) => ({ label: 'ABCD'[index], content: `${angle}°` })) },
+        card: { title: stem, type: 'single_choice', subject: '数学', userAnswer: '', options: choiceAngles(angles) },
       })
       const questions = [
-        { ...question('11', '11. 如图，将一块含30°的直角三角板绕点A按顺时针方向旋转到△AB₁C₁的位置，使得点C、A、B₁在同一直线上，那么旋转角等于（　　）', [60, 30, 15, 45]), hasVisualMaterial: false },
-        question('12', '12. 如图，求旋转前后两条边所夹的角。', [82, 80, 78, 76]),
+        { ...question('11', croppedRotationStem, [60, 30, 15, 45]), hasVisualMaterial: false },
+        question('12', followingRotationStem, [82, 80, 78, 76]),
       ]
       const first = await photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { tool_calls: [
         { index: 0, id: 'cropped-choice-proposal', type: 'function', function: { name: proposal.name,
@@ -302,27 +382,8 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
         const number = String(index + 1)
         return clozeCandidate('split-' + number, number, sharedClozeStem + '\n\n' + number + '. _____')
       })
-      const wordBank = clozeCandidate('word-bank', 'I', '选词填空（book, chair, pen, ruler, basket, ball, clock, desk）\n'
-        + Array.from({ length: 8 }, (_, index) => (index + 1) + '. Fill the blank from the same word bank.').join('\n'))
-      const passage = clozeCandidate('passage', 'III', sharedClozeStem)
-      const wordForms = [
-        'There is _____ (something) for everyone.',
-        'Did _____ (someone) stay after class?',
-        'I did not eat _____ (something) for lunch.',
-        'I did not know _____ (someone) in that room.',
-        'There is _____ (something) in this box.',
-        'Does _____ (someone) want to come with us?',
-        'Our friends _____ (drive) us home.',
-        'My sister _____ (become) a teacher.',
-        'How long _____ he _____ (sleep) yesterday?',
-        'I never _____ (think) he would come.',
-        'He _____ (watch) TV every day, but he _____ (read) books last night.',
-        'Jack _____ (find) the key under the table.',
-      ]
-      const separatedWordForms = wordForms.map((stem, index) =>
-        clozeCandidate('sentence-' + (index + 1), 'II-' + (index + 1), stem))
-      const wordFormGroup = clozeCandidate('word-forms', 'II', '用括号内所给词的适当形式填空\n'
-        + wordForms.map((stem, index) => (index + 1) + '. ' + stem).join('\n'))
+      const [wordBank, wordFormGroup, passage] = clozeOriginals.grouped
+      const { separatedWordForms } = clozeOriginals
       const missedPassage = [
         ...Array.from({ length: 8 }, (_, index) => {
           const number = String(index + 1)
@@ -558,7 +619,8 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
     }
     sample = 'upload-formats'
     await t.test('JPEG, PNG, WebP and HEIC reach recognition from both entries', t =>
-      verifyUploadFormats({ t, browser, base, token, call, prisma, temporary, evidence, desktopOnly }))
+      verifyUploadFormats({ t, browser, base, token, call, prisma, temporary, evidence, desktopOnly,
+        setMissingProof: value => { missingFormatProof = value } }))
 
     crossPage = true
     await t.test('desktop photo practice and cross-page study', t => matrix.run({ page, base, call, prisma, user, t, imageFile }))
@@ -969,9 +1031,9 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
 })
 
 // The mobile UI calls solve again with the post-collection candidate revision.
-async function verifyUploadFormats({ t, browser, base, token, call, prisma, temporary, evidence, desktopOnly }: {
+async function verifyUploadFormats({ t, browser, base, token, call, prisma, temporary, evidence, desktopOnly, setMissingProof }: {
   t: import('node:test').TestContext; browser: any; base: string; token: string; call: (path: string) => Promise<any>;
-  prisma: PrismaClient; temporary: string; evidence: string; desktopOnly: boolean;
+  prisma: PrismaClient; temporary: string; evidence: string; desktopOnly: boolean; setMissingProof: (value: boolean) => void;
 }) {
   const drawing = Buffer.from('<svg width="400" height="220" xmlns="http://www.w3.org/2000/svg"><rect width="400" height="220" fill="white"/><text x="24" y="28" font-size="22">Find the perimeter</text><rect x="24" y="50" width="240" height="104" fill="none" stroke="black" stroke-width="3"/><text x="116" y="182" font-size="18">8 cm</text><text x="285" y="108" font-size="18">5 cm</text><text x="24" y="206" font-size="13">P = 2 × (8 + 5)</text></svg>')
   const files = await Promise.all((['jpeg', 'png', 'webp'] as const).map(async format => {
@@ -995,6 +1057,7 @@ async function verifyUploadFormats({ t, browser, base, token, call, prisma, temp
         const context = await browser.createBrowserContext()
         try {
           const page = await context.newPage()
+          page.on('dialog', (dialog: any) => dialog.type() === 'beforeunload' ? dialog.accept() : dialog.dismiss())
           page.setDefaultTimeout(12_000)
           await page.setViewport({ width: mobile ? 390 : 1440, height: 900, isMobile: mobile, hasTouch: mobile })
           await page.evaluateOnNewDocument((jwt: string) => {
@@ -1028,11 +1091,18 @@ async function verifyUploadFormats({ t, browser, base, token, call, prisma, temp
           assert.equal((await receipt).status(), 201)
           await page.waitForFunction(() => new URL(location.href).searchParams.has('batch'))
           if (mobile && entry === 'collect') await (await page.waitForSelector('.capture-recognize:not(:disabled)', { visible: true })).click()
-          await page.waitForFunction((stem: string) => document.body.innerText.includes(stem), {}, rectangleStem)
+          await page.waitForFunction((stem: string) => document.body.innerText.includes(stem), {}, formatStem)
           const batchId = new URL(page.url()).searchParams.get('batch')!
           const batch = await call('photo-study/batches/' + batchId)
           assert.equal(batch.pages.length, 1)
-          assert.equal(batch.candidates[0].card.title, rectangleStem)
+          assert.equal(batch.candidates[0].card.title, formatStem)
+          if (!mobile && entry === 'solve') {
+            assert.equal(batch.candidates[0].source.pageId, batch.pages[0].id)
+            await page.reload({ waitUntil: 'domcontentloaded' })
+            await page.waitForFunction((stem: string) => document.body.innerText.includes(stem), {}, formatStem)
+            assert.deepEqual((await call('photo-study/batches/' + batchId)).candidates.map((item: any) => [item.id, item.source.pageId]),
+              batch.candidates.map((item: any) => [item.id, item.source.pageId]))
+          }
           const stored = await prisma.photoStudyPage.findUniqueOrThrow({ where: { id: batch.pages[0].id } })
           const output = source.format === 'heic' ? 'jpeg' : source.format
           assert.equal(stored.mimeType, 'image/' + output)
@@ -1045,6 +1115,34 @@ async function verifyUploadFormats({ t, browser, base, token, call, prisma, temp
       })
     }
   }
+  await t.test('same unnumbered original without an independent reply stays uncertain', async () => {
+    setMissingProof(true)
+    const context = await browser.createBrowserContext()
+    try {
+      const page = await context.newPage()
+      page.on('dialog', (dialog: any) => dialog.type() === 'beforeunload' ? dialog.accept() : dialog.dismiss())
+      page.setDefaultTimeout(12_000)
+      await page.setViewport({ width: 1440, height: 900 })
+      await page.evaluateOnNewDocument((jwt: string) => {
+        localStorage.setItem('xy-token', jwt); localStorage.setItem('xy-role', 'student')
+      }, token)
+      await page.goto(base + '/student/photo-study?mode=teacher', { waitUntil: 'domcontentloaded' })
+      await (await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')).uploadFile(files[1].path)
+      await page.waitForFunction(() => document.body.innerText.includes('请补拍原题'))
+      const batchPath = 'photo-study/batches/' + new URL(page.url()).searchParams.get('batch')
+      const batch = await call(batchPath)
+      assert.equal(batch.pages[0].agent.status, 'uncertain')
+      assert.deepEqual(batch.candidates, [])
+      assert.equal(await prisma.photoStudyCandidate.count({ where: { batchId: batch.id } }), 0)
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await page.waitForFunction(() => document.body.innerText.includes('请补拍原题'))
+      assert.deepEqual((await call(batchPath)).candidates, [])
+      await page.screenshot({ path: join(reportDir, 'desktop-solve-missing-proof.png') })
+    } finally {
+      setMissingProof(false)
+      await context.close()
+    }
+  })
 }
 
 async function verifyMobileCollection({ page, base, call, request, prisma, userId, outsiderToken, rectangleFile, evidence }: {
@@ -1229,6 +1327,28 @@ function crossPageScenarios() {
   let releaseMobilePage: (() => void) | undefined
   let mobilePageGate: Promise<void> | undefined
   const sse=(fn,payload,photoSse)=>photoSse([{model:'deepseek-flash-reported',choices:[{index:0,delta:{tool_calls:[{index:0,id:'cross-page-'+(++callId),type:'function',function:{name:fn,arguments:JSON.stringify(payload)}}]},finish_reason:'tool_calls'}]}])
+  function originalQuestions(key: string) {
+    if (key === 'B-01') return [q('B-Q1', 1, [gap], true)]
+    if (key === 'C-01') return [q('C-Q1', 1, [], true), q('C-Q2', 2, [], true), q('C-Q3', 3)]
+    const exercise = additionalCases.find(item => item.pages[0] === key)
+    if (exercise) {
+      const item = q('C-Q3', exercise.questionNo, [], key !== 'fixed-q4')
+      item.card.title = exercise.original
+      return [item]
+    }
+    if (key === '991-recurrence') {
+      const item = q('C-Q3', 1)
+      item.card.title = '数列首项为 2，递推式为 a(n+1)=1/(1-a(n))，求 a(100) 并写出推导。'
+      return [item]
+    }
+    if (key === 'live-interval' || key === 'live-q8') {
+      const item = q('C-Q3', key === 'live-q8' ? 8 : 5)
+      item.card.title = key === 'live-q8' ? originalQ8 : '已知 m>0，xy>0，当 x+y=2 时，不等式 2/x+m/y≥4 恒成立，求 m 的取值范围。'
+      return key === 'live-interval' ? [item, q('C-Q2', 6)] : [item]
+    }
+    assert.ok(['B-02', 'B-03', 'C-02'].includes(key), `Unknown original page fixture: ${key}`)
+    return []
+  }
   const fetcher=(body:any,photoSse:any)=>{
    if (mobileFour) {
     const system = body.messages[0].content as string
@@ -1251,6 +1371,9 @@ function crossPageScenarios() {
     assert.ok(!body.stream, 'unexpected stream in four-question case')
     const {correctAnswer, analysis} = fourCards[fourQuestion]
     return Response.json({model:'deepseek-flash-reported',choices:[{message:{content:JSON.stringify({solvable:true, correctAnswer, analysis})},finish_reason:'stop'}]})
+   }
+   if (body.tools?.some(tool => tool.function.name === 'confirm_page_question_stems')) {
+    return sendStemProof(body, originalQuestions(seen.at(-1)!))
    }
    if(!body.tools?.some(x=>x.function.name==='propose_page_questions')){
     if (mobileCollection && body.tools?.some(tool => tool.function.name === 'propose_question_source')) {
@@ -1345,32 +1468,16 @@ function crossPageScenarios() {
     assert.equal(prior.filter(x=>x.questionNo===n).length,1)
     return {candidateId:prior.find(x=>x.questionNo===n).candidateId,questionNo:n,role,rect,answer,resolvedMissing}
    }
-   let payload
-   if(key==='B-01')payload={questions:[q('B-Q1',1,[gap],true)]}
-   else if(key==='B-02') {
+   let payload: { questions: unknown[]; supplements?: unknown[] } = { questions: originalQuestions(key) }
+   if (key === 'B-02') {
     const figure = mobileCollection ? { x:229, y:305, width:560, height:300 } : rect('B-02','B-Q1-diagram')
-    payload={questions:[],supplements:[make('1','material',figure,'', [gap])]}
-   }
-   else if(key==='B-03'){
-    const answer=make('1','answer',rect('B-03','B-Q1-answer'),orig('B-Q1'))
-    payload={questions:[],supplements:[{...answer,questionNo:'99',answer:'不得写入'},answer]}
-   }else if(key==='fixed-q4'||key==='fixed-q3'||key==='fixed-q3-perimeter'){
-    const exercise = additionalCases.find(item => item.pages[0] === key)!
-    const item = q('C-Q3', exercise.questionNo, [], key !== 'fixed-q4')
-    item.card.title = exercise.original
-    payload = {questions:[item]}
-   }else if(key==='991-recurrence'){
-    const item=q('C-Q3',1)
-    item.card.title='数列首项为 2，递推式为 a(n+1)=1/(1-a(n))，求 a(100) 并写出推导。'
-    payload={questions:[item]}
-   }else if(key==='live-interval'||key==='live-q8'){
-    const item=q('C-Q3',key==='live-q8'?8:5)
-    Object.assign(item.card,{title:key==='live-q8'?originalQ8:'已知 m>0，xy>0，当 x+y=2 时，不等式 2/x+m/y≥4 恒成立，求 m 的取值范围。'})
-    payload={questions:key==='live-interval'?[item,q('C-Q2',6)]:[item]}
-   }else if(key==='C-01')payload={questions:[q('C-Q1',1,[],true),q('C-Q2',2,[],true),q('C-Q3',3)]}
-   else if(key==='C-02'){
-    const answer=make('3','answer',rect('C-02','C-Q3-answer'),orig('C-Q3'))
-    payload={questions:[],supplements:[{...answer,candidateId:'11111111-1111-4111-8111-111111111111'},answer]}
+    payload = { questions: [], supplements: [make('1', 'material', figure, '', [gap])] }
+   } else if (key === 'B-03') {
+    const answer = make('1', 'answer', rect('B-03', 'B-Q1-answer'), orig('B-Q1'))
+    payload = { questions: [], supplements: [{ ...answer, questionNo:'99', answer:'不得写入' }, answer] }
+   } else if (key === 'C-02') {
+    const answer = make('3', 'answer', rect('C-02', 'C-Q3-answer'), orig('C-Q3'))
+    payload = { questions: [], supplements: [{ ...answer, candidateId:'11111111-1111-4111-8111-111111111111' }, answer] }
    }
    const response = sse('propose_page_questions',payload,photoSse)
    return mobileCollection && key === 'B-02' && mobilePageGate ? mobilePageGate.then(() => response) : response

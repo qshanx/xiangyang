@@ -308,7 +308,7 @@ export class PhotoPageAgentService {
                 try {
                   const signal = AbortSignal.any([input.signal, AbortSignal.timeout(remaining)])
                   await prepared.assertActive(signal)
-                  for (const key of await confirmPhotoTeachingStems(prepared, image, needsVisual, signal)) confirmed.add(key)
+                  for (const key of await confirmPhotoTeachingStems(prepared, image, needsVisual, signal, proposal.questions.length === 1)) confirmed.add(key)
                 } catch { this.logger.log('desktop_photo_stem_proof outcome=unavailable') }
               }
               teachingSource = { confirmed, message: answerOnly ? answerOnlyMessage : missingStemMessage }
