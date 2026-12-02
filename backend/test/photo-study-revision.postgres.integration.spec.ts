@@ -22,7 +22,8 @@ import { StudentNotebooksService } from '../src/student/notebooks/student-notebo
 import { StudentNotebooksController } from '../src/student/notebooks/student-notebooks.controller'
 import { StudentWrongQuestionBookController } from '../src/student/student-wrong-question-book.controller'
 import { STUDENT_WRONG_QUESTION_LEGACY_BOOK, createStudentWrongQuestionLegacyBook } from '../src/student/student-wrong-question-legacy-book'
-import { STUDENT_WRONG_QUESTION_LEGACY_MASTERY } from '../src/student/student-wrong-question-legacy-mastery'
+import { STUDENT_WRONG_QUESTION_LEGACY_MASTERY, PrismaStudentWrongQuestionLegacyMastery, createPrismaLegacyMasteryStore } from '../src/student/student-wrong-question-legacy-mastery'
+import { StudentWrongQuestionLegacyMasteryController } from '../src/student/student-wrong-question-legacy-mastery.controller'
 import { PHOTO_COLLECTION_OWNER, WRONG_QUESTION_NOTEBOOK_OWNER } from '../src/learning-core/correction/public/v1'
 import { createPrismaPhotoCollectionOwner, createPrismaWrongQuestionCoachingOwner, createPrismaWrongQuestionNotebookOwner } from '../src/learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
 import { PrismaQuestionCoachingStore } from '../src/student/question-coaching/prisma-question-coaching.store'
@@ -61,13 +62,13 @@ test('public enrollment revision replaces two effective mistakes with one while 
     dialoguePracticeTurn: async () => ({ target: '算式核对', hintProvided: false, reply: '说明理由', decision: 'ask', reason: '', assessment: null, question: { responseMode: 'open', prompt: '说明正确项', answer: 'A,C', rubric: '依据算式' } }),
   }
   const common = new QuestionCoachingService(new PrismaQuestionCoachingStore(prisma, createPrismaWrongQuestionCoachingOwner(prisma)), ai)
-  @Module({ imports: [PassportModule.register({ defaultStrategy: 'jwt' })], controllers: [PhotoStudyController, PhotoCoachingController, StudentWrongQuestionBookController, StudentNotebooksController, StudentUploadedWrongQuestionController], providers: [
+  @Module({ imports: [PassportModule.register({ defaultStrategy: 'jwt' })], controllers: [PhotoStudyController, PhotoCoachingController, StudentWrongQuestionBookController, StudentNotebooksController, StudentUploadedWrongQuestionController, StudentWrongQuestionLegacyMasteryController], providers: [
     JwtStrategy, PhotoStudyService, PhotoRecognitionService, PhotoCollectionService, StudentNotebooksService,
     { provide: 'PRISMA', useValue: prisma }, { provide: StudentWrongQuestionAiAnalysisService, useValue: ai },
     { provide: PHOTO_COLLECTION_OWNER, useValue: createPrismaPhotoCollectionOwner(prisma) },
     { provide: WRONG_QUESTION_NOTEBOOK_OWNER, useValue: createPrismaWrongQuestionNotebookOwner(prisma) },
     { provide: STUDENT_WRONG_QUESTION_LEGACY_BOOK, useValue: createStudentWrongQuestionLegacyBook(prisma) },
-    { provide: STUDENT_WRONG_QUESTION_LEGACY_MASTERY, useValue: { list: async () => new Map() } },
+    { provide: STUDENT_WRONG_QUESTION_LEGACY_MASTERY, useValue: new PrismaStudentWrongQuestionLegacyMastery(createPrismaLegacyMasteryStore(prisma)) },
     { provide: QuestionCoachingService, useValue: common },
     { provide: StudentUploadedWrongQuestionService, useValue: new StudentUploadedWrongQuestionService(prisma, ai, common) },
     { provide: APP_GUARD, useClass: JwtAuthGuard }, { provide: APP_GUARD, useClass: ActiveRoleGuard },
@@ -242,6 +243,13 @@ test('public enrollment revision replaces two effective mistakes with one while 
     const oldEntry = await send(`/wrong-questions/${oldEnrollment[0].wrongQuestionId}/coaching`)
     assert.equal(oldEntry.status, 409)
     assert.equal((await oldEntry.json() as any).recovery.batchId, batch.id)
+    const retiredId = oldEnrollment[0].wrongQuestionId
+    const retired = await prisma.wrongQuestion.findUniqueOrThrow({ where: { id: retiredId } })
+    const historicalMastery = await send(`/wrong-questions/${retiredId}/master`, json({ isMastered: !retired.isMastered }))
+    assert.equal(historicalMastery.status, 404, 'historical photo wrong question cannot receive a new legacy mastery value')
+    const afterRejectedMastery = await prisma.wrongQuestion.findUniqueOrThrow({ where: { id: retiredId } })
+    assert.equal(afterRejectedMastery.isMastered, retired.isMastered)
+    assert.deepEqual(afterRejectedMastery.masteredAt, retired.masteredAt)
     const historical = await send(`/photo-study/sessions/${oldStart.sessionId}/coaching`)
     assert.equal((await historical.json() as any).historicalVersion, true)
     card.analysis = ''
@@ -267,6 +275,22 @@ test('public enrollment revision replaces two effective mistakes with one while 
     assert.equal((await (await send('/wrong-question-notebooks')).json() as any[]).find(item => item.id === book.id).count, 1)
     assert.deepEqual(await prisma.wrongQuestion.findMany({ where: { id: { in: originalRows.map(row => row.id) } }, orderBy: { id: 'asc' }, select: { id: true, wrongCount: true, errorOccurrenceCount: true } }), originalRows)
     assert.equal(await prisma.learnerQuestionAttempt.count({ where: { learnerId: user.id } }), attemptCount)
+    const activeId = currentEnrollment[0].wrongQuestionId
+    const activeBeforeMastery = await prisma.wrongQuestion.findUniqueOrThrow({ where: { id: activeId } })
+    const other = await prisma.user.create({ data: { username: 'photo-revision-other', password: 'test-only', name: 'other' } })
+    await prisma.userRole.create({ data: { userId: other.id, roleId: role.id } })
+    const otherToken = new JwtService({ secret }).sign({ sub: other.id, username: other.username, type: 'access', activeRole: 'student', tver: 1 })
+    const otherMastery = json({ isMastered: true })
+    const forbiddenMastery = await fetch(`${base}/student/wrong-questions/${activeId}/master`, {
+      ...otherMastery, headers: { ...otherMastery.headers, Authorization: `Bearer ${otherToken}` },
+    })
+    assert.equal(forbiddenMastery.status, 404)
+    assert.deepEqual(await prisma.wrongQuestion.findUniqueOrThrow({ where: { id: activeId } }), activeBeforeMastery)
+    const activeMastery = await post(`/wrong-questions/${activeId}/master`, { isMastered: true })
+    assert.deepEqual(activeMastery, { id: activeId, isMastered: true, wrongCount: activeBeforeMastery.wrongCount })
+    const activeAfterMastery = await prisma.wrongQuestion.findUniqueOrThrow({ where: { id: activeId } })
+    assert.equal(activeAfterMastery.correctionStatus, activeBeforeMastery.correctionStatus)
+    assert.equal(activeAfterMastery.errorOccurrenceCount, activeBeforeMastery.errorOccurrenceCount)
     batch = await read(); const current = batch.candidates[0]
     const currentStart = await post(`/photo-study/candidates/${current.id}/teacher`, { expectedRevision: current.revision, expectedBatchRevision: batch.revision, requestId: 'current-start' })
     const oldResolved = await send(`/wrong-questions/${oldEnrollment[0].wrongQuestionId}/coaching`)
