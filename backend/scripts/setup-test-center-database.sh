@@ -42,4 +42,5 @@ psql "$TEST_CENTER_DATABASE_URL" -X -v ON_ERROR_STOP=1 \
   -f "$backend/prisma/migrations/20260921130000_add_product_usage_timing/migration.sql" \
   -f "$backend/prisma/migrations/20260922130000_add_test_center_product_analytics/migration.sql" \
   -f "$backend/prisma/migrations/20261024210000_product_analytics_experience_timing/migration.sql" \
-  -f "$backend/prisma/migrations/20261122010000_record_test_center_attempt_facts/migration.sql" >/dev/null
+  -f "$backend/prisma/migrations/20261122010000_record_test_center_attempt_facts/migration.sql" \
+  -f "$backend/prisma/migrations/20261201160000_freeze_test_center_versions/migration.sql" >/dev/null
