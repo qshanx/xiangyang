@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
-import { HttpException, ValidationPipe } from '@nestjs/common'
-import { HEADERS_METADATA } from '@nestjs/common/constants'
+import { HttpException, RequestMethod, ValidationPipe } from '@nestjs/common'
+import { HEADERS_METADATA, METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants'
 import { AllExceptionsFilter } from '../src/common/filters/http-exception.filter'
 import { StudentLearningRoundController } from '../src/student/student-learning-round.controller'
 import { LearningCoreError, type LearningUnit } from '../src/learning-core/public/v1'
@@ -168,6 +168,31 @@ test('canonical task round endpoints pass only the stable task ref and never acc
     { expectedGoalVersion: goalVersion, lessonRef: 'lesson:10' },
     { type: 'body', metatype: StartLearningRoundForTaskRefDto },
   ), (error: unknown) => error instanceof HttpException && error.getStatus() === 400)
+})
+
+test('completed teacher task reads use the exact canonical task and reject client selectors', async () => {
+  const calls: unknown[] = []
+  const controller = new StudentLearningRoundController({
+    read: async (query: any) => { calls.push(query); return { view: 'learning_round', round: null } },
+  } as unknown as LearningUnit)
+  const handler = controller.completedForCanonicalTask
+  assert.equal(Reflect.getMetadata(PATH_METADATA, handler), 'learning-tasks/:taskRef/learning-round')
+  assert.equal(Reflect.getMetadata(METHOD_METADATA, handler), RequestMethod.GET)
+  assert.deepEqual(Reflect.getMetadata(HEADERS_METADATA, handler), [{ name: 'Cache-Control', value: 'private, no-store' }])
+
+  assert.deepEqual(await controller.completedForCanonicalTask('daily-task:44', {}, request), { view: 'learning_round', round: null })
+  const { context: _context, ...read } = calls[0] as Record<string, unknown>
+  assert.deepEqual(read, { view: 'learning_round', taskRef: 'daily-task:44', actor: { actorId: 'student:8', role: 'student' } })
+
+  const isBadRequest = (error: unknown) => error instanceof HttpException && error.getStatus() === 400
+  await assert.rejects(controller.completedForCanonicalTask('daily-task:044', {}, request), isBadRequest)
+  await assert.rejects(controller.completedForCanonicalTask('daily-task:44', { roundRef: 'learning-round:6' }, request), isBadRequest)
+  await assert.rejects(controller.completedForCanonicalTask('daily-task:44', {}, { ...request, headers: { ...request.headers, 'content-length': '2' } }), isBadRequest)
+  await assert.rejects(
+    controller.completedForCanonicalTask('daily-task:44', {}, { ...request, user: { ...request.user, activeRole: 'teacher' } }),
+    (error: unknown) => error instanceof HttpException && error.getStatus() === 403,
+  )
+  assert.equal(calls.length, 1)
 })
 
 test('wrong-question round endpoints pass only the stable wrong-question ref and an optional primary point', async () => {

@@ -124,6 +124,7 @@ export type LearningRoundApi = {
   current(lessonRef: string | undefined, signal: AbortSignal): Promise<unknown>
   read?(roundId: number, signal: AbortSignal): Promise<unknown>
   preview(lessonRef: string, knowledgePointRef: string | undefined, signal: AbortSignal): Promise<unknown>
+  readCompletedTask(taskRef: string, signal: AbortSignal): Promise<unknown>
   previewTask?(taskRef: string, signal: AbortSignal): Promise<unknown>
   previewWrongQuestion?(wrongQuestionRef: string, knowledgePointRef: string | undefined, signal: AbortSignal): Promise<unknown>
   start(input: LearningRoundStartInput, idempotencyKey: string, signal: AbortSignal): Promise<unknown>
@@ -209,6 +210,17 @@ export function createLearningRoundResource(api: LearningRoundApi) {
     signal => api.preview(lessonRef, knowledgePointRef, signal),
     value => {
       state.value = { ...state.value, status: 'ready', preview: decodePreview(value), confirmation: null, recoveryAction: null }
+    },
+  )
+  const loadCompletedTask = (taskRef: string) => perform(
+    signal => api.readCompletedTask(taskRef, signal),
+    value => {
+      const round = decodeCurrent(value)
+      if (round && (round.state !== 'completed' || round.phase !== 'completed'
+        || round.target.kind !== 'knowledge_point' || round.target.source !== 'teacher_task')) {
+        throw new Error('learning_round_invalid_response')
+      }
+      state.value = { status: 'ready', round, preview: null, confirmation: null, recoveryAction: null }
     },
   )
   const loadTaskPreview = (taskRef: string) => {
@@ -328,6 +340,7 @@ export function createLearningRoundResource(api: LearningRoundApi) {
     loadCurrent,
     load,
     loadPreview,
+    loadCompletedTask,
     loadTaskPreview,
     loadWrongQuestionPreview,
     start,
