@@ -15,6 +15,7 @@ import { TeacherClassTeachingReviewNotificationController } from './teacher-clas
 import { TeacherQuestionAuthoringController } from './teacher-question-authoring.controller'
 import { TeacherClassSetupController } from './teacher-class-setup.controller'
 import { TeacherClassSetupService } from './teacher-class-setup.service'
+import { StudentTeachingClassInviteController } from './student-teaching-class-invite.controller'
 
 @Module({
   imports: [LearningCoreNestModule],
@@ -31,6 +32,7 @@ import { TeacherClassSetupService } from './teacher-class-setup.service'
     TeacherClassTeachingReviewNotificationController,
     TeacherQuestionAuthoringController,
     TeacherClassSetupController,
+    StudentTeachingClassInviteController,
   ],
   providers: [TeacherPaperUploadGuard, TeacherWholePaperBatchUploadGuard, TeacherClassSetupService],
 })

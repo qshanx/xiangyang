@@ -19,6 +19,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { learningInsightHttpAdapter } from '@/api/learning-insight'
 import { useAuthStore } from '@/stores/auth'
+import { isSessionEpochCurrent } from '@/modules/auth-session'
 import { createBoundLearningLearnerListResource, createGuardianWrongQuestionSummaryResource, describeBoundLearnerPresentation } from '@/modules/learning-insight'
 const router = useRouter(); const auth = useAuthStore(); const selectedId = ref<number | null>(null); const selectedSubject = ref('')
 const children = createBoundLearningLearnerListResource(() => learningInsightHttpAdapter.listBoundLearners())
@@ -33,7 +34,17 @@ watch(() => auth.activeRole, role => { if (role !== 'parent') summary.invalidate
 watch(summaryState, value => { if (value.status === 'loaded' && value.result.freshness === 'current' && !value.result.subjects.some(subject => subject.subject === selectedSubject.value)) selectedSubject.value = value.result.subjects[0]?.subject || '' })
 const activeSubject = computed(() => summaryState.value.status === 'loaded' && summaryState.value.result.freshness === 'current' ? summaryState.value.result.subjects.find(subject => subject.subject === selectedSubject.value) : null)
 function refresh() { summary.invalidate(); children.refresh(); if (selectedId.value) summary.refresh() }
-async function goStudent() { summary.invalidate(); try { await auth.switchActiveRole('student'); await router.push('/student/wrong-book') } catch { summary.invalidate() } }
+async function goStudent() {
+  summary.invalidate()
+  try {
+    const switched = await auth.switchActiveRole('student')
+    if (switched?.activeRole === 'student' && isSessionEpochCurrent(switched.epoch)) {
+      await router.push('/student/wrong-book')
+    }
+  } catch {
+    // The store handles failures from the current transition.
+  }
+}
 onMounted(() => { children.refresh() })
 onBeforeUnmount(() => summary.dispose())
 </script>

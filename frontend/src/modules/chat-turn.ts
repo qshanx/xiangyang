@@ -112,8 +112,12 @@ export async function sendChatTurn(input: {
   }
   const run = async () => {
     let displayed = ''
+    const showText = (text: string) => {
+      displayed = text
+      input.onText(text)
+    }
     try {
-      return await openStream(text => { displayed = text; input.onText(text) })
+      return await openStream(showText)
     } catch (error) {
       controller.signal.throwIfAborted()
       if (input.reconnect && error instanceof ChatTurnTransportError) {
@@ -124,7 +128,11 @@ export async function sendChatTurn(input: {
         deadline(STREAM_RECONNECT_WAIT_MS, error)
         await waitForNetwork(controller.signal)
         clearTimeout(timer)
-        return openStream(text => { if (text.length > displayed.length && text.startsWith(displayed)) input.onText(text) })
+        const recovered = await openStream(text => {
+          if (text.length > displayed.length && text.startsWith(displayed)) showText(text)
+        })
+        if (!recovered.content.startsWith(displayed)) throw new Error('恢复的回答与已显示的内容不一致')
+        return recovered
       }
       if (!input.fallback) throw error
       clearStreamTimeout()

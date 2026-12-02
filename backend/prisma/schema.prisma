@@ -920,6 +920,8 @@ model Class {
 
   teachingOwnerId Int? @map("teaching_owner_id")
   teachingOwner User? @relation("TeachingClassOwner", fields: [teachingOwnerId], references: [id], onDelete: Restrict)
+  teachingInviteCode String? @unique @map("teaching_invite_code") @db.VarChar(20)
+  teachingInvitePaused Boolean @default(false) @map("teaching_invite_paused")
   grade Grade @relation(fields: [gradeId], references: [id])
 
   students       ClassStudent[]
@@ -4939,7 +4941,9 @@ model WrongQuestionReview {
   id              Int      @id @default(autoincrement())
   wrongQuestionId Int      @map("wrong_question_id")
   userId          Int      @map("user_id")
-  reviewResult    Int      @map("review_result") // 0=又错了 1=做对了
+  reviewResult    Int      @map("review_result") // 0=又错了 1=做对了 2=待确认
+  submittedAnswer String?  @map("submitted_answer") @db.Text
+  reflectionFeedback Json? @map("reflection_feedback")
   durationSeconds Int?     @map("duration_seconds")
   createdAt       DateTime @default(now()) @map("created_at")
 
@@ -4947,6 +4951,7 @@ model WrongQuestionReview {
   user          User          @relation(fields: [userId], references: [id])
 
   @@index([wrongQuestionId])
+  @@index([userId, createdAt])
   @@map("wrong_question_reviews")
   @@schema("public")
 }
