@@ -9,7 +9,7 @@ import { WrongQuestionAnalysisUnavailableError } from '../wrong-question-ai-erro
 import { privateKnowledgeTags } from '../uploaded-wrong-question-knowledge-matcher'
 import type { CollectionCommand, CollectionResult, SolveView } from './photo-study.types'
 import { PhotoReferenceService } from './photo-reference.service'
-import { candidatePageIds, wholePageResolved, wholePageReview, wholePageSource } from './photo-candidate-source'
+import { candidatePageIds, needsRecordedAnswerReview, wholePageResolved, wholePageReview, wholePageSource } from './photo-candidate-source'
 import { PHOTO_CHOICE_ANSWER_ERROR, PHOTO_CHOICE_OPTIONS_ERROR, validPhotoChoiceAnswer, validPhotoChoiceOptions } from './photo-choice-options'
 
 const canonicalJson = (value: any): any => Array.isArray(value) ? value.map(canonicalJson)
@@ -66,7 +66,8 @@ export class PhotoCollectionService {
     const initial = await this.ownedCandidate(userId, candidateId)
     const replay = await this.replay(this.prisma, userId, operation, requestId, fingerprint)
     if (replay) return replay as CollectionResult
-    if (initial.wrongQuestionId) throw new ConflictException(reviewAgain)
+    if (initial.wrongQuestionId || initial.status === 'superseded') throw new ConflictException(reviewAgain)
+    if (needsRecordedAnswerReview(initial, initial.batch)) throw new ConflictException('请先核对纠正后的题目并确认录入')
     if (initial.revision !== expectedRevision) throw new ConflictException(reviewAgain)
     if (initial.batch.targetNotebookId !== targetNotebookId) throw new ConflictException(reviewAgain)
     if (initial.batch.status !== 'draft' || !initial.selected) throw new ConflictException('请先选择待收录题目')
@@ -91,7 +92,7 @@ export class PhotoCollectionService {
       if (replay) return replay as CollectionResult
       await tx.$queryRaw`SELECT id FROM "photo_study_candidates" WHERE id = ${candidateId}::uuid FOR UPDATE`
       const candidate = await this.ownedCandidate(userId, candidateId, tx)
-      if (candidate.wrongQuestionId || candidate.status === 'superseded') throw new ConflictException(reviewAgain)
+      if (candidate.wrongQuestionId || candidate.status === 'superseded' || needsRecordedAnswerReview(candidate, candidate.batch)) throw new ConflictException(reviewAgain)
       if (candidate.revision !== expectedRevision || !candidate.selected) throw new ConflictException(reviewAgain)
       if (wholePageSource(candidate)) Object.assign(card, this.wholePageReference(candidate))
       if (binding) Object.assign(card, candidate.card, await this.references!.requireReady(tx, candidate, binding))
@@ -128,7 +129,8 @@ export class PhotoCollectionService {
     const initial = await this.ownedCandidate(userId, candidateId)
     const replay = await this.replay(this.prisma, userId, operation, requestId, fingerprint)
     if (replay) return replay as SolveView
-    if (initial.revision !== expectedRevision || initial.batch.status === 'abandoned') throw new ConflictException('内容已更新，请重新加载')
+    if (initial.revision !== expectedRevision || initial.batch.status === 'abandoned' || initial.status === 'superseded') throw new ConflictException('内容已更新，请重新加载')
+    if (needsRecordedAnswerReview(initial, initial.batch)) throw new ConflictException('请先核对纠正后的题目并确认录入')
     const card = this.card(initial)
     const cached = initial.solution as SolveView | null
     const binding = wholePageSource(initial) ? undefined : await this.references?.waitForReference(userId, candidateId)
@@ -142,7 +144,8 @@ export class PhotoCollectionService {
       await tx.$queryRaw`SELECT id FROM "photo_study_candidates" WHERE id = ${candidateId}::uuid FOR UPDATE`
       if (binding) await tx.$queryRaw`SELECT id FROM "photo_study_batches" WHERE id = ${initial.batchId}::uuid FOR UPDATE`
       const candidate = await this.ownedCandidate(userId, candidateId, tx)
-      if (candidate.revision !== expectedRevision || candidate.batch.status === 'abandoned') throw new ConflictException('内容已更新，请重新加载')
+      if (candidate.revision !== expectedRevision || candidate.batch.status === 'abandoned' || candidate.status === 'superseded') throw new ConflictException('内容已更新，请重新加载')
+      if (needsRecordedAnswerReview(candidate, candidate.batch)) throw new ConflictException('请先核对纠正后的题目并确认录入')
       const currentReference = wholePageSource(candidate) ? this.wholePageReference(candidate) : binding ? await this.references!.requireReady(tx, candidate, binding) : reviewed
       const completed = wholePageSource(candidate) ? null : candidate.solution as SolveView | null
       const result = { candidateId, revision: expectedRevision, answer: completed?.answer ?? currentReference.correctAnswer, explanation: completed?.explanation ?? currentReference.analysis }

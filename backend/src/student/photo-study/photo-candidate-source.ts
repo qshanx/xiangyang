@@ -9,6 +9,11 @@ type SourcePage = { id: string; mimeType?: string; width: number; height: number
 export function wholePageTeachingBatch(batch: { mode: string; contractVersion: number }) {
   return batch.mode === 'teacher' && batch.contractVersion === 3
 }
+export function needsRecordedAnswerReview(candidate: { source?: unknown; lineage: unknown; status: string }, batch: { mode: string; contractVersion: number }): boolean {
+  const lineage = candidate.lineage as { predecessorIds?: unknown } | null
+  return batch.mode === 'collect' && batch.contractVersion === 3 && candidate.status !== 'collected' && candidate.status !== 'superseded'
+    && Array.isArray(lineage?.predecessorIds) && lineage.predecessorIds.length > 0 && !!wholePageSource(candidate)
+}
 export function photoUserEdited(candidate: { recognitionEvidence?: unknown }): boolean {
   const evidence = candidate.recognitionEvidence
   return !!evidence && typeof evidence === 'object' && !Array.isArray(evidence) && (evidence as { source?: unknown }).source === 'user'

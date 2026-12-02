@@ -46,7 +46,13 @@ git show 7789e527a506cc1f22ba33d5b02df0d610848f14:backend/prisma/schema.prisma >
   "$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261202120000_teaching_class_shared_invite/migration.sql >/dev/null
   "$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261202130000_teaching_class_task_closure/migration.sql >/dev/null
 ./node_modules/.bin/prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma > "$test_root/schema-diff.txt"
-cmp "$test_root/baseline-diff.txt" "$test_root/schema-diff.txt" || { sed -n '1,120p' "$test_root/schema-diff.txt"; exit 1; }
+# Keep the pre-assignment diff and reconcile the schema after the school migration.
+"$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261202150000_administrative_class_school/migration.sql >/dev/null
+./node_modules/.bin/prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma > "$test_root/school-schema-diff.txt"
+cmp "$test_root/baseline-diff.txt" "$test_root/school-schema-diff.txt" || {
+  sed -n '1,120p' "$test_root/school-schema-diff.txt"
+  exit 1
+}
 node --test --require ts-node/register test/photo-study-batch.postgres.integration.spec.ts
 node --test --require ts-node/register test/photo-direct-map.postgres.integration.spec.ts
 node --test --require ts-node/register test/photo-coaching.postgres.integration.spec.ts
