@@ -1,9 +1,5 @@
 # 架构决策索引
 
-后续家长报告决策：[0022：按错题 owner 的带时间进度还原历史](./0022-guardian-report-reads-timestamped-owner-progress.md)。
-
-历史上存在重复编号；下表以完整文件链接区分，不根据编号推断替代关系或重新编号既有决策。状态沿用正文；阶段限定不因索引登记扩大。
-
 | ADR | 状态 | 决策 |
 |---|---|---|
 | [0001](./0001-ai-gateway-owns-model-credentials.md) | accepted | 境外 AI 网关持有模型凭据 |
@@ -21,16 +17,20 @@
 | [0013](./0013-document-versioning-owns-immutable-document-generations.md) | accepted | DocumentVersioning 拥有不可变教材文档 generation；#106 B1 只 expand/dry-run，#107 才切写和激活 |
 | [0014](./0014-learning-asset-owns-private-chat-attachment-lifecycle.md) | accepted | LearningAsset 拥有私有聊天附件、单 usage 撤权与 intent-only cleanup；#49B 才接入会话 UoW |
 | [0015](./0015-wrong-question-lifecycle-owner.md) | accepted | WrongQuestion 生命周期由单一聚合 owner 管理 |
-| [0016](./0016-knowledge-document-processing-is-durable.md) | accepted（阶段一） | 教材处理由数据库租约任务承接；原子版本发布留待 DocumentVersioning B2 |
-| 0017（原件缺失） | superseded | 独立 New API 后台范围已收回，统一使用向阳模型管理；依据[收回记录](../../PROJECT_LOG.md#2026-09-04--收回独立后台并准备线上超级管理员)，当前边界查根 ARCHITECTURE。不重建独立后台或缺失 ADR。原路径：`docs/adr/0017-new-api-owns-independent-gateway-configuration.md` |
+| [0016](./0016-audited-legacy-textbook-backfill-uses-document-versioning.md) | accepted | 旧教材回填经审计快照进入 DocumentVersioning |
 | [0018](./0018-learning-coach-actions-are-durable-facts.md) | accepted | 学习教练反思与行动使用持久化事实 |
 | [0019](./0019-teacher-owns-teaching-class-lifecycle.md) | accepted | 教学班生命周期由教师拥有 |
 | [0020](./0020-lesson-five-step-learning-is-shared-progress.md) | accepted | 课时五步学习使用单一持久进度 |
-| [0011（教练评测）](./0011-ai-coach-assessments-are-a-separate-persisted-aggregate.md) | accepted | AI 教练评测会话是独立持久化聚合 |
-| [0016（旧教材回填）](./0016-audited-legacy-textbook-backfill-uses-document-versioning.md) | accepted | 旧教材回填经审计快照进入 DocumentVersioning |
-| [0017（后台任务）](./0017-knowledge-document-processing-is-durable.md) | accepted（阶段一） | 教材处理由可恢复后台任务承接，保留正文阶段限制 |
-| [0017（教材约束题）](./0017-textbook-grounded-questions-require-reviewed-catalog.md) | accepted | 教材约束题先经过审核知识点目录与题目复核 |
-| [0019（题库分类）](./0019-question-bank-taxonomy-is-normalized.md) | accepted | 题库分类与命名测试使用规范化关系和版本化编排 |
-| [0020（作答事实）](./0020-learner-attempt-facts-and-versioned-question-rag-evidence.md) | accepted | 追加式作答事实与固定教材版本的测试 RAG 证据 |
-| [0021](./0021-lesson-five-step-learning-is-shared-progress.md) | accepted | 五步课时学习由单一进度与固定题库约束 |
-| [0022（词汇版本）](./0022-vocabulary-content-is-versioned.md) | accepted | 已发布词汇内容更正形成新版本 |
+| [0021](./0021-lesson-five-step-fixed-question-bank.md) | accepted | 五步课时学习由单一进度与固定题库约束 |
+| [0022](./0022-vocabulary-content-is-versioned.md) | accepted | 已发布词汇内容更正形成新版本 |
+| [0023](./0023-ai-coach-assessments-are-a-separate-persisted-aggregate.md) | accepted | AI 教练评测会话是独立持久化聚合 |
+| [0024](./0024-knowledge-document-processing-page-reviewed-read.md) | accepted（阶段一） | 教材处理由数据库租约任务承接；原子版本发布留待 DocumentVersioning B2 |
+| [0025](./0025-knowledge-document-processing-is-durable.md) | accepted（阶段一） | 教材处理由可恢复后台任务承接，保留正文阶段限制 |
+| [0026](./0026-textbook-grounded-questions-require-reviewed-catalog.md) | accepted | 教材约束题先经过审核知识点目录与题目复核 |
+| [0027](./0027-question-bank-taxonomy-is-normalized.md) | accepted | 题库分类与命名测试使用规范化关系和版本化编排 |
+| [0028](./0028-learner-attempt-facts-and-versioned-question-rag-evidence.md) | accepted | 追加式作答事实与固定教材版本的测试 RAG 证据 |
+| [0029](./0029-guardian-report-reads-timestamped-owner-progress.md) | accepted | 家长报告按错题 owner 的带时间进度还原历史 |
+
+## 历史记录
+
+ADR-0017 已废止，原件缺失。独立 New API 后台范围已收回，模型管理沿用向阳现有入口。见[收回记录](../../PROJECT_LOG.md#2026-09-04--收回独立后台并准备线上超级管理员)及[当前架构](../../ARCHITECTURE.md)。原路径为 `docs/adr/0017-new-api-owns-independent-gateway-configuration.md`。

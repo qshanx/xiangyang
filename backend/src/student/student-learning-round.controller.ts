@@ -74,6 +74,20 @@ export class StudentLearningRoundController {
     } catch (error) { throwLearningCoreHttpException(error) }
   }
 
+  @Get('learning-tasks/:taskRef/learning-round')
+  @Header('Cache-Control', 'private, no-store')
+  async completedForCanonicalTask(@Param('taskRef') taskRef: string, @Query() query: Record<string, unknown>, @Req() req: any) {
+    try {
+      this.assertCanonicalReadShape(query, req)
+      return await this.learningUnit.read({
+        view: 'learning_round',
+        actor: this.actor(req),
+        context: learningCoreHttpContext(req),
+        taskRef: this.requireCanonicalRef(taskRef, 'daily-task'),
+      })
+    } catch (error) { throwLearningCoreHttpException(error) }
+  }
+
   /** The ref is only navigation input; LearningUnit re-resolves ownership and source version. */
   @Get('learning-wrong-questions/:wrongQuestionRef/learning-round-preview')
   @Header('Cache-Control', 'private, no-store')
