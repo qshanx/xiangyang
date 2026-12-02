@@ -116,7 +116,7 @@ import { Fold, Expand } from '@element-plus/icons-vue'
 import logoMark from '@/assets/brand/logo-mark.png'
 import InstallShortcutPrompt from '@/components/InstallShortcutPrompt.vue'
 import { installShortcut, type InstallMethod } from '@/modules/install-shortcut'
-import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
+import { captureSessionEpoch, isSessionEpochCurrent, isSessionTransitionInProgress, subscribeSessionEpoch } from '@/modules/auth-session'
 
 const props = withDefaults(defineProps<{
   userName?: string
@@ -309,11 +309,10 @@ async function handleRoleSwitch(event: Event) {
   if (switchingRole.value || !authStore.availableRoles.includes(nextRole) || nextRole === authStore.activeRole) return
   switchingRole.value = true
   try {
-    await authStore.switchActiveRole(nextRole)
-    window.location.assign(getRoleHome(authStore.activeRole))
+    const switched = await authStore.switchActiveRole(nextRole)
+    if (switched && isSessionEpochCurrent(switched.epoch)) window.location.assign(getRoleHome(authStore.activeRole))
   } catch {
-    authStore.logout()
-    router.replace('/login')
+    if (!authStore.isLoggedIn && !isSessionTransitionInProgress()) void router.replace('/login')
   } finally {
     switchingRole.value = false
   }

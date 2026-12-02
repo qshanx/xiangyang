@@ -17,7 +17,7 @@ export class PrismaGuardianPracticeReportSource {
     const from = new Date(new Date(`${localDay}T00:00:00+08:00`).getTime() - 6 * 86400000)
     const range = { gte: from, lte: until }
     const reviews = await this.prisma.wrongQuestionReview.findMany({
-      where: { userId: learnerId, createdAt: range, wrongQuestion: { userId: learnerId } },
+      where: { userId: learnerId, createdAt: range, reviewResult: { not: 2 }, wrongQuestion: { userId: learnerId } },
       select: { id: true, wrongQuestionId: true, reviewResult: true, createdAt: true },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: 5001,
     })

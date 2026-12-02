@@ -136,7 +136,7 @@ StudentService / ConversationContext 从同会话、当前轮之前的已完成�
 
 StudentService 在普通 V1 SSE 生成前锁定本人 ChatSession，先写入用户原话与助手过程消息；每块正文提交后才推送。ChatMessage 的可空 requestKey/requestHash 约束一次操作身份，contentType 的 process_pending/process_failed/process_stopped 表示未完成过程。原成功事务更新同一消息并记录回答身份与 tutor_answered；取消仅能结束 pending，不能降级已提交成功。刷新读取现有授权投影；pending 明示未完成，不自动重发。ConversationContext 和配置教练历史排除未完成助手正文，保留用户原话。正式任务持久流不变；网关无状态。迁移、回滚限制和实际验收见 `docs/acceptance/2026-09-21-issue-474-process-persistence.md`。
 
-#1181 增量：普通 V1 对话的页面遇到连接错误或未收到完成事件即 EOF 时，使用原会话、原请求体和原幂等键重连一次；浏览器明确离线时至多等 15 秒。已完成时复用后端持久回放，符合既有续写条件时沿原消息继续；不覆盖已显示正文，也不把重连视为新的用户消息。主动停止、切换会话、超时、明确业务失败和卡片提交不走此重连。刷新仍只读取已有历史；服务进程中断留下的 pending 不会被重连强行接管。原断线恢复沿用 SSE 事件、存储和模型路由。普通 V1 教练确认上游首字或正文空闲超时时，现有会话 owner 将尚未完成的助手消息终结为停止，保留已持久化正文。SSE 终止原因和兼容语义见 [CONTRACT](CONTRACT.md) 的 #1181 补充。
+#1181 增量：普通 V1 对话的页面遇到连接错误或未收到完成事件即 EOF 时，使用原会话、原请求体和原幂等键重连一次；浏览器明确离线时至多等 15 秒。已完成时复用后端持久回放，符合既有续写条件时沿原消息继续；重连正文须承接已显示文本才可确认为完成，缺失或不同的前缀会保留已显示内容并提示未完成。重连沿用原用户消息。主动停止、切换会话、超时、明确业务失败和卡片提交不走此重连。刷新仍只读取已有历史；服务进程中断留下的 pending 不会被重连强行接管。原断线恢复沿用 SSE 事件、存储和模型路由。普通 V1 教练确认上游首字或正文空闲超时时，现有会话 owner 将尚未完成的助手消息终结为停止，保留已持久化正文。SSE 终止原因和兼容语义见 [CONTRACT](CONTRACT.md) 的 #1181 补充。
 
 #884 错题本目标的学习地图、引导和讲解沿用业务侧 90 秒总期限。兼容讲解和已绑定模型能力的错题 Agent 共用 ChatCompletionPort 的 `wrong-question-guidance` 流式等待策略。已鉴权的 AI 网关据此允许较晚到达的正文。独立拍题会话、普通教练、变式、回顾、识图和非流式继续使用各自的计时，Agent 工具预算和取消不变。新业务服务与旧网关兼容，可在网关先更新后完整取得较长等待。
 
@@ -237,6 +237,8 @@ Learning Core 内部的数字稳定引用统一由纯 `canonical-learning-ref` M
 普通 AI 教练原生单选卡的结构化独立判错，由 Correction 私有收录 owner 在聊天完成事务中保存。来源绑定本人会话中已保存的原卡和实际作答消息，错题本沿用现有 WrongQuestion 生命周期、回执和列表版本。私有题目保持未公开、待审核，只有完整可核验的来源和本人错题可用于订正，无公共题库发布、课时、小测或知识点掌握写入。
 
 错题回顾（#477）由 Correction 在原题订正事务中维护。每个 WrongQuestion 最多保留一个当前周期。已判定的原题订正成功后按现有业务日历排期，独立回顾沿用原题判分和事实写入。WrongQuestionBook 将同一周期投影到错题本和学生摘要，学生首页与今日学习消费该摘要。课程间隔复测继续由 Intervention 管理。
+
+主动复盘（#683）从错题本读取同一 WrongQuestion 的收录、最近错误和历史回顾记录，并按学习日历划分时间范围。独立原题作答仍由 Correction 写入同一回顾记录。原题有到期安排时，沿用周期和进度校验。待判定保留作答回执和历史，排期、订正与掌握继续以已判定事实为准。
 
 - 只读 preview 不写库；学生带 preview 的 `goalVersion` 明确 `start` 后才创建/恢复 `active` 轮次。状态为 `active | paused | completed`；阶段为 `explanation | micro_assessment | correction | variant_practice | teachback | completed`。开始时 Content 私有 selection owner 返回三题，LearningRound 将安全题面与私有判分快照同 round 保存；非满分时同一 round 固定错题绑定，依次 claim 既有 Correction/Variant writer，变式正确后由 Content owner 排除旧题固定新三题并回到可提交的 `micro_assessment`。学生只提交 opaque selection 或 round/version/答案，不提交题目、错题、教材或知识点身份。通过的费曼阐述只经内部 `LearningTaskScheduler → Intervention` bridge 请求调度；Intervention 从不可变 micro/teachback 因果链计算第 3—7 天窗口，并在同一事务创建/恢复唯一 task 与 `retest_scheduled` receipt。
 - `learning_rounds` 与 `learning_round_command_receipts` 为追加 migration；按 learner 的 PostgreSQL advisory lock、部分唯一 active index、目标唯一键和 `(learner,idempotencyKey)` 收据共同保证同一学生至多一个 active、同键重放或稳定冲突。开始/暂停/恢复均先复核授权和目标/round version；切换或恢复另一轮必须显式 `confirmSwitch`，旧 active 只会被暂停。

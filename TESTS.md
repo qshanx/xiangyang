@@ -2,6 +2,7 @@
 
 - #475 普通教练答错自动入本的独立桌面专项：先在同一候选用 `bash scripts/local-ci.sh --build backend` 和 `bash scripts/local-ci.sh --build frontend` 准备构建，再运行 `bash scripts/run-coach-card-wrongbook.sh regression` 检查十道不同题的自动收录、重登、原题订正和失败重试，或用 `smoke` 检查一题。使用真实 Chrome、Nest 和一次性 PostgreSQL，外部模型为受控回包；可用 `CORE_CI_ARTIFACTS` 指定本地截图和结果目录。该入口供手工复验，结果不会签发或代替批次发布证明。
 - #477 错题回顾专项：在同一候选准备上述构建后，运行 `bash scripts/run-coach-card-wrongbook.sh scheduled-review`。用三个合成错题、Asia/Shanghai 可控日期验证原题订正、提前回顾、第 3/7 天提醒、合并逾期、判分不确定及答错重排，结果保存截图、录屏和 JSON。
+- #683 主动复盘专项：用同一候选构建两端后运行 `bash scripts/run-coach-card-wrongbook.sh active-reflection`。覆盖三段时间切换、旧题今天再错、只读题面、答对和待确认回读、到期状态同步及重复提交。生成截图、录屏和机器可读结果。
 
 ## 教学班共享邀请码（#505）
 
