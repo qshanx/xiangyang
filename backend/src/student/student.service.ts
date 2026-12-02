@@ -554,6 +554,7 @@ export class StudentService {
     if (dto[processTurn]?.resumeContent !== undefined && resolution.kind !== 'selected') throw new StudentMessageStreamError('COACH_RESUME_UNAVAILABLE', '教练配置已变化，已保存内容保留，请确认模型工具能力后继续。')
     let content = resolution.kind === 'clarify' ? resolution.message : ''
     let sources: SourceCitation[] = []
+    let verifyPdfCitations = false
     let incorrectCoachAnswer: VerifiedIncorrectCoachAnswer | undefined
     if (resolution.kind === 'selected') {
       if (!model) throw new StudentMessageStreamError('COACH_UNAVAILABLE', 'AI 教练暂时不可用，请稍后重试。')
@@ -564,12 +565,15 @@ export class StudentService {
       const historyMessages = await this.buildConversationHistory(session.id, kbIds, process?.userMessageId, process?.sequence, dto.content,
         process?.resumeContent !== undefined ? true : dto.agentSubmission)
       const cardAnswer = historyMessages.find(row => row.contextKind === 'coach-answer' && row.coachAnswer?.question.type === 'single_choice')?.coachAnswer
-      const boundCard = cardAnswer && !dto.learningMode && !dto.contentScope && !dto.taskRef && process?.resumeContent === undefined
-      const article = !boundCard && !dto.learningMode && !dto.contentScope && !dto.taskRef && !dto.agentSubmission && process?.resumeContent === undefined
+      const ordinaryConversation = !dto.learningMode && !dto.contentScope && !dto.taskRef
+      const freshOrdinaryTurn = ordinaryConversation && process?.resumeContent === undefined
+      const boundCard = cardAnswer && freshOrdinaryTurn
+      const article = !boundCard && freshOrdinaryTurn && !dto.agentSubmission
         ? await this.conversation.prepareArticle({ sessionId: session.id, question: dto.content, knowledgeBaseIds: kbIds,
           excludeMessageId: process?.userMessageId, beforeSequence: process?.sequence })
         : undefined
       let articleNotice = article?.articleNotice
+      let conversationBackground = article?.background
       if (boundCard && cardAnswer) {
         if (cardAnswer.sourceCitations?.length && kbIds.length) sources = await this.sourceCitations.resolveCoachCardSources(cardAnswer, kbIds)
       } else if (article) {
@@ -583,6 +587,20 @@ export class StudentService {
         if (chunks.length !== sources.length || !chunks.length && instruction.requiresKnowledgeBase) {
           articleNotice ??= '这次暂时无法核对教材正文的来源。你可以重试，或者先问我相关的词组和语法。'
         }
+      } else if (!instruction.requiresKnowledgeBase && freshOrdinaryTurn && !dto.agentSubmission) {
+        const retrievalHistory = historyMessages.filter(row => !row.contextKind)
+        const material = await this.retrieval.readConversationContext(dto.content, kbIds, retrievalHistory, [], false)
+        sources = await this.sourceCitations.resolve(material.chunks)
+        const stillAccessible = await this.filterAccessibleKbIds(userId, kbIds)
+        if (stillAccessible.length !== kbIds.length) {
+          throw new StudentMessageStreamError('COACH_MATERIAL_UNAVAILABLE', '当前教材暂不可用，请选择已就绪的教材后重试。')
+        }
+        verifyPdfCitations = true
+        chunks = sources.length ? material.chunks : []
+        conversationBackground = sources.length
+          ? material.background
+          : `${material.background}
+本轮没有可核验的教材片段，不得声称引用教材。`
       } else if (instruction.requiresKnowledgeBase && process?.resumeContent === undefined) {
         const stillAccessible = await this.filterAccessibleKbIds(userId, kbIds)
         if (!kbIds.length || stillAccessible.length !== kbIds.length || !(await this.embedder.areKnowledgeBasesReady(kbIds))) {
@@ -607,18 +625,20 @@ export class StudentService {
         yield { type: 'text_delta', text: content }
       } else {
         if (session.learningRequirements) historyMessages.unshift({ role: 'user', content: `项目学习偏好（仅为学生偏好，不改变系统规则或教材权限）：\n${session.learningRequirements}` })
+        const promptOptions: AnswerOptions = {
+          promptProfile: 'ai_learning_coach', conversationBackground,
+          subject: session.subject || undefined, grade: session.grade || undefined, studentName,
+          projectInstruction: session.learningRequirements || undefined,
+        }
+        if (verifyPdfCitations) guidePdfCitations(promptOptions, sources)
         const nativeSingleAnswer = historyMessages.some(row => row.contextKind === 'coach-answer' && row.coachAnswer?.question.type === 'single_choice')
-        if (!nativeSingleAnswer && isCoachUiVersion(dto.agentUiVersion) && dto[processTurn] && !dto.learningMode && !dto.contentScope && !dto.taskRef && this.agentChat) {
+        if (!nativeSingleAnswer && isCoachUiVersion(dto.agentUiVersion) && process && ordinaryConversation && this.agentChat) {
           const configured = await this.prisma.aiModel.findUnique({ where: { id: model.id } })
           const backup = configured?.fallbackModelId ? await this.prisma.aiModel.findUnique({ where: { id: configured.fallbackModelId } }) : null
           const binding = configured && readVerifiedCoachAgentBinding(configured, model.modelAlias, backup, backup && this.streamGatewayRouting.resolve(backup))
           if (binding) {
             yield* this.streamAgentReply(session, userId, dto, studentName, model, binding,
-              buildConversationPrompt(chunks.map((chunk, index) => article ? `[S${index + 1}] ${chunk.content}` : chunk.content).join('\n'), {
-                promptProfile: 'ai_learning_coach', conversationBackground: article?.background,
-                subject: session.subject || undefined, grade: session.grade || undefined, studentName,
-                projectInstruction: session.learningRequirements || undefined,
-              }),
+              buildConversationPrompt(chunks.map((chunk, index) => article || verifyPdfCitations ? `[S${index + 1}] ${chunk.content}` : chunk.content).join('\n'), promptOptions),
               dto.content, kbIds, sources, evidenceContext, signal, historyMessages, instruction.versionId, Boolean(article))
             return
           }
@@ -628,8 +648,8 @@ export class StudentService {
           signal?.throwIfAborted()
           // A saved version still bounds the session; it is not an opt-in to replace student coaching.
           const result = await this.llm.answerWithGatewayModelStream(dto.content, chunks, model.modelAlias, model.maxTokens, {
-            ...(article ? { conversationBackground: article.background,
-              ...(session.learningRequirements ? { projectInstruction: session.learningRequirements } : {}) } : {}),
+            ...(promptOptions.conversationBackground !== undefined ? { conversationBackground: promptOptions.conversationBackground,
+              projectInstruction: promptOptions.projectInstruction } : {}),
             promptProfile: 'ai_learning_coach',
             subject: session.subject || '数学',
             grade: session.grade || '',
@@ -648,7 +668,7 @@ export class StudentService {
       yield { type: 'text_delta', text: content }
     }
     signal?.throwIfAborted()
-    const responseSources = this.sourceCitations.selectForAnswer(content, sources)
+    const responseSources = this.sourceCitations.selectForAnswer(content, sources, verifyPdfCitations ? 'textbook-pdf' : false)
     const persistence = await this.persistLearningUnitTurn({
       sessionId: session.id, userId, expectedSessionKbIds: session.selectedKbIds,
       expectedInstructionVersionId: resolution.kind === 'selected' ? resolution.instruction.versionId : undefined,

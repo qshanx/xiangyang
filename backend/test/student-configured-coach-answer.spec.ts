@@ -4,6 +4,7 @@ import * as assert from 'node:assert/strict'
 import { InMemoryChatCompletionAdapter } from '../src/learning-core/adapters/in-memory/in-memory-chat-completion.adapter'
 import { LlmService, type AnswerOptions } from '../src/rag/llm.service'
 import type { ChunkResult } from '../src/rag/retrieval.service'
+import { SourceCitationService, type SourceCitation } from '../src/rag/source-citation.service'
 import { StudentService } from '../src/student/student.service'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
 
@@ -19,13 +20,24 @@ const submission = '我的选择：C\n[AI_COACH_ANSWER]' + JSON.stringify({
   questionId: card.id, questionType: card.type, answer: 'C', questionMessageId: '42',
 }) + '[/AI_COACH_ANSWER]'
 
-function fixture(saved = source()) {
+const textbookChunk: ChunkResult = {
+  chunkId: 31, documentId: 21, documentVersionId: 73, knowledgeBaseId: 11, fileName: '合成数学教材.pdf',
+  content: '等式两边同时加上同一个数，等式仍成立。', score: 1, pageStart: 17, pageEnd: 17,
+}
+const textbookCitation: SourceCitation = {
+  citationLabel: 'S1', ...textbookChunk, knowledgeBaseName: '合成数学教材',
+  documentName: textbookChunk.fileName, fileType: 'pdf', fileHash: 'a'.repeat(64), snippet: textbookChunk.content,
+}
+function fixture(saved = source(), chunks = [textbookChunk]) {
   const session = { id: 41, userId: 8, status: 1, selectedKbIds: '[11]', selectedModelId: 7, instructionVersionId: 9, subject: '数学', grade: '七年级' }
   const messages: any[] = [saved, ...Array.from({ length: 12 }, (_, index) => ({
     id: 100 + index, sessionId: 41, sequence: 100 + index, role: index % 2 ? 'assistant' : 'user',
     content: '随后另一道题的讨论。'.repeat(100), contentType: null,
   }))]
   const calls: any[] = [], sourceQueries: any[] = [], imageQueries: any[] = []
+  const materialQueries: Array<{ question: string, kbIds: number[], history: Array<{ role: string, content: string }> }> = []
+  let accessChecks = 0
+  let revokeAfterRetrieval = false
   const matches = (message: any, where: any) => message.sessionId === where.sessionId
     && (typeof where.id !== 'number' || message.id === where.id)
     && (where.id?.not === undefined || message.id !== where.id.not)
@@ -37,7 +49,10 @@ function fixture(saved = source()) {
     && (where.sources === undefined || message.sources?.coachImageRecognition?.version === 1)
     && (!where.OR || !message.contentType?.startsWith('process_'))
   const prisma: any = {
-    knowledgeBase: { findMany: async () => [{ id: 11, isActive: 1 }] },
+    knowledgeBase: { findMany: async () => {
+      accessChecks += 1
+      return revokeAfterRetrieval && materialQueries.length ? [] : [{ id: 11, isActive: 1 }]
+    } },
     aiModel: { findMany: async () => [{ id: 7, provider: 'openai', modelCode: 'test', maxTokensLimit: 4096 }] },
     chatSession: { findFirst: async ({ where }: any) => where.id === 41 && where.userId === 8 ? session : null, updateMany: async () => ({ count: 1 }), update: async () => session },
     chatMessage: {
@@ -65,13 +80,22 @@ function fixture(saved = source()) {
     $transaction: async (work: any) => work(prisma),
     $executeRaw: async () => 0,
   }
-  const adapter = new InMemoryChatCompletionAdapter({ 'test-alias': '已核对本题。' })
+  const adapter = new InMemoryChatCompletionAdapter({ 'test-alias': chunks.length ? '等式两边保持相等。[S1]' : '当前教材资料不足。' })
+  const citations = new SourceCitationService(prisma)
+  citations.resolve = async results => results
+    .filter(result => result.documentVersionId === textbookCitation.documentVersionId)
+    .map(() => textbookCitation)
   const llm = new LlmService(prisma, {} as any, adapter)
-  const service = new StudentService(prisma, { retrieve: async () => assert.fail('配置不要求教材检索') } as any,
+  const service = new StudentService(prisma, {
+    readConversationContext: async (question: string, kbIds: number[], history: Array<{ role: string, content: string }>) => {
+      materialQueries.push({ question, kbIds, history })
+      return { background: chunks.length ? '教材背景：等式的性质。' : '当前没有可核验的教材片段。', chunks }
+    },
+  } as any,
     { answerWithGatewayModelStream: async (question: string, chunks: ChunkResult[], model: string, maxTokens: number, options: AnswerOptions) => {
       calls.push({ question, options })
       return llm.answerWithGatewayModelStream(question, chunks, model, maxTokens, options)
-    } } as any, {} as any, {} as any, { selectForAnswer: () => [] } as any,
+    } } as any, {} as any, {} as any, citations,
     new ChatGatewayRouting(true, { 'openai:test': 'test-alias' }), undefined,
     { resolveTeachingInstruction: async () => ({ kind: 'selected', instruction: { instructionId: 4, versionId: 9, name: '合成后台指令', requiresKnowledgeBase: false, systemPrompt: '合成后台配置：只按管理员格式答复。' } }) } as any)
   const ask = async (streaming: boolean, content = submission) => {
@@ -80,7 +104,8 @@ function fixture(saved = source()) {
     for await (const event of service.streamMessage(41, 8, undefined, { content })) events.push(event)
     return events.find(event => event.type === 'completed')
   }
-  return { ask, calls, messages, sourceQueries, imageQueries, prisma, requests: adapter.requests, session }
+  return { ask, calls, messages, sourceQueries, imageQueries, materialQueries, prisma, requests: adapter.requests, session,
+    revokeMaterialAccess: () => { revokeAfterRetrieval = true }, accessChecks: () => accessChecks }
 }
 
 const image = (id: number, sequence: number, text: string | null, sessionId = 41) => ({
@@ -104,6 +129,38 @@ for (const streaming of [false, true]) {
     assert.match(String(grading[0].content), /独立求解以下单选题/)
     assert.ok(grading.some(message => String(message.content).includes(card.stem)))
     assert.equal(f.session.instructionVersionId, 9)
+  })
+
+  test(`旧通用版本${transport}教材续问发送同版片段并回读来源`, async () => {
+    const f = fixture()
+    f.messages.push({ id: 700, sessionId: 41, sequence: 700, role: 'user', content: '先解释教材里的等式性质。', contentType: null })
+    const result = await f.ask(streaming, '为什么这一步成立？')
+    const system = String(f.requests[0].messages[0].content)
+    assert.match(system, /等式两边同时加上同一个数，等式仍成立/)
+    assert.match(system, /一、知识学习闭环/)
+    assert.match(system, /实际由本轮片段支持/)
+    assert.doesNotMatch(system, /合成后台配置/)
+    assert.deepEqual(f.materialQueries.map(query => query.kbIds), [[11]])
+    assert.ok(f.materialQueries[0].history.some(row => row.content === '先解释教材里的等式性质。'))
+    assert.deepEqual(result.sources.map(({ documentVersionId, pageStart }: SourceCitation) => [documentVersionId, pageStart]), [[73, 17]])
+    assert.equal(f.messages.at(-1).sources[0].documentVersionId, 73)
+  })
+
+  test(`旧通用版本${transport}在教材访问失效后不发送模型请求`, async () => {
+    const f = fixture()
+    f.revokeMaterialAccess()
+    await assert.rejects(f.ask(streaming, '为什么这一步成立？'), /当前教材暂不可用/)
+    assert.equal(f.requests.length, 0)
+    assert.ok(f.accessChecks() >= 2)
+  })
+
+  test(`旧通用版本${transport}教材无片段时只使用普通解释边界`, async () => {
+    const f = fixture(source(), [])
+    const result = await f.ask(streaming, '为什么这一步成立？')
+    const system = String(f.requests[0].messages[0].content)
+    assert.match(system, /没有可核验的教材片段/)
+    assert.match(system, /不得冒充指定教材内容/)
+    assert.deepEqual(result.sources, [])
   })
 
   test(`配置教练${transport}入口绑定超出最近12条的服务端题卡`, async () => {
