@@ -8,7 +8,16 @@ export type CorrectionResult = Record<string, unknown> & {
 
 export type WrongQuestionOption = { label: string; content: string }
 type CatalogKnowledgePoint = { ref: string; name: string; chapterTitle?: string }
+export type WrongQuestionReviewSchedule = {
+  cycleId: number
+  firstDate: string
+  finalDate: string
+  completedThrough: 0 | 3 | 7
+  next: { round: 3 | 7; dueDate: string; isDue: boolean } | null
+}
+
 export type WrongQuestionItem = {
+  reviewSchedule?: WrongQuestionReviewSchedule
   notebookId?: number | null
   canCorrectOriginal?: true
   coachingStarted?: boolean
@@ -116,7 +125,61 @@ function decodeCatalogKnowledgePoints(value: unknown): CatalogKnowledgePoint[] {
   return [...points.values()]
 }
 
+function wrongQuestionId(value: unknown): number {
+  if (typeof value !== 'string') invalidResponse()
+  const match = /^wrong-question:([1-9]\d*)$/.exec(value)
+  if (!match) invalidResponse()
+  return positiveId(Number(match[1]))
+}
+
+function reviewDate(value: unknown): string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) invalidResponse()
+  return value
+}
+
+function decodeReviewSchedule(value: unknown): WrongQuestionReviewSchedule {
+  if (!isRecord(value)) invalidResponse()
+  const { next, completedThrough } = value
+  if (completedThrough !== 0 && completedThrough !== 3 && completedThrough !== 7) invalidResponse()
+  let nextRound: WrongQuestionReviewSchedule['next'] = null
+  if (next !== null) {
+    if (!isRecord(next) || (next.round !== 3 && next.round !== 7) || typeof next.isDue !== 'boolean') invalidResponse()
+    nextRound = { round: next.round, dueDate: reviewDate(next.dueDate), isDue: next.isDue }
+  }
+  return {
+    cycleId: positiveId(value.cycleId), firstDate: reviewDate(value.firstDate), finalDate: reviewDate(value.finalDate),
+    completedThrough, next: nextRound,
+  }
+}
+
+export function wrongQuestionReviewRoute(id: number, from: 'home' | 'today', mobile = false) {
+  return { path: '/student/wrong-book', query: { review: String(id), from, home: mobile ? 'mobile' : undefined } }
+}
+
+export const dueWrongQuestionReviewRoute = {
+  path: '/student/wrong-book',
+  query: { status: 'resolved', reviewDue: '1' },
+}
+
+type NextWrongQuestionReview = {
+  title: string
+  correctionDate: string
+  dueDate: string
+  round: 3 | 7
+  isDueToday: boolean
+}
+
+function decodeNextReview(value: unknown): NextWrongQuestionReview {
+  if (!isRecord(value)) invalidResponse()
+  const { title, round, isDueToday } = value
+  if (typeof title !== 'string' || (round !== 3 && round !== 7) || typeof isDueToday !== 'boolean') invalidResponse()
+  return { title, round, isDueToday, correctionDate: reviewDate(value.correctionDate), dueDate: reviewDate(value.dueDate) }
+}
+
 export type WrongQuestionSummary = {
+  nextReview?: NextWrongQuestionReview
+  reviewDueCount?: number
+  nextReviewWrongId?: number | null
   pendingCount: number
   resolvedCount: number
   nextWrongId: number | null
@@ -129,18 +192,20 @@ export function decodeWrongQuestionSummary(value: unknown): WrongQuestionSummary
   for (const key of ['pendingCount', 'resolvedCount']) {
     if (!Number.isSafeInteger(value[key]) || (value[key] as number) < 0) invalidResponse()
   }
-  let nextWrongId: number | null = null
-  if (value.nextWrongRef !== null) {
-    const match = /^wrong-question:([1-9]\d*)$/.exec(String(value.nextWrongRef))
-    if (!match) invalidResponse()
-    nextWrongId = Number(match[1])
-  }
+  const nextWrongId = value.nextWrongRef === null ? null : wrongQuestionId(value.nextWrongRef)
+  const hasReviewSummary = value.reviewDueCount !== undefined && value.nextReviewWrongRef !== undefined
+  const reviewDueCount = hasReviewSummary ? count(value.reviewDueCount) : 0
+  const nextReviewWrongId = hasReviewSummary && value.nextReviewWrongRef !== null ? wrongQuestionId(value.nextReviewWrongRef) : null
+  if ((reviewDueCount > 0) !== (nextReviewWrongId !== null)) invalidResponse()
+  const nextReview = nextReviewWrongId !== null && value.nextReview != null ? decodeNextReview(value.nextReview) : undefined
   if (typeof value.nextWrongCoachingStarted !== 'boolean') invalidResponse()
   if (nextWrongId === null && value.nextWrongCoachingStarted) invalidResponse()
   return {
     pendingCount: value.pendingCount as number,
     resolvedCount: value.resolvedCount as number,
     nextWrongId,
+    ...(hasReviewSummary ? { reviewDueCount, nextReviewWrongId } : {}),
+    ...(nextReview ? { nextReview } : {}),
     nextWrongCoachingStarted: value.nextWrongCoachingStarted as boolean,
   }
 }
@@ -158,6 +223,7 @@ export function decodeWrongQuestionList(value: unknown): WrongQuestionItem[] {  
     const catalogKnowledgePoints = decodeCatalogKnowledgePoints(view.catalogKnowledgePoints)
     return {
       id, questionId: positiveId(view.questionId), isResolved: view.isResolved,
+      ...(view.reviewSchedule == null ? {} : { reviewSchedule: decodeReviewSchedule(view.reviewSchedule) }),
       ...(view.canCorrectOriginal === true && view.isResolved === false ? { canCorrectOriginal: true as const } : {}),
       notebookId: view.notebookId == null ? null : positiveId(view.notebookId),
       coachingStarted: view.coachingStarted === true,

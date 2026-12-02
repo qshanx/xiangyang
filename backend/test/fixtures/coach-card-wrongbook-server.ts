@@ -62,6 +62,18 @@ const express = require('express')
 const revision = 'b'.repeat(64), modelCode = 'synthetic-browser-agent'
 const modelRequests: Array<{ purpose: 'grade'; sample: number }> = []
 let failInitialFinal = false
+const reviewAcceptance = process.env.CORE_CI_WRONG_QUESTION_REVIEW === '1'
+const RealDate = Date
+let acceptanceTime: number
+if (reviewAcceptance) {
+  // Only the app's wall calendar moves. JWT validation and elapsed timers use Date.now().
+  globalThis.Date = new Proxy(RealDate, {
+    construct(target, args, newTarget) {
+      const dateArgs = args.length || acceptanceTime === undefined ? args : [acceptanceTime]
+      return Reflect.construct(target, dateArgs, newTarget)
+    },
+  })
+}
 const modelServer = createServer(async (request, response) => {
   let raw = ''; for await (const chunk of request) raw += chunk
   const input = JSON.parse(raw)
@@ -154,7 +166,10 @@ async function main() {
       { provide: LEARNING_UNIT, useValue: unit },
       { provide: LEARNING_PROJECTS, useValue: new PrismaLearningProjects(db, {} as any) },
       { provide: TUTOR_QUALITY_FEEDBACK, useValue: feedback },
-      ...[INTERVENTION, CONTENT_CATALOG, LEARNING_PROJECTION, IDENTITY_SELF_ACCOUNT, LEGACY_STUDENT_PROFILE_COMPATIBILITY,
+      { provide: LEARNING_PROJECTION, useValue: reviewAcceptance ? {
+        read: async () => ({ view: 'learner_dashboard', dashboard: { today: { studyMinutes: 0 }, recentCourses: [] } }),
+      } : Object.freeze({}) },
+      ...[INTERVENTION, CONTENT_CATALOG, IDENTITY_SELF_ACCOUNT, LEGACY_STUDENT_PROFILE_COMPATIBILITY,
         AiRouterService, SourceFileTicketService, StudentReadAloudService].map(provide => ({ provide, useValue: Object.freeze({}) })),
     ],
   })
@@ -165,7 +180,8 @@ async function main() {
   const app = express()
   app.use(express.json())
   app.use('/api', async (request: any, response: any, next: any) => {
-    if (!request.path.startsWith('/acceptance/')) return next()
+    const emptyToday = reviewAcceptance && request.method === 'GET' && request.path === '/student/today-learning'
+    if (!request.path.startsWith('/acceptance/') && !emptyToday) return next()
     try {
       if (request.path === '/acceptance/fixture') return response.json({
         gradingSessionId: gradingSession.id, studentId: student.id, otherStudentId: otherStudent.id,
@@ -174,6 +190,30 @@ async function main() {
       await jwtGuard.canActivate(guardContext)
       roleGuard.canActivate(guardContext)
       if (request.user.id !== student.id) return response.status(404).json({ message: 'Fixture-owner only' })
+      if (emptyToday) return response.json({ code: 200, data: {
+        planRef: 'learning-plan:1',
+        localDate: new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date()),
+        timezone: 'Asia/Shanghai',
+        version: 1,
+        changeReason: 'initial',
+        mainItem: null,
+        optionalItems: [],
+        coachAction: null,
+      } })
+      if (reviewAcceptance && request.method === 'POST' && request.path === '/acceptance/clock') {
+        const timestamp = RealDate.parse(request.body?.iso)
+        if (!Number.isFinite(timestamp)) return response.sendStatus(400)
+        acceptanceTime = timestamp
+        return response.json({ iso: new Date().toISOString() })
+      }
+      if (reviewAcceptance && request.method === 'POST' && request.path === '/acceptance/review-answer') {
+        const row = await db.wrongQuestion.findFirstOrThrow({
+          where: { id: Number(request.body.wrongQuestionId), userId: student.id, sourceType: 'private_coach_card' },
+        })
+        if (typeof request.body.available !== 'boolean') return response.sendStatus(400)
+        await db.question.update({ where: { id: row.questionId }, data: { correctAnswer: request.body.available ? 'C' : '' } })
+        return response.sendStatus(204)
+      }
     if (request.method === 'POST' && request.path === '/acceptance/formal-review') {
       const role = await db.role.create({ data: { name: 'admin_super', displayName: '本机隔离管理员' } })
       const admin = await db.user.create({ data: { username: 'isolated-synthetic-reviewer', password: 'unused', name: '隔离审核员', roles: { create: { roleId: role.id } } } })

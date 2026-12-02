@@ -7,16 +7,18 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
+import { checkWrongQuestionReview } from './wrong-question-scheduled-review.check.mjs'
 
 const root = fileURLToPath(new URL('../..', import.meta.url))
 const candidateDist = join(root, 'frontend/dist')
 const backend = join(root, 'backend')
 const evidence = process.env.CORE_CI_ARTIFACTS
 const mode = process.argv[2]
-assert.ok(['regression', 'smoke'].includes(mode) && process.argv.length === 3, 'choose regression or smoke')
+assert.ok(['regression', 'smoke', 'scheduled-review'].includes(mode) && process.argv.length === 3, 'choose regression, smoke, or scheduled-review')
 assert.ok(evidence, 'artifact directory required')
 const regression = mode === 'regression'
-const questionCount = regression ? 10 : 1
+const scheduledReview = mode === 'scheduled-review'
+const questionCount = regression ? 10 : scheduledReview ? 3 : 1
 const pendingCount = questionCount + Number(regression)
 const require = createRequire(join(root, 'frontend/package.json'))
 const puppeteer = require('puppeteer-core')
@@ -28,6 +30,7 @@ const child = spawn(process.execPath, ['--require', 'ts-node/register/transpile-
     NODE_ENV: 'test',
     COACH_AGENT_BROWSER_DATABASE_URL: process.env.COACH_AGENT_BROWSER_DATABASE_URL,
     CORE_CI_FRONTEND_DIST: candidateDist,
+    CORE_CI_WRONG_QUESTION_REVIEW: scheduledReview ? '1' : '0',
     JWT_SECRET: 'synthetic-coach-card-wrongbook-only',
   },
 })
@@ -157,7 +160,7 @@ try {
     await page.waitForFunction(text => [...document.querySelectorAll('.ai-coach-question-card')].some(card => card.textContent.includes(text)), {}, `合成样本${number}：`)
     await waitChat()
   }
-  for (const number of regression ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14] : [1]) {
+  for (const number of regression ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14] : scheduledReview ? [1, 2, 3] : [1]) {
     await generate(number)
     await selectInCard(number, number === 11 ? 2 : 0)
     await waitChat()
@@ -181,7 +184,7 @@ try {
   const listBody = await list()
   assert.equal(listBody.length, questionCount)
   assert.ok(complete.wrongRows.every(row => row.userAnswer === 'A' && row.correctAnswer === 'C' && row.errorOccurrenceCount === 1 && row.isMastered === 0 && row.sourceType === 'private_coach_card'))
-  assert.equal(complete.modelRequests.length, regression ? 13 : 1)
+  assert.equal(complete.modelRequests.length, regression ? 13 : questionCount)
   let formal
   if (regression) {
     const request = submissions[0]
@@ -269,6 +272,13 @@ try {
     return title
   }
   const correctedTitles = new Set()
+  if (scheduledReview) {
+    const response = await fetch(base + '/api/acceptance/clock', {
+      method: 'POST', headers: { ...headers, 'content-type': 'application/json' },
+      body: JSON.stringify({ iso: '2026-12-27T16:00:00.000Z' }),
+    })
+    assert.equal(response.status, 200)
+  }
   for (let index = 0; index < pendingCount; index++) {
     const title = await correctThroughBook()
     assert.ok(!correctedTitles.has(title), title)
@@ -364,9 +374,12 @@ try {
   }
   const hash = async (path) => createHash('sha256').update(await readFile(path)).digest('hex')
   const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
+  const reviewChecks = scheduledReview ? await checkWrongQuestionReview({
+    page, base, headers, wrongBook, list, state, capture, correctThroughBook, perQuestion, evidence,
+  }) : null
   const result = {
     version: 1,
-    issue: 475,
+    issue: scheduledReview ? 477 : 475,
     mode,
     sha: git('rev-parse', 'HEAD'),
     tree: git('rev-parse', 'HEAD^{tree}'),
@@ -384,6 +397,7 @@ try {
     unexecuted: 0,
     perQuestion,
     authenticatedLogins: final.loginLogs,
+    ...(reviewChecks && { reviewChecks }),
     unsigned: unsigned.status,
     forged: fakeToken.status,
     formal,
@@ -393,7 +407,7 @@ try {
   }
   assert.deepEqual(errors, [])
   await writeFile(join(evidence, 'result.json'), JSON.stringify(result, null, 2) + '\n')
-  console.log(`#475 ${mode}: ${questionCount}/${questionCount} 收录、重进与订正，失败 0。证据见 ${evidence}/result.json`)
+  console.log(`#${result.issue} ${mode}: ${questionCount}/${questionCount} 收录、重进与订正，失败 0。证据见 ${evidence}/result.json`)
 } catch (error) {
   const openPages = (await Promise.all(browser?.browserContexts().map(ctx => ctx.pages()) ?? [])).flat()
   const page = openPages.filter(p => !p.isClosed()).at(-1)

@@ -26,7 +26,19 @@ export function createPrismaWrongQuestionLifecycleStore(prisma: PrismaClient): S
 /** Private owner: trusted LearningUnit/graders pass an already-persisted result, never an answer. */
 export class PrismaWrongQuestionLifecycleProcessor implements WrongQuestionLifecycleWriter {
   constructor(private readonly store: Store) {}
-  async read(input: { actorRef: string; wrongQuestionRef: string }) { const row = await this.find(input.actorRef, input.wrongQuestionRef, this.store); this.requireMigrated(row); return this.view(row, input.wrongQuestionRef) }
+  async read(input: { actorRef: string; wrongQuestionRef: string }) {
+    return this.readLifecycle(input, this.store)
+  }
+
+  async readInTransaction(input: { actorRef: string; wrongQuestionRef: string }, transaction: unknown) {
+    return this.readLifecycle(input, lifecycleTransaction(transaction as Prisma.TransactionClient))
+  }
+
+  private async readLifecycle(input: { actorRef: string; wrongQuestionRef: string }, store: Tx) {
+    const row = await this.find(input.actorRef, input.wrongQuestionRef, store)
+    this.requireMigrated(row)
+    return this.view(row, input.wrongQuestionRef)
+  }
   async recordOccurrence(input: TrustedWrongQuestionLifecycleResult) { return this.record(input, 'pending', true) }
   async recordCorrection(input: TrustedWrongQuestionLifecycleResult, options?: { replayReceipt: true }) { return this.record(input, input.correct ? 'resolved' : 'pending', !input.correct, options?.replayReceipt === true) }
 
