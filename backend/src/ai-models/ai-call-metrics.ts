@@ -1,6 +1,8 @@
 import { Logger } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 
+export const CONFIGURED_COACH_CHAT = 'configured_coach_chat'
+
 export type CallIdentity = { operation: string; modelCode: string; provider: string; route: 'configured_endpoint' | 'provider_default' | 'gateway' }
 export type CallObservation = CallIdentity & { streaming: boolean; outcome: 'success' | 'failed' | 'cancelled'; elapsedMs: number; firstContentMs: number | null; details?: Record<string, unknown> }
 const logger = new Logger('AiCallMetrics')
@@ -29,16 +31,17 @@ export async function measureAiCall<T>(prisma: PrismaClient, identity: CallIdent
   finally { if (signal?.aborted) outcome = 'cancelled'; await recordAiCall(prisma, { ...identity, streaming: false, outcome, elapsedMs: Math.round(performance.now() - started), firstContentMs: null, details }) }
 }
 
-export async function* measureAiStream(prisma: PrismaClient, identity: CallIdentity, work: () => AsyncIterable<string>, signal?: AbortSignal): AsyncGenerator<string> {
+export async function* measureAiStream(prisma: PrismaClient, identity: CallIdentity, work: () => AsyncIterable<string>, signal?: AbortSignal, details?: Record<string, unknown>): AsyncGenerator<string> {
   const started = performance.now()
   let outcome: CallObservation['outcome'] = 'cancelled'
   let firstContentMs: number | null = null
   try {
     for await (const content of work()) {
-      if (content && firstContentMs === null) firstContentMs = Math.round(performance.now() - started)
+      const hasContent = identity.operation === CONFIGURED_COACH_CHAT ? content.trim().length > 0 : Boolean(content)
+      if (hasContent && firstContentMs === null) firstContentMs = Math.round(performance.now() - started)
       yield content
     }
     outcome = firstContentMs === null ? 'failed' : 'success'
   } catch (error) { outcome = signal?.aborted ? 'cancelled' : 'failed'; throw error }
-  finally { await recordAiCall(prisma, { ...identity, streaming: true, outcome, elapsedMs: Math.round(performance.now() - started), firstContentMs }) }
+  finally { await recordAiCall(prisma, { ...identity, streaming: true, outcome, elapsedMs: Math.round(performance.now() - started), firstContentMs, details }) }
 }
