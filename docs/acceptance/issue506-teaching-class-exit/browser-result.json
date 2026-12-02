@@ -1,0 +1,11 @@
+{
+  "head": "99c6e981a545f946a371a03a491404e5b118c30a",
+  "chrome": "Chrome/158.0.8127.89",
+  "teacherRemovedOnlyOwnMember": true,
+  "studentMobileSelfExit": true,
+  "postExitOldTaskVisible": true,
+  "lateJoinNotAssigned": true,
+  "onlyOneTaskClosed": true,
+  "afterReloadVisible": true,
+  "oldPreviewStatus": 409
+}
