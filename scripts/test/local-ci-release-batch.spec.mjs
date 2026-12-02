@@ -25,6 +25,11 @@ function fixture(t) {
     copyFileSync(join(scripts, name), join(checkout, 'scripts', name))
   }
   writeFileSync(join(checkout, '.gitignore'), '.runtime/\n')
+  writeFileSync(join(checkout, 'scripts/publish-ci-terminal.sh'), `#!/usr/bin/env bash
+[[ -f "$2" ]] || exit 2
+printf 'relay %s %s\\n' "$1" "$3" >> "$FIXTURE/events"
+[[ "$FIXTURE_RELAY_FAIL" != 1 ]]
+`)
   writeFileSync(join(checkout, 'scripts/local-ci.sh'), `#!/usr/bin/env bash
 set -e
 if [[ "$1" == --verify ]]; then
@@ -35,6 +40,11 @@ recheck=$LOCAL_CI_RELEASE_RECHECK
 [[ -n "$recheck" ]] || recheck=0
 printf 'test %s %s\\n' "$LOCAL_CI_RELEASE_BASE" "$recheck" >> "$FIXTURE/events"
 sleep 0.2
+if [[ "$FIXTURE_RELAY" == 1 ]]; then
+  mkdir -p .runtime/local-ci/20261202-214124-46413
+  printf 'FAIL configuration (1s)\\n' > .runtime/local-ci/20261202-214124-46413/summary.txt
+  printf '%s\\n' .runtime/local-ci/20261202-214124-46413/summary.txt > "$LOCAL_CI_TERMINAL_POINTER"
+fi
 [[ "$FIXTURE_FAIL" != 1 ]] || exit 8
 if [[ "$FIXTURE_ADVANCE" == 1 ]]; then printf '%040d' 1 > "$FIXTURE/main"; fi
 mkdir -p .runtime/local-ci
@@ -144,4 +154,12 @@ test('the release planner includes earlier changes beyond the last commit', t =>
   assert.equal(plan.base, f.base)
   assert.deepEqual(plan.components, ['backend', 'frontend'])
   assert.deepEqual(plan.files, ['backend/src/example.ts', 'frontend/src/example.ts'])
+})
+
+test('formal failure attempts one terminal relay and preserves the failure when relay is unavailable', async t => {
+  const f = fixture(t)
+  const result = await f.start(f.checkout, { FIXTURE_FAIL: '1', FIXTURE_RELAY: '1', FIXTURE_RELAY_FAIL: '1' })
+  assert.equal(result.code, 8, result.output)
+  assert.match(result.output, /CI 终态回执投递失败/)
+  assert.equal(f.events(), `test ${f.base} 0\nrelay ${f.sha} 8\n`)
 })

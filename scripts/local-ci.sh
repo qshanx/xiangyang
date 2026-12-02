@@ -503,6 +503,10 @@ if [[ "$(printf '%s' "$plan" | node -e 'let s="";process.stdin.on("data",d=>s+=d
   step whitespace git diff --check "$base" || true
   photo_study_checks || true
 fi
+# The release wrapper reads only this invocation's completed report.
+if [[ -n "${LOCAL_CI_TERMINAL_POINTER:-}" ]]; then
+  printf '%s\n' "$report/summary.txt" > "$LOCAL_CI_TERMINAL_POINTER" || true
+fi
 cat "$report/summary.txt"
 [[ "$failed" == 0 ]] || { echo "CI 失败，禁止推送。报告：$report"; exit 1; }
 if [[ "$diagnostic" == true ]]; then

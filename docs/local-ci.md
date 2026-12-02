@@ -252,3 +252,9 @@ PR #900 评审修复：手工 `--partial` 必须覆盖自动规划的必需组�
 阶段缓存位于被忽略的 `.runtime/local-ci/stage-cache/`，删除它只导致下次重新执行，不影响版本化源码。维护者新增外部测试输入时须同步禁用规则及配置行为测试。正常迭代不要把强制实跑当成固定前置步骤；报告实际执行、复用及未验证范围。
 
 `*-execution.json` 的 `result=reused` 和 `cacheDecision=hit` 才表示命中；`cached=true` 仅表示此次实际执行后写入了可复用记录。未命中的 `cacheDecision` 区分 `forced-execution`、`no-record`、`environment-changed`、`inputs-changed`、`invalid-record`/`invalid-log` 等；`local-env-file`、`external-input` 等表示禁用复用。`cacheWriteReason` 说明实际执行后是否存储成功，或因阶段失败、不完整日志、输入不稳定而未存储。环境变化时，`environmentChanges` 列出新增、移除、值改变的变量名，`environmentSourceLog` / `environmentCompletedAt` 指向比较的前次成功记录；不输出变量值或外部地址。每轮 execution 与缓存记录的 `environmentFingerprint` 仅保存按变量名生成的 HMAC；随机诊断密钥在本工作区被忽略的 `stage-cache/environment-hmac-key`（权限0600），不进入报告或版本库，避免对敏感值进行离线字典猜测。诊断摘要不代替原有完整输入与日志校验。旧记录缺少逐项历史或诊断密钥变化时，`environmentChanges.available=false`、`reason=missing-history`，不能恢复旧值或编造变量归因；实际失效仍保守实跑。指纹失败只输出固定原因码，不输出异常内容。
+
+## 正式发布 CI 终态和批次隔离
+
+正式发布入口完成一轮有报告的 full/partial 检查后，把实际主线 SHA、运行号和终态提交给 `ci-terminal-relay.yml`。Actions 保留结果线索，原总控用 `bash scripts/read-ci-terminal.sh` 读取后回查实际日志及签名。Action 自身成功只代表收件。终态投递失败会保留原 CI 退出码和报告，原巡检可照常恢复。需要重投时，在实际被测的可信检出运行 `bash scripts/publish-ci-terminal.sh <SHA> <summary.txt> <原正式入口退出码>`。
+
+单张 PR 独验失败或证据过期，验收班退回该票及依赖它的票，其他已授权且独立的候选继续验证和预合。若组合验证才失败，先在集成工作树用同一失败检查缩小到最小触发组合，移出相关票后复验剩余候选。最终共享主线出现正式红灯时，该主线的合入和发布按原批次暂停，独立票继续准备。主线恢复、实际 SHA 验签且发布工位空闲后，原验收端按授权续跑。每个冻结批次只对实际最终 main 运行一次正式 CI，先查同 SHA 的在途或既有证明。
