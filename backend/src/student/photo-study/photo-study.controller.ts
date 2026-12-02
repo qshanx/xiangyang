@@ -7,7 +7,7 @@ import { PhotoStudyService } from './photo-study.service'
 import { PhotoRecognitionService } from './photo-recognition.service'
 import { PhotoCollectionService } from './photo-collection.service'
 import { PhotoPageAgentService } from './photo-page-agent.service'
-import { decodePhotoSaveCommand, decodePhotoCompleteSelection, decodePhotoTranscribeStreamCommand, decodePhotoIncrementalStreamCommand, decodePhotoTranscribeCommand, decodePhotoEditAnswerCommand, type PhotoReviewCommand, type PhotoTranscribeCommand } from './photo-agent-contract'
+import { decodePhotoRecordCommand, decodePhotoSaveCommand, decodePhotoCompleteSelection, decodePhotoTranscribeStreamCommand, decodePhotoIncrementalStreamCommand, decodePhotoTranscribeCommand, decodePhotoEditAnswerCommand, type PhotoReviewCommand, type PhotoTranscribeCommand } from './photo-agent-contract'
 import type { BatchViewState, CandidatePatch, CollectionCommand, CollectionStyle, PhotoMode, QuestionVerification, Region, StructureCommand } from './photo-study.types'
 
 @UseInterceptors(PhotoTimingInterceptor)
@@ -32,16 +32,16 @@ export class PhotoStudyController {
   editAnswer(@Req() req: any, @Param('id') id: string, @Body() body: unknown) {
     const command = decodePhotoEditAnswerCommand(body)
     if (!command) throw new BadRequestException('作答请求无效')
-    return this.photos.editRecordedAnswer(this.studentId(req), id, command.answer, command.expectedRevision, command.expectedBatchRevision, command.requestId)
+    return this.photos.editRecordedAnswer(this.studentId(req), id, command.answer, command.expectedRevision, command.expectedBatchRevision, command.requestId, command.confirmProtectedRevision)
   }
 
   @Post('candidates/:id/record')
   @HttpCode(200)
   @Header('Cache-Control', 'private, no-store')
   recordCandidate(@Req() req: any, @Param('id') id: string, @Body() body: unknown) {
-    const command = decodePhotoSaveCommand(body)
+    const command = decodePhotoRecordCommand(body)
     if (!command) throw new BadRequestException('录入请求无效')
-    return this.photos.recordCandidate(this.studentId(req), id, command.expectedRevision, command.expectedBatchRevision, command.requestId)
+    return this.photos.recordCandidate(this.studentId(req), id, command.expectedRevision, command.expectedBatchRevision, command.requestId, command.confirmCorrectedSource)
   }
 
   @Post('candidates/:id/save-to-book')
