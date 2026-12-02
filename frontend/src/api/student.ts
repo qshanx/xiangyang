@@ -1,3 +1,4 @@
+import { isAxiosError } from 'axios'
 import request from './request'
 import { requireLearningRef } from '@/modules/learner-course-journey'
 import { decodeWrongQuestionSummary } from '@/modules/wrong-question-correction'
@@ -153,6 +154,19 @@ export const learningRoundApi = {
       signal,
       params: knowledgePointRef === undefined ? {} : { knowledgePointRef: requireLearningRoundRef(knowledgePointRef, 'knowledge-point') },
     })
+  },
+  async readCompletedTask(taskRef: string, signal: AbortSignal) {
+    const path = `/student/learning-tasks/${encodeURIComponent(requireLearningRoundTaskRef(taskRef))}/learning-round`
+    try {
+      return await request.get(path, { signal })
+    } catch (error) {
+      // During a rolling deployment an older backend may not have this read route.
+      if (isAxiosError(error) && error.response?.status === 404
+        && error.response.data?.message === `Cannot GET /api${path}` && error.response.data?.errorCode === undefined) {
+        return { view: 'learning_round', round: null }
+      }
+      throw error
+    }
   },
   previewTask(taskRef: string, signal: AbortSignal) {
     return request.get(`/student/learning-tasks/${encodeURIComponent(requireLearningRoundTaskRef(taskRef))}/learning-round-preview`, { signal })

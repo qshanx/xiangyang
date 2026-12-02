@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
-import { LearningCoreError, type LearningRoundCommandResult, type LearningRoundResult } from '../src/learning-core/public/v1'
+import { LearningCoreError, type LearningRoundCommandResult, type LearningRoundQuery, type LearningRoundResult } from '../src/learning-core/public/v1'
 import {
   InMemoryLearningRoundStore,
   LearningRoundHandler,
@@ -183,9 +183,13 @@ test('teacher task sources fail closed until Intervention exposes an explicit co
   assert.equal(store.writeCount, 0)
 })
 
-test('a teacher task preserves its reviewed five-question snapshot for the student answer workspace', async () => {
+test('a five-question teacher task reopens the same completed round without creating a new attempt', async () => {
+  const closure = { effectRef: 'learning-evidence:43', correlationId: 'teacher-card-cycle', afterSourceRevision: 'c'.repeat(64) }
+  let completionCount = 0
+  let closureAuthorized = true
   const taskSource: InterventionLearningRoundTaskSource = {
     async resolveTaskGoalSource({ taskRef }) {
+      if (completionCount) throw new LearningCoreError('invalid_state', '任务已经完成')
       return {
         taskRef, sourceKind: 'teacher_task', targetKind: 'knowledge_point', lessonRef: 'lesson:10', knowledgePointRef: 'knowledge-point:7',
         targetRef: 'teacher-task-target:44', publicationRef: 'teacher-task-publication:19', sourceVersion: 'a'.repeat(64), completionPolicy: 'learning_closure',
@@ -196,9 +200,27 @@ test('a teacher task preserves its reviewed five-question snapshot for the stude
         },
       }
     },
+    async completeTeacherTaskLearningClosure(input) {
+      assert.deepEqual(input.teachbackEvidenceRefs, ['learning-evidence:42'])
+      completionCount++
+      return closure
+    },
+    async verifyTeacherTaskLearningClosure(input) {
+      assert.equal(this, taskSource, 'the verifier needs its owner receiver')
+      assert.deepEqual(input, {
+        actorRef: 'student:1', taskRef: 'daily-task:44', roundRef: 'learning-round:1',
+        lessonRef: 'lesson:10', knowledgePointRef: 'knowledge-point:7',
+        effectRef: closure.effectRef, targetRef: 'teacher-task-target:44', publicationRef: 'teacher-task-publication:19',
+      })
+      if (!closureAuthorized) throw new LearningCoreError('forbidden', '当前学生无权访问该教师任务')
+      return { afterSourceRevision: closure.afterSourceRevision }
+    },
   }
   const fixture = createHandler({ taskSource })
   const actor = { actorId: 'student:1', role: 'student' as const }
+  const byTask = { view: 'learning_round' as const, actor, context: context('teacher-card-read-task'), taskRef: 'daily-task:44' }
+  const missing = { view: 'learning_round', round: null }
+  assert.deepEqual(await fixture.handler.read(byTask), missing)
   const preview = await fixture.handler.read({ view: 'learning_round_preview', actor, context: context('teacher-card-preview'), taskRef: 'daily-task:44' })
   const started = asRound(await fixture.handler.execute({ type: 'start_learning_round', actor, context: context('teacher-card-start'), taskRef: 'daily-task:44', expectedGoalVersion: preview.goalVersion }))
   const workspace = await fixture.handler.read({
@@ -208,6 +230,65 @@ test('a teacher task preserves its reviewed five-question snapshot for the stude
   assert.equal(started.microAssessment?.questions.length, 5)
   assert.equal(workspace.questions.length, 5)
   assert.equal(JSON.stringify(workspace).includes('correctAnswer'), false)
+  assert.deepEqual(await fixture.handler.read(byTask), missing)
+
+  const submit = {
+    type: 'submit_learning_round_micro_assessment' as const, actor, context: context('teacher-card-submit'),
+    roundRef: started.roundRef, expectedRoundVersion: started.roundVersion,
+    workspaceAnswers: workspace.questions.map(question => {
+      if (question.inputKind !== 'single_choice') assert.fail('expected single-choice question')
+      return { ordinal: question.ordinal, inputKind: question.inputKind, optionRef: question.options[0].optionRef }
+    }),
+  }
+  const execution = await fixture.handler.prepareMicroAssessment(submit)
+  if (execution.kind !== 'micro_assessment') assert.fail('expected teacher-task micro assessment')
+  assert.ok(execution.grade.items.every(item => item.correct))
+  await fixture.handler.completeMicroAssessment(submit, {
+    unitId: 'lesson:10', correlationId: submit.context.correlationId, stateVersion: 1, state: 'checking',
+    assessment: { assessmentRef: started.roundRef, total: 5, correct: 5, score: 100, items: execution.grade.items },
+    mastery: 'awaiting_teachback', wrongQuestionRefs: [], evidenceRefs: ['learning-evidence:41'], nextAction: 'explain_reasoning',
+  })
+  const { round: ready } = await fixture.handler.read({ view: 'learning_round', actor, context: context('teacher-card-ready'), roundRef: started.roundRef })
+  assert.ok(ready)
+  const teachbackRequest = {
+    type: 'submit_learning_round_teachback' as const, actor, context: context('teacher-card-teachback'),
+    roundRef: started.roundRef, expectedRoundVersion: ready.roundVersion, explanation: '解释每个答案的由来。',
+  }
+  await fixture.handler.prepareTeachback(teachbackRequest)
+  await fixture.handler.completeTeachback(teachbackRequest, {
+    unitId: 'lesson:10', correlationId: closure.correlationId, stateVersion: 2, state: 'completed',
+    teachback: {
+      passed: true, score: 100, feedback: '讲解正确',
+      dimensions: { conceptCorrect: true, evidenceUsed: true, logicalSteps: true, followUpHandled: true },
+    },
+    mastery: 'initial_mastery', evidenceRefs: ['learning-evidence:42'], nextAction: 'spaced_retest',
+  })
+  const writesAfterCompletion = fixture.store.writeCount
+  const completed = await fixture.handler.read({ view: 'learning_round', actor, context: byTask.context, roundRef: started.roundRef })
+  assert.equal(completed.round?.state, 'completed')
+  assert.equal(completed.round?.phase, 'completed')
+  assert.deepEqual(await fixture.handler.read(byTask), completed)
+  assert.deepEqual(await fixture.handler.read(byTask), completed)
+  assert.deepEqual(await fixture.handler.read({ ...byTask, taskRef: 'daily-task:45' }), missing)
+  assert.deepEqual(await fixture.handler.read({ ...byTask, actor: { actorId: 'student:2', role: 'student' } }), missing)
+  for (const query of [
+    { ...byTask, taskRef: 'daily-task:044' },
+    { ...byTask, lessonRef: 'lesson:10' },
+    { ...byTask, roundRef: started.roundRef },
+  ]) {
+    await assert.rejects(
+      fixture.handler.read(query as unknown as LearningRoundQuery),
+      (error: unknown) => error instanceof LearningCoreError && error.code === 'invalid_command',
+    )
+  }
+  closureAuthorized = false
+  await assert.rejects(fixture.handler.read(byTask), (error: unknown) => error instanceof LearningCoreError && error.code === 'forbidden')
+  const persisted = fixture.store.rounds.find(round => round.roundRef === started.roundRef)
+  assert.ok(persisted?.taskEffectReceipt)
+  persisted.taskEffectReceipt = undefined
+  await assert.rejects(fixture.handler.read(byTask), (error: unknown) => error instanceof LearningCoreError && error.code === 'invalid_state')
+  assert.equal(completionCount, 1)
+  assert.equal(fixture.store.writeCount, writesAfterCompletion)
 })
 
 test('answer workspace presents and enforces the 2000-code-point fill-blank limit', async () => {

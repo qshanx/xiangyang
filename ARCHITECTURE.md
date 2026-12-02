@@ -28,6 +28,8 @@
 
 同版课文续讲在普通 V1 与固定指令入口共用同一份精确 RAG 正文。该轮只向模型提供当前片段和来源标识，不回放旧轮的教材检索回执及基于该检索生成的旧答复，不用来源卡预览替代正文，不开放宽泛检索工具；范围随初始上下文保存，同轮重试继续沿用。其他工具、历史保存和会话授权照旧。
 
+普通 V1 单册数学 PDF 的性质与判定问答在检索层分别核对同版页级定理，来源解析重验文档身份和原页。模型只接收已核对的本轮片段，引用卡由服务端依据这些页生成。紧接的原页追问直接展示已核对的物理页，任一方向证据不足时返回教材依据缺口。沿用现有会话保存和原件授权接口。见 [#1404](https://github.com/qshanx/xiangyang/issues/1404)。
+
 普通 V1 教练与错题自然对话复用 `CoachAgentRunner`，由模型自主选择 `search_learning_material` 和 `present_learning_ui`，也可直接回复。Runner 只持有单次执行上下文、工具声明和预算，经 ChatCompletionPort / 无状态 Gateway 访问模型；会话归属、检索授权、消息和提交仍由原业务 owner 管理。拍题专属辅导阶段、课程五步及 V2 独立聊天不迁移到该循环；没有可用教材范围时不开放检索。
 
 `StudentCoachAgent` 在本人 ChatSession 的事务锁内保存 ChatMessage 的可空私有 `agentState`；错题沿用 conversation JSON 与原 CAS。工具执行凭证和 UI 一起保存后才发布，取消与迟到结果重验当前执行身份；卡片提交从持久化卡片还原选项或填空，绑定用户、会话、卡片、块、版本和请求身份。诊断及练习卡片收据不产生正式评分、订正、课程完成或掌握事实。
@@ -170,6 +172,8 @@ AI 模型配置统一使用向阳现有 `URL /teacher/models` 与 AiModelsServic
 
 学生 V1 AI 教练是一个提示词能力，不另建本地测试状态机。页内教材入口直接把整本教材绑定到新会话；外部知识点入口通过稳定 `contentRef + knowledgePointRef` 调用同一页面，再由 `ContentCatalog.listLearnerKnowledgeScopes` 授权解析展示名，直接创建以知识点命名的会话。两种入口共用服务端提示词读取路径，会话保留所属学科。现有 PromptAdmin 深 Module 经 `TeachingInstructions.resolve` 提供已发布的教练指令：超级管理员配置适用场景与通用/教材资料规则，选择器只经 ChatCompletionPort 请求已配置的 AI Gateway，并校验候选、发布状态及适用范围。其可选运行参数仅传递请求级取消信号，不进入指令、幂等指纹或会话状态。`StudentChatSessionService` 独占新增 `ChatSession.instructionVersionId` 的 CAS 写入；指令正文和版本由 PromptAdmin 独占，普通追问保留不可变版本，明确换目标才更换引用。普通选库聊天没有已固定版本时仍使用轻量上下文，不因后台发布配置隐式切换流程。V1 非流式和 SSE 共用配置教学路径，通用指令可无教材，教材指令仍要求授权和有效检索；缺少教练配置时保留旧教材指令与数学提示词兼容路径。AI 生成的选择/填空题与学生作答通过受限标记保存在既有聊天消息中，只用于交互和后续统计，不直接写掌握度、错题、任务或 LearningRound 状态。
 
+指令库的生效审计由 `GET /prompt-admin/:id/usage` 供当前超级管理员查看。教材或知识点的配置教练实发网关流式回答后，在已有 AI 调用指标中附指令与不可变版本 ID、模型路由别名和观察时间。仅成功并收到正文的记录用于展示实际采用；保存配置和选择指令都不产生采用记录。当前版本和跨版本最近采用分别读取，旧会话续聊不会把旧版调用归给新版。审计不记录提示词、对话、学生标识或凭据。
+
 PromptAdmin 持有教练指令的适用范围、发布和版本。行内配置复用原发布事务，将显式教材、学科或全局范围随不可变指令版本冻结。具体教材使用学生教材选择器同一份材料的身份，教材版本字典只用于分组。新选择从会话已授权的所选材料派生范围，按教材、学科、全局的顺序缩小已有选择器的候选范围。省略范围的旧指令继续使用旧绑定，固定版本、普通对话入口和模型边界沿用现有流程。
 
 质量审核员仅通过独立前端入口进入 TutorQualityFeedback 复核页，不获得知识库或通用管理工作区权限。关闭决定与 reviewer、decision、reviewedAt 及 actor-scoped Idempotency-Key/请求指纹 receipt 同事务持久化；同键同载荷重放、同键异载荷失败关闭。
@@ -249,15 +253,20 @@ Learning Core 内部的数字稳定引用统一由纯 `canonical-learning-ref` M
 
 教师授权班级读取现由 `LearningAccess.listAuthorizedClasses` 统一拥有：`GET /api/teacher/authorized-classes` 只返回班主任可管理的活跃班级、活跃学生数与固定范围，保留零学生班级；它不从学生清单反推班级，也不暴露学生明细或通用班级 CRUD。
 
+教师自建教学班沿用教师端「我的班级」和 `/api/teacher/class-setup`。创建时在同一个事务中保存 `Class.teachingOwnerId` 和 `ClassTeacher(head_teacher)`，学生加入写入唯一的 `ClassStudent`，重复请求只恢复或保留原关系。LearningAccess、教师任务和学情仍读取这些原关系。管理端班级目录、用户的行政班分配和项目的行政班绑定只接受没有教学班归属的班级。历史班级没有可靠创建来源时保留空归属和原路径；迁移只增加可空字段、外键和教师内名称约束。一旦创建了教师自建班，发布回退版本仍须识别归属字段并隔离管理端；保留归属数据，不回退该字段。
+
 家长关系管理同样只经 `LearningAccess.listGuardianRelationManagement` / `unbindGuardianRelation`：`GET/DELETE /api/parent/guardian-relations` 是只负责身份、严格输入、追踪与错误映射的浅 HTTP Adapter。列表只暴露启用家长与启用学生之间的 active 关系；`shared_self` 不产生可解绑目标。解绑以 receipt-first、CAS 和既有关系事件完成幂等状态变更，角色 HTTP 不直读或改写关系表。
 
 ## 2. Module 权责与状态归属
+
+Test Center 保有试卷确认、冻结版本、派发、学生提交与教师公布。首次公布使用同一 PostgreSQL 事务保存经冻结卷与原确认题库记录双重核验的 `LearnerQuestionAttempt`，并通过既有订正适配器写入未得满分的错题。已公布重放不再写入。作答事实不改写题库原题，也不为无标签试卷填充知识点、逐题用时或画像。细则见 [测试中心公布的逐题作答事实](CONTRACT.md#test-center-published-question-attempts)。
 
 | Module | 当前唯一职责 | 当前拥有/修改的状态 | 对外 Interface | 允许依赖 | 当前问题 |
 |---|---|---|---|---|---|
 | TeachingInstructions（现有 PromptAdmin） | 统一配置、发布版本、场景选择和生效校验 | KnowledgePrompt、KnowledgePromptVersion、其 N:N 教材绑定；会话引用仍由现有会话参与者维护 | 管理 `/prompt-admin`；教练仅消费 `TEACHING_INSTRUCTIONS` / `TeachingInstructions.resolve` | Prisma、ChatCompletionPort；不拥有学习事实和任务 | 新路径复用 V1 Gateway 开关与 alias；需先迁移，真实上游和生产尚未验收；目前支持文字及授权教材，附件未接入新路径 |
 | Frontend | 学生、家长、教师和管理端页面壳、交互与 HTTP 调用 | 页面临时状态、Pinia 中服务端会话镜像 | `frontend/src/api/learning-insight.ts`、`frontend/src/modules/learning-insight.ts`、`frontend/src/modules/auth-session.ts`、`frontend/src/components/LearningInsightCard.vue`、`frontend/src/modules/learning-completion-feedback.ts`、`frontend/src/components/GrowthFeedback.vue`、`frontend/src/layout/AppMainLayout.vue` | 业务服务 HTTP | 启动经 `URL /auth/me` 恢复 `activeRole`，切换经服务端重新签发 Token；本地角色不再拥有授权决定；401/登出/切换以 epoch 失效旧请求，防止旧凭据或角色投影回填。#449 的共享画像 Module 只解码 allowlist 内的指数/等级/布尔证据摘要；`rebuild_required` 时不展示旧阶段，学生和家长复用同一卡片。其他学生画像字段仍待切流 |
 | Identity & Access | 登录、用户、角色、权限、当前角色凭据和班级成员维护 | `User`、角色权限和班级成员；JWT 携带单一 `activeRole` | `URL /auth/login`、`URL /auth/refresh`、`URL /auth/me`、`URL /auth/active-role` + Jwt/ActiveRole Guard | Prisma | 每请求复核账号、tokenVersion 与当前角色；不决定学习投影范围，亲子关系生命周期由 LearningAccess 拥有 |
+| SchoolOrganization（#878 一期管理入口） | 管理学校档案和教师任职，维护一校一教师的一条可恢复任职关系 | `School`、`SchoolTeacher` | 超级管理员 `/admin/school-organization`，由 [HTTP 契约](CONTRACT.md#学校档案与教师任职) 登记 | Identity 的启用用户与教师角色、PostgreSQL | 任职事实和学籍／任课事实分开。一校离职不改另一校，局部 `school_admin` 任职与平台角色独立。班级归属及 LearningAccess 接入以行政班与教学班边界为前置。 |
 | IdentitySelfAccount | 家长本人资料/改密与学生本人安全账户投影的深 Module；隐藏原始载荷解码、角色复核、锁、密码 hash、tokenVersion 与最小审计 | 只修改当前 `User.name`、`User.phone`、`User.password`、`User.tokenVersion`；只读 StudentProfile/Grade，不拥有 Profile、UserRole、亲子关系或学习事实 | `IdentitySelfAccount.readSelfAccount` / `readStudentSelfAccount` / `updateSelfProfile` / `changeSelfPassword`；两个写用例接收 `unknown`。仅旧 `URL /student/profile` 可注入私有 `LegacyStudentProfileCompatibility`，将冻结旧投影和 name 写入转接到同一学生显示姓名 CAS | PostgreSQL `User` / `UserRole` / `StudentProfile` / `Grade` / `AuditLog`、bcrypt；不依赖角色 HTTP 或学习 Module | Student 投影固定提供 account/enrollment 版本、能力与 `grade:<id>` 稳定引用；档案缺失或无年级不会伪造默认值，失效年级失败关闭。旧 compatibility projection 对档案/年级异常显式失败，StudentController 不再通过 StudentService 读写 User/StudentProfile。角色 Controller 只传受信任 actor、原始 body与 IP；不存在 target ID 输入。成功审计只记录固定 changedFields/passwordChanged，拒绝审计只记录有限 reason code |
 | Learning Access P4-B/P4-C | 集中管理亲子关系生命周期，并对学习资源做角色、关系和投影范围决策 | `GuardianRelationState` / `Event`；追加访问 `AuditLog`；`ParentChild` 为 active 兼容投影；`shared_self` 不持久化关系 | `LearningAccess.authorize` / `listBoundLearners` / `listAuthorizedLearners` / `listAuthorizedClasses` / `listGuardianRelationManagement` / `unbindGuardianRelation` / `changeRelation`；仅 #24 内部可用的 roster capture seam | Identity 账号/角色、PostgreSQL/Prisma | 同 ID 双角色返回 `shared_self` 且只限本人且无管理目标；独立家长只管理与启用学生的 active 绑定。解绑 receipt-first、CAS、可重放，立即使兼容投影失效。班主任班级读取在同一关系查询截止点复核账号、teacher 角色、head_teacher 与班级有效性；#24 roster capture 将同一班主任/班级关系与 active learner roster 固定为 revision 并写审计，且不对角色 HTTP 或根入口暴露；管理员特授未激活，学科教师/助教继续失败关闭 |
 | Learning Core P1/P3/#70 | 对外提供版本化学习命令、流式事件和统一结果；内部提供学习闭环、轮次 owner 与 Chat 网络 Seam | Ask 仍通过 Legacy Adapter 修改旧聊天表；微测、订正、变式题与复测实现修改旧练习/错题表；`PaperAssessmentAttempt` 保存 OCR intake 及 server-owned reviewed selection；`LearningRound`/receipt 只由 LearningUnit 写 | `LearningUnit.read` / `execute` / `stream`；内部轮次 owner Port | ContentSupply、Journey 私有 source、Teaching 私有目录、LearningEvidence、Intervention、AI Gateway；不直接依赖角色 Module | 轮次 preview/start/pause/resume 已接入，默认关闭；它不写消息、证据或任务。微测—阐述—3—7 天复测闭环与安全学生试卷确认复用同一证据链；OCR 候选不是学习事实，任务完成仍委托唯一 Intervention owner |

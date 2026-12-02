@@ -1,5 +1,6 @@
 import { BadRequestException, ForbiddenException, Inject, Injectable } from '@nestjs/common'
 import { Prisma, PrismaClient } from '@prisma/client'
+import { CONFIGURED_COACH_CHAT } from './ai-call-metrics'
 
 export function assertStatisticsAccess(user: { roles?: string[] } | undefined) {
   if (!user?.roles?.some(role => role.startsWith('admin_'))) throw new ForbiddenException('仅管理员可查看 AI 调用统计')
@@ -18,7 +19,8 @@ export class AiCallStatisticsService {
     const since = new Date(asOf.getTime() - days * 86400000)
     const observations = Prisma.sql`WITH observations AS (
       SELECT id, operation, model_code, provider, route, streaming, outcome,
-        details, elapsed_ms, first_content_ms, created_at, false AS timed_out FROM public.ai_call_metrics
+        CASE WHEN operation = ${CONFIGURED_COACH_CHAT} THEN NULL ELSE details END AS details,
+        elapsed_ms, first_content_ms, created_at, false AS timed_out FROM public.ai_call_metrics
       UNION ALL
       SELECT -id AS id, CASE source WHEN 'client' THEN 'coach_client_chat' ELSE 'coach_server_chat' END AS operation,
         mode AS model_code, 'internal' AS provider, 'provider_default' AS route, true AS streaming,

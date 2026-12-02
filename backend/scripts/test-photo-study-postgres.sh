@@ -22,6 +22,8 @@ export JWT_SECRET='photo-study-isolated-secret'
 git show 7789e527a506cc1f22ba33d5b02df0d610848f14:backend/prisma/schema.prisma > "$test_root/pre-task.prisma"
 ./node_modules/.bin/prisma db push --schema "$test_root/pre-task.prisma" --skip-generate >/dev/null
 ./node_modules/.bin/prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel "$test_root/pre-task.prisma" > "$test_root/baseline-diff.txt"
+# School organization depends only on the users table in this baseline.
+"$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261202000000_school_organization/migration.sql >/dev/null
 "$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261002000000_photo_question_confirmation/migration.sql >/dev/null
 "$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261002001000_photo_recognition_evidence/migration.sql >/dev/null
 "$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261002002000_photo_structure_lineage/migration.sql >/dev/null
@@ -38,8 +40,9 @@ git show 7789e527a506cc1f22ba33d5b02df0d610848f14:backend/prisma/schema.prisma >
   "$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261024210000_product_analytics_experience_timing/migration.sql >/dev/null
   "$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261026140000_photo_page_agent/migration.sql >/dev/null
   "$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261101010000_photo_saved_questions/migration.sql >/dev/null
-"$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261201090000_wrong_question_review_schedule/migration.sql >/dev/null
-"$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261201140000_wrong_question_reflection/migration.sql >/dev/null
+  "$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261201090000_wrong_question_review_schedule/migration.sql >/dev/null
+  "$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261201140000_wrong_question_reflection/migration.sql >/dev/null
+  "$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261201203000_teaching_class_owner/migration.sql >/dev/null
 ./node_modules/.bin/prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma > "$test_root/schema-diff.txt"
 cmp "$test_root/baseline-diff.txt" "$test_root/schema-diff.txt" || { sed -n '1,120p' "$test_root/schema-diff.txt"; exit 1; }
 node --test --require ts-node/register test/photo-study-batch.postgres.integration.spec.ts

@@ -8,8 +8,11 @@ import { selectTextbookPilot } from '../src/student/local-v19-textbook-coach'
 import 'reflect-metadata'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
-import { buildConversationPrompt } from '../src/rag/conversation-context'
+import { buildConversationPrompt, ConversationContext } from '../src/rag/conversation-context'
+import { RetrievalService } from '../src/rag/retrieval.service'
+import { theoremPageQuestion } from '../src/rag/textbook-theorem-evidence'
 import { StudentService } from '../src/student/student.service'
+import { StudentChatSessionService } from '../src/student/student-chat-session.service'
 import { HttpChatCompletionAdapter } from '../src/learning-core/adapters/ai-gateway/http-chat-completion.adapter'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
 import type { ChatCompletionRequest } from '../src/learning-core/ports/chat-completion.port'
@@ -436,6 +439,250 @@ test('普通选书问答保存实际引用的同版 PDF 原页，不保存与正
   const matched = await ask({ content: '请给两条结论各自的教材依据。' })
   assert.deepEqual(matched?.sources, candidates.slice(1))
   assert.deepEqual(f.messages.at(-1).sources, candidates.slice(1))
+})
+
+test('八上英语原追问只从正文写出有依据的同版页，流式到刷新均一致', async () => {
+  const fixture = createFixture(true)
+  const citationService = new SourceCitationService(fixture.prisma)
+  const candidates = [
+    [10, 'Unit 1 A Fresh Start. Section A.', 'Unit 1 A Fresh Start'],
+    [11, 'Unit 1. We practice calligraphy in our free time.', 'Unit 1 A Fresh Start'],
+    [18, 'Unit 8 A Different Topic. A lesson about cloud formations.', 'Unit 8 A Different Topic'],
+    [19, 'Section B. A class project about the weather forecast.', 'Unit 1 A Fresh Start'],
+  ].map(([page, snippet, chapter], index) => ({
+    citationLabel: `S${index + 1}`, knowledgeBaseId: 11, knowledgeBaseName: '合成八上英语',
+    documentId: 21, documentVersionId: 7, documentVersionRef: 'document-version:21:1',
+    chunkId: 51 + index, documentName: '合成八上英语.pdf', fileType: 'application/pdf',
+    fileHash: 'a'.repeat(64), pageStart: Number(page), pageEnd: Number(page), snippet: String(snippet), chapter: String(chapter),
+  }))
+  let resolved = candidates
+  fixture.session.subject = '英语'
+  fixture.session.grade = '八年级'
+  citationService.resolve = async () => resolved
+  Object.assign(fixture.service, { sourceCitations: citationService })
+  ;(fixture.service as any).retrieval.readConversationContext = async () => ({
+    background: '合成单元正文',
+    chunks: resolved.map(source => ({ ...source, chapterPath: source.chapter, content: source.snippet })),
+  })
+  const firstQuestion = '按目前选的八上英语教材，第一单元英文标题是什么？举一个本单元的活动。'
+  const sourceQuestion = '刚才提到的第一单元标题和练书法，这两个信息能在本册哪一页找到？请给可点开的同版 PDF 原页，找不到就直接说。'
+  const shortQuestion = '请给出刚才标题和活动的可点开的同版教材原页。'
+  const ask = async (content: string) => {
+    const deltas: string[] = []
+    for await (const event of fixture.service.streamMessage(41, 8, undefined, { content })) {
+      if (event.type === 'text_delta') deltas.push(event.text)
+      if (event.type === 'completed') return { ...event, deltas }
+    }
+    assert.fail('受控问答应正常完成')
+  }
+  fixture.setModelReply('标题是 A Fresh Start [S1]，活动是练书法（practice calligraphy）[S2]。')
+  const first = await ask(firstQuestion)
+  assert.match(first.content, /A Fresh Start/)
+  assert.deepEqual(first.sources, candidates.slice(0, 2))
+  assert.ok(first.deltas.length > 1, '普通解释继续即时流式')
+
+  const priorTurn = fixture.messages.slice()
+  const restorePriorTurn = () => { fixture.messages.splice(0, fixture.messages.length, ...priorTurn) }
+  fixture.setModelReply('我无法提供可点击的链接。标题在第 9 页，活动见教材原文。[S3]')
+  const callsBeforeFollowUp = fixture.calls.length
+  const followUp = await ask(sourceQuestion)
+  assert.equal(fixture.calls.length, callsBeforeFollowUp, '纯原页请求不把模型草稿发到学生端')
+  assert.deepEqual(followUp.sources.map(source => source.pageStart), [10, 11])
+  assert.deepEqual(followUp.deltas, [followUp.content])
+  assert.doesNotMatch(followUp.deltas.join(''), /无法提供|第\s*(?:9|18|19)\s*页/)
+  assert.match(followUp.content, /第\s*10\s*页/)
+  assert.match(followUp.content, /第\s*11\s*页/)
+  const restored = (await new StudentChatSessionService(fixture.prisma, {} as any).listMessages(41, 8))
+    .filter(message => message.role === 'assistant').at(-1)
+  assert.deepEqual([restored?.content, restored?.sources], [followUp.content, followUp.sources])
+
+  restorePriorTurn()
+  const nonStreaming = await fixture.service.sendMessage(41, 8, { content: sourceQuestion })
+  assert.deepEqual([nonStreaming.content, nonStreaming.sources], [followUp.content, followUp.sources])
+
+  restorePriorTurn()
+  const shorthand = await ask(shortQuestion)
+  assert.deepEqual(shorthand.sources.map(source => source.pageStart), [10, 11])
+  restorePriorTurn()
+  const natural = await ask('能发一下刚才那两处的同版教材原页吗？我想直接点开。')
+  assert.deepEqual(natural.sources.map(source => source.pageStart), [10, 11])
+  restorePriorTurn()
+  const asksForPages = await ask('请说明刚才的标题和活动在哪一页？请提供同版可点开的教材原页，找不到就说明。')
+  assert.deepEqual(asksForPages.sources.map(source => source.pageStart), [10, 11])
+  assert.deepEqual(asksForPages.deltas, [asksForPages.content], '说明页码和无依据提示仍是纯原页请求')
+
+  for (const sources of [
+    candidates.slice(2),
+    [candidates[0], candidates[3]],
+    [candidates[0], { ...candidates[1], documentVersionId: 8, fileHash: 'b'.repeat(64) }],
+    [],
+  ]) {
+    restorePriorTurn()
+    resolved = sources
+    fixture.setModelReply('教材片段见 [S3][S4]。')
+    const unsupported = await ask(sourceQuestion)
+    assert.deepEqual(unsupported.sources, [])
+    assert.deepEqual(unsupported.deltas, [unsupported.content])
+    assert.match(unsupported.content, /核验/)
+  }
+  assert.equal(fixture.calls.length, callsBeforeFollowUp)
+
+  restorePriorTurn()
+  resolved = candidates
+  fixture.setModelReply('第一单元的英文标题是 A Fresh Start。')
+  const mixed = await ask('请给出同版教材可点开的原页并说明第一单元的英文标题是什么。')
+  assert.match(mixed.content, /英文标题是 A Fresh Start/)
+  assert.ok(mixed.deltas.length > 1, '包含解释的新问题保留普通流式')
+
+  restorePriorTurn()
+  const explanationQuestion = '给我解释一下第一单元标题和练书法的意思，并附上可点开的同版教材原页'
+  const explanation = 'A Fresh Start 表示重新开始。[S1] 练书法是练习有章法地写汉字。[S2]'
+  fixture.setModelReply(explanation)
+  const explained = await ask(explanationQuestion)
+  assert.equal(explained.content, explanation, '混合请求必须保留教学解释')
+  assert.ok(explained.deltas.length > 1, '教学解释从首段开始按普通问答流式显示')
+  assert.deepEqual(explained.sources.map(source => source.pageStart), [10, 11])
+  const explainedOnReload = (await new StudentChatSessionService(fixture.prisma, {} as any).listMessages(41, 8))
+    .filter(message => message.role === 'assistant').at(-1)
+  assert.deepEqual([explainedOnReload?.content, explainedOnReload?.sources], [explained.content, explained.sources])
+
+  restorePriorTurn()
+  const explainedWithoutStream = await fixture.service.sendMessage(41, 8, { content: explanationQuestion })
+  assert.deepEqual([explainedWithoutStream.content, explainedWithoutStream.sources], [explained.content, explained.sources])
+
+  restorePriorTurn()
+  fixture.setModelReply('请说明你要查看第二单元的哪一段。')
+  const otherPages = await ask('请给出 Unit 2 可点开的同版教材原页。')
+  assert.match(otherPages.content, /第二单元/)
+  assert.ok(otherPages.deltas.length > 1, '其他原页需求继续沿原问答路径')
+})
+
+test('普通数学问答先核对同版两条定理的物理页，追问和历史保留实际页码', async () => {
+  const f = createFixture(true)
+  const document = {
+    id: 90120, knowledgeBaseId: 11, fileName: '【教材】八年级下册数学合成.pdf',
+    fileType: 'application/pdf', fileHash: 'd'.repeat(64), qualityStatus: 2,
+    knowledgeBase: { id: 11, name: '合成数学' }, _count: { chunks: 4 },
+  }
+  const pages = [
+    { pageNumber: 10, content: '6.1 菱形的性质与判定\n菱形是平行四边形，其对角线互相平分。\n定理 菱形的对角线互相垂直。' },
+    { pageNumber: 12, content: '判定定理 对角线互相垂直的平行四边形是菱形。' },
+    { pageNumber: 13, content: '随堂练习：用菱形的性质与判定解释对角线是否垂直。' },
+    { pageNumber: 33, content: '第六章复习：菱形，两条对角线，性质和判定。' },
+  ].map((page, index) => ({ ...page, id: index + 1, documentId: document.id, contentType: 'PAGE', sortOrder: index }))
+  const outlines = [{
+    documentId: document.id, chapterLabel: '第六章', chapterTitle: '特殊平行四边形', pageStart: 9, pageEnd: 32,
+    sections: [
+      { sectionTitle: '菱形的性质与判定', sectionCode: '6-1', sectionNo: '6.1', pageNumber: 10 },
+      { sectionTitle: '矩形的性质与判定', sectionCode: '6-2', sectionNo: '6.2', pageNumber: 14 },
+    ],
+  }]
+  let selectedDocument = document
+  let genericChunkReads = 0
+  f.prisma.knowledgeDocument.findMany = async () => [selectedDocument]
+  f.prisma.knowledgeDocument.findUnique = async () => selectedDocument
+  f.prisma.knowledgeBase.findUnique = async () => document.knowledgeBase
+  f.prisma.documentContent = { findMany: async ({ where }: any) => {
+    if (where.documentId !== selectedDocument.id || where.document?.fileHash !== selectedDocument.fileHash) return []
+    return pages.filter(page => page.pageNumber >= where.pageNumber.gte
+      && (where.pageNumber.lte === undefined || page.pageNumber <= where.pageNumber.lte))
+  } }
+  f.prisma.documentOutline = { findMany: async () => outlines }
+  f.prisma.knowledgeChunk = { findMany: async ({ where }: any) => {
+    if (where.id?.in?.length === 0) return []
+    genericChunkReads += 1
+    return pages.slice(2).map(page => ({ ...page, document, chunkIndex: page.sortOrder, metadata: { pageStart: page.pageNumber } }))
+  } }
+  const retrieval = new RetrievalService(f.prisma, {
+    isLexicalMode: () => true, areKnowledgeBasesReady: async () => true,
+  } as any, { getOutline: async () => outlines } as any)
+  Object.assign(f.service, { retrieval, conversation: new ConversationContext(f.prisma, retrieval), sourceCitations: new SourceCitationService(f.prisma) })
+
+  const question = '按所选的八下数学教材，菱形的两条对角线有什么关系？分别说说性质和判定。'
+  const followUp = '刚才这两条结论在教材哪一小节？请只给直接支持性质和判定的 PDF 原页，找不到就说明。'
+  const ask = async (content: string) => {
+    for await (const event of f.service.streamMessage(41, 8, undefined, { content })) {
+      if (event.type === 'completed') return event
+    }
+    assert.fail('问答应保存并正常完成')
+  }
+  const originals = (sources: unknown) => {
+    assert.ok(Array.isArray(sources))
+    return sources.map(source => [source.documentId, source.fileHash, source.chunkId, source.pageStart, source.pageEnd])
+  }
+  const expected = [10, 12].map(page => [document.id, document.fileHash, 0, page, page])
+  f.setModelReply('菱形的对角线**互相垂直且互相平分**。对角线互相垂直的平行四边形是菱形。性质见 PDF **第 33 页**。')
+
+  const first = await ask(question)
+  assert.match(first.content, /互相垂直且互相平分/)
+  assert.match(first.content, /对角线互相垂直的平行四边形是菱形/)
+  assert.doesNotMatch(first.content, /第 33 页/)
+  assert.match(first.content, /\*\*互相垂直且互相平分\*\*/)
+  assert.deepEqual(originals(first.sources), expected)
+  assert.equal(genericChunkReads, 0)
+  assert.equal(f.calls.length, 1)
+  assert.deepEqual(f.calls[0].chunks.map((chunk: any) => chunk.pageStart), [10, 12])
+  assert.match((f.calls[0].chunks[0] as { content: string }).content, /互相平分/)
+
+  const follow = await ask(followUp)
+  assert.match(follow.content, /性质见 PDF 物理第 10 页.*\n判定见 PDF 物理第 12 页/)
+  assert.match(follow.content, /菱形的性质与判定/)
+  assert.deepEqual(originals(follow.sources), expected)
+  assert.equal(f.calls.length, 1, '追问原页直接使用已核实的页码')
+  const restored = (await new StudentChatSessionService(f.prisma, {} as any).listMessages(41, 8))
+    .filter(message => message.role === 'assistant')
+  assert.deepEqual(restored.map(message => message.content), [first.content, follow.content])
+  assert.deepEqual(restored.map(message => originals(message.sources)), [expected, expected])
+
+  const [criterion] = pages.splice(1, 1)
+  const missing = await ask(question)
+  assert.match(missing.content, /无法|不足|没有找到|未找到/)
+  assert.deepEqual(missing.sources, [])
+  assert.equal(f.calls.length, 1, '缺直接定理页时不让模型用练习或复习页补证据')
+
+  pages.splice(1, 0, criterion)
+  assert.deepEqual(originals((await ask(question)).sources), expected)
+  selectedDocument = { ...document, id: 90121, fileHash: 'e'.repeat(64) }
+  const changed = await ask(followUp)
+  assert.match(changed.content, /无法|不足|没有找到|未找到|重新/)
+  assert.deepEqual(changed.sources, [], '相同课名和页码也不能把旧追问换成另一版')
+  assert.equal(f.calls.length, 2)
+
+  assert.equal(theoremPageQuestion('在《九下数学教材》中，菱形的对角线有什么性质和判定？', []), undefined)
+  assert.equal(theoremPageQuestion('第九章讲的菱形对角线有什么性质和判定？', []), undefined)
+  assert.equal(theoremPageQuestion('菱形有哪些性质和判定？', []), undefined)
+})
+
+test('原有非 PAGE 结构化数学索引继续使用已支持的检索及追问', async () => {
+  const knowledgeBaseId = 11
+  const documentId = 90122
+  const candidate = { chunkId: 82, documentId, knowledgeBaseId, documentVersionId: 93,
+    fileName: '【教材】八年级下册数学合成.pdf', content: '合成的结构化正文', score: 1, pageStart: 12 }
+  const fileHash = 'f'.repeat(64)
+  const document = { id: documentId, knowledgeBaseId, fileName: candidate.fileName, fileType: 'pdf', fileHash,
+    _count: { chunks: 1 }, currentReadyVersionId: 93, currentReadyVersion: {
+      id: 93, status: 'ready', parserVersion: 'codex-structured-textbook-rag/v3', sourceFileHash: fileHash,
+      sourceFileNameSnapshot: candidate.fileName, sourceFileType: 'pdf', _count: { chunks: 1 },
+    } }
+  let ordinaryRetrievals = 0
+  const service = new RetrievalService({
+    knowledgeDocument: { findMany: async () => [document] },
+    documentVersionContent: { findMany: async () => assert.fail('旧结构化索引没有 PAGE 格式') },
+  } as any, { areKnowledgeBasesReady: async () => true } as any, {} as any)
+  Object.assign(service, {
+    readConversationBackground: async () => '合成教材背景',
+    retrieve: async () => { ordinaryRetrievals += 1; return [candidate] },
+  })
+  const question = '菱形的两条对角线有什么关系？分别说说性质和判定。'
+  const pinned = await (service as any).captureSnapshot([knowledgeBaseId], undefined, false, true)
+  assert.equal(pinned.get(documentId).versionId, null)
+  assert.equal(pinned.get(documentId).readyParserVersion, document.currentReadyVersion.parserVersion)
+  const first = await service.readConversationContext(question, [knowledgeBaseId], [])
+  const follow = await service.readConversationContext('刚才这两条结论在哪一小节？请给 PDF 原页。', [knowledgeBaseId], [
+    { role: 'user', content: question }, { role: 'assistant', content: '合成答复。' },
+  ])
+  assert.deepEqual([first.chunks, follow.chunks], [[candidate], [candidate]])
+  assert.equal(ordinaryRetrievals, 2)
 })
 
 test('未选教材的普通消息直接调用模型，不检索教材也不附加教练提示词', async () => {

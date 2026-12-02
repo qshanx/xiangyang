@@ -239,6 +239,7 @@ Gateway 的 `AI_GATEWAY_MODEL_ROUTES` direct 路由新增可选布尔 `disableTh
 | GET | `URL /lessons/:id` | 正整数课时 ID | 经 `LearnerCourseJourney.read({ view: 'lesson' })` 返回旧课时、进度和前后导航 JSON |
 | GET | `URL /learning-lessons/:lessonRef/learning-round-preview?knowledgePointRef?` | canonical `lesson:<正整数>`、可选 canonical `knowledge-point:<正整数>`；无未知 query/body；可传 `X-Request-Id`、`X-Correlation-Id` | canonical Journey→Round handoff；仅 `activeRole=student` 本人；`Cache-Control: private, no-store`；原样把 stable refs 交给 `LearningUnit.read({ view: 'learning_round_preview' })`，返回服务端权威 `target`、`goalVersion`、候选正式知识点及 `start_learning` action；零写入，不创建聊天/证据/任务 |
 | GET | `URL /learning-tasks/:taskRef/learning-round-preview` | canonical `daily-task:<正整数>`；无 query/body；可传 `X-Request-Id`、`X-Correlation-Id` | 仅 `activeRole=student` 本人；HTTP 只交付 stable task ref。LearningUnit 重新授权并只接受当前 pending 的 `teacher_assignment`（恰好一个正式目标）或窗口内 `spaced_retest`（既有因果链），再解析 canonical lesson/knowledge point 和 opaque sourceVersion 并合入 goalVersion；未知、失权、已完成/取消、非正式目标、未到期或过期均失败关闭。preview 零写入。 |
+| GET | `URL /learning-tasks/:taskRef/learning-round` | canonical `daily-task:<正整数>`，无 query/body | 仅认证学生本人，`Cache-Control: private, no-store`。返回 `{ view: 'learning_round', round }`，只回读该教师知识点任务的已完成轮次并复核原回执。无本人已完成轮次时 `round:null`，前端随后使用原预览入口。回执或授权校验失败返回既有业务错误。 |
 | GET | `URL /learning-wrong-questions/:wrongQuestionRef/learning-round-preview?knowledgePointRef?` | canonical `wrong-question:<正整数>`、可选 canonical `knowledge-point:<正整数>`；无未知 query/body；可传 `X-Request-Id`、`X-Correlation-Id` | 仅 `activeRole=student` 本人；LearningUnit 从 WrongQuestionBook 重新授权、读取 current lifecycle/source fence 和正式课时/KP。pending 且无正式知识点时返回仅含 `correction` 的订正目标；resolved 且无知识点只返回 `invalid_state` + `return_to_wrong_book`。多知识点未明确选择失败关闭；preview 零写入，不返回答案或 grader 数据。 |
 | GET | `URL /lessons/:lessonId/learning-round-preview?knowledgePointId?` | 正整数课时/可选正式知识点；可传 `X-Request-Id`、`X-Correlation-Id` | 旧数字兼容 Adapter；与 canonical preview 委托同一 `LearningUnit.read`，仅转换边界输入 |
 | GET | `URL /learning-lessons/:lessonRef/learning-round` | canonical `lesson:<正整数>`；无 query/body；可传 `X-Request-Id`、`X-Correlation-Id` | canonical lesson-scoped current read；仅 `activeRole=student` 本人；`Cache-Control: private, no-store`；经 `LearningUnit.read({ view:'learning_round', lessonRef })` 重新校验匹配轮次的授权、教材和目标版本。当前 active 不属于该课时或不存在时都返回 `{ view:'learning_round', round:null }`，不泄露另一课时目标 |
@@ -436,6 +437,7 @@ V1 必须保留的特殊语义：
 - 流式请求找不到或无权访问会话时，返回 `event: error` + `CHAT_SESSION_NOT_FOUND`；已写出 SSE 头后的业务异常也以同一 `{ errorCode, message }` 形状发送。客户端可据此显示提示或走既有非流式降级，不能依赖错误文案判断。
 - 当前实现先持久化用户消息，再产生与持久化助手消息；这是现状，不是未来的事务目标。
 - 普通 V1 非流响应和普通 SSE `done` 只有在 LearningUnit 已从当前学生授权范围与正式 membership 选出候选时才带 `goalSuggestion`；它始终由服务端生成，客户端、模型或请求体不能传入 lesson、知识点或 fence。没有建议时不新增字段；V2 与 round-aware SSE 不使用此字段。
+- 普通 SSE 在本次已输出文字增量、且已保存答复与增量拼接值不同时，`done` 附可选的 `content`。支持该字段的客户端用它替换草稿，缺少该字段时沿用文字增量。仍在流式生成时即时展示增量。
 - `POST /api/student/tutor-answers/feedback` 只接受 opaque `answerRef`、`rating`、（仅不满意时必填的）`category`、可选 `detail` / `correction` 与替换既有反馈时必填的 `expectedStateVersion`；不得接受 V1 数字 message ID。它只允许本人已持久化 assistant 回答，并由 TutorQualityFeedback 在私有 Adapter 内恢复并冻结问题、回答与来源安全快照；不写 LearningEvidence、任务、Insight 或 RAG。每次提交返回 canonical `feedbackRef` / `revisionRef` / `stateVersion`；同键同载荷精确重放原回执、同键异载荷冲突，相同载荷为 no-op，A→B→A 形成不可变 revision。
 - `GET /api/knowledge-admin/tutor-feedback` 与 `GET /api/knowledge-admin/tutor-feedback/:feedbackRef` 只对当前启用的精确 `admin_quality_reviewer` 且当前拥有 `tutor_feedback:review` 的账号返回 pending 负反馈；`POST /api/knowledge-admin/tutor-feedback/:feedbackRef/review` 只接受 `{ revisionRef, decision: 'accepted'|'dismissed', expectedStateVersion }`，必须带非空 `Idempotency-Key`。关闭同事务持久化 reviewer、decision、reviewedAt 及 receipt；同键同载荷重放，同键异载荷返回冲突。三条路由都是 `private, no-store`，不返回 learner、用户、会话、附件或下载地址；复核不修改教材、模型或学习状态。旧 `GET /api/knowledge-admin/benchmark/feedback` 仅保留为同一安全投影，不再读取或返回 V2 原始反馈字段。
 - 删除已验证为本人的会话时，V1 单会话软删仅将 answer identity 标为 `soft_deleted` 并递增 identityVersion，保留 canonical tutor-quality receipt、revision 与 aggregate；随后 resolve、学生历史覆盖、管理 list/detail/review 与再次提交均不可见或失败关闭。V1 clearAll 与 V2 单删/清空才在同一事务先锁 identity，再按 receipt、revision、aggregate、identity 顺序物理清理，之后继续删除消息/会话；任何 participant 失败整单回滚，跨用户会话不触发清理。
@@ -603,7 +605,7 @@ interface WrongQuestionBook {
 - `GET /student/wrong-questions` 路由和旧 JSON 字段保持兼容；角色 Controller 只 import 根 `backend/src/learning-core/public/v1`。家长和教师未来读取聚合投影，不通过该 Interface 获得学生原始答案。
 - Stage A 的 lifecycle 安全读只返回 stable `wrongQuestionRef` / `questionRef`、正式 `contentRefs`、正式 `knowledgePointRefs`、`pending|resolved`、版本与安全展示字段；不返回答案、原始 content hash、题目数字 ID 或写入 token。其 `sourceVersion` 必须同时绑定 lifecycle 自身版本、已审核或已停用题目的 `reviewVersion` / `contentHash`、正式课时归属和完整题目→知识点关联；其中任一权威来源缺失或变化均失败关闭或使旧 fence 失效。已停用题仅供历史读取，action 固定 `none` 且 writer 拒绝新的订正。此为 `Related to #78` 的 A0，尚未创建 round、assessment 或知识点掌握闭环。
 
-该切片只迁移错题本读侧；订正、变式练习继续由 LearningUnit 拥有。旧手工 master 路由仍在兼容窗，但已由学生角色私有兼容 Adapter 独占：它只校验本人并写旧 `isMastered` / `masteredAt`，不能修改 `wrongCount` 或 canonical `resolved`，也不再经过 `StudentService`。错题 AI 分析由学生角色私有深 Module 承担，其 Gateway/兼容边界见 P1-G。
+该切片只迁移错题本读侧；订正、变式练习继续由 LearningUnit 拥有。旧手工 `POST /student/wrong-questions/:id/master` 由学生角色私有兼容 Adapter 保留。它在一次更新中校验本人和错题有效状态，仅写旧 `isMastered` / `masteredAt`。错题不存在、属于其他学生或已因结构修订退役时，返回既有的 404，退役题也不进入旧掌握投影。`wrongCount` 与 canonical `resolved` 继续由原流程维护。错题 AI 分析由学生角色私有深 Module 承担，其 Gateway/兼容边界见 P1-G。
 
 ## 已激活的 LearnerCourseJourney Interface（课程旅程读侧）
 
@@ -848,6 +850,14 @@ interface LearningEvidence {
 
 P2-A 不表示全部学习事实已迁移。旧练习提交旁路、学生每日任务完成和教师任务发布/反馈已收口；家长支持和其他旧进度写入仍处于兼容窗。
 
+<a id="test-center-published-question-attempts"></a>
+
+### 测试中心公布的逐题作答事实（#519）
+
+- 教师首次公布成绩时，从该提交绑定的冻结卷、学生提交答案和教师最终逐题分数生成 `LearnerQuestionAttempt`。来源为 `test_center`，作答事实的 `sourceRef` 为 `test_center:<attemptId>`，错题记录保留 `test-attempt:<attemptId>` 的 `sourceContextRef`。每道题的版本与摘要必须匹配原确认记录。满分、零分、部分得分分别记录，缺答保存 JSON null。
+- 作答事实、公布状态、原错题逻辑和审计同事务。重试同一个已公布提交返回原结果。重新派发有新的提交身份。无法核验旧题版的成绩按原兼容路径公布，审计记录未形成事实的题数。实际写入失败会使公布事务回滚。
+- 无冻结知识点和逐题用时的记录保存零个关联和空用时。本期无画像投影、评分更正、旧已公布数据迁移或新 HTTP 字段。发布应先应用数据库检查迁移再切换后端。回退后端时保留已记录的追加式事实与兼容检查。
+
 ## P2-D LearningEvents v1 与事务型 Outbox 契约
 
 `backend/src/learning-core/public/v1/` 公开一个订阅行为，不公开 Outbox 仓储或轮询控制：
@@ -1052,6 +1062,8 @@ V2 payload、事件和 replay 不得含 ORM ID、答案、题目正文、讲解�
 
 #494 和 #880 的列表行内配置沿用现有创建和更新入口。可选 `coachScope: { subjectId: number | null; materialId: number | null }` 随指令回读，省略时保留原配置。双空适用全局，仅指定学科适用该学科全部教材。选择具体教材时同时提供所属学科；`materialId` 对应学生「选择教材」里所选的具体材料，与教材所属版本字典分组分开。服务端校验材料与学科关系，在原版本发布事务内拒绝同一已发布范围的重复指令。`GET /prompt-admin/coach-scope-options` 仅允许当前超级管理员角色访问，沿用 `prompt:view`，返回 `{ subjects: [{ id, name }], textbooks: [{ id, name, subjectId, gradeName }] }`，其中 `textbooks[].id` 对应 `materialId`，`gradeName` 可为空。未显式配置范围的指令继续使用旧知识库绑定。
 
+`GET /prompt-admin/:id/usage` 要求当前超级管理员及 `prompt:view`，在指令库的生效审计中返回当前发布版本、该版本最近成功采用及所有版本最近一次成功采用。没有对应证据时该项为空。响应只投影版本标签、采用时间和模型路由别名。保存、选择、失败或取消不计为成功采用。接口覆盖经过网关的教材/知识点配置教练流式回答，普通指令列表和历史读取沿原权限。
+
 教学范围取自服务端已授权且所选的材料。新选择按具体教材、学科、全局筛选，再走现有教学选择与版本固定。选中同学科的多册时匹配学科范围；材料范围无法确定时使用全局或现有兼容规则。已有会话沿用固定版本及现行换目标条件。空会话在首条消息写入前换教材时清除旧指令引用，下一次发送重新选择。范围和旧绑定保存在现有配置与不可变 JSON 快照，无需数据库迁移；回滚前可停用显式范围规则，旧版仍能读取旧知识库绑定。
 
 发布在事务中生成不可变 KnowledgePromptVersion，并更新 currentVersionId；同内容保存不生成重复版本。升级为教练指令时脱离旧知识库 1:1 写入口；旧 N:N 默认指令保留兼容。DELETE 语义改为停用并保留历史，不再物理删除；释放默认绑定。停用后下一轮提问停止使用该指令，已经开始的模型请求不做远程撤回。
@@ -1139,3 +1151,18 @@ Schema 为 additive migration `20260904090000_pin_coach_instruction_version`，�
 ### #1296 桌面拍题完成后返回批次
 
 从桌面上传批次开始的同题辅导在保存后留在原会话，学生可主动返回同一批次。授权后的 `BatchView` 候选可带 `coachingCompleted?: true`，由本人关联拍题会话的已保存完成回执投影。字段定义见 `backend/src/student/photo-study/photo-study.types.ts`。旧响应缺少该字段时照常显示既有的继续学习入口。该投影不改变原题判定、收录状态或掌握度。前后端可独立回滚，无数据迁移。
+
+## 学校档案与教师任职
+
+管理工作区的「学校与任职」仅向当前 `admin_super` 开放。`SchoolOrganization` 通过 `/api/admin/school-organization` 提供以下接口，公开字段和输入约束见 `backend/src/school-organization/school-organization.contract.ts`。
+
+| 方法和相对路径 | 操作 |
+| --- | --- |
+| `GET /schools` | 按 `query` 搜索学校名称或编码，按 `page` 分页 |
+| `POST /schools`、`PATCH /schools/:schoolId` | 新增、编辑和启停学校。编码在去除首尾空白后全局唯一 |
+| `GET /teachers` | 按 `query` 查询启用教师，返回最多 20 个标识和名称 |
+| `GET /schools/:schoolId/appointments` | 按 `page` 回读该校任职，包括离职记录 |
+| `PUT /schools/:schoolId/appointments/:teacherId` | 任命或恢复启用教师的任职，重复提交复用该校与教师的唯一关系 |
+| `POST /schools/:schoolId/appointments/:teacherId/leave` | 标为离职并保留关系历史，重复离职返回原记录 |
+
+任职 `role` 为 `teacher` 或 `school_admin`，只记录该校职责。学校和任职的 `status` 为 `1` 或 `0`，分别表示启用／停用、在职／离职。停用学校可以回读与办理离职。新表零回填，既有班级、账号和授权保持当前数据库结构。应用回滚时一并撤回新页面与 API，保留新增表及已录入档案，重启旧版本无需降级数据库。

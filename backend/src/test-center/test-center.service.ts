@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common'
 import { Prisma, PrismaClient } from '@prisma/client'
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
@@ -10,7 +10,8 @@ import sharp = require('sharp')
 import { z } from 'zod'
 import { bumpTeacherReviewedWrongQuestionBookRevision, recordTeacherReviewedTestCenterWrongQuestion } from '../learning-core/correction/adapters/test-center-teacher-reviewed-wrong-question-recorder'
 import { TestCenterAi } from './test-center.ai'
-import { answersSchema, canWrite, draftSchema, gradesSchema, normalizeRecognitionQuestion, objectiveGrade, parse, readyQuestions, studentSnapshot, TestQuestion, validateAnswers } from './test-center.domain'
+import { answersSchema, canWrite, draftSchema, gradesSchema, normalizeRecognitionQuestion, objectiveGrade, parse, readyQuestions, studentSnapshot, TestQuestion, testQuestionContentHash, validateAnswers } from './test-center.domain'
+import { recordPublishedTestCenterAttempts } from './test-center-published-attempts'
 import { ProductAnalyticsService, type TestCenterBlockAction } from '../product-analytics/product-analytics.service'
 
 const json = (value: unknown) => value as Prisma.InputJsonValue
@@ -197,7 +198,7 @@ export class TestCenterService {
       const questions = [] as TestQuestion[]
       for (const q of draft.questions) {
         // Reviewed test questions have no course/knowledge-point placement in V1.
-        const record = await tx.question.create({ data: { questionBankId: bank.id, type: { single: 'single_choice', multiple: 'multiple_choice', boolean: 'true_false', blank: 'fill_blank', written: 'short_answer' }[q.type], title: [q.material, q.stem].filter(Boolean).join('\n\n'), content: json(q), correctAnswer: q.answer, analysis: q.analysis, createdById: userId, subjectId: subject?.id, origin: 'test_center', sourceRef: `test:${id}:${p.revision}:${q.id}`, sourceLabel: p.title, authoringState: 'published_unbound', reviewStatus: 'approved', reviewVersion: 1, contentHash: createHash('sha256').update(JSON.stringify(q)).digest('hex'), reviewedById: userId, reviewedAt: new Date(), contentVersion: 1, placementVersion: 0, score: q.maxCenti / 100, options: { create: q.options.map((o, i) => ({ ...o, sortOrder: i, isCorrect: q.answer.split(',').includes(o.label) ? 1 : 0 })) } } })
+        const record = await tx.question.create({ data: { questionBankId: bank.id, type: { single: 'single_choice', multiple: 'multiple_choice', boolean: 'true_false', blank: 'fill_blank', written: 'short_answer' }[q.type], title: [q.material, q.stem].filter(Boolean).join('\n\n'), content: json(q), correctAnswer: q.answer, analysis: q.analysis, createdById: userId, subjectId: subject?.id, origin: 'test_center', sourceRef: `test:${id}:${p.revision}:${q.id}`, sourceLabel: p.title, authoringState: 'published_unbound', reviewStatus: 'approved', reviewVersion: 1, contentHash: testQuestionContentHash(q), reviewedById: userId, reviewedAt: new Date(), contentVersion: 1, placementVersion: 0, score: q.maxCenti / 100, options: { create: q.options.map((o, i) => ({ ...o, sortOrder: i, isCorrect: q.answer.split(',').includes(o.label) ? 1 : 0 })) } } })
         questions.push({ ...q, questionId: record.id })
       }
       const v = await tx.testCenterVersion.create({ data: { paperId: id, revision: p.revision, snapshot: json({ title: p.title, subject: p.subject, questions }) } })
@@ -337,8 +338,14 @@ export class TestCenterService {
         await recordTeacherReviewedTestCenterWrongQuestion(tx, { attemptId: id, attemptRevision: a.revision, studentId: a.studentId, question: { id: q.id, questionId: q.questionId!, answer: q.answer }, answer, reviewComment: g.comment })
       }
       await bumpTeacherReviewedWrongQuestionBookRevision(tx, a.studentId)
-      await tx.testCenterAttempt.update({ where: { id }, data: { state: 'published', revision: { increment: 1 }, finalGrades: json(input.grades), totalCenti, reviewedAt: new Date(), reviewerId: userId } })
-      await this.audit(tx, userId, id, 'publish', { grades: input.grades, totalCenti })
+      const reviewedAt = new Date()
+      await tx.testCenterAttempt.update({ where: { id }, data: { state: 'published', revision: { increment: 1 }, finalGrades: json(input.grades), totalCenti, reviewedAt, reviewerId: userId } })
+      const recorded = await recordPublishedTestCenterAttempts(tx, {
+        attempt: a, questions, answers, grades: input.grades, reviewedAt,
+      })
+      await this.audit(tx, userId, id, 'publish', {
+        grades: input.grades, totalCenti, questionAttemptFacts: { recorded, unverified: questions.length - recorded },
+      })
       return { success: true, totalCenti }
     })
   }

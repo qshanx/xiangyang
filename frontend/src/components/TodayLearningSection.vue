@@ -144,7 +144,7 @@
           <span v-if="selectedScope?.dueCount" class="status-line">{{ selectedScope.dueCount }} 个待复习</span>
           <h3>{{ selectedScope ? '选择教材后开始复习' : '先选择要复习的教材' }}</h3>
           <p>{{ selectedScope?.pausedCount ? '上次已暂停，可以回到词汇学习继续。' : selectedScope?.dueCount ? '先复习到期的单词，再接着学新词。' : selectedScope?.unfinishedCount ? '接着当前课时学新词，随时可以暂停。' : selectedScope ? '当前教材首学已完成，等待下次复习。' : '各教材的学习进度分别保存。' }}</p>
-          <router-link v-if="selectedScope" class="button-primary" :to="{ path: '/student/ai-teacher/vocabulary', query: { ...scopeQuery, from: 'today' } }">{{ selectedScope.dueCount ? '开始复习' : '进入背词' }}</router-link>
+          <router-link v-if="selectedScope" class="button-primary" :to="{ path: '/student/ai-teacher/vocabulary', query: { ...scopeQuery, from: 'today', reviewDue: selectedScope.dueCount && !selectedScope.pausedCount ? '1' : undefined } }">{{ selectedScope.dueCount ? '开始复习' : '进入背词' }}</router-link>
         </template>
         <template v-else><h3>还没有可复习的单词</h3><p>教材词库准备好后，就可以从这里开始。</p></template>
       </article>
