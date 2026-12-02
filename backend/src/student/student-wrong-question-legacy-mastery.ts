@@ -1,12 +1,8 @@
-import type { Prisma, PrismaClient } from '@prisma/client'
+import { Prisma, type PrismaClient } from '@prisma/client'
 
 const legacyMasterySelect = {
   id: true,
   isMastered: true,
-} satisfies Prisma.WrongQuestionSelect
-
-const legacyMasteryOwnershipSelect = {
-  id: true,
 } satisfies Prisma.WrongQuestionSelect
 
 const legacyMasteryUpdateSelect = {
@@ -19,10 +15,6 @@ type LegacyMasteryRow = Prisma.WrongQuestionGetPayload<{
   select: typeof legacyMasterySelect
 }>
 
-type LegacyMasteryOwnershipRow = Prisma.WrongQuestionGetPayload<{
-  select: typeof legacyMasteryOwnershipSelect
-}>
-
 type LegacyMasteryUpdateRow = Prisma.WrongQuestionGetPayload<{
   select: typeof legacyMasteryUpdateSelect
 }>
@@ -30,15 +22,11 @@ type LegacyMasteryUpdateRow = Prisma.WrongQuestionGetPayload<{
 type LegacyMasteryStore = {
   wrongQuestion: {
     findMany(args: {
-      where: { userId: number }
+      where: { userId: number; photoSupersededAt: null }
       select: typeof legacyMasterySelect
     }): Promise<LegacyMasteryRow[]>
-    findFirst(args: {
-      where: { id: number; userId: number }
-      select: typeof legacyMasteryOwnershipSelect
-    }): Promise<LegacyMasteryOwnershipRow | null>
     update(args: {
-      where: { id: number }
+      where: { id: number; userId: number; photoSupersededAt: null }
       data: { isMastered: number; masteredAt: Date | null }
       select: typeof legacyMasteryUpdateSelect
     }): Promise<LegacyMasteryUpdateRow>
@@ -76,7 +64,6 @@ export function createPrismaLegacyMasteryStore(prisma: PrismaClient): LegacyMast
   return {
     wrongQuestion: {
       findMany: args => prisma.wrongQuestion.findMany(args),
-      findFirst: args => prisma.wrongQuestion.findFirst(args),
       update: args => prisma.wrongQuestion.update(args),
     },
   }
@@ -88,27 +75,25 @@ implements StudentWrongQuestionLegacyMastery {
 
   async list(userId: number): Promise<Map<number, number>> {
     const rows = await this.store.wrongQuestion.findMany({
-      where: { userId },
+      where: { userId, photoSupersededAt: null },
       select: legacyMasterySelect,
     })
     return new Map(rows.map(row => [row.id, row.isMastered]))
   }
 
   async set(input: SetStudentWrongQuestionLegacyMastery): Promise<StudentWrongQuestionLegacyMasteryOutcome | null> {
-    const existing = await this.store.wrongQuestion.findFirst({
-      where: { id: input.wrongQuestionId, userId: input.userId },
-      select: legacyMasteryOwnershipSelect,
-    })
-    if (!existing) return null
-
     const updated = await this.store.wrongQuestion.update({
-      where: { id: existing.id },
+      where: { id: input.wrongQuestionId, userId: input.userId, photoSupersededAt: null },
       data: {
         isMastered: input.isMastered ? 1 : 0,
         masteredAt: input.isMastered ? new Date() : null,
       },
       select: legacyMasteryUpdateSelect,
+    }).catch((error: unknown) => {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') return null
+      throw error
     })
+    if (!updated) return null
 
     return {
       wrongQuestionId: updated.id,

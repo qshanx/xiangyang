@@ -282,6 +282,7 @@ export class TutorConversationHandler {
       ...(command.learningRequirements !== undefined ? { learningRequirements: command.learningRequirements } : {}),
       ...(this.contentCatalog && scopeChanged ? { subject: subjects.length === 1 ? subjects[0] : subjects.length > 1 ? '跨学科' : '' } : {}),
       selectedKbIds: JSON.stringify(availableKnowledgeBases.map(ref => Number(ref.slice('knowledge-base:'.length)))),
+      ...(scopeChanged ? { instructionVersionId: null } : {}),
     }
     if (!this.store.chatSession.updateMany) throw new LearningCoreError('dependency_unavailable', '会话知识库服务暂不可用')
     const updated = await this.store.chatSession.updateMany({

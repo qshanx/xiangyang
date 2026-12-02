@@ -201,6 +201,100 @@ test('教师任务主建议与折叠复测保留各自 taskRef，不被课程入
  }} finally { await browser.close() }
 })
 
+test('教师任务原地址刷新及新标签只读回已完成轮次，空结果才进入预览', { skip: !base || !chrome, timeout: 60000 }, async () => {
+ const { default: puppeteer } = await import('puppeteer-core')
+ const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+ const taskAddress = taskRef => `${base}/student/ai-teacher?taskRef=${encodeURIComponent(taskRef)}`
+ const target = {
+  contract: 'goal-contract.v1', kind: 'knowledge_point', source: 'teacher_task', lessonRef: 'lesson:21',
+  courseRef: 'course:3', lessonTitle: '合成教师课时', knowledgePointRef: 'knowledge-point:8', knowledgePointTitle: '分数的意义',
+  contentRefs: ['knowledge-base:4'], completionPath: ['explanation', 'micro_assessment', 'teachback', 'spaced_retest'],
+ }
+ const goalVersion = 'a'.repeat(64)
+ const recoveryAction = { code: 'return_to_lesson', lessonRef: target.lessonRef }
+ const closedRound = {
+  roundRef: 'learning-round:1', target, goalVersion, roundVersion: 5, state: 'completed', phase: 'completed',
+  primaryAction: { code: 'view_spaced_retest' }, recoveryAction, correlationId: 'synthetic-511',
+ }
+ const pendingPreview = {
+  view: 'learning_round_preview', target, goalVersion, entryAssessment: { kind: 'first_learning' },
+  knowledgePointCandidates: [{ knowledgePointRef: target.knowledgePointRef, title: target.knowledgePointTitle }],
+  recommendedKnowledgePointRef: target.knowledgePointRef, primaryAction: { code: 'start_learning' }, recoveryAction,
+ }
+ const requests = [], writes = []
+ const taskPath = /^\/api\/student\/learning-tasks\/(daily-task:\d+)\/(learning-round(?:-preview)?)$/
+ async function preparePage(context) {
+  const page = await context.newPage()
+  await page.setViewport({ width: 1440, height: 900 })
+  await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'synthetic-today-completed-task'))
+  await page.setRequestInterception(true)
+  page.on('request', req => {
+   const url = new URL(req.url()), path = decodeURIComponent(url.pathname)
+   if (!path.startsWith('/api/')) return void req.continue()
+   if (req.method() !== 'GET' && path !== '/api/product-analytics/events') writes.push(path)
+   const task = taskPath.exec(path)
+   let status = 200, data = []
+   let error
+   if (path === '/api/auth/me') data = { activeRole: 'student', availableRoles: ['student'] }
+   if (task) {
+    const [, taskRef, endpoint] = task
+    requests.push([req.method(), taskRef, endpoint])
+    if (endpoint === 'learning-round-preview') {
+     if (taskRef === 'daily-task:41') { status = 409; error = { errorCode: 'invalid_state' } }
+     else data = pendingPreview
+    } else if (taskRef === 'daily-task:43') {
+     status = 404; error = { errorCode: 'not_found', message: '学习轮次不存在' }
+    } else if (taskRef === 'daily-task:44') {
+     status = 404; error = { message: `Cannot GET ${url.pathname}` }
+    } else {
+     data = { view: 'learning_round', round: taskRef === 'daily-task:41' ? closedRound : null }
+    }
+   }
+   void req.respond({
+    status, contentType: 'application/json',
+    body: JSON.stringify(error ? { code: status, data: null, ...error } : { code: 200, data }),
+   })
+  })
+  return page
+ }
+ try {
+  const original = taskAddress('daily-task:41')
+  const page = await preparePage(browser.defaultBrowserContext())
+  const expectCompleted = async tab => {
+   await tab.waitForFunction(() => document.querySelector('.learning-round-panel')?.textContent.includes('合成教师课时 · 分数的意义 · 本轮已结束'), { timeout: 7000 })
+   assert.equal(tab.url(), original)
+   assert.equal(await tab.$eval('.learning-round-panel', panel => panel.textContent.includes('开始本节学习')), false)
+  }
+  await page.goto(original)
+  await expectCompleted(page)
+  await page.reload()
+  await expectCompleted(page)
+  const fresh = await browser.createBrowserContext()
+  const reopened = await preparePage(fresh)
+  await reopened.goto(original)
+  await expectCompleted(reopened)
+  await fresh.close()
+
+  for (const taskRef of ['daily-task:42', 'daily-task:44']) {
+   await page.goto(taskAddress(taskRef))
+   await page.waitForFunction(() => document.querySelector('.learning-round-panel')?.textContent.includes('开始本节学习'), { timeout: 7000 })
+   assert.equal(page.url(), taskAddress(taskRef))
+  }
+  await page.goto(taskAddress('daily-task:43'))
+  await page.waitForFunction(() => document.querySelector('.learning-round-panel')?.textContent.includes('学习目标暂时不可用'), { timeout: 7000 })
+  assert.equal(page.url(), taskAddress('daily-task:43'))
+  assert.deepEqual(requests, [
+   ...Array.from({ length: 3 }, () => ['GET', 'daily-task:41', 'learning-round']),
+   ['GET', 'daily-task:42', 'learning-round'], ['GET', 'daily-task:42', 'learning-round-preview'],
+   ['GET', 'daily-task:44', 'learning-round'], ['GET', 'daily-task:44', 'learning-round-preview'],
+   ['GET', 'daily-task:43', 'learning-round'],
+  ])
+  assert.deepEqual(writes, [])
+ } finally {
+  await browser.close()
+ }
+})
+
 test('课程已绑定教材但无知识点时仍可进入，共享会话切换保留历史与草稿', { skip: !base || !chrome, timeout: 45000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
  const browser = await puppeteer.launch({executablePath:chrome,headless:true,args:['--no-sandbox']})
