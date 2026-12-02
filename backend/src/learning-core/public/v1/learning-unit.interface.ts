@@ -808,6 +808,11 @@ export type ResumeLearningRoundCommand = {
   confirmSwitch?: LearningRoundConfirmSwitchAction
 }
 
+export type WrongQuestionReviewIntent = {
+  cycleId: number
+  completedThrough: 0 | 3 | 7
+}
+
 export type SubmitCorrectionCommand = {
   type: 'submit_correction'
   actor: ActorContext
@@ -815,6 +820,7 @@ export type SubmitCorrectionCommand = {
   wrongQuestionRef: string
   answer: string
   durationSeconds?: number
+  review?: WrongQuestionReviewIntent
 }
 
 export type SubmitVariantPracticeCommand = {
