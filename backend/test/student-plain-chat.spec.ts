@@ -1098,7 +1098,8 @@ for (const streaming of [false, true]) {
     const options = f.calls[1].options
     assert.deepEqual(options.instructionPrompts, ['解释分数时请使用相同大小的整体。'])
     assert.deepEqual(options.historyMessages.map((m: any) => m.role), ['user', 'assistant'])
-    assert.match(buildConversationPrompt('', options), /课堂约定[\s\S]*相同大小的整体/)
+    const system = buildConversationPrompt('', options)
+    assert.match(system, /一、知识学习闭环[\s\S]*课堂约定[\s\S]*相同大小的整体/)
     assert.equal(f.messages.length, 4)
   })
 }
