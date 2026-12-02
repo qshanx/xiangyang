@@ -73,7 +73,7 @@ Gateway 的 `AI_GATEWAY_MODEL_ROUTES` direct 路由新增可选布尔 `disableTh
 
 新客户端创建批次时在现有 `POST /student/photo-study/batches` 请求增加可选 `incremental: true`，仅允许 collect/batch，创建 contractVersion 3；缺省不变，旧批次继续原流程。请求身份包含该标记。
 
-`POST /student/photo-study/candidates/:id/record` 复用 `photo-agent-contract.ts` 的 `PHOTO_SAVE_COMMAND_SCHEMA` 和 `PHOTO_SAVED_RESULT_SCHEMA`。对已持久化且属于本人的整页候选，用户显式记录时保存 `PhotoSavedQuestion`，保留原图、题面与已有判断；空白作答、未完成判断、不完整题面或模型判错均不伪造错题发生，也不以完整性作记录门槛。它不改变旧 `save-to-book` 和批量错题收录语义。请求号以本人、候选、指纹保护回放，候选及批次版本、目标本归属需核对；重复请求不得创建重复记录。新记录由已有 `GET saved-questions` 读取。
+`POST /student/photo-study/candidates/:id/record` 复用 `photo-agent-contract.ts` 的 `PHOTO_RECORD_COMMAND_SCHEMA` 和 `PHOTO_SAVED_RESULT_SCHEMA`。对已持久化且属于本人的整页候选，用户显式记录时保存 `PhotoSavedQuestion`，保留原图、题面与已有判断；空白作答、未完成判断、不完整题面或模型判错均不伪造错题发生，也不以完整性作记录门槛。它不改变旧 `save-to-book` 和批量错题收录语义。请求号以本人、候选、指纹保护回放，候选及批次版本、目标本归属需核对；重复请求不得创建重复记录。新记录由已有 `GET saved-questions` 读取。
 
 `POST /student/photo-study/pages/:id/transcribe/incremental-stream` 接受 `PHOTO_INCREMENTAL_STREAM_COMMAND_SCHEMA`（兼容既有流请求并支持可选原图像素选区）；新 `delta` 的机器形状为 `PHOTO_INCREMENTAL_DELTA_SCHEMA`，只通知已持久化 candidateId，客户端读取本人批次取得权威数据。最终 `done` 仍返回 BatchView；版本 3 的 Page agent 以可选 `visibleCandidateIds` 标识当前运行已识别的候选，避免上次范围中已录入的题混入当前展示；`region` 记录当前范围。旧 `transcribe/stream` 的预览和原子行为不变。
 
@@ -84,6 +84,8 @@ Gateway 的 `AI_GATEWAY_MODEL_ROUTES` direct 路由新增可选布尔 `disableTh
 本地待验增量：录入时若已有属于该题原页且坐标有效的定位框，将其快照保存在候选来源中，批次投影以可选 `displayRegions` 返回；没有快照的旧记录及录入时尚未定位的记录继续使用完整原图。此字段仅用于显示，既有原图来源和裁切供辅导的行为不变；旧客户端可忽略该可选字段，回滚后仍可读取原有来源。跨页来源不属于此增量。
 
 `POST /student/photo-study/candidates/:id/edit-answer` 使用 `PHOTO_EDIT_ANSWER_COMMAND_SCHEMA`，仅由本人修改版本 3 的原作答；保留模型原判定，完整单/多选且作答及参考答案均合法时重算对错，其他情况如实标为待判断。更新候选和批次版本，已有学习会话受保护；新客户端负责失败回读。
+
+桌面「识别题目」中已录入且尚无学习会话的整页题，更改原作答须同时提交 `confirmProtectedRevision: true`，否则返回 409。事务保留原作答、原图及原收藏，退役旧候选，创建同源的待核对后继并切换本批次选题引用。后继可返回 `revisionNeedsReview: true`，须通过原 `record` 入口提交 `confirmCorrectedSource: true` 后才进入有效收藏。相同请求回放复用原业务结果，历史候选拒绝新的录入请求。此修订不增加正式错题或作答事实，不要求 schema 迁移。回退应用前保留后继数据与旧历史。
 
 `POST /student/photo-study/pages/:id/reselect` 使用 `PHOTO_TRANSCRIBE_COMMAND_SCHEMA`。版本 3 批次须先停止目标页识别；重选后保留已录入题，停止展示旧范围内未录入候选，并递增批次版本；重复请求按本人、页面与请求身份回放。新识别以题号、题型、题干及选项完全匹配已有记录时复用，无法确认时不得猜测归属。
 
@@ -297,7 +299,8 @@ Gateway 的 `AI_GATEWAY_MODEL_ROUTES` direct 路由新增可选布尔 `disableTh
 | PATCH | `URL /family-agreements/:agreementId` | `{ decision: 'confirm' \| 'reschedule' \| 'reject', scheduledFor? }`；可传 `Idempotency-Key`、`X-Correlation-Id` | 仅认证学生本人；经 `LearningPlan.dispatch({ type: 'respond_family_agreement' })` 响应家庭约定；确认/改期会物化正式任务并触发当日 replan |
 | GET | `/wrong-questions` | 无 body | 仅认证学生本人可读；经 `WrongQuestionBook.list` 返回列表，canonical `resolved` 由订正状态得出，旧 `isMastered` 原值继续兼容；新调用方不得用旧字段判断订正状态。已排期的已订正题可附 `reviewSchedule` |
 | GET | `/wrong-questions/summary` | 无 body | 学生本人错题摘要。可附 `reviewDueCount` 和 `nextReviewWrongRef`。到期数按错题去重，入口引用同一个 `wrong-question:<id>`。有到期题时附同一道原题的 `nextReview: { title, correctionDate, dueDate, round, isDueToday }`，由服务端业务日历提供首页理由所需事实 |
-| POST | `URL /wrong-questions/:id/review` | `{ answer, durationSeconds?, review?: { cycleId, completedThrough } }` | 普通订正沿用 `LearningUnit.submit_correction`；独立回顾用 `Idempotency-Key` 与当前周期和进度核对后按原题判分。返回 canonical `resolved`，保留旧 `isMastered` 字段兼容；普通订正有候选时追加 `variantPractice` |
+| GET | `/wrong-questions/reflection?range=today\|week\|month` | 无 body，默认 `today` | 只读本人的错题和回顾。近 7、30 天含当天，按业务日期和稳定错题 ID 去重。返回 `range`、`today`、`items`、`recommendedId`。题目项带时间、所属分区、可作答状态、理由及该窗口可见的最近作答回执。 |
+| POST | `URL /wrong-questions/:id/review` | `{ answer, durationSeconds?, reflection?: true, review?: { cycleId, completedThrough } }` | 普通订正沿用 `LearningUnit.submit_correction`；独立回顾用 `Idempotency-Key` 与当前周期和进度核对后按原题判分。返回 canonical `resolved`，保留旧 `isMastered` 字段兼容；普通订正有候选时追加 `variantPractice` |
 | POST | `URL /wrong-questions/:id/variant-practice` | `{ lessonId, questionId, answer }` | 提交订正后变式题；返回 `repeat_micro_assessment | retry_variant_practice` |
 | GET | `URL /learning-wrong-questions/:wrongQuestionRef` | 路径必须为 `wrong-question:<正整数>` | canonical 安全读侧；仅 `activeRole=student` 本人，经已初始化的 WrongQuestion owner 返回 `{ schemaVersion:1, wrongQuestionRef, status:'pending'\|'resolved', stateVersion, sourceVersion, errorOccurrenceCount, lastOccurredAt, title, subject?, question:{ type, stem, options }, action }`。题目投影仅供该学生的订正 workspace；不返回答案、解析或数据库数字 ID。已停用题的历史错题仍返回题目安全投影与新的 source fence，但 `action` 固定为 `none`；Stage A 的未迁移旧行稳定 `dependency_unavailable`，绝不伪装为 pending。响应 `Cache-Control: no-store`。 |
 | POST | `URL /learning-wrong-questions/:wrongQuestionRef/corrections` | exact `{ schemaVersion:1, answer, expectedSourceVersion, roundRef, expectedRoundStateVersion }`，必传 `Idempotency-Key` | canonical HTTP 只校验本人、稳定引用和已读取的 source fence；只有 `action=submit_correction` 才委托 `LearningUnit.submit_learning_round_correction`。已停用历史题稳定拒绝，不判题、不写错题状态。Round/LearningUnit 继续拥有变式和复测阶段；WrongQuestion private owner 仅接收其已持久化的受信任判定结果。响应 `Cache-Control: no-store`。 |
@@ -574,6 +577,8 @@ interface LearningUnit {
 - 生产订正将 `WrongQuestion` 状态、新 `WrongQuestionReview` 和 `correction_completed` 证据放在同一 Prisma 事务。证据包含题目/微测内容引用、知识点、对错、剩余错误次数、是否解决和输入指纹。
 - 独立回顾从可信原题订正成功的业务本地日排第 3 和第 7 天。`reviewSchedule` 包含 `cycleId`、`firstDate`、`finalDate`、`completedThrough: 0|3|7` 及 `next: { round, dueDate, isDue } | null`。提前答对只完成下一轮，第 7 天仍欠两轮时一次答对可同时完成，明确答错后回到待订正，重新成功订正才开始新周期。未判定和陈旧请求返回冲突并保留周期。读取和打开入口无写入。
 - 当前周期字段为可空追加迁移，历史行保留原订正事实，新一次成功订正可开始排期。回滚应用版本时保留新增列及已有回顾记录，避免丢失已写状态。
+- 主动复盘用 `reflection: true` 提交原题答案并提供有效 `Idempotency-Key`。存在可完成的周期时携带同一 `review` 周期及进度。结果含 `reflection: { id, status, submittedAt, submittedAnswer }`，状态为 `correct`、`incorrect` 或 `pending`。待判定响应的 `isCorrect` 为 `null`，当次作答保留且周期、待订正状态和掌握事实不变。浏览题面和解析无需提交。
+- 新回顾记录增加可空作答和反馈快照，历史记录的对错和时间原样读取，旧答案无记录时为空。相同请求重放同一回执及已判定反馈。回顾结果的待判定值只供历史读取，从家长已判订正和学习完成指标排除。应用回滚应保留新列和回顾记录，并使用识别待判定值的读取版本。
 - `URL /student/wrong-questions/:id/review` 只是 HTTP 兼容 Adapter；不再调用 `StudentService.reviewWrongQuestion`，也不在 Controller 重复判题或计算状态。Adapter 原样公开核心 `correction.resolved`，同时保留数值型 `isMastered` 旧字段；新调用方必须使用 `resolved` 表达“本题订正已解决”，不得把任一字段解释为知识点掌握。
 - 2/3 微测的 `MicroAssessmentOutcome.wrongQuestionRefs` 直接返回已创建/累积的错题引用，调用方不能通过查表推测。
 - 3 题微测的题目、用户答案、判定、错误时正确答案和解析由 LearningUnit 结果直接提供；Controller 不查题库、不重新判题。`URL /student/practice/submit` 与 `URL /student/lessons/:id/micro-assessment` 共用同一命令构造和状态机，前者只映射旧响应字段。
@@ -1149,6 +1154,19 @@ Schema 为 additive migration `20260904090000_pin_coach_instruction_version`，�
 
 从桌面上传批次开始的同题辅导在保存后留在原会话，学生可主动返回同一批次。授权后的 `BatchView` 候选可带 `coachingCompleted?: true`，由本人关联拍题会话的已保存完成回执投影。字段定义见 `backend/src/student/photo-study/photo-study.types.ts`。旧响应缺少该字段时照常显示既有的继续学习入口。该投影不改变原题判定、收录状态或掌握度。前后端可独立回滚，无数据迁移。
 
+## 行政班归属学校
+
+超级管理员从管理工作区进入「班级管理」，查看指定行政班并设置归属。已有班级列表、详情及通用编辑接口保持原契约。
+
+| 方法 | 权限 | 结果 |
+| --- | --- | --- |
+| `GET /api/classes/:id/school` | 当前 `admin_super` 与 `class:view` | `{ school: { id, name, code, status } \| null }` |
+| `PUT /api/classes/:id/school` | 当前 `admin_super` 与 `class:edit` | 接收必填的 `{ schoolId: number \| null }`，返回同一投影 |
+
+首次归属或改绑须选择启用的学校。已关联学校停用后仍可回读，重复提交相同归属保持原关系和时间戳。明确保存空值可取消归属。不存在或已停用的新目标返回 400，教学班及不存在的班级返回 404。只有行政班的学校字段变化。
+
+新增可空外键，存量默认空，没有数据回填。回退应用时保留新列与已有归属，旧应用照常读取班级。只有确认可以丢弃已有归属或完成备份后，才可另行移除该列及相关约束。学校维度的 LearningAccess 与教师列表行为沿原合同。
+
 ## 学校档案与教师任职
 
 管理工作区的「学校与任职」仅向当前 `admin_super` 开放。`SchoolOrganization` 通过 `/api/admin/school-organization` 提供以下接口，公开字段和输入约束见 `backend/src/school-organization/school-organization.contract.ts`。
@@ -1163,3 +1181,17 @@ Schema 为 additive migration `20260904090000_pin_coach_instruction_version`，�
 | `POST /schools/:schoolId/appointments/:teacherId/leave` | 标为离职并保留关系历史，重复离职返回原记录 |
 
 任职 `role` 为 `teacher` 或 `school_admin`，只记录该校职责。学校和任职的 `status` 为 `1` 或 `0`，分别表示启用／停用、在职／离职。停用学校可以回读与办理离职。新表零回填，既有班级、账号和授权保持当前数据库结构。应用回滚时一并撤回新页面与 API，保留新增表及已录入档案，重启旧版本无需降级数据库。
+
+## 教学班共享邀请码
+
+教学班与成员事实由 [TeacherClassSetupService](backend/src/teacher/teacher-class-setup.service.ts) 持有。教师和学生入口的校验从对应 Controller 读取。
+
+| 方法与路径 | 输入及回执 |
+| --- | --- |
+| `GET /api/teacher/class-setup/classes/:classId/invitation` | 当前启用且为班主任的拥有教师读取 `{ code }`。只有教师自建且启用的教学班提供共享码。返回禁止缓存。 |
+| `POST /api/student/teaching-classes/invitation/preview` | `{ code }`。返回 `{ classId, name, gradeName, teacherName, joined }`，预览不变更成员。 |
+| `POST /api/student/teaching-classes/invitation/join` | `{ code, classId }`。确认时复核邀请码、班级、负责教师及暂停状态，使用同一成员写入并返回 `joined: true`。 |
+
+共享码接受大小写、空格及分隔连字符，支持多名学生使用。班级年级为展示信息。邀请码不可用、班级停用或确认对象变化时学生收到 404，成员保持原状态。成功只确保唯一 `ClassStudent` 为有效。教师原有直接加入仍返回原回执。二维码只在教师端本地生成，使用本站学生入口的 URL 片段携带共享码。学生需登录并明确确认。退出、移除、暂停、恢复、重置和归档管理操作沿之后的工单。
+
+迁移为教学班补充共享码与暂停字段，行政班保留空码。应用回滚保留新增列、共享码和成员关系。恢复新版后使用原有有效码。

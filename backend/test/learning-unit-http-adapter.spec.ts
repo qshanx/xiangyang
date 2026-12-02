@@ -1077,6 +1077,7 @@ test('wrong-question review exposes resolved while preserving legacy fields and 
     { user: { id: 8 }, headers: {} },
   )
   assert.equal(unresolvedResult.resolved, false)
+  assert.ok('isMastered' in unresolvedResult, 'ordinary correction retains its legacy mastery field')
   assert.equal(unresolvedResult.isMastered, 0)
 })
 

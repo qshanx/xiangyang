@@ -24,6 +24,7 @@ export class CorrectionHandler {
         cycleId: command.review.cycleId,
         completedThrough: command.review.completedThrough,
       } } : {}),
+      ...(command.reflection ? { reflection: { submittedAnswer: command.answer } } : {}),
     })
     validateDependencyRef(
       result.questionRef,
@@ -63,6 +64,7 @@ export class CorrectionHandler {
         ...(result.mastered === undefined ? {} : { mastered: result.mastered }),
       },
       ...(result.variantPractice ? { variantPractice: result.variantPractice } : {}),
+      ...(result.reflection ? { reflection: result.reflection } : {}),
       evidenceRefs: result.evidenceRefs,
       nextAction: !result.resolved
         ? 'retry_correction'
@@ -86,6 +88,9 @@ export class CorrectionHandler {
     if (command.durationSeconds !== undefined
       && (!Number.isInteger(command.durationSeconds) || command.durationSeconds < 0)) {
       throw new LearningCoreError('invalid_command', '订正用时必须是非负整数')
+    }
+    if (command.reflection !== undefined && (command.reflection !== true || command.answer.length > 8000)) {
+      throw new LearningCoreError('invalid_command', '复盘作答无效')
     }
     const review = command.review
     if (review !== undefined && (!review || typeof review !== 'object' || Array.isArray(review)

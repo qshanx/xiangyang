@@ -504,6 +504,130 @@ test('普通聊天掉线后按原请求恢复完整回答及教材引用', { ski
   })
 })
 
+test('普通聊天重连返回不同正文时保留已显示内容并提示未完成', { skip: skipReason, timeout: 20_000 }, async () => {
+  const evidenceDir = process.env.INVARIANT_EVIDENCE_DIR
+  const shown = '三角形有三条边。'
+  const different = '这是另一题的讲解。'
+  let finishReplay
+  const replayReady = new Promise(resolve => { finishReplay = resolve })
+  const keys = []
+  await withMockedCoach({ intercept: async request => {
+    if (new URL(request.url()).pathname !== '/api/student/chat-sessions/31/messages/stream') return false
+    keys.push(request.headers()['idempotency-key'])
+    const replay = keys.length > 1
+    if (replay) await replayReady
+    const body = `data: ${JSON.stringify({ t: replay ? different : shown })}\n\n`
+    await request.respond({ status: 200, contentType: 'text/event-stream', body: replay ? body + 'event: done\ndata: {"id":82}\n\n' : body })
+    return true
+  } }, async page => {
+    const recording = evidenceDir ? await page.screencast({ path: join(evidenceDir, 'coach.webm'), ffmpegPath: process.env.FFMPEG_PATH || 'ffmpeg' }) : null
+    try {
+      await page.waitForSelector('.conv-select[aria-pressed="true"]')
+      await page.type('.chat-input', '请讲一下三角形')
+      await page.click('.send-btn')
+      await page.waitForFunction(text => document.querySelector('.message-row.assistant')?.textContent.includes(text), {}, shown)
+      if (evidenceDir) await new Promise(resolve => setTimeout(resolve, 700))
+      finishReplay()
+      await page.waitForFunction(text => {
+        const area = document.querySelector('.messages-area')
+        return !!area?.querySelector('.process-status') || !!area?.textContent.includes(text)
+      }, {}, different)
+      if (evidenceDir) {
+        await page.screenshot({ path: join(evidenceDir, 'coach.png') })
+        await new Promise(resolve => setTimeout(resolve, 1000))
+      }
+      const answer = await page.$eval('.message-row.assistant', row => row.textContent)
+      assert.ok(answer.includes(shown))
+      assert.ok(!answer.includes(different))
+      assert.match(await page.$eval('.process-status', status => status.textContent), /回答未完成/)
+      assert.equal(keys.length, 2)
+      assert.ok(keys[0])
+      assert.equal(keys[1], keys[0])
+    } finally {
+      finishReplay()
+      await recording?.stop()
+    }
+  })
+})
+
+test('家长先切教师再去学生错题本时，迟到的失败不能退出学生会话', { skip: skipReason, timeout: 20_000 }, async () => {
+  const evidenceDir = process.env.INVARIANT_EVIDENCE_DIR
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
+  let failTeacher
+  const teacherFailure = new Promise(resolve => { failTeacher = resolve })
+  const roles = ['parent', 'student', 'teacher']
+  let receiveTeacher
+  const teacherRequested = new Promise(resolve => { receiveTeacher = resolve })
+  try {
+    const page = await browser.newPage()
+    await page.setViewport({ width: 1440, height: 1000 })
+    await page.evaluateOnNewDocument(() => {
+      if (location.pathname !== '/parent/wrong-book') return
+      localStorage.setItem('xy-token', 'synthetic-parent')
+      const send = XMLHttpRequest.prototype.send
+      XMLHttpRequest.prototype.send = function (body) {
+        if (typeof body === 'string' && body === '{"role":"teacher"}') {
+          this.addEventListener('loadend', () => setTimeout(() => { window.testTeacherResponseSettled = true }, 0))
+        }
+        return send.call(this, body)
+      }
+    })
+    await page.setRequestInterception(true)
+    page.on('request', request => void mockApi(request, { intercept: async request => {
+      const path = new URL(request.url()).pathname
+      const respond = (data, status = 200) => request.respond({
+        status, contentType: 'application/json', body: JSON.stringify({ code: status, data }),
+      })
+      if (path === '/api/auth/me') {
+        const student = request.headers().authorization === 'Bearer synthetic-student'
+        await respond({ activeRole: student ? 'student' : 'parent', availableRoles: roles })
+      } else if (path === '/api/auth/active-role') {
+        const { role } = JSON.parse(request.postData())
+        if (role === 'teacher') {
+          receiveTeacher()
+          await teacherFailure
+          await respond(null, 503)
+        } else {
+          await respond({ activeRole: role, availableRoles: roles, accessToken: 'synthetic-student' })
+        }
+      } else if (path === '/api/parent/learning-children') {
+        await respond({ learners: [{ learnerRef: 'student:1', displayName: '合成学生', accessMode: 'shared_self' }], auditRef: 'audit:fixture' })
+      } else if (path === '/api/parent/children/1/wrong-question-summary') {
+        await respond({ freshness: 'current', child: { displayName: '合成学生' }, generatedAt: '2026-12-01T12:00:00.000Z', subjects: [] })
+      } else return false
+      return true
+    } }))
+    await page.goto(`${baseUrl}/parent/wrong-book`, { waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('.shared button')
+    const recording = evidenceDir ? await page.screencast({ path: join(evidenceDir, 'role.webm'), ffmpegPath: process.env.FFMPEG_PATH || 'ffmpeg' }) : null
+    try {
+      await page.select('select[aria-label="切换当前身份"]', 'teacher')
+      await teacherRequested
+      if (evidenceDir) await new Promise(resolve => setTimeout(resolve, 600))
+      await page.click('.shared button')
+      await page.waitForFunction(() => location.pathname === '/student/wrong-book')
+      assert.equal(await page.evaluate(() => localStorage.getItem('xy-token')), 'synthetic-student')
+      const responded = page.waitForResponse(response => response.status() === 503 && response.url().endsWith('/api/auth/active-role'))
+      failTeacher()
+      await responded
+      await page.waitForFunction(() => window.testTeacherResponseSettled === true
+        && (localStorage.getItem('xy-token') === 'synthetic-student' || location.pathname === '/login'))
+      if (evidenceDir) {
+        await new Promise(resolve => setTimeout(resolve, 1000))
+        await page.screenshot({ path: join(evidenceDir, 'role.png') })
+      }
+      assert.equal(new URL(page.url()).pathname, '/student/wrong-book')
+      assert.equal(await page.evaluate(() => localStorage.getItem('xy-token')), 'synthetic-student')
+    } finally {
+      await recording?.stop()
+    }
+  } finally {
+    failTeacher()
+    await browser.close()
+  }
+})
+
 for (const streamBody of ['', 'data: {"t":"半截回答"}\n\n']) {
   test(`普通聊天同轮恢复一次仍断流时保留原问题和正文：${streamBody ? '部分文字' : '空流'}`, { skip: skipReason, timeout: 20_000 }, async () => {
     const requests = []

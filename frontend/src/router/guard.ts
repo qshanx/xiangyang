@@ -2,6 +2,7 @@ import { canViewProductAnalytics } from '@/modules/product-analytics'
 import type { Router } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { teacherWorkspaceV2Enabled } from '@/config/teacher-workspace'
+import { teachingClassLoginReturn } from '@/modules/teaching-class-invitation'
 
 const managementRoles = new Set(['admin_super', 'admin_authorized', 'admin_regular'])
 
@@ -22,6 +23,10 @@ export function setupGuards(router: Router) {
 
     const isPublic = to.matched.some((r) => r.meta?.isPublic)
     const authStore = useAuthStore()
+    const redirectToLogin = () => next({
+      path: '/login',
+      query: { redirect: teachingClassLoginReturn(to.path, to.hash, to.fullPath) },
+    })
 
     if (to.path === '/' && authStore.isLoggedIn) {
       try {
@@ -43,20 +48,20 @@ export function setupGuards(router: Router) {
     }
 
     if (!authStore.isLoggedIn) {
-      next({ path: '/login', query: { redirect: to.fullPath } })
+      redirectToLogin()
       return
     }
 
     try {
       await authStore.restoreSession()
     } catch {
-      next({ path: '/login', query: { redirect: to.fullPath } })
+      redirectToLogin()
       return
     }
 
     if (!authStore.activeRole) {
       authStore.logout()
-      next({ path: '/login', query: { redirect: to.fullPath } })
+      redirectToLogin()
       return
     }
 

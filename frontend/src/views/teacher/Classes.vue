@@ -57,6 +57,7 @@
               <p v-if="detailClass.description" class="dh-desc">{{ detailClass.description }}</p>
             </div>
           </div>
+          <ClassSchoolAssignment :key="detailClass.id" :class-id="detailClass.id" />
         </el-card>
 
         <div class="student-section">
@@ -154,6 +155,7 @@
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import request from '@/api/request'
+import ClassSchoolAssignment from './ClassSchoolAssignment.vue'
 
 // ─── State ───
 const list = ref<any[]>([])
