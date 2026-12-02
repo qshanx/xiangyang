@@ -124,6 +124,7 @@ type PrismaStore = {
     findUnique(args: unknown): Promise<{ name: string } | null>
   }
   studyTasksDaily: {
+    count(args: unknown): Promise<number>
     createMany(args: unknown): Promise<{ count: number }>
     findMany(args: unknown): Promise<Array<{
       id: number
@@ -161,6 +162,10 @@ export class PrismaTeacherTaskStore implements TeacherTaskStore {
 
   transaction<T>(callback: (transaction: TeacherTaskTransaction) => Promise<T>): Promise<T> {
     return this.prisma.$transaction(transaction => callback(this.transactionStore(transaction)))
+  }
+
+  countPublicationRecipients(publicationId: number): Promise<number> {
+    return this.prisma.studyTasksDaily.count({ where: { sourceType: 'teacher_assignment', sourceId: publicationId } })
   }
 
   async findPublicationByIdempotency(key: string): Promise<PrismaPublication | null> {
@@ -330,8 +335,42 @@ export class PrismaTeacherTaskStore implements TeacherTaskStore {
     }, { isolationLevel: 'RepeatableRead' })
   }
 
+  private async captureTeachingClassRoster(transaction: PrismaStore, teacherId: number, classId: number): Promise<number[] | null> {
+    // Member commands lock the same class FOR SHARE. Hold the publication lock
+    // until the recipient rows and evidence have committed together.
+    const [classroom] = await transaction.$queryRawUnsafe<Array<{ ownerId: number | null; status: number }>>(
+      'SELECT teaching_owner_id AS "ownerId", status FROM public.classes WHERE id = $1 FOR NO KEY UPDATE', classId,
+    )
+    if (!classroom || classroom.status !== 1) throw new LearningCoreError('access_revoked', '发布前班级已不可用')
+    if (classroom.ownerId === null) return null
+
+    const [authority] = await transaction.$queryRawUnsafe<Array<{ active: boolean }>>(
+      `SELECT EXISTS (
+        SELECT 1 FROM public.class_teachers ct
+        JOIN public.users u ON u.id = ct.teacher_id AND u.status = 1
+        JOIN public.user_roles ur ON ur.user_id = u.id
+        JOIN public.roles r ON r.id = ur.role_id AND r.name = 'teacher'
+        WHERE ct.class_id = $1 AND ct.teacher_id = $2 AND ct.role = 'head_teacher'
+      ) AS active`, classId, teacherId,
+    )
+    if (classroom.ownerId !== teacherId || !authority?.active) {
+      throw new LearningCoreError('access_revoked', '发布前班级授权已变化')
+    }
+    const rows = await transaction.$queryRawUnsafe<Array<{ id: number }>>(
+      `SELECT cs.student_id AS id FROM public.class_students cs
+      JOIN public.users u ON u.id = cs.student_id AND u.status = 1
+      WHERE cs.class_id = $1 AND cs.status = 1 AND EXISTS (
+        SELECT 1 FROM public.user_roles ur JOIN public.roles r ON r.id = ur.role_id
+        WHERE ur.user_id = u.id AND r.name = 'student'
+      )
+      ORDER BY cs.student_id`, classId,
+    )
+    return rows.map(row => row.id)
+  }
+
   private transactionStore(transaction: PrismaStore): TeacherTaskTransaction {
     return {
+      captureTeachingClassRoster: (teacherId, classId) => this.captureTeachingClassRoster(transaction, teacherId, classId),
       findPublicationByIdempotency: key => transaction.teacherTaskPublication.findUnique({
         where: { idempotencyKey: key },
         select: {

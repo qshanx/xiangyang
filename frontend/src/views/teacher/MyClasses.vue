@@ -28,7 +28,18 @@
         <div class="roster">
           <div class="section-heading"><h3>班级学生（{{ selectedClass.students.length }}）</h3></div>
           <p v-if="selectedClass.students.length === 0" class="empty">还没有学生，请在下方直接加入。</p>
-          <ul v-else class="student-list"><li v-for="student in selectedClass.students" :key="student.id"><strong>{{ student.name }}</strong><span>{{ student.username }}</span></li></ul>
+          <ul v-else class="student-list">
+            <li v-for="student in selectedClass.students" :key="student.id" data-testid="teaching-class-roster-row">
+              <div><strong>{{ student.name }}</strong><span>{{ student.username }}</span></div>
+              <el-button
+                v-if="selectedClass.canRemove"
+                plain type="danger" size="small"
+                :loading="removingStudent === student.id"
+                :disabled="removingStudent !== null && removingStudent !== student.id"
+                @click="removeStudent(student)"
+              >移除学生</el-button>
+            </li>
+          </ul>
         </div>
         <div class="invite">
           <h3>加入已有学生</h3>
@@ -62,16 +73,17 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import request from '@/api/request'
 import { getTeachingClassInvite } from '@/api/teaching-class-invite'
+import { removeTeachingClassMember } from '@/api/teaching-class-membership'
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
 import { teachingClassJoinPath } from '@/modules/teaching-class-invitation'
 
 type Student = { id: number; name: string; username: string }
-type ClassItem = { id: number; name: string; gradeName: string; students: Student[]; canInvite?: boolean }
+type ClassItem = { id: number; name: string; gradeName: string; students: Student[]; canInvite?: boolean; canRemove?: boolean }
 
 const router = useRouter()
 const loading = ref(true)
@@ -85,6 +97,9 @@ const keyword = ref('')
 const candidates = ref<Student[]>([])
 const searching = ref(false)
 const searched = ref(false)
+const removingStudent = ref<number | null>(null)
+let classesRun = 0
+let active = true
 const selectedClass = computed(() => classes.value.find(item => item.id === selectedId.value) ?? classes.value[0] ?? null)
 
 const invitationDialog = ref(false)
@@ -105,12 +120,6 @@ watch(invitationDialog, (open) => {
   invitationQr.value = ''
   invitationError.value = ''
 }, { flush: 'sync' })
-const unsubscribe = subscribeSessionEpoch(() => { invitationDialog.value = false })
-onUnmounted(() => {
-  ++invitationRun
-  unsubscribe()
-})
-
 async function openInvitation() {
   const selected = selectedClass.value
   if (!selected?.canInvite) return
@@ -158,12 +167,23 @@ async function copyInvitation() {
 const body = (response: any) => response?.data ?? response
 
 async function refreshClasses(preferredId?: number) {
+  const epoch = captureSessionEpoch()
+  const run = ++classesRun
+  const current = () => active && run === classesRun && isSessionEpochCurrent(epoch)
   loading.value = true
   try {
-    classes.value = body(await request.get('/teacher/class-setup/classes'))
-    selectedId.value = classes.value.some(item => item.id === preferredId) ? preferredId! : classes.value[0]?.id ?? null
-  } catch { classes.value = []; selectedId.value = null; ElMessage.error('我的班级暂时无法加载') }
-  loading.value = false
+    const result = body(await request.get('/teacher/class-setup/classes')) as ClassItem[]
+    if (!current()) return
+    classes.value = result
+    selectedId.value = result.some(item => item.id === preferredId) ? preferredId! : result[0]?.id ?? null
+  } catch {
+    if (!current()) return
+    classes.value = []
+    selectedId.value = null
+    ElMessage.error('我的班级暂时无法加载')
+  } finally {
+    if (current()) loading.value = false
+  }
 }
 
 async function createClass() {
@@ -197,11 +217,58 @@ async function addStudent(studentId: number) {
   } catch (error: any) { ElMessage.error(error?.response?.data?.message || '加入班级失败') }
 }
 
+async function removeStudent(student: Student) {
+  const target = selectedClass.value
+  if (!target?.canRemove || removingStudent.value !== null) return
+  const epoch = captureSessionEpoch()
+  const current = () => active && isSessionEpochCurrent(epoch)
+  removingStudent.value = student.id
+  try {
+    try {
+      await ElMessageBox.confirm(
+        `从「${target.name}」移除「${student.name}」？学生已有的学习记录和任务会保留。`,
+        '移除学生？', { confirmButtonText: '确认移除', cancelButtonText: '取消', type: 'warning' },
+      )
+    } catch { return }
+    if (!current() || selectedClass.value?.id !== target.id) return
+    await removeTeachingClassMember(target.id, student.id)
+    if (!current()) return
+    classes.value = classes.value.map(item => item.id === target.id
+      ? { ...item, students: item.students.filter(member => member.id !== student.id) }
+      : item)
+    ElMessage.success('学生已移除')
+  } catch {
+    if (current()) ElMessage.error('移除状态暂时无法确认，请重试')
+  } finally {
+    if (current()) removingStudent.value = null
+  }
+}
+
 function goToTasks() { if (selectedClass.value) void router.push(`/teacher/tasks?classId=${selectedClass.value.id}`) }
 
+const unsubscribe = subscribeSessionEpoch(() => {
+  invitationDialog.value = false
+  ++classesRun
+  classes.value = []
+  selectedId.value = null
+  candidates.value = []
+  removingStudent.value = null
+})
+
 onMounted(async () => {
-  try { grades.value = body(await request.get('/teacher/class-setup/grades')) } catch { ElMessage.error('年级列表暂时无法加载') }
-  await refreshClasses()
+  const epoch = captureSessionEpoch()
+  try {
+    const result = body(await request.get('/teacher/class-setup/grades'))
+    if (active && isSessionEpochCurrent(epoch)) grades.value = result
+  } catch {
+    if (active && isSessionEpochCurrent(epoch)) ElMessage.error('年级列表暂时无法加载')
+  }
+  if (active && isSessionEpochCurrent(epoch)) await refreshClasses()
+})
+onBeforeUnmount(() => {
+  ++invitationRun
+  active = false
+  unsubscribe()
 })
 </script>
 

@@ -44,6 +44,7 @@ test('教师只在其负责的启用班级加入有效学生，重复请求不�
       },
       updateMany: async () => ({ count: 0 }),
     },
+    $queryRaw: async () => [],
     $transaction: async (work: any) => work(store),
   }
   const service = new TeacherClassSetupService(store)

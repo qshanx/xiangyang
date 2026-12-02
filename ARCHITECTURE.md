@@ -257,6 +257,8 @@ Learning Core 内部的数字稳定引用统一由纯 `canonical-learning-ref` M
 
 共享邀请码由同一教学班生命周期维护，并按启用状态及当前拥有教师的班主任关系提供。学生确认和教师直接加入都由 `TeacherClassSetupService` 写入同一唯一成员关系，教材、任务和学情继续经既有 LearningAccess 读取。具体边界见 [教学班共享邀请码](CONTRACT.md#教学班共享邀请码)。
 
+#506 通过同一 owner 管理学生退出与教师移除，保留原 ClassStudent 行。成员写入和任务发布获取同一班级行锁，发布事务保存每人的 StudyTasksDaily 固定接收记录。教师按原发布范围关闭已退出学生的一条未完成任务，沿用不可作答的跳过状态并保存教师关闭时间。学生按本人派发记录回看，班级学情仍通过 LearningAccess 读取当前有效成员。
+
 家长关系管理同样只经 `LearningAccess.listGuardianRelationManagement` / `unbindGuardianRelation`：`GET/DELETE /api/parent/guardian-relations` 是只负责身份、严格输入、追踪与错误映射的浅 HTTP Adapter。列表只暴露启用家长与启用学生之间的 active 关系；`shared_self` 不产生可解绑目标。解绑以 receipt-first、CAS 和既有关系事件完成幂等状态变更，角色 HTTP 不直读或改写关系表。
 
 ## 2. Module 权责与状态归属
