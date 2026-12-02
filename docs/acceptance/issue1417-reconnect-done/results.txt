@@ -1,0 +1,42 @@
+Remote baseline 6ebf811f49e2a41f6758d56ec32c6b5edc52dfda
+Candidate 8ae15229c8411f997ef21dfab9fcb1bc165d0687
+Tree d0f67d56d69810bf6fc2f8b3eb63c0af843c1e4b
+
+Original independent browser fixture at baseline
+# OBSERVED {"calls":2,"sameKey":true,"latestVisibleKept":false,"replacementVisible":true,"markedIncomplete":false}
+not ok 1 - 独验：重连新增正文可见后，回退完成帧覆写学生已读内容
+# pass 0
+# fail 1
+
+Same inputs in Chrome before change
+# OBSERVED normal {"calls":2,"sameKey":true,"latestVisibleKept":true,"rewrittenTextVisible":false,"finalExtensionVisible":true,"markedIncomplete":false}
+ok 1 - 重连终态 normal
+# OBSERVED rewrite {"calls":2,"sameKey":true,"latestVisibleKept":false,"rewrittenTextVisible":true,"finalExtensionVisible":false,"markedIncomplete":false}
+not ok 2 - 重连终态 rewrite
+# OBSERVED truncate {"calls":2,"sameKey":true,"latestVisibleKept":false,"rewrittenTextVisible":false,"finalExtensionVisible":false,"markedIncomplete":false}
+not ok 3 - 重连终态 truncate
+# pass 1
+# fail 2
+
+Same inputs in Chrome after change
+# OBSERVED normal {"calls":2,"sameKey":true,"latestVisibleKept":true,"rewrittenTextVisible":false,"finalExtensionVisible":true,"markedIncomplete":false}
+ok 1 - 重连终态 normal
+# OBSERVED rewrite {"calls":2,"sameKey":true,"latestVisibleKept":true,"rewrittenTextVisible":false,"finalExtensionVisible":false,"markedIncomplete":true}
+ok 2 - 重连终态 rewrite
+# OBSERVED truncate {"calls":2,"sameKey":true,"latestVisibleKept":true,"rewrittenTextVisible":false,"finalExtensionVisible":false,"markedIncomplete":true}
+ok 3 - 重连终态 truncate
+# pass 3
+# fail 0
+
+Existing Chrome paths after change
+ok 1 - 普通聊天掉线后按原请求恢复完整回答及教材引用
+ok 2 - 普通聊天重连返回不同正文时保留已显示内容并提示未完成
+ok 3 - 家长先切教师再去学生错题本时，迟到的失败不能退出学生会话
+# pass 3
+# fail 0
+
+Committed frontend component checks
+# tests 45
+# pass 45
+# fail 0
+# skipped 0
