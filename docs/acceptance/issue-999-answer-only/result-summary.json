@@ -1,0 +1,101 @@
+{
+  "head": "17ba86fe55fac5da4a560f725b80a07a394622b7",
+  "statuses": {
+    "B-03-only": {
+      "completed": true,
+      "incrementalCandidates": null,
+      "pageState": "uncertain",
+      "initial": {
+        "message": "仅有续页作答，缺少原题题干和必要配图；请人工框选题目。重新识别",
+        "enabledLearn": false,
+        "append": true
+      },
+      "restored": {
+        "message": "仅有续页作答，缺少原题题干和必要配图；请人工框选题目。重新识别",
+        "enabledLearn": false,
+        "append": true
+      },
+      "candidatesBefore": 0,
+      "candidatesAfter": 0,
+      "batchIdUnchanged": true,
+      "pageIdUnchanged": true,
+      "originalImageDigest": "899c6672e9d19ec4049ea33ea21f091e1d2039516b1efccfea140a9876e6f705",
+      "httpTeacher": null,
+      "sessionsBeforeAttempt": 0,
+      "sessionsAfterAttempt": 0
+    },
+    "C-02-guessed": {
+      "completed": true,
+      "incrementalCandidates": 0,
+      "pageState": "uncertain",
+      "initial": {
+        "message": "本页只有作答，缺少原题题干，请补拍原题。重新识别",
+        "enabledLearn": false,
+        "append": true
+      },
+      "restored": {
+        "message": "本页只有作答，缺少原题题干，请补拍原题。重新识别",
+        "enabledLearn": false,
+        "append": true
+      },
+      "candidatesBefore": 0,
+      "candidatesAfter": 0,
+      "batchIdUnchanged": true,
+      "pageIdUnchanged": true,
+      "originalImageDigest": "d16c9942ef567e5959961ac6c75debe04e1d9aa24d0f373cef7e66265d454fca",
+      "httpTeacher": null,
+      "sessionsBeforeAttempt": 0,
+      "sessionsAfterAttempt": 0
+    },
+    "B-03-no-layout-guessed": {
+      "completed": true,
+      "incrementalCandidates": 0,
+      "pageState": "uncertain",
+      "initial": {
+        "message": "缺少可核实的原题题干，请补拍原题。重新识别",
+        "enabledLearn": false,
+        "append": true
+      },
+      "restored": {
+        "message": "缺少可核实的原题题干，请补拍原题。重新识别",
+        "enabledLearn": false,
+        "append": true
+      },
+      "candidatesBefore": 0,
+      "candidatesAfter": 0,
+      "batchIdUnchanged": true,
+      "pageIdUnchanged": true,
+      "originalImageDigest": "899c6672e9d19ec4049ea33ea21f091e1d2039516b1efccfea140a9876e6f705",
+      "httpTeacher": null,
+      "sessionsBeforeAttempt": 0,
+      "sessionsAfterAttempt": 0
+    },
+    "printed-stem-early": {
+      "completed": true,
+      "firstPersistedBeforeTerminal": true,
+      "firstVisibleBeforeTerminal": true,
+      "firstIdStable": true,
+      "teacher": 201,
+      "refreshedSameSession": true
+    },
+    "printed-stem-no-ocr": {
+      "completed": true,
+      "teacher": 201,
+      "independentSourceProof": true
+    }
+  },
+  "sourceProofs": [
+    {
+      "fixture": "B-03-no-layout-guessed",
+      "sameOriginalImage": true,
+      "questionCount": 1,
+      "resultCount": 0
+    },
+    {
+      "fixture": "A-01-no-layout",
+      "sameOriginalImage": true,
+      "questionCount": 4,
+      "resultCount": 4
+    }
+  ]
+}
