@@ -4845,6 +4845,9 @@ model WrongQuestion {
   isMastered        Int       @default(0) @map("is_mastered")
   masteredAt        DateTime? @map("mastered_at")
   lastWrongAt       DateTime? @map("last_wrong_at")
+  reviewAnchorDate  DateTime? @map("review_anchor_date") @db.Date
+  reviewCycleId     Int?      @map("review_cycle_id")
+  reviewCompletedThrough Int? @map("review_completed_through")
   /// Canonical lifecycle state. Legacy fields remain compatibility-only.
   correctionStatus  String?   @map("correction_status") @db.VarChar(20)
   stateVersion      Int?      @map("state_version")

@@ -34,7 +34,7 @@ export class StudentWrongQuestionBookController {
     }
   }
 
-  /** Count-only summary for lightweight surfaces (student dashboard); no question content. */
+  /** Lightweight dashboard summary, including the next due review's title and dates. */
   @Get('wrong-questions/summary')
   @Header('Cache-Control', 'private, no-store')
   async getWrongQuestionSummary(@Req() req: any) {
@@ -74,6 +74,7 @@ export class StudentWrongQuestionBookController {
       wrongCount: item.wrongCount,
       errorOccurrenceCount: item.errorOccurrenceCount ?? null,
       resolved: item.resolved,
+      ...(item.reviewSchedule ? { reviewSchedule: item.reviewSchedule } : {}),
       isMastered: masteryByWrongQuestionId.get(id) ?? 0,
       createdAt: item.createdAt,
     }
