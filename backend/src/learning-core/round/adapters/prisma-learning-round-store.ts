@@ -109,6 +109,23 @@ export class PrismaLearningRoundStore implements LearningRoundStore {
     }
   }
 
+  async readCompletedTeacherKnowledgeTask(learnerRef: string, taskRef: string) {
+    const learnerId = requireCanonicalNumericLearningRef(learnerRef, 'student')
+    requireCanonicalNumericLearningRef(taskRef, 'daily-task')
+    try {
+      const row = await this.prisma.learningRound.findFirst({
+        where: {
+          learnerId, taskRef, source: 'teacher_task', state: 'completed',
+          lessonId: { not: null }, knowledgePointId: { not: null },
+        },
+        select: ROUND_SELECT,
+      })
+      return row ? this.toRound(row) : null
+    } catch {
+      throw new LearningCoreError('dependency_unavailable', '学习轮次暂时无法读取')
+    }
+  }
+
   async readLatestCompletedLesson(learnerRef: string) {
     const learnerId = requireCanonicalNumericLearningRef(learnerRef, 'student')
     try {
