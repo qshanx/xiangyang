@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Put, Delete, Param, Body, ParseIntPipe, Req, Query } from '@nestjs/common'
+import { Controller, Get, Post, Put, Delete, Param, Body, ParseIntPipe, Req, Query, Header } from '@nestjs/common'
 import { PromptAdminService } from './prompt-admin.service'
 import { Permission } from '../auth/decorators/permission.decorator'
 import { CreatePromptDto, UpdatePromptDto } from './dto/prompt.dto'
@@ -18,6 +18,9 @@ export class PromptAdminController {
 
   @Get('coach-scope-options') @Permission('prompt:view') @ActiveRole('admin_super')
   coachScopeOptions() { return this.service.coachScopeOptions() }
+
+  @Get(':id/usage') @Header('Cache-Control', 'private, no-store') @Permission('prompt:view') @ActiveRole('admin_super')
+  instructionUsage(@Param('id', ParseIntPipe) id: number) { return this.service.instructionUsage(id) }
 
   @Get(':id') @Permission('prompt:view')
   findOne(@Param('id', ParseIntPipe) id: number) { return this.service.findOne(id) }

@@ -5,6 +5,8 @@
       <button type="button" @click="router.push('/student/dashboard#today-learning')"><strong>今日安排</strong><Calendar aria-hidden="true" /></button>
     </section>
 
+    <WrongQuestionReviewHomeCard v-if="!guest" :summary="wrongSummary" mobile />
+
     <section aria-labelledby="learning-entry-title">
       <h2 id="learning-entry-title" class="sr-only">学习工具</h2>
       <div class="entry-grid">
@@ -20,10 +22,45 @@
 
 <script setup lang="ts">
 import { Collection, Reading, Calendar, Camera } from '@element-plus/icons-vue'
+import { onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { getWrongQuestionSummary } from '@/api/student'
+import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
+import type { WrongQuestionSummary } from '@/modules/wrong-question-correction'
+import WrongQuestionReviewHomeCard from '@/components/WrongQuestionReviewHomeCard.vue'
 
 const router = useRouter()
-defineProps<{ guest?: boolean }>()
+const props = defineProps<{ guest?: boolean }>()
+const wrongSummary = ref<WrongQuestionSummary | null>(null)
+let summaryRun = 0
+
+async function loadReviewSummary() {
+  if (props.guest) return
+  const epoch = captureSessionEpoch()
+  const run = ++summaryRun
+  try {
+    const summary = await getWrongQuestionSummary()
+    if (run === summaryRun && isSessionEpochCurrent(epoch)) wrongSummary.value = summary
+  } catch {
+    if (run === summaryRun && isSessionEpochCurrent(epoch)) wrongSummary.value = null
+  }
+}
+
+function refreshVisibleSummary() {
+  if (document.visibilityState === 'visible') void loadReviewSummary()
+}
+
+onMounted(() => {
+  if (props.guest) return
+  void loadReviewSummary()
+  document.addEventListener('visibilitychange', refreshVisibleSummary)
+})
+const unsubscribe = subscribeSessionEpoch(() => { wrongSummary.value = null })
+onUnmounted(() => {
+  ++summaryRun
+  unsubscribe()
+  document.removeEventListener('visibilitychange', refreshVisibleSummary)
+})
 const hasTrialConversation = sessionStorage.getItem('home-coach-has-conversation') === '1' || !!sessionStorage.getItem('home-coach-draft')
 </script>
 
