@@ -1,0 +1,4 @@
+Applied 20261202120000_teaching_class_shared_invite
+Applied 20261202130000_teaching_class_task_closure
+Applied 20261202150000_administrative_class_school
+PASS: three migrations compose with merged schema dbdb58710fc1ec4c62b2d49abd391c553e284fb3, check constraint present.

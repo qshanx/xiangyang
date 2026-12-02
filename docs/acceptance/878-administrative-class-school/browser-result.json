@@ -1,0 +1,14 @@
+{
+  "head": "dee69b70c1a461ff07db6d3a4dd18156d73752ad",
+  "tree": "50d3bd6ea5f71867a4a29927dd74713a36d27f00",
+  "browser": "Chrome/158.0.8127.89",
+  "viewport": "1440x900",
+  "migratedLegacyClassVisibleUnassigned": true,
+  "teachingClassAbsentAndUnchanged": true,
+  "directoryPagingAndSearch": true,
+  "skipsDisabledSchool": true,
+  "storedAssignment": true,
+  "repeatedWriteDoesNotChangeTimestamp": true,
+  "assignmentAfterRefresh": true,
+  "explicitReset": true
+}
