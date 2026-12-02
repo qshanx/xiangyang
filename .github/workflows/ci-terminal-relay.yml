@@ -1,0 +1,32 @@
+name: 向阳正式 CI 终态回执
+run-name: ci-terminal ${{ github.event.client_payload.sha }} ${{ github.event.client_payload.run }} ${{ github.event.client_payload.result }}
+
+on:
+  repository_dispatch:
+    types: [xiangyang-ci-terminal-v1]
+
+permissions:
+  contents: read
+
+jobs:
+  receipt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: 核对并记录终态
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = qshanx/xiangyang || exit 2
+          test "$GITHUB_REF" = refs/heads/main || exit 2
+          test "$(jq -r .action "$GITHUB_EVENT_PATH")" = xiangyang-ci-terminal-v1 || exit 2
+          sha="$(jq -er '.client_payload.sha | strings' "$GITHUB_EVENT_PATH")"
+          run="$(jq -er '.client_payload.run | strings' "$GITHUB_EVENT_PATH")"
+          result="$(jq -er '.client_payload.result | strings' "$GITHUB_EVENT_PATH")"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || exit 2
+          [[ "$run" =~ ^[0-9]{8}-[0-9]{6}-[0-9]+$ ]] || exit 2
+          [[ "$result" =~ ^(failed|unverified|verified)$ ]] || exit 2
+          current="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
+          test "$current" = "$sha" || exit 2
+          printf '正式 CI 终态回执\n\n- SHA: `%s`\n- 运行号: `%s`\n- 结果: `%s`\n' "$sha" "$run" "$result" >> "$GITHUB_STEP_SUMMARY"
