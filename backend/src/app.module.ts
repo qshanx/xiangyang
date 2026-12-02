@@ -34,6 +34,7 @@ import { VocabularyLearningModule } from './vocabulary/vocabulary-learning.modul
 import { McpModule } from './mcp/mcp.module'
 import { TestCenterModule } from './test-center/test-center.module'
 import { ProductAnalyticsModule } from './product-analytics/product-analytics.module'
+import { SchoolOrganizationModule } from './school-organization/school-organization.module'
 
 @Module({
   imports: [
@@ -44,6 +45,7 @@ import { ProductAnalyticsModule } from './product-analytics/product-analytics.mo
     ParentLearningProjectionNestModule,
     TeacherLearningProjectionNestModule,
     VocabularyLearningModule, McpModule, HomeCoachModule, TestCenterModule, ProductAnalyticsModule,
+    SchoolOrganizationModule,
   ],
   controllers: [AppController],
 })
