@@ -8,17 +8,20 @@ import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { checkWrongQuestionReview } from './wrong-question-scheduled-review.check.mjs'
+import { checkWrongQuestionReflection } from './wrong-question-active-reflection.check.mjs'
 
 const root = fileURLToPath(new URL('../..', import.meta.url))
 const candidateDist = join(root, 'frontend/dist')
 const backend = join(root, 'backend')
 const evidence = process.env.CORE_CI_ARTIFACTS
 const mode = process.argv[2]
-assert.ok(['regression', 'smoke', 'scheduled-review'].includes(mode) && process.argv.length === 3, 'choose regression, smoke, or scheduled-review')
+assert.ok(['regression', 'smoke', 'scheduled-review', 'active-reflection'].includes(mode) && process.argv.length === 3, 'choose a wrong-question acceptance mode')
 assert.ok(evidence, 'artifact directory required')
 const regression = mode === 'regression'
 const scheduledReview = mode === 'scheduled-review'
-const questionCount = regression ? 10 : scheduledReview ? 3 : 1
+const activeReflection = mode === 'active-reflection'
+const timetableFixture = scheduledReview || activeReflection
+const questionCount = regression ? 10 : timetableFixture ? 3 : 1
 const pendingCount = questionCount + Number(regression)
 const require = createRequire(join(root, 'frontend/package.json'))
 const puppeteer = require('puppeteer-core')
@@ -30,7 +33,8 @@ const child = spawn(process.execPath, ['--require', 'ts-node/register/transpile-
     NODE_ENV: 'test',
     COACH_AGENT_BROWSER_DATABASE_URL: process.env.COACH_AGENT_BROWSER_DATABASE_URL,
     CORE_CI_FRONTEND_DIST: candidateDist,
-    CORE_CI_WRONG_QUESTION_REVIEW: scheduledReview ? '1' : '0',
+    CORE_CI_WRONG_QUESTION_REVIEW: timetableFixture ? '1' : '0',
+    CORE_CI_WRONG_QUESTION_REFLECTION: activeReflection ? '1' : '0',
     JWT_SECRET: 'synthetic-coach-card-wrongbook-only',
   },
 })
@@ -160,7 +164,7 @@ try {
     await page.waitForFunction(text => [...document.querySelectorAll('.ai-coach-question-card')].some(card => card.textContent.includes(text)), {}, `合成样本${number}：`)
     await waitChat()
   }
-  for (const number of regression ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14] : scheduledReview ? [1, 2, 3] : [1]) {
+  for (const number of regression ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14] : timetableFixture ? [1, 2, 3] : [1]) {
     await generate(number)
     await selectInCard(number, number === 11 ? 2 : 0)
     await waitChat()
@@ -272,10 +276,10 @@ try {
     return title
   }
   const correctedTitles = new Set()
-  if (scheduledReview) {
+  if (timetableFixture) {
     const response = await fetch(base + '/api/acceptance/clock', {
       method: 'POST', headers: { ...headers, 'content-type': 'application/json' },
-      body: JSON.stringify({ iso: '2026-12-27T16:00:00.000Z' }),
+      body: JSON.stringify({ iso: activeReflection ? '2026-12-24T16:00:00.000Z' : '2026-12-27T16:00:00.000Z' }),
     })
     assert.equal(response.status, 200)
   }
@@ -376,10 +380,12 @@ try {
   const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
   const reviewChecks = scheduledReview ? await checkWrongQuestionReview({
     page, base, headers, wrongBook, list, state, capture, correctThroughBook, perQuestion, evidence,
+  }) : activeReflection ? await checkWrongQuestionReflection({
+    page, base, headers, wrongBook, list, state, capture, perQuestion, evidence, login,
   }) : null
   const result = {
     version: 1,
-    issue: scheduledReview ? 477 : 475,
+    issue: activeReflection ? 683 : scheduledReview ? 477 : 475,
     mode,
     sha: git('rev-parse', 'HEAD'),
     tree: git('rev-parse', 'HEAD^{tree}'),

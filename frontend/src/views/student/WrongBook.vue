@@ -1,5 +1,17 @@
 <template>
-  <div class="wrongbook-page" :class="{ 'detail-open': mobileDetail && selected, 'mobile-book-home': !mobileListOpen && !scheduledReview, 'scheduled-review': scheduledReview, 'due-review-mode': reviewDueOnly }">
+  <div class="wrongbook-page" :class="{ 'detail-open': mobileDetail && selected, 'mobile-book-home': !mobileListOpen && !scheduledReview && !reflectionRange, 'scheduled-review': scheduledReview, 'due-review-mode': reviewDueOnly }">
+    <WrongQuestionReflection
+      v-if="reflectionRange && !scheduledReview"
+      :range="reflectionRange"
+      :state="reflectionState"
+      @range="openReflection"
+      @practice="openScheduledReview"
+      @preview="selectQuestion($event, true)"
+      @back="closeReflection"
+      @retry="loadReflection(reflectionRange)"
+    />
+    <template v-else>
+    <ElButton v-if="!isPreview && !scheduledReview && !reviewDueOnly" native-type="button" class="reflection-entry" data-testid="wrong-question-reflection-entry" :disabled="submitting || archiving" @click="openReflection('today')">复盘错题</ElButton>
     <section class="mobile-book-overview" aria-label="错题本首页">
     <section class="mobile-capture-entry" aria-label="拍题学习">
       <button type="button" class="mobile-capture-button" :disabled="submitting" @click="openCapture"><Camera aria-hidden="true" />录入错题</button>
@@ -58,11 +70,11 @@
     <p v-if="archiveMessage" class="archive-message" role="status">{{ archiveMessage }}</p>
     <p v-if="!reviewDueOnly && !scheduledReview && loadState === 'ready' && missingCollectedQuestions" class="page-message" role="alert" data-testid="collection-read-incomplete">本次收录的题目和学科分类尚未核对完整。<ElButton native-type="button" :disabled="submitting || archiving" @click="loadWrongQuestions">重试读取分类</ElButton></p>
     <section v-if="!reviewDueOnly && !scheduledReview && !isPreview && sourcesOpen" id="upload-source-list" class="upload-sources" aria-label="上传记录"><p v-if="sourcesError" role="alert">{{ sourcesError }}<button type="button" class="quiet" @click="loadSources(false)">重试加载</button></p><p v-if="sourcesLoading" role="status">正在读取上传记录…</p><p v-if="!sourcesLoading && !sourcesError && !sources.length">还没有上传组。拍照或上传题图后，可从这里继续核对与学习。</p><button v-for="item in sources" :key="item.id" type="button" class="quiet source-group" @click="openSource(item)"><strong>{{ item.name || '本次上传' }}</strong><span>{{ item.pages.length }} 张图片 · {{ item.candidates.length }} 道题 · 已收录 {{ item.candidates.filter(candidate => candidate.status === 'collected').length }} 道</span><small>{{ item.mode === 'collect' ? '识别题目' : item.mode === 'solve' ? '直接解答' : '解题' }}</small></button><button v-if="sourcesNextOffset !== null" type="button" class="quiet" :disabled="sourcesLoading" @click="loadSources(true)">查看更多上传组</button></section>
-    <div v-if="loadState === 'loading'" class="page-message" role="status">正在读取错题…</div>
-    <div v-else-if="loadState === 'failed'" class="page-message" role="alert"><h2>错题暂时没有加载出来</h2><p>请检查网络后重试。</p><button type="button" class="primary" @click="loadWrongQuestions">重新加载</button></div>
+    <div v-if="loadState === 'loading' || (reflectionRange && reflectionState.status === 'loading')" class="page-message" role="status">正在读取错题…</div>
+    <div v-else-if="loadState === 'failed' || (reflectionRange && reflectionState.status === 'failed')" class="page-message" role="alert"><h2>错题暂时没有加载出来</h2><p>请检查网络后重试。</p><button type="button" class="primary" @click="reloadPractice">重新加载</button></div>
     <section v-else-if="scheduledReview && !selected" class="page-message" role="status">
-      <h2>这道错题没有可回顾的安排</h2>
-      <button type="button" class="primary" @click="returnToList">{{ reviewReturnLabel }}</button>
+      <h2>{{ reflectionRange ? '这道错题暂时无法重做' : '这道错题没有可回顾的安排' }}</h2>
+      <button type="button" class="primary" :data-testid="reflectionRange ? 'wrong-question-reflection-return' : undefined" @click="returnToList">{{ reviewReturnLabel }}</button>
     </section>
     <div v-else class="book-workspace" :class="{ 'mobile-detail': mobileDetail && selected, 'browsing': !selected }">
       <aside v-show="!selected" class="question-list" :aria-label="reviewDueOnly ? '待回顾错题' : filterStatus === 'saved' ? '收藏题目录' : '错题目录'" :data-testid="reviewDueOnly && !scheduledReview ? 'wrong-question-review-due-list' : undefined">
@@ -118,8 +130,8 @@
       <article v-if="selected" class="question-detail" aria-label="错题详情">
         <div class="detail-top"><button type="button" class="quiet back-button mobile-back-icon" :aria-label="reviewReturnLabel" :disabled="submitting" @click="returnToList">← {{ reviewReturnLabel }}</button><span>{{ selected.subject || '未分类' }} / {{ wrongQuestionTypeLabel(selected.questionType) }}</span><span class="status-pill" :class="{ resolved: selected.isResolved }">{{ selected.isResolved ? '已订正' : '待订正' }}</span></div>
         <div class="detail-content">
-          <div ref="detailHeading" class="question-heading" tabindex="-1"><h2 v-if="scheduledReview">错题回顾</h2><template v-else><h2>作答这道题</h2></template><div v-if="!isPreview && selected.hasSourceImage" class="question-heading-actions"><button type="button" class="quiet source-image-button" :aria-expanded="showSourceImage" @click="showSourceImage = !showSourceImage">{{ showSourceImage ? '收起原题' : '查看原题' }}</button></div></div>
-          <p v-if="scheduledReview && !reviewResult && selected.reviewSchedule" class="review-schedule" data-testid="wrong-question-review-dates">{{ reviewDates(selected.reviewSchedule) }}</p>
+          <div ref="detailHeading" class="question-heading" tabindex="-1"><h2 v-if="scheduledReview">{{ reflectionRange ? '重做这道错题' : '错题回顾' }}</h2><template v-else><h2>作答这道题</h2></template><div v-if="!isPreview && selected.hasSourceImage" class="question-heading-actions"><button type="button" class="quiet source-image-button" :aria-expanded="showSourceImage" @click="showSourceImage = !showSourceImage">{{ showSourceImage ? '收起原题' : '查看原题' }}</button></div></div>
+          <p v-if="scheduledReview && !reviewResult && !reflectionReceipt && selected.reviewSchedule" class="review-schedule" data-testid="wrong-question-review-dates">{{ reviewDates(selected.reviewSchedule) }}</p>
           <template v-if="!scheduledReview">
             <section v-if="selected.knowledgePoints.length" class="knowledge-context" :class="`status-${selected.knowledgePointStatus}`" aria-label="关联知识点">
               <div class="knowledge-context-heading"><span>关联知识点</span><strong>{{ selected.knowledgePointStatus === 'matched' ? '已关联' : selected.knowledgePointStatus === 'pending' ? '待确认' : '待补充' }}</strong></div>
@@ -141,7 +153,7 @@
           <section v-if="!uploadedTraining" class="review-workspace" aria-label="重新练习">
             <p v-if="reviewState === 'loading'" role="status">正在加载题目…</p>
             <div v-else-if="reviewState === 'failed'" role="alert"><p>题目加载失败，请重试。</p><button type="button" class="secondary" @click="startReview(selected)">重新加载题目</button></div>
-            <form v-else-if="!reviewResult && reviewQuestion" :data-testid="scheduledReview ? 'wrong-question-review-form' : undefined" @submit.prevent="submitReview">
+            <form v-else-if="!reviewResult && !reflectionReceipt && reviewQuestion" :data-testid="reflectionRange ? 'wrong-question-reflection-form' : scheduledReview ? 'wrong-question-review-form' : undefined" @submit.prevent="submitReview">
               <fieldset :disabled="submitting"><legend class="sr-only">填写本次答案</legend>
                 <div v-if="displayedOptions.length" class="answer-options"><p class="answer-help">{{ displayedQuestionType === 'multiple_choice' ? '选择所有符合题意的选项' : '选择一个答案' }}</p><label v-for="option in displayedOptions" :key="option.label" class="answer-option" :class="{ chosen: displayedQuestionType === 'multiple_choice' ? chosenAnswers.includes(option.label) : singleAnswer === option.label }"><input v-if="displayedQuestionType === 'multiple_choice'" v-model="chosenAnswers" type="checkbox" :value="option.label" /><input v-else v-model="singleAnswer" type="radio" name="correction-answer" :value="option.label" /><span class="option-letter">{{ option.label }}</span><div class="rich-copy" v-html="renderRichMarkdown(option.content)" /></label></div>
                 <label v-else class="text-answer">本次答案<textarea v-model="textAnswer" rows="5" placeholder="填写最终答案" /></label>
@@ -151,20 +163,28 @@
               <div class="detail-actions practice-actions">
                 <button v-if="!reviewConflict" type="submit" class="primary" :disabled="submitting || !answer.trim()">{{ submitting ? '正在提交…' : submitError ? '重试提交' : '提交答案' }}</button>
                 <button v-else type="button" class="secondary" :disabled="reviewScheduleLoading" @click="refreshReviewSchedule">重新读取回顾安排</button>
-                <button type="button" class="quiet" :disabled="submitting" @click="returnToList">{{ reviewReturnLabel }}</button>
+                <button type="button" class="quiet" :data-testid="reflectionRange ? 'wrong-question-reflection-return' : undefined" :disabled="submitting" @click="returnToList">{{ reviewReturnLabel }}</button>
               </div>
               <p v-if="reviewScheduleError" class="error-message" role="alert">{{ reviewScheduleError }}</p>
             </form>
-            <div v-if="reviewResult" class="review-result" aria-live="polite">
-              <h3 :class="reviewResult.isCorrect ? 'result-correct' : 'result-wrong'">{{ reviewResult.isCorrect ? '这次答对了' : '还差一点，再看看思路' }}</h3>
-              <p v-if="scheduledReview">{{ reviewResult.isCorrect ? '本次回顾已完成。' : '本题已回到待订正。再次订正成功后会重新安排回顾。' }}</p>
+            <div v-if="reflectionReceipt?.status === 'pending'" class="review-result" role="status" data-testid="wrong-question-reflection-result" data-status="pending">
+              <h3>{{ reflectionStatusLabels.pending }}</h3>
+              <p>本次作答已保存，订正和到期状态保持原样。</p>
+              <p>本次作答</p>
+              <div class="rich-copy" v-html="renderRichMarkdown(formatWrongQuestionAnswer(reflectionReceipt.submittedAnswer || '', reviewQuestion?.options || []))" />
+              <button type="button" class="primary" data-testid="wrong-question-reflection-return" :disabled="submitting" @click="returnToList">{{ reviewReturnLabel }}</button>
+            </div>
+            <div v-if="reviewResult" class="review-result" aria-live="polite" :data-testid="reflectionReceipt ? 'wrong-question-reflection-result' : undefined" :data-status="reflectionReceipt?.status">
+              <h3 :class="reviewResult.isCorrect ? 'result-correct' : 'result-wrong'">{{ reflectionReceipt ? reflectionStatusLabels[reflectionReceipt.status] : reviewResult.isCorrect ? '这次答对了' : '还差一点，再看看思路' }}</h3>
+              <p v-if="reflectionReceipt">{{ reviewResult.resolved ? '本次作答已保存。' : '本次作答已保存，本题仍待订正。' }}</p>
+              <p v-else-if="scheduledReview">{{ reviewResult.isCorrect ? '本次回顾已完成。' : '本题已回到待订正。再次订正成功后会重新安排回顾。' }}</p>
               <p v-else>{{ reviewResult.resolved ? '本题已订正，之后仍可在「已订正」中回顾。' : reviewResult.isCorrect ? '这次作答正确，本题当前仍为待订正。' : '本题仍在待订正中，你可以看完解析后再试一次。' }}</p>
               <p v-if="reviewScheduleLoading" role="status">正在读取回顾安排…</p>
               <p v-else-if="reviewScheduleError" class="error-message" role="alert">{{ reviewScheduleError }} <button type="button" class="quiet" @click="refreshReviewSchedule">重新读取回顾安排</button></p>
               <p v-else-if="selected.reviewSchedule" class="review-schedule" data-testid="wrong-question-review-dates">{{ reviewDates(selected.reviewSchedule) }}</p>
               <p v-else-if="!scheduledReview && reviewResult.resolved" class="review-schedule">这道题目前没有自动回顾安排。</p>
               <dl class="answer-comparison" aria-label="作答对照">
-                <div><dt>本次作答</dt><dd class="rich-copy" v-html="renderRichMarkdown(formatWrongQuestionAnswer(answer, reviewQuestion?.options || []))" /></div>
+                <div><dt>本次作答</dt><dd class="rich-copy" v-html="renderRichMarkdown(formatWrongQuestionAnswer(reflectionReceipt?.submittedAnswer ?? answer, reviewQuestion?.options || []))" /></div>
                 <div class="correct-answer"><dt>正确答案</dt><dd class="rich-copy" v-html="renderRichMarkdown(reviewResult.correctAnswer ? formatWrongQuestionAnswer(reviewResult.correctAnswer, reviewQuestion?.options || []) : '暂未提供答案')" /></div>
                 <div class="original-answer"><dt>原作答</dt><dd class="rich-copy" v-html="renderRichMarkdown(formatWrongQuestionAnswer(selected.userAnswer, selected.options))" /></div>
               </dl>
@@ -177,17 +197,18 @@
               <div class="detail-actions practice-actions result-actions">
                 <button type="button" class="secondary" :aria-expanded="showAnalysis" @click="showAnalysis = !showAnalysis">{{ showAnalysis ? '收起解析' : '查看解析' }}</button>
                 <button v-if="!scheduledReview" type="button" class="quiet" @click="startReview(selected)">再做一次</button>
-                <button v-if="scheduledReview" type="button" class="primary" data-testid="wrong-question-review-return" :disabled="reviewDueOnly && submitting" @click="returnToList">{{ reviewReturnLabel }}</button>
+                <button v-if="scheduledReview" type="button" class="primary" :data-testid="reflectionReceipt ? 'wrong-question-reflection-return' : 'wrong-question-review-return'" :disabled="(reviewDueOnly || !!reflectionReceipt) && submitting" @click="returnToList">{{ reviewReturnLabel }}</button>
                 <button v-else type="button" class="primary" @click="nextQuestion">{{ nextInFilter ? '下一题' : '返回列表' }}<span v-if="nextInFilter" aria-hidden="true"> →</span></button>
               </div>
             </div>
-            <button v-if="reviewState === 'loading' || reviewState === 'failed'" type="button" class="quiet" @click="returnToList">{{ reviewReturnLabel }}</button>
+            <button v-if="reviewState === 'loading' || reviewState === 'failed'" type="button" class="quiet" :data-testid="reflectionRange ? 'wrong-question-reflection-return' : undefined" @click="returnToList">{{ reviewReturnLabel }}</button>
           </section>
 
-          <details v-if="!reviewResult && (selected.sourceCourseName || selected.sourceLessonTitle)" class="question-context" aria-label="题目来源"><summary>题目来源</summary><dl><template v-if="selected.sourceCourseName"><dt>来源课程</dt><dd>{{ selected.sourceCourseName }}</dd></template><template v-if="selected.sourceLessonTitle"><dt>来源课时</dt><dd>{{ selected.sourceLessonTitle }}</dd></template></dl></details>
+          <details v-if="!reviewResult && !reflectionReceipt && (selected.sourceCourseName || selected.sourceLessonTitle)" class="question-context" aria-label="题目来源"><summary>题目来源</summary><dl><template v-if="selected.sourceCourseName"><dt>来源课程</dt><dd>{{ selected.sourceCourseName }}</dd></template><template v-if="selected.sourceLessonTitle"><dt>来源课时</dt><dd>{{ selected.sourceLessonTitle }}</dd></template></dl></details>
         </div>
       </article>
     </div>
+    </template>
   </div>
   <NotebookCreateDialog :open="createNotebookOpen" @close="createNotebookOpen = false; createArchiveIds = []" @created="notebookCreated" />
   <el-drawer v-if="!scheduledReview" :model-value="!!viewedQuestion || !!viewedSavedQuestion" direction="rtl" title="错题详情" class="notebook-detail-drawer" size="min(640px, 100vw)" append-to-body :show-close="false" :before-close="closeQuestionDetail">
@@ -211,6 +232,7 @@
     <section v-if="!mobileViewport && desktopDrawerQuestion" aria-label="查看错题" class="notebook-question-detail desktop-drawer-question">
       <div class="rich-copy" v-html="renderRichMarkdown(desktopDrawerQuestion.title && desktopDrawerQuestion.title !== '上传的原题（请查看图片）' ? photoCardDisplayTitle(desktopDrawerQuestion.title, desktopDrawerQuestion.options) : '暂未识别出题面')" />
       <div v-for="option in desktopDrawerQuestion.options" :key="option.label" class="desktop-drawer-option"><strong>{{ option.label }}.</strong><div class="rich-copy" v-html="renderRichMarkdown(option.content)" /></div>
+      <details v-if="reflectionRange && viewedQuestion && (viewedQuestion.analysis || viewedQuestion.correctAnswer)" class="detail-fold notebook-analysis" aria-label="答案解析"><summary>答案解析</summary><div v-if="viewedQuestion.correctAnswer" class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.correctAnswer)" /><div v-if="viewedQuestion.analysis" class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.analysis)" /></details>
     </section>
     <section v-else-if="mobileViewport && viewedQuestion" aria-label="查看错题" class="notebook-question-detail">
       <p class="detail-meta"><span class="subject">{{ viewedQuestion.subject || '未分类' }}<template v-if="!viewedQuestion.knowledgePoints.length && viewedQuestion.sourceLessonTitle"> · {{ viewedQuestion.sourceLessonTitle }}</template></span><small v-if="viewedQuestion.coachingCompletedAt">本次辅导已结束</small></p>
@@ -248,15 +270,18 @@ import { wrongQuestionCoachRoute } from '@/modules/wrong-question-coach-route'
 import WrongQuestionSourceImage from './components/WrongQuestionSourceImage.vue'
 import WrongQuestionThumbnail from './components/WrongQuestionThumbnail.vue'
 import WrongQuestionKnowledgeTags from './components/WrongQuestionKnowledgeTags.vue'
+import WrongQuestionReflection from './components/WrongQuestionReflection.vue'
 import NotebookCreateDialog from './components/NotebookCreateDialog.vue'
 import { decodeNotebooks, WRONG_QUESTION_SUBJECTS, type WrongQuestionNotebook } from '@/modules/wrong-question-notebooks'
 import type { BatchView } from '@/modules/photo-study'
 import request from '@/api/request'
+import { getWrongQuestionReflection } from '@/api/student'
 import { photoStudyApi, type PhotoSavedQuestion } from '@/api/photo-study'
 import { trackProductEvent } from '@/modules/product-analytics'
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
 import { encodeLegacyMultiChoiceAnswer, decodeReviewOutcome, decodeReviewQuestion, decodeWrongQuestionList, formatWrongQuestionAnswer, groupWrongQuestionsByKnowledgePoint, prioritizeWrongQuestions, wrongQuestionTypeLabel, type ReviewOutcome, type ReviewQuestion, type WrongQuestionItem, type WrongQuestionReviewSchedule } from '@/modules/wrong-question-correction'
 import { renderRichMarkdown } from '@/utils/richMarkdown'
+import { decodeReflectionSubmission, reflectionStatusLabels, type ReflectionRange, type ReflectionReceipt, type ReflectionState } from '@/modules/wrong-question-reflection'
 import 'katex/dist/katex.min.css'
 
 const props = defineProps<{ previewItems?: WrongQuestionItem[] }>()
@@ -268,10 +293,17 @@ function resumeCapture() { if (latestDraft.value) void router.push({ path: '/stu
 type Status = 'pending' | 'resolved' | 'saved' | 'all'
 const route = useRoute()
 const router = useRouter()
-const reviewDueOnly = computed(() => !isPreview.value && route.query.reviewDue === '1')
+const reflectionRange = computed<ReflectionRange | null>(() => {
+  if (isPreview.value || route.query.reflection === undefined) return null
+  if (route.query.reflection === 'week' || route.query.reflection === 'month') return route.query.reflection
+  return 'today'
+})
+const reflectionState = ref<ReflectionState>({ status: 'loading' })
+let reflectionRun = 0
+const reviewDueOnly = computed(() => !isPreview.value && !reflectionRange.value && route.query.reviewDue === '1')
 const scheduledReview = computed(() => !isPreview.value && route.query.review !== undefined)
 const scheduledId = computed(() => typeof route.query.review === 'string' ? route.query.review : null)
-const reviewReturnLabel = computed(() => scheduledReview.value && route.query.from === 'today' ? '返回今日学习'
+const reviewReturnLabel = computed(() => reflectionRange.value ? '返回复盘' : scheduledReview.value && route.query.from === 'today' ? '返回今日学习'
   : scheduledReview.value && route.query.from === 'home' ? '返回首页' : '返回列表')
 const wrongList = ref<WrongQuestionItem[]>([])
 const savedQuestions = ref<PhotoSavedQuestion[]>([])
@@ -517,6 +549,7 @@ const multiAnswer = computed(() => {
 })
 const answer = computed(() => displayedQuestionType.value === 'multiple_choice' ? multiAnswer.value.answer : !displayedOptions.value.length ? textAnswer.value : singleAnswer.value)
 const reviewResult = ref<ReviewOutcome | null>(null)
+const reflectionReceipt = ref<ReflectionReceipt | null>(null)
 const submitting = ref(false)
 const submitError = ref('')
 const reviewConflict = ref(false)
@@ -568,6 +601,7 @@ function resetReview() {
   chosenAnswers.value = []
   textAnswer.value = ''
   reviewResult.value = null
+  reflectionReceipt.value = null
   submitError.value = ''
   reviewConflict.value = false
   reviewScheduleLoading.value = false
@@ -603,8 +637,32 @@ function revealQuestion() {
 function openScheduledReview(id: number) {
   void router.push({ query: { ...route.query, detail: undefined, review: String(id) } })
 }
+function openReflection(range: ReflectionRange) {
+  void router.push({ query: { ...route.query, detail: undefined, review: undefined, reflection: range } })
+}
+function closeReflection() {
+  void router.push({ query: { ...route.query, detail: undefined, review: undefined, reflection: undefined } })
+}
+async function loadReflection(range: ReflectionRange | null) {
+  const run = ++reflectionRun
+  reflectionState.value = { status: 'loading' }
+  if (!range) return
+  const epoch = captureSessionEpoch()
+  try {
+    const overview = await getWrongQuestionReflection(range)
+    if (!current(epoch) || run !== reflectionRun) return
+    reflectionState.value = { status: 'ready', overview }
+    if (scheduledReview.value) syncSelection()
+  } catch {
+    if (current(epoch) && run === reflectionRun) reflectionState.value = { status: 'failed' }
+  }
+}
 function returnToList() {
   if (!scheduledReview.value) { selectQuestion(null); return }
+  if (reflectionRange.value) {
+    void router.replace({ query: { ...route.query, review: undefined } })
+    return
+  }
   if (route.query.from === 'today') { void router.push('/student/dashboard#today-learning'); return }
   if (route.query.from === 'home') {
     void router.push(route.query.home === 'mobile' ? '/student/mobile-tools' : '/student/dashboard')
@@ -619,14 +677,27 @@ function syncSelection() {
   if (submitting.value) return
   if (!scheduledReview.value || loadState.value !== 'ready') { selectQuestion(null); return }
   const question = wrongList.value.find(item => String(item.id) === scheduledId.value)
+  if (!question) { selectQuestion(null); return }
   const next = question?.reviewSchedule?.next
-  const requiresDue = reviewDueOnly.value || route.query.from === 'home' || route.query.from === 'today'
-  if (!question?.isResolved || !next || (requiresDue && !next.isDue)) { selectQuestion(null); return }
+  if (reflectionRange.value) {
+    const state = reflectionState.value
+    const canPractice = state.status === 'ready'
+      && state.overview.range === reflectionRange.value
+      && state.overview.items.some(item => item.id === question.id && item.questionId === question.questionId && item.canPractice)
+    if (!canPractice) { selectQuestion(null); return }
+    if (selectedId.value === question.id) return
+  } else {
+    const requiresDue = reviewDueOnly.value || route.query.from === 'home' || route.query.from === 'today'
+    if (!question.isResolved || !next || (requiresDue && !next.isDue)) { selectQuestion(null); return }
+  }
   selectQuestion(question.id)
   mobileDetail.value = true
   revealQuestion()
 }
-watch(() => route.query.review, syncSelection)
+watch(() => route.query.review, () => {
+  if (reflectionRange.value && scheduledReview.value) { void loadWrongQuestions(); return }
+  syncSelection()
+})
 function changeStatus(status: Status) {
   if (archiving.value) return
   if (!isPreview.value && status !== filterStatus.value) {
@@ -667,6 +738,10 @@ async function loadWrongQuestions() {
     loadState.value = 'failed'
   }
 }
+function reloadPractice() {
+  void loadWrongQuestions()
+  if (reflectionRange.value && reflectionState.value.status === 'failed') void loadReflection(reflectionRange.value)
+}
 function beginPractice() {
   if (submitting.value || loadState.value !== 'ready') return
   const question = filteredList.value.find(q => q.id === selectedId.value) || filteredList.value[0]
@@ -693,8 +768,8 @@ async function startReview(question: WrongQuestionItem) {
   try {
     if (scheduledReview.value) {
       const schedule = question.reviewSchedule
-      if (!schedule?.next) return
-      reviewIntent.value = { cycleId: schedule.cycleId, completedThrough: schedule.completedThrough }
+      if (schedule?.next) reviewIntent.value = { cycleId: schedule.cycleId, completedThrough: schedule.completedThrough }
+      else if (!reflectionRange.value) return
     }
     if (isPreview.value) {
       reviewQuestion.value = { id: question.questionId, title: question.title, type: question.questionType, options: question.options }
@@ -748,7 +823,10 @@ async function refreshReviewSchedule() {
     if (reviewConflict.value) {
       const intent = reviewIntent.value
       const schedule = latest.reviewSchedule
-      if (latest.isResolved && schedule?.next && intent?.cycleId === schedule.cycleId && intent.completedThrough === schedule.completedThrough) {
+      const unchanged = intent
+        ? latest.isResolved && schedule?.next && intent.cycleId === schedule.cycleId && intent.completedThrough === schedule.completedThrough
+        : reflectionRange.value && !schedule?.next
+      if (unchanged) {
         reviewConflict.value = false
       } else {
         submitError.value = '这道题的回顾安排已经变更。你的答案仍保留在本页，请从入口重新打开最新安排。'
@@ -763,35 +841,49 @@ async function refreshReviewSchedule() {
 async function submitReview() {
   if (isPreview.value) { emit('login-required'); return }
   const question = selected.value
+  const reflection = !!reflectionRange.value
   const intent = reviewIntent.value
-  if (submitting.value || reviewConflict.value || reviewResult.value || !answer.value.trim() || !question || reviewState.value !== 'ready' || (scheduledReview.value && !intent)) return
+  if (submitting.value || reviewConflict.value || reviewResult.value || reflectionReceipt.value || !answer.value.trim() || !question || reviewState.value !== 'ready' || (scheduledReview.value && !reflection && !intent)) return
   const epoch = captureSessionEpoch()
   const run = reviewRun
   const submittedAnswer = answer.value
   let key = submissionKeys.get(submittedAnswer)
   if (!key) { key = crypto.randomUUID(); submissionKeys.set(submittedAnswer, key) }
+  let reflectionSaved = false
   submitting.value = true
   submitError.value = ''
   try {
-    const response = await request.post(`/student/wrong-questions/${question.id}/review`, { answer: submittedAnswer, ...(intent ? { review: intent } : {}) }, { headers: { 'Idempotency-Key': key } })
+    const response = await request.post(`/student/wrong-questions/${question.id}/review`, {
+      answer: submittedAnswer,
+      ...(reflection ? { reflection: true } : {}),
+      ...(intent ? { review: intent } : {}),
+    }, { headers: { 'Idempotency-Key': key } })
     if (!current(epoch) || run !== reviewRun || selectedId.value !== question.id) return
-    const outcome = decodeReviewOutcome(unwrap(response))
+    const result = unwrap(response)
+    const submitted = reflection ? decodeReflectionSubmission(result) : null
+    reflectionReceipt.value = submitted?.receipt ?? null
+    reflectionSaved = !!submitted
+    submissionKeys.clear()
+    if (submitted && !submitted.outcome) return
+    const outcome = submitted?.outcome ?? decodeReviewOutcome(result)
     reviewResult.value = outcome
     question.isResolved = outcome.resolved
     if (outcome.resolved) delete question.canCorrectOriginal
     question.wrongCount = outcome.wrongCount
-    submissionKeys.clear()
-    if (intent || outcome.resolved) await refreshReviewSchedule()
+    if (reflection || intent || outcome.resolved) await refreshReviewSchedule()
   } catch (error) {
     if (!current(epoch) || run !== reviewRun) return
-    reviewConflict.value = !!intent && isAxiosError(error) && error.response?.status === 409
+    reviewConflict.value = (reflection || !!intent) && isAxiosError(error) && error.response?.status === 409
     submitError.value = reviewConflict.value
       ? '本次回顾未得到确认，你的答案已保留。请重新读取回顾安排。'
       : '暂未收到提交结果，你的答案已保留，请重试。'
   } finally {
     if (!disposed && run === reviewRun) {
       submitting.value = false
-      if (intent && String(question.id) !== scheduledId.value) syncSelection()
+      if ((reflection || intent) && String(question.id) !== scheduledId.value) syncSelection()
+      if (reflectionSaved && current(epoch) && reflectionRange.value && !scheduledReview.value) {
+        void loadReflection(reflectionRange.value)
+      }
     }
   }
 }
@@ -823,6 +915,8 @@ const unsubscribe = subscribeSessionEpoch(() => {
   resetListArchive(); archiveMessage.value = ''; archiving.value = false
   ++listRun
   ++notebookRun
+  ++reflectionRun
+  reflectionState.value = { status: 'loading' }
   notebooks.value = []
   notebookState.value = 'loading'
   createNotebookOpen.value = false
@@ -833,12 +927,16 @@ const unsubscribe = subscribeSessionEpoch(() => {
   wrongList.value = []; savedQuestions.value = []; savedError.value = ''; savedBusy.value = null
   loadState.value = 'loading'
 })
+watch([reflectionRange, scheduledReview], ([range, active], previous) => {
+  if (!active || range !== previous?.[0]) void loadReflection(range)
+}, { immediate: true })
 onMounted(() => { window.addEventListener('resize', updateMobileViewport); void loadSavedQuestions(); void loadWrongQuestions(); void loadNotebooks(); void loadDraft() })
-onUnmounted(() => { window.removeEventListener('resize', updateMobileViewport); disposed = true; ++listRun; ++reviewRun; ++aiRun; unsubscribe() })
+onUnmounted(() => { window.removeEventListener('resize', updateMobileViewport); disposed = true; ++listRun; ++reviewRun; ++reflectionRun; ++aiRun; unsubscribe() })
 </script>
 
 <style scoped>
 .scheduled-review .book-toolbar,.due-review-mode .book-toolbar { display:none; }
+.reflection-entry { justify-self:end; min-height:44px; }
 .due-review-heading { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px 12px; margin-bottom:12px; }
 .due-review-heading h2 { margin:0; font-size:20px; }
 .due-review-heading a { display:inline-flex; align-items:center; min-height:44px; padding:0 8px; color:var(--color-brand-ink); }

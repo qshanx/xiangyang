@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { teachingClassLoginReturn } from '@/modules/teaching-class-invitation'
 import { captureSessionEpoch, invalidateSessionEpoch, isSessionRequestAllowed } from '@/modules/auth-session'
 
 // Ownership stays private to the transport; callers need no extra parameters.
@@ -27,7 +28,8 @@ function redirectToLogin() {
   if (redirectingToLogin || window.location.pathname === '/login') return
 
   redirectingToLogin = true
-  const redirect = `${window.location.pathname}${window.location.search}${window.location.hash}`
+  const { pathname, search, hash } = window.location
+  const redirect = teachingClassLoginReturn(pathname, hash, `${pathname}${search}${hash}`)
   window.location.replace(`/login?redirect=${encodeURIComponent(redirect)}`)
 }
 
