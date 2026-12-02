@@ -255,6 +255,6 @@ PR #900 评审修复：手工 `--partial` 必须覆盖自动规划的必需组�
 
 ## 正式发布 CI 终态和批次隔离
 
-正式发布入口完成一轮有报告的 full/partial 检查后，把实际主线 SHA、运行号和终态提交给 `ci-terminal-relay.yml`。Actions 保留结果线索，原总控用 `bash scripts/read-ci-terminal.sh` 读取后回查实际日志及签名。Action 自身成功只代表收件。终态投递失败会保留原 CI 退出码和报告，原巡检可照常恢复。需要重投时，在实际被测的可信检出运行 `bash scripts/publish-ci-terminal.sh <SHA> <summary.txt> <原正式入口退出码>`。
+正式发布入口完成一轮带 `release-batch` 计划的正式检查后，把实际主线 SHA、运行号和终态提交给 `ci-terminal-relay.yml`。Actions 保留结果线索，原总控用 `bash scripts/read-ci-terminal.sh` 读取后回查实际日志及签名。Action 自身成功只代表收件。终态投递失败会保留原 CI 退出码和报告，原巡检可照常恢复。需要重投时，在实际被测的可信检出运行 `bash scripts/publish-ci-terminal.sh <SHA> <summary.txt> <原正式入口退出码>`。
 
 单张 PR 独验失败或证据过期，验收班退回该票及依赖它的票，其他已授权且独立的候选继续验证和预合。若组合验证才失败，先在集成工作树用同一失败检查缩小到最小触发组合，移出相关票后复验剩余候选。最终共享主线出现正式红灯时，该主线的合入和发布按原批次暂停，独立票继续准备。主线恢复、实际 SHA 验签且发布工位空闲后，原验收端按授权续跑。每个冻结批次只对实际最终 main 运行一次正式 CI，先查同 SHA 的在途或既有证明。

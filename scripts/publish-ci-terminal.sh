@@ -14,7 +14,8 @@ run="$(basename "$(dirname "$summary")")"
 [[ "$run" =~ ^[0-9]{8}-[0-9]{6}-[0-9]+$ ]] || exit 2
 test "$(git rev-parse HEAD)" = "$sha"
 test "$(gh api "repos/$repo/commits/main" --jq .sha)" = "$sha"
-jq -e '.scope == "full" or .scope == "partial"' "$(dirname "$summary")/plan.json" >/dev/null
+scope="$(jq -er 'select(.source == "release-batch" and (.base | test("^[0-9a-f]{40}$"))) | .scope | strings' "$(dirname "$summary")/plan.json")"
+[[ "$scope" =~ ^(full|partial|docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud)$ ]] || exit 2
 
 if grep -q '^FAIL ' "$summary"; then
   result=failed
@@ -23,7 +24,7 @@ elif grep -q '^PASS ' "$summary"; then
   result=unverified
   if [[ "$exit_code" == 0 ]] && (unset LOCAL_CI_TRUSTED_SIGNERS_FILE
       GH_TOKEN="$(gh auth token)" GITHUB_REPOSITORY="$repo" bash scripts/require-successful-ci.sh "$sha"
-     ) | grep -E '，范围 (full|partial)，' >/dev/null; then
+     ) | grep -F "，范围 $scope，" >/dev/null; then
     result=verified
   fi
 else
