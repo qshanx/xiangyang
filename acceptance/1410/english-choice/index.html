@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>向阳 #1410 桌面英语单选验收</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0 auto; max-width: 1840px; padding: 32px; font: 16px/1.55 system-ui, sans-serif; color: #192b3b; background: #f4f7fa }
+  h1, h2 { line-height: 1.22 }
+  h1 { margin: 3px 0 13px; font-size: 34px }
+  h2 { margin: 0 0 18px; font-size: 24px }
+  p { margin: 8px 0 }
+  header { padding: 6px 0 21px }
+  code { overflow-wrap: anywhere }
+  section { margin: 0 0 25px }
+  .row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px }
+  figure { background: white; margin: 0; border: 1px solid #c3d1dd; border-radius: 8px; overflow: hidden }
+  figcaption { padding: 11px 14px; font-weight: 650 }
+  img { width: 100%; height: auto; display: block }
+  video { width: min(100%, 920px); background: #101822; border-radius: 8px }
+  a { color: #09549a }
+  @media(max-width: 720px) { body { padding: 16px } .row { grid-template-columns: 1fr } }
+</style>
+<main>
+<header>
+  <h1>桌面英语变式单选</h1>
+  <p>向阳 #1410，英语单选独立修复。隔离 Chrome、Nest HTTP、PostgreSQL 与受控模型。</p>
+  <p>改前画面对照版本 <code>3187906df2df88c43285e2eb15c8793ca44a6d35</code></p>
+  <p>修后提交 <code>afd9ff8f90937071f3a13def8c7ec32cb47a844c</code>。</p>
+</header>
+<div id="comparison">
+  <section>
+    <h2>B sang · 首次回包漏逐项核对</h2>
+    <div class="row">
+      <figure><figcaption>修前「暂未判定」</figcaption><a href="sang-before.png"><img src="sang-before.png" alt="原版本提交 B 后显示暂未判定"></a></figure>
+      <figure><figcaption>修后正确，并显示过去时依据</figcaption><a href="sang-after.png"><img src="sang-after.png" alt="本地候选提交 B 后判对并显示理由"></a></figure>
+    </div>
+  </section>
+  <section>
+    <h2>C saw · 参考字段与逐项核对冲突</h2>
+    <div class="row">
+      <figure><figcaption>修前「暂未判定」</figcaption><a href="saw-before.png"><img src="saw-before.png" alt="原版本提交 C 后显示暂未判定"></a></figure>
+      <figure><figcaption>修后正确，并显示过去时依据</figcaption><a href="saw-after.png"><img src="saw-after.png" alt="本地候选提交 C 后判对并显示理由"></a></figure>
+    </div>
+  </section>
+</div>
+<section>
+  <h2>操作录屏</h2>
+  <p>两段原录屏依序拼接，分别展示上传、选题、首答、完成和重进。</p>
+  <video controls preload="metadata" src="english-photo-study.mp4">请下载 <a href="english-photo-study.mp4">MP4 录屏</a>。</video>
+  <p><a href="sang-reopen.png">B sang 重进截图</a> · <a href="saw-reopen.png">C saw 重进截图</a></p>
+</section>
+<section>
+  <h2>验收范围</h2>
+  <p>修后问答 161/161，桌面 26/26，五个登记用例 5/5；保留错选、缺证据、多解和复核分歧的判定边界。</p>
+  <p>线上真实模型的回包、用量和端到端时延仍待验。<a href="ui-evidence.json">本地证据清单</a></p>
+</section>
+</main>
+</html>
