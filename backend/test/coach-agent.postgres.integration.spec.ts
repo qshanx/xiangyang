@@ -870,7 +870,8 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
         await send(target.id, { content: '请根据已选教材，用中文概括 Unit 4 Once upon a Time，Section B 活动 1b 的英文课文《丑小鸭》。请标出教材章节，不用抄原文。', agentUiVersion: 2 })
         const first = requests.at(-1)
         assert.ok(first.messages[0].content.includes(ending), '首轮须把正文结尾送入模型')
-        if (configured) assert.match(first.messages[0].content, /合成指令/)
+        assert.match(first.messages[0].content, /一、知识学习闭环/)
+        assert.doesNotMatch(first.messages[0].content, /合成指令/)
         const oldReply = (await read(target.id)).at(-1)!
         const previous = { ...(oldReply.agentState as any), receipts: [{ callId: 'old-material-search', name: 'search_learning_material',
           fingerprint: 'synthetic', input: { query: '课文' }, output: { sources: [{ citationLabel: 'S7', snippet: '旧检索只找到开头，后面就断了。' }] },

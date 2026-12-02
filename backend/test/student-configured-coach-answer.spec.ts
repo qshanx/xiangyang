@@ -1,6 +1,9 @@
 import 'reflect-metadata'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
+import { InMemoryChatCompletionAdapter } from '../src/learning-core/adapters/in-memory/in-memory-chat-completion.adapter'
+import { LlmService, type AnswerOptions } from '../src/rag/llm.service'
+import type { ChunkResult } from '../src/rag/retrieval.service'
 import { StudentService } from '../src/student/student.service'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
 
@@ -62,19 +65,22 @@ function fixture(saved = source()) {
     $transaction: async (work: any) => work(prisma),
     $executeRaw: async () => 0,
   }
+  const adapter = new InMemoryChatCompletionAdapter({ 'test-alias': '已核对本题。' })
+  const llm = new LlmService(prisma, {} as any, adapter)
   const service = new StudentService(prisma, { retrieve: async () => assert.fail('配置不要求教材检索') } as any,
-    { answerWithGatewayModelStream: async (question: string, _chunks: unknown[], _model: string, _maxTokens: number, options: any) => {
-      calls.push({ question, options }); return { stream: (async function* () { yield '已核对本题。' })() }
+    { answerWithGatewayModelStream: async (question: string, chunks: ChunkResult[], model: string, maxTokens: number, options: AnswerOptions) => {
+      calls.push({ question, options })
+      return llm.answerWithGatewayModelStream(question, chunks, model, maxTokens, options)
     } } as any, {} as any, {} as any, { selectForAnswer: () => [] } as any,
     new ChatGatewayRouting(true, { 'openai:test': 'test-alias' }), undefined,
-    { resolveTeachingInstruction: async () => ({ kind: 'selected', instruction: { versionId: 9, requiresKnowledgeBase: false, systemPrompt: '教学指令' } }) } as any)
+    { resolveTeachingInstruction: async () => ({ kind: 'selected', instruction: { instructionId: 4, versionId: 9, name: '合成后台指令', requiresKnowledgeBase: false, systemPrompt: '合成后台配置：只按管理员格式答复。' } }) } as any)
   const ask = async (streaming: boolean, content = submission) => {
     if (!streaming) return service.sendMessage(41, 8, { content })
     const events: any[] = []
     for await (const event of service.streamMessage(41, 8, undefined, { content })) events.push(event)
     return events.find(event => event.type === 'completed')
   }
-  return { ask, calls, messages, sourceQueries, imageQueries, prisma }
+  return { ask, calls, messages, sourceQueries, imageQueries, prisma, requests: adapter.requests, session }
 }
 
 const image = (id: number, sequence: number, text: string | null, sessionId = 41) => ({
@@ -85,6 +91,21 @@ const image = (id: number, sequence: number, text: string | null, sessionId = 41
 
 for (const streaming of [false, true]) {
   const transport = streaming ? '流式' : '非流式'
+  test(`有已发布历史版本的教练${transport}仍将内置提示词和原题卡发给模型`, async () => {
+    const f = fixture()
+    await f.ask(streaming, '为什么解方程要保持等式两边相等？')
+    const system = String(f.requests[0].messages[0].content)
+    assert.match(system, /一、知识学习闭环/)
+    assert.match(system, /【可交互题目协议】/)
+    assert.doesNotMatch(system, /合成后台配置/)
+
+    await f.ask(streaming)
+    const grading = f.requests.at(-1)!.messages
+    assert.match(String(grading[0].content), /独立求解以下单选题/)
+    assert.ok(grading.some(message => String(message.content).includes(card.stem)))
+    assert.equal(f.session.instructionVersionId, 9)
+  })
+
   test(`配置教练${transport}入口绑定超出最近12条的服务端题卡`, async () => {
     const f = fixture(); await f.ask(streaming)
     assert.equal(f.calls.length, 1)

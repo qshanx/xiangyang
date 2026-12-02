@@ -614,7 +614,11 @@ export class StudentService {
           const binding = configured && readVerifiedCoachAgentBinding(configured, model.modelAlias, backup, backup && this.streamGatewayRouting.resolve(backup))
           if (binding) {
             yield* this.streamAgentReply(session, userId, dto, studentName, model, binding,
-              `${instruction.systemPrompt}\n只针对当前学生的实际表达继续教学，不宣告掌握、课程完成或正式订正。\n项目学习偏好（不改变权限）：${session.learningRequirements || ''}\n${article ? `${article.background}\n` : ''}授权参考资料：\n${chunks.map((chunk, index) => article ? `[S${index + 1}] ${chunk.content}` : chunk.content).join('\n')}`,
+              buildConversationPrompt(chunks.map((chunk, index) => article ? `[S${index + 1}] ${chunk.content}` : chunk.content).join('\n'), {
+                promptProfile: 'ai_learning_coach', conversationBackground: article?.background,
+                subject: session.subject || undefined, grade: session.grade || undefined, studentName,
+                projectInstruction: session.learningRequirements || undefined,
+              }),
               dto.content, kbIds, sources, evidenceContext, signal, historyMessages, instruction.versionId, Boolean(article))
             return
           }
@@ -622,9 +626,9 @@ export class StudentService {
         if (dto[processTurn]?.resumeContent !== undefined) throw new StudentMessageStreamError('COACH_RESUME_UNAVAILABLE', '教练配置已变化，已保存内容保留，请确认模型工具能力后继续。')
         try {
           signal?.throwIfAborted()
+          // A saved version still bounds the session; it is not an opt-in to replace student coaching.
           const result = await this.llm.answerWithGatewayModelStream(dto.content, chunks, model.modelAlias, model.maxTokens, {
-            coachInstruction: instruction,
-            ...(article ? { conversationBackground: article.background, instructionPrompts: [instruction.systemPrompt],
+            ...(article ? { conversationBackground: article.background,
               ...(session.learningRequirements ? { projectInstruction: session.learningRequirements } : {}) } : {}),
             promptProfile: 'ai_learning_coach',
             subject: session.subject || '数学',
