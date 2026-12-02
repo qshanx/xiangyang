@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Param, ParseIntPipe, Post, Query, Req } from '@nestjs/common'
-import { IsInt, IsOptional, IsString, MaxLength, MinLength } from 'class-validator'
+import { ArrayNotEmpty, IsArray, IsInt, IsOptional, IsString, MaxLength, MinLength } from 'class-validator'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 import { TeacherClassSetupService } from './teacher-class-setup.service'
 
@@ -15,6 +15,8 @@ class CreateTeacherClassDto {
 }
 
 class AddTeacherClassStudentsDto {
+  @IsArray()
+  @ArrayNotEmpty()
   @IsInt({ each: true })
   studentIds!: number[]
 }
