@@ -1,0 +1,19 @@
+{
+  "head": "cf1ca925b5b243330dec490be33209992fa9e29f",
+  "comparison": "https://github.com/qshanx/xiangyang/blob/39a98139f975619f9576b44442fd2d68a65e195b/docs/acceptance/issue-1294-fraction-scroll/comparison.png?raw=true",
+  "h5": "https://github.com/qshanx/xiangyang/blob/39a98139f975619f9576b44442fd2d68a65e195b/docs/acceptance/issue-1294-fraction-scroll/README.md",
+  "recording": null,
+  "photoSource": {
+    "version": "xiangyang-photo-source/v1",
+    "repository": "qshanx/xiangyang",
+    "head": "cf1ca925b5b243330dec490be33209992fa9e29f",
+    "caseId": "WX-20261125-1888-Q23",
+    "imageSha256": "c42038f740638f12a38324f848623510a26a6ea7450f5477c75014a46bb75051",
+    "runner": "daoer-mac-ci",
+    "keyId": "mac-20260920",
+    "issuedAt": 1796217729,
+    "expiresAt": 1796822529,
+    "uploadedPageId": "ca59dac3-b795-4f5e-8eed-ec8e490fe072",
+    "signature": "na4kyQDUsS8-sK_tt84wp-vknl5mfzVad886TkAssmBQnazCsOQXBG4PoyVYhmsvcnoxR0etJOTAhFrVyKELDg"
+  }
+}
