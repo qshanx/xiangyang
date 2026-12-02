@@ -898,6 +898,14 @@ interface LearnerInsightReader {
 - 学生、家长、教师 Controller 不得注入该 Reader 或读取其 Prisma JSON。三端 `learning-insight` 已只经 `LearningProjection` 间接读取。当前不发布 insight updated 事件。
 - migration 纯新增 `learner_insight_snapshots` 和 `learner_insight_processed_events`；生产发布先执行 LearningEvidence、Outbox、Insight 三组新增 migration，再发布消费者。详见 ADR-0004。
 
+## 教学班成员退出与任务边界
+
+教学班生命周期继续写唯一的 `ClassStudent`，退出或移除将本人教学成员关系置为非活跃。学生通过 `GET /api/student/teaching-classes` 读取自己的活跃教学班及班名、年级、老师，通过 `POST /api/student/teaching-classes/:classId/leave` 退出。教师通过 `POST /api/teacher/class-setup/classes/:classId/students/:studentId/remove` 移除自己活跃教学班中的成员。两条命令成功和同关系重放均返回 `{ left: true }`。非归属、非本人或行政班不能操作。
+
+任务发布保留 `StudyTasksDaily` 的接收名单快照，成员退出不删除学习事实或自动闭合任务。已发布批次的本人教师经当前班级授权读取 `GET /api/teacher/learning-task-publications/:publicationId/departed-tasks` 返回 `{ tasks: [{ taskId, learnerName, status }] }`，其中状态为 `pending` 或 `closed`。通过 `POST /api/teacher/learning-task-publications/:publicationId/departed-tasks/:taskId/close` 仅关闭该发布中已退出成员的未完成任务，返回 `{ status: 'closed' }`。拒绝仍在班者、已完成任务、越权访问和错误的任务归属。
+
+`GET /api/student/teaching-class-tasks?beforeId=` 分页读取本人已有已派发任务，返回 `{ tasks: [{ taskId, title, status, scheduledFor, canContinue }], nextBeforeId }`，状态为 `pending`、`completed` 或 `closed`。主动关闭沿已有不可作答的 `skipped` 状态，并在同一任务行记录 `teacherClosedAt` 供独立呈现。可空字段兼容历史任务。退回旧应用时保留列和已写事实，任务仍按 `skipped` 关闭。班级学情继续使用当前有效成员和 LearningAccess，任务清单使用发布时写入的本人记录。
+
 ## P4-B LearningAccess v1 授权契约
 
 权威 Interface 从 `backend/src/learning-core/public/v1/` 导出：

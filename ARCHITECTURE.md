@@ -170,7 +170,7 @@ AI 模型配置统一使用向阳现有 `URL /teacher/models` 与 AiModelsServic
 
 > 修正：本文件下方历史文字中 “V2 继续兼容原有私表 upsert” 已失效。TutorQualityFeedback 的 V1/V2 提交现共用 context reader 与 sanitizer，唯一写入 canonical aggregate、不可变 revision 和 submit receipt；`chat_message_feedback_v2` 只在 V2 历史 canonical 缺失时作批量只读兼容回退。
 
-学生 V1 AI 教练是一个提示词能力，不另建本地测试状态机。页内教材入口直接把整本教材绑定到新会话；外部知识点入口通过稳定 `contentRef + knowledgePointRef` 调用同一页面，再由 `ContentCatalog.listLearnerKnowledgeScopes` 授权解析展示名，直接创建以知识点命名的会话。两种入口共用服务端提示词读取路径，会话保留所属学科。现有 PromptAdmin 深 Module 经 `TeachingInstructions.resolve` 提供已发布的教练指令：超级管理员配置适用场景与通用/教材资料规则，选择器只经 ChatCompletionPort 请求已配置的 AI Gateway，并校验候选、发布状态及适用范围。其可选运行参数仅传递请求级取消信号，不进入指令、幂等指纹或会话状态。`StudentChatSessionService` 独占新增 `ChatSession.instructionVersionId` 的 CAS 写入；指令正文和版本由 PromptAdmin 独占，普通追问保留不可变版本，明确换目标才更换引用。普通选库聊天没有已固定版本时仍使用轻量上下文，不因后台发布配置隐式切换流程。V1 非流式和 SSE 共用配置教学路径，通用指令可无教材，教材指令仍要求授权和有效检索；缺少教练配置时保留旧教材指令与数学提示词兼容路径。AI 生成的选择/填空题与学生作答通过受限标记保存在既有聊天消息中，只用于交互和后续统计，不直接写掌握度、错题、任务或 LearningRound 状态。
+学生 V1 AI 教练是一个提示词能力，不另建本地测试状态机。页内教材入口直接把整本教材绑定到新会话；外部知识点入口通过稳定 `contentRef + knowledgePointRef` 调用同一页面，再由 `ContentCatalog.listLearnerKnowledgeScopes` 授权解析展示名，直接创建以知识点命名的会话。两种入口共用服务端提示词读取路径，会话保留所属学科。现有 PromptAdmin 深 Module 经 `TeachingInstructions.resolve` 提供已发布的教练指令：超级管理员配置适用场景与通用/教材资料规则，选择器只经 ChatCompletionPort 请求已配置的 AI Gateway，并校验候选、发布状态及适用范围。其可选运行参数仅传递请求级取消信号，不进入指令、幂等指纹或会话状态。`StudentChatSessionService` 独占新增 `ChatSession.instructionVersionId` 的 CAS 写入；指令正文和版本由 PromptAdmin 独占，普通追问保留不可变版本，明确换目标才更换引用。学生 V1 既有 AI 教练在授权教材路径使用内置教学提示词，包括非流式、SSE 和 Agent。普通追问仍按当前意图回应，学生明确进入教学时再应用内置闭环。历史指令版本继续用于既有会话和资料边界，采用后台正文需要独立场景由调用方显式传入。教材指令仍要求授权和有效检索；无教材的普通对话沿用原路径。AI 生成的选择/填空题与学生作答通过受限标记保存在既有聊天消息中，只用于交互和后续统计，不直接写掌握度、错题、任务或 LearningRound 状态。
 
 指令库的生效审计由 `GET /prompt-admin/:id/usage` 供当前超级管理员查看。教材或知识点的配置教练实发网关流式回答后，在已有 AI 调用指标中附指令与不可变版本 ID、模型路由别名和观察时间。仅成功并收到正文的记录用于展示实际采用；保存配置和选择指令都不产生采用记录。当前版本和跨版本最近采用分别读取，旧会话续聊不会把旧版调用归给新版。审计不记录提示词、对话、学生标识或凭据。
 
@@ -256,6 +256,8 @@ Learning Core 内部的数字稳定引用统一由纯 `canonical-learning-ref` M
 教师自建教学班沿用教师端「我的班级」和 `/api/teacher/class-setup`。创建时在同一个事务中保存 `Class.teachingOwnerId` 和 `ClassTeacher(head_teacher)`，学生加入写入唯一的 `ClassStudent`，重复请求只恢复或保留原关系。LearningAccess、教师任务和学情仍读取这些原关系。管理端班级目录、用户的行政班分配和项目的行政班绑定只接受没有教学班归属的班级。历史班级没有可靠创建来源时保留空归属和原路径；迁移只增加可空字段、外键和教师内名称约束。一旦创建了教师自建班，发布回退版本仍须识别归属字段并隔离管理端；保留归属数据，不回退该字段。
 
 共享邀请码由同一教学班生命周期维护，并按启用状态及当前拥有教师的班主任关系提供。学生确认和教师直接加入都由 `TeacherClassSetupService` 写入同一唯一成员关系，教材、任务和学情继续经既有 LearningAccess 读取。具体边界见 [教学班共享邀请码](CONTRACT.md#教学班共享邀请码)。
+
+#506 通过同一 owner 管理学生退出与教师移除，保留原 ClassStudent 行。成员写入和任务发布获取同一班级行锁，发布事务保存每人的 StudyTasksDaily 固定接收记录。教师按原发布范围关闭已退出学生的一条未完成任务，沿用不可作答的跳过状态并保存教师关闭时间。学生按本人派发记录回看，班级学情仍通过 LearningAccess 读取当前有效成员。
 
 家长关系管理同样只经 `LearningAccess.listGuardianRelationManagement` / `unbindGuardianRelation`：`GET/DELETE /api/parent/guardian-relations` 是只负责身份、严格输入、追踪与错误映射的浅 HTTP Adapter。列表只暴露启用家长与启用学生之间的 active 关系；`shared_self` 不产生可解绑目标。解绑以 receipt-first、CAS 和既有关系事件完成幂等状态变更，角色 HTTP 不直读或改写关系表。
 

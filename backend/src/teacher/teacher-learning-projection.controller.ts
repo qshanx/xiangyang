@@ -20,7 +20,7 @@ import {
   learningCoreCommandHttpContext,
   learningCoreHttpContext,
   requiredLearningCoreCommandHttpContext,
-  throwLearningCoreHttpException,
+  throwLearningCoreHttpException, learningCoreHttpResponse,
 } from '../common/learning-core-http'
 import { PublishTeacherTaskDto, PreviewTeacherTaskQuestionsDto, SendTeacherTaskFeedbackDto } from './dto/teacher-task.dto'
 
@@ -43,7 +43,7 @@ export class TeacherLearningProjectionController {
     @Param('lessonRef') lessonRef: string,
     @Req() req: any,
   ) {
-    try {
+    return learningCoreHttpResponse(async () => {
       if (!req.user?.roles?.includes('teacher')) {
         throw new LearningCoreError('forbidden', '仅教师可读取学生五步学习进度')
       }
@@ -56,14 +56,12 @@ export class TeacherLearningProjectionController {
       })
       if (decision.decision !== 'allow') throw new LearningCoreError('forbidden', '当前教师无权读取该学生五步学习进度')
       return await this.fiveStep.readSafeProjection({ learnerId: studentId, lessonId: numericLessonId(lessonRef) })
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   @Get('learning-students')
   async listAuthorizedLearners(@Req() req: any) {
-    try {
+    return learningCoreHttpResponse(async () => {
       if (!req.user?.roles?.includes('teacher')) {
         throw new LearningCoreError('forbidden', '仅教师可读取学生学习清单')
       }
@@ -72,14 +70,12 @@ export class TeacherLearningProjectionController {
         capability: 'learner_insight.read',
         context: learningCoreHttpContext(req),
       })
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   @Get('authorized-classes')
   async listAuthorizedClasses(@Req() req: any) {
-    try {
+    return learningCoreHttpResponse(async () => {
       if (!req.user?.roles?.includes('teacher')) {
         throw new LearningCoreError('forbidden', '仅教师可读取授权班级')
       }
@@ -88,9 +84,7 @@ export class TeacherLearningProjectionController {
         capability: 'teacher_class_context.read',
         context: learningCoreHttpContext(req),
       })
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   @Get('students/:studentId/learning-insight')
@@ -98,7 +92,7 @@ export class TeacherLearningProjectionController {
     @Param('studentId', ParseIntPipe) studentId: number,
     @Req() req: any,
   ) {
-    try {
+    return learningCoreHttpResponse(async () => {
       if (!req.user?.roles?.includes('teacher')) {
         throw new LearningCoreError('forbidden', '仅教师可读取学生学习画像')
       }
@@ -108,9 +102,7 @@ export class TeacherLearningProjectionController {
         learnerRef: `student:${studentId}`,
         context: learningCoreHttpContext(req),
       })
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   @Get('classes/:classId/learning-worklist')
@@ -118,7 +110,7 @@ export class TeacherLearningProjectionController {
     @Param('classId', ParseIntPipe) classId: number,
     @Req() req: any,
   ) {
-    try {
+    return learningCoreHttpResponse(async () => {
       if (!req.user?.roles?.includes('teacher')) {
         throw new LearningCoreError('forbidden', '仅教师可读取班级学习工作清单')
       }
@@ -128,9 +120,7 @@ export class TeacherLearningProjectionController {
         classRef: `class:${classId}`,
         context: learningCoreHttpContext(req),
       })
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   @Post('classes/:classId/teaching-review')
@@ -139,7 +129,7 @@ export class TeacherLearningProjectionController {
     @Body() body: { startDate?: string; endDate?: string },
     @Req() req: any,
   ) {
-    try {
+    return learningCoreHttpResponse(async () => {
       this.requireTeacher(req)
       return await this.requireClassTeachingReview().trigger({
         actor: { actorId: `teacher:${req.user.id}`, role: 'teacher' },
@@ -148,9 +138,7 @@ export class TeacherLearningProjectionController {
         endDate: body?.endDate ?? '',
         context: learningCoreHttpContext(req),
       })
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   @Get('classes/:classId/teaching-review')
@@ -159,7 +147,7 @@ export class TeacherLearningProjectionController {
     @Query() query: { startDate?: string; endDate?: string },
     @Req() req: any,
   ) {
-    try {
+    return learningCoreHttpResponse(async () => {
       this.requireTeacher(req)
       return await this.requireClassTeachingReview().read({
         actor: { actorId: `teacher:${req.user.id}`, role: 'teacher' },
@@ -168,9 +156,7 @@ export class TeacherLearningProjectionController {
         endDate: query?.endDate ?? '',
         context: learningCoreHttpContext(req),
       })
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   @Post('classes/:classId/learning-tasks')
@@ -179,7 +165,7 @@ export class TeacherLearningProjectionController {
     @Body() dto: PublishTeacherTaskDto,
     @Req() req: any,
   ) {
-    try {
+    return learningCoreHttpResponse(async () => {
       if (this.publishTeacherTaskContract(dto) === 'v1') {
         this.requireTeacher(req)
         const contentScope = this.readContentScope(dto)
@@ -237,9 +223,7 @@ export class TeacherLearningProjectionController {
           knowledgePointTargets: [{ bindingRef: scope.bindingRef, knowledgePointRef: dto.knowledgePointRef! }],
         ...(dto.questionPreviewRef !== undefined ? { questionPreviewRef: dto.questionPreviewRef } : {}),
       })
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   @Get('classes/:classId/question-import-batches')
@@ -284,7 +268,7 @@ export class TeacherLearningProjectionController {
     @Body() dto: SendTeacherTaskFeedbackDto,
     @Req() req: any,
   ) {
-    try {
+    return learningCoreHttpResponse(async () => {
       this.requireTeacher(req)
       return await this.intervention.dispatch({
         type: 'send_teacher_task_feedback',
@@ -293,9 +277,7 @@ export class TeacherLearningProjectionController {
         taskRef: `daily-task:${taskId}`,
         message: dto.message,
       })
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   @Get('classes/:classId/learning-tasks/worklist')
@@ -304,7 +286,7 @@ export class TeacherLearningProjectionController {
     @Req() req: any,
     @Query() query: any = {},
   ) {
-    try {
+    return learningCoreHttpResponse(async () => {
       this.requireTeacher(req)
       const parsed = this.readTeacherTaskWorklistQuery(query)
       const { contractVersion, limit } = parsed
@@ -321,9 +303,7 @@ export class TeacherLearningProjectionController {
         } : {}),
         context: learningCoreHttpContext(req),
       })
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   private requireTeacher(req: any) {

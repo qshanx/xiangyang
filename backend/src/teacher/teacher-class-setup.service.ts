@@ -18,6 +18,12 @@ function normalizeInvitationCode(value: string): string {
   return code
 }
 
+function requireDatabaseId(value: number) {
+  if (!Number.isInteger(value) || value < 1 || value > 2_147_483_647) {
+    throw new BadRequestException('班级或学生编号无效')
+  }
+}
+
 @Injectable()
 export class TeacherClassSetupService {
   constructor(@Inject('PRISMA') private readonly prisma: PrismaClient) {}
@@ -42,7 +48,7 @@ export class TeacherClassSetupService {
             teachingOwnerId: true,
             grade: { select: { name: true } },
             students: {
-              where: { status: 1, student: { status: 1, roles: { some: { role: { name: 'student' } } } } },
+              where: { status: 1, student: enabledStudent },
               select: { student: { select: { id: true, name: true, username: true } } },
               orderBy: { createdAt: 'asc' },
             },
@@ -57,6 +63,7 @@ export class TeacherClassSetupService {
       gradeName: item.grade.name,
       schoolYear: item.schoolYear,
       canInvite: item.teachingOwnerId === teacherId,
+      ...(item.teachingOwnerId === teacherId ? { canRemove: true } : {}),
       students: item.students.map(({ student }) => ({ id: student.id, name: student.name, username: student.username })),
     }))
   }
@@ -184,9 +191,11 @@ export class TeacherClassSetupService {
   }
 
   async addStudents(teacherId: number, classId: number, input: AddStudentsInput) {
+    requireDatabaseId(classId)
     const ids = [...new Set(input.studentIds)].sort((left, right) => left - right)
     if (ids.length === 0) throw new BadRequestException('请选择学生')
     return this.prisma.$transaction(async tx => {
+      await this.lockClassMembership(tx, classId)
       const owner = await tx.classTeacher.findFirst({
         where: {
           classId,
@@ -204,6 +213,78 @@ export class TeacherClassSetupService {
       if (studentCount !== ids.length) throw new BadRequestException('请选择启用的学生账号')
       return { added: await this.ensureActiveMembers(tx, classId, ids) }
     })
+  }
+
+  async listStudentClasses(studentId: number) {
+    const classes = await this.prisma.class.findMany({
+      where: {
+        status: 1,
+        teachingOwnerId: { not: null },
+        students: { some: { studentId, status: 1 } },
+      },
+      select: {
+        id: true,
+        name: true,
+        grade: { select: { name: true } },
+        teachingOwner: { select: { name: true } },
+      },
+      orderBy: { id: 'asc' },
+    })
+    return classes.flatMap(({ id, name, grade, teachingOwner }) => teachingOwner
+      ? [{ id, name, gradeName: grade.name, teacherName: teachingOwner.name }]
+      : [])
+  }
+
+  async leaveStudentClass(studentId: number, classId: number) {
+    requireDatabaseId(classId)
+    return this.prisma.$transaction(async tx => {
+      await this.lockClassMembership(tx, classId)
+      const teachingClass = await tx.class.findFirst({
+        where: { id: classId, status: 1, teachingOwnerId: { not: null } },
+        select: { id: true },
+      })
+      if (!teachingClass) throw new NotFoundException('教学班成员关系不存在')
+      return this.deactivateMember(tx, classId, studentId)
+    })
+  }
+
+  async removeStudent(teacherId: number, classId: number, studentId: number) {
+    requireDatabaseId(classId)
+    requireDatabaseId(studentId)
+    return this.prisma.$transaction(async tx => {
+      await this.lockClassMembership(tx, classId)
+      const owner = await tx.classTeacher.findFirst({
+        where: {
+          classId,
+          teacherId,
+          role: 'head_teacher',
+          class: { status: 1, teachingOwnerId: teacherId },
+          teacher: enabledTeacher,
+        },
+        select: { id: true },
+      })
+      if (!owner) throw new ForbiddenException('只能管理自己负责且启用的教学班')
+      return this.deactivateMember(tx, classId, studentId)
+    })
+  }
+
+  private async lockClassMembership(tx: Prisma.TransactionClient, classId: number) {
+    // Publication takes the conflicting class lock before reading its recipient snapshot.
+    await tx.$queryRaw`SELECT id FROM "public"."classes" WHERE id = ${classId} FOR SHARE`
+  }
+
+  private async deactivateMember(tx: Prisma.TransactionClient, classId: number, studentId: number) {
+    const member = await tx.classStudent.findUnique({
+      where: { classId_studentId: { classId, studentId } },
+      select: { id: true },
+    })
+    if (!member) throw new NotFoundException('教学班成员关系不存在')
+
+    await tx.classStudent.updateMany({
+      where: { id: member.id, status: 1 },
+      data: { status: 0 },
+    })
+    return { left: true as const }
   }
 
   private async ensureActiveMembers(tx: Prisma.TransactionClient, classId: number, ids: number[]) {

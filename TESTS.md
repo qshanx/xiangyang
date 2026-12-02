@@ -8,6 +8,10 @@
 
 - `backend/test/teaching-class-invite.postgres.integration.spec.ts` 由后端 CI 在独立 `teaching_class_invite_test` PostgreSQL 中执行真实 Nest 与 JWT 路径，覆盖教师本人读码、跨年级共享、预览无写入、并发成员去重、LearningAccess 名单和预览后邀请码停用或班级归档。邀请码迁移也随现有拍题升级脚本做整链 schema 对照。
 
+## 教学班成员退出与任务边界（#506）
+
+- `backend/test/teaching-class-exit.postgres.integration.spec.ts` 由后端 CI 在独立 `teaching_class_exit_test` PostgreSQL 运行。真实 Nest/JWT、班级成员 owner、LearningAccess、发布、学习轮次及完成凭据覆盖迟加入、发布和退出现有锁的交错、退出不撤销历史、关闭后无法作答以及仍可开启另一条任务。教材范围使用合成输入。
+
 ## TEST-PHOTO-PAGE-AGENT-001（#1109）
 
 - `photo-agent-contract.spec.ts` 校验共享机器契约；`photo-page-agent.postgres.integration.spec.ts` 经实际业务服务、Runner 和隔离 PostgreSQL 检查候选、核对、收录、原图、幂等、权限、取消及过期恢复。`photo-agent-model.spec.ts` / `photo-agent-model.postgres.integration.spec.ts` 检查官方 Port、独立图像工具证明及配置失效，不借用聊天证明。
