@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 import type { BoundCoachAnswer } from './ai-coach-answer-context'
 import type { ChunkResult } from './retrieval.service'
-import { readBlockSourcePages } from '../blockify/blockify.types'
+import { readBlockSourcePages, readTextbookBlockSourceMetadata } from '../blockify/blockify.types'
 
 const pageNumber = String.raw`(?:第\s*)?\d+`
 const pageRange = String.raw`${pageNumber}(?:\s*(?:页\s*)?[-–—~至到]\s*${pageNumber})?`
@@ -432,10 +432,10 @@ export class SourceCitationService {
     return explicitOnly || selected.length > 0 ? selected : sources.slice(0, 3)
   }
 
-  completeOriginalPageReply({ question, previousQuestion = '', previousAnswer = '', chunks, candidates, knowledgeBaseId }: OriginalPageRequest): {
+  async completeOriginalPageReply({ question, previousQuestion = '', previousAnswer = '', chunks, candidates, knowledgeBaseId }: OriginalPageRequest): Promise<{
     content: string
     sources: SourceCitation[]
-  } | undefined {
+  } | undefined> {
     const request = question.slice(0, 1200).normalize('NFKC')
     const earlierQuestion = previousQuestion.slice(0, 1200).normalize('NFKC')
     const earlierAnswer = previousAnswer.slice(0, 1500).normalize('NFKC')
@@ -452,41 +452,80 @@ export class SourceCitationService {
     const unavailable = { content: originalPageUnavailable, sources: [] }
     const titleLine = new RegExp(`(?:^|\\n)[ \\t#*]*Unit[ \\t]+${unit}\\b[ \\t*.:：–—-]*(?:\\n[ \\t#*]*)?([A-Za-z][A-Za-z'’ -]{1,79})`, 'gi')
     const priorTitleText = englishWords(earlierAnswer)
-    const evidence = candidates.flatMap(source => {
-      const { pageStart, pageEnd = pageStart } = source
+    const evidence = (await Promise.all(candidates.map(async source => {
       if (source.knowledgeBaseId !== knowledgeBaseId || source.chunkId <= 0 || !isPdfCitation(source)
-        || !/^[a-f0-9]{64}$/iu.test(source.fileHash) || pageStart === undefined
-        || !Number.isSafeInteger(pageStart) || pageStart <= 0 || pageStart !== pageEnd) return []
-      // Use the current indexed text for the exact resolved excerpt.
+        || !/^[a-f0-9]{64}$/iu.test(source.fileHash)) return []
       const chunk = chunks.find(chunk => chunk.chunkId === source.chunkId && chunk.documentId === source.documentId
-        && chunk.documentVersionId === source.documentVersionId && chunk.knowledgeBaseId === knowledgeBaseId
-        && !chunk.retrievalKind && (chunk.pageStart === undefined || chunk.pageStart === pageStart)
-        && (chunk.pageEnd === undefined || chunk.pageEnd === pageStart))
+        && chunk.documentVersionId === source.documentVersionId && chunk.knowledgeBaseId === knowledgeBaseId && !chunk.retrievalKind)
       if (!chunk) return []
-      const text = chunk.content.slice(0, 6000).normalize('NFKC')
       const scope = [chunk.chapterPath, chunk.sectionPath, source.chapter, source.section].filter(Boolean).join('\n')
-      if (/^\s*[#*]*\s*(?:\b(?:table of contents|contents)\b|目\s*录)/iu.test(text) || /目录/u.test(scope)) return []
-      const headings = [...text.matchAll(titleLine)]
-      const unitAnnotations = new Set([
-        ...requestedEnglishUnits(scope),
-        ...Array.from(text.matchAll(/(?:^|\n)[ \t#*]*Unit[ \t]+(\d{1,2})\b/giu), ([, number]) => Number(number)),
-      ])
-      if (unitAnnotations.size !== 1 || !unitAnnotations.has(unit)) return []
-      const title = headings.some(([, heading]) => {
-        const value = heading.trim().replace(/\s+Section\s+[A-Z]\b.*$/iu, '')
-        return !/^Section\s+[A-Z]\b/iu.test(value) && priorTitleText.includes(englishWords(value))
+      if (/目录/u.test(scope)) return []
+      const excerpts = await this.originalPageExcerpts(chunk, source)
+      return excerpts.flatMap(({ text: excerpt, source: pageSource }) => {
+        const text = excerpt.slice(0, 6000).normalize('NFKC')
+        if (/^\s*[#*]*\s*(?:\b(?:table of contents|contents)\b|目\s*录)/iu.test(text)) return []
+        const unitAnnotations = new Set([
+          ...requestedEnglishUnits(scope),
+          ...Array.from(text.matchAll(/(?:^|\n)[ \t#*]*Unit[ \t]+(\d{1,2})\b/giu), ([, number]) => Number(number)),
+        ])
+        if (unitAnnotations.size !== 1 || !unitAnnotations.has(unit)) return []
+        const title = [...text.matchAll(titleLine)].some(([, heading]) => {
+          const value = heading.trim().replace(/\s+Section\s+[A-Z]\b.*$/iu, '')
+          return !/^Section\s+[A-Z]\b/iu.test(value) && priorTitleText.includes(englishWords(value))
+        })
+        const activity = text.split(/[.!?;。！？；\n]/u).some(line => calligraphyActivity.test(line)
+          && !/不(?:会|能|要|练)|没有|禁止|\b(?:not|never|no|cannot|without|[a-z]+n['’]t)\b/iu.test(line))
+        return title || activity ? [{ source: pageSource, title, activity }] : []
       })
-      const activity = text.split(/[.!?;。！？；\n]/u).some(line => calligraphyActivity.test(line)
-        && !/不(?:会|能|要|练)|没有|禁止|\b(?:not|never|no|cannot|without|[a-z]+n['’]t)\b/iu.test(line))
-      return title || activity ? [{ source, title, activity }] : []
-    })
+    }))).flat()
     const title = evidence.find(item => item.title)?.source
     const activity = evidence.find(item => item.activity)?.source
-    if (!title || !activity || evidence.some(({ source }) => source.documentId !== title.documentId
-      || source.documentVersionId !== title.documentVersionId || source.fileHash !== title.fileHash)) return unavailable
-    const sources = title.pageStart === activity.pageStart ? [title] : [title, activity]
+    if (!title || !activity || evidence.some(item => item.source.documentId !== title.documentId
+      || item.source.documentVersionId !== title.documentVersionId || item.source.fileHash !== title.fileHash
+      || (item.title && item.source.pageStart !== title.pageStart)
+      || (item.activity && item.source.pageStart !== activity.pageStart))) return unavailable
+    const pages = title.pageStart === activity.pageStart ? [title] : [title, activity]
+    const sources = pages.map((source, index) => ({ ...source, citationLabel: `S${index + 1}` }))
     const locations = sources.map(source => `- PDF 物理第 ${source.pageStart} 页 [${source.citationLabel}]`)
     return { content: `可点击下方的同版教材原页。\n\n${locations.join('\n')}`, sources }
+  }
+
+  private async originalPageExcerpts(chunk: ChunkResult, source: SourceCitation) {
+    const { pageStart, pageEnd = pageStart, documentId, documentVersionId, fileHash, knowledgeBaseId } = source
+    if (pageStart === undefined || pageEnd === undefined || !Number.isSafeInteger(pageStart)
+      || !Number.isSafeInteger(pageEnd) || pageStart <= 0 || pageEnd < pageStart) return []
+    if (pageStart === pageEnd && (chunk.pageStart === undefined || chunk.pageStart === pageStart)
+      && (chunk.pageEnd === undefined || chunk.pageEnd === pageStart)) return [{ source, text: chunk.content }]
+    if (!documentVersionId) return []
+
+    // A chunk range cannot attest which physical page contains a sentence.
+    const indexedChunk = await this.prisma.documentVersionChunk.findFirst({
+      where: { id: source.chunkId, documentVersionId,
+        documentVersion: { documentId, status: 'ready', sourceFileHash: fileHash, document: { knowledgeBaseId } } },
+      select: { blockIdRange: true },
+    })
+    const indices = this.readBlockIndices(indexedChunk?.blockIdRange)
+    if (!indices.length) return []
+    const blocks = await this.prisma.documentVersionBlock.findMany({
+      where: { documentVersionId, blockIndex: { in: indices }, isRagEligible: true },
+      select: { content: true, source: true }, orderBy: { blockIndex: 'asc' },
+    })
+    const excerpts = new Map<number, string[]>()
+    for (const block of blocks) {
+      const metadata = readTextbookBlockSourceMetadata(block.source)
+      if (metadata.sourceOnly || metadata.ragEligible === false || metadata.contentRole === 'knowledge_point_ai_summary') continue
+      const pages = readBlockSourcePages(block.source)
+      const [page] = pages
+      if (pages.length !== 1 || page < Math.max(pageStart, chunk.pageStart ?? pageStart)
+        || page > Math.min(pageEnd, chunk.pageEnd ?? pageEnd)) continue
+      const texts = excerpts.get(page) ?? []
+      texts.push(block.content)
+      excerpts.set(page, texts)
+    }
+    return [...excerpts].map(([page, texts]) => {
+      const text = texts.join('\n')
+      return { text, source: { ...source, pageStart: page, pageEnd: page, snippet: this.buildSnippet([], text) } }
+    })
   }
 
   private findOutline(outlines: any[], chunkIndex?: number, page?: number): any | undefined {
