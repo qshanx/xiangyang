@@ -7,6 +7,7 @@ import { CHAT_COMPLETION_PORT, type ChatCompletionPort } from '../learning-core/
 import type { CoachInstruction, TeachingInstructions, TeachingInstructionResolution } from './public'
 import { AI_LEARNING_COACH_SYSTEM_PROMPT } from '../rag/ai-learning-coach.prompt'
 import { learnerMaterialCatalogWhere } from '../common/learner-material-catalog-where'
+import { CONFIGURED_COACH_CHAT } from '../ai-models/ai-call-metrics'
 import { coachScopeRank, commonCoachScope, isCoachScope, type CoachScope } from './coach-scope'
 
 type CoachConfig = { enabled: true; requiresKnowledgeBase: boolean; name: string; description: string; knowledgeBaseIds: number[]; scope?: CoachScope }
@@ -66,6 +67,46 @@ export class PromptAdminService implements TeachingInstructions {
     })
     if (!p) throw new NotFoundException('指令不存在')
     return this.project(p)
+  }
+
+  async instructionUsage(id: number) {
+    const prompt = await this.prisma.knowledgePrompt.findUnique({
+      where: { id },
+      select: { status: true, currentVersion: { select: { id: true, version: true } } },
+    })
+    if (!prompt) throw new NotFoundException('指令不存在')
+    const currentVersion = prompt.status === 1 ? prompt.currentVersion : null
+    const observed: Prisma.AiCallMetricWhereInput = {
+      operation: CONFIGURED_COACH_CHAT,
+      outcome: 'success',
+      details: { path: ['instructionId'], equals: id },
+    }
+    const readLatest = (where: Prisma.AiCallMetricWhereInput) => this.prisma.aiCallMetric.findFirst({
+      where,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { details: true, createdAt: true, modelCode: true },
+    })
+    const [latestUse, currentUse] = await Promise.all([
+      readLatest(observed),
+      currentVersion ? readLatest({
+        AND: [observed, { details: { path: ['instructionVersionId'], equals: currentVersion.id } }],
+      }) : null,
+    ])
+    const record = latestUse?.details
+    const lastVersionId = record && typeof record === 'object' && 'instructionVersionId' in record
+      ? record.instructionVersionId : null
+    const lastVersion = typeof lastVersionId === 'number' && Number.isSafeInteger(lastVersionId)
+      ? await this.prisma.knowledgePromptVersion.findFirst({
+        where: { id: lastVersionId, promptId: id }, select: { version: true },
+      }) : null
+    const usage = (metric: { modelCode: string; createdAt: Date }) => ({
+      modelAlias: metric.modelCode, usedAt: metric.createdAt,
+    })
+    return {
+      currentVersion: currentVersion?.version ?? null,
+      currentUse: currentUse ? usage(currentUse) : null,
+      latestUse: latestUse && lastVersion ? { version: lastVersion.version, ...usage(latestUse) } : null,
+    }
   }
 
   /**

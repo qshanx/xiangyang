@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException } from '@nestjs/common'
+import { createHash } from 'node:crypto'
 import { z } from 'zod'
 
 const source = z.object({ assetId: z.string().uuid(), page: z.number().int().positive(), region: z.string().max(200).default('') })
@@ -13,6 +14,10 @@ export const questionSchema = z.object({
 })
 export const draftSchema = z.object({ questions: z.array(questionSchema).max(200) })
 export type TestQuestion = z.infer<typeof questionSchema>
+
+export function testQuestionContentHash(question: TestQuestion) {
+  return createHash('sha256').update(JSON.stringify(question)).digest('hex')
+}
 /** AI output can represent a printed question number as a number and blank fields as null. */
 export function normalizeRecognitionQuestion(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
