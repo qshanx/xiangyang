@@ -1,0 +1,75 @@
+{
+  "head": "ecd353dac743df31c439a4553f0962db29f751e9",
+  "diagnostic": "20261202-154202-90197",
+  "samePage": {
+    "modelInputs": [
+      true,
+      true
+    ]
+  },
+  "pageTwo": {
+    "materialPage": 2,
+    "beforeSessionsReadback": true,
+    "modelInputs": [
+      {
+        "number": 1,
+        "exactStemAndTable": true,
+        "modelHash": "2d447c1f48f41a59c159b781b31eb7542dfeb1804b32a9829b458156058f1e64",
+        "expectedSourceHash": "2d447c1f48f41a59c159b781b31eb7542dfeb1804b32a9829b458156058f1e64"
+      },
+      {
+        "number": 2,
+        "exactStemAndTable": true,
+        "modelHash": "38a6e740b2047feb896a9219a5886fe29db33f091b17d59c9ceebbf6b456f54f",
+        "expectedSourceHash": "38a6e740b2047feb896a9219a5886fe29db33f091b17d59c9ceebbf6b456f54f"
+      }
+    ]
+  },
+  "fixedFive": [
+    {
+      "tag": "PHOTO-01",
+      "status": "passed",
+      "verdict": "correct",
+      "receiptCount": 1,
+      "completion": true,
+      "sameSession": true,
+      "sameReceipt": true
+    },
+    {
+      "tag": "PHOTO-02",
+      "status": "passed",
+      "verdict": "correct",
+      "receiptCount": 1,
+      "completion": true,
+      "sameSession": true,
+      "sameReceipt": true
+    },
+    {
+      "tag": "PHOTO-03",
+      "status": "passed",
+      "verdict": "correct",
+      "receiptCount": 1,
+      "completion": true,
+      "sameSession": true,
+      "sameReceipt": true
+    },
+    {
+      "tag": "PHOTO-04",
+      "status": "passed",
+      "verdict": "correct",
+      "receiptCount": 1,
+      "completion": true,
+      "sameSession": true,
+      "sameReceipt": true
+    },
+    {
+      "tag": "PHOTO-05",
+      "status": "passed",
+      "verdict": "correct",
+      "receiptCount": 1,
+      "completion": true,
+      "sameSession": true,
+      "sameReceipt": true
+    }
+  ]
+}

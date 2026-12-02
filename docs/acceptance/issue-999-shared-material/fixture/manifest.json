@@ -1,0 +1,56 @@
+{
+  "caseId": "XY-999-SYNTH-MATERIAL-PAGE-2",
+  "type": "registered derived synthetic image fixture",
+  "parents": {
+    "C-01": {
+      "sha256": "13fdb4a4b117301425627951b94e2ba2e3b56cdcdcce1ef0183a9472d1d239f1",
+      "path": "images/C-01.png"
+    },
+    "C-02": {
+      "sha256": "665ea339c5af0effa723a407c1d09982d0081859ed4305c0de725056eb9caf66",
+      "path": "images/C-02.png"
+    }
+  },
+  "files": [
+    {
+      "filename": "999-P2-questions.png",
+      "sha256": "2b35d141775be7dff861a5e7496f699764dc3582499bb41af2d84716b30d539f",
+      "size": [
+        1600,
+        2200
+      ]
+    },
+    {
+      "filename": "999-P2-material.png",
+      "sha256": "4835a1c79bcad1ce5f7134bea9637dc7fd705d4fd44ff06cec79fd1ebd8b2901",
+      "size": [
+        1600,
+        2200
+      ]
+    }
+  ],
+  "material": {
+    "page": 2,
+    "rect": [
+      85,
+      1060,
+      1515,
+      1298
+    ],
+    "questionNumbers": [
+      1,
+      2
+    ]
+  },
+  "continuation": {
+    "page": 2,
+    "questionNumber": 3,
+    "role": "answer",
+    "rect": [
+      85,
+      342,
+      1515,
+      716
+    ]
+  }
+}
