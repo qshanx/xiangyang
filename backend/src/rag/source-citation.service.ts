@@ -494,11 +494,9 @@ export class SourceCitationService {
     const { pageStart, pageEnd = pageStart, documentId, documentVersionId, fileHash, knowledgeBaseId } = source
     if (pageStart === undefined || pageEnd === undefined || !Number.isSafeInteger(pageStart)
       || !Number.isSafeInteger(pageEnd) || pageStart <= 0 || pageEnd < pageStart) return []
-    if (pageStart === pageEnd && (chunk.pageStart === undefined || chunk.pageStart === pageStart)
-      && (chunk.pageEnd === undefined || chunk.pageEnd === pageStart)) return [{ source, text: chunk.content }]
     if (!documentVersionId) return []
 
-    // A chunk range cannot attest which physical page contains a sentence.
+    // A chunk page range does not establish that its text came from the original PDF.
     const indexedChunk = await this.prisma.documentVersionChunk.findFirst({
       where: { id: source.chunkId, documentVersionId,
         documentVersion: { documentId, status: 'ready', sourceFileHash: fileHash, document: { knowledgeBaseId } } },

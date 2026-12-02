@@ -455,6 +455,17 @@ test('八上英语原追问只从正文写出有依据的同版页，流式到�
     chunkId: 51 + index, documentName: '合成八上英语.pdf', fileType: 'application/pdf',
     fileHash: 'a'.repeat(64), pageStart: Number(page), pageEnd: Number(page), snippet: String(snippet), chapter: String(chapter),
   }))
+  Object.assign(fixture.prisma, {
+    documentVersionChunk: { findFirst: async ({ where }) => {
+      const source = candidates.find(candidate => candidate.chunkId === where.id
+        && candidate.documentVersionId === where.documentVersionId
+        && candidate.fileHash === where.documentVersion.sourceFileHash)
+      return source ? { blockIdRange: { blockIndices: [source.chunkId] } } : null
+    } },
+    documentVersionBlock: { findMany: async ({ where }) => candidates
+      .filter(source => where.blockIndex.in.includes(source.chunkId))
+      .map(source => ({ content: source.snippet, source: { pageNumber: source.pageStart } })) },
+  })
   let resolved = candidates
   fixture.session.subject = '英语'
   fixture.session.grade = '八年级'
@@ -557,25 +568,28 @@ test('八上英语原追问只从正文写出有依据的同版页，流式到�
   assert.ok(otherPages.deltas.length > 1, '其他原页需求继续沿原问答路径')
 })
 
-test('八上英语纯原页追问用跨页块中的同版单页正文定位，歧义时保留零引用', async (t) => {
+test('八上英语纯原页追问用匹配同版正文物理页，摘要或歧义时保留零引用', async (t) => {
   const identity = { knowledgeBaseId: 11, documentId: 21, documentVersionId: 7 }
   const digest = 'a'.repeat(64)
   const chapter = 'Unit 1 A Fresh Start'
   const title = chapter + '. Section A.'
   const activity = 'Unit 1. We practice calligraphy in our free time.'
   const sourceQuestion = '刚才提到的第一单元标题和练书法，这两个信息能在本册哪一页找到？请给可点开的同版 PDF 原页，找不到就直接说。'
-  for (const [name, activityPages, expectedPages, generated] of [
-    ['only the physical heading and activity pages', [12], [10, 12], false],
-    ['activity spans two physical pages', [11, 12], [], false],
-    ['activity page outside the original chunk', [13], [], false],
-    ['generated summary is not original page evidence', [12], [], true],
+  for (const [name, activityPages, expectedPages, generated, singlePage] of [
+    ['only the physical heading and activity pages', [12], [10, 12], false, false],
+    ['activity spans two physical pages', [11, 12], [], false, false],
+    ['activity page outside the original chunk', [13], [], false, false],
+    ['generated summary in a multi-page chunk is not original page evidence', [12], [], true, false],
+    ['single-page chunk with original text is verified', [11], [10, 11], false, true],
+    ['single-page chunk with only a generated summary is refused', [11], [], true, true],
   ] as const) await t.test(name, async () => {
     const fixture = createFixture(true)
     fixture.session.subject = '英语'
     fixture.session.grade = '八年级'
     const raw = [
       { id: 51, content: title, metadata: { chapterPath: chapter, pageStart: 10, pageEnd: 10 }, blockIdRange: { blockIndices: [20] } },
-      { id: 52, content: activity, metadata: { chapterPath: chapter, pageStart: 11, pageEnd: 12 }, blockIdRange: { blockIndices: [21, 22] } },
+      { id: 52, content: activity, metadata: { chapterPath: chapter, pageStart: 11, pageEnd: singlePage ? 11 : 12 },
+        blockIdRange: { blockIndices: singlePage ? [22] : [21, 22] } },
     ]
     const blocks = [
       { blockIndex: 20, content: title, source: { pageNumber: 10 } },
@@ -589,10 +603,10 @@ test('八上英语纯原页追问用跨页块中的同版单页正文定位，�
         document: { id: 21, knowledgeBaseId: 11, knowledgeBase: { id: 11, name: '合成教材' } } }) },
       documentVersionChunk: {
         findMany: async () => raw,
-        findFirst: async ({ where }) => {
-          assert.deepEqual(where, { id: 52, documentVersionId: 7,
+        findFirst: async ({ where: { id, ...scope } }) => {
+          assert.deepEqual(scope, { documentVersionId: 7,
             documentVersion: { documentId: 21, status: 'ready', sourceFileHash: digest, document: { knowledgeBaseId: 11 } } })
-          return raw[1]
+          return raw.find(row => row.id === id) ?? null
         },
       },
       documentOutlineVersion: { findMany: async () => [] },
