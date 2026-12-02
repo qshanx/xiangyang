@@ -6,6 +6,7 @@ import type {
   TeachbackEvaluation,
   VariantPracticeQuestion,
   WrongQuestionReviewIntent,
+  WrongQuestionReflectionReceipt,
 } from '../public/v1'
 import type { PaperQuestionSelectionOwner } from '../content/implementation/paper-question-selection-owner'
 
@@ -161,6 +162,7 @@ export type CorrectionAttemptRequest = {
   answer: string
   durationSeconds?: number
   review?: WrongQuestionReviewIntent
+  reflection?: { submittedAnswer: string }
 }
 
 export type CorrectionAttemptResult = {
@@ -176,6 +178,7 @@ export type CorrectionAttemptResult = {
   beforeSourceRevision?: string
   afterSourceRevision?: string
   variantPractice?: VariantPracticeQuestion
+  reflection?: WrongQuestionReflectionReceipt
   evidenceRefs: string[]
 }
 

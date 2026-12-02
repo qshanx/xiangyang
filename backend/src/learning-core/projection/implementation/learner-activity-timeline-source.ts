@@ -247,7 +247,11 @@ export class LearnerActivityTimelineSource {
       return { ...base, kind: 'lesson', title: '完成课时学习', summary: `已完成 ${minutes} 分钟学习` }
     }
     if (record.behaviorType === 'practice_submitted' && record.source.type === 'practice') return { ...base, kind: 'practice', title: '完成一次练习', summary: '已提交练习结果', detailStatus: 'summary_only' as const }
-    if (record.behaviorType === 'correction_completed' && record.source.type === 'wrong_question') return { ...base, kind: 'correction', title: '完成一次订正', summary: '已记录订正结果' }
+    if (record.behaviorType === 'correction_completed' && record.source.type === 'wrong_question') {
+      return record.result.status === 'failed'
+        ? { ...base, kind: 'correction', title: '错题复盘待确认', summary: '已记录本次原题作答' }
+        : { ...base, kind: 'correction', title: '完成一次订正', summary: '已记录订正结果' }
+    }
     if (record.behaviorType === 'teachback_submitted' && record.source.type === 'teachback') return { ...base, kind: 'teachback', title: '完成一次阐述', summary: '已提交本次阐述' }
     if (record.behaviorType === 'retest_submitted' && record.source.type === 'task') return { ...base, kind: 'retest', title: '完成一次复测', summary: '已提交本次复测' }
     if (record.behaviorType === 'task_completed' && record.source.type === 'task') return { ...base, kind: 'task', title: '完成一项学习任务', summary: '已记录任务完成' }

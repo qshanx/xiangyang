@@ -278,6 +278,21 @@ test('普通教材引用核验识别同一 PDF 标记下的物理页列表', asy
   })
 })
 
+test('ordinary textbook PDF citations reject invalid page claims without skipping valid list entries', () => {
+  const sources = [{ citationLabel: 'S1', knowledgeBaseId: 1, knowledgeBaseName: '合成数学', documentId: 2,
+    chunkId: 1, documentName: '合成教材.pdf', fileType: 'application/pdf', fileHash: 'synthetic',
+    pageStart: 12, pageEnd: 13, snippet: '合成正文' }]
+  const service = new SourceCitationService({} as any)
+  const choose = (claim: string) => service.selectForAnswer(claim, sources, 'textbook-pdf')
+  for (const invalid of ['13—12', '0—13', '-1—12', '12—−13', '12.5', '12—9007199254740992']) {
+    assert.deepEqual(choose('PDF 第 ' + invalid + ' 页 [S1]。'), [], invalid)
+  }
+  assert.deepEqual(choose('PDF 第 13—12、12 页 [S1]。'), sources)
+  assert.deepEqual(choose('PDF 第 12—13 页 [S1]。'), sources)
+  assert.deepEqual(choose('PDF 第 12-13 页 [S1]。'), sources)
+  assert.deepEqual(choose('PDF 第 13—12 页 [S1]，另见 PDF 第 12 页 [S2]。'), [])
+})
+
 test('resolving unavailable material preserves the surviving chunk labels and never cites a refusal as an outline', async () => {
   const document = { id: 2, fileType: 'pdf', fileName: '合成教材.pdf', fileHash: 'hash', knowledgeBaseId: 1,
     knowledgeBase: { name: '合成数学' } }

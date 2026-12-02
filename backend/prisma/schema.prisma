@@ -881,6 +881,7 @@ model School {
   updatedAt DateTime @updatedAt @map("updated_at")
 
   appointments SchoolTeacher[]
+  administrativeClasses Class[]
 
   @@map("schools")
   @@schema("public")
@@ -909,6 +910,8 @@ model Class {
   id          Int      @id @default(autoincrement())
   name        String   @db.VarChar(100) // 三年级1班
   gradeId     Int      @map("grade_id")
+  schoolId    Int?     @map("school_id")
+  school      School?  @relation(fields: [schoolId], references: [id], onDelete: Restrict)
   schoolYear  String?  @map("school_year") @db.VarChar(20) // 2026
   description String?  @db.VarChar(500)
   status      Int      @default(1) // 1=启用 0=禁用
@@ -917,6 +920,8 @@ model Class {
 
   teachingOwnerId Int? @map("teaching_owner_id")
   teachingOwner User? @relation("TeachingClassOwner", fields: [teachingOwnerId], references: [id], onDelete: Restrict)
+  teachingInviteCode String? @unique @map("teaching_invite_code") @db.VarChar(20)
+  teachingInvitePaused Boolean @default(false) @map("teaching_invite_paused")
   grade Grade @relation(fields: [gradeId], references: [id])
 
   students       ClassStudent[]
@@ -924,6 +929,7 @@ model Class {
   projectClasses ProjectClass[]
 
   @@index([gradeId])
+  @@index([schoolId])
   @@unique([teachingOwnerId, gradeId, name])
   @@map("classes")
   @@schema("public")
@@ -2932,6 +2938,7 @@ model StudyTasksDaily {
   description String?   @db.Text
   status      String    @default("pending") @db.VarChar(20) // pending / completed / skipped
   completedAt DateTime? @map("completed_at")
+  teacherClosedAt DateTime? @map("teacher_closed_at")
   taskDate    DateTime  @map("task_date")
   /// 创建/物化时由 LearningCalendarPolicy 固化；日历不从 taskDate/浏览器重推。
   learningLocalDate String @map("learning_local_date") @db.VarChar(10)
@@ -4935,7 +4942,9 @@ model WrongQuestionReview {
   id              Int      @id @default(autoincrement())
   wrongQuestionId Int      @map("wrong_question_id")
   userId          Int      @map("user_id")
-  reviewResult    Int      @map("review_result") // 0=又错了 1=做对了
+  reviewResult    Int      @map("review_result") // 0=又错了 1=做对了 2=待确认
+  submittedAnswer String?  @map("submitted_answer") @db.Text
+  reflectionFeedback Json? @map("reflection_feedback")
   durationSeconds Int?     @map("duration_seconds")
   createdAt       DateTime @default(now()) @map("created_at")
 
@@ -4943,6 +4952,7 @@ model WrongQuestionReview {
   user          User          @relation(fields: [userId], references: [id])
 
   @@index([wrongQuestionId])
+  @@index([userId, createdAt])
   @@map("wrong_question_reviews")
   @@schema("public")
 }

@@ -9,6 +9,7 @@ const ciFiles = new Set([
   'deploy/scripts/release-deps-cache.cjs', 'deploy/scripts/release-version.cjs', 'scripts/test/release-deps-cache.spec.mjs',
   'scripts/local-ci-backend-selection.mjs',
   'scripts/prepare-release-ci.sh', 'scripts/local-ci-chrome-startup.mjs',
+  'scripts/publish-ci-terminal.sh', 'scripts/read-ci-terminal.sh',
   'scripts/pr-agent-review.mjs', 'scripts/install-pr-review-hook.mjs', 'scripts/hooks/pr-review-guard.py',
   'scripts/test/pr-agent-review.spec.mjs', 'scripts/test/pr-agent-review-runtime.spec.mjs', 'scripts/test/pr-review-hook.spec.mjs',
   'scripts/local-staging-lease.mjs', 'scripts/test/local-staging-lease.spec.mjs',

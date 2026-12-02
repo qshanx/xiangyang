@@ -513,8 +513,11 @@ test('desktop incremental candidate can be recorded while later questions are st
   const batch = { id: batchId, revision: 1, contractVersion: 3, mode: 'collect', collectionStyle: 'batch', acquisitionStatus: 'ended', status: 'draft', targetNotebookId: null, pages: [{ id: pageId, order: 0, width: 1024, height: 1536 }], candidates: [] }
   const card = { title: '第一道题', type: 'fill_blank', subject: '数学', userAnswer: '', options: [] }
   const assessment = { verdict: 'pending', correctAnswer: '', analysis: '' }
-  let failReselect = true, heldRecord
+  const correctedId = 'd5286f7b-caa1-4b9e-9f50-550ceec3a118'
+  const editRequests = []
+  let failReselect = true, heldRecord, retiredOriginal
   await page.setViewport({ width: 1440, height: 900 }); page.setDefaultTimeout(8000); page.on('pageerror', error => errors.push(error.message))
+  page.on('dialog', dialog => dialog.type() === 'beforeunload' ? void dialog.accept() : void dialog.dismiss())
   await page.evaluateOnNewDocument(() => {
     localStorage.setItem('xy-token', `test.${btoa(JSON.stringify({ sub: 101, activeRole: 'student' }))}.signature`)
     localStorage.setItem('xy-role', 'student')
@@ -534,7 +537,29 @@ test('desktop incremental candidate can be recorded while later questions are st
     if (path === '/api/auth/me') return void reply({ activeRole: 'student', availableRoles: ['student'] })
     if (path.endsWith('/image')) return void request.respond({ status: 200, contentType: 'image/png', body: image })
     if (path.endsWith('/record')) { if (path.includes(secondId)) { heldRecord = request; return }; batch.candidates[0].savedQuestionId = firstId; batch.candidates[0].status = 'collected'; batch.candidates[0].revision++; batch.revision++; return void reply({ candidateId: firstId, savedQuestionId: firstId }) }
-    if (path.endsWith('/edit-answer')) { batch.candidates[0].card.userAnswer = JSON.parse(request.postData()).answer; batch.candidates[0].revision++; batch.revision++; return void reply(batch) }
+    if (path.endsWith('/edit-answer')) {
+      const id = path.split('/').at(-2), command = JSON.parse(request.postData())
+      const item = batch.candidates.find(candidate => candidate.id === id)
+      const agent = batch.pages[0].agent
+      editRequests.push({ id, answer: command.answer, confirmed: command.confirmProtectedRevision, status: agent.status })
+      if (!item || (item.savedQuestionId ? command.confirmProtectedRevision !== true || agent.status === 'running' : command.confirmProtectedRevision !== undefined)) {
+        return void request.respond({ status: 409, contentType: 'application/json', body: JSON.stringify({ message: '作答修改请求不符合候选当前状态' }) })
+      }
+      if (item.savedQuestionId) {
+        retiredOriginal = { ...item, status: 'superseded', lineage: { successorIds: [correctedId] } }
+        const successor = { ...item, id: correctedId, revision: 1, card: { ...item.card, userAnswer: command.answer },
+          recognitionEvidence: { ...item.recognitionEvidence, source: 'user', answerStatus: 'readable' },
+          savedQuestionId: null, status: 'needs_review', revisionNeedsReview: true, lineage: { predecessorIds: [id] } }
+        batch.candidates = batch.candidates.map(candidate => candidate.id === id ? successor : candidate)
+        agent.visibleCandidateIds = agent.visibleCandidateIds.map(candidateId => candidateId === id ? correctedId : candidateId)
+      } else {
+        item.card.userAnswer = command.answer
+        item.recognitionEvidence = { ...item.recognitionEvidence, source: 'user', answerStatus: 'readable' }
+        item.revision++
+      }
+      batch.revision++
+      return void reply(batch)
+    }
     if (path.endsWith('/transcribe/cancel')) { batch.pages[0].agent.status = 'cancelled'; batch.revision++; return void reply({ ...batch, transcribeCancelled: true, transcribeOutcome: 'cancelled' }) }
     if (path.endsWith('/reselect')) { if (failReselect) { failReselect = false; return void request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '重选失败' }) }) }; batch.pages[0].agent = null; batch.candidates = batch.candidates.filter(item => item.savedQuestionId || item.recognitionEvidence?.source === 'user'); batch.revision++; return void reply(batch) }
     if (path.endsWith('/presentation')) { batch.revision++; return void reply(batch) }
@@ -549,18 +574,19 @@ test('desktop incremental candidate can be recorded while later questions are st
     const command = await page.evaluate(() => window.__incrementalCommand)
     batch.pages[0].agent = { status: 'running', requestId: command.requestId, deadlineAt: new Date(Date.now() + 45000).toISOString(), message: null, visibleCandidateIds: [firstId] }
     batch.revision++
-    batch.candidates.push({ id: firstId, revision: 1, selected: false, status: 'needs_review', regions: [{ pageId, rect: { x: 50, y: 100, width: 900, height: 120 } }], wrongQuestionId: null, savedQuestionId: null, sessionId: null, error: null, verification: null, recognitionEvidence: { complete: true, missing: [], answerStatus: 'blank', source: 'image' }, source: { kind: 'whole_page', pageId, questionKey: 'q1', questionNo: '1' }, card, review: { model: assessment, current: assessment, decision: 'pending' } })
+    batch.candidates.push({ id: firstId, revision: 1, selected: false, status: 'needs_review', regions: [{ pageId, rect: { x: 50, y: 100, width: 900, height: 120 } }], wrongQuestionId: null, savedQuestionId: null, sessionId: null, error: null, verification: null, recognitionEvidence: { complete: true, missing: [], answerStatus: 'readable', source: 'image' }, source: { kind: 'whole_page', pageId, questionKey: 'q1', questionNo: '1' }, card: { ...card, userAnswer: '4' }, review: { model: assessment, current: assessment, decision: 'pending' } })
     batch.pages[0].agent.questionFrames = [{ candidateId: firstId, regions: structuredClone(batch.candidates[0].regions) }]
     batch.revision++
     await page.evaluate(id => window.__incrementalEvent('delta', { content: '', candidateId: id }), firstId)
     await page.waitForSelector('[aria-label="识别结果"] .record:not(:disabled)')
     await page.click('[aria-label="识别结果"] .record')
     await page.waitForFunction(() => document.querySelector('[aria-label="识别结果"] .record')?.textContent.trim() === '已录入').catch(async error => { throw new Error(`${error.message}; panel=${await page.$eval('[aria-label="识别结果"]', node => node.textContent)}; batch=${JSON.stringify(batch)}`) })
-    await page.click('[aria-label="识别结果"] .edit')
-    await page.$eval('.edit-form input', input => { input.value = 'A'; input.dispatchEvent(new Event('input', { bubbles: true })) })
-    await page.click('.edit-form button[type=submit]')
-    await page.waitForFunction(() => !document.querySelector('.edit-form') && document.querySelector('[aria-label="识别结果"] .answer')?.textContent.includes('A'))
     assert.equal(batch.pages[0].agent.status, 'running', 'recording did not require the stream to finish')
+    assert.equal(await page.$eval('[aria-label="识别结果"] .edit', button => button.disabled && button.textContent.trim() === '纠正原作答'), true)
+    await page.click('[aria-label="识别结果"] .edit')
+    assert.equal(await page.$('.edit-form'), null, 'a streamed recorded question cannot open the edit form')
+    assert.deepEqual(editRequests, [])
+    assert.equal(batch.candidates[0].card.userAnswer, '4')
     batch.candidates.push({ ...structuredClone(batch.candidates[0]), id: secondId, revision: 1, status: 'needs_review', savedQuestionId: null, possibleDuplicate: true, regions: [{ pageId, rect: { x: 50, y: 250, width: 900, height: 120 } }], source: { kind: 'whole_page', pageId, questionKey: 'q2', questionNo: '2' }, card: { ...card, type: 'single_choice', title: '第二道题\nA. {1/2}\nB. {0, 1/2}\nC. {0, 1/4}\nD. {1/4}', options: [{ label: 'A', content: '{1/2}' }, { label: 'B', content: '{0, 1/2}' }, { label: 'C', content: '{0, 1/4}' }, { label: 'D', content: '{1/4}' }] } })
     batch.pages[0].agent.questionFrames.push({ candidateId: secondId, regions: structuredClone(batch.candidates[1].regions) })
     batch.revision++
@@ -596,7 +622,13 @@ test('desktop incremental candidate can be recorded while later questions are st
     await page.click('[aria-label="选择第 1 题"]')
     assert.equal(await page.$eval('[aria-label="识别结果"] .record', node => node.textContent.trim()), '已录入')
     assert.equal(await page.$('[aria-label="识别结果"] [role="alert"]'), null, 'another question does not inherit the failed record error')
-    batch.candidates[1].recognitionEvidence.source = 'user'; batch.candidates[1].card.userAnswer = '7'
+    await page.click('[aria-label="切换题目"] button[aria-label="第 2 题"]')
+    await page.waitForSelector('[aria-label="识别结果"] .edit:not(:disabled)')
+    await page.click('[aria-label="识别结果"] .edit')
+    await page.$eval('.edit-form input', input => { input.value = '7'; input.dispatchEvent(new Event('input', { bubbles: true })) })
+    await page.click('.edit-form button[type=submit]')
+    await page.waitForFunction(() => !document.querySelector('.edit-form') && /原作答\s*7/.test(document.querySelector('[aria-label="识别结果"] .answer')?.textContent || ''))
+    assert.deepEqual(editRequests, [{ id: secondId, answer: '7', confirmed: undefined, status: 'running' }])
     for (const viewport of [{ width: 1024, height: 768 }, { width: 1440, height: 900 }]) {
       await page.setViewport(viewport)
       const layout = await page.evaluate(() => {
@@ -645,8 +677,44 @@ test('desktop incremental candidate can be recorded while later questions are st
     await page.waitForFunction(() => window.__incrementalRuns === 3)
     const narrower = await page.evaluate(() => window.__incrementalCommand.region)
     assert.ok(narrower.height < narrowed.height, 'selection remains adjustable while the replacement recognition is running')
-    batch.pages[0].agent = { status: 'ready', requestId: 'second-run', deadlineAt: new Date(Date.now() + 45000).toISOString(), message: null }; batch.revision++
+    const original = structuredClone(batch.candidates.find(candidate => candidate.id === firstId))
+    const finalRun = await page.evaluate(() => window.__incrementalCommand)
+    batch.pages[0].agent = { status: 'ready', requestId: finalRun.requestId, deadlineAt: new Date(Date.now() + 45000).toISOString(), message: null, visibleCandidateIds: [firstId] }
+    batch.revision++
     await page.evaluate(value => window.__incrementalEvent('done', value), batch)
+    await page.waitForSelector('[aria-label="切换题目"] button[aria-label="第 1 题"]')
+    await page.click('[aria-label="切换题目"] button[aria-label="第 1 题"]')
+    await page.waitForSelector('[aria-label="识别结果"] .edit:not(:disabled)')
+
+    const readOriginalImage = () => page.$eval('[aria-label="识别范围"] img', async img => {
+      const bytes = await (await fetch(img.src)).arrayBuffer()
+      return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)))
+    })
+    const originalImage = await readOriginalImage()
+    await page.click('[aria-label="识别结果"] .edit')
+    await page.$eval('.edit-form input', input => { input.value = '9'; input.dispatchEvent(new Event('input', { bubbles: true })) })
+    await page.click('.edit-form button[type=submit]')
+    await page.waitForSelector('.el-message-box', { visible: true })
+    assert.match(await page.$eval('.el-message-box', node => node.textContent), /旧版作答与原图会保留/)
+    assert.equal(editRequests.length, 1, 'request is withheld until the confirmation is accepted')
+    const confirm = await page.waitForFunction(() => [...document.querySelectorAll('.el-message-box button')].find(button => button.textContent.trim() === '确认纠正，建立新版本'))
+    await confirm.asElement().click()
+    await page.waitForFunction(() => document.querySelector('[aria-label="识别结果"] .record')?.textContent.trim() === '核对并录入')
+    assert.deepEqual(editRequests[1], { id: firstId, answer: '9', confirmed: true, status: 'ready' })
+    assert.equal(editRequests.length, 2)
+    assert.equal(retiredOriginal.card.userAnswer, '4')
+    assert.deepEqual(retiredOriginal.source, original.source)
+    assert.deepEqual(retiredOriginal.regions, original.regions)
+    const successor = batch.candidates.find(candidate => candidate.id === correctedId)
+    assert.deepEqual(successor.lineage.predecessorIds, [firstId])
+    assert.equal(successor.savedQuestionId, null)
+    assert.deepEqual(successor.source, original.source)
+
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.waitForFunction(() => document.querySelector('[aria-label="识别结果"] .record')?.textContent.trim() === '核对并录入'
+      && /原作答\s*9/.test(document.querySelector('[aria-label="识别结果"] .answer')?.textContent || ''))
+    await page.waitForSelector('[aria-label="识别范围"] img')
+    assert.deepEqual(await readOriginalImage(), originalImage)
     assert.deepEqual(errors, [])
   } finally { await browser.close() }
 })
