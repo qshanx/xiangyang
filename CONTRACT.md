@@ -598,7 +598,7 @@ interface WrongQuestionBook {
 - `GET /student/wrong-questions` 路由和旧 JSON 字段保持兼容；角色 Controller 只 import 根 `backend/src/learning-core/public/v1`。家长和教师未来读取聚合投影，不通过该 Interface 获得学生原始答案。
 - Stage A 的 lifecycle 安全读只返回 stable `wrongQuestionRef` / `questionRef`、正式 `contentRefs`、正式 `knowledgePointRefs`、`pending|resolved`、版本与安全展示字段；不返回答案、原始 content hash、题目数字 ID 或写入 token。其 `sourceVersion` 必须同时绑定 lifecycle 自身版本、已审核或已停用题目的 `reviewVersion` / `contentHash`、正式课时归属和完整题目→知识点关联；其中任一权威来源缺失或变化均失败关闭或使旧 fence 失效。已停用题仅供历史读取，action 固定 `none` 且 writer 拒绝新的订正。此为 `Related to #78` 的 A0，尚未创建 round、assessment 或知识点掌握闭环。
 
-该切片只迁移错题本读侧；订正、变式练习继续由 LearningUnit 拥有。旧手工 master 路由仍在兼容窗，但已由学生角色私有兼容 Adapter 独占：它只校验本人并写旧 `isMastered` / `masteredAt`，不能修改 `wrongCount` 或 canonical `resolved`，也不再经过 `StudentService`。错题 AI 分析由学生角色私有深 Module 承担，其 Gateway/兼容边界见 P1-G。
+该切片只迁移错题本读侧；订正、变式练习继续由 LearningUnit 拥有。旧手工 `POST /student/wrong-questions/:id/master` 由学生角色私有兼容 Adapter 保留。它在一次更新中校验本人和错题有效状态，仅写旧 `isMastered` / `masteredAt`。错题不存在、属于其他学生或已因结构修订退役时，返回既有的 404，退役题也不进入旧掌握投影。`wrongCount` 与 canonical `resolved` 继续由原流程维护。错题 AI 分析由学生角色私有深 Module 承担，其 Gateway/兼容边界见 P1-G。
 
 ## 已激活的 LearnerCourseJourney Interface（课程旅程读侧）
 
@@ -842,6 +842,14 @@ interface LearningEvidence {
 - migration 是纯新增 `learning_evidence_records` 表。发布顺序为先 migrate 后代码；应用回滚时旧版忽略新表。事实开始被画像/投影消费后不得删表回滚，详见 ADR-0002。
 
 P2-A 不表示全部学习事实已迁移。旧练习提交旁路、学生每日任务完成和教师任务发布/反馈已收口；家长支持和其他旧进度写入仍处于兼容窗。
+
+<a id="test-center-published-question-attempts"></a>
+
+### 测试中心公布的逐题作答事实（#519）
+
+- 教师首次公布成绩时，从该提交绑定的冻结卷、学生提交答案和教师最终逐题分数生成 `LearnerQuestionAttempt`。来源为 `test_center`，作答事实的 `sourceRef` 为 `test_center:<attemptId>`，错题记录保留 `test-attempt:<attemptId>` 的 `sourceContextRef`。每道题的版本与摘要必须匹配原确认记录。满分、零分、部分得分分别记录，缺答保存 JSON null。
+- 作答事实、公布状态、原错题逻辑和审计同事务。重试同一个已公布提交返回原结果。重新派发有新的提交身份。无法核验旧题版的成绩按原兼容路径公布，审计记录未形成事实的题数。实际写入失败会使公布事务回滚。
+- 无冻结知识点和逐题用时的记录保存零个关联和空用时。本期无画像投影、评分更正、旧已公布数据迁移或新 HTTP 字段。发布应先应用数据库检查迁移再切换后端。回退后端时保留已记录的追加式事实与兼容检查。
 
 ## P2-D LearningEvents v1 与事务型 Outbox 契约
 
