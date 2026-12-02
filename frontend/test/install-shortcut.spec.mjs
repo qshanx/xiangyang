@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import vm from 'node:vm'
+import ts from 'typescript'
 import { createInstallShortcutController } from '../src/modules/install-shortcut.ts'
+import { teachingClassLoginReturn } from '../src/modules/teaching-class-invitation.ts'
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8')
 
@@ -137,13 +140,31 @@ test('只有收到浏览器安装报告才通知订阅者，用户同意不伪�
   assert.equal(installed, 1)
 })
 
-test('安装后的启动入口会进入受保护的学生首页，并保留登录回跳', () => {
+test('安装后的启动入口会进入受保护的学生首页，并保留登录回跳', async () => {
   const manifest = JSON.parse(read('../public/manifest.webmanifest'))
-  const guard = read('../src/router/guard.ts')
   const login = read('../src/views/auth/login.vue')
+  const { outputText } = ts.transpileModule(read('../src/router/guard.ts'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  })
+  const modules = {
+    '@/modules/product-analytics': { canViewProductAnalytics: () => false },
+    '@/stores/auth': { useAuthStore: () => ({ isLoggedIn: false }) },
+    '@/config/teacher-workspace': { teacherWorkspaceV2Enabled: true },
+    '@/modules/teaching-class-invitation': { teachingClassLoginReturn },
+  }
+  const exports = {}
+  vm.runInNewContext(outputText, { exports, require: id => modules[id], document: {} })
+  let guard
+  exports.setupGuards({ beforeEach: callback => { guard = callback } })
+  const path = manifest.start_url
+  const redirects = []
+  await guard({ path, fullPath: path, hash: '', matched: [{ meta: { roles: ['student'] } }] }, {}, value => redirects.push(value))
+  assert.equal(redirects.length, 1)
+  const [location] = redirects
 
   assert.equal(manifest.start_url, '/student/dashboard')
-  assert.match(guard, /path: '\/login', query: \{ redirect: to\.fullPath \}/)
+  assert.equal(location.path, '/login')
+  assert.equal(location.query.redirect, manifest.start_url)
   assert.match(login, /return redirect/)
 })
 
