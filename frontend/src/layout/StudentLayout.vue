@@ -1,5 +1,5 @@
 <template>
-  <AppMainLayout data-student-meadow data-student-garden :data-student-style="studentStyleTheme" user-name="同学" brand-subtitle="让每一次学习，都向阳而生" avatar-variant="sun" hide-mobile-header :focus-mode="isAiTeacherRoute || isPhotoFocusRoute" :hide-navigation="isAiTeacherRoute || isPhotoFocusRoute" :class="{ 'learning-from-today': route.query.from === 'today', 'photo-capture': isPhotoCaptureRoute, 'student-home-page': route.path === '/student/dashboard' }">
+  <AppMainLayout data-student-meadow data-student-garden :data-student-style="studentStyleTheme" user-name="同学" brand-subtitle="让每一次学习，都向阳而生" avatar-variant="sun" hide-mobile-header :focus-mode="isAiTeacherRoute || isPhotoFocusRoute" :hide-navigation="isAiTeacherRoute || isPhotoFocusRoute" :class="{ 'learning-from-today': route.query.from === 'today' || route.query.from === 'teaching-class', 'photo-capture': isPhotoCaptureRoute, 'student-home-page': route.path === '/student/dashboard' }">
     <template #topbar-leading>
       <h2 class="mobile-page-title">{{ route.path === '/student/mobile-tools' ? '工具' : route.meta.title }}</h2>
       <form class="student-global-search" role="search" @submit.prevent="searchCourses"><Search aria-hidden="true" /><input v-model="courseQuery" aria-label="搜索课程" placeholder="搜索课程、学科或教材…" type="search" /></form>
@@ -24,6 +24,7 @@
       </nav>
     </template>
     <div v-if="route.query.from === 'today'" class="today-return" role="navigation" aria-label="今日学习接续"><span>一次专心做一件，随时可以暂停。</span><router-link to="/student/dashboard#today-learning">返回今日安排 →</router-link></div>
+    <div v-else-if="isAiTeacherRoute && route.query.from === 'teaching-class'" class="today-return" role="navigation" aria-label="教学班任务接续"><router-link to="/student/my-classes">返回我的教学班 →</router-link></div>
     <template v-if="!isPhotoCaptureRoute && !isPhotoSessionRoute" #mobile-navigation><MobileBottomNavigation v-if="!route.path.startsWith('/student/ai-teacher/wrong-question/')" :items="mobileNavigation" /></template>
     <router-view :key="studentPageKey" />
     <StudentProfileDrawer v-model="profileDrawerOpen" />
@@ -34,7 +35,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { trackProductEvent, startProductUsageTracking, usageModuleForPath } from '@/modules/product-analytics'
 import { useRoute, useRouter } from 'vue-router'
-import { House, Grid, Reading, ChatDotRound, Notebook, DataAnalysis, User, MagicStick, Search, Bell, Setting, DocumentChecked } from '@element-plus/icons-vue'
+import { House, Grid, Reading, ChatDotRound, Notebook, DataAnalysis, User, MagicStick, Search, Bell, Setting, DocumentChecked, School } from '@element-plus/icons-vue'
 import type { Component } from 'vue'
 import AppMainLayout from './AppMainLayout.vue'
 import MobileBottomNavigation from '@/components/MobileBottomNavigation.vue'
@@ -46,14 +47,14 @@ import { useStudentStyleTheme } from '@/modules/student-style-theme'
 const coachNavIcons: Record<string, Component> = {
   '/student/dashboard': House, '/student/learn': Reading, '/student/ai-teacher': ChatDotRound,
   '/student/ai-teacher-v2': MagicStick, '/student/wrong-book': Notebook, '/student/report': DataAnalysis,
-  '/student/test-center': DocumentChecked, '/student/profile': User,
+  '/student/test-center': DocumentChecked, '/student/profile': User, '/student/my-classes': School,
 }
 const route = useRoute()
 const router = useRouter()
 const mobileNavigation = [
   { to: '/student/ai-teacher', label: '学习教练', icon: ChatDotRound },
   { to: '/student/wrong-book', label: '错题本', icon: Reading, activePaths: ['/student/wrong-book', '/student/ai-teacher/wrong-question'] },
-  { to: '/student/mobile-tools', label: '工具', icon: Grid, activePaths: ['/student/mobile-tools', '/student/dashboard', '/student/test-center', '/student/learn', '/student/learning-courses', '/student/learning-lessons', '/student/ai-teacher/vocabulary'] },
+  { to: '/student/mobile-tools', label: '工具', icon: Grid, activePaths: ['/student/mobile-tools', '/student/my-classes', '/student/dashboard', '/student/test-center', '/student/learn', '/student/learning-courses', '/student/learning-lessons', '/student/ai-teacher/vocabulary'] },
   { to: '/student/profile', label: '我的', icon: User, activePaths: ['/student/profile', '/student/study-records', '/student/study-analysis', '/student/report', '/student/attention-center', '/student/collaboration-reminders'] },
 ]
 const courseQuery = ref('')
@@ -85,6 +86,7 @@ const navigationGroups = [
   { title: '学习 · STUDY', items: [
     { path: '/student/dashboard', label: '今日学习', icon: '🏠' },
     { path: '/student/learn', label: '我的课程', icon: '📚' },
+    { path: '/student/my-classes', label: '我的教学班', icon: '🏫' },
     { path: '/student/ai-teacher', label: '学习教练', icon: '🤖' },
     ...(!isStudentAiV1EntryMode ? [{ path: '/student/ai-teacher-v2', label: 'AI对话新版', icon: '✨' }] : []),
     { path: '/student/wrong-book', label: '错题本', icon: '📕' },

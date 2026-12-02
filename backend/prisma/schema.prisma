@@ -2932,6 +2932,7 @@ model StudyTasksDaily {
   description String?   @db.Text
   status      String    @default("pending") @db.VarChar(20) // pending / completed / skipped
   completedAt DateTime? @map("completed_at")
+  teacherClosedAt DateTime? @map("teacher_closed_at")
   taskDate    DateTime  @map("task_date")
   /// 创建/物化时由 LearningCalendarPolicy 固化；日历不从 taskDate/浏览器重推。
   learningLocalDate String @map("learning_local_date") @db.VarChar(10)
