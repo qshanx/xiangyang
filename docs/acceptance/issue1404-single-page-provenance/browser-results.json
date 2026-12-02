@@ -1,0 +1,58 @@
+[
+  {
+    "case": "cross_page_chunk",
+    "head": "4c4fb7e73ed66e16c069781bdfdf214974f64159",
+    "pdfSha256": "63ac314a746ccd4dbea96e9eb6bee8e533fecfb27131b2bcab3cae40a8eea3f1",
+    "refreshUnchanged": true,
+    "followUp": {
+      "renderedCards": 2,
+      "savedSourcePages": [
+        10,
+        12
+      ],
+      "openedPages": [
+        10,
+        12
+      ]
+    }
+  },
+  {
+    "case": "single_original",
+    "head": "4c4fb7e73ed66e16c069781bdfdf214974f64159",
+    "pdfSha256": "63ac314a746ccd4dbea96e9eb6bee8e533fecfb27131b2bcab3cae40a8eea3f1",
+    "refreshUnchanged": true,
+    "followUp": {
+      "renderedCards": 2,
+      "savedSourcePages": [
+        10,
+        12
+      ],
+      "openedPages": [
+        10,
+        12
+      ]
+    }
+  },
+  {
+    "case": "single_summary",
+    "head": "4c4fb7e73ed66e16c069781bdfdf214974f64159",
+    "pdfSha256": "63ac314a746ccd4dbea96e9eb6bee8e533fecfb27131b2bcab3cae40a8eea3f1",
+    "refreshUnchanged": true,
+    "followUp": {
+      "renderedCards": 0,
+      "savedSourcePages": [],
+      "openedPages": []
+    }
+  },
+  {
+    "case": "ambiguous_activity",
+    "head": "4c4fb7e73ed66e16c069781bdfdf214974f64159",
+    "pdfSha256": "63ac314a746ccd4dbea96e9eb6bee8e533fecfb27131b2bcab3cae40a8eea3f1",
+    "refreshUnchanged": true,
+    "followUp": {
+      "renderedCards": 0,
+      "savedSourcePages": [],
+      "openedPages": []
+    }
+  }
+]
