@@ -1,7 +1,7 @@
 import { TEACHING_PRESENTATION_RULES } from './teaching-presentation.prompt'
 import type { BoundCoachAnswer } from './ai-coach-answer-context'
 import { evaluateCoachAnswerFeedback, coachAnswerSolverMessages, coachAnswerPendingFeedback, type VerifiedIncorrectCoachAnswer } from './coach-answer-feedback'
-import { callIdentity, measureAiCall, measureAiStream } from '../ai-models/ai-call-metrics'
+import { callIdentity, CONFIGURED_COACH_CHAT, measureAiCall, measureAiStream } from '../ai-models/ai-call-metrics'
 import { buildConversationPrompt } from './conversation-context'
 import { Injectable, Logger } from '@nestjs/common'
 import { Inject, Optional, ServiceUnavailableException } from '@nestjs/common'
@@ -819,8 +819,16 @@ export class LlmService {
     const stream = async function* () {
       for await (const event of gatewayStream) yield event.content
     }
-    return { sources, stream: options?.observationOperation
-      ? measureAiStream(this.prisma, { operation: options.observationOperation, modelCode: modelAlias, provider: 'gateway', route: 'gateway' }, stream, options.signal)
+    const appliedInstruction = !options?.textbookPilotInstruction && !options?.rawConversation
+      && options?.conversationBackground === undefined && options?.promptProfile === 'ai_learning_coach'
+      ? options.coachInstruction : undefined
+    const operation = appliedInstruction ? CONFIGURED_COACH_CHAT : options?.observationOperation
+    const details = appliedInstruction && {
+      instructionId: appliedInstruction.instructionId,
+      instructionVersionId: appliedInstruction.versionId,
+    }
+    return { sources, stream: operation
+      ? measureAiStream(this.prisma, { operation, modelCode: modelAlias, provider: 'gateway', route: 'gateway' }, stream, options?.signal, details)
       : stream() }
   }
 
