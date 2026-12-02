@@ -994,11 +994,17 @@ ${MATH_DIAGRAM_OUTPUT_RULES}`
       ].filter(Boolean).join('\n')
       const instruction = options.coachInstruction
       const instructionBlock = instruction
-        ? `【本次教学指令：${instruction.name}】\n${instruction.systemPrompt}\n\n结合学生的实际作答继续推进，不重复重启；不得声称已写入掌握度、错题本、任务或学习计划。\n\n${instruction.requiresKnowledgeBase
+        ? `\n\n【本次教学补充：${instruction.name}】
+以下内容只补充本轮允许的讲解方式。不得改变既有教学流程、苏格拉底引导与答案披露规则、题卡协议、教材授权或事实边界；如有冲突，以内置教学规则和服务端当前阶段为准。
+${instruction.systemPrompt}
+
+结合学生的实际作答继续推进，不重复重启；不得声称已写入掌握度、错题本、任务或学习计划。
+
+${instruction.requiresKnowledgeBase
           ? '教材事实只能来自本次参考资料；资料不足时明确说明。'
           : '可使用通用学科知识和学生提供的学习内容，不能把通用知识说成特定教材原文。'}`
-        : AI_LEARNING_COACH_TEACHING_PROMPT
-      return `${instructionBlock}
+        : ''
+      return `${AI_LEARNING_COACH_TEACHING_PROMPT}${instructionBlock}
 
 
 【当前教学信息】

@@ -116,6 +116,7 @@ export function resolveTeacherTaskWorklistCursorKeys(
 export type TeacherTaskStore = {
   transaction<T>(callback: (transaction: TeacherTaskTransaction) => Promise<T>): Promise<T>
   findPublicationByIdempotency(key: string): Promise<PublicationRow | null>
+  countPublicationRecipients?(publicationId: number): Promise<number>
   listPublications(input: { teacherId: number; classId: number }): Promise<PublicationRow[]>
   findFeedbackTask(input: { dailyTaskId: number }): Promise<FeedbackTaskRow | null>
   listTasks(input: { publicationIds: number[]; learnerIds: number[] }): Promise<Array<{
@@ -134,6 +135,7 @@ export type TeacherTaskStore = {
 
 export type TeacherTaskTransaction = {
   findPublicationByIdempotency(key: string): Promise<PublicationRow | null>
+  captureTeachingClassRoster?(teacherId: number, classId: number): Promise<number[] | null>
   createPublication(input: {
     teacherId: number
     classId: number
@@ -227,7 +229,7 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
     const published = await this.store.findPublicationByIdempotency(command.context.idempotencyKey)
     if (published) {
       if (published.commandFingerprint !== fingerprint) throw new LearningCoreError('idempotency_conflict', '任务发布幂等键与已有任务不一致')
-      return this.toPublication(published, command.classRef, roster.length, true)
+      return this.toPublication(published, command.classRef, await this.publicationRecipientCount(published.id, roster.length), true)
     }
     const resolution = await this.resolveTeacherTaskScope(command)
     if (resolution) {
@@ -248,6 +250,10 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
             throw new LearningCoreError('idempotency_conflict', '任务发布幂等键与已有任务不一致')
           }
           return { row: existing, replayed: true }
+        }
+        const currentRoster = await transaction.captureTeachingClassRoster?.(teacherId, classId)
+        if (currentRoster && !sameRoster(roster, this.selectLearners(learnerRefs, currentRoster))) {
+          throw new LearningCoreError('access_revoked', '发布前班级成员已变化，请刷新后重新发布')
         }
         const row = await transaction.createPublication({
           teacherId,
@@ -314,14 +320,15 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
         ))
         return { row, replayed: false }
       })
-      return this.toPublication(result.row, command.classRef, roster.length, result.replayed)
+      const recipientCount = result.replayed ? await this.publicationRecipientCount(result.row.id, roster.length) : roster.length
+      return this.toPublication(result.row, command.classRef, recipientCount, result.replayed)
     } catch (error) {
       if (error instanceof LearningCoreError) throw error
       try {
         const raced = await this.store.findPublicationByIdempotency(command.context.idempotencyKey)
         if (raced) {
           if (raced.commandFingerprint !== fingerprint) throw new LearningCoreError('idempotency_conflict', '任务发布幂等键与已有任务不一致')
-          return this.toPublication(raced, command.classRef, roster.length, true)
+          return this.toPublication(raced, command.classRef, await this.publicationRecipientCount(raced.id, roster.length), true)
         }
       } catch (raceError) {
         if (raceError instanceof LearningCoreError) throw raceError
@@ -390,6 +397,10 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
       if (error instanceof LearningCoreError) throw error
       throw new LearningCoreError('dependency_unavailable', '教师任务反馈暂时无法保存')
     }
+  }
+
+  private async publicationRecipientCount(publicationId: number, fallback: number): Promise<number> {
+    return (await this.store.countPublicationRecipients?.(publicationId)) ?? fallback
   }
 
   private requireCalendarPolicy(): LearningCalendarPolicy {

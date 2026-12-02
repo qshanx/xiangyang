@@ -8,7 +8,7 @@ import { ActiveRole } from '../auth/decorators/active-role.decorator'
 import {
   learningCoreHttpContext,
   requiredLearningCoreCommandHttpContext,
-  throwLearningCoreHttpException,
+  learningCoreHttpResponse,
 } from '../common/learning-core-http'
 import {
   ListStudentCollaborationRemindersDto,
@@ -23,7 +23,7 @@ export class StudentCollaborationReminderController {
   @Get('inbox')
   @Header('Cache-Control', 'private, no-store')
   async inbox(@Query() query: ListStudentCollaborationRemindersDto, @Req() req: any) {
-    try {
+    return learningCoreHttpResponse(async () => {
       const actor = this.actor(req)
       return await this.reminders.listInbox({
         actor,
@@ -31,9 +31,7 @@ export class StudentCollaborationReminderController {
         ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
         context: learningCoreHttpContext(req),
       })
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   @Patch(':reminderId/receipt')
@@ -42,7 +40,7 @@ export class StudentCollaborationReminderController {
     @Body() dto: ReplyStudentCollaborationReminderDto,
     @Req() req: any,
   ) {
-    try {
+    return learningCoreHttpResponse(async () => {
       const actor = this.actor(req)
       return await this.reminders.reply({
         actor,
@@ -51,9 +49,7 @@ export class StudentCollaborationReminderController {
         receipt: dto.receipt,
         context: requiredLearningCoreCommandHttpContext(req),
       })
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   private actor(req: any): { actorId: `student:${number}`; role: 'student' } {

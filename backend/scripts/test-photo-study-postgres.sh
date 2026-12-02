@@ -44,6 +44,7 @@ git show 7789e527a506cc1f22ba33d5b02df0d610848f14:backend/prisma/schema.prisma >
   "$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261201140000_wrong_question_reflection/migration.sql >/dev/null
   "$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261201203000_teaching_class_owner/migration.sql >/dev/null
   "$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261202120000_teaching_class_shared_invite/migration.sql >/dev/null
+  "$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261202130000_teaching_class_task_closure/migration.sql >/dev/null
 ./node_modules/.bin/prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma > "$test_root/schema-diff.txt"
 # Keep the pre-assignment diff and reconcile the schema after the school migration.
 "$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261202150000_administrative_class_school/migration.sql >/dev/null

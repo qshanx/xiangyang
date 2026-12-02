@@ -32,6 +32,7 @@ import { ConversationContext } from '../src/rag/conversation-context'
 import { RetrievalService } from '../src/rag/retrieval.service'
 import { SourceCitationService } from '../src/rag/source-citation.service'
 import { LlmService } from '../src/rag/llm.service'
+import { PromptAdminService } from '../src/prompt-admin/prompt-admin.service'
 import { PrismaLearningRoundStreamParticipant } from '../src/learning-core/round/implementation/learning-round-stream-participant'
 import { TutorQualityFeedbackDeletionParticipant } from '../src/learning-core/tutor-quality/implementation/tutor-quality-feedback-deletion-participant'
 
@@ -827,6 +828,88 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
         const chunk = await db.knowledgeChunk.create({ data: { documentId: document.id, chunkIndex: 0, content: `授权教材片段${index}`, contentHash: String(index).repeat(64), metadata: { page: index + 1 } } })
         chunks.push({ chunkId: chunk.id, documentId: document.id, content: chunk.content, score: 1 })
       }
+      await t.test('旧通用指令 Agent 只保存与正文物理页一致的同版来源', async test => {
+        const originalSessions = (service as any).chatSessions
+        try {
+          const legacyMaterial = await db.knowledgeBase.create({ data: { name: `合成旧通用教材-${suffix}`, createdById: student.id } })
+          const fileHash = 'a'.repeat(64)
+          const document = await db.knowledgeDocument.create({ data: { knowledgeBaseId: legacyMaterial.id, fileName: '合成等式教材.pdf',
+            fileType: 'application/pdf', fileSizeBytes: 1, filePath: 'synthetic-unused', fileHash, uploadedById: student.id, qualityStatus: 1 } })
+          const version = await db.knowledgeDocumentVersion.create({ data: {
+            documentId: document.id, generation: 1, versionRef: `document-version:${document.id}:1`, idempotencyKey: suffix,
+            canonicalInputFingerprint: fileHash, attemptTokenHash: fileHash, versionPolicyFingerprint: fileHash,
+            documentKind: 'generic', retrievalMode: 'lexical', status: 'building', sourceFileNameSnapshot: document.fileName,
+            sourceFileType: 'application/pdf', sourceFileSizeBytes: 1, sourceFileHash: fileHash, createdById: student.id,
+            source: { create: { sourceRef: `source-${suffix}`, storageObjectRef: `synthetic/${suffix}`,
+              fileNameSnapshot: document.fileName, mediaType: 'application/pdf', sizeBytes: 1, sha256: fileHash } },
+          } })
+          const chunk = await db.documentVersionChunk.create({ data: {
+            documentVersionId: version.id, chunkIndex: 0, chunkRef: `equality-${suffix}`, tokenCount: 16, contentHash: fileHash,
+            content: '等式两边同时加上同一个数，等式仍成立。', metadata: { pageStart: 17, pageEnd: 17 },
+          } })
+          await db.knowledgeDocumentVersion.update({ where: { id: version.id }, data: { status: 'ready', readyAt: new Date() } })
+          await db.knowledgeDocument.update({ where: { id: document.id }, data: {
+            currentReadyVersionId: version.id, currentReadyVersionDocumentId: document.id,
+          } })
+
+          const selector = { complete: async () => ({ content: '{"action":"keep"}' }) }
+          const prompts = new PromptAdminService(db, selector as any)
+          const prompt = await prompts.create({ name: `合成历史通用指令-${suffix}`, description: '只供本地历史会话验收',
+            status: 1, coachEnabled: true, requiresKnowledgeBase: false, systemPrompt: '旧后台指令。' }, student.id, 'admin_super')
+          const published = await db.knowledgePromptVersion.findFirstOrThrow({ where: { currentForPrompt: { id: prompt.id } } })
+          ;(service as any).chatSessions = new StudentChatSessionService(db, {} as any, undefined, prompts)
+          const retrieval = {
+            readConversationContext: async (_question: string, kbIds: number[]) => {
+              assert.deepEqual(kbIds, [legacyMaterial.id])
+              return { background: '已授权的合成数学教材。', chunks: [{
+                documentId: document.id, documentVersionId: version.id, chunkId: chunk.id,
+                knowledgeBaseId: legacyMaterial.id, fileName: document.fileName, content: chunk.content, score: 1,
+              }] }
+            },
+          }
+          ;(service as any).retrieval = retrieval
+          ;(service as any).conversation = new ConversationContext(db, retrieval as any)
+          ;(service as any).sourceCitations = new SourceCitationService(db)
+
+          for (const [page, resumed] of [[99, false], [17, false], [99, true]] as const) {
+            await test.test(`正文物理页 ${page}，中断恢复=${resumed}`, async probe => {
+              const target = await db.chatSession.create({ data: {
+                userId: student.id, selectedKbIds: JSON.stringify([legacyMaterial.id]), selectedModelId: model.id,
+                title: '旧版通用教练来源复验', instructionVersionId: published.id,
+              } })
+              const dto = { content: '等式两边同时加一后怎么核对？', agentUiVersion: 2 }
+              const context = { idempotencyKey: `citation-${target.id}`, conversationRef: `student-v1-session:${target.id}` }
+              let snapshot: unknown
+              if (resumed) {
+                response = 'partial-fail'
+                await assert.rejects(send(target.id, dto, undefined, context), /partial interruption/)
+                snapshot = ((await read(target.id)).at(-1)!.agentState as any).materialContext
+              }
+              response = 'text'
+              replyText = `两边应同时加一，见 PDF 物理第${page}页[S1]。`
+              const completed = (await send(target.id, dto, undefined, context)).at(-1)
+              const stored = (await read(target.id)).at(-1)!
+              const refreshed = (await controller.getMessages(target.id, req, { agentUiVersion: '2' }) as any[]).at(-1)!
+              const pages = (sources: any) => Array.isArray(sources)
+                ? sources.map(source => [source.documentVersionId, source.pageStart]) : []
+              const actual = { completed: pages(completed.sources), stored: pages(stored.sources), refreshed: pages(refreshed.sources) }
+              probe.diagnostic(`模型正文第${page}页，实际材料第17页，${JSON.stringify(actual)}`)
+              assert.match(requests.at(-1).messages[0].content, /"pdfPhysicalPageStart":17/)
+              assert.match(requests.at(-1).messages[0].content, /一、知识学习闭环/)
+              assert.ok(stored.content.includes(replyText))
+              assert.equal(refreshed.content, stored.content)
+              if (resumed) assert.deepEqual((stored.agentState as any).materialContext, snapshot)
+              const expected = page === 17 ? [[version.id, 17]] : []
+              assert.deepEqual(actual, { completed: expected, stored: expected, refreshed: expected })
+            })
+          }
+        } finally {
+          ;(service as any).chatSessions = originalSessions
+          Object.assign(service as any, originals)
+          response = 'text'
+          replyText = '一起检查符号。'
+        }
+      })
       for (const configured of [false, true]) await t.test(`同版教材追问只用本轮完整正文，固定指令=${configured}`, async () => {
         const doc = await db.knowledgeDocument.findUniqueOrThrow({ where: { id: chunks[0].documentId } })
         const metadata = { contentType: 'body', chapterPath: 'Unit 4 Stories', sectionPath: '4-B Section B', sectionCode: '4-B', pageStart: 44, pageEnd: 45 }
@@ -870,7 +953,8 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
         await send(target.id, { content: '请根据已选教材，用中文概括 Unit 4 Once upon a Time，Section B 活动 1b 的英文课文《丑小鸭》。请标出教材章节，不用抄原文。', agentUiVersion: 2 })
         const first = requests.at(-1)
         assert.ok(first.messages[0].content.includes(ending), '首轮须把正文结尾送入模型')
-        if (configured) assert.match(first.messages[0].content, /合成指令/)
+        assert.match(first.messages[0].content, /一、知识学习闭环/)
+        assert.doesNotMatch(first.messages[0].content, /合成指令/)
         const oldReply = (await read(target.id)).at(-1)!
         const previous = { ...(oldReply.agentState as any), receipts: [{ callId: 'old-material-search', name: 'search_learning_material',
           fingerprint: 'synthetic', input: { query: '课文' }, output: { sources: [{ citationLabel: 'S7', snippet: '旧检索只找到开头，后面就断了。' }] },

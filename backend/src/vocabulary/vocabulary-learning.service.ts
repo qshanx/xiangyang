@@ -1028,15 +1028,6 @@ export class VocabularyLearningService {
     }
     return stopped
   }
-  private async ensureEntryUnlocked(learnerId: number, entry: any) {
-    const entries = await this.prisma.vocabularyEntry.findMany({ where: this.studentFacingContent({ grade: entry.grade, edition: entry.edition, volume: entry.volume }), orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] })
-    const states = await this.statesForEntries(learnerId, entries)
-    const stateByEntry = new Map<string, any>(states.map((state: any) => [state.entry.wordId, state]))
-    const lessons = this.lessons(entries, stateByEntry)
-    const current = lessons.find(lesson => !lesson.completed)
-    const requested = lessons.find(lesson => lesson.code === entry.unitCode)
-    if (current && requested?.locked) throw new BadRequestException(`请先完成 ${current.title}，再学习 ${requested.title}`)
-  }
   private async judge(entry: any, direction: 'english_to_chinese' | 'chinese_to_english', answer: string): Promise<{ verdict: VocabularyVerdict; source: 'rules' | 'ai_coach' | 'unavailable' }> {
     if (direction === 'chinese_to_english') return { verdict: [entry.word, ...entry.acceptedEnglish].map(normalizeEnglishAnswer).includes(normalizeEnglishAnswer(answer)) ? 'correct' : 'incorrect', source: 'rules' }
     const answers = chineseAnswerCandidates(entry.meaning, entry.acceptedChinese); const normalized = normalizeChineseAnswer(answer)

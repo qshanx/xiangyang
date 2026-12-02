@@ -75,6 +75,9 @@ test('已发布的可编辑教练指令会带着当前学科和年级进入模�
   assert.equal(typeof systemPrompt, 'string')
   if (typeof systemPrompt !== 'string') throw new Error('Expected text system prompt')
   assert.match(systemPrompt, /这是管理员修改后的数学教练指令。/)
+  assert.ok(systemPrompt.indexOf('一、知识学习闭环') >= 0)
+  assert.ok(systemPrompt.indexOf('一、知识学习闭环') < systemPrompt.indexOf('这是管理员修改后的数学教练指令。'))
+  assert.match(systemPrompt, /不得改变既有教学流程/)
   assert.match(systemPrompt, /【教学回复排版】/)
   assert.ok(systemPrompt.includes('\\boxed{...}'))
   assert.match(systemPrompt, /只给提示、等待学生作答时，不提前给出或加框答案/)
@@ -82,6 +85,27 @@ test('已发布的可编辑教练指令会带着当前学科和年级进入模�
   assert.match(systemPrompt, /学科：数学/)
   assert.match(systemPrompt, /年级：初二/)
   assert.doesNotMatch(systemPrompt, /基于我指定的教材/)
+})
+
+test('带教材的默认对话保留内置教学提示词、历史和教材边界', async () => {
+  const adapter = new InMemoryChatCompletionAdapter({ 'student-coach': '受控教材讲解。' })
+  const service = new LlmService({} as any, {} as any, adapter)
+  const result = await service.answerWithGatewayModelStream(
+    '用教材中的例子继续讲解。',
+    [{ knowledgeBaseId: 1, documentId: 1, chunkId: 1, fileName: '合成教材.pdf', content: '同版授权片段。', score: 1 }],
+    'student-coach', 4000,
+    { promptProfile: 'ai_learning_coach', conversationBackground: '本轮教材背景。',
+      historyMessages: [{ role: 'user', content: '上次在学同分母分数。' }] },
+  )
+  for await (const _ of result.stream) { /* consume the actual gateway request */ }
+  const [system, history] = adapter.requests[0].messages
+  assert.equal(system.role, 'system')
+  assert.match(String(system.content), /一、知识学习闭环/)
+  assert.match(String(system.content), /未要求练习时不主动出题/)
+  assert.match(String(system.content), /同版授权片段/)
+  assert.match(String(system.content), /本轮教材背景/)
+  assert.match(String(system.content), /【可交互题目协议】/)
+  assert.equal(history.content, '上次在学同分母分数。')
 })
 
 test('未选择教材的普通对话不携带系统提示词或教材资料', async () => {
