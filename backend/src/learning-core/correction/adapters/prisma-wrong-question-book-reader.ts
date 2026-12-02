@@ -5,6 +5,8 @@ import { isPrivateCoachCardSource } from './prisma/coach-card-wrong-questions'
 import type { WrongQuestionBookReader } from '../implementation/wrong-question-book-reader'
 import { requireCanonicalNumericLearningRef } from '../../implementation/require-command-learning-ref'
 import { IMAGE_FIRST_WRONG_QUESTION_TITLE } from './prisma/uploaded-wrong-question-state'
+import { localDateRangeBoundsUtc, resolveLearningTimezone } from '../../calendar/learning-calendar-policy'
+import { projectWrongQuestionReflection, type WrongQuestionReflection, type WrongQuestionReflectionRange } from '../implementation/wrong-question-reflection'
 import { projectReviewSchedule, reviewDateOffset, reviewLocalDate } from '../implementation/wrong-question-review-schedule'
 
 const reviewScheduleSelect = {
@@ -75,6 +77,25 @@ const subjectSelect = {
   name: true,
 } satisfies Prisma.SubjectSelect
 
+const reflectionSelect = {
+  id: true,
+  questionId: true,
+  sourceType: true,
+  createdAt: true,
+  lastWrongAt: true,
+  question: { select: { title: true, reviewStatus: true, subject: { select: { name: true } } } },
+} satisfies Prisma.WrongQuestionSelect
+
+const reflectionReviewSelect = {
+  id: true, reviewResult: true, submittedAnswer: true, createdAt: true,
+} satisfies Prisma.WrongQuestionReviewSelect
+
+type ReflectionRow = Prisma.WrongQuestionGetPayload<{ select: typeof reflectionSelect }> & {
+  reviews: Prisma.WrongQuestionReviewGetPayload<{ select: typeof reflectionReviewSelect }>[]
+}
+
+const reflectionDays: Record<WrongQuestionReflectionRange, number> = { today: 1, week: 7, month: 30 }
+
 type WrongQuestionRow = Prisma.WrongQuestionGetPayload<{ select: typeof wrongQuestionSelect }>
 type QuestionRow = Prisma.QuestionGetPayload<{ select: typeof questionSelect }>
 type SubjectRow = Prisma.SubjectGetPayload<{ select: typeof subjectSelect }>
@@ -101,6 +122,7 @@ type WrongQuestionBookStore = {
       orderBy: { createdAt: 'desc' }
       select: { id: true }
     }): Promise<{ id: number } | null>
+    findReflection?(userId: number, start: Date, end: Date): Promise<ReflectionRow[]>
     findReviewSummary?(userId: number, latestAnchorDate: Date): Promise<Array<Pick<
       WrongQuestionRow, 'id' | keyof typeof reviewScheduleSelect
     > & { question: { title: string } }>>
@@ -125,6 +147,32 @@ export function createPrismaWrongQuestionBookStore(prisma: PrismaClient): WrongQ
       findMany: args => prisma.wrongQuestion.findMany(args),
       countSummary: args => prisma.wrongQuestion.count(args),
       findNextSummary: args => prisma.wrongQuestion.findFirst(args),
+      findReflection: (userId, start, end) => {
+        const dates = { gte: start, lt: end }
+        return prisma.wrongQuestion.findMany({
+          where: {
+            userId,
+            photoSupersededAt: null,
+            AND: [
+              { OR: [{ question: { origin: { not: PRIVATE_COACH_CARD_ORIGIN } } }, { question: { createdById: userId } }] },
+              { OR: [
+                { createdAt: dates },
+                { lastWrongAt: dates },
+                { reviews: { some: { userId, createdAt: dates } } },
+              ] },
+            ],
+          },
+          select: {
+            ...reflectionSelect,
+            reviews: {
+              where: { userId, createdAt: { lt: end } },
+              orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+              take: 1,
+              select: reflectionReviewSelect,
+            },
+          },
+        })
+      },
       findReviewSummary: (userId, latestAnchorDate) => prisma.wrongQuestion.findMany({
         where: {
           userId,
@@ -151,6 +199,21 @@ export function createPrismaWrongQuestionBookStore(prisma: PrismaClient): WrongQ
 
 export class PrismaWrongQuestionBookReader implements WrongQuestionBookReader {
   constructor(private readonly store: WrongQuestionBookStore) {}
+
+  async reflection(actorRef: string, range: WrongQuestionReflectionRange): Promise<WrongQuestionReflection> {
+    const userId = requireCanonicalNumericLearningRef(actorRef, 'student')
+    if (!this.store.wrongQuestion.findReflection) throw new Error('wrong question reflection store missing')
+    const today = reviewLocalDate(new Date())
+    const localStart = reviewDateOffset(new Date(today), 1 - reflectionDays[range]).toISOString().slice(0, 10)
+    const { periodStart, periodEnd } = localDateRangeBoundsUtc({
+      startDate: localStart,
+      endDate: today,
+      timezone: resolveLearningTimezone(),
+    })
+    const start = new Date(periodStart)
+    const rows = await this.store.wrongQuestion.findReflection(userId, start, new Date(periodEnd))
+    return projectWrongQuestionReflection(rows, range, today, start)
+  }
 
   async list(actorRef: string): Promise<WrongQuestionBookLegacyItem[]> {
     const userId = requireCanonicalNumericLearningRef(actorRef, 'student')

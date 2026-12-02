@@ -1,4 +1,4 @@
-import { Controller, Get, Header, Inject, Req } from '@nestjs/common'
+import { Controller, Get, Header, Inject, Query, Req } from '@nestjs/common'
 import {
   LearningCoreError,
 } from '../learning-core/public/v1'
@@ -29,6 +29,22 @@ export class StudentWrongQuestionBookController {
       const result = await this.book.listLegacy(`student:${req.user.id}`)
       const masteryByWrongQuestionId = await this.legacyMastery.list(Number(req.user.id))
       return result.items.map(item => this.toLegacyItem(item, masteryByWrongQuestionId))
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
+
+  @Get('wrong-questions/reflection')
+  @Header('Cache-Control', 'private, no-store')
+  async getWrongQuestionReflection(@Req() req: any, @Query('range') range: unknown) {
+    try {
+      if (!req.user?.roles?.includes('student')) {
+        throw new LearningCoreError('forbidden', '仅学生可读取本人错题复盘')
+      }
+      if (!this.book.reflectionLegacy) {
+        throw new LearningCoreError('dependency_unavailable', '错题复盘暂时不可用')
+      }
+      return await this.book.reflectionLegacy(`student:${req.user.id}`, range === undefined ? 'today' : range)
     } catch (error) {
       throwLearningCoreHttpException(error)
     }
