@@ -1,0 +1,11 @@
+{
+  "head": "2e206eb484ac4585d1302225a436f1502031c57a",
+  "chrome": "Chrome/158.0.8127.89",
+  "qrDecoded": true,
+  "unauthenticatedQrLoginThenConfirmation": true,
+  "manuallyEnteredWithSeparators": true,
+  "mobileViewport": "390x844",
+  "writesAfterPreview": false,
+  "twoGradesAndOneCode": true,
+  "rosterAfterDirectReplay": 2
+}
