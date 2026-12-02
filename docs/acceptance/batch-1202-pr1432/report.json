@@ -1,0 +1,69 @@
+{
+  "comparison": "candidate",
+  "variant": "mixed",
+  "exposedUnsafeText": false,
+  "secondVisible": [
+    "正在检索教材并生成回答…\n",
+    "A Fresh Start 表示重新开始。[S1]\n",
+    "A Fresh Start 表示重新开始。[S1] 练书法是练习有章法地写汉字。[S2]\n"
+  ],
+  "runtimeHead": "47e79e90782fc9d175a7593fa5d1a915fe73f4ec",
+  "checkoutDirty": false,
+  "checkoutDirtyAtFinish": false,
+  "baselineSha": null,
+  "backendSha256": {
+    "backend/src/student/student.service.ts": "7f61ef50f55b4bd08fedcc936c57dcdbeab071fb8d2dde4829d4d986517f197e",
+    "backend/src/student/student.controller.ts": "b8da623bdd592ea4d2a36ab0d3bf92abfaf1c5284643c44784915a3747526850",
+    "backend/src/rag/retrieval.service.ts": "f56c0952923197ff553f3ed78ccc97a2f6bb8b83ff82c546d5ce9f5fb820a300",
+    "backend/src/rag/source-citation.service.ts": "95b05e4157628969314fb727e60c8e905b49eeb51bbdfa80f4fda0fb170bdc64",
+    "backend/src/rag/conversation-context.ts": "b0bf839ab40ec9796391ec8a6d6fcbbfd21b6f791fb4520a7c657aedcf445390",
+    "backend/src/rag/textbook-theorem-evidence.ts": "822e0f648f95314958927fa5a5017f8e06472f78580d919b32d58ca19535983b"
+  },
+  "frontendEntrySha256": "a3e8fbf33182e3b5fb565b88fcfa113b092f40f6ed6c91bc7835a715b84868cc",
+  "frontend": "same compiled official student coach",
+  "storageFileType": "application/pdf",
+  "sourceMode": "legacy document with physical PAGE rows and exact SHA-256",
+  "sourceSha256": "f52e0a3d7a59e81306226c6c3096599531ed328990b3e56bedcb10aaed17bed8",
+  "preview": "real student source ticket and hash-checked synthetic PDF from isolated PostgreSQL",
+  "model": "controlled outputs",
+  "selectedViaUi": true,
+  "retrieval": "controlled retrieval chunk IDs; actual service resolves document, pages and hash against PostgreSQL",
+  "observed": {
+    "modelRequests": 2
+  },
+  "reloadedCounts": [
+    2,
+    2
+  ],
+  "reloadedUnchanged": true,
+  "followUpBeforeRefresh": "A Fresh Start 表示重新开始。[S1] 练书法是练习有章法地写汉字。[S2]\n",
+  "followUpAfterRefresh": "A Fresh Start 表示重新开始。[S1] 练书法是练习有章法地写汉字。[S2]\n",
+  "results": [
+    {
+      "question": "按选中的八上英语教材，第一单元英文标题是什么？举一个本单元的活动。",
+      "firstUsefulMs": 67,
+      "renderedCards": 2,
+      "savedSourcePages": [
+        10,
+        11
+      ],
+      "openedPages": [
+        10,
+        11
+      ]
+    },
+    {
+      "question": "给我解释一下第一单元标题和练书法的意思，并附上可点开的同版教材原页",
+      "firstUsefulMs": 74,
+      "renderedCards": 2,
+      "savedSourcePages": [
+        10,
+        11
+      ],
+      "openedPages": [
+        10,
+        11
+      ]
+    }
+  ]
+}
