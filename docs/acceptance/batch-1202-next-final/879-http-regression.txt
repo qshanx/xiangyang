@@ -1,0 +1,15 @@
+受测提交 a61257c0cfff69d6340746018aa4ae387dc50995
+运行项目现有 HTTP 订正回归
+新增断言 资源不可访问应返回 HTTP 404 并保留 not_found 响应体
+同时核对 退役记录拦截后写入调用数=0
+✔ canonical correction validates the source fence then delegates grading to LearningUnit (0.958667ms)
+✔ canonical correction rejects a retired history projection before invoking the sole LearningUnit writer (0.255166ms)
+✔ wrong-question review maps the owner’s resource denial to HTTP 404 (0.244291ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4422.889583

@@ -1,0 +1,27 @@
+受测版本  a61257c0cfff69d6340746018aa4ae387dc50995
+环境  本机 Bash 与确定性 HTTPS 返回夹具
+场景 ok  执行 scripts/pre-release-check.sh --live
+{"status":"operational","database":"connected"}
+shell 退出码 0
+=== stdout ===
+{"status":"operational","database":"connected"}
+
+=== stderr ===
+
+=== diagnosis ===
+OK (exit 0)，耗时 0 秒
+{"name":"health","durationSeconds":0,"exitCode":0,"classification":"OK"}
+已回读报告和日志
+场景 http  执行 scripts/pre-release-check.sh --live
+curl: (22) synthetic HTTPS 503
+健康检查失败：HTTP_FAILURE (exit 22)，耗时 0 秒
+shell 退出码 22
+=== stdout ===
+
+=== stderr ===
+curl: (22) synthetic HTTPS 503
+
+=== diagnosis ===
+HTTP_FAILURE (exit 22)，耗时 0 秒
+{"name":"health","durationSeconds":0,"exitCode":22,"classification":"HTTP_FAILURE"}
+已回读报告和日志
