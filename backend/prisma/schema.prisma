@@ -917,6 +917,8 @@ model Class {
 
   teachingOwnerId Int? @map("teaching_owner_id")
   teachingOwner User? @relation("TeachingClassOwner", fields: [teachingOwnerId], references: [id], onDelete: Restrict)
+  teachingInviteCode String? @unique @map("teaching_invite_code") @db.VarChar(20)
+  teachingInvitePaused Boolean @default(false) @map("teaching_invite_paused")
   grade Grade @relation(fields: [gradeId], references: [id])
 
   students       ClassStudent[]

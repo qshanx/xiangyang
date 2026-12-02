@@ -255,6 +255,8 @@ Learning Core 内部的数字稳定引用统一由纯 `canonical-learning-ref` M
 
 教师自建教学班沿用教师端「我的班级」和 `/api/teacher/class-setup`。创建时在同一个事务中保存 `Class.teachingOwnerId` 和 `ClassTeacher(head_teacher)`，学生加入写入唯一的 `ClassStudent`，重复请求只恢复或保留原关系。LearningAccess、教师任务和学情仍读取这些原关系。管理端班级目录、用户的行政班分配和项目的行政班绑定只接受没有教学班归属的班级。历史班级没有可靠创建来源时保留空归属和原路径；迁移只增加可空字段、外键和教师内名称约束。一旦创建了教师自建班，发布回退版本仍须识别归属字段并隔离管理端；保留归属数据，不回退该字段。
 
+共享邀请码由同一教学班生命周期维护，并按启用状态及当前拥有教师的班主任关系提供。学生确认和教师直接加入都由 `TeacherClassSetupService` 写入同一唯一成员关系，教材、任务和学情继续经既有 LearningAccess 读取。具体边界见 [教学班共享邀请码](CONTRACT.md#教学班共享邀请码)。
+
 家长关系管理同样只经 `LearningAccess.listGuardianRelationManagement` / `unbindGuardianRelation`：`GET/DELETE /api/parent/guardian-relations` 是只负责身份、严格输入、追踪与错误映射的浅 HTTP Adapter。列表只暴露启用家长与启用学生之间的 active 关系；`shared_self` 不产生可解绑目标。解绑以 receipt-first、CAS 和既有关系事件完成幂等状态变更，角色 HTTP 不直读或改写关系表。
 
 ## 2. Module 权责与状态归属
