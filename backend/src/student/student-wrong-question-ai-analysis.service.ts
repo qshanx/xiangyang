@@ -947,7 +947,7 @@ export class StudentWrongQuestionAiAnalysisService {
   }
 
   private async verifyDesktopPhotoChoice(
-    question: DialogueQuestion, model: any, deadline: AbortSignal, observation?: Record<string, unknown>,
+    question: DialogueQuestion, model: any, deadline: AbortSignal, observation?: Record<string, unknown>, explain = false,
   ): Promise<{ label?: string; explanation?: string } | undefined> {
     const { prompt, options, diagram, requireReason } = question
     if (!options?.length) return
@@ -958,7 +958,7 @@ export class StudentWrongQuestionAiAnalysisService {
       ?? solvePhotoPracticeSetCardinality(prompt, options) ?? solvePhotoPracticeRotation(prompt, options))
     if (solved) return { label: solved.label }
     const signal = AbortSignal.any([deadline, AbortSignal.timeout(PHOTO_CHOICE_CHECK_BUDGET_MS)])
-    const outputFormat = !diagram && !requireReason
+    const outputFormat = explain
       ? '{"optionChecks":[{"label":"A","correct":true}],"explanation":"唯一正确选项的独立验算依据，用一两句说明"}'
       : '{"optionChecks":[{"label":"A","correct":true}]}'
     try {
@@ -969,14 +969,14 @@ export class StudentWrongQuestionAiAnalysisService {
         ], 1500, true, false, signal), undefined, observation)
       const value = parseDialogueJson(content) as { optionChecks?: unknown; explanation?: unknown } | null
       const label = uniquePhotoChoiceLabel(options, value?.optionChecks)
-      const explanation = typeof value?.explanation === 'string' ? value.explanation.trim() : ''
+      const explanation = explain && typeof value?.explanation === 'string' ? value.explanation.trim() : ''
       return { label, explanation: explanation && explanation.length <= 600 && !hasUnclosedMath(explanation) ? explanation : undefined }
     } catch {
       throw new WrongQuestionAnalysisUnavailableError('暂时无法核对单选题，请重试。', 'choice_verification_unavailable')
     }
   }
 
-  private async assessPhotoPracticeCard(current: DialoguePractice['rounds'][number], message: string, observation?: Record<string, unknown>, desktopPhotoSolve = false, mobilePhotoSolve = false): Promise<DialogueTurn> {
+  private async assessPhotoPracticeCard(current: DialoguePractice['rounds'][number], message: string, observation?: Record<string, unknown>, desktopPhotoSolve = false, mobilePhotoSolve = false, englishPractice = false): Promise<DialogueTurn> {
     const { prompt, questionType: type, options, blanks, requireReason, diagram } = current.question
     const desktopFillIn = desktopPhotoSolve && type === 'fill_blank'
     const card = { type: type!, options: options?.map(({ label, content }) => ({ label, text: content })), blanks, requireReason }
@@ -1096,13 +1096,33 @@ export class StudentWrongQuestionAiAnalysisService {
       '\n选择或判断只在 verifiedAnswers 中放一个字符串，单选是标签，多选按标签逗号分隔，判断为正确或错误。填空可用 3/2、[1,3/2]、(-∞,-2)∪(3,+∞) 的纯文本形式；保持闭开边界和运算符。有理由要求时必须独立核对学生自己的理由。若答案和理由都成立，判 correct；判 incorrect 需指出具体错误，不用你的推导替学生补齐；必要与充分要分别验证谁推出谁。' + emptySetRule +
       (verifyUniqueChoice ? '\n' + PHOTO_CHOICE_CHECK_RULE : ''),
       [{ role: 'user', content: JSON.stringify({ currentQuestion: { id: current.id, stem: prompt, ...card, diagram }, studentAnswer: message }) }],
-      value => {
+      async (value, model) => {
         if (value?.decision !== 'explain' || !value.assessment || value.question != null) throw new WrongQuestionDialogueValidationError('payload.invalid')
         const result = validateDialogueTurn(value, message, current)
         const assessment = result.assessment!
         const reference: unknown = value.verifiedAnswers
-        const unique = verifyUniqueChoice ? uniquePhotoChoiceLabel(options || [], value.optionChecks) : undefined
-        if (reference === null || (verifyUniqueChoice && (!unique || !Array.isArray(reference) || reference[0] !== unique))) {
+        const checks: Array<{ label?: unknown; correct?: unknown }> = Array.isArray(value.optionChecks) ? value.optionChecks : []
+        const unique = verifyUniqueChoice ? uniquePhotoChoiceLabel(options || [], checks) : undefined
+        const choiceEvidenceMismatch = verifyUniqueChoice && (!unique || !Array.isArray(reference) || reference[0] !== unique)
+        if (reference === null || choiceEvidenceMismatch) {
+          if (englishPractice && choiceEvidenceMismatch && canSolveChoice && options?.length) {
+            const incomplete = checks.length < options.length && checks.filter(check => check?.correct === true).length <= 1
+              && checks.every(check => typeof check?.correct === 'boolean' && options.some(option => option.label === check.label))
+            if (unique || incomplete) {
+              // A second check sees the exact question only, never the learner's choice or the draft answer.
+              const confirmed = await this.verifyDesktopPhotoChoice(current.question, model,
+                AbortSignal.timeout(PHOTO_CHOICE_CHECK_BUDGET_MS), observation, true).catch(error => {
+                if (error instanceof WrongQuestionAnalysisUnavailableError && error.failure === 'choice_verification_unavailable') return
+                throw error
+              })
+              if (confirmed?.label && confirmed.explanation && checks.every(check => check.correct === (check.label === confirmed.label))) {
+                const correct = selected.trim() === confirmed.label
+                const feedback = (correct ? '选对了。' : '本次选项不正确。') + confirmed.explanation
+                return { ...result, independentlyAssessed: true, reply: feedback, reason: confirmed.explanation,
+                  assessment: { verdict: correct ? 'correct' : 'incorrect', quote: message, feedback } } satisfies DialogueTurn
+              }
+            }
+          }
           assessment.verdict = 'unclear'
           assessment.feedback = '这次无法可靠判定，当前题与作答记录已保留。可以补充解题过程或换一道题。'
           return { ...result, independentlyAssessed: true }
@@ -1138,7 +1158,8 @@ export class StudentWrongQuestionAiAnalysisService {
         && question.responseMode === 'choice' && !question.multiple && !!question.options?.length
       if (question.questionType || legacyDesktopChoice) {
         const round = legacyDesktopChoice ? { ...current, question: { ...question, questionType: 'single_choice' as const } } : current
-        return this.assessPhotoPracticeCard(round, message, observation, desktopPhotoSolve === true, mobilePhotoSolve === true)
+        const englishPractice = (context.question as { subject?: string } | undefined)?.subject === '英语'
+        return this.assessPhotoPracticeCard(round, message, observation, desktopPhotoSolve === true, mobilePhotoSolve === true, englishPractice)
       }
     }
     const desktopSingleChoiceRule = photoStudyOfficialOnly && desktopPhotoSolve === true
@@ -1265,7 +1286,7 @@ export class StudentWrongQuestionAiAnalysisService {
         if ([result.reply, result.question?.prompt, result.assessment?.feedback].some(text => text && hasUnclosedMath(text))) throw new WrongQuestionDialogueValidationError('math.unclosed', '练习公式不完整，请重试')
         if (desktopPracticeDeadline && result.question?.questionType === 'single_choice') {
           const question = result.question
-          const check = await this.verifyDesktopPhotoChoice(question, model, desktopPracticeDeadline, observation)
+          const check = await this.verifyDesktopPhotoChoice(question, model, desktopPracticeDeadline, observation, !question.diagram && !question.requireReason)
           if (check?.label !== question.answer) throw new WrongQuestionDialogueValidationError('question.options.correctness_not_unique')
           if (check.explanation && !question.diagram && !question.requireReason) {
             // Bind the verifier's answer to the exact saved question, including option texts.

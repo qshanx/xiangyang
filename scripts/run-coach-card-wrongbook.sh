@@ -4,8 +4,8 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 mode="${1:-}"
-if [[ "$#" != 1 || "$mode" != regression && "$mode" != smoke && "$mode" != scheduled-review ]]; then
-  echo '用法 bash scripts/run-coach-card-wrongbook.sh regression|smoke|scheduled-review' >&2
+if [[ "$#" != 1 || "$mode" != regression && "$mode" != smoke && "$mode" != scheduled-review && "$mode" != active-reflection ]]; then
+  echo '用法 bash scripts/run-coach-card-wrongbook.sh regression|smoke|scheduled-review|active-reflection' >&2
   exit 2
 fi
 if [[ ! -r frontend/dist/index.html || ! -r backend/dist/student/student.service.js ]]; then
