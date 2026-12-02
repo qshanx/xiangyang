@@ -251,6 +251,8 @@ Learning Core 内部的数字稳定引用统一由纯 `canonical-learning-ref` M
 
 ## 2. Module 权责与状态归属
 
+Test Center 保有试卷确认、冻结版本、派发、学生提交与教师公布。首次公布使用同一 PostgreSQL 事务保存经冻结卷与原确认题库记录双重核验的 `LearnerQuestionAttempt`，并通过既有订正适配器写入未得满分的错题。已公布重放不再写入。作答事实不改写题库原题，也不为无标签试卷填充知识点、逐题用时或画像。细则见 [测试中心公布的逐题作答事实](CONTRACT.md#test-center-published-question-attempts)。
+
 | Module | 当前唯一职责 | 当前拥有/修改的状态 | 对外 Interface | 允许依赖 | 当前问题 |
 |---|---|---|---|---|---|
 | TeachingInstructions（现有 PromptAdmin） | 统一配置、发布版本、场景选择和生效校验 | KnowledgePrompt、KnowledgePromptVersion、其 N:N 教材绑定；会话引用仍由现有会话参与者维护 | 管理 `/prompt-admin`；教练仅消费 `TEACHING_INSTRUCTIONS` / `TeachingInstructions.resolve` | Prisma、ChatCompletionPort；不拥有学习事实和任务 | 新路径复用 V1 Gateway 开关与 alias；需先迁移，真实上游和生产尚未验收；目前支持文字及授权教材，附件未接入新路径 |
