@@ -2,6 +2,7 @@
   {
     "case": "cross_page_chunk",
     "head": "4c4fb7e73ed66e16c069781bdfdf214974f64159",
+    "frontendEntrySha256": "ffdd609da19aedffcfd9a7093d5b2dea44c7e9dd047e0d102219aa1c4dbcc51b",
     "pdfSha256": "63ac314a746ccd4dbea96e9eb6bee8e533fecfb27131b2bcab3cae40a8eea3f1",
     "refreshUnchanged": true,
     "followUp": {
@@ -19,6 +20,7 @@
   {
     "case": "single_original",
     "head": "4c4fb7e73ed66e16c069781bdfdf214974f64159",
+    "frontendEntrySha256": "ffdd609da19aedffcfd9a7093d5b2dea44c7e9dd047e0d102219aa1c4dbcc51b",
     "pdfSha256": "63ac314a746ccd4dbea96e9eb6bee8e533fecfb27131b2bcab3cae40a8eea3f1",
     "refreshUnchanged": true,
     "followUp": {
@@ -36,6 +38,7 @@
   {
     "case": "single_summary",
     "head": "4c4fb7e73ed66e16c069781bdfdf214974f64159",
+    "frontendEntrySha256": "ffdd609da19aedffcfd9a7093d5b2dea44c7e9dd047e0d102219aa1c4dbcc51b",
     "pdfSha256": "63ac314a746ccd4dbea96e9eb6bee8e533fecfb27131b2bcab3cae40a8eea3f1",
     "refreshUnchanged": true,
     "followUp": {
@@ -47,6 +50,7 @@
   {
     "case": "ambiguous_activity",
     "head": "4c4fb7e73ed66e16c069781bdfdf214974f64159",
+    "frontendEntrySha256": "ffdd609da19aedffcfd9a7093d5b2dea44c7e9dd047e0d102219aa1c4dbcc51b",
     "pdfSha256": "63ac314a746ccd4dbea96e9eb6bee8e533fecfb27131b2bcab3cae40a8eea3f1",
     "refreshUnchanged": true,
     "followUp": {
