@@ -98,7 +98,7 @@ export class UsersService {
     let classInfo: { id: number; name: string; gradeName: string | null } | null = null
     if (user.studentProfile) {
       const cs = await this.prisma.classStudent.findFirst({
-        where: { studentId: id, status: 1 },
+        where: { studentId: id, status: 1, class: { teachingOwnerId: null } },
         include: { class: { include: { grade: { select: { name: true } } } } },
       })
       if (cs) {
@@ -135,38 +135,32 @@ export class UsersService {
       this.logger.log(`用户密码已重置: userId=${id}`)
     }
 
+    const studentRole = dto.classId === undefined ? null : await this.prisma.userRole.findFirst({
+      where: { userId: id, role: { name: 'student' } },
+      select: { userId: true },
+    })
+    if (studentRole && dto.classId) {
+      const classroom = await this.prisma.class.findUnique({
+        where: { id: dto.classId, teachingOwnerId: null },
+        select: { id: true },
+      })
+      if (!classroom) throw new BadRequestException('可分配班级不存在')
+    }
+
     await this.prisma.user.update({ where: { id }, data })
 
-    // 班级设置（仅学生角色生效）
-    if (dto.classId !== undefined) {
-      const roles = await this.prisma.userRole.findMany({
-        where: { userId: id, role: { name: 'student' } },
-      })
-      if (roles.length > 0) {
-        if (dto.classId) {
-          // 分配班级
-          const existing = await this.prisma.classStudent.findUnique({
-            where: { classId_studentId: { classId: dto.classId, studentId: id } },
-          })
-          if (existing) {
-            if (existing.status === 0) {
-              await this.prisma.classStudent.update({
-                where: { id: existing.id },
-                data: { status: 1 },
-              })
-            }
-          } else {
-            await this.prisma.classStudent.create({
-              data: { classId: dto.classId, studentId: id, status: 1 },
-            })
-          }
-        } else {
-          // 清空班级
-          await this.prisma.classStudent.updateMany({
-            where: { studentId: id, status: 1 },
-            data: { status: 0 },
-          })
-        }
+    if (studentRole && dto.classId !== undefined) {
+      if (dto.classId) {
+        await this.prisma.classStudent.upsert({
+          where: { classId_studentId: { classId: dto.classId, studentId: id } },
+          update: { status: 1 },
+          create: { classId: dto.classId, studentId: id, status: 1 },
+        })
+      } else {
+        await this.prisma.classStudent.updateMany({
+          where: { studentId: id, status: 1, class: { teachingOwnerId: null } },
+          data: { status: 0 },
+        })
       }
     }
 
