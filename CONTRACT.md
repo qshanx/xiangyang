@@ -1163,3 +1163,17 @@ Schema 为 additive migration `20260904090000_pin_coach_instruction_version`，�
 | `POST /schools/:schoolId/appointments/:teacherId/leave` | 标为离职并保留关系历史，重复离职返回原记录 |
 
 任职 `role` 为 `teacher` 或 `school_admin`，只记录该校职责。学校和任职的 `status` 为 `1` 或 `0`，分别表示启用／停用、在职／离职。停用学校可以回读与办理离职。新表零回填，既有班级、账号和授权保持当前数据库结构。应用回滚时一并撤回新页面与 API，保留新增表及已录入档案，重启旧版本无需降级数据库。
+
+## 教学班共享邀请码
+
+教学班与成员事实由 [TeacherClassSetupService](backend/src/teacher/teacher-class-setup.service.ts) 持有。教师和学生入口的校验从对应 Controller 读取。
+
+| 方法与路径 | 输入及回执 |
+| --- | --- |
+| `GET /api/teacher/class-setup/classes/:classId/invitation` | 当前启用且为班主任的拥有教师读取 `{ code }`。只有教师自建且启用的教学班提供共享码。返回禁止缓存。 |
+| `POST /api/student/teaching-classes/invitation/preview` | `{ code }`。返回 `{ classId, name, gradeName, teacherName, joined }`，预览不变更成员。 |
+| `POST /api/student/teaching-classes/invitation/join` | `{ code, classId }`。确认时复核邀请码、班级、负责教师及暂停状态，使用同一成员写入并返回 `joined: true`。 |
+
+共享码接受大小写、空格及分隔连字符，支持多名学生使用。班级年级为展示信息。邀请码不可用、班级停用或确认对象变化时学生收到 404，成员保持原状态。成功只确保唯一 `ClassStudent` 为有效。教师原有直接加入仍返回原回执。二维码只在教师端本地生成，使用本站学生入口的 URL 片段携带共享码。学生需登录并明确确认。退出、移除、暂停、恢复、重置和归档管理操作沿之后的工单。
+
+迁移为教学班补充共享码与暂停字段，行政班保留空码。应用回滚保留新增列、共享码和成员关系。恢复新版后使用原有有效码。
