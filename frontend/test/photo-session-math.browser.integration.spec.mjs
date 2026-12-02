@@ -216,6 +216,76 @@ async function mapBrowser(run, args = []) {
  try { await run(browser) } finally { await browser.close() }
 }
 
+test('拍题学习地图的短分式完整可见，宽公式只在公式框内横向滚动', { skip: !base || !chrome, timeout: 30000 }, context => mapBrowser(async browser => {
+ const fixture = await openMapFixture(browser, {
+  question: { title: '电视机题：实际比原计划少生产几天？', hasSourceImage: false },
+  learningMap: { content: '先比较原计划的天数和实际生产天数。' },
+ }, { returnTo: '/student/photo-study?mode=teacher&batch=synthetic-batch&candidate=synthetic-question' })
+ try {
+  const { page } = fixture
+  const answer = '少 2 天'
+  const fraction = String.raw`\text{实际每天生产量}=\frac{\text{总量}}{\text{实际天数}}`
+  const wide = String.raw`\text{左端}=` + Array.from({ length: 64 }, (_, index) => `a_{${index + 1}}`).join('+') + String.raw`+\text{右端}`
+  const content = `接下来比较每天的产量。\n\n$$${fraction}$$\n\n$$${wide}$$`
+  await page.type('[aria-label="给教练的消息"]', answer)
+  await page.click('.composer button[type="submit"]')
+  const stream = await fixture.stream()
+  assert.equal(fixture.actionRequests[0].body.message, answer)
+  stream.done({ ...fixture.snapshot(), version: 2, messages: [{ role: 'user', content: answer }, { role: 'assistant', content }] })
+  const selector = '.conversation > .message.assistant:not(.learning-map) .katex-display'
+  await page.waitForSelector(selector)
+  const observations = []
+  for (const width of [1440, 430]) {
+   await page.setViewport({ width, height: 900 })
+   await page.evaluate(async selector => {
+    document.querySelector(selector).closest('.rich-copy').style.fontSize = '18px'
+    await document.fonts.ready
+   }, selector)
+   await fixture.settled()
+   const metrics = await page.$$eval(selector, ([short, wide]) => {
+    const bounds = element => {
+     const range = document.createRange()
+     range.selectNodeContents(element)
+     const rect = range.getBoundingClientRect()
+     return { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right }
+    }
+    const clips = element => {
+     const rect = element.getBoundingClientRect()
+     return { top: rect.top, bottom: rect.top + element.clientHeight, left: rect.left, right: rect.left + element.clientWidth }
+    }
+    const rect = clips(short)
+    const text = [...short.querySelectorAll('.katex-html .mfrac .mord')].filter(node => !node.children.length && node.textContent.trim())
+    const parts = ['总量', '实际天数'].map(label => {
+     const part = text.find(node => node.textContent === label)
+     return { label, visible: !!part && bounds(part).top >= rect.top - 1 && bounds(part).bottom <= rect.bottom + 1 }
+    })
+    const ends = [...wide.querySelectorAll('.katex-html .mord')].filter(node => !node.children.length)
+    wide.scrollLeft = 0
+    const left = ends.find(node => node.textContent === '左端')
+    const right = ends.find(node => node.textContent === '右端')
+    const firstFits = !!left && bounds(left).left >= clips(wide).left - 1
+    wide.scrollLeft = wide.scrollWidth
+    const lastFits = !!right && bounds(right).right <= clips(wide).right + 1
+    return { shortHeight: short.clientHeight, shortContentHeight: short.scrollHeight, shortOverflowX: short.scrollWidth - short.clientWidth,
+     parts, wideScroll: wide.scrollLeft, firstFits, lastFits, pageFits: document.documentElement.scrollWidth <= innerWidth }
+   })
+   context.diagnostic(JSON.stringify({ width, ...metrics }))
+   if (process.env.PHOTO_FORMULA_EVIDENCE) {
+    await mkdir(process.env.PHOTO_FORMULA_EVIDENCE, { recursive: true })
+    await (await page.$(selector)).screenshot({ path: join(process.env.PHOTO_FORMULA_EVIDENCE, `short-fraction-${width}.png`) })
+   }
+   observations.push({ width, ...metrics })
+  }
+  for (const { width, ...metrics } of observations) {
+   assert.ok(metrics.shortContentHeight <= metrics.shortHeight + 1, `${width}: 短分式不产生内部竖向滚动`)
+   assert.equal(metrics.shortOverflowX, 0, `${width}: 短分式无需横向滚动`)
+   assert.ok(metrics.parts.every(part => part.visible), `${width}: 分子和分母都在公式可见范围以内`)
+   assert.ok(metrics.wideScroll > 0 && metrics.firstFits && metrics.lastFits, `${width}: 超宽公式可读到两端`)
+   assert.ok(metrics.pageFits, `${width}: 整页不横向溢出`)
+  }
+ } finally { await fixture.close() }
+}))
+
 test('拍题从新题可用到同次判分分别上报耗时，重进不补报', { skip: !base || !chrome, timeout: 30000 }, () => mapBrowser(async browser => {
  const metrics = []
  const generatedRound = { prompt: '请作答合成变式题', options: [], multiple: false, closed: false, responses: [], responseMode: 'open' }

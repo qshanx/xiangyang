@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { LearningEvidence } from '../../evidence/public/v1'
 import { LearningCoreError } from '../../public/v1'
-import type { VariantPracticeQuestion } from '../../public/v1'
+import type { VariantPracticeQuestion, WrongQuestionReflectionReceipt } from '../../public/v1'
 import type {
   CorrectionAttemptProcessor,
   CorrectionAttemptRequest,
@@ -47,6 +47,13 @@ type CorrectionStore = {
   }
   wrongQuestionReview: {
     create(args: unknown): Promise<{ id: number }>
+    findFirst?(args: unknown): Promise<{
+      id: number
+      reviewResult: number
+      submittedAnswer: string | null
+      reflectionFeedback: unknown
+      createdAt: Date
+    } | null>
   }
   question: {
     findFirst(args: unknown): Promise<{
@@ -75,6 +82,7 @@ export class PrismaCorrectionAttemptProcessor implements CorrectionAttemptProces
     const inputHash = this.inputHash(request)
     const existing = await this.findExisting(request)
     if (existing) {
+      if (request.reflection) return this.replay(request, inputHash, existing)
       const lifecycleFence = await this.readLifecycleFence(request)
       const replay = await this.replay(request, inputHash, existing)
       const lifecycle = await this.recordLifecycle(request, replay, lifecycleFence, true)
@@ -93,32 +101,41 @@ export class PrismaCorrectionAttemptProcessor implements CorrectionAttemptProces
         }
         const occurredAt = new Date(request.context.occurredAt)
         const expectedAnswer = target.question.correctAnswer.trim().toUpperCase()
-        let correct = request.answer === expectedAnswer
         const evidence = this.bindEvidenceTransaction(transaction)
         const reviewIntent = request.review
+        const reflection = request.reflection
         let scheduledThrough: 3 | 7 | undefined
-        if (reviewIntent) {
-          // A matching request may have committed while this request waited for the row lock.
+        let correct = request.answer === expectedAnswer
+        let ungraded = false
+        if (reviewIntent || reflection) {
+          // A matching request may have arrived while this request waited for the row lock.
           if (await this.findExisting(request, evidence)) throw new ReplayCorrection()
+          if (target.photoSupersededAt || target.question.reviewStatus === 'retired') {
+            throw new LearningCoreError('invalid_state', '原题已不可作答')
+          }
           const today = reviewLocalDate(occurredAt)
           const schedule = projectReviewSchedule(target, today)
-          if (!schedule?.next || target.wrongCount !== 0
-            || (target.correctionStatus != null && target.correctionStatus !== 'resolved')
-            || target.photoSupersededAt || target.question.reviewStatus === 'retired'
-            || schedule.cycleId !== reviewIntent.cycleId
-            || schedule.completedThrough !== reviewIntent.completedThrough) {
+          const hasActiveSchedule = !!schedule?.next && target.wrongCount === 0
+            && (target.correctionStatus == null || target.correctionStatus === 'resolved')
+          if (reviewIntent) {
+            if (!hasActiveSchedule || !schedule?.next || schedule.cycleId !== reviewIntent.cycleId
+              || schedule.completedThrough !== reviewIntent.completedThrough) {
+              throw new LearningCoreError('invalid_state', '回顾安排已更新，请刷新后重试')
+            }
+            scheduledThrough = today >= schedule.finalDate ? 7 : schedule.next.round
+          } else if (hasActiveSchedule) {
             throw new LearningCoreError('invalid_state', '回顾安排已更新，请刷新后重试')
           }
           const reference = this.scheduledAnswer(target.question, expectedAnswer, true)
-          if (reference === undefined) {
+          if (reference === undefined && !reflection) {
             throw new LearningCoreError('invalid_state', '这道题暂时无法判定，回顾安排已保留')
           }
           const submitted = this.scheduledAnswer(target.question, request.answer)
-          if (submitted === undefined) {
+          if (submitted === undefined && (reference !== undefined || this.choiceLabels(target.question))) {
             throw new LearningCoreError('invalid_command', '请提交有效的原题答案')
           }
-          correct = submitted === reference
-          scheduledThrough = today >= schedule.finalDate ? 7 : schedule.next.round
+          ungraded = reference === undefined || submitted === undefined
+          correct = !ungraded && submitted === reference
         }
         const fence = writesLifecycleInTransaction
           ? await this.readLifecycleFence(request, transaction)
@@ -126,26 +143,31 @@ export class PrismaCorrectionAttemptProcessor implements CorrectionAttemptProces
         const privateCoachCard = target.sourceType === PRIVATE_COACH_CARD_ORIGIN
         if (privateCoachCard && !fence) throw new LearningCoreError('invalid_state', '私有题卡缺少错题本来源')
         const correctionContext = this.evidenceContext(target, fence)
-        // Scheduled practice belongs to the wrong question alone. It does not
-        // reapply the course or knowledge-point effect of the initial correction.
-        const evidenceContext = reviewIntent
+        // A review of an already corrected item leaves the original course and mastery effect alone.
+        const preserveCorrection = correct && (scheduledThrough !== undefined || !!reflection && target.wrongCount === 0)
+        const evidenceContext = reviewIntent || ungraded || preserveCorrection
           ? { contentRefs: [`question:${target.questionId}`], knowledgePointRefs: [] }
           : correctionContext
-        // The legacy list uses outstanding errors. The lifecycle retains the
-        // separate cumulative occurrence count after this private card is corrected.
-        const wrongCount = correct
-          ? privateCoachCard ? 0 : Math.max(0, target.wrongCount - 1)
-          : target.wrongCount + 1
-        const resolved = correct && wrongCount === 0
-        const variantPractice = resolved && !reviewIntent
+        // The lifecycle retains the private card's cumulative occurrence count.
+        const wrongCount = ungraded
+          ? target.wrongCount
+          : correct ? privateCoachCard ? 0 : Math.max(0, target.wrongCount - 1) : target.wrongCount + 1
+        const resolved = wrongCount === 0
+        const variantPractice = resolved && !reviewIntent && !reflection
           ? await this.findVariantPractice(transaction, target)
           : undefined
+        const submittedAnswer = reflection?.submittedAnswer ?? (reviewIntent ? request.answer : undefined)
 
         const review = await transaction.wrongQuestionReview.create({
           data: {
             wrongQuestionId: target.id,
             userId: target.userId,
-            reviewResult: correct ? 1 : 0,
+            reviewResult: ungraded ? 2 : correct ? 1 : 0,
+            ...(submittedAnswer === undefined ? {} : { submittedAnswer }),
+            ...(reflection && !ungraded ? { reflectionFeedback: {
+              correctAnswer: target.question.correctAnswer,
+              analysis: target.question.analysis,
+            } } : {}),
             ...(request.durationSeconds === undefined
               ? {}
               : { durationSeconds: request.durationSeconds }),
@@ -155,28 +177,30 @@ export class PrismaCorrectionAttemptProcessor implements CorrectionAttemptProces
         const startsSchedule = resolved && target.wrongCount > 0
           && !target.photoSupersededAt && target.question.reviewStatus !== 'retired'
           && this.scheduledAnswer(target.question, expectedAnswer, true) !== undefined
-        await transaction.wrongQuestion.update({
-          where: { id: target.id },
-          data: {
-            wrongCount,
-            ...(scheduledThrough && correct ? {} : {
-              isMastered: !privateCoachCard && resolved ? 1 : 0,
-              masteredAt: !privateCoachCard && resolved ? occurredAt : null,
-            }),
-            ...(correct ? {} : {
-              lastWrongAt: occurredAt,
-              reviewAnchorDate: null,
-              reviewCycleId: null,
-              reviewCompletedThrough: null,
-            }),
-            ...(startsSchedule ? {
-              reviewAnchorDate: new Date(reviewLocalDate(occurredAt)),
-              reviewCycleId: review.id,
-              reviewCompletedThrough: 0,
-            } : {}),
-            ...(correct && scheduledThrough ? { reviewCompletedThrough: scheduledThrough } : {}),
-          },
-        })
+        if (!ungraded && (!preserveCorrection || scheduledThrough !== undefined)) {
+          await transaction.wrongQuestion.update({
+            where: { id: target.id },
+            data: {
+              wrongCount,
+              ...(preserveCorrection ? {} : {
+                isMastered: !privateCoachCard && resolved ? 1 : 0,
+                masteredAt: !privateCoachCard && resolved ? occurredAt : null,
+              }),
+              ...(correct ? {} : {
+                lastWrongAt: occurredAt,
+                reviewAnchorDate: null,
+                reviewCycleId: null,
+                reviewCompletedThrough: null,
+              }),
+              ...(startsSchedule ? {
+                reviewAnchorDate: new Date(reviewLocalDate(occurredAt)),
+                reviewCycleId: review.id,
+                reviewCompletedThrough: 0,
+              } : {}),
+              ...(correct && scheduledThrough ? { reviewCompletedThrough: scheduledThrough } : {}),
+            },
+          })
+        }
         const receipt = await evidence.record([{
           idempotencyKey: request.context.idempotencyKey,
           learnerRef: request.learnerRef,
@@ -185,13 +209,9 @@ export class PrismaCorrectionAttemptProcessor implements CorrectionAttemptProces
           contentRefs: evidenceContext.contentRefs,
           knowledgePointRefs: evidenceContext.knowledgePointRefs,
           occurredAt: request.context.occurredAt,
-          result: {
-            status: 'completed',
-            stateVersion: review.id,
-            correct,
-            wrongCount,
-            resolved,
-          },
+          result: ungraded
+            ? { status: 'failed', stateVersion: review.id, wrongCount, resolved }
+            : { status: 'completed', stateVersion: review.id, correct, wrongCount, resolved },
           evidence: {
             refs: [`question:${target.questionId}`, `wrong-question-review:${review.id}`],
             inputHash,
@@ -212,26 +232,28 @@ export class PrismaCorrectionAttemptProcessor implements CorrectionAttemptProces
           stateVersion: review.id,
           questionRef: `question:${target.questionId}`,
           correct,
-          correctAnswer: target.question.correctAnswer,
-          analysis: target.question.analysis,
+          correctAnswer: ungraded ? '' : target.question.correctAnswer,
+          analysis: ungraded ? null : target.question.analysis,
           wrongCount,
           resolved,
           ...(privateCoachCard ? { mastered: false } : {}),
+          ...(reflection ? { reflection: this.reflectionReceipt(review.id, ungraded, correct, reflection.submittedAnswer, request.context.occurredAt) } : {}),
           ...(variantPractice ? { variantPractice } : {}),
           effectRef: receipt.results[0].evidenceRef,
           evidenceRefs: [receipt.results[0].evidenceRef],
         }
-        if (!privateCoachCard && !writesLifecycleInTransaction) return result
+        if (ungraded || preserveCorrection || !privateCoachCard && !writesLifecycleInTransaction) return result
         const lifecycle = await this.recordLifecycle(request, result, fence, false, transaction)
         return { ...result, ...lifecycle }
       })
-      if (writesLifecycleInTransaction || outcome.mastered === false) return outcome
+      if (request.reflection || writesLifecycleInTransaction || outcome.mastered === false) return outcome
       const lifecycle = await this.recordLifecycle(request, outcome, lifecycleFence)
       return { ...outcome, effectRef: outcome.evidenceRefs[0], ...(lifecycle ? lifecycle : {}) }
     } catch (error) {
       if (error instanceof ReplayCorrection || (error as { code?: string }).code === 'P2002') {
         const replay = await this.findExisting(request)
         if (replay) {
+          if (request.reflection) return this.replay(request, inputHash, replay)
           const lifecycleFence = await this.readLifecycleFence(request)
           const outcome = await this.replay(request, inputHash, replay)
           const lifecycle = await this.recordLifecycle(request, outcome, lifecycleFence, true)
@@ -335,26 +357,65 @@ export class PrismaCorrectionAttemptProcessor implements CorrectionAttemptProces
       || existing.behaviorType !== 'correction_completed'
       || existing.source.ref !== request.wrongQuestionRef
       || existing.evidence?.inputHash !== inputHash
-      || existing.result.status === 'failed') {
+      || (!request.reflection && existing.result.status === 'failed')) {
       throw new LearningCoreError('idempotency_conflict', '订正幂等键与已有记录冲突')
     }
     const target = await this.loadTarget(this.store, request)
-    const variantPractice = existing.result.resolved && !request.review
+    const ungraded = existing.result.status === 'failed'
+    const { stateVersion, wrongCount, resolved } = existing.result
+    if (wrongCount === undefined || resolved === undefined || (request.reflection && !stateVersion)) {
+      throw new LearningCoreError('dependency_unavailable', '错题复盘记录暂不可用')
+    }
+    const correct = existing.result.status !== 'failed' && existing.result.correct
+    const reflection = request.reflection && stateVersion
+      ? await this.replayReflection(target, stateVersion, ungraded, correct)
+      : undefined
+    const variantPractice = resolved && !request.review && !request.reflection
       ? await this.findVariantPractice(this.store, target)
       : undefined
     return {
-      stateVersion: existing.result.stateVersion || 1,
+      stateVersion: stateVersion || 1,
       questionRef: `question:${target.questionId}`,
-      correct: existing.result.correct,
-      correctAnswer: target.question.correctAnswer,
-      analysis: target.question.analysis,
-      wrongCount: existing.result.wrongCount,
-      resolved: existing.result.resolved,
+      correct,
+      correctAnswer: reflection ? reflection.correctAnswer : target.question.correctAnswer,
+      analysis: reflection ? reflection.analysis : target.question.analysis,
+      wrongCount,
+      resolved,
       ...(target.sourceType === PRIVATE_COACH_CARD_ORIGIN ? { mastered: false } : {}),
+      ...(reflection ? { reflection: reflection.receipt } : {}),
       ...(variantPractice ? { variantPractice } : {}),
       effectRef: existing.evidenceRef,
       evidenceRefs: [existing.evidenceRef],
     }
+  }
+
+  private async replayReflection(target: CorrectionTarget, id: number, ungraded: boolean, correct: boolean) {
+    const review = await this.store.wrongQuestionReview.findFirst?.({
+      where: { id, wrongQuestionId: target.id, userId: target.userId },
+      select: { id: true, reviewResult: true, submittedAnswer: true, reflectionFeedback: true, createdAt: true },
+    })
+    if (!review || review.submittedAnswer === null || review.reviewResult !== (ungraded ? 2 : correct ? 1 : 0)) {
+      throw new LearningCoreError('dependency_unavailable', '错题复盘记录暂不可用')
+    }
+    const receipt = this.reflectionReceipt(id, ungraded, correct, review.submittedAnswer, review.createdAt.toISOString())
+    if (ungraded) return { receipt, correctAnswer: '', analysis: null }
+    const feedback = review.reflectionFeedback
+    if (!feedback || typeof feedback !== 'object' || !('correctAnswer' in feedback) || !('analysis' in feedback)
+      || typeof feedback.correctAnswer !== 'string'
+      || (feedback.analysis !== null && typeof feedback.analysis !== 'string')) {
+      throw new LearningCoreError('dependency_unavailable', '错题复盘反馈暂不可用')
+    }
+    return { receipt, correctAnswer: feedback.correctAnswer, analysis: feedback.analysis }
+  }
+
+  private reflectionReceipt(
+    id: number,
+    ungraded: boolean,
+    correct: boolean,
+    submittedAnswer: string,
+    submittedAt: string,
+  ): WrongQuestionReflectionReceipt {
+    return { id, status: ungraded ? 'pending' : correct ? 'correct' : 'incorrect', submittedAt, submittedAnswer }
   }
 
   private async loadTarget(store: CorrectionStore, request: CorrectionAttemptRequest, lock = false) {
@@ -365,7 +426,7 @@ export class PrismaCorrectionAttemptProcessor implements CorrectionAttemptProces
     const userId = requireCanonicalNumericLearningRef(request.learnerRef, 'student')
     if (lock && store.$queryRaw) {
       await store.$queryRaw`SELECT "id" FROM "public"."wrong_questions" WHERE "id" = ${id} AND "user_id" = ${userId} FOR UPDATE`
-    } else if (lock && request.review) {
+    } else if (lock && (request.review || request.reflection)) {
       throw new LearningCoreError('dependency_unavailable', '错题回顾暂时无法保存')
     }
     const target = await store.wrongQuestion.findFirst({
@@ -386,12 +447,9 @@ export class PrismaCorrectionAttemptProcessor implements CorrectionAttemptProces
   private scheduledAnswer(question: CorrectionTarget['question'], value: string, reference = false): string | undefined {
     if (!value) return undefined
     if (question.type === 'fill_blank') return value
-    if (question.type !== 'choice' && question.type !== 'single_choice'
-      && question.type !== 'multiple_choice' && question.type !== 'true_false') return undefined
-
+    const labels = this.choiceLabels(question)
+    if (!labels) return undefined
     const options = question.options ?? []
-    const labels = options.map(option => option.label.trim().toUpperCase())
-    if (labels.length < 2 || labels.some(label => !label) || new Set(labels).size !== labels.length) return undefined
     if (question.type !== 'multiple_choice') {
       if (labels.includes(value)) return value
       if (!reference) return undefined
@@ -406,6 +464,13 @@ export class PrismaCorrectionAttemptProcessor implements CorrectionAttemptProces
     if (!selected.length || new Set(selected).size !== selected.length
       || selected.some(label => !labels.includes(label))) return undefined
     return selected.sort().join(',')
+  }
+
+  private choiceLabels(question: CorrectionTarget['question']): string[] | undefined {
+    if (question.type !== 'choice' && question.type !== 'single_choice'
+      && question.type !== 'multiple_choice' && question.type !== 'true_false') return undefined
+    const labels = (question.options ?? []).map(option => option.label.trim().toUpperCase())
+    return labels.length >= 2 && labels.every(Boolean) && new Set(labels).size === labels.length ? labels : undefined
   }
 
   private contentRefs(target: CorrectionTarget): string[] {
@@ -471,6 +536,7 @@ export class PrismaCorrectionAttemptProcessor implements CorrectionAttemptProces
     return createHash('sha256').update(JSON.stringify({
       wrongQuestionRef: request.wrongQuestionRef,
       answer: request.answer,
+      ...(request.reflection ? { reflection: request.reflection } : {}),
       ...(request.durationSeconds === undefined
         ? {}
         : { durationSeconds: request.durationSeconds }),
