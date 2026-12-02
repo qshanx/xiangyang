@@ -1,7 +1,8 @@
-import { Controller, Get, Post, Patch, Delete, Param, Body, ParseIntPipe, Req, Query } from '@nestjs/common'
+import { BadRequestException, Controller, Get, Post, Put, Patch, Delete, Param, Body, ParseIntPipe, Query, Header } from '@nestjs/common'
 import { ClassesService } from './classes.service'
 import { Permission } from '../auth/decorators/permission.decorator'
-import { CreateClassDto, UpdateClassDto, AddStudentsDto, BindProjectDto, BindClassTeacherDto } from './dto/class.dto'
+import { ActiveRole } from '../auth/decorators/active-role.decorator'
+import { CreateClassDto, UpdateClassDto, AddStudentsDto, BindProjectDto, BindClassTeacherDto, updateClassSchoolSchema } from './dto/class.dto'
 
 @Controller('classes')
 export class ClassesController {
@@ -37,6 +38,24 @@ export class ClassesController {
   @Patch(':id') @Permission('class:edit')
   update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateClassDto) {
     return this.service.update(id, dto)
+  }
+
+  @Get(':id/school')
+  @Permission('class:view')
+  @ActiveRole('admin_super')
+  @Header('Cache-Control', 'private, no-store')
+  getSchool(@Param('id', ParseIntPipe) id: number) {
+    return this.service.getSchool(id)
+  }
+
+  @Put(':id/school')
+  @Permission('class:edit')
+  @ActiveRole('admin_super')
+  @Header('Cache-Control', 'private, no-store')
+  setSchool(@Param('id', ParseIntPipe) id: number, @Body() body: unknown) {
+    const result = updateClassSchoolSchema.safeParse(body)
+    if (!result.success) throw new BadRequestException('班级归属学校参数无效')
+    return this.service.setSchool(id, result.data.schoolId)
   }
 
   @Delete(':id') @Permission('class:delete')

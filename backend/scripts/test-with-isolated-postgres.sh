@@ -39,6 +39,10 @@ const source = fs.readFileSync('prisma/schema.prisma', 'utf8')
   // Rehearse migration-owned telemetry tables in their actual schema below.
   .replace(/^model JourneyLatency \{[\s\S]*?^\}\n/gm, '')
   .replace(/^model AiCallMetric \{[\s\S]*?^\}\n/gm, '')
+  .replace(/^  administrativeClasses Class\[\].*\n/m, '')
+  .replace(/^  schoolId +Int\? +@map\("school_id"\).*\n/m, '')
+  .replace(/^  school +School\?.*\n/m, '')
+  .replace(/^  @@index\(\[schoolId\]\)\n/m, '')
   .replace(/^  ownedTeachingClasses Class\[\] @relation\("TeachingClassOwner"\)\n/m, '')
   .replace(/^  teachingOwnerId Int\?.*\n/m, '')
   .replace(/^  teachingOwner User\?.*\n/m, '')
@@ -69,6 +73,8 @@ export ISSUE693_DATABASE_URL="$regression_url"
 export ISSUE694_DATABASE_URL="$regression_url"
 export NOTEBOOK_TEST_DATABASE_URL="$regression_url"
 export AI_METRICS_TEST_DATABASE_URL="$regression_url"
+# The school and Class tables already exist, with the owner added just above.
+"$pg_bin/psql" "$regression_url" -v ON_ERROR_STOP=1 -f prisma/migrations/20261202150000_administrative_class_school/migration.sql >/dev/null
 export VOCABULARY_LEARNING_TEST_DATABASE_URL="$regression_url"
 export TEACHING_CLASS_TEST_DATABASE_URL="$regression_url"
 # Agent persistence uses a dedicated synthetic database so concurrent legacy
