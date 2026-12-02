@@ -84,7 +84,8 @@ test('家长错题页以 activeRole、transition、孩子显示名和学科选�
   assert.match(source, /<nav class="subjects" aria-label="选择学科">/)
   assert.match(source, /<article v-if="activeSubject" class="subject">/)
   assert.doesNotMatch(source, /v-for="subject in summaryState\.result\.subjects"[^>]*><article/)
-  assert.match(source, /async function goStudent\(\) \{ summary\.invalidate\(\); try \{ await auth\.switchActiveRole\('student'\); await router\.push\('\/student\/wrong-book'\) \} catch \{ summary\.invalidate\(\) \} \}/)
+  assert.match(source, /async function goStudent\(\) \{\s+summary\.invalidate\(\)[\s\S]*?await auth\.switchActiveRole\('student'\)/)
+  assert.match(source, /isSessionEpochCurrent\(switched\.epoch\)\) \{\s+await router\.push\('\/student\/wrong-book'\)/)
 })
 
 test('学生首页把同一学习投影归纳为可解释的阶段摘要', () => {
