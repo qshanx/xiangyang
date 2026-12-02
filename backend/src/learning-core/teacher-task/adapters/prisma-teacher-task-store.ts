@@ -7,6 +7,33 @@ import type {
   LearningEvidenceRecordContext,
 } from '../../evidence/public/v1'
 
+const publicationSelect = {
+  id: true,
+  teacherId: true,
+  classId: true,
+  title: true,
+  taskType: true,
+  guidance: true,
+  scheduledFor: true,
+  dueAt: true,
+  correlationId: true,
+  stateVersion: true,
+  createdAt: true,
+  commandFingerprint: true,
+} as const
+
+const feedbackSelect = {
+  id: true,
+  teacherId: true,
+  learnerId: true,
+  dailyTaskId: true,
+  message: true,
+  correlationId: true,
+  stateVersion: true,
+  createdAt: true,
+  commandFingerprint: true,
+} as const
+
 type PrismaPublication = {
   id: number
   teacherId: number
@@ -171,31 +198,14 @@ export class PrismaTeacherTaskStore implements TeacherTaskStore {
   async findPublicationByIdempotency(key: string): Promise<PrismaPublication | null> {
     return this.prisma.teacherTaskPublication.findUnique({
       where: { idempotencyKey: key },
-      select: {
-        id: true, teacherId: true, classId: true, title: true, taskType: true, guidance: true,
-        scheduledFor: true, dueAt: true, correlationId: true, stateVersion: true, createdAt: true,
-        commandFingerprint: true,
-      },
+      select: publicationSelect,
     })
   }
 
   async listPublications(input: { teacherId: number; classId: number }): Promise<PrismaPublication[]> {
     return this.prisma.teacherTaskPublication.findMany({
       where: { teacherId: input.teacherId, classId: input.classId },
-      select: {
-        id: true,
-        teacherId: true,
-        classId: true,
-        title: true,
-        taskType: true,
-        guidance: true,
-        scheduledFor: true,
-        dueAt: true,
-        correlationId: true,
-        stateVersion: true,
-        createdAt: true,
-        commandFingerprint: true,
-      },
+      select: publicationSelect,
       orderBy: [{ scheduledFor: 'desc' }, { id: 'desc' }],
     })
   }
@@ -223,20 +233,7 @@ export class PrismaTeacherTaskStore implements TeacherTaskStore {
     }
     const publication = await this.prisma.teacherTaskPublication.findUnique({
       where: { id: task.sourceId },
-      select: {
-        id: true,
-        teacherId: true,
-        classId: true,
-        title: true,
-        taskType: true,
-        guidance: true,
-        scheduledFor: true,
-        dueAt: true,
-        correlationId: true,
-        stateVersion: true,
-        createdAt: true,
-        commandFingerprint: true,
-      },
+      select: publicationSelect,
     })
     return {
       id: task.id,
@@ -373,20 +370,7 @@ export class PrismaTeacherTaskStore implements TeacherTaskStore {
       captureTeachingClassRoster: (teacherId, classId) => this.captureTeachingClassRoster(transaction, teacherId, classId),
       findPublicationByIdempotency: key => transaction.teacherTaskPublication.findUnique({
         where: { idempotencyKey: key },
-        select: {
-          id: true,
-          teacherId: true,
-          classId: true,
-          title: true,
-          taskType: true,
-          guidance: true,
-          scheduledFor: true,
-          dueAt: true,
-          correlationId: true,
-          stateVersion: true,
-          createdAt: true,
-          commandFingerprint: true,
-        },
+        select: publicationSelect,
       }),
       createPublication: async input => {
         const publisher = await transaction.user.findUnique({
@@ -398,20 +382,7 @@ export class PrismaTeacherTaskStore implements TeacherTaskStore {
           ...input,
           publisherDisplayNameSnapshot: publisher?.name.trim() || '教师',
         },
-        select: {
-          id: true,
-          teacherId: true,
-          classId: true,
-          title: true,
-          taskType: true,
-          guidance: true,
-          scheduledFor: true,
-          dueAt: true,
-          correlationId: true,
-          stateVersion: true,
-          createdAt: true,
-          commandFingerprint: true,
-        },
+        select: publicationSelect,
       })
       },
       createDailyTasks: input => transaction.studyTasksDaily.createMany({ data: input, skipDuplicates: true }).then(result => result.count),
@@ -473,31 +444,11 @@ export class PrismaTeacherTaskStore implements TeacherTaskStore {
       ) => this.evidenceInTransaction(transaction).record(facts, context),
       findFeedbackByIdempotency: key => transaction.teacherTaskFeedback.findUnique({
         where: { idempotencyKey: key },
-        select: {
-          id: true,
-          teacherId: true,
-          learnerId: true,
-          dailyTaskId: true,
-          message: true,
-          correlationId: true,
-          stateVersion: true,
-          createdAt: true,
-          commandFingerprint: true,
-        },
+        select: feedbackSelect,
       }),
       createFeedback: input => transaction.teacherTaskFeedback.create({
         data: input,
-        select: {
-          id: true,
-          teacherId: true,
-          learnerId: true,
-          dailyTaskId: true,
-          message: true,
-          correlationId: true,
-          stateVersion: true,
-          createdAt: true,
-          commandFingerprint: true,
-        },
+        select: feedbackSelect,
       }),
     }
   }
@@ -517,18 +468,7 @@ function batchUpdatedAt(row: PrismaBatchPublication): Date {
 
 function batchPublicationSelect() {
   return {
-    id: true,
-    teacherId: true,
-    classId: true,
-    title: true,
-    taskType: true,
-    guidance: true,
-    scheduledFor: true,
-    dueAt: true,
-    correlationId: true,
-    stateVersion: true,
-    createdAt: true,
-    commandFingerprint: true,
+    ...publicationSelect,
     publicationStatus: true,
     cancelledAt: true,
     publisherDisplayNameSnapshot: true,

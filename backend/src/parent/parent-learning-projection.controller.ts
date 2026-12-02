@@ -10,7 +10,7 @@ import {
 } from '../learning-core/public/v1'
 import {
   learningCoreHttpContext,
-  throwLearningCoreHttpException,
+  throwLearningCoreHttpException, learningCoreHttpResponse,
 } from '../common/learning-core-http'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 
@@ -32,7 +32,7 @@ export class ParentLearningProjectionController {
     @Req() req: any,
   ) {
     this.noStore(req)
-    try {
+    return learningCoreHttpResponse(async () => {
       const actor = this.parentActor(req)
       if (!this.fiveStep) throw new LearningCoreError('dependency_unavailable', '五步学习进度暂不可用')
       const decision = await this.access.authorize({
@@ -43,9 +43,7 @@ export class ParentLearningProjectionController {
       })
       if (decision.decision !== 'allow') throw new LearningCoreError('forbidden', '当前家长无权读取该孩子五步学习进度')
       return await this.fiveStep.readSafeProjection({ learnerId: childId, lessonId: numericLessonId(lessonRef) })
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   @Get('children/:childId/practice-report')
@@ -76,7 +74,7 @@ export class ParentLearningProjectionController {
 
   @Get('learning-children')
   async getBoundLearningChildren(@Req() req: any) {
-    try {
+    return learningCoreHttpResponse(async () => {
       if (!req.user?.roles?.includes('parent')) {
         throw new LearningCoreError('forbidden', '仅家长可读取绑定孩子列表')
       }
@@ -85,9 +83,7 @@ export class ParentLearningProjectionController {
         capability: 'learner_insight.read',
         context: learningCoreHttpContext(req),
       })
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   @Get('children/:childId/learning-insight')
@@ -95,7 +91,7 @@ export class ParentLearningProjectionController {
     @Param('childId', ParseIntPipe) childId: number,
     @Req() req: any,
   ) {
-    try {
+    return learningCoreHttpResponse(async () => {
       if (!req.user?.roles?.includes('parent')) {
         throw new LearningCoreError('forbidden', '仅家长可读取孩子学习画像')
       }
@@ -105,9 +101,7 @@ export class ParentLearningProjectionController {
         learnerRef: `student:${childId}`,
         context: learningCoreHttpContext(req),
       })
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   @Get('children/:childId/wrong-question-summary')
@@ -115,7 +109,7 @@ export class ParentLearningProjectionController {
     @Param('childId', ParseIntPipe) childId: number,
     @Req() req: any,
   ) {
-    try {
+    return learningCoreHttpResponse(async () => {
       if (req.user?.activeRole !== 'parent') {
         throw new LearningCoreError('forbidden', '仅家长可读取孩子错题概览')
       }
@@ -147,9 +141,7 @@ export class ParentLearningProjectionController {
           })),
         })),
       }
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   @Get('children/:childId/learning-summaries')
@@ -160,7 +152,7 @@ export class ParentLearningProjectionController {
     @Req() req: any,
   ) {
     this.noStore(req)
-    try {
+    return learningCoreHttpResponse(async () => {
       const { type, cursor, limit } = this.periodicHistoryQuery(query)
       const learnerRef = this.learnerRef(childId)
       const result = await this.projection.read({
@@ -176,9 +168,7 @@ export class ParentLearningProjectionController {
         throw new LearningCoreError('dependency_unavailable', '阶段总结历史返回无效')
       }
       return { items: result.items, nextCursor: result.nextCursor }
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   @Get('children/:childId/learning-summaries/:summaryRef')
@@ -218,7 +208,7 @@ export class ParentLearningProjectionController {
     @Req() req: any,
   ) {
     this.noStore(req)
-    try {
+    return learningCoreHttpResponse(async () => {
       this.emptyQuery(query)
       const learnerRef = this.learnerRef(childId)
       const result = await this.projection.read({
@@ -232,9 +222,7 @@ export class ParentLearningProjectionController {
         throw new LearningCoreError('dependency_unavailable', '阶段总结修订返回无效')
       }
       return { revisions: result.revisions }
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   private parentActor(req: any): { actorId: `parent:${number}`; role: 'parent' } {

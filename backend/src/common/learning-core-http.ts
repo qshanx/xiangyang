@@ -32,6 +32,14 @@ export function throwLearningCoreHttpException(error: unknown): never {
   }, statusByCode[error.code])
 }
 
+export async function learningCoreHttpResponse<T>(call: () => T | Promise<T>): Promise<T> {
+  try {
+    return await call()
+  } catch (error) {
+    throwLearningCoreHttpException(error)
+  }
+}
+
 export function learningCoreHttpContext(req: any): LearningAccessContext {
   const requestId = readHeader(req, 'x-request-id') || randomUUID()
   return {

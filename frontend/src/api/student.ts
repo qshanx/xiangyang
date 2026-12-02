@@ -10,12 +10,6 @@ export async function getWrongQuestionSummary() {
 }
 
 // ─── Chat Sessions ───
-export function getChatSessions(subject?: string) {
-  const params: any = {}
-  if (subject) params.subject = subject
-  return request.get('/student/chat-sessions', { params })
-}
-
 function newChatSessionRequestId() {
   const crypto = globalThis.crypto
   const randomUUID = crypto?.randomUUID
@@ -40,10 +34,6 @@ export function clearAllChatSessions() {
 
 export function getChatMessages(sessionId: number, page?: { limit?: number; cursor?: string; direction?: 'older'; agentUiVersion?: 1 | 2 }) {
   return request.get(`/student/chat-sessions/${sessionId}/messages`, { params: page })
-}
-
-export function sendChatMessage(sessionId: number, content: string) {
-  return request.post(`/student/chat-sessions/${sessionId}/messages`, { content })
 }
 
 export function getDailyTasks() {
@@ -341,28 +331,8 @@ export function markPeriodicSummaryNotificationRead(notificationRef: string) {
   return request.post(`/student/periodic-summary-notifications/${notificationRef}/read`)
 }
 
-export function getStudentCollaborationReminderInbox() {
-  return request.get('/student/collaboration-reminders/inbox').then(responseData)
-}
-
 export function getStudentAttentionCenter(input: { tab: 'requires_response' | 'unread' | 'resolved'; source?: 'family_agreements' | 'collaboration' | 'periodic_reports' | 'parent_support'; cursor?: string; limit?: number }, signal?: AbortSignal) {
   return request.get('/student/attention-center', { params: input, signal }).then(responseData)
-}
-
-export function replyToStudentCollaborationReminder(
-  reminderRef: string,
-  receipt: 'acknowledged' | 'starting_now' | 'need_help',
-) {
-  const reminderId = /^collaboration-reminder:([1-9]\d*)$/.exec(reminderRef)?.[1]
-  if (!reminderId) throw new Error('student_collaboration_reminder_invalid_ref')
-  const requestId = globalThis.crypto?.randomUUID?.() || `collaboration-receipt-${Date.now()}`
-  return request.patch(`/student/collaboration-reminders/${reminderId}/receipt`, { receipt }, {
-    headers: {
-      'x-request-id': requestId,
-      'x-correlation-id': requestId,
-      'idempotency-key': requestId,
-    },
-  }).then(responseData)
 }
 
 function responseData(response: any) {

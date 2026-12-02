@@ -14,10 +14,7 @@ import type { PaperQuestionSelectionOwner } from '../content/implementation/pape
 export type PaperQuestionSuggestionResolver = Pick<QuestionSupply, 'suggestForPaperCandidate'>
 export type PaperQuestionSelectionResolver = PaperQuestionSelectionOwner
 import type { SpacedRetestQuestionsProjection, SpacedRetestQuestionsQuery } from '../public/v1'
-import type {
-  ReinforcementPracticeQuestionsProjection,
-  ReinforcementPracticeQuestionsQuery,
-} from '../public/v1'
+import type { ReinforcementPracticeQuestionsProjection } from '../public/v1'
 
 export interface PaperAssessmentOcrPort {
   recognize(request:
@@ -250,24 +247,6 @@ export interface ReinforcementPracticeSource {
     knowledgePointRef: string
   }, options: { allowCompleted: boolean }): Promise<ReinforcementPracticeScope>
   loadQuestions(input: ReinforcementPracticeScope): Promise<ReinforcementPracticeQuestionsProjection['questions']>
-}
-
-export type ReinforcementPracticePersistence = {
-  stateVersion: number
-  correlationId: string
-  grade: MicroAssessmentGrade
-  score: number
-  allCorrect: boolean
-  wrongQuestionRefs: string[]
-  evidenceRefs: string[]
-}
-
-export interface ReinforcementPracticeReplayFinder {
-  findReplay(input: { learnerRef: string; taskRef: string; idempotencyKey: string; inputHash: string }): Promise<ReinforcementPracticePersistence | undefined>
-}
-
-export interface ReinforcementPracticeReader {
-  read(query: ReinforcementPracticeQuestionsQuery): Promise<ReinforcementPracticeQuestionsProjection>
 }
 
 export interface MicroAssessmentRecorder {

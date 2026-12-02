@@ -206,18 +206,6 @@ export class LearnerActivityTimelineSource {
     return this.identities
   }
 
-  private sealDetailRef(input: { learnerRef: string; evidenceRef: string; idempotencyKey: string; occurredAt: string }): string {
-    if (!this.canonicalReference(input.learnerRef, 'student') || !this.canonicalReference(input.evidenceRef, 'learning-evidence') || !this.nonBlank(input.idempotencyKey, 256) || !this.instant(input.occurredAt)) throw new LearningCoreError('dependency_unavailable', '学习足迹详情引用无效')
-    const issuedAt = this.now()
-    const expiresAt = new Date(Date.parse(issuedAt) + DETAIL_REF_TTL_MS).toISOString()
-    const plaintext = JSON.stringify({ v: 1, ...input, issuedAt, expiresAt })
-    const key = this.detailKey()
-    const iv = randomBytes(12)
-    const cipher = createCipheriv('aes-256-gcm', key, iv)
-    const ciphertext = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()])
-    return `${DETAIL_REF_PREFIX}.${iv.toString('base64url')}.${ciphertext.toString('base64url')}.${cipher.getAuthTag().toString('base64url')}`
-  }
-
   private openDetailRef(value: unknown, learnerRef: string): { evidenceRef: string; idempotencyKey: string; occurredAt: string } {
     try {
       if (typeof value !== 'string' || value.length > 2048) throw new Error()

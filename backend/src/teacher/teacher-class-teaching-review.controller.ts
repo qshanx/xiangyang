@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Header, HttpCode, Inject, Param, ParseIntPipe, Post, Query, Req } from '@nestjs/common'
 import { CLASS_TEACHING_REVIEW_API, LEARNING_PROJECTION, LearningCoreError, type ClassTeachingReviewApi, type LearningProjection } from '../learning-core/public/v1'
-import { learningCoreHttpContext, requiredLearningCoreCommandHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
+import { learningCoreHttpContext, requiredLearningCoreCommandHttpContext, throwLearningCoreHttpException, learningCoreHttpResponse } from '../common/learning-core-http'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 
 @ActiveRole('teacher')
@@ -15,11 +15,11 @@ export class TeacherClassTeachingReviewController {
   @HttpCode(202)
   @Header('Cache-Control', 'private, no-store')
   async generate(@Param('classId', ParseIntPipe) classId: number, @Body() body: unknown, @Req() req: any) {
-    try {
+    return learningCoreHttpResponse(async () => {
       this.teacher(req)
       const input = this.body(body)
       return await this.reviews.generate({ actor: { actorId: `teacher:${req.user.id}`, role: 'teacher' }, classRef: `class:${classId}`, ...input, context: requiredLearningCoreCommandHttpContext(req) })
-    } catch (error) { throwLearningCoreHttpException(error) }
+    })
   }
 
   @Get()
@@ -47,10 +47,10 @@ export class TeacherClassTeachingReviewController {
   @Get('period')
   @Header('Cache-Control', 'private, no-store')
   async period(@Param('classId', ParseIntPipe) classId: number, @Query() query: unknown, @Req() req: any) {
-    try {
+    return learningCoreHttpResponse(async () => {
       this.teacher(req)
       return await this.reviews.readPeriod({ actor: { actorId: `teacher:${req.user.id}`, role: 'teacher' }, classRef: `class:${classId}`, selector: this.periodQuery(query), context: learningCoreHttpContext(req) })
-    } catch (error) { throwLearningCoreHttpException(error) }
+    })
   }
 
   @Get(':reviewId')
