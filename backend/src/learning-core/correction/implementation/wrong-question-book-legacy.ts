@@ -1,3 +1,4 @@
+import type { WrongQuestionReflection, WrongQuestionReflectionRange } from './wrong-question-reflection'
 import type { WrongQuestionReviewSchedule } from './wrong-question-review-schedule'
 
 /**
@@ -55,4 +56,5 @@ export type WrongQuestionBookSummary = {
 export interface WrongQuestionBookLegacyReader {
   list(actorRef: string): Promise<WrongQuestionBookLegacyItem[]>
   summary(actorRef: string): Promise<WrongQuestionBookSummary>
+  reflection?(actorRef: string, range: WrongQuestionReflectionRange): Promise<WrongQuestionReflection>
 }

@@ -813,6 +813,13 @@ export type WrongQuestionReviewIntent = {
   completedThrough: 0 | 3 | 7
 }
 
+export type WrongQuestionReflectionReceipt = {
+  id: number
+  status: 'correct' | 'incorrect' | 'pending'
+  submittedAt: string
+  submittedAnswer: string | null
+}
+
 export type SubmitCorrectionCommand = {
   type: 'submit_correction'
   actor: ActorContext
@@ -821,6 +828,7 @@ export type SubmitCorrectionCommand = {
   answer: string
   durationSeconds?: number
   review?: WrongQuestionReviewIntent
+  reflection?: true
 }
 
 export type SubmitVariantPracticeCommand = {
@@ -957,6 +965,7 @@ export type CorrectionOutcome = {
     mastered?: boolean
   }
   variantPractice?: VariantPracticeQuestion
+  reflection?: WrongQuestionReflectionReceipt
   evidenceRefs: string[]
   nextAction: 'variant_practice' | 'repeat_micro_assessment' | 'retry_correction'
 }
