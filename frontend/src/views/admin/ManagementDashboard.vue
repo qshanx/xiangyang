@@ -14,6 +14,7 @@
 
     <div class="actions">
       <RouterLink v-if="canViewProductAnalytics(auth.activeRole, auth.permissions)" to="/teacher/product-analytics">客户使用分析 →</RouterLink>
+      <RouterLink v-if="auth.activeRole === 'admin_super'" to="/teacher/school-organization">学校与任职</RouterLink>
       <RouterLink to="/teacher/users">用户管理</RouterLink>
       <RouterLink to="/teacher/course-library">课程模板</RouterLink>
       <RouterLink to="/teacher/knowledge-base">知识库管理</RouterLink>

@@ -32,6 +32,9 @@ export class InMemoryCorrectionAttemptProcessor implements CorrectionAttemptProc
   }
 
   async submit(request: CorrectionAttemptRequest): Promise<CorrectionAttemptResult> {
+    if (request.review) {
+      throw new LearningCoreError('dependency_unavailable', '错题回顾暂时无法保存')
+    }
     const inputHash = this.inputHash(request)
     const replay = await this.evidence.query({
       learnerRef: request.learnerRef,

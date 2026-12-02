@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Focused real-browser #475 acceptance with its own synthetic PostgreSQL fixture.
+# Focused real-browser wrong-question acceptance with a synthetic PostgreSQL fixture.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 mode="${1:-}"
-if [[ "$#" != 1 || "$mode" != regression && "$mode" != smoke ]]; then
-  echo '用法 bash scripts/run-coach-card-wrongbook.sh regression|smoke' >&2
+if [[ "$#" != 1 || "$mode" != regression && "$mode" != smoke && "$mode" != scheduled-review ]]; then
+  echo '用法 bash scripts/run-coach-card-wrongbook.sh regression|smoke|scheduled-review' >&2
   exit 2
 fi
 if [[ ! -r frontend/dist/index.html || ! -r backend/dist/student/student.service.js ]]; then

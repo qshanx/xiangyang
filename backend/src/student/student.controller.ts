@@ -1399,14 +1399,24 @@ export class StudentController {
   }
 
   @Post('wrong-questions/:id/review')
-  async reviewWrongQuestion(@Param('id', ParseIntPipe) id: number, @Body() body: { answer: string; durationSeconds?: number }, @Req() req: any) {
+  async reviewWrongQuestion(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: Pick<SubmitCorrectionCommand, 'answer' | 'durationSeconds' | 'review'>,
+    @Req() req: any,
+  ) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      throw new BadRequestException('请先提交订正答案')
+    }
     const requestId = this.readLearningHeader(req, 'x-request-id') || randomUUID()
+    const idempotencyKey = body.review === undefined
+      ? this.readLearningHeader(req, 'idempotency-key') || requestId
+      : this.requireIdempotencyKey(req)
     const command: SubmitCorrectionCommand = {
       type: 'submit_correction',
       actor: { actorId: `student:${req.user.id}`, role: 'student' },
       context: {
         requestId,
-        idempotencyKey: this.readLearningHeader(req, 'idempotency-key') || requestId,
+        idempotencyKey,
         correlationId: this.readLearningHeader(req, 'x-correlation-id') || requestId,
         occurredAt: new Date().toISOString(),
       },
@@ -1415,6 +1425,7 @@ export class StudentController {
       ...(body.durationSeconds === undefined
         ? {}
         : { durationSeconds: body.durationSeconds }),
+      ...(body.review === undefined ? {} : { review: body.review }),
     }
     try {
       const outcome = await this.learningUnit.execute(command)

@@ -239,6 +239,7 @@ Gateway 的 `AI_GATEWAY_MODEL_ROUTES` direct 路由新增可选布尔 `disableTh
 | GET | `URL /lessons/:id` | 正整数课时 ID | 经 `LearnerCourseJourney.read({ view: 'lesson' })` 返回旧课时、进度和前后导航 JSON |
 | GET | `URL /learning-lessons/:lessonRef/learning-round-preview?knowledgePointRef?` | canonical `lesson:<正整数>`、可选 canonical `knowledge-point:<正整数>`；无未知 query/body；可传 `X-Request-Id`、`X-Correlation-Id` | canonical Journey→Round handoff；仅 `activeRole=student` 本人；`Cache-Control: private, no-store`；原样把 stable refs 交给 `LearningUnit.read({ view: 'learning_round_preview' })`，返回服务端权威 `target`、`goalVersion`、候选正式知识点及 `start_learning` action；零写入，不创建聊天/证据/任务 |
 | GET | `URL /learning-tasks/:taskRef/learning-round-preview` | canonical `daily-task:<正整数>`；无 query/body；可传 `X-Request-Id`、`X-Correlation-Id` | 仅 `activeRole=student` 本人；HTTP 只交付 stable task ref。LearningUnit 重新授权并只接受当前 pending 的 `teacher_assignment`（恰好一个正式目标）或窗口内 `spaced_retest`（既有因果链），再解析 canonical lesson/knowledge point 和 opaque sourceVersion 并合入 goalVersion；未知、失权、已完成/取消、非正式目标、未到期或过期均失败关闭。preview 零写入。 |
+| GET | `URL /learning-tasks/:taskRef/learning-round` | canonical `daily-task:<正整数>`，无 query/body | 仅认证学生本人，`Cache-Control: private, no-store`。返回 `{ view: 'learning_round', round }`，只回读该教师知识点任务的已完成轮次并复核原回执。无本人已完成轮次时 `round:null`，前端随后使用原预览入口。回执或授权校验失败返回既有业务错误。 |
 | GET | `URL /learning-wrong-questions/:wrongQuestionRef/learning-round-preview?knowledgePointRef?` | canonical `wrong-question:<正整数>`、可选 canonical `knowledge-point:<正整数>`；无未知 query/body；可传 `X-Request-Id`、`X-Correlation-Id` | 仅 `activeRole=student` 本人；LearningUnit 从 WrongQuestionBook 重新授权、读取 current lifecycle/source fence 和正式课时/KP。pending 且无正式知识点时返回仅含 `correction` 的订正目标；resolved 且无知识点只返回 `invalid_state` + `return_to_wrong_book`。多知识点未明确选择失败关闭；preview 零写入，不返回答案或 grader 数据。 |
 | GET | `URL /lessons/:lessonId/learning-round-preview?knowledgePointId?` | 正整数课时/可选正式知识点；可传 `X-Request-Id`、`X-Correlation-Id` | 旧数字兼容 Adapter；与 canonical preview 委托同一 `LearningUnit.read`，仅转换边界输入 |
 | GET | `URL /learning-lessons/:lessonRef/learning-round` | canonical `lesson:<正整数>`；无 query/body；可传 `X-Request-Id`、`X-Correlation-Id` | canonical lesson-scoped current read；仅 `activeRole=student` 本人；`Cache-Control: private, no-store`；经 `LearningUnit.read({ view:'learning_round', lessonRef })` 重新校验匹配轮次的授权、教材和目标版本。当前 active 不属于该课时或不存在时都返回 `{ view:'learning_round', round:null }`，不泄露另一课时目标 |
@@ -294,8 +295,9 @@ Gateway 的 `AI_GATEWAY_MODEL_ROUTES` direct 路由新增可选布尔 `disableTh
 | POST | `URL /today-learning/choices` | `{ candidateKey }`；必须传 `Idempotency-Key` | 仅认证学生本人；只能从当前已验证候选创建带 `localDate`/`timezone` 的 `student_choice` 不可变快照。同键同输入重放、同键异输入冲突；同 learner+本地日+候选在事务内原子复用。未物化选择才替换当日原候选，物化时关联 task 并消费，快照/target 严格解码且不含路由/HTTP。 |
 | GET | `/family-agreements` | 无 body；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证学生本人；经 `LearningPlan.read({ view: 'learner_family_agreements' })` 返回 `{ agreements }`，含 `proposed` / `confirmed` / `rejected` / `invalidated` 状态与服务端权威时间 `proposedAt`/`statusChangedAt`/`confirmedAt` |
 | PATCH | `URL /family-agreements/:agreementId` | `{ decision: 'confirm' \| 'reschedule' \| 'reject', scheduledFor? }`；可传 `Idempotency-Key`、`X-Correlation-Id` | 仅认证学生本人；经 `LearningPlan.dispatch({ type: 'respond_family_agreement' })` 响应家庭约定；确认/改期会物化正式任务并触发当日 replan |
-| GET | `/wrong-questions` | 无 body | 仅认证学生本人可读；经 `WrongQuestionBook.list` 返回列表，canonical `resolved` 由订正状态得出，旧 `isMastered` 原值继续兼容；新调用方不得用旧字段判断订正状态 |
-| POST | `URL /wrong-questions/:id/review` | `{ answer, durationSeconds? }` | 通过 `LearningUnit.submit_correction` 订正；返回 canonical `resolved`，保留旧 `isMastered` 字段兼容；有候选时追加 `variantPractice` |
+| GET | `/wrong-questions` | 无 body | 仅认证学生本人可读；经 `WrongQuestionBook.list` 返回列表，canonical `resolved` 由订正状态得出，旧 `isMastered` 原值继续兼容；新调用方不得用旧字段判断订正状态。已排期的已订正题可附 `reviewSchedule` |
+| GET | `/wrong-questions/summary` | 无 body | 学生本人错题摘要。可附 `reviewDueCount` 和 `nextReviewWrongRef`。到期数按错题去重，入口引用同一个 `wrong-question:<id>`。有到期题时附同一道原题的 `nextReview: { title, correctionDate, dueDate, round, isDueToday }`，由服务端业务日历提供首页理由所需事实 |
+| POST | `URL /wrong-questions/:id/review` | `{ answer, durationSeconds?, review?: { cycleId, completedThrough } }` | 普通订正沿用 `LearningUnit.submit_correction`；独立回顾用 `Idempotency-Key` 与当前周期和进度核对后按原题判分。返回 canonical `resolved`，保留旧 `isMastered` 字段兼容；普通订正有候选时追加 `variantPractice` |
 | POST | `URL /wrong-questions/:id/variant-practice` | `{ lessonId, questionId, answer }` | 提交订正后变式题；返回 `repeat_micro_assessment | retry_variant_practice` |
 | GET | `URL /learning-wrong-questions/:wrongQuestionRef` | 路径必须为 `wrong-question:<正整数>` | canonical 安全读侧；仅 `activeRole=student` 本人，经已初始化的 WrongQuestion owner 返回 `{ schemaVersion:1, wrongQuestionRef, status:'pending'\|'resolved', stateVersion, sourceVersion, errorOccurrenceCount, lastOccurredAt, title, subject?, question:{ type, stem, options }, action }`。题目投影仅供该学生的订正 workspace；不返回答案、解析或数据库数字 ID。已停用题的历史错题仍返回题目安全投影与新的 source fence，但 `action` 固定为 `none`；Stage A 的未迁移旧行稳定 `dependency_unavailable`，绝不伪装为 pending。响应 `Cache-Control: no-store`。 |
 | POST | `URL /learning-wrong-questions/:wrongQuestionRef/corrections` | exact `{ schemaVersion:1, answer, expectedSourceVersion, roundRef, expectedRoundStateVersion }`，必传 `Idempotency-Key` | canonical HTTP 只校验本人、稳定引用和已读取的 source fence；只有 `action=submit_correction` 才委托 `LearningUnit.submit_learning_round_correction`。已停用历史题稳定拒绝，不判题、不写错题状态。Round/LearningUnit 继续拥有变式和复测阶段；WrongQuestion private owner 仅接收其已持久化的受信任判定结果。响应 `Cache-Control: no-store`。 |
@@ -570,6 +572,8 @@ interface LearningUnit {
 - AI Gateway 的 `ChatCompletionPort` 同时支持非流式与流式输出；V2 非流式和 V1 SSE 各自通过默认关闭的试点开关接入。Embedding 和其他模型调用仍保持兼容路径。
 - `SubmitCorrectionCommand` 只公开学生、追踪上下文、不透明错题引用、答案和可选用时。正确时逐次减少累积错误次数，降为 0 后进入 `variant_practice`；未解决则返回 `retry_correction`。
 - 生产订正将 `WrongQuestion` 状态、新 `WrongQuestionReview` 和 `correction_completed` 证据放在同一 Prisma 事务。证据包含题目/微测内容引用、知识点、对错、剩余错误次数、是否解决和输入指纹。
+- 独立回顾从可信原题订正成功的业务本地日排第 3 和第 7 天。`reviewSchedule` 包含 `cycleId`、`firstDate`、`finalDate`、`completedThrough: 0|3|7` 及 `next: { round, dueDate, isDue } | null`。提前答对只完成下一轮，第 7 天仍欠两轮时一次答对可同时完成，明确答错后回到待订正，重新成功订正才开始新周期。未判定和陈旧请求返回冲突并保留周期。读取和打开入口无写入。
+- 当前周期字段为可空追加迁移，历史行保留原订正事实，新一次成功订正可开始排期。回滚应用版本时保留新增列及已有回顾记录，避免丢失已写状态。
 - `URL /student/wrong-questions/:id/review` 只是 HTTP 兼容 Adapter；不再调用 `StudentService.reviewWrongQuestion`，也不在 Controller 重复判题或计算状态。Adapter 原样公开核心 `correction.resolved`，同时保留数值型 `isMastered` 旧字段；新调用方必须使用 `resolved` 表达“本题订正已解决”，不得把任一字段解释为知识点掌握。
 - 2/3 微测的 `MicroAssessmentOutcome.wrongQuestionRefs` 直接返回已创建/累积的错题引用，调用方不能通过查表推测。
 - 3 题微测的题目、用户答案、判定、错误时正确答案和解析由 LearningUnit 结果直接提供；Controller 不查题库、不重新判题。`URL /student/practice/submit` 与 `URL /student/lessons/:id/micro-assessment` 共用同一命令构造和状态机，前者只映射旧响应字段。
@@ -598,7 +602,7 @@ interface WrongQuestionBook {
 - `GET /student/wrong-questions` 路由和旧 JSON 字段保持兼容；角色 Controller 只 import 根 `backend/src/learning-core/public/v1`。家长和教师未来读取聚合投影，不通过该 Interface 获得学生原始答案。
 - Stage A 的 lifecycle 安全读只返回 stable `wrongQuestionRef` / `questionRef`、正式 `contentRefs`、正式 `knowledgePointRefs`、`pending|resolved`、版本与安全展示字段；不返回答案、原始 content hash、题目数字 ID 或写入 token。其 `sourceVersion` 必须同时绑定 lifecycle 自身版本、已审核或已停用题目的 `reviewVersion` / `contentHash`、正式课时归属和完整题目→知识点关联；其中任一权威来源缺失或变化均失败关闭或使旧 fence 失效。已停用题仅供历史读取，action 固定 `none` 且 writer 拒绝新的订正。此为 `Related to #78` 的 A0，尚未创建 round、assessment 或知识点掌握闭环。
 
-该切片只迁移错题本读侧；订正、变式练习继续由 LearningUnit 拥有。旧手工 master 路由仍在兼容窗，但已由学生角色私有兼容 Adapter 独占：它只校验本人并写旧 `isMastered` / `masteredAt`，不能修改 `wrongCount` 或 canonical `resolved`，也不再经过 `StudentService`。错题 AI 分析由学生角色私有深 Module 承担，其 Gateway/兼容边界见 P1-G。
+该切片只迁移错题本读侧；订正、变式练习继续由 LearningUnit 拥有。旧手工 `POST /student/wrong-questions/:id/master` 由学生角色私有兼容 Adapter 保留。它在一次更新中校验本人和错题有效状态，仅写旧 `isMastered` / `masteredAt`。错题不存在、属于其他学生或已因结构修订退役时，返回既有的 404，退役题也不进入旧掌握投影。`wrongCount` 与 canonical `resolved` 继续由原流程维护。错题 AI 分析由学生角色私有深 Module 承担，其 Gateway/兼容边界见 P1-G。
 
 ## 已激活的 LearnerCourseJourney Interface（课程旅程读侧）
 
@@ -842,6 +846,14 @@ interface LearningEvidence {
 - migration 是纯新增 `learning_evidence_records` 表。发布顺序为先 migrate 后代码；应用回滚时旧版忽略新表。事实开始被画像/投影消费后不得删表回滚，详见 ADR-0002。
 
 P2-A 不表示全部学习事实已迁移。旧练习提交旁路、学生每日任务完成和教师任务发布/反馈已收口；家长支持和其他旧进度写入仍处于兼容窗。
+
+<a id="test-center-published-question-attempts"></a>
+
+### 测试中心公布的逐题作答事实（#519）
+
+- 教师首次公布成绩时，从该提交绑定的冻结卷、学生提交答案和教师最终逐题分数生成 `LearnerQuestionAttempt`。来源为 `test_center`，作答事实的 `sourceRef` 为 `test_center:<attemptId>`，错题记录保留 `test-attempt:<attemptId>` 的 `sourceContextRef`。每道题的版本与摘要必须匹配原确认记录。满分、零分、部分得分分别记录，缺答保存 JSON null。
+- 作答事实、公布状态、原错题逻辑和审计同事务。重试同一个已公布提交返回原结果。重新派发有新的提交身份。无法核验旧题版的成绩按原兼容路径公布，审计记录未形成事实的题数。实际写入失败会使公布事务回滚。
+- 无冻结知识点和逐题用时的记录保存零个关联和空用时。本期无画像投影、评分更正、旧已公布数据迁移或新 HTTP 字段。发布应先应用数据库检查迁移再切换后端。回退后端时保留已记录的追加式事实与兼容检查。
 
 ## P2-D LearningEvents v1 与事务型 Outbox 契约
 
@@ -1134,3 +1146,18 @@ Schema 为 additive migration `20260904090000_pin_coach_instruction_version`，�
 ### #1296 桌面拍题完成后返回批次
 
 从桌面上传批次开始的同题辅导在保存后留在原会话，学生可主动返回同一批次。授权后的 `BatchView` 候选可带 `coachingCompleted?: true`，由本人关联拍题会话的已保存完成回执投影。字段定义见 `backend/src/student/photo-study/photo-study.types.ts`。旧响应缺少该字段时照常显示既有的继续学习入口。该投影不改变原题判定、收录状态或掌握度。前后端可独立回滚，无数据迁移。
+
+## 学校档案与教师任职
+
+管理工作区的「学校与任职」仅向当前 `admin_super` 开放。`SchoolOrganization` 通过 `/api/admin/school-organization` 提供以下接口，公开字段和输入约束见 `backend/src/school-organization/school-organization.contract.ts`。
+
+| 方法和相对路径 | 操作 |
+| --- | --- |
+| `GET /schools` | 按 `query` 搜索学校名称或编码，按 `page` 分页 |
+| `POST /schools`、`PATCH /schools/:schoolId` | 新增、编辑和启停学校。编码在去除首尾空白后全局唯一 |
+| `GET /teachers` | 按 `query` 查询启用教师，返回最多 20 个标识和名称 |
+| `GET /schools/:schoolId/appointments` | 按 `page` 回读该校任职，包括离职记录 |
+| `PUT /schools/:schoolId/appointments/:teacherId` | 任命或恢复启用教师的任职，重复提交复用该校与教师的唯一关系 |
+| `POST /schools/:schoolId/appointments/:teacherId/leave` | 标为离职并保留关系历史，重复离职返回原记录 |
+
+任职 `role` 为 `teacher` 或 `school_admin`，只记录该校职责。学校和任职的 `status` 为 `1` 或 `0`，分别表示启用／停用、在职／离职。停用学校可以回读与办理离职。新表零回填，既有班级、账号和授权保持当前数据库结构。应用回滚时一并撤回新页面与 API，保留新增表及已录入档案，重启旧版本无需降级数据库。
