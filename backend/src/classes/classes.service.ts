@@ -2,6 +2,18 @@ import { Injectable, Inject, NotFoundException, BadRequestException, Logger } fr
 import { Prisma, PrismaClient } from '@prisma/client'
 import { CreateClassDto, UpdateClassDto, AddStudentsDto, BindProjectDto, BindClassTeacherDto } from './dto/class.dto'
 
+const classWriteSelect = {
+  id: true, name: true, gradeId: true, schoolYear: true, description: true, status: true,
+  createdAt: true, updatedAt: true, teachingOwnerId: true,
+} satisfies Prisma.ClassSelect
+
+const classSchoolSelect = { school: { select: { id: true, name: true, code: true, status: true } } } satisfies Prisma.ClassSelect
+
+function administrativeClassWhere(id: number) {
+  if (!Number.isInteger(id) || id < 1 || id > 2_147_483_647) throw new NotFoundException('班级不存在')
+  return { id, teachingOwnerId: null }
+}
+
 @Injectable()
 export class ClassesService {
   private readonly logger = new Logger(ClassesService.name)
@@ -93,6 +105,7 @@ export class ClassesService {
         description: dto.description || null,
         status: dto.status ?? 1,
       },
+      select: classWriteSelect,
     })
     this.logger.log(`班级已创建: id=${cls.id} name=${cls.name}`)
     return cls
@@ -107,8 +120,36 @@ export class ClassesService {
       })
       if (dup) throw new BadRequestException('同年级下已存在同名班级')
     }
-    const updated = await this.prisma.class.update({ where: { id, teachingOwnerId: null }, data: dto })
-    return updated
+    return this.prisma.class.update({ where: { id, teachingOwnerId: null }, data: dto, select: classWriteSelect })
+  }
+
+  async getSchool(id: number) {
+    const cls = await this.prisma.class.findUnique({ where: administrativeClassWhere(id), select: classSchoolSelect })
+    if (!cls) throw new NotFoundException('班级不存在')
+    return cls
+  }
+
+  async setSchool(id: number, schoolId: number | null) {
+    const where = administrativeClassWhere(id)
+    return this.prisma.$transaction(async tx => {
+      const [cls] = await tx.$queryRaw<{ schoolId: number | null }[]>`
+        SELECT school_id AS "schoolId"
+        FROM public.classes
+        WHERE id = ${id} AND teaching_owner_id IS NULL
+        FOR UPDATE
+      `
+      if (!cls) throw new NotFoundException('班级不存在')
+      if (cls.schoolId === schoolId) {
+        return tx.class.findUniqueOrThrow({ where, select: classSchoolSelect })
+      }
+      if (schoolId !== null) {
+        const [school] = await tx.$queryRaw<{ id: number }[]>`
+          SELECT id FROM public.schools WHERE id = ${schoolId} AND status = 1 FOR SHARE
+        `
+        if (!school) throw new BadRequestException('请选择启用的学校')
+      }
+      return tx.class.update({ where, data: { schoolId }, select: classSchoolSelect })
+    })
   }
 
   async remove(id: number) {

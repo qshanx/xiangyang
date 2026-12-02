@@ -870,7 +870,7 @@ export class StudentService {
       const missingChapter = originalPagesKbId !== undefined ? confirmedMissingChapterNotice(dto.content, chunks) : undefined
       const originalPageReply = originalPagesKbId === undefined ? undefined : missingChapter
         ? { content: missingChapter, sources: [] }
-        : this.resolveOriginalPageRequest(dto.content, historyMessages, chunks, candidateSources, originalPagesKbId)
+        : await this.resolveOriginalPageRequest(dto.content, historyMessages, chunks, candidateSources, originalPagesKbId)
       if (pageReply) {
         answer = pageReply.content
         candidateSources = pageReply.sources
@@ -2890,7 +2890,7 @@ async *streamMessage(
         conversationTurn.options.conversationBackground = priorBackground ? `${priorBackground}\n${grounding}` : grounding
       }
     }
-    const originalPageReply = originalPagesKbId === undefined ? undefined : this.resolveOriginalPageRequest(
+    const originalPageReply = originalPagesKbId === undefined ? undefined : await this.resolveOriginalPageRequest(
       dto.content, conversationTurn.options.historyMessages, chunks, candidateSources, originalPagesKbId,
     )
     if (originalPageReply) {

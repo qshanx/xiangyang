@@ -1510,7 +1510,7 @@ test('changing a selected range preserves recorded questions and does not duplic
   } finally { await f.close() }
 })
 
-test('editing a recorded answer updates the saved card without inventing a wrong occurrence', { skip: !url, timeout: 20000 }, async () => {
+test('correcting a recorded answer preserves successive versions and requires review before re-recording', { skip: !url, timeout: 20000 }, async () => {
   const f = await fixture()
   try {
     const choice = { ...question('q1', 'wrong', 'B'), card: { title: '1+1等于多少', type: 'single_choice', subject: '数学', options: [{ label: 'A', content: '2' }, { label: 'B', content: '3' }], userAnswer: 'B' }, assessment: { verdict: 'wrong' as const, correctAnswer: 'A', analysis: '1+1等于2。' } }
@@ -1521,10 +1521,71 @@ test('editing a recorded answer updates the saved card without inventing a wrong
     const id = batch.candidates[0].id
     await f.photos.recordCandidate(f.user.id, id, batch.candidates[0].revision, batch.revision, randomUUID())
     batch = await f.photos.readBatch(f.user.id, batch.id)
-    batch = await f.photos.editRecordedAnswer(f.user.id, id, 'A', batch.candidates[0].revision, batch.revision, randomUUID())
-    assert.equal(batch.candidates[0].card?.userAnswer, 'A')
-    assert.equal(batch.candidates[0].review?.current.verdict, 'correct')
-    assert.equal((await f.photos.listFavorites(f.user.id))[0].card.userAnswer, 'A')
+    const original = await f.prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id } })
+    const originalPage = await f.prisma.photoStudyPage.findUniqueOrThrow({ where: { id: batch.pages[0].id } })
+    const attempts = await f.prisma.learnerQuestionAttempt.count({ where: { learnerId: f.user.id } })
+    const editId = randomUUID()
+    const edit = (actor: number, confirm = true, requestId = editId) => f.photos.editRecordedAnswer(
+      actor, id, 'A', original.revision, batch.revision, requestId, confirm)
+    const record = (view: BatchView, confirm = true, requestId = randomUUID()) => f.photos.recordCandidate(
+      f.user.id, view.candidates[0].id, view.candidates[0].revision, view.revision, requestId, confirm)
+    const status = (expected: number) => (error: { getStatus?: () => number }) => error.getStatus?.() === expected
+    await assert.rejects(edit(f.other.id), status(404))
+    const revised = await edit(f.user.id)
+    const next = revised.candidates[0]
+    assert.notEqual(next.id, id, 'editing a collected original must create a distinct revision')
+    assert.equal(next.status, 'needs_review')
+    assert.equal(next.revisionNeedsReview, true)
+    assert.equal(next.card?.userAnswer, 'A')
+    assert.equal(next.review?.current.verdict, 'pending')
+    assert.equal(next.review?.decision, 'pending')
+    assert.equal(next.savedQuestionId, null)
+    assert.equal(next.sessionId, null)
+    assert.equal(next.verification, null)
+    assert.deepEqual(next.lineage, { predecessorIds: [id] })
+    const old = await f.prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id } })
+    assert.equal(old.status, 'superseded')
+    assert.deepEqual(old.lineage, { successorIds: [next.id] })
+    assert.deepEqual(old.card, original.card)
+    assert.deepEqual(old.rawCard, original.rawCard)
+    assert.deepEqual(old.verification, original.verification)
+    assert.deepEqual(old.source, original.source)
+    assert.equal((await f.prisma.photoStudyPage.findUniqueOrThrow({ where: { id: originalPage.id } })).sha256, originalPage.sha256)
+    assert.deepEqual(revised.pages[0].agent?.visibleCandidateIds, [next.id])
+    assert.deepEqual((await edit(f.user.id)).candidates.map(item => item.id), [next.id])
+    assert.equal(await f.prisma.photoStudyCandidate.count({ where: { batchId: revised.id } }), 2)
+    await assert.rejects(edit(f.user.id, false, randomUUID()), status(409))
+    await assert.rejects(f.photos.recordCandidate(f.user.id, id, old.revision, revised.revision, randomUUID()), status(409))
+    await assert.rejects(record(revised, false), status(409))
+    assert.deepEqual(await f.photos.listFavorites(f.user.id), [])
+    const recordId = randomUUID()
+    assert.equal((await record(revised, true, recordId)).savedQuestionId, next.id)
+    assert.equal((await record(revised, true, recordId)).savedQuestionId, next.id)
+    assert.deepEqual((await f.photos.listFavorites(f.user.id)).map(item => [item.id, item.card.userAnswer]), [[next.id, 'A']])
+    const recorded = await f.photos.readBatch(f.user.id, revised.id)
+    const secondEditId = randomUUID()
+    const correctAgain = () => f.photos.editRecordedAnswer(
+      f.user.id, next.id, 'B', recorded.candidates[0].revision, recorded.revision, secondEditId, true)
+    const cancelReference = f.refs.cancel.bind(f.refs)
+    f.refs.cancel = async () => { throw new Error('simulated failure after version and page updates') }
+    try {
+      await assert.rejects(correctAgain(), /simulated failure after version and page updates/)
+    } finally {
+      f.refs.cancel = cancelReference
+    }
+    const rolledBack = await f.photos.readBatch(f.user.id, revised.id)
+    assert.equal(rolledBack.revision, recorded.revision)
+    assert.deepEqual(rolledBack.pages[0].agent?.visibleCandidateIds, [next.id])
+    assert.deepEqual(rolledBack.candidates.map(item => [item.id, item.status, item.card?.userAnswer]), [[next.id, 'collected', 'A']])
+    assert.deepEqual((await f.photos.listFavorites(f.user.id)).map(item => item.id), [next.id])
+    assert.equal(await f.prisma.photoStudyCandidate.count({ where: { batchId: revised.id } }), 2)
+    const third = await correctAgain()
+    assert.deepEqual(third.candidates[0].lineage, { predecessorIds: [next.id] })
+    const middle = await f.prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: next.id } })
+    assert.deepEqual(middle.lineage, { predecessorIds: [id], successorIds: [third.candidates[0].id] })
+    assert.deepEqual(await f.photos.listFavorites(f.user.id), [])
+    assert.equal(await f.prisma.photoSavedQuestion.count({ where: { userId: f.user.id } }), 2)
     assert.equal(await f.prisma.wrongQuestion.count({ where: { userId: f.user.id } }), 0)
+    assert.equal(await f.prisma.learnerQuestionAttempt.count({ where: { learnerId: f.user.id } }), attempts)
   } finally { await f.close() }
 })
