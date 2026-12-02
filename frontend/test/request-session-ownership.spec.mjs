@@ -15,6 +15,7 @@ async function setup() {
   const source = readFileSync(new URL('../src/api/request.ts', import.meta.url), 'utf8')
     .replace("'axios'", JSON.stringify(import.meta.resolve('axios')))
     .replace("'@/modules/auth-session'", JSON.stringify(new URL('../src/modules/auth-session.ts', import.meta.url).href))
+    .replace("'@/modules/teaching-class-invitation'", JSON.stringify(new URL('../src/modules/teaching-class-invitation.ts', import.meta.url).href))
     .replace('import.meta.env.VITE_API_BASE_URL', 'undefined')
   const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText
   const module = await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}#${Math.random()}`)
@@ -52,7 +53,7 @@ test('current authenticated 401 clears credentials and notifies once', async () 
   await (await context.pending())()
   assert.equal(context.values.size, 0)
   assert.equal(context.invalidations(), 1)
-  assert.equal(context.redirects.length, 1)
+  assert.deepEqual(context.redirects, ['/login?redirect=%2Fstudent'])
 })
 
 test('current role-switch request 401 still invalidates the session', async () => {
