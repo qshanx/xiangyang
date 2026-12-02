@@ -137,6 +137,8 @@ test('今日学习先预览整册到期复习，开始后可刷新继续同一�
   })
 
   await page.goto(`${base}/student/dashboard#today-learning`)
+  await page.waitForSelector('.words-card .module-cell-action:not(:disabled)')
+  await page.waitForSelector('.student-dashboard .el-loading-mask', { hidden: true })
   await page.locator('.words-card .module-cell-action').click()
   await page.locator('.hub-panel a').click()
   await page.waitForSelector('.word-map')
