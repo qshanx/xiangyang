@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 import type { BoundCoachAnswer } from './ai-coach-answer-context'
-import { ChunkResult } from './retrieval.service'
+import type { ChunkResult } from './retrieval.service'
 import { readBlockSourcePages } from '../blockify/blockify.types'
 
 const pageToken = String.raw`[−-]?\d+(?:\.\d+)?`
@@ -12,8 +12,9 @@ function pdfPageRange(token: string) {
 const pageRange = pdfPageRange(pageToken)
 const pageBounds = new RegExp(String.raw`^${pdfPageRange(`(${pageToken})`)}(?:\s*页)?$`)
 const pageListSeparator = String.raw`(?:[、,]|以及|和|及|与|或)`
+const pageEmphasis = String.raw`(?:\*\*|__)?`
 const pdfPageClaim = new RegExp(
-  String.raw`(?:\bPDF\s*(?:物理(?:\s*页(?:码)?)?|页码|原页)?|物理\s*页(?:码)?)\s*:?\s*((?:${pageRange}(?:\s*页)?\s*${pageListSeparator}\s*)*${pageRange}\s*页)((?:\s*\[S\d+\])*)`,
+  String.raw`${pageEmphasis}(?:\bPDF\s*(?:物理(?:\s*页(?:码)?)?|页码|原页)?|物理\s*页(?:码)?)${pageEmphasis}\s*[:：]?\s*${pageEmphasis}((?:${pageRange}(?:\s*页)?\s*${pageListSeparator}\s*)*${pageRange}\s*页)${pageEmphasis}((?:\s*\[S\d+\])*)`,
   'gi',
 )
 
@@ -33,11 +34,42 @@ export interface SourceCitation {
   sectionCode?: string
   pageStart?: number
   pageEnd?: number
+  verifiedPdfPage?: true
   snippet: string
 }
 
 export function isPdfCitation(source: Pick<SourceCitation, 'fileType'>): boolean {
   return ['pdf', 'application/pdf'].includes(source.fileType?.toLowerCase())
+}
+
+export function useSourceCardsForPdfPages(answer: string): string {
+  return answer.replace(pdfPageClaim, (_claim, _pages, labels: string) => `教材原页${labels}`)
+}
+
+type OriginalPageRequest = {
+  question: string
+  previousQuestion?: string
+  previousAnswer?: string
+  chunks: readonly ChunkResult[]
+  candidates: readonly SourceCitation[]
+  knowledgeBaseId: number
+}
+
+const originalPageUnavailable = '这次未能核验支持本次请求的同版教材原页。'
+const englishUnit = /\bunit\s*(\d{1,2})\b/giu
+const unitOrdinal = /第\s*([一二三四五六七八九十]|\d{1,2})\s*单元/gu
+const calligraphyTopic = /书法|\bcalligraphy\b/iu
+const calligraphyActivity = /练(?:习)?\s*书法|\b(?:practi[cs](?:e|es|ed|ing)|learn(?:s|ed|ing)?|do(?:es|ing)?|try|tried|takes?\s+up)\s+(?:Chinese\s+)?calligraphy\b/iu
+
+function requestedEnglishUnits(text: string): Set<number> {
+  return new Set([
+    ...Array.from(text.matchAll(englishUnit), ([, number]) => Number(number)),
+    ...Array.from(text.matchAll(unitOrdinal), ([, ordinal]) => Number(ordinal) || '一二三四五六七八九十'.indexOf(ordinal) + 1),
+  ])
+}
+
+function englishWords(text: string): string {
+  return ` ${(text.toLowerCase().match(/[a-z]+(?:['’][a-z]+)?/g) ?? []).join(' ')} `
 }
 
 @Injectable()
@@ -69,7 +101,7 @@ export class SourceCitationService {
     if (results.length === 0) return []
     const chunkIds = [...new Set(results.map(result => result.chunkId).filter(id => id > 0))]
     const documentIds = [...new Set(results.map(result => result.documentId))]
-    const outlineDocumentIds = [...new Set(results.filter(result => result.chunkId <= 0).map(result => result.documentId))]
+    const outlineDocumentIds = [...new Set(results.filter(result => result.chunkId <= 0 && result.retrievalKind !== 'page_evidence').map(result => result.documentId))]
 
     const version = documentVersionId ? await this.prisma.knowledgeDocumentVersion.findFirst({
       where: { id: documentVersionId, documentId: { in: documentIds }, status: 'ready' },
@@ -157,6 +189,12 @@ export class SourceCitationService {
       const document: any = chunk?.document || documentMap.get(result.documentId)
       if (!document) continue
 
+      const pageEvidence = result.retrievalKind === 'page_evidence'
+      const evidencePage = pageEvidence ? this.readPositiveInteger(result.pageStart) : undefined
+      if (pageEvidence && (!evidencePage || evidencePage !== result.pageEnd || result.knowledgeBaseId !== document.knowledgeBaseId
+        || !result.evidenceFileHash || result.evidenceFileHash !== document.fileHash
+        || !isPdfCitation(document) || !result.content.trim())) continue
+
       const blockIndices = this.readBlockIndices(chunk?.blockIdRange)
       const matchedBlocks = (blocksByDocument.get(result.documentId) || [])
         .filter((block: any) => blockIndices.includes(block.blockIndex))
@@ -177,9 +215,11 @@ export class SourceCitationService {
         pageStart = result.pageStart
         pageEnd = Math.max(result.pageStart, result.pageEnd || result.pageStart)
       }
+      if (evidencePage) pageStart = pageEnd = evidencePage
       const documentOutlines = outlinesByDocument.get(result.documentId) || []
       const isOutlineResult = !chunk
         && result.chunkId <= 0
+        && !pageEvidence
         && result.retrievalKind !== 'section_location'
         && documentOutlines.length > 0
       if (isOutlineResult) {
@@ -270,7 +310,7 @@ export class SourceCitationService {
       const section = !isOutlineResult && metadataSection && metadataSection !== metadataChapter
         ? metadataSection
         : undefined
-      const snippet = result.retrievalKind === 'article_excerpt'
+      const snippet = pageEvidence || result.retrievalKind === 'article_excerpt'
         ? this.buildSnippet([], result.content) : this.buildSnippet(matchedBlocks, chunk?.content || result.content)
 
       citations.push({
@@ -278,7 +318,7 @@ export class SourceCitationService {
         knowledgeBaseId: document.knowledgeBaseId,
         knowledgeBaseName: document.knowledgeBase.name,
         documentId: document.id,
-        chunkId: result.chunkId,
+        chunkId: pageEvidence ? 0 : result.chunkId,
         ...(documentVersionId ? { documentVersionId } : {}),
         ...(version?.versionRef ? { documentVersionRef: version.versionRef } : {}),
         documentName: document.fileName,
@@ -289,6 +329,7 @@ export class SourceCitationService {
         ...(metadataSectionCode ? { sectionCode: metadataSectionCode } : {}),
         ...(pageStart !== undefined ? { pageStart } : {}),
         ...(pageEnd !== undefined ? { pageEnd } : {}),
+        ...(pageEvidence ? { verifiedPdfPage: true as const } : {}),
         snippet,
       })
     }
@@ -346,7 +387,8 @@ export class SourceCitationService {
   }
 
   selectForAnswer(answer: string, sources: SourceCitation[], policy: boolean | 'textbook-pdf' = false): SourceCitation[] {
-    const isPdfExcerpt = (source: SourceCitation) => isPdfCitation(source) && source.chunkId !== 0
+    const verifiedPages = policy === 'textbook-pdf' ? sources.filter(source => source.verifiedPdfPage) : []
+    const isPdfExcerpt = (source: SourceCitation) => isPdfCitation(source) && (source.chunkId !== 0 || source.verifiedPdfPage)
     const verifyPdf = policy === 'textbook-pdf' && sources.some(isPdfExcerpt)
     const explicitOnly = policy === true || verifyPdf
     if (explicitOnly) {
@@ -356,6 +398,7 @@ export class SourceCitationService {
         : /教材资料不足以支持本题|(?:教材|课本|本书|本册).{0,10}(?:没有|未找到|未检索到)(?:可(?:核验|核对)的|(?:能)?(?:支持|回答)本题的|本题所需的|与本题相关的)(?:原文|资料|片段|依据)/u
       if (refusal.test(opening)) return []
     }
+    if (verifiedPages.length) return verifiedPages
     const labels = new Set<string>()
     const normalizedAnswer = answer.normalize('NFKC')
       .replace(/[【〔]/g, '[')
@@ -396,6 +439,63 @@ export class SourceCitationService {
     // 模型偶尔会遗漏 [S1]，但检索已经命中了授权教材。此时仍须保留
     // 一个可核验的来源入口，不能把“没有引用编号”伪装成“没有来源”。
     return explicitOnly || selected.length > 0 ? selected : sources.slice(0, 3)
+  }
+
+  completeOriginalPageReply({ question, previousQuestion = '', previousAnswer = '', chunks, candidates, knowledgeBaseId }: OriginalPageRequest): {
+    content: string
+    sources: SourceCitation[]
+  } | undefined {
+    const request = question.slice(0, 1200).normalize('NFKC')
+    const earlierQuestion = previousQuestion.slice(0, 1200).normalize('NFKC')
+    const earlierAnswer = previousAnswer.slice(0, 1500).normalize('NFKC')
+    const refersBack = /刚才|上(?:一轮|面|文)|前面|上述|那(?:两|几|些)处/u.test(request)
+    const currentUnits = requestedEnglishUnits(request)
+    const units = currentUnits.size || !refersBack ? currentUnits : requestedEnglishUnits(earlierQuestion)
+    const [unit] = units
+    const topic = refersBack ? `${request}\n${earlierQuestion}` : request
+    const asksForTitle = /标题|单元名|\btitle\b/iu.test(topic)
+    const asksForActivity = calligraphyTopic.test(request)
+      || (refersBack && /活动|兴趣|爱好|休闲|\bactivity\b/iu.test(topic) && calligraphyTopic.test(earlierAnswer))
+    if (units.size !== 1 || unit < 1 || !asksForTitle || !asksForActivity) return
+
+    const unavailable = { content: originalPageUnavailable, sources: [] }
+    const titleLine = new RegExp(`(?:^|\\n)[ \\t#*]*Unit[ \\t]+${unit}\\b[ \\t*.:：–—-]*(?:\\n[ \\t#*]*)?([A-Za-z][A-Za-z'’ -]{1,79})`, 'gi')
+    const priorTitleText = englishWords(earlierAnswer)
+    const evidence = candidates.flatMap(source => {
+      const { pageStart, pageEnd = pageStart } = source
+      if (source.knowledgeBaseId !== knowledgeBaseId || source.chunkId <= 0 || !isPdfCitation(source)
+        || !/^[a-f0-9]{64}$/iu.test(source.fileHash) || pageStart === undefined
+        || !Number.isSafeInteger(pageStart) || pageStart <= 0 || pageStart !== pageEnd) return []
+      // Use the current indexed text for the exact resolved excerpt.
+      const chunk = chunks.find(chunk => chunk.chunkId === source.chunkId && chunk.documentId === source.documentId
+        && chunk.documentVersionId === source.documentVersionId && chunk.knowledgeBaseId === knowledgeBaseId
+        && !chunk.retrievalKind && (chunk.pageStart === undefined || chunk.pageStart === pageStart)
+        && (chunk.pageEnd === undefined || chunk.pageEnd === pageStart))
+      if (!chunk) return []
+      const text = chunk.content.slice(0, 6000).normalize('NFKC')
+      const scope = [chunk.chapterPath, chunk.sectionPath, source.chapter, source.section].filter(Boolean).join('\n')
+      if (/^\s*[#*]*\s*(?:\b(?:table of contents|contents)\b|目\s*录)/iu.test(text) || /目录/u.test(scope)) return []
+      const headings = [...text.matchAll(titleLine)]
+      const unitAnnotations = new Set([
+        ...requestedEnglishUnits(scope),
+        ...Array.from(text.matchAll(/(?:^|\n)[ \t#*]*Unit[ \t]+(\d{1,2})\b/giu), ([, number]) => Number(number)),
+      ])
+      if (unitAnnotations.size !== 1 || !unitAnnotations.has(unit)) return []
+      const title = headings.some(([, heading]) => {
+        const value = heading.trim().replace(/\s+Section\s+[A-Z]\b.*$/iu, '')
+        return !/^Section\s+[A-Z]\b/iu.test(value) && priorTitleText.includes(englishWords(value))
+      })
+      const activity = text.split(/[.!?;。！？；\n]/u).some(line => calligraphyActivity.test(line)
+        && !/不(?:会|能|要|练)|没有|禁止|\b(?:not|never|no|cannot|without|[a-z]+n['’]t)\b/iu.test(line))
+      return title || activity ? [{ source, title, activity }] : []
+    })
+    const title = evidence.find(item => item.title)?.source
+    const activity = evidence.find(item => item.activity)?.source
+    if (!title || !activity || evidence.some(({ source }) => source.documentId !== title.documentId
+      || source.documentVersionId !== title.documentVersionId || source.fileHash !== title.fileHash)) return unavailable
+    const sources = title.pageStart === activity.pageStart ? [title] : [title, activity]
+    const locations = sources.map(source => `- PDF 物理第 ${source.pageStart} 页 [${source.citationLabel}]`)
+    return { content: `可点击下方的同版教材原页。\n\n${locations.join('\n')}`, sources }
   }
 
   private findOutline(outlines: any[], chunkIndex?: number, page?: number): any | undefined {

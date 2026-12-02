@@ -797,7 +797,7 @@ async function transcribePages(pageIds: string[]) {
       transcribeIntents.delete(id)
       pendingTranscribeRecovery.value = transcribeIntents.size > 0
       const state = view.pages.find(item => item.id === id)?.agent
-      if ((desktopPageSolve.value || mobileCollection.value) && (state?.status === 'uncertain' || state?.status === 'failed')) continue
+      if ((desktopPageFlow.value || mobileCollection.value) && (state?.status === 'uncertain' || state?.status === 'failed')) continue
       if (state?.status !== 'ready' && !view.candidates.some(item => photoCandidateOnPage(item, id))) {
         error.value = state?.message || '整页识别未完成，请在原图上人工框选题目。'
         selectPage(id)
@@ -832,7 +832,7 @@ async function transcribePages(pageIds: string[]) {
         if (intent.rejected && state?.requestId !== intent.requestId) transcribeIntents.delete(id)
         if (transcribeIntents.has(id) && (!state || state.requestId !== intent.requestId || state.status === 'running')) { pendingTranscribeRecovery.value = true; scheduleAgentRefresh() }
         if (state?.status === 'ready' && view.candidates.some(item => photoCandidateOnPage(item, id))) { error.value = ''; continue }
-        if ((desktopPageSolve.value || mobileCollection.value) && state?.requestId === intent.requestId && (state.status === 'uncertain' || state.status === 'failed')) { error.value = ''; continue }
+        if ((desktopPageFlow.value || mobileCollection.value) && state?.requestId === intent.requestId && (state.status === 'uncertain' || state.status === 'failed')) { error.value = ''; continue }
       } catch { pendingTranscribeRecovery.value = true; scheduleAgentRefresh() /* Preserve the original request identity. */ }
       selectPage(id)
       break

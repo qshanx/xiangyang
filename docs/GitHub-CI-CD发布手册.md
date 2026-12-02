@@ -100,7 +100,7 @@ bash scripts/local-release.sh auto "$release_sha" --deploy-prepared "$bundle_sha
 
 ## 测试环境现状与目标
 
-**当前没有一套独立、可部署的测试环境。** 本地 `scripts/pre-release-check.sh --ci` 是代码验证；`release-gate.yml` 是对已发布 main SHA 的真实验收，二者都不等于独立 staging 服务器。
+**当前没有一套独立、可部署的测试环境。** 本地代码验证使用 `bash scripts/local-ci.sh`。`release-gate.yml` 针对已发布版本执行生产只读健康检查。真实教材回读、问答及来源核验见[教材部署与验收流程](textbook-deployment-workflow.md)。
 
 正式测试环境应建立 GitHub Environment `staging`，并与生产隔离：
 

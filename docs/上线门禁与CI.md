@@ -14,10 +14,10 @@
 发布前建议在干净工作树执行：
 
 ```bash
-bash scripts/pre-release-check.sh --ci
+bash scripts/local-ci.sh
 ```
 
-该命令不访问线上环境，包含仓库安全检查、后端/前端/OCR 构建与测试、教材 RAG 规则校验和 AI 网关协议测试。它是发布人员的本地责任，而非 GitHub 的远端强制门禁；本地失败时不得创建发布标签。
+本地 CI 按受影响范围选择检查。兼容命令 `bash scripts/pre-release-check.sh --ci` 转交同一入口。发布前按[本地 CI 与发布门禁](local-ci.md)核对发布提交的可信检查记录。
 
 ## 创建发布标签
 
@@ -44,16 +44,16 @@ git push origin release-20260901-1
 
 发布账号只能调用服务器上的固定发布脚本，不拥有 root shell。教材、用户上传和服务器 `.env` 不会写入 Git。
 
-## 发布后真实验收
+## 发布后健康检查和教材验收
 
-健康检查成功不等于教材问答可用。发布后必须运行以下任一种真实验收：
+对已发布版本执行只读健康检查，可手工运行 GitHub Actions 的「生产只读健康检查」，或使用本地兼容命令。
 
 ```bash
 XIANGYANG_ACCEPTANCE_BASE_URL=https://xiangyang.rippa.com \
   bash scripts/pre-release-check.sh --live
 ```
 
-或从 GitHub Actions 手工运行“上线 RAG 真实验收”，输入刚发布的完整 main SHA。验收会创建临时学生、选择教材、提问、验证模型回答和原文引用访问，并保存脱敏报告。
+健康检查核对 `/api/health`。真实教材问答、原页引用及浏览器路径按[教材部署与验收流程](textbook-deployment-workflow.md)执行，使用已授权的教材批次和专用验收账号，保留准确版本和报告。
 
 ## 备份边界
 

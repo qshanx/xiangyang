@@ -6,7 +6,8 @@
   </div>
 
   <template v-else-if="data">
-    <TodayLearningSection :plan="todayPlan" :plan-status="todayPlanState.status" :starting-item-ref="startingItemRef" :today-study-minutes="data.today?.studyMinutes ?? 0" :vocabulary-timing="vocabularyToday" @start="startPlanItem" @refresh="refreshTodayPlan" />
+    <WrongQuestionReviewHomeCard v-if="route.hash !== '#today-learning'" class="dashboard-review" :summary="wrongSummary" />
+    <TodayLearningSection :plan="todayPlan" :plan-status="todayPlanState.status" :starting-item-ref="startingItemRef" :today-study-minutes="data.today?.studyMinutes ?? 0" :vocabulary-timing="vocabularyToday" @start="startPlanItem" @refresh="refreshTodayPlan" @wrong-summary="wrongSummary = $event" />
 
     <details class="dashboard-more">
       <summary>更多学习内容<span v-if="todayPlan?.coachAction"> · 有待执行行动</span></summary>
@@ -76,7 +77,9 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
+import type { WrongQuestionSummary } from '@/modules/wrong-question-correction'
+import WrongQuestionReviewHomeCard from '@/components/WrongQuestionReviewHomeCard.vue'
 import { subjectColor } from '@/config/subjectColors'
 import { getStudentDashboard, vocabularyApi } from '@/api/student'
 import { learningInsightHttpAdapter } from '@/api/learning-insight'
@@ -92,7 +95,9 @@ import LearningInsightCard from '@/components/LearningInsightCard.vue'
 import TodayLearningSection from '@/components/TodayLearningSection.vue'
 import StudentFamilyAgreements from '@/components/StudentFamilyAgreements.vue'
 
+const route = useRoute()
 const router = useRouter()
+const wrongSummary = ref<WrongQuestionSummary | null>(null)
 const loading = ref(true)
 const error = ref('')
 const data = ref<any>(null)
@@ -201,6 +206,7 @@ onMounted(() => { loadDashboard(); refreshTodayPlan() })
 </script>
 
 <style scoped>
+.dashboard-review { margin-bottom:20px; }
 .student-dashboard { max-width: 1200px; min-width: 0; }
 .dashboard-more { margin-top: 12px; }
 .dashboard-more > summary { width: fit-content; min-height: 40px; display: flex; align-items: center; gap: 8px; list-style: none; color: var(--color-brand-ink); font-size: 13px; font-weight: 700; cursor: pointer; }

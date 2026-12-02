@@ -64,6 +64,11 @@
           <template #default="{row}">"{{ (row.systemPrompt || '').substring(0, 60) }}..."</template>
         </el-table-column>
         <el-table-column prop="createdAt" label="创建时间" width="170" />
+        <el-table-column v-if="canConfigure" label="生效审计" min-width="104">
+          <template #default="{ row }">
+            <el-button v-if="row.coachEnabled" link type="primary" @click="openUsage(row)">查看采用</el-button>
+          </template>
+        </el-table-column>
         <el-table-column label="操作" width="192" fixed="right" v-if="canConfigure" align="center">
           <template #default="{row}">
             <template v-if="scopeEditor?.id === row.id">
@@ -81,6 +86,25 @@
       </el-table>
       <el-pagination v-model:current-page="p.page" v-model:page-size="p.pageSize" :total="p.total" :disabled="!!scopeEditor" layout="total,sizes,prev,pager,next" @change="fetchData" style="margin-top:16px" />
     </el-card>
+
+    <el-dialog v-model="usageOpen" :title="`生效审计 · ${usageTarget?.name ?? ''}`" width="min(600px, 94vw)" append-to-body @close="cancelUsage">
+      <p>这里显示配置教练通过网关收到正文的采用记录。</p>
+      <p v-if="usageState === 'loading'" role="status">正在读取采用记录…</p>
+      <el-alert v-else-if="usageState === 'failed'" type="error" title="暂时无法读取采用记录" :closable="false" show-icon />
+      <el-descriptions v-else-if="usage" :column="1" border>
+        <el-descriptions-item label="当前版本">{{ usage.currentVersion ?? '暂无已发布版本' }}</el-descriptions-item>
+        <el-descriptions-item label="当前版本最近采用">
+          {{ usage.currentUse ? formatUse(usage.currentUse) : '暂无采用记录' }}
+        </el-descriptions-item>
+        <el-descriptions-item label="所有版本最近采用">
+          {{ usage.latestUse ? `${usage.latestUse.version} · ${formatUse(usage.latestUse)}` : '暂无采用记录' }}
+        </el-descriptions-item>
+      </el-descriptions>
+      <template #footer>
+        <el-button :loading="usageState === 'loading'" @click="loadUsage">刷新记录</el-button>
+        <el-button @click="usageOpen = false">关闭</el-button>
+      </template>
+    </el-dialog>
 
     <el-dialog v-model="dialogVisible" :title="isEdit ? '编辑指令' : '新建指令'" width="min(680px, 94vw)" append-to-body class="coach-instruction-dialog">
       <el-form ref="formRef" :model="form" :rules="rules" label-width="120px">
@@ -142,6 +166,17 @@ import { captureSessionEpoch, isSessionEpochCurrent } from '@/modules/auth-sessi
 
 const auth = useAuthStore()
 const canConfigure = computed(() => auth.activeRole === 'admin_super')
+type InstructionUse = { modelAlias: string; usedAt: string }
+type InstructionUsage = {
+  currentVersion: string | null
+  currentUse: InstructionUse | null
+  latestUse: (InstructionUse & { version: string }) | null
+}
+const usageOpen = ref(false)
+const usageTarget = ref<{ id: number; name: string } | null>(null)
+const usage = ref<InstructionUsage | null>(null)
+const usageState = ref<'loading' | 'ready' | 'failed'>('loading')
+let usageRequest: AbortController | undefined
 const list = ref<any[]>([])
 const loading = ref(false)
 const dialogVisible = ref(false)
@@ -200,8 +235,48 @@ watch(canConfigure, allowed => {
   else {
     scopeEditor.value = null
     scopeOptions.value = null
+    usageOpen.value = false
+    cancelUsage()
   }
 }, { immediate: true })
+
+function cancelUsage() {
+  usageRequest?.abort()
+  usageRequest = undefined
+  usageTarget.value = null
+  usage.value = null
+}
+
+function openUsage(row: { id: number; name: string }) {
+  usageTarget.value = { id: row.id, name: row.name }
+  usageOpen.value = true
+  void loadUsage()
+}
+
+async function loadUsage() {
+  const target = usageTarget.value
+  if (!target || !canConfigure.value) return
+  const epoch = captureSessionEpoch()
+  usageRequest?.abort()
+  const controller = new AbortController()
+  usageRequest = controller
+  usageState.value = 'loading'
+  try {
+    const response = await request.get(`/prompt-admin/${target.id}/usage`, { signal: controller.signal })
+    if (usageRequest === controller && canConfigure.value && isSessionEpochCurrent(epoch)) {
+      usage.value = response.data
+      usageState.value = 'ready'
+    }
+  } catch {
+    if (usageRequest === controller && canConfigure.value && isSessionEpochCurrent(epoch)) {
+      usageState.value = 'failed'
+    }
+  }
+}
+
+function formatUse(entry: InstructionUse) {
+  return `${new Date(entry.usedAt).toLocaleString('zh-CN')} · ${entry.modelAlias}`
+}
 
 async function loadScopeOptions() {
   if (!canConfigure.value) return

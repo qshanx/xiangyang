@@ -31,6 +31,16 @@ test('split CRLF frames complete only on done and preserve answer metadata', asy
   assert.deepEqual(f.calls.map(c => c[0]), ['stream'])
 })
 
+test('done 正文覆盖已展示的草稿，保留流式首段与引用', async () => {
+  const f = fixture(stream(
+    'data: {"t":"已读到定理。"}\n\ndata: {"t":"见 PDF 第 33 页。"}\n\n',
+    'event: done\ndata: {"content":"已读到定理。请点开教材原页。","sources":[{"pageStart":10}]}\n\n',
+  ))
+  assert.deepEqual(await sendChatTurn(f.input), { content: '已读到定理。请点开教材原页。', sources: [{ pageStart: 10 }] })
+  assert.deepEqual(f.texts, ['已读到定理。', '已读到定理。见 PDF 第 33 页。'])
+  assert.deepEqual(f.calls.map(call => call[0]), ['stream'])
+})
+
 for (const text of ['', 'data: {"t":"半截回答"}\n\n']) {
   test(`EOF without done recovers using the original identity (${text ? 'partial' : 'empty'})`, async () => {
     const f = fixture(stream(text))

@@ -188,6 +188,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'dashboard', name: 'TeacherDashboard', component: () => import('@/views/teacher/Dashboard.vue'), meta: { title: '教师工作台', workspace: 'teaching' } },
       { path: 'product-analytics', name: 'ProductAnalytics', component: () => import('@/views/admin/ProductAnalytics.vue'), meta: { title: '客户使用分析', workspace: 'management' } },
       { path: 'management', name: 'TeacherManagement', component: () => import('@/views/admin/ManagementDashboard.vue'), meta: { title: '管理工作区', workspace: 'management' } },
+      { path: 'school-organization', name: 'SchoolOrganization', component: () => import('@/views/admin/SchoolOrganization.vue'), meta: { title: '学校与任职', workspace: 'management', roles: ['admin_super'] } },
       // 系统管理
       { path: 'users', name: 'TeacherUsers', component: () => import('@/views/admin/Users.vue'), meta: { title: '用户管理', workspace: 'management' } },
       { path: 'roles', name: 'TeacherRoles', component: () => import('@/views/admin/Roles.vue'), meta: { title: '角色权限', workspace: 'management' } },

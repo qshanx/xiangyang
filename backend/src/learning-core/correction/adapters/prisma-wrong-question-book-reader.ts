@@ -5,6 +5,13 @@ import { isPrivateCoachCardSource } from './prisma/coach-card-wrong-questions'
 import type { WrongQuestionBookReader } from '../implementation/wrong-question-book-reader'
 import { requireCanonicalNumericLearningRef } from '../../implementation/require-command-learning-ref'
 import { IMAGE_FIRST_WRONG_QUESTION_TITLE } from './prisma/uploaded-wrong-question-state'
+import { projectReviewSchedule, reviewDateOffset, reviewLocalDate } from '../implementation/wrong-question-review-schedule'
+
+const reviewScheduleSelect = {
+  reviewAnchorDate: true,
+  reviewCycleId: true,
+  reviewCompletedThrough: true,
+} satisfies Prisma.WrongQuestionSelect
 
 const wrongQuestionSelect = {
   id: true,
@@ -21,6 +28,7 @@ const wrongQuestionSelect = {
   correctAnswer: true,
   errorReason: true,
   wrongCount: true,
+  ...reviewScheduleSelect,
   uploadCoachCard: true,
   sourceImage: { select: { id: true } },
   coachingState: true,
@@ -93,6 +101,9 @@ type WrongQuestionBookStore = {
       orderBy: { createdAt: 'desc' }
       select: { id: true }
     }): Promise<{ id: number } | null>
+    findReviewSummary?(userId: number, latestAnchorDate: Date): Promise<Array<Pick<
+      WrongQuestionRow, 'id' | keyof typeof reviewScheduleSelect
+    > & { question: { title: string } }>>
   }
   question: {
     findMany(args: {
@@ -114,6 +125,20 @@ export function createPrismaWrongQuestionBookStore(prisma: PrismaClient): WrongQ
       findMany: args => prisma.wrongQuestion.findMany(args),
       countSummary: args => prisma.wrongQuestion.count(args),
       findNextSummary: args => prisma.wrongQuestion.findFirst(args),
+      findReviewSummary: (userId, latestAnchorDate) => prisma.wrongQuestion.findMany({
+        where: {
+          userId,
+          photoSupersededAt: null,
+          wrongCount: 0,
+          OR: [{ correctionStatus: null }, { correctionStatus: 'resolved' }],
+          sourceType: { not: 'student_upload' },
+          question: { reviewStatus: { not: 'retired' } },
+          reviewAnchorDate: { lte: latestAnchorDate },
+          reviewCycleId: { not: null },
+          reviewCompletedThrough: { in: [0, 3] },
+        },
+        select: { id: true, ...reviewScheduleSelect, question: { select: { title: true } } },
+      }),
     },
     question: {
       findMany: args => prisma.question.findMany(args),
@@ -129,6 +154,7 @@ export class PrismaWrongQuestionBookReader implements WrongQuestionBookReader {
 
   async list(actorRef: string): Promise<WrongQuestionBookLegacyItem[]> {
     const userId = requireCanonicalNumericLearningRef(actorRef, 'student')
+    const today = reviewLocalDate(new Date())
     const wrongQuestions = await this.store.wrongQuestion.findMany({
       where: { userId, photoSupersededAt: null },
       orderBy: { createdAt: 'desc' },
@@ -153,6 +179,10 @@ export class PrismaWrongQuestionBookReader implements WrongQuestionBookReader {
 
     return wrongQuestions.map(item => {
       const question = questionById.get(item.questionId)
+      const reviewSchedule = item.wrongCount === 0 && (item.correctionStatus == null || item.correctionStatus === 'resolved')
+        && item.sourceType !== 'student_upload' && question && question.reviewStatus !== 'retired'
+        ? projectReviewSchedule(item, today)
+        : undefined
       const canCorrectOriginal = item.sourceType === PRIVATE_COACH_CARD_ORIGIN && item.correctionStatus === 'pending'
         && item.wrongCount > 0 && Number.isSafeInteger(item.stateVersion) && Number(item.stateVersion) > 0
         && Number.isSafeInteger(item.errorOccurrenceCount) && Number(item.errorOccurrenceCount) > 0
@@ -211,14 +241,15 @@ export class PrismaWrongQuestionBookReader implements WrongQuestionBookReader {
           ? { errorOccurrenceCount: item.errorOccurrenceCount }
           : {}),
         resolved: item.wrongCount === 0,
+        ...(reviewSchedule ? { reviewSchedule } : {}),
         createdAt: item.createdAt.toISOString(),
       }
     })
   }
 
   /**
-   * Count-only aggregation: every query projects ids (or counts) only and never
-   * loads question content, answers, or the heavyweight coachingState JSON.
+   * Lightweight aggregation projects counts, ids, and the review calendar with
+   * original titles. It loads neither answers nor the coachingState JSON.
    * "Started" follows the legacy list semantics in one ranked read: among all
    * pending rows, the newest one whose (session.coachingState ??
    * wrongQuestion.coachingState).version > 0 wins, regardless of which side
@@ -226,6 +257,7 @@ export class PrismaWrongQuestionBookReader implements WrongQuestionBookReader {
    */
   async summary(actorRef: string): Promise<WrongQuestionBookSummary> {
     const userId = requireCanonicalNumericLearningRef(actorRef, 'student')
+    const today = reviewLocalDate(new Date())
     const pendingFilter = { userId, photoSupersededAt: null, wrongCount: { gt: 0 } }
     const pendingCount = await this.store.wrongQuestion.countSummary({ where: pendingFilter })
     const resolvedCount = await this.store.wrongQuestion.countSummary({ where: { userId, photoSupersededAt: null, wrongCount: { equals: 0 } } })
@@ -245,11 +277,32 @@ export class PrismaWrongQuestionBookReader implements WrongQuestionBookReader {
       orderBy: { createdAt: 'desc' },
       select: { id: true },
     })
+    const reviewRows = await this.store.wrongQuestion.findReviewSummary?.(userId, reviewDateOffset(new Date(today), -3)) ?? []
+    const dueReviews = reviewRows.flatMap(row => {
+      const next = projectReviewSchedule(row, today)?.next
+      if (!next?.isDue || !row.reviewAnchorDate) return []
+      return [{
+        id: row.id,
+        review: {
+          title: row.question.title,
+          correctionDate: row.reviewAnchorDate.toISOString().slice(0, 10),
+          dueDate: next.dueDate,
+          round: next.round,
+          isDueToday: next.dueDate === today,
+        },
+      }]
+    }).sort((a, b) => a.review.dueDate.localeCompare(b.review.dueDate) || a.id - b.id)
+    const firstDueReview = dueReviews[0]
     return {
       pendingCount,
       resolvedCount,
       nextWrongRef: next ? `wrong-question:${next.id}` : null,
       nextWrongCoachingStarted: started !== null,
+      ...(firstDueReview ? {
+        reviewDueCount: dueReviews.length,
+        nextReviewWrongRef: `wrong-question:${firstDueReview.id}`,
+        nextReview: firstDueReview.review,
+      } : {}),
     }
   }
 }

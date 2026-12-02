@@ -1,7 +1,9 @@
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
+import { HttpException } from '@nestjs/common'
 import { HEADERS_METADATA } from '@nestjs/common/constants'
-import type { LearningUnit, WrongQuestionBook } from '../src/learning-core/public/v1'
+import { LearningCoreError, type LearningUnit, type WrongQuestionBook } from '../src/learning-core/public/v1'
+import { StudentController } from '../src/student/student.controller'
 import { StudentWrongQuestionLifecycleController } from '../src/student/student-wrong-question-lifecycle.controller'
 
 test('canonical correction validates the source fence then delegates grading to LearningUnit', async () => {
@@ -27,4 +29,21 @@ test('canonical correction rejects a retired history projection before invoking 
 
   await assert.rejects(() => controller.correct('wrong-question:9', { schemaVersion: 1, answer: 'A', expectedSourceVersion: 'a'.repeat(64), expectedStateVersion: 2, roundRef: 'learning-round:7', expectedRoundStateVersion: 3 }, { user: { id: 8, activeRole: 'student' }, headers: { 'idempotency-key': 'key' } }))
   assert.equal(calls, 0)
+})
+
+test('wrong-question review maps the owner’s resource denial to HTTP 404', async () => {
+  const learningUnit = {
+    execute: async () => { throw new LearningCoreError('not_found', '错题不存在或无权访问') },
+  } as unknown as LearningUnit
+  const controller = new StudentController({} as any, {} as any, {} as any, {} as any, learningUnit, {} as any)
+
+  await assert.rejects(
+    controller.reviewWrongQuestion(9, { answer: 'A' }, { user: { id: 8 }, headers: {} }),
+    (error: unknown) => {
+      assert.ok(error instanceof HttpException)
+      assert.equal(error.getStatus(), 404)
+      assert.deepEqual(error.getResponse(), { code: 'not_found', message: '错题不存在或无权访问' })
+      return true
+    },
+  )
 })
