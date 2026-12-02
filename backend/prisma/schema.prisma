@@ -122,6 +122,7 @@ model User {
   studentProfile StudentProfile?
   parentProfile  ParentProfile?
   teacherProfile TeacherProfile?
+  schoolAppointments SchoolTeacher[]
   identityAccountMutationReceipts IdentityAccountMutationReceipt[]
   vocabularyDemoDatasets VocabularyDemoDataset[]
   vocabularyDirectionStates VocabularyDirectionState[]
@@ -868,6 +869,38 @@ model KnowledgePoint {
 // ═════════════════════════════════════════════════════════════════════
 // 第四部分：班级体系（★ 新增 3 模型）
 // ═════════════════════════════════════════════════════════════════════
+
+/// 学校行政机构和教师任职由组织管理拥有。
+model School {
+  id        Int      @id @default(autoincrement())
+  name      String   @db.VarChar(100)
+  code      String   @unique @db.VarChar(50)
+  status    Int      @default(1)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  appointments SchoolTeacher[]
+
+  @@map("schools")
+  @@schema("public")
+}
+
+model SchoolTeacher {
+  schoolId  Int      @map("school_id")
+  teacherId Int      @map("teacher_id")
+  role      String   @db.VarChar(20)
+  status    Int      @default(1)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  school  School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  teacher User   @relation(fields: [teacherId], references: [id], onDelete: Restrict)
+
+  @@id([schoolId, teacherId])
+  @@index([teacherId])
+  @@map("school_teachers")
+  @@schema("public")
+}
 
 /// 班级 — 教师管理学生的基本单元
 model Class {
