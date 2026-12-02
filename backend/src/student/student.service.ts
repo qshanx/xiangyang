@@ -587,7 +587,7 @@ export class StudentService {
         if (chunks.length !== sources.length || !chunks.length && instruction.requiresKnowledgeBase) {
           articleNotice ??= '这次暂时无法核对教材正文的来源。你可以重试，或者先问我相关的词组和语法。'
         }
-      } else if (!instruction.requiresKnowledgeBase && freshOrdinaryTurn && !dto.agentSubmission) {
+      } else if (!instruction.requiresKnowledgeBase && kbIds.length > 0 && freshOrdinaryTurn && !dto.agentSubmission) {
         const retrievalHistory = historyMessages.filter(row => !row.contextKind)
         const material = await this.retrieval.readConversationContext(dto.content, kbIds, retrievalHistory, [], false)
         sources = await this.sourceCitations.resolve(material.chunks)
