@@ -132,6 +132,33 @@ test('ordinary reconnect refuses a different or incomplete prefix and preserves 
   }
 })
 
+const firstStreamText = '三角形有三条边。'
+const reconnectText = firstStreamText + '三角形也有三个角。'
+for (const [name, content, accepts] of [
+  ['extending the latest visible text', reconnectText + '内角和为180度。', true],
+  ['rewriting the newly visible text', firstStreamText + '三角形有四个角。', false],
+  ['truncating the newly visible text', firstStreamText + '三角形也有', false],
+]) {
+  test('ordinary reconnect completion checks for ' + name, async () => {
+    const f = fixture(null)
+    delete f.input.fallback
+    f.input.reconnect = true
+    const message = text => 'data: ' + JSON.stringify({ t: text }) + '\n\n'
+    const done = 'event: done\ndata: ' + JSON.stringify({ id: 42, content }) + '\n\n'
+    f.input.stream = async request => {
+      f.calls.push(['stream', request])
+      return f.calls.length === 1 ? stream(message(firstStreamText))
+        : stream(message(firstStreamText), message(reconnectText.slice(firstStreamText.length)), done)
+    }
+    const pending = sendChatTurn(f.input)
+    if (accepts) assert.deepEqual(await pending, { id: 42, content })
+    else await assert.rejects(pending, /恢复的回答与已显示的内容不一致/)
+    assert.deepEqual(f.texts, [firstStreamText, reconnectText])
+    assert.deepEqual(f.calls.map(call => call[0]), ['stream', 'recover', 'stream'])
+    assert.equal(f.calls[0][1], f.calls[2][1])
+  })
+}
+
 test('done terminates a still-open connection without waiting for EOF', async () => {
   let cancelled = false
   const f = fixture(new Response(new ReadableStream({
