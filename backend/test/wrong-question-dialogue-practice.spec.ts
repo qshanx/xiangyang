@@ -1,5 +1,6 @@
 import { test, beforeEach } from 'node:test'
 import * as assert from 'node:assert/strict'
+import { englishPhotoChoices } from './fixtures/photo-practice-first-answer'
 import { StudentUploadedWrongQuestionService } from '../src/student/student-uploaded-wrong-question.service'
 import { dialogueProgress, publicDialoguePractice, validateDialogueTurn } from '../src/student/wrong-question-dialogue-practice'
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
@@ -1451,13 +1452,6 @@ test('desktop objective grading uses the saved independent check only for its un
   }
  }
 })
-
-const englishPhotoChoices = [
- { stem: 'Last night my sister _____ a song for us, and everyone loved it.', words: ['sing', 'sang', 'singed', 'sung'], correct: 'B',
-  explanation: 'Last night 表示过去，sing 的过去式是 sang。' },
- { stem: 'We _____ our teacher in the school library two hours ago.', words: ['see', 'seed', 'saw', 'seen'], correct: 'C',
-  explanation: 'Two hours ago 表示过去，see 的过去式是 saw。' },
-]
 
 test('桌面英语单选旧题用同题独立复核恢复判分并保留不确定状态', async t => {
  const modes = ['consistent', 'missing', 'conflicting', 'wrong', 'ambiguous', 'insufficient', 'disagreement', 'reason', 'another-subject'] as const
