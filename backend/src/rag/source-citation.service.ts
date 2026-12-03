@@ -3,7 +3,7 @@ import { PrismaClient } from '@prisma/client'
 import type { BoundCoachAnswer } from './ai-coach-answer-context'
 import type { ChunkResult } from './retrieval.service'
 import { readBlockSourcePages, readTextbookBlockSourceMetadata } from '../blockify/blockify.types'
-import { calligraphyActivity, calligraphyTopic, englishUnitHeadings, hasEnglishUnitActivity, requestedEnglishUnits } from './textbook-unit-evidence'
+import { calligraphyActivity, calligraphyTopic, englishUnitHeadings, englishUnitPageNumbers, hasEnglishUnitActivity, requestedEnglishUnits } from './textbook-unit-evidence'
 
 const pageToken = String.raw`[−-]?\d+(?:\.\d+)?`
 function pdfPageRange(token: string) {
@@ -65,7 +65,7 @@ function supportsEnglishUnitPage(text: string, scope: string, unit: number): boo
   if (/目录/u.test(scope) || /^\s*[#*]*\s*(?:\b(?:table of contents|contents)\b|目\s*录)/iu.test(text)) return false
   const annotations = new Set([
     ...requestedEnglishUnits(scope),
-    ...Array.from(text.matchAll(/(?:^|\n)[ \t#*]*Unit[ \t]+(\d{1,2})\b/giu), ([, number]) => Number(number)),
+    ...englishUnitPageNumbers(text),
   ])
   return annotations.size === 1 && annotations.has(unit)
 }

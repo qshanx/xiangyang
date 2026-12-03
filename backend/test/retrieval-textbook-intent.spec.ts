@@ -92,7 +92,7 @@ test('英文单元原页追问同时召回标题与 Top 5 之外的活动正文'
   const document = { id: 90400, knowledgeBaseId: 90070, fileName: '八年级上册英语合成教材.pdf', _count: { chunks: 9 } }
   const title = { chapterLabel: 'UNIT 1', chapterTitle: 'A Fresh Start', pageStart: 21, pageEnd: 29, sections: [] }
   const chunks = [
-    [21, 'UNIT 1 A Fresh Start. Section A.', 'UNIT 1 A Fresh Start'],
+    [21, 'UNIT\n1 A Fresh Start\nSection A', 'UNIT 1 A Fresh Start'],
     ...[22, 23, 24, 25, 26].map(page => [page, 'An exercise about school supplies.', 'UNIT 1 A Fresh Start']),
     [27, 'The class practises calligraphy after school.', 'UNIT 1 A Fresh Start'],
     [29, 'The students practice calligraphy on Friday.', 'UNIT 1 A Fresh Start'],
@@ -116,7 +116,7 @@ test('英文单元原页追问同时召回标题与 Top 5 之外的活动正文'
     { role: 'assistant', content: '本单元标题是 A Fresh Start，活动是练书法。' },
   ])
   const pages = material.chunks.map(chunk => chunk.pageStart)
-  assert.ok(pages.includes(21), '活动命中不能把标题挤出')
+  assert.equal(pages[0], 21, '跨行的标题正文仍优先召回')
   assert.ok(pages.includes(27) || pages.includes(29), '召回独立的活动原文块')
   assert.ok(!pages.includes(37), '排除另一单元的同名活动')
 })

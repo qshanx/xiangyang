@@ -882,8 +882,9 @@ export class StudentService {
         originalPageSources = originalPageReply.sources
         responseLength = answer.length
       } else {
-        const unit = verifyPdfCitations && selectedKbIds.length === 1 && !conversationTurn.articleFocused
-          && !dto.attachments?.length && dto[processTurn]?.resumeContent === undefined ? englishUnitExample(dto.content) : undefined
+        const unit = verifyPdfCitations && candidateSources.some(isPdfCitation) && selectedKbIds.length === 1
+          && !conversationTurn.articleFocused && !dto.attachments?.length && dto[processTurn]?.resumeContent === undefined
+          ? englishUnitExample(dto.content) : undefined
         if (unit !== undefined) {
           const pages = await this.sourceCitations.prepareUnitExamplePages(unit, selectedKbIds[0], chunks, candidateSources)
           chunks = pages.chunks
@@ -2913,8 +2914,9 @@ async *streamMessage(
       yield* persistReply(originalPageReply.content, originalPageReply.sources)
       return
     }
-    const unit = verifyPdfCitations && selectedKbIds.length === 1 && !fixedTextbookEvidence && !dto.attachments?.length
-      && dto[processTurn]?.resumeContent === undefined ? englishUnitExample(dto.content) : undefined
+    const unit = verifyPdfCitations && candidateSources.some(isPdfCitation) && selectedKbIds.length === 1
+      && !fixedTextbookEvidence && !dto.attachments?.length && dto[processTurn]?.resumeContent === undefined
+      ? englishUnitExample(dto.content) : undefined
     if (unit !== undefined) {
       const pages = await this.sourceCitations.prepareUnitExamplePages(unit, selectedKbIds[0], chunks, candidateSources)
       if (pages.sources.length === 0) {
