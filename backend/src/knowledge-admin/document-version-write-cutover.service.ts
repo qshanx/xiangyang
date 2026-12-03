@@ -1,12 +1,14 @@
 import { ConflictException, Inject, Injectable, Optional } from '@nestjs/common'
 import { createHash, randomUUID } from 'node:crypto'
-import { PrismaClient } from '@prisma/client'
+import { PrismaClient, type Prisma } from '@prisma/client'
 import { DOCUMENT_VERSION_SOURCE_STORAGE, DocumentVersionSourceStorage } from './document-versioning.ports'
 import { DocumentImportService } from './document-import.service'
 import { DocumentVersioningService, type DocumentPromotionWork } from './document-versioning.service'
 import type { ParsedDocumentCandidate } from './document-version-artifact-compiler'
+import type { TextbookPdfCompileOptions } from './textbook-pdf-pages'
 
 type EntryKind = 'upload' | 'confirm' | 'archive' | 'zip_member' | 'verified_import'
+type RecordAcceptedJob = (tx: Prisma.TransactionClient, command: AcceptedWriteCommand) => Promise<void>
 
 export type AcceptedWriteCommand = {
   commandRef: string
@@ -55,8 +57,8 @@ export class DocumentVersionWriteCutover {
     return this.accept({ ...input, entryKind: 'archive' })
   }
 
-  async acceptVerifiedTextbook(input: Omit<OnlineWriteInput, 'entryKind'> & { expectedSourceHash: string; reviewFingerprint: string }): Promise<AcceptedWriteCommand> {
-    return this.accept({ ...input, entryKind: 'verified_import' })
+  async acceptVerifiedTextbook(input: Omit<OnlineWriteInput, 'entryKind'> & { expectedSourceHash: string; reviewFingerprint: string }, recordJob?: RecordAcceptedJob): Promise<AcceptedWriteCommand> {
+    return this.accept({ ...input, entryKind: 'verified_import' }, recordJob)
   }
 
   /** Read-only replay classification; accept() still verifies the actual source bytes. */
@@ -76,7 +78,7 @@ export class DocumentVersionWriteCutover {
     return this.versioning.reconcileReadyImport({ ...context, commandRef: receipt.commandRef, documentId: receipt.documentId, versionRef: receipt.versionRef, sourceHash: receipt.sourceHash, allowHistoricalReplay: true })
   }
 
-  async accept(input: OnlineWriteInput): Promise<AcceptedWriteCommand> {
+  async accept(input: OnlineWriteInput, recordJob?: RecordAcceptedJob): Promise<AcceptedWriteCommand> {
     this.assertInput(input)
     if (!this.sourceStorage.acceptStaging) throw new ConflictException('版本化 staging capability 未装配')
     const staged = await this.sourceStorage.acceptStaging({
@@ -88,7 +90,7 @@ export class DocumentVersionWriteCutover {
       if (input.expectedSourceHash && staged.sha256 !== input.expectedSourceHash) {
         throw new ConflictException('已审核清单与教材原文件哈希不一致')
       }
-      const result = await (this.prisma as any).$transaction(async (tx: any) => {
+      const { command, discardStaging } = await (this.prisma as any).$transaction(async (tx: any) => {
         const canonicalIdentity = await this.canonicalIdentity(input, staged.sha256, tx)
         const fingerprint = this.fingerprint({ ...input, canonicalIdentity }, staged.sha256, staged.sizeBytes)
         await this.lock(tx, input.knowledgeBaseId, staged.sha256)
@@ -99,7 +101,9 @@ export class DocumentVersionWriteCutover {
         if (existing) {
           if (existing.canonicalFingerprint !== fingerprint) throw new ConflictException('idempotency_conflict')
           if (input.targetDocumentId !== undefined && existing.documentId !== input.targetDocumentId) throw new ConflictException('idempotency_conflict')
-          return this.summary(existing, true)
+          const command = this.summary(existing, true)
+          await recordJob?.(tx, command)
+          return { command, discardStaging: true }
         }
         if (input.entryKind === 'archive') {
           const receipt = await tx.documentVersionWriteReceipt.create({ data: {
@@ -107,7 +111,7 @@ export class DocumentVersionWriteCutover {
             knowledgeBaseId: input.knowledgeBaseId, actorId: input.actorId, sourceSha256: staged.sha256,
             sourceSizeBytes: staged.sizeBytes, status: 'accepted',
           } })
-          return this.summary(receipt, false)
+          return { command: this.summary(receipt, false), discardStaging: false }
         }
         let reservation = await tx.documentVersionSourceReservation.findUnique?.({
           where: { knowledgeBaseId_sourceSha256: { knowledgeBaseId: input.knowledgeBaseId, sourceSha256: staged.sha256 } },
@@ -154,14 +158,16 @@ export class DocumentVersionWriteCutover {
             documentId: reservation.documentId, status: 'accepted',
           },
         })
-        return this.summary({ ...receipt, sourceSha256: staged.sha256, document }, duplicate)
+        const command = this.summary({ ...receipt, sourceSha256: staged.sha256, document }, duplicate)
+        await recordJob?.(tx, command)
+        return { command, discardStaging: duplicate && input.entryKind !== 'verified_import' }
       })
       // A new reviewed-manifest revision reuses the immutable document root,
       // but still needs its staging source to compile the next version.
-      cleanupRequired = result.duplicate && input.entryKind !== 'verified_import'
+      cleanupRequired = discardStaging
       if (cleanupRequired) await this.cleanupAcceptedStaging(staged.storageObjectRef)
       cleanupRequired = false
-      return result
+      return command
     } catch (error: any) {
       if (cleanupRequired) await this.cleanupAcceptedStaging(staged.storageObjectRef)
       if (error?.code === 'P2002') return this.replayAfterUniqueConflict(input, staged.sha256, staged.sizeBytes)
@@ -202,10 +208,19 @@ export class DocumentVersionWriteCutover {
    * command; the immutable source and every published artifact are persisted
    * by the existing receipt-bound versioning flow. */
   async compileVerifiedTextbook(commandRef: string, parsed: ParsedDocumentCandidate, promotionWork?: DocumentPromotionWork): Promise<AcceptedWriteCommand> {
+    return this.compileTextbookCommand(commandRef, { parsed, promotionWork })
+  }
+
+  compileTextbookPdf(commandRef: string, physicalPdf: TextbookPdfCompileOptions) {
+    return this.compileTextbookCommand(commandRef, { physicalPdf })
+  }
+
+  private async compileTextbookCommand(commandRef: string, candidate: { parsed: ParsedDocumentCandidate; promotionWork?: DocumentPromotionWork } | { physicalPdf: TextbookPdfCompileOptions }): Promise<AcceptedWriteCommand> {
     if (!commandRef || !this.documentImport) throw new ConflictException('版本化在线编译 capability 未装配')
     let receipt = await (this.prisma as any).documentVersionWriteReceipt.findUnique({ where: { commandRef }, include: { document: true } })
     if (!receipt || receipt.entryKind !== 'verified_import') throw new ConflictException('已审核教材 receipt 不存在')
     if (receipt.status === 'ready') return this.summary(receipt, true)
+    const previousVersionRef = receipt.versionRef ?? undefined
     // An initial receipt starts at state 1.  Any accepted receipt with a
     // later state was durably reopened from a failed generation, so derive
     // its retry identity from persisted state as well as this request path.
@@ -231,14 +246,15 @@ export class DocumentVersionWriteCutover {
       retryStateVersion = recovered.stateVersion
     }
     if (!receipt.stagingObjectRef || !receipt.documentId) throw new ConflictException('已审核教材 staging 状态不可用')
-    const compiled = await this.documentImport.compileVerifiedTextbookCandidate({
+    const source = {
       documentId: receipt.documentId,
       stagingObjectRef: receipt.stagingObjectRef,
-      parsed,
-      promotionWork,
       receipt: { commandRef, expectedStateVersion: receipt.stateVersion, ...(retryStateVersion === undefined ? {} : { retryStateVersion }) },
-    })
-    if (compiled.status !== 'ready') throw new ConflictException(`已审核教材候选未通过: ${compiled.failureCode}`)
+    }
+    const compiled = 'physicalPdf' in candidate
+      ? await this.documentImport.compileTextbookPdf({ ...source, ...candidate, previousVersionRef })
+      : await this.documentImport.compileVerifiedTextbookCandidate({ ...source, ...candidate })
+    if (compiled.status !== 'ready') throw new ConflictException('physicalPdf' in candidate ? compiled.failureCode : `已审核教材候选未通过: ${compiled.failureCode}`)
     const completed = await (this.prisma as any).documentVersionWriteReceipt.findUnique({ where: { commandRef }, include: { document: true } })
     if (!completed) throw new ConflictException('已审核教材 receipt 在编译后丢失')
     return this.summary(completed, false)

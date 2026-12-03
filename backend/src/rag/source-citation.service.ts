@@ -516,7 +516,8 @@ export class SourceCitationService {
       if (source.knowledgeBaseId !== knowledgeBaseId || source.chunkId <= 0 || !source.documentVersionId
         || !isPdfCitation(source) || !/^[a-f0-9]{64}$/iu.test(source.fileHash)) return []
       const chunk = chunks.find(ch => ch.chunkId === source.chunkId && ch.documentId === source.documentId
-        && ch.documentVersionId === source.documentVersionId && ch.knowledgeBaseId === knowledgeBaseId && !ch.retrievalKind)
+        && ch.documentVersionId === source.documentVersionId && ch.knowledgeBaseId === knowledgeBaseId
+        && (!ch.retrievalKind || ch.retrievalKind === 'physical_page'))
       if (!chunk) return []
       const section = [chunk.chapterPath, chunk.sectionPath, source.chapter, source.section].filter(Boolean).join('\n')
       const pages = await this.originalPageExcerpts(chunk, source)

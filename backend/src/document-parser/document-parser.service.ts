@@ -39,15 +39,18 @@ import { Prisma, PrismaClient } from '@prisma/client'
 import * as crypto from 'crypto'
 import * as path from 'path'
 import * as fs from 'fs'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import sharp = require('sharp')
 import { OutlineService } from '../outline/outline.service'
 import { BlockifyService } from '../blockify/blockify.service'
 import { EmbeddingService } from '../rag/embedding.service'
-import { splitOcrPages } from '../ocr/ocr-pages.util'
 
 const mammoth = require('mammoth')
 const pdfParse = require('pdf-parse')
 const XLSX = require('xlsx')
 const { parse: csvParse } = require('csv-parse/sync')
+const renderPdfPage = promisify(execFile)
 
 type PageType = 'title_page' | 'copyright' | 'toc' | 'body' | 'exercise' | 'appendix' | 'reference' | 'noise'
 type DocumentType = 'textbook' | 'exam_outline' | 'curriculum' | 'teacher_book' | 'exam_paper' | 'reference_book' | 'knowledge_outline' | 'teaching_material' | 'other'
@@ -65,6 +68,10 @@ export interface ParsedContent {
   metadata?: Record<string, any>
 }
 
+type PdfPageContent = ParsedContent & { type: 'PAGE'; pageNumber: number; metadata: Record<string, any> }
+type PdfPageFailure = { pageNumber: number; reason: string }
+type PdfProcessingSummary = { pdfPages: { total: number; processed: number; ocrPages: number; ocrSucceeded: number; unavailablePages: number } }
+
 export interface ParseResult {
   fullText: string
   contents: ParsedContent[]
@@ -73,6 +80,28 @@ export interface ParseResult {
   rowCount?: number
   documentType?: DocumentType
   formatInfo?: Record<string, any>
+  pdfPageFailures?: PdfPageFailure[]
+}
+
+export interface PdfParseResult extends ParseResult {
+  pageCount: number
+  contents: PdfPageContent[]
+  pdfPageFailures: PdfPageFailure[]
+}
+
+export type PdfBookmark = { page: number; title: string; children?: PdfBookmark[] }
+
+async function readPdfBookmarks(doc: any, entries: any[], depth = 0): Promise<PdfBookmark[]> {
+  if (depth > 12) throw new Error('PDF_TOC_INVALID')
+  const result: PdfBookmark[] = []
+  for (const entry of entries) {
+    const children = entry.items?.length ? await readPdfBookmarks(doc, entry.items, depth + 1) : []
+    const dest = typeof entry.dest === 'string' ? await doc.getDestination(entry.dest) : entry.dest
+    if (!Array.isArray(dest) || dest[0] == null || !entry.title?.trim()) { result.push(...children); continue }
+    const index = typeof dest[0] === 'number' ? dest[0] : await doc.getPageIndex(dest[0])
+    result.push({ page: index + 1, title: entry.title.trim(), ...(children.length ? { children } : {}) })
+  }
+  return result
 }
 
 // PostgreSQL accepts large TEXT values, but bulk INSERTs containing an entire
@@ -158,7 +187,7 @@ export class DocumentParserService {
     private readonly embedder: EmbeddingService,
   ) {}
 
-  async parseDocument(docId: number): Promise<void> {
+  async parseDocument(docId: number): Promise<PdfProcessingSummary | void> {
     const doc = await this.prisma.knowledgeDocument.findUnique({ where: { id: docId } })
     if (!doc) { this.logger.warn(`[Parser] Document ${docId} not found, skipping`); return }
 
@@ -168,8 +197,11 @@ export class DocumentParserService {
     await this.prisma.knowledgeDocument.update({ where: { id: docId }, data: { chunkStatus: 1 } })
     this.logger.log(`[Parser] Start parsing doc ${docId}: ${doc.fileName}`)
 
+    const ext = path.extname(doc.fileName).toLowerCase()
+    const report: PdfProcessingSummary | undefined = ext === '.pdf'
+      ? { pdfPages: { total: 0, processed: 0, ocrPages: 0, ocrSucceeded: 0, unavailablePages: 0 } }
+      : undefined
     try {
-      const ext = path.extname(doc.fileName).toLowerCase()
       const SUPPORTED = new Set(['.pdf', '.docx', '.txt', '.md', '.xlsx', '.xls', '.csv'])
 
       if (!SUPPORTED.has(ext)) {
@@ -182,14 +214,25 @@ export class DocumentParserService {
 
       if (!fs.existsSync(doc.filePath)) {
         this.logger.error(`[Parser] File not found: ${doc.filePath}`)
-        await this.markFail(docId, 'FILE_NOT_FOUND'); return
+        await this.markFail(docId, 'FILE_NOT_FOUND'); return report
       }
 
       // ─── Step 1: Format-specific parse ───
       let result: ParseResult
       try {
         switch (ext) {
-          case '.pdf':  result = await this.parsePdf(doc.filePath); break
+          case '.pdf': {
+            const pdf = await this.parsePdf(doc.filePath)
+            result = pdf
+            report!.pdfPages = {
+              total: pdf.pageCount,
+              processed: pdf.pageCount - pdf.pdfPageFailures.length,
+              ocrPages: pdf.contents.filter(page => page.metadata.pdfOcrAttempted === true).length,
+              ocrSucceeded: pdf.contents.filter(page => page.metadata.pdfTextStatus === 'ocr').length,
+              unavailablePages: pdf.pdfPageFailures.length,
+            }
+            break
+          }
           case '.docx': result = await this.parseDocx(doc.filePath); break
           case '.txt':  result = await this.parseTxt(doc.filePath); break
           case '.md':   result = await this.parseMd(doc.filePath); break
@@ -199,18 +242,20 @@ export class DocumentParserService {
         }
       } catch (parseErr: any) {
         this.logger.error(`[Parser] ${ext} parse error: ${parseErr.message}`)
-        const reason = ext === '.pdf' ? (parseErr.message.includes('Invalid PDF') ? 'PDF_INVALID_STRUCTURE' : 'PDF_PARSE_ERROR') : 'PARSE_ERROR'
-        await this.markFail(docId, reason); return
+        const reason = parseErr.message === 'PDF_PAGE_BOUNDARIES_UNAVAILABLE' ? parseErr.message
+          : ext === '.pdf' ? (parseErr.message.includes('Invalid PDF') ? 'PDF_INVALID_STRUCTURE' : 'PDF_PARSE_ERROR') : 'PARSE_ERROR'
+        await this.markFail(docId, reason); return report
       }
 
       // ─── Step 2: Scanned PDF detection ───
       if (ext === '.pdf' && this.isScannedPdf(result)) {
-        this.logger.warn(`[Parser] SCANNED_PDF detected: ${doc.fileName}`)
-        await this.markFail(docId, 'SCANNED_PDF'); return
+        const failure = result.pdfPageFailures?.[0]
+        await this.markFail(docId, failure ? `${failure.reason}:${failure.pageNumber}` : 'SCANNED_PDF')
+        return report
       }
 
       if (!result.fullText || result.fullText.trim().length < 20) {
-        await this.markFail(docId, 'NO_TEXT_EXTRACTED'); return
+        await this.markFail(docId, 'NO_TEXT_EXTRACTED'); return report
       }
 
       // ─── Step 2.5: Clean extracted text + classify pages ───
@@ -330,6 +375,7 @@ export class DocumentParserService {
         : 'UNKNOWN_ERROR'
       await this.markFail(docId, `PARSER_RUNTIME_ERROR:${detail}`)
     }
+    return report
   }
 
   async parseKnowledgeBase(kbId: number): Promise<{ parsed: number; failed: number }> {
@@ -367,7 +413,10 @@ export class DocumentParserService {
         case '.csv': result = await this.parseCsv(filePath); break
         default: return { kind: 'failed', failureCode: 'UNSUPPORTED_FORMAT' }
       }
-      if (ext === '.pdf' && this.isScannedPdf(result)) return { kind: 'ocr_required' }
+      if (ext === '.pdf' && this.isScannedPdf(result)) {
+        const failure = result.pdfPageFailures?.[0]
+        return failure ? { kind: 'failed', failureCode: `${failure.reason}:${failure.pageNumber}` } : { kind: 'ocr_required' }
+      }
       if (!result.fullText?.trim() || result.contents.length === 0) return { kind: 'failed', failureCode: 'NO_TEXT_EXTRACTED' }
       const documentType = this.inferDocumentType(fileName)
       this.cleanParseResult(result, documentType)
@@ -376,166 +425,136 @@ export class DocumentParserService {
         fullText: result.fullText, contents: result.contents, pageCount: result.pageCount, sheetCount: result.sheetCount, rowCount: result.rowCount,
         documentType, parserVersion: String(result.formatInfo?.parserVersion || result.formatInfo?.parser || 'document-parser-v4'),
       } }
-    } catch {
-      return { kind: 'failed', failureCode: 'PARSE_ERROR' }
+    } catch (error) {
+      return { kind: 'failed', failureCode: error instanceof Error && error.message === 'PDF_PAGE_BOUNDARIES_UNAVAILABLE' ? error.message : 'PARSE_ERROR' }
     }
   }
 
   // ═══ Format parsers ═══
 
-    private async parsePdf(filePath: string): Promise<ParseResult> {
-    const fileName = path.basename(filePath)
-    const buf = fs.readFileSync(filePath)
-
-    // ─── 策略1: pdfjs-dist（主解析器） ───
-    let selectedResult: ParseResult | null = null
-    let selectedParser = ''
-
-    try {
-      selectedResult = await this.parsePdfWithPdfjs(filePath)
-      if (selectedResult && selectedResult.fullText && selectedResult.fullText.trim().length > 100) {
-        selectedParser = 'pdfjs-dist'
-        this.logger.log(`[Parser] pdfjs-dist: ${selectedResult.fullText.length} chars for ${fileName}`)
-      }
-    } catch (e: any) {
-      this.logger.warn(`[Parser] pdfjs-dist failed: ${e.message}`)
-    }
-
-    // 检查提取质量：如果每个页面的平均文本太少，触发 OCR
-    const pages = selectedResult?.pageCount || 0
-    const avgCharsPerPage = pages > 0 ? (selectedResult?.fullText?.length || 0) / pages : 0
-    // 自动 OCR：仅对小文件（≤15页）自动触发，大文件引导用户手动OCR
-    const shouldAutoOcr = pages > 0 && pages <= 30 && (!selectedResult || !selectedResult.fullText || avgCharsPerPage < 50)
-
-    if (shouldAutoOcr) {
+  /** Keep one slot per physical page, including blank pages. OCR receives a raster of one page. */
+  async parsePdf(filePath: string, bookmarks?: PdfBookmark[]): Promise<PdfParseResult> {
+    const bytes = await fs.promises.readFile(filePath)
+    let pages = await this.parsePdfWithPdfjs(bytes, bookmarks)
+    let parser = 'pdfjs-dist'
+    if (!pages) {
+      parser = 'pdf-parse'
+      const byNumber = new Map<number, PdfPageContent>()
       try {
-        const OCR_URL = process.env.OCR_SERVICE_URL || 'http://localhost:3090/ocr'
-        this.logger.log(`[Parser] Trying OCR: ${fileName} (avg ${avgCharsPerPage.toFixed(1)} chars/page)`)
-        const form = new FormData()
-        const blob = new Blob([buf], { type: 'application/pdf' })
-        form.append('file', blob, 'document.pdf')
-        const controller = new AbortController()
-        const timer = setTimeout(() => controller.abort(), 300000)
-        const response = await fetch(OCR_URL, { method: 'POST', body: form, signal: controller.signal })
-        clearTimeout(timer)
-        if (response.ok) {
-          const data = await response.json()
-          if (data.success && data.text && data.text.trim().length > 100) {
-            const ocrLen = data.text.trim().length
-            const pdfLen = selectedResult?.fullText?.length || 0
-            if (ocrLen > pdfLen * 1.2) {
-              const ocrPages = data.pages || 1
-              const contents = splitOcrPages(data.text.trim(), ocrPages).map((page, index) => ({
-                type: 'PAGE' as const,
-                pageNumber: page.pageNumber,
-                sectionIndex: index,
-                content: page.content,
-                metadata: { source: 'ocr', ocrPages },
-              }))
-              selectedResult = { fullText: data.text.trim(), contents, pageCount: ocrPages, formatInfo: { parserVersion: 'ocr', pageCount: ocrPages } }
-              selectedParser = 'ocr'
-              this.logger.log(`[Parser] OCR: ${ocrLen} chars for ${fileName}`)
-            }
-          }
-        }
-      } catch (ocrErr: any) {
-        this.logger.warn(`[Parser] OCR failed: ${ocrErr.message}`)
+        // pdf-parse's joined text has no reliable page delimiters. Use each real page callback.
+        const result = await pdfParse(bytes, { pagerender: async (page: any) => {
+          const content = await this.readPdfTextPage(page, parser)
+          byNumber.set(page.pageNumber, content)
+          return ''
+        } })
+        const ordered = Array.from({ length: result.numpages }, (_, index) => byNumber.get(index + 1))
+        if (ordered.length && byNumber.size === ordered.length && ordered.every((page): page is PdfPageContent => page !== undefined)) pages = ordered
+      } catch {
+        // A combined text string cannot establish a physical page number.
       }
     }
+    if (!pages?.length) throw new Error('PDF_PAGE_BOUNDARIES_UNAVAILABLE')
 
-    // 如果 OCR 也没得到结果或结果太少，用 pdf-parse 兜底
-    if (!selectedResult || !selectedResult.fullText || selectedResult.fullText.trim().length < 100) {
-      try {
-        const pdfParseResult = await pdfParse(buf)
-        const rawText = pdfParseResult.text || ''
-        const pageCount = pdfParseResult.numpages || 0
-        if (rawText.trim().length > 100) {
-          const pages2 = rawText.split(/\f/).filter(p => p.trim().length > 0)
-          const contents = pages2.map((text: string, i: number) => ({
-            type: 'PAGE' as const, pageNumber: i + 1, sectionIndex: i,
-            content: text.trim(), metadata: { pageNum: i + 1, totalPages: pageCount },
-          }))
-          selectedResult = { fullText: rawText.trim(), contents, pageCount, formatInfo: { parserVersion: 'pdf-parse', pageCount } }
-          selectedParser = 'pdf-parse'
-          this.logger.log(`[Parser] pdf-parse fallback: ${rawText.trim().length} chars`)
-        }
-      } catch {}
+    const pdfPageFailures: PdfPageFailure[] = []
+    for (const page of pages) {
+      const metadata = page.metadata
+      metadata.totalPages = pages.length
+      if (this.cleanLine(page.content).trim()) {
+        metadata.pdfTextStatus = 'text_layer'
+        continue
+      }
+      const recovered = await this.readMissingPdfPage(filePath, page.pageNumber)
+      page.content = recovered.text
+      metadata.pdfTextStatus = recovered.status
+      metadata.pdfOcrAttempted = recovered.attempted
+      if (recovered.status === 'ocr') metadata.source = 'ocr'
+      if (recovered.status === 'unprocessed') {
+        metadata.pdfTextFailure = recovered.reason
+        pdfPageFailures.push({ pageNumber: page.pageNumber, reason: recovered.reason })
+      }
     }
-
-    if (!selectedResult || !selectedResult.fullText || selectedResult.fullText.trim().length < 50) {
-      this.logger.warn(`[Parser] All parsers failed for ${fileName}`)
-      return { fullText: '', contents: [], pageCount: 0, formatInfo: { parserVersion: 'all-failed' } }
+    return {
+      fullText: pages.map(page => page.content).join('\n').trim(),
+      contents: pages,
+      pageCount: pages.length,
+      formatInfo: { parserVersion: parser, pageCount: pages.length },
+      pdfPageFailures,
     }
-
-    return selectedResult
   }
 
-  /**
-   * 用 pdfjs-dist 提取 PDF 文本（回退策略）。
-   * pdfjs-dist 的 getTextContent() 比 pdf-parse（旧版 pdf.js v2.0.550）
-   * 更新、更健壮，能处理许多 pdf-parse 无法提取的 PDF。
-   */
-  
-  /**
-   * 判断 pdfjs 文本项是否应保留。
-   * 抽取阶段只过滤绝对非正文项，详细分类由下游 BlockifyService 处理。
-   */
-    private isBodyTextItem(item: any, styles: any): boolean {
-    const text = item.str || ''
-    // 保留所有非空文本项 — pdfjs 对 CJK 文本会将每个字拆成独立 item
-    // 分类过滤由下游 BlockifyService 统一处理
-    return text.trim().length > 0
+  private async readPdfTextPage(page: any, parser: string): Promise<PdfPageContent> {
+    const result: PdfPageContent = {
+      type: 'PAGE', pageNumber: page.pageNumber, sectionIndex: page.pageNumber - 1,
+      content: '', metadata: { pageNum: page.pageNumber, source: parser },
+    }
+    try {
+      const { items } = await page.getTextContent()
+      // pdf-parse bundles an older PDF.js whose viewport takes a number.
+      const viewport = page.getViewport(parser === 'pdfjs-dist' ? { scale: 1 } : 1)
+      const body = orderPdfTextItemsForReading(items.filter((item: PdfTextItemWithPosition) =>
+        item.str?.trim() && isPdfTextItemInPageBody(item, viewport.height)))
+      result.content = body.map(item => item.str).join(' ').trim()
+      result.metadata.filterStats = { total: items.length, kept: body.length }
+    } catch {
+      result.metadata.textLayerFailure = 'PDF_TEXT_EXTRACTION_FAILED'
+    }
+    return result
   }
 
-private async parsePdfWithPdfjs(filePath: string): Promise<ParseResult | null> {
+  private async parsePdfWithPdfjs(bytes: Buffer, bookmarks?: PdfBookmark[]): Promise<PdfPageContent[] | null> {
+    let doc: any
     try {
-      const pdfjsLib = require('pdfjs-dist')
-      // 不加载 worker，在主线程同步解析（避免额外 worker 文件路径问题）
-      pdfjsLib.GlobalWorkerOptions.workerSrc = undefined
-
-      const buf = fs.readFileSync(filePath)
-      const doc = await pdfjsLib.getDocument({ data: buf.buffer || buf }).promise
-      const pageCount = doc.numPages || 0
-
-      const contents: ParsedContent[] = []
-      const pageTexts: string[] = []
-
-      for (let i = 1; i <= pageCount; i++) {
-        const page = await doc.getPage(i)
-        const tc = await page.getTextContent()
-        const pageHeight = page.getViewport({ scale: 1 }).height
-        // ★ 只取正文区域：利用 pdfjs 文本项的 font-size / content 元数据过滤图表标签
-        const bodyItems = orderPdfTextItemsForReading(
-          tc.items.filter((item: any) => this.isBodyTextItem(item, tc.styles) && isPdfTextItemInPageBody(item, pageHeight)),
-        )
-        const pageText = bodyItems
-          .map((item: any) => item.str)
-          .join(' ')
-          .trim()
-        pageTexts.push(pageText)
-        contents.push({
-          type: 'PAGE',
-          pageNumber: i,
-          sectionIndex: i - 1,
-          content: pageText,
-          metadata: { pageNum: i, totalPages: pageCount, source: 'pdfjs-dist', filterStats: { total: tc.items.length, kept: bodyItems.length } },
-        })
+      const pdfjs = require('pdfjs-dist')
+      const fontsRoot = path.dirname(require.resolve('pdfjs-dist/package.json'))
+      doc = await pdfjs.getDocument({
+        data: new Uint8Array(bytes), isEvalSupported: false,
+        cMapUrl: path.join(fontsRoot, 'cmaps') + path.sep, cMapPacked: true,
+        standardFontDataUrl: path.join(fontsRoot, 'standard_fonts') + path.sep,
+      }).promise
+      const pages: PdfPageContent[] = []
+      for (let number = 1; number <= doc.numPages; number++) {
+        const page = await doc.getPage(number)
+        pages.push(await this.readPdfTextPage(page, 'pdfjs-dist'))
       }
-
-      doc.destroy()
-
-      const fullText = pageTexts.join('\n').trim()
-      this.logger.log(`[Parser] pdfjs-dist extracted ${pageCount} pages, ${fullText.length} chars from ${path.basename(filePath)}`)
-
-      return {
-        fullText,
-        contents,
-        pageCount,
-        formatInfo: { parserVersion: 'pdfjs-dist', pageCount },
-      }
-    } catch (e: any) {
-      this.logger.warn(`[Parser] pdfjs-dist fallback failed: ${e.message}`)
+      if (bookmarks) bookmarks.push(...await readPdfBookmarks(doc, await doc.getOutline() || []))
+      return pages
+    } catch {
       return null
+    } finally {
+      await doc?.destroy()
+    }
+  }
+
+  private async readMissingPdfPage(filePath: string, pageNumber: number): Promise<
+    { status: 'blank' | 'ocr'; text: string; attempted: boolean } | { status: 'unprocessed'; text: ''; reason: string; attempted: boolean }
+  > {
+    let image: Buffer
+    try {
+      const page = String(pageNumber)
+      const result = await renderPdfPage('pdftoppm', ['-f', page, '-l', page, '-scale-to', '1800', '-singlefile', '-png', filePath],
+        { encoding: 'buffer', timeout: 10000, maxBuffer: 12 * 1024 * 1024 })
+      image = result.stdout
+      const { channels } = await sharp(image).stats()
+      if (channels.every(channel => channel.min === 255)) return { status: 'blank', text: '', attempted: false }
+    } catch {
+      return { status: 'unprocessed', text: '', reason: 'PDF_PAGE_RENDER_FAILED', attempted: false }
+    }
+    const url = process.env.OCR_SERVICE_URL
+    if (!url) return { status: 'unprocessed', text: '', reason: 'PDF_PAGE_OCR_UNAVAILABLE', attempted: false }
+    try {
+      const body = new FormData()
+      body.append('file', new Blob([new Uint8Array(image)], { type: 'image/png' }), 'page.png')
+      const response = await fetch(url, { method: 'POST', body, redirect: 'error', signal: AbortSignal.timeout(300000) })
+      if (!response.ok) throw new Error()
+      const data = await response.json()
+      if (data.success !== true || data.pages !== 1 || typeof data.text !== 'string') throw new Error()
+      // A single-image OCR response may wrap its text with a page-1 label.
+      const text = data.text.trim().replace(/^---\s*第\s*1\s*页\s*---(?:\r?\n|$)/, '').trim()
+      if (/^---\s*第\s*\d+\s*页\s*---\s*$/m.test(text)) throw new Error()
+      if (!this.cleanLine(text).trim()) return { status: 'unprocessed', text: '', reason: 'PDF_PAGE_OCR_EMPTY', attempted: true }
+      return { status: 'ocr', text, attempted: true }
+    } catch {
+      return { status: 'unprocessed', text: '', reason: 'PDF_PAGE_OCR_FAILED', attempted: true }
     }
   }
 
@@ -854,7 +873,7 @@ private async parsePdfWithPdfjs(filePath: string): Promise<ParseResult | null> {
       const title = source.title ? storageSafeText(source.title).slice(0, 500) : null
       const sheetName = source.sheetName ? storageSafeText(source.sheetName).slice(0, 200) : null
       for (const [partIndex, part] of splitDocumentContent(content).entries()) {
-        if (!part) continue
+        if (!part && source.metadata?.pdfTextStatus !== 'blank') continue
         rows.push({
           documentId,
           knowledgeBaseId,
@@ -1475,6 +1494,7 @@ private async parsePdfWithPdfjs(filePath: string): Promise<ParseResult | null> {
   // ═══ Helpers ═══
 
   private isScannedPdf(result: ParseResult): boolean {
+    if (result.pdfPageFailures) return result.pdfPageFailures.length > 0
     if (!result.pageCount || result.pageCount < 3) return false
     const ft = result.fullText
     // 总字符太少 → 扫描件

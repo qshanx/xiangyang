@@ -1001,6 +1001,10 @@ interface ContentSupply {
 - `requesterRef` 的角色语义必须由内部 ContentAccess 明确区分：只有 `student:*` 可继承 `ProjectStudent` / `ClassStudent` 的教材绑定；`parent:*` 与 `teacher:*` 不得因数字 ID 与学生重合而继承学生绑定，只能使用显式用户/角色知识库授权；管理员仍须同时通过持久化管理员角色与启用状态校验。
 - `ready` 结果只返回稳定的 content/source/document/excerpt/revision 引用、检索模式、教材片段和来源身份。当前旧 RAG 数字标识的解析只存在于 ContentSupply 内部兼容层，不泄漏给未来调用 Module。
 - 不可用结果固定为 `not_ready | not_accessible | failed`，并配套稳定 code；无效的显式来源范围按空范围处理，不能回退成全库检索。
+- 教材的就绪检查、正文检索和来源解析使用同一文档快照。来源包含可复查的文档版本与原件身份。只有能核验为该版单一物理原页的依据可作为原页卡片，摘要和没有同页证据的范围保留为普通来源。
+- 明确登记为教材、且仅有一个 PDF 原件的旧知识库，教材问答以该 PDF 为范围。同库的 JSON、Markdown 等附件仍保存在知识库中。依旧按原索引检查这份 PDF 是否可读。
+- 学生普通新会话可随首次提问传入 `initialTextbookQuestion`。显式 `kbIds`（包括空数组）、学习项目和课程任务保持已有优先级。自动选择以服务端档案年级和授权目录为准。如同年级存在无法区分的版本或仅有准备中的教材，返回 HTTP 409 与 `errorCode=textbook_selection_required`，选择器保留草稿。创建成功后以回执中的 `selectedKbIds` 为本会话范围。
+- V1 和 V2 各自在原消息事务内保存教材检索记录。学生消息接口返回最终答复和来源，管理端按有权查看的教材汇总读数。模型故障仅返回错误提示时，引用为空，后台可区分已命中候选与最终引用。老消息保留原有答复、来源和空观测值。
 - 生产 `CONTENT_SUPPLY` 必须由 Nest 组装并绑定 `PrismaContentSupplyAdapter`；测试和未来 Module 可使用 `InMemoryContentSupply`。生产调用不得静默绕过该 token。
 - V2 `LearningUnit` 的 semantic、outline、section-location 三种 Ask 均只经 `CONTENT_SUPPLY` 读取内容；未注入时失败关闭，不得回退到角色服务内的权限、文档或 RAG 直连。外部 V2 `SourceCitation`、回答、`queryDetail` 和错误语义保持兼容；原始教材查询和导入命令仍在旧路径，不能据此宣称全部内容链已收口。
 

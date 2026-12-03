@@ -166,6 +166,7 @@ export class StudentController {
         ...(dto.title !== undefined ? { title: dto.title } : {}),
         subject: dto.subject,
         grade: dto.grade,
+        ...(dto.initialTextbookQuestion !== undefined ? { initialTextbookQuestion: dto.initialTextbookQuestion } : {}),
         ...(dto.learningProjectId !== undefined ? { learningProjectId: dto.learningProjectId, learningProjectVersion: dto.learningProjectVersion } : {}),
         ...(dto.learningRequirements !== undefined ? { learningRequirements: dto.learningRequirements?.trim() || null } : {}),
         ...(dto.kbIds ? { knowledgeBaseRefs: dto.kbIds.filter(id => id > 0).map(id => `knowledge-base:${id}`) } : {}),
@@ -1569,6 +1570,7 @@ export class StudentController {
     const materials = await this.contentCatalog.listAvailable({
       requesterRef: `student:${req.user.id}`,
       subject,
+      includePreparing: true,
     })
     return materials.map(material => ({
       id: this.readNumericLearningRef(material.contentRef, 'knowledge-base'),
@@ -1578,15 +1580,12 @@ export class StudentController {
       gradeName: material.grade,
       textbookName: material.textbook,
       version: material.version,
-      studentUsable: true,
-      documentStats: {
-        total: material.availableDocumentCount,
-        pass: material.availableDocumentCount,
-        warn: 0,
-        fail: 0,
-        unassessed: 0,
-      },
-      chunkStats: { total: 0 },
+      studentUsable: material.studentUsable,
+      isTextbook: material.isTextbook,
+      isPublished: material.isPublished,
+      indexMode: material.indexMode,
+      documentStats: material.documentStats,
+      chunkStats: material.chunkStats,
       promptName: null,
     }))
   }

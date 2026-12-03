@@ -5,7 +5,8 @@ import { CreateSessionV2Dto, UpdateSessionV2Dto, SendMessageV2Dto, SelectKnowled
 import { getStudentAccessibleKbIds } from '../student/student-kb-access'
 import { RetrievalService, type ChunkResult } from '../rag/retrieval.service'
 import { LlmService } from '../rag/llm.service'
-import { SourceCitation, SourceCitationService } from '../rag/source-citation.service'
+import { isPdfCitation, SourceCitation, SourceCitationService } from '../rag/source-citation.service'
+import { CoachTextbookContext, textbookNotReadyNotice } from '../rag/coach-textbook-context'
 import { EmbeddingService } from '../rag/embedding.service'
 import { decrypt } from '../common/crypto.util'
 import { ChatGatewayRouting } from '../learning-core/adapters/ai-gateway/chat-gateway-routing'
@@ -1006,6 +1007,8 @@ export class StudentV2Service {
     let assistantContent: string
     let queryDetail: any = null
     let responseSources: SourceCitation[] = []
+    const textbook = new CoachTextbookContext(session.knowledgeBaseId ? [session.knowledgeBaseId] : [])
+    let answerFailed = false
 
     const greetingReply = this.getGreetingReply(dto.content)
     if (greetingReply) {
@@ -1050,8 +1053,10 @@ export class StudentV2Service {
         } else if (resolution.status === 'not_accessible') {
           throw new ForbiddenException('您当前没有权限使用该知识库进行查询。')
         } else if (resolution.status === 'not_ready') {
-          supplyFailure = '当前教材的语义索引尚未就绪，请稍后再试。'
+          textbook.observe([], { failure: 'not_ready' })
+          supplyFailure = textbookNotReadyNotice
         } else {
+          textbook.observe([], { failure: resolution.code === 'CONTENT_SCOPE_INVALID' ? 'scope_invalid' : 'retrieval_failed' })
           supplyFailure = '教材检索或 AI 老师暂时不可用，请稍后再试。'
         }
         const questionScopedChunks = this.filterChunksToExplicitQuestionScope(retrievedChunks, retrievalQuestion)
@@ -1059,6 +1064,8 @@ export class StudentV2Service {
         if (supplyFailure) {
           assistantContent = supplyFailure
         } else {
+          const missing = this.retrieval.isMissingChapterResult?.(chunks) === true
+          textbook.observe(chunks, { missing })
           queryDetail = {
             queryPerformed: true,
             knowledgeBaseId: session.knowledgeBaseId,
@@ -1067,11 +1074,12 @@ export class StudentV2Service {
           }
           if (chunks.length === 0) {
             assistantContent = '当前教材中没有找到足以支持这个问题的内容。你可以换一种说法再问。'
-          } else if (this.retrieval.isMissingChapterResult?.(chunks)) {
+          } else if (missing) {
             assistantContent = chunks[0].content
             responseSources = []
           } else {
             const candidateSources = filterLegacyContentSources(suppliedSources, chunks)
+            textbook.sources(candidateSources)
             responseSources = candidateSources.slice(0, 3)
             if (retrievalMode === 'outline') {
               assistantContent = this.buildDeterministicOutlineAnswer(dto.content, chunks, responseSources)
@@ -1080,6 +1088,8 @@ export class StudentV2Service {
             } else {
               const activeModel = requestedModel || (await this.findAvailableModelRecords())[0] || null
               if (!activeModel) {
+                responseSources = []
+                answerFailed = true
                 assistantContent = '已找到教材原文，但当前没有可用的 AI 老师。请联系管理员启用模型。'
               } else {
                 const answerOptions = {
@@ -1123,13 +1133,17 @@ export class StudentV2Service {
                   }
                 }
                 assistantContent = answer.content
-                responseSources = this.sourceCitations.selectForAnswer(assistantContent, candidateSources)
+                responseSources = this.sourceCitations.selectForAnswer(assistantContent, candidateSources,
+                  candidateSources.some(isPdfCitation) ? 'textbook-pdf' : false)
               }
             }
           }
         }
       } catch (error: any) {
         if (error instanceof ForbiddenException) throw error
+        if (!textbook.observation.attempts) textbook.observe([], { failure: 'retrieval_failed' })
+        else answerFailed = true
+        responseSources = []
         this.logger.error(`[V2] 教材问答失败 session=${sessionId}: ${error?.message || error}`)
         assistantContent = '教材检索或 AI 老师暂时不可用，请稍后再试。'
       }
@@ -1147,6 +1161,7 @@ export class StudentV2Service {
             role: 'assistant',
             content: assistantContent,
             sources: responseSources as any,
+            textbookRetrievalTrace: textbook.finish(responseSources, answerFailed ? 'answer_failed' : undefined),
             sequence: nextSeq + 1,
           },
         })

@@ -28,7 +28,7 @@ export class StudentLearningMaterialCatalogController {
     }
     const requesterRef = this.requesterRef(req)
     try {
-      const result = await this.catalog.listAvailableForLearner({ requesterRef })
+      const result = await this.catalog.listAvailableForLearner({ requesterRef, includePreparing: true })
       response.setHeader('Cache-Control', 'private, no-store')
       return result
     } catch (error) {

@@ -2,6 +2,8 @@ import 'reflect-metadata'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { RetrievalService } from '../src/rag/retrieval.service'
+import { englishUnitHeadings } from '../src/rag/textbook-unit-evidence'
+import { pdfOutlines } from '../src/knowledge-admin/textbook-pdf-pages'
 
 // Synthetic non-grade9 books must not impersonate production KB70.
 const fixtureKnowledgeBaseId = 90070
@@ -143,6 +145,28 @@ test('按教材查英文单元时，旧 Markdown 有章节标记也不替代缺�
 
   const results = await service.retrieve('请按教材给第一单元的 chess 练习例句。', [knowledgeBaseId], 5, documents.map(doc => doc.id))
   assert.deepEqual(results.map(result => [result.documentId, result.pageStart]), [[pdf.id, 10]])
+})
+
+test('PDF 完整书签标题按章序匹配，单元序号、衔接单元和标题中的提及保持独立', async () => {
+  const [chapter] = pdfOutlines([{ page: 1, title: 'UNIT 1 A Fresh Start' }], 3)
+  assert.deepEqual([chapter.chapterLabel, chapter.chapterTitle, chapter.sourceText],
+    ['UNIT 1', 'A Fresh Start', 'UNIT 1 A Fresh Start'])
+  assert.deepEqual(englishUnitHeadings('UNIT 1 A Fresh Start UNIT 1 A Fresh Start', 1), ['A Fresh Start'])
+  assert.ok(!englishUnitHeadings('UNIT 1 A Fresh Start UNIT 1 Games', 1).includes('A Fresh Start'))
+  async function missing(labels: string[], requested: string) {
+    const service = new RetrievalService({} as any, {} as any, {
+      getOutline: async () => labels.map(chapterLabel => ({ chapterLabel, chapterTitle: chapterLabel, sections: [] })),
+    } as any)
+    return (service as any).buildMissingChapterResult(requested, [90001], fixtureKnowledgeBaseId)
+  }
+  assert.equal(await missing(['UNIT 1 A Fresh Start'], '第一单元'), null)
+  assert.equal(await missing(['主编目录／第十章三角形'], '第10章'), null)
+  assert.equal(await missing(['Chapter 10: Geometry'], '第十章'), null)
+  assert.equal(await missing(['Bridging Unit 1 Hello'], 'BRIDGING UNIT 1'), null)
+  for (const label of ['UNIT 10 Games', 'UNIT 1A Games', 'BRIDGING UNIT 1 Welcome', '附录 Unit 1 词汇']) {
+    assert.equal((await missing([label], '第一单元'))?.chunkId, -99, label)
+  }
+  assert.equal((await missing(['第十一章 三角形'], '第一章'))?.chunkId, -99)
 })
 
 test('英文教材不存在的 UNIT 必须返回确定性拒答', async () => {

@@ -40,6 +40,7 @@
       <div class="action-bar">
         <el-button type="primary" @click="openCreate">+ 新建知识库</el-button>
         <el-button @click="handleReorder">🔄 一键排序</el-button>
+        <el-button v-if="adminPermission('knowledge_base:view')" @click="showTextbookUsage = true">教材使用状态</el-button>
         <el-button @click="$router.push('/teacher/tutor-feedback')">AI 回答质量复核</el-button>
       </div>
       <el-card>
@@ -70,6 +71,7 @@
       </el-card>
     </template>
 
+    <CoachTextbookUsage v-if="showTextbookUsage && adminPermission('knowledge_base:view')" @close="showTextbookUsage = false" />
     <!-- Detail view -->
     <template v-if="view === 'detail' && detail">
       <button class="back-btn" @click="closeDetail">← 返回列表</button>
@@ -89,6 +91,7 @@
               <div class="meta-item"><label>更新时间</label><span>{{ formatTime(detail.updatedAt) }}</span></div>
               <div class="meta-item" style="grid-column:1/-1"><label>描述</label><span>{{ detail.description || '暂无描述' }}</span></div>
             </div>
+            <TextbookPdfUpload v-if="adminPermission('knowledge_base:edit')" :key="detail.id + ':' + auth.activeRole" :kb-id="detail.id" @accepted="openDetail(detail.id)" />
             <div v-if="isCourseBootstrapTextbook" class="course-bootstrap-row">
               <el-alert title="可建立正式课程" type="success" :closable="false" show-icon>将当前知识库中已就绪教材版本或已解析的历史 RAG 目录绑定为正式课程；已存在时安全复用。</el-alert>
               <el-button type="success" :loading="bootstrappingCourse" @click="bootstrapTextbookCourse">建立教材课程</el-button>
@@ -515,7 +518,17 @@ import { ref, reactive, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import request from '@/api/request'
 import StructuredTextbookReader from '@/components/textbook/StructuredTextbookReader.vue'
+import { useAuthStore } from '@/stores/auth'
+import { textbookStageLabel } from '@/modules/textbook-processing'
+import CoachTextbookUsage from './CoachTextbookUsage.vue'
+import TextbookPdfUpload from './TextbookPdfUpload.vue'
 
+const auth = useAuthStore()
+const showTextbookUsage = ref(false)
+function adminPermission(permission: string) {
+  return auth.activeRole === 'admin_super' || (['admin_authorized', 'admin_regular'].includes(auth.activeRole) && auth.permissions.includes(permission))
+}
+watch(() => auth.activeRole, () => { showTextbookUsage.value = false })
 const view = ref('list')
 const activeTab = ref('info')
 const previewVisible = ref(false)
@@ -920,11 +933,7 @@ async function bootstrapTextbookCourse() {
 }
 
 function processingLabel(job: any) {
-  const labels: Record<string, string> = {
-    queued: '等待处理', recognizing: '识别中', validating: '结构校验中', quality_review: '模型复核中', embedding: '向量化中', retrieval_validation: '检索验收中',
-    published: '已发布', deduplicated: '已复用', failed: '失败',
-  }
-  return labels[job?.stage] || job?.status || '处理中'
+  return textbookStageLabel(job)
 }
 
 function processingDetail(job: any) {

@@ -2,6 +2,14 @@ import { readonly, ref, type DeepReadonly, type Ref } from 'vue'
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from './auth-session.ts'
 
 export type LearningMaterialSubject = { subjectRef: string; name: string }
+type LearningMaterialReadiness = {
+  isTextbook: boolean
+  isPublished: boolean
+  studentUsable: boolean
+  indexMode: 'versioned_vector' | 'versioned_lexical' | 'legacy' | 'mixed' | 'preparing'
+  documentStats: { total: number; pass: number; warn: number; fail: number; unassessed: number }
+  chunkStats: { total: number }
+}
 export type LearningMaterial = {
   contentRef: string
   title: string
@@ -12,7 +20,7 @@ export type LearningMaterial = {
   textbook: string | null
   version: string | null
   availableDocumentCount: number
-}
+} & Partial<LearningMaterialReadiness>
 export type LearningMaterialCatalog = { subjects: LearningMaterialSubject[]; materials: LearningMaterial[] }
 export type LearningMaterialOutline = {
   documentRef: string
@@ -304,11 +312,20 @@ function decodeSubject(value: unknown): LearningMaterialSubject {
 }
 
 function decodeMaterial(value: unknown, subjectRefs: Set<string>): LearningMaterial {
-  if (!record(value) || !exactKeys(value, ['contentRef', 'title', 'description', 'subjectRef', 'subject', 'grade', 'textbook', 'version', 'availableDocumentCount'])
+  const baseKeys = ['contentRef', 'title', 'description', 'subjectRef', 'subject', 'grade', 'textbook', 'version', 'availableDocumentCount']
+  const readinessKeys = ['isTextbook', 'isPublished', 'studentUsable', 'indexMode', 'documentStats', 'chunkStats']
+  if (!record(value) || !exactKeys(value, baseKeys, readinessKeys)
     || !contentRefPattern.test(string(value.contentRef)) || !text(value.title) || !nullableText(value.description)
     || !subjectRefPattern.test(string(value.subjectRef)) || !subjectRefs.has(string(value.subjectRef)) || !text(value.subject)
-    || !nullableText(value.grade) || !nullableText(value.textbook) || !nullableText(value.version)
-    || !positiveCount(value.availableDocumentCount)) invalid()
+    || !nullableText(value.grade) || !nullableText(value.textbook) || !nullableText(value.version)) invalid()
+  if (Object.keys(value).some(key => readinessKeys.includes(key))) {
+    if (typeof value.isTextbook !== 'boolean' || typeof value.isPublished !== 'boolean' || typeof value.studentUsable !== 'boolean'
+      || !['versioned_vector', 'versioned_lexical', 'legacy', 'mixed', 'preparing'].includes(string(value.indexMode))
+      || !nonnegativeCount(value.availableDocumentCount) || (value.studentUsable && value.availableDocumentCount === 0)
+      || !record(value.documentStats) || !exactKeys(value.documentStats, ['total', 'pass', 'warn', 'fail', 'unassessed'])
+      || !Object.values(value.documentStats).every(nonnegativeCount)
+      || !record(value.chunkStats) || !exactKeys(value.chunkStats, ['total']) || !nonnegativeCount(value.chunkStats.total)) invalid()
+  } else if (!positiveCount(value.availableDocumentCount)) invalid()
   return value as LearningMaterial
 }
 
@@ -351,6 +368,7 @@ function exactKeys(value: Record<string, unknown>, required: string[], optional:
 function string(value: unknown) { return typeof value === 'string' ? value : '' }
 function text(value: unknown, maximum = 1_000): value is string { return typeof value === 'string' && value.trim().length > 0 && Array.from(value).length <= maximum }
 function nullableText(value: unknown): value is string | null { return value === null || text(value) }
+function nonnegativeCount(value: unknown): value is number { return value === 0 || positiveCount(value) }
 function positiveCount(value: unknown): value is number { return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 }
 function nullablePage(value: unknown): value is number | null { return value === null || (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) }
 function optionalPage(value: unknown): value is number | undefined { return value === undefined || (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) }

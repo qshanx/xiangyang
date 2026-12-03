@@ -5,6 +5,9 @@ import { join } from 'node:path'
 import { InMemoryContentSupply } from '../src/learning-core/content/adapters/in-memory-content-supply'
 import { PrismaContentAccessAdapter } from '../src/learning-core/content/adapters/prisma-content-access'
 import { PrismaContentSupplyAdapter } from '../src/learning-core/content/adapters/prisma-content-supply'
+import { filterLegacyContentSources, toLegacyContentChunks, toLegacyContentSources } from '../src/learning-core/adapters/legacy/content-supply-compatibility'
+import { SourceCitationService } from '../src/rag/source-citation.service'
+import type { ChunkResult } from '../src/rag/retrieval.service'
 
 test('a future Module resolves ready textbook material through stable content references', async () => {
   const supply = new InMemoryContentSupply([{
@@ -32,6 +35,7 @@ test('a future Module resolves ready textbook material through stable content re
         documentRef: 'document:382',
         title: '七年级下册地理.pdf',
         text: '南方地区气候湿热。',
+        score: 0.91,
         pageStart: 13,
         pageEnd: 14,
       }],
@@ -176,6 +180,59 @@ test('the Prisma Adapter hides authorization, readiness, retrieval and storage i
   })
   assert.equal(result.excerpts[0].excerptRef, 'chunk:11')
   assert.equal('knowledgeBaseId' in result, false)
+})
+
+test('a selected textbook retains the original page evidence across the V1/V2 content adapter', async () => {
+  const fileHash = '8'.repeat(64)
+  const chapter = 'Unit 3 Fresh Ideas'
+  const chunk: ChunkResult = {
+    chunkId: 15, documentId: 34, documentVersionId: 51, knowledgeBaseId: 7,
+    fileName: 'synthetic.pdf', chapterPath: chapter, content: chapter, score: 0.76, pageStart: 6, pageEnd: 6,
+  }
+  const page: ChunkResult = {
+    ...chunk, chunkId: -1001, retrievalKind: 'page_evidence', evidenceFileHash: fileHash,
+    pageStart: 8, pageEnd: 8, content: 'Students play instruments after school.', score: 0,
+  }
+  const source = {
+    citationLabel: 'S1', knowledgeBaseId: 7, knowledgeBaseName: '合成教材', documentId: 34, documentVersionId: 51,
+    documentVersionRef: 'document-version:34:2', chunkId: 15, documentName: 'synthetic.pdf',
+    fileType: 'pdf', fileHash, pageStart: 6, pageEnd: 6, snippet: chapter,
+  }
+  const pageSource = { ...source, citationLabel: 'S2', chunkId: 0, verifiedPdfPage: true as const,
+    pageStart: 8, pageEnd: 8, snippet: page.content }
+  const adapter = new PrismaContentSupplyAdapter({
+    store: {
+      knowledgeBase: { findUnique: async () => ({ id: 7, isActive: 1, parseStatus: 2, embeddingStatus: 2 }) },
+      knowledgeDocument: { findMany: async () => [{ id: 34 }] },
+    },
+    canRead: async actor => actor === 'student:8', isReady: async () => true,
+    retrieval: { retrieve: async () => [chunk, page] },
+    citations: { resolve: async () => [source, pageSource] },
+  })
+  const result = await adapter.resolve({ requesterRef: 'student:8', contentRef: 'knowledge-base:7', query: 'Unit 3' })
+  assert.equal(result.status, 'ready')
+  if (result.status !== 'ready') return
+  const chunks = toLegacyContentChunks(result)
+  const sources = toLegacyContentSources(result)
+  let blockSource: { sourcePages: number[]; contentRole?: string } = { sourcePages: [6] }
+  const citationService = new SourceCitationService({
+    documentVersionChunk: { findFirst: async ({ where }: any) => {
+      assert.deepEqual(where, { id: 15, documentVersionId: 51,
+        documentVersion: { documentId: 34, status: 'ready', sourceFileHash: fileHash, document: { knowledgeBaseId: 7 } } })
+      return { blockIdRange: { blockIndices: [4] } }
+    } },
+    documentVersionBlock: { findMany: async () => [{ content: chapter, source: blockSource }] },
+  } as any)
+  const unit = await citationService.prepareUnitExamplePages(3, 7, chunks, sources)
+  assert.deepEqual(unit.sources.map(s => [s.documentVersionId, s.pageStart, s.pageEnd]), [[51, 6, 6]])
+  blockSource = { sourcePages: [6], contentRole: 'knowledge_point_ai_summary' }
+  assert.deepEqual(await citationService.prepareUnitExamplePages(3, 7, chunks, sources), { chunks: [], sources: [] })
+  assert.deepEqual(chunks, [chunk, { ...page, chunkId: 0 }])
+  assert.deepEqual(sources, [source, pageSource])
+  assert.deepEqual(filterLegacyContentSources([
+    source, { ...source, documentVersionId: 50 }, { ...source, documentVersionId: undefined },
+    pageSource, { ...pageSource, pageStart: 9, pageEnd: 9 }, { ...pageSource, fileHash: '9'.repeat(64) },
+  ], chunks), [source, pageSource])
 })
 
 test('a selected chapter is verified inside ContentSupply and becomes one internal retrieval scope', async () => {
