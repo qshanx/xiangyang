@@ -21,6 +21,72 @@ $$\boxed{s^2=\frac{8}{3}}$$
 $$s^2=\frac{(x_1-\bar{x})^2+(x_2-\bar{x})^2+\cdots+(x_n-\bar{x})^2}{n}$$`
 const skip = !process.env.TEST_BASE_URL || !process.env.CHROME_EXECUTABLE_PATH
 
+test('英语原题保留原卷跳号，订正表突出标志词并可刷新读回', {skip, timeout:60000}, async () => {
+  const {default:puppeteer} = await import('puppeteer-core')
+  const browser = await puppeteer.launch({executablePath:process.env.CHROME_EXECUTABLE_PATH,headless:true,args:['--no-sandbox']})
+  try {
+    const page = await browser.newPage()
+    await page.setViewport({width:1440,height:1000})
+    await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'english-correction-fixture'))
+    const source = [
+      '1. I ____ to the library yesterday.',
+      '3. She ____ her work already.',
+    ].join('\n')
+    const correction = [
+      '| 原题号 | 正确答案 | 标志词 | 简要理由 |',
+      '| --- | --- | --- | --- |',
+      '| 1 | went | **yesterday** | 用过去时 |',
+      '| 3 | has finished | **already** | 语境表明动作已完成 |',
+    ].join('\n')
+    await page.setRequestInterception(true)
+    page.on('request', request => {
+      const path = new URL(request.url()).pathname
+      if (!path.startsWith('/api/')) return void request.continue()
+      let data = []
+      if (path === '/api/auth/me') data = {activeRole:'student',availableRoles:['student']}
+      if (path === '/api/student/account') data = {name:'预览学生',capabilities:{},enrollment:{status:'available',gradeRef:'grade:7',gradeName:'七年级'}}
+      if (path.endsWith('/coaching')) {
+        const question = {type:'fill_blank',subject:'英语',title:source,userAnswer:'go; finish',options:[],hasSourceImage:false}
+        const learningMap = {content:correction,recordedAt:'2026-10-01T00:00:00Z'}
+        data = path.includes('/photo-study/')
+          ? {sessionId:'english-layout',wrongQuestionId:null,version:1,phase:'guide',question,messages:[],learningMap}
+          : {
+            wrongQuestionId:1, question, messages:[], learningMap,
+            conversation:{sessionId:'english-layout',revision:1,stage:'guide',drafts:{},collection:{status:'idle',through:0},messages:[]},
+          }
+      }
+      void request.respond({status:200,contentType:'application/json',body:JSON.stringify({code:200,data})})
+    })
+    const assertReview = async (stemSelector) => {
+      await page.waitForSelector('.learning-map table', {visible:true})
+      const result = await page.evaluate((selector) => {
+        const source = document.querySelector(selector).innerText.replace(/\s+/g, ' ').trim()
+        const rows = [...document.querySelectorAll('.learning-map table tbody tr')]
+        const clue = rows[0].querySelector('strong')
+        return {
+          source,
+          answers:rows.map(row => [...row.cells].slice(0,2).map(cell => cell.innerText.trim())),
+          highlighted:Number(getComputedStyle(clue).fontWeight) >= 700 && getComputedStyle(clue).color !== getComputedStyle(clue.parentElement).color,
+        }
+      }, stemSelector)
+      assert.deepEqual(result, {
+        source:'1. I ____ to the library yesterday. 3. She ____ her work already.',
+        answers:[['1','went'],['3','has finished']],
+        highlighted:true,
+      })
+    }
+    for (const [path, stemSelector] of [
+      ['/student/ai-teacher/wrong-question/1', '.source-title'],
+      ['/student/photo-study/sessions/english-layout', 'aside details .rich-copy'],
+    ]) {
+      await page.goto(process.env.TEST_BASE_URL + path)
+      await assertReview(stemSelector)
+      await page.reload({waitUntil:'domcontentloaded'})
+      await assertReview(stemSelector)
+    }
+  } finally { await browser.close() }
+})
+
 // Actual Vue routes and CSS; synthetic API replies isolate presentation from model variability.
 for (const surface of ['ordinary', 'wrong']) {
  test(`AI 教练公式排版 ${surface}：独立公式、结论框和窄屏滚动`, {skip, timeout:60000}, async()=>{

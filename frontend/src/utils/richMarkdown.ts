@@ -20,6 +20,25 @@ renderer.inline.ruler.before('emphasis', 'coach_loose_strong', (state, silent) =
   state.pos += match[0].length
   return true
 })
+renderer.core.ruler.after('inline', 'original_question_numbers', state => {
+  if (!state.env?.preserveQuestionNumbers) return
+
+  for (let index = state.tokens.length - 1; index >= 0; index--) {
+    const item = state.tokens[index]!
+    if (item.type !== 'list_item_open' || !item.info) continue
+
+    const label = new state.Token('text', '', 0)
+    label.content = `${item.info}${item.markup} `
+    const firstInline = state.tokens[index + 2]
+    if (firstInline?.type === 'inline' && firstInline.level === item.level + 2 && firstInline.children) {
+      firstInline.children.unshift(label)
+    } else {
+      const number = new state.Token('inline', '', 0)
+      number.children = [label]
+      state.tokens.splice(index + 1, 0, number)
+    }
+  }
+})
 const defaultFence = renderer.renderer.rules.fence!
 renderer.renderer.rules.fence = (tokens, index, options, env, self) => {
   const token = tokens[index]
@@ -36,11 +55,11 @@ const inlineRenderer = renderer as unknown as { renderInline(source: string): st
  * Raw HTML stays disabled; supported rich blocks are parsed before Markdown
  * and restored only from the platform-owned renderers.
  */
-export function renderRichMarkdown(source: string, streaming = false, { repairCoachBold = false } = {}): string {
+export function renderRichMarkdown(source: string, streaming = false, { repairCoachBold = false, preserveQuestionNumbers = false } = {}): string {
   if (!source) return ''
   const diagrams = extractMathDiagrams(source)
   const math = extractMathExpressions(diagrams.markdown)
-  const markdown = renderer.render(math.markdown, { sourceLines: math.markdown.split('\n'), streaming, repairCoachBold })
+  const markdown = renderer.render(math.markdown, { sourceLines: math.markdown.split('\n'), streaming, repairCoachBold, preserveQuestionNumbers })
   return restoreMathDiagrams(
     restoreMathExpressions(markdown, math.expressions),
     diagrams.diagrams,

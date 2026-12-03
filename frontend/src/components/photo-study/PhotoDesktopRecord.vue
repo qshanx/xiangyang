@@ -16,7 +16,22 @@
       <button v-for="(item, previousIndex) in showPrevious ? previousQuestions : []" :key="item.id" type="button" :disabled="(editing || confirming) && item.id !== candidateId" :aria-pressed="item.id === candidateId" @click="$emit('select', item.id)">第 {{ item.source?.questionNo || previousIndex + 1 }} 题</button>
     </div>
     <article v-if="current?.card" class="card" :key="current.id">
-      <div class="card-head"><div><strong>{{ isPrevious ? (learning ? '此前学习 · ' : '此前编辑 · ') : '' }}第 {{ isPrevious ? current.source?.questionNo || previousIndex + 1 : index + 1 }} 题</strong><span class="kind">{{ typeName(current.card.type) }}</span></div><button v-if="!learning" class="record" type="button" :disabled="!!current.savedQuestionId || !!current.wrongQuestionId || !!saving || editing || confirming || (current.revisionNeedsReview && running)" @click="requestRecord">{{ current.savedQuestionId || current.wrongQuestionId ? '已录入' : saving === current.id ? '处理中…' : saving ? '请稍候' : current.revisionNeedsReview ? '核对并录入' : '录入' }}</button></div>
+      <div class="card-head">
+        <div><strong>{{ isPrevious ? (learning ? '此前学习 · ' : '此前编辑 · ') : '' }}第 {{ isPrevious ? current.source?.questionNo || previousIndex + 1 : index + 1 }} 题</strong><span class="kind">{{ typeName(current.card.type) }}</span></div>
+        <div v-if="!learning" class="record-actions">
+          <p v-if="current.savedQuestionId" class="record-subject" role="status">学科：{{ current.card.subject?.trim() || '未分类' }}</p>
+          <template v-if="!current.savedQuestionId && !current.wrongQuestionId">
+            <label v-if="canChooseNotebook" class="record-target">错题本
+              <ElSelect model-value="" placeholder="总错题本" aria-label="选择录入的错题本" :teleported="false" :disabled="!!saving || targetSaving || editing || confirming" @change="chooseNotebook">
+                <ElOption label="总错题本" value="" />
+                <ElOption v-for="book in notebooks" :key="book.id" :label="book.name" :value="book.id" />
+              </ElSelect>
+            </label>
+            <p v-else class="record-target">错题本：{{ recordNotebookName }}</p>
+          </template>
+          <button class="record" type="button" :disabled="!!current.savedQuestionId || !!current.wrongQuestionId || !!saving || targetSaving || editing || confirming || (current.revisionNeedsReview && running)" @click="requestRecord">{{ current.savedQuestionId || current.wrongQuestionId ? '已录入' : saving === current.id ? '处理中…' : saving ? '请稍候' : current.revisionNeedsReview ? '核对并录入' : '加入错题本' }}</button>
+        </div>
+      </div>
       <p v-if="!learning && current.possibleDuplicate" class="duplicate-hint" role="status">可能与已录入题重复，请对照原图</p>
       <PhotoQuestionStem class="title" :text="photoCardDisplayTitle(current.card.title, current.card.options)" compact />
       <div v-for="option in current.card.options" :key="option.label" class="option"><b>{{ option.label }}.</b><span v-html="renderRichInline(option.content)" /></div>
@@ -55,13 +70,22 @@
 </template>
 <script setup lang="ts">
 import { computed, onUnmounted, ref, useId, watch } from 'vue'
-import { ElMessageBox } from 'element-plus'
+import { ElMessageBox, ElOption, ElSelect } from 'element-plus'
 import { renderRichInline } from '@/utils/richMarkdown'
 import PhotoQuestionStem from './PhotoQuestionStem.vue'
 import { photoCardDisplayTitle } from '@/modules/photo-study-display'
 import { canCorrectRecordedPhotoAnswer, photoWholePageStudyReady, type BatchView, type CandidateView } from '@/modules/photo-study'
-const props = defineProps<{ batch: BatchView; candidateId: string | null; pageId: string | null; imageUrl?: string; saving: string | null; error: string; running: boolean; learning?: boolean; learningBusy?: boolean }>()
-const emit = defineEmits<{ (event: 'preview-page', id: string): void; (event: 'select', id: string): void; (event: 'learn', id: string, resume: boolean): void; (event: 'record', id: string, confirmed: boolean, revision: number): void; (event: 'edit', id: string, answer: string, confirmed: boolean, revision: number): void; (event: 'dirty-state', dirty: boolean): void }>()
+import type { WrongQuestionNotebook } from '@/modules/wrong-question-notebooks'
+const props = defineProps<{ batch: BatchView; candidateId: string | null; pageId: string | null; imageUrl?: string; saving: string | null; error: string; running: boolean; learning?: boolean; learningBusy?: boolean; notebooks?: WrongQuestionNotebook[]; targetSaving?: boolean }>()
+const emit = defineEmits<{ (event: 'preview-page', id: string): void; (event: 'select', id: string): void; (event: 'learn', id: string, resume: boolean): void; (event: 'record', id: string, confirmed: boolean, revision: number): void; (event: 'target', id: number): void; (event: 'edit', id: string, answer: string, confirmed: boolean, revision: number): void; (event: 'dirty-state', dirty: boolean): void }>()
+const canChooseNotebook = computed(() => !props.running && !props.batch.targetNotebookId && !!props.notebooks?.length
+  && !props.batch.candidates.some(item => item.savedQuestionId || item.wrongQuestionId))
+const recordNotebookName = computed(() => props.batch.targetNotebookId
+  ? props.notebooks?.find(book => book.id === props.batch.targetNotebookId)?.name || '指定错题本'
+  : '总错题本')
+function chooseNotebook(id: string | number) {
+  if (typeof id === 'number' && canChooseNotebook.value && !props.targetSaving) emit('target', id)
+}
 const questions = computed(() => {
   const page = props.batch.pages.find(item => item.id === props.pageId)
   const visible = page?.agent?.visibleCandidateIds
@@ -154,7 +178,7 @@ async function saveEdit() {
 }
 async function requestRecord() {
   const item = current.value
-  if (!item || item.savedQuestionId || item.wrongQuestionId || props.saving || editing.value || confirming.value) return
+  if (!item || item.savedQuestionId || item.wrongQuestionId || props.saving || props.targetSaving || editing.value || confirming.value) return
   const id = item.id, revision = item.revision, corrected = item.revisionNeedsReview === true
   if (corrected && (props.running || !await confirmAction(
     item, '请对照原图核对题目和修改后的原作答。确认后，这道题会重新录入。',
@@ -171,6 +195,8 @@ function verdict(item: CandidateView) { if (item.revisionNeedsReview) return '�
 function typeName(type: string) { return ({ single_choice: '单选题', multiple_choice: '多选题', fill_blank: '填空题', short_answer: '解答题', true_false: '判断题' } as Record<string,string>)[type] || '题目' }
 </script>
 <style scoped>
+.card-head{flex-wrap:wrap}.record-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}.record-actions p{margin:0}
+.record-target,.record-subject{color:var(--color-text-secondary);font-size:13px}.record-target .el-select{width:132px}label.record-target{display:flex;align-items:center;gap:6px}
 .desktop-record{min-width:0;display:flex;flex-direction:column;gap:12px}header,.card-head{display:flex;align-items:center;justify-content:space-between;gap:12px}h2{font-size:18px;margin:0}header span,.summary{font-size:13px;color:var(--color-text-secondary)}.summary{display:flex;gap:8px;flex-wrap:wrap}.summary span,.kind{background:var(--color-bg-secondary);border-radius:6px;padding:5px 9px}nav{display:flex;gap:7px;flex-wrap:wrap}button{font:inherit;cursor:pointer;border:1px solid var(--color-control-border);background:var(--color-bg-card);color:var(--color-text-primary)}.card{background:var(--color-bg-card);border:1px solid var(--color-border);border-radius:12px;padding:18px;overflow:auto;max-height:calc(100vh - 320px);line-height:1.7}.card-head{margin-bottom:16px}.card-head strong{color:var(--color-secondary-dark)}.kind{margin-left:8px;font-size:12px;color:var(--color-text-secondary)}.record{padding:8px 16px;border-radius:9px}.record:disabled{opacity:.6;cursor:default}.title,.option{overflow-wrap:anywhere}.option{display:flex;gap:8px;margin-top:9px}.answer{display:flex;gap:12px 18px;flex-wrap:wrap;border-top:1px solid var(--color-border);margin-top:16px;padding-top:14px;font-size:14px;color:var(--color-text-secondary)}.answer b{color:var(--color-text-primary)}.verdict{color:var(--color-secondary-dark)}.edit{border:0;background:transparent;color:var(--color-secondary-dark);padding:2px 4px}.edit-form{display:flex;align-items:end;gap:8px;flex-wrap:wrap;margin-top:12px}.edit-form label{display:grid;gap:4px;flex:1;min-width:120px}.edit-form input{font:inherit;min-height:38px;border:1px solid var(--color-control-border);border-radius:8px;padding:6px 9px}.edit-form button{padding:7px 10px;border-radius:8px}.empty{padding:60px 20px;text-align:center;color:var(--color-text-secondary)}[role=alert]{color:var(--el-color-danger)}button:focus-visible{outline:3px solid var(--color-focus-ring);outline-offset:2px}
 .previous-questions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13px}.previous-questions button{border-radius:8px;padding:6px 10px}.previous-questions button[aria-pressed=true]{background:var(--color-bg-secondary);font-weight:700}.previous-questions p{flex-basis:100%;margin:0;color:var(--color-text-secondary)}
 .capacity-notice{margin:0;padding:8px 12px;border-radius:8px;background:var(--color-bg-secondary);font-size:13px;line-height:1.6}

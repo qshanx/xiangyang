@@ -19,6 +19,17 @@ $$\frac{a}{b}+\sqrt{x^2}=1$$`)
   assert.doesNotMatch(text, /\$|\\angle|\\circ|\\frac|\\sqrt/)
 })
 
+test('原题保留印刷编号和跳号，普通讲解继续使用 Markdown 列表', () => {
+  const source = '根据要求完成小题。\n\n1. My sister ____ yesterday.\n3. We **saw** them.\n\n07) 求 $x^2$。'
+  const original = renderRichMarkdown(source, false, { preserveQuestionNumbers: true })
+
+  assert.match(original, /<li>1\. My sister ____ yesterday\.<\/li>/)
+  assert.match(original, /<li>3\. We <strong>saw<\/strong> them\.<\/li>/)
+  assert.match(original, /<li>07\) 求 <span class="katex"/)
+  assert.equal(renderRichMarkdown('只有一道题。', false, { preserveQuestionNumbers: true }), '<p>只有一道题。</p>\n')
+  assert.match(renderRichMarkdown(source), /<ol>\n<li>My sister/)
+})
+
 test('AI 富内容渲染保留代码块中的 LaTeX 示例', () => {
   const html = renderRichMarkdown(`${String.raw`公式 $x^2$`}
 

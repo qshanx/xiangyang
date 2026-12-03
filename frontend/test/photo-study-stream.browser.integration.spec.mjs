@@ -514,7 +514,7 @@ test('desktop incremental candidate can be recorded while later questions are st
   const card = { title: '第一道题', type: 'fill_blank', subject: '数学', userAnswer: '', options: [] }
   const assessment = { verdict: 'pending', correctAnswer: '', analysis: '' }
   const correctedId = 'd5286f7b-caa1-4b9e-9f50-550ceec3a118'
-  const editRequests = []
+  const editRequests = [], recordRequests = []
   let failReselect = true, heldRecord, retiredOriginal
   await page.setViewport({ width: 1440, height: 900 }); page.setDefaultTimeout(8000); page.on('pageerror', error => errors.push(error.message))
   page.on('dialog', dialog => dialog.type() === 'beforeunload' ? void dialog.accept() : void dialog.dismiss())
@@ -536,7 +536,7 @@ test('desktop incremental candidate can be recorded while later questions are st
     const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
     if (path === '/api/auth/me') return void reply({ activeRole: 'student', availableRoles: ['student'] })
     if (path.endsWith('/image')) return void request.respond({ status: 200, contentType: 'image/png', body: image })
-    if (path.endsWith('/record')) { if (path.includes(secondId)) { heldRecord = request; return }; batch.candidates[0].savedQuestionId = firstId; batch.candidates[0].status = 'collected'; batch.candidates[0].revision++; batch.revision++; return void reply({ candidateId: firstId, savedQuestionId: firstId }) }
+    if (path.endsWith('/record')) { recordRequests.push(path.split('/').at(-2)); if (path.includes(secondId)) { heldRecord = request; return }; batch.candidates[0].savedQuestionId = firstId; batch.candidates[0].status = 'collected'; batch.candidates[0].revision++; batch.revision++; return void reply({ candidateId: firstId, savedQuestionId: firstId }) }
     if (path.endsWith('/edit-answer')) {
       const id = path.split('/').at(-2), command = JSON.parse(request.postData())
       const item = batch.candidates.find(candidate => candidate.id === id)
@@ -579,8 +579,11 @@ test('desktop incremental candidate can be recorded while later questions are st
     batch.revision++
     await page.evaluate(id => window.__incrementalEvent('delta', { content: '', candidateId: id }), firstId)
     await page.waitForSelector('[aria-label="识别结果"] .record:not(:disabled)')
+    assert.equal(await page.$eval('[aria-label="识别结果"] .record', button => button.textContent.trim()), '加入错题本')
+    assert.equal(await page.$eval('[aria-label="识别结果"] .record-target', node => node.textContent.trim()), '错题本：总错题本')
     await page.click('[aria-label="识别结果"] .record')
     await page.waitForFunction(() => document.querySelector('[aria-label="识别结果"] .record')?.textContent.trim() === '已录入').catch(async error => { throw new Error(`${error.message}; panel=${await page.$eval('[aria-label="识别结果"]', node => node.textContent)}; batch=${JSON.stringify(batch)}`) })
+    assert.equal(await page.$eval('[aria-label="识别结果"] .record-subject', node => node.textContent.trim()), '学科：数学')
     assert.equal(batch.pages[0].agent.status, 'running', 'recording did not require the stream to finish')
     assert.equal(await page.$eval('[aria-label="识别结果"] .edit', button => button.disabled && button.textContent.trim() === '纠正原作答'), true)
     await page.click('[aria-label="识别结果"] .edit')
@@ -619,6 +622,7 @@ test('desktop incremental candidate can be recorded while later questions are st
     await heldRecord.respond({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: '录入失败，请重试' }) })
     await page.click('[aria-label="切换题目"] button[aria-label="第 2 题"]')
     await page.waitForSelector('[aria-label="识别结果"] [role="alert"]')
+    assert.equal(await page.$('[aria-label="识别结果"] .record-subject'), null, 'failed recording has no saved subject receipt')
     await page.click('[aria-label="选择第 1 题"]')
     assert.equal(await page.$eval('[aria-label="识别结果"] .record', node => node.textContent.trim()), '已录入')
     assert.equal(await page.$('[aria-label="识别结果"] [role="alert"]'), null, 'another question does not inherit the failed record error')
@@ -684,7 +688,13 @@ test('desktop incremental candidate can be recorded while later questions are st
     await page.evaluate(value => window.__incrementalEvent('done', value), batch)
     await page.waitForSelector('[aria-label="切换题目"] button[aria-label="第 1 题"]')
     await page.click('[aria-label="切换题目"] button[aria-label="第 1 题"]')
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('[aria-label="识别结果"] .record-subject')
+    assert.equal(await page.$eval('[aria-label="识别结果"] .record-subject', node => node.textContent.trim()), '学科：数学')
+    assert.equal(await page.$eval('[aria-label="识别结果"] .record', button => button.disabled), true)
+    assert.deepEqual(recordRequests, [firstId, secondId], 'reloading the saved question does not record it again')
     await page.waitForSelector('[aria-label="识别结果"] .edit:not(:disabled)')
+    await page.waitForSelector('[aria-label="识别范围"] img')
 
     const readOriginalImage = () => page.$eval('[aria-label="识别范围"] img', async img => {
       const bytes = await (await fetch(img.src)).arrayBuffer()
