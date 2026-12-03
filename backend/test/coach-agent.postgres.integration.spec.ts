@@ -90,7 +90,7 @@ function assertPublicProjection(value: unknown): void {
   if (!value || typeof value !== 'object') return
   if (Array.isArray(value)) { value.forEach(assertPublicProjection); return }
   for (const [key, nested] of Object.entries(value)) {
-    assert.equal(['agentState', 'receipts', 'fingerprint', 'tool_calls', 'tool_call_id', 'encryptedApiKey', 'figureContext'].includes(key), false, `private field: ${key}`)
+    assert.equal(['agentState', 'textbookRetrievalTrace', 'receipts', 'fingerprint', 'tool_calls', 'tool_call_id', 'encryptedApiKey', 'figureContext'].includes(key), false, `private field: ${key}`)
     assertPublicProjection(nested)
   }
 }
@@ -826,7 +826,7 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
       for (let index = 0; index < 3; index++) {
         const document = await db.knowledgeDocument.create({ data: { knowledgeBaseId: material.id, fileName: `合成教材${index}.pdf`, fileType: 'pdf', fileSizeBytes: 1, filePath: 'synthetic-unused', fileHash: String(index).repeat(64), uploadedById: student.id, qualityStatus: 1 } })
         const chunk = await db.knowledgeChunk.create({ data: { documentId: document.id, chunkIndex: 0, content: `授权教材片段${index}`, contentHash: String(index).repeat(64), metadata: { page: index + 1 } } })
-        chunks.push({ chunkId: chunk.id, documentId: document.id, content: chunk.content, score: 1 })
+        chunks.push({ chunkId: chunk.id, documentId: document.id, knowledgeBaseId: document.knowledgeBaseId, content: chunk.content, score: 1 })
       }
       await t.test('旧通用指令 Agent 只保存与正文物理页一致的同版来源', async test => {
         const originalSessions = (service as any).chatSessions
@@ -863,7 +863,7 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
               assert.deepEqual(kbIds, [legacyMaterial.id])
               return { background: '已授权的合成数学教材。', chunks: [{
                 documentId: document.id, documentVersionId: version.id, chunkId: chunk.id,
-                knowledgeBaseId: legacyMaterial.id, fileName: document.fileName, content: chunk.content, score: 1,
+                knowledgeBaseId: legacyMaterial.id, fileName: document.fileName, content: chunk.content, score: 0,
               }] }
             },
           }
@@ -890,6 +890,14 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
               const completed = (await send(target.id, dto, undefined, context)).at(-1)
               const stored = (await read(target.id)).at(-1)!
               const refreshed = (await controller.getMessages(target.id, req, { agentUiVersion: '2' }) as any[]).at(-1)!
+              const expectedCount = page === 17 ? 1 : 0
+              assert.deepEqual(stored.textbookRetrievalTrace, {
+                version: 1, kbIds: [legacyMaterial.id], mode: 'versioned', attempts: 1, candidateCount: 1,
+                lastCandidates: [{ kbId: legacyMaterial.id, documentId: document.id, versionId: version.id, chunkId: chunk.id, pageStart: null, pageEnd: null }],
+                resolvedSourceCount: 1, verifiedPageCount: null, topScore: 0, sourceCount: expectedCount,
+                reason: expectedCount ? null : 'sources_filtered',
+              })
+              assert.equal('textbookRetrievalTrace' in refreshed, false)
               const pages = (sources: any) => Array.isArray(sources)
                 ? sources.map(source => [source.documentVersionId, source.pageStart]) : []
               const actual = { completed: pages(completed.sources), stored: pages(stored.sources), refreshed: pages(refreshed.sources) }
@@ -1001,7 +1009,10 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
         assert.match(unavailable.at(-1).content, /暂时读不到所选教材的索引/)
         assert.deepEqual(unavailable.at(-1).sources, [])
         assert.equal(calls, modelRequestsBeforeOutage)
-        assert.equal((await read(target.id)).at(-1)?.content, unavailable.at(-1).content)
+        const unavailableReply = (await read(target.id)).at(-1)!
+        assert.equal(unavailableReply.content, unavailable.at(-1).content)
+        assert.equal((unavailableReply.textbookRetrievalTrace as any).reason, 'retrieval_failed')
+        assert.equal((unavailableReply.textbookRetrievalTrace as any).candidateCount, null)
         indexUnavailable = false
         const recovered = await send(target.id, { content: naturalQuestion, agentUiVersion: 2 })
         assert.equal(recovered.at(-1).sources[0].documentVersionId, versionId)
@@ -1046,6 +1057,7 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
         const old = await db.chatMessage.create({ data: {
           sessionId: target.id, sequence: 2, role: 'assistant', content: oldContext, agentState: prior as any,
         } })
+        assert.equal(old.textbookRetrievalTrace, null, 'historical replies without observations stay unknown')
         ;(service as any).filterAccessibleKbIds = originals.filterAccessibleKbIds
         ;(service as any).conversation = new ConversationContext(db, (service as any).retrieval)
         response = 'text'
@@ -1094,6 +1106,8 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
         const failedAgain = await read(target.id)
         assert.deepEqual(failedAgain.map(row => row.id), saved.map(row => row.id))
         assert.equal(failedAgain.at(-1)?.content, saved.at(-1)?.content)
+        assert.deepEqual(failedAgain.at(-1)?.textbookRetrievalTrace, saved.at(-1)?.textbookRetrievalTrace)
+        assert.equal((failedAgain.at(-1)?.textbookRetrievalTrace as any).reason, 'no_relevant_content')
 
         sourceAvailable = true
         replyText = '参考这次找到的教材片段[S1]。'
@@ -1106,6 +1120,8 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
         const persisted = await read(target.id)
         assert.deepEqual(persisted.map(row => row.id), saved.map(row => row.id))
         assert.equal(persisted.at(-1)?.content, replyText)
+        assert.equal((persisted.at(-1)?.textbookRetrievalTrace as any).sourceCount, 1)
+        assert.equal((persisted.at(-1)?.textbookRetrievalTrace as any).reason, null)
       })
       for (const question of ['我要学三角形', '书上是怎么讲的', '请依据我选择的教材说明三角形定义，并标明原文来源。']) await t.test(`自然教材提问可恢复来源：${question}`, async () => {
         ;(service as any).filterAccessibleKbIds = async (_userId: number, ids: number[]) => ids.filter(id => id === material.id)
@@ -1218,7 +1234,16 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
         const complete = (await send(cited.id, retry)).at(-1)
         assert.equal(searches, 2, 'resumption reuses saved receipts instead of searching again')
         assert.equal(searchAttempts, 2, 'replayed model call uses its receipt despite unavailable search')
-        assert.equal(((await read(cited.id))[3].agentState as any).receipts.length, 2)
+        const recovered = (await read(cited.id))[3]
+        assert.equal((recovered.agentState as any).receipts.length, 2)
+        assert.deepEqual(recovered.textbookRetrievalTrace, {
+          version: 1, kbIds: [material.id], mode: 'legacy', attempts: 3, candidateCount: 3,
+          lastCandidates: [{ kbId: material.id, documentId: chunks[2].documentId, versionId: null, chunkId: chunks[2].chunkId, pageStart: chunks[2].pageStart ?? null, pageEnd: chunks[2].pageEnd ?? null }],
+          resolvedSourceCount: 3, verifiedPageCount: null, topScore: 1, sourceCount: 2, reason: null,
+        })
+        assert.equal((failed.textbookRetrievalTrace as any).reason, 'answer_failed')
+        assert.equal((failed.textbookRetrievalTrace as any).attempts, 3)
+        assert.equal((recovered.agentState as any).receipts.every((receipt: any) => !('retrieval' in receipt.output)), true)
         assert.equal(initialReads, readsBeforeResume, `configured=${configured}: resume skips unavailable initial retrieval`)
         const replayedFigureTools = requests.at(-1).messages.filter((message: any) => message.role === 'tool' && message.tool_call_id === 'citation-search-0')
         assert.equal(replayedFigureTools.length, 2)

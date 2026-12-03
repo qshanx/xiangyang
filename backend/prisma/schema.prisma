@@ -2181,6 +2181,7 @@ model ChatMessage {
   attachments  Json? // Phase26: 附件列表 [{ type, url, fileName, mimeType, size }]
   sources      Json? // RAG 来源快照，保证历史消息中的引用可持续打开
   agentState   Json?    @map("agent_state") // Private tool receipts; public readers expose only validated agentUi
+  textbookRetrievalTrace Json? @map("textbook_retrieval_trace")
   contentType  String?  @map("content_type") @db.VarChar(20)
   inputTokens  Int?     @map("input_tokens")
   outputTokens Int?     @map("output_tokens")
@@ -2237,6 +2238,7 @@ model ChatMessageV2 {
   role      String   @db.VarChar(10)   // 'user' | 'assistant'
   content   String   @db.Text
   sources   Json?    // RAG 来源快照，供新版对话持续展示原教材链接
+  textbookRetrievalTrace Json? @map("textbook_retrieval_trace")
   sequence  Int
   createdAt DateTime @default(now()) @map("created_at")
 

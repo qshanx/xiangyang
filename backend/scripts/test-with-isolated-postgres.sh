@@ -37,6 +37,7 @@ node - "$regression_root/pre-rag.prisma" <<'JS'
 const fs = require('fs');
 const source = fs.readFileSync('prisma/schema.prisma', 'utf8')
   // Rehearse migration-owned telemetry tables in their actual schema below.
+  .replace(/^  textbookRetrievalTrace .*\n/gm, '')
   .replace(/^model JourneyLatency \{[\s\S]*?^\}\n/gm, '')
   .replace(/^model AiCallMetric \{[\s\S]*?^\}\n/gm, '')
   .replace(/^  administrativeClasses Class\[\].*\n/m, '')
@@ -70,7 +71,12 @@ PGOPTIONS="-c xiangyang.rag_cutover=on" "$pg_bin/psql" "$regression_url" -v ON_E
   -f prisma/migrations/20261002100000_telemetry_journey_latency/migration.sql \
   -f prisma/migrations/20261201203000_teaching_class_owner/migration.sql \
   -f prisma/migrations/20261202120000_teaching_class_shared_invite/migration.sql \
-  -f prisma/migrations/20261202130000_teaching_class_task_closure/migration.sql >/dev/null
+  -f prisma/migrations/20261202130000_teaching_class_task_closure/migration.sql \
+  -f prisma/migrations/20261203140000_coach_textbook_retrieval_trace/migration.sql \
+  -f prisma/migrations/20261203140100_coach_textbook_usage_index/migration.sql \
+  -f prisma/migrations/20261203140200_coach_v2_textbook_sources_index/migration.sql \
+  -f prisma/migrations/20261203140300_coach_textbook_failure_index/migration.sql \
+  -f prisma/migrations/20261203140400_coach_v2_textbook_failure_index/migration.sql >/dev/null
 export DATABASE_URL="$regression_url"
 export ISSUE107_DATABASE_URL="$regression_url"
 export ISSUE693_DATABASE_URL="$regression_url"
@@ -131,6 +137,17 @@ if [[ "$selected_grade8_vector" == 1 ]]; then
   "$pg_bin/createdb" -h 127.0.0.1 -p "$regression_port" -U codex -T xiangyang_regression issue1117_vector_jsonb
   export ISSUE1117_VECTOR_DATABASE_URL="postgresql://codex@127.0.0.1:$regression_port/issue1117_vector_jsonb"
 fi
+selected_pdf_import=$(node -e 'const files = process.env.LOCAL_CI_TEST_FILES ? JSON.parse(process.env.LOCAL_CI_TEST_FILES) : null; console.log(!files || files.includes("test/textbook-pdf-import.postgres.integration.spec.ts") ? "1" : "0")')
+if [[ "$selected_pdf_import" == 1 ]]; then
+  "$pg_bin/createdb" -h 127.0.0.1 -p "$regression_port" -U codex -T xiangyang_regression textbook_pdf_import
+  export TEXTBOOK_PDF_IMPORT_TEST_URL="postgresql://codex@127.0.0.1:$regression_port/textbook_pdf_import"
+fi
+# Opt-in combined real Chromium/Nest/PG test serves the caller's freshly built student bundle.
+unset TEXTBOOK_PDF_FLOW_TEST_URL
+if [[ "${TEXTBOOK_PDF_FLOW_BROWSER:-}" == 1 ]]; then
+  "$pg_bin/createdb" -h 127.0.0.1 -p "$regression_port" -U codex -T xiangyang_regression textbook_pdf_flow
+  export TEXTBOOK_PDF_FLOW_TEST_URL="postgresql://codex@127.0.0.1:$regression_port/textbook_pdf_flow"
+fi
 run_learning_report_tests_if_selected() {
   # Module CI passes the exact selected test set. Do not append the independent
   # learning-report suite unless it was selected; full backend CI keeps it.
@@ -151,6 +168,7 @@ if [[ "${1:-}" == "--database-only" && "$#" == 1 ]]; then
   done < <(node -e '
     const defaults = [
       "test/document-versioning-postgres.integration.spec.ts",
+      "test/textbook-pdf-import.postgres.integration.spec.ts",
       "test/five-step-completion-evidence.postgres.integration.spec.ts",
       "test/five-step-reflection-atomic.postgres.integration.spec.ts",
       "test/grade9-teacher-reviewable-sync.postgres.integration.spec.ts",

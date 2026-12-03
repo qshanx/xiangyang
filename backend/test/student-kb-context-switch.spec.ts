@@ -207,6 +207,8 @@ test('subject knowledge bases are listed through ContentCatalog rather than the 
         textbook: '人教版',
         version: null,
         availableDocumentCount: 1,
+        isTextbook: true, isPublished: true, studentUsable: false, indexMode: 'preparing',
+        documentStats: { total: 1, pass: 0, warn: 0, fail: 0, unassessed: 1 }, chunkStats: { total: 4 },
       }],
     } as any,
   )
@@ -221,9 +223,9 @@ test('subject knowledge bases are listed through ContentCatalog rather than the 
     gradeName: '七年级',
     textbookName: '人教版',
     version: null,
-    studentUsable: true,
-    documentStats: { total: 1, pass: 1, warn: 0, fail: 0, unassessed: 0 },
-    chunkStats: { total: 0 },
+    isTextbook: true, isPublished: true, studentUsable: false, indexMode: 'preparing',
+    documentStats: { total: 1, pass: 0, warn: 0, fail: 0, unassessed: 1 },
+    chunkStats: { total: 4 },
     promptName: null,
   }])
 })

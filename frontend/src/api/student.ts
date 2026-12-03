@@ -16,7 +16,7 @@ function newChatSessionRequestId() {
   return typeof randomUUID === 'function' ? randomUUID.call(crypto) : `chat-session-${Date.now()}`
 }
 
-export function createChatSession(data: { title?: string; subject: string; grade: string; kbIds?: number[]; modelId?: number; learningProjectId?: number; learningProjectVersion?: number }, requestId: string = newChatSessionRequestId()) {
+export function createChatSession(data: { title?: string; subject: string; grade: string; kbIds?: number[]; initialTextbookQuestion?: string; modelId?: number; learningProjectId?: number; learningProjectVersion?: number }, requestId: string = newChatSessionRequestId()) {
   return request.post('/student/chat-sessions', data, { headers: requestHeaders(requestId) })
 }
 

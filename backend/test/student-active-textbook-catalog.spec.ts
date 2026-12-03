@@ -23,7 +23,10 @@ test('a new student sees every ready active textbook without a course binding', 
     userRole: { findMany: async () => assert.fail('student access must not depend on role grants') },
     knowledgeBasePermission: { findMany: async () => assert.fail('student access must not depend on direct permissions') },
   }
-  const catalog = new PrismaContentCatalog(store, new PrismaContentAccessAdapter(store))
+  const state = { isTextbook: true, isPublished: true, studentUsable: true, indexMode: 'versioned_vector' as const, availableDocumentCount: 1,
+    documentStats: { total: 1, pass: 1, warn: 0, fail: 0, unassessed: 0 }, chunkStats: { total: 10 } }
+  const catalog = new PrismaContentCatalog(store, new PrismaContentAccessAdapter(store), undefined, undefined,
+    undefined, undefined, undefined, undefined, { read: async () => new Map([[46, state]]) })
 
   assert.deepEqual(await catalog.listAvailable({ requesterRef: 'student:9001', subject: '数学' }), [{
     contentRef: 'knowledge-base:46',
@@ -33,6 +36,6 @@ test('a new student sees every ready active textbook without a course binding', 
     grade: '八年级',
     textbook: '鲁教版八年级上册',
     version: '2026.1',
-    availableDocumentCount: 1,
+    ...state,
   }])
 })

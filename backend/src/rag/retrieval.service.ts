@@ -2,8 +2,11 @@ import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common'
 import { Inject } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 import { EmbeddingService } from './embedding.service'
+import { snapshotReadMode, textbookNotReadyNotice, type TextbookRead } from './coach-textbook-context'
 import { OutlineService } from '../outline/outline.service'
+import { numberedTextbookHeading } from '../outline/numbered-textbook-heading'
 import { textbookEmbeddingTarget, type TextbookEmbeddingTarget } from './textbook-embedding-policy'
+import { documentReadPolicies, expectedTextbookPdf, versionReadSettings } from './document-retrieval-policy'
 import { findTheoremPages, theoremPageQuestion, theoremSectionScope, type TheoremPageQuestion } from './textbook-theorem-evidence'
 
 import { calligraphyActivity, englishUnitExample, englishUnitHeadings, englishUnitSourceRecall, hasEnglishUnitActivity, requestsUnitExample } from './textbook-unit-evidence'
@@ -22,7 +25,7 @@ export interface ChunkResult {
   sectionCode?: string
   pageStart?: number
   pageEnd?: number
-  retrievalKind?: 'section_location' | 'figure_location' | 'article_excerpt' | 'page_evidence'
+  retrievalKind?: 'section_location' | 'figure_location' | 'article_excerpt' | 'page_evidence' | 'physical_page'
   evidenceFileHash?: string
 }
 
@@ -54,6 +57,7 @@ type ConversationTurn = { role: string; content: string; contentType?: string | 
 type ConversationMaterial = {
   background: string
   chunks: ChunkResult[]
+  textbookRead?: TextbookRead
   articleFocused?: boolean
   articleNotice?: string
   pageEvidence?: TheoremPageQuestion['mode']
@@ -166,21 +170,6 @@ type SectionLocationCandidate = {
   nextSectionPageStart?: number
   nextSectionTitle?: string
 }
-// Narrow textbook cutover: current page-reviewed Lu-Jiao math PDFs.
-const PAGE_REVIEWED_VERSION_READ_SOURCE_HASHES = new Set([
-  'aa361d0672af8f5a58f93cac172e902db30bed75ad600ece8129387532a9d6d7',
-  '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75',
-  '383051f1fbed0db9898105940cb335b46c0b3fe2261ab1b874e39725aed73c81',
-])
-// 阿磊 confirmed this textbook's new learning uses its current PDF only.
-// Historical citation/file reads remain in their existing source adapters.
-const GRADE9_MATH_PDF = { knowledgeBaseId: 70, documentId: 519, sourceHash: '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75' }
-const CURRENT_TEXTBOOK_PDFS = [
-  { knowledgeBaseId: 56, documentId: 392, sourceHash: 'aa361d0672af8f5a58f93cac172e902db30bed75ad600ece8129387532a9d6d7', label: '八上数学', parserVersion: 'codex-structured-textbook-rag/v3' },
-  { ...GRADE9_MATH_PDF, label: '九上数学', parserVersion: 'codex-page-reviewed-textbook/v1' },
-  { knowledgeBaseId: 63, documentId: 522, sourceHash: '6eb27c9dcc379a0250ab0340853351b4cedd28d7fd5e45d5079f397e35043aea', label: '七上数学', parserVersion: 'codex-structured-textbook-rag/v3' },
-]
-
 function parseChineseNumeral(value: string): number | null {
   if (/^\d+$/.test(value)) return Number(value)
   const digits: Record<string, number> = {
@@ -204,6 +193,24 @@ function parseChineseNumeral(value: string): number | null {
     current = 0
   }
   return total + current
+}
+
+/** Only numeric page requests restrict retrieval. “依据在哪一页” is a source follow-up. */
+function requestedPdfPages(question: string): number[] | undefined {
+  const text = question.normalize('NFKC')
+  const mentions = [...text.matchAll(/(?:第\s*|(?:PDF|物理页码?)\s*)([一二三四五六七八九十百零〇\d]+(?:\s*(?:[-–—~至到、,]|和|与|及)\s*(?:第\s*)?[一二三四五六七八九十百零〇\d]+)*)\s*页/giu)]
+  if (!mentions.length) return
+  // A printed page number needs a separate printed-to-physical mapping.
+  if (/(?:印刷|印在|页脚|纸质页码)/u.test(text)) return []
+  const pages = new Set<number>()
+  for (const [, expression] of mentions) {
+    for (const item of expression.split(/[、,和与及]/u)) {
+      const [first, last = first] = item.replace(/[第\s]/gu, '').split(/[-–—~至到]/u).map(parseChineseNumeral)
+      if (!first || !last || first > last || last - first >= 5 || !Number.isSafeInteger(last)) return []
+      for (let page = first; page <= last; page++) pages.add(page)
+    }
+  }
+  return pages.size <= 5 ? [...pages] : []
 }
 
 function detectIntent(question: string): IntentType[] {
@@ -298,6 +305,11 @@ export class RetrievalService {
     private readonly outlineService: OutlineService,
   ) {}
 
+  /** Pin the document versions used by both the readiness check and the subsequent retrieval. */
+  captureReadSnapshot(kbIds: number[], documentIds: number[]): Promise<RetrievalSnapshot | undefined> {
+    return this.captureSnapshot(kbIds, documentIds)
+  }
+
   /** Caller supplies student-authorized IDs; every selected library receives a bounded share. */
   async readConversationBackground(kbIds: number[], snapshot?: RetrievalSnapshot, question?: string): Promise<string> {
     snapshot ??= await this.captureSnapshot(kbIds)
@@ -326,6 +338,10 @@ export class RetrievalService {
         if (!visible.length) parts.push('没有可读文档。不得声称已读；仍可正常交流，教材事实暂不可确认。')
         for (const document of visible) {
           if (snapshot && !snapshot.has(document.id)) continue
+          if (snapshot?.get(document.id)?.parserVersion === 'textbook-pdf-pages/v1') {
+            parts.push(`${document.fileName}。本轮按相关物理页取证。`)
+            continue
+          }
           const versionId = snapshot?.get(document.id)?.versionId
           const outline = versionId && snapshot?.get(document.id)?.parserVersion === 'codex-structured-textbook-rag/v3'
             ? await this.outlineService.getOutline(document.id, versionId)
@@ -364,7 +380,7 @@ export class RetrievalService {
   }
 
   async readConversationArticleContext(question: string, kbIds: number[], history: ConversationTurn[]) {
-    if (!isConversationArticleCandidate(question)) return
+    if (!isConversationArticleCandidate(question) || requestedPdfPages(question)) return
     const title = articleTitle(question)
     const continuation = isArticleContinuation(question)
     const paragraph = continuation || ARTICLE_FOLLOWUP.test(question)
@@ -384,11 +400,30 @@ export class RetrievalService {
     } catch {
       const notice = '这次暂时读不到所选教材的索引。你可以重试，或者先问我相关的词组和语法。'
       this.logger.warn(`[coach-article] outcome=unavailable elapsedMs=${Date.now() - started}`)
-      return { articleFocused: true, background: notice, articleNotice: notice, chunks: [] }
+      return { articleFocused: true, background: notice, articleNotice: notice, chunks: [], textbookRead: { failure: 'retrieval_failed' as const } }
     }
   }
 
   async readConversationContext(question: string, kbIds: number[], history: ConversationTurn[], articleHistory = history, allowPageEvidence = true): Promise<ConversationMaterial> {
+    const pages = requestedPdfPages(question)
+    if (pages && kbIds.length) {
+      const notice = '没有找到可核对的同版 PDF 指定原页。请确认当前教材和 PDF 物理页码。'
+      try {
+        const snapshot = await this.captureSnapshot(kbIds)
+        const ids = [...snapshot?.keys() ?? []]
+        const read = { mode: snapshotReadMode(snapshot) }
+        if (!await this.embedder.areKnowledgeBasesReady(kbIds, snapshot)) {
+          return { background: textbookNotReadyNotice, chunks: [], articleFocused: true, articleNotice: textbookNotReadyNotice,
+            textbookRead: { ...read, failure: 'not_ready' } }
+        }
+        const wrongBook = await this.buildMissingExplicitDocumentResult(question, kbIds, ids)
+        const chunks = wrongBook ? [] : await this.requestedPageChunks(pages, ids, snapshot, question, 5)
+        return chunks.length ? { background: '本轮仅依据学生指定的同版 PDF 物理页内所附段落作答。', chunks, textbookRead: read }
+          : { background: notice, chunks: [], articleFocused: true, articleNotice: notice, textbookRead: read }
+      } catch {
+        return { background: notice, chunks: [], articleFocused: true, articleNotice: notice, textbookRead: { failure: 'retrieval_failed' } }
+      }
+    }
     const article = await this.readConversationArticleContext(question, kbIds, articleHistory)
     if (article) return article
     const theoremQuestion = allowPageEvidence ? theoremPageQuestion(question, articleHistory, history) : undefined
@@ -400,7 +435,7 @@ export class RetrievalService {
     try {
       snapshot = await this.captureSnapshot(kbIds)
     } catch {
-      return { background: '本轮教材背景读取失败，无法确认教材版本；请说明资料暂不可用。', chunks: [] as ChunkResult[] }
+      return { background: '本轮教材背景读取失败，无法确认教材版本；请说明资料暂不可用。', chunks: [], textbookRead: { failure: 'retrieval_failed' } }
     }
     const previous = history.filter(message => message.role === 'user').slice(-2).map(message => message.content.slice(0, 600)).join('\n')
     const query = previous && /这|那|刚才|上[一句步题]|继续|为什么|怎么/.test(question)
@@ -410,6 +445,7 @@ export class RetrievalService {
       ? '本轮没有在所选教材中找到该单元可核对的正文。请说明资料缺口，不要把其他单元、目录或附录当作正文。'
       : await this.readConversationBackground(kbIds, snapshot, query)
     let chunks: ChunkResult[] = []
+    const textbookRead: TextbookRead = { mode: snapshotReadMode(snapshot) }
     try {
       if (await this.embedder.areKnowledgeBasesReady(kbIds, snapshot)) {
         const documents = await this.prisma.knowledgeDocument.findMany({
@@ -420,6 +456,7 @@ export class RetrievalService {
           .filter(documentId => !snapshot || snapshot.has(documentId))
         if (snapshotDocumentIds.length) {
           chunks = await this.retrieve(query, kbIds, 5, snapshotDocumentIds, undefined, snapshot)
+          if (this.isMissingChapterResult(chunks)) textbookRead.missing = true
           if (singleUnit && chunks.length > 0) {
             background = this.isMissingChapterResult(chunks)
               ? chunks[0].content
@@ -427,13 +464,20 @@ export class RetrievalService {
           }
         }
       } else {
+        textbookRead.failure = 'not_ready'
         background += '\n本轮语义索引未就绪，只有上述背景可参考。'
       }
     } catch {
+      textbookRead.failure = 'retrieval_failed'
       background += '\n本轮相关片段检索失败，只有上述背景可参考；不要将检索失败说成教材没有内容。'
       this.logger.warn('[conversation-background] related retrieval unavailable')
     }
-    return { background, chunks }
+    if (!chunks.length && !textbookRead.failure && snapshot?.size
+      && [...snapshot.values()].every(document => document.parserVersion === 'textbook-pdf-pages/v1')) {
+      const notice = '我在这本教材里没有找到支持这道题的正文。可以补充单元或关键词。'
+      return { background: notice, chunks: [], articleFocused: true, articleNotice: notice, textbookRead }
+    }
+    return { background, chunks, textbookRead }
   }
 
   private async readTheoremPageEvidence(question: TheoremPageQuestion, kbIds: number[]): Promise<ConversationMaterial | undefined> {
@@ -490,7 +534,7 @@ export class RetrievalService {
         chunks, pageEvidence: question.mode }
     } catch {
       this.logger.warn('[coach-textbook] theorem page evidence unavailable')
-      return unavailable
+      return { ...unavailable, textbookRead: { failure: 'retrieval_failed' } }
     }
   }
 
@@ -728,6 +772,9 @@ export class RetrievalService {
       return [missingDocumentResult]
     }
 
+    const physicalPages = requestedPdfPages(latestQuestion)
+    if (physicalPages) return this.requestedPageChunks(physicalPages, documentIds || [], snapshot, latestQuestion, topK, scope)
+
     if (!scope) {
       const figure = await this.buildFigureLocationResult(structureQuestion, knowledgeBaseIds, documentIds || [], snapshot)
       if (figure) return [figure]
@@ -943,6 +990,10 @@ export class RetrievalService {
       try {
         queryVec = await this.embedder.embedText(semanticQuestion, 'query')
       } catch {
+        if ([...(snapshot?.entries() ?? [])].some(([id, doc]) =>
+          effectiveDocumentIds.includes(id) && doc.parserVersion === 'textbook-pdf-pages/v1')) {
+          throw new ServiceUnavailableException('教材语义检索暂不可用')
+        }
         this.logger.warn('[RAG_SEMANTIC_FALLBACK] query embedding unavailable; using lexical retrieval')
         await scoreLexically()
       }
@@ -1017,10 +1068,13 @@ export class RetrievalService {
       }
     }
 
+    // A zero lexical and zero vector match must not send the start of the selected PDF to the model.
+    const eligible = scored.filter(item => snapshot?.get(item.result.documentId)?.parserVersion !== 'textbook-pdf-pages/v1'
+      || Number.isFinite(item.score) && item.score > 0)
     const formalTextbookResults = /教材|课本|本书|本册/.test(question)
-      ? scored.filter(item => /(?:教材|教科书).*\.pdf$/i.test(item.result.fileName))
+      ? eligible.filter(item => /(?:教材|教科书).*\.pdf$/i.test(item.result.fileName))
       : []
-    const preferredResults = formalTextbookResults.length > 0 ? formalTextbookResults : scored
+    const preferredResults = formalTextbookResults.length > 0 ? formalTextbookResults : eligible
     // Narrow to a matching UNIT only within the preferred sources. Legacy text
     // with richer metadata must not displace the requested textbook PDF.
     const localizedUnitResults = englishUnitPath
@@ -1245,18 +1299,12 @@ export class RetrievalService {
     }
   }
 
-  private versionedReadDocumentIds(): Set<number> {
-    return new Set(String(process.env.DOCUMENT_VERSION_RETRIEVAL_DOCUMENT_IDS || '')
-      .split(',').map(value => Number(value.trim())).filter(value => Number.isSafeInteger(value) && value > 0))
-  }
-
   private async captureSnapshot(kbIds: number[], documentIds?: number[], lexicalArticle = false, pinLegacy = false): Promise<RetrievalSnapshot | undefined> {
     if (kbIds.length === 0) return undefined
-    const scopedDocumentIds = this.versionedReadDocumentIds()
-    const allDocumentsEnabled = String(process.env.DOCUMENT_VERSION_RETRIEVAL_READ || '').trim().toLowerCase() === 'enabled'
+    const settings = versionReadSettings()
     const documentModel = (this.prisma as any).knowledgeDocument
     if (typeof documentModel?.findMany !== 'function') {
-      if (allDocumentsEnabled || scopedDocumentIds.size > 0) throw new ServiceUnavailableException('教材版本读取暂不可用')
+      if (settings.allDocuments || settings.documentIds.size > 0) throw new ServiceUnavailableException('教材版本读取暂不可用')
       return undefined
     }
     const documents = await documentModel.findMany({
@@ -1276,38 +1324,46 @@ export class RetrievalService {
         },
       },
     })
-    for (const policy of CURRENT_TEXTBOOK_PDFS.filter(policy => kbIds.includes(policy.knowledgeBaseId))) {
-      const source = documents.find(document => document.knowledgeBaseId === policy.knowledgeBaseId && document.id === policy.documentId)
-      const version = source?.currentReadyVersion
-      if (!source || source.fileType !== 'pdf' || source.fileHash !== policy.sourceHash
-        || !version || version.id !== source.currentReadyVersionId || version.status !== 'ready'
-        || version.sourceFileHash !== source.fileHash || version.parserVersion !== policy.parserVersion) throw new ServiceUnavailableException(`${policy.label}当前 PDF 来源暂不可用`)
-    }
-    const selectedDocuments = documents.filter(document => !CURRENT_TEXTBOOK_PDFS.some(policy => document.knowledgeBaseId === policy.knowledgeBaseId && document.id !== policy.documentId))
-    const automaticVersionRead = (document: any) => CURRENT_TEXTBOOK_PDFS.some(policy => document.knowledgeBaseId === policy.knowledgeBaseId && document.id === policy.documentId)
-      || (document.currentReadyVersion?.parserVersion === 'codex-page-reviewed-textbook/v1'
-        && document.currentReadyVersion.sourceFileHash === document.fileHash
-        && PAGE_REVIEWED_VERSION_READ_SOURCE_HASHES.has(document.fileHash))
-    const articleVersionRead = (document: any) => lexicalArticle && document.currentReadyVersion?.status === 'ready'
-      && document.currentReadyVersion.retrievalMode === 'lexical' && document.currentReadyVersion.sourceFileHash === document.fileHash
-    const hasSelectedVersion = selectedDocuments.some(document => automaticVersionRead(document) || articleVersionRead(document))
-    if (!allDocumentsEnabled && scopedDocumentIds.size === 0 && !hasSelectedVersion && !pinLegacy) return undefined
-    return new Map(selectedDocuments.map(document => {
-      const version = document.currentReadyVersion
-      const useVersionedRead = allDocumentsEnabled || scopedDocumentIds.has(document.id)
-        || automaticVersionRead(document) || articleVersionRead(document)
-      if (useVersionedRead && document.currentReadyVersionId && (!version || version.id !== document.currentReadyVersionId || version.status !== 'ready')) {
-        throw new ServiceUnavailableException('教材版本暂不可用')
+    for (const kbId of kbIds) {
+      const pinned = expectedTextbookPdf(kbId)
+      if (pinned && !documents.some(document => document.knowledgeBaseId === kbId && document.id === pinned.documentId)) {
+        throw new ServiceUnavailableException(`${pinned.label}当前 PDF 来源暂不可用`)
       }
+    }
+    const decisions = documentReadPolicies(documents.map(document => {
+      const version = document.currentReadyVersion
+      return {
+        knowledgeBaseId: document.knowledgeBaseId, documentId: document.id, fileHash: document.fileHash, fileType: document.fileType,
+        currentReadyVersionId: document.currentReadyVersionId, versionId: version?.id, versionStatus: version?.status,
+        versionHash: version?.sourceFileHash, parserVersion: version?.parserVersion, retrievalMode: version?.retrievalMode,
+      }
+    }), settings, lexicalArticle)
+    const selectedDocuments = documents.flatMap(document => {
+      const decision = decisions.get(document.id)!
+      if (decision.path === 'unavailable') {
+        if (decision.reason === 'ambiguous_standard_pdf') throw new ServiceUnavailableException('所选教材中有多个不同的已发布 PDF 原件，无法唯一确定版本')
+        const pinned = expectedTextbookPdf(document.knowledgeBaseId)
+        throw new ServiceUnavailableException(pinned ? `${pinned.label}当前 PDF 来源暂不可用` : '教材版本暂不可用')
+      }
+      return decision.path === 'excluded' ? [] : [{ document, useVersionedRead: decision.path === 'versioned' }]
+    })
+    if (!settings.allDocuments && !settings.documentIds.size && !pinLegacy
+      && !selectedDocuments.some(row => row.useVersionedRead)) return undefined
+    return new Map(selectedDocuments.map(({ document, useVersionedRead }) => {
+      const version = document.currentReadyVersion
       const vectorTarget = useVersionedRead && version?.retrievalMode === 'vector'
         ? textbookEmbeddingTarget({ documentId: document.id, knowledgeBaseId: document.knowledgeBaseId, sourceHash: version.sourceFileHash, parserVersion: version.parserVersion })
         : undefined
-      if (vectorTarget) {
+      const pdfPages = useVersionedRead && version?.parserVersion === 'textbook-pdf-pages/v1'
+      if (pdfPages && this.embedder.isLexicalMode()) throw new ServiceUnavailableException('教材语义检索暂不可用')
+      const target = vectorTarget ? { model: vectorTarget.modelAlias, dimension: vectorTarget.dimension }
+        : pdfPages ? this.embedder.getTarget() : undefined
+      if (target) {
         const generation = version.retrievalPointer?.embeddingGeneration
-        if (version.retrievalModelAlias !== vectorTarget.modelAlias || version.retrievalDimension !== vectorTarget.dimension
-          || !generation || generation.status !== 'ready' || generation.modelAlias !== vectorTarget.modelAlias
-          || generation.dimension !== vectorTarget.dimension || !version._count.chunks
-          || generation._count.vectors !== version._count.chunks) throw new ServiceUnavailableException('八上数学语义索引尚未就绪')
+        if (version.retrievalModelAlias !== target.model || version.retrievalDimension !== target.dimension
+          || !generation || generation.status !== 'ready' || generation.modelAlias !== target.model
+          || generation.dimension !== target.dimension || !version._count.chunks
+          || generation._count.vectors !== version._count.chunks) throw new ServiceUnavailableException(vectorTarget ? '八上数学语义索引尚未就绪' : '教材语义索引尚未就绪')
       }
       return [document.id, {
         versionId: useVersionedRead ? version?.id ?? null : null,
@@ -1329,6 +1385,44 @@ export class RetrievalService {
     if (!snapshot) return filter
     const legacyDocumentIds = [...snapshot].flatMap(([documentId, value]) => value.versionId ? [] : [documentId])
     return { AND: [filter, { id: { in: legacyDocumentIds } }] }
+  }
+
+  private async requestedPageChunks(
+    pages: number[], documentIds: number[], snapshot: RetrievalSnapshot | undefined, question: string, limit: number, scope?: ContentRetrievalScope,
+  ): Promise<ChunkResult[]> {
+    if (!pages.length || pages.length > limit || documentIds.length !== 1) return []
+    const [documentId] = documentIds
+    const document = snapshot?.get(documentId)
+    if (!document?.versionId || !/^(?:application\/)?pdf$/iu.test(document.fileType)
+      || !/^[a-f0-9]{64}$/iu.test(document.fileHash)) return []
+    const version = { documentVersionId: document.versionId,
+      documentVersion: { documentId, status: 'ready', sourceFileHash: document.fileHash, document: { knowledgeBaseId: document.knowledgeBaseId, qualityStatus: { not: 3 } } } }
+    const [originals, rows] = await Promise.all([
+      this.prisma.documentVersionContent.findMany({ where: { ...version, contentType: 'PAGE', pageNumber: { in: pages } },
+        select: { pageNumber: true, content: true } }),
+      this.prisma.documentVersionChunk.findMany({ where: { ...version,
+        OR: pages.map(page => ({ metadata: { path: ['pageStart'], equals: page } })) },
+        select: { id: true, chunkIndex: true, content: true, metadata: true }, orderBy: { chunkIndex: 'asc' } }),
+    ])
+    const chunks: ChunkResult[] = []
+    const keywords = this.extractKeywords(question)
+    for (const [index, page] of pages.entries()) {
+      const source = originals.filter(original => original.pageNumber === page)
+      if (source.length !== 1 || !source[0].content.trim()) return []
+      const selected = rows.filter(row => {
+        const metadata = this.readChunkStructureMetadata(row.metadata)
+        return metadata.pageStart === page && (metadata.pageEnd ?? page) === page && row.content.trim()
+          && source[0].content.includes(row.content) && this.isChunkInScope({ ...row, documentId }, scope)
+      })
+      if (!selected.length) return []
+      const allowance = limit - chunks.length - (pages.length - index - 1)
+      const excerpts = selected.length <= allowance ? selected : selected.map(row => ({ row, rank: this.keywordMatchScore(row.content, keywords) }))
+        .sort((a, b) => b.rank - a.rank).slice(0, allowance).map(({ row }) => row).sort((a, b) => a.chunkIndex - b.chunkIndex)
+      for (const row of excerpts) chunks.push({ chunkId: row.id, documentId, documentVersionId: document.versionId, retrievalKind: 'physical_page',
+        fileName: document.fileName, knowledgeBaseId: document.knowledgeBaseId, score: 1, content: row.content,
+        ...this.readChunkStructureMetadata(row.metadata), pageStart: page, pageEnd: page })
+    }
+    return chunks
   }
 
   private async readyVersionChunks(docFilter: Record<string, unknown>, snapshot?: RetrievalSnapshot) {
@@ -1568,13 +1662,15 @@ export class RetrievalService {
 
   private normalizeStructureLabel(value: string): string {
     return String(value || '')
+      .normalize('NFKC')
       .replace(/\s+/g, '')
       .replace(/第([一二三四五六七八九十百零〇\d]+)(章|单元)/g, (match, numeral, suffix) => {
         const parsed = parseChineseNumeral(numeral)
         return parsed === null ? match : `第${parsed}${suffix}`
       })
       .toLocaleLowerCase('zh-CN')
-      .replace(/(^|[\/／])unit(\d{1,2})(?=$|[\/／])/g, (_, prefix, unit) => `${prefix}第${Number(unit)}单元`)
+      .replace(/(^|\/)(unit|chapter)(\d+)(?=$|\/)/g, (_, prefix, kind, numeral) =>
+        `${prefix}第${Number(numeral)}${kind === 'unit' ? '单元' : '章'}`)
   }
 
   private structureLabelMatches(value: string, requested: string): boolean {
@@ -1582,10 +1678,11 @@ export class RetrievalService {
     const normalizedRequested = this.normalizeStructureLabel(requested)
     if (!normalizedValue || !normalizedRequested) return false
     if (normalizedValue === normalizedRequested) return true
-    return normalizedValue
-      .split(/[\/／]/)
-      .filter(Boolean)
-      .includes(normalizedRequested)
+    return String(value).normalize('NFKC').split('/').some(segment => {
+      if (this.normalizeStructureLabel(segment) === normalizedRequested) return true
+      const heading = numberedTextbookHeading(segment)
+      return Boolean(heading && this.normalizeStructureLabel(heading.label) === normalizedRequested)
+    })
   }
 
   /**

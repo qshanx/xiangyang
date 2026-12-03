@@ -407,6 +407,77 @@ test('已存在的选书会话保留普通原页入口，试点仅作用于登�
   assert.deepEqual(reportCalls, [41, 41, 41])
 })
 
+test('学习模式的可用性与检索读取相同的已授权文档版本', async () => {
+  const fixture = createFixture(true)
+  const snapshot = new Map([[21, { versionId: 7, knowledgeBaseId: 11 }]])
+  const chunk = { chunkId: 31, documentId: 21, documentVersionId: 7, knowledgeBaseId: 11,
+    content: '用于学习回合的合成内容', score: 0 }
+  const reads: string[] = []
+  const service = fixture.service as any
+  service.retrieval.captureReadSnapshot = async (ids: number[], docs: number[]) => {
+    assert.deepEqual([ids, docs], [[11], [21]])
+    reads.push('snapshot')
+    return snapshot
+  }
+  service.embedder.areKnowledgeBasesReady = async (ids: number[], pinned: unknown) => {
+    assert.deepEqual(ids, [11])
+    assert.equal(pinned, snapshot)
+    reads.push('ready')
+    return true
+  }
+  service.retrieval.retrieve = async (_query: string, ids: number[], _limit: number, docs: number[], _scope: unknown, pinned: unknown) => {
+    assert.deepEqual([ids, docs], [[11], [21]])
+    assert.equal(pinned, snapshot)
+    reads.push('retrieve')
+    return [chunk]
+  }
+  await fixture.service.sendMessage(41, 8, { content: '请讲本节的运算法则。', learningMode: 'socratic_guidance', learningTarget: '认识等式' })
+  const saved = fixture.messages.at(-1)
+  assert.deepEqual(reads, ['snapshot', 'ready', 'retrieve'])
+  assert.deepEqual(saved.textbookRetrievalTrace, { version: 1, kbIds: [11], mode: 'versioned', attempts: 1,
+    lastCandidates: [{ kbId: 11, documentId: 21, versionId: 7, chunkId: 31, pageStart: null, pageEnd: null }],
+    candidateCount: 1, resolvedSourceCount: 0, verifiedPageCount: null, topScore: 0, sourceCount: 0, reason: 'sources_unresolved' })
+  assert.deepEqual(saved.sources, [])
+})
+
+test('未选书和原选书已失权都不读取教材，私有回执区分原因', async () => {
+  for (const revoked of [false, true]) {
+    const fixture = createFixture(revoked)
+    ;(fixture.service as any).filterAccessibleKbIds = async () => []
+    await fixture.service.sendMessage(41, 8, { content: '说明等量关系。' })
+    const trace = fixture.messages.at(-1).textbookRetrievalTrace
+    assert.deepEqual(trace.kbIds, [])
+    assert.equal(trace.attempts, 0)
+    assert.equal(trace.candidateCount, null)
+    assert.equal(trace.sourceCount, 0)
+    assert.equal(trace.reason, revoked ? 'access_denied' : 'not_selected')
+  }
+})
+
+test('教材未就绪时，非流式和流式都说明原因，只记录本轮读数且不再调用模型', async () => {
+  const fixture = createFixture(true)
+  let reads = 0
+  ;(fixture.service as any).retrieval.readConversationContext = async () => {
+    reads++
+    return { background: '合成材料', chunks: [], textbookRead: { mode: 'versioned', failure: 'not_ready' } }
+  }
+  const dto = { content: '讲一讲所选教材的第一单元。' }
+  const expectedNotice = '这本教材还在准备中，本次回答没有引用教材。'
+  const first = await fixture.service.sendMessage(41, 8, dto)
+  assert.equal(first.content, expectedNotice)
+  const deltas: string[] = []
+  for await (const event of fixture.service.streamMessage(41, 8, undefined, dto)) {
+    if (event.type === 'text_delta') deltas.push(event.text)
+  }
+  assert.deepEqual(deltas, [expectedNotice])
+  assert.equal(reads, 2)
+  assert.equal(fixture.calls.length, 0)
+  for (const message of fixture.messages.filter(row => row.role === 'assistant')) {
+    assert.deepEqual(message.textbookRetrievalTrace, { version: 1, kbIds: [11], mode: 'versioned', attempts: 1,
+      candidateCount: null, resolvedSourceCount: null, verifiedPageCount: null, topScore: null, sourceCount: 0, reason: 'not_ready' })
+  }
+})
+
 test('普通选书问答保存实际引用的同版 PDF 原页，不保存与正文物理页冲突的来源', async () => {
   const f = createFixture(true)
   const candidates = [33, 10, 12].map((pageStart, index) => ({
@@ -433,6 +504,11 @@ test('普通选书问答保存实际引用的同版 PDF 原页，不保存与正
   const stale = await ask({ content: '请说明菱形的性质和判定。' })
   assert.deepEqual(stale?.sources, [])
   assert.deepEqual(f.messages.at(-1).sources, [])
+  assert.deepEqual(f.messages.at(-1).textbookRetrievalTrace, {
+    version: 1, kbIds: [11], mode: 'versioned', attempts: 1, candidateCount: 3, resolvedSourceCount: 3,
+    lastCandidates: candidates.map(src => ({ kbId: 11, documentId: 21, versionId: 7, chunkId: src.chunkId, pageStart: src.pageStart, pageEnd: src.pageEnd })),
+    verifiedPageCount: null, topScore: null, sourceCount: 0, reason: 'sources_filtered',
+  })
   assert.match(f.calls.at(-1)?.options.conversationBackground || '', /实际由本轮片段支持的结论后标注对应编号/)
 
   f.setModelReply('性质见 PDF 第 10 页 [S2]，判定见 PDF 第 12 页 [S3]。')
@@ -737,6 +813,10 @@ test('八上英语纯原页追问用匹配同版正文物理页，摘要或歧�
     const result = await ask(sourceQuestion)
     assert.equal(fixture.calls.length, callsBefore)
     assert.deepEqual(result.sources.map(source => source.pageStart), expectedPages)
+    const trace = fixture.messages.at(-1).textbookRetrievalTrace
+    assert.equal(trace.verifiedPageCount, expectedPages.length)
+    assert.equal(trace.sourceCount, expectedPages.length)
+    assert.equal(trace.reason, expectedPages.length ? null : 'original_page_unverified')
     assert.ok(result.sources.every(source => source.pageStart === source.pageEnd && source.fileHash === digest && source.documentVersionId === 7))
     assert.deepEqual(result.deltas, [result.content])
     if (!expectedPages.length) assert.match(result.content, /未能核验/)
@@ -747,6 +827,7 @@ test('八上英语纯原页追问用匹配同版正文物理页，摘要或歧�
     const saved = (await new StudentChatSessionService(fixture.prisma, {} as any).listMessages(41, 8))
       .filter(message => message.role === 'assistant').at(-1)
     assert.deepEqual([saved?.content, saved?.sources], [result.content, result.sources])
+    assert.equal('textbookRetrievalTrace' in saved!, false)
   })
 })
 

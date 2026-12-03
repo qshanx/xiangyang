@@ -225,6 +225,61 @@ test('聊天完成事件保留回答身份，显示反馈入口且不触发备�
   })
 })
 
+test('普通首问采用服务端选书，选择有歧义时保留问题和学生的明确取消', { skip: skipReason, timeout: 30_000 }, async () => {
+  const requests = []
+  const question = '我想学三角形的三边关系'
+  let askForEdition = true
+  const options = { route: '', sessions: [], requests, intercept: async request => {
+    const { pathname } = new URL(request.url())
+    if (request.method() === 'POST' && pathname === '/api/student/chat-sessions') {
+      if (askForEdition) {
+        askForEdition = false
+        await request.respond({ status: 409, contentType: 'application/json', body: JSON.stringify({
+          code: 409, errorCode: 'textbook_selection_required', message: '请选择册次和版本。', data: null,
+        }) })
+        return true
+      }
+      const body = JSON.parse(request.postData())
+      const session = { id: 77, title: question, subject: '数学', selectedKbIds: JSON.stringify(body.kbIds ?? [11]), totalMessages: 0 }
+      options.sessions = [session]
+      await request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: session }) })
+      return true
+    }
+    if (pathname === '/api/student/chat-sessions/77/messages/stream') {
+      await request.respond({ status: 200, contentType: 'text/event-stream', body: 'data: {"t":"这是本次教学正文。"}\n\nevent: done\ndata: {"sources":[]}\n\n' })
+      return true
+    }
+    return false
+  } }
+  await withMockedCoach(options, async page => {
+    await page.type('.chat-input', question)
+    await page.click('.send-btn')
+    await page.waitForSelector('#coach-material-picker', { visible: true })
+    const first = JSON.parse(requests.find(r => r.path === '/api/student/chat-sessions' && r.method === 'POST').body)
+    assert.equal(first.initialTextbookQuestion, question)
+    assert.equal(Object.hasOwn(first, 'kbIds'), false)
+    assert.equal(await page.$eval('.chat-input', node => node.value), question)
+    assert.equal(requests.filter(r => r.path.endsWith('/messages/stream')).length, 0)
+    await page.click('.kb-save-btn')
+    await page.waitForSelector('#coach-material-picker', { hidden: true })
+    await page.click('.send-btn')
+    await page.waitForFunction(() => document.body.innerText.includes('这是本次教学正文。'))
+    const retry = JSON.parse(requests.filter(r => r.path === '/api/student/chat-sessions' && r.method === 'POST')[1].body)
+    assert.deepEqual(retry.kbIds, [])
+    assert.equal(Object.hasOwn(retry, 'initialTextbookQuestion'), false)
+    assert.equal(await page.$('.current-textbook'), null)
+  })
+  options.sessions = []; requests.length = 0
+  await withMockedCoach(options, async page => {
+    await page.type('.chat-input', question); await page.click('.send-btn')
+    await page.waitForFunction(() => document.body.innerText.includes('这是本次教学正文。'))
+    assert.match(await page.$eval('.current-textbook', button => button.innerText), /鲁教版数学八年级上册/)
+    await page.reload()
+    await page.waitForSelector('.current-textbook', { visible: true })
+    assert.match(await page.$eval('.current-textbook', button => button.innerText), /鲁教版数学八年级上册/)
+  })
+})
+
 test('AI 教练一轮回答只上报耗时与关联编号，上报失败不改变回答', { skip: skipReason, timeout: 20_000 }, async () => {
   const requests = []
   await withMockedCoach({ requests, streamBody: 'data: {"t":"这是完整回答"}\n\nevent: done\ndata: {}\n\n',
@@ -682,7 +737,7 @@ async function mockApi(request, options) {
   else if (path === '/api/student/subjects') data = options.subjects ?? [{ name: '数学', isActive: true }]
   else if (path === '/api/student/knowledge-bases') data = [knowledgeBase]
   else if (path === '/api/student/learning-materials') data = {
-    materials: [{ contentRef: 'knowledge-base:11', title: knowledgeBase.name, subject: knowledgeBase.subjectName, grade: knowledgeBase.gradeName, textbook: knowledgeBase.textbookName }],
+    materials: options.materials ?? [{ contentRef: 'knowledge-base:11', title: knowledgeBase.name, subject: knowledgeBase.subjectName, grade: knowledgeBase.gradeName, textbook: knowledgeBase.textbookName, studentUsable: true }],
   }
   else if (path === '/api/student/knowledge-bases/11/learning-scope') data = options.scope ?? [topic]
   else if (path === '/api/student/chat-sessions' && method === 'GET') data = options.sessions ?? [{ id: 31, title: '因式分解', updatedAt: '2026-09-02T10:00:00.000Z', selectedKbIds: '[11]', selectedModel: { id: 1 }, totalMessages: 1 }]
@@ -921,6 +976,30 @@ test('历史模块按最近页打开，更早页失败可重试且不重复消�
     assert.ok(Math.abs(nextTop - top) < 4, `history anchor moved: ${top} -> ${nextTop}`)
     assert.equal(await page.$('.load-earlier'), null)
     assert.equal(reads.length, 3)
+  })
+})
+
+test('学生可以从原对话移除准备中的教材，但不能重新勾选，未标就绪的教材也不能新增', { skip: skipReason, timeout: 25000 }, async () => {
+  const materials = [
+    { contentRef: 'knowledge-base:11', title: '已选的合成教材', studentUsable: false },
+    { contentRef: 'knowledge-base:12', title: '就绪合成教材', studentUsable: true },
+    { contentRef: 'knowledge-base:13', title: '状态缺失教材' },
+  ]
+  await withMockedCoach({ materials }, async page => {
+    await page.waitForSelector('.conv-select[aria-pressed="true"]')
+    await page.click('.material-tool')
+    await page.waitForSelector('#coach-material-picker .coach-material-search')
+    await page.type('#coach-material-picker .coach-material-search', '教材')
+    await page.waitForFunction(() => document.querySelectorAll('.kb-option').length === 3)
+    const rows = await page.$$('.kb-option')
+    assert.equal(rows.length, 3)
+    assert.deepEqual(await Promise.all(rows.map(row => row.evaluate(el => [el.disabled, el.getAttribute('aria-checked')]))),
+      [[false, 'true'], [false, 'false'], [true, 'false']])
+    assert.match(await rows[0].evaluate(el => el.textContent), /准备中/)
+    await rows[0].click()
+    assert.deepEqual(await rows[0].evaluate(el => [el.disabled, el.getAttribute('aria-checked')]), [true, 'false'])
+    await rows[1].click()
+    assert.equal(await rows[1].evaluate(el => el.getAttribute('aria-checked')), 'true')
   })
 })
 

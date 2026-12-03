@@ -1,4 +1,5 @@
 import { measureAiCall } from '../ai-models/ai-call-metrics'
+import type { CoachTextbookContext } from './coach-textbook-context'
 import type { PrismaClient } from '@prisma/client'
 import { isConversationArticleCandidate, type RetrievalService, type ChunkResult } from './retrieval.service'
 import type { AnswerOptions } from './llm.service'
@@ -28,6 +29,7 @@ type TurnInput = {
   sessionId: number
   /** Already checked against the current student's access. */
   knowledgeBaseIds: number[]
+  textbook?: CoachTextbookContext
   /** The configured coach prepares retrieval separately but shares this history. */
   historyKnowledgeBaseIds?: number[]
   question: string
@@ -168,10 +170,11 @@ export class ConversationContext {
       instructionPrompts.push(instruction.systemPrompt.trim())
       instructionNames.push(instruction.name)
     }
+    const readTextbook = () => this.retrieval.readConversationContext(input.question, ids, history,
+      rows.slice().reverse().map(row => ({ role: row.role, content: row.content || '', sources: row.sources, contentType: row.contentType })), input.allowPageEvidence)
     const context = input.ordinary && boundAnswer?.question.type === 'single_choice'
       ? { background: '本轮核对原题卡作答。', chunks: [], articleFocused: undefined, articleNotice: undefined, pageEvidence: undefined, pageEvidenceNotice: undefined }
-      : input.ordinary ? await this.retrieval.readConversationContext(input.question, ids, history,
-      rows.slice().reverse().map(row => ({ role: row.role, content: row.content || '', sources: row.sources, contentType: row.contentType })), input.allowPageEvidence) : undefined
+      : input.ordinary ? await (input.textbook ? input.textbook.resolve(readTextbook) : readTextbook()) : undefined
     return {
       options: {
         ...observation,

@@ -540,6 +540,19 @@ P3 功能闭环及微测、订正、变式题三条原子证据链已通过。�
 
 `TEST-RELEASE-ARTIFACT-001`：`scripts/test/local-ci-release-artifact.spec.mjs` 覆盖签名包生成/校验、版本/配置及签名 CI 证明绑定、文件路径/摘要/大小/过期拒绝、stdin 中断、本机直传不写 GitHub 与可选 GitHub→SSH 模拟传输、前端部署与 HTTP 失败回滚、全量发布保留 Linux 依赖但跳过编译。由 `bash scripts/local-ci.sh --check config` 执行；临时密钥、模拟传输和合成发布目录不构成真实线上验收。
 
+## 学生教练按教材原页回答（#1457）
+
+在仓库根目录使用当前源码构建的 `frontend/dist`、本机 Chrome 和 `pdftotext`，运行以下隔离测试。可用 `CORE_CI_FRONTEND_DIST` 指向同版前端，用 `TEXTBOOK_PDF_FLOW_EVIDENCE` 指定保存结果和截图的目录。
+
+```sh
+TEXTBOOK_PDF_FLOW_BROWSER=1 LOCAL_CI_TEST_FILES='["test/coach-textbook-flow.browser.postgres.integration.spec.ts"]' bash backend/scripts/test-with-isolated-postgres.sh --ci
+TEXTBOOK_PDF_FLOW_BROWSER=1 LOCAL_CI_TEST_FILES='["test/coach-textbook-grade7-topic.browser.postgres.integration.spec.ts"]' bash backend/scripts/test-with-isolated-postgres.sh --ci
+```
+
+用例上传两册合成 PDF，经过真实学生页面、Nest 和 PostgreSQL，验证按年级选书、无页码首问和追问、同版原页点击及刷新、指定物理页、越界与无依据零引用、准备中教材。为同一原件发布含新目录的索引版本后，从原会话重新打开此前引用的旧索引版本。回答、质量评估和向量使用确定性替身。
+
+第二条命令独立上传七、八年级两册数学 PDF。学生只问“我想学三角形的三边关系”，再问两边为 3 和 4 时第三边能否等于 7。测试检查两轮的模型输入、首段有用正文耗时、回答和引用，刷新前后分别打开对应 PDF，核对文件哈希和物理第 15 页的正文。
+
 ## 七上数学 V18 原生结构（#1074）
 
 教材导入租约模型 `backend/test/document-version-lease-recovery.model.spec.ts` 随 `backend-textbook` 和后端 CI 执行。历史同版本重领在第二次写入时触发反例，现行模型穷举最多三次领取的事件顺序。代码映射与复查方法见 [教材导入形式化验证 Skill](docs/agents/skills/xiangyang-textbook-lease-verification/SKILL.md)。
