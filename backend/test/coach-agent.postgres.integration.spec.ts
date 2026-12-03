@@ -121,9 +121,17 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
   let calls = 0
   const requests: any[] = []
   const solverRequests: any[] = []
+  const nativeVerificationRequests: any[] = []
   let beforeComplete: (() => void) | undefined
   let solverReply = '{"answer":"B"}'
   const port: any = { complete: async (request: any) => {
+    if (String(request.messages[0]?.content).includes('"optionChecks"')) {
+      nativeVerificationRequests.push(request)
+      const { prompt, options } = JSON.parse(request.messages.at(-1).content)
+      assert.equal(prompt, '2+3等于多少？')
+      assert.deepEqual(options, [{ label: 'A', content: '4' }, { label: 'B', content: '5' }])
+      return { content: '{"optionChecks":[{"label":"A","correct":false},{"label":"B","correct":true}]}' }
+    }
     solverRequests.push(request)
     beforeComplete?.()
     if (solverReply === 'fail') throw new Error('synthetic independent solver unavailable')
@@ -1379,7 +1387,7 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
         const q = await db.question.create({ data: { questionBankId: bank.id, type: 'fill', title: '合成题卡修复题', content: {}, correctAnswer: '5', createdById: student.id } })
         const item = await db.wrongQuestion.create({ data: { userId: student.id, questionId: q.id, sourceType: 'manual', userAnswer: '4', correctAnswer: '5' } })
         await conversation.action(student.id, item.id, { action: 'conversation_stage', stage: 'guide', targetStage: 'practice', requestId: randomUUID(), message: '' })
-        const cancel = new AbortController(), beforeRepair = solverRequests.length
+        const cancel = new AbortController(), beforeRepair = solverRequests.length, beforeVerification = nativeVerificationRequests.length
         response = 'text'
         replyText = outcome === 'valid' ? '先试一题。\n[AI_COACH_QUESTION]' + JSON.stringify(nativeCard) + '[/AI_COACH_QUESTION]' : malformedCard
         solverReply = outcome === 'fallback' ? 'fail' : JSON.stringify(nativeCard)
@@ -1391,24 +1399,28 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
         const refreshed = await new WrongQuestionConversationSession(observer, ai).read(student.id, item.id)
         const saved = refreshed.messages.at(-1)!
         assert.equal(saved.status, outcome === 'cancelled' ? 'stopped' : 'complete', `Agent=${useAgent} ${outcome}`)
-        if (outcome === 'repaired' || outcome === 'valid') assert.deepEqual(taskFromMessage(saved.content), nativeCard)
+        const hasVerifiedCard = outcome === 'repaired' || outcome === 'valid'
+        if (hasVerifiedCard) assert.deepEqual(taskFromMessage(saved.content), nativeCard)
         if (outcome === 'fallback') {
           assert.match(saved.content, /先试一题。/)
           assert.match(saved.content, /这道练习暂时没准备好/)
           assert.doesNotMatch(saved.content, /AI_COACH_QUESTION|broken/)
         }
         assert.equal(solverRequests.length - beforeRepair, outcome === 'valid' ? 0 : 1, 'repair runs only for a malformed native card')
+        assert.equal(nativeVerificationRequests.length - beforeVerification, hasVerifiedCard ? 1 : 0)
         const stored = await observer.wrongQuestion.findUniqueOrThrow({ where: { id: item.id } })
         const privateConversation = (stored.coachingState as any).conversation
         assert.equal(privateConversation.messages.at(-1).agentState?.status, useAgent ? outcome === 'cancelled' ? 'stopped' : 'completed' : undefined)
+        assert.equal(privateConversation.messages.at(-1).objectiveVerification?.answer, hasVerifiedCard ? 'B' : undefined)
+        assert.equal('objectiveVerification' in saved, false)
         assert.equal(privateConversation.practiceSubmissions, undefined)
         assert.equal(stored.isMastered, 0)
         if (outcome !== 'cancelled') {
-          const beforeReplay = [calls, solverRequests.length]
+          const beforeReplay = [calls, solverRequests.length, nativeVerificationRequests.length]
           await conversation.action(student.id, item.id, body)
           const replay = await new WrongQuestionConversationSession(observer, ai).read(student.id, item.id)
           assert.deepEqual(replay.messages.at(-1), saved)
-          assert.deepEqual([calls, solverRequests.length], beforeReplay)
+          assert.deepEqual([calls, solverRequests.length, nativeVerificationRequests.length], beforeReplay)
         }
         t.diagnostic(`verified: Agent=${useAgent} native card ${outcome} persisted through fresh PG owner read, no formal practice facts`)
       }

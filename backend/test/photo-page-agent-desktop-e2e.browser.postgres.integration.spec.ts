@@ -34,7 +34,7 @@ import { StudentNotebooksController } from '../src/student/notebooks/student-not
 import { StudentNotebooksService } from '../src/student/notebooks/student-notebooks.service'
 import { PhotoStudyController } from '../src/student/photo-study/photo-study.controller'
 import { PhotoCoachingController } from '../src/student/photo-study/photo-coaching.controller'
-import { QuestionCoachingService } from '../src/student/question-coaching/question-coaching.service'
+import { QuestionCoachingService, type CoachingState } from '../src/student/question-coaching/question-coaching.service'
 import { PrismaQuestionCoachingStore } from '../src/student/question-coaching/prisma-question-coaching.store'
 import { WrongQuestionConversationSession } from '../src/student/wrong-question-conversation'
 import { PhotoStudyService } from '../src/student/photo-study/photo-study.service'
@@ -641,6 +641,20 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
         await runLearningLoop(t, {
           page, base, call, evidence, englishPhotoChoices, englishImage, englishStem,
           imageDir: resolve(__dirname, '../../docs/acceptance/photo-two-entry/images'),
+          useLegacyObjectiveRound: async (sessionId: string, roundId: string) => {
+            const row = await prisma.photoStudySession.findFirstOrThrow({ where: { id: sessionId, userId: user.id } })
+            const state = structuredClone(row.coachingState) as unknown as CoachingState
+            const round = state.dialoguePractice?.rounds.find(item => item.id === roundId)
+            assert.ok(round?.question.verifiedObjectiveAnswer, 'start from the real generated card')
+            assert.deepEqual(round.responses, [])
+            // Reconstruct only the pre-Phase-B question shape in the disposable PG fixture.
+            delete round.question.verifiedObjectiveAnswer
+            const { count } = await prisma.photoStudySession.updateMany({
+              where: { id: sessionId, userId: user.id, revision: row.revision },
+              data: { coachingState: JSON.parse(JSON.stringify(state)), revision: { increment: 1 } },
+            })
+            assert.equal(count, 1)
+          },
           prepare: (model: typeof learningLoopModel, withStudentWork: boolean, reference: boolean, history: boolean) => {
             matrix.nextLearningLoopPage(withStudentWork, reference, history ? englishStem : undefined)
             learningLoopModel = model

@@ -1,18 +1,192 @@
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { StudentUploadedWrongQuestionService } from '../src/student/student-uploaded-wrong-question.service'
+import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
 import { PrismaQuestionCoachingStore } from '../src/student/question-coaching/prisma-question-coaching.store'
+import { objectiveDialogueQuestion, objectivePracticeType, objectivePracticeVerification } from '../src/student/objective-practice-grading'
+import { taskFromMessage, type CoachTask } from '../src/student/wrong-question-card-protocol'
 import { extractMathDiagrams } from '../src/learning-core/coach-agent/diagram/mathDiagram'
 import sharp = require('sharp')
 function fixture() {
  const row:any={id:7,userId:8,coachingState:{version:0,phase:'practice',messages:[],dialoguePending:{requestId:'old-pending'}},question:{title:'原题',type:'short_answer',options:[],knowledgePoints:[]},userAnswer:'',correctAnswer:''}
  const prisma:any={wrongQuestion:{findFirst:async({where}:any)=>where.id===7&&where.userId===8?structuredClone(row):null,updateMany:async({where,data}:any)=>{if(JSON.stringify(row.coachingState)!==JSON.stringify(where.coachingState.equals))return {count:0};Object.assign(row,structuredClone(data));return {count:1}}},studentWrongQuestionSourceImage:{findFirst:async()=>null},studentUploadedWrongQuestionTrainingSet:{findFirst:async()=>null}}
  const calls:any[]=[]
- const ai:any={discussLearningStream:async function*(input:any){calls.push(input);yield '先核对中间项。';yield '现在试试 $x^2-4x+4$。'}}
+ const ai:any={discussLearningStream:async function*(input:any){calls.push(input);yield '先核对中间项。';yield '现在试试 $x^2-4x+4$。'},
+  verifyConversationObjectiveCard: async (task: CoachTask) => {
+   const question = objectiveDialogueQuestion(task)!
+   const answer = task.type !== 'open' ? task.options?.find(option => option.text === '4')?.label : undefined
+   assert.ok(answer, 'declare a controlled independent check for this fixture card')
+   return objectivePracticeVerification(question, objectivePracticeType(question)!, answer)
+  },
+ }
  const service=new StudentUploadedWrongQuestionService(prisma,ai)
  const command=(action:string,extra:any={})=>service.learningAction(8,7,{action,requestId:'request-'+Math.random().toString(16).slice(2),stage:'practice',message:'我的答案是 A',...extra}) as Promise<any>
  return {row,prisma,ai,service,command,calls}
 }
+
+for (const type of ['single_choice', 'multiple_choice', 'true_false'] as const) {
+ test(`wrong-question ID ${type} stores independent proof and grades the same answer 20 times without a model`, async () => {
+  const f = fixture()
+  const sets = {
+   single_choice: { stem: '下列哪一个是偶数？', options: ['3', '4', '5'], checked: ['B'], answer: 'B', wrong: 'A' },
+   multiple_choice: { stem: '下列哪些数大于三？', options: ['5', '3', '7'], checked: ['A', 'C'], answer: 'C,A', wrong: 'A' },
+   true_false: { stem: '判断：鲸属于哺乳动物。', options: [], checked: ['正确'], answer: '正确', wrong: '错误' },
+  }
+  const scenario = sets[type]
+  const task = { id: 'verified-native-card', type, stem: scenario.stem,
+   ...(scenario.options.length ? { options: scenario.options.map((text, index) => ({ label: 'ABC'[index], text })) } : {}) }
+  const modelCalls: string[] = []
+  const provider = new StudentWrongQuestionAiAnalysisService({
+   aiModel: { findMany: async () => [{ id: 1, provider: 'deepseek', modelCode: 'controlled-wrong-id', connectionStatus: 1 }] },
+   $executeRaw: async () => 1,
+  } as any, {} as any, { complete: async (input: any) => {
+   modelCalls.push('verify')
+   const question = JSON.parse(input.messages.at(-1).content)
+   assert.equal(question.prompt, task.stem)
+   assert.doesNotMatch(JSON.stringify(question), /studentAnswer|creator-draft-incorrect|rubric/)
+   return { content: JSON.stringify({ optionChecks: question.options.map(({ label }: { label: string }) => ({ label, correct: scenario.checked.includes(label) })) }) }
+  } } as any, { enabled: true, resolve: () => 'controlled-wrong-id' } as any)
+  f.ai.verifyConversationObjectiveCard = provider.verifyConversationObjectiveCard?.bind(provider)
+  f.ai.discussLearningStream = async function* () {
+   modelCalls.push('generate')
+   yield '请独立作答。\n[AI_COACH_QU'
+   yield 'ESTION]' + JSON.stringify({ ...task, answer: 'creator-draft-incorrect' }) + '[/AI_COACH_QUESTION]'
+  }
+  f.ai.assessConversationCard = async (asked: CoachTask, answer: string) => {
+   modelCalls.push('independent-legacy')
+   assert.equal(asked.id, task.id)
+   assert.equal('answer' in asked, false)
+   return { verdict: 'unclear', quote: answer, feedback: '题目还缺少独立证据。' }
+  }
+  const deltas: string[] = []
+  await f.service.learningAction(8, 7, { action: 'conversation_send', stage: 'practice', message: '请出这一类题。', requestId: 'native-objective-generate' }, {
+   onDelta: delta => deltas.push(delta), signal: new AbortController().signal,
+  })
+  const snapshot = (await f.service.coaching(8, 7) as any).conversation
+  const frozen = structuredClone(f.row.coachingState)
+  const generated = snapshot.messages.at(-1)
+  assert.ok(generated.content.includes(task.id))
+  assert.doesNotMatch(deltas.join(''), /AI_COACH_QU|verified-native-card/)
+  assert.doesNotMatch(JSON.stringify(generated), /objectiveVerification|fingerprint|creator-draft-incorrect/)
+  const privateProof = frozen.conversation.messages.at(-1).objectiveVerification
+  assert.equal(privateProof?.answer, scenario.checked.join(','))
+  assert.match(privateProof.fingerprint, /^[a-f0-9]{64}$/)
+  assert.ok(Number.isFinite(Date.parse(privateProof.verifiedAt)))
+  assert.equal(privateProof.explanation, undefined)
+  assert.deepEqual(modelCalls, ['generate', 'verify'])
+
+  const submit = async (answer: string, requestId: string) => {
+   f.row.coachingState = structuredClone(frozen)
+   await f.command('conversation_send', { requestId, message: '[AI_COACH_ANSWER]' + JSON.stringify({
+    questionId: task.id, questionMessageId: generated.id, questionType: task.type, answer,
+   }) + '[/AI_COACH_ANSWER]' })
+   const reloaded = (await f.service.coaching(8, 7) as any).conversation
+   assert.equal(reloaded.practiceSubmissions.length, 1)
+   assert.equal(reloaded.practiceSubmissions[0].answer, answer)
+   assert.equal(reloaded.practiceSubmissions[0].questionMessageId, generated.id)
+   return reloaded
+  }
+  for (let index = 0; index < 20; index++) {
+   const reread = await submit(scenario.answer, `verified-native-check-${index}`)
+   assert.equal(reread.practiceSubmissions[0].verdict, 'correct')
+   assert.equal(reread.canComplete, true)
+  }
+  assert.equal((await submit(scenario.wrong, 'verified-native-incorrect')).practiceSubmissions[0].verdict, 'incorrect')
+  assert.deepEqual(modelCalls, ['generate', 'verify'])
+  frozen.conversation.messages.at(-1).content = generated.content.replace(scenario.stem, '题干已修订。' + scenario.stem)
+  assert.equal((await submit(scenario.answer, 'verified-native-stale')).practiceSubmissions[0].verdict, 'unclear')
+  assert.deepEqual(modelCalls, ['generate', 'verify', 'independent-legacy'])
+ })
+}
+
+for (const [wording, stem] of [
+ ['说明理由', '判断：鲸是哺乳动物，并说明理由。'],
+ ['说说理由', '判断：鲸是哺乳动物，并说说理由。'],
+ ['explain why', 'Judge whether whales are mammals and explain why.'],
+]) for (const requireReason of [false, undefined]) {
+ test(`wrong-question ID honors the written reason (${wording}) when the model flag is ${requireReason ?? 'absent'}`, async () => {
+  const f = fixture()
+  const task = { id: 'native-judgment-for-reason', type: 'true_false' as const, stem, requireReason }
+  const rawCard = '[AI_COACH_QUESTION]' + JSON.stringify(task) + '[/AI_COACH_QUESTION]'
+  const historicalProof = objectivePracticeVerification({ prompt: task.stem, answer: '', rubric: '', questionType: task.type,
+   responseMode: 'judgment', requireReason, options: ['正确', '错误'].map(label => ({ label, content: label })),
+  }, task.type, '正确')
+  let verificationCalls = 0, assessmentCalls = 0
+  f.ai.discussLearningStream = async function* () { yield rawCard }
+  f.ai.verifyConversationObjectiveCard = async () => { verificationCalls++; return historicalProof }
+  const justified = JSON.stringify({ answers: [{ id: 'answer', value: '正确' }], reason: '鲸用肺呼吸并哺育幼崽。' })
+  f.ai.assessConversationCard = async (asked: CoachTask, answer: string) => {
+   assessmentCalls++
+   assert.equal(asked.type, 'true_false')
+   assert.equal((asked as typeof task).requireReason, true)
+   assert.equal(answer, justified)
+   return { verdict: 'correct', quote: answer, feedback: '有独立理由支持判断。' }
+  }
+  await f.command('conversation_send', { message: '请出一道需要解释理由的判断题。', requestId: 'native-reason-generate' })
+  const original = structuredClone(f.row.coachingState)
+  const questionMessageId = original.conversation.messages.at(-1).id
+  const submit = (answer: string, requestId: string) => f.command('conversation_send', { requestId,
+   message: '[AI_COACH_ANSWER]' + JSON.stringify({ questionId: task.id, questionMessageId, questionType: task.type, answer }) + '[/AI_COACH_ANSWER]',
+  })
+  for (const history of [false, true]) {
+   f.row.coachingState = structuredClone(original)
+   const stored = f.row.coachingState.conversation.messages.at(-1)
+   if (history) {
+    stored.content = rawCard
+    stored.objectiveVerification = historicalProof
+   }
+   const before = structuredClone(f.row.coachingState)
+   const loaded = (await f.service.coaching(8, 7) as any).conversation
+   await assert.rejects(submit('正确', `native-reason-bare-${history}`), /完整答案和理由/)
+   assert.deepEqual(f.row.coachingState, before, 'reading and a rejected bare answer preserve the prior card')
+   assert.equal(assessmentCalls, history ? 1 : 0)
+   const rendered = taskFromMessage(loaded.messages.at(-1).content)
+   assert.ok(rendered?.type === 'true_false')
+   assert.equal(rendered.requireReason, true, 'new and historical cards let the student enter a reason')
+   assert.equal(loaded.messages.at(-1).objectiveVerification, undefined)
+   if (!history) assert.equal(stored.objectiveVerification, undefined)
+   await submit(justified, `native-reason-valid-${history}`)
+   const submitted = (await f.service.coaching(8, 7) as any).conversation.practiceSubmissions
+   assert.equal(submitted.length, 1)
+   assert.equal(submitted[0].answer, justified)
+   assert.equal(submitted[0].verdict, 'correct')
+  }
+  assert.equal(verificationCalls, 0)
+  assert.equal(assessmentCalls, 2)
+ })
+}
+
+test('wrong-question ID keeps rejected cards private and makes at most one replacement', async () => {
+ for (const acceptsReplacement of [true, false]) {
+  const f = fixture()
+  const generated: string[] = [], verified: string[] = [], deltas: string[] = []
+  f.ai.discussLearningStream = async function* () {
+   const id = generated.length ? 'replacement-card' : 'ambiguous-card'
+   generated.push(id)
+   yield '请独立作答。\n[AI_COACH_QUESTION]' + JSON.stringify({ id, type: 'single_choice', stem: '选出结果为 4 的算式。',
+    options: [{ label: 'A', text: '2+2' }, { label: 'B', text: id === 'ambiguous-card' ? '3+1' : '3+2' }],
+   }) + '[/AI_COACH_QUESTION]'
+  }
+  f.ai.verifyConversationObjectiveCard = async (task: CoachTask) => {
+   verified.push(task.id)
+   if (!acceptsReplacement || task.id === 'ambiguous-card') return
+   const question = objectiveDialogueQuestion(task)!
+   return objectivePracticeVerification(question, 'single_choice', 'A')
+  }
+  await f.service.learningAction(8, 7, { action: 'conversation_send', stage: 'practice', message: '请出一道题。', requestId: 'native-ambiguous-recovery' }, {
+   onDelta: delta => deltas.push(delta), signal: new AbortController().signal,
+  })
+  const reread = (await f.service.coaching(8, 7) as any).conversation
+  const content = reread.messages.at(-1).content
+  assert.deepEqual(generated, ['ambiguous-card', 'replacement-card'])
+  assert.deepEqual(verified, generated)
+  assert.doesNotMatch(deltas.join(''), /AI_COACH_QUESTION|ambiguous-card|replacement-card/)
+  assert.doesNotMatch(content, /ambiguous-card/)
+  assert.match(content, acceptsReplacement ? /replacement-card/ : /继续讨论或换一道练习/)
+  assert.equal(reread.canComplete, false)
+  assert.equal(!!f.row.coachingState.conversation.messages.at(-1).objectiveVerification, acceptsReplacement)
+ }
+})
 test('完成本题要求持久正确提交，退出聊天与自然语言正确不算完成', async () => {
  const f=fixture()
  await f.command('conversation_send',{message:'我答对了'})
@@ -460,11 +634,21 @@ test('collection failure cannot block chat; retries preserve source/image covera
  await f.service.collectConversations()
  assert.equal(f.row.coachingState.conversation.collection.through,0)
  assert.equal(f.row.coachingState.conversation.collection.status,'pending')
+ f.ai.discussLearningStream = async function* () {
+  yield '请核对一道练习。\n[AI_COACH_QUESTION]' + JSON.stringify({ id: 'collection-card', type: 'single_choice', stem: '2 + 2 等于多少？',
+   options: [{ label: 'A', text: '3' }, { label: 'B', text: '4' }],
+  }) + '[/AI_COACH_QUESTION]'
+ }
  await f.command('conversation_send',{message:'后台失败仍可继续学习'})
+ const generated = f.row.coachingState.conversation.messages.at(-1)
+ assert.equal(generated.objectiveVerification.answer, 'B')
  fail=false;await f.command('conversation_collect',{message:''});await f.service.collectConversations()
  const state:any=(await f.service.coaching(8,7)).conversation
  assert.equal(state.collection.status,'complete');assert.equal(state.collection.through,state.messages.length)
  assert.equal(requests.length,1);assert.match(requests[0].messages[0].content,/原题图片内容/)
+ const collected = requests[0].messages.find((message: any) => message.id === generated.id)
+ assert.equal(collected.content, generated.content)
+ assert.equal('objectiveVerification' in collected, false)
  assert.equal(state.collection.token,undefined)
 })
 test('background validates exact coverage and source quotes, rejects fabricated/partial matches',async()=>{

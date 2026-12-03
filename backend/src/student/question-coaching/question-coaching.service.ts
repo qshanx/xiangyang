@@ -2,8 +2,9 @@ import { BadRequestException, ConflictException, ServiceUnavailableException } f
 import { readFile } from 'node:fs/promises'
 import type { CoachTarget, CoachingContext, QuestionCoachingStore, SourceImagePurpose } from './question-coaching.store'
 import type { ConversationStream, WrongQuestionConversation } from '../wrong-question-conversation'
-import { canRejudgePhotoChoice, dialogueProgress, isRepeatedDialogueQuestion, publicDialoguePractice, startsGuidedRound, type DialoguePractice } from '../wrong-question-dialogue-practice'
+import { canRejudgePhotoChoice, dialogueProgress, isRepeatedDialogueQuestion, publicDialoguePractice, startsGuidedRound, type DialoguePractice, type DialogueQuestion } from '../wrong-question-dialogue-practice'
 import { readCoachJudgment, validateCoachAnswer } from '../wrong-question-card-protocol'
+import { objectivePracticeType, objectiveStemRequiresReason } from '../objective-practice-grading'
 import { validatedSourceImageData } from '../wrong-question-source-image'
 import { StudentWrongQuestionAiAnalysisService, learningDisplayText, type UploadedWrongQuestionCard, type UploadedWrongQuestionGeometryDiagram } from '../student-wrong-question-ai-analysis.service'
 import { TEACH_BACK_QUOTE_KEYS, type WrongQuestionTeachBack } from '../wrong-question-teachback-assessment'
@@ -63,6 +64,7 @@ export class QuestionCoachingService {
     if (isLegacyHintMap(row, state) || staleMap) delete publicState.learningMap
     const practice = publicDialoguePractice(state.dialoguePractice)
     const current = practice?.rounds.at(-1)
+    if (current && hasExplicitObjectiveReason(current.responseMode, current.prompt)) current.requireReason = true
     if (current && canCorrectCurrentDesktopPhotoRound(row, state)) current.closed = false
     const practiceView = practice && row.target.kind === 'photo-session' ? {
       ...practice, rounds: practice.rounds.map((round, index) => {
@@ -208,7 +210,7 @@ export class QuestionCoachingService {
       return this.coaching(userId, id)
     }
     if (version !== state.version || state.dialoguePending) throw new ConflictException('请先同步学习进度或完成上一条请求')
-    const result = await this.coach.readCoachingImage(image, { question: this.learningReference(row), messages: state.messages.slice(-20).map(({ role, content }) => ({ role, content })), current: state.dialoguePractice?.rounds.at(-1)?.question, message: caption }, row.photoStudyOrigin || row.target.kind === 'photo-session')
+    const result = await this.coach.readCoachingImage(image, { question: this.learningReference(row), messages: state.messages.slice(-20).map(({ role, content }) => ({ role, content })), current: dialogueQuestionForModel(state.dialoguePractice?.rounds.at(-1)?.question), message: caption }, row.photoStudyOrigin || row.target.kind === 'photo-session')
     const content = (caption ? caption + '\n\n' : '') + '我的解题图片（识别待核对）：\n' + result.transcription
     const messages: CoachingState['messages'] = [...state.messages, { role: 'user', content, requestId: body.requestId }, { role: 'assistant', content: result.reply }]
     const practice = state.dialoguePractice ? structuredClone(state.dialoguePractice) : undefined
@@ -290,7 +292,7 @@ export class QuestionCoachingService {
       if (entering && ['explain', 'review'].includes(body.viewPhase)) {
         const reply = (await this.coach.discussLearning({ mode: body.viewPhase, messages: [
           ...modelMessages,
-          { role: 'user', content: JSON.stringify({ event: 'stage_entered', stage: body.viewPhase, practice: state.dialoguePractice, reflection: state.reflection, instruction: '学生点击进入本阶段，请结合已有学习记录主动发起一个具体问题。' }) },
+          { role: 'user', content: JSON.stringify({ event: 'stage_entered', stage: body.viewPhase, practice: dialoguePracticeForModel(state.dialoguePractice), reflection: state.reflection, instruction: '学生点击进入本阶段，请结合已有学习记录主动发起一个具体问题。' }) },
         ] }, row.photoStudyOrigin || row.target.kind === 'photo-session')).reply
         messages = [...messages, { role: 'assistant', content: reply }]
         modelMessages = compactModelMessages([...modelMessages, { role: 'assistant', content: reply }])
@@ -367,6 +369,13 @@ export class QuestionCoachingService {
     if (body.action === 'dialogue_start' && practice.status === 'complete') { practice.sessionStart = practice.rounds.length; practice.target = ''; practice.endReason = undefined }
     const activeQuestion = practice.rounds.at(-1)
     const canCorrect = canCorrectCurrentDesktopPhotoRound(row, state)
+    const inferredObjectiveReason = body.action === 'dialogue_answer' && activeQuestion && !activeQuestion.question.requireReason
+      && hasExplicitObjectiveReason(activeQuestion.question.responseMode, activeQuestion.question.prompt)
+    if (activeQuestion && inferredObjectiveReason) {
+      const question = activeQuestion.question
+      question.requireReason = true
+      question.questionType ??= question.responseMode === 'judgment' ? 'true_false' : question.multiple ? 'multiple_choice' : 'single_choice'
+    }
     const activeType = activeQuestion?.question.questionType || (activeQuestion?.question.responseMode === 'judgment' ? 'true_false' : undefined)
     const activeJudgment = activeType === 'true_false' ? readCoachJudgment(activeQuestion?.question.options, activeQuestion?.question.answer) : undefined
     if (body.action === 'dialogue_answer') {
@@ -416,7 +425,7 @@ export class QuestionCoachingService {
     let result: Awaited<ReturnType<StudentWrongQuestionAiAnalysisService['dialoguePracticeTurn']>>
     try {
       result = await this.coach.dialoguePracticeTurn({ question: this.learningReference(row), learningMap: isStalePhotoMap(row, state) ? undefined : state.learningMap?.content, observation: stream?.observation?.context,
-        messages: state.messages.slice(-30).map(({ role, content }) => ({ role, content })), desktopPhotoSolve: row.desktopPhotoSolve, mobilePhotoSolve: row.mobilePhotoSolve, regenerateFirstQuestionOnRepair,
+        messages: state.messages.slice(-30).map(({ role, content }) => ({ role, content })), desktopPhotoSolve: row.desktopPhotoSolve, mobilePhotoSolve: row.mobilePhotoSolve, regenerateFirstQuestionOnRepair, verifyObjectiveCards: true, inferredObjectiveReason,
         practice, progress: dialogueProgress(practice), message: message || '请根据前面的对话，针对我需要掌握的知识出题练习。', intent: adjusting ? 'replace_without_assessment' : body.action === 'dialogue_answer' ? 'submit_answer' : discussingWithoutQuestion ? 'conversation' : body.action === 'dialogue_start' || !activeQuestion || activeQuestion.closed && continuing ? 'start_practice' : 'conversation' }, row.photoStudyOrigin || row.target.kind === 'photo-session')
     } catch (error) {
       stream?.signal.throwIfAborted()
@@ -444,7 +453,8 @@ export class QuestionCoachingService {
     }
     if (adjusting && (result.assessment || !result.question)) throw new ServiceUnavailableException('换题未完成，原题仍保留，请重试')
     const current = practice.rounds.at(-1)
-    if (result.assessment && !result.independentlyAssessed && current && body.action === 'dialogue_answer' && current.question.options?.length) {
+    if (result.assessment && !result.independentlyAssessed && current && body.action === 'dialogue_answer'
+      && current.question.options?.length && !inferredObjectiveReason && !objectivePracticeType(current.question)) {
       const selected = activeType ? validateCoachAnswer({ type: activeType, options: current.question.options.map(o => ({ label: o.label, text: o.content })), blanks: current.question.blanks, requireReason: current.question.requireReason }, body.message.trim()) : body.message
       const expected = activeType === 'true_false' ? activeJudgment!.answer : current.question.answer
       const correct = selected.split(',').map((label: string) => label.trim()).sort().join(',') === expected
@@ -526,6 +536,21 @@ export class QuestionCoachingService {
     if (row.coachingRevision !== undefined) row.coachingRevision++
     Object.assign(state, saved)
   }
+}
+
+function dialogueQuestionForModel(question?: DialogueQuestion) {
+  if (!question) return
+  const { prompt, diagram, responseMode, options, multiple, questionType, blanks, requireReason } = question
+  return { prompt, diagram, responseMode, options, multiple, questionType, blanks, requireReason }
+}
+
+function dialoguePracticeForModel(practice?: DialoguePractice) {
+  if (!practice) return
+  return { ...practice, rounds: practice.rounds.map(round => ({ ...round, question: dialogueQuestionForModel(round.question) })) }
+}
+
+function hasExplicitObjectiveReason(responseMode: DialogueQuestion['responseMode'], prompt: string) {
+  return (responseMode === 'choice' || responseMode === 'judgment') && objectiveStemRequiresReason(prompt)
 }
 
 function isEditableDesktopPhotoSession(row: CoachingContext, state: CoachingState & { historicalVersion?: boolean }) {

@@ -1,8 +1,10 @@
 import { WrongQuestionDialogueValidationError, type DialogueValidationReason } from './wrong-question-ai-errors'
 import type { UploadedWrongQuestionGeometryDiagram } from './student-wrong-question-ai-analysis.service'
 import { readCoachCard, readCoachJudgment, type CoachBlank } from './wrong-question-card-protocol'
+import { objectiveStemRequiresReason } from './objective-practice-grading'
 
-export type DialogueQuestion = { prompt: string; answer: string; rubric: string; diagram?: UploadedWrongQuestionGeometryDiagram; responseMode: 'choice' | 'judgment' | 'open'; options?: Array<{ label: string; content: string }>; multiple?: boolean; questionType?: 'single_choice' | 'multiple_choice' | 'true_false' | 'fill_blank'; blanks?: CoachBlank[]; requireReason?: boolean; independentChoiceCheck?: { fingerprint: string; explanation: string } }
+export type ObjectivePracticeVerification = { answer: string; fingerprint: string; verifiedAt: string; explanation?: string }
+export type DialogueQuestion = { prompt: string; answer: string; rubric: string; diagram?: UploadedWrongQuestionGeometryDiagram; responseMode: 'choice' | 'judgment' | 'open'; options?: Array<{ label: string; content: string }>; multiple?: boolean; questionType?: 'single_choice' | 'multiple_choice' | 'true_false' | 'fill_blank'; blanks?: CoachBlank[]; requireReason?: boolean; independentChoiceCheck?: { fingerprint: string; explanation: string }; verifiedObjectiveAnswer?: ObjectivePracticeVerification }
 export type DialogueAssessment = { verdict: 'correct' | 'incorrect' | 'unclear'; quote: string; feedback: string; independent?: boolean }
 export type DialogueTurn = { independentlyAssessed?: true; hintProvided: boolean; target: string; reply: string; decision: 'ask' | 'explain' | 'finish'; reason: string; question: DialogueQuestion | null; assessment: DialogueAssessment | null }
 export type DialogueResponse = DialogueAssessment & { answer: string; requestId: string; rejudges?: string }
@@ -101,7 +103,7 @@ export function validateDialogueTurn(value: any, message: string, current?: Dial
       if (!card) return fail('payload.invalid')
       result.question.questionType = card.type
       result.question.blanks = card.blanks
-      result.question.requireReason = card.requireReason
+      result.question.requireReason = card.type !== 'fill_blank' && objectiveStemRequiresReason(card.stem) ? true : card.requireReason
     } else if (value.question.requireReason !== undefined) {
       if (typeof value.question.requireReason !== 'boolean') return fail('payload.invalid')
       result.question.requireReason = value.question.requireReason
@@ -142,7 +144,7 @@ export function dialogueProgress(state: DialoguePractice) {
 export function canRejudgePhotoChoice(question: DialogueQuestion, answer: string): boolean {
   const options = question.options || []
   return question.responseMode === 'choice' && (!question.questionType || question.questionType === 'single_choice')
-    && !question.multiple && !question.requireReason && !question.diagram && !!question.prompt?.trim()
+    && !question.multiple && !question.requireReason && !question.diagram && !!question.prompt?.trim() && !objectiveStemRequiresReason(question.prompt)
     && options.length >= 2 && new Set(options.map(option => option.label)).size === options.length
     && options.some(option => option.label === answer)
 }
