@@ -55,7 +55,13 @@ export PHOTO_AGENT_BROWSER_DATABASE_URL="postgresql://conversation_test@127.0.0.
 if [[ "$browser_postgres_only" == false ]]; then node scripts/run-core-learning-tests.mjs postgres; fi
 export CORE_CI_PORT="$(free_port)"
 if [[ "$photo_desktop_only" == true ]]; then
-  (cd backend && PHOTO_AGENT_DESKTOP_ONLY=1 run photo-desktop-postgres node --test --require ts-node/register test/photo-page-agent-desktop-e2e.browser.postgres.integration.spec.ts)
+  if [[ "${PHOTO_UPLOAD_RESUME_PILOT:-}" == 1 ]]; then
+    : "${PHOTO_UPLOAD_RESUME_EVIDENCE:?Set the private upload-resume evidence directory}"
+    : "${PHOTO_UPLOAD_RESUME_RECORDING:?Set the private upload-resume recording path}"
+    (cd backend && run photo-upload-resume node --test --require ts-node/register test/photo-upload-resume.browser.postgres.integration.spec.ts)
+  else
+    (cd backend && PHOTO_AGENT_DESKTOP_ONLY=1 run photo-desktop-postgres node --test --require ts-node/register test/photo-page-agent-desktop-e2e.browser.postgres.integration.spec.ts)
+  fi
 else
   bash scripts/run-core-learning-browser.sh browser-postgres
   if [[ "$desktop_browser_only" == true ]]; then

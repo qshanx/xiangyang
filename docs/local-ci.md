@@ -149,6 +149,20 @@ git config --worktree core.hooksPath "$(git config --get xiangyang.previousHooks
 
 同机各终端可将已实际启动过的 Chrome for Testing 完整路径保存为 `${XDG_CONFIG_HOME:-$HOME/.config}/xiangyang/local-ci/chrome-path` 的一行文本。任务明确提供 `CHROME_EXECUTABLE_PATH` 时优先使用该值。批次需要浏览器时先用独立临时配置实际启动 Chrome。启动失败时先复核浏览器环境；原检查进入具体用例后失败时，先复测受影响的文件并保留失败证据，再由发布负责人重试同一批次。
 
+### 桌面上传记录续学试跑
+
+手动启动时指定同仓库的草稿 PR、试跑分支和独立的 detached Git 工作树。本机程序读取 GitHub PR 的 head，发现新提交后用现有 `--pr` 拍题桌面诊断执行续学试跑。日志按提交分别保存，处理结果前再次核对 PR 的 head。
+
+```bash
+python3 scripts/watch-photo-upload-resume.py --repo qshanx/xiangyang \
+  --pr <草稿PR编号> --branch <试跑分支> --worktree <独立工作树> \
+  --output <私有证据目录> --after <试跑前SHA> --once
+```
+
+录屏由 Puppeteer 在本机 Chrome 里录，从打开错题本的「上传记录」开始，覆盖继续学习、刷新返回以及回看完成记录。测试使用真实 Nest 和只监听本机的临时 PostgreSQL。外部模型回包受控，题图和账号都是合成数据。输出包含当前提交的 PNG、MP4 和诊断日志。
+
+试跑由本机进程轮询 GitHub，需要 Python 3、gh、Node 22、Chrome、PostgreSQL、ffmpeg。上面的命令只处理一次有效提交。证据保存在指定的私有目录，钉钉等外发保持禁用。正式 CI 继续按批次运行。
+
 ### 拍题原图来源检查
 
 当 PR 改到拍题入口、题卡与错题辅导相关代码，`verified-pr.sh merge` 在合并前检查 UI 证据清单中的 `photoSource` 回执。该检查也适用于声明「无可见变化」的相应代码改动。用 `bash scripts/verified-pr.sh merge PR编号 --check` 可只运行同一套合并前检查。普通 PR 与创建流程沿用原门禁。
