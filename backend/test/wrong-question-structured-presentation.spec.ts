@@ -36,6 +36,37 @@ test('难度值不强制标题，英语规则对比表按原文保存', async ()
   }
 })
 
+test('原题完整讲解请求英语多小题表格，保留原号和可查证的标志词', async () => {
+  const question = {
+    subject: '英语',
+    title: '2. I ____ home yesterday.\n5. She ____ (be) my sister.',
+  }
+  const content = [
+    '| 原题号 | 正确答案 | 标志词 | 简要理由 |',
+    '| --- | --- | --- | --- |',
+    '| 2 | went | **yesterday** | 昨天发生的动作，用一般过去时。 |',
+    '| 5 | is | — | 主语 She 是第三人称单数。 |',
+  ].join('\n')
+  const { service, requests } = fixture(content)
+  const events: any[] = []
+  for await (const event of service.learningMapStream(question)) events.push(event)
+  assert.equal(events.at(-1).content, content)
+
+  const messages = [{ role: 'user', content: JSON.stringify(question) }, { role: 'user', content: '请直接生成这道原题的完整学习地图' }]
+  let guide = ''
+  for await (const chunk of service.discussLearningStream({ mode: 'guide', messages })) guide += chunk
+  assert.equal(guide, content)
+
+  for (const request of requests) {
+    const instruction = request.messages[0].content
+    assert.match(instruction, /只在完整订正包含多个独立小题的英语原题时/)
+    assert.match(instruction, /原题号 \| 正确答案 \| 标志词 \| 简要理由/)
+    assert.match(instruction, /题干中实际出现的.{0,35}Markdown 加粗/)
+    assert.match(instruction, /不存在明确标志词时写“—”/)
+    assert.match(instruction, /沿用原题号和顺序，不重新编号/)
+  }
+})
+
 test('一句提示只输出一句，排版规则不补造小节或答案', async () => {
   const content = '观察中间项的符号。'
   const { service, requests } = fixture(content)
@@ -46,6 +77,7 @@ test('一句提示只输出一句，排版规则不补造小节或答案', async
   assert.match(prompt, /一句提示直接回答，不凑小节/)
   assert.match(prompt, /只有比较、对应或归纳能明显帮助理解时才用简洁 Markdown 表格/)
   assert.match(prompt, /不公布选项字母、最终表达式/)
+  assert.doesNotMatch(prompt, /原题号 \| 正确答案 \| 标志词 \| 简要理由/)
 })
 
 test('未闭合公式、只有标题和过短内容不保存成完整地图', async () => {

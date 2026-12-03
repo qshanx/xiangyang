@@ -11,7 +11,7 @@ const props = defineProps<{ text: string; compact?: boolean }>()
 const markup = computed(() => {
   if (props.compact && !props.text.includes('|')) return renderRichInline(props.text)
 
-  const markdown = renderRichMarkdown(props.text)
+  const markdown = renderRichMarkdown(props.text, false, { preserveQuestionNumbers: !props.compact })
   if (props.compact && !markdown.includes('<table>')) return renderRichInline(props.text)
 
   return markdown

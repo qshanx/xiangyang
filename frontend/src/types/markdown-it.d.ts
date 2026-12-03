@@ -11,9 +11,23 @@ declare module 'markdown-it' {
     env?: Record<string, unknown>
     push(type: string, tag: string, nesting: -1 | 0 | 1): { content: string }
   }
+  interface CoreToken {
+    type: string
+    info: string
+    markup: string
+    level: number
+    content: string
+    children: CoreToken[] | null
+  }
+  interface CoreState {
+    env?: Record<string, unknown>
+    tokens: CoreToken[]
+    Token: new (type: string, tag: string, nesting: -1 | 0 | 1) => CoreToken
+  }
   class MarkdownIt {
     constructor(options?: MarkdownItOptions)
     inline: { ruler: { before(anchor: string, name: string, rule: (state: InlineState, silent: boolean) => boolean): void } }
+    core: { ruler: { after(anchor: string, name: string, rule: (state: CoreState) => void): void } }
     render(src: string, env?: Record<string, unknown>): string
     renderer: { rules: Record<string, ((tokens: Array<{ info: string; content: string; markup: string; map: [number, number] | null }>, index: number, options: MarkdownItOptions, env: { sourceLines?: string[]; streaming?: boolean }, self: unknown) => string) | undefined> }
   }

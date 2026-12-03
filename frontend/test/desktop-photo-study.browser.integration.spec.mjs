@@ -178,7 +178,7 @@ for (const mode of ['teacher', 'collect']) test(`desktop ${mode} shows the same 
   messages: [], learningMap: { content: '只讲本题。' },
   ...(phase === 'practice' ? { dialoguePractice: practice } : {}),
  })
- const batch = { id: 'shared-page', mode, contractVersion: 3, acquisitionStatus: 'collecting', status: 'draft', collectionStyle: 'batch', revision: 1, pages: [], candidates: [] }
+ const batch = { id: 'shared-page', mode, contractVersion: 3, acquisitionStatus: 'collecting', status: 'draft', collectionStyle: 'batch', targetNotebookId: null, revision: 1, pages: [], candidates: [] }
  const result = Array.from({ length: 10 }, (_, index) => ({
   id: `shared-q${index+1}`, revision: 1, regions: [], status: 'needs_review', selected: false, verification: null,
   source: { kind: 'whole_page', pageId, questionKey: `q${index+1}`, questionNo: String(index+1) },
@@ -229,6 +229,7 @@ for (const mode of ['teacher', 'collect']) test(`desktop ${mode} shows the same 
    if (!path.startsWith('/api/')) return void req.continue()
    const reply = data => req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
    if (path === '/api/auth/me') return void reply({ activeRole: 'student', availableRoles: ['student'] })
+   if (path === '/api/student/wrong-question-notebooks') return void reply([{ id: 7, name: '期中复习', count: 0 }])
    if (path.endsWith('/batches') && req.method() === 'POST') {
     const body = JSON.parse(req.postData()); calls.push(['create', body.mode, body.incremental]); return void reply(batch)
    }
@@ -249,7 +250,26 @@ for (const mode of ['teacher', 'collect']) test(`desktop ${mode} shows the same 
     return void req.respond({ status: 200, contentType: 'text/event-stream', body: `event: done\ndata: ${JSON.stringify({ ...batch, transcribeOutcome: 'ready' })}\n\n` })
    }
    if (path.endsWith('/presentation')) { batch.viewState = JSON.parse(req.postData()).viewState; batch.revision++; return void reply(batch) }
+   if (mode === 'collect' && path.endsWith('/shared-page') && req.method() === 'PATCH') {
+    const body = JSON.parse(req.postData())
+    if (body.expectedRevision !== batch.revision) return void req.respond({ status: 409 })
+    calls.push(['target', body.targetNotebookId])
+    batch.targetNotebookId = body.targetNotebookId
+    batch.revision++
+    return void reply(batch)
+   }
    if (path.endsWith('/shared-page')) return void reply(batch)
+   if (mode === 'collect' && path.endsWith('/record')) {
+    const id = path.split('/').at(-2), item = result.find(candidate => candidate.id === id)
+    const body = JSON.parse(req.postData())
+    if (!item || body.expectedRevision !== item.revision || body.expectedBatchRevision !== batch.revision) return void req.respond({ status: 409 })
+    calls.push(['record', id, batch.targetNotebookId])
+    item.savedQuestionId = id
+    item.status = 'collected'
+    item.revision++
+    batch.revision++
+    return void reply({ candidateId: id, savedQuestionId: id })
+   }
    if (path.endsWith('/teacher')) {
     const id = path.split('/').at(-2), item = result.find(candidate => candidate.id === id)
     calls.push(['teacher', id, JSON.parse(req.postData()).useRecognizedSource]); item.sessionId = sessionId
@@ -431,7 +451,25 @@ for (const mode of ['teacher', 'collect']) test(`desktop ${mode} shows the same 
    assert.equal(await page.$eval('.desktop-record nav button:nth-child(10)', button=>button.getAttribute('aria-pressed')), 'true')
   } else {
    await page.click('.desktop-record nav button:nth-child(3)')
-   assert.equal(await page.$eval('.desktop-record .record', button=>button.textContent), '录入')
+   assert.equal(await page.$eval('.desktop-record .record', button=>button.textContent), '加入错题本')
+   await page.locator('[aria-label="选择录入的错题本"]').click()
+   await page.locator('.el-select-dropdown__item::-p-text(期中复习)').click()
+   await page.waitForFunction(() => document.querySelector('.desktop-record .record-target')?.textContent === '错题本：期中复习'
+     && !document.querySelector('.desktop-record .record')?.disabled)
+   await page.click('.desktop-record .record')
+   await page.waitForSelector('.desktop-record .record-subject')
+   assert.equal(await page.$eval('.desktop-record .record-subject', node => node.textContent), '学科：数学')
+   assert.deepEqual(calls.slice(-2), [['target', 7], ['record', 'shared-q3', 7]])
+   assert.equal(result[2].review.current.verdict, 'correct')
+   const savedUrl = page.url()
+   assert.equal(new URL(savedUrl).searchParams.get('notebook'), '7')
+   await page.locator('.photo-header button::-p-text(← 返回)').click()
+   await page.waitForFunction(() => location.pathname === '/student/wrong-book')
+   await page.goto(savedUrl, { waitUntil: 'domcontentloaded' })
+   await page.waitForSelector('.desktop-record nav button:nth-child(3)[aria-pressed="true"]')
+   assert.equal(await page.$eval('.desktop-record .record-subject', node => node.textContent), '学科：数学')
+   assert.equal(await page.$eval('.desktop-record .record', button => button.disabled), true)
+   assert.deepEqual(calls.filter(([action]) => action === 'record'), [['record', 'shared-q3', 7]])
    assert.equal(await page.$('.start-learning'), null)
   }
   assert.deepEqual(unexpected, [])
