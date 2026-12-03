@@ -10,6 +10,8 @@ import sharp = require('sharp')
 import Ajv from 'ajv'
 import { createPrismaPhotoCollectionOwner, createPrismaWrongQuestionNotebookOwner } from '../src/learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
 import type { ChatCompletionPort, ChatCompletionRequest } from '../src/learning-core/ports/chat-completion.port'
+import type { PhotoImageLayout } from '../src/ocr/photo-image-layout'
+import type { OcrService } from '../src/ocr/ocr.service'
 import { StudentNotebooksService } from '../src/student/notebooks/student-notebooks.service'
 import { PhotoStudyService } from '../src/student/photo-study/photo-study.service'
 import { PhotoReferenceService } from '../src/student/photo-study/photo-reference.service'
@@ -38,8 +40,11 @@ function question(key: string, verdict: 'wrong' | 'correct' | 'pending' = 'wrong
   return { questionKey: key, questionNo: key.slice(1), card: { title: '计算 1+1', type: 'short_answer', subject: '数学', options: [], userAnswer: answer }, assessment: { verdict, correctAnswer: '2', analysis: '1 加 1 得 2。' }, answerStatus: answer ? 'readable' : 'blank', complete: true, missing: [] }
 }
 
-/** Real business services, CoachAgentRunner, locks, receipts, collection and PostgreSQL; only the upstream model port is controlled. */
-async function fixture() {
+type PrintedStem = { questionKey: string; questionNo: string; title: string; options?: Array<{ label: string; content: string }> }
+const printedCalculation = ['1. 计算 1+1', '2. 计算 1+1', '3. 计算 1+1', '4. 计算 1+1']
+
+/** Real business services and PostgreSQL, with controlled model and printed-source evidence. */
+async function fixture(printedLines?: string[]) {
   assert.equal(new URL(url!).hostname, '127.0.0.1')
   assert.equal(new URL(url!).pathname, '/photo_study_test')
   const prisma = new PrismaClient({ datasources: { db: { url } } })
@@ -49,8 +54,21 @@ async function fixture() {
   let payload: unknown = { questions: [question('q1')] }, toolName = 'propose_page_questions', hold: Promise<void> | undefined, holdAfterQuestion: Promise<void> | undefined, active = true
   let heldQuestionCount = 1, firstQuestionSent: (() => void) | undefined
   const calls: ChatCompletionRequest[] = []
+  let printedStems: PrintedStem[] | undefined
   const port: ChatCompletionPort = {
-    complete: async () => { throw new Error('unexpected nonstreaming request') },
+    complete: async request => {
+      assert.ok(printedStems, 'no independent transcription was configured for this fixture')
+      assert.equal(request.modelAlias, 'synthetic-photo')
+      assert.equal(request.expectedRouteRevision, 'synthetic-route')
+      assert.equal(request.tools?.[0]?.function.name, 'confirm_page_question_stems')
+      const content = request.messages.at(-1)?.content
+      assert.ok(Array.isArray(content) && content[0]?.type === 'text' && content[1]?.type === 'image_url')
+      const requested: { questions: Array<Pick<PrintedStem, 'questionKey' | 'questionNo'>> } = JSON.parse(content[0].text)
+      const results = printedStems.filter(stem => requested.questions.some(item => item.questionKey === stem.questionKey && item.questionNo === stem.questionNo))
+        .map((stem, index) => ({ options: [], ...stem, rect: { x: 100, y: 100 + index * 60, width: 600, height: 45 } }))
+      return { content: '', model: 'synthetic-model', routeRevision: 'synthetic-route', finishReason: 'tool_calls',
+        toolCalls: [{ id: 'source-proof', type: 'function', function: { name: 'confirm_page_question_stems', arguments: JSON.stringify({ results }) } }] }
+    },
     async *stream(request) {
       calls.push(request)
       assert.equal(request.modelAlias, 'synthetic-photo'); assert.equal(request.expectedRouteRevision, 'synthetic-route')
@@ -89,7 +107,15 @@ async function fixture() {
   const notebooks = new StudentNotebooksService(prisma, createPrismaWrongQuestionNotebookOwner(prisma))
   const refs = new PhotoReferenceService(prisma, ai)
   const photos = new PhotoStudyService(prisma, notebooks, owner, undefined, refs)
-  const agent = new PhotoPageAgentService(prisma, ai, photos, refs)
+  const ocr = printedLines ? {
+    recognizeImageLayout: async (): Promise<PhotoImageLayout> => ({
+      version: 1, coordinateSpace: 'normalized_1000',
+      lines: printedLines.map((text, index) => ({ id: index + 1, text, confidence: 0.99, rect: { x: 100, y: 50 + index * 25, width: 800, height: 18 } })),
+    }),
+    recognizeAngleChoiceLayouts: async () => [],
+  } : undefined
+  if (ocr) ai.locateUploadedQuestionImage = async () => []
+  const agent = new PhotoPageAgentService(prisma, ai, photos, refs, ocr as OcrService | undefined)
   const collection = new PhotoCollectionService(prisma, ai, owner, refs)
   const image = await sharp({ create: { width: 64, height: 48, channels: 3, background: '#fff' } }).png().toBuffer()
   async function stage(userId = user.id, incremental = false, mode: 'collect' | 'teacher' = 'collect') {
@@ -102,6 +128,7 @@ async function fixture() {
   const collectCommand = (batch: BatchView, index = 0) => ({ expectedBatchRevision: batch.revision, targetNotebookId: batch.targetNotebookId, candidates: [{ id: batch.candidates[index].id, expectedRevision: batch.candidates[index].revision }] })
   return { prisma, user, other, photos, agent, refs, collection, image, calls, ai, owner, notebooks, stage, transcribe, reviewCommand, collectCommand, verificationCalls,
     setVerified(value: typeof verified) { verified = value },
+    setPrintedStems(value: PrintedStem[]) { printedStems = value },
     setResponse(value: unknown, name = 'propose_page_questions') { payload = value; toolName = name }, setHold(value?: Promise<void>) { hold = value }, setHoldAfterQuestion(value?: Promise<void>, sent?: () => void, count = 1) { holdAfterQuestion = value; firstQuestionSent = sent; heldQuestionCount = count }, revoke() { active = false },
     async close() { await refs.onModuleDestroy(); await prisma.aiModel.delete({ where: { id: model.id } }); await prisma.$disconnect() },
   }
@@ -136,7 +163,7 @@ test('separate acquisition streams previews before atomic persistence', { skip: 
 })
 
 test('desktop reference verification overlaps transcription and commits only the final result', { skip: !url, timeout: 20_000 }, async t => {
-  const f = await fixture()
+  const f = await fixture(printedCalculation)
   const verify = f.ai.verifyDesktopPhotoReferences
   try {
     for (const serial of [true, false]) {
@@ -175,12 +202,14 @@ test('desktop reference verification overlaps transcription and commits only the
   } finally { await f.close() }
 })
 
-test('a repaired desktop proposal discards early verification and does not change an earlier card’s answer', { skip: !url, timeout: 20_000 }, async () => {
-  const f = await fixture(), releaseTail = deferred()
+test('a repaired desktop proposal discards early verification when the changed stem lacks source proof', { skip: !url, timeout: 20_000 }, async () => {
+  const f = await fixture(printedCalculation.slice(0, 3)), releaseTail = deferred()
   try {
     const batch = await f.stage(f.user.id, true, 'teacher')
     const first = [question('q1'), question('q2'), question('q3')]
     const repaired = { ...first[2], card: { ...first[2].card, title: '计算 2+2' } }
+    f.setPrintedStems([{ questionKey: 'q3', questionNo: '3', title: '计算 1+1' }])
+    const previewIds: string[] = []
     let cancelled = false
     const referenceInputs: string[][] = []
     f.ai.verifyDesktopPhotoReferences = async (items: Array<{ questionKey: string; card: { title: string } }>, _model: number, signal: AbortSignal) => {
@@ -198,12 +227,18 @@ test('a repaired desktop proposal discards early verification and does not chang
       releaseTail.resolve()
     }, 3)
     const result = await f.agent.transcribeIncremental(f.user.id, batch.pages[0].id,
-      { expectedBatchRevision: batch.revision, requestId: randomUUID() }, () => {})
+      { expectedBatchRevision: batch.revision, requestId: randomUUID() }, id => previewIds.push(id))
     assert.equal(result.pages[0].agent?.status, 'ready')
     assert.equal(cancelled, true)
-    assert.deepEqual(referenceInputs, [['计算 1+1', '计算 1+1', '计算 1+1'], ['计算 1+1', '计算 1+1', '计算 2+2']])
-    assert.equal(result.candidates[2].card?.title, '计算 1+1')
-    assert.deepEqual(result.candidates.map(item => item.review?.current.correctAnswer), ['2', '2', ''])
+    assert.deepEqual(referenceInputs, [['计算 1+1', '计算 1+1', '计算 1+1'], ['计算 1+1', '计算 1+1']])
+    assert.equal(previewIds.length, 3)
+    const visible = result.pages[0].agent?.visibleCandidateIds
+    assert.deepEqual(visible, previewIds.slice(0, 2))
+    assert.deepEqual(result.candidates.filter(item => visible?.includes(item.id)).map(item => item.review?.current.correctAnswer), ['2', '2'])
+    const oldCard = await f.prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: previewIds[2] } })
+    assert.equal((oldCard.card as { title: string }).title, '计算 1+1')
+    assert.equal((oldCard.review as { current: { correctAnswer: string } }).current.correctAnswer, '')
+    assert.equal(oldCard.status, 'needs_review')
   } finally { releaseTail.resolve(); await f.close() }
 })
 
@@ -1091,10 +1126,11 @@ test('legacy invalid model references are hidden in photo views and replayed rec
 })
 
 test('desktop solve uses the full page, keeps right-column options and starts one private coach session', { skip: !url, timeout: 20000 }, async () => {
-  const f = await fixture()
+  const options = ['A', 'B', 'C', 'D'].map(label => ({ label, content: `选项 ${label}` }))
+  const printedOptions = options.map(({ label, content }) => `${label}. ${content}`).join(' ')
+  const f = await fixture(Array.from({ length: 10 }, (_, i) => [`${i + 1}. 原图第 ${i + 1} 题`, printedOptions]).flat())
   try {
     const batch = await f.stage(f.user.id, true, 'teacher'), pageId = batch.pages[0].id
-    const options = ['A', 'B', 'C', 'D'].map(label => ({ label, content: `选项 ${label}` }))
     const firstPass = { verdict: 'correct', correctAnswer: 'B', analysis: '首轮错误结论。' }
     const correct = { verdict: 'correct', correctAnswer: 'A', analysis: '独立计算得到 A。' }
     const questions = Array.from({ length: 10 }, (_, index) => ({
@@ -1305,12 +1341,25 @@ test('desktop recognition keeps consecutive parts that repeat the same numbered 
       card: { ...question(key).card, type: number === 1 ? 'fill_blank' : 'short_answer', userAnswer: answer,
         title: `以每天行驶50千米为基准，以下是七天的里程偏差。\n\n${table}\n\n(${number}) ${prompt}` },
     })
+    const [spread, total, cost, fourth, seventh] = [
+      '最多与最少相差多少千米？', '七天共行驶多少千米？', '每100千米耗电15度，每度0.56元，求总费用。',
+      '第四天行驶多少千米？', '第七天行驶多少千米？',
+    ]
+    const printedTable = `以每天行驶50千米为基准，以下是七天的里程偏差。
+
+${table}
+
+`
+    f.setPrintedStems([
+      { questionKey: 'q1', questionNo: '23', title: `${printedTable}(1) ${spread}
+(2) ${total}
+(3) ${cost}` },
+      { questionKey: 'q4', questionNo: '24(1)', title: `${printedTable}(1) ${fourth}` },
+      { questionKey: 'q5', questionNo: '25(2)', title: `${printedTable}(2) ${seventh}` },
+    ])
     f.setResponse({ questions: [
-      part('q1', 23, 1, '最多与最少相差多少千米？', '49 千米'),
-      part('q2', 23, 2, '七天共行驶多少千米？', '350 千米'),
-      part('q3', 23, 3, '每100千米耗电15度，每度0.56元，求总费用。', '按122千米计算'),
-      part('q4', 24, 1, '第四天行驶多少千米？', '50 千米'),
-      part('q5', 25, 2, '第七天行驶多少千米？', '83 千米'),
+      part('q1', 23, 1, spread, '49 千米'), part('q2', 23, 2, total, '350 千米'),
+      part('q3', 23, 3, cost, '按122千米计算'), part('q4', 24, 1, fourth, '50 千米'), part('q5', 25, 2, seventh, '83 千米'),
     ] })
     const visible: string[] = []
     f.setHoldAfterQuestion(rest.promise, sent.resolve)
@@ -1405,6 +1454,10 @@ test('linked cross-page diagram fulfills its explicitly resolved evidence and pe
     first.card.title = '如下一页图所示，求长方形的周长和面积。'
     const second = question('q2', 'pending', '')
     second.card.title = '如下一页图所示，求另一个长方形的面积。'
+    f.setPrintedStems([
+      { questionKey: 'q1', questionNo: '1', title: first.card.title },
+      { questionKey: 'q2', questionNo: '2', title: second.card.title },
+    ])
     f.setResponse({ questions: [
       { ...first, complete: false, missing: [diagramGap, productionDiagramGap], hasVisualMaterial: true },
       { ...second, complete: false, missing: [diagramGap, otherGap], hasVisualMaterial: true },
