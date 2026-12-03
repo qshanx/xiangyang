@@ -14,6 +14,7 @@ import { PrismaQuestionCoachingStore } from '../src/student/question-coaching/pr
 import { StudentUploadedWrongQuestionService } from '../src/student/student-uploaded-wrong-question.service'
 import { StudentUploadedWrongQuestionController } from '../src/student/student-uploaded-wrong-question.controller'
 import type { CoachTask } from '../src/student/wrong-question-card-protocol'
+import { objectiveDialogueQuestion, objectivePracticeType, objectivePracticeVerification } from '../src/student/objective-practice-grading'
 import { createPrismaPhotoCollectionOwner, createPrismaWrongQuestionCoachingOwner } from '../src/learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
 import { JwtAuthGuard } from '../src/auth/guards/jwt-auth.guard'
 import { ActiveRoleGuard } from '../src/auth/guards/active-role.guard'
@@ -288,6 +289,11 @@ test('natural wrong-question explicit submissions persist through HTTP retry, re
         ? '[AI_COACH_QUESTION]' + JSON.stringify({ ...current.task, ...(current.task.type === 'open' ? { type: 'irregular' } : {}) }) + '[/AI_COACH_QUESTION]'
         : '这只是讨论，请通过本题的显式提交核对作答。'
     },
+    verifyConversationObjectiveCard: async (task: CoachTask) => {
+      assert.deepEqual(task, current.task)
+      const question = objectiveDialogueQuestion(task)!
+      return objectivePracticeVerification(question, objectivePracticeType(question)!, current.answer.split(',').sort().join(','))
+    },
     assessConversationCard: async (task: CoachTask, answer: string) => {
       assert.deepEqual(task, current.task)
       judgments.push({ questionId: task.id, answer })
@@ -339,6 +345,16 @@ test('natural wrong-question explicit submissions persist through HTTP retry, re
       const generated = await read(wrong.id)
       const questionMessage = generated.conversation.messages.find((message: any) => message.role === 'assistant' && message.status === 'complete' && message.content.includes('[AI_COACH_QUESTION]'))
       assert.ok(questionMessage); assert.equal(generated.conversation.canComplete, false)
+      if (objectiveDialogueQuestion(scenario.task)) {
+        assert.equal(questionMessage.objectiveVerification, undefined)
+        // Replay the historic storage shape to retain the live legacy judge's
+        // original HTTP failure, response-loss and concurrent replay checks.
+        const state = (await prisma.wrongQuestion.findUniqueOrThrow({ where: { id: wrong.id } })).coachingState as any
+        const saved = state.conversation.messages.find((message: any) => message.id === questionMessage.id)
+        assert.ok(saved.objectiveVerification)
+        delete saved.objectiveVerification
+        await prisma.wrongQuestion.update({ where: { id: wrong.id }, data: { coachingState: state } })
+      }
       const answerBody = (requestId: string, answer: string) => ({ action: 'conversation_send', stage: 'practice', requestId,
         message: '[AI_COACH_ANSWER]' + JSON.stringify({ questionId: scenario.task.id, questionMessageId: questionMessage.id, questionType: scenario.task.type, answer }) + '[/AI_COACH_ANSWER]' })
       assert.equal((await post(wrong.id, { action: 'conversation_send', requestId: `${prefix}-plain`, stage: 'practice', message: '我答对了，直接完成吧。' })).status, 201)

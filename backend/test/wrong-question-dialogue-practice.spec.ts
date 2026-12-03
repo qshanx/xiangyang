@@ -22,6 +22,18 @@ test('判断语义：生成的A对B错归一化为公开控件正确错误且不
  assert.deepEqual(result.options,[{label:'正确',content:'正确'},{label:'错误',content:'错误'}])
  assert.deepEqual(value,before)
 })
+test('新文本判断题按题面保留理由要求，即使生成元数据缺失或错误', () => {
+ const question = { ...ask.question, responseMode: 'judgment', questionType: 'true_false',
+  prompt: '判断：任意两个奇整数的和是偶数，并说明理由。', answer: '正确',
+  options: [{ label: '正确', content: '正确' }, { label: '错误', content: '错误' }],
+ }
+ for (const requireReason of [undefined, false]) {
+  const result = validateDialogueTurn({ ...ask, question: { ...question, requireReason } }, '').question
+  assert.equal(result?.requireReason, true)
+ }
+ assert.equal(validateDialogueTurn({ ...ask, question: { ...question, prompt: '判断：任意两个奇整数的和是偶数。' } }, '')
+  .question?.requireReason, undefined)
+})
 test('判断语义：颠倒选项顺序仍按明确正文归一化，未知答案不猜测',()=>{
  const question={...ask.question,responseMode:'judgment',options:[{label:'B',content:'错。'},{label:'A',content:'对。'}],answer:'B'}
  assert.equal(validateDialogueTurn({...ask,question},'').question?.answer,'错误')
@@ -39,7 +51,8 @@ for(const options of [
 })
 for(const explicitType of [false,true])for(const requireReason of [false,true])for(const selected of ['正确','A'])test(`判断语义：历史对错选项正常提交与理由唯一收据 (type=${explicitType},reason=${requireReason},answer=${selected})`,async()=>{
  const f=fixture()
- const question:any={...ask.question,responseMode:'judgment',options:[{label:'A',content:'对'},{label:'B',content:'错'}],answer:'A',requireReason,...(explicitType?{questionType:'true_false'}:{})}
+ const prompt = '判断：两个奇整数的和是偶整数。'
+ const question:any={...ask.question,prompt,responseMode:'judgment',options:[{label:'A',content:'对'},{label:'B',content:'错'}],answer:'A',requireReason,...(explicitType?{questionType:'true_false'}:{})}
  f.row.coachingState.version=1
  f.row.coachingState.dialoguePractice={status:'active',target:'判断',rounds:[{id:'historical-judgment',question:structuredClone(question),closed:false,hinted:false,responses:[]}]}
  const message=requireReason?JSON.stringify({answers:[{id:'answer',value:selected}],reason:'因为题目条件满足，所以判断为正确。'}):selected
@@ -126,7 +139,10 @@ for(const defect of ['type','judgment'])for(const repairFails of [false,true])te
    requests.push(JSON.parse(init!.body as string))
    const invalid=requests.length===1||repairFails
    const generated=defect==='type'?{...question,responseMode:invalid?'open':'choice'}:{...question,options:invalid?[{label:'A',content:'甲'},{label:'B',content:'乙'}]:question.options}
-   const payload=requests.length>2?{...ask,decision:'explain',question:null,verifiedAnswers:[defect==='type'?'A':'正确'],explanation:'1加1等于2。',assessment:{verdict:'correct',quote:defect==='type'?'A':'1加1等于2',feedback:'判断与理由正确。'}}:{...ask,question:generated}
+   const independent=requests.at(-1).messages[0].content.includes('不使用出题者参考答案')
+   const payload=independent
+    ? {optionChecks:[{label:'A',correct:true},{label:'B',correct:false}],explanation:'1加1等于2。'}
+    : requests.length>2?{...ask,decision:'explain',question:null,verifiedAnswers:['正确'],explanation:'1加1等于2。',assessment:{verdict:'correct',quote:'1加1等于2',feedback:'判断与理由正确。'}}:{...ask,question:generated}
    return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify(payload)}}]}),{status:200})
   },
  )
@@ -139,12 +155,15 @@ for(const defect of ['type','judgment'])for(const repairFails of [false,true])te
  const service=new QuestionCoachingService(store,coach)
  const command={action:'navigate',viewPhase:'practice',message:defect==='type'?'请出单选题':'请出判断题',version:0,requestId:'type-start-0001'}
  const snapshot=await service.learningAction(8,target,command)
- assert.equal(requests.length,2,'初稿加一次内部修复，无第三次生成')
+ const generationVerified=!repairFails&&defect==='type'
+ assert.equal(requests.length,generationVerified?3:2)
+ assert.equal(requests.filter(request=>!request.messages[0].content.includes('不使用出题者参考答案')).length,2,'初稿加一次内部修复，无第三次生成')
+ if(generationVerified) assert.deepEqual(JSON.parse(requests[2].messages.at(-1).content),{prompt:question.prompt,options:question.options})
  assert.match(requests[1].messages.at(-1).content,defect==='type'?/本次校验原因码：question\.type_mode\.mismatch/:/本次校验原因码：payload\.invalid/)
  assert.equal(snapshot.dialoguePending,undefined)
  assert.equal(snapshot.canComplete,false)
  assert.deepEqual(await service.learningAction(8,target,command),snapshot)
- assert.equal(requests.length,2,'同request恢复不重复生成')
+ assert.equal(requests.length,generationVerified?3:2,'同request恢复不重复生成或核验')
  assert.deepEqual(await service.coaching(8,target),snapshot)
  if(repairFails){
   assert.equal(snapshot.dialoguePractice?.rounds.length,0)
@@ -200,7 +219,8 @@ for (const requireReason of [true,false]) test(`photo card reason protocol prese
  assert.equal(turn.question?.requireReason,requireReason)
  const snapshot=publicDialoguePractice({status:'active',target:'判断',rounds:[{id:'judgment-1',question:turn.question!,hinted:false,closed:false,responses:[]}]})!
  assert.equal(snapshot.rounds[0].requireReason,requireReason)
- assert.equal(validateDialogueTurn({...ask,question:{...question,requireReason:undefined}},'').question?.requireReason,undefined,'old payload remains compatible')
+ const legacyFlag=validateDialogueTurn({...ask,question:{...question,requireReason:undefined}},'').question?.requireReason
+ assert.equal(legacyFlag,requireReason ? true : undefined,'the stem supplies a missing flag only for an explicit reason instruction')
 })
 // Keep unrelated protocol fixtures on their existing open-card path.
 beforeEach(t => { if ('mock' in t) t.mock.method(Math,'random',()=>0.9) })
@@ -1023,15 +1043,22 @@ test('新选择题不能缺选项或重复编号，多选可超过四项',()=>{
  assert.equal(result.question?.options?.length,5);assert.equal(result.question?.multiple,true)
 })
 
-test('客观题按已保存答案核验，重复提交不重复计数',async()=>{
- const f=fixture();f.setResponse({...ask,question:{...ask.question,responseMode:'choice',prompt:'选择',answer:'A',options:[{label:'A',content:'减号'},{label:'B',content:'加号'}]}})
- const first=await f.command('dialogue_start');const questionId=first.dialoguePractice!.rounds[0].id
- f.setResponse({...ask,decision:'explain',question:null,assessment:{verdict:'incorrect',quote:'A',feedback:'模型误判'}})
+test('客观题按已保存的独立核验答案判分，重复提交不重复计数',async()=>{
+ const question={...ask.question,responseMode:'choice',questionType:'single_choice',prompt:'选择减号对应的选项。',answer:'A',options:[{label:'A',content:'减号'},{label:'B',content:'加号'}]}
+ const model=historyProvider([
+  JSON.stringify({...ask,question}),
+  JSON.stringify({optionChecks:[{label:'A',correct:true},{label:'B',correct:false}]}),
+ ])
+ const f=fixture(model.service)
+ const first=await f.command('dialogue_start','请出单选题')
+ const questionId=first.dialoguePractice!.rounds[0].id
+ assert.equal(f.row.coachingState.dialoguePractice.rounds[0].question.verifiedObjectiveAnswer.answer,'A')
  const body={action:'dialogue_answer',questionId,message:'A',version:1,requestId:'objective-answer'}
  const result=await f.service.learningAction(8,7,body)
  assert.equal(result.dialoguePractice?.rounds[0].responses[0].verdict,'correct')
- await f.service.learningAction(8,7,body)
+ assert.deepEqual(await f.service.learningAction(8,7,body),result)
  assert.equal((await f.service.coaching(8,7)).dialoguePractice?.progress.assessed,1)
+ assert.equal(model.requests.length,2,'出题及独立核验之后，提交和重放均不调用模型')
 })
 
 test('解题图片保存后能恢复且不作为独立作答，重复请求幂等',async()=>{
@@ -1406,7 +1433,7 @@ test('desktop photo only sends unresolved, ambiguous or image-dependent question
 test('desktop objective grading uses the saved independent check only for its unchanged question', async () => {
  const optionChecks = freshChoiceQuestion.options.map(({ label }) => ({ label, correct: label === 'C' }))
  const explanation = '展开右侧得到中间项 −6x，常数项为 9。'
- for (const mode of ['correct', 'incorrect', 'changed', 'legacy', 'reason']) {
+ for (const mode of ['correct', 'incorrect', 'changed', 'no-explanation', 'reason']) {
   const f = historyProvider(request => {
    const system = request.messages[0].content
    if (system.includes('独立判分，只使用 currentQuestion')) {
@@ -1414,14 +1441,14 @@ test('desktop objective grading uses the saved independent check only for its un
     return JSON.stringify({ ...ask, decision: 'explain', question: null, optionChecks, verifiedAnswers: ['C'], explanation,
      assessment: { verdict: mode === 'reason' ? 'incorrect' : 'correct', quote: studentAnswer, feedback: '理由需说明展开式。' } })
    }
-   if (system.includes('"optionChecks"')) return JSON.stringify({ optionChecks, ...(mode === 'legacy' ? {} : { explanation }) })
+   if (system.includes('"optionChecks"')) return JSON.stringify({ optionChecks, ...(mode === 'no-explanation' ? {} : { explanation }) })
    return JSON.stringify({ ...ask, question: { ...freshChoiceQuestion, requireReason: mode === 'reason' } })
   })
   const { target, store, service } = desktopPracticeFixture('verified-choice-' + mode, f.service)
   const started = await service.learningAction(8, target, { action: 'navigate', viewPhase: 'practice', message: '请出一道单选题', version: 0, requestId: 'verified-choice-open' })
   const round = started.dialoguePractice!.rounds[0]
   assert.equal(f.requests.length, 2)
-  assert.doesNotMatch(JSON.stringify(started.dialoguePractice), /independentChoiceCheck|fingerprint|展开右侧/)
+  assert.doesNotMatch(JSON.stringify(started.dialoguePractice), /verifiedObjectiveAnswer|independentChoiceCheck|fingerprint|展开右侧/)
   if (mode === 'changed') {
    const loaded = await store.load(8, target)
    const current = loaded!.coachingState as ReturnType<typeof newCoaching>
@@ -1444,11 +1471,11 @@ test('desktop objective grading uses the saved independent check only for its un
   }
   const reopened = await service.coaching(8, target)
   assert.deepEqual(reopened.dialoguePractice!.rounds[0].responses, [receipt])
-  assert.equal(f.requests.length, ['correct', 'incorrect'].includes(mode) ? 2 : 3, mode)
+  assert.equal(f.requests.length, ['correct', 'incorrect', 'no-explanation'].includes(mode) ? 2 : 3, mode)
   if (mode === 'correct') {
    const saved = (await store.load(8, target))!.coachingState as ReturnType<typeof newCoaching>
    await f.service.dialoguePracticeTurn({ intent: 'conversation', message: '为什么？', practice: saved.dialoguePractice!, desktopPhotoSolve: true }, true)
-   assert.doesNotMatch(f.requests.at(-1)!.messages[1].content, /independentChoiceCheck|fingerprint/)
+   assert.doesNotMatch(f.requests.at(-1)!.messages[1].content, /verifiedObjectiveAnswer|independentChoiceCheck|fingerprint/)
   }
  }
 })
@@ -1484,9 +1511,14 @@ test('桌面英语单选旧题用同题独立复核恢复判分并保留不确�
    }
    return JSON.stringify({...ask, question})
   })
-  const {target, service} = desktopPracticeFixture('english-' + item.correct + '-' + mode, f.service, mode === 'another-subject' ? '数学' : '英语')
+  const {target, service, store} = desktopPracticeFixture('english-' + item.correct + '-' + mode, f.service, mode === 'another-subject' ? '数学' : '英语')
   const opened = await service.learningAction(8, target, {action: 'navigate', viewPhase: 'practice',
    message: '请出一道单选题', version: 0, requestId: 'english-open'})
+  const current = (await store.load(8, target)).coachingState as ReturnType<typeof newCoaching>
+  const historical = structuredClone(current)
+  // The nominated legacy rules apply to questions saved before an independent proof was recorded.
+  delete historical.dialoguePractice!.rounds[0].question.verifiedObjectiveAnswer
+  await store.compareAndSwap(8, target, current, historical)
   const round = opened.dialoguePractice!.rounds[0]
   const message = mode === 'wrong' ? 'A' : mode === 'reason'
    ? JSON.stringify({answers: [{id: 'answer', value: item.correct}], reason: '因为这是现在式。'})
@@ -1500,7 +1532,7 @@ test('桌面英语单选旧题用同题独立复核恢复判分并保留不确�
   assert.equal(responses[0].answer, message)
   assert.equal(answered.canComplete, expected === 'correct')
   assert.equal(combinedChecks, 1)
-  assert.equal(isolatedChecks, ['missing', 'conflicting', 'wrong', 'insufficient', 'disagreement'].includes(mode) ? 2 : 1)
+  assert.equal(isolatedChecks, ['missing', 'conflicting', 'wrong', 'insufficient', 'disagreement', 'another-subject'].includes(mode) ? 2 : 1)
   if (expected !== 'unclear') assert.ok(responses[0].feedback.includes(item.explanation))
   assert.deepEqual(await service.learningAction(8, target, command), answered)
   if (expected === 'correct') {
@@ -1538,7 +1570,8 @@ for(const fresh of [false,true])test(`完整选择题去重：拍题owner ${fres
  state.dialoguePractice.rounds[0].closed=false
  const before=structuredClone(state.dialoguePractice)
  const draft=JSON.stringify({...ask,question:fresh?freshChoiceQuestion:historicalChoiceQuestion})
- const f=historyProvider([draft,draft])
+ const verified=JSON.stringify({optionChecks:freshChoiceQuestion.options.map(({label})=>({label,correct:label===freshChoiceQuestion.answer}))})
+ const f=historyProvider([draft,fresh?verified:draft])
  const store:QuestionCoachingStore={
   async load(userId,requested){assert.equal(userId,8);assert.deepEqual(requested,target);return{id:target.id,userId,target,coachingState:structuredClone(state),question:{title:'分解因式',options:[],knowledgePoints:[]},userAnswer:'B',correctAnswer:'A',difficulty:null,hasSourceImage:false,readConversation:async()=>null,readTraining:async()=>null,readHistory:async()=>[]}},
   async compareAndSwap(userId,requested,expected,next){assert.equal(userId,8);assert.deepEqual(requested,target);assert.deepEqual(state,expected);state=JSON.parse(JSON.stringify(next));return structuredClone(state)},
@@ -1546,7 +1579,8 @@ for(const fresh of [false,true])test(`完整选择题去重：拍题owner ${fres
  }
  const service=new QuestionCoachingService(store,f.service),command={action:'dialogue_adjust',message:'换一道',version:0,requestId:'full-duplicate-0001'}
  const result=await service.learningAction(8,target,command)
- assert.equal(f.requests.length,fresh?1:2)
+ assert.equal(f.requests.length,2)
+ if(fresh) assert.match(f.requests[1].messages[0].content,/不使用出题者参考答案/)
  assert.equal(result.dialoguePending,undefined);assert.equal(result.canComplete,false)
  if(fresh){
   assert.equal(state.dialoguePractice.rounds.length,2)
@@ -1559,5 +1593,5 @@ for(const fresh of [false,true])test(`完整选择题去重：拍题owner ${fres
   assert.match(result.messages.at(-1)!.content,/暂时没准备好/)
  }
  assert.equal(result.dialoguePractice!.progress.assessed,0)
- assert.deepEqual(await service.learningAction(8,target,command),result);assert.equal(f.requests.length,fresh?1:2)
+ assert.deepEqual(await service.learningAction(8,target,command),result);assert.equal(f.requests.length,2)
 })
