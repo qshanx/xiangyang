@@ -27,6 +27,7 @@ import { createPrismaTeacherTaskStore } from '../../src/learning-core/teacher-ta
 import { PrismaTeacherTaskV2Processor } from '../../src/learning-core/teacher-task/adapters/prisma-teacher-task-v2-processor'
 import { TeacherTaskAssignmentHandler } from '../../src/learning-core/teacher-task/implementation/teacher-task-assignment-handler'
 import { TeachingClassTaskLifecycle } from '../../src/learning-core/teacher-task/implementation/teaching-class-task-lifecycle'
+import { TEACHING_CLASS_TASK_LIFECYCLE } from '../../src/learning-core/teacher-task/public/v1/teaching-class-task-lifecycle'
 import { StudentLearningRoundController } from '../../src/student/student-learning-round.controller'
 import { StudentTeachingClassMembershipController } from '../../src/teacher/student-teaching-class-membership.controller'
 import { TeacherClassSetupController } from '../../src/teacher/teacher-class-setup.controller'
@@ -82,7 +83,8 @@ export async function startTeachingClassExitHttp(prisma: PrismaClient, dist?: st
       TeacherTaskV2Controller, StudentLearningRoundController, TeacherTeachingClassTasksController, StudentTeachingClassTasksController,
     ],
     providers: [
-      TeacherClassSetupService, TeachingClassTaskLifecycle,
+      TeacherClassSetupService,
+      { provide: TEACHING_CLASS_TASK_LIFECYCLE, useClass: TeachingClassTaskLifecycle },
       { provide: CONTENT_CATALOG, useValue: catalog },
       ...[LEARNING_PROJECTION, CLASS_TEACHING_REVIEW, TEACHER_TASK_QUESTIONS, FIVE_STEP_SUMMARY].map(provide => ({ provide, useValue: {} })),
       {

@@ -1,7 +1,7 @@
-import { BadRequestException, Controller, Get, Header, HttpCode, Param, ParseIntPipe, Post, Query, Req } from '@nestjs/common'
+import { BadRequestException, Controller, Get, Header, HttpCode, Inject, Param, ParseIntPipe, Post, Query, Req } from '@nestjs/common'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 import { learningCoreHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
-import { TeachingClassTaskLifecycle } from '../learning-core/teacher-task/implementation/teaching-class-task-lifecycle'
+import { TEACHING_CLASS_TASK_LIFECYCLE, type TeachingClassTaskLifecycle } from '../learning-core/teacher-task/public/v1/teaching-class-task-lifecycle'
 
 type TaskRequest = { user: { id: number } }
 
@@ -15,7 +15,7 @@ function validTaskId(value: number): number {
 @ActiveRole('teacher')
 @Controller('teacher/learning-task-publications/:publicationId/departed-tasks')
 export class TeacherTeachingClassTasksController {
-  constructor(private readonly tasks: TeachingClassTaskLifecycle) {}
+  constructor(@Inject(TEACHING_CLASS_TASK_LIFECYCLE) private readonly tasks: TeachingClassTaskLifecycle) {}
 
   @Get()
   @Header('Cache-Control', 'private, no-store')
@@ -46,7 +46,7 @@ export class TeacherTeachingClassTasksController {
 @ActiveRole('student')
 @Controller('student/teaching-class-tasks')
 export class StudentTeachingClassTasksController {
-  constructor(private readonly tasks: TeachingClassTaskLifecycle) {}
+  constructor(@Inject(TEACHING_CLASS_TASK_LIFECYCLE) private readonly tasks: TeachingClassTaskLifecycle) {}
 
   @Get()
   @Header('Cache-Control', 'private, no-store')
