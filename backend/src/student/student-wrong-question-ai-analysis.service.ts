@@ -14,7 +14,7 @@ import { PhotoOfficialChatCompletionPort, photoOfficialRoute, type PhotoOfficial
 import { isDeepStrictEqual } from 'node:util'
 import { FOLDED_LEARNING_MAP_TITLE_PROMPT, LEARNING_MAP_STEPS_PROMPT, readLearningMapSteps } from './wrong-question-map-steps'
 import { AI_COACH_FEEDBACK_VERIFICATION_PROMPT, AI_COACH_INTERACTIVE_QUESTION_PROMPT } from '../rag/ai-learning-coach.prompt'
-import { DIALOGUE_PRACTICE_PROMPT, WRONG_QUESTION_ANSWER_VERIFICATION_RULES, dialogueProgress, isRepeatedDialogueQuestion, validateDialogueTurn, type DialoguePractice, type DialogueQuestion, type DialogueTurn } from './wrong-question-dialogue-practice'
+import { type DialogueAssessment, DIALOGUE_PRACTICE_PROMPT, WRONG_QUESTION_ANSWER_VERIFICATION_RULES, dialogueProgress, isRepeatedDialogueQuestion, validateDialogueTurn, type DialoguePractice, type DialogueQuestion, type DialogueTurn } from './wrong-question-dialogue-practice'
 import { readCoachCard, validateCoachAnswer, type CoachTask } from './wrong-question-card-protocol'
 import { callIdentity, recordAiCall, measureAiCall, type CallIdentity, type CallObservation } from '../ai-models/ai-call-metrics'
 import { Inject, Injectable, Logger, NotFoundException, Optional, ConflictException } from '@nestjs/common'
@@ -953,10 +953,9 @@ export class StudentWrongQuestionAiAnalysisService {
     if (!options?.length) return
     deadline.throwIfAborted()
     const numeric = !diagram && !requireReason ? solvePhotoPracticeLengthChoice(prompt, options) : undefined
-    if (numeric) return { label: numeric.label }
-    const solved = !diagram && (solvePhotoPracticeCondition(prompt, options)
-      ?? solvePhotoPracticeSetCardinality(prompt, options) ?? solvePhotoPracticeRotation(prompt, options))
-    if (solved) return { label: solved.label }
+    const solved = numeric ?? (!diagram && (solvePhotoPracticeCondition(prompt, options)
+      ?? solvePhotoPracticeSetCardinality(prompt, options) ?? solvePhotoPracticeRotation(prompt, options)))
+    if (solved) return { label: solved.label, explanation: explain ? solved.explanation : undefined }
     const signal = AbortSignal.any([deadline, AbortSignal.timeout(PHOTO_CHOICE_CHECK_BUDGET_MS)])
     const outputFormat = explain
       ? '{"optionChecks":[{"label":"A","correct":true}],"explanation":"唯一正确选项的独立验算依据，用一两句说明"}'
@@ -974,6 +973,20 @@ export class StudentWrongQuestionAiAnalysisService {
     } catch {
       throw new WrongQuestionAnalysisUnavailableError('暂时无法核对单选题，请重试。', 'choice_verification_unavailable')
     }
+  }
+
+  async rejudgePhotoChoice(question: DialogueQuestion, answer: string): Promise<DialogueAssessment> {
+    const unavailable = { verdict: 'unclear' as const, quote: answer,
+      feedback: '复核仍无法确认唯一答案。原作答已保留，可以先做下一题或回去看讲解。' }
+    const { prompt, options, diagram } = question
+    if (missingTriangleBoardOrientation(prompt, diagram) || detectPhotoPracticeAngleAmbiguity(prompt, diagram)
+      || detectPhotoPracticeTranslationContradiction(prompt, options || []) || detectPhotoPracticeSegmentOverlapContradiction(prompt)) return unavailable
+    const [model] = await this.uploadedCoachModels(true)
+    if (!model) throw new WrongQuestionAnalysisUnavailableError('暂时无法核对单选题，请重试。', 'choice_verification_unavailable')
+    this.assertPhotoStudyOfficialDestination(model)
+    const check = await this.verifyDesktopPhotoChoice(question, model, AbortSignal.timeout(PHOTO_CHOICE_CHECK_BUDGET_MS), undefined, true)
+    if (!check?.label || !check.explanation) return unavailable
+    return { verdict: check.label === answer ? 'correct' : 'incorrect', quote: answer, feedback: check.explanation }
   }
 
   private async assessPhotoPracticeCard(current: DialoguePractice['rounds'][number], message: string, observation?: Record<string, unknown>, desktopPhotoSolve = false, mobilePhotoSolve = false, englishPractice = false): Promise<DialogueTurn> {

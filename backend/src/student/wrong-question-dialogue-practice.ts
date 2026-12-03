@@ -5,6 +5,7 @@ import { readCoachCard, readCoachJudgment, type CoachBlank } from './wrong-quest
 export type DialogueQuestion = { prompt: string; answer: string; rubric: string; diagram?: UploadedWrongQuestionGeometryDiagram; responseMode: 'choice' | 'judgment' | 'open'; options?: Array<{ label: string; content: string }>; multiple?: boolean; questionType?: 'single_choice' | 'multiple_choice' | 'true_false' | 'fill_blank'; blanks?: CoachBlank[]; requireReason?: boolean; independentChoiceCheck?: { fingerprint: string; explanation: string } }
 export type DialogueAssessment = { verdict: 'correct' | 'incorrect' | 'unclear'; quote: string; feedback: string; independent?: boolean }
 export type DialogueTurn = { independentlyAssessed?: true; hintProvided: boolean; target: string; reply: string; decision: 'ask' | 'explain' | 'finish'; reason: string; question: DialogueQuestion | null; assessment: DialogueAssessment | null }
+export type DialogueResponse = DialogueAssessment & { answer: string; requestId: string; rejudges?: string }
 export type DialoguePractice = {
   status: 'active' | 'paused' | 'complete'
   target: string
@@ -12,7 +13,7 @@ export type DialoguePractice = {
   endReason?: 'passed' | 'needs_review'
   conclusion?: string
   draftAnswer?: string
-  rounds: Array<{ id: string; question: DialogueQuestion; hinted: boolean; responses: Array<DialogueAssessment & { answer: string; requestId: string }>; closed: boolean }>
+  rounds: Array<{ id: string; question: DialogueQuestion; hinted: boolean; responses: DialogueResponse[]; closed: boolean }>
 }
 
 type ComparableDialogueQuestion = Pick<DialogueQuestion, 'prompt' | 'responseMode' | 'options'>
@@ -138,10 +139,18 @@ export function dialogueProgress(state: DialoguePractice) {
     stop: correctStreak >= 2 ? 'passed' as const : incorrectStreak >= 3 || assessed >= 5 ? 'needs_review' as const : null }
 }
 
+export function canRejudgePhotoChoice(question: DialogueQuestion, answer: string): boolean {
+  const options = question.options || []
+  return question.responseMode === 'choice' && (!question.questionType || question.questionType === 'single_choice')
+    && !question.multiple && !question.requireReason && !question.diagram && !!question.prompt?.trim()
+    && options.length >= 2 && new Set(options.map(option => option.label)).size === options.length
+    && options.some(option => option.label === answer)
+}
+
 // Answers and rubrics never enter the student snapshot, including after refresh.
 export function publicDialoguePractice(state?: DialoguePractice) {
   if (!state) return undefined
   return { status: state.status, canContinue: state.status === 'active' && (!state.rounds.length || !!state.rounds.at(-1)?.closed), target: state.target, endReason: state.endReason, progress: dialogueProgress(state), conclusion: state.conclusion, draftAnswer: state.draftAnswer,
     rounds: state.rounds.map(round => ({ id: round.id, prompt: round.question.prompt, diagram: round.question.diagram, responseMode: round.question.responseMode, questionType: round.question.questionType, blanks: round.question.blanks, requireReason: round.question.requireReason, options: round.question.options || [], multiple: round.question.multiple === true, hinted: round.hinted, closed: round.closed,
-      responses: round.responses.map(({ answer, verdict, feedback, requestId }) => ({ answer, verdict, feedback, requestId })) })) }
+      responses: round.responses.map(({ answer, verdict, feedback, requestId, rejudges }) => ({ answer, verdict, feedback, requestId, ...(rejudges ? { rejudges } : {}) })) })) }
 }
