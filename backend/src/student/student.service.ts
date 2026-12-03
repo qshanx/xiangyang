@@ -35,6 +35,7 @@ import { EmbeddingService } from '../rag/embedding.service'
 import { AiRouterService } from '../ai/ai-router.service'
 import type { AttachmentInfo } from '../ai/ai-router.service'
 import { isPdfCitation, SourceCitation, SourceCitationService, useSourceCardsForPdfPages } from '../rag/source-citation.service'
+import { englishUnitExample } from '../rag/textbook-unit-evidence'
 import { getStudentAccessibleKbIds } from './student-kb-access'
 import { LocalDocumentVersionSourceStorage } from '../knowledge-admin/local-document-version-source-storage'
 import { DOCUMENT_VERSION_SOURCE_STORAGE, type DocumentVersionSourceStorage } from '../knowledge-admin/document-versioning.ports'
@@ -858,7 +859,8 @@ export class StudentService {
     this.logger.log(`[sendMessage] selectedKbIds=${JSON.stringify(selectedKbIds)}`)
 
     if (selectedKbIds.length > 0 && !dto.contentScope && !dto.learningMode && !dto.taskRef) {
-      const { options, chunks } = conversationTurn
+      const { options } = conversationTurn
+      let { chunks } = conversationTurn
       const cardAnswer = options.historyMessages?.find(row => row.contextKind === 'coach-answer' && row.coachAnswer?.question.type === 'single_choice')?.coachAnswer
       candidateSources = cardAnswer
         ? (cardAnswer.sourceCitations?.length ? await this.sourceCitations.resolveCoachCardSources(cardAnswer, selectedKbIds) : [])
@@ -880,24 +882,37 @@ export class StudentService {
         originalPageSources = originalPageReply.sources
         responseLength = answer.length
       } else {
-        if (verifyPdfCitations) guidePdfCitations(options, candidateSources)
-        const llmStartTime = Date.now()
-        try {
-          const response = activeModelId
-            ? await this.answerWithFallbackModel(sessionId, activeModelId, llmQuestion, chunks, options)
-            : { result: await this.llm.answer(llmQuestion, chunks, options), modelId: null, fallbackUsed: true }
-          activeModelId = response.modelId
-          fallbackUsed = response.fallbackUsed
-          if (!response.result.content.trim()) throw new StudentMessageStreamError('CHAT_MODEL_UNAVAILABLE', '当前老师暂时无法回答，请稍后再试。')
-          answer = conversationTurn.pageEvidence === 'answer' ? useSourceCardsForPdfPages(response.result.content) : response.result.content
-          llmCalled = true
+        const unit = verifyPdfCitations && selectedKbIds.length === 1 && !conversationTurn.articleFocused
+          && !dto.attachments?.length && dto[processTurn]?.resumeContent === undefined ? englishUnitExample(dto.content) : undefined
+        if (unit !== undefined) {
+          const pages = await this.sourceCitations.prepareUnitExamplePages(unit, selectedKbIds[0], chunks, candidateSources)
+          chunks = pages.chunks
+          candidateSources = pages.sources
+          options.conversationBackground = '教材依据以本轮核对的单页正文和来源为准。正文没有支持时说明资料不足。'
+        }
+        if (unit !== undefined && candidateSources.length === 0) {
+          answer = unverifiedTextbookSourceNotice
           responseLength = answer.length
-        } catch (e: any) {
-          llmError = e.message || '未知错误'
-          this.logger.warn('[sendMessage] 选库对话模型调用失败')
-          throw new StudentMessageStreamError('CHAT_MODEL_UNAVAILABLE', '当前老师暂时无法回答，请稍后再试。')
-        } finally {
-          llmLatencyMs = Date.now() - llmStartTime
+        } else {
+          if (verifyPdfCitations) guidePdfCitations(options, candidateSources)
+          const llmStartTime = Date.now()
+          try {
+            const response = activeModelId
+              ? await this.answerWithFallbackModel(sessionId, activeModelId, llmQuestion, chunks, options)
+              : { result: await this.llm.answer(llmQuestion, chunks, options), modelId: null, fallbackUsed: true }
+            activeModelId = response.modelId
+            fallbackUsed = response.fallbackUsed
+            if (!response.result.content.trim()) throw new StudentMessageStreamError('CHAT_MODEL_UNAVAILABLE', '当前老师暂时无法回答，请稍后再试。')
+            answer = conversationTurn.pageEvidence === 'answer' ? useSourceCardsForPdfPages(response.result.content) : response.result.content
+            llmCalled = true
+            responseLength = answer.length
+          } catch (e: any) {
+            llmError = e.message || '未知错误'
+            this.logger.warn('[sendMessage] 选库对话模型调用失败')
+            throw new StudentMessageStreamError('CHAT_MODEL_UNAVAILABLE', '当前老师暂时无法回答，请稍后再试。')
+          } finally {
+            llmLatencyMs = Date.now() - llmStartTime
+          }
         }
       }
       retrievedChunkCount = chunks.length
@@ -2897,6 +2912,19 @@ async *streamMessage(
       yield { type: 'text_delta', text: originalPageReply.content }
       yield* persistReply(originalPageReply.content, originalPageReply.sources)
       return
+    }
+    const unit = verifyPdfCitations && selectedKbIds.length === 1 && !fixedTextbookEvidence && !dto.attachments?.length
+      && dto[processTurn]?.resumeContent === undefined ? englishUnitExample(dto.content) : undefined
+    if (unit !== undefined) {
+      const pages = await this.sourceCitations.prepareUnitExamplePages(unit, selectedKbIds[0], chunks, candidateSources)
+      if (pages.sources.length === 0) {
+        yield { type: 'text_delta', text: unverifiedTextbookSourceNotice }
+        yield* persistReply(unverifiedTextbookSourceNotice, [])
+        return
+      }
+      chunks = pages.chunks
+      candidateSources = pages.sources
+      conversationTurn.options.conversationBackground = '教材依据以本轮核对的单页正文和来源为准。正文没有支持时说明资料不足。'
     }
     if (retryMissingSources && candidateSources.length === 0 && asksForTextbook) {
       yield { type: 'text_delta', text: unverifiedTextbookSourceNotice }

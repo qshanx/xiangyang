@@ -6,6 +6,8 @@ import { OutlineService } from '../outline/outline.service'
 import { textbookEmbeddingTarget, type TextbookEmbeddingTarget } from './textbook-embedding-policy'
 import { findTheoremPages, theoremPageQuestion, theoremSectionScope, type TheoremPageQuestion } from './textbook-theorem-evidence'
 
+import { calligraphyActivity, englishUnitExample, englishUnitHeadings, englishUnitSourceRecall, hasEnglishUnitActivity, requestsUnitExample } from './textbook-unit-evidence'
+
 export interface ChunkResult {
   chunkId: number
   /** Present only for immutable version artifacts; IDs are not shared with legacy chunks. */
@@ -226,7 +228,7 @@ function detectIntent(question: string): IntentType[] {
   // 容易因为 topK 截断而被漏掉。
   const requestsEnglishUnitDirectory = !requestsContentAnswer
     && /\bunit\s*\d+\b.*(?:直属目录项|目录项|目录|小章节|小节|几个|多少|分别是什么)/i.test(intentQuestion)
-  const requestsUnitExample = /[，,。！？!?；;]\s*(?:请(?:再|并)?|再|并)?(?:列?举)(?:出)?(?:一[种个例]|个|例)/.test(intentQuestion)
+  const requestsExample = requestsUnitExample(intentQuestion)
   const hasQuotedReference = /(?:「[^」\n]{2,160}」|[“"][^”"\n]{2,120}[”"])/.test(q)
   const quotedSectionLocation = hasQuotedReference
     && /属于\s*(?:\d+\s*[-—–]\s*几|第几(?:章|单元|节|小节)|哪个(?:章|单元|章节|小节))/.test(q)
@@ -267,7 +269,7 @@ function detectIntent(question: string): IntentType[] {
       /有哪些单元|本册.*单元|有多少个单元|所有单元|全部单元|列出.*单元|罗列.*单元|输出.*单元|单元列表|单元结构|单元目录/.test(intentQuestion) ||
       requestsChapterDirectory ||
       requestsEnglishUnitDirectory ||
-      (!requestsContentAnswer && !requestsUnitExample && /(?:第[一二三四五六七八九十\d]+|最后一个)单元.*(?:哪些|什么|课文|内容)/.test(intentQuestion))) {
+      (!requestsContentAnswer && !requestsExample && /(?:第[一二三四五六七八九十\d]+|最后一个)单元.*(?:哪些|什么|课文|内容)/.test(intentQuestion))) {
     intents.push('toc')
     intents.push('chapter')
   }
@@ -1093,6 +1095,21 @@ export class RetrievalService {
           `[RAG_SECTION_FOCUS] namedSection="${namedSection}" scopedResults=${ranked.length}`,
         )
       }
+    }
+
+    const sourceUnit = knowledgeBaseIds.length === 1 && !scope
+      ? englishUnitSourceRecall(latestQuestion, structureQuestion) : undefined
+    const evidenceUnit = sourceUnit ?? (knowledgeBaseIds.length === 1 && !scope ? englishUnitExample(latestQuestion) : undefined)
+    if (evidenceUnit !== undefined) {
+      const unitPath = new RegExp(`\\bUnit\\s*${evidenceUnit}\\b`, 'iu')
+      const body = ranked.filter(({ result }) =>
+        unitPath.test(`${result.chapterPath || ''} ${result.sectionPath || ''}`)
+        && !/目录/u.test(`${result.chapterPath || ''} ${result.sectionPath || ''}`)
+        && !/^\s*[#*]*\s*(?:\b(?:table of contents|contents)\b|目\s*录)/iu.test(result.content))
+      const heading = body.find(({ result }) => englishUnitHeadings(result.content.normalize('NFKC'), evidenceUnit).length > 0)
+      const matchesActivity = sourceUnit === undefined ? hasEnglishUnitActivity : (text: string) => calligraphyActivity.test(text)
+      const activity = body.filter(({ result }) => matchesActivity(result.content))
+      ranked = [...new Set([...(heading ? [heading] : []), ...activity, ...ranked])]
     }
 
     this.logger.log(`[RAG_RETRIEVE_DEBUG] topK=${topK} totalHits=${ranked.length}`)

@@ -3,6 +3,7 @@ import { PrismaClient } from '@prisma/client'
 import type { BoundCoachAnswer } from './ai-coach-answer-context'
 import type { ChunkResult } from './retrieval.service'
 import { readBlockSourcePages, readTextbookBlockSourceMetadata } from '../blockify/blockify.types'
+import { calligraphyActivity, calligraphyTopic, englishUnitHeadings, hasEnglishUnitActivity, requestedEnglishUnits } from './textbook-unit-evidence'
 
 const pageToken = String.raw`[−-]?\d+(?:\.\d+)?`
 function pdfPageRange(token: string) {
@@ -56,20 +57,17 @@ type OriginalPageRequest = {
 }
 
 const originalPageUnavailable = '这次未能核验支持本次请求的同版教材原页。'
-const englishUnit = /\bunit\s*(\d{1,2})\b/giu
-const unitOrdinal = /第\s*([一二三四五六七八九十]|\d{1,2})\s*单元/gu
-const calligraphyTopic = /书法|\bcalligraphy\b/iu
-const calligraphyActivity = /练(?:习)?\s*书法|\b(?:practi[cs](?:e|es|ed|ing)|learn(?:s|ed|ing)?|do(?:es|ing)?|try|tried|takes?\s+up)\s+(?:Chinese\s+)?calligraphy\b/iu
-
-function requestedEnglishUnits(text: string): Set<number> {
-  return new Set([
-    ...Array.from(text.matchAll(englishUnit), ([, number]) => Number(number)),
-    ...Array.from(text.matchAll(unitOrdinal), ([, ordinal]) => Number(ordinal) || '一二三四五六七八九十'.indexOf(ordinal) + 1),
-  ])
-}
-
 function englishWords(text: string): string {
   return ` ${(text.toLowerCase().match(/[a-z]+(?:['’][a-z]+)?/g) ?? []).join(' ')} `
+}
+
+function supportsEnglishUnitPage(text: string, scope: string, unit: number): boolean {
+  if (/目录/u.test(scope) || /^\s*[#*]*\s*(?:\b(?:table of contents|contents)\b|目\s*录)/iu.test(text)) return false
+  const annotations = new Set([
+    ...requestedEnglishUnits(scope),
+    ...Array.from(text.matchAll(/(?:^|\n)[ \t#*]*Unit[ \t]+(\d{1,2})\b/giu), ([, number]) => Number(number)),
+  ])
+  return annotations.size === 1 && annotations.has(unit)
 }
 
 @Injectable()
@@ -459,44 +457,75 @@ export class SourceCitationService {
     if (units.size !== 1 || unit < 1 || !asksForTitle || !asksForActivity) return
 
     const unavailable = { content: originalPageUnavailable, sources: [] }
-    const titleLine = new RegExp(`(?:^|\\n)[ \\t#*]*Unit[ \\t]+${unit}\\b[ \\t*.:：–—-]*(?:\\n[ \\t#*]*)?([A-Za-z][A-Za-z'’ -]{1,79})`, 'gi')
     const priorTitleText = englishWords(earlierAnswer)
-    const evidence = (await Promise.all(candidates.map(async source => {
-      if (source.knowledgeBaseId !== knowledgeBaseId || source.chunkId <= 0 || !isPdfCitation(source)
-        || !/^[a-f0-9]{64}$/iu.test(source.fileHash)) return []
-      const chunk = chunks.find(chunk => chunk.chunkId === source.chunkId && chunk.documentId === source.documentId
-        && chunk.documentVersionId === source.documentVersionId && chunk.knowledgeBaseId === knowledgeBaseId && !chunk.retrievalKind)
-      if (!chunk) return []
-      const scope = [chunk.chapterPath, chunk.sectionPath, source.chapter, source.section].filter(Boolean).join('\n')
-      if (/目录/u.test(scope)) return []
-      const excerpts = await this.originalPageExcerpts(chunk, source)
-      return excerpts.flatMap(({ text: excerpt, source: pageSource }) => {
-        const text = excerpt.slice(0, 6000).normalize('NFKC')
-        if (/^\s*[#*]*\s*(?:\b(?:table of contents|contents)\b|目\s*录)/iu.test(text)) return []
-        const unitAnnotations = new Set([
-          ...requestedEnglishUnits(scope),
-          ...Array.from(text.matchAll(/(?:^|\n)[ \t#*]*Unit[ \t]+(\d{1,2})\b/giu), ([, number]) => Number(number)),
-        ])
-        if (unitAnnotations.size !== 1 || !unitAnnotations.has(unit)) return []
-        const title = [...text.matchAll(titleLine)].some(([, heading]) => {
-          const value = heading.trim().replace(/\s+Section\s+[A-Z]\b.*$/iu, '')
-          return !/^Section\s+[A-Z]\b/iu.test(value) && priorTitleText.includes(englishWords(value))
-        })
-        const activity = text.split(/[.!?;。！？；\n]/u).some(line => calligraphyActivity.test(line)
-          && !/不(?:会|能|要|练)|没有|禁止|\b(?:not|never|no|cannot|without|[a-z]+n['’]t)\b/iu.test(line))
-        return title || activity ? [{ source: pageSource, title, activity }] : []
-      })
-    }))).flat()
+    const originals = await this.readEnglishUnitPages(unit, knowledgeBaseId, chunks, candidates)
+    const evidence = originals.flatMap(({ chunk, source }) => {
+      const text = chunk.content.slice(0, 6000).normalize('NFKC')
+      const title = englishUnitHeadings(text, unit).some(heading => priorTitleText.includes(englishWords(heading)))
+      const activity = text.split(/[.!?;。！？；\n]/u).some(line => calligraphyActivity.test(line)
+        && !/不(?:会|能|要|练)|没有|禁止|\b(?:not|never|no|cannot|without|[a-z]+n['’]t)\b/iu.test(line))
+      return title || activity ? [{ source, title, activity }] : []
+    })
+    evidence.sort((left, right) => left.source.pageStart - right.source.pageStart)
     const title = evidence.find(item => item.title)?.source
     const activity = evidence.find(item => item.activity)?.source
-    if (!title || !activity || evidence.some(item => item.source.documentId !== title.documentId
-      || item.source.documentVersionId !== title.documentVersionId || item.source.fileHash !== title.fileHash
-      || (item.title && item.source.pageStart !== title.pageStart)
-      || (item.activity && item.source.pageStart !== activity.pageStart))) return unavailable
+    if (!title || !activity || evidence.some(item => !this.sameEdition(item.source, title))) return unavailable
     const pages = title.pageStart === activity.pageStart ? [title] : [title, activity]
     const sources = pages.map((source, index) => ({ ...source, citationLabel: `S${index + 1}` }))
-    const locations = sources.map(source => `- PDF 物理第 ${source.pageStart} 页 [${source.citationLabel}]`)
+    const roles = sources.length === 1 ? ['单元标题和该活动'] : ['单元标题', '该活动']
+    const locations = sources.map((source, index) => `- ${roles[index]}见 PDF 物理第 ${source.pageStart} 页 [${source.citationLabel}]`)
     return { content: `可点击下方的同版教材原页。\n\n${locations.join('\n')}`, sources }
+  }
+
+  private sameEdition(left: SourceCitation, right: SourceCitation): boolean {
+    return left.knowledgeBaseId === right.knowledgeBaseId && left.documentId === right.documentId
+      && left.documentVersionId === right.documentVersionId && left.fileHash === right.fileHash
+  }
+
+  async prepareUnitExamplePages(unit: number, knowledgeBaseId: number, chunks: ChunkResult[], candidates: SourceCitation[]) {
+    const pages = await this.readEnglishUnitPages(unit, knowledgeBaseId, chunks, candidates)
+    const heading = pages.find(({ chunk, source }) => {
+      const chapterNames = englishUnitHeadings(chunk.chapterPath || source.chapter || '', unit).map(englishWords)
+      return englishUnitHeadings(chunk.content.normalize('NFKC'), unit)
+        .some(title => !chapterNames.length || chapterNames.includes(englishWords(title)))
+    })
+    const distinctPages = new Map<number, typeof pages[number]>()
+    if (heading && pages.every(({ source }) => this.sameEdition(source, heading.source))) {
+      for (const page of [heading, ...pages.filter(({ chunk }) => hasEnglishUnitActivity(chunk.content))]) {
+        const physicalPage = page.source.pageStart
+        const prior = distinctPages.get(physicalPage)
+        if (!prior) distinctPages.set(physicalPage, page)
+        else if (!prior.chunk.content.includes(page.chunk.content)) {
+          const content = `${prior.chunk.content}\n${page.chunk.content}`
+          distinctPages.set(physicalPage, {
+            chunk: { ...prior.chunk, content },
+            source: { ...prior.source, snippet: this.buildSnippet([], content) },
+          })
+        }
+      }
+    }
+    const originals = [...distinctPages.values()].slice(0, 5)
+    return {
+      chunks: originals.map(page => page.chunk),
+      sources: originals.map(({ source }, index) => ({ ...source, citationLabel: `S${index + 1}` })),
+    }
+  }
+
+  private async readEnglishUnitPages(unit: number, knowledgeBaseId: number, chunks: readonly ChunkResult[], candidates: readonly SourceCitation[]) {
+    const scoped = await Promise.all(candidates.map(async source => {
+      if (source.knowledgeBaseId !== knowledgeBaseId || source.chunkId <= 0 || !source.documentVersionId
+        || !isPdfCitation(source) || !/^[a-f0-9]{64}$/iu.test(source.fileHash)) return []
+      const chunk = chunks.find(ch => ch.chunkId === source.chunkId && ch.documentId === source.documentId
+        && ch.documentVersionId === source.documentVersionId && ch.knowledgeBaseId === knowledgeBaseId && !ch.retrievalKind)
+      if (!chunk) return []
+      const section = [chunk.chapterPath, chunk.sectionPath, source.chapter, source.section].filter(Boolean).join('\n')
+      const pages = await this.originalPageExcerpts(chunk, source)
+      return pages.filter(({ text }) => supportsEnglishUnitPage(text.slice(0, 6000).normalize('NFKC'), section, unit)).map(({ text, source: pageSource }) => ({
+        chunk: { ...chunk, content: text, pageStart: pageSource.pageStart, pageEnd: pageSource.pageEnd },
+        source: pageSource,
+      }))
+    }))
+    return scoped.flat()
   }
 
   private async originalPageExcerpts(chunk: ChunkResult, source: SourceCitation) {

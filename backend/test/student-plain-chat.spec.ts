@@ -575,13 +575,14 @@ test('八上英语纯原页追问用匹配同版正文物理页，摘要或歧�
   const title = chapter + '. Section A.'
   const activity = 'Unit 1. We practice calligraphy in our free time.'
   const sourceQuestion = '刚才提到的第一单元标题和练书法，这两个信息能在本册哪一页找到？请给可点开的同版 PDF 原页，找不到就直接说。'
-  for (const [name, activityPages, expectedPages, generated, singlePage] of [
+  for (const [name, activityPages, expectedPages, generated, singlePage, repeatedActivity] of [
     ['only the physical heading and activity pages', [12], [10, 12], false, false],
     ['activity spans two physical pages', [11, 12], [], false, false],
     ['activity page outside the original chunk', [13], [], false, false],
     ['generated summary in a multi-page chunk is not original page evidence', [12], [], true, false],
     ['single-page chunk with original text is verified', [11], [10, 11], false, true],
     ['single-page chunk with only a generated summary is refused', [11], [], true, true],
+    ['two independently supported activity pages select one exact occurrence', [12], [10, 12], false, false, true],
   ] as const) await t.test(name, async () => {
     const fixture = createFixture(true)
     fixture.session.subject = '英语'
@@ -596,6 +597,10 @@ test('八上英语纯原页追问用匹配同版正文物理页，摘要或歧�
       { blockIndex: 21, content: 'This page has an unrelated activity.', source: { pageNumber: 11 } },
       { blockIndex: 22, content: activity, source: { sourcePages: activityPages, ...(generated ? { contentRole: 'knowledge_point_ai_summary' } : {}) } },
     ]
+    if (repeatedActivity) {
+      raw.push({ id: 53, content: activity, metadata: { chapterPath: chapter, pageStart: 14, pageEnd: 14 }, blockIdRange: { blockIndices: [23] } })
+      blocks.push({ blockIndex: 23, content: activity, source: { pageNumber: 14 } })
+    }
     const chunks = raw.map(row => ({ ...identity, chunkId: row.id, fileName: 'synthetic.pdf', score: 1, content: row.content, ...row.metadata }))
     Object.assign(fixture.prisma, {
       knowledgeDocumentVersion: { findFirst: async () => ({ ...identity, id: 7, versionRef: 'document-version:21:1',
@@ -624,7 +629,13 @@ test('八上英语纯原页追问用匹配同版正文物理页，摘要或歧�
       assert.fail('同版原页提问应完成')
     }
     fixture.setModelReply('标题是 A Fresh Start [S1]，活动是练书法 [S2]。')
-    await ask('按选中的八上英语教材，第一单元英文标题是什么？举一个本单元的活动。')
+    const first = await ask('只按选中的八上英语教材，第一单元的英文标题是什么？请举出本单元教材里的一种休闲活动。')
+    if (expectedPages.length) {
+      assert.deepEqual(first.sources.map(source => [source.pageStart, source.pageEnd]), expectedPages.map(page => [page, page]))
+      assert.ok(first.deltas.length > 1, '首问的讲解保持正常流式')
+    } else {
+      assert.deepEqual(first.sources.map(source => source.pageStart), [10], '证据不足的活动没有可点击来源')
+    }
     const callsBefore = fixture.calls.length
     const result = await ask(sourceQuestion)
     assert.equal(fixture.calls.length, callsBefore)
@@ -632,6 +643,10 @@ test('八上英语纯原页追问用匹配同版正文物理页，摘要或歧�
     assert.ok(result.sources.every(source => source.pageStart === source.pageEnd && source.fileHash === digest && source.documentVersionId === 7))
     assert.deepEqual(result.deltas, [result.content])
     if (!expectedPages.length) assert.match(result.content, /未能核验/)
+    else {
+      assert.ok(result.content.includes(`单元标题见 PDF 物理第 ${expectedPages[0]} 页`))
+      assert.ok(result.content.includes(`该活动见 PDF 物理第 ${expectedPages[1]} 页`))
+    }
     const saved = (await new StudentChatSessionService(fixture.prisma, {} as any).listMessages(41, 8))
       .filter(message => message.role === 'assistant').at(-1)
     assert.deepEqual([saved?.content, saved?.sources], [result.content, result.sources])

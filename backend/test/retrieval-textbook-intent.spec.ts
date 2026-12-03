@@ -67,6 +67,11 @@ test('普通教材对话用中文单元序号同时问标题和举例时召回�
     [[2, document.id, 10]])
   assert.match(turn.chunks[0].content, /Fun and Games.*play chess/)
 
+  const originalWording = '只按我选的八上英语教材，第一单元的英文标题是什么？请举出本单元教材里的一种休闲活动。'
+  const original = await service.readConversationContext(originalWording, [document.knowledgeBaseId], [])
+  assert.deepEqual(original.chunks.map(chunk => [chunk.chunkId, chunk.documentId, chunk.pageStart]),
+    [[2, document.id, 10]], '举出后有教材范围限定时仍需召回章节正文')
+
   const followUp = await service.readConversationContext('刚才说的那个活动，在这一单元哪儿能找到？',
     [document.knowledgeBaseId], [{ role: 'user', content: question }])
   assert.deepEqual(followUp.chunks.map(chunk => [chunk.chunkId, chunk.documentId, chunk.pageStart]),
@@ -81,6 +86,39 @@ test('普通教材对话用中文单元序号同时问标题和举例时召回�
   const missing = await service.retrieve('第三单元的英文标题是什么？', [document.knowledgeBaseId], 5, [document.id])
   assert.equal(service.isMissingChapterResult(missing), true)
   assert.match(missing[0].content, /第三单元/)
+})
+
+test('英文单元原页追问同时召回标题与 Top 5 之外的活动正文', async () => {
+  const document = { id: 90400, knowledgeBaseId: 90070, fileName: '八年级上册英语合成教材.pdf', _count: { chunks: 9 } }
+  const title = { chapterLabel: 'UNIT 1', chapterTitle: 'A Fresh Start', pageStart: 21, pageEnd: 29, sections: [] }
+  const chunks = [
+    [21, 'UNIT 1 A Fresh Start. Section A.', 'UNIT 1 A Fresh Start'],
+    ...[22, 23, 24, 25, 26].map(page => [page, 'An exercise about school supplies.', 'UNIT 1 A Fresh Start']),
+    [27, 'The class practises calligraphy after school.', 'UNIT 1 A Fresh Start'],
+    [29, 'The students practice calligraphy on Friday.', 'UNIT 1 A Fresh Start'],
+    [37, 'UNIT 2. Some students practice calligraphy.', 'UNIT 2 Another Activity'],
+  ].map(([pageStart, content, chapterPath], index) => ({
+    id: index + 1, documentId: document.id, chunkIndex: index, document, content,
+    metadata: { chapterPath, pageStart, pageEnd: pageStart },
+  }))
+  const service = new RetrievalService({
+    knowledgeBase: { findUnique: async () => ({ name: '合成教材' }) },
+    knowledgeDocument: { findMany: async () => [document], findUnique: async () => document },
+    knowledgeChunk: { findMany: async () => chunks },
+    documentOutline: { findMany: async () => [title] },
+  } as any, { isLexicalMode: () => true, areKnowledgeBasesReady: async () => true } as any, {
+    getOutline: async () => [title],
+  } as any)
+  const previous = '只按选中的英语教材，第一单元的英文标题是什么？请举出本单元教材里的一种休闲活动。'
+  const follow = '刚才的单元标题和“练书法”这个例子，分别在这本教材的哪一页？请给我能点开核对的同版 PDF 原页。'
+  const material = await service.readConversationContext(follow, [document.knowledgeBaseId], [
+    { role: 'user', content: previous },
+    { role: 'assistant', content: '本单元标题是 A Fresh Start，活动是练书法。' },
+  ])
+  const pages = material.chunks.map(chunk => chunk.pageStart)
+  assert.ok(pages.includes(21), '活动命中不能把标题挤出')
+  assert.ok(pages.includes(27) || pages.includes(29), '召回独立的活动原文块')
+  assert.ok(!pages.includes(37), '排除另一单元的同名活动')
 })
 
 test('按教材查英文单元时，旧 Markdown 有章节标记也不替代缺少标记的正式 PDF', async () => {
