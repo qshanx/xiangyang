@@ -29,6 +29,8 @@ export type PhotoReviewCommand = {
   card: PhotoReviewCard; assessment: PhotoAssessment; decision: PhotoReviewDecision
 }
 export type PhotoSaveCommand = { expectedRevision: number; expectedBatchRevision: number; requestId: string }
+export type PhotoEditAnswerCommand = PhotoSaveCommand & { answer: string; confirmProtectedRevision?: true }
+export type PhotoRecordCommand = PhotoSaveCommand & { confirmCorrectedSource?: true }
 export type PhotoCompleteSelectionCommand = { expectedRevision: number; requestId: string; discardRemaining?: boolean }
 export type PhotoSavedResult = { candidateId: string; savedQuestionId: string }
 export type PhotoSavedQuestion = {
@@ -55,8 +57,11 @@ export const PHOTO_PROGRESS_CARD_SCHEMA = exact({
   assessment: { anyOf: [PHOTO_ASSESSMENT_SCHEMA, { type: 'null' }] },
 })
 export const PHOTO_INCREMENTAL_DELTA_SCHEMA = exact({ content: { const: '' }, candidateId: uuid })
-export const PHOTO_EDIT_ANSWER_COMMAND_SCHEMA = exact({ expectedRevision: revision, expectedBatchRevision: revision, requestId, answer: text(8000) })
-export const PHOTO_SAVE_COMMAND_SCHEMA = exact({ expectedRevision: revision, expectedBatchRevision: revision, requestId })
+const photoEditAnswerFields = { expectedRevision: revision, expectedBatchRevision: revision, requestId, answer: text(8000) }
+export const PHOTO_EDIT_ANSWER_COMMAND_SCHEMA = { ...exact(photoEditAnswerFields), properties: { ...photoEditAnswerFields, confirmProtectedRevision: { const: true } } }
+const photoSaveFields = { expectedRevision: revision, expectedBatchRevision: revision, requestId }
+export const PHOTO_SAVE_COMMAND_SCHEMA = exact(photoSaveFields)
+export const PHOTO_RECORD_COMMAND_SCHEMA = { ...PHOTO_SAVE_COMMAND_SCHEMA, properties: { ...photoSaveFields, confirmCorrectedSource: { const: true } } }
 export const PHOTO_COMPLETE_SELECTION_SCHEMA = { ...exact({ expectedRevision: revision, requestId }), properties: { expectedRevision: revision, requestId, discardRemaining: { type: 'boolean' } } }
 export const PHOTO_SAVED_RESULT_SCHEMA = exact({ candidateId: uuid, savedQuestionId: uuid })
 export const PHOTO_SAVED_QUESTION_SCHEMA = exact({ id: uuid, notebookId: { anyOf: [revision, { type: 'null' }] }, createdAt: text(40, 1), batchId: uuid, batchRevision: revision, revision, sessionId: nullableUuid, card: PHOTO_REVIEW_CARD_SCHEMA, assessment: PHOTO_ASSESSMENT_SCHEMA })
@@ -72,7 +77,7 @@ export const PHOTO_AGENT_VIEW_SCHEMA = {
   $schema: 'http://json-schema.org/draft-07/schema#', type: 'object', required: ['pages', 'candidates'],
   properties: {
     pages: { type: 'array', items: { type: 'object', properties: { agent: { anyOf: [PHOTO_PAGE_AGENT_SCHEMA, { type: 'null' }] } } } },
-    candidates: { type: 'array', items: { type: 'object', properties: { possibleDuplicate: { type: 'boolean' }, savedQuestionId: nullableUuid, displayRegions: { type: 'array', maxItems: 20, items: exact({ pageId: uuid, rect: exact({ x: { type: 'integer', minimum: 0 }, y: { type: 'integer', minimum: 0 }, width: revision, height: revision }) }) }, source: { anyOf: [PHOTO_SOURCE_SCHEMA, { type: 'null' }] }, review: { anyOf: [PHOTO_REVIEW_SCHEMA, { type: 'null' }] } } } },
+    candidates: { type: 'array', items: { type: 'object', properties: { possibleDuplicate: { type: 'boolean' }, revisionNeedsReview: { const: true }, savedQuestionId: nullableUuid, displayRegions: { type: 'array', maxItems: 20, items: exact({ pageId: uuid, rect: exact({ x: { type: 'integer', minimum: 0 }, y: { type: 'integer', minimum: 0 }, width: revision, height: revision }) }) }, source: { anyOf: [PHOTO_SOURCE_SCHEMA, { type: 'null' }] }, review: { anyOf: [PHOTO_REVIEW_SCHEMA, { type: 'null' }] } } } },
   },
 } as const
 
@@ -81,10 +86,19 @@ const keys = (value: Record<string, unknown>, names: string[]) => Object.keys(va
 const string = (value: unknown, max: number, nonempty = false): value is string => typeof value === 'string' && value.length <= max && (!nonempty || !!value.trim())
 const positive = (value: unknown) => Number.isSafeInteger(value) && Number(value) > 0
 const isUuid = (value: unknown): value is string => typeof value === 'string' && new RegExp(uuid.pattern).test(value)
-export function decodePhotoEditAnswerCommand(value: unknown): (PhotoSaveCommand & { answer: string }) | null {
-  if (!object(value) || !keys(value, ['expectedRevision', 'expectedBatchRevision', 'requestId', 'answer']) || !string(value.answer, 8000)) return null
-  const command = decodePhotoSaveCommand({ expectedRevision: value.expectedRevision, expectedBatchRevision: value.expectedBatchRevision, requestId: value.requestId })
-  return command ? { ...command, answer: value.answer } : null
+export function decodePhotoEditAnswerCommand(value: unknown): PhotoEditAnswerCommand | null {
+  if (!object(value)) return null
+  const { answer, confirmProtectedRevision, ...fields } = value
+  if (!string(answer, 8000) || (confirmProtectedRevision !== undefined && confirmProtectedRevision !== true)) return null
+  const command = decodePhotoSaveCommand(fields)
+  return command ? { ...command, answer, ...(confirmProtectedRevision ? { confirmProtectedRevision } : {}) } : null
+}
+export function decodePhotoRecordCommand(value: unknown): PhotoRecordCommand | null {
+  if (!object(value)) return null
+  const { confirmCorrectedSource, ...fields } = value
+  if (confirmCorrectedSource !== undefined && confirmCorrectedSource !== true) return null
+  const command = decodePhotoSaveCommand(fields)
+  return command ? { ...command, ...(confirmCorrectedSource ? { confirmCorrectedSource } : {}) } : null
 }
 export function decodePhotoSaveCommand(value: unknown): PhotoSaveCommand | null {
   if (!object(value) || !keys(value, ['expectedRevision', 'expectedBatchRevision', 'requestId']) || !positive(value.expectedRevision) || !decodePhotoTranscribeCommand({ expectedBatchRevision: value.expectedBatchRevision, requestId: value.requestId })) return null
@@ -151,7 +165,7 @@ export function decodePhotoReviewCommand(value: unknown): PhotoReviewCommand | n
 }
 
 /** Opt-in diagnostic metadata; offsets are relative to this server request, never wall-clock times. */
-export const PHOTO_TIMING_PHASES = ['before_handler', 'request_read_at', 'run_claimed_at', 'model_prepare', 'model_image', 'model_request_at', 'model_headers_at', 'model_first_chunk_at', 'model_first_delta_at', 'model_first_arguments_at', 'model_first_card_at', 'preview_sent_at', 'model_stream_end_at', 'agent_total', 'agent_checks', 'tool_database', 'result_read_at'] as const
+export const PHOTO_TIMING_PHASES = ['before_handler', 'request_read_at', 'run_claimed_at', 'model_prepare', 'model_image', 'model_request_at', 'model_headers_at', 'model_first_chunk_at', 'model_first_delta_at', 'model_first_arguments_at', 'model_first_card_at', 'preview_sent_at', 'first_candidate_validated_at', 'first_candidate_committed_at', 'model_stream_end_at', 'agent_total', 'agent_checks', 'tool_database', 'result_read_at'] as const
 export type PhotoServerTiming = { elapsedMs: number; phases: Partial<Record<typeof PHOTO_TIMING_PHASES[number], number>> }
 export const PHOTO_SERVER_TIMING_SCHEMA = {
   type: 'object', additionalProperties: false, required: ['elapsedMs', 'phases'],
@@ -160,6 +174,7 @@ export const PHOTO_SERVER_TIMING_SCHEMA = {
     properties: Object.fromEntries(PHOTO_TIMING_PHASES.map(name => [name, { type: 'integer', minimum: 0, maximum: 600000 }])),
   } },
 }
+export const PHOTO_TIMING_DELTA_SCHEMA = exact({ content: { const: '' }, diagnosticOnly: { const: true }, photoTiming: PHOTO_SERVER_TIMING_SCHEMA })
 export function decodePhotoServerTiming(value: unknown): PhotoServerTiming | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const item = value as PhotoServerTiming

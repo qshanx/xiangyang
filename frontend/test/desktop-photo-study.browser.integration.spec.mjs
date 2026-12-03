@@ -160,13 +160,24 @@ test('desktop question switch only shows verified crops for questions with visua
  } finally { await browser.close() }
 })
 
-for (const mode of ['teacher', 'collect']) test(`desktop ${mode} shows the same full-page grading and keeps its own next action`, { skip: !base || !chrome, timeout: 25000 }, async () => {
+for (const mode of ['teacher', 'collect']) test(`desktop ${mode} shows the same full-page grading and keeps its own next action`, { skip: !base || !chrome, timeout: 45000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
- let photo
+ let photo, originalPhoto, phase = 'guide', version = 1, sourceStatus = 200
  const pageId = '11111111-1111-4111-8111-111111111111'
  const sessionId = '22222222-2222-4222-8222-222222222222'
  const calls = [], unexpected = []
+ const title = '第 10 题：计算 10 + 1。题目原文足够长，图片加载失败时仍可阅读。'
+ const practice = {
+  status: 'active',
+  rounds: [{ id: 'exercise-10', prompt: '变式：计算 11 + 1。', options: [{ label: 'A', content: '11' }, { label: 'B', content: '12' }], multiple: false, closed: false, responses: [] }],
+ }
+ const session = () => ({
+  sessionId, wrongQuestionId: null, version, phase,
+  question: { title, hasSourceImage: sourceStatus !== 404 },
+  messages: [], learningMap: { content: '只讲本题。' },
+  ...(phase === 'practice' ? { dialoguePractice: practice } : {}),
+ })
  const batch = { id: 'shared-page', mode, contractVersion: 3, acquisitionStatus: 'collecting', status: 'draft', collectionStyle: 'batch', revision: 1, pages: [], candidates: [] }
  const result = Array.from({ length: 10 }, (_, index) => ({
   id: `shared-q${index+1}`, revision: 1, regions: [], status: 'needs_review', selected: false, verification: null,
@@ -192,6 +203,26 @@ for (const mode of ['teacher', 'collect']) test(`desktop ${mode} shows the same 
    return sheet.toDataURL('image/png').split(',')[1]
   }, result)
   photo = Buffer.from(pngBase64, 'base64')
+  if (mode === 'teacher') {
+   const originalBase64 = await page.evaluate(card => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 1600
+    canvas.height = 2200
+    const context = canvas.getContext('2d')
+    context.fillStyle = '#fcfaf4'
+    context.fillRect(0, 0, canvas.width, canvas.height)
+    context.fillStyle = '#26352d'
+    context.font = '72px sans-serif'
+    context.fillText(card.title, 100, 200)
+    for (const [index, option] of card.options.entries()) {
+     context.fillText(option.label + '. ' + option.content, 100, 420 + 180 * index)
+    }
+    context.strokeRect(100, 1250, 1400, 800)
+    context.fillText('在这里写出你的计算过程。', 150, 1380)
+    return canvas.toDataURL('image/png').split(',')[1]
+   }, result[9].card)
+   originalPhoto = Buffer.from(originalBase64, 'base64')
+  }
   await page.setRequestInterception(true)
   page.on('request', req => {
    const path = new URL(req.url()).pathname
@@ -204,7 +235,12 @@ for (const mode of ['teacher', 'collect']) test(`desktop ${mode} shows the same 
    if (path.endsWith('/pages') && req.method() === 'POST') {
     batch.pages = [{ id: pageId, order: 0, width: 1600, height: 2200 }]; batch.revision++; return void reply({ ...batch, uploadedPageId: pageId })
    }
-   if (path.endsWith('/image') || path.endsWith('/source-image')) return void req.respond({ status: 200, contentType: 'image/png', body: photo })
+   if (path.endsWith('/source-image')) {
+    assert.equal(path, '/api/student/photo-study/sessions/' + sessionId + '/source-image')
+    if (sourceStatus !== 200) return void req.respond({ status: sourceStatus })
+    return void req.respond({ status: 200, contentType: 'image/png', body: originalPhoto })
+   }
+   if (path.endsWith('/image')) return void req.respond({ status: 200, contentType: 'image/png', body: photo })
    if (path.endsWith('/acquisition')) { batch.acquisitionStatus = 'ended'; batch.revision++; return void reply(batch) }
    if (path.endsWith('/incremental-stream')) {
     const body = JSON.parse(req.postData()); calls.push(['whole-page', body.region])
@@ -219,7 +255,14 @@ for (const mode of ['teacher', 'collect']) test(`desktop ${mode} shows the same 
     calls.push(['teacher', id, JSON.parse(req.postData()).useRecognizedSource]); item.sessionId = sessionId
     return void reply({ sessionId, wrongQuestionId: null })
    }
-   if (path.endsWith('/coaching')) return void reply({ sessionId, wrongQuestionId: null, version: 1, phase: 'guide', question: { title: result[9].card.title, hasSourceImage: true }, messages: [], learningMap: { content: '只讲本题。' } })
+   if (path.endsWith('/coaching')) return void reply(session())
+   if (path.endsWith('/coaching/action')) {
+    const body = JSON.parse(req.postData())
+    assert.equal(body.viewPhase, 'practice')
+    phase = body.viewPhase
+    version++
+    return void reply(session())
+   }
    if (/\/(locate|recognize|record|verify)$/.test(path)) unexpected.push(path)
    return void reply([])
   })
@@ -296,6 +339,93 @@ for (const mode of ['teacher', 'collect']) test(`desktop ${mode} shows the same 
    await page.waitForFunction(() => document.querySelector('.workspace aside .preview img')?.naturalWidth > 0)
    await shot('question-10-coach')
    assert.deepEqual(calls.slice(-1), [['teacher','shared-q10',true]])
+   const preview = '.workspace aside [aria-label="放大查看原图"]'
+   const viewer = 'dialog[aria-label="查看错题原图"][open]'
+   const viewport = viewer + ' [aria-label="原图浏览区域"]'
+   const photoStage = '.phase-steps [aria-current="step"]'
+   const textarea = 'textarea[aria-label="给教练的消息"]'
+   const currentUrl = page.url()
+   const evidenceDir = process.env.PHOTO_PRACTICE_SOURCE_EVIDENCE
+   let recording
+   if (evidenceDir) {
+    mkdirSync(evidenceDir, { recursive: true })
+    if (process.env.PHOTO_PRACTICE_SOURCE_RECORD === '1') {
+     recording = await page.screencast({ path: join(evidenceDir, 'photo-practice-source.webm'), ffmpegPath: process.env.FFMPEG_PATH || 'ffmpeg' })
+    }
+   }
+   const evidence = async name => {
+    if (evidenceDir) await page.screenshot({ path: join(evidenceDir, name + '.png') })
+    if (recording) await new Promise(resolve => setTimeout(resolve, 750))
+   }
+   try {
+    await page.click('.phase-steps button:nth-child(3)')
+    await page.waitForSelector('.question-card .coach-options input[value="B"]', { visible: true })
+    await page.click('.question-card .coach-options input[value="B"]')
+    const draft = '我准备比较加数变化。'
+    await page.type(textarea, draft)
+    await page.waitForFunction(selector => document.querySelector(selector + ' img')?.naturalWidth > 0, {}, preview)
+    await evidence('01-practice-before-opening')
+    assert.equal(await page.$('.workspace aside .photo-question-stem'), null, 'available source image replaces the long OCR text during practice')
+    await page.click(preview)
+    const box = () => page.$eval(viewport, el => {
+     const image = el.querySelector('img')
+     const rect = image.getBoundingClientRect()
+     return { width: rect.width, height: rect.height, availableWidth: el.clientWidth, availableHeight: el.clientHeight, originalWidth: image.naturalWidth, originalHeight: image.naturalHeight }
+    })
+    await page.waitForFunction(selector => {
+     const img = document.querySelector(selector + ' img')
+     return img?.naturalWidth > 0 && img.getBoundingClientRect().width < img.naturalWidth
+    }, {}, viewport)
+    const fit = await box()
+    assert.equal(fit.originalWidth, 1600)
+    assert.equal(fit.originalHeight, 2200)
+    assert.ok(fit.width <= fit.availableWidth + 1 && fit.height <= fit.availableHeight + 1)
+    await evidence('02-fit-window')
+    await page.click(viewer + ' [aria-label="放大一级"]')
+    await page.waitForFunction((selector, width) => document.querySelector(selector + ' img')?.getBoundingClientRect().width > width, {}, viewport, fit.width)
+    await evidence('03-zoom')
+    await page.click(viewer + ' button::-p-text(顺时针旋转 90°)')
+    await page.waitForFunction(selector => {
+     const image = document.querySelector(selector + ' img')
+     const rect = image?.getBoundingClientRect()
+     return rect && rect.width > rect.height && new DOMMatrixReadOnly(getComputedStyle(image).transform).b > 0
+    }, {}, viewport)
+    await evidence('04-rotate')
+    await page.click(viewer + ' button::-p-text(适应窗口)')
+    const rotated = await box()
+    assert.ok(rotated.width > rotated.height && rotated.width <= rotated.availableWidth + 1 && rotated.height <= rotated.availableHeight + 1)
+    await evidence('05-rotated-fit-window')
+    await page.click(viewer + ' button::-p-text(关闭原图)')
+    assert.equal(await page.$(viewer), null)
+    assert.equal(page.url(), currentUrl)
+    assert.match(await page.$eval(photoStage, el => el.textContent), /变式练习/)
+    assert.match(await page.$eval('.question-card', el => el.textContent), /计算 11 \+ 1/)
+    assert.equal(await page.$eval('.question-card input[value="B"]', el => el.checked), true)
+    assert.equal(await page.$eval(textarea, el => el.value), draft)
+    await evidence('06-returned-to-same-draft')
+    const original = await page.$eval(preview + ' img', image => image.currentSrc)
+    await page.click(preview)
+    await page.waitForFunction((selector, selectedSource) => {
+     const area = document.querySelector(selector)
+     const image = area?.querySelector('img')
+     if (!image?.naturalWidth || image.currentSrc !== selectedSource) return false
+     const rect = image.getBoundingClientRect()
+     return rect.width > 0 && rect.height > rect.width && rect.width <= area.clientWidth + 1 && rect.height <= area.clientHeight + 1
+    }, {}, viewport, original)
+    assert.equal(await page.$eval(viewer + ' button::-p-text(适应窗口)', button => button.getAttribute('aria-pressed')), 'true')
+    await evidence('06-reopened-same-original')
+    await page.click(viewer + ' button::-p-text(关闭原图)')
+    assert.equal(await page.$(viewer), null)
+    for (sourceStatus of [404, 503]) {
+     await page.reload()
+     await page.waitForSelector('.workspace aside .photo-question-stem', { visible: true })
+     assert.equal(await page.$eval('.workspace aside .photo-question-stem', el => el.textContent.trim()), title)
+     assert.equal(await page.$(preview), null)
+     await evidence('07-text-fallback-' + sourceStatus)
+    }
+   } finally {
+    await recording?.stop()
+   }
    await page.click('.coach-back')
    await page.waitForFunction(() => document.querySelector('.start-learning')?.textContent === '继续学习')
    assert.equal(await page.$eval('.desktop-record nav button:nth-child(10)', button=>button.getAttribute('aria-pressed')), 'true')
@@ -378,5 +508,82 @@ for (const mode of ['teacher', 'collect']) test(`desktop ${mode} warns at the ba
   await page.click('[aria-label="此前编辑的题"] > button:nth-of-type(2)')
   if (mode === 'teacher') assert.match(await page.$eval('.start-learning', node => node.textContent), /继续学习/)
   else assert.match(await page.$eval('.desktop-record .answer', node => node.textContent), /保留我的修改/)
+ } finally { await browser.close() }
+})
+
+test('shared mileage table stays readable in the desktop review and narrow coach', { skip: !base || !chrome, timeout: 25000 }, async () => {
+ const { default: puppeteer } = await import('puppeteer-core')
+ const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+ const title = [
+  '23. 连续七天记录车辆里程偏差。',
+  '',
+  '| | 第一天 | 第二天 | 第三天 | 第四天 | 第五天 | 第六天 | 第七天 |',
+  '|---|---|---|---|---|---|---|---|',
+  '| 路程(km) | -8 | -12 | -16 | 0 | +22 | +31 | +33 |',
+  '',
+  '（1）求最大差值。',
+  '（2）求总里程。',
+  '（3）求行驶费用。',
+ ].join('\n')
+ const assessment = { verdict: 'pending', correctAnswer: '', analysis: '' }
+ const card = { title, type: 'short_answer', subject: '数学', options: [], userAnswer: '122 km' }
+ const batch = {
+  id: 'table-batch', revision: 1, contractVersion: 3, mode: 'teacher', status: 'draft', acquisitionStatus: 'ended', collectionStyle: 'batch',
+  pages: [{ id: 'p1', order: 0, width: 1280, height: 2774, agent: {
+   status: 'ready', requestId: 'run-1', deadlineAt: null, message: null, visibleCandidateIds: ['c1'],
+  } }],
+  candidates: [{ id: 'c1', revision: 1, status: 'needs_review', selected: true, regions: [], card,
+   source: { kind: 'whole_page', pageId: 'p1', questionKey: 'q23', questionNo: '23' },
+   review: { model: assessment, current: assessment, decision: 'pending' } }],
+ }
+ const sessionId = '00000000-0000-4000-8000-000000000023'
+ const session = { sessionId, wrongQuestionId: null, version: 1, phase: 'guide', question: card, messages: [], learningMap: { content: '用同一张表依次核对三问。' } }
+ const expected = ['路程(km)', '-8', '-12', '-16', '0', '+22', '+31', '+33']
+ const expectedHeader = ['', '第一天', '第二天', '第三天', '第四天', '第五天', '第六天', '第七天']
+ const stemOrder = /连续七天记录车辆里程偏差。[\s\S]*第一天[\s\S]*\+33[\s\S]*（1）求最大差值。[\s\S]*（2）求总里程。[\s\S]*（3）求行驶费用。/
+ try {
+  const page = await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({ width: 1440, height: 1000 })
+  await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', 'photo-test'); localStorage.setItem('xy-role', 'student') })
+  await page.setRequestInterception(true)
+  page.on('request', request => {
+   const path = new URL(request.url()).pathname
+   if (!path.startsWith('/api/')) return request.continue()
+   if (path.endsWith('/image')) return request.respond({ status: 200, contentType: 'image/png', body: Buffer.from(png, 'base64') })
+   const data = path === '/api/auth/me' ? { activeRole: 'student', availableRoles: ['student'] } : path.endsWith('/table-batch') ? batch : path.endsWith('/coaching') ? session : []
+   return request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+  })
+  await page.goto(base + '/student/photo-study?mode=teacher&flow=incremental&batch=table-batch')
+  await page.waitForSelector('.desktop-record .card .title')
+  assert.deepEqual(await page.$$eval('.desktop-record .title table tbody td', cells => cells.map(cell => cell.textContent.trim())), expected)
+  assert.deepEqual(await page.$$eval('.desktop-record .title table thead th', cells => cells.map(cell => cell.textContent.trim())), expectedHeader)
+  assert.match(await page.$eval('.desktop-record .title', node => node.textContent), stemOrder)
+  await page.setViewport({ width: 390, height: 850 })
+  const returnTo = encodeURIComponent('/student/photo-study?batch=table-batch&candidate=c1')
+  await page.goto(base + '/student/photo-study/sessions/' + sessionId + '?returnTo=' + returnTo)
+  await page.waitForSelector('aside details summary')
+  const summary = await page.$('aside details:not([open]) summary')
+  if (summary) await summary.click()
+  const scroll = await page.$eval('aside [aria-label="题目表格"]', node => {
+   const cell = node.querySelector('tbody td:last-child')
+   const bounds = node.getBoundingClientRect()
+   const clippedBeforeScroll = cell.getBoundingClientRect().right > bounds.right
+   node.scrollLeft = node.scrollWidth
+   const cellRight = cell.getBoundingClientRect().right
+   return {
+    overflow: node.scrollWidth > node.clientWidth,
+    clippedBeforeScroll,
+    scrolled: node.scrollLeft > 0,
+    fitsViewport: bounds.left >= 0 && bounds.right <= window.innerWidth,
+    reached: cellRight <= bounds.right + 1 && cellRight <= window.innerWidth,
+    noWrap: getComputedStyle(cell).whiteSpace === 'nowrap',
+    last: cell.textContent.trim(),
+   }
+  })
+  assert.deepEqual(scroll, {
+   overflow: true, clippedBeforeScroll: true, scrolled: true, fitsViewport: true, reached: true, noWrap: true, last: '+33',
+  })
+  assert.deepEqual(await page.$$eval('aside table tbody td', cells => cells.map(cell => cell.textContent.trim())), expected)
+  assert.deepEqual(await page.$$eval('aside table thead th', cells => cells.map(cell => cell.textContent.trim())), expectedHeader)
+  assert.match(await page.$eval('aside .photo-question-stem', node => node.textContent), stemOrder)
  } finally { await browser.close() }
 })

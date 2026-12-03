@@ -1069,6 +1069,7 @@ test('student V2 atomically persists semantic answers, sources and model failure
     retrieve: async () => [{
       chunkId: 11,
       documentId: 9,
+      documentVersionId: source.documentVersionId,
       fileName: '数学七年级下册.pdf',
       content: source.snippet,
       score: 0.91,
@@ -1102,6 +1103,12 @@ test('student V2 atomically persists semantic answers, sources and model failure
   assert.equal(result.assistantMessage.content, '可以先用代入消元法，把其中一个未知数表示出来。[S1]')
   assert.deepEqual(result.assistantMessage.sources, [source])
   assert.deepEqual(createdMessages[1].sources, [source])
+  assert.deepEqual(createdMessages[1].textbookRetrievalTrace, {
+    version: 1, kbIds: [1], mode: 'versioned', attempts: 1, candidateCount: 1,
+    lastCandidates: [{ kbId: 1, documentId: 9, versionId: 19, chunkId: 11, pageStart: null, pageEnd: null }],
+    resolvedSourceCount: 1, verifiedPageCount: null, topScore: 0.91, sourceCount: 1, reason: null,
+  })
+  assert.equal('textbookRetrievalTrace' in result.assistantMessage, false)
   const refreshed = await service.getMessages(1, 8)
   assert.deepEqual(refreshed[1].sources, [source])
   assert.equal(transactionCount, 1)
@@ -1110,8 +1117,11 @@ test('student V2 atomically persists semantic answers, sources and model failure
   const failureResult = await service.sendMessage(1, 8, { content: '再讲一次' })
 
   assert.match(failureResult.assistantMessage.content, /暂时不可用/)
-  assert.deepEqual(failureResult.assistantMessage.sources, [source])
-  assert.deepEqual(createdMessages[3].sources, [source])
+  assert.deepEqual(failureResult.assistantMessage.sources, [])
+  assert.deepEqual(createdMessages[3].sources, [])
+  assert.equal(createdMessages[3].textbookRetrievalTrace.reason, 'answer_failed')
+  assert.equal(createdMessages[3].textbookRetrievalTrace.candidateCount, 1)
+  assert.equal(createdMessages[3].textbookRetrievalTrace.sourceCount, 0)
   assert.equal(transactionCount, 2)
 
   deepSeekEnabled = true

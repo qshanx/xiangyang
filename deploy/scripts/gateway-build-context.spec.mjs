@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
 
 test('gateway npm test runs with only the files actually copied into its Docker image', t => {
-  const source = resolve('prototypes/ai-gateway-prototype')
+  const source = resolve('ai-gateway')
   const staged = mkdtempSync(join(tmpdir(), 'gateway-image-files-'))
   t.after(() => rmSync(staged, { recursive: true, force: true }))
   for (const line of readFileSync(join(source, 'Dockerfile'), 'utf8').split('\n')) {

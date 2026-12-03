@@ -1,5 +1,6 @@
 import { test, beforeEach } from 'node:test'
 import * as assert from 'node:assert/strict'
+import { englishPhotoChoices } from './fixtures/photo-practice-first-answer'
 import { StudentUploadedWrongQuestionService } from '../src/student/student-uploaded-wrong-question.service'
 import { dialogueProgress, publicDialoguePractice, validateDialogueTurn } from '../src/student/wrong-question-dialogue-practice'
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
@@ -1100,16 +1101,18 @@ const generationHistory = [
  {role:'user',content:'换一道'},
  {role:'assistant',content:'这道练习暂时没准备好。可以继续和教练讨论，或换一道练习。'},
 ]
-function historyProvider(drafts: string[]) {
+function historyProvider(drafts: string[] | ((request: { messages: Array<{ role: string; content: string }> }) => string)) {
  process.env.ENCRYPTION_KEY ||= 'dialogue-history-test-key-32-characters'
  const requests:any[]=[]
  const model={id:1,provider:'deepseek',modelCode:'deepseek-flash',apiEndpoint:'https://api.deepseek.com/v1/chat/completions',isActive:1,encryptedApiKey:encrypt('synthetic-history-protocol')}
  const service=new StudentWrongQuestionAiAnalysisService(
-  {aiModel:{findMany:async()=>[model]},$executeRaw:async()=>undefined} as any,
+  {aiModel:{findMany:async()=>[model],findUnique:async()=>model},$executeRaw:async()=>undefined} as any,
   {get:()=>new DeepSeekAdapter()} as any,{} as any,ChatGatewayRouting.disabled(),async(_url,init)=>{
-   requests.push(JSON.parse(init!.body as string))
-   assert.ok(requests.length<=drafts.length,'不得增加模型调用或隐蔽重试')
-   return new Response(JSON.stringify({choices:[{message:{content:drafts[requests.length-1]}}]}),{status:200})
+   const request = JSON.parse(init!.body as string)
+   requests.push(request)
+   if (Array.isArray(drafts)) assert.ok(requests.length<=drafts.length,'不得增加模型调用或隐蔽重试')
+   const content = Array.isArray(drafts) ? drafts[requests.length-1] : drafts(request)
+   return new Response(JSON.stringify({choices:[{message:{content}}]}),{status:200})
   },
  )
  return {service,requests}
@@ -1138,6 +1141,158 @@ for(const intent of ['start_practice','replace_without_assessment'])for(const qu
  assert.deepEqual(repair.slice(0,-1),initial,'修复不重抽题型或丢失历史')
  assert.match(repair.at(-1).content,/本次校验原因码：json\.invalid/)
  assert.deepEqual(context,before,'请求封装不改写持久化输入')
+})
+
+const mileagePracticePrompt = '小明以每天骑行8千米为基准，连续5天的实际里程较基准的偏差依次为−2、+3、−1、0、+4千米。小明这5天一共骑行了多少千米？'
+const runningPracticePrompt = '某同学连续5天记录每天跑步路程，以8 km为标准，多于8 km记为正，不足记为负，记录如下：$-2,+3,-1,0,+4$（单位：km）。这5天一共跑了多少千米？'
+const perimeterPracticePrompt = '一个长方形的长是9厘米，宽是4厘米，它的周长是多少厘米？只填数值。'
+
+function desktopPracticeFixture(id: string, coach: StudentWrongQuestionAiAnalysisService, subject?: string) {
+ const target = {kind:'photo-session' as const,id}
+ let state = newCoaching()
+ const store:QuestionCoachingStore = {
+  async load(userId,requested) {
+   assert.equal(userId,8)
+   assert.deepEqual(requested,target)
+   return {id:target.id,userId,target,desktopPhotoSolve:true,coachingState:structuredClone(state),
+    question:{title:'原卷练习题',options:[],knowledgePoints:[],...(subject ? {subject:{name:subject}} : {})},userAnswer:'',correctAnswer:'',difficulty:null,hasSourceImage:false,
+    readConversation:async()=>null,readTraining:async()=>null,readHistory:async()=>[]}
+  },
+  async compareAndSwap(userId,requested,expected,next) {
+   assert.equal(userId,8)
+   assert.deepEqual(requested,target)
+   assert.deepEqual(state,expected)
+   state = JSON.parse(JSON.stringify(next))
+   return structuredClone(state)
+  },
+  async saveImageAndState(){throw Error('unused')},
+  async readImage(){throw Error('unused')},
+  async readSourceImage(){throw Error('unused')},
+ }
+ return {target,store,service:new QuestionCoachingService(store,coach)}
+}
+
+for (const scenario of [
+ {name:'#1332 B（44千米）',choice:true,solution:'B',selected:'B',correct:true},
+ {name:'#1332 重排后 C（44千米）',choice:true,solution:'C',selected:'C',correct:true},
+ {name:'#1332 错选 A',choice:true,solution:'B',selected:'A',correct:false},
+ {name:'#1332 同为 44 的错误等式不可判对',choice:true,solution:'B',selected:'C',correct:false,
+  prompt:runningPracticePrompt,choiceContents:['$8×5+(2+3+1+0+4)=50$ km','$8×5+(-2+3-1+0+4)=44$ km','$8×5+4+4=44$ km','$-2+3-1+0+4=4$ km']},
+ {name:'#1332 44 千米与 44000 米同时出现时拒绝发题',choice:true,solution:'B',selected:'B',correct:false,rejectDraft:true,
+  choiceContents:['40千米','44千米','44000米','50千米']},
+ {name:'#1386 周长填 26',choice:false,solution:'26',selected:'26',correct:true},
+ {name:'#1386 周长填 36（面积）',choice:false,solution:'26',selected:'36',correct:false},
+]) test(`桌面拍题数值变式判分 ${scenario.name}`, async () => {
+ const distances = scenario.solution === 'B' ? [40,44,46,50] : [40,46,44,50]
+ const contents = scenario.choiceContents ?? distances.map(distance => `${distance}千米`)
+ const options = scenario.choice ? contents.map((content,index) => ({label:String.fromCharCode(65+index),content})) : []
+ const prompt = scenario.prompt ?? (scenario.choice ? mileagePracticePrompt : perimeterPracticePrompt)
+ const draft = {
+  ...ask,
+  target:scenario.choice?'有理数的实际应用':'长方形的周长',
+  reply:'请完成这道变式练习。',
+  question:{
+   responseMode:scenario.choice?'choice':'open',
+   questionType:scenario.choice?'single_choice':'fill_blank',
+   prompt,options,multiple:false,requireReason:false,requiresDiagram:false,
+   ...(scenario.choice?{}:{blanks:[{id:'perimeter',label:'周长'}]}),
+   answer:scenario.solution,rubric:'按题面完整条件计算。',
+  },
+ }
+ const message = scenario.choice ? scenario.selected : JSON.stringify({answers:[{id:'perimeter',value:scenario.selected}]})
+ const provider = historyProvider(request => {
+  const lastMessage = request.messages.at(-1)!.content
+  if (request.messages[0].content.includes('独立判分，只使用 currentQuestion')) {
+   const {currentQuestion,studentAnswer} = JSON.parse(lastMessage)
+   assert.equal(currentQuestion.stem,prompt)
+   assert.equal(studentAnswer,message)
+   // Fault injection reproduces the uncertain verifier result, not the unobserved
+   // production provider payload of either incident.
+   return JSON.stringify({...ask,decision:'explain',question:null,verifiedAnswers:null,
+    assessment:{verdict:'unclear',quote:message,feedback:'暂时无法可靠核对。'}})
+  }
+  if (request.messages[0].content.includes('只返回 JSON 对象 {"optionChecks"')) {
+   assert.ok(scenario.choice)
+   assert.equal(JSON.parse(lastMessage).prompt,prompt)
+   return JSON.stringify({optionChecks:options.map(({label})=>({label,correct:label===scenario.solution}))})
+  }
+  return JSON.stringify(draft)
+ })
+ const {target,store,service} = desktopPracticeFixture('numeric-practice',provider.service)
+ const generated = await service.learningAction(8,target,{action:'navigate',viewPhase:'practice',
+  message:scenario.choice?'请出一道单选题':'请出一道填空题',version:0,requestId:'numeric-start-0001'})
+ if (scenario.rejectDraft) {
+  assert.deepEqual(generated.dialoguePractice?.rounds,[])
+  assert.equal(generated.canComplete,false)
+  assert.match(generated.messages.at(-1)!.content,/暂时没准备好/)
+  assert.equal(provider.requests.length,2,'坏题只重试一次，无需模型重新核对两个等价选项')
+  assert.match(provider.requests[1].messages.at(-1).content,/question\.options\.correctness_not_unique/)
+  return
+ }
+ const round = generated.dialoguePractice!.rounds[0]
+ assert.equal(round.prompt,prompt)
+ assert.equal(round.questionType,draft.question.questionType)
+ assert.equal(generated.canComplete,false)
+
+ const answer = {action:'dialogue_answer',questionId:round.id,message,version:generated.version,requestId:'numeric-answer-0001'}
+ const submitted = await service.learningAction(8,target,answer)
+ const response = submitted.dialoguePractice!.rounds[0].responses[0]
+ assert.equal(response.verdict,scenario.correct?'correct':'incorrect')
+ assert.equal(response.answer,message)
+ assert.equal(response.requestId,answer.requestId)
+ assert.equal(submitted.canComplete,scenario.correct)
+ assert.equal(provider.requests.length,1,'出题后由本地规则验证条件并核对作答')
+ assert.deepEqual(await service.learningAction(8,target,answer),submitted)
+
+ const complete = {action:'complete',viewPhase:'guide',message:'',version:submitted.version,requestId:'numeric-complete-0001'}
+ if (!scenario.correct) {
+  await assert.rejects(()=>service.learningAction(8,target,complete),/先完成并答对一道变式题/)
+  assert.equal((await service.coaching(8,target)).completion,undefined)
+  return
+ }
+ const completed = await service.learningAction(8,target,complete)
+ assert.ok(completed.completion?.completedAt)
+ const reentered = await new QuestionCoachingService(store,provider.service).coaching(8,target)
+ assert.deepEqual(reentered.completion,completed.completion)
+ assert.equal(reentered.dialoguePractice!.rounds[0].id,round.id)
+ assert.deepEqual(reentered.dialoguePractice!.rounds[0].responses,[response])
+})
+
+for (const correct of [true,false]) test(`桌面英语十空按空位核对并重进保留首答（${correct?'全对':'第4空错误'}）`, async () => {
+ const prompt = 'Complete the diary with the past tense: Mia (1) ___ (wake) up and (2) ___ (eat) breakfast. She (3) ___ (go) to town and (4) ___ (visit) a museum. She (5) ___ (see) a painting, (6) ___ (take) a photo, and (7) ___ (buy) a postcard. She (8) ___ (write) to a friend, (9) ___ (leave) at noon, and (10) ___ (walk) home.'
+ const solution = ['woke','ate','went','visited','saw','took','bought','wrote','left','walked']
+ const blanks = solution.map((_,index)=>({id:`blank-${index+1}`,label:`第 ${index+1} 空`}))
+ const answers = blanks.map(({id},index)=>({id,value:!correct&&index===3?'visit':solution[index]})).reverse()
+ const message = JSON.stringify({answers})
+ const verdict = correct?'correct':'incorrect'
+ const feedback = correct?'十个空的过去式均正确。':'第 4 空缺少 visit 的过去式，其余九空正确。'
+ const provider = historyProvider(request => {
+  if (request.messages[0].content.includes('独立判分，只使用 currentQuestion')) {
+   const {currentQuestion,studentAnswer} = JSON.parse(request.messages.at(-1)!.content)
+   assert.deepEqual(currentQuestion.blanks,blanks)
+   assert.equal(studentAnswer,message)
+   return JSON.stringify({...ask,decision:'explain',question:null,verifiedAnswers:solution,explanation:'日记叙述过去发生的事。',
+    assessment:{verdict,quote:JSON.stringify(correct?answers.at(-1):answers.find(answer=>answer.id==='blank-4')),feedback}})
+  }
+  return JSON.stringify({...ask,target:'一般过去时',reply:'请填写这段日记的十个空。',question:{
+   responseMode:'open',questionType:'fill_blank',prompt,options:[],multiple:false,requireReason:false,blanks,
+   answer:solution.join('、'),rubric:'按空位核对动词的过去式。',
+  }})
+ })
+ const {target,store,service} = desktopPracticeFixture('english-ten-blanks',provider.service)
+ const generated = await service.learningAction(8,target,{action:'navigate',viewPhase:'practice',message:'请出一道英语填空题',version:0,requestId:'english-ten-open-0001'})
+ const round = generated.dialoguePractice!.rounds[0]
+ assert.deepEqual(round.blanks,blanks)
+ const answered = await service.learningAction(8,target,{action:'dialogue_answer',questionId:round.id,message,version:generated.version,requestId:'english-ten-answer-0001'})
+ const receipt = answered.dialoguePractice!.rounds[0].responses[0]
+ assert.equal(receipt.verdict,verdict)
+ assert.equal(receipt.answer,message)
+ if (!correct) assert.match(receipt.feedback,/第 4 空/)
+ assert.equal(answered.canComplete,correct)
+ const reopened = await new QuestionCoachingService(store,provider.service).coaching(8,target)
+ assert.equal(reopened.dialoguePractice!.rounds[0].id,round.id)
+ assert.deepEqual(reopened.dialoguePractice!.rounds[0].responses,[receipt])
+ assert.equal(provider.requests.length,2)
 })
 for(const intent of ['conversation','submit_answer'])test(`结构化出题隔离边界：${intent} 保留原生历史与当前作答绑定`,async()=>{
  const message=intent==='conversation'?'为什么中间项不同？':'中间项不同'
@@ -1184,6 +1339,181 @@ test('完整选择题去重：真实失败稿同通用题干但新数学选项�
  assert.deepEqual(JSON.parse(f.requests[0].messages.at(-1).content).previousQuestions,[{prompt:historicalChoiceQuestion.prompt,options:historicalChoiceQuestion.options}])
  assert.deepEqual(context,before)
 })
+test('desktop rectangle word problem generates in one call with independently checked options', async () => {
+ const question = {
+  ...freshChoiceQuestion, prompt: '一个长方形花坛长 12 米、宽 7 米，求它的周长。', answer: 'B',
+  options: ['19 米', '38 米', '31 米', '84 米'].map((content, index) => ({ label: 'ABCD'[index], content })),
+ }
+ const f = historyProvider([JSON.stringify({ ...ask, question })])
+ const result = await f.service.dialoguePracticeTurn({ intent: 'start_practice', message: '请出一道单选题',
+  desktopPhotoSolve: true, practice: { status: 'active', target: '长方形周长', rounds: [] } }, true)
+ assert.deepEqual(result.question?.options, question.options)
+ assert.equal(result.question?.answer, 'B')
+ assert.equal(f.requests.length, 1)
+})
+
+test('desktop choice repairs an incomplete stem before requesting independent verification', async t => {
+ t.mock.method(Math, 'random', () => 0.1)
+ const stages: string[] = []
+ const f = historyProvider(request => {
+  if (request.messages[0].content.includes('"optionChecks"')) {
+   stages.push('verify')
+   return JSON.stringify({ optionChecks: freshChoiceQuestion.options.map(({ label }) => ({ label, correct: label === 'C' })) })
+  }
+  if (request.messages.at(-1)!.content.includes('本次校验原因码：')) {
+   stages.push('repair')
+   return JSON.stringify({ ...ask, question: freshChoiceQuestion })
+  }
+  stages.push('generate')
+  return JSON.stringify({ ...ask, question: { ...freshChoiceQuestion, prompt: freshChoiceQuestion.prompt + ' $x' } })
+ })
+ const result = await f.service.dialoguePracticeTurn({ ...choiceHistoryContext(), desktopPhotoSolve: true }, true)
+ assert.deepEqual(result.question?.options, freshChoiceQuestion.options)
+ assert.deepEqual(stages, ['generate', 'repair', 'verify'])
+ assert.match(f.requests[1].messages.at(-1).content, /math\.unclosed/)
+})
+
+test('desktop photo only sends unresolved, ambiguous or image-dependent questions for model verification', async () => {
+ const options = ['19 米', '38 米', '31 米', '84 米'].map((content, index) => ({ label: 'ABCD'[index], content }))
+ const card = { title: '一个长方形花坛长 12 米、宽 7 米，求它的周长。', type: 'single_choice', subject: '数学', options, userAnswer: 'A' }
+ const f = historyProvider(request => {
+  const { questions } = JSON.parse(request.messages.at(-1)!.content)
+  assert.deepEqual(questions.map(({ questionKey }: { questionKey: string }) => questionKey), ['ambiguous', 'image'])
+  assert.ok(questions.every((question: object) => !('userAnswer' in question)))
+  return JSON.stringify({ results: [
+   { questionKey: 'ambiguous', solvable: false },
+   { questionKey: 'image', solvable: true, correctAnswer: 'B', analysis: '按图读取长宽以后求周长。' },
+  ] })
+ })
+ const signal = new AbortController().signal
+ const local = await f.service.verifyDesktopPhotoReferences([{ questionKey: 'local', card }], 1, signal)
+ assert.equal(f.requests.length, 0)
+ assert.deepEqual([...local.keys()], ['local'])
+ const reference = local.get('local')
+ assert.ok(reference && 'correctAnswer' in reference)
+ assert.equal(reference.correctAnswer, 'B')
+ assert.match(reference.analysis, /38/)
+ const mixed = await f.service.verifyDesktopPhotoReferences([
+  { questionKey: 'local', card },
+  { questionKey: 'ambiguous', card: { ...card, options: options.map((option, index) => index === 0 ? { ...option, content: '38 米' } : option) } },
+  { questionKey: 'image', card: { ...card, title: '如图，' + card.title } },
+ ], 1, signal)
+ assert.equal(f.requests.length, 1)
+ assert.deepEqual([...mixed.keys()], ['local', 'image'])
+ assert.deepEqual(mixed.get('local'), local.get('local'))
+})
+
+test('desktop objective grading uses the saved independent check only for its unchanged question', async () => {
+ const optionChecks = freshChoiceQuestion.options.map(({ label }) => ({ label, correct: label === 'C' }))
+ const explanation = '展开右侧得到中间项 −6x，常数项为 9。'
+ for (const mode of ['correct', 'incorrect', 'changed', 'legacy', 'reason']) {
+  const f = historyProvider(request => {
+   const system = request.messages[0].content
+   if (system.includes('独立判分，只使用 currentQuestion')) {
+    const { studentAnswer } = JSON.parse(request.messages.at(-1)!.content)
+    return JSON.stringify({ ...ask, decision: 'explain', question: null, optionChecks, verifiedAnswers: ['C'], explanation,
+     assessment: { verdict: mode === 'reason' ? 'incorrect' : 'correct', quote: studentAnswer, feedback: '理由需说明展开式。' } })
+   }
+   if (system.includes('"optionChecks"')) return JSON.stringify({ optionChecks, ...(mode === 'legacy' ? {} : { explanation }) })
+   return JSON.stringify({ ...ask, question: { ...freshChoiceQuestion, requireReason: mode === 'reason' } })
+  })
+  const { target, store, service } = desktopPracticeFixture('verified-choice-' + mode, f.service)
+  const started = await service.learningAction(8, target, { action: 'navigate', viewPhase: 'practice', message: '请出一道单选题', version: 0, requestId: 'verified-choice-open' })
+  const round = started.dialoguePractice!.rounds[0]
+  assert.equal(f.requests.length, 2)
+  assert.doesNotMatch(JSON.stringify(started.dialoguePractice), /independentChoiceCheck|fingerprint|展开右侧/)
+  if (mode === 'changed') {
+   const loaded = await store.load(8, target)
+   const current = loaded!.coachingState as ReturnType<typeof newCoaching>
+   const changed = structuredClone(current)
+   changed.dialoguePractice!.rounds[0].question.options![0].content += '（题面修订）'
+   await store.compareAndSwap(8, target, current, changed)
+  }
+  const message = mode === 'reason' ? JSON.stringify({ answers: [{ id: 'answer', value: 'C' }], reason: '因为看起来一样。' }) : mode === 'incorrect' ? 'A' : 'C'
+  const command = { action: 'dialogue_answer', questionId: round.id, message, version: started.version, requestId: 'verified-choice-answer' }
+  const answered = await new QuestionCoachingService(store, f.service).learningAction(8, target, command)
+  const expected = mode === 'incorrect' || mode === 'reason' ? 'incorrect' : 'correct'
+  const receipt = answered.dialoguePractice!.rounds[0].responses[0]
+  assert.equal(receipt.verdict, expected, mode)
+  assert.equal(receipt.answer, message)
+  assert.equal(receipt.requestId, command.requestId)
+  assert.equal(answered.canComplete, expected === 'correct')
+  if (expected === 'correct') {
+   const completed = await service.learningAction(8, target, { action: 'complete', viewPhase: 'guide', message: '', version: answered.version, requestId: 'verified-choice-complete' })
+   assert.ok(completed.completion?.completedAt)
+  }
+  const reopened = await service.coaching(8, target)
+  assert.deepEqual(reopened.dialoguePractice!.rounds[0].responses, [receipt])
+  assert.equal(f.requests.length, ['correct', 'incorrect'].includes(mode) ? 2 : 3, mode)
+  if (mode === 'correct') {
+   const saved = (await store.load(8, target))!.coachingState as ReturnType<typeof newCoaching>
+   await f.service.dialoguePracticeTurn({ intent: 'conversation', message: '为什么？', practice: saved.dialoguePractice!, desktopPhotoSolve: true }, true)
+   assert.doesNotMatch(f.requests.at(-1)!.messages[1].content, /independentChoiceCheck|fingerprint/)
+  }
+ }
+})
+
+test('桌面英语单选旧题用同题独立复核恢复判分并保留不确定状态', async t => {
+ const modes = ['consistent', 'missing', 'conflicting', 'wrong', 'ambiguous', 'insufficient', 'disagreement', 'reason', 'another-subject'] as const
+ for (const item of englishPhotoChoices) for (const mode of modes) await t.test(item.correct + '/' + mode, async () => {
+  const options = item.words.map((content, index) => ({label: 'ABCD'[index], content}))
+  const check = (correct: string) => options.map(({label}) => ({label, correct: label === correct}))
+  const verified = check(item.correct)
+  const checkedFirst = ['consistent', 'conflicting', 'disagreement'].includes(mode) ? verified
+   : mode === 'ambiguous' ? options.map(({label}) => ({label, correct: label === item.correct || label === 'A'})) : undefined
+  const question = {...freshChoiceQuestion, prompt: item.stem, options, answer: item.correct,
+   requireReason: mode === 'reason', rubric: '按句子的时态选择正确形式。'}
+  let isolatedChecks = 0
+  let combinedChecks = 0
+  const f = historyProvider(request => {
+   const system = request.messages[0].content
+   const input = JSON.parse(request.messages.at(-1)!.content)
+   if (system.includes('独立判分，只使用 currentQuestion')) {
+    combinedChecks++
+    return JSON.stringify({...ask, decision: 'explain', question: null, optionChecks: checkedFirst,
+     verifiedAnswers: mode === 'ambiguous' ? null : mode === 'consistent' ? [item.correct] : ['A'], explanation: item.explanation,
+     assessment: {verdict: 'unclear', quote: input.studentAnswer, feedback: '证据不足。'}})
+   }
+   if (system.includes('optionChecks')) {
+    isolatedChecks++
+    assert.deepEqual(input, {prompt: item.stem, options}, '独立核对只取当前题面与选项')
+    return JSON.stringify({optionChecks: isolatedChecks === 1 ? verified
+     : mode === 'disagreement' ? check('A')
+      : mode === 'insufficient' ? options.map(({label}) => ({label, correct: null})) : verified,
+     ...(isolatedChecks === 1 ? {} : {explanation: item.explanation})})
+   }
+   return JSON.stringify({...ask, question})
+  })
+  const {target, service} = desktopPracticeFixture('english-' + item.correct + '-' + mode, f.service, mode === 'another-subject' ? '数学' : '英语')
+  const opened = await service.learningAction(8, target, {action: 'navigate', viewPhase: 'practice',
+   message: '请出一道单选题', version: 0, requestId: 'english-open'})
+  const round = opened.dialoguePractice!.rounds[0]
+  const message = mode === 'wrong' ? 'A' : mode === 'reason'
+   ? JSON.stringify({answers: [{id: 'answer', value: item.correct}], reason: '因为这是现在式。'})
+   : item.correct
+  const command = {action: 'dialogue_answer', questionId: round.id, message, version: opened.version, requestId: 'english-answer'}
+  const answered = await service.learningAction(8, target, command)
+  const responses = answered.dialoguePractice!.rounds[0].responses
+  assert.equal(responses.length, 1)
+  const expected = ['consistent', 'missing', 'conflicting'].includes(mode) ? 'correct' : mode === 'wrong' ? 'incorrect' : 'unclear'
+  assert.equal(responses[0].verdict, expected)
+  assert.equal(responses[0].answer, message)
+  assert.equal(answered.canComplete, expected === 'correct')
+  assert.equal(combinedChecks, 1)
+  assert.equal(isolatedChecks, ['missing', 'conflicting', 'wrong', 'insufficient', 'disagreement'].includes(mode) ? 2 : 1)
+  if (expected !== 'unclear') assert.ok(responses[0].feedback.includes(item.explanation))
+  assert.deepEqual(await service.learningAction(8, target, command), answered)
+  if (expected === 'correct') {
+   const completed = await service.learningAction(8, target, {action: 'complete', viewPhase: 'guide',
+    message: '', version: answered.version, requestId: 'english-complete'})
+   const reopened = await service.coaching(8, target)
+   assert.ok(completed.completion?.completedAt)
+   assert.deepEqual(reopened.completion, completed.completion)
+  }
+  assert.deepEqual((await service.coaching(8, target)).dialoguePractice!.rounds[0].responses, responses)
+ })
+})
+
 for(const defect of ['relabel','missing','empty','partial','invalid','non-choice'])test(`完整选择题去重：${defect} 仍拒绝相同历史题目且只修复一次`,async t=>{
  t.mock.method(Math,'random',()=>0.1)
  let previous:any=structuredClone(historicalChoiceQuestion),question:any=structuredClone(historicalChoiceQuestion)

@@ -62,6 +62,8 @@ test('Grade 9 reviewable textbook entry and ordinary body warning stay usable at
   const checks = []
   const pdfPath = join(runDir, 'grade9-review.pdf')
   const manifestPath = join(runDir, 'grade9-review-manifest.json')
+  const tocPath = join(runDir, 'synthetic-toc.json')
+  const pdfWorkflowRequests = []
   let server
   let browser
   let managementContext
@@ -122,6 +124,7 @@ test('Grade 9 reviewable textbook entry and ordinary body warning stay usable at
   try {
     await writeFile(pdfPath, sourcePdf)
     await writeFile(manifestPath, JSON.stringify({ textbook: 'grade9', manualReview: true }))
+    await writeFile(tocPath, JSON.stringify([{ page: 1, title: '合成目录' }]))
     if (screenshotDir) await mkdir(screenshotDir, { recursive: true })
     server = await createServer({ cacheDir, server: { host: '127.0.0.1', port: 0, open: false } })
     await server.listen()
@@ -139,6 +142,20 @@ test('Grade 9 reviewable textbook entry and ordinary body warning stay usable at
       else if (url.pathname === '/api/knowledge-admin') body = { list: [knowledgeBase(70, '数学'), knowledgeBase(73, '英语')], total: 2 }
       else if (url.pathname === '/api/knowledge-admin/70') body = knowledgeBase(70, '数学')
       else if (url.pathname === '/api/knowledge-admin/73') body = knowledgeBase(73, '英语')
+      else if (url.pathname === '/api/knowledge-admin/coach-textbooks/usage') {
+        body = { total: 1, items: [{ kbId: 70, name: '目录统计测试册', published: true, studentUsable: true, indexMode: 'versioned_vector', readyVersions: [{ documentId: 7001, generation: 4 }],
+          chunks: 37, vectors: 37, legacyChunks: 0, lastJob: { stage: 'published', status: 'completed' }, retrievedRounds: null, citedRounds: 2 }] }
+      } else if (url.pathname === '/api/knowledge-admin/70/documents/textbook-pdf' && request.method() === 'POST') {
+        pdfWorkflowRequests.push({ action: 'upload', contentType: request.headers()['content-type'] })
+        body = { documentId: 7051, jobRef: 'synthetic-job', stage: 'uploaded', status: 'pending' }
+      } else if (url.pathname === '/api/knowledge-admin/documents/7051/processing') {
+        pdfWorkflowRequests.push({ action: 'status', jobRef: url.searchParams.get('jobRef') })
+        body = { documentId: 7051, jobRef: 'synthetic-job', stage: 'published', status: 'completed', result: { versionRef: 'synthetic-v4', knowledgeBasePublished: false } }
+      } else if (url.pathname === '/api/knowledge-admin/documents/7051/pages/1') {
+        pdfWorkflowRequests.push({ action: 'open', versionRef: url.searchParams.get('versionRef') })
+        return request.respond({ status: 200, contentType: 'image/png', body: Buffer.from(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64') })
+      }
       else if (url.pathname === '/api/knowledge-admin/documents/7001/content') body = {
         previewText: versionedPreviewText,
         plainText: versionedPreviewText,
@@ -212,6 +229,14 @@ test('Grade 9 reviewable textbook entry and ordinary body warning stay usable at
         throw new Error(`KB${id} 列表未加载：${JSON.stringify(pageState)}`)
       })
       await closeMobileNavigation(managementPage, width, `KB${id}`)
+      const verifyPdfWorkflow = id === 70 && width === viewports[0]
+      if (verifyPdfWorkflow) {
+        await clickTextButton(managementPage, '.action-bar', '教材使用状态')
+        await managementPage.waitForFunction(() => [...document.querySelectorAll('.el-dialog tr')].some(row =>
+          row.textContent.includes('目录统计测试册') && row.textContent.includes('有权学生可选 · 版本向量')
+          && row.textContent.includes('未记录 / 2') && row.textContent.includes('7001 · v4')))
+        await managementPage.click('.coach-textbook-usage .el-dialog__headerbtn')
+      }
       const clicked = await managementPage.evaluate(targetId => {
         const row = [...document.querySelectorAll('tr')].find(item => item.textContent?.includes(`九年级上册${targetId === 70 ? '数学' : '英语'}待复核教材`))
         const button = [...(row?.querySelectorAll('button') || [])].find(item => item.textContent?.trim() === '管理')
@@ -220,6 +245,21 @@ test('Grade 9 reviewable textbook entry and ordinary body warning stay usable at
       }, id)
       assert.equal(clicked, true, `KB${id} 管理入口应可打开`)
       await managementPage.waitForFunction(() => [...document.querySelectorAll('.el-alert__title')].some(node => node.textContent?.includes('导入待复核教材正文')))
+      if (verifyPdfWorkflow) {
+        const [pdf, toc] = await managementPage.$$('.textbook-pdf-upload input[type="file"]')
+        await pdf.uploadFile(pdfPath)
+        await toc.uploadFile(tocPath)
+        await clickTextButton(managementPage, '.textbook-pdf-upload', '上传并建立索引')
+        await managementPage.waitForFunction(() => document.querySelector('.textbook-pdf-upload')?.innerText.includes('查看 PDF 第 1 页'))
+        assert.match(await managementPage.$eval('.textbook-pdf-upload', el => el.innerText), /版本已就绪，教材库尚未发布或启用/)
+        await clickTextButton(managementPage, '.textbook-pdf-upload', '查看 PDF 第 1 页')
+        await managementPage.waitForFunction(() => document.querySelector('.textbook-pdf-upload img')?.naturalWidth > 0)
+        assert.match(pdfWorkflowRequests[0].contentType, /^multipart\/form-data; boundary=/)
+        assert.deepEqual(pdfWorkflowRequests.slice(1), [
+          { action: 'status', jobRef: 'synthetic-job' }, { action: 'open', versionRef: 'synthetic-v4' },
+        ])
+        checks.push('通用教材目录周统计、PDF 上传、按本次 jobRef 查询、按同版打开物理第 1 页')
+      }
       const controls = await managementPage.evaluate(() => {
         const files = [...document.querySelectorAll('.source-bundle-row input[type="file"]')]
         const actions = [...document.querySelectorAll('.source-bundle-actions button')].map(button => ({ text: button.textContent?.trim(), disabled: button.disabled }))

@@ -1,12 +1,13 @@
 import { Controller, Get, Post, Put, Delete, Param, Body, ParseIntPipe, Req, Res, Query, UseInterceptors, UploadedFile, UploadedFiles, BadRequestException, ConflictException, ForbiddenException, HttpException, Logger, Inject, Header, HttpCode, Optional } from '@nestjs/common'
 import { FileFieldsInterceptor, FileInterceptor, FilesInterceptor } from '@nestjs/platform-express'
-import { KnowledgeAdminService } from './knowledge-admin.service'
+import { KnowledgeAdminService, normalizeFileName } from './knowledge-admin.service'
 import { Permission } from '../auth/decorators/permission.decorator'
 import { CreateKnowledgeBaseDto, UpdateKnowledgeBaseDto } from './dto/knowledge-admin.dto'
 import { ReviewTutorFeedbackDto } from './dto/tutor-feedback-review.dto'
 import { diskStorage } from 'multer'
 import { extname, join } from 'path'
 import { existsSync, mkdirSync } from 'fs'
+import { unlink } from 'node:fs/promises'
 import { Response } from 'express'
 import { DocumentVersionReaderService } from './document-version-reader.service'
 import { TUTOR_QUALITY_FEEDBACK, type TutorQualityFeedback } from '../learning-core/public/v1'
@@ -301,6 +302,25 @@ export class KnowledgeAdminController {
     return { status: 'building', knowledgeBaseId: id, bundleRef, documentId: prepared.receipt.documentId }
   }
 
+  @Post(':id/documents/textbook-pdf') @HttpCode(202) @Permission('knowledge_base:edit')
+  @UseInterceptors(FileInterceptor('source', {
+    storage: verifiedTextbookStorage(), fileFilter: verifiedTextbookFileFilter,
+    limits: { fileSize: 2000 * 1024 * 1024, files: 1, fields: 1, fieldSize: 512 * 1024 },
+  }))
+  async importTextbookPdf(@Param('id', ParseIntPipe) id: number, @UploadedFile() source: Express.Multer.File, @Req() req: any) {
+    if (!source) throw new BadRequestException('请上传教材 PDF')
+    try {
+      await this.documentVersionReader.authorizeKnowledgeBase(id, this.versionReaderActor(req), this.versionReaderRole(req), 'edit')
+      if (!this.processing) throw new HttpException('教材后台处理服务不可用', 503)
+      let toc: unknown
+      if (req.body?.toc !== undefined) {
+        try { toc = JSON.parse(req.body.toc) } catch { throw new BadRequestException('PDF_TOC_INVALID') }
+      }
+      return await this.processing.enqueueTextbookPdf({ knowledgeBaseId: id, requestedById: req.user.id,
+        source: { ...source, originalname: normalizeFileName(source.originalname) }, toc })
+    } finally { await unlink(source.path).catch(() => undefined) }
+  }
+
   @Post(':id/documents/verified-import') @Permission('knowledge_base:edit')
   @UseInterceptors(FileFieldsInterceptor([
     { name: 'source', maxCount: 1 },
@@ -493,9 +513,11 @@ export class KnowledgeAdminController {
   }
 
   @Get('documents/:docId/processing') @Permission('knowledge_base:view')
-  processingStatus(@Param('docId', ParseIntPipe) docId: number) {
+  async processingStatus(@Param('docId', ParseIntPipe) docId: number, @Query('jobRef') jobRef?: string, @Req() req?: any) {
     if (!this.processing) throw new HttpException('教材后台处理 capability 未装配', 503)
-    return this.processing.latest(docId)
+    await this.documentVersionReader.authorizeDocument(docId, this.versionReaderActor(req), this.versionReaderRole(req))
+    if (jobRef !== undefined && (typeof jobRef !== 'string' || !jobRef || jobRef.length > 120)) throw new BadRequestException('处理任务编号不合法')
+    return this.processing.latest(docId, jobRef)
   }
 
   private enqueueDocumentProcessing(input: { documentId: number; requestedById: number; strategy: 'automatic' | 'ocr' | 'reembed' }) {
@@ -531,6 +553,20 @@ export class KnowledgeAdminController {
     }
     if (!existsSync(file.filePath)) throw new BadRequestException('文档原文件不存在')
     return res.sendFile(file.filePath)
+  }
+
+  @Get('documents/:docId/pages/:page') @Permission('knowledge_base:view')
+  async getDocumentPage(@Param('docId') docId: string, @Param('page', ParseIntPipe) page: number,
+    @Query('versionRef') versionRef: string | undefined, @Req() req: any, @Res() res: Response) {
+    this.assertVersionReaderQuery(req, ['versionRef'])
+    const documentId = this.versionReaderDocumentId(docId)
+    const expectedVersionRef = versionRef === undefined ? undefined : this.versionReaderVersionRef(versionRef)
+    if (expectedVersionRef) this.assertVersionBelongsToDocument(expectedVersionRef, documentId)
+    const preview = await this.service.getDocumentPage(documentId, page, expectedVersionRef, req?.user?.id, req?.user?.activeRole)
+    res.setHeader('Cache-Control', 'private, no-store')
+    res.setHeader('X-Textbook-Document-Version', preview.versionRef)
+    res.setHeader('X-Textbook-PDF-Page', String(preview.page))
+    return res.type('image/png').send(preview.png)
   }
 
   @Put('documents/:docId/content') @Permission('knowledge_base:edit')

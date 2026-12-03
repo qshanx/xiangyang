@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import type { CoachAgentBinding } from '../learning-core/coach-agent/coach-agent-capability'
 import type { ChatCompletionMessage } from '../learning-core/ports/chat-completion.port'
 import type { SourceCitation } from '../rag/source-citation.service'
+import { CoachTextbookContext, type TextbookObservation } from '../rag/coach-textbook-context'
 import { coachUiAnswerText, coachUiSubmissionAnswers, coachUiText, decodeCoachAgentUi, decodeCoachUiSubmission, validateCoachUiSubmission, type CoachAgentUi, type CoachUiInput, type CoachUiPresentation, type CoachUiSubmission, type CoachUiVersion } from '../learning-core/public/v1/coach-agent-ui'
 
 /** Private transcript stored by the existing conversation owner, never sent to the browser. */
@@ -21,13 +22,21 @@ export type CoachAgentState = {
   version: 1; runId: string; status: 'running' | 'completed' | 'waiting' | 'stopped' | 'failed'
   binding?: CoachAgentBinding
   submission?: CoachUiSubmission
-  materialContext?: { system: string; knowledgeBaseIds: number[]; selectedKbIds: string | null; articleScoped?: boolean }
+  materialContext?: { system: string; knowledgeBaseIds: number[]; selectedKbIds: string | null; articleScoped?: boolean; retrieval?: TextbookObservation }
   sourceCitations?: Array<{ [Key in keyof SourceCitation]: SourceCitation[Key] }>
   ui: CoachAgentUi
-  receipts: Array<{ callId: string; name: string; fingerprint: string; input: CoachAgentJson; output: CoachAgentJson; afterTextOffset: number; presentationId?: string; waiting?: boolean }>
+  receipts: Array<{ callId: string; name: string; fingerprint: string; input: CoachAgentJson; output: CoachAgentJson; afterTextOffset: number; presentationId?: string; waiting?: boolean; retrieval?: TextbookObservation }>
 }
 export function newCoachAgentState(runId: string, uiVersion: CoachUiVersion = 1): CoachAgentState {
   return { version: 1, runId, status: 'running', ui: { version: uiVersion, presentations: [] }, receipts: [] }
+}
+/** Replayed calls have a single committed receipt. Old runs have no measured observations. */
+export function restoredCoachTextbook(state: CoachAgentState | null) {
+  const material = state?.materialContext
+  if (!state || !material?.retrieval) return
+  const context = new CoachTextbookContext(material.knowledgeBaseIds, material.retrieval)
+  for (const receipt of state.receipts) if (receipt.retrieval) context.join(receipt.retrieval)
+  return context
 }
 export function readCoachAgentState(value: unknown): CoachAgentState | null {
   const state = value as CoachAgentState | undefined
@@ -55,8 +64,8 @@ export function supportsCoachAgentUi(value: unknown, version: unknown): value is
   const ui = decodeCoachAgentUi(value)
   return !!ui && (version === 2 || version === 1 && ui.version === 1)
 }
-export function publicCoachAgentMessage<T extends { agentState?: unknown; content?: string }>(row: T, includeUi: boolean | CoachUiVersion = true): Omit<T, 'agentState'> & { agentUi?: CoachAgentUi; agentRetry?: CoachUiSubmission } {
-  const { agentState, ...message } = row
+export function publicCoachAgentMessage<T extends { agentState?: unknown; textbookRetrievalTrace?: unknown; content?: string }>(row: T, includeUi: boolean | CoachUiVersion = true): Omit<T, 'agentState' | 'textbookRetrievalTrace'> & { agentUi?: CoachAgentUi; agentRetry?: CoachUiSubmission } {
+  const { agentState, textbookRetrievalTrace: _privateTrace, ...message } = row
   const agentUi = publicCoachAgentUi(agentState)
   const state = readCoachAgentState(agentState)
   if (!includeUi || includeUi === 1 && agentUi?.version === 2) return { ...message, ...(agentUi && typeof row.content === 'string' ? { content: coachAgentText(row.content, agentUi) } : {}) }

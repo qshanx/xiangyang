@@ -1,4 +1,4 @@
-import { Controller, Get, Header, Inject, Req } from '@nestjs/common'
+import { Controller, Get, Header, Inject, Query, Req } from '@nestjs/common'
 import {
   LearningCoreError,
 } from '../learning-core/public/v1'
@@ -34,7 +34,23 @@ export class StudentWrongQuestionBookController {
     }
   }
 
-  /** Count-only summary for lightweight surfaces (student dashboard); no question content. */
+  @Get('wrong-questions/reflection')
+  @Header('Cache-Control', 'private, no-store')
+  async getWrongQuestionReflection(@Req() req: any, @Query('range') range: unknown) {
+    try {
+      if (!req.user?.roles?.includes('student')) {
+        throw new LearningCoreError('forbidden', '仅学生可读取本人错题复盘')
+      }
+      if (!this.book.reflectionLegacy) {
+        throw new LearningCoreError('dependency_unavailable', '错题复盘暂时不可用')
+      }
+      return await this.book.reflectionLegacy(`student:${req.user.id}`, range === undefined ? 'today' : range)
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
+
+  /** Lightweight dashboard summary, including the next due review's title and dates. */
   @Get('wrong-questions/summary')
   @Header('Cache-Control', 'private, no-store')
   async getWrongQuestionSummary(@Req() req: any) {
@@ -52,6 +68,7 @@ export class StudentWrongQuestionBookController {
     const id = this.readRefId(item.wrongQuestionRef, 'wrong-question')
     return {
       id,
+      ...(item.canCorrectOriginal ? { canCorrectOriginal: true } : {}),
       notebookId: item.notebookId ?? null,
       questionId: this.readRefId(item.questionRef, 'question'),
       subject: item.subject ?? null,
@@ -61,6 +78,7 @@ export class StudentWrongQuestionBookController {
       sourceLessonTitle: item.sourceLessonTitle ?? null,
       knowledgePoints: item.knowledgePoints,
       knowledgePointStatus: item.knowledgePointStatus ?? 'missing',
+      ...(item.catalogKnowledgePoints?.length ? { catalogKnowledgePoints: item.catalogKnowledgePoints } : {}),
       coachingStarted: item.coachingStarted === true,
       ...(item.coachingCompletedAt ? { coachingCompletedAt: item.coachingCompletedAt } : {}),
       hasSourceImage: item.hasSourceImage === true,
@@ -70,7 +88,9 @@ export class StudentWrongQuestionBookController {
       analysis: item.analysis ?? null,
       errorReason: item.errorReason,
       wrongCount: item.wrongCount,
+      errorOccurrenceCount: item.errorOccurrenceCount ?? null,
       resolved: item.resolved,
+      ...(item.reviewSchedule ? { reviewSchedule: item.reviewSchedule } : {}),
       isMastered: masteryByWrongQuestionId.get(id) ?? 0,
       createdAt: item.createdAt,
     }

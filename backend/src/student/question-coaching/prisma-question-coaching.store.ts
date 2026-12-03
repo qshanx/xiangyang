@@ -2,7 +2,8 @@ import { BadRequestException, ConflictException, NotFoundException } from '@nest
 import { Prisma, type PrismaClient } from '@prisma/client'
 import type { WrongQuestionCoachingOwner } from '../../learning-core/correction/public/v1'
 import type { WrongQuestionConversationSession } from '../wrong-question-conversation'
-import { photoCandidateCoachingImage, photoCandidateImage, wholePageSource, wholePageTeachingBatch } from '../photo-study/photo-candidate-source'
+import { photoCandidateCoachingImage, photoCandidateImage, photoPageAgentView, wholePageSource, wholePageTeachingBatch } from '../photo-study/photo-candidate-source'
+import type { Region } from '../photo-study/photo-study.types'
 import type { CoachingState } from './question-coaching.service'
 import type { CoachTarget, CoachingContext, CoachingImage, QuestionCoachingStore, SourceImagePurpose } from './question-coaching.store'
 
@@ -127,7 +128,28 @@ export class PrismaQuestionCoachingStore implements QuestionCoachingStore {
     }
     const session = await this.prisma.photoStudySession.findFirst({ where: { id: target.id, userId, candidate: { batch: { userId } } }, include: { candidate: { include: { batch: { include: { pages: true } } } } } })
     if (!session) throw new NotFoundException('学习会话不存在')
-    const scoped = purpose === 'coaching-model' && (requested.kind === 'wrong-question' || session.candidate.batch.mode === 'collect')
-    return scoped ? photoCandidateCoachingImage(session.candidate, session.candidate.batch.pages) : photoCandidateImage(session.candidate, session.candidate.batch.pages, preview && session.candidate.batch.mode === 'solve')
+    const { candidate } = session
+    const { batch } = candidate
+    if (purpose === 'coaching-model') {
+      if (requested.kind === 'wrong-question' || batch.mode === 'collect') return photoCandidateCoachingImage(candidate, batch.pages)
+      if (wholePageTeachingBatch(batch)) {
+        const source = wholePageSource(candidate)
+        const page = source && batch.pages.find(item => item.id === source.pageId)
+        const view = photoPageAgentView(page?.agentState)
+        const frame = view?.status === 'ready' ? view.questionFrames?.find(item => item.candidateId === candidate.id) : undefined
+        const primary = frame?.regions[0]
+        if (page && frame && primary && (primary.rect.width < page.width || primary.rect.height < page.height)
+          && frame.regions.every(({ pageId, rect }) =>
+            pageId === page.id && rect.x + rect.width <= page.width && rect.y + rect.height <= page.height)) {
+          const hasLinkedMaterial = Array.isArray(candidate.regions) && (candidate.regions as Region[]).some(region =>
+            region?.role === 'material' && region.pageId !== page.id && batch.pages.some(item => item.id === region.pageId))
+          if (frame.regions.length > 1 || hasLinkedMaterial) {
+            const scoped = await photoCandidateCoachingImage(candidate, batch.pages)
+            if (scoped) return scoped
+          }
+        }
+      }
+    }
+    return photoCandidateImage(candidate, batch.pages, preview && batch.mode === 'solve')
   }
 }

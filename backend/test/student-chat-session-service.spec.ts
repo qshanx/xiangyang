@@ -55,6 +55,21 @@ test('配置教练指令选择透传取消信号，且不写入会话状态', as
   assert.equal(receivedSignal, abort.signal)
 })
 
+test('配置教练发现教材已切换时，不按过期教材选指令或固定版本', async () => {
+  const prisma = {
+    chatSession: {
+      findFirst: async () => ({ id: 41, userId: 8, status: 1, selectedKbIds: '[12]', instructionVersionId: null }),
+      updateMany: async () => assert.fail('教材变化后不应固定旧教材的指令'),
+    },
+  }
+  const teaching = { resolve: async () => assert.fail('教材变化后不应选择旧教材的指令') }
+  const service = new StudentChatSessionService(prisma as any, {} as any, undefined, teaching)
+
+  await assert.rejects(service.resolveTeachingInstruction(41, 8, {
+    question: '请解释', subject: '数学', authorizedKnowledgeBaseIds: [11], modelAlias: 'coach', requireKnowledgeBase: true,
+  }, { observedSelectedKbIds: '[11]' }), { status: 409 })
+})
+
 test('配置教练在选择指令前已经取消时不调用模型', async () => {
   const abort = new AbortController()
   abort.abort()
@@ -65,6 +80,95 @@ test('配置教练在选择指令前已经取消时不调用模型', async () =>
   await assert.rejects(service.resolve({
     question: '取消前的问题', subject: '数学', authorizedKnowledgeBaseIds: [11], modelAlias: 'coach', requireKnowledgeBase: false,
   }, { signal: abort.signal }), { name: 'AbortError' })
+})
+
+function publishedInstruction(id: number, scope?: { subjectId: number | null; materialId: number | null }) {
+  const constraints = { coach: {
+    enabled: true, requiresKnowledgeBase: true, name: `指令 ${id}`, description: '练习',
+    knowledgeBaseIds: [], ...(scope ? { scope } : {}),
+  } }
+  return { id, name: `指令 ${id}`, description: '练习', status: 1, constraints,
+    currentVersion: { id: id * 10, promptId: id, systemPrompt: `版本 ${id * 10}`, constraints } }
+}
+
+test('指令适用范围只使用已授权资料，并按教材、学科、全局、旧范围筛选候选', async () => {
+  const instructions = [
+    publishedInstruction(1),
+    publishedInstruction(2, { subjectId: null, materialId: null }),
+    publishedInstruction(3, { subjectId: 9, materialId: null }),
+    publishedInstruction(4, { subjectId: 9, materialId: 11 }),
+  ]
+  const catalogue = [
+    { id: 11, subjectId: 9, textbookId: 71, status: 0, ready: true },
+    { id: 12, subjectId: 9, textbookId: 71, status: 0, ready: true },
+    { id: 13, subjectId: 9, textbookId: 72, status: 1, ready: true },
+    { id: 14, subjectId: 8, textbookId: 73, status: 1, ready: true },
+    { id: 15, subjectId: null, textbookId: null, status: 1, ready: true },
+    { id: 16, subjectId: 9, textbookId: 71, status: 1, ready: false },
+  ]
+  let offered: number[] = []
+  const service = new PromptAdminService({
+    knowledgePrompt: {
+      findMany: async () => instructions,
+      findFirst: async (query: { where: { id: number } }) => instructions.find(row => row.id === query.where.id),
+    },
+    knowledgeBase: {
+      findMany: async (query: { where: { id: { in: number[] }; isActive: number; status?: number; totalChunks?: { gt: number } } }) => {
+        const { id, isActive, status, totalChunks } = query.where
+        assert.equal(isActive, 1)
+        return catalogue.filter(row => id.in.includes(row.id)
+          && (status === undefined || row.status === status)
+          && (!totalChunks || row.ready))
+      },
+    },
+  } as any, {
+    complete: async (request: { messages: { content: string }[] }) => {
+      offered = JSON.parse(request.messages[1].content).candidates.map((row: { instructionId: number }) => row.instructionId)
+      return { content: JSON.stringify({ action: 'select', instructionId: offered[0] }) }
+    },
+  } as any)
+
+  for (const [authorizedKnowledgeBaseIds, instructionId] of [
+    [[11, 11], 4],
+    [[12], 3],
+    [[11, 12], 3],
+    [[11, 13], 3],
+    [[11, 14], 2],
+    [[11, 15], 2],
+    [[11, 16], 2],
+    [[11, 999], 2],
+  ] as const) {
+    const result = await service.resolve({ question: '练习', subject: '客户端教材文字不确定范围',
+      authorizedKnowledgeBaseIds: [...authorizedKnowledgeBaseIds], modelAlias: 'coach', requireKnowledgeBase: true })
+    assert.deepEqual(offered, [instructionId])
+    assert.equal(result.kind === 'selected' && result.instruction.instructionId, instructionId)
+  }
+  instructions.splice(1, 1)
+  const result = await service.resolve({ question: '练习', subject: '数学', authorizedKnowledgeBaseIds: [14],
+    modelAlias: 'coach', requireKnowledgeBase: true })
+  assert.deepEqual(offered, [1])
+  assert.equal(result.kind === 'selected' && result.instruction.instructionId, 1)
+})
+
+test('教练范围发布新版本后，旧对话仍使用已固定的指令版本与范围', async () => {
+  const old = publishedInstruction(4, { subjectId: 9, materialId: 11 })
+  const current = publishedInstruction(4, { subjectId: 9, materialId: 12 })
+  current.currentVersion.id = 41
+  const service = new PromptAdminService({
+    knowledgePromptVersion: { findUnique: async () => ({ ...old.currentVersion, prompt: current }) },
+    knowledgePrompt: { findMany: async () => [current], findFirst: async () => current },
+    knowledgeBase: { findMany: async () => [{ id: 11, subjectId: 9, textbookId: 71 }] },
+  } as any, {
+    complete: async (request: { messages: { content: string }[] }) => {
+      const payload = JSON.parse(request.messages[1].content)
+      assert.equal(payload.current.instructionId, 4)
+      assert.deepEqual(payload.candidates, [])
+      return { content: '{"action":"keep"}' }
+    },
+  } as any)
+  const result = await service.resolve({ question: '继续', subject: '数学', currentVersionId: 40,
+    authorizedKnowledgeBaseIds: [11], modelAlias: 'coach', requireKnowledgeBase: true })
+  assert.equal(result.kind === 'selected' && result.instruction.versionId, 40)
 })
 
 test('Student wrong-question analysis starts without a custom fetcher provider', async () => {

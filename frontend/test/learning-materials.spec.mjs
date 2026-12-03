@@ -7,6 +7,31 @@ const hash = 'a'.repeat(64)
 const v1 = readFileSync(new URL('../src/views/student/AiTeacher.vue', import.meta.url), 'utf8')
 const v2 = readFileSync(new URL('../src/views/student/AiTeacherV2.vue', import.meta.url), 'utf8')
 
+test('学生教材目录同时读取旧版可用教材、有检索结果的教材和零文档的准备中教材', async () => {
+  const subject = { subjectRef: 'subject:1', name: '数学' }
+  const legacy = {
+    contentRef: 'knowledge-base:1', title: '合成数学教材', description: null, subjectRef: subject.subjectRef,
+    subject: subject.name, grade: null, textbook: null, version: null, availableDocumentCount: 1,
+  }
+  const ready = {
+    ...legacy, contentRef: 'knowledge-base:2', isTextbook: true, isPublished: true, studentUsable: true,
+    indexMode: 'versioned_vector', documentStats: { total: 1, pass: 1, warn: 0, fail: 0, unassessed: 0 }, chunkStats: { total: 3 },
+  }
+  const pending = {
+    ...ready, contentRef: 'knowledge-base:3', availableDocumentCount: 0, studentUsable: false, indexMode: 'preparing',
+    documentStats: { total: 0, pass: 0, warn: 0, fail: 0, unassessed: 0 }, chunkStats: { total: 0 },
+  }
+  const catalog = materials => ({ subjects: [subject], materials })
+  const list = materials => createLearningMaterialsHttpAdapter({ list: async () => catalog(materials) }).list()
+  assert.deepEqual(await list([legacy, ready, pending]), catalog([legacy, ready, pending]))
+  for (const item of [
+    { ...legacy, availableDocumentCount: 0 }, { ...legacy, isTextbook: true }, { ...ready, availableDocumentCount: 0 },
+    { ...pending, indexMode: 'unknown' }, { ...pending, privatePath: '/internal' },
+    { ...pending, documentStats: { ...pending.documentStats, total: -1 } },
+    { ...ready, chunkStats: { ...ready.chunkStats, sourceHash: hash } },
+  ]) await assert.rejects(list([item]), /learning_materials_invalid_response/)
+})
+
 test('来源快照只把严格 canonical refs 或安全旧数字快照投影为读取参数', () => {
   assert.deepEqual(projectLearningSourceReference({ documentRef: 'document:46', chunkRef: 'chunk:8', documentVersionRef: 'document-version:46:2', revisionRef: `sha256:${hash}` }), {
     documentRef: 'document:46', chunkRef: 'chunk:8', documentVersionRef: 'document-version:46:2', revisionRef: `sha256:${hash}`,

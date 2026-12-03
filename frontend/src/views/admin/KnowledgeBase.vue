@@ -40,6 +40,7 @@
       <div class="action-bar">
         <el-button type="primary" @click="openCreate">+ 新建知识库</el-button>
         <el-button @click="handleReorder">🔄 一键排序</el-button>
+        <el-button v-if="adminPermission('knowledge_base:view')" @click="showTextbookUsage = true">教材使用状态</el-button>
         <el-button @click="$router.push('/teacher/tutor-feedback')">AI 回答质量复核</el-button>
       </div>
       <el-card>
@@ -70,6 +71,7 @@
       </el-card>
     </template>
 
+    <CoachTextbookUsage v-if="showTextbookUsage && adminPermission('knowledge_base:view')" @close="showTextbookUsage = false" />
     <!-- Detail view -->
     <template v-if="view === 'detail' && detail">
       <button class="back-btn" @click="closeDetail">← 返回列表</button>
@@ -89,6 +91,7 @@
               <div class="meta-item"><label>更新时间</label><span>{{ formatTime(detail.updatedAt) }}</span></div>
               <div class="meta-item" style="grid-column:1/-1"><label>描述</label><span>{{ detail.description || '暂无描述' }}</span></div>
             </div>
+            <TextbookPdfUpload v-if="adminPermission('knowledge_base:edit')" :key="detail.id + ':' + auth.activeRole" :kb-id="detail.id" @accepted="openDetail(detail.id)" />
             <div v-if="isCourseBootstrapTextbook" class="course-bootstrap-row">
               <el-alert title="可建立正式课程" type="success" :closable="false" show-icon>将当前知识库中已就绪教材版本或已解析的历史 RAG 目录绑定为正式课程；已存在时安全复用。</el-alert>
               <el-button type="success" :loading="bootstrappingCourse" @click="bootstrapTextbookCourse">建立教材课程</el-button>
@@ -200,6 +203,12 @@
                     <button v-if="readerFrameUrl" type="button" class="reader-window-button" @click="openReaderInNewWindow">新窗口打开</button>
                   </div>
                   <div v-if="readerLoading" class="reader-state">正在载入教材原页...</div>
+                  <img
+                    v-else-if="readerVersionRef && readerFrameUrl"
+                    :src="readerFrameUrl"
+                    class="reader-image"
+                    :alt="`${selectedOutlineDocument.fileName} 第 ${readerPage} 页`"
+                  />
                   <iframe
                     v-else-if="readerFrameUrl"
                     :key="readerFrameUrl"
@@ -414,6 +423,7 @@
 
     <el-dialog v-model="structuredSourceVisible" :title="`原书 PDF 第 ${readerPage} 页`" width="90vw" top="3vh" append-to-body destroy-on-close @closed="closeOutlinePreview">
       <div v-if="readerLoading" class="reader-state">正在载入教材原页...</div>
+      <img v-else-if="readerVersionRef && readerFrameUrl" :src="readerFrameUrl" class="reader-image" :alt="`原书 PDF 第 ${readerPage} 页`" />
       <iframe v-else-if="readerFrameUrl" :key="readerFrameUrl" :src="readerFrameUrl" class="reader-frame" :title="`原书 PDF 第 ${readerPage} 页`" />
       <div v-else class="reader-state">教材原页暂未载入，请关闭后重试。</div>
     </el-dialog>
@@ -508,7 +518,17 @@ import { ref, reactive, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import request from '@/api/request'
 import StructuredTextbookReader from '@/components/textbook/StructuredTextbookReader.vue'
+import { useAuthStore } from '@/stores/auth'
+import { textbookStageLabel } from '@/modules/textbook-processing'
+import CoachTextbookUsage from './CoachTextbookUsage.vue'
+import TextbookPdfUpload from './TextbookPdfUpload.vue'
 
+const auth = useAuthStore()
+const showTextbookUsage = ref(false)
+function adminPermission(permission: string) {
+  return auth.activeRole === 'admin_super' || (['admin_authorized', 'admin_regular'].includes(auth.activeRole) && auth.permissions.includes(permission))
+}
+watch(() => auth.activeRole, () => { showTextbookUsage.value = false })
 const view = ref('list')
 const activeTab = ref('info')
 const previewVisible = ref(false)
@@ -541,6 +561,7 @@ const selectedOutlineDocId = ref<number | null>(null)
 const openingOutlinePage = ref('')
 const readerBlobUrl = ref('')
 const readerDocumentId = ref<number | null>(null)
+const readerVersionRef = ref('')
 const readerPage = ref(1)
 const readerLoading = ref(false)
 let readerRun = 0
@@ -629,9 +650,10 @@ const selectedOutlineDocument = computed<any | null>(() => {
   return outlineDocuments.value.find(doc => doc.id === selectedOutlineDocId.value)
     || preferredOutlineDocument(outlineDocuments.value)
 })
-const readerFrameUrl = computed(() => readerBlobUrl.value
-  ? `${readerBlobUrl.value}#page=${readerPage.value}&view=FitH`
-  : '')
+const readerFrameUrl = computed(() => {
+  if (!readerBlobUrl.value || readerVersionRef.value) return readerBlobUrl.value
+  return `${readerBlobUrl.value}#page=${readerPage.value}&view=FitH`
+})
 const outlineSectionCount = computed(() => (selectedOutlineDocument.value?.outlines || [])
   .reduce((total: number, chapter: any) => total + (chapter.sections?.length || 0), 0))
 const embeddingStatusLabel = (status: number) => ['待向量化', '向量化中', '已入向量', '向量化失败'][status] || '待向量化'
@@ -911,11 +933,7 @@ async function bootstrapTextbookCourse() {
 }
 
 function processingLabel(job: any) {
-  const labels: Record<string, string> = {
-    queued: '等待处理', recognizing: '识别中', validating: '结构校验中', quality_review: '模型复核中', embedding: '向量化中', retrieval_validation: '检索验收中',
-    published: '已发布', deduplicated: '已复用', failed: '失败',
-  }
-  return labels[job?.stage] || job?.status || '处理中'
+  return textbookStageLabel(job)
 }
 
 function processingDetail(job: any) {
@@ -969,6 +987,7 @@ function closeOutlinePreview() {
   if (readerBlobUrl.value) URL.revokeObjectURL(readerBlobUrl.value)
   readerBlobUrl.value = ''
   readerDocumentId.value = null
+  readerVersionRef.value = ''
   openingOutlinePage.value = ''
   readerLoading.value = false
 }
@@ -978,19 +997,27 @@ async function openOutlinePage(document: any, pageNumber: number) {
   readerController?.abort()
   const controller = new AbortController()
   readerController = controller
+  const versionRef = document.versionRef || ''
   openingOutlinePage.value = `${document.id}-${pageNumber}`
   readerLoading.value = true
   try {
-    if (readerDocumentId.value !== document.id || !readerBlobUrl.value) {
+    const sameSource = readerDocumentId.value === document.id && readerVersionRef.value === versionRef
+    if (!sameSource || !readerBlobUrl.value || (versionRef && readerPage.value !== pageNumber)) {
       if (readerBlobUrl.value) URL.revokeObjectURL(readerBlobUrl.value)
       readerBlobUrl.value = ''
       readerDocumentId.value = null
-      const blob = await request.get(`/knowledge-admin/documents/${document.id}/file`, {
-        responseType: 'blob', timeout: 120000, signal: controller.signal,
+      readerVersionRef.value = ''
+      const documentPath = `/knowledge-admin/documents/${document.id}`
+      const path = versionRef ? `${documentPath}/pages/${pageNumber}` : `${documentPath}/file`
+      const blob = await request.get(path, {
+        ...(versionRef ? { params: { versionRef } } : {}),
+        responseType: 'blob', timeout: versionRef ? 20_000 : 120_000, signal: controller.signal,
       }) as Blob
       if (current !== readerRun) return
+      if (versionRef && blob.type !== 'image/png') throw new Error('Invalid textbook page image')
       readerBlobUrl.value = URL.createObjectURL(blob)
       readerDocumentId.value = document.id
+      readerVersionRef.value = versionRef
     }
     readerPage.value = pageNumber
   } catch (error: any) {
@@ -1458,6 +1485,7 @@ async function copyPreviewText() {
 .reader-window-button:active { transform: translateY(1px); }
 .reader-window-button:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 .reader-frame { display: block; width: 100%; height: 660px; border: 0; background: #fff; }
+.reader-image { display: block; width: 100%; height: auto; background: #fff; }
 .reader-state { min-height: 660px; display: grid; place-items: center; padding: 24px; color: var(--color-text-secondary); font-size: 13px; text-align: center; }
 
 @media (max-width: 767px) {

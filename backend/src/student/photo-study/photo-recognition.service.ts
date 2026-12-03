@@ -10,13 +10,12 @@ import { cropRegions, mobileQuestionBands, validateLocatedQuestions, validateReg
 import type { BatchView, CandidateView, EditableCard, Region } from './photo-study.types'
 import { PhotoReferenceService, type PhotoReferenceBudget } from './photo-reference.service'
 import { PHOTO_CHOICE_OPTIONS_ERROR, validPhotoChoiceOptions } from './photo-choice-options'
+import { readablePhotoText as readable } from './photo-recognition-text'
 
 const idPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const validId = (value: string) => { if (!idPattern.test(value)) throw new BadRequestException('编号无效'); return value }
 const validRevision = (value: number) => { if (!Number.isSafeInteger(value) || value < 1) throw new BadRequestException('版本号无效'); return value }
 const usesPage = (candidate: { regions: unknown; source?: unknown }, pageId: string) => candidatePageIds(candidate).includes(pageId)
-const placeholder = /^(?:待确认|待补充|未识别|无法识别|无法辨认|无法确定|未知|未填写|暂无解析|unknown|unreadable|n\/a)[\s。.!！?？]*$|^无法判断(?:[，,：:\s].*)?$/i
-const readable = (value: unknown) => typeof value === 'string' && !!value.trim() && !placeholder.test(value.trim())
 const completeCard = (card: UploadedWrongQuestionCard): boolean => {
   if (!readable(card.title) || !readable(card.correctAnswer) || (card.analysis && !readable(card.analysis)) || !Array.isArray(card.options)) return false
   if (!validPhotoChoiceOptions(card.options)) return false
@@ -75,7 +74,13 @@ export class PhotoRecognitionService {
       const recognizedData = recognized ? { status: sourceReady ? 'source_ready' : ready ? 'ready' : 'needs_review', rawCard: (source?.rawCard || recognized) as unknown as Prisma.InputJsonValue, card: recognized as unknown as Prisma.InputJsonValue,
         recognitionEvidence: recognized.recognitionEvidence as unknown as Prisma.InputJsonValue, error: ready || sourceReady ? null : recognized.recognitionEvidence?.missing.join('；') || '题面或参考答案不完整，请核对后重新识别' } : {}
       await this.prisma.$transaction(async tx => {
-        const current = await tx.photoStudyPage.findFirst({ where: { id: pageId, batch: { userId } }, include: { batch: { include: { candidates: { where: { status: { not: 'superseded' } } } } } } })
+        // Revalidate the page and regions without transferring the original image a second time.
+        const current = await tx.photoStudyPage.findFirst({
+          where: { id: pageId, batch: { userId } },
+          select: { id: true, batchId: true, width: true, height: true, batch: { select: {
+            revision: true, status: true, candidates: { where: { status: { not: 'superseded' } }, select: { regions: true } },
+          } } },
+        })
         if (!current) throw new NotFoundException('图片不存在')
         this.assertLocatable(current.batch, pageId, expectedBatchRevision)
         if (current.batch.candidates.length + locatedRegions.length > 20) throw new BadRequestException('每批最多20道独立题，请保留本次草稿并手动核对')

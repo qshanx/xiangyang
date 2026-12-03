@@ -7,7 +7,7 @@ import { PhotoStudyService } from './photo-study.service'
 import { PhotoRecognitionService } from './photo-recognition.service'
 import { PhotoCollectionService } from './photo-collection.service'
 import { PhotoPageAgentService } from './photo-page-agent.service'
-import { decodePhotoSaveCommand, decodePhotoCompleteSelection, decodePhotoTranscribeStreamCommand, decodePhotoIncrementalStreamCommand, decodePhotoTranscribeCommand, decodePhotoEditAnswerCommand, type PhotoReviewCommand, type PhotoTranscribeCommand } from './photo-agent-contract'
+import { decodePhotoRecordCommand, decodePhotoSaveCommand, decodePhotoCompleteSelection, decodePhotoTranscribeStreamCommand, decodePhotoIncrementalStreamCommand, decodePhotoTranscribeCommand, decodePhotoEditAnswerCommand, type PhotoReviewCommand, type PhotoTranscribeCommand } from './photo-agent-contract'
 import type { BatchViewState, CandidatePatch, CollectionCommand, CollectionStyle, PhotoMode, QuestionVerification, Region, StructureCommand } from './photo-study.types'
 
 @UseInterceptors(PhotoTimingInterceptor)
@@ -32,16 +32,16 @@ export class PhotoStudyController {
   editAnswer(@Req() req: any, @Param('id') id: string, @Body() body: unknown) {
     const command = decodePhotoEditAnswerCommand(body)
     if (!command) throw new BadRequestException('作答请求无效')
-    return this.photos.editRecordedAnswer(this.studentId(req), id, command.answer, command.expectedRevision, command.expectedBatchRevision, command.requestId)
+    return this.photos.editRecordedAnswer(this.studentId(req), id, command.answer, command.expectedRevision, command.expectedBatchRevision, command.requestId, command.confirmProtectedRevision)
   }
 
   @Post('candidates/:id/record')
   @HttpCode(200)
   @Header('Cache-Control', 'private, no-store')
   recordCandidate(@Req() req: any, @Param('id') id: string, @Body() body: unknown) {
-    const command = decodePhotoSaveCommand(body)
+    const command = decodePhotoRecordCommand(body)
     if (!command) throw new BadRequestException('录入请求无效')
-    return this.photos.recordCandidate(this.studentId(req), id, command.expectedRevision, command.expectedBatchRevision, command.requestId)
+    return this.photos.recordCandidate(this.studentId(req), id, command.expectedRevision, command.expectedBatchRevision, command.requestId, command.confirmCorrectedSource)
   }
 
   @Post('candidates/:id/save-to-book')
@@ -225,10 +225,26 @@ export class PhotoStudyController {
       res.write(`event: ${event}\ndata: ${JSON.stringify(value)}\n\n`)
       ;(res as Response & { flush?: () => void }).flush?.()
     }
+    let sentFirstCandidate = false
+    const sendTiming = () => {
+      try {
+        const photoTiming = photoTimingSnapshot()
+        if (photoTiming) send('delta', { content: '', photoTiming, diagnosticOnly: true })
+      } catch { /* Optional diagnostics cannot change candidate or terminal frames. */ }
+    }
     try {
-      const result = await this.pageAgent!.transcribeIncremental(userId, id, { expectedBatchRevision: command.expectedBatchRevision, requestId: command.requestId }, candidateId => send('delta', { content: '', candidateId }), command.region)
+      const result = await this.pageAgent!.transcribeIncremental(userId, id, { expectedBatchRevision: command.expectedBatchRevision, requestId: command.requestId }, candidateId => {
+        send('delta', { content: '', candidateId })
+        if (!sentFirstCandidate) {
+          sentFirstCandidate = true
+          sendTiming()
+        }
+      }, command.region)
+      sendTiming()
       send('done', result)
     } catch (error) {
+      photoTimingOutcome('failed')
+      sendTiming()
       send('error', { message: error instanceof HttpException ? error.message : '整页识别暂未完成，请重新读取结果后重试。', status: error instanceof HttpException ? error.getStatus() : 503 })
     } finally { res.end() }
   }

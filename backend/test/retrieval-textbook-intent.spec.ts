@@ -2,6 +2,8 @@ import 'reflect-metadata'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { RetrievalService } from '../src/rag/retrieval.service'
+import { englishUnitHeadings } from '../src/rag/textbook-unit-evidence'
+import { pdfOutlines } from '../src/knowledge-admin/textbook-pdf-pages'
 
 // Synthetic non-grade9 books must not impersonate production KB70.
 const fixtureKnowledgeBaseId = 90070
@@ -39,6 +41,132 @@ test('英文教材指定 UNIT 的直属目录项必须走确定性大纲，不�
     service.isDeterministicOutlineRequest('列出 UNIT 1 “When was he born?” 的直属目录项，并给出 PDF 物理页码。'),
     true,
   )
+})
+
+test('普通教材对话用中文单元序号同时问标题和举例时召回同一单元的原页正文', async () => {
+  const document = { id: 90400, knowledgeBaseId: 90070, fileName: '【教材】八年级上册英语合成教材.pdf', _count: { chunks: 3 } }
+  const outlines = [
+    { chapterLabel: 'UNIT 1', chapterTitle: 'Fun and Games', pageStart: 10, pageEnd: 19, sections: [] },
+    { chapterLabel: 'UNIT 2', chapterTitle: 'Learning to Read', pageStart: 20, pageEnd: 29, sections: [] },
+  ]
+  const chunks = [
+    { id: 1, documentId: document.id, chunkIndex: 0, document, content: '序言：本册教材第一单元有不少活动。', metadata: { sectionCode: '1', pageStart: 3 } },
+    { id: 2, documentId: document.id, chunkIndex: 1, document, content: 'UNIT 1 Fun and Games. We play chess.', metadata: { chapterPath: 'UNIT 1 Fun and Games', sectionCode: '1-A', pageStart: 10 } },
+    { id: 3, documentId: document.id, chunkIndex: 2, document, content: 'UNIT 2 Learning to Read. We read stories.', metadata: { chapterPath: 'UNIT 2 Learning to Read', sectionCode: '2-A', pageStart: 20 } },
+  ]
+  const service = new RetrievalService({
+    knowledgeBase: { findUnique: async () => ({ name: '合成教材' }) },
+    knowledgeDocument: { findMany: async () => [document], findUnique: async () => document },
+    knowledgeChunk: { findMany: async () => chunks },
+    documentOutline: { findMany: async () => outlines },
+  } as any, { isLexicalMode: () => true, areKnowledgeBasesReady: async () => true } as any, {
+    getOutline: async () => outlines,
+  } as any)
+
+  const question = '只按所选的八上英语教材，第一单元的英文标题是什么？举一种这一单元讲到的休闲活动。'
+  const turn = await service.readConversationContext(question, [document.knowledgeBaseId], [])
+  assert.deepEqual(turn.chunks.map(chunk => [chunk.chunkId, chunk.documentId, chunk.pageStart]),
+    [[2, document.id, 10]])
+  assert.match(turn.chunks[0].content, /Fun and Games.*play chess/)
+
+  const originalWording = '只按我选的八上英语教材，第一单元的英文标题是什么？请举出本单元教材里的一种休闲活动。'
+  const original = await service.readConversationContext(originalWording, [document.knowledgeBaseId], [])
+  assert.deepEqual(original.chunks.map(chunk => [chunk.chunkId, chunk.documentId, chunk.pageStart]),
+    [[2, document.id, 10]], '举出后有教材范围限定时仍需召回章节正文')
+
+  const followUp = await service.readConversationContext('刚才说的那个活动，在这一单元哪儿能找到？',
+    [document.knowledgeBaseId], [{ role: 'user', content: question }])
+  assert.deepEqual(followUp.chunks.map(chunk => [chunk.chunkId, chunk.documentId, chunk.pageStart]),
+    [[2, document.id, 10]])
+
+  const titleQuestion = '请问第一单元的英文标题是什么？'
+  const titleResults = await service.retrieve(titleQuestion, [document.knowledgeBaseId], 5, [document.id])
+  assert.equal(titleResults[0].chunkId, 0)
+  assert.match(titleResults[0].content, /Fun and Games/)
+  assert.doesNotMatch(titleResults[0].content, /Learning to Read/)
+
+  const missing = await service.retrieve('第三单元的英文标题是什么？', [document.knowledgeBaseId], 5, [document.id])
+  assert.equal(service.isMissingChapterResult(missing), true)
+  assert.match(missing[0].content, /第三单元/)
+})
+
+test('英文单元原页追问同时召回标题与 Top 5 之外的活动正文', async () => {
+  const document = { id: 90400, knowledgeBaseId: 90070, fileName: '八年级上册英语合成教材.pdf', _count: { chunks: 9 } }
+  const title = { chapterLabel: 'UNIT 1', chapterTitle: 'A Fresh Start', pageStart: 21, pageEnd: 29, sections: [] }
+  const chunks = [
+    [21, 'UNIT\n1 A Fresh Start\nSection A', 'UNIT 1 A Fresh Start'],
+    ...[22, 23, 24, 25, 26].map(page => [page, 'An exercise about school supplies.', 'UNIT 1 A Fresh Start']),
+    [27, 'The class practises calligraphy after school.', 'UNIT 1 A Fresh Start'],
+    [29, 'The students practice calligraphy on Friday.', 'UNIT 1 A Fresh Start'],
+    [37, 'UNIT 2. Some students practice calligraphy.', 'UNIT 2 Another Activity'],
+  ].map(([pageStart, content, chapterPath], index) => ({
+    id: index + 1, documentId: document.id, chunkIndex: index, document, content,
+    metadata: { chapterPath, pageStart, pageEnd: pageStart },
+  }))
+  const service = new RetrievalService({
+    knowledgeBase: { findUnique: async () => ({ name: '合成教材' }) },
+    knowledgeDocument: { findMany: async () => [document], findUnique: async () => document },
+    knowledgeChunk: { findMany: async () => chunks },
+    documentOutline: { findMany: async () => [title] },
+  } as any, { isLexicalMode: () => true, areKnowledgeBasesReady: async () => true } as any, {
+    getOutline: async () => [title],
+  } as any)
+  const previous = '只按选中的英语教材，第一单元的英文标题是什么？请举出本单元教材里的一种休闲活动。'
+  const follow = '刚才的单元标题和“练书法”这个例子，分别在这本教材的哪一页？请给我能点开核对的同版 PDF 原页。'
+  const material = await service.readConversationContext(follow, [document.knowledgeBaseId], [
+    { role: 'user', content: previous },
+    { role: 'assistant', content: '本单元标题是 A Fresh Start，活动是练书法。' },
+  ])
+  const pages = material.chunks.map(chunk => chunk.pageStart)
+  assert.equal(pages[0], 21, '跨行的标题正文仍优先召回')
+  assert.ok(pages.includes(27) || pages.includes(29), '召回独立的活动原文块')
+  assert.ok(!pages.includes(37), '排除另一单元的同名活动')
+})
+
+test('按教材查英文单元时，旧 Markdown 有章节标记也不替代缺少标记的正式 PDF', async () => {
+  const knowledgeBaseId = 90070
+  const pdf = { id: 90400, knowledgeBaseId, fileName: '【教材】八年级上册英语合成.pdf', qualityStatus: 2, _count: { chunks: 1 } }
+  const markdown = { ...pdf, id: 90401, fileName: '【教材】八年级上册英语合成.md' }
+  const documents = [pdf, markdown]
+  const outlines = [{ chapterLabel: 'UNIT 1', chapterTitle: 'Fun and Games', pageStart: 10, pageEnd: 19, sections: [] }]
+  const chunks = [
+    { id: 1, documentId: pdf.id, chunkIndex: 0, document: pdf, content: 'UNIT 1 Fun and Games. We play chess.', metadata: { pageStart: 10 } },
+    { id: 2, documentId: markdown.id, chunkIndex: 0, document: markdown, content: 'UNIT 1 Fun and Games. We play chess.',
+      metadata: { chapterPath: 'UNIT 1 Fun and Games', pageStart: 2 } },
+  ]
+  const service = new RetrievalService({
+    knowledgeBase: { findUnique: async () => ({ name: '合成教材' }) },
+    knowledgeDocument: { findMany: async () => documents, findUnique: async ({ where }: { where: { id: number } }) => documents.find(doc => doc.id === where.id) },
+    knowledgeChunk: { findMany: async () => chunks },
+    documentOutline: { findMany: async () => outlines },
+  } as any, { isLexicalMode: () => true, areKnowledgeBasesReady: async () => true } as any, {
+    getOutline: async () => outlines,
+  } as any)
+
+  const results = await service.retrieve('请按教材给第一单元的 chess 练习例句。', [knowledgeBaseId], 5, documents.map(doc => doc.id))
+  assert.deepEqual(results.map(result => [result.documentId, result.pageStart]), [[pdf.id, 10]])
+})
+
+test('PDF 完整书签标题按章序匹配，单元序号、衔接单元和标题中的提及保持独立', async () => {
+  const [chapter] = pdfOutlines([{ page: 1, title: 'UNIT 1 A Fresh Start' }], 3)
+  assert.deepEqual([chapter.chapterLabel, chapter.chapterTitle, chapter.sourceText],
+    ['UNIT 1', 'A Fresh Start', 'UNIT 1 A Fresh Start'])
+  assert.deepEqual(englishUnitHeadings('UNIT 1 A Fresh Start UNIT 1 A Fresh Start', 1), ['A Fresh Start'])
+  assert.ok(!englishUnitHeadings('UNIT 1 A Fresh Start UNIT 1 Games', 1).includes('A Fresh Start'))
+  async function missing(labels: string[], requested: string) {
+    const service = new RetrievalService({} as any, {} as any, {
+      getOutline: async () => labels.map(chapterLabel => ({ chapterLabel, chapterTitle: chapterLabel, sections: [] })),
+    } as any)
+    return (service as any).buildMissingChapterResult(requested, [90001], fixtureKnowledgeBaseId)
+  }
+  assert.equal(await missing(['UNIT 1 A Fresh Start'], '第一单元'), null)
+  assert.equal(await missing(['主编目录／第十章三角形'], '第10章'), null)
+  assert.equal(await missing(['Chapter 10: Geometry'], '第十章'), null)
+  assert.equal(await missing(['Bridging Unit 1 Hello'], 'BRIDGING UNIT 1'), null)
+  for (const label of ['UNIT 10 Games', 'UNIT 1A Games', 'BRIDGING UNIT 1 Welcome', '附录 Unit 1 词汇']) {
+    assert.equal((await missing([label], '第一单元'))?.chunkId, -99, label)
+  }
+  assert.equal((await missing(['第十一章 三角形'], '第一章'))?.chunkId, -99)
 })
 
 test('英文教材不存在的 UNIT 必须返回确定性拒答', async () => {
@@ -577,6 +705,48 @@ test('不存在章节即使带“全部内容”也必须先拒答，不能回�
   )
   assert.equal(unitResult.chunkId, -99)
   assert.match(unitResult.content, /不存在.*第九单元|第九单元.*不存在/)
+})
+
+test('前一轮的缺章标记不拦截同一本教材中本轮可定位的正文', async () => {
+  const kbId = fixtureKnowledgeBaseId
+  const document = { id: 881, fileName: '合成实验教材.pdf', knowledgeBaseId: kbId, _count: { chunks: 1 } }
+  const outline = [{ chapterLabel: '第一章', chapterTitle: '纸桥实验', sections: [] }]
+  const chapterContent = '纸桥承重实验要逐级加载，观察每一级的纸桥变形。'
+  const chapterChunk = {
+    id: 901, documentId: document.id, document, chunkIndex: 0, content: chapterContent,
+    metadata: { pageStart: 20, pageEnd: 20, chapterPath: '第一章 纸桥实验' },
+  }
+  const prisma = {
+    knowledgeBase: { findUnique: async () => ({ name: '合成实验' }) },
+    knowledgeDocument: { findMany: async () => [document], findUnique: async () => document },
+    documentOutline: { findMany: async () => outline },
+    knowledgeChunk: { findMany: async ({ where }: { where: { content?: { contains: string } } }) =>
+      !where.content || chapterContent.includes(where.content.contains) ? [chapterChunk] : [] },
+  }
+  const service = new RetrievalService(prisma as any, {
+    areKnowledgeBasesReady: async () => true, isLexicalMode: () => true,
+  } as any, { getOutline: async () => outline } as any)
+  const missingQuestion = '请根据教材解释第九十九章的折纸办法，标明原文出处。'
+  const initial = await service.readConversationContext(missingQuestion, [kbId], [])
+  assert.equal(service.isMissingChapterResult(initial.chunks), true)
+
+  const history = [{ role: 'user', content: missingQuestion }, { role: 'assistant', content: initial.chunks[0].content }]
+  for (const question of ['纸桥承重实验为什么要逐级加载？', '为什么第一章的纸桥承重要逐级加载？']) {
+    const followUp = await service.readConversationContext(question, [kbId], history)
+    assert.equal(followUp.chunks[0]?.chunkId, 901)
+    assert.equal(followUp.chunks[0]?.pageStart, 20)
+    assert.equal(followUp.chunks[0]?.content, chapterContent)
+  }
+
+  const unitFollowUp = await service.readConversationContext('还能继续讲吗？', [kbId], [
+    { role: 'user', content: '请说明 Unit 9 的内容。' },
+  ])
+  assert.equal(service.isMissingChapterResult(unitFollowUp.chunks), true)
+  assert.match(unitFollowUp.chunks[0].content, /不存在“Unit9”/)
+
+  outline.length = 0
+  const unverified = await service.readConversationContext('第九十九章的冰川火山是怎么形成的？', [kbId], [])
+  assert.deepEqual(unverified.chunks, [])
 })
 
 test('阿拉伯数字章号能匹配中文数字目录，只返回所在分册', async () => {

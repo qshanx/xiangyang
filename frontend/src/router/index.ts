@@ -123,6 +123,8 @@ const routes: RouteRecordRaw[] = [
     children: [
       { path: 'dashboard', name: 'StudentDashboard', component: () => import('@/views/student/Dashboard.vue'), meta: { title: '今日学习' } },
       { path: 'mobile-tools', name: 'StudentMobileTools', component: () => import('@/views/student/MobileTools.vue'), meta: { title: '首页' } },
+      { path: 'join-class', name: 'StudentJoinTeachingClass', component: () => import('@/views/student/JoinTeachingClass.vue'), meta: { title: '加入教学班' } },
+      { path: 'my-classes', name: 'StudentTeachingClassMemberships', component: () => import('@/views/student/TeachingClassMemberships.vue'), meta: { title: '我的教学班' } },
       { path: 'learn', name: 'StudentSelfDirectedLearning', component: () => import('@/views/student/SelfDirectedLearning.vue'), meta: { title: '自主学习' } },
       { path: 'learning-courses', name: 'StudentLearningCourses', component: () => import('@/views/student/LearningCourses.vue'), meta: { title: '我的课程' } },
       { path: 'learning-courses/:courseRef', name: 'StudentLearningCourseDetail', component: () => import('@/views/student/LearningCourseDetail.vue'), meta: { title: '课程详情' } },
@@ -188,6 +190,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'dashboard', name: 'TeacherDashboard', component: () => import('@/views/teacher/Dashboard.vue'), meta: { title: '教师工作台', workspace: 'teaching' } },
       { path: 'product-analytics', name: 'ProductAnalytics', component: () => import('@/views/admin/ProductAnalytics.vue'), meta: { title: '客户使用分析', workspace: 'management' } },
       { path: 'management', name: 'TeacherManagement', component: () => import('@/views/admin/ManagementDashboard.vue'), meta: { title: '管理工作区', workspace: 'management' } },
+      { path: 'school-organization', name: 'SchoolOrganization', component: () => import('@/views/admin/SchoolOrganization.vue'), meta: { title: '学校与任职', workspace: 'management', roles: ['admin_super'] } },
       // 系统管理
       { path: 'users', name: 'TeacherUsers', component: () => import('@/views/admin/Users.vue'), meta: { title: '用户管理', workspace: 'management' } },
       { path: 'roles', name: 'TeacherRoles', component: () => import('@/views/admin/Roles.vue'), meta: { title: '角色权限', workspace: 'management' } },

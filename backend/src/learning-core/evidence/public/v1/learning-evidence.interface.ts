@@ -48,7 +48,11 @@ export type CorrectionEvidenceResult =
       wrongCount: number
       resolved: boolean
     })
-  | (LearningEvidenceBaseResult & { status: 'failed' })
+  | (LearningEvidenceBaseResult & {
+      status: 'failed'
+      wrongCount?: number
+      resolved?: boolean
+    })
 
 export type LearningTaskType = 'practice' | 'review' | 'lesson' | 'daily'
 

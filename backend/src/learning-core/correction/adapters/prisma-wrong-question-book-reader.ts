@@ -1,16 +1,36 @@
 import type { Prisma, PrismaClient } from '@prisma/client'
 import type { WrongQuestionBookLegacyItem, WrongQuestionBookSummary } from '../implementation/wrong-question-book-legacy'
+import { PRIVATE_COACH_CARD_ORIGIN } from '../public/v1/coach-card-wrong-question-owner.interface'
+import { isPrivateCoachCardSource } from './prisma/coach-card-wrong-questions'
 import type { WrongQuestionBookReader } from '../implementation/wrong-question-book-reader'
 import { requireCanonicalNumericLearningRef } from '../../implementation/require-command-learning-ref'
+import { IMAGE_FIRST_WRONG_QUESTION_TITLE } from './prisma/uploaded-wrong-question-state'
+import { localDateRangeBoundsUtc, resolveLearningTimezone } from '../../calendar/learning-calendar-policy'
+import { projectWrongQuestionReflection, type WrongQuestionReflection, type WrongQuestionReflectionRange } from '../implementation/wrong-question-reflection'
+import { projectReviewSchedule, reviewDateOffset, reviewLocalDate } from '../implementation/wrong-question-review-schedule'
+
+const reviewScheduleSelect = {
+  reviewAnchorDate: true,
+  reviewCycleId: true,
+  reviewCompletedThrough: true,
+} satisfies Prisma.WrongQuestionSelect
 
 const wrongQuestionSelect = {
   id: true,
   notebookId: true,
   questionId: true,
+  sourceType: true,
+  sourceContextRef: true,
+  sourceContentVersion: true,
+  correctionStatus: true,
+  stateVersion: true,
+  errorOccurrenceCount: true,
+  sourceVersion: true,
   userAnswer: true,
   correctAnswer: true,
   errorReason: true,
   wrongCount: true,
+  ...reviewScheduleSelect,
   uploadCoachCard: true,
   sourceImage: { select: { id: true } },
   coachingState: true,
@@ -22,17 +42,29 @@ const questionSelect = {
   id: true,
   type: true,
   subjectId: true,
+  createdById: true,
+  origin: true,
+  status: true,
+  chapterId: true,
+  knowledgePointId: true,
+  authoringState: true,
+  reviewStatus: true,
+  reviewVersion: true,
+  contentHash: true,
+  sourceRef: true,
+  correctAnswer: true,
   title: true,
   analysis: true,
   chapter: {
     select: {
+      id: true,
       title: true,
       courseId: true,
       course: { select: { name: true } },
     },
   },
   knowledgePoints: {
-    select: { knowledgePoint: { select: { name: true } } },
+    select: { knowledgePointId: true, knowledgePoint: { select: { id: true, name: true, chapterId: true } } },
   },
   options: {
     select: { label: true, content: true },
@@ -44,6 +76,25 @@ const subjectSelect = {
   id: true,
   name: true,
 } satisfies Prisma.SubjectSelect
+
+const reflectionSelect = {
+  id: true,
+  questionId: true,
+  sourceType: true,
+  createdAt: true,
+  lastWrongAt: true,
+  question: { select: { title: true, reviewStatus: true, subject: { select: { name: true } } } },
+} satisfies Prisma.WrongQuestionSelect
+
+const reflectionReviewSelect = {
+  id: true, reviewResult: true, submittedAnswer: true, createdAt: true,
+} satisfies Prisma.WrongQuestionReviewSelect
+
+type ReflectionRow = Prisma.WrongQuestionGetPayload<{ select: typeof reflectionSelect }> & {
+  reviews: Prisma.WrongQuestionReviewGetPayload<{ select: typeof reflectionReviewSelect }>[]
+}
+
+const reflectionDays: Record<WrongQuestionReflectionRange, number> = { today: 1, week: 7, month: 30 }
 
 type WrongQuestionRow = Prisma.WrongQuestionGetPayload<{ select: typeof wrongQuestionSelect }>
 type QuestionRow = Prisma.QuestionGetPayload<{ select: typeof questionSelect }>
@@ -71,6 +122,10 @@ type WrongQuestionBookStore = {
       orderBy: { createdAt: 'desc' }
       select: { id: true }
     }): Promise<{ id: number } | null>
+    findReflection?(userId: number, start: Date, end: Date): Promise<ReflectionRow[]>
+    findReviewSummary?(userId: number, latestAnchorDate: Date): Promise<Array<Pick<
+      WrongQuestionRow, 'id' | keyof typeof reviewScheduleSelect
+    > & { question: { title: string } }>>
   }
   question: {
     findMany(args: {
@@ -92,6 +147,46 @@ export function createPrismaWrongQuestionBookStore(prisma: PrismaClient): WrongQ
       findMany: args => prisma.wrongQuestion.findMany(args),
       countSummary: args => prisma.wrongQuestion.count(args),
       findNextSummary: args => prisma.wrongQuestion.findFirst(args),
+      findReflection: (userId, start, end) => {
+        const dates = { gte: start, lt: end }
+        return prisma.wrongQuestion.findMany({
+          where: {
+            userId,
+            photoSupersededAt: null,
+            AND: [
+              { OR: [{ question: { origin: { not: PRIVATE_COACH_CARD_ORIGIN } } }, { question: { createdById: userId } }] },
+              { OR: [
+                { createdAt: dates },
+                { lastWrongAt: dates },
+                { reviews: { some: { userId, createdAt: dates } } },
+              ] },
+            ],
+          },
+          select: {
+            ...reflectionSelect,
+            reviews: {
+              where: { userId, createdAt: { lt: end } },
+              orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+              take: 1,
+              select: reflectionReviewSelect,
+            },
+          },
+        })
+      },
+      findReviewSummary: (userId, latestAnchorDate) => prisma.wrongQuestion.findMany({
+        where: {
+          userId,
+          photoSupersededAt: null,
+          wrongCount: 0,
+          OR: [{ correctionStatus: null }, { correctionStatus: 'resolved' }],
+          sourceType: { not: 'student_upload' },
+          question: { reviewStatus: { not: 'retired' } },
+          reviewAnchorDate: { lte: latestAnchorDate },
+          reviewCycleId: { not: null },
+          reviewCompletedThrough: { in: [0, 3] },
+        },
+        select: { id: true, ...reviewScheduleSelect, question: { select: { title: true } } },
+      }),
     },
     question: {
       findMany: args => prisma.question.findMany(args),
@@ -105,8 +200,24 @@ export function createPrismaWrongQuestionBookStore(prisma: PrismaClient): WrongQ
 export class PrismaWrongQuestionBookReader implements WrongQuestionBookReader {
   constructor(private readonly store: WrongQuestionBookStore) {}
 
+  async reflection(actorRef: string, range: WrongQuestionReflectionRange): Promise<WrongQuestionReflection> {
+    const userId = requireCanonicalNumericLearningRef(actorRef, 'student')
+    if (!this.store.wrongQuestion.findReflection) throw new Error('wrong question reflection store missing')
+    const today = reviewLocalDate(new Date())
+    const localStart = reviewDateOffset(new Date(today), 1 - reflectionDays[range]).toISOString().slice(0, 10)
+    const { periodStart, periodEnd } = localDateRangeBoundsUtc({
+      startDate: localStart,
+      endDate: today,
+      timezone: resolveLearningTimezone(),
+    })
+    const start = new Date(periodStart)
+    const rows = await this.store.wrongQuestion.findReflection(userId, start, new Date(periodEnd))
+    return projectWrongQuestionReflection(rows, range, today, start)
+  }
+
   async list(actorRef: string): Promise<WrongQuestionBookLegacyItem[]> {
     const userId = requireCanonicalNumericLearningRef(actorRef, 'student')
+    const today = reviewLocalDate(new Date())
     const wrongQuestions = await this.store.wrongQuestion.findMany({
       where: { userId, photoSupersededAt: null },
       orderBy: { createdAt: 'desc' },
@@ -131,13 +242,32 @@ export class PrismaWrongQuestionBookReader implements WrongQuestionBookReader {
 
     return wrongQuestions.map(item => {
       const question = questionById.get(item.questionId)
+      const reviewSchedule = item.wrongCount === 0 && (item.correctionStatus == null || item.correctionStatus === 'resolved')
+        && item.sourceType !== 'student_upload' && question && question.reviewStatus !== 'retired'
+        ? projectReviewSchedule(item, today)
+        : undefined
+      const canCorrectOriginal = item.sourceType === PRIVATE_COACH_CARD_ORIGIN && item.correctionStatus === 'pending'
+        && item.wrongCount > 0 && Number.isSafeInteger(item.stateVersion) && Number(item.stateVersion) > 0
+        && Number.isSafeInteger(item.errorOccurrenceCount) && Number(item.errorOccurrenceCount) > 0
+        && typeof item.sourceVersion === 'string' && /^[a-f0-9]{64}$/.test(item.sourceVersion)
+        && question && isPrivateCoachCardSource({ ...item, userId, question })
       const uploaded = uploadedQuestion(item.uploadCoachCard)
       const recognized = (item.uploadCoachCard as any)?.knowledgeTags?.recognizedQuestion
       const recognizedQuestion = uploadedQuestion(recognized)
+      const uploadedTitle = uploaded.title === IMAGE_FIRST_WRONG_QUESTION_TITLE ? '' : uploaded.title
       const subject = question?.subjectId === null || question?.subjectId === undefined
         ? typeof recognized?.subject === 'string' ? recognized.subject : undefined
         : subjectById.get(question.subjectId)
       const matchedKnowledgePoints = question?.knowledgePoints.flatMap(link => link.knowledgePoint?.name ? [link.knowledgePoint.name] : []) || []
+      const catalogKnowledgePoints = question?.knowledgePoints.flatMap(({ knowledgePoint: point }) => {
+        if (!Number.isSafeInteger(point?.id) || point.id < 1 || !point.name.trim()) return []
+        const chapter = question?.chapter
+        return [{
+          ref: `knowledge-point:${point.id}`,
+          name: point.name,
+          ...(chapter && point.chapterId === chapter.id && chapter.title.trim() ? { chapterTitle: chapter.title } : {}),
+        }]
+      }) || []
       const candidateKnowledgePoints = uploadedKnowledgePoints(item.uploadCoachCard)
       const privateTags = (item.uploadCoachCard as any)?.knowledgeTags
       const hasPrivateTags = Number.isSafeInteger(privateTags?.revision) && privateTags.revision > 0 && Array.isArray(privateTags.labels)
@@ -146,10 +276,11 @@ export class PrismaWrongQuestionBookReader implements WrongQuestionBookReader {
       const completedAt = (coachingState?.conversation?.completion ?? coachingState?.completion)?.completedAt
       return {
         wrongQuestionRef: `wrong-question:${item.id}`,
+        ...(canCorrectOriginal ? { canCorrectOriginal: true as const } : {}),
         notebookId: item.notebookId ?? null,
         questionRef: `question:${item.questionId}`,
         ...(subject ? { subject } : {}),
-        title: uploaded.title || recognizedQuestion.title || question?.title || '',
+        title: uploadedTitle || recognizedQuestion.title || uploaded.title || question?.title || '',
         ...(uploaded.type || question?.type ? { questionType: uploaded.type || question?.type } : {}),
         ...(question?.chapter?.course?.name
           ? { sourceCourseName: question.chapter.course.name }
@@ -159,6 +290,7 @@ export class PrismaWrongQuestionBookReader implements WrongQuestionBookReader {
           : {}),
         knowledgePoints,
         knowledgePointStatus: hasPrivateTags ? !knowledgePoints.length ? 'missing' : privateTags.status === 'matched' ? 'matched' : 'pending' : matchedKnowledgePoints.length ? 'matched' : candidateKnowledgePoints.length ? 'pending' : 'missing',
+        ...(catalogKnowledgePoints.length ? { catalogKnowledgePoints } : {}),
         coachingStarted: Number(((item.photoStudyCandidate?.session?.coachingState ?? item.coachingState) as any)?.version) > 0,
         ...(typeof completedAt === 'string' && Number.isFinite(Date.parse(completedAt)) ? { coachingCompletedAt: completedAt } : {}),
         hasSourceImage: !!item.sourceImage || (item.photoStudyCandidate?.source as { kind?: string } | null)?.kind === 'whole_page' || (Array.isArray(item.photoStudyCandidate?.regions) && item.photoStudyCandidate.regions.length > 0),
@@ -168,15 +300,19 @@ export class PrismaWrongQuestionBookReader implements WrongQuestionBookReader {
         ...(item.photoStudyCandidate && typeof (item.uploadCoachCard as any)?.analysis === 'string' && (item.uploadCoachCard as any).analysis ? { analysis: (item.uploadCoachCard as any).analysis } : question?.analysis ? { analysis: question.analysis } : {}),
         errorReason: item.errorReason || '练习错误',
         wrongCount: item.wrongCount,
+        ...(item.errorOccurrenceCount !== null && item.errorOccurrenceCount > 0
+          ? { errorOccurrenceCount: item.errorOccurrenceCount }
+          : {}),
         resolved: item.wrongCount === 0,
+        ...(reviewSchedule ? { reviewSchedule } : {}),
         createdAt: item.createdAt.toISOString(),
       }
     })
   }
 
   /**
-   * Count-only aggregation: every query projects ids (or counts) only and never
-   * loads question content, answers, or the heavyweight coachingState JSON.
+   * Lightweight aggregation projects counts, ids, and the review calendar with
+   * original titles. It loads neither answers nor the coachingState JSON.
    * "Started" follows the legacy list semantics in one ranked read: among all
    * pending rows, the newest one whose (session.coachingState ??
    * wrongQuestion.coachingState).version > 0 wins, regardless of which side
@@ -184,6 +320,7 @@ export class PrismaWrongQuestionBookReader implements WrongQuestionBookReader {
    */
   async summary(actorRef: string): Promise<WrongQuestionBookSummary> {
     const userId = requireCanonicalNumericLearningRef(actorRef, 'student')
+    const today = reviewLocalDate(new Date())
     const pendingFilter = { userId, photoSupersededAt: null, wrongCount: { gt: 0 } }
     const pendingCount = await this.store.wrongQuestion.countSummary({ where: pendingFilter })
     const resolvedCount = await this.store.wrongQuestion.countSummary({ where: { userId, photoSupersededAt: null, wrongCount: { equals: 0 } } })
@@ -203,11 +340,32 @@ export class PrismaWrongQuestionBookReader implements WrongQuestionBookReader {
       orderBy: { createdAt: 'desc' },
       select: { id: true },
     })
+    const reviewRows = await this.store.wrongQuestion.findReviewSummary?.(userId, reviewDateOffset(new Date(today), -3)) ?? []
+    const dueReviews = reviewRows.flatMap(row => {
+      const next = projectReviewSchedule(row, today)?.next
+      if (!next?.isDue || !row.reviewAnchorDate) return []
+      return [{
+        id: row.id,
+        review: {
+          title: row.question.title,
+          correctionDate: row.reviewAnchorDate.toISOString().slice(0, 10),
+          dueDate: next.dueDate,
+          round: next.round,
+          isDueToday: next.dueDate === today,
+        },
+      }]
+    }).sort((a, b) => a.review.dueDate.localeCompare(b.review.dueDate) || a.id - b.id)
+    const firstDueReview = dueReviews[0]
     return {
       pendingCount,
       resolvedCount,
       nextWrongRef: next ? `wrong-question:${next.id}` : null,
       nextWrongCoachingStarted: started !== null,
+      ...(firstDueReview ? {
+        reviewDueCount: dueReviews.length,
+        nextReviewWrongRef: `wrong-question:${firstDueReview.id}`,
+        nextReview: firstDueReview.review,
+      } : {}),
     }
   }
 }

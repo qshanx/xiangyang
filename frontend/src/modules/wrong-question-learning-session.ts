@@ -173,10 +173,10 @@ export function createQuestionLearningSession(target: SessionTarget, storage: St
     const requestId = options.requestId || (action === 'send' && pending?.stage === stage && pending.message === message ? pending.requestId : uuid())
     return adapter.command(action, { ...options, stage, requestId, message }, snapshot)
   }
-  function completionCommand() {
+  function completionCommand(targetStage?: LearningPhase) {
     const saved = read(':completion')
     if (saved?.action === (target.kind === 'wrong-question' ? 'conversation_complete' : 'complete')) return saved
-    const body = command('complete', '')
+    const body = targetStage ? command('complete', '', { targetStage }) : command('complete', '')
     write(':completion', body)
     return body
   }

@@ -81,3 +81,48 @@ test('电脑端错题本保留入口', { skip: !base || !process.env.CHROME_EXEC
     assertLayout(await layout(), '切回待订正')
   } finally { await browser.close() }
 })
+
+test('桌面待订正可以重做本人可信的原生题卡，普通题保留题目详情入口', { skip: !base || !process.env.CHROME_EXECUTABLE_PATH, timeout: 30000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
+  try {
+    const page = await browser.newPage()
+    page.setDefaultTimeout(7000)
+    await page.setViewport({ width: 1440, height: 1000 })
+    await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'desktop-correction-fixture'))
+    const options = [{ label: 'A', content: '1' }, { label: 'C', content: '2' }]
+    const title = '可信合成题：1 + 1 = ?'
+    const native = { ...pendingQuestions[0], title, options, questionType: 'single_choice', canCorrectOriginal: true, userAnswer: 'A' }
+    const regular = { ...pendingQuestions[1], title: '旧普通练习题' }
+    const submissions = []
+    await page.setRequestInterception(true)
+    page.on('request', request => {
+      const path = new URL(request.url()).pathname
+      if (!path.startsWith('/api/')) return void request.continue()
+      let data = []
+      if (path === '/api/auth/me') data = { activeRole: 'student', availableRoles: ['student'] }
+      if (path === '/api/student/wrong-questions') data = [native, regular]
+      if (path === '/api/student/questions/1') data = { id: 1, title, type: 'single_choice', options }
+      if (path === '/api/student/wrong-questions/1/review') {
+        submissions.push({ body: JSON.parse(request.postData()), key: request.headers()['idempotency-key'] })
+        data = { isCorrect: true, resolved: true, wrongCount: 0, correctAnswer: 'C', analysis: '1 加 1 等于 2。', isMastered: 0 }
+      }
+      void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+    })
+    await page.goto(base + '/student/wrong-book')
+    await page.waitForSelector('.question-list .question-row', { visible: true })
+    await page.click('.book-toolbar .start-correction')
+    await page.waitForSelector('input[name=correction-answer][value=C]', { visible: true })
+    await page.click('label:has(input[name=correction-answer][value=C])')
+    await page.click('.review-workspace form button[type=submit]')
+    await page.waitForFunction(() => document.querySelector('.review-result')?.textContent.includes('本题已订正'))
+    assert.deepEqual(submissions.map(item => item.body), [{ answer: 'C' }])
+    assert.match(submissions[0].key, /^[a-f0-9-]{36}$/)
+    await page.click('.detail-top .back-button')
+    await page.waitForFunction(() => document.querySelectorAll('.question-list .question-row').length === 1)
+    await page.click('.book-toolbar .start-correction')
+    await page.waitForSelector('.notebook-detail-drawer [data-testid=learn-question]', { visible: true })
+    assert.equal(await page.$eval('.notebook-detail-drawer [data-testid=learn-question]', node => node.textContent.trim()), '跟着学习')
+    assert.equal(await page.$('.review-workspace form'), null)
+  } finally { await browser.close() }
+})

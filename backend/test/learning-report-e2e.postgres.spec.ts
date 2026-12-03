@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { Module } from '@nestjs/common'
 import { NestFactory } from '@nestjs/core'
 import { StudentService } from '../src/student/student.service'
-import { StudentReportTool } from '../src/student/student-report-tool'
+import { StudentReportTool, reportStatusText } from '../src/student/student-report-tool'
 import { StudentReportController } from '../src/student/student-report.controller'
 import { ParentReportController } from '../src/parent/parent-report.controller'
 import { ReportService } from '../src/learning-core/learning-report/implementation/report-service'
@@ -38,9 +38,11 @@ test('report vertical slice: 32 messages → StudentService → recovered worker
   const target = new URL(databaseUrl!); assert.equal(target.hostname, '127.0.0.1'); assert.equal(target.pathname, '/learning_report_test')
   const db = new PrismaClient({ datasources: { db: { url: databaseUrl } } }), directory = await mkdtemp(join(tmpdir(), 'report-e2e-'))
   let app: any
+  let fixtureLearnerId: number | undefined
   try {
     const users = await Promise.all(['贯通测试学生', '授权家长', '未授权家长'].map(name => db.user.create({ data: { username: `e2e-${randomUUID()}`, name, password: 'test-only' } })))
     const [student, parent, stranger] = users
+    fixtureLearnerId = student.id
     for (const roleName of ['student', 'parent']) {
       const role = await db.role.upsert({ where: { name: roleName }, create: { name: roleName, displayName: roleName }, update: {} })
       await db.userRole.createMany({ data: (roleName === 'student' ? [student] : users).map(user => ({ userId: user.id, roleId: role.id })) })
@@ -57,12 +59,18 @@ test('report vertical slice: 32 messages → StudentService → recovered worker
     const first = await db.chatMessage.findFirstOrThrow({ where: { sessionId: session.id, sequence: 1 } })
     await db.chatMessage.update({ where: { id: first.id }, data: { attachments: [{ assetRef: assetId }] } })
     const sourceRows = await db.chatMessage.findMany({ where: { sessionId: session.id }, orderBy: { sequence: 'asc' } })
-    let intentCalls = 0, segmentCalls = 0, revision = false
+    let intentCalls = 0, segmentCalls = 0, ordinaryCoachCalls = 0, revision = false
     const observedSources: number[][] = [], previousVersions: (ReportContent | null)[] = []
-    const llm: any = { completeWithModelMessages: async (modelId: number, messages: any[]) => {
+    const llm: any = { answerWithModelStream: async (question: string, _chunks: unknown, modelId: number) => {
+      assert.equal(question, '还没好吗')
+      assert.equal(modelId, model.id)
+      ordinaryCoachCalls++
+      return { stream: (async function* () { yield '你想继续讨论哪一步？' })() }
+    }, completeWithModelMessages: async (modelId: number, messages: any[]) => {
       assert.equal(modelId, model.id)
       const payload = JSON.parse(messages[1].content)
       if (payload.reports) {
+        if (payload.instruction === '还没好吗') return JSON.stringify({ action: 'clarify', question: '请问你在等什么？' })
         intentCalls++
         return JSON.stringify(revision ? { action: 'revise', reportId: payload.reports[0].id, baseVersion: payload.reports[0].publishedVersion, instruction: payload.instruction, includeNewMessages: false } : { action: 'generate', instruction: payload.instruction, subjects: ['英语', '数学'] })
       }
@@ -93,7 +101,7 @@ test('report vertical slice: 32 messages → StudentService → recovered worker
         answers.items.push({ ...answers.items[0], id: 'english-answer', title: '英语答案', answerFor: ['english'], blocks: [paragraph('英语：doing。')] })
         sections.push(plan, answers, section('self-check', 'self_check', '自测标准', '独立完成后再核对；当前不生成正确率。'))
         const content: ReportContent = { schemaVersion: 1, title: payload.previous ? '英语数学学习报告（数学详解版）' : '英语数学学习报告', learnerName: payload.context.learnerName, scope: payload.context.scope, sections, limitations: [] }
-        return JSON.stringify({ coveredMessageIds: payload.materials.notes.flatMap((n: any) => n.coveredMessageIds), content })
+        return '```json\n' + JSON.stringify({ coveredMessageIds: payload.materials.notes.flatMap((n: any) => n.coveredMessageIds), content }) + '\n```'
       }
       return JSON.stringify(payload.materials.independentAnswers ? { results: ['math', 'english'].map(questionId => ({ questionId, consistent: true, verified: true })) } : { answers: [{ questionId: 'math', answer: '1' }, { questionId: 'english', answer: 'doing' }] })
     } }
@@ -106,10 +114,53 @@ test('report vertical slice: 32 messages → StudentService → recovered worker
     assert.equal(attachment.type, 'learning_report')
     const replay = await turn('把刚才英语数学学习内容整理成 Word 报告', 'e2e-generate')
     assert.deepEqual(replay.attachments, initial.attachments); assert.equal(intentCalls, 1)
-    assert.equal(await db.learningReportJob.count({ where: { learnerId: student.id } }), 1)
-    await db.chatMessage.createMany({ data: [{ sessionId: session.id, sequence: 35, role: 'user', content: '截止点后秘密：此内容不能进入旧报告。' }, { sessionId: session.id, sequence: 36, role: 'assistant', content: '此内容不属于生成范围。' }] })
-    // Process death after claim: a fresh lifecycle reclaims the expired DB lease.
+    assert.equal((await reports.job({ userId: student.id, role: 'student' }, attachment.jobId)).status, 'collecting')
+    let progressModelCalls = 0
+    const complete = llm.completeWithModelMessages
+    llm.completeWithModelMessages = async (...args: unknown[]) => { progressModelCalls++; return complete(...args) }
+    const progressTurn = async (key: string) => {
+      for await (const event of service.streamMessage(session.id, student.id, student.name!, { content: '还没好吗', learningMode: 'socratic_guidance' }, { idempotencyKey: key } as any)) {
+        if (event.type === 'completed') {
+          assert.ok(event.assistantMessage)
+          return { ...event, assistantMessage: event.assistantMessage }
+        }
+      }
+      throw new Error('missing completed report progress reply')
+    }
+    const collectingProgress = await progressTurn('e2e-progress')
+    assert.equal(collectingProgress.content, reportStatusText('collecting'))
+    // Move the same live job through its owner while the student keeps asking about it.
     const deadLease = await store.claim(); assert.equal(deadLease!.id, attachment.jobId)
+    await store.rendering(deadLease!)
+    const renderingProgress = await progressTurn('e2e-progress-again')
+    assert.equal(renderingProgress.content, reportStatusText('rendering'))
+    const replayedProgress = await progressTurn('e2e-progress-again')
+    assert.equal(replayedProgress.assistantMessage.id, renderingProgress.assistantMessage.id)
+    assert.equal(replayedProgress.content, renderingProgress.content)
+    const otherSession = await db.chatSession.create({ data: { userId: student.id, selectedModelId: model.id, selectedKbIds: '[]', subject: '数学' } })
+    await db.chatMessage.create({ data: { sessionId: otherSession.id, sequence: 1, role: 'assistant', contentType: 'learning_report', content: reportStatusText('collecting'), attachments: [attachment] } })
+    const otherQuestion = await db.chatMessage.create({ data: { sessionId: otherSession.id, sequence: 2, role: 'user', content: '这份报告还没好吗？' } })
+    assert.equal(await tool.route(otherSession.id, student.id, otherQuestion.id), null)
+    await assert.rejects(tool.route(session.id, stranger.id, otherQuestion.id), /report_source_forbidden/)
+    assert.equal(progressModelCalls, 0)
+    const progressReadback = await db.chatMessage.findMany({ where: { id: { in: [collectingProgress.assistantMessage.id, renderingProgress.assistantMessage.id] } }, orderBy: { sequence: 'asc' }, select: { sequence: true, content: true, contentType: true, attachments: true } })
+    assert.deepEqual(progressReadback.map(message => [message.content, message.contentType, message.attachments]), [[reportStatusText('collecting'), 'report_progress', null], [reportStatusText('rendering'), 'report_progress', null]])
+    const reportCards = await db.chatMessage.count({ where: { sessionId: session.id, role: 'assistant', contentType: 'learning_report' } })
+    assert.equal(reportCards, 1)
+    assert.equal(await db.learningReportJob.count({ where: { learnerId: student.id } }), 1)
+    await db.chatMessage.createMany({ data: [{ sessionId: session.id, sequence: 39, role: 'user', content: '截止点后秘密：此内容不能进入旧报告。' }, { sessionId: session.id, sequence: 40, role: 'assistant', content: '此内容不属于生成范围。' }] })
+    const ordinaryProgress = await progressTurn('e2e-progress-after-chat')
+    llm.completeWithModelMessages = complete
+    assert.equal(ordinaryProgress.content, '你想继续讨论哪一步？')
+    assert.equal(progressModelCalls, 0)
+    assert.equal(ordinaryCoachCalls, 1)
+    assert.equal(await db.learningReportJob.count({ where: { learnerId: student.id } }), 1)
+    if (evidenceDirectory) {
+      await mkdir(evidenceDirectory, { recursive: true })
+      const transcript = await db.chatMessage.findMany({ where: { sessionId: session.id, sequence: { gte: 33 } }, orderBy: { sequence: 'asc' } })
+      await writeFile(join(evidenceDirectory, 'consecutive-progress.json'), JSON.stringify({ request: '还没好吗', sessionId: session.id, ownerJobId: attachment.jobId, reportId: attachment.reportId, progressReadback, transcript, sameKeyAssistantId: replayedProgress.assistantMessage.id, reportCards, progressModelCalls: 0, ordinaryAfterInterveningChat: { reply: ordinaryProgress.content, reportModelCalls: progressModelCalls, ordinaryCoachCalls } }, null, 2))
+    }
+    // Process death after claim: a fresh lifecycle reclaims the expired DB lease.
     await db.learningReportJob.update({ where: { id: deadLease!.id }, data: { leaseUntil: new Date(0) } })
     const worker = new (ReportLifecycle as any)(db, store, files, llm, assets)
     await worker.tick()
@@ -174,7 +225,7 @@ test('report vertical slice: 32 messages → StudentService → recovered worker
     }
     assert.deepEqual(Buffer.from(await (await get(`/${attachment.reportId}/versions/1/images/${assetId}`)).arrayBuffer()), png)
     // Concurrent revisions use the same accepted base and create exactly one next job.
-    const requestMessage = await db.chatMessage.create({ data: { sessionId: session.id, sequence: 39, role: 'user', content: '并发修改请求' } })
+    const requestMessage = await db.chatMessage.create({ data: { sessionId: session.id, sequence: 45, role: 'user', content: '并发修改请求' } })
     const requests = await Promise.allSettled(['concurrent-a', 'concurrent-b'].map(requestKey => reports.request({ actor: { userId: student.id, role: 'student' }, scope: v2.content.scope, requestMessageId: requestMessage.id, requestKey, instruction: '补充数学', reportId: attachment.reportId, baseVersion: 2 })))
     assert.equal(requests.filter(r => r.status === 'fulfilled').length, 1)
     assert.match((requests.find(r => r.status === 'rejected') as PromiseRejectedResult).reason.message, /report_busy|report_version_conflict/)
@@ -190,5 +241,16 @@ test('report vertical slice: 32 messages → StudentService → recovered worker
     for (const tail of [`/${attachment.reportId}`, `/${attachment.reportId}/versions/1`, `/${attachment.reportId}/versions/1/file`, `/${attachment.reportId}/versions/1/images/${assetId}`]) assert.equal((await get(tail)).status, 403)
     assert.equal((await get(`/${attachment.reportId}`, student.id)).status, 200, 'shared_self remains independently authorized')
     if (evidenceDirectory) await writeFile(join(evidenceDirectory, 'summary.json'), JSON.stringify({ messages: 32, segmentCalls, intentCalls, fileHashes, publishedVersions: 3, checks: ['same-key replay', 'expired lease recovery', 'source cutoff', 'early bilingual mistakes', 'suggested practice/plan', 'DOCX OOXML/image', 'guardian/self HTTP', 'student/guardian byte equality', 'same-report revision', 'file failure/retry', 'retained old version', 'monotonic read version', 'concurrent revisions', 'old lease fencing', 'revocation'], boundary: 'Real DB, service/generator/worker/DOCX/HTTP/access relations. Controlled model output and HTTP identity; not external-model, login or full-browser acceptance.' }, null, 2))
-  } finally { await app?.close(); await db.$disconnect(); await rm(directory, { recursive: true, force: true }) }
+  } finally {
+    try {
+      // Later lease tests share this disposable database and claim any active job.
+      if (fixtureLearnerId !== undefined) {
+        await db.learningReportJob.deleteMany({ where: { learnerId: fixtureLearnerId, status: { in: ['collecting', 'rendering'] } } })
+      }
+    } finally {
+      await app?.close()
+      await db.$disconnect()
+      await rm(directory, { recursive: true, force: true })
+    }
+  }
 })

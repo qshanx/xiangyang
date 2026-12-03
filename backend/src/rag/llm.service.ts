@@ -1,12 +1,12 @@
 import { TEACHING_PRESENTATION_RULES } from './teaching-presentation.prompt'
 import type { BoundCoachAnswer } from './ai-coach-answer-context'
-import { coachAnswerFeedback, coachAnswerSolverMessages, coachAnswerPendingFeedback } from './coach-answer-feedback'
-import { callIdentity, measureAiCall, measureAiStream } from '../ai-models/ai-call-metrics'
+import { evaluateCoachAnswerFeedback, coachAnswerSolverMessages, coachAnswerPendingFeedback, type VerifiedIncorrectCoachAnswer } from './coach-answer-feedback'
+import { callIdentity, CONFIGURED_COACH_CHAT, measureAiCall, measureAiStream } from '../ai-models/ai-call-metrics'
 import { buildConversationPrompt } from './conversation-context'
 import { Injectable, Logger } from '@nestjs/common'
 import { Inject, Optional, ServiceUnavailableException } from '@nestjs/common'
 import { ChatGatewayRouting, STUDENT_CHAT_IMAGE_GATEWAY_ROUTING } from '../learning-core/adapters/ai-gateway/chat-gateway-routing'
-import { randomUUID } from 'crypto'
+import { createHash, randomUUID } from 'crypto'
 import { PrismaClient } from '@prisma/client'
 import { ChunkResult } from './retrieval.service'
 import { proxyFetch } from '../common/proxy-fetch'
@@ -40,11 +40,15 @@ export interface AnswerResult {
 }
 
 export interface AnswerOptions {
+  textbookPilotInstruction?: string
+  pinnedGatewayRevision?: string
+  pinnedDirectStream?: { provider: string; modelCode: string; endpointSha256: string }
   coachInstruction?: import('../prompt-admin/public').CoachInstruction
   /** Internal observation label, never added to model messages. */
   observationOperation?: 'coach_chat'
   /** Per-request cancellation; never serialized into prompts or persisted. */
   signal?: AbortSignal
+  onIncorrectCoachAnswer?: (grade: VerifiedIncorrectCoachAnswer) => void
   /** 未选择教材时，不加载教学流程或默认系统提示词。 */
   rawConversation?: boolean
   /** Formal coach turns without textbooks may still request the client rendering protocol. */
@@ -575,14 +579,17 @@ export class LlmService {
     const answer = options?.historyMessages?.slice().reverse().find(row => row.contextKind === 'coach-answer')?.coachAnswer
     if (answer?.question.type !== 'single_choice') return undefined
     options?.signal?.throwIfAborted()
+    let output: string
     try {
-      const output = await complete(coachAnswerSolverMessages(answer))
-      options?.signal?.throwIfAborted()
-      return { content: coachAnswerFeedback(answer, output), sources: [] }
+      output = await complete(coachAnswerSolverMessages(answer))
     } catch {
       options?.signal?.throwIfAborted()
       return { content: coachAnswerPendingFeedback(answer), sources: [] }
     }
+    options?.signal?.throwIfAborted()
+    const result = evaluateCoachAnswerFeedback(answer, output)
+    if (result.incorrect) options?.onIncorrectCoachAnswer?.(result.incorrect)
+    return { content: result.content, sources: [] }
   }
   /**
    * Phase24-G.3: Build the complete messages array for LLM calls.
@@ -794,24 +801,34 @@ export class LlmService {
     effectiveMaxTokens: number,
     options?: AnswerOptions,
   ): Promise<{ sources: AnswerResult['sources']; stream: AsyncGenerator<string> }> {
-    const verified = await this.verifyCoachAnswer(options, async messages => (await this.chatCompletionPort.complete({ modelAlias, messages, maxTokens: 256, temperature: 0, signal: options?.signal })).content)
+    const verified = options?.pinnedGatewayRevision ? undefined : await this.verifyCoachAnswer(options, async messages => (await this.chatCompletionPort.complete({ modelAlias, messages, maxTokens: 256, temperature: 0, signal: options?.signal })).content)
     if (verified) return { sources: verified.sources, stream: (async function* () { options?.signal?.throwIfAborted(); yield verified.content })() }
     const sources = this.buildAnswerSources(chunks)
     const context = this.buildContext(chunks)
-    const systemPrompt = this.buildSystemPrompt(context, options)
+    const systemPrompt = options?.textbookPilotInstruction
+      ? `${options.textbookPilotInstruction}\n\n${context}` : this.buildSystemPrompt(context, options)
     const gatewayStream = this.chatCompletionPort.stream({
       modelAlias,
-      messages: this.buildLlmMessages(systemPrompt, question, options?.historyMessages, coachQuestionOutputEnabled(options)),
+      messages: this.buildLlmMessages(systemPrompt, question, options?.historyMessages, !options?.textbookPilotInstruction && coachQuestionOutputEnabled(options)),
       maxTokens: effectiveMaxTokens || 65536,
       temperature: options?.responseMode === 'direct_answer' ? 0 : 0.3,
       topP: 1,
+      ...(options?.pinnedGatewayRevision ? { expectedRouteRevision: options.pinnedGatewayRevision } : {}),
       ...(options?.signal ? { signal: options.signal } : {}),
     })
     const stream = async function* () {
       for await (const event of gatewayStream) yield event.content
     }
-    return { sources, stream: options?.observationOperation
-      ? measureAiStream(this.prisma, { operation: options.observationOperation, modelCode: modelAlias, provider: 'gateway', route: 'gateway' }, stream, options.signal)
+    const appliedInstruction = !options?.textbookPilotInstruction && !options?.rawConversation
+      && options?.conversationBackground === undefined && options?.promptProfile === 'ai_learning_coach'
+      ? options.coachInstruction : undefined
+    const operation = appliedInstruction ? CONFIGURED_COACH_CHAT : options?.observationOperation
+    const details = appliedInstruction && {
+      instructionId: appliedInstruction.instructionId,
+      instructionVersionId: appliedInstruction.versionId,
+    }
+    return { sources, stream: operation
+      ? measureAiStream(this.prisma, { operation, modelCode: modelAlias, provider: 'gateway', route: 'gateway' }, stream, options?.signal, details)
       : stream() }
   }
 
@@ -977,11 +994,17 @@ ${MATH_DIAGRAM_OUTPUT_RULES}`
       ].filter(Boolean).join('\n')
       const instruction = options.coachInstruction
       const instructionBlock = instruction
-        ? `【本次教学指令：${instruction.name}】\n${instruction.systemPrompt}\n\n结合学生的实际作答继续推进，不重复重启；不得声称已写入掌握度、错题本、任务或学习计划。\n\n${instruction.requiresKnowledgeBase
+        ? `\n\n【本次教学补充：${instruction.name}】
+以下内容只补充本轮允许的讲解方式。不得改变既有教学流程、苏格拉底引导与答案披露规则、题卡协议、教材授权或事实边界；如有冲突，以内置教学规则和服务端当前阶段为准。
+${instruction.systemPrompt}
+
+结合学生的实际作答继续推进，不重复重启；不得声称已写入掌握度、错题本、任务或学习计划。
+
+${instruction.requiresKnowledgeBase
           ? '教材事实只能来自本次参考资料；资料不足时明确说明。'
           : '可使用通用学科知识和学生提供的学习内容，不能把通用知识说成特定教材原文。'}`
-        : AI_LEARNING_COACH_TEACHING_PROMPT
-      return `${instructionBlock}
+        : ''
+      return `${AI_LEARNING_COACH_TEACHING_PROMPT}${instructionBlock}
 
 
 【当前教学信息】
@@ -1278,6 +1301,7 @@ ${context}`)
     historyMessages?: AnswerOptions['historyMessages'],
     signal?: AbortSignal,
     questionOutputEnabled = false,
+    endpointSha256?: string,
   ): AsyncGenerator<string> {
     const adapter = this.adapterRegistry.get(model.provider)
     const messages = this.buildLlmMessages(systemPrompt, question, historyMessages, questionOutputEnabled)
@@ -1299,6 +1323,10 @@ ${context}`)
       request.url = model.apiEndpoint
     }
 
+    if (endpointSha256 && createHash('sha256').update(request.url).digest('hex') !== endpointSha256) {
+      throw new Error('指定的直连主模型地址已变化')
+    }
+
     // Streaming has no total generation deadline. The provider stream remains
     // bounded by first-content, post-content idle and caller cancellation.
     const abort = new AbortController()
@@ -1317,6 +1345,7 @@ ${context}`)
         timeout: null,
         signal: abort.signal,
         streamResponse: true,
+        ...(endpointSha256 ? { bypassProxy: true, redirect: 'error' as const } : {}),
       })
       this.logger.log(`[LLM_PROVIDER_LATENCY] requestId=${requestId} mode=stream provider=${model.provider} modelCode=${model.modelCode} stage=response_headers elapsedMs=${Date.now() - requestStartedAt} status=${res.status}`)
       if (!res.ok) {
@@ -1407,7 +1436,7 @@ ${context}`)
     modelId: number,
     options?: AnswerOptions,
   ): Promise<{ sources: AnswerResult['sources']; stream: AsyncGenerator<string> }> {
-    const verified = await this.verifyCoachAnswer(options, messages => this.completeWithModelMessages(modelId, messages, 256, 0, undefined, options?.signal))
+    const verified = options?.pinnedDirectStream ? undefined : await this.verifyCoachAnswer(options, messages => this.completeWithModelMessages(modelId, messages, 256, 0, undefined, options?.signal))
     if (verified) return { sources: verified.sources, stream: (async function* () { options?.signal?.throwIfAborted(); yield verified.content })() }
     const sources = chunks.map((c, index) => ({
       citationLabel: `S${index + 1}`,
@@ -1419,12 +1448,19 @@ ${context}`)
     }))
 
     const context = this.buildContext(chunks)
-    const systemPrompt = this.buildSystemPrompt(context, options)
+    const systemPrompt = options?.textbookPilotInstruction
+      ? `${options.textbookPilotInstruction}\n\n${context}` : this.buildSystemPrompt(context, options)
 
     this.logger.log(`[LLM_PROMPT_SUMMARY] mode=${options?.rawConversation ? 'raw-conversation-stream' : 'full-stream'} systemChars=${systemPrompt?.length || 0} contextChars=${context.length} questionChars=${question.length} historyMessages=${options?.historyMessages?.length || 0}`)
 
     const model = await this.prisma.aiModel.findUnique({ where: { id: modelId } })
     if (!model) throw new Error(`模型 ID ${modelId} 不存在`)
+
+    const primary = options?.pinnedDirectStream
+    if (primary && (model.provider !== primary.provider || model.modelCode !== primary.modelCode
+      || model.isActive !== 1 || model.allowStudentSelect !== 1 || model.connectionStatus !== 1)) {
+      throw new Error('指定的直连主模型已变化或不可用')
+    }
 
     const streamMaxTokens = model.maxTokensLimit || 65536
 
@@ -1440,12 +1476,13 @@ ${context}`)
     const useStreaming = adapter.supportsStreaming()
 
     if (useStreaming) {
-      const stream = () => this.callAdapterStream(question, systemPrompt, model, apiKey, streamMaxTokens, options?.historyMessages, options?.signal, coachQuestionOutputEnabled(options))
+      const stream = () => this.callAdapterStream(question, systemPrompt, model, apiKey, streamMaxTokens, options?.historyMessages, options?.signal, !options?.textbookPilotInstruction && coachQuestionOutputEnabled(options), primary?.endpointSha256)
       return { sources, stream: options?.observationOperation
         ? measureAiStream(this.prisma, callIdentity(options.observationOperation, model), stream, options.signal)
         : stream() }
     }
 
+    if (primary) throw new Error('指定的直连主模型不支持流式回答')
     // 不支持流式的 provider：退化为非流式调用
     this.logger.log(`[answerWithModelStream] ${model.provider} 不支持流式，退化到非流式调用`)
     const call = () => this.callAdapterChat(question, systemPrompt, model, apiKey, streamMaxTokens, options?.historyMessages, 0.3, options?.signal, this.buildLlmMessages(systemPrompt, question, options?.historyMessages, coachQuestionOutputEnabled(options)))

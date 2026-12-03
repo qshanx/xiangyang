@@ -112,8 +112,12 @@ export async function sendChatTurn(input: {
   }
   const run = async () => {
     let displayed = ''
+    const showText = (text: string) => {
+      displayed = text
+      input.onText(text)
+    }
     try {
-      return await openStream(text => { displayed = text; input.onText(text) })
+      return await openStream(showText)
     } catch (error) {
       controller.signal.throwIfAborted()
       if (input.reconnect && error instanceof ChatTurnTransportError) {
@@ -124,7 +128,11 @@ export async function sendChatTurn(input: {
         deadline(STREAM_RECONNECT_WAIT_MS, error)
         await waitForNetwork(controller.signal)
         clearTimeout(timer)
-        return openStream(text => { if (text.length > displayed.length && text.startsWith(displayed)) input.onText(text) })
+        const recovered = await openStream(text => {
+          if (text.length > displayed.length && text.startsWith(displayed)) showText(text)
+        })
+        if (!recovered.content.startsWith(displayed)) throw new Error('恢复的回答与已显示的内容不一致')
+        return recovered
       }
       if (!input.fallback) throw error
       clearStreamTimeout()
@@ -183,7 +191,10 @@ async function readTurnStream(
         if (!data.length) continue
         const payload = JSON.parse(data.join('\n'))
         if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('无效回答事件')
-        if (event === 'error') throw new Error('回答流失败')
+        if (event === 'error') {
+          if (payload.reason === 'upstream_timeout') throw new ChatTurnTimeoutError()
+          throw new Error('回答流失败')
+        }
         if (event === 'agent_ui') {
           const decoded = decodeCoachAgentUi(payload.agentUi)
           if (!decoded) throw new Error('互动内容暂时无法读取，请同步记录后重试')
@@ -194,7 +205,7 @@ async function readTurnStream(
         if (event === 'done') {
           const decoded = payload.agentUi === undefined ? agentUi : decodeCoachAgentUi(payload.agentUi)
           if (payload.agentUi !== undefined && !decoded) throw new Error('互动内容暂时无法读取，请同步记录后重试')
-          return { ...payload, content, ...(decoded ? { agentUi: decoded } : {}) }
+          return { ...payload, content: typeof payload.content === 'string' ? payload.content : content, ...(decoded ? { agentUi: decoded } : {}) }
         }
         if (event === 'message' && typeof payload.t === 'string') {
           content += payload.t

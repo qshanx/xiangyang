@@ -1,20 +1,22 @@
+import { isAxiosError } from 'axios'
 import request from './request'
 import { requireLearningRef } from '@/modules/learner-course-journey'
+import { decodeWrongQuestionSummary } from '@/modules/wrong-question-correction'
+import { decodeReflectionOverview, type ReflectionRange } from '@/modules/wrong-question-reflection'
 
-// ─── Chat Sessions ───
-export function getChatSessions(subject?: string) {
-  const params: any = {}
-  if (subject) params.subject = subject
-  return request.get('/student/chat-sessions', { params })
+export async function getWrongQuestionSummary() {
+  const result = await request.get('/student/wrong-questions/summary')
+  return decodeWrongQuestionSummary(result.data ?? result)
 }
 
+// ─── Chat Sessions ───
 function newChatSessionRequestId() {
   const crypto = globalThis.crypto
   const randomUUID = crypto?.randomUUID
   return typeof randomUUID === 'function' ? randomUUID.call(crypto) : `chat-session-${Date.now()}`
 }
 
-export function createChatSession(data: { title?: string; subject: string; grade: string; kbIds?: number[]; modelId?: number; learningProjectId?: number; learningProjectVersion?: number }, requestId: string = newChatSessionRequestId()) {
+export function createChatSession(data: { title?: string; subject: string; grade: string; kbIds?: number[]; initialTextbookQuestion?: string; modelId?: number; learningProjectId?: number; learningProjectVersion?: number }, requestId: string = newChatSessionRequestId()) {
   return request.post('/student/chat-sessions', data, { headers: requestHeaders(requestId) })
 }
 
@@ -32,10 +34,6 @@ export function clearAllChatSessions() {
 
 export function getChatMessages(sessionId: number, page?: { limit?: number; cursor?: string; direction?: 'older'; agentUiVersion?: 1 | 2 }) {
   return request.get(`/student/chat-sessions/${sessionId}/messages`, { params: page })
-}
-
-export function sendChatMessage(sessionId: number, content: string) {
-  return request.post(`/student/chat-sessions/${sessionId}/messages`, { content })
 }
 
 export function getDailyTasks() {
@@ -146,6 +144,19 @@ export const learningRoundApi = {
       signal,
       params: knowledgePointRef === undefined ? {} : { knowledgePointRef: requireLearningRoundRef(knowledgePointRef, 'knowledge-point') },
     })
+  },
+  async readCompletedTask(taskRef: string, signal: AbortSignal) {
+    const path = `/student/learning-tasks/${encodeURIComponent(requireLearningRoundTaskRef(taskRef))}/learning-round`
+    try {
+      return await request.get(path, { signal })
+    } catch (error) {
+      // During a rolling deployment an older backend may not have this read route.
+      if (isAxiosError(error) && error.response?.status === 404
+        && error.response.data?.message === `Cannot GET /api${path}` && error.response.data?.errorCode === undefined) {
+        return { view: 'learning_round', round: null }
+      }
+      throw error
+    }
   },
   previewTask(taskRef: string, signal: AbortSignal) {
     return request.get(`/student/learning-tasks/${encodeURIComponent(requireLearningRoundTaskRef(taskRef))}/learning-round-preview`, { signal })
@@ -289,6 +300,11 @@ export function getWrongQuestions() {
   return request.get('/student/wrong-questions')
 }
 
+export async function getWrongQuestionReflection(range: ReflectionRange) {
+  const result = await request.get('/student/wrong-questions/reflection', { params: { range } })
+  return decodeReflectionOverview(result.data ?? result, range)
+}
+
 // ─── Canonical self account ───
 export function getStudentAccount(signal?: AbortSignal) {
   return request.get('/student/account', { signal })
@@ -315,28 +331,8 @@ export function markPeriodicSummaryNotificationRead(notificationRef: string) {
   return request.post(`/student/periodic-summary-notifications/${notificationRef}/read`)
 }
 
-export function getStudentCollaborationReminderInbox() {
-  return request.get('/student/collaboration-reminders/inbox').then(responseData)
-}
-
 export function getStudentAttentionCenter(input: { tab: 'requires_response' | 'unread' | 'resolved'; source?: 'family_agreements' | 'collaboration' | 'periodic_reports' | 'parent_support'; cursor?: string; limit?: number }, signal?: AbortSignal) {
   return request.get('/student/attention-center', { params: input, signal }).then(responseData)
-}
-
-export function replyToStudentCollaborationReminder(
-  reminderRef: string,
-  receipt: 'acknowledged' | 'starting_now' | 'need_help',
-) {
-  const reminderId = /^collaboration-reminder:([1-9]\d*)$/.exec(reminderRef)?.[1]
-  if (!reminderId) throw new Error('student_collaboration_reminder_invalid_ref')
-  const requestId = globalThis.crypto?.randomUUID?.() || `collaboration-receipt-${Date.now()}`
-  return request.patch(`/student/collaboration-reminders/${reminderId}/receipt`, { receipt }, {
-    headers: {
-      'x-request-id': requestId,
-      'x-correlation-id': requestId,
-      'idempotency-key': requestId,
-    },
-  }).then(responseData)
 }
 
 function responseData(response: any) {

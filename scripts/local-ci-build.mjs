@@ -1,9 +1,17 @@
-// Build products only: this cache never certifies tests or authorizes a release.
 import { createHash } from 'node:crypto'
-import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { closeSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
-import { join, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { createRequire } from 'node:module'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const frontendSharedSources = Object.freeze([
+  'backend/src/learning-core/learning-report/public/v1/learning-report.interface.ts',
+  'backend/src/learning-core/public/v1/coach-agent-ui.ts',
+  'backend/src/learning-core/coach-agent/diagram',
+  'backend/src/student/photo-study/photo-agent-contract.ts',
+  'backend/src/student/photo-study/photo-choice-options.ts',
+])
 
 const digest = value => createHash('sha256').update(value).digest('hex')
 const implementation = digest(readFileSync(new URL(import.meta.url)))
@@ -39,7 +47,56 @@ export function buildInputs(root, component, environment = process.env, toolchai
     return [name, s.dev, s.ino, s.size, s.mtimeNs, s.ctimeNs].map(String)
   }) : []
   const buildEnv = Object.entries(environment).filter(([key]) => /^(VITE_|NODE_ENV$|NODE_OPTIONS$|BROWSERSLIST_ENV$|TZ$)/.test(key)).sort(([a], [b]) => a.localeCompare(b))
-  return digest(JSON.stringify({ implementation, component, files: filesHash(directory, names), external: component === 'frontend' ? filesHash(root, ['backend/src/learning-core/learning-report/public/v1/learning-report.interface.ts', 'backend/src/learning-core/public/v1/coach-agent-ui.ts', 'backend/src/learning-core/coach-agent/diagram', 'backend/src/student/photo-study/photo-agent-contract.ts', 'backend/src/student/photo-study/photo-choice-options.ts']) : null, envFiles, buildEnv, toolchain, platform: process.platform, arch: process.arch }))
+  return digest(JSON.stringify({ implementation, component, files: filesHash(directory, names), external: component === 'frontend' ? filesHash(root, [...frontendSharedSources]) : null, envFiles, buildEnv, toolchain, platform: process.platform, arch: process.arch }))
+}
+
+function sourceFiles(path) {
+  if (!existsSync(path)) return []
+  const entry = lstatSync(path)
+  if (entry.isFile()) return [path]
+  if (!entry.isDirectory()) return []
+  return readdirSync(path, { withFileTypes: true }).flatMap(entry => {
+    const child = join(path, entry.name)
+    if (entry.isDirectory()) return sourceFiles(child)
+    return entry.isFile() ? [child] : []
+  })
+}
+
+function containsPath(directory, target) {
+  const path = relative(directory, target)
+  return path !== '..' && !path.startsWith('..' + sep) && !isAbsolute(path)
+}
+
+function assertFrontendSharedImports(root, ts) {
+  const frontend = join(root, 'frontend')
+  const inputs = [
+    ...sourceFiles(join(frontend, 'src')),
+    ...sourceFiles(join(frontend, 'vite.config.ts')),
+    ...frontendSharedSources.flatMap(path => sourceFiles(join(root, path))),
+  ]
+  const missing = new Set()
+  for (const file of inputs.filter(path => /\.(?:[cm]?[jt]sx?|vue)$/.test(path))) {
+    const source = readFileSync(file, 'utf8')
+    const scripts = file.endsWith('.vue')
+      ? Array.from(source.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi), match => match[1])
+      : [source]
+    for (const script of scripts) {
+      for (const { fileName: specifier } of ts.preProcessFile(script, true, true).importedFiles) {
+        if (!/^\.{1,2}\//.test(specifier)) continue
+        const target = resolve(dirname(file), specifier)
+        if (containsPath(frontend, target)) continue
+        const declaration = containsPath(root, target)
+          ? ts.resolveModuleName(specifier, file, { moduleResolution: ts.ModuleResolutionKind.Bundler }, ts.sys).resolvedModule
+          : undefined
+        if (!declaration || !frontendSharedSources.some(path => containsPath(join(root, path), declaration.resolvedFileName))) {
+          missing.add(`${relative(root, file)} → ${specifier}`)
+        }
+      }
+    }
+  }
+  if (missing.size) {
+    throw Error(`前端共享依赖未进入源码归档及构建缓存：\n${[...missing].sort().join('\n')}\n把依赖移入 frontend/，或将可供浏览器使用的共享源码加入 scripts/local-ci-build.mjs 的 frontendSharedSources。不要加入后端服务或私有文件。`)
+  }
 }
 
 export function cachedBuild({ root, component, cacheRoot = join(root, '.runtime/build-cache'), install = false, environment = process.env, toolchain, build, log = console.log }) {
@@ -77,6 +134,14 @@ export function cachedBuild({ root, component, cacheRoot = join(root, '.runtime/
     if (build) build()
     else {
       if (install) execFileSync('npm', ['ci', '--include=dev', '--prefer-offline', '--no-audit', '--no-fund'], { cwd: directory, env: environment, stdio: 'inherit' })
+      if (component === 'frontend') {
+        const manifest = join(directory, 'package.json')
+        const { dependencies, devDependencies } = JSON.parse(readFileSync(manifest, 'utf8'))
+        if (devDependencies?.typescript || dependencies?.typescript) {
+          const ts = createRequire(manifest)('typescript')
+          assertFrontendSharedImports(root, ts)
+        }
+      }
       execFileSync('npm', ['run', 'build'], { cwd: directory, env: environment, stdio: 'inherit' })
     }
     if (!existsSync(join(output, entry))) throw Error(`${component} 构建未生成 dist/${entry}`)
@@ -98,10 +163,42 @@ export function cachedBuild({ root, component, cacheRoot = join(root, '.runtime/
   }
 }
 
+function stageFrontendSources(root, revision, target) {
+  const sha = execFileSync('git', ['rev-parse', '--verify', '--end-of-options', revision + '^{commit}'], {
+    cwd: root, encoding: 'utf8',
+  }).trim()
+  const temporary = mkdtempSync(join(target, '.frontend-source-'))
+  const archive = join(temporary, 'source.tar')
+  try {
+    const fd = openSync(archive, 'wx', 0o600)
+    try {
+      execFileSync('git', ['archive', sha, 'frontend', ...frontendSharedSources], {
+        cwd: root, stdio: ['ignore', fd, 'inherit'],
+      })
+    } finally {
+      closeSync(fd)
+    }
+    execFileSync('tar', ['-xf', archive, '-C', target], { stdio: 'inherit' })
+  } finally {
+    rmSync(temporary, { recursive: true, force: true })
+  }
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
-    const [component, cacheRoot, flag, ...extra] = process.argv.slice(2)
-    if (extra.length || (flag && flag !== '--install')) throw Error('用法: local-ci-build.mjs backend|frontend [缓存目录 [--install]]')
-    cachedBuild({ root: process.cwd(), component, cacheRoot, install: flag === '--install' })
+    const [command, ...args] = process.argv.slice(2)
+    if (command === '--stage-frontend-source') {
+      const [revision, target] = args
+      if (args.length !== 2) throw Error('用法: local-ci-build.mjs --stage-frontend-source <部署提交> <已创建的解包目录>')
+      stageFrontendSources(fileURLToPath(new URL('../', import.meta.url)), revision, resolve(target))
+    } else if (command === '--check-frontend-shared-imports') {
+      if (args.length !== 1) throw Error('用法: local-ci-build.mjs --check-frontend-shared-imports <源码目录>')
+      const ts = createRequire(new URL('../backend/package.json', import.meta.url))('typescript')
+      assertFrontendSharedImports(resolve(args[0]), ts)
+    } else {
+      const [cacheRoot, flag] = args
+      if (args.length > 2 || (flag && flag !== '--install')) throw Error('用法: local-ci-build.mjs backend|frontend [缓存目录 [--install]]')
+      cachedBuild({ root: process.cwd(), component: command, cacheRoot, install: flag === '--install' })
+    }
   } catch (error) { console.error(error.message); process.exitCode = 1 }
 }

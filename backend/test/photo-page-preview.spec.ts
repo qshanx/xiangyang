@@ -1,8 +1,13 @@
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { photoPagePreview } from '../src/student/photo-study/photo-page-preview'
+import { PhotoPageQuestionStream, renderPhotoPageQuestion } from '../src/student/photo-study/photo-page-preview'
+
+function photoPagePreview(text: string, firstOnly = false): string {
+  const previews = new PhotoPageQuestionStream().read(text)
+    .map(({ question, index }) => question ? renderPhotoPageQuestion(question, index) : '')
+    .filter(Boolean)
+  return firstOnly ? previews[0] || '' : previews.join('\n\n')
+}
 
 const card = { title: '计算 {1+2}，保留 "card": 字样与中文。', type: 'fill_blank', subject: '数学', options: [], userAnswer: 'private answer' }
 const question = { questionNo: '8', questionKey: 'q8', card, assessment: { correctAnswer: 'secret reference', analysis: 'secret reasoning', verdict: 'wrong' }, answerStatus: 'readable', complete: true, missing: [] }
@@ -72,11 +77,15 @@ test('preview respects explicit choice counts without treating mathematical poin
   assert.match(photoPagePreview(JSON.stringify({ questions: [calculation] })), /线段 AB/)
 })
 
-test('recognition prompt closes the first question before assessment', () => {
-  const source = readFileSync(join(__dirname, '../src/student/photo-study/photo-page-agent.service.ts'), 'utf8')
-  const prompt = source.match(/role: 'system', content: '([^']+)'/)?.[1]
-  assert.ok(prompt)
-  assert.match(prompt, /第 1 题必须最先完整闭合/)
-  assert.ok(prompt.indexOf('第 1 题必须最先完整闭合') < prompt.indexOf('全部题面都闭合后'))
-  assert.match(prompt, /assessment:\{"verdict":"pending"/)
+test('stream parses each closed card once across arbitrary fragment and escape boundaries', () => {
+  const stream = new PhotoPageQuestionStream()
+  const second = { ...question, questionKey: 'q9', questionNo: '9', card: { ...card, title: '文字、\\、" 与 }' } }
+  const text = JSON.stringify({ questions: [question, second] })
+  const found: ReturnType<PhotoPageQuestionStream['read']> = []
+  for (let end = 1; end <= text.length; end++) {
+    found.push(...stream.read(text.slice(0, end)))
+  }
+  assert.deepEqual(found, [{ question, index: 0 }, { question: second, index: 1 }])
+  assert.deepEqual(stream.read(text + ' '.repeat(32_000)), [])
+  assert.equal(stream.oversized, true)
 })

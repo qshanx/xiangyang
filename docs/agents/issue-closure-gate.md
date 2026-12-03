@@ -5,12 +5,12 @@
 ## 规则
 
 1. AI 先读取当前 Issue 正文、后续决定和相关 PR，逐项核实要求并检查原始证据。将截图、视频、真实测试日志或线上回执等贴到 Issue，或链接到可复查的记录。写明环境、准确版本、实际操作和结果，再以具有仓库维护权限的账号提交下面格式的验收评论。
-2. 交付记录通过只读预检后，AI 可直接关闭已完成的 Issue。交付验收以记录中的证据和核查结果为准。
+2. 交付验收以原 Issue 中的证据和核查结果为准。约定由阿磊验收的项目，可使用已核对身份的飞书回复，回写时注明其对应版本和实际确认范围。整单各项通过且验收记录通过只读预检后，由 Agent 直接关闭 Issue 并回读审计结果。一次业务验收即可，关单动作由 Agent 完成。
 3. GitHub Actions 在关闭后复核。校验失败时重新打开 Issue 并评论原因。
 4. 功能交付至少包含 real-integration 或 live 证据。仅构建、健康页、模拟 API 不算完整路径通过。无需线上验收的本地交付按本次批准范围验收；不能机械要求所有修复都上线。
 5. SHA 必须有现有签名机制认可的 local-ci 成功证明；最新失败/撤销、过期或伪造签名不能放行。部分证明只说明部分 CI，不能替代需求中的专项测试。
 6. 程序校验记录、证据链接格式、需求摘要、CI 签名和任务关系。提交验收记录前，由 AI 实际检查每项证据及结果。
-7. 对 delivered，PR 使用“关联 #编号”，不要用 Closes/Fixes 提前关闭总需求。取消、重复、不再处理使用 not_planned 路径及人工确认，不要求编造测试。
+7. 对 delivered，PR 使用“关联 #编号”，不要用 Closes/Fixes 提前关闭总需求。取消、重复、不再处理使用 not_planned 路径，核对明确的决定及来源，无需交付测试。
 8. 自动发现原生父子关系和维护者在正文/评论里的明确任务清单，并与显式 parents 合并。子任务关闭、重开或相关记录变化后，向总单更新一条独立地图评论；不改写原需求、不自动关闭总单。
 
 ## 验收评论格式
@@ -44,13 +44,17 @@
 
 ### 取消、重复或不再处理
 
-记录使用 `kind: "not_planned"`，填写具体的 `summary`、`requirementsHash`、`remaining: []` 和 `parents`。指定验收人（由 `.github/issue-closure-policy.json` 配置）自行提交以下口令，发布时间须晚于验收记录最后编辑。
+记录使用 `kind: "not_planned"`，填写具体的 `summary`、`requirementsHash`、`remaining: []` 和 `parents`。在 `decision` 填写明确的关闭决定及来源。优先引用决定所在的 Issue 或飞书消息链接；决定来自当前 Codex 会话时，写明日期和原话。AI 核对决定确实适用于本 Issue 后，使用 `.github/issue-closure-policy.json` 指定的维护账号提交记录。
+
+门禁从 GitHub 核对记录账号、决定字段和需求指纹。外部会话的原话和范围由提交记录的 AI 核实。使用带 `decision` 的记录时，维护人无需另发确认口令。
+
+旧记录未填写 `decision` 时，仍接受指定维护人此前提交的以下口令，发布时间须晚于验收记录最后编辑。
 
 ```text
 /accept #Issue编号 not-planned 验收评论ID
 ```
 
-预检通过后用 `gh issue close 编号 --reason 'not planned'` 关闭。
+只读预检通过后，由 AI 执行 `gh issue close 编号 --reason 'not planned'`，再回读关闭状态及审计结果。
 
 ## 只读预检
 
@@ -60,13 +64,13 @@
 GH_TOKEN="$(gh auth token)" GITHUB_REPOSITORY=qshanx/xiangyang ISSUE_NUMBER=825 node scripts/issue-closure-gate.mjs --check
 ```
 
-预检输出 `requirementsHash` 和缺项。取消类记录还会输出所需确认口令。退出码 0 表示通过，1 表示有缺项。也可在 Actions 手动运行本工作流，只填编号。交付记录通过后，可运行 `gh issue close 编号 --reason completed`，随后回读 Issue 状态和审计评论。程序把评论内容当作数据读取。
+预检输出 `requirementsHash` 和缺项。旧取消记录还会输出所需确认口令。退出码 0 表示通过，1 表示有缺项。也可在 Actions 手动运行本工作流，只填编号。交付记录通过后，可运行 `gh issue close 编号 --reason completed`，随后回读 Issue 状态和审计评论。程序把评论内容当作数据读取。
 
 ## 边界与恢复
 
 - 自动化需要该工作流合入默认分支且 GitHub Actions 可运行、GITHUB_TOKEN 具有 issues:write。远端 API 故障可能导致检查执行失败；应查看失败的 Actions，恢复后重新触发关闭检查，不能称为已通过。
 - 本机制不扫描或批量重新打开历史票据；只处理触发事件的关闭单。编辑已关闭单的验收评论/正文会重新核验。
-- 取消类的人工口令由指定验收人提交。共用 GitHub 账号时，平台只能识别评论账号；需要独立身份认证时，使用独立账号或受保护的审批通道。
+- 共用 GitHub 账号时，平台只能识别评论账号。明确约定独立验收身份时，使用独立账号或受保护的审批通道。
 - GITHUB_TOKEN 触发的关闭通常不会启动另一个 Actions。其他机器人不得靠自身 token 直接关票，必须在其流程中显式执行同一门禁。关闭后重开也依赖 Actions 正常运行，仓库管理员有能力修改/禁用机制。
 - 本次不新增 Playwright、不替换 Puppeteer、不补写全部模块 E2E；关票时要求证据，不自动宣称业务测试已补齐。
 

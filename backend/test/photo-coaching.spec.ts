@@ -1,10 +1,13 @@
-import { liveConditionExplanation, liveConditionOptions, liveConditionStem, liveIntervalMistake, liveIntervalStem } from './fixtures/photo-practice-first-answer'
+import { incorrectPhotoMileageMap, photoMileageStem } from './fixtures/photo-mileage-learning-map'
+import { englishPhotoChoices, liveConditionExplanation, liveConditionOptions, liveConditionStem, liveIntervalMistake, liveIntervalStem } from './fixtures/photo-practice-first-answer'
 import 'reflect-metadata'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { QuestionCoachingService, newCoaching } from '../src/student/question-coaching/question-coaching.service'
 import type { CoachTarget, QuestionCoachingStore } from '../src/student/question-coaching/question-coaching.store'
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
+import { detectPhotoPracticeAngleAmbiguity, detectPhotoPracticeTranslationContradiction } from '../src/student/photo-study/photo-practice-rotation'
+import { missingTriangleBoardOrientation } from '../src/student/photo-study/photo-practice-triangle-board'
 import { DeepSeekAdapter } from '../src/ai-models/adapters/providers/deepseek.adapter'
 import { GenericOpenAiCompatibleAdapter } from '../src/ai-models/adapters/providers/generic-openai-compatible.adapter'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
@@ -107,17 +110,60 @@ for (const target of [{ kind: 'photo-session', id: 'receipt-projection' }, { kin
   } finally { await app.close() }
 })
 
-function brokenPhotoDialogue(f: ReturnType<typeof fixture>) {
+function brokenPhotoDialogue(f: ReturnType<typeof fixture>, reply: (body: any) => string = () => '{broken dialogue') {
   process.env.ENCRYPTION_KEY ||= 'photo-coaching-test-key-32-characters'
   const requests: any[] = []
   const model = { id: 9, provider: 'deepseek', modelCode: 'deepseek-flash', apiEndpoint: 'https://api.deepseek.com/v1/chat/completions', isActive: 1, allowStudentSelect: 1, connectionStatus: 1, encryptedApiKey: encrypt('synthetic-dialogue-repair') }
   const ai = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] }, $executeRaw: async () => 1 } as any,
     { get: () => new DeepSeekAdapter() } as any, {} as any, ChatGatewayRouting.disabled(), async (_url, init) => {
-      requests.push(JSON.parse(init!.body as string))
-      return new Response(JSON.stringify({ choices: [{ message: { content: '{broken dialogue' } }] }), { status: 200 })
+      const body = JSON.parse(init!.body as string)
+      requests.push(body)
+      return Response.json({ choices: [{ message: { content: reply(body) } }] })
     })
   return { common: new QuestionCoachingService(f.store, ai), requests }
 }
+
+for (const retrySucceeds of [true, false]) test(`桌面拍题首次进变式只重新出题一次，${retrySucceeds ? '保存首题并回读' : '坏题仍安全降级'}`, async t => {
+  t.mock.method(Math, 'random', () => 0.9)
+  const target = { kind: 'photo-session' as const, id: 'first-desktop-practice' }
+  const f = fixture(target)
+  const load = f.store.load
+  f.store.load = async (...args) => ({ ...await load(...args), desktopPhotoSolve: true })
+  const question = { prompt: '计算 $(x+4)^2$ 的展开式____。', questionType: 'fill_blank', responseMode: 'open', multiple: false,
+    answer: 'x^2+8x+16', rubric: '使用完全平方公式。', blanks: [{ id: 'answer' }], options: [] }
+  const freshTurn = { target: '平方公式', hintProvided: false, reply: '请独立作答。', reason: '开始练习', assessment: null, decision: 'ask', question }
+  const invalidTurn = { ...freshTurn, question: { ...question, prompt: '图中用面积表示 $(x+3)^2$，展开式为____。', requiresDiagram: true } }
+  const { common, requests } = brokenPhotoDialogue(f, body => {
+    const regenerates = body.messages.at(-1).content.includes('丢弃上一份题稿，重新出一道题')
+    return JSON.stringify(regenerates && retrySucceeds ? freshTurn : invalidTurn)
+  })
+  const command = { action: 'navigate', message: '', viewPhase: 'practice', version: 0, requestId: 'first-practice-1354' }
+  const started = await common.learningAction(8, target, command)
+  assert.equal(started.viewPhase, 'practice')
+  assert.equal(started.canComplete, false)
+  assert.equal(started.dialoguePending, undefined)
+  if (retrySucceeds) {
+    assert.equal(started.dialoguePractice?.rounds.length, 1, '首次点击应返回纠正后的一道可作答新题')
+    const [round] = started.dialoguePractice!.rounds
+    assert.equal(round.id, command.requestId)
+    assert.equal(round.prompt, question.prompt)
+    assert.equal(round.questionType, 'fill_blank')
+    assert.deepEqual(round.responses, [])
+    assert.doesNotMatch(started.messages.at(-1)!.content, /暂时没准备好/)
+  } else {
+    assert.equal(started.dialoguePractice?.rounds.length, 0)
+    assert.match(started.messages.at(-1)!.content, /暂时没准备好/)
+  }
+  assert.equal(requests.length, 2)
+  assert.equal(JSON.parse(requests[0].messages.at(-1).content).requiredQuestionFormat, 'fill_blank')
+  assert.deepEqual(requests[1].messages.slice(0, -1), requests[0].messages)
+  const repair = requests[1].messages.at(-1).content
+  assert.match(repair, /本次校验原因码：question\.diagram\.required/)
+  assert.doesNotMatch(repair, /图中用面积表示/)
+  assert.deepEqual(await common.learningAction(8, target, command), started)
+  assert.deepEqual(await common.coaching(8, target), started)
+  assert.equal(requests.length, 2, '请求重放和刷新不再调用出题')
+})
 
 for (const collected of [false, true]) test(`拍题${collected ? '已收录' : '独立会话'}练习连续坏稿只修复一次，然后保存安全对话且释放等待，不伪造题卡和通过`, async () => {
   const target: CoachTarget = collected ? { kind: 'wrong-question', id: 7 } : { kind: 'photo-session', id: 'broken-photo' }, f = fixture(target, collected), broken = brokenPhotoDialogue(f)
@@ -526,6 +572,42 @@ test('地图流取消不落库，同请求上下文可重新生成', async () =>
   assert.equal((await f.common.coaching(8, target)).learningMap?.content, '完整讲解')
 })
 
+test('#1332 桌面第 23 题用原题带符号偏差为三个小问提供一致的讲解', async () => {
+  const target = { kind: 'photo-session' as const, id: 'mileage-learning-map' }
+  const f = fixture(target, true)
+  const load = f.store.load
+  let enriched = false, historical = false
+  f.store.load = async (...args) => {
+    const row = await load(...args)
+    const coachingState = historical ? { ...row.coachingState!, historicalVersion: true } : row.coachingState
+    return { ...row, coachingState, desktopPhotoSolve: true, userAnswer: '第三问：以绝对值合计 122 千米', correctAnswer: enriched ? '33.60 元' : '',
+      question: { ...row.question, title: photoMileageStem, analysis: enriched ? '已补参考解析' : '' } }
+  }
+  const recognized = await f.store.load(8, target)
+  const previous = { ...recognized.coachingState!, learningMapContext: JSON.stringify(['', '']),
+    learningMap: { content: incorrectPhotoMileageMap, recordedAt: '2026-11-29T01:00:00.000Z' } }
+  await f.store.compareAndSwap(8, target, recognized.coachingState, previous)
+  historical = true
+  assert.equal((await f.common.coaching(8, target)).learningMap?.content, incorrectPhotoMileageMap)
+  historical = false
+  f.ai.learningMap = async () => assert.fail('可核对的表格使用题设计算')
+  f.ai.learningMapStream = async function* () { yield { type: 'completed', content: incorrectPhotoMileageMap } }
+  const events: string[] = []
+  for await (const event of f.common.prepareLearningMapStream(8, target)) events.push(event.type)
+  assert.deepEqual(events, ['completed'])
+  const state = (await f.store.load(8, target)).coachingState!
+  assert.match(state.learningMap!.content, /49/)
+  assert.match(state.learningMap!.content, /400/)
+  assert.match(state.learningMap!.content, /33\.60/)
+  assert.doesNotMatch(state.learningMap!.content, /10\.25/)
+  assert.equal(state.learningMapHistory?.[0].content, incorrectPhotoMileageMap)
+  const readback = await f.common.coaching(8, target)
+  assert.equal(readback.learningMap?.content, state.learningMap?.content)
+  assert.equal((await f.common.prepareLearningMap(8, target)).version, state.version)
+  enriched = true
+  assert.equal((await f.common.coaching(8, target)).learningMap?.recordedAt, readback.learningMap?.recordedAt)
+})
+
 test('拍题学习地图按学生身份读取原题图并传给视觉识别', async () => {
   const target: CoachTarget = { kind: 'photo-session', id: 'session-figure' }, f = fixture(target, true)
   const image = { mimeType: 'image/png', data: Buffer.from('figure-evidence') }
@@ -692,6 +774,12 @@ const liveRotationOptions = [
   { label: 'C', content: '$(-3,2)$' }, { label: 'D', content: '$(3,-2)$' },
 ]
 
+const compactRotationStem = String.raw`点 $P(2,-1)$ 绕点 $M(1,3)$ 逆时针旋转 $90^\circ$ 后得到点 $P'$，则 $P'$ 的坐标是（　）`
+const compactRotationOptions = [
+  { label: 'A', content: '$(-3,4)$' }, { label: 'B', content: '$(5,4)$' },
+  { label: 'C', content: '$(5,2)$' }, { label: 'D', content: '$(-3,2)$' },
+]
+
 for (const scenario of [
   { name: '1227-radical-domain-first-answer', type: 'fill_blank', stem: liveRadicalDomainStem,
     key: '错误草稿', submitted: '[0,1)', verified: ['[0,1)'], verdict: 'correct', feedback: '独立判分回包字段不合法。',
@@ -756,6 +844,13 @@ for (const scenario of [
     key: 'C', submitted: 'B', verified: ['C'], verdict: 'incorrect', feedback: '选项不正确。',
     modelExplanation: '逆时针转得 $(4,1)$，加回中心得到 $(5,4)$，所以选 B。',
     solvedLocally: true, desktopPhotoSolve: true, feedbackPattern: /\(1,-4\).*\(4,1\).*\(5,4\)/ },
+  { name: '1326-compact-coordinate-rotation-correct-first-answer', type: 'single_choice',
+    stem: compactRotationStem, options: compactRotationOptions, key: 'C', submitted: 'B', verified: null,
+    verdict: 'unclear', feedback: '模型无法可靠判定。',
+    solvedLocally: true, desktopPhotoSolve: true, feedbackPattern: /\(1,-4\).*\(4,1\).*\(5,4\)/ },
+  { name: '1326-compact-rotation-mismatched-point-falls-back', type: 'single_choice',
+    stem: compactRotationStem.replace("则 $P'$", "则 $Q'$"), options: compactRotationOptions, key: 'C', submitted: 'B',
+    verified: null, verdict: 'unclear', expected: 'unclear', feedback: '题干没有定义 Q′。', desktopPhotoSolve: true },
   { name: '1326-clockwise-rotation-preserves-incorrect-verdict', type: 'single_choice', stem: liveRotationStem.replace('逆时针', '顺时针'),
     options: liveRotationOptions,
     key: 'B', submitted: 'B', verified: ['B'], verdict: 'correct', feedback: '选对了。', expected: 'incorrect',
@@ -801,7 +896,8 @@ for (const scenario of [
       requests.push(JSON.parse(init!.body as string))
       const content = { target: '独立判分', hintProvided: false, reply: '核对完成。', decision: 'explain', reason: '已独立求解', question: null,
         assessment: { verdict: scenario.verdict, quote: scenario.submitted, feedback: scenario.feedback },
-        verifiedAnswers: 'invalidProvider' in scenario ? { range: scenario.verified[0] } : scenario.verified, explanation: 'modelExplanation' in scenario ? scenario.modelExplanation : scenario.name === '1233-live-interval' ? liveIntervalMistake : '根据完整题干独立求解。' }
+        optionChecks: scenario.type === 'single_choice' ? options?.map(({ label }) => ({ label, correct: label === scenario.verified?.[0] })) : undefined,
+        verifiedAnswers: 'invalidProvider' in scenario ? { range: scenario.verified?.[0] } : scenario.verified, explanation: 'modelExplanation' in scenario ? scenario.modelExplanation : scenario.name === '1233-live-interval' ? liveIntervalMistake : '根据完整题干独立求解。' }
       return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(content) } }] }), { status: 200 })
     })
   const common = new QuestionCoachingService(f.store, ai)
@@ -836,5 +932,646 @@ for (const scenario of [
     assert.deepEqual(reopened.dialoguePractice?.rounds, assessed.dialoguePractice?.rounds)
     assert.equal(reopened.dialoguePractice?.rounds[0].id, questionId)
     assert.equal(reopened.dialoguePractice?.rounds.length, 1)
+  }
+})
+
+for (const outcome of ['rejected', 'repaired', 'transport-failure']) test(`#1343 拍题单选独立核验 ${outcome}`, async () => {
+  const target = { kind: 'photo-session' as const, id: 'single-choice-1343' }
+  const f = fixture(target, true)
+  const load = f.store.load
+  f.store.load = async (...args) => ({ ...await load(...args), desktopPhotoSolve: true })
+  const stem = '下列哪一个算式的计算结果是 5？'
+  const oldOptions = ['2+3', '10÷2', '7−1', '2×4']
+  const validOptions = ['2+3', '12÷2', '7−1', '2×4']
+  const cases = { generated: 0, verified: 0 }
+  const model = {
+    id: 9, provider: 'deepseek', modelCode: 'deepseek-flash', apiEndpoint: 'https://api.deepseek.com/v1/chat/completions',
+    isActive: 1, connectionStatus: 1, encryptedApiKey: encrypt('synthetic-choice-uniqueness'),
+  }
+  const coach = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] }, $executeRaw: async () => 1 } as any,
+    { get: () => new DeepSeekAdapter() } as any, {} as any, ChatGatewayRouting.disabled(), async (_url, init) => {
+      const { messages } = JSON.parse(String(init?.body))
+      const current = messages.at(-1).content
+      let response: unknown
+      if (messages[0].content.includes('不使用出题者参考答案')) {
+        cases.verified++
+        assert.ok(init?.signal)
+        if (outcome === 'transport-failure' && cases.verified === 2) throw new Error('scope fixture transport failure')
+        const data = JSON.parse(current)
+        assert.equal(data.prompt, stem)
+        assert.equal(data.answer, undefined)
+        response = { optionChecks: data.options.map(option => ({ label: option.label, correct: ['2+3', '10÷2'].includes(option.content) })) }
+      } else {
+        cases.generated++
+        const options = outcome === 'repaired' && cases.generated === 2 ? validOptions : oldOptions
+        if (cases.generated === 2) assert.match(current, /question\.options\.correctness_not_unique/)
+        response = { target: '计算', hintProvided: false, reply: '请独立作答。', reason: '开始练习', assessment: null, decision: 'ask',
+          question: { prompt: stem, questionType: 'single_choice', responseMode: 'choice', answer: 'A', rubric: '逐项计算。',
+            options: options.map((content, index) => ({ label: 'ABCD'[index], content })) } }
+      }
+      return Response.json({ choices: [{ message: { content: JSON.stringify(response) } }] })
+    })
+  const service = new QuestionCoachingService(f.store, coach)
+  const command = { action: 'navigate', viewPhase: 'practice', message: '请出单选题', version: 0, requestId: 'issue-1343-start' }
+  if (outcome === 'transport-failure') {
+    await assert.rejects(() => service.learningAction(8, target, command),
+      (error: any) => error.failure === 'choice_verification_unavailable')
+    const pending = await service.coaching(8, target)
+    assert.equal(pending.dialoguePending?.requestId, command.requestId)
+    assert.equal(pending.dialoguePractice?.rounds.length ?? 0, 0)
+    assert.deepEqual(cases, { generated: 2, verified: 2 })
+    return
+  }
+  const started = await service.learningAction(8, target, command)
+  assert.equal(started.canComplete, false)
+  if (outcome === 'repaired') {
+    assert.deepEqual(started.dialoguePractice?.rounds.map(round => round.options.map(option => option.content)), [validOptions])
+    assert.deepEqual(started.dialoguePractice?.rounds[0].responses, [])
+  } else {
+    assert.equal(started.dialoguePractice?.rounds.length, 0)
+    assert.match(started.messages.at(-1)?.content || '', /换一道练习/)
+  }
+  assert.deepEqual(cases, { generated: 2, verified: 2 })
+  assert.deepEqual(await service.learningAction(8, target, command), started)
+  assert.deepEqual(await service.coaching(8, target), started)
+  assert.deepEqual(cases, { generated: 2, verified: 2 })
+})
+
+for (const typed of [false, true]) test(`#1343 历史歧义单选提交 B，保留待确认回执且不扣错（${typed ? '显式题型' : '旧无题型'}）`, async () => {
+  const target = { kind: 'photo-session' as const, id: 'historical-choice-1343' }
+  const f = fixture(target, true)
+  const load = f.store.load
+  f.store.load = async (...args) => ({ ...await load(...args), desktopPhotoSolve: true })
+  f.ai.dialoguePracticeTurn = async () => ({ target: '计算', hintProvided: false, reply: '请作答。', reason: '旧题', decision: 'ask',
+    assessment: null, question: { prompt: '下列哪一个算式的计算结果是 5？', responseMode: 'choice', ...(typed ? { questionType: 'single_choice' } : {}),
+      answer: 'A', rubric: '旧草稿仅记录 A', options: [{ label: 'A', content: '2+3' }, { label: 'B', content: '10÷2' }] } })
+  const started = await f.common.learningAction(8, target, { action: 'navigate', viewPhase: 'practice', message: '', version: 0, requestId: 'old-1343-open' })
+  let checks = 0
+  let gradingPrompt = ''
+  const coach = Object.create(StudentWrongQuestionAiAnalysisService.prototype)
+  coach.learningJsonMessages = async (_name, prompt, _messages, validate) => {
+    gradingPrompt = prompt
+    checks++
+    return validate({ target: '计算', hintProvided: false, reply: '核对完成。', reason: '发现多解', decision: 'explain', question: null,
+      verifiedAnswers: ['A'], optionChecks: [{ label: 'A', correct: true }, { label: 'B', correct: true }],
+      explanation: '两项都等于 5。', assessment: { verdict: 'incorrect', quote: 'B', feedback: '旧判分会称作答有误。' } })
+  }
+  const service = new QuestionCoachingService(f.store, coach)
+  const command = { action: 'dialogue_answer', message: 'B', questionId: 'old-1343-open', version: started.version, requestId: 'old-1343-submit' }
+  const saved = await service.learningAction(8, target, command)
+  assert.equal(saved.dialoguePractice?.rounds[0].responses.length, 1)
+  assert.equal(saved.dialoguePractice?.rounds[0].responses[0].answer, 'B')
+  assert.equal(saved.dialoguePractice?.rounds[0].responses[0].verdict, 'unclear')
+  assert.equal(saved.dialoguePractice?.progress.incorrectStreak, 0)
+  assert.equal(saved.canComplete, false)
+  assert.match(gradingPrompt, /optionChecks 包含全部选项/)
+  assert.deepEqual(await service.coaching(8, target), saved)
+  assert.deepEqual(await service.learningAction(8, target, command), saved)
+  assert.equal(checks, 1)
+})
+
+const rotationAngleStem = String.raw`将 $\triangle ABC$ 绕点 $A$ 顺时针旋转 $60^\circ$ 得到 $\triangle AB'C'$（点 $B$ 的对应点是 $B'$，点 $C$ 的对应点是 $C'$），连接 $BB'$。若 $\angle B'BC=25^\circ$，则 $\angle ABC$ 的大小是（　　）`
+const rotationAngleOptions = ['60°', '85°', '35°', '55°'].map((content, index) => ({ label: 'ABCD'[index], content }))
+const rotationAngleQuestion = { prompt: rotationAngleStem, responseMode: 'choice', questionType: 'single_choice',
+  options: rotationAngleOptions, answer: 'B', rubric: '按旋转性质核对角度。' }
+const rotatedAngleStem = String.raw`将 $\triangle ABC$ 绕点 $A$ 逆时针旋转 $60^\circ$ 得到 $\triangle A′B′C′$，点 $B$ 的对应点是 $B′$，点 $C$ 的对应点是 $C′$。连接 $BB′$，若 $\angle B′BC=25^\circ$，则 $\angle BB′C′$ 的大小是（ ）`
+const rotatedAngleQuestion = { ...rotationAngleQuestion, prompt: rotatedAngleStem, answer: 'A',
+  options: ['95°', '85°', '60°', '35°'].map((content, index) => ({ label: 'ABCD'[index], content })) }
+const rotationAngleDraft = { target: '三角形旋转', hintProvided: false, reply: '请独立作答。', reason: '开始练习', assessment: null,
+  decision: 'ask', question: rotationAngleQuestion }
+const unrelatedRotationDiagram = { type: 'geometry', points: [
+  { id: 'D', label: 'D', x: 30, y: 66 }, { id: 'E', label: 'E', x: 62, y: 66 }, { id: 'F', label: 'F', x: 49, y: 36 },
+], segments: [{ from: 'D', to: 'E' }, { from: 'D', to: 'F' }, { from: 'E', to: 'F' }] }
+const positionedRotationDiagram = { type: 'geometry' as const, points: [
+  { id: 'B', label: 'B', x: 52, y: 66 }, { id: 'A', label: 'A', x: 82, y: 66 },
+  { id: 'Bp', label: 'B′', x: 67, y: 40 }, { id: 'C', label: 'C', x: 54.6, y: 36.1 },
+], segments: [{ from: 'B', to: 'A' }, { from: 'B', to: 'Bp' }, { from: 'C', to: 'B' }] }
+
+test('#1343 旋转后角按原三角形区分共线退化与有效解', () => {
+  const angles = (rotation: number, given: number) => rotatedAngleStem
+    .replace('60^', `${rotation}^`).replace('25^', `${given}^`)
+  assert.equal(detectPhotoPracticeAngleAmbiguity(angles(90, 45)), false, '一个候选使原三角形共线，另一候选唯一')
+  assert.equal(detectPhotoPracticeAngleAmbiguity(angles(80, 80)), true, '转后角等于 180° 的候选仍可能来自有效三角形')
+  assert.equal(detectPhotoPracticeAngleAmbiguity(rotatedAngleStem, positionedRotationDiagram), false, '原顶点清晰三射线能确定方位')
+})
+
+for (const { description, originalDiagram, repair, rotated } of [
+  { description: '纠正后仍有两个成立答案时不下发', originalDiagram: undefined, repair: null },
+  { description: '补充方位文字后可判对并完成', originalDiagram: undefined, repair: 'text' },
+  { description: '无关配图也不能下发', originalDiagram: unrelatedRotationDiagram, repair: null },
+  { description: '只标出点但没有画出第三条射线也不能下发', originalDiagram: { ...positionedRotationDiagram, segments: positionedRotationDiagram.segments.slice(0, 2) }, repair: null },
+  { description: '有效配图明确三条射线后可判对并完成', originalDiagram: undefined, repair: 'diagram' },
+  { description: '生产旋转后角有 95° 和 145°，只列出 95° 仍不能下发', originalDiagram: undefined, repair: null, rotated: true },
+  { description: '生产旋转后角补足方位后可判对并完成', originalDiagram: undefined, repair: 'text', rotated: true },
+]) test(`#1343 无方位旋转单选 ${description}`, async () => {
+  const target = { kind: 'photo-session' as const, id: 'rotation-angle-1343' }
+  const f = fixture(target, true)
+  const load = f.store.load
+  f.store.load = async (...args) => ({ ...await load(...args), desktopPhotoSolve: true })
+  process.env.ENCRYPTION_KEY ||= 'photo-coaching-test-key-32-characters'
+  const question = rotated ? rotatedAngleQuestion : rotationAngleQuestion
+  const positioned = rotated
+    ? rotatedAngleStem.replace('，则', '，且点 C 和点 A 位于直线 BB′ 的同一侧，则')
+    : rotationAngleStem.replace(String.raw`则 $\angle ABC$`, String.raw`且射线 $BB'$ 位于 $\angle ABC$ 的内部，则 $\angle ABC$`)
+  const illustrated = `如图，${question.prompt}`
+  const originalQuestion = { ...question, ...(originalDiagram ? { prompt: illustrated, diagram: originalDiagram } : {}) }
+  const repairedQuestion = repair === 'text' ? { ...question, prompt: positioned }
+    : repair === 'diagram' ? { ...question, prompt: illustrated, diagram: positionedRotationDiagram } : originalQuestion
+  const model = { id: 9, provider: 'deepseek', modelCode: 'deepseek-flash', apiEndpoint: 'https://api.deepseek.com/v1/chat/completions',
+    isActive: 1, connectionStatus: 1, encryptedApiKey: encrypt('synthetic-rotation-angle-1343') }
+  const answer = question.answer
+  const optionChecks = question.options.map(({ label }) => ({ label, correct: label === answer }))
+  let drafted = 0
+  const coach = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] }, $executeRaw: async () => 1 } as any,
+    { get: () => new DeepSeekAdapter() } as any, {} as any, ChatGatewayRouting.disabled(), async (_url, init) => {
+      const { messages } = JSON.parse(String(init?.body))
+      const system = messages[0].content as string
+      let response: unknown
+      if (system.includes('不使用出题者参考答案')) response = { optionChecks }
+      else if (system.includes('独立判分，只使用 currentQuestion')) {
+        const explanation = rotated ? '由 C 与 A 同侧可知，旋转后所求角为 180°−(60°+25°)=95°。'
+          : '射线 BB′ 在角 ABC 内部，两个角相加得到 85°。'
+        response = { target: '三角形旋转', hintProvided: false, reply: '核对完成。', reason: explanation, decision: 'explain', question: null,
+          verifiedAnswers: [answer], optionChecks, explanation, assessment: { verdict: 'correct', quote: answer, feedback: explanation } }
+      } else {
+        drafted++
+        response = { ...rotationAngleDraft, question: drafted === 2 ? repairedQuestion : originalQuestion }
+      }
+      return Response.json({ choices: [{ message: { content: JSON.stringify(response) } }] })
+    })
+  const service = new QuestionCoachingService(f.store, coach)
+  const started = await service.learningAction(8, target, { action: 'navigate', viewPhase: 'practice', message: '请出单选题', version: 0, requestId: 'rotation-angle-start' })
+  if (!repair) {
+    assert.equal(started.dialoguePractice?.rounds.length, 0, '条件不足的题不能作为单选题发放')
+    assert.match(started.messages.at(-1)?.content || '', /换一道练习/)
+    return
+  }
+  const round = started.dialoguePractice!.rounds[0]
+  assert.equal(round.prompt, repairedQuestion.prompt, '学生只能收到补齐方位的题卡')
+  assert.deepEqual(round.diagram, repair === 'diagram' ? positionedRotationDiagram : undefined)
+  const graded = await service.learningAction(8, target, { action: 'dialogue_answer', message: answer, questionId: round.id,
+    version: started.version, requestId: 'rotation-angle-answer' })
+  assert.equal(graded.dialoguePractice?.rounds[0].responses[0].verdict, 'correct')
+  assert.equal(graded.canComplete, true)
+  const completed = await service.learningAction(8, target, { action: 'complete', version: graded.version, requestId: 'rotation-angle-complete', message: '' })
+  assert.ok(completed.completion)
+  assert.deepEqual(await service.coaching(8, target), completed)
+})
+
+for (const { question, diagram, description } of [
+  { question: rotationAngleQuestion, diagram: undefined, description: '无图' },
+  { question: rotationAngleQuestion, diagram: unrelatedRotationDiagram, description: '无关配图' },
+  { question: rotatedAngleQuestion, diagram: undefined, description: '生产旋转后角 95°／145°' },
+]) test(`#1343 历史无方位旋转单选提交 C 保留待确认回执且不解锁完成（${description}）`, async () => {
+  const target = { kind: 'photo-session' as const, id: 'old-rotation-angle-1343' }
+  const f = fixture(target, true)
+  const load = f.store.load
+  f.store.load = async (...args) => ({ ...await load(...args), desktopPhotoSolve: true })
+  f.ai.dialoguePracticeTurn = async () => ({ ...rotationAngleDraft, question: { ...question, ...(diagram ? { diagram } : {}) } })
+  const started = await f.common.learningAction(8, target, { action: 'navigate', viewPhase: 'practice', message: '', version: 0, requestId: 'old-rotation-open' })
+  const coach = Object.create(StudentWrongQuestionAiAnalysisService.prototype)
+  coach.learningJsonMessages = async (_name, _prompt, _messages, validate) => {
+    const explanation = `未核对方位，假设只有选项 ${question.answer} 成立。`
+    return validate({ target: '三角形旋转', hintProvided: false, reply: '核对完成。', reason: explanation, decision: 'explain', question: null,
+      verifiedAnswers: [question.answer], optionChecks: question.options.map(({ label }) => ({ label, correct: label === question.answer })), explanation,
+      assessment: { verdict: 'incorrect', quote: 'C', feedback: explanation } })
+  }
+  const service = new QuestionCoachingService(f.store, coach)
+  const command = { action: 'dialogue_answer', message: 'C', questionId: started.dialoguePractice!.rounds[0].id,
+    version: started.version, requestId: 'old-rotation-submit' }
+  const graded = await service.learningAction(8, target, command)
+  const responses = graded.dialoguePractice!.rounds[0].responses
+  assert.equal(responses.length, 1)
+  assert.equal(responses[0].answer, 'C')
+  assert.equal(responses[0].verdict, 'unclear')
+  assert.equal(graded.dialoguePractice?.progress.incorrectStreak, 0)
+  assert.equal(graded.canComplete, false)
+  assert.deepEqual(await service.coaching(8, target), graded)
+  assert.deepEqual(await service.learningAction(8, target, command), graded)
+  await assert.rejects(service.learningAction(8, target, { action: 'complete', version: graded.version, requestId: 'old-rotation-complete', message: '' }), /先完成并答对/)
+})
+
+const translationStem = String.raw`在平面直角坐标系中，点 $A(0,0)$，点 $B(2,0)$ 绕同一点旋转后分别得到 $A'(1,1)$，$B'(3,1)$，则旋转中心的坐标是（　　）`
+const translationOptions = [
+  { label: 'A', content: '$(1,1)$' }, { label: 'B', content: '$(2,0)$' },
+  { label: 'C', content: '$(0,1)$' }, { label: 'D', content: '$(-1,0)$' },
+]
+
+test('#1344 同向平移矛盾检测只拦截题面自相矛盾的旋转中心题', () => {
+  const ask = (body: string) => String.raw`点 $A(0,0)$，点 $B(2,0)$ ${body}，则旋转中心的坐标是（　　）`
+  const contradicted = (stem: string) => detectPhotoPracticeTranslationContradiction(stem, translationOptions)
+  assert.equal(contradicted(translationStem), true)
+  const noCenterOptions = [...translationOptions.slice(0, 3), { label: 'D', content: '不存在旋转中心' }]
+  assert.equal(detectPhotoPracticeTranslationContradiction(translationStem, noCenterOptions), false, '有「不存在」选项的题可正常作答')
+  const correspondingPoints = '点 A(0,0)、B(2,0) 分别对应 A′(1,1)、B′(3,1)'
+  assert.equal(contradicted(correspondingPoints + '，问是否存在旋转中心使这两组对应点由同一次旋转得到？'), false, '询问存在性是有效的单选题')
+  assert.equal(contradicted(correspondingPoints + '，问旋转中心是否存在？'), false, '问旋转中心是否存在时也允许答不存在')
+  assert.equal(contradicted('点 A(0,0)、B(2,0) 绕同一点旋转后分别变成 A′(1,1)、B′(3,1)，求旋转中心坐标。'), true)
+  assert.equal(contradicted('A(0,0)、B(2,0) 绕同一点旋转后分别变成 A′(1,1)、B′(3,1)，问旋转中心。'), true)
+  assert.equal(contradicted(ask(String.raw`绕点 $O$ 旋转后分别得到 $A'(1,1)$，$B'(1,-1)$`)), false, '对应点位移相反的旋转合法')
+  assert.equal(contradicted(ask(String.raw`绕某点旋转后分别得到 $A'(2,0)$，$B'(0,0)$`)), false, '180° 旋转存在中心')
+  assert.equal(contradicted(ask(String.raw`绕某点旋转后分别得到 $A(0,0)$，$B(2,0)$`)), false, '位移为零不判定')
+  assert.equal(contradicted(String.raw`点 $A(1,1)$，点 $B(1,1)$ 绕同一点旋转后分别得到 $A'(2,2)$，$B'(2,2)$，则旋转中心的坐标是（　　）`), false, '线段退化时不判定')
+  assert.equal(contradicted(String.raw`点 $A(0,0)$，点 $B(2,0)$ 绕旋转中心 $O(1,2)$ 旋转后分别得到 $A'(1,1)$，$B'(3,1)$，则旋转角度是（　　）`), false, '已给中心坐标的题不在本单范围')
+  assert.equal(contradicted(ask(String.raw`绕同一点旋转后分别得到 $A'(1,1)$，$B'(4,1)$`)), false, '位移不同留给独立核对')
+  assert.equal(contradicted(String.raw`点 $A(0,0)$，点 $B(2,0)$ 平移后分别得到 $A'(1,1)$，$B'(3,1)$，则平移的距离是（　　）`), false, '没有旋转中心字样不拦截')
+})
+
+for (const outcome of ['rejected', 'repaired']) test(`#1344 桌面单选同向平移矛盾题 ${outcome === 'rejected' ? '一次纠正仍拦截并保留重试' : '纠正为合法旋转题后交付'}`, async () => {
+  const target = { kind: 'photo-session' as const, id: 'translation-contradiction-1344' }
+  const f = fixture(target, true)
+  const load = f.store.load
+  f.store.load = async (...args) => ({ ...await load(...args), desktopPhotoSolve: true })
+  process.env.ENCRYPTION_KEY ||= 'photo-coaching-test-key-32-characters'
+  const counts = { generated: 0, verified: 0 }
+  const model = { id: 9, provider: 'deepseek', modelCode: 'deepseek-flash', apiEndpoint: 'https://api.deepseek.com/v1/chat/completions', isActive: 1, connectionStatus: 1, encryptedApiKey: encrypt('synthetic-translation-contradiction') }
+  const legitStem = String.raw`在平面直角坐标系中，点 $A(0,0)$，点 $B(2,0)$ 绕点 $O$ 旋转后分别得到 $A'(1,1)$，$B'(1,-1)$，则旋转中心的坐标是（　　）`
+  const legitOptions = [{ label: 'A', content: '$(1,0)$' }, { label: 'B', content: '$(0,1)$' }, { label: 'C', content: '$(1,1)$' }, { label: 'D', content: '$(1,-1)$' }]
+  const draft = (stem: string, options: Array<{ label: string; content: string }>) => ({ target: '坐标旋转', hintProvided: false, reply: '请独立作答。', reason: '变式练习', assessment: null, decision: 'ask',
+    question: { prompt: stem, questionType: 'single_choice', responseMode: 'choice', answer: 'A', rubric: '按旋转性质核对对应点。', options } })
+  const coach = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] }, $executeRaw: async () => 1 } as any,
+    { get: () => new DeepSeekAdapter() } as any, {} as any, ChatGatewayRouting.disabled(), async (_url, init) => {
+      const { messages } = JSON.parse(String(init?.body))
+      if (messages[0].content.includes('不使用出题者参考答案')) {
+        counts.verified++
+        const data = JSON.parse(messages.at(-1).content)
+        const checks = { optionChecks: data.options.map((option: any) => ({ label: option.label, correct: option.label === 'A' })) }
+        return Response.json({ choices: [{ message: { content: JSON.stringify(checks) } }] })
+      }
+      counts.generated++
+      if (counts.generated === 2) assert.match(messages.at(-1).content, /question\.rotation\.translation_contradiction/)
+      return Response.json({ choices: [{ message: { content: JSON.stringify(outcome === 'repaired' && counts.generated === 2
+        ? draft(legitStem, legitOptions) : draft(translationStem, translationOptions)) } }] })
+    })
+  const service = new QuestionCoachingService(f.store, coach)
+  const command = { action: 'navigate', viewPhase: 'practice', message: '请出单选题', version: 0, requestId: 'issue-1344-start' }
+  const started = await service.learningAction(8, target, command)
+  assert.equal(started.canComplete, false)
+  assert.deepEqual(counts, outcome === 'rejected' ? { generated: 2, verified: 0 } : { generated: 2, verified: 1 }, '矛盾题稿本地拦截，不消耗独立核对')
+  if (outcome === 'repaired') {
+    assert.deepEqual(started.dialoguePractice?.rounds.map(round => round.options.map(option => option.content)), [legitOptions.map(option => option.content)])
+    assert.deepEqual(started.dialoguePractice?.rounds[0].responses, [])
+  } else {
+    assert.equal(started.dialoguePractice?.rounds.length, 0)
+    assert.match(started.messages.at(-1)?.content || '', /换一道练习/)
+  }
+  assert.deepEqual(await service.learningAction(8, target, command), started)
+  assert.deepEqual(await service.coaching(8, target), started)
+  assert.deepEqual(counts, outcome === 'rejected' ? { generated: 2, verified: 0 } : { generated: 2, verified: 1 }, '重放不追加模型调用')
+})
+
+test('#1344 历史同向平移矛盾题提交后保留一条暂未判定回执且不扣错', async () => {
+  const target = { kind: 'photo-session' as const, id: 'historical-translation-1344' }
+  const f = fixture(target, true)
+  const load = f.store.load
+  f.store.load = async (...args) => ({ ...await load(...args), desktopPhotoSolve: true })
+  f.ai.dialoguePracticeTurn = async () => ({ target: '坐标旋转', hintProvided: false, reply: '请作答。', reason: '旧题', decision: 'ask', assessment: null,
+    question: { prompt: translationStem, questionType: 'single_choice', responseMode: 'choice', answer: 'A', rubric: '旧草稿仅记录 A', options: translationOptions } })
+  const started = await f.common.learningAction(8, target, { action: 'navigate', viewPhase: 'practice', message: '', version: 0, requestId: 'old-1344-open' })
+  let gradingCalls = 0
+  const coach = Object.create(StudentWrongQuestionAiAnalysisService.prototype)
+  coach.learningJsonMessages = async () => { gradingCalls++; throw new Error('矛盾题判分必须本地落 unclear，不应再调用模型') }
+  const service = new QuestionCoachingService(f.store, coach)
+  const command = { action: 'dialogue_answer', message: 'A', questionId: 'old-1344-open', version: started.version, requestId: 'old-1344-submit' }
+  const saved = await service.learningAction(8, target, command)
+  assert.equal(saved.dialoguePractice?.rounds[0].responses.length, 1)
+  assert.equal(saved.dialoguePractice?.rounds[0].responses[0].answer, 'A')
+  assert.equal(saved.dialoguePractice?.rounds[0].responses[0].verdict, 'unclear')
+  assert.match(saved.dialoguePractice?.rounds[0].responses[0].feedback || '', /平移/)
+  assert.equal(saved.dialoguePractice?.progress.incorrectStreak, 0)
+  assert.equal(saved.canComplete, false)
+  assert.deepEqual(await service.coaching(8, target), saved)
+  assert.deepEqual(await service.learningAction(8, target, command), saved)
+  assert.equal(gradingCalls, 0)
+  await assert.rejects(service.learningAction(8, target, { action: 'complete', version: saved.version, requestId: 'old-1344-complete', message: '' }), /先完成并答对/)
+})
+
+test('#1344 历史不等长线段重合题选择 B 保留暂未判定且不能完成', async () => {
+  const target = { kind: 'photo-session' as const, id: 'historical-segment-overlap-1344' }
+  const f = fixture(target, true)
+  const load = f.store.load
+  f.store.load = async (...args) => ({ ...await load(...args), desktopPhotoSolve: true })
+  const prompt = '在 △ABC 中，AB = 6 cm，AC = 4 cm，∠BAC = 80°。将 △ABC 绕点 A 逆时针旋转，使 AB 与 AC 重合，点 B 的对应点为 B′，点 C 的对应点为 C′。下列结论正确的是（　）。'
+  const options = ['旋转角为100°', 'AB′=6 cm', 'AC′=6 cm', '∠B′AC′=100°']
+    .map((content, index) => ({ label: 'ABCD'[index], content }))
+  f.ai.dialoguePracticeTurn = async () => ({ target: '旋转性质', hintProvided: false, reply: '请作答。', reason: '旧题', decision: 'ask', assessment: null,
+    question: { prompt, questionType: 'single_choice', responseMode: 'choice', answer: 'B', rubric: '旧题记录 B', options } })
+  const started = await f.common.learningAction(8, target, { action: 'navigate', viewPhase: 'practice', message: '', version: 0, requestId: 'old-segment-open' })
+  const { common, requests } = brokenPhotoDialogue(f, () => JSON.stringify({
+    target: '旋转性质', hintProvided: false, reply: '选对了。', reason: '旋转保持长度。', decision: 'explain', question: null,
+    verifiedAnswers: ['B'], explanation: 'AB′=6 cm。',
+    optionChecks: options.map(({ label }) => ({ label, correct: label === 'B' })),
+    assessment: { verdict: 'correct', quote: 'B', feedback: '选对了。' },
+  }))
+  const command = { action: 'dialogue_answer', message: 'B', questionId: 'old-segment-open', version: started.version, requestId: 'old-segment-submit' }
+  const saved = await common.learningAction(8, target, command)
+  const responses = saved.dialoguePractice?.rounds[0].responses
+  assert.equal(responses?.length, 1)
+  assert.equal(responses?.[0].answer, 'B')
+  assert.equal(responses?.[0].verdict, 'unclear')
+  assert.match(responses?.[0].feedback || '', /不等长的线段/)
+  assert.equal(saved.dialoguePractice?.progress.incorrectStreak, 0)
+  assert.equal(saved.canComplete, false)
+  assert.deepEqual(await common.coaching(8, target), saved)
+  assert.deepEqual(await common.learningAction(8, target, command), saved)
+  assert.equal(requests.length, 0)
+  await assert.rejects(common.learningAction(8, target, { action: 'complete', version: saved.version, requestId: 'old-segment-complete', message: '' }), /先完成并答对/)
+})
+
+const liveTriangleFillIn = '将一块含 30° 角的直角三角板 ABC（∠C=90°，∠B=30°）绕点 A 按顺时针方向旋转到 △AB₁C₁ 的位置，使点 C、A、B₁ 在同一条直线上。旋转角等于 ______ 度。'
+const liveTriangleFillInCard = { prompt: liveTriangleFillIn, questionType: 'fill_blank' as const, responseMode: 'open' as const,
+  answer: '120', rubric: '按三角板方位计算旋转角。', blanks: [{ id: 'angle' }] }
+const liveTriangleFillInDraft = { target: '旋转角度', hintProvided: false, reply: '请独立作答。', reason: '开始练习',
+  assessment: null, decision: 'ask' as const, question: liveTriangleFillInCard }
+
+test('#1354 生产首张共线旋转填空在一次点击内重新出题并回读', async t => {
+  t.mock.method(Math, 'random', () => 0.9)
+  const target = { kind: 'photo-session' as const, id: 'first-rotation-fill-in-1354' }
+  const f = fixture(target)
+  const load = f.store.load
+  f.store.load = async (...args) => ({ ...await load(...args), desktopPhotoSolve: true })
+  const ordered = '从射线 AC 顺时针转过 60° 到达射线 AB。' + liveTriangleFillIn
+    .replace('B₁ 在', 'B₁ 依次在').replace('旋转到', '旋转不到一周，到')
+  const positioned = { ...liveTriangleFillInCard, prompt: ordered }
+  const { common, requests } = brokenPhotoDialogue(f, body => {
+    const regenerates = body.messages.at(-1).content.includes('丢弃上一份题稿，重新出一道题')
+    return JSON.stringify({ ...liveTriangleFillInDraft, question: regenerates ? positioned : liveTriangleFillInCard })
+  })
+  const command = { action: 'navigate', message: '', viewPhase: 'practice', version: 0, requestId: 'first-rotation-fill-in' }
+  const opened = await common.learningAction(8, target, command)
+  assert.deepEqual(opened.dialoguePractice?.rounds.map(round => round.prompt), [ordered], '不得展示缺少初始方位和终止射线的生产坏题')
+  assert.equal(opened.canComplete, false)
+  assert.equal(requests.length, 2)
+  assert.match(requests[1].messages.at(-1).content, /question\.rotation\.initial_orientation_required/)
+  assert.deepEqual(await common.learningAction(8, target, command), opened)
+  assert.deepEqual(await common.coaching(8, target), opened)
+  assert.equal(requests.length, 2)
+})
+
+test('#1354 三角板共线题需要初始方位及确定的终止射线', () => {
+  const initial = '从射线 AC 顺时针转过 60° 到达射线 AB。'
+  const fixed = liveTriangleFillIn.replace('在同一条直线上。', '在同一条直线上，射线 AB₁ 与射线 AC 反向。')
+  const diagram = {
+    type: 'geometry' as const,
+    points: [
+      { id: 'a', label: 'A', x: 50, y: 50 }, { id: 'b', label: 'B', x: 70, y: 85 },
+      { id: 'c', label: 'C', x: 90, y: 50 }, { id: 'b1', label: 'B₁', x: 10, y: 50 },
+    ],
+    segments: [{ from: 'a', to: 'b' }, { from: 'a', to: 'c' }, { from: 'a', to: 'b1' }],
+  }
+  const rayWords = liveTriangleFillIn.replace('点 C、A、B₁ 在同一条直线上', '射线 AB₁ 与 AC 共线')
+  const alignedRays = rayWords.replace('射线 AB₁ 与 AC 共线', '射线 AB₁ 与射线 AC 反向')
+  assert.equal(missingTriangleBoardOrientation(liveTriangleFillIn.replace(/旋转角等于.*$/, '求转角。')), true)
+  assert.equal(missingTriangleBoardOrientation(rayWords), true)
+  assert.equal(missingTriangleBoardOrientation(alignedRays), true)
+  assert.equal(missingTriangleBoardOrientation(initial + alignedRays), false)
+  assert.equal(missingTriangleBoardOrientation(initial + liveTriangleFillIn), true)
+  assert.equal(missingTriangleBoardOrientation(fixed), true)
+  assert.equal(missingTriangleBoardOrientation(initial + fixed), false)
+  assert.equal(missingTriangleBoardOrientation(liveTriangleFillIn, { ...diagram, segments: diagram.segments.slice(0, 2) }), true)
+  assert.equal(missingTriangleBoardOrientation(liveTriangleFillIn, diagram), false)
+  assert.equal(missingTriangleBoardOrientation('将三角板绕点 A 顺时针旋转 30°，求点 B 的坐标。'), false)
+})
+
+test('#1354 历史共线旋转填空保留作答且不强行判分', async () => {
+  const target = { kind: 'photo-session' as const, id: 'historical-rotation-fill-in-1354' }
+  const f = fixture(target)
+  const load = f.store.load
+  f.store.load = async (...args) => ({ ...await load(...args), desktopPhotoSolve: true })
+  f.ai.dialoguePracticeTurn = async () => liveTriangleFillInDraft
+  const opened = await f.common.learningAction(8, target, { action: 'navigate', viewPhase: 'practice', message: '',
+    version: 0, requestId: 'old-rotation-fill-in-open' })
+  const answer = JSON.stringify({ answers: [{ id: 'angle', value: '60' }] })
+  let gradingCalls = 0
+  const coach = Object.create(StudentWrongQuestionAiAnalysisService.prototype)
+  coach.learningJsonMessages = async (_name, _prompt, _messages, validate) => {
+    gradingCalls++
+    return validate({ ...liveTriangleFillInDraft, question: null, decision: 'explain', reply: '核对完成。',
+      verifiedAnswers: ['120'], explanation: '假定旋转后的射线与 AC 反向。',
+      assessment: { verdict: 'incorrect', quote: answer, feedback: '本次答案不正确。' } })
+  }
+  const service = new QuestionCoachingService(f.store, coach)
+  const command = { action: 'dialogue_answer', message: answer, questionId: opened.dialoguePractice!.rounds[0].id,
+    version: opened.version, requestId: 'old-rotation-fill-in-submit' }
+  const saved = await service.learningAction(8, target, command)
+  const responses = saved.dialoguePractice!.rounds[0].responses
+  assert.equal(responses.length, 1)
+  assert.equal(responses[0].answer, answer)
+  assert.equal(responses[0].verdict, 'unclear')
+  assert.match(responses[0].feedback, /初始方位/)
+  assert.equal(saved.dialoguePractice?.progress.incorrectStreak, 0)
+  assert.equal(saved.canComplete, false)
+  assert.deepEqual(await service.coaching(8, target), saved)
+  assert.deepEqual(await service.learningAction(8, target, command), saved)
+  assert.equal(gradingCalls, 0)
+})
+
+const triangleAroundA = '将一块含 30° 角的直角三角板 ABC（∠BAC=30°，∠ACB=90°）绕点 A 按顺时针方向旋转到△AB₁C₁的位置。若点 B、A、C₁ 在同一条直线上，且 C₁ 落在射线 AB 的反向延长线上，则旋转角等于（ ）'
+const triangleAroundC = '在直角三角板 ABC 中，∠ACB=90°。将三角板绕点 C 顺时针旋转，使点 B 落在 CA 的反向延长线上。求顺时针旋转的角度。'
+const triangleOptions = ['90°', '60°', '120°', '150°'].map((content, index) => ({ label: 'ABCD'[index], content }))
+
+for (const { prompt, submitted, typed } of [
+  { prompt: triangleAroundC, submitted: 'A', typed: false },
+  { prompt: triangleAroundA, submitted: 'D', typed: true },
+]) test(`#1354 历史缺方位三角板保留待确认回执（${submitted}）`, async () => {
+  const target = { kind: 'photo-session' as const, id: 'historical-triangle-1354' }
+  const f = fixture(target, true)
+  const load = f.store.load
+  f.store.load = async (...args) => ({ ...await load(...args), desktopPhotoSolve: true })
+  const question = { prompt, responseMode: 'choice', ...(typed ? { questionType: 'single_choice' } : {}),
+    answer: 'B', rubric: '旧判据', options: triangleOptions }
+  f.ai.dialoguePracticeTurn = async () => ({ target: '旋转角度', hintProvided: false, reply: '请作答。', reason: '旧题',
+    decision: 'ask', assessment: null, question })
+  const opened = await f.common.learningAction(8, target, { action: 'navigate', viewPhase: 'practice', message: '', version: 0, requestId: 'old-triangle-open' })
+  let checks = 0
+  const coach = Object.create(StudentWrongQuestionAiAnalysisService.prototype)
+  coach.learningJsonMessages = async (_name, _prompt, _messages, validate) => {
+    checks++
+    return validate({ target: '旋转角度', hintProvided: false, reply: '核对完成。', reason: '已求解', decision: 'explain', question: null,
+      verifiedAnswers: ['B'], optionChecks: triangleOptions.map(({ label }) => ({ label, correct: label === 'B' })),
+      explanation: '180°−90°=60°。', assessment: { verdict: 'incorrect', quote: submitted, feedback: '选错了。' } })
+  }
+  const service = new QuestionCoachingService(f.store, coach)
+  const command = { action: 'dialogue_answer', message: submitted, questionId: opened.dialoguePractice!.rounds[0].id,
+    version: opened.version, requestId: 'old-triangle-submit' }
+  const saved = await service.learningAction(8, target, command)
+  const responses = saved.dialoguePractice!.rounds[0].responses
+  assert.equal(responses.length, 1)
+  assert.equal(responses[0].answer, submitted)
+  assert.equal(responses[0].verdict, 'unclear')
+  assert.match(responses[0].feedback, /初始方位/)
+  assert.doesNotMatch(responses[0].feedback, /180°−90°=60°/)
+  assert.equal(saved.dialoguePractice?.progress.incorrectStreak, 0)
+  assert.equal(saved.canComplete, false)
+  assert.deepEqual(await service.coaching(8, target), saved)
+  assert.deepEqual(await service.learningAction(8, target, command), saved)
+  assert.equal(checks, 0)
+})
+
+for (const { description, orientation, figure, correct, degrees } of [
+  { description: '修复仍缺方位', orientation: '', figure: '', correct: '', degrees: 0 },
+  { description: '上方但没有基准方向', orientation: '点 C 位于直线 AB 的上方。', figure: '', correct: '', degrees: 0 },
+  { description: '向右基准的上方', orientation: '射线 AB 水平向右，点 C 位于直线 AB 的上方。', figure: '', correct: 'C', degrees: 210 },
+  { description: '向右基准的下方', orientation: '射线 AB 水平向右，点 C 位于直线 AB 的下方。', figure: '', correct: 'D', degrees: 150 },
+  { description: '从 AB 逆时针到 AC', orientation: '从射线 AB 逆时针转过 30° 到达射线 AC。', figure: '', correct: 'C', degrees: 210 },
+  { description: '变式题图', orientation: '', figure: 'ABC', correct: 'C', degrees: 210 },
+  { description: '无关题图', orientation: '', figure: 'DEF', correct: '', degrees: 0 },
+]) test(`#1354 新三角板单选先核对方位（${description}）`, async () => {
+  const target = { kind: 'photo-session' as const, id: 'new-triangle-1354' }
+  const f = fixture(target, true)
+  const load = f.store.load
+  f.store.load = async (...args) => ({ ...await load(...args), desktopPhotoSolve: true })
+  const repaired = triangleAroundA.replace('若点', `${orientation}若点`)
+  const repairedOptions = triangleOptions.map(option => option.label === 'C' ? { ...option, content: '210°' } : option)
+  const diagram = figure ? {
+    type: 'geometry',
+    points: Array.from(figure, (id, index) => ({ id, label: id, x: [20, 80, 65][index], y: [50, 50, 24][index] })),
+    segments: [{ from: figure[0], to: figure[1] }, { from: figure[0], to: figure[2] }],
+  } : undefined
+  process.env.ENCRYPTION_KEY ||= 'photo-coaching-test-key-32-characters'
+  const model = { id: 9, provider: 'deepseek', modelCode: 'deepseek-flash', apiEndpoint: 'https://api.deepseek.com/v1/chat/completions',
+    isActive: 1, allowStudentSelect: 1, connectionStatus: 1, encryptedApiKey: encrypt('synthetic-triangle-orientation') }
+  const cases = { generated: 0, verified: 0, graded: 0 }
+  const coach = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] }, $executeRaw: async () => 1 } as any,
+    { get: () => new DeepSeekAdapter() } as any, {} as any, ChatGatewayRouting.disabled(), async (_url, init) => {
+      const { messages } = JSON.parse(String(init?.body))
+      const system = messages[0].content as string
+      const input = messages.at(-1).content as string
+      const optionChecks = (answer: string) => triangleOptions.map(({ label }) => ({ label, correct: label === answer }))
+      let response: unknown
+      if (system.includes('不使用出题者参考答案')) {
+        cases.verified++
+        const { prompt, diagram: cardDiagram } = JSON.parse(input)
+        if (cases.generated === 2) {
+          assert.equal(prompt, repaired)
+          if (figure === 'ABC') assert.deepEqual(cardDiagram, diagram)
+        }
+        response = { optionChecks: optionChecks(cases.generated === 1 ? 'D' : correct || 'D') }
+      } else if (system.includes('独立判分，只使用 currentQuestion')) {
+        cases.graded++
+        const { currentQuestion } = JSON.parse(input)
+        assert.equal(currentQuestion.stem, repaired)
+        if (figure === 'ABC') assert.deepEqual(currentQuestion.diagram, diagram)
+        const explanation = `根据 C 的初始方位，顺时针转 ${degrees}°。`
+        response = { target: '旋转角度', hintProvided: false, reply: '核对完成。', reason: explanation, question: null,
+          decision: 'explain', verifiedAnswers: [correct], optionChecks: optionChecks(correct), explanation,
+          assessment: { verdict: 'correct', quote: correct, feedback: explanation } }
+      } else {
+        cases.generated++
+        if (cases.generated === 2) assert.match(input, /question\.rotation\.initial_orientation_required/)
+        response = { target: '旋转角度', hintProvided: false, reply: '请作答。', reason: '开始练习', question: {
+          prompt: cases.generated === 1 ? triangleAroundA : repaired, responseMode: 'choice', questionType: 'single_choice',
+          options: cases.generated === 1 ? triangleOptions : repairedOptions,
+          answer: cases.generated === 1 ? 'D' : correct || 'D', rubric: '按方位核对转角。',
+          ...(cases.generated === 2 && diagram ? { diagram } : {}),
+        }, decision: 'ask', assessment: null }
+      }
+      return Response.json({ choices: [{ message: { content: JSON.stringify(response) } }] })
+    })
+  const service = new QuestionCoachingService(f.store, coach)
+  const command = { action: 'navigate', viewPhase: 'practice', message: '请出单选题', version: 0, requestId: 'triangle-open' }
+  const opened = await service.learningAction(8, target, command)
+  assert.equal(opened.canComplete, false)
+  assert.equal(cases.generated, 2)
+  if (!correct) {
+    assert.equal(cases.verified, 0)
+    assert.equal(opened.dialoguePractice?.rounds.length, 0)
+    assert.match(opened.messages.at(-1)?.content || '', /换一道练习/)
+    assert.deepEqual(await service.coaching(8, target), opened)
+    return
+  }
+  assert.equal(cases.verified, 1)
+  const rounds = opened.dialoguePractice!.rounds
+  assert.deepEqual(rounds.map(round => round.prompt), [repaired])
+  if (figure === 'ABC') assert.deepEqual(rounds[0].diagram, diagram)
+  const saved = await service.learningAction(8, target, { action: 'dialogue_answer', message: correct,
+    version: opened.version, questionId: rounds[0].id, requestId: 'triangle-submit' })
+  const responses = saved.dialoguePractice!.rounds[0].responses
+  assert.equal(responses.length, 1)
+  assert.equal(responses[0].verdict, 'correct')
+  assert.ok(responses[0].feedback.includes(`${degrees}°`))
+  assert.equal(saved.canComplete, true)
+  assert.deepEqual(await service.coaching(8, target), saved)
+  assert.equal(cases.graded, 1)
+})
+
+test('#1456 rejudges deterministic answers with a reason only for a unique solution', async () => {
+  process.env.ENCRYPTION_KEY ||= 'photo-coaching-test-key-32-characters'
+  const model = { id: 9, provider: 'deepseek', modelCode: 'deepseek-flash', apiEndpoint: 'https://api.deepseek.com/v1/chat/completions',
+    isActive: 1, allowStudentSelect: 1, connectionStatus: 1, encryptedApiKey: encrypt('synthetic-deterministic-rejudge') }
+  const ai = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] } } as any,
+    { get: () => new DeepSeekAdapter() } as any, {} as any, ChatGatewayRouting.disabled(), async () => assert.fail('已有独立验算无需请求模型'))
+  const condition = { prompt: liveConditionStem, options: liveConditionOptions, answer: 'B', rubric: '旧草稿', responseMode: 'choice' as const }
+  const correct = await ai.rejudgePhotoChoice(condition, 'A')
+  const incorrect = await ai.rejudgePhotoChoice(condition, 'B')
+  assert.equal(correct.verdict, 'correct')
+  assert.equal(incorrect.verdict, 'incorrect')
+  assert.match(correct.feedback, /2-a.*必要不充分条件/)
+  assert.equal(incorrect.feedback, correct.feedback)
+
+  const length = { ...condition, prompt: '长方形长9米，宽4米。求周长。', options: [{ label: 'A', content: '26 米' }, { label: 'B', content: '13 米' }] }
+  const calculated = await ai.rejudgePhotoChoice(length, 'A')
+  assert.equal(calculated.verdict, 'correct')
+  assert.match(calculated.feedback, /26 米/)
+  const ambiguous = await ai.rejudgePhotoChoice({ ...length, options: [{ label: 'A', content: '26 米' }, { label: 'B', content: '26 米' }] }, 'A')
+  assert.equal(ambiguous.verdict, 'unclear')
+})
+
+test('#1456 rejudges only the selected original receipt, including an older or last round', async () => {
+  const target = { kind: 'photo-session', id: 'historical-english' } as const
+  const { common, ai, store } = fixture(target, true)
+  const exercises = englishPhotoChoices.map((item, index) => ({ ...item,
+    id: index === 0 ? 'sang-round' : 'saw-round', attempt: index === 0 ? 'sang-attempt' : 'saw-attempt',
+  }))
+  const state = newCoaching()
+  state.viewPhase = 'practice'
+  state.dialoguePractice = {
+    status: 'active', target: '一般过去时',
+    rounds: exercises.map((item, index) => ({
+      id: item.id, hinted: false, closed: index === 0,
+      question: { prompt: item.stem, answer: 'A', rubric: '旧草稿', questionType: 'single_choice',
+        responseMode: 'choice', options: item.words.map((content, i) => ({ label: 'ABCD'[i], content })) },
+      responses: [{ verdict: 'unclear', feedback: '证据不足', quote: item.correct, answer: item.correct, requestId: item.attempt,
+        submittedAt: '2026-11-30T10:00:00.000Z' }],
+    })),
+  }
+  state.learningRequests = exercises.map((item, index) => ({
+    requestId: item.attempt, fingerprint: JSON.stringify([index, 'dialogue_answer', item.correct, null, item.id]),
+  }))
+  await store.compareAndSwap(8, target, newCoaching(), state)
+  const calls: string[] = []
+  ai.rejudgePhotoChoice = async (question: any, answer: string) => {
+    const item = exercises.find(item => item.stem === question.prompt)!
+    assert.equal(answer, item.correct)
+    calls.push(item.id)
+    return { verdict: 'correct', quote: answer, feedback: '原题时间状语要求过去式。' }
+  }
+  const initial = await common.coaching(8, target)
+  const action = (index: number, requestId: string, version: number) => ({
+    action: 'dialogue_rejudge', questionId: exercises[index].id, message: exercises[index].attempt, version, requestId,
+  })
+  await assert.rejects(common.learningAction(8, target, { ...action(0, 'wrong-context', 0), message: 'saw-attempt' }), /找不到这张题卡/)
+  assert.deepEqual(calls, [])
+  const first = action(0, 'retry-sang', initial.version)
+  await Promise.all([common.learningAction(8, target, first), common.learningAction(8, target, first)])
+  const afterFirst = await common.coaching(8, target)
+  assert.deepEqual(afterFirst.dialoguePractice!.rounds[1], initial.dialoguePractice!.rounds[1])
+  assert.deepEqual(afterFirst.dialoguePractice!.progress, initial.dialoguePractice!.progress)
+  assert.equal(afterFirst.canComplete, true)
+  const completed = await common.learningAction(8, target, { action: 'complete', message: '',
+    requestId: 'explicit-complete', version: afterFirst.version })
+  assert.ok(completed.completion?.completedAt)
+  const second = action(1, 'retry-saw', completed.version)
+  await common.learningAction(8, target, second)
+  await common.learningAction(8, target, { ...second, requestId: 'second-click' })
+  const persisted = (await store.load(8, target)).coachingState!
+  assert.deepEqual(calls, ['sang-round', 'saw-round'])
+  assert.deepEqual(persisted.completion, { requestId: 'explicit-complete', completedAt: completed.completion!.completedAt })
+  for (const [index, round] of persisted.dialoguePractice!.rounds.entries()) {
+    assert.deepEqual(round.responses[0], state.dialoguePractice.rounds[index].responses[0])
+    assert.equal(round.responses.length, 2)
+    assert.equal(round.responses[1].rejudges, exercises[index].attempt)
+    assert.equal(round.responses[1].answer, exercises[index].correct)
+    assert.equal(round.responses[1].verdict, 'correct')
   }
 })

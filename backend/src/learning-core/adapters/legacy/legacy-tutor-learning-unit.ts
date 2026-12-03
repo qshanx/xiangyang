@@ -16,6 +16,7 @@ import type {
   LearningUnitEvidenceContext,
 } from '../../compatibility/learning-unit-evidence-context'
 import { normalizeLearningCoreError } from '../../implementation/normalize-learning-core-error'
+import { ChatCompletionError } from '../../ports/chat-completion.port'
 import { readCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
 import { requireCanonicalNumericLearningRef } from '../../implementation/require-command-learning-ref'
 import { validateDependencyRef, validateDependencyRefs } from '../../implementation/validate-learning-ref-result'
@@ -308,7 +309,8 @@ export class LegacyTutorLearningUnit {
 
   private toStreamFailure(error: unknown): LearningStreamEvent {
     const normalized = normalizeLearningCoreError(error)
-    return { type: 'failed', code: normalized.code, message: normalized.message }
+    const timedOut = error instanceof ChatCompletionError && error.code === 'upstream_timeout'
+    return { type: 'failed', code: normalized.code, message: normalized.message, ...(timedOut ? { reason: 'upstream_timeout' as const } : {}) }
   }
 
   private toOutcome(

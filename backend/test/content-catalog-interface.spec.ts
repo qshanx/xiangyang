@@ -7,6 +7,15 @@ import { LearningCoreError } from '../src/learning-core/public/v1'
 import { TeacherAssignableCursorCodec } from '../src/learning-core/content/implementation/teacher-assignable-cursor'
 import { PrismaTeacherAssignableContentSource } from '../src/learning-core/content/adapters/prisma-teacher-assignable-content-source'
 
+const materialState = {
+  isTextbook: true, isPublished: true, studentUsable: true, indexMode: 'legacy' as const, availableDocumentCount: 3,
+  documentStats: { total: 3, pass: 2, warn: 1, fail: 0, unassessed: 0 }, chunkStats: { total: 12 },
+}
+const readiness = { read: async (ids: number[]) => {
+  assert.deepEqual(ids, [46])
+  return new Map([[46, materialState]])
+} }
+
 test('a future learning entry lists only ready, authorized textbooks through stable public references', async () => {
   const accessCalls: any[] = []
   const catalog = new PrismaContentCatalog({
@@ -42,7 +51,7 @@ test('a future learning entry lists only ready, authorized textbooks through sta
       accessCalls.push(request)
       return request.targetRef === 'knowledge-base:46'
     },
-  })
+  }, undefined, undefined, undefined, undefined, undefined, undefined, readiness)
 
   const result = await catalog.listAvailable({
     requesterRef: 'student:8',
@@ -61,7 +70,7 @@ test('a future learning entry lists only ready, authorized textbooks through sta
     grade: '五年级',
     textbook: '人教版五年级下册',
     version: '2026.1',
-    availableDocumentCount: 3,
+    ...materialState,
   }])
 })
 
@@ -167,11 +176,11 @@ test('canonical learner material catalogue uses ContentAccess for every ready ca
       calls.push(request)
       return request.targetRef === 'knowledge-base:46'
     },
-  })
+  }, undefined, undefined, undefined, undefined, undefined, undefined, readiness)
 
   assert.deepEqual(await catalog.listAvailableForLearner({ requesterRef: 'student:8' }), {
     subjects: [{ subjectRef: 'subject:2', name: '数学' }],
-    materials: [{ contentRef: 'knowledge-base:46', title: '五年级数学下册', description: '人教版教材资料', subjectRef: 'subject:2', subject: '数学', grade: '五年级', textbook: '人教版五年级下册', version: '2026.1', availableDocumentCount: 3 }],
+    materials: [{ contentRef: 'knowledge-base:46', title: '五年级数学下册', description: '人教版教材资料', subjectRef: 'subject:2', subject: '数学', grade: '五年级', textbook: '人教版五年级下册', version: '2026.1', ...materialState }],
   })
   assert.deepEqual(calls, [
     { actorRef: 'student:8', action: 'content.read', targetRef: 'knowledge-base:47' },
@@ -195,7 +204,7 @@ test('student V1 and V2 adapters both use the shared catalog and keep their resp
         grade: '五年级',
         textbook: '人教版五年级下册',
         version: '2026.1',
-        availableDocumentCount: 3,
+        ...materialState,
       }]
     },
     readOutline: async (query: any) => {
@@ -252,8 +261,9 @@ test('student V1 and V2 adapters both use the shared catalog and keep their resp
     textbookName: '人教版五年级下册',
     version: '2026.1',
     studentUsable: true,
-    documentStats: { total: 3, pass: 3, warn: 0, fail: 0, unassessed: 0 },
-    chunkStats: { total: 0 },
+    indexMode: 'legacy', isTextbook: true, isPublished: true,
+    documentStats: { total: 3, pass: 2, warn: 1, fail: 0, unassessed: 0 },
+    chunkStats: { total: 12 },
     promptName: null,
   }])
   assert.deepEqual(await v2.getAvailableKnowledgeBases({ user: { id: 8, roles: ['student'], activeRole: 'student' } }, '数学', { subject: '数学' }), [{
@@ -267,7 +277,7 @@ test('student V1 and V2 adapters both use the shared catalog and keep their resp
     available: true,
   }])
   assert.deepEqual(queries, [
-    { requesterRef: 'student:8', subject: '数学' },
+    { requesterRef: 'student:8', subject: '数学', includePreparing: true },
     { requesterRef: 'student:8', subject: '数学' },
   ])
   const outline = [{

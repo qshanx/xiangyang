@@ -1,4 +1,4 @@
-import type { ChunkResult } from '../../../rag/retrieval.service'
+import type { ChunkResult, RetrievalSnapshot } from '../../../rag/retrieval.service'
 import type { SourceCitation } from '../../../rag/source-citation.service'
 import type {
   ContentSupply,
@@ -12,6 +12,16 @@ import {
   isCanonicalContentRequesterRef,
   stableRetrievalRef,
 } from '../implementation/canonical-content-supply'
+
+const chunkSectionSelect = {
+  id: true,
+  documentId: true,
+  chunkStartIndex: true,
+  chunkEndIndex: true,
+  pageStart: true,
+  pageEnd: true,
+  sections: { select: { id: true, pageNumber: true, sortOrder: true }, orderBy: { sortOrder: 'asc' } },
+} as const
 
 type ContentStore = {
   knowledgeBase: {
@@ -57,6 +67,7 @@ type ContentRetrievalScope = {
 }
 
 type ContentRetrieval = {
+  captureReadSnapshot?(kbIds: number[], documentIds: number[]): Promise<RetrievalSnapshot | undefined>
   isDeterministicOutlineRequest?(query: string): boolean
   isDeterministicSectionLocationRequest?(query: string): boolean
   retrieve(
@@ -65,13 +76,14 @@ type ContentRetrieval = {
     limit: number,
     documentIds: number[],
     scope?: ContentRetrievalScope,
+    snapshot?: RetrievalSnapshot,
   ): Promise<ChunkResult[]>
 }
 
 type ContentSupplyDependencies = {
   store: ContentStore
   canRead(requesterRef: string, contentId: number): Promise<boolean>
-  isReady(contentIds: number[]): Promise<boolean>
+  isReady(contentIds: number[], snapshot?: RetrievalSnapshot): Promise<boolean>
   retrieval: ContentRetrieval
   citations: { resolve(chunks: ChunkResult[]): Promise<SourceCitation[]> }
 }
@@ -103,15 +115,6 @@ export class PrismaContentSupplyAdapter implements ContentSupply {
       }
 
       const retrievalMode = this.readRetrievalMode(request.query)
-      if (retrievalMode === 'semantic'
-        && !(await this.dependencies.isReady([contentId]))) {
-        return {
-          status: 'not_ready' as const,
-          contentRef: request.contentRef,
-          code: 'CONTENT_INDEX_NOT_READY' as const,
-        }
-      }
-
       const scope = await this.resolveScope(request.scope)
       if (request.scope && !scope) return this.invalidScope(request.contentRef)
       const requestedDocumentIds = (request.sourceRefs || [])
@@ -129,8 +132,13 @@ export class PrismaContentSupplyAdapter implements ContentSupply {
       })
       const documentIds = documents.map(document => document.id)
       if (scope && documentIds.length === 0) return this.invalidScope(request.contentRef)
+      const snapshot = documentIds.length ? await this.dependencies.retrieval.captureReadSnapshot?.([contentId], documentIds) : undefined
+      if (retrievalMode === 'semantic' && !(await this.dependencies.isReady([contentId], snapshot))) {
+        return { status: 'not_ready' as const, contentRef: request.contentRef, code: 'CONTENT_INDEX_NOT_READY' as const }
+      }
       const chunks = documentIds.length === 0
         ? []
+        : snapshot ? await this.dependencies.retrieval.retrieve(request.query, [contentId], request.limit ?? 8, documentIds, scope ?? undefined, snapshot)
         : scope
           ? await this.dependencies.retrieval.retrieve(
               request.query,
@@ -191,14 +199,19 @@ export class PrismaContentSupplyAdapter implements ContentSupply {
         ...(citation.sectionCode ? { sectionCode: citation.sectionCode } : {}),
         ...(citation.pageStart !== undefined ? { pageStart: citation.pageStart } : {}),
         ...(citation.pageEnd !== undefined ? { pageEnd: citation.pageEnd } : {}),
+        ...(citation.verifiedPdfPage ? { verifiedPdfPage: citation.verifiedPdfPage } : {}),
         snippet: citation.snippet,
       })),
       excerpts: chunks.map((chunk, index) => ({
         excerptRef: excerptRefs[index]!,
         contentRef,
         documentRef: `document:${chunk.documentId}`,
+        ...(chunk.documentVersionId !== undefined ? { documentVersionId: chunk.documentVersionId } : {}),
         title: chunk.fileName,
         text: chunk.content,
+        score: chunk.score,
+        ...(chunk.retrievalKind ? { retrievalKind: chunk.retrievalKind } : {}),
+        ...(chunk.evidenceFileHash ? { evidenceRevisionRef: `sha256:${chunk.evidenceFileHash}` } : {}),
         ...(chunk.chapterPath ? { chapter: chunk.chapterPath } : {}),
         ...(chunk.sectionPath ? { section: chunk.sectionPath } : {}),
         ...(chunk.sectionCode ? { sectionCode: chunk.sectionCode } : {}),
@@ -245,15 +258,7 @@ export class PrismaContentSupplyAdapter implements ContentSupply {
       if (chapterId === null) return null
       outline = await this.dependencies.store.documentOutline.findUnique({
         where: { id: chapterId },
-        select: {
-          id: true,
-          documentId: true,
-          chunkStartIndex: true,
-          chunkEndIndex: true,
-          pageStart: true,
-          pageEnd: true,
-          sections: { select: { id: true, pageNumber: true, sortOrder: true }, orderBy: { sortOrder: 'asc' } },
-        },
+        select: chunkSectionSelect,
       })
       if (!outline || outline.documentId !== documentId) return null
     }
@@ -267,15 +272,7 @@ export class PrismaContentSupplyAdapter implements ContentSupply {
         select: {
           id: true,
           outline: {
-            select: {
-              id: true,
-              documentId: true,
-              chunkStartIndex: true,
-              chunkEndIndex: true,
-              pageStart: true,
-              pageEnd: true,
-              sections: { select: { id: true, pageNumber: true, sortOrder: true }, orderBy: { sortOrder: 'asc' } },
-            },
+            select: chunkSectionSelect,
           },
         },
       })

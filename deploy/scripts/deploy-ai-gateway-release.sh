@@ -50,8 +50,8 @@ docker compose version >/dev/null || {
   echo "缺少 Docker Compose，无法发布 AI 网关" >&2
   exit 1
 }
-git -C "$PROJECT_DIR" archive "$DEPLOY_SHA" prototypes/ai-gateway-prototype \
-  | tar -x --strip-components=2 -C "$release_dir"
+git -C "$PROJECT_DIR" archive "$DEPLOY_SHA" ai-gateway \
+  | tar -x --strip-components=1 -C "$release_dir"
 git -C "$PROJECT_DIR" archive "$DEPLOY_SHA" \
   deploy/templates/ai-gateway-docker-compose.yml \
   deploy/scripts/read-ai-gateway-env.mjs \

@@ -9,3 +9,10 @@ export const liveConditionOptions = [
   { label: 'D', content: '既不充分也不必要' },
 ]
 export const liveConditionExplanation = '当 a=0 时，不等式为 2>0，对任意实数 x 恒成立。当 a≠0 时，需要 a>0 且判别式小于 0，解得 0<a<2。因此 q 等价于 0≤a<2。p 不能推出 q，例如 a=2；q 可以推出 p。因此 p 是 q 的必要不充分条件，选 A。'
+
+export const englishPhotoChoices = [
+  { stem: 'Last night my sister _____ a song for us, and everyone loved it.', words: ['sing', 'sang', 'singed', 'sung'], correct: 'B',
+    explanation: 'Last night 表示过去，sing 的过去式是 sang。' },
+  { stem: 'We _____ our teacher in the school library two hours ago.', words: ['see', 'seed', 'saw', 'seen'], correct: 'C',
+    explanation: 'Two hours ago 表示过去，see 的过去式是 saw。' },
+]

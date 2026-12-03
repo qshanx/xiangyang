@@ -9,6 +9,7 @@ import {
   completeSessionTransition,
   invalidateSessionEpoch,
   isSessionEpochCurrent,
+  isSessionTransitionCurrent,
   type SessionTransition,
 } from '@/modules/auth-session'
 
@@ -76,12 +77,10 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   function applyTransitionSession(response: any, transition: SessionTransition) {
+    if (!isSessionTransitionCurrent(transition)) return null
     const session = unwrapSession(response)
-    const applied = completeSessionTransition(transition, () => writeSession(session))
-    if (!applied) {
-      throw new Error('会话已失效')
-    }
-    return session
+    if (!completeSessionTransition(transition, () => writeSession(session))) return null
+    return { ...session, epoch: transition.epoch + 1 }
   }
 
   function writeSession(session: ServerSession) {
@@ -172,6 +171,7 @@ export const useAuthStore = defineStore('auth', () => {
     try {
       return applyTransitionSession(await request.post('/auth/active-role', { role }), transition)
     } catch (error) {
+      if (!isSessionTransitionCurrent(transition)) return null
       clearSession()
       throw error
     }

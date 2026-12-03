@@ -55,12 +55,12 @@ export PHOTO_AGENT_BROWSER_DATABASE_URL="postgresql://conversation_test@127.0.0.
 if [[ "$browser_postgres_only" == false ]]; then node scripts/run-core-learning-tests.mjs postgres; fi
 export CORE_CI_PORT="$(free_port)"
 if [[ "$photo_desktop_only" == true ]]; then
-  (cd backend && run photo-desktop-postgres node --test --require ts-node/register test/photo-page-agent-desktop-e2e.browser.postgres.integration.spec.ts)
+  (cd backend && PHOTO_AGENT_DESKTOP_ONLY=1 run photo-desktop-postgres node --test --require ts-node/register test/photo-page-agent-desktop-e2e.browser.postgres.integration.spec.ts)
 else
   bash scripts/run-core-learning-browser.sh browser-postgres
   if [[ "$desktop_browser_only" == true ]]; then
     (cd backend && PHOTO_AGENT_DESKTOP_ONLY=1 run photo-agent-browser-postgres node --test --require ts-node/register test/photo-page-agent.browser.postgres.integration.spec.ts)
-    (cd backend && run photo-desktop-postgres node --test --require ts-node/register test/photo-page-agent-desktop-e2e.browser.postgres.integration.spec.ts)
+    (cd backend && PHOTO_AGENT_DESKTOP_ONLY=1 run photo-desktop-postgres node --test --require ts-node/register test/photo-page-agent-desktop-e2e.browser.postgres.integration.spec.ts)
     echo 'DESKTOP_ONLY_MOBILE_NOT_RUN'
   else
     (cd backend && run photo-agent-browser-postgres node --test --require ts-node/register test/photo-page-agent.browser.postgres.integration.spec.ts)

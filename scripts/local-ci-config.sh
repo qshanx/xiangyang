@@ -10,7 +10,7 @@ if [[ "${1:-}" == --postgres ]]; then
   exit 0
 fi
 if [[ "${1:-}" == --archive ]]; then
-  node --test deploy/scripts/frontend-build-context.spec.mjs
+  node --test deploy/scripts/frontend-build-context.spec.mjs frontend/test/frontend-only-release.spec.mjs
   exit 0
 fi
 node --test deploy/scripts/configure-domestic-coach-agent.spec.mjs
@@ -26,6 +26,6 @@ node --test deploy/scripts/read-ai-gateway-env.spec.mjs deploy/scripts/gateway-b
 node --test deploy/scripts/speech-probe-failure.spec.mjs
 node --test deploy/scripts/ensure-domestic-ai-gateway-env.spec.mjs deploy/scripts/configure-domestic-voice.spec.mjs
 bash deploy/scripts/ai-gateway-release-lib.spec.sh
-bash -c 'cd backend && node --test --require ts-node/register test/production-ci-gate.spec.ts'
+bash -c 'cd backend && node --test --require ts-node/register test/production-ci-gate.spec.ts test/release-retention.spec.ts'
 node -e 'const fs=require("fs"),path=require("path"),yaml=require("./backend/node_modules/js-yaml");function walk(p){for(const d of fs.readdirSync(p,{withFileTypes:true})){const f=path.join(p,d.name);if(d.isDirectory())walk(f);else if(/\.ya?ml$/.test(f))yaml.load(fs.readFileSync(f,"utf8"));}}walk(".github");'
-bash -c 'for f in scripts/local-release.sh deploy/server-bootstrap/domestic-release.sh deploy/scripts/send-domestic-artifact.sh scripts/local-ci.sh scripts/local-ci-config.sh scripts/local-ci-env.sh scripts/health-check.sh scripts/local-staging.sh scripts/setup-local-ci.sh scripts/publish-local-ci.sh scripts/verified-pr.sh scripts/require-successful-ci.sh scripts/audit-release-protection.sh deploy/scripts/deploy-ai-gateway.sh deploy/scripts/deploy-ai-gateway-release.sh deploy/scripts/ai-gateway-release-lib.sh deploy/scripts/verify-ai-gateway-model.sh deploy/scripts/deploy-domestic-ai-gateway.sh deploy/scripts/deploy-domestic.sh deploy/scripts/deploy-domestic-frontend.sh deploy/scripts/deploy-target.sh .githooks/pre-push .githooks/pre-commit; do bash -n "$f" || exit; done'
+bash -c 'for f in scripts/local-release.sh deploy/server-bootstrap/domestic-release.sh deploy/scripts/send-domestic-artifact.sh scripts/local-ci.sh scripts/local-ci-config.sh scripts/local-ci-env.sh scripts/health-check.sh scripts/local-staging.sh scripts/setup-local-ci.sh scripts/publish-local-ci.sh scripts/verified-pr.sh scripts/require-successful-ci.sh scripts/publish-ci-terminal.sh scripts/read-ci-terminal.sh scripts/audit-release-protection.sh deploy/scripts/deploy-ai-gateway.sh deploy/scripts/deploy-ai-gateway-release.sh deploy/scripts/ai-gateway-release-lib.sh deploy/scripts/verify-ai-gateway-model.sh deploy/scripts/deploy-domestic-ai-gateway.sh deploy/scripts/deploy-domestic.sh deploy/scripts/deploy-domestic-frontend.sh deploy/scripts/deploy-target.sh .githooks/pre-push .githooks/pre-commit; do bash -n "$f" || exit; done'

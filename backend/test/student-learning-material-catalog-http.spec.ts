@@ -14,7 +14,7 @@ test('student material catalogue binds the active student, returns only the cano
   const headers: Record<string, string> = {}
   const value = await controller.list({}, { user: { id: 8, roles: ['student'] }, headers: {} }, { setHeader(name, value) { headers[name] = value } })
 
-  assert.deepEqual(calls, [{ requesterRef: 'student:8' }])
+  assert.deepEqual(calls, [{ requesterRef: 'student:8', includePreparing: true }])
   assert.deepEqual(value, { subjects: [{ subjectRef: 'subject:2', name: '数学' }], materials: [{ contentRef: 'knowledge-base:46', title: '五年级数学下册', description: null, subjectRef: 'subject:2', subject: '数学', grade: '五年级', textbook: null, version: '2026.1', availableDocumentCount: 3 }] })
   assert.equal(headers['Cache-Control'], 'private, no-store')
 })

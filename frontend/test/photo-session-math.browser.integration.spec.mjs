@@ -184,7 +184,7 @@ async function openMapFixture(browser, changes = {}, options = {}) {
     snapshot = { ...snapshot, viewPhase: 'explain' }
    } else if (body.action === 'complete') {
     assert.equal(snapshot.canComplete, true, 'completion consumes the server-confirmed correct submission')
-    snapshot = { ...snapshot, completion: { completedAt: '2026-10-13T02:00:00.000Z' } }
+    snapshot = { ...snapshot, ...(body.viewPhase === 'guide' ? { viewPhase: 'guide' } : {}), completion: { completedAt: '2026-10-13T02:00:00.000Z' } }
    } else {
     assert.equal(body.action, 'dialogue_chat')
     snapshot = { ...snapshot, messages: [...snapshot.messages, { role: 'user', content: body.message, requestId: body.requestId }] }
@@ -215,6 +215,76 @@ async function mapBrowser(run, args = []) {
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox', ...args] })
  try { await run(browser) } finally { await browser.close() }
 }
+
+test('拍题学习地图的短分式完整可见，宽公式只在公式框内横向滚动', { skip: !base || !chrome, timeout: 30000 }, context => mapBrowser(async browser => {
+ const fixture = await openMapFixture(browser, {
+  question: { title: '电视机题：实际比原计划少生产几天？', hasSourceImage: false },
+  learningMap: { content: '先比较原计划的天数和实际生产天数。' },
+ }, { returnTo: '/student/photo-study?mode=teacher&batch=synthetic-batch&candidate=synthetic-question' })
+ try {
+  const { page } = fixture
+  const answer = '少 2 天'
+  const fraction = String.raw`\text{实际每天生产量}=\frac{\text{总量}}{\text{实际天数}}`
+  const wide = String.raw`\text{左端}=` + Array.from({ length: 64 }, (_, index) => `a_{${index + 1}}`).join('+') + String.raw`+\text{右端}`
+  const content = `接下来比较每天的产量。\n\n$$${fraction}$$\n\n$$${wide}$$`
+  await page.type('[aria-label="给教练的消息"]', answer)
+  await page.click('.composer button[type="submit"]')
+  const stream = await fixture.stream()
+  assert.equal(fixture.actionRequests[0].body.message, answer)
+  stream.done({ ...fixture.snapshot(), version: 2, messages: [{ role: 'user', content: answer }, { role: 'assistant', content }] })
+  const selector = '.conversation > .message.assistant:not(.learning-map) .katex-display'
+  await page.waitForSelector(selector)
+  const observations = []
+  for (const width of [1440, 430]) {
+   await page.setViewport({ width, height: 900 })
+   await page.evaluate(async selector => {
+    document.querySelector(selector).closest('.rich-copy').style.fontSize = '18px'
+    await document.fonts.ready
+   }, selector)
+   await fixture.settled()
+   const metrics = await page.$$eval(selector, ([short, wide]) => {
+    const bounds = element => {
+     const range = document.createRange()
+     range.selectNodeContents(element)
+     const rect = range.getBoundingClientRect()
+     return { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right }
+    }
+    const clips = element => {
+     const rect = element.getBoundingClientRect()
+     return { top: rect.top, bottom: rect.top + element.clientHeight, left: rect.left, right: rect.left + element.clientWidth }
+    }
+    const rect = clips(short)
+    const text = [...short.querySelectorAll('.katex-html .mfrac .mord')].filter(node => !node.children.length && node.textContent.trim())
+    const parts = ['总量', '实际天数'].map(label => {
+     const part = text.find(node => node.textContent === label)
+     return { label, visible: !!part && bounds(part).top >= rect.top - 1 && bounds(part).bottom <= rect.bottom + 1 }
+    })
+    const ends = [...wide.querySelectorAll('.katex-html .mord')].filter(node => !node.children.length)
+    wide.scrollLeft = 0
+    const left = ends.find(node => node.textContent === '左端')
+    const right = ends.find(node => node.textContent === '右端')
+    const firstFits = !!left && bounds(left).left >= clips(wide).left - 1
+    wide.scrollLeft = wide.scrollWidth
+    const lastFits = !!right && bounds(right).right <= clips(wide).right + 1
+    return { shortHeight: short.clientHeight, shortContentHeight: short.scrollHeight, shortOverflowX: short.scrollWidth - short.clientWidth,
+     parts, wideScroll: wide.scrollLeft, firstFits, lastFits, pageFits: document.documentElement.scrollWidth <= innerWidth }
+   })
+   context.diagnostic(JSON.stringify({ width, ...metrics }))
+   if (process.env.PHOTO_FORMULA_EVIDENCE) {
+    await mkdir(process.env.PHOTO_FORMULA_EVIDENCE, { recursive: true })
+    await (await page.$(selector)).screenshot({ path: join(process.env.PHOTO_FORMULA_EVIDENCE, `short-fraction-${width}.png`) })
+   }
+   observations.push({ width, ...metrics })
+  }
+  for (const { width, ...metrics } of observations) {
+   assert.ok(metrics.shortContentHeight <= metrics.shortHeight + 1, `${width}: 短分式不产生内部竖向滚动`)
+   assert.equal(metrics.shortOverflowX, 0, `${width}: 短分式无需横向滚动`)
+   assert.ok(metrics.parts.every(part => part.visible), `${width}: 分子和分母都在公式可见范围以内`)
+   assert.ok(metrics.wideScroll > 0 && metrics.firstFits && metrics.lastFits, `${width}: 超宽公式可读到两端`)
+   assert.ok(metrics.pageFits, `${width}: 整页不横向溢出`)
+  }
+ } finally { await fixture.close() }
+}))
 
 test('拍题从新题可用到同次判分分别上报耗时，重进不补报', { skip: !base || !chrome, timeout: 30000 }, () => mapBrowser(async browser => {
  const metrics = []
@@ -322,7 +392,7 @@ test('拍题复合作答和判分反馈留在原题卡，提交刷新不改原�
  } finally { await fixture.close() }
 }))
 
-test('桌面拍题保存响应丢失时先留页，重读完成回执后可直接返回原批次', { skip: !base || !chrome, timeout: 30000 }, () => mapBrowser(async browser => {
+test('桌面拍题完成响应丢失时先留页，重读回执后恢复本次解题并可返回原批次', { skip: !base || !chrome, timeout: 30000 }, () => mapBrowser(async browser => {
  const returnTo = '/student/photo-study?batch=synthetic-batch&candidate=synthetic-question'
  const fixture = await openMapFixture(browser, { phase: 'practice', canComplete: true }, { actorId: 41, returnTo, completionResponseLost: true })
  const { page } = fixture
@@ -335,11 +405,14 @@ test('桌面拍题保存响应丢失时先留页，重读完成回执后可直�
   await page.reload()
   await page.waitForSelector('.coaching-completed', { visible: true })
   assert.equal(await page.$eval('.coaching-completed', node => node.textContent.trim()), '本题已完成')
+  assert.equal(await page.$eval('.original-review-title', node => node.textContent.trim()), '本次解题')
+  assert.equal(fixture.actionRequests[0].body.viewPhase, 'guide')
   const back = await page.waitForSelector('.stage-next:not(:disabled)')
   assert.equal(await back.evaluate(button => button.textContent.trim()), '返回本次上传')
   await back.click()
   await page.waitForFunction(target => location.pathname + location.search === target, {}, returnTo)
   assert.deepEqual(fixture.actionRequests.map(({ body }) => body.action), ['complete'])
+  assert.deepEqual(fixture.requests, [], '完成回读即使没有学习地图，也无需等待模型重新生成')
  } finally { await fixture.close() }
 }))
 
@@ -437,52 +510,145 @@ test('核对后的 guide 自动生成一次学习地图，delta 在地图内展�
 }))
 
 
-test('桌面拍题折叠讲解可任意回看，读完按原学习阶段继续', { skip: !base || !chrome, timeout: 25000 }, () => mapBrowser(async browser => {
- const steps = [
-  { title: '看清题目求什么', content: '先估算根号，再减去 1。' },
-  { title: '先估计 $\\sqrt{12}$ 的范围', content: '得到 $3 < \\sqrt{12} < 4$。' },
-  { title: '把上下界同时减 1', content: '得到 $2 < \\sqrt{12}-1 < 3$。' },
-  { title: '回到选项，选 B', content: '结果在 2 和 3 之间。' },
- ]
- const content = '完整讲解，先估算根号，再处理减法。'
- const fixture = await openMapFixture(browser, {
-  question: { title: '估算 $\\sqrt{12}-1$ 的值', hasSourceImage: false },
-  learningMap: { content, steps },
- }, { returnTo: '/student/photo-study?batch=synthetic-batch&candidate=synthetic-question', actorId: 41 })
- const { page } = fixture
- const headers = '.map-reading button[aria-expanded]'
- const expansion = () => page.$$eval(headers, buttons => buttons.map(button => button.getAttribute('aria-expanded') === 'true'))
- try {
-  await page.click('.composer .step-entry')
-  await page.waitForFunction(() => !document.querySelector('.composer .step-entry'))
-  assert.deepEqual(await expansion(), [true, false, false, false], '折叠视图列出全部四个步骤，默认打开第一步')
-  const names = await page.$$eval(headers, buttons => buttons.map(button => button.innerText))
-  for (const [index, title] of ['看清题目求什么', '先估计', '把上下界同时减 1', '回到选项，选 B'].entries()) assert.ok(names[index].includes(title))
-  assert.ok((await page.$$eval(headers, buttons => buttons.map(button => button.getBoundingClientRect().height))).every(height => height >= 44))
-  await (await page.$$(headers)).at(-1).click()
-  assert.deepEqual(await expansion(), [false, false, false, true])
-  assert.match(await page.$eval('.map-reading', panel => panel.innerText), /结果在 2 和 3 之间/)
-  await page.keyboard.press('Enter')
-  assert.deepEqual(await expansion(), [false, false, false, false], '键盘可收起，标题保留')
-  await page.reload({ waitUntil: 'domcontentloaded' })
-  await page.waitForSelector(headers)
-  assert.deepEqual(await expansion(), [false, false, false, false], '同题刷新恢复全部收起的阅读位置')
-  const second = (await page.$$(headers))[1]
-  await second.click()
-  assert.deepEqual(await expansion(), [false, true, false, false])
-  assert.equal(await page.$$eval('.map-reading button', buttons => buttons.filter(button => ['上一步', '下一步'].includes(button.textContent.trim())).length), 0)
-  const back = (await page.$$('.map-reading button')).at(-1)
-  assert.equal(await back.evaluate(button => button.textContent.trim()), '返回学习地图')
-  await back.click()
-  assert.match(await page.$eval('.map-reading', panel => panel.innerText), /完整讲解/)
-  assert.deepEqual(fixture.actionRequests, [], '讲解阅读不发送阶段推进命令')
-  assert.deepEqual(fixture.requests, [], '已保存的步骤可直接复用')
-  const next = await page.waitForSelector('.stage-next:not(:disabled)')
-  assert.match(await next.evaluate(button => button.innerText), /继续下一步/)
-  await next.click()
-  await page.waitForFunction(() => document.querySelector('.phase-steps button[aria-current="step"]')?.textContent.includes('费曼'))
-  assert.deepEqual(fixture.actionRequests.map(({ body }) => [body.action, body.viewPhase]), [['navigate', 'explain']])
- } finally { await fixture.close() }
+const originalRotationDiagram = [
+ 'A=point(2,1)', 'B=point(4,1)', 'C=point(2,3)', 'O=point(0,0)',
+ 'AB=line(A,B)', 'BC=line(B,C)', 'CA=line(C,A)',
+]
+const rotationDiagram = [
+ ...originalRotationDiagram,
+ 'D=point(-1,2,label="A′")', 'E=point(-1,4,label="B′")', 'F=point(-3,2,label="C′")',
+ 'DE=line(D,E)', 'EF=line(E,F)', 'FD=line(F,D)',
+]
+const geometryBlock = lines => ['```geometry', ...lines, '```'].join('\n')
+
+const foldedCases = [
+ {
+  name: '英语十空', question: 'Last week I … (have) a holiday. We had fun … (play). Then it … (be) sunny. We … (visit) a park, … (buy) food, and … (eat) out. We went … (shop). We … (be) tired, but … (feel) happy. I … (enjoy) the trip.',
+  steps: [
+   { title: 'Last week 提示叙述动作发生在过去', content: '回顾上周时，谓语通常使用一般过去时。' },
+   ...[
+    ['have 的过去式是不规则变化', 'had'],
+    ['have fun 后接动词的 -ing 形式', 'playing'],
+    ['主语 it 用单数的 be 动词过去式', 'was'],
+    ['visit 的过去式加 -ed', 'visited'],
+    ['buy 的不规则过去式', 'bought'],
+    ['eat 与 buy 并列，也用过去式', 'ate'],
+    ['went 已表过去，购物用 go shopping 搭配', 'shopping'],
+    ['主语 we 用复数的 be 动词过去式', 'were'],
+    ['feel 表示过去的状态', 'felt'],
+    ['enjoy 是规则动词，过去式加 -ed', 'enjoyed'],
+   ].map(([reason, answer], index) => ({ title: '第 ' + (index + 1) + ' 空：' + reason, content: '这一空填写 **' + answer + '**。' })),
+  ],
+  title: '第 2 空：have fun 后接动词的 -ing 形式', detail: 'playing',
+ },
+ {
+  name: '根式单选', question: '估算 $\\sqrt{12}-1$ 在哪两个相邻整数之间？',
+  options: ['1 到 2', '2 到 3', '3 到 4', '4 到 5'],
+  steps: [
+   { title: '第 1 步', content: '用 3² 和 4² 夹住 12。于是 $3<\\sqrt{12}<4$。' },
+   { title: '将 $\\sqrt{12}$ 的上下界同时减 1', content: '得到 $2<\\sqrt{12}-1<3$。选 B。' },
+  ],
+  title: '用 3² 和 4² 夹住 12', detail: '于是', formula: true,
+ },
+ {
+  name: '因数多选', question: '哪些数是 18 的因数？',
+  options: ['2', '4', '6', '12'],
+  steps: [
+   { title: '用 18 除以每个选项，余数为 0 才是因数', content: '逐一检查除法的余数。' },
+   { title: '直接检验 2、4、6、12 是否整除 18', content: '18 ÷ 2 = 9，18 ÷ 6 = 3；除以 4 和 12 都有余数。选 A、C。' },
+  ],
+  title: '直接检验 2、4、6、12 是否整除 18', detail: '选 A、C',
+ },
+ {
+  name: '简单方程', question: '解方程 $x+3=8$，并写出过程。',
+  steps: [
+   { title: '等式两边同时减 3，消去左边的 +3', content: '$x+3-3=8-3$。' },
+   { title: '把右边的减法算完，求出 x', content: '计算右边得到 $x=5$。' },
+   { title: '把 x 的值代回原式，检查等式成立', content: '代回得到 $5+3=8$。' },
+  ],
+  title: '把右边的减法算完，求出 x', detail: '计算右边', formula: true,
+ },
+ {
+  name: '两问应用', question: '长方形长比宽多 3 厘米，周长 26 厘米。（1）求长和宽。（2）求面积。',
+  steps: [
+   { title: '第（1）问：周长除以 2，得到长与宽的和', content: '$26\\div 2=13$ 厘米。' },
+   { title: '第（1）问：用长和宽相差 3，列式求边长', content: '长 8 厘米，宽 5 厘米。' },
+   { title: '第（2）问：用第一问得到的长与宽相乘', content: '面积是 40 平方厘米。' },
+  ],
+  title: '第（2）问：用第一问得到的长与宽相乘', detail: '40 平方厘米',
+ },
+ {
+  name: '带图旋转', question: '如图，△ABC 绕原点 O 逆时针旋转 90°。求旋转后的顶点坐标。\n\n' + geometryBlock(originalRotationDiagram),
+  steps: [
+   { title: '以 O 为中心，逆时针 90° 让向右转成向上', content: '先用一个顶点检验旋转方向。' },
+   { title: '横纵坐标交换，原纵坐标变为相反数', content: '变换规则是 $(x,y)\\to(-y,x)$。' },
+   { title: '三个顶点各自代入规则，再连接对应点', content: 'B 的对应点是 B′(−1, 4)。\n\n' + geometryBlock(rotationDiagram) },
+  ],
+  title: '三个顶点各自代入规则，再连接对应点', detail: 'B′(−1, 4)', diagram: true,
+ },
+]
+
+test('桌面拍题按关键思路折叠，六类题型都沿原阶段继续', { skip: !base || !chrome, timeout: 100000 }, context => mapBrowser(async browser => {
+ const headers = '.map-reading .step-toggle'
+ const openPanel = '.map-reading .step-panel:not([style*="display: none"])'
+ for (const sample of foldedCases) await context.test(sample.name, async () => {
+  const steps = sample.steps
+  const content = '完整讲解\n\n' + steps.map(step => step.content).join('\n\n')
+  const fixture = await openMapFixture(browser, {
+   question: { title: sample.question, hasSourceImage: false, options: sample.options?.map((content, index) => ({ label: String.fromCharCode(65 + index), content })) },
+   learningMap: { content, steps },
+  }, { returnTo: '/student/photo-study?batch=synthetic-batch&candidate=synthetic-question', actorId: 41,
+   generatedRound: { prompt: '请作答合成变式题', options: [], multiple: false, closed: false, responses: [], responseMode: 'open' },
+  })
+  const { page } = fixture
+  const expansion = () => page.$$eval(headers, buttons => buttons.map(button => button.getAttribute('aria-expanded') === 'true'))
+  const allClosed = steps.map(() => false)
+  const assertOpened = async index => assert.deepEqual(await expansion(), steps.map((_, i) => i === index))
+  try {
+   await page.click('.composer .step-entry')
+   await page.waitForSelector(headers, { visible: true })
+   assert.deepEqual(await expansion(), allClosed, '先显示全部标题供学生扫读')
+   assert.equal(await page.$('.map-reading [aria-label="解题步骤"]'), null, '折叠内容区没有单独的步骤栏')
+   assert.equal(await page.$('.map-reading .step-number'), null)
+   assert.equal(await page.$(openPanel), null, '正文在展开前不可见')
+   const labels = await page.$$eval(headers, buttons => buttons.map(button => button.querySelector('.step-title').textContent.trim()))
+   const target = labels.indexOf(sample.title)
+   assert.ok(target >= 0, '收起时就能找到本题的关键思路')
+   assert.ok((await page.$$eval(headers, buttons => buttons.map(button => button.getBoundingClientRect().height))).every(height => height >= 44))
+   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+   await (await page.$$(headers))[target].click()
+   await assertOpened(target)
+   assert.ok((await page.$eval(openPanel, panel => panel.innerText)).includes(sample.detail))
+   if (sample.formula) assert.ok(await page.$(openPanel + ' .katex'))
+   if (sample.diagram) {
+    for (const selector of ['.workspace aside .geometry-diagram img', openPanel + ' .geometry-diagram img']) {
+     await page.waitForFunction(selector => document.querySelector(selector)?.naturalWidth > 0, {}, selector)
+    }
+   }
+   await page.reload({ waitUntil: 'domcontentloaded' })
+   await page.waitForSelector(headers)
+   await assertOpened(target)
+   const nextIndex = target === steps.length - 1 ? 0 : steps.length - 1
+   await (await page.$$(headers))[nextIndex].click()
+   await assertOpened(nextIndex)
+   await page.keyboard.press('Enter')
+   assert.deepEqual(await expansion(), allClosed, '复点同一行可收起')
+   await page.reload({ waitUntil: 'domcontentloaded' })
+   await page.waitForSelector(headers)
+   assert.deepEqual(await expansion(), allClosed, '刷新保持收起且可回看')
+   await page.click('.map-reading .step-return')
+   assert.match(await page.$eval('.map-reading', panel => panel.innerText), /完整讲解/)
+   assert.deepEqual(fixture.actionRequests, [], '讲解阅读不会发送阶段推进命令')
+   assert.deepEqual(fixture.requests, [], '已保存的步骤可直接复用')
+   const next = await page.waitForSelector('.stage-next:not(:disabled)')
+   assert.match(await next.evaluate(button => button.innerText), /继续下一步/)
+   await next.click()
+   await page.waitForFunction(() => document.querySelector('.phase-steps button[aria-current="step"]')?.textContent.includes('费曼'))
+   await page.click('.stage-next:not(:disabled)')
+   await page.waitForFunction(() => document.querySelector('.phase-steps button[aria-current="step"]')?.textContent.includes('变式练习'))
+   assert.deepEqual(fixture.actionRequests.map(({ body }) => [body.action, body.viewPhase]), [['navigate', 'explain'], ['navigate', 'practice']])
+  } finally { await fixture.close() }
+ })
 }))
 
 const savedPhotoDiagram = {

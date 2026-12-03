@@ -1,11 +1,24 @@
 # TESTS.md —— 关键特征与契约测试目录
 
+- #475 普通教练答错自动入本的独立桌面专项：先在同一候选用 `bash scripts/local-ci.sh --build backend` 和 `bash scripts/local-ci.sh --build frontend` 准备构建，再运行 `bash scripts/run-coach-card-wrongbook.sh regression` 检查十道不同题的自动收录、重登、原题订正和失败重试，或用 `smoke` 检查一题。使用真实 Chrome、Nest 和一次性 PostgreSQL，外部模型为受控回包；可用 `CORE_CI_ARTIFACTS` 指定本地截图和结果目录。该入口供手工复验，结果不会签发或代替批次发布证明。
+- #477 错题回顾专项：在同一候选准备上述构建后，运行 `bash scripts/run-coach-card-wrongbook.sh scheduled-review`。用三个合成错题、Asia/Shanghai 可控日期验证原题订正、提前回顾、第 3/7 天提醒、合并逾期、判分不确定及答错重排，结果保存截图、录屏和 JSON。
+- #683 主动复盘专项：用同一候选构建两端后运行 `bash scripts/run-coach-card-wrongbook.sh active-reflection`。覆盖三段时间切换、旧题今天再错、只读题面、答对和待确认回读、到期状态同步及重复提交。生成截图、录屏和机器可读结果。
+
+## 教学班共享邀请码（#505）
+
+- `backend/test/teaching-class-invite.postgres.integration.spec.ts` 由后端 CI 在独立 `teaching_class_invite_test` PostgreSQL 中执行真实 Nest 与 JWT 路径，覆盖教师本人读码、跨年级共享、预览无写入、并发成员去重、LearningAccess 名单和预览后邀请码停用或班级归档。邀请码迁移也随现有拍题升级脚本做整链 schema 对照。
+
+## 教学班成员退出与任务边界（#506）
+
+- `backend/test/teaching-class-exit.postgres.integration.spec.ts` 由后端 CI 在独立 `teaching_class_exit_test` PostgreSQL 运行。真实 Nest/JWT、班级成员 owner、LearningAccess、发布、学习轮次及完成凭据覆盖迟加入、发布和退出现有锁的交错、退出不撤销历史、关闭后无法作答以及仍可开启另一条任务。教材范围使用合成输入。
+
 ## TEST-PHOTO-PAGE-AGENT-001（#1109）
 
 - `photo-agent-contract.spec.ts` 校验共享机器契约；`photo-page-agent.postgres.integration.spec.ts` 经实际业务服务、Runner 和隔离 PostgreSQL 检查候选、核对、收录、原图、幂等、权限、取消及过期恢复。`photo-agent-model.spec.ts` / `photo-agent-model.postgres.integration.spec.ts` 检查官方 Port、独立图像工具证明及配置失效，不借用聊天证明。
 - `frontend/test/photo-agent.browser.integration.spec.mjs` 覆盖五宽页面操作和恢复；`backend/test/photo-page-agent.browser.postgres.integration.spec.ts` 连接真实 Nest HTTP、生产前端和独立 `photo_agent_browser_test` 数据库，模型与身份使用合成夹具。它们不能证明真实模型识别和判定质量。
 - #1145 收尾增量沿同一入口验证部分收录后 draft 结果、暂存/刷新、显式结束及错题/收藏辅导保留；共享契约和服务/PG 测试覆盖可选结束意图、旧请求兼容、权限/版本、在途识别和幂等。`photo-two-entry.browser.integration.spec.mjs` 同时保护旧采集、读取失败回执及横屏滚动；实际结果与未通过项只记关联 Issue 和专项证据，不把新增测试本身视为验收通过。
 - #1172 电脑版跨页用 `bash scripts/local-ci.sh --check photo-desktop-postgres`：原三页几何和两页共享材料、无法识别页后仍识别下一页、续页不重复出题、教练实际收到关联图和原作答；`PHOTO_CROSS_PAGE_OUT` 可指定截图与逐例结果目录。
+- [桌面错题学习闭环](tests/e2e/specs/wrongbook-learning-loop.spec.mjs) 由同一 `photo-desktop-postgres` 专项运行。Chrome 驱动真实页面、Nest 和临时 PostgreSQL，仅模型受控。逐项检查作答中断、恢复、完成和同题重进。标有 TODO 的条目会执行，表示对应的学生操作仍待修复。
 - 改拍题或判分时执行 [固定五题回归 Skill](skills/xiangyang-photo-learning-verification/SKILL.md)，逐题确认首答、同题完成、重进回读；上述隔离专项不代替五题逐题结果或真实模型验收。
 - `photo-page-agent.real.postgres.integration.spec.ts` 为可选真实官方模型验证，仅在 `PHOTO_AGENT_REAL_CONFIG_FILE`、`PHOTO_AGENT_REAL_IMAGE_FILE` 与独立数据库同时具备时运行；当前授权仅限登记十题样卷。通过 local-ci 的拍题迁移阶段执行，原始转录/判定仅保留于私有本地证据，不能据协议成功宣称数学判定全部正确；未提供配置时明确跳过。
 - 统一经 `bash scripts/local-ci.sh` 执行；拍题后端迁移入口为 `backend/scripts/test-photo-study-postgres.sh`，真实浏览器+数据库入口为 `scripts/run-core-learning-ci.sh`。实际模型样本、延迟和质量按 [Spec VC-03](docs/specs/2026-10-26-photo-page-agent.md) 单独留证，实际证据与缺口见 [验收记录](docs/acceptance/issue1109-photo-agent.md)，当前实施不代表上线验收。
@@ -70,7 +83,7 @@
 | --- | --- | --- | --- |
 | TEST-COACH-AGENT-A0-001 | #1082 A0：实际 HTTP 工具往返、主备独立证据/原子保存、模型来源与配置绑定、普通及错题恢复拒绝 | `backend/test/fixtures/coach-agent-roundtrip.cjs`、`backend/test/coach-agent-runner.spec.ts`、`backend/test/coach-agent.postgres.integration.spec.ts` | HTTP 资产由后端 Agent 测试收集；统一 `--check coach-agent` / `--check backend`。两轮实际结果、历史失败与精确源码证据见 [A0 记录](docs/acceptance/2026-10-23-issue1082-a0-review.md)；合成证明不作真实供应商准入 |
 | TEST-COACH-GROUP-001 | #1082 v2整组原子提交、v1部分旧回执兼容、答案顺序幂等、DTO/GET协商和失败原消息恢复 | `backend/test/coach-agent-ui-contract.spec.ts`、`coach-agent-owner.spec.ts`、`coach-agent.postgres.integration.spec.ts`、`learning-unit-http-adapter.spec.ts`；`frontend/test/coach-agent-ui.spec.mjs`、`coach-agent-ui.browser.integration.spec.mjs`、`coach-agent-owner.browser.integration.spec.mjs` | 评审增量覆盖延迟GET交错、跨版本SSE/非流式恢复及两页面部分旧v1卡续答刷新，见[回归证据](docs/acceptance/issue1082-group-cards/review-regressions.md)；统一local-ci受影响部分检查；实际结果、真实模型样本和两端截图按[组合Spec](docs/specs/2026-10-28-coach-group-cards.md)记录到Issue，不以资产存在声称验收通过 |
-| TEST-COACH-AGENT-001 | #1082：真实工具协议、有界执行、能力准入与失效、UI/凭证原子保存、本人卡片提交/重放/刷新、失败续答及原题型兼容、guide地图Agent卡与分步阅读组合 | `backend/test/coach-agent-runner.spec.ts`、`coach-agent-ui-contract.spec.ts`、`coach-agent-owner.spec.ts`、`coach-agent.postgres.integration.spec.ts`、`coach-answer-binding.spec.ts`、`prototypes/ai-gateway-prototype/coach-agent.spec.mjs`、`frontend/test/coach-agent-ui.spec.mjs`、`coach-agent-ui.browser.integration.spec.mjs`、`coach-agent-owner.browser.integration.spec.mjs` | 固定版本、实际结果及历史失败见[本地记录](docs/acceptance/2026-10-23-issue1082-local-agent.md)与[A0整合记录](docs/acceptance/2026-10-23-issue1082-a0-review.md)。实际PG覆盖原始收据、同消息恢复、并发/停止/迟到写入、原题型、新旧端重放及多卡；普通Chrome覆盖五宽度双主题。04ad0dcf五组件部分CI通过；随后main地图合并新增390/1440 guide组合、阅读无命令及返回原卡/草稿回归，组合专项025104-63150已实际通过（PG页面2/2，零失败/跳过）。精确最终提交CI与审查登记Issue #1082。旧体验实例的DeepSeek样本不能替代v2供应商验收；真实图像、教学质量及线上仍待专项验证 |
+| TEST-COACH-AGENT-001 | #1082：真实工具协议、有界执行、能力准入与失效、UI/凭证原子保存、本人卡片提交/重放/刷新、失败续答及原题型兼容、guide地图Agent卡与分步阅读组合 | `backend/test/coach-agent-runner.spec.ts`、`coach-agent-ui-contract.spec.ts`、`coach-agent-owner.spec.ts`、`coach-agent.postgres.integration.spec.ts`、`coach-answer-binding.spec.ts`、`ai-gateway/coach-agent.spec.mjs`、`frontend/test/coach-agent-ui.spec.mjs`、`coach-agent-ui.browser.integration.spec.mjs`、`coach-agent-owner.browser.integration.spec.mjs` | 固定版本、实际结果及历史失败见[本地记录](docs/acceptance/2026-10-23-issue1082-local-agent.md)与[A0整合记录](docs/acceptance/2026-10-23-issue1082-a0-review.md)。实际PG覆盖原始收据、同消息恢复、并发/停止/迟到写入、原题型、新旧端重放及多卡；普通Chrome覆盖五宽度双主题。04ad0dcf五组件部分CI通过；随后main地图合并新增390/1440 guide组合、阅读无命令及返回原卡/草稿回归，组合专项025104-63150已实际通过（PG页面2/2，零失败/跳过）。精确最终提交CI与审查登记Issue #1082。旧体验实例的DeepSeek样本不能替代v2供应商验收；真实图像、教学质量及线上仍待专项验证 |
 | TEST-CENTER-UX-20260922 | #780：教师与学生测试中心紧凑交互、失败重试、派发/作答/复核返回和手机布局 | [历史专项记录](docs/向阳学习产品-PRD与决策过程/工作流程/09-测试上线/2026-09-22-测试中心紧凑交互验收.md)；`backend/scripts/test-test-center-browser-e2e.sh`、`frontend/test/test-center-ui.browser.integration.spec.mjs` | 登记既有 XY-TEST-CENTER-UX-20260922 r1 记录；其中构建和两组 1/1 为 2026-09-22 版本证据，AI 为固定夹具。本轮未复跑，不代表当前版本、真实模型或生产验收。 |
 | TEST-COLLABORATION-REMINDER-001 | #12：parent/head_teacher 私密发送、student 固定回执、same-user 跨角色 own-outbox 隔离、timeline exact whitelist、head-teacher-only Access 与三端 HTTP 映射 | `collaboration-reminder-core.spec.ts`、`collaboration-reminder-http.spec.ts`、`learning-access-interface.spec.ts` | 最小定向通过；真实 migration/PG 与前端渲染未执行 |
 | TEST-AI-COACH-PROMPT-001 | AI 教练独立系统提示词、授权知识点入口、知识点命名会话、ABCD/填空题与作答聊天标记 | `llm-learning-coach-prompt.spec.ts`、`learner-knowledge-scope.spec.ts`、`ai-coach-question.spec.mjs`、`student-ai-entry.spec.mjs` | 定向 12/12 通过，前后端 build 通过 |
@@ -183,9 +196,9 @@ cd backend && DATABASE_URL="$ISSUE23_DATABASE_URL" npx prisma validate
 
 | 测试项 | 验收断言 | 覆盖 | 状态 |
 |---|---|---|---|
-| TEST-UPLOADED-WRONG-QUESTION-001 | 题图通过既有 Chat Gateway 的 GPT/Kimi alias 以 `text + image_url` 发送；不调用 OCR、模型返回必须是完整原题卡与 5 道变式；确认创建私有错题与匿名公共 1+5 题；仅五题全对才能掌握 | `student-wrong-question-ai-analysis.spec.ts`、`student-uploaded-wrong-question.spec.ts`、`chat-completion-multimodal.spec.ts`、`prototypes/ai-gateway-prototype/verify.mjs` | 定向覆盖 |
+| TEST-UPLOADED-WRONG-QUESTION-001 | 题图通过既有 Chat Gateway 的 GPT/Kimi alias 以 `text + image_url` 发送；不调用 OCR、模型返回必须是完整原题卡与 5 道变式；确认创建私有错题与匿名公共 1+5 题；仅五题全对才能掌握 | `student-wrong-question-ai-analysis.spec.ts`、`student-uploaded-wrong-question.spec.ts`、`wrong-question-legacy-training.postgres.integration.spec.ts`、`chat-completion-multimodal.spec.ts`、`ai-gateway/verify.mjs` | 定向覆盖 |
 
-`backend/test/student-uploaded-wrong-question.spec.ts` 覆盖确认时一题原题加五题变式的匿名公共归因、五题全对才掌握，以及不完整提交失败关闭。改动上传、草稿或训练集合时，同时运行它与 `student-wrong-question-ai-analysis.spec.ts`，再执行 Prisma validate 与前端类型检查。
+`backend/test/student-uploaded-wrong-question.spec.ts` 覆盖确认时一题原题加五题变式的匿名公共归因及不完整提交拒绝。`backend/test/wrong-question-legacy-training.postgres.integration.spec.ts` 通过实际 Nest HTTP 与隔离 PostgreSQL 验证五题全对后掌握、答错后保留待巩固状态、进入反思和重读已保存的反思。改动上传、草稿或训练集合时，同时运行相关回归与 `student-wrong-question-ai-analysis.spec.ts`，再执行 Prisma validate 与前端类型检查。
 
 | TEST-ID | 要保护的行为 | 现有证据 | 状态 |
 |---|---|---|---|
@@ -208,9 +221,9 @@ cd backend && DATABASE_URL="$ISSUE23_DATABASE_URL" npx prisma validate
 | TEST-TUTOR-013 | 学生 AI 教练构建模式仅由一个 parser 决定，缺失/非法回退双入口；V1 主导航、今日任务/自主课时/错题/学习建议只把 canonical hint 交给 V1，V2 深链接仍可用且返回 V1 时不携带 session | `frontend/test/student-ai-entry.spec.mjs` | 本轮定向覆盖 |
 | TEST-GOAL-SUGGESTION-001 | 普通 V1 学习意图的服务端授权候选在不丢失不可枚举 compatibility response 的前提下追加 `goalSuggestion`；无建议保持旧 JSON，普通 SSE 只在 terminal `done` 追加，V2 与 round stream 不进入该路径 | `goal-topic-matcher.spec.ts`、`learning-unit-http-adapter.spec.ts` | 本切片新增定向源码；按 #75 约束未实际运行 |
 | TEST-CONTRACT-001 | `CONTRACT.md` 的路由/核心 Schema 能由机器校验，不只靠人工目测 | 当前仅有 DTO 和消费端代码 | 缺口 |
-| TEST-AI-BOUNDARY-001 | 国内业务服务不新增模型提供商密钥、解密或直连路径 | `ai-boundary.spec.ts` 对照显式遗留清单扫描；`prototypes/ai-gateway-prototype/verify.mjs` 覆盖网关凭据替换 | 已覆盖（遗留路径尚未迁出） |
+| TEST-AI-BOUNDARY-001 | 国内业务服务不新增模型提供商密钥、解密或直连路径 | `ai-boundary.spec.ts` 对照显式遗留清单扫描；`ai-gateway/verify.mjs` 覆盖网关凭据替换 | 已覆盖（遗留路径尚未迁出） |
 | TEST-AI-GATEWAY-001 | V2 非流式与 V1 SSE Chat 可按业务 alias 走 Gateway，Port 不接受供应商凭据；Gateway 失败不回国内直连 | `chat-completion-port.spec.ts`、`student-v2-gateway-pilot.spec.ts`、`student-v1-sse-gateway-pilot.spec.ts` | 已覆盖（试点默认关闭） |
-| TEST-AI-GATEWAY-002 | Embedding 只经 `EmbeddingPort` 发送 alias、文本、维度和用途；Gateway 替换凭据、固定维度并返回标准向量顺序；默认兼容 Provider 不自动切流 | `embedding-port.spec.ts`、`embedding.service.spec.ts`、`prototypes/ai-gateway-prototype/verify.mjs` | 已覆盖（生产切流待部署配置） |
+| TEST-AI-GATEWAY-002 | Embedding 只经 `EmbeddingPort` 发送 alias、文本、维度和用途；Gateway 替换凭据、固定维度并返回标准向量顺序；默认兼容 Provider 不自动切流 | `embedding-port.spec.ts`、`embedding.service.spec.ts`、`ai-gateway/verify.mjs` | 已覆盖（生产切流待部署配置） |
 | TEST-AI-GATEWAY-004 | V1 错题 AI 分析按 alias 走 Gateway 时只传业务参数、不读取模型 Key；错题必须属于认证学生，未映射模型仅能经过一个私有兼容调用器 | `student-wrong-question-ai-analysis.spec.ts`、`ai-boundary.spec.ts` | 已覆盖（试点默认关闭） |
 | TEST-AI-GATEWAY-005 | `TEACHBACK_AI_GATEWAY_ENABLED=false` 时费曼评估保持既有 LLM 路径；明确开启后只通过 `TeachbackEvaluator → ChatCompletionPort` 发送业务 alias 与评估消息，alias 缺失或网关失败不回退 legacy；模型不可用或无效输出不写伪完成证据。原始阐述/追问只留内部 Evidence，不进入 Outbox 或家长/教师投影；学生 HTTP Adapter 与 `LearningUnit.execute(explain_reasoning)` 使用同一命令 | `llm-teachback-evaluator.spec.ts`、`learning-cycle-teachback.spec.ts`、`learning-events-outbox.spec.ts`、`learning-unit-http-adapter.spec.ts` | 已覆盖（默认保持 legacy；启用需配置 `TEACHBACK_AI_GATEWAY_ENABLED` 与 alias） |
 | TEST-SESSION-001 | Student V1 会话生命周期拥有归属、模型、知识库过滤与并发切库规则；Controller 直接委托深模块，StudentService 不再重持生命周期逻辑 | `student-kb-context-switch.spec.ts`、`tutor-compatibility.spec.ts` | 已覆盖 |
@@ -528,7 +541,22 @@ P3 功能闭环及微测、订正、变式题三条原子证据链已通过。�
 
 `TEST-RELEASE-ARTIFACT-001`：`scripts/test/local-ci-release-artifact.spec.mjs` 覆盖签名包生成/校验、版本/配置及签名 CI 证明绑定、文件路径/摘要/大小/过期拒绝、stdin 中断、本机直传不写 GitHub 与可选 GitHub→SSH 模拟传输、前端部署与 HTTP 失败回滚、全量发布保留 Linux 依赖但跳过编译。由 `bash scripts/local-ci.sh --check config` 执行；临时密钥、模拟传输和合成发布目录不构成真实线上验收。
 
+## 学生教练按教材原页回答（#1457）
+
+在仓库根目录使用当前源码构建的 `frontend/dist`、本机 Chrome 和 `pdftotext`，运行以下隔离测试。可用 `CORE_CI_FRONTEND_DIST` 指向同版前端，用 `TEXTBOOK_PDF_FLOW_EVIDENCE` 指定保存结果和截图的目录。
+
+```sh
+TEXTBOOK_PDF_FLOW_BROWSER=1 LOCAL_CI_TEST_FILES='["test/coach-textbook-flow.browser.postgres.integration.spec.ts"]' bash backend/scripts/test-with-isolated-postgres.sh --ci
+TEXTBOOK_PDF_FLOW_BROWSER=1 LOCAL_CI_TEST_FILES='["test/coach-textbook-grade7-topic.browser.postgres.integration.spec.ts"]' bash backend/scripts/test-with-isolated-postgres.sh --ci
+```
+
+用例上传两册合成 PDF，经过真实学生页面、Nest 和 PostgreSQL，验证按年级选书、无页码首问和追问、同版原页点击及刷新、指定物理页、越界与无依据零引用、准备中教材。为同一原件发布含新目录的索引版本后，从原会话重新打开此前引用的旧索引版本。回答、质量评估和向量使用确定性替身。
+
+第二条命令独立上传七、八年级两册数学 PDF。学生只问“我想学三角形的三边关系”，再问两边为 3 和 4 时第三边能否等于 7。测试检查两轮的模型输入、首段有用正文耗时、回答和引用，刷新前后分别打开对应 PDF，核对文件哈希和物理第 15 页的正文。
+
 ## 七上数学 V18 原生结构（#1074）
+
+教材导入租约模型 `backend/test/document-version-lease-recovery.model.spec.ts` 随 `backend-textbook` 和后端 CI 执行。历史同版本重领在第二次写入时触发反例，现行模型穷举最多三次领取的事件顺序。代码映射与复查方法见 [教材导入形式化验证 Skill](docs/agents/skills/xiangyang-textbook-lease-verification/SKILL.md)。
 
 `backend/test/structured-textbook-package-v3.spec.ts` 覆盖 Unicode 来源跨度、无图号裁图、跨节知识点、嵌套分问、前置材料、原解分离及篡改拒绝；`grade7-math-structured-rag-http.postgres.integration.spec.ts` 在真实 Nest HTTP 与隔离 PostgreSQL 中覆盖 native-v3 版本、完整内容/图片/栏目读回、原页文本、跨课时知识点真实持久化、内容/原书文件grant拒绝、有grant PDF字节一致、历史文件兼容、多角色当前身份/切换/越权拒绝、定义与原解空白来源重建、写入关闭时已ready原件读取和同包重放。`textbook-v18-release-import.spec.ts` 保护限定输入哈希及逐项读回，真实 HTTP/Prisma JSONB 路径覆盖裁区机器尾差，实际裁区、图片哈希和计数篡改仍拒绝；实际生产操作仍须部署后留证。
 

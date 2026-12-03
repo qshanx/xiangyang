@@ -21,9 +21,9 @@ test('国内发布在构建前回收受管控的历史目录并预检磁盘空�
 
   for (const script of [domesticRelease, frontendRelease]) {
     const prepare = script.indexOf('release_retention_prepare_storage')
-    const archive = script.indexOf('git -C "$PROJECT_DIR" archive')
+    const createRelease = script.indexOf('mkdir -p "$release_dir"')
     assert.ok(prepare >= 0, '发布脚本必须有空间预检')
-    assert.ok(prepare < archive, '必须在创建构建目录前完成空间预检')
+    assert.ok(createRelease > prepare, '必须在创建构建目录前完成空间预检')
     assert.match(script, /release_retention_prune "\$RELEASE_PATH" "\$BACKUP_PATH"/)
   }
 })

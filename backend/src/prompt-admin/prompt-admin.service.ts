@@ -1,19 +1,24 @@
 import { Injectable, Inject, NotFoundException, BadRequestException, ForbiddenException, Logger } from '@nestjs/common'
-import { PrismaClient } from '@prisma/client'
+import { PrismaClient, type Prisma } from '@prisma/client'
 import { randomUUID } from 'crypto'
 import { isDeepStrictEqual } from 'util'
 import { CreatePromptDto, UpdatePromptDto } from './dto/prompt.dto'
 import { CHAT_COMPLETION_PORT, type ChatCompletionPort } from '../learning-core/ports/chat-completion.port'
 import type { CoachInstruction, TeachingInstructions, TeachingInstructionResolution } from './public'
 import { AI_LEARNING_COACH_SYSTEM_PROMPT } from '../rag/ai-learning-coach.prompt'
+import { learnerMaterialCatalogWhere } from '../common/learner-material-catalog-where'
+import { CONFIGURED_COACH_CHAT } from '../ai-models/ai-call-metrics'
+import { coachScopeRank, commonCoachScope, isCoachScope, type CoachScope } from './coach-scope'
 
-type CoachConfig = { enabled: true; requiresKnowledgeBase: boolean; name: string; description: string; knowledgeBaseIds: number[] }
+type CoachConfig = { enabled: true; requiresKnowledgeBase: boolean; name: string; description: string; knowledgeBaseIds: number[]; scope?: CoachScope }
+const configurableCoachMaterial = { ...learnerMaterialCatalogWhere, subject: { isActive: 1 } }
 
 function coachConfig(constraints: unknown): CoachConfig | null {
   const value = (constraints as any)?.coach
   return value?.enabled === true && typeof value.requiresKnowledgeBase === 'boolean'
     && typeof value.name === 'string' && typeof value.description === 'string'
     && Array.isArray(value.knowledgeBaseIds) && value.knowledgeBaseIds.every((id: unknown) => Number.isSafeInteger(id) && Number(id) > 0)
+    && (value.scope === undefined || isCoachScope(value.scope))
     ? value : null
 }
 
@@ -64,6 +69,46 @@ export class PromptAdminService implements TeachingInstructions {
     return this.project(p)
   }
 
+  async instructionUsage(id: number) {
+    const prompt = await this.prisma.knowledgePrompt.findUnique({
+      where: { id },
+      select: { status: true, currentVersion: { select: { id: true, version: true } } },
+    })
+    if (!prompt) throw new NotFoundException('指令不存在')
+    const currentVersion = prompt.status === 1 ? prompt.currentVersion : null
+    const observed: Prisma.AiCallMetricWhereInput = {
+      operation: CONFIGURED_COACH_CHAT,
+      outcome: 'success',
+      details: { path: ['instructionId'], equals: id },
+    }
+    const readLatest = (where: Prisma.AiCallMetricWhereInput) => this.prisma.aiCallMetric.findFirst({
+      where,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { details: true, createdAt: true, modelCode: true },
+    })
+    const [latestUse, currentUse] = await Promise.all([
+      readLatest(observed),
+      currentVersion ? readLatest({
+        AND: [observed, { details: { path: ['instructionVersionId'], equals: currentVersion.id } }],
+      }) : null,
+    ])
+    const record = latestUse?.details
+    const lastVersionId = record && typeof record === 'object' && 'instructionVersionId' in record
+      ? record.instructionVersionId : null
+    const lastVersion = typeof lastVersionId === 'number' && Number.isSafeInteger(lastVersionId)
+      ? await this.prisma.knowledgePromptVersion.findFirst({
+        where: { id: lastVersionId, promptId: id }, select: { version: true },
+      }) : null
+    const usage = (metric: { modelCode: string; createdAt: Date }) => ({
+      modelAlias: metric.modelCode, usedAt: metric.createdAt,
+    })
+    return {
+      currentVersion: currentVersion?.version ?? null,
+      currentUse: currentUse ? usage(currentUse) : null,
+      latestUse: latestUse && lastVersion ? { version: lastVersion.version, ...usage(latestUse) } : null,
+    }
+  }
+
   /**
    * The editable starting point for a textbook-based math coach.  It is not a
    * database record: saving it remains an explicit administrator action.
@@ -79,6 +124,22 @@ export class PromptAdminService implements TeachingInstructions {
     }
   }
 
+  async coachScopeOptions() {
+    const [subjects, materials] = await Promise.all([
+      this.prisma.subject.findMany({
+        where: { isActive: 1 }, select: { id: true, name: true }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+      }),
+      this.prisma.knowledgeBase.findMany({
+        where: configurableCoachMaterial,
+        select: { id: true, name: true, subjectId: true, grade: { select: { name: true } } },
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
+      }),
+    ])
+    const textbooks = materials.flatMap(({ id, name, subjectId, grade }) => subjectId === null
+      ? [] : [{ id, name, subjectId, gradeName: grade?.name ?? null }])
+    return { subjects, textbooks }
+  }
+
   async create(dto: CreatePromptDto, userId: number, activeRole?: string) {
     this.assertSuperAdmin(activeRole)
     const id = await this.save(null, dto, userId)
@@ -91,48 +152,69 @@ export class PromptAdminService implements TeachingInstructions {
     return this.findOne(id)
   }
 
+  private async lockPromptWrites(tx: Prisma.TransactionClient) {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(71402, 1)`
+  }
+
   private async save(id: number | null, dto: CreatePromptDto | UpdatePromptDto, userId: number) {
     return this.prisma.$transaction(async tx => {
-      // Serialize edits and binding ownership checks; no model call occurs under this lock.
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(71402, 1)`
+      await this.lockPromptWrites(tx)
       const previous = id ? await tx.knowledgePrompt.findUnique({ where: { id }, include: { kbBindings: true } }) : null
       if (id && !previous) throw new NotFoundException('指令不存在')
       const previousConfig = coachConfig(previous?.constraints)
+      const scopeOnly = previous !== null && dto.coachScope !== undefined &&
+        Object.entries(dto).every(([key, value]) => key === 'coachScope' || value === undefined)
       const enabled = dto.coachEnabled ?? !!previousConfig
       const name = (dto.name ?? previous?.name ?? '').trim()
       const systemPrompt = (dto.systemPrompt ?? previous?.systemPrompt ?? '').trim()
       const description = (dto.description ?? previous?.description ?? '').trim()
       const status = dto.status ?? previous?.status ?? 1
-      const kbIds = [...new Set(dto.knowledgeBaseIds ?? (dto.knowledgeBaseId ? [dto.knowledgeBaseId] : previous?.kbBindings.map(b => b.knowledgeBaseId) ?? []))]
       const requiresKnowledgeBase = dto.requiresKnowledgeBase ?? previousConfig?.requiresKnowledgeBase ?? true
+      const scope = dto.coachScope === undefined ? previousConfig?.scope : dto.coachScope
+      const preserveBindings = previousConfig !== null && enabled && (scopeOnly || previousConfig.scope !== undefined) &&
+        dto.knowledgeBaseId === undefined && dto.knowledgeBaseIds === undefined && requiresKnowledgeBase === previousConfig.requiresKnowledgeBase
+      const kbIds = preserveBindings ? previousConfig.knowledgeBaseIds :
+        [...new Set(dto.knowledgeBaseIds ?? (dto.knowledgeBaseId ? [dto.knowledgeBaseId] : previous?.kbBindings.map(b => b.knowledgeBaseId) ?? []))]
       if (!name || !systemPrompt || name.length > 200 || systemPrompt.length > 30000 || description.length > 1000 || ![0, 1, 2].includes(status)) {
         throw new BadRequestException('请填写有效的名称、教学指令和状态')
       }
       if (enabled && !description) throw new BadRequestException('请填写适用场景，帮助 AI 教练选择指令')
       if (enabled && !requiresKnowledgeBase && kbIds.length) throw new BadRequestException('通用学习指令不绑定知识库')
-      if (kbIds.some(k => !Number.isSafeInteger(k) || k <= 0)) throw new BadRequestException('知识库无效')
-      const kbCount = await tx.knowledgeBase.count({ where: { id: { in: kbIds }, isActive: 1 } })
-      if (kbCount !== kbIds.length) throw new BadRequestException('部分知识库不存在或已停用')
-      if (!enabled && kbIds.length) {
-        const conflict = await tx.knowledgeBaseInstruction.findFirst({
-          where: { knowledgeBaseId: { in: kbIds }, isDefault: 1, instruction: { status: 1 }, ...(id ? { instructionId: { not: id } } : {}) },
-        })
-        if (conflict) throw new BadRequestException('所选知识库已有默认生效指令')
+      if (dto.coachScope !== undefined && (!enabled || !isCoachScope(dto.coachScope))) {
+        throw new BadRequestException('请为教练指令选择有效的适用学科和教材')
+      }
+      if (enabled && scope && (dto.coachScope !== undefined || status === 1)) {
+        await this.validateCoachScope(tx, scope, id, status)
+      }
+      if (!preserveBindings) {
+        if (kbIds.some(k => !Number.isSafeInteger(k) || k <= 0)) throw new BadRequestException('知识库无效')
+        const kbCount = await tx.knowledgeBase.count({ where: { id: { in: kbIds }, isActive: 1 } })
+        if (kbCount !== kbIds.length) throw new BadRequestException('部分知识库不存在或已停用')
+        if (!enabled && kbIds.length) {
+          const conflict = await tx.knowledgeBaseInstruction.findFirst({
+            where: { knowledgeBaseId: { in: kbIds }, isDefault: 1, instruction: { status: 1 }, ...(id ? { instructionId: { not: id } } : {}) },
+          })
+          if (conflict) throw new BadRequestException('所选知识库已有默认生效指令')
+        }
       }
       const constraints = { ...((previous?.constraints as Record<string, unknown>) || {}) }
-      if (enabled) constraints.coach = { enabled: true, name, description, requiresKnowledgeBase, knowledgeBaseIds: kbIds }
+      if (enabled) constraints.coach = { enabled: true, name, description, requiresKnowledgeBase, knowledgeBaseIds: kbIds,
+        ...(scope ? { scope: { subjectId: scope.subjectId, materialId: scope.materialId } } : {}),
+      }
       else delete constraints.coach
       // Coach configuration has one writer; detach the legacy KB one-to-one editing path when upgrading.
       const data = { name, systemPrompt, description: description || null, status, constraints: constraints as any,
-        ...(enabled ? { knowledgeBaseId: null } : {}),
+        ...(enabled && !preserveBindings ? { knowledgeBaseId: null } : {}),
       }
       const prompt = previous
         ? await tx.knowledgePrompt.update({ where: { id: previous.id }, data })
         : await tx.knowledgePrompt.create({ data: { ...data, createdById: userId, sortOrder: 0 } })
-      await tx.knowledgeBaseInstruction.deleteMany({ where: { instructionId: prompt.id } })
-      if (kbIds.length) await tx.knowledgeBaseInstruction.createMany({
-        data: kbIds.map((knowledgeBaseId, sortOrder) => ({ knowledgeBaseId, instructionId: prompt.id, sortOrder, isDefault: !enabled && status === 1 ? 1 : 0 })),
-      })
+      if (!preserveBindings) {
+        await tx.knowledgeBaseInstruction.deleteMany({ where: { instructionId: prompt.id } })
+        if (kbIds.length) await tx.knowledgeBaseInstruction.createMany({
+          data: kbIds.map((knowledgeBaseId, sortOrder) => ({ knowledgeBaseId, instructionId: prompt.id, sortOrder, isDefault: !enabled && status === 1 ? 1 : 0 })),
+        })
+      }
       if (enabled && status === 1) {
         const current = prompt.currentVersionId ? await tx.knowledgePromptVersion.findUnique({ where: { id: prompt.currentVersionId } }) : null
         // A published version is immutable; saving unchanged content does not churn versions.
@@ -148,15 +230,38 @@ export class PromptAdminService implements TeachingInstructions {
     })
   }
 
+  private async validateCoachScope(tx: Prisma.TransactionClient, scope: CoachScope, id: number | null, status: number) {
+    const { subjectId, materialId } = scope
+    if (subjectId !== null && !await tx.subject.findFirst({ where: { id: subjectId, isActive: 1 }, select: { id: true } })) {
+      throw new BadRequestException('所选学科不存在或已停用')
+    }
+    if (materialId !== null && !await tx.knowledgeBase.findFirst({
+      where: { ...configurableCoachMaterial, id: materialId, subjectId },
+      select: { id: true },
+    })) {
+      throw new BadRequestException('所选教材与适用学科不匹配，或教材已停用')
+    }
+    if (status !== 1) return
+    const conflict = await tx.knowledgePrompt.findFirst({
+      where: {
+        status: 1, ...(id !== null ? { id: { not: id } } : {}),
+        constraints: { path: ['coach', 'scope'], equals: { subjectId, materialId } },
+      },
+      select: { id: true },
+    })
+    if (conflict) throw new BadRequestException('相同适用范围已有已发布指令')
+  }
+
   async remove(id: number, activeRole?: string) {
     this.assertSuperAdmin(activeRole)
-    const p = await this.prisma.knowledgePrompt.findUnique({ where: { id } })
-    if (!p) throw new NotFoundException('指令不存在')
-    // Preserve published versions referenced by ongoing or historical learning.
-    await this.prisma.$transaction([
-      this.prisma.knowledgePrompt.update({ where: { id }, data: { status: 2, knowledgeBaseId: null } }),
-      this.prisma.knowledgeBaseInstruction.updateMany({ where: { instructionId: id }, data: { isDefault: 0 } }),
-    ])
+    await this.prisma.$transaction(async tx => {
+      await this.lockPromptWrites(tx)
+      const prompt = await tx.knowledgePrompt.findUnique({ where: { id }, select: { id: true } })
+      if (!prompt) throw new NotFoundException('指令不存在')
+      // Preserve published versions referenced by ongoing or historical learning.
+      await tx.knowledgePrompt.update({ where: { id }, data: { status: 2, knowledgeBaseId: null } })
+      await tx.knowledgeBaseInstruction.updateMany({ where: { instructionId: id }, data: { isDefault: 0 } })
+    })
     return { message: '指令已停用，历史版本已保留' }
   }
 
@@ -166,12 +271,28 @@ export class PromptAdminService implements TeachingInstructions {
 
   private project(p: any) {
     const config = coachConfig(p.constraints)
-    return { ...p, coachEnabled: !!config, requiresKnowledgeBase: config?.requiresKnowledgeBase ?? true }
+    return { ...p, coachEnabled: !!config, requiresKnowledgeBase: config?.requiresKnowledgeBase ?? true,
+      ...(config?.scope ? { coachScope: config.scope } : {}),
+    }
   }
 
-  private applicable(config: CoachConfig, kbIds: number[]) {
-    return !config.requiresKnowledgeBase || (kbIds.length > 0 &&
-      (!config.knowledgeBaseIds.length || config.knowledgeBaseIds.some(id => kbIds.includes(id))))
+  private applicability(config: CoachConfig, kbIds: number[], scope: CoachScope | null) {
+    if (config.requiresKnowledgeBase && !kbIds.length) return null
+    if (config.scope) return scope ? coachScopeRank(config.scope, scope) : null
+    return !config.requiresKnowledgeBase || !config.knowledgeBaseIds.length ||
+      config.knowledgeBaseIds.some(id => kbIds.includes(id)) ? 0 : null
+  }
+
+  private async selectedCoachScope(authorizedKnowledgeBaseIds: number[]): Promise<CoachScope> {
+    const ids = [...new Set(authorizedKnowledgeBaseIds)]
+    if (!ids.length) return commonCoachScope([])
+    const sources = await this.prisma.knowledgeBase.findMany({
+      where: { ...learnerMaterialCatalogWhere, id: { in: ids } },
+      select: { id: true, subjectId: true },
+    })
+    return commonCoachScope(sources.length === ids.length
+      ? sources.map(({ id, subjectId }) => ({ subjectId, materialId: id }))
+      : [])
   }
 
   async resolve(
@@ -179,6 +300,8 @@ export class PromptAdminService implements TeachingInstructions {
     options?: Parameters<TeachingInstructions['resolve']>[1],
   ): Promise<TeachingInstructionResolution> {
     options?.signal?.throwIfAborted()
+    let scope: Promise<CoachScope> | undefined
+    const selectedScope = () => scope ??= this.selectedCoachScope(input.authorizedKnowledgeBaseIds)
     let current: CoachInstruction | null = null
     if (input.currentVersionId) {
       const version = await this.prisma.knowledgePromptVersion.findUnique({
@@ -188,7 +311,7 @@ export class PromptAdminService implements TeachingInstructions {
       const live = coachConfig(version?.prompt.constraints)
       if (!version || version.prompt.status !== 1 || !config || !live ||
         (input.requireKnowledgeBase && !config.requiresKnowledgeBase) ||
-        !this.applicable(config, input.authorizedKnowledgeBaseIds)) return UNAVAILABLE
+        this.applicability(config, input.authorizedKnowledgeBaseIds, config.scope ? await selectedScope() : null) === null) return UNAVAILABLE
       current = { versionId: version.id, instructionId: version.promptId, name: config.name,
         systemPrompt: version.systemPrompt, requiresKnowledgeBase: config.requiresKnowledgeBase }
     }
@@ -197,7 +320,14 @@ export class PromptAdminService implements TeachingInstructions {
       include: { currentVersion: true }, orderBy: { id: 'asc' }, take: 101,
     })
     if (published.length > 100) return UNAVAILABLE
-    if (!published.length && !current) {
+    const configured = published.map(prompt => ({ prompt, config: coachConfig(prompt.currentVersion?.constraints) }))
+    const context = configured.some(({ config }) => config?.scope) ? await selectedScope() : null
+    const ranked = configured.flatMap(({ prompt, config }) => {
+      if (!config || (input.requireKnowledgeBase && !config.requiresKnowledgeBase)) return []
+      const rank = this.applicability(config, input.authorizedKnowledgeBaseIds, context)
+      return rank === null ? [] : [{ prompt, rank }]
+    })
+    if (!ranked.length && !current && configured.every(({ config }) => config?.scope)) {
       const bindings = input.authorizedKnowledgeBaseIds.length ? await this.prisma.knowledgeBaseInstruction.findMany({
         where: { knowledgeBaseId: { in: input.authorizedKnowledgeBaseIds }, isDefault: 1, instruction: { status: 1 } },
         include: { instruction: true }, orderBy: { sortOrder: 'asc' },
@@ -205,10 +335,8 @@ export class PromptAdminService implements TeachingInstructions {
       const instructions = [...new Map(bindings.filter(b => !coachConfig(b.instruction.constraints)).map(b => [b.instruction.id, b.instruction])).values()]
       return { kind: 'legacy', prompts: instructions.map(p => p.systemPrompt), names: instructions.map(p => p.name) }
     }
-    const candidates = published.filter(p => {
-      const config = coachConfig(p.currentVersion?.constraints)
-      return config && (!input.requireKnowledgeBase || config.requiresKnowledgeBase) && this.applicable(config, input.authorizedKnowledgeBaseIds)
-    })
+    const strongestRank = Math.max(0, ...ranked.map(({ rank }) => rank))
+    const candidates = ranked.filter(({ rank }) => rank === strongestRank).map(({ prompt }) => prompt)
     if (!candidates.length && !current) return { kind: 'clarify', message: '当前学习需要教材，请先选择可用教材，或告诉我你想进行哪种学习。' }
     if (!input.modelAlias) return UNAVAILABLE
     let decision: any

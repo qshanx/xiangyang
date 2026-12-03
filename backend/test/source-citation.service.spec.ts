@@ -91,7 +91,7 @@ test('resolve projects a ready document version ref without deriving it from the
           versionRef: 'document-version:7:3',
           documentId: 7,
           sourceFileNameSnapshot: '数学七年级下册.pdf',
-          sourceFileType: 'pdf',
+          sourceFileType: 'application/pdf',
           sourceFileHash: 'version-hash',
           document: {
             id: 7,
@@ -106,7 +106,7 @@ test('resolve projects a ready document version ref without deriving it from the
         id: 11,
         chunkIndex: 4,
         content: '三角形任意两边之和大于第三边。',
-        metadata: {},
+        metadata: { pageStart: 42 },
         blockIdRange: { blockIndices: [] },
       }],
     },
@@ -127,6 +127,9 @@ test('resolve projects a ready document version ref without deriving it from the
   assert.equal(source.documentVersionId, 41)
   assert.equal(source.documentVersionRef, 'document-version:7:3')
   assert.equal(source.fileHash, 'version-hash')
+  assert.equal(source.fileType, 'application/pdf')
+  assert.deepEqual(service.selectForAnswer('正文没有明确引用。', [source], 'textbook-pdf'), [])
+  assert.deepEqual(service.selectForAnswer('教材依据见 PDF 第 42 页。[S1]', [source], 'textbook-pdf'), [source])
   assert.deepEqual(versionQueries, [{
     where: { id: 41, documentId: { in: [7] }, status: 'ready' },
     include: { document: { include: { knowledgeBase: { select: { id: true, name: true } } } } },
@@ -177,7 +180,7 @@ test('resolve omits documentVersionRef when a ready source row cannot prove one'
   assert.equal(Object.prototype.hasOwnProperty.call(source, 'documentVersionRef'), false)
 })
 
-test('selectForAnswer only exposes sources explicitly cited by the answer', () => {
+test('selectForAnswer keeps the existing fallback and can require explicit citations for the pilot', () => {
   const service = new SourceCitationService({} as any)
   const sources = [1, 2, 3, 4].map(i => ({
     citationLabel: `S${i}`,
@@ -222,6 +225,90 @@ test('selectForAnswer only exposes sources explicitly cited by the answer', () =
     service.selectForAnswer('模型输出了无效编号 [S99]。', sources).map(s => s.citationLabel),
     ['S1', 'S2', 'S3'],
   )
+  assert.deepEqual(service.selectForAnswer('模型没有输出编号。', sources, true), [])
+  assert.deepEqual(service.selectForAnswer('教材资料不足以支持本题。[S1]', sources, true), [])
+  assert.deepEqual(service.selectForAnswer('依据第 2 段。[S2]', sources, true), [sources[1]])
+})
+
+test('ordinary textbook answers retain only cited, compatible PDF pages without changing legacy text citations', () => {
+  const service = new SourceCitationService({} as any)
+  const sources = [33, 10, 12].map((pageStart, index) => ({
+    citationLabel: `S${index + 1}`, knowledgeBaseId: 1, knowledgeBaseName: '合成数学',
+    documentId: 2, chunkId: index + 1, documentName: '合成教材.pdf', fileType: 'pdf', fileHash: 'hash',
+    pageStart, pageEnd: pageStart, snippet: `片段${index + 1}`,
+  }))
+  const choose = (answer: string, candidates = sources) =>
+    service.selectForAnswer(answer, candidates, 'textbook-pdf').map(source => source.citationLabel)
+
+  assert.deepEqual(choose('性质见 PDF 物理页第 10 页，判定见 PDF 物理第 12 页。'), [])
+  assert.deepEqual(choose('性质见 PDF 物理页第 10 页，判定见 PDF 物理第 12 页。[S1]'), [])
+  assert.deepEqual(choose('性质见 PDF 第 10 页 [S2]，判定见 PDF 物理页第 12—13 页 [S3]。'), ['S2', 'S3'])
+  assert.deepEqual(choose('性质见 PDF **第 10 页** [S2]，判定见 PDF 第 12 页 [S3]。', [sources[2], sources[0], sources[1]]), ['S3', 'S2'])
+  assert.deepEqual(choose('练习题位于书面第 2 页。根据相关例题可得 [S2]。'), ['S2'])
+  assert.deepEqual(choose('教材资料不足以支持本题。[S1]'), [])
+  assert.deepEqual(choose('旧文本的定义。', [{ ...sources[0], fileType: 'md', documentName: '合成教材.md' }]), ['S1'])
+  assert.deepEqual(choose('目录显示第一章从 PDF 第 10 页开始。', [{ ...sources[0], chunkId: 0, pageStart: 4, pageEnd: 5 }]), ['S1'])
+})
+
+test('普通教材引用核验识别同一 PDF 标记下的物理页列表', async t => {
+  const service = new SourceCitationService({} as any)
+  const sources = [33, 10, 12, 13].map((pageStart, index) => ({
+    citationLabel: `S${index + 1}`, knowledgeBaseId: 1, knowledgeBaseName: '合成数学',
+    documentId: 2, chunkId: index + 1, documentName: '合成教材.pdf', fileType: 'pdf', fileHash: 'hash',
+    pageStart, pageEnd: pageStart, snippet: `片段${index + 1}`,
+  }))
+  const choose = (answer: string) =>
+    service.selectForAnswer(answer, sources, 'textbook-pdf').map(source => source.citationLabel)
+
+  await t.test('顿号列表外的旧来源不能保存', () => {
+    assert.deepEqual(choose('见 PDF 物理第 10、12 页。[S1]'), [])
+  })
+  await t.test('同一 PDF 下重复第几页的两处有效来源都保留', () => {
+    assert.deepEqual(choose('PDF 物理第 10 页和第 12 页。[S2][S3]'), ['S2', 'S3'])
+  })
+  await t.test('列表可以含范围，印刷页和无关数字不能给旧页背书', () => {
+    assert.deepEqual(choose('**PDF 物理页码**：第 10、12—13 页（印刷第 33 页），共 33 道题。[S1][S2][S3][S4]'), ['S2', 'S3', 'S4'])
+  })
+  await t.test('直接相连的页码和引用编号分别核验，不能互相替代', () => {
+    assert.deepEqual(choose('PDF 第 10 页 [S3]，PDF 第 12 页 [S2]。'), [])
+  })
+  await t.test('解释教材写法的证据仍保留，明确缺少本题依据时不保存来源', () => {
+    assert.deepEqual(choose('本书没有把它写成公式，正文用实例解释这个概念。[S2]'), ['S2'])
+    assert.deepEqual(choose('所选教材未找到支持本题的原文。[S1]'), [])
+  })
+})
+
+test('ordinary textbook PDF citations reject invalid page claims without skipping valid list entries', () => {
+  const sources = [{ citationLabel: 'S1', knowledgeBaseId: 1, knowledgeBaseName: '合成数学', documentId: 2,
+    chunkId: 1, documentName: '合成教材.pdf', fileType: 'application/pdf', fileHash: 'synthetic',
+    pageStart: 12, pageEnd: 13, snippet: '合成正文' }]
+  const service = new SourceCitationService({} as any)
+  const choose = (claim: string) => service.selectForAnswer(claim, sources, 'textbook-pdf')
+  for (const invalid of ['13—12', '0—13', '-1—12', '12—−13', '12.5', '12—9007199254740992']) {
+    assert.deepEqual(choose('PDF 第 ' + invalid + ' 页 [S1]。'), [], invalid)
+  }
+  assert.deepEqual(choose('PDF 第 13—12、12 页 [S1]。'), sources)
+  assert.deepEqual(choose('PDF 第 12—13 页 [S1]。'), sources)
+  assert.deepEqual(choose('PDF 第 12-13 页 [S1]。'), sources)
+  assert.deepEqual(choose('PDF 第 13—12 页 [S1]，另见 PDF 第 12 页 [S2]。'), [])
+})
+
+test('resolving unavailable material preserves the surviving chunk labels and never cites a refusal as an outline', async () => {
+  const document = { id: 2, fileType: 'pdf', fileName: '合成教材.pdf', fileHash: 'hash', knowledgeBaseId: 1,
+    knowledgeBase: { name: '合成数学' } }
+  const service = new SourceCitationService({
+    knowledgeDocument: { findMany: async () => [document] },
+    knowledgeDocumentVersion: { findFirst: async () => null },
+    knowledgeChunk: { findMany: async () => [{ id: 12, documentId: 2, chunkIndex: 2, document, metadata: { pageStart: 10 } }] },
+    documentOutline: { findMany: async () => [{ documentId: 2, pageStart: 10, pageEnd: 15 }] },
+  } as any)
+  const base = { documentId: 2, fileName: document.fileName, knowledgeBaseId: 1, score: 1 }
+  const results = await service.resolve([
+    { ...base, chunkId: 11, documentVersionId: 9, content: '不可用的历史版本' },
+    { ...base, chunkId: 12, content: '唯一可核对的正文' },
+    { ...base, chunkId: -99, content: '当前已验收的教材目录中不存在“第九十九章”。' },
+  ])
+  assert.deepEqual(results.map(source => [source.citationLabel, source.chunkId, source.pageStart]), [['S2', 12, 10]])
 })
 
 test('resolve gives synthetic outline results a durable textbook page range', async () => {
@@ -847,4 +934,33 @@ test('synthetic section location opens the original PDF even when OCR produced n
   assert.equal(source.section, '一 泰山古树 / 1 计算器')
   assert.equal(source.sectionCode, '1-1')
   assert.equal(source.pageStart, 7)
+})
+
+test('original English unit locations and model context never combine evidence across editions', async () => {
+  const knowledgeBaseId = 11
+  const versions = [7, 8]
+  const chapter = 'Unit 1 A Fresh Start'
+  const chunks = [chapter, 'Students practice calligraphy after school.'].map((content, index) => ({
+    chunkId: index + 51, documentId: 21, documentVersionId: versions[index], knowledgeBaseId,
+    fileName: 'synthetic.pdf', content, score: 1, chapterPath: chapter, pageStart: index + 21, pageEnd: index + 21,
+  }))
+  const candidates = chunks.map((chunk, index) => ({
+    citationLabel: `S${index + 1}`, documentName: chunk.fileName, fileType: 'pdf', fileHash: String(index + 1).repeat(64),
+    knowledgeBaseName: '合成教材', snippet: chunk.content, ...chunk,
+  }))
+  const service = new SourceCitationService({
+    documentVersionChunk: { findFirst: async ({ where }: any) => ({ blockIdRange: { blockIndices: [where.id] } }) },
+    documentVersionBlock: { findMany: async ({ where }: any) => chunks
+      .filter(chunk => where.documentVersionId === chunk.documentVersionId && where.blockIndex.in.includes(chunk.chunkId))
+      .map(chunk => ({ content: chunk.content, source: { pageNumber: chunk.pageStart } })) },
+  } as any)
+  assert.deepEqual(await service.prepareUnitExamplePages(1, knowledgeBaseId, chunks, candidates), { chunks: [], sources: [] })
+  const reply = await service.completeOriginalPageReply({
+    previousQuestion: '第一单元的英文标题是什么？请举出本单元的一种活动。',
+    previousAnswer: 'A Fresh Start，练书法。',
+    question: '刚才的标题和练书法分别在哪一页？请给可点开的同版 PDF 原页。',
+    chunks, candidates, knowledgeBaseId,
+  })
+  assert.match(reply?.content || '', /未能核验/)
+  assert.deepEqual(reply?.sources, [])
 })

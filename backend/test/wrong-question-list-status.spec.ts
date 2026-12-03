@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import * as assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { PrismaWrongQuestionBookReader } from '../src/learning-core/correction/adapters/prisma-wrong-question-book-reader'
@@ -18,6 +19,7 @@ test('the Prisma correction-book Adapter hides joins and derives canonical resol
           correctAnswer: 'B',
           errorReason: null,
           wrongCount: 0,
+          errorOccurrenceCount: 4,
           uploadCoachCard: null,
           sourceImage: null,
           isMastered: 0,
@@ -30,6 +32,7 @@ test('the Prisma correction-book Adapter hides joins and derives canonical resol
           correctAnswer: 'B',
           errorReason: null,
           wrongCount: 2,
+          errorOccurrenceCount: null,
           uploadCoachCard: {
             title: 'x² - 6x + 9 = （ ）',
             type: 'multiple_choice',
@@ -90,10 +93,20 @@ test('the Prisma correction-book Adapter hides joins and derives canonical resol
       id: true,
       notebookId: true,
       questionId: true,
+      sourceType: true,
+      sourceContextRef: true,
+      sourceContentVersion: true,
+      correctionStatus: true,
+      stateVersion: true,
+      errorOccurrenceCount: true,
+      sourceVersion: true,
       userAnswer: true,
       correctAnswer: true,
       errorReason: true,
       wrongCount: true,
+      reviewAnchorDate: true,
+      reviewCycleId: true,
+      reviewCompletedThrough: true,
       uploadCoachCard: true,
       sourceImage: { select: { id: true } },
       coachingState: true,
@@ -162,10 +175,45 @@ test('the Prisma correction-book Adapter hides joins and derives canonical resol
     ],
   )
   assert.equal('isMastered' in result.items[0], false)
+  assert.deepEqual(result.items.map(item => [item.wrongCount, item.errorOccurrenceCount]), [
+    [0, 4], [2, undefined], [1, undefined],
+  ])
   assert.equal(result.items[0].notebookId, 7)
   assert.equal(result.items[1].notebookId, null)
   assert.equal('legacyMastered' in result.items[0], false)
   assert.equal('photoStudyCandidate' in result.items[2], false, 'whole-page source joins remain private to the adapter')
+  assert.ok(result.items.every(item => !('canCorrectOriginal' in item) && !('sourceVersion' in item)))
+})
+
+test('only a verified private pending original becomes actionable on the student list', async () => {
+  const ref = 'coach-card:8:19'
+  const title = '计算 1 + 1。'
+  const options = [{ label: 'A', content: '1' }, { label: 'B', content: '2' }]
+  const contentHash = createHash('sha256').update(JSON.stringify({
+    ref, type: 'single_choice', title, correctAnswer: 'B', options,
+  })).digest('hex')
+  const question = {
+    id: 11, type: 'single_choice', title, options, correctAnswer: 'B', subjectId: null, createdById: 8,
+    origin: 'private_coach_card', status: 0, reviewStatus: 'pending_review', reviewVersion: 0,
+    chapterId: null, knowledgePointId: null, knowledgePoints: [], authoringState: null, sourceRef: ref, contentHash,
+  }
+  const wrong = {
+    id: 1, questionId: 11, sourceType: 'private_coach_card', sourceContextRef: ref, sourceContentVersion: contentHash,
+    stateVersion: 1, sourceVersion: 'a'.repeat(64), errorOccurrenceCount: 1, correctionStatus: 'pending',
+    userAnswer: 'A', correctAnswer: 'B', wrongCount: 1, createdAt: new Date('2026-08-25T00:00:00.000Z'),
+  }
+  const book = new WrongQuestionBookHandler(new PrismaWrongQuestionBookReader({
+    wrongQuestion: { findMany: async () => [wrong] }, question: { findMany: async () => [question] },
+  } as any))
+  const row = async () => (await book.listLegacy('student:8')).items[0]
+  assert.equal((await row()).canCorrectOriginal, true)
+  assert.equal('sourceContentVersion' in (await row()), false)
+  question.title = '内容已改变。'
+  assert.equal((await row()).canCorrectOriginal, undefined)
+  question.title = title
+  wrong.correctionStatus = 'resolved'
+  wrong.wrongCount = 0
+  assert.equal((await row()).canCorrectOriginal, undefined)
 })
 
 test('the Prisma correction-book summary keeps the legacy list precedence in one ranked started read', async () => {

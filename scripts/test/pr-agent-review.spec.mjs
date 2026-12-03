@@ -1,5 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { parseReviewSources, validateReview, reviewBinary, reviewSelection, reviewRequirementDelta, validateFollowUp, followUpFindingIds } from '../pr-agent-review.mjs'
 
 const identity = { head: 'a'.repeat(40), tree: 'b'.repeat(40), base: 'c'.repeat(40), requirementsHash: 'd'.repeat(64) }
@@ -58,4 +64,43 @@ test('follow-up deltas preserve changed and removed requirements while omitting 
   const standardsOnly = { parent: { standards: { findings: [{ priority: 'P1' }] }, spec: { findings: [] } } }
   assert.deepEqual(followUpFindingIds(standardsOnly), ['standards:0'])
   assert.throws(() => validateFollowUp({ standards: { resolutions: [{ id: 'standards:0', evidence: 'fixed' }] }, spec: { resolutions: [{ id: 'spec:0', evidence: 'older issue' }] } }, standardsOnly), /未逐项/)
+})
+
+test('review context reads the local Git baseline and dirty rules without writing or fetching', t => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'xiangyang-review-context-')))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const git = (...args) => execFileSync('git', args, { cwd: root, stdio: 'pipe', encoding: 'utf8' }).trim()
+  git('init', '-q', '-b', 'main')
+  git('config', 'user.email', 'fixture@example.invalid')
+  git('config', 'user.name', 'Review Context Fixture')
+  git('remote', 'add', 'origin', '/fixture/no-remote')
+  writeFileSync(join(root, 'AGENTS.md'), 'tracked synthetic rules\n')
+  git('add', '.')
+  git('commit', '-qm', 'synthetic rules')
+  mkdirSync(join(root, 'nested'))
+  const runner = fileURLToPath(new URL('../pr-agent-review.mjs', import.meta.url))
+  const context = () => JSON.parse(execFileSync(process.execPath, [runner, 'context'], {
+    cwd: join(root, 'nested'), encoding: 'utf8', stdio: 'pipe',
+  }))
+  const withoutMain = context()
+  assert.equal(withoutMain.originMain, null)
+  assert.equal(withoutMain.mergeBase, null)
+  assert.equal(withoutMain.files.find(file => file.path === 'LESSONS.md').status, 'missing')
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+  writeFileSync(join(root, 'AGENTS.md'), 'dirty synthetic rules\n')
+  writeFileSync(join(root, '说明.txt'), 'not tracked\n')
+  const indexBefore = readFileSync(join(root, '.git/index'))
+  const output = context()
+  assert.equal(output.root, root)
+  assert.equal(output.cwd, join(root, 'nested'))
+  assert.equal(output.head, git('rev-parse', 'HEAD'))
+  assert.equal(output.tree, git('rev-parse', 'HEAD^{tree}'))
+  assert.equal(output.mergeBase, output.head)
+  assert.equal(output.originMain, output.head)
+  assert.equal(output.branch, 'main')
+  assert.ok(output.status.includes(' M AGENTS.md'))
+  assert.ok(output.status.includes('?? 说明.txt'))
+  assert.equal(output.files.find(file => file.path === 'AGENTS.md').sha256,
+    createHash('sha256').update('dirty synthetic rules\n').digest('hex'))
+  assert.deepEqual(readFileSync(join(root, '.git/index')), indexBefore)
 })

@@ -35,7 +35,7 @@ fs.mkdirSync('.runtime',{recursive:true});
 fs.appendFileSync('.runtime/invocations','run\\n');
 fs.appendFileSync('.runtime/reuse-browser', (process.env.LOCAL_CI_REUSE_BROWSER_FILE || 'none') + '\\n');
 if(process.env.CACHE_TEST_MUTATE==='1'){const p='frontend/src/page.vue',s=fs.readFileSync(p);fs.writeFileSync(p,'changed while running');fs.writeFileSync(p,s);}
-if(process.env.CACHE_TEST_WAIT==='1'){fs.writeFileSync('.runtime/started','ready');setInterval(()=>{},1000);}
+if(process.env.CACHE_TEST_WAIT==='1'){fs.writeFileSync('.runtime/started','ready');setInterval(()=>{if(!fs.existsSync('.runtime/started')) process.exit(0);},1000);}
 else if(process.env.CACHE_TEST_FAIL==='1'){console.log('not ok 1 - deliberate failure');process.exitCode=1;}
 else if(process.env.CACHE_TEST_INCOMPLETE==='1'){console.log('no TAP summary');}
 else console.log(${JSON.stringify(tap)});
@@ -121,6 +121,64 @@ test('source, tests, untracked input, CI runner, dependency locks and selected u
     assert.doesNotMatch((await f.run({ ...selection, LOCAL_CI_MODULE_COMPONENTS: '["frontend-photo-study"]' })).output, /^REUSE /)
     assert.doesNotMatch((await f.run({}, 'frontend-student-learning', [...unit.slice(0, -1), 'other'])).output, /^REUSE /)
     assert.equal(existsSync(f.record()), false)
+  } finally { f.cleanup() }
+})
+
+test('the business stages reuse a completed result across CI-only commits', async () => {
+  const f = fixture()
+  try {
+    const backend = ['bash', 'backend/scripts/test-with-isolated-postgres.sh', '--ci']
+    f.put('backend/src/service.ts', 'export const answer = 1')
+    f.put('backend/node_modules/.package-lock.json', '{}')
+    f.put('backend/node_modules/.prisma/client/schema.prisma', '// generated schema')
+    f.put('backend/scripts/test-with-isolated-postgres.sh', '# fixture')
+    f.put('skills/project-skill/SKILL.md', 'checked-in worktree skill')
+    mkdirSync(join(f.root, '.agents/skills'), { recursive: true })
+    symlinkSync('../../skills/project-skill', join(f.root, '.agents/skills/project-skill'))
+    for (const tool of ['pg_ctl', 'initdb', 'createdb', 'psql', 'postgres', '../psql']) {
+      f.put(`bin/postgresql/${tool}`, '#!/bin/sh\nexit 0\n')
+      execFileSync('chmod', ['+x', join(f.root, 'bin/postgresql', tool)])
+    }
+    const run = (phase, command, extra = {}) => f.run({ PATH: `${f.root}/bin:${f.root}/bin/postgresql:${process.env.PATH}`, ...extra }, phase, command)
+    const stages = [['backend', backend], ['browser', browser]]
+    for (const [phase, command] of stages) {
+      assert.match((await run(phase, command, { LOCAL_CI_SIGNING_KEY_FILE: '/synthetic/release-signer' })).output, /^CACHE MISS /)
+    }
+
+    // Same three paths as the f0d3a074 → 7853f076 release-batch change.
+    f.put('scripts/local-ci.sh', '# runner fixture\nunset CODEX_APP_RUNTIME_GIT_PATH')
+    f.put('scripts/test/local-ci-focused-gate.spec.mjs', '// CI-only regression test')
+    f.put('scripts/test/local-ci-stage-cache.spec.mjs', '// CI-only cache test')
+    f.git('add', '.'); f.git('commit', '-qm', 'CI-only batch update')
+    const retry = { LOCAL_CI_FORCE_RUN: '1', LOCAL_CI_REUSE_PASSED_BUSINESS: '1' }
+    for (const [phase, command] of stages) {
+      const reused = await run(phase, command, { ...retry, CODEX_APP_RUNTIME_GIT_PATH: '/different/desktop/git',
+        LOCAL_CI_SIGNING_KEY_FILE: '/synthetic/other-release-signer' })
+      assert.equal(reused.status, 0)
+      assert.match(reused.output, /^REUSE /)
+    }
+    assert.equal(f.count(), 2)
+
+    f.put('backend/src/service.ts', 'export const answer = 2')
+    for (const [phase, command] of stages) assert.match((await run(phase, command)).output, /inputs-changed/)
+    f.put('frontend/dist/index.html', '<p>changed bundle</p>')
+    assert.match((await run('browser', browser)).output, /inputs-changed/)
+    f.put('backend/node_modules/.prisma/client/schema.prisma', '// changed generated schema')
+    assert.match((await run('backend', backend)).output, /inputs-changed/)
+    for (const tool of ['psql', 'postgres']) {
+      f.put(`bin/postgresql/${tool}`, '#!/bin/sh\n# upgraded\nexit 0\n')
+      assert.match((await run('backend', backend)).output, /inputs-changed/)
+    }
+    assert.match((await run('backend', backend, { LOCAL_CI_TEST_FILES: '["test/other.spec.ts"]' })).output, /environment-changed/)
+    assert.match((await run('backend', backend, { PHOTO_BATCH_RESUME_BROWSER: '1' })).output, /external-input/)
+    assert.match((await run('backend', backend, { ISSUE1074_EVIDENCE_PATH: '/private/unread-fixture.json' })).output, /external-input/)
+    assert.equal(existsSync(f.record('backend')), false)
+
+    assert.equal((await run('backend', backend)).status, 0)
+    assert.equal((await run('backend', backend, { ...retry, CACHE_TEST_FAIL: '1' })).status, 1)
+    assert.equal(existsSync(f.record('backend')), false)
+    assert.match((await run('backend', backend, retry)).output, /^CACHE MISS /)
+    assert.equal(existsSync(join(f.root, '.runtime/local-ci/success')), false)
   } finally { f.cleanup() }
 })
 
@@ -331,22 +389,33 @@ test('browser reuse binds the built bundle and Chrome version; external state an
   } finally { f.cleanup() }
 })
 
-test('cancelling the wrapper returns failure and cannot preserve an earlier success record', async () => {
+test('cancelling the wrapper returns failure and cannot preserve an earlier success record', { timeout: 30_000 }, async t => {
   const f = fixture()
   let child
   try {
-    await f.run()
+    assert.equal((await f.run()).status, 0)
+    assert.ok(existsSync(f.record()), 'initial run must store a receipt')
     child = spawn(process.execPath, [script, 'frontend-student-learning', '--', ...unit], {
-      cwd: f.root, env: { ...f.env, LOCAL_CI_FORCE_RUN: '1', CACHE_TEST_WAIT: '1' }, stdio: 'ignore',
+      cwd: f.root, env: { ...f.env, LOCAL_CI_FORCE_RUN: '1', CACHE_TEST_WAIT: '1' }, stdio: 'ignore', signal: t.signal,
     })
-    const completed = new Promise(resolveResult => child.once('exit', (status, signal) => resolveResult({ status, signal })))
-    for (let attempt = 0; attempt < 100 && !existsSync(join(f.root, '.runtime/started')); attempt++) await delay(20)
-    assert.equal(existsSync(join(f.root, '.runtime/started')), true)
-    child.kill('SIGTERM')
-    const result = await completed
-    assert.equal(result.status, 143); assert.equal(existsSync(f.record()), false)
-    assert.doesNotMatch((await f.run()).output, /^REUSE /)
-  } finally { child?.kill('SIGKILL'); f.cleanup() }
+    const completed = new Promise(resolveResult => {
+      child.once('error', error => resolveResult({ error }))
+      child.once('exit', status => resolveResult({ status }))
+    })
+    const started = join(f.root, '.runtime/started')
+    while (!existsSync(started) && child.pid && child.exitCode === null && child.signalCode === null) {
+      await delay(20, undefined, { signal: t.signal })
+    }
+    assert.ok(existsSync(started), 'wrapper exited before the stage became ready')
+    assert.equal(child.kill('SIGTERM'), true)
+    const { status, error } = await completed
+    assert.ifError(error)
+    assert.equal(status, 143)
+    assert.equal(existsSync(f.record()), false)
+    const fresh = await f.run()
+    assert.equal(fresh.status, 0)
+    assert.doesNotMatch(fresh.output, /^REUSE /)
+  } finally { child?.kill('SIGTERM'); f.cleanup() }
 })
 
 test('external manifests, upload files and mutable tool state always execute even when the same path is reused', async () => {

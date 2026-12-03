@@ -1,4 +1,13 @@
-export type AvailableLearningMaterial = {
+export type LearnerMaterialReadiness = {
+  isTextbook: boolean
+  isPublished: boolean
+  studentUsable: boolean
+  indexMode: 'versioned_vector' | 'versioned_lexical' | 'legacy' | 'mixed' | 'preparing'
+  documentStats: { total: number; pass: number; warn: number; fail: number; unassessed: number }
+  chunkStats: { total: number }
+}
+
+export type AvailableLearningMaterial = LearnerMaterialReadiness & {
   contentRef: string
   title: string
   description: string | null
@@ -12,6 +21,7 @@ export type AvailableLearningMaterial = {
 export type ContentCatalogQuery = {
   requesterRef: string
   subject: string
+  includePreparing?: boolean
 }
 
 /**
@@ -21,6 +31,9 @@ export type ContentCatalogQuery = {
  */
 export type LearnerMaterialCatalogQuery = {
   requesterRef: string
+  includePreparing?: boolean
+  /** Optional, server-resolved enrollment filter for the first ordinary question. */
+  gradeRef?: string
 }
 
 export type LearnerMaterialCatalog = {
@@ -28,16 +41,8 @@ export type LearnerMaterialCatalog = {
     subjectRef: string
     name: string
   }>
-  materials: Array<{
-    contentRef: string
-    title: string
-    description: string | null
+  materials: Array<AvailableLearningMaterial & {
     subjectRef: string
-    subject: string
-    grade: string | null
-    textbook: string | null
-    version: string | null
-    availableDocumentCount: number
   }>
 }
 

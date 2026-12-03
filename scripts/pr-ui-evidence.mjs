@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
+import { requiresPhotoSource, verifyPhotoSource } from './photo-source-evidence.mjs'
 
 const productSource = /^(?:backend\/src|frontend\/(?:src|public))\//
 const frontendBuild = /^frontend\/(?:index\.html|package(?:-lock)?\.json|vite\.config\.[^/]+|tsconfig[^/]*\.json)$/
@@ -89,20 +90,26 @@ function readManifest(url, repo) {
 
 if (process.argv[2] === 'record') {
   const args = process.argv.slice(3)
+  let photoSource
+  if (args.at(-2) === '--photo-source') {
+    const [, file] = args.splice(-2)
+    try { photoSource = JSON.parse(readFileSync(file, 'utf8')) } catch { fail('无法读取原图验收回执') }
+  }
   const urls = args.map(value => evidenceUrl(value)?.href)
   if (args.length < 2 || args.length > 3 || urls.some(url => !url)) {
-    fail('用法：node scripts/pr-ui-evidence.mjs record 对照图URL H5_URL [录屏URL]')
+    fail('用法：node scripts/pr-ui-evidence.mjs record 对照图URL H5_URL [录屏URL] [--photo-source 回执文件]')
   }
   if (execFileSync('git', ['status', '--porcelain', '--untracked-files=normal'], { encoding: 'utf8' }).trim()) {
     fail('请从实际验收的干净工作区生成证据清单。')
   }
   const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
   const [comparison, h5, recording] = urls
-  console.log(JSON.stringify({ head, comparison, h5, recording: recording ?? null }, null, 2))
+  if (photoSource && photoSource.head !== head) fail('原图验收回执属于其他提交')
+  console.log(JSON.stringify({ head, comparison, h5, recording: recording ?? null, ...(photoSource ? { photoSource } : {}) }, null, 2))
   process.exit(0)
 }
 
-const [head, repo] = process.argv.slice(2)
+const [head, repo, mode] = process.argv.slice(2)
 const body = readFileSync(0, 'utf8')
 let changed
 try {
@@ -111,6 +118,7 @@ try {
   fail('无法确认 PR 的文件差异，请重新同步 main 并检查任务提交。')
 }
 
+const needsPhotoSource = mode === '--merge' && changed.split('\0').some(requiresPhotoSource)
 const fields = evidenceFields(body)
 if (!fields) {
   const requiresDeclaration = changed.split('\0').some(file =>
@@ -128,8 +136,15 @@ const version = fields.get('版本')
 if (version !== head && version !== '`' + head + '`') {
   fail('请在「版本」填写本次 PR 的完整提交 SHA ' + head + '，并使用该版本的证据。')
 }
+function checkPhotoSource(manifest) {
+  if (!needsPhotoSource) return
+  if (manifest?.head !== head) fail('证据清单属于其他提交，请使用当前 PR head 的验收材料。')
+  try { verifyPhotoSource(manifest.photoSource, { repository: repo, head }) }
+  catch (error) { fail(error.message) }
+}
 if (type === '无可见变化') {
   if (!fields.get('原因')) fail('请在「原因」说明为什么界面与操作结果无可见变化。')
+  if (needsPhotoSource) checkPhotoSource(readManifest(evidenceUrl(fields.get('证据清单')), repo))
   process.exit(0)
 }
 if (!fields.get('环境')) fail('请在「环境」填写实际验证环境。')
@@ -162,3 +177,5 @@ if (manifest?.head !== head) fail('证据清单属于其他提交，请使用当
 if (manifest.comparison !== comparison.href || manifest.h5 !== h5.href || (manifest.recording ?? null) !== (recording?.href ?? null)) {
   fail('正文中的对照图、H5 或录屏和证据清单不符。')
 }
+
+checkPhotoSource(manifest)

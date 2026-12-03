@@ -8,21 +8,22 @@ export function toLegacyContentChunks(content: ContentSupplyReady): ChunkResult[
   const knowledgeBaseId = readRef(content.contentRef, 'knowledge-base')
   return content.excerpts.map(excerpt => {
     const documentId = readRef(excerpt.documentRef, 'document')
+    const retrievalKind = excerpt.retrievalKind ?? (content.retrievalMode === 'section_location' ? 'section_location' : undefined)
     return {
       chunkId: readRetrievalRef(excerpt.excerptRef, documentId),
       documentId,
+      ...(excerpt.documentVersionId !== undefined ? { documentVersionId: excerpt.documentVersionId } : {}),
       fileName: excerpt.title,
       content: excerpt.text,
-      score: 1,
+      score: excerpt.score,
       knowledgeBaseId,
       ...(excerpt.chapter ? { chapterPath: excerpt.chapter } : {}),
       ...(excerpt.section ? { sectionPath: excerpt.section } : {}),
       ...(excerpt.sectionCode ? { sectionCode: excerpt.sectionCode } : {}),
       ...(excerpt.pageStart !== undefined ? { pageStart: excerpt.pageStart } : {}),
       ...(excerpt.pageEnd !== undefined ? { pageEnd: excerpt.pageEnd } : {}),
-      ...(content.retrievalMode === 'section_location'
-        ? { retrievalKind: 'section_location' as const }
-        : {}),
+      ...(retrievalKind ? { retrievalKind } : {}),
+      ...(excerpt.evidenceRevisionRef ? { evidenceFileHash: excerpt.evidenceRevisionRef.replace(/^sha256:/, '') } : {}),
     }
   })
 }
@@ -46,6 +47,7 @@ export function toLegacyContentSources(content: ContentSupplyReady): SourceCitat
       ...(source.sectionCode ? { sectionCode: source.sectionCode } : {}),
       ...(source.pageStart !== undefined ? { pageStart: source.pageStart } : {}),
       ...(source.pageEnd !== undefined ? { pageEnd: source.pageEnd } : {}),
+      ...(source.verifiedPdfPage ? { verifiedPdfPage: source.verifiedPdfPage } : {}),
       snippet: source.snippet,
     }
   })
@@ -55,8 +57,16 @@ export function filterLegacyContentSources(
   sources: SourceCitation[],
   chunks: ChunkResult[],
 ): SourceCitation[] {
-  const included = new Set(chunks.map(chunk => `${chunk.documentId}:${chunk.chunkId}`))
-  return sources.filter(source => included.has(`${source.documentId}:${source.chunkId}`))
+  return sources.filter(source => chunks.some(chunk => {
+    if (source.knowledgeBaseId !== chunk.knowledgeBaseId || source.documentId !== chunk.documentId
+      || source.documentVersionId !== chunk.documentVersionId || source.chunkId !== chunk.chunkId) return false
+    // Original pages share a document-level reference, even when a turn keeps only one of them.
+    if (source.verifiedPdfPage || chunk.retrievalKind === 'page_evidence') {
+      return source.verifiedPdfPage === true && chunk.retrievalKind === 'page_evidence'
+        && source.fileHash === chunk.evidenceFileHash && source.pageStart === chunk.pageStart && source.pageEnd === chunk.pageEnd
+    }
+    return true
+  }))
 }
 
 function readRef(ref: string, prefix: string): number {

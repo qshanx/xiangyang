@@ -166,6 +166,7 @@ export class StudentController {
         ...(dto.title !== undefined ? { title: dto.title } : {}),
         subject: dto.subject,
         grade: dto.grade,
+        ...(dto.initialTextbookQuestion !== undefined ? { initialTextbookQuestion: dto.initialTextbookQuestion } : {}),
         ...(dto.learningProjectId !== undefined ? { learningProjectId: dto.learningProjectId, learningProjectVersion: dto.learningProjectVersion } : {}),
         ...(dto.learningRequirements !== undefined ? { learningRequirements: dto.learningRequirements?.trim() || null } : {}),
         ...(dto.kbIds ? { knowledgeBaseRefs: dto.kbIds.filter(id => id > 0).map(id => `knowledge-base:${id}`) } : {}),
@@ -655,8 +656,8 @@ export class StudentController {
     this.writeStreamFailure(res, errorCode, message)
   }
 
-  private writeStreamFailure(res: Response, errorCode: string, message: string, eventId?: number) {
-    res.write(`${eventId === undefined ? '' : `id: ${eventId}\n`}event: error\ndata: ${JSON.stringify({ errorCode, message })}\n\n`)
+  private writeStreamFailure(res: Response, errorCode: string, message: string, eventId?: number, reason?: 'upstream_timeout') {
+    res.write(`${eventId === undefined ? '' : `id: ${eventId}\n`}event: error\ndata: ${JSON.stringify({ errorCode, message, ...(reason ? { reason } : {}) })}\n\n`)
     res.end()
   }
 
@@ -764,6 +765,7 @@ export class StudentController {
         }
       }
       ensureStarted()
+      let streamedContent = ''
       for await (const event of this.learningUnit.stream(this.buildLearningCommand(id, dto, req), { signal: abort.signal })) {
         if (abort.signal.aborted) return
         if (event.type === 'agent_ui') {
@@ -773,13 +775,14 @@ export class StudentController {
           continue
         }
         if (event.type === 'text_delta') {
+          streamedContent += event.text
           markContent(event.text)
           ensureStarted()
           res.write('data: ' + JSON.stringify({ t: event.text }) + '\n\n')
           continue
         }
         if (event.type === 'failed') {
-          this.writeStreamFailure(res, event.code, event.message)
+          this.writeStreamFailure(res, event.code, event.message, undefined, event.reason)
           return
         }
         if (!event.outcome) throw new Error('LearningUnit stream completed without outcome')
@@ -788,8 +791,10 @@ export class StudentController {
         outcome = 'success'
         const sources = legacyResponse?.sources
           || event.outcome.answer.sources.map(source => this.toLegacyStreamSource(source))
+        const savedContent = legacyResponse?.content ?? event.outcome.answer.content
         res.write('event: done\ndata: ' + JSON.stringify({
           sources,
+          ...(streamedContent.length > 0 && typeof savedContent === 'string' && savedContent !== streamedContent ? { content: savedContent } : {}),
           ...(supportsCoachAgentUi(legacyResponse?.agentUi, dto.agentUiVersion) ? { agentUi: legacyResponse!.agentUi } : {}),
           ...(Array.isArray(legacyResponse?.agentUiUpdates) ? { agentUiUpdates: legacyResponse.agentUiUpdates.filter(update => supportsCoachAgentUi(update.agentUi, dto.agentUiVersion)) } : {}),
           ...(legacyResponse?.attachments ? { attachments: legacyResponse.attachments } : {}),
@@ -1343,7 +1348,7 @@ export class StudentController {
 
   @Get('questions/:id')
   getQuestion(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
-    return this.service.getQuestion(id)
+    return this.service.getQuestion(id, req.user.id)
   }
 
   private requireCanonicalId(value: string): number {
@@ -1395,14 +1400,24 @@ export class StudentController {
   }
 
   @Post('wrong-questions/:id/review')
-  async reviewWrongQuestion(@Param('id', ParseIntPipe) id: number, @Body() body: { answer: string; durationSeconds?: number }, @Req() req: any) {
+  async reviewWrongQuestion(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: Pick<SubmitCorrectionCommand, 'answer' | 'durationSeconds' | 'review' | 'reflection'>,
+    @Req() req: any,
+  ) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      throw new BadRequestException('请先提交订正答案')
+    }
     const requestId = this.readLearningHeader(req, 'x-request-id') || randomUUID()
+    const idempotencyKey = body.review === undefined && body.reflection === undefined
+      ? this.readLearningHeader(req, 'idempotency-key') || requestId
+      : this.requireIdempotencyKey(req)
     const command: SubmitCorrectionCommand = {
       type: 'submit_correction',
       actor: { actorId: `student:${req.user.id}`, role: 'student' },
       context: {
         requestId,
-        idempotencyKey: this.readLearningHeader(req, 'idempotency-key') || requestId,
+        idempotencyKey,
         correlationId: this.readLearningHeader(req, 'x-correlation-id') || requestId,
         occurredAt: new Date().toISOString(),
       },
@@ -1411,16 +1426,26 @@ export class StudentController {
       ...(body.durationSeconds === undefined
         ? {}
         : { durationSeconds: body.durationSeconds }),
+      ...(body.review === undefined ? {} : { review: body.review }),
+      ...(body.reflection === undefined ? {} : { reflection: body.reflection }),
     }
-    const outcome = await this.learningUnit.execute(command)
-    return {
-      isCorrect: outcome.correction.correct,
-      correctAnswer: outcome.correction.correctAnswer,
-      analysis: outcome.correction.analysis || '',
-      wrongCount: outcome.correction.wrongCount,
-      resolved: outcome.correction.resolved,
-      isMastered: outcome.correction.resolved ? 1 : 0,
-      ...(outcome.variantPractice ? { variantPractice: outcome.variantPractice } : {}),
+    try {
+      const outcome = await this.learningUnit.execute(command)
+      if (outcome.reflection?.status === 'pending') {
+        return { isCorrect: null, wrongCount: outcome.correction.wrongCount, resolved: outcome.correction.resolved, reflection: outcome.reflection }
+      }
+      return {
+        ...(outcome.reflection ? { reflection: outcome.reflection } : {}),
+        isCorrect: outcome.correction.correct,
+        correctAnswer: outcome.correction.correctAnswer,
+        analysis: outcome.correction.analysis || '',
+        wrongCount: outcome.correction.wrongCount,
+        resolved: outcome.correction.resolved,
+        isMastered: (outcome.correction.mastered ?? outcome.correction.resolved) ? 1 : 0,
+        ...(outcome.variantPractice ? { variantPractice: outcome.variantPractice } : {}),
+      }
+    } catch (error) {
+      throwLearningCoreHttpException(error)
     }
   }
 
@@ -1545,6 +1570,7 @@ export class StudentController {
     const materials = await this.contentCatalog.listAvailable({
       requesterRef: `student:${req.user.id}`,
       subject,
+      includePreparing: true,
     })
     return materials.map(material => ({
       id: this.readNumericLearningRef(material.contentRef, 'knowledge-base'),
@@ -1554,15 +1580,12 @@ export class StudentController {
       gradeName: material.grade,
       textbookName: material.textbook,
       version: material.version,
-      studentUsable: true,
-      documentStats: {
-        total: material.availableDocumentCount,
-        pass: material.availableDocumentCount,
-        warn: 0,
-        fail: 0,
-        unassessed: 0,
-      },
-      chunkStats: { total: 0 },
+      studentUsable: material.studentUsable,
+      isTextbook: material.isTextbook,
+      isPublished: material.isPublished,
+      indexMode: material.indexMode,
+      documentStats: material.documentStats,
+      chunkStats: material.chunkStats,
       promptName: null,
     }))
   }

@@ -4,6 +4,7 @@ export type LearningCoreErrorCode =
   | 'forbidden'
   | 'access_revoked'
   | 'invalid_command'
+  | 'textbook_selection_required'
   | 'not_found'
   | 'source_version_changed'
   | 'source_preview_unavailable'

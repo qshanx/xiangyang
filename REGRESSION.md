@@ -101,7 +101,7 @@
 | `ContentCatalog.listTeacherAssignableScopes`、Teacher assignable HTTP | LearningAccess 授权班级、Courses Admin active binding、immutable document version、项目关系；后续 #23 | 授权先于任何内容读取；off/shadow/enabled 与 allowlist 四态；同项目 class/course/KB + ready/active 交集；稀疏搜索与 course/lesson/binding keyset；过期/跨班/跨筛选 cursor；直属 lesson 知识点、严格白名单、HTTP 错误与 Nest 单向依赖；定向 spec + tsc/build/Prisma validate | TEST-TEACHER-ASSIGNABLE-CONTENT-001、TEST-ACCESS-002、TEST-COURSE-CONTENT-BINDING-001、TEST-CONTRACT-001 |
 | `frontend/src/api/request.ts`、`frontend/src/api/learning-insight.ts`、`frontend/src/modules/learning-insight.ts`、`LearningInsightCard.vue`、`AppMainLayout.vue` | 所有前端 API 消费者；学生首页/学习分析与教师单生学情；三端手机布局；V1 对话 SSE 降级 | 三角色路径/解包 + 教师受信任清单/越权 URL/身份不匹配 + 投影摘要与资源竞态/test + 共享卡片与布局 typecheck/build + 学生/教师桌面和 390px 真实渲染 | TEST-PROJECTION-006、TEST-CONTRACT-001、TEST-TUTOR-010 |
 | `ocr-service/` | Knowledge Admin 文档处理 | OCR test + 后端 OCR/parse 相关 spec | — |
-| `prototypes/ai-gateway-prototype/`、`.github/`、`deploy/` | 国内业务服务的 AI 调用和发布链 | gateway test + `ai-boundary.spec.ts` + repository safety + pre-release CI | TEST-AI-BOUNDARY-001 |
+| `ai-gateway/`、`.github/`、`deploy/` | 国内业务服务的 AI 调用和发布链 | gateway test + `ai-boundary.spec.ts` + repository safety + pre-release CI | TEST-AI-BOUNDARY-001 |
 
 ## 快速选测
 

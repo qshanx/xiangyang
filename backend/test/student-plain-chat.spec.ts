@@ -1,10 +1,21 @@
+import { createHash } from 'node:crypto'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { LlmService } from '../src/rag/llm.service'
+import { SourceCitationService } from '../src/rag/source-citation.service'
+import { selectTextbookPilot } from '../src/student/local-v19-textbook-coach'
 import 'reflect-metadata'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
-import { buildConversationPrompt } from '../src/rag/conversation-context'
+import { buildConversationPrompt, ConversationContext } from '../src/rag/conversation-context'
+import { RetrievalService } from '../src/rag/retrieval.service'
+import { theoremPageQuestion } from '../src/rag/textbook-theorem-evidence'
 import { StudentService } from '../src/student/student.service'
+import { StudentChatSessionService } from '../src/student/student-chat-session.service'
 import { HttpChatCompletionAdapter } from '../src/learning-core/adapters/ai-gateway/http-chat-completion.adapter'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
+import type { ChatCompletionRequest } from '../src/learning-core/ports/chat-completion.port'
 import { modelAgentFingerprint } from '../src/learning-core/coach-agent/coach-agent-capability'
 import { syntheticAgentEvidence } from './fixtures/coach-agent-evidence'
 
@@ -15,6 +26,7 @@ function createFixture(withKb = false, teacherPrompt?: string) {
     selectedModel: { id: 7, displayName: '普通模型', usageTag: null },
   }
   let retrievalCalls = 0
+  let modelReply = '这是普通对话回答。'
   const calls: Array<{ kind: 'record' | 'stream'; question: string; chunks: unknown[]; options: any }> = []
   const prisma: any = {
     knowledgeBase: { findMany: async () => [{ id: 11, name: '测试教材' }] },
@@ -56,11 +68,11 @@ function createFixture(withKb = false, teacherPrompt?: string) {
   const llm: any = {
     answerWithModel: async (question: string, chunks: unknown[], _modelId: number, options: any) => {
       calls.push({ kind: 'record', question, chunks, options })
-      return { content: '这是普通对话回答。', sources: [] }
+      return { content: modelReply, sources: [] }
     },
     answerWithModelStream: async (question: string, chunks: unknown[], _modelId: number, options: any) => {
       calls.push({ kind: 'stream', question, chunks, options })
-      const stream = async function* () { yield '这是普通'; yield '对话回答。' }
+      const stream = async function* () { yield modelReply.slice(0, 4); yield modelReply.slice(4) }
       return { sources: [], stream: stream() }
     },
   }
@@ -70,8 +82,882 @@ function createFixture(withKb = false, teacherPrompt?: string) {
     llm, { areKnowledgeBasesReady: async () => true } as any, {} as any, { resolve: async () => [], selectForAnswer: () => [] } as any,
   )
   ;(service as any).filterAccessibleKbIds = async (_user: number, ids: number[]) => ids
-  return { service, calls, llm, messages, prisma, getRetrievalCalls: () => retrievalCalls }
+  return { service, calls, llm, messages, prisma, session, getRetrievalCalls: () => retrievalCalls,
+    setModelReply: (text: string) => { modelReply = text } }
 }
+
+test('本地 v19 只通过固定主模型发送获准片段，落点变更或主模型失败均直接停止', async t => {
+  const fixture = createFixture(true)
+  const { service, session, prisma, messages } = fixture
+  const dir = await mkdtemp(join(tmpdir(), 'v19-coach-test-'))
+  const path = join(dir, 'approval.json')
+  const env = { APP_HOST: '127.0.0.1', LOCAL_V19_COACH_APPROVAL_PATH: path,
+    DATABASE_URL: 'postgresql://xiangyang_staging@127.0.0.1:55433/xiangyang_staging?schema=public',
+    TEXTBOOK_COACH_PILOT_TARGETS: '', TEXTBOOK_COACH_PILOT_APPROVAL_PATH: '' }
+  const previous = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]))
+  Object.assign(process.env, env)
+  t.after(async () => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+    await rm(dir, { recursive: true, force: true })
+  })
+  const digest = (s: string) => createHash('sha256').update(s).digest('hex')
+  const url = 'https://primary.example.test/chat'
+  const primary = { id: 7, provider: 'ollama', modelCode: 'fixture-model', apiEndpoint: url, maxTokensLimit: 100,
+    isActive: 1, allowStudentSelect: 1, connectionStatus: 1, encryptedApiKey: '' }
+  const otherModelIds: number[] = []
+  prisma.aiModel.findFirst = async ({ where }: any) => {
+    if (where.id !== primary.id) otherModelIds.push(where.id)
+    return primary
+  }
+  prisma.aiModel.findUnique = async () => primary
+  prisma.$executeRaw = async () => 1
+  session.selectedKbIds = '[51]'
+  const core = '已准核心段。'
+  const adjacent = '已准相邻段。'
+  const prefix = '未批准页首。'
+  const source = { documentId: 397, documentVersionId: 19, knowledgeBaseId: 51, documentName: '测试教材.pdf',
+    fileType: 'pdf', fileHash: '6eb27c9dcc379a0250ab0340853351b4cedd28d7fd5e45d5079f397e35043aea',
+    chunkId: 45, pageStart: 10, pageEnd: 10, knowledgeBaseName: '测试教材', snippet: '未批准摘要。' }
+  prisma.documentVersionContent = { findMany: async ({ where }: any) => {
+    assert.equal(where.documentVersionId, 19)
+    assert.equal(where.documentVersion.document.currentReadyVersionId, 19)
+    return [
+      { id: 20, pageNumber: 10, content: prefix + core + '未批准页尾。' },
+      { id: 21, pageNumber: 11, content: adjacent + '未批准邻页。' },
+    ]
+  } }
+  const defaultFindMessage = prisma.chatMessage.findFirst
+  prisma.chatMessage.findFirst = async (args: any) => typeof args.where.sequence === 'number'
+    ? messages.find(m => m.role === args.where.role && m.sequence === args.where.sequence)
+    : defaultFindMessage(args)
+  const citationService = new SourceCitationService(prisma)
+  ;(service as any).retrieval = { retrieve: async (_q: string, ids: number[], count: number, documentIds: number[], scope: unknown) => {
+    assert.deepEqual([ids, count, documentIds, scope], [[51], 1, [397], { documentId: 397, lexicalOnly: true }])
+    return [{ ...source, content: '未批准整节内容。' }]
+  } }
+  ;(service as any).sourceCitations = { resolve: async () => [source], selectForAnswer: citationService.selectForAnswer.bind(citationService) }
+  let providerAnswer = '任意两根木条的长度之和，必须大于第三根。'
+  ;(service as any).llm = new LlmService(prisma, { get: () => ({
+    displayName: 'mock', supportsStreaming: () => true,
+    buildStreamRequest: (_key: string, payload: unknown) => ({ url, method: 'POST', body: payload }),
+    parseStreamLine: (line: string) => line === 'data: [DONE]' ? { done: true } : { content: providerAnswer },
+  }) } as any, {} as any)
+
+  let fail = false
+  const outbound: Array<Array<{ role: string; content: string }>> = []
+  t.mock.method(globalThis, 'fetch', async (destination: string, init: RequestInit) => {
+    assert.equal(destination, url)
+    assert.equal(init.redirect, 'error')
+    outbound.push(JSON.parse(String(init.body)).messages)
+    return fail ? new Response('', { status: 503 }) : new Response('data: test\n\ndata: [DONE]\n\n')
+  })
+  const ask = async (content: string, onDelta?: (text: string) => void) => {
+    for await (const event of service.streamMessage(41, 8, undefined, { content })) {
+      if (event.type === 'text_delta') onDelta?.(event.text)
+      if (event.type === 'completed') return event
+    }
+  }
+  await assert.rejects(ask('这条定义怎么理解？'), /缺少授权/)
+  assert.equal(outbound.length, 0)
+  const approval = {
+    routeEvidence: 'test: route', excerptEvidence: 'test: excerpt', studentUserId: 8,
+    model: { id: 7, provider: 'ollama', modelCode: primary.modelCode, endpointSha256: digest(url) },
+    excerpts: [{ corePage: 10, passages: [
+      { contentId: 20, start: prefix.length, end: prefix.length + core.length, sha256: digest(core) },
+      { contentId: 21, start: 0, end: adjacent.length, sha256: digest(adjacent) },
+    ] }],
+  }
+  await writeFile(path, JSON.stringify(approval))
+  assert.equal(await selectTextbookPilot(9, 41, [51]), undefined)
+  const firstQuestion = '三根木条要满足什么条件，才能围成一个三角形？'
+  const answer = await ask(firstQuestion)
+  assert.equal(answer?.type, 'completed')
+  assert.match(answer?.content || '', /教材依据.*\[S1\]/)
+  assert.deepEqual(answer?.sources.map(x => [x.documentVersionId, x.fileHash, x.pageStart]),
+    [[19, source.fileHash, 10]])
+  assert.deepEqual(messages.at(-1).sources, answer?.sources)
+  const followUp = '那要是两条短的加起来刚好一样长呢？'
+  await ask(followUp)
+  assert.deepEqual(outbound[1].slice(1), [{ role: 'user', content: firstQuestion }, { role: 'user', content: followUp }])
+  assert.match(outbound[1][0].content, /等于最长边.*恰能连接.*三个顶点共线/)
+  for (const prompt of outbound.flat().filter(message => message.role === 'system')) {
+    assert.ok(prompt.content.includes(core) && prompt.content.includes(adjacent))
+    assert.doesNotMatch(prompt.content, /未批准|课堂约定|测试教材背景/)
+  }
+
+  const switchTopic = await ask('换个知识点，为什么三角形的内角和是180度？')
+  assert.match(switchTopic?.content || '', /教材片段没有足够依据/)
+  assert.deepEqual(switchTopic?.sources, [])
+  assert.equal(messages.at(-1).contentType, null)
+  const followUpAfterSwitch = await ask('为什么？')
+  assert.deepEqual(followUpAfterSwitch?.sources, [])
+  const exerciseSource = await ask('三角形的三边关系一节，请给出练习题原文和标准答案。')
+  assert.match(exerciseSource?.content || '', /教材片段没有足够依据/)
+  assert.deepEqual(exerciseSource?.sources, [])
+  assert.equal(outbound.length, 2)
+  providerAnswer = '教材资料不足以支持本题。一般来说，任意两边之和大于第三边。'
+  const ungrounded = await ask(firstQuestion)
+  assert.doesNotMatch(ungrounded?.content || '', /\[S1\]/)
+  assert.deepEqual(ungrounded?.sources, [])
+  assert.equal(outbound.length, 3)
+  primary.apiEndpoint = 'https://alternate.example.test/chat'
+  await assert.rejects(ask(firstQuestion), /主模型回答失败/)
+  assert.equal(outbound.length, 3)
+  primary.apiEndpoint = url
+  fail = true
+  await assert.rejects(ask(firstQuestion), /主模型回答失败/)
+  assert.equal(outbound.length, 4)
+  assert.deepEqual(otherModelIds, [])
+  assert.equal(messages.at(-1).contentType, 'process_failed')
+  await assert.rejects(service.sendMessage(41, 8, { content: '请解释三条边。' }), /请使用学生端流式对话/)
+  assert.equal(outbound.length, 4)
+
+  fail = false
+  providerAnswer = '任意两边之和大于第三边。可以组成三角形。'
+  const paperQuestion = '有三根纸条，长4、6、9厘米，能把它们首尾相接做出三角形吗？为什么？'
+  const paperAnswer = await ask(paperQuestion)
+  assert.deepEqual(paperAnswer?.sources.map(x => x.pageStart), [10])
+  assert.match(outbound[4][0].content, /4\s*\+\s*6\s*=\s*10\s*>\s*9/)
+  assert.equal(outbound[4].at(-1)?.content, paperQuestion)
+  const numberQuestion = '边长分别为5、7、11，这三条能组成一个三角形吗？'
+  providerAnswer = '任意两边之和大于第三边。[S1]\n若 $5+7=11$，三点共线。'
+  const numberDeltas: string[] = []
+  const numberAnswer = await ask(numberQuestion, text => numberDeltas.push(text))
+  assert.deepEqual(numberAnswer?.sources.map(x => x.pageStart), [10])
+  assert.match(outbound[5][0].content, /5\s*\+\s*7\s*=\s*12\s*>\s*11/)
+  assert.match(numberDeltas.join(''), /5\s*\+\s*7\s*=\s*12\s*>\s*11/)
+  assert.doesNotMatch(numberDeltas.join(''), /5\s*\+\s*7\s*=\s*11/)
+  assert.equal(numberDeltas.join(''), numberAnswer?.content)
+  const mixedTopic = await ask('用三根木条拼成三角形以后，内角和是多少？')
+  assert.match(mixedTopic?.content || '', /教材片段没有足够依据/)
+  assert.deepEqual(mixedTopic?.sources, [])
+  assert.equal(outbound.length, 6)
+
+  const otherBook = { kbId: 11, documentId: 82, versionId: 47, fileHash: digest('fixture source PDF') }
+  const otherSource = {
+    ...source, knowledgeBaseId: otherBook.kbId, documentId: otherBook.documentId,
+    documentVersionId: otherBook.versionId, fileHash: otherBook.fileHash, pageStart: 42, pageEnd: 42,
+  }
+  const otherPassage = '一周有七天。'
+  const otherPrefix = '未批准页首。'
+  session.selectedKbIds = '[11]'
+  await writeFile(path, JSON.stringify({ approvals: [approval, {
+    ...approval,
+    book: otherBook,
+    excerpts: [{ corePage: 42, queryTerms: ['星期与星期几'], passages: [{
+      contentId: 90, start: otherPrefix.length, end: otherPrefix.length + otherPassage.length, sha256: digest(otherPassage),
+    }] }],
+  }] }))
+  prisma.documentVersionContent = { findMany: async ({ where }: any) => {
+    assert.equal(where.documentVersionId, otherBook.versionId)
+    assert.equal(where.documentVersion.documentId, otherBook.documentId)
+    assert.equal(where.documentVersion.document.knowledgeBaseId, otherBook.kbId)
+    assert.equal(where.documentVersion.document.currentReadyVersionId, otherBook.versionId)
+    return [{ id: 90, pageNumber: 42, content: otherPrefix + otherPassage + '未批准页尾。' }]
+  } }
+  const otherQuestion = '我想学星期与星期几，一周有几天？'
+  ;(service as any).retrieval = { retrieve: async (query: string, ids: number[], count: number, documentIds: number[], scope: unknown) => {
+    assert.equal(query, otherQuestion)
+    assert.deepEqual([ids, count, documentIds, scope], [[11], 1, [82], { documentId: 82, lexicalOnly: true }])
+    return [otherSource]
+  } }
+  let resolvedSource = otherSource
+  ;(service as any).sourceCitations.resolve = async () => [resolvedSource]
+  providerAnswer = '一周有七天。[S1]'
+  const otherAnswer = await ask(otherQuestion)
+  assert.deepEqual(otherAnswer?.sources.map(x => [x.documentId, x.documentVersionId, x.fileHash, x.pageStart]),
+    [[82, 47, otherBook.fileHash, 42]])
+  assert.deepEqual(messages.at(-1).sources, otherAnswer?.sources)
+  assert.ok(outbound[6][0].content.includes(otherPassage))
+  assert.doesNotMatch(outbound[6][0].content, /未批准|两条短边之和等于最长边|已准核心段/)
+  const otherFollowUp = await ask('那为什么呢？')
+  assert.equal(otherFollowUp?.sources[0]?.pageStart, 42)
+  assert.deepEqual(outbound[7].slice(1), [{ role: 'user', content: otherQuestion }, { role: 'user', content: '那为什么呢？' }])
+
+  resolvedSource = { ...otherSource, documentVersionId: 46 }
+  const stale = await ask(otherQuestion)
+  assert.match(stale?.content || '', /教材片段没有足够依据/)
+  assert.deepEqual(stale?.sources, [])
+  const noEvidence = await ask('请问土星的公转周期？')
+  assert.deepEqual(noEvidence?.sources, [])
+  assert.equal(outbound.length, 8)
+
+  session.selectedKbIds = '[53]'
+  await assert.rejects(ask(otherQuestion), /缺少授权/)
+  await assert.rejects(service.sendMessage(41, 8, { content: otherQuestion }), /请使用学生端流式对话/)
+  assert.equal(outbound.length, 8)
+
+  delete process.env.LOCAL_V19_COACH_APPROVAL_PATH
+  process.env.TEXTBOOK_COACH_PILOT_APPROVAL_PATH = path
+  assert.equal(await selectTextbookPilot(8, 41, [11]), undefined)
+  process.env.TEXTBOOK_COACH_PILOT_TARGETS = '8:41:11'
+  assert.deepEqual(await selectTextbookPilot(8, 41, [11]), {})
+  assert.equal(await selectTextbookPilot(9, 41, [11]), undefined)
+  assert.equal(await selectTextbookPilot(8, 42, [11]), undefined)
+  const routeRevision = digest('approved gateway route')
+  await writeFile(path, JSON.stringify({ approvals: [{
+    ...approval, book: otherBook,
+    model: { id: 7, alias: 'approved-school-coach', routeRevision },
+    excerpts: [{ corePage: 42, queryTerms: ['星期与星期几'], passages: [{
+      contentId: 90, start: otherPrefix.length, end: otherPrefix.length + otherPassage.length, sha256: digest(otherPassage),
+    }] }],
+  }] }))
+  session.selectedKbIds = '[11]'
+  resolvedSource = otherSource
+  const gatewayCalls: ChatCompletionRequest[] = []
+  let gatewayFailure = false
+  let gatewayAlias = 'different-alias'
+  ;(service as any).streamGatewayRouting = { enabled: true }
+  ;(service as any).reportTool = { route: async () => assert.fail('试点问答不得把问题交给普通报告模型') }
+  ;(service as any).findGatewayStreamModel = async () => ({ id: 7, modelAlias: gatewayAlias, maxTokens: 100 })
+  ;(service as any).llm = new LlmService(prisma, {} as any, {
+    complete: async () => { assert.fail('pilot must not fall back to a non-streaming request') },
+    async *stream(request) {
+      gatewayCalls.push(request)
+      if (gatewayFailure) throw new Error('approved route changed')
+      yield { content: '一周有七天。[S1]' }
+    },
+  })
+  await assert.rejects(ask(otherQuestion), /指定的主模型不可用/)
+  assert.equal(gatewayCalls.length, 0)
+  gatewayAlias = 'approved-school-coach'
+  const viaGateway = await ask(otherQuestion)
+  assert.deepEqual(viaGateway?.sources.map(x => [x.documentVersionId, x.pageStart]), [[47, 42]])
+  assert.equal(gatewayCalls[0].modelAlias, gatewayAlias)
+  assert.equal(gatewayCalls[0].expectedRouteRevision, routeRevision)
+  const prompt = String(gatewayCalls[0].messages[0].content)
+  assert.match(prompt, /一周有七天/)
+  assert.doesNotMatch(prompt, /未批准/)
+  gatewayFailure = true
+  await assert.rejects(ask(otherQuestion), /主模型回答失败/)
+  assert.equal(gatewayCalls.length, 2)
+  assert.equal(outbound.length, 8)
+})
+
+test('已存在的选书会话保留普通原页入口，试点仅作用于登记的单册会话', async t => {
+  const fixture = createFixture(true)
+  const env = {
+    APP_HOST: '0.0.0.0',
+    TEXTBOOK_COACH_PILOT_ACCOUNT_IDS: '8',
+    TEXTBOOK_COACH_PILOT_TARGETS: '8:42:11',
+    TEXTBOOK_COACH_PILOT_APPROVAL_PATH: '',
+  }
+  const previous = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]))
+  Object.assign(process.env, env)
+  t.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+  })
+  const ordinarySource = {
+    documentId: 82, documentVersionId: 47, fileHash: 'f'.repeat(64), citationLabel: 'S1',
+    knowledgeBaseId: 11, documentName: '合成教材.pdf', fileType: 'pdf',
+    chunkId: 85, pageStart: 42, pageEnd: 42, knowledgeBaseName: '合成教材', snippet: '合成原页。',
+  }
+  const secondSource = {
+    ...ordinarySource, knowledgeBaseId: 12, documentId: 83, documentVersionId: 48,
+    fileHash: 'e'.repeat(64), pageStart: 19, pageEnd: 19,
+  }
+  const sources = new Map([[11, ordinarySource], [12, secondSource]])
+  const ordinaryAnswer = '等式的两边同加一个数，等式仍成立。[S1]'
+  fixture.setModelReply(ordinaryAnswer)
+  const citationService = new SourceCitationService(fixture.prisma)
+  ;(fixture.service as any).retrieval.retrieve = async (_question: string, ids: number[]) =>
+    [{ ...sources.get(ids[0]), content: '等式的两边同加一个数，等式仍成立。' }]
+  ;(fixture.service as any).sourceCitations = {
+    resolve: async (chunks: { knowledgeBaseId: number }[]) => chunks.map(chunk => sources.get(chunk.knowledgeBaseId)),
+    selectForAnswer: citationService.selectForAnswer.bind(citationService),
+  }
+  const reportCalls: number[] = []
+  ;(fixture.service as any).reportTool = { route: async (id: number) => {
+    assert.equal(id, 41, '登记会话缺批准时也不能进入普通报告模型')
+    reportCalls.push(id)
+    return null
+  } }
+  const ask = async (id: number) => {
+    for await (const event of fixture.service.streamMessage(id, 8, undefined, { content: '请说明这道教材问题。' })) {
+      if (event.type === 'completed') return event
+    }
+  }
+  for (const [selectedKbIds, source] of [
+    ['[12]', secondSource], ['[11,12]', ordinarySource], ['[11]', ordinarySource],
+  ] as const) {
+    fixture.session.selectedKbIds = selectedKbIds
+    const answer = await ask(41)
+    assert.equal(answer?.content, ordinaryAnswer)
+    assert.deepEqual(answer?.sources, [source])
+    assert.deepEqual(fixture.messages.at(-1).sources, [source])
+  }
+  assert.equal(fixture.calls.length, 3)
+
+  fixture.session.id = 42
+  await assert.rejects(ask(42), /缺少授权/)
+  await assert.rejects(async () => {
+    for await (const event of fixture.service.streamMessage(42, 8, undefined, {
+      content: '你好', learningMode: 'socratic_guidance',
+    })) assert.notEqual(event.type, 'completed', '缺批准时不能用普通问候完成登记会话')
+  }, /缺少授权/)
+  fixture.session.selectedKbIds = '[12]'
+  await assert.rejects(ask(42), /缺少授权/)
+  assert.equal(fixture.calls.length, 3, '登记者缺批准或换教材时，普通模型也不能接管')
+  assert.deepEqual(reportCalls, [41, 41, 41])
+})
+
+test('学习模式的可用性与检索读取相同的已授权文档版本', async () => {
+  const fixture = createFixture(true)
+  const snapshot = new Map([[21, { versionId: 7, knowledgeBaseId: 11 }]])
+  const chunk = { chunkId: 31, documentId: 21, documentVersionId: 7, knowledgeBaseId: 11,
+    content: '用于学习回合的合成内容', score: 0 }
+  const reads: string[] = []
+  const service = fixture.service as any
+  service.retrieval.captureReadSnapshot = async (ids: number[], docs: number[]) => {
+    assert.deepEqual([ids, docs], [[11], [21]])
+    reads.push('snapshot')
+    return snapshot
+  }
+  service.embedder.areKnowledgeBasesReady = async (ids: number[], pinned: unknown) => {
+    assert.deepEqual(ids, [11])
+    assert.equal(pinned, snapshot)
+    reads.push('ready')
+    return true
+  }
+  service.retrieval.retrieve = async (_query: string, ids: number[], _limit: number, docs: number[], _scope: unknown, pinned: unknown) => {
+    assert.deepEqual([ids, docs], [[11], [21]])
+    assert.equal(pinned, snapshot)
+    reads.push('retrieve')
+    return [chunk]
+  }
+  await fixture.service.sendMessage(41, 8, { content: '请讲本节的运算法则。', learningMode: 'socratic_guidance', learningTarget: '认识等式' })
+  const saved = fixture.messages.at(-1)
+  assert.deepEqual(reads, ['snapshot', 'ready', 'retrieve'])
+  assert.deepEqual(saved.textbookRetrievalTrace, { version: 1, kbIds: [11], mode: 'versioned', attempts: 1,
+    lastCandidates: [{ kbId: 11, documentId: 21, versionId: 7, chunkId: 31, pageStart: null, pageEnd: null }],
+    candidateCount: 1, resolvedSourceCount: 0, verifiedPageCount: null, topScore: 0, sourceCount: 0, reason: 'sources_unresolved' })
+  assert.deepEqual(saved.sources, [])
+})
+
+test('未选书和原选书已失权都不读取教材，私有回执区分原因', async () => {
+  for (const revoked of [false, true]) {
+    const fixture = createFixture(revoked)
+    ;(fixture.service as any).filterAccessibleKbIds = async () => []
+    await fixture.service.sendMessage(41, 8, { content: '说明等量关系。' })
+    const trace = fixture.messages.at(-1).textbookRetrievalTrace
+    assert.deepEqual(trace.kbIds, [])
+    assert.equal(trace.attempts, 0)
+    assert.equal(trace.candidateCount, null)
+    assert.equal(trace.sourceCount, 0)
+    assert.equal(trace.reason, revoked ? 'access_denied' : 'not_selected')
+  }
+})
+
+test('教材未就绪时，非流式和流式都说明原因，只记录本轮读数且不再调用模型', async () => {
+  const fixture = createFixture(true)
+  let reads = 0
+  ;(fixture.service as any).retrieval.readConversationContext = async () => {
+    reads++
+    return { background: '合成材料', chunks: [], textbookRead: { mode: 'versioned', failure: 'not_ready' } }
+  }
+  const dto = { content: '讲一讲所选教材的第一单元。' }
+  const expectedNotice = '这本教材还在准备中，本次回答没有引用教材。'
+  const first = await fixture.service.sendMessage(41, 8, dto)
+  assert.equal(first.content, expectedNotice)
+  const deltas: string[] = []
+  for await (const event of fixture.service.streamMessage(41, 8, undefined, dto)) {
+    if (event.type === 'text_delta') deltas.push(event.text)
+  }
+  assert.deepEqual(deltas, [expectedNotice])
+  assert.equal(reads, 2)
+  assert.equal(fixture.calls.length, 0)
+  for (const message of fixture.messages.filter(row => row.role === 'assistant')) {
+    assert.deepEqual(message.textbookRetrievalTrace, { version: 1, kbIds: [11], mode: 'versioned', attempts: 1,
+      candidateCount: null, resolvedSourceCount: null, verifiedPageCount: null, topScore: null, sourceCount: 0, reason: 'not_ready' })
+  }
+})
+
+test('普通选书问答保存实际引用的同版 PDF 原页，不保存与正文物理页冲突的来源', async () => {
+  const f = createFixture(true)
+  const candidates = [33, 10, 12].map((pageStart, index) => ({
+    citationLabel: `S${index + 1}`, knowledgeBaseId: 11, knowledgeBaseName: '合成数学',
+    documentId: 21, documentVersionId: 7, documentVersionRef: 'document-version:21:1',
+    chunkId: 50 + index, documentName: '合成教材.pdf', fileType: 'Application/PDF', fileHash: 'f'.repeat(64),
+    pageStart, pageEnd: pageStart, snippet: `第${pageStart}页正文`,
+  }))
+  const citationService = new SourceCitationService(f.prisma)
+  ;(f.service as any).sourceCitations = {
+    resolve: async () => candidates,
+    selectForAnswer: citationService.selectForAnswer.bind(citationService),
+  }
+  ;(f.service as any).retrieval.readConversationContext = async () => ({
+    background: '合成教材', chunks: candidates.map(source => ({ ...source, content: source.snippet })),
+  })
+  const ask = async (dto: { content: string }) => {
+    for await (const event of f.service.streamMessage(41, 8, undefined, dto)) {
+      if (event.type === 'completed') return event
+    }
+  }
+
+  f.setModelReply('性质见 PDF 物理页第 10 页，判定见 PDF 物理第 12 页。[S1]')
+  const stale = await ask({ content: '请说明菱形的性质和判定。' })
+  assert.deepEqual(stale?.sources, [])
+  assert.deepEqual(f.messages.at(-1).sources, [])
+  assert.deepEqual(f.messages.at(-1).textbookRetrievalTrace, {
+    version: 1, kbIds: [11], mode: 'versioned', attempts: 1, candidateCount: 3, resolvedSourceCount: 3,
+    lastCandidates: candidates.map(src => ({ kbId: 11, documentId: 21, versionId: 7, chunkId: src.chunkId, pageStart: src.pageStart, pageEnd: src.pageEnd })),
+    verifiedPageCount: null, topScore: null, sourceCount: 0, reason: 'sources_filtered',
+  })
+  assert.match(f.calls.at(-1)?.options.conversationBackground || '', /实际由本轮片段支持的结论后标注对应编号/)
+
+  f.setModelReply('性质见 PDF 第 10 页 [S2]，判定见 PDF 第 12 页 [S3]。')
+  const matched = await ask({ content: '请给两条结论各自的教材依据。' })
+  assert.deepEqual(matched?.sources, candidates.slice(1))
+  assert.deepEqual(f.messages.at(-1).sources, candidates.slice(1))
+})
+
+test('八上英语原追问只从正文写出有依据的同版页，流式到刷新均一致', async () => {
+  const fixture = createFixture(true)
+  const citationService = new SourceCitationService(fixture.prisma)
+  const candidates = [
+    [10, 'Unit 1 A Fresh Start. Section A.', 'Unit 1 A Fresh Start'],
+    [11, 'Unit 1. We practice calligraphy in our free time.', 'Unit 1 A Fresh Start'],
+    [18, 'Unit 8 A Different Topic. A lesson about cloud formations.', 'Unit 8 A Different Topic'],
+    [19, 'Section B. A class project about the weather forecast.', 'Unit 1 A Fresh Start'],
+  ].map(([page, snippet, chapter], index) => ({
+    citationLabel: `S${index + 1}`, knowledgeBaseId: 11, knowledgeBaseName: '合成八上英语',
+    documentId: 21, documentVersionId: 7, documentVersionRef: 'document-version:21:1',
+    chunkId: 51 + index, documentName: '合成八上英语.pdf', fileType: 'application/pdf',
+    fileHash: 'a'.repeat(64), pageStart: Number(page), pageEnd: Number(page), snippet: String(snippet), chapter: String(chapter),
+  }))
+  Object.assign(fixture.prisma, {
+    documentVersionChunk: { findFirst: async ({ where }) => {
+      const source = candidates.find(candidate => candidate.chunkId === where.id
+        && candidate.documentVersionId === where.documentVersionId
+        && candidate.fileHash === where.documentVersion.sourceFileHash)
+      return source ? { blockIdRange: { blockIndices: [source.chunkId] } } : null
+    } },
+    documentVersionBlock: { findMany: async ({ where }) => candidates
+      .filter(source => where.blockIndex.in.includes(source.chunkId))
+      .map(source => ({ content: source.snippet, source: { pageNumber: source.pageStart } })) },
+  })
+  let resolved = candidates
+  fixture.session.subject = '英语'
+  fixture.session.grade = '八年级'
+  citationService.resolve = async () => resolved
+  Object.assign(fixture.service, { sourceCitations: citationService })
+  ;(fixture.service as any).retrieval.readConversationContext = async () => ({
+    background: '合成单元正文',
+    chunks: resolved.map(source => ({ ...source, chapterPath: source.chapter, content: source.snippet })),
+  })
+  const firstQuestion = '按目前选的八上英语教材，第一单元英文标题是什么？举一个本单元的活动。'
+  const sourceQuestion = '刚才提到的第一单元标题和练书法，这两个信息能在本册哪一页找到？请给可点开的同版 PDF 原页，找不到就直接说。'
+  const shortQuestion = '请给出刚才标题和活动的可点开的同版教材原页。'
+  const ask = async (content: string) => {
+    const deltas: string[] = []
+    for await (const event of fixture.service.streamMessage(41, 8, undefined, { content })) {
+      if (event.type === 'text_delta') deltas.push(event.text)
+      if (event.type === 'completed') return { ...event, deltas }
+    }
+    assert.fail('受控问答应正常完成')
+  }
+  fixture.setModelReply('标题是 A Fresh Start [S1]，活动是练书法（practice calligraphy）[S2]。')
+  const first = await ask(firstQuestion)
+  assert.match(first.content, /A Fresh Start/)
+  assert.deepEqual(first.sources, candidates.slice(0, 2))
+  assert.ok(first.deltas.length > 1, '普通解释继续即时流式')
+
+  const priorTurn = fixture.messages.slice()
+  const restorePriorTurn = () => { fixture.messages.splice(0, fixture.messages.length, ...priorTurn) }
+  fixture.setModelReply('我无法提供可点击的链接。标题在第 9 页，活动见教材原文。[S3]')
+  const callsBeforeFollowUp = fixture.calls.length
+  const followUp = await ask(sourceQuestion)
+  assert.equal(fixture.calls.length, callsBeforeFollowUp, '纯原页请求不把模型草稿发到学生端')
+  assert.deepEqual(followUp.sources.map(source => source.pageStart), [10, 11])
+  assert.deepEqual(followUp.deltas, [followUp.content])
+  assert.doesNotMatch(followUp.deltas.join(''), /无法提供|第\s*(?:9|18|19)\s*页/)
+  assert.match(followUp.content, /第\s*10\s*页/)
+  assert.match(followUp.content, /第\s*11\s*页/)
+  const restored = (await new StudentChatSessionService(fixture.prisma, {} as any).listMessages(41, 8))
+    .filter(message => message.role === 'assistant').at(-1)
+  assert.deepEqual([restored?.content, restored?.sources], [followUp.content, followUp.sources])
+
+  restorePriorTurn()
+  const nonStreaming = await fixture.service.sendMessage(41, 8, { content: sourceQuestion })
+  assert.deepEqual([nonStreaming.content, nonStreaming.sources], [followUp.content, followUp.sources])
+
+  restorePriorTurn()
+  const shorthand = await ask(shortQuestion)
+  assert.deepEqual(shorthand.sources.map(source => source.pageStart), [10, 11])
+  restorePriorTurn()
+  const natural = await ask('能发一下刚才那两处的同版教材原页吗？我想直接点开。')
+  assert.deepEqual(natural.sources.map(source => source.pageStart), [10, 11])
+  restorePriorTurn()
+  const asksForPages = await ask('请说明刚才的标题和活动在哪一页？请提供同版可点开的教材原页，找不到就说明。')
+  assert.deepEqual(asksForPages.sources.map(source => source.pageStart), [10, 11])
+  assert.deepEqual(asksForPages.deltas, [asksForPages.content], '说明页码和无依据提示仍是纯原页请求')
+
+  for (const sources of [
+    candidates.slice(2),
+    [candidates[0], candidates[3]],
+    [candidates[0], { ...candidates[1], documentVersionId: 8, fileHash: 'b'.repeat(64) }],
+    [],
+  ]) {
+    restorePriorTurn()
+    resolved = sources
+    fixture.setModelReply('教材片段见 [S3][S4]。')
+    const unsupported = await ask(sourceQuestion)
+    assert.deepEqual(unsupported.sources, [])
+    assert.deepEqual(unsupported.deltas, [unsupported.content])
+    assert.match(unsupported.content, /核验/)
+  }
+  assert.equal(fixture.calls.length, callsBeforeFollowUp)
+
+  restorePriorTurn()
+  resolved = candidates
+  fixture.setModelReply('第一单元的英文标题是 A Fresh Start。')
+  const mixed = await ask('请给出同版教材可点开的原页并说明第一单元的英文标题是什么。')
+  assert.match(mixed.content, /英文标题是 A Fresh Start/)
+  assert.ok(mixed.deltas.length > 1, '包含解释的新问题保留普通流式')
+
+  restorePriorTurn()
+  const explanationQuestion = '给我解释一下第一单元标题和练书法的意思，并附上可点开的同版教材原页'
+  const explanation = 'A Fresh Start 表示重新开始。[S1] 练书法是练习有章法地写汉字。[S2]'
+  fixture.setModelReply(explanation)
+  const explained = await ask(explanationQuestion)
+  assert.equal(explained.content, explanation, '混合请求必须保留教学解释')
+  assert.ok(explained.deltas.length > 1, '教学解释从首段开始按普通问答流式显示')
+  assert.deepEqual(explained.sources.map(source => source.pageStart), [10, 11])
+  const explainedOnReload = (await new StudentChatSessionService(fixture.prisma, {} as any).listMessages(41, 8))
+    .filter(message => message.role === 'assistant').at(-1)
+  assert.deepEqual([explainedOnReload?.content, explainedOnReload?.sources], [explained.content, explained.sources])
+
+  restorePriorTurn()
+  const explainedWithoutStream = await fixture.service.sendMessage(41, 8, { content: explanationQuestion })
+  assert.deepEqual([explainedWithoutStream.content, explainedWithoutStream.sources], [explained.content, explained.sources])
+
+  restorePriorTurn()
+  fixture.setModelReply('请说明你要查看第二单元的哪一段。')
+  const otherPages = await ask('请给出 Unit 2 可点开的同版教材原页。')
+  assert.match(otherPages.content, /第二单元/)
+  assert.ok(otherPages.deltas.length > 1, '其他原页需求继续沿原问答路径')
+})
+
+test('only Markdown evidence keeps both title-and-example response paths on the ordinary model', async (t) => {
+  const question = '第一单元的英文标题是什么？举一个本单元的活动。'
+  const answer = '标题是 A Fresh Start，本单元有唱歌活动。[S1]'
+  const chunk = { chunkId: 51, documentId: 21, knowledgeBaseId: 11, fileName: 'synthetic.md',
+    content: '# Unit 1 A Fresh Start\nStudents sing songs after school.', score: 1 }
+  const source = { citationLabel: 'S1', chunkId: chunk.chunkId, documentId: chunk.documentId,
+    knowledgeBaseId: chunk.knowledgeBaseId, knowledgeBaseName: '合成教材', documentName: chunk.fileName,
+    fileType: 'text/markdown', fileHash: 'a'.repeat(64), snippet: chunk.content }
+  for (const kind of ['stream', 'record'] as const) await t.test(kind, async () => {
+    const fixture = createFixture(true)
+    fixture.session.subject = '英语'
+    fixture.setModelReply(answer)
+    Object.assign(fixture.service, { sourceCitations: {
+      resolve: async () => [source],
+      prepareUnitExamplePages: async () => ({ chunks: [], sources: [] }),
+      selectForAnswer: () => [source],
+    } })
+    ;(fixture.service as any).retrieval.readConversationContext = async () => ({ background: '合成 Markdown 教材', chunks: [chunk] })
+    if (kind === 'stream') {
+      const deltas: string[] = []
+      for await (const event of fixture.service.streamMessage(41, 8, undefined, { content: question })) {
+        if (event.type === 'text_delta') deltas.push(event.text)
+        if (event.type === 'completed') assert.deepEqual(event.sources, [source])
+      }
+      assert.equal(deltas.join(''), answer)
+      assert.ok(deltas.length > 1)
+    } else {
+      const result = await fixture.service.sendMessage(41, 8, { content: question })
+      assert.deepEqual([result.content, result.sources], [answer, [source]])
+    }
+    assert.deepEqual(fixture.calls.map(call => [call.kind, call.chunks]), [[kind, [chunk]]])
+  })
+})
+
+test('legacy PDF text answers normally but cannot prove a same-version original page', async (t) => {
+  const question = '第一单元的英文标题是什么？举一个本单元的活动。'
+  const answer = '标题是 A Fresh Start，活动是练书法。[S1]'
+  const followUp = '刚才的单元标题和练书法分别在哪一页？请给可点开的同版 PDF 原页。'
+  const document = { id: 21, knowledgeBaseId: 11, fileName: 'legacy-synthetic.pdf', fileType: 'pdf',
+    fileHash: 'a'.repeat(64), knowledgeBase: { name: '合成旧教材' } }
+  const content = 'UNIT\n1 A Fresh Start\nWe practice calligraphy after school.'
+  const metadata = { chapterPath: 'Unit 1 A Fresh Start', pageStart: 7, pageEnd: 7 }
+  const chunk = { chunkId: 51, documentId: document.id, knowledgeBaseId: document.knowledgeBaseId,
+    fileName: document.fileName, score: 1, content, ...metadata }
+
+  for (const kind of ['stream', 'record'] as const) await t.test(kind, async () => {
+    const fixture = createFixture(true)
+    fixture.session.subject = '英语'
+    fixture.setModelReply(answer)
+    Object.assign(fixture.prisma, {
+      knowledgeChunk: { findMany: async () => [{ id: chunk.chunkId, documentId: document.id, document, content, metadata }] },
+      knowledgeDocument: { findMany: async () => [document] },
+      documentOutline: { findMany: async () => [] },
+    })
+    Object.assign(fixture.service, { sourceCitations: new SourceCitationService(fixture.prisma) })
+    ;(fixture.service as any).retrieval.readConversationContext = async () => ({ background: '合成旧版 PDF 正文', chunks: [chunk] })
+
+    const ask = async (content: string) => {
+      if (kind === 'record') return fixture.service.sendMessage(41, 8, { content })
+      const deltas: string[] = []
+      for await (const event of fixture.service.streamMessage(41, 8, undefined, { content })) {
+        if (event.type === 'text_delta') deltas.push(event.text)
+        if (event.type === 'completed') return { ...event, deltas }
+      }
+      assert.fail('应完成回答')
+    }
+    const first = await ask(question)
+    assert.equal(first.content, answer)
+    if ('deltas' in first) assert.ok(Array.isArray(first.deltas) && first.deltas.length > 1)
+    assert.deepEqual(fixture.calls.map(call => [call.kind, call.chunks]), [[kind, [chunk]]])
+    assert.deepEqual(first.sources.map(source => [source.chunkId, source.documentVersionId, source.verifiedPdfPage]),
+      [[chunk.chunkId, undefined, undefined]])
+
+    const last = await ask(followUp)
+    assert.match(last.content, /未能核验支持本次请求的同版教材原页/)
+    assert.deepEqual(last.sources, [])
+    assert.equal(fixture.calls.length, 1)
+    const saved = (await new StudentChatSessionService(fixture.prisma, {} as any).listMessages(41, 8))
+      .filter(message => message.role === 'assistant')
+    assert.deepEqual(saved.map(message => [message.content, message.sources]),
+      [[first.content, first.sources], [last.content, last.sources]])
+  })
+})
+
+test('八上英语纯原页追问用匹配同版正文物理页，摘要或歧义时保留零引用', async (t) => {
+  const identity = { knowledgeBaseId: 11, documentId: 21, documentVersionId: 7 }
+  const digest = 'a'.repeat(64)
+  const chapter = 'Unit 1 A Fresh Start'
+  const sourceQuestion = '刚才提到的第一单元标题和练书法，这两个信息能在本册哪一页找到？请给可点开的同版 PDF 原页，找不到就直接说。'
+  for (const [name, activityPages, expectedPages, generated, singlePage, repeatedActivity, pageText] of [
+    ['only the physical heading and activity pages', [12], [10, 12], false, false],
+    ['activity spans two physical pages', [11, 12], [], false, false],
+    ['activity page outside the original chunk', [13], [], false, false],
+    ['generated summary in a multi-page chunk is not original page evidence', [12], [], true, false],
+    ['single-page chunk with original text is verified', [11], [10, 11], false, true],
+    ['single-page chunk with only a generated summary is refused', [11], [], true, true],
+    ['two independently supported activity pages select one exact occurrence', [12], [10, 12], false, false, true],
+    ['PDF heading keeps a line break between the unit label and its number', [12], [10, 12], false, false, false,
+      { title: 'ＵＮＩＴ \r\n　１ A Fresh Start\nSection A' }],
+    ['generic reading instructions are not a leisure activity', [12], [], false, false, false,
+      { activity: 'Read the instructions carefully before you start.' }],
+    ['a neighboring unit marked on the original page overrides the stale chapter path', [12], [], false, false, false,
+      { activity: 'UNIT\n2 Another Chapter\nThe class practises calligraphy every week.' }],
+    ['a genuine reading activity is still valid', [12], [], false, false, false,
+      { activity: 'We read adventure books after school.', firstPages: [10, 12], example: '读冒险故事' }],
+    ['an independently verified activity beyond the usual verbs is still valid', [12], [], false, false, false,
+      { activity: 'Students sing songs after school.', firstPages: [10, 12], example: '唱歌' }],
+  ] as const) await t.test(name, async () => {
+    const title = pageText?.title ?? chapter + '. Section A.'
+    const activity = pageText?.activity ?? 'Unit 1. We practice calligraphy in our free time.'
+    const fixture = createFixture(true)
+    fixture.session.subject = '英语'
+    fixture.session.grade = '八年级'
+    const raw = [
+      { id: 51, content: title, metadata: { chapterPath: chapter, pageStart: 10, pageEnd: 10 }, blockIdRange: { blockIndices: [20] } },
+      { id: 52, content: activity, metadata: { chapterPath: chapter, pageStart: 11, pageEnd: singlePage ? 11 : 12 },
+        blockIdRange: { blockIndices: singlePage ? [22] : [21, 22] } },
+    ]
+    const blocks = [
+      { blockIndex: 20, content: title, source: { pageNumber: 10 } },
+      { blockIndex: 21, content: 'This page has an unrelated activity.', source: { pageNumber: 11 } },
+      { blockIndex: 22, content: activity, source: { sourcePages: activityPages, ...(generated ? { contentRole: 'knowledge_point_ai_summary' } : {}) } },
+    ]
+    if (repeatedActivity) {
+      raw.push({ id: 53, content: activity, metadata: { chapterPath: chapter, pageStart: 14, pageEnd: 14 }, blockIdRange: { blockIndices: [23] } })
+      blocks.push({ blockIndex: 23, content: activity, source: { pageNumber: 14 } })
+    }
+    const chunks = raw.map(row => ({ ...identity, chunkId: row.id, fileName: 'synthetic.pdf', score: 1, content: row.content, ...row.metadata }))
+    Object.assign(fixture.prisma, {
+      knowledgeDocumentVersion: { findFirst: async () => ({ ...identity, id: 7, versionRef: 'document-version:21:1',
+        sourceFileType: 'application/pdf', sourceFileHash: digest, sourceFileNameSnapshot: 'synthetic.pdf',
+        document: { id: 21, knowledgeBaseId: 11, knowledgeBase: { id: 11, name: '合成教材' } } }) },
+      documentVersionChunk: {
+        findMany: async () => raw,
+        findFirst: async ({ where: { id, ...scope } }) => {
+          assert.deepEqual(scope, { documentVersionId: 7,
+            documentVersion: { documentId: 21, status: 'ready', sourceFileHash: digest, document: { knowledgeBaseId: 11 } } })
+          return raw.find(row => row.id === id) ?? null
+        },
+      },
+      documentOutlineVersion: { findMany: async () => [] },
+      documentVersionBlock: { findMany: async ({ where }) => where.blockIndex?.in
+        ? blocks.filter(block => where.blockIndex.in.includes(block.blockIndex)) : blocks },
+    })
+    Object.assign(fixture.service, { sourceCitations: new SourceCitationService(fixture.prisma) })
+    ;(fixture.service as any).retrieval.readConversationContext = async () => ({ background: '合成同版正文', chunks })
+    const ask = async (content: string) => {
+      const deltas: string[] = []
+      for await (const event of fixture.service.streamMessage(41, 8, undefined, { content })) {
+        if (event.type === 'text_delta') deltas.push(event.text)
+        if (event.type === 'completed') return { ...event, deltas }
+      }
+      assert.fail('同版原页提问应完成')
+    }
+    fixture.setModelReply(`标题是 A Fresh Start [S1]，活动是${pageText?.example ?? '练书法'} [S2]。`)
+    const first = await ask('只按选中的八上英语教材，第一单元的英文标题是什么？请举出本单元教材里的一种休闲活动。')
+    const verifiedActivity = expectedPages.length > 0 || Boolean(pageText?.firstPages)
+    assert.equal(fixture.calls.at(-1)?.chunks.some(chunk => (chunk as { content: string }).content.includes(activity)),
+      verifiedActivity, '只有合格活动原文才进入模型输入')
+    if (expectedPages.length) {
+      assert.deepEqual(first.sources.map(source => [source.pageStart, source.pageEnd]), expectedPages.map(page => [page, page]))
+      assert.ok(first.deltas.length > 1, '首问的讲解保持正常流式')
+    } else {
+      assert.deepEqual(first.sources.map(source => source.pageStart), pageText?.firstPages ?? [10])
+    }
+    const callsBefore = fixture.calls.length
+    const result = await ask(sourceQuestion)
+    assert.equal(fixture.calls.length, callsBefore)
+    assert.deepEqual(result.sources.map(source => source.pageStart), expectedPages)
+    const trace = fixture.messages.at(-1).textbookRetrievalTrace
+    assert.equal(trace.verifiedPageCount, expectedPages.length)
+    assert.equal(trace.sourceCount, expectedPages.length)
+    assert.equal(trace.reason, expectedPages.length ? null : 'original_page_unverified')
+    assert.ok(result.sources.every(source => source.pageStart === source.pageEnd && source.fileHash === digest && source.documentVersionId === 7))
+    assert.deepEqual(result.deltas, [result.content])
+    if (!expectedPages.length) assert.match(result.content, /未能核验/)
+    else {
+      assert.ok(result.content.includes(`单元标题见 PDF 物理第 ${expectedPages[0]} 页`))
+      assert.ok(result.content.includes(`该活动见 PDF 物理第 ${expectedPages[1]} 页`))
+    }
+    const saved = (await new StudentChatSessionService(fixture.prisma, {} as any).listMessages(41, 8))
+      .filter(message => message.role === 'assistant').at(-1)
+    assert.deepEqual([saved?.content, saved?.sources], [result.content, result.sources])
+    assert.equal('textbookRetrievalTrace' in saved!, false)
+  })
+})
+
+test('普通数学问答先核对同版两条定理的物理页，追问和历史保留实际页码', async () => {
+  const f = createFixture(true)
+  const document = {
+    id: 90120, knowledgeBaseId: 11, fileName: '【教材】八年级下册数学合成.pdf',
+    fileType: 'application/pdf', fileHash: 'd'.repeat(64), qualityStatus: 2,
+    knowledgeBase: { id: 11, name: '合成数学' }, _count: { chunks: 4 },
+  }
+  const pages = [
+    { pageNumber: 10, content: '6.1 菱形的性质与判定\n菱形是平行四边形，其对角线互相平分。\n定理 菱形的对角线互相垂直。' },
+    { pageNumber: 12, content: '判定定理 对角线互相垂直的平行四边形是菱形。' },
+    { pageNumber: 13, content: '随堂练习：用菱形的性质与判定解释对角线是否垂直。' },
+    { pageNumber: 33, content: '第六章复习：菱形，两条对角线，性质和判定。' },
+  ].map((page, index) => ({ ...page, id: index + 1, documentId: document.id, contentType: 'PAGE', sortOrder: index }))
+  const outlines = [{
+    documentId: document.id, chapterLabel: '第六章', chapterTitle: '特殊平行四边形', pageStart: 9, pageEnd: 32,
+    sections: [
+      { sectionTitle: '菱形的性质与判定', sectionCode: '6-1', sectionNo: '6.1', pageNumber: 10 },
+      { sectionTitle: '矩形的性质与判定', sectionCode: '6-2', sectionNo: '6.2', pageNumber: 14 },
+    ],
+  }]
+  let selectedDocument = document
+  let genericChunkReads = 0
+  f.prisma.knowledgeDocument.findMany = async () => [selectedDocument]
+  f.prisma.knowledgeDocument.findUnique = async () => selectedDocument
+  f.prisma.knowledgeBase.findUnique = async () => document.knowledgeBase
+  f.prisma.documentContent = { findMany: async ({ where }: any) => {
+    if (where.documentId !== selectedDocument.id || where.document?.fileHash !== selectedDocument.fileHash) return []
+    return pages.filter(page => page.pageNumber >= where.pageNumber.gte
+      && (where.pageNumber.lte === undefined || page.pageNumber <= where.pageNumber.lte))
+  } }
+  f.prisma.documentOutline = { findMany: async () => outlines }
+  f.prisma.knowledgeChunk = { findMany: async ({ where }: any) => {
+    if (where.id?.in?.length === 0) return []
+    genericChunkReads += 1
+    return pages.slice(2).map(page => ({ ...page, document, chunkIndex: page.sortOrder, metadata: { pageStart: page.pageNumber } }))
+  } }
+  const retrieval = new RetrievalService(f.prisma, {
+    isLexicalMode: () => true, areKnowledgeBasesReady: async () => true,
+  } as any, { getOutline: async () => outlines } as any)
+  Object.assign(f.service, { retrieval, conversation: new ConversationContext(f.prisma, retrieval), sourceCitations: new SourceCitationService(f.prisma) })
+
+  const question = '按所选的八下数学教材，菱形的两条对角线有什么关系？分别说说性质和判定。'
+  const followUp = '刚才这两条结论在教材哪一小节？请只给直接支持性质和判定的 PDF 原页，找不到就说明。'
+  const ask = async (content: string) => {
+    for await (const event of f.service.streamMessage(41, 8, undefined, { content })) {
+      if (event.type === 'completed') return event
+    }
+    assert.fail('问答应保存并正常完成')
+  }
+  const originals = (sources: unknown) => {
+    assert.ok(Array.isArray(sources))
+    return sources.map(source => [source.documentId, source.fileHash, source.chunkId, source.pageStart, source.pageEnd])
+  }
+  const expected = [10, 12].map(page => [document.id, document.fileHash, 0, page, page])
+  f.setModelReply('菱形的对角线**互相垂直且互相平分**。对角线互相垂直的平行四边形是菱形。性质见 PDF **第 33 页**。')
+
+  const first = await ask(question)
+  assert.match(first.content, /互相垂直且互相平分/)
+  assert.match(first.content, /对角线互相垂直的平行四边形是菱形/)
+  assert.doesNotMatch(first.content, /第 33 页/)
+  assert.match(first.content, /\*\*互相垂直且互相平分\*\*/)
+  assert.deepEqual(originals(first.sources), expected)
+  assert.equal(genericChunkReads, 0)
+  assert.equal(f.calls.length, 1)
+  assert.deepEqual(f.calls[0].chunks.map((chunk: any) => chunk.pageStart), [10, 12])
+  assert.match((f.calls[0].chunks[0] as { content: string }).content, /互相平分/)
+
+  const follow = await ask(followUp)
+  assert.match(follow.content, /性质见 PDF 物理第 10 页.*\n判定见 PDF 物理第 12 页/)
+  assert.match(follow.content, /菱形的性质与判定/)
+  assert.deepEqual(originals(follow.sources), expected)
+  assert.equal(f.calls.length, 1, '追问原页直接使用已核实的页码')
+  const restored = (await new StudentChatSessionService(f.prisma, {} as any).listMessages(41, 8))
+    .filter(message => message.role === 'assistant')
+  assert.deepEqual(restored.map(message => message.content), [first.content, follow.content])
+  assert.deepEqual(restored.map(message => originals(message.sources)), [expected, expected])
+
+  const [criterion] = pages.splice(1, 1)
+  const missing = await ask(question)
+  assert.match(missing.content, /无法|不足|没有找到|未找到/)
+  assert.deepEqual(missing.sources, [])
+  assert.equal(f.calls.length, 1, '缺直接定理页时不让模型用练习或复习页补证据')
+
+  pages.splice(1, 0, criterion)
+  assert.deepEqual(originals((await ask(question)).sources), expected)
+  selectedDocument = { ...document, id: 90121, fileHash: 'e'.repeat(64) }
+  const changed = await ask(followUp)
+  assert.match(changed.content, /无法|不足|没有找到|未找到|重新/)
+  assert.deepEqual(changed.sources, [], '相同课名和页码也不能把旧追问换成另一版')
+  assert.equal(f.calls.length, 2)
+
+  assert.equal(theoremPageQuestion('在《九下数学教材》中，菱形的对角线有什么性质和判定？', []), undefined)
+  assert.equal(theoremPageQuestion('第九章讲的菱形对角线有什么性质和判定？', []), undefined)
+  assert.equal(theoremPageQuestion('菱形有哪些性质和判定？', []), undefined)
+})
+
+test('原有非 PAGE 结构化数学索引继续使用已支持的检索及追问', async () => {
+  const knowledgeBaseId = 11
+  const documentId = 90122
+  const candidate = { chunkId: 82, documentId, knowledgeBaseId, documentVersionId: 93,
+    fileName: '【教材】八年级下册数学合成.pdf', content: '合成的结构化正文', score: 1, pageStart: 12 }
+  const fileHash = 'f'.repeat(64)
+  const document = { id: documentId, knowledgeBaseId, fileName: candidate.fileName, fileType: 'pdf', fileHash,
+    _count: { chunks: 1 }, currentReadyVersionId: 93, currentReadyVersion: {
+      id: 93, status: 'ready', parserVersion: 'codex-structured-textbook-rag/v3', sourceFileHash: fileHash,
+      sourceFileNameSnapshot: candidate.fileName, sourceFileType: 'pdf', _count: { chunks: 1 },
+    } }
+  let ordinaryRetrievals = 0
+  const service = new RetrievalService({
+    knowledgeDocument: { findMany: async () => [document] },
+    documentVersionContent: { findMany: async () => assert.fail('旧结构化索引没有 PAGE 格式') },
+  } as any, { areKnowledgeBasesReady: async () => true } as any, {} as any)
+  Object.assign(service, {
+    readConversationBackground: async () => '合成教材背景',
+    retrieve: async () => { ordinaryRetrievals += 1; return [candidate] },
+  })
+  const question = '菱形的两条对角线有什么关系？分别说说性质和判定。'
+  const pinned = await (service as any).captureSnapshot([knowledgeBaseId], undefined, false, true)
+  assert.equal(pinned.get(documentId).versionId, null)
+  assert.equal(pinned.get(documentId).readyParserVersion, document.currentReadyVersion.parserVersion)
+  const first = await service.readConversationContext(question, [knowledgeBaseId], [])
+  const follow = await service.readConversationContext('刚才这两条结论在哪一小节？请给 PDF 原页。', [knowledgeBaseId], [
+    { role: 'user', content: question }, { role: 'assistant', content: '合成答复。' },
+  ])
+  assert.deepEqual([first.chunks, follow.chunks], [[candidate], [candidate]])
+  assert.equal(ordinaryRetrievals, 2)
+})
 
 test('未选教材的普通消息直接调用模型，不检索教材也不附加教练提示词', async () => {
   const fixture = createFixture()
@@ -148,6 +1034,45 @@ for (const content of ['教材第九页写了什么？', '书上是怎么讲的�
     assert.equal(f.calls.length, 0)
   })
 }
+
+test('普通流式明确请求不存在的教材章节时，初查与补查均不调用模型或保存目录来源', async () => {
+  for (const initialResult of [true, false]) {
+    const f = createFixture(true)
+    const missing = { chunkId: -99, documentId: 21, content: '当前已验收的教材目录中不存在“第九十九章”。' }
+    const retrieval = (f.service as any).retrieval
+    retrieval.readConversationContext = async () => ({ background: '已核对合成教材', chunks: initialResult ? [missing] : [] })
+    retrieval.retrieve = async () => {
+      assert.equal(initialResult, false, '初查已确认章节不存在时不应再次检索')
+      return [missing]
+    }
+    const sourceCitations = (f.service as any).sourceCitations
+    let resolutions = 0
+    sourceCitations.resolve = async () => {
+      resolutions++
+      return [{ citationLabel: 'S1', documentId: 21 }]
+    }
+    sourceCitations.selectForAnswer = (_: string, sources: unknown[]) => sources
+
+    const send = async (content: string) => {
+      const events: any[] = []
+      for await (const event of f.service.streamMessage(41, 8, '合成学生', { content })) events.push(event)
+      return events
+    }
+    const events = await send('请根据教材说明第九十九章的主题。')
+    assert.equal(f.calls.length, 0)
+    assert.equal(resolutions, 0)
+    assert.deepEqual(events[0], { type: 'text_delta', text: missing.content })
+    assert.deepEqual(events.at(-1).sources, [])
+    assert.deepEqual(f.messages.at(-1).sources, [])
+
+    await send('为什么呢？')
+    assert.equal(f.calls.length, 1, '旧问题提到的不存在章节不得阻止普通追问')
+    assert.ok(f.calls[0].options.historyMessages?.length)
+
+    await send('那第一章是怎么讲的？')
+    assert.equal(f.calls.length, 2, '旧章的标记不得冒充当前章的检索结果')
+  }
+})
 
 test('教材单词查询只允许包含完整目标词的片段作为出处', async () => {
   const f = createFixture(true)
@@ -366,7 +1291,8 @@ for (const streaming of [false, true]) {
     const options = f.calls[1].options
     assert.deepEqual(options.instructionPrompts, ['解释分数时请使用相同大小的整体。'])
     assert.deepEqual(options.historyMessages.map((m: any) => m.role), ['user', 'assistant'])
-    assert.match(buildConversationPrompt('', options), /课堂约定[\s\S]*相同大小的整体/)
+    const system = buildConversationPrompt('', options)
+    assert.match(system, /一、知识学习闭环[\s\S]*课堂约定[\s\S]*相同大小的整体/)
     assert.equal(f.messages.length, 4)
   })
 }

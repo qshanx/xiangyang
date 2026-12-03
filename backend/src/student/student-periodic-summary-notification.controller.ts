@@ -4,7 +4,7 @@ import {
   PERIODIC_SUMMARY_STUDENT_NOTIFICATIONS,
   type PeriodicSummaryStudentNotifications,
 } from '../learning-core/public/v1'
-import { throwLearningCoreHttpException } from '../common/learning-core-http'
+import { learningCoreHttpResponse } from '../common/learning-core-http'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 import { ListPeriodicSummaryStudentNotificationsDto, MarkPeriodicSummaryStudentNotificationReadParamsDto } from './dto/periodic-summary-student-notification.dto'
 
@@ -16,18 +16,16 @@ export class StudentPeriodicSummaryNotificationController {
   @Get()
   @Header('Cache-Control', 'private, no-store')
   async list(@Query() query: ListPeriodicSummaryStudentNotificationsDto, @Req() req: any) {
-    try {
-      return await this.notifications.list({ learnerRef: this.learnerRef(req), ...(query.cursor ? { cursor: query.cursor } : {}) })
-    } catch (error) { throwLearningCoreHttpException(error) }
+    return learningCoreHttpResponse(() => this.notifications.list({ learnerRef: this.learnerRef(req), ...(query.cursor ? { cursor: query.cursor } : {}) }))
   }
 
   @Post(':notificationRef/read')
   @Header('Cache-Control', 'private, no-store')
   async markRead(@Param() params: MarkPeriodicSummaryStudentNotificationReadParamsDto, @Req() req: any) {
-    try {
+    return learningCoreHttpResponse(async () => {
       if (req?.body !== undefined) throw new LearningCoreError('invalid_command', '标记已读不接受请求体')
       return await this.notifications.markRead({ learnerRef: this.learnerRef(req), notificationRef: params.notificationRef })
-    } catch (error) { throwLearningCoreHttpException(error) }
+    })
   }
 
   private learnerRef(req: any): `student:${number}` {

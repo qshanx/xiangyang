@@ -1,5 +1,6 @@
 import { readonly, ref, type DeepReadonly, type Ref } from 'vue'
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from './auth-session.ts'
+import { createSessionReadResource } from './session-read-resource.ts'
 
 export type LearningInsightStage =
   | 'insufficient_data'
@@ -293,30 +294,7 @@ export function createGuardianWrongQuestionSummaryResource(load: () => Promise<G
 export function createAuthorizedLearningLearnerListResource(
   loadLearners: () => Promise<AuthorizedLearningLearnerList>,
 ): AuthorizedLearningLearnerListResource {
-  const state = ref<AuthorizedLearningLearnerListViewState>({ status: 'loading' })
-  let loadRun = 0
-
-  function refresh() {
-    const currentRun = ++loadRun
-    const sessionEpoch = captureSessionEpoch()
-    state.value = { status: 'loading' }
-    try {
-      void loadLearners()
-        .then(result => {
-          if (currentRun !== loadRun || !isSessionEpochCurrent(sessionEpoch)) return
-          state.value = { status: 'loaded', result }
-        })
-        .catch(() => {
-          if (currentRun !== loadRun || !isSessionEpochCurrent(sessionEpoch)) return
-          state.value = { status: 'failed' }
-        })
-    } catch {
-      if (currentRun !== loadRun || !isSessionEpochCurrent(sessionEpoch)) return
-      state.value = { status: 'failed' }
-    }
-  }
-
-  return { state: readonly(state), refresh }
+  return createSessionReadResource(loadLearners, result => ({ status: 'loaded', result }))
 }
 
 export function createAuthorizedTeachingClassListResource(
@@ -356,30 +334,7 @@ export function createAuthorizedTeachingClassListResource(
 export function createBoundLearningLearnerListResource(
   loadLearners: () => Promise<BoundLearningLearnerList>,
 ): BoundLearningLearnerListResource {
-  const state = ref<BoundLearningLearnerListViewState>({ status: 'loading' })
-  let loadRun = 0
-
-  function refresh() {
-    const currentRun = ++loadRun
-    const sessionEpoch = captureSessionEpoch()
-    state.value = { status: 'loading' }
-    try {
-      void loadLearners()
-        .then(result => {
-          if (currentRun !== loadRun || !isSessionEpochCurrent(sessionEpoch)) return
-          state.value = { status: 'loaded', result }
-        })
-        .catch(() => {
-          if (currentRun !== loadRun || !isSessionEpochCurrent(sessionEpoch)) return
-          state.value = { status: 'failed' }
-        })
-    } catch {
-      if (currentRun !== loadRun || !isSessionEpochCurrent(sessionEpoch)) return
-      state.value = { status: 'failed' }
-    }
-  }
-
-  return { state: readonly(state), refresh }
+  return createSessionReadResource(loadLearners, result => ({ status: 'loaded', result }))
 }
 
 export function createLearningInsightPageResource(
@@ -421,30 +376,7 @@ export function createLearningInsightPageResource(
 export function createTeacherWorklistResource(
   loadWorklist: () => Promise<TeacherWorklist>,
 ): TeacherWorklistResource {
-  const state = ref<TeacherWorklistViewState>({ status: 'loading' })
-  let loadRun = 0
-
-  function refresh() {
-    const currentRun = ++loadRun
-    const sessionEpoch = captureSessionEpoch()
-    state.value = { status: 'loading' }
-    try {
-      void loadWorklist()
-        .then(result => {
-          if (currentRun !== loadRun || !isSessionEpochCurrent(sessionEpoch)) return
-          state.value = { status: 'loaded', result }
-        })
-        .catch(() => {
-          if (currentRun !== loadRun || !isSessionEpochCurrent(sessionEpoch)) return
-          state.value = { status: 'failed' }
-        })
-    } catch {
-      if (currentRun !== loadRun || !isSessionEpochCurrent(sessionEpoch)) return
-      state.value = { status: 'failed' }
-    }
-  }
-
-  return { state: readonly(state), refresh }
+  return createSessionReadResource(loadWorklist, result => ({ status: 'loaded', result }))
 }
 
 function decodeLearningInsightProjection(value: unknown): LearningInsightProjection {

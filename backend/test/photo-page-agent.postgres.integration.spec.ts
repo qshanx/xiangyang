@@ -2,6 +2,7 @@ import 'reflect-metadata'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
 import { PrismaClient } from '@prisma/client'
 import { defer, lastValueFrom } from 'rxjs'
 import { PhotoTimingInterceptor } from '../src/student/photo-study/photo-timing'
@@ -9,6 +10,8 @@ import sharp = require('sharp')
 import Ajv from 'ajv'
 import { createPrismaPhotoCollectionOwner, createPrismaWrongQuestionNotebookOwner } from '../src/learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
 import type { ChatCompletionPort, ChatCompletionRequest } from '../src/learning-core/ports/chat-completion.port'
+import type { PhotoImageLayout } from '../src/ocr/photo-image-layout'
+import type { OcrService } from '../src/ocr/ocr.service'
 import { StudentNotebooksService } from '../src/student/notebooks/student-notebooks.service'
 import { PhotoStudyService } from '../src/student/photo-study/photo-study.service'
 import { PhotoReferenceService } from '../src/student/photo-study/photo-reference.service'
@@ -37,8 +40,11 @@ function question(key: string, verdict: 'wrong' | 'correct' | 'pending' = 'wrong
   return { questionKey: key, questionNo: key.slice(1), card: { title: '计算 1+1', type: 'short_answer', subject: '数学', options: [], userAnswer: answer }, assessment: { verdict, correctAnswer: '2', analysis: '1 加 1 得 2。' }, answerStatus: answer ? 'readable' : 'blank', complete: true, missing: [] }
 }
 
-/** Real business services, CoachAgentRunner, locks, receipts, collection and PostgreSQL; only the upstream model port is controlled. */
-async function fixture() {
+type PrintedStem = { questionKey: string; questionNo: string; title: string; options?: Array<{ label: string; content: string }> }
+const printedCalculation = ['1. 计算 1+1', '2. 计算 1+1', '3. 计算 1+1', '4. 计算 1+1']
+
+/** Real business services and PostgreSQL, with controlled model and printed-source evidence. */
+async function fixture(printedLines?: string[]) {
   assert.equal(new URL(url!).hostname, '127.0.0.1')
   assert.equal(new URL(url!).pathname, '/photo_study_test')
   const prisma = new PrismaClient({ datasources: { db: { url } } })
@@ -46,9 +52,23 @@ async function fixture() {
   const other = await prisma.user.create({ data: { username: `page-foreign-${randomUUID()}`, password: 'synthetic', name: 'foreign' } })
   const model = await prisma.aiModel.create({ data: { name: `page-model-${randomUUID()}`, provider: 'synthetic', modelCode: 'synthetic-model', encryptedApiKey: 'synthetic-unused', maxTokensLimit: 8192 } })
   let payload: unknown = { questions: [question('q1')] }, toolName = 'propose_page_questions', hold: Promise<void> | undefined, holdAfterQuestion: Promise<void> | undefined, active = true
+  let heldQuestionCount = 1, firstQuestionSent: (() => void) | undefined
   const calls: ChatCompletionRequest[] = []
+  let printedStems: PrintedStem[] | undefined
   const port: ChatCompletionPort = {
-    complete: async () => { throw new Error('unexpected nonstreaming request') },
+    complete: async request => {
+      assert.ok(printedStems, 'no independent transcription was configured for this fixture')
+      assert.equal(request.modelAlias, 'synthetic-photo')
+      assert.equal(request.expectedRouteRevision, 'synthetic-route')
+      assert.equal(request.tools?.[0]?.function.name, 'confirm_page_question_stems')
+      const content = request.messages.at(-1)?.content
+      assert.ok(Array.isArray(content) && content[0]?.type === 'text' && content[1]?.type === 'image_url')
+      const requested: { questions: Array<Pick<PrintedStem, 'questionKey' | 'questionNo'>> } = JSON.parse(content[0].text)
+      const results = printedStems.filter(stem => requested.questions.some(item => item.questionKey === stem.questionKey && item.questionNo === stem.questionNo))
+        .map((stem, index) => ({ options: [], ...stem, rect: { x: 100, y: 100 + index * 60, width: 600, height: 45 } }))
+      return { content: '', model: 'synthetic-model', routeRevision: 'synthetic-route', finishReason: 'tool_calls',
+        toolCalls: [{ id: 'source-proof', type: 'function', function: { name: 'confirm_page_question_stems', arguments: JSON.stringify({ results }) } }] }
+    },
     async *stream(request) {
       calls.push(request)
       assert.equal(request.modelAlias, 'synthetic-photo'); assert.equal(request.expectedRouteRevision, 'synthetic-route')
@@ -59,9 +79,13 @@ async function fixture() {
       yield { content: '', model: 'synthetic-model', routeRevision: 'synthetic-route' }
       if (name === 'text') yield { content: '普通文字不是完成的题卡。', finishReason: 'stop' }
       else {
-        const args = JSON.stringify(response), firstQuestion = (response as { questions?: unknown[] } | null)?.questions?.[0], split = holdAfterQuestion && firstQuestion ? '{"questions":['.length + JSON.stringify(firstQuestion).length : -1
+        const args = JSON.stringify(response)
+        const firstQuestions = (response as { questions?: unknown[] } | null)?.questions?.slice(0, heldQuestionCount)
+        const split = holdAfterQuestion && firstQuestions?.length === heldQuestionCount
+          ? JSON.stringify({ questions: firstQuestions }).length - 2 : -1
         if (split > 0) {
           yield { content: '', toolCallDeltas: [{ index: 0, id: `call-${calls.length}`, type: 'function' as const, function: { name, arguments: args.slice(0, split) } }] }
+          firstQuestionSent?.()
           await holdAfterQuestion
           yield { content: '', toolCallDeltas: [{ index: 0, function: { arguments: args.slice(split) } }], finishReason: 'tool_calls' }
         } else yield { content: '', toolCallDeltas: [{ index: 0, id: `call-${calls.length}`, type: 'function' as const, function: { name, arguments: args } }], finishReason: 'tool_calls' }
@@ -72,7 +96,8 @@ async function fixture() {
   let verified = new Map<string, { correctAnswer: string; analysis: string }>()
   const ai = { verifyDesktopPhotoReferences: async (items: Array<{ questionKey: string }>) => {
     verificationCalls.push(items)
-    return verified
+    const requested = new Set(items.map(item => item.questionKey))
+    return new Map([...verified].filter(([key]) => requested.has(key)))
   }, preparePhotoPageAgent: async (signal?: AbortSignal) => {
     signal?.throwIfAborted()
     if (!active) throw new Error('synthetic capability revoked')
@@ -82,7 +107,15 @@ async function fixture() {
   const notebooks = new StudentNotebooksService(prisma, createPrismaWrongQuestionNotebookOwner(prisma))
   const refs = new PhotoReferenceService(prisma, ai)
   const photos = new PhotoStudyService(prisma, notebooks, owner, undefined, refs)
-  const agent = new PhotoPageAgentService(prisma, ai, photos, refs)
+  const ocr = printedLines ? {
+    recognizeImageLayout: async (): Promise<PhotoImageLayout> => ({
+      version: 1, coordinateSpace: 'normalized_1000',
+      lines: printedLines.map((text, index) => ({ id: index + 1, text, confidence: 0.99, rect: { x: 100, y: 50 + index * 25, width: 800, height: 18 } })),
+    }),
+    recognizeAngleChoiceLayouts: async () => [],
+  } : undefined
+  if (ocr) ai.locateUploadedQuestionImage = async () => []
+  const agent = new PhotoPageAgentService(prisma, ai, photos, refs, ocr as OcrService | undefined)
   const collection = new PhotoCollectionService(prisma, ai, owner, refs)
   const image = await sharp({ create: { width: 64, height: 48, channels: 3, background: '#fff' } }).png().toBuffer()
   async function stage(userId = user.id, incremental = false, mode: 'collect' | 'teacher' = 'collect') {
@@ -95,7 +128,8 @@ async function fixture() {
   const collectCommand = (batch: BatchView, index = 0) => ({ expectedBatchRevision: batch.revision, targetNotebookId: batch.targetNotebookId, candidates: [{ id: batch.candidates[index].id, expectedRevision: batch.candidates[index].revision }] })
   return { prisma, user, other, photos, agent, refs, collection, image, calls, ai, owner, notebooks, stage, transcribe, reviewCommand, collectCommand, verificationCalls,
     setVerified(value: typeof verified) { verified = value },
-    setResponse(value: unknown, name = 'propose_page_questions') { payload = value; toolName = name }, setHold(value?: Promise<void>) { hold = value }, setHoldAfterQuestion(value?: Promise<void>) { holdAfterQuestion = value }, revoke() { active = false },
+    setPrintedStems(value: PrintedStem[]) { printedStems = value },
+    setResponse(value: unknown, name = 'propose_page_questions') { payload = value; toolName = name }, setHold(value?: Promise<void>) { hold = value }, setHoldAfterQuestion(value?: Promise<void>, sent?: () => void, count = 1) { holdAfterQuestion = value; firstQuestionSent = sent; heldQuestionCount = count }, revoke() { active = false },
     async close() { await refs.onModuleDestroy(); await prisma.aiModel.delete({ where: { id: model.id } }); await prisma.$disconnect() },
   }
 }
@@ -122,7 +156,90 @@ test('separate acquisition streams previews before atomic persistence', { skip: 
     const replay = await f.agent.transcribeStream(f.user.id, pageId, command, false, () => {})
     assert.equal(replay.revision, ready.revision); assert.equal(replay.candidates[0].id, ready.candidates[0].id)
     assert.equal(f.calls.length, 1, 'retry does not call the model again')
+    const prompt = f.calls[0].messages.find(message => message.role === 'system')?.content
+    assert.ok(typeof prompt === 'string')
+    assert.match(prompt, /第 1 题必须最先完整闭合.*assessment:\{"verdict":"pending".*全部题面都闭合后/s)
   } finally { gate.resolve(); await f.close() }
+})
+
+test('desktop reference verification overlaps transcription and commits only the final result', { skip: !url, timeout: 20_000 }, async t => {
+  const f = await fixture(printedCalculation)
+  const verify = f.ai.verifyDesktopPhotoReferences
+  try {
+    for (const serial of [true, false]) {
+      const releaseTail = deferred()
+      let tailTimer: ReturnType<typeof setTimeout> | undefined, tailReleasedAt = 0, verifierStartedAt = 0
+      let allPending = false
+      const batch = await f.stage(f.user.id, true, 'teacher')
+      f.setResponse({ questions: [question('q1'), question('q2'), question('q3'), { ...question('q4'), hasVisualMaterial: true }] })
+      f.setVerified(new Map(['q1', 'q2', 'q3'].map(key => [key, { correctAnswer: '2', analysis: '1 加 1 等于 2。' }])))
+      f.ai.verifyDesktopPhotoReferences = async (items: Array<{ questionKey: string }>) => {
+        if (serial) await releaseTail.promise
+        verifierStartedAt = performance.now()
+        const pending = await f.photos.readBatch(f.user.id, batch.id)
+        allPending = pending.pages[0].agent?.status === 'running' && pending.candidates.length >= 3
+          && pending.candidates.slice(0, 3).every(candidate => candidate.review?.current.correctAnswer === '')
+        await delay(1_500)
+        return verify(items)
+      }
+      f.setHoldAfterQuestion(releaseTail.promise, () => {
+        tailTimer = setTimeout(() => { tailReleasedAt = performance.now(); releaseTail.resolve() }, 2_200)
+      }, 3)
+      try {
+        const started = performance.now()
+        const result = await f.agent.transcribeIncremental(f.user.id, batch.pages[0].id,
+          { expectedBatchRevision: batch.revision, requestId: randomUUID() }, () => {})
+        t.diagnostic(`controlled recognition tail=2200ms, verification=1500ms, ${serial ? 'serial control' : 'overlap'} wall=${Math.round(performance.now() - started)}ms`)
+        assert.ok(verifierStartedAt > started && tailReleasedAt > started)
+        assert.equal(verifierStartedAt >= tailReleasedAt, serial, 'the candidate starts verification before the model finishes the page')
+        assert.ok(allPending, 'verification is read-only until terminal tool execution')
+        assert.deepEqual(f.verificationCalls.splice(0).map(items => items.map(item => item.questionKey)), [['q1', 'q2', 'q3']])
+        assert.equal(result.pages[0].agent?.status, 'ready')
+        assert.deepEqual(result.candidates.map(item => item.review?.current.correctAnswer), ['2', '2', '2', ''])
+        assert.deepEqual((await f.photos.readBatch(f.user.id, batch.id)).candidates, result.candidates)
+      } finally { if (tailTimer) clearTimeout(tailTimer); releaseTail.resolve() }
+    }
+  } finally { await f.close() }
+})
+
+test('a repaired desktop proposal discards early verification when the changed stem lacks source proof', { skip: !url, timeout: 20_000 }, async () => {
+  const f = await fixture(printedCalculation.slice(0, 3)), releaseTail = deferred()
+  try {
+    const batch = await f.stage(f.user.id, true, 'teacher')
+    const first = [question('q1'), question('q2'), question('q3')]
+    const repaired = { ...first[2], card: { ...first[2].card, title: '计算 2+2' } }
+    f.setPrintedStems([{ questionKey: 'q3', questionNo: '3', title: '计算 1+1' }])
+    const previewIds: string[] = []
+    let cancelled = false
+    const referenceInputs: string[][] = []
+    f.ai.verifyDesktopPhotoReferences = async (items: Array<{ questionKey: string; card: { title: string } }>, _model: number, signal: AbortSignal) => {
+      referenceInputs.push(items.map(item => item.card.title))
+      if (referenceInputs.length === 1) {
+        await new Promise<void>(resolve => signal.addEventListener('abort', () => { cancelled = true; resolve() }, { once: true }))
+        return new Map()
+      }
+      return new Map(items.map(item => [item.questionKey, { correctAnswer: item.questionKey === 'q3' ? '4' : '2', analysis: '独立计算。' }]))
+    }
+    f.setResponse({ questions: first, invalid: true })
+    f.setHoldAfterQuestion(releaseTail.promise, () => {
+      f.setResponse({ questions: [first[0], first[1], repaired] })
+      f.setHoldAfterQuestion()
+      releaseTail.resolve()
+    }, 3)
+    const result = await f.agent.transcribeIncremental(f.user.id, batch.pages[0].id,
+      { expectedBatchRevision: batch.revision, requestId: randomUUID() }, id => previewIds.push(id))
+    assert.equal(result.pages[0].agent?.status, 'ready')
+    assert.equal(cancelled, true)
+    assert.deepEqual(referenceInputs, [['计算 1+1', '计算 1+1', '计算 1+1'], ['计算 1+1', '计算 1+1']])
+    assert.equal(previewIds.length, 3)
+    const visible = result.pages[0].agent?.visibleCandidateIds
+    assert.deepEqual(visible, previewIds.slice(0, 2))
+    assert.deepEqual(result.candidates.filter(item => visible?.includes(item.id)).map(item => item.review?.current.correctAnswer), ['2', '2'])
+    const oldCard = await f.prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: previewIds[2] } })
+    assert.equal((oldCard.card as { title: string }).title, '计算 1+1')
+    assert.equal((oldCard.review as { current: { correctAnswer: string } }).current.correctAnswer, '')
+    assert.equal(oldCard.status, 'needs_review')
+  } finally { releaseTail.resolve(); await f.close() }
 })
 
 test('combined request rejects incompatible batches without changing acquisition or receipts', { skip: !url, timeout: 20000 }, async () => {
@@ -870,11 +987,150 @@ test('a question can be recorded before the remaining page transcription finishe
   } finally { gate.resolve(); if (inFlight) await inFlight.catch(() => {}); await f.close() }
 })
 
-test('desktop solve uses the full page, keeps right-column options and starts one private coach session', { skip: !url, timeout: 20000 }, async () => {
+test('an invalid model choice reference stays unjudged before and after whole-page recording', { skip: !url, timeout: 20000 }, async () => {
+  const f = await fixture(), gate = deferred()
+  let inFlight: Promise<BatchView> | undefined
+  try {
+    const options = ['A', 'B', 'C', 'D'].map(label => ({ label, content: `选项 ${label}` }))
+    const base = question('q1', 'correct', 'A、C')
+    const first = { ...base, card: { ...base.card, type: 'multiple_choice', options }, assessment: { verdict: 'correct' as const, correctAnswer: 'A,Z', analysis: '错误参考答案的解析' } }
+    const second = { ...first, questionKey: 'q2', questionNo: '2', assessment: { verdict: 'correct' as const, correctAnswer: 'AC', analysis: '有效参考答案的解析' } }
+    f.setResponse({ questions: [first, second] })
+    const pending = { verdict: 'pending', correctAnswer: '', analysis: '' }
+    const assertPending = (candidate: BatchView['candidates'][number]) => {
+      assert.deepEqual(candidate.review?.current, pending)
+      assert.deepEqual(candidate.review?.model, first.assessment)
+      assert.deepEqual(candidate.card?.options, options)
+      assert.equal(candidate.card?.userAnswer, 'A、C')
+      assert.equal(candidate.rawCard?.userAnswer, 'A、C')
+      assert.equal(candidate.recognitionEvidence?.complete, true)
+      assert.match(candidate.error || '', /参考答案与选项标签或题型不匹配/)
+      assert.equal(candidate.selected, false)
+    }
+
+    const finalOnly = await f.transcribe(await f.stage())
+    const [invalid, valid] = finalOnly.candidates
+    assert.equal(finalOnly.pages[0].agent?.status, 'ready')
+    assert.equal(invalid.status, 'needs_review')
+    assertPending(invalid)
+    assert.deepEqual(valid.review?.current, second.assessment)
+    const correction = f.reviewCommand(finalOnly, 0, 'correct')
+    correction.assessment = second.assessment
+    const corrected = await f.photos.reviewWholePageCandidate(f.user.id, invalid.id, correction)
+    assert.deepEqual(corrected.candidates[0].review, { model: first.assessment, current: second.assessment, decision: 'correct' })
+    assert.equal(corrected.candidates[0].error, null)
+
+    f.setHoldAfterQuestion(gate.promise)
+    const staged = await f.stage(f.user.id, true)
+    inFlight = f.agent.transcribeIncremental(f.user.id, staged.pages[0].id, { expectedBatchRevision: staged.revision, requestId: randomUUID() }, () => {})
+    await eventually(async () => (await f.photos.readBatch(f.user.id, staged.id)).candidates.length === 1)
+    const streaming = await f.photos.readBatch(f.user.id, staged.id)
+    assert.equal(streaming.pages[0].agent?.status, 'running')
+    assert.equal(streaming.candidates[0].status, 'needs_review')
+    assertPending(streaming.candidates[0])
+    const candidate = streaming.candidates[0], requestId = randomUUID()
+    const record = () => f.photos.recordCandidate(f.user.id, candidate.id, candidate.revision, streaming.revision, requestId)
+    const receipt = await record()
+    gate.resolve()
+    await inFlight
+    const reread = await f.photos.readBatch(f.user.id, staged.id)
+    assert.equal(reread.candidates[0].savedQuestionId, receipt.savedQuestionId)
+    assertPending(reread.candidates[0])
+    assert.deepEqual(reread.candidates[1].review?.current, second.assessment)
+    assert.deepEqual(await record(), receipt)
+    const saved = await f.photos.listFavorites(f.user.id)
+    assert.equal(saved.length, 1)
+    assert.deepEqual(saved[0].assessment, pending)
+    assert.equal(await f.prisma.wrongQuestion.count({ where: { userId: f.user.id } }), 0)
+    assert.equal(f.calls.length, 2)
+    assert.equal(f.verificationCalls.length, 0)
+  } finally { gate.resolve(); if (inFlight) await inFlight.catch(() => {}); await f.close() }
+})
+
+test('legacy invalid model references are hidden in photo views and replayed receipts without changing stored reviews', { skip: !url, timeout: 20000 }, async () => {
   const f = await fixture()
   try {
-    const batch = await f.stage(f.user.id, true, 'teacher'), pageId = batch.pages[0].id
     const options = ['A', 'B', 'C', 'D'].map(label => ({ label, content: `选项 ${label}` }))
+    const valid = { verdict: 'correct' as const, correctAnswer: 'A,C', analysis: '当时正确识别的解析' }
+    const invalid = { verdict: 'correct' as const, correctAnswer: 'A,Z', analysis: '当时识别错的解析' }
+    const correction = { verdict: 'wrong' as const, correctAnswer: 'B,D', analysis: '用户后来核对的解析' }
+    const pending = { verdict: 'pending', correctAnswer: '', analysis: '' }
+    const questions = ['q1', 'q2', 'q3', 'q4'].map(key => {
+      const base = question(key, 'correct', 'A、C')
+      return { ...base, card: { ...base.card, type: 'multiple_choice', options }, assessment: valid }
+    })
+    f.setResponse({ questions })
+    const staged = await f.stage(f.user.id, true)
+    let batch = await f.agent.transcribeIncremental(f.user.id, staged.pages[0].id, { expectedBatchRevision: staged.revision, requestId: randomUUID() }, () => {})
+    const [active, toRecord, manuallyReviewed, validCandidate] = batch.candidates
+    await f.photos.recordCandidate(f.user.id, toRecord.id, toRecord.revision, batch.revision, randomUUID())
+    batch = await f.photos.readBatch(f.user.id, batch.id)
+    const archivedCandidate = await f.prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: active.id } })
+    const invalidReview = { model: invalid, current: invalid, decision: 'pending' }
+    const legacyCard = { ...questions[0].card, userAnswer: 'B,C', correctAnswer: invalid.correctAnswer, analysis: invalid.analysis }
+    for (const id of [active.id, toRecord.id]) await f.prisma.photoStudyCandidate.update({ where: { id }, data: {
+      card: legacyCard, rawCard: { ...legacyCard, userAnswer: 'A、C' }, review: invalidReview, selected: false,
+      recognitionEvidence: { complete: true, missing: [], answerStatus: 'readable', source: 'user' },
+    } })
+    await f.prisma.photoStudyCandidate.update({ where: { id: manuallyReviewed.id }, data: { review: { model: invalid, current: correction, decision: 'collect' } } })
+
+    const input = { viewState: { selectedCandidateId: active.id }, expectedRevision: batch.revision }
+    const requestId = randomUUID()
+    const recordedReceipt = await f.photos.presentation(f.user.id, batch.id, input, requestId)
+    const archivedBatch = { ...recordedReceipt, candidates: recordedReceipt.candidates.map(candidate => candidate.id === active.id ? {
+      ...candidate, review: invalidReview, status: 'ready', referenceAnswer: { value: invalid.correctAnswer, source: 'model_reference' }, error: null,
+    } : candidate) }
+    const receiptKey = { userId_operation_requestId: { userId: f.user.id, operation: `batch:presentation:${batch.id}`, requestId } }
+    await f.prisma.photoStudyReceipt.update({ where: receiptKey, data: { result: JSON.parse(JSON.stringify(archivedBatch)) } })
+
+    const assertProjection = (view: BatchView) => {
+      for (const id of [active.id, toRecord.id]) {
+        const item = view.candidates.find(candidate => candidate.id === id)!
+        assert.deepEqual(item.review?.current, pending)
+        assert.deepEqual(item.review?.model, invalid)
+        assert.equal(item.referenceAnswer, undefined)
+        assert.equal(item.card?.userAnswer, 'B,C')
+        assert.equal(item.rawCard?.userAnswer, 'A、C')
+      }
+      assert.equal(view.candidates.find(item => item.id === active.id)?.status, 'needs_review')
+      assert.equal(view.candidates.find(item => item.id === toRecord.id)?.savedQuestionId, toRecord.id)
+      assert.deepEqual(view.candidates.find(item => item.id === manuallyReviewed.id)?.review?.current, correction)
+      assert.deepEqual(view.candidates.find(item => item.id === validCandidate.id)?.review?.current, valid)
+    }
+    assertProjection(await f.photos.readBatch(f.user.id, batch.id))
+    assertProjection(await f.photos.presentation(f.user.id, batch.id, input, requestId))
+    const saved = await f.photos.listFavorites(f.user.id)
+    assert.equal(saved.length, 1)
+    assert.equal(saved[0].id, toRecord.id)
+    assert.equal(saved[0].card.userAnswer, 'B,C')
+    assert.deepEqual(saved[0].assessment, pending)
+    const stored = await f.prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: active.id } })
+    assert.deepEqual(stored.review, invalidReview)
+    assert.equal(stored.revision, archivedCandidate.revision)
+    const persistedReceipt = await f.prisma.photoStudyReceipt.findUniqueOrThrow({ where: receiptKey })
+    assert.deepEqual(persistedReceipt.result, archivedBatch)
+
+    let latest = await f.photos.readBatch(f.user.id, batch.id)
+    const learn = (id: string) => f.photos.startTeaching(f.user.id, id, randomUUID(), latest.candidates.find(item => item.id === id)!.revision, latest.revision)
+    await assert.rejects(learn(toRecord.id), /题卡不完整/)
+    assert.equal(await f.prisma.photoStudySession.count({ where: { candidateId: toRecord.id } }), 0)
+    await f.photos.recordCandidate(f.user.id, validCandidate.id, validCandidate.revision, latest.revision, randomUUID())
+    latest = await f.photos.readBatch(f.user.id, batch.id)
+    const existingSession = await learn(validCandidate.id)
+    assert.ok(existingSession.sessionId)
+    assert.deepEqual(await f.prisma.photoStudySession.findUnique({ where: { id: existingSession.sessionId }, select: { candidateId: true } }), { candidateId: validCandidate.id })
+    await f.prisma.photoStudyCandidate.update({ where: { id: validCandidate.id }, data: { card: legacyCard, review: invalidReview } })
+    latest = await f.photos.readBatch(f.user.id, batch.id)
+    assert.deepEqual(await learn(validCandidate.id), existingSession)
+  } finally { await f.close() }
+})
+
+test('desktop solve uses the full page, keeps right-column options and starts one private coach session', { skip: !url, timeout: 20000 }, async () => {
+  const options = ['A', 'B', 'C', 'D'].map(label => ({ label, content: `选项 ${label}` }))
+  const printedOptions = options.map(({ label, content }) => `${label}. ${content}`).join(' ')
+  const f = await fixture(Array.from({ length: 10 }, (_, i) => [`${i + 1}. 原图第 ${i + 1} 题`, printedOptions]).flat())
+  try {
+    const batch = await f.stage(f.user.id, true, 'teacher'), pageId = batch.pages[0].id
     const firstPass = { verdict: 'correct', correctAnswer: 'B', analysis: '首轮错误结论。' }
     const correct = { verdict: 'correct', correctAnswer: 'A', analysis: '独立计算得到 A。' }
     const questions = Array.from({ length: 10 }, (_, index) => ({
@@ -891,8 +1147,9 @@ test('desktop solve uses the full page, keeps right-column options and starts on
     ]))
     const requestId = randomUUID()
     const result = await f.agent.transcribeIncremental(f.user.id, pageId, { expectedBatchRevision: batch.revision, requestId }, () => {})
-    assert.equal(f.verificationCalls.length, 1)
-    assert.ok(!f.verificationCalls[0].some(item => item.questionKey === 'q2'))
+    assert.deepEqual(f.verificationCalls.map(items => items.map(item => item.questionKey)), [
+      ['q1', 'q3', 'q4'], ['q5', 'q6', 'q7', 'q8', 'q9', 'q10'],
+    ])
     assert.equal(f.calls.length, 1)
     const image = f.calls[0].messages.flatMap(message => Array.isArray(message.content) ? message.content : []).find(part => part.type === 'image_url')
     assert.ok(image && image.type === 'image_url')
@@ -928,8 +1185,9 @@ test('desktop solve uses the full page, keeps right-column options and starts on
     assert.deepEqual(teachRequest.messages.slice(0, 2), intakeRequest.messages.slice(0, 2), 'the same page gets the same first-pass recognition instructions')
     assert.deepEqual(teachRequest.tools, intakeRequest.tools)
     assert.equal(teachRequest.modelAlias, intakeRequest.modelAlias)
-    assert.equal(f.verificationCalls.length, 2, 'collect does not dispatch a second pass')
-    assert.ok(!f.verificationCalls[1].some(item => item.questionKey === 'q1'), 'do not regrade a resumed session')
+    assert.deepEqual(f.verificationCalls.slice(2).map(items => items.map(item => item.questionKey)), [
+      ['q3', 'q4', 'q5'], ['q6', 'q7', 'q8', 'q9', 'q10'],
+    ], 'do not regrade a resumed session or dispatch desktop reference checks for collection')
     assert.deepEqual(result.candidates.map(item => item.card), recognized.candidates.map(item => item.card))
     assert.equal(recognized.candidates[0].review?.current.verdict, 'correct', 'collection retains its original result')
   } finally { await f.close() }
@@ -1072,6 +1330,59 @@ test('cancelling recognition prevents late location from publishing frames', { s
   } finally { locatorGate.resolve(); modelGate.resolve(); if (running) await running.catch(() => {}); await f.close() }
 })
 
+test('desktop recognition keeps consecutive parts that repeat the same numbered table on one saved card', { skip: !url, timeout: 20000 }, async () => {
+  const f = await fixture(), sent = deferred(), rest = deferred()
+  let running: Promise<BatchView> | undefined
+  try {
+    const batch = await f.stage(f.user.id, true, 'teacher'), pageId = batch.pages[0].id, requestId = randomUUID()
+    const table = '| | 第一天 | 第二天 | 第三天 | 第四天 | 第五天 | 第六天 | 第七天 |\n|---|---|---|---|---|---|---|---|\n| 路程(km) | -8 | -12 | -16 | 0 | +22 | +31 | +33 |'
+    const part = (key: string, parent: number, number: number, prompt: string, answer: string) => ({
+      ...question(key, 'pending', answer), questionNo: `${parent}(${number})`, hasVisualMaterial: true,
+      card: { ...question(key).card, type: number === 1 ? 'fill_blank' : 'short_answer', userAnswer: answer,
+        title: `以每天行驶50千米为基准，以下是七天的里程偏差。\n\n${table}\n\n(${number}) ${prompt}` },
+    })
+    const [spread, total, cost, fourth, seventh] = [
+      '最多与最少相差多少千米？', '七天共行驶多少千米？', '每100千米耗电15度，每度0.56元，求总费用。',
+      '第四天行驶多少千米？', '第七天行驶多少千米？',
+    ]
+    const printedTable = `以每天行驶50千米为基准，以下是七天的里程偏差。
+
+${table}
+
+`
+    f.setPrintedStems([
+      { questionKey: 'q1', questionNo: '23', title: `${printedTable}(1) ${spread}
+(2) ${total}
+(3) ${cost}` },
+      { questionKey: 'q4', questionNo: '24(1)', title: `${printedTable}(1) ${fourth}` },
+      { questionKey: 'q5', questionNo: '25(2)', title: `${printedTable}(2) ${seventh}` },
+    ])
+    f.setResponse({ questions: [
+      part('q1', 23, 1, spread, '49 千米'), part('q2', 23, 2, total, '350 千米'),
+      part('q3', 23, 3, cost, '按122千米计算'), part('q4', 24, 1, fourth, '50 千米'), part('q5', 25, 2, seventh, '83 千米'),
+    ] })
+    const visible: string[] = []
+    f.setHoldAfterQuestion(rest.promise, sent.resolve)
+    running = f.agent.transcribeIncremental(f.user.id, pageId, { expectedBatchRevision: batch.revision, requestId }, id => visible.push(id))
+    await Promise.race([sent.promise, running.then(() => assert.fail('recognition ended before the first fragment'))])
+    assert.deepEqual(visible, [])
+    assert.deepEqual((await f.photos.readBatch(f.user.id, batch.id)).candidates, [])
+    rest.resolve()
+    const result = await running
+    assert.equal(result.pages[0].agent?.status, 'ready')
+    const readback = await f.photos.readBatch(f.user.id, batch.id)
+    assert.deepEqual(readback.candidates.map(candidate => candidate.source?.questionNo), ['23', '24(1)', '25(2)'])
+    const grouped = readback.candidates[0]
+    assert.equal(grouped.card?.type, 'short_answer')
+    assert.equal(grouped.card?.title.split(table).length, 2)
+    assert.match(grouped.card?.title ?? '', /\(1\)[\s\S]+\(2\)[\s\S]+\(3\)/)
+    assert.equal(grouped.card?.userAnswer, '（1）49 千米\n（2）350 千米\n（3）按122千米计算')
+    assert.equal(grouped.review?.current.verdict, 'pending')
+    const sameRequest = await f.agent.transcribeIncremental(f.user.id, pageId, { expectedBatchRevision: batch.revision, requestId }, () => assert.fail('replayed request cannot publish new fragments'))
+    assert.deepEqual(sameRequest.candidates.map(candidate => candidate.id), readback.candidates.map(candidate => candidate.id))
+  } finally { rest.resolve(); if (running) await running.catch(() => {}); await f.close() }
+})
+
 test('location timeout aborts the extra call without blocking the recognized result', { skip: !url, timeout: 20000 }, async () => {
   const f = await fixture()
   try {
@@ -1143,6 +1454,10 @@ test('linked cross-page diagram fulfills its explicitly resolved evidence and pe
     first.card.title = '如下一页图所示，求长方形的周长和面积。'
     const second = question('q2', 'pending', '')
     second.card.title = '如下一页图所示，求另一个长方形的面积。'
+    f.setPrintedStems([
+      { questionKey: 'q1', questionNo: '1', title: first.card.title },
+      { questionKey: 'q2', questionNo: '2', title: second.card.title },
+    ])
     f.setResponse({ questions: [
       { ...first, complete: false, missing: [diagramGap, productionDiagramGap], hasVisualMaterial: true },
       { ...second, complete: false, missing: [diagramGap, otherGap], hasVisualMaterial: true },
@@ -1327,7 +1642,7 @@ test('changing a selected range preserves recorded questions and does not duplic
   } finally { await f.close() }
 })
 
-test('editing a recorded answer updates the saved card without inventing a wrong occurrence', { skip: !url, timeout: 20000 }, async () => {
+test('correcting a recorded answer preserves successive versions and requires review before re-recording', { skip: !url, timeout: 20000 }, async () => {
   const f = await fixture()
   try {
     const choice = { ...question('q1', 'wrong', 'B'), card: { title: '1+1等于多少', type: 'single_choice', subject: '数学', options: [{ label: 'A', content: '2' }, { label: 'B', content: '3' }], userAnswer: 'B' }, assessment: { verdict: 'wrong' as const, correctAnswer: 'A', analysis: '1+1等于2。' } }
@@ -1338,10 +1653,71 @@ test('editing a recorded answer updates the saved card without inventing a wrong
     const id = batch.candidates[0].id
     await f.photos.recordCandidate(f.user.id, id, batch.candidates[0].revision, batch.revision, randomUUID())
     batch = await f.photos.readBatch(f.user.id, batch.id)
-    batch = await f.photos.editRecordedAnswer(f.user.id, id, 'A', batch.candidates[0].revision, batch.revision, randomUUID())
-    assert.equal(batch.candidates[0].card?.userAnswer, 'A')
-    assert.equal(batch.candidates[0].review?.current.verdict, 'correct')
-    assert.equal((await f.photos.listFavorites(f.user.id))[0].card.userAnswer, 'A')
+    const original = await f.prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id } })
+    const originalPage = await f.prisma.photoStudyPage.findUniqueOrThrow({ where: { id: batch.pages[0].id } })
+    const attempts = await f.prisma.learnerQuestionAttempt.count({ where: { learnerId: f.user.id } })
+    const editId = randomUUID()
+    const edit = (actor: number, confirm = true, requestId = editId) => f.photos.editRecordedAnswer(
+      actor, id, 'A', original.revision, batch.revision, requestId, confirm)
+    const record = (view: BatchView, confirm = true, requestId = randomUUID()) => f.photos.recordCandidate(
+      f.user.id, view.candidates[0].id, view.candidates[0].revision, view.revision, requestId, confirm)
+    const status = (expected: number) => (error: { getStatus?: () => number }) => error.getStatus?.() === expected
+    await assert.rejects(edit(f.other.id), status(404))
+    const revised = await edit(f.user.id)
+    const next = revised.candidates[0]
+    assert.notEqual(next.id, id, 'editing a collected original must create a distinct revision')
+    assert.equal(next.status, 'needs_review')
+    assert.equal(next.revisionNeedsReview, true)
+    assert.equal(next.card?.userAnswer, 'A')
+    assert.equal(next.review?.current.verdict, 'pending')
+    assert.equal(next.review?.decision, 'pending')
+    assert.equal(next.savedQuestionId, null)
+    assert.equal(next.sessionId, null)
+    assert.equal(next.verification, null)
+    assert.deepEqual(next.lineage, { predecessorIds: [id] })
+    const old = await f.prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id } })
+    assert.equal(old.status, 'superseded')
+    assert.deepEqual(old.lineage, { successorIds: [next.id] })
+    assert.deepEqual(old.card, original.card)
+    assert.deepEqual(old.rawCard, original.rawCard)
+    assert.deepEqual(old.verification, original.verification)
+    assert.deepEqual(old.source, original.source)
+    assert.equal((await f.prisma.photoStudyPage.findUniqueOrThrow({ where: { id: originalPage.id } })).sha256, originalPage.sha256)
+    assert.deepEqual(revised.pages[0].agent?.visibleCandidateIds, [next.id])
+    assert.deepEqual((await edit(f.user.id)).candidates.map(item => item.id), [next.id])
+    assert.equal(await f.prisma.photoStudyCandidate.count({ where: { batchId: revised.id } }), 2)
+    await assert.rejects(edit(f.user.id, false, randomUUID()), status(409))
+    await assert.rejects(f.photos.recordCandidate(f.user.id, id, old.revision, revised.revision, randomUUID()), status(409))
+    await assert.rejects(record(revised, false), status(409))
+    assert.deepEqual(await f.photos.listFavorites(f.user.id), [])
+    const recordId = randomUUID()
+    assert.equal((await record(revised, true, recordId)).savedQuestionId, next.id)
+    assert.equal((await record(revised, true, recordId)).savedQuestionId, next.id)
+    assert.deepEqual((await f.photos.listFavorites(f.user.id)).map(item => [item.id, item.card.userAnswer]), [[next.id, 'A']])
+    const recorded = await f.photos.readBatch(f.user.id, revised.id)
+    const secondEditId = randomUUID()
+    const correctAgain = () => f.photos.editRecordedAnswer(
+      f.user.id, next.id, 'B', recorded.candidates[0].revision, recorded.revision, secondEditId, true)
+    const cancelReference = f.refs.cancel.bind(f.refs)
+    f.refs.cancel = async () => { throw new Error('simulated failure after version and page updates') }
+    try {
+      await assert.rejects(correctAgain(), /simulated failure after version and page updates/)
+    } finally {
+      f.refs.cancel = cancelReference
+    }
+    const rolledBack = await f.photos.readBatch(f.user.id, revised.id)
+    assert.equal(rolledBack.revision, recorded.revision)
+    assert.deepEqual(rolledBack.pages[0].agent?.visibleCandidateIds, [next.id])
+    assert.deepEqual(rolledBack.candidates.map(item => [item.id, item.status, item.card?.userAnswer]), [[next.id, 'collected', 'A']])
+    assert.deepEqual((await f.photos.listFavorites(f.user.id)).map(item => item.id), [next.id])
+    assert.equal(await f.prisma.photoStudyCandidate.count({ where: { batchId: revised.id } }), 2)
+    const third = await correctAgain()
+    assert.deepEqual(third.candidates[0].lineage, { predecessorIds: [next.id] })
+    const middle = await f.prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: next.id } })
+    assert.deepEqual(middle.lineage, { predecessorIds: [id], successorIds: [third.candidates[0].id] })
+    assert.deepEqual(await f.photos.listFavorites(f.user.id), [])
+    assert.equal(await f.prisma.photoSavedQuestion.count({ where: { userId: f.user.id } }), 2)
     assert.equal(await f.prisma.wrongQuestion.count({ where: { userId: f.user.id } }), 0)
+    assert.equal(await f.prisma.learnerQuestionAttempt.count({ where: { learnerId: f.user.id } }), attempts)
   } finally { await f.close() }
 })

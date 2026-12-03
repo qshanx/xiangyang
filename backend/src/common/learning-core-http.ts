@@ -11,6 +11,7 @@ const statusByCode: Record<LearningCoreErrorCode, number> = {
   unauthenticated: HttpStatus.UNAUTHORIZED,
   feature_disabled: HttpStatus.NOT_FOUND,
   invalid_command: HttpStatus.BAD_REQUEST,
+  textbook_selection_required: HttpStatus.CONFLICT,
   forbidden: HttpStatus.FORBIDDEN,
   access_revoked: HttpStatus.FORBIDDEN,
   not_found: HttpStatus.NOT_FOUND,
@@ -30,6 +31,14 @@ export function throwLearningCoreHttpException(error: unknown): never {
     message: error.message,
     ...(error.details ? { details: error.details } : {}),
   }, statusByCode[error.code])
+}
+
+export async function learningCoreHttpResponse<T>(call: () => T | Promise<T>): Promise<T> {
+  try {
+    return await call()
+  } catch (error) {
+    throwLearningCoreHttpException(error)
+  }
 }
 
 export function learningCoreHttpContext(req: any): LearningAccessContext {

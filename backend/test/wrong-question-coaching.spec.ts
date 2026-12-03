@@ -12,34 +12,6 @@ function fixture() {
   return { row, service, setStep(value: string) { nextStep = value }, setConflict() { rejectWrite = true }, calls: () => calls }
 }
 
-function practiceFixture() {
-  const row: any = {
-    id: 7,
-    userId: 8,
-    coachingState: { version: 3, phase: 'practice', messages: [{ role: 'assistant', content: '现在独立完成五道变式题。' }] },
-    uploadCoachCard: null,
-    userAnswer: 'B',
-    correctAnswer: 'A',
-    question: { title: '分解因式 x²-6x+9', type: 'single_choice', options: [], knowledgePoints: [], subject: { name: '数学' }, analysis: '解析' },
-  }
-  const questions = [101, 102, 103, 104, 105].map(id => ({ id, title: `变式 ${id}`, options: [], correctAnswer: 'A', analysis: `解析 ${id}` }))
-  const set: any = { id: 17, userId: 8, wrongQuestionId: 7, attempt: 1, questionIds: questions.map(question => question.id), status: 'active', submittedAnswers: null }
-  const prisma: any = {
-    studentWrongQuestionSourceImage: { findFirst: async () => null },
-    wrongQuestion: {
-      findFirst: async ({ where }: any) => where.id === row.id && where.userId === row.userId ? structuredClone(row) : null,
-      updateMany: async ({ data }: any) => { Object.assign(row, structuredClone(data)); return { count: 1 } },
-    },
-    studentUploadedWrongQuestionTrainingSet: {
-      findFirst: async ({ where }: any) => !where.status || where.status === set.status ? structuredClone(set) : null,
-      updateMany: async ({ data }: any) => { Object.assign(set, structuredClone(data)); return { count: 1 } },
-      update: async ({ data }: any) => { Object.assign(set, structuredClone(data)); return structuredClone(set) },
-    },
-    question: { findMany: async () => structuredClone(questions) },
-  }
-  prisma.$transaction = async (work: any) => work(prisma)
-  return { row, set, service: new StudentUploadedWrongQuestionService(prisma, {} as any) }
-}
 test('辅导后首次生成五题仍保留已识别但尚未映射教材的知识点和提示', async () => {
   const row: any = { id: 7, userId: 8, coachingState: { version: 3, phase: 'practice', messages: [] }, uploadCoachCard: { knowledgePoints: ['完全平方公式'], stepHints: ['核对中间项'], pitfalls: ['忽略负号'], remediation: '展开检验' }, userAnswer: 'B', correctAnswer: 'A', question: { title: '分解因式', type: 'single_choice', options: [], knowledgePoints: [], subject: { name: '数学' }, analysis: '完全平方公式' } }
   let set: any = null
@@ -105,19 +77,6 @@ test('学生思路不足时保持引导阶段，未完成练习不能保存完�
   await assert.rejects(() => f.service.reflectCoaching(8, 7, { reflection: '都懂了' }), /请先进入反思回顾/)
 })
 
-test('五道变式提交后即使有错题也进入反思回顾，并保留待巩固状态', async () => {
-  const { row, set, service } = practiceFixture()
-  const view = await service.submitCoachingPractice(8, 7, {
-    answers: [101, 102, 103, 104, 105].map(questionId => ({ questionId, answer: questionId === 102 ? 'B' : 'A' })),
-  })
-  assert.equal(view.phase, 'review')
-  assert.ok(Array.isArray(view.results))
-  assert.equal(view.results.filter((result: any) => !result.correct).length, 1)
-  assert.equal(row.correctionStatus, 'pending')
-  assert.equal(set.status, 'retry_required')
-  const reflected = await service.reflectCoaching(8, 7, { reflection: '我漏看了中间项的负号，下次先展开检查。' })
-  assert.equal(reflected.reflection, '我漏看了中间项的负号，下次先展开检查。')
-})
 test('未配置指令库时互动辅导使用固定指令和现有模型，对话正文不改变系统指令', async () => {
   const requests: any[] = []
   const service = new StudentWrongQuestionAiAnalysisService({ knowledgePrompt: { findFirst: async () => { throw new Error('本轮不能读取指令库') } }, aiModel: { findMany: async () => [{ provider: 'openai', modelCode: 'test-model' }] } } as any, {} as any, { complete: async (input: any) => { requests.push(input); return { content: JSON.stringify({ reply: '展开后，中间项的符号是什么？', nextStep: 'guide' }) } } } as any, { resolve: () => 'existing-alias' } as any)

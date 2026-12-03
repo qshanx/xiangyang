@@ -20,6 +20,11 @@ export class CorrectionHandler {
       ...(command.durationSeconds === undefined
         ? {}
         : { durationSeconds: command.durationSeconds }),
+      ...(command.review ? { review: {
+        cycleId: command.review.cycleId,
+        completedThrough: command.review.completedThrough,
+      } } : {}),
+      ...(command.reflection ? { reflection: { submittedAnswer: command.answer } } : {}),
     })
     validateDependencyRef(
       result.questionRef,
@@ -56,8 +61,10 @@ export class CorrectionHandler {
         analysis: result.analysis,
         wrongCount: result.wrongCount,
         resolved: result.resolved,
+        ...(result.mastered === undefined ? {} : { mastered: result.mastered }),
       },
       ...(result.variantPractice ? { variantPractice: result.variantPractice } : {}),
+      ...(result.reflection ? { reflection: result.reflection } : {}),
       evidenceRefs: result.evidenceRefs,
       nextAction: !result.resolved
         ? 'retry_correction'
@@ -75,12 +82,21 @@ export class CorrectionHandler {
     if (!isCanonicalNumericLearningRef(command.wrongQuestionRef, 'wrong-question')) {
       throw new LearningCoreError('invalid_command', '错题引用格式错误')
     }
-    if (!command.answer.trim()) {
+    if (typeof command.answer !== 'string' || !command.answer.trim()) {
       throw new LearningCoreError('invalid_command', '请先提交订正答案')
     }
     if (command.durationSeconds !== undefined
       && (!Number.isInteger(command.durationSeconds) || command.durationSeconds < 0)) {
       throw new LearningCoreError('invalid_command', '订正用时必须是非负整数')
+    }
+    if (command.reflection !== undefined && (command.reflection !== true || command.answer.length > 8000)) {
+      throw new LearningCoreError('invalid_command', '复盘作答无效')
+    }
+    const review = command.review
+    if (review !== undefined && (!review || typeof review !== 'object' || Array.isArray(review)
+      || !Number.isSafeInteger(review.cycleId) || review.cycleId < 1
+      || (review.completedThrough !== 0 && review.completedThrough !== 3 && review.completedThrough !== 7))) {
+      throw new LearningCoreError('invalid_command', '回顾安排参数无效')
     }
   }
 }
