@@ -61,8 +61,11 @@ function englishWords(text: string): string {
   return ` ${(text.toLowerCase().match(/[a-z]+(?:['’][a-z]+)?/g) ?? []).join(' ')} `
 }
 
+const englishDirectoryPage = /^\s*[#*]*\s*(?:\b(?:table of contents|contents)\b|目\s*录)/iu
+type EnglishUnitPage = { chunk: ChunkResult; source: SourceCitation & { pageStart: number; pageEnd: number }; outlineHeading?: string }
+
 function supportsEnglishUnitPage(text: string, scope: string, unit: number): boolean {
-  if (/目录/u.test(scope) || /^\s*[#*]*\s*(?:\b(?:table of contents|contents)\b|目\s*录)/iu.test(text)) return false
+  if (/目录/u.test(scope) || englishDirectoryPage.test(text)) return false
   const annotations = new Set([
     ...requestedEnglishUnits(scope),
     ...englishUnitPageNumbers(text),
@@ -459,9 +462,10 @@ export class SourceCitationService {
     const unavailable = { content: originalPageUnavailable, sources: [] }
     const priorTitleText = englishWords(earlierAnswer)
     const originals = await this.readEnglishUnitPages(unit, knowledgeBaseId, chunks, candidates)
-    const evidence = originals.flatMap(({ chunk, source }) => {
+    const evidence = originals.flatMap(({ chunk, source, outlineHeading }) => {
       const text = chunk.content.slice(0, 6000).normalize('NFKC')
-      const title = englishUnitHeadings(text, unit).some(heading => priorTitleText.includes(englishWords(heading)))
+      const headings = outlineHeading ? [outlineHeading] : englishUnitHeadings(text, unit)
+      const title = headings.some(heading => priorTitleText.includes(englishWords(heading)))
       const activity = text.split(/[.!?;。！？；\n]/u).some(line => calligraphyActivity.test(line)
         && !/不(?:会|能|要|练)|没有|禁止|\b(?:not|never|no|cannot|without|[a-z]+n['’]t)\b/iu.test(line))
       return title || activity ? [{ source, title, activity }] : []
@@ -484,7 +488,8 @@ export class SourceCitationService {
 
   async prepareUnitExamplePages(unit: number, knowledgeBaseId: number, chunks: ChunkResult[], candidates: SourceCitation[]) {
     const pages = await this.readEnglishUnitPages(unit, knowledgeBaseId, chunks, candidates)
-    const heading = pages.find(({ chunk, source }) => {
+    const heading = pages.find(({ chunk, source, outlineHeading }) => {
+      if (outlineHeading) return true
       const chapterNames = englishUnitHeadings(chunk.chapterPath || source.chapter || '', unit).map(englishWords)
       return englishUnitHeadings(chunk.content.normalize('NFKC'), unit)
         .some(title => !chapterNames.length || chapterNames.includes(englishWords(title)))
@@ -511,7 +516,7 @@ export class SourceCitationService {
     }
   }
 
-  private async readEnglishUnitPages(unit: number, knowledgeBaseId: number, chunks: readonly ChunkResult[], candidates: readonly SourceCitation[]) {
+  private async readEnglishUnitPages(unit: number, knowledgeBaseId: number, chunks: readonly ChunkResult[], candidates: readonly SourceCitation[]): Promise<EnglishUnitPage[]> {
     const scoped = await Promise.all(candidates.map(async source => {
       if (source.knowledgeBaseId !== knowledgeBaseId || source.chunkId <= 0 || !source.documentVersionId
         || !isPdfCitation(source) || !/^[a-f0-9]{64}$/iu.test(source.fileHash)) return []
@@ -525,7 +530,51 @@ export class SourceCitationService {
         source: pageSource,
       }))
     }))
-    return scoped.flat()
+    const pages: EnglishUnitPage[] = scoped.flat()
+    const anchor = pages[0]
+    if (anchor && pages.every(page => this.sameEdition(page.source, anchor.source))
+      && !pages.some(({ chunk }) => englishUnitHeadings(chunk.content, unit).length)) {
+      const heading = await this.readEnglishOutlineHeading(unit, anchor)
+      if (heading) pages.unshift(heading)
+    }
+    return pages
+  }
+
+  private async readEnglishOutlineHeading(unit: number, { source, chunk }: EnglishUnitPage): Promise<EnglishUnitPage | undefined> {
+    const { documentId, documentVersionId, fileHash, knowledgeBaseId } = source
+    if (!documentVersionId) return
+    const version = { documentId, status: 'ready', sourceFileHash: fileHash, document: { knowledgeBaseId } }
+    const outlines = await this.prisma.documentOutlineVersion.findMany({
+      where: { documentVersionId, documentVersion: version },
+      select: { chapterLabel: true, chapterTitle: true, pageStart: true, pageEnd: true },
+    })
+    const matches = outlines.filter(outline => /^Unit\s+\d{1,2}$/iu.test(outline.chapterLabel.trim())
+      && requestedEnglishUnits(outline.chapterLabel).has(unit))
+    if (matches.length !== 1) return
+    const { pageStart, pageEnd, chapterLabel, chapterTitle } = matches[0]
+    if (pageStart === null || pageEnd === null || pageStart < 1 || pageEnd < pageStart
+      || !/[a-z]/iu.test(chapterTitle)) return
+    const indexed = await this.prisma.documentVersionChunk.findMany({
+      where: { documentVersionId, documentVersion: version, OR: [
+        { metadata: { path: ['pageStart'], equals: pageStart } },
+        { metadata: { path: ['pageEnd'], equals: pageStart } },
+      ] },
+      orderBy: { chunkIndex: 'asc' },
+      select: { id: true },
+    })
+    for (const row of indexed) {
+      // The outline points to the opening page; only that page's eligible
+      // original text can confirm its title, even when the chunk starts earlier.
+      const chapter = chapterLabel + ' ' + chapterTitle
+      const openingChunk = { ...chunk, chunkId: row.id, chapterPath: chapter, sectionPath: undefined,
+        sectionCode: undefined, pageStart, pageEnd: pageStart }
+      const openingSource = { ...source, chunkId: row.id, chapter, section: undefined,
+        sectionCode: undefined, pageStart, pageEnd: pageStart }
+      const excerpts = await this.originalPageExcerpts(openingChunk, openingSource)
+      const heading = excerpts.find(({ text }) =>
+        supportsEnglishUnitPage(text, chapter, unit) && englishWords(text).includes(englishWords(chapterTitle)))
+      if (heading) return { chunk: { ...openingChunk, content: heading.text }, source: heading.source, outlineHeading: chapterTitle }
+    }
   }
 
   private async originalPageExcerpts(chunk: ChunkResult, source: SourceCitation) {

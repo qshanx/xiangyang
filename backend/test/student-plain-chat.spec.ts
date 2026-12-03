@@ -456,6 +456,7 @@ test('八上英语原追问只从正文写出有依据的同版页，流式到�
     fileHash: 'a'.repeat(64), pageStart: Number(page), pageEnd: Number(page), snippet: String(snippet), chapter: String(chapter),
   }))
   Object.assign(fixture.prisma, {
+    documentOutlineVersion: { findMany: async () => [] },
     documentVersionChunk: { findFirst: async ({ where }) => {
       const source = candidates.find(candidate => candidate.chunkId === where.id
         && candidate.documentVersionId === where.documentVersionId
