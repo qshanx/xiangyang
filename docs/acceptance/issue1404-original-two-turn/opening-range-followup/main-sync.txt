@@ -1,0 +1,7 @@
+head 8a8887cbb84d578ac9d5083d83dba962c377ee04
+base 2cedecd8ea39c241acfcefb7c051d39b29afd396
+tree 50ce6830e7c352ef2f552c0f1a0750e2123d1bbf
+original tested head 294c5442b2a1ac7305b36677b7287660ba1648b5
+M	scripts/local-ci-plan.mjs
+M	scripts/test/local-ci-plan.spec.mjs
+RAG patch equal and exact merged delta equals CI planner delta
