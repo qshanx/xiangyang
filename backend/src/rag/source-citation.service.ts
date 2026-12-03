@@ -65,6 +65,16 @@ const englishDirectoryPage = /^\s*[#*]*\s*(?:\b(?:table of contents|contents)\b|
 const englishOutlineOpening = /(?:^|[?!][ \t]+)[ \t#*]*Unit\b\s*(?:[•·]\s*)?(\d{1,2})\b[ \t#*.:·–—-]*\s*/gimu
 type EnglishUnitPage = { chunk: ChunkResult; source: SourceCitation & { pageStart: number; pageEnd: number }; outlineHeading?: string }
 
+function readEnglishUnitHeadings({ chunk, source, outlineHeading }: EnglishUnitPage, unit: number, text = chunk.content) {
+  if (outlineHeading) return { headings: [outlineHeading], matchesChapter: true }
+  const headings = englishUnitHeadings(text, unit)
+  const chunkChapter = englishUnitHeadings(chunk.chapterPath || '', unit)
+  const chapterNames = (chunkChapter.length ? chunkChapter : englishUnitHeadings(source.chapter || '', unit)).map(englishWords)
+  if (!chapterNames.length) return { headings, matchesChapter: false }
+  const matches = headings.filter(heading => chapterNames.includes(englishWords(heading)))
+  return { headings: matches, matchesChapter: matches.length > 0 }
+}
+
 function hasEnglishOutlineOpening(text: string, unit: number, title: string): boolean {
   const normalized = text.normalize('NFKC')
   const [marker, adjacentUnit] = normalized.matchAll(englishOutlineOpening)
@@ -479,10 +489,13 @@ export class SourceCitationService {
     const unavailable = { content: originalPageUnavailable, sources: [] }
     const priorTitleText = englishWords(earlierAnswer)
     const originals = await this.readEnglishUnitPages(unit, knowledgeBaseId, chunks, candidates)
-    const evidence = originals.flatMap(({ chunk, source, outlineHeading }) => {
+    const outlineHeading = originals.find(page => page.outlineHeading)?.outlineHeading
+    const expectedTitle = outlineHeading && englishWords(outlineHeading)
+    const evidence = originals.flatMap(page => {
+      const { chunk, source } = page
       const text = chunk.content.slice(0, 6000).normalize('NFKC')
-      const headings = outlineHeading ? [outlineHeading] : englishUnitHeadings(text, unit)
-      const title = headings.some(heading => priorTitleText.includes(englishWords(heading)))
+      const title = readEnglishUnitHeadings(page, unit, text).headings.map(englishWords)
+        .some(heading => (!expectedTitle || heading === expectedTitle) && priorTitleText.includes(heading))
       const activity = text.split(/[.!?;。！？；\n]/u).some(line => calligraphyActivity.test(line)
         && !/不(?:会|能|要|练)|没有|禁止|\b(?:not|never|no|cannot|without|[a-z]+n['’]t)\b/iu.test(line))
       return title || activity ? [{ source, title, activity }] : []
@@ -505,12 +518,7 @@ export class SourceCitationService {
 
   async prepareUnitExamplePages(unit: number, knowledgeBaseId: number, chunks: ChunkResult[], candidates: SourceCitation[]) {
     const pages = await this.readEnglishUnitPages(unit, knowledgeBaseId, chunks, candidates)
-    const heading = pages.find(({ chunk, source, outlineHeading }) => {
-      if (outlineHeading) return true
-      const chapterNames = englishUnitHeadings(chunk.chapterPath || source.chapter || '', unit).map(englishWords)
-      return englishUnitHeadings(chunk.content.normalize('NFKC'), unit)
-        .some(title => !chapterNames.length || chapterNames.includes(englishWords(title)))
-    })
+    const heading = pages.find(page => readEnglishUnitHeadings(page, unit).headings.length)
     const distinctPages = new Map<number, typeof pages[number]>()
     if (heading && pages.every(({ source }) => this.sameEdition(source, heading.source))) {
       for (const page of [heading, ...pages.filter(({ chunk }) => hasEnglishUnitActivity(chunk.content))]) {
@@ -551,7 +559,7 @@ export class SourceCitationService {
     const pages: EnglishUnitPage[] = scoped.flat()
     const anchor = pages[0]
     if (anchor && pages.every(page => this.sameEdition(page.source, anchor.source))
-      && !pages.some(({ chunk }) => englishUnitHeadings(chunk.content, unit).length)) {
+      && !pages.some(page => readEnglishUnitHeadings(page, unit).matchesChapter)) {
       const heading = await this.readEnglishOutlineHeading(unit, anchor)
       if (heading) pages.unshift(heading)
     }
@@ -576,6 +584,10 @@ export class SourceCitationService {
       where: { documentVersionId, documentVersion: version, OR: [
         { metadata: { path: ['pageStart'], equals: pageStart } },
         { metadata: { path: ['pageEnd'], equals: pageStart } },
+        { AND: [
+          { metadata: { path: ['pageStart'], lte: pageStart } },
+          { metadata: { path: ['pageEnd'], gte: pageStart } },
+        ] },
       ] },
       orderBy: { chunkIndex: 'asc' },
       select: { id: true },
