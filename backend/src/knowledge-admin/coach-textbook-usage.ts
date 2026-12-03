@@ -35,15 +35,18 @@ async function authorizedBooks(tx: Reader, userId: number, role: string, page: n
 }
 
 async function weeklyUsage(tx: Reader, ids: readonly number[], since: Date, until: Date) {
+  // Prisma stores created_at as a UTC timestamp without a time zone.
+  const startUtc = Prisma.sql`${since.toISOString()}::timestamptz AT TIME ZONE 'UTC'`
+  const endUtc = Prisma.sql`${until.toISOString()}::timestamptz AT TIME ZONE 'UTC'`
   return tx.$queryRaw<UsageRow[]>(Prisma.sql`
     WITH books AS (SELECT unnest(ARRAY[${Prisma.join([...ids])}]::int[]) AS id), recent AS MATERIALIZED (
       SELECT 'v1' AS origin, id, created_at, textbook_retrieval_trace AS trace, sources FROM public.chat_messages
       WHERE role='assistant' AND (textbook_retrieval_trace IS NOT NULL OR sources IS NOT NULL)
-        AND NOT starts_with(COALESCE(content_type,''),'process_') AND created_at >= ${since} AND created_at < ${until}
+        AND NOT starts_with(COALESCE(content_type,''),'process_') AND created_at >= ${startUtc} AND created_at < ${endUtc}
       UNION ALL
       SELECT 'v2', id, created_at, textbook_retrieval_trace, sources FROM public.chat_messages_v2
       WHERE role='assistant' AND (textbook_retrieval_trace IS NOT NULL OR sources IS NOT NULL)
-        AND created_at >= ${since} AND created_at < ${until}
+        AND created_at >= ${startUtc} AND created_at < ${endUtc}
     ), attributed AS (
       SELECT b.id AS kb_id, r.created_at, r.id, r.trace
       FROM recent r JOIN books b ON r.trace->'kbIds' = jsonb_build_array(b.id)
@@ -81,7 +84,7 @@ async function weeklyUsage(tx: Reader, ids: readonly number[], since: Date, unti
         UNION ALL
         SELECT created_at, id, textbook_retrieval_trace, 2 FROM public.chat_messages_v2 WHERE role='assistant'
       ) m WHERE m.trace->>'reason' IS NOT NULL AND m.trace->'kbIds'=jsonb_build_array(b.id)
-        AND m.trace->'version'='1'::jsonb AND m.created_at < ${until}
+        AND m.trace->'version'='1'::jsonb AND m.created_at < ${endUtc}
         AND m.trace->>'reason' IN (${Prisma.join(turnFailures)})
       ORDER BY m.created_at DESC, m.origin DESC, m.id DESC LIMIT 1
     ) f ON true
