@@ -27,6 +27,16 @@ test('core learning runner and its regression tests belong to config CI', () => 
   assert.equal(classify(['scripts/run-core-learning-tests.mjs', 'scripts/run-core-learning-ci.sh', 'scripts/test/core-learning-runner.spec.mjs']), 'config')
 })
 
+test('the local photo upload resume pilot participates in config CI', () => {
+  const pilot = 'scripts/watch-photo-upload-resume.py'
+  assert.equal(classify([pilot]), 'config')
+  assert.equal(classify([pilot, 'backend/src/rag/source-citation.service.ts']), 'partial')
+  assert.equal(classify(['scripts/watch-unregistered-pilot.py']), 'full')
+  const help = execFileSync('python3', [pilot, '--help'], { encoding: 'utf8' })
+  assert.match(help, /--worktree/)
+  assert.doesNotMatch(help, /--ding-user/)
+})
+
 test('Agent synthetic visual evidence is limited to the reviewed screenshot paths', () => {
   for (const name of ['ordinary-choice-390', 'wrong-flow-390', 'ordinary-saved', 'wrong-saved']) {
     assert.equal(classify([`docs/acceptance/issue1082-local-agent/${name}.png`]), 'docs')
