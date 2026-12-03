@@ -1,0 +1,138 @@
+[
+  {
+    "head": "024784e9b789a15b7e283a8c51fcc58d912f1634",
+    "shape": "mention",
+    "expected": [
+      [
+        7,
+        13
+      ],
+      [
+        7,
+        13
+      ]
+    ],
+    "opened": [
+      {
+        "physicalPage": 7,
+        "hash": "563416543e2d43d9dd4eede4e0799fb23940678a26adc7cbde1f65b51d3d740c",
+        "afterRefresh": false
+      },
+      {
+        "physicalPage": 13,
+        "hash": "563416543e2d43d9dd4eede4e0799fb23940678a26adc7cbde1f65b51d3d740c",
+        "afterRefresh": false
+      },
+      {
+        "physicalPage": 7,
+        "hash": "563416543e2d43d9dd4eede4e0799fb23940678a26adc7cbde1f65b51d3d740c",
+        "afterRefresh": false
+      },
+      {
+        "physicalPage": 13,
+        "hash": "563416543e2d43d9dd4eede4e0799fb23940678a26adc7cbde1f65b51d3d740c",
+        "afterRefresh": false
+      },
+      {
+        "physicalPage": 7,
+        "hash": "563416543e2d43d9dd4eede4e0799fb23940678a26adc7cbde1f65b51d3d740c",
+        "afterRefresh": true
+      },
+      {
+        "physicalPage": 13,
+        "hash": "563416543e2d43d9dd4eede4e0799fb23940678a26adc7cbde1f65b51d3d740c",
+        "afterRefresh": true
+      },
+      {
+        "physicalPage": 7,
+        "hash": "563416543e2d43d9dd4eede4e0799fb23940678a26adc7cbde1f65b51d3d740c",
+        "afterRefresh": true
+      },
+      {
+        "physicalPage": 13,
+        "hash": "563416543e2d43d9dd4eede4e0799fb23940678a26adc7cbde1f65b51d3d740c",
+        "afterRefresh": true
+      }
+    ],
+    "modelCalls": 1,
+    "firstMs": 75,
+    "followMs": 37,
+    "persistedAfterRefresh": true,
+    "synthetic": true
+  },
+  {
+    "head": "e78992d79edf6e5b1793e09d2b76d4d0f5a46f57",
+    "shape": "mention",
+    "expected": [
+      [],
+      []
+    ],
+    "opened": [],
+    "modelCalls": 0,
+    "firstMs": 58,
+    "followMs": 42,
+    "persistedAfterRefresh": true,
+    "synthetic": true
+  },
+  {
+    "head": "e78992d79edf6e5b1793e09d2b76d4d0f5a46f57",
+    "shape": "opening",
+    "expected": [
+      [
+        7,
+        13
+      ],
+      [
+        7,
+        13
+      ]
+    ],
+    "opened": [
+      {
+        "physicalPage": 7,
+        "hash": "cfcba940746869cb8d376b5a1ec53f1e461077163ed27568f27383a2b8eff219",
+        "afterRefresh": false
+      },
+      {
+        "physicalPage": 13,
+        "hash": "cfcba940746869cb8d376b5a1ec53f1e461077163ed27568f27383a2b8eff219",
+        "afterRefresh": false
+      },
+      {
+        "physicalPage": 7,
+        "hash": "cfcba940746869cb8d376b5a1ec53f1e461077163ed27568f27383a2b8eff219",
+        "afterRefresh": false
+      },
+      {
+        "physicalPage": 13,
+        "hash": "cfcba940746869cb8d376b5a1ec53f1e461077163ed27568f27383a2b8eff219",
+        "afterRefresh": false
+      },
+      {
+        "physicalPage": 7,
+        "hash": "cfcba940746869cb8d376b5a1ec53f1e461077163ed27568f27383a2b8eff219",
+        "afterRefresh": true
+      },
+      {
+        "physicalPage": 13,
+        "hash": "cfcba940746869cb8d376b5a1ec53f1e461077163ed27568f27383a2b8eff219",
+        "afterRefresh": true
+      },
+      {
+        "physicalPage": 7,
+        "hash": "cfcba940746869cb8d376b5a1ec53f1e461077163ed27568f27383a2b8eff219",
+        "afterRefresh": true
+      },
+      {
+        "physicalPage": 13,
+        "hash": "cfcba940746869cb8d376b5a1ec53f1e461077163ed27568f27383a2b8eff219",
+        "afterRefresh": true
+      }
+    ],
+    "modelCalls": 1,
+    "firstMs": 59,
+    "followMs": 36,
+    "persistedAfterRefresh": true,
+    "synthetic": true
+  }
+]
