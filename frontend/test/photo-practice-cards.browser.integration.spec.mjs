@@ -386,7 +386,7 @@ for (const { legacyLocal, recoveryButton, mobile } of [
   await page.waitForSelector('.question-card input[aria-label="题卡答案"]')
   if (mobile) {
    await page.waitForFunction(() => document.querySelector('.learning-panel > .error')?.textContent.includes('上次请求尚未确认')
-    && document.querySelector('.learning-panel')?.textContent.includes('上次练习尚未完成'))
+    && document.querySelector('.learning-panel')?.textContent.includes('作答已保存，判定尚未完成'))
    assert.equal(await page.$eval('.photo-session-coach button[type="submit"]', button => button.disabled), true)
    assert.equal(await page.$eval('textarea[aria-label="给教练的消息"]', input => input.value), draft)
   }

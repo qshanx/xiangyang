@@ -7,7 +7,7 @@ import {
   type LearnerCourseSummary,
   type LearnerLessonDetail,
 } from '../learning-core/public/v1'
-import { throwLearningCoreHttpException } from '../common/learning-core-http'
+import { throwLearningCoreHttpException, learningCoreHttpResponse } from '../common/learning-core-http'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 
 @ActiveRole('student')
@@ -32,7 +32,7 @@ export class StudentCourseJourneyController {
   @Get('learning-entry')
   @Header('Cache-Control', 'private, no-store')
   async getLearningEntry(@Req() req: any, @Query() query?: Record<string, unknown>) {
-    try {
+    return learningCoreHttpResponse(async () => {
       this.assertCanonicalReadShape(query, req)
       const actorRef = this.readCanonicalStudentActor(req)
       const courses = await this.journey.read({ view: 'courses', actorRef })
@@ -43,9 +43,7 @@ export class StudentCourseJourneyController {
         destination: { kind: 'course_browser' },
         continuation,
       }
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   private async readContinuationOrNull(actorRef: string) {
@@ -83,27 +81,23 @@ export class StudentCourseJourneyController {
   @Get('learning-courses/:courseRef')
   @Header('Cache-Control', 'private, no-store')
   async getCanonicalCourseDetail(@Param('courseRef') courseRef: string, @Req() req: any, @Query() query?: Record<string, unknown>) {
-    try {
+    return learningCoreHttpResponse(async () => {
       this.assertCanonicalReadShape(query, req)
       const canonicalCourseRef = this.requireCanonicalRef(courseRef, 'course')
       const result = await this.journey.read({ view: 'course', actorRef: this.readCanonicalStudentActor(req), courseRef: canonicalCourseRef })
       return { schemaVersion: 1, course: this.toCanonicalCourseDetail(result.course) }
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   @Get('learning-lessons/:lessonRef')
   @Header('Cache-Control', 'private, no-store')
   async getCanonicalLessonDetail(@Param('lessonRef') lessonRef: string, @Req() req: any, @Query() query?: Record<string, unknown>) {
-    try {
+    return learningCoreHttpResponse(async () => {
       this.assertCanonicalReadShape(query, req)
       const canonicalLessonRef = this.requireCanonicalRef(lessonRef, 'lesson')
       const result = await this.journey.read({ view: 'lesson', actorRef: this.readCanonicalStudentActor(req), lessonRef: canonicalLessonRef })
       return { schemaVersion: 1, lesson: this.toCanonicalLessonDetail(result.lesson) }
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   @Get('courses/:id')

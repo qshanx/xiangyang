@@ -52,6 +52,56 @@ test('revision must match an owned current version and preserve original scope',
   assert.equal(stale.calls.length, 0)
 })
 
+test('report progress reads the scoped saved job and leaves unrelated conversation alone', async () => {
+  const jobId = '6368e90a-7e86-47a9-bda2-5030ae38cca2'
+  const queries: any[] = []
+  let question = '请问，刚才的 Word 学习报告生成进度如何？'
+  let attachedReportSession = 10
+  let modelCalls = 0
+  const prisma: any = {
+    chatSession: { findFirst: async ({ where }: any) => where.id === 10 && where.userId === 7 ? { id: 10, selectedModelId: 42 } : null },
+    chatMessage: {
+      findFirst: async ({ where }: any) => {
+        if (where.role === 'user') return { id: 5, sequence: 9, content: question }
+        assert.equal(where.sessionId, 10)
+        if (where.sequence === 8) {
+          assert.deepEqual(where.contentType, { in: ['learning_report', 'report_progress'] })
+          return null // An ordinary answer was immediately before this question.
+        }
+        assert.equal(where.contentType, 'learning_report')
+        assert.deepEqual(where.sequence, { lt: 9 })
+        return { attachments: [{ type: 'learning_report', jobId, reportId, version: 2 }] }
+      },
+      findMany: async () => [],
+    },
+    aiModel: { findFirst: async () => ({ id: 42 }) },
+    learningReport: {
+      findMany: async () => [],
+      findFirst: async ({ where }: any) => {
+        assert.deepEqual(where, { id: reportId, learnerId: 7, sessionId: 10, publishedVersion: { lt: 2 } })
+        return where.sessionId === attachedReportSession ? { id: reportId } : null
+      },
+    },
+  }
+  const tool = new StudentReportTool(prisma, {
+    job: async (actor: unknown, id: string) => { queries.push({ actor, id }); return { id, reportId, requestedVersion: 2, status: 'failed', errorCode: 'test_only' } },
+  } as any, { completeWithModelMessages: async () => { modelCalls++; return JSON.stringify({ action: 'chat' }) } } as any)
+  assert.deepEqual(await tool.route(10, 7, 5), { content: '这次报告未生成成功，可以重试。', contentType: 'report_progress' })
+  assert.deepEqual(queries, [{ actor: { userId: 7, role: 'student' }, id: jobId }])
+  assert.equal(modelCalls, 0)
+  for (const ordinary of ['还没好吗？', 'Word 报告是什么意思？', '报告好了吗，顺便再讲一道题']) {
+    question = ordinary
+    assert.equal(await tool.route(10, 7, 5), null)
+  }
+  assert.equal(modelCalls, 2); assert.equal(queries.length, 1)
+  question = '报告好了没？'
+  attachedReportSession = 11
+  assert.equal(await tool.route(10, 7, 5), null)
+  assert.equal(queries.length, 1)
+  await assert.rejects(tool.route(10, 8, 5), /report_source_forbidden/)
+  assert.equal(queries.length, 1)
+})
+
 import { PrismaClient } from '@prisma/client'
 import { randomUUID, createHash } from 'node:crypto'
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
@@ -199,7 +249,7 @@ test('no eligible student model means no intent completion call', async () => {
   let calls = 0
   const prisma: any = {
     chatSession: { findFirst: async () => ({ id: 10, userId: 7, selectedModelId: 42 }) },
-    chatMessage: { findFirst: async () => ({ id: 5, sequence: 9 }) },
+    chatMessage: { findFirst: async () => ({ id: 5, sequence: 9, content: '生成学习报告' }) },
     aiModel: { findFirst: async () => null },
   }
   const tool = new StudentReportTool(prisma, {} as any, { completeWithModelMessages: async () => { calls++; return '{"action":"chat"}' } } as any)

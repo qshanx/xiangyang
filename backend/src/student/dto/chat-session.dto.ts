@@ -21,6 +21,9 @@ export class CreateChatSessionDto {
   @IsOptional() @IsArray() @IsInt({ each: true })
   kbIds?: number[]
 
+  @IsOptional() @IsString() @MaxLength(500)
+  initialTextbookQuestion?: string
+
   @IsOptional() @IsInt()
   modelId?: number
 

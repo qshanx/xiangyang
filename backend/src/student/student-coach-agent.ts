@@ -2,6 +2,7 @@ import type { CoachAgentBinding } from '../learning-core/coach-agent/coach-agent
 import { BadRequestException, ConflictException } from '@nestjs/common'
 import type { PrismaClient } from '@prisma/client'
 import type { SourceCitation } from '../rag/source-citation.service'
+import type { TextbookObservation } from '../rag/coach-textbook-context'
 import type { CoachAgentExecution, CoachAgentToolResult } from '../learning-core/coach-agent/coach-agent-runner'
 import type { CoachAgentUiUpdate, CoachUiInput, CoachUiSubmission } from '../learning-core/public/v1/coach-agent-ui'
 import { applyAgentSubmission, coachAgentJson, createAgentPresentation, readCoachAgentState, type CoachAgentState } from './coach-agent-state'
@@ -64,7 +65,7 @@ export class StudentCoachAgentOwner {
     }, signal)
   }
 
-  async execute(call: CoachAgentExecution, search: (query: string) => Promise<{ sources: SourceCitation[]; figureContext?: string } | null>): Promise<CoachAgentToolResult> {
+  async execute(call: CoachAgentExecution, search: (query: string) => Promise<{ sources: SourceCitation[]; figureContext?: string; retrieval?: TextbookObservation } | null>): Promise<CoachAgentToolResult> {
     const replay = await this.locked(async (_tx, state) => {
       const previous = state.receipts.find(receipt => receipt.callId === call.callId)
       if (previous) {
@@ -127,7 +128,8 @@ export class StudentCoachAgentOwner {
           ...(sources.length && searched.figureContext ? { figureContext: searched.figureContext.slice(0, 6000) } : {}) }
       }
       state.receipts.push({ callId: call.callId, name: call.name, fingerprint: call.inputFingerprint, input: coachAgentJson(call.input),
-        output: coachAgentJson(output), afterTextOffset: call.afterTextOffset, ...(presentation ? { presentationId: presentation.id } : {}), waiting })
+        output: coachAgentJson(output), afterTextOffset: call.afterTextOffset, ...(presentation ? { presentationId: presentation.id } : {}), waiting,
+        ...(searched?.retrieval ? { retrieval: searched.retrieval } : {}) })
       await tx.chatMessage.update({ where: { id: this.messageId }, data: { agentState: state as any } })
       return { output, presentation, waiting, updates }
     }, call.signal)

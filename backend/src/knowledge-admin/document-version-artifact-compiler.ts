@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
-import { DocumentParserService } from '../document-parser/document-parser.service'
+import { DocumentParserService, type PdfParseResult } from '../document-parser/document-parser.service'
+import { pdfOutlines, samplePhysicalPages, TEXTBOOK_PDF_PARSER, validatePdfToc, type PdfTocEntry } from './textbook-pdf-pages'
 import { BlockifyService } from '../blockify/blockify.service'
 import { readTextbookBlockSourceMetadata, readBlockSourcePages, readSemanticTextbookBlockType } from '../blockify/blockify.types'
 import { OutlineService, type OutlineEntry } from '../outline/outline.service'
@@ -165,6 +166,40 @@ const stableJson = (value: unknown): string => {
 export class DocumentVersionArtifactCompiler {
   constructor(private readonly dependencies: DocumentVersionArtifactCompilerDependencies) {}
 
+  compilePhysicalPdf(input: DocumentVersionArtifactCompileInput, pdf: PdfParseResult, toc: PdfTocEntry[]) {
+    if (!this.isValidInput(input) || input.documentKind !== 'textbook' || pdf.pdfPageFailures.length
+      || pdf.contents.length !== pdf.pageCount || pdf.contents.some((page, index) => page.pageNumber !== index + 1)) {
+      throw new Error('PDF_PAGE_PROVENANCE_INVALID')
+    }
+    const outlines = pdfOutlines(validatePdfToc(toc, pdf.pageCount), pdf.pageCount)
+    const blocks: BlockCandidate[] = []
+    const chunks: ChunkCandidate[] = []
+    const indexedPages: number[] = []
+    for (const page of pdf.contents) {
+      if (page.metadata.pdfTextStatus === 'blank' && !page.content) continue
+      if (!['ocr', 'text_layer'].includes(page.metadata.pdfTextStatus) || !page.content.trim()) throw new Error('PDF_PAGE_PROVENANCE_INVALID')
+      indexedPages.push(page.pageNumber)
+      // Slices partition the original page text. A surrogate pair must stay together.
+      for (let start = 0; start < page.content.length;) {
+        let end = Math.min(start + 1200, page.content.length)
+        if (end < page.content.length && /[\uD800-\uDBFF]/.test(page.content[end - 1])) end--
+        const content = page.content.slice(start, end)
+        const blockIndex = blocks.length
+        blocks.push({ blockIndex, blockType: 'body', content, normalizedContent: content, isPreviewVisible: true,
+          isRagEligible: true, qualityLevel: 'PASS', issueReasons: [], stats: {},
+          source: { pageNumber: page.pageNumber, sourcePages: [page.pageNumber], sourceHash: input.source.sha256,
+            charStart: start, charEnd: end, contentRole: 'textbook_source', ragEligible: true } })
+        chunks.push({ content, metadata: { sourceHash: input.source.sha256 }, blockIdRange: { blockIndices: [blockIndex] } })
+        start = end
+      }
+    }
+    if (!chunks.length) throw new Error('NO_USABLE_CHUNKS')
+    const candidate = this.toCandidate(input, pdf, blocks, chunks, outlines, TEXTBOOK_PDF_PARSER)
+    candidate.manifest.physicalPdf = { parserVersion: TEXTBOOK_PDF_PARSER, sourceHash: input.source.sha256,
+      pageCount: pdf.pageCount, checkPages: samplePhysicalPages(indexedPages) }
+    return candidate
+  }
+
   async compile(input: DocumentVersionArtifactCompileInput): Promise<DocumentVersionArtifactCompileResult> {
     if (!this.isValidInput(input)) return { ok: false, failureCode: 'PARSE_FAILED' }
     const parsed = await this.parse(input)
@@ -309,6 +344,8 @@ export class DocumentVersionArtifactCompiler {
       const section = outline?.sections
         .filter(item => item.pageNumber === undefined || item.pageNumber <= pageEnd)
         .sort((left, right) => (right.pageNumber || 0) - (left.pageNumber || 0))[0]
+      const outlineHeading = outline && (outline.chapterLabel === outline.chapterTitle ? outline.chapterLabel
+        : `${outline.chapterLabel} ${outline.chapterTitle}`.trim())
       return {
         ...chunk,
         metadata: {
@@ -318,7 +355,7 @@ export class DocumentVersionArtifactCompiler {
           pageEnd,
           ...(chunk.blockIdRange.blockIndices.some(index => readTextbookBlockSourceMetadata(blocksByIndex.get(index)?.source).sourcePages)
             ? { sourcePages: [...new Set(pages)].sort((a, b) => a - b) } : {}),
-          ...(sectionSource && typeof sectionSource.chapterPath === 'string' ? { chapterPath: sectionSource.chapterPath } : outline ? { chapterPath: `${outline.chapterLabel} ${outline.chapterTitle}`.trim() } : {}),
+          ...(sectionSource && typeof sectionSource.chapterPath === 'string' ? { chapterPath: sectionSource.chapterPath } : outlineHeading ? { chapterPath: outlineHeading } : {}),
           ...(sectionSource && typeof sectionSource.sectionPath === 'string'
             ? { sectionPath: sectionSource.sectionPath, sectionCode: sectionCodes[0] }
             : section ? { sectionPath: section.sectionTitle, sectionCode: section.sectionCode || section.sectionNo } : {}),

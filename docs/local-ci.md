@@ -149,9 +149,9 @@ git config --worktree core.hooksPath "$(git config --get xiangyang.previousHooks
 
 同机各终端可将已实际启动过的 Chrome for Testing 完整路径保存为 `${XDG_CONFIG_HOME:-$HOME/.config}/xiangyang/local-ci/chrome-path` 的一行文本。任务明确提供 `CHROME_EXECUTABLE_PATH` 时优先使用该值。批次需要浏览器时先用独立临时配置实际启动 Chrome。启动失败时先复核浏览器环境；原检查进入具体用例后失败时，先复测受影响的文件并保留失败证据，再由发布负责人重试同一批次。
 
-### 桌面上传记录续学自动验收试跑
+### 桌面上传记录续学试跑
 
-启动时指定同仓库的草稿 PR、试跑分支和独立的 detached Git 工作树。本机程序读取 GitHub PR 的 head，发现新提交后运行现有 `--pr` 拍题桌面诊断。它每次给版本单独留日志，发材料前再次核对 PR 的 head。收到更新版本时跳过旧结果。
+手动启动时指定同仓库的草稿 PR、试跑分支和独立的 detached Git 工作树。本机程序读取 GitHub PR 的 head，发现新提交后用现有 `--pr` 拍题桌面诊断执行续学试跑。日志按提交分别保存，处理结果前再次核对 PR 的 head。
 
 ```bash
 python3 scripts/watch-photo-upload-resume.py --repo qshanx/xiangyang \
@@ -161,7 +161,15 @@ python3 scripts/watch-photo-upload-resume.py --repo qshanx/xiangyang \
 
 录屏由 Puppeteer 在本机 Chrome 里录，从打开错题本的「上传记录」开始，覆盖继续学习、刷新返回以及回看完成记录。测试使用真实 Nest 和只监听本机的临时 PostgreSQL。外部模型回包受控，题图和账号都是合成数据。输出包含当前提交的 PNG、MP4 和诊断日志。
 
-试跑的钉钉私聊发送可加 `--ding-user <已经授权的收件人>`。程序先发验收说明，再发附件和查询回执。试跑由本机进程轮询 GitHub，需要 Python 3、gh、Node 22、Chrome、PostgreSQL、ffmpeg；开启消息投递时还需要已有授权的 dws 会话。按上面的命令只处理一次有效提交。正式 CI 仍按批次运行，合并沿用现有授权。
+试跑由本机进程轮询 GitHub，需要 Python 3、gh、Node 22、Chrome、PostgreSQL、ffmpeg。上面的命令只处理一次有效提交。证据保存在指定的私有目录，钉钉等外发保持禁用。正式 CI 继续按批次运行。
+
+### 拍题原图来源检查
+
+当 PR 改到拍题入口、题卡与错题辅导相关代码，`verified-pr.sh merge` 在合并前检查 UI 证据清单中的 `photoSource` 回执。该检查也适用于声明「无可见变化」的相应代码改动。用 `bash scripts/verified-pr.sh merge PR编号 --check` 可只运行同一套合并前检查。普通 PR 与创建流程沿用原门禁。
+
+- 主干 `.github/photo-acceptance-sources.json` 登记允许的用例 ID 与图片 SHA-256。默认用例为微信第 23 题。添加其他用户原图时只登记哈希和 ID，私有题图留在已登记的素材目录。
+- 录屏驱动从 `scripts/photo-source-evidence.mjs` 导入 `uploadRegisteredPhoto(page, input, { imagePath, caseId, repository, head })`，从实际受测版本调用。函数将校验过的同一缓冲区交给浏览器，收到业务上传页回执后才签发来源回执。使用现有本机 CI 签发配置。回执只记录摘要、题号、上传页标识和版本。
+- 将函数返回值保存为私有 JSON。用 `node scripts/pr-ui-evidence.mjs record 对照图URL H5_URL [录屏URL] --photo-source 回执文件` 生成证据清单，沿下方流程链接固定提交。合并时从主干读取登记表和签发人公钥，校验来源、签名、有效期和精确 PR head。受阻结果保留在验收记录。
 
 ### UI 验收证据
 
@@ -231,7 +239,7 @@ PR #900 评审修复：手工 `--partial` 必须覆盖自动规划的必需组�
 
 ## 阶段复用与配置诊断衔接（关联 #1085）
 
-仅复用本工作区内确定性前端单测、已登记单文件和受控 HTTP 浏览器阶段的完整成功结果。缓存绑定源码、测试、选组、运行脚本、依赖锁、实际安装锁、Node/npm、操作系统、环境及 Chrome；浏览器还核对本次构建产物。缓存不签发提交证明，构建与其他必要阶段仍执行；干净 SHA 和覆盖范围继续由原入口核对。
+本工作区可复用完整通过的后端回归、确定性前端单测、已登记单文件和受控 HTTP 浏览器阶段的结果。后端回归绑定隔离 PostgreSQL 工具、Prisma 生成产物、后端与其实际使用的前端依赖。后端和浏览器阶段从指纹中排除顶层 CI 入口与只验证 CI 机制的两份自测。后端入口每次单独运行直接读取该入口的发布门禁契约，且 CI 配置自测仍按规划运行。缓存绑定源码、测试、选组、运行脚本、依赖锁、实际安装锁、Node/npm、操作系统、环境及 Chrome；浏览器还核对本次构建产物。发布签名密钥路径仅由测试外的签发流程使用，后端和浏览器测试子进程不接收它。构建与其他必要阶段仍执行；干净 SHA 和覆盖范围继续由原入口核对。
 
 配置执行也使用同一包装器，报告名为 `configuration-execution.json`。`--check config` 仍强制实跑且不签证；完整成功后可保存本工作区配置阶段证据。提交相同内容后，默认入口重新执行安全检查、依赖校验及自动覆盖核对，仅在内容/环境/工具/日志一致时复用配置执行，再由既有干净 HEAD 流程签发证明。诊断记录本身不能用于 `--verify`、发布或作为规划基线；它也不能替代其他必需组件。
 
@@ -251,10 +259,16 @@ PR #900 评审修复：手工 `--partial` 必须覆盖自动规划的必需组�
 
 `docs/acceptance/photo-two-entry/results/<run>/` 下已知生成输出不参与阶段缓存：`final-ci.json`、`http-pg-result.json`、`review-correction.json`、`verification.json`、`raw/*.json` 和 `images/*.{png,jpg,jpeg,webp}`（均为该层直接文件）。新增、归档、改写或删除这些报告/截图不改变测试输入。真实 `manifest.json`、根 `images/` 夹具、验收脚本及未识别的 results 文件仍绑定；不可将测试输入放入这些生成输出位置，新增测试消费者时须同时核对缓存边界。该排除不改变选组、构建缓存、外部输入禁用或失败/取消撤证。
 
-每次终端调用变化的 `CODEX_TOOL_CALL_ID` 属于执行元数据，不参与测试输入摘要。`PHOTO_COACH_ENTRY_BROWSER`、`WRONGBOOK_ORGANIZER_BROWSER`、`ISSUE1074_EVIDENCE_PATH`、`ISSUE1074_EVIDENCE_COMMIT` 只由后端 PostgreSQL 测试读取；前端阶段包装器从传给子进程的环境及其缓存指纹中同时移除这四项，后端仍接收调用方原值。其他未知变量、前端开关、测试选组及工具环境继续参与校验，不能整体忽略 `CODEX_*`、`ISSUE*` 或环境。独立 CLI 与真实入口夹具覆盖后端开关切换后复用，并确认前端语义环境变化仍实跑。
+每次终端调用变化的 `CODEX_TOOL_CALL_ID` 属于执行元数据，不参与测试输入摘要。只由后端 PostgreSQL 测试消费的浏览器开关及 #1074 外部证据参数，由前端阶段包装器从子进程环境和缓存指纹同时移除，后端阶段收到这些参数时会实跑。其他未知变量、前端开关、测试选组及工具环境继续参与校验，不能整体忽略 `CODEX_*`、`ISSUE*` 或环境。独立 CLI 与真实入口夹具覆盖后端开关切换后复用，并确认前端语义环境变化仍实跑。
 
-输入变化、失败、取消、日志损坏或执行期间文件变化使阶段结果失效。外部 manifest/图片、验收或真实服务模式、外部 URL/数据库以及本地前端环境文件存在时禁用复用，不读取私有输入来生成缓存。数据库、迁移和真实模型/服务验收不缓存。`--check` 会实跑所选范围，但可复用输入完全一致的单文件浏览器结果；失败后重试及获授权的 `--full` 强制实跑；`LOCAL_CI_FORCE_RUN` 仅是入口设置的内部变量。
+输入变化、失败、取消、日志损坏或执行期间文件变化使阶段结果失效。外部 manifest/图片、验收或真实服务模式、外部 URL/数据库以及本地前端环境文件存在时禁用复用，不读取私有输入来生成缓存。独立数据库与迁移检查、真实模型和服务验收始终实跑。后端阶段有外部回执或本地报告目录时也实跑。`--check` 会实跑所选范围，但可复用输入完全一致的单文件浏览器结果。发布批次的部分 CI 在同一工作区重试时，允许复用输入一致且已通过的后端和浏览器阶段，失败阶段与配置仍实跑。远端状态要求重验、主机身份异常、其他工作区的失败记录和获授权的 `--full` 强制实跑。
 
 阶段缓存位于被忽略的 `.runtime/local-ci/stage-cache/`，删除它只导致下次重新执行，不影响版本化源码。维护者新增外部测试输入时须同步禁用规则及配置行为测试。正常迭代不要把强制实跑当成固定前置步骤；报告实际执行、复用及未验证范围。
 
 `*-execution.json` 的 `result=reused` 和 `cacheDecision=hit` 才表示命中；`cached=true` 仅表示此次实际执行后写入了可复用记录。未命中的 `cacheDecision` 区分 `forced-execution`、`no-record`、`environment-changed`、`inputs-changed`、`invalid-record`/`invalid-log` 等；`local-env-file`、`external-input` 等表示禁用复用。`cacheWriteReason` 说明实际执行后是否存储成功，或因阶段失败、不完整日志、输入不稳定而未存储。环境变化时，`environmentChanges` 列出新增、移除、值改变的变量名，`environmentSourceLog` / `environmentCompletedAt` 指向比较的前次成功记录；不输出变量值或外部地址。每轮 execution 与缓存记录的 `environmentFingerprint` 仅保存按变量名生成的 HMAC；随机诊断密钥在本工作区被忽略的 `stage-cache/environment-hmac-key`（权限0600），不进入报告或版本库，避免对敏感值进行离线字典猜测。诊断摘要不代替原有完整输入与日志校验。旧记录缺少逐项历史或诊断密钥变化时，`environmentChanges.available=false`、`reason=missing-history`，不能恢复旧值或编造变量归因；实际失效仍保守实跑。指纹失败只输出固定原因码，不输出异常内容。
+
+## 正式发布 CI 终态和批次隔离
+
+正式发布入口完成一轮带 `release-batch` 计划的正式检查后，把实际主线 SHA、运行号和终态提交给 `ci-terminal-relay.yml`。Actions 保留结果线索，原总控用 `bash scripts/read-ci-terminal.sh` 读取后回查实际日志及签名。Action 自身成功只代表收件。终态投递失败会保留原 CI 退出码和报告，原巡检可照常恢复。需要重投时，在实际被测的可信检出运行 `bash scripts/publish-ci-terminal.sh <SHA> <summary.txt> <原正式入口退出码>`。
+
+单张 PR 独验失败或证据过期，验收班退回该票及依赖它的票，其他已授权且独立的候选继续验证和预合。若组合验证才失败，先在集成工作树用同一失败检查缩小到最小触发组合，移出相关票后复验剩余候选。最终共享主线出现正式红灯时，该主线的合入和发布按原批次暂停，独立票继续准备。主线恢复、实际 SHA 验签且发布工位空闲后，原验收端按授权续跑。每个冻结批次只对实际最终 main 运行一次正式 CI，先查同 SHA 的在途或既有证明。

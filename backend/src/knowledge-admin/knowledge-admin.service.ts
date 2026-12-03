@@ -1,5 +1,7 @@
-import { Injectable, Inject, NotFoundException, BadRequestException, ConflictException, ForbiddenException, Logger, Optional } from '@nestjs/common'
+import { Injectable, Inject, NotFoundException, BadRequestException, ConflictException, ForbiddenException, Logger, Optional, ServiceUnavailableException } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import { CreateKnowledgeBaseDto, UpdateKnowledgeBaseDto } from './dto/knowledge-admin.dto'
 import * as path from 'path'
 import * as fs from 'fs'
@@ -19,6 +21,8 @@ import { DocumentVersionReaderService } from './document-version-reader.service'
 // yauzl: use require for CommonJS compatibility
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const yauzl = require('yauzl')
+const renderPdfPage = promisify(execFile)
+const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 
 // ─── Encoding utilities ───
 
@@ -1260,41 +1264,19 @@ export class KnowledgeAdminService {
     let parserUsed = ''
     const parseCandidates: Array<{ result: any; parser: string }> = []
 
-    // 尝试 pdf-parse（仅 PDF）
+    // The preview and import must agree on physical pages, including blank pages.
     if (ext === 'pdf') {
       try {
-        const pdfR = await (this.parser as any).parsePdf(filePath)
-        if (pdfR && pdfR.fullText && pdfR.fullText.length > 100) {
-          parseCandidates.push({ result: pdfR, parser: 'pdf-parse' })
-          this.logger.log(`[PreviewUpload] pdf-parse: ${pdfR.fullText.length} chars`)
+        const pdf = await this.parser.parsePdf(filePath)
+        if (pdf.pdfPageFailures.length) {
+          const failedPages = pdf.pdfPageFailures.map(item => item.pageNumber)
+          return { previewable: false, fileName: realName, fileType: ext, failedPages,
+            message: `以下 PDF 物理页尚未识别完整：${failedPages.join('、')}。` }
         }
-      } catch {}
-    }
-
-    // 尝试 pdfjs（仅 PDF）
-    if (ext === 'pdf') {
-      try {
-        const pdfjsLib = require('pdfjs-dist')
-        pdfjsLib.GlobalWorkerOptions.workerSrc = undefined
-        const doc = await pdfjsLib.getDocument({ data: fs.readFileSync(filePath).buffer || fs.readFileSync(filePath) }).promise
-        const pageCount = doc.numPages || 0
-        const contents: any[] = []
-        const pageTexts: string[] = []
-        for (let i = 1; i <= pageCount; i++) {
-          const page = await doc.getPage(i)
-          const tc = await page.getTextContent()
-          const pageText = tc.items.map((item: any) => item.str).join(' ').trim()
-          pageTexts.push(pageText)
-          contents.push({ type: 'PAGE', pageNumber: i, sectionIndex: i - 1, content: pageText,
-            metadata: { pageNum: i, totalPages: pageCount, source: 'pdfjs-dist' } })
-        }
-        doc.destroy()
-        const fullText = pageTexts.join('\n').trim()
-        if (fullText.length > 100) {
-          parseCandidates.push({ result: { fullText, contents, pageCount, formatInfo: { parserVersion: 'pdfjs-dist', pageCount } }, parser: 'pdfjs-dist' })
-          this.logger.log(`[PreviewUpload] pdfjs: ${fullText.length} chars`)
-        }
-      } catch {}
+        if (pdf.fullText.trim()) parseCandidates.push({ result: pdf, parser: pdf.formatInfo?.parserVersion || 'pdf' })
+      } catch {
+        return { previewable: false, fileName: realName, fileType: ext, message: '无法核对这份 PDF 的物理页，请检查原件后重试。' }
+      }
     }
 
     // 尝试 docx 解析（mammoth）
@@ -1356,7 +1338,7 @@ export class KnowledgeAdminService {
     parserUsed = parseCandidates[0].parser
     this.logger.log(`[PreviewUpload] selected ${parserUsed}: ${parseResult.fullText.length} chars`)
 
-    if (!parseResult || !parseResult.fullText || parseResult.fullText.trim().length < 100) {
+    if (!parseResult || !parseResult.fullText || (ext !== 'pdf' && parseResult.fullText.trim().length < 100)) {
       const len = parseResult?.fullText?.length || 0
       return { previewable: false, fileName: realName, fileType: ext, message: `无法从该${ext.toUpperCase()}提取有效文本内容（仅${len}字符），文件可能已损坏。` }
     }
@@ -1692,6 +1674,47 @@ export class KnowledgeAdminService {
       }
     }
     return document
+  }
+
+  async getDocumentPage(docId: number, page: number, versionRef: string | undefined, actorId: number, activeRole: string) {
+    if (!Number.isSafeInteger(page) || page < 1) throw new BadRequestException('教材物理页码不合法')
+    if (!Number.isSafeInteger(actorId) || actorId < 1 || !activeRole || !this.documentVersionReader) {
+      throw new ForbiddenException('无权读取该知识库的文档版本')
+    }
+    await this.documentVersionReader.authorizeDocument(docId, `user:${actorId}`, activeRole)
+
+    const document = await this.prisma.knowledgeDocument.findUnique({
+      where: { id: docId },
+      select: { currentReadyVersionId: true, totalPages: true },
+    })
+    if (!document?.currentReadyVersionId || !this.documentVersionSourceStorage) {
+      throw new ConflictException('versioned_document_file_not_ready')
+    }
+    const version = await this.prisma.knowledgeDocumentVersion.findFirst({
+      where: { id: document.currentReadyVersionId, documentId: docId, status: 'ready' },
+      select: { versionRef: true, sourceFileType: true, source: { select: { storageObjectRef: true } } },
+    })
+    if (!version?.source) throw new ConflictException('versioned_document_file_not_ready')
+    if (versionRef !== undefined && versionRef !== version.versionRef) {
+      throw new ConflictException('教材版本已更新，请重新打开目录')
+    }
+    if (!['pdf', 'application/pdf'].includes(version.sourceFileType.toLowerCase())) {
+      throw new BadRequestException('仅支持查看 PDF 原页')
+    }
+    if (page > document.totalPages) throw new NotFoundException('教材原页不存在')
+
+    const { trustedPath } = await this.documentVersionSourceStorage.resolveImmutablePath(version.source.storageObjectRef)
+      .catch(() => { throw new ConflictException('versioned_document_file_not_ready') })
+    const pageArgument = String(page)
+    try {
+      const { stdout } = await renderPdfPage('pdftoppm', [
+        '-f', pageArgument, '-l', pageArgument, '-scale-to', '1800', '-singlefile', '-png', trustedPath,
+      ], { encoding: 'buffer', timeout: 10000, maxBuffer: 12 * 1024 * 1024 })
+      if (!stdout.subarray(0, pngSignature.length).equals(pngSignature)) throw new Error('INVALID_PAGE_IMAGE')
+      return { page, versionRef: version.versionRef, png: stdout }
+    } catch {
+      throw new ServiceUnavailableException('教材原页暂时无法生成，请稍后重试')
+    }
   }
 
   /** 获取文档解析后的文本内容（用于预览） */

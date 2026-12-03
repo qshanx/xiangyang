@@ -16,6 +16,7 @@ export type ContentSourceIdentity = {
   sectionCode?: string
   pageStart?: number
   pageEnd?: number
+  verifiedPdfPage?: true
   snippet: string
 }
 
@@ -23,8 +24,14 @@ export type ContentExcerpt = {
   excerptRef: string
   contentRef: string
   documentRef: string
+  documentVersionId?: number
   title: string
   text: string
+  /** The retriever's ranking value. Deterministic locations can use their own scale. */
+  score: number
+  retrievalKind?: 'section_location' | 'figure_location' | 'article_excerpt' | 'page_evidence' | 'physical_page'
+  /** Revision observed when the retriever read an original page. */
+  evidenceRevisionRef?: string
   chapter?: string
   section?: string
   sectionCode?: string

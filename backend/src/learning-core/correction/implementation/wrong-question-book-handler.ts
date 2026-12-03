@@ -1,5 +1,6 @@
 import type { WrongQuestionBook, WrongQuestionLifecycleQuery, WrongQuestionLifecycleView } from '../public/v1'
 import type { WrongQuestionBookLegacyItem, WrongQuestionBookSummary } from './wrong-question-book-legacy'
+import type { WrongQuestionReflection } from './wrong-question-reflection'
 import type { WrongQuestionLifecycleReader } from './wrong-question-lifecycle-writer'
 import type { WrongQuestionBookReader } from './wrong-question-book-reader'
 import { LearningCoreError } from '../../public/v1/errors'
@@ -41,6 +42,22 @@ export class WrongQuestionBookHandler implements WrongQuestionBook {
     }
   }
 
+  async reflectionLegacy(actorRef: string, range: unknown): Promise<WrongQuestionReflection> {
+    if (!isCanonicalNumericLearningRef(actorRef, 'student')) {
+      throw new LearningCoreError('forbidden', '仅学生可读取本人错题复盘')
+    }
+    if (range !== 'today' && range !== 'week' && range !== 'month') {
+      throw new LearningCoreError('invalid_command', '复盘时间范围无效')
+    }
+    try {
+      if (!this.reader.reflection) throw new Error('wrong question reflection reader missing')
+      return await this.reader.reflection(actorRef, range)
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      throw new LearningCoreError('dependency_unavailable', '错题复盘暂时不可用')
+    }
+  }
+
   async readLifecycle(query: WrongQuestionLifecycleQuery): Promise<WrongQuestionLifecycleView> {
     this.requireStudent(query.actorRef)
     try {
@@ -75,6 +92,7 @@ export class WrongQuestionBookHandler implements WrongQuestionBook {
     const value = item as Record<string, unknown>
     return isCanonicalNumericLearningRef(value.wrongQuestionRef, 'wrong-question')
       && isCanonicalNumericLearningRef(value.questionRef, 'question')
+      && (value.canCorrectOriginal === undefined || value.canCorrectOriginal === true && value.resolved === false)
       && this.isOptionalString(value.subject)
       && typeof value.title === 'string'
       && this.isOptionalString(value.questionType)

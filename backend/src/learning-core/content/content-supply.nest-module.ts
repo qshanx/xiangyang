@@ -6,6 +6,7 @@ import { RetrievalService } from '../../rag/retrieval.service'
 import { SourceCitationService } from '../../rag/source-citation.service'
 import { PrismaContentAccessAdapter } from './adapters/prisma-content-access'
 import { PrismaContentCatalog } from './adapters/prisma-content-catalog'
+import { PrismaLearnerMaterialReadiness } from '../../rag/learner-material-readiness'
 import { PrismaTeacherAssignableContentSource } from './adapters/prisma-teacher-assignable-content-source'
 import { PrismaTeacherTaskScopeResolver } from './adapters/prisma-teacher-task-scope-resolver'
 import { TeacherAssignableCursorCodec } from './implementation/teacher-assignable-cursor'
@@ -59,7 +60,7 @@ import { LESSON_GROUNDED_QUESTION_SUPPLY, LessonGroundedQuestionSupply } from '.
           action: 'content.read',
           targetRef: `knowledge-base:${contentId}`,
         }),
-        isReady: contentIds => embedder.areKnowledgeBasesReady(contentIds),
+        isReady: (contentIds, snapshot) => embedder.areKnowledgeBasesReady(contentIds, snapshot),
         retrieval,
         citations,
       }),
@@ -67,7 +68,7 @@ import { LESSON_GROUNDED_QUESTION_SUPPLY, LessonGroundedQuestionSupply } from '.
     },
     {
       provide: CONTENT_CATALOG,
-      useFactory: (prisma: PrismaClient, access: ContentAccess, learningAccess: LearningAccess) => new PrismaContentCatalog(
+      useFactory: (prisma: PrismaClient, access: ContentAccess, learningAccess: LearningAccess, embedder: EmbeddingService) => new PrismaContentCatalog(
         prisma as any,
         access,
         learningAccess,
@@ -75,8 +76,10 @@ import { LESSON_GROUNDED_QUESTION_SUPPLY, LessonGroundedQuestionSupply } from '.
         new TeacherAssignableCursorCodec(process.env.TEACHER_ASSIGNABLE_CONTENT_CURSOR_SECRET),
         { mode: process.env.TEACHER_ASSIGNABLE_CONTENT_MODE, shadowAllowlist: process.env.TEACHER_ASSIGNABLE_CONTENT_SHADOW_ALLOWLIST },
         new PrismaTeacherTaskScopeResolver(prisma),
+        undefined,
+        new PrismaLearnerMaterialReadiness(prisma, embedder),
       ),
-      inject: ['PRISMA', CONTENT_ACCESS, LEARNING_ACCESS],
+      inject: ['PRISMA', CONTENT_ACCESS, LEARNING_ACCESS, EmbeddingService],
     },
     { provide: QUESTION_SUPPLY, useFactory: (prisma: PrismaClient) => new PrismaQuestionSupply(prisma as any), inject: ['PRISMA'] },
     { provide: PAPER_QUESTION_SELECTION_OWNER, useFactory: (prisma: PrismaClient) => new PrismaQuestionSupply(prisma as any), inject: ['PRISMA'] },

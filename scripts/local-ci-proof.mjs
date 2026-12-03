@@ -147,19 +147,32 @@ export function revoke() {
   const previous = read(location(sha))
   let context, unavailable = false
   try { context = proofEnvironment() } catch { context = previous?.environment || null; unavailable = true }
+  let source = process.cwd()
+  if (previous?.state === 'revoked' && (previous.source !== source || previous.environment !== context)) source = undefined
   if (previous?.state === 'revoked' && (previous.environmentUnavailable || previous.environment === context)) {
     components = normalizeComponents([...failedComponents(previous.scope, previous.components), ...failedComponents(scope, components)])
     scope = components.includes('full') ? 'full' : 'partial'
   }
-  save({ sha, state: 'revoked', scope, components, environment: context,
+  save({ sha, state: 'revoked', scope, components, environment: context, source,
     ...(unavailable ? { environmentUnavailable: true } : {}) })
   if (unavailable) throw Error('无法取得稳定本机标识，已撤销旧证明。')
 }
-export function revokedComponents() {
+function currentRevocation() {
   const proof = read(location(git('rev-parse', 'HEAD')))
   return proof?.state === 'revoked' && (proof.environmentUnavailable || proof.environment === proofEnvironment())
-    ? failedComponents(proof.scope, proof.components)
-    : null
+    ? proof : null
+}
+export function revokedComponents() {
+  const proof = currentRevocation()
+  return proof ? failedComponents(proof.scope, proof.components) : null
+}
+export function retryMode() {
+  const proof = read(location(git('rev-parse', 'HEAD')))
+  if (proof?.state !== 'revoked') return 'none'
+  return !proof.environmentUnavailable && proof.source === process.cwd()
+    && proof.environment === proofEnvironment()
+    && proof.scope === 'partial' && partialComponents(proof.components).length
+    ? 'partial' : 'forced'
 }
 export function record() {
   proofEnvironment() // Identity failures must not silently look like an absent diagnostic stamp.

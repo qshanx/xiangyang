@@ -1,4 +1,13 @@
-import { IsString, IsOptional, IsInt, MinLength, MaxLength, IsArray, IsBoolean, IsIn } from 'class-validator'
+import { Type } from 'class-transformer'
+import { IsString, IsOptional, IsInt, Min, MinLength, MaxLength, IsArray, IsBoolean, IsIn, IsObject, ValidateIf, ValidateNested } from 'class-validator'
+
+class CoachScopeDto {
+  @ValidateIf((_scope, value) => value !== null) @IsInt() @Min(1)
+  subjectId!: number | null
+
+  @ValidateIf((_scope, value) => value !== null) @IsInt() @Min(1)
+  materialId!: number | null
+}
 
 export class CreatePromptDto {
   @IsString() @MinLength(1) @MaxLength(200)
@@ -21,6 +30,9 @@ export class CreatePromptDto {
 
   @IsOptional() @IsArray() @IsInt({ each: true })
   knowledgeBaseIds?: number[]
+
+  @ValidateIf((_prompt, value) => value !== undefined) @IsObject() @ValidateNested() @Type(() => CoachScopeDto)
+  coachScope?: CoachScopeDto
 
   @IsOptional() @IsInt() @IsIn([0, 1, 2])
   status?: number
@@ -47,6 +59,9 @@ export class UpdatePromptDto {
 
   @IsOptional() @IsArray() @IsInt({ each: true })
   knowledgeBaseIds?: number[]
+
+  @ValidateIf((_prompt, value) => value !== undefined) @IsObject() @ValidateNested() @Type(() => CoachScopeDto)
+  coachScope?: CoachScopeDto
 
   @IsOptional() @IsInt() @IsIn([0, 1, 2])
   status?: number

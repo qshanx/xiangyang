@@ -1,8 +1,23 @@
 import { Inject, Injectable } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 import type { BoundCoachAnswer } from './ai-coach-answer-context'
-import { ChunkResult } from './retrieval.service'
-import { readBlockSourcePages } from '../blockify/blockify.types'
+import type { ChunkResult } from './retrieval.service'
+import { readBlockSourcePages, readTextbookBlockSourceMetadata } from '../blockify/blockify.types'
+import { calligraphyActivity, calligraphyTopic, englishUnitHeadings, englishUnitPageNumbers, hasEnglishUnitActivity, requestedEnglishUnits } from './textbook-unit-evidence'
+
+const pageToken = String.raw`[−-]?\d+(?:\.\d+)?`
+function pdfPageRange(token: string) {
+  const page = String.raw`(?:第\s*)?${token}`
+  return String.raw`${page}(?:\s*(?:页\s*)?[-–—~至到]\s*${page})?`
+}
+const pageRange = pdfPageRange(pageToken)
+const pageBounds = new RegExp(String.raw`^${pdfPageRange(`(${pageToken})`)}(?:\s*页)?$`)
+const pageListSeparator = String.raw`(?:[、,]|以及|和|及|与|或)`
+const pageEmphasis = String.raw`(?:\*\*|__)?`
+const pdfPageClaim = new RegExp(
+  String.raw`${pageEmphasis}(?:\bPDF\s*(?:物理(?:\s*页(?:码)?)?|页码|原页)?|物理\s*页(?:码)?)${pageEmphasis}\s*[:：]?\s*${pageEmphasis}((?:${pageRange}(?:\s*页)?\s*${pageListSeparator}\s*)*${pageRange}\s*页)${pageEmphasis}((?:\s*\[S\d+\])*)`,
+  'gi',
+)
 
 export interface SourceCitation {
   citationLabel: string
@@ -20,7 +35,39 @@ export interface SourceCitation {
   sectionCode?: string
   pageStart?: number
   pageEnd?: number
+  verifiedPdfPage?: true
   snippet: string
+}
+
+export function isPdfCitation(source: Pick<SourceCitation, 'fileType'>): boolean {
+  return ['pdf', 'application/pdf'].includes(source.fileType?.toLowerCase())
+}
+
+export function useSourceCardsForPdfPages(answer: string): string {
+  return answer.replace(pdfPageClaim, (_claim, _pages, labels: string) => `教材原页${labels}`)
+}
+
+type OriginalPageRequest = {
+  question: string
+  previousQuestion?: string
+  previousAnswer?: string
+  chunks: readonly ChunkResult[]
+  candidates: readonly SourceCitation[]
+  knowledgeBaseId: number
+}
+
+const originalPageUnavailable = '这次未能核验支持本次请求的同版教材原页。'
+function englishWords(text: string): string {
+  return ` ${(text.toLowerCase().match(/[a-z]+(?:['’][a-z]+)?/g) ?? []).join(' ')} `
+}
+
+function supportsEnglishUnitPage(text: string, scope: string, unit: number): boolean {
+  if (/目录/u.test(scope) || /^\s*[#*]*\s*(?:\b(?:table of contents|contents)\b|目\s*录)/iu.test(text)) return false
+  const annotations = new Set([
+    ...requestedEnglishUnits(scope),
+    ...englishUnitPageNumbers(text),
+  ])
+  return annotations.size === 1 && annotations.has(unit)
 }
 
 @Injectable()
@@ -30,6 +77,8 @@ export class SourceCitationService {
   async resolve(results: ChunkResult[]): Promise<SourceCitation[]> {
     const groups = new Map<number | undefined, Array<{ result: ChunkResult; index: number }>>()
     results.forEach((result, index) => {
+      // Negative retrieval notices describe missing evidence; only verified locations can open an original.
+      if (result.chunkId < 0 && !result.retrievalKind) return
       const group = groups.get(result.documentVersionId) || []
       group.push({ result, index })
       groups.set(result.documentVersionId, group)
@@ -43,14 +92,14 @@ export class SourceCitationService {
       }
     }
     return [...resolved].sort(([left], [right]) => left - right)
-      .map(([, citation], index) => ({ ...citation, citationLabel: `S${index + 1}` }))
+      .map(([index, citation]) => ({ ...citation, citationLabel: `S${index + 1}` }))
   }
 
   private async resolveSelected(results: ChunkResult[], documentVersionId?: number): Promise<SourceCitation[]> {
     if (results.length === 0) return []
     const chunkIds = [...new Set(results.map(result => result.chunkId).filter(id => id > 0))]
     const documentIds = [...new Set(results.map(result => result.documentId))]
-    const outlineDocumentIds = [...new Set(results.filter(result => result.chunkId <= 0).map(result => result.documentId))]
+    const outlineDocumentIds = [...new Set(results.filter(result => result.chunkId <= 0 && result.retrievalKind !== 'page_evidence').map(result => result.documentId))]
 
     const version = documentVersionId ? await this.prisma.knowledgeDocumentVersion.findFirst({
       where: { id: documentVersionId, documentId: { in: documentIds }, status: 'ready' },
@@ -134,8 +183,15 @@ export class SourceCitationService {
     const citations: SourceCitation[] = []
     for (const [resultIndex, result] of results.entries()) {
       const chunk: any = chunkMap.get(result.chunkId)
+      if (result.chunkId > 0 && (!chunk || chunk.documentId !== result.documentId)) continue
       const document: any = chunk?.document || documentMap.get(result.documentId)
       if (!document) continue
+
+      const pageEvidence = result.retrievalKind === 'page_evidence'
+      const evidencePage = pageEvidence ? this.readPositiveInteger(result.pageStart) : undefined
+      if (pageEvidence && (!evidencePage || evidencePage !== result.pageEnd || result.knowledgeBaseId !== document.knowledgeBaseId
+        || !result.evidenceFileHash || result.evidenceFileHash !== document.fileHash
+        || !isPdfCitation(document) || !result.content.trim())) continue
 
       const blockIndices = this.readBlockIndices(chunk?.blockIdRange)
       const matchedBlocks = (blocksByDocument.get(result.documentId) || [])
@@ -157,9 +213,11 @@ export class SourceCitationService {
         pageStart = result.pageStart
         pageEnd = Math.max(result.pageStart, result.pageEnd || result.pageStart)
       }
+      if (evidencePage) pageStart = pageEnd = evidencePage
       const documentOutlines = outlinesByDocument.get(result.documentId) || []
       const isOutlineResult = !chunk
         && result.chunkId <= 0
+        && !pageEvidence
         && result.retrievalKind !== 'section_location'
         && documentOutlines.length > 0
       if (isOutlineResult) {
@@ -250,7 +308,7 @@ export class SourceCitationService {
       const section = !isOutlineResult && metadataSection && metadataSection !== metadataChapter
         ? metadataSection
         : undefined
-      const snippet = result.retrievalKind === 'article_excerpt'
+      const snippet = pageEvidence || result.retrievalKind === 'article_excerpt'
         ? this.buildSnippet([], result.content) : this.buildSnippet(matchedBlocks, chunk?.content || result.content)
 
       citations.push({
@@ -258,7 +316,7 @@ export class SourceCitationService {
         knowledgeBaseId: document.knowledgeBaseId,
         knowledgeBaseName: document.knowledgeBase.name,
         documentId: document.id,
-        chunkId: result.chunkId,
+        chunkId: pageEvidence ? 0 : result.chunkId,
         ...(documentVersionId ? { documentVersionId } : {}),
         ...(version?.versionRef ? { documentVersionRef: version.versionRef } : {}),
         documentName: document.fileName,
@@ -269,6 +327,7 @@ export class SourceCitationService {
         ...(metadataSectionCode ? { sectionCode: metadataSectionCode } : {}),
         ...(pageStart !== undefined ? { pageStart } : {}),
         ...(pageEnd !== undefined ? { pageEnd } : {}),
+        ...(pageEvidence ? { verifiedPdfPage: true as const } : {}),
         snippet,
       })
     }
@@ -325,7 +384,19 @@ export class SourceCitationService {
     return ranked[0].score >= 2 && ranked[0].score > ranked[1].score ? ranked[0].sources : []
   }
 
-  selectForAnswer(answer: string, sources: SourceCitation[]): SourceCitation[] {
+  selectForAnswer(answer: string, sources: SourceCitation[], policy: boolean | 'textbook-pdf' = false): SourceCitation[] {
+    const verifiedPages = policy === 'textbook-pdf' ? sources.filter(source => source.verifiedPdfPage) : []
+    const isPdfExcerpt = (source: SourceCitation) => isPdfCitation(source) && (source.chunkId !== 0 || source.verifiedPdfPage)
+    const verifyPdf = policy === 'textbook-pdf' && sources.some(isPdfExcerpt)
+    const explicitOnly = policy === true || verifyPdf
+    if (explicitOnly) {
+      const opening = answer.trim().replace(/^[-*#>\s]+/, '').split(/[。！？\n]/u, 1)[0]
+      const refusal = policy === true
+        ? /教材资料不足以支持本题|(?:本书|这本书|教材|本册).{0,18}(?:没有|不包含|未涉及|不涉及|未找到)|不在.{0,36}(?:这本书|本书|本册|这册|教材)/u
+        : /教材资料不足以支持本题|(?:教材|课本|本书|本册).{0,10}(?:没有|未找到|未检索到)(?:可(?:核验|核对)的|(?:能)?(?:支持|回答)本题的|本题所需的|与本题相关的)(?:原文|资料|片段|依据)/u
+      if (refusal.test(opening)) return []
+    }
+    if (verifiedPages.length) return verifiedPages
     const labels = new Set<string>()
     const normalizedAnswer = answer.normalize('NFKC')
       .replace(/[【〔]/g, '[')
@@ -341,9 +412,157 @@ export class SourceCitationService {
       for (const match of bracket[0].matchAll(/\bS(\d+)\b/gi)) labels.add(`S${Number(match[1])}`)
     }
     const selected = sources.filter(source => labels.has(source.citationLabel))
+    if (verifyPdf) {
+      const claims = [...normalizedAnswer.replace(/\*\*/g, '').matchAll(pdfPageClaim)].map(([, pages, adjacentLabels]) => ({
+        ranges: pages.split(new RegExp(pageListSeparator)).map(page => {
+          const [, first, last = first] = pageBounds.exec(page.trim()) ?? []
+          const [start, end] = [first, last].map(digits => /^\d+$/.test(digits ?? '') ? Number(digits) : NaN)
+          return { start, end }
+        }),
+        labels: Array.from(adjacentLabels.matchAll(/\[S(\d+)\]/gi), ([, label]) => `S${Number(label)}`),
+      }))
+      return selected.filter(source => {
+        if (!isPdfExcerpt(source)) return true
+        const { pageStart, pageEnd = pageStart } = source
+        if (!pageStart || !pageEnd || !Number.isSafeInteger(pageStart) || !Number.isSafeInteger(pageEnd)
+          || pageStart < 1 || pageEnd < pageStart) return false
+        // The current reply can contradict an index match, but cannot supply a new source or move its link.
+        const linked = claims.filter(claim => claim.labels.includes(source.citationLabel))
+        const applicable = linked.length > 0 ? linked : claims
+        return applicable.length === 0 || applicable.some(claim => claim.ranges.some(({ start, end }) =>
+          Number.isSafeInteger(start) && Number.isSafeInteger(end) && start > 0 && start <= end
+          && start <= pageEnd && end >= pageStart))
+      })
+    }
     // 模型偶尔会遗漏 [S1]，但检索已经命中了授权教材。此时仍须保留
     // 一个可核验的来源入口，不能把“没有引用编号”伪装成“没有来源”。
-    return selected.length > 0 ? selected : sources.slice(0, 3)
+    return explicitOnly || selected.length > 0 ? selected : sources.slice(0, 3)
+  }
+
+  async completeOriginalPageReply({ question, previousQuestion = '', previousAnswer = '', chunks, candidates, knowledgeBaseId }: OriginalPageRequest): Promise<{
+    content: string
+    sources: SourceCitation[]
+  } | undefined> {
+    const request = question.slice(0, 1200).normalize('NFKC')
+    const earlierQuestion = previousQuestion.slice(0, 1200).normalize('NFKC')
+    const earlierAnswer = previousAnswer.slice(0, 1500).normalize('NFKC')
+    const refersBack = /刚才|上(?:一轮|面|文)|前面|上述|那(?:两|几|些)处/u.test(request)
+    const currentUnits = requestedEnglishUnits(request)
+    const units = currentUnits.size || !refersBack ? currentUnits : requestedEnglishUnits(earlierQuestion)
+    const [unit] = units
+    const topic = refersBack ? `${request}\n${earlierQuestion}` : request
+    const asksForTitle = /标题|单元名|\btitle\b/iu.test(topic)
+    const asksForActivity = calligraphyTopic.test(request)
+      || (refersBack && /活动|兴趣|爱好|休闲|\bactivity\b/iu.test(topic) && calligraphyTopic.test(earlierAnswer))
+    if (units.size !== 1 || unit < 1 || !asksForTitle || !asksForActivity) return
+
+    const unavailable = { content: originalPageUnavailable, sources: [] }
+    const priorTitleText = englishWords(earlierAnswer)
+    const originals = await this.readEnglishUnitPages(unit, knowledgeBaseId, chunks, candidates)
+    const evidence = originals.flatMap(({ chunk, source }) => {
+      const text = chunk.content.slice(0, 6000).normalize('NFKC')
+      const title = englishUnitHeadings(text, unit).some(heading => priorTitleText.includes(englishWords(heading)))
+      const activity = text.split(/[.!?;。！？；\n]/u).some(line => calligraphyActivity.test(line)
+        && !/不(?:会|能|要|练)|没有|禁止|\b(?:not|never|no|cannot|without|[a-z]+n['’]t)\b/iu.test(line))
+      return title || activity ? [{ source, title, activity }] : []
+    })
+    evidence.sort((left, right) => left.source.pageStart - right.source.pageStart)
+    const title = evidence.find(item => item.title)?.source
+    const activity = evidence.find(item => item.activity)?.source
+    if (!title || !activity || evidence.some(item => !this.sameEdition(item.source, title))) return unavailable
+    const pages = title.pageStart === activity.pageStart ? [title] : [title, activity]
+    const sources = pages.map((source, index) => ({ ...source, citationLabel: `S${index + 1}` }))
+    const roles = sources.length === 1 ? ['单元标题和该活动'] : ['单元标题', '该活动']
+    const locations = sources.map((source, index) => `- ${roles[index]}见 PDF 物理第 ${source.pageStart} 页 [${source.citationLabel}]`)
+    return { content: `可点击下方的同版教材原页。\n\n${locations.join('\n')}`, sources }
+  }
+
+  private sameEdition(left: SourceCitation, right: SourceCitation): boolean {
+    return left.knowledgeBaseId === right.knowledgeBaseId && left.documentId === right.documentId
+      && left.documentVersionId === right.documentVersionId && left.fileHash === right.fileHash
+  }
+
+  async prepareUnitExamplePages(unit: number, knowledgeBaseId: number, chunks: ChunkResult[], candidates: SourceCitation[]) {
+    const pages = await this.readEnglishUnitPages(unit, knowledgeBaseId, chunks, candidates)
+    const heading = pages.find(({ chunk, source }) => {
+      const chapterNames = englishUnitHeadings(chunk.chapterPath || source.chapter || '', unit).map(englishWords)
+      return englishUnitHeadings(chunk.content.normalize('NFKC'), unit)
+        .some(title => !chapterNames.length || chapterNames.includes(englishWords(title)))
+    })
+    const distinctPages = new Map<number, typeof pages[number]>()
+    if (heading && pages.every(({ source }) => this.sameEdition(source, heading.source))) {
+      for (const page of [heading, ...pages.filter(({ chunk }) => hasEnglishUnitActivity(chunk.content))]) {
+        const physicalPage = page.source.pageStart
+        const prior = distinctPages.get(physicalPage)
+        if (!prior) distinctPages.set(physicalPage, page)
+        else if (!prior.chunk.content.includes(page.chunk.content)) {
+          const content = `${prior.chunk.content}\n${page.chunk.content}`
+          distinctPages.set(physicalPage, {
+            chunk: { ...prior.chunk, content },
+            source: { ...prior.source, snippet: this.buildSnippet([], content) },
+          })
+        }
+      }
+    }
+    const originals = [...distinctPages.values()].slice(0, 5)
+    return {
+      chunks: originals.map(page => page.chunk),
+      sources: originals.map(({ source }, index) => ({ ...source, citationLabel: `S${index + 1}` })),
+    }
+  }
+
+  private async readEnglishUnitPages(unit: number, knowledgeBaseId: number, chunks: readonly ChunkResult[], candidates: readonly SourceCitation[]) {
+    const scoped = await Promise.all(candidates.map(async source => {
+      if (source.knowledgeBaseId !== knowledgeBaseId || source.chunkId <= 0 || !source.documentVersionId
+        || !isPdfCitation(source) || !/^[a-f0-9]{64}$/iu.test(source.fileHash)) return []
+      const chunk = chunks.find(ch => ch.chunkId === source.chunkId && ch.documentId === source.documentId
+        && ch.documentVersionId === source.documentVersionId && ch.knowledgeBaseId === knowledgeBaseId
+        && (!ch.retrievalKind || ch.retrievalKind === 'physical_page'))
+      if (!chunk) return []
+      const section = [chunk.chapterPath, chunk.sectionPath, source.chapter, source.section].filter(Boolean).join('\n')
+      const pages = await this.originalPageExcerpts(chunk, source)
+      return pages.filter(({ text }) => supportsEnglishUnitPage(text.slice(0, 6000).normalize('NFKC'), section, unit)).map(({ text, source: pageSource }) => ({
+        chunk: { ...chunk, content: text, pageStart: pageSource.pageStart, pageEnd: pageSource.pageEnd },
+        source: pageSource,
+      }))
+    }))
+    return scoped.flat()
+  }
+
+  private async originalPageExcerpts(chunk: ChunkResult, source: SourceCitation) {
+    const { pageStart, pageEnd = pageStart, documentId, documentVersionId, fileHash, knowledgeBaseId } = source
+    if (pageStart === undefined || pageEnd === undefined || !Number.isSafeInteger(pageStart)
+      || !Number.isSafeInteger(pageEnd) || pageStart <= 0 || pageEnd < pageStart) return []
+    if (!documentVersionId) return []
+
+    // A chunk page range does not establish that its text came from the original PDF.
+    const indexedChunk = await this.prisma.documentVersionChunk.findFirst({
+      where: { id: source.chunkId, documentVersionId,
+        documentVersion: { documentId, status: 'ready', sourceFileHash: fileHash, document: { knowledgeBaseId } } },
+      select: { blockIdRange: true },
+    })
+    const indices = this.readBlockIndices(indexedChunk?.blockIdRange)
+    if (!indices.length) return []
+    const blocks = await this.prisma.documentVersionBlock.findMany({
+      where: { documentVersionId, blockIndex: { in: indices }, isRagEligible: true },
+      select: { content: true, source: true }, orderBy: { blockIndex: 'asc' },
+    })
+    const excerpts = new Map<number, string[]>()
+    for (const block of blocks) {
+      const metadata = readTextbookBlockSourceMetadata(block.source)
+      if (metadata.sourceOnly || metadata.ragEligible === false || metadata.contentRole === 'knowledge_point_ai_summary') continue
+      const pages = readBlockSourcePages(block.source)
+      const [page] = pages
+      if (pages.length !== 1 || page < Math.max(pageStart, chunk.pageStart ?? pageStart)
+        || page > Math.min(pageEnd, chunk.pageEnd ?? pageEnd)) continue
+      const texts = excerpts.get(page) ?? []
+      texts.push(block.content)
+      excerpts.set(page, texts)
+    }
+    return [...excerpts].map(([page, texts]) => {
+      const text = texts.join('\n')
+      return { text, source: { ...source, pageStart: page, pageEnd: page, snippet: this.buildSnippet([], text) } }
+    })
   }
 
   private findOutline(outlines: any[], chunkIndex?: number, page?: number): any | undefined {

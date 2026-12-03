@@ -7,8 +7,19 @@ export type CorrectionResult = Record<string, unknown> & {
 }
 
 export type WrongQuestionOption = { label: string; content: string }
+type CatalogKnowledgePoint = { ref: string; name: string; chapterTitle?: string }
+export type WrongQuestionReviewSchedule = {
+  cycleId: number
+  firstDate: string
+  finalDate: string
+  completedThrough: 0 | 3 | 7
+  next: { round: 3 | 7; dueDate: string; isDue: boolean } | null
+}
+
 export type WrongQuestionItem = {
+  reviewSchedule?: WrongQuestionReviewSchedule
   notebookId?: number | null
+  canCorrectOriginal?: true
   coachingStarted?: boolean
   coachingCompletedAt?: string
   id: number
@@ -20,6 +31,7 @@ export type WrongQuestionItem = {
   sourceLessonTitle: string
   knowledgePoints: string[]
   knowledgePointStatus: 'matched' | 'pending' | 'missing'
+  catalogKnowledgePoints?: CatalogKnowledgePoint[]
   hasSourceImage: boolean
   options: WrongQuestionOption[]
   userAnswer: string
@@ -28,6 +40,7 @@ export type WrongQuestionItem = {
   errorReason: string
   createdAt: string
   wrongCount: number
+  errorOccurrenceCount?: number
   isResolved: boolean
 }
 export type ReviewQuestion = { id: number; type: string; title: string; options: WrongQuestionOption[] }
@@ -99,7 +112,74 @@ function decodeOptions(value: unknown): WrongQuestionOption[] {
   })
 }
 
+function decodeCatalogKnowledgePoints(value: unknown): CatalogKnowledgePoint[] {
+  if (!Array.isArray(value)) return []
+  const points = new Map<string, CatalogKnowledgePoint>()
+  for (const point of value) {
+    if (!isRecord(point) || typeof point.ref !== 'string' || typeof point.name !== 'string' || !point.name.trim()) continue
+    const match = /^knowledge-point:([1-9]\d*)$/.exec(point.ref)
+    if (!match || !Number.isSafeInteger(Number(match[1])) || points.has(point.ref)) continue
+    const chapterTitle = typeof point.chapterTitle === 'string' ? point.chapterTitle.trim() : ''
+    points.set(point.ref, { ref: point.ref, name: point.name.trim(), ...(chapterTitle ? { chapterTitle } : {}) })
+  }
+  return [...points.values()]
+}
+
+function wrongQuestionId(value: unknown): number {
+  if (typeof value !== 'string') invalidResponse()
+  const match = /^wrong-question:([1-9]\d*)$/.exec(value)
+  if (!match) invalidResponse()
+  return positiveId(Number(match[1]))
+}
+
+function reviewDate(value: unknown): string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) invalidResponse()
+  return value
+}
+
+function decodeReviewSchedule(value: unknown): WrongQuestionReviewSchedule {
+  if (!isRecord(value)) invalidResponse()
+  const { next, completedThrough } = value
+  if (completedThrough !== 0 && completedThrough !== 3 && completedThrough !== 7) invalidResponse()
+  let nextRound: WrongQuestionReviewSchedule['next'] = null
+  if (next !== null) {
+    if (!isRecord(next) || (next.round !== 3 && next.round !== 7) || typeof next.isDue !== 'boolean') invalidResponse()
+    nextRound = { round: next.round, dueDate: reviewDate(next.dueDate), isDue: next.isDue }
+  }
+  return {
+    cycleId: positiveId(value.cycleId), firstDate: reviewDate(value.firstDate), finalDate: reviewDate(value.finalDate),
+    completedThrough, next: nextRound,
+  }
+}
+
+export function wrongQuestionReviewRoute(id: number, from: 'home' | 'today', mobile = false) {
+  return { path: '/student/wrong-book', query: { review: String(id), from, home: mobile ? 'mobile' : undefined } }
+}
+
+export const dueWrongQuestionReviewRoute = {
+  path: '/student/wrong-book',
+  query: { status: 'resolved', reviewDue: '1' },
+}
+
+type NextWrongQuestionReview = {
+  title: string
+  correctionDate: string
+  dueDate: string
+  round: 3 | 7
+  isDueToday: boolean
+}
+
+function decodeNextReview(value: unknown): NextWrongQuestionReview {
+  if (!isRecord(value)) invalidResponse()
+  const { title, round, isDueToday } = value
+  if (typeof title !== 'string' || (round !== 3 && round !== 7) || typeof isDueToday !== 'boolean') invalidResponse()
+  return { title, round, isDueToday, correctionDate: reviewDate(value.correctionDate), dueDate: reviewDate(value.dueDate) }
+}
+
 export type WrongQuestionSummary = {
+  nextReview?: NextWrongQuestionReview
+  reviewDueCount?: number
+  nextReviewWrongId?: number | null
   pendingCount: number
   resolvedCount: number
   nextWrongId: number | null
@@ -112,18 +192,20 @@ export function decodeWrongQuestionSummary(value: unknown): WrongQuestionSummary
   for (const key of ['pendingCount', 'resolvedCount']) {
     if (!Number.isSafeInteger(value[key]) || (value[key] as number) < 0) invalidResponse()
   }
-  let nextWrongId: number | null = null
-  if (value.nextWrongRef !== null) {
-    const match = /^wrong-question:([1-9]\d*)$/.exec(String(value.nextWrongRef))
-    if (!match) invalidResponse()
-    nextWrongId = Number(match[1])
-  }
+  const nextWrongId = value.nextWrongRef === null ? null : wrongQuestionId(value.nextWrongRef)
+  const hasReviewSummary = value.reviewDueCount !== undefined && value.nextReviewWrongRef !== undefined
+  const reviewDueCount = hasReviewSummary ? count(value.reviewDueCount) : 0
+  const nextReviewWrongId = hasReviewSummary && value.nextReviewWrongRef !== null ? wrongQuestionId(value.nextReviewWrongRef) : null
+  if ((reviewDueCount > 0) !== (nextReviewWrongId !== null)) invalidResponse()
+  const nextReview = nextReviewWrongId !== null && value.nextReview != null ? decodeNextReview(value.nextReview) : undefined
   if (typeof value.nextWrongCoachingStarted !== 'boolean') invalidResponse()
   if (nextWrongId === null && value.nextWrongCoachingStarted) invalidResponse()
   return {
     pendingCount: value.pendingCount as number,
     resolvedCount: value.resolvedCount as number,
     nextWrongId,
+    ...(hasReviewSummary ? { reviewDueCount, nextReviewWrongId } : {}),
+    ...(nextReview ? { nextReview } : {}),
     nextWrongCoachingStarted: value.nextWrongCoachingStarted as boolean,
   }
 }
@@ -137,8 +219,12 @@ export function decodeWrongQuestionList(value: unknown): WrongQuestionItem[] {  
     ids.add(id)
     const knowledgePoints = view.knowledgePoints ?? []
     if (!Array.isArray(knowledgePoints) || knowledgePoints.some(point => typeof point !== 'string')) invalidResponse()
+    const errorOccurrenceCount = view.errorOccurrenceCount == null ? null : count(view.errorOccurrenceCount)
+    const catalogKnowledgePoints = decodeCatalogKnowledgePoints(view.catalogKnowledgePoints)
     return {
       id, questionId: positiveId(view.questionId), isResolved: view.isResolved,
+      ...(view.reviewSchedule == null ? {} : { reviewSchedule: decodeReviewSchedule(view.reviewSchedule) }),
+      ...(view.canCorrectOriginal === true && view.isResolved === false ? { canCorrectOriginal: true as const } : {}),
       notebookId: view.notebookId == null ? null : positiveId(view.notebookId),
       coachingStarted: view.coachingStarted === true,
       ...(typeof view.coachingCompletedAt === 'string' && Number.isFinite(Date.parse(view.coachingCompletedAt)) ? { coachingCompletedAt: view.coachingCompletedAt } : {}),
@@ -146,12 +232,46 @@ export function decodeWrongQuestionList(value: unknown): WrongQuestionItem[] {  
       subject: optionalText(view.subject), sourceCourseName: optionalText(view.sourceCourseName),
       sourceLessonTitle: optionalText(view.sourceLessonTitle), knowledgePoints: [...knowledgePoints],
       knowledgePointStatus: knowledgePointStatus(view.knowledgePointStatus),
+      ...(catalogKnowledgePoints.length ? { catalogKnowledgePoints } : {}),
       hasSourceImage: view.hasSourceImage === true,
       options: decodeOptions(view.options), userAnswer: optionalText(view.userAnswer),
       correctAnswer: optionalText(view.correctAnswer), analysis: optionalText(view.analysis),
       errorReason: optionalText(view.errorReason), createdAt: optionalText(view.createdAt),
       wrongCount: count(view.wrongCount),
+      ...(errorOccurrenceCount !== null && errorOccurrenceCount > 0 ? { errorOccurrenceCount } : {}),
     }
+  })
+}
+
+export function prioritizeWrongQuestions(items: WrongQuestionItem[]): WrongQuestionItem[] {
+  const rank = (item: WrongQuestionItem) => {
+    const statusRank = item.isResolved ? 2 : 0
+    const recurrenceRank = (item.errorOccurrenceCount ?? 0) >= 2 ? 0 : 1
+    return statusRank + recurrenceRank
+  }
+  return [...items].sort((left, right) => rank(left) - rank(right))
+}
+
+export function groupWrongQuestionsByKnowledgePoint(items: WrongQuestionItem[]) {
+  const groups = new Map<string, { ref: string; label: string; pending: number; repeated: number; unknown: boolean }>()
+  for (const item of items) {
+    for (const point of item.catalogKnowledgePoints ?? []) {
+      let group = groups.get(point.ref)
+      if (!group) {
+        group = { ref: point.ref, label: point.chapterTitle ? `${point.name} · ${point.chapterTitle}` : point.name, pending: 0, repeated: 0, unknown: false }
+        groups.set(point.ref, group)
+      }
+      if (!item.isResolved) group.pending++
+      if (item.errorOccurrenceCount === undefined) group.unknown = true
+      else if (item.errorOccurrenceCount >= 2) group.repeated++
+    }
+  }
+  const labelCounts = new Map<string, number>()
+  for (const group of groups.values()) labelCounts.set(group.label, (labelCounts.get(group.label) ?? 0) + 1)
+  return [...groups.values()].map(group => {
+    const label = (labelCounts.get(group.label) ?? 0) > 1 ? `${group.label}（目录 ${group.ref.split(':')[1]}）` : group.label
+    const repeated = group.repeated > 0 || !group.unknown ? ` · ${group.unknown ? '已知复错' : '复错'} ${group.repeated} 题` : ''
+    return { ref: group.ref, label, summary: `待订正 ${group.pending} 题${repeated}` }
   })
 }
 

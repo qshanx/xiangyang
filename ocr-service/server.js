@@ -83,12 +83,15 @@ app.post('/ocr', receiveOcrUpload, async (req, res) => {
     try {
       const imagePages = prepareUploadedImagePage(filePath, req.file.mimetype, imageTempDir);
       if (imagePages) {
-        if (req.get('x-xiangyang-photo-layout') === '1') {
-          const layout = await recognizePhotoLayout(imagePages[0], {
-            platform: process.platform,
+        const layoutMode = req.get('x-xiangyang-photo-layout');
+        if (layoutMode === '1' || layoutMode === 'angle_choices') {
+          const angleChoices = layoutMode === 'angle_choices';
+          const result = await recognizePhotoLayout(imagePages[0], {
+            platform: process.platform, angleChoices,
             runAppleVisionBatch: (images, signal) => runAppleVisionBatch(images, 20000, true, signal),
           });
-          return res.json({ success: true, pages: 1, text: layout.lines.map(line => line.text).join('\n'), layout });
+          return res.json(angleChoices ? { success: true, pages: 1, layouts: result }
+            : { success: true, pages: 1, text: result.lines.map(line => line.text).join('\n'), layout: result });
         }
         const ocrResult = await recognizeImages(imagePages, 1);
         const fullText = aggregatePhysicalPages(ocrResult.pages);
@@ -104,7 +107,7 @@ app.post('/ocr', receiveOcrUpload, async (req, res) => {
     } finally {
       try { fs.rmSync(imageTempDir, { recursive: true }); } catch {}
     }
-    if (req.get('x-xiangyang-photo-layout') === '1') return res.status(400).json({ success: false, error: '题框定位仅支持单张图片', pages: 0, text: '' });
+    if (['1', 'angle_choices'].includes(req.get('x-xiangyang-photo-layout'))) return res.status(400).json({ success: false, error: '题框定位仅支持单张图片', pages: 0, text: '' });
     if (req.file.mimetype !== 'application/pdf') throw new Error('不支持的试卷文件类型');
 
     const pageCount = await getPageCount(filePath);
@@ -190,7 +193,7 @@ app.post('/ocr', receiveOcrUpload, async (req, res) => {
 function cleanup(fp) { try { fs.unlinkSync(fp); } catch {} }
 
 function receiveOcrUpload(req, res, next) {
-  const middleware = req.get('x-xiangyang-paper-assessment') === '1' || req.get('x-xiangyang-photo-layout') === '1'
+  const middleware = req.get('x-xiangyang-paper-assessment') === '1' || ['1', 'angle_choices'].includes(req.get('x-xiangyang-photo-layout'))
     ? paperUpload.single('file')
     : upload.single('file');
   middleware(req, res, error => {

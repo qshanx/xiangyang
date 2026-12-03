@@ -1,7 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { createSessionEpochGate } from '../src/modules/auth-session.ts'
+import vm from 'node:vm'
+import ts from 'typescript'
+import * as vue from 'vue'
+import * as pinia from 'pinia'
+import * as sessionGate from '../src/modules/auth-session.ts'
+const { createSessionEpochGate } = sessionGate
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8')
 
@@ -17,6 +22,56 @@ test('coach late responses are stale during and after an identity transition', (
   assert.equal(gate.completeTransition(transition, () => {}), true)
   assert.equal(gate.isCurrent(during), false, 'late responses from the previous identity cannot enter either coach')
   assert.equal(gate.isCurrent(gate.capture()), true)
+})
+
+function roleSwitchFixture() {
+  const requests = []
+  const storage = new Map([['xy-token', 'synthetic-original']])
+  const request = { post: (_url, { role }) => new Promise((resolve, reject) => requests.push({ role, resolve, reject })) }
+  const modules = { vue, pinia, '@/modules/auth-session': sessionGate,
+    '@/api/request': { __esModule: true, default: request, setSessionInvalidationHandler() {} } }
+  const exports = {}
+  const compiled = ts.transpileModule(read('../src/stores/auth.ts'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, esModuleInterop: true, target: ts.ScriptTarget.ES2022 },
+  })
+  vm.runInNewContext(compiled.outputText, {
+    exports, require: id => modules[id],
+    window: { addEventListener() {} },
+    localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) },
+  })
+  const complete = index => requests[index].resolve({
+    accessToken: 'synthetic-' + requests[index].role, activeRole: requests[index].role, availableRoles: ['teacher', 'student'],
+  })
+  return { store: exports.useAuthStore(pinia.createPinia()), requests, storage, complete }
+}
+
+for (const response of ['success', 'failure']) {
+  test('older role switch ' + response + ' cannot erase the newer authenticated session', async () => {
+    const { store, requests, storage, complete } = roleSwitchFixture()
+    const previous = store.switchActiveRole('student').then(value => ({ value }), error => ({ error }))
+    const latest = store.switchActiveRole('teacher')
+    complete(1)
+    const applied = await latest
+    assert.equal(store.activeRole, 'teacher')
+    if (response === 'success') complete(0)
+    else requests[0].reject(new Error('synthetic request failure'))
+    const stale = await previous
+    assert.equal(store.activeRole, 'teacher')
+    assert.equal(storage.get('xy-token'), 'synthetic-teacher')
+    assert.equal(stale.value, null)
+    assert.equal(sessionGate.isSessionEpochCurrent(applied.epoch), true)
+    store.logout()
+    assert.equal(sessionGate.isSessionEpochCurrent(applied.epoch), false)
+  })
+}
+
+test('current role switch failure clears the session and rejects', async () => {
+  const { store, requests, storage } = roleSwitchFixture()
+  const pending = store.switchActiveRole('teacher')
+  requests[0].reject(new Error('synthetic request failure'))
+  await assert.rejects(pending, /synthetic request failure/)
+  assert.equal(store.isLoggedIn, false)
+  assert.equal(storage.has('xy-token'), false)
 })
 
 test('auth store treats server activeRole as authority across login, restore and switch', () => {

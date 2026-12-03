@@ -35,7 +35,7 @@ export class ProjectsService {
               knowledgeBases: true,
               prompts: true,
               models: true,
-              classes: { where: { status: 1 } },
+              classes: { where: { status: 1, class: { teachingOwnerId: null } } },
               students: { where: { status: 1 } },
               teachers: true,
             },
@@ -115,7 +115,7 @@ export class ProjectsService {
             knowledgeBases: true,
             prompts: true,
             models: true,
-            classes: { where: { status: 1 } },
+            classes: { where: { status: 1, class: { teachingOwnerId: null } } },
             students: { where: { status: 1 } },
           },
         },
@@ -283,7 +283,7 @@ export class ProjectsService {
     // 分配班级 — 验证班级存在后再写入
     if (dto.classIds && dto.classIds.length > 0) {
       const validClasses = await this.prisma.class.findMany({
-        where: { id: { in: dto.classIds }, status: 1 },
+        where: { id: { in: dto.classIds }, status: 1, teachingOwnerId: null },
         select: { id: true },
       })
       const validIds = new Set(validClasses.map(c => c.id))
@@ -349,12 +349,12 @@ export class ProjectsService {
     // 更新班级分配（年级一致性校验已移除，classIds 仅作兼容）
     if (dto.classIds !== undefined) {
       await this.prisma.projectClass.updateMany({
-        where: { projectId: id, status: 1 },
+        where: { projectId: id, status: 1, class: { teachingOwnerId: null } },
         data: { status: 0 },
       })
 
       const validClasses = await this.prisma.class.findMany({
-        where: { id: { in: dto.classIds }, status: 1 },
+        where: { id: { in: dto.classIds }, status: 1, teachingOwnerId: null },
         select: { id: true },
       })
       const validIds = new Set(validClasses.map(c => c.id))
@@ -471,7 +471,7 @@ export class ProjectsService {
       // 学生数：有 studentProfile 的用户
       this.prisma.studentProfile.count(),
       // 班级数
-      this.prisma.class.count({ where: { status: 1 } }),
+      this.prisma.class.count({ where: { status: 1, teachingOwnerId: null } }),
       // 课程数（排除已归档）
       this.prisma.course.count({ where: { status: { not: 2 } } }),
       // 知识库数
@@ -582,7 +582,7 @@ export class ProjectsService {
     if (!project) throw new NotFoundException('教学项目不存在')
 
     const rows = await this.prisma.projectClass.findMany({
-      where: { projectId, status: 1 },
+      where: { projectId, status: 1, class: { teachingOwnerId: null } },
       include: {
         class: {
           include: {
@@ -625,22 +625,17 @@ export class ProjectsService {
     const project = await this.prisma.project.findUnique({ where: { id: projectId } })
     if (!project) throw new NotFoundException('教学项目不存在')
 
-    // 校验班级年级与项目年级一致（只允许同年级绑定）
-    if (project.gradeId && dto.classIds.length > 0) {
-      const classes = await this.prisma.class.findMany({
-        where: { id: { in: dto.classIds } },
-        select: { id: true, gradeId: true },
-      })
-      const validIds = new Set(classes.filter(c => c.gradeId === project.gradeId).map(c => c.id))
-      const skipped = dto.classIds.filter(id => !validIds.has(id))
-      if (skipped.length > 0) {
-        this.logger.warn(`跳过非当前年级班级: ${skipped.join(',')}`)
-      }
-      dto.classIds = dto.classIds.filter(id => validIds.has(id))
-    }
+    const classes = await this.prisma.class.findMany({
+      where: {
+        id: { in: dto.classIds },
+        teachingOwnerId: null,
+        ...(project.gradeId ? { gradeId: project.gradeId } : {}),
+      },
+      select: { id: true },
+    })
 
     let bound = 0
-    for (const classId of dto.classIds) {
+    for (const { id: classId } of classes) {
       const existing = await this.prisma.projectClass.findUnique({
         where: { projectId_classId: { projectId, classId } },
       })
@@ -661,7 +656,7 @@ export class ProjectsService {
 
   async unbindClass(projectId: number, classId: number) {
     const pc = await this.prisma.projectClass.findUnique({
-      where: { projectId_classId: { projectId, classId } },
+      where: { projectId_classId: { projectId, classId }, class: { teachingOwnerId: null } },
     })
     if (!pc) throw new NotFoundException('该班级未分配到此教学项目')
     await this.prisma.projectClass.update({ where: { id: pc.id }, data: { status: 0 } })

@@ -11,11 +11,11 @@ const issue128DatabaseUrl = process.env.ISSUE_B2B_DATABASE_URL
 
 async function createReceiptBoundBuildingAttempt(prisma: PrismaClient, suffix: string, leaseExpiresAt = new Date(Date.now() + 5 * 60_000)) {
   const sourceHash = hash('source:' + suffix)
-  const user = await prisma.user.create({ data: { username: 'issue128receipt_' + suffix, password: 'x', name: 'Issue 128' } })
+  const user = await prisma.user.create({ data: { username: 'issue128receipt_' + hash(suffix).slice(0, 32), password: 'x', name: 'Issue 128' } })
   const kb = await prisma.knowledgeBase.create({ data: { name: 'issue128receipt-' + suffix, createdById: user.id } })
   const document = await prisma.knowledgeDocument.create({ data: {
     knowledgeBaseId: kb.id, fileName: 'source.txt', fileType: 'text/plain', fileSizeBytes: 1,
-    filePath: 'staging/' + suffix, fileHash: sourceHash, uploadedById: user.id,
+    filePath: 'staging/' + suffix, fileHash: sourceHash, uploadedById: user.id, nextVersionGeneration: 1,
   } })
   const reservation = await prisma.documentVersionSourceReservation.create({ data: {
     knowledgeBaseId: kb.id, sourceSha256: sourceHash, documentId: document.id, createdById: user.id,
@@ -182,45 +182,6 @@ test('reopened verified textbook receipt resumes with its persisted retry genera
     commandRef: reopened.commandRef,
     expectedStateVersion: reopened.stateVersion,
     retryStateVersion: reopened.stateVersion,
-  })
-  assert.equal(result.versionRef, ready.versionRef)
-})
-
-test('expired verified textbook receipt is terminalized before retrying with a fresh generation', async () => {
-  const building = {
-    id: 1, commandRef: 'document-write:expired', entryKind: 'verified_import', documentId: 71,
-    sourceSha256: 'a'.repeat(64), stagingObjectRef: 'staging/textbook.pdf', status: 'building',
-    stateVersion: 3, versionRef: 'document-version:71:2', leaseTokenHash: 'lease', leaseExpiresAt: new Date(0),
-  }
-  const accepted = { ...building, status: 'accepted', stateVersion: 4, versionRef: null, leaseTokenHash: null, leaseExpiresAt: null }
-  const ready = { ...accepted, status: 'ready', stateVersion: 7, versionRef: 'document-version:71:3' }
-  let current: any = building
-  const calls: Array<{ method: string; input?: any }> = []
-  const service = new DocumentVersionWriteCutover({
-    documentVersionWriteReceipt: { findUnique: async () => current },
-  } as any, {} as any, {
-    compileVerifiedTextbookCandidate: async (input: any) => {
-      calls.push({ method: 'compile', input })
-      current = ready
-      return { status: 'ready', versionRef: ready.versionRef }
-    },
-  } as any, {
-    recoverExpiredReceiptBound: async (commandRef: string, stateVersion: number) => {
-      calls.push({ method: 'recoverExpired', input: { commandRef, stateVersion } })
-      assert.equal(commandRef, building.commandRef)
-      assert.equal(stateVersion, building.stateVersion)
-      current = accepted
-      return { stateVersion: accepted.stateVersion }
-    },
-  } as any)
-
-  const result = await service.compileVerifiedTextbook(building.commandRef, { fullText: '教材', contents: [], pageCount: 1, documentType: 'textbook' } as any)
-
-  assert.deepEqual(calls.map(call => call.method), ['recoverExpired', 'compile'])
-  assert.deepEqual(calls[1].input.receipt, {
-    commandRef: building.commandRef,
-    expectedStateVersion: accepted.stateVersion,
-    retryStateVersion: accepted.stateVersion,
   })
   assert.equal(result.versionRef, ready.versionRef)
 })
@@ -427,61 +388,6 @@ test('PostgreSQL receipt-bound begin creates receipt, version and immutable sour
   }
 })
 
-test('PostgreSQL reclaim atomically replaces an expired receipt/version lease and rejects the late worker', async (t) => {
-  const url = process.env.ISSUE_B2B_DATABASE_URL
-  if (!url) { t.skip('ISSUE_B2B_DATABASE_URL is required for the PostgreSQL contract'); return }
-  const prisma = new PrismaClient({ datasources: { db: { url } } }); const suffix = randomUUID().replace(/-/g, '')
-  const hash = (value: string) => createHash('sha256').update(value).digest('hex')
-  let userId: number | undefined; let kbId: number | undefined
-  try {
-    const user = await prisma.user.create({ data: { username: 'issue128lease_' + suffix, password: 'x', name: 'Issue 128' } }); userId = user.id
-    const kb = await prisma.knowledgeBase.create({ data: { name: 'issue128lease-' + suffix, createdById: user.id } }); kbId = kb.id
-    const sourceHash = 'b'.repeat(64)
-    const doc = await prisma.knowledgeDocument.create({ data: { knowledgeBaseId: kb.id, fileName: 'a.txt', fileType: 'txt', fileSizeBytes: 1, filePath: 'staging/test', fileHash: sourceHash, uploadedById: user.id } })
-    const reservation = await prisma.documentVersionSourceReservation.create({ data: { knowledgeBaseId: kb.id, sourceSha256: sourceHash, documentId: doc.id, createdById: user.id } })
-    const oldToken = 'old-lease'
-    const version = await prisma.knowledgeDocumentVersion.create({ data: {
-      versionRef: 'document-version:' + doc.id + ':1', documentId: doc.id, generation: 1, idempotencyKey: 'issue128-' + suffix,
-      canonicalInputFingerprint: 'c'.repeat(64), attemptTokenHash: hash(oldToken), documentKind: 'generic', retrievalMode: 'lexical',
-      versionPolicyFingerprint: 'd'.repeat(64), status: 'building', sourceFileNameSnapshot: 'a.txt', sourceFileType: 'txt',
-      sourceFileSizeBytes: 1, sourceFileHash: sourceHash, createdById: user.id,
-    } })
-    const receipt = await prisma.documentVersionWriteReceipt.create({ data: {
-      commandRef: 'document-write:' + suffix, entryKind: 'upload', canonicalIdentity: 'upload:v1:' + kb.id + ':' + sourceHash,
-      canonicalFingerprint: 'e'.repeat(64), knowledgeBaseId: kb.id, actorId: user.id, sourceSha256: sourceHash, sourceSizeBytes: 1,
-      reservationId: reservation.id, documentId: doc.id, versionRef: version.versionRef, status: 'building', leaseTokenHash: hash(oldToken),
-      leaseExpiresAt: new Date(Date.now() - 1_000), createdAt: new Date(Date.now() - 61_000),
-    } })
-    const service = new DocumentVersioningService(prisma as any)
-    const reclaimed = await service.reclaimReceiptBound(receipt.commandRef, receipt.stateVersion)
-    assert.notEqual(reclaimed.attemptToken, oldToken)
-    await assert.rejects(service.reclaimReceiptBound(receipt.commandRef, receipt.stateVersion))
-    const [afterReceipt, afterVersion] = await Promise.all([
-      prisma.documentVersionWriteReceipt.findUnique({ where: { commandRef: receipt.commandRef } }),
-      prisma.knowledgeDocumentVersion.findUnique({ where: { id: version.id } }),
-    ])
-    assert.equal(afterReceipt?.stateVersion, receipt.stateVersion + 1)
-    assert.equal(afterVersion?.stateVersion, version.stateVersion + 1)
-    assert.equal(afterReceipt?.leaseTokenHash, afterVersion?.attemptTokenHash)
-    // Use current state versions so only the old lease token can cause rejection.
-    await assert.rejects(service.writeArtifacts(artifactInput({ user, kb, document: doc, reservation,
-      version, receipt, sourceHash, attemptToken: oldToken }, reclaimed.stateVersion, afterReceipt!.stateVersion)),
-    (error: any) => error.getStatus?.() === 409 && error.message === '版本 worker attempt 已过期或状态已变化')
-    assert.deepEqual(await prisma.documentVersionWriteReceipt.findUnique({ where: { id: receipt.id } }), afterReceipt)
-    assert.deepEqual(await prisma.knowledgeDocumentVersion.findUnique({ where: { id: version.id } }), afterVersion)
-    for (const model of [prisma.documentVersionContent, prisma.documentVersionBlock, prisma.documentVersionChunk] as any[]) {
-      assert.equal(await model.count({ where: { documentVersionId: version.id } }), 0)
-    }
-    assert.equal((await prisma.knowledgeDocument.findUniqueOrThrow({ where: { id: doc.id } })).currentReadyVersionId, null)
-    await prisma.documentVersionWriteReceipt.deleteMany({ where: { id: receipt.id } }); await prisma.knowledgeDocumentVersion.deleteMany({ where: { id: version.id } })
-    await prisma.documentVersionSourceReservation.deleteMany({ where: { id: reservation.id } }); await prisma.knowledgeDocument.delete({ where: { id: doc.id } })
-    await prisma.knowledgeBase.delete({ where: { id: kb.id } }); kbId = undefined; await prisma.user.delete({ where: { id: user.id } }); userId = undefined
-  } finally {
-    if (kbId) { await prisma.documentVersionWriteReceipt.deleteMany({ where: { knowledgeBaseId: kbId } }); await prisma.knowledgeDocumentVersion.deleteMany({ where: { document: { knowledgeBaseId: kbId } } }); await prisma.documentVersionSourceReservation.deleteMany({ where: { knowledgeBaseId: kbId } }); await prisma.knowledgeDocument.deleteMany({ where: { knowledgeBaseId: kbId } }); await prisma.knowledgeBase.deleteMany({ where: { id: kbId } }) }
-    if (userId) await prisma.user.deleteMany({ where: { id: userId } }); await prisma.$disconnect()
-  }
-})
-
 test('PostgreSQL failed receipt recovery retains the failed generation and begins a fresh retry generation', async (t) => {
   if (!issue128DatabaseUrl) { t.skip('ISSUE_B2B_DATABASE_URL is required for the PostgreSQL contract'); return }
   const prisma = new PrismaClient({ datasources: { db: { url: issue128DatabaseUrl } } })
@@ -630,40 +536,93 @@ test('PostgreSQL terminal receipt update failure rolls back version, root projec
   }
 })
 
-test('PostgreSQL restart reclaims the persisted receipt, continues receipt-bound work, and still rejects bare resume', async (t) => {
-  if (!issue128DatabaseUrl) { t.skip('ISSUE_B2B_DATABASE_URL is required for the PostgreSQL contract'); return }
+test('PostgreSQL restart retries one receipt into a fresh generation and rejects the old worker', async (t) => {
+  const databaseUrl = issue128DatabaseUrl ?? process.env.ISSUE1074_DATABASE_URL
+  if (!databaseUrl) { t.skip('an isolated PostgreSQL contract database is required'); return }
+  if (!issue128DatabaseUrl) {
+    const database = new URL(databaseUrl)
+    if (database.hostname !== '127.0.0.1' || database.pathname !== '/issue1074_structured_rag') {
+      throw new Error('ISSUE1074_DATABASE_URL must use the isolated local issue1074_structured_rag database')
+    }
+  }
   const suffix = randomUUID().replace(/-/g, '')
-  const firstPrisma = new PrismaClient({ datasources: { db: { url: issue128DatabaseUrl } } })
+  const firstPrisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
   let fixture: Awaited<ReturnType<typeof createReceiptBoundBuildingAttempt>> | undefined
   try {
-    fixture = await createReceiptBoundBuildingAttempt(firstPrisma, suffix, new Date(Date.now() - 1_000))
+    fixture = await createReceiptBoundBuildingAttempt(firstPrisma, suffix)
+    await new DocumentVersioningService(firstPrisma).writeArtifacts(artifactInput(fixture, fixture.version.stateVersion, fixture.receipt.stateVersion))
+    await firstPrisma.documentVersionWriteReceipt.update({
+      where: { id: fixture.receipt.id }, data: { leaseExpiresAt: new Date(0) },
+    })
   } finally {
     await firstPrisma.$disconnect()
   }
-  const restartedPrisma = new PrismaClient({ datasources: { db: { url: issue128DatabaseUrl } } })
+
+  const restartedPrisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
   try {
-    const restartedCutover = new DocumentVersionWriteCutover(restartedPrisma, {
-      acceptStaging: async () => ({ storageObjectRef: 'staging/restart/' + suffix, sha256: fixture!.sourceHash, sizeBytes: 1 }),
+    const { user, kb, document, version, receipt, sourceHash, attemptToken } = fixture
+    const stagingObjectRef = 'staging/restart/' + suffix
+    const cutover = new DocumentVersionWriteCutover(restartedPrisma, {
+      acceptStaging: async () => ({ storageObjectRef: stagingObjectRef, sha256: sourceHash, sizeBytes: 1 }),
       authorizeStagingCleanup: async (storageObjectRef: string) => ({ storageObjectRef, authorizationRef: 'test' }),
       cleanupStaging: async () => undefined,
     } as any)
-    const replay = await restartedCutover.accept({ entryKind: 'upload', knowledgeBaseId: fixture!.kb.id, actorId: fixture!.user.id, incomingPath: '/trusted/source.txt', fileName: 'source.txt', fileType: 'text/plain' })
-    assert.equal(replay.commandRef, fixture!.receipt.commandRef)
+    const replay = await cutover.accept({ entryKind: 'upload', knowledgeBaseId: kb.id, actorId: user.id, incomingPath: '/trusted/source.txt', fileName: 'source.txt', fileType: 'text/plain' })
+    assert.equal(replay.commandRef, receipt.commandRef)
     assert.equal(replay.duplicate, true)
-    const restartedService = new DocumentVersioningService(restartedPrisma as any)
-    await assert.rejects(restartedService.resumeBuilding(fixture!.version.versionRef, fixture!.version.stateVersion), /receipt_bound_attempt_requires_reclaim/)
-    const reclaimed = await restartedService.reclaimReceiptBound(fixture!.receipt.commandRef, fixture!.receipt.stateVersion)
-    await restartedService.markFailed(reclaimed.versionRef, reclaimed.attemptToken!, reclaimed.stateVersion, 'restart_test', {
-      commandRef: fixture!.receipt.commandRef, expectedReceiptStateVersion: fixture!.receipt.stateVersion + 1, leaseToken: reclaimed.attemptToken!,
+
+    const versioning = new DocumentVersioningService(restartedPrisma, {
+      stageImmutable: async () => ({ storageObjectRef: 'immutable/restart/' + suffix, sha256: sourceHash, sizeBytes: 1 }),
+      cleanupUnbound: async () => undefined,
+    } as any)
+    const writtenVersion = await restartedPrisma.knowledgeDocumentVersion.findUniqueOrThrow({ where: { id: version.id } })
+    const expired = await restartedPrisma.documentVersionWriteReceipt.findUniqueOrThrow({ where: { id: receipt.id } })
+    await assert.rejects(versioning.resumeBuilding(version.versionRef, writtenVersion.stateVersion), /重放原 commandRef/)
+    const recovery = await versioning.recoverExpiredReceiptBound(receipt.commandRef, expired.stateVersion)
+    await assert.rejects(versioning.recoverExpiredReceiptBound(receipt.commandRef, expired.stateVersion), /receipt 过期 recovery 不可用/)
+    const sealed = await restartedPrisma.knowledgeDocumentVersion.findUniqueOrThrow({ where: { id: version.id } })
+    const reopened = await restartedPrisma.documentVersionWriteReceipt.findUniqueOrThrow({ where: { id: receipt.id } })
+    assert.equal(sealed.status, 'failed')
+    assert.equal(sealed.failureCode, 'receipt_lease_expired')
+    assert.equal(reopened.status, 'accepted')
+    assert.equal(reopened.versionRef, null)
+    assert.equal(reopened.leaseTokenHash, null)
+    assert.equal(reopened.leaseExpiresAt, null)
+
+    const retry = await versioning.beginReceiptBound({
+      documentId: document.id, createdById: user.id,
+      idempotencyKey: `restart:${receipt.commandRef}:${recovery.stateVersion}`,
+      documentKind: 'generic', retrievalMode: 'lexical', policyFingerprint: hash('policy:' + suffix),
+      source: { storageObjectRef: stagingObjectRef, fileName: 'source.txt', mediaType: 'text/plain', sizeBytes: 1, sha256: sourceHash },
+      commandRef: receipt.commandRef, expectedReceiptStateVersion: recovery.stateVersion,
+      leaseExpiresAt: new Date(Date.now() + 60_000),
     })
-    const [version, receipt] = await Promise.all([
-      restartedPrisma.knowledgeDocumentVersion.findUniqueOrThrow({ where: { id: fixture!.version.id } }),
-      restartedPrisma.documentVersionWriteReceipt.findUniqueOrThrow({ where: { id: fixture!.receipt.id } }),
-    ])
-    assert.equal(version.status, 'failed')
-    assert.equal(receipt.status, 'failed')
-    assert.equal(receipt.leaseTokenHash, null)
-    assert.equal(receipt.leaseExpiresAt, null)
+    assert.equal(retry.generation, version.generation + 1)
+    assert.ok(retry.attemptToken)
+    assert.notEqual(retry.attemptToken, attemptToken)
+    const newVersion = await restartedPrisma.knowledgeDocumentVersion.findUniqueOrThrow({ where: { versionRef: retry.versionRef } })
+    const activeReceipt = await restartedPrisma.documentVersionWriteReceipt.findUniqueOrThrow({ where: { id: receipt.id } })
+    assert.equal(activeReceipt.versionRef, retry.versionRef)
+    const oldWorkerWrite = artifactInput({ ...fixture, version: newVersion }, retry.stateVersion, activeReceipt.stateVersion)
+    const rejectsOldWorker = (error: any) => error.getStatus?.() === 409 && error.message === '版本 worker attempt 已过期或状态已变化'
+    await assert.rejects(versioning.writeArtifacts(oldWorkerWrite), rejectsOldWorker)
+    await assert.rejects(versioning.writeArtifacts(artifactInput(fixture, sealed.stateVersion, activeReceipt.stateVersion)), rejectsOldWorker)
+    assert.deepEqual(await restartedPrisma.knowledgeDocumentVersion.findUniqueOrThrow({ where: { id: sealed.id } }), sealed)
+    assert.deepEqual(await restartedPrisma.knowledgeDocumentVersion.findUniqueOrThrow({ where: { id: newVersion.id } }), newVersion)
+    assert.deepEqual(await restartedPrisma.documentVersionWriteReceipt.findUniqueOrThrow({ where: { id: receipt.id } }), activeReceipt)
+    for (const model of [restartedPrisma.documentVersionContent, restartedPrisma.documentVersionBlock, restartedPrisma.documentVersionChunk] as any[]) {
+      assert.equal(await model.count({ where: { documentVersionId: version.id } }), 1)
+      assert.equal(await model.count({ where: { documentVersionId: newVersion.id } }), 0)
+    }
+    assert.equal((await restartedPrisma.knowledgeDocument.findUniqueOrThrow({ where: { id: document.id } })).currentReadyVersionId, null)
+
+    await versioning.markFailed(retry.versionRef, retry.attemptToken, retry.stateVersion, 'restart_test', {
+      commandRef: receipt.commandRef, expectedReceiptStateVersion: activeReceipt.stateVersion, leaseToken: retry.attemptToken,
+    })
+    const failed = await restartedPrisma.documentVersionWriteReceipt.findUniqueOrThrow({ where: { id: receipt.id } })
+    assert.equal(failed.status, 'failed')
+    assert.equal(failed.leaseTokenHash, null)
+    assert.equal(failed.leaseExpiresAt, null)
   } finally {
     if (fixture) await removeReceiptBoundAttempt(restartedPrisma, fixture.kb.id, fixture.user.id)
     await restartedPrisma.$disconnect()

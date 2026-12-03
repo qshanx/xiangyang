@@ -7,7 +7,6 @@ from pathlib import Path
 import re
 import subprocess
 import time
-from uuid import NAMESPACE_URL, uuid5
 
 
 def command(args, cwd=None):
@@ -27,54 +26,6 @@ def pr_metadata(args):
     return data['headRefOid']
 
 
-def notify(args, directory, sha, proof_status):
-    note = (
-        f'向阳 PR #{args.pr} · #1335 续学专项试跑 · {sha[:8]}\n'
-        '这个功能修复错题本「上传记录」打开学过的题时没有「继续学习」入口。\n'
-        '验收看三步：点「继续学习」回原辅导会话，刷新返回还是同一道题，'
-        '再点「查看学习记录」能打开原来的完成记录。\n'
-    )
-    if proof_status == 'pass':
-        note += '桌面 Chrome、真实 Nest、隔离 PostgreSQL、合成题图及受控模型。专项通过。附截图和本地浏览器录屏。'
-        attachments = ('resume.png', 'resume.mp4')
-    else:
-        note += '本次专项未通过或材料不完整。请在该 PR 的试跑日志查看阻塞项。'
-        attachments = ()
-    note += '\n试跑 PR 保持草稿，等待人工验收。正式批次 CI 留到合并完成后。'
-    outbox = [(proof_status, ['--text', note])]
-    outbox.extend((name, ['--msg-type', 'file', '--file', './' + name]) for name in attachments)
-    for purpose, fields in outbox:
-        if pr_metadata(args) != sha:
-            return False
-        receipt = directory / f'ding-{purpose}.json'
-        if receipt.exists():
-            result = json.loads(receipt.read_text())
-        else:
-            key = str(uuid5(NAMESPACE_URL, f'https://github.com/{args.repo}/pull/{args.pr}/{sha}/{purpose}'))
-            result = json.loads(command([
-                'dws', 'chat', '+messages-send', '--as', 'user', '--user-query', args.ding_user,
-                '--idempotency-key', key, '--format', 'json', '--yes', *fields,
-            ], directory))
-            receipt.write_text(json.dumps(result, ensure_ascii=False))
-        task = result.get('sendReceipt', {}).get('openTaskId')
-        if not result.get('ok') or not task:
-            raise RuntimeError(f'DingTalk did not accept {purpose}. See the saved receipt.')
-        for _ in range(5):
-            delivery = json.loads(command([
-                'dws', 'chat', 'message', 'query-send-status', '--open-task-id', task, '--format', 'json',
-            ]))
-            state = delivery.get('result', {}).get('sendStatus')
-            if state == 'SUCCESS':
-                print(f'DingTalk {purpose}: SUCCESS', flush=True)
-                break
-            if state in {'FAILED', 'FAIL', 'CANCELLED'}:
-                raise RuntimeError(f'DingTalk {purpose}: {state}')
-            time.sleep(2)
-        else:
-            raise RuntimeError(f'DingTalk {purpose}: delivery status not confirmed.')
-    return True
-
-
 def validate(args, directory, sha):
     work = args.worktree
     if command(['git', 'branch', '--show-current'], work) or command(['git', 'status', '--porcelain'], work):
@@ -87,7 +38,8 @@ def validate(args, directory, sha):
     if pr_metadata(args) != sha:
         return 'superseded'
     env = dict(os.environ)
-    env.update(PHOTO_UPLOAD_RESUME_EVIDENCE=str(directory),
+    env.update(PHOTO_UPLOAD_RESUME_PILOT='1',
+               PHOTO_UPLOAD_RESUME_EVIDENCE=str(directory),
                PHOTO_UPLOAD_RESUME_RECORDING=str(directory / 'recording.webm'))
     with (directory / 'run.log').open('w') as log:
         result = subprocess.run(
@@ -116,7 +68,6 @@ def main():
     parser.add_argument('--worktree', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--after', help='An already observed SHA to leave alone.')
-    parser.add_argument('--ding-user', help='Explicitly authorized recipient for this local pilot.')
     parser.add_argument('--interval', type=int, default=12)
     parser.add_argument('--once', action='store_true')
     args = parser.parse_args()
@@ -140,8 +91,6 @@ def main():
             checkpoint.write_text(json.dumps({'pr': args.pr, 'sha': sha, 'status': proof_status}))
         print(f'{sha}: {proof_status}', flush=True)
         if proof_status == 'superseded' or pr_metadata(args) != sha:
-            continue
-        if args.ding_user and not notify(args, directory, sha, proof_status):
             continue
         (directory / 'complete').touch()
         if args.once:

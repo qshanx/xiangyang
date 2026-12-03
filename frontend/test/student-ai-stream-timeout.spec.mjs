@@ -31,6 +31,16 @@ test('split CRLF frames complete only on done and preserve answer metadata', asy
   assert.deepEqual(f.calls.map(c => c[0]), ['stream'])
 })
 
+test('done 正文覆盖已展示的草稿，保留流式首段与引用', async () => {
+  const f = fixture(stream(
+    'data: {"t":"已读到定理。"}\n\ndata: {"t":"见 PDF 第 33 页。"}\n\n',
+    'event: done\ndata: {"content":"已读到定理。请点开教材原页。","sources":[{"pageStart":10}]}\n\n',
+  ))
+  assert.deepEqual(await sendChatTurn(f.input), { content: '已读到定理。请点开教材原页。', sources: [{ pageStart: 10 }] })
+  assert.deepEqual(f.texts, ['已读到定理。', '已读到定理。见 PDF 第 33 页。'])
+  assert.deepEqual(f.calls.map(call => call[0]), ['stream'])
+})
+
 for (const text of ['', 'data: {"t":"半截回答"}\n\n']) {
   test(`EOF without done recovers using the original identity (${text ? 'partial' : 'empty'})`, async () => {
     const f = fixture(stream(text))
@@ -87,6 +97,67 @@ test('ordinary reconnect never resends a turn after a definite business error', 
   await assert.rejects(sendChatTurn(f.input), /回答流失败/)
   assert.deepEqual(f.calls.map(c => c[0]), ['stream'])
 })
+
+test('a gateway timeout preserves partial text and is terminal without automatic reconnect', async () => {
+  const f = fixture(stream('data: {"t":"已收到正文"}\n\n', 'event: error\ndata: {"errorCode":"dependency_unavailable","reason":"upstream_timeout"}\n\n'))
+  delete f.input.fallback
+  f.input.reconnect = true
+  await assert.rejects(sendChatTurn(f.input), ChatTurnTimeoutError)
+  assert.deepEqual(f.texts, ['已收到正文'])
+  assert.deepEqual(f.calls.map(call => call[0]), ['stream'])
+})
+
+test('a generic dependency failure remains a failure', async () => {
+  const f = fixture(stream('event: error\ndata: {"errorCode":"dependency_unavailable"}\n\n'))
+  delete f.input.fallback
+  await assert.rejects(sendChatTurn(f.input), error => error instanceof Error && !(error instanceof ChatTurnTimeoutError))
+  assert.deepEqual(f.calls.map(call => call[0]), ['stream'])
+})
+
+test('ordinary reconnect refuses a different or incomplete prefix and preserves the shown text', async () => {
+  for (const replay of ['另一段正文', '已显示']) {
+    const f = fixture(null)
+    delete f.input.fallback
+    f.input.reconnect = true
+    f.input.stream = async request => {
+      f.calls.push(['stream', request])
+      return f.calls.length === 1
+        ? stream('data: {"t":"已显示的原文"}\n\n')
+        : stream('data: ' + JSON.stringify({ t: replay }) + '\n\nevent: done\ndata: {}\n\n')
+    }
+    await assert.rejects(sendChatTurn(f.input), /恢复的回答与已显示的内容不一致/)
+    assert.deepEqual(f.texts, ['已显示的原文'])
+    assert.deepEqual(f.calls.map(call => call[0]), ['stream', 'recover', 'stream'])
+    assert.equal(f.calls[0][1].headers, f.calls[2][1].headers)
+  }
+})
+
+const firstStreamText = '三角形有三条边。'
+const reconnectText = firstStreamText + '三角形也有三个角。'
+for (const [name, content, accepts] of [
+  ['extending the latest visible text', reconnectText + '内角和为180度。', true],
+  ['rewriting the newly visible text', firstStreamText + '三角形有四个角。', false],
+  ['truncating the newly visible text', firstStreamText + '三角形也有', false],
+]) {
+  test('ordinary reconnect completion checks for ' + name, async () => {
+    const f = fixture(null)
+    delete f.input.fallback
+    f.input.reconnect = true
+    const message = text => 'data: ' + JSON.stringify({ t: text }) + '\n\n'
+    const done = 'event: done\ndata: ' + JSON.stringify({ id: 42, content }) + '\n\n'
+    f.input.stream = async request => {
+      f.calls.push(['stream', request])
+      return f.calls.length === 1 ? stream(message(firstStreamText))
+        : stream(message(firstStreamText), message(reconnectText.slice(firstStreamText.length)), done)
+    }
+    const pending = sendChatTurn(f.input)
+    if (accepts) assert.deepEqual(await pending, { id: 42, content })
+    else await assert.rejects(pending, /恢复的回答与已显示的内容不一致/)
+    assert.deepEqual(f.texts, [firstStreamText, reconnectText])
+    assert.deepEqual(f.calls.map(call => call[0]), ['stream', 'recover', 'stream'])
+    assert.equal(f.calls[0][1], f.calls[2][1])
+  })
+}
 
 test('done terminates a still-open connection without waiting for EOF', async () => {
   let cancelled = false

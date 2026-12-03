@@ -116,7 +116,13 @@ export class DocumentVersionReaderService {
   async authorizeDocument(documentId: number, actorId: string, activeRole: string) {
     const document = await (this.prisma as any).knowledgeDocument.findUnique({ where: { id: documentId }, select: { id: true, knowledgeBaseId: true } })
     if (!document) throw new NotFoundException('文档不存在')
+    await this.authorizeKnowledgeBase(document.knowledgeBaseId, actorId, activeRole, 'view')
+    return document
+  }
+
+  async authorizeKnowledgeBase(knowledgeBaseId: number, actorId: string, activeRole: string, access: 'view' | 'edit') {
     if (typeof activeRole !== 'string' || !activeRole) throw new ForbiddenException('缺少当前角色')
+    if (access === 'edit' && !activeRole.startsWith('admin_')) throw new ForbiddenException('当前角色不可管理教材')
     const userId = Number(actorId.slice('user:'.length))
     const roles = await (this.prisma as any).userRole.findMany({
       where: { userId, role: { name: activeRole } },
@@ -124,21 +130,20 @@ export class DocumentVersionReaderService {
     })
     const currentRoles = roles.filter((membership: any) => membership.role?.name === activeRole)
     if (currentRoles.length === 0) throw new ForbiddenException('当前角色不可用')
-    if (activeRole === 'admin_super') return document
+    if (activeRole === 'admin_super') return
     const roleIds = currentRoles.map((membership: any) => membership.roleId).filter((roleId: unknown) => Number.isSafeInteger(roleId))
     const grants: any[] = [{ grantType: 'user', grantId: userId }]
     if (roleIds.length > 0) grants.push({ grantType: 'role', grantId: { in: roleIds } })
     const permissions = await (this.prisma as any).knowledgeBasePermission.findMany({
       where: {
-        knowledgeBaseId: document.knowledgeBaseId,
+        knowledgeBaseId,
         OR: grants,
-        permissionLevel: { in: ['view', 'edit', 'manage', 'audit'] },
+        permissionLevel: { in: access === 'edit' ? ['edit', 'manage'] : ['view', 'edit', 'manage', 'audit'] },
       },
       select: { id: true },
       take: 1,
     })
-    if (permissions.length === 0) throw new ForbiddenException('无权读取该知识库的文档版本')
-    return document
+    if (permissions.length === 0) throw new ForbiddenException(access === 'edit' ? '无权向该知识库上传教材' : '无权读取该知识库的文档版本')
   }
 
   private async version(documentId: number, versionRef: string) {

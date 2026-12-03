@@ -6,7 +6,8 @@ import { createHash } from 'node:crypto'
 import { DocumentImportService } from '../src/knowledge-admin/document-import.service'
 import { EmbeddingError } from '../src/learning-core/ports/embedding.port'
 
-function createHarness(initial: { fileType: string; totalChunks: number; qualityStatus: number | null }) {
+function createHarness(initial: { fileType: string; totalChunks: number; qualityStatus: number | null },
+  pdfPages?: { total: number; processed: number; ocrPages: number; ocrSucceeded: number; unavailablePages: number }) {
   const document: any = {
     id: 9,
     knowledgeBaseId: 3,
@@ -21,6 +22,7 @@ function createHarness(initial: { fileType: string; totalChunks: number; quality
   const parser = {
     parseDocument: async () => {
       calls.push('parser')
+      if (pdfPages) return { pdfPages }
     },
   }
   const ocr = {
@@ -41,18 +43,22 @@ function createHarness(initial: { fileType: string; totalChunks: number; quality
   return { service: new DocumentImportService(prisma as any, parser as any, ocr as any), calls, updates, document }
 }
 
-test('automatic document import retries a poor PDF extraction with OCR and then syncs the KB', async () => {
-  const harness = createHarness({ fileType: 'pdf', totalChunks: 0, qualityStatus: 3 })
+test('automatic PDF import keeps the per-page OCR outcome and never submits the whole PDF again', async () => {
+  const harness = createHarness({ fileType: 'pdf', totalChunks: 0, qualityStatus: 3 },
+    { total: 5, processed: 4, ocrPages: 2, ocrSucceeded: 1, unavailablePages: 1 })
 
   const result = await harness.service.run(9, 'automatic')
 
-  assert.deepEqual(harness.calls, ['parser', 'ocr'])
+  assert.deepEqual(harness.calls, ['parser'])
   assert.equal(result.processedBy, 'parser_then_ocr')
-  assert.equal(result.totalChunks, 12)
+  assert.equal(result.totalChunks, 0)
+  assert.equal(result.qualityStatus, 3)
+  assert.equal(result.ocrAttempted, true)
+  assert.match(result.ocrError!, /1 个 PDF 物理页/)
   assert.equal(result.pagesProcessed, 4)
   assert.deepEqual(harness.updates, [{
     where: { id: 3 },
-    data: { totalChunks: 12, parseStatus: 2 },
+    data: { totalChunks: 0, parseStatus: 0 },
   }])
 })
 

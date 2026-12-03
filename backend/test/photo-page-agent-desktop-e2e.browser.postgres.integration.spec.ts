@@ -1,8 +1,10 @@
+import { incorrectPhotoMileageMap, photoMileageStem } from './fixtures/photo-mileage-learning-map'
 import 'reflect-metadata'
-import { liveIntervalMistake, liveIntervalStem } from './fixtures/photo-practice-first-answer'
-import { test } from 'node:test'
+import { englishPhotoChoices, liveIntervalMistake, liveIntervalStem } from './fixtures/photo-practice-first-answer'
+import { test, type TestContext } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
 import { mkdtemp, mkdir, readFile, writeFile, rm, access } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -40,14 +42,21 @@ import { PhotoRecognitionService } from '../src/student/photo-study/photo-recogn
 import { PhotoReferenceService } from '../src/student/photo-study/photo-reference.service'
 import { PhotoCollectionService } from '../src/student/photo-study/photo-collection.service'
 import { PhotoPageAgentService } from '../src/student/photo-study/photo-page-agent.service'
+import type { OcrService } from '../src/ocr/ocr.service'
 import { photoSse, syntheticPhotoModel, syntheticPhotoProbeFetcher } from './fixtures/photo-agent-official'
 
 const database = process.env.PHOTO_AGENT_BROWSER_DATABASE_URL
+const formatStem = 'Find the perimeter'
 const rectangleStem = '下图是一个长方形，长8厘米，宽5厘米，求它的周长。'
 const rectangleExplanation = '长方形有两条长和两条宽，所以周长是（8＋5）×2＝26 厘米。'
 const firstMessage = '为什么要把长和宽相加后乘 2？'
 const legacyMessage = '请画个示意图。如果宽增加 1 厘米，周长会增加多少？'
 const legacyReply = '两条宽各增加 1 厘米，所以周长增加 2 厘米。'
+
+const rotationSource = '第 15 题：辨识在旋转前后保持不变的量。'
+const croppedRotationStem = '11. 如图，将一块含30°的直角三角板绕点A按顺时针方向旋转到△AB₁C₁的位置，使得点C、A、B₁在同一直线上，那么旋转角等于（　　）'
+const followingRotationStem = '12. 如图，求旋转前后两条边所夹的角。'
+const choiceAngles = (angles: number[]) => angles.map((angle, index) => ({ label: 'ABCD'[index], content: `${angle}°` }))
 
 const sharedClozeStem = 'Last month I 1 (visit) a farm with my family. We 2 (walk) among the trees and 3 (pick) apples. '
   + 'It 4 (be) sunny, so we 5 (eat) outside. My sister 6 (take) photos and I 7 (write) a note. '
@@ -57,7 +66,52 @@ const clozeCandidate = (questionKey: string, questionNo: string, title: string) 
   assessment: { verdict: 'pending', correctAnswer: '', analysis: '' }, answerStatus: 'blank', complete: true, missing: [],
 })
 
-test('real HTTP and PostgreSQL: mobile collection and desktop save, switching and readback', { skip: !database, timeout: 240_000 }, async t => {
+const clozeOriginals = (() => {
+  const wordBank = clozeCandidate('word-bank', 'I', '选词填空（book, chair, pen, ruler, basket, ball, clock, desk）\n'
+    + Array.from({ length: 8 }, (_, index) => (index + 1) + '. Fill the blank from the same word bank.').join('\n'))
+  const passage = clozeCandidate('passage', 'III', sharedClozeStem)
+  const wordForms = [
+    'There is _____ (something) for everyone.',
+    'Did _____ (someone) stay after class?',
+    'I did not eat _____ (something) for lunch.',
+    'I did not know _____ (someone) in that room.',
+    'There is _____ (something) in this box.',
+    'Does _____ (someone) want to come with us?',
+    'Our friends _____ (drive) us home.',
+    'My sister _____ (become) a teacher.',
+    'How long _____ he _____ (sleep) yesterday?',
+    'I never _____ (think) he would come.',
+    'He _____ (watch) TV every day, but he _____ (read) books last night.',
+    'Jack _____ (find) the key under the table.',
+  ]
+  const separatedWordForms = wordForms.map((stem, index) =>
+    clozeCandidate('sentence-' + (index + 1), 'II-' + (index + 1), stem))
+  const wordFormGroup = clozeCandidate('word-forms', 'II', '用括号内所给词的适当形式填空\n'
+    + wordForms.map((stem, index) => (index + 1) + '. ' + stem).join('\n'))
+  return { grouped: [wordBank, wordFormGroup, passage], separatedWordForms }
+})()
+
+type StemFixture = { questionKey: string; questionNo: string; card: { title: string; options: Array<{ label: string; content: string }> } }
+
+function sendStemProof(body: any, sources: StemFixture[]) {
+  assert.equal(body.stream, true)
+  const input = body.messages.at(-1).content
+  assert.ok(input.some((part: any) => part.type === 'image_url'))
+  const { questions } = JSON.parse(input.find((part: any) => part.type === 'text').text)
+  assert.ok(questions.every((question: object) => Object.keys(question).sort().join(',') === 'questionKey,questionNo'))
+  const results = sources.filter(source => questions.some((question: { questionKey: string; questionNo: string }) =>
+    question.questionKey === source.questionKey && (source.questionNo === '' || question.questionNo === source.questionNo)))
+    .map(({ questionKey, questionNo, card }) => ({
+      questionKey, questionNo, title: card.title, options: card.options, rect: { x: 25, y: 25, width: 950, height: 950 },
+    }))
+  return photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, finish_reason: 'tool_calls', delta: { tool_calls: [{
+    index: 0, id: 'fixture-visible-stems', type: 'function',
+    function: { name: 'confirm_page_question_stems', arguments: JSON.stringify({ results }) },
+  }] } }] }])
+}
+
+test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !database, timeout: 360_000 }, async t => {
+  const desktopOnly = process.env.PHOTO_AGENT_DESKTOP_ONLY === '1' || process.env.LOCAL_CI_DESKTOP_ONLY === '1'
   assert.equal(new URL(database!).hostname, '127.0.0.1')
   assert.match(new URL(database!).pathname, /test/)
   process.env.JWT_SECRET ||= 'synthetic-photo-agent-browser-secret'
@@ -71,13 +125,107 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
   let pageCalls = 0, sourceCalls = 0, sample = 'desktop', mixedPageCalls = 0, failFavoriteOnce = false, pendingContextSeen = false
   let pausePresentation: (() => void) | null = null, resumePresentation: (() => void) | null = null
   let reselectCalls = 0
-  let sharedClozeCalls = 0
-  // The only synthetic dependency is the remote model HTTP response. Its official
-  // adapter, administrator capability probe and Agent Runner remain real.
+  let sharedClozeCalls = 0, angleLayoutCalls = 0, earlyAngleLayoutCalls = 0
+  let finishRotationProposal: (() => void) | undefined
+  const ambiguousRotationPractice = '将一块含 $30^\\circ$ 角的直角三角板 $ABC$（$\\angle C=90^\\circ$，$\\angle B=30^\\circ$）'
+    + '绕点 $A$ 按顺时针方向旋转到 $\\triangle AB_1C_1$ 的位置，使点 $C$、$A$、$B_1$ 在同一条直线上。旋转角等于 ______ 度。'
+  const firstRotationPractice = '一块三角板绕点 O 顺时针旋转不到一周。射线 OA 由水平向右转到竖直向下，旋转角是 ____ 度。'
+  let rotationPracticeCalls = 0
+  let postRotationPracticeCalls = 0, verifyPostRotation = false
+  const ambiguousPostRotation = '将 △ABC 绕点 A 逆时针旋转 60° 得到 △A′B′C′，点 B 的对应点是 B′，点 C 的对应点是 C′。连接 BB′，若 ∠B′BC=25°，则 ∠BB′C′ 的大小是（ ）'
+  const positionedPostRotation = ambiguousPostRotation.replace('，则', '，且点 C 和点 A 位于直线 BB′ 的同一侧，则')
+  const postRotationOptions = ['95°', '85°', '60°', '35°'].map((content, index) => ({ label: 'ABCD'[index], content }))
+  // The model HTTP response and angle-choice OCR evidence are supplied by fixtures.
+  // The model adapter, administrator capability probe and Agent Runner remain real.
   const matrix = crossPageScenarios()
+  let learningLoopModel: ((body: any) => Response | Promise<Response> | undefined) | undefined
+  const segmentPractice = '在 △ABC 中，AB = 6 cm，AC = 4 cm，∠BAC = 80°。将 △ABC 绕点 A 逆时针旋转，使 AB 与 AC 重合，点 B 的对应点为 B′，点 C 的对应点为 C′。下列结论正确的是（　）。'
+  const rayPractice = segmentPractice.replace('使 AB 与 AC 重合', '使射线 AB 与射线 AC 重合')
+  const segmentOptions = ['旋转角为100°', 'AB′=6 cm', 'AC′=6 cm', '∠B′AC′=100°']
+    .map((content, index) => ({ label: 'ABCD'[index], content }))
+  const invariantPractice = '把 $\\triangle ABC$ 绕点 $A$ 按逆时针方向旋转得到 $\\triangle AB^{\\prime}C^{\\prime}$。已知 $\\angle BAC=40^\\circ$，$AB=5$ cm，$AC=3$ cm，则下列结论正确的是（　）。'
+  const invariantOptions = ['旋转角为 $140^\\circ$', '$AB^{\\prime}=5$ cm', '$AC^{\\prime}=5$ cm', '$\\angle B^{\\prime}AC^{\\prime}=140^\\circ$']
+    .map((content, index) => ({ label: 'ABCD'[index], content }))
+  const mileagePractice = '某同学连续5天记录每天跑步路程，以8 km为标准，多于8 km记为正，不足记为负，记录如下：$-2,\\ +3,\\ -1,\\ 0,\\ +4$（单位：km）。这5天一共跑了多少千米？'
+  const mileageOptions = ['$8\\times5+(2+3+1+0+4)=50$ km', '$8\\times5+(-2+3-1+0+4)=44$ km', '$-2+3-1+0+4=4$ km', '$8\\times5+4+4=48$ km']
+    .map((content, index) => ({ label: 'ABCD'[index], content }))
+  let mileageGradeCalls = 0
+  let segmentPracticeCalls = 0
   let crossPage = false
+  let missingFormatProof = false
   const fetcher: typeof probe.fetcher = async (destination, options) => {
     const body = JSON.parse(String(options?.body))
+    const loopResponse = learningLoopModel?.(body)
+    if (loopResponse) return loopResponse
+    const hasTool = (name: string) => body.tools?.some((tool: any) => tool.function.name === name)
+    if (hasTool('confirm_page_question_stems')) {
+      if (crossPage) return matrix.fetcher(body, photoSse)
+      switch (sample) {
+        case 'upload-formats':
+          if (missingFormatProof) return photoSse([{
+            model: 'deepseek-flash-reported', choices: [{ index: 0, finish_reason: 'stop', delta: { content: '未返回独立转录' } }],
+          }])
+          return sendStemProof(body, [clozeCandidate('rectangle', '', formatStem)])
+        case 'mileage-learning-map':
+          return sendStemProof(body, [clozeCandidate('q23', '23', photoMileageStem)])
+        case 'segment-overlap':
+        case 'rotation-invariant':
+          return sendStemProof(body, [{ questionKey: 'q15', questionNo: '15', card: {
+            title: rotationSource, options: sample === 'rotation-invariant' ? invariantOptions : segmentOptions,
+          } }])
+        case 'cropped-previous-choices':
+          return sendStemProof(body, [
+            { questionKey: 'q11', questionNo: '11', card: { title: croppedRotationStem, options: choiceAngles([30, 60, 90, 120]) } },
+            { questionKey: 'q12', questionNo: '12', card: { title: followingRotationStem, options: choiceAngles([82, 80, 78, 76]) } },
+          ])
+        case 'shared-cloze':
+          return sendStemProof(body, [...clozeOriginals.grouped, ...clozeOriginals.separatedWordForms])
+        case 'full-page-coverage':
+          return sendStemProof(body, clozeOriginals.grouped)
+        default:
+          assert.fail(`No independent stem fixture for ${sample}`)
+      }
+    }
+    if (sample === 'mileage-learning-map') {
+      const proposal = body.tools?.find((tool: any) => tool.function.name === 'propose_page_questions')?.function
+      if (proposal) {
+        const question = { ...clozeCandidate('q23', '23', photoMileageStem), hasVisualMaterial: true,
+          card: { title: photoMileageStem, type: 'short_answer', subject: '数学', options: [], userAnswer: '第三问：以绝对值合计 122 千米' },
+          answerStatus: 'readable' }
+        return photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { tool_calls: [
+          { index: 0, id: 'mileage-source-proposal', type: 'function', function: { name: proposal.name,
+            arguments: JSON.stringify({ questions: [question] }) } },
+        ] }, finish_reason: 'tool_calls' }] }])
+      }
+      if (body.stream) return photoSse([{ model: 'deepseek-flash-reported', choices: [
+        { index: 0, delta: { content: incorrectPhotoMileageMap }, finish_reason: 'stop' },
+      ] }])
+      const system = body.messages[0].content as string
+      const respond = (value: object) => Response.json({ choices: [{ message: { content: JSON.stringify(value) }, finish_reason: 'stop' }] })
+      const optionChecks = mileageOptions.map(({ label }) => ({ label, correct: label === 'B' }))
+      if (system.includes('不使用出题者参考答案')) return respond({ optionChecks })
+      if (system.includes('独立判分，只使用 currentQuestion')) {
+        const { currentQuestion, studentAnswer } = JSON.parse(body.messages.at(-1).content)
+        assert.equal(currentQuestion.stem, mileagePractice)
+        assert.equal(studentAnswer, 'B')
+        mileageGradeCalls++
+        return respond({
+          decision: 'explain', target: '路程', reply: '暂时无法可靠核对。', reason: '核对结果不足。', hintProvided: false,
+          question: null, verifiedAnswers: null, optionChecks,
+          assessment: { verdict: 'unclear', quote: studentAnswer, feedback: '暂时无法可靠核对。' },
+        })
+      }
+      const start = body.messages.find(({ content }: { content: unknown }) =>
+        typeof content === 'string' && content.startsWith('{"intent":"start_practice"'))
+      if (start) {
+        assert.equal(JSON.parse(start.content).requiredQuestionFormat, 'single_choice')
+        return respond({
+          decision: 'ask', target: '路程', reply: '请独立作答。', reason: '变式练习', hintProvided: false, assessment: null,
+          question: { questionType: 'single_choice', responseMode: 'choice', prompt: mileagePractice, options: mileageOptions,
+            answer: 'B', rubric: '实际路程为基准路程与各天带符号偏差之和。' },
+        })
+      }
+    }
     if (JSON.stringify(body.messages).includes('收藏辅导恢复验证')) {
       assert.match(JSON.stringify(body.messages), /originalVerdict/)
       assert.match(JSON.stringify(body.messages), /pending/)
@@ -85,7 +233,55 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
     }
     if (body.tools?.some((tool: any) => tool.function.name === 'agent_probe_echo')) return probe.fetcher(destination, options)
     if (crossPage) return matrix.fetcher(body, photoSse)
-    if (sample === 'mobile-collection') {
+    if (sample === 'segment-overlap' || sample === 'rotation-invariant') {
+      const invariant = sample === 'rotation-invariant'
+      const choiceOptions = invariant ? invariantOptions : segmentOptions
+      const proposal = body.tools?.find((tool: any) => tool.function.name === 'propose_page_questions')?.function
+      if (proposal) {
+        const source = rotationSource
+        const question = { ...clozeCandidate('q15', '15', source),
+          card: { title: source, type: 'single_choice', subject: '数学', options: choiceOptions, userAnswer: '' } }
+        return photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { tool_calls: [
+          { index: 0, id: 'segment-overlap-proposal', type: 'function', function: { name: proposal.name,
+            arguments: JSON.stringify({ questions: [question] }) } },
+        ] }, finish_reason: 'tool_calls' }] }])
+      }
+      if (!body.stream) {
+        const start = body.messages.find(({ content }: { content: unknown }) =>
+          typeof content === 'string' && content.startsWith('{"intent":"start_practice"'))
+        if (start) {
+          assert.equal(JSON.parse(start.content).requiredQuestionFormat, 'single_choice')
+          const regenerated = !invariant && ++segmentPracticeCalls === 2
+          if (regenerated) assert.match(body.messages.at(-1).content, /question.rotation.segment_overlap_contradiction/)
+          const turn = { decision: 'ask', target: '旋转性质', reply: '请独立作答。', reason: '变式练习', hintProvided: false, assessment: null,
+            question: { questionType: 'single_choice', responseMode: 'choice',
+              prompt: invariant ? invariantPractice : regenerated ? rayPractice : segmentPractice,
+              options: choiceOptions, answer: 'B', rubric: '旋转保持线段长度。' } }
+          return Response.json({ choices: [{ message: { content: JSON.stringify(turn) }, finish_reason: 'stop' }] })
+        }
+        if (body.messages[0].content.includes('不使用出题者参考答案')) {
+          const optionChecks = choiceOptions.map(({ label }) => ({ label, correct: label === 'B' }))
+          return Response.json({ choices: [{ message: { content: JSON.stringify({ optionChecks }) }, finish_reason: 'stop' }] })
+        }
+        if (invariant && body.messages[0].content.includes('独立判分，只使用 currentQuestion')) {
+          const optionChecks = choiceOptions.map(({ label }) => ({ label, correct: label === 'A' ? null : label === 'B' }))
+          const grade = { decision: 'explain', target: '旋转性质', reply: '核对完成', reason: '旋转保持线段长度。',
+            question: null, hintProvided: false, verifiedAnswers: ['B'], explanation: 'AB′=AB=5 cm。旋转角无法推出。',
+            assessment: { verdict: 'correct', quote: 'B', feedback: 'AB′=5 cm。' }, optionChecks }
+          return Response.json({ choices: [{ message: { content: JSON.stringify(grade) }, finish_reason: 'stop' }] })
+        }
+      }
+    }
+    if (sample === 'mobile-collection' || sample === 'upload-formats') {
+      const proposal = body.tools?.find((tool: any) => tool.function.name === 'propose_page_questions')?.function
+      if (sample === 'upload-formats' && proposal) {
+        assert.ok(body.messages.some((message: any) => Array.isArray(message.content) && message.content.some((part: any) => part.type === 'image_url')))
+        const question = { ...clozeCandidate('rectangle', '1', formatStem), hasVisualMaterial: true,
+          card: { title: formatStem, type: 'short_answer', subject: '数学', options: [], userAnswer: '' } }
+        return photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { tool_calls: [{
+          index: 0, id: 'format-matrix-source', type: 'function', function: { name: proposal.name, arguments: JSON.stringify({ questions: [question] }) },
+        }] }, finish_reason: 'tool_calls' }] }])
+      }
       const instruction = body.messages[0].content as string
       const answer = { solvable: true, correctAnswer: '26厘米', analysis: rectangleExplanation }
       if (body.stream) {
@@ -99,7 +295,7 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
       const result = instruction.includes('整页首次判读协议') ? {
         kind: 'single', questionCount: 1,
         question: {
-          title: rectangleStem, type: 'short_answer', subject: '数学', options: [], userAnswer: '',
+          title: sample === 'upload-formats' ? formatStem : rectangleStem, type: 'short_answer', subject: '数学', options: [], userAnswer: '',
           knowledgePoints: ['长方形的周长'], difficulty: 1, correctAnswer: '', analysis: '',
           recognitionEvidence: { complete: true, missing: [], answerStatus: 'not_provided', source: 'image' },
         },
@@ -114,28 +310,104 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
       return photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: `source-call-${sourceCalls}`, type: 'function', function: { name: 'propose_question_source', arguments: JSON.stringify(input) } }] }, finish_reason: 'tool_calls' }] }])
     }
     if (!body.tools?.some((tool: any) => tool.function.name === 'propose_page_questions')) {
+      if (sample === 'cropped-previous-choices' && !body.stream) {
+        if (verifyPostRotation && body.messages[0].content.includes('不使用出题者参考答案')) {
+          const optionChecks = postRotationOptions.map(({ label }) => ({ label, correct: label === 'A' }))
+          return Response.json({ choices: [{ message: { content: JSON.stringify({ optionChecks }) }, finish_reason: 'stop' }] })
+        }
+        const start = body.messages.find(({ content }: { content: unknown }) =>
+          typeof content === 'string' && content.startsWith('{"intent":"start_practice"'))
+        if (start) {
+          if (verifyPostRotation) {
+            assert.equal(JSON.parse(start.content).requiredQuestionFormat, 'single_choice')
+            postRotationPracticeCalls++
+            const repair = body.messages.at(-1).content as string
+            const regenerated = repair.includes('丢弃上一份题稿，重新出一道题')
+            if (regenerated) assert.match(repair, /question\.rotation\.angle_position_required/)
+            const turn = { decision: 'ask', target: '旋转后角度', reply: '请独立作答。', reason: '核对方位和对应角',
+              hintProvided: false, assessment: null, question: { questionType: 'single_choice', responseMode: 'choice',
+                prompt: regenerated ? positionedPostRotation : ambiguousPostRotation, options: postRotationOptions,
+                answer: 'A', rubric: 'C 与 A 同侧时，180°−(60°+25°)=95°。' } }
+            return Response.json({ choices: [{ message: { content: JSON.stringify(turn) }, finish_reason: 'stop' }] })
+          }
+          assert.equal(JSON.parse(start.content).requiredQuestionFormat, 'fill_blank')
+          rotationPracticeCalls++
+          const repair = body.messages.at(-1).content as string
+          const regenerated = repair.includes('丢弃上一份题稿，重新出一道题')
+          if (regenerated) assert.match(repair, /question.rotation.initial_orientation_required/)
+          const turn = { decision: 'ask', target: '旋转角', reply: '请独立作答。', reason: '检查能否确定旋转角',
+            hintProvided: false, assessment: null, question: {
+              questionType: 'fill_blank', responseMode: 'open', blanks: [{ id: 'answer' }],
+              prompt: regenerated ? firstRotationPractice : ambiguousRotationPractice,
+              answer: '90', rubric: '水平向右顺时针转到竖直向下，旋转 90 度。',
+            },
+          }
+          return Response.json({ choices: [{ message: { content: JSON.stringify(turn) }, finish_reason: 'stop' }] })
+        }
+      }
       // The existing coach opens its guide automatically. Keep that external
       // model reply synthetic while exercising its real controller and store.
       const content = sample === 'mixed-fallback' || sample.startsWith('single-fast') ? JSON.stringify({ solvable: true, title: '人工框选题：计算 1+1。', type: 'fill_blank', subject: '数学', options: [], userAnswer: '3', correctAnswer: '2', analysis: '1 加 1 得 2。', stepHints: [], recognitionEvidence: { complete: true, missing: [], answerStatus: 'readable', source: 'image' } }) : '请先对照左侧原题图片核对题目和原作答。计算 1 加 1 得 2，再比较原作答。'
       return body.stream ? photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { content }, finish_reason: 'stop' }] }]) : Response.json({ model: 'deepseek-flash-reported', choices: [{ message: { content }, finish_reason: 'stop' }] })
     }
     pageCalls++
-    if (sample === 'shared-cloze') {
+    if (sample === 'cropped-previous-choices') {
+      const proposal = body.tools.find((tool: any) => tool.function.name === 'propose_page_questions').function
+      const question = (questionNo: string, stem: string, angles: number[]) => ({
+        ...clozeCandidate('q' + questionNo, questionNo, stem), hasVisualMaterial: true,
+        card: { title: stem, type: 'single_choice', subject: '数学', userAnswer: '', options: choiceAngles(angles) },
+      })
+      const questions = [
+        { ...question('11', croppedRotationStem, [60, 30, 15, 45]), hasVisualMaterial: false },
+        question('12', followingRotationStem, [82, 80, 78, 76]),
+      ]
+      const first = await photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { tool_calls: [
+        { index: 0, id: 'cropped-choice-proposal', type: 'function', function: { name: proposal.name,
+          arguments: '{"questions":[' + JSON.stringify(questions[0]) + ',' } },
+      ] } }] }], false).arrayBuffer()
+      const last = await photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { tool_calls: [
+        { index: 0, function: { arguments: JSON.stringify(questions[1]) + ']}' } },
+      ] }, finish_reason: 'tool_calls' }] }]).arrayBuffer()
+      return new Response(new ReadableStream({ start(controller) {
+        controller.enqueue(new Uint8Array(first))
+        finishRotationProposal = () => {
+          clearTimeout(timer)
+          finishRotationProposal = undefined
+          controller.enqueue(new Uint8Array(last))
+          controller.close()
+        }
+        const timer = setTimeout(finishRotationProposal, 1500)
+      } }), { headers: { 'content-type': 'text/event-stream' } })
+    }
+    if (sample === 'shared-cloze' || sample === 'full-page-coverage') {
       sharedClozeCalls++
       const split = Array.from({ length: 10 }, (_, index) => {
         const number = String(index + 1)
         return clozeCandidate('split-' + number, number, sharedClozeStem + '\n\n' + number + '. _____')
       })
-      const grouped = [
-        clozeCandidate('word-bank', 'I', '选词填空（book, chair, pen, ruler, basket, ball, clock, desk）\n'
-          + Array.from({ length: 8 }, (_, index) => (index + 1) + '. Fill the blank from the same word bank.').join('\n')),
-        ...Array.from({ length: 12 }, (_, index) => {
+      const [wordBank, wordFormGroup, passage] = clozeOriginals.grouped
+      const { separatedWordForms } = clozeOriginals
+      const missedPassage = [
+        ...Array.from({ length: 8 }, (_, index) => {
           const number = String(index + 1)
-          return clozeCandidate('sentence-' + number, 'II-' + number, '独立句子 ' + number + '：Yesterday I _____ (walk) to school.')
+          return clozeCandidate('word-' + number, 'I-' + number, 'Word-bank sentence ' + number + ': Fill the blank _____.')
         }),
-        clozeCandidate('passage', 'III', sharedClozeStem),
+        ...separatedWordForms,
       ]
-      const questions = sharedClozeCalls === 1 ? split : grouped
+      const instruction = body.messages[0].content as string
+      const scansFullPage = /全页.*所有栏.*最后/.test(instruction)
+        && /共用同一词库.*一张题卡/.test(instruction)
+        && /连续语篇.*一张题卡/.test(instruction)
+        && /不得.*截掉/.test(instruction)
+      const proposalTool = body.tools.find((tool: any) => tool.function.name === 'propose_page_questions')
+      const specifiesColumnGrouping = (text: string) => /词形填空[^。]*同一(?:张)?题卡/.test(text)
+        && /跨栏[^。]*(?:接续|续排)/.test(text)
+      const groupsWordForms = specifiesColumnGrouping(instruction)
+        && specifiesColumnGrouping(proposalTool.function.parameters.properties.questions.description)
+      const grouped = [wordBank, ...groupsWordForms ? [wordFormGroup] : separatedWordForms, passage]
+      const questions = sample === 'full-page-coverage'
+        ? (scansFullPage ? grouped : missedPassage)
+        : (sharedClozeCalls === 1 ? split : [wordBank, ...separatedWordForms, passage])
       return photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { tool_calls: [{
         index: 0, id: 'shared-cloze-' + sharedClozeCalls, type: 'function',
         function: { name: 'propose_page_questions', arguments: JSON.stringify({ questions }) },
@@ -174,6 +446,32 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
   const common = new QuestionCoachingService(new PrismaQuestionCoachingStore(prisma, createPrismaWrongQuestionCoachingOwner(prisma), new WrongQuestionConversationSession(prisma, ai)), ai)
   const uploads = new StudentUploadedWrongQuestionService(prisma, ai, common)
   const photos = new PhotoStudyService(prisma, notebooks, owner, uploads, refs)
+  const ocr: Pick<OcrService, 'recognizeImageLayout' | 'recognizeAngleChoiceLayouts'> = {
+    recognizeImageLayout: async () => null,
+    async recognizeAngleChoiceLayouts() {
+      assert.equal(sample, 'cropped-previous-choices')
+      angleLayoutCalls++
+      if (finishRotationProposal) { earlyAngleLayoutCalls++; finishRotationProposal() }
+      // Replay this band from the registered photo using the same Debian OCR language data as production.
+      const lines = [
+        ['B，', 339, 83, 11, 18, .867], ['30°', 359, 84, 16, 18, .958],
+        ['ays 60', 215, 77, 44, 40, .682], ['Cis?', 455, 91, 36, 29, .353],
+        ['D. 45°', 567, 93, 37, 21, .909],
+        ['11.) WAT, EP 30° 的 直角 SARI A He', 213, 129, 244, 40, .541],
+        ['WED Ay 向 旗 转 到 AIG 的 位 置 ， 使 得 点 C, A. By', 460, 131, 287, 52, .626],
+        ['伺', 226, 187, 10, 22, .682], ['条 直线 上 ， 那 么 旋转 角 等 于 (', 251, 187, 147, 33, .828],
+        ['A', 227, 246, 6, 18, .929], ['30°', 245, 246, 16, 19, .965],
+        ['B.', 338, 254, 10, 18, .799], ['60°', 357, 255, 16, 18, .967],
+        ['Gs', 453, 263, 11, 18, .591], ['90°', 472, 264, 17, 18, .964],
+        ['D.', 564, 268, 11, 19, .438], ['120°', 585, 268, 21, 20, .964],
+        ['12.) 如 网 ， 将 A4BC 绕 点 4 逆 时 镍 旋转 80° 后 得 到 A4d/ B! Gi', 211, 299, 321, 42, .742],
+        ['A. 82°', 225, 470, 35, 21, .9], ['B. 80°', 333, 477, 34, 21, .9],
+        ['C. 78°', 450, 485, 30, 21, .9], ['D. 76°', 560, 493, 31, 21, .9],
+      ] as const
+      return [{ version: 1, coordinateSpace: 'normalized_1000', lines: lines.map(([text, x, y, width, height, confidence], index) =>
+        ({ id: index + 1, text, confidence, rect: { x, y, width, height } })) }]
+    },
+  }
   @Controller('auth') class FixtureAuth {
     @Get('me') me(@Req() req: any) { return { id: req.user.id, activeRole: req.user.activeRole, availableRoles: req.user.roles, roles: req.user.roles, permissions: [] } }
   }
@@ -181,7 +479,7 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
     JwtStrategy, { provide: 'PRISMA', useValue: prisma }, { provide: QuestionCoachingService, useValue: common }, { provide: PhotoStudyService, useValue: photos }, { provide: StudentNotebooksService, useValue: notebooks },
     { provide: PhotoRecognitionService, useValue: new PhotoRecognitionService(prisma, ai, photos, refs) },
     { provide: PhotoCollectionService, useValue: new PhotoCollectionService(prisma, ai, owner, refs) },
-    { provide: PhotoPageAgentService, useValue: new PhotoPageAgentService(prisma, ai, photos, refs) },
+    { provide: PhotoPageAgentService, useValue: new PhotoPageAgentService(prisma, ai, photos, refs, ocr as OcrService) },
     { provide: StudentUploadedWrongQuestionService, useValue: uploads },
     { provide: STUDENT_WRONG_QUESTION_LEGACY_BOOK, useValue: createStudentWrongQuestionLegacyBook(prisma) },
     { provide: STUDENT_WRONG_QUESTION_LEGACY_MASTERY, useValue: new PrismaStudentWrongQuestionLegacyMastery(createPrismaLegacyMasteryStore(prisma)) },
@@ -305,31 +603,161 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
     assert.match(await page.$eval('[aria-label="收藏题"] .question-row', (node: Element) => node.textContent || ''), /第 1 题/)
     assert.equal(new URL(page.url()).searchParams.get('notebook'), String(notebook.id))
     t.diagnostic('desktop: real upload, real Nest/JWT and isolated PostgreSQL, controlled model SSE fails after first question; retry preserves blank answer in selected notebook, real return navigation and account isolation verified; no per-question positioning claimed')
-    sample = 'mobile-collection'
-    const mobile = await browser.newPage()
-    try {
-      await mobile.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true })
-      await mobile.evaluateOnNewDocument((jwt: string) => {
-        localStorage.setItem('xy-token', jwt); localStorage.setItem('xy-role', 'student')
-      }, token)
-      const rectangleFile = process.env.PHOTO_RECTANGLE_IMAGE || join(temporary, 'rectangle.png')
-      if (!process.env.PHOTO_RECTANGLE_IMAGE) {
-        await sharp(Buffer.from('<svg width="400" height="170" xmlns="http://www.w3.org/2000/svg"><rect width="400" height="170" fill="white"/><rect x="24" y="16" width="240" height="104" fill="none" stroke="black" stroke-width="3"/><text x="116" y="150">8 cm</text><text x="285" y="75">5 cm</text></svg>')).png().toFile(rectangleFile)
+    if (!desktopOnly) {
+      sample = 'mobile-collection'
+      const mobile = await browser.newPage()
+      try {
+        await mobile.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true })
+        await mobile.evaluateOnNewDocument((jwt: string) => {
+          localStorage.setItem('xy-token', jwt); localStorage.setItem('xy-role', 'student')
+        }, token)
+        const rectangleFile = process.env.PHOTO_RECTANGLE_IMAGE || join(temporary, 'rectangle.png')
+        if (!process.env.PHOTO_RECTANGLE_IMAGE) {
+          await sharp(Buffer.from('<svg width="400" height="170" xmlns="http://www.w3.org/2000/svg"><rect width="400" height="170" fill="white"/><rect x="24" y="16" width="240" height="104" fill="none" stroke="black" stroke-width="3"/><text x="116" y="150">8 cm</text><text x="285" y="75">5 cm</text></svg>')).png().toFile(rectangleFile)
+        }
+        await verifyMobileCollection({ page: mobile, base, call, request, prisma, userId: user.id, outsiderToken, rectangleFile, evidence: process.env.PHOTO_RECTANGLE_EVIDENCE })
+      } finally {
+        await mobile.close()
       }
-      await verifyMobileCollection({ page: mobile, base, call, request, prisma, userId: user.id, outsiderToken, rectangleFile, evidence: process.env.PHOTO_RECTANGLE_EVIDENCE })
-    } finally {
-      await mobile.close()
     }
+    sample = 'upload-formats'
+    await t.test('JPEG, PNG, WebP and HEIC reach recognition from both entries', t =>
+      verifyUploadFormats({ t, browser, base, token, call, prisma, temporary, evidence, desktopOnly,
+        setMissingProof: value => { missingFormatProof = value } }))
+
     crossPage = true
     await t.test('desktop photo practice and cross-page study', t => matrix.run({ page, base, call, prisma, user, t, imageFile }))
-    await t.test('mobile linked material, solution formatting and collection', t => matrix.runMobileCollection({ page, base, call, prisma, user, t }))
-    if (process.env.PHOTO_997_FOUR_SHEET) await matrix.runMobileFour({ page, base, call, prisma, user, t, sheet: process.env.PHOTO_997_FOUR_SHEET })
+    if (!desktopOnly) {
+      await t.test('mobile linked material, solution formatting and collection', t => matrix.runMobileCollection({ page, base, call, prisma, user, t }))
+      if (process.env.PHOTO_997_FOUR_SHEET) await matrix.runMobileFour({ page, base, call, prisma, user, t, sheet: process.env.PHOTO_997_FOUR_SHEET })
+    }
+
+    await t.test('#1456 wrongbook learning loop', async t => {
+      const { runLearningLoop } = await import('../../tests/e2e/specs/wrongbook-learning-loop.spec.mjs')
+      try {
+        const englishStem = 'Yesterday we walked to school. Which word tells us when it happened?'
+        const englishImage = join(temporary, 'english-time-clue.png')
+        await sharp(Buffer.from('<svg width="890" height="110" xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" fill="white"/><text x="20" y="60" font-size="20">1. ' + englishStem + '</text></svg>')).png().toFile(englishImage)
+        await runLearningLoop(t, {
+          page, base, call, evidence, englishPhotoChoices, englishImage, englishStem,
+          imageDir: resolve(__dirname, '../../docs/acceptance/photo-two-entry/images'),
+          prepare: (model: typeof learningLoopModel, withStudentWork: boolean, reference: boolean, history: boolean) => {
+            matrix.nextLearningLoopPage(withStudentWork, reference, history ? englishStem : undefined)
+            learningLoopModel = model
+          },
+        })
+      } finally { learningLoopModel = undefined }
+    })
 
     crossPage = false
-    sample = 'shared-cloze'
     await page.setViewport({ width: 1440, height: 900, isMobile: false, hasTouch: false })
+    await t.test('#1332 desktop photo maps the shared table and completes the first signed-mileage variant', async () => {
+      sample = 'mileage-learning-map'
+      await page.goto(base + '/student/photo-study?mode=teacher', { waitUntil: 'domcontentloaded' })
+      const upload = await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')
+      const image = process.env.PHOTO_WX1888_ORIGINAL || imageFile
+      const receiptPath = process.env.PHOTO_MILEAGE_SOURCE_RECEIPT
+      if (receiptPath) {
+        const { uploadRegisteredPhoto } = require('../../scripts/photo-source-evidence.mjs')
+        const receipt = await uploadRegisteredPhoto(page, {
+          async setInputFiles({ name, buffer }: { name: string; buffer: Buffer }) {
+            const verifiedImage = join(temporary, name)
+            await writeFile(verifiedImage, buffer, { mode: 0o600 })
+            await upload.uploadFile(verifiedImage)
+          },
+        }, {
+          imagePath: image, caseId: 'WX-20261125-1888-Q23', repository: 'qshanx/xiangyang',
+          head: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
+        })
+        await writeFile(receiptPath, JSON.stringify(receipt), { mode: 0o600 })
+      } else {
+        await upload.uploadFile(image)
+      }
+      await page.waitForSelector('.desktop-record .question-table-scroll')
+      assert.equal((await page.$$('.desktop-record nav button')).length, 1)
+      const batch = new URL(page.url()).searchParams.get('batch')
+      assert.ok(batch)
+      await (await page.waitForSelector('.desktop-record .start-learning:not(:disabled)')).click()
+      const map = await page.waitForSelector('.photo-session-coach .learning-map', { visible: true })
+      await page.waitForFunction(() => !!document.querySelector('.photo-session-coach .learning-map .rich-copy'))
+      const session = new URL(page.url())
+      const path = 'photo-study/sessions/' + session.pathname.split('/').at(-1) + '/coaching'
+      const opened = await call(path)
+      assert.match(opened.learningMap?.content || '', /33\.60/)
+      assert.doesNotMatch(opened.learningMap.content, /10\.25/)
+      assert.match(await map.evaluate(element => element!.textContent || ''), /33\.60/)
+      const evidenceDir = process.env.PHOTO_MILEAGE_MAP_EVIDENCE
+      if (evidenceDir) {
+        await mkdir(evidenceDir, { recursive: true })
+        await map.screenshot({ path: join(evidenceDir, 'mileage-map.png') })
+      }
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await page.waitForFunction(() => document.querySelector('.photo-session-coach .learning-map')?.textContent?.includes('33.60'))
+      assert.deepEqual((await call(path)).learningMap, opened.learningMap)
+
+      const originalRandom = Math.random
+      let recording
+      try {
+        if (process.env.PHOTO_MILEAGE_RECORDING) {
+          await page.addStyleTag({ content: 'img { visibility: hidden !important; }' })
+          recording = await page.screencast({ path: process.env.PHOTO_MILEAGE_RECORDING, fps: 15, overwrite: true })
+        }
+        const holdFrame = () => recording ? new Promise<void>(resolve => setTimeout(resolve, 800)) : Promise.resolve()
+        await holdFrame()
+        Math.random = () => 0.2
+        await (await page.waitForSelector('.phase-steps button:last-child:not(:disabled)')).click()
+        const choice = '.question-card input[type="radio"][value="B"]'
+        await page.waitForSelector(choice + ':not(:disabled)')
+        const initial = (await call(path)).dialoguePractice.rounds[0]
+        assert.equal(initial.prompt, mileagePractice)
+        assert.deepEqual(initial.options, mileageOptions)
+        assert.deepEqual(initial.responses, [])
+        assert.match(await page.$eval(choice, node => node.closest('label')?.querySelector('.katex-html')?.textContent || ''), /=44/)
+        await holdFrame()
+        await page.click(choice)
+        const answered = page.waitForResponse(response => response.url().endsWith('/coaching/action') &&
+          JSON.parse(response.request().postData() || '{}').action === 'dialogue_answer')
+        await page.click('.question-card button.primary:not(:disabled)')
+        assert.ok((await answered).ok())
+        await page.waitForFunction(() => /回答正确|暂未判定/.test(document.querySelector('.question-card')?.textContent || ''))
+        await holdFrame()
+        if (evidenceDir) await (await page.waitForSelector('.question-card')).screenshot({ path: join(evidenceDir, 'mileage-first-answer.png') })
+        const graded = await call(path)
+        assert.deepEqual(graded.dialoguePractice.rounds[0].responses.map(receipt => [receipt.answer, receipt.verdict]), [['B', 'correct']],
+          'the first 44 km answer must be correct even when the independent model lacks a reliable result')
+        assert.equal(mileageGradeCalls, 0)
+        assert.equal(graded.canComplete, true)
+        await page.click('.learning-controls .stage-next:not(:disabled)')
+        await page.waitForSelector('.coaching-completed')
+        await holdFrame()
+        const finished = await call(path)
+        assert.ok(finished.completion?.completedAt)
+        await page.click('.learning-controls .stage-next')
+        await page.waitForFunction(() => document.querySelector('.start-learning')?.textContent?.trim() === '查看学习记录')
+        await holdFrame()
+        assert.equal(new URL(page.url()).searchParams.get('batch'), batch)
+        await page.click('.start-learning:not(:disabled)')
+        await page.waitForSelector('.coaching-completed')
+        assert.equal(new URL(page.url()).pathname, session.pathname)
+        await page.click('.phase-steps button:last-child:not(:disabled)')
+        await page.waitForFunction(() => document.querySelector('.question-card')?.textContent?.includes('回答正确'))
+        const restored = await call(path)
+        assert.deepEqual(restored.completion, finished.completion)
+        assert.deepEqual(restored.dialoguePractice.rounds, graded.dialoguePractice.rounds)
+        if (evidenceDir) await page.screenshot({ path: join(evidenceDir, 'mileage-restored.png') })
+        await holdFrame()
+      } finally {
+        Math.random = originalRandom
+        await recording?.stop()
+      }
+    })
     const clozeImage = process.env.PHOTO_WX1900_ORIGINAL || imageFile
-    for (const mode of ['teacher', 'collect']) await t.test('desktop ' + mode + ' keeps one card for all ten blanks of a passage', async () => {
+    const clozeScenarios = [
+      { sample: 'shared-cloze', title: 'repairs split blanks as one passage card', calls: 2 },
+      { sample: 'full-page-coverage', title: 'includes all sections on the first whole-page recognition', calls: 1 },
+    ]
+    for (const scenario of clozeScenarios) for (const mode of ['teacher', 'collect']) await t.test('desktop ' + mode + ' ' + scenario.title, async () => {
+      sample = scenario.sample
       sharedClozeCalls = 0
       const previousReselects = reselectCalls
       await page.goto(base + '/student/wrong-book', { waitUntil: 'domcontentloaded' })
@@ -351,32 +779,268 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
         batch = await call(batchPath)
       }
       assert.equal(batch.pages[0]?.agent?.status, 'ready', batch.pages[0]?.agent?.message || 'recognition did not finish')
-      assert.deepEqual(batch.candidates.map(candidate => candidate.source?.questionNo),
-        ['I', ...Array.from({ length: 12 }, (_, index) => 'II-' + (index + 1)), 'III'],
-        'automatic full-page recognition must save the word bank and the ten-blank passage once each')
-      assert.equal(sharedClozeCalls, 2, 'the split upstream proposal needs a correction before acceptance')
+      const wholePage = scenario.sample === 'full-page-coverage'
+      const expectedNumbers = wholePage ? ['I', 'II', 'III']
+        : ['I', ...Array.from({ length: 12 }, (_, index) => 'II-' + (index + 1)), 'III']
+      assert.deepEqual(batch.candidates.map(candidate => candidate.source?.questionNo), expectedNumbers,
+        wholePage ? 'the first whole-page result must contain exactly the three original sections'
+          : 'the corrected proposal must save the full passage once')
+      assert.equal(sharedClozeCalls, scenario.calls, 'first recognition uses one proposal; a split upstream proposal requires correction')
       assert.equal(reselectCalls, previousReselects, 'full-page recognition does not need a manual reframe')
       const stored = await prisma.photoStudyCandidate.findMany({ where: { batchId } })
-      assert.equal(stored.length, 14, 'the stream must never save the discarded per-blank candidates')
+      assert.equal(stored.length, expectedNumbers.length, 'the stream must never save discarded split candidates')
       const candidates = '.desktop-record nav button'
-      await page.waitForFunction((selector: string) => document.querySelectorAll(selector).length === 14, {}, candidates)
+      await page.waitForFunction((selector: string, count: number) => document.querySelectorAll(selector).length === count, {}, candidates, expectedNumbers.length)
+      await page.click(candidates + ':first-child')
+      await page.waitForFunction(() => document.querySelector('.desktop-record .title')?.textContent?.includes('book, chair, pen, ruler, basket, ball, clock, desk'))
+      const wordBank = await page.$eval('.desktop-record .title', (node: Element) => node.textContent || '')
+      assert.deepEqual([...wordBank.matchAll(/\b(\d+)\. Fill the blank/g)].map(match => Number(match[1])),
+        Array.from({ length: 8 }, (_, index) => index + 1), 'the grouped word bank retains all eight sentences')
+      const title = '.desktop-record .title'
+      let visibleWordForms = ''
+      if (wholePage) {
+        await page.click(candidates + ':nth-child(2)')
+        await page.waitForFunction((selector: string) => document.querySelector(selector)?.textContent?.includes('用括号内所给词的适当形式填空'), {}, title)
+        visibleWordForms = await page.$eval(title, (node: Element) => node.textContent || '')
+        assert.deepEqual([...visibleWordForms.matchAll(/\b(\d+)\. /g)].map(match => Number(match[1])),
+          Array.from({ length: 12 }, (_, index) => index + 1), 'the word-form card combines both columns in the original order')
+        assert.match(visibleWordForms, /9\. How long _{5} he _{5} \(sleep\)/)
+        assert.match(visibleWordForms, /11\. He _{5} \(watch\) TV every day, but he _{5} \(read\)/)
+      }
       await page.click(candidates + ':last-child')
-      const passage = '.desktop-record .title'
-      await page.waitForFunction((selector: string) => document.querySelector(selector)?.textContent?.includes('Last month I'), {}, passage)
-      const visibleCard = await page.$eval(passage, (node: Element) => node.textContent || '')
+      await page.waitForFunction((selector: string) => document.querySelector(selector)?.textContent?.includes('Last month I'), {}, title)
+      const visibleCard = await page.$eval(title, (node: Element) => node.textContent || '')
       const slots = [...visibleCard.matchAll(/\b(\d+) \([a-z]+\)/g)].map(match => Number(match[1]))
       assert.deepEqual(slots, Array.from({ length: 10 }, (_, index) => index + 1))
       assert.equal(visibleCard.split('Last month I').length - 1, 1)
       assert.ok(await page.$(mode === 'teacher' ? '.desktop-record .start-learning:not(:disabled)' : '.desktop-record .record:not(:disabled)'))
       await page.reload({ waitUntil: 'domcontentloaded' })
-      await page.waitForFunction((selector: string) => document.querySelectorAll(selector).length === 14, {}, candidates)
+      await page.waitForFunction((selector: string, count: number) => document.querySelectorAll(selector).length === count, {}, candidates, expectedNumbers.length)
       const readback = await call('photo-study/batches/' + batchId)
-      assert.deepEqual(readback.candidates.map(candidate => candidate.id), batch.candidates.map(candidate => candidate.id))
-      if (process.env.PHOTO_CLOZE_EVIDENCE) {
+      assert.deepEqual(readback.candidates.map(candidate => [candidate.id, candidate.source?.questionNo, candidate.card?.title]),
+        batch.candidates.map(candidate => [candidate.id, candidate.source?.questionNo, candidate.card?.title]))
+      if (wholePage) {
+        await page.click(candidates + ':nth-child(2)')
+        await page.waitForFunction((selector: string, expected: string) => document.querySelector(selector)?.textContent === expected, {}, title, visibleWordForms)
+      }
+      if (process.env.PHOTO_CLOZE_EVIDENCE && wholePage) {
         await mkdir(process.env.PHOTO_CLOZE_EVIDENCE, { recursive: true })
         await page.click(candidates + ':last-child')
-        await page.waitForFunction((selector: string) => document.querySelector(selector)?.textContent?.includes('10 (enjoy)'), {}, passage)
+        await page.waitForFunction((selector: string) => document.querySelector(selector)?.textContent?.includes('10 (enjoy)'), {}, title)
         await page.screenshot({ path: join(process.env.PHOTO_CLOZE_EVIDENCE, 'cloze-' + mode + '.png') })
+      }
+    })
+    await t.test('#1344 desktop photo replaces the impossible first segment-overlap card and refresh keeps the replacement', async () => {
+      sample = 'segment-overlap'
+      await page.goto(base + '/student/photo-study?mode=teacher', { waitUntil: 'domcontentloaded' })
+      const upload = await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')
+      const evidenceDir = process.env.PHOTO_SEGMENT_OVERLAP_EVIDENCE
+      if (evidenceDir) await mkdir(evidenceDir, { recursive: true })
+      const recording = evidenceDir ? await page.screencast({ path: join(evidenceDir, 'first-practice.webm'), fps: 12, overwrite: true }) : undefined
+      const readPractice = () => call('photo-study/sessions/' + new URL(page.url()).pathname.split('/').at(-1) + '/coaching')
+      const originalRandom = Math.random
+      let opened
+      try {
+        if (recording) await new Promise(resolve => setTimeout(resolve, 500))
+        await upload.uploadFile(process.env.PHOTO_WX1897_ORIGINAL || imageFile)
+        await (await page.waitForSelector('.desktop-record .start-learning:not(:disabled)')).click()
+        await page.waitForSelector('.photo-session-coach .learning-map')
+        if (recording) await new Promise(resolve => setTimeout(resolve, 1000))
+        Math.random = () => 0.2
+        const started = page.waitForResponse(response => {
+          if (!response.url().endsWith('/coaching/action')) return false
+          const action = JSON.parse(response.request().postData() || '{}')
+          return action.action === 'navigate' && action.viewPhase === 'practice'
+        })
+        await (await page.waitForSelector('.phase-steps button:last-child:not(:disabled)')).click()
+        assert.ok((await started).ok())
+        opened = await readPractice()
+        await page.waitForSelector('.question-card input[type="radio"]:not(:disabled)')
+        if (recording) await new Promise(resolve => setTimeout(resolve, 1600))
+      } finally {
+        Math.random = originalRandom
+        await recording?.stop()
+      }
+      if (evidenceDir) await (await page.waitForSelector('.question-card')).screenshot({ path: join(evidenceDir, 'practice-card.png') })
+      assert.deepEqual(opened.dialoguePractice?.rounds.map(round => round.prompt), [rayPractice])
+      assert.equal(opened.canComplete, false)
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await page.waitForSelector('.question-card input[type="radio"]:not(:disabled)')
+      assert.deepEqual((await readPractice()).dialoguePractice.rounds, opened.dialoguePractice.rounds)
+      assert.equal(segmentPracticeCalls, 2)
+    })
+    await t.test('#1344 desktop photo grades the guaranteed length even when the rotation angle is unspecified', async () => {
+      sample = 'rotation-invariant'
+      const evidenceDir = process.env.PHOTO_EXACT_ROTATION_EVIDENCE
+      if (evidenceDir) await mkdir(evidenceDir, { recursive: true })
+      await page.goto(base + '/student/photo-study?mode=teacher', { waitUntil: 'domcontentloaded' })
+      const upload = await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')
+      await upload.uploadFile(process.env.PHOTO_WX1897_ORIGINAL || imageFile)
+      await (await page.waitForSelector('.desktop-record .start-learning:not(:disabled)')).click()
+      await page.waitForSelector('.photo-session-coach .learning-map')
+      const session = new URL(page.url()).pathname
+      const path = 'photo-study/sessions/' + session.split('/').at(-1) + '/coaching'
+      const originalRandom = Math.random
+      let recording
+      try {
+        if (evidenceDir) recording = await page.screencast({ path: join(evidenceDir, 'first-practice.webm'), fps: 12, overwrite: true })
+        Math.random = () => 0.2
+        await (await page.waitForSelector('.phase-steps button:last-child:not(:disabled)')).click()
+        const choices = '.question-card input[type="radio"]'
+        await page.waitForSelector(choices + ':not(:disabled)')
+        const initial = await call(path)
+        assert.equal(initial.dialoguePractice.rounds[0].prompt, invariantPractice)
+        await page.click(choices + '[value="B"]')
+        const answer = page.waitForResponse(response => response.url().endsWith('/coaching/action') &&
+          JSON.parse(response.request().postData() || '{}').action === 'dialogue_answer')
+        await page.click('.question-card button.primary:not(:disabled)')
+        assert.ok((await answer).ok())
+        await page.waitForFunction(() => /回答正确|暂未判定/.test(document.querySelector('.question-card')?.textContent || ''))
+        if (evidenceDir) await (await page.waitForSelector('.question-card')).screenshot({ path: join(evidenceDir, 'first-answer.png') })
+        const graded = await call(path)
+        assert.deepEqual(graded.dialoguePractice.rounds[0].responses.map(receipt => receipt.verdict), ['correct'],
+          'B is guaranteed by rotation preserving length even though option A is undetermined')
+        assert.equal(graded.canComplete, true)
+        await page.click('.learning-controls .stage-next:not(:disabled)')
+        await page.waitForSelector('.coaching-completed')
+        const finished = await call(path)
+        assert.ok(finished.completion?.completedAt)
+        await page.click('.learning-controls .stage-next')
+        await page.waitForFunction(() => document.querySelector('.start-learning')?.textContent?.trim() === '查看学习记录')
+        await page.click('.start-learning:not(:disabled)')
+        await page.waitForSelector('.coaching-completed')
+        await page.click('.phase-steps button:last-child:not(:disabled)')
+        await page.waitForFunction(() => document.querySelector('.question-card')?.textContent?.includes('回答正确'))
+        assert.equal(new URL(page.url()).pathname, session)
+        const restored = await call(path)
+        assert.deepEqual(restored.completion, finished.completion)
+        assert.deepEqual(restored.dialoguePractice.rounds, graded.dialoguePractice.rounds)
+        if (recording) await new Promise(resolve => setTimeout(resolve, 1000))
+      } finally {
+        Math.random = originalRandom
+        await recording?.stop()
+      }
+    })
+    await t.test('desktop photo keeps a cropped preceding choice group out of question 11', async () => {
+      sample = 'cropped-previous-choices'
+      const previousPageCalls = pageCalls
+      const previousReselects = reselectCalls
+      await page.goto(base + '/student/photo-study?mode=teacher', { waitUntil: 'domcontentloaded' })
+      const upload = await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')
+      await upload.uploadFile(process.env.PHOTO_WX1898_ORIGINAL || imageFile)
+      const cards = '.desktop-record nav button'
+      await page.waitForFunction(() => new URL(location.href).searchParams.has('batch'))
+      const path = 'photo-study/batches/' + new URL(page.url()).searchParams.get('batch')
+      let initial = await call(path)
+      const deadline = Date.now() + 12000
+      while (Date.now() < deadline && [undefined, 'running'].includes(initial.pages[0]?.agent?.status)) {
+        await new Promise(resolve => setTimeout(resolve, 30))
+        initial = await call(path)
+      }
+      assert.equal(initial.pages[0]?.agent?.status, 'ready', initial.pages[0]?.agent?.message || 'source replay did not finish')
+      await page.waitForFunction((selector: string) => document.querySelectorAll(selector).length === 2, {}, cards)
+      const optionsByQuestion = (batch: typeof initial) => batch.candidates.map(candidate => [
+        candidate.source?.questionNo, candidate.card?.options.map(option => option.content),
+      ])
+      assert.deepEqual(optionsByQuestion(initial), [
+        ['11', ['30°', '60°', '90°', '120°']], ['12', ['82°', '80°', '78°', '76°']],
+      ])
+      assert.equal(initial.candidates[0]?.recognitionEvidence?.hasVisualMaterial, true)
+      assert.equal(angleLayoutCalls, 1)
+      assert.equal(earlyAngleLayoutCalls, 1, 'angle OCR starts before the rest of the model proposal arrives')
+      assert.equal(pageCalls, previousPageCalls + 1, 'recognition never asks the model to change the fixture reply')
+      assert.equal(reselectCalls, previousReselects)
+      await page.click(cards + ':first-child')
+      assert.deepEqual(await page.$$eval('.desktop-record .option span', (nodes: Element[]) => nodes.map(node => node.textContent)),
+        ['30°', '60°', '90°', '120°'])
+      assert.ok(await page.$('.desktop-record .start-learning:not(:disabled)'))
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await page.waitForFunction((selector: string) => document.querySelectorAll(selector).length === 2, {}, cards)
+      assert.deepEqual(optionsByQuestion(await call(path)), optionsByQuestion(initial))
+
+      await page.click(cards + ':first-child')
+      const practiceEvidence = process.env.PHOTO_FIRST_PRACTICE_EVIDENCE
+      if (practiceEvidence) {
+        await mkdir(practiceEvidence, { recursive: true })
+        await (await page.waitForSelector('.desktop-record article')).screenshot({ path: join(practiceEvidence, 'source-card.png') })
+      }
+      const recording = practiceEvidence ? await page.screencast({ path: join(practiceEvidence, 'first-practice.webm'), fps: 12, overwrite: true }) : undefined
+      const readPractice = () => call('photo-study/sessions/' + new URL(page.url()).pathname.split('/').at(-1) + '/coaching')
+      const originalRandom = Math.random
+      let opened
+      try {
+        if (recording) await new Promise(resolve => setTimeout(resolve, 800))
+        await page.click('.desktop-record .start-learning:not(:disabled)')
+        await page.waitForSelector('.photo-session-coach .learning-map')
+        assert.equal(new URL(page.url()).searchParams.get('candidate'), initial.candidates[0].id)
+        const practiceButton = '.phase-steps button:last-child:not(:disabled)'
+        await page.waitForSelector(practiceButton, { visible: true })
+        Math.random = () => 0.8
+        const navigated = page.waitForResponse(response => {
+          if (!response.url().endsWith('/coaching/action')) return false
+          const action = JSON.parse(response.request().postData() || '{}')
+          return action.action === 'navigate' && action.viewPhase === 'practice' && action.message === ''
+        })
+        if (recording) await new Promise(resolve => setTimeout(resolve, 500))
+        await page.click(practiceButton)
+        assert.ok((await navigated).ok())
+        opened = await readPractice()
+        assert.deepEqual(opened.dialoguePractice?.rounds.map(round => round.prompt), [firstRotationPractice],
+          'one click must save the regenerated first practice, without requiring a manual replacement turn')
+        await page.waitForSelector('.question-card input[aria-label="题卡答案"]:not(:disabled)')
+        if (recording) await new Promise(resolve => setTimeout(resolve, 1800))
+      } finally {
+        Math.random = originalRandom
+        await recording?.stop()
+      }
+      if (practiceEvidence) {
+        await (await page.waitForSelector('.question-card')).screenshot({ path: join(practiceEvidence, 'first-practice-card.png') })
+      }
+      assert.equal(rotationPracticeCalls, 2, 'the first practice uses only the initial draft and one regeneration')
+      assert.equal(opened.canComplete, false)
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await page.waitForSelector('.question-card input[aria-label="题卡答案"]:not(:disabled)')
+      assert.deepEqual((await readPractice()).dialoguePractice.rounds, opened.dialoguePractice.rounds)
+      assert.equal(rotationPracticeCalls, 2, 'refresh must read the same card instead of making another model request')
+    })
+    await t.test('desktop photo replaces the ambiguous post-rotation single-choice question before display (#1343)', async () => {
+      verifyPostRotation = true
+      const originalRandom = Math.random
+      try {
+        await page.goto(base + '/student/photo-study?mode=teacher', { waitUntil: 'domcontentloaded' })
+        const upload = await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')
+        await upload.uploadFile(process.env.PHOTO_WX1898_ORIGINAL || imageFile)
+        const cards = '.desktop-record nav button'
+        await page.waitForFunction((selector: string) => document.querySelectorAll(selector).length === 2, {}, cards)
+        const batch = await call('photo-study/batches/' + new URL(page.url()).searchParams.get('batch'))
+        const source = batch.candidates.find(candidate => candidate.source?.questionNo === '12')
+        assert.ok(source, 'printed question 12 must be present')
+        await page.click(cards + ':last-child')
+        await page.click('.desktop-record .start-learning:not(:disabled)')
+        await page.waitForSelector('.photo-session-coach .learning-map')
+        assert.equal(new URL(page.url()).searchParams.get('candidate'), source.id)
+        const practice = '.phase-steps button:last-child:not(:disabled)'
+        await page.waitForSelector(practice, { visible: true })
+        Math.random = () => 0.2
+        const navigated = page.waitForResponse(response => response.url().endsWith('/coaching/action')
+          && JSON.parse(response.request().postData() || '{}').viewPhase === 'practice')
+        await page.click(practice)
+        assert.ok((await navigated).ok())
+        const readPractice = () => call('photo-study/sessions/' + new URL(page.url()).pathname.split('/').at(-1) + '/coaching')
+        const opened = await readPractice()
+        assert.deepEqual(opened.dialoguePractice?.rounds.map(round => round.prompt), [positionedPostRotation])
+        await page.waitForFunction(() => document.querySelector('.question-card')?.textContent?.includes('同一侧'))
+        if (process.env.PHOTO_1343_EVIDENCE) {
+          await mkdir(process.env.PHOTO_1343_EVIDENCE, { recursive: true })
+          await (await page.waitForSelector('.question-card')).screenshot({ path: join(process.env.PHOTO_1343_EVIDENCE, 'repaired-card.png') })
+        }
+        await page.reload({ waitUntil: 'domcontentloaded' })
+        await page.waitForSelector('.question-card input[type="radio"]:not(:disabled)')
+        assert.deepEqual((await readPractice()).dialoguePractice.rounds, opened.dialoguePractice.rounds)
+        assert.equal(postRotationPracticeCalls, 2, 'one click should use exactly the initial draft and one repaired draft')
+      } finally {
+        Math.random = originalRandom
+        verifyPostRotation = false
       }
     })
   } finally {
@@ -387,6 +1051,120 @@ test('real HTTP and PostgreSQL: mobile collection and desktop save, switching an
 })
 
 // The mobile UI calls solve again with the post-collection candidate revision.
+async function verifyUploadFormats({ t, browser, base, token, call, prisma, temporary, evidence, desktopOnly, setMissingProof }: {
+  t: import('node:test').TestContext; browser: any; base: string; token: string; call: (path: string) => Promise<any>;
+  prisma: PrismaClient; temporary: string; evidence: string; desktopOnly: boolean; setMissingProof: (value: boolean) => void;
+}) {
+  const drawing = Buffer.from('<svg width="400" height="220" xmlns="http://www.w3.org/2000/svg"><rect width="400" height="220" fill="white"/><text x="24" y="28" font-size="22">Find the perimeter</text><rect x="24" y="50" width="240" height="104" fill="none" stroke="black" stroke-width="3"/><text x="116" y="182" font-size="18">8 cm</text><text x="285" y="108" font-size="18">5 cm</text><text x="24" y="206" font-size="13">P = 2 × (8 + 5)</text></svg>')
+  const files = await Promise.all((['jpeg', 'png', 'webp'] as const).map(async format => {
+    const path = join(temporary, 'format-rectangle.' + format)
+    await sharp(drawing).toFormat(format).toFile(path)
+    return { format, path }
+  }))
+  const sources = [...files, { format: 'heic', path: join(__dirname, 'fixtures/photo-format-rectangle.heic') }]
+  const jpegBytes = (await readFile(files[0].path)).toString('base64')
+  const reportDir = join(evidence, 'upload-formats')
+  await mkdir(reportDir, { recursive: true })
+  for (const mobile of desktopOnly ? [false] : [false, true]) for (const entry of ['solve', 'collect'] as const) {
+    const mode = entry === 'collect' ? 'collect' : mobile ? 'solve' : 'teacher'
+    const query = new URLSearchParams({ mode })
+    if (entry === 'collect') query.set('returnTo', '/student/wrong-book')
+    if (!mobile && entry === 'collect') query.set('flow', 'incremental')
+    const selector = mobile ? '.photo-camera input[type=file]' : 'input[aria-label="选择题图"]'
+    for (const source of sources) {
+      const label = (mobile ? 'mobile viewport' : 'desktop') + ' ' + entry + ' ' + source.format
+      await t.test(label, async () => {
+        const context = await browser.createBrowserContext()
+        try {
+          const page = await context.newPage()
+          page.on('dialog', (dialog: any) => dialog.type() === 'beforeunload' ? dialog.accept() : dialog.dismiss())
+          page.setDefaultTimeout(12_000)
+          await page.setViewport({ width: mobile ? 390 : 1440, height: 900, isMobile: mobile, hasTouch: mobile })
+          await page.evaluateOnNewDocument((jwt: string) => {
+            localStorage.setItem('xy-token', jwt); localStorage.setItem('xy-role', 'student')
+          }, token)
+          await page.goto(base + '/student/photo-study?' + query, { waitUntil: 'domcontentloaded' })
+          const upload = await page.waitForSelector(selector + ':not(:disabled)')
+          const accepts = await upload.evaluate((node: HTMLInputElement) => node.accept.toLowerCase())
+          assert.match(accepts, /(?:image\/heic|\.heic)/, 'system picker offers HEIC')
+          const chooseJpeg = (content: string, mime: string) => upload.evaluate((node: HTMLInputElement, payload: { content: string; mime: string }) => {
+            const selection = new DataTransfer()
+            selection.items.add(new File([Uint8Array.from(atob(payload.content), char => char.charCodeAt(0))], 'selected.png', { type: payload.mime }))
+            node.files = selection.files
+            node.dispatchEvent(new Event('change', { bubbles: true }))
+          }, { content, mime })
+          // A valid signature with truncated image bytes must fail before batch creation.
+          if (source.format === 'jpeg' && entry === 'solve') {
+            let creates = 0
+            page.on('request', (request: any) => {
+              if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/photo-study/batches')) creates++
+            })
+            await chooseJpeg(jpegBytes.slice(0, 12), 'image/jpeg')
+            await page.waitForFunction(() => Array.from(document.querySelectorAll('[role="alert"]')).some(node => node.textContent?.includes('无法清晰读取')))
+            assert.equal(creates, 0)
+            assert.equal(new URL(page.url()).searchParams.has('batch'), false)
+          }
+          const receipt = page.waitForResponse((response: any) =>
+            response.request().method() === 'POST' && /\/batches\/[^/]+\/pages$/.test(new URL(response.url()).pathname))
+          if (source.format === 'jpeg') await chooseJpeg(jpegBytes, entry === 'solve' ? 'image/png' : '')
+          else await upload.uploadFile(source.path)
+          assert.equal((await receipt).status(), 201)
+          await page.waitForFunction(() => new URL(location.href).searchParams.has('batch'))
+          if (mobile && entry === 'collect') await (await page.waitForSelector('.capture-recognize:not(:disabled)', { visible: true })).click()
+          await page.waitForFunction((stem: string) => document.body.innerText.includes(stem), {}, formatStem)
+          const batchId = new URL(page.url()).searchParams.get('batch')!
+          const batch = await call('photo-study/batches/' + batchId)
+          assert.equal(batch.pages.length, 1)
+          assert.equal(batch.candidates[0].card.title, formatStem)
+          if (!mobile && entry === 'solve') {
+            assert.equal(batch.candidates[0].source.pageId, batch.pages[0].id)
+            await page.reload({ waitUntil: 'domcontentloaded' })
+            await page.waitForFunction((stem: string) => document.body.innerText.includes(stem), {}, formatStem)
+            assert.deepEqual((await call('photo-study/batches/' + batchId)).candidates.map((item: any) => [item.id, item.source.pageId]),
+              batch.candidates.map((item: any) => [item.id, item.source.pageId]))
+          }
+          const stored = await prisma.photoStudyPage.findUniqueOrThrow({ where: { id: batch.pages[0].id } })
+          const output = source.format === 'heic' ? 'jpeg' : source.format
+          assert.equal(stored.mimeType, 'image/' + output)
+          const image = await sharp(stored.data).metadata()
+          assert.equal(image.format, output)
+          assert.deepEqual([image.width, image.height], [400, 220])
+          t.diagnostic(label + ' → ' + stored.mimeType + ' · 400×220 · question visible and saved')
+          await page.screenshot({ path: join(reportDir, (mobile ? 'mobile-viewport' : 'desktop') + '-' + entry + '-' + source.format + '.png') })
+        } finally { await context.close() }
+      })
+    }
+  }
+  await t.test('same unnumbered original without an independent reply stays uncertain', async () => {
+    setMissingProof(true)
+    const context = await browser.createBrowserContext()
+    try {
+      const page = await context.newPage()
+      page.on('dialog', (dialog: any) => dialog.type() === 'beforeunload' ? dialog.accept() : dialog.dismiss())
+      page.setDefaultTimeout(12_000)
+      await page.setViewport({ width: 1440, height: 900 })
+      await page.evaluateOnNewDocument((jwt: string) => {
+        localStorage.setItem('xy-token', jwt); localStorage.setItem('xy-role', 'student')
+      }, token)
+      await page.goto(base + '/student/photo-study?mode=teacher', { waitUntil: 'domcontentloaded' })
+      await (await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')).uploadFile(files[1].path)
+      await page.waitForFunction(() => document.body.innerText.includes('请补拍原题'))
+      const batchPath = 'photo-study/batches/' + new URL(page.url()).searchParams.get('batch')
+      const batch = await call(batchPath)
+      assert.equal(batch.pages[0].agent.status, 'uncertain')
+      assert.deepEqual(batch.candidates, [])
+      assert.equal(await prisma.photoStudyCandidate.count({ where: { batchId: batch.id } }), 0)
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await page.waitForFunction(() => document.body.innerText.includes('请补拍原题'))
+      assert.deepEqual((await call(batchPath)).candidates, [])
+      await page.screenshot({ path: join(reportDir, 'desktop-solve-missing-proof.png') })
+    } finally {
+      setMissingProof(false)
+      await context.close()
+    }
+  })
+}
+
 async function verifyMobileCollection({ page, base, call, request, prisma, userId, outsiderToken, rectangleFile, evidence }: {
   page: any; base: string; call: (path: string) => Promise<any>;
   request: (path: string, method?: string, body?: unknown, actor?: string) => Promise<Response>;
@@ -517,6 +1295,8 @@ function crossPageScenarios() {
   const q=(id,n,missing: string[] = [],visual=false)=>({questionKey:'q'+n,questionNo:String(n),card:{title:text(id).stem,type:'short_answer',subject:'数学',options:[],userAnswer:''},assessment:{verdict:'pending',analysis:'',correctAnswer:''},answerStatus:'blank',complete:!missing.length,missing,hasVisualMaterial:visual})
   const orig=id=>Object.values(text(id).student_answer).map((v,i)=>'（'+(i+1)+'）'+v).join('\n')
   const gap='缺少长方形配图，图上标注了长和宽'
+  let learningLoopReference = false
+  let learningLoopEnglish = ''
   const originalQ8 = '关于 x 的不等式 ax-b>0 的解集为 (1,+∞)，求 (ax+b)/(x-2)>0 的解集。'
   const variantQ8 = '已知关于 $x$ 的不等式 $ax-b>0$ 的解集为 $(2,+∞)$，求 $\\dfrac{ax+b}{x-1}>0$ 的解集。'
   const correctQ8 = '$(-\\infty,-2)\\cup(1,+\\infty)$'
@@ -538,6 +1318,19 @@ function crossPageScenarios() {
       prompt:'一个长方形花坛长 12 米、宽 7 米，求它的周长。',
       answer:'B', explanation:'（12+7）×2=38 米，选择 B。',
       options:['19 米','38 米','31 米','84 米'].map((content,index)=>({label:'ABCD'[index],content})),
+    },
+    {
+      id:'#1386 PHOTO-04 周长首答', questionNo:3, pages:['fixed-q3-perimeter'], images:[diagramSource],
+      original:'下图是一个长方形，长 8 厘米、宽 5 厘米，求它的周长。',
+      prompt:'一个长方形的长是9厘米，宽是4厘米，它的周长是多少厘米？只填数值。',
+      answer:'26', explanation:'（9+4）×2=26 厘米。',
+    },
+    {
+      id:'已核验单选首答', questionNo:3, pages:['fixed-q3-verified-choice'], images:[diagramSource],
+      original:'下图是一个长方形，长 8 厘米、宽 5 厘米，求它的周长。',
+      prompt:'一个长方形花坛长 12 米、宽 7 米，求它的面积。',
+      answer:'B', explanation:'面积等于长乘宽，12×7=84 平方米。',
+      options:['38 平方米','84 平方米','19 平方米','72 平方米'].map((content,index)=>({label:'ABCD'[index],content})),
     },
     {
       id:'PHOTO-05', questionNo:1, pages:['B-01','B-02','B-03'], images:['B-01','B-02','B-03'].map(file),
@@ -563,6 +1356,41 @@ function crossPageScenarios() {
   let releaseMobilePage: (() => void) | undefined
   let mobilePageGate: Promise<void> | undefined
   const sse=(fn,payload,photoSse)=>photoSse([{model:'deepseek-flash-reported',choices:[{index:0,delta:{tool_calls:[{index:0,id:'cross-page-'+(++callId),type:'function',function:{name:fn,arguments:JSON.stringify(payload)}}]},finish_reason:'tool_calls'}]}])
+  function originalQuestions(key: string) {
+    if (key === 'english-time-clue') {
+      const item = q('C-Q3', 1)
+      item.card.title = learningLoopEnglish
+      item.card.subject = '英语'
+      return [item]
+    }
+    if (key === 'B-01') return [q('B-Q1', 1, [gap], true)]
+    if (key === 'C-01') {
+      const third = q('C-Q3', 3)
+      if (learningLoopReference) Object.assign(third.assessment, {
+        correctAnswer: '长 8 厘米，宽 5 厘米，面积 40 平方厘米。',
+        analysis: '长与宽的和是 13，差是 3，所以长 8、宽 5，8 × 5 = 40。',
+      })
+      return [q('C-Q1', 1, [], true), q('C-Q2', 2, [], true), third]
+    }
+    const exercise = additionalCases.find(item => item.pages[0] === key)
+    if (exercise) {
+      const item = q('C-Q3', exercise.questionNo, [], key !== 'fixed-q4')
+      item.card.title = exercise.original
+      return [item]
+    }
+    if (key === '991-recurrence') {
+      const item = q('C-Q3', 1)
+      item.card.title = '数列首项为 2，递推式为 a(n+1)=1/(1-a(n))，求 a(100) 并写出推导。'
+      return [item]
+    }
+    if (key === 'live-interval' || key === 'live-q8') {
+      const item = q('C-Q3', key === 'live-q8' ? 8 : 5)
+      item.card.title = key === 'live-q8' ? originalQ8 : '已知 m>0，xy>0，当 x+y=2 时，不等式 2/x+m/y≥4 恒成立，求 m 的取值范围。'
+      return key === 'live-interval' ? [item, q('C-Q2', 6)] : [item]
+    }
+    assert.ok(['B-02', 'B-03', 'C-02'].includes(key), `Unknown original page fixture: ${key}`)
+    return []
+  }
   const fetcher=(body:any,photoSse:any)=>{
    if (mobileFour) {
     const system = body.messages[0].content as string
@@ -586,6 +1414,9 @@ function crossPageScenarios() {
     const {correctAnswer, analysis} = fourCards[fourQuestion]
     return Response.json({model:'deepseek-flash-reported',choices:[{message:{content:JSON.stringify({solvable:true, correctAnswer, analysis})},finish_reason:'stop'}]})
    }
+   if (body.tools?.some(tool => tool.function.name === 'confirm_page_question_stems')) {
+    return sendStemProof(body, originalQuestions(seen.at(-1)!))
+   }
    if(!body.tools?.some(x=>x.function.name==='propose_page_questions')){
     if (mobileCollection && body.tools?.some(tool => tool.function.name === 'propose_question_source')) {
      const original = q('B-Q1', 1, [], true)
@@ -602,7 +1433,13 @@ function crossPageScenarios() {
     const request = !body.stream && typeof data === 'string' && data.startsWith('{') ? JSON.parse(data) : undefined
     const turn = { target:'参数恒成立', hintProvided:false, reply:'请作答。', reason:'检验区间', assessment:null }
     const respond = value => Response.json({ choices:[{ message:{ content:JSON.stringify(value) }, finish_reason:'stop' }] })
-    const exercise = additionalCases.find(item => request?.intent === 'start_practice' && input.includes(item.original)
+    if (request?.prompt && Array.isArray(request.options) && body.messages[0].content.includes('不使用出题者参考答案')) {
+      const known = additionalCases.find(item => item.prompt === request.prompt && item.options)
+      const correct = known?.answer || (request.prompt === variantQ8 ? 'A' : undefined)
+      assert.ok(correct, 'only a known synthetic exercise can request a choice check')
+      return respond({ optionChecks: request.options.map(({ label }) => ({ label, correct: label === correct })), explanation: known?.explanation })
+    }
+    const exercise = additionalCases.find(item => request?.intent === 'start_practice' && seen[0] === item.pages[0] && input.includes(item.original)
       || request?.currentQuestion?.stem === item.prompt)
     if (exercise && request.intent === 'start_practice') {
       const format = exercise.options ? 'single_choice' : 'fill_blank'
@@ -616,7 +1453,10 @@ function crossPageScenarios() {
     if (exercise && request.studentAnswer) {
       const student = exercise.options ? request.studentAnswer : JSON.parse(request.studentAnswer).answers[0].value
       assert.equal(student, exercise.answer)
+      if (exercise.pages[0] === 'fixed-q3-perimeter') return respond({ ...turn, decision:'explain', question:null,
+        verifiedAnswers:null, assessment:{ verdict:'unclear', quote:student, feedback:'暂未判定。' } })
       return respond({ ...turn, decision:'explain', question:null, verifiedAnswers:[exercise.answer], explanation:exercise.explanation,
+        optionChecks:exercise.options?.map(({ label }) => ({ label, correct: label === exercise.answer })),
         assessment:{ verdict:'correct', quote:student, feedback:exercise.explanation } })
     }
     if (request?.intent === 'start_practice' && input.includes('数列首项为 2')) {
@@ -641,6 +1481,7 @@ function crossPageScenarios() {
     }
     if (request?.currentQuestion?.stem === variantQ8 && request?.studentAnswer) {
       return respond({ ...turn, decision:'explain', question:null, verifiedAnswers:['A'], explanation:'由 b=2a、a>0 得到 (x+2)/(x-1)>0。',
+        optionChecks:request.currentQuestion.options.map(({ label }) => ({ label, correct: label === 'A' })),
         assessment:{ verdict:'correct', quote:'A', feedback:'选对了。' } })
     }
     if (request?.intent === 'start_practice' && request.message === intervalRequest) {
@@ -669,32 +1510,16 @@ function crossPageScenarios() {
     assert.equal(prior.filter(x=>x.questionNo===n).length,1)
     return {candidateId:prior.find(x=>x.questionNo===n).candidateId,questionNo:n,role,rect,answer,resolvedMissing}
    }
-   let payload
-   if(key==='B-01')payload={questions:[q('B-Q1',1,[gap],true)]}
-   else if(key==='B-02') {
+   let payload: { questions: unknown[]; supplements?: unknown[] } = { questions: originalQuestions(key) }
+   if (key === 'B-02') {
     const figure = mobileCollection ? { x:229, y:305, width:560, height:300 } : rect('B-02','B-Q1-diagram')
-    payload={questions:[],supplements:[make('1','material',figure,'', [gap])]}
-   }
-   else if(key==='B-03'){
-    const answer=make('1','answer',rect('B-03','B-Q1-answer'),orig('B-Q1'))
-    payload={questions:[],supplements:[{...answer,questionNo:'99',answer:'不得写入'},answer]}
-   }else if(key==='fixed-q4'||key==='fixed-q3'){
-    const exercise = additionalCases.find(item => item.pages[0] === key)!
-    const item = q('C-Q3', exercise.questionNo, [], key === 'fixed-q3')
-    item.card.title = exercise.original
-    payload = {questions:[item]}
-   }else if(key==='991-recurrence'){
-    const item=q('C-Q3',1)
-    item.card.title='数列首项为 2，递推式为 a(n+1)=1/(1-a(n))，求 a(100) 并写出推导。'
-    payload={questions:[item]}
-   }else if(key==='live-interval'||key==='live-q8'){
-    const item=q('C-Q3',key==='live-q8'?8:5)
-    Object.assign(item.card,{title:key==='live-q8'?originalQ8:'已知 m>0，xy>0，当 x+y=2 时，不等式 2/x+m/y≥4 恒成立，求 m 的取值范围。'})
-    payload={questions:key==='live-interval'?[item,q('C-Q2',6)]:[item]}
-   }else if(key==='C-01')payload={questions:[q('C-Q1',1,[],true),q('C-Q2',2,[],true),q('C-Q3',3)]}
-   else if(key==='C-02'){
-    const answer=make('3','answer',rect('C-02','C-Q3-answer'),orig('C-Q3'))
-    payload={questions:[],supplements:[{...answer,candidateId:'11111111-1111-4111-8111-111111111111'},answer]}
+    payload = { questions: [], supplements: [make('1', 'material', figure, '', [gap])] }
+   } else if (key === 'B-03') {
+    const answer = make('1', 'answer', rect('B-03', 'B-Q1-answer'), orig('B-Q1'))
+    payload = { questions: [], supplements: [{ ...answer, questionNo:'99', answer:'不得写入' }, answer] }
+   } else if (key === 'C-02') {
+    const answer = make('3', 'answer', rect('C-02', 'C-Q3-answer'), orig('C-Q3'))
+    payload = { questions: [], supplements: [{ ...answer, candidateId:'11111111-1111-4111-8111-111111111111' }, answer] }
    }
    const response = sse('propose_page_questions',payload,photoSse)
    return mobileCollection && key === 'B-02' && mobilePageGate ? mobilePageGate.then(() => response) : response
@@ -783,7 +1608,10 @@ function crossPageScenarios() {
    assert.ok(rows.every(x=>x.status==='pass'),rows.filter(x=>x.status==='fail').map(x=>x.name+': '+x.error).join('; '))
    async function returnCompletedToBatch(sessionPath: string, source: string) {
     await go('.coaching-completed')
-    assert.equal(new URL(page.url()).pathname, sessionPath, '已保存后留在同一辅导页')
+    assert.equal(new URL(page.url()).pathname, sessionPath, '完成后回到同一会话的原题解题页')
+    await go('.original-review-title')
+    assert.equal(await page.$eval('.phase-steps [aria-current="step"]', button => button.textContent?.replace(/^\d+/, '').trim()), '学习地图')
+    assert.equal(await page.$('.question-card'), null, '原题页不继续显示变式卡')
     assert.equal(await page.$eval('.coaching-completed', node => node.textContent?.trim()), '本题已完成')
     const target = new URL(new URL(page.url()).searchParams.get('returnTo')!, base)
     assert.equal(target.searchParams.get('batch'), new URL(source).searchParams.get('batch'))
@@ -878,6 +1706,9 @@ function crossPageScenarios() {
    await click('.start-learning:not(:disabled)')
    await go('.coaching-completed')
    assert.equal(new URL(page.url()).pathname,sessionPath)
+   await go('.original-review-title')
+   await click('.phase-steps button:last-child:not(:disabled)')
+   await go('.question-card')
    await page.waitForFunction(()=>document.querySelector('.photo-session-coach .conversation')?.textContent?.includes('答案正确。'))
    assert.equal(await page.$eval('[aria-label="题卡答案"]',(input: HTMLInputElement)=>input.value),'[1,+∞)')
    const reopened=await snapshot()
@@ -900,6 +1731,13 @@ function crossPageScenarios() {
    await go('.photo-session-coach .learning-map')
    const q8Path=new URL(page.url()).pathname
    const q8Snapshot=()=>call('photo-study/sessions/'+q8Path.split('/').at(-1)+'/coaching')
+   const originalQ8Answer = '原题我的答案是 x<-1 或 x>2。'
+   const originalComposer = '[aria-label="给教练的消息"]:not([readonly])'
+   await go(originalComposer)
+   await page.locator(originalComposer).fill(originalQ8Answer)
+   await click('.photo-session-coach .input-row button[type="submit"]:not(:disabled)')
+   await until(async () => (await q8Snapshot()).messages.some(message => message.role === 'user' && message.content === originalQ8Answer))
+   await go('.phase-steps button:last-child:not(:disabled)')
    Math.random=()=>0.1
    try {
     await click('.phase-steps button:last-child:not(:disabled)')
@@ -923,12 +1761,24 @@ function crossPageScenarios() {
    await go('.learning-controls .stage-next:not(:disabled)')
    await q8Shot('1172-Q8-02-首答正确')
    await click('.learning-controls .stage-next')
+   async function expectOriginalQ8Answer() {
+    await page.waitForFunction(text => {
+     const answer = document.querySelector('[data-original-answer]')
+     const conversation = answer?.closest('.conversation')
+     if (!answer?.textContent?.includes(text) || !conversation) return false
+     const row = answer.getBoundingClientRect(), viewport = conversation.getBoundingClientRect()
+     return row.top >= viewport.top - 1 && row.bottom <= viewport.bottom + 1
+    }, {}, originalQ8Answer)
+   }
+   await expectOriginalQ8Answer()
    await returnCompletedToBatch(q8Path, q8Source)
    const q8Done=await q8Snapshot()
    assert.ok(q8Done.completion?.completedAt)
    await click('.start-learning:not(:disabled)')
    await go('.coaching-completed')
    assert.equal(new URL(page.url()).pathname,q8Path)
+   await go('.original-review-title')
+   await expectOriginalQ8Answer()
    const q8Readback=await q8Snapshot()
    assert.deepEqual(q8Readback.completion,q8Done.completion)
    assert.deepEqual(q8Readback.dialoguePractice.rounds,q8Graded.dialoguePractice.rounds)
@@ -1010,6 +1860,9 @@ function crossPageScenarios() {
    await click('.start-learning:not(:disabled)')
    await go('.coaching-completed')
    assert.equal(new URL(page.url()).pathname,recurrencePath)
+   await go('.original-review-title')
+   await click('.phase-steps button:last-child:not(:disabled)')
+   await go('.question-card')
    const recurrenceReadback = await recurrenceSnapshot()
    assert.deepEqual(recurrenceReadback.completion,completed.completion)
    assert.deepEqual(recurrenceReadback.dialoguePractice.rounds,corrected.dialoguePractice.rounds)
@@ -1019,20 +1872,35 @@ function crossPageScenarios() {
    t.diagnostic('issue #991: same recurrence card accepts a correction after refresh, preserves both receipts once, completes and survives re-entry')
 
    if (!registeredSource && !diagramSource) return
-   assert.ok(registeredSource && diagramSource, 'fixed five require both registered source images')
    for (const [image, hash] of [
     [registeredSource,'7e1917924b99684783a06be5278535bb1956fc9b36c5645217783aea04816704'],
     [diagramSource,'097462943bc6113b8006a66fe56b1edea90d95d94dc8a2a474a3693bb8bcb94f'],
-   ]) assert.equal(createHash('sha256').update(await readFile(image)).digest('hex'),hash)
+   ]) {
+    if (image) assert.equal(createHash('sha256').update(await readFile(image)).digest('hex'),hash)
+   }
 
-   for (const exercise of additionalCases) await t.test(exercise.id, async () => {
+   for (const exercise of additionalCases.filter(item => !item.images.every(Boolean))) t.diagnostic(exercise.id + ': registered source unavailable')
+   for (const exercise of additionalCases.filter(item => item.images.every(Boolean))) await t.test(exercise.id, async (exerciseTest: TestContext) => {
+    const recordingPath = exercise.id === 'PHOTO-04' ? process.env.PHOTO_FIXED_FIVE_RECORDING : undefined
+    const pauseForRecording = () => recordingPath ? new Promise(resolve => setTimeout(resolve, 1_100)) : undefined
+    if (recordingPath) {
+      const recording = await page.screencast({ path: recordingPath, fps: 15, overwrite: true })
+      exerciseTest.after(() => recording.stop())
+    }
     order = [...exercise.pages]
     seen = []
     await page.goto(base+'/student/photo-study?mode=teacher',{waitUntil:'domcontentloaded'})
     const upload = await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')
+    await pauseForRecording()
     await upload.uploadFile(...exercise.images)
-    await until(()=>seen.length===exercise.pages.length)
+    await until(() => seen.length >= exercise.pages.length).catch(async error => {
+      await shot(exercise.id + '-识别受阻')
+      const state = await page.$eval('main', (node: Element) => (node.textContent || '').slice(0, 400))
+      throw new Error(`${error.message}; model calls: ${seen.join(', ') || 'none'}; page: ${state}`)
+    })
+    assert.deepEqual(seen, exercise.pages)
     await page.waitForFunction(()=>!!document.querySelector('.desktop-record nav button') && !document.querySelector('.desktop-recognition-progress'))
+    await pauseForRecording()
     if (exercise.pages.length > 1) {
       await click('.page-switch button:first-child')
       assert.match(await page.$eval('.linked-answer', node=>node.textContent), /22厘米/)
@@ -1067,13 +1935,21 @@ function crossPageScenarios() {
     assert.equal(opened.prompt,exercise.prompt)
     assert.deepEqual(opened.responses,[])
     await shot(exercise.id+'-首张题卡')
+    await pauseForRecording()
     if (exercise.options) await click(input); else await page.locator(input).fill(exercise.answer)
+    const modelCallsBeforeSubmit = coachInputs.length
     await click(submitAnswer)
     const graded = await until(async()=>{const state=await snapshot();return state.dialoguePractice.rounds[0].responses.length&&state})
     assert.deepEqual(graded.dialoguePractice.rounds.map(round=>[round.id,round.responses.map(receipt=>receipt.verdict)]),[[opened.id,['correct']]])
+    if (exercise.pages[0] === 'fixed-q3-verified-choice') {
+      assert.match(JSON.stringify(graded.dialoguePractice.rounds[0].responses[0]), /面积等于长乘宽/)
+      assert.equal(coachInputs.length, modelCallsBeforeSubmit, '学生提交后复用独立核验，无模型请求')
+      assert.doesNotMatch(JSON.stringify(opened), /independentChoiceCheck|fingerprint|面积等于长乘宽/)
+    }
     assert.equal(graded.canComplete,true)
     await go(completeQuestion)
     await shot(exercise.id+'-首次判对')
+    await pauseForRecording()
     await click(completeQuestion)
     await returnCompletedToBatch(session.pathname, source)
     const finished = await snapshot()
@@ -1081,10 +1957,12 @@ function crossPageScenarios() {
     await click('.start-learning:not(:disabled)')
     await go('.coaching-completed')
     assert.equal(new URL(page.url()).pathname,session.pathname)
+    await go('.original-review-title')
     const restarted = await snapshot()
     assert.deepEqual(restarted.completion,finished.completion)
     assert.deepEqual(restarted.dialoguePractice.rounds,graded.dialoguePractice.rounds)
     await shot(exercise.id+'-完成后重进')
+    await pauseForRecording()
     t.diagnostic(exercise.id+': registered original image; correct first answer, completion, and the same round and receipt on re-entry')
    })
   }
@@ -1277,5 +2155,11 @@ function crossPageScenarios() {
       t.diagnostic('issue #997: original four-question sheet, current-only retry, crop/explanation/answer switch and no implicit collection')
     } finally { mobileFour = false }
   }
-  return { fetcher, run, runMobileCollection, runMobileFour }
+  function nextLearningLoopPage(withStudentWork: boolean, reference: boolean, englishStem?: string) {
+    learningLoopEnglish = englishStem ?? ''
+    order = englishStem ? ['english-time-clue'] : withStudentWork ? ['C-01', 'C-02'] : ['C-01']
+    seen = []
+    learningLoopReference = reference
+  }
+  return { fetcher, run, runMobileCollection, runMobileFour, nextLearningLoopPage }
 }

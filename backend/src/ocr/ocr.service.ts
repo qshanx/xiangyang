@@ -59,6 +59,20 @@ export class OcrService {
    * 只读取拍题文字位置，不写文档、知识库或学习事实。
    */
   async recognizeImageLayout(image: { mimeType: string; data: Buffer }, signal?: AbortSignal): Promise<PhotoImageLayout | null> {
+    const result = await this.requestImageLayout(image, '1', signal)
+    return result ? readPhotoImageLayout(result.layout) : null
+  }
+
+  async recognizeAngleChoiceLayouts(image: { mimeType: string; data: Buffer }, signal: AbortSignal): Promise<PhotoImageLayout[]> {
+    const result = await this.requestImageLayout(image, 'angle_choices', signal)
+    if (!Array.isArray(result?.layouts) || result.layouts.length > 3) return []
+    return result.layouts.flatMap(value => {
+      const layout = readPhotoImageLayout(value)
+      return layout ? [layout] : []
+    })
+  }
+
+  private async requestImageLayout(image: { mimeType: string; data: Buffer }, mode: '1' | 'angle_choices', signal?: AbortSignal): Promise<{ layout?: unknown; layouts?: unknown } | null> {
     signal?.throwIfAborted()
     if (!this.PHOTO_LAYOUT_SERVICE_URL || !['image/png', 'image/jpeg', 'image/webp'].includes(image.mimeType) || image.data.length > 10 * 1024 * 1024) return null
     const controller = new AbortController()
@@ -69,12 +83,12 @@ export class OcrService {
       const form = new FormData()
       const extension = image.mimeType === 'image/jpeg' ? 'jpg' : image.mimeType.slice(6)
       form.set('file', new Blob([new Uint8Array(image.data)], { type: image.mimeType }), `question.${extension}`)
-      const response = await fetch(this.PHOTO_LAYOUT_SERVICE_URL, { method: 'POST', body: form, headers: { 'x-xiangyang-photo-layout': '1' }, redirect: 'error', signal: controller.signal })
+      const response = await fetch(this.PHOTO_LAYOUT_SERVICE_URL, { method: 'POST', body: form, headers: { 'x-xiangyang-photo-layout': mode }, redirect: 'error', signal: controller.signal })
       if (!response.ok) return null
       const bytes = await response.arrayBuffer()
       if (bytes.byteLength > 2 * 1024 * 1024) return null
       const value = JSON.parse(Buffer.from(bytes).toString('utf8'))
-      return value.success === true && value.pages === 1 ? readPhotoImageLayout(value.layout) : null
+      return value?.success === true && value.pages === 1 ? value : null
     } catch {
       signal?.throwIfAborted()
       return null
@@ -218,7 +232,7 @@ export class OcrService {
     // 4. 生成语义 embedding（失败时不写入伪向量）
     await this.embedder.embedDocument(docId)
 
-    // 5. ★ 复用 OutlineService 的统一大纲提取（替代 OCR 自有的 extractOutlineSimple）
+    // 5. ★ 复用 OutlineService 的统一大纲提取
     if (/教材|教科书|必修|选择性必修/.test(doc.fileName) && cleanedText.length > 1000) {
       try {
         const entries = this.outlineService.extractOutlineFromPages(pageContents.map(page => ({
@@ -405,51 +419,5 @@ export class OcrService {
       })
       .join('\n')
     return t.trim()
-  }
-
-  // ─── 分块 ───
-  private chunkText(text: string): string[] {
-    const paragraphs = text.split(/\n\s*\n/).map(p => p.trim()).filter(p => p.length > 0)
-    const MAX_CHUNK_CHARS = 800, MIN_CHUNK_CHARS = 100, MIN_MERGE_CHARS = 200
-    const chunks: string[] = []
-    let current = ''
-    for (const para of paragraphs) {
-      if (current.length + para.length > MAX_CHUNK_CHARS && current.length >= MIN_CHUNK_CHARS) {
-        chunks.push(current.trim()); current = para + '\n'
-      } else { current += para + '\n' }
-    }
-    if (current.trim().length > 0) chunks.push(current.trim())
-    if (chunks.length > 1) {
-      for (let i = chunks.length - 1; i >= 1; i--) {
-        if (chunks[i].length < MIN_MERGE_CHARS) { chunks[i - 1] += '\n' + chunks[i]; chunks.splice(i, 1) }
-      }
-    }
-    return chunks
-  }
-
-  // ─── 章节提取 ───
-  private extractOutlineSimple(fullText: string): any[] {
-    const NUM_MAP: Record<string, number> = {
-      '一':1,'二':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9,'十':10,
-      '十一':11,'十二':12,'十三':13,'十四':14,'十五':15,'十六':16,'十七':17,'十八':18,'十九':19,'二十':20,
-    }
-    function parseCn(ch: string): number | null {
-      if (NUM_MAP[ch] !== undefined) return NUM_MAP[ch]
-      if (/^十[一二三四五六七八九]$/.test(ch)) return 10 + (NUM_MAP[ch[1]] || 0)
-      return null
-    }
-    const seen = new Set<number>()
-    const entries: any[] = []
-    const re = /第([一二三四五六七八九十二十三十]+)章\s*([^\n]+)/g
-    let m
-    while ((m = re.exec(fullText)) !== null) {
-      const n = parseCn(m[1]); const t = m[2].trim()
-      if (n && t && !seen.has(n)) {
-        seen.add(n)
-        entries.push({ chapterNo: n, chapterLabel: `第${m[1]}章`, chapterTitle: t.replace(/^[※★\s]+/, '').trim(), sections: [], sourceText: m[0], confidence: /习题|复习|※|★/.test(t) ? 'medium' : 'high' })
-      }
-    }
-    entries.sort((a: any, b: any) => a.chapterNo - b.chapterNo)
-    return entries
   }
 }

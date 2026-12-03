@@ -1,6 +1,7 @@
 import { withVoiceReceiver, voiceBrowserArgs, verifyHoldSpace, verifyNoSpeechRecovery } from './helpers/voice-input-browser.mjs'
 import { captureCoreFailure } from './helpers/core-learning-artifacts.mjs'
 import assert from 'node:assert/strict'
+import { join } from 'node:path'
 import test from 'node:test'
 
 const baseUrl = process.env.TEST_BASE_URL
@@ -224,6 +225,61 @@ test('聊天完成事件保留回答身份，显示反馈入口且不触发备�
   })
 })
 
+test('普通首问采用服务端选书，选择有歧义时保留问题和学生的明确取消', { skip: skipReason, timeout: 30_000 }, async () => {
+  const requests = []
+  const question = '我想学三角形的三边关系'
+  let askForEdition = true
+  const options = { route: '', sessions: [], requests, intercept: async request => {
+    const { pathname } = new URL(request.url())
+    if (request.method() === 'POST' && pathname === '/api/student/chat-sessions') {
+      if (askForEdition) {
+        askForEdition = false
+        await request.respond({ status: 409, contentType: 'application/json', body: JSON.stringify({
+          code: 409, errorCode: 'textbook_selection_required', message: '请选择册次和版本。', data: null,
+        }) })
+        return true
+      }
+      const body = JSON.parse(request.postData())
+      const session = { id: 77, title: question, subject: '数学', selectedKbIds: JSON.stringify(body.kbIds ?? [11]), totalMessages: 0 }
+      options.sessions = [session]
+      await request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: session }) })
+      return true
+    }
+    if (pathname === '/api/student/chat-sessions/77/messages/stream') {
+      await request.respond({ status: 200, contentType: 'text/event-stream', body: 'data: {"t":"这是本次教学正文。"}\n\nevent: done\ndata: {"sources":[]}\n\n' })
+      return true
+    }
+    return false
+  } }
+  await withMockedCoach(options, async page => {
+    await page.type('.chat-input', question)
+    await page.click('.send-btn')
+    await page.waitForSelector('#coach-material-picker', { visible: true })
+    const first = JSON.parse(requests.find(r => r.path === '/api/student/chat-sessions' && r.method === 'POST').body)
+    assert.equal(first.initialTextbookQuestion, question)
+    assert.equal(Object.hasOwn(first, 'kbIds'), false)
+    assert.equal(await page.$eval('.chat-input', node => node.value), question)
+    assert.equal(requests.filter(r => r.path.endsWith('/messages/stream')).length, 0)
+    await page.click('.kb-save-btn')
+    await page.waitForSelector('#coach-material-picker', { hidden: true })
+    await page.click('.send-btn')
+    await page.waitForFunction(() => document.body.innerText.includes('这是本次教学正文。'))
+    const retry = JSON.parse(requests.filter(r => r.path === '/api/student/chat-sessions' && r.method === 'POST')[1].body)
+    assert.deepEqual(retry.kbIds, [])
+    assert.equal(Object.hasOwn(retry, 'initialTextbookQuestion'), false)
+    assert.equal(await page.$('.current-textbook'), null)
+  })
+  options.sessions = []; requests.length = 0
+  await withMockedCoach(options, async page => {
+    await page.type('.chat-input', question); await page.click('.send-btn')
+    await page.waitForFunction(() => document.body.innerText.includes('这是本次教学正文。'))
+    assert.match(await page.$eval('.current-textbook', button => button.innerText), /鲁教版数学八年级上册/)
+    await page.reload()
+    await page.waitForSelector('.current-textbook', { visible: true })
+    assert.match(await page.$eval('.current-textbook', button => button.innerText), /鲁教版数学八年级上册/)
+  })
+})
+
 test('AI 教练一轮回答只上报耗时与关联编号，上报失败不改变回答', { skip: skipReason, timeout: 20_000 }, async () => {
   const requests = []
   await withMockedCoach({ requests, streamBody: 'data: {"t":"这是完整回答"}\n\nevent: done\ndata: {}\n\n',
@@ -282,6 +338,51 @@ test('普通教练单独计时出题与题卡答后回复', { skip: skipReason, 
     assert.deepEqual(events.map(event => [event.module, event.details.entry, event.details.metric]), [
       ['ai_coach', 'chat_v1', 'practice_question_ready'], ['ai_coach', 'chat_v1', 'practice_feedback_ready'],
     ])
+  })
+})
+
+test('AI 教练已有报告卡读取进度、重试并在刷新后恢复同一下载', { skip: skipReason, timeout: 25_000 }, async () => {
+  const reportId = '19b1e09e-043a-4c51-90b8-0727e8c10101'
+  const jobId = '19b1e09e-043a-4c51-90b8-0727e8c10102'
+  const jobPath = '/api/student/learning-report-jobs/' + jobId
+  let reads = 0, retries = 0
+  const job = status => ({ id: jobId, reportId, requestedVersion: 1, status, errorCode: status === 'failed' ? 'report_generation_failed' : null })
+  await withMockedCoach({
+    messages: [{
+      id: 1, role: 'assistant', contentType: 'learning_report', content: '正在整理学习报告，完成后可在这里下载 Word。',
+      attachments: [{ type: 'learning_report', reportId, jobId, version: 1 }],
+    }],
+    intercept: async request => {
+      const path = new URL(request.url()).pathname
+      let status
+      if (request.method() === 'GET' && path === jobPath) {
+        reads++
+        status = retries ? 'completed' : reads === 1 ? 'collecting' : 'failed'
+      } else if (request.method() === 'POST' && path === jobPath + '/retry') {
+        retries++
+        status = 'collecting'
+      } else return false
+      await request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: job(status) }) })
+      return true
+    },
+  }, async page => {
+    const directory = process.env.CORE_CI_ARTIFACTS
+    await page.waitForSelector('.report-attachment', { visible: true, timeout: 6000 })
+    await page.waitForFunction(() => document.querySelector('.report-attachment button')?.textContent.trim() === '重新生成', { timeout: 7000 })
+    assert.ok(reads >= 2, 'report status changes from collecting to failed')
+    if (directory) await page.screenshot({ path: join(directory, 'coach-report-failed-can-retry.png') })
+
+    await page.click('.report-attachment button')
+    await page.waitForFunction(() => document.querySelector('.report-attachment button')?.textContent.trim() === '下载 Word', { timeout: 7000 })
+    const beforeRefresh = reads
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.waitForFunction(() => document.querySelector('.report-attachment button')?.textContent.trim() === '下载 Word', { timeout: 7000 })
+    assert.equal(new URL(page.url()).searchParams.get('session'), '31')
+    assert.equal(await page.$$eval('.report-attachment', cards => cards.length), 1)
+    assert.equal(await page.$eval('.report-attachment small', version => version.textContent.trim()), '第 1 版')
+    assert.ok(reads > beforeRefresh, 'refresh reads the same persisted report job')
+    assert.equal(retries, 1, 'refresh does not trigger a second retry')
+    if (directory) await page.screenshot({ path: join(directory, 'coach-report-refresh-same-download.png') })
   })
 })
 
@@ -458,6 +559,130 @@ test('普通聊天掉线后按原请求恢复完整回答及教材引用', { ski
   })
 })
 
+test('普通聊天重连返回不同正文时保留已显示内容并提示未完成', { skip: skipReason, timeout: 20_000 }, async () => {
+  const evidenceDir = process.env.INVARIANT_EVIDENCE_DIR
+  const shown = '三角形有三条边。'
+  const different = '这是另一题的讲解。'
+  let finishReplay
+  const replayReady = new Promise(resolve => { finishReplay = resolve })
+  const keys = []
+  await withMockedCoach({ intercept: async request => {
+    if (new URL(request.url()).pathname !== '/api/student/chat-sessions/31/messages/stream') return false
+    keys.push(request.headers()['idempotency-key'])
+    const replay = keys.length > 1
+    if (replay) await replayReady
+    const body = `data: ${JSON.stringify({ t: replay ? different : shown })}\n\n`
+    await request.respond({ status: 200, contentType: 'text/event-stream', body: replay ? body + 'event: done\ndata: {"id":82}\n\n' : body })
+    return true
+  } }, async page => {
+    const recording = evidenceDir ? await page.screencast({ path: join(evidenceDir, 'coach.webm'), ffmpegPath: process.env.FFMPEG_PATH || 'ffmpeg' }) : null
+    try {
+      await page.waitForSelector('.conv-select[aria-pressed="true"]')
+      await page.type('.chat-input', '请讲一下三角形')
+      await page.click('.send-btn')
+      await page.waitForFunction(text => document.querySelector('.message-row.assistant')?.textContent.includes(text), {}, shown)
+      if (evidenceDir) await new Promise(resolve => setTimeout(resolve, 700))
+      finishReplay()
+      await page.waitForFunction(text => {
+        const area = document.querySelector('.messages-area')
+        return !!area?.querySelector('.process-status') || !!area?.textContent.includes(text)
+      }, {}, different)
+      if (evidenceDir) {
+        await page.screenshot({ path: join(evidenceDir, 'coach.png') })
+        await new Promise(resolve => setTimeout(resolve, 1000))
+      }
+      const answer = await page.$eval('.message-row.assistant', row => row.textContent)
+      assert.ok(answer.includes(shown))
+      assert.ok(!answer.includes(different))
+      assert.match(await page.$eval('.process-status', status => status.textContent), /回答未完成/)
+      assert.equal(keys.length, 2)
+      assert.ok(keys[0])
+      assert.equal(keys[1], keys[0])
+    } finally {
+      finishReplay()
+      await recording?.stop()
+    }
+  })
+})
+
+test('家长先切教师再去学生错题本时，迟到的失败不能退出学生会话', { skip: skipReason, timeout: 20_000 }, async () => {
+  const evidenceDir = process.env.INVARIANT_EVIDENCE_DIR
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
+  let failTeacher
+  const teacherFailure = new Promise(resolve => { failTeacher = resolve })
+  const roles = ['parent', 'student', 'teacher']
+  let receiveTeacher
+  const teacherRequested = new Promise(resolve => { receiveTeacher = resolve })
+  try {
+    const page = await browser.newPage()
+    await page.setViewport({ width: 1440, height: 1000 })
+    await page.evaluateOnNewDocument(() => {
+      if (location.pathname !== '/parent/wrong-book') return
+      localStorage.setItem('xy-token', 'synthetic-parent')
+      const send = XMLHttpRequest.prototype.send
+      XMLHttpRequest.prototype.send = function (body) {
+        if (typeof body === 'string' && body === '{"role":"teacher"}') {
+          this.addEventListener('loadend', () => setTimeout(() => { window.testTeacherResponseSettled = true }, 0))
+        }
+        return send.call(this, body)
+      }
+    })
+    await page.setRequestInterception(true)
+    page.on('request', request => void mockApi(request, { intercept: async request => {
+      const path = new URL(request.url()).pathname
+      const respond = (data, status = 200) => request.respond({
+        status, contentType: 'application/json', body: JSON.stringify({ code: status, data }),
+      })
+      if (path === '/api/auth/me') {
+        const student = request.headers().authorization === 'Bearer synthetic-student'
+        await respond({ activeRole: student ? 'student' : 'parent', availableRoles: roles })
+      } else if (path === '/api/auth/active-role') {
+        const { role } = JSON.parse(request.postData())
+        if (role === 'teacher') {
+          receiveTeacher()
+          await teacherFailure
+          await respond(null, 503)
+        } else {
+          await respond({ activeRole: role, availableRoles: roles, accessToken: 'synthetic-student' })
+        }
+      } else if (path === '/api/parent/learning-children') {
+        await respond({ learners: [{ learnerRef: 'student:1', displayName: '合成学生', accessMode: 'shared_self' }], auditRef: 'audit:fixture' })
+      } else if (path === '/api/parent/children/1/wrong-question-summary') {
+        await respond({ freshness: 'current', child: { displayName: '合成学生' }, generatedAt: '2026-12-01T12:00:00.000Z', subjects: [] })
+      } else return false
+      return true
+    } }))
+    await page.goto(`${baseUrl}/parent/wrong-book`, { waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('.shared button')
+    const recording = evidenceDir ? await page.screencast({ path: join(evidenceDir, 'role.webm'), ffmpegPath: process.env.FFMPEG_PATH || 'ffmpeg' }) : null
+    try {
+      await page.select('select[aria-label="切换当前身份"]', 'teacher')
+      await teacherRequested
+      if (evidenceDir) await new Promise(resolve => setTimeout(resolve, 600))
+      await page.click('.shared button')
+      await page.waitForFunction(() => location.pathname === '/student/wrong-book')
+      assert.equal(await page.evaluate(() => localStorage.getItem('xy-token')), 'synthetic-student')
+      const responded = page.waitForResponse(response => response.status() === 503 && response.url().endsWith('/api/auth/active-role'))
+      failTeacher()
+      await responded
+      await page.waitForFunction(() => window.testTeacherResponseSettled === true
+        && (localStorage.getItem('xy-token') === 'synthetic-student' || location.pathname === '/login'))
+      if (evidenceDir) {
+        await new Promise(resolve => setTimeout(resolve, 1000))
+        await page.screenshot({ path: join(evidenceDir, 'role.png') })
+      }
+      assert.equal(new URL(page.url()).pathname, '/student/wrong-book')
+      assert.equal(await page.evaluate(() => localStorage.getItem('xy-token')), 'synthetic-student')
+    } finally {
+      await recording?.stop()
+    }
+  } finally {
+    failTeacher()
+    await browser.close()
+  }
+})
+
 for (const streamBody of ['', 'data: {"t":"半截回答"}\n\n']) {
   test(`普通聊天同轮恢复一次仍断流时保留原问题和正文：${streamBody ? '部分文字' : '空流'}`, { skip: skipReason, timeout: 20_000 }, async () => {
     const requests = []
@@ -512,7 +737,7 @@ async function mockApi(request, options) {
   else if (path === '/api/student/subjects') data = options.subjects ?? [{ name: '数学', isActive: true }]
   else if (path === '/api/student/knowledge-bases') data = [knowledgeBase]
   else if (path === '/api/student/learning-materials') data = {
-    materials: [{ contentRef: 'knowledge-base:11', title: knowledgeBase.name, subject: knowledgeBase.subjectName, grade: knowledgeBase.gradeName, textbook: knowledgeBase.textbookName }],
+    materials: options.materials ?? [{ contentRef: 'knowledge-base:11', title: knowledgeBase.name, subject: knowledgeBase.subjectName, grade: knowledgeBase.gradeName, textbook: knowledgeBase.textbookName, studentUsable: true }],
   }
   else if (path === '/api/student/knowledge-bases/11/learning-scope') data = options.scope ?? [topic]
   else if (path === '/api/student/chat-sessions' && method === 'GET') data = options.sessions ?? [{ id: 31, title: '因式分解', updatedAt: '2026-09-02T10:00:00.000Z', selectedKbIds: '[11]', selectedModel: { id: 1 }, totalMessages: 1 }]
@@ -754,6 +979,30 @@ test('历史模块按最近页打开，更早页失败可重试且不重复消�
   })
 })
 
+test('学生可以从原对话移除准备中的教材，但不能重新勾选，未标就绪的教材也不能新增', { skip: skipReason, timeout: 25000 }, async () => {
+  const materials = [
+    { contentRef: 'knowledge-base:11', title: '已选的合成教材', studentUsable: false },
+    { contentRef: 'knowledge-base:12', title: '就绪合成教材', studentUsable: true },
+    { contentRef: 'knowledge-base:13', title: '状态缺失教材' },
+  ]
+  await withMockedCoach({ materials }, async page => {
+    await page.waitForSelector('.conv-select[aria-pressed="true"]')
+    await page.click('.material-tool')
+    await page.waitForSelector('#coach-material-picker .coach-material-search')
+    await page.type('#coach-material-picker .coach-material-search', '教材')
+    await page.waitForFunction(() => document.querySelectorAll('.kb-option').length === 3)
+    const rows = await page.$$('.kb-option')
+    assert.equal(rows.length, 3)
+    assert.deepEqual(await Promise.all(rows.map(row => row.evaluate(el => [el.disabled, el.getAttribute('aria-checked')]))),
+      [[false, 'true'], [false, 'false'], [true, 'false']])
+    assert.match(await rows[0].evaluate(el => el.textContent), /准备中/)
+    await rows[0].click()
+    assert.deepEqual(await rows[0].evaluate(el => [el.disabled, el.getAttribute('aria-checked')]), [true, 'false'])
+    await rows[1].click()
+    assert.equal(await rows[1].evaluate(el => el.getAttribute('aria-checked')), 'true')
+  })
+})
+
 for (const count of [0, 2]) test(`教材模块在${count ? '有历史时新建对话' : '空会话更新教材'}`, { skip: skipReason, timeout: 25_000 }, async () => {
   const requests = []
   await withMockedCoach({ requests, sessions: [{ id: 31, title: '原对话', selectedKbIds: '[11]', selectedModel: { id: 1 }, totalMessages: count }],
@@ -990,8 +1239,10 @@ test('预览关闭后打开历史来源：旧附件不串内容且完整传递�
 for (const width of [1024, 1440]) test(`AI 教练无语音提示保留草稿并可重录 ${width}`, { skip: skipReason, timeout: 20_000 }, async () => {
   await withVoiceReceiver(async ({ setupVoice, received }) => {
     const requests = []
-    await withMockedCoach({ setupVoice, requests, messages: [] }, async page => {
+    const historyText = '这条历史消息属于语音测试会话。'
+    await withMockedCoach({ setupVoice, requests, messages: [{ id: 1, role: 'assistant', content: historyText }] }, async page => {
       await page.setViewport({ width, height: 900 })
+      await page.waitForFunction(text => document.querySelector('.messages-area')?.textContent.includes(text), {}, historyText)
       await verifyNoSpeechRecovery(page, '.chat-input', received, () => requests.filter(r => r.path.endsWith('/messages/stream')).length, '.send-btn')
     })
   }, { noSpeechOnce: true })

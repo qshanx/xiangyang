@@ -10,7 +10,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { createReportPoller, decodeReportAttachment, type ReportJob, retryAfterMs } from '@/modules/learning-report'
 import { downloadStudentReport, getStudentReportJob, retryStudentReportJob } from '@/api/learning-report'
-const props = defineProps<{ value: unknown; active?: boolean }>()
+const props = withDefaults(defineProps<{ value: unknown; active?: boolean }>(), { active: true })
 const attachment = computed(() => decodeReportAttachment(props.value))
 const job = ref<ReportJob | null>(null), cleared = ref(false), busy = ref(false), errorText = ref(''), retryBlocked = ref(false)
 let operation: AbortController | undefined, retryTimer: ReturnType<typeof setTimeout> | undefined, retryKey: string | undefined

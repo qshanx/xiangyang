@@ -29,6 +29,22 @@ test('rejects wrong schema, dropped early segment coverage and nonexistent answe
   const bad = fixture(); section(bad, 'answers').items[0].answerFor = ['not-present']
   await assert.rejects(generator([chunk, result(bad)]).generateReport(source, '整理报告', null), /report_content_invalid/)
 })
+test('accepts standalone JSON fences in existing model calls without skipping source validation', async () => {
+  const fenced = (value: unknown) => '```json\n' + JSON.stringify(value) + '\n```'
+  const generate = async (outputs: string[]) => {
+    let calls = 0
+    const reportGenerator = new ReportGenerator(async () => outputs[calls++]!, { scope, learnerName: '学习者' })
+    const report = await reportGenerator.generateReport(source, '整理报告', null)
+    assert.equal(calls, 4)
+    return report
+  }
+  const inputs = [chunk, result(), solver, check()].map(fenced)
+  const report = await generate(inputs)
+  assert.equal(report.title, fixture().title)
+  await assert.rejects(generate([`说明\n${inputs[0]}`, ...inputs.slice(1)]), /report_model_json_invalid/)
+  await assert.rejects(generate([`${inputs[0]}\n${inputs[0]}`, ...inputs.slice(1)]), /report_model_json_invalid/)
+  await assert.rejects(generate([fenced({ ...chunk, coveredMessageIds: [2] }), ...inputs.slice(1)]), /source_coverage_incomplete/)
+})
 test('preserves missing attachments; source and previous are JSON data; images must be source-backed', async () => {
   const calls: any[] = []
   const report = await generator([chunk, result(), solver, check()], calls).generateReport(source, '整理报告', fixture())

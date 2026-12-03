@@ -7,7 +7,7 @@ import {
   type LearningProjection,
   type PeriodicLearningSummary,
 } from '../learning-core/public/v1'
-import { learningCoreHttpContext, requiredLearningCoreCommandHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
+import { learningCoreHttpContext, requiredLearningCoreCommandHttpContext, throwLearningCoreHttpException, learningCoreHttpResponse } from '../common/learning-core-http'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 import { RequestStagePeriodicLearningSummaryDto } from './dto/periodic-learning-summary.dto'
 
@@ -32,20 +32,18 @@ export class StudentPeriodicLearningSummaryController {
 
   @Get('learning-summaries/jobs/:jobId')
   async job(@Param('jobId') jobRef: string, @Req() req: any) {
-    try {
-      return await this.summary.readJob({ actor: this.actor(req), jobRef: this.jobRef(jobRef), context: learningCoreHttpContext(req) })
-    } catch (error) { throwLearningCoreHttpException(error) }
+    return learningCoreHttpResponse(() => this.summary.readJob({ actor: this.actor(req), jobRef: this.jobRef(jobRef), context: learningCoreHttpContext(req) }))
   }
 
   @Get('learning-summaries')
   async history(@Query() query: unknown, @Req() req: any) {
-    try {
+    return learningCoreHttpResponse(async () => {
       const input = this.historyInput(query)
       const actor = this.actor(req)
       const result = await this.projection.read({ view: 'periodic_learning_summary_history', actor, learnerRef: actor.actorId, ...input, context: learningCoreHttpContext(req) })
       if (result.view !== 'periodic_learning_summary_history') throw new LearningCoreError('dependency_unavailable', '阶段总结历史返回无效')
       return { items: result.items, nextCursor: result.nextCursor }
-    } catch (error) { throwLearningCoreHttpException(error) }
+    })
   }
 
   @Get('learning-summaries/:summaryRef')
@@ -60,12 +58,12 @@ export class StudentPeriodicLearningSummaryController {
 
   @Get('learning-summaries/:summaryRef/revisions')
   async revisions(@Param('summaryRef') summaryRef: string, @Req() req: any) {
-    try {
+    return learningCoreHttpResponse(async () => {
       const actor = this.actor(req)
       const result = await this.projection.read({ view: 'periodic_learning_summary_revisions', actor, learnerRef: actor.actorId, summaryRef: this.summaryRef(summaryRef), context: learningCoreHttpContext(req) })
       if (result.view !== 'periodic_learning_summary_revisions') throw new LearningCoreError('dependency_unavailable', '阶段总结修订返回无效')
       return { revisions: result.revisions }
-    } catch (error) { throwLearningCoreHttpException(error) }
+    })
   }
 
   private actor(req: any) {

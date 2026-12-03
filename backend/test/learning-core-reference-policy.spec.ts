@@ -478,6 +478,7 @@ test('ContentSupply never exposes non-canonical numeric stable references', asyn
         documentRef: 'document:382',
         title: '教材.pdf',
         text: '目录',
+        score: 1,
       }],
     },
   }])

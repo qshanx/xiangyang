@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Inject, Param, Patch, Post, Query, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common'
 import { FileInterceptor } from '@nestjs/platform-express'
-import { requiredLearningCoreCommandHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
+import { requiredLearningCoreCommandHttpContext, throwLearningCoreHttpException, learningCoreHttpResponse } from '../common/learning-core-http'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 import { QUESTION_AUTHORING_OWNER, type QuestionAuthoringOwner, type QuestionDraftInput } from '../learning-core/content/implementation/question-authoring-owner'
 import { LearningCoreError } from '../learning-core/public/v1'
@@ -46,7 +46,7 @@ export class TeacherQuestionAuthoringController {
     @Res({ passthrough: true }) response: NoStoreResponse,
   ) {
     response.setHeader('Cache-Control', 'private, no-store')
-    try {
+    return learningCoreHttpResponse(async () => {
       const actor = this.teacher(req)
       const input = this.detailQuery(query)
       return await this.authoring.readQuestion({
@@ -56,9 +56,7 @@ export class TeacherQuestionAuthoringController {
         bindingRef: `course-content-binding:${input.bindingId}`,
         courseRef: `course:${input.courseId}`,
       })
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   @Post('questions')
@@ -69,7 +67,7 @@ export class TeacherQuestionAuthoringController {
     @Res({ passthrough: true }) response: NoStoreResponse,
   ) {
     response.setHeader('Cache-Control', 'private, no-store')
-    try {
+    return learningCoreHttpResponse(async () => {
       const actor = this.teacher(req)
       const input = this.createCommand(body)
       this.emptyQuery(query)
@@ -81,9 +79,7 @@ export class TeacherQuestionAuthoringController {
         draft: input.draft,
         context: requiredLearningCoreCommandHttpContext(req),
       })
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   /** Local teacher Skill output is treated as the teacher's explicit review receipt. */
@@ -97,14 +93,14 @@ export class TeacherQuestionAuthoringController {
     @Res({ passthrough: true }) response: NoStoreResponse,
   ) {
     response.setHeader('Cache-Control', 'private, no-store')
-    try {
+    return learningCoreHttpResponse(async () => {
       const input = this.markdownImport(body, classId, file)
       return await this.authoring.importMarkdown({
         actor: this.teacher(req), classRef: `class:${input.classId}`, bindingRef: input.bindingRef, courseRef: input.courseRef,
         lessonRef: input.lessonRef, primaryKnowledgePointRef: input.knowledgePointRef, markdown: input.markdown, sourceLabel: input.sourceLabel, test: input.test,
         context: requiredLearningCoreCommandHttpContext(req),
       })
-    } catch (error) { throwLearningCoreHttpException(error) }
+    })
   }
 
   @Patch('questions/:questionId')
@@ -116,7 +112,7 @@ export class TeacherQuestionAuthoringController {
     @Res({ passthrough: true }) response: NoStoreResponse,
   ) {
     response.setHeader('Cache-Control', 'private, no-store')
-    try {
+    return learningCoreHttpResponse(async () => {
       const actor = this.teacher(req)
       const input = this.reviseCommand(body)
       this.emptyQuery(query)
@@ -130,9 +126,7 @@ export class TeacherQuestionAuthoringController {
         draft: input.draft,
         context: requiredLearningCoreCommandHttpContext(req),
       })
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   @Post('questions/:questionId/publish')
@@ -144,7 +138,7 @@ export class TeacherQuestionAuthoringController {
     @Res({ passthrough: true }) response: NoStoreResponse,
   ) {
     response.setHeader('Cache-Control', 'private, no-store')
-    try {
+    return learningCoreHttpResponse(async () => {
       const actor = this.teacher(req)
       const input = this.command(body)
       this.emptyQuery(query)
@@ -157,9 +151,7 @@ export class TeacherQuestionAuthoringController {
         expectedContentVersion: input.expectedContentVersion,
         context: requiredLearningCoreCommandHttpContext(req),
       })
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   @Post('questions/:questionId/bind')
@@ -171,7 +163,7 @@ export class TeacherQuestionAuthoringController {
     @Res({ passthrough: true }) response: NoStoreResponse,
   ) {
     response.setHeader('Cache-Control', 'private, no-store')
-    try {
+    return learningCoreHttpResponse(async () => {
       const actor = this.teacher(req)
       const input = this.bindCommand(body)
       this.emptyQuery(query)
@@ -186,9 +178,7 @@ export class TeacherQuestionAuthoringController {
         expectedPlacementVersion: input.expectedPlacementVersion,
         context: requiredLearningCoreCommandHttpContext(req),
       })
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   @Post('questions/:questionId/copy')
@@ -200,7 +190,7 @@ export class TeacherQuestionAuthoringController {
     @Res({ passthrough: true }) response: NoStoreResponse,
   ) {
     response.setHeader('Cache-Control', 'private, no-store')
-    try {
+    return learningCoreHttpResponse(async () => {
       const actor = this.teacher(req)
       const input = this.scopeCommand(body)
       this.emptyQuery(query)
@@ -212,9 +202,7 @@ export class TeacherQuestionAuthoringController {
         courseRef: `course:${input.courseId}`,
         context: requiredLearningCoreCommandHttpContext(req),
       })
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   @Post('questions/:questionId/retire')
@@ -226,7 +214,7 @@ export class TeacherQuestionAuthoringController {
     @Res({ passthrough: true }) response: NoStoreResponse,
   ) {
     response.setHeader('Cache-Control', 'private, no-store')
-    try {
+    return learningCoreHttpResponse(async () => {
       const actor = this.teacher(req)
       const input = this.retireCommand(body)
       this.emptyQuery(query)
@@ -240,9 +228,7 @@ export class TeacherQuestionAuthoringController {
         reason: input.reason,
         context: requiredLearningCoreCommandHttpContext(req),
       })
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   private teacher(req: any): { actorId: `teacher:${number}`; role: 'teacher' } {

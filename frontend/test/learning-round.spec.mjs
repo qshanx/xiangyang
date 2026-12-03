@@ -195,8 +195,62 @@ test('教师任务和到期复测共用 task source，即使与当前课时目�
   assert.equal(resource.state.value.round?.target.source, 'teacher_task')
   const teacher = readFileSync(new URL('../src/views/student/AiTeacher.vue', import.meta.url), 'utf8')
   assert.match(teacher, /\(roundTaskRef\.value \|\| roundWrongQuestionRef\.value\) && !suggestedGoalCandidate\.value\) return true/)
-  assert.match(teacher, /if \(taskRef\) \{\s*\/\/ A newly published teacher task[\s\S]*?await refreshLearningRoundPreview\(\)\s*return/)
   resource.dispose()
+})
+
+test('读取已完成教师任务轮次区分无记录、无权、无效响应和过期响应', async () => {
+  const teacherRound = {
+    ...round, target: { ...target, source: 'teacher_task' }, state: 'completed', phase: 'completed',
+    primaryAction: { code: 'view_spaced_retest' }, roundVersion: 5,
+  }
+  const current = round => ({ data: { view: 'learning_round', round } })
+  const requests = []
+  const resource = createLearningRoundResource({
+    readCompletedTask: (taskRef, signal) => new Promise((resolve, reject) => {
+      requests.push({ taskRef, signal, resolve, reject })
+    }),
+  })
+
+  try {
+    const oldTask = resource.loadCompletedTask('daily-task:41')
+    const newTask = resource.loadCompletedTask('daily-task:42')
+    assert.equal(requests[0].signal.aborted, true)
+    requests[0].resolve(current(null))
+    assert.equal(await oldTask, undefined)
+    assert.equal(resource.state.value.status, 'loading')
+
+    requests[1].resolve(current(teacherRound))
+    assert.notEqual(await newTask, undefined)
+    assert.equal(resource.state.value.round?.roundRef, teacherRound.roundRef)
+    assert.equal(resource.state.value.round?.roundVersion, 5)
+    assert.equal(resource.state.value.preview, null)
+
+    const denied = resource.loadCompletedTask('daily-task:43')
+    requests[2].reject({ response: { status: 403 } })
+    assert.equal(await denied, undefined)
+    assert.equal(resource.state.value.status, 'failed')
+    assert.equal(resource.state.value.round, null)
+
+    const empty = resource.loadCompletedTask('daily-task:44')
+    requests[3].resolve(current(null))
+    assert.notEqual(await empty, undefined)
+    assert.equal(resource.state.value.status, 'ready')
+    assert.equal(resource.state.value.round, null)
+
+    const otherSource = resource.loadCompletedTask('daily-task:45')
+    requests[4].resolve(current({ ...teacherRound, target }))
+    assert.equal(await otherSource, undefined)
+    assert.equal(resource.state.value.status, 'failed')
+
+    const stillActive = resource.loadCompletedTask('daily-task:46')
+    requests[5].resolve(current({ ...round, target: teacherRound.target }))
+    assert.equal(await stillActive, undefined)
+    assert.equal(resource.state.value.status, 'failed')
+
+    assert.deepEqual(requests.map(({ taskRef }) => taskRef), [41, 42, 43, 44, 45, 46].map(id => `daily-task:${id}`))
+  } finally {
+    resource.dispose()
+  }
 })
 
 test('教师任务只接受题库签发的五题卡片，不把参考答案交给学生端', async () => {

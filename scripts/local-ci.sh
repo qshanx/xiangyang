@@ -3,6 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 unset LOCAL_CI_PR
+unset CODEX_APP_RUNTIME_GIT_PATH
 if [[ "${1:-}" == --pr ]]; then
   if [[ "$#" != 4 || ! "$2" =~ ^[1-9][0-9]*$ || ( "$3" != --check && "$3" != --check-browser-file ) ]]; then
     echo '用法：bash scripts/local-ci.sh --pr PR编号 --check 组件 或 --check-browser-file 文件' >&2
@@ -149,7 +150,8 @@ if [[ "$#" == 0 && -z "${LOCAL_CI_RELEASE_BASE:-}" ]] && clean && node scripts/l
   exit 0
 fi
 retry_failed=false
-if node --input-type=module -e 'import {revokedComponents} from "./scripts/local-ci-proof.mjs"; process.exit(revokedComponents() === null ? 1 : 0)'; then retry_failed=true; fi
+retry_mode="$(node --input-type=module -e 'import {retryMode} from "./scripts/local-ci-proof.mjs"; console.log(retryMode())')" || retry_mode=forced
+if [[ "$retry_mode" != none ]]; then retry_failed=true; fi
 if [[ "$diagnostic" == false ]]; then
   node scripts/local-ci-proof.mjs revoke
   rm -f "$state/success" "$state/scope" "$state/coverage.json"
@@ -159,6 +161,12 @@ clean && was_clean=true
 report="$state/$(date +%Y%m%d-%H%M%S)-$$"
 mkdir -p "$report"
 printf '%s\n' "$plan" > "$report/plan.json"
+# Register this run before a stage can exit early. The release wrapper reads it after exit.
+if [[ -n "${LOCAL_CI_TERMINAL_POINTER:-}" ]]; then
+  printf '%s\n' "$report/summary.txt" > "$LOCAL_CI_TERMINAL_POINTER" || true
+fi
+# Nested diagnostics have their own reports and must not replace the release receipt.
+unset LOCAL_CI_TERMINAL_POINTER
 echo "检查范围：${LOCAL_CI_SCOPE}；计划：$report/plan.json"
 failed=0
 photo_study_checked=false
@@ -168,6 +176,11 @@ frontend_browser_prepared=false
 frontend_modules_checked=false
 export LOCAL_CI_REPORT="$report" LOCAL_CI_FORCE_RUN=0
 if [[ "$diagnostic" == true || "${1:-}" == --full || "$retry_failed" == true || "${LOCAL_CI_RELEASE_RECHECK:-}" == 1 ]]; then export LOCAL_CI_FORCE_RUN=1; fi
+# A local retry of a scoped release may still have valid proofs for individual stages.
+export LOCAL_CI_REUSE_PASSED_BUSINESS=0
+if [[ "$retry_mode" == partial && -n "${LOCAL_CI_RELEASE_BASE:-}" && "$LOCAL_CI_SCOPE" == partial && "$diagnostic" == false && "${LOCAL_CI_RELEASE_RECHECK:-}" != 1 ]]; then
+  export LOCAL_CI_REUSE_PASSED_BUSINESS=1
+fi
 # A focused diagnostic still runs the group, but can reuse an identical successful file.
 if [[ "${1:-}" == --check && "$retry_failed" == false ]]; then export LOCAL_CI_DIAGNOSTIC_FILE_REUSE=1; fi
 step() {
@@ -236,7 +249,9 @@ backend_checks() {
   backend_test_dependencies
   step prisma npm --prefix backend run prisma:generate || exit 1
   photo_study_checks || true
-  step backend bash backend/scripts/test-with-isolated-postgres.sh --ci || true
+  # This spec reads the CI entry itself. Recheck it even on a business cache hit.
+  step backend-ci-gate bash -c 'cd backend && node --test --require ts-node/register test/production-ci-gate.spec.ts' || return 1
+  step backend node scripts/local-ci-stage-cache.mjs backend -- bash backend/scripts/test-with-isolated-postgres.sh --ci || true
   step test-center-postgres bash backend/scripts/test-test-center-postgres.sh || true
   step rag-tests npm --prefix backend run test:rag-quality || true
   step rag-cases bash -c 'cd backend && npm run rag:quality -- --cases test/fixtures/textbook-rag-quality-cases.json' || true
@@ -438,7 +453,7 @@ case "$LOCAL_CI_SCOPE" in
     step core-learning-browser-postgres bash scripts/run-core-learning-ci.sh --prepared-browser-postgres
     ;;
   ocr) install_package ocr-service; step ocr npm --prefix ocr-service test || true ;;
-  gateway) step gateway npm --prefix prototypes/ai-gateway-prototype test || true ;;
+  gateway) step gateway npm --prefix ai-gateway test || true ;;
   partial)
     IFS=',' read -r -a components <<< "$LOCAL_CI_COMPONENTS"
     for component in "${components[@]}"; do
@@ -467,7 +482,7 @@ case "$LOCAL_CI_SCOPE" in
         backend-textbook|backend-student-learning|backend-learning-report|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card) module_checks "$component" ;;
   backend) backend_checks ;;
         ocr) install_package ocr-service; step ocr npm --prefix ocr-service test || true ;;
-        gateway) step gateway npm --prefix prototypes/ai-gateway-prototype test || true ;;
+        gateway) step gateway npm --prefix ai-gateway test || true ;;
         *) echo "未知部分检查范围，拒绝执行" >&2; exit 1 ;;
       esac
     done
@@ -485,7 +500,7 @@ case "$LOCAL_CI_SCOPE" in
     if frontend_checks; then step core-learning bash scripts/run-core-learning-ci.sh --prepared || true; fi
     install_package ocr-service
     step ocr npm --prefix ocr-service test || true
-    step gateway npm --prefix prototypes/ai-gateway-prototype test || true
+    step gateway npm --prefix ai-gateway test || true
     ;;
   *) echo "未知检查范围，拒绝执行" >&2; exit 1 ;;
 esac

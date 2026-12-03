@@ -3,10 +3,11 @@ import { PrismaQuestionCoachingStore } from './question-coaching/prisma-question
 import { recordAiCall, type CallObservation } from '../ai-models/ai-call-metrics'
 import { clientLatency } from './wrong-question-latency'
 import { WrongQuestionConversationSession, type ConversationStream } from './wrong-question-conversation'
-import { createUploadedWrongQuestion, saveUploadedCoaching, recordUploadedPracticeResult, saveUploadedCoachCard, saveUploadedKnowledgeTags, finishUploadedKnowledgeTagRecognition } from '../learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
+import { createUploadedWrongQuestion, saveUploadedCoaching, recordUploadedPracticeResult, saveUploadedCoachCard, saveUploadedKnowledgeTags, finishUploadedKnowledgeTagRecognition, IMAGE_FIRST_WRONG_QUESTION_TITLE } from '../learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
 import { BadRequestException, ConflictException, Inject, Injectable, Optional, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common'
 import type { Prisma, PrismaClient } from '@prisma/client'
 import { createHash } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import { readFile } from 'node:fs/promises'
 import sharp = require('sharp')
 import { sourceImageData, validatedSourceImageData } from './wrong-question-source-image'
@@ -17,6 +18,7 @@ import { readTeachBack, TEACH_BACK_PROTOCOL_VERSION, TEACH_BACK_QUOTE_KEYS, type
 import { normalizeAnswer } from '../common/answer-normalization'
 import { privateKnowledgeTags } from './uploaded-wrong-question-knowledge-matcher'
 import { resolvePhotoSubject } from './photo-study/photo-subject'
+import { readablePhotoText } from './photo-study/photo-recognition-text'
 
 type UploadedImage = { path: string; filename: string; originalname: string; mimetype: string; size: number }
 type RecognizedUpload = { draftId: number; recognized: UploadedWrongQuestionCard; warnings: string[] }
@@ -73,12 +75,25 @@ export class StudentUploadedWrongQuestionService {
     try { recognized = await this.coach.recognizePhotoStudyQuestionImage(image) }
     catch { throw new ServiceUnavailableException('知识点识别暂未完成，原标签已保留，请稍后重试或手动编辑') }
     const tags = await privateKnowledgeTags(this.prisma, row.question.subjectId, recognized.knowledgePoints || [], revision + 1)
-    if (!tags.labels.length) throw new ServiceUnavailableException('没有识别到可靠知识点，原标签已保留，可手动编辑')
+    // Display-only metadata stays private and cannot change scoring or coaching context.
+    const recognizedQuestion = { title: recognized.title, subject: recognized.subject, type: recognized.type, options: recognized.options }
+    const imageFirst = row.sourceContextRef?.startsWith('conversation-upload:')
+    const readableTitle = recognized.recognitionEvidence?.complete
+      && readablePhotoText(recognized.title) && recognized.title !== '题干未拍到，请补拍'
+      && recognized.title !== IMAGE_FIRST_WRONG_QUESTION_TITLE
+    if (!tags.labels.length) {
+      if (expectedRevision === undefined && card?.knowledgeTagRecognition === 'pending' && (!card.title || card.title === IMAGE_FIRST_WRONG_QUESTION_TITLE)
+        && imageFirst && readableTitle) {
+        await finishUploadedKnowledgeTagRecognition(this.prisma, { id, userId }, {
+          expectedCard: row.uploadCoachCard!, expectedUpdatedAt: row.updatedAt, status: 'failed', recognizedQuestion,
+        })
+      }
+      throw new ServiceUnavailableException('没有识别到可靠知识点，原标签已保留，可手动编辑')
+    }
     await this.saveKnowledgeTags(userId, id, row.uploadCoachCard, row.updatedAt, {
       ...tags,
       recognizedAt: new Date().toISOString(),
-      // Display-only metadata stays private and cannot change scoring or coaching context.
-      recognizedQuestion: { title: recognized.title, subject: recognized.subject, type: recognized.type, options: recognized.options },
+      recognizedQuestion: imageFirst && !readableTitle && previous?.recognizedQuestion ? previous.recognizedQuestion : recognizedQuestion,
     })
     return 'recognized' as const
   }
@@ -139,7 +154,7 @@ export class StudentUploadedWrongQuestionService {
     }
     if (notebookId !== undefined && !await tx.studentWrongQuestionNotebook.findFirst({ where: { id: notebookId, userId }, select: { id: true } })) throw new NotFoundException('错题本不存在')
     const bank = await publicBank(tx, userId)
-    const question = await tx.question.create({ data: { questionBankId: bank.id, createdById: userId, title: '上传的原题（请查看图片）', type: 'short_answer', content: {}, correctAnswer: '', status: 0, reviewStatus: 'pending_review', sourceLabel: '学生上传', sourceRef: ref } })
+    const question = await tx.question.create({ data: { questionBankId: bank.id, createdById: userId, title: IMAGE_FIRST_WRONG_QUESTION_TITLE, type: 'short_answer', content: {}, correctAnswer: '', status: 0, reviewStatus: 'pending_review', sourceLabel: '学生上传', sourceRef: ref } })
     const wrong = await createUploadedWrongQuestion(tx, { userId, questionId: question.id, notebookId, sourceContextRef: targetRef, userAnswer: body.userAnswer, correctAnswer: '', errorReason: '待核对', remediation: '', analysis: '', difficulty: 1, sourceVersion: source.sha256, card: { knowledgeTagRecognition: 'pending' }, coaching: newCoaching() })
     await tx.studentWrongQuestionSourceImage.create({ data: { ...source, wrongQuestionId: wrong.id } })
     return { wrongQuestionId: wrong.id, startCoaching: true }
@@ -516,37 +531,73 @@ export class StudentUploadedWrongQuestionService {
 
   async reflectCoaching(userId: number, id: number, body: any) { return this.common.reflectCoaching(userId, { kind: 'wrong-question', id }, body) }
 
+  private readonly legacyTrainingInFlight = new Set<string>()
+
   async submitTraining(userId: number, wrongQuestionId: number, body: unknown) {
     await this.requireLegacyTarget(userId, wrongQuestionId)
     const answers = trainingAnswers(body)
-    const outcome = await (this.prisma as any).$transaction(async (tx: any) => {
-      const wrong = await tx.wrongQuestion.findFirst({ where: { id: wrongQuestionId, userId }, select: { coachingState: true } })
-      if (!wrong) throw new NotFoundException('错题不存在')
-      if (wrong.coachingState && readCoaching(wrong.coachingState).phase !== 'practice') throw new BadRequestException('先完成引导和思路讲解，再开始练习')
-      const set = await tx.studentUploadedWrongQuestionTrainingSet.findFirst({ where: { userId, wrongQuestionId, status: 'active' }, orderBy: { attempt: 'desc' } })
-      if (!set) throw new NotFoundException('当前没有待完成的变式训练')
-      const ids = questionIds(set.questionIds)
-      if (answers.length !== 5 || new Set(answers.map(item => item.questionId)).size !== 5 || answers.some(item => !ids.includes(item.questionId))) throw new BadRequestException('请完成当前全部五道训练题')
-      const claimed = await tx.studentUploadedWrongQuestionTrainingSet.updateMany({ where: { id: set.id, status: 'active' }, data: { status: 'grading' } })
-      if (claimed.count !== 1) throw new ConflictException('本轮结果已更新，请同步学习进度')
-      const questions = await tx.question.findMany({ where: { id: { in: ids } }, select: { id: true, title: true, options: { select: { label: true, content: true } }, correctAnswer: true, analysis: true } })
-      if (questions.length !== 5) throw new BadRequestException('训练题数据不完整，请重新生成')
-      const results = ids.map(id => {
-        const question = questions.find((item: any) => item.id === id)!
-        const answer = answers.find(item => item.questionId === id)!.answer
-        return { questionId: id, title: question.title || '', options: question.options || [], answer, correct: normalizeAnswer(answer) === normalizeAnswer(question.correctAnswer), correctAnswer: question.correctAnswer, analysis: question.analysis || '' }
+    const wrongWhere = { id: wrongQuestionId, userId }
+    const gradingKey = `${userId}:${wrongQuestionId}`
+    if (this.legacyTrainingInFlight.has(gradingKey)) throw new ConflictException('本轮正在判分，请稍后重试')
+    this.legacyTrainingInFlight.add(gradingKey)
+    try {
+      const { wrong, set, ids, questionQuery, questions } = await this.prisma.$transaction(async tx => {
+        const wrong = await tx.wrongQuestion.findFirst({ where: wrongWhere, select: { coachingState: true } })
+        if (!wrong) throw new NotFoundException('错题不存在')
+        if (wrong.coachingState && readCoaching(wrong.coachingState).phase !== 'practice') throw new BadRequestException('先完成引导和思路讲解，再开始练习')
+        const set = await tx.studentUploadedWrongQuestionTrainingSet.findFirst({ where: { userId, wrongQuestionId, status: 'active' }, orderBy: { attempt: 'desc' } })
+        if (!set) throw new NotFoundException('当前没有待完成的变式训练')
+        const ids = questionIds(set.questionIds)
+        if (answers.length !== 5 || new Set(answers.map(item => item.questionId)).size !== 5 || answers.some(item => !ids.includes(item.questionId))) throw new BadRequestException('请完成当前全部五道训练题')
+        const questionQuery = {
+          where: { id: { in: ids } }, orderBy: { id: 'asc' as const },
+          select: { id: true, title: true, type: true, content: true, options: { select: { label: true, content: true }, orderBy: [{ sortOrder: 'asc' as const }, { id: 'asc' as const }] }, correctAnswer: true, analysis: true },
+        }
+        const questions = await tx.question.findMany(questionQuery)
+        if (questions.length !== 5) throw new BadRequestException('训练题数据不完整，请重新生成')
+        return { wrong, set, ids, questionQuery, questions }
       })
+      const deadline = AbortSignal.timeout(18_000)
+      const results: Array<{ questionId: number; title: string; options: Array<{ label: string; content: string }>; answer: string; correct: boolean; correctAnswer: string; analysis: string }> = []
+      for (const id of ids) {
+        const question = questions.find(item => item.id === id)!
+        const answer = answers.find(item => item.questionId === id)!.answer
+        const { title, type, options, correctAnswer, analysis } = question
+        const diagram = (question.content as { diagram?: unknown } | null)?.diagram
+        const needsReason = type === 'short_answer' && !options.length && !diagram && !/如图|图中|下图|见图/u.test(title)
+          && legacyTrainingReasonRequired(title)
+        // Keep the model outside the transaction. An uncertain result leaves the whole round active.
+        const correct = needsReason ? (await this.coach.assessVariant({ title, type, options, correctAnswer, analysis }, answer, deadline)).correct
+          : normalizeAnswer(answer) === normalizeAnswer(correctAnswer)
+        results.push({ questionId: id, title: title || '', options: options || [], answer, correct, correctAnswer, analysis: analysis || '' })
+      }
       const mastered = results.every(item => item.correct)
-      await tx.studentUploadedWrongQuestionTrainingSet.update({ where: { id: set.id }, data: { status: mastered ? 'mastered' : 'retry_required', submittedAnswers: results } })
-      if (wrong.coachingState) {
-        const state = readCoaching(wrong.coachingState)
-        const feedback = mastered ? '本轮5题全部答对。请写下一句话：这次错在哪里，下次准备怎样检查？本轮通过不代表长期掌握，之后还要复习。' : `本轮5题已完成，有 ${results.filter(item => !item.correct).length} 题需要继续巩固。请先查看答案与解析，写下这次的卡点和下次检查方法；这道错题会保持待巩固状态。`
-        const updated = await recordUploadedPracticeResult(tx, { id: wrongQuestionId, userId }, { correct: mastered, fiveQuestionTraining: true, coaching: { expected: wrong.coachingState, next: { ...state, version: state.version + 1, phase: 'review', messages: [...state.messages, { role: 'assistant', content: feedback }] } as any } })
-        if (updated.count !== 1) throw new ConflictException('学习进度已更新，请同步后重试')
-      } else await recordUploadedPracticeResult(tx, { id: wrongQuestionId, userId }, { correct: mastered, fiveQuestionTraining: true })
-      return { mastered, results, attempt: set.attempt, setId: set.id }
-    })
-    return { ...outcome, retryRequired: !outcome.mastered }
+      const outcome = await this.prisma.$transaction(async tx => {
+        const [latest] = await tx.$queryRaw<Array<{ coachingState: Prisma.JsonValue }>>`
+          SELECT coaching_state AS "coachingState" FROM wrong_questions
+          WHERE id = ${wrongQuestionId} AND user_id = ${userId} FOR UPDATE
+        `
+        if (!latest || !isDeepStrictEqual(latest.coachingState, wrong.coachingState)) {
+          throw new ConflictException('学习进度已更新，请同步后重试')
+        }
+        const claimed = await tx.studentUploadedWrongQuestionTrainingSet.updateMany({
+          where: { id: set.id, userId, wrongQuestionId, status: 'active', questionIds: { equals: ids } }, data: { status: 'grading' },
+        })
+        if (claimed.count !== 1) throw new ConflictException('本轮结果已更新，请同步学习进度')
+        if (!isDeepStrictEqual(await tx.question.findMany(questionQuery), questions)) throw new ConflictException('题目已更新，请同步后重试')
+        await tx.studentUploadedWrongQuestionTrainingSet.update({ where: { id: set.id }, data: { status: mastered ? 'mastered' : 'retry_required', submittedAnswers: results } })
+        if (wrong.coachingState) {
+          const state = readCoaching(wrong.coachingState)
+          const feedback = mastered ? '本轮5题全部答对。请写下一句话：这次错在哪里，下次准备怎样检查？本轮通过不代表长期掌握，之后还要复习。' : `本轮5题已完成，有 ${results.filter(item => !item.correct).length} 题需要继续巩固。请先查看答案与解析，写下这次的卡点和下次检查方法；这道错题会保持待巩固状态。`
+          const updated = await recordUploadedPracticeResult(tx, { id: wrongQuestionId, userId }, { correct: mastered, fiveQuestionTraining: true, coaching: { expected: wrong.coachingState, next: { ...state, version: state.version + 1, phase: 'review', messages: [...state.messages, { role: 'assistant', content: feedback }] } as any } })
+          if (updated.count !== 1) throw new ConflictException('学习进度已更新，请同步后重试')
+        } else await recordUploadedPracticeResult(tx, { id: wrongQuestionId, userId }, { correct: mastered, fiveQuestionTraining: true })
+        return { mastered, results, attempt: set.attempt, setId: set.id }
+      })
+      return { ...outcome, retryRequired: !outcome.mastered }
+    } finally {
+      this.legacyTrainingInFlight.delete(gradingKey)
+    }
   }
 
   private async questions(value: unknown) {
@@ -622,3 +673,10 @@ function hasRequiredVariantMix(variants: UploadedWrongQuestionVariant[]) { const
 function questionHash(item: Pick<UploadedWrongQuestionCard, 'title' | 'type' | 'difficulty' | 'correctAnswer' | 'options'> | UploadedWrongQuestionVariant) { return createHash('sha256').update(JSON.stringify({ title: item.title, type: item.type, difficulty: item.difficulty, correctAnswer: item.correctAnswer, options: item.options })).digest('hex') }
 
 function learningCommand(body: any) { if (!body || !Number.isSafeInteger(body.version) || body.version < 0 || typeof body.requestId !== 'string' || !/^[a-zA-Z0-9-]{8,80}$/.test(body.requestId)) throw new BadRequestException('学习请求格式不正确') }
+
+function legacyTrainingReasonRequired(title: string) {
+  if (/若有需要|如有必要|可酌情/u.test(title)) return false
+  return title.split(/[，,。！？；;\n]/u).some(clause =>
+    !/不要求|无需|无须|不用|不必|可选|可自行|任选/u.test(clause)
+    && /(?:^|并)\s*(?:(?:请|须|必须|要求)\s*)?(?:说明|解释|简述|写出|给出).{0,16}(?:理由|依据|原因|推导过程)/u.test(clause))
+}

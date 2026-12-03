@@ -4,31 +4,51 @@ import type { WrongQuestionLifecycleView } from '../public/v1'
 import type { TrustedWrongQuestionLifecycleResult, WrongQuestionLifecycleWriter } from '../implementation/wrong-question-lifecycle-writer'
 import { LearningCoreError } from '../../public/v1/errors'
 import { requireCanonicalNumericLearningRef } from '../../implementation/require-command-learning-ref'
+import { PRIVATE_COACH_CARD_ORIGIN } from '../public/v1/coach-card-wrong-question-owner.interface'
+import { isPrivateCoachCardSource } from './prisma/coach-card-wrong-questions'
 
-type Row = { id: number; userId: number; wrongCount: number; correctionStatus: string | null; stateVersion: number | null; errorOccurrenceCount: number | null; lastOccurredAt: Date | null; resolvedAt: Date | null; sourceVersion: string | null; sourceContextRef: string | null; sourceContentVersion: string | null; createdAt: Date; question: { id: number; chapterId: number | null; reviewStatus: string; reviewVersion: number; contentHash: string | null; knowledgePointId: number | null; knowledgePoints: Array<{ knowledgePointId: number }>; title: string; type: string; options: Array<{ label: string; content: string }>; subject: { name: string } | null } }
-const select = { id: true, userId: true, wrongCount: true, correctionStatus: true, stateVersion: true, errorOccurrenceCount: true, lastOccurredAt: true, resolvedAt: true, sourceVersion: true, sourceContextRef: true, sourceContentVersion: true, createdAt: true, question: { select: { id: true, chapterId: true, reviewStatus: true, reviewVersion: true, contentHash: true, knowledgePointId: true, knowledgePoints: { select: { knowledgePointId: true } }, title: true, type: true, options: { select: { label: true, content: true }, orderBy: { sortOrder: 'asc' as const } }, subject: { select: { name: true } } } } }
+const select = { id: true, userId: true, wrongCount: true, correctionStatus: true, stateVersion: true, errorOccurrenceCount: true, lastOccurredAt: true, resolvedAt: true, sourceVersion: true, sourceContextRef: true, sourceContentVersion: true, sourceType: true, createdAt: true, question: { select: { id: true, chapterId: true, reviewStatus: true, reviewVersion: true, authoringState: true, contentHash: true, knowledgePointId: true, knowledgePoints: { select: { knowledgePointId: true } }, title: true, type: true, correctAnswer: true, origin: true, sourceRef: true, status: true, createdById: true, options: { select: { label: true, content: true }, orderBy: { sortOrder: 'asc' as const } }, subject: { select: { name: true } } } } } satisfies Prisma.WrongQuestionSelect
+type Row = Prisma.WrongQuestionGetPayload<{select: typeof select}>
 type Tx = { wrongQuestion: { findFirst(args: { where: { id: number; userId: number }; select: typeof select }): Promise<Row | null>; updateMany(args: { where: { id: number; userId: number; stateVersion: number }; data: Record<string, unknown> }): Promise<{ count: number }> }; wrongQuestionLifecycleReceipt: { findUnique(args: { where: { wrongQuestionId_idempotencyKey: { wrongQuestionId: number; idempotencyKey: string } } }): Promise<{ inputHash: string; reviewRef: string } | null>; create(args: Prisma.WrongQuestionLifecycleReceiptCreateArgs): Promise<unknown> }; wrongQuestionBookRevision: { upsert(args: Prisma.WrongQuestionBookRevisionUpsertArgs): Promise<unknown> } }
 type Store = Tx & { transaction<T>(work: (tx: Tx) => Promise<T>): Promise<T> }
 
-export function createPrismaWrongQuestionLifecycleStore(prisma: PrismaClient): Store {
-  const from = (client: PrismaClient | Prisma.TransactionClient): Tx => ({
+function lifecycleTransaction(client: PrismaClient | Prisma.TransactionClient): Tx {
+  return {
     wrongQuestion: { findFirst: args => client.wrongQuestion.findFirst(args), updateMany: args => client.wrongQuestion.updateMany(args) },
     wrongQuestionLifecycleReceipt: { findUnique: args => client.wrongQuestionLifecycleReceipt.findUnique(args), create: args => client.wrongQuestionLifecycleReceipt.create(args) },
     wrongQuestionBookRevision: { upsert: args => client.wrongQuestionBookRevision.upsert(args) },
-  })
-  return { ...from(prisma), transaction: work => prisma.$transaction(tx => work(from(tx))) }
+  }
+}
+export function createPrismaWrongQuestionLifecycleStore(prisma: PrismaClient): Store {
+  return { ...lifecycleTransaction(prisma), transaction: work => prisma.$transaction(tx => work(lifecycleTransaction(tx))) }
 }
 
 /** Private owner: trusted LearningUnit/graders pass an already-persisted result, never an answer. */
 export class PrismaWrongQuestionLifecycleProcessor implements WrongQuestionLifecycleWriter {
   constructor(private readonly store: Store) {}
-  async read(input: { actorRef: string; wrongQuestionRef: string }) { const row = await this.find(input.actorRef, input.wrongQuestionRef, this.store); this.requireMigrated(row); return this.view(row, input.wrongQuestionRef) }
+  async read(input: { actorRef: string; wrongQuestionRef: string }) {
+    return this.readLifecycle(input, this.store)
+  }
+
+  async readInTransaction(input: { actorRef: string; wrongQuestionRef: string }, transaction: unknown) {
+    return this.readLifecycle(input, lifecycleTransaction(transaction as Prisma.TransactionClient))
+  }
+
+  private async readLifecycle(input: { actorRef: string; wrongQuestionRef: string }, store: Tx) {
+    const row = await this.find(input.actorRef, input.wrongQuestionRef, store)
+    this.requireMigrated(row)
+    return this.view(row, input.wrongQuestionRef)
+  }
   async recordOccurrence(input: TrustedWrongQuestionLifecycleResult) { return this.record(input, 'pending', true) }
   async recordCorrection(input: TrustedWrongQuestionLifecycleResult, options?: { replayReceipt: true }) { return this.record(input, input.correct ? 'resolved' : 'pending', !input.correct, options?.replayReceipt === true) }
 
-  private async record(input: TrustedWrongQuestionLifecycleResult, status: 'pending' | 'resolved', increment: boolean, replayReceipt = false) {
+  recordCorrectionInTransaction(input: TrustedWrongQuestionLifecycleResult, transaction: unknown) {
+    return this.record(input, input.correct ? 'resolved' : 'pending', !input.correct, false, lifecycleTransaction(transaction as Prisma.TransactionClient))
+  }
+
+  private async record(input: TrustedWrongQuestionLifecycleResult, status: 'pending' | 'resolved', increment: boolean, replayReceipt = false, transaction?: Tx) {
     this.validateTrusted(input)
-    return this.store.transaction(async tx => {
+    const write = async (tx: Tx) => {
       const row = await this.find(input.learnerRef, input.wrongQuestionRef, tx)
       this.requireMigrated(row)
       const inputHash = this.hash({ learnerRef: input.learnerRef, wrongQuestionRef: input.wrongQuestionRef, expectedSourceVersion: input.expectedSourceVersion, expectedStateVersion: input.expectedStateVersion, correct: input.correct, reviewRef: input.reviewRef, idempotencyKey: input.idempotencyKey, occurredAt: input.occurredAt })
@@ -51,7 +71,8 @@ export class PrismaWrongQuestionLifecycleProcessor implements WrongQuestionLifec
       await tx.wrongQuestionBookRevision.upsert({ where: { userId: row.userId }, create: { userId: row.userId, revision: 1 }, update: { revision: { increment: 1 } } })
       const committed = await this.find(input.learnerRef, input.wrongQuestionRef, tx)
       return this.view(committed, input.wrongQuestionRef)
-    })
+    }
+    return transaction ? write(transaction) : this.store.transaction(write)
   }
 
   private async find(actorRef: string, wrongQuestionRef: string, store: Pick<Tx, 'wrongQuestion'>): Promise<Row> {
@@ -68,7 +89,14 @@ export class PrismaWrongQuestionLifecycleProcessor implements WrongQuestionLifec
   private contentRefs(row: Row) { const chapterId = this.optionalPositiveInteger(row.question.chapterId); return [...(chapterId === null ? [] : [`lesson:${chapterId}`]), this.questionRef(row)] }
   private knowledgePointRefs(row: Row) { return [...new Set([row.question.knowledgePointId, ...row.question.knowledgePoints.map(link => link.knowledgePointId)].filter((id): id is number => typeof id === 'number' && Number.isSafeInteger(id) && id > 0))].sort((left, right) => left - right).map(id => `knowledge-point:${id}`) }
   /** Retire preserves immutable question content for historical wrong-question reads but closes new lifecycle writes. */
-  private reviewVersion(row: Row) { if (!['approved', 'retired'].includes(row.question.reviewStatus) || !Number.isSafeInteger(row.question.reviewVersion) || row.question.reviewVersion < 1) throw this.uninitialized(); return row.question.reviewVersion }
+  private reviewVersion(row: Row) {
+    if (row.sourceType === PRIVATE_COACH_CARD_ORIGIN) {
+      if (!isPrivateCoachCardSource(row)) throw this.invalidPrivateSource()
+      return 0
+    }
+    if (!['approved', 'retired'].includes(row.question.reviewStatus) || !Number.isSafeInteger(row.question.reviewVersion) || row.question.reviewVersion < 1) throw this.uninitialized()
+    return row.question.reviewVersion
+  }
   private isRetiredHistory(row: Row) { return row.question.reviewStatus === 'retired' }
   private contentHash(row: Row) { if (!this.isHash(row.question.contentHash)) throw this.uninitialized(); return row.question.contentHash }
   private requireMigrated(row: Row) {
@@ -81,11 +109,15 @@ export class PrismaWrongQuestionLifecycleProcessor implements WrongQuestionLifec
       || typeof errorOccurrenceCount !== 'number'
       || !Number.isSafeInteger(errorOccurrenceCount)
       || errorOccurrenceCount < 1
-      || !this.isHash(row.sourceVersion)) throw this.uninitialized()
+      || !this.isHash(row.sourceVersion)) {
+      if (row.sourceType === PRIVATE_COACH_CARD_ORIGIN) throw this.invalidPrivateSource()
+      throw this.uninitialized()
+    }
   }
   private requiredPositiveInteger(value: number | null): number { if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) throw this.uninitialized(); return value }
   private optionalPositiveInteger(value: number | null): number | null { return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : null }
   private uninitialized() { return new LearningCoreError('dependency_unavailable', '错题生命周期尚未初始化', { reason: 'lifecycle_uninitialized' }) }
+  private invalidPrivateSource() { return new LearningCoreError('invalid_state', '私有错题的原题来源无法核实') }
   private validateTrusted(input: TrustedWrongQuestionLifecycleResult) { requireCanonicalNumericLearningRef(input.learnerRef, 'student'); requireCanonicalNumericLearningRef(input.wrongQuestionRef, 'wrong-question'); if (!this.isHash(input.expectedSourceVersion) || !Number.isSafeInteger(input.expectedStateVersion) || input.expectedStateVersion < 1 || !this.isHash(input.reviewRef) || typeof input.idempotencyKey !== 'string' || input.idempotencyKey.length < 1 || input.idempotencyKey.length > 100 || !this.isIso(input.occurredAt)) throw new LearningCoreError('invalid_command', '受信任错题生命周期结果无效') }
   private hash(value: unknown) { return createHash('sha256').update(JSON.stringify(value)).digest('hex') }
   private isHash(value: unknown): value is string { return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value) }

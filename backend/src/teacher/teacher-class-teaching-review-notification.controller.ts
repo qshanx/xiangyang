@@ -1,6 +1,6 @@
 import { Controller, Get, Header, Inject, Param, Patch, Query, Req } from '@nestjs/common'
 import { CLASS_TEACHING_REVIEW_TEACHER_NOTIFICATIONS, LEARNING_ACCESS, LearningCoreError, type ClassTeachingReviewTeacherNotifications, type LearningAccess } from '../learning-core/public/v1'
-import { learningCoreHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
+import { learningCoreHttpContext, learningCoreHttpResponse } from '../common/learning-core-http'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 
 @ActiveRole('teacher')
@@ -14,16 +14,16 @@ export class TeacherClassTeachingReviewNotificationController {
   @Get()
   @Header('Cache-Control', 'private, no-store')
   async list(@Query() query: unknown, @Req() req: any) {
-    try {
+    return learningCoreHttpResponse(async () => {
       const teacherRef = this.teacher(req)
       return await this.notifications.listUnread({ teacherRef, allowedClassRefs: await this.allowedClassRefs(teacherRef, req), ...this.query(query) })
-    } catch (error) { throwLearningCoreHttpException(error) }
+    })
   }
 
   @Patch(':notificationId/read')
   @Header('Cache-Control', 'private, no-store')
   async markRead(@Param('notificationId') notificationId: string, @Req() req: any) {
-    try {
+    return learningCoreHttpResponse(async () => {
       const teacherRef = this.teacher(req)
       if (req?.body !== undefined) throw new LearningCoreError('invalid_command', '标记已读不接受请求体')
       if (!/^class-teaching-review-notification:[a-f0-9]{48}$/.test(notificationId)) throw new LearningCoreError('invalid_command', '教师复盘提醒标识无效')
@@ -33,7 +33,7 @@ export class TeacherClassTeachingReviewNotificationController {
         if (error instanceof LearningCoreError && ['not_found', 'forbidden', 'access_revoked'].includes(error.code)) throw this.hidden()
         throw error
       }
-    } catch (error) { throwLearningCoreHttpException(error) }
+    })
   }
 
   private teacher(req: any): `teacher:${number}` {

@@ -37,8 +37,19 @@ node - "$regression_root/pre-rag.prisma" <<'JS'
 const fs = require('fs');
 const source = fs.readFileSync('prisma/schema.prisma', 'utf8')
   // Rehearse migration-owned telemetry tables in their actual schema below.
+  .replace(/^  textbookRetrievalTrace .*\n/gm, '')
   .replace(/^model JourneyLatency \{[\s\S]*?^\}\n/gm, '')
   .replace(/^model AiCallMetric \{[\s\S]*?^\}\n/gm, '')
+  .replace(/^  administrativeClasses Class\[\].*\n/m, '')
+  .replace(/^  schoolId +Int\? +@map\("school_id"\).*\n/m, '')
+  .replace(/^  school +School\?.*\n/m, '')
+  .replace(/^  @@index\(\[schoolId\]\)\n/m, '')
+  .replace(/^  ownedTeachingClasses Class\[\] @relation\("TeachingClassOwner"\)\n/m, '')
+  .replace(/^  teachingOwnerId Int\?.*\n/m, '')
+  .replace(/^  teachingOwner User\?.*\n/m, '')
+  .replace(/^  teachingInvite(?:Code|Paused) .*\n/gm, '')
+  .replace(/^  teacherClosedAt .*\n/m, '')
+  .replace(/^  @@unique\(\[teachingOwnerId, gradeId, name\]\)\n/m, '')
   .replace(/^\s*@@schema\([^\n]*\)\n/gm, '')
   .replace(/^\s*schemas = .*\n/gm, '')
   .replace(/^\s*previewFeatures = \["multiSchema"\]\n/gm, '');
@@ -57,14 +68,35 @@ PGOPTIONS="-c xiangyang.rag_cutover=on" "$pg_bin/psql" "$regression_url" -v ON_E
   -f prisma/migrations/20260909080000_ai_call_metrics/migration.sql \
   -f prisma/migrations/20260914100000_ai_call_latency_details/migration.sql \
   -f prisma/migrations/20261006090000_photo_study_client_latency_trace/migration.sql \
-  -f prisma/migrations/20261002100000_telemetry_journey_latency/migration.sql >/dev/null
+  -f prisma/migrations/20261002100000_telemetry_journey_latency/migration.sql \
+  -f prisma/migrations/20261201203000_teaching_class_owner/migration.sql \
+  -f prisma/migrations/20261202120000_teaching_class_shared_invite/migration.sql \
+  -f prisma/migrations/20261202130000_teaching_class_task_closure/migration.sql \
+  -f prisma/migrations/20261203140000_coach_textbook_retrieval_trace/migration.sql \
+  -f prisma/migrations/20261203140100_coach_textbook_usage_index/migration.sql \
+  -f prisma/migrations/20261203140200_coach_v2_textbook_sources_index/migration.sql \
+  -f prisma/migrations/20261203140300_coach_textbook_failure_index/migration.sql \
+  -f prisma/migrations/20261203140400_coach_v2_textbook_failure_index/migration.sql >/dev/null
 export DATABASE_URL="$regression_url"
 export ISSUE107_DATABASE_URL="$regression_url"
 export ISSUE693_DATABASE_URL="$regression_url"
 export ISSUE694_DATABASE_URL="$regression_url"
 export NOTEBOOK_TEST_DATABASE_URL="$regression_url"
 export AI_METRICS_TEST_DATABASE_URL="$regression_url"
+# The school and Class tables already exist, with the owner added just above.
+"$pg_bin/psql" "$regression_url" -v ON_ERROR_STOP=1 -f prisma/migrations/20261202150000_administrative_class_school/migration.sql >/dev/null
 export VOCABULARY_LEARNING_TEST_DATABASE_URL="$regression_url"
+export TEACHING_CLASS_TEST_DATABASE_URL="$regression_url"
+selected_teaching_invite=$(node -e 'const files = process.env.LOCAL_CI_TEST_FILES ? JSON.parse(process.env.LOCAL_CI_TEST_FILES) : null; if (files !== null && !Array.isArray(files)) throw new Error("LOCAL_CI_TEST_FILES must be an array"); console.log(files === null || files.includes("test/teaching-class-invite.postgres.integration.spec.ts") ? "1" : "0")')
+if [[ "$selected_teaching_invite" == 1 ]]; then
+  "$pg_bin/createdb" -h 127.0.0.1 -p "$regression_port" -U codex -T xiangyang_regression teaching_class_invite_test
+  export TEACHING_CLASS_INVITE_TEST_DATABASE_URL="postgresql://codex@127.0.0.1:$regression_port/teaching_class_invite_test"
+fi
+selected_teaching_class_exit=$(node -e 'const files = process.env.LOCAL_CI_TEST_FILES ? JSON.parse(process.env.LOCAL_CI_TEST_FILES) : null; if (files !== null && !Array.isArray(files)) throw new Error("LOCAL_CI_TEST_FILES must be an array"); console.log(files === null || files.includes("test/teaching-class-exit.postgres.integration.spec.ts") ? "1" : "0")')
+if [[ "$selected_teaching_class_exit" == 1 ]]; then
+  "$pg_bin/createdb" -h 127.0.0.1 -p "$regression_port" -U codex -T xiangyang_regression teaching_class_exit_test
+  export TEACHING_CLASS_EXIT_TEST_DATABASE_URL="postgresql://codex@127.0.0.1:$regression_port/teaching_class_exit_test"
+fi
 # Agent persistence uses a dedicated synthetic database so concurrent legacy
 # conversation tests cannot erase its ownership/idempotency fixtures.
 selected_coach_agent=$(node -e 'const files = process.env.LOCAL_CI_TEST_FILES ? JSON.parse(process.env.LOCAL_CI_TEST_FILES) : null; if (files !== null && !Array.isArray(files)) throw new Error("LOCAL_CI_TEST_FILES must be an array"); console.log(files === null || files.includes("test/coach-agent.postgres.integration.spec.ts") ? "1" : "0")')
@@ -105,6 +137,17 @@ if [[ "$selected_grade8_vector" == 1 ]]; then
   "$pg_bin/createdb" -h 127.0.0.1 -p "$regression_port" -U codex -T xiangyang_regression issue1117_vector_jsonb
   export ISSUE1117_VECTOR_DATABASE_URL="postgresql://codex@127.0.0.1:$regression_port/issue1117_vector_jsonb"
 fi
+selected_pdf_import=$(node -e 'const files = process.env.LOCAL_CI_TEST_FILES ? JSON.parse(process.env.LOCAL_CI_TEST_FILES) : null; console.log(!files || files.includes("test/textbook-pdf-import.postgres.integration.spec.ts") ? "1" : "0")')
+if [[ "$selected_pdf_import" == 1 ]]; then
+  "$pg_bin/createdb" -h 127.0.0.1 -p "$regression_port" -U codex -T xiangyang_regression textbook_pdf_import
+  export TEXTBOOK_PDF_IMPORT_TEST_URL="postgresql://codex@127.0.0.1:$regression_port/textbook_pdf_import"
+fi
+# Opt-in combined real Chromium/Nest/PG test serves the caller's freshly built student bundle.
+unset TEXTBOOK_PDF_FLOW_TEST_URL
+if [[ "${TEXTBOOK_PDF_FLOW_BROWSER:-}" == 1 ]]; then
+  "$pg_bin/createdb" -h 127.0.0.1 -p "$regression_port" -U codex -T xiangyang_regression textbook_pdf_flow
+  export TEXTBOOK_PDF_FLOW_TEST_URL="postgresql://codex@127.0.0.1:$regression_port/textbook_pdf_flow"
+fi
 run_learning_report_tests_if_selected() {
   # Module CI passes the exact selected test set. Do not append the independent
   # learning-report suite unless it was selected; full backend CI keeps it.
@@ -125,6 +168,7 @@ if [[ "${1:-}" == "--database-only" && "$#" == 1 ]]; then
   done < <(node -e '
     const defaults = [
       "test/document-versioning-postgres.integration.spec.ts",
+      "test/textbook-pdf-import.postgres.integration.spec.ts",
       "test/five-step-completion-evidence.postgres.integration.spec.ts",
       "test/five-step-reflection-atomic.postgres.integration.spec.ts",
       "test/grade9-teacher-reviewable-sync.postgres.integration.spec.ts",

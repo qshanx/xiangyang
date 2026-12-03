@@ -499,6 +499,32 @@ test('TEST-TUTOR-010: V1 SSE HTTP Adapter consumes LearningUnit.stream and prese
   assert.equal(ended, true)
 })
 
+test('普通 V1 SSE 完成帧在保存正文不同于流式草稿时返回保存正文', async () => {
+  const draft = '性质见 PDF 第 33 页。'
+  const saved = '性质请点开教材原页。'
+  const learningUnit = {
+    execute: async () => assert.fail('应通过流式 Interface 完成'),
+    async *stream(command: AskLearningCommand) {
+      yield { type: 'text_delta', text: draft }
+      yield { type: 'completed', outcome: {
+        unitId: 'student-v1:41', correlationId: command.context.correlationId, stateVersion: 2,
+        state: 'learning', answer: { content: saved, sources: [] }, evidenceRefs: [], nextAction: 'continue',
+      } }
+    },
+  } as unknown as LearningUnit
+  const controller = new StudentController({} as any, {} as any, {} as any, {} as any, learningUnit, {} as any)
+  const writes: string[] = []
+  const response: any = { setHeader() {}, write: (chunk: string) => writes.push(chunk), end() {} }
+
+  await controller.sendMessageStream(41, { content: '解释教材中的定理' }, { user: { id: 8, name: '合成学生' }, headers: {} }, response)
+
+  assert.deepEqual(writes, [
+    ...sseStartFrames,
+    `data: ${JSON.stringify({ t: draft })}\n\n`,
+    `event: done\ndata: ${JSON.stringify({ sources: [], content: saved })}\n\n`,
+  ])
+})
+
 test('TEST-TUTOR-010: V1 SSE sends its start frame before an upstream model produces a delta', async () => {
   let release!: () => void
   const waitingForModel = new Promise<void>(resolve => { release = resolve })
@@ -1051,6 +1077,7 @@ test('wrong-question review exposes resolved while preserving legacy fields and 
     { user: { id: 8 }, headers: {} },
   )
   assert.equal(unresolvedResult.resolved, false)
+  assert.ok('isMastered' in unresolvedResult, 'ordinary correction retains its legacy mastery field')
   assert.equal(unresolvedResult.isMastered, 0)
 })
 

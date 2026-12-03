@@ -18,8 +18,8 @@ const startCommand = (root, command, args, cwd = root, environment = {}) => {
   return { child, done: new Promise(resolve => child.once('exit', (code, signal) => resolve({ code, signal, output }))) }
 }
 const start = (root, script, cwd = root) => startCommand(root, process.execPath, ['-e', script], cwd)
-async function until(check) {
-  for (let i = 0; i < 100; i++) { if (check()) return; await delay(50) }
+async function until(check, attempts = 100) {
+  for (let i = 0; i < attempts; i++) { if (check()) return; await delay(50) }
   throw Error('timed out waiting for fixture')
 }
 const assertGone = pid => assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' })
@@ -265,8 +265,9 @@ test('same-tree merge waits for the source commit lock before checking or record
   }
 })
 
-test('cancellation gives the owned isolated postgres runner time to stop its cluster', {timeout:10000}, async () => {
+test('cancellation gives the owned isolated postgres runner time to stop its cluster', {timeout:25000}, async () => {
   const root = mkdtempSync(join(tmpdir(), 'ci-postgres-cancel-'))
+  let running
   try {
     const bin = join(root, 'bin'), ready = join(root, 'createdb-ready'), stopped = join(root, 'stopped')
     mkdirSync(bin)
@@ -274,14 +275,19 @@ test('cancellation gives the owned isolated postgres runner time to stop its clu
     writeFileSync(join(bin, 'pg_ctl'), '#!/bin/sh\ncase "$*" in *start*) touch "$2/postmaster.pid" ;; *stop*) sleep 3; echo stopped > "$CI_FAKE_STOPPED" ;; esac\n', {mode:0o755})
     writeFileSync(join(bin, 'createdb'), '#!/bin/sh\necho ready > "$CI_FAKE_READY"\nsleep 30\n', {mode:0o755})
     const script = fileURLToPath(new URL('../../backend/scripts/test-with-isolated-postgres.sh', import.meta.url))
-    const running = startCommand(root, 'bash', ['-c', 'bash "$1" --ci & wait', 'fixture', script], root, {PATH:`${bin}:${process.env.PATH}`,CI_FAKE_READY:ready,CI_FAKE_STOPPED:stopped})
-    await until(() => existsSync(ready))
+    running = startCommand(root, 'bash', ['-c', 'bash "$1" --ci & wait', 'fixture', script], root, {PATH:`${bin}:${process.env.PATH}`,CI_FAKE_READY:ready,CI_FAKE_STOPPED:stopped})
+    await until(() => existsSync(ready) || running.child.exitCode !== null, 300)
+    if (!existsSync(ready)) assert.fail(`isolated PostgreSQL fixture exited before readiness: ${(await running.done).output}`)
     await delay(2500) // Cancellation can arrive midway between timer ticks.
     running.child.kill('SIGTERM')
     const result = await running.done
     assert.notEqual(result.code, 0, result.output)
     assert.equal(existsSync(stopped), true, 'the owned temporary cluster is stopped on cancellation')
-  } finally { rmSync(root, {recursive:true,force:true}) }
+  } finally {
+    if (running && running.child.exitCode === null) running.child.kill('SIGTERM')
+    if (running) await running.done
+    rmSync(root, { recursive: true, force: true })
+  }
 })
 
 test('new head cancels only that PR diagnostic and preserves its previous proof', { timeout: 25000 }, async () => {

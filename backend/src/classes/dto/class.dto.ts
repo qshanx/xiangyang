@@ -1,4 +1,9 @@
 import { IsString, IsOptional, IsInt, IsIn, MinLength, MaxLength } from 'class-validator'
+import { z } from 'zod'
+
+export const updateClassSchoolSchema = z.object({
+  schoolId: z.number().int().min(1).max(2_147_483_647).nullable(),
+}).strict()
 
 export class CreateClassDto {
   @IsString() @MinLength(1) @MaxLength(100)

@@ -25,6 +25,8 @@ import type {
 import type { LearningRoundStreamParticipant } from '../round/implementation/learning-round-stream-participant'
 import { isCanonicalNumericLearningRef } from './canonical-learning-ref'
 import type { TutorConversationKnowledgeBaseAccess } from './tutor-conversation-knowledge-base-access'
+import { asksForTextbook, coachTextbookCandidates } from './coach-default-textbook'
+import type { AvailableLearningMaterial } from '../content/public/v1/content-catalog.interface'
 
 type TutorConversationRow = {
   id: number
@@ -100,6 +102,7 @@ type TutorConversationModelRow = {
 }
 
 type TutorConversationStore = {
+  studentProfile?: { findUnique(args: unknown): Promise<{ grade: { id: number; name: string } | null } | null> }
   $transaction?<T>(work: (transaction: TutorConversationTransaction) => Promise<T>): Promise<T>
   chatSession: TutorConversationTransaction['chatSession'] & {
     findMany?(args: unknown): Promise<TutorConversationListRow[]>
@@ -138,6 +141,7 @@ export class TutorConversationHandler {
       title: command.title, subject: command.subject, grade: command.grade, modelRef: command.modelRef,
       knowledgeBaseRefs: command.knowledgeBaseRefs, learningProjectId: command.learningProjectId, learningProjectVersion: command.learningProjectVersion,
       learningRequirements: command.learningRequirements,
+      initialTextbookQuestion: command.initialTextbookQuestion,
     })).digest('hex')
     if (this.store.chatSession.upsert) {
       const replay = await this.store.chatSession.findFirst({ where: { userId: learnerId, createRequestKey: command.context.idempotencyKey }, include }) as TutorConversationCreateRow | null
@@ -152,13 +156,43 @@ export class TutorConversationHandler {
     const requestedModelId = command.modelRef ? Number(command.modelRef.slice('model:'.length)) : null
     let modelId = requestedModelId && await this.isModelAvailable(requestedModelId) ? requestedModelId : null
     if (!modelId) modelId = await this.firstAvailableModel()
-    const requestedKnowledgeBases = [...new Set(command.knowledgeBaseRefs ?? project?.kbIds.map(id => `knowledge-base:${id}`) ?? [])] as Array<`knowledge-base:${number}`>
+    let requested = command.knowledgeBaseRefs ?? project?.kbIds.map(id => `knowledge-base:${id}`)
+    let catalog: AvailableLearningMaterial[] | undefined
+    let grade = command.grade
+    if (requested === undefined && !project && command.initialTextbookQuestion && this.contentCatalog) {
+      const profile = await this.store.studentProfile?.findUnique({ where: { userId: learnerId }, select: { grade: { select: { id: true, name: true } } } })
+      const needsBook = asksForTextbook(command.initialTextbookQuestion)
+      if (!profile?.grade && needsBook) throw new LearningCoreError('textbook_selection_required', '请先选择这道题要用的教材。')
+      if (profile?.grade) {
+        grade = profile.grade.name
+        catalog = (await this.contentCatalog.listAvailableForLearner({ requesterRef: `student:${learnerId}`,
+          includePreparing: true, gradeRef: `grade:${profile.grade.id}` })).materials
+        const matches = coachTextbookCandidates(catalog, profile.grade.name, command.initialTextbookQuestion, command.subject)
+        if (!matches.length && needsBook) throw new LearningCoreError('textbook_selection_required', '没有匹配到这道题的教材。可以手动选书，或清空选择后继续提问。')
+        const choices = matches.filter(book => book.studentUsable)
+        if (matches.length && !choices.length) throw new LearningCoreError('textbook_selection_required', '这本教材还在准备中。可以选择其他教材，或清空选择后继续提问。')
+        if (choices.length === 1) requested = [choices[0].contentRef]
+        if (choices.length > 1) {
+          const last = await this.store.chatSession.findFirst({
+            where: { userId: learnerId, subject: choices[0].subject, learningProjectId: null, selectedKbIds: { not: null } },
+            orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }], select: { selectedKbIds: true },
+          })
+          const previous = this.parseKnowledgeBaseRefs(last?.selectedKbIds ?? null)
+          if (previous.length !== 1 || !choices.some(book => book.contentRef === previous[0])) {
+            throw new LearningCoreError('textbook_selection_required', '这个年级有多本匹配教材，请选择册次和版本。')
+          }
+          requested = previous
+        }
+      }
+    }
+    const requestedKnowledgeBases = [...new Set(requested ?? [])] as Array<`knowledge-base:${number}`>
     const availableKnowledgeBases = requestedKnowledgeBases.length > 0
       ? await this.knowledgeBaseAccess.filterActiveAccessible({ actorRef: command.actor.actorId as `student:${number}`, knowledgeBaseRefs: requestedKnowledgeBases })
       : []
     if (this.contentCatalog && availableKnowledgeBases.length !== requestedKnowledgeBases.length) throw new LearningCoreError('invalid_command', '部分教材已不可用，请重新选择')
     const materials = this.contentCatalog && requestedKnowledgeBases.length
-      ? (await this.contentCatalog.listAvailableForLearner({ requesterRef: `student:${learnerId}` })).materials.filter(m => requestedKnowledgeBases.includes(m.contentRef as `knowledge-base:${number}`)) : []
+      ? (catalog ?? (await this.contentCatalog.listAvailableForLearner({ requesterRef: `student:${learnerId}` })).materials)
+        .filter(m => requestedKnowledgeBases.includes(m.contentRef as `knowledge-base:${number}`)) : []
     if (this.contentCatalog && materials.length !== requestedKnowledgeBases.length) throw new LearningCoreError('invalid_command', '部分教材已不可用，请重新选择')
     const subjects = [...new Set(materials.map(m => m.subject).filter(Boolean))]
     const subject = this.contentCatalog ? (subjects.length === 1 ? subjects[0]! : subjects.length > 1 ? '跨学科' : '') : command.subject
@@ -169,7 +203,7 @@ export class TutorConversationHandler {
       subject,
       ...(project ? { learningProjectId: project.id } : {}),
       ...(learningRequirements !== undefined ? { learningRequirements } : {}),
-      grade: command.grade,
+      grade,
       selectedModelId: modelId,
       ...(this.contentCatalog || availableKnowledgeBases.length > 0 ? {
         selectedKbIds: JSON.stringify(availableKnowledgeBases.map(ref => Number(ref.slice('knowledge-base:'.length)))),
@@ -282,6 +316,7 @@ export class TutorConversationHandler {
       ...(command.learningRequirements !== undefined ? { learningRequirements: command.learningRequirements } : {}),
       ...(this.contentCatalog && scopeChanged ? { subject: subjects.length === 1 ? subjects[0] : subjects.length > 1 ? '跨学科' : '' } : {}),
       selectedKbIds: JSON.stringify(availableKnowledgeBases.map(ref => Number(ref.slice('knowledge-base:'.length)))),
+      ...(scopeChanged ? { instructionVersionId: null } : {}),
     }
     if (!this.store.chatSession.updateMany) throw new LearningCoreError('dependency_unavailable', '会话知识库服务暂不可用')
     const updated = await this.store.chatSession.updateMany({
@@ -414,6 +449,7 @@ export class TutorConversationHandler {
       || !Number.isSafeInteger(command.learningProjectVersion) || command.learningProjectVersion! < 1)) throw new LearningCoreError('invalid_command', '学习项目引用无效')
     if (command.type !== 'create_tutor_conversation'
       || typeof command.subject !== 'string' || typeof command.grade !== 'string'
+      || (command.initialTextbookQuestion !== undefined && (typeof command.initialTextbookQuestion !== 'string' || command.initialTextbookQuestion.length > 500))
       || (command.title !== undefined && (typeof command.title !== 'string' || command.title.length > 200))
       || (command.learningRequirements !== undefined && (command.learningRequirements !== null
         && (typeof command.learningRequirements !== 'string' || command.learningRequirements.length > 2000)))

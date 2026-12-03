@@ -133,7 +133,7 @@ test('a vector-ready snapshot keeps its generation during a later root switch', 
 })
 
 test('eight-grade release route reuses the domestic key and pins one embedding model and dimension', () => {
-  const manifest = Object.fromEntries(readFileSync(join(process.cwd(), '../prototypes/ai-gateway-prototype/runtime.domestic.env'), 'utf8').split(/\r?\n/).filter(line => /^[A-Z][A-Z0-9_]*=/.test(line)).map(line => { const index = line.indexOf('='); return [line.slice(0, index), line.slice(index + 1)] }))
+  const manifest = Object.fromEntries(readFileSync(join(process.cwd(), '../ai-gateway/runtime.domestic.env'), 'utf8').split(/\r?\n/).filter(line => /^[A-Z][A-Z0-9_]*=/.test(line)).map(line => { const index = line.indexOf('='); return [line.slice(0, index), line.slice(index + 1)] }))
   const routes = JSON.parse(manifest.AI_GATEWAY_EMBEDDING_ROUTES)
   assert.deepEqual(routes, { 'grade8-math-embedding-v1': { model: 'text-embedding-v4', endpointEnv: 'GRADE8_MATH_EMBEDDING_ENDPOINT', apiKeyEnv: 'DASHSCOPE_API_KEY', dimension: 1024 } })
   assert.equal(manifest.GRADE8_MATH_EMBEDDING_ENDPOINT, 'https://dashscope.aliyuncs.com/api/v1/services/embeddings/text-embedding/text-embedding')
@@ -199,7 +199,7 @@ async function runReleaseProbe(invalidQuery = false, routeDimension = 1024) {
 }
 
 test('release probe preserves raw route JSON and reaches document and query embeddings', async () => {
-  const manifest = join(process.cwd(), '../prototypes/ai-gateway-prototype/runtime.domestic.env')
+  const manifest = join(process.cwd(), '../ai-gateway/runtime.domestic.env')
   const oldProjection = spawnSync('bash', ['-c', 'set -a; source "$1"; set +a; EMBED_ROUTE="$AI_GATEWAY_EMBEDDING_ROUTES" node -e \'JSON.parse(process.env.EMBED_ROUTE)\'', '_', manifest], { encoding: 'utf8' })
   assert.equal(oldProjection.status, 1, 'the historical shell projection must reproduce the target failure')
   assert.match(oldProjection.stderr, /SyntaxError/)

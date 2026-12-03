@@ -2,7 +2,7 @@
   <article class="learning-report-content">
     <h1>{{ content.title }}</h1>
     <p class="scope">{{ content.learnerName }} · {{ content.scope.subjects.join('、') || '本次对话涉及学科' }}<br>学习范围：{{ scopeLabel }}</p>
-    <section v-for="(section, index) in content.sections" :id="`report-section-${index}`" :key="section.id" class="report-section">
+    <section v-for="(section, index) in content.sections" :id="`report-section-${index}`" :key="section.id" class="report-section" tabindex="-1">
       <h2>{{ section.title }}</h2>
       <section v-for="item in section.items" :key="item.id" class="report-item">
         <h3 v-if="item.title.trim() !== section.title.trim()">{{ item.title }}</h3><p class="basis">{{ basisLabels[item.basis] }}</p>

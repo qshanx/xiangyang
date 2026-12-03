@@ -20,7 +20,10 @@ function readJson(path, label) {
 }
 
 export function loadSignerRegistry(path) {
-  const registry = readJson(path, '可信签发人配置')
+  return validateSignerRegistry(readJson(path, '可信签发人配置'))
+}
+
+export function validateSignerRegistry(registry) {
   if (registry?.version !== 1 || !Array.isArray(registry.signers)) throw new Error('可信签发人配置格式无效')
   const ids = new Set()
   for (const signer of registry.signers) {
@@ -45,7 +48,7 @@ function signerFor(registry, keyId) {
   return registry.signers.find(signer => signer.id === keyId)
 }
 
-function assertAllowed(signer, proof) {
+export function assertAllowed(signer, proof) {
   if (!signer) throw new Error(`未信任的 local-ci 签发人: ${proof.keyId}`)
   if (!signer.repositories.includes(proof.repository)) throw new Error(`签发人 ${proof.keyId} 无权签发仓库 ${proof.repository}`)
   if (!signer.scopes.includes(proof.scope)) throw new Error(`签发人 ${proof.keyId} 无权签发范围 ${proof.scope}`)

@@ -12,7 +12,7 @@ export type SessionSnapshot = {
   messages?: Array<{ role: string; content: string }>; dialoguePractice?: { status: string }
 }
 export type SessionTarget = { kind: 'wrong-question'; id: number } | { kind: 'photo-session'; id: string; wrongQuestionId?: number | null }
-export type LearningAction = 'enter' | 'send' | 'stop' | 'end' | 'complete' | 'start' | 'pause' | 'resume' | 'next' | 'hint' | 'easier' | 'harder' | 'answer' | 'chat'
+export type LearningAction = 'enter' | 'send' | 'stop' | 'end' | 'complete' | 'start' | 'pause' | 'resume' | 'next' | 'hint' | 'easier' | 'harder' | 'answer' | 'rejudge' | 'chat'
 export type CommandOptions = { requestId: string; message: string; stage: LearningPhase; targetStage?: LearningPhase; imageId?: number; questionId?: string }
 // Saved review history stays readable even though the student flow ends at practice.
 const isPhase = (value: unknown): value is LearningPhase => ['guide', 'explain', 'practice', 'review'].includes(String(value))
@@ -48,7 +48,7 @@ export function questionSessionAdapter(target: SessionTarget) {
     phase: (value: SessionSnapshot) => value.viewPhase || value.phase!,
     command(action: LearningAction, options: CommandOptions, value?: SessionSnapshot) {
       if (!value) throw new Error('请先恢复学习记录')
-      const names = { enter: 'navigate', send: value.dialoguePractice?.status === 'active' ? 'dialogue_chat' : 'chat', start: 'dialogue_start', pause: 'dialogue_pause', resume: 'dialogue_resume', next: 'dialogue_adjust', hint: 'dialogue_chat', easier: 'dialogue_adjust', harder: 'dialogue_adjust', answer: 'dialogue_answer', chat: 'dialogue_chat', complete: 'complete' }
+      const names = { enter: 'navigate', send: value.dialoguePractice?.status === 'active' ? 'dialogue_chat' : 'chat', start: 'dialogue_start', pause: 'dialogue_pause', resume: 'dialogue_resume', next: 'dialogue_adjust', hint: 'dialogue_chat', easier: 'dialogue_adjust', harder: 'dialogue_adjust', answer: 'dialogue_answer', rejudge: 'dialogue_rejudge', chat: 'dialogue_chat', complete: 'complete' }
       if (!(action in names)) throw new Error('当前拍题会话不支持此操作')
       const { stage: _stage, targetStage, ...fields } = options
       return { action: names[action as keyof typeof names], ...fields, version: value.version, ...(targetStage ? { viewPhase: targetStage } : {}) }

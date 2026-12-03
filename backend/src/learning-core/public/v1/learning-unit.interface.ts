@@ -123,6 +123,8 @@ export type CreateTutorConversationCommand = {
   subject: string
   grade: string
   knowledgeBaseRefs?: string[]
+  /** Opt-in for an unbound ordinary conversation. An explicit empty selection wins. */
+  initialTextbookQuestion?: string
   modelRef?: string
   learningProjectId?: number
   learningProjectVersion?: number
@@ -760,10 +762,20 @@ export type LearningRoundQuery = {
   view: 'learning_round'
   actor: ActorContext
   context: Pick<CommandContext, 'requestId' | 'correlationId' | 'occurredAt'>
-  roundRef?: string
-  /** A canonical lesson-scoped current read never reveals another active target. */
-  lessonRef?: string
-}
+} & (
+  | {
+      roundRef?: string
+      /** A canonical lesson-scoped current read never reveals another active target. */
+      lessonRef?: string
+      taskRef?: never
+    }
+  | {
+      /** Read the student's completed teacher knowledge-point round for this task. */
+      taskRef: string
+      roundRef?: never
+      lessonRef?: never
+    }
+)
 export type StartLearningRoundCommand = {
   type: 'start_learning_round'
   actor: ActorContext
@@ -798,6 +810,18 @@ export type ResumeLearningRoundCommand = {
   confirmSwitch?: LearningRoundConfirmSwitchAction
 }
 
+export type WrongQuestionReviewIntent = {
+  cycleId: number
+  completedThrough: 0 | 3 | 7
+}
+
+export type WrongQuestionReflectionReceipt = {
+  id: number
+  status: 'correct' | 'incorrect' | 'pending'
+  submittedAt: string
+  submittedAnswer: string | null
+}
+
 export type SubmitCorrectionCommand = {
   type: 'submit_correction'
   actor: ActorContext
@@ -805,6 +829,8 @@ export type SubmitCorrectionCommand = {
   wrongQuestionRef: string
   answer: string
   durationSeconds?: number
+  review?: WrongQuestionReviewIntent
+  reflection?: true
 }
 
 export type SubmitVariantPracticeCommand = {
@@ -938,8 +964,10 @@ export type CorrectionOutcome = {
     analysis: string | null
     wrongCount: number
     resolved: boolean
+    mastered?: boolean
   }
   variantPractice?: VariantPracticeQuestion
+  reflection?: WrongQuestionReflectionReceipt
   evidenceRefs: string[]
   nextAction: 'variant_practice' | 'repeat_micro_assessment' | 'retry_correction'
 }
@@ -1036,7 +1064,7 @@ export type LearningStreamEvent =
   | { type: 'agent_ui'; agentUi: CoachAgentUi; agentUiUpdates?: CoachAgentUiUpdate[]; eventId?: number }
   /** `outcome` is absent only for a durable journal replay: the original result was already committed. */
   | { type: 'completed'; outcome?: LearningOutcome; eventId?: number }
-  | { type: 'failed'; code: LearningCoreErrorCode; message: string; eventId?: number }
+  | { type: 'failed'; code: LearningCoreErrorCode; message: string; eventId?: number; reason?: 'upstream_timeout' }
 
 export interface LearningUnit {
   read(query: PaperAssessmentQuery): Promise<PaperAssessmentProjection>

@@ -1,5 +1,17 @@
 <template>
-  <div class="wrongbook-page" :class="{ 'detail-open': mobileDetail && selected, 'mobile-book-home': !mobileListOpen }">
+  <div class="wrongbook-page" :class="{ 'detail-open': mobileDetail && selected, 'mobile-book-home': !mobileListOpen && !scheduledReview && !reflectionRange, 'scheduled-review': scheduledReview, 'due-review-mode': reviewDueOnly }">
+    <WrongQuestionReflection
+      v-if="reflectionRange && !scheduledReview"
+      :range="reflectionRange"
+      :state="reflectionState"
+      @range="openReflection"
+      @practice="openScheduledReview"
+      @preview="selectQuestion($event, true)"
+      @back="closeReflection"
+      @retry="loadReflection(reflectionRange)"
+    />
+    <template v-else>
+    <ElButton v-if="!isPreview && !scheduledReview && !reviewDueOnly" native-type="button" class="reflection-entry" data-testid="wrong-question-reflection-entry" :disabled="submitting || archiving" @click="openReflection('today')">复盘错题</ElButton>
     <section class="mobile-book-overview" aria-label="错题本首页">
     <section class="mobile-capture-entry" aria-label="拍题学习">
       <button type="button" class="mobile-capture-button" :disabled="submitting" @click="openCapture"><Camera aria-hidden="true" />录入错题</button>
@@ -16,7 +28,11 @@
       <button v-for="book in group.books" :key="book.key" :data-notebook-id="book.id" type="button" class="mobile-subject-book" :disabled="loadState !== 'ready'" @click="openBook(book)"><strong>{{ book.label }}</strong><small>{{ loadState === 'ready' ? book.count + ' 道' : '—' }}</small><Reading aria-hidden="true" /></button>
     </div></template></section>
     </section>
-    <div v-if="mobileListOpen" class="mobile-list-heading"><button type="button" class="quiet mobile-back-icon" aria-label="返回错题本" @click="returnToMobileHome">← 错题本</button><strong>{{ currentNotebookLabel }}</strong></div>
+    <div v-if="mobileListOpen && !scheduledReview" class="mobile-list-heading"><button type="button" class="quiet mobile-back-icon" aria-label="返回错题本" @click="returnToMobileHome">← 错题本</button><strong v-if="!reviewDueOnly">{{ currentNotebookLabel }}</strong></div>
+    <div v-if="reviewDueOnly && !scheduledReview" class="due-review-heading">
+      <h2>待回顾错题</h2>
+      <router-link data-testid="wrong-question-review-clear-filter" :to="{ path: '/student/wrong-book', query: { status: 'resolved', book: 'list' } }">清除筛选</router-link>
+    </div>
     <section class="book-toolbar" :aria-label="archiveMode ? '整理错题' : '筛选错题'">
       <div v-if="!archiveMode" class="command-bar">
         <div class="statuses" role="group" aria-label="题目状态"><button v-for="status in statuses" :key="status.value" type="button" :aria-pressed="filterStatus === status.value" :class="{ active: filterStatus === status.value }" :disabled="submitting || archiving" @click="changeStatus(status.value)">{{ status.label }} <span>{{ loadState === 'ready' ? statusCount(status.value) : '—' }}</span></button></div>
@@ -30,6 +46,10 @@
               <button type="button" class="quiet create-notebook-option" data-testid="create-notebook-option" @click="createFromPicker">＋ 新建错题本</button>
               <ElButton v-if="!isPreview" native-type="button" class="quiet create-notebook-option" data-testid="list-archive-start" :disabled="loadState !== 'ready' || !filteredList.length || submitting || archiving" @click="beginListArchive">整理错题</ElButton>
             </template>
+          </el-select>
+          <el-select v-if="filterStatus !== 'saved' && knowledgePointGroups.length" class="knowledge-point-picker" popper-class="wrongbook-picker-menu" :model-value="knowledgePointFilter" :teleported="false" filterable aria-label="按知识点筛选" placeholder="全部知识点" no-match-text="没有匹配的知识点" :disabled="submitting || archiving" @change="changeKnowledgePoint">
+            <el-option label="全部知识点" value="" />
+            <el-option v-for="point in knowledgePointGroups" :key="point.ref" :label="point.label" :value="point.ref"><span>{{ point.label }} · {{ point.summary }}</span></el-option>
           </el-select>
           <button v-if="!isPreview" type="button" class="quiet source-history-toggle" :aria-expanded="sourcesOpen" aria-controls="upload-source-list" @click="toggleSources">上传记录</button>
           <button type="button" class="secondary capture-action upload" :disabled="submitting || archiving" @click="openCapture">{{ mobileViewport ? '录入错题' : '拍题' }}</button>
@@ -48,16 +68,35 @@
     </section>
     </section>
     <p v-if="archiveMessage" class="archive-message" role="status">{{ archiveMessage }}</p>
-    <p v-if="loadState === 'ready' && missingCollectedQuestions" class="page-message" role="alert" data-testid="collection-read-incomplete">本次收录的题目和学科分类尚未核对完整。<ElButton native-type="button" :disabled="submitting || archiving" @click="loadWrongQuestions">重试读取分类</ElButton></p>
-    <section v-if="!isPreview && sourcesOpen" id="upload-source-list" class="upload-sources" aria-label="上传记录"><p v-if="sourcesError" role="alert">{{ sourcesError }}<button type="button" class="quiet" @click="loadSources(false)">重试加载</button></p><p v-if="sourcesLoading" role="status">正在读取上传记录…</p><p v-if="!sourcesLoading && !sourcesError && !sources.length">还没有上传组。拍照或上传题图后，可从这里继续核对与学习。</p><button v-for="item in sources" :key="item.id" type="button" class="quiet source-group" @click="openSource(item)"><strong>{{ item.name || '本次上传' }}</strong><span>{{ item.pages.length }} 张图片 · {{ item.candidates.length }} 道题 · 已收录 {{ item.candidates.filter(candidate => candidate.status === 'collected').length }} 道</span><small>{{ item.mode === 'collect' ? '识别题目' : item.mode === 'solve' ? '直接解答' : '解题' }}</small></button><button v-if="sourcesNextOffset !== null" type="button" class="quiet" :disabled="sourcesLoading" @click="loadSources(true)">查看更多上传组</button></section>
-    <div v-if="loadState === 'loading'" class="page-message" role="status">正在读取错题…</div>
-    <div v-else-if="loadState === 'failed'" class="page-message" role="alert"><h2>错题暂时没有加载出来</h2><p>请检查网络后重试。</p><button type="button" class="primary" @click="loadWrongQuestions">重新加载</button></div>
+    <p v-if="!reviewDueOnly && !scheduledReview && loadState === 'ready' && missingCollectedQuestions" class="page-message" role="alert" data-testid="collection-read-incomplete">本次收录的题目和学科分类尚未核对完整。<ElButton native-type="button" :disabled="submitting || archiving" @click="loadWrongQuestions">重试读取分类</ElButton></p>
+    <section v-if="!reviewDueOnly && !scheduledReview && !isPreview && sourcesOpen" id="upload-source-list" class="upload-sources" aria-label="上传记录"><p v-if="sourcesError" role="alert">{{ sourcesError }}<button type="button" class="quiet" @click="loadSources(false)">重试加载</button></p><p v-if="sourcesLoading" role="status">正在读取上传记录…</p><p v-if="!sourcesLoading && !sourcesError && !sources.length">还没有上传组。拍照或上传题图后，可从这里继续核对与学习。</p><button v-for="item in sources" :key="item.id" type="button" class="quiet source-group" @click="openSource(item)"><strong>{{ item.name || '本次上传' }}</strong><span>{{ item.pages.length }} 张图片 · {{ item.candidates.length }} 道题 · 已收录 {{ item.candidates.filter(candidate => candidate.status === 'collected').length }} 道</span><small>{{ item.mode === 'collect' ? '识别题目' : item.mode === 'solve' ? '直接解答' : '解题' }}</small></button><button v-if="sourcesNextOffset !== null" type="button" class="quiet" :disabled="sourcesLoading" @click="loadSources(true)">查看更多上传组</button></section>
+    <div v-if="loadState === 'loading' || (reflectionRange && reflectionState.status === 'loading')" class="page-message" role="status">正在读取错题…</div>
+    <div v-else-if="loadState === 'failed' || (reflectionRange && reflectionState.status === 'failed')" class="page-message" role="alert"><h2>错题暂时没有加载出来</h2><p>请检查网络后重试。</p><button type="button" class="primary" @click="reloadPractice">重新加载</button></div>
+    <section v-else-if="scheduledReview && !selected" class="page-message" role="status">
+      <h2>{{ reflectionRange ? '这道错题暂时无法重做' : '这道错题没有可回顾的安排' }}</h2>
+      <button type="button" class="primary" :data-testid="reflectionRange ? 'wrong-question-reflection-return' : undefined" @click="returnToList">{{ reviewReturnLabel }}</button>
+    </section>
     <div v-else class="book-workspace" :class="{ 'mobile-detail': mobileDetail && selected, 'browsing': !selected }">
-      <aside v-show="!selected" class="question-list" :aria-label="filterStatus === 'saved' ? '收藏题目录' : '错题目录'">
-        <div v-if="!filteredList.length && !filteredSaved.length && !missingCollectedQuestions" class="list-empty"><h3>{{ (wrongList.length || savedQuestions.length) ? '没有符合条件的题目' : '还没有收录错题' }}</h3><p>{{ filterStatus === 'pending' && savedQuestions.length ? '已录入的收藏题可在「收藏题」中查看。' : (wrongList.length || savedQuestions.length) ? '试试其他错题本、学科或状态。' : '录入题目后，会显示在这里。' }}</p><button v-if="!wrongList.length || notebookFilter" type="button" class="primary" @click="openCapture">录入错题</button></div>
-        <button v-for="question in filteredList" :key="question.id" type="button" class="question-row" :class="{ selected: archiveMode ? archiveIds.includes(question.id) : selectedId === question.id }" :aria-pressed="archiveMode ? archiveIds.includes(question.id) : selectedId === question.id" :disabled="submitting || archiving" @click="archiveMode ? toggleArchiveQuestion(question.id) : selectQuestion(question.id, true)">
+      <aside v-show="!selected" class="question-list" :aria-label="reviewDueOnly ? '待回顾错题' : filterStatus === 'saved' ? '收藏题目录' : '错题目录'" :data-testid="reviewDueOnly && !scheduledReview ? 'wrong-question-review-due-list' : undefined">
+        <div v-if="reviewDueOnly && !filteredList.length" class="list-empty" role="status">暂无到期错题</div>
+        <div v-else-if="!filteredList.length && !filteredSaved.length && !missingCollectedQuestions" class="list-empty"><h3>{{ (wrongList.length || savedQuestions.length) ? '没有符合条件的题目' : '还没有收录错题' }}</h3><p>{{ filterStatus === 'pending' && savedQuestions.length ? '已录入的收藏题可在「收藏题」中查看。' : (wrongList.length || savedQuestions.length) ? '试试其他错题本、学科或状态。' : '录入题目后，会显示在这里。' }}</p><button v-if="!wrongList.length || notebookFilter" type="button" class="primary" @click="openCapture">录入错题</button></div>
+        <component
+          :is="!archiveMode && question.reviewSchedule?.next ? 'article' : 'button'"
+          v-for="question in filteredList" :key="question.id"
+          class="question-row" :class="{ selected: archiveMode ? archiveIds.includes(question.id) : selectedId === question.id }"
+          :data-testid="reviewDueOnly && !scheduledReview ? 'wrong-question-review-due-item' : undefined"
+          :data-wrong-question-id="reviewDueOnly ? question.id : undefined"
+          :type="!archiveMode && question.reviewSchedule?.next ? undefined : 'button'"
+          :aria-pressed="!archiveMode && question.reviewSchedule?.next ? undefined : archiveMode ? archiveIds.includes(question.id) : selectedId === question.id"
+          :disabled="!archiveMode && question.reviewSchedule?.next ? undefined : submitting || archiving"
+          @click="archiveMode ? toggleArchiveQuestion(question.id) : !question.reviewSchedule?.next && selectQuestion(question.id, true)"
+        >
           <span v-if="archiveMode" class="archive-check">{{ archiveIds.includes(question.id) ? '☑ 已选' : '☐ 选择此题' }}</span>
           <div class="card-meta"><span>{{ question.subject || '未分类' }} · <time>{{ formatDate(question.createdAt) }}</time></span><span class="card-status" :class="{ resolved: question.isResolved }">{{ question.isResolved ? '已订正' : '待订正' }}</span></div>
+          <div v-if="!mobileViewport && !isPreview && question.errorOccurrenceCount !== undefined" class="card-counts">
+            <span>待订正 {{ question.wrongCount }} 次</span>
+            <span>累计错 {{ question.errorOccurrenceCount }} 次</span>
+          </div>
           <div class="card-preview" :class="{ 'with-image': !isPreview && question.hasSourceImage }">
             <div v-if="question.title.trim() && question.title !== '上传的原题（请查看图片）'" class="card-stem rich-copy" v-html="renderRichMarkdown(mobileViewport || question.hasSourceImage ? question.title : photoCardDisplayTitle(question.title, question.options))" />
             <WrongQuestionThumbnail v-if="!isPreview && question.hasSourceImage" :wrong-question-id="question.id" />
@@ -68,7 +107,14 @@
           </div>
           <div class="card-knowledge-tags" aria-label="知识点标签"><span v-for="point in question.knowledgePoints.slice(0, 2)" :key="point">{{ point }}</span><small v-if="question.knowledgePoints.length && question.knowledgePointStatus === 'pending'">待确认</small></div>
           <small v-if="question.coachingCompletedAt" class="coaching-summary">本次辅导已结束</small>
-        </button>
+          <div v-if="!archiveMode && question.reviewSchedule" class="review-schedule" data-testid="wrong-question-review-dates">
+            <p>{{ reviewDates(question.reviewSchedule) }}</p>
+            <div v-if="question.reviewSchedule.next" class="review-row-actions">
+              <button type="button" class="quiet" :disabled="submitting || archiving" @click="selectQuestion(question.id, true)">查看错题详情</button>
+              <button type="button" class="secondary" data-testid="wrong-question-review-start" :disabled="submitting || archiving" @click="openScheduledReview(question.id)">{{ question.reviewSchedule.next.isDue ? '开始回顾' : '提前回顾' }}</button>
+            </div>
+          </div>
+        </component>
         <section v-if="!archiveMode && (filteredSaved.length || savedError)" class="saved-question-section" aria-label="收藏题">
           <h3>收藏题</h3>
           <p v-if="savedError" role="alert">{{ savedError }} <button type="button" @click="loadSavedQuestions">重试</button></p>
@@ -82,16 +128,19 @@
       </aside>
 
       <article v-if="selected" class="question-detail" aria-label="错题详情">
-        <div class="detail-top"><button type="button" class="quiet back-button mobile-back-icon" aria-label="返回列表" :disabled="submitting" @click="returnToList">← 返回列表</button><span>{{ selected.subject || '未分类' }} / {{ wrongQuestionTypeLabel(selected.questionType) }}</span><span class="status-pill" :class="{ resolved: selected.isResolved }">{{ selected.isResolved ? '已订正' : '待订正' }}</span></div>
+        <div class="detail-top"><button type="button" class="quiet back-button mobile-back-icon" :aria-label="reviewReturnLabel" :disabled="submitting" @click="returnToList">← {{ reviewReturnLabel }}</button><span>{{ selected.subject || '未分类' }} / {{ wrongQuestionTypeLabel(selected.questionType) }}</span><span class="status-pill" :class="{ resolved: selected.isResolved }">{{ selected.isResolved ? '已订正' : '待订正' }}</span></div>
         <div class="detail-content">
-          <div ref="detailHeading" class="question-heading" tabindex="-1"><h2>作答这道题</h2><div v-if="!isPreview && selected.hasSourceImage" class="question-heading-actions"><button type="button" class="quiet source-image-button" :aria-expanded="showSourceImage" @click="showSourceImage = !showSourceImage">{{ showSourceImage ? '收起原题' : '查看原题' }}</button></div></div>
-          <section v-if="selected.knowledgePoints.length" class="knowledge-context" :class="`status-${selected.knowledgePointStatus}`" aria-label="关联知识点">
-            <div class="knowledge-context-heading"><span>关联知识点</span><strong>{{ selected.knowledgePointStatus === 'matched' ? '已关联' : selected.knowledgePointStatus === 'pending' ? '待确认' : '待补充' }}</strong></div>
-            <div v-if="selected.knowledgePoints.length" class="knowledge-chips"><span v-for="point in selected.knowledgePoints" :key="point">{{ point }}</span></div>
-            <p>{{ selected.knowledgePointStatus === 'matched' ? '已从题库知识点目录关联，可据此回看同类题。' : '题目识别到了这些知识点，后台核对后会自动归档。' }}</p>
-          </section>
+          <div ref="detailHeading" class="question-heading" tabindex="-1"><h2 v-if="scheduledReview">{{ reflectionRange ? '重做这道错题' : '错题回顾' }}</h2><template v-else><h2>作答这道题</h2></template><div v-if="!isPreview && selected.hasSourceImage" class="question-heading-actions"><button type="button" class="quiet source-image-button" :aria-expanded="showSourceImage" @click="showSourceImage = !showSourceImage">{{ showSourceImage ? '收起原题' : '查看原题' }}</button></div></div>
+          <p v-if="scheduledReview && !reviewResult && !reflectionReceipt && selected.reviewSchedule" class="review-schedule" data-testid="wrong-question-review-dates">{{ reviewDates(selected.reviewSchedule) }}</p>
+          <template v-if="!scheduledReview">
+            <section v-if="selected.knowledgePoints.length" class="knowledge-context" :class="`status-${selected.knowledgePointStatus}`" aria-label="关联知识点">
+              <div class="knowledge-context-heading"><span>关联知识点</span><strong>{{ selected.knowledgePointStatus === 'matched' ? '已关联' : selected.knowledgePointStatus === 'pending' ? '待确认' : '待补充' }}</strong></div>
+              <div v-if="selected.knowledgePoints.length" class="knowledge-chips"><span v-for="point in selected.knowledgePoints" :key="point">{{ point }}</span></div>
+              <p>{{ selected.knowledgePointStatus === 'matched' ? '已从题库知识点目录关联，可据此回看同类题。' : '题目识别到了这些知识点，后台核对后会自动归档。' }}</p>
+            </section>
+          </template>
           <WrongQuestionSourceImage v-if="!isPreview && showSourceImage && selected.hasSourceImage" :key="selected.id" :wrong-question-id="selected.id" :has-source-image="selected.hasSourceImage" wrong-book-preview />
-          <div class="question-stem rich-copy" v-html="renderRichMarkdown(selected.title || reviewQuestion?.title || '题目内容暂缺')" />
+          <div class="question-stem rich-copy" v-html="renderRichMarkdown((scheduledReview ? reviewQuestion?.title : selected.title || reviewQuestion?.title) || (scheduledReview ? '' : '题目内容暂缺'))" />
 
           <section v-if="uploadedTraining" class="uploaded-training" aria-label="上传错题变式训练">
             <p class="training-kicker">AI 变式训练 · 第 {{ uploadedTraining.attempt }} 轮</p><h3>完成 5 题，全部答对才算掌握</h3>
@@ -104,20 +153,38 @@
           <section v-if="!uploadedTraining" class="review-workspace" aria-label="重新练习">
             <p v-if="reviewState === 'loading'" role="status">正在加载题目…</p>
             <div v-else-if="reviewState === 'failed'" role="alert"><p>题目加载失败，请重试。</p><button type="button" class="secondary" @click="startReview(selected)">重新加载题目</button></div>
-            <form v-else-if="!reviewResult && reviewQuestion" @submit.prevent="submitReview">
+            <form v-else-if="!reviewResult && !reflectionReceipt && reviewQuestion" :data-testid="reflectionRange ? 'wrong-question-reflection-form' : scheduledReview ? 'wrong-question-review-form' : undefined" @submit.prevent="submitReview">
               <fieldset :disabled="submitting"><legend class="sr-only">填写本次答案</legend>
                 <div v-if="displayedOptions.length" class="answer-options"><p class="answer-help">{{ displayedQuestionType === 'multiple_choice' ? '选择所有符合题意的选项' : '选择一个答案' }}</p><label v-for="option in displayedOptions" :key="option.label" class="answer-option" :class="{ chosen: displayedQuestionType === 'multiple_choice' ? chosenAnswers.includes(option.label) : singleAnswer === option.label }"><input v-if="displayedQuestionType === 'multiple_choice'" v-model="chosenAnswers" type="checkbox" :value="option.label" /><input v-else v-model="singleAnswer" type="radio" name="correction-answer" :value="option.label" /><span class="option-letter">{{ option.label }}</span><div class="rich-copy" v-html="renderRichMarkdown(option.content)" /></label></div>
                 <label v-else class="text-answer">本次答案<textarea v-model="textAnswer" rows="5" placeholder="填写最终答案" /></label>
               </fieldset>
               <p v-if="multiAnswer.unsupported" class="error-message" role="alert">这道题的多选答案格式暂不支持提交，请先返回列表选择其他题目。</p>
               <p v-if="submitError" class="error-message" role="alert">{{ submitError }}</p>
-              <div class="detail-actions practice-actions"><button type="submit" class="primary" :disabled="submitting || !answer.trim()">{{ submitting ? '正在提交…' : submitError ? '重试提交' : '提交答案' }}</button><button type="button" class="quiet" :disabled="submitting" @click="returnToList">返回列表</button></div>
+              <div class="detail-actions practice-actions">
+                <button v-if="!reviewConflict" type="submit" class="primary" :disabled="submitting || !answer.trim()">{{ submitting ? '正在提交…' : submitError ? '重试提交' : '提交答案' }}</button>
+                <button v-else type="button" class="secondary" :disabled="reviewScheduleLoading" @click="refreshReviewSchedule">重新读取回顾安排</button>
+                <button type="button" class="quiet" :data-testid="reflectionRange ? 'wrong-question-reflection-return' : undefined" :disabled="submitting" @click="returnToList">{{ reviewReturnLabel }}</button>
+              </div>
+              <p v-if="reviewScheduleError" class="error-message" role="alert">{{ reviewScheduleError }}</p>
             </form>
-            <div v-if="reviewResult" class="review-result" aria-live="polite">
-              <h3 :class="reviewResult.isCorrect ? 'result-correct' : 'result-wrong'">{{ reviewResult.isCorrect ? '这次答对了' : '还差一点，再看看思路' }}</h3>
-              <p>{{ reviewResult.resolved ? '本题已订正，之后仍可在「已订正」中回顾。' : reviewResult.isCorrect ? '这次作答正确，本题当前仍为待订正。' : '本题仍在待订正中，你可以看完解析后再试一次。' }}</p>
+            <div v-if="reflectionReceipt?.status === 'pending'" class="review-result" role="status" data-testid="wrong-question-reflection-result" data-status="pending">
+              <h3>{{ reflectionStatusLabels.pending }}</h3>
+              <p>本次作答已保存，订正和到期状态保持原样。</p>
+              <p>本次作答</p>
+              <div class="rich-copy" v-html="renderRichMarkdown(formatWrongQuestionAnswer(reflectionReceipt.submittedAnswer || '', reviewQuestion?.options || []))" />
+              <button type="button" class="primary" data-testid="wrong-question-reflection-return" :disabled="submitting" @click="returnToList">{{ reviewReturnLabel }}</button>
+            </div>
+            <div v-if="reviewResult" class="review-result" aria-live="polite" :data-testid="reflectionReceipt ? 'wrong-question-reflection-result' : undefined" :data-status="reflectionReceipt?.status">
+              <h3 :class="reviewResult.isCorrect ? 'result-correct' : 'result-wrong'">{{ reflectionReceipt ? reflectionStatusLabels[reflectionReceipt.status] : reviewResult.isCorrect ? '这次答对了' : '还差一点，再看看思路' }}</h3>
+              <p v-if="reflectionReceipt">{{ reviewResult.resolved ? '本次作答已保存。' : '本次作答已保存，本题仍待订正。' }}</p>
+              <p v-else-if="scheduledReview">{{ reviewResult.isCorrect ? '本次回顾已完成。' : '本题已回到待订正。再次订正成功后会重新安排回顾。' }}</p>
+              <p v-else>{{ reviewResult.resolved ? '本题已订正，之后仍可在「已订正」中回顾。' : reviewResult.isCorrect ? '这次作答正确，本题当前仍为待订正。' : '本题仍在待订正中，你可以看完解析后再试一次。' }}</p>
+              <p v-if="reviewScheduleLoading" role="status">正在读取回顾安排…</p>
+              <p v-else-if="reviewScheduleError" class="error-message" role="alert">{{ reviewScheduleError }} <button type="button" class="quiet" @click="refreshReviewSchedule">重新读取回顾安排</button></p>
+              <p v-else-if="selected.reviewSchedule" class="review-schedule" data-testid="wrong-question-review-dates">{{ reviewDates(selected.reviewSchedule) }}</p>
+              <p v-else-if="!scheduledReview && reviewResult.resolved" class="review-schedule">这道题目前没有自动回顾安排。</p>
               <dl class="answer-comparison" aria-label="作答对照">
-                <div><dt>本次作答</dt><dd class="rich-copy" v-html="renderRichMarkdown(formatWrongQuestionAnswer(answer, reviewQuestion?.options || []))" /></div>
+                <div><dt>本次作答</dt><dd class="rich-copy" v-html="renderRichMarkdown(formatWrongQuestionAnswer(reflectionReceipt?.submittedAnswer ?? answer, reviewQuestion?.options || []))" /></div>
                 <div class="correct-answer"><dt>正确答案</dt><dd class="rich-copy" v-html="renderRichMarkdown(reviewResult.correctAnswer ? formatWrongQuestionAnswer(reviewResult.correctAnswer, reviewQuestion?.options || []) : '暂未提供答案')" /></div>
                 <div class="original-answer"><dt>原作答</dt><dd class="rich-copy" v-html="renderRichMarkdown(formatWrongQuestionAnswer(selected.userAnswer, selected.options))" /></div>
               </dl>
@@ -129,20 +196,22 @@
               </section>
               <div class="detail-actions practice-actions result-actions">
                 <button type="button" class="secondary" :aria-expanded="showAnalysis" @click="showAnalysis = !showAnalysis">{{ showAnalysis ? '收起解析' : '查看解析' }}</button>
-                <button type="button" class="quiet" @click="startReview(selected)">再做一次</button>
-                <button type="button" class="primary" @click="nextQuestion">{{ nextInFilter ? '下一题' : '返回列表' }}<span v-if="nextInFilter" aria-hidden="true"> →</span></button>
+                <button v-if="!scheduledReview" type="button" class="quiet" @click="startReview(selected)">再做一次</button>
+                <button v-if="scheduledReview" type="button" class="primary" :data-testid="reflectionReceipt ? 'wrong-question-reflection-return' : 'wrong-question-review-return'" :disabled="(reviewDueOnly || !!reflectionReceipt) && submitting" @click="returnToList">{{ reviewReturnLabel }}</button>
+                <button v-else type="button" class="primary" @click="nextQuestion">{{ nextInFilter ? '下一题' : '返回列表' }}<span v-if="nextInFilter" aria-hidden="true"> →</span></button>
               </div>
             </div>
-            <button v-if="reviewState === 'loading' || reviewState === 'failed'" type="button" class="quiet" @click="returnToList">返回列表</button>
+            <button v-if="reviewState === 'loading' || reviewState === 'failed'" type="button" class="quiet" :data-testid="reflectionRange ? 'wrong-question-reflection-return' : undefined" @click="returnToList">{{ reviewReturnLabel }}</button>
           </section>
 
-          <details v-if="!reviewResult && (selected.sourceCourseName || selected.sourceLessonTitle)" class="question-context" aria-label="题目来源"><summary>题目来源</summary><dl><template v-if="selected.sourceCourseName"><dt>来源课程</dt><dd>{{ selected.sourceCourseName }}</dd></template><template v-if="selected.sourceLessonTitle"><dt>来源课时</dt><dd>{{ selected.sourceLessonTitle }}</dd></template></dl></details>
+          <details v-if="!reviewResult && !reflectionReceipt && (selected.sourceCourseName || selected.sourceLessonTitle)" class="question-context" aria-label="题目来源"><summary>题目来源</summary><dl><template v-if="selected.sourceCourseName"><dt>来源课程</dt><dd>{{ selected.sourceCourseName }}</dd></template><template v-if="selected.sourceLessonTitle"><dt>来源课时</dt><dd>{{ selected.sourceLessonTitle }}</dd></template></dl></details>
         </div>
       </article>
     </div>
+    </template>
   </div>
   <NotebookCreateDialog :open="createNotebookOpen" @close="createNotebookOpen = false; createArchiveIds = []" @created="notebookCreated" />
-  <el-drawer :model-value="!!viewedQuestion || !!viewedSavedQuestion" direction="rtl" title="错题详情" class="notebook-detail-drawer" size="min(640px, 100vw)" append-to-body :show-close="false" :before-close="closeQuestionDetail">
+  <el-drawer v-if="!scheduledReview" :model-value="!!viewedQuestion || !!viewedSavedQuestion" direction="rtl" title="错题详情" class="notebook-detail-drawer" size="min(640px, 100vw)" append-to-body :show-close="false" :before-close="closeQuestionDetail">
     <template #header>
       <div v-if="mobileViewport" class="notebook-detail-header" @keydown.esc="closeDetailMore">
         <button type="button" class="quiet notebook-detail-back mobile-back-icon" aria-label="关闭错题详情" @click="closeQuestionDetail">← 错题本</button>
@@ -163,6 +232,7 @@
     <section v-if="!mobileViewport && desktopDrawerQuestion" aria-label="查看错题" class="notebook-question-detail desktop-drawer-question">
       <div class="rich-copy" v-html="renderRichMarkdown(desktopDrawerQuestion.title && desktopDrawerQuestion.title !== '上传的原题（请查看图片）' ? photoCardDisplayTitle(desktopDrawerQuestion.title, desktopDrawerQuestion.options) : '暂未识别出题面')" />
       <div v-for="option in desktopDrawerQuestion.options" :key="option.label" class="desktop-drawer-option"><strong>{{ option.label }}.</strong><div class="rich-copy" v-html="renderRichMarkdown(option.content)" /></div>
+      <details v-if="reflectionRange && viewedQuestion && (viewedQuestion.analysis || viewedQuestion.correctAnswer)" class="detail-fold notebook-analysis" aria-label="答案解析"><summary>答案解析</summary><div v-if="viewedQuestion.correctAnswer" class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.correctAnswer)" /><div v-if="viewedQuestion.analysis" class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.analysis)" /></details>
     </section>
     <section v-else-if="mobileViewport && viewedQuestion" aria-label="查看错题" class="notebook-question-detail">
       <p class="detail-meta"><span class="subject">{{ viewedQuestion.subject || '未分类' }}<template v-if="!viewedQuestion.knowledgePoints.length && viewedQuestion.sourceLessonTitle"> · {{ viewedQuestion.sourceLessonTitle }}</template></span><small v-if="viewedQuestion.coachingCompletedAt">本次辅导已结束</small></p>
@@ -192,6 +262,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { isAxiosError } from 'axios'
 import { ElButton, ElSelect, ElOption, ElOptionGroup, ElMessage, type SelectInstance } from 'element-plus'
 import { Camera, Reading } from '@element-plus/icons-vue'
 import { photoCardDisplayTitle } from '@/modules/photo-study-display'
@@ -199,15 +270,18 @@ import { wrongQuestionCoachRoute } from '@/modules/wrong-question-coach-route'
 import WrongQuestionSourceImage from './components/WrongQuestionSourceImage.vue'
 import WrongQuestionThumbnail from './components/WrongQuestionThumbnail.vue'
 import WrongQuestionKnowledgeTags from './components/WrongQuestionKnowledgeTags.vue'
+import WrongQuestionReflection from './components/WrongQuestionReflection.vue'
 import NotebookCreateDialog from './components/NotebookCreateDialog.vue'
 import { decodeNotebooks, WRONG_QUESTION_SUBJECTS, type WrongQuestionNotebook } from '@/modules/wrong-question-notebooks'
 import type { BatchView } from '@/modules/photo-study'
 import request from '@/api/request'
+import { getWrongQuestionReflection } from '@/api/student'
 import { photoStudyApi, type PhotoSavedQuestion } from '@/api/photo-study'
 import { trackProductEvent } from '@/modules/product-analytics'
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
-import { encodeLegacyMultiChoiceAnswer, decodeReviewOutcome, decodeReviewQuestion, decodeWrongQuestionList, formatWrongQuestionAnswer, wrongQuestionTypeLabel, type ReviewOutcome, type ReviewQuestion, type WrongQuestionItem } from '@/modules/wrong-question-correction'
+import { encodeLegacyMultiChoiceAnswer, decodeReviewOutcome, decodeReviewQuestion, decodeWrongQuestionList, formatWrongQuestionAnswer, groupWrongQuestionsByKnowledgePoint, prioritizeWrongQuestions, wrongQuestionTypeLabel, type ReviewOutcome, type ReviewQuestion, type WrongQuestionItem, type WrongQuestionReviewSchedule } from '@/modules/wrong-question-correction'
 import { renderRichMarkdown } from '@/utils/richMarkdown'
+import { decodeReflectionSubmission, reflectionStatusLabels, type ReflectionRange, type ReflectionReceipt, type ReflectionState } from '@/modules/wrong-question-reflection'
 import 'katex/dist/katex.min.css'
 
 const props = defineProps<{ previewItems?: WrongQuestionItem[] }>()
@@ -219,6 +293,18 @@ function resumeCapture() { if (latestDraft.value) void router.push({ path: '/stu
 type Status = 'pending' | 'resolved' | 'saved' | 'all'
 const route = useRoute()
 const router = useRouter()
+const reflectionRange = computed<ReflectionRange | null>(() => {
+  if (isPreview.value || route.query.reflection === undefined) return null
+  if (route.query.reflection === 'week' || route.query.reflection === 'month') return route.query.reflection
+  return 'today'
+})
+const reflectionState = ref<ReflectionState>({ status: 'loading' })
+let reflectionRun = 0
+const reviewDueOnly = computed(() => !isPreview.value && !reflectionRange.value && route.query.reviewDue === '1')
+const scheduledReview = computed(() => !isPreview.value && route.query.review !== undefined)
+const scheduledId = computed(() => typeof route.query.review === 'string' ? route.query.review : null)
+const reviewReturnLabel = computed(() => reflectionRange.value ? '返回复盘' : scheduledReview.value && route.query.from === 'today' ? '返回今日学习'
+  : scheduledReview.value && route.query.from === 'home' ? '返回首页' : '返回列表')
 const wrongList = ref<WrongQuestionItem[]>([])
 const savedQuestions = ref<PhotoSavedQuestion[]>([])
 const savedError = ref(''), savedBusy = ref<string | null>(null)
@@ -313,6 +399,10 @@ async function changeNotebook(value: string) {
   const subject = value.startsWith('subject:') ? value.slice(8) : undefined
   await router.push({query:{...route.query, book:'list', notebook:subject ? undefined : value || undefined, subject, status:filterStatus.value, detail:undefined}})
 }
+async function changeKnowledgePoint(value: string) {
+  if (submitting.value || archiving.value) return
+  await router.push({ query: { ...route.query, knowledgePoint: value || undefined, status: filterStatus.value, detail: undefined } })
+}
 function openBook(book: {id?: number; key:string; subject?:string}) {
   if (isPreview.value) { void openMobileList('pending', book.subject); return }
   void router.push({query:{...route.query,book:'list',notebook:book.id ? String(book.id) : book.key === 'unfiled' ? 'unfiled' : undefined,subject:book.subject || undefined,status:'all',detail:undefined}})
@@ -376,12 +466,12 @@ function learnViewedQuestion() {
   const target = wrongQuestionCoachRoute(viewedQuestion.value?.id)
   if (target) void router.push({...target, query:{returnTo:route.fullPath}})
 }
-const mobileListOpen = computed(() => route.query.book === 'list' || typeof route.query.subject === 'string')
+const mobileListOpen = computed(() => reviewDueOnly.value || route.query.book === 'list' || typeof route.query.subject === 'string')
 async function openMobileList(status: Status, subject = '') {
   await router.push({ query: { ...route.query, book: 'list', subject: subject || undefined, status, notebook:undefined, detail:undefined } })
 }
 async function returnToMobileHome() {
-  await router.push({ query: { ...route.query, book: undefined, subject: undefined, status: undefined, notebook:undefined, detail:undefined } })
+  await router.push({ query: { ...route.query, book: undefined, subject: undefined, status: undefined, notebook:undefined, detail:undefined, reviewDue:undefined } })
 }
 const selectedId = ref<number | null>(null)
 const mobileDetail = ref(false)
@@ -396,7 +486,7 @@ const mobileBookGroups = computed(() => [
   { label: '', books: mobileBooks.value.filter(book => book.subject !== undefined || book.key === 'all') },
   { label: '个人错题本（手动整理）', books: mobileBooks.value.filter(book => book.id !== undefined || book.key === 'unfiled').map(book => book.key === 'unfiled' ? { ...book, label: '未加入个人本' } : book) },
 ].filter(group => group.books.length))
-const filteredSaved = computed(() => filterStatus.value !== 'saved' && filterStatus.value !== 'all' ? [] : savedQuestions.value.filter(item => (!filterSubject.value || (item.card.subject || '未分类') === filterSubject.value) && (!notebookFilter.value || (notebookFilter.value === 'unfiled' ? item.notebookId == null : String(item.notebookId) === notebookFilter.value))))
+const filteredSaved = computed(() => reviewDueOnly.value || (filterStatus.value !== 'saved' && filterStatus.value !== 'all') || knowledgePointFilter.value ? [] : savedQuestions.value.filter(item => (!filterSubject.value || (item.card.subject || '未分类') === filterSubject.value) && (!notebookFilter.value || (notebookFilter.value === 'unfiled' ? item.notebookId == null : String(item.notebookId) === notebookFilter.value))))
 async function loadSavedQuestions() {
   if (isPreview.value) return
   const epoch = captureSessionEpoch()
@@ -412,9 +502,23 @@ async function learnSavedQuestion(item: PhotoSavedQuestion) {
   } catch { if (current(epoch)) { await loadSavedQuestions(); if (current(epoch)) savedError.value = '辅导暂时无法打开，请重试。' } }
   finally { savedBusy.value = null }
 }
-const matchingQuestions = computed(() => wrongList.value.filter(q => (!filterSubject.value || (q.subject || '未分类') === filterSubject.value)
+const questionsInBook = computed(() => wrongList.value.filter(q => (!filterSubject.value || (q.subject || '未分类') === filterSubject.value)
   && (!notebookFilter.value || (notebookFilter.value === 'unfiled' ? q.notebookId == null : String(q.notebookId) === notebookFilter.value))))
-const filteredList = computed(() => matchingQuestions.value.filter(q => filterStatus.value !== 'saved' && (filterStatus.value === 'all' || q.isResolved === (filterStatus.value === 'resolved'))))
+const knowledgePointGroups = computed(() => mobileViewport.value || isPreview.value ? [] : groupWrongQuestionsByKnowledgePoint(questionsInBook.value))
+const knowledgePointFilter = computed(() => filterStatus.value === 'saved' ? '' : knowledgePointGroups.value.find(point => point.ref === route.query.knowledgePoint)?.ref ?? '')
+const matchingQuestions = computed(() => {
+  const ref = knowledgePointFilter.value
+  return ref ? questionsInBook.value.filter(question => question.catalogKnowledgePoints?.some(point => point.ref === ref)) : questionsInBook.value
+})
+const filteredList = computed(() => {
+  if (reviewDueOnly.value) {
+    return wrongList.value
+      .filter(question => question.isResolved && question.reviewSchedule?.next?.isDue)
+      .sort((a, b) => (a.reviewSchedule?.next?.dueDate ?? '').localeCompare(b.reviewSchedule?.next?.dueDate ?? '') || a.id - b.id)
+  }
+  const questions = matchingQuestions.value.filter(q => filterStatus.value !== 'saved' && (filterStatus.value === 'all' || q.isResolved === (filterStatus.value === 'resolved')))
+  return mobileViewport.value || isPreview.value ? questions : prioritizeWrongQuestions(questions)
+})
 const viewedSavedQuestion = computed(() => mobileViewport.value ? undefined : savedQuestions.value.find(item => 'saved:' + item.id === route.query.detail))
 const desktopDrawerQuestion = computed(() => viewedSavedQuestion.value?.card || viewedQuestion.value)
 function openSavedDetail(id: string) {
@@ -434,18 +538,24 @@ const reviewQuestion = ref<ReviewQuestion | null>(null)
 const singleAnswer = ref('')
 const chosenAnswers = ref<string[]>([])
 const textAnswer = ref('')
-const displayedOptions = computed(() => selected.value?.options.length ? selected.value.options : reviewQuestion.value?.options || [])
-const displayedQuestionType = computed(() => selected.value?.questionType || reviewQuestion.value?.type || '')
+const displayedOptions = computed(() => !scheduledReview.value && selected.value?.options.length ? selected.value.options : reviewQuestion.value?.options || [])
+const displayedQuestionType = computed(() => (!scheduledReview.value && selected.value?.questionType) || reviewQuestion.value?.type || '')
 const multiAnswer = computed(() => {
   if (displayedQuestionType.value !== 'multiple_choice') return { answer: '', unsupported: false }
+  if (scheduledReview.value) return { answer: chosenAnswers.value.join(','), unsupported: false }
   try {
     return { answer: encodeLegacyMultiChoiceAnswer(chosenAnswers.value, displayedOptions.value, selected.value?.correctAnswer || ''), unsupported: false }
   } catch { return { answer: '', unsupported: true } }
 })
 const answer = computed(() => displayedQuestionType.value === 'multiple_choice' ? multiAnswer.value.answer : !displayedOptions.value.length ? textAnswer.value : singleAnswer.value)
 const reviewResult = ref<ReviewOutcome | null>(null)
+const reflectionReceipt = ref<ReflectionReceipt | null>(null)
 const submitting = ref(false)
 const submitError = ref('')
+const reviewConflict = ref(false)
+const reviewScheduleLoading = ref(false)
+const reviewScheduleError = ref('')
+const reviewIntent = ref<Pick<WrongQuestionReviewSchedule, 'cycleId' | 'completedThrough'> | null>(null)
 const aiState = ref<'idle' | 'loading' | 'failed'>('idle')
 const aiAnalysis = ref('')
 const uploadedTraining = ref<{ attempt: number; questions: Array<{ id: number; title: string; options: Array<{ label: string; content: string }> }> } | null>(null)
@@ -465,10 +575,15 @@ function unwrap(value: unknown): unknown {
   return typeof value === 'object' && value !== null && 'data' in value ? value.data : value
 }
 function current(epoch: number) { return !disposed && isSessionEpochCurrent(epoch) }
-function statusCount(status: Status): number { if (status === 'saved') return savedQuestions.value.filter(item => (!filterSubject.value || (item.card.subject || '未分类') === filterSubject.value) && (!notebookFilter.value || (notebookFilter.value === 'unfiled' ? item.notebookId == null : String(item.notebookId) === notebookFilter.value))).length; return matchingQuestions.value.filter(q => status === 'all' || q.isResolved === (status === 'resolved')).length + (status === 'all' ? statusCount('saved') : 0) }
+function statusCount(status: Status): number { if (status === 'saved') return savedQuestions.value.filter(item => (!filterSubject.value || (item.card.subject || '未分类') === filterSubject.value) && (!notebookFilter.value || (notebookFilter.value === 'unfiled' ? item.notebookId == null : String(item.notebookId) === notebookFilter.value))).length; return matchingQuestions.value.filter(q => status === 'all' || q.isResolved === (status === 'resolved')).length + (status === 'all' && !knowledgePointFilter.value ? statusCount('saved') : 0) }
 function formatDate(value: string) {
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' })
+}
+function reviewDates(schedule: WrongQuestionReviewSchedule) {
+  const dates = `第 3 天 ${schedule.firstDate} · 第 7 天 ${schedule.finalDate}`
+  if (!schedule.next) return `${dates} · 回顾已完成`
+  return `${dates} · ${schedule.next.isDue ? '待回顾' : '可提前回顾'}`
 }
 function knowledgePointStatusLabel(question: WrongQuestionItem) {
   return question.knowledgePointStatus === 'matched' ? '已关联' : question.knowledgePointStatus === 'pending' ? '待确认' : '待补充'
@@ -486,7 +601,12 @@ function resetReview() {
   chosenAnswers.value = []
   textAnswer.value = ''
   reviewResult.value = null
+  reflectionReceipt.value = null
   submitError.value = ''
+  reviewConflict.value = false
+  reviewScheduleLoading.value = false
+  reviewScheduleError.value = ''
+  reviewIntent.value = null
   submissionKeys.clear()
   uploadedTraining.value = null
   uploadedAnswers.value = {}
@@ -514,10 +634,82 @@ function revealQuestion() {
     detailHeading.value?.focus({ preventScroll: true })
   })
 }
-function returnToList() { selectQuestion(null) }
-function syncSelection() { selectQuestion(null) }
-function changeStatus(status: Status) { if (archiving.value) return; resetListArchive(); archiveMessage.value = ''; filterStatus.value = status; syncSelection() }
-watch(() => [route.query.book, route.query.subject, route.query.status, route.query.notebook], () => {
+function openScheduledReview(id: number) {
+  void router.push({ query: { ...route.query, detail: undefined, review: String(id) } })
+}
+function openReflection(range: ReflectionRange) {
+  void router.push({ query: { ...route.query, detail: undefined, review: undefined, reflection: range } })
+}
+function closeReflection() {
+  void router.push({ query: { ...route.query, detail: undefined, review: undefined, reflection: undefined } })
+}
+async function loadReflection(range: ReflectionRange | null) {
+  const run = ++reflectionRun
+  reflectionState.value = { status: 'loading' }
+  if (!range) return
+  const epoch = captureSessionEpoch()
+  try {
+    const overview = await getWrongQuestionReflection(range)
+    if (!current(epoch) || run !== reflectionRun) return
+    reflectionState.value = { status: 'ready', overview }
+    if (scheduledReview.value) syncSelection()
+  } catch {
+    if (current(epoch) && run === reflectionRun) reflectionState.value = { status: 'failed' }
+  }
+}
+function returnToList() {
+  if (!scheduledReview.value) { selectQuestion(null); return }
+  if (reflectionRange.value) {
+    void router.replace({ query: { ...route.query, review: undefined } })
+    return
+  }
+  if (route.query.from === 'today') { void router.push('/student/dashboard#today-learning'); return }
+  if (route.query.from === 'home') {
+    void router.push(route.query.home === 'mobile' ? '/student/mobile-tools' : '/student/dashboard')
+    return
+  }
+  const refreshDueList = reviewDueOnly.value && !!reviewScheduleError.value
+  void router.replace({ query: { ...route.query, review: undefined } }).then(() => {
+    if (refreshDueList) void loadWrongQuestions()
+  })
+}
+function syncSelection() {
+  if (submitting.value) return
+  if (!scheduledReview.value || loadState.value !== 'ready') { selectQuestion(null); return }
+  const question = wrongList.value.find(item => String(item.id) === scheduledId.value)
+  if (!question) { selectQuestion(null); return }
+  const next = question?.reviewSchedule?.next
+  if (reflectionRange.value) {
+    const state = reflectionState.value
+    const canPractice = state.status === 'ready'
+      && state.overview.range === reflectionRange.value
+      && state.overview.items.some(item => item.id === question.id && item.questionId === question.questionId && item.canPractice)
+    if (!canPractice) { selectQuestion(null); return }
+    if (selectedId.value === question.id) return
+  } else {
+    const requiresDue = reviewDueOnly.value || route.query.from === 'home' || route.query.from === 'today'
+    if (!question.isResolved || !next || (requiresDue && !next.isDue)) { selectQuestion(null); return }
+  }
+  selectQuestion(question.id)
+  mobileDetail.value = true
+  revealQuestion()
+}
+watch(() => route.query.review, () => {
+  if (reflectionRange.value && scheduledReview.value) { void loadWrongQuestions(); return }
+  syncSelection()
+})
+function changeStatus(status: Status) {
+  if (archiving.value) return
+  if (!isPreview.value && status !== filterStatus.value) {
+    void router.replace({ query: { ...route.query, status, detail: undefined } })
+    return
+  }
+  resetListArchive()
+  archiveMessage.value = ''
+  filterStatus.value = status
+  syncSelection()
+}
+watch(() => [route.query.book, route.query.subject, route.query.status, route.query.notebook, route.query.knowledgePoint, route.query.reviewDue], () => {
   resetListArchive(); archiveMessage.value = ''
   filterSubject.value = typeof route.query.subject === 'string' ? route.query.subject : ''
   filterStatus.value = route.query.status === 'all' ? 'all' : route.query.status === 'resolved' ? 'resolved' : route.query.status === 'saved' ? 'saved' : 'pending'
@@ -546,10 +738,20 @@ async function loadWrongQuestions() {
     loadState.value = 'failed'
   }
 }
+function reloadPractice() {
+  void loadWrongQuestions()
+  if (reflectionRange.value && reflectionState.value.status === 'failed') void loadReflection(reflectionRange.value)
+}
 function beginPractice() {
   if (submitting.value || loadState.value !== 'ready') return
   const question = filteredList.value.find(q => q.id === selectedId.value) || filteredList.value[0]
   if (!question) return
+  if (!isPreview.value && !mobileViewport.value && filterStatus.value === 'pending' && question.canCorrectOriginal) {
+    if (selectedId.value !== question.id) selectQuestion(question.id)
+    else if (reviewState.value === 'idle') void startReview(question)
+    revealQuestion()
+    return
+  }
   if (selectedId.value !== question.id) selectQuestion(question.id, true)
   else {
     mobileDetail.value = true
@@ -564,6 +766,11 @@ async function startReview(question: WrongQuestionItem) {
   const epoch = captureSessionEpoch()
   reviewState.value = 'loading'
   try {
+    if (scheduledReview.value) {
+      const schedule = question.reviewSchedule
+      if (schedule?.next) reviewIntent.value = { cycleId: schedule.cycleId, completedThrough: schedule.completedThrough }
+      else if (!reflectionRange.value) return
+    }
     if (isPreview.value) {
       reviewQuestion.value = { id: question.questionId, title: question.title, type: question.questionType, options: question.options }
       reviewState.value = 'ready'; return
@@ -572,7 +779,7 @@ async function startReview(question: WrongQuestionItem) {
     if (!current(epoch) || run !== reviewRun || selectedId.value !== question.id) return
     reviewQuestion.value = decodeReviewQuestion(unwrap(response), question.questionId)
     reviewState.value = 'ready'
-    void loadUploadedTraining(question.id)
+    if (!scheduledReview.value) void loadUploadedTraining(question.id)
   } catch {
     if (current(epoch) && run === reviewRun) reviewState.value = 'failed'
   }
@@ -580,7 +787,7 @@ async function startReview(question: WrongQuestionItem) {
 async function loadUploadedTraining(wrongQuestionId: number) {
   try {
     const value = unwrap(await request.get(`/student/wrong-questions/${wrongQuestionId}/upload-training`)) as any
-    if (selectedId.value !== wrongQuestionId || !value || !Array.isArray(value.questions) || value.questions.length !== 5) return
+    if (scheduledReview.value || selectedId.value !== wrongQuestionId || !value || !Array.isArray(value.questions) || value.questions.length !== 5) return
     uploadedTraining.value = value
     uploadedAnswers.value = {}
   } catch { /* Regular wrong questions do not have an upload-training set. */ }
@@ -598,29 +805,86 @@ async function submitUploadedTraining() {
     if (!trainingMastered.value) await loadUploadedTraining(wrong.id)
   } catch { trainingMastered.value = false; trainingMessage.value = '提交失败，答案仍保留，请重试。' } finally { trainingBusy.value = false }
 }
+async function refreshReviewSchedule() {
+  const question = selected.value
+  if (!question || reviewScheduleLoading.value) return
+  const epoch = captureSessionEpoch()
+  const run = reviewRun
+  reviewScheduleError.value = ''
+  reviewScheduleLoading.value = true
+  try {
+    const response = await request.get('/student/wrong-questions')
+    if (!current(epoch) || run !== reviewRun) return
+    const latestQuestions = decodeWrongQuestionList(unwrap(response))
+    const latest = latestQuestions.find(item => item.id === question.id)
+    if (!latest) throw new Error('wrong_question_missing')
+    if (reviewDueOnly.value) wrongList.value = latestQuestions
+    else question.reviewSchedule = latest.reviewSchedule
+    if (reviewConflict.value) {
+      const intent = reviewIntent.value
+      const schedule = latest.reviewSchedule
+      const unchanged = intent
+        ? latest.isResolved && schedule?.next && intent.cycleId === schedule.cycleId && intent.completedThrough === schedule.completedThrough
+        : reflectionRange.value && !schedule?.next
+      if (unchanged) {
+        reviewConflict.value = false
+      } else {
+        submitError.value = '这道题的回顾安排已经变更。你的答案仍保留在本页，请从入口重新打开最新安排。'
+      }
+    }
+  } catch {
+    if (current(epoch) && run === reviewRun) reviewScheduleError.value = '暂时无法读取回顾安排，请重试读取。'
+  } finally {
+    if (current(epoch) && run === reviewRun) reviewScheduleLoading.value = false
+  }
+}
 async function submitReview() {
   if (isPreview.value) { emit('login-required'); return }
   const question = selected.value
-  if (submitting.value || reviewResult.value || !answer.value.trim() || !question || reviewState.value !== 'ready') return
+  const reflection = !!reflectionRange.value
+  const intent = reviewIntent.value
+  if (submitting.value || reviewConflict.value || reviewResult.value || reflectionReceipt.value || !answer.value.trim() || !question || reviewState.value !== 'ready' || (scheduledReview.value && !reflection && !intent)) return
   const epoch = captureSessionEpoch()
   const run = reviewRun
   const submittedAnswer = answer.value
   let key = submissionKeys.get(submittedAnswer)
   if (!key) { key = crypto.randomUUID(); submissionKeys.set(submittedAnswer, key) }
+  let reflectionSaved = false
   submitting.value = true
   submitError.value = ''
   try {
-    const response = await request.post(`/student/wrong-questions/${question.id}/review`, { answer: submittedAnswer }, { headers: { 'Idempotency-Key': key } })
+    const response = await request.post(`/student/wrong-questions/${question.id}/review`, {
+      answer: submittedAnswer,
+      ...(reflection ? { reflection: true } : {}),
+      ...(intent ? { review: intent } : {}),
+    }, { headers: { 'Idempotency-Key': key } })
     if (!current(epoch) || run !== reviewRun || selectedId.value !== question.id) return
-    const outcome = decodeReviewOutcome(unwrap(response))
+    const result = unwrap(response)
+    const submitted = reflection ? decodeReflectionSubmission(result) : null
+    reflectionReceipt.value = submitted?.receipt ?? null
+    reflectionSaved = !!submitted
+    submissionKeys.clear()
+    if (submitted && !submitted.outcome) return
+    const outcome = submitted?.outcome ?? decodeReviewOutcome(result)
     reviewResult.value = outcome
     question.isResolved = outcome.resolved
+    if (outcome.resolved) delete question.canCorrectOriginal
     question.wrongCount = outcome.wrongCount
-    submissionKeys.clear()
-  } catch {
-    if (current(epoch) && run === reviewRun) submitError.value = '暂未收到提交结果，你的答案已保留，请重试。'
+    if (reflection || intent || outcome.resolved) await refreshReviewSchedule()
+  } catch (error) {
+    if (!current(epoch) || run !== reviewRun) return
+    reviewConflict.value = (reflection || !!intent) && isAxiosError(error) && error.response?.status === 409
+    submitError.value = reviewConflict.value
+      ? '本次回顾未得到确认，你的答案已保留。请重新读取回顾安排。'
+      : '暂未收到提交结果，你的答案已保留，请重试。'
   } finally {
-    if (!disposed && run === reviewRun) submitting.value = false
+    if (!disposed && run === reviewRun) {
+      submitting.value = false
+      if ((reflection || intent) && String(question.id) !== scheduledId.value) syncSelection()
+      if (reflectionSaved && current(epoch) && reflectionRange.value && !scheduledReview.value) {
+        void loadReflection(reflectionRange.value)
+      }
+    }
   }
 }
 function nextQuestion() {
@@ -651,6 +915,8 @@ const unsubscribe = subscribeSessionEpoch(() => {
   resetListArchive(); archiveMessage.value = ''; archiving.value = false
   ++listRun
   ++notebookRun
+  ++reflectionRun
+  reflectionState.value = { status: 'loading' }
   notebooks.value = []
   notebookState.value = 'loading'
   createNotebookOpen.value = false
@@ -661,11 +927,24 @@ const unsubscribe = subscribeSessionEpoch(() => {
   wrongList.value = []; savedQuestions.value = []; savedError.value = ''; savedBusy.value = null
   loadState.value = 'loading'
 })
+watch([reflectionRange, scheduledReview], ([range, active], previous) => {
+  if (!active || range !== previous?.[0]) void loadReflection(range)
+}, { immediate: true })
 onMounted(() => { window.addEventListener('resize', updateMobileViewport); void loadSavedQuestions(); void loadWrongQuestions(); void loadNotebooks(); void loadDraft() })
-onUnmounted(() => { window.removeEventListener('resize', updateMobileViewport); disposed = true; ++listRun; ++reviewRun; ++aiRun; unsubscribe() })
+onUnmounted(() => { window.removeEventListener('resize', updateMobileViewport); disposed = true; ++listRun; ++reviewRun; ++reflectionRun; ++aiRun; unsubscribe() })
 </script>
 
 <style scoped>
+.scheduled-review .book-toolbar,.due-review-mode .book-toolbar { display:none; }
+.reflection-entry { justify-self:end; min-height:44px; }
+.due-review-heading { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px 12px; margin-bottom:12px; }
+.due-review-heading h2 { margin:0; font-size:20px; }
+.due-review-heading a { display:inline-flex; align-items:center; min-height:44px; padding:0 8px; color:var(--color-brand-ink); }
+.due-review-heading a:focus-visible { outline:3px solid var(--color-focus-ring); outline-offset:3px; }
+.review-schedule { color:var(--color-text-secondary); font-size:13px; line-height:1.6; }
+.review-schedule p { margin:0; }
+.review-row-actions { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; margin-top:8px; }
+.review-row-actions button { min-height:44px; }
 .list-archive { display:flex; flex-wrap:wrap; align-items:center; gap:12px; min-width:0; }
 .list-archive .el-select { width:240px; max-width:100%; min-width:0; }
 .list-archive :deep(.el-select__wrapper), .list-archive :deep(.el-select-dropdown__item), .list-archive .el-button, [data-testid=list-archive-start] { min-height:44px; }
@@ -679,10 +958,10 @@ onUnmounted(() => { window.removeEventListener('resize', updateMobileViewport); 
 
 .notebook-heading { display:flex; justify-content:space-between; align-items:center; gap:12px; }
 .notebook-heading button { min-height:44px; white-space:nowrap; }
-.notebook-picker { width:200px; min-width:0; --el-border-color:var(--color-control-border); --el-border-color-hover:var(--color-secondary); --el-color-primary:var(--color-secondary-dark); }
-.notebook-picker :deep(.el-select__wrapper) { min-height:44px; border-radius:var(--radius-button); background:var(--color-bg-card); }
-.notebook-picker :deep(.el-select__placeholder) { color:var(--color-text-primary); }
-.notebook-picker :deep(.el-select__input:focus-visible) { outline:none; }
+.notebook-picker, .knowledge-point-picker { width:200px; min-width:0; --el-border-color:var(--color-control-border); --el-border-color-hover:var(--color-secondary); --el-color-primary:var(--color-secondary-dark); }
+.notebook-picker :deep(.el-select__wrapper), .knowledge-point-picker :deep(.el-select__wrapper) { min-height:44px; border-radius:var(--radius-button); background:var(--color-bg-card); }
+.notebook-picker :deep(.el-select__placeholder), .knowledge-point-picker :deep(.el-select__placeholder) { color:var(--color-text-primary); }
+.notebook-picker :deep(.el-select__input:focus-visible), .knowledge-point-picker :deep(.el-select__input:focus-visible) { outline:none; }
 :global(.wrongbook-picker-menu) { max-width:calc(100vw - 32px); --el-color-primary:var(--color-secondary-dark); }
 :global(.wrongbook-picker-menu .el-select-dropdown__item) { min-height:44px; display:flex; align-items:center; }
 :global(.wrongbook-picker-menu .el-select-dropdown__item span) { overflow:hidden; text-overflow:ellipsis; }
@@ -961,6 +1240,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .mobile-capture-button:focus-visible { outline:3px solid var(--color-focus-ring); outline-offset:3px; }
 }
 .question-row .card-meta { display:flex; width:100%; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; color:var(--color-text-secondary); font-size:12px; }
+.question-row .card-counts { display:flex; width:100%; flex-wrap:wrap; gap:6px 12px; color:var(--color-text-secondary); font-size:12px; }
 .question-row .card-status { padding:3px 8px; border-radius:20px; background:var(--color-primary-bg); color:var(--color-warning); white-space:nowrap; }
 .question-row .card-status.resolved { background:var(--color-secondary-bg); color:var(--color-success); }
 .question-row .card-preview { position:relative; width:100%; height:248px; min-width:0; overflow:hidden; font-size:17px; line-height:1.85; overflow-wrap:anywhere; }

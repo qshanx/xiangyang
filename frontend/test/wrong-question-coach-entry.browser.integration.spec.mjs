@@ -2,6 +2,8 @@ import { withVoiceReceiver, voiceBrowserArgs, verifyHoldSpace, verifyNoSpeechRec
 import { captureCoreFailure } from './helpers/core-learning-artifacts.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 
 const baseUrl = process.env.TEST_BASE_URL
 const chrome = process.env.CHROME_EXECUTABLE_PATH
@@ -474,7 +476,7 @@ test('完成本题保存失败留在当前页，刷新重试保持身份并返�
  },{canComplete:true,completionFailure:true})
 })
 
-async function withConversation(content,verify,{stage='practice',learningMap,backfillDiagram,setupVoice,question={},conversationMap=false,initialMessages,streamReply,streamFailure,setupDraft,canComplete=false,completionFailure=false,imageId,voiceAvailabilityFailure=false}={}) {
+async function withConversation(content,verify,{stage='practice',learningMap,backfillDiagram,setupVoice,question={},conversationMap=false,initialMessages,streamReply,streamFailure,setupDraft,canComplete=false,completionFailure=false,imageId,voiceAvailabilityFailure=false,sourceImage}={}) {
   const {default:puppeteer}=await import('puppeteer-core')
   const browser=await puppeteer.launch({executablePath:chrome,headless:true,args:['--no-sandbox',...(setupVoice?voiceBrowserArgs:[])]})
   try {
@@ -483,7 +485,16 @@ async function withConversation(content,verify,{stage='practice',learningMap,bac
     await setupVoice?.(page)
     await setupDraft?.(page)
     await page.evaluateOnNewDocument(()=>localStorage.setItem('xy-token','card-regression'))
-    const snapshot={wrongQuestionId:1,question:{subject:'数学',title:'如图，三角形 ABC 中求角。',userAnswer:'',options:[],...question},messages:[],...(learningMap?{learningMap}:{}),conversation:{sessionId:'test',revision:1,stage,drafts:{},collection:{status:'idle',through:0},messages:initialMessages || (conversationMap?[{id:'map-prompt',role:'user',stage:'guide',status:'complete',content:'查看讲解',requestId:'learning-map-1'},{id:'map-reply',role:'assistant',stage:'guide',status:'complete',content,replyTo:'map-prompt'}]:[{id:'question-message',role:'assistant',stage,status:'complete',content}])}}
+    if(sourceImage && !sourceImage.body){
+      const png=await page.evaluate(()=>{
+        const canvas=document.createElement('canvas');canvas.width=768;canvas.height=1024
+        const context=canvas.getContext('2d');context.fillStyle='#fff';context.fillRect(0,0,768,1024)
+        return canvas.toDataURL('image/png').split(',')[1]
+      })
+      sourceImage={contentType:'image/png',body:Buffer.from(png,'base64')}
+    }
+    const wrongQuestionId=sourceImage?145:1
+    const snapshot={wrongQuestionId,question:{subject:'数学',title:'如图，三角形 ABC 中求角。',userAnswer:'',options:[],...question},messages:[],...(learningMap?{learningMap}:{}),conversation:{sessionId:'test',revision:1,stage,drafts:{},collection:{status:'idle',through:0},messages:initialMessages || (conversationMap?[{id:'map-prompt',role:'user',stage:'guide',status:'complete',content:'查看讲解',requestId:'learning-map-1'},{id:'map-reply',role:'assistant',stage:'guide',status:'complete',content,replyTo:'map-prompt'}]:[{id:'question-message',role:'assistant',stage,status:'complete',content}])}}
     const requests=[]
     let diagramRequestCount=0, completionCalls=0, imageUploadCount=0, voiceAvailabilityRequests=0
     snapshot.conversation.canComplete=canComplete
@@ -495,6 +506,8 @@ async function withConversation(content,verify,{stage='practice',learningMap,bac
       let data=[]
       if(path==='/api/student/voice-input/availability')data=voiceAvailabilityFailure && ++voiceAvailabilityRequests===1 ? {enabled:false,reason:'temporarily_unavailable'} : {enabled:!!setupVoice}
       else if(path==='/api/auth/me')data={activeRole:'student',availableRoles:['student']}
+      else if(sourceImage && /\/(source-image|thumbnail)$/.test(path))return request.respond({status:200,...sourceImage})
+      else if(sourceImage && path==='/api/student/wrong-questions')data=[{ id:wrongQuestionId,questionId:wrongQuestionId,wrongCount:1,resolved:false,...snapshot.question }]
       else if(path.endsWith('/coaching'))data=snapshot
       else if(path.endsWith('/action/stream')){
         const body=JSON.parse(request.postData());requests.push(body)
@@ -549,10 +562,100 @@ async function withConversation(content,verify,{stage='practice',learningMap,bac
       }
       return request.respond({status:200,contentType:'application/json',body:JSON.stringify({code:200,data})})
     })
-    await page.goto(`${baseUrl}/student/ai-teacher/wrong-question/1`,{waitUntil:'domcontentloaded'})
+    if(sourceImage){
+      await page.goto(`${baseUrl}/student/wrong-book?book=list&status=pending`)
+      await page.waitForSelector('.question-row',{visible:true})
+      await page.click('.question-row')
+      await page.waitForSelector('[data-testid="learn-question"]',{visible:true})
+      await page.click('[data-testid="learn-question"]')
+      await page.waitForFunction(id=>location.pathname===`/student/ai-teacher/wrong-question/${id}`,{},wrongQuestionId)
+    }else await page.goto(`${baseUrl}/student/ai-teacher/wrong-question/${wrongQuestionId}`,{waitUntil:'domcontentloaded'})
     await verify(page,requests,{diagramRequests:()=>diagramRequestCount,imageUploads:()=>imageUploadCount,submissions:()=>snapshot.conversation.practiceSubmissions})
   } catch (error) { await captureCoreFailure(browser, 'wrong-question-coach-entry').catch(() => {}); throw error } finally {await browser.close()}
 }
+
+test('手机错题原图使用可用宽度与触摸浏览，关图后回到原变式和草稿', { skip, timeout: 30_000 }, async () => {
+  const fixturePath = process.env.WRONG_SOURCE_VIEWER_FIXTURE
+  const evidenceDir = process.env.WRONG_SOURCE_VIEWER_EVIDENCE_DIR
+  const sourceImage = fixturePath
+    ? { contentType: 'image/jpeg', body: await readFile(fixturePath) }
+    : {}
+  const stem = '蓝色铅笔17支，红色铅笔比蓝色铅笔少8支，两种铅笔共有多少支？'
+  const content = `[AI_COACH_QUESTION]${JSON.stringify({id:'chocolate-same-skill',type:'short_answer',stem})}[/AI_COACH_QUESTION]`
+  const mobileSource = '.mobile-source-button'
+  const openImage = '[aria-label="放大查看原图"]'
+  const viewer = 'dialog[aria-label="查看错题原图"][open]'
+  const image = `${viewer} img`
+  const browserArea = `${viewer} [aria-label="原图浏览区域"]`
+  const draftSelector = `${card} [aria-label="题卡答案"]`
+  const exercise = `.message.assistant:has(${card})`
+  let recording
+  const showRecordingStep = async () => { if (recording) await new Promise(resolve => setTimeout(resolve, 700)) }
+  if (evidenceDir) await mkdir(evidenceDir, { recursive: true, mode: 0o700 })
+  await withConversation(content, async (page, requests) => {
+    const sameUrl = page.url()
+    const draft = '先用减法求红色铅笔的支数。'
+    await page.waitForSelector(draftSelector, { visible: true })
+    await page.type(draftSelector, draft)
+    const sameExercise = await page.$eval(exercise, node => node.textContent)
+    assert.match(sameExercise, /蓝色铅笔17支/)
+    await showRecordingStep()
+    await page.tap(mobileSource)
+    await page.waitForSelector(openImage, { visible: true })
+    await page.tap(openImage)
+    await page.waitForFunction(selector => document.querySelector(selector)?.naturalWidth > 0, {}, image)
+    const fit = await page.$eval(image, el => ({width:el.clientWidth,height:el.clientHeight,naturalWidth:el.naturalWidth}))
+    assert.ok(fit.width >= 320 && fit.height > 180, `expected a readable initial portrait, got ${JSON.stringify(fit)}`)
+    if(evidenceDir)await page.screenshot({path:join(evidenceDir,'mobile-fit.png')})
+    await showRecordingStep()
+    await page.tap(`${viewer} [aria-label="放大一级"]`)
+    await page.waitForFunction((selector, width) => document.querySelector(selector).clientWidth > width, {}, image, fit.width)
+    const enlarged = await page.$eval(image, el => el.clientWidth)
+    if(evidenceDir)await page.screenshot({path:join(evidenceDir,'mobile-zoomed.png')})
+    await showRecordingStep()
+    await page.tap(`${viewer} [aria-label="缩小原图"]`)
+    await page.waitForFunction((selector, width) => document.querySelector(selector).clientWidth === width, {}, image, fit.width)
+    await page.tap(`${viewer} button::-p-text(原始尺寸)`)
+    await page.waitForFunction(selector => document.querySelector(selector).clientWidth === document.querySelector(selector).naturalWidth, {}, image)
+    const offsets = () => page.$eval(browserArea, el => ({x:el.scrollLeft,y:el.scrollTop}))
+    const bounds = await page.$eval(browserArea, el => { const r = el.getBoundingClientRect(); return {x:r.left+r.width*0.75,y:r.top+r.height*0.65} })
+    const beforeSwipe = await offsets()
+    await page.touchscreen.touchStart(bounds.x,bounds.y)
+    for (let i = 1; i <= 8; i++) await page.touchscreen.touchMove(bounds.x-18*i,bounds.y-18*i)
+    await page.touchscreen.touchEnd()
+    await page.waitForFunction((selector, before) => {const area=document.querySelector(selector);return area.scrollLeft>before.x+20 || area.scrollTop>before.y+20}, {}, browserArea, beforeSwipe)
+    const afterSwipe = await offsets()
+    await showRecordingStep()
+    await page.tap(`${viewer} button::-p-text(关闭原图)`)
+    await page.waitForFunction(selector => document.activeElement?.matches(selector), {}, mobileSource)
+    assert.equal(await page.$(viewer),null)
+    assert.equal(await page.$('.source-panel.mobile-open'),null)
+    assert.equal(page.url(),sameUrl)
+    assert.equal(await page.$eval(exercise, el => el.textContent),sameExercise)
+    assert.equal(await page.$eval(draftSelector, el => el.value),draft)
+    assert.deepEqual(requests,[])
+    if(evidenceDir){
+      await page.screenshot({path:join(evidenceDir,'mobile-back-to-practice.png')})
+      await writeFile(join(evidenceDir,'mobile-checks.json'),JSON.stringify({fit,enlarged,beforeSwipe,afterSwipe,originalFixture:Boolean(fixturePath),sameExercise:true,sameUrl:true,draftPreserved:true,focusRestored:true},null,2)+'\n')
+    }
+    await showRecordingStep()
+    await recording?.stop()
+    await page.setViewport({width:1440,height:900})
+    await page.reload({waitUntil:'domcontentloaded'})
+    await page.waitForSelector(openImage,{visible:true})
+    await page.click(openImage)
+    await page.waitForSelector(`${viewer} [aria-label="放大一级"]`,{visible:true})
+    await page.keyboard.press('Escape')
+    await page.waitForFunction(selector => document.activeElement?.matches(selector), {}, openImage)
+    assert.equal(await page.$(viewer),null)
+  }, { question:{title:'这两种巧克力一共有多少块？（列综合算式解答）',hasSourceImage:true}, sourceImage,
+    setupDraft:async page=>{
+      await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true})
+      if(evidenceDir && process.env.WRONG_SOURCE_VIEWER_RECORD === '1') {
+        recording=await page.screencast({path:join(evidenceDir,'recording.webm'),ffmpegPath:process.env.FFMPEG_PATH||'ffmpeg'})
+      }
+    } })
+})
 
 
 test('错题辅导输入4001字时保留原草稿并阻止发送，缩到4000字后原样发送', { skip, timeout: 20_000 }, async () => {
@@ -888,12 +991,14 @@ async function withPhotoVoice(setupVoice, verify, capabilities=false, options={}
   try {
     const page=await browser.newPage();page.setDefaultTimeout(8000)
     await page.setViewport({width:1440,height:900});await setupVoice(page)
-    await page.evaluateOnNewDocument(()=>localStorage.setItem('xy-token','photo-voice-test'))
+    await page.evaluateOnNewDocument(direct=>localStorage.setItem('xy-token',direct
+      ? 'header.'+btoa(JSON.stringify({sub:41,activeRole:'student'}))+'.synthetic-signature' : 'photo-voice-test'),options.direct)
     const snapshot={sessionId:'11111111-1111-4111-8111-111111111111',wrongQuestionId:1,version:1,phase:'guide',viewPhase:'guide',question:{title:'计算 2 + 3',hasSourceImage:false},messages:[]}
     if(options.practice){snapshot.viewPhase='practice';snapshot.canComplete=options.canComplete===true}
+    if(options.openPractice)snapshot.dialoguePractice={status:'active',rounds:[{id:'practice-1398',prompt:'计算 3 + 2',responseMode:'open',options:[],multiple:false,closed:false,responses:[]}]}
     if(capabilities){snapshot.learningMap={content:'She goes to school.'};snapshot.messages=[{role:'assistant',content:'She goes to school.'}]}
     if(options.historical)snapshot.historicalVersion=true
-    const actions=[];let gatewayAvailable=!['recover','disabled'].includes(capabilities),completeCalls=0
+    const actions=[];let gatewayAvailable=!['recover','disabled'].includes(capabilities),completeCalls=0,availabilityRequests=0
     const sourceImage=Buffer.from(await page.evaluate(()=>{
       const canvas=document.createElement('canvas');canvas.width=32;canvas.height=32
       const context=canvas.getContext('2d');context.fillStyle='#fff';context.fillRect(0,0,32,32)
@@ -906,6 +1011,7 @@ async function withPhotoVoice(setupVoice, verify, capabilities=false, options={}
       let data=[]
       if(path==='/api/auth/me')data={activeRole:'student',availableRoles:['student']}
       else if(path==='/api/student/voice-input/availability'){
+        availabilityRequests++
         if(capabilities==='loading')return
         data=gatewayAvailable?{enabled:true}:{enabled:false,reason:capabilities==='disabled'?'not_configured':'temporarily_unavailable'}
       }
@@ -922,19 +1028,22 @@ async function withPhotoVoice(setupVoice, verify, capabilities=false, options={}
           snapshot.completion={completedAt:'2026-10-13T00:00:00.000Z'}
         }
         if(body.action==='navigate')snapshot.viewPhase=body.viewPhase
-        if(body.action==='chat')snapshot.messages.push({role:'user',content:body.message})
+        if(body.action==='dialogue_answer'&&options.openPractice){
+          const round=snapshot.dialoguePractice.rounds[0]
+          round.responses.push({answer:body.message,requestId:body.requestId,verdict:'correct',feedback:'答案已核对'})
+          round.closed=true
+          snapshot.canComplete=true
+        }
+        if(body.action==='chat'||body.action==='dialogue_chat')snapshot.messages.push({role:'user',content:body.message,requestId:body.requestId})
         snapshot.version++
         if(path.endsWith('/stream'))return void request.respond({status:200,contentType:'text/event-stream',body:'event: done\ndata: '+JSON.stringify(snapshot)+'\n\n'})
         data=snapshot
       }
       void request.respond({status:200,contentType:'application/json',body:JSON.stringify({code:200,data})})
     })
-    await page.goto(`${baseUrl}/student/ai-teacher/wrong-question/1`)
+    await page.goto(options.direct ? `${baseUrl}/student/photo-study/sessions/${snapshot.sessionId}?returnTo=/student/photo-study` : `${baseUrl}/student/ai-teacher/wrong-question/1`)
     await page.waitForSelector('.photo-session-coach textarea')
-    if(capabilities==='loading'||capabilities==='disabled')await page.waitForFunction(()=>document.querySelector('textarea')?.placeholder==='说说你的想法，或上传解题过程…')
-    else if(capabilities==='recover')await page.waitForSelector('.voice-availability button')
-    else await page.waitForFunction(()=>document.querySelector('textarea')?.placeholder.includes('按住空格'))
-    await verify(page,actions,()=>{gatewayAvailable=true})
+    await verify(page,actions,()=>{gatewayAvailable=true},()=>availabilityRequests)
   } finally {await browser.close()}
 }
 
@@ -1192,14 +1301,82 @@ test('拍题学习补齐原记录英文朗读与粘贴拖入图片，双端保�
 })
 
 
-test('拍题语音连接失败可直接重试恢复，原文字草稿不丢失',{skip,timeout:20000},async()=>{
- await withPhotoVoice(async()=>{},async (page,_actions,recoverGateway)=>{
-  await page.type('.photo-session-coach textarea','保留我的证明')
-  recoverGateway()
-  await page.click('.voice-availability button')
-  await page.waitForFunction(()=>!document.querySelector('.voice-availability'))
-  assert.equal(await page.$eval('.photo-session-coach textarea',field=>field.value),'保留我的证明')
-  await page.$eval('.photo-session-coach textarea',field=>{field.value='';field.dispatchEvent(new Event('input',{bubbles:true}))})
-  await page.waitForFunction(()=>document.querySelector('textarea')?.placeholder.includes('按住空格'))
- },'recover')
+test('拍题变式辅导仅长按后检查语音，失败可继续打字、重试后须再长按',{skip,timeout:25000},async()=>{
+ await withVoiceReceiver(async ({setupVoice,received})=>{
+  await withPhotoVoice(async page=>{
+   await setupVoice(page)
+   await page.evaluateOnNewDocument(()=>{
+    const open=XMLHttpRequest.prototype.open
+    XMLHttpRequest.prototype.open=function(method,target,...rest){
+     if(method==='GET'&&new URL(target,document.baseURI).pathname==='/api/student/voice-input/availability'){
+      this.addEventListener('loadend',()=>{
+       if(this.status===200&&JSON.parse(this.responseText).data?.enabled===true){
+        // Let the response handler and render microtasks finish before the next gesture.
+        setTimeout(()=>{window.photoVoiceAvailabilitySettled=true},0)
+       }
+      },{once:true})
+     }
+     return open.call(this,method,target,...rest)
+    }
+   })
+  },async (page,actions,recoverGateway,availabilityRequests)=>{
+   const input='.photo-session-coach textarea[aria-label="给教练的消息"]'
+   const hold=async()=>{await page.focus(input);await page.keyboard.down('Space')}
+   assert.equal(availabilityRequests(),0,'打开拍题辅导不检查语音')
+   assert.equal(await page.$('.voice-availability'),null)
+   await page.type('.question-card [aria-label="题卡答案"]','5')
+   await page.click('.question-card > .primary')
+   await page.waitForSelector('[aria-label="本题作答反馈"]')
+   assert.equal(actions[0]?.action,'dialogue_answer')
+   assert.equal(actions[0]?.message,'5')
+   await page.type(input,'保留我的证明')
+   await page.keyboard.press('Space')
+   await page.type(input,'再补一步')
+   assert.equal(availabilityRequests(),0,'提交文字、打字和短按空格不检查语音')
+   await hold()
+   await page.waitForSelector('.voice-availability button')
+   await page.keyboard.up('Space')
+   assert.equal(availabilityRequests(),1)
+   assert.match(await page.$eval('.composer .voice-availability',field=>field.textContent),/语音暂时不可用，可以继续打字/)
+   assert.equal(await page.$eval(input,field=>field.value),'保留我的证明 再补一步')
+   await page.type(input,'，还能打字')
+   recoverGateway()
+   await page.click('.voice-availability button')
+   // The failure hint also disappears while the retry is still loading.
+   await page.waitForFunction(()=>window.photoVoiceAvailabilitySettled&&!document.querySelector('.voice-availability'))
+   assert.equal(availabilityRequests(),2,'重试只重新检查')
+   assert.equal(received.length,0)
+   assert.equal(await page.$('.voice-recording-feedback'),null)
+   await hold()
+   await page.waitForSelector('.voice-recording-feedback')
+   await page.keyboard.up('Space')
+   await page.waitForFunction(selector=>document.querySelector(selector)?.value==='保留我的证明 再补一步，还能打字音频已接收',{},input)
+   assert.equal(received.length,1)
+   assert.equal(actions.length,1,'语音回填不自动发送')
+   await page.click('.input-row button[type=submit]')
+   await page.waitForFunction(selector=>document.querySelector(selector)?.value==='',{},input)
+   assert.equal(actions[1]?.message,'保留我的证明 再补一步，还能打字音频已接收')
+  },'recover',{direct:true,practice:true,openPractice:true})
+ })
+})
+
+test('拍题变式辅导麦克风被拒后说明如何开启权限，保留草稿',{skip,timeout:15000},async()=>{
+ await withPhotoVoice(async page=>{
+  await page.evaluateOnNewDocument(()=>{
+   if(navigator.mediaDevices)Object.defineProperty(navigator.mediaDevices,'getUserMedia',{
+    value:()=>Promise.reject(new DOMException('Permission denied','NotAllowedError')),
+   })
+  })
+ },async(page,actions,_recover,availabilityRequests)=>{
+  const input='.photo-session-coach textarea[aria-label="给教练的消息"]'
+  await page.type(input,'保留草稿')
+  await page.keyboard.down('Space')
+  await page.waitForFunction(()=>document.querySelector('.learning-panel > .error')?.textContent?.includes('在网站权限中允许录音'))
+  await page.keyboard.up('Space')
+  assert.equal(availabilityRequests(),1)
+  assert.equal(await page.$eval(input,field=>field.value),'保留草稿')
+  assert.equal(await page.$eval(input,field=>field.readOnly),false)
+  assert.equal(await page.$('.voice-recording-feedback'),null)
+  assert.equal(actions.length,0)
+ },true,{direct:true,practice:true})
 })

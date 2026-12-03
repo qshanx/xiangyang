@@ -1,3 +1,5 @@
+import { learnerMaterialCatalogWhere } from '../../../common/learner-material-catalog-where'
+import type { PrismaLearnerMaterialReadiness } from '../../../rag/learner-material-readiness'
 import type {
   AvailableLearningMaterial,
   ContentCatalog,
@@ -20,6 +22,7 @@ import type {
 } from '../public/v1'
 import type { ContentAccess } from '../implementation/content-access'
 import { isCanonicalContentRequesterRef } from '../implementation/canonical-content-supply'
+import { isCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
 import type { LearningAccess } from '../../access/public/v1'
 import { LearningCoreError } from '../../public/v1/errors'
 import { TeacherAssignableCursorCodec } from '../implementation/teacher-assignable-cursor'
@@ -122,6 +125,7 @@ export class PrismaContentCatalog implements ContentCatalog {
     teacherConfig: { mode?: string; shadowAllowlist?: string | undefined } = {},
     private readonly teacherTaskScopeResolver?: TeacherTaskScopeResolver,
     private readonly sourceFiles = new PrivateSourceFileReader(),
+    private readonly materialReadiness?: Pick<PrismaLearnerMaterialReadiness, 'read'>,
   ) {
     this.teacherMode = teacherConfig.mode === 'off' || teacherConfig.mode === 'shadow' ? teacherConfig.mode : 'enabled'
     const raw = teacherConfig.shadowAllowlist
@@ -211,117 +215,63 @@ export class PrismaContentCatalog implements ContentCatalog {
     const subjectName = query.subject.trim()
     if (!subjectName || !isCanonicalContentRequesterRef(query.requesterRef)) return []
     try {
-      const subject = await this.store.subject.findFirst({
-        where: { name: subjectName, isActive: 1 },
-        select: { id: true, name: true },
-      })
+      const subject = await this.store.subject.findFirst({ where: { name: subjectName, isActive: 1 }, select: { id: true, name: true } })
       if (!subject) return []
-      const candidates = await this.store.knowledgeBase.findMany({
-        where: {
-          subjectId: subject.id,
-          isActive: 1,
-          parseStatus: 2,
-          embeddingStatus: 2,
-          totalChunks: { gt: 0 },
-        },
-        select: {
-          id: true,
-          name: true,
-          description: true,
-          version: true,
-          sortOrder: true,
-          grade: { select: { name: true } },
-          textbook: { select: { name: true } },
-          _count: { select: { documents: { where: { qualityStatus: { not: 3 } } } } },
-        },
-        orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
-      })
-      const visible = await Promise.all(candidates.map(async candidate => {
-        if (candidate._count.documents === 0) return null
-        const allowed = await this.access.canAccess({
-          actorRef: query.requesterRef,
-          action: 'content.read',
-          targetRef: `knowledge-base:${candidate.id}`,
-        })
-        if (!allowed) return null
-        return {
-          contentRef: `knowledge-base:${candidate.id}`,
-          title: candidate.name,
-          description: candidate.description,
-          subject: subject.name,
-          grade: candidate.grade?.name ?? null,
-          textbook: candidate.textbook?.name ?? null,
-          version: candidate.version,
-          availableDocumentCount: candidate._count.documents,
-        }
-      }))
-      return visible.filter((item): item is AvailableLearningMaterial => item !== null)
+      const materials = await this.authorizedMaterials(query, subject)
+      return materials.map(({ subjectRef: _ref, ...material }) => material)
     } catch {
       return []
     }
   }
 
   async listAvailableForLearner(query: LearnerMaterialCatalogQuery): Promise<LearnerMaterialCatalog> {
-    if (!isCanonicalContentRequesterRef(query?.requesterRef)) {
+    if (!isCanonicalContentRequesterRef(query?.requesterRef) ||
+        (query.gradeRef !== undefined && !isCanonicalNumericLearningRef(query.gradeRef, 'grade'))) {
       throw new LearningCoreError('invalid_command', 'Learner material catalogue query is invalid')
     }
-    let candidates: Awaited<ReturnType<ContentCatalogStore['knowledgeBase']['findMany']>>
     try {
-      candidates = await this.store.knowledgeBase.findMany({
-        where: {
-          isActive: 1,
-          parseStatus: 2,
-          embeddingStatus: 2,
-          totalChunks: { gt: 0 },
-          subjectId: { not: null },
-        },
-        select: {
-          id: true,
-          name: true,
-          description: true,
-          version: true,
-          sortOrder: true,
-          subject: { select: { id: true, name: true, sortOrder: true } },
-          grade: { select: { name: true } },
-          textbook: { select: { name: true } },
-          _count: { select: { documents: { where: { qualityStatus: { not: 3 } } } } },
-        },
-        orderBy: [{ subject: { sortOrder: 'asc' } }, { subjectId: 'asc' }, { sortOrder: 'asc' }, { id: 'asc' }],
-      })
+      const materials = await this.authorizedMaterials(query)
+      const subjects = new Map(materials.map(material => [material.subjectRef, { subjectRef: material.subjectRef, name: material.subject }]))
+      return { subjects: [...subjects.values()], materials }
     } catch {
       throw new LearningCoreError('dependency_unavailable', 'Learner material catalogue is unavailable')
     }
+  }
 
-    const subjects = new Map<string, LearnerMaterialCatalog['subjects'][number]>()
-    const materials: LearnerMaterialCatalog['materials'] = []
+  private async authorizedMaterials(query: LearnerMaterialCatalogQuery, subject?: { id: number; name: string }) {
+    const candidates = await this.store.knowledgeBase.findMany({
+      where: {
+        isActive: 1, subjectId: subject?.id ?? { not: null },
+        ...(query.gradeRef ? { gradeId: Number(query.gradeRef.slice('grade:'.length)) } : {}),
+        OR: [{ status: 1 }, learnerMaterialCatalogWhere],
+      },
+      select: {
+        id: true, name: true, description: true, version: true,
+        subject: { select: { id: true, name: true } }, grade: { select: { name: true } }, textbook: { select: { name: true } },
+      },
+      orderBy: [{ subject: { sortOrder: 'asc' } }, { subjectId: 'asc' }, { sortOrder: 'asc' }, { id: 'asc' }],
+    })
+    const allowed: typeof candidates = []
     for (const candidate of candidates) {
-      if (!candidate.subject || candidate._count.documents === 0) continue
-      let allowed: boolean
-      try {
-        allowed = await this.access.canAccess({
-          actorRef: query.requesterRef,
-          action: 'content.read',
-          targetRef: `knowledge-base:${candidate.id}`,
-        })
-      } catch {
-        throw new LearningCoreError('dependency_unavailable', 'Learner material catalogue is unavailable')
+      if (await this.access.canAccess({ actorRef: query.requesterRef, action: 'content.read', targetRef: `knowledge-base:${candidate.id}` })) {
+        allowed.push(candidate)
       }
-      if (!allowed) continue
-      const subjectRef = `subject:${candidate.subject.id}`
-      subjects.set(subjectRef, { subjectRef, name: candidate.subject.name })
+    }
+    if (!allowed.length) return []
+    if (!this.materialReadiness) throw new Error('Learner material readiness is unavailable')
+    const read = await this.materialReadiness.read(allowed.map(item => item.id))
+    const materials: LearnerMaterialCatalog['materials'] = []
+    for (const candidate of allowed) {
+      const state = read.get(candidate.id)
+      const discipline = candidate.subject ?? subject
+      if (!discipline || !state || (!state.studentUsable && !query.includePreparing)) continue
       materials.push({
-        contentRef: `knowledge-base:${candidate.id}`,
-        title: candidate.name,
-        description: candidate.description,
-        subjectRef,
-        subject: candidate.subject.name,
-        grade: candidate.grade?.name ?? null,
-        textbook: candidate.textbook?.name ?? null,
-        version: candidate.version,
-        availableDocumentCount: candidate._count.documents,
+        contentRef: `knowledge-base:${candidate.id}`, title: candidate.name, description: candidate.description,
+        subjectRef: `subject:${discipline.id}`, subject: discipline.name,
+        grade: candidate.grade?.name ?? null, textbook: candidate.textbook?.name ?? null, version: candidate.version, ...state,
       })
     }
-    return { subjects: [...subjects.values()], materials }
+    return materials
   }
 
   async listLearnerKnowledgeScopes(query: LearnerKnowledgeScopeQuery): Promise<LearnerKnowledgeScope[]> {

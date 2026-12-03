@@ -6,6 +6,9 @@ export interface WrongQuestionLifecycleReader {
 }
 
 export interface WrongQuestionLifecycleWriter extends WrongQuestionLifecycleReader {
+  /** For a trusted correction sharing Review/Evidence's transaction. */
+  readInTransaction?(input: { actorRef: string; wrongQuestionRef: string }, transaction: unknown): Promise<WrongQuestionLifecycleView>
+  recordCorrectionInTransaction?(input: TrustedWrongQuestionLifecycleResult, transaction: unknown): Promise<WrongQuestionLifecycleView>
   recordOccurrence(input: TrustedWrongQuestionLifecycleResult): Promise<WrongQuestionLifecycleView>
   recordCorrection(
     input: TrustedWrongQuestionLifecycleResult,
