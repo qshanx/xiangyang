@@ -3,7 +3,7 @@ import { BadRequestException, ConflictException, Inject, Injectable, Logger, Not
 import { Prisma, PrismaClient } from '@prisma/client'
 import { createHash, randomUUID } from 'node:crypto'
 import { CoachAgentRunner, type CoachAgentExecution } from '../../learning-core/coach-agent/coach-agent-runner'
-import { StudentWrongQuestionAiAnalysisService, type DesktopPhotoReferenceCheck } from '../student-wrong-question-ai-analysis.service'
+import { DESKTOP_PHOTO_REFERENCE_GROUP_SIZE, desktopPhotoReferenceInput, StudentWrongQuestionAiAnalysisService, type DesktopPhotoReferenceCheck } from '../student-wrong-question-ai-analysis.service'
 import { WrongQuestionAnalysisUnavailableError } from '../wrong-question-ai-errors'
 import { PhotoStudyService } from './photo-study.service'
 import { PhotoReferenceService } from './photo-reference.service'
@@ -12,7 +12,7 @@ import { decodePhotoTranscribeCommand, type PhotoAssessment, type PhotoPageAgent
 import { DESKTOP_QUESTION_SOURCE_BOUNDARY, DESKTOP_TABLE_QUESTION_GROUPING, DESKTOP_WORD_FORM_GROUPING, desktopTableQuestionPart, groupDesktopTableQuestions, photoPageTools, type PhotoTeachingPageProposal, type PhotoPageSupplement, type PhotoPageProposal as Proposal } from './photo-agent-tools'
 import { cropRegions, normalizedRectToPixels, preparePhotoModelImage, validateRect } from './photo-regions'
 import type { Rect, Region } from './photo-study.types'
-import { photoPagePreview, photoPageClosedQuestions } from './photo-page-preview'
+import { PhotoPageQuestionStream, readClosedPhotoPageQuestion, renderPhotoPageQuestion } from './photo-page-preview'
 import type { ChatCompletionPort } from '../../learning-core/ports/chat-completion.port'
 import type { PhotoImageLayout } from '../../ocr/photo-image-layout'
 import { OcrService } from '../../ocr/ocr.service'
@@ -28,6 +28,7 @@ type Prepared = Awaited<ReturnType<StudentWrongQuestionAiAnalysisService['prepar
 const json = (value: unknown) => value as Prisma.InputJsonValue
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 const uuid = (id: string) => { if (typeof id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) throw new BadRequestException('图片编号无效') }
+const referenceFingerprint = (item: Parameters<typeof desktopPhotoReferenceInput>[0]) => digest(desktopPhotoReferenceInput(item))
 const pendingAssessment: PhotoAssessment = { verdict: 'pending', correctAnswer: '', analysis: '' }
 type AssessmentResult = { current: PhotoAssessment; referenceError: string | null }
 function recognizedAssessment(item: Proposal, complete: boolean): AssessmentResult {
@@ -178,7 +179,8 @@ export class PhotoPageAgentService {
           await tx.photoStudyPage.update({ where: { id: pageId }, data: { agentState: json(state) } })
         })
         const report = (content: string, first?: string) => { try { onPreview?.(content, first) } catch { /* A closed viewer must not alter the persisted result. */ } }
-        const verifyAngleSources = !!onCandidate && !selected && !!this.ocr && wholePageTeachingBatch(initial.batch)
+        const desktop = wholePageTeachingBatch(initial.batch)
+        const verifyAngleSources = !!onCandidate && !selected && !!this.ocr && desktop
           && !initial.batch.candidates.some(candidate => candidatePageIds(candidate).includes(pageId))
         const desktopWholePage = !!onCandidate && initial.batch.contractVersion === 3
         const reusable = (question: Proposal) => initial.batch.candidates.some(candidate =>
@@ -196,13 +198,34 @@ export class PhotoPageAgentService {
           }
           return angleLayouts
         }
+        const previousIds = new Set(initial.batch.candidates.map(candidate => candidate.id))
+        const fresh = (key: string) => !previousIds.has(state.candidateKeys?.[key] || '')
+        const eligibleReference = (item: Proposal) => fresh(item.questionKey)
+          && item.complete && !item.missing.length && !item.hasVisualMaterial
+        const verifyReferences = async (items: Proposal[], signal: AbortSignal) => {
+          const remaining = Math.min(30_000, Date.parse(state.deadlineAt) - Date.now() - 2_000)
+          if (items.length && remaining > 0 && !signal.aborted) {
+            try {
+              return await this.ai.verifyDesktopPhotoReferences(items.map(({ questionKey, card }) => ({ questionKey, card })), prepared.binding.modelId,
+                AbortSignal.any([signal, AbortSignal.timeout(remaining)]))
+            } catch {
+              if (!signal.aborted) this.logger.log('desktop_photo_verification outcome=unavailable')
+            }
+          }
+          return new Map<string, DesktopPhotoReferenceCheck>()
+        }
+        const firstReferenceGroup: Proposal[] = []
+        let earlyVerification: { controller: AbortController; result: Promise<Map<string, DesktopPhotoReferenceCheck>> } | undefined
+        let canStartEarly = desktop && !!onCandidate
         const self = this
         const port: ChatCompletionPort = !onPreview && !onCandidate ? prepared.port : {
           complete: request => prepared.port.complete(request),
           stream: async function* (request) {
-            const calls = new Map<number, { name: string; arguments: string }>()
+            const calls = new Map<number, {
+              name: string; arguments: string; stream: PhotoPageQuestionStream; candidateBlocked: boolean; keys: Set<string>; previews: string[]
+            }>()
             const published = new Set<string>()
-            let previous = ''
+            let previous = '', firstCardTimed = false
             report('')
             for await (const event of prepared.port.stream(request)) {
               // Resume only after Runner has checked the model and fragment limits.
@@ -210,31 +233,55 @@ export class PhotoPageAgentService {
               if (event.toolCallDeltas?.length) photoTimingMilestone('model_first_delta_at')
               for (const delta of event.toolCallDeltas || []) {
                 if (delta.function?.arguments) photoTimingMilestone('model_first_arguments_at')
-                const call = calls.get(delta.index) || { name: '', arguments: '' }
+                const call = calls.get(delta.index) || { name: '', arguments: '', stream: new PhotoPageQuestionStream(), candidateBlocked: false, keys: new Set<string>(), previews: [] }
                 call.name += delta.function?.name || ''; call.arguments += delta.function?.arguments || ''
                 calls.set(delta.index, call)
-                if (call.name !== 'propose_page_questions') continue
-                if (onCandidate) for (const [index, question] of photoPageClosedQuestions(call.arguments).entries()) {
+                if (call.name !== 'propose_page_questions' || !onPreview && call.candidateBlocked && firstCardTimed) continue
+                for (const { question, index } of call.stream.read(call.arguments)) {
+                  if ((onPreview || !firstCardTimed && !call.previews.length) && question) {
+                    const preview = renderPhotoPageQuestion(question, index)
+                    if (preview) call.previews.push(preview)
+                  }
+                  if (!onCandidate || call.candidateBlocked) continue
+                  const valid = readClosedPhotoPageQuestion(question)
                   // Hold possible fragments and their following cards until the full proposal fixes their order.
-                  if (desktopWholePage && desktopTableQuestionPart(question)) break
-                  if (published.has(question.questionKey)) continue
-                  if (verifyAngleSources && canVerifyPhotoAngleChoices(question)) {
-                    // Scan while the model finishes the remaining questions and its answer analysis.
-                    void readAngleLayouts(request.signal ?? abort.signal)
+                  if (!valid || call.keys.has(valid.questionKey) || desktopWholePage && desktopTableQuestionPart(valid)) {
+                    call.candidateBlocked = true
                     continue
                   }
-                  const canCreate = !teachingStemProof || photoOcrConfirmsStem(recognitionLayout, question)
-                  if (!canCreate && !reusable(question)) continue
+                  call.keys.add(valid.questionKey)
+                  if (published.has(valid.questionKey)) continue
+                  if (verifyAngleSources && canVerifyPhotoAngleChoices(valid)) {
+                    // Scan while the model finishes the remaining questions and its answer analysis.
+                    void readAngleLayouts(request.signal ?? abort.signal)
+                    if (eligibleReference(valid)) canStartEarly = false
+                    continue
+                  }
+                  const canCreate = !teachingStemProof || photoOcrConfirmsStem(recognitionLayout, valid)
+                  if (!canCreate && !reusable(valid)) continue
                   photoTimingMilestone('first_candidate_validated_at')
-                  const id = await self.persistIncremental(userId, pageId, state, prepared, question, index, abort.signal, canCreate)
+                  const id = await self.persistIncremental(userId, pageId, state, prepared, valid, index, abort.signal, canCreate)
                   if (id) {
-                    published.add(question.questionKey)
+                    published.add(valid.questionKey)
                     photoTimingMilestone('first_candidate_committed_at')
                     try { onCandidate(id) } catch { /* A disconnected viewer does not roll back a candidate. */ }
+                    if (canStartEarly && eligibleReference(valid)) {
+                      firstReferenceGroup.push(valid)
+                      if (firstReferenceGroup.length === DESKTOP_PHOTO_REFERENCE_GROUP_SIZE) {
+                        canStartEarly = false
+                        const controller = new AbortController()
+                        earlyVerification = { controller, result: verifyReferences(firstReferenceGroup, AbortSignal.any([abort.signal, controller.signal])) }
+                      }
+                    }
                   }
                 }
-                const preview = photoPagePreview(call.arguments)
-                if (preview !== previous) { previous = preview; if (preview) photoTimingMilestone('model_first_card_at'); report(preview, photoPagePreview(call.arguments, true)) }
+                if (!firstCardTimed && call.previews.length) {
+                  firstCardTimed = true
+                  photoTimingMilestone('model_first_card_at')
+                }
+                if (!onPreview) continue
+                const preview = call.stream.oversized ? '' : call.previews.join('\n\n')
+                if (preview !== previous) { previous = preview; report(preview, preview ? call.previews[0] : undefined) }
               }
             }
           },
@@ -271,9 +318,6 @@ export class PhotoPageAgentService {
             await this.prisma.$transaction(async tx => { await this.lockPage(tx, pageId); this.assertRun(await this.page(tx, userId, pageId), state, signal) })
           }),
           execute: async input => {
-            const desktop = wholePageTeachingBatch(initial.batch)
-            const previousIds = new Set(initial.batch.candidates.map(candidate => candidate.id))
-            const fresh = (key: string) => !previousIds.has(state.candidateKeys?.[key] || '')
             const decoded = input.name === 'propose_page_questions' ? input.input as PhotoTeachingPageProposal : undefined
             const proposal = desktopWholePage && decoded ? { ...decoded, questions: groupDesktopTableQuestions(decoded.questions) } : decoded
             let correctedChoices: ReturnType<typeof photoAngleChoiceCorrections> | undefined
@@ -315,16 +359,17 @@ export class PhotoPageAgentService {
             }
             const questions = desktop && proposal
               ? proposal.questions.filter(item => (!teachingSource || teachingSource.confirmed.has(item.questionKey))
-                  && fresh(item.questionKey) && item.complete && !item.missing.length && !item.hasVisualMaterial && !correctedChoices?.has(item.questionKey))
+                  && eligibleReference(item) && !correctedChoices?.has(item.questionKey))
               : []
-            let verified: Awaited<ReturnType<StudentWrongQuestionAiAnalysisService['verifyDesktopPhotoReferences']>> | undefined
-            const remaining = remainingBudget()
-            if (questions.length && remaining > 0) {
-              try {
-                verified = await this.ai.verifyDesktopPhotoReferences(questions.map(({ questionKey, card }) => ({ questionKey, card })), prepared.binding.modelId, AbortSignal.any([input.signal, AbortSignal.timeout(remaining)]))
-              } catch { this.logger.log('desktop_photo_verification outcome=unavailable') }
-            }
-            return timePhotoPhase('tool_database', () => this.execute(userId, pageId, state, prepared, proposal ? { ...input, input: proposal } : input, prior.map(item => item.candidateId), desktop ? verified ?? new Map<string, DesktopPhotoReferenceCheck>() : undefined, correctedChoices, teachingSource))
+            // Reuse only the same first group. A repaired, reordered or regrouped
+            // proposal gets the normal independent checks on its final inputs.
+            const reuseEarly = earlyVerification && questions.length >= firstReferenceGroup.length
+              && firstReferenceGroup.every((item, index) => referenceFingerprint(item) === referenceFingerprint(questions[index]))
+            if (!reuseEarly) earlyVerification?.controller.abort()
+            const remaining = reuseEarly ? questions.slice(firstReferenceGroup.length) : questions
+            const [early, final] = await Promise.all([reuseEarly ? earlyVerification?.result : undefined, verifyReferences(remaining, input.signal)])
+            const verified = desktop ? new Map([...(early ?? []), ...final]) : undefined
+            return timePhotoPhase('tool_database', () => this.execute(userId, pageId, state, prepared, proposal ? { ...input, input: proposal } : input, prior.map(item => item.candidateId), verified, correctedChoices, teachingSource))
           },
         })) {
           // A committed page result is terminal. No extra model call is needed to narrate its receipt.
@@ -562,6 +607,10 @@ export class PhotoPageAgentService {
             finalIds.push(published)
             const saved = verified && (current.correctAnswer || referenceError) && page.batch.candidates.find(candidate => candidate.id === published)
             if (saved && !saved.session && !photoUserEdited(saved) && saved.status === 'needs_review') {
+              // A corrected tool proposal may reuse the key of a visible card.
+              // Match its persisted question before attaching an answer or error.
+              const savedCard = saved.card as Proposal['card'] | null
+              if (!savedCard || referenceFingerprint({ questionKey: item.questionKey, card: savedCard }) !== referenceFingerprint(item)) continue
               if (current.correctAnswer) {
                 const card = { ...(saved.card as object), correctAnswer: current.correctAnswer, analysis: current.analysis }
                 await tx.photoStudyCandidate.update({ where: { id: saved.id }, data: { card: json(card), review: json({ model: item.assessment, current, decision: 'pending' }), selected: current.verdict === 'wrong', status: 'ready', revision: { increment: 1 } } })

@@ -2,6 +2,7 @@ import 'reflect-metadata'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
 import { PrismaClient } from '@prisma/client'
 import { defer, lastValueFrom } from 'rxjs'
 import { PhotoTimingInterceptor } from '../src/student/photo-study/photo-timing'
@@ -46,7 +47,7 @@ async function fixture() {
   const other = await prisma.user.create({ data: { username: `page-foreign-${randomUUID()}`, password: 'synthetic', name: 'foreign' } })
   const model = await prisma.aiModel.create({ data: { name: `page-model-${randomUUID()}`, provider: 'synthetic', modelCode: 'synthetic-model', encryptedApiKey: 'synthetic-unused', maxTokensLimit: 8192 } })
   let payload: unknown = { questions: [question('q1')] }, toolName = 'propose_page_questions', hold: Promise<void> | undefined, holdAfterQuestion: Promise<void> | undefined, active = true
-  let firstQuestionSent: (() => void) | undefined
+  let heldQuestionCount = 1, firstQuestionSent: (() => void) | undefined
   const calls: ChatCompletionRequest[] = []
   const port: ChatCompletionPort = {
     complete: async () => { throw new Error('unexpected nonstreaming request') },
@@ -60,7 +61,10 @@ async function fixture() {
       yield { content: '', model: 'synthetic-model', routeRevision: 'synthetic-route' }
       if (name === 'text') yield { content: '普通文字不是完成的题卡。', finishReason: 'stop' }
       else {
-        const args = JSON.stringify(response), firstQuestion = (response as { questions?: unknown[] } | null)?.questions?.[0], split = holdAfterQuestion && firstQuestion ? '{"questions":['.length + JSON.stringify(firstQuestion).length : -1
+        const args = JSON.stringify(response)
+        const firstQuestions = (response as { questions?: unknown[] } | null)?.questions?.slice(0, heldQuestionCount)
+        const split = holdAfterQuestion && firstQuestions?.length === heldQuestionCount
+          ? JSON.stringify({ questions: firstQuestions }).length - 2 : -1
         if (split > 0) {
           yield { content: '', toolCallDeltas: [{ index: 0, id: `call-${calls.length}`, type: 'function' as const, function: { name, arguments: args.slice(0, split) } }] }
           firstQuestionSent?.()
@@ -74,7 +78,8 @@ async function fixture() {
   let verified = new Map<string, { correctAnswer: string; analysis: string }>()
   const ai = { verifyDesktopPhotoReferences: async (items: Array<{ questionKey: string }>) => {
     verificationCalls.push(items)
-    return verified
+    const requested = new Set(items.map(item => item.questionKey))
+    return new Map([...verified].filter(([key]) => requested.has(key)))
   }, preparePhotoPageAgent: async (signal?: AbortSignal) => {
     signal?.throwIfAborted()
     if (!active) throw new Error('synthetic capability revoked')
@@ -97,7 +102,7 @@ async function fixture() {
   const collectCommand = (batch: BatchView, index = 0) => ({ expectedBatchRevision: batch.revision, targetNotebookId: batch.targetNotebookId, candidates: [{ id: batch.candidates[index].id, expectedRevision: batch.candidates[index].revision }] })
   return { prisma, user, other, photos, agent, refs, collection, image, calls, ai, owner, notebooks, stage, transcribe, reviewCommand, collectCommand, verificationCalls,
     setVerified(value: typeof verified) { verified = value },
-    setResponse(value: unknown, name = 'propose_page_questions') { payload = value; toolName = name }, setHold(value?: Promise<void>) { hold = value }, setHoldAfterQuestion(value?: Promise<void>, sent?: () => void) { holdAfterQuestion = value; firstQuestionSent = sent }, revoke() { active = false },
+    setResponse(value: unknown, name = 'propose_page_questions') { payload = value; toolName = name }, setHold(value?: Promise<void>) { hold = value }, setHoldAfterQuestion(value?: Promise<void>, sent?: () => void, count = 1) { holdAfterQuestion = value; firstQuestionSent = sent; heldQuestionCount = count }, revoke() { active = false },
     async close() { await refs.onModuleDestroy(); await prisma.aiModel.delete({ where: { id: model.id } }); await prisma.$disconnect() },
   }
 }
@@ -128,6 +133,78 @@ test('separate acquisition streams previews before atomic persistence', { skip: 
     assert.ok(typeof prompt === 'string')
     assert.match(prompt, /第 1 题必须最先完整闭合.*assessment:\{"verdict":"pending".*全部题面都闭合后/s)
   } finally { gate.resolve(); await f.close() }
+})
+
+test('desktop reference verification overlaps transcription and commits only the final result', { skip: !url, timeout: 20_000 }, async t => {
+  const f = await fixture()
+  const verify = f.ai.verifyDesktopPhotoReferences
+  try {
+    for (const serial of [true, false]) {
+      const releaseTail = deferred()
+      let tailTimer: ReturnType<typeof setTimeout> | undefined, tailReleasedAt = 0, verifierStartedAt = 0
+      let allPending = false
+      const batch = await f.stage(f.user.id, true, 'teacher')
+      f.setResponse({ questions: [question('q1'), question('q2'), question('q3'), { ...question('q4'), hasVisualMaterial: true }] })
+      f.setVerified(new Map(['q1', 'q2', 'q3'].map(key => [key, { correctAnswer: '2', analysis: '1 加 1 等于 2。' }])))
+      f.ai.verifyDesktopPhotoReferences = async (items: Array<{ questionKey: string }>) => {
+        if (serial) await releaseTail.promise
+        verifierStartedAt = performance.now()
+        const pending = await f.photos.readBatch(f.user.id, batch.id)
+        allPending = pending.pages[0].agent?.status === 'running' && pending.candidates.length >= 3
+          && pending.candidates.slice(0, 3).every(candidate => candidate.review?.current.correctAnswer === '')
+        await delay(1_500)
+        return verify(items)
+      }
+      f.setHoldAfterQuestion(releaseTail.promise, () => {
+        tailTimer = setTimeout(() => { tailReleasedAt = performance.now(); releaseTail.resolve() }, 2_200)
+      }, 3)
+      try {
+        const started = performance.now()
+        const result = await f.agent.transcribeIncremental(f.user.id, batch.pages[0].id,
+          { expectedBatchRevision: batch.revision, requestId: randomUUID() }, () => {})
+        t.diagnostic(`controlled recognition tail=2200ms, verification=1500ms, ${serial ? 'serial control' : 'overlap'} wall=${Math.round(performance.now() - started)}ms`)
+        assert.ok(verifierStartedAt > started && tailReleasedAt > started)
+        assert.equal(verifierStartedAt >= tailReleasedAt, serial, 'the candidate starts verification before the model finishes the page')
+        assert.ok(allPending, 'verification is read-only until terminal tool execution')
+        assert.deepEqual(f.verificationCalls.splice(0).map(items => items.map(item => item.questionKey)), [['q1', 'q2', 'q3']])
+        assert.equal(result.pages[0].agent?.status, 'ready')
+        assert.deepEqual(result.candidates.map(item => item.review?.current.correctAnswer), ['2', '2', '2', ''])
+        assert.deepEqual((await f.photos.readBatch(f.user.id, batch.id)).candidates, result.candidates)
+      } finally { if (tailTimer) clearTimeout(tailTimer); releaseTail.resolve() }
+    }
+  } finally { await f.close() }
+})
+
+test('a repaired desktop proposal discards early verification and does not change an earlier card’s answer', { skip: !url, timeout: 20_000 }, async () => {
+  const f = await fixture(), releaseTail = deferred()
+  try {
+    const batch = await f.stage(f.user.id, true, 'teacher')
+    const first = [question('q1'), question('q2'), question('q3')]
+    const repaired = { ...first[2], card: { ...first[2].card, title: '计算 2+2' } }
+    let cancelled = false
+    const referenceInputs: string[][] = []
+    f.ai.verifyDesktopPhotoReferences = async (items: Array<{ questionKey: string; card: { title: string } }>, _model: number, signal: AbortSignal) => {
+      referenceInputs.push(items.map(item => item.card.title))
+      if (referenceInputs.length === 1) {
+        await new Promise<void>(resolve => signal.addEventListener('abort', () => { cancelled = true; resolve() }, { once: true }))
+        return new Map()
+      }
+      return new Map(items.map(item => [item.questionKey, { correctAnswer: item.questionKey === 'q3' ? '4' : '2', analysis: '独立计算。' }]))
+    }
+    f.setResponse({ questions: first, invalid: true })
+    f.setHoldAfterQuestion(releaseTail.promise, () => {
+      f.setResponse({ questions: [first[0], first[1], repaired] })
+      f.setHoldAfterQuestion()
+      releaseTail.resolve()
+    }, 3)
+    const result = await f.agent.transcribeIncremental(f.user.id, batch.pages[0].id,
+      { expectedBatchRevision: batch.revision, requestId: randomUUID() }, () => {})
+    assert.equal(result.pages[0].agent?.status, 'ready')
+    assert.equal(cancelled, true)
+    assert.deepEqual(referenceInputs, [['计算 1+1', '计算 1+1', '计算 1+1'], ['计算 1+1', '计算 1+1', '计算 2+2']])
+    assert.equal(result.candidates[2].card?.title, '计算 1+1')
+    assert.deepEqual(result.candidates.map(item => item.review?.current.correctAnswer), ['2', '2', ''])
+  } finally { releaseTail.resolve(); await f.close() }
 })
 
 test('combined request rejects incompatible batches without changing acquisition or receipts', { skip: !url, timeout: 20000 }, async () => {
@@ -1034,8 +1111,9 @@ test('desktop solve uses the full page, keeps right-column options and starts on
     ]))
     const requestId = randomUUID()
     const result = await f.agent.transcribeIncremental(f.user.id, pageId, { expectedBatchRevision: batch.revision, requestId }, () => {})
-    assert.equal(f.verificationCalls.length, 1)
-    assert.ok(!f.verificationCalls[0].some(item => item.questionKey === 'q2'))
+    assert.deepEqual(f.verificationCalls.map(items => items.map(item => item.questionKey)), [
+      ['q1', 'q3', 'q4'], ['q5', 'q6', 'q7', 'q8', 'q9', 'q10'],
+    ])
     assert.equal(f.calls.length, 1)
     const image = f.calls[0].messages.flatMap(message => Array.isArray(message.content) ? message.content : []).find(part => part.type === 'image_url')
     assert.ok(image && image.type === 'image_url')
@@ -1071,8 +1149,9 @@ test('desktop solve uses the full page, keeps right-column options and starts on
     assert.deepEqual(teachRequest.messages.slice(0, 2), intakeRequest.messages.slice(0, 2), 'the same page gets the same first-pass recognition instructions')
     assert.deepEqual(teachRequest.tools, intakeRequest.tools)
     assert.equal(teachRequest.modelAlias, intakeRequest.modelAlias)
-    assert.equal(f.verificationCalls.length, 2, 'collect does not dispatch a second pass')
-    assert.ok(!f.verificationCalls[1].some(item => item.questionKey === 'q1'), 'do not regrade a resumed session')
+    assert.deepEqual(f.verificationCalls.slice(2).map(items => items.map(item => item.questionKey)), [
+      ['q3', 'q4', 'q5'], ['q6', 'q7', 'q8', 'q9', 'q10'],
+    ], 'do not regrade a resumed session or dispatch desktop reference checks for collection')
     assert.deepEqual(result.candidates.map(item => item.card), recognized.candidates.map(item => item.card))
     assert.equal(recognized.candidates[0].review?.current.verdict, 'correct', 'collection retains its original result')
   } finally { await f.close() }

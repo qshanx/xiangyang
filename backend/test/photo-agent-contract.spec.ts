@@ -3,7 +3,7 @@ import * as assert from 'node:assert/strict'
 import Ajv from 'ajv'
 import { validPhotoChoiceAnswer } from '../src/student/photo-study/photo-choice-options'
 import { PHOTO_PAGE_AGENT_TOOLS, PHOTO_TEACHING_PAGE_TOOLS } from '../src/student/photo-study/photo-agent-tools'
-import { photoPageClosedQuestions, photoPagePreview } from '../src/student/photo-study/photo-page-preview'
+import { PhotoPageQuestionStream, readClosedPhotoPageQuestion, renderPhotoPageQuestion } from '../src/student/photo-study/photo-page-preview'
 import {
   PHOTO_PROGRESS_CARD_SCHEMA, decodePhotoProgressCard, PHOTO_ASSESSMENT_SCHEMA, PHOTO_REVIEW_CARD_SCHEMA, PHOTO_TRANSCRIBE_COMMAND_SCHEMA, PHOTO_TRANSCRIBE_STREAM_COMMAND_SCHEMA, PHOTO_REVIEW_COMMAND_SCHEMA,
   PHOTO_SOURCE_SCHEMA, PHOTO_REVIEW_SCHEMA, PHOTO_PAGE_AGENT_SCHEMA, PHOTO_AGENT_VIEW_SCHEMA,
@@ -105,8 +105,10 @@ test('a word-form passage is held back when the tool returns only one of its num
   const item = { questionKey: 'cloze', questionNo: 'III', card: { ...review.card, title: passage, type: 'fill_blank', subject: '英语', userAnswer: '' }, assessment, answerStatus: 'blank', complete: true, missing: [] }
   const split = { ...item, questionNo: '3', card: { ...item.card, title: passage + '\n\n3. ______' } }
   const splitMidStream = '{"questions":[' + JSON.stringify(split)
-  assert.deepEqual(photoPageClosedQuestions(splitMidStream), [])
-  assert.equal(photoPagePreview(splitMidStream), '')
+  const [closed] = new PhotoPageQuestionStream().read(splitMidStream)
+  assert.ok(closed?.question)
+  assert.equal(readClosedPhotoPageQuestion(closed.question), null)
+  assert.equal(renderPhotoPageQuestion(closed.question, closed.index), '')
 
   for (const [tool] of [PHOTO_PAGE_AGENT_TOOLS, PHOTO_TEACHING_PAGE_TOOLS]) {
     const badOutput = tool.decode({ questions: [split] })
@@ -121,7 +123,7 @@ test('a word-form passage is held back when the tool returns only one of its num
       const decoded = tool.decode(value)
       assert.ok(decoded)
       assert.equal(tool.validate!(decoded), null)
-      assert.deepEqual(photoPageClosedQuestions(JSON.stringify(value)), [question])
+      assert.deepEqual(new PhotoPageQuestionStream().read(JSON.stringify(value)).map(({ question }) => readClosedPhotoPageQuestion(question)), [question])
     }
   }
 })

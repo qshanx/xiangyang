@@ -1,7 +1,7 @@
 import { incorrectPhotoMileageMap, photoMileageStem } from './fixtures/photo-mileage-learning-map'
 import 'reflect-metadata'
 import { liveIntervalMistake, liveIntervalStem } from './fixtures/photo-practice-first-answer'
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
@@ -1304,6 +1304,13 @@ function crossPageScenarios() {
       answer:'26', explanation:'（9+4）×2=26 厘米。',
     },
     {
+      id:'已核验单选首答', questionNo:3, pages:['fixed-q3-verified-choice'], images:[diagramSource],
+      original:'下图是一个长方形，长 8 厘米、宽 5 厘米，求它的周长。',
+      prompt:'一个长方形花坛长 12 米、宽 7 米，求它的面积。',
+      answer:'B', explanation:'面积等于长乘宽，12×7=84 平方米。',
+      options:['38 平方米','84 平方米','19 平方米','72 平方米'].map((content,index)=>({label:'ABCD'[index],content})),
+    },
+    {
       id:'PHOTO-05', questionNo:1, pages:['B-01','B-02','B-03'], images:['B-01','B-02','B-03'].map(file),
       original:text('B-Q1').stem,
       prompt:'一个长方形的长是 8 厘米，宽是 5 厘米。它的周长是 ______ 厘米（只填数值）。',
@@ -1395,7 +1402,7 @@ function crossPageScenarios() {
       const known = additionalCases.find(item => item.prompt === request.prompt && item.options)
       const correct = known?.answer || (request.prompt === variantQ8 ? 'A' : undefined)
       assert.ok(correct, 'only a known synthetic exercise can request a choice check')
-      return respond({ optionChecks: request.options.map(({ label }) => ({ label, correct: label === correct })) })
+      return respond({ optionChecks: request.options.map(({ label }) => ({ label, correct: label === correct })), explanation: known?.explanation })
     }
     const exercise = additionalCases.find(item => request?.intent === 'start_practice' && seen[0] === item.pages[0] && input.includes(item.original)
       || request?.currentQuestion?.stem === item.prompt)
@@ -1830,20 +1837,35 @@ function crossPageScenarios() {
    t.diagnostic('issue #991: same recurrence card accepts a correction after refresh, preserves both receipts once, completes and survives re-entry')
 
    if (!registeredSource && !diagramSource) return
-   assert.ok(registeredSource && diagramSource, 'fixed five require both registered source images')
    for (const [image, hash] of [
     [registeredSource,'7e1917924b99684783a06be5278535bb1956fc9b36c5645217783aea04816704'],
     [diagramSource,'097462943bc6113b8006a66fe56b1edea90d95d94dc8a2a474a3693bb8bcb94f'],
-   ]) assert.equal(createHash('sha256').update(await readFile(image)).digest('hex'),hash)
+   ]) {
+    if (image) assert.equal(createHash('sha256').update(await readFile(image)).digest('hex'),hash)
+   }
 
-   for (const exercise of additionalCases) await t.test(exercise.id, async () => {
+   for (const exercise of additionalCases.filter(item => !item.images.every(Boolean))) t.diagnostic(exercise.id + ': registered source unavailable')
+   for (const exercise of additionalCases.filter(item => item.images.every(Boolean))) await t.test(exercise.id, async (exerciseTest: TestContext) => {
+    const recordingPath = exercise.id === 'PHOTO-04' ? process.env.PHOTO_FIXED_FIVE_RECORDING : undefined
+    const pauseForRecording = () => recordingPath ? new Promise(resolve => setTimeout(resolve, 1_100)) : undefined
+    if (recordingPath) {
+      const recording = await page.screencast({ path: recordingPath, fps: 15, overwrite: true })
+      exerciseTest.after(() => recording.stop())
+    }
     order = [...exercise.pages]
     seen = []
     await page.goto(base+'/student/photo-study?mode=teacher',{waitUntil:'domcontentloaded'})
     const upload = await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')
+    await pauseForRecording()
     await upload.uploadFile(...exercise.images)
-    await until(()=>seen.length===exercise.pages.length)
+    await until(() => seen.length >= exercise.pages.length).catch(async error => {
+      await shot(exercise.id + '-识别受阻')
+      const state = await page.$eval('main', (node: Element) => (node.textContent || '').slice(0, 400))
+      throw new Error(`${error.message}; model calls: ${seen.join(', ') || 'none'}; page: ${state}`)
+    })
+    assert.deepEqual(seen, exercise.pages)
     await page.waitForFunction(()=>!!document.querySelector('.desktop-record nav button') && !document.querySelector('.desktop-recognition-progress'))
+    await pauseForRecording()
     if (exercise.pages.length > 1) {
       await click('.page-switch button:first-child')
       assert.match(await page.$eval('.linked-answer', node=>node.textContent), /22厘米/)
@@ -1878,13 +1900,21 @@ function crossPageScenarios() {
     assert.equal(opened.prompt,exercise.prompt)
     assert.deepEqual(opened.responses,[])
     await shot(exercise.id+'-首张题卡')
+    await pauseForRecording()
     if (exercise.options) await click(input); else await page.locator(input).fill(exercise.answer)
+    const modelCallsBeforeSubmit = coachInputs.length
     await click(submitAnswer)
     const graded = await until(async()=>{const state=await snapshot();return state.dialoguePractice.rounds[0].responses.length&&state})
     assert.deepEqual(graded.dialoguePractice.rounds.map(round=>[round.id,round.responses.map(receipt=>receipt.verdict)]),[[opened.id,['correct']]])
+    if (exercise.pages[0] === 'fixed-q3-verified-choice') {
+      assert.match(JSON.stringify(graded.dialoguePractice.rounds[0].responses[0]), /面积等于长乘宽/)
+      assert.equal(coachInputs.length, modelCallsBeforeSubmit, '学生提交后复用独立核验，无模型请求')
+      assert.doesNotMatch(JSON.stringify(opened), /independentChoiceCheck|fingerprint|面积等于长乘宽/)
+    }
     assert.equal(graded.canComplete,true)
     await go(completeQuestion)
     await shot(exercise.id+'-首次判对')
+    await pauseForRecording()
     await click(completeQuestion)
     await returnCompletedToBatch(session.pathname, source)
     const finished = await snapshot()
@@ -1897,6 +1927,7 @@ function crossPageScenarios() {
     assert.deepEqual(restarted.completion,finished.completion)
     assert.deepEqual(restarted.dialoguePractice.rounds,graded.dialoguePractice.rounds)
     await shot(exercise.id+'-完成后重进')
+    await pauseForRecording()
     t.diagnostic(exercise.id+': registered original image; correct first answer, completion, and the same round and receipt on re-entry')
    })
   }
