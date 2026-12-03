@@ -54,7 +54,8 @@ export function englishUnitPageNumbers(text: string): number[] {
 }
 
 export function englishUnitHeadings(text: string, unit: number): string[] {
-  const normalized = text.normalize('NFKC')
+  // Older PDF imports can contain the exact same one-line bookmark as both label and title.
+  const normalized = text.normalize('NFKC').replace(/^([ \t]*Unit\s+\d+\b[^\r\n]{1,200}?)\s+\1$/iu, '$1')
   const markers = [...normalized.matchAll(englishUnitPageMarker)]
   return markers.flatMap((marker, index) => {
     if (Number(marker[1]) !== unit) return []

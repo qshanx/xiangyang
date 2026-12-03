@@ -54,6 +54,8 @@ test('textbook changes select a nonempty textbook suite while shared services re
     'backend/scripts/import-grade7-math-triangle-review-candidate.ts',
     'backend/test/textbook-rag-quality.spec.ts',
     'backend/test/grade7-upper-english-review-reconciliation.spec.ts',
+    'backend/scripts/audit-coach-textbook-readiness.ts',
+    'scripts/import-textbook-pdf.mjs',
   ]) assert.equal(classify([file]), 'backend-textbook', file)
   for (const file of ['backend/src/rag/retrieval.service.ts', 'backend/src/knowledge-admin/document-version-artifact-compiler.ts', 'backend/src/knowledge-admin/document-versioning.service.ts', 'backend/prisma/schema.prisma']) {
     assert.equal(classify([file]), 'backend', file)

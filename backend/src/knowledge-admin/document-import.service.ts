@@ -1,12 +1,13 @@
 import { ConflictException, Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common'
 import { createHash } from 'node:crypto'
 import { PrismaClient } from '@prisma/client'
-import { DocumentParserService } from '../document-parser/document-parser.service'
+import { DocumentParserService, type PdfParseResult } from '../document-parser/document-parser.service'
 import { OcrService } from '../ocr/ocr.service'
 import {
   DOCUMENT_VERSION_ARTIFACT_COMPILER,
   DocumentVersionArtifactCandidate,
   DocumentVersionArtifactCompiler,
+  type DocumentVersionArtifactCompileResult,
   ParsedDocumentCandidate,
 } from './document-version-artifact-compiler'
 import {
@@ -19,6 +20,7 @@ import {
 import { EmbeddingService } from '../rag/embedding.service'
 import { EmbeddingError } from '../learning-core/ports/embedding.port'
 import { textbookEmbeddingTarget } from '../rag/textbook-embedding-policy'
+import { assertWritablePdfRoot, pdfRootSelection, samplePhysicalPages, TEXTBOOK_PDF_PARSER, type PdfTocEntry, type TextbookPdfCompileOptions } from './textbook-pdf-pages'
 import {
   DOCUMENT_VERSION_QUALITY_POLICY_VERSION,
   DocumentVersionQualityReviewService,
@@ -58,6 +60,8 @@ type VersionedCandidateCompileInput = {
   stagingObjectRef: string
   /** Only the verified-textbook command path may supply this pure candidate. */
   parsed?: ParsedDocumentCandidate
+  physicalPdf?: TextbookPdfCompileOptions
+  previousVersionRef?: string
   promotionWork?: DocumentPromotionWork
   receipt?: { commandRef: string; expectedStateVersion: number; retryStateVersion?: number }
   onStage?: (stage: 'validating' | 'quality_review' | 'embedding' | 'retrieval_validation') => Promise<void>
@@ -120,6 +124,10 @@ export class DocumentImportService {
     return this.compileVersionedCandidate(input)
   }
 
+  compileTextbookPdf(input: VersionedCandidateCompileInput & { physicalPdf: TextbookPdfCompileOptions }) {
+    return this.compileVersionedCandidate(input)
+  }
+
   private async execute(documentId: number, strategy: DocumentImportStrategy): Promise<DocumentImportResult> {
     const document = await this.prisma.knowledgeDocument.findUnique({ where: { id: documentId } })
     if (!document) throw new NotFoundException('文档不存在')
@@ -138,20 +146,13 @@ export class DocumentImportService {
       pagesProcessed = ocrResult.pagesProcessed
       textLength = ocrResult.textLength
     } else {
-      await this.parser.parseDocument(documentId)
-      let updated = await this.readDocument(documentId)
-
-      if (strategy === 'automatic' && document.fileType === 'pdf' && this.shouldTryOcr(updated)) {
-        ocrAttempted = true
-        const ocrResult = await this.ocr.ocrDocument(documentId)
-        if (ocrResult.success) {
-          processedBy = 'parser_then_ocr'
-          pagesProcessed = ocrResult.pagesProcessed
-          textLength = ocrResult.textLength
-          updated = await this.readDocument(documentId)
-        } else {
-          ocrError = ocrResult.error || 'OCR处理失败'
-        }
+      const parsed = await this.parser.parseDocument(documentId)
+      if (parsed && parsed.pdfPages) {
+        const pages = parsed.pdfPages
+        pagesProcessed = pages.processed
+        ocrAttempted = pages.ocrPages > 0
+        if (pages.ocrSucceeded > 0) processedBy = 'parser_then_ocr'
+        if (pages.unavailablePages > 0) ocrError = `${pages.unavailablePages} 个 PDF 物理页未能完成识别`
       }
     }
 
@@ -170,10 +171,6 @@ export class DocumentImportService {
       ...(pagesProcessed === undefined ? {} : { pagesProcessed }),
       ...(textLength === undefined ? {} : { textLength }),
     }
-  }
-
-  private shouldTryOcr(document: { totalChunks: number; qualityStatus: number | null }): boolean {
-    return document.totalChunks === 0 || document.qualityStatus === 3
   }
 
   private async readDocument(documentId: number) {
@@ -217,7 +214,8 @@ export class DocumentImportService {
       where: { id: input.documentId },
       include: {
         knowledgeBase: { select: { textbookId: true } },
-        currentReadyVersion: { select: { versionRef: true } },
+        currentReadyVersion: { select: { versionRef: true, parserVersion: true } },
+        ...(input.physicalPdf ? { _count: pdfRootSelection._count } : {}),
       },
     })
     if (!document) throw new NotFoundException('文档不存在')
@@ -226,7 +224,7 @@ export class DocumentImportService {
       documentId: input.documentId,
       stagingObjectRef: input.stagingObjectRef,
     })
-    const documentKind = document.knowledgeBase?.textbookId ? 'textbook' as const : 'generic' as const
+    const documentKind = input.physicalPdf || document.knowledgeBase?.textbookId ? 'textbook' as const : 'generic' as const
     const source = {
       filePath: staged.trustedPath,
       storageObjectRef: staged.expectedStorageObjectRef,
@@ -235,12 +233,23 @@ export class DocumentImportService {
       sizeBytes: staged.sizeBytes,
       sha256: staged.sha256,
     }
-    const compiled = await this.artifactCompiler.compile({
-      documentId: input.documentId,
-      documentKind,
-      source,
-      ...(input.parsed ? { parsed: input.parsed } : {}),
-    })
+    const compileInput = { documentId: input.documentId, documentKind, source, ...(input.parsed ? { parsed: input.parsed } : {}) }
+    let compiled: DocumentVersionArtifactCompileResult
+    if (input.physicalPdf) {
+      assertWritablePdfRoot(document)
+      if (!this.embedder || this.embedder.isLexicalMode()) return { status: 'candidate_failed', failureCode: 'PDF_VECTOR_TARGET_REQUIRED' }
+      const bookmarks: PdfTocEntry[] = []
+      const previous = input.previousVersionRef
+        ? await this.recoverPhysicalPages(input.documentId, input.previousVersionRef, source.sha256, bookmarks)
+        : undefined
+      const pdf = previous ?? await this.parser.parsePdf(source.filePath, input.physicalPdf.toc ? undefined : bookmarks)
+      if (pdf.pdfPageFailures.length) {
+        const first = pdf.pdfPageFailures[0]
+        return { status: 'candidate_failed', failureCode: `${first.reason}:${first.pageNumber}` }
+      }
+      await input.physicalPdf.onStage?.('parsed')
+      compiled = { ok: true, candidate: this.artifactCompiler.compilePhysicalPdf(compileInput, pdf, input.physicalPdf.toc ?? bookmarks) }
+    } else compiled = await this.artifactCompiler.compile(compileInput)
     if (!compiled.ok) return { status: 'candidate_failed', failureCode: compiled.failureCode }
     await input.onStage?.('validating')
 
@@ -271,48 +280,82 @@ export class DocumentImportService {
       ? await this.versioning.beginReceiptBound({ ...beginInput, commandRef: input.receipt.commandRef, expectedReceiptStateVersion: input.receipt.expectedStateVersion, leaseExpiresAt: new Date(Date.now() + 5 * 60_000) })
       : await this.versioning.begin(beginInput)
     if (attempt.status !== 'building') {
-      return { status: 'ready', versionRef: attempt.versionRef }
+      return attempt.status === 'ready'
+        ? { status: 'ready', versionRef: attempt.versionRef }
+        : { status: 'candidate_failed', failureCode: 'VERSIONED_PIPELINE_FAILED' }
     }
-    if (!attempt.attemptToken) throw new ConflictException('版本 worker attempt 缺少令牌')
+    const { attemptToken } = attempt
+    const lifecycle = this.versioning
+    if (!attemptToken) throw new ConflictException('版本 worker attempt 缺少令牌')
 
-    const writeInput: any = this.bindCandidate(
-      compiled.candidate,
-      attempt.versionRef,
-      attempt.attemptToken,
-      attempt.stateVersion,
-    )
-    if (input.receipt) writeInput.receiptGuard = { commandRef: input.receipt.commandRef, expectedReceiptStateVersion: input.receipt.expectedStateVersion + 1, leaseToken: attempt.attemptToken }
-    const written = await this.versioning.writeArtifacts(writeInput)
-    if (retrieval.mode === 'vector') {
-      try {
-        await input.onStage?.('quality_review')
-        await this.completeVersionedVectorGate({
-          versionRef: attempt.versionRef,
-          attemptToken: attempt.attemptToken,
-          chunks: writeInput.chunks,
-          modelAlias: retrieval.model,
-          dimension: retrieval.dimension,
-          scopedTarget,
-          onStage: input.onStage,
-        })
-      } catch (error: any) {
-        const failureCode = this.versionedFailureCode(error)
-        const receiptGuard = input.receipt
-          ? { commandRef: input.receipt.commandRef, expectedReceiptStateVersion: input.receipt.expectedStateVersion + 2, leaseToken: attempt.attemptToken }
-          : undefined
-        await this.versioning.markFailed(attempt.versionRef, attempt.attemptToken, written.stateVersion, failureCode, receiptGuard).catch(() => undefined)
-        return { status: 'candidate_failed', failureCode }
+    const publish = async (): Promise<VersionedCandidateCompileResult> => {
+      const writeInput: any = this.bindCandidate(
+        compiled.candidate,
+        attempt.versionRef,
+        attemptToken,
+        attempt.stateVersion,
+      )
+      if (input.receipt) writeInput.receiptGuard = { commandRef: input.receipt.commandRef, expectedReceiptStateVersion: input.receipt.expectedStateVersion + 1, leaseToken: attemptToken }
+      const written = await lifecycle.writeArtifacts(writeInput)
+      await input.physicalPdf?.onStage?.('chunked')
+      if (retrieval.mode === 'vector') {
+        try {
+          await input.onStage?.('quality_review')
+          await this.completeVersionedVectorGate({
+            versionRef: attempt.versionRef,
+            attemptToken,
+            chunks: writeInput.chunks,
+            modelAlias: retrieval.model,
+            dimension: retrieval.dimension,
+            scopedTarget,
+            physicalPdf: input.physicalPdf,
+            onStage: input.onStage,
+          })
+        } catch (error: any) {
+          const failureCode = this.versionedFailureCode(error)
+          const receiptGuard = input.receipt
+            ? { commandRef: input.receipt.commandRef, expectedReceiptStateVersion: input.receipt.expectedStateVersion + 2, leaseToken: attemptToken }
+            : undefined
+          await lifecycle.markFailed(attempt.versionRef, attemptToken, written.stateVersion, failureCode, receiptGuard).catch(() => undefined)
+          return { status: 'candidate_failed', failureCode }
+        }
       }
+      const promoteInput: any = {
+        versionRef: attempt.versionRef,
+        attemptToken,
+        expectedStateVersion: written.stateVersion,
+        expectedCurrentVersionRef: document.currentReadyVersion?.versionRef ?? null,
+      }
+      if (input.receipt) promoteInput.receiptGuard = { commandRef: input.receipt.commandRef, expectedReceiptStateVersion: input.receipt.expectedStateVersion + 2, leaseToken: attemptToken }
+      const promoted = await lifecycle.promoteDocument(promoteInput, input.promotionWork)
+      return { status: promoted.status, versionRef: promoted.versionRef }
     }
-    const promoteInput: any = {
-      versionRef: attempt.versionRef,
-      attemptToken: attempt.attemptToken,
-      expectedStateVersion: written.stateVersion,
-      expectedCurrentVersionRef: document.currentReadyVersion?.versionRef ?? null,
+    if (input.physicalPdf && input.receipt) return lifecycle.withReceiptHeartbeat(input.receipt.commandRef, attempt.versionRef, attemptToken, publish)
+    return publish()
+  }
+
+  /** A failed, receipt-bound candidate already has the original PDF's parsed pages.
+   * Verify each saved page before reusing OCR output on the same job revision. */
+  private async recoverPhysicalPages(documentId: number, versionRef: string, sourceHash: string, bookmarks: PdfTocEntry[]): Promise<PdfParseResult | undefined> {
+    const row = await this.prisma.knowledgeDocumentVersion.findFirst({
+      where: { documentId, versionRef, status: 'failed', sourceFileHash: sourceHash, parserVersion: TEXTBOOK_PDF_PARSER },
+      select: { artifactManifest: true, contents: { orderBy: { sortOrder: 'asc' }, select: { pageNumber: true, sortOrder: true, content: true, contentHash: true, metadata: true } },
+        outlines: { orderBy: { sortOrder: 'asc' }, select: { pageStart: true, chapterTitle: true, sections: { orderBy: { sortOrder: 'asc' }, select: { sectionTitle: true, pageNumber: true } } } } },
+    })
+    if (!row?.artifactManifest) return undefined
+    const proof = (row.artifactManifest as any).physicalPdf
+    if (proof?.sourceHash !== sourceHash || proof.parserVersion !== TEXTBOOK_PDF_PARSER || proof.pageCount !== row.contents.length) return undefined
+    const contents: PdfParseResult['contents'] = []
+    for (const page of row.contents) {
+      if (page.pageNumber !== contents.length + 1 || page.sortOrder !== contents.length
+        || createHash('sha256').update(page.content).digest('hex') !== page.contentHash) return undefined
+      contents.push({ type: 'PAGE', pageNumber: page.pageNumber, content: page.content, sectionIndex: page.sortOrder, metadata: page.metadata as Record<string, unknown> })
     }
-    if (input.receipt) promoteInput.receiptGuard = { commandRef: input.receipt.commandRef, expectedReceiptStateVersion: input.receipt.expectedStateVersion + 2, leaseToken: attempt.attemptToken }
-    const promoted = await this.versioning.promoteDocument(promoteInput, input.promotionWork)
-    return { status: promoted.status, versionRef: promoted.versionRef }
+    for (const chapter of row.outlines) {
+      if (chapter.pageStart == null || chapter.sections.some(section => section.pageNumber == null)) return undefined
+      bookmarks.push({ page: chapter.pageStart, title: chapter.chapterTitle, children: chapter.sections.map(section => ({ page: section.pageNumber!, title: section.sectionTitle })) })
+    }
+    return { contents, pageCount: contents.length, fullText: contents.map(page => page.content).join('\n'), pdfPageFailures: [] }
   }
 
   private versionedRetrievalTarget(): { mode: 'lexical' } | { mode: 'vector'; model: string; dimension: number } {
@@ -328,7 +371,7 @@ export class DocumentImportService {
       .digest('hex')
   }
 
-  private async completeVersionedVectorGate(input: { versionRef: string; attemptToken: string; chunks: Array<{ chunkIndex: number; contentHash: string; content: string }>; modelAlias: string; dimension: number; scopedTarget?: { modelAlias: string; dimension: number; qualityModelAlias: string }; onStage?: VersionedCandidateCompileInput['onStage'] }) {
+  private async completeVersionedVectorGate(input: { versionRef: string; attemptToken: string; chunks: Array<{ chunkIndex: number; contentHash: string; content: string }>; modelAlias: string; dimension: number; scopedTarget?: { modelAlias: string; dimension: number; qualityModelAlias: string }; onStage?: VersionedCandidateCompileInput['onStage']; physicalPdf?: TextbookPdfCompileOptions }) {
     if (!this.embedder || !this.qualityReview || !this.versioning) throw new ConflictException('版本化质量或向量 capability 未装配')
     const review = await this.qualityReview.review(input.versionRef, input.scopedTarget?.qualityModelAlias)
     if (review.status !== 'approved') throw new ConflictException(review.failureCode || 'QUALITY_REVIEW_REJECTED')
@@ -369,7 +412,19 @@ export class DocumentImportService {
       vectors: vectorRows,
     }))
     await input.onStage?.('retrieval_validation')
-    await this.versionedVectorStage('RETRIEVAL_VALIDATION_FAILED', () => this.assertVersionedRetrieval(input, rows, vectors))
+    let vectorsToCheck = vectors
+    if (input.physicalPdf) {
+      await input.physicalPdf.onStage?.('embedded')
+      const persisted = await this.prisma.documentEmbeddingVector.findMany({
+        where: { embeddingGeneration: { embeddingGenerationRef: attempt.embeddingGenerationRef } },
+        select: { chunkId: true, vector: true },
+      })
+      const byChunk = new Map(persisted.map(row => [row.chunkId, row.vector]))
+      vectorsToCheck = rows.map((row: any) => byChunk.get(row.id))
+      if (vectorsToCheck.some(vector => !Array.isArray(vector) || vector.length !== input.dimension)) throw new Error('VECTOR_INTEGRITY_MISMATCH')
+    }
+    await this.versionedVectorStage('RETRIEVAL_VALIDATION_FAILED', () => this.assertVersionedRetrieval(input, rows, vectorsToCheck))
+    await input.physicalPdf?.onStage?.('verified')
     await this.versionedVectorStage('VECTOR_PROMOTION_FAILED', () => this.versioning!.promoteRetrieval({
       embeddingGenerationRef: attempt.embeddingGenerationRef,
       attemptToken: attempt.attemptToken,
@@ -381,17 +436,23 @@ export class DocumentImportService {
   private async versioningVectorRows(versionRef: string, modelAlias: string, dimension: number) {
     const version = await (this.prisma as any).knowledgeDocumentVersion.findUnique({
       where: { versionRef },
-      select: { id: true, retrievalModelAlias: true, retrievalDimension: true, chunks: { orderBy: { chunkIndex: 'asc' }, select: { id: true, chunkIndex: true, content: true, contentHash: true } } },
+      select: { id: true, retrievalModelAlias: true, retrievalDimension: true, chunks: { orderBy: { chunkIndex: 'asc' }, select: { id: true, chunkIndex: true, content: true, contentHash: true, metadata: true } } },
     })
     if (!version || version.retrievalModelAlias !== modelAlias || version.retrievalDimension !== dimension || version.chunks.length === 0) throw new ConflictException('VECTOR_SOURCE_DRIFT')
     return version.chunks
   }
 
-  private async assertVersionedRetrieval(input: { chunks: Array<{ chunkIndex: number; content: string }>; scopedTarget?: { modelAlias: string; dimension: number } }, rows: Array<{ chunkIndex: number; content: string }>, documentVectors?: number[][]) {
+  private async assertVersionedRetrieval(input: { chunks: Array<{ chunkIndex: number; content: string }>; scopedTarget?: { modelAlias: string; dimension: number }; physicalPdf?: TextbookPdfCompileOptions }, rows: Array<{ chunkIndex: number; content: string; metadata?: { pageStart?: number } }>, documentVectors?: number[][]) {
     if (!this.embedder || rows.length !== input.chunks.length) throw new ConflictException('RETRIEVAL_VALIDATION_FAILED')
-    const anchors = rows.length <= 3 ? rows : [rows[0], rows[Math.floor(rows.length / 2)], rows.at(-1)!]
+    let anchors = rows.length <= 3 ? rows : [rows[0], rows[Math.floor(rows.length / 2)], rows.at(-1)!]
+    if (input.physicalPdf) {
+      const pages = rows.map(row => row.metadata?.pageStart)
+      if (pages.some(page => !Number.isSafeInteger(page) || page! < 1)) throw new Error('PDF_PAGE_PROVENANCE_INVALID')
+      anchors = samplePhysicalPages(pages as number[]).map(page => rows.find(row => row.metadata?.pageStart === page)!)
+    }
     for (const anchor of anchors) {
-      const query = anchor.content.slice(0, 180)
+      const offset = input.physicalPdf ? Math.max(0, Math.floor((anchor.content.length - 180) / 2)) : 0
+      const query = anchor.content.slice(offset, offset + 180)
       if (!query.trim()) throw new ConflictException('RETRIEVAL_VALIDATION_FAILED')
       const queryVector = input.scopedTarget
         ? (await this.embedder.embedVersionTexts([query], input.scopedTarget, 'query'))[0]
@@ -403,7 +464,7 @@ export class DocumentImportService {
         const score = this.embedder.cosineSimilarity(queryVector, vectors[index])
         if (score > bestScore) { bestScore = score; bestIndex = index }
       }
-      if (bestIndex < 0 || rows[bestIndex].chunkIndex !== anchor.chunkIndex) throw new ConflictException('RETRIEVAL_VALIDATION_FAILED')
+      if (bestIndex < 0 || (input.physicalPdf ? rows[bestIndex].metadata?.pageStart !== anchor.metadata?.pageStart : rows[bestIndex].chunkIndex !== anchor.chunkIndex)) throw new ConflictException('RETRIEVAL_VALIDATION_FAILED')
     }
   }
 
@@ -416,6 +477,7 @@ export class DocumentImportService {
       'QUALITY_REVIEW_GATEWAY_UNAVAILABLE',
       'QUALITY_REVIEW_INVALID_RESPONSE',
       'QUALITY_REVIEW_REJECTED',
+      'DOCUMENT_VERSION_QUALITY_MODEL_ALIAS_REQUIRED',
       'VECTOR_GENERATION_BEGIN_FAILED',
       'VECTOR_GENERATION_NOT_READY',
       'VECTOR_EMBEDDING_FAILED',

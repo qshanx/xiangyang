@@ -11,7 +11,7 @@ const issue128DatabaseUrl = process.env.ISSUE_B2B_DATABASE_URL
 
 async function createReceiptBoundBuildingAttempt(prisma: PrismaClient, suffix: string, leaseExpiresAt = new Date(Date.now() + 5 * 60_000)) {
   const sourceHash = hash('source:' + suffix)
-  const user = await prisma.user.create({ data: { username: 'issue128receipt_' + suffix, password: 'x', name: 'Issue 128' } })
+  const user = await prisma.user.create({ data: { username: 'issue128receipt_' + hash(suffix).slice(0, 32), password: 'x', name: 'Issue 128' } })
   const kb = await prisma.knowledgeBase.create({ data: { name: 'issue128receipt-' + suffix, createdById: user.id } })
   const document = await prisma.knowledgeDocument.create({ data: {
     knowledgeBaseId: kb.id, fileName: 'source.txt', fileType: 'text/plain', fileSizeBytes: 1,

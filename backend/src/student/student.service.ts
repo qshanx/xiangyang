@@ -7,6 +7,7 @@ import {
 import { studentModelAvailability, studentModelPreference } from '../ai/student-model-selection'
 import { StudentReportTool, reportAttachment } from './student-report-tool'
 import { ConversationContext, buildConversationPrompt, type CoachImageRecognition } from '../rag/conversation-context'
+import { CoachTextbookContext, snapshotReadMode, textbookNotReadyNotice, type TextbookRead } from '../rag/coach-textbook-context'
 import { AI_COACH_INTERACTIVE_QUESTION_PROMPT, AI_COACH_AGENT_INTERACTIVE_QUESTION_PROMPT } from '../rag/ai-learning-coach.prompt'
 import { TEACHING_PRESENTATION_RULES } from '../rag/teaching-presentation.prompt'
 import { CHAT_COMPLETION_PORT, type ChatCompletionPort, type ChatCompletionMessage, type ChatCompletionRequest } from '../learning-core/ports/chat-completion.port'
@@ -15,7 +16,7 @@ import { COACH_UI_TOOL, COACH_SEARCH_TOOL } from '../learning-core/coach-agent/c
 import { modelAgentFingerprint, readVerifiedCoachAgentBinding, sameCoachAgentBinding, type CoachAgentBinding } from '../learning-core/coach-agent/coach-agent-capability'
 import { ChatCompletionError } from '../learning-core/ports/chat-completion.port'
 import { probeCoachAgentCapability } from '../ai-models/coach-agent-capability-probe'
-import { canReuseCoachHistory, coachAgentHistory, coachAgentText, newCoachAgentState, publicCoachAgentMessage, publicCoachAgentUi, readAgentSubmission, readCoachAgentState, submissionFingerprint, supportsCoachAgentUi } from './coach-agent-state'
+import { canReuseCoachHistory, coachAgentHistory, coachAgentText, newCoachAgentState, publicCoachAgentMessage, publicCoachAgentUi, readAgentSubmission, readCoachAgentState, restoredCoachTextbook, submissionFingerprint, supportsCoachAgentUi } from './coach-agent-state'
 import { coachModelCitation, StudentCoachAgentOwner } from './student-coach-agent'
 import { isCoachUiVersion, type CoachAgentUi, type CoachAgentUiUpdate } from '../learning-core/public/v1/coach-agent-ui'
 import { Injectable, Inject, NotFoundException, BadRequestException, ConflictException, Logger, Optional } from '@nestjs/common'
@@ -73,9 +74,17 @@ const submittedAgentUi = Symbol('saved interactive submission')
 type LearningUnitMessageDto = SendMessageDto & {
   contentScope?: ContentScope; taskRef?: string
   [nonStreamingTurn]?: boolean
-  [processTurn]?: { userMessageId: number; assistantMessageId: number; sequence: number; agentRunId?: string; resumeContent?: string; resumeUi?: CoachAgentUi }
+  [processTurn]?: { userMessageId: number; assistantMessageId: number; sequence: number; agentRunId?: string; resumeContent?: string; resumeUi?: CoachAgentUi; textbook?: CoachTextbookContext }
   [recognizedImageContext]?: CoachImageRecognition
   [submittedAgentUi]?: CoachAgentUiUpdate[]
+}
+
+function beginTextbookTurn(dto: LearningUnitMessageDto, kbIds: number[], requestedIds: number[] = kbIds) {
+  const context = new CoachTextbookContext(kbIds)
+  if (requestedIds.length && !kbIds.length) context.observation.failure = 'access_denied'
+  const process = dto[processTurn]
+  if (process) process.textbook = context
+  return context
 }
 
 type StudentV1LearningUnitMessage = {
@@ -553,6 +562,7 @@ export class StudentService {
     if (resolution.kind === 'legacy') return
     if (resolution.kind === 'unavailable') throw new StudentMessageStreamError('COACH_UNAVAILABLE', resolution.message)
     if (dto[processTurn]?.resumeContent !== undefined && resolution.kind !== 'selected') throw new StudentMessageStreamError('COACH_RESUME_UNAVAILABLE', '教练配置已变化，已保存内容保留，请确认模型工具能力后继续。')
+    const textbook = beginTextbookTurn(dto, kbIds)
     let content = resolution.kind === 'clarify' ? resolution.message : ''
     let sources: SourceCitation[] = []
     let verifyPdfCitations = false
@@ -579,6 +589,7 @@ export class StudentService {
         if (cardAnswer.sourceCitations?.length && kbIds.length) sources = await this.sourceCitations.resolveCoachCardSources(cardAnswer, kbIds)
       } else if (article) {
         chunks = article.chunks
+        textbook.observe(chunks, article.textbookRead)
         const stillAccessible = await this.filterAccessibleKbIds(userId, kbIds)
         if (stillAccessible.length !== kbIds.length) {
           throw new StudentMessageStreamError('COACH_MATERIAL_UNAVAILABLE', '当前教材暂不可用，请选择已就绪的教材后重试。')
@@ -590,7 +601,7 @@ export class StudentService {
         }
       } else if (!instruction.requiresKnowledgeBase && kbIds.length > 0 && freshOrdinaryTurn && !dto.agentSubmission) {
         const retrievalHistory = historyMessages.filter(row => !row.contextKind)
-        const material = await this.retrieval.readConversationContext(dto.content, kbIds, retrievalHistory, [], false)
+        const material = await textbook.resolve(() => this.retrieval.readConversationContext(dto.content, kbIds, retrievalHistory, [], false))
         sources = await this.sourceCitations.resolve(material.chunks)
         const stillAccessible = await this.filterAccessibleKbIds(userId, kbIds)
         if (stillAccessible.length !== kbIds.length) {
@@ -604,22 +615,19 @@ export class StudentService {
 本轮没有可核验的教材片段，不得声称引用教材。`
       } else if (instruction.requiresKnowledgeBase && process?.resumeContent === undefined) {
         const stillAccessible = await this.filterAccessibleKbIds(userId, kbIds)
-        if (!kbIds.length || stillAccessible.length !== kbIds.length || !(await this.embedder.areKnowledgeBasesReady(kbIds))) {
+        if (!kbIds.length || stillAccessible.length !== kbIds.length) {
           throw new StudentMessageStreamError('COACH_MATERIAL_UNAVAILABLE', '当前教材暂不可用，请选择已就绪的教材后重试。')
         }
-        if (dto.contentScope) {
-          const scoped = await this.resolveScopedContent(userId, kbIds, dto.content, dto.contentScope, 5)
-          chunks = scoped?.chunks || []
-          sources = scoped?.sources || []
-        } else {
-          const documents = await this.prisma.knowledgeDocument.findMany({
-            where: { knowledgeBaseId: { in: kbIds }, qualityStatus: { not: 3 } }, select: { id: true },
-          })
-          if (documents.length) chunks = await this.retrieval.retrieve(dto.content, kbIds, 5, documents.map(d => d.id))
-          sources = await this.sourceCitations.resolve(chunks)
+        const material = await this.resolveLearningTextbook(textbook, userId, dto.content, 5, dto.contentScope)
+        chunks = material.chunks
+        sources = material.sources
+        if (!chunks.length && !material.textbookRead?.failure) throw new StudentMessageStreamError('COACH_MATERIAL_UNAVAILABLE', '当前教材中没有找到支持这次提问的资料，请补充具体问题。')
+        if (material.textbookRead?.failure && material.textbookRead.failure !== 'not_ready') {
+          throw new StudentMessageStreamError('COACH_MATERIAL_UNAVAILABLE', '当前教材暂不可用，请选择已就绪的教材后重试。')
         }
-        if (!chunks.length) throw new StudentMessageStreamError('COACH_MATERIAL_UNAVAILABLE', '当前教材中没有找到支持这次提问的资料，请补充具体问题。')
       }
+      if (process?.resumeContent === undefined) textbook.sources(sources)
+      if (textbook.observation.failure === 'not_ready') articleNotice = textbookNotReadyNotice
       if (articleNotice) {
         content = articleNotice
         sources = []
@@ -674,7 +682,7 @@ export class StudentService {
     const persistence = await this.persistLearningUnitTurn({
       sessionId: session.id, userId, expectedSessionKbIds: session.selectedKbIds,
       expectedInstructionVersionId: resolution.kind === 'selected' ? resolution.instruction.versionId : undefined,
-      dto, studentName, assistantContent: content, responseSources, evidenceContext, incorrectCoachAnswer, signal,
+      dto, studentName, assistantContent: content, responseSources, evidenceContext, incorrectCoachAnswer, signal, textbook,
     })
     const replay = persistence.kind === 'replay' ? persistence.response : null
     const turn = persistence.kind === 'recorded' ? persistence.turn : null
@@ -791,8 +799,9 @@ export class StudentService {
     }
 
     selectedKbIds = kbList.map(kb => kb.id)
+    const textbook = beginTextbookTurn(dto, selectedKbIds, this.parseSessionKbIds(session.selectedKbIds))
     const conversationTurn = await this.conversation.prepare({
-      sessionId, knowledgeBaseIds: selectedKbIds, question: dto.content,
+      sessionId, knowledgeBaseIds: selectedKbIds, question: dto.content, textbook,
       excludeMessageId: dto[processTurn]?.userMessageId, beforeSequence: dto[processTurn]?.sequence,
       hasCurrentImages: dto.attachments?.some(att => att.type === 'image'),
       allowPageEvidence: !dto.attachments?.length && !dto.agentSubmission && dto[processTurn]?.resumeContent === undefined,
@@ -858,13 +867,17 @@ export class StudentService {
     }
     this.logger.log(`[sendMessage] selectedKbIds=${JSON.stringify(selectedKbIds)}`)
 
-    if (selectedKbIds.length > 0 && !dto.contentScope && !dto.learningMode && !dto.taskRef) {
+    if (textbook.observation.failure === 'not_ready') {
+      answer = textbookNotReadyNotice
+      responseLength = answer.length
+    } else if (selectedKbIds.length > 0 && !dto.contentScope && !dto.learningMode && !dto.taskRef) {
       const { options } = conversationTurn
       let { chunks } = conversationTurn
       const cardAnswer = options.historyMessages?.find(row => row.contextKind === 'coach-answer' && row.coachAnswer?.question.type === 'single_choice')?.coachAnswer
       candidateSources = cardAnswer
         ? (cardAnswer.sourceCitations?.length ? await this.sourceCitations.resolveCoachCardSources(cardAnswer, selectedKbIds) : [])
         : await this.sourceCitations.resolve(chunks)
+      textbook.sources(candidateSources)
       verifyPdfCitations = !cardAnswer && !dto.agentSubmission
       const pageReply = verifiedTextbookPageReply(conversationTurn.pageEvidence, conversationTurn.pageEvidenceNotice, candidateSources)
       const originalPagesKbId = verifyPdfCitations && !conversationTurn.articleFocused && !conversationTurn.pageEvidence
@@ -874,10 +887,12 @@ export class StudentService {
         ? { content: missingChapter, sources: [] }
         : await this.resolveOriginalPageRequest(dto.content, historyMessages, chunks, candidateSources, originalPagesKbId)
       if (pageReply) {
+        textbook.pages(pageReply.sources)
         answer = pageReply.content
         candidateSources = pageReply.sources
         responseLength = answer.length
       } else if (originalPageReply) {
+        textbook.pages(originalPageReply.sources)
         answer = originalPageReply.content
         originalPageSources = originalPageReply.sources
         responseLength = answer.length
@@ -888,6 +903,7 @@ export class StudentService {
           ? englishUnitExample(dto.content) : undefined
         if (unit !== undefined) {
           const pages = await this.sourceCitations.prepareUnitExamplePages(unit, selectedKbIds[0], chunks, candidateSources)
+          textbook.pages(pages.sources)
           chunks = pages.chunks
           candidateSources = pages.sources
           options.conversationBackground = '教材依据以本轮核对的单页正文和来源为准。正文没有支持时说明资料不足。'
@@ -948,35 +964,15 @@ export class StudentService {
         }
       }
     } else {
-      if (!(await this.embedder.areKnowledgeBasesReady(selectedKbIds))) {
-        this.logger.warn(`[sendMessage] knowledge_base_not_ready sessionId=${sessionId} count=${selectedKbIds.length}`)
-        throw new StudentMessageStreamError('KNOWLEDGE_BASE_UNAVAILABLE', '当前知识库的语义索引尚未就绪，请稍后再试或联系老师重建索引。')
+      const retrievalQuestion = dto.learningMode === 'socratic_guidance' && dto.learningTarget
+        ? `${dto.learningTarget}\n${dto.content}` : dto.content
+      const material = await this.resolveLearningTextbook(textbook, userId, retrievalQuestion, 10, dto.contentScope)
+      if (material.textbookRead?.failure === 'not_ready') {
+        answer = textbookNotReadyNotice
+        responseLength = answer.length
       } else {
-        const validDocIds = (await this.prisma.knowledgeDocument.findMany({
-        where: { knowledgeBaseId: { in: selectedKbIds }, qualityStatus: { not: 3 } },
-        select: { id: true, fileName: true },
-      }))
-      this.logger.log(`[STUDENT_RAG_TRACE] sessionId=${sessionId} validDocumentCount=${validDocIds.length}`)
-      const validIdList = validDocIds.map(d => d.id)
-      if (validIdList.length === 0) {
-        this.logger.warn(`[sendMessage] 所有文档均为 FAIL，跳过 RAG`)
-        throw new StudentMessageStreamError('KNOWLEDGE_BASE_UNAVAILABLE', '当前选择的知识库未能完整读取，暂时无法准确回答。')
-      } else {
-        this.logger.log(`[sendMessage] 可用文档 ${validIdList.length} 个（排除 qualityStatus=3）`)
-        const retrievalQuestion = dto.learningMode === 'socratic_guidance' && dto.learningTarget
-          ? `${dto.learningTarget}\n${dto.content}`
-          : dto.content
-        const retrievalStartedAt = Date.now()
-        const scoped = dto.contentScope
-          ? await this.resolveScopedContent(userId, selectedKbIds, retrievalQuestion, dto.contentScope, 10)
-          : null
-        const chunks = dto.contentScope
-          ? scoped?.chunks || []
-          : await this.retrieval.retrieve(retrievalQuestion, selectedKbIds, 10, validIdList.length > 0 ? validIdList : undefined)
-        this.logger.log(`[STUDENT_AI_LATENCY] sessionId=${sessionId} mode=chat stage=retrieval_complete elapsedMs=${Date.now() - retrievalStartedAt} chunks=${chunks.length}`)
-        candidateSources = dto.contentScope
-          ? scoped?.sources || []
-          : await this.sourceCitations.resolve(chunks)
+        const { chunks } = material
+        candidateSources = material.sources
         retrievedChunkCount = chunks.length
         this.logger.log(`[sendMessage] retrievedChunkCount=${chunks.length}`)
 
@@ -1043,7 +1039,6 @@ export class StudentService {
           }
         }
       }
-      }
     }
 
     const logEndTime = Date.now()
@@ -1071,6 +1066,7 @@ export class StudentService {
       sessionId,
       userId,
       expectedSessionKbIds: session.selectedKbIds,
+      textbook,
       dto,
       studentName,
       assistantContent: answer,
@@ -1103,6 +1099,7 @@ export class StudentService {
     studentName?: string
     assistantContent: string
     responseSources: SourceCitation[]
+    textbook?: CoachTextbookContext
     evidenceContext?: LearningUnitEvidenceContext
     incorrectCoachAnswer?: VerifiedIncorrectCoachAnswer
     signal?: AbortSignal
@@ -1163,6 +1160,8 @@ export class StudentService {
           }, tx)
           committedContent += coachCardCollectedText
         }
+        const textbook = input.textbook ?? process?.textbook
+        const retrievalData = textbook ? { textbookRetrievalTrace: textbook.finish(responseSources) } : {}
         if (process) {
           const expectedRunId = input.agentCompletion?.runId || process.agentRunId
           const running = expectedRunId ? readCoachAgentState((await tx.chatMessage.findUniqueOrThrow({ where: { id: process.assistantMessageId } })).agentState) : null
@@ -1170,7 +1169,7 @@ export class StudentService {
           if (running) running.status = input.agentCompletion?.waiting ? 'waiting' : 'completed'
           const completed = await tx.chatMessage.updateMany({
             where: { id: process.assistantMessageId, sessionId, contentType: 'process_pending' },
-            data: { content: committedContent, sources: responseSources as any, contentType: null, ...(running ? { agentState: running } : {}) },
+            data: { content: committedContent, sources: responseSources as any, contentType: null, ...retrievalData, ...(running ? { agentState: running } : {}) },
           })
           if (completed.count !== 1) throw new ConflictException('本次回答已结束，请重新提问')
         }
@@ -1183,6 +1182,7 @@ export class StudentService {
             content: committedContent,
             sequence: nextSeq + 1,
             sources: responseSources as any,
+            ...retrievalData,
           },
         })
         const answerIdentity = this.answerIdentityParticipant
@@ -1325,29 +1325,45 @@ export class StudentService {
     })
   }
 
-  private async resolveScopedContent(
-    userId: number,
-    knowledgeBaseIds: number[],
-    query: string,
-    scope: ContentScope,
-    limit: number,
-  ): Promise<{ chunks: ChunkResult[]; sources: SourceCitation[] } | null> {
-    if (!this.contentSupply) return null
-    const resolutions = await Promise.all(knowledgeBaseIds.map(contentId => (
-      this.contentSupply!.resolve({
-        requesterRef: `student:${userId}`,
-        contentRef: `knowledge-base:${contentId}`,
-        query,
-        scope,
-        limit,
+  private async resolveLearningTextbook(
+    textbook: CoachTextbookContext, userId: number, query: string, limit: number, scope?: ContentScope, lookupWord?: string,
+  ) {
+    const kbIds = textbook.kbIds
+    const material = await textbook.resolve(async (): Promise<{
+      chunks: ChunkResult[]; sources?: SourceCitation[]; textbookRead?: TextbookRead
+    }> => {
+      if (scope) {
+        const resolutions = await Promise.all(kbIds.map(contentId => this.contentSupply?.resolve({
+          requesterRef: `student:${userId}`, contentRef: `knowledge-base:${contentId}`, query, scope, limit,
+        })))
+        const ready = resolutions.find(result => result?.status === 'ready')
+        if (ready?.status === 'ready') {
+          const chunks = toLegacyContentChunks(ready)
+          return { chunks, sources: toLegacyContentSources(ready), textbookRead: { missing: this.retrieval.isMissingChapterResult?.(chunks) } }
+        }
+        const unavailable = resolutions.find(result => result && result.status !== 'ready')
+        const code = unavailable && unavailable.status !== 'ready' ? unavailable.code : undefined
+        const failure = code === 'CONTENT_INDEX_NOT_READY' ? 'not_ready' : code === 'CONTENT_SCOPE_INVALID' ? 'scope_invalid'
+          : code === 'CONTENT_ACCESS_DENIED' ? 'access_denied' : 'retrieval_failed'
+        return { chunks: [], textbookRead: { failure } }
+      }
+      const documents = await this.prisma.knowledgeDocument.findMany({
+        where: { knowledgeBaseId: { in: kbIds }, qualityStatus: { not: 3 } }, select: { id: true },
       })
-    )))
-    const ready = resolutions.find(result => result.status === 'ready')
-    if (!ready || ready.status !== 'ready') return null
-    return {
-      chunks: toLegacyContentChunks(ready),
-      sources: toLegacyContentSources(ready),
-    }
+      if (!documents.length) return { chunks: [], textbookRead: { failure: 'not_ready' } }
+      const documentIds = documents.map(d => d.id)
+      const snapshot = await this.retrieval.captureReadSnapshot?.(kbIds, documentIds)
+      const mode = snapshot ? snapshotReadMode(snapshot) : undefined
+      if (!await this.embedder.areKnowledgeBasesReady(kbIds, snapshot)) {
+        return { chunks: [], textbookRead: { mode, failure: 'not_ready' } }
+      }
+      const chunks = await this.retrieval.retrieve(query, kbIds, limit, documentIds, undefined, snapshot)
+      return { chunks, textbookRead: { mode, missing: this.retrieval.isMissingChapterResult?.(chunks) } }
+    })
+    const chunks = chunksContainingWord(material.chunks, lookupWord)
+    const sources = material.sources ?? (chunks.length ? await this.sourceCitations.resolve(chunks) : [])
+    if (!material.textbookRead?.failure) textbook.sources(sources)
+    return { ...material, chunks, sources }
   }
 
   private hashLearningUnitAskInput(dto: LearningUnitMessageDto, studentName?: string): string {
@@ -2436,7 +2452,9 @@ async *streamMessage(
         const state = readCoachAgentState(old.agentState)
         if (!state) continue
         state.status = 'stopped'
-        await tx.chatMessage.updateMany({ where: { id: old.id, contentType: 'process_pending' }, data: { contentType: 'process_stopped', agentState: state as any } })
+        const observed = restoredCoachTextbook(state)
+        await tx.chatMessage.updateMany({ where: { id: old.id, contentType: 'process_pending' }, data: { contentType: 'process_stopped', agentState: state as any,
+          ...(observed ? { textbookRetrievalTrace: observed.finish([], 'answer_stopped') } : {}) } })
       }
       const last = await tx.chatMessage.findFirst({ where: { sessionId }, orderBy: { sequence: 'desc' } })
       const sequence = (last?.sequence || 0) + 1
@@ -2469,6 +2487,7 @@ async *streamMessage(
     // A resumed run keeps its saved UI protocol. Buffer only unsupported UI at the
     // public boundary; the loop below continues persisting raw model text first.
     let resumeUi: CoachAgentUi | undefined = 'resumeUi' in process && !supportsCoachAgentUi(process.resumeUi, dto.agentUiVersion) ? process.resumeUi : undefined
+    const request: LearningUnitMessageDto = { ...dto, [processTurn]: process }
     let completed = false
     let upstreamTimedOut = false
     try {
@@ -2488,12 +2507,12 @@ async *streamMessage(
           completed = true
           yield { type: 'text_delta', text: assistant.content }
           yield { type: 'completed', content: assistant.content, sources: [], stateVersion: assistant.sequence,
-            userMessage: user, assistantMessage: { ...assistant, sources: [] } }
+            userMessage: publicCoachAgentMessage(user), assistantMessage: { ...publicCoachAgentMessage(assistant), sources: [] } }
           return
         }
       }
       if (dto[nonStreamingTurn] && !isCoachUiVersion(dto.agentUiVersion)) {
-        const response = await this.sendMessage(sessionId, userId, { ...dto, [processTurn]: process }, studentName, evidenceContext)
+        const response = await this.sendMessage(sessionId, userId, request, studentName, evidenceContext)
         completed = true
         yield { type: 'completed', content: response.content, modelName: response.modelName, sources: response.sources,
           stateVersion: response.stateVersion || response.assistantMessage?.sequence || 0,
@@ -2501,7 +2520,7 @@ async *streamMessage(
           evidenceRefs: response.evidenceRefs, evidenceCorrelationId: response.evidenceCorrelationId }
         return
       }
-      for await (const event of this.streamMessageCore(sessionId, userId, studentName, { ...dto, [processTurn]: process }, evidenceContext, signal)) {
+      for await (const event of this.streamMessageCore(sessionId, userId, studentName, request, evidenceContext, signal)) {
         if (event.type === 'text_delta') {
           content += event.text
           // Persist before exposing a chunk; disconnect cannot erase a displayed prefix.
@@ -2537,9 +2556,11 @@ async *streamMessage(
         const row = await tx.chatMessage.findFirst({ where: { id: process.assistantMessageId, sessionId, contentType: 'process_pending', ...fence } })
         const state = readCoachAgentState(row?.agentState)
         if (state) state.status = stopped ? 'stopped' : 'failed'
+        const observed = state?.materialContext ? restoredCoachTextbook(state) : request[processTurn]?.textbook
         await tx.chatMessage.updateMany({
           where: { id: process.assistantMessageId, contentType: 'process_pending', ...fence },
-          data: { contentType: stopped ? 'process_stopped' : 'process_failed', ...(state ? { agentState: state } : {}) },
+          data: { contentType: stopped ? 'process_stopped' : 'process_failed', ...(state ? { agentState: state } : {}),
+            ...(observed ? { textbookRetrievalTrace: observed.finish([], stopped ? 'answer_stopped' : 'answer_failed') } : {}) },
         })
       })
     }
@@ -2608,6 +2629,7 @@ async *streamMessage(
     const sessionKbIds = this.parseSessionKbIds(session.selectedKbIds)
     const textbookPilot = await selectTextbookPilot(userId, sessionId, sessionKbIds)
     const initialSelectedKbIds = await this.filterAccessibleKbIds(userId, sessionKbIds)
+    const textbook = beginTextbookTurn(dto, initialSelectedKbIds, sessionKbIds)
     if (!textbookPilot && initialSelectedKbIds.length > 0 && (dto.contentScope || dto.learningMode)
       && !dto.attachments?.length && isStudentGreeting(dto.content)) {
       const greeting = buildStudentGreetingReply()
@@ -2681,11 +2703,16 @@ async *streamMessage(
         : eligibleCorePages?.length === 1)
       const query = approval.legacyTriangle ? '三角形的三边关系 任意两边之和大于第三边' : (history || dto.content)
       const excerpt = canReadExcerpt ? await retrieveLocalTextbookExcerpt(this.prisma, async documentId => {
-        const [top] = await this.retrieval.retrieve(query, initialSelectedKbIds, 1, [documentId], { documentId, lexicalOnly: true })
+        const result = await textbook.resolve(async () => ({ chunks: await this.retrieval.retrieve(query, initialSelectedKbIds, 1, [documentId], { documentId, lexicalOnly: true }) }))
+        const [top] = result.chunks
         if (!top?.documentVersionId || top.chunkId <= 0) return
         const [source] = await this.sourceCitations.resolve([top])
         return source
       }, approval, eligibleCorePages) : undefined
+      if (excerpt) {
+        textbook.sources(excerpt.sources)
+        textbook.pages(excerpt.sources)
+      }
       if (!excerpt) {
         const reply = approval.legacyTriangle
           ? '当前可用的教材片段没有足够依据回答这个问题。你可以继续问三角形的三边关系，或用具体边长举个例子。'
@@ -2792,7 +2819,7 @@ async *streamMessage(
       prepareModel(),
       this.conversation.prepare({
         sessionId, knowledgeBaseIds: dto[processTurn]?.resumeContent !== undefined ? [] : selectedKbIds, question: dto.content, ordinary: ordinaryConversation,
-        historyKnowledgeBaseIds: selectedKbIds,
+        historyKnowledgeBaseIds: selectedKbIds, textbook,
         agentSubmission: dto[processTurn]?.resumeContent !== undefined ? true : dto.agentSubmission,
         hasCurrentImages: dto.attachments?.some(att => att.type === 'image'),
         allowPageEvidence: !dto.attachments?.length && !dto.agentSubmission && dto[processTurn]?.resumeContent === undefined,
@@ -2807,32 +2834,17 @@ async *streamMessage(
     let chunks: ChunkResult[] = conversationTurn.chunks
     let candidateSources: SourceCitation[] = boundCard?.sourceCitations?.length && selectedKbIds.length
       ? await this.sourceCitations.resolveCoachCardSources(boundCard, selectedKbIds) : []
-    let indexNotReady = false
     if (dto[processTurn]?.resumeContent === undefined && selectedKbIds.length > 0 && !ordinaryConversation) {
-      indexNotReady = !(await this.embedder.areKnowledgeBasesReady(selectedKbIds))
-      if (!indexNotReady) {
-        // ─── 拦截 FAIL 文档 ───
-        const validDocIds = (await this.prisma.knowledgeDocument.findMany({
-          where: { knowledgeBaseId: { in: selectedKbIds }, qualityStatus: { not: 3 } },
-          select: { id: true, fileName: true },
-        }))
-        this.logger.log(`[STUDENT_RAG_TRACE_STREAM] sessionId=${sessionId} validDocumentCount=${validDocIds.length}`)
-        const validIdList = validDocIds.map(d => d.id)
-        const retrievalQuestion = dto.learningMode === 'socratic_guidance' && dto.learningTarget
-          ? `${dto.learningTarget}\n${dto.content}`
-          : dto.content
-        const retrievalStartedAt = Date.now()
-        const scoped = dto.contentScope
-          ? await this.resolveScopedContent(userId, selectedKbIds, retrievalQuestion, dto.contentScope, 5)
-          : null
-        chunks = dto.contentScope
-          ? scoped?.chunks || []
-          : await this.retrieval.retrieve(retrievalQuestion, selectedKbIds, 5, validIdList.length > 0 ? validIdList : undefined)
-        this.logger.log(`[STUDENT_AI_LATENCY] sessionId=${sessionId} mode=stream stage=retrieval_complete elapsedMs=${Date.now() - retrievalStartedAt} chunks=${chunks.length}`)
-        candidateSources = dto.contentScope
-          ? scoped?.sources || []
-          : await this.sourceCitations.resolve(chunks)
-      }
+      const retrievalQuestion = dto.learningMode === 'socratic_guidance' && dto.learningTarget
+        ? `${dto.learningTarget}\n${dto.content}` : dto.content
+      const material = await this.resolveLearningTextbook(textbook, userId, retrievalQuestion, 5, dto.contentScope)
+      chunks = material.chunks
+      candidateSources = material.sources
+    }
+    if (textbook.observation.failure === 'not_ready') {
+      yield { type: 'text_delta', text: textbookNotReadyNotice }
+      yield* persistReply(textbookNotReadyNotice, [])
+      return
     }
 
     const outsideTextbook = /教材外|课本外|书外/.test(dto.content)
@@ -2862,8 +2874,10 @@ async *streamMessage(
         this.logger.warn('[coach-textbook] outcome=citations_unavailable')
       }
     }
+    if (selectedKbIds.length && dto[processTurn]?.resumeContent === undefined) textbook.sources(candidateSources)
     const pageReply = verifiedTextbookPageReply(conversationTurn.pageEvidence, conversationTurn.pageEvidenceNotice, candidateSources)
     if (pageReply) {
+      textbook.pages(pageReply.sources)
       yield { type: 'text_delta', text: pageReply.content }
       yield* completeTurn(pageReply.content, pageReply.sources, 'textbook-pdf')
       return
@@ -2884,9 +2898,14 @@ async *streamMessage(
           .slice(-2).map(row => row.content.slice(0, 600)).join('\n')
         const query = previous && /这|那|刚才|上[一句步题]|继续|为什么|怎么/.test(dto.content)
           ? `${previous}\n追问：${llmQuestion}` : llmQuestion
-        chunks = chunksContainingWord(await this.retrieval.retrieve(query, selectedKbIds, 5), lookupWord)
+        const retry = await textbook.resolve(async () => {
+          const chunks = await this.retrieval.retrieve(query, selectedKbIds, 5)
+          return { chunks, textbookRead: { missing: this.retrieval.isMissingChapterResult?.(chunks) } }
+        })
+        chunks = chunksContainingWord(retry.chunks, lookupWord)
         missingChapter = canReportMissingChapter ? confirmedMissingChapterNotice(dto.content, chunks) : undefined
         if (!missingChapter) candidateSources = await this.sourceCitations.resolve(chunks)
+        textbook.sources(candidateSources)
       } catch {
         signal?.throwIfAborted()
         chunks = []
@@ -2910,6 +2929,7 @@ async *streamMessage(
       dto.content, conversationTurn.options.historyMessages, chunks, candidateSources, originalPagesKbId,
     )
     if (originalPageReply) {
+      textbook.pages(originalPageReply.sources)
       signal?.throwIfAborted()
       yield { type: 'text_delta', text: originalPageReply.content }
       yield* persistReply(originalPageReply.content, originalPageReply.sources)
@@ -2921,6 +2941,7 @@ async *streamMessage(
       ? englishUnitExample(dto.content) : undefined
     if (unit !== undefined) {
       const pages = await this.sourceCitations.prepareUnitExamplePages(unit, selectedKbIds[0], chunks, candidateSources)
+      textbook.pages(pages.sources)
       if (pages.sources.length === 0) {
         yield { type: 'text_delta', text: unverifiedTextbookSourceNotice }
         yield* persistReply(unverifiedTextbookSourceNotice, [])
@@ -2967,9 +2988,7 @@ async *streamMessage(
     // Phase26-B: 只要有可用模型就调用LLM（无论是否有KB/附件）
     // 无KB时传空context，AI作为通用聊天回答；有KB时带RAG context回答
     // Phase26-Fix: chunks 为0但用户指定了章节时，直接提示无章节内容
-    if (conversationBackground === undefined && selectedKbIds.length > 0 && indexNotReady) {
-      throw new StudentMessageStreamError('KNOWLEDGE_BASE_UNAVAILABLE', '当前知识库的语义索引尚未就绪，请稍后再试或联系老师重建索引。')
-    } else if (conversationBackground === undefined && selectedKbIds.length > 0 && chunks.length === 0) {
+    if (conversationBackground === undefined && selectedKbIds.length > 0 && chunks.length === 0) {
       const chapterPattern = /第[一二三四五六七八九十]+章|第\s*\d+\s*章/g
       if (chapterPattern.test(dto.content)) {
         fullAnswer = '当前选择的知识库中没有找到关于你指定的章节的内容，因此无法回答。'
@@ -3092,6 +3111,7 @@ async *streamMessage(
       system: `${TEACHING_PRESENTATION_RULES}\n\n${system}`,
       knowledgeBaseIds: kbIds,
       selectedKbIds: session.selectedKbIds,
+      ...(process.textbook && process.resumeContent === undefined ? { retrieval: process.textbook.observation } : {}),
       ...(articleScoped ? { articleScoped: true } : {}),
     }
     const verifiedPages = initial.sourceCitations.some(source => source.verifiedPdfPage)
@@ -3162,11 +3182,9 @@ async *streamMessage(
     const search = async (query: string) => {
       const accessible = await this.filterAccessibleKbIds(userId, kbIds)
       if (!kbIds.length || accessible.length !== kbIds.length) throw new BadRequestException('教材范围已变化')
-      const documents = await this.prisma.knowledgeDocument.findMany({ where: { knowledgeBaseId: { in: accessible }, qualityStatus: { not: 3 } }, select: { id: true } })
-      if (!documents.length) return { sources: [] }
-      const chunks = chunksContainingWord(await this.retrieval.retrieve(query, accessible, 5, documents.map(item => item.id)), lookupWord)
-      const sources = await this.sourceCitations.resolve(chunks)
-      return { sources, ...(chunks.length === 1 && chunks[0].retrievalKind === 'figure_location'
+      const observed = new CoachTextbookContext(accessible)
+      const { chunks, sources } = await this.resolveLearningTextbook(observed, userId, query, 5, undefined, lookupWord)
+      return { sources, retrieval: observed.observation, ...(chunks.length === 1 && chunks[0].retrievalKind === 'figure_location'
         ? { figureContext: chunks[0].content } : {}) }
     }
     let agentUi = initial.ui
@@ -3205,7 +3223,9 @@ async *streamMessage(
       }
       const saved = await this.prisma.chatMessage.findUniqueOrThrow({ where: { id: process.assistantMessageId } })
       const content = verifiedPages ? useSourceCardsForPdfPages(event.content) : event.content
-      const sources = this.sourceCitations.selectForAnswer(content, readCoachAgentState(saved.agentState)?.sourceCitations || [],
+      const savedState = readCoachAgentState(saved.agentState)
+      process.textbook = restoredCoachTextbook(savedState)
+      const sources = this.sourceCitations.selectForAnswer(content, savedState?.sourceCitations || [],
         verifySavedPdfCitations ? 'textbook-pdf' : false)
       const persistence = await this.persistLearningUnitTurn({ sessionId: session.id, userId, expectedSessionKbIds: session.selectedKbIds,
         dto, studentName, assistantContent: content, responseSources: sources, evidenceContext, expectedInstructionVersionId, agentCompletion: { runId, waiting: event.waiting, signal } })

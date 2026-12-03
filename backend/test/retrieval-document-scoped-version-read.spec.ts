@@ -4,6 +4,27 @@ import { test } from 'node:test'
 import { RetrievalService } from '../src/rag/retrieval.service'
 import { OutlineService } from '../src/outline/outline.service'
 
+test('direct physical-page reads stay inside the selected edition, page text and course range', async () => {
+  const doc = { versionId: 7, knowledgeBaseId: 44, embeddingGenerationId: 2, chunkCount: 3, fileName: '合成.pdf', fileType: 'pdf', fileHash: 'a'.repeat(64) }
+  const snapshot = new Map([[51, doc]])
+  const originals = [{ pageNumber: 2, content: '一段原文。' }, { pageNumber: 3, content: '第二页之后的原文。' }]
+  const rows = originals.map(({ pageNumber, content }, index) => ({ id: index + 10, chunkIndex: index, content, metadata: { pageStart: pageNumber, pageEnd: pageNumber } }))
+  const service = new RetrievalService({
+    documentVersionContent: { findMany: async ({ where }: any) => {
+      assert.deepEqual([where.documentVersionId, where.documentVersion.documentId, where.documentVersion.sourceFileHash], [7, 51, doc.fileHash])
+      return originals
+    } },
+    documentVersionChunk: { findMany: async () => [...rows, { ...rows[0], id: 100, content: '没有出现在原页的摘要' }] },
+  } as any, {} as any, {} as any)
+  const question = '请对照 PDF 物理第 2–3 页回答。'
+  const evidence = await service.retrieve(question, [44], 5, [51], undefined, snapshot)
+  assert.deepEqual(evidence.map(chunk => [chunk.chunkId, chunk.pageStart, chunk.documentVersionId]), [[10, 2, 7], [11, 3, 7]])
+  assert.deepEqual(await service.retrieve(question, [44], 1, [51], undefined, snapshot), [])
+  assert.deepEqual(await service.retrieve(question, [44], 5, [51], { documentId: 51, pageEnd: 2 }, snapshot), [])
+  assert.deepEqual(await service.retrieve(question, [44], 5, [51, 52], undefined, new Map([[51, doc], [52, doc]])), [])
+  assert.deepEqual(await service.retrieve('请讲解印刷第 2 页。', [44], 5, [51], undefined, snapshot), [])
+})
+
 function grade9Pdf() {
   const fileHash = '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75'
   return { id: 519, knowledgeBaseId: 70, fileName: 'current.pdf', fileType: 'pdf', fileHash, currentReadyVersionId: 18, _count: { chunks: 0 },
@@ -62,7 +83,12 @@ test('明确知识点按正文排名并保留同版跨页，章名可用于整�
   const service = new RetrievalService(prisma as any, {
     isLexicalMode: () => true, areKnowledgeBasesReady: async () => true,
   } as any, { getOutline: async () => [chapter] } as any)
-  t.mock.method(service as any, 'versionedReadDocumentIds', () => new Set([documentId]))
+  const previousIds = process.env.DOCUMENT_VERSION_RETRIEVAL_DOCUMENT_IDS
+  process.env.DOCUMENT_VERSION_RETRIEVAL_DOCUMENT_IDS = String(documentId)
+  t.after(() => {
+    if (previousIds === undefined) delete process.env.DOCUMENT_VERSION_RETRIEVAL_DOCUMENT_IDS
+    else process.env.DOCUMENT_VERSION_RETRIEVAL_DOCUMENT_IDS = previousIds
+  })
   const ask = async (question: string, history: Array<{ role: string; content: string }> = []) =>
     (await service.readConversationContext(question, [knowledgeBaseId], history)).chunks
 

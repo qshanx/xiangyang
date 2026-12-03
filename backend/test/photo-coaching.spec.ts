@@ -1,5 +1,5 @@
 import { incorrectPhotoMileageMap, photoMileageStem } from './fixtures/photo-mileage-learning-map'
-import { liveConditionExplanation, liveConditionOptions, liveConditionStem, liveIntervalMistake, liveIntervalStem } from './fixtures/photo-practice-first-answer'
+import { englishPhotoChoices, liveConditionExplanation, liveConditionOptions, liveConditionStem, liveIntervalMistake, liveIntervalStem } from './fixtures/photo-practice-first-answer'
 import 'reflect-metadata'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
@@ -1493,4 +1493,85 @@ for (const { description, orientation, figure, correct, degrees } of [
   assert.equal(saved.canComplete, true)
   assert.deepEqual(await service.coaching(8, target), saved)
   assert.equal(cases.graded, 1)
+})
+
+test('#1456 rejudges deterministic answers with a reason only for a unique solution', async () => {
+  process.env.ENCRYPTION_KEY ||= 'photo-coaching-test-key-32-characters'
+  const model = { id: 9, provider: 'deepseek', modelCode: 'deepseek-flash', apiEndpoint: 'https://api.deepseek.com/v1/chat/completions',
+    isActive: 1, allowStudentSelect: 1, connectionStatus: 1, encryptedApiKey: encrypt('synthetic-deterministic-rejudge') }
+  const ai = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] } } as any,
+    { get: () => new DeepSeekAdapter() } as any, {} as any, ChatGatewayRouting.disabled(), async () => assert.fail('已有独立验算无需请求模型'))
+  const condition = { prompt: liveConditionStem, options: liveConditionOptions, answer: 'B', rubric: '旧草稿', responseMode: 'choice' as const }
+  const correct = await ai.rejudgePhotoChoice(condition, 'A')
+  const incorrect = await ai.rejudgePhotoChoice(condition, 'B')
+  assert.equal(correct.verdict, 'correct')
+  assert.equal(incorrect.verdict, 'incorrect')
+  assert.match(correct.feedback, /2-a.*必要不充分条件/)
+  assert.equal(incorrect.feedback, correct.feedback)
+
+  const length = { ...condition, prompt: '长方形长9米，宽4米。求周长。', options: [{ label: 'A', content: '26 米' }, { label: 'B', content: '13 米' }] }
+  const calculated = await ai.rejudgePhotoChoice(length, 'A')
+  assert.equal(calculated.verdict, 'correct')
+  assert.match(calculated.feedback, /26 米/)
+  const ambiguous = await ai.rejudgePhotoChoice({ ...length, options: [{ label: 'A', content: '26 米' }, { label: 'B', content: '26 米' }] }, 'A')
+  assert.equal(ambiguous.verdict, 'unclear')
+})
+
+test('#1456 rejudges only the selected original receipt, including an older or last round', async () => {
+  const target = { kind: 'photo-session', id: 'historical-english' } as const
+  const { common, ai, store } = fixture(target, true)
+  const exercises = englishPhotoChoices.map((item, index) => ({ ...item,
+    id: index === 0 ? 'sang-round' : 'saw-round', attempt: index === 0 ? 'sang-attempt' : 'saw-attempt',
+  }))
+  const state = newCoaching()
+  state.viewPhase = 'practice'
+  state.dialoguePractice = {
+    status: 'active', target: '一般过去时',
+    rounds: exercises.map((item, index) => ({
+      id: item.id, hinted: false, closed: index === 0,
+      question: { prompt: item.stem, answer: 'A', rubric: '旧草稿', questionType: 'single_choice',
+        responseMode: 'choice', options: item.words.map((content, i) => ({ label: 'ABCD'[i], content })) },
+      responses: [{ verdict: 'unclear', feedback: '证据不足', quote: item.correct, answer: item.correct, requestId: item.attempt,
+        submittedAt: '2026-11-30T10:00:00.000Z' }],
+    })),
+  }
+  state.learningRequests = exercises.map((item, index) => ({
+    requestId: item.attempt, fingerprint: JSON.stringify([index, 'dialogue_answer', item.correct, null, item.id]),
+  }))
+  await store.compareAndSwap(8, target, newCoaching(), state)
+  const calls: string[] = []
+  ai.rejudgePhotoChoice = async (question: any, answer: string) => {
+    const item = exercises.find(item => item.stem === question.prompt)!
+    assert.equal(answer, item.correct)
+    calls.push(item.id)
+    return { verdict: 'correct', quote: answer, feedback: '原题时间状语要求过去式。' }
+  }
+  const initial = await common.coaching(8, target)
+  const action = (index: number, requestId: string, version: number) => ({
+    action: 'dialogue_rejudge', questionId: exercises[index].id, message: exercises[index].attempt, version, requestId,
+  })
+  await assert.rejects(common.learningAction(8, target, { ...action(0, 'wrong-context', 0), message: 'saw-attempt' }), /找不到这张题卡/)
+  assert.deepEqual(calls, [])
+  const first = action(0, 'retry-sang', initial.version)
+  await Promise.all([common.learningAction(8, target, first), common.learningAction(8, target, first)])
+  const afterFirst = await common.coaching(8, target)
+  assert.deepEqual(afterFirst.dialoguePractice!.rounds[1], initial.dialoguePractice!.rounds[1])
+  assert.deepEqual(afterFirst.dialoguePractice!.progress, initial.dialoguePractice!.progress)
+  assert.equal(afterFirst.canComplete, true)
+  const completed = await common.learningAction(8, target, { action: 'complete', message: '',
+    requestId: 'explicit-complete', version: afterFirst.version })
+  assert.ok(completed.completion?.completedAt)
+  const second = action(1, 'retry-saw', completed.version)
+  await common.learningAction(8, target, second)
+  await common.learningAction(8, target, { ...second, requestId: 'second-click' })
+  const persisted = (await store.load(8, target)).coachingState!
+  assert.deepEqual(calls, ['sang-round', 'saw-round'])
+  assert.deepEqual(persisted.completion, { requestId: 'explicit-complete', completedAt: completed.completion!.completedAt })
+  for (const [index, round] of persisted.dialoguePractice!.rounds.entries()) {
+    assert.deepEqual(round.responses[0], state.dialoguePractice.rounds[index].responses[0])
+    assert.equal(round.responses.length, 2)
+    assert.equal(round.responses[1].rejudges, exercises[index].attempt)
+    assert.equal(round.responses[1].answer, exercises[index].correct)
+    assert.equal(round.responses[1].verdict, 'correct')
+  }
 })

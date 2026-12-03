@@ -123,6 +123,8 @@ export type CreateTutorConversationCommand = {
   subject: string
   grade: string
   knowledgeBaseRefs?: string[]
+  /** Opt-in for an unbound ordinary conversation. An explicit empty selection wins. */
+  initialTextbookQuestion?: string
   modelRef?: string
   learningProjectId?: number
   learningProjectVersion?: number

@@ -3,7 +3,7 @@
     <header v-if="mobileFollowup" class="followup-topbar">
       <button type="button" aria-label="返回本次上传" @click="back">‹</button>
     </header>
-    <header v-else-if="!embedded || snapshot" class="coach-topbar"><button v-if="!embedded" class="coach-back" type="button" :aria-label="returnToUpload ? '返回本次上传' : '返回错题本'" @click="back">← {{ returnToUpload ? '本次上传' : '错题本' }}</button><nav class="phase-steps" v-if="snapshot" aria-label="错题学习目录"><button v-for="(step,index) in steps" :key="step.id" type="button" :aria-current="phase === step.id ? 'step' : undefined" :disabled="snapshot?.historicalVersion || busy || !!pending" @click="navigate(step.id)"><b aria-hidden="true">{{ index + 1 }}</b>{{ step.label }}</button></nav></header>
+    <header v-else-if="!embedded || snapshot" class="coach-topbar"><button v-if="!embedded" class="coach-back" type="button" :aria-label="returnToUpload ? '返回本次上传' : '返回错题本'" @click="back">← {{ returnToUpload ? '本次上传' : '错题本' }}</button><nav class="phase-steps" v-if="snapshot" aria-label="错题学习目录"><button v-for="(step,index) in steps" :key="step.id" type="button" :aria-current="phase === step.id ? 'step' : undefined" :disabled="snapshot?.historicalVersion || busy || !!pending || !!snapshot.dialoguePending" @click="navigate(step.id)"><b aria-hidden="true">{{ index + 1 }}</b>{{ step.label }}</button></nav></header>
     <p v-if="!snapshot" role="status">{{ error || '正在恢复原拍题会话…' }} <button v-if="error" type="button" @click="load">重试读取</button></p>
     <p v-if="snapshot?.historicalVersion" class="error" role="status">旧版本依据 · 仅供查看历史。请返回本次上传，核对并学习有效新版题目。</p>
     <div v-if="snapshot" class="workspace">
@@ -34,38 +34,46 @@
             <div v-if="mobileFollowup" ref="mapEntryTarget" class="map-body-actions" />
           </article>
           <article v-for="{message,index} in visibleMessages" :key="index" class="message" :class="message.role" :data-original-answer="desktopOriginalReview && index === originalAnswerIndex || undefined"><span v-if="desktopOriginalReview && index === originalAnswerIndex" class="original-answer-label">本次解题 · 原题作答</span><span v-if="message.role === 'assistant'" class="coach-avatar" aria-hidden="true">AI</span><span v-if="message.role === 'assistant'" class="speaker">AI 学习教练</span><div class="rich-copy" v-read-aloud="readAloudBinding(readAloudMessage(message,index))" v-html="renderRichMarkdown(message.role === 'assistant' ? visibleAssistantContent(message.content) : visibleUserAnswer(message))" /><WrongQuestionSourceImage v-if="message.imageId" :photo-session-id="sessionId" :wrong-question-id="snapshot.wrongQuestionId || undefined" :coaching-image-id="message.imageId" /></article>
-          <section v-for="round in desktopOriginalReview ? [] : snapshot.dialoguePractice?.rounds || []" :key="round.id" class="question-card" aria-label="练习题卡">
+          <section v-for="round in desktopOriginalReview ? [] : snapshot.dialoguePractice?.rounds || []" :key="round.id" class="question-card" aria-label="练习题卡" :data-practice-round="round.id" tabindex="-1">
             <div class="rich-copy" v-html="renderRichMarkdown(round.prompt)" /><WrongQuestionGeometryDiagram v-if="round.diagram" :diagram="round.diagram" />
-            <CoachQuestionAnswer v-if="questionForRound(round)" :question="questionForRound(round)!" v-model="answers[round.id]" :disabled="snapshot?.historicalVersion || busy || !!pending || round.closed || phase !== 'practice'" @submit="answerRound(round)" />
-            <CoachOpenAnswer v-else v-model="answers[round.id]" :maxlength="4000" :disabled="snapshot?.historicalVersion || busy || !!pending || round.closed || phase !== 'practice'" />
+            <CoachQuestionAnswer v-if="questionForRound(round)" :question="questionForRound(round)!" v-model="answers[round.id]" :disabled="busy || !!pending || !canAnswerRound(round)" @submit="answerRound(round)" />
+            <CoachOpenAnswer v-else v-model="answers[round.id]" :maxlength="4000" :disabled="busy || !!pending || !canAnswerRound(round)" />
             <p v-if="round.closed && !round.responses.length">已换题，未计作答</p>
-            <template v-if="!round.closed && phase === 'practice'"><button class="primary" type="button" :disabled="snapshot?.historicalVersion || busy || !!pending || imageRestoreFailed || voiceInputState !== 'idle' || !roundAnswerComplete(round)" @click="answerRound(round)">{{busy && pending?.body?.questionId===round.id ? (desktopCardGrading ? '正在判分…' : '正在提交…') : '提交答案'}}</button>
+            <template v-if="canAnswerRound(round) || (snapshot.historicalVersion && !round.closed)"><button class="primary" type="button" :disabled="snapshot.historicalVersion || busy || !!pending || imageRestoreFailed || voiceInputState !== 'idle' || !roundAnswerComplete(round)" @click="answerRound(round)">{{busy && pending?.body?.questionId===round.id ? (desktopCardGrading ? '正在判分…' : '正在提交…') : '提交答案'}}</button>
               <p v-if="desktopCardGrading && pending?.body?.questionId===round.id" role="status">正在核对这道题，判分后会显示结果。</p>
             </template>
             <section v-for="({ response, reply }, index) in practiceFeedback.byRound.get(round.id)" :key="response.requestId || index"
               class="practice-feedback" aria-label="本题作答反馈">
-              <p v-if="!round.closed || index < round.responses.length - 1" class="submitted-answer">本次提交：{{ practiceAnswerText(round, response.answer) }}</p>
-              <strong>{{ round.closed && index === round.responses.length - 1 ? '已作答 · ' : '' }}{{ response.verdict ? practiceVerdict[response.verdict] : '已收到作答' }}</strong>
-              <div v-if="reply" class="rich-copy" v-read-aloud="readAloudBinding(readAloudMessage(reply.message, reply.index))"
+              <p v-if="!round.closed || response !== round.responses.at(-1)" class="submitted-answer">本次提交：{{ practiceAnswerText(round, response.answer) }}</p>
+              <strong v-if="response.verdict === 'unclear'">{{ response === round.responses.at(-1) ? '作答已保存，暂未判定' : '原回执 · 暂未判定' }}</strong>
+              <strong v-else>{{ round.closed && response === round.responses.at(-1) ? '已作答 · ' : '' }}{{ response.verdict ? practiceVerdict[response.verdict] : '已收到作答' }}</strong>
+              <div v-if="reply && response.verdict !== 'unclear'" class="rich-copy" v-read-aloud="readAloudBinding(readAloudMessage(reply.message, reply.index))"
                 v-html="renderRichMarkdown(visibleAssistantContent(reply.message.content))" />
               <div v-else-if="response.feedback" class="rich-copy" v-html="renderRichMarkdown(response.feedback)" />
             </section>
+            <div v-if="phase === 'practice' && !snapshot.historicalVersion && round.responses.at(-1)?.verdict === 'unclear'" class="practice-actions">
+              <button v-if="round.allowedActions?.includes('rejudge')" data-testid="rejudge-photo-answer" type="button" :disabled="busy || !!pending" @click="rejudgeRound(round)">
+                {{ busy && pending?.body?.action === 'dialogue_rejudge' && pending.body.questionId === round.id ? '正在判定…' : '继续判定' }}
+              </button>
+              <button v-if="!snapshot.completion && snapshot.dialoguePractice?.status === 'active'" type="button" :disabled="busy || !!pending || !!snapshot.dialoguePending" @click="advancePastRound(round)">先做下一题</button>
+              <button type="button" :disabled="busy || !!pending || !!snapshot.dialoguePending" @click="navigate('guide')">回去看讲解</button>
+            </div>
           </section>
           <article v-if="snapshot.reflection"><h2>我的反思</h2><div class="rich-copy" v-html="renderRichMarkdown(snapshot.reflection)" /></article>
           <article v-if="streamed && !mapGenerating" class="message"><div class="rich-copy" v-html="renderStreamingMarkdown(visibleAssistantContent(streamed))" /></article>
         </div>
         <p v-if="imageRestoreFailed" class="error" role="alert">待发送图片尚未恢复，未发送任何替代文字。请重新选择图片，或明确放弃后继续。<ElButton native-type="button" class="photo-added-control" data-testid="discard-unrestorable-image" :disabled="busy || snapshot?.historicalVersion" @click="discardUnrestorableImage">放弃待发送图片</ElButton></p>
         <p v-if="error" class="error" role="alert">{{ error }} <button v-if="pending" type="button" :disabled="snapshot?.historicalVersion || busy" @click="retry">重试原请求</button><button type="button" :disabled="snapshot?.historicalVersion || busy" @click="load">同步进度</button></p>
-        <p v-if="snapshot.dialoguePending" role="status">上次练习尚未完成。<button type="button" :disabled="snapshot?.historicalVersion || busy" @click="retryDialogue">继续处理</button><button type="button" :disabled="snapshot?.historicalVersion || busy" @click="pausePractice">暂停练习</button></p>
+        <p v-if="snapshot.dialoguePending" role="status">{{ snapshot.dialoguePending.action === 'dialogue_answer' ? '作答已保存，判定尚未完成。' : '上次练习尚未完成。' }}<button type="button" :disabled="snapshot?.historicalVersion || busy" @click="retryDialogue">继续处理</button><button type="button" :disabled="snapshot?.historicalVersion || busy" @click="pausePractice">暂停练习</button></p>
         <p v-if="snapshot.completion" class="coaching-completed" role="status">{{ desktopUploadSession ? '本题已完成' : '本次辅导已结束' }}</p>
         <form class="composer" :class="{'voice-recording': voiceInputState === 'recording'}" @submit.prevent="send" @paste="pasteImage" @dragover.prevent @drop.prevent="dropImage">
           <div v-if="!mobileFollowup || phase === 'practice' || phase === 'review'" class="learning-controls">
-            <div v-if="phase === 'practice'" class="practice-actions"><button v-if="!snapshot.dialoguePractice" type="button" :disabled="snapshot?.historicalVersion || busy || !!pending" @click="act('start', input || '请根据原题出一道变式题。')">开始练习</button><template v-else-if="snapshot.dialoguePractice.status === 'active'"><button v-if="snapshot.dialoguePractice.canContinue" type="button" :disabled="snapshot?.historicalVersion || busy || !!pending" @click="act('chat','请继续练习。')">继续练习</button><button type="button" :disabled="snapshot?.historicalVersion || busy || !!pending" @click="act('hint','给我一点提示')">给点提示</button><button v-for="label in ['简单一点','难一点','换一道']" :key="label" type="button" :disabled="snapshot?.historicalVersion || busy || !!pending" @click="act(label==='简单一点'?'easier':label==='难一点'?'harder':'next',label)">{{ label === '换一道' ? '再练一道' : label }}</button><button type="button" :disabled="snapshot?.historicalVersion || busy" @click="pausePractice">暂停</button></template><button v-else-if="snapshot.dialoguePractice.status === 'paused'" type="button" :disabled="snapshot?.historicalVersion || busy || !!pending" @click="act('resume','')">继续练习</button></div>
-            <button v-if="!mobileFollowup && nextStep" class="stage-next" type="button" :disabled="snapshot.historicalVersion || busy || !!pending" @click="navigate(nextStep.id)">继续下一步 →</button>
+            <div v-if="phase === 'practice'" class="practice-actions"><button v-if="!snapshot.dialoguePractice" type="button" :disabled="snapshot?.historicalVersion || busy || !!pending || !!snapshot.dialoguePending" @click="act('start', input || '请根据原题出一道变式题。')">开始练习</button><template v-else-if="snapshot.dialoguePractice.status === 'active'"><button v-if="snapshot.dialoguePractice.canContinue" type="button" :disabled="snapshot?.historicalVersion || busy || !!pending || !!snapshot.dialoguePending" @click="act('chat','请继续练习。')">继续练习</button><button type="button" :disabled="snapshot?.historicalVersion || busy || !!pending || !!snapshot.dialoguePending" @click="act('hint','给我一点提示')">给点提示</button><button v-for="label in ['简单一点','难一点','换一道']" :key="label" type="button" :disabled="snapshot?.historicalVersion || busy || !!pending || !!snapshot.dialoguePending" @click="act(label==='简单一点'?'easier':label==='难一点'?'harder':'next',label)">{{ label === '换一道' ? '再练一道' : label }}</button><button type="button" :disabled="snapshot?.historicalVersion || busy" @click="pausePractice">暂停</button></template><button v-else-if="snapshot.dialoguePractice.status === 'paused'" type="button" :disabled="snapshot?.historicalVersion || busy || !!pending || !!snapshot.dialoguePending" @click="act('resume','')">继续练习</button></div>
+            <button v-if="!mobileFollowup && nextStep" class="stage-next" type="button" :disabled="snapshot.historicalVersion || busy || !!pending || !!snapshot.dialoguePending" @click="navigate(nextStep.id)">继续下一步 →</button>
             <template v-else-if="!mobileFollowup || phase === 'review' || snapshot.completion">
               <span v-if="!snapshot.completion && !snapshot.canComplete" role="status">先完成并答对一道变式题</span>
               <ElButton class="primary stage-next photo-added-control" native-type="button"
-                :disabled="snapshot.historicalVersion || busy || !!pending || voiceInputState !== 'idle' || (!snapshot.completion && !snapshot.canComplete)"
+                :disabled="snapshot.historicalVersion || busy || !!pending || !!snapshot.dialoguePending || voiceInputState !== 'idle' || (!snapshot.completion && !snapshot.canComplete)"
                 @click="completeQuestion">{{ snapshot.completion ? (mobileFollowup || desktopUploadSession ? '返回本次上传' : '返回错题本') : '完成本题' }}</ElButton>
             </template>
             <span v-else-if="!snapshot.canComplete" role="status">先完成并答对一道变式题</span>
@@ -82,7 +90,7 @@
               <span v-if="recommendedMobileStep === step.id" aria-hidden="true">→</span>
             </button>
           </nav>
-          <div class="input-row"><button class="desktop-upload" type="button" aria-label="上传解题图片" :disabled="snapshot?.historicalVersion || busy || !!pending || voiceInputState !== 'idle'" @click="imageInput?.click()">＋<span> 上传解题过程</span></button><input ref="imageInput" type="file" accept="image/jpeg,image/png,image/webp" hidden @change="chooseImage" /><textarea ref="composerInput" v-model="input" aria-label="给教练的消息" rows="1" maxlength="4000" :aria-invalid="input.length > 4000" :aria-describedby="input.length > 4000 ? 'photo-coach-draft-limit' : undefined" :readonly="snapshot?.historicalVersion || busy || !!pending || voiceInputState !== 'idle'" :aria-busy="voiceInputState !== 'idle'" :placeholder="voiceInputState === 'preparing' ? '正在准备麦克风…' : voiceInputState === 'recording' ? (voiceKeyboardHeld ? '正在听，松开空格结束' : '正在听，请松开结束') : voiceInputState === 'transcribing' ? '正在识别语音…' : voiceInputAvailable && !input.trim() ? '输入想法，' + voiceInput.holdHint : '说说你的想法，或上传解题过程…'" @keydown="keydown" @pointerdown="beginVoiceInput" @pointerup="voiceInput.finish" @pointercancel="voiceInput.cancel" @keyup="voiceInput.keyup" @blur="voiceInputState !== 'transcribing' && voiceInput.cancel()" @compositionstart="voiceInput.cancelKeyboard" /><button v-if="busy" type="button" @click="stop">停止</button><button v-else class="primary" type="submit" :disabled="imagePreparing || imageOptimizationFailed || imageRestoreFailed || snapshot?.historicalVersion || !!pending || voiceInputState !== 'idle' || (!input.trim() && !image) || input.length > 4000">问教练</button></div>
+          <div class="input-row"><button class="desktop-upload" type="button" aria-label="上传解题图片" :disabled="snapshot?.historicalVersion || busy || !!pending || !!snapshot.dialoguePending || voiceInputState !== 'idle'" @click="imageInput?.click()">＋<span> 上传解题过程</span></button><input ref="imageInput" type="file" accept="image/jpeg,image/png,image/webp" hidden @change="chooseImage" /><textarea ref="composerInput" v-model="input" aria-label="给教练的消息" rows="1" maxlength="4000" :aria-invalid="input.length > 4000" :aria-describedby="input.length > 4000 ? 'photo-coach-draft-limit' : undefined" :readonly="snapshot?.historicalVersion || busy || !!pending || !!snapshot.dialoguePending || voiceInputState !== 'idle'" :aria-busy="voiceInputState !== 'idle'" :placeholder="voiceInputState === 'preparing' ? '正在准备麦克风…' : voiceInputState === 'recording' ? (voiceKeyboardHeld ? '正在听，松开空格结束' : '正在听，请松开结束') : voiceInputState === 'transcribing' ? '正在识别语音…' : voiceInputAvailable && !input.trim() ? '输入想法，' + voiceInput.holdHint : '说说你的想法，或上传解题过程…'" @keydown="keydown" @pointerdown="beginVoiceInput" @pointerup="voiceInput.finish" @pointercancel="voiceInput.cancel" @keyup="voiceInput.keyup" @blur="voiceInputState !== 'transcribing' && voiceInput.cancel()" @compositionstart="voiceInput.cancelKeyboard" /><button v-if="busy" type="button" @click="stop">停止</button><button v-else class="primary" type="submit" :disabled="imagePreparing || imageOptimizationFailed || imageRestoreFailed || snapshot?.historicalVersion || !!pending || voiceInputState !== 'idle' || (!input.trim() && !image) || input.length > 4000">问教练</button></div>
           <p v-if="input.length > 4000" id="photo-coach-draft-limit" class="draft-limit-error" role="alert">文字超过 4000 字（当前 {{ input.length }} 字），已完整保留，请缩短后发送。</p>
           <p v-if="voiceInputState === 'preparing' || voiceInputState === 'transcribing'" class="voice-input-hint" role="status">{{ voiceInputState === 'preparing' ? '正在准备麦克风…' : '正在识别语音…' }}</p>
           <VoiceInputAvailability :status="voiceInput.availabilityStatus.value" message="语音暂时不可用，可以继续打字。" @retry="voiceInput.refreshAvailability" />
@@ -119,8 +127,8 @@ import ReadAloudOptions from '@/components/ReadAloudOptions.vue'
 import LearningMapSteps from '@/components/student/LearningMapSteps.vue'
 import { useEnglishReadAloud } from '@/composables/useEnglishReadAloud'
 type Phase = 'guide' | 'explain' | 'practice' | 'review'
-type PracticeResponse = { answer: string; requestId?: string; verdict?: 'correct' | 'incorrect' | 'unclear'; feedback?: string }
-type Round = { id:string; prompt:string; options:Array<{label:string;content:string}>; multiple:boolean; closed:boolean; responses:PracticeResponse[]; diagram?:GeometryDiagram; questionType?:AiCoachQuestion['type']; responseMode?:'open'|'choice'|'judgment'; blanks?:AiCoachBlank[]; requireReason?:boolean }
+type PracticeResponse = { rejudges?: string; answer: string; requestId?: string; verdict?: 'correct' | 'incorrect' | 'unclear'; feedback?: string }
+type Round = { id:string; allowedActions?: string[]; rejudgeAttemptId?: string; prompt:string; options:Array<{label:string;content:string}>; multiple:boolean; closed:boolean; responses:PracticeResponse[]; diagram?:GeometryDiagram; questionType?:AiCoachQuestion['type']; responseMode?:'open'|'choice'|'judgment'; blanks?:AiCoachBlank[]; requireReason?:boolean }
 type Snapshot = { desktopPhotoSolve?:boolean; historicalVersion?: boolean; canComplete?:boolean; completion?:{completedAt:string}; sessionId:string; wrongQuestionId:number|null; version:number; phase:Phase; viewPhase?:Phase; question:{title:string;hasSourceImage:boolean;userAnswer?:string}; messages:Array<{role:string;content:string;imageId?:number;requestId?:string;roundId?:string}>; learningMap?:{content:string;diagram?:GeometryDiagram;steps?:Array<{title:string;content:string}>}; reflection?:string; dialoguePending?:{action:string;message:string;requestId:string;questionId?:string}; dialoguePractice?:{status:string;rounds:Round[];draftAnswer?:string;canContinue?:boolean} }
 const mapEntryTarget = ref<HTMLElement | null>(null)
 const props = withDefaults(defineProps<{ wrongQuestionId?:number|null; sessionId:string; embedded?:boolean }>(), { embedded: false })
@@ -170,17 +178,21 @@ const practiceFeedback = computed(() => {
   messages.forEach((message, index) => {
     if (message.role === 'user' && message.roundId && message.requestId) answerPositions.set(message.requestId, index)
   })
-  const byRound = new Map((snapshot.value?.dialoguePractice?.rounds || []).map(round => [round.id, round.responses.map(response => {
-    const index = answerPositions.get(response.requestId || '')
-    if (index === undefined || messages[index].roundId !== round.id || messages[index].content !== response.answer || messages[index].imageId) return { response }
-    inlineIndexes.add(index)
-    const reply = messages[index + 1]
-    // Use the original feedback message when it matches this receipt, including any saved conclusion or recovery advice.
-    if (reply?.role !== 'assistant' || reply.imageId || !response.feedback
-      || (reply.content !== response.feedback && !reply.content.startsWith(response.feedback + '\n\n'))) return { response }
-    inlineIndexes.add(index + 1)
-    return { response, reply: { message: reply, index: index + 1 } }
-  })]))
+  const byRound = new Map((snapshot.value?.dialoguePractice?.rounds || []).map(round => {
+    const resolved = new Set(round.responses.filter(response => response.rejudges && response.verdict !== 'unclear').map(response => response.rejudges))
+    const feedback = round.responses.map(response => {
+      const index = answerPositions.get(response.requestId || '')
+      if (index === undefined || messages[index].roundId !== round.id || messages[index].content !== response.answer || messages[index].imageId) return { response }
+      inlineIndexes.add(index)
+      const reply = messages[index + 1]
+      // Use the original feedback message when it matches this receipt, including any saved conclusion or recovery advice.
+      if (reply?.role !== 'assistant' || reply.imageId || !response.feedback
+        || (reply.content !== response.feedback && !reply.content.startsWith(response.feedback + '\n\n'))) return { response }
+      inlineIndexes.add(index + 1)
+      return { response, reply: { message: reply, index: index + 1 } }
+    }).filter(({ response }) => !response.requestId || !resolved.has(response.requestId))
+    return [round.id, feedback] as const
+  }))
   return { byRound, inlineIndexes }
 })
 const visibleMessages = computed(() => historyMessages.value.filter(({index}) => !practiceFeedback.value.inlineIndexes.has(index)))
@@ -237,6 +249,24 @@ function practiceAnswerText(round: Round, answer: string) {
 }
 function roundAnswer(round:Round) {
   return {answer:answers.value[round.id]||'',fromCard:true}
+}
+function canAnswerRound(round: Round) {
+  return phase.value === 'practice' && !snapshot.value?.historicalVersion
+    && (round.allowedActions?.includes('answer') ?? (!round.closed && snapshot.value?.dialoguePractice?.status !== 'paused'))
+}
+function rejudgeRound(round: Round) {
+  if (!round.rejudgeAttemptId || !round.allowedActions?.includes('rejudge')) return
+  void act('rejudge', round.rejudgeAttemptId, { questionId: round.id })
+}
+function advancePastRound(round: Round) {
+  const rounds = snapshot.value?.dialoguePractice?.rounds || []
+  const index = rounds.findIndex(item => item.id === round.id)
+  if (index < 0) return
+  const next = conversation.value?.querySelectorAll<HTMLElement>('[data-practice-round]')[index + 1]
+  if (next) {
+    next.focus({ preventScroll: true })
+    next.scrollIntoView({ block: 'nearest' })
+  } else void act('next', '换一道')
 }
 function roundAnswerComplete(round:Round) { const question=questionForRound(round),answer=roundAnswer(round).answer;return question ? isAiCoachAnswerComplete(question,answer) : !!answer.trim() && answer.length <= 4000 }
 type Intent = LearningIntent
@@ -325,7 +355,9 @@ async function load() {
   const loaded = await session.perform(signal => request.get(base,{signal}), {
     complete(value) {
       apply(value)
-      if (desktopUploadSession.value && pending.value?.body?.action === 'complete' && snapshot.value?.completion) {
+      if (pending.value?.body?.action === 'dialogue_rejudge') {
+        clearPending()
+      } else if (desktopUploadSession.value && pending.value?.body?.action === 'complete' && snapshot.value?.completion) {
         clearPending()
         session.clearCompletion()
       } else if(pending.value && (conflicted.value || pending.value.body?.action==='dialogue_chat')){
@@ -385,7 +417,11 @@ async function run(intent:Intent, timing?: ReturnType<typeof beginPracticeTiming
         else if(!input.value){const question=round&&questionForRound(round);input.value=question?aiCoachAnswerParts(question,snapshot.value.dialoguePractice.draftAnswer).values[0]||'':snapshot.value.dialoguePractice.draftAnswer}
       }
       else if(phase.value!==previousPhase) input.value=session.draft(phase.value)
-      else if(intent.path==='/image'||intent.path==='/reflection'||!['navigate','dialogue_pause','dialogue_resume','dialogue_answer'].includes(intent.body.action)){if(!intent.preserveComposer)input.value='';image.value=null}
+      else if (intent.path === '/image' || intent.path === '/reflection'
+        || !['navigate', 'dialogue_pause', 'dialogue_resume', 'dialogue_answer', 'dialogue_rejudge'].includes(intent.body.action)) {
+        if (!intent.preserveComposer) input.value = ''
+        image.value = null
+      }
       remember()
       await nextTick()
       if (conversation.value && !(desktopOriginalReview.value && previousPhase !== 'guide')) {
@@ -402,7 +438,7 @@ async function run(intent:Intent, timing?: ReturnType<typeof beginPracticeTiming
         }
       }
     },
-    failed(e) { const status=e?.response?.status || e?.status;if(intent.body?.action==='complete'&&[400,409].includes(status)){clearPending();session.clearCompletion()}else if(status===400)clearPending();else conflicted.value=status===409;error.value=e?.response?.data?.message || e?.message || '请求尚未确认，输入已保留，请重试原请求。' },
+    failed(e) { const status=e?.response?.status || e?.status;if(intent.body?.action==='complete'&&[400,409].includes(status)){clearPending();session.clearCompletion()}else if(status===400 || (status===503 && intent.body?.action==='dialogue_rejudge'))clearPending();else conflicted.value=status===409;error.value=e?.response?.data?.message || e?.message || '请求尚未确认，输入已保留，请重试原请求。' },
     settled() { busy.value=false;streamed.value='' },
   })
 }
@@ -437,7 +473,7 @@ async function pausePractice(){
   finally{if(current(ticket)){busy.value=false;controller=undefined}}
 }
 function act(action:LearningAction,message:string,extra:{targetStage?:Phase;questionId?:string}={}) {
-  if(!snapshot.value||busy.value||pending.value)return
+  if(!snapshot.value||busy.value||pending.value||snapshot.value.dialoguePending)return
   return execute('/action',session.command(action,message,extra),action==='send'&&snapshot.value.dialoguePractice?.status!=='active')
 }
 function navigate(viewPhase:Phase){if(viewPhase!==phase.value)void act('enter','',{targetStage:viewPhase})}
@@ -462,7 +498,7 @@ function retryDialogue() {
   }
   void execute('/action', { ...intent, version: practice.version, ...(intent.action === 'navigate' ? { viewPhase: 'practice' } : {}) })
 }
-function answerRound(round:Round){if(!snapshot.value||snapshot.value.historicalVersion||busy.value||pending.value||imageRestoreFailed.value||voiceInputState.value!=='idle'||round.closed||phase.value!=='practice'||!roundAnswerComplete(round))return;const question=questionForRound(round),source=roundAnswer(round),answer=source.answer;if(!source.fromCard&&(image.value||imagePreparing.value||imageOptimizationFailed.value))return;if(question&&answer.length>2000){error.value='题卡答案过长，请缩短答案，详细过程可以在对话框补充。';return}if(question&&!source.fromCard)answers.value[round.id]='';void execute('/action',session.command('answer',answer,{questionId:round.id}),false,source.fromCard)}
+function answerRound(round:Round){if(!snapshot.value||snapshot.value.historicalVersion||busy.value||pending.value||imageRestoreFailed.value||voiceInputState.value!=='idle'||!canAnswerRound(round)||!roundAnswerComplete(round))return;const question=questionForRound(round),source=roundAnswer(round),answer=source.answer;if(!source.fromCard&&(image.value||imagePreparing.value||imageOptimizationFailed.value))return;if(question&&answer.length>2000){error.value='题卡答案过长，请缩短答案，详细过程可以在对话框补充。';return}if(question&&!source.fromCard)answers.value[round.id]='';void execute('/action',session.command('answer',answer,{questionId:round.id}),false,source.fromCard)}
 async function acceptImage(file?:File) {
   if(!file || snapshot.value?.historicalVersion || busy.value || pending.value || imagePreparing.value || voiceInputState.value !== 'idle')return
   image.value=file;imageOptimizationFailed.value=false;imageRestoreFailed.value=false;imagePreparing.value=true;imageOptimizing.value=false;error.value=''

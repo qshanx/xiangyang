@@ -83,6 +83,17 @@ test('artifact drift after the approved audit fails before source staging or ver
   assert.equal(f.state.status, 'none')
 })
 
+test('the legacy backfill cannot publish a vector candidate even when the source and artifacts are audited', async () => {
+  const f = harness()
+  const audited = candidate()
+  await assert.rejects(f.applier.apply({
+    ...audited,
+    policySnapshot: { ...audited.policySnapshot, retrievalMode: 'vector', retrievalModelAlias: 'synthetic', retrievalDimension: 2 },
+  }), { message: 'BACKFILL_CANDIDATE_UNSUPPORTED' })
+  assert.equal(f.copied(), 0)
+  assert.equal(f.state.status, 'none')
+})
+
 test('a replay resumes an interrupted building generation instead of allocating generation two', async () => {
   const f = harness(snapshot(), true)
   const result = await f.applier.apply(candidate())

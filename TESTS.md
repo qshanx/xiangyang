@@ -18,6 +18,7 @@
 - `frontend/test/photo-agent.browser.integration.spec.mjs` 覆盖五宽页面操作和恢复；`backend/test/photo-page-agent.browser.postgres.integration.spec.ts` 连接真实 Nest HTTP、生产前端和独立 `photo_agent_browser_test` 数据库，模型与身份使用合成夹具。它们不能证明真实模型识别和判定质量。
 - #1145 收尾增量沿同一入口验证部分收录后 draft 结果、暂存/刷新、显式结束及错题/收藏辅导保留；共享契约和服务/PG 测试覆盖可选结束意图、旧请求兼容、权限/版本、在途识别和幂等。`photo-two-entry.browser.integration.spec.mjs` 同时保护旧采集、读取失败回执及横屏滚动；实际结果与未通过项只记关联 Issue 和专项证据，不把新增测试本身视为验收通过。
 - #1172 电脑版跨页用 `bash scripts/local-ci.sh --check photo-desktop-postgres`：原三页几何和两页共享材料、无法识别页后仍识别下一页、续页不重复出题、教练实际收到关联图和原作答；`PHOTO_CROSS_PAGE_OUT` 可指定截图与逐例结果目录。
+- [桌面错题学习闭环](tests/e2e/specs/wrongbook-learning-loop.spec.mjs) 由同一 `photo-desktop-postgres` 专项运行。Chrome 驱动真实页面、Nest 和临时 PostgreSQL，仅模型受控。逐项检查作答中断、恢复、完成和同题重进。标有 TODO 的条目会执行，表示对应的学生操作仍待修复。
 - 改拍题或判分时执行 [固定五题回归 Skill](skills/xiangyang-photo-learning-verification/SKILL.md)，逐题确认首答、同题完成、重进回读；上述隔离专项不代替五题逐题结果或真实模型验收。
 - `photo-page-agent.real.postgres.integration.spec.ts` 为可选真实官方模型验证，仅在 `PHOTO_AGENT_REAL_CONFIG_FILE`、`PHOTO_AGENT_REAL_IMAGE_FILE` 与独立数据库同时具备时运行；当前授权仅限登记十题样卷。通过 local-ci 的拍题迁移阶段执行，原始转录/判定仅保留于私有本地证据，不能据协议成功宣称数学判定全部正确；未提供配置时明确跳过。
 - 统一经 `bash scripts/local-ci.sh` 执行；拍题后端迁移入口为 `backend/scripts/test-photo-study-postgres.sh`，真实浏览器+数据库入口为 `scripts/run-core-learning-ci.sh`。实际模型样本、延迟和质量按 [Spec VC-03](docs/specs/2026-10-26-photo-page-agent.md) 单独留证，实际证据与缺口见 [验收记录](docs/acceptance/issue1109-photo-agent.md)，当前实施不代表上线验收。
@@ -539,6 +540,19 @@ P3 功能闭环及微测、订正、变式题三条原子证据链已通过。�
 `TEST-BUILD-CACHE-001`：`scripts/test/local-ci-build.spec.mjs` 覆盖输入失效（含前端消费的学习报告与 Agent 公共契约新增/修改/删除）、输出恢复、损坏缓存、失败/并发/构建中变化拒绝、前后端发布接线；`scripts/local-ci-contract.test.mjs` 保护仅构建不签发或替换 CI 证明；`scripts/test/local-staging.spec.mjs` 保护元数据完整但模块入口缺失（含从真实 MCP 运行时导入提取的逐个服务端子路径）、空依赖及编译失败均不停止现有服务，配置资产通过 `bash scripts/local-ci.sh --check config` 执行。`frontend/test/local-staging-dependencies.spec.mjs` 在 frontend 组件用真实 Vite 验证 CJS 完整但浏览器 ESM 入口或静态子依赖缺失仍拒绝，并检查临时缓存清理。实际结果见 #1083，本条不代表线上发布验收。
 
 `TEST-RELEASE-ARTIFACT-001`：`scripts/test/local-ci-release-artifact.spec.mjs` 覆盖签名包生成/校验、版本/配置及签名 CI 证明绑定、文件路径/摘要/大小/过期拒绝、stdin 中断、本机直传不写 GitHub 与可选 GitHub→SSH 模拟传输、前端部署与 HTTP 失败回滚、全量发布保留 Linux 依赖但跳过编译。由 `bash scripts/local-ci.sh --check config` 执行；临时密钥、模拟传输和合成发布目录不构成真实线上验收。
+
+## 学生教练按教材原页回答（#1457）
+
+在仓库根目录使用当前源码构建的 `frontend/dist`、本机 Chrome 和 `pdftotext`，运行以下隔离测试。可用 `CORE_CI_FRONTEND_DIST` 指向同版前端，用 `TEXTBOOK_PDF_FLOW_EVIDENCE` 指定保存结果和截图的目录。
+
+```sh
+TEXTBOOK_PDF_FLOW_BROWSER=1 LOCAL_CI_TEST_FILES='["test/coach-textbook-flow.browser.postgres.integration.spec.ts"]' bash backend/scripts/test-with-isolated-postgres.sh --ci
+TEXTBOOK_PDF_FLOW_BROWSER=1 LOCAL_CI_TEST_FILES='["test/coach-textbook-grade7-topic.browser.postgres.integration.spec.ts"]' bash backend/scripts/test-with-isolated-postgres.sh --ci
+```
+
+用例上传两册合成 PDF，经过真实学生页面、Nest 和 PostgreSQL，验证按年级选书、无页码首问和追问、同版原页点击及刷新、指定物理页、越界与无依据零引用、准备中教材。为同一原件发布含新目录的索引版本后，从原会话重新打开此前引用的旧索引版本。回答、质量评估和向量使用确定性替身。
+
+第二条命令独立上传七、八年级两册数学 PDF。学生只问“我想学三角形的三边关系”，再问两边为 3 和 4 时第三边能否等于 7。测试检查两轮的模型输入、首段有用正文耗时、回答和引用，刷新前后分别打开对应 PDF，核对文件哈希和物理第 15 页的正文。
 
 ## 七上数学 V18 原生结构（#1074）
 

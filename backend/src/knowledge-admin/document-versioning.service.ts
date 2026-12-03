@@ -1,3 +1,4 @@
+import { assertPhysicalPdfArtifacts, TEXTBOOK_PDF_PARSER } from './textbook-pdf-pages'
 import { ConflictException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common'
 import { createHash, randomUUID } from 'node:crypto'
 import { PrismaClient } from '@prisma/client'
@@ -254,6 +255,21 @@ export class DocumentVersioningService {
     }
   }
 
+  async withReceiptHeartbeat<T>(commandRef: string, versionRef: string, attemptToken: string, work: () => Promise<T>): Promise<T> {
+    const leaseTokenHash = sha256(attemptToken)
+    const heartbeat = setInterval(() => {
+      const now = new Date()
+      // The existing write/promotion guards check the same lease on every
+      // state change. A lost or superseded attempt can never revive it.
+      void this.prisma.documentVersionWriteReceipt.updateMany({
+        where: { commandRef, versionRef, status: 'building', leaseTokenHash, leaseExpiresAt: { gt: now } },
+        data: { leaseExpiresAt: new Date(now.getTime() + 5 * 60_000) },
+      }).catch(() => undefined)
+    }, 30_000)
+    heartbeat.unref()
+    try { return await work() } finally { clearInterval(heartbeat) }
+  }
+
   async recoverExpiredReceiptBound(commandRef: string, expectedReceiptStateVersion: number, now = new Date()): Promise<{ stateVersion: number }> {
     const db = this.prisma as any
     return db.$transaction(async (tx: any) => {
@@ -431,6 +447,7 @@ export class DocumentVersioningService {
       const chunkRows = input.chunks
       const outlineRows = input.outlines
       const sectionRows = input.sections
+      assertPhysicalPdfArtifacts(version, input.manifest, contentRows, blockRows, chunkRows)
       this.assertArtifactInput(version.versionRef, version.documentKind, input.manifest, contentRows, blockRows, chunkRows, outlineRows, sectionRows)
       if (!/^[a-f0-9]{64}$/.test(input.structureContentHash) || this.structureContentHash(contentRows, blockRows, chunkRows, outlineRows, sectionRows) !== input.structureContentHash) throw new ConflictException('版本私有结构内容哈希不一致')
       // The compiler only knows the trusted staging descriptor.  The immutable
@@ -485,12 +502,13 @@ export class DocumentVersioningService {
       }
       const [contentRows, blockRows, chunkRows, outlineRows, sectionRows, badBlocks] = await Promise.all([
         tx.documentVersionContent.findMany({ where: { documentVersionId: version.id }, select: { contentRef: true, sortOrder: true, contentHash: true, content: true, pageNumber: true, sheetName: true, rowIndex: true } }),
-        tx.documentVersionBlock.findMany({ where: { documentVersionId: version.id }, select: { blockRef: true, blockIndex: true, contentHash: true, content: true, normalizedContent: true, qualityLevel: true } }),
-        tx.documentVersionChunk.findMany({ where: { documentVersionId: version.id }, select: { chunkRef: true, chunkIndex: true, contentHash: true, content: true } }),
+        tx.documentVersionBlock.findMany({ where: { documentVersionId: version.id }, select: { blockRef: true, blockIndex: true, contentHash: true, content: true, normalizedContent: true, qualityLevel: true, isRagEligible: true, source: true } }),
+        tx.documentVersionChunk.findMany({ where: { documentVersionId: version.id }, select: { chunkRef: true, chunkIndex: true, contentHash: true, content: true, metadata: true, blockIdRange: true } }),
         tx.documentOutlineVersion.findMany({ where: { documentVersionId: version.id }, select: { outlineRef: true, chapterNo: true, chapterLabel: true, chapterTitle: true, sourceText: true, contentHash: true } }),
         tx.documentSectionVersion.findMany({ where: { documentVersionId: version.id }, select: { sectionRef: true, sectionNo: true, sectionTitle: true, sortOrder: true, contentHash: true, outlineVersion: { select: { outlineRef: true } } } }),
         tx.documentVersionBlock.count({ where: { documentVersionId: version.id, qualityLevel: 'FAILED' } }),
       ])
+      assertPhysicalPdfArtifacts(version, version.artifactManifest, contentRows, blockRows, chunkRows)
       const counts = { contents: contentRows.length, blocks: blockRows.length, chunks: chunkRows.length, outlines: outlineRows.length, sections: sectionRows.length }
       const rootProjection = this.readRootProjection(version.rootCompatibilityProjection)
       if (!version.source || version.source.sha256 !== version.sourceFileHash || version.source.sizeBytes !== version.sourceFileSizeBytes || badBlocks > 0 || !this.isCompleteManifest(version.documentKind, version.artifactManifest, counts) || !this.hasStableArtifactRows(version.versionRef, contentRows, blockRows, chunkRows, outlineRows, sectionRows) || !version.structureContentHash || this.structureContentHash(contentRows, blockRows, chunkRows, outlineRows, sectionRows) !== version.structureContentHash || !rootProjection || !this.isRootProjectionConsistent(version, rootProjection, version.artifactManifest, contentRows, blockRows, chunkRows, outlineRows, sectionRows)) {
@@ -734,7 +752,7 @@ export class DocumentVersioningService {
     const chunkValid = chunks.every(row => typeof row.content === 'string' && sha256(row.content) === row.contentHash && Number.isInteger(row.tokenCount) && row.tokenCount >= 0)
     const outlineValid = outlines.every(row => this.isNonNegativeIntegerOrNull(row.chunkStartIndex) && this.isNonNegativeIntegerOrNull(row.chunkEndIndex) && this.isNonNegativeIntegerOrNull(row.pageStart) && this.isNonNegativeIntegerOrNull(row.pageEnd) && (row.chunkStartIndex == null || row.chunkEndIndex == null || row.chunkStartIndex <= row.chunkEndIndex) && (row.pageStart == null || row.pageEnd == null || row.pageStart <= row.pageEnd) && typeof row.confidence === 'string' && row.confidence.length > 0 && sha256(row.sourceText || `${row.chapterLabel}\n${row.chapterTitle}`) === row.contentHash)
     const sectionValid = sections.every(row => this.isNonNegativeIntegerOrNull(row.pageNumber) && sha256(row.sectionTitle) === row.contentHash)
-    if (!manifest || contents.length === 0 || blocks.length === 0 || chunks.length === 0 || (kind === 'textbook' && (outlines.length === 0 || sections.length === 0)) || (kind === 'generic' && (manifest.outline !== 'not_applicable' || manifest.section !== 'not_applicable')) || !contentValid || !blockValid || !chunkValid || !outlineValid || !sectionValid || !this.hasStableArtifactRows(versionRef, contents, blocks, chunks, outlines, sections)) throw new ConflictException('版本私有产物 manifest 不合法')
+    if (!manifest || contents.length === 0 || blocks.length === 0 || chunks.length === 0 || (kind === 'textbook' && !manifest.physicalPdf && (outlines.length === 0 || sections.length === 0)) || (kind === 'generic' && (manifest.outline !== 'not_applicable' || manifest.section !== 'not_applicable')) || !contentValid || !blockValid || !chunkValid || !outlineValid || !sectionValid || !this.hasStableArtifactRows(versionRef, contents, blocks, chunks, outlines, sections)) throw new ConflictException('版本私有产物 manifest 不合法')
   }
 
   private isNonNegativeIntegerOrNull(value: unknown) {
@@ -772,7 +790,7 @@ export class DocumentVersioningService {
     const value = manifest as Record<string, unknown> | null
     if (!value || value.contents !== counts.contents || value.blocks !== counts.blocks || value.chunks !== counts.chunks) return false
     return kind === 'textbook'
-      ? value.outlines === counts.outlines && value.sections === counts.sections && counts.outlines > 0 && counts.sections > 0
+      ? value.outlines === counts.outlines && value.sections === counts.sections && ((value.physicalPdf as any)?.parserVersion === TEXTBOOK_PDF_PARSER || (counts.outlines > 0 && counts.sections > 0))
       : value.outline === 'not_applicable' && value.section === 'not_applicable' && counts.outlines === 0 && counts.sections === 0
   }
 

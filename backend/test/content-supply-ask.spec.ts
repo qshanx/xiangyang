@@ -44,18 +44,10 @@ test('LearningUnit V2 semantic Ask consumes ContentSupply and preserves source c
     isDeterministicSectionLocationResult: () => assert.fail('ContentSupply must own retrieval mode'),
     retrieve: async () => assert.fail('LearningUnit caller must not bypass ContentSupply retrieval'),
   }
+  let modelChunks: unknown[] = []
   const llm: any = {
     answerWithGatewayModel: async (_question: string, chunks: any[]) => {
-      assert.deepEqual(chunks, [{
-        chunkId: 11,
-        documentId: 382,
-        fileName: '七年级下册地理.pdf',
-        content: '南方地区气候湿热。',
-        score: 1,
-        knowledgeBaseId: 46,
-        pageStart: 13,
-        pageEnd: 14,
-      }])
+      modelChunks = chunks
       return { content: '南方地区的气候特征是湿热。[S1]' }
     },
   }
@@ -75,6 +67,8 @@ test('LearningUnit V2 semantic Ask consumes ContentSupply and preserves source c
         contentRef: 'knowledge-base:46',
         contentTitle: '七年级下册地理',
         documentRef: 'document:382',
+        documentVersionId: 29,
+        documentVersionRef: 'document-version:382:4',
         revisionRef: 'sha256:book-hash',
         title: '七年级下册地理.pdf',
         mediaType: 'pdf',
@@ -87,6 +81,8 @@ test('LearningUnit V2 semantic Ask consumes ContentSupply and preserves source c
         excerptRef: 'chunk:11',
         contentRef: 'knowledge-base:46',
         documentRef: 'document:382',
+        documentVersionId: 29,
+        score: 0.91,
         title: '七年级下册地理.pdf',
         text: '南方地区气候湿热。',
         pageStart: 13,
@@ -126,12 +122,25 @@ test('LearningUnit V2 semantic Ask consumes ContentSupply and preserves source c
   } as const
   const outcome = await learningUnit.execute(command)
 
+  assert.deepEqual(modelChunks, [{
+    chunkId: 11,
+    documentId: 382,
+    documentVersionId: 29,
+    fileName: '七年级下册地理.pdf',
+    content: '南方地区气候湿热。',
+    score: 0.91,
+    knowledgeBaseId: 46,
+    pageStart: 13,
+    pageEnd: 14,
+  }])
   assert.equal(outcome.answer.content, '南方地区的气候特征是湿热。[S1]')
   assert.deepEqual(outcome.answer.sources, [{
     citationLabel: 'S1',
     knowledgeBaseRef: 'knowledge-base:46',
     knowledgeBaseName: '七年级下册地理',
     documentRef: 'document:382',
+    documentVersionId: 29,
+    documentVersionRef: 'document-version:382:4',
     chunkRef: 'chunk:11',
     documentName: '七年级下册地理.pdf',
     fileType: 'pdf',
@@ -187,7 +196,7 @@ test('LearningUnit V2 semantic Ask consumes ContentSupply and preserves source c
       idempotencyKey: 'ask-content-supply-2',
     },
   })
-  assert.equal(notReady.answer.content, '当前教材的语义索引尚未就绪，请稍后再试。')
+  assert.equal(notReady.answer.content, '这本教材还在准备中，本次回答没有引用教材。')
   assert.equal(notReady.retrieval, undefined)
 
   supplyResult = {

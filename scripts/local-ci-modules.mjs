@@ -87,6 +87,8 @@ const textbookScripts = new Set([
   'backend/scripts/policies/grade9-upper-math-private-review.json',
   'backend/scripts/import-textbook-resources.ts',
   'backend/scripts/import-verified-textbook.ts',
+  'backend/scripts/audit-coach-textbook-readiness.ts',
+  'scripts/import-textbook-pdf.mjs',
   'backend/scripts/isolate-staged-grade7-textbook-sources.ts',
   'backend/scripts/prepare-textbook-ocr-candidate.ts',
   'backend/scripts/publish-staged-grade7-textbook-courses.ts',
