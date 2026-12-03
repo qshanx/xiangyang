@@ -62,7 +62,22 @@ function englishWords(text: string): string {
 }
 
 const englishDirectoryPage = /^\s*[#*]*\s*(?:\b(?:table of contents|contents)\b|目\s*录)/iu
+const englishOutlineOpening = /(?:^|[?!][ \t]+)[ \t#*]*Unit\b\s*(?:[•·]\s*)?(\d{1,2})\b[ \t#*.:·–—-]*\s*/gimu
 type EnglishUnitPage = { chunk: ChunkResult; source: SourceCitation & { pageStart: number; pageEnd: number }; outlineHeading?: string }
+
+function hasEnglishOutlineOpening(text: string, unit: number, title: string): boolean {
+  const normalized = text.normalize('NFKC')
+  const [marker, adjacentUnit] = normalized.matchAll(englishOutlineOpening)
+  if (!marker || adjacentUnit || Number(marker[1]) !== unit) return false
+
+  const expected = englishWords(title)
+  const opening = normalized.slice(marker.index + marker[0].length)
+  // The front page can print Introduction between the unit badge and title.
+  const heading = expected === 'introduction' ? opening : opening.replace(/^Introduction\b\s*/iu, '')
+  const [first, second = ''] = heading.split(/\r?\n/u, 2)
+  return [first, `${first} ${second}`].some(line =>
+    englishWords(line.replace(/\s+Section\s+[A-Z]\b.*$/iu, '')) === expected)
+}
 
 function supportsEnglishUnitPage(text: string, scope: string, unit: number): boolean {
   if (/目录/u.test(scope) || englishDirectoryPage.test(text)) return false
@@ -573,7 +588,7 @@ export class SourceCitationService {
         sectionCode: undefined, pageStart, pageEnd: pageStart }
       const excerpts = await this.originalPageExcerpts(openingChunk, openingSource)
       const heading = excerpts.find(({ text }) =>
-        supportsEnglishUnitPage(text, chapter, unit) && englishWords(text).includes(englishWords(chapterTitle)))
+        supportsEnglishUnitPage(text, chapter, unit) && hasEnglishOutlineOpening(text, unit, chapterTitle))
       if (heading) return { chunk: { ...openingChunk, content: heading.text }, source: heading.source, outlineHeading: chapterTitle }
     }
   }

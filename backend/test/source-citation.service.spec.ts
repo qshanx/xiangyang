@@ -1010,6 +1010,17 @@ test('the first Unit page can be verified in a boundary chunk outside the ranked
     question: '刚才的标题和练书法分别在哪一页？请给可点开的同版 PDF 原页。',
   })
   assert.deepEqual((await follow())?.sources.map(s => [s.documentVersionId, s.pageStart]), [[7, 9], [7, 12]])
+  openingBlock = { ...headingPage, content: 'What do you do after school?\nUNIT\n•\n1 Introduction\nA Fresh\nStart\nSection A' }
+  assert.deepEqual((await follow())?.sources.map(s => [s.documentVersionId, s.pageStart]), [[7, 9], [7, 12]])
+  for (const content of [
+    'In this review, we mention A Fresh Start in an exercise.',
+    'UNIT • 1 Introduction\nThis exercise mentions A Fresh Start without a heading.',
+    'UNIT • 2 Introduction\nA Fresh Start',
+  ]) {
+    openingBlock = { ...headingPage, content }
+    assert.deepEqual(await service.prepareUnitExamplePages(1, scope.knowledgeBaseId, scope.chunks, scope.candidates), { chunks: [], sources: [] })
+    assert.deepEqual((await follow())?.sources, [])
+  }
   openingBlock = { ...headingPage, content: 'Contents: A Fresh Start' }
   assert.deepEqual((await follow())?.sources, [])
   openingBlock = { ...headingPage, source: { pageNumber: 8 } }
