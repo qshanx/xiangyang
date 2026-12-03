@@ -52,8 +52,8 @@
       }
     ],
     "modelCalls": 1,
-    "firstMs": 76,
-    "followMs": 59,
+    "firstMs": 112,
+    "followMs": 62,
     "persistedAfterRefresh": true,
     "synthetic": true
   },
