@@ -1,0 +1,45 @@
+name: 合批队列 CI 托管后备
+# ci/merge-queue-pilot 的 PR 更新由云电脑试点处理，不在 Actions 重跑。
+# 只有显式推送候选到下方后备分支，才使用 GitHub 托管 Linux。
+on:
+  push:
+    branches:
+      - ci/merge-queue-hosted-fallback
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xiangyang-merge-queue-pilot
+  queue: max
+
+jobs:
+  queue-regression:
+    name: 队列回归（仅诊断）
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: 核对提交并执行队列专项
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          bash scripts/local-ci.sh --check ci-queue
+      - name: 记录范围
+        if: always()
+        shell: bash
+        run: |
+          {
+            printf '### 合批队列试跑\n\n'
+            printf '提交：%s\n\n' "$GITHUB_SHA"
+            printf '范围：既有本地 CI 队列回归。不是业务全量 CI、签名证明、合并或发布。\n'
+          } >> "$GITHUB_STEP_SUMMARY"
