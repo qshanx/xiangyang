@@ -2,19 +2,12 @@ import { Inject, Injectable } from '@nestjs/common'
 import { Prisma, type PrismaClient } from '@prisma/client'
 import { LEARNING_ACCESS, type LearningAccess, type LearningAccessContext } from '../../access/public/v1'
 import { LearningCoreError } from '../../public/v1/errors'
+import type { StudentTeachingTask, TeachingClassTaskLifecycle as TaskLifecycle } from '../public/v1/teaching-class-task-lifecycle'
 
 const studentTaskPageSize = 50
 
-type StudentTeachingTask = {
-  taskId: number
-  title: string
-  status: 'pending' | 'completed' | 'closed'
-  scheduledFor: Date
-  canContinue: boolean
-}
-
 @Injectable()
-export class TeachingClassTaskLifecycle {
+export class TeachingClassTaskLifecycle implements TaskLifecycle {
   constructor(
     @Inject('PRISMA') private readonly prisma: PrismaClient,
     @Inject(LEARNING_ACCESS) private readonly access: LearningAccess,

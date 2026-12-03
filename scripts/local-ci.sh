@@ -165,6 +165,8 @@ printf '%s\n' "$plan" > "$report/plan.json"
 if [[ -n "${LOCAL_CI_TERMINAL_POINTER:-}" ]]; then
   printf '%s\n' "$report/summary.txt" > "$LOCAL_CI_TERMINAL_POINTER" || true
 fi
+# Nested diagnostics have their own reports and must not replace the release receipt.
+unset LOCAL_CI_TERMINAL_POINTER
 echo "检查范围：${LOCAL_CI_SCOPE}；计划：$report/plan.json"
 failed=0
 photo_study_checked=false
