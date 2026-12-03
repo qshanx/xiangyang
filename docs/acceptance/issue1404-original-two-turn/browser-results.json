@@ -1,0 +1,64 @@
+{
+  "environment": "isolated desktop Chrome and PostgreSQL, synthetic PDF and controlled model",
+  "exactSamePdf": true,
+  "baseline": {
+    "head": "804ca11afc7bf8ab900115a875accac5964467c0",
+    "expected": [
+      [
+        2
+      ],
+      []
+    ],
+    "opened": [
+      {
+        "physicalPage": 2,
+        "hash": "b434f5548b672afe053fb3b2ab7681855b73deda8b5dcbb052298e4c9f69525a"
+      }
+    ],
+    "modelCalls": 1,
+    "firstMs": 85,
+    "followMs": 65,
+    "persistedAfterRefresh": true,
+    "synthetic": true
+  },
+  "candidate": {
+    "head": "5a3fe24b89a698eb6dd61e13fa2d1fb485ff1579",
+    "expected": [
+      [
+        7,
+        13
+      ],
+      [
+        7,
+        13
+      ]
+    ],
+    "opened": [
+      {
+        "physicalPage": 7,
+        "hash": "b434f5548b672afe053fb3b2ab7681855b73deda8b5dcbb052298e4c9f69525a"
+      },
+      {
+        "physicalPage": 13,
+        "hash": "b434f5548b672afe053fb3b2ab7681855b73deda8b5dcbb052298e4c9f69525a"
+      },
+      {
+        "physicalPage": 7,
+        "hash": "b434f5548b672afe053fb3b2ab7681855b73deda8b5dcbb052298e4c9f69525a"
+      },
+      {
+        "physicalPage": 13,
+        "hash": "b434f5548b672afe053fb3b2ab7681855b73deda8b5dcbb052298e4c9f69525a"
+      }
+    ],
+    "modelCalls": 1,
+    "firstMs": 76,
+    "followMs": 59,
+    "persistedAfterRefresh": true,
+    "synthetic": true
+  },
+  "backend": {
+    "passed": 149,
+    "skipped": 0
+  }
+}
