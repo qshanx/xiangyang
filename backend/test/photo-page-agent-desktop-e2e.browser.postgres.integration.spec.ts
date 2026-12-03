@@ -1,6 +1,6 @@
 import { incorrectPhotoMileageMap, photoMileageStem } from './fixtures/photo-mileage-learning-map'
 import 'reflect-metadata'
-import { liveIntervalMistake, liveIntervalStem } from './fixtures/photo-practice-first-answer'
+import { englishPhotoChoices, liveIntervalMistake, liveIntervalStem } from './fixtures/photo-practice-first-answer'
 import { test, type TestContext } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
@@ -138,6 +138,7 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
   // The model HTTP response and angle-choice OCR evidence are supplied by fixtures.
   // The model adapter, administrator capability probe and Agent Runner remain real.
   const matrix = crossPageScenarios()
+  let learningLoopModel: ((body: any) => Response | Promise<Response> | undefined) | undefined
   const segmentPractice = '在 △ABC 中，AB = 6 cm，AC = 4 cm，∠BAC = 80°。将 △ABC 绕点 A 逆时针旋转，使 AB 与 AC 重合，点 B 的对应点为 B′，点 C 的对应点为 C′。下列结论正确的是（　）。'
   const rayPractice = segmentPractice.replace('使 AB 与 AC 重合', '使射线 AB 与射线 AC 重合')
   const segmentOptions = ['旋转角为100°', 'AB′=6 cm', 'AC′=6 cm', '∠B′AC′=100°']
@@ -154,6 +155,8 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
   let missingFormatProof = false
   const fetcher: typeof probe.fetcher = async (destination, options) => {
     const body = JSON.parse(String(options?.body))
+    const loopResponse = learningLoopModel?.(body)
+    if (loopResponse) return loopResponse
     const hasTool = (name: string) => body.tools?.some((tool: any) => tool.function.name === name)
     if (hasTool('confirm_page_question_stems')) {
       if (crossPage) return matrix.fetcher(body, photoSse)
@@ -628,6 +631,23 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
       await t.test('mobile linked material, solution formatting and collection', t => matrix.runMobileCollection({ page, base, call, prisma, user, t }))
       if (process.env.PHOTO_997_FOUR_SHEET) await matrix.runMobileFour({ page, base, call, prisma, user, t, sheet: process.env.PHOTO_997_FOUR_SHEET })
     }
+
+    await t.test('#1456 wrongbook learning loop', async t => {
+      const { runLearningLoop } = await import('../../tests/e2e/specs/wrongbook-learning-loop.spec.mjs')
+      try {
+        const englishStem = 'Yesterday we walked to school. Which word tells us when it happened?'
+        const englishImage = join(temporary, 'english-time-clue.png')
+        await sharp(Buffer.from('<svg width="890" height="110" xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" fill="white"/><text x="20" y="60" font-size="20">1. ' + englishStem + '</text></svg>')).png().toFile(englishImage)
+        await runLearningLoop(t, {
+          page, base, call, evidence, englishPhotoChoices, englishImage, englishStem,
+          imageDir: resolve(__dirname, '../../docs/acceptance/photo-two-entry/images'),
+          prepare: (model: typeof learningLoopModel, withStudentWork: boolean, reference: boolean, history: boolean) => {
+            matrix.nextLearningLoopPage(withStudentWork, reference, history ? englishStem : undefined)
+            learningLoopModel = model
+          },
+        })
+      } finally { learningLoopModel = undefined }
+    })
 
     crossPage = false
     await page.setViewport({ width: 1440, height: 900, isMobile: false, hasTouch: false })
@@ -1275,6 +1295,8 @@ function crossPageScenarios() {
   const q=(id,n,missing: string[] = [],visual=false)=>({questionKey:'q'+n,questionNo:String(n),card:{title:text(id).stem,type:'short_answer',subject:'数学',options:[],userAnswer:''},assessment:{verdict:'pending',analysis:'',correctAnswer:''},answerStatus:'blank',complete:!missing.length,missing,hasVisualMaterial:visual})
   const orig=id=>Object.values(text(id).student_answer).map((v,i)=>'（'+(i+1)+'）'+v).join('\n')
   const gap='缺少长方形配图，图上标注了长和宽'
+  let learningLoopReference = false
+  let learningLoopEnglish = ''
   const originalQ8 = '关于 x 的不等式 ax-b>0 的解集为 (1,+∞)，求 (ax+b)/(x-2)>0 的解集。'
   const variantQ8 = '已知关于 $x$ 的不等式 $ax-b>0$ 的解集为 $(2,+∞)$，求 $\\dfrac{ax+b}{x-1}>0$ 的解集。'
   const correctQ8 = '$(-\\infty,-2)\\cup(1,+\\infty)$'
@@ -1335,8 +1357,21 @@ function crossPageScenarios() {
   let mobilePageGate: Promise<void> | undefined
   const sse=(fn,payload,photoSse)=>photoSse([{model:'deepseek-flash-reported',choices:[{index:0,delta:{tool_calls:[{index:0,id:'cross-page-'+(++callId),type:'function',function:{name:fn,arguments:JSON.stringify(payload)}}]},finish_reason:'tool_calls'}]}])
   function originalQuestions(key: string) {
+    if (key === 'english-time-clue') {
+      const item = q('C-Q3', 1)
+      item.card.title = learningLoopEnglish
+      item.card.subject = '英语'
+      return [item]
+    }
     if (key === 'B-01') return [q('B-Q1', 1, [gap], true)]
-    if (key === 'C-01') return [q('C-Q1', 1, [], true), q('C-Q2', 2, [], true), q('C-Q3', 3)]
+    if (key === 'C-01') {
+      const third = q('C-Q3', 3)
+      if (learningLoopReference) Object.assign(third.assessment, {
+        correctAnswer: '长 8 厘米，宽 5 厘米，面积 40 平方厘米。',
+        analysis: '长与宽的和是 13，差是 3，所以长 8、宽 5，8 × 5 = 40。',
+      })
+      return [q('C-Q1', 1, [], true), q('C-Q2', 2, [], true), third]
+    }
     const exercise = additionalCases.find(item => item.pages[0] === key)
     if (exercise) {
       const item = q('C-Q3', exercise.questionNo, [], key !== 'fixed-q4')
@@ -2120,5 +2155,11 @@ function crossPageScenarios() {
       t.diagnostic('issue #997: original four-question sheet, current-only retry, crop/explanation/answer switch and no implicit collection')
     } finally { mobileFour = false }
   }
-  return { fetcher, run, runMobileCollection, runMobileFour }
+  function nextLearningLoopPage(withStudentWork: boolean, reference: boolean, englishStem?: string) {
+    learningLoopEnglish = englishStem ?? ''
+    order = englishStem ? ['english-time-clue'] : withStudentWork ? ['C-01', 'C-02'] : ['C-01']
+    seen = []
+    learningLoopReference = reference
+  }
+  return { fetcher, run, runMobileCollection, runMobileFour, nextLearningLoopPage }
 }
