@@ -417,7 +417,11 @@ async function run(intent:Intent, timing?: ReturnType<typeof beginPracticeTiming
         else if(!input.value){const question=round&&questionForRound(round);input.value=question?aiCoachAnswerParts(question,snapshot.value.dialoguePractice.draftAnswer).values[0]||'':snapshot.value.dialoguePractice.draftAnswer}
       }
       else if(phase.value!==previousPhase) input.value=session.draft(phase.value)
-      else if(intent.path==='/image'||intent.path==='/reflection'||!['navigate','dialogue_pause','dialogue_resume','dialogue_answer'].includes(intent.body.action)){if(!intent.preserveComposer)input.value='';image.value=null}
+      else if (intent.path === '/image' || intent.path === '/reflection'
+        || !['navigate', 'dialogue_pause', 'dialogue_resume', 'dialogue_answer', 'dialogue_rejudge'].includes(intent.body.action)) {
+        if (!intent.preserveComposer) input.value = ''
+        image.value = null
+      }
       remember()
       await nextTick()
       if (conversation.value && !(desktopOriginalReview.value && previousPhase !== 'guide')) {

@@ -416,6 +416,13 @@ export async function runLearningLoop(t, { page, base, call, evidence, imageDir,
       await page.$eval(card, node => node.querySelector('.practice-feedback').scrollIntoView({ block: 'center' }))
       await page.screenshot({ path: join(evidence, '1456-before-rejudge.png') })
       await show()
+      const composer = '.photo-session-coach textarea[aria-label="给教练的消息"]'
+      const draft = '我还想问这个时间词。'
+      await page.type(composer, draft)
+      await (await page.$('.photo-session-coach .input-row input[type="file"]')).uploadFile(englishImage)
+      const preview = '.coaching-image-draft img'
+      await page.waitForFunction(selector => (document.querySelector(selector)?.naturalWidth || 0) > 0, {}, preview)
+      const attachment = await page.$eval(preview, node => node.src)
       model.verify('valid')
       await clickRejudge(0, 2)
       state = await responseAt(0, 2)
@@ -430,11 +437,20 @@ export async function runLearningLoop(t, { page, base, call, evidence, imageDir,
       assert.deepEqual(replay.dialoguePractice.rounds, state.dialoguePractice.rounds)
       assert.deepEqual(model.checks, [englishPhotoChoices[0].stem])
       await page.waitForFunction(() => document.querySelector('.question-card')?.textContent.includes('回答正确'))
+      assert.deepEqual(await page.evaluate(({ composer, preview }) => ({
+        draft: document.querySelector(composer)?.value,
+        attachment: document.querySelector(preview)?.src ?? null,
+      }), { composer, preview }), { draft, attachment }, 'rejudging a saved answer preserves both unsent composer inputs')
+      assert.ok(!state.messages.some(message => message.role === 'user' && message.content === draft))
+      await page.screenshot({ path: join(evidence, '1456-rejudge-keeps-composer.png') })
       await page.$eval(card, node => node.querySelector('.practice-feedback').scrollIntoView({ block: 'center' }))
       await page.screenshot({ path: join(evidence, '1456-after-rejudge-b.png') })
       await show()
       await page.reload({ waitUntil: 'domcontentloaded' })
       await go(card + ' .practice-feedback')
+      assert.equal(await page.$eval(composer, node => node.value), draft, 'the discussion draft survives the existing per-stage refresh')
+      assert.ok(!statuses.some(response => response.url().endsWith('/coaching/image') && response.request().method() === 'POST'),
+        'rejudging and refreshing never send the selected image')
       assert.deepEqual((await snapshot()).dialoguePractice.rounds, state.dialoguePractice.rounds)
       await clickRejudge(1)
       state = await responseAt(1, 2)
@@ -443,6 +459,7 @@ export async function runLearningLoop(t, { page, base, call, evidence, imageDir,
       assert.equal(state.dialoguePractice.rounds[1].responses[1].verdict, 'correct')
       assert.deepEqual(model.checks, englishPhotoChoices.map(item => item.stem))
       await page.waitForFunction(() => [...document.querySelectorAll('.question-card')].every(card => card.textContent.includes('回答正确') && !card.textContent.includes('暂未判定')))
+      assert.equal(await page.$eval(composer, node => node.value), draft, 'rejudging the current round also preserves the discussion draft')
       await page.screenshot({ path: join(evidence, '1456-after-rejudge.png') })
       await show()
     } else if (scenario === 'unclear-evidence-exit') {
