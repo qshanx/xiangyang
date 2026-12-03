@@ -1,0 +1,19 @@
+{
+  "head": "9aaa371eaa875791f3fa5422cc2317c308d86380",
+  "comparison": "https://github.com/qshanx/xiangyang/blob/73e083b57c7c37f35283e1f1f048487208611c75/docs/acceptance/1456-stage-b-pr/comparison.png?raw=true",
+  "h5": "https://github.com/qshanx/xiangyang/blob/73e083b57c7c37f35283e1f1f048487208611c75/docs/acceptance/1456-stage-b-pr/README.md",
+  "recording": "https://github.com/qshanx/xiangyang/blob/73e083b57c7c37f35283e1f1f048487208611c75/docs/acceptance/1456-stage-b-pr/recording.mp4?raw=true",
+  "photoSource": {
+    "version": "xiangyang-photo-source/v1",
+    "repository": "qshanx/xiangyang",
+    "head": "9aaa371eaa875791f3fa5422cc2317c308d86380",
+    "caseId": "WX-20261125-1888-Q23",
+    "imageSha256": "c42038f740638f12a38324f848623510a26a6ea7450f5477c75014a46bb75051",
+    "runner": "daoer-mac-ci",
+    "keyId": "mac-20260920",
+    "issuedAt": 1796320325,
+    "expiresAt": 1796925125,
+    "uploadedPageId": "de0732d5-1d57-4248-8148-9338dfb048fa",
+    "signature": "i0GKVf6Z829wp0TXlOeMOsTKivK5NQwdxoIQ_HInhARSdrGfqt-LGlY4qB6GoTTTzpgZNSfPSA0M6gIdJu77Cw"
+  }
+}
