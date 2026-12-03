@@ -1,0 +1,88 @@
+{
+  "previousHead": {
+    "head": "5a3fe24b89a698eb6dd61e13fa2d1fb485ff1579",
+    "expected": [
+      [],
+      []
+    ],
+    "opened": [],
+    "modelCalls": 0,
+    "firstTurnCitations": [],
+    "firstMs": 115,
+    "followMs": 67,
+    "persistedAfterRefresh": true,
+    "synthetic": true,
+    "originalHeadingLayout": "unit-label-then-number-title-on-next-line"
+  },
+  "updatedHead": {
+    "head": "e09e9eed773a229beafd5f5abbc1b931ab831bd8",
+    "expected": [
+      [
+        7,
+        13
+      ],
+      [
+        7,
+        13
+      ]
+    ],
+    "opened": [
+      {
+        "physicalPage": 7,
+        "hash": "5634972b79740f540af48d3384ae41c6777c8b1c4d87c716107dd50b2ee3fd80"
+      },
+      {
+        "physicalPage": 13,
+        "hash": "5634972b79740f540af48d3384ae41c6777c8b1c4d87c716107dd50b2ee3fd80"
+      },
+      {
+        "physicalPage": 7,
+        "hash": "5634972b79740f540af48d3384ae41c6777c8b1c4d87c716107dd50b2ee3fd80"
+      },
+      {
+        "physicalPage": 13,
+        "hash": "5634972b79740f540af48d3384ae41c6777c8b1c4d87c716107dd50b2ee3fd80"
+      }
+    ],
+    "modelCalls": 1,
+    "firstTurnCitations": [
+      {
+        "chapter": "UNIT 1 A Fresh Start",
+        "chunkId": 1,
+        "pageEnd": 7,
+        "snippet": "UNIT\n1 A Fresh Start\nSection A",
+        "fileHash": "5634972b79740f540af48d3384ae41c6777c8b1c4d87c716107dd50b2ee3fd80",
+        "fileType": "pdf",
+        "pageStart": 7,
+        "documentId": 1,
+        "documentName": "合成八年级英语教材.pdf",
+        "citationLabel": "S1",
+        "knowledgeBaseId": 1,
+        "documentVersionId": 1,
+        "knowledgeBaseName": "合成八年级英语教材",
+        "documentVersionRef": "document-version:1:1"
+      },
+      {
+        "chapter": "UNIT 1 A Fresh Start",
+        "chunkId": 6,
+        "pageEnd": 13,
+        "snippet": "The class practises calligraphy after school.",
+        "fileHash": "5634972b79740f540af48d3384ae41c6777c8b1c4d87c716107dd50b2ee3fd80",
+        "fileType": "pdf",
+        "pageStart": 13,
+        "documentId": 1,
+        "documentName": "合成八年级英语教材.pdf",
+        "citationLabel": "S2",
+        "knowledgeBaseId": 1,
+        "documentVersionId": 1,
+        "knowledgeBaseName": "合成八年级英语教材",
+        "documentVersionRef": "document-version:1:1"
+      }
+    ],
+    "firstMs": 103,
+    "followMs": 67,
+    "persistedAfterRefresh": true,
+    "synthetic": true,
+    "originalHeadingLayout": "unit-label-then-number-title-on-next-line"
+  }
+}
