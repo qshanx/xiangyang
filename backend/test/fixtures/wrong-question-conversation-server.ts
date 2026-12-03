@@ -31,6 +31,11 @@ const model:any={
  },
  async complete(input:any){
   const system=input.messages[0].content
+  if(system.includes('optionChecks')) {
+   const { prompt, options } = JSON.parse(input.messages.at(-1).content)
+   if (prompt !== '$1+1$ 等于多少？') throw new Error('Unexpected objective card fixture')
+   return { content: JSON.stringify({ optionChecks: options.map(({ label, content }: any) => ({ label, correct: content === '2' })) }) }
+  }
   if(system.includes('后台整理')){
    const context=JSON.parse(input.messages[1].content)
    const original=context.messages.find((m:any)=>m.id.startsWith('source:'))

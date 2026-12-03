@@ -122,7 +122,7 @@ async function fixedFormat(action, singleChoice = false) {
 const scenarios = ['collected-correct', 'collected-no-reference', 'correct', 'wrong-then-next', 'disconnect', 'refresh', 'double-click',
   'malformed', 'timeout', 'unclear-continue', 'historical-unclear', 'pause-resume', 'paused-submit', 'hint-easier', 'harder', 'unclear-evidence-exit']
 
-export async function runLearningLoop(t, { page, base, call, evidence, imageDir, englishPhotoChoices, englishImage, englishStem, prepare }) {
+export async function runLearningLoop(t, { page, base, call, evidence, imageDir, englishPhotoChoices, englishImage, englishStem, prepare, useLegacyObjectiveRound }) {
   assert.equal(new URL(base).hostname, '127.0.0.1')
   await page.setViewport({ width: 1440, height: 900, isMobile: false, hasTouch: false })
   const go = selector => page.waitForSelector(selector, { visible: true })
@@ -233,7 +233,8 @@ export async function runLearningLoop(t, { page, base, call, evidence, imageDir,
     const session = new URL(page.url())
     assert.equal(session.searchParams.get('candidate'), candidate.id)
     const roundFacts = (state) => state.dialoguePractice.rounds.map(({ allowedActions, rejudgeAttemptId, ...facts }) => facts)
-    const coachingPath = 'photo-study/sessions/' + session.pathname.split('/').at(-1) + '/coaching'
+    const sessionId = session.pathname.split('/').at(-1)
+    const coachingPath = 'photo-study/sessions/' + sessionId + '/coaching'
     const snapshot = () => call(coachingPath)
     await fixedFormat(async () => {
       await click(practice)
@@ -245,7 +246,10 @@ export async function runLearningLoop(t, { page, base, call, evidence, imageDir,
     if (withStudentWork) assert.match(initial.question.userAnswer, /40平方厘米/)
     const first = initial.dialoguePractice.rounds[0]
     assert.equal(first.prompt, historyCase ? englishPhotoChoices[0].stem : exercises[0].prompt)
-    if (historyCase) assert.deepEqual(first.options.map(option => option.content), englishPhotoChoices[0].words)
+    if (historyCase) {
+      assert.deepEqual(first.options.map(option => option.content), englishPhotoChoices[0].words)
+      await useLegacyObjectiveRound(sessionId, first.id)
+    }
     assert.deepEqual(first.responses, [])
     await show()
     const responseAt = (index, count) => until(async () => {
@@ -390,6 +394,9 @@ export async function runLearningLoop(t, { page, base, call, evidence, imageDir,
     if (interrupted) assert.equal(new Set(submissions.map(item => item.requestId)).size, 1, 'same answer is applied only once')
     if (scenario === 'historical-unclear') {
       await next()
+      const laterRound = (await snapshot()).dialoguePractice.rounds[1]
+      assert.equal(laterRound.prompt, englishPhotoChoices[1].stem)
+      await useLegacyObjectiveRound(sessionId, laterRound.id)
       const laterCard = (await page.$$(card))[1]
       await (await laterCard.waitForSelector('input[value="C"]')).click()
       await submitAt(1)

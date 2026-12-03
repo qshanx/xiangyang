@@ -11,10 +11,11 @@ import type { StudentWrongQuestionAiAnalysisService } from './student-wrong-ques
 import { saveUploadedCoaching } from '../learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
 import { photoCandidateCoachingImage } from './photo-study/photo-candidate-source'
 import { taskFromMessage, readCoachAnswer, validateCoachAnswer, type CoachTask } from './wrong-question-card-protocol'
-import { isRepeatedDialogueQuestion, type DialogueAssessment } from './wrong-question-dialogue-practice'
+import { isRepeatedDialogueQuestion, type DialogueAssessment, type ObjectivePracticeVerification } from './wrong-question-dialogue-practice'
+import { gradeObjectivePractice, objectiveDialogueQuestion, objectivePracticeType, objectiveStemRequiresReason, savedObjectivePracticeAnswer } from './objective-practice-grading'
 
 export type ConversationStage = 'guide' | 'explain' | 'practice' | 'review'
-export type ConversationMessage = { id: string; role: 'user' | 'assistant'; content: string; stage: ConversationStage; status: 'complete' | 'streaming' | 'stopped' | 'failed'; replyTo?: string; requestId?: string; imageId?: number; updatedAt: number; agentState?: CoachAgentState; agentUi?: CoachAgentUi; agentSubmission?: CoachUiSubmission }
+export type ConversationMessage = { id: string; role: 'user' | 'assistant'; content: string; stage: ConversationStage; status: 'complete' | 'streaming' | 'stopped' | 'failed'; replyTo?: string; requestId?: string; imageId?: number; updatedAt: number; agentState?: CoachAgentState; agentUi?: CoachAgentUi; agentSubmission?: CoachUiSubmission; objectiveVerification?: ObjectivePracticeVerification }
 export type WrongQuestionConversation = {
   sessionId: string; stage: ConversationStage; messages: ConversationMessage[]; drafts: Partial<Record<ConversationStage, string>>
   completion?: { requestId: string; completedAt: string }
@@ -22,30 +23,62 @@ export type WrongQuestionConversation = {
   practiceSubmissions?: Array<DialogueAssessment & { requestId: string; questionId: string; questionMessageId: string; questionType: CoachTask['type']; answer: string }>
   collection: { status: 'pending' | 'running' | 'complete' | 'failed'; dueAt: number; through: number; attempts: number; summary?: string; items?: any[]; transcripts?: Record<string, string>; sourceText?: string; token?: string }
 }
-export type PublicWrongQuestionConversation = Omit<WrongQuestionConversation, 'completion'> & { completion?: { completedAt: string }; canComplete?: boolean }
+export type PublicWrongQuestionConversation = Omit<WrongQuestionConversation, 'completion' | 'messages'> & {
+  completion?: { completedAt: string }; canComplete?: boolean; messages: Array<Omit<ConversationMessage, 'agentState' | 'objectiveVerification'>>
+}
 export type ConversationStream = { onDelta: (content: string) => void; onAccepted?: (value: PublicWrongQuestionConversation) => void; onAgentUi?: (value: CoachAgentUi, updates?: CoachAgentUiUpdate[]) => void; signal: AbortSignal; observation?: WrongQuestionLatency }
 const stages = ['guide', 'explain', 'practice', 'review']
 const idleMs = 5 * 60_000
+const practiceCardMarker = '[AI_COACH_QUESTION]'
+const practiceCardEnd = '[/AI_COACH_QUESTION]'
+const practiceCardUnavailable = '这道练习暂时无法可靠核对。你可以继续讨论或换一道练习。'
 
 function isExplicitPracticeReplacement(message: string) {
   const command = message.trim().replace(/[。.!！?？]+$/, '')
   return command === '换一道' || command === '请围绕同一知识目标换一道练习'
 }
 
-function hasSeparateCardMaterial(message: ConversationMessage, content: string) {
-  return !!(message.agentState?.ui?.presentations?.length || message.agentUi?.presentations?.length) || /!\[|<img\b|(?:`{3,}|~{3,})[ \t]*(?:geometry(?:-dsl)?|geom|math-diagram)\b/i.test(content)
+function hasSeparateCardMaterial(message: Pick<ConversationMessage, 'agentState' | 'agentUi'>, content: string) {
+  return !!(message.agentState?.ui?.presentations?.length || message.agentUi?.presentations?.length) || /!\[|<(?:img|svg)\b|(?:`{3,}|~{3,})[ \t]*(?:geometry(?:-dsl)?|geom|math-diagram)\b/i.test(content)
+}
+
+function visibleWhileStreaming(stage: ConversationStage, content: string) {
+  if (stage !== 'practice') return content
+  const start = content.indexOf(practiceCardMarker)
+  if (start >= 0) return content.slice(0, start)
+  // The opener may cross any token boundary. Keep it private until the complete card can be verified.
+  for (let length = practiceCardMarker.length - 1; length > 0; length--) {
+    if (content.endsWith(practiceCardMarker.slice(0, length))) return content.slice(0, -length)
+  }
+  return content
+}
+
+function textObjectiveCard(task: CoachTask, content: string, material: Pick<ConversationMessage, 'agentState' | 'agentUi'> = {}) {
+  if (hasSeparateCardMaterial(material, content) || extractMathDiagrams(content.split(practiceCardMarker, 1)[0]).diagrams.length) return
+  return objectiveDialogueQuestion(task)
+}
+
+function withPracticeCard(prefix: string, task: CoachTask) {
+  return prefix + practiceCardMarker + JSON.stringify(task) + practiceCardEnd
+}
+
+function practiceCardWithExplicitReason(content: string) {
+  const task = taskFromMessage(content)
+  if (!task || task.type === 'open' || task.type === 'fill_blank' || task.requireReason || !objectiveStemRequiresReason(task.stem)) return { task, content }
+  const corrected = { ...task, requireReason: true }
+  return { task: corrected, content: withPracticeCard(content.slice(0, content.indexOf(practiceCardMarker)), corrected) }
 }
 
 function repeatedPracticeTextCard(messages: ConversationMessage[], reply: ConversationMessage, content: string) {
   if (hasSeparateCardMaterial(reply, content)) return false
-  const candidate = taskFromMessage(content)
+  const candidate = practiceCardWithExplicitReason(content).task
   if (!candidate) return false
   for (let index = messages.indexOf(reply) - 1; index >= 0; index--) {
     const message = messages[index]
     if (message.role !== 'assistant' || message.stage !== 'practice' || message.status !== 'complete') continue
     // Tool presentations and accompanying images can supply different problem conditions.
     if (hasSeparateCardMaterial(message, message.content)) return false
-    const current = taskFromMessage(message.content)
+    const current = practiceCardWithExplicitReason(message.content).task
     if (!current) continue
     if (current.type !== candidate.type) return false
     const requirements = (task: CoachTask) => task.type === 'open' ? [] : [
@@ -203,7 +236,8 @@ export class WrongQuestionConversationSession {
         await checkpoint(sourceText)
       }
     }
-    const selected = state.messages.slice(Math.max(0, from - 20), through).map(({ agentState, agentUi: _ui, ...message }) => ({ ...structuredClone(message), content: coachAgentText(message.content, agentState) }))
+    const selected = state.messages.slice(Math.max(0, from - 20), through)
+      .map(({ agentState, agentUi: _ui, objectiveVerification: _verification, ...message }) => ({ ...structuredClone(message), content: coachAgentText(message.content, agentState) }))
     for (const message of selected) if (message.imageId) {
       if (!transcripts[message.id]) {
         const image = await this.prisma.wrongQuestionCoachingImage.findFirst({ where: { id: message.imageId, wrongQuestionId: id } })
@@ -225,7 +259,35 @@ export class WrongQuestionConversationSession {
   private publicState(state: WrongQuestionConversation) {
     // Job tokens and internal control receipts never leave the backend.
     const { token: _token, transcripts: _transcripts, ...collection } = state.collection
-    return { ...state, messages: state.messages.map(({ agentState, ...message }) => ({ ...message, ...(publicCoachAgentUi(agentState) ? { agentUi: publicCoachAgentUi(agentState) } : {}) })), completion: state.completion ? { completedAt: state.completion.completedAt } : undefined, controls: [], collection, canComplete: !!state.practiceSubmissions?.some(item => item.verdict === 'correct') }
+    return { ...state, messages: state.messages.map(({ agentState, objectiveVerification: _objectiveVerification, ...message }) => {
+      const agentUi = publicCoachAgentUi(agentState) || message.agentUi
+      // Agent presentations refer to offsets in the original assistant text.
+      const normalize = message.role === 'assistant' && message.stage === 'practice' && message.status === 'complete' && !agentUi?.presentations?.length
+      return { ...message, ...(normalize ? { content: practiceCardWithExplicitReason(message.content).content } : {}), ...(agentUi ? { agentUi } : {}) }
+    }), completion: state.completion ? { completedAt: state.completion.completedAt } : undefined, controls: [], collection, canComplete: !!state.practiceSubmissions?.some(item => item.verdict === 'correct') }
+  }
+
+  private async finalizePracticeCard(content: string, task: CoachTask, photoStudyOrigin: boolean, signal: AbortSignal,
+    regenerate: () => AsyncIterable<string>, observation?: WrongQuestionLatency) {
+    const prefix = content.slice(0, content.indexOf(practiceCardMarker))
+    const checked = await this.coach.verifyConversationObjectiveCard(task, photoStudyOrigin, signal, observation?.context)
+    if (checked) return { content: withPracticeCard(prefix, task), objectiveVerification: checked }
+
+    const iterator = regenerate()[Symbol.asyncIterator]()
+    let replacement = ''
+    try {
+      while (true) {
+        const next = await nextOrAbort(iterator, signal)
+        if (next.done) break
+        replacement += next.value
+      }
+    } finally { void iterator.return?.().catch(() => undefined) }
+    const alternative = taskFromMessage(replacement)
+    if (alternative?.type === task.type && textObjectiveCard(alternative, replacement)) {
+      const verified = await this.coach.verifyConversationObjectiveCard(alternative, photoStudyOrigin, signal, observation?.context)
+      if (verified) return { content: withPracticeCard(prefix, alternative), objectiveVerification: verified }
+    }
+    return { content: prefix + (prefix && !/\s$/.test(prefix) ? '\n\n' : '') + practiceCardUnavailable }
   }
 
   async action(userId: number, id: number, body: any, stream?: ConversationStream) {
@@ -265,10 +327,12 @@ export class WrongQuestionConversationSession {
     const row = await this.owned(userId, id)
     let submission = body.agentSubmission ? undefined : readCoachAnswer(body.message)
     let submittedCard: CoachTask | undefined
+    let savedAssessment: DialogueAssessment | undefined
     if (body.imageId !== undefined && (!Number.isSafeInteger(body.imageId) || !await this.prisma.wrongQuestionCoachingImage.findFirst({ where: { id: body.imageId, wrongQuestionId: id } }))) throw new BadRequestException('解题图片不存在')
     let assistantId: string = randomUUID(), runId = assistantId, replay = false, resumed: ConversationMessage | undefined
     const accepted = await this.change(userId, id, s => {
       replay = false
+      savedAssessment = undefined
       const user = s.messages.find(m => m.role === 'user' && m.requestId === body.requestId)
       if (!agentSubmission && user?.agentSubmission) agentSubmission = user.agentSubmission
       if (agentSubmission) {
@@ -303,10 +367,18 @@ export class WrongQuestionConversationSession {
         const boundSubmission = submission
         const bound = s.messages.find(m => m.id === boundSubmission.questionMessageId && m.role === 'assistant' && m.stage === 'practice' && m.status === 'complete')
         const latestCard = s.messages.filter(m => m.role === 'assistant' && m.stage === 'practice' && m.status === 'complete' && m.content.includes('[AI_COACH_QUESTION]')).at(-1)
-        submittedCard = bound && taskFromMessage(bound.content)
+        submittedCard = bound && practiceCardWithExplicitReason(bound.content).task
         if (body.stage !== 'practice' || !submittedCard || bound !== latestCard || submittedCard.id !== submission.questionId || submittedCard.type !== submission.questionType) throw new ConflictException('题目已变化，请同步后再提交')
         if (submittedCard.type !== 'open') validateCoachAnswer(submittedCard, submission.answer)
         if (s.practiceSubmissions?.some(item => item.questionMessageId === bound!.id && item.verdict === 'correct')) throw new ConflictException('本题作答已确认，请继续练习或完成本题')
+        if (!body.imageId && bound!.objectiveVerification) {
+          const question = textObjectiveCard(submittedCard, bound!.content, bound!)
+          if (question) {
+            const type = objectivePracticeType(question)!
+            const checked = savedObjectivePracticeAnswer({ ...question, verifiedObjectiveAnswer: bound!.objectiveVerification }, type)
+            if (checked) savedAssessment = gradeObjectivePractice(question, type, submission.answer, checked).assessment
+          }
+        }
       }
       for (const m of s.messages) if (m.status === 'streaming') {
         if (Date.now() - m.updatedAt < 110_000) throw new ConflictException('教练仍在回复，可以先暂停')
@@ -332,14 +404,19 @@ export class WrongQuestionConversationSession {
     if (stream?.signal.aborted) abort()
     const deadline = setTimeout(abort, 100_000)
     let content = resumed?.content || '', finished = false, stopped = false, agentWaiting = false
+    let hasAgentPresentations = !!resumed?.agentState?.ui.presentations.length
     let assessment: DialogueAssessment | undefined
+    let objectiveVerification: ObjectivePracticeVerification | undefined
     try {
       if (submission && submittedCard) {
         const boundAnswer = submission.answer
-        const image = body.imageId ? await this.prisma.wrongQuestionCoachingImage.findFirst({ where: { id: body.imageId, wrongQuestionId: id } }) : undefined
-        const judged = await nextOrAbort<DialogueAssessment>({ next: async () => ({ done: false, value: await this.coach.assessConversationCard(submittedCard!, boundAnswer, row.photoStudyOrigin, image ?? undefined) }) }, cancellation.signal)
-        if (judged.done || !judged.value) throw new Error('本次作答尚未获得完整核对结果，请重试')
-        assessment = judged.value
+        assessment = savedAssessment
+        if (!assessment) {
+          const image = body.imageId ? await this.prisma.wrongQuestionCoachingImage.findFirst({ where: { id: body.imageId, wrongQuestionId: id } }) : undefined
+          const judged = await nextOrAbort<DialogueAssessment>({ next: async () => ({ done: false, value: await this.coach.assessConversationCard(submittedCard!, boundAnswer, row.photoStudyOrigin, image ?? undefined) }) }, cancellation.signal)
+          if (judged.done || !judged.value) throw new Error('本次作答尚未获得完整核对结果，请重试')
+          assessment = judged.value
+        }
         cancellation.signal.throwIfAborted()
         content = assessment.feedback
         finished = true
@@ -450,22 +527,27 @@ export class WrongQuestionConversationSession {
               const waiting = presentation.blocks.some(block => block.type === 'choice' || block.type === 'fill_blank')
               const result = { presentationId: presentation.id, saved: true, waitingForStudent: waiting }
               state.receipts.push({ callId: call.callId, name: call.name, fingerprint: call.inputFingerprint, input: coachAgentJson(call.input), output: result, afterTextOffset: call.afterTextOffset, presentationId: presentation.id, waiting })
-              message.agentState = state; message.content = content; message.updatedAt = Date.now()
+              message.agentState = state; message.content = visibleWhileStreaming(body.stage, content); message.updatedAt = Date.now()
               output = { output: result, presentation, waiting }
             }, call.signal)
+            hasAgentPresentations ||= !!output.presentation
             return output
           } })
         await assertActive(cancellation.signal)
+        let published = content.length
         for await (const event of events) {
           if (event.type === 'tool_status') continue
           if (event.type === 'text_delta') {
             content += event.text
+            const visible = visibleWhileStreaming(body.stage, content)
+            if (visible.length === published) continue
             await this.change(userId, id, s => {
               const message = s.messages.find(item => item.id === assistantId)!
               if (message.status !== 'streaming' || message.agentState?.runId !== runId) throw new ConflictException('本次回复已结束')
-              message.content = content; message.updatedAt = Date.now()
+              message.content = visible; message.updatedAt = Date.now()
             }, cancellation.signal)
-            stream?.onDelta(event.text)
+            stream?.onDelta(visible.slice(published))
+            published = visible.length
           } else if (event.type === 'ui') {
             const live = await this.owned(userId, id)
             const message = (live.coachingState as any).conversation.messages.find((item: ConversationMessage) => item.id === assistantId)
@@ -479,19 +561,20 @@ export class WrongQuestionConversationSession {
       const iterator = this.coach.discussLearningStream({ mode: body.stage, messages, observation: observation?.context, targetKind: 'wrong-question' }, cancellation.signal, row.photoStudyOrigin)[Symbol.asyncIterator]()
       let published = 0, lastFlush = 0
       const flush = async () => {
-        if (content.length === published) return
+        const visible = visibleWhileStreaming(body.stage, content)
+        if (visible.length === published) return
         const saving = performance.now()
         await this.change(userId, id, s => {
           const m = s.messages.find(m => m.id === assistantId)!
           if (m.agentState && m.agentState.runId !== runId) throw new ConflictException('本次回复已结束')
           if (m.status !== 'streaming' || m.agentState && m.agentState.runId !== runId) { stopped = true; return }
-          m.content = content; m.updatedAt = Date.now()
+          m.content = visible; m.updatedAt = Date.now()
         })
         observation?.add('streamSaveMs', performance.now() - saving)
         if (stopped) { abort(); return }
         observation?.mark('firstDeltaMs')
-        stream?.onDelta(content.slice(published))
-        published = content.length; lastFlush = Date.now()
+        stream?.onDelta(visible.slice(published))
+        published = visible.length; lastFlush = Date.now()
       }
       try {
         while (true) {
@@ -521,9 +604,27 @@ export class WrongQuestionConversationSession {
         }
         finished = true
       }
+      if (finished && body.stage === 'practice' && !hasAgentPresentations) {
+        const practiceCard = practiceCardWithExplicitReason(content)
+        const task = practiceCard.task
+        content = practiceCard.content
+        if (task && textObjectiveCard(task, content)) {
+          finished = false
+          const type = task.type === 'single_choice' ? '单选' : task.type === 'multiple_choice' ? '多选' : '判断'
+          const verified = await this.finalizePracticeCard(content, task, row.photoStudyOrigin, cancellation.signal,
+            () => this.coach.discussLearningStream({ mode: 'practice', targetKind: 'wrong-question', observation: observation?.context,
+              messages: [...messages, { role: 'user', content: `刚生成的题无法可靠核对。请围绕同一知识点另出一道完整的${type}题，保持题卡协议。题干仅供定位知识点：${JSON.stringify(task.stem)}` }],
+            }, cancellation.signal, row.photoStudyOrigin), observation)
+          cancellation.signal.throwIfAborted()
+          content = verified.content
+          objectiveVerification = verified.objectiveVerification
+          finished = true
+        }
+      }
       }
     } finally {
       clearTimeout(deadline); stream?.signal.removeEventListener('abort', abort)
+      if (!finished) content = visibleWhileStreaming(body.stage, content)
       const saving = performance.now()
       const replacing = finished && body.stage === 'practice' && !body.imageId && !submission && !agentSubmission && isExplicitPracticeReplacement(body.message)
       let repeatedCard = false
@@ -534,6 +635,7 @@ export class WrongQuestionConversationSession {
         if (m.status === 'streaming' && (!m.agentState || m.agentState.runId === runId)) {
           repeatedCard = replacing && repeatedPracticeTextCard(s.messages, m, content)
           m.content = repeatedCard ? '' : content; m.status = finished && !repeatedCard && (content.trim() || m.agentState?.ui.presentations.length) ? 'complete' : stream?.signal.aborted ? 'stopped' : 'failed'; m.updatedAt = Date.now()
+          if (m.status === 'complete' && objectiveVerification) m.objectiveVerification = objectiveVerification
           if (m.agentState) m.agentState.status = m.status === 'complete' ? agentWaiting ? 'waiting' : 'completed' : m.status === 'stopped' ? 'stopped' : 'failed'
           if (m.status === 'complete' && submission && assessment) {
             s.practiceSubmissions ||= []

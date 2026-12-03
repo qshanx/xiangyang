@@ -669,6 +669,10 @@ V2 正常整页单题在同一次视觉请求完成页内定位与题面转录�
 
 `scripts/textbook-upload.mjs` 拥有本机配置、SSH认证、文件哈希/缺失传输与脱敏回执；私有 `textbook-upload-server.cjs` 在书级 flock 下编排已部署 DocumentVersioningService，不形成第二套版本权威。仅新增未启用无课程绑定候选，或以精确当前版本维护同源候选；晋升和逐页兼容投影在原服务同一事务提交。包及关系契约由 `textbook-upload-contract.cjs` 核对，教师正文漂移拒绝覆盖。不存在 MCP服务、新Schema、HTTP入口、向量或人工审核旁路。详见 `docs/textbook-ingestion/textbook-upload-cli.md`。
 
+### 错题辅导文本客观题的核验与判分
+
+拍题辅导和普通错题会话共用文本客观题的核验与比较规则。出题后先以该题题面独立核验，再由原会话 owner 保存题卡和私有核验证据。提交时服务端绑定本人的当前题卡，指纹匹配即可在原会话内比较答案并保存作答。持久化仍由各自的会话 revision CAS 控制。适用题型和旧题兼容见 [CONTRACT](CONTRACT.md#wrongbook-verified-objective-answer)。
+
 ### 拍题会话内的原作答复核
 
 QuestionCoachingService 同时拥有轮次操作投影与复核命令。命令按目标题卡和持久化原作答绑定，经独立选项核对后向该轮追加结果，写入仍由原会话的 revision CAS 保护。既有后续轮次、出题计数与完成记录不由复核重建。交互恢复和历史批量补判的兼容边界见 [CONTRACT](CONTRACT.md#photo-answer-rejudge)。

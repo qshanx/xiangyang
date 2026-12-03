@@ -19,6 +19,7 @@ import { PhotoCoachingController } from '../src/student/photo-study/photo-coachi
 import { PhotoStudyService } from '../src/student/photo-study/photo-study.service'
 import { StudentUploadedWrongQuestionController } from '../src/student/student-uploaded-wrong-question.controller'
 import { StudentUploadedWrongQuestionService } from '../src/student/student-uploaded-wrong-question.service'
+import { objectivePracticeVerification } from '../src/student/objective-practice-grading'
 
 function fixture(target: CoachTarget, photoStudyOrigin = false, mobilePhotoSolve = false) {
   let state: any = newCoaching()
@@ -120,8 +121,105 @@ function brokenPhotoDialogue(f: ReturnType<typeof fixture>, reply: (body: any) =
       requests.push(body)
       return Response.json({ choices: [{ message: { content: reply(body) } }] })
     })
-  return { common: new QuestionCoachingService(f.store, ai), requests }
+  return { common: new QuestionCoachingService(f.store, ai), requests, ai }
 }
+
+const phaseBQuestionFixtures = [
+  { questionType: 'single_choice', responseMode: 'choice', multiple: false,
+    prompt: 'The guests ___ before dinner yesterday. Choose the correct form.',
+    options: [{ label: 'A', content: 'arrive' }, { label: 'B', content: 'arrived' }, { label: 'C', content: 'arriving' }], answer: 'B', wrong: 'A' },
+  { questionType: 'multiple_choice', responseMode: 'choice', multiple: true,
+    prompt: 'Which of these numbers are prime?',
+    options: [{ label: 'A', content: '11' }, { label: 'B', content: '15' }, { label: 'C', content: '17' }], answer: 'A,C', wrong: 'A' },
+  { questionType: 'true_false', responseMode: 'judgment', multiple: false,
+    prompt: '判断：任意两个奇整数的和是偶整数。',
+    options: [{ label: '正确', content: '正确' }, { label: '错误', content: '错误' }], answer: '正确', wrong: '错误' },
+] as const
+
+for (const entrance of ['desktop', 'mobile', 'wrong-question'] as const) {
+  for (const { wrong, ...source } of phaseBQuestionFixtures) {
+    test(`phase B persisted objective grading: ${entrance} ${source.questionType}`, async () => {
+      const target: CoachTarget = entrance === 'wrong-question'
+        ? { kind: 'wrong-question', id: 7 } : { kind: 'photo-session', id: 'phase-b-' + entrance }
+      const f = fixture(target, false, entrance === 'mobile')
+      if (entrance === 'desktop') {
+        const load = f.store.load
+        f.store.load = async (...args) => ({ ...await load(...args), desktopPhotoSolve: true })
+      }
+      const question = { ...source, rubric: 'CREATOR_DRAFT_RUBRIC', requireReason: false }
+      const checks = source.options.map(({ label }) => ({ label, correct: source.answer.split(',').includes(label) }))
+      const { common, requests, ai } = brokenPhotoDialogue(f, body => {
+        const system: string = body.messages[0].content
+        if (system.includes('"optionChecks"')) {
+          const payload = body.messages.at(-1).content
+          assert.doesNotMatch(payload, /CREATOR_DRAFT_RUBRIC|studentAnswer/)
+          assert.equal(JSON.parse(payload).prompt, source.prompt)
+          return JSON.stringify({ optionChecks: checks })
+        }
+        if (system.includes('独立判分，只使用 currentQuestion')) {
+          const { studentAnswer } = JSON.parse(body.messages.at(-1).content)
+          return JSON.stringify({ target: '当前题', hintProvided: false, reply: '核对', decision: 'explain', reason: '已核对学生选择',
+            question: null, verifiedAnswers: [source.answer], optionChecks: checks, explanation: '模型参与提交才会返回此说明。',
+            assessment: { verdict: 'correct', quote: studentAnswer, feedback: '回放反馈' } })
+        }
+        return JSON.stringify({ target: '当前题', hintProvided: false, reply: '请作答', decision: 'ask', reason: '开始练习',
+          assessment: null, question })
+      })
+      const started = await common.learningAction(8, target, { action: 'dialogue_start', message: '请出一道' +
+        ({ single_choice: '单选题', multiple_choice: '多选题', true_false: '判断题' }[source.questionType]),
+        version: 0, requestId: 'phase-b-start' })
+      assert.equal(started.dialoguePractice?.rounds[0]?.prompt, source.prompt)
+      assert.doesNotMatch(JSON.stringify(started), /verifiedObjectiveAnswer|verifiedAt|fingerprint|CREATOR_DRAFT_RUBRIC/)
+      const read = async () => (await f.store.load(8, target))!.coachingState as ReturnType<typeof newCoaching>
+      const initial = await read()
+      const round = initial.dialoguePractice!.rounds[0]
+      const { verifiedObjectiveAnswer: proof } = round.question as typeof round.question & {
+        verifiedObjectiveAnswer?: { answer: string; fingerprint: string; verifiedAt: string; explanation?: string }
+      }
+      assert.ok(proof, '可信答案须随题保存，即使核验结果缺讲解')
+      assert.equal(proof.answer, source.answer)
+      assert.ok(proof.fingerprint)
+      assert.ok(Number.isFinite(Date.parse(proof.verifiedAt)))
+      assert.equal(proof.explanation, undefined)
+      assert.equal(requests.length, 2, '生成与独立核验各调用一次')
+      const modelCallsAtStart = requests.length
+      const restarted = new QuestionCoachingService(f.store, ai)
+      const repeatedAnswer = source.multiple ? 'C,A' : source.answer
+      for (const [index, answer] of [...Array(20).fill(repeatedAnswer), wrong].entries()) {
+        const answered = await restarted.learningAction(8, target, { action: 'dialogue_answer', questionId: round.id,
+          message: answer, version: started.version, requestId: 'phase-b-answer-' + index })
+        const receipt = answered.dialoguePractice!.rounds[0].responses[0]
+        assert.equal(receipt.verdict, index < 20 ? 'correct' : 'incorrect')
+        assert.equal(receipt.answer, answer)
+        assert.equal(answered.canComplete, index < 20)
+        assert.deepEqual((await restarted.coaching(8, target)).dialoguePractice!.rounds[0].responses, [receipt])
+        await f.store.compareAndSwap(8, target, await read(), initial)
+      }
+      assert.equal(requests.length, modelCallsAtStart, '21 次独立首答均不调用模型，含错选和逆序多选')
+    })
+  }
+}
+
+test('phase B legacy wrong-question ID keeps unclear when independent evidence cannot substantiate the creator key', async () => {
+  const target = { kind: 'wrong-question', id: 7 } as const
+  const f = fixture(target)
+  const initial = (await f.store.load(8, target))!.coachingState as ReturnType<typeof newCoaching>
+  const { wrong: _wrong, ...source } = phaseBQuestionFixtures[0]
+  const round = { id: 'legacy-objective', question: { ...source, options: [...source.options], rubric: 'CREATOR_DRAFT_RUBRIC' },
+    closed: false, hinted: false, responses: [] }
+  await f.store.compareAndSwap(8, target, initial, { ...initial, viewPhase: 'practice',
+    dialoguePractice: { status: 'active', target: '当前题', rounds: [round] } })
+  const { common, requests } = brokenPhotoDialogue(f, () => JSON.stringify({
+    target: '当前题', hintProvided: false, reply: '没有充足依据', reason: '信息不足', decision: 'explain', question: null,
+    verifiedAnswers: null, assessment: { verdict: 'unclear', quote: 'B', feedback: '不能确认。' },
+  }))
+  const answered = await common.learningAction(8, target, { action: 'dialogue_answer', questionId: round.id, message: 'B',
+    version: initial.version, requestId: 'legacy-unverified-first-answer' })
+  assert.equal(answered.dialoguePractice!.rounds[0].responses[0].verdict, 'unclear')
+  assert.equal(answered.canComplete, false)
+  assert.equal(requests.length, 1)
+  assert.doesNotMatch(JSON.stringify(requests), /CREATOR_DRAFT_RUBRIC/)
+})
 
 for (const retrySucceeds of [true, false]) test(`桌面拍题首次进变式只重新出题一次，${retrySucceeds ? '保存首题并回读' : '坏题仍安全降级'}`, async t => {
   t.mock.method(Math, 'random', () => 0.9)
@@ -497,6 +595,102 @@ test('同一四步规则适用于错题及独立拍题：阶段提示、消息�
   }
   assert.deepEqual(results[0], results[1])
 })
+
+test('#1456 picture interpretation, explanation and review omit private keys and keep the learner context', async () => {
+  const target: CoachTarget = { kind: 'photo-session', id: 'private-practice-model-context' }, f = fixture(target)
+  const loaded = await f.store.load(8, target)
+  const publicQuestion = { prompt: '哪个等式成立？', responseMode: 'choice' as const, questionType: 'single_choice' as const,
+    options: [{ label: 'A', content: '1+1=2' }, { label: 'B', content: '1+1=3' }], multiple: false }
+  const proof = { answer: 'A', fingerprint: 'PRIVATE_VERIFIED_FINGERPRINT', verifiedAt: '2026-01-01T00:00:00.000Z', explanation: 'PRIVATE_VERIFIED_EXPLANATION' }
+  const oldProof = { fingerprint: 'PRIVATE_LEGACY_FINGERPRINT', explanation: 'PRIVATE_LEGACY_EXPLANATION' }
+  const diagram = { type: 'geometry' as const, points: [{ id: 'A', label: 'A', x: 0, y: 0 }], segments: [] }
+  const response = { requestId: 'saved-image-practice-answer', answer: 'B', quote: 'B', verdict: 'incorrect' as const, feedback: '请核对等式。', independent: true }
+  const seeded: ReturnType<typeof newCoaching> = { ...newCoaching(), phase: 'practice', viewPhase: 'practice', reflection: '先计算再核对。',
+    messages: [{ role: 'user', content: '我之前选了 B。' }, { role: 'assistant', content: response.feedback }],
+    dialoguePractice: { status: 'active', target: '核对等式', rounds: [
+      { id: 'geometry-practice', question: { prompt: '请核对几何条件。', responseMode: 'open', answer: 'PRIVATE_CREATOR_ANSWER', rubric: 'PRIVATE_CREATOR_RUBRIC', diagram }, hinted: false, closed: true, responses: [] },
+      { id: 'active-practice', question: { ...publicQuestion, answer: 'A', rubric: 'PRIVATE_CREATOR_RUBRIC', independentChoiceCheck: oldProof, verifiedObjectiveAnswer: proof }, hinted: false, closed: false, responses: [response] },
+    ] } }
+  await f.store.compareAndSwap(8, target, loaded.coachingState, seeded)
+  f.store.saveImageAndState = async (userId, id, image, expected, next) => {
+    assert.equal(image.mimeType, 'image/png')
+    return f.store.compareAndSwap(userId, id, expected, next)
+  }
+  const imageInputs: any[] = []
+  f.ai.readCoachingImage = async (_image: unknown, context: unknown, officialOnly: boolean) => {
+    assert.equal(officialOnly, true)
+    imageInputs.push(context)
+    return { transcription: '图片上的作答步骤。', reply: '请确认图片转录。' }
+  }
+  const privateContext = /verifiedObjectiveAnswer|independentChoiceCheck|verifiedAt|fingerprint|PRIVATE_CREATOR|PRIVATE_VERIFIED|PRIVATE_LEGACY/
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADklEQVR4nGP4DwYMEAoAU7oL9ZisIGcAAAAASUVORK5CYII=', 'base64')
+  let snapshot = await f.common.coachingImage(8, target, { path: '', mimetype: 'image/png', buffer: png },
+    { version: '0', requestId: 'private-practice-image', message: '结合我的实际步骤。' })
+  assert.equal(imageInputs.length, 1)
+  assert.doesNotMatch(JSON.stringify(imageInputs[0]), privateContext)
+  assert.deepEqual(JSON.parse(JSON.stringify(imageInputs[0].current)), publicQuestion)
+  assert.deepEqual(imageInputs[0].messages, seeded.messages)
+  assert.equal(imageInputs[0].message, '结合我的实际步骤。')
+  for (const stage of ['explain', 'review']) {
+    snapshot = await f.common.learningAction(8, target, { action: 'navigate', viewPhase: stage, message: '',
+      version: snapshot.version, requestId: `private-practice-${stage}` })
+    const request = f.calls.at(-1)
+    assert.equal(request.mode, stage)
+    assert.doesNotMatch(JSON.stringify(request), privateContext)
+    const modelEvent = JSON.parse(request.messages.at(-1).content)
+    assert.equal(modelEvent.event, 'stage_entered')
+    assert.equal(modelEvent.reflection, seeded.reflection)
+    assert.deepEqual(modelEvent.practice.rounds[0].question.diagram, diagram)
+    assert.deepEqual(modelEvent.practice.rounds[1].question, publicQuestion)
+    assert.deepEqual(modelEvent.practice.rounds[1].responses, [response])
+  }
+  assert.equal(f.calls.length, 2)
+  const saved = (await f.store.load(8, target)).coachingState as ReturnType<typeof newCoaching>
+  assert.deepEqual(saved.dialoguePractice!.rounds[1].question.verifiedObjectiveAnswer, proof)
+  assert.deepEqual(saved.dialoguePractice!.rounds[1].question.independentChoiceCheck, oldProof)
+})
+
+for (const target of [{ kind: 'photo-session', id: 'legacy-reason-field' }, { kind: 'wrong-question', id: 7 }] as const) {
+  test(`#1456 ${target.kind} honors an explicit reason requirement when the saved objective flag is stale`, async () => {
+    const f = fixture(target)
+    const isPhoto = target.kind === 'photo-session'
+    const options = isPhoto ? [{ label: '正确', content: '正确' }, { label: '错误', content: '错误' }]
+      : [{ label: 'A', content: '1+1=3' }, { label: 'B', content: '1+1=2' }]
+    const correct = isPhoto ? '正确' : 'B', creatorDraft = isPhoto ? '错误' : 'A'
+    const prompt = isPhoto ? '判断：1+1=2，并说明理由。' : '选择成立的等式，并说明理由。'
+    const question = { prompt, responseMode: isPhoto ? 'judgment' as const : 'choice' as const, options, answer: creatorDraft, rubric: 'PRIVATE_CREATOR_RUBRIC',
+      ...(isPhoto ? { questionType: 'true_false' as const, requireReason: false } : {}) }
+    const proof = objectivePracticeVerification(question, isPhoto ? 'true_false' : 'single_choice', creatorDraft)
+    const initial = (await f.store.load(8, target)).coachingState
+    const seeded: ReturnType<typeof newCoaching> = { ...newCoaching(), viewPhase: 'practice', dialoguePractice: { status: 'active', target: '解释等式', rounds: [
+      { id: 'legacy-reason-objective', question: { ...question, verifiedObjectiveAnswer: proof }, hinted: false, closed: false, responses: [] },
+    ] } }
+    await f.store.compareAndSwap(8, target, initial, seeded)
+    const originalReason = '一加一等于二。'
+    const message = JSON.stringify({ answers: [{ id: 'answer', value: correct }], reason: originalReason })
+    const model = brokenPhotoDialogue(f, request => {
+      const input = JSON.parse(request.messages.at(-1).content)
+      assert.match(request.messages[0].content, /独立判分，只使用 currentQuestion/)
+      assert.equal(input.currentQuestion.stem, prompt)
+      assert.equal(input.currentQuestion.requireReason, true)
+      assert.equal(input.studentAnswer, message)
+      assert.doesNotMatch(JSON.stringify(request), /PRIVATE_CREATOR_RUBRIC|verifiedObjectiveAnswer/)
+      return JSON.stringify({ target: '解释等式', hintProvided: false, reply: '理由成立。', decision: 'explain', reason: originalReason, question: null,
+        verifiedAnswers: [correct], explanation: originalReason, assessment: { verdict: 'correct', quote: originalReason, feedback: '理由成立。' } })
+    })
+    const current = await model.common.coaching(8, target)
+    assert.equal(current.dialoguePractice!.rounds[0].requireReason, true)
+    const command = { action: 'dialogue_answer', questionId: 'legacy-reason-objective', message: correct, version: current.version, requestId: 'legacy-reason-answer' }
+    await assert.rejects(model.common.learningAction(8, target, command), /请填写完整答案和理由/)
+    assert.equal(model.requests.length, 0)
+    assert.deepEqual((await f.store.load(8, target)).coachingState, seeded)
+    const compound = { ...command, message }
+    const submitted = await model.common.learningAction(8, target, compound)
+    assert.deepEqual(submitted.dialoguePractice!.rounds[0].responses[0], { answer: message, verdict: 'correct', feedback: '理由成立。', requestId: command.requestId })
+    assert.deepEqual(await model.common.learningAction(8, target, compound), submitted)
+    assert.equal(model.requests.length, 1)
+  })
+}
 
 test('先收录的拍题从旧错题入口继续时图文、地图、练习、流均拒绝非官方模型', async () => {
   process.env.ENCRYPTION_KEY ||= 'photo-coaching-test-key-32-characters'
@@ -893,7 +1087,17 @@ for (const scenario of [
   const model = { id: 9, provider: 'deepseek', modelCode: 'deepseek-flash', apiEndpoint: 'https://api.deepseek.com/v1/chat/completions', isActive: 1, allowStudentSelect: 1, connectionStatus: 1, encryptedApiKey: encrypt('synthetic-independent-grading') }
   const ai = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] }, $executeRaw: async () => 1 } as any,
     { get: () => new DeepSeekAdapter() } as any, {} as any, ChatGatewayRouting.disabled(), async (_url, init) => {
-      requests.push(JSON.parse(init!.body as string))
+      const request = JSON.parse(init!.body as string)
+      requests.push(request)
+      if (scenario.name === 'judgment-synonym' && request.messages[0].content.includes('不使用出题者参考答案')) {
+        assert.equal(JSON.parse(request.messages[1].content).prompt, scenario.stem)
+        assert.doesNotMatch(request.messages[1].content, /studentAnswer|旧依据/)
+        const content = JSON.stringify({
+          optionChecks: [{ label: '正确', correct: true }, { label: '错误', correct: false }],
+          explanation: '等式左边等于 4。',
+        })
+        return Response.json({ choices: [{ message: { content } }] })
+      }
       const content = { target: '独立判分', hintProvided: false, reply: '核对完成。', decision: 'explain', reason: '已独立求解', question: null,
         assessment: { verdict: scenario.verdict, quote: scenario.submitted, feedback: scenario.feedback },
         optionChecks: scenario.type === 'single_choice' ? options?.map(({ label }) => ({ label, correct: label === scenario.verified?.[0] })) : undefined,
@@ -913,7 +1117,7 @@ for (const scenario of [
       ? /11-4a.*充分不必要条件/ : /2-a.*必要不充分条件/
     assert.match(feedback, ('feedbackPattern' in scenario ? scenario.feedbackPattern : undefined) ?? expectedFeedback)
   }
-  const calls = 'solvedLocally' in scenario ? 0 : 1
+  const calls = 'solvedLocally' in scenario ? 0 : scenario.name === 'judgment-synonym' ? 2 : 1
   assert.equal(requests.length, calls)
   if (calls) {
     assert.equal(requests[0].messages.length, 2, '不把旧参考答案和前面轮次送入独立评分')
@@ -1446,7 +1650,9 @@ for (const { description, orientation, figure, correct, degrees } of [
           assert.equal(prompt, repaired)
           if (figure === 'ABC') assert.deepEqual(cardDiagram, diagram)
         }
-        response = { optionChecks: optionChecks(cases.generated === 1 ? 'D' : correct || 'D') }
+        response = { optionChecks: optionChecks(cases.generated === 1 ? 'D' : correct || 'D'),
+          ...(!figure && correct ? { explanation: `根据 C 的初始方位，顺时针转 ${degrees}°。` } : {}),
+        }
       } else if (system.includes('独立判分，只使用 currentQuestion')) {
         cases.graded++
         const { currentQuestion } = JSON.parse(input)
@@ -1492,7 +1698,7 @@ for (const { description, orientation, figure, correct, degrees } of [
   assert.ok(responses[0].feedback.includes(`${degrees}°`))
   assert.equal(saved.canComplete, true)
   assert.deepEqual(await service.coaching(8, target), saved)
-  assert.equal(cases.graded, 1)
+  assert.equal(cases.graded, diagram ? 1 : 0)
 })
 
 test('#1456 rejudges deterministic answers with a reason only for a unique solution', async () => {
