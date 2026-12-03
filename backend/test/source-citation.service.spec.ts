@@ -964,3 +964,75 @@ test('original English unit locations and model context never combine evidence a
   assert.match(reply?.content || '', /未能核验/)
   assert.deepEqual(reply?.sources, [])
 })
+
+test('the first Unit page can be verified in a boundary chunk outside the ranked activity results', async () => {
+  const chapter = 'Unit 1 A Fresh Start'
+  const identity = { documentId: 21, documentVersionId: 7, knowledgeBaseId: 11 }
+  const activity = 'The class practises calligraphy after school.'
+  const activityChunk = { ...identity, chunkId: 52, content: activity, fileName: 'synthetic.pdf',
+    score: 1, chapterPath: chapter, pageStart: 12, pageEnd: 12 }
+  const source = { ...identity, chunkId: 52, citationLabel: 'S1', fileHash: 'a'.repeat(64),
+    documentName: 'synthetic.pdf', fileType: 'pdf', knowledgeBaseName: '合成教材',
+    chapter, pageStart: 12, pageEnd: 12, snippet: activity }
+  const headingPage = { content: 'What do you do after school? UNIT • 1 Introduction A Fresh Start', source: { pageNumber: 9 } }
+  let openingBlock = headingPage
+  let outlineTitle = 'A Fresh Start'
+  const service = new SourceCitationService({
+    documentOutlineVersion: { findMany: async ({ where }: any) => {
+      assert.equal(where.documentVersionId, 7)
+      return [{ chapterLabel: 'UNIT 1', chapterTitle: outlineTitle, pageStart: 9, pageEnd: 20 }]
+    } },
+    documentVersionChunk: {
+      findMany: async ({ where }: any) => {
+        assert.equal(where.documentVersionId, 7)
+        return [{ id: 51 }]
+      },
+      findFirst: async ({ where }: any) => {
+        assert.deepEqual(where.documentVersion, {
+          documentId: 21, status: 'ready', sourceFileHash: source.fileHash, document: { knowledgeBaseId: 11 },
+        })
+        return { blockIdRange: { blockIndices: where.id === 51 ? [7, 9] : [12] } }
+      },
+    },
+    documentVersionBlock: { findMany: async ({ where }: any) => {
+      assert.deepEqual([where.documentVersionId, where.isRagEligible], [7, true])
+      return where.blockIndex.in.includes(9)
+        ? [{ content: 'Contents: A Fresh Start', source: { pageNumber: 7 } }, openingBlock]
+        : [{ content: activity, source: { pageNumber: 12 } }]
+    } },
+  } as any)
+  const scope = { chunks: [activityChunk], candidates: [source], knowledgeBaseId: 11 }
+  const prepared = await service.prepareUnitExamplePages(1, scope.knowledgeBaseId, scope.chunks, scope.candidates)
+  assert.deepEqual(prepared.sources.map(s => [s.chunkId, s.pageStart, s.pageEnd]), [[51, 9, 9], [52, 12, 12]])
+  assert.deepEqual(prepared.chunks.map(c => c.content), [headingPage.content, activity])
+  const follow = () => service.completeOriginalPageReply({ ...scope,
+    previousQuestion: '第一单元的英文标题是什么？请举出本单元的一种活动。',
+    previousAnswer: 'A Fresh Start，练书法。',
+    question: '刚才的标题和练书法分别在哪一页？请给可点开的同版 PDF 原页。',
+  })
+  assert.deepEqual((await follow())?.sources.map(s => [s.documentVersionId, s.pageStart]), [[7, 9], [7, 12]])
+  openingBlock = { ...headingPage, content: 'What do you do after school?\nUNIT\n•\n1 Introduction\nA Fresh\nStart\nSection A' }
+  assert.deepEqual((await follow())?.sources.map(s => [s.documentVersionId, s.pageStart]), [[7, 9], [7, 12]])
+  for (const content of [
+    'In this review, we mention A Fresh Start in an exercise.',
+    'UNIT • 1 Introduction\nThis exercise mentions A Fresh Start without a heading.',
+    'UNIT • 2 Introduction\nA Fresh Start',
+  ]) {
+    openingBlock = { ...headingPage, content }
+    assert.deepEqual(await service.prepareUnitExamplePages(1, scope.knowledgeBaseId, scope.chunks, scope.candidates), { chunks: [], sources: [] })
+    assert.deepEqual((await follow())?.sources, [])
+  }
+  openingBlock = { ...headingPage, content: 'Contents: A Fresh Start' }
+  assert.deepEqual((await follow())?.sources, [])
+  openingBlock = { ...headingPage, source: { pageNumber: 8 } }
+  assert.deepEqual((await follow())?.sources, [])
+  openingBlock = { ...headingPage, content: 'Read the instructions on this page.' }
+  assert.deepEqual((await follow())?.sources, [])
+
+  for (const title of ['Introduction', 'Introduction to Drawing']) {
+    outlineTitle = title
+    openingBlock = { ...headingPage, content: `UNIT\n1 ${title}\nSection A` }
+    assert.deepEqual((await service.prepareUnitExamplePages(1, scope.knowledgeBaseId, scope.chunks, scope.candidates))
+      .sources.map(s => s.pageStart), [9, 12])
+  }
+})
