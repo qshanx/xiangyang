@@ -13,6 +13,7 @@ type TaskRow = {
   sourceId: number | null
   status: string
   updatedAt: Date
+  teacherClosedAt?: Date | null
 }
 
 type EvidenceRow = {
@@ -61,10 +62,11 @@ export class PrismaLearningRoundTaskSourceResolver implements InterventionLearni
       const task = await this.store.studyTasksDaily.findFirst({
         where: { id: taskId, userId: learnerId },
         select: {
-          id: true, userId: true, sourceType: true, sourceId: true, status: true, updatedAt: true,
+          id: true, userId: true, sourceType: true, sourceId: true, status: true, updatedAt: true, teacherClosedAt: true,
         },
       })
       if (!task) throw new LearningCoreError('not_found', '学习任务不存在')
+      this.assertTaskNotClosed(task)
       if (task.status !== 'pending') throw new LearningCoreError('invalid_state', '当前任务已不允许开始学习')
       if (task.sourceType === 'teacher_assignment') {
         return this.teacherTask(input.taskRef, task)
@@ -74,6 +76,12 @@ export class PrismaLearningRoundTaskSourceResolver implements InterventionLearni
     } catch (error) {
       if (error instanceof LearningCoreError) throw error
       throw new LearningCoreError('dependency_unavailable', '任务学习来源暂时无法读取')
+    }
+  }
+
+  private assertTaskNotClosed(task: TaskRow) {
+    if (task.sourceType === 'teacher_assignment' && task.status === 'skipped' && task.teacherClosedAt) {
+      throw new LearningCoreError('invalid_state', '已由教师关闭', { reason: 'teacher_task_closed' })
     }
   }
 
@@ -240,8 +248,9 @@ export class PrismaLearningRoundTaskSourceResolver implements InterventionLearni
     const learnerId = readCanonicalNumericLearningRef(input.actorRef, 'student')
     const taskId = readCanonicalNumericLearningRef(input.taskRef, 'daily-task')
     if (learnerId === null || taskId === null) throw new LearningCoreError('invalid_command', '教师任务确认引用无效')
-    const task = await this.store.studyTasksDaily.findFirst({ where: { id: taskId, userId: learnerId }, select: { id: true, userId: true, sourceType: true, sourceId: true, status: true, updatedAt: true } })
+    const task = await this.store.studyTasksDaily.findFirst({ where: { id: taskId, userId: learnerId }, select: { id: true, userId: true, sourceType: true, sourceId: true, status: true, updatedAt: true, teacherClosedAt: true } })
     if (!task || task.sourceType !== 'teacher_assignment') throw new LearningCoreError('invalid_state', '教师任务确认目标已变化')
+    this.assertTaskNotClosed(task)
     const source = await this.teacherTask(input.taskRef, task)
     if (source.targetKind !== 'teacher_task' || source.targetRef !== input.targetRef || source.publicationRef !== input.publicationRef) {
       throw new LearningCoreError('invalid_state', '教师任务确认目标已变化')
@@ -294,8 +303,9 @@ export class PrismaLearningRoundTaskSourceResolver implements InterventionLearni
     if (learnerId === null || taskId === null || !this.isText(input.idempotencyKey)) {
       throw new LearningCoreError('invalid_command', '教师任务恢复引用无效')
     }
-    const task = await this.store.studyTasksDaily.findFirst({ where: { id: taskId, userId: learnerId }, select: { id: true, userId: true, sourceType: true, sourceId: true, status: true, updatedAt: true } })
+    const task = await this.store.studyTasksDaily.findFirst({ where: { id: taskId, userId: learnerId }, select: { id: true, userId: true, sourceType: true, sourceId: true, status: true, updatedAt: true, teacherClosedAt: true } })
     if (!task || task.sourceType !== 'teacher_assignment') return undefined
+    this.assertTaskNotClosed(task)
     if (task.status === 'pending') return undefined
     if (task.status !== 'completed') throw new LearningCoreError('invalid_state', '教师任务完成后态无效')
     const target = await this.teacherTask(input.taskRef, task)

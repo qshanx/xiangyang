@@ -304,8 +304,13 @@ export class LearningRoundHandler {
     if (query.taskRef !== undefined && (round.phase !== 'completed' || !round.courseRef || !round.taskEffectReceipt)) {
       throw this.invalidRound(round.lessonRef)
     }
-    const goal = await this.validateStoredRound(learnerRef, round)
-    return { view: 'learning_round', round: this.toResult(round, goal, query.context.correlationId) }
+    try {
+      const goal = await this.validateStoredRound(learnerRef, round)
+      return { view: 'learning_round', round: this.toResult(round, goal, query.context.correlationId) }
+    } catch (error) {
+      if (!query.roundRef && this.isTeacherClosed(error)) return { view: 'learning_round', round: null }
+      throw error
+    }
   }
 
   private async entryAssessment(learnerRef: string, occurredAt: string): Promise<LearningRoundPreview['entryAssessment']> {
@@ -854,7 +859,6 @@ export class LearningRoundHandler {
         ...(goal.wrongQuestion ? { wrongQuestionRef: goal.wrongQuestion.wrongQuestionRef } : {}),
         ...(goal.target.kind === 'knowledge_point' ? { lessonRef: goal.target.lessonRef, knowledgePointRef: goal.target.knowledgePointRef } : {}),
       })
-      if (active && this.hasPendingClaim(active)) throw this.invalidRound(active.lessonRef)
       if (existing && this.hasPendingClaim(existing)) throw this.invalidRound(existing.lessonRef)
       const selection = goal.target.kind === 'teacher_task'
         ? undefined
@@ -865,8 +869,8 @@ export class LearningRoundHandler {
         ? { corrections: [{ wrongQuestionRef: goal.wrongQuestion.wrongQuestionRef, questionRef: goal.wrongQuestion.questionRef }], correctionIndex: 0 }
         : undefined
       if (active && active.roundRef !== existing?.roundRef) {
-        const activeGoal = await this.validateStoredRound(learnerRef, active)
-        if (!this.confirmsSwitch(command.confirmSwitch, active)) {
+        const activeGoal = await this.readActiveSwitchGoal(learnerRef, active)
+        if (activeGoal && !this.confirmsSwitch(command.confirmSwitch, active)) {
           return this.switchConfirmation(active, activeGoal, command.context.correlationId)
         }
         await transaction.updateRound({
@@ -954,12 +958,11 @@ export class LearningRoundHandler {
         }
       : await this.validateStoredRound(learnerRef, round)
     if (goal.target.kind !== 'teacher_task') throw this.invalidRound()
-    const complete = this.dependencies.taskSource?.completeTeacherTask
-    if (!complete && !recovered) throw new LearningCoreError('dependency_unavailable', '教师任务完成服务暂不可用')
-    const proof = recovered || await complete!({
+    const proof = recovered || await this.dependencies.taskSource?.completeTeacherTask?.({
       actorRef: learnerRef, taskRef: round.taskRef, targetRef: goal.target.targetRef,
       publicationRef: goal.target.publicationRef, context: command.context,
     })
+    if (!proof) throw new LearningCoreError('dependency_unavailable', '教师任务完成服务暂不可用')
     if (!isCanonicalNumericLearningRef(proof.effectRef, 'learning-evidence') || !this.isHash(proof.afterSourceRevision)) {
       throw new LearningCoreError('dependency_unavailable', '教师任务完成回执无效')
     }
@@ -1026,9 +1029,8 @@ export class LearningRoundHandler {
       }
       const active = await transaction.readActive(learnerRef)
       if (active && active.roundRef !== current.roundRef) {
-        this.assertNoPendingClaim(active)
-        const activeGoal = await this.validateStoredRound(learnerRef, active)
-        if (!this.confirmsSwitch(command.confirmSwitch, active)) {
+        const activeGoal = await this.readActiveSwitchGoal(learnerRef, active)
+        if (activeGoal && !this.confirmsSwitch(command.confirmSwitch, active)) {
           return this.switchConfirmation(active, activeGoal, command.context.correlationId)
         }
         await transaction.updateRound({
@@ -1048,6 +1050,21 @@ export class LearningRoundHandler {
       await transaction.writeReceipt(this.receipt(learnerRef, command.context.idempotencyKey, fingerprint, result))
       return result
     })
+  }
+
+  private async readActiveSwitchGoal(learnerRef: string, active: StoredLearningRound): Promise<RoundGoal | null> {
+    try {
+      const goal = await this.validateStoredRound(learnerRef, active)
+      this.assertNoPendingClaim(active)
+      return goal
+    } catch (error) {
+      if (this.isTeacherClosed(error)) return null
+      throw error
+    }
+  }
+
+  private isTeacherClosed(error: unknown): boolean {
+    return error instanceof LearningCoreError && error.code === 'invalid_state' && error.details?.reason === 'teacher_task_closed'
   }
 
   private async requireRound(learnerRef: string, roundRef: string): Promise<StoredLearningRound> {
@@ -1092,9 +1109,9 @@ export class LearningRoundHandler {
       if (round.source === 'teacher_task' && !round.lessonRef && !round.courseRef && !round.knowledgePointRef) {
         if (round.taskEffectReceipt) {
           const { targetRef, publicationRef } = round.taskEffectReceipt
-          const verify = this.dependencies.taskSource.verifyTeacherTaskCompletion
-          if (!targetRef || !publicationRef || !verify) throw this.invalidRound()
-          const verified = await verify({
+          const taskSource = this.dependencies.taskSource
+          if (!targetRef || !publicationRef || !taskSource.verifyTeacherTaskCompletion) throw this.invalidRound()
+          const verified = await taskSource.verifyTeacherTaskCompletion({
             actorRef: learnerRef, taskRef: round.taskRef, targetRef, publicationRef,
             effectRef: round.taskEffectReceipt.effectRef, correlationId: round.taskEffectReceipt.correlationId,
           })

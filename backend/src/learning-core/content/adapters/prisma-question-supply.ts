@@ -27,6 +27,13 @@ import type {
 } from '../implementation/reviewed-whole-paper-question-snapshot-owner'
 import type { TeacherTaskQuestionSelectionOwner } from '../implementation/teacher-task-question-selection-owner'
 
+const questionDetailSelect = {
+  id: true, type: true, title: true, content: true, correctAnswer: true, analysis: true, difficulty: true, chapterId: true, knowledgePointId: true,
+  origin: true, sourceLabel: true, reviewStatus: true, reviewVersion: true, contentHash: true, authoringState: true, status: true,
+  options: { select: { label: true, content: true, isCorrect: true }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] },
+  knowledgePoints: { select: { knowledgePointId: true } },
+} as const
+
 type QuestionRow = {
   id: number
   type: string
@@ -91,12 +98,7 @@ export class PrismaQuestionSupply implements QuestionSupply, PaperQuestionSelect
             contentHash: { not: null }, sourceLabel: { not: null }, id: { notIn: excluded },
             type: { in: ['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank'] },
           },
-          select: {
-            id: true, type: true, title: true, content: true, correctAnswer: true, analysis: true, difficulty: true, chapterId: true, knowledgePointId: true,
-            origin: true, sourceLabel: true, reviewStatus: true, reviewVersion: true, contentHash: true, authoringState: true, status: true,
-            options: { select: { label: true, content: true, isCorrect: true }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] },
-            knowledgePoints: { select: { knowledgePointId: true } },
-          },
+          select: questionDetailSelect,
         })
         const usable = candidates.filter(item => this.isUsable(item, ids))
           .sort((left, right) => Math.abs(left.difficulty - request.targetDifficulty) - Math.abs(right.difficulty - request.targetDifficulty) || left.id - right.id)
@@ -176,12 +178,7 @@ export class PrismaQuestionSupply implements QuestionSupply, PaperQuestionSelect
             OR: [{ authoringState: null }, { authoringState: 'published_ready' }], contentHash: { not: null }, sourceLabel: { not: null },
             type: { in: ['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank'] },
           },
-          select: {
-            id: true, type: true, title: true, content: true, correctAnswer: true, analysis: true, difficulty: true, chapterId: true, knowledgePointId: true,
-            origin: true, sourceLabel: true, reviewStatus: true, reviewVersion: true, contentHash: true, authoringState: true, status: true,
-            options: { select: { label: true, content: true, isCorrect: true }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] },
-            knowledgePoints: { select: { knowledgePointId: true } },
-          },
+          select: questionDetailSelect,
         })
         const byId = new Map(candidates.filter(item => this.isUsable(item, { chapterId: lessonId, knowledgePointId })).map(item => [item.id, item]))
         const selected = ids.map(id => byId.get(id)).filter((item): item is QuestionRow => item !== undefined)
@@ -227,12 +224,7 @@ export class PrismaQuestionSupply implements QuestionSupply, PaperQuestionSelect
           contentHash: { not: null }, sourceLabel: { not: null },
           type: { in: ['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank'] },
         },
-        select: {
-          id: true, type: true, title: true, content: true, correctAnswer: true, analysis: true, difficulty: true, chapterId: true, knowledgePointId: true,
-          origin: true, sourceLabel: true, reviewStatus: true, reviewVersion: true, contentHash: true, authoringState: true, status: true,
-          options: { select: { label: true, content: true, isCorrect: true }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] },
-          knowledgePoints: { select: { knowledgePointId: true } },
-        },
+        select: questionDetailSelect,
       })
       const selected = candidates
         .filter(item => this.isUsable(item, { chapterId: lessonId, knowledgePointId }))
@@ -269,12 +261,7 @@ export class PrismaQuestionSupply implements QuestionSupply, PaperQuestionSelect
           contentHash: { not: null }, sourceLabel: { not: null },
           type: { in: ['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank', 'written_response'] },
         },
-        select: {
-          id: true, type: true, title: true, content: true, correctAnswer: true, analysis: true, difficulty: true, chapterId: true, knowledgePointId: true,
-          origin: true, sourceLabel: true, reviewStatus: true, reviewVersion: true, contentHash: true, authoringState: true, status: true,
-          options: { select: { label: true, content: true, isCorrect: true }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] },
-          knowledgePoints: { select: { knowledgePointId: true } },
-        },
+        select: questionDetailSelect,
       })
       const usable = candidates
         .filter(item => this.isUsable(item, { chapterId: ids.lessonId, knowledgePointId: ids.knowledgePointId }))
@@ -319,12 +306,7 @@ export class PrismaQuestionSupply implements QuestionSupply, PaperQuestionSelect
           contentHash: { not: null }, sourceLabel: { not: null },
           type: { in: ['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank', 'written_response'] },
         },
-        select: {
-          id: true, type: true, title: true, content: true, correctAnswer: true, analysis: true, difficulty: true, chapterId: true, knowledgePointId: true,
-          origin: true, sourceLabel: true, reviewStatus: true, reviewVersion: true, contentHash: true, authoringState: true, status: true,
-          options: { select: { label: true, content: true, isCorrect: true }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] },
-          knowledgePoints: { select: { knowledgePointId: true } },
-        },
+        select: questionDetailSelect,
       })
       const usable = candidates
         .filter(item => this.isUsable(item, { chapterId: ids.lessonId, knowledgePointId: item.knowledgePointId })
@@ -415,12 +397,7 @@ export class PrismaQuestionSupply implements QuestionSupply, PaperQuestionSelect
           contentHash: { not: null }, sourceLabel: { not: null },
           type: { in: ['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank'] },
         },
-        select: {
-          id: true, type: true, title: true, content: true, correctAnswer: true, analysis: true, difficulty: true, chapterId: true, knowledgePointId: true,
-          origin: true, sourceLabel: true, reviewStatus: true, reviewVersion: true, contentHash: true, authoringState: true, status: true,
-          options: { select: { label: true, content: true, isCorrect: true }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] },
-          knowledgePoints: { select: { knowledgePointId: true } },
-        },
+        select: questionDetailSelect,
       })
       const recognized = this.normalize(request.recognizedText)
       return candidates
@@ -456,12 +433,7 @@ export class PrismaQuestionSupply implements QuestionSupply, PaperQuestionSelect
           contentHash: { not: null }, sourceLabel: { not: null },
           type: { in: ['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank'] },
         },
-        select: {
-          id: true, type: true, title: true, content: true, correctAnswer: true, analysis: true, difficulty: true, chapterId: true, knowledgePointId: true,
-          origin: true, sourceLabel: true, reviewStatus: true, reviewVersion: true, contentHash: true, authoringState: true, status: true,
-          options: { select: { label: true, content: true, isCorrect: true }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] },
-          knowledgePoints: { select: { knowledgePointId: true } },
-        },
+        select: questionDetailSelect,
       })
       const matched = candidates.filter(question => this.isUsable(question, { chapterId: lessonId, knowledgePointId: question.knowledgePointId })
         && this.normalize(question.title) === this.normalize(request.questionText))
@@ -495,12 +467,7 @@ export class PrismaQuestionSupply implements QuestionSupply, PaperQuestionSelect
           contentHash: { not: null }, sourceLabel: { not: null },
           type: { in: ['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank'] },
         },
-        select: {
-          id: true, type: true, title: true, content: true, correctAnswer: true, analysis: true, difficulty: true, chapterId: true, knowledgePointId: true,
-          origin: true, sourceLabel: true, reviewStatus: true, reviewVersion: true, contentHash: true, authoringState: true, status: true,
-          options: { select: { label: true, content: true, isCorrect: true }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] },
-          knowledgePoints: { select: { knowledgePointId: true } },
-        },
+        select: questionDetailSelect,
       })
       const counts = new Map<number, number>(lessonIds.map(id => [id, 0]))
       for (const question of candidates) {
@@ -526,7 +493,7 @@ export class PrismaQuestionSupply implements QuestionSupply, PaperQuestionSelect
           const stored = this.readStored(existing, fingerprint)
           return { selectionRef: stored.selectionRef, items: stored.items }
         }
-        const questions = await tx.question.findMany({ where: { reviewStatus: 'approved', status: 1, chapterId: ids.lessonId, contentHash: { not: null }, sourceLabel: { not: null }, type: { in: ['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank'] }, OR: [{ authoringState: null }, { authoringState: 'published_ready' }] }, select: { id: true, type: true, title: true, content: true, correctAnswer: true, analysis: true, difficulty: true, chapterId: true, knowledgePointId: true, origin: true, sourceLabel: true, reviewStatus: true, reviewVersion: true, contentHash: true, authoringState: true, status: true, options: { select: { label: true, content: true, isCorrect: true }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] }, knowledgePoints: { select: { knowledgePointId: true } } } })
+        const questions = await tx.question.findMany({ where: { reviewStatus: 'approved', status: 1, chapterId: ids.lessonId, contentHash: { not: null }, sourceLabel: { not: null }, type: { in: ['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank'] }, OR: [{ authoringState: null }, { authoringState: 'published_ready' }] }, select: questionDetailSelect })
         const items = request.choices.map(choice => {
           const question = questions.find(item => this.isUsable(item, { chapterId: ids.lessonId, knowledgePointId: item.knowledgePointId }) && this.normalize(item.title) === this.normalize(choice.recognizedText) && `paper-question-suggestion:${this.hash({ lessonRef: request.lessonRef, candidateRef: choice.candidateRef, questionId: item.id, reviewVersion: item.reviewVersion, contentHash: item.contentHash }).slice(0, 40)}` === choice.suggestionRef)
           if (!question) throw new LearningCoreError('invalid_state', '试卷题目建议已失效')
@@ -569,11 +536,7 @@ export class PrismaQuestionSupply implements QuestionSupply, PaperQuestionSelect
           if (receipt.commandHash !== commandHash) throw new LearningCoreError('idempotency_conflict', '题目审核幂等键与已有请求冲突')
           return { questionRef: `question:${receipt.questionId}`, reviewStatus: receipt.toStatus as QuestionReviewOutcome['reviewStatus'], reviewVersion: receipt.reviewVersion, contentHash: receipt.contentHash }
         }
-        const current = await tx.question.findUnique({ where: { id: questionId }, select: {
-          id: true, type: true, title: true, content: true, correctAnswer: true, analysis: true, difficulty: true, chapterId: true, knowledgePointId: true, origin: true,
-          sourceLabel: true, reviewStatus: true, reviewVersion: true, contentHash: true, authoringState: true, status: true,
-          options: { select: { label: true, content: true, isCorrect: true }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] }, knowledgePoints: { select: { knowledgePointId: true } },
-        } })
+        const current = await tx.question.findUnique({ where: { id: questionId }, select: questionDetailSelect })
         if (!current || current.origin === PRIVATE_COACH_CARD_ORIGIN) throw new LearningCoreError('not_found', '题目不存在')
         if (current.reviewVersion !== command.expectedReviewVersion) throw new LearningCoreError('invalid_state', '题目审核版本已变化')
         const contentHash = this.contentHash(current)

@@ -8,7 +8,7 @@ import {
 import {
   learningCoreCommandHttpContext,
   learningCoreHttpContext,
-  throwLearningCoreHttpException,
+  learningCoreHttpResponse,
 } from '../common/learning-core-http'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 
@@ -20,11 +20,9 @@ export class StudentTeacherTaskFollowUpController {
   @Get('teacher-task-follow-ups/:targetRef')
   @Header('Cache-Control', 'private, no-store')
   async read(@Param('targetRef') targetRef: string, @Req() req: any) {
-    try {
-      return await this.intervention.progress({
-        view: 'teacher_task_follow_up', actor: this.actor(req), targetRef: this.target(targetRef), context: learningCoreHttpContext(req),
-      })
-    } catch (error) { throwLearningCoreHttpException(error) }
+    return learningCoreHttpResponse(() => this.intervention.progress({
+      view: 'teacher_task_follow_up', actor: this.actor(req), targetRef: this.target(targetRef), context: learningCoreHttpContext(req),
+    }))
   }
 
   @Post('teacher-task-follow-ups/:targetRef/knowledge-points/:knowledgePointRef/assessment')
@@ -48,7 +46,7 @@ export class StudentTeacherTaskFollowUpController {
   }
 
   private async advance(type: AdvanceTeacherTaskFollowUpCommand['type'], targetRef: string, knowledgePointRef: string, body: { expectedStateVersion?: unknown }, req: any) {
-    try {
+    return learningCoreHttpResponse(async () => {
       const expectedStateVersion = body?.expectedStateVersion
       if (typeof expectedStateVersion !== 'number' || !Number.isSafeInteger(expectedStateVersion) || expectedStateVersion < 1) throw new LearningCoreError('invalid_command', '跟进状态版本无效')
       const stateVersion = expectedStateVersion
@@ -56,7 +54,7 @@ export class StudentTeacherTaskFollowUpController {
         type, actor: this.actor(req), targetRef: this.target(targetRef), knowledgePointRef: this.knowledgePoint(knowledgePointRef), expectedStateVersion: stateVersion,
         context: learningCoreCommandHttpContext(req),
       })
-    } catch (error) { throwLearningCoreHttpException(error) }
+    })
   }
 
   private actor(req: any): { actorId: `student:${number}`; role: 'student' } {

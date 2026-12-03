@@ -29,10 +29,6 @@ export function getParentGuardianRelations(signal?: AbortSignal) {
   return request.get('/parent/guardian-relations', { signal })
 }
 
-export function getChildLearningOverview(childId: number) {
-  return request.get(`/parent/children/${childId}/learning-overview`)
-}
-
 export function getParentVocabularySummary(childId: number) {
   return request.get(`/parent/children/${childId}/vocabulary-summary`)
 }
@@ -65,45 +61,6 @@ export function getParentNotifications(childId: number, cursorOrSignal?: string 
 
 export function getParentTaskSummaryChildren(signal?: AbortSignal) {
   return request.get('/parent/task-summary-children', { signal })
-}
-
-export function getParentTaskSummary(childId: number, destinationRef: string, signal?: AbortSignal) {
-  return request.get(`/parent/children/${childId}/task-summaries/destinations/${encodeURIComponent(destinationRef)}`, { signal })
-}
-
-export function getParentLearningCalendar(childId: number, month: string, signal?: AbortSignal) {
-  return request.get(`/parent/children/${childId}/learning-calendar`, { params: { month }, signal })
-}
-
-export function getParentLearningCalendarDay(childId: number, localDate: string, calendarScope: string, cursor?: string, signal?: AbortSignal) {
-  return request.get(`/parent/children/${childId}/learning-calendar/days/${localDate}`, { params: { calendarScope, ...(cursor ? { cursor } : {}) }, signal })
-}
-
-export function getParentLearningCalendarFuture(childId: number, signal?: AbortSignal) {
-  return request.get(`/parent/children/${childId}/learning-calendar/future`, { signal })
-}
-
-export function getParentLearningCalendarFutureDay(childId: number, localDate: string, futureScope: string, cursor?: string, signal?: AbortSignal) {
-  return request.get(`/parent/children/${childId}/learning-calendar/future/days/${localDate}`, { params: { futureScope, ...(cursor ? { cursor } : {}) }, signal })
-}
-
-export function getParentLearningCalendarFutureOverdue(childId: number, futureScope: string, cursor?: string, signal?: AbortSignal) {
-  return request.get(`/parent/children/${childId}/learning-calendar/future/overdue`, { params: { futureScope, ...(cursor ? { cursor } : {}) }, signal })
-}
-
-export function getStudentLearningReminders() {
-  return request.get('/student/learning-reminders')
-}
-
-export function replyToLearningReminder(
-  supportRef: string,
-  reply: '知道了' | '马上开始' | '需要帮助',
-  correlationId: string,
-) {
-  const reminderId = Number(supportRef.replace('learning-reminder:', ''))
-  return request.patch(`/student/learning-reminders/${reminderId}/reply`, { reply }, {
-    headers: commandHeaders(correlationId),
-  })
 }
 
 /** Privacy-safe five-step lesson learning progress for a bound child (issue #530). */

@@ -6,7 +6,7 @@ import {
   type LearningAccess,
   type ParentTaskSummary,
 } from '../learning-core/public/v1'
-import { learningCoreHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
+import { learningCoreHttpContext, throwLearningCoreHttpException, learningCoreHttpResponse } from '../common/learning-core-http'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 
 @ActiveRole('parent')
@@ -39,75 +39,65 @@ export class ParentTaskSummaryController {
   @Get('children/:childId/task-summaries')
   @Header('Cache-Control', 'private, no-store')
   async list(@Param('childId') childId: string, @Query('cursor') cursor: unknown, @Req() req: any) {
-    try {
-      return await this.summaries.list({
-        actor: this.actor(req),
-        learnerRef: this.learnerRef(childId),
-        ...(cursor === undefined ? {} : { cursor: this.cursor(cursor) }),
-        context: learningCoreHttpContext(req),
-      })
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    return learningCoreHttpResponse(() => this.summaries.list({
+      actor: this.actor(req),
+      learnerRef: this.learnerRef(childId),
+      ...(cursor === undefined ? {} : { cursor: this.cursor(cursor) }),
+      context: learningCoreHttpContext(req),
+    }))
   }
 
   @Get('children/:childId/learning-calendar')
   @Header('Cache-Control', 'private, no-store')
   async calendarMonth(@Param('childId') childId: string, @Query() query: Record<string, unknown>, @Req() req: any) {
-    try {
-      return await this.summaries.calendarMonth({ actor: this.actor(req), learnerRef: this.learnerRef(childId), month: this.calendarMonthQuery(query), context: learningCoreHttpContext(req) })
-    } catch (error) { throwLearningCoreHttpException(error) }
+    return learningCoreHttpResponse(() => this.summaries.calendarMonth({ actor: this.actor(req), learnerRef: this.learnerRef(childId), month: this.calendarMonthQuery(query), context: learningCoreHttpContext(req) }))
   }
 
   @Get('children/:childId/learning-calendar/days/:localDate')
   @Header('Cache-Control', 'private, no-store')
   async calendarDay(@Param('childId') childId: string, @Param('localDate') localDate: string, @Query() query: Record<string, unknown>, @Req() req: any) {
-    try {
+    return learningCoreHttpResponse(async () => {
       const { calendarScope, cursor } = this.calendarDayQuery(query)
       return await this.summaries.calendarDay({ actor: this.actor(req), learnerRef: this.learnerRef(childId), localDate: this.localDate(localDate), calendarScope: this.opaque(calendarScope, '学习日历范围无效'), ...(cursor === undefined ? {} : { cursor: this.opaque(cursor, '学习日历游标无效') }), context: learningCoreHttpContext(req) })
-    } catch (error) { throwLearningCoreHttpException(error) }
+    })
   }
 
   @Get('children/:childId/learning-calendar/future')
   @Header('Cache-Control', 'private, no-store')
   async calendarFuture(@Param('childId') childId: string, @Query() query: Record<string, unknown>, @Req() req: any) {
-    try {
+    return learningCoreHttpResponse(async () => {
       if (!query || Object.keys(query).length) throw new LearningCoreError('invalid_command', '未来学习日历查询无效')
       return await this.summaries.calendarFuture({ actor: this.actor(req), learnerRef: this.learnerRef(childId), context: learningCoreHttpContext(req) })
-    } catch (error) { throwLearningCoreHttpException(error) }
+    })
   }
 
   @Get('children/:childId/learning-calendar/future/days/:localDate')
   @Header('Cache-Control', 'private, no-store')
   async calendarFutureDay(@Param('childId') childId: string, @Param('localDate') localDate: string, @Query() query: Record<string, unknown>, @Req() req: any) {
-    try {
+    return learningCoreHttpResponse(async () => {
       const { futureScope, cursor } = this.futureQuery(query)
       return await this.summaries.calendarFutureDay({ actor: this.actor(req), learnerRef: this.learnerRef(childId), localDate: this.localDate(localDate), futureScope: this.opaque(futureScope, '未来学习日历范围无效'), ...(cursor === undefined ? {} : { cursor: this.opaque(cursor, '未来学习日历游标无效') }), context: learningCoreHttpContext(req) })
-    } catch (error) { throwLearningCoreHttpException(error) }
+    })
   }
 
   @Get('children/:childId/learning-calendar/future/overdue')
   @Header('Cache-Control', 'private, no-store')
   async calendarFutureOverdue(@Param('childId') childId: string, @Query() query: Record<string, unknown>, @Req() req: any) {
-    try {
+    return learningCoreHttpResponse(async () => {
       const { futureScope, cursor } = this.futureQuery(query)
       return await this.summaries.calendarFutureOverdue({ actor: this.actor(req), learnerRef: this.learnerRef(childId), futureScope: this.opaque(futureScope, '未来学习日历范围无效'), ...(cursor === undefined ? {} : { cursor: this.opaque(cursor, '未来学习日历游标无效') }), context: learningCoreHttpContext(req) })
-    } catch (error) { throwLearningCoreHttpException(error) }
+    })
   }
 
   @Get('children/:childId/task-summaries/destinations/:destinationRef')
   @Header('Cache-Control', 'private, no-store')
   async read(@Param('childId') childId: string, @Param('destinationRef') destinationRef: string, @Req() req: any) {
-    try {
-      return await this.summaries.read({
-        actor: this.actor(req),
-        learnerRef: this.learnerRef(childId),
-        destination: { kind: 'parent_task_summary', ref: destinationRef },
-        context: learningCoreHttpContext(req),
-      })
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    return learningCoreHttpResponse(() => this.summaries.read({
+      actor: this.actor(req),
+      learnerRef: this.learnerRef(childId),
+      destination: { kind: 'parent_task_summary', ref: destinationRef },
+      context: learningCoreHttpContext(req),
+    }))
   }
 
   private actor(req: any): { actorId: `parent:${number}`; role: 'parent' } {

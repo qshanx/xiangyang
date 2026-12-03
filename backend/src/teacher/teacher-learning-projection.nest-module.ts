@@ -16,6 +16,10 @@ import { TeacherQuestionAuthoringController } from './teacher-question-authoring
 import { TeacherClassSetupController } from './teacher-class-setup.controller'
 import { TeacherClassSetupService } from './teacher-class-setup.service'
 import { StudentTeachingClassInviteController } from './student-teaching-class-invite.controller'
+import { StudentTeachingClassMembershipController } from './student-teaching-class-membership.controller'
+import { StudentTeachingClassTasksController, TeacherTeachingClassTasksController } from './teaching-class-task-lifecycle.controller'
+import { TeachingClassTaskLifecycle } from '../learning-core/teacher-task/implementation/teaching-class-task-lifecycle'
+import { TEACHING_CLASS_TASK_LIFECYCLE } from '../learning-core/teacher-task/public/v1/teaching-class-task-lifecycle'
 
 @Module({
   imports: [LearningCoreNestModule],
@@ -33,7 +37,15 @@ import { StudentTeachingClassInviteController } from './student-teaching-class-i
     TeacherQuestionAuthoringController,
     TeacherClassSetupController,
     StudentTeachingClassInviteController,
+    StudentTeachingClassMembershipController,
+    StudentTeachingClassTasksController,
+    TeacherTeachingClassTasksController,
   ],
-  providers: [TeacherPaperUploadGuard, TeacherWholePaperBatchUploadGuard, TeacherClassSetupService],
+  providers: [
+    TeacherPaperUploadGuard,
+    TeacherWholePaperBatchUploadGuard,
+    TeacherClassSetupService,
+    { provide: TEACHING_CLASS_TASK_LIFECYCLE, useClass: TeachingClassTaskLifecycle },
+  ],
 })
 export class TeacherLearningProjectionNestModule {}

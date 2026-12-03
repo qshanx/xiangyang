@@ -2170,29 +2170,4 @@ export class RetrievalService {
     }
     return score
   }
-
-  private async keywordSearch(question: string, knowledgeBaseIds: number[], topK: number = 5, documentIds?: number[]): Promise<ChunkResult[]> {
-    const snapshot = await this.captureSnapshot(knowledgeBaseIds, documentIds)
-    const keywords = question.replace(/[？?。，、！!；;：:""''（）()\s]/g, ' ').split(/\s+/).filter(k => k.length >= 2)
-    if (keywords.length === 0) return []
-    const chunks = await this.prisma.knowledgeChunk.findMany({
-      where: { document: this.legacyDocumentFilter({ knowledgeBaseId: { in: knowledgeBaseIds } }, snapshot), OR: keywords.map(kw => ({ content: { contains: kw } })) },
-      include: { document: { select: { fileName: true, knowledgeBaseId: true } } },
-      orderBy: { chunkIndex: 'asc' },
-      take: topK * 3,
-    })
-    const scored = chunks.map(chunk => {
-      let matches = 0
-      for (const kw of keywords) { let pos = 0; while (true) { pos = chunk.content.indexOf(kw, pos); if (pos === -1) break; matches++; pos += kw.length } }
-      return { result: { chunkId: chunk.id, documentId: chunk.documentId, fileName: chunk.document.fileName, content: chunk.content, score: matches, knowledgeBaseId: chunk.document.knowledgeBaseId }, score: matches }
-    })
-    for (const chunk of await this.readyVersionChunks({ knowledgeBaseId: { in: knowledgeBaseIds } }, snapshot)) {
-      if (!keywords.some(keyword => chunk.content.includes(keyword))) continue
-      let matches = 0
-      for (const keyword of keywords) { let pos = 0; while (true) { pos = chunk.content.indexOf(keyword, pos); if (pos === -1) break; matches++; pos += keyword.length } }
-      scored.push({ result: { chunkId: chunk.id, documentId: chunk.documentId, documentVersionId: chunk.documentVersionId, fileName: chunk.fileName, content: chunk.content, score: matches, knowledgeBaseId: chunk.knowledgeBaseId } as ChunkResult, score: matches })
-    }
-    scored.sort((a, b) => b.score - a.score)
-    return scored.slice(0, topK).map(s => s.result)
-  }
 }

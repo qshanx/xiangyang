@@ -1,6 +1,6 @@
-import { readonly, ref, type DeepReadonly, type Ref } from 'vue'
-import { captureSessionEpoch, isSessionEpochCurrent } from './auth-session.ts'
+import type { DeepReadonly, Ref } from 'vue'
 import { decodeLearningCoachTodayAction, type LearningCoachTodayAction } from './learning-coach-action.ts'
+import { createSessionReadResource } from './session-read-resource.ts'
 
 /**
  * 今日学习（LearningPlan）前端契约。
@@ -258,30 +258,7 @@ export type TodayPlanResource = {
 export function createTodayPlanResource(
   loadPlan: () => Promise<LearnerTodayPlan>,
 ): TodayPlanResource {
-  const state = ref<TodayPlanViewState>({ status: 'loading' })
-  let loadRun = 0
-
-  function refresh() {
-    const currentRun = ++loadRun
-    const sessionEpoch = captureSessionEpoch()
-    state.value = { status: 'loading' }
-    try {
-      void loadPlan()
-        .then(plan => {
-          if (currentRun !== loadRun || !isSessionEpochCurrent(sessionEpoch)) return
-          state.value = { status: 'loaded', plan }
-        })
-        .catch(() => {
-          if (currentRun !== loadRun || !isSessionEpochCurrent(sessionEpoch)) return
-          state.value = { status: 'failed' }
-        })
-    } catch {
-      if (currentRun !== loadRun || !isSessionEpochCurrent(sessionEpoch)) return
-      state.value = { status: 'failed' }
-    }
-  }
-
-  return { state: readonly(state), refresh }
+  return createSessionReadResource(loadPlan, plan => ({ status: 'loaded', plan }))
 }
 
 export type FamilyAgreementsViewState =
@@ -297,30 +274,7 @@ export type FamilyAgreementsResource = {
 export function createFamilyAgreementsResource(
   loadAgreements: () => Promise<FamilyAgreementView[]>,
 ): FamilyAgreementsResource {
-  const state = ref<FamilyAgreementsViewState>({ status: 'loading' })
-  let loadRun = 0
-
-  function refresh() {
-    const currentRun = ++loadRun
-    const sessionEpoch = captureSessionEpoch()
-    state.value = { status: 'loading' }
-    try {
-      void loadAgreements()
-        .then(agreements => {
-          if (currentRun !== loadRun || !isSessionEpochCurrent(sessionEpoch)) return
-          state.value = { status: 'loaded', agreements }
-        })
-        .catch(() => {
-          if (currentRun !== loadRun || !isSessionEpochCurrent(sessionEpoch)) return
-          state.value = { status: 'failed' }
-        })
-    } catch {
-      if (currentRun !== loadRun || !isSessionEpochCurrent(sessionEpoch)) return
-      state.value = { status: 'failed' }
-    }
-  }
-
-  return { state: readonly(state), refresh }
+  return createSessionReadResource(loadAgreements, agreements => ({ status: 'loaded', agreements }))
 }
 
 /* ─── 运行时解码 ─── */

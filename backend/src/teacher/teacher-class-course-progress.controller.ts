@@ -7,7 +7,7 @@ import {
 } from '../learning-core/public/v1'
 import {
   learningCoreHttpContext,
-  throwLearningCoreHttpException,
+  learningCoreHttpResponse,
 } from '../common/learning-core-http'
 
 @ActiveRole('teacher')
@@ -24,7 +24,7 @@ export class TeacherClassCourseProgressController {
     @Query() query: unknown,
     @Req() req: any,
   ) {
-    try {
+    return learningCoreHttpResponse(async () => {
       this.teacher(req)
       this.emptyQuery(query)
       const projection = await this.projection.read({
@@ -49,9 +49,7 @@ export class TeacherClassCourseProgressController {
           completionRate: course.completionRate,
         })),
       }
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   private teacher(req: any) {

@@ -539,34 +539,6 @@ private async parsePdfWithPdfjs(filePath: string): Promise<ParseResult | null> {
     }
   }
 
-  /**
-   * 判断是否需要对 pdf-parse 结果尝试 pdfjs-dist 回退。
-   * 条件更宽松，不急于判死刑——只要有一线可能就试 pdfjs。
-   */
-  private isCandidateForPdfjsFallback(result: ParseResult): boolean {
-    if (!result.pageCount || result.pageCount < 2) return false
-    const ft = result.fullText
-    // 每页少于 50 字符 → 很可能丢文本了
-    if (ft.trim().length < result.pageCount * 50) return true
-    // 超过 5 页的文档，少于 50% 的页有实质内容 → 可能漏提取
-    const pagesWithContent = result.contents.filter(c => c.content.length > 50).length
-    if (result.pageCount > 5 && pagesWithContent < result.pageCount * 0.5) return true
-    return false
-  }
-
-  /**
-   * 比较 pdfjs 和 pdf-parse 的页分布质量。
-   * pdfjs 的分页通常更准确（逐页 getTextContent），
-   * 如果 pdfjs 的结果有更多页包含实质内容，说明分页更合理。
-   */
-  private hasBetterPageDistribution(pdfjsResult: ParseResult, pdfParseResult: ParseResult): boolean {
-    if (!pdfjsResult.pageCount || pdfjsResult.pageCount < 2) return false
-    const pdfjsPagesWithContent = pdfjsResult.contents.filter(c => c.content.length > 50).length
-    const pdfParsePagesWithContent = pdfParseResult.contents.filter(c => c.content.length > 50).length
-    // 如果 pdfjs 将文本分布到了更多页面上 → 采用 pdfjs
-    return pdfjsPagesWithContent > pdfParsePagesWithContent * 1.5
-  }
-
   private async parseDocx(filePath: string): Promise<ParseResult> {
     const textResult = await mammoth.extractRawText({ path: filePath })
     const rawText = textResult.value || ''
@@ -1556,87 +1528,7 @@ private async parsePdfWithPdfjs(filePath: string): Promise<ParseResult | null> {
   }
 
   /**
-   * ★★ 生成标准化预览文本 — 用于前端"格式化预览"展示。
-   *
-   * 从清洗/分类后的 ParseResult 中：
-   * 1. 过滤封面/版权/噪音页（保留正文/练习/附录/目录）
-   * 2. 按原始阅读顺序重组
-   * 3. 添加章节/练习/附录等结构化标记
-   * 4. 段落空白标准化
-   */
-  private generatePreviewText(result: ParseResult, docType: DocumentType): string {
-    const contents = result.contents || []
-    if (contents.length === 0) return result.fullText || ''
-
-    // ─── Step 1: 过滤噪音页，保留有阅读价值的内容 ───
-    const KEEP_TYPES = new Set(['body', 'exercise', 'appendix', 'reference', 'toc'])
-    const filtered = contents.filter(c => {
-      if (c.pageType && KEEP_TYPES.has(c.pageType)) return true
-      // 未分类的段落（如 docx/txt/md 的 PARAGRAPH）也保留
-      if (!c.pageType && c.content.trim().length > 20) return true
-      return false
-    })
-
-    if (filtered.length === 0) {
-      // 极端情况：全被过滤了（如只有封面+版权），回退到完整文本
-      return result.fullText || ''
-    }
-
-    // ─── Step 2: 按原始顺序重组，构建预览段落 ───
-    const previewParagraphs: string[] = []
-    let lastType: string | undefined
-
-    for (const c of filtered) {
-      const text = c.content.trim()
-      if (!text) continue
-
-      const currentType = c.pageType || 'body'
-
-      // 不同类型之间添加分隔标记
-      if (currentType !== lastType && previewParagraphs.length > 0) {
-        if (currentType === 'exercise') {
-          previewParagraphs.push('')
-          previewParagraphs.push('【练习/习题】')
-          previewParagraphs.push('')
-        } else if (currentType === 'appendix') {
-          previewParagraphs.push('')
-          previewParagraphs.push('【附录/参考答案】')
-          previewParagraphs.push('')
-        } else if (currentType === 'reference') {
-          previewParagraphs.push('')
-          previewParagraphs.push('【参考资料】')
-          previewParagraphs.push('')
-        } else if (currentType === 'toc') {
-          previewParagraphs.push('')
-          previewParagraphs.push('【目录】')
-          previewParagraphs.push('')
-        } else if (currentType === 'body' && lastType === 'exercise') {
-          previewParagraphs.push('')
-          previewParagraphs.push('【正文】')
-          previewParagraphs.push('')
-        }
-      }
-      lastType = currentType
-
-      previewParagraphs.push(text)
-    }
-
-    // ─── Step 3: 段落标准化 ───
-    let preview = previewParagraphs.join('\n')
-
-    // 压缩连续空行（最多保留1个空行 = 段落分隔）
-    preview = preview.replace(/\n{3,}/g, '\n\n')
-    // 行首行尾空白
-    preview = preview.trim()
-    // 确保以换行结尾（方便前端逐行渲染）
-    if (!preview.endsWith('\n')) preview += '\n'
-
-    return preview
-  }
-
-  /**
    * ★★ 从 DocumentContent 记录生成预览文本（API 层使用）。
-   * 与 generatePreviewText 逻辑一致，但输入是 DB 记录而非 ParseResult。
    * 历史文件和新文件都通过此方法获得一致的预览效果。
    */
   generatePreviewFromContents(contents: Array<{
@@ -1674,7 +1566,7 @@ private async parsePdfWithPdfjs(filePath: string): Promise<ParseResult | null> {
     // ─── Step 2: 按 sortOrder 排序 ───
     filtered.sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
 
-    // ─── Step 3: 构建预览段落（与 generatePreviewText 一致） ───
+    // ─── Step 3: 构建预览段落 ───
     const previewParagraphs: string[] = []
     let lastType: string | undefined
 

@@ -10,6 +10,7 @@
     <section aria-labelledby="learning-entry-title">
       <h2 id="learning-entry-title" class="sr-only">学习工具</h2>
       <div class="entry-grid">
+        <button v-if="!guest" type="button" @click="router.push('/student/my-classes')"><School aria-hidden="true" /><strong>我的教学班</strong></button>
         <button v-if="!guest" type="button" @click="router.push({ path: '/student/photo-study', query: { mode: 'solve', returnTo: '/student/mobile-tools' } })"><Camera aria-hidden="true" /><strong>拍题解题</strong></button>
         <button type="button" @click="router.push('/student/learn')"><Collection aria-hidden="true" /><strong>我的课程</strong></button>
         <button type="button" @click="router.push('/student/test-center')"><Reading aria-hidden="true" /><strong>测试中心</strong></button>
@@ -22,7 +23,7 @@
 </template>
 
 <script setup lang="ts">
-import { Collection, Reading, Calendar, Camera, OfficeBuilding } from '@element-plus/icons-vue'
+import { Collection, Reading, Calendar, Camera, OfficeBuilding, School } from '@element-plus/icons-vue'
 import { onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { getWrongQuestionSummary } from '@/api/student'
