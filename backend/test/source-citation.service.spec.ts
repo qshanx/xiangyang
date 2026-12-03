@@ -935,3 +935,32 @@ test('synthetic section location opens the original PDF even when OCR produced n
   assert.equal(source.sectionCode, '1-1')
   assert.equal(source.pageStart, 7)
 })
+
+test('original English unit locations and model context never combine evidence across editions', async () => {
+  const knowledgeBaseId = 11
+  const versions = [7, 8]
+  const chapter = 'Unit 1 A Fresh Start'
+  const chunks = [chapter, 'Students practice calligraphy after school.'].map((content, index) => ({
+    chunkId: index + 51, documentId: 21, documentVersionId: versions[index], knowledgeBaseId,
+    fileName: 'synthetic.pdf', content, score: 1, chapterPath: chapter, pageStart: index + 21, pageEnd: index + 21,
+  }))
+  const candidates = chunks.map((chunk, index) => ({
+    citationLabel: `S${index + 1}`, documentName: chunk.fileName, fileType: 'pdf', fileHash: String(index + 1).repeat(64),
+    knowledgeBaseName: '合成教材', snippet: chunk.content, ...chunk,
+  }))
+  const service = new SourceCitationService({
+    documentVersionChunk: { findFirst: async ({ where }: any) => ({ blockIdRange: { blockIndices: [where.id] } }) },
+    documentVersionBlock: { findMany: async ({ where }: any) => chunks
+      .filter(chunk => where.documentVersionId === chunk.documentVersionId && where.blockIndex.in.includes(chunk.chunkId))
+      .map(chunk => ({ content: chunk.content, source: { pageNumber: chunk.pageStart } })) },
+  } as any)
+  assert.deepEqual(await service.prepareUnitExamplePages(1, knowledgeBaseId, chunks, candidates), { chunks: [], sources: [] })
+  const reply = await service.completeOriginalPageReply({
+    previousQuestion: '第一单元的英文标题是什么？请举出本单元的一种活动。',
+    previousAnswer: 'A Fresh Start，练书法。',
+    question: '刚才的标题和练书法分别在哪一页？请给可点开的同版 PDF 原页。',
+    chunks, candidates, knowledgeBaseId,
+  })
+  assert.match(reply?.content || '', /未能核验/)
+  assert.deepEqual(reply?.sources, [])
+})

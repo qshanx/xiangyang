@@ -568,21 +568,116 @@ test('八上英语原追问只从正文写出有依据的同版页，流式到�
   assert.ok(otherPages.deltas.length > 1, '其他原页需求继续沿原问答路径')
 })
 
+test('only Markdown evidence keeps both title-and-example response paths on the ordinary model', async (t) => {
+  const question = '第一单元的英文标题是什么？举一个本单元的活动。'
+  const answer = '标题是 A Fresh Start，本单元有唱歌活动。[S1]'
+  const chunk = { chunkId: 51, documentId: 21, knowledgeBaseId: 11, fileName: 'synthetic.md',
+    content: '# Unit 1 A Fresh Start\nStudents sing songs after school.', score: 1 }
+  const source = { citationLabel: 'S1', chunkId: chunk.chunkId, documentId: chunk.documentId,
+    knowledgeBaseId: chunk.knowledgeBaseId, knowledgeBaseName: '合成教材', documentName: chunk.fileName,
+    fileType: 'text/markdown', fileHash: 'a'.repeat(64), snippet: chunk.content }
+  for (const kind of ['stream', 'record'] as const) await t.test(kind, async () => {
+    const fixture = createFixture(true)
+    fixture.session.subject = '英语'
+    fixture.setModelReply(answer)
+    Object.assign(fixture.service, { sourceCitations: {
+      resolve: async () => [source],
+      prepareUnitExamplePages: async () => ({ chunks: [], sources: [] }),
+      selectForAnswer: () => [source],
+    } })
+    ;(fixture.service as any).retrieval.readConversationContext = async () => ({ background: '合成 Markdown 教材', chunks: [chunk] })
+    if (kind === 'stream') {
+      const deltas: string[] = []
+      for await (const event of fixture.service.streamMessage(41, 8, undefined, { content: question })) {
+        if (event.type === 'text_delta') deltas.push(event.text)
+        if (event.type === 'completed') assert.deepEqual(event.sources, [source])
+      }
+      assert.equal(deltas.join(''), answer)
+      assert.ok(deltas.length > 1)
+    } else {
+      const result = await fixture.service.sendMessage(41, 8, { content: question })
+      assert.deepEqual([result.content, result.sources], [answer, [source]])
+    }
+    assert.deepEqual(fixture.calls.map(call => [call.kind, call.chunks]), [[kind, [chunk]]])
+  })
+})
+
+test('legacy PDF text answers normally but cannot prove a same-version original page', async (t) => {
+  const question = '第一单元的英文标题是什么？举一个本单元的活动。'
+  const answer = '标题是 A Fresh Start，活动是练书法。[S1]'
+  const followUp = '刚才的单元标题和练书法分别在哪一页？请给可点开的同版 PDF 原页。'
+  const document = { id: 21, knowledgeBaseId: 11, fileName: 'legacy-synthetic.pdf', fileType: 'pdf',
+    fileHash: 'a'.repeat(64), knowledgeBase: { name: '合成旧教材' } }
+  const content = 'UNIT\n1 A Fresh Start\nWe practice calligraphy after school.'
+  const metadata = { chapterPath: 'Unit 1 A Fresh Start', pageStart: 7, pageEnd: 7 }
+  const chunk = { chunkId: 51, documentId: document.id, knowledgeBaseId: document.knowledgeBaseId,
+    fileName: document.fileName, score: 1, content, ...metadata }
+
+  for (const kind of ['stream', 'record'] as const) await t.test(kind, async () => {
+    const fixture = createFixture(true)
+    fixture.session.subject = '英语'
+    fixture.setModelReply(answer)
+    Object.assign(fixture.prisma, {
+      knowledgeChunk: { findMany: async () => [{ id: chunk.chunkId, documentId: document.id, document, content, metadata }] },
+      knowledgeDocument: { findMany: async () => [document] },
+      documentOutline: { findMany: async () => [] },
+    })
+    Object.assign(fixture.service, { sourceCitations: new SourceCitationService(fixture.prisma) })
+    ;(fixture.service as any).retrieval.readConversationContext = async () => ({ background: '合成旧版 PDF 正文', chunks: [chunk] })
+
+    const ask = async (content: string) => {
+      if (kind === 'record') return fixture.service.sendMessage(41, 8, { content })
+      const deltas: string[] = []
+      for await (const event of fixture.service.streamMessage(41, 8, undefined, { content })) {
+        if (event.type === 'text_delta') deltas.push(event.text)
+        if (event.type === 'completed') return { ...event, deltas }
+      }
+      assert.fail('应完成回答')
+    }
+    const first = await ask(question)
+    assert.equal(first.content, answer)
+    if ('deltas' in first) assert.ok(Array.isArray(first.deltas) && first.deltas.length > 1)
+    assert.deepEqual(fixture.calls.map(call => [call.kind, call.chunks]), [[kind, [chunk]]])
+    assert.deepEqual(first.sources.map(source => [source.chunkId, source.documentVersionId, source.verifiedPdfPage]),
+      [[chunk.chunkId, undefined, undefined]])
+
+    const last = await ask(followUp)
+    assert.match(last.content, /未能核验支持本次请求的同版教材原页/)
+    assert.deepEqual(last.sources, [])
+    assert.equal(fixture.calls.length, 1)
+    const saved = (await new StudentChatSessionService(fixture.prisma, {} as any).listMessages(41, 8))
+      .filter(message => message.role === 'assistant')
+    assert.deepEqual(saved.map(message => [message.content, message.sources]),
+      [[first.content, first.sources], [last.content, last.sources]])
+  })
+})
+
 test('八上英语纯原页追问用匹配同版正文物理页，摘要或歧义时保留零引用', async (t) => {
   const identity = { knowledgeBaseId: 11, documentId: 21, documentVersionId: 7 }
   const digest = 'a'.repeat(64)
   const chapter = 'Unit 1 A Fresh Start'
-  const title = chapter + '. Section A.'
-  const activity = 'Unit 1. We practice calligraphy in our free time.'
   const sourceQuestion = '刚才提到的第一单元标题和练书法，这两个信息能在本册哪一页找到？请给可点开的同版 PDF 原页，找不到就直接说。'
-  for (const [name, activityPages, expectedPages, generated, singlePage] of [
+  for (const [name, activityPages, expectedPages, generated, singlePage, repeatedActivity, pageText] of [
     ['only the physical heading and activity pages', [12], [10, 12], false, false],
     ['activity spans two physical pages', [11, 12], [], false, false],
     ['activity page outside the original chunk', [13], [], false, false],
     ['generated summary in a multi-page chunk is not original page evidence', [12], [], true, false],
     ['single-page chunk with original text is verified', [11], [10, 11], false, true],
     ['single-page chunk with only a generated summary is refused', [11], [], true, true],
+    ['two independently supported activity pages select one exact occurrence', [12], [10, 12], false, false, true],
+    ['PDF heading keeps a line break between the unit label and its number', [12], [10, 12], false, false, false,
+      { title: 'ＵＮＩＴ \r\n　１ A Fresh Start\nSection A' }],
+    ['generic reading instructions are not a leisure activity', [12], [], false, false, false,
+      { activity: 'Read the instructions carefully before you start.' }],
+    ['a neighboring unit marked on the original page overrides the stale chapter path', [12], [], false, false, false,
+      { activity: 'UNIT\n2 Another Chapter\nThe class practises calligraphy every week.' }],
+    ['a genuine reading activity is still valid', [12], [], false, false, false,
+      { activity: 'We read adventure books after school.', firstPages: [10, 12], example: '读冒险故事' }],
+    ['an independently verified activity beyond the usual verbs is still valid', [12], [], false, false, false,
+      { activity: 'Students sing songs after school.', firstPages: [10, 12], example: '唱歌' }],
   ] as const) await t.test(name, async () => {
+    const title = pageText?.title ?? chapter + '. Section A.'
+    const activity = pageText?.activity ?? 'Unit 1. We practice calligraphy in our free time.'
     const fixture = createFixture(true)
     fixture.session.subject = '英语'
     fixture.session.grade = '八年级'
@@ -596,6 +691,10 @@ test('八上英语纯原页追问用匹配同版正文物理页，摘要或歧�
       { blockIndex: 21, content: 'This page has an unrelated activity.', source: { pageNumber: 11 } },
       { blockIndex: 22, content: activity, source: { sourcePages: activityPages, ...(generated ? { contentRole: 'knowledge_point_ai_summary' } : {}) } },
     ]
+    if (repeatedActivity) {
+      raw.push({ id: 53, content: activity, metadata: { chapterPath: chapter, pageStart: 14, pageEnd: 14 }, blockIdRange: { blockIndices: [23] } })
+      blocks.push({ blockIndex: 23, content: activity, source: { pageNumber: 14 } })
+    }
     const chunks = raw.map(row => ({ ...identity, chunkId: row.id, fileName: 'synthetic.pdf', score: 1, content: row.content, ...row.metadata }))
     Object.assign(fixture.prisma, {
       knowledgeDocumentVersion: { findFirst: async () => ({ ...identity, id: 7, versionRef: 'document-version:21:1',
@@ -623,8 +722,17 @@ test('八上英语纯原页追问用匹配同版正文物理页，摘要或歧�
       }
       assert.fail('同版原页提问应完成')
     }
-    fixture.setModelReply('标题是 A Fresh Start [S1]，活动是练书法 [S2]。')
-    await ask('按选中的八上英语教材，第一单元英文标题是什么？举一个本单元的活动。')
+    fixture.setModelReply(`标题是 A Fresh Start [S1]，活动是${pageText?.example ?? '练书法'} [S2]。`)
+    const first = await ask('只按选中的八上英语教材，第一单元的英文标题是什么？请举出本单元教材里的一种休闲活动。')
+    const verifiedActivity = expectedPages.length > 0 || Boolean(pageText?.firstPages)
+    assert.equal(fixture.calls.at(-1)?.chunks.some(chunk => (chunk as { content: string }).content.includes(activity)),
+      verifiedActivity, '只有合格活动原文才进入模型输入')
+    if (expectedPages.length) {
+      assert.deepEqual(first.sources.map(source => [source.pageStart, source.pageEnd]), expectedPages.map(page => [page, page]))
+      assert.ok(first.deltas.length > 1, '首问的讲解保持正常流式')
+    } else {
+      assert.deepEqual(first.sources.map(source => source.pageStart), pageText?.firstPages ?? [10])
+    }
     const callsBefore = fixture.calls.length
     const result = await ask(sourceQuestion)
     assert.equal(fixture.calls.length, callsBefore)
@@ -632,6 +740,10 @@ test('八上英语纯原页追问用匹配同版正文物理页，摘要或歧�
     assert.ok(result.sources.every(source => source.pageStart === source.pageEnd && source.fileHash === digest && source.documentVersionId === 7))
     assert.deepEqual(result.deltas, [result.content])
     if (!expectedPages.length) assert.match(result.content, /未能核验/)
+    else {
+      assert.ok(result.content.includes(`单元标题见 PDF 物理第 ${expectedPages[0]} 页`))
+      assert.ok(result.content.includes(`该活动见 PDF 物理第 ${expectedPages[1]} 页`))
+    }
     const saved = (await new StudentChatSessionService(fixture.prisma, {} as any).listMessages(41, 8))
       .filter(message => message.role === 'assistant').at(-1)
     assert.deepEqual([saved?.content, saved?.sources], [result.content, result.sources])
