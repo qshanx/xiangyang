@@ -602,6 +602,56 @@ test('only Markdown evidence keeps both title-and-example response paths on the 
   })
 })
 
+test('legacy PDF text answers normally but cannot prove a same-version original page', async (t) => {
+  const question = '第一单元的英文标题是什么？举一个本单元的活动。'
+  const answer = '标题是 A Fresh Start，活动是练书法。[S1]'
+  const followUp = '刚才的单元标题和练书法分别在哪一页？请给可点开的同版 PDF 原页。'
+  const document = { id: 21, knowledgeBaseId: 11, fileName: 'legacy-synthetic.pdf', fileType: 'pdf',
+    fileHash: 'a'.repeat(64), knowledgeBase: { name: '合成旧教材' } }
+  const content = 'UNIT\n1 A Fresh Start\nWe practice calligraphy after school.'
+  const metadata = { chapterPath: 'Unit 1 A Fresh Start', pageStart: 7, pageEnd: 7 }
+  const chunk = { chunkId: 51, documentId: document.id, knowledgeBaseId: document.knowledgeBaseId,
+    fileName: document.fileName, score: 1, content, ...metadata }
+
+  for (const kind of ['stream', 'record'] as const) await t.test(kind, async () => {
+    const fixture = createFixture(true)
+    fixture.session.subject = '英语'
+    fixture.setModelReply(answer)
+    Object.assign(fixture.prisma, {
+      knowledgeChunk: { findMany: async () => [{ id: chunk.chunkId, documentId: document.id, document, content, metadata }] },
+      knowledgeDocument: { findMany: async () => [document] },
+      documentOutline: { findMany: async () => [] },
+    })
+    Object.assign(fixture.service, { sourceCitations: new SourceCitationService(fixture.prisma) })
+    ;(fixture.service as any).retrieval.readConversationContext = async () => ({ background: '合成旧版 PDF 正文', chunks: [chunk] })
+
+    const ask = async (content: string) => {
+      if (kind === 'record') return fixture.service.sendMessage(41, 8, { content })
+      const deltas: string[] = []
+      for await (const event of fixture.service.streamMessage(41, 8, undefined, { content })) {
+        if (event.type === 'text_delta') deltas.push(event.text)
+        if (event.type === 'completed') return { ...event, deltas }
+      }
+      assert.fail('应完成回答')
+    }
+    const first = await ask(question)
+    assert.equal(first.content, answer)
+    if ('deltas' in first) assert.ok(Array.isArray(first.deltas) && first.deltas.length > 1)
+    assert.deepEqual(fixture.calls.map(call => [call.kind, call.chunks]), [[kind, [chunk]]])
+    assert.deepEqual(first.sources.map(source => [source.chunkId, source.documentVersionId, source.verifiedPdfPage]),
+      [[chunk.chunkId, undefined, undefined]])
+
+    const last = await ask(followUp)
+    assert.match(last.content, /未能核验支持本次请求的同版教材原页/)
+    assert.deepEqual(last.sources, [])
+    assert.equal(fixture.calls.length, 1)
+    const saved = (await new StudentChatSessionService(fixture.prisma, {} as any).listMessages(41, 8))
+      .filter(message => message.role === 'assistant')
+    assert.deepEqual(saved.map(message => [message.content, message.sources]),
+      [[first.content, first.sources], [last.content, last.sources]])
+  })
+})
+
 test('八上英语纯原页追问用匹配同版正文物理页，摘要或歧义时保留零引用', async (t) => {
   const identity = { knowledgeBaseId: 11, documentId: 21, documentVersionId: 7 }
   const digest = 'a'.repeat(64)
