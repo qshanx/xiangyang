@@ -953,10 +953,9 @@ export class StudentWrongQuestionAiAnalysisService {
     if (!options?.length) return
     deadline.throwIfAborted()
     const numeric = !diagram && !requireReason ? solvePhotoPracticeLengthChoice(prompt, options) : undefined
-    if (numeric) return { label: numeric.label }
-    const solved = !diagram && (solvePhotoPracticeCondition(prompt, options)
-      ?? solvePhotoPracticeSetCardinality(prompt, options) ?? solvePhotoPracticeRotation(prompt, options))
-    if (solved) return { label: solved.label }
+    const solved = numeric ?? (!diagram && (solvePhotoPracticeCondition(prompt, options)
+      ?? solvePhotoPracticeSetCardinality(prompt, options) ?? solvePhotoPracticeRotation(prompt, options)))
+    if (solved) return { label: solved.label, explanation: explain ? solved.explanation : undefined }
     const signal = AbortSignal.any([deadline, AbortSignal.timeout(PHOTO_CHOICE_CHECK_BUDGET_MS)])
     const outputFormat = explain
       ? '{"optionChecks":[{"label":"A","correct":true}],"explanation":"唯一正确选项的独立验算依据，用一两句说明"}'

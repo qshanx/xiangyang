@@ -39,7 +39,7 @@
             <CoachQuestionAnswer v-if="questionForRound(round)" :question="questionForRound(round)!" v-model="answers[round.id]" :disabled="busy || !!pending || !canAnswerRound(round)" @submit="answerRound(round)" />
             <CoachOpenAnswer v-else v-model="answers[round.id]" :maxlength="4000" :disabled="busy || !!pending || !canAnswerRound(round)" />
             <p v-if="round.closed && !round.responses.length">已换题，未计作答</p>
-            <template v-if="canAnswerRound(round)"><button class="primary" type="button" :disabled="snapshot?.historicalVersion || busy || !!pending || imageRestoreFailed || voiceInputState !== 'idle' || !roundAnswerComplete(round)" @click="answerRound(round)">{{busy && pending?.body?.questionId===round.id ? (desktopCardGrading ? '正在判分…' : '正在提交…') : '提交答案'}}</button>
+            <template v-if="canAnswerRound(round) || (snapshot.historicalVersion && !round.closed)"><button class="primary" type="button" :disabled="snapshot.historicalVersion || busy || !!pending || imageRestoreFailed || voiceInputState !== 'idle' || !roundAnswerComplete(round)" @click="answerRound(round)">{{busy && pending?.body?.questionId===round.id ? (desktopCardGrading ? '正在判分…' : '正在提交…') : '提交答案'}}</button>
               <p v-if="desktopCardGrading && pending?.body?.questionId===round.id" role="status">正在核对这道题，判分后会显示结果。</p>
             </template>
             <section v-for="({ response, reply }, index) in practiceFeedback.byRound.get(round.id)" :key="response.requestId || index"

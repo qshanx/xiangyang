@@ -1495,6 +1495,28 @@ for (const { description, orientation, figure, correct, degrees } of [
   assert.equal(cases.graded, 1)
 })
 
+test('#1456 rejudges deterministic answers with a reason only for a unique solution', async () => {
+  process.env.ENCRYPTION_KEY ||= 'photo-coaching-test-key-32-characters'
+  const model = { id: 9, provider: 'deepseek', modelCode: 'deepseek-flash', apiEndpoint: 'https://api.deepseek.com/v1/chat/completions',
+    isActive: 1, allowStudentSelect: 1, connectionStatus: 1, encryptedApiKey: encrypt('synthetic-deterministic-rejudge') }
+  const ai = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] } } as any,
+    { get: () => new DeepSeekAdapter() } as any, {} as any, ChatGatewayRouting.disabled(), async () => assert.fail('已有独立验算无需请求模型'))
+  const condition = { prompt: liveConditionStem, options: liveConditionOptions, answer: 'B', rubric: '旧草稿', responseMode: 'choice' as const }
+  const correct = await ai.rejudgePhotoChoice(condition, 'A')
+  const incorrect = await ai.rejudgePhotoChoice(condition, 'B')
+  assert.equal(correct.verdict, 'correct')
+  assert.equal(incorrect.verdict, 'incorrect')
+  assert.match(correct.feedback, /2-a.*必要不充分条件/)
+  assert.equal(incorrect.feedback, correct.feedback)
+
+  const length = { ...condition, prompt: '长方形长9米，宽4米。求周长。', options: [{ label: 'A', content: '26 米' }, { label: 'B', content: '13 米' }] }
+  const calculated = await ai.rejudgePhotoChoice(length, 'A')
+  assert.equal(calculated.verdict, 'correct')
+  assert.match(calculated.feedback, /26 米/)
+  const ambiguous = await ai.rejudgePhotoChoice({ ...length, options: [{ label: 'A', content: '26 米' }, { label: 'B', content: '26 米' }] }, 'A')
+  assert.equal(ambiguous.verdict, 'unclear')
+})
+
 test('#1456 rejudges only the selected original receipt, including an older or last round', async () => {
   const target = { kind: 'photo-session', id: 'historical-english' } as const
   const { common, ai, store } = fixture(target, true)

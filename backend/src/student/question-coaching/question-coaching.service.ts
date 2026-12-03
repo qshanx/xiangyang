@@ -68,6 +68,7 @@ export class QuestionCoachingService {
       ...practice, rounds: practice.rounds.map((round, index) => {
         const saved = state.dialoguePractice!.rounds[index]
         const rejudgeAttemptId = !state.dialoguePending && rejudgeableAttempt(saved, state)?.requestId
+        if (round.closed && !rejudgeAttemptId) return round
         const answer = !state.dialoguePending && !state.historicalVersion && !state.completion
           && practice.status === 'active' && round === current && !round.closed
         return { ...round, allowedActions: [
