@@ -209,6 +209,7 @@ export async function listCoachTextbookReadiness(
   const settings = versionReadSettings()
   const candidates = rows.flatMap(row => row.documentId === null || row.qualityStatus === 3 ? [] : [{
     knowledgeBaseId: row.kbId, documentId: row.documentId, fileHash: row.rootFileHash, fileType: row.rootFileType ?? '',
+    textbook: row.textbookId != null || row.name.startsWith('【教材】'),
     currentReadyVersionId: row.currentReadyVersionId, versionId: row.versionStatus ? row.currentReadyVersionId : null,
     versionStatus: row.versionStatus, versionHash: row.sourceFileHash, parserVersion: row.parserVersion, retrievalMode: row.retrievalMode,
   }])

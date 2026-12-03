@@ -31,6 +31,7 @@ export function versionReadSettings(): VersionReadSettings {
 
 export type DocumentReadIdentity = {
   knowledgeBaseId: number; documentId: number
+  textbook?: boolean
   fileType: string; fileHash: string | null
   currentReadyVersionId: number | null; versionId?: number | null; versionStatus: string | null
   versionHash: string | null; parserVersion: string | null; retrievalMode: string | null
@@ -75,9 +76,14 @@ export function documentReadPolicy(
 export function documentReadPolicies(docs: readonly DocumentReadIdentity[], settings = versionReadSettings(), lexicalArticle = false) {
   const decisions = new Map<number, ReadDecision>()
   const standards = new Map<number, { canonicalId: number; hash: string | null; ambiguous: boolean; invalid: boolean }>()
+  const textbookIds = new Set(docs.filter(doc => doc.textbook).map(doc => doc.knowledgeBaseId))
+  const textbookPdfs = new Map<number, number>()
   for (const doc of docs) {
     const decision = documentReadPolicy(doc, settings, lexicalArticle)
     decisions.set(doc.documentId, decision)
+    if (textbookIds.has(doc.knowledgeBaseId) && /^(?:application\/)?pdf$/iu.test(doc.fileType)) {
+      textbookPdfs.set(doc.knowledgeBaseId, (textbookPdfs.get(doc.knowledgeBaseId) ?? 0) + 1)
+    }
     if (doc.parserVersion !== 'textbook-pdf-pages/v1' || expectedTextbookPdf(doc.knowledgeBaseId)) continue
     const hash = doc.fileHash?.toLowerCase() ?? null
     const root = standards.get(doc.knowledgeBaseId) ?? { canonicalId: doc.documentId, hash, ambiguous: false, invalid: false }
@@ -88,7 +94,15 @@ export function documentReadPolicies(docs: readonly DocumentReadIdentity[], sett
   }
   for (const doc of docs) {
     const root = standards.get(doc.knowledgeBaseId)
-    if (!root) continue
+    if (!root) {
+      // Old imports may keep an auxiliary JSON or Markdown alongside one
+      // original PDF. Only that PDF can supply physical page evidence.
+      if (!expectedTextbookPdf(doc.knowledgeBaseId) && textbookPdfs.get(doc.knowledgeBaseId) === 1
+        && !/^(?:application\/)?pdf$/iu.test(doc.fileType)) {
+        decisions.set(doc.documentId, { path: 'excluded', reason: 'outside_textbook_pdf' })
+      }
+      continue
+    }
     if (doc.documentId !== root.canonicalId) decisions.set(doc.documentId, { path: 'excluded', reason: 'outside_standard_pdf' })
     else if (root.ambiguous || root.invalid) decisions.set(doc.documentId, {
       path: 'unavailable', reason: root.ambiguous ? 'ambiguous_standard_pdf' : 'pdf_version_mismatch',

@@ -1314,10 +1314,11 @@ export class RetrievalService {
       },
       select: {
         id: true, fileName: true, fileType: true, fileHash: true, knowledgeBaseId: true, currentReadyVersionId: true,
+        knowledgeBase: { select: { name: true, textbookId: true } },
         _count: { select: { chunks: true } },
         currentReadyVersion: {
           select: {
-            id: true, status: true, parserVersion: true, retrievalMode: true, retrievalModelAlias: true, retrievalDimension: true, sourceFileNameSnapshot: true, sourceFileType: true, sourceFileHash: true,
+            id: true, status: true, documentKind: true, parserVersion: true, retrievalMode: true, retrievalModelAlias: true, retrievalDimension: true, sourceFileNameSnapshot: true, sourceFileType: true, sourceFileHash: true,
             _count: { select: { chunks: true } },
             retrievalPointer: { select: { embeddingGenerationId: true, embeddingGeneration: { select: { status: true, modelAlias: true, dimension: true, _count: { select: { vectors: true } } } } } },
           },
@@ -1334,6 +1335,7 @@ export class RetrievalService {
       const version = document.currentReadyVersion
       return {
         knowledgeBaseId: document.knowledgeBaseId, documentId: document.id, fileHash: document.fileHash, fileType: document.fileType,
+        textbook: document.knowledgeBase?.textbookId != null || document.knowledgeBase?.name?.startsWith('【教材】') || version?.documentKind === 'textbook',
         currentReadyVersionId: document.currentReadyVersionId, versionId: version?.id, versionStatus: version?.status,
         versionHash: version?.sourceFileHash, parserVersion: version?.parserVersion, retrievalMode: version?.retrievalMode,
       }
@@ -1347,7 +1349,7 @@ export class RetrievalService {
       }
       return decision.path === 'excluded' ? [] : [{ document, useVersionedRead: decision.path === 'versioned' }]
     })
-    if (!settings.allDocuments && !settings.documentIds.size && !pinLegacy
+    if (!settings.allDocuments && !settings.documentIds.size && !pinLegacy && selectedDocuments.length === documents.length
       && !selectedDocuments.some(row => row.useVersionedRead)) return undefined
     return new Map(selectedDocuments.map(({ document, useVersionedRead }) => {
       const version = document.currentReadyVersion

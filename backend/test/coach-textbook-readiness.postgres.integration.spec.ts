@@ -283,6 +283,13 @@ test('learner HTTP catalog keeps usable legacy and versioned PDFs, disables prep
       assert.equal(scans, firstScans)
       const selectable = await catalog.listAvailableForLearner({ requesterRef: 'student:' + fixture.user.id })
       assert.ok(!selectable.materials.some(item => item.contentRef === ref(fixture.inProgress)))
+      const supplement = await prisma.knowledgeDocument.create({ data: {
+        knowledgeBaseId: fixture.old.id, uploadedById: fixture.user.id,
+        fileName: 'synthetic-supplement.json', fileType: 'json', fileHash: hash('supplement'),
+        filePath: 'private-synthetic-supplement', fileSizeBytes: 20, qualityStatus: 2, chunkStatus: 2,
+      } })
+      assert.equal((await request()).get(ref(fixture.old))?.studentUsable, true, 'a companion JSON must not hide a previously usable legacy PDF')
+      await prisma.knowledgeDocument.delete({ where: { id: supplement.id } })
       await prisma.knowledgeEmbedding.update({ where: { chunkId: fixture.legacyChunkId }, data: { metadata: { vector: [] } } })
       assert.equal((await request()).get(ref(fixture.old))?.studentUsable, false)
       lexical = true

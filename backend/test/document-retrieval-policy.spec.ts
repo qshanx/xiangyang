@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
-import { documentReadPolicy, expectedTextbookPdf, type DocumentReadIdentity } from '../src/rag/document-retrieval-policy'
+import { documentReadPolicies, documentReadPolicy, expectedTextbookPdf, type DocumentReadIdentity } from '../src/rag/document-retrieval-policy'
 import { RetrievalService } from '../src/rag/retrieval.service'
 import { PrismaContentSupplyAdapter } from '../src/learning-core/content/adapters/prisma-content-supply'
 
@@ -50,4 +50,18 @@ test('both ContentSupply operations use a single pinned snapshot with the same d
   await assert.rejects(retrieval.captureReadSnapshot([doc.knowledgeBaseId], [doc.documentId]), /未就绪/)
   size = 3; lexical = true
   await assert.rejects(retrieval.captureReadSnapshot([doc.knowledgeBaseId], [doc.documentId]), /暂不可用/)
+})
+
+test('one registered legacy PDF keeps its manual route when a JSON supplement shares the library', async () => {
+  const legacy = { ...doc, textbook: true, currentReadyVersionId: null, parserVersion: null }
+  const supplement = { ...legacy, documentId: 3580, fileType: 'json' }
+  assert.equal(documentReadPolicies([legacy, supplement], settings).get(supplement.documentId)?.path, 'excluded')
+  assert.equal(documentReadPolicies([legacy, { ...supplement, fileType: 'pdf' }, { ...supplement, documentId: 3590 }], settings).get(3590)?.path, 'legacy')
+  assert.equal(documentReadPolicies([{ ...legacy, textbook: false }, { ...supplement, textbook: false }], settings).get(supplement.documentId)?.path, 'legacy')
+  const retrieve = new RetrievalService({ knowledgeDocument: { findMany: async () => [legacy, supplement].map(source => ({
+    id: source.documentId, knowledgeBaseId: source.knowledgeBaseId, fileType: source.fileType, fileHash: source.fileHash,
+    currentReadyVersionId: null, _count: { chunks: 1 }, knowledgeBase: { name: '【教材】fixture', textbookId: null },
+  })) } } as any, {} as any, {} as any)
+  const snapshot = await retrieve.captureReadSnapshot([legacy.knowledgeBaseId], [legacy.documentId, supplement.documentId])
+  assert.deepEqual([...snapshot!.keys()], [legacy.documentId])
 })
