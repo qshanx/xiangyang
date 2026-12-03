@@ -72,11 +72,13 @@ function hasEnglishOutlineOpening(text: string, unit: number, title: string): bo
 
   const expected = englishWords(title)
   const opening = normalized.slice(marker.index + marker[0].length)
-  // The front page can print Introduction between the unit badge and title.
-  const heading = expected === 'introduction' ? opening : opening.replace(/^Introduction\b\s*/iu, '')
-  const [first, second = ''] = heading.split(/\r?\n/u, 2)
-  return [first, `${first} ${second}`].some(line =>
-    englishWords(line.replace(/\s+Section\s+[A-Z]\b.*$/iu, '')) === expected)
+  const matchesTitle = (heading: string) => {
+    const [first, second = ''] = heading.split(/\r?\n/u, 2)
+    return [first, `${first} ${second}`].some(line =>
+      englishWords(line.replace(/\s+Section\s+[A-Z]\b.*$/iu, '')) === expected)
+  }
+  // Keep Introduction when it is the title or its first word.
+  return matchesTitle(opening) || matchesTitle(opening.replace(/^Introduction\b\s+/iu, ''))
 }
 
 function supportsEnglishUnitPage(text: string, scope: string, unit: number): boolean {

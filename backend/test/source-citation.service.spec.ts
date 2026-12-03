@@ -976,10 +976,11 @@ test('the first Unit page can be verified in a boundary chunk outside the ranked
     chapter, pageStart: 12, pageEnd: 12, snippet: activity }
   const headingPage = { content: 'What do you do after school? UNIT • 1 Introduction A Fresh Start', source: { pageNumber: 9 } }
   let openingBlock = headingPage
+  let outlineTitle = 'A Fresh Start'
   const service = new SourceCitationService({
     documentOutlineVersion: { findMany: async ({ where }: any) => {
       assert.equal(where.documentVersionId, 7)
-      return [{ chapterLabel: 'UNIT 1', chapterTitle: 'A Fresh Start', pageStart: 9, pageEnd: 20 }]
+      return [{ chapterLabel: 'UNIT 1', chapterTitle: outlineTitle, pageStart: 9, pageEnd: 20 }]
     } },
     documentVersionChunk: {
       findMany: async ({ where }: any) => {
@@ -1027,4 +1028,11 @@ test('the first Unit page can be verified in a boundary chunk outside the ranked
   assert.deepEqual((await follow())?.sources, [])
   openingBlock = { ...headingPage, content: 'Read the instructions on this page.' }
   assert.deepEqual((await follow())?.sources, [])
+
+  for (const title of ['Introduction', 'Introduction to Drawing']) {
+    outlineTitle = title
+    openingBlock = { ...headingPage, content: `UNIT\n1 ${title}\nSection A` }
+    assert.deepEqual((await service.prepareUnitExamplePages(1, scope.knowledgeBaseId, scope.chunks, scope.candidates))
+      .sources.map(s => s.pageStart), [9, 12])
+  }
 })
