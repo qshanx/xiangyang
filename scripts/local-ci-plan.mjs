@@ -21,6 +21,7 @@ const ciFiles = new Set([
   'scripts/local-ci-modules.mjs', 'scripts/run-core-learning-tests.mjs', 'scripts/run-core-learning-ci.sh', 'scripts/core-learning-suites.json',
   'scripts/local-ci-stage-cache.mjs', 'scripts/local-ci-frontend-suites.json',
   'scripts/test/core-learning-runner.spec.mjs',
+  'scripts/watch-photo-upload-resume.py',
   'backend/scripts/run-ci-tests.js', 'frontend/scripts/run-ci-tests.js',
   'scripts/hooks/local-ci-guard.py',
   '.gitignore', 'deploy/scripts/pi-report-release.spec.mjs',
