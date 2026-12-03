@@ -7,6 +7,33 @@ import type {
   LearningEvidenceRecordContext,
 } from '../../evidence/public/v1'
 
+const publicationSelect = {
+  id: true,
+  teacherId: true,
+  classId: true,
+  title: true,
+  taskType: true,
+  guidance: true,
+  scheduledFor: true,
+  dueAt: true,
+  correlationId: true,
+  stateVersion: true,
+  createdAt: true,
+  commandFingerprint: true,
+} as const
+
+const feedbackSelect = {
+  id: true,
+  teacherId: true,
+  learnerId: true,
+  dailyTaskId: true,
+  message: true,
+  correlationId: true,
+  stateVersion: true,
+  createdAt: true,
+  commandFingerprint: true,
+} as const
+
 type PrismaPublication = {
   id: number
   teacherId: number
@@ -124,6 +151,7 @@ type PrismaStore = {
     findUnique(args: unknown): Promise<{ name: string } | null>
   }
   studyTasksDaily: {
+    count(args: unknown): Promise<number>
     createMany(args: unknown): Promise<{ count: number }>
     findMany(args: unknown): Promise<Array<{
       id: number
@@ -163,34 +191,21 @@ export class PrismaTeacherTaskStore implements TeacherTaskStore {
     return this.prisma.$transaction(transaction => callback(this.transactionStore(transaction)))
   }
 
+  countPublicationRecipients(publicationId: number): Promise<number> {
+    return this.prisma.studyTasksDaily.count({ where: { sourceType: 'teacher_assignment', sourceId: publicationId } })
+  }
+
   async findPublicationByIdempotency(key: string): Promise<PrismaPublication | null> {
     return this.prisma.teacherTaskPublication.findUnique({
       where: { idempotencyKey: key },
-      select: {
-        id: true, teacherId: true, classId: true, title: true, taskType: true, guidance: true,
-        scheduledFor: true, dueAt: true, correlationId: true, stateVersion: true, createdAt: true,
-        commandFingerprint: true,
-      },
+      select: publicationSelect,
     })
   }
 
   async listPublications(input: { teacherId: number; classId: number }): Promise<PrismaPublication[]> {
     return this.prisma.teacherTaskPublication.findMany({
       where: { teacherId: input.teacherId, classId: input.classId },
-      select: {
-        id: true,
-        teacherId: true,
-        classId: true,
-        title: true,
-        taskType: true,
-        guidance: true,
-        scheduledFor: true,
-        dueAt: true,
-        correlationId: true,
-        stateVersion: true,
-        createdAt: true,
-        commandFingerprint: true,
-      },
+      select: publicationSelect,
       orderBy: [{ scheduledFor: 'desc' }, { id: 'desc' }],
     })
   }
@@ -218,20 +233,7 @@ export class PrismaTeacherTaskStore implements TeacherTaskStore {
     }
     const publication = await this.prisma.teacherTaskPublication.findUnique({
       where: { id: task.sourceId },
-      select: {
-        id: true,
-        teacherId: true,
-        classId: true,
-        title: true,
-        taskType: true,
-        guidance: true,
-        scheduledFor: true,
-        dueAt: true,
-        correlationId: true,
-        stateVersion: true,
-        createdAt: true,
-        commandFingerprint: true,
-      },
+      select: publicationSelect,
     })
     return {
       id: task.id,
@@ -330,24 +332,45 @@ export class PrismaTeacherTaskStore implements TeacherTaskStore {
     }, { isolationLevel: 'RepeatableRead' })
   }
 
+  private async captureTeachingClassRoster(transaction: PrismaStore, teacherId: number, classId: number): Promise<number[] | null> {
+    // Member commands lock the same class FOR SHARE. Hold the publication lock
+    // until the recipient rows and evidence have committed together.
+    const [classroom] = await transaction.$queryRawUnsafe<Array<{ ownerId: number | null; status: number }>>(
+      'SELECT teaching_owner_id AS "ownerId", status FROM public.classes WHERE id = $1 FOR NO KEY UPDATE', classId,
+    )
+    if (!classroom || classroom.status !== 1) throw new LearningCoreError('access_revoked', '发布前班级已不可用')
+    if (classroom.ownerId === null) return null
+
+    const [authority] = await transaction.$queryRawUnsafe<Array<{ active: boolean }>>(
+      `SELECT EXISTS (
+        SELECT 1 FROM public.class_teachers ct
+        JOIN public.users u ON u.id = ct.teacher_id AND u.status = 1
+        JOIN public.user_roles ur ON ur.user_id = u.id
+        JOIN public.roles r ON r.id = ur.role_id AND r.name = 'teacher'
+        WHERE ct.class_id = $1 AND ct.teacher_id = $2 AND ct.role = 'head_teacher'
+      ) AS active`, classId, teacherId,
+    )
+    if (classroom.ownerId !== teacherId || !authority?.active) {
+      throw new LearningCoreError('access_revoked', '发布前班级授权已变化')
+    }
+    const rows = await transaction.$queryRawUnsafe<Array<{ id: number }>>(
+      `SELECT cs.student_id AS id FROM public.class_students cs
+      JOIN public.users u ON u.id = cs.student_id AND u.status = 1
+      WHERE cs.class_id = $1 AND cs.status = 1 AND EXISTS (
+        SELECT 1 FROM public.user_roles ur JOIN public.roles r ON r.id = ur.role_id
+        WHERE ur.user_id = u.id AND r.name = 'student'
+      )
+      ORDER BY cs.student_id`, classId,
+    )
+    return rows.map(row => row.id)
+  }
+
   private transactionStore(transaction: PrismaStore): TeacherTaskTransaction {
     return {
+      captureTeachingClassRoster: (teacherId, classId) => this.captureTeachingClassRoster(transaction, teacherId, classId),
       findPublicationByIdempotency: key => transaction.teacherTaskPublication.findUnique({
         where: { idempotencyKey: key },
-        select: {
-          id: true,
-          teacherId: true,
-          classId: true,
-          title: true,
-          taskType: true,
-          guidance: true,
-          scheduledFor: true,
-          dueAt: true,
-          correlationId: true,
-          stateVersion: true,
-          createdAt: true,
-          commandFingerprint: true,
-        },
+        select: publicationSelect,
       }),
       createPublication: async input => {
         const publisher = await transaction.user.findUnique({
@@ -359,20 +382,7 @@ export class PrismaTeacherTaskStore implements TeacherTaskStore {
           ...input,
           publisherDisplayNameSnapshot: publisher?.name.trim() || '教师',
         },
-        select: {
-          id: true,
-          teacherId: true,
-          classId: true,
-          title: true,
-          taskType: true,
-          guidance: true,
-          scheduledFor: true,
-          dueAt: true,
-          correlationId: true,
-          stateVersion: true,
-          createdAt: true,
-          commandFingerprint: true,
-        },
+        select: publicationSelect,
       })
       },
       createDailyTasks: input => transaction.studyTasksDaily.createMany({ data: input, skipDuplicates: true }).then(result => result.count),
@@ -434,31 +444,11 @@ export class PrismaTeacherTaskStore implements TeacherTaskStore {
       ) => this.evidenceInTransaction(transaction).record(facts, context),
       findFeedbackByIdempotency: key => transaction.teacherTaskFeedback.findUnique({
         where: { idempotencyKey: key },
-        select: {
-          id: true,
-          teacherId: true,
-          learnerId: true,
-          dailyTaskId: true,
-          message: true,
-          correlationId: true,
-          stateVersion: true,
-          createdAt: true,
-          commandFingerprint: true,
-        },
+        select: feedbackSelect,
       }),
       createFeedback: input => transaction.teacherTaskFeedback.create({
         data: input,
-        select: {
-          id: true,
-          teacherId: true,
-          learnerId: true,
-          dailyTaskId: true,
-          message: true,
-          correlationId: true,
-          stateVersion: true,
-          createdAt: true,
-          commandFingerprint: true,
-        },
+        select: feedbackSelect,
       }),
     }
   }
@@ -478,18 +468,7 @@ function batchUpdatedAt(row: PrismaBatchPublication): Date {
 
 function batchPublicationSelect() {
   return {
-    id: true,
-    teacherId: true,
-    classId: true,
-    title: true,
-    taskType: true,
-    guidance: true,
-    scheduledFor: true,
-    dueAt: true,
-    correlationId: true,
-    stateVersion: true,
-    createdAt: true,
-    commandFingerprint: true,
+    ...publicationSelect,
     publicationStatus: true,
     cancelledAt: true,
     publisherDisplayNameSnapshot: true,

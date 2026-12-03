@@ -8,7 +8,7 @@ import {
 import {
   learningCoreCommandHttpContext,
   learningCoreHttpContext,
-  throwLearningCoreHttpException,
+  learningCoreHttpResponse,
 } from '../common/learning-core-http'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 
@@ -24,7 +24,7 @@ export class StudentTodayLearningController {
 
   @Get('today-learning')
   async getTodayLearning(@Req() req: any) {
-    try {
+    return learningCoreHttpResponse(async () => {
       this.assertRole(req)
       const result = await this.plan.read({
         view: 'learner_today_plan',
@@ -44,9 +44,7 @@ export class StudentTodayLearningController {
         optionalItems: result.optionalItems,
         coachAction: result.coachAction,
       }
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   @Post('today-learning/items/:itemId/commit')
@@ -55,7 +53,7 @@ export class StudentTodayLearningController {
     @Body() body: { scheduledFor?: string },
     @Req() req: any,
   ) {
-    try {
+    return learningCoreHttpResponse(async () => {
       this.assertRole(req)
       return await this.plan.dispatch({
         type: 'commit_plan_item',
@@ -64,31 +62,29 @@ export class StudentTodayLearningController {
         itemRef: `plan-item:${itemId}`,
         ...(body?.scheduledFor === undefined ? {} : { scheduledFor: body.scheduledFor }),
       })
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   @Get('today-learning/choice-candidates')
   async getChoiceCandidates(@Req() req: any) {
-    try {
+    return learningCoreHttpResponse(async () => {
       this.assertRole(req)
       return await this.plan.read({ view: 'learner_choice_candidates', actor: this.actor(req), context: learningCoreHttpContext(req) })
-    } catch (error) { throwLearningCoreHttpException(error) }
+    })
   }
 
   @Post('today-learning/choices')
   async selectPlanCandidate(@Body() body: { candidateKey: string }, @Req() req: any) {
-    try {
+    return learningCoreHttpResponse(async () => {
       this.assertRole(req)
       return await this.plan.dispatch({ type: 'select_plan_candidate', actor: this.actor(req),
         context: learningCoreCommandHttpContext(req), candidateKey: body?.candidateKey })
-    } catch (error) { throwLearningCoreHttpException(error) }
+    })
   }
 
   @Get('family-agreements')
   async getFamilyAgreements(@Req() req: any) {
-    try {
+    return learningCoreHttpResponse(async () => {
       this.assertRole(req)
       const result = await this.plan.read({
         view: 'learner_family_agreements',
@@ -99,9 +95,7 @@ export class StudentTodayLearningController {
         throw new LearningCoreError('dependency_unavailable', '家庭约定列表返回无效')
       }
       return { agreements: result.agreements }
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   @Patch('family-agreements/:agreementId')
@@ -110,7 +104,7 @@ export class StudentTodayLearningController {
     @Body() body: { decision: FamilyAgreementDecision; scheduledFor?: string },
     @Req() req: any,
   ) {
-    try {
+    return learningCoreHttpResponse(async () => {
       this.assertRole(req)
       return await this.plan.dispatch({
         type: 'respond_family_agreement',
@@ -120,9 +114,7 @@ export class StudentTodayLearningController {
         decision: body?.decision,
         ...(body?.scheduledFor === undefined ? {} : { scheduledFor: body.scheduledFor }),
       })
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   private actor(req: any) {

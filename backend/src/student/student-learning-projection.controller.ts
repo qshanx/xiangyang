@@ -6,7 +6,7 @@ import {
 } from '../learning-core/public/v1'
 import {
   learningCoreHttpContext,
-  throwLearningCoreHttpException,
+  throwLearningCoreHttpException, learningCoreHttpResponse,
 } from '../common/learning-core-http'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 
@@ -24,7 +24,7 @@ export class StudentLearningProjectionController {
 
   @Get('learning-insight')
   async getLearningInsight(@Req() req: StudentProjectionRequest) {
-    try {
+    return learningCoreHttpResponse(async () => {
       if (!req.user?.roles?.includes('student')) {
         throw new LearningCoreError('forbidden', '仅学生可读取本人学习画像')
       }
@@ -34,9 +34,7 @@ export class StudentLearningProjectionController {
         learnerRef: `student:${req.user.id}`,
         context: learningCoreHttpContext(req),
       })
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   @Get('learning-activity')
@@ -69,16 +67,14 @@ export class StudentLearningProjectionController {
   @Get('learning-activity/:activityRef')
   @Header('Cache-Control', 'private, no-store')
   async getLearningActivityDetail(@Param('activityRef') activityRef: string, @Query() rawQuery: Record<string, unknown>, @Req() req: StudentProjectionRequest) {
-    try {
+    return learningCoreHttpResponse(async () => {
       const studentId = req?.user?.id
       if (req?.user?.activeRole !== 'student' || typeof studentId !== 'number' || !Number.isSafeInteger(studentId) || studentId < 1) throw new LearningCoreError('forbidden', '仅学生可读取本人学习足迹')
       if (!rawQuery || typeof rawQuery !== 'object' || Array.isArray(rawQuery) || Object.keys(rawQuery).length !== 0) throw new LearningCoreError('invalid_command', '学习足迹详情查询无效')
       const result = await this.projection.read({ view: 'learner_activity_detail', actor: { actorId: `student:${studentId}`, role: 'student' }, learnerRef: `student:${studentId}`, activityRef, context: learningCoreHttpContext(req) })
       if (result.view !== 'learner_activity_detail' || result.scope !== 'learner_full') throw new LearningCoreError('dependency_unavailable', '学习足迹详情返回无效')
       return { schemaVersion: 1, view: 'detail', item: { ...result.item } }
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
 }

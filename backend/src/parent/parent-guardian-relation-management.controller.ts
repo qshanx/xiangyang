@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Inject, Param, Query, Req } from '@nestjs/common'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
-import { learningCoreHttpContext, requiredLearningCoreCommandHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
+import { learningCoreHttpContext, requiredLearningCoreCommandHttpContext, throwLearningCoreHttpException, learningCoreHttpResponse } from '../common/learning-core-http'
 import { LEARNING_ACCESS, LearningCoreError, type LearningAccess } from '../learning-core/public/v1'
 
 @ActiveRole('parent')
@@ -21,12 +21,12 @@ export class ParentGuardianRelationManagementController {
 
   @Delete('guardian-relations/:relationRef')
   async unbind(@Param('relationRef') relationRef: string, @Query() query: Record<string, unknown>, @Body() body: unknown, @Req() req: any) {
-    try {
+    return learningCoreHttpResponse(async () => {
       if (!query || Object.keys(query).length !== 0 || body !== undefined || !/^guardian-relation:[1-9]\d*$/.test(relationRef) || !Number.isSafeInteger(Number(relationRef.slice(18)))) throw new LearningCoreError('invalid_command', 'Guardian relation management request is invalid')
       const result = await this.access.unbindGuardianRelation({ actor: this.actor(req), relationRef, context: requiredLearningCoreCommandHttpContext(req) })
       if (result.outcome === 'access_revoked') throw new LearningCoreError('access_revoked', 'Guardian relation access has been revoked')
       return { relationRef: result.relationRef, status: 'unbound' as const, auditRef: result.auditRef, replayed: result.replayed }
-    } catch (error) { throwLearningCoreHttpException(error) }
+    })
   }
 
   private actor(req: any): { actorId: string; role: 'parent' } {

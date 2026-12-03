@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Header, Param, Post, Query, Req } from '@nestjs/common'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 import { LearningCoreError } from '../learning-core/public/v1'
-import { throwLearningCoreHttpException } from '../common/learning-core-http'
+import { learningCoreHttpResponse } from '../common/learning-core-http'
 import { StudentLessonAnimationService } from './student-lesson-animation.service'
 import { validateAnimationCommand } from './animation/lesson-animation-progress'
 @ActiveRole('student')
@@ -17,7 +17,7 @@ export class StudentLessonAnimationController {
   @Get()
   @Header('Cache-Control','private, no-store')
   async read(@Req() req:any,@Param('lessonRef') ref:string,@Query() query:unknown){
-    try{return await this.service.read(this.input(req,ref,query))}catch(e){throwLearningCoreHttpException(e)}
+    return learningCoreHttpResponse(() => this.service.read(this.input(req,ref,query)))
   }
   @Post('progress')
   @Header('Cache-Control','private, no-store')
@@ -30,10 +30,10 @@ export class StudentLessonAnimationController {
     return this.write(req,ref,query,body,'checkpoint')
   }
   private async write(req:any,ref:string,query:unknown,body:unknown,kind:string){
-    try{
+    return learningCoreHttpResponse(async () => {
       const input=this.input(req,ref,query);validateAnimationCommand(body)
       if(body.kind!==kind)throw new LearningCoreError('invalid_command','保存类型无效')
       return await this.service.write({...input,command:body})
-    }catch(e){throwLearningCoreHttpException(e)}
+    })
   }
 }

@@ -16,7 +16,7 @@ import {
   learningCoreCommandHttpContext,
   learningCoreHttpContext,
   requiredLearningCoreCommandHttpContext,
-  throwLearningCoreHttpException,
+  throwLearningCoreHttpException, learningCoreHttpResponse,
 } from '../common/learning-core-http'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 import { GUARDIAN_GUIDANCE, type GuardianGuidance } from '../guardian-guidance/public/v1'
@@ -66,7 +66,7 @@ export class ParentLearningController {
   @Get('children/:childId/practice-report-guidance')
   @Header('Cache-Control', 'private, no-store')
   async getPracticeReportGuidance(@Param('childId', ParseIntPipe) childId: number, @Req() req: any) {
-    try {
+    return learningCoreHttpResponse(async () => {
       this.assertRole(req, 'parent')
       const learnerRef = `student:${childId}`
       const result = await this.projection.read({ view: 'guardian_practice_report', actor: { actorId: `parent:${req.user.id}`, role: 'parent' }, learnerRef, context: learningCoreHttpContext(req) })
@@ -76,13 +76,13 @@ export class ParentLearningController {
         ...result.report.summary,
         topics: [...new Set(result.report.items.map(item => item.knowledgePoint).filter((name): name is string => !!name))].slice(0, 3),
       } } })
-    } catch (error) { throwLearningCoreHttpException(error) }
+    })
   }
 
   @Get('children/:childId/ai-guidance')
   @Header('Cache-Control', 'private, no-store')
   async getAiGuidance(@Param('childId', ParseIntPipe) childId: number, @Req() req: any) {
-    try {
+    return learningCoreHttpResponse(async () => {
       this.assertRole(req, 'parent')
       const learnerRef = `student:${childId}`
       const overview = await this.projection.read({
@@ -108,14 +108,12 @@ export class ParentLearningController {
             .map(point => point.displayName),
         },
       })
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   @Get('children/:childId/learning-overview')
   async getOverview(@Param('childId', ParseIntPipe) childId: number, @Req() req: any) {
-    try {
+    return learningCoreHttpResponse(async () => {
       this.assertRole(req, 'parent')
       const result = await this.projection.read({
         view: 'guardian_learning_overview',
@@ -151,9 +149,7 @@ export class ParentLearningController {
         })),
         privacyBoundary: '仅展示任务、测评结果和知识点状态，不展示学生与 AI 的私密问答内容。',
       }
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   @Post('children/:childId/tasks/:taskId/reminders')
@@ -163,7 +159,7 @@ export class ParentLearningController {
     @Body() body: { shortcut: string; message?: string },
     @Req() req: any,
   ) {
-    try {
+    return learningCoreHttpResponse(async () => {
       this.assertRole(req, 'parent')
       return await this.intervention.dispatch({
         type: 'send_parent_support',
@@ -174,14 +170,12 @@ export class ParentLearningController {
         ...(body.message === undefined ? {} : { message: body.message }),
         context: learningCoreCommandHttpContext(req),
       })
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   @Get('children/:childId/action-candidates')
   async getActionCandidates(@Param('childId', ParseIntPipe) childId: number, @Req() req: any) {
-    try {
+    return learningCoreHttpResponse(async () => {
       this.assertRole(req, 'parent')
       const result = await this.plan.read({
         view: 'guardian_action_candidates',
@@ -193,9 +187,7 @@ export class ParentLearningController {
         throw new LearningCoreError('dependency_unavailable', '行动候选返回无效')
       }
       return { candidates: result.candidates }
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   @Post('children/:childId/family-agreements')
@@ -204,7 +196,7 @@ export class ParentLearningController {
     @Body() body: { itemRef: string; proposedFor: string },
     @Req() req: any,
   ) {
-    try {
+    return learningCoreHttpResponse(async () => {
       this.assertRole(req, 'parent')
       return await this.plan.dispatch({
         type: 'propose_family_agreement',
@@ -214,9 +206,7 @@ export class ParentLearningController {
         proposedFor: body?.proposedFor,
         context: learningCoreCommandHttpContext(req),
       })
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   @Get('children/:childId/family-agreements')
@@ -225,7 +215,7 @@ export class ParentLearningController {
     @Query('cursor') cursor: string | undefined,
     @Req() req: any,
   ) {
-    try {
+    return learningCoreHttpResponse(async () => {
       this.assertRole(req, 'parent')
       if (!this.guardianFamilyAgreementReadEnabled()) {
         throw new LearningCoreError('dependency_unavailable', '家庭约定状态读取暂未启用')
@@ -241,23 +231,19 @@ export class ParentLearningController {
         throw new LearningCoreError('dependency_unavailable', '家庭约定状态返回无效')
       }
       return { asOf: result.asOf, items: result.items, nextCursor: result.nextCursor }
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   @Get('reminders')
   async getReminders(@Req() req: any) {
-    try {
+    return learningCoreHttpResponse(async () => {
       this.assertRole(req, 'parent')
       return await this.intervention.progress({
         view: 'parent_support_outbox',
         actor: { actorId: `parent:${req.user.id}`, role: 'parent' },
         context: learningCoreHttpContext(req),
       })
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   private assertRole(req: any, role: 'parent') {
@@ -288,22 +274,20 @@ export class StudentLearningReminderController {
 
   @Get('learning-reminders')
   async getReminders(@Req() req: any) {
-    try {
+    return learningCoreHttpResponse(async () => {
       this.assertRole(req)
       return await this.intervention.progress({
         view: 'learner_support_inbox',
         actor: { actorId: `student:${req.user.id}`, role: 'student' },
         context: learningCoreHttpContext(req),
       })
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   @Get('legacy-support-reminders')
   @Header('Cache-Control', 'private, no-store')
   async getReminderPage(@Query() rawQuery: Record<string, unknown>, @Req() req: any) {
-    try {
+    return learningCoreHttpResponse(async () => {
       this.assertRole(req)
       const query = parseLegacySupportReminderPageQuery(rawQuery)
       return await this.intervention.progress({
@@ -314,9 +298,7 @@ export class StudentLearningReminderController {
         ...(query.limit ? { limit: query.limit } : {}),
         context: learningCoreHttpContext(req),
       })
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   @Patch('learning-reminders/:id/reply')
@@ -325,7 +307,7 @@ export class StudentLearningReminderController {
     @Body() body: { reply: string },
     @Req() req: any,
   ) {
-    try {
+    return learningCoreHttpResponse(async () => {
       this.assertRole(req)
       return await this.intervention.dispatch({
         type: 'reply_parent_support',
@@ -334,9 +316,7 @@ export class StudentLearningReminderController {
         reply: body.reply as ParentSupportReply,
         context: learningCoreCommandHttpContext(req),
       })
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   @Patch('legacy-support-reminders/:supportRef/reply')
@@ -345,7 +325,7 @@ export class StudentLearningReminderController {
     @Body() body: ReplyLegacySupportReminderDto,
     @Req() req: any,
   ) {
-    try {
+    return learningCoreHttpResponse(async () => {
       this.assertRole(req)
       if (!/^learning-reminder:[1-9]\d*$/.test(supportRef)) throw new LearningCoreError('invalid_command', '家庭支持提醒引用无效')
       return await this.intervention.dispatch({
@@ -356,9 +336,7 @@ export class StudentLearningReminderController {
         expectedStateVersion: body.expectedStateVersion,
         context: requiredLearningCoreCommandHttpContext(req),
       })
-    } catch (error) {
-      throwLearningCoreHttpException(error)
-    }
+    })
   }
 
   private assertRole(req: any) {

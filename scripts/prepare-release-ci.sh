@@ -41,7 +41,18 @@ receipt_dir="$(node -p 'require("node:path").join(require("node:os").tmpdir(), "
 mkdir -p "$receipt_dir"
 receipt="$receipt_dir/$base-$sha.json"
 scratch="$(mktemp -d "$receipt_dir/check.XXXXXX")"
-trap 'rm -rf "$scratch"' EXIT
+finish() {
+  local status=$? summary
+  if [[ -s "$scratch/terminal-report" ]]; then
+    IFS= read -r summary < "$scratch/terminal-report" || true
+    if ! bash scripts/publish-ci-terminal.sh "$sha" "$summary" "$status"; then
+      printf 'CI 终态回执投递失败，保留原结果；可凭本轮报告重试：%s（退出码 %s）\n' "$summary" "$status" >&2
+    fi
+  fi
+  rm -rf "$scratch"
+  return "$status"
+}
+trap finish EXIT
 statuses() {
   gh api "repos/$repo/commits/$1/statuses?per_page=100" \
     --jq '[.[] | select(.context == "local-ci") | {context,state,target_url,created_at}][0:1]' > "$2"
@@ -75,7 +86,7 @@ if node -e 'const [latest]=JSON.parse(require("node:fs").readFileSync(process.ar
   export LOCAL_CI_RELEASE_RECHECK=1
 fi
 
-bash scripts/local-ci.sh
+LOCAL_CI_TERMINAL_POINTER="$scratch/terminal-report" bash scripts/local-ci.sh
 require_main
 published="$(bash scripts/publish-local-ci.sh "$sha")"
 statuses "$sha" "$scratch/target.json"

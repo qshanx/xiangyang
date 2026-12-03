@@ -9,11 +9,13 @@ export type StudentWrongQuestionLegacyItem = WrongQuestionBookLegacyItem
 export interface StudentWrongQuestionLegacyBook {
   listLegacy(actorRef: string): Promise<{ items: StudentWrongQuestionLegacyItem[] }>
   summaryLegacy(actorRef: string): Promise<WrongQuestionBookSummary>
+  reflectionLegacy?: WrongQuestionBookHandler['reflectionLegacy']
 }
 export function createStudentWrongQuestionLegacyBook(prisma: PrismaClient): StudentWrongQuestionLegacyBook {
   const handler = new WrongQuestionBookHandler(new PrismaWrongQuestionBookReader(createPrismaWrongQuestionBookStore(prisma)))
   return {
     listLegacy: actorRef => handler.listLegacy(actorRef),
     summaryLegacy: actorRef => handler.summaryLegacy(actorRef),
+    reflectionLegacy: (actorRef, range) => handler.reflectionLegacy(actorRef, range),
   }
 }

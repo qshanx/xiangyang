@@ -518,7 +518,13 @@ aside summary { cursor:pointer; padding:12px 0; font-weight:600; }
 .conversation { overflow:auto; flex:1; min-height:0; padding:28px; display:flex; flex-direction:column; gap:28px; }
 .conversation > * { flex-shrink:0; }
 .rich-copy { overflow-wrap:anywhere; min-width:0; }
-.rich-copy :deep(.katex-display) { max-width:100%; overflow:auto; }
+.rich-copy :deep(.katex-display) {
+  max-width:100%;
+  /* Fraction text can extend above and below the KaTeX line box. */
+  padding-block:.4em;
+  overflow-x:auto;
+  overflow-y:hidden;
+}
 .question-card { padding:20px; border:1px solid var(--color-border); border-radius:12px; }
 .question-card > .primary { margin-top:12px; }
 .practice-feedback { margin-top:12px; padding-top:12px; border-top:1px solid var(--color-border); }

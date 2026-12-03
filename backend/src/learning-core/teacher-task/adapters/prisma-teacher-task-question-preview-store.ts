@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import { LearningCoreError } from '../../public/v1/errors'
 
+const taskQuestionPreviewSelect = {
+  previewRef: true, teacherId: true, classId: true, lessonRef: true,
+  knowledgePointRef: true, questionSelectionRef: true, requestFingerprint: true,
+} as const
+
 type PreviewRow = {
   previewRef: string
   teacherId: number
@@ -34,10 +39,7 @@ export class PrismaTeacherTaskQuestionPreviewStore {
   }): Promise<{ previewRef: string; replayed: boolean }> {
     const existing = await this.store.teacherTaskQuestionPreview.findUnique({
       where: { teacherId_idempotencyKey: { teacherId: input.teacherId, idempotencyKey: input.idempotencyKey } },
-      select: {
-        previewRef: true, teacherId: true, classId: true, lessonRef: true,
-        knowledgePointRef: true, questionSelectionRef: true, requestFingerprint: true,
-      },
+      select: taskQuestionPreviewSelect,
     })
     if (existing) {
       this.assertSame(existing, input)
@@ -56,20 +58,14 @@ export class PrismaTeacherTaskQuestionPreviewStore {
           idempotencyKey: input.idempotencyKey,
           requestFingerprint: input.requestFingerprint,
         },
-        select: {
-          previewRef: true, teacherId: true, classId: true, lessonRef: true,
-          knowledgePointRef: true, questionSelectionRef: true, requestFingerprint: true,
-        },
+        select: taskQuestionPreviewSelect,
       })
       return { previewRef: created.previewRef, replayed: false }
     } catch (error) {
       if ((error as { code?: unknown })?.code === 'P2002') {
         const raced = await this.store.teacherTaskQuestionPreview.findUnique({
           where: { teacherId_idempotencyKey: { teacherId: input.teacherId, idempotencyKey: input.idempotencyKey } },
-          select: {
-            previewRef: true, teacherId: true, classId: true, lessonRef: true,
-            knowledgePointRef: true, questionSelectionRef: true, requestFingerprint: true,
-          },
+          select: taskQuestionPreviewSelect,
         })
         if (raced) {
           this.assertSame(raced, input)

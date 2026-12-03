@@ -6,32 +6,39 @@
       <span>正确 {{ counts.correct }}</span><span>错误 {{ counts.wrong }}</span><span>未判断 {{ counts.pending }}</span>
     </div>
     <nav v-if="questions.length" aria-label="切换题目">
-      <button v-for="(item, index) in questions" :key="item.id" type="button" :disabled="editing && item.id !== candidateId"
+      <button v-for="(item, index) in questions" :key="item.id" type="button" :disabled="(editing || confirming) && item.id !== candidateId"
         :aria-pressed="item.id === candidateId" :aria-label="`第 ${index + 1} 题`" :title="verdict(item)"
         :data-verdict="item.review?.current.verdict || 'pending'" @click="selectQuestion(item.id)">{{ index + 1 }}</button>
     </nav>
     <div v-if="previousQuestions.length" class="previous-questions" aria-label="此前编辑的题">
-      <button type="button" :aria-expanded="showPrevious" :disabled="editing" @click="showPrevious = !showPrevious">{{ learning ? '此前学习的题' : '此前编辑的题' }} {{ previousQuestions.length }} 道</button>
+      <button type="button" :aria-expanded="showPrevious" :disabled="editing || confirming" @click="showPrevious = !showPrevious">{{ learning ? '此前学习的题' : '此前编辑的题' }} {{ previousQuestions.length }} 道</button>
       <p v-if="showPrevious">{{ learning ? '这些题可继续原来的学习。' : '这些题不属于当前识别结果，可继续查看或录入。' }}</p>
-      <button v-for="(item, previousIndex) in showPrevious ? previousQuestions : []" :key="item.id" type="button" :disabled="editing && item.id !== candidateId" :aria-pressed="item.id === candidateId" @click="$emit('select', item.id)">第 {{ item.source?.questionNo || previousIndex + 1 }} 题</button>
+      <button v-for="(item, previousIndex) in showPrevious ? previousQuestions : []" :key="item.id" type="button" :disabled="(editing || confirming) && item.id !== candidateId" :aria-pressed="item.id === candidateId" @click="$emit('select', item.id)">第 {{ item.source?.questionNo || previousIndex + 1 }} 题</button>
     </div>
     <article v-if="current?.card" class="card" :key="current.id">
-      <div class="card-head"><div><strong>{{ isPrevious ? (learning ? '此前学习 · ' : '此前编辑 · ') : '' }}第 {{ isPrevious ? current.source?.questionNo || previousIndex + 1 : index + 1 }} 题</strong><span class="kind">{{ typeName(current.card.type) }}</span></div><button v-if="!learning" class="record" type="button" :disabled="!!current.savedQuestionId || !!current.wrongQuestionId || !!saving || editing" @click="$emit('record', current.id)">{{ current.savedQuestionId || current.wrongQuestionId ? '已录入' : saving === current.id ? '处理中…' : saving ? '请稍候' : '录入' }}</button></div>
+      <div class="card-head"><div><strong>{{ isPrevious ? (learning ? '此前学习 · ' : '此前编辑 · ') : '' }}第 {{ isPrevious ? current.source?.questionNo || previousIndex + 1 : index + 1 }} 题</strong><span class="kind">{{ typeName(current.card.type) }}</span></div><button v-if="!learning" class="record" type="button" :disabled="!!current.savedQuestionId || !!current.wrongQuestionId || !!saving || editing || confirming || (current.revisionNeedsReview && running)" @click="requestRecord">{{ current.savedQuestionId || current.wrongQuestionId ? '已录入' : saving === current.id ? '处理中…' : saving ? '请稍候' : current.revisionNeedsReview ? '核对并录入' : '录入' }}</button></div>
       <p v-if="!learning && current.possibleDuplicate" class="duplicate-hint" role="status">可能与已录入题重复，请对照原图</p>
       <PhotoQuestionStem class="title" :text="photoCardDisplayTitle(current.card.title, current.card.options)" compact />
       <div v-for="option in current.card.options" :key="option.label" class="option"><b>{{ option.label }}.</b><span v-html="renderRichInline(option.content)" /></div>
       <figure v-if="current.recognitionEvidence?.hasVisualMaterial === true && imageUrl && sourceView" class="source-image">
-        <svg :viewBox="sourceView" role="img" aria-label="原题截图" preserveAspectRatio="xMidYMid meet"><image :href="imageUrl" :width="sourcePage?.width" :height="sourcePage?.height" /></svg>
+        <svg :viewBox="sourceView" role="img" aria-label="原题截图" preserveAspectRatio="xMidYMid meet">
+          <defs v-if="clipSource">
+            <clipPath :id="sourceClipId">
+              <rect v-for="(region, index) in sourceRegions" :key="index" v-bind="region.rect" />
+            </clipPath>
+          </defs>
+          <image :href="imageUrl" :width="sourcePage?.width" :height="sourcePage?.height" :clip-path="clipSource ? `url(#${sourceClipId})` : undefined" />
+        </svg>
         <figcaption>{{ sourceRegions.length ? '原题截图，请对照左侧原图' : '原题图片' }}</figcaption>
       </figure>
       <div class="answer">
         <span :class="{ 'linked-answer': learning && linkedPages.some(item => item.role === 'answer') }">原作答 <b v-if="learning && current.card.userAnswer" v-html="renderRichInline(current.card.userAnswer)" /><b v-else>{{ current.card.userAnswer || '未识别' }}</b></span>
-        <span>参考答案 <b>{{ current.review?.current.correctAnswer || '暂未识别' }}</b></span>
+        <span v-if="!current.revisionNeedsReview">参考答案 <b>{{ current.review?.current.correctAnswer || '暂未识别' }}</b></span>
         <span class="verdict">{{ verdict(current) }}</span>
-        <button v-if="!learning && !editing" type="button" class="edit" :disabled="!!current.sessionId || !!saving" @click="startEdit">修改作答</button>
+        <button v-if="canEdit && !editing" type="button" class="edit" :disabled="!!saving || (protectedAnswer && running)" @click="startEdit">{{ protectedAnswer ? '纠正原作答' : '修改作答' }}</button>
       </div>
       <p v-if="showReferenceIssue" class="reference-issue" role="status">{{ current.error }}</p>
-      <form v-if="editing" class="edit-form" @submit.prevent="saveEdit"><label>原作答 <input v-model="draftAnswer" maxlength="8000" /></label><button type="submit" :disabled="!!saving">{{ saving === current.id ? '保存中…' : '保存修改' }}</button><button type="button" :disabled="!!saving" @click="editing = false">取消</button><p>请先保存或取消修改，再切题或录入。</p></form>
+      <form v-if="editing" class="edit-form" @submit.prevent="saveEdit"><label>原作答 <input v-model="draftAnswer" maxlength="8000" :disabled="confirming || (protectedAnswer && !!saving)" /></label><button type="submit" :disabled="!!saving || confirming || (protectedAnswer && running)">{{ saving === current.id ? '保存中…' : '保存修改' }}</button><button type="button" :disabled="!!saving || confirming" @click="editing = false">取消</button><p>请先保存或取消修改，再切题或录入。</p></form>
       <div v-if="learning && linkedPages.length" class="linked-source">
         <p>已关联跨页材料</p>
         <div class="linked-pages"><button v-for="item in linkedPages" :key="item.pageId + item.role" type="button" @click="$emit('preview-page', item.pageId)">第 {{ item.order + 1 }} 页{{ item.role === 'material' ? '配图' : '作答' }}</button></div>
@@ -47,20 +54,24 @@
   </section>
 </template>
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, useId, watch } from 'vue'
+import { ElMessageBox } from 'element-plus'
 import { renderRichInline } from '@/utils/richMarkdown'
 import PhotoQuestionStem from './PhotoQuestionStem.vue'
 import { photoCardDisplayTitle } from '@/modules/photo-study-display'
-import { photoWholePageStudyReady, type BatchView, type CandidateView } from '@/modules/photo-study'
+import { canCorrectRecordedPhotoAnswer, photoWholePageStudyReady, type BatchView, type CandidateView } from '@/modules/photo-study'
 const props = defineProps<{ batch: BatchView; candidateId: string | null; pageId: string | null; imageUrl?: string; saving: string | null; error: string; running: boolean; learning?: boolean; learningBusy?: boolean }>()
-const emit = defineEmits<{ (event: 'preview-page', id: string): void; (event: 'select', id: string): void; (event: 'learn', id: string, resume: boolean): void; (event: 'record', id: string): void; (event: 'edit', id: string, answer: string): void; (event: 'dirty-state', dirty: boolean): void }>()
+const emit = defineEmits<{ (event: 'preview-page', id: string): void; (event: 'select', id: string): void; (event: 'learn', id: string, resume: boolean): void; (event: 'record', id: string, confirmed: boolean, revision: number): void; (event: 'edit', id: string, answer: string, confirmed: boolean, revision: number): void; (event: 'dirty-state', dirty: boolean): void }>()
 const questions = computed(() => {
   const page = props.batch.pages.find(item => item.id === props.pageId)
   const visible = page?.agent?.visibleCandidateIds
   return props.batch.candidates.filter(item => item.source?.kind === 'whole_page' && item.source.pageId === props.pageId && !!item.card && (props.batch.contractVersion !== 3 || !!visible?.includes(item.id)))
 })
 const previousQuestions = computed(() => props.batch.contractVersion === 3 ? props.batch.candidates.filter(item => item.source?.kind === 'whole_page' && item.source.pageId === props.pageId && (props.learning ? !!item.sessionId : item.recognitionEvidence?.source === 'user' && (!item.savedQuestionId && !item.wrongQuestionId || item.id === props.candidateId)) && !!item.card && !questions.value.some(visible => visible.id === item.id)) : [])
-const showPrevious = ref(!!props.learning && previousQuestions.value.some(item => item.id === props.candidateId))
+const showPrevious = ref(previousQuestions.value.some(item => item.id === props.candidateId && (props.learning || item.revisionNeedsReview || item.lineage?.predecessorIds?.length)))
+watch(previousQuestions, items => {
+  if (items.some(item => item.id === props.candidateId && (item.revisionNeedsReview || item.lineage?.predecessorIds?.length))) showPrevious.value = true
+})
 function selectQuestion(id: string) { showPrevious.value = false; emit('select', id) }
 watch([questions, previousQuestions, showPrevious], ([items, previous, showing]) => { if (items.length && !items.some(item => item.id === props.candidateId) && !(showing && previous.some(item => item.id === props.candidateId))) emit('select', items[0].id) }, { immediate: true })
 const index = computed(() => questions.value.findIndex(item => item.id === props.candidateId))
@@ -74,7 +85,7 @@ const referenceIssues = [
 ]
 const showReferenceIssue = computed(() => {
   const candidate = current.value
-  return referenceIssues.includes(candidate?.error || '') && candidate?.recognitionEvidence?.complete === true &&
+  return !candidate?.revisionNeedsReview && referenceIssues.includes(candidate?.error || '') && candidate?.recognitionEvidence?.complete === true &&
     !candidate.review?.current.correctAnswer && (!props.learning || canLearn.value)
 })
 const linkedPages = computed(() => (current.value?.regions || []).flatMap(region => {
@@ -87,9 +98,13 @@ const batchQuestionLimit = 20
 const batchLimitReached = computed(() => props.batch.status === 'draft' && !props.running && sourcePage.value?.agent?.status === 'ready' && props.batch.candidates.length >= batchQuestionLimit)
 const sourceRegions = computed(() => {
   const item = current.value
-  const regions = item?.savedQuestionId ? item.displayRegions : sourcePage.value?.agent?.questionFrames?.find(frame => frame.candidateId === item?.id)?.regions
+  const regions = item?.revisionNeedsReview
+    ? item.displayRegions || item.regions
+    : item?.savedQuestionId ? item.displayRegions : sourcePage.value?.agent?.questionFrames?.find(frame => frame.candidateId === item?.id)?.regions
   return (regions || []).filter(region => region.pageId === props.pageId)
 })
+const sourceClipId = `photo-source-${useId()}`
+const clipSource = computed(() => props.learning && sourceRegions.value.length > 1)
 const sourceView = computed(() => {
   const page = sourcePage.value
   if (!page || !page.width || !page.height) return ''
@@ -101,15 +116,58 @@ const sourceView = computed(() => {
   const bottom = Math.min(page.height, Math.max(...rects.map(rect => rect.y + rect.height)) + 12)
   return `${left} ${top} ${right - left} ${bottom - top}`
 })
-const editing = ref(false), draftAnswer = ref('')
-function startEdit() { draftAnswer.value = current.value?.card?.userAnswer || ''; editing.value = true }
-function saveEdit() { if (!current.value || props.saving) return; if (draftAnswer.value === (current.value.card?.userAnswer || '')) { editing.value = false; return }; emit('edit', current.value.id, draftAnswer.value) }
+const editing = ref(false), confirming = ref(false), draftAnswer = ref('')
+const protectedAnswer = computed(() => !!current.value && canCorrectRecordedPhotoAnswer(current.value, props.batch))
+const canEdit = computed(() => {
+  const item = current.value
+  return !props.learning && !!item && !item.sessionId && !item.coachingCompleted && !item.wrongQuestionId
+    && !item.revisionNeedsReview && (!item.savedQuestionId || protectedAnswer.value)
+})
+let disposed = false
+let protectedEditRevision: number | null = null
+function startEdit() {
+  const item = current.value
+  if (!item || !canEdit.value) return
+  protectedEditRevision = protectedAnswer.value ? item.revision : null
+  draftAnswer.value = item.card?.userAnswer || ''
+  editing.value = true
+}
+async function confirmAction(item: CandidateView, message: string, title: string, confirmButtonText: string, cancelButtonText: string) {
+  const batchId = props.batch.id, id = item.id, revision = item.revision
+  confirming.value = true
+  try {
+    await ElMessageBox.confirm(message, title, { confirmButtonText, cancelButtonText, type: 'warning' })
+    return !disposed && props.batch.id === batchId && current.value?.id === id && current.value.revision === revision && !props.saving && !props.running
+  } catch { return false }
+  finally { confirming.value = false }
+}
+async function saveEdit() {
+  const item = current.value, answer = draftAnswer.value, protectedRevision = protectedAnswer.value
+  if (!item || !canEdit.value || props.saving || confirming.value) return
+  const id = item.id, revision = protectedEditRevision ?? item.revision
+  if (answer === (item.card?.userAnswer || '')) { editing.value = false; return }
+  if (protectedRevision && (props.running || !await confirmAction(
+    item, '旧版作答与原图会保留。这道题会暂时退出已录入列表，核对新版后可重新录入。',
+    '纠正原作答', '确认纠正，建立新版本', '继续编辑',
+  ))) return
+  emit('edit', id, answer, protectedRevision, revision)
+}
+async function requestRecord() {
+  const item = current.value
+  if (!item || item.savedQuestionId || item.wrongQuestionId || props.saving || editing.value || confirming.value) return
+  const id = item.id, revision = item.revision, corrected = item.revisionNeedsReview === true
+  if (corrected && (props.running || !await confirmAction(
+    item, '请对照原图核对题目和修改后的原作答。确认后，这道题会重新录入。',
+    '核对新版原作答', '确认录入', '继续核对',
+  ))) return
+  emit('record', id, corrected, revision)
+}
 watch(editing, value => emit('dirty-state', value), { flush: 'sync' })
-onUnmounted(() => emit('dirty-state', false))
+onUnmounted(() => { disposed = true; emit('dirty-state', false) })
 watch(() => current.value?.id, () => { editing.value = false })
 watch(() => current.value?.card?.userAnswer, value => { if (editing.value && value === draftAnswer.value) editing.value = false })
 const counts = computed(() => { const result = { correct: 0, wrong: 0, pending: 0 }; for (const item of questions.value) { const value = item.review?.current.verdict || 'pending'; result[value]++ }; return result })
-function verdict(item: CandidateView) { const value = item.review?.current.verdict; return value === 'correct' ? '回答正确' : value === 'wrong' ? '回答错误' : item.recognitionEvidence?.answerStatus === 'blank' ? '未识别到作答' : '暂无法判断' }
+function verdict(item: CandidateView) { if (item.revisionNeedsReview) return '待核对'; const value = item.review?.current.verdict; return value === 'correct' ? '回答正确' : value === 'wrong' ? '回答错误' : item.recognitionEvidence?.answerStatus === 'blank' ? '未识别到作答' : '暂无法判断' }
 function typeName(type: string) { return ({ single_choice: '单选题', multiple_choice: '多选题', fill_blank: '填空题', short_answer: '解答题', true_false: '判断题' } as Record<string,string>)[type] || '题目' }
 </script>
 <style scoped>

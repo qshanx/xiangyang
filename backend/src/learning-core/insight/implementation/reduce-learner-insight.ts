@@ -25,7 +25,7 @@ export function reduceLearnerInsight(
   if (event.payload.behaviorType === 'tutor_answered') state.activity.tutorAnswers++
   if (event.payload.behaviorType === 'practice_submitted') state.activity.assessmentSubmissions++
   if (event.payload.behaviorType === 'retest_submitted') state.activity.assessmentSubmissions++
-  if (event.payload.behaviorType === 'correction_completed') state.activity.corrections++
+  if (event.payload.behaviorType === 'correction_completed' && event.payload.result.status !== 'failed') state.activity.corrections++
   if (event.payload.behaviorType === 'teachback_submitted') state.activity.teachbacks++
   if (event.payload.behaviorType === 'task_completed') state.activity.completedTasks++
 
@@ -55,13 +55,10 @@ export function reduceLearnerInsight(
         existing.stageEventKey = eventKey
       }
     }
-    if (event.payload.behaviorType === 'correction_completed') {
+    if (event.payload.behaviorType === 'correction_completed' && event.payload.result.status !== 'failed') {
       existing.corrections++
-      const result = event.payload.result
-      if (result.status !== 'failed' && result.resolved) existing.resolvedCorrections++
-      if (result.status !== 'failed' && (
-        !existing.stageEventKey || eventKey >= existing.stageEventKey
-      )) {
+      if (event.payload.result.resolved) existing.resolvedCorrections++
+      if (!existing.stageEventKey || eventKey >= existing.stageEventKey) {
         existing.stage = 'needs_reinforcement'
         existing.stageEventKey = eventKey
       }
@@ -182,9 +179,9 @@ export function deriveLearnerInsightFromEvidence(input: {
         point.assessmentSubmissions++
         if (record.result.status !== 'failed' && record.result.correct && record.result.score === 100) point.perfectAssessments++
       }
-      if (record.behaviorType === 'correction_completed') {
+      if (record.behaviorType === 'correction_completed' && record.result.status !== 'failed') {
         point.corrections++
-        if (record.result.status !== 'failed' && record.result.resolved) point.resolvedCorrections++
+        if (record.result.resolved) point.resolvedCorrections++
       }
       if (record.behaviorType === 'teachback_submitted') {
         point.teachbacks++
@@ -325,7 +322,7 @@ function assessedResult(record: LearningEvidenceRecord): { status: 'completed' |
 function incrementActivity(state: LearnerInsightState, record: LearningEvidenceRecord): void {
   if (record.behaviorType === 'tutor_answered') state.activity.tutorAnswers++
   if (record.behaviorType === 'practice_submitted' || record.behaviorType === 'retest_submitted') state.activity.assessmentSubmissions++
-  if (record.behaviorType === 'correction_completed') state.activity.corrections++
+  if (record.behaviorType === 'correction_completed' && record.result.status !== 'failed') state.activity.corrections++
   if (record.behaviorType === 'teachback_submitted') state.activity.teachbacks++
   if (record.behaviorType === 'task_completed') state.activity.completedTasks++
 }
