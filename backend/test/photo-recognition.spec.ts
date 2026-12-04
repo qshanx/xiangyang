@@ -392,3 +392,20 @@ test('cancelled page intake does not encode or dispatch another image', async ()
     assert.equal(encoder.mock.callCount(), 0)
   } finally { encoder.mock.restore() }
 })
+
+test('无法辨认的原作答只保留题面和参考答案，不把模型猜测写成原作答', async () => {
+  const model = { id: 1, provider: 'zhipu', modelCode: 'glm-5.3-flash', connectionStatus: 1 }
+  const service = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] }, $executeRaw: async () => 1 } as any,
+    {} as any, {} as any, ChatGatewayRouting.disabled())
+  ;(service as any).photoRequests.complete = async () => JSON.stringify({
+    ...completePhotoCard, title: '选择正确答案', type: 'single_choice',
+    options: [{ label: 'A', content: '甲' }, { label: 'B', content: '乙' }],
+    userAnswer: 'A', correctAnswer: 'B',
+    recognitionEvidence: { complete: true, missing: [], answerStatus: 'unreadable' },
+  })
+  const result = await service.recognizePhotoStudyQuestionImage({ mimeType: 'image/png', data: Buffer.from('synthetic-protocol-image') })
+  assert.equal(result.userAnswer, '')
+  assert.equal(result.correctAnswer, 'B')
+  assert.equal(result.recognitionEvidence?.answerStatus, 'unreadable')
+  assert.equal(result.recognitionEvidence?.complete, true)
+})
