@@ -169,7 +169,7 @@ export async function runLearningLoop(t, { page, base, call, evidence, imageDir,
     const notebookId = collect ? (await call('wrong-question-notebooks', 'POST', { name: scenario === 'collected-correct' ? '闭环完整题' : '闭环待核题' })).id : null
     const withStudentWork = scenario === 'correct'
     prepare(model.reply, withStudentWork, scenario === 'collected-correct', historyCase)
-    const record = process.env.PHOTO_CROSS_PAGE_OUT && ['collected-correct', 'historical-unclear', 'unclear-evidence-exit'].includes(scenario)
+    const record = process.env.PHOTO_CROSS_PAGE_OUT && ['collected-correct', 'collected-no-reference', 'historical-unclear', 'unclear-evidence-exit'].includes(scenario)
     if (record) {
       const recording = await page.screencast({ path: join(process.env.PHOTO_CROSS_PAGE_OUT, '1456-' + scenario + '.webm'), fps: 15, overwrite: true })
       test.after(() => recording.stop())
@@ -219,13 +219,6 @@ export async function runLearningLoop(t, { page, base, call, evidence, imageDir,
         test.diagnostic(JSON.stringify({ operation: '跟着学习', status: result.status(), message: error.message,
           acquisition: batch.acquisitionStatus, saved: !!saved, reference: !!saved.assessment.correctAnswer }))
         await page.screenshot({ path: join(evidence, '1456-collection-cannot-open.png') })
-        if (scenario === 'collected-no-reference' && result.status() === 400 && error.message === '题卡不完整，请重新识别') {
-          assert.equal(batch.acquisitionStatus, 'ended')
-          assert.ok(candidate.recognitionEvidence.complete)
-          assert.equal(saved.assessment.correctAnswer, '')
-          checkConflicts()
-          test.todo('#1456 · 已录入完整题面但缺参考答案，“跟着学习”返回 400')
-        }
         assert.fail('saved question could not start coaching: ' + result.status() + ' ' + JSON.stringify(error.message))
       }
     } else await click('.start-learning:not(:disabled)')
@@ -536,7 +529,12 @@ export async function runLearningLoop(t, { page, base, call, evidence, imageDir,
     assert.deepEqual(reopened.dialoguePractice.rounds, state.dialoguePractice.rounds)
     assert.deepEqual(reopened.dialoguePractice.progress, state.dialoguePractice.progress)
     assert.equal(reopened.question.userAnswer, initial.question.userAnswer)
-    if (collect) await page.screenshot({ path: join(evidence, '1456-collected-completed-reopened.png') })
+    if (scenario === 'collected-no-reference') {
+      const saved = (await call('photo-study/saved-questions')).find(item => item.id === candidate.id)
+      assert.equal(saved?.sessionId, sessionId)
+      assert.deepEqual(saved.assessment, { verdict: 'pending', correctAnswer: '', analysis: '' })
+      await page.screenshot({ path: join(evidence, '1456-collected-no-reference-reopened.png') })
+    } else if (collect) await page.screenshot({ path: join(evidence, '1456-collected-completed-reopened.png') })
     await show()
     test.diagnostic('same session, original answer, rounds, receipts, progress and completion time survived re-entry')
   })
