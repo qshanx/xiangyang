@@ -138,23 +138,31 @@ export class PhotoStudyService {
       }
       const pageReview = wholePageReview(candidate)
       const pageSource = isWholePageTeachingCandidate(candidate) ? wholePageSource(candidate) : null
+      const recordedPageQuestion = canStudyRecordedPageQuestion(candidate, userId)
       if (pageSource) {
         const page = await tx.photoStudyPage.findFirst({ where: { id: pageSource.pageId, batchId: candidate.batchId }, select: { agentState: true } })
         const run = photoPageAgentView(page?.agentState)
         if (!run || run.status === 'running' || !run.visibleCandidateIds?.includes(candidate.id)) throw new ConflictException('请等待整页识别完成，或重新选择题目')
       }
-      if (pageReview && (pageReview.decision === 'excluded' || (pageReview.decision === 'pending' && !pageSource && !canStudyRecordedPageQuestion(candidate, userId)))) throw new ConflictException('请先核对题目后再学习')
+      if (pageReview && (pageReview.decision === 'excluded' || (pageReview.decision === 'pending' && !pageSource && !recordedPageQuestion))) throw new ConflictException('请先核对题目后再学习')
       const recordedReview = candidate.batch.mode === 'collect' && candidate.savedQuestion && candidate.wrongQuestionId == null
         ? pendingModelChoiceReview(this.editableCard(candidate.card), pageReview)
         : null
       const reference = pageReview ? (recordedReview || pageReview).current : await this.references?.requireReady(tx, candidate, binding)
-      const card = { ...(candidate.card as any), ...reference }
+      const storedCard = candidate.card as any
+      const card = { ...storedCard, ...reference }
+      // Read the stored reference before projecting away any invalid model answer.
+      const recordedWithoutReference = recordedPageQuestion && pageReview?.decision === 'pending' && pageReview.current.verdict === 'pending'
+        && pageReview.current.correctAnswer === '' && pageReview.current.analysis === ''
+        && storedCard?.correctAnswer === '' && storedCard.analysis === ''
+      const canStudyWithoutReference = !!pageSource || recordedWithoutReference
+      if (recordedWithoutReference) this.requireValidStudyCard(card)
       if (pageSource && (!card.correctAnswer?.trim() || !card.analysis?.trim() || !validPhotoChoiceAnswer(card, card.correctAnswer))) {
         card.correctAnswer = ''
         card.analysis = ''
       }
-      if (!pageSource && (!card?.title || !card.type || typeof card.correctAnswer !== 'string' || !card.correctAnswer.trim() || !Array.isArray(card.options))) throw new BadRequestException('题卡不完整，请重新识别')
-      if (!pageSource && candidate.batch.contractVersion >= 2 && (typeof card.analysis !== 'string' || !card.analysis.trim())) throw new BadRequestException('参考解析不完整，请重新识别')
+      if (!canStudyWithoutReference && (!card?.title || !card.type || typeof card.correctAnswer !== 'string' || !card.correctAnswer.trim() || !Array.isArray(card.options))) throw new BadRequestException('题卡不完整，请重新识别')
+      if (!canStudyWithoutReference && candidate.batch.contractVersion >= 2 && (typeof card.analysis !== 'string' || !card.analysis.trim())) throw new BadRequestException('参考解析不完整，请重新识别')
       if (candidate.wrongQuestionId || candidate.savedQuestion) {
         if ((candidate.batch.contractVersion < 2 && candidate.batch.collectionStyle !== 'manual_single') || (candidate.batch.status === 'abandoned' && !candidate.savedQuestion) || (candidate.batch.contractVersion < 2 && !candidate.selected) || candidate.status !== 'collected') throw new ConflictException('题目已收录，请从错题本继续学习')
         const session = await tx.photoStudySession.create({ data: { userId, candidateId, coachingState: newCoaching([uploadedQuestionContext(card)]) as any } })
