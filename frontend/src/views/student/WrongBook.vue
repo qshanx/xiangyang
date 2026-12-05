@@ -77,12 +77,12 @@
       <button type="button" class="primary" :data-testid="reflectionRange ? 'wrong-question-reflection-return' : undefined" @click="returnToList">{{ reviewReturnLabel }}</button>
     </section>
     <div v-else class="book-workspace" :class="{ 'mobile-detail': mobileDetail && selected, 'browsing': !selected }">
-      <aside v-show="!selected" class="question-list" :aria-label="reviewDueOnly ? '待回顾错题' : filterStatus === 'saved' ? '收藏题目录' : '错题目录'" :data-testid="reviewDueOnly && !scheduledReview ? 'wrong-question-review-due-list' : undefined">
+      <aside v-show="!selected" ref="questionList" class="question-list" :aria-label="reviewDueOnly ? '待回顾错题' : filterStatus === 'saved' ? '收藏题目录' : '错题目录'" :data-testid="reviewDueOnly && !scheduledReview ? 'wrong-question-review-due-list' : undefined">
         <div v-if="reviewDueOnly && !filteredList.length" class="list-empty" role="status">暂无到期错题</div>
         <div v-else-if="!filteredList.length && !filteredSaved.length && !missingCollectedQuestions" class="list-empty"><h3>{{ (wrongList.length || savedQuestions.length) ? '没有符合条件的题目' : '还没有收录错题' }}</h3><p>{{ filterStatus === 'pending' && savedQuestions.length ? '已录入的收藏题可在「收藏题」中查看。' : (wrongList.length || savedQuestions.length) ? '试试其他错题本、学科或状态。' : '录入题目后，会显示在这里。' }}</p><button v-if="!wrongList.length || notebookFilter" type="button" class="primary" @click="openCapture">录入错题</button></div>
         <component
           :is="!archiveMode && question.reviewSchedule?.next ? 'article' : 'button'"
-          v-for="question in filteredList" :key="question.id"
+          v-for="question in pageQuestions" :key="question.id"
           class="question-row" :class="{ selected: archiveMode ? archiveIds.includes(question.id) : selectedId === question.id }"
           :data-testid="reviewDueOnly && !scheduledReview ? 'wrong-question-review-due-item' : undefined"
           :data-wrong-question-id="reviewDueOnly ? question.id : undefined"
@@ -115,16 +115,21 @@
             </div>
           </div>
         </component>
-        <section v-if="!archiveMode && (filteredSaved.length || savedError)" class="saved-question-section" aria-label="收藏题">
+        <section v-if="!archiveMode && (pageSaved.length || savedError)" class="saved-question-section" aria-label="收藏题">
           <h3>收藏题</h3>
           <p v-if="savedError" role="alert">{{ savedError }} <button type="button" @click="loadSavedQuestions">重试</button></p>
-          <component :is="mobileViewport ? 'article' : 'button'" v-for="item in filteredSaved" :key="item.id" class="question-row" :type="mobileViewport ? undefined : 'button'" @click="!mobileViewport && openSavedDetail(item.id)">
+          <component :is="mobileViewport ? 'article' : 'button'" v-for="item in pageSaved" :key="item.id" class="question-row" :type="mobileViewport ? undefined : 'button'" @click="!mobileViewport && openSavedDetail(item.id)">
             <div class="card-meta"><span>{{ item.card.subject || '未分类' }}</span><span class="card-status">收藏题 · {{ item.assessment.verdict === 'correct' ? '答对' : item.assessment.verdict === 'wrong' ? '答错' : '待判断' }}</span></div>
             <div class="card-stem rich-copy" v-html="renderRichMarkdown(mobileViewport ? item.card.title : photoCardDisplayTitle(item.card.title, item.card.options))" />
             <div v-for="option in item.card.options" :key="option.label" class="card-option"><span>{{ option.label }}.</span><span class="rich-copy" v-html="renderRichMarkdown(option.content)" /></div>
             <button v-if="mobileViewport" type="button" class="primary" :disabled="!!savedBusy" @click="learnSavedQuestion(item)">{{ savedBusy === item.id ? '正在打开…' : item.sessionId ? '继续 AI 辅导' : '跟 AI 教练学习' }}</button>
           </component>
         </section>
+        <nav v-if="paginateDesktop && pageCount > 1" class="book-pagination" aria-label="错题分页">
+          <button type="button" class="quiet" :disabled="currentPage <= 1 || archiving || submitting" @click="changePage(currentPage - 1)">上一页</button>
+          <span aria-live="polite">第 {{ currentPage }} / {{ pageCount }} 页 · 共 {{ pageItemCount }} 题</span>
+          <button type="button" class="quiet" :disabled="currentPage >= pageCount || archiving || submitting" @click="changePage(currentPage + 1)">下一页</button>
+        </nav>
       </aside>
 
       <article v-if="selected" class="question-detail" aria-label="错题详情">
@@ -390,22 +395,22 @@ async function notebookCreated(book: WrongQuestionNotebook) {
   notebooks.value = [...notebooks.value.filter(b => b.id !== book.id), book]
   if (createArchiveIds.value.length) { const ids = [...createArchiveIds.value]; createArchiveIds.value = []; archiveTarget.value = String(book.id); await archiveListQuestions(ids); return }
   if (createArchiveQuestionId.value && viewedQuestion.value?.id === createArchiveQuestionId.value) { createArchiveQuestionId.value = null; moveTarget.value = String(book.id); await moveQuestion(); return }
-  await router.push({query:{...route.query, book:'list', notebook:String(book.id), subject:undefined, status:'all', detail:undefined}})
+  await router.push({query:{...route.query, book:'list', notebook:String(book.id), subject:undefined, status:'all', detail:undefined, page:undefined}})
   void loadNotebooks()
 }
 function createFromPicker() { notebookPicker.value?.blur(); openCreateNotebook() }
 async function changeNotebook(value: string) {
   if (archiving.value) return
   const subject = value.startsWith('subject:') ? value.slice(8) : undefined
-  await router.push({query:{...route.query, book:'list', notebook:subject ? undefined : value || undefined, subject, status:filterStatus.value, detail:undefined}})
+  await router.push({query:{...route.query, book:'list', notebook:subject ? undefined : value || undefined, subject, status:filterStatus.value, detail:undefined, page:undefined}})
 }
 async function changeKnowledgePoint(value: string) {
   if (submitting.value || archiving.value) return
-  await router.push({ query: { ...route.query, knowledgePoint: value || undefined, status: filterStatus.value, detail: undefined } })
+  await router.push({ query: { ...route.query, knowledgePoint: value || undefined, status: filterStatus.value, detail: undefined, page: undefined } })
 }
 function openBook(book: {id?: number; key:string; subject?:string}) {
   if (isPreview.value) { void openMobileList('pending', book.subject); return }
-  void router.push({query:{...route.query,book:'list',notebook:book.id ? String(book.id) : book.key === 'unfiled' ? 'unfiled' : undefined,subject:book.subject || undefined,status:'all',detail:undefined}})
+  void router.push({query:{...route.query,book:'list',notebook:book.id ? String(book.id) : book.key === 'unfiled' ? 'unfiled' : undefined,subject:book.subject || undefined,status:'all',detail:undefined,page:undefined}})
 }
 const viewedQuestion = computed(() => wrongList.value.find(q => String(q.id) === route.query.detail))
 const splittingQuestion = ref(false), splitQuestionError = ref('')
@@ -468,10 +473,10 @@ function learnViewedQuestion() {
 }
 const mobileListOpen = computed(() => reviewDueOnly.value || route.query.book === 'list' || typeof route.query.subject === 'string')
 async function openMobileList(status: Status, subject = '') {
-  await router.push({ query: { ...route.query, book: 'list', subject: subject || undefined, status, notebook:undefined, detail:undefined } })
+  await router.push({ query: { ...route.query, book: 'list', subject: subject || undefined, status, notebook:undefined, detail:undefined, page:undefined } })
 }
 async function returnToMobileHome() {
-  await router.push({ query: { ...route.query, book: undefined, subject: undefined, status: undefined, notebook:undefined, detail:undefined, reviewDue:undefined } })
+  await router.push({ query: { ...route.query, book: undefined, subject: undefined, status: undefined, notebook:undefined, detail:undefined, reviewDue:undefined, page:undefined } })
 }
 const selectedId = ref<number | null>(null)
 const mobileDetail = ref(false)
@@ -519,6 +524,30 @@ const filteredList = computed(() => {
   const questions = matchingQuestions.value.filter(q => filterStatus.value !== 'saved' && (filterStatus.value === 'all' || q.isResolved === (filterStatus.value === 'resolved')))
   return mobileViewport.value || isPreview.value ? questions : prioritizeWrongQuestions(questions)
 })
+const questionList = ref<HTMLElement | null>(null)
+const pageSize = 24
+const paginateDesktop = computed(() => !mobileViewport.value && !isPreview.value && !reviewDueOnly.value)
+const pageItemCount = computed(() => filteredList.value.length + (archiveMode.value ? 0 : filteredSaved.value.length))
+const pageCount = computed(() => Math.max(1, Math.ceil(pageItemCount.value / pageSize)))
+const currentPage = computed(() => {
+  const queryPage = route.query.page
+  const page = typeof queryPage === 'string' && /^[1-9]\d*$/.test(queryPage) ? Number(queryPage) : 1
+  return Number.isSafeInteger(page) ? Math.min(page, pageCount.value) : 1
+})
+const pageStart = computed(() => (currentPage.value - 1) * pageSize)
+const pageQuestions = computed(() => paginateDesktop.value
+  ? filteredList.value.slice(pageStart.value, pageStart.value + pageSize)
+  : filteredList.value)
+const pageSaved = computed(() => {
+  if (!paginateDesktop.value) return filteredSaved.value
+  const start = pageStart.value - filteredList.value.length
+  return filteredSaved.value.slice(Math.max(0, start), Math.max(0, start + pageSize))
+})
+async function changePage(page: number) {
+  if (page < 1 || page > pageCount.value || submitting.value || archiving.value) return
+  const failure = await router.replace({ query: { ...route.query, page: page === 1 ? undefined : String(page) } })
+  if (!failure) questionList.value?.scrollIntoView({ block: 'start' })
+}
 const viewedSavedQuestion = computed(() => mobileViewport.value ? undefined : savedQuestions.value.find(item => 'saved:' + item.id === route.query.detail))
 const desktopDrawerQuestion = computed(() => viewedSavedQuestion.value?.card || viewedQuestion.value)
 function openSavedDetail(id: string) {
@@ -701,7 +730,7 @@ watch(() => route.query.review, () => {
 function changeStatus(status: Status) {
   if (archiving.value) return
   if (!isPreview.value && status !== filterStatus.value) {
-    void router.replace({ query: { ...route.query, status, detail: undefined } })
+    void router.replace({ query: { ...route.query, status, detail: undefined, page: undefined } })
     return
   }
   resetListArchive()
@@ -709,7 +738,14 @@ function changeStatus(status: Status) {
   filterStatus.value = status
   syncSelection()
 }
-watch(() => [route.query.book, route.query.subject, route.query.status, route.query.notebook, route.query.knowledgePoint, route.query.reviewDue], () => {
+watch([
+  () => route.query.book,
+  () => route.query.subject,
+  () => route.query.status,
+  () => route.query.notebook,
+  () => route.query.knowledgePoint,
+  () => route.query.reviewDue,
+], () => {
   resetListArchive(); archiveMessage.value = ''
   filterSubject.value = typeof route.query.subject === 'string' ? route.query.subject : ''
   filterStatus.value = route.query.status === 'all' ? 'all' : route.query.status === 'resolved' ? 'resolved' : route.query.status === 'saved' ? 'saved' : 'pending'
@@ -1048,6 +1084,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .capture-action:hover:not(:disabled) { border-color:var(--color-secondary); background:color-mix(in srgb, var(--color-secondary-bg) 76%, var(--color-secondary)); color:var(--color-secondary-dark); }
 .book-workspace { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
 .question-list { min-width: 0; background: #fff; border: 1px solid #e0e8d8; border-radius: 14px; overflow: hidden; }
+.book-pagination { grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 12px 0; }
 .question-row { display: block; width: 100%; padding: 18px; text-align: left; border: 0; border-bottom: 1px solid #edf0e8; border-left: 3px solid transparent; color: inherit; background: #fff; }
 .question-row:last-child { border-bottom: 0; }
 .question-row:hover:not(:disabled) { background: #f9fbf5; }
