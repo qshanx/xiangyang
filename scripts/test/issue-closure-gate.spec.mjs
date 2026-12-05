@@ -2,7 +2,9 @@ import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { assess, digest, marker, runGate } from '../issue-closure-gate.mjs'
+import { generateKeyPairSync, sign } from 'node:crypto'
+import { assess, digest, marker, runGate, ciReceiptMessage, verifyCIReceipt } from '../issue-closure-gate.mjs'
+import { issueAttestation } from '../local-ci-attestation.mjs'
 const revision = 'a'.repeat(40)
 function fixture(overrides = {}) {
   const issue = { number: 8, title: '学生学习', body: '完成后保存，刷新恢复', state: 'closed', state_reason: 'completed', ...overrides }
@@ -78,6 +80,35 @@ test('missing evidence reopens and always records a reason', async () => {
 })
 test('failed trusted CI reopens despite complete delivery evidence', async () => {
   const f = fixture(), h = harness(f); await runGate({ ...options(h), verifyCI: async () => { throw new Error('无签名') } }); assert.equal(f.issue.state, 'open')
+})
+test('a signed CI receipt binds the issue and code tree without requiring a second API identity', async () => {
+  const f = fixture()
+  const now = 1800000000
+  const tree = 'b'.repeat(40)
+  const input = { repository: 'a/b', issue: f.issue.number, requirementsHash: digest(f.issue), revision }
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519')
+  const key = privateKey.export({ type: 'pkcs8', format: 'pem' })
+  const registry = { version: 1, signers: [{ id: 'fixture', publicKey: publicKey.export({ type: 'spki', format: 'pem' }),
+    repositories: ['a/b'], scopes: ['partial'], runners: ['lab'], notBefore: '2020-01-01T00:00:00Z', notAfter: '2099-01-01T00:00:00Z' }] }
+  const localCI = issueAttestation({
+    repository: 'a/b', sha: revision, tree, scope: 'partial', runner: 'lab', keyId: 'fixture',
+    issuedAt: now - 60, expiresAt: now + 600, privateKey: key, registry,
+  }).targetUrl
+  const receipt = { tree, localCI, checkedAt: now }
+  receipt.signature = sign(null, ciReceiptMessage({ ...input, receipt }), key).toString('base64url')
+  f.record.ciReceipt = receipt
+  f.update()
+  const h = harness(f)
+  const result = await runGate({ ...options(h), dryRun: true, verifyCI: async (sha, record, issue) => {
+    verifyCIReceipt({ ...input, revision: sha, issue: issue.number, receipt: record.ciReceipt }, { registry, now })
+  } })
+  assert.deepEqual(result.errors, [])
+  assert.deepEqual(h.writes, [])
+  assert.throws(() => verifyCIReceipt({ ...input, issue: 9, receipt }, { registry, now }), /回执签名无效/)
+  assert.throws(() => verifyCIReceipt({ ...input, receipt }, { registry, now: now + 601 }), /已过期/)
+  assert.throws(() => verifyCIReceipt({ ...input, receipt: { ...receipt, tree: 'c'.repeat(40) } }, { registry, now }), /签名无效/)
+  f.evidence.user.login = 'another-maintainer'
+  assert.match(assess(f.issue, [f.evidence], ['qshanx']).errors.join(), /指定维护账号/)
 })
 test('successful closure audits and updates parent once; duplicate delivery is idempotent', async () => {
   const f = fixture(); f.record.parents = [7]; f.update(); const h = harness(f); const opts = options(h)

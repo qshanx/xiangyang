@@ -1,4 +1,5 @@
-import { createHash } from 'node:crypto'
+import { createHash, verify } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { loadMap, childRows, syncMaps } from './issue-map-gate.mjs'
@@ -29,6 +30,7 @@ export function assess(issue, comments, approvers) {
   if (!Array.isArray(record.remaining) || record.remaining.length) errors.push('仍有未完成项，不能关闭；需完成或先更新约定范围。')
   if (!['delivered', 'not_planned'].includes(record.kind)) errors.push('kind 必须为 delivered 或 not_planned。')
   if (record.kind === 'delivered') {
+    if (Object.hasOwn(record, 'ciReceipt') && !designatedMaintainer(comment, approvers)) errors.push('签名回执验收须由指定维护账号提交。')
     if (!sha(record.revision)) errors.push('缺少完整的 40 位验收提交 SHA。')
     if (issue.state_reason === 'not_planned') errors.push('交付验收不得以 not_planned 关闭。')
     if (!Array.isArray(record.requirements) || !record.requirements.length || record.requirements.some(r => !text(r?.name) || r.result !== 'passed' || !link(r.evidence))) errors.push('每项验收要求必须 passed 并附 HTTPS 证据链接。')
@@ -80,7 +82,7 @@ export async function runGate({ api, repository, number, approvers, verifyCI, dr
     } catch (e) { result.errors.push(`任务地图核验受阻：${e.message}`) }
   }
   if (!result.errors.length && result.record.kind === 'delivered') {
-    try { await verifyCI(result.record.revision) }
+    try { await verifyCI(result.record.revision, result.record, issue) }
     catch (error) { result.errors.push(`该版本可信 local-ci 校验未通过：${error.message}`) }
   }
   // Validate parent existence before accepting closure; no automatic parent closure.
@@ -126,26 +128,66 @@ export async function runGate({ api, repository, number, approvers, verifyCI, dr
   return result
 }
 
+const ciReceiptLifetime = 3600
+const nowSeconds = () => Math.floor(Date.now() / 1000)
+
+export function ciReceiptMessage({ repository, issue, requirementsHash, revision, receipt }) {
+  return Buffer.from('xiangyang-issue-ci-receipt/v1\0' + JSON.stringify([
+    repository, issue, requirementsHash, revision, receipt.tree,
+    receipt.localCI, receipt.checkedAt,
+  ]))
+}
+
+export function verifyCIReceipt(input, { registry, now = nowSeconds() }) {
+  const { receipt, repository, revision } = input
+  if (!receipt || typeof receipt !== 'object') throw Error('缺少有效 CI 核验回执')
+  if (!Number.isSafeInteger(receipt.checkedAt) || receipt.checkedAt > now + 60 || now - receipt.checkedAt > ciReceiptLifetime) {
+    throw Error('CI 核验回执已过期或时间无效')
+  }
+  const proof = verifyStatuses({
+    statuses: [{ context: 'local-ci', state: 'success', target_url: receipt.localCI }],
+    repository, sha: revision, tree: receipt.tree, registry, now,
+  })
+  const signer = registry.signers.find(candidate => candidate.id === proof.keyId)
+  if (receipt.checkedAt < proof.issuedAt || receipt.checkedAt >= proof.expiresAt ||
+      !/^[A-Za-z0-9_-]{86}$/.test(receipt.signature || '') ||
+      !verify(null, ciReceiptMessage(input), signer.publicKey, Buffer.from(receipt.signature, 'base64url'))) {
+    throw Error('CI 核验回执签名无效')
+  }
+  return proof
+}
+
 async function main() {
   const repository = process.env.GITHUB_REPOSITORY
   const number = Number(process.env.ISSUE_NUMBER)
   if (!/^[\w.-]+\/[\w.-]+$/.test(repository || '') || !Number.isSafeInteger(number) || number < 1) throw new Error('缺少有效 GITHUB_REPOSITORY / ISSUE_NUMBER')
+  const readOnlyCLI = process.argv.includes('--check') && process.argv.includes('--via-gh')
   const token = process.env.GH_TOKEN
-  if (!token) throw new Error('缺少 GH_TOKEN')
+  if (!token && !readOnlyCLI) throw new Error('缺少 GH_TOKEN')
   const api = async (method, path, body) => {
     if (method === 'LIST') {
       const all = []
       for (let page = 1; ; page++) { const rows = await api('GET', `${path}${path.includes('?') ? '&' : '?'}per_page=100&page=${page}`); all.push(...rows); if (rows.length < 100) return all; }
+    }
+    if (readOnlyCLI) {
+      if (method !== 'GET') throw Error('CLI 预检仅支持只读查询')
+      return JSON.parse(execFileSync('gh', ['api', '--method', 'GET', path], { encoding: 'utf8', timeout: 30000 }))
     }
     const response = await fetch(`https://api.github.com${path}`, { method, headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }, ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(30000) })
     if (!response.ok) { const error = new Error(`GitHub API ${method} ${path}: HTTP ${response.status}`); error.status = response.status; throw error }
     return response.json()
   }
   const config = JSON.parse(readFileSync('.github/issue-closure-policy.json', 'utf8'))
-  const verifyCI = async revision => {
+  const verifyCI = async (revision, record, issue) => {
+    const registry = loadSignerRegistry('.github/local-ci-trusted-signers.json')
+    if (Object.hasOwn(record, 'ciReceipt')) {
+      return verifyCIReceipt({ repository, revision, issue: issue.number, requirementsHash: digest(issue), receipt: record.ciReceipt }, {
+        registry,
+      })
+    }
     const commit = await api('GET', `/repos/${repository}/git/commits/${revision}`)
     const statuses = await api('LIST', `/repos/${repository}/commits/${revision}/statuses`)
-    return verifyStatuses({ statuses, repository, sha: revision, tree: commit.tree.sha, registry: loadSignerRegistry('.github/local-ci-trusted-signers.json') })
+    return verifyStatuses({ statuses, repository, sha: revision, tree: commit.tree.sha, registry })
   }
   const result = await runGate({ api, repository, number, approvers: config.approvers, verifyCI, dryRun: process.argv.includes('--check'), mapChecks: true })
   console.log(JSON.stringify(result, null, 2))
