@@ -42,6 +42,10 @@
 - parents 明确列出所有需要回写的总单编号；没有总单填空数组，不猜测任意提及的 Issue 都是父项。
 - 维护者身份的最新结构化验收记录生效。新记录格式有误或与当前需求不一致时，修正该记录并重新预检。
 
+### 签名 CI 核验回执
+
+具备受信任 CI 签信权限的维护者可以提交 `ciReceipt`。签发端在读取最新成功 CI 记录后，以受信任 CI 密钥签出绑定仓库、Issue、需求摘要、提交、代码树和核验时间的回执。门禁验证原 CI 签名和回执签名，回执有效期最多一小时。每次准备关闭或更新验收结论时重新核验最新状态。常规验收沿用原有预检命令和自动关单校验。
+
 ### 取消、重复或不再处理
 
 记录使用 `kind: "not_planned"`，填写具体的 `summary`、`requirementsHash`、`remaining: []` 和 `parents`。在 `decision` 填写明确的关闭决定及来源。优先引用决定所在的 Issue 或飞书消息链接；决定来自当前 Codex 会话时，写明日期和原话。AI 核对决定确实适用于本 Issue 后，使用 `.github/issue-closure-policy.json` 指定的维护账号提交记录。
@@ -63,6 +67,8 @@
 ```sh
 GH_TOKEN="$(gh auth token)" GITHUB_REPOSITORY=qshanx/xiangyang ISSUE_NUMBER=825 node scripts/issue-closure-gate.mjs --check
 ```
+
+本机也可以在 `--check` 后追加 `--via-gh`，通过已登录的 GitHub CLI 执行同一份只读预检。
 
 预检输出 `requirementsHash` 和缺项。旧取消记录还会输出所需确认口令。退出码 0 表示通过，1 表示有缺项。也可在 Actions 手动运行本工作流，只填编号。交付记录通过后，可运行 `gh issue close 编号 --reason completed`，随后回读 Issue 状态和审计评论。程序把评论内容当作数据读取。
 
