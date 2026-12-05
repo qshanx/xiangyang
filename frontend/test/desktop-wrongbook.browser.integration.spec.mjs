@@ -15,6 +15,116 @@ const pendingQuestions = [
   id: i + 1, questionId: i + 1, notebookId: 1, title, subject: '数学', createdAt: '2026-11-09T08:00:00Z',
   resolved: false, wrongCount: 1, knowledgePoints: [label], knowledgePointStatus: 'matched',
 }))
+
+test('桌面错题分页限制题卡渲染并保留筛选、详情、收藏和跨页整理', {
+  skip: !base || !process.env.CHROME_EXECUTABLE_PATH, timeout: 40_000,
+}, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
+  try {
+    const page = await browser.newPage()
+    await page.setViewport({ width: 1440, height: 900 })
+    page.setDefaultTimeout(6_000)
+    await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'wrongbook-pagination-fixture'))
+    const questions = Array.from({ length: 85 }, (_, index) => {
+      const id = index + 1
+      return { ...pendingQuestions[0], id, questionId: id, title: `分页样题 ${id}：计算 $x+${id}$`, resolved: id > 55,
+        subject: id % 2 ? '数学' : '英语', notebookId: id % 2 ? 1 : 2,
+        errorOccurrenceCount: id === 55 ? 2 : 1,
+        catalogKnowledgePoints: [{ ref: `knowledge-point:${id % 2 + 1}`, name: id % 2 ? '整式' : '词类' }],
+      }
+    })
+    const saved = [{ id: '00000000-0000-4000-8000-000000000001', notebookId: 1, createdAt: '2026-11-08T00:00:00Z',
+      batchId: '00000000-0000-4000-8000-000000000010', batchRevision: 1, revision: 1, sessionId: null,
+      card: { title: '收藏样题', type: 'fill_blank', subject: '数学', options: [], userAnswer: '' },
+      assessment: { verdict: 'correct', correctAnswer: '', analysis: '' },
+    }]
+    await page.setRequestInterception(true)
+    page.on('request', req => {
+      const path = new URL(req.url()).pathname
+      if (!path.startsWith('/api/')) return void req.continue()
+      const data = path === '/api/auth/me' ? { activeRole: 'student', availableRoles: ['student'] }
+        : path === '/api/student/wrong-questions' ? questions
+        : path === '/api/student/photo-study/saved-questions' ? saved
+        : path === '/api/student/wrong-question-notebooks' ? [{ id: 1, name: '样例一', count: 43 }, { id: 2, name: '样例二', count: 42 }] : []
+      void req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+    })
+    const rows = '.question-list .question-row'
+    const readRows = () => page.$$eval(rows, items => items.map(row => row.innerText))
+    const assertPage = async (current, count, total) => {
+      await page.waitForFunction(current => (new URL(location.href).searchParams.get('page') || '1') === String(current), {}, current)
+      assert.equal((await readRows()).length, count)
+      assert.match(await page.$eval('.book-pagination span', span => span.textContent), new RegExp(`第 ${current} / .*共 ${total} 题`))
+    }
+    await page.goto(base + '/student/wrong-book')
+    await page.waitForSelector(rows, { visible: true })
+    assert.equal((await readRows()).length, 24)
+    assert.match((await readRows())[0], /分页样题 55/)
+    assert.match(await page.$eval('.statuses button:first-child', button => button.textContent), /55/)
+    await page.click('.book-pagination button:last-child')
+    await assertPage(2, 24, 55)
+    const secondPage = await readRows()
+    await page.click(rows)
+    await page.waitForSelector('[aria-label="查看错题"]', { visible: true })
+    await page.click('[aria-label="关闭错题详情"]')
+    await page.waitForSelector('[aria-label="查看错题"]', { hidden: true })
+    await assertPage(2, 24, 55)
+    assert.deepEqual(await readRows(), secondPage)
+
+    await page.$eval('.book-toolbar', toolbar => toolbar.scrollIntoView({ block: 'center' }))
+    await page.waitForFunction(() => {
+      const picker = document.querySelector('.notebook-picker .el-select__wrapper')
+      if (!picker) return false
+      const { x, y, width, height } = picker.getBoundingClientRect()
+      return picker.contains(document.elementFromPoint(x + width / 2, y + height / 2))
+    })
+    await page.click('.notebook-picker .el-select__wrapper')
+    await page.waitForSelector('[data-testid=list-archive-start]:not(:disabled)', { visible: true })
+    await page.click('[data-testid=list-archive-start]')
+    await page.click(rows)
+    await page.click('.book-pagination button:last-child')
+    await assertPage(3, 7, 55)
+    await page.click(rows)
+    assert.match(await page.$eval('.list-archive strong', element => element.textContent), /已选 2 题/)
+    await page.click('[data-testid=list-archive-cancel]')
+    await page.click('.statuses button:nth-child(2)')
+    await assertPage(1, 24, 30)
+    await page.click('.book-pagination button:last-child')
+    await assertPage(2, 6, 30)
+    await page.click('.statuses button:nth-child(3)')
+    await page.waitForSelector('.saved-question-section .question-row', { visible: true })
+    assert.equal(new URL(page.url()).searchParams.has('page'), false)
+    assert.match((await readRows())[0], /收藏样题/)
+
+    await page.click('.statuses button:first-child')
+    await assertPage(1, 24, 55)
+    const chooseFilterOption = async (picker, label) => {
+      await page.click(picker + ' input[role=combobox]')
+      await page.waitForSelector(picker + ' .wrongbook-picker-menu [role=option]', { visible: true })
+      await page.$$eval(picker + ' [role=option]', (options, label) => options.find(option => option.textContent.trim().startsWith(label)).click(), label)
+    }
+    await page.click('.book-pagination button:last-child')
+    await assertPage(2, 24, 55)
+    await chooseFilterOption('.notebook-picker', '样例一（个人本）')
+    await assertPage(1, 24, 28)
+    await page.click('.book-pagination button:last-child')
+    await assertPage(2, 4, 28)
+    await chooseFilterOption('.notebook-picker', '数学（学科）')
+    await assertPage(1, 24, 28)
+    await chooseFilterOption('.notebook-picker', '全部错题本')
+    await assertPage(1, 24, 55)
+    await page.click('.book-pagination button:last-child')
+    await assertPage(2, 24, 55)
+    await chooseFilterOption('.knowledge-point-picker', '整式')
+    await assertPage(1, 24, 28)
+
+    await page.setViewport({ width: 390, height: 850 })
+    await page.goto(base + '/student/wrong-book?book=list&status=pending')
+    await page.waitForSelector(rows, { visible: true })
+    assert.equal((await readRows()).length, 55)
+    assert.equal(await page.$('.book-pagination'), null)
+  } finally { await browser.close() }
+})
 test('电脑端错题本保留入口', { skip: !base || !process.env.CHROME_EXECUTABLE_PATH, timeout: 30000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })

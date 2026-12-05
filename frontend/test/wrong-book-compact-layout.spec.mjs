@@ -79,7 +79,7 @@ test('题卡使用真实题干与选项，标签在底部，旧题占位标题�
     render: compile(card.loc.source),
     components: { WrongQuestionThumbnail: { template: '<span class="thumbnail-fixture">私有缩略图</span>' } },
     data: () => ({
-      filteredList: [{ id: 1, subject: '数学', createdAt: '2026-09-29', options: [], ...question }],
+      pageQuestions: [{ id: 1, subject: '数学', createdAt: '2026-09-29', options: [], ...question }],
       selectedId: null, submitting: false, mobileViewport: false, photoCardDisplayTitle,
       renderRichMarkdown: text => text, formatDate: () => '09/29', selectQuestion() {},
       knowledgePointLabel: item => item.knowledgePoints.join(' · '),
