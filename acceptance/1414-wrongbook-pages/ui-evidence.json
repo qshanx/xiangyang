@@ -1,0 +1,19 @@
+{
+  "head": "f0f591ae8464e1d2fa13c32dbf805d12ead91883",
+  "comparison": "https://github.com/qshanx/xiangyang/blob/3028d3e19d592aa8d61af3c7e3824c2f11a3b9ce/acceptance/1414-wrongbook-pages/after.png?raw=true",
+  "h5": "https://github.com/qshanx/xiangyang/blob/3028d3e19d592aa8d61af3c7e3824c2f11a3b9ce/acceptance/1414-wrongbook-pages/README.md",
+  "recording": "https://github.com/qshanx/xiangyang/blob/3028d3e19d592aa8d61af3c7e3824c2f11a3b9ce/acceptance/1414-wrongbook-pages/recording.mp4?raw=true",
+  "photoSource": {
+    "version": "xiangyang-photo-source/v1",
+    "repository": "qshanx/xiangyang",
+    "head": "f0f591ae8464e1d2fa13c32dbf805d12ead91883",
+    "caseId": "WX-20261125-1888-Q23",
+    "imageSha256": "c42038f740638f12a38324f848623510a26a6ea7450f5477c75014a46bb75051",
+    "runner": "daoer-mac-ci",
+    "keyId": "mac-20260920",
+    "issuedAt": 1796475813,
+    "expiresAt": 1797080613,
+    "uploadedPageId": "a875003d-f852-4239-a125-0526e1c68a62",
+    "signature": "yIfOKwGMbHl6g0FWySm6tZVLWsDMrbHla7_PqMzlKEoH3FLsam7-so6QztAjgTwAg-ryfEuo8RnAjrDXDVBQBw"
+  }
+}
