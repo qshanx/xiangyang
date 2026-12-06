@@ -3,6 +3,7 @@ import { detectPhotoPracticeAngleAmbiguity, detectPhotoPracticeSegmentOverlapCon
 import { missingTriangleBoardOrientation } from './photo-study/photo-practice-triangle-board'
 import { solvePhotoPracticeInterval } from './photo-study/photo-practice-interval'
 import { checkPhotoPracticeLengthBlank, solvePhotoPracticeLengthChoice } from './photo-study/photo-practice-length'
+import { checkPhotoPracticePlaceValueBlank } from './photo-study/photo-practice-place-value'
 import { solveMobilePhotoPracticeCondition, solvePhotoPracticeCondition } from './photo-study/photo-practice-condition'
 import { photoTimingMilestone, photoTimingTraceId } from './photo-study/photo-timing'
 import { latencyTrace } from './wrong-question-latency'
@@ -1048,12 +1049,13 @@ export class StudentWrongQuestionAiAnalysisService {
       : ''
     if (desktopFillIn && answers.length === 1 && !requireReason && !diagram) {
       const answer = normalized(answers[0])
-      const length = checkPhotoPracticeLengthBlank(prompt, answer)
-      if (length) {
-        const feedback = (length.correct ? '答案正确。' : '本次答案不正确。') + length.explanation
-        return { independentlyAssessed: true, hintProvided: false, target: length.target, reply: feedback,
-          decision: 'explain', reason: length.explanation, question: null,
-          assessment: { verdict: length.correct ? 'correct' : 'incorrect', quote: message, feedback } }
+      const solvedBlank = checkPhotoPracticeLengthBlank(prompt, answer)
+        ?? (!options?.length ? checkPhotoPracticePlaceValueBlank(prompt, answer) : undefined)
+      if (solvedBlank) {
+        const feedback = (solvedBlank.correct ? '答案正确。' : '本次答案不正确。') + solvedBlank.explanation
+        return { independentlyAssessed: true, hintProvided: false, target: solvedBlank.target, reply: feedback,
+          decision: 'explain', reason: solvedBlank.explanation, question: null,
+          assessment: { verdict: solvedBlank.correct ? 'correct' : 'incorrect', quote: message, feedback } }
       }
       if (answer === '∅' || /^[+-]?\d{1,4}(?:\.0+)?$/.test(answer)) {
         const solved = solvePhotoPracticeSet(prompt)

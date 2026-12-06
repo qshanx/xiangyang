@@ -49,9 +49,20 @@ export class QuestionCoachingService {
         const { roundId, ...unbound } = message
         if (typeof message.requestId !== 'string' || !message.requestId.trim()) return unbound
         const matches = state.dialoguePractice?.rounds.flatMap(round => round.responses.filter(response => response.requestId === message.requestId).map(response => ({ round, response }))) || []
-        const match = matches.length === 1 ? matches[0] : undefined
-        return match && match.response.answer === message.content && typeof match.round.id === 'string' && match.round.id.trim() && (roundId === undefined || roundId === match.round.id)
-          ? { ...unbound, roundId: match.round.id } : unbound
+        if (matches.length) {
+          const match = matches.length === 1 ? matches[0] : undefined
+          return match && match.response.answer === message.content && typeof match.round.id === 'string' && match.round.id.trim() && (roundId === undefined || roundId === match.round.id)
+            ? { ...unbound, roundId: match.round.id } : unbound
+        }
+        // A failed grading command can have a saved submission without a verdict.
+        if (message.imageId !== undefined || !(row.photoStudyOrigin || row.target.kind === 'photo-session')) return unbound
+        const requests = state.learningRequests?.filter(item => item.requestId === message.requestId)
+        if (requests?.length !== 1 || message.content !== message.content.trim()) return unbound
+        const request = { requestId: message.requestId, answer: message.content }
+        const rounds = state.dialoguePractice?.rounds.filter(round => round.question.questionType === 'fill_blank'
+          && !!round.question.blanks?.length && hasDialogueAnswerReceipt(state, round.id, request))
+        const failedRoundId = rounds?.length === 1 ? rounds[0].id : undefined
+        return failedRoundId && (roundId === undefined || failedRoundId === roundId) ? { ...unbound, roundId: failedRoundId } : unbound
       }
       if (message.role !== 'assistant' || message.roundId) return message
       const round = state.dialoguePractice?.rounds.find(item => message.content.includes(item.question.prompt))
