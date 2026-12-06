@@ -1,6 +1,6 @@
 <template>
   <div class="page garden-course-detail">
-    <button class="back mobile-back-icon" aria-label="返回课程" type="button" @click="router.push({ name: 'StudentLearningCourses' })">返回课程</button>
+    <button class="back mobile-back-icon" aria-label="返回课程" type="button" @click="backToCourses">返回课程</button>
     <section v-if="state === 'loading'" class="state" aria-busy="true">课程加载中…</section>
     <section v-else-if="state === 'failed'" class="state" role="status"><p>课程暂时无法加载。</p><button type="button" @click="load">重新加载</button></section>
     <template v-else-if="course">
@@ -46,6 +46,10 @@ async function load() {
   } catch { if (current()) state.value = 'failed' }
 }
 onUnmounted(() => { ++generation })
+function backToCourses() {
+  const name = route.query.from === 'shelf' ? 'StudentSelfDirectedLearning' : 'StudentLearningCourses'
+  void router.push({ name })
+}
 function openLesson(lessonRef: string) { void router.push({ name: 'StudentLesson', params: { id: lessonRef.split(':')[1] }, query: { returnTo: route.fullPath } }) }
 watch(courseRef, load); onMounted(load)
 </script>
