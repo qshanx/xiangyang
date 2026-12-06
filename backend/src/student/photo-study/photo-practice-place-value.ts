@@ -1,13 +1,32 @@
-const placeValueStem = /^(?:一个|某个|某)三位数[,，](?:它的|这个三位数的)?百位(?:上的)?(?:数字)?(?:是|为)([A-Za-z])[,，、]十位(?:上的)?(?:数字)?(?:是|为)([A-Za-z])[,，、]个位(?:上的)?(?:数字)?(?:是|为)([A-Za-z])[。.,，](?:请)?用代数式表示(?:这个|该)三位数(?:[:：]?_+)?[。.?？]?$/
+const placeValueStem = /^(?:一个|某个|某)三位数[,，](?:它的|这个三位数的)?(.+?)[。.,，](?:(?:请)?用代数式表示(?:这个|该)三位数(?:[:：]?[_＿]+)?|(?:这个|该)三位数(?:是|为)[:：]?[_＿]+)[。.?？]?$/
+const placeValueDigit = /^([百十个])位(?:上的)?(?:数字)?(?:是|为)([A-Za-z])$/
+
+export function readPhotoPracticePlaceValueDigits(prompt: string) {
+  const stem = placeValueStem.exec(prompt.replace(/\$\$([A-Za-z])\$\$|\$([A-Za-z])\$|\\\(([A-Za-z])\\\)|\\\[([A-Za-z])\\\]/g, '$1$2$3$4').replace(/\s+/g, ''))
+  if (!stem) return
+  const parts = stem[1].split(/[,，、]/)
+  if (parts.length !== 3) return
+
+  const digits = new Map<string, string>()
+  for (const part of parts) {
+    const digit = placeValueDigit.exec(part)
+    if (!digit) return
+    digits.set(digit[1], digit[2])
+  }
+  const hundreds = digits.get('百'), tens = digits.get('十'), ones = digits.get('个')
+  if (!hundreds || !tens || !ones || new Set([hundreds, tens, ones]).size !== 3) return
+  return { hundreds, tens, ones }
+}
 
 export function checkPhotoPracticePlaceValueBlank(prompt: string, answer: string) {
-  const stem = placeValueStem.exec(prompt.replace(/\$([A-Za-z])\$|\\\(([A-Za-z])\\\)/g, '$1$2').replace(/\s+/g, ''))
-  if (!stem) return
-  const [, hundreds, tens, ones] = stem
+  const digits = readPhotoPracticePlaceValueDigits(prompt)
+  if (!digits || answer.length > 200 || /\d\s+\d/.test(answer)) return
+  const { hundreds, tens, ones } = digits
   const expected = new Map([[hundreds, 100], [tens, 10], [ones, 1]])
-  if (expected.size !== 3 || answer.length > 200 || /\d\s+\d/.test(answer)) return
 
-  const expression = answer.replace(/\\(?:times|cdot)\b|[×·⋅]/g, '*').replace(/\s+/g, '')
+  const expression = answer.trim()
+    .replace(/^\$\$([^$]+)\$\$$|^\$([^$]+)\$$|^\\\(([\s\S]+)\\\)$|^\\\[([\s\S]+)\\\]$/g, '$1$2$3$4')
+    .replace(/\\(?:times|cdot)\b|[×·⋅]/g, '*').replace(/\s+/g, '')
   const term = /([+-]?)(?:(\d{1,6})\*?([A-Za-z])|([A-Za-z])(?:\*(\d{1,6}))?)/y
   const actual = new Map<string, number>()
   let offset = 0

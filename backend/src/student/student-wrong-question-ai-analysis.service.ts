@@ -3,7 +3,7 @@ import { detectPhotoPracticeAngleAmbiguity, detectPhotoPracticeSegmentOverlapCon
 import { missingTriangleBoardOrientation } from './photo-study/photo-practice-triangle-board'
 import { solvePhotoPracticeInterval } from './photo-study/photo-practice-interval'
 import { checkPhotoPracticeLengthBlank, solvePhotoPracticeLengthChoice } from './photo-study/photo-practice-length'
-import { checkPhotoPracticePlaceValueBlank } from './photo-study/photo-practice-place-value'
+import { checkPhotoPracticePlaceValueBlank, readPhotoPracticePlaceValueDigits } from './photo-study/photo-practice-place-value'
 import { solveMobilePhotoPracticeCondition, solvePhotoPracticeCondition } from './photo-study/photo-practice-condition'
 import { photoTimingMilestone, photoTimingTraceId } from './photo-study/photo-timing'
 import { latencyTrace } from './wrong-question-latency'
@@ -17,7 +17,7 @@ import { FOLDED_LEARNING_MAP_TITLE_PROMPT, LEARNING_MAP_STEPS_PROMPT, readLearni
 import { AI_COACH_FEEDBACK_VERIFICATION_PROMPT, AI_COACH_INTERACTIVE_QUESTION_PROMPT } from '../rag/ai-learning-coach.prompt'
 import { type DialogueAssessment, DIALOGUE_PRACTICE_PROMPT, WRONG_QUESTION_ANSWER_VERIFICATION_RULES, dialogueProgress, isRepeatedDialogueQuestion, validateDialogueTurn, type DialoguePractice, type DialogueQuestion, type DialogueTurn } from './wrong-question-dialogue-practice'
 import { readCoachCard, validateCoachAnswer, type CoachTask } from './wrong-question-card-protocol'
-import { checkedOptionAnswer, gradeObjectivePractice, objectiveDialogueQuestion, objectivePracticeType, objectivePracticeVerification, readObjectiveReference, savedObjectivePracticeAnswer } from './objective-practice-grading'
+import { checkedOptionAnswer, gradeObjectivePractice, objectiveDialogueQuestion, objectivePracticeType, objectivePracticeVerification, objectiveStemRequiresReason, readObjectiveReference, savedObjectivePracticeAnswer } from './objective-practice-grading'
 import { callIdentity, recordAiCall, measureAiCall, type CallIdentity, type CallObservation } from '../ai-models/ai-call-metrics'
 import { Inject, Injectable, Logger, NotFoundException, Optional, ConflictException } from '@nestjs/common'
 import { createHash, randomUUID } from 'node:crypto'
@@ -1240,21 +1240,29 @@ export class StudentWrongQuestionAiAnalysisService {
       ? '\n若新题要求三角板的旋转角，必须给足初始方位与终止射线方向，确保只有一个答案。仅说旋转后几处点共线不能指定终止射线方向。不要沿用只能从原题图读出的条件，改写成自足的文字或提供能确定两者的变式题图。'
       : ''
     if (generatingQuestion) reference.history = Array.isArray(messages) ? messages : []
+    const mentionsSingleBlank = /单空/.test(message)
     const singleBlank = generatingQuestion && photoStudyOfficialOnly && desktopPhotoSolve === true
-      && /单空/.test(message) && !/(?:不要|不用|避免)\s*(?:出|用)?\s*单空/.test(message)
-    const withoutReason = singleBlank && /无理由|不(?:需|用|要求)(?:要)?(?:写|说明)?理由/.test(message)
-    const withoutDiagram = singleBlank && /无配图|不(?:需|用|要求)(?:要)?配图/.test(message)
-    // Explicit single-blank requests use the same enforced format as default cards.
-    if (context.intent !== 'conversation') reference.suggestedQuestionFormat =
-      singleBlank || (context.progress as any)?.correctStreak === 1 || Math.random() >= 0.5 ? 'fill_blank' : 'single_choice'
-    const newQuestionFormat = singleBlank ? 'fill_blank' : generatingQuestion
-      && (context.progress as any)?.correctStreak !== 1
+      && mentionsSingleBlank && !/(?:不要|不用|避免)\s*(?:出|用)?\s*单空/.test(message)
+    const useDefaultQuestionFormat = generatingQuestion && (context.progress as any)?.correctStreak !== 1
       && !/选择|单选|多选|填空|判断|证明|解释|开放|(?:说明|写出).*(?:理由|过程)|single_choice|fill_blank|short_answer|proof|essay/i.test(message)
-      ? reference.suggestedQuestionFormat : undefined
+    const sourceQuestion = context.question as { type?: string; title?: string; options?: unknown[] } | undefined
+    const placeValueBlank = useDefaultQuestionFormat && context.intent === 'start_practice' && !current
+      && photoStudyOfficialOnly && desktopPhotoSolve === true && !mentionsSingleBlank && !objectiveStemRequiresReason(message)
+      && sourceQuestion?.type === 'fill_blank' && !sourceQuestion.options?.length
+      && typeof sourceQuestion.title === 'string' && !!readPhotoPracticePlaceValueDigits(sourceQuestion.title)
+    const requireSingleBlank = singleBlank || placeValueBlank
+    const withoutReason = placeValueBlank || singleBlank && /无理由|不(?:需|用|要求)(?:要)?(?:写|说明)?理由/.test(message)
+    const withoutDiagram = placeValueBlank || singleBlank && /无配图|不(?:需|用|要求)(?:要)?配图/.test(message)
+    if (context.intent !== 'conversation') reference.suggestedQuestionFormat =
+      requireSingleBlank || (context.progress as any)?.correctStreak === 1 || Math.random() >= 0.5 ? 'fill_blank' : 'single_choice'
+    const newQuestionFormat = requireSingleBlank ? 'fill_blank' : useDefaultQuestionFormat ? reference.suggestedQuestionFormat : undefined
     const singleBlankInstruction = singleBlank
       ? '\n学生明确要求单空题：保留指定题干和数学条件，只留一个可填写空位，blanks 恰有一项，不添加选项。'
         + (withoutReason ? '不要求理由，requireReason=false。' : '')
         + (withoutDiagram ? '不提供图形，requiresDiagram=false、diagram=null。' : '')
+      : ''
+    const placeValueInstruction = placeValueBlank
+      ? '\n本轮练习用代数式表示一个三位数。按「一个三位数，百位数字是…，十位数字是…，个位数字是…。请用代数式表示这个三位数：____。」出题，三处省略号各换成一个不同的英文字母。blanks 恰有一项，无选项、无理由、无图形。requireReason=false、requiresDiagram=false、diagram=null。answer 只填与题干一致的代数式。'
       : ''
     const formatOrigin = singleBlank ? '本轮指定的单空题型为' : '本轮默认新题由服务端选定为'
     const formatInstruction = newQuestionFormat
@@ -1271,7 +1279,7 @@ export class StudentWrongQuestionAiAnalysisService {
     }
     const currentTurn = context.intent === 'submit_answer' && current ? JSON.stringify({ intent: 'submit_answer', currentQuestion: { id: current.id, responseMode: current.question.responseMode, questionType: current.question.questionType, blanks: current.question.blanks, requireReason: current.question.requireReason, prompt: current.question.prompt, options: current.question.options, diagram: current.question.diagram }, studentAnswer: message }) : generatingQuestion ? JSON.stringify({ intent: context.intent, message, requiredQuestionFormat: newQuestionFormat, previousQuestions: context.practice.rounds.map(round => ({ prompt: round.question.prompt, options: round.question.options || [] })) }) : message
     const assessmentInstruction = (context.intent === 'submit_answer' ? '\n最后一条消息的 currentQuestion 是服务端绑定的本次提交题目，studentAnswer 是此次学生原话；只评估这对题目与作答，不从历史记录猜测当前题，不把历史答案当成本次提交。只用 studentAnswer 判断是否满足 currentQuestion 的全部明确作答要求，不以历史讲解或本次教练补讲补齐学生缺失的证据。assessment.quote 必须逐字摘自 studentAnswer。即使作答与题意无关，也返回有原话依据的 unclear 评估和具体说明，不用重复出题代替评估。' : '') + (independentAssessment ? '\n本次是开放题作答评估：先依据当前练习题干独立解答，再核对学生实际作答，不把生成时的参考答案当权威。题目有矛盾、条件不足或你无法可靠判断时用 unclear，明确说明问题，不强行判学生错误。矩形和平行四边形的对边必定相等；反例和必要条件反证都是有效理由。' : '')
-    return this.learningJsonMessages('dialogue_practice', DIALOGUE_PRACTICE_PROMPT + '\n' + AI_COACH_FEEDBACK_VERIFICATION_PROMPT + assessmentInstruction + formatInstruction + singleBlankInstruction + desktopSingleChoiceRule + desktopTriangleBoardRule + '\n几何题可以配图：在 question 中添加 requiresDiagram 和 diagram 字段。有图才能判断的题目必须 requiresDiagram=true 并给出有效图形；无需图形时使用完整文字条件。' + WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA,
+    return this.learningJsonMessages('dialogue_practice', DIALOGUE_PRACTICE_PROMPT + '\n' + AI_COACH_FEEDBACK_VERIFICATION_PROMPT + assessmentInstruction + formatInstruction + singleBlankInstruction + placeValueInstruction + desktopSingleChoiceRule + desktopTriangleBoardRule + '\n几何题可以配图：在 question 中添加 requiresDiagram 和 diagram 字段。有图才能判断的题目必须 requiresDiagram=true 并给出有效图形；无需图形时使用完整文字条件。' + WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA,
       [{ role: 'user', content: JSON.stringify(reference) }, ...(!generatingQuestion && Array.isArray(messages) ? messages : []), { role: 'user', content: currentTurn }],
       async (value, model) => {
         // A follow-up may explain the existing task, never assess, replace, or
@@ -1316,10 +1324,13 @@ export class StudentWrongQuestionAiAnalysisService {
             && (result.question.questionType !== newQuestionFormat || result.question.responseMode !== (newQuestionFormat === 'single_choice' ? 'choice' : 'open') || result.question.multiple)) {
             throw new WrongQuestionDialogueValidationError('question.responseMode.selected_required', '新题未采用本轮选定的题型，请按系统题卡要求修复')
           }
-          if (singleBlank && (result.question.blanks?.length !== 1 || value.question.options?.length
+          if (requireSingleBlank && (result.question.blanks?.length !== 1 || value.question.options?.length
             || withoutReason && result.question.requireReason
             || withoutDiagram && (value.question.requiresDiagram || value.question.diagram))) {
             throw new WrongQuestionDialogueValidationError('question.responseMode.selected_required', '请保留指定题面并遵守单空、理由和配图要求')
+          }
+          if (placeValueBlank && !checkPhotoPracticePlaceValueBlank(result.question.prompt, result.question.answer)?.correct) {
+            throw new WrongQuestionDialogueValidationError('question.answer.inconsistent', '请给足百位、十位和个位的不同字母，并提供与题干一致的三位数代数式')
           }
           if (context.practice.rounds.some(round => isRepeatedDialogueQuestion(result.question!, round.question))) {
             throw new WrongQuestionDialogueValidationError('question.prompt.duplicate', '新题与历史完整题目重复，请围绕同一知识目标重新设计条件和提问；选择题只改标签或选项顺序不算新题')
