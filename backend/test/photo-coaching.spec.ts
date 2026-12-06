@@ -141,6 +141,65 @@ function brokenPhotoDialogue(f: ReturnType<typeof fixture>, reply: (body: any) =
 const placeValueStem = '一个三位数，百位数字是 m，十位数字是 n，个位数字是 p。请用代数式表示这个三位数：____。'
 const placeValueAnswer = (value: string) => JSON.stringify({ answers: [{ id: 'answer', value }] })
 
+function wx1887OriginalPracticeFixture() {
+  const original = '一个三位数，个位数字是 a，十位数字是 b，百位数字是 c。这个三位数是____。'
+  const target = { kind: 'photo-session', id: 'wx1887-original-practice' } as const
+  const f = fixture(target)
+  const load = f.store.load
+  f.store.load = async (...args) => {
+    const row = await load(...args)
+    return { ...row, desktopPhotoSolve: true, correctAnswer: '100c+10b+a', question: { ...row!.question, title: original, type: 'fill_blank' } }
+  }
+  return { original, target, f }
+}
+
+test('#1471 WX1887 original place-value fill blank reaches a new deterministic practice card', async t => {
+  t.mock.method(Math, 'random', () => 0.1)
+  const { f, target, original } = wx1887OriginalPracticeFixture()
+  const choice = { prompt: '用 m、n、p 表示这个三位数，应选哪个代数式？', questionType: 'single_choice', responseMode: 'choice',
+    multiple: false, answer: 'A', rubric: '按数位相加。', options: [
+      { label: 'A', content: '100m+10n+p' }, { label: 'B', content: '100m+10p+n' }, { label: 'C', content: '100n+10m+p' },
+    ] }
+  const blank = { prompt: placeValueStem, questionType: 'fill_blank', responseMode: 'open', multiple: false,
+    requireReason: false, blanks: [{ id: 'answer' }], options: [], answer: '$100m+10n+p$', rubric: '按数位相加。' }
+  const { common, requests } = brokenPhotoDialogue(f, body => {
+    if (body.messages[0].content.includes('"optionChecks"')) {
+      return JSON.stringify({ optionChecks: choice.options.map(({ label }) => ({ label, correct: label === 'A' })) })
+    }
+    const reference = JSON.parse(body.messages[1].content)
+    const command = JSON.parse(body.messages.at(-1).content)
+    assert.equal(reference.question.title, original)
+    assert.equal(reference.question.type, 'fill_blank')
+    const question = command.requiredQuestionFormat === 'fill_blank' ? blank : choice
+    return JSON.stringify({ target: '三位数的数位表示', hintProvided: false, reply: '请填出这个三位数。', reason: '开始练习',
+      assessment: null, decision: 'ask', question })
+  })
+  const started = await common.learningAction(8, target, { action: 'navigate', message: '', viewPhase: 'practice', version: 0, requestId: 'start-original-practice' })
+  const round = started.dialoguePractice?.rounds[0]
+  assert.equal(round?.questionType, 'fill_blank', 'the new card must let the student enter the expression')
+  assert.equal(round?.prompt, placeValueStem)
+  assert.deepEqual(round?.responses, [])
+  const answered = await common.learningAction(8, target, { action: 'dialogue_answer', questionId: round!.id, version: started.version,
+    message: placeValueAnswer('p+10*n+100*m'), requestId: 'answer-original-practice' })
+  assert.equal(answered.dialoguePractice?.rounds[0].responses[0]?.verdict, 'correct')
+  assert.equal(answered.canComplete, true)
+  assert.equal(requests.length, 1, 'only question generation should need a model')
+})
+
+test('#1471 WX1887 source leaves an explicit single-blank request for a different topic intact', async () => {
+  const { f, target } = wx1887OriginalPracticeFixture()
+  const prompt = '计算 18÷3 的商：____。'
+  const { common, requests } = brokenPhotoDialogue(f, () => JSON.stringify({
+    target: '除法', hintProvided: false, reply: '请填出商。', reason: '开始练习', assessment: null, decision: 'ask',
+    question: { type: 'fill_blank', questionType: 'fill_blank', responseMode: 'open', prompt, multiple: false,
+      requireReason: false, options: [], blanks: [{ id: 'answer' }], answer: '6', rubric: '计算除法。' },
+  }))
+  const started = await common.learningAction(8, target, { action: 'navigate', message: `请出一道单空，无理由，无配图：${prompt}`,
+    viewPhase: 'practice', version: 0, requestId: 'explicit-blank-practice' })
+  assert.equal(started.dialoguePractice?.rounds[0]?.prompt, prompt)
+  assert.equal(requests.length, 1, 'the explicit question should not be subjected to place-value repair')
+})
+
 async function placeValueCard(id: string, prompt = placeValueStem) {
   const target = { kind: 'photo-session', id } as const
   const f = fixture(target)
