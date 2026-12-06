@@ -58,7 +58,16 @@ for (const target of [{ kind: 'photo-session', id: 'receipt-projection' }, { kin
   const round = (id: string, requestId: string, value = answer) => ({ id, closed: true, hinted: false,
     question: { responseMode: 'open', questionType: 'fill_blank', prompt: `历史题目 ${id}`, answer: 'PRIVATE_REFERENCE', rubric: 'PRIVATE_RUBRIC', blanks: [{ id: 'subject' }, { id: 'verb' }], requireReason: true },
     responses: [{ requestId, answer: value, verdict: 'correct', quote: value, feedback: '保留的反馈', independent: true }] })
-  const state: any = { version: 17, phase: 'practice', viewPhase: 'practice', modelMessages: [{ role: 'assistant', content: 'PRIVATE_MODEL_CONTEXT' }], learningRequests: [],
+  const pendingRound = { ...round('pending-round', 'unused'), closed: false, responses: [] }
+  const fingerprint = (action: string, questionId = pendingRound.id) => JSON.stringify([16, action, answer, 'practice', questionId])
+  const state: any = { version: 17, phase: 'practice', viewPhase: 'practice', modelMessages: [{ role: 'assistant', content: 'PRIVATE_MODEL_CONTEXT' }],
+    learningRequests: [
+      { requestId: 'failed-submit', fingerprint: fingerprint('dialogue_answer') },
+      { requestId: 'failed-conflict', fingerprint: fingerprint('dialogue_answer') },
+      { requestId: 'ordinary-json-receipt', fingerprint: fingerprint('dialogue_chat') },
+      { requestId: 'duplicated-submit', fingerprint: fingerprint('dialogue_answer') },
+      { requestId: 'duplicated-submit', fingerprint: fingerprint('dialogue_answer', 'old-round') },
+    ],
     messages: [
       { role: 'assistant', content: '历史题目 old-round' },
       { role: 'user', content: answer, requestId: 'old-answer' },
@@ -74,11 +83,15 @@ for (const target of [{ kind: 'photo-session', id: 'receipt-projection' }, { kin
       { role: 'user', content: answer, requestId: 'conflicting-answer-request' },
       { role: 'assistant', content: answer, requestId: 'old-answer' },
       { role: 'user', content: answer, requestId: 'old-answer', imageId: 9 },
+      { role: 'user', content: answer, requestId: 'failed-submit' },
+      { role: 'user', content: answer, requestId: 'failed-conflict', roundId: 'other-round' },
+      { role: 'user', content: answer, requestId: 'ordinary-json-receipt' },
+      { role: 'user', content: answer, requestId: 'duplicated-submit' },
     ],
     dialoguePractice: { status: 'active', target: '复数主语', rounds: [round('old-round', 'old-answer'), round('other-round', 'other-answer'),
       round('duplicate-round-a', 'duplicate-request'), round('duplicate-round-b', 'duplicate-request'),
       round('conflict-a', 'conflicting-answer-request'), round('conflict-b', 'conflicting-answer-request', '不同原答'),
-      { ...round('current-unsolved', 'unused'), closed: false, responses: [] }] } }
+      { ...round('current-unsolved', 'unused'), closed: false, responses: [] }, pendingRound] } }
   const before = structuredClone(state), load = f.store.load
   f.store.load = async (...args) => ({ ...await load(...args), coachingState: state })
   let writes = 0
@@ -94,7 +107,8 @@ for (const target of [{ kind: 'photo-session', id: 'receipt-projection' }, { kin
   try {
     await app.listen(0, '127.0.0.1')
     const path = target.kind === 'photo-session' ? `/student/photo-study/sessions/${target.id}/coaching` : `/student/wrong-questions/${target.id}/coaching`
-    const expected = ['old-round', 'old-round', 'other-round', undefined, undefined, undefined, undefined, undefined, undefined, 'old-round', undefined, undefined, undefined, 'old-round']
+    const expected = ['old-round', 'old-round', 'other-round', undefined, undefined, undefined, undefined, undefined, undefined, 'old-round',
+      undefined, undefined, undefined, 'old-round', 'pending-round', undefined, undefined, undefined]
     for (let read = 0; read < 2; read++) {
       const response = await fetch((await app.getUrl()) + path)
       assert.equal(response.status, 200); assert.equal(response.headers.get('cache-control'), 'private, no-store')
@@ -123,6 +137,72 @@ function brokenPhotoDialogue(f: ReturnType<typeof fixture>, reply: (body: any) =
     })
   return { common: new QuestionCoachingService(f.store, ai), requests, ai }
 }
+
+const placeValueStem = '一个三位数，百位数字是 m，十位数字是 n，个位数字是 p。请用代数式表示这个三位数：____。'
+const placeValueAnswer = (value: string) => JSON.stringify({ answers: [{ id: 'answer', value }] })
+
+async function placeValueCard(id: string, prompt = placeValueStem) {
+  const target = { kind: 'photo-session', id } as const
+  const f = fixture(target)
+  const load = f.store.load
+  f.store.load = async (...args) => ({ ...await load(...args), desktopPhotoSolve: true })
+  const state = (await f.store.load(8, target))!.coachingState as ReturnType<typeof newCoaching>
+  const question = { prompt, questionType: 'fill_blank' as const, responseMode: 'open' as const,
+    requireReason: false, blanks: [{ id: 'answer' }], options: [], answer: '100m+10p+n', rubric: '不可信的生成草稿' }
+  await f.store.compareAndSwap(8, target, state, { ...state, viewPhase: 'practice',
+    dialoguePractice: { status: 'active', target: '数位', rounds: [{ id, question, closed: false, hinted: false, responses: [] }] } })
+  return { f, target, version: state.version }
+}
+
+for (const { answer, verdict } of [
+  { answer: '100m+10n+p', verdict: 'correct' },
+  { answer: 'p + 10×n + 100m', verdict: 'correct' },
+  { answer: '100m+10p+n', verdict: 'incorrect' },
+]) test(`#1471 WX1887 desktop place-value first answer ${verdict}: ${answer}`, async () => {
+  const id = 'wx1887-place-value'
+  const { f, target, version } = await placeValueCard(id)
+  const { common, requests, ai } = brokenPhotoDialogue(f)
+  const message = placeValueAnswer(answer)
+  const command = { action: 'dialogue_answer', questionId: id, version, message, requestId: 'original-submit' }
+  const result = await common.learningAction(8, target, command)
+  assert.equal(result.dialoguePractice?.rounds[0].responses[0]?.verdict, verdict)
+  assert.equal(requests.length, 0, 'the known place-value expression requires no model or repair')
+  assert.equal(result.canComplete, verdict === 'correct')
+  assert.equal(result.dialoguePractice?.rounds[0].responses[0]?.answer, message)
+  const reopened = new QuestionCoachingService(f.store, ai)
+  assert.deepEqual(await reopened.coaching(8, target), result)
+  assert.deepEqual(await reopened.learningAction(8, target, command), result)
+  if (verdict === 'correct') {
+    const finished = await reopened.learningAction(8, target, { action: 'complete', version: result.version, message: '', requestId: 'finish-place-value' })
+    assert.ok(finished.completion?.completedAt)
+    assert.deepEqual(await reopened.coaching(8, target), finished)
+  }
+})
+
+test('#1471 WX1887 missing place survives bounded failure and refresh before an actual retry', async () => {
+  const id = 'wx1887-missing-place'
+  const { f, target, version } = await placeValueCard(id, placeValueStem.replace('，个位数字是 p', ''))
+  const { common, requests, ai } = brokenPhotoDialogue(f)
+  const message = placeValueAnswer('100m+10n+p')
+  const command = { action: 'dialogue_answer', questionId: id, version, message, requestId: 'first-uncertain' }
+  const first = await common.learningAction(8, target, command)
+  assert.equal(requests.length, 2, 'conditions insufficient for deterministic grading')
+  assert.match(requests[1].messages.at(-1).content, /json.invalid/)
+  assert.equal(first.canComplete, false)
+  assert.equal(first.dialoguePractice?.draftAnswer, message)
+  assert.equal(first.dialoguePractice?.rounds[0].responses.length, 0)
+  assert.match(first.messages.at(-1)!.content, /暂时无法可靠判定/)
+  assert.equal(first.messages.find(item => item.requestId === command.requestId)?.roundId, id)
+  const reopened = new QuestionCoachingService(f.store, ai)
+  assert.deepEqual(await reopened.coaching(8, target), first)
+  assert.deepEqual(await reopened.learningAction(8, target, command), first)
+  assert.equal(requests.length, 2)
+  const retry = await reopened.learningAction(8, target, { ...command, version: first.version, requestId: 'retry-saved-answer' })
+  assert.equal(requests.length, 4)
+  assert.equal(retry.canComplete, false)
+  assert.deepEqual(retry.messages.filter(item => item.role === 'user').map(item => [item.requestId, item.roundId, item.content]),
+    [[command.requestId, id, message], ['retry-saved-answer', id, message]])
+})
 
 const phaseBQuestionFixtures = [
   { questionType: 'single_choice', responseMode: 'choice', multiple: false,

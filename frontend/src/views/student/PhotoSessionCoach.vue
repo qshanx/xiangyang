@@ -240,7 +240,7 @@ function questionForRound(round:Round):AiCoachQuestion|undefined {
 function visibleUserAnswer(message:Snapshot['messages'][number]) {
   if(message.role !== 'user' || !message.roundId)return message.content
   const round=snapshot.value?.dialoguePractice?.rounds.find(round=>round.id===message.roundId)
-  if(!round || !round.responses.some(response=>response.answer===message.content))return message.content
+  if(!round)return message.content
   return practiceAnswerText(round, message.content)
 }
 function practiceAnswerText(round: Round, answer: string) {

@@ -392,6 +392,55 @@ test('拍题复合作答和判分反馈留在原题卡，提交刷新不改原�
  } finally { await fixture.close() }
 }))
 
+test('#1471 拍题待判作答在重试、完成和重进后仍可读，普通 JSON 原样保留', { skip: !base || !chrome, timeout: 45000 }, () => mapBrowser(async browser => {
+ const answer = '{"answers":[{"id":"answer","value":"100m+10n+p"}]}'
+ const round = {
+  id: 'place-value', prompt: '用百位 m、十位 n、个位 p 表示三位数。',
+  responseMode: 'open', questionType: 'fill_blank', blanks: [{ id: 'answer' }], options: [], closed: false, responses: [],
+ }
+ const feedback = '这次暂时无法可靠判定，已保留你的作答。'
+ const history = [
+  { role: 'user', content: answer, requestId: 'ordinary-json-chat' },
+  { role: 'assistant', content: '这是普通对话的回复。' },
+  { role: 'user', content: answer, requestId: 'first-answer', roundId: round.id },
+  { role: 'assistant', content: feedback },
+ ]
+ const fixture = await openMapFixture(browser, {
+  phase: 'practice', desktopPhotoSolve: true, canComplete: false, messages: history,
+  dialoguePractice: { status: 'active', rounds: [round], draftAnswer: answer },
+ }, { actorId: 41, expectedAnswer: answer, bindAnswerRound: true })
+ const { page } = fixture
+ async function assertAnswerHistory() {
+  assert.deepEqual(await page.$$eval('.message.user > .rich-copy', nodes => nodes.map(node => node.innerText.trim())),
+   [answer, '第1空：100m+10n+p'])
+  assert.match(await page.$eval('.conversation', node => node.innerText), /这次暂时无法可靠判定，已保留你的作答/)
+ }
+ try {
+  assert.equal(await page.$eval('.stage-next', button => button.disabled), true)
+  await assertAnswerHistory()
+  await page.reload({ waitUntil: 'domcontentloaded' }); await page.waitForSelector('.question-card')
+  await assertAnswerHistory()
+  assert.equal(await page.$eval('.question-card input[aria-label="题卡答案"]', input => input.value), '100m+10n+p')
+  await page.click('.question-card > button.primary'); await page.waitForSelector('.stage-next:not(:disabled)')
+  assert.match(await page.$eval('.practice-feedback', node => node.innerText), /回答正确/)
+  await assertAnswerHistory()
+  const savedRoute = page.url()
+  await page.click('.stage-next')
+  await page.waitForFunction(() => location.pathname === '/student/wrong-book')
+  const expectedHistory = structuredClone(fixture.snapshot())
+  assert.ok(expectedHistory.completion?.completedAt)
+  await page.goto(savedRoute); await page.waitForSelector('.coaching-completed')
+  await assertAnswerHistory()
+  assert.match(await page.$eval('.practice-feedback', node => node.innerText), /回答正确/)
+  assert.deepEqual(fixture.snapshot(), expectedHistory)
+  assert.deepEqual(fixture.actionRequests.map(({ body }) => body.action), ['dialogue_answer', 'complete'])
+  assert.equal(fixture.actionRequests[0].body.message, answer)
+  assert.notEqual(fixture.actionRequests[0].body.requestId, 'first-answer')
+  assert.equal(expectedHistory.messages[2].content, answer)
+  assert.equal(expectedHistory.dialoguePractice.rounds[0].responses.length, 1)
+ } finally { await fixture.close() }
+}))
+
 test('桌面拍题完成响应丢失时先留页，重读回执后恢复本次解题并可返回原批次', { skip: !base || !chrome, timeout: 30000 }, () => mapBrowser(async browser => {
  const returnTo = '/student/photo-study?batch=synthetic-batch&candidate=synthetic-question'
  const fixture = await openMapFixture(browser, { phase: 'practice', canComplete: true }, { actorId: 41, returnTo, completionResponseLost: true })
