@@ -1,0 +1,19 @@
+{
+  "head": "fe379733d4e65a25471282c00246fed07eb7010f",
+  "comparison": "https://github.com/qshanx/xiangyang/blob/b989461b609d32a276f3dae040e9b82a711c0d76/docs/acceptance/issue-1471-place-value/comparison.png?raw=true",
+  "h5": "https://github.com/qshanx/xiangyang/blob/b989461b609d32a276f3dae040e9b82a711c0d76/docs/acceptance/issue-1471-place-value/README.md",
+  "recording": "https://github.com/qshanx/xiangyang/blob/b989461b609d32a276f3dae040e9b82a711c0d76/docs/acceptance/issue-1471-place-value/replay.mp4?raw=true",
+  "photoSource": {
+    "version": "xiangyang-photo-source/v1",
+    "repository": "qshanx/xiangyang",
+    "head": "fe379733d4e65a25471282c00246fed07eb7010f",
+    "caseId": "WX-20261125-1888-Q23",
+    "imageSha256": "c42038f740638f12a38324f848623510a26a6ea7450f5477c75014a46bb75051",
+    "runner": "daoer-mac-ci",
+    "keyId": "mac-20260920",
+    "issuedAt": 1796529686,
+    "expiresAt": 1797134486,
+    "uploadedPageId": "c756cf20-99c5-48bb-9a82-a27fd4dacbbc",
+    "signature": "L_Vh7NIbxxp1Uf6ARsbiCJM8o24L9xaiiDWQTXFaEqAc1zYwVE9v1_XiMEOkK0sePef0qvcxUcqITy72Fsl3DA"
+  }
+}
