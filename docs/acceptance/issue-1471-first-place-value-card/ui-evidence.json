@@ -1,0 +1,19 @@
+{
+  "head": "43755b9ddb16140afee3f726dc976c8300cdc244",
+  "comparison": "https://github.com/qshanx/xiangyang/blob/ebdf6e446207326f2f1e81df509d390d521ff2b4/docs/acceptance/issue-1471-first-place-value-card/comparison.png?raw=true",
+  "h5": "https://github.com/qshanx/xiangyang/blob/ebdf6e446207326f2f1e81df509d390d521ff2b4/docs/acceptance/issue-1471-first-place-value-card/README.md",
+  "recording": "https://github.com/qshanx/xiangyang/blob/ebdf6e446207326f2f1e81df509d390d521ff2b4/docs/acceptance/issue-1471-first-place-value-card/replay.mp4?raw=true",
+  "photoSource": {
+    "version": "xiangyang-photo-source/v1",
+    "repository": "qshanx/xiangyang",
+    "head": "43755b9ddb16140afee3f726dc976c8300cdc244",
+    "caseId": "WX-20261125-1888-Q23",
+    "imageSha256": "c42038f740638f12a38324f848623510a26a6ea7450f5477c75014a46bb75051",
+    "runner": "daoer-mac-ci",
+    "keyId": "mac-20260920",
+    "issuedAt": 1796543774,
+    "expiresAt": 1797148574,
+    "uploadedPageId": "723293bc-c7a2-41b8-bd51-3b4671c31fa6",
+    "signature": "bWeRQ4qEQordEBfsOJHa6TGwytoAH_qdhAvwzd5EJivyJImaTa6K62qRuZYNzCepBBTNYRToxkjGCp4k7CThCg"
+  }
+}
