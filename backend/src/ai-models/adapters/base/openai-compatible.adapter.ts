@@ -6,6 +6,10 @@
  */
 import type { ProviderAdapter, AdapterRequest, ChatParams, ModelListItem, StreamChunk } from '../provider-adapter.interface'
 
+export function isOpenAiGpt62Model(model: string): boolean {
+  return /^gpt-6[.-]2-(sol|astra)$/.test(model)
+}
+
 export abstract class BaseOpenAiCompatibleAdapter implements ProviderAdapter {
   abstract readonly providerName: string
   abstract readonly displayName: string
@@ -18,17 +22,19 @@ export abstract class BaseOpenAiCompatibleAdapter implements ProviderAdapter {
 
   buildTestConnectionRequest(apiKey: string, modelCode: string): AdapterRequest {
     const tokenParam: Record<string, number> = {}
-    const usesNewParam = /^(gpt-5|o[0-9])/.test(modelCode)
+    const isGpt62 = this.providerName === 'openai' && isOpenAiGpt62Model(modelCode)
+    const usesNewParam = isGpt62 || /^(gpt-5|o[0-9])/.test(modelCode)
     const isKimiK2 = /^kimi-k2(?:\.|$)/.test(modelCode)
     const isKimiK3 = /^kimi-k3(?:\.|$)/.test(modelCode)
     const shouldDisableKimiThinking = /^kimi-k2\.(?:5|6)(?:$|-)/.test(modelCode)
-    tokenParam[usesNewParam || isKimiK3 ? 'max_completion_tokens' : 'max_tokens'] = 50
+    tokenParam[usesNewParam || isKimiK3 ? 'max_completion_tokens' : 'max_tokens'] = isGpt62 ? 512 : 50
 
     const extraParams: Record<string, any> = { ...tokenParam }
     if (!usesNewParam && !isKimiK3) extraParams.temperature = isKimiK2
       ? shouldDisableKimiThinking ? 0.6 : 1
       : 0.1
     if (shouldDisableKimiThinking) extraParams.thinking = { type: 'disabled' }
+    if (isGpt62) extraParams.reasoning_effort = 'low'
     if (this.providerName === 'zhipu' && modelCode === 'glm-5.3-flash') extraParams.reasoning_effort = 'low'
 
     return {
@@ -95,6 +101,7 @@ export abstract class BaseOpenAiCompatibleAdapter implements ProviderAdapter {
   buildChatRequest(apiKey: string, params: ChatParams): AdapterRequest {
     const tokenParam: Record<string, number> = {}
     const usesNewParam = /^(gpt-5|o[0-9])/.test(params.model)
+      || (this.providerName === 'openai' && isOpenAiGpt62Model(params.model))
     const isKimiK2 = /^kimi-k2(?:\.|$)/.test(params.model)
     const isKimiK3 = /^kimi-k3(?:\.|$)/.test(params.model)
     const shouldDisableKimiThinking = /^kimi-k2\.(?:5|6)(?:$|-)/.test(params.model)
