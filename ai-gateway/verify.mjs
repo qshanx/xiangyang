@@ -58,6 +58,14 @@ function createUpstream(name) {
     const chunks = []
     for await (const chunk of request) chunks.push(chunk)
     const body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+    if (body.model === 'gpt-6.2-sol' && (
+      body.max_completion_tokens !== (body.stream ? 256 : 512)
+      || ['max_tokens', 'temperature', 'top_p', 'logprobs', 'top_logprobs'].some(field => Object.hasOwn(body, field))
+    )) {
+      response.writeHead(400, { 'Content-Type': 'application/json' })
+      response.end(JSON.stringify({ error: 'unsupported GPT-6.2 parameters' }))
+      return
+    }
     received.push({
       name,
       kind: 'chat',
@@ -402,6 +410,11 @@ try {
           endpointEnv: 'PRIMARY_URL',
           apiKeyEnv: 'PRIMARY_PROVIDER_KEY',
         },
+        'gpt-6-2-sol': {
+          model: 'gpt-6.2-sol',
+          endpointEnv: 'PRIMARY_URL',
+          apiKeyEnv: 'PRIMARY_PROVIDER_KEY',
+        },
       }),
       AI_GATEWAY_EMBEDDING_ROUTES: JSON.stringify({
         'textbook-embedding': {
@@ -719,6 +732,22 @@ try {
     throw new Error('Default model alias failed')
   }
 
+  const gpt62Request = {
+    model: 'gpt-6-2-sol', messages: [{ role: 'user', content: 'Reply OK.' }],
+    max_tokens: 512, temperature: 0.3, top_p: 1, logprobs: true, top_logprobs: 1,
+  }
+  const gpt62 = await gatewayRequest(gpt62Request)
+  const gpt62Body = await gpt62.json()
+  if (!gpt62.ok || gpt62Body.model !== 'gpt-6.2-sol' || !gpt62Body.choices?.[0]?.message?.content) {
+    throw new Error('GPT-6.2 alias must return content using compatible parameters')
+  }
+  const gpt62Stream = await gatewayRequest({ ...gpt62Request, max_completion_tokens: 256, stream: true })
+  const gpt62StreamBody = await gpt62Stream.text()
+  if (!gpt62Stream.ok || received.at(-1)?.model !== 'gpt-6.2-sol'
+    || !gpt62StreamBody.includes('接成功') || !gpt62StreamBody.includes('data: [DONE]')) {
+    throw new Error('GPT-6.2 alias must preserve the explicit completion budget and finish streaming')
+  }
+
   const beforeFallback = received.length
   const fallbackResponse = await gatewayRequest({
     model: 'teacher-primary',
@@ -898,6 +927,7 @@ try {
     authentication: 'passed',
     modelAliasAllowlist: 'passed',
     defaultAlias: 'passed',
+    gpt62ChatAndStream: 'passed',
     fallback: 'passed',
     providerErrorContract: 'passed',
     timeoutContract: 'passed',
