@@ -2,6 +2,7 @@ import { LlmService } from '../rag/llm.service'
 import { Injectable, Logger, BadRequestException } from '@nestjs/common'
 import * as fs from 'fs'
 import * as path from 'path'
+import { isPrivateChatImageUrl, readPrivateChatImage } from '../student/chat-attachment-upload'
 
 const mammoth = require('mammoth')
 const { createWorker } = require('tesseract.js')
@@ -31,7 +32,7 @@ export class AiRouterService {
    * 解析附件并构建富文本 user message
    * 文档离线解析；原图交给 GLM，识别失败不能伪装成已读图片。
    */
-  async parseAttachments(attachments: AttachmentInfo[], signal?: AbortSignal): Promise<{
+  async parseAttachments(attachments: AttachmentInfo[], signal?: AbortSignal, ownerId?: number): Promise<{
     parsed: ParsedContent[]
     textSections: string[]
   }> {
@@ -41,7 +42,8 @@ export class AiRouterService {
     signal?.throwIfAborted()
     const images = attachments.filter(att => att.type === 'image')
     if (images.length) {
-      const inputs = images.map(att => this.readChatImage(att))
+      const inputs = await Promise.all(images.map(att => isPrivateChatImageUrl(att.url)
+        ? readPrivateChatImage(ownerId, att.url) : this.readChatImage(att)))
       const recognition = await this.llm.recognizeChatImages(inputs, signal)
       const content = `【图片识别结果】\n${recognition}`
       parsed.push({ type: 'image', content })
@@ -50,18 +52,16 @@ export class AiRouterService {
 
     for (const att of attachments) {
       signal?.throwIfAborted()
-      const filePath = this.resolveFilePath(att.url)
-
       switch (att.type) {
         case 'word': {
-          const text = await this.parseDocx(filePath)
+          const text = await this.parseDocx(this.resolveFilePath(att.url))
           const truncated = text.length > 8000 ? text.substring(0, 8000) + '...（文档过长，已截断）' : text
           parsed.push({ type: 'word', content: truncated, name: att.fileName })
           textSections.push(`以下是一份文档（${att.fileName}）的内容：\n${truncated}`)
           break
         }
         case 'txt': {
-          const text = this.parseTxt(filePath)
+          const text = this.parseTxt(this.resolveFilePath(att.url))
           const truncated = text.length > 8000 ? text.substring(0, 8000) + '...（文档过长，已截断）' : text
           parsed.push({ type: 'txt', content: truncated, name: att.fileName })
           textSections.push(`以下是一份文档（${att.fileName}）的内容：\n${truncated}`)
@@ -279,10 +279,10 @@ export class AiRouterService {
    * 将附件 URL 解析为服务器本地路径
    */
   private resolveFilePath(url: string): string {
-    // url 格式: /uploads/chat/xxx.jpg
-    // 服务器路径: {project_root}/uploads/chat/xxx.jpg
-    const relativePath = url.replace(/^\//, '')
-    return path.resolve(__dirname, '../../', relativePath)
+    if (!/^\/uploads\/chat\/\d+-\d+\.(?:png|jpe?g|webp|pdf|docx|txt|xlsx|csv)$/i.test(url)) {
+      throw new BadRequestException('附件地址无效，请重新上传。')
+    }
+    return path.resolve(__dirname, '../../', url.slice(1))
   }
 
   /**

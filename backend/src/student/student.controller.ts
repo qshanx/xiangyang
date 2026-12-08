@@ -4,7 +4,7 @@ import { Public } from '../auth/decorators/public.decorator'
 import { Response } from 'express'
 import { FileInterceptor } from '@nestjs/platform-express'
 import { diskStorage } from 'multer'
-import { chatAttachmentStorage, isChatImageMimeType, saveChatImage } from './chat-attachment-upload'
+import { chatAttachmentStorage, isChatImageMimeType, readPrivateChatImage, savePrivateChatImage } from './chat-attachment-upload'
 import { extname, join } from 'path'
 import { existsSync, mkdirSync } from 'fs'
 import { StudentService } from './student.service'
@@ -831,7 +831,7 @@ export class StudentController {
     limits: { fileSize: 100 * 1024 * 1024 }, // 100MB
     fileFilter: chatFileFilter,
   }))
-  async uploadFile(@UploadedFile() file: Express.Multer.File) {
+  async uploadFile(@UploadedFile() file: Express.Multer.File, @Req() req: any) {
     if (!file) throw new BadRequestException('请选择要上传的文件')
     // 修复中文文件名乱码（multer Windows latin1 → 原始编码）
     // 浏览器/curl 发送文件名经 multer 按 latin1 解析，需还原原始字节后用正确编码重新解码
@@ -850,8 +850,8 @@ export class StudentController {
       }
     }
     if (isChatImageMimeType(file.mimetype)) {
-      const image = await saveChatImage(chatUploadDir, file.mimetype, file.buffer)
-      return { url: '/uploads/chat/' + image.filename, fileName: originalName, mimeType: image.mimeType, size: image.size, type: 'image' }
+      const image = await savePrivateChatImage(req.user.id, file.mimetype, file.buffer)
+      return { ...image, fileName: originalName, type: 'image' }
     }
     let type = 'txt'
     if (file.mimetype.includes('pdf')) type = 'pdf'
@@ -1748,6 +1748,14 @@ export class StudentController {
     const parsed = Number(value)
     if (!Number.isSafeInteger(parsed)) throw new BadRequestException('教材来源请求无效')
     return parsed
+  }
+
+  @Get('chat-images/:filename')
+  async readChatImage(@Param('filename') filename: string, @Req() req: any, @Res() res: Response) {
+    res.setHeader('Cache-Control', 'private, no-store')
+    const image = await readPrivateChatImage(req.user.id, '/student/chat-images/' + filename)
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    return res.type(image.mimeType).send(image.data)
   }
 
   /**

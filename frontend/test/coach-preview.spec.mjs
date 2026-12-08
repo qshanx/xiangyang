@@ -8,7 +8,7 @@ const source = (fileType='docx') => ({kind:'source',source:{documentName:'B',doc
 function fixture(t, useFileUrl = false) {
  const calls=[], windows=[], revoked=[]
  const load=(kind,args)=>{const d=deferred();calls.push({kind,args,...d});return d.promise}
- const module=createCoachPreview({attachment:(...a)=>load('attachment',a),materials:{preview:(...a)=>load('preview',a),file:(...a)=>load('file',a),...(useFileUrl?{fileUrl:(...a)=>load('fileUrl',a)}:{})},browser:{open:()=>{const w={closed:false,url:'',close(){this.closed=true},navigate(url){this.url=url}};windows.push(w);return w},createURL:()=> 'blob:test',revokeURL:url=>revoked.push(url)}})
+ const module=createCoachPreview({privateImage:(...a)=>load('privateImage',a),attachment:(...a)=>load('attachment',a),materials:{preview:(...a)=>load('preview',a),file:(...a)=>load('file',a),...(useFileUrl?{fileUrl:(...a)=>load('fileUrl',a)}:{})},browser:{open:()=>{const w={closed:false,url:'',close(){this.closed=true},navigate(url){this.url=url}};windows.push(w);return w},createURL:()=> 'blob:test',revokeURL:url=>revoked.push(url)}})
  t.after(module.dispose);return {module,calls,windows,revoked}
 }
 test('close A then open B: stale result neither overwrites B nor ends its loading',async t=>{
@@ -102,4 +102,28 @@ test('blocked source popup does not request a URL or download a Blob',async()=>{
   assert.equal(m.state.value.status,'failed')
   assert.match(m.state.value.content,/新窗口/)
   m.dispose()
+})
+
+
+test('受保护的图片等待同身份 Blob，身份变化立即释放预览', async t => {
+ const {module:m,calls,revoked}=fixture(t)
+ const path='/student/chat-images/1790000000000-111.png'
+ const selected={kind:'attachment',attachment:{...attachment('image','image').attachment,url:path}}
+ const preview=m.open(selected)
+ assert.equal(m.state.value.status,'loading')
+ assert.deepEqual(calls.map(c=>c.kind),['privateImage'])
+ assert.equal(calls[0].args[0],path)
+ calls[0].resolve(new Blob(['synthetic'],{type:'image/png'}))
+ await preview
+ assert.equal(m.state.value.url,'blob:test')
+ invalidateSessionEpoch()
+ assert.equal(m.state.value.kind,'closed')
+ assert.deepEqual(revoked,['blob:test'])
+ const late=m.open(selected)
+ invalidateSessionEpoch()
+ assert.equal(calls[1].args[1].aborted,true)
+ calls[1].resolve(new Blob(['late']))
+ await late
+ assert.equal(m.state.value.kind,'closed')
+ assert.deepEqual(revoked,['blob:test'])
 })

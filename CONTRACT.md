@@ -261,6 +261,12 @@ Gateway 的 `AI_GATEWAY_MODEL_ROUTES` direct 路由新增可选布尔 `disableTh
 | POST | `URL /learning-rounds/:roundId/variant-practice` | `{ expectedRoundVersion, answer }`；严格 DTO，必须传非空 `Idempotency-Key` | 仅认证学生本人；`Cache-Control: private, no-store`。round 从订正后固定的变式快照恢复既有变式命令；客户端不提交题目或错题身份。变式通过后 Content owner 排除旧题固定新三题并返回 `micro_assessment`。 |
 | POST | `URL /learning-rounds/:roundId/teachback` | `{ expectedRoundVersion, explanation }`；严格 DTO，必须传非空 `Idempotency-Key` | 仅认证学生本人；`Cache-Control: private, no-store`。round 在事务内先 claim，才从同一 immutable snapshot 和已记录 3/3 微测恢复既有阐述命令；客户端不得传 assessment/content/knowledge-point/题目引用。阐述通过后 round 才 completed；同键重放返回既有结果，异输入或 pending 失败关闭。 |
 
+### 学生 V1 AI 教练生图
+
+- `GET /api/student/generated-images/availability` 返回 `{ enabled }`。`POST /api/student/chat-sessions/:id/generated-images` 接受 `{ prompt }` 和 UUID 格式的 `Idempotency-Key`，成功后返回 `{ imageId }`。已有成功请求的同键、同描述重放返回已保存图片；同键更换描述返回冲突。
+- 成功时在授权会话内保存描述与图片消息。消息附件 `generated_image` 包含会话 ID、图片 ID、展示文件名、MIME 类型和字节大小。本人可从 `GET /api/student/chat-sessions/:id/generated-images/:imageId` 读取私有 PNG；已删除或无权访问的会话返回 404。
+- 普通「发送」仍走已有聊天流。生图关闭后隐藏新建入口，保留存储目录和原权限时可继续读取已生成图片。
+
 ### AI 教练轮次前端 release surface
 
 学生入口与面板默认隐藏。只有前端 **构建/启动环境**的 `VITE_AI_LEARNING_ROUND_SURFACE` 恰为字符串 `true` 才显示；缺失、`false`、大小写变体或其他值都关闭。该变量只控制可见性，不能代替后端 feature gate、学生角色校验、owner 授权或轮次状态校验；后端仍是唯一权威。
@@ -1044,7 +1050,9 @@ V2 payload、事件和 replay 不得含 ORM ID、答案、题目正文、讲解�
 
 ## 普通 AI 教练附件上传
 
-`POST /student/upload` 继续使用现有学生登录与活动角色校验。新上传的静态 JPEG、PNG、WebP 图片以 10 MiB 为输入和重编码输出上限，实际像素解码通过后才以检测到的图片格式写入兼容的 `/uploads/chat/` 地址。同时限制单边 20,000 像素及总计 80,000,000 像素。返回仍为 `url, fileName, mimeType, size, type`，其中图片 `size` 是实际保存的字节数。普通文档仍走现有上传路径和大小限制。已有图片地址和聊天消息无需迁移，私有资产与历史图片授权由 #692 后续切片接续。
+`POST /student/upload` 使用现有学生登录与活动角色校验。JPEG、PNG、WebP 图片经实际解码及重编码后存入上传者的私有存储，输入与输出均限 10 MiB，单边限 20,000 像素，总计限 80,000,000 像素。响应仍为 `url, fileName, mimeType, size, type`，其中图片 `size` 为保存字节数。图片读取、发送时的模型识别、缩略图和大图预览均按当前学生核对该附件归属；受保护的读取响应使用 `Cache-Control: private, no-store`。
+
+已有图片及文档继续通过原引用读取。部署后产生的新图片保持私有；回滚窗口内继续提供该私有读端，或待修复后恢复读端，图片数据保留在私有存储。
 
 ## 学生上传错题闭环
 

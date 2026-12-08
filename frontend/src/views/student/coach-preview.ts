@@ -3,6 +3,8 @@ import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } fro
 import type { Attachment } from '../../types/index.ts'
 import type { LearningMaterialsHttpAdapter, LearningSourceCitation } from '../../modules/learning-materials.ts'
 
+export function isPrivateCoachImage(url: string) { return url.startsWith('/student/chat-images/') }
+
 type Target = { kind: 'attachment'; attachment: Attachment } | { kind: 'source'; source: LearningSourceCitation }
 type PreviewWindow = { navigate(url: string): void; close(): void }
 type State = { kind: 'closed' | 'text' | 'image' | 'file'; status: 'loading' | 'ready' | 'failed'; title: string; content: string; url: string }
@@ -11,12 +13,14 @@ const empty = (): State => ({ kind: 'closed', status: 'ready', title: '', conten
 /** Owns preview identity and resources across attachment and citation readers. */
 export function createCoachPreview(input: {
   attachment(url: string, signal: AbortSignal): Promise<unknown>
+  privateImage?(url: string, signal: AbortSignal): Promise<Blob>
   materials: Pick<LearningMaterialsHttpAdapter, 'preview' | 'file' | 'fileUrl'>
   browser: { open(): PreviewWindow | null; createURL(blob: Blob): string; revokeURL(url: string): void }
 }) {
   const state = ref<State>(empty())
   let run = 0, disposed = false, controller: AbortController | undefined
   let pendingWindow: PreviewWindow | undefined
+  let imageObjectUrl: string | undefined
   const urls = new Map<string, ReturnType<typeof setTimeout>>()
   function revoke(url: string) {
     const timer = urls.get(url)
@@ -26,6 +30,7 @@ export function createCoachPreview(input: {
   function close() {
     ++run; controller?.abort(); controller = undefined
     pendingWindow?.close(); pendingWindow = undefined
+    if (imageObjectUrl) { input.browser.revokeURL(imageObjectUrl); imageObjectUrl = undefined }
     state.value = empty()
   }
   function invalidate() { close(); for (const url of urls.keys()) revoke(url) }
@@ -43,7 +48,14 @@ export function createCoachPreview(input: {
     state.value = { ...empty(), kind: pdf ? 'file' : attachment?.type === 'image' ? 'image' : 'text', title, status: 'loading' }
     try {
       if (attachment?.type === 'image') {
-        state.value = { ...state.value, status: 'ready', url: attachment.url }; return
+        if (isPrivateCoachImage(attachment.url)) {
+          if (!input.privateImage) throw new Error('暂时无法预览图片')
+          const blob = await input.privateImage(attachment.url, next.signal)
+          if (!current()) return
+          imageObjectUrl = input.browser.createURL(blob)
+        }
+        state.value = { ...state.value, status: 'ready', url: imageObjectUrl || attachment.url }
+        return
       }
       if (pdf) {
         // Reserve the window during the click, before asynchronous file loading.

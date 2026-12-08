@@ -6,7 +6,7 @@ import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import sharp = require('sharp')
 import * as path from 'node:path'
-import { saveChatImage } from '../src/student/chat-attachment-upload'
+import { readPrivateChatImage, saveChatImage, savePrivateChatImage } from '../src/student/chat-attachment-upload'
 import { AiRouterService } from '../src/ai/ai-router.service'
 import { LlmService } from '../src/rag/llm.service'
 import { ChatGatewayRouting, chatImageGatewayRoutingFromEnv } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
@@ -121,6 +121,39 @@ test('新的普通教练图片只保存解码后的栅格文件，旧图片地�
     await assert.rejects(saveChatImage(directory, 'image/png', tooWide), /尺寸过大/)
     assert.deepEqual((await readdir(directory)).sort(), before)
   } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+
+test('新教练图片按上传学生保存在私有目录，授权读取和模型收到同一张图', async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'coach-private-image-'))
+  const oldRoot = process.env.LEARNING_ASSET_STORAGE_ROOT
+  process.env.LEARNING_ASSET_STORAGE_ROOT = directory
+  try {
+    const image = await sharp({ create: { width: 16, height: 12, channels: 3, background: '#125c33' } }).png().toBuffer()
+    const staged = await savePrivateChatImage(71, 'image/png', image)
+    const saved = await readPrivateChatImage(71, staged.url)
+    assert.equal(saved.mimeType, 'image/png')
+    assert.equal(saved.data.length, staged.size)
+    assert.match(staged.url, /^\/student\/chat-images\//)
+    assert.deepEqual(await readdir(path.join(directory, 'coach-images')), ['71'])
+    await assert.rejects(readPrivateChatImage(undefined, staged.url), { status: 404 })
+    await assert.rejects(readPrivateChatImage(72, staged.url), { status: 404 })
+    let calls = 0
+    const router = new AiRouterService({ recognizeChatImages: async (images: any[]) => {
+      calls++
+      assert.deepEqual(images, [saved])
+      return '图片1 原文'
+    } } as any)
+    const attachment = { ...staged, type: 'image' as const, fileName: 'test.png' }
+    const result = await router.parseAttachments([attachment], undefined, 71)
+    assert.match(result.textSections[0], /图片1 原文/)
+    await assert.rejects(router.parseAttachments([attachment], undefined, 72), { status: 404 })
+    assert.equal(calls, 1)
+  } finally {
+    if (oldRoot === undefined) delete process.env.LEARNING_ASSET_STORAGE_ROOT
+    else process.env.LEARNING_ASSET_STORAGE_ROOT = oldRoot
     await rm(directory, { recursive: true, force: true })
   }
 })
