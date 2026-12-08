@@ -9,6 +9,11 @@ import { cropRegions } from './photo-regions'
 import { PHOTO_CHOICE_OPTIONS_ERROR, validPhotoChoiceOptions } from './photo-choice-options'
 
 type Tx = Prisma.TransactionClient
+type PhotoBudgetState = { startedAt: number; busyUntil?: number; token?: string; recoveryAttempts?: number }
+const batchBudgetMs = 600_000
+const attemptBudgetMs = 45_000
+// Reserve the full per-attempt ceiling, even when the provider fails fast.
+const maxRecoveryAttempts = Math.floor(batchBudgetMs / attemptBudgetMs)
 export type PhotoReferenceBudget = { startedAt: number; deadlineAt: number; token: string }
 export type PhotoReferenceBinding = { candidateId: string; sourceEpoch: string; fingerprint: string }
 export type PhotoReferenceView = PhotoReferenceBinding & { status: 'pending' | 'running' | 'ready' | 'failed' | 'unsolvable' | 'cancelled'; reference?: { correctAnswer: string; analysis: string }; error: string | null }
@@ -80,7 +85,7 @@ export class PhotoReferenceService implements OnModuleInit, OnModuleDestroy {
     } finally { this.scanning = false }
   }
 
-  async withBudget<T>(userId: number, batchId: string, contractVersion: number, action: (signal?: AbortSignal, budget?: PhotoReferenceBudget) => Promise<T>): Promise<T> {
+  async withBudget<T>(userId: number, batchId: string, contractVersion: number, action: (signal?: AbortSignal, budget?: PhotoReferenceBudget) => Promise<T>, intent: 'standard' | 'selected-region' = 'standard'): Promise<T> {
     if (contractVersion < 2 || contractVersion === undefined) return action()
     let budget: PhotoReferenceBudget
     while (true) {
@@ -89,12 +94,15 @@ export class PhotoReferenceService implements OnModuleInit, OnModuleDestroy {
         await this.lock(tx, `${userId}:${operation}`)
         const where = { userId_operation_requestId: { userId, operation, requestId } }
         const receipt = await tx.photoStudyReceipt.findUnique({ where })
-        const state = receipt?.result as { startedAt: number; busyUntil?: number; token?: string } | undefined
+        const state = receipt?.result as PhotoBudgetState | undefined
         if (state?.busyUntil && state.busyUntil > now) return { busyToken: state.token }
         const startedAt = state?.startedAt ?? now
-        if (now - startedAt >= 600_000) throw new ConflictException('整批识别已达到10分钟预算，已完成结果已保留；请重新开始识别以继续')
-        const token = randomUUID(), deadlineAt = Math.min(now + 45_000, startedAt + 600_000)
-        const result = { startedAt, busyUntil: deadlineAt, token }
+        const expired = now >= startedAt + batchBudgetMs
+        const recoveryAttempts = state?.recoveryAttempts ?? 0
+        if (expired && intent !== 'selected-region') throw new ConflictException('整批识别已达到10分钟预算，已保留已识别的题。可框选剩余题目单独识别')
+        if (expired && recoveryAttempts >= maxRecoveryAttempts) throw new ConflictException('本批框选补扫次数已用完，已保留识别结果。可新建批次，仅上传剩余题目')
+        const token = randomUUID(), deadlineAt = expired ? now + attemptBudgetMs : Math.min(now + attemptBudgetMs, startedAt + batchBudgetMs)
+        const result: PhotoBudgetState = { startedAt, busyUntil: deadlineAt, token, ...(expired || recoveryAttempts ? { recoveryAttempts: recoveryAttempts + Number(expired) } : {}) }
         if (receipt) await tx.photoStudyReceipt.update({ where, data: { result } })
         else await tx.photoStudyReceipt.create({ data: { userId, operation, requestId, fingerprint: 'model-budget', result } })
         return { budget: { startedAt, deadlineAt, token } }
@@ -327,8 +335,10 @@ export class PhotoReferenceService implements OnModuleInit, OnModuleDestroy {
       await this.lock(tx, `${userId}:${operation}`)
       const where = { userId_operation_requestId: { userId, operation, requestId: 'budget' } }
       const receipt = await tx.photoStudyReceipt.findUnique({ where })
-      const state = receipt?.result as { token?: string; startedAt: number } | undefined
-      if (state?.token === budget.token) await tx.photoStudyReceipt.update({ where, data: { result: { startedAt: state.startedAt } } })
+      const state = receipt?.result as PhotoBudgetState | undefined
+      if (state?.token === budget.token) {
+        await tx.photoStudyReceipt.update({ where, data: { result: { startedAt: state.startedAt, ...(state.recoveryAttempts ? { recoveryAttempts: state.recoveryAttempts } : {}) } } })
+      }
     })
   }
   private async untilAborted<T>(signal: AbortSignal, action: () => Promise<T>): Promise<T> {

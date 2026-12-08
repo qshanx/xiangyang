@@ -14,3 +14,30 @@ export function photoCardDisplayTitle(title: string, options: Array<{ label: str
   const stem = title.slice(0, markers[0].index).trimEnd()
   return stem.trim() ? stem : title
 }
+
+/** Only line-start printed markers are evidence of a part; never split an expression into guesses. */
+function numberedParts(text: string) {
+  const normalized = text.normalize('NFKC')
+  const lines = [...normalized.matchAll(/^[ \t]*\(([1-9]\d?)\)[ \t]*/gm)]
+  const parts = new Map<string, string>()
+  for (const [i, marker] of lines.entries()) {
+    const key = marker[1]
+    if (parts.has(key)) return new Map<string, string>()
+    parts.set(key, normalized.slice(marker.index + marker[0].length, lines[i + 1]?.index).trim())
+  }
+  return parts
+}
+
+export function pendingPhotoParts(stem: string, answer: string, reference: string, answerReadable: boolean) {
+  const prompts = numberedParts(stem)
+  if (prompts.size < 2 || [...prompts.keys()].some((key, index) => Number(key) !== index + 1)) return []
+  const given = numberedParts(answer), expected = numberedParts(reference)
+  return [...prompts.keys()].map(number => {
+    const a = given.get(number), b = expected.get(number)
+    const message = !a ? '未确认这小问的原作答'
+      : !b ? '缺少可对照的参考答案'
+      : answerReadable && a === b ? '转录与参考答案一致'
+      : '请对照原图核对原作答'
+    return { number, message }
+  })
+}

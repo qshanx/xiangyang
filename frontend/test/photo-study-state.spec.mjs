@@ -7,7 +7,7 @@ import { stopStream } from '../src/composables/usePhotoCamera.ts'
 import { createPhotoSaveQueue } from '../src/modules/photo-study-save.ts'
 import { canEditPhotoRegion, loadDecodedPhotoImage } from '../src/modules/photo-study-image.ts'
 import { photoRouteDecision } from '../src/modules/photo-study-navigation.ts'
-import { photoCardDisplayTitle } from '../src/modules/photo-study-display.ts'
+import { pendingPhotoParts, photoCardDisplayTitle } from '../src/modules/photo-study-display.ts'
 
 test('photo card displays embedded duplicate options only once without losing question text', () => {
   const options = [{ label: 'A', content: '{1/2}' }, { label: 'B', content: '{0, 1/2}' }, { label: 'C', content: '{0, 1/4}' }, { label: 'D', content: '{1/4}' }]
@@ -338,4 +338,20 @@ test('same revision reference receipt preserves unsaved card and exact retry int
   queue.retry()
   await new Promise(resolve => setImmediate(resolve))
   assert.deepEqual(attempts[1], attempts[0])
+})
+
+test('original-paper review reports only evidenced numbered parts without grading ambiguity', () => {
+  const stem = '共同条件\n（1）求值\n（2）写式\n（3）求值\n（4）求值\n（5）写式'
+  const answer = '（1）3\n（2）x+1/3x\n（4）8'
+  const reference = '(1)3\n(2)4x/3\n(3)5\n(5)9'
+  assert.deepEqual(pendingPhotoParts(stem, answer, reference, true), [
+    { number: '1', message: '转录与参考答案一致' },
+    { number: '2', message: '请对照原图核对原作答' },
+    { number: '3', message: '未确认这小问的原作答' },
+    { number: '4', message: '缺少可对照的参考答案' },
+    { number: '5', message: '未确认这小问的原作答' },
+  ])
+  assert.equal(pendingPhotoParts(stem, answer, reference, false)[0].message, '请对照原图核对原作答')
+  assert.deepEqual(pendingPhotoParts('式子 (1)+ (2)', answer, reference, true), [])
+  assert.deepEqual(pendingPhotoParts('(1)题\n(1)重复 (2)题', answer, reference, true), [])
 })

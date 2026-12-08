@@ -23,7 +23,7 @@ import { PHOTO_CHOICE_ANSWER_ERROR, PHOTO_INITIAL_CHOICE_ANSWER_ERROR, invalidPh
 import sharp = require('sharp')
 export { PHOTO_PAGE_AGENT_TOOLS } from './photo-agent-tools'
 
-type PageState = PhotoPageAgentView & { version: 1; runId: string; batchRevision: number; binding?: unknown; incremental?: boolean; region?: Rect; candidateKeys?: Record<string, string> }
+type PageState = PhotoPageAgentView & { version: 1; runId: string; batchRevision: number; binding?: unknown; incremental?: boolean; region?: Rect; candidateKeys?: Record<string, string>; retainedCandidateIds?: string[] }
 type Prepared = Awaited<ReturnType<StudentWrongQuestionAiAnalysisService['preparePhotoPageAgent']>>
 const json = (value: unknown) => value as Prisma.InputJsonValue
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
@@ -108,6 +108,7 @@ export class PhotoPageAgentService {
     const operation = `page:transcribe:${pageId}`
     const initial = await this.imagePage(this.prisma, userId, pageId)
     const selected = region ? validateRect(region, initial.width, initial.height) : undefined
+    const append = !!(onCandidate && selected && (selected.x !== 0 || selected.y !== 0 || selected.width !== initial.width || selected.height !== initial.height))
     const fingerprint = digest(selected ? { ...command, region: selected } : command)
     const [stopped, replay] = await Promise.all([
       this.prisma.photoStudyReceipt.findUnique({ where: { userId_operation_requestId: { userId, operation: `page:transcribe-stop:${pageId}`, requestId: command.requestId } } }),
@@ -124,7 +125,7 @@ export class PhotoPageAgentService {
       return { ...result, transcribeOutcome: outcome }
     }
     photoTimingMilestone('request_read_at')
-    this.available(initial, command.expectedBatchRevision, !!onCandidate)
+    this.available(initial, command.expectedBatchRevision, !!onCandidate, append)
     return this.references.withBudget(userId, initial.batchId, initial.batch.contractVersion, async (budgetSignal, budget) => {
       const abort = new AbortController(), cancel = () => abort.abort(budgetSignal?.reason)
       budgetSignal?.addEventListener('abort', cancel, { once: true }); if (budgetSignal?.aborted) cancel()
@@ -139,10 +140,17 @@ export class PhotoPageAgentService {
           if (stopped) return false
           const existing = await tx.photoStudyReceipt.findUnique({ where: { userId_operation_requestId: { userId, operation, requestId: command.requestId } } })
           if (existing) { if (existing.fingerprint !== fingerprint) throw new ConflictException('请求编号已用于其他内容'); return false }
-          this.available(current, command.expectedBatchRevision, !!onCandidate); abort.signal.throwIfAborted()
+          this.available(current, command.expectedBatchRevision, !!onCandidate, append); abort.signal.throwIfAborted()
           const previous = current.agentState as unknown as PageState | null
           if (previous?.status === 'running' && Date.parse(previous.deadlineAt) <= Date.now()) {
             await tx.photoStudyReceipt.updateMany({ where: { userId, operation, requestId: previous.requestId }, data: { result: { runId: previous.runId, status: 'failed' } } })
+          }
+          if (append) {
+            const ids = new Set(current.batch.candidates.map(item => item.id))
+            state.retainedCandidateIds = (previous?.visibleCandidateIds ?? []).filter(id => ids.has(id))
+            state.visibleCandidateIds = [...state.retainedCandidateIds]
+            state.questionFrames = previous?.questionFrames?.filter(frame => ids.has(frame.candidateId))
+            if (!state.questionFrames) delete state.questionFrames
           }
           const changed = await tx.photoStudyBatch.updateMany({ where: { id: current.batchId, userId, revision: command.expectedBatchRevision, status: 'draft', mode: current.batch.mode, acquisitionStatus: 'ended' }, data: { revision: { increment: 1 } } })
           if (changed.count !== 1) throw new ConflictException('内容已更新，请重新加载')
@@ -403,7 +411,7 @@ export class PhotoPageAgentService {
       photoTimingMilestone('result_read_at')
       if (claimed) photoTimingOutcome(outcome)
       return { ...result, transcribeOutcome: outcome }
-    })
+    }, append ? 'selected-region' : 'standard')
   }
 
   private async locateForIncremental(image: { mimeType: string; data: Buffer }, signal: AbortSignal, readLayout: Promise<PhotoImageLayout | null>, onLayout: (layout: PhotoImageLayout, width: number, height: number) => void) {
@@ -426,7 +434,7 @@ export class PhotoPageAgentService {
       const page = await this.page(tx, userId, pageId), state = page.agentState as unknown as PageState | null
       signal.throwIfAborted()
       if (!state || state.runId !== expected.runId || state.status !== 'ready' || page.batch.status !== 'draft') return []
-      const candidates = page.batch.candidates.filter(item => state.visibleCandidateIds?.includes(item.id))
+      const candidates = page.batch.candidates.filter(item => state.visibleCandidateIds?.includes(item.id) && !state.retainedCandidateIds?.includes(item.id))
       const matched = matchPhotoLocations(candidates, located.locations, located.layout, located.width, located.height, pageId, scope)
       const questionFrames = candidates.flatMap(candidate => { const regions = matched.get(candidate.id); return regions ? [{ candidateId: candidate.id, regions }] : [] })
       if (!questionFrames.length) return []
@@ -439,7 +447,7 @@ export class PhotoPageAgentService {
       const updated = await tx.photoStudyBatch.updateMany({ where: { id: page.batchId, userId, status: 'draft', revision: page.batch.revision }, data: { revision: { increment: 1 } } })
       if (updated.count !== 1) throw new ConflictException('内容已更新，请重新加载')
       await this.syncOtherRunningPages(tx, page.batchId, pageId, page.batch.revision)
-      const next = { ...state, batchRevision: page.batch.revision + 1, questionFrames }
+      const next = { ...state, batchRevision: page.batch.revision + 1, questionFrames: [...(state.questionFrames ?? []).filter(frame => state.retainedCandidateIds?.includes(frame.candidateId)), ...questionFrames] }
       await tx.photoStudyPage.update({ where: { id: pageId }, data: { agentState: json(next) } })
       Object.assign(expected, next)
       return questionFrames.map(frame => frame.candidateId)
@@ -508,13 +516,13 @@ export class PhotoPageAgentService {
       if (!modelRows.length) throw new ConflictException('拍题模型已改变，请重新识别。')
       await prepared.assertActive(signal)
       if (state.candidateKeys?.[item.questionKey]) return null
-      const matches = page.batch.candidates.filter(candidate => (candidate.status === 'collected' || photoUserEdited(candidate) || wholePageTeachingBatch(page.batch) && !!candidate.session) && !state.visibleCandidateIds?.includes(candidate.id) && sameQuestion(candidate, pageId, item))
+      const matches = page.batch.candidates.filter(candidate => (state.retainedCandidateIds?.includes(candidate.id) || !state.visibleCandidateIds?.includes(candidate.id) && (candidate.status === 'collected' || photoUserEdited(candidate) || wholePageTeachingBatch(page.batch) && !!candidate.session)) && sameQuestion(candidate, pageId, item))
       const existing = matches.length === 1 ? matches[0] : undefined
       if (existing) {
         const updated = await tx.photoStudyBatch.updateMany({ where: { id: page.batchId, userId, revision: state.batchRevision, status: 'draft', mode: page.batch.mode, acquisitionStatus: 'ended' }, data: { revision: { increment: 1 } } })
         if (updated.count !== 1) throw new ConflictException('内容已更新，请重新加载')
         await this.syncOtherRunningPages(tx, page.batchId, pageId, state.batchRevision)
-        const next = { ...state, batchRevision: state.batchRevision + 1, visibleCandidateIds: [...(state.visibleCandidateIds || []), existing.id], candidateKeys: { ...state.candidateKeys, [item.questionKey]: existing.id } }
+        const next = { ...state, batchRevision: state.batchRevision + 1, visibleCandidateIds: [...new Set([...(state.visibleCandidateIds || []), existing.id])], candidateKeys: { ...state.candidateKeys, [item.questionKey]: existing.id } }
         await tx.photoStudyPage.update({ where: { id: pageId }, data: { agentState: json(next) } })
         signal.throwIfAborted(); Object.assign(state, next)
         return existing.id
@@ -560,8 +568,12 @@ export class PhotoPageAgentService {
       }
       if (state.status !== 'running' || page.batch.candidates.some(candidate => candidatePageIds(candidate).includes(pageId) && !state.incremental)) throw new ConflictException('本页已有处理结果，请刷新核对')
       const proposal = input.name === 'propose_page_questions' ? input.input as PhotoTeachingPageProposal : null
+      const retainedMatch = (item: Proposal) => {
+        const matches = page.batch.candidates.filter(candidate => state.retainedCandidateIds?.includes(candidate.id) && sameQuestion(candidate, pageId, item))
+        return matches.length === 1 ? matches[0].id : undefined
+      }
       if (proposal && page.batch.candidates.length + proposal.questions.filter(item => (!teachingSource || teachingSource.confirmed.has(item.questionKey))
-        && !(state.incremental && state.candidateKeys?.[item.questionKey])).length > 20) throw new BadRequestException(capacityMessage(page.batch.candidates))
+        && !(state.incremental && state.candidateKeys?.[item.questionKey]) && !retainedMatch(item)).length > 20) throw new BadRequestException(capacityMessage(page.batch.candidates))
       const supplements = (proposal?.supplements || []).filter(item => eligibleSupplements.includes(item.candidateId))
       if (supplements.length) await tx.$queryRaw`SELECT id FROM photo_study_candidates WHERE batch_id = ${page.batchId}::uuid AND id = ANY(ARRAY[${Prisma.join([...new Set(supplements.map(item => item.candidateId))])}]::uuid[]) ORDER BY id FOR UPDATE`
       const nextRevision = state.batchRevision + 1
@@ -572,6 +584,8 @@ export class PhotoPageAgentService {
       let candidateCount = 0
       if (proposal) {
         for (const [index, item] of proposal.questions.entries()) {
+          const retained = retainedMatch(item)
+          if (retained) { finalIds.push(retained); candidateCount++; continue }
           if (teachingSource && !teachingSource.confirmed.has(item.questionKey)) continue
           const sourceOptions = correctedChoices?.get(item.questionKey)
           const missing = sourceOptions === null ? ['选项归属未确认，请重新框选本题。'] : item.missing
@@ -634,7 +648,7 @@ export class PhotoPageAgentService {
       }
       input.signal.throwIfAborted()
       const recognized = !!(candidateCount || linked)
-      const visibleCandidateIds = state.incremental && proposal ? finalIds : state.visibleCandidateIds
+      const visibleCandidateIds = state.incremental && proposal ? [...new Set([...(state.retainedCandidateIds ?? []), ...finalIds])] : state.visibleCandidateIds
       const message = recognized ? null : proposal ? teachingSource?.message ?? '无法确认本页材料属于哪一道题。' : `${(input.input as { reason: string }).reason}；请人工框选题目。`
       const next: PageState = { ...state, batchRevision: nextRevision, status: recognized ? 'ready' : 'uncertain', message, ...(state.incremental ? { visibleCandidateIds } : {}) }
       const output = { status: next.status, candidateCount }
@@ -686,13 +700,13 @@ export class PhotoPageAgentService {
     // A committed single-question recording advances both the batch and active run fence.
     expected.batchRevision = state.batchRevision
   }
-  private available(page: Awaited<ReturnType<PhotoPageAgentService['page']>>, revision: number, incremental = false) {
+  private available(page: Awaited<ReturnType<PhotoPageAgentService['page']>>, revision: number, incremental = false, append = false) {
     if ((page.batch.mode !== 'collect' && !wholePageTeachingBatch(page.batch)) || page.batch.collectionStyle === 'manual_single' || page.batch.status !== 'draft' || page.batch.acquisitionStatus !== 'ended' || page.batch.contractVersion < 2) throw new ConflictException('请在整批收录中结束采集后识别')
     if (wholePageTeachingBatch(page.batch) && !incremental) throw new ConflictException('请使用整页增量识别')
     if (page.batch.revision !== revision) throw new ConflictException('内容已更新，请重新加载')
     const state = page.agentState as unknown as PageState | null
     if (state?.status === 'running' && Date.parse(state.deadlineAt) > Date.now()) throw new ConflictException('本页正在识别，请等待或取消')
-    if (page.batch.candidates.some(candidate => candidatePageIds(candidate).includes(page.id) && !(incremental && (candidate.status === 'collected' || photoUserEdited(candidate) || wholePageTeachingBatch(page.batch) && !!candidate.session)))) throw new ConflictException('本页已有题目，请保留现有结果并人工框选新题')
+    if (!append && page.batch.candidates.some(candidate => candidatePageIds(candidate).includes(page.id) && !(incremental && (candidate.status === 'collected' || photoUserEdited(candidate) || wholePageTeachingBatch(page.batch) && !!candidate.session)))) throw new ConflictException('本页已有题目，请保留现有结果并人工框选新题')
   }
   private async page(tx: PrismaClient | Prisma.TransactionClient, userId: number, pageId: string) {
     const page = await tx.photoStudyPage.findFirst({ where: { id: pageId, batch: { userId } }, select: { id: true, batchId: true, order: true, agentState: true, batch: { select: { revision: true, status: true, mode: true, collectionStyle: true, acquisitionStatus: true, contractVersion: true, candidates: { where: { status: { not: 'superseded' } }, select: { id: true, revision: true, status: true, source: true, regions: true, card: true, recognitionEvidence: true, error: true, session: { select: { id: true } } } } } } } })
