@@ -1,7 +1,8 @@
-import { BadRequestException } from '@nestjs/common'
+import { BadRequestException, NotFoundException, ServiceUnavailableException } from '@nestjs/common'
 import { randomInt } from 'node:crypto'
-import { open, rm } from 'node:fs/promises'
-import { join } from 'node:path'
+import { constants } from 'node:fs'
+import { mkdir, open, realpath, rm } from 'node:fs/promises'
+import { isAbsolute, join, relative, sep } from 'node:path'
 import { MulterError, type StorageEngine } from 'multer'
 import sharp = require('sharp')
 import { MAX_SOURCE_IMAGE_BYTES, MAX_SOURCE_IMAGE_PIXELS, sourceImageData } from './wrong-question-source-image'
@@ -63,7 +64,7 @@ export async function saveChatImage(directory: string, mimeType: ChatImageMimeTy
 
   const filename = `${Date.now()}-${randomInt(1_000_000_000_000)}.${format}`
   const path = join(directory, filename)
-  const output = await open(path, 'wx')
+  const output = await open(path, 'wx', 0o600)
   try {
     await output.writeFile(bytes)
     await output.close()
@@ -73,4 +74,56 @@ export async function saveChatImage(directory: string, mimeType: ChatImageMimeTy
     throw error
   }
   return { filename, mimeType, size: bytes.length }
+}
+
+const privateImagePrefix = '/student/chat-images/'
+const privateImageName = /^\d{13}-\d{1,12}\.(png|jpeg|webp)$/
+const unavailableImage = () => new NotFoundException('附件不可用，请重新上传。')
+
+async function privateChatImageDirectory(ownerId: unknown, create: boolean) {
+  if (typeof ownerId !== 'number' || !Number.isSafeInteger(ownerId) || ownerId < 1) throw unavailableImage()
+  const configuredRoot = process.env.LEARNING_ASSET_STORAGE_ROOT
+  if (!configuredRoot || !isAbsolute(configuredRoot)) throw new ServiceUnavailableException('附件存储未就绪')
+  const root = await realpath(configuredRoot)
+  const publicRoots = [join(__dirname, '../../uploads'), join(__dirname, '../../../frontend/dist')]
+  for (const publicRoot of publicRoots) {
+    const exposed = await realpath(publicRoot).catch(() => publicRoot)
+    const fromPublic = relative(exposed, root)
+    if (!fromPublic || (!isAbsolute(fromPublic) && fromPublic !== '..' && !fromPublic.startsWith('..' + sep))) {
+      throw new ServiceUnavailableException('附件存储未就绪')
+    }
+  }
+  const namespace = join(root, 'coach-images')
+  if (create) await mkdir(namespace, { recursive: true, mode: 0o700 })
+  if (await realpath(namespace) !== namespace) throw unavailableImage()
+  const directory = join(namespace, String(ownerId))
+  if (create) await mkdir(directory, { recursive: true, mode: 0o700 })
+  if (await realpath(directory) !== directory) throw unavailableImage()
+  return directory
+}
+
+export function isPrivateChatImageUrl(url: string) { return url.startsWith(privateImagePrefix) }
+
+export async function savePrivateChatImage(ownerId: number, mimeType: ChatImageMimeType, raw: Buffer) {
+  const image = await saveChatImage(await privateChatImageDirectory(ownerId, true), mimeType, raw)
+  return { url: privateImagePrefix + image.filename, mimeType: image.mimeType, size: image.size }
+}
+
+export async function readPrivateChatImage(ownerId: unknown, url: string) {
+  const name = isPrivateChatImageUrl(url) ? url.slice(privateImagePrefix.length) : ''
+  if (!privateImageName.test(name)) throw unavailableImage()
+  try {
+    const path = join(await privateChatImageDirectory(ownerId, false), name)
+    const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW)
+    try {
+      const stat = await handle.stat()
+      if (!stat.isFile() || stat.size === 0 || stat.size > MAX_SOURCE_IMAGE_BYTES) throw unavailableImage()
+      const data = await handle.readFile()
+      if (data.length !== stat.size) throw unavailableImage()
+      return { mimeType: 'image/' + name.split('.').at(-1), data }
+    } finally { await handle.close() }
+  } catch (error) {
+    if (error instanceof ServiceUnavailableException) throw error
+    throw unavailableImage()
+  }
 }

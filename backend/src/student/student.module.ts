@@ -24,6 +24,8 @@ import { PrismaQuestionCoachingStore } from './question-coaching/prisma-question
 import { WrongQuestionConversationSession } from './wrong-question-conversation'
 import { WRONG_QUESTION_COACHING_OWNER, type WrongQuestionCoachingOwner } from '../learning-core/correction/public/v1'
 import type { PrismaClient } from '@prisma/client'
+import { StudentCoachImageController } from './student-coach-image.controller'
+import { StudentCoachImageService } from './student-coach-image.service'
 import { StudentController } from './student.controller'
 import { StudentService } from './student.service'
 import { RagModule } from '../rag/rag.module'
@@ -80,6 +82,7 @@ import {
     PhotoStudyController,
     PhotoCoachingController,
     StudentController,
+    StudentCoachImageController,
     StudentVoiceInputController,
     StudentLearningProjectionController,
     StudentWrongQuestionBookController,
@@ -109,6 +112,7 @@ import {
     StudentKnowledgeTagsService,
     { provide: STUDENT_WRONG_QUESTION_LEGACY_BOOK, useFactory: createStudentWrongQuestionLegacyBook, inject: ['PRISMA'] },
     StudentService,
+    StudentCoachImageService,
     StudentNotebooksService,
     PhotoStudyService,
     PhotoRecognitionService,

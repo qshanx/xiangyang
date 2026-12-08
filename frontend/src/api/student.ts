@@ -36,6 +36,18 @@ export function getChatMessages(sessionId: number, page?: { limit?: number; curs
   return request.get(`/student/chat-sessions/${sessionId}/messages`, { params: page })
 }
 
+export function getCoachImageAvailability() {
+  return request.get('/student/generated-images/availability')
+}
+
+export function generateCoachImage(sessionId: number, prompt: string, requestId: string) {
+  return request.post(`/student/chat-sessions/${sessionId}/generated-images`, { prompt }, { headers: requestHeaders(requestId) })
+}
+
+export function getGeneratedCoachImage(sessionId: number, imageId: string) {
+  return request.get<Blob, Blob>(`/student/chat-sessions/${sessionId}/generated-images/${encodeURIComponent(imageId)}`, { responseType: 'blob' })
+}
+
 export function getDailyTasks() {
   return request.get('/student/daily-tasks')
 }
@@ -79,6 +91,13 @@ export function uploadFile(file: File) {
     headers: { 'Content-Type': 'multipart/form-data' },
     timeout: 60000,
   })
+}
+
+export async function fetchCoachImage(url: string, signal: AbortSignal): Promise<Blob> {
+  if (!/^\/student\/chat-images\/\d{13}-\d{1,12}\.(png|jpeg|webp)$/.test(url)) {
+    throw new Error('附件地址无效')
+  }
+  return await request.get(url, { responseType: 'blob', signal }) as unknown as Blob
 }
 
 // ─── Dashboard ───

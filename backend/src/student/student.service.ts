@@ -820,7 +820,7 @@ export class StudentService {
     let llmQuestion = dto.content
     if (dto.attachments && dto.attachments.length > 0) {
       try {
-        const result = await this.aiRouter.parseAttachments(dto.attachments as AttachmentInfo[])
+        const result = await this.aiRouter.parseAttachments(dto.attachments as AttachmentInfo[], undefined, userId)
         await this.persistRecognizedImages(sessionId, dto, result.parsed)
         llmQuestion = this.aiRouter.buildEnrichedQuestion(dto.content, result.parsed, result.textSections)
       } catch (e: any) {
@@ -2789,7 +2789,7 @@ async *streamMessage(
 
     if (hasAttachments) {
       try {
-        const result = await this.aiRouter.parseAttachments(dto.attachments as AttachmentInfo[], signal)
+        const result = await this.aiRouter.parseAttachments(dto.attachments as AttachmentInfo[], signal, userId)
         signal?.throwIfAborted()
         await this.persistRecognizedImages(sessionId, dto, result.parsed)
         attachmentParsedContents = result.parsed

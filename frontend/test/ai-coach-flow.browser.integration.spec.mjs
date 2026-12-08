@@ -1028,6 +1028,25 @@ for (const count of [0, 2]) test(`教材模块在${count ? '有历史时新建�
   })
 })
 
+test('旧项目草稿以新对话回执的教材发首问，刷新仍显示同一本', { skip: skipReason, timeout: 25_000 }, async () => {
+  const requests = []
+  const project = { id: 9, name: '七年级英语', kbIds: [94], requirements: '', version: 3 }
+  const materials = [{ contentRef: 'knowledge-base:11', title: '七年级上册英语鲁教版', subject: '英语',
+    grade: '七年级', studentUsable: true }]
+  await withMockedCoach({ route: '?project=9', requests, projects: [project], materials, sessions: [] }, async page => {
+    await page.waitForFunction(() => document.querySelector('.material-tool')?.title === '教材暂不可用')
+    await page.type('.chat-input', '开始学习 Unit 6 的课文')
+    await page.keyboard.press('Enter')
+    await page.waitForFunction(() => document.querySelector('.messages-area')?.textContent.includes('请问是否要进行昨日内容小测？'))
+    const creation = requests.find(r => r.method === 'POST' && r.path === '/api/student/chat-sessions')
+    const firstMessage = requests.find(r => r.path.endsWith('/77/messages/stream'))
+    assert.deepEqual(JSON.parse(creation.body).kbIds, [94])
+    assert.deepEqual(JSON.parse(firstMessage.body).kbIds, [11])
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.waitForFunction(() => document.querySelector('.material-tool')?.title === '七年级上册英语鲁教版')
+  })
+})
+
 test('草稿模块将上传附件与文字保留在所属会话', { skip: skipReason, timeout: 25_000 }, async () => {
   await withMockedCoach({ sessions: [{ id: 31, title: '会话甲', selectedKbIds: '[]' }, { id: 32, title: '会话乙', selectedKbIds: '[]' }],
     intercept: async request => {
