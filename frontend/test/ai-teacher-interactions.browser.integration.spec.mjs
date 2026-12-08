@@ -384,3 +384,41 @@ test('coach citation opens a short-lived same-version source URL and returns on 
     await writeFile(join(evidence, 'results.json'), JSON.stringify({ synthetic: true, proves: 'real Vue page source URL navigation; fixture is HTML, not PDF decoding or production authorization', results }, null, 2))
   } finally { await browser.close() }
 })
+
+test('普通教练带登录预览新图，刷新同一会话后重取图片', { skip: skipReason, timeout: 30_000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
+  try {
+    const page = await browser.newPage()
+    await page.setViewport({ width: 1440, height: 1000 })
+    await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'fixture-coach-image-session'))
+    await page.setRequestInterception(true)
+    const image = '/student/chat-images/1790000000000-123.png'
+    const imageRequests = []
+    const placeholder = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1ioAAAAASUVORK5CYII=', 'base64')
+    page.on('request', request => {
+      const path = new URL(request.url()).pathname
+      if (path === '/api' + image) {
+        imageRequests.push(request.headers().authorization)
+        return void request.respond({ status: 200, contentType: 'image/png', headers: { 'Cache-Control': 'private, no-store' }, body: placeholder })
+      }
+      if (path === '/api/student/chat-sessions/31/messages') {
+        const messages = [{ id: 82, role: 'user', content: '测试图片', attachments: [{ url: image, type: 'image', fileName: 'test.png', mimeType: 'image/png' }] }]
+        return void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: messages }) })
+      }
+      return void mockApi(request, [])
+    })
+    await page.goto(`${baseUrl}/student/ai-teacher?session=31`, { waitUntil: 'domcontentloaded' })
+    const loaded = selector => page.waitForFunction(sel => !!document.querySelector(sel)?.naturalWidth, { timeout: 8000 }, selector)
+    await loaded('.msg-att-img')
+    await page.click('.msg-att-img')
+    await loaded('.lightbox-img')
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await loaded('.msg-att-img')
+    assert.equal(new URL(page.url()).searchParams.get('session'), '31')
+    assert.ok(imageRequests.length >= 3, 'conversation thumbnail, enlarged preview and reload each load the image')
+    assert.ok(imageRequests.every(value => value === 'Bearer fixture-coach-image-session'))
+  } finally {
+    await browser.close()
+  }
+})
