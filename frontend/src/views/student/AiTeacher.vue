@@ -2378,7 +2378,7 @@ async function createNewSession(initialQuestion?: string): Promise<boolean> {
       if (!session) return false
       composer.forget(scope)
       currentSubject.value = session.subject || ''
-      if (payload.initialTextbookQuestion !== undefined) {
+      if (payload.initialTextbookQuestion !== undefined || (payload.learningProjectId && session.selectedKbIds != null)) {
         selectedKBs.value = parseSessionKbIds(session.selectedKbIds).map(id => availableKBs.value.find(k => k.id === id) || { id, name: '教材', studentUsable: false })
       }
       isNewSessionDraft.value = false

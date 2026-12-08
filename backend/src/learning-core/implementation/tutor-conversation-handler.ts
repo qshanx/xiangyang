@@ -151,12 +151,15 @@ export class TutorConversationHandler {
       }
     }
     const project = command.learningProjectId !== undefined
-      ? await this.learningProjects?.resolve(learnerId, command.learningProjectId, command.learningProjectVersion!) : null
+      ? await this.learningProjects?.resolve(
+        learnerId, command.learningProjectId, command.learningProjectVersion!,
+        command.knowledgeBaseRefs?.map(ref => Number(ref.slice('knowledge-base:'.length))),
+      ) : null
     if (command.learningProjectId !== undefined && !project) throw new LearningCoreError('dependency_unavailable', '学习项目暂不可用')
     const requestedModelId = command.modelRef ? Number(command.modelRef.slice('model:'.length)) : null
     let modelId = requestedModelId && await this.isModelAvailable(requestedModelId) ? requestedModelId : null
     if (!modelId) modelId = await this.firstAvailableModel()
-    let requested = command.knowledgeBaseRefs ?? project?.kbIds.map(id => `knowledge-base:${id}`)
+    let requested = project ? project.kbIds.map(id => `knowledge-base:${id}`) : command.knowledgeBaseRefs
     let catalog: AvailableLearningMaterial[] | undefined
     let grade = command.grade
     if (requested === undefined && !project && command.initialTextbookQuestion && this.contentCatalog) {

@@ -149,6 +149,7 @@ Gateway 的 `AI_GATEWAY_MODEL_ROUTES` direct 路由新增可选布尔 `disableTh
 - `POST /student/learning-projects`：`{name}` 与 `idempotency-key`，按学生隔离重放。
 - `PATCH /student/learning-projects/:id`：`{name,kbIds,requirements,version}`；所有权与教材授权复核、乐观锁冲突拒绝。项目名最长 80 字、教材最多 20 项、要求最长 2000 字。
 - V1 创建对话追加可选 `learningProjectId`、`learningProjectVersion`，服务端保存项目教材/学习要求快照；显式 `kbIds:[]` 表示不引用教材。创建请求支持同键重放，内容变更需新键。
+- 历史隔离教材不可用时，项目列表与新建项目对话按隔离回执解析同版正式教材。来源、书名、年级、学科、教材及版本须一致，正式条目须已发布且对当前学生可用。读取和创建会话不会改写项目绑定。主动保存项目设置以当前界面选择为准，显式取消选书和历史会话快照保持原语义。
 - V1 会话投影追加 `learningProjectId`、`learningRequirements`；原教师 `projectId` 不变。省略 subject 读取所有学科会话；旧会话维持原范围，不自动归入项目。
 
 仅应用到本地实现；上线须先应用追加 migration，回退应用时保留新增数据，具体见学习项目验收文档。

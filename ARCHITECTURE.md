@@ -158,7 +158,7 @@ StudentService 在普通 V1 SSE 生成前锁定本人 ChatSession，先写入用
 
 ## 私人学习项目（2026-09-10，本地实现）
 
-`LearningProjects` 由 LearningRuntime 组装私有 Prisma owner，持有 `StudentLearningProject` 的学生归属、默认教材、学习要求和乐观锁版本。学生 Controller 仅通过 public/v1 Interface 调用；不能复用教师教学方案 `Project` 的权限含义。教材发现与校验复用 `ContentCatalog.listAvailableForLearner`。
+`LearningProjects` 由 LearningRuntime 组装私有 Prisma owner，持有 `StudentLearningProject` 的学生归属、默认教材、学习要求和乐观锁版本。学生 Controller 仅通过 public/v1 Interface 调用；不能复用教师教学方案 `Project` 的权限含义。教材发现与校验复用 `ContentCatalog.listAvailableForLearner`。项目读取和新建对话可把已登记的历史隔离教材解析为授权可用的同版正式教材，读取列表和创建会话都不回写项目，只有主动保存项目设置才会保存界面当前所选教材。
 
 V1 `TutorConversationHandler` 创建时复核项目所有者、版本与教材，将项目 ID、教材 ID、学习要求快照写入原 `ChatSession`。同学生的创建请求键唯一，指纹冲突拒绝；项目更新不改写历史会话。`StudentService` 仅把当前会话快照作为学生偏好加入模型历史，不合并其他对话，也不提升为系统指令。AI Gateway 仍无状态。迁移与本地验证见 `docs/specs/ai-coach-learning-projects-verification.md`。
 
