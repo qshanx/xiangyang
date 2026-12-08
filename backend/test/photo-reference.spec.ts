@@ -301,3 +301,29 @@ test('clearing a candidate card invalidates its old reference without classifyin
     await f.owner.onModuleDestroy()
   }
 })
+
+test('expired batch admits only bounded selected-region work and shares the original lock', async () => {
+  const f = fixture()
+  const startedAt = Date.now() - 600_001
+  await f.prisma.photoStudyReceipt.create({ data: { userId: 7, operation: 'batch:model:batch', requestId: 'budget', result: { startedAt } } })
+  const never = async () => { assert.fail('blocked requests must not run model work') }
+  await assert.rejects(f.owner.withBudget(7, 'batch', 2, never), /10分钟预算/)
+  const hold = deferred<void>()
+  let attempts = 0
+  const first = f.owner.withBudget(7, 'batch', 2, async (_signal, budget) => {
+    assert.ok(budget && budget.deadlineAt > Date.now() && budget.deadlineAt <= Date.now() + 45_000)
+    attempts++
+    return hold.promise
+  }, 'selected-region')
+  await until(() => attempts === 1)
+  try {
+    await assert.rejects(f.owner.withBudget(7, 'batch', 2, never, 'selected-region'), /本批次正在识别/)
+  } finally { hold.resolve(); await first }
+  await assert.rejects(f.owner.withBudget(7, 'batch', 2, never), /10分钟预算/)
+  for (let i = 1; i < 13; i++) {
+    await f.owner.withBudget(7, 'batch', 2, async () => { attempts++ }, 'selected-region')
+  }
+  assert.deepEqual(f.budget(), { startedAt, recoveryAttempts: 13 })
+  await assert.rejects(f.owner.withBudget(7, 'batch', 2, never, 'selected-region'), /补扫次数已用完/)
+  assert.equal(attempts, 13)
+})

@@ -1193,20 +1193,44 @@ test('desktop solve uses the full page, keeps right-column options and starts on
   } finally { await f.close() }
 })
 
-test('incremental transcription sends only the selected image range and retains its source', { skip: !url, timeout: 20000 }, async () => {
+test('incremental transcription recovers an expired batch using only the selected range and replays without spending budget', { skip: !url, timeout: 20000 }, async () => {
   const f = await fixture()
   try {
     const batch = await f.stage(), pageId = batch.pages[0].id
+    const prior = await f.agent.transcribeIncremental(f.user.id, pageId, { expectedBatchRevision: batch.revision, requestId: randomUUID() }, () => {})
+    assert.equal(prior.candidates.length, 1)
+    const original = prior.candidates[0]
+    const second = question('q2')
+    second.card.title = '计算 2+2'
+    f.setResponse({ questions: [second] })
     const rect = { x: 0, y: 0, width: 16, height: 24 }
-    const result = await f.agent.transcribeIncremental(f.user.id, pageId, { expectedBatchRevision: batch.revision, requestId: randomUUID() }, () => {}, rect)
-    const content = f.calls[0].messages.flatMap(message => Array.isArray(message.content) ? message.content : [])
+    const startedAt = Date.now() - 600_001
+    const leaseKey = { userId: f.user.id, operation: `batch:model:${batch.id}`, requestId: 'budget' }
+    await f.prisma.photoStudyReceipt.update({ where: { userId_operation_requestId: leaseKey }, data: { result: { startedAt } } })
+    const previousCalls = f.calls.length
+    const command = { expectedBatchRevision: prior.revision, requestId: randomUUID() }
+    await assert.rejects(f.agent.transcribeIncremental(f.user.id, pageId, command, () => {}), /本页已有题目/)
+    assert.equal(f.calls.length, previousCalls)
+    const result = await f.agent.transcribeIncremental(f.user.id, pageId, command, () => {}, rect)
+    const content = f.calls[previousCalls].messages.flatMap(message => Array.isArray(message.content) ? message.content : [])
     const image = content.find(part => part.type === 'image_url')
     assert.ok(image && image.type === 'image_url')
     const dimensions = await sharp(Buffer.from(image.image_url.url.split(',')[1], 'base64')).metadata()
     assert.equal(dimensions.width, rect.width); assert.equal(dimensions.height, rect.height)
-    assert.deepEqual(result.candidates[0].regions, [{ pageId, rect }])
+    assert.deepEqual(result.candidates.find(item => item.id === original.id)?.card, original.card)
+    assert.equal(result.candidates.find(item => item.id === original.id)?.revision, original.revision)
+    assert.equal(result.candidates.length, 2)
+    const added = result.candidates.find(item => item.source?.questionNo === '2')!
+    assert.deepEqual(added.regions, [{ pageId, rect }])
+    assert.deepEqual(result.pages[0].agent?.visibleCandidateIds, [original.id, added.id])
     assert.deepEqual(result.pages[0].agent?.region, rect)
     assert.equal(validAgentView(JSON.parse(JSON.stringify(result))), true)
+    const calls = f.calls.length
+    const replay = await f.agent.transcribeIncremental(f.user.id, pageId, command, () => {}, rect)
+    assert.deepEqual(replay.candidates.map(item => item.id), result.candidates.map(item => item.id))
+    assert.equal(f.calls.length, calls)
+    const receipt = await f.prisma.photoStudyReceipt.findUniqueOrThrow({ where: { userId_operation_requestId: leaseKey } })
+    assert.deepEqual(receipt.result, { startedAt, recoveryAttempts: 1 })
   } finally { await f.close() }
 })
 
