@@ -355,3 +355,40 @@ test('original-paper review reports only evidenced numbered parts without gradin
   assert.deepEqual(pendingPhotoParts('式子 (1)+ (2)', answer, reference, true), [])
   assert.deepEqual(pendingPhotoParts('(1)题\n(1)重复 (2)题', answer, reference, true), [])
 })
+
+test('desktop pending review pairs all five line-joined reference answers without changing any judgement', () => {
+  const stem = '共同条件\n（1）第一问\n（2）第二问\n（3）第三问\n（4）第四问\n（5）第五问'
+  const answer = '（1）$8$\n（2）$-7$\n（3）$5$\n（4）$3/4$\n（5）$6$'
+  const reference = '（1）$8$；（2）$7$；（3）$5$；（4）$3/4$；（5）$6$'
+  assert.deepEqual(pendingPhotoParts(stem, answer, reference, true), [
+    { number: '1', message: '转录与参考答案一致' },
+    { number: '2', message: '请对照原图核对原作答' },
+    { number: '3', message: '转录与参考答案一致' },
+    { number: '4', message: '转录与参考答案一致' },
+    { number: '5', message: '转录与参考答案一致' },
+  ])
+  assert.equal(pendingPhotoParts(stem, answer, reference, false)[3].message, '请对照原图核对原作答')
+  assert.equal(pendingPhotoParts(stem, answer.replace('（3）$5$\n', ''), reference, true)[2].message, '未确认这小问的原作答')
+})
+
+test('desktop pending review will not split arithmetic, unverified numbering, or the student answer into reference parts', () => {
+  const stem = '共同条件\n（1）第一问\n（2）第二问'
+  const answer = '（1）$8$\n（2）$9$'
+  const missing = '缺少可对照的参考答案'
+  for (const reference of [
+    '（1）$8；（2）9$',
+    '（1）$8$；（2）$9$；（2）$10$',
+    '（1）$8$；（3）$10$',
+    '（1）$8$ 以及（2）$9$',
+    '（1）$8\\$；（2）$9$',
+  ]) assert.equal(pendingPhotoParts(stem, answer, reference, true)[1].message, missing, reference)
+  assert.equal(pendingPhotoParts(stem, '（1）$8$；（2）$9$', '（1）$8$；（2）$9$', true)[1].message, '未确认这小问的原作答')
+  assert.deepEqual(pendingPhotoParts('目标是（1）$8$；（2）$9$', answer, '（1）$8$；（2）$9$', true), [])
+})
+
+test('math content in a joined reference does not create an extra part marker', () => {
+  const stem = '（1）第一问\n（2）第二问'
+  const firstReference = '$8；（2）9$'
+  const checked = pendingPhotoParts(stem, `（1）${firstReference}\n（2）$10$`, `（1）${firstReference}；（2）$10$`, true)
+  assert.deepEqual(checked.map(part => part.message), ['转录与参考答案一致', '转录与参考答案一致'])
+})

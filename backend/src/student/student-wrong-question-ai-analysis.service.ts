@@ -1,6 +1,7 @@
 import { solvePhotoPracticeSet, solvePhotoPracticeSetCardinality } from './photo-study/photo-practice-set'
-import { detectPhotoPracticeAngleAmbiguity, detectPhotoPracticeSegmentOverlapContradiction, detectPhotoPracticeTranslationContradiction, solvePhotoPracticeRotation } from './photo-study/photo-practice-rotation'
+import { detectPhotoPracticeAngleAmbiguity, detectPhotoPracticeRightVertexContradiction, detectPhotoPracticeSegmentOverlapContradiction, detectPhotoPracticeTranslationContradiction, solvePhotoPracticeRotation } from './photo-study/photo-practice-rotation'
 import { missingTriangleBoardOrientation } from './photo-study/photo-practice-triangle-board'
+import { detectPhotoPracticeSquareAdjacentArcsContradiction } from './photo-study/photo-practice-square-arcs'
 import { solvePhotoPracticeInterval } from './photo-study/photo-practice-interval'
 import { checkPhotoPracticeLengthBlank, solvePhotoPracticeLengthChoice } from './photo-study/photo-practice-length'
 import { checkPhotoPracticePlaceValueBlank, readPhotoPracticePlaceValueDigits } from './photo-study/photo-practice-place-value'
@@ -1344,6 +1345,10 @@ export class StudentWrongQuestionAiAnalysisService {
             && missingTriangleBoardOrientation(result.question.prompt, diagram)) {
             throw new WrongQuestionDialogueValidationError('question.rotation.initial_orientation_required')
           }
+          if (desktopPracticeDeadline && (result.question.questionType === 'single_choice' || result.question.questionType === 'fill_blank')
+            && detectPhotoPracticeRightVertexContradiction(result.question.prompt)) {
+            throw new WrongQuestionDialogueValidationError('question.rotation.right_vertex_contradiction')
+          }
           if (desktopPracticeDeadline && result.question.questionType === 'fill_blank'
             && !diagram && !result.question.requireReason && (result.question.blanks?.length ?? 1) === 1) {
             const length = checkPhotoPracticeLengthBlank(result.question.prompt, result.question.answer)
@@ -1352,6 +1357,9 @@ export class StudentWrongQuestionAiAnalysisService {
             }
           }
           if (desktopPracticeDeadline && result.question.questionType === 'single_choice') {
+            if (detectPhotoPracticeSquareAdjacentArcsContradiction(result.question.prompt)) {
+              throw new WrongQuestionDialogueValidationError('question.geometry.square_adjacent_arcs_contradiction')
+            }
             if (detectPhotoPracticeAngleAmbiguity(result.question.prompt, diagram)) {
               throw new WrongQuestionDialogueValidationError('question.rotation.angle_position_required')
             }
