@@ -58,6 +58,12 @@ bash scripts/local-ci.sh --check coach-agent # Agent 专项、构建与真实业
 
 还支持 `docs`、`ocr`、`coach-prompts`。显式选择仅用于诊断，不代表系统已证明其他组件不受影响。单一失败用例优先直接运行对应测试；直接启动测试不经过下面的排队器，不能同时启动多个大型套件。
 
+## 本机端口预检
+
+CI 计划包含浏览器、临时 PostgreSQL 或其他本机 HTTP 测试时，入口在安装依赖和构建前，通过当前执行权限尝试监听 `127.0.0.1` 的随机端口，成功后立即关闭。只查看计划、只构建、纯文档检查及直接复用有效证明时无需监听。诊断可直接用 `--check` 或 `--check-browser-file`，已有 PR 且需要绑定其远端 head 时才加 `--pr`。CI 自建临时测试服务，无需先启动或同步本地 staging。
+
+遇到 `FAIL loopback-preflight` 且日志有 `EPERM` 或 `EACCES`，在 Codex 为原 CI 命令申请本次执行所需的监听权限，或在已配置向阳 CI 的本机终端重跑原命令。阶段详情见报告目录的 `loopback-preflight.log`。预检失败会退出并沿用现有失败记录和证明规则。预检成功后照常执行计划中的检查和签名流程。
+
 ## 日常使用
 
 ```bash
