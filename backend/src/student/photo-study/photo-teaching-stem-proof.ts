@@ -22,10 +22,21 @@ function numberedStem(value: string) {
   return { number: match[1] || match[2], text: match[3] }
 }
 
-function normalizeStem(value: string, number: string) {
+function stemWithoutNumber(value: string, number: string) {
   const numbered = numberedStem(value)
-  const text = numbered?.number === number ? numbered.text : value
-  return normalize(text).replace(printedType, '').replace(/[。.]$/, '')
+  return (numbered?.number === number ? numbered.text : value).normalize('NFKC')
+}
+
+const compactStem = (text: string) => text.replace(/\s+/g, '').replace(printedType, '').replace(/[。.]$/, '')
+
+function sameStem(left: string, right: string): boolean {
+  const countUnderlines = (text: string) => text.match(/_+/g)?.length ?? 0
+  if (countUnderlines(left) !== countUnderlines(right)) return false
+  if (compactStem(left) === compactStem(right)) return true
+  // Escape literal backslashes before marking standalone blanks for width-insensitive comparison.
+  const normalizeBlankWidths = (text: string) =>
+    compactStem(text.replace(/\\/g, '\\\\').replace(/(^|\s)_+(?=\s|$)/g, '$1\\_'))
+  return normalizeBlankWidths(left) === normalizeBlankWidths(right)
 }
 
 /** Strong answer-page OCR can veto new candidates without a second model request. */
@@ -63,8 +74,9 @@ export function photoOcrConfirmsStem(layout: PhotoImageLayout | null, item: Phot
   })
   if (anchors.length !== 1) return false
   const anchor = anchors[0]
-  const text = normalizeStem(anchor.text, number)
-  if (anchor.line.confidence < 0.75 || text.length < 4 || text !== normalizeStem(item.card.title, number)) return false
+  const stem = stemWithoutNumber(anchor.text, number)
+  if (anchor.line.confidence < 0.75 || compactStem(stem).length < 4
+    || !sameStem(stem, stemWithoutNumber(item.card.title, number))) return false
   if (!item.card.options.length) return true
 
   const options = item.card.options.map(({ label, content }) =>
@@ -152,9 +164,10 @@ export async function confirmPhotoTeachingStems(reader: BoundReader, image: { mi
     if (unnumbered ? !singleProposedStem || questions.length !== 1 : normalizeNumber(item.questionNo) !== number) continue
     const visible = decodePhotoReviewCard({ ...question.card, title: item.title, options: item.options })
     if (!visible || unnumbered && (numberedStem(visible.title) || numberedStem(question.card.title))) continue
-    const text = normalizeStem(visible.title, number)
+    const stem = stemWithoutNumber(visible.title, number)
+    const text = compactStem(stem)
     if (!text || /^(?:作答|续答|解答)(?:[:：]|$)/.test(text) || answerHeading.test(text)
-      || text !== normalizeStem(question.card.title, number) || visible.options.length !== question.card.options.length
+      || !sameStem(stem, stemWithoutNumber(question.card.title, number)) || visible.options.length !== question.card.options.length
       || !visible.options.every(({ label, content }, index) => normalize(label) === normalize(question.card.options[index].label)
         && normalize(content) === normalize(question.card.options[index].content))) continue
     try { validateRect(item.rect as Rect, 1000, 1000) } catch { continue }

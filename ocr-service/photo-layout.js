@@ -22,7 +22,7 @@ async function recognizePhotoLayout(imagePath, options) {
   const controller = new AbortController()
   let timer, worker, finished = false
   const work = async () => {
-    if (options.platform === 'darwin' && !options.angleChoices) {
+    if (options.platform === 'darwin' && !options.angleChoices && !options.desktopTeachingPage) {
       try {
         const pages = await options.runAppleVisionBatch([imagePath], controller.signal)
         controller.signal.throwIfAborted()
@@ -33,7 +33,9 @@ async function recognizePhotoLayout(imagePath, options) {
     // The production subprocess contains model loading and its WASM worker.
     // Killing it also ends initialization, which createWorker cannot cancel.
     if (!options.createWorker) {
-      const args = [__filename, imagePath, ...(options.angleChoices ? ['--angle-choices'] : [])]
+      const args = [__filename, imagePath]
+      if (options.angleChoices) args.push('--angle-choices')
+      else if (options.desktopTeachingPage) args.push('--desktop-teaching-page')
       const output = JSON.parse(await runPhotoProcess(process.execPath, args, controller.signal))
       return options.angleChoices ? output.map(photoLayout) : photoLayout(output)
     }
@@ -42,7 +44,7 @@ async function recognizePhotoLayout(imagePath, options) {
     const ready = await options.createWorker('chi_sim+eng')
     if (finished) { await ready.terminate(); controller.signal.throwIfAborted() }
     worker = ready
-    const result = await worker.recognize(imagePath)
+    const result = await recognizePage(worker, imagePath, options.desktopTeachingPage, controller.signal)
     controller.signal.throwIfAborted()
     if (!Array.isArray(result?.data?.lines) || !image.width || !image.height) throw new Error('PHOTO_LAYOUT_UNAVAILABLE')
     return photoLayout(tesseractRows(result.data.lines, image))
@@ -58,6 +60,19 @@ async function recognizePhotoLayout(imagePath, options) {
     ])
   } catch (error) { controller.signal.throwIfAborted(); throw error }
   finally { finished = true; clearTimeout(timer); if (worker) await worker.terminate() }
+}
+
+async function recognizePage(worker, imagePath, desktopTeachingPage, signal) {
+  if (!desktopTeachingPage) return worker.recognize(imagePath)
+  await worker.setParameters({ tessedit_pageseg_mode: '3' })
+  signal?.throwIfAborted()
+  const result = await worker.recognize(imagePath)
+  signal?.throwIfAborted()
+  if (result?.data?.lines?.length !== 0) return result
+  // The automatic layout may miss sparse single-line uploads.
+  await worker.setParameters({ tessedit_pageseg_mode: '6' })
+  signal?.throwIfAborted()
+  return worker.recognize(imagePath)
 }
 
 function runPhotoProcess(binary, args, signal, maxBuffer = 2 * 1024 * 1024) {
@@ -133,7 +148,7 @@ if (require.main === module) {
         process.stdout.write(JSON.stringify(layouts))
         return
       }
-      const result = await worker.recognize(imagePath)
+      const result = await recognizePage(worker, imagePath, process.argv[3] === '--desktop-teaching-page')
       process.stdout.write(JSON.stringify(tesseractRows(result.data.lines, image)))
     } finally { await worker.terminate() }
   })().catch(() => { process.stderr.write('PHOTO_LAYOUT_UNAVAILABLE\n'); process.exitCode = 1 })

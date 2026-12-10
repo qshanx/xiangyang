@@ -177,7 +177,10 @@ export class PhotoPageAgentService {
         abort.signal.addEventListener('abort', stopLocation, { once: true })
         const teachingStemProof = !!onCandidate && wholePageTeachingBatch(initial.batch)
         let recognitionLayout: PhotoImageLayout | null = null
-        const readLayout = onCandidate && this.ocr ? this.ocr.recognizeImageLayout(image, locationAbort.signal).then(layout => recognitionLayout = layout) : null
+        const readLayout = onCandidate && this.ocr
+          ? this.ocr.recognizeImageLayout(image, locationAbort.signal, teachingStemProof && !selected ? 'desktop-teaching-page' : undefined)
+            .then(layout => recognitionLayout = layout)
+          : null
         let ocrFallback: { layout: PhotoImageLayout; locations: []; width: number; height: number } | null = null
         const location = readLayout ? this.locateForIncremental(image, locationAbort.signal, readLayout, (layout, width, height) => { ocrFallback = { layout, width, height, locations: [] } }) : Promise.resolve(null)
         state.binding = prepared.binding
