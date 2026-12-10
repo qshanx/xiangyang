@@ -177,8 +177,7 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
   let crossPage = false
   let missingFormatProof = false
   const originalStemImage = process.env.PHOTO_1066_STEM_IMAGE
-  const originalStemLayout = process.env.PHOTO_1066_STEM_LAYOUT
-  const englishLayout = originalStemLayout ? JSON.parse(await readFile(originalStemLayout, 'utf8')) : null
+  const answerOnlyImage = join(__dirname, '../../docs/acceptance/photo-two-entry/images/C-02.png')
   const englishStem = 'Mia ____ home yesterday.'
   const englishExplanation = '## 原题条件\n\nMia ____ home yesterday.\n\n## 解题思路\n\n时间标志词 yesterday 表示过去，选 B. walked。'
   const englishOptions = ['walk', 'walked', 'walks', 'walking'].map((content, index) => ({ label: 'ABCD'[index], content }))
@@ -187,19 +186,28 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
     card: { title: englishStem, type: 'single_choice', subject: '英语', userAnswer: '', options: englishOptions },
   }
   const englishObserved: string[] = []
+  const negativeObserved: string[] = []
+  let resolveAnswerOcr: (() => void) | undefined
   const fetcher: typeof probe.fetcher = async (destination, options) => {
     const body = JSON.parse(String(options?.body))
     const loopResponse = learningLoopModel?.(body)
     if (loopResponse) return loopResponse
     const hasTool = (name: string) => body.tools?.some((tool: any) => tool.function.name === name)
-    if (sample === '1066-stem-proof') {
+    if (sample.startsWith('1066-')) {
       const system = String(body.messages[0].content)
       if (hasTool('propose_page_questions')) {
         assert.ok(body.messages.at(-1).content.some((part: { type: string }) => part.type === 'image_url'))
+        const printedStemVisible = sample !== '1066-answer-only'
+        const supportsDirectRead = JSON.stringify(body.tools).includes('printedStemVisible')
+        if (sample !== '1066-stem-proof') assert.ok(supportsDirectRead)
+        let proposal = supportsDirectRead ? { ...englishProposal, printedStemVisible } : englishProposal
+        if (sample === '1066-missing-options') {
+          proposal = { ...proposal, card: { ...proposal.card, title: '从下列四个选项中选出正确答案。', options: englishOptions.slice(0, 2) } }
+        }
         englishObserved.push('image-proposal')
         return photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, finish_reason: 'tool_calls', delta: { tool_calls: [{
           index: 0, id: 'english-photo-proposal', type: 'function',
-          function: { name: 'propose_page_questions', arguments: JSON.stringify({ questions: [englishProposal] }) },
+          function: { name: 'propose_page_questions', arguments: JSON.stringify({ questions: [proposal] }) },
         }] } }] }])
       }
       if (hasTool('confirm_page_question_stems')) {
@@ -210,7 +218,18 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
         return Response.json({ choices: [{ message: { content: '{"questions":[]}' }, finish_reason: 'stop' }] })
       }
       if (system.includes('逐题验算依据')) {
+        if (sample === '1066-missing-options' || sample === '1066-answer-only') assert.fail('a rejected stem cannot be sent for an independent answer')
+        if (sample === '1066-late-answer-ocr') {
+          assert.ok(resolveAnswerOcr)
+          negativeObserved.push('reference-started')
+          resolveAnswerOcr()
+          await new Promise(resolve => setImmediate(resolve))
+          negativeObserved.push('reference-returned')
+        }
         englishObserved.push('independent-answer')
+        assert.deepEqual(JSON.parse(body.messages.at(-1).content), { questions: [{
+          questionKey: 'mia', title: englishStem, type: 'single_choice', options: englishOptions,
+        }] })
         return Response.json({ choices: [{ message: { content: JSON.stringify({ results: [
           { questionKey: 'mia', solvable: true, correctAnswer: 'B', analysis: 'yesterday 对应一般过去时。' },
         ] }) }, finish_reason: 'stop' }] })
@@ -511,10 +530,17 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
   const photos = new PhotoStudyService(prisma, notebooks, owner, uploads, refs)
   const ocr: Pick<OcrService, 'recognizeImageLayout' | 'recognizeAngleChoiceLayouts'> = {
     recognizeImageLayout: async (image, _signal, scope) => {
+      if (sample === '1066-late-answer-ocr') {
+        await new Promise<void>(resolve => { resolveAnswerOcr = resolve })
+        negativeObserved.push('answer-ocr-returned')
+        return { version: 1, coordinateSpace: 'normalized_1000', lines: [
+          '第3题作答：', '（1）设宽为x厘米', '2×(x+x+3)=26', '所以宽为5厘米，长为8厘米', '（2）面积=8×5=40平方厘米',
+        ].map((text, id) => ({ id, text, rect: { x: 100, y: 200 + id * 25, width: 400, height: 22 }, confidence: 0.99 })) }
+      }
       if (sample !== '1066-stem-proof') return null
       assert.equal(scope, 'desktop-teaching-page')
       englishObserved.push('ocr-layout:' + createHash('sha256').update(image.data).digest('hex'))
-      return englishLayout
+      return null
     },
     async recognizeAngleChoiceLayouts() {
       assert.equal(sample, 'cropped-previous-choices')
@@ -600,7 +626,7 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
       document.addEventListener('click', event => { const element = event.target as Element; (window as any).__photoTestClicks.push({ tag: element.tagName, button: element.closest('button')?.textContent?.trim().slice(0, 100) || null }) }, true)
     }, token, new URL(base).origin)
     await page.setViewport({ width: 1440, height: 900 })
-    if (originalStemImage && originalStemLayout) await t.test('#1066 numbered English source opens the desktop learning map with all four original options', async t => {
+    if (originalStemImage) await t.test('#1066 numbered English photo opens the learning map without OCR or a second stem read', async t => {
       sample = '1066-stem-proof'
       const reportDir = join(evidence, '1066-stem-proof')
       await mkdir(reportDir, { recursive: true })
@@ -608,8 +634,16 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
       assert.equal(hash, '3a97a320a9daf7fb370f7be5fa97e32fa2347f589d226ef15130fcf40f8a8221')
       await page.goto(base + '/student/wrong-book', { waitUntil: 'domcontentloaded' })
       await page.waitForSelector('.header-actions .capture-action.upload', { visible: true })
+      const recordingPath = process.env.PHOTO_1066_STEM_RECORDING
+      const pauseForRecording = () => recordingPath ? new Promise(resolve => setTimeout(resolve, 1_200)) : undefined
+      if (recordingPath) {
+        const recording = await page.screencast({ path: recordingPath, fps: 15, overwrite: true })
+        t.after(() => recording.stop())
+      }
+      await pauseForRecording()
       await page.click('.header-actions .capture-action.upload')
       await page.waitForFunction(() => new URL(location.href).searchParams.get('mode') === 'teacher')
+      await pauseForRecording()
       const receipt = page.waitForResponse(response => response.request().method() === 'POST' && /\/batches\/[^/]+\/pages$/.test(new URL(response.url()).pathname))
       await (await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')).uploadFile(originalStemImage)
       assert.equal((await receipt).status(), 201)
@@ -625,24 +659,59 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
         t.diagnostic(JSON.stringify({ upload: 201, hash, state: batch.pages[0]?.agent, candidateCount: batch.candidates.length, englishObserved }))
         assert.equal(batch.pages[0]?.agent?.status, 'ready', batch.pages[0]?.agent?.message)
         assert.equal(batch.candidates.length, 1)
-        assert.ok(!englishObserved.includes('secondary-image-read-unavailable'), 'matching OCR should independently establish the original stem')
+        assert.ok(englishObserved.includes('independent-answer'))
+        assert.ok(!englishObserved.includes('secondary-image-read-unavailable'))
         assert.equal(batch.candidates[0].card.title, englishStem)
         assert.deepEqual(batch.candidates[0].card.options, englishOptions)
         assert.equal(batch.candidates[0].source.pageId, batch.pages[0].id)
-        await (await page.waitForSelector('.desktop-record .start-learning:not(:disabled)')).click()
+        const startLearning = await page.waitForSelector('.desktop-record .start-learning:not(:disabled)')
+        await pauseForRecording()
+        await startLearning.click()
         await page.waitForFunction(() => document.querySelector('.photo-session-coach .learning-map .rich-copy')?.textContent?.includes('yesterday'))
         const sessionPath = 'photo-study/sessions/' + new URL(page.url()).pathname.split('/').at(-1) + '/coaching'
         const saved = (await call(sessionPath)).learningMap
         assert.match(saved.content, /B. walked/)
         await page.screenshot({ path: join(reportDir, 'learning-map.png') })
+        await pauseForRecording()
         await page.reload({ waitUntil: 'domcontentloaded' })
         await page.waitForFunction(() => document.querySelector('.photo-session-coach .learning-map .rich-copy')?.textContent?.includes('yesterday'))
         assert.deepEqual((await call(sessionPath)).learningMap, saved)
         await page.screenshot({ path: join(reportDir, 'refresh.png') })
+        await pauseForRecording()
       } catch (error) {
         await page.screenshot({ path: join(reportDir, 'failure.png') })
         throw error
       }
+    })
+    for (const [scenario, label, image, message] of [
+      ['1066-answer-only', 'a standalone answer continuation cannot persist a speculative question', answerOnlyImage, '请补拍原题'],
+      ['1066-late-answer-ocr', 'answer-only evidence received while checking the reference still prevents a new card', answerOnlyImage, '本页只有作答'],
+      ['1066-missing-options', 'a question that explicitly requires four choices cannot be solved with only two', join(__dirname, '../../docs/acceptance/photo-two-entry/images/F-missing-options.png'), '请补拍原题'],
+    ] as const) await t.test('#1066 ' + label, async t => {
+      sample = scenario
+      const check = await browser.newPage()
+      check.on('dialog', (dialog: any) => dialog.type() === 'beforeunload' ? dialog.accept() : dialog.dismiss())
+      t.after(() => check.close())
+      await check.evaluateOnNewDocument((jwt: string) => {
+        localStorage.setItem('xy-token', jwt); localStorage.setItem('xy-role', 'student')
+      }, token)
+      await check.setViewport({ width: 1440, height: 900 })
+      const hash = createHash('sha256').update(await readFile(image)).digest('hex')
+      if (image === answerOnlyImage) assert.equal(hash, '665ea339c5af0effa723a407c1d09982d0081859ed4305c0de725056eb9caf66')
+      await check.goto(base + '/student/photo-study?mode=teacher', { waitUntil: 'domcontentloaded' })
+      await (await check.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')).uploadFile(image)
+      await check.waitForFunction((copy: string) => document.body.innerText.includes(copy), {}, message)
+      const batchPath = 'photo-study/batches/' + new URL(check.url()).searchParams.get('batch')
+      const batch = await call(batchPath)
+      assert.equal(batch.pages[0].agent.status, 'uncertain')
+      assert.deepEqual(batch.candidates, [])
+      assert.equal(await prisma.photoStudyCandidate.count({ where: { batchId: batch.id } }), 0)
+      if (scenario === '1066-late-answer-ocr') assert.deepEqual(negativeObserved, ['reference-started', 'answer-ocr-returned', 'reference-returned'])
+      await check.reload({ waitUntil: 'domcontentloaded' })
+      await check.waitForFunction((copy: string) => document.body.innerText.includes(copy), {}, message)
+      assert.deepEqual((await call(batchPath)).candidates, [])
+      t.diagnostic(JSON.stringify({ hash, status: batch.pages[0].agent.status, candidateCount: 0 }))
+      await check.screenshot({ path: join(evidence, scenario + '.png') })
     })
     sample = 'desktop'
 
