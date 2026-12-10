@@ -325,8 +325,8 @@ export class PhotoPageAgentService {
                 '容量按题卡计数。先核对每栏每组都已覆盖，不得按局部题号数到上限就截掉剩余题目。',
               ] : []),
               '在同一次工具调用中，按页内顺序逐题输出。第 1 题必须最先完整闭合，而且只写 questionKey、questionNo、card、answerStatus、complete、missing' +
-                (teachingStemProof ? '、printedStemVisible' : '') + ' 和 assessment；先写 assessment:{"verdict":"pending","correctAnswer":"","analysis":""} 占位，不写推导。题干、题号、选项和学生原作答完整后再写下一题。全部题面都闭合后，按同一 questionKey 补齐 assessment：先写简短推导 analysis，再以其结论填写 correctAnswer，最后对照学生原作答填写 verdict。保留分数、负号和括号。不要将学生手写结果当成参考答案。手写不清，或步骤与结果不一致而无法确定时，标 pending 并说明不确定之处，不猜造。无需第二次模型调用，不调用数学程序验算，不强制第二遍识别。必须调用 propose_page_questions 一次提交本页全部题目（包括判对和待判断）。独立编号的计算小题各自形成一张候选卡，不能把整张计算卷合成一题；题目内依赖共同条件的分问须保留共同题干，不能割裂。每题 questionKey 在本页唯一，按页内顺序命名 q1/q2 等，questionNo 保留原题号。未作答、条件不完整或图形题标 pending，不判学生错误。complete 和 missing 仅描述题面完整性；学生空白或未写完用 answerStatus=blank/partial，原因写入 analysis，题面完整时 complete=true 且 missing=[]；不支持的题写明 missing。整页无法转录或超过剩余容量则调用 report_uncertain。工具只保存草稿，不代表正式收录。',
-              ...(teachingStemProof ? [
+                (desktopWholePage ? '、printedStemVisible' : '') + ' 和 assessment；先写 assessment:{"verdict":"pending","correctAnswer":"","analysis":""} 占位，不写推导。题干、题号、选项和学生原作答完整后再写下一题。全部题面都闭合后，按同一 questionKey 补齐 assessment：先写简短推导 analysis，再以其结论填写 correctAnswer，最后对照学生原作答填写 verdict。保留分数、负号和括号。不要将学生手写结果当成参考答案。手写不清，或步骤与结果不一致而无法确定时，标 pending 并说明不确定之处，不猜造。无需第二次模型调用，不调用数学程序验算，不强制第二遍识别。必须调用 propose_page_questions 一次提交本页全部题目（包括判对和待判断）。独立编号的计算小题各自形成一张候选卡，不能把整张计算卷合成一题；题目内依赖共同条件的分问须保留共同题干，不能割裂。每题 questionKey 在本页唯一，按页内顺序命名 q1/q2 等，questionNo 保留原题号。未作答、条件不完整或图形题标 pending，不判学生错误。complete 和 missing 仅描述题面完整性；学生空白或未写完用 answerStatus=blank/partial，原因写入 analysis，题面完整时 complete=true 且 missing=[]；不支持的题写明 missing。整页无法转录或超过剩余容量则调用 report_uncertain。工具只保存草稿，不代表正式收录。',
+              ...(desktopWholePage ? [
                 '每道候选填写 printedStemVisible。只有从当前图片看到并逐字转录原题题干才填 true。原有空位和符号照图抄写，选择题选项的 label 只写 A、B、C、D 等原标记，不带句点或括号。',
                 '只有作答、解析、算式、孤立选项或配图时，不得据此反推题干或创建新题。有可确认归属的续答或配图按续页规则提交；无法确认原题或续页归属时调用 report_uncertain。',
               ] : []),
