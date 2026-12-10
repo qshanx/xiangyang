@@ -222,6 +222,31 @@ step() {
     return 1
   fi
 }
+config_group=
+if [[ "$retry_failed" == false && "$LOCAL_CI_SCOPE" == partial && "$LOCAL_CI_COMPONENTS" == config ]]; then
+  config_group=$(printf '%s' "$plan" | node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>console.log(JSON.parse(s).configGroup||""))')
+fi
+needs_loopback=false
+case ",$LOCAL_CI_COMPONENTS," in
+  *,backend,*|*,backend-*,*|*,frontend,*|*,frontend-*,*|*,browser-file,*|*,*-postgres,*|*,desktop-smoke,*|*,coach-agent,*|*,learning-report,*|*,read-aloud,*|*,gateway,*|*,ocr,*|*,release-flow,*|*,full,*)
+    needs_loopback=true ;;
+  *,config,*)
+    case "$config_group" in review|staging) ;; *) needs_loopback=true ;; esac ;;
+esac
+if [[ "$needs_loopback" == true ]]; then
+  step loopback-preflight node -e '
+    const server = require("node:net").createServer()
+    server.once("error", error => {
+      console.error(`本地 CI 无法监听 127.0.0.1 的随机端口（${error.code ?? error.message}）。`)
+      if (error.code === "EPERM" || error.code === "EACCES") {
+        console.error("请在 Codex 中为原 CI 命令申请单次允许本机端口监听的执行权限，或在已配置向阳 CI 的本机终端重跑原命令。")
+      }
+      process.exitCode = 1
+    })
+    server.listen(0, "127.0.0.1", () => server.close())
+  ' || exit 1
+fi
+
 reuse_before=
 reuse_kind=backend
 if [[ -n "${LOCAL_CI_RELEASE_BASE:-}" && ",$LOCAL_CI_COMPONENTS," == *,frontend*,* && "${1:-}" != --check ]]; then
@@ -279,10 +304,8 @@ configuration_checks() {
     release_flow_checks
     return "$?"
   fi
-  local group
-  group=$(printf '%s' "$plan" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).configGroup||""))')
-  if [[ "$retry_failed" == false && "$LOCAL_CI_SCOPE" == partial && "$LOCAL_CI_COMPONENTS" == config && -n "$group" ]]; then
-    case "$group" in
+  if [[ -n "$config_group" ]]; then
+    case "$config_group" in
       review) step config-review node --test scripts/test/pr-agent-review.spec.mjs scripts/test/pr-agent-review-runtime.spec.mjs scripts/test/pr-review-hook.spec.mjs || result=1 ;;
       textbook) install_package backend; step config-textbook node --test scripts/test/textbook-deployment-verify.spec.mjs scripts/test/textbook-upload.spec.mjs scripts/test/import-verified-textbook-from-source-bundle.spec.mjs || result=1; step configuration-postgres bash scripts/local-ci-config.sh --postgres || result=1 ;;
       staging) step config-staging node --test scripts/test/local-staging.spec.mjs scripts/test/local-staging-snapshot.spec.mjs scripts/test/local-staging-lease.spec.mjs scripts/test/local-staging-provenance.spec.mjs || result=1 ;;
