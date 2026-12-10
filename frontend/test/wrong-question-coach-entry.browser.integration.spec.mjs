@@ -288,6 +288,37 @@ test('证明步骤分段加粗，桌面自然换行', {skip,timeout:20000}, asyn
  })
 })
 
+test('桌面单题辅导回复的动词表分隔相邻词，刷新后仍保持逐格显示', {skip,timeout:20000}, async()=>{
+  const content = [
+    '| 原形 | 过去式 | 原形 | 过去式 |',
+    '| --- | --- | --- | --- |',
+    '| be | was / were | catch | caught |',
+  ].join('\n')
+  await withConversation(content, async page => {
+    const selector = '.message.assistant > .rich-copy table'
+    const verifyTable = async () => {
+      await page.waitForSelector(selector)
+      const result = await page.$eval(selector, table => {
+        const cells = Array.from(table.tBodies[0].rows[0].cells)
+        const textBounds = cell => {
+          const range = document.createRange()
+          range.selectNodeContents(cell)
+          return range.getBoundingClientRect()
+        }
+        return {
+          values: cells.map(cell => cell.textContent),
+          gap: textBounds(cells[2]).left - textBounds(cells[1]).right,
+        }
+      })
+      assert.deepEqual(result.values, ['be', 'was / were', 'catch', 'caught'])
+      assert.ok(result.gap >= 12, `相邻词的实际间隔只有 ${result.gap}px`)
+    }
+    await verifyTable()
+    await page.reload({waitUntil:'domcontentloaded'})
+    await verifyTable()
+  }, {question: {subject:'英语', title:'对照动词的原形和过去式。'}})
+})
+
 test('损坏的题卡不会泄露协议或阻断继续对话', {skip,timeout:20000}, async()=>{
   await withConversation('先想想怎么算。\n[AI_COACH_QUESTION]not-json[/AI_COACH_QUESTION]',async page=>{
     await page.waitForFunction(()=>document.body.textContent.includes('这道练习暂时没准备好'))
