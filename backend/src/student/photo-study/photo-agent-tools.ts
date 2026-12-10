@@ -3,7 +3,7 @@ import { decodePhotoAssessment, decodePhotoReviewCard, PHOTO_ASSESSMENT_SCHEMA, 
 import type { Rect } from './photo-study.types'
 import { validPhotoChoiceOptions } from './photo-choice-options'
 
-export type PhotoPageProposal = { questionKey: string; questionNo: string; card: PhotoReviewCard; assessment: PhotoAssessment; answerStatus: 'readable' | 'blank' | 'unreadable' | 'partial'; complete: boolean; missing: string[]; hasVisualMaterial?: boolean }
+export type PhotoPageProposal = { questionKey: string; questionNo: string; card: PhotoReviewCard; assessment: PhotoAssessment; answerStatus: 'readable' | 'blank' | 'unreadable' | 'partial'; complete: boolean; missing: string[]; hasVisualMaterial?: boolean; printedStemVisible?: boolean }
 type Proposal = PhotoPageProposal
 const exact = (properties: Record<string, unknown>) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false })
 const sharedClozeGrouping = '同一连续语篇正文里的编号空位，以及共同使用一个词库完成的一道选词填空，均按一道题提交。' +
@@ -58,13 +58,16 @@ export function groupDesktopTableQuestions(questions: Proposal[]): Proposal[] {
     const card = decodePhotoReviewCard({ ...first.card, type: 'short_answer', title: `${source.stem}\n\n${prompts.join('\n')}`, userAnswer })
     if (!card) { grouped.push(first); continue }
     const answerStatus = parts.every(item => item.answerStatus === first.answerStatus) ? first.answerStatus : 'partial'
-    grouped.push({ ...first, questionNo: source.parent, card, answerStatus, hasVisualMaterial: true,
-      assessment: { verdict: 'pending', correctAnswer: '', analysis: '' } })
+    const group: Proposal = { ...first, questionNo: source.parent, card, answerStatus, hasVisualMaterial: true,
+      assessment: { verdict: 'pending', correctAnswer: '', analysis: '' } }
+    if (parts.some(item => item.printedStemVisible === false)) group.printedStemVisible = false
+    else if (!parts.every(item => item.printedStemVisible === true)) delete group.printedStemVisible
+    grouped.push(group)
     index += parts.length - 1
   }
   return grouped
 }
-const proposalSchema = (grouping: string) => ({
+const proposalSchema = (grouping: string, desktop = false) => ({
   ...exact({
     questionKey: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$' },
     questionNo: { type: 'string', minLength: 1, maxLength: 80, description: '合在一起作答的一题使用原大题号，空位编号保留在题干中。' },
@@ -74,21 +77,23 @@ const proposalSchema = (grouping: string) => ({
     answerStatus: { enum: ['readable', 'blank', 'unreadable', 'partial'], description: '学生作答状态：可读、空白、无法辨认或未完成；不影响题面是否完整。' },
     complete: { type: 'boolean', description: '仅指题干、条件、选项等题面是否完整可解；学生未作答或未写完不等于题面缺失。' },
     hasVisualMaterial: { type: 'boolean', description: '原题自带需要呈现的图、图表、数据表、插图或地图时为 true；纯文字、公式、选项、手写和装饰为 false。' },
+    ...(desktop ? { printedStemVisible: { type: 'boolean', description: '只有从当前图片直接读到了 card.title 所转录的原题题干才填 true；仅有作答、解析、孤立选项或配图时不可填 true。' } } : {}),
     missing: { type: 'array', maxItems: 20, description: '仅列题面缺失或不支持的内容。complete=true 时必须为 []；学生作答问题写入 answerStatus 和 assessment.analysis。', items: { type: 'string', minLength: 1, maxLength: 500 } } }),
   required: ['questionKey', 'questionNo', 'card', 'assessment', 'answerStatus', 'complete', 'missing'],
   if: { properties: { complete: { const: true } } }, then: { properties: { missing: { maxItems: 0 } } },
 })
-const pageQuestionsSchema = (grouping: string) => ({
+const pageQuestionsSchema = (grouping: string, desktop: boolean) => ({
   type: 'array', maxItems: 20, description: '每项是一个独立作答任务，容量按候选题计数；一道语篇填空的多个空只占一项。' + grouping,
-  items: proposalSchema(grouping),
+  items: proposalSchema(grouping, desktop),
 })
 function decodeQuestions(value: unknown): { questions: Proposal[] } | null {
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).join() !== 'questions') return null
   const questions = (value as { questions: Proposal[] }).questions
   if (!Array.isArray(questions) || !questions.length || questions.length > 20) return null
   for (const item of questions) {
-    if (!item || typeof item !== 'object' || Object.keys(item).filter(key => key !== 'hasVisualMaterial').sort().join() !== ['questionKey', 'questionNo', 'card', 'assessment', 'answerStatus', 'complete', 'missing'].sort().join()) return null
+    if (!item || typeof item !== 'object' || Object.keys(item).filter(key => key !== 'hasVisualMaterial' && key !== 'printedStemVisible').sort().join() !== ['questionKey', 'questionNo', 'card', 'assessment', 'answerStatus', 'complete', 'missing'].sort().join()) return null
     if ('hasVisualMaterial' in item && typeof item.hasVisualMaterial !== 'boolean') return null
+    if ('printedStemVisible' in item && typeof item.printedStemVisible !== 'boolean') return null
     if (typeof item.questionKey !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(item.questionKey) || typeof item.questionNo !== 'string' || !item.questionNo.trim() || item.questionNo.length > 80 || !decodePhotoReviewCard(item.card) || !decodePhotoAssessment(item.assessment) || !['readable', 'blank', 'unreadable', 'partial'].includes(item.answerStatus) || typeof item.complete !== 'boolean' || !Array.isArray(item.missing) || item.missing.length > 20 || item.missing.some(reason => typeof reason !== 'string' || !reason.trim() || reason.length > 500)) return null
     if (!['short_answer', 'fill_blank', 'single_choice', 'multiple_choice', 'true_false'].includes(item.card.type) || !validPhotoChoiceOptions(item.card.options)) return null
     if (['single_choice', 'multiple_choice'].includes(item.card.type) && item.card.options.length < 2) return null
@@ -108,8 +113,8 @@ function singleBlankFromClozePassage(title: string): boolean {
     && slots.every((slot, index) => Number(slot[1]) === index + 1)
 }
 
-const pageAgentTools = (grouping: string): CoachAgentTool[] => [
-  { name: 'propose_page_questions', description: '保存整页全部题目的候选草稿，包含判对、判错和待判断题，等待学生核对。试卷中独立编号的计算小题各为一张候选卡；依赖同一题目条件的分问保留共同题干。不能创建正式错题。' + grouping, parameters: exact({ questions: { ...pageQuestionsSchema(grouping), minItems: 1 } }), decode: decodeQuestions,
+const pageAgentTools = (grouping: string, desktop = false): CoachAgentTool[] => [
+  { name: 'propose_page_questions', description: '保存整页全部题目的候选草稿，包含判对、判错和待判断题，等待学生核对。试卷中独立编号的计算小题各为一张候选卡；依赖同一题目条件的分问保留共同题干。不能创建正式错题。' + grouping, parameters: exact({ questions: { ...pageQuestionsSchema(grouping, desktop), minItems: 1 } }), decode: decodeQuestions,
     validate(value) {
       const questions = (value as { questions: Proposal[] }).questions
       for (const item of questions) {
@@ -139,7 +144,7 @@ const pageAgentTools = (grouping: string): CoachAgentTool[] => [
   } },
 ]
 export const PHOTO_PAGE_AGENT_TOOLS = pageAgentTools(pageQuestionGrouping)
-const desktopPageAgentTools = pageAgentTools(desktopPageQuestionGrouping)
+const desktopPageAgentTools = pageAgentTools(desktopPageQuestionGrouping, true)
 
 export type PhotoPageSupplement = { candidateId: string; questionNo: string; role: 'material' | 'answer'; rect: Rect; resolvedMissing: string[]; answer: string }
 export type PhotoTeachingPageProposal = { questions: Proposal[]; supplements?: PhotoPageSupplement[] }
@@ -152,10 +157,10 @@ const supplementSchema = exact({
   answer: { type: 'string', maxLength: 8000 },
 })
 
-const teachingPageTools = (pageTools: CoachAgentTool[], grouping: string): CoachAgentTool[] => [{
+const teachingPageTools = (pageTools: CoachAgentTool[], grouping: string, desktop = false): CoachAgentTool[] => [{
   ...pageTools[0],
   description: '提交本页的新题和明确属于先前题目的续页配图/作答。没有独立新题时 questions 可为空。' + grouping,
-  parameters: { ...exact({ questions: pageQuestionsSchema(grouping), supplements: { type: 'array', maxItems: 20, items: supplementSchema } }), required: ['questions'] },
+  parameters: { ...exact({ questions: pageQuestionsSchema(grouping, desktop), supplements: { type: 'array', maxItems: 20, items: supplementSchema } }), required: ['questions'] },
   decode(value): PhotoTeachingPageProposal | null {
     if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => key !== 'questions' && key !== 'supplements')) return null
     const { questions, supplements = [] } = value as PhotoTeachingPageProposal
@@ -173,7 +178,7 @@ const teachingPageTools = (pageTools: CoachAgentTool[], grouping: string): Coach
   },
 }, pageTools[1]]
 export const PHOTO_TEACHING_PAGE_TOOLS = teachingPageTools(PHOTO_PAGE_AGENT_TOOLS, pageQuestionGrouping)
-const desktopTeachingPageTools = teachingPageTools(desktopPageAgentTools, desktopPageQuestionGrouping)
+const desktopTeachingPageTools = teachingPageTools(desktopPageAgentTools, desktopPageQuestionGrouping, true)
 
 export function photoPageTools(options: { desktop: boolean; withSupplements: boolean }): CoachAgentTool[] {
   if (options.desktop) return options.withSupplements ? desktopTeachingPageTools : desktopPageAgentTools
