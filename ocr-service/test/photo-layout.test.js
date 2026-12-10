@@ -56,6 +56,27 @@ test('Linux and unavailable Apple Vision return the same line-coordinate contrac
   }
 })
 
+test('automatic page segmentation stays in desktop teaching and retries an empty result with the original layout', async () => {
+  const { recognizePhotoLayout } = require('../photo-layout')
+  for (const desktopTeachingPage of [false, true]) {
+    const modes = []
+    let mode = '6'
+    const result = await recognizePhotoLayout('synthetic.png', {
+      platform: 'linux', desktopTeachingPage,
+      loadImage: async () => ({ width: 1100, height: 140 }),
+      createWorker: async () => ({
+        setParameters: async ({ tessedit_pageseg_mode }) => { mode = tessedit_pageseg_mode; modes.push(mode) },
+        recognize: async () => ({ data: { lines: mode === '3' ? [] : [
+          { text: 'A. 11', confidence: 89, bbox: { x0: 70, y0: 58, x1: 140, y1: 75 } },
+        ] } }),
+        terminate: async () => {},
+      }),
+    })
+    assert.deepEqual(result.lines.map(line => line.text), ['A. 11'])
+    assert.deepEqual(modes, desktopTeachingPage ? ['3', '6'] : [])
+  }
+})
+
 test('the photo budget covers worker initialization and closes a worker that finishes after timeout', async () => {
   const { recognizePhotoLayout } = require('../photo-layout')
   let release, terminated = 0

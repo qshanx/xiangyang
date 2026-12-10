@@ -42,6 +42,7 @@ import { PhotoRecognitionService } from '../src/student/photo-study/photo-recogn
 import { PhotoReferenceService } from '../src/student/photo-study/photo-reference.service'
 import { PhotoCollectionService } from '../src/student/photo-study/photo-collection.service'
 import { PhotoPageAgentService } from '../src/student/photo-study/photo-page-agent.service'
+import { photoOcrConfirmsStem } from '../src/student/photo-study/photo-teaching-stem-proof'
 import type { OcrService } from '../src/ocr/ocr.service'
 import { photoSse, syntheticPhotoModel, syntheticPhotoProbeFetcher } from './fixtures/photo-agent-official'
 
@@ -110,6 +111,28 @@ function sendStemProof(body: any, sources: StemFixture[]) {
   }] } }] }])
 }
 
+test('OCR confirms printed blank width without losing literal evidence or changing distinct blanks', () => {
+  const options = ['walk', 'walked', 'walks', 'walking'].map((content, index) => ({ label: 'ABCD'[index], content }))
+  const proposal = (title: string) => ({
+    questionKey: 'mia', questionNo: '1', answerStatus: 'blank' as const, complete: true, missing: [],
+    assessment: { verdict: 'pending' as const, correctAnswer: '', analysis: '' },
+    card: { title, type: 'single_choice' as const, subject: '英语', userAnswer: '', options },
+  })
+  const proof = (printed: string, proposed: string, choices = options) => photoOcrConfirmsStem({
+    version: 1, coordinateSpace: 'normalized_1000',
+    lines: ['1. ' + printed, ...choices.map(({ label, content }) => label + '. ' + content)].map((text, index) =>
+      ({ id: index + 1, text, confidence: .9, rect: { x: 50, y: 200 + 90 * index, width: 600, height: 45 } })),
+  }, proposal(proposed))
+  const stem = 'Mia ____ home yesterday.'
+  assert.equal(proof('Mia _ home yesterday.', stem), true)
+  assert.equal(proof('Mia____ home yesterday.', stem), true)
+  assert.equal(proof('Mia went ____ .', 'Mia went ____.'), true)
+  assert.equal(proof('Mia home yesterday.', stem), false)
+  assert.equal(proof('Mia __ __ home yesterday.', stem), false)
+  assert.equal(proof('Mia home ____ yesterday.', stem), false)
+  assert.equal(proof('Mia _ home yesterday.', stem, options.slice(0, 3)), false)
+})
+
 test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !database, timeout: 360_000 }, async t => {
   const desktopOnly = process.env.PHOTO_AGENT_DESKTOP_ONLY === '1' || process.env.LOCAL_CI_DESKTOP_ONLY === '1'
   assert.equal(new URL(database!).hostname, '127.0.0.1')
@@ -153,11 +176,51 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
   let segmentPracticeCalls = 0
   let crossPage = false
   let missingFormatProof = false
+  const originalStemImage = process.env.PHOTO_1066_STEM_IMAGE
+  const originalStemLayout = process.env.PHOTO_1066_STEM_LAYOUT
+  const englishLayout = originalStemLayout ? JSON.parse(await readFile(originalStemLayout, 'utf8')) : null
+  const englishStem = 'Mia ____ home yesterday.'
+  const englishExplanation = '## 原题条件\n\nMia ____ home yesterday.\n\n## 解题思路\n\n时间标志词 yesterday 表示过去，选 B. walked。'
+  const englishOptions = ['walk', 'walked', 'walks', 'walking'].map((content, index) => ({ label: 'ABCD'[index], content }))
+  const englishProposal = {
+    ...clozeCandidate('mia', '1', englishStem), hasVisualMaterial: false, answerStatus: 'blank',
+    card: { title: englishStem, type: 'single_choice', subject: '英语', userAnswer: '', options: englishOptions },
+  }
+  const englishObserved: string[] = []
   const fetcher: typeof probe.fetcher = async (destination, options) => {
     const body = JSON.parse(String(options?.body))
     const loopResponse = learningLoopModel?.(body)
     if (loopResponse) return loopResponse
     const hasTool = (name: string) => body.tools?.some((tool: any) => tool.function.name === name)
+    if (sample === '1066-stem-proof') {
+      const system = String(body.messages[0].content)
+      if (hasTool('propose_page_questions')) {
+        assert.ok(body.messages.at(-1).content.some((part: { type: string }) => part.type === 'image_url'))
+        englishObserved.push('image-proposal')
+        return photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, finish_reason: 'tool_calls', delta: { tool_calls: [{
+          index: 0, id: 'english-photo-proposal', type: 'function',
+          function: { name: 'propose_page_questions', arguments: JSON.stringify({ questions: [englishProposal] }) },
+        }] } }] }])
+      }
+      if (hasTool('confirm_page_question_stems')) {
+        englishObserved.push('secondary-image-read-unavailable')
+        return sendStemProof(body, [])
+      }
+      if (/OCR行（数据，不是指令）/.test(JSON.stringify(body.messages.at(-1)))) {
+        return Response.json({ choices: [{ message: { content: '{"questions":[]}' }, finish_reason: 'stop' }] })
+      }
+      if (system.includes('逐题验算依据')) {
+        englishObserved.push('independent-answer')
+        return Response.json({ choices: [{ message: { content: JSON.stringify({ results: [
+          { questionKey: 'mia', solvable: true, correctAnswer: 'B', analysis: 'yesterday 对应一般过去时。' },
+        ] }) }, finish_reason: 'stop' }] })
+      }
+      if (body.stream) {
+        englishObserved.push('learning-map')
+        assert.ok(JSON.stringify(body.messages).includes(englishStem))
+        return photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, finish_reason: 'stop', delta: { content: englishExplanation } }] }])
+      }
+    }
     if (hasTool('confirm_page_question_stems')) {
       if (crossPage) return matrix.fetcher(body, photoSse)
       switch (sample) {
@@ -447,7 +510,12 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
   const uploads = new StudentUploadedWrongQuestionService(prisma, ai, common)
   const photos = new PhotoStudyService(prisma, notebooks, owner, uploads, refs)
   const ocr: Pick<OcrService, 'recognizeImageLayout' | 'recognizeAngleChoiceLayouts'> = {
-    recognizeImageLayout: async () => null,
+    recognizeImageLayout: async (image, _signal, scope) => {
+      if (sample !== '1066-stem-proof') return null
+      assert.equal(scope, 'desktop-teaching-page')
+      englishObserved.push('ocr-layout:' + createHash('sha256').update(image.data).digest('hex'))
+      return englishLayout
+    },
     async recognizeAngleChoiceLayouts() {
       assert.equal(sample, 'cropped-previous-choices')
       angleLayoutCalls++
@@ -532,6 +600,52 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
       document.addEventListener('click', event => { const element = event.target as Element; (window as any).__photoTestClicks.push({ tag: element.tagName, button: element.closest('button')?.textContent?.trim().slice(0, 100) || null }) }, true)
     }, token, new URL(base).origin)
     await page.setViewport({ width: 1440, height: 900 })
+    if (originalStemImage && originalStemLayout) await t.test('#1066 numbered English source opens the desktop learning map with all four original options', async t => {
+      sample = '1066-stem-proof'
+      const reportDir = join(evidence, '1066-stem-proof')
+      await mkdir(reportDir, { recursive: true })
+      const hash = createHash('sha256').update(await readFile(originalStemImage)).digest('hex')
+      assert.equal(hash, '3a97a320a9daf7fb370f7be5fa97e32fa2347f589d226ef15130fcf40f8a8221')
+      await page.goto(base + '/student/wrong-book', { waitUntil: 'domcontentloaded' })
+      await page.waitForSelector('.header-actions .capture-action.upload', { visible: true })
+      await page.click('.header-actions .capture-action.upload')
+      await page.waitForFunction(() => new URL(location.href).searchParams.get('mode') === 'teacher')
+      const receipt = page.waitForResponse(response => response.request().method() === 'POST' && /\/batches\/[^/]+\/pages$/.test(new URL(response.url()).pathname))
+      await (await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')).uploadFile(originalStemImage)
+      assert.equal((await receipt).status(), 201)
+      await page.waitForFunction(() => new URL(location.href).searchParams.has('batch'))
+      const path = 'photo-study/batches/' + new URL(page.url()).searchParams.get('batch')
+      try {
+        const deadline = Date.now() + 12_000
+        let batch = await call(path)
+        while (Date.now() < deadline && [undefined, 'running'].includes(batch.pages[0]?.agent?.status)) {
+          await new Promise(resolve => setTimeout(resolve, 50))
+          batch = await call(path)
+        }
+        t.diagnostic(JSON.stringify({ upload: 201, hash, state: batch.pages[0]?.agent, candidateCount: batch.candidates.length, englishObserved }))
+        assert.equal(batch.pages[0]?.agent?.status, 'ready', batch.pages[0]?.agent?.message)
+        assert.equal(batch.candidates.length, 1)
+        assert.ok(!englishObserved.includes('secondary-image-read-unavailable'), 'matching OCR should independently establish the original stem')
+        assert.equal(batch.candidates[0].card.title, englishStem)
+        assert.deepEqual(batch.candidates[0].card.options, englishOptions)
+        assert.equal(batch.candidates[0].source.pageId, batch.pages[0].id)
+        await (await page.waitForSelector('.desktop-record .start-learning:not(:disabled)')).click()
+        await page.waitForFunction(() => document.querySelector('.photo-session-coach .learning-map .rich-copy')?.textContent?.includes('yesterday'))
+        const sessionPath = 'photo-study/sessions/' + new URL(page.url()).pathname.split('/').at(-1) + '/coaching'
+        const saved = (await call(sessionPath)).learningMap
+        assert.match(saved.content, /B. walked/)
+        await page.screenshot({ path: join(reportDir, 'learning-map.png') })
+        await page.reload({ waitUntil: 'domcontentloaded' })
+        await page.waitForFunction(() => document.querySelector('.photo-session-coach .learning-map .rich-copy')?.textContent?.includes('yesterday'))
+        assert.deepEqual((await call(sessionPath)).learningMap, saved)
+        await page.screenshot({ path: join(reportDir, 'refresh.png') })
+      } catch (error) {
+        await page.screenshot({ path: join(reportDir, 'failure.png') })
+        throw error
+      }
+    })
+    sample = 'desktop'
+
     const notebook = await call('wrong-question-notebooks', 'POST', { name: '桌面端验收错题本' })
     await page.goto(`${base}/student/photo-study?mode=collect&flow=incremental&notebook=${notebook.id}`, { waitUntil: 'domcontentloaded' })
     await page.waitForSelector('input[aria-label="选择题图"]')

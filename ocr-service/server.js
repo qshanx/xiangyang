@@ -88,6 +88,7 @@ app.post('/ocr', receiveOcrUpload, async (req, res) => {
           const angleChoices = layoutMode === 'angle_choices';
           const result = await recognizePhotoLayout(imagePages[0], {
             platform: process.platform, angleChoices,
+            desktopTeachingPage: !angleChoices && req.get('x-xiangyang-photo-layout-scope') === 'desktop-teaching-page',
             runAppleVisionBatch: (images, signal) => runAppleVisionBatch(images, 20000, true, signal),
           });
           return res.json(angleChoices ? { success: true, pages: 1, layouts: result }
