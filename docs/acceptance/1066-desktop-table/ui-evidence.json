@@ -2,5 +2,18 @@
   "head": "fe405f3809943f3ed881cbac8a266b867efcf625",
   "comparison": "https://github.com/qshanx/xiangyang/blob/ee5567c1f7e195cfd444b27b52f24b2a4c7181ca/docs/acceptance/1066-desktop-table/comparison.png?raw=true",
   "h5": "https://github.com/qshanx/xiangyang/blob/ee5567c1f7e195cfd444b27b52f24b2a4c7181ca/docs/acceptance/1066-desktop-table/README.md",
-  "recording": null
+  "recording": null,
+  "photoSource": {
+    "version": "xiangyang-photo-source/v1",
+    "repository": "qshanx/xiangyang",
+    "head": "fe405f3809943f3ed881cbac8a266b867efcf625",
+    "caseId": "WX-20261125-1888-Q23",
+    "imageSha256": "c42038f740638f12a38324f848623510a26a6ea7450f5477c75014a46bb75051",
+    "runner": "daoer-mac-ci",
+    "keyId": "mac-20260920",
+    "issuedAt": 1796890399,
+    "expiresAt": 1797495199,
+    "uploadedPageId": "309990b6-a269-4472-8585-26b79b748f4f",
+    "signature": "V0aUWXDprZf-Feo_1lYfqDnCPv095LdFUe_Krpuva58jaxydVGGxienjdYWfl9oPn98BkqrY1BWgIU13wwDoBA"
+  }
 }
