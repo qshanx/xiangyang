@@ -6,8 +6,9 @@ import * as assert from 'node:assert/strict'
 import { QuestionCoachingService, newCoaching } from '../src/student/question-coaching/question-coaching.service'
 import type { CoachTarget, QuestionCoachingStore } from '../src/student/question-coaching/question-coaching.store'
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
-import { detectPhotoPracticeAngleAmbiguity, detectPhotoPracticeTranslationContradiction } from '../src/student/photo-study/photo-practice-rotation'
+import { detectPhotoPracticeAngleAmbiguity, detectPhotoPracticeRightVertexContradiction, detectPhotoPracticeTranslationContradiction } from '../src/student/photo-study/photo-practice-rotation'
 import { missingTriangleBoardOrientation } from '../src/student/photo-study/photo-practice-triangle-board'
+import { detectPhotoPracticeSquareAdjacentArcsContradiction } from '../src/student/photo-study/photo-practice-square-arcs'
 import { DeepSeekAdapter } from '../src/ai-models/adapters/providers/deepseek.adapter'
 import { GenericOpenAiCompatibleAdapter } from '../src/ai-models/adapters/providers/generic-openai-compatible.adapter'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
@@ -1919,4 +1920,110 @@ test('#1456 rejudges only the selected original receipt, including an older or l
     assert.equal(round.responses[1].answer, exercises[index].correct)
     assert.equal(round.responses[1].verdict, 'correct')
   }
+})
+
+test('#938 直角顶点矛盾检测只拒绝同一三角形明确给定的非 90° 角', () => {
+  const stem = (given: string) => `将△ABC（直角顶点是 A）绕点 A 旋转 30°，${given}，求∠ABB′的度数。`
+  assert.equal(detectPhotoPracticeRightVertexContradiction(stem('∠CAB=60.5°')), true)
+  assert.equal(detectPhotoPracticeRightVertexContradiction(stem(String.raw`$\angle{BAC}=60^\circ$`)), true)
+  assert.equal(detectPhotoPracticeRightVertexContradiction(stem('∠BAC=90°')), false)
+  assert.equal(detectPhotoPracticeRightVertexContradiction(stem('∠ABC=60°')), false)
+  assert.equal(detectPhotoPracticeRightVertexContradiction(stem('∠CAD=60°')), false)
+  assert.equal(detectPhotoPracticeRightVertexContradiction(stem('在另一个△ADE中，∠DAE=60°')), false)
+  assert.equal(detectPhotoPracticeRightVertexContradiction(stem('假设∠BAC=60°')), false)
+  assert.equal(detectPhotoPracticeRightVertexContradiction('将△ABC（直角顶点 A）旋转，问是否可以有∠BAC=60°？'), false)
+})
+
+for (const outcome of ['reject', 'repair'] as const) test(`#938 直角顶点矛盾的桌面变式不能成为可提交题卡（${outcome}）`, async t => {
+  t.mock.method(Math, 'random', () => 0.1)
+  const target = { kind: 'photo-session' as const, id: 'right-vertex-contradiction-938' }
+  const f = fixture(target, true)
+  const load = f.store.load
+  f.store.load = async (...args) => ({ ...await load(...args), desktopPhotoSolve: true })
+  process.env.ENCRYPTION_KEY ||= 'photo-coaching-test-key-32-characters'
+  const model = { id: 9, provider: 'deepseek', modelCode: 'deepseek-flash', apiEndpoint: 'https://api.deepseek.com/v1/chat/completions', isActive: 1, connectionStatus: 1, encryptedApiKey: encrypt('synthetic-right-vertex-contradiction') }
+  const counts = { generation: 0, verification: 0 }
+  const options = ['30°', '60°', '90°', '120°'].map((content, index) => ({ label: 'ABCD'[index], content }))
+  const invalid = '在直角三角形 ABC 中，直角顶点 A，已知 $\\angle BAC=60^\\circ$。将 $\\triangle ABC$ 绕点 A 顺时针旋转 60° 得到 $\\triangle AB′C′$，求 $\\angle ABB′$ 的大小。'
+  const valid = invalid.replace('BAC=60', 'ABC=60')
+  const repairs: string[] = []
+  const coach = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] }, $executeRaw: async () => 1 } as any,
+    { get: () => new DeepSeekAdapter() } as any, {} as any, ChatGatewayRouting.disabled(), async (_url, init) => {
+      const { messages } = JSON.parse(String(init?.body))
+      if (messages[0].content.includes('不使用出题者参考答案')) {
+        counts.verification++
+        return Response.json({ choices: [{ message: { content: JSON.stringify({ optionChecks: options.map(({label}) => ({ label, correct: label === 'B' })) }) } }] })
+      }
+      counts.generation++
+      if (counts.generation === 2) repairs.push(messages.at(-1).content)
+      const prompt = outcome === 'repair' && counts.generation === 2 ? valid : invalid
+      const draft = { target: '旋转性质', hintProvided: false, reply: '请独立作答。', reason: '开始练习', assessment: null, decision: 'ask',
+        question: { prompt, questionType: 'single_choice', responseMode: 'choice', answer: 'B', rubric: '绕点 A 旋转 60°，等腰三角形底角为 60°。', options } }
+      return Response.json({ choices: [{ message: { content: JSON.stringify(draft) } }] })
+    })
+  const service = new QuestionCoachingService(f.store, coach)
+  const command = { action: 'navigate', viewPhase: 'practice', message: '', version: 0, requestId: 'issue-938-right-vertex' }
+  const started = await service.learningAction(8, target, command)
+  assert.deepEqual(started.dialoguePractice?.rounds.map(round => round.prompt), outcome === 'repair' ? [valid] : [], '不能发布同时把 A 指定为直角和 60° 的题面')
+  assert.equal(started.canComplete, false)
+  assert.deepEqual(counts, { generation: 2, verification: Number(outcome === 'repair') })
+  assert.match(repairs[0], /question\.rotation\.right_vertex_contradiction/)
+  assert.deepEqual(await service.coaching(8, target), started)
+  assert.deepEqual(await service.learningAction(8, target, command), started)
+})
+
+test('#938 两条四分之一圆弧的条件保护合法圆弧题和等价格式', () => {
+  const boundary = '阴影边界只有这两条弧'
+  const stem = `在正方形内部，分别以正方形相邻的2个顶点为圆心，以正方形的边长为半径作出2条1/4圆弧。两弧相交并声称围成阴影（${boundary}）。下列结论中正确的是`
+  assert.equal(detectPhotoPracticeSquareAdjacentArcsContradiction(stem), true)
+  assert.equal(detectPhotoPracticeSquareAdjacentArcsContradiction(stem.replace('边长为半径', String.raw`边长 $6\,\mathrm{cm}$ 为半径`).replace('1/4', String.raw`$\tfrac{1}{4}$`)), true)
+  assert.equal(detectPhotoPracticeSquareAdjacentArcsContradiction(stem.replace('相邻', '相对')), false)
+  assert.equal(detectPhotoPracticeSquareAdjacentArcsContradiction(stem.replace(boundary, '阴影边界由两条弧的一部分和正方形的一条边构成')), false)
+  assert.equal(detectPhotoPracticeSquareAdjacentArcsContradiction(stem.replace(boundary, '是否可以仅由这两条弧围成阴影？')), false)
+  assert.equal(detectPhotoPracticeSquareAdjacentArcsContradiction(stem.replace('正方形的边长', '3 cm')), false)
+  assert.equal(detectPhotoPracticeSquareAdjacentArcsContradiction(stem.split('两弧相交')[0] + '求每条弧的弧长。'), false)
+})
+
+for (const outcome of ['reject', 'repair-opposite', 'repair-edge'] as const) test(`#938 相邻圆心的两条四分之一圆弧不能单独围成阴影（${outcome}）`, async t => {
+  t.mock.method(Math, 'random', () => 0.1)
+  const target = { kind: 'photo-session' as const, id: 'square-quarter-arcs-938' }
+  const f = fixture(target, true)
+  const load = f.store.load
+  f.store.load = async (...args) => ({ ...await load(...args), desktopPhotoSolve: true })
+  process.env.ENCRYPTION_KEY ||= 'photo-coaching-test-key-32-characters'
+  const model = { id: 9, provider: 'deepseek', modelCode: 'deepseek-flash', apiEndpoint: 'https://api.deepseek.com/v1/chat/completions', isActive: 1, connectionStatus: 1, encryptedApiKey: encrypt('synthetic-square-quarter-arcs') }
+  const options = ['每条四分之一圆弧长为 $3\\pi$ cm', '每条四分之一圆弧长为 $6\\pi$ cm', '每条四分之一圆弧长为 $9\\pi$ cm', '每条四分之一圆弧长为 $12\\pi$ cm'].map((content, index) => ({ label: 'ABCD'[index], content }))
+  const invalid = '一个边长为 6 cm 的正方形内，分别以正方形相邻的两个顶点为圆心、以边长 6 cm 为半径画两条四分之一圆弧，两条弧在正方形内部围成一个“梭形”阴影区域（阴影边界只有这两条弧）。下列结论中正确的是（ ）'
+  const valid = outcome === 'repair-opposite'
+    ? invalid.replace('相邻', '相对')
+    : invalid.replace('两条弧在正方形内部围成一个“梭形”阴影区域（阴影边界只有这两条弧）',
+      '两条弧在正方形内相交，交点至两个圆心的两段圆弧和两个圆心之间的正方形边围成阴影')
+  const generation: string[] = []
+  let verified = 0
+  const coach = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] }, $executeRaw: async () => 1 } as any,
+    { get: () => new DeepSeekAdapter() } as any, {} as any, ChatGatewayRouting.disabled(), async (_url, init) => {
+      const { messages } = JSON.parse(String(init?.body))
+      if (messages[0].content.includes('不使用出题者参考答案')) {
+        verified++
+        const optionChecks = options.map(({ label }) => ({ label, correct: label === 'A' }))
+        return Response.json({ choices: [{ message: { content: JSON.stringify({ optionChecks }) } }] })
+      }
+      generation.push(messages.at(-1).content)
+      const prompt = outcome !== 'reject' && generation.length === 2 ? valid : invalid
+      const draft = { target: '圆弧长度与阴影边界', hintProvided: false, reply: '请独立作答。', reason: '开始练习', assessment: null, decision: 'ask',
+        question: { prompt, questionType: 'single_choice', responseMode: 'choice', answer: 'A', rubric: '半径为 6 cm，四分之一的圆周长为 3π cm。', options } }
+      return Response.json({ choices: [{ message: { content: JSON.stringify(draft) } }] })
+    })
+  const service = new QuestionCoachingService(f.store, coach)
+  const command = { action: 'navigate', viewPhase: 'practice', message: '', version: 0, requestId: 'issue-938-square-quarter-arcs' }
+  const started = await service.learningAction(8, target, command)
+  assert.deepEqual(started.dialoguePractice?.rounds.map(round => round.prompt), outcome === 'reject' ? [] : [valid], '不能发布仅一处相交却声称两弧单独围成封闭阴影的题面')
+  assert.equal(started.canComplete, false)
+  assert.equal(verified, Number(outcome !== 'reject'))
+  assert.equal(generation.length, 2)
+  assert.match(generation[1], /question\.geometry\.square_adjacent_arcs_contradiction/)
+  if (outcome === 'reject') assert.match(started.messages.at(-1)?.content || '', /换一道练习/)
+  assert.deepEqual(await service.coaching(8, target), started)
+  assert.deepEqual(await service.learningAction(8, target, command), started)
+  assert.equal(generation.length, 2)
 })

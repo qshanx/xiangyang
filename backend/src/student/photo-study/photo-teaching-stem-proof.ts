@@ -22,9 +22,13 @@ function numberedStem(value: string) {
   return { number: match[1] || match[2], text: match[3] }
 }
 
-function stemWithoutNumber(value: string, number: string) {
+function stemWithoutNumber(value: string, number: string, subject: string | null) {
   const numbered = numberedStem(value)
-  return (numbered?.number === number ? numbered.text : value).normalize('NFKC')
+  const text = (numbered?.number === number ? numbered.text : value).normalize('NFKC')
+  // Only standalone calculations may differ by ASCII inline math delimiters.
+  return subject === '数学' && value.split('$').length === 3 && !value.includes('＄')
+    ? text.replace(/^([ \t]*(?:计算|化简|求值)[ \t]*:?[ \t]*)\$(\d+(?:\.\d+)?(?:[ \t]*[+−×÷*/-][ \t]*\d+(?:\.\d+)?)+)\$([ \t]*[。.!?]?[ \t]*)$/, '$1$2$3')
+    : text
 }
 
 const compactStem = (text: string) => text.replace(/\s+/g, '').replace(printedType, '').replace(/[。.]$/, '')
@@ -70,13 +74,13 @@ export function photoOcrConfirmsStem(layout: PhotoImageLayout | null, item: Phot
   const lines = orderedLines(layout)
   const anchors = lines.flatMap((line, index) => {
     const stem = numberedStem(line.text)
-    return stem?.number === number ? [{ line, index, text: stem.text }] : []
+    return stem?.number === number ? [{ line, index }] : []
   })
   if (anchors.length !== 1) return false
   const anchor = anchors[0]
-  const stem = stemWithoutNumber(anchor.text, number)
+  const stem = stemWithoutNumber(anchor.line.text, number, item.card.subject)
   if (anchor.line.confidence < 0.75 || compactStem(stem).length < 4
-    || !sameStem(stem, stemWithoutNumber(item.card.title, number))) return false
+    || !sameStem(stem, stemWithoutNumber(item.card.title, number, item.card.subject))) return false
   if (!item.card.options.length) return true
 
   const options = item.card.options.map(({ label, content }) =>
@@ -164,10 +168,10 @@ export async function confirmPhotoTeachingStems(reader: BoundReader, image: { mi
     if (unnumbered ? !singleProposedStem || questions.length !== 1 : normalizeNumber(item.questionNo) !== number) continue
     const visible = decodePhotoReviewCard({ ...question.card, title: item.title, options: item.options })
     if (!visible || unnumbered && (numberedStem(visible.title) || numberedStem(question.card.title))) continue
-    const stem = stemWithoutNumber(visible.title, number)
+    const stem = stemWithoutNumber(visible.title, number, question.card.subject)
     const text = compactStem(stem)
     if (!text || /^(?:作答|续答|解答)(?:[:：]|$)/.test(text) || answerHeading.test(text)
-      || !sameStem(stem, stemWithoutNumber(question.card.title, number)) || visible.options.length !== question.card.options.length
+      || !sameStem(stem, stemWithoutNumber(question.card.title, number, question.card.subject)) || visible.options.length !== question.card.options.length
       || !visible.options.every(({ label, content }, index) => normalize(label) === normalize(question.card.options[index].label)
         && normalize(content) === normalize(question.card.options[index].content))) continue
     try { validateRect(item.rect as Rect, 1000, 1000) } catch { continue }

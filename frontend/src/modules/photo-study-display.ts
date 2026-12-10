@@ -28,10 +28,24 @@ function numberedParts(text: string) {
   return parts
 }
 
+function inlineMathReferenceParts(reference: string, count: number) {
+  // Pair a joined reference only when its complete numbering matches the prompt.
+  // Parentheses and semicolons inside math stay in the value.
+  const item = /[ \t]*（([1-9]\d?)）[ \t]*(\$[^$\r\n]+(?<!\\)\$)[ \t]*(?:[；;][ \t]*|$)/y
+  const parts = new Map<string, string>()
+  for (let number = 1; number <= count; number++) {
+    const match = item.exec(reference)
+    if (!match || Number(match[1]) !== number || !match[2].slice(1, -1).trim()) return null
+    parts.set(match[1], match[2].normalize('NFKC'))
+  }
+  return item.lastIndex === reference.length ? parts : null
+}
+
 export function pendingPhotoParts(stem: string, answer: string, reference: string, answerReadable: boolean) {
   const prompts = numberedParts(stem)
   if (prompts.size < 2 || [...prompts.keys()].some((key, index) => Number(key) !== index + 1)) return []
-  const given = numberedParts(answer), expected = numberedParts(reference)
+  const given = numberedParts(answer)
+  const expected = inlineMathReferenceParts(reference, prompts.size) ?? numberedParts(reference)
   return [...prompts.keys()].map(number => {
     const a = given.get(number), b = expected.get(number)
     const message = !a ? '未确认这小问的原作答'
