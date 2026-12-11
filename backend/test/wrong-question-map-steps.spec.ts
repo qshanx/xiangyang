@@ -260,3 +260,14 @@ test('#938 同页含文章的描述题仍从原图核对，不因收窄疑问词
   assert.equal((await f.common.prepareLearningMap(8, f.target)).learningMap?.content, reply)
   assert.equal(f.inputs.length, 1)
 })
+
+for (const title of ['What can we learn from the text?', 'What is the best title for this text?', 'What is the meaning of this phrase in the text?']) {
+  test('#938 明确依赖文章时不沿用旧猜测 ' + title, async () => {
+    const reply = '当前未取得对应材料，请补拍阅读原文。'
+    const f = photoReadingMapFixture([], '你答对了。', { subject: '英语', title, reply })
+    assert.equal((await f.common.coaching(8, f.target)).learningMap, undefined)
+    assert.equal((await f.common.prepareLearningMap(8, f.target)).learningMap?.content, reply)
+    assert.equal((await f.common.coaching(8, f.target)).learningMap?.content, reply)
+    assert.equal(f.inputs.length, 1)
+  })
+}

@@ -666,9 +666,11 @@ function checkedPhotoMileageMap(row: CoachingContext): string | undefined {
 function photoMapSourceCheck(row: CoachingContext) {
   if (!row.desktopPhotoSolve || row.target.kind !== 'photo-session' || !row.hasSourceImage) return
   const { subject, title, options } = row.question
-  if (subject?.name === '英语' && !row.correctAnswer.trim() && options.length && !/_{2,}/.test(title)
-    && !/\b(?:tense|past (?:form|participle)|plural|singular|synonym|antonym|spelling|grammar|pronoun|pronunciation|meaning of)\b|\bwhat does .+ mean\s*[?？]|时态|词义|语法|发音/i.test(title)
-    && /\b(?:what|where|when|why|who|whose|which|how)\b[^?？]*[?？]/i.test(title)) {
+  if (subject?.name === '英语' && !row.correctAnswer.trim() && options.length) {
+    // An explicit reference to the passage also governs vocabulary questions about that text.
+    if (/\b(?:the|this|that|above|following|given)\s+text\b/i.test(title)) return 'passage'
+    if (/_{2,}/.test(title) || /\b(?:tense|past (?:form|participle)|plural|singular|synonym|antonym|spelling|grammar|pronoun|pronunciation|meaning of)\b|\bwhat does .+ mean\s*[?？]|时态|词义|语法|发音/i.test(title)
+      || !/\b(?:what|where|when|why|who|whose|which|how)\b[^?？]*[?？]/i.test(title)) return
     // A wh-word alone does not distinguish a reading exercise from a standalone language question.
     const context = title.replace(/^.*?\b(?:what|where|when|why|who|whose|which|how)\b/i, '')
     if (/\b(?:passage|paragraph|article|story|writer|author|according to)\b|阅读(?:短文|理解|材料)/i.test(title)
