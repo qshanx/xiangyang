@@ -15,7 +15,7 @@ const startCommand = (root, command, args, cwd = root, environment = {}) => {
   let output = ''
   child.stdout.on('data', data => { output += data })
   child.stderr.on('data', data => { output += data })
-  return { child, done: new Promise(resolve => child.once('exit', (code, signal) => resolve({ code, signal, output }))) }
+  return { child, get output() { return output }, done: new Promise(resolve => child.once('exit', (code, signal) => resolve({ code, signal, output }))) }
 }
 const start = (root, script, cwd = root) => startCommand(root, process.execPath, ['-e', script], cwd)
 async function until(check, attempts = 100) {
@@ -69,7 +69,7 @@ test('cancellation reaps a descendant that ignores TERM before releasing the loc
     const parentMarker = join(root, 'parent-pid')
     const descendantMarker = join(root, 'descendant-pid')
     const secondMarker = join(root, 'second-started')
-    const descendant = `require('fs').writeFileSync(${JSON.stringify(descendantMarker)}, String(process.pid)); process.on('SIGTERM',()=>{}); setInterval(()=>{},1000)`
+    const descendant = `process.on('SIGTERM',()=>{}); require('fs').writeFileSync(${JSON.stringify(descendantMarker)}, String(process.pid)); setInterval(()=>{},1000)`
     const parent = `
       const {spawn}=require('child_process');
       require('fs').writeFileSync(${JSON.stringify(parentMarker)}, String(process.pid));
@@ -82,7 +82,7 @@ test('cancellation reaps a descendant that ignores TERM before releasing the loc
     const descendantPid = Number(readFileSync(descendantMarker, 'utf8'))
     running.child.kill('SIGTERM')
     const second = start(root, `require('fs').writeFileSync(${JSON.stringify(secondMarker)}, 'started')`)
-    await delay(250)
+    await until(() => second.output.includes('等待本机其他 CI 结束'))
     assert.doesNotThrow(() => process.kill(descendantPid, 0))
     assert.equal(existsSync(secondMarker), false, 'the next run must wait while a prior descendant is alive')
     assert.notEqual((await running.done).code, 0)

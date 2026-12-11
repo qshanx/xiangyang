@@ -24,7 +24,7 @@ elif grep -q '^PASS ' "$summary"; then
   result=unverified
   if [[ "$exit_code" == 0 ]] && (unset LOCAL_CI_TRUSTED_SIGNERS_FILE
       GH_TOKEN="$(gh auth token)" GITHUB_REPOSITORY="$repo" bash scripts/require-successful-ci.sh "$sha"
-     ) | grep -F "，范围 $scope，" >/dev/null; then
+     ) | grep -F "，范围 ${scope}，" >/dev/null; then
     result=verified
   fi
 else

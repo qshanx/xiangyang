@@ -14,6 +14,7 @@ for binary in $binaries; do
 done
 [[ "$(node -p 'process.versions.node.split(".")[0]')" == 22 ]] || { echo '本地 CI 要求 Node 22。' >&2; exit 1; }
 if [[ "${build_only:-false}" != true && ( "$components" == *,full,* || "$components" == *,frontend,* || "$components" == *,frontend-*,* || "$components" == *,browser-file,* || "$components" == *,desktop-smoke,* || "$components" == *,*browser-postgres,* || "$components" == *,photo-desktop-postgres,* || "$components" == *,coach-agent,* ) ]]; then
+  needs_chrome=true
   if [[ -z "${CHROME_EXECUTABLE_PATH:-}" ]]; then
     chrome_pin="${XDG_CONFIG_HOME:-$HOME/.config}/xiangyang/local-ci/chrome-path"
     if [[ -f "$chrome_pin" ]]; then
