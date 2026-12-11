@@ -18,6 +18,38 @@ export function withoutReusedBrowserFile(files, cached) {
 
 // Unlike the historical whole-repository runners, this gate has no failure whitelist.
 export function runTests(args, { cwd, logDirectory, name = 'tests', timeout = name === 'browser' ? 30 * 60_000 : 720_000 } = {}) {
+  const deadline = Date.now() + timeout
+  const options = { cwd, logDirectory, name, timeout }
+  const first = runOnce(args, options)
+  if (name !== 'browser' || first.success || !transportFailure(first)) return first
+
+  if (logDirectory) {
+    const prefix = resolve(logDirectory, `browser.${process.pid}.attempt-1`)
+    writeFileSync(prefix + '.log', first.output)
+    writeFileSync(prefix + '.json', JSON.stringify(first.report, null, 2) + '\n')
+    console.error('Puppeteer 首次失败日志', prefix + '.log')
+  }
+  const remaining = deadline - Date.now()
+  if (remaining <= 0) return first
+  console.error('Puppeteer 启动或控制连接失败，在原时限内重跑同一组选定文件一次。')
+  return runOnce(args, { ...options, timeout: remaining, expectedTests: first.report.tests })
+}
+
+// Only replay complete, controlled HTTP suites with exclusively transport failures.
+function transportFailure({ report, output }) {
+  if (report.status !== 1 || report.signal || report.error || report.failed < 1
+    || report.skipped !== 0 || report.cancelled !== 0 || report.todo !== 0
+    || report.tests !== report.passed + report.failed) return false
+  const failures = [...output.matchAll(/^not ok \d+ - [^\n]+\n  ---\n([\s\S]*?)^  \.\.\.$/gm)]
+  return failures.length === report.failed && failures.every(([, detail]) =>
+    /^  failureType: 'testCodeFailure'$/m.test(detail) && /^  code: 'ERR_TEST_FAILURE'$/m.test(detail)
+    && ((/^  error: 'Timed out after \d+ ms while waiting for the WS endpoint URL to appear in stdout!'$/m.test(detail)
+      && /^    ChromeLauncher\.launch \(.*\/puppeteer-core\/.*\/BrowserLauncher\.js:/m.test(detail))
+    || (/^  error: 'Connection closed\.'$/m.test(detail)
+      && /^    Connection\.(?:_rawSend|send) \(.*\/puppeteer-core\/.*\/Connection\.js:/m.test(detail))))
+}
+
+function runOnce(args, { cwd, logDirectory, name, timeout, expectedTests }) {
   const env = { ...process.env }
   delete env.NODE_TEST_CONTEXT // The gate can itself be exercised by node:test.
   if (name === 'browser') for (const key of ['LOCAL_CI_TEST_FILES', 'LOCAL_CI_BUSINESS_MODULE', 'LOCAL_CI_MODULE_COMPONENTS', 'LOCAL_CI_REUSE_BROWSER_FILE', 'LOCAL_CI_SCOPE', 'LOCAL_CI_COMPONENTS', 'LOCAL_CI_REPORT', 'LOCAL_CI_FORCE_RUN', 'LOCAL_CI_SERIALIZED', 'LOCAL_CI_DESKTOP_ONLY', 'LOCAL_CI_DIAGNOSTIC_FILE_REUSE']) delete env[key]
@@ -34,7 +66,8 @@ export function runTests(args, { cwd, logDirectory, name = 'tests', timeout = na
   // Node reports an empty file as a passing file-level test. Require named cases.
   const emptyFile = args.filter(arg => /\.(mjs|ts)$/.test(arg)).some(file =>
     output.includes(`# Subtest: ${file}\n`) || output.includes(`# Subtest: ${resolve(cwd || process.cwd(), file)}\n`))
-  const success = result.status === 0 && !result.signal && !result.error && report.tests > 0
+  if (expectedTests !== undefined && report.tests !== expectedTests) report.error = '重跑用例数发生变化'
+  const success = !report.error && result.status === 0 && !result.signal && report.tests > 0
     && report.passed === report.tests && report.failed === 0 && report.skipped === 0
     && report.cancelled === 0 && report.todo === 0 && !emptyFile
   report.success = success

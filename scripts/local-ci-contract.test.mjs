@@ -254,6 +254,7 @@ Server.prototype.listen = function (port, host) {
     assert.equal(existsSync(join(root, '.runtime/local-ci/lock')), false, 'failure must clean lock')
     assert.equal(push(`(delete) ${zero} refs/heads/test ${sha}\n`).status, 0)
 
+    put('scripts/local-ci-env.sh', 'export PATH="$PWD/bin:$PATH"\nif [[ ",$LOCAL_CI_COMPONENTS," == *,frontend,* ]]; then needs_chrome=true; fi\n')
     put('scripts/local-ci-chrome-startup.mjs', `import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
@@ -297,7 +298,7 @@ if (process.argv[2] === 'browser') {
     const recovered = runRelease()
     assert.equal(recovered.status, 0, recovered.stdout + recovered.stderr)
     assert.equal(readFileSync(join(root, '.runtime/release-retries'), 'utf8'), '0:0\n1:1\n1:0\n1:0\n1:0\n')
-    for (const [failure, stage] of [[{ FAIL_CHROME_STARTUP: '1', FIXTURE_NESTED_DIAGNOSTIC: '1' }, 'chrome-startup'], [{ FAIL_CI: '1' }, 'install-backend']]) {
+    for (const [failure, stage] of [[{ FAIL_CHROME_STARTUP: '1', FIXTURE_NESTED_DIAGNOSTIC: '1' }, 'chrome-startup'], [{ FAIL_CI: '1' }, 'install-frontend']]) {
       const pointer = join(root, '.runtime', `${stage}-report-pointer`)
       const earlyFailure = runRelease({ ...failure, LOCAL_CI_TERMINAL_POINTER: pointer })
       assert.equal(earlyFailure.status, 1, earlyFailure.stdout + earlyFailure.stderr)

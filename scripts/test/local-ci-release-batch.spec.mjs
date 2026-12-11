@@ -61,6 +61,9 @@ const fs=require('node:fs'), root=process.env.FIXTURE, args=process.argv.slice(2
 if (args[0]==='repo') { console.log('qshanx/xiangyang'); process.exit(0) }
 if (args.join(' ')==='auth token') { console.log('fixture-token'); process.exit(0) }
 const route=args.find(value => value.startsWith('repos/'))
+if (route.includes('/ci-terminal-relay.yml/runs?')) {
+  console.log(fs.readFileSync(root+'/runs.json','utf8')); process.exit(0)
+}
 if (route.endsWith('/dispatches')) {
   fs.writeFileSync(root+'/relay.json', fs.readFileSync(0)); process.exit(0)
 }
@@ -179,7 +182,7 @@ test('configured release batches relay matching signed scope and early failures;
   const summary = join(report, 'summary.txt')
   const delivered = join(f.root, 'relay.json')
   writeFileSync(summary, 'PASS configuration (1s)\n')
-  const env = { ...f.env, FIXTURE_SIGNED_SCOPE: 'config' }
+  const env = { ...f.env, LC_ALL: 'en_US.UTF-8', FIXTURE_SIGNED_SCOPE: 'config' }
   const publish = (exitCode = '0') => execFileSync('bash', ['scripts/publish-ci-terminal-real.sh', f.sha, summary, exitCode],
     { cwd: f.checkout, env })
   json(join(report, 'plan.json'), { scope: 'config', base: f.base, source: 'diagnostic' })
@@ -191,10 +194,27 @@ test('configured release batches relay matching signed scope and early failures;
     event_type: 'xiangyang-ci-terminal-v1',
     client_payload: { sha: f.sha, run: '20261202-214124-46413', result: 'verified' },
   })
+  env.FIXTURE_SIGNED_SCOPE = 'partial'
+  publish()
+  assert.equal(JSON.parse(readFileSync(delivered)).client_payload.result, 'unverified')
   writeFileSync(summary, 'FAIL chrome-startup (1s)\n')
   publish('1')
   assert.deepEqual(JSON.parse(readFileSync(delivered)), {
     event_type: 'xiangyang-ci-terminal-v1',
     client_payload: { sha: f.sha, run: '20261202-214124-46413', result: 'failed' },
   })
+})
+
+test('terminal reader selects the newest relay for each main run, even when it failed', t => {
+  const f = fixture(t)
+  const relay = (id, pid, result, sha = f.sha) => ({
+    id, event: 'repository_dispatch', conclusion: 'success',
+    display_title: `ci-terminal ${sha} 20261202-214124-${pid} ${result}`,
+  })
+  json(join(f.root, 'runs.json'), { workflow_runs: [
+    relay(11, 1, 'verified'), relay(9, 1, 'unverified'), relay(10, 2, 'verified'),
+    relay(12, 2, 'failed'), relay(13, 1, 'failed', f.base),
+  ] })
+  const rows = JSON.parse(execFileSync('bash', [join(scripts, 'read-ci-terminal.sh')], { cwd: f.checkout, env: f.env }))
+  assert.deepEqual(rows.map(row => [row.action_run_id, row.result]), [[11, 'verified'], [12, 'failed']])
 })
