@@ -139,6 +139,7 @@ if [[ "$build_only" == true ]]; then
   echo "仅构建完成：$2/dist；未运行测试或签发发布证明。"
   exit 0
 fi
+needs_chrome=false
 # Normalize the same environment used by checks before considering merge reuse.
 source scripts/local-ci-env.sh
 export CI=true NODE_ENV=test LOCAL_CI_STRICT=1
@@ -249,13 +250,19 @@ fi
 
 reuse_before=
 reuse_kind=backend
-if [[ -n "${LOCAL_CI_RELEASE_BASE:-}" && ",$LOCAL_CI_COMPONENTS," == *,frontend*,* && "${1:-}" != --check ]]; then
-  step chrome-startup node scripts/local-ci-chrome-startup.mjs || exit 1
-fi
 if [[ "$diagnostic" == false ]]; then
   step repository-safety bash scripts/repository-safety-check.sh || true
 fi
-install_package() { step "install-${1//\//-}" node scripts/local-ci-install.mjs "$1" || exit 1; }
+frontend_installed=false
+install_package() {
+  if [[ "$1" == frontend && "$frontend_installed" == true ]]; then return 0; fi
+  step "install-${1//\//-}" node scripts/local-ci-install.mjs "$1" || exit 1
+  if [[ "$1" == frontend ]]; then frontend_installed=true; fi
+}
+if [[ "$needs_chrome" == true ]]; then
+  install_package frontend
+  step chrome-startup node scripts/local-ci-chrome-startup.mjs || exit 1
+fi
 backend_test_dependencies() {
   # The offline eval exercises the real frontend card parser, which imports
   # markdown-it. A backend-only checkout still needs its locked dependencies.

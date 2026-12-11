@@ -92,7 +92,7 @@ bash scripts/local-ci.sh --full --reason "建立新的完整基线" # 显式例�
 
 报告位于被 Git 忽略的 `.runtime/local-ci/<时间>-<进程号>/`，每个阶段独立日志，`summary.txt` 汇总结果和阶段耗时；前端阶段的 `*-execution.json` 区分实际执行、复用及原始日志来源，复用日志标记 `REUSE`。失败继续收集其他可运行阶段，最终返回非零。Chrome 自动发现 macOS Chrome，也可以指定 `CHROME_EXECUTABLE_PATH`。
 
-组件阶段串行执行；受控HTTP浏览器文件固定最多两个独立测试进程并行，数据库浏览器文件仍串行。清单、全部通过规则、单例时限和18分钟整组上限保持，调度合同与真实浏览器结果分别验证，见[核心回归说明](core-learning-ci.md)。
+组件阶段串行执行；受控HTTP浏览器文件固定最多两个独立测试进程并行，数据库浏览器文件仍串行。受控 HTTP 浏览器整组上限为 30 分钟，数据库浏览器整组上限为 12 分钟。所有具名用例仍须在各自时限内通过，调度合同与真实浏览器结果分别验证，见[核心回归说明](core-learning-ci.md)。
 
 严格浏览器预览默认使用独立端口（`CORE_CI_PREVIEW_PORT`可显式指定），只采用本轮进程宣布就绪的URL；显式端口被占用即停止，不能用既有HTTP响应替代启动成功。PG浏览器同样等待自身fixture就绪。启动先清空旧就绪日志，结束只回收本轮启动的进程；不改其他任务实例或业务用例时限。
 
@@ -153,7 +153,11 @@ git config --worktree core.hooksPath "$(git config --get xiangyang.previousHooks
 
 3. 入口读取实际运行的前后端版本，取两个版本中经祖先关系核实的较早版本来计算累积影响，再验证该基线签名和待发布 SHA 的 CI。首次尚无版本回执时，可沿用 `bash scripts/prepare-release-ci.sh <已核实的上次生产SHA> <最终main的SHA>`。同一用户和临时目录内，同批次并发准备只由一个终端执行和登记，后续调用复用仍有效的证明。期间 main 前移时，核对新增改动后按新 SHA 重来。成功后按[生产发布手册](GitHub-CI-CD发布手册.md)触发已获授权的部署。
 
-同机各终端可将已实际启动过的 Chrome for Testing 完整路径保存为 `${XDG_CONFIG_HOME:-$HOME/.config}/xiangyang/local-ci/chrome-path` 的一行文本。任务明确提供 `CHROME_EXECUTABLE_PATH` 时优先使用该值。批次需要浏览器时先用独立临时配置实际启动 Chrome。启动失败时先复核浏览器环境；原检查进入具体用例后失败时，先复测受影响的文件并保留失败证据，再由发布负责人重试同一批次。
+同机各终端可将已实际启动过的 Chrome for Testing 完整路径保存为 `${XDG_CONFIG_HOME:-$HOME/.config}/xiangyang/local-ci/chrome-path` 的一行文本。任务明确提供 `CHROME_EXECUTABLE_PATH` 时优先使用该值。需要 Chrome 的计划（含单文件诊断）在端口预检和前端依赖准备后，用 Puppeteer 启动独立临时浏览器、打开空白页并执行脚本。启动或控制连接失败可再试一次，详见本轮 `chrome-startup.log`。连续失败先核对上述路径和 Chrome 安装。预检通过只证明浏览器可控。
+
+受控 HTTP 浏览器组仅在报告完整、所有失败都是 Puppeteer 启动等待调试地址超时或控制连接关闭时，在原 30 分钟内按原文件清单重跑一次。首次失败保存在测试产物目录的 `browser.<进程号>.attempt-1.log` 和 `browser.<进程号>.attempt-1.json`。断言失败、页面脱离、用例超时、取消、跳过或混合失败仍阻断，数据库用例不自动重放。排查时先复测受影响文件，正式发布仍须通过原 CI 和签名校验。
+
+`read-ci-terminal.sh` 对当前 main 的同一 SHA、同一轮运行仅展示 GitHub Actions 运行编号最大的成功投递，保留不同轮次。后到的失败同样覆盖旧提示。回执只用于唤醒协调流程，部署仍由 `require-successful-ci.sh` 独立验签。
 
 ### 桌面上传记录续学试跑
 
