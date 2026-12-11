@@ -1246,7 +1246,7 @@ export class StudentWrongQuestionAiAnalysisService {
       && mentionsSingleBlank && !/(?:不要|不用|避免)\s*(?:出|用)?\s*单空/.test(message)
     const useDefaultQuestionFormat = generatingQuestion && (context.progress as any)?.correctStreak !== 1
       && !/选择|单选|多选|填空|判断|证明|解释|开放|(?:说明|写出).*(?:理由|过程)|single_choice|fill_blank|short_answer|proof|essay/i.test(message)
-    const sourceQuestion = context.question as { type?: string; title?: string; options?: unknown[] } | undefined
+    const sourceQuestion = context.question as { subject?: string; type?: string; title?: string; options?: unknown[] } | undefined
     const placeValueBlank = useDefaultQuestionFormat && context.intent === 'start_practice' && !current
       && photoStudyOfficialOnly && desktopPhotoSolve === true && !mentionsSingleBlank && !objectiveStemRequiresReason(message)
       && sourceQuestion?.type === 'fill_blank' && !sourceQuestion.options?.length
@@ -1265,6 +1265,18 @@ export class StudentWrongQuestionAiAnalysisService {
     const placeValueInstruction = placeValueBlank
       ? '\n本轮练习用代数式表示一个三位数。按「一个三位数，百位数字是…，十位数字是…，个位数字是…。请用代数式表示这个三位数：____。」出题，三处省略号各换成一个不同的英文字母。blanks 恰有一项，无选项、无理由、无图形。requireReason=false、requiresDiagram=false、diagram=null。answer 只填与题干一致的代数式。'
       : ''
+    // Bind the first exercise to one measurable arc, not a new interpretation of the shaded boundary.
+    const firstPractice = !current && (regenerateFirstQuestionOnRepair || message === '请继续练习。' || message === '换一道')
+    const arcDiameter = desktopPracticeDeadline && firstPractice && useDefaultQuestionFormat
+      && sourceQuestion?.subject === '数学' && /阴影/.test(sourceQuestion.title || '') && /周长|面积/.test(sourceQuestion.title || '')
+      && typeof context.learningMap === 'string' && context.learningMap.includes('半圆') && context.learningMap.includes('四分之一圆')
+      ? 2 * (3 + Math.floor(Math.random() * 10)) : undefined
+    const requiredPrompt = arcDiameter
+      ? `一个半圆的直径是 ${arcDiameter} 厘米。不计直径，半圆的弧长是${newQuestionFormat === 'single_choice' ? ' π 厘米的多少倍？' : ' ____π 厘米。'}`
+      : undefined
+    const shadedArcInstruction = requiredPrompt
+      ? '\n本轮只练半圆弧长。初稿和重出均原样使用本轮 requiredPrompt 作为 question.prompt，不加图、不要求理由。单选各选项只写不同的正整数，answer 只写正确标签；填空只留一个空，answer 只写正整数。'
+      : ''
     const formatOrigin = singleBlank ? '本轮指定的单空题型为' : '本轮默认新题由服务端选定为'
     const formatInstruction = newQuestionFormat
       ? `\n${formatOrigin} ${newQuestionFormat}，这是本轮题卡协议要求：${newQuestionFormat === 'single_choice' ? 'question.questionType=single_choice、responseMode=choice、multiple=false，提供完整选项和唯一正确标签' : 'question.questionType=fill_blank、responseMode=open、multiple=false、options=[]，提供可填写的完整题干和明确blanks'}。不能因为原题或历史题型不同而改用另一种题型。`
@@ -1278,9 +1290,9 @@ export class StudentWrongQuestionAiAnalysisService {
         return { ...round, question: questionWithoutAnswers } as typeof round
       }) }
     }
-    const currentTurn = context.intent === 'submit_answer' && current ? JSON.stringify({ intent: 'submit_answer', currentQuestion: { id: current.id, responseMode: current.question.responseMode, questionType: current.question.questionType, blanks: current.question.blanks, requireReason: current.question.requireReason, prompt: current.question.prompt, options: current.question.options, diagram: current.question.diagram }, studentAnswer: message }) : generatingQuestion ? JSON.stringify({ intent: context.intent, message, requiredQuestionFormat: newQuestionFormat, previousQuestions: context.practice.rounds.map(round => ({ prompt: round.question.prompt, options: round.question.options || [] })) }) : message
+    const currentTurn = context.intent === 'submit_answer' && current ? JSON.stringify({ intent: 'submit_answer', currentQuestion: { id: current.id, responseMode: current.question.responseMode, questionType: current.question.questionType, blanks: current.question.blanks, requireReason: current.question.requireReason, prompt: current.question.prompt, options: current.question.options, diagram: current.question.diagram }, studentAnswer: message }) : generatingQuestion ? JSON.stringify({ intent: context.intent, message, requiredQuestionFormat: newQuestionFormat, requiredPrompt, previousQuestions: context.practice.rounds.map(round => ({ prompt: round.question.prompt, options: round.question.options || [] })) }) : message
     const assessmentInstruction = (context.intent === 'submit_answer' ? '\n最后一条消息的 currentQuestion 是服务端绑定的本次提交题目，studentAnswer 是此次学生原话；只评估这对题目与作答，不从历史记录猜测当前题，不把历史答案当成本次提交。只用 studentAnswer 判断是否满足 currentQuestion 的全部明确作答要求，不以历史讲解或本次教练补讲补齐学生缺失的证据。assessment.quote 必须逐字摘自 studentAnswer。即使作答与题意无关，也返回有原话依据的 unclear 评估和具体说明，不用重复出题代替评估。' : '') + (independentAssessment ? '\n本次是开放题作答评估：先依据当前练习题干独立解答，再核对学生实际作答，不把生成时的参考答案当权威。题目有矛盾、条件不足或你无法可靠判断时用 unclear，明确说明问题，不强行判学生错误。矩形和平行四边形的对边必定相等；反例和必要条件反证都是有效理由。' : '')
-    return this.learningJsonMessages('dialogue_practice', DIALOGUE_PRACTICE_PROMPT + '\n' + AI_COACH_FEEDBACK_VERIFICATION_PROMPT + assessmentInstruction + formatInstruction + singleBlankInstruction + placeValueInstruction + desktopSingleChoiceRule + desktopTriangleBoardRule + '\n几何题可以配图：在 question 中添加 requiresDiagram 和 diagram 字段。有图才能判断的题目必须 requiresDiagram=true 并给出有效图形；无需图形时使用完整文字条件。' + WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA,
+    return this.learningJsonMessages('dialogue_practice', DIALOGUE_PRACTICE_PROMPT + '\n' + AI_COACH_FEEDBACK_VERIFICATION_PROMPT + assessmentInstruction + formatInstruction + singleBlankInstruction + placeValueInstruction + desktopSingleChoiceRule + desktopTriangleBoardRule + shadedArcInstruction + '\n几何题可以配图：在 question 中添加 requiresDiagram 和 diagram 字段。有图才能判断的题目必须 requiresDiagram=true 并给出有效图形；无需图形时使用完整文字条件。' + WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA,
       [{ role: 'user', content: JSON.stringify(reference) }, ...(!generatingQuestion && Array.isArray(messages) ? messages : []), { role: 'user', content: currentTurn }],
       async (value, model) => {
         // A follow-up may explain the existing task, never assess, replace, or
@@ -1332,6 +1344,20 @@ export class StudentWrongQuestionAiAnalysisService {
           }
           if (placeValueBlank && !checkPhotoPracticePlaceValueBlank(result.question.prompt, result.question.answer)?.correct) {
             throw new WrongQuestionDialogueValidationError('question.answer.inconsistent', '请给足百位、十位和个位的不同字母，并提供与题干一致的三位数代数式')
+          }
+          if (arcDiameter) {
+            const { prompt, options, answer, requireReason, blanks } = result.question
+            if (prompt !== requiredPrompt || requireReason || value.question.diagram || value.question.requiresDiagram) {
+              throw new WrongQuestionDialogueValidationError('question.responseMode.selected_required')
+            }
+            const coefficient = String(arcDiameter / 2)
+            if (newQuestionFormat === 'single_choice') {
+              if (!options?.every(option => /^[1-9]\d*$/.test(option.content)) || options.find(option => option.content === coefficient)?.label !== answer) {
+                throw new WrongQuestionDialogueValidationError('question.options.correctness_not_unique')
+              }
+            } else if (blanks?.length !== 1 || answer !== coefficient) {
+              throw new WrongQuestionDialogueValidationError('question.answer.inconsistent')
+            }
           }
           if (context.practice.rounds.some(round => isRepeatedDialogueQuestion(result.question!, round.question))) {
             throw new WrongQuestionDialogueValidationError('question.prompt.duplicate', '新题与历史完整题目重复，请围绕同一知识目标重新设计条件和提问；选择题只改标签或选项顺序不算新题')
