@@ -239,7 +239,40 @@ for (const { answer, verdict } of [
   }
 })
 
-test('#1471 WX1887 missing place survives bounded failure and refresh before an actual retry', async () => {
+test('#1471 WX1887 accepted time survives a failed transport, replay and completion without dating legacy requests', async t => {
+  const first = '2026-11-25T10:00:00.000Z'
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse(first) })
+  for (const legacy of [false, true]) {
+    const id = legacy ? 'old-card' : 'fresh-card'
+    const { f, target, version } = await placeValueCard(id)
+    const command = { action: 'dialogue_answer', questionId: id, version, requestId: 'original',
+      message: placeValueAnswer('100m+10n+p'), acceptedAt: '2000-01-01T00:00:00.000Z' }
+    f.ai.dialoguePracticeTurn = async () => { throw new Error('transport interrupted') }
+    await assert.rejects(f.common.learningAction(8, target, command), /transport interrupted/)
+    const saved = (await f.store.load(8, target)).coachingState as ReturnType<typeof newCoaching>
+    const pending = saved.dialoguePending!
+    if (legacy) {
+      const original = structuredClone(saved)
+      delete pending.acceptedAt
+      await f.store.compareAndSwap(8, target, original, saved)
+    } else assert.equal(pending.acceptedAt, first)
+    t.mock.timers.tick(60_000)
+    const { common } = brokenPhotoDialogue(f)
+    const waiting = await common.coaching(8, target)
+    assert.equal('acceptedAt' in waiting.dialoguePending!, false)
+    const graded = await common.learningAction(8, target, command)
+    assert.equal(graded.dialoguePractice!.rounds[0].responses[0].acceptedAt, legacy ? undefined : first)
+    assert.deepEqual(await common.learningAction(8, target, command), graded)
+    await assert.rejects(common.learningAction(8, target, { ...command, message: placeValueAnswer('100p+10n+m') }), /请求内容已变化/)
+    const done = await common.learningAction(8, target, { action: 'complete', version: graded.version, message: '', requestId: 'complete' })
+    const history = await common.learningHistory(8, target)
+    assert.equal(history.dialoguePractice!.rounds[0].responses[0].acceptedAt, legacy ? undefined : first)
+    assert.deepEqual(done.dialoguePractice!.rounds, graded.dialoguePractice!.rounds)
+  }
+})
+
+test('#1471 WX1887 missing place survives bounded failure and refresh before an actual retry', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-25T11:00:00.000Z') })
   const id = 'wx1887-missing-place'
   const { f, target, version } = await placeValueCard(id, placeValueStem.replace('，个位数字是 p', ''))
   const { common, requests, ai } = brokenPhotoDialogue(f)
@@ -257,7 +290,14 @@ test('#1471 WX1887 missing place survives bounded failure and refresh before an 
   assert.deepEqual(await reopened.coaching(8, target), first)
   assert.deepEqual(await reopened.learningAction(8, target, command), first)
   assert.equal(requests.length, 2)
+  t.mock.timers.tick(60_000)
   const retry = await reopened.learningAction(8, target, { ...command, version: first.version, requestId: 'retry-saved-answer' })
+  assert.deepEqual(retry.messages.filter(item => item.role === 'user').map(item => item.acceptedAt),
+    ['2026-11-25T11:00:00.000Z', '2026-11-25T11:01:00.000Z'])
+  const history = await reopened.learningHistory(8, target)
+  assert.deepEqual(history.messages.filter(item => item.role === 'user').map(item => item.acceptedAt),
+    ['2026-11-25T11:00:00.000Z', '2026-11-25T11:01:00.000Z'])
+  assert.doesNotMatch(JSON.stringify(requests), /acceptedAt|2026-11-25T11:/)
   assert.equal(requests.length, 4)
   assert.equal(retry.canComplete, false)
   assert.deepEqual(retry.messages.filter(item => item.role === 'user').map(item => [item.requestId, item.roundId, item.content]),

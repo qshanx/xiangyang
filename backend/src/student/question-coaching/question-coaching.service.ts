@@ -24,7 +24,8 @@ export type CoachingEvaluation = {
 }
 export type CoachingModelMessage = { role: 'user' | 'assistant'; content: string }
 type CoachingLearningMap = { content: string; recordedAt: string; diagram?: UploadedWrongQuestionGeometryDiagram; steps?: LearningMapStep[] }
-export type CoachingState = { historicalVersion?: boolean; completion?: { requestId: string; completedAt: string }; learningMapContext?: string; learningMapHistory?: CoachingLearningMap[]; imageUploads?: Array<{ requestId: string; imageId: number; sha256: string }>; conversation?: WrongQuestionConversation; viewPhase?: 'guide' | 'explain' | 'practice' | 'review'; dialoguePractice?: DialoguePractice; dialoguePending?: { questionId?: string; requestId: string; fingerprint: string; message: string; action: string }; learningMap?: CoachingLearningMap; learningRequests?: Array<{ requestId: string; fingerprint: string }>; modelMessages?: CoachingModelMessage[]; version: number; phase: 'guide' | 'explain' | 'practice' | 'review'; messages: Array<{ role: 'user' | 'assistant'; content: string; imageId?: number; roundId?: string; requestId?: string }>; reflection?: string; teachBackStartIndex?: number; evaluations?: CoachingEvaluation[] }
+type LearningReceipt = { requestId: string; fingerprint: string; acceptedAt?: string }
+export type CoachingState = { historicalVersion?: boolean; completion?: { requestId: string; completedAt: string }; learningMapContext?: string; learningMapHistory?: CoachingLearningMap[]; imageUploads?: Array<{ requestId: string; imageId: number; sha256: string }>; conversation?: WrongQuestionConversation; viewPhase?: 'guide' | 'explain' | 'practice' | 'review'; dialoguePractice?: DialoguePractice; dialoguePending?: LearningReceipt & { questionId?: string; message: string; action: string }; learningMap?: CoachingLearningMap; learningRequests?: LearningReceipt[]; modelMessages?: CoachingModelMessage[]; version: number; phase: 'guide' | 'explain' | 'practice' | 'review'; messages: Array<{ role: 'user' | 'assistant'; content: string; imageId?: number; roundId?: string; requestId?: string }>; reflection?: string; teachBackStartIndex?: number; evaluations?: CoachingEvaluation[] }
 export const newCoaching = (modelMessages: CoachingModelMessage[] = []): CoachingState => ({ version: 0, phase: 'guide', modelMessages, messages: [{ role: 'assistant', content: '这道题的讲解与对话会保存在这里。哪里不懂可以随时问，也可以直接进入变式练习。' }] })
 
 
@@ -34,17 +35,9 @@ export class QuestionCoachingService {
   constructor(private readonly store: QuestionCoachingStore, private readonly coach: StudentWrongQuestionAiAnalysisService) {}
   private ownedQuestion(userId: number, target: CoachTarget) { return this.store.load(userId, target) }
   sourceImage(userId: number, target: CoachTarget, purpose?: SourceImagePurpose) { return this.store.readSourceImage(userId, target, purpose) }
-  async coaching(userId: number, id: CoachTarget) {
-    const row = await this.ownedQuestion(userId, id)
-    const state = readCoaching(row.coachingState)
-    const lastSet = !state.conversation && (state.phase === 'practice' || state.phase === 'review') ? await row.readTraining() : null
-    if (lastSet?.status === 'mastered') state.phase = 'review'
-    const card = row.uploadCoachCard as any
-    const points = row.question.knowledgePoints.map(link => link.knowledgePoint.name)
-    const source = row.hasSourceImage
-    const { reportProgress: _progress, learningMapContext: _mapContext, learningMapHistory: _mapHistory, imageUploads: _images, conversation: _conversation, evaluations: _evaluations, learningRequests: _requests, modelMessages: _modelMessages, dialoguePractice: _dialoguePractice, dialoguePending: _dialoguePending, ...publicState } = state as CoachingState & { reportProgress?: unknown }
+  private coachingMessages(row: CoachingContext, state: CoachingState) {
     // Attach existing text-only rounds to their original assistant message without rewriting stored history.
-    publicState.messages = publicState.messages.map(message => {
+    return state.messages.map((message): CoachingState['messages'][number] & { acceptedAt?: string } => {
       if (message.role === 'user') {
         const { roundId, ...unbound } = message
         if (typeof message.requestId !== 'string' || !message.requestId.trim()) return unbound
@@ -52,7 +45,7 @@ export class QuestionCoachingService {
         if (matches.length) {
           const match = matches.length === 1 ? matches[0] : undefined
           return match && match.response.answer === message.content && typeof match.round.id === 'string' && match.round.id.trim() && (roundId === undefined || roundId === match.round.id)
-            ? { ...unbound, roundId: match.round.id } : unbound
+            ? { ...unbound, roundId: match.round.id, ...answerTime(state, match.round.id, match.response) } : unbound
         }
         // A failed grading command can have a saved submission without a verdict.
         if (message.imageId !== undefined || !(row.photoStudyOrigin || row.target.kind === 'photo-session')) return unbound
@@ -62,18 +55,29 @@ export class QuestionCoachingService {
         const rounds = state.dialoguePractice?.rounds.filter(round => round.question.questionType === 'fill_blank'
           && !!round.question.blanks?.length && hasDialogueAnswerReceipt(state, round.id, request))
         const failedRoundId = rounds?.length === 1 ? rounds[0].id : undefined
-        return failedRoundId && (roundId === undefined || failedRoundId === roundId) ? { ...unbound, roundId: failedRoundId } : unbound
+        return failedRoundId && (roundId === undefined || failedRoundId === roundId) ? { ...unbound, roundId: failedRoundId, ...answerTime(state, failedRoundId, request) } : unbound
       }
       if (message.role !== 'assistant' || message.roundId) return message
       const round = state.dialoguePractice?.rounds.find(item => message.content.includes(item.question.prompt))
       return round ? { ...message, roundId: round.id } : message
     })
+  }
+  async coaching(userId: number, id: CoachTarget) {
+    const row = await this.ownedQuestion(userId, id)
+    const state = readCoaching(row.coachingState)
+    const lastSet = !state.conversation && (state.phase === 'practice' || state.phase === 'review') ? await row.readTraining() : null
+    if (lastSet?.status === 'mastered') state.phase = 'review'
+    const card = row.uploadCoachCard as any
+    const points = row.question.knowledgePoints.map(link => link.knowledgePoint.name)
+    const source = row.hasSourceImage
+    const { reportProgress: _progress, learningMapContext: _mapContext, learningMapHistory: _mapHistory, imageUploads: _images, conversation: _conversation, evaluations: _evaluations, learningRequests: _requests, modelMessages: _modelMessages, dialoguePractice: _dialoguePractice, dialoguePending: _dialoguePending, ...publicState } = state as CoachingState & { reportProgress?: unknown }
+    const messages = this.coachingMessages(row, state)
     const last = state.evaluations?.at(-1)
     const conversation = await row.readConversation()
     const completion = conversation?.completion || state.completion
     const staleMap = isStalePhotoMap(row, state)
     if (isLegacyHintMap(row, state) || staleMap) delete publicState.learningMap
-    const practice = publicDialoguePractice(state.dialoguePractice)
+    const practice = practiceWithAnswerTimes(state)
     const current = practice?.rounds.at(-1)
     if (current && hasExplicitObjectiveReason(current.responseMode, current.prompt)) current.requireReason = true
     if (current && canCorrectCurrentDesktopPhotoRound(row, state)) current.closed = false
@@ -90,7 +94,7 @@ export class QuestionCoachingService {
         ], ...(rejudgeAttemptId ? { rejudgeAttemptId } : {}) }
       }),
     } : practice
-    return { wrongQuestionId: row.target.kind === 'wrong-question' ? row.target.id : row.wrongQuestionId ?? null, ...(row.target.kind === 'photo-session' ? { sessionId: row.target.id } : {}), ...publicState, ...(row.desktopPhotoSolve ? { desktopPhotoSolve: true } : {}), completion: completion ? { completedAt: completion.completedAt } : undefined, canComplete: conversation ? (conversation as any).canComplete === true : canCompleteCoaching(state), ...(staleMap ? { learningMapNeedsRefresh: true } : {}), conversation, dialoguePractice: practiceView, dialoguePending: state.dialoguePending ? { questionId: state.dialoguePending.questionId, requestId: state.dialoguePending.requestId, message: state.dialoguePending.message, action: state.dialoguePending.action } : undefined, manualAdvance: last?.verdict === 'manual' && last.phaseAfter === state.phase, question: { hasSourceImage: !!source, ...(card?.diagram ? { diagram: card.diagram } : {}), title: row.question.title, type: row.question.type, subject: row.question.subject?.name || null, difficulty: row.difficulty, options: row.question.options.map(option => ({ label: option.label, content: option.content })), userAnswer: row.userAnswer, knowledgePoints: points.length ? points : Array.isArray(card?.knowledgePoints) ? card.knowledgePoints : [] },
+    return { wrongQuestionId: row.target.kind === 'wrong-question' ? row.target.id : row.wrongQuestionId ?? null, ...(row.target.kind === 'photo-session' ? { sessionId: row.target.id } : {}), ...publicState, messages, ...(row.desktopPhotoSolve ? { desktopPhotoSolve: true } : {}), completion: completion ? { completedAt: completion.completedAt } : undefined, canComplete: conversation ? (conversation as any).canComplete === true : canCompleteCoaching(state), ...(staleMap ? { learningMapNeedsRefresh: true } : {}), conversation, dialoguePractice: practiceView, dialoguePending: state.dialoguePending ? { questionId: state.dialoguePending.questionId, requestId: state.dialoguePending.requestId, message: state.dialoguePending.message, action: state.dialoguePending.action } : undefined, manualAdvance: last?.verdict === 'manual' && last.phaseAfter === state.phase, question: { hasSourceImage: !!source, ...(card?.diagram ? { diagram: card.diagram } : {}), title: row.question.title, type: row.question.type, subject: row.question.subject?.name || null, difficulty: row.difficulty, options: row.question.options.map(option => ({ label: option.label, content: option.content })), userAnswer: row.userAnswer, knowledgePoints: points.length ? points : Array.isArray(card?.knowledgePoints) ? card.knowledgePoints : [] },
       training: state.phase === 'practice' && lastSet?.status === 'active' ? lastSet.publicTraining : null,
       results: state.phase === 'review' || lastSet?.status === 'retry_required' ? (Array.isArray(lastSet?.submittedAnswers) ? (lastSet!.submittedAnswers as any[]).map(({ requestId: _requestId, version: _version, ...result }) => result) : null) : null }
   }
@@ -198,9 +202,9 @@ export class QuestionCoachingService {
     const conversation = state.conversation ? await row.readConversation() : null
     const sets = await row.readHistory()
     const staleMap = isStalePhotoMap(row, state)
-    return { wrongQuestionId: row.target.kind === 'wrong-question' ? row.target.id : row.wrongQuestionId ?? null, ...(row.target.kind === 'photo-session' ? { sessionId: row.target.id } : {}), dialoguePractice: publicDialoguePractice(state.dialoguePractice), learningMap: staleMap ? null : state.learningMap || null,
+    return { wrongQuestionId: row.target.kind === 'wrong-question' ? row.target.id : row.wrongQuestionId ?? null, ...(row.target.kind === 'photo-session' ? { sessionId: row.target.id } : {}), dialoguePractice: practiceWithAnswerTimes(state), learningMap: staleMap ? null : state.learningMap || null,
       ...((row.photoStudyOrigin || row.target.kind === 'photo-session') ? { previousLearningMaps: [...(state.learningMapHistory || []), ...(staleMap && state.learningMap ? [state.learningMap] : [])] } : {}),
-      messages: row.coachingState ? state.messages.map(({ role, content }) => ({ role, content })) : [], reflection: state.reflection || '', completion: conversation?.completion || (state.completion ? { completedAt: state.completion.completedAt } : undefined),
+      messages: row.coachingState ? this.coachingMessages(row, state).map(({ role, content, acceptedAt }) => ({ role, content, ...(acceptedAt ? { acceptedAt } : {}) })) : [], reflection: state.reflection || '', completion: conversation?.completion || (state.completion ? { completedAt: state.completion.completedAt } : undefined),
       conversationMessages: conversation?.messages.map(({ id, role, content, stage, status, imageId }) => ({ id, role, content, stage, status, imageId })) || [],
       practices: sets.filter(set => Array.isArray(set.submittedAnswers)).map(set => ({ attempt: set.attempt, results: (set.submittedAnswers as any[]).map(({ title, answer, correct, correctAnswer, analysis, diagram }) => ({ title, answer, correct, correctAnswer, analysis, diagram })) })) }
   }
@@ -291,7 +295,7 @@ export class QuestionCoachingService {
       const pending = state.dialoguePending
       if (!pending) throw new BadRequestException('当前没有待处理的练习请求')
       await this.saveCoaching(row, { ...state, dialoguePending: undefined, version: state.version + 1,
-        learningRequests: [...(state.learningRequests || []), { requestId: pending.requestId, fingerprint: pending.fingerprint }, { requestId: body.requestId, fingerprint }] })
+        learningRequests: [...(state.learningRequests || []), dialogueReceipt(pending), { requestId: body.requestId, fingerprint }] })
       return this.coaching(userId, id)
     }
     if (body.action === 'navigate') {
@@ -389,7 +393,7 @@ export class QuestionCoachingService {
       else if (body.action === 'dialogue_pause') practice.draftAnswer = body.message
       await this.saveCoaching(row, { ...state, dialoguePending: undefined, version: state.version + 1, dialoguePractice: practice,
         messages: pending?.message ? [...state.messages, { role: 'user', content: pending.message, requestId: pending.requestId }, { role: 'assistant', content: '练习已暂停，这条回答尚未评估。继续练习时可以重新提交。' }] : state.messages,
-        learningRequests: [...(state.learningRequests || []), ...(pending ? [{ requestId: pending.requestId, fingerprint: pending.fingerprint }] : []), { requestId: body.requestId, fingerprint }] })
+        learningRequests: [...(state.learningRequests || []), ...(pending ? [dialogueReceipt(pending)] : []), { requestId: body.requestId, fingerprint }] })
       return this.coaching(userId, id)
     }
     if (body.action === 'dialogue_start' && state.dialoguePractice && practice.status !== 'complete' && !state.dialoguePending) throw new ConflictException('已有练习，请继续当前练习')
@@ -439,11 +443,15 @@ export class QuestionCoachingService {
     practice.status = 'active'
     // Persist the original response before model evaluation; retries reuse this exact command.
     if (!state.dialoguePending) {
-      const pending = { ...state, dialoguePending: { ...(body.viewPhase ? { viewPhase: body.viewPhase } : {}), ...(body.questionId ? { questionId: body.questionId } : {}), requestId: body.requestId, fingerprint, message: body.message.trim(), action: body.action } }
+      const pending = { ...state, dialoguePending: {
+        ...(body.action === 'dialogue_answer' && activeType === 'fill_blank' && (row.photoStudyOrigin || row.target.kind === 'photo-session')
+          ? { acceptedAt: new Date().toISOString() } : {}),
+        ...(body.viewPhase ? { viewPhase: body.viewPhase } : {}), ...(body.questionId ? { questionId: body.questionId } : {}), requestId: body.requestId, fingerprint, message: body.message.trim(), action: body.action } }
       await this.saveCoaching(row, pending)
       row.coachingState = pending
       state = pending
     }
+    const receipt = dialogueReceipt(state.dialoguePending!)
     stream?.signal.throwIfAborted()
     stream?.observation?.mark('contextReadyMs')
     const discussingWithoutQuestion = !activeQuestion && body.action === 'dialogue_chat' && !continuing && (row.photoStudyOrigin || row.target.kind === 'photo-session')
@@ -469,7 +477,7 @@ export class QuestionCoachingService {
       await this.saveCoaching(row, { ...state, ...(body.action === 'navigate' ? { viewPhase: 'practice' as const } : {}), dialoguePending: undefined,
         version: state.version + 1, dialoguePractice: safePractice, messages,
         modelMessages: compactModelMessages([...readModelMessages(state, row), ...messages.slice(-2)]),
-        learningRequests: [...(state.learningRequests || []), { requestId: body.requestId, fingerprint }] })
+        learningRequests: [...(state.learningRequests || []), receipt] })
       return this.coaching(userId, id)
     }
     stream?.signal.throwIfAborted()
@@ -522,7 +530,7 @@ export class QuestionCoachingService {
     const messages: CoachingState['messages'] = [...state.messages, { role: 'user', content: body.message.trim() || '针对这里练一下', requestId: body.requestId }, { role: 'assistant', content: reply, ...(nextQuestion ? { roundId: body.requestId } : {}) }]
     await this.saveCoaching(row, { ...state, ...(body.action === 'navigate' ? { viewPhase: 'practice' as const } : {}), dialoguePending: undefined, version: state.version + 1, dialoguePractice: practice, messages,
       modelMessages: compactModelMessages([...readModelMessages(state, row), ...messages.slice(-2)]),
-      learningRequests: [...(state.learningRequests || []), { requestId: body.requestId, fingerprint }] })
+      learningRequests: [...(state.learningRequests || []), receipt] })
     return this.coaching(userId, id)
   }
 
@@ -590,6 +598,25 @@ function canCorrectCurrentDesktopPhotoRound(row: CoachingContext, state: Coachin
   if (!isEditableDesktopPhotoSession(row, state) || practice?.status !== 'active' || !current) return false
   return !current.responses.some(response => response.verdict === 'correct')
     && current.responses.some(response => response.verdict === 'incorrect' && hasDialogueAnswerReceipt(state, current.id, response))
+}
+
+function dialogueReceipt({ requestId, fingerprint, acceptedAt }: LearningReceipt): LearningReceipt {
+  return { requestId, fingerprint, ...(acceptedAt ? { acceptedAt } : {}) }
+}
+
+// The acceptance time belongs to the original command, not to model context or a later evaluation.
+function answerTime(state: CoachingState, roundId: string, response: { requestId: string; answer: string }): { acceptedAt?: string } {
+  const matches = state.learningRequests?.filter(item => item.requestId === response.requestId)
+  const acceptedAt = matches?.length === 1 ? matches[0].acceptedAt : undefined
+  return acceptedAt && hasDialogueAnswerReceipt(state, roundId, response) ? { acceptedAt } : {}
+}
+
+function practiceWithAnswerTimes(state: CoachingState) {
+  const practice = publicDialoguePractice(state.dialoguePractice)
+  if (!practice) return
+  return { ...practice, rounds: practice.rounds.map(round => ({ ...round,
+    responses: round.responses.map(response => ({ ...response, ...answerTime(state, round.id, response) })),
+  })) }
 }
 
 function hasDialogueAnswerReceipt(state: CoachingState, roundId: string, response: { requestId: string; answer: string }): boolean {
