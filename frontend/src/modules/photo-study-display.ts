@@ -28,15 +28,27 @@ function numberedParts(text: string) {
   return parts
 }
 
-function inlineMathReferenceParts(reference: string, count: number) {
+function balancedPlainFormula(value: string) {
+  if (!/^[A-Za-z0-9+−×÷*/.=≠<>≤≥^() \t-]+$/.test(value) || !/[\dA-Za-z]/.test(value) || /[A-Za-z]{2}/.test(value)) return false
+  let depth = 0
+  for (const char of value) {
+    if (char === '(') depth++
+    else if (char === ')' && --depth < 0) return false
+  }
+  return depth === 0
+}
+
+function inlineReferenceParts(reference: string, count: number) {
   // Pair a joined reference only when its complete numbering matches the prompt.
   // Parentheses and semicolons inside math stay in the value.
-  const item = /[ \t]*（([1-9]\d?)）[ \t]*(\$[^$\r\n]+(?<!\\)\$)[ \t]*(?:[；;][ \t]*|$)/y
+  const item = /[ \t]*（([1-9]\d?)）[ \t]*(?:(\$[^$\r\n]+(?<!\\)\$)[ \t]*|([^$；;\s][^$；;\r\n]*))(?:[；;][ \t]*|$)/y
   const parts = new Map<string, string>()
   for (let number = 1; number <= count; number++) {
     const match = item.exec(reference)
-    if (!match || Number(match[1]) !== number || !match[2].slice(1, -1).trim()) return null
-    parts.set(match[1], match[2].normalize('NFKC'))
+    if (!match || Number(match[1]) !== number) return null
+    const value = (match[2] ?? match[3]).normalize('NFKC').trim()
+    if (match[2] ? !value.slice(1, -1).trim() : !balancedPlainFormula(value)) return null
+    parts.set(match[1], value)
   }
   return item.lastIndex === reference.length ? parts : null
 }
@@ -45,7 +57,7 @@ export function pendingPhotoParts(stem: string, answer: string, reference: strin
   const prompts = numberedParts(stem)
   if (prompts.size < 2 || [...prompts.keys()].some((key, index) => Number(key) !== index + 1)) return []
   const given = numberedParts(answer)
-  const expected = inlineMathReferenceParts(reference, prompts.size) ?? numberedParts(reference)
+  const expected = inlineReferenceParts(reference, prompts.size) ?? numberedParts(reference)
   return [...prompts.keys()].map(number => {
     const a = given.get(number), b = expected.get(number)
     const message = !a ? '未确认这小问的原作答'

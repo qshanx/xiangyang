@@ -110,6 +110,7 @@ export class QuestionCoachingService {
 
   private async prepareLearningMapOnce(userId: number, id: CoachTarget) {
     const row = await this.ownedQuestion(userId, id), state = readCoaching(row.coachingState)
+    requirePhotoReadingMaterial(row)
     if (state.learningMap && !isLegacyHintMap(row, state) && !isStalePhotoMap(row, state)) {
       if (!state.learningMap.steps) {
         const steps = await this.mapSteps(row, state.learningMap.content)
@@ -122,7 +123,7 @@ export class QuestionCoachingService {
       await this.saveCoaching(row, nextLearningMap(row, state, checkedMap))
       return this.coaching(userId, id)
     }
-    const reference = this.learningReference(row)
+    const reference = this.learningMapReference(row)
     const conversation = await row.readConversation()
     const completedMap = [...(conversation?.messages || [])].reverse().find(message => message.role === 'assistant' && message.stage === 'guide' && message.status === 'complete' && message.content.trim()
       && conversation?.messages.some(request => request.id === message.replyTo && request.role === 'user' && /学习地图/.test(request.content)))
@@ -148,6 +149,7 @@ export class QuestionCoachingService {
   async *prepareLearningMapStream(userId: number, id: CoachTarget, signal?: AbortSignal, observation?: WrongQuestionLatency): AsyncIterable<UploadedWrongQuestionLearningMapStreamEvent> {
     signal?.throwIfAborted()
     const row = await this.ownedQuestion(userId, id), state = readCoaching(row.coachingState)
+    requirePhotoReadingMaterial(row)
     observation?.mark('contextReadyMs')
     if (state.learningMap && !isLegacyHintMap(row, state) && !isStalePhotoMap(row, state)) {
       yield { type: 'completed', result: await this.coaching(userId, id) }
@@ -161,7 +163,7 @@ export class QuestionCoachingService {
     }
     const answerPreview = learningDisplayText(String(row.correctAnswer || '').trim())
     if (answerPreview) yield { type: 'answer_preview', content: answerPreview }
-    const reference = this.learningReference(row)
+    const reference = this.learningMapReference(row)
     const sourceImage = row.photoStudyOrigin && row.hasSourceImage ? await this.store.readSourceImage(userId, id, 'coaching-model') : undefined
     for await (const event of this.coach.learningMapStream(reference, row.photoStudyOrigin || row.target.kind === 'photo-session', signal, observation?.context, sourceImage, row.target.kind)) {
       signal?.throwIfAborted()
@@ -356,6 +358,15 @@ export class QuestionCoachingService {
     const state = readCoaching(row.coachingState)
     await this.saveCoaching(row, { ...state, version: state.version + 1, reflection: body.reflection.trim() })
     return this.coaching(userId, id)
+  }
+
+  private learningMapReference(row: CoachingContext) {
+    const reference = this.learningReference(row)
+    if (row.desktopPhotoSolve && row.target.kind === 'photo-session' && reference.subject === '英语' && !row.correctAnswer.trim()) {
+      const { originalAnswer: _unverifiedAnswer, ...withoutOriginalAnswer } = reference
+      return withoutOriginalAnswer
+    }
+    return reference
   }
 
   private learningReference(row: any) {
@@ -670,8 +681,13 @@ export function preservePhotoMapAfterReferenceEnrichment(state: CoachingState, p
   }
   return sameAnswer ? { ...state, learningMapContext: JSON.stringify([current.correctAnswer, current.analysis || '']) } : null
 }
+function requirePhotoReadingMaterial(row: CoachingContext) {
+  if (row.photoMissingReadingMaterial) throw new ConflictException('请补拍本题的阅读原文。当前无法核对原作答。')
+}
+
 function isStalePhotoMap(row: CoachingContext, state: CoachingState & { historicalVersion?: boolean }): boolean {
   if (!state.learningMap || (!row.photoStudyOrigin && row.target.kind !== 'photo-session')) return false
+  if (row.photoMissingReadingMaterial) return true
   const recorded = recordedMapContext(state)
   // A read-only revision cannot regenerate a map. Keep its original reference context readable.
   if (state.historicalVersion && row.desktopPhotoSolve && recorded === JSON.stringify([row.correctAnswer, row.question.analysis || ''])) return false

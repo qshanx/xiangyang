@@ -1443,24 +1443,44 @@ export class StudentWrongQuestionAiAnalysisService {
     ]
     const traceId = typeof observation?.traceId === 'string' ? observation.traceId : randomUUID()
     const streamTiming = targetKind === 'wrong-question' ? 'wrong-question-guidance' : undefined
+    const recoverEmptyStream = photoStudyOfficialOnly && targetKind === 'photo-session' && !!image
     let lastError: unknown
     for (const [index, model] of (await (image ? this.uploadedCoachVisionModels(photoStudyOfficialOnly) : this.uploadedCoachModels(photoStudyOfficialOnly))).entries()) {
       if (photoStudyOfficialOnly) this.assertPhotoStudyOfficialDestination(model)
       const attempt = index + 1, started = performance.now()
       let content = '', firstContentAt: number | null = null, outcome = 'cancelled', upstreamStatus: number | undefined
+      let recoverySignal: AbortSignal | undefined
       try {
-        for await (const chunk of this.streamLearningMapContent(model, messages, 3000, signal, photoStudyOfficialOnly, streamTiming)) {
-          signal?.throwIfAborted()
-          if (!chunk) continue
-          content += chunk
-          if (firstContentAt === null) {
-            firstContentAt = Math.round(performance.now() - started)
-            this.logger.log(JSON.stringify({ event: 'wrong_question_ai_first_content', operation: 'learning_map', traceId, attempt, modelId: Number.isSafeInteger(model.id) ? model.id : null, modelCode: String(model.modelCode || ''), elapsedMs: firstContentAt }))
-            yield { type: 'first_content' }
+        try {
+          for await (const chunk of this.streamLearningMapContent(model, messages, 3000, signal, photoStudyOfficialOnly, streamTiming)) {
+            signal?.throwIfAborted()
+            if (!chunk) continue
+            content += chunk
+            if (firstContentAt === null) {
+              firstContentAt = Math.round(performance.now() - started)
+              this.logger.log(JSON.stringify({ event: 'wrong_question_ai_first_content', operation: 'learning_map', traceId, attempt, modelId: Number.isSafeInteger(model.id) ? model.id : null, modelCode: String(model.modelCode || ''), elapsedMs: firstContentAt }))
+              yield { type: 'first_content' }
+            }
+            yield { type: 'delta', content: chunk }
           }
-          yield { type: 'delta', content: chunk }
+        } catch (error) {
+          if (!recoverEmptyStream || content || signal?.aborted || !(error instanceof WrongQuestionAnalysisUnavailableError) || error.failure !== 'empty_content') throw error
+          // Recovery can only use what remains of the existing guidance attempt.
+          const remaining = Math.floor(90_000 - (performance.now() - started))
+          if (remaining <= 0) throw error
+          const deadline = AbortSignal.timeout(remaining)
+          recoverySignal = signal ? AbortSignal.any([deadline, signal]) : deadline
+          content = await this.photoRequests.complete({ model, messages, maxTokens: 3000, temperature: 0.3, purpose: 'guidance', useModelSnapshot: true, signal: recoverySignal })
+          recoverySignal.throwIfAborted()
         }
         const completed = completeLearningMap(content)
+        if (recoverySignal) {
+          firstContentAt = Math.round(performance.now() - started)
+          yield { type: 'first_content' }
+          recoverySignal.throwIfAborted()
+          yield { type: 'delta', content: completed }
+          recoverySignal.throwIfAborted()
+        }
         outcome = 'success'
         yield { type: 'completed', content: completed }
         return
@@ -1478,10 +1498,10 @@ export class StudentWrongQuestionAiAnalysisService {
             : undefined
         // Switching models after displaying a partial answer would mix two
         // explanations. Let the student retry instead.
-        if (!canTryNextWrongQuestionModel(error, content)) throw error
+        if (recoverySignal || !canTryNextWrongQuestionModel(error, content)) throw error
       } finally {
         void recordAiCall(this.prisma, { ...callIdentity('learning_map', model, !photoStudyOfficialOnly && !!this.gatewayRouting.resolve(model)), streaming: true, outcome: outcome === 'success' ? 'success' : outcome === 'cancelled' ? 'cancelled' : 'failed', elapsedMs: Math.round(performance.now() - started), firstContentMs: firstContentAt, details: observation })
-        this.logger.log(JSON.stringify({ event: 'wrong_question_ai_attempt', operation: 'learning_map', traceId, attempt, modelId: Number.isSafeInteger(model.id) ? model.id : null, modelCode: String(model.modelCode || ''), firstContentMs: firstContentAt, elapsedMs: Math.round(performance.now() - started), outcome, upstreamStatus }))
+        this.logger.log(JSON.stringify({ event: 'wrong_question_ai_attempt', operation: 'learning_map', traceId, attempt, modelId: Number.isSafeInteger(model.id) ? model.id : null, modelCode: String(model.modelCode || ''), firstContentMs: firstContentAt, elapsedMs: Math.round(performance.now() - started), outcome, upstreamStatus, ...(recoverySignal ? { emptyStreamRecovery: 'same_model_nonstream' } : {}) }))
       }
     }
     throw lastError || new WrongQuestionAnalysisUnavailableError('暂时没能可靠完成这次学习请求，记录没有改变，请重试。')
