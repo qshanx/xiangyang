@@ -351,7 +351,7 @@ function officialPhotoMap(reply: (attempt: number, options?: ProxyFetchOptions) 
   const run = async (kind: 'photo-session' | 'wrong-question' = 'photo-session', image?: typeof photoMapImage, signal?: AbortSignal) => {
     for await (const event of service.learningMapStream({ title: '如图求阴影部分面积' }, true, signal, undefined, image, kind)) events.push(event)
   }
-  return { calls, events, run }
+  return { calls, events, run, service }
 }
 
 test('带原图的拍题学习地图遇到空流，原模型同一消息非流式补救一次', async () => {
@@ -420,3 +420,52 @@ test('拍题空流耗尽原有指导时限后不再发请求', async t => {
   assert.equal(f.calls.length, 1)
   assert.deepEqual(f.events, [])
 })
+
+async function checkedPhotoReply(question: object, response: object, streaming: boolean) {
+  const content = JSON.stringify(response)
+  const f = officialPhotoMap(() => streaming
+    ? new Response('data: ' + JSON.stringify({ choices: [{ delta: { content }, finish_reason: 'stop' }] }) + '\n\n' + photoMapDone)
+    : Response.json({ choices: [{ message: { content } }] }))
+  let map = ''
+  if (streaming) {
+    for await (const event of f.service.learningMapStream(question, true, undefined, undefined, photoMapImage, 'photo-session')) f.events.push(event)
+    map = f.events.at(-1)?.content
+    assert.equal(f.events.filter(e => e.type === 'delta').map(e => e.content).join(''), map)
+  } else map = await f.service.learningMap(question, true, photoMapImage)
+  assert.equal(f.calls.length, 1)
+  assert.match(f.calls[0].body.messages[1].content[1].image_url.url, /^data:image\/png;base64,/)
+  return map
+}
+
+for (const streaming of [true, false]) {
+  test('#938 同页其他文章和学生勾选不代替阅读依据，有对应原文才讲解 ' + streaming, async () => {
+    const question = { sourceCheck: 'passage', title: 'Where does Lily live?', options: [{ label: 'A', content: 'In a town.' }, { label: 'B', content: 'On a farm.' }] }
+    for (const quote of [null, 'In a town.', question.title, 'Ben has a new red bike.']) {
+      const missing = await checkedPhotoReply(question, { quote, option: 'A', solution: '原文不在图中，但你选择 A 和标准答案一致，回答正确。' }, streaming)
+      assert.match(missing, /补拍.*原文/)
+      assert.doesNotMatch(missing, /回答正确|标准答案|选择 A|quote/)
+    }
+    const available = await checkedPhotoReply(question, { quote: 'Lily lives on a farm near a river.', option: 'B', solution: '原文中的 on a farm 指在农场，回答了地点问题。' }, streaming)
+    assert.match(available, /Lily lives on a farm/)
+    assert.match(available, /B/)
+    assert.doesNotMatch(available, /补拍/)
+  })
+
+  test('#938 从两弧端点和着色区域计算，不能照抄模型的双四分之一弧结论 ' + streaming, async () => {
+    const question = { sourceCheck: 'shaded-geometry', title: '求图中阴影部分的周长和面积。' }
+    const value = { squareSide: 8, unit: 'cm', diameter: ['BR', 'TR'], quarterCenter: 'TR', quarterEnds: ['BR', 'TL'],
+      shading: 'outside_quarter_plus_semidisk', solution: '两条四分之一圆弧围成梭形，所以只需求出两个扇形相交的面积。' }
+    const result = await checkedPhotoReply(question, value, streaming)
+    assert.match(result, /右边.*直径/)
+    assert.match(result, /半圆/)
+    assert.match(result, /24\s*\+\s*8π/)
+    assert.match(result, /64\s*[-−]\s*8π/)
+    assert.doesNotMatch(result, /梭形|squareSide/)
+    await assert.rejects(checkedPhotoReply(question, { ...value, diameter: ['TL', 'BR'] }, streaming), /端点/)
+    await assert.rejects(checkedPhotoReply(question, { ...value, shading: 'other' }, streaming), /端点/)
+    const lens = { shading: 'other', lensCenters: ['TR', 'BL'], lensEnds: ['TL', 'BR'], solution: value.solution }
+    assert.equal(await checkedPhotoReply(question, lens, streaming), lens.solution)
+    const other = '图中仅有一个三角形阴影，先量出底和相应的高，用底乘高除以二得到面积。'
+    assert.equal(await checkedPhotoReply(question, { shading: 'other', solution: other }, streaming), other)
+  })
+}
