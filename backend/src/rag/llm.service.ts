@@ -1,4 +1,4 @@
-import { TEACHING_PRESENTATION_RULES } from './teaching-presentation.prompt'
+import { type presentationPlan, TEACHING_PRESENTATION_RULES } from './teaching-presentation.prompt'
 import type { BoundCoachAnswer } from './ai-coach-answer-context'
 import { evaluateCoachAnswerFeedback, coachAnswerSolverMessages, coachAnswerPendingFeedback, type VerifiedIncorrectCoachAnswer } from './coach-answer-feedback'
 import { callIdentity, CONFIGURED_COACH_CHAT, measureAiCall, measureAiStream } from '../ai-models/ai-call-metrics'
@@ -40,6 +40,7 @@ export interface AnswerResult {
 }
 
 export interface AnswerOptions {
+  presentation?: ReturnType<typeof presentationPlan>
   textbookPilotInstruction?: string
   pinnedGatewayRevision?: string
   pinnedDirectStream?: { provider: string; modelCode: string; endpointSha256: string }
@@ -341,7 +342,7 @@ LengthBC = text(2, -0.4, "4")
 - 坐标范围要包含所有图形，标签尽量简短，图形数据必须与题目条件一致。
 - 先用文字说明“图中哪些是已知条件”，不要让图示取代必要推导。`
 
-const RICH_CONTENT_OUTPUT_RULES = `${TEACHING_PRESENTATION_RULES}
+const richContentRules = (rules = TEACHING_PRESENTATION_RULES) => `${rules}
 
 ▎富内容输出协议
 平台使用 Markdown、KaTeX 和受控图形组件展示教学内容。必须按内容语义选择格式，不得输出 HTML、SVG 或可执行脚本。
@@ -368,7 +369,7 @@ Seven老师的回复不是普通聊天文本，而是面向学生的教学内容
 - 避免不必要的长表格
 - 避免输出HTML
 
-${RICH_CONTENT_OUTPUT_RULES}
+${richContentRules()}
 
 ${MATH_DIAGRAM_OUTPUT_RULES}
 
@@ -969,7 +970,7 @@ export class LlmService {
     if (options?.rawConversation) {
       return [
         buildProjectInstructionBlock(options.projectInstruction),
-        options.richContentOutput ? `${RICH_CONTENT_OUTPUT_RULES}\n\n${MATH_DIAGRAM_OUTPUT_RULES}` : '',
+        options.richContentOutput ? `${richContentRules(options?.presentation?.rules)}\n\n${MATH_DIAGRAM_OUTPUT_RULES}` : '',
       ].filter(Boolean).join('\n\n')
     }
     const instructionPrompts = options?.instructionPrompts || []
@@ -981,7 +982,7 @@ export class LlmService {
 
     if (options?.conversationBackground !== undefined) {
       return `${buildConversationPrompt(context, options)}
-${RICH_CONTENT_OUTPUT_RULES}
+${richContentRules(options?.presentation?.rules)}
 ${MATH_DIAGRAM_OUTPUT_RULES}`
     }
 
@@ -1012,7 +1013,7 @@ ${teachingInfo}
 
 ${buildProjectInstructionBlock(options.projectInstruction)}
 
-${RICH_CONTENT_OUTPUT_RULES}
+${richContentRules(options?.presentation?.rules)}
 
 ${MATH_DIAGRAM_OUTPUT_RULES}
 
@@ -1030,7 +1031,7 @@ ${context && context.trim().length > 0 ? context : '当前没有检索到可用�
 
 ${DIRECT_KNOWLEDGE_ANSWER_RULES}
 
-${RICH_CONTENT_OUTPUT_RULES}
+${richContentRules(options?.presentation?.rules)}
 
 ${MATH_DIAGRAM_OUTPUT_RULES}
 

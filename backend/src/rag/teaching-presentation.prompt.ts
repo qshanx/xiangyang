@@ -1,3 +1,5 @@
+import { composePresentation, type PresentationPurpose } from './teaching-presentation-v1.prompt'
+
 /** Shared display contract; teaching flow and answer disclosure stay with each coach. */
 export const TEACHING_PRESENTATION_RULES = `【教学回复排版】
 - 每个段落围绕一个意思，段落之间空一行。较长讲解按关键步骤使用 Markdown 小标题或编号列表；简短反馈直接回答，不凑标题、不把整篇讲解挤成一段。
@@ -5,3 +7,25 @@ export const TEACHING_PRESENTATION_RULES = `【教学回复排版】
 - 句中的量和短关系用 $...$；关键公式、完整等式和推导即使较短，也可用 $$...$$ 独立展示，前后空一行。解释写在公式前后，不把一句话拆成多个公式块。
 - 本轮允许给出最终答案时，数学最终答案用独立公式中的 \\boxed{...} 加框；文字最终结论或重要规律用 Markdown 引用块（> **结论：** ...）突出。只框必要结论，不把整段证明放进框里，也不重复同一答案。
 - 排版不改变教学流程或答案披露规则：只给提示、等待学生作答时，不提前给出或加框答案。题卡协议中的公式仍按题卡规范使用行内公式。`
+
+export const COACH_PRESENTATION_VERSION = '02c-v1'
+
+// Only for internal, trusted templates. Never scan student history or source material.
+export function wrongQuestionJsonInstruction(template: string) {
+  return process.env.WRONG_COACH_PRESENTATION_V1_ENABLED === 'true'
+    ? template.replace(TEACHING_PRESENTATION_RULES + '\n', '') : template
+}
+
+// Only student-visible callers opt in. Tool schemas and disclosure limits remain
+// owned by the verified binding and the current teaching stage, respectively.
+export function presentationPlan(purpose: PresentationPurpose, hintOnly = false) {
+  const enabled = purpose.startsWith('learning-')
+    ? process.env.STUDENT_COACH_PRESENTATION_V1_ENABLED
+    : process.env.WRONG_COACH_PRESENTATION_V1_ENABLED
+  if (enabled !== 'true') return undefined
+  return {
+    purpose, version: COACH_PRESENTATION_VERSION,
+    protocol: purpose.endsWith('-agent') && !(purpose === 'wrong-agent' && hintOnly) ? 'verified-tools' : 'markdown-katex',
+    ...composePresentation(purpose, hintOnly),
+  }
+}

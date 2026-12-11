@@ -113,7 +113,15 @@ test('organizer: actual Vue/Nest/PostgreSQL collection return and existing/new n
       await page.reload(); await page.waitForSelector('.question-row')
       const organize = async () => {
         await page.click('.notebook-picker input[role=combobox]')
-        await page.waitForSelector('[data-testid=list-archive-start]:not(:disabled)', { visible: true }); await page.click('[data-testid=list-archive-start]')
+        // During the dropdown zoom the button is visible but its old center can hit a subject filter.
+        const start = '[data-testid=list-archive-start]:not(:disabled)'
+        await page.locator(start).setWaitForStableBoundingBox(true).filter((button: Element) => {
+          const menu = button.closest('.wrongbook-picker-menu')
+          if (!menu || menu.getAnimations().some(animation => animation.playState === 'running')) return false
+          const rect = button.getBoundingClientRect()
+          return button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))
+        }).click()
+        await page.waitForSelector('.list-archive', { visible: true })
         const rows = await page.$$('.question-row')
         for (const row of rows) if ((await row.evaluate((e: Element) => e.textContent)).includes(sample)) { await row.click(); return }
         assert.fail('刚收录题目必须出现在本人列表')

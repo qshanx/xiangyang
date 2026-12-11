@@ -101,6 +101,22 @@ function fixture(value: any) {
  const service=new StudentWrongQuestionAiAnalysisService({aiModel:{findMany:async()=>[{provider:'openai',modelCode:'fixture'}]}} as any,{} as any,{complete:async(request:any)=>{calls.push(request);return{content:JSON.stringify(value)}}} as any,{resolve:()=> 'fixture'} as any)
  return{service,calls}
 }
+test('错题严格 JSON 不继承可见排版，独立拍题和回滚沿用原模板', async t => {
+ const key = 'WRONG_COACH_PRESENTATION_V1_ENABLED'
+ const previous = process.env[key]
+ t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous })
+ for (const enabled of [false, true]) {
+  process.env[key] = String(enabled)
+  for (const kind of ['wrong-question', 'photo-session'] as const) {
+   const f = fixture({knowledge:'知识',solution:'过程和答案',pitfalls:'易错点',check:'检查',reply:'合成回答'})
+   await f.service.learningMap({}, false, undefined, kind)
+   await f.service.discussLearning({mode:'guide',messages:[{role:'user',content:'合成追问'}]}, false, kind)
+   assert.equal(f.calls.length, 2)
+   for (const call of f.calls) assert.equal(call.messages[0].content.includes('【教学回复排版】'), !enabled || kind === 'photo-session')
+  }
+ }
+})
+
 test('没有学生过程的追问不猜具体错因，错误质疑要求重新核验而不迎合', async () => {
  const f=fixture({reply:'x=10不满足原方程。请说说你怎样计算。'})
  const messages=[{role:'assistant',content:'原题2(x+3)=14。'},{role:'user',content:'我答x=10，你同意吗？'}]

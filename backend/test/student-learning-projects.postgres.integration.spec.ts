@@ -3,6 +3,7 @@ import * as assert from 'node:assert/strict'
 import { PrismaClient } from '@prisma/client'
 import { randomUUID } from 'node:crypto'
 import { PrismaContentAccessAdapter } from '../src/learning-core/content/adapters/prisma-content-access'
+import { PrismaLearnerMaterialReadiness } from '../src/rag/learner-material-readiness'
 import { PrismaContentCatalog } from '../src/learning-core/content/adapters/prisma-content-catalog'
 import { PrismaLearningProjects } from '../src/learning-core/implementation/learning-projects'
 import { TutorConversationHandler } from '../src/learning-core/implementation/tutor-conversation-handler'
@@ -19,8 +20,15 @@ test('private learning projects retain conversation snapshots and retries across
     const other = await prisma.user.create({ data: { username: `other-${suffix}`, password: 'test-only', name: '另一学生' } })
     const subject = await prisma.subject.create({ data: { code: `m-${suffix}`, name: '数学' } })
     const book = await prisma.knowledgeBase.create({ data: { name: '测试数学教材', subjectId: subject.id, createdById: user.id, parseStatus: 2, embeddingStatus: 2, totalChunks: 1,
-      documents: { create: { fileName: 'synthetic.txt', fileType: 'txt', filePath: 'test-only', fileHash: 'a'.repeat(64), fileSizeBytes: 1, uploadedById: user.id, qualityStatus: 1 } } } })
-    const catalog = new PrismaContentCatalog(prisma as any, new PrismaContentAccessAdapter(prisma as any))
+      documents: { create: { fileName: 'synthetic.pdf', fileType: 'pdf', filePath: 'test-only', fileHash: 'a'.repeat(64),
+        fileSizeBytes: 1, uploadedById: user.id, qualityStatus: 1, chunkStatus: 2,
+        chunks: { create: { chunkIndex: 0, content: '合成复习材料', contentHash: 'b'.repeat(64), metadata: { pageStart: 1, pageEnd: 1 } } },
+      } } } })
+    const readiness = new PrismaLearnerMaterialReadiness(prisma, {
+      getTarget: () => ({ model: 'synthetic', dimension: 2 }), isLexicalMode: () => true,
+    })
+    const catalog = new PrismaContentCatalog(prisma as any, new PrismaContentAccessAdapter(prisma as any),
+      undefined, undefined, undefined, undefined, undefined, undefined, readiness)
     const projects = new PrismaLearningProjects(prisma, catalog)
     const handler = new TutorConversationHandler(prisma as any, undefined, undefined, new PrismaTutorConversationKnowledgeBaseAccess(prisma as any), projects, catalog)
     const project = await projects.create(user.id, '期末复习', suffix)

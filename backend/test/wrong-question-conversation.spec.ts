@@ -7,6 +7,9 @@ import { objectiveDialogueQuestion, objectivePracticeType, objectivePracticeVeri
 import { taskFromMessage, type CoachTask } from '../src/student/wrong-question-card-protocol'
 import { extractMathDiagrams } from '../src/learning-core/coach-agent/diagram/mathDiagram'
 import sharp = require('sharp')
+import { syntheticAgentEvidence } from './fixtures/coach-agent-evidence'
+import { modelAgentFingerprint } from '../src/learning-core/coach-agent/coach-agent-capability'
+import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
 function fixture() {
  const row:any={id:7,userId:8,coachingState:{version:0,phase:'practice',messages:[],dialoguePending:{requestId:'old-pending'}},question:{title:'原题',type:'short_answer',options:[],knowledgePoints:[]},userAnswer:'',correctAnswer:''}
  const prisma:any={wrongQuestion:{findFirst:async({where}:any)=>where.id===7&&where.userId===8?structuredClone(row):null,updateMany:async({where,data}:any)=>{if(JSON.stringify(row.coachingState)!==JSON.stringify(where.coachingState.equals))return {count:0};Object.assign(row,structuredClone(data));return {count:1}}},studentWrongQuestionSourceImage:{findFirst:async()=>null},studentUploadedWrongQuestionTrainingSet:{findFirst:async()=>null}}
@@ -23,6 +26,88 @@ function fixture() {
  const command=(action:string,extra:any={})=>service.learningAction(8,7,{action,requestId:'request-'+Math.random().toString(16).slice(2),stage:'practice',message:'我的答案是 A',...extra}) as Promise<any>
  return {row,prisma,ai,service,command,calls}
 }
+
+test('练习只要提示时，模型附加的合法开放题卡不写入回复，重进只见原提示', async t => {
+ const key = 'WRONG_COACH_PRESENTATION_V1_ENABLED'
+ const previous = process.env[key]
+ t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous })
+ process.env[key] = 'true'
+ const f = fixture()
+ const prefix = '中间项的符号是什么？'
+ const card = '[AI_COACH_QUESTION]' + JSON.stringify({ id: 'extra-open', type: 'open', stem: '请证明两个连续整数的积是偶数。' }) + '[/AI_COACH_QUESTION]'
+ assert.equal(taskFromMessage(prefix + '\n\n' + card)?.type, 'open')
+ f.ai.discussLearningStream = async function* () {
+  yield prefix + '\n\n' + card.slice(0, 11)
+  yield card.slice(11)
+ }
+ const deltas: string[] = []
+ await f.service.learningAction(8, 7, { action: 'conversation_send', stage: 'practice', requestId: 'hint-extra-open', message: '给点提示' },
+  { signal: new AbortController().signal, onDelta: text => deltas.push(text) })
+ const reply = (await f.service.coaching(8, 7) as any).conversation.messages.at(-1)
+ assert.equal(deltas.join('').trim(), prefix)
+ assert.equal(reply.status, 'complete')
+ assert.equal(f.row.coachingState.conversation.messages.at(-1).content, prefix)
+ assert.equal(reply.content, prefix)
+})
+
+test('错题互动卡补充请求提示后中断，重试沿用原提示范围且只提交一次', async t => {
+ const key = 'WRONG_COACH_PRESENTATION_V1_ENABLED'
+ const previous = process.env[key]
+ t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous })
+ process.env[key] = 'true'
+ const f = fixture()
+ const model: any = { id: 7, isActive: 1, provider: 'openai', modelCode: 'synthetic', capability: 'chat' }
+ model.agentCapability = { protocolVersion: 1, alias: 'coach', routeRevision: 'a'.repeat(64), configFingerprint: modelAgentFingerprint(model),
+  verifiedAt: new Date().toISOString(), tools: true, streaming: true, vision: false, actualModel: 'synthetic', evidence: syntheticAgentEvidence('synthetic') }
+ const card = { layout: 'stack', blocks: [{ id: 'difficulty', type: 'choice', purpose: 'diagnostic', prompt: '卡在哪一步？',
+  options: [{ id: 'sign', label: '符号' }, { id: 'calc', label: '计算' }], allowNotes: true }] }
+ const requests: any[][] = []
+ const port = { stream: async function* (request: any) {
+  requests.push(structuredClone(request.messages))
+  yield { model: 'synthetic', content: '' }
+  if (requests.length === 1) {
+   yield { content: '', toolCallDeltas: [{ index: 0, id: 'diagnostic-card', function: { name: 'present_learning_ui', arguments: JSON.stringify(card) } }] }
+   yield { content: '', finishReason: 'tool_calls' }
+  } else if (requests.length === 2) {
+   yield { content: '先看' }
+   throw new Error('synthetic hint interruption')
+  } else {
+   assert.equal(requests.length, 3)
+   yield { content: '中间项的符号是什么？', finishReason: 'stop' }
+  }
+ } }
+ const provider = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] } } as any,
+  {} as any, port as any, new ChatGatewayRouting(true, { 'openai:synthetic': 'coach' }))
+ f.ai.prepareConversationAgent = provider.prepareConversationAgent.bind(provider)
+ f.ai.runConversationAgent = provider.runConversationAgent.bind(provider)
+ await f.command('conversation_send', { message: '帮我找出卡点', requestId: 'hint-diagnostic', agentUiVersion: 2 })
+ const presentationId = f.row.coachingState.conversation.messages.at(-1).agentState.ui.presentations[0].id
+ const requestId = 'hint-submission'
+ const submit = () => f.command('conversation_send', { requestId, message: '我的回答已通过卡片提交。', agentUiVersion: 2,
+  agentSubmission: { version: 2, requestId, presentationId, answers: [{ blockId: 'difficulty', optionId: 'sign', notes: '给点提示' }] } })
+ await assert.rejects(submit, /synthetic hint interruption/)
+ const failed = structuredClone(f.row.coachingState.conversation.messages.at(-1))
+ assert.equal(failed.status, 'failed')
+ assert.equal(failed.content, '先看')
+ await submit()
+ const saved = f.row.coachingState.conversation.messages
+ const reply = saved.at(-1)
+ assert.equal(reply.id, failed.id)
+ assert.notEqual(reply.agentState.runId, failed.agentState.runId)
+ assert.equal(reply.status, 'complete')
+ assert.equal(reply.content, '先看中间项的符号是什么？')
+ assert.equal(saved.filter((m: any) => m.requestId === requestId).length, 1)
+ assert.equal(saved[1].agentState.ui.presentations[0].submissions.length, 1)
+ assert.equal(saved[1].agentState.receipts.length, 1)
+ assert.equal(requests.length, 3)
+ assert.match(requests[1].at(-1).content, /补充：给点提示$/)
+ assert.match(requests[2].at(-1).content, /上次回复中断/)
+ assert.ok(requests[2].some(m => m.role === 'assistant' && m.content === '先看'))
+ for (const messages of requests.slice(1)) {
+  assert.equal(messages.filter(m => m.role === 'tool' && m.tool_call_id === 'diagnostic-card').length, 1)
+  assert.deepEqual(messages[0].content.match(/OUT-\d{2}/g), ['OUT-01', 'OUT-04', 'OUT-15', 'OUT-17', 'OUT-18'])
+ }
+})
 
 for (const type of ['single_choice', 'multiple_choice', 'true_false'] as const) {
  test(`wrong-question ID ${type} stores independent proof and grades the same answer 20 times without a model`, async () => {

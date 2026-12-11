@@ -1,6 +1,25 @@
 import { TEACHING_PRESENTATION_RULES } from '../rag/teaching-presentation.prompt'
 import { AI_COACH_FEEDBACK_VERIFICATION_PROMPT } from '../rag/ai-learning-coach.prompt'
 
+// Only classify the current student's text. Resumption notices, card labels and
+// earlier answers are context, not a new request.
+export function requestsPracticeHint(text: string) {
+  const request = text.replace(/\s+/g, '').replace(/^\[practice\]/, '')
+  // "不要告诉我答案" qualifies a hint, it does not negate it.
+  const parts = request.replace(/(?:但|也)?(?:不要|别|不用|无需)(?:直接)?(?:告诉|说出?|给|透露)我?答案/g, '，').split(/[，,。.!！?？；;：:]/).filter(Boolean)
+  const declinesHint = /(?:不要|不用|不需要|不想要?|不必|别|无需|不是要|没(?:有)?让|不(?=给))(?:让你|你)?(?:再|只)?(?:给我?)?[^提示]{0,12}提示/
+  const asksHint = /(?:给我[^提示]*|给(?:一?[点个些]点?)?(?:小|思路)?|只(?:需)?要|一点|能|请|只|^)提示(?:我)?(?:一下|下)?(?:吧|呀|呢|吗|就好|就行|即可|就可以了?|可以吗)?$/
+  for (const part of parts.reverse()) {
+    if (declinesHint.test(part)) return false
+    if (asksHint.test(part)) return true
+  }
+  // A bare expression of difficulty is weaker than an explicit request.
+  return parts.length === 1 && !/不是|并非|没有说/.test(parts[0])
+    && /(?:^|我|这题|这道题|这里|这一步|这个|还是|真的|完全|还|也|都|有点)(?:不会|不知道)(?:做|怎么做|怎么办|怎么写|从哪开始)?了?$/.test(parts[0])
+}
+
+export const WRONG_PRACTICE_HINT = '本轮是只给提示的请求，优先遵守：只输出一句让学生观察当前题目某个已知条件的问题，最多40字。不得提供公式、代入、结论、选项字母或答案的同义描述，不出新题卡。例如可以问“中间项的符号是什么？”，不要替学生回答这个问题。'
+
 /** Temporary server-owned instructions. Replace this source with the published
  * instruction resolver when it is available; never write these into global settings.
  * This version label is a code version, not a persisted instruction-library ID.

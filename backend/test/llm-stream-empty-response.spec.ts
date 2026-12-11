@@ -4,6 +4,9 @@ import * as assert from 'node:assert/strict'
 import { LlmService } from '../src/rag/llm.service'
 import { encrypt } from '../src/common/crypto.util'
 import { ConversationContext } from '../src/rag/conversation-context'
+import { createHash } from 'node:crypto'
+import { InMemoryChatCompletionAdapter } from '../src/learning-core/adapters/in-memory/in-memory-chat-completion.adapter'
+import { presentationPlan, TEACHING_PRESENTATION_RULES } from '../src/rag/teaching-presentation.prompt'
 
 test('ordinary chat without textbooks offers the diagram protocol on demand and preserves streamed diagram source', async () => {
   const question = '在直角三角形 ABC 中，已知两条直角边，求斜边。'
@@ -232,5 +235,47 @@ test('DeepSeek V4 uses direct SSE so the tutor can display the first token befor
     restoreProxy()
     if (previousKey === undefined) delete process.env.ENCRYPTION_KEY
     else process.env.ENCRYPTION_KEY = previousKey
+  }
+})
+
+test('02C product copy and scoped rules reach the gateway once, with an independent legacy rollback', async t => {
+  const student = 'STUDENT_COACH_PRESENTATION_V1_ENABLED'
+  const wrong = 'WRONG_COACH_PRESENTATION_V1_ENABLED'
+  for (const key of [student, wrong]) {
+    const old = process.env[key]
+    t.after(() => { if (old === undefined) delete process.env[key]; else process.env[key] = old })
+  }
+  for (const mode of ['00', '10', '01', '11']) {
+    process.env[student] = String(mode[0] === '1')
+    process.env[wrong] = String(mode[1] === '1')
+    const adapter = new InMemoryChatCompletionAdapter({ layout: '合成回答。' })
+    const llm = new LlmService({} as any, {} as any, adapter)
+    const chat = presentationPlan('learning-chat')
+    assert.equal(!!chat, mode[0] === '1')
+    assert.equal(!!presentationPlan('wrong-guide'), mode[1] === '1')
+    await llm.answerWithGatewayModel('简单解释', [], 'layout', 8192, {
+      rawConversation: true, richContentOutput: true, presentation: chat,
+    })
+    const system = String(adapter.requests[0].messages[0].content)
+    assert.equal(system.split(chat?.rules ?? TEACHING_PRESENTATION_RULES).length - 1, 1)
+    assert.equal(system.includes(TEACHING_PRESENTATION_RULES), !chat)
+    assert.equal(system.includes('OUT-01｜'), !!chat)
+    assert.ok(!system.includes('OUT-09｜'))
+  }
+  const full = presentationPlan('learning-teaching')!
+  assert.equal(full.version, '02c-v1')
+  assert.equal(full.modules.length, 18)
+  assert.equal(createHash('sha256').update(full.rules).digest('hex'), '36c2d1db62adff68845fe2afbab8050bb54c373dab4ce28a8ee1764ccaa773a8')
+  const hint = presentationPlan('wrong-hint')!
+  assert.deepEqual(hint.modules, ['OUT-01', 'OUT-04', 'OUT-15', 'OUT-17', 'OUT-18'])
+  assert.equal(presentationPlan('wrong-agent', true)!.rules, hint.rules)
+  assert.doesNotMatch(hint.rules, /完整讲解|解题讲解：|试卷批改/)
+  assert.match(hint.rules, /不得通过标题、加粗、图示/)
+  for (const purpose of ['learning-chat', 'learning-teaching', 'learning-agent', 'wrong-map', 'wrong-guide',
+    'wrong-explain', 'wrong-practice', 'wrong-hint', 'wrong-review', 'wrong-agent'] as const) {
+    const plan = presentationPlan(purpose)!
+    assert.deepEqual(plan.rules.match(/OUT-\d{2}/g), plan.modules)
+    assert.deepEqual([...new Set(plan.modules)].sort(), plan.modules)
+    for (const id of ['OUT-01', 'OUT-04', 'OUT-17', 'OUT-18'] as const) assert.ok(plan.modules.includes(id))
   }
 })
