@@ -1,4 +1,7 @@
 import 'reflect-metadata'
+import { StudentWrongQuestionBookController } from '../src/student/student-wrong-question-book.controller'
+import { STUDENT_WRONG_QUESTION_LEGACY_BOOK, createStudentWrongQuestionLegacyBook } from '../src/student/student-wrong-question-legacy-book'
+import { STUDENT_WRONG_QUESTION_LEGACY_MASTERY } from '../src/student/student-wrong-question-legacy-mastery'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { Controller, Get, Module, Req } from '@nestjs/common'
@@ -39,17 +42,20 @@ test('desktop resumes existing partially collected candidates without reuploadin
   @Controller('auth') class TestAuthController {
     @Get('me') me(@Req() req: any) { return { id: req.user.id, activeRole: 'student', availableRoles: ['student'], permissions: [] } }
   }
-  @Module({ imports: [PassportModule.register({ defaultStrategy: 'jwt' })], controllers: [TestAuthController, PhotoStudyController, StudentNotebooksController], providers: [
+  @Module({ imports: [PassportModule.register({ defaultStrategy: 'jwt' })], controllers: [TestAuthController, PhotoStudyController, StudentNotebooksController, StudentWrongQuestionBookController], providers: [
     JwtStrategy, { provide: 'PRISMA', useValue: prisma }, { provide: PhotoStudyService, useValue: photos }, { provide: StudentNotebooksService, useValue: notebooks },
     { provide: PhotoRecognitionService, useValue: new PhotoRecognitionService(prisma, coach, photos) },
     { provide: PhotoCollectionService, useValue: new PhotoCollectionService(prisma, coach, createPrismaPhotoCollectionOwner(prisma)) },
+    { provide: STUDENT_WRONG_QUESTION_LEGACY_BOOK, useValue: createStudentWrongQuestionLegacyBook(prisma) },
+    { provide: STUDENT_WRONG_QUESTION_LEGACY_MASTERY, useValue: { list: async () => new Map() } },
     { provide: APP_GUARD, useClass: JwtAuthGuard }, { provide: APP_GUARD, useClass: ActiveRoleGuard },
   ] }) class TestModule {}
   const app = await NestFactory.create(TestModule, { logger: false })
   let vite: ReturnType<typeof spawn> | undefined, browser: any
   try {
     await prisma.aiModel.create({ data: { name: 'synthetic-batch-resume', provider: 'deepseek', modelCode: 'deepseek-flash', encryptedApiKey: encrypt('synthetic-unused-key'), maxTokensLimit: 8192, allowStudentSelect: 1, connectionStatus: 1 } })
-    const role = await prisma.role.upsert({ where: { name: 'student' }, create: { name: 'student', displayName: '学生' }, update: {} })
+    await prisma.role.createMany({ data: [{ name: 'student', displayName: '学生' }], skipDuplicates: true })
+    const role = await prisma.role.findUniqueOrThrow({ where: { name: 'student' } })
     const user = await prisma.user.create({ data: { username: `batch-resume-${Date.now()}`, name: '合成学生', password: 'unused', roles: { create: { roleId: role.id } } } })
     const token = new JwtService({ secret: process.env.JWT_SECRET }).sign({ sub: user.id, username: user.username, type: 'access', activeRole: 'student', tver: user.tokenVersion })
     app.setGlobalPrefix('api'); await app.listen(0, '127.0.0.1')
@@ -84,8 +90,19 @@ test('desktop resumes existing partially collected candidates without reuploadin
       const card = { title: '2+3=?', type: 'short_answer', subject: '数学', options: [], userAnswer: '4', correctAnswer: '5', analysis: '2+3=5', difficulty: 1, knowledgePoints: [], stepHints: [], pitfalls: [], variants: [], errorReason: '待核对', remediation: '' }
       // Seed a historical recognized batch. All collection/recovery operations
       // below use the actual authenticated HTTP endpoints and persisted owner.
-      for (let index = 0; index < total; index++) await prisma.photoStudyCandidate.create({ data: { id: `00000000-0000-4000-8000-${String(total * 10 + index).padStart(12, '0')}`, batchId: batch.id, status: 'ready', card: { ...card, title: `合成题 ${total}-${index + 1}：${card.title}` }, regions: [{ pageId: uploaded.pages[0].id, rect: { x: 0, y: index * 30, width: 80, height: 30 } }], ...(index === 1 ? {} : { solution: { answer: '5', explanation: '2+3=5' } }) } })
-      const initial = await call(`photo-study/batches/${batch.id}`)
+      for (let index = 0; index < total; index++) await prisma.photoStudyCandidate.create({ data: { id: `00000000-0000-4000-8000-${String(total * 10 + index).padStart(12, '0')}`, batchId: batch.id, status: 'ready', recognitionEvidence: { complete: true, missing: [], answerStatus: 'readable', source: 'image' }, card: { ...card, ...(index === 1 ? { correctAnswer: '', analysis: '' } : {}), title: `合成题 ${total}-${index + 1}：${card.title}` }, regions: [{ pageId: uploaded.pages[0].id, rect: { x: 0, y: index * 30, width: 80, height: 30 } }], ...(index === 1 ? {} : { solution: { answer: '5', explanation: '2+3=5' } }) } })
+      let initial = await call(`photo-study/batches/${batch.id}/acquisition`, { action: 'end', expectedRevision: uploaded.revision, requestId: `end-${total}` })
+      const unchecked = await call(`photo-study/batches/${batch.id}/collect`, {
+        requestId: `unchecked-${total}`, expectedBatchRevision: initial.revision, targetNotebookId: book.id,
+        candidates: [{ id: initial.candidates[0].id, expectedRevision: initial.candidates[0].revision }],
+      })
+      assert.equal(unchecked[0].wrongQuestionId, null)
+      assert.match(unchecked[0].error, /核对完整题面和结构/)
+      for (const { id } of initial.candidates) {
+        const candidate = initial.candidates.find((item: any) => item.id === id)
+        initial = await call(`photo-study/candidates/${id}/verify`, { expectedRevision: candidate.revision, expectedBatchRevision: initial.revision, requestId: `verify-${id}`,
+          verification: { complete: true, structureConfirmed: true, missing: [], answerStatus: 'readable', source: 'image' } })
+      }
       const command = { requestId: `partial-resume-${total}`, expectedBatchRevision: initial.revision, targetNotebookId: book.id, candidates: initial.candidates.slice(0, 2).map((item: any) => ({ id: item.id, expectedRevision: item.revision })) }
       modelFails = true
       const partial = await call(`photo-study/batches/${batch.id}/collect`, command)
@@ -93,52 +110,62 @@ test('desktop resumes existing partially collected candidates without reuploadin
       const successful = partial.filter((item: any) => item.wrongQuestionId)
       await page.setViewport({ width: 390, height: 844 })
       const url = `http://127.0.0.1:5193/student/photo-study?mode=collect&batch=${batch.id}`
-      await page.goto(url); await page.waitForSelector('.batch-review')
+      async function resumeReview() {
+        await page.waitForSelector('.collection-continue:not(:disabled)')
+        assert.equal(await page.$eval('.collection-continue', (b: Element) => b.textContent), `继续核对剩余${total - 1}题`)
+        await page.click('.collection-continue')
+        await page.waitForSelector('.batch-review')
+      }
+      await page.goto(url)
+      const viewSaved = page.waitForResponse((r: any) => r.url().endsWith('/presentation') && r.ok())
+      await resumeReview()
+      await viewSaved
+      // Wait for persisted view state before refreshing, including the beforeunload guard.
+      await page.waitForNetworkIdle({ idleTime: 200 })
       await page.setViewport({ width: 1440, height: 900 }); await page.reload()
-      await page.waitForSelector('.batch-review')
+      await resumeReview()
       assert.equal(await page.$('.desktop-photo-study'), null)
-      assert.equal(await page.$$eval('.candidate-card', (items: Element[]) => items.length), total)
-      await page.waitForFunction((remaining: number) => document.querySelector('.review-footer .primary')?.textContent?.includes(`${remaining} 道`), {}, total - 1)
-      await page.click('.candidate-card:first-child .candidate-title')
-      assert.equal(await page.$eval('.candidate-card:first-child textarea', (input: HTMLTextAreaElement) => input.readOnly), true, 'collected cards stay read-only when inspecting them')
-      await page.waitForSelector('[aria-label="拖动题框"]')
-      assert.equal(await page.$eval('[aria-label="拖动题框"]', (button: HTMLButtonElement) => button.disabled), true, 'collected region cannot enter the pending save queue')
-      assert.equal(await page.$$eval('.region-fields input', (inputs: HTMLInputElement[]) => inputs.every(input => input.disabled)), true)
-      assert.equal(await page.$$eval('.region-buttons button', (buttons: HTMLButtonElement[]) => buttons.find(button => button.textContent === '添加本页材料区域')?.disabled), true)
-      assert.equal(await page.$eval('[aria-label="调整题框大小"]', (button: HTMLButtonElement) => button.disabled), true)
-      await page.click('.region-box[aria-pressed="true"]')
+      // Collected cards are omitted from the work list. Their regions remain locked.
+      assert.equal(await page.$$eval('.candidate-card', (items: Element[]) => items.length), total - 1)
+      assert.equal(await page.$eval('.review-footer .primary', (b: HTMLButtonElement) => b.disabled), false)
+      assert.match(await page.$eval('.review-footer .primary', (b: Element) => b.textContent), new RegExp(`${total - 1}道`))
+      await page.waitForSelector('.region-box')
+      await page.click('.region-box')
+      assert.equal(await page.$eval('.region-box', (el: Element) => el.getAttribute('aria-pressed')), 'true')
+      await page.waitForSelector('[aria-label="调整题框大小"]:disabled')
       await page.keyboard.press('ArrowRight'); await page.keyboard.down('Shift'); await page.keyboard.press('ArrowDown'); await page.keyboard.up('Shift')
       await page.evaluate(() => {
-        const field = document.querySelector('.region-fields input') as HTMLInputElement
-        field.value = '1'; field.dispatchEvent(new Event('change', { bubbles: true }))
         for (const control of document.querySelectorAll('.gesture-handle')) control.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 99 }))
         const stage = document.querySelector('.region-stage')!
         stage.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 99, clientX: 60, clientY: 60 }))
         stage.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 99 }))
-        Array.from(document.querySelectorAll<HTMLButtonElement>('.region-buttons button')).find(button => button.textContent === '添加本页材料区域')!.click()
       })
-      await page.click('.candidate-card:nth-child(2) .candidate-title')
-      assert.equal(await page.$eval('[aria-label="拖动题框"]', (button: HTMLButtonElement) => button.disabled), false, 'remaining candidates can still be edited')
+      await page.click('.candidate-card .candidate-title')
+      await page.waitForSelector('[aria-label="调整题框大小"]:not(:disabled)')
       modelFails = false
       const cdp = await page.createCDPSession()
       await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*batches/*/collect', requestStage: 'Response' }] })
-      cdp.once('Fetch.requestPaused', async (event: any) => { await cdp.send('Fetch.failRequest', { requestId: event.requestId, errorReason: 'Failed' }); await cdp.send('Fetch.disable') })
+      let lostResponse = false
+      cdp.once('Fetch.requestPaused', async (event: any) => { lostResponse = event.responseStatusCode >= 200 && event.responseStatusCode < 300; await cdp.send('Fetch.failRequest', { requestId: event.requestId, errorReason: 'Failed' }); await cdp.send('Fetch.disable') })
       await page.click('.review-footer .primary')
-      await page.waitForSelector('.notice.error')
-      await page.click('.review-footer .primary')
+      // Lost response: the persisted receipt is recovered by the automatic batch read.
       await page.waitForFunction(() => location.pathname === '/student/wrong-book')
+      assert.equal(lostResponse, true, '模拟丢失的是成功的收录回执')
       await cdp.detach()
+      await page.waitForSelector('.question-row')
       const completed = await call(`photo-study/batches/${batch.id}`)
       assert.equal(completed.status, 'completed')
       assert.equal(completed.pages.length, 1)
+      assert.ok(completed.candidates.every((item: any) => item.status === 'collected' && item.wrongQuestionId))
       assert.equal(new Set(completed.candidates.map((item: any) => item.wrongQuestionId)).size, total)
       assert.equal(candidatePatches.some(path => path.endsWith(`/${initial.candidates[0].id}`)), false, 'all collected-region edit entry points remain read-only')
       assert.deepEqual(completed.candidates[0].regions, initial.candidates[0].regions)
       for (const previous of successful) assert.equal(completed.candidates.find((item: any) => item.id === previous.candidateId).wrongQuestionId, previous.wrongQuestionId)
       await page.goto(url)
-      await page.waitForSelector('[aria-label="整理已完成"]')
+      await page.waitForSelector('.collection-result')
+      assert.equal(await page.$eval('.collection-result h2', (el: Element) => el.textContent), `已加入${total}题`)
       assert.equal(await page.$('.review-footer .primary'), null)
-      await page.click('[aria-label="整理已完成"] button')
+      await page.click('.collection-result-actions button:first-child')
       await page.waitForFunction(() => location.pathname === '/student/wrong-book')
       assert.equal(new URL(page.url()).searchParams.get('notebook'), String(book.id))
     }

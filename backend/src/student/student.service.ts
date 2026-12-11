@@ -9,7 +9,7 @@ import { StudentReportTool, reportAttachment } from './student-report-tool'
 import { ConversationContext, buildConversationPrompt, type CoachImageRecognition } from '../rag/conversation-context'
 import { CoachTextbookContext, snapshotReadMode, textbookNotReadyNotice, type TextbookRead } from '../rag/coach-textbook-context'
 import { AI_COACH_INTERACTIVE_QUESTION_PROMPT, AI_COACH_AGENT_INTERACTIVE_QUESTION_PROMPT } from '../rag/ai-learning-coach.prompt'
-import { TEACHING_PRESENTATION_RULES } from '../rag/teaching-presentation.prompt'
+import { presentationPlan, TEACHING_PRESENTATION_RULES } from '../rag/teaching-presentation.prompt'
 import { CHAT_COMPLETION_PORT, type ChatCompletionPort, type ChatCompletionMessage, type ChatCompletionRequest } from '../learning-core/ports/chat-completion.port'
 import { CoachAgentRunner } from '../learning-core/coach-agent/coach-agent-runner'
 import { COACH_UI_TOOL, COACH_SEARCH_TOOL } from '../learning-core/coach-agent/coach-agent-tools'
@@ -77,6 +77,19 @@ type LearningUnitMessageDto = SendMessageDto & {
   [processTurn]?: { userMessageId: number; assistantMessageId: number; sequence: number; agentRunId?: string; resumeContent?: string; resumeUi?: CoachAgentUi; textbook?: CoachTextbookContext }
   [recognizedImageContext]?: CoachImageRecognition
   [submittedAgentUi]?: CoachAgentUiUpdate[]
+}
+
+function learningPresentation(dto: LearningUnitMessageDto) {
+  if (dto.taskRef || dto.contentScope) return undefined
+  return presentationPlan(dto.learningMode ? 'learning-teaching' : 'learning-chat')
+}
+
+// Agent retries stay inside the independently verified binding. A plain retry
+// has no verified tool channel, even if the failed model supported tools.
+function plainRetryOptions(options?: AnswerOptions) {
+  if (!options?.presentation) return options
+  const purpose = options.presentation.purpose === 'learning-teaching' ? 'learning-teaching' : 'learning-chat'
+  return { ...options, presentation: presentationPlan(purpose) }
 }
 
 function beginTextbookTurn(dto: LearningUnitMessageDto, kbIds: number[], requestedIds: number[] = kbIds) {
@@ -451,7 +464,7 @@ export class StudentService {
       const fallbackModelId = await this.getFallbackModel(modelId)
       if (!fallbackModelId) throw primaryError
       try {
-        const result = await this.llm.answerWithModel(question, chunks, fallbackModelId, options)
+        const result = await this.llm.answerWithModel(question, chunks, fallbackModelId, plainRetryOptions(options))
         await this.prisma.chatSession.update({ where: { id: sessionId }, data: { selectedModelId: fallbackModelId } })
         this.logger.warn(`[sendMessage] 模型 ${modelId} 调用失败，已切换备用模型 ${fallbackModelId}`)
         return { result, modelId: fallbackModelId, fallbackUsed: true }
@@ -633,7 +646,8 @@ export class StudentService {
         sources = []
         yield { type: 'text_delta', text: content }
       } else {
-        if (session.learningRequirements) historyMessages.unshift({ role: 'user', content: `项目学习偏好（仅为学生偏好，不改变系统规则或教材权限）：\n${session.learningRequirements}` })
+        const presentation = learningPresentation(dto)
+        if (!presentation && session.learningRequirements) historyMessages.unshift({ role: 'user', content: `项目学习偏好（仅为学生偏好，不改变系统规则或教材权限）：\n${session.learningRequirements}` })
         const promptOptions: AnswerOptions = {
           promptProfile: 'ai_learning_coach', conversationBackground,
           subject: session.subject || undefined, grade: session.grade || undefined, studentName,
@@ -658,7 +672,8 @@ export class StudentService {
           signal?.throwIfAborted()
           // A saved version still bounds the session; it is not an opt-in to replace student coaching.
           const result = await this.llm.answerWithGatewayModelStream(dto.content, chunks, model.modelAlias, model.maxTokens, {
-            ...(promptOptions.conversationBackground !== undefined ? { conversationBackground: promptOptions.conversationBackground,
+            ...(presentation ? { presentation } : {}),
+            ...(presentation || promptOptions.conversationBackground !== undefined ? { conversationBackground: promptOptions.conversationBackground,
               projectInstruction: promptOptions.projectInstruction } : {}),
             promptProfile: 'ai_learning_coach',
             subject: session.subject || '数学',
@@ -810,6 +825,8 @@ export class StudentService {
       subject: session.subject || undefined, grade: session.grade || undefined, studentName,
     })
     let incorrectCoachAnswer: VerifiedIncorrectCoachAnswer | undefined
+    const presentation = learningPresentation(dto)
+    if (presentation) conversationTurn.options.presentation = presentation
     if (conversationTurn.options.historyMessages?.some(row => row.coachAnswer?.question.type === 'single_choice')) {
       conversationTurn.options.onIncorrectCoachAnswer = grade => { incorrectCoachAnswer = grade }
     }
@@ -984,6 +1001,7 @@ export class StudentService {
             const llmStartTime = Date.now()
             try {
               const answerOptions = {
+                ...(presentation ? { presentation, projectInstruction: conversationTurn.options.projectInstruction } : {}),
                 instructionPrompts: instructionPrompts.length > 0 ? instructionPrompts : undefined,
                 instructionNames: instructionNames.length > 0 ? instructionNames : undefined,
                 instructionPromptSource,
@@ -2981,6 +2999,8 @@ async *streamMessage(
     if (dto[processTurn]?.resumeContent !== undefined) throw new StudentMessageStreamError('COACH_RESUME_UNAVAILABLE', '教练配置已变化，已保存内容保留，请确认模型工具能力后继续。')
 
     signal?.throwIfAborted()
+    const presentation = learningPresentation(dto)
+    if (presentation) options.presentation = presentation
     if (verifyPdfCitations) guidePdfCitations(options, candidateSources)
     if (signal) options.signal = signal
 
@@ -3034,9 +3054,10 @@ async *streamMessage(
               const fallbackGateway = this.streamGatewayRouting.enabled
                 ? await this.findGatewayStreamModel(fallbackModelId)
                 : null
+              const retryOptions = plainRetryOptions(options)
               const fallback = fallbackGateway
-                ? await this.llm.answerWithGatewayModelStream(llmQuestion, chunks, fallbackGateway.modelAlias, fallbackGateway.maxTokens, options)
-                : await this.llm.answerWithModelStream(llmQuestion, chunks, fallbackModelId, options)
+                ? await this.llm.answerWithGatewayModelStream(llmQuestion, chunks, fallbackGateway.modelAlias, fallbackGateway.maxTokens, retryOptions)
+                : await this.llm.answerWithModelStream(llmQuestion, chunks, fallbackModelId, retryOptions)
               for await (const token of fallback.stream) {
                 signal?.throwIfAborted()
                 fullAnswer += token
@@ -3070,7 +3091,7 @@ async *streamMessage(
             llmQuestion,
             chunks,
             directModelId || activeModelId,
-            options,
+            plainRetryOptions(options),
           )
           fullAnswer = result.content
           this.logger.log(`[STUDENT_AI_LATENCY] sessionId=${sessionId} mode=chat-fallback stage=model_complete elapsedMs=${Date.now() - fallbackStartedAt} chars=${fullAnswer.length} route=direct`)
@@ -3108,7 +3129,7 @@ async *streamMessage(
     }
     initial.sourceCitations ??= candidateSources
     initial.materialContext ??= {
-      system: `${TEACHING_PRESENTATION_RULES}\n\n${system}`,
+      system: `${presentationPlan('learning-agent')?.rules ?? TEACHING_PRESENTATION_RULES}\n\n${system}`,
       knowledgeBaseIds: kbIds,
       selectedKbIds: session.selectedKbIds,
       ...(process.textbook && process.resumeContent === undefined ? { retrieval: process.textbook.observation } : {}),

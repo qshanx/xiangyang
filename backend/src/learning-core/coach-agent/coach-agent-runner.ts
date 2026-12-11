@@ -98,7 +98,7 @@ export class CoachAgentRunner {
         const iterator = this.port.stream({ modelAlias: input.modelAlias, expectedRouteRevision: input.routeRevision,
           messages, maxTokens: input.maxTokens, temperature: 0.3, signal,
           ...(input.streamTiming ? { streamTiming: input.streamTiming } : {}),
-          tools: input.tools.map(tool => ({ type: 'function', function: { name: tool.name, description: tool.description, parameters: tool.parameters } })), toolChoice: continuedText ? 'none' : 'auto',
+          ...(input.tools.length ? { tools: input.tools.map(tool => ({ type: 'function', function: { name: tool.name, description: tool.description, parameters: tool.parameters } })), toolChoice: continuedText ? 'none' : 'auto' } : {}),
         })[Symbol.asyncIterator]()
         try {
           while (true) {

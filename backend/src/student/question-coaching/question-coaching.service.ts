@@ -132,7 +132,7 @@ export class QuestionCoachingService {
     const completedMap = [...(conversation?.messages || [])].reverse().find(message => message.role === 'assistant' && message.stage === 'guide' && message.status === 'complete' && message.content.trim()
       && conversation?.messages.some(request => request.id === message.replyTo && request.role === 'user' && /学习地图/.test(request.content)))
     const sourceImage = !completedMap && row.photoStudyOrigin && row.hasSourceImage ? await this.store.readSourceImage(userId, id, 'coaching-model') : undefined
-    const content = completedMap?.content || await this.coach.learningMap(reference, row.photoStudyOrigin || row.target.kind === 'photo-session', sourceImage)
+    const content = completedMap?.content || await this.coach.learningMap(reference, row.photoStudyOrigin || row.target.kind === 'photo-session', sourceImage, row.target.kind)
     const next = nextLearningMap(row, state, content)
     if (completedMap) {
       const steps = await this.mapSteps(row, content)
@@ -310,7 +310,7 @@ export class QuestionCoachingService {
         const reply = (await this.coach.discussLearning({ mode: body.viewPhase, messages: [
           ...modelMessages,
           { role: 'user', content: JSON.stringify({ event: 'stage_entered', stage: body.viewPhase, practice: dialoguePracticeForModel(state.dialoguePractice), reflection: state.reflection, instruction: '学生点击进入本阶段，请结合已有学习记录主动发起一个具体问题。' }) },
-        ] }, row.photoStudyOrigin || row.target.kind === 'photo-session')).reply
+        ] }, row.photoStudyOrigin || row.target.kind === 'photo-session', row.target.kind)).reply
         messages = [...messages, { role: 'assistant', content: reply }]
         modelMessages = compactModelMessages([...modelMessages, { role: 'assistant', content: reply }])
       }
@@ -344,7 +344,7 @@ export class QuestionCoachingService {
         }
         reply = learningDisplayText(reply.trim())
         if (!reply) throw new ServiceUnavailableException('回复不完整，请重试')
-      } else reply = (await this.coach.discussLearning({ mode: state.viewPhase || next, messages: discussionMessages }, row.photoStudyOrigin || row.target.kind === 'photo-session')).reply
+      } else reply = (await this.coach.discussLearning({ mode: state.viewPhase || next, messages: discussionMessages }, row.photoStudyOrigin || row.target.kind === 'photo-session', row.target.kind)).reply
       modelMessages.push({ role: 'assistant', content: reply })
     } else reply = body.action === 'explain' ? '试着用自己的话解释这道题的关键理由。前面已经讲清的不用重说；也可以直接进入变式练习。'
       : body.action === 'practice' ? '你选择进入变式练习。先独立做一道，答对就结束本轮；这次切换不代表复述通过或长期掌握。' : '可以对照学习地图，告诉我还有哪里不清楚。'

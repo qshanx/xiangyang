@@ -14,6 +14,12 @@
 
 拍题旧单题、v2 裁图题面、人工补录复核、定位和整页 Agent 共用 `photoStudyRecognitionModel`，只选择启用的官方 DeepSeek Flash；缺配置或失败不隐式切至智谱。输入模式只决定返回协议，不再决定提供商。普通教练选择不变；已有参考任务继续使用已保存且逐次校验的模型快照，不能通过改默认路由重写历史任务。v2 的 `source_ready` 与后台 reference owner 保留，旧单题仍返回完整卡。大图本地选框/上传重叠和整页渐进呈现尚未实现，专项耗时与发布状态查 #1109。
 
+## 教练公共呈现（#1492，本地候选）
+
+02C 候选（`02c-v1`）按原文顺序组合 `backend/src/rag/teaching-presentation-v1.prompt.ts` 的 OUT-01 至 OUT-18。错题普通与工具提示仅取目标、长度、答题保护、能力降级和质量检查。
+
+V1 与错题本单题在业务确定用途后选择 `rag/teaching-presentation.prompt.ts` 的版本化规则。仅字面值 `true` 打开对应后端进程开关 `STUDENT_COACH_PRESENTATION_V1_ENABLED` 或 `WRONG_COACH_PRESENTATION_V1_ENABLED`。默认沿用旧组装，关闭后新请求恢复旧路径。固定版本的偏好只在新版受控区出现。工具仍由现有前端协议、阶段和已验证模型绑定共同限制。独立拍题、V2 和机器任务不接入新呈现；不改变教材授权、教学版本保护或学习事实。
+
 ## AI 教练轻量 Agent（#1082，实现候选，未发布）
 
 图形工具的输入在共享 Runner 中执行前验证，普通教练和错题自然对话复用相同受限几何及图表规则；无效图只向模型反馈错误，不产生展示回执。前端渲染复用 `learning-core/coach-agent/diagram` 规则，旧 Markdown 图形保留兼容解析；发布归档及构建指纹包含共享目录。整页算式只对明确的纯计算格式要求独立候选，共同条件或依赖有歧义时不按编号强制拆分。旧整页记录通过原图建立独立待核对批次，保留原记录和历史；收录仍由原 owner 和用户确认控制。验收和线上状态见 [合同](docs/specs/2026-10-30-coach-diagram-photo-split.md)及 #1082、#1109。

@@ -1,7 +1,12 @@
+import type { CoachAgentEvent } from '../src/learning-core/coach-agent/coach-agent-runner'
 import * as assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
 import { AI_COACH_INTERACTIVE_QUESTION_PROMPT } from '../src/rag/ai-learning-coach.prompt'
+import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
+import { modelAgentFingerprint } from '../src/learning-core/coach-agent/coach-agent-capability'
+import type { ChatCompletionMessage, ChatCompletionPort, ChatCompletionRequest } from '../src/learning-core/ports/chat-completion.port'
+import { syntheticAgentEvidence } from './fixtures/coach-agent-evidence'
 
 function fixture(content: string) {
   const requests: any[] = []
@@ -78,6 +83,109 @@ test('一句提示只输出一句，排版规则不补造小节或答案', async
   assert.match(prompt, /只有比较、对应或归纳能明显帮助理解时才用简洁 Markdown 表格/)
   assert.match(prompt, /不公布选项字母、最终表达式/)
   assert.doesNotMatch(prompt, /原题号 \| 正确答案 \| 标志词 \| 简要理由/)
+})
+
+async function practiceRequests(agent: boolean, content: ChatCompletionMessage['content'], unsolicitedTool = false) {
+  const model = { id: 7, isActive: 1, provider: 'openai', modelCode: 'synthetic' }
+  const routeRevision = 'a'.repeat(64)
+  const agentCapability = {
+    protocolVersion: 1, alias: 'coach', routeRevision, configFingerprint: modelAgentFingerprint(model),
+    verifiedAt: new Date().toISOString(), tools: true, streaming: true, vision: true,
+    actualModel: model.modelCode, evidence: syntheticAgentEvidence(model.modelCode),
+  }
+  const requests: ChatCompletionRequest[] = []
+  const answer = '中间项的符号是什么？'
+  const port: ChatCompletionPort = {
+    async complete() { throw new Error('unexpected completion') },
+    async *stream(request) {
+      requests.push(structuredClone({ ...request, signal: undefined }))
+      if (unsolicitedTool && requests.length === 1) {
+        const card = { layout: 'stack', blocks: [{ id: 'choice', type: 'choice', purpose: 'diagnostic',
+          prompt: '哪里卡住了？', options: [{ id: 'one', label: '题意' }, { id: 'two', label: '步骤' }] }] }
+        yield { model: model.modelCode, content: '', toolCallDeltas: [{ index: 0, id: 'call-1',
+          function: { name: 'present_learning_ui', arguments: JSON.stringify(card) } }], finishReason: 'tool_calls' }
+        return
+      }
+      yield { model: model.modelCode, content: answer, finishReason: 'stop' }
+    },
+  }
+  const service = new StudentWrongQuestionAiAnalysisService(
+    { aiModel: { findMany: async () => [{ ...model, agentCapability }] } } as any,
+    {} as any, port, new ChatGatewayRouting(true, { 'openai:synthetic': 'coach' }),
+  )
+  const messages: ChatCompletionMessage[] = [
+    { role: 'user', content: '给点提示' }, { role: 'assistant', content: '先看看已知条件。' }, { role: 'user', content },
+  ]
+  if (agent) {
+    const prepared = await service.prepareConversationAgent({ mode: 'practice', messages })
+    assert.ok(prepared, '保留已验证的 Agent 绑定')
+    const events: CoachAgentEvent[] = []
+    for await (const event of service.runConversationAgent(prepared, {
+      runId: 'practice-hint', execute: async () => assert.fail('提示轮不得执行出卡工具'),
+    })) events.push(event)
+    const last = events.at(-1)
+    assert.ok(last?.type === 'completed' && !last.waiting && last.content === answer)
+    assert.ok(events.every(event => event.type !== 'ui' && event.type !== 'tool_status'))
+    assert.ok(requests.every(request => request.expectedRouteRevision === routeRevision))
+  } else {
+    let result = ''
+    for await (const chunk of service.discussLearningStream({ mode: 'practice', targetKind: 'wrong-question', messages })) result += chunk
+    assert.equal(result, answer)
+  }
+  assert.equal(requests.length, unsolicitedTool ? 2 : 1)
+  assert.deepEqual(requests[0].messages.slice(1), messages)
+  return requests
+}
+
+const hintCases: [string, boolean, boolean?][] = [
+  ['给点提示', true], ['提示一下', true], ['只给提示', true], ['给点提示，不要告诉我答案', true],
+  ['给点提示但不要告诉我答案', true], ['给我一个小提示', true], ['提示一下但别直接给答案', true],
+  ['我不会，请直接给答案', false], ['我不会，别提示', false], ['我不要一点提示', false],
+  ['只要提示，不要答案', true], ['能提示我一下吗？', true], ['给我一点点提示', true],
+  ['给我一个思路提示', true], ['这一小题我不会', true], ['我不会，换一道', false],
+  ['我不想让你给我提示', false], ['不用你给提示，换一道题', false], ['先不给提示，出道题', false],
+  ['我没让你给提示，请再出一道题', false], ['给我一个简单的提示', true], ['请给我一个解题提示', true],
+  ['不要告诉我答案只给提示', true], ['我不会，不要说答案', true], ['别给答案只提示一下', true],
+  ['我不会', true], ['我不是不会', false], ['请再出一道变式题', false], ['只给提示', true, true],
+]
+for (const agent of [false, true]) {
+  for (const [text, hint, image] of hintCases) {
+    test(`错题练习${agent ? ' Agent' : '普通流式'}按本轮${image ? '图文' : '文字'}选择${hint ? '提示' : '练习'}请求「${text}」`, async t => {
+      const key = 'WRONG_COACH_PRESENTATION_V1_ENABLED'
+      const previous = process.env[key]
+      t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous })
+      process.env[key] = 'true'
+      const [request] = await practiceRequests(agent, image
+        ? [{ type: 'text', text }, { type: 'image_url', image_url: { url: 'data:image/png;base64,c3ludGhldGlj' } }] : text)
+      const system = String(request.messages[0].content)
+      const tools = request.tools?.map(tool => tool.function.name) ?? []
+      if (hint) {
+        assert.deepEqual(system.match(/OUT-\d{2}/g), ['OUT-01', 'OUT-04', 'OUT-15', 'OUT-17', 'OUT-18'])
+        assert.match(system, /只输出一句[^\n]*最多40字/)
+        assert.match(system, /不得提供公式、代入、结论、选项字母或答案的同义描述/)
+        assert.doesNotMatch(system, /\[AI_COACH_QUESTION\]|自主决定直接回复或调用 present_learning_ui/)
+        assert.deepEqual(tools, [])
+      } else {
+        assert.match(system, /OUT-16｜/)
+        assert.doesNotMatch(system, /本轮是只给提示的请求/)
+        assert.match(system, /\[AI_COACH_QUESTION\]/)
+        assert.deepEqual(tools, agent ? ['present_learning_ui'] : [])
+      }
+    })
+  }
+}
+
+test('错题提示轮拒绝模型自行发起的有效出卡调用，后续仍不开放工具', async t => {
+  const key = 'WRONG_COACH_PRESENTATION_V1_ENABLED'
+  const previous = process.env[key]
+  t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous })
+  process.env[key] = 'true'
+  const requests = await practiceRequests(true, '给点提示', true)
+  assert.ok(requests.every(request => !request.tools?.length))
+  const receipt = requests[1].messages.at(-1)
+  assert.equal(receipt?.role, 'tool')
+  assert.equal(receipt?.tool_call_id, 'call-1')
+  assert.deepEqual(JSON.parse(String(receipt?.content)), { error: 'unknown_tool' })
 })
 
 test('未闭合公式、只有标题和过短内容不保存成完整地图', async () => {

@@ -24,6 +24,7 @@ test('核对卡编辑、补齐、保存和失败恢复经过真实 PostgreSQL', 
   } as any)
   const browser = await puppeteer.launch({ executablePath: chrome, headless: true })
   const page = await browser.newPage()
+  page.setDefaultTimeout(9000)
   const errors: string[] = []
   page.on('pageerror', (error: Error) => errors.push(error.message))
   await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'isolated-review563'))
@@ -34,76 +35,75 @@ test('核对卡编辑、补齐、保存和失败恢复经过真实 PostgreSQL', 
     const reply = (data: unknown, status = 200) => request.respond({ status, contentType: 'application/json', body: JSON.stringify(status === 200 ? { code: 200, data } : { message: String(data) }) })
     try {
       if (path === '/api/auth/me') return reply({ activeRole: 'student', availableRoles: ['student'] })
-      if (path.endsWith('/wrong-question-uploads/stream')) {
-        const result = await service.recognize(user.id, { path: imagePath, mimetype: 'image/png', filename: 'question.png', originalname: 'question.png', size: 68 })
-        return request.respond({ status: 200, contentType: 'text/event-stream', body: `event: done\ndata: ${JSON.stringify(result)}\n\n` })
+      const image = path.match(/\/wrong-questions\/(\d+)\/source-image$/)
+      if (image) {
+        const source = await service.sourceImage(user.id, Number(image[1]))
+        return request.respond({ status: 200, contentType: source.mimeType, body: source.data })
       }
-      if (path.endsWith('/wrong-question-uploads/confirm')) { confirms++; return reply(await service.confirm(user.id, JSON.parse(request.postData()))) }
-      if (path === '/api/student/wrong-questions') {
-        const rows = await prisma.wrongQuestion.findMany({ where: { userId: user.id }, include: { question: { include: { options: true } } } })
-        return reply(rows.map(row => ({ ...row, resolved: false, title: row.question.title, questionType: row.question.type, options: row.question.options, knowledgePoints: [], subject: '数学' })))
-      }
+      if (path.endsWith('/wrong-question-uploads/confirm')) { confirms++; return reply('已保存的错题不应再次确认', 409) }
       const match = path.match(/\/wrong-questions\/(\d+)\/coaching$/)
       if (match) { if (failCoaching) return reply('辅导暂时无法加载', 503); return reply(await service.coaching(user.id, Number(match[1]))) }
       if (path.endsWith('/map/stream')) return reply('本测试不生成讲解', 503)
       return reply([])
     } catch (error: any) { return reply(error.message, error.getStatus?.() || 503) }
   })().catch((error: Error) => errors.push(error.message)) })
-  async function click(text: string) {
-    await page.waitForFunction((text: string) => [...document.querySelectorAll('button')].some(b => b.textContent?.trim() === text && !b.disabled && b.getClientRects().length), {}, text)
-    const buttons = await page.$$('button')
-    for (const button of buttons) if (await button.evaluate((b: HTMLButtonElement, label: string) => b.textContent?.trim() === label && !b.disabled && !!b.getClientRects().length, text)) { await button.click(); return }
-  }
-  async function fill(selector: string, value: string) { await page.waitForSelector(selector, { timeout: 3000 }); await page.$eval(selector, (el: HTMLTextAreaElement, value: string) => { el.value = value; el.dispatchEvent(new Event('input', { bubbles: true })) }, value) }
-  async function upload() {
-    await click('＋ 上传错题'); await (await page.$('input[aria-label="选择错题图片"]')).uploadFile(imagePath); await click('开始识别'); await page.waitForSelector('.recognition-card')
-  }
+  // The legacy draft editor has no student route now. Exercise its durable
+  // confirmation contract directly, then open the real single-question coach.
+  const recognize = () => service.recognize(user.id, { path: imagePath, mimetype: 'image/png', filename: 'question.png', originalname: 'question.png', size: 68 })
+  const count = () => prisma.wrongQuestion.count({ where: { userId: user.id } })
+  const coachUrl = (id: number) => `${baseUrl}/student/ai-teacher/wrong-question/${id}`
   try {
     await page.setViewport({ width: 1440, height: 1000 })
     await page.goto(`${baseUrl}/student/wrong-book`)
-    await upload()
-    await page.click('[aria-label="修改选项 A"]'); await fill('.recognized-option textarea', '$(x-3)^2$'); await page.click('[aria-label="修改选项 A"]')
-    await click('添加选项'); await fill('.recognized-option textarea', '$0$'); await page.click('[aria-label="修改选项 C"]')
-    await click('添加选项'); await fill('.recognized-option textarea', '$1$'); await page.click('[aria-label="修改选项 D"]')
-    await page.click('[aria-label="删除选项 C"]')
-    assert.deepEqual(await page.$$eval('.option-heading > strong', (els: Element[]) => els.map(e => e.textContent)), ['A.', 'B.', 'D.'])
-    failRecognition = true; await click('重新识别'); await page.waitForFunction(() => document.body.innerText.includes('识别暂时失败'))
-    assert.equal(await page.$$eval('.recognized-option', (els: Element[]) => els.length), 3)
-    await page.click('[aria-label="放大查看原图"]'); await page.waitForSelector('dialog[open]'); await page.keyboard.press('Escape')
-    assert.equal(await page.$$eval('dialog[open]', (els: Element[]) => els.length), 0)
-    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), '放大查看原图')
-    assert.equal(await page.$$eval('.recognized-option .katex', (els: Element[]) => els.length), 3)
-    if (process.env.REVIEW_SCREENSHOT_DIR) await page.screenshot({ path: join(process.env.REVIEW_SCREENSHOT_DIR, 'review563-desktop.png') })
-    await page.setViewport({ width: 390, height: 844 }); await click('查看原图'); await page.waitForSelector('dialog[open]'); await click('关闭原图')
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
-    if (process.env.REVIEW_SCREENSHOT_DIR) await page.screenshot({ path: join(process.env.REVIEW_SCREENSHOT_DIR, 'review563-mobile.png') })
-    await click('当时没作答'); await click('先保存，稍后学'); await page.waitForSelector('.saved-notice')
+    await page.waitForSelector('.capture-action.upload:not(:disabled)')
+    await page.click('.capture-action.upload')
+    await page.waitForFunction(() => location.pathname === '/student/photo-study')
+    assert.equal(new URL(page.url()).searchParams.get('flow'), 'incremental')
+    await page.waitForSelector('input[aria-label="选择题图"]')
+    const first = await recognize()
+    failRecognition = true
+    await assert.rejects(recognize(), /识别暂时失败/)
+    const options = [{ label: 'A', content: '$(x-3)^2$' }, { label: 'B', content: '$(x+3)^2$' }, { label: 'D', content: '$1$' }]
+    const saved = await service.confirm(user.id, { draftId: first.draftId, options, userAnswer: '未填写' })
     const row = await prisma.wrongQuestion.findFirstOrThrow({ where: { userId: user.id }, include: { question: { include: { options: { orderBy: { sortOrder: 'asc' } } } } } })
     assert.equal(row.userAnswer, '未填写'); assert.equal(row.question.options[0].content, '$(x-3)^2$')
     assert.deepEqual((row.uploadCoachCard as any).options, row.question.options.map(o => ({ label: o.label, content: o.content })))
-    assert.equal(JSON.parse((row.coachingState as any).modelMessages[0].content).options[0].content, '$(x-3)^2$')
-    // A second incomplete multiple-choice card, failed save, then saved-but-coach-unavailable recovery.
-    failRecognition = false; multiple = true; await page.reload(); await upload()
-    assert.equal(await page.$eval('.save-later', (el: HTMLButtonElement) => el.disabled), true)
-    for (const [label, value] of [['A', '第一项'], ['B', '第二项']]) { await click('添加选项'); await fill('.recognized-option textarea', value); await page.click(`[aria-label="修改选项 ${label}"]`) }
-    await page.click('.original-answer-buttons button:first-child')
-    assert.equal(await page.$$eval('.original-answer-buttons [aria-pressed=true]', (els: Element[]) => els.length), 2)
-    await page.click('[aria-label="删除选项 B"]')
-    assert.equal(await page.$eval('.save-later', (el: HTMLButtonElement) => el.disabled), true)
-    await click('添加选项'); await fill('.recognized-option textarea', '补回第二项'); await page.click('[aria-label="修改选项 B"]')
-    await page.click('.original-answer-buttons button:first-child'); await page.click('.original-answer-buttons button:last-child')
-    failReview = true; await click('确认并开始辅导'); await page.waitForFunction(() => document.body.innerText.includes('修改已保留'))
-    assert.equal(await prisma.wrongQuestion.count({ where: { userId: user.id } }), 1)
-    failReview = false; failCoaching = true
-    await page.evaluate(() => { const app = (document.querySelector('#app') as any).__vue_app__; (window as any).releaseReviewGuard = app.config.globalProperties.$router.beforeEach(() => false) })
-    await click('确认并开始辅导'); await page.waitForFunction(() => document.body.innerText.includes('重试进入辅导'))
-    const savedConfirms = confirms
-    await page.evaluate(() => (window as any).releaseReviewGuard())
-    await click('重试进入辅导'); await page.waitForFunction(() => location.pathname.includes('/ai-teacher/wrong-question/'))
-    assert.equal(confirms, savedConfirms)
-    await page.waitForFunction(() => document.body.innerText.includes('无需重新上传'))
-    const beforeRetry = confirms; failCoaching = false; await click('重新加载'); await page.waitForSelector('.source-panel')
-    assert.equal(confirms, beforeRetry); assert.equal(await prisma.wrongQuestion.count({ where: { userId: user.id } }), 2)
+    assert.deepEqual((row.uploadCoachCard as any).options, options)
+    await page.goto(coachUrl(saved.wrongQuestionId))
+    await page.waitForSelector('.source-options .katex')
+    assert.equal(await page.$$eval('.source-options .katex', (els: Element[]) => els.length), 3)
+    assert.deepEqual(await page.$$eval('.source-options strong', (els: Element[]) => els.map(e => e.textContent)), ['A', 'B', 'D'])
+    const preview = '.source-panel [aria-label="放大查看原图"]'
+    await page.waitForSelector(preview, { visible: true })
+    await page.click(preview); await page.waitForSelector('dialog[open]'); await page.keyboard.press('Escape')
+    await page.waitForSelector('dialog[open]', { hidden: true })
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), '放大查看原图')
+    await page.setViewport({ width: 390, height: 844 })
+    await page.waitForSelector('.mobile-source-button', { visible: true })
+    await page.click('.mobile-source-button'); await page.click(preview)
+    await page.waitForSelector('dialog[open]'); await page.keyboard.press('Escape')
+    await page.waitForSelector('dialog[open]', { hidden: true })
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+
+    failRecognition = false; multiple = true
+    const second = await recognize()
+    const complete = { draftId: second.draftId, options: [{ label: 'A', content: '第一项' }, { label: 'B', content: '补回第二项' }], userAnswer: 'A,B' }
+    await assert.rejects(service.confirm(user.id, { ...complete, options: complete.options.slice(0, 1) }), /至少两个选项/)
+    failReview = true
+    await assert.rejects(service.confirm(user.id, complete), /修改已保留/)
+    assert.equal(await count(), 1)
+    failReview = false
+    const retried = await service.confirm(user.id, complete)
+    await assert.rejects(service.confirm(user.id, complete), /已失效/)
+    failCoaching = true
+    await page.goto(coachUrl(retried.wrongQuestionId))
+    await page.waitForSelector('.page-status[role="alert"] button')
+    failCoaching = false
+    await page.click('.page-status[role="alert"] button')
+    await page.waitForSelector('.source-options strong')
+    await page.reload(); await page.waitForSelector('.source-options strong')
+    assert.equal(confirms, 0)
+    assert.equal(await count(), 2)
     const multi = await prisma.wrongQuestion.findFirstOrThrow({ where: { userId: user.id }, orderBy: { id: 'desc' }, include: { question: { include: { options: true } } } })
     assert.equal(multi.userAnswer, 'A,B'); assert.equal(multi.correctAnswer, 'A,B'); assert.ok(multi.question.options.every(o => o.isCorrect === 1))
     assert.deepEqual(errors, [])
