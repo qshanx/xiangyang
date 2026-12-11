@@ -401,6 +401,53 @@ test('phase B legacy wrong-question ID keeps unclear when independent evidence c
   assert.doesNotMatch(JSON.stringify(requests), /CREATOR_DRAFT_RUBRIC/)
 })
 
+for (const [action, message, choice] of [
+  ['navigate', '', true], ['navigate', '', false], ['dialogue_chat', '请继续练习。', true], ['dialogue_adjust', '换一道', false],
+] as const) test(`#938 桌面阴影首题${message || '首次进入'}核对半圆弧长，拦截${choice ? '错误的复合阴影题' : '错误的填空参考值'}并回读新卡`, async t => {
+  t.mock.method(Math, 'random', () => choice ? 0.1 : 0.9)
+  const target = { kind: 'photo-session', id: 'shaded-first-variant' } as const
+  const f = fixture(target)
+  const load = f.store.load
+  const title = '如图，求阴影部分的周长和面积。'
+  f.store.load = async (...args) => {
+    const row = await load(...args)
+    return { ...row, desktopPhotoSolve: true, correctAnswer: '', question: { ...row!.question, title, analysis: '' } }
+  }
+  await f.store.compareAndSwap(8, target, newCoaching(), { ...newCoaching(),
+    dialoguePractice: message ? { status: 'active', target: '', rounds: [] } : undefined,
+    learningMap: { content: '右边是半圆的直径，另一条弧是四分之一圆弧。', recordedAt: '2026-12-10T00:00:00Z' },
+    learningMapContext: JSON.stringify({ sourceCheck: 'shaded-geometry', title, options: [], answer: '', analysis: '' }) })
+  let drafts = 0
+  const { common, requests } = brokenPhotoDialogue(f, body => {
+    if (body.messages[0].content.includes('"optionChecks"')) {
+      return JSON.stringify({ optionChecks: ['A', 'B', 'C'].map(label => ({ label, correct: label === 'A' })) })
+    }
+    drafts++
+    const { requiredPrompt } = JSON.parse(body.messages[2].content)
+    const prompt = requiredPrompt || '一个半圆的直径是 24 厘米，弧长为 ____π 厘米。'
+    const radius = Number(prompt.match(/(\d+)\s*厘米/)![1]) / 2
+    const question = choice
+      ? { prompt: drafts === 1 ? '求正方形内、半圆外且四分之一圆弧外的阴影周长。' : prompt,
+          questionType: 'single_choice', responseMode: 'choice', multiple: false, answer: 'A',
+          options: [radius, 2 * radius, 4 * radius].map((n, i) => ({ label: 'ABC'[i], content: String(n) })) }
+      : { prompt, questionType: 'fill_blank', responseMode: 'open', multiple: false, blanks: [{ id: 'length' }],
+          answer: String(drafts === 1 ? 2 * radius : radius), options: [] }
+    return JSON.stringify({ target: '半圆弧长', hintProvided: false, reply: '请独立作答。', reason: '开始练习',
+      assessment: null, decision: 'ask', question: { ...question, rubric: '圆周长除以二。' } })
+  })
+  const command = { action, message, ...(message ? {} : { viewPhase: 'practice' }), version: 0, requestId: 'arc-practice' }
+  const started = await common.learningAction(8, target, command)
+  assert.equal(drafts, 2, '不能把错误的初稿存成可作答题卡')
+  assert.equal(requests.length, choice ? 3 : 2, '只有合格的单选稿还需独立核对全部选项')
+  assert.equal(started.dialoguePractice?.rounds.length, 1)
+  const round = started.dialoguePractice!.rounds[0]
+  assert.match(round.prompt, /半圆.*直径.*弧长/)
+  assert.equal(round.questionType, choice ? 'single_choice' : 'fill_blank')
+  assert.deepEqual(round.responses, [])
+  assert.equal(started.canComplete, false)
+  assert.deepEqual(await common.coaching(8, target), started)
+})
+
 for (const retrySucceeds of [true, false]) test(`桌面拍题首次进变式只重新出题一次，${retrySucceeds ? '保存首题并回读' : '坏题仍安全降级'}`, async t => {
   t.mock.method(Math, 'random', () => 0.9)
   const target = { kind: 'photo-session' as const, id: 'first-desktop-practice' }
