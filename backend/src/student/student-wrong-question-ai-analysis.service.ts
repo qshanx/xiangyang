@@ -2223,7 +2223,7 @@ function wrongQuestionGuidanceTiming(mode: unknown): ChatCompletionRequest['stre
 
 function sourceCheckPrompt(question: any) {
   if (question?.sourceCheck === 'passage') return `只输出 JSON {"quote":null,"option":null,"solution":""}。先在图中定位本题所在题组及其之前的对应文章，或题干自带的原文。题组之后另起的文章、选项、勾画和常识均不能作为原文。若没有本题直接依据，保留空值，不猜测。否则 quote 摘录含题干关键字或所选选项关键词、能支持该题的完整英文原句（代词指代时连同上句），option 写选项字母，solution 用中文解释问句、原文线索与选项的对应关系，切勿评判学生作答。`
-  if (question?.sourceCheck === 'shaded-geometry') return `只输出 JSON。先沿印刷线逐条追踪弧的起终点，再看斜线标在哪一侧，忽略手写计算。不要凭外观套用两条四分之一圆弧。正方形顶点用 TL、TR、BL、BR 表示左上、右上、左下、右下。同一整边两端相连且圆心在边中点的弧是半圆，另核对有无连接对角的四分之一圆弧。若阴影恰为正方形减去四分之一圆后再加上该扇形内的半圆面，返回 {"shading":"outside_quarter_plus_semidisk","squareSide":边长数值,"unit":"长度单位","diameter":[直径两端],"quarterCenter":"扇形圆心","quarterEnds":[扇形弧两端]}。其他图形返回 {"shading":"other","solution":"按原题完整讲解，先说明实际边界、端点、圆心或其他依据，再列式求解并检验"}。若判为正方形内两条四分之一圆弧围成的梭形，另列出 lensCenters 为两个圆心、lensEnds 为两条弧共用的两个端点，均用顶点编码。不凭空补条件。`
+  if (question?.sourceCheck === 'shaded-geometry') return `只输出 JSON。先沿印刷线逐条追踪弧的起终点，再看斜线标在哪一侧，忽略手写计算。不要凭外观套用两条四分之一圆弧。正方形顶点用 TL、TR、BL、BR 表示左上、右上、左下、右下。同一整边两端相连且圆心在边中点的弧是半圆，另核对有无连接对角的四分之一圆弧。若阴影恰为正方形减去四分之一圆后再加上该扇形内的半圆面，返回 {"shading":"outside_quarter_plus_semidisk","squareSide":边长数值,"unit":"长度单位","diameter":[直径两端],"quarterCenter":"扇形圆心","quarterEnds":[扇形弧两端]}。其他图形返回 {"shading":"other","solution":"按原题完整讲解，先说明实际边界、端点、圆心或其他依据，再列式求解并检验"}。仅当判为正方形内只有两条四分之一圆弧围成的梭形时，改用 shading="lens"，另列出 lensCenters 为两个圆心、lensEnds 为两条弧共用的两个端点，均用顶点编码。不凭空补条件。`
 }
 
 function checkedSourceMap(question: any, value: any): string {
@@ -2243,10 +2243,10 @@ function checkedSourceMap(question: any, value: any): string {
   }
 
   const corners = ['TL', 'TR', 'BL', 'BR']
-  if (value?.shading === 'other' && typeof value.solution === 'string') {
+  if ((value?.shading === 'other' || value?.shading === 'lens') && typeof value.solution === 'string') {
     const diagonal = (pair: unknown) => Array.isArray(pair) && pair.length === 2 && pair.every(point => corners.includes(point))
       && pair[0][0] !== pair[1][0] && pair[0][1] !== pair[1][1]
-    if (/梭形|(?:两|2)条(?:四分之一|1\/4)圆弧/.test(value.solution)
+    if ((value.shading === 'lens' || /围成(?:了|的)?(?:一个)?梭形/.test(value.solution))
       && (value.diameter || !diagonal(value.lensCenters) || !diagonal(value.lensEnds) || value.lensCenters.includes(value.lensEnds[0]))) {
       throw new WrongQuestionAnalysisUnavailableError('未能核实两弧的共用端点，请重试')
     }

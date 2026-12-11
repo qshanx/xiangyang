@@ -668,7 +668,13 @@ function photoMapSourceCheck(row: CoachingContext) {
   const { subject, title, options } = row.question
   if (subject?.name === '英语' && !row.correctAnswer.trim() && options.length && !/_{2,}/.test(title)
     && !/\b(?:tense|past (?:form|participle)|plural|singular|synonym|antonym|spelling|grammar|pronoun|pronunciation|meaning of)\b|\bwhat does .+ mean\s*[?？]|时态|词义|语法|发音/i.test(title)
-    && /\b(?:what|where|when|why|who|whose|which|how)\b[^?？]*[?？]/i.test(title)) return 'passage'
+    && /\b(?:what|where|when|why|who|whose|which|how)\b[^?？]*[?？]/i.test(title)) {
+    // A wh-word alone does not distinguish a reading exercise from a standalone language question.
+    const context = title.replace(/^.*?\b(?:what|where|when|why|who|whose|which|how)\b/i, '')
+    if (/\b(?:passage|paragraph|article|story|writer|author|according to)\b|阅读(?:短文|理解|材料)/i.test(title)
+      || /\b[A-Z][a-z]+\b|['’]s\b/.test(context)
+      || /\b(?:he|she|they|his|her|their|him|them)\b|\b(?:do|does|did) the\b|\bthe [a-z ]+ (?:in|on|of|at|from|near) the\b/i.test(context)) return 'passage'
+  }
   if (subject?.name === '数学' && /阴影/.test(title) && /周长|面积/.test(title)) return 'shaded-geometry'
 }
 

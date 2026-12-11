@@ -463,8 +463,10 @@ for (const streaming of [true, false]) {
     assert.doesNotMatch(result, /梭形|squareSide/)
     await assert.rejects(checkedPhotoReply(question, { ...value, diameter: ['TL', 'BR'] }, streaming), /端点/)
     await assert.rejects(checkedPhotoReply(question, { ...value, shading: 'other' }, streaming), /端点/)
-    const lens = { shading: 'other', lensCenters: ['TR', 'BL'], lensEnds: ['TL', 'BR'], solution: value.solution }
+    const lens = { shading: 'lens', lensCenters: ['TR', 'BL'], lensEnds: ['TL', 'BR'], solution: value.solution }
     assert.equal(await checkedPhotoReply(question, lens, streaming), lens.solution)
+    const withSide = '两条四分之一圆弧和正方形上方的一段直边共同围住阴影，周长还需要计入这条直边。'
+    assert.equal(await checkedPhotoReply(question, { shading: 'other', solution: withSide }, streaming), withSide)
     const other = '图中仅有一个三角形阴影，先量出底和相应的高，用底乘高除以二得到面积。'
     assert.equal(await checkedPhotoReply(question, { shading: 'other', solution: other }, streaming), other)
   })

@@ -245,9 +245,18 @@ for (const example of [
   })
 }
 
-test('#938 独立语法题仍可读原学习地图，不要求补拍文章', async () => {
-  const reply = 'go 的过去式是 went，属于不规则变化。'
-  const f = photoReadingMapFixture([], reply, { subject: '英语', title: 'What is the past tense of go?', reply })
+for (const [title, reply] of [
+  ['What is the past tense of go?', 'go 的过去式是 went，属于不规则变化。'],
+  ['Which word is a verb?', 'run 可表示动作，是动词，happy 描述状态，是形容词。'],
+]) test('#938 独立语言题仍可读原学习地图，不要求补拍文章 ' + title, async () => {
+  const f = photoReadingMapFixture([], reply, { subject: '英语', title, reply })
   assert.equal((await f.common.prepareLearningMap(8, f.target)).learningMap?.content, reply)
   assert.equal(f.inputs.length, 0)
+})
+
+test('#938 同页含文章的描述题仍从原图核对，不因收窄疑问词条件跳过', async () => {
+  const reply = '文章说明这群小猫很可爱，找到形容外貌的原句就可以作答。'
+  const f = photoReadingMapFixture([], '旧讲解', { subject: '英语', title: 'What do the kittens look like?', reply })
+  assert.equal((await f.common.prepareLearningMap(8, f.target)).learningMap?.content, reply)
+  assert.equal(f.inputs.length, 1)
 })
