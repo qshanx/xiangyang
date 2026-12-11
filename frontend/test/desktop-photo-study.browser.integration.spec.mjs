@@ -625,3 +625,55 @@ test('shared mileage table stays readable in the desktop review and narrow coach
   assert.match(await page.$eval('aside .photo-question-stem', node => node.textContent), stemOrder)
  } finally { await browser.close() }
 })
+
+test('#938 desktop pending review restores all five plain-text references after refresh', { skip: !base || !chrome, timeout: 25000 }, async () => {
+ const { default: puppeteer } = await import('puppeteer-core')
+ const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+ const values = ['y+12', '18/y（y≠0）', '5y-8', 'y/3+7', '8y/5']
+ const numbered = (value, index) => `（${index + 1}）${value}`
+ const review = { verdict: 'pending', correctAnswer: values.map(numbered).join('；'), analysis: '' }
+ const batch = {
+  id: 'plain-reference-batch', revision: 1, contractVersion: 3, mode: 'teacher', status: 'draft',
+  acquisitionStatus: 'ended', collectionStyle: 'batch',
+  pages: [{ id: 'p1', order: 0, width: 1, height: 1, agent: { status: 'ready', visibleCandidateIds: ['c1'] } }],
+  candidates: [{
+   id: 'c1', revision: 1, status: 'needs_review', selected: false, regions: [],
+   source: { kind: 'whole_page', pageId: 'p1', questionKey: 'q7', questionNo: '7' },
+   card: {
+    title: ['共同条件', ...values.map((_, index) => numbered(`计算第 ${index + 1} 式`, index))].join('\n'),
+    type: 'short_answer', subject: '数学', options: [], userAnswer: values.map(numbered).join('\n'),
+   },
+   review: { model: review, current: review, decision: 'pending' },
+   recognitionEvidence: { complete: true, missing: [], answerStatus: 'partial', source: 'image' },
+  }],
+ }
+ try {
+  const page = await browser.newPage()
+  page.setDefaultTimeout(8000)
+  await page.setViewport({ width: 1440, height: 900 })
+  await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', 'photo-test'); localStorage.setItem('xy-role', 'student') })
+  await page.setRequestInterception(true)
+  let batchReads = 0
+  page.on('request', request => {
+   const path = new URL(request.url()).pathname
+   if (!path.startsWith('/api/')) return request.continue()
+   if (path.endsWith('/image')) return request.respond({ status: 200, contentType: 'image/png', body: Buffer.from(png, 'base64') })
+   let data = []
+   if (path === '/api/auth/me') data = { activeRole: 'student', availableRoles: ['student'] }
+   if (path.endsWith('/plain-reference-batch')) { batchReads++; data = batch }
+   return request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+  })
+  const parts = '[aria-label="原作答分问核对"] li'
+  const verifyReview = async () => {
+   await page.waitForSelector(parts)
+   assert.deepEqual(await page.$$eval(parts, nodes => nodes.map(node => node.textContent)), values.map((_, index) => `第 ${index + 1} 小问：请对照原图核对原作答`))
+   assert.match(await page.$eval('.desktop-record .answer', node => node.textContent), /18\/y（y≠0）/)
+   assert.match(await page.$eval('.desktop-record .verdict', node => node.textContent), /原作答未识别完整/)
+  }
+  await page.goto(base + '/student/photo-study?mode=teacher&flow=incremental&batch=plain-reference-batch')
+  await verifyReview()
+  await page.reload()
+  await verifyReview()
+  assert.ok(batchReads >= 2)
+ } finally { await browser.close() }
+})

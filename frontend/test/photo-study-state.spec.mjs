@@ -392,3 +392,38 @@ test('math content in a joined reference does not create an extra part marker', 
   const checked = pendingPhotoParts(stem, `（1）${firstReference}\n（2）$10$`, `（1）${firstReference}；（2）$10$`, true)
   assert.deepEqual(checked.map(part => part.message), ['转录与参考答案一致', '转录与参考答案一致'])
 })
+
+test('desktop pending review pairs the five plain references without losing the second answer condition after readback', () => {
+  const title = '共同条件\n（1）第一问\n（2）第二问\n（3）第三问\n（4）第四问\n（5）第五问'
+  const values = ['y+12', '18/y（y≠0）', '5y-8', 'y/3+7', '8y/5']
+  const label = (value, index) => `（${index + 1}）${value}`
+  const userAnswer = values.map(label).join('\n')
+  const correctAnswer = values.map(label).join('；')
+  const candidate = { card: { title, userAnswer }, review: { current: { correctAnswer, verdict: 'pending' } }, recognitionEvidence: { answerStatus: 'readable' } }
+  const project = ({ card, review, recognitionEvidence }) => pendingPhotoParts(card.title, card.userAnswer, review.current.correctAnswer, recognitionEvidence.answerStatus === 'readable')
+  const pairs = values.map((_, index) => ({ number: String(index + 1), message: '转录与参考答案一致' }))
+  assert.deepEqual(project(candidate), pairs)
+  const afterReadback = JSON.parse(JSON.stringify(candidate))
+  assert.deepEqual(project(afterReadback), pairs)
+  assert.deepEqual(afterReadback, candidate)
+  const missingCondition = { ...candidate, card: { title, userAnswer: userAnswer.replace('（y≠0）', '') } }
+  assert.equal(project(missingCondition)[1].message, '请对照原图核对原作答')
+  const unreadable = { ...candidate, recognitionEvidence: { answerStatus: 'unreadable' } }
+  assert.ok(project(unreadable).every(part => part.message === '请对照原图核对原作答'))
+})
+
+test('desktop plain inline references still require complete unambiguous numbering and formula boundaries', () => {
+  const title = '共同条件\n（1）第一问\n（2）第二问\n（3）第三问'
+  const userAnswer = '（1）y+12\n（2）18/y（y≠0）\n（3）5y-8'
+  for (const reference of [
+    '（1）y+12；（3）5y-8；（2）18/y（y≠0）',
+    '（1）y+12；（2）18/y（y≠0）；（2）5y-8',
+    '（1）y+12；（2）18/y（y≠0；（3）5y-8',
+    '（1）y+12；（2）18/y+（1；（3）5y-8）',
+    '（1）y+12；（2）18/y（y≠0））；（3）5y-8',
+    '（1）y+12；（2）18/y（y≠0）（3）5y-8',
+    '（1）y+12（2）18/y（y≠0）（3）5y-8',
+    '（1）y+12；（2）；（3）5y-8',
+    '（1）y+12；（2）按图作答；（3）5y-8',
+  ]) assert.equal(pendingPhotoParts(title, userAnswer, reference, true)[1].message, '缺少可对照的参考答案', reference)
+})

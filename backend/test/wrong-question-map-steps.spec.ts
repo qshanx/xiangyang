@@ -4,6 +4,7 @@ import * as assert from 'node:assert/strict'
 import { readLearningMapSteps } from '../src/student/wrong-question-map-steps'
 import { QuestionCoachingService, newCoaching } from '../src/student/question-coaching/question-coaching.service'
 import type { CoachTarget } from '../src/student/question-coaching/question-coaching.store'
+import { PrismaQuestionCoachingStore } from '../src/student/question-coaching/prisma-question-coaching.store'
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
 
 const steps = [{ title: '确认条件', content: '已知 $x=2$。' }, { title: '代入求值', content: '$$x+3=5$$' }]
@@ -141,4 +142,60 @@ test('旧步骤生成异步回包不能覆盖新的学习记录', async () => {
   f.race()
   await assert.rejects(() => f.common.prepareLearningMap(8, target), /stale map/)
   assert.equal(f.state().messages.at(-1).content, '新消息'); assert.equal(f.state().learningMap.steps, undefined)
+})
+
+
+function photoReadingMapFixture(missing: string[], storedMap?: string) {
+  const target = { kind: 'photo-session', id: 'f0000000-0000-4000-8000-000000000001' } as const
+  let state = { ...newCoaching(), ...(storedMap ? { learningMap: { content: storedMap, recordedAt: '2026-12-05' }, learningMapContext: JSON.stringify(['', '']) } : {}) }
+  const candidate = {
+    status: 'ready', batch: { mode: 'teacher', contractVersion: 3 },
+    recognitionEvidence: { complete: !missing.length, missing, answerStatus: 'readable', source: 'image' },
+    source: { kind: 'whole_page', pageId: 'f0000000-0000-4000-8000-000000000002', questionKey: 'q1', questionNo: '25' },
+    card: { title: missing.length ? 'Where is Alice’s bike?' : 'Alice keeps her bike in the hall. Where is Alice’s bike?',
+      type: 'single_choice', subject: '英语', userAnswer: 'B', correctAnswer: '',
+      options: [{ label: 'A', content: 'In the hall.' }, { label: 'B', content: 'In the yard.' }] },
+  }
+  const store = new PrismaQuestionCoachingStore({ photoStudySession: { findFirst: async () => ({
+    id: target.id, revision: 1, candidate, coachingState: structuredClone(state),
+  }) } } as any, {} as any)
+  store.readSourceImage = async () => ({ mimeType: 'image/png', data: Buffer.from('synthetic reading image') })
+  store.compareAndSwap = async (_owner, _target, _expected, next) => (state = structuredClone(next))
+  const inputs: unknown[] = []
+  const ai = {
+    async learningMap(input: { originalAnswer?: string }) {
+      inputs.push(input)
+      return input.originalAnswer ? '按学生作答猜了 B 是正确答案。' : '题干说明自行车在大厅，所以应选 A。'
+    },
+    async *learningMapStream(input: { originalAnswer?: string }) { yield { type: 'completed', content: await this.learningMap(input) } },
+  }
+  return { common: new QuestionCoachingService(store, ai as any), target, inputs, state: () => state }
+}
+
+test('已建拍题会话缺阅读原文时两种学习地图入口均保留待核对，不展示旧猜测', async () => {
+  const f = photoReadingMapFixture(['这一题缺少 Alice 相关阅读材料'], 'B 是正确答案。')
+  const before = f.state()
+  assert.equal((await f.common.coaching(8, f.target)).learningMap, undefined)
+  await assert.rejects(() => f.common.prepareLearningMap(8, f.target), /补拍.*阅读原文/)
+  await assert.rejects(async () => {
+    for await (const event of f.common.prepareLearningMapStream(8, f.target)) assert.fail(JSON.stringify(event))
+  }, /补拍.*阅读原文/)
+  assert.deepEqual(f.inputs, [])
+  assert.deepEqual(f.state(), before)
+})
+
+test('题面完整但暂未核得参考的英语拍题仍能讲解，模型首轮不读取学生选项', async () => {
+  for (const streaming of [false, true]) {
+    const f = photoReadingMapFixture([])
+    if (streaming) for await (const _ of f.common.prepareLearningMapStream(8, f.target)) { /* drain */ }
+    else await f.common.prepareLearningMap(8, f.target)
+    assert.equal(f.inputs.length, 1)
+    const [input] = f.inputs as [{ originalAnswer?: string; correctAnswer: string; title: string }]
+    assert.match(input.title, /Alice/)
+    assert.equal(input.originalAnswer, undefined)
+    assert.equal(input.correctAnswer, '')
+    const saved = await f.common.coaching(8, f.target)
+    assert.match(saved.learningMap?.content ?? '', /大厅，所以应选 A/)
+    assert.equal(saved.question.userAnswer, 'B')
+  }
 })

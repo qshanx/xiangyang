@@ -5,6 +5,9 @@ import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/cha
 import { modelAgentFingerprint } from '../src/learning-core/coach-agent/coach-agent-capability'
 import { syntheticAgentEvidence } from './fixtures/coach-agent-evidence'
 import { WrongQuestionConversationSession } from '../src/student/wrong-question-conversation'
+import { DeepSeekAdapter } from '../src/ai-models/adapters/providers/deepseek.adapter'
+import { encrypt } from '../src/common/crypto.util'
+import type { ProxyFetchOptions } from '../src/common/proxy-fetch'
 
 test('原生错题对话的拍题来源保留官方模型限制，并使用已验证的 Agent 呈现协议', async () => {
  const model:any={id:17,isActive:1,provider:'deepseek',modelCode:'deepseek-flash',apiEndpoint:'https://api.deepseek.com/v1/chat/completions'}
@@ -324,4 +327,96 @@ test('错题本对话在网关开启时复用学生 AI 教练的已映射模型�
  assert.equal(calls.length,2)
  assert.ok(calls.every(call=>call.modelAlias==='student-coach'))
  assert.ok(queries.every(query=>query.where.allowStudentSelect===1))
+})
+
+
+const photoMapImage = { mimeType: 'image/png', data: Buffer.from('synthetic original image') }
+const photoMapText = '先从原图核对阴影的边界，再分解区域求面积。完整题面可用时才得出结论。'
+const photoMapDone = 'data: [DONE]\n\n'
+
+function officialPhotoMap(reply: (attempt: number, options?: ProxyFetchOptions) => Response) {
+  process.env.ENCRYPTION_KEY ||= 'photo-map-test-only-encryption-key-32'
+  const destination = 'https://api.deepseek.com/v1/chat/completions'
+  const model = { id: 9, provider: 'deepseek', modelCode: 'deepseek-flash', apiEndpoint: destination,
+    isActive: 1, allowStudentSelect: 1, connectionStatus: 1, encryptedApiKey: encrypt('synthetic-photo-map-key') }
+  const models = [model, { ...model, id: 10, encryptedApiKey: encrypt('synthetic-backup-model-key') }]
+  const calls: Array<{ url: string; options?: ProxyFetchOptions; body: any }> = []
+  const service = new StudentWrongQuestionAiAnalysisService({
+    aiModel: { findMany: async ({ where }: any) => models.filter(item => item.provider === where.provider && item.modelCode === where.modelCode) }, $executeRaw: async () => 1,
+  } as any, { get: () => new DeepSeekAdapter() } as any, {} as any, ChatGatewayRouting.disabled(), async (url, options) => {
+    calls.push({ url, options, body: JSON.parse(String(options?.body)) })
+    return reply(calls.length, options)
+  })
+  const events: any[] = []
+  const run = async (kind: 'photo-session' | 'wrong-question' = 'photo-session', image?: typeof photoMapImage, signal?: AbortSignal) => {
+    for await (const event of service.learningMapStream({ title: '如图求阴影部分面积' }, true, signal, undefined, image, kind)) events.push(event)
+  }
+  return { calls, events, run }
+}
+
+test('带原图的拍题学习地图遇到空流，原模型同一消息非流式补救一次', async () => {
+  const f = officialPhotoMap(attempt => attempt === 1 ? new Response(photoMapDone)
+    : Response.json({ choices: [{ message: { content: photoMapText } }] }))
+  await f.run('photo-session', photoMapImage)
+  assert.deepEqual(f.events.at(-1), { type: 'completed', content: photoMapText })
+  assert.equal(f.calls.length, 2)
+  const [stream, completion] = f.calls
+  assert.equal(stream.url, completion.url)
+  assert.equal(stream.body.model, completion.body.model)
+  assert.deepEqual(stream.body.messages, completion.body.messages)
+  assert.deepEqual(stream.body.messages[1].content[1], { type: 'image_url', image_url: { url: 'data:image/png;base64,' + photoMapImage.data.toString('base64') } })
+  assert.deepEqual(stream.options?.headers, completion.options?.headers)
+  assert.equal(stream.body.stream, true)
+  assert.notEqual(completion.body.stream, true)
+})
+
+test('拍题学习地图的空流补救不会用于已露出的回复、未授权请求、错题本或无图', async () => {
+  const partial = 'data: ' + JSON.stringify({ choices: [{ delta: { content: '已展示但未完成的原题回复。' } }] }) + '\n\n'
+  for (const [reply, kind, image, failure] of [
+    [() => new Response(partial), 'photo-session', photoMapImage, 'incomplete_stream'],
+    [() => new Response(null, { status: 401 }), 'photo-session', photoMapImage, 'upstream_http'],
+    [() => new Response(photoMapDone), 'wrong-question', photoMapImage, 'empty_content'],
+    [() => new Response(photoMapDone), 'photo-session', undefined, 'empty_content'],
+  ] as const) {
+    const f = officialPhotoMap(reply)
+    await assert.rejects(() => f.run(kind, image), { failure })
+    assert.equal(f.calls.length, 1)
+    assert.ok(f.events.every(event => event.type !== 'completed'))
+  }
+})
+
+test('拍题空流补救取消、再次失败或正文不完整时不换模型也不公布', async () => {
+  const stop = new AbortController()
+  const cancelled = officialPhotoMap(attempt => {
+    if (attempt === 1) return new Response(photoMapDone)
+    stop.abort()
+    return Response.json({ choices: [{ message: { content: photoMapText } }] })
+  })
+  await assert.rejects(() => cancelled.run('photo-session', photoMapImage, stop.signal), { name: 'AbortError' })
+  assert.equal(cancelled.calls.length, 2)
+  assert.equal(cancelled.calls[1].options?.signal?.aborted, true)
+  assert.deepEqual(cancelled.events, [])
+
+  for (const [response, error] of [
+    [() => new Response(null, { status: 503 }), /API错误/],
+    [() => Response.json({ choices: [{ message: { content: '仍未完成的教学说明，其数学部分缺少结束定界符：$a+b' } }] }), /学习地图内容不完整/],
+  ] as const) {
+    const failed = officialPhotoMap(attempt => attempt === 1 ? new Response(photoMapDone) : response())
+    await assert.rejects(() => failed.run('photo-session', photoMapImage), error)
+    assert.equal(failed.calls.length, 2)
+    assert.deepEqual(failed.events, [])
+  }
+})
+
+
+test('拍题空流耗尽原有指导时限后不再发请求', async t => {
+  let elapsed = 0
+  t.mock.method(performance, 'now', () => elapsed)
+  const f = officialPhotoMap(() => {
+    elapsed = 90_000
+    return new Response(photoMapDone)
+  })
+  await assert.rejects(() => f.run('photo-session', photoMapImage), { failure: 'empty_content' })
+  assert.equal(f.calls.length, 1)
+  assert.deepEqual(f.events, [])
 })
