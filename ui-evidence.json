@@ -1,0 +1,16 @@
+{
+  "head": "40b1fe0039cec11d394590211ec53a9e60cf8cb0",
+  "photoSource": {
+    "version": "xiangyang-photo-source/v1",
+    "repository": "qshanx/xiangyang",
+    "head": "40b1fe0039cec11d394590211ec53a9e60cf8cb0",
+    "caseId": "WX-20261125-1888-Q23",
+    "imageSha256": "c42038f740638f12a38324f848623510a26a6ea7450f5477c75014a46bb75051",
+    "runner": "daoer-mac-ci",
+    "keyId": "mac-20260920",
+    "issuedAt": 1796977727,
+    "expiresAt": 1797582527,
+    "uploadedPageId": "ebe8f97d-5547-4f6a-aed1-be2416b4a705",
+    "signature": "HigkU5YP6UAcMx3oEzg8qCG4WHXyw-4gIVhjfuDEDCM09hPJ21JbKuirGs19LZ65LtB5x_TDDv4E1Aiis2VCDQ"
+  }
+}
