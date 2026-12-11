@@ -2246,7 +2246,8 @@ function checkedSourceMap(question: any, value: any): string {
   if ((value?.shading === 'other' || value?.shading === 'lens') && typeof value.solution === 'string') {
     const diagonal = (pair: unknown) => Array.isArray(pair) && pair.length === 2 && pair.every(point => corners.includes(point))
       && pair[0][0] !== pair[1][0] && pair[0][1] !== pair[1][1]
-    if ((value.shading === 'lens' || /围成(?:了|的)?(?:一个)?梭形/.test(value.solution))
+    const claimsLens = /(?<!不|未|没|非|不能)(?:围成|组成|构成|形成|是|呈|为)(?:了|的)?(?:一个)?梭形/.test(value.solution)
+    if ((value.shading === 'lens' || claimsLens)
       && (value.diameter || !diagonal(value.lensCenters) || !diagonal(value.lensEnds) || value.lensCenters.includes(value.lensEnds[0]))) {
       throw new WrongQuestionAnalysisUnavailableError('未能核实两弧的共用端点，请重试')
     }
