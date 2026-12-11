@@ -362,6 +362,11 @@ export class QuestionCoachingService {
 
   private learningMapReference(row: CoachingContext) {
     const reference = this.learningReference(row)
+    const sourceCheck = photoMapSourceCheck(row)
+    if (sourceCheck) {
+      const { title, type, subject, options, grade, correctAnswer } = reference
+      return { sourceCheck, title, type, subject, options, grade, correctAnswer }
+    }
     if (row.desktopPhotoSolve && row.target.kind === 'photo-session' && reference.subject === '英语' && !row.correctAnswer.trim()) {
       const { originalAnswer: _unverifiedAnswer, ...withoutOriginalAnswer } = reference
       return withoutOriginalAnswer
@@ -658,7 +663,18 @@ function checkedPhotoMileageMap(row: CoachingContext): string | undefined {
   if (row.desktopPhotoSolve && row.target.kind === 'photo-session') return solvePhotoMileageLearningMap(row.question.title)
 }
 
+function photoMapSourceCheck(row: CoachingContext) {
+  if (!row.desktopPhotoSolve || row.target.kind !== 'photo-session' || !row.hasSourceImage) return
+  const { subject, title, options } = row.question
+  if (subject?.name === '英语' && !row.correctAnswer.trim() && options.length && !/_{2,}/.test(title)
+    && !/\b(?:tense|past (?:form|participle)|plural|singular|synonym|antonym|spelling|grammar|pronoun|pronunciation|meaning of)\b|\bwhat does .+ mean\s*[?？]|时态|词义|语法|发音/i.test(title)
+    && /\b(?:what|where|when|why|who|whose|which|how)\b[^?？]*[?？]/i.test(title)) return 'passage'
+  if (subject?.name === '数学' && /阴影/.test(title) && /周长|面积/.test(title)) return 'shaded-geometry'
+}
+
 function mapContext(row: CoachingContext): string {
+  const sourceCheck = photoMapSourceCheck(row)
+  if (sourceCheck) return JSON.stringify({ sourceCheck, title: row.question.title, options: row.question.options.map(({ label, content }) => [label, content]), answer: row.correctAnswer, analysis: row.question.analysis || '' })
   const checkedMap = checkedPhotoMileageMap(row)
   return JSON.stringify(checkedMap ? { checkedMap } : [row.correctAnswer, row.question.analysis || ''])
 }
