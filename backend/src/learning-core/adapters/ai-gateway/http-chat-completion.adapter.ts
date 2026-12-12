@@ -213,12 +213,12 @@ export class HttpChatCompletionAdapter implements ChatCompletionPort {
     if (data.error) this.throwGatewayError(data, 502)
     const choice = data?.choices?.[0]
     const content = typeof choice?.delta?.content === 'string' ? choice.delta.content : ''
+    const model = typeof data.model === 'string' ? data.model : undefined
+    const upstreamModelInvalid = observeUpstreamModel && data.model !== undefined && data.model !== null
+      && (model === undefined || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/.test(model))
     if (!agent) {
-      if (observeUpstreamModel && data.model !== undefined && data.model !== null) {
-        return typeof data.model === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/.test(data.model)
-          ? { content, model: data.model }
-          : { content, upstreamModelInvalid: true }
-      }
+      if (upstreamModelInvalid) return { content, upstreamModelInvalid: true }
+      if (observeUpstreamModel && model !== undefined) return { content, model }
       return content ? { content } : null
     }
     const deltas = choice?.delta?.tool_calls
@@ -228,9 +228,10 @@ export class HttpChatCompletionAdapter implements ChatCompletionPort {
       || (delta.function?.arguments !== undefined && typeof delta.function.arguments !== 'string')))) {
       throw new ChatCompletionError('invalid_gateway_response', 'AI Gateway returned invalid tool fragments')
     }
-    if (!content && !deltas?.length && !choice?.finish_reason && typeof data.model !== 'string') return null
+    if (!content && !deltas?.length && !choice?.finish_reason && model === undefined && !upstreamModelInvalid) return null
     return { content, ...(deltas?.length ? { toolCallDeltas: deltas } : {}),
-      ...(choice?.finish_reason ? { finishReason: choice.finish_reason } : {}), ...(typeof data.model === 'string' ? { model: data.model } : {}) }
+      ...(choice?.finish_reason ? { finishReason: choice.finish_reason } : {}), ...(model === undefined ? {} : { model }),
+      ...(upstreamModelInvalid ? { upstreamModelInvalid: true } : {}) }
   }
 
   private parseJson(value: string): any {

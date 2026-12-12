@@ -3,6 +3,11 @@ import * as assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { PrismaClient } from '@prisma/client'
 import { AiCallStatisticsService } from '../src/ai-models/ai-call-statistics.service'
+import { AiModelsController } from '../src/ai-models/ai-models.controller'
+import type { AiModelsService } from '../src/ai-models/ai-models.service'
+import { HttpChatCompletionAdapter } from '../src/learning-core/adapters/ai-gateway/http-chat-completion.adapter'
+import type { ChatToolCallDelta } from '../src/learning-core/ports/chat-completion.port'
+import { LlmService } from '../src/rag/llm.service'
 import { recordAiCall } from '../src/ai-models/ai-call-metrics'
 import { CoachLatencyRetentionService } from '../src/ai-models/coach-latency-retention.service'
 import { recordJourneyLatency } from '../src/ai-models/journey-latency'
@@ -116,6 +121,74 @@ test('AI coach statistics count waiting timeouts independently without changing 
     for (const { traceId } of samples) {
       await prisma.$executeRaw`DELETE FROM telemetry.journey_latency WHERE trace_id = ${traceId}::uuid`
     }
+    await prisma.$disconnect()
+  }
+})
+
+test('admin statistics exclude malformed model evidence from ordinary and Agent streams', { skip: !process.env.AI_METRICS_TEST_DATABASE_URL }, async t => {
+  const url = process.env.AI_METRICS_TEST_DATABASE_URL!
+  assert.equal(new URL(url).hostname, '127.0.0.1')
+  const prisma = new PrismaClient({ datasources: { db: { url } } })
+  const statistics = new AiModelsController({} as AiModelsService, new AiCallStatisticsService(prisma))
+  const actor = { user: { roles: ['admin_super'] } }
+  const revision = 'a'.repeat(64)
+  const model = 'gpt-6.2-sol'
+  const alias = 'gpt-6-2-sol'
+  const tool: ChatToolCallDelta = { index: 0, id: 'call-1', type: 'function', function: { name: 'lookup', arguments: '{}' } }
+  const scenarios = [
+    { name: '普通流：有效型号后出现无正文的数字型号', reported: model, tail: { model: 123 }, expected: 'invalid', agent: false },
+    { name: 'Agent 流：有效型号后出现无正文的数字型号', reported: model, tail: { model: 123 }, expected: 'invalid', agent: true },
+    { name: 'Agent 流：数字型号所在帧保留工具增量', reported: model, tail: { model: 123, choices: [{ delta: { tool_calls: [tool] } }] }, expected: 'invalid', agent: true, tool: true },
+    { name: 'Agent 流：有效型号仍可核验', reported: model, tail: { model: null }, expected: 'reported', agent: true },
+    { name: '普通流：缺报仍为 missing', tail: { model: null }, expected: 'missing', agent: false },
+  ]
+  try {
+    for (const sample of scenarios) await t.test(sample.name, async t => {
+      const traceId = randomUUID()
+      const route = sample.agent ? 'fallback' : 'primary'
+      const finishReason = sample.tool ? 'tool_calls' : 'stop'
+      const frames = [
+        { model: sample.reported, choices: [{ delta: { content: '合成前段。' } }] },
+        sample.tail,
+        { choices: [{ delta: { content: '合成后段。' }, finish_reason: finishReason }] },
+      ]
+      const adapter = new HttpChatCompletionAdapter({ baseUrl: 'https://gateway.example', accessSecret: 'fixture' }, async () =>
+        new Response(frames.map(frame => 'data: ' + JSON.stringify(frame)).concat('data: [DONE]').join('\n\n') + '\n\n', {
+          headers: { 'x-ai-route-result': route, 'x-ai-route-revision': revision },
+        }))
+      const service = new LlmService(prisma, {} as never, adapter)
+      const receipt = { traceId, attempt: route } as const
+      try {
+        const text: string[] = []
+        if (sample.agent) {
+          const events = adapter.stream({ modelAlias: alias, messages: [{ role: 'user', content: '合成提问' }],
+            temperature: 0.3, maxTokens: 100, expectedRouteRevision: revision, observeUpstreamModel: true })
+          const toolDeltas: ChatToolCallDelta[] = []
+          const finishes: string[] = []
+          for await (const event of service.observeCoachGatewayStream(events, alias, receipt)) {
+            if (event.content) text.push(event.content)
+            if (event.toolCallDeltas) toolDeltas.push(...event.toolCallDeltas)
+            if (event.finishReason) finishes.push(event.finishReason)
+          }
+          assert.deepEqual(toolDeltas, sample.tool ? [tool] : [])
+          assert.deepEqual(finishes, [finishReason])
+        } else {
+          const { stream } = await service.answerWithGatewayModelStream('合成提问', [], alias, 100, { rawConversation: true, upstreamReceipt: receipt })
+          for await (const piece of stream) text.push(piece)
+        }
+        assert.deepEqual(text, ['合成前段。', '合成后段。'])
+        const result = await statistics.callStatistics(actor, { operation: 'coach_upstream_model', traceId })
+        const recent = result.recent as { outcome: string; details: unknown }[]
+        assert.equal(recent.length, 1)
+        assert.equal(recent[0].outcome, 'success')
+        t.diagnostic(JSON.stringify(recent[0].details))
+        assert.deepEqual(recent[0].details, { ...receipt, gatewayRoute: route, modelStatus: sample.expected,
+          ...(sample.expected === 'reported' ? { upstreamModel: model } : {}) })
+      } finally {
+        await prisma.$executeRaw`DELETE FROM ai_call_metrics WHERE details->>'traceId' = ${traceId}`
+      }
+    })
+  } finally {
     await prisma.$disconnect()
   }
 })
