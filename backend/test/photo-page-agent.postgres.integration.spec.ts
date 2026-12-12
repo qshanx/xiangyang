@@ -1719,6 +1719,14 @@ test('correcting a recorded answer preserves successive versions and requires re
     assert.equal((await record(revised, true, recordId)).savedQuestionId, next.id)
     assert.deepEqual((await f.photos.listFavorites(f.user.id)).map(item => [item.id, item.card.userAnswer]), [[next.id, 'A']])
     const recorded = await f.photos.readBatch(f.user.id, revised.id)
+    const teacherId = randomUUID()
+    const start = () => f.photos.startTeaching(f.user.id, next.id, teacherId, recorded.candidates[0].revision, recorded.revision)
+    const target = { kind: 'photo-session' as const, id: (await start()).sessionId }
+    const store = new PrismaQuestionCoachingStore(f.prisma, {} as any)
+    const session = await store.load(f.user.id, target)
+    const originalState = session.coachingState!
+    await assert.rejects(f.photos.editRecordedAnswer(
+      f.user.id, next.id, 'B', recorded.candidates[0].revision, recorded.revision, randomUUID()), status(409))
     const secondEditId = randomUUID()
     const correctAgain = () => f.photos.editRecordedAnswer(
       f.user.id, next.id, 'B', recorded.candidates[0].revision, recorded.revision, secondEditId, true)
@@ -1735,7 +1743,16 @@ test('correcting a recorded answer preserves successive versions and requires re
     assert.deepEqual(rolledBack.candidates.map(item => [item.id, item.status, item.card?.userAnswer]), [[next.id, 'collected', 'A']])
     assert.deepEqual((await f.photos.listFavorites(f.user.id)).map(item => item.id), [next.id])
     assert.equal(await f.prisma.photoStudyCandidate.count({ where: { batchId: revised.id } }), 2)
+    assert.deepEqual(await store.load(f.user.id, target).then(row => row.coachingState), originalState)
     const third = await correctAgain()
+    assert.equal(third.candidates[0].sessionId, null)
+    assert.equal(third.candidates[0].revisionNeedsReview, true)
+    await assert.rejects(start(), status(409))
+    await assert.rejects(store.compareAndSwap(f.user.id, target, originalState,
+      { ...originalState, version: originalState.version + 1 }, session.coachingRevision), status(409))
+    const history = await store.load(f.user.id, target)
+    assert.deepEqual(history.coachingState, { ...originalState, historicalVersion: true })
+    assert.equal(history.coachingRevision, session.coachingRevision! + 1)
     assert.deepEqual(third.candidates[0].lineage, { predecessorIds: [next.id] })
     const middle = await f.prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: next.id } })
     assert.deepEqual(middle.lineage, { predecessorIds: [id], successorIds: [third.candidates[0].id] })

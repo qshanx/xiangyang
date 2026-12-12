@@ -15,7 +15,7 @@ export class PrismaGuardianProgressReportSource {
         id: true, sourceType: true, createdAt: true, updatedAt: true, coachingState: true,
         question: { select: { subject: { select: { name: true } }, knowledgePointId: true, content: true,
           knowledgePoints: { select: { knowledgePoint: { select: { name: true } } } } } },
-        reviews: { where: { createdAt: { gte: new Date(period.start), lte: new Date(period.cutoff) } }, select: { createdAt: true } },
+        reviews: { where: { testCenterAttemptId: null, createdAt: { gte: new Date(period.start), lte: new Date(period.cutoff) } }, select: { createdAt: true } },
         uploadedTrainingSets: { where: { userId: learnerId, status: { in: ['mastered', 'retry_required'] } },
           orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }], take: 1,
           select: { status: true, submittedAnswers: true, updatedAt: true } },

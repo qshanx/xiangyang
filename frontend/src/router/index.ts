@@ -141,6 +141,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'ai-teacher/vocabulary', name: 'StudentVocabularyCoach', component: () => import('@/views/student/VocabularyCoach.vue'), meta: { title: '词汇学习' } },
       { path: 'photo-study/sessions/:sessionId', name: 'StudentPhotoSessionCoach', component: () => import('@/views/student/PhotoSessionStudy.vue'), meta: { title: '拍题学习' } },
       { path: 'ai-teacher/wrong-question/:id', name: 'StudentWrongQuestionCoach', component: () => import('@/views/student/WrongQuestionCoach.vue'), meta: { title: '错题辅导' } },
+      { path: 'ai-teacher/test-center/:attemptId/questions/:questionId', name: 'StudentTestCenterQuestionCoach', component: () => import('@/views/student/TestCenterQuestionCoach.vue'), meta: { title: '测试错题讲解' } },
       { path: 'ai-teacher-v2', name: 'StudentAiTeacherV2', component: () => import('@/views/student/AiTeacherV2.vue'), meta: { title: 'AI对话新版' } },
       { path: 'practice', name: 'StudentPractice', component: () => import('@/views/student/Practice.vue'), meta: { title: '练习中心' } },
       { path: 'sync-practice', name: 'StudentSyncPractice', component: () => import('@/views/student/SyncPractice.vue'), meta: { title: '同步练习' } },
