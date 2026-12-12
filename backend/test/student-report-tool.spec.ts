@@ -21,17 +21,53 @@ test('Shanghai calendar days become inclusive UTC instants', () => {
 })
 function fixture(decision: unknown, owned = true, version = 1) {
   const calls: any[] = []
+  const message = { id: 5, sequence: 9, content: '生成报告' }
+  const history: Array<{ role: string; content: string }> = []
   const prisma: any = {
     chatSession: { findFirst: async () => owned ? { id: 10, userId: 7, selectedModelId: 42, subject: '数学' } : null },
     aiModel: { findFirst: async () => ({ id: 42 }) },
-    chatMessage: { findFirst: async () => ({ id: 5, sequence: 9, content: '生成报告' }), findMany: async () => [] },
-    learningReport: { findMany: async () => [{ id: reportId, publishedVersion: version }], findFirst: async () => owned ? { id: reportId, publishedVersion: version } : null },
+    chatMessage: { findFirst: async () => message, findMany: async () => history },
+    learningReport: { findMany: async () => message.sequence === 1 ? [] : [{ id: reportId, publishedVersion: version }], findFirst: async () => owned ? { id: reportId, publishedVersion: version } : null },
     learningReportVersion: { findFirst: async () => ({ scope: { sessionId: 10, cutoffSequence: 6, subjects: ['数学'], from: null, to: null } }) },
   }
   const tool = new StudentReportTool(prisma, { request: async (input: any) => { calls.push(input); return { id: 'job' } } } as any,
     { completeWithModelMessages: async (model: number) => { assert.equal(model, 42); return JSON.stringify(decision) } } as any)
-  return { tool, calls }
+  return { tool, calls, message, history }
 }
+
+test('本轮自带数据的制表题不触发历史报告生成、修改或澄清，明确索取报告时保留原流程', async () => {
+  const table = 'A组 3、1、8，B组 6、5、2，请用表格对比平均数。'
+  const generate = { action: 'generate', instruction: '整理学习内容', subjects: [] }
+  const revise = { action: 'revise', reportId, baseVersion: 1, instruction: '补充数学', includeNewMessages: false }
+  const clarify = { action: 'clarify', question: '需要修改哪份报告？' }
+  for (const decision of [generate, revise, clarify]) {
+    const f = fixture(decision)
+    f.history.push({ role: 'assistant', content: '学习报告已生成，可下载 Word。' })
+    f.message.content = '请把两组数据放进表格。' + table
+    assert.equal(await f.tool.route(10, 7, 5), null)
+    assert.equal(f.calls.length, 0)
+  }
+  for (const suffix of ['请顺便整理成 Word。', '请做成一份周报。']) {
+    const f = fixture(generate)
+    f.message.content = table + suffix
+    await f.tool.route(10, 7, 5)
+    assert.equal(f.calls.length, 1)
+    assert.equal(f.calls[0].reportId, null)
+  }
+  for (const instruction of ['把上面那份的数学部分再详细一点。', '把数据放进刚才的第二节。']) {
+    const revision = fixture(revise)
+    revision.message.content = instruction + table
+    await revision.tool.route(10, 7, 5)
+    assert.equal(revision.calls.length, 1)
+    assert.equal(revision.calls[0].reportId, reportId)
+  }
+  const first = fixture(generate)
+  first.message.sequence = 1
+  first.message.content = '请生成学习报告'
+  assert.deepEqual(await first.tool.route(10, 7, 5), { content: '当前对话还没有学习记录，先完成学习后再整理报告。' })
+  assert.equal(first.calls.length, 0)
+})
+
 test('generation binds actor/session/cutoff and a stable request key to the stored message', async () => {
   const { tool, calls } = fixture({ action: 'generate', instruction: '数学', subjects: ['数学'] })
   await tool.route(10, 7, 5)
