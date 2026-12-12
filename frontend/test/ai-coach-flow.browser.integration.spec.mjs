@@ -18,6 +18,55 @@ const account = {
 const knowledgeBase = { id: 11, name: '鲁教版数学八年级上册', subjectName: '数学', gradeName: '八年级', textbookName: '鲁教版八年级上册', studentUsable: true, documentStats: { pass: 1, warn: 0, fail: 0 } }
 const topic = { courseRef: 'course:1', courseTitle: '第一章', lessonRef: 'lesson:593', lessonTitle: '因式分解', knowledgePointRef: 'knowledge-point:2', displayName: '提公因式法' }
 
+test('教练同版原页先读单页，失败可重试，刷新仍打开保存的物理页', { skip: skipReason, timeout: 25_000 }, async () => {
+  const editions = [{ id: 46, version: 19, page: 24, hash: 'a'.repeat(64) }, { id: 47, version: 20, page: 94, hash: 'b'.repeat(64) }]
+  const sources = editions.map((entry, index) => ({
+    citationLabel: `S${index + 1}`, documentId: entry.id, chunkId: index + 4, documentVersionId: entry.version,
+    fileHash: entry.hash, documentName: `synthetic-book-${index + 1}.pdf`, fileType: 'pdf', pageStart: entry.page, pageEnd: entry.page, snippet: '',
+  }))
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4n0AAAAASUVORK5CYII=', 'base64')
+  const pageReads = [], fullReads = []
+  await withMockedCoach({ messages: [{ id: 1, role: 'assistant', content: '请查看已保存的教材原页。', sources }], intercept: async request => {
+    const url = new URL(request.url())
+    if (url.pathname.includes('/access-url') || url.pathname.startsWith('/api/student/source-files/')) {
+      fullReads.push(url.pathname)
+      await request.respond({ status: 503 }); return true
+    }
+    const edition = editions.find(entry => url.pathname === `/api/student/sources/${entry.id}/pages/${entry.page}`)
+    if (!edition) return false
+    pageReads.push([edition.page, url.searchParams.get('documentVersionId'), url.searchParams.get('fileHash')])
+    await request.respond(pageReads.length === 1 ? { status: 503 }
+      : { status: 200, contentType: 'image/png', body: pageReads.length === 2 ? Buffer.from('damaged') : png })
+    return true
+  } }, async page => {
+    const savedCards = async () => {
+      await page.waitForSelector('.source-card', { visible: true })
+      return page.$$('.source-card')
+    }
+    const visiblePage = async physicalPage => {
+      await page.waitForFunction(expected => {
+        const image = document.querySelector('.coach-source-page-image')
+        return image?.naturalWidth > 0 && image.alt.includes(String(expected)) && image.getBoundingClientRect().width > 0
+      }, { timeout: 5000 }, physicalPage)
+    }
+    await (await savedCards())[0].click()
+    const retry = page.locator('aria/重试原页').setTimeout(5000)
+    await page.waitForFunction(() => document.querySelector('.coach-source-page-body')?.textContent.includes('暂时无法生成原页预览'))
+    await retry.click()
+    await page.waitForFunction(() => document.querySelector('.coach-source-page-body')?.textContent.includes('原页图片无法显示'))
+    await retry.click()
+    await visiblePage(24)
+    await page.locator('aria/关闭原页预览').click()
+    await (await savedCards())[1].click()
+    await visiblePage(94)
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await (await savedCards())[0].click()
+    await visiblePage(24)
+    assert.deepEqual(pageReads, [editions[0], editions[0], editions[0], editions[1], editions[0]].map(entry => [entry.page, String(entry.version), entry.hash]))
+    assert.deepEqual(fullReads, [])
+  })
+})
+
 test('AI 教练题卡只展示第一道结构题，并把题干和选项渲染成 KaTeX', { skip: skipReason, timeout: 20_000 }, async () => {
   const multiQuestion = `先完成这一题。\n[AI_COACH_QUESTION]{"id":"q1","type":"single_choice","stem":"把 $x^2 + 12x + 36$ 分解因式，正确结果是？","options":[{"label":"A","text":"$(x+6)^2$"},{"label":"B","text":"$(x-6)^2$"},{"label":"C","text":"$(x+36)(x+1)$"},{"label":"D","text":"$x(x+12)+36$"}]}[/AI_COACH_QUESTION]\n第 2 题\n[AI_COACH_QUESTION]{"id":"q2","type":"fill_blank","stem":"不应展示","placeholder":"请输入答案"}[/AI_COACH_QUESTION]`
   await withMockedCoach({ messages: [{ id: 1, role: 'assistant', content: multiQuestion }] }, async page => {
