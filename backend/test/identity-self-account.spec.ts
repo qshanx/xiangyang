@@ -294,6 +294,14 @@ test('student avatar write accepts only a preset, participates in CAS, and repla
 
   const first = await service.updateStudentAvatar(studentActor, payload, 'student-avatar-1', audit)
   const replay = await service.updateStudentAvatar(studentActor, payload, 'student-avatar-1', audit)
+  // PostgreSQL returns the base64url digest padded to the width of CHAR(64).
+  prisma.receipts[0].fingerprint = prisma.receipts[0].fingerprint.padEnd(64, ' ')
+  assert.deepEqual(await service.updateStudentAvatar(studentActor, payload, 'student-avatar-1', audit), first)
+  await assert.rejects(
+    service.updateStudentAvatar(studentActor, { ...payload, avatarPreset: 'sun' }, 'student-avatar-1', audit),
+    (error: unknown) => error instanceof SelfAccountError && error.code === 'idempotency_conflict',
+  )
+  assert.equal(prisma.receipts.length, 1)
 
   assert.deepEqual(prisma.writes, [{ avatar: 'student-preset:rocket' }])
   assert.deepEqual(prisma.audits.map(item => item.afterValue), [{ changedFields: ['avatar'] }])

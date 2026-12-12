@@ -306,7 +306,7 @@ export class IdentitySelfAccountService implements IdentitySelfAccount, LegacySt
         }
         const existing = await tx.identityAccountMutationReceipt.findUnique({ where: { userId_idempotencyKey: { userId: actor.userId, idempotencyKey } } })
         if (existing && existing.expiresAt > now) {
-          if (existing.commandType !== 'student_avatar_v1' || existing.fingerprint !== fingerprint) return { kind: 'idempotency_conflict' as const }
+          if (existing.commandType !== 'student_avatar_v1' || existing.fingerprint.replace(/ +$/, '') !== fingerprint) return { kind: 'idempotency_conflict' as const }
           return { kind: 'ok' as const, accountStateVersion: existing.resultStateVersion }
         }
         if (existing) await tx.identityAccountMutationReceipt.delete({ where: { userId_idempotencyKey: { userId: actor.userId, idempotencyKey } } })
