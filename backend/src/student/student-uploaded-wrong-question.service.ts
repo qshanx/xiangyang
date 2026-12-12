@@ -279,7 +279,7 @@ export class StudentUploadedWrongQuestionService {
   async prepareLearningMap(userId: number, id: number) { return this.common.prepareLearningMap(userId, { kind: 'wrong-question', id }) }
 
   /** Streams uncommitted display text, then saves and publishes the verified map once. */
-  async *prepareLearningMapStream(userId: number, id: number, signal?: AbortSignal): AsyncIterable<UploadedWrongQuestionLearningMapStreamEvent> { yield* this.common.prepareLearningMapStream(userId, { kind: 'wrong-question', id }, signal) }
+  async *prepareLearningMapStream(userId: number, id: number, signal?: AbortSignal, componentVersion?: string): AsyncIterable<UploadedWrongQuestionLearningMapStreamEvent> { yield* this.common.prepareLearningMapStream(userId, { kind: 'wrong-question', id }, signal, undefined, componentVersion) }
 
   /** Adds an illustration to an existing text-only map without regenerating its explanation. */
   async prepareLearningMapDiagram(userId: number, id: number) { return this.common.prepareLearningMapDiagram(userId, { kind: 'wrong-question', id }) }
