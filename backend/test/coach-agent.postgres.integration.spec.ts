@@ -1459,6 +1459,59 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
       const submission = { ...answer, presentationId: source.messages[1].agentState.ui.presentations[0].id, requestId: randomUUID() }
       return { id: item.id, send: sendWrong, stored, submission, body: { requestId: submission.requestId, agentSubmission: submission } }
     }
+    await t.test('optional presentation on Agent recovery requires both the original run and the current client', async () => {
+      const version = '03c-components-v1'
+      const config = {
+        STUDENT_COACH_PRESENTATION_V1_ENABLED: 'true', WRONG_COACH_PRESENTATION_V1_ENABLED: 'true',
+        STUDENT_COACH_COMPONENTS_V1_ENABLED: 'true', WRONG_COACH_COMPONENTS_V1_ENABLED: 'true',
+        COACH_COMPONENTS_V1_VERIFIED_ROUTES: 'agent:' + modelCode + ':' + modelCode + ':' + 'a'.repeat(64),
+      }
+      const original = Object.keys(config).map(key => [key,process.env[key]] as const)
+      Object.assign(process.env, config)
+      const hits = () => String(requests.at(-1).messages[0].content).split(version).length - 1
+      const actual: number[][] = []
+      try {
+        for (const [initial, current] of [[version, version], [version, undefined], [undefined, version]]) {
+          const ordinary = await session()
+          response = 'card'
+          await send(ordinary.id, { content: '恢复测试卡', agentUiVersion: 1 })
+          const ui = ((await read(ordinary.id))[1].agentState as any).ui
+          const agentSubmission = { ...submission, presentationId: ui.presentations[0].id, requestId: randomUUID() }
+          const retry = (componentVersion?: string) => send(ordinary.id, { content: '', agentUiVersion: 1, agentSubmission, componentVersion })
+          response = 'partial-fail'
+          await assert.rejects(retry(initial), /partial interruption/)
+          const first = hits()
+          const saved = (await read(ordinary.id))[3]
+          response = 'text'
+          await retry(current)
+          const next = hits()
+          const restored = (await read(ordinary.id))[3]
+          assert.equal(restored.id, saved.id)
+          assert.deepEqual((restored.agentState as any).materialContext, (saved.agentState as any).materialContext)
+          const wrong = await wrongFixture()
+          const again = (componentVersion?: string) => conversation.action(student.id, wrong.id, {
+            action: 'conversation_send', stage: 'guide', agentUiVersion: 1, message: '继续', ...wrong.body,
+          }, { componentVersion, signal: new AbortController().signal, onDelta: () => {} })
+          response = 'partial-fail'
+          await assert.rejects(again(initial), /partial interruption/)
+          const before = hits()
+          const id = (await wrong.stored()).messages[3].id
+          response = 'text'
+          await again(current)
+          actual.push([first, next, before, hits()])
+          const messages = (await wrong.stored()).messages
+          assert.equal(messages.length, 4)
+          assert.equal(messages[3].id, id)
+        }
+        assert.deepEqual(actual, [[1,1,1,1],[1,0,1,0],[0,0,0,0]])
+      } finally {
+        for (const [key, value] of original) {
+          if (value === undefined) delete process.env[key]
+          else process.env[key] = value
+        }
+      }
+    })
+
     toolCard = geometry; response = 'card'
     const geometrySession = await session(), ordinaryStart = requests.length
     await send(geometrySession.id, { content: '画一个直角三角形', agentUiVersion: 1 })

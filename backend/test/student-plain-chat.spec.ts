@@ -1254,7 +1254,7 @@ test('选库普通聊天不会因后台配置而隐式转入配置教练', async
 })
 
 
-test('页面使用的 Agent 请求在路由证明过期时重新核验后继续回答', async () => {
+for (const negotiated of [false, true]) test('页面使用的 Agent 请求在路由证明过期时重新核验后继续回答' + (negotiated ? '，新路由须重新取得呈现准入' : ''), async t => {
   const f = createFixture()
   const model: any = { id: 7, provider: 'openai', modelCode: 'test-model', isActive: 1, capability: 'chat', fallbackModelId: null, maxTokensLimit: 1000, temperature: 0, topP: 1, timeoutMs: null, encryptedApiKey: 'synthetic', apiEndpoint: 'https://gateway.example.test' }
   const stale = 'a'.repeat(64), current = 'b'.repeat(64)
@@ -1263,11 +1263,26 @@ test('页面使用的 Agent 请求在路由证明过期时重新核验后继续�
   f.prisma.aiModel.findUnique = async () => ({ ...model, agentCapability: stored, updatedAt })
   f.prisma.aiModel.findMany = async () => [{ ...model, agentCapability: stored, updatedAt }]
   f.prisma.aiModel.updateMany = async ({ data }: any) => { stored = data.agentCapability; updatedAt = new Date(updatedAt.getTime() + 1000); return { count: 1 } }
+  const components: boolean[] = []
+  const requestOptions = negotiated ? { componentVersion: '03c-components-v1' } : {}
+  if (negotiated) {
+    const flags = {
+      STUDENT_COACH_PRESENTATION_V1_ENABLED: 'true',
+      STUDENT_COACH_COMPONENTS_V1_ENABLED: 'true',
+      COACH_COMPONENTS_V1_VERIFIED_ROUTES: 'agent:coach:test-model:' + stale,
+    }
+    for (const [key, value] of Object.entries(flags)) {
+      const previous = process.env[key]
+      t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous })
+      process.env[key] = value
+    }
+  }
   const requests: Array<{ revision?: string; toolChoice?: string }> = []
   const port = new HttpChatCompletionAdapter({ baseUrl: 'https://gateway.example.test', accessSecret: 'synthetic' }, async (_url, options) => {
     const revision = (options?.headers as Record<string, string>)['X-AI-Expected-Route-Revision']
     const request = JSON.parse(String(options?.body))
     requests.push({ revision, toolChoice: request.tool_choice })
+    components.push(JSON.stringify(request.messages).includes('03c-components-v1'))
     if (revision === stale) return Response.json({ error: { code: 'route_revision_mismatch' } }, { status: 409 })
     const stream = (delta: object, finish_reason: string) => new Response(
       'data: ' + JSON.stringify({ model: 'test-model', choices: [{ delta, finish_reason }] }) + '\n\ndata: [DONE]\n\n',
@@ -1287,7 +1302,7 @@ test('页面使用的 Agent 请求在路由证明过期时重新核验后继续�
   ;(f.service as any).streamGatewayRouting = new ChatGatewayRouting(true, { 'openai:test-model': 'coach' })
   ;(f.service as any).agentChat = port
   const events: any[] = []
-  for await (const event of f.service.streamMessage(41, 8, '小满', { content: '请只回复：三角形有三个角。', kbIds: [], agentUiVersion: 2 })) events.push(event)
+  for await (const event of f.service.streamMessage(41, 8, '小满', { content: '请只回复：三角形有三个角。', kbIds: [], agentUiVersion: 2, ...requestOptions })) events.push(event)
   assert.equal(events.filter(event => event.type === 'text_delta').map(event => event.text).join(''), '三角形有三个角。')
   assert.equal(events[events.length - 1].type, 'completed')
   assert.equal(stored.routeRevision, current)
@@ -1299,9 +1314,10 @@ test('页面使用的 Agent 请求在路由证明过期时重新核验后继续�
     { revision: current, toolChoice: 'auto' },
   ])
   const next: Array<{ type: string }> = []
-  for await (const event of f.service.streamMessage(41, 8, '小满', { content: '那有几条边？', kbIds: [], agentUiVersion: 2 })) next.push(event)
+  for await (const event of f.service.streamMessage(41, 8, '小满', { content: '那有几条边？', kbIds: [], agentUiVersion: 2, ...requestOptions })) next.push(event)
   assert.equal(next.at(-1)?.type, 'completed')
   assert.deepEqual(requests.slice(4), [{ revision: current, toolChoice: 'auto' }])
+  assert.deepEqual(components, [negotiated, false, false, false, false])
   assert.equal(f.calls.length, 0)
 })
 

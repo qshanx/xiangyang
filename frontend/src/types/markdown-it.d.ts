@@ -13,6 +13,7 @@ declare module 'markdown-it' {
   }
   interface CoreToken {
     type: string
+    map: [number, number] | null
     info: string
     markup: string
     level: number
@@ -29,7 +30,13 @@ declare module 'markdown-it' {
     inline: { ruler: { before(anchor: string, name: string, rule: (state: InlineState, silent: boolean) => boolean): void } }
     core: { ruler: { after(anchor: string, name: string, rule: (state: CoreState) => void): void } }
     render(src: string, env?: Record<string, unknown>): string
-    renderer: { rules: Record<string, ((tokens: Array<{ info: string; content: string; markup: string; map: [number, number] | null }>, index: number, options: MarkdownItOptions, env: { sourceLines?: string[]; streaming?: boolean }, self: unknown) => string) | undefined> }
+    parse(src: string, env: Record<string, unknown>): CoreToken[]
+    options: MarkdownItOptions
+    utils: { escapeHtml(text: string): string }
+    renderer: {
+      render(tokens: CoreToken[], options: MarkdownItOptions, env: Record<string, unknown>): string
+      rules: Record<string, ((tokens: Array<{ info: string; content: string; markup: string; map: [number, number] | null }>, index: number, options: MarkdownItOptions, env: { sourceLines?: string[]; streaming?: boolean }, self: unknown) => string) | undefined>
+    }
   }
   export default MarkdownIt
 }

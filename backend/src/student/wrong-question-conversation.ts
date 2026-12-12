@@ -27,7 +27,7 @@ export type WrongQuestionConversation = {
 export type PublicWrongQuestionConversation = Omit<WrongQuestionConversation, 'completion' | 'messages'> & {
   completion?: { completedAt: string }; canComplete?: boolean; messages: Array<Omit<ConversationMessage, 'agentState' | 'objectiveVerification'>>
 }
-export type ConversationStream = { onDelta: (content: string) => void; onAccepted?: (value: PublicWrongQuestionConversation) => void; onAgentUi?: (value: CoachAgentUi, updates?: CoachAgentUiUpdate[]) => void; signal: AbortSignal; observation?: WrongQuestionLatency }
+export type ConversationStream = { componentVersion?: string; onDelta: (content: string) => void; onAccepted?: (value: PublicWrongQuestionConversation) => void; onAgentUi?: (value: CoachAgentUi, updates?: CoachAgentUiUpdate[]) => void; signal: AbortSignal; observation?: WrongQuestionLatency }
 const stages = ['guide', 'explain', 'practice', 'review']
 const idleMs = 5 * 60_000
 const practiceCardMarker = '[AI_COACH_QUESTION]'
@@ -487,7 +487,11 @@ export class WrongQuestionConversationSession {
       if (resumed) agentMessages.push(...coachAgentHistory(resumed.content, resumed.agentState), { role: 'user', content: '上次回复中断，沿已保存正文和工具结果继续，不重复已有正文、卡片或工具操作。' })
       // owned() excludes photo-session stages; a collected photo origin only
       // constrains model selection here, not the native conversation's tools.
-      const agent = isCoachUiVersion(body.agentUiVersion) ? await this.coach.prepareConversationAgent({ mode: body.stage, hintOnly, messages: agentMessages, photoStudyOrigin: row.photoStudyOrigin }) : null
+      const agent = isCoachUiVersion(body.agentUiVersion) ? await this.coach.prepareConversationAgent({
+        mode: body.stage, hintOnly, messages: agentMessages, photoStudyOrigin: row.photoStudyOrigin,
+        componentVersion: !resumed || resumed.agentState?.componentVersion === stream?.componentVersion
+          ? stream?.componentVersion : undefined,
+      }) : null
       if (agent) {
         await this.change(userId, id, s => {
           const message = s.messages.find(item => item.id === assistantId)!
@@ -495,6 +499,7 @@ export class WrongQuestionConversationSession {
           message.agentState = readCoachAgentState(message.agentState) || newCoachAgentState(runId, body.agentUiVersion || 1)
           if (resumed && !sameCoachAgentBinding(message.agentState.binding, agent.binding)) throw new ConflictException('教练配置已变化，已保存内容保留，请重新发起交流。')
           message.agentState.binding = agent.binding
+          if (agent.componentVersion) message.agentState.componentVersion = agent.componentVersion
         }, cancellation.signal)
         const assertActive = async (signal: AbortSignal) => {
           signal.throwIfAborted()
@@ -563,7 +568,7 @@ export class WrongQuestionConversationSession {
         }
       } else {
       if (resumed) throw new ConflictException('教练配置已变化，已保存内容保留，请确认模型工具能力后继续')
-      const iterator = this.coach.discussLearningStream({ mode: body.stage, hintOnly, messages, observation: observation?.context, targetKind: 'wrong-question' }, cancellation.signal, row.photoStudyOrigin)[Symbol.asyncIterator]()
+      const iterator = this.coach.discussLearningStream({ mode: body.stage, hintOnly, messages, componentVersion: stream?.componentVersion, observation: observation?.context, targetKind: 'wrong-question' }, cancellation.signal, row.photoStudyOrigin)[Symbol.asyncIterator]()
       let published = 0, lastFlush = 0
       const flush = async () => {
         const visible = visibleWhileStreaming(body.stage, content)

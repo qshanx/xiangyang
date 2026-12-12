@@ -9,6 +9,7 @@ import { StudentReportTool, reportAttachment } from './student-report-tool'
 import { ConversationContext, buildConversationPrompt, type CoachImageRecognition } from '../rag/conversation-context'
 import { CoachTextbookContext, snapshotReadMode, textbookNotReadyNotice, type TextbookRead } from '../rag/coach-textbook-context'
 import { AI_COACH_INTERACTIVE_QUESTION_PROMPT, AI_COACH_AGENT_INTERACTIVE_QUESTION_PROMPT } from '../rag/ai-learning-coach.prompt'
+import { agentComponentRoutes, componentRules } from '../rag/coach-component.prompt'
 import { presentationPlan, TEACHING_PRESENTATION_RULES } from '../rag/teaching-presentation.prompt'
 import { CHAT_COMPLETION_PORT, type ChatCompletionPort, type ChatCompletionMessage, type ChatCompletionRequest } from '../learning-core/ports/chat-completion.port'
 import { CoachAgentRunner } from '../learning-core/coach-agent/coach-agent-runner'
@@ -72,6 +73,7 @@ const nonStreamingTurn = Symbol('non-streaming conversation transport')
 const recognizedImageContext = Symbol('server-recognized image context')
 const submittedAgentUi = Symbol('saved interactive submission')
 type LearningUnitMessageDto = SendMessageDto & {
+  componentVersion?: string
   contentScope?: ContentScope; taskRef?: string
   [nonStreamingTurn]?: boolean
   [processTurn]?: { userMessageId: number; assistantMessageId: number; sequence: number; agentRunId?: string; resumeContent?: string; resumeUi?: CoachAgentUi; textbook?: CoachTextbookContext }
@@ -81,7 +83,7 @@ type LearningUnitMessageDto = SendMessageDto & {
 
 function learningPresentation(dto: LearningUnitMessageDto) {
   if (dto.taskRef || dto.contentScope) return undefined
-  return presentationPlan(dto.learningMode ? 'learning-teaching' : 'learning-chat')
+  return presentationPlan(dto.learningMode ? 'learning-teaching' : 'learning-chat', false, dto.componentVersion)
 }
 
 // Agent retries stay inside the independently verified binding. A plain retry
@@ -89,7 +91,7 @@ function learningPresentation(dto: LearningUnitMessageDto) {
 function plainRetryOptions(options?: AnswerOptions) {
   if (!options?.presentation) return options
   const purpose = options.presentation.purpose === 'learning-teaching' ? 'learning-teaching' : 'learning-chat'
-  return { ...options, presentation: presentationPlan(purpose) }
+  return { ...options, presentation: presentationPlan(purpose, false, options.presentation.componentVersion) }
 }
 
 function beginTextbookTurn(dto: LearningUnitMessageDto, kbIds: number[], requestedIds: number[] = kbIds) {
@@ -3173,8 +3175,14 @@ async *streamMessage(
       throw new StudentMessageStreamError('COACH_RESUME_UNAVAILABLE', '旧回复缺少可核验的教材来源或原上下文，已保存内容保留，请重新发起交流。')
     }
     initial.sourceCitations ??= candidateSources
+    // A resumed tool run can lose presentation capability, but cannot gain it.
+    // Keep the original teaching snapshot regardless of the reconnecting client.
+    const plan = !initial.materialContext || (dto.componentVersion && dto.componentVersion === initial.componentVersion)
+      ? presentationPlan('learning-agent', false, dto.componentVersion) : undefined
+    let extra = plan?.componentVersion ? componentRules(plan, agentComponentRoutes(binding)) : ''
+    if (extra) initial.componentVersion = plan?.componentVersion
     initial.materialContext ??= {
-      system: `${presentationPlan('learning-agent')?.rules ?? TEACHING_PRESENTATION_RULES}\n\n${system}`,
+      system: `${plan?.rules ?? TEACHING_PRESENTATION_RULES}\n\n${system}`,
       knowledgeBaseIds: kbIds,
       selectedKbIds: session.selectedKbIds,
       ...(process.textbook && process.resumeContent === undefined ? { retrieval: process.textbook.observation } : {}),
@@ -3257,11 +3265,16 @@ async *streamMessage(
     const savedWaiting = process.resumeContent !== undefined && initial.receipts.some(receipt => receipt.waiting)
     const port = this.agentChat!
     let activeRevision = routeRevision
+    // Keep the teaching snapshot immutable. A new revision can lose the optional capability.
+    const routedRequest = (request: ChatCompletionRequest): ChatCompletionRequest => ({
+      ...request, expectedRouteRevision: activeRevision,
+      ...(extra ? { messages: [{ role: 'system' as const, content: String(request.messages[0].content) + extra }, ...request.messages.slice(1)] } : {}),
+    })
     const refreshRoute = (signal?: AbortSignal) => this.refreshStaleAgentRoute(binding, !!dto.attachments?.some(item => item.type === 'image'), signal)
     const stream = async function* (request: ChatCompletionRequest) {
       let started = false
       try {
-        for await (const event of port.stream({ ...request, expectedRouteRevision: activeRevision })) {
+        for await (const event of port.stream(routedRequest(request))) {
           started = true
           yield event
         }
@@ -3272,7 +3285,8 @@ async *streamMessage(
         if (!refreshed || refreshed.primary.capability.routeRevision === routeRevision || refreshed.primary.capability.actualModel !== actualModel) throw error
         await owner.refreshBinding(refreshed, request.signal)
         activeRevision = refreshed.primary.capability.routeRevision
-        yield* port.stream({ ...request, expectedRouteRevision: activeRevision })
+        if (extra && !componentRules(plan, agentComponentRoutes(refreshed))) extra = ''
+        yield* port.stream(routedRequest(request))
       }
     }
     if (textbookOpening) {

@@ -22,7 +22,7 @@ import { requireCanonicalNumericLearningRef } from '../../implementation/require
 import { validateDependencyRef, validateDependencyRefs } from '../../implementation/validate-learning-ref-result'
 import type { CoachAgentUi, CoachAgentUiUpdate, CoachUiSubmission } from '../../public/v1/coach-agent-ui'
 
-type AgentRequest = { agentUiVersion?: 1 | 2; agentSubmission?: CoachUiSubmission }
+type AgentRequest = { componentVersion?: string; agentUiVersion?: 1 | 2; agentSubmission?: CoachUiSubmission }
 
 type LegacySource = {
   citationLabel: string
@@ -147,6 +147,7 @@ export class LegacyTutorLearningUnit {
         userId,
         {
           content: command.content,
+          ...(command.componentVersion ? { componentVersion: command.componentVersion } : {}),
           ...(command.agentUiVersion ? { agentUiVersion: command.agentUiVersion } : {}),
           ...(command.agentSubmission ? { agentSubmission: command.agentSubmission } : {}),
           ...(command.attachments ? { attachments: command.attachments } : {}),
@@ -254,6 +255,7 @@ export class LegacyTutorLearningUnit {
         command.studentName,
         {
           content: command.content,
+          ...(command.componentVersion ? { componentVersion: command.componentVersion } : {}),
           ...(command.agentUiVersion ? { agentUiVersion: command.agentUiVersion } : {}),
           ...(command.agentSubmission ? { agentSubmission: command.agentSubmission } : {}),
           ...(command.attachments ? { attachments: command.attachments } : {}),

@@ -90,6 +90,7 @@
       ],
       "browser": [
         "ai-coach-formula-layout.browser.integration.spec.mjs",
+        "coach-components.browser.integration.spec.mjs",
         "photo-image-optimization.browser.integration.spec.mjs",
         "wrong-question-history-cards.browser.integration.spec.mjs",
         "wrong-question-stream.browser.integration.spec.mjs",

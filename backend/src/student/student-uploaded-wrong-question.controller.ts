@@ -10,6 +10,7 @@ import { extname, join } from 'node:path'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 import { StudentUploadedWrongQuestionService } from './student-uploaded-wrong-question.service'
 import { coachAgentText, supportsCoachAgentUi } from './coach-agent-state'
+import { COACH_COMPONENT_VERSION } from '../learning-core/public/v1/coach-agent-ui'
 
 // Recognition staging must not be exposed by the public /uploads static handler.
 const uploadDir = mkdtempSync(join(tmpdir(), 'xiangyang-wrong-question-intake-'))
@@ -162,7 +163,7 @@ export class StudentUploadedWrongQuestionController {
     res.write(sseProxyFlushPadding)
     writeEvent(res, 'start', {})
     try {
-      for await (const event of this.uploads.prepareLearningMapStream(req.user.id, id, cancellation.signal)) {
+      for await (const event of this.uploads.prepareLearningMapStream(req.user.id, id, cancellation.signal, req.headers?.['x-coach-components'])) {
         if (cancellation.signal.aborted) break
         if (event.type === 'answer_preview') writeEvent(res, 'answer_preview', { content: event.content })
         else if (event.type === 'first_content') writeEvent(res, 'first_content', {})
@@ -221,6 +222,7 @@ export class StudentUploadedWrongQuestionController {
     res.on('close', cancel)
     try {
       const result = await this.uploads.learningAction(req.user.id, id, body, {
+        ...(req.headers?.['x-coach-components'] === COACH_COMPONENT_VERSION ? { componentVersion: COACH_COMPONENT_VERSION } : {}),
         signal: cancellation.signal, observation,
         onDelta: content => writeEvent(res, 'delta', { content }),
         onAccepted: conversation => writeEvent(res, 'accepted', this.coachAgentProjection({ conversation }, body.agentUiVersion)),

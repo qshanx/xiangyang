@@ -1,7 +1,7 @@
 import 'reflect-metadata'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Module } from '@nestjs/common'
@@ -63,12 +63,23 @@ test('已登录学生可以通过实际上传及图片读取接口取回同一�
   const token = jwt.sign({ sub: owner, username: 'fixture', type: 'access', activeRole: 'student', tver: 1 }, { expiresIn: 60 })
   const headers = { Authorization: `Bearer ${token}` }
   const bytes = await sharp({ create: { width: 32, height: 16, channels: 3, background: '#134725' } }).png().toBuffer()
-  const form = new FormData()
-  form.append('file', new Blob([new Uint8Array(bytes)], { type: 'image/png' }), 'fixture.png')
-  const upload = await fetch(base + '/student/upload', { method: 'POST', headers, body: form })
+  const uploadPng = (image: Buffer) => {
+    const form = new FormData()
+    form.append('file', new Blob([new Uint8Array(image)], { type: 'image/png' }), 'fixture.png')
+    return fetch(base + '/student/upload', { method: 'POST', headers, body: form })
+  }
+  const upload = await uploadPng(bytes)
   assert.equal(upload.status, 201)
   const attachment = await upload.json()
   assert.match(attachment.url, /^\/student\/chat-images\//)
+  const directory = join(root, 'coach-images', String(owner))
+  const before = await readdir(directory)
+  const incomplete = await uploadPng(bytes.subarray(0, -12)) // 完整像素，缺少 IEND
+  assert.equal(incomplete.status, 400)
+  const error = await incomplete.json()
+  assert.match(error.message, /图片无法完整读取/)
+  assert.equal(error.url, undefined)
+  assert.deepEqual(await readdir(directory), before)
   const result = await fetch(base + attachment.url, { headers })
   assert.equal(result.status, 200)
   assert.match(result.headers.get('content-type') || '', /^image\/png/)
@@ -77,4 +88,5 @@ test('已登录学生可以通过实际上传及图片读取接口取回同一�
   assert.equal(data.length, attachment.size)
   const metadata = await sharp(data).metadata()
   assert.deepEqual([metadata.format, metadata.width, metadata.height], ['png', 32, 16])
+  assert.equal((await uploadPng(bytes)).status, 201)
 })
