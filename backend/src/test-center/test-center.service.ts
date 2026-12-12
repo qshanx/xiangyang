@@ -12,7 +12,7 @@ import { bumpTeacherReviewedWrongQuestionBookRevision, recordTeacherReviewedTest
 import {
   normalizeFrozenCorrectionAnswer, readTestCenterFrozenQuestions, readTestCenterRequiredCorrections,
   type TestCenterCorrectionQuestion,
-} from '../learning-core/correction/adapters/test-center-correction-scope'
+} from '../common/test-center-correction-scope'
 import { TestCenterAi } from './test-center.ai'
 import { answersSchema, canWrite, draftSchema, gradesSchema, normalizeRecognitionQuestion, objectiveGrade, parse, readyQuestions, studentSnapshot, TestQuestion, testQuestionContentHash, validateAnswers } from './test-center.domain'
 import { recordPublishedTestCenterAttempts } from './test-center-published-attempts'
