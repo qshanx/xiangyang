@@ -54,7 +54,7 @@ test('本轮自带数据的制表题不触发历史报告生成、修改或澄�
     assert.equal(f.calls.length, 1)
     assert.equal(f.calls[0].reportId, null)
   }
-  for (const instruction of ['把上面那份的数学部分再详细一点。', '把数据放进刚才的第二节。']) {
+  for (const instruction of ['把上面那份的数学部分再详细一点。', '把数据放进刚才的第二节。', '请在刚才的第二节增加以下对比表格。']) {
     const revision = fixture(revise)
     revision.message.content = instruction + table
     await revision.tool.route(10, 7, 5)

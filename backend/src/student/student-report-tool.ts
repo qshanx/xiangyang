@@ -20,7 +20,8 @@ type DecisionContext = { instruction: string; reports: unknown[]; history: unkno
 function isSelfContainedTable(instruction: string): boolean {
   const request = instruction.normalize('NFKC').replace(/\s+/gu, '')
   if (!/表格|制表|(?:做|列|排|整理)成表/u.test(request)) return false
-  if (/报告|[日周月季年简汇]报|学情|学习(?:记录|总结)|文档|文件|word|docx|导出|下载|[这那]份|[上前]一[版份]|修订|修改|替换|(?:[写补加放](?:进|到|入)|补充(?:到|进)|追加)(?:去|刚才|之前|上次|原有|原来|前面|第)/iu.test(request)) return false
+  if (/报告|[日周月季年简汇]报|学情|学习(?:记录|总结)|文档|文件|word|docx|导出|下载/iu.test(request)) return false
+  if (/[这那]份|[上前]一[版份]|刚才|之前|上次|原有|原来|前面|修订|修改|替换|(?:[写补加放][进到入]|补充[到进]|追加)(?:去|第)/u.test(request)) return false
   const series = request.match(/(?<![\d.])[+-]?\d+(?:\.\d+)?(?:[,、][+-]?\d+(?:\.\d+)?)+/gu)
   return (series?.length ?? 0) >= 2
 }

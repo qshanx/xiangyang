@@ -1223,8 +1223,26 @@ test('网关逐字返回数字组名的测量表，保留发现标题并在末�
   }
   assert.equal(calls, 1)
   assert.ok(visible.startsWith(prefix))
-  assert.match(visible.slice(prefix.length), /^1\. .*0\.30、0\.60.*\r\n2\. .*2\.10、1\.95、1\.80.*1\.95 厘米。$/)
+  const findings = visible.slice(prefix.length)
+  assert.match(findings, /^1\. .*极差.*0\.30、0\.60.*\r\n2\. .*2\.10、1\.95、1\.80 厘米。$/)
+  assert.doesNotMatch(findings, /增量|平均值|均值差/)
   assert.equal(f.messages.at(-1).content, visible)
+})
+
+test('测量表为学生留空或要求自行计算时，不在说明里补出答案', async () => {
+  const partial = comparisonTable.replace('12.45 |\n', '待求 |\n').replace('10.80 | 10.50 |', '10.80 | 待求 |')
+  const claim = '\n\n1. 两组每次对应值都相差 2.10 厘米。'
+  for (const [content, table] of [
+    [comparisonQuestion.replace('用两条有序列表', '平均值列先留空，平均值的差让我自己算，暂时别公布结果。用两条有序列表'), partial],
+    [comparisonQuestion + '差值让我自己算。', comparisonTable],
+    [comparisonQuestion, partial],
+  ]) {
+    const f = createFixture()
+    f.setModelReply(table + claim)
+    const result = await f.service.sendMessage(41, 8, { content })
+    assert.equal(result.content, table + claim)
+    assert.equal(f.messages.at(-1).content, result.content)
+  }
 })
 
 test('测量比较不改动正确说明、提示、不同单位、代码样例或无关表格', async () => {

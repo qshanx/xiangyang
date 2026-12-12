@@ -787,7 +787,7 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
       const previous = replyText
       const before = calls
       response = 'text'
-      replyText = table + '\n\n1. 两组每次增加 0.10 厘米，极差均为 0.40 厘米。\n2. 丙组每个值都比丁组对应值大 0.50 厘米。'
+      replyText = table + '\n\n1. 两组每次增加 0.10 厘米，极差均为 0.40 厘米。\n2. 丙组每个值都比丁组对应值大 0.50 厘米，两组平均值相差 0.50 厘米。'
       beforeResponse = async () => {
         const input = requests.at(-1).messages.at(-1)
         assert.equal(input.role, 'user')

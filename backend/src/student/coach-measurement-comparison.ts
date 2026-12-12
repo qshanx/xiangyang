@@ -5,7 +5,8 @@ export function measurementComparisonFilter(content: string) {
   if (/\d[ \t]+\d/u.test(raw)) return
   const question = raw.replace(/[ \t]/gu, '')
   if (!/表格|制表/u.test(question) || !/平均值|均值/u.test(question) || !/发现|结论/u.test(question)
-    || /提示|引导|不(?:要|给|说|直接)|别给|练习|出题|批改|代码|翻译|原样|照抄|反例|错误示例|换算|改用|转换|转成|转为|`|~~~|[<>{}]/u.test(question)) return
+    || /提示|引导|练习|出题|批改|留空|待填|自行|自己|暂时?不|别(?:给|说|公布|算)|不(?:要|给|说|直接)/u.test(question)
+    || /代码|翻译|原样|照抄|反例|错误示例|换算|改用|转换|转成|转为|`|~~~|[<>{}]/u.test(question)) return
   const row = /(?:^|[,;:。!?\n])([\p{Script=Han}a-zA-Z0-9]{1,3}组)(?:分别)?(?:为|是|:)?((?:[+-]?\d{1,7}(?:\.\d{1,4})?[、,]){1,7}[+-]?\d{1,7}(?:\.\d{1,4})?)(毫米|厘米|分米|千米|米|mm|cm|dm|km|m)?(?=$|[;。!?\n]|,(?![+-]?\d)|,\d{1,3}组)/gu
   const matches = [...question.matchAll(row)]
   if (matches.length !== 2 || matches[0][1] === matches[1][1]
@@ -57,9 +58,13 @@ export function measurementComparisonFilter(content: string) {
       const step = shared && Number(shared[2]) * (shared[1].includes('减') ? -1 : 1)
       if ((!shared || steps.every(list => list.every(n => n / scale === step)))
         && (!spread || ranges.every(n => n / scale === Number(spread)))) return line
-      const increments = steps.map(list => list.every(n => n === list[0]) ? format(list[0]) : list.map(format).join('、'))
-      text = '**相邻增量**为' + names[0] + ' ' + increments[0] + '，' + names[1] + ' ' + increments[1] + ' ' + unit
-        + '，**极差**分别为 ' + ranges.map(format).join('、') + ' ' + unit + '。'
+      const facts: string[] = []
+      if (shared) {
+        const increments = steps.map(list => list.every(n => n === list[0]) ? format(list[0]) : list.map(format).join('、'))
+        facts.push('**相邻增量**为' + names[0] + ' ' + increments[0] + '，' + names[1] + ' ' + increments[1] + ' ' + unit)
+      }
+      if (spread) facts.push((shared ? '' : names.join('、') + '的') + '**极差**分别为 ' + ranges.map(format).join('、') + ' ' + unit)
+      text = facts.join('，') + '。'
     } else {
       let correct: boolean
       if (pair && pair[1] !== pair[2] && names.includes(pair[1]) && names.includes(pair[2])) {
@@ -69,7 +74,7 @@ export function measurementComparisonFilter(content: string) {
       else return line
       if (correct && (!mean || Number(mean[1]) === distance)) return line
       text = '**' + names[0] + '减' + names[1] + '**依次为 ' + differences.map(format).join('、') + ' ' + unit
-        + '，**平均值**相差' + meanText + ' ' + unit + '。'
+        + (mean ? '，**平均值**相差' + meanText + ' ' + unit : '') + '。'
     }
     return item[1] + text + (item[3] ?? '')
   }
@@ -95,7 +100,8 @@ export function measurementComparisonFilter(content: string) {
       } else {
         const cells = line.trim().replace(/\*\*/gu, '').replace(/^\||\|$/gu, '').split('|').map(cell => cell.trim())
         const isRow = cells.length === count + 4 && cells[0] === names[matched]
-          && values[matched].every((n, i) => /^[+-]?\d+(?:\.\d+)?$/u.test(cells[i + 1]) && Number(cells[i + 1]) === n / scale)
+          && cells.slice(1).every(cell => /^[+-]?\d+(?:\.\d+)?$/u.test(cell))
+          && values[matched].every((n, i) => Number(cells[i + 1]) === n / scale)
         matched = isRow ? matched + 1 : 0
       }
       line = ''
