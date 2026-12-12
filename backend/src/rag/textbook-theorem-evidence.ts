@@ -113,6 +113,23 @@ function propertyPageSectionHeading(text: string, topic: string): string | undef
   return title.match(geometryTopics)?.[0] === topic ? title : undefined
 }
 
+// PDF.js may flatten a running header and the page body onto one line.
+// In that case require the same numbered opening on both qualified pages.
+function sharedPageHeading(property: string, criterion: string, topic: string): string | undefined {
+  const heading = new RegExp(
+    `^\\s*(\\d{1,3}(?:[.-]\\d{1,3})*)\\s*(${[...topic].join('\\s*')}\\s*的?\\s*性\\s*质\\s*(?:与|和|及|、)\\s*判\\s*定)(?=\\s|$)`, 'u')
+  const read = (text: string) => {
+    const opening = text.slice(0, 600).split(exerciseHeading, 1)[0].split(theoremHeading, 1)[0]
+    const match = heading.exec(opening)
+    if (!match) return
+    const rest = opening.slice(match[0].length).replace(/\s/gu, '')
+    if (/^(?:方法|技巧|的|有哪|是指)|目录|附录|索引|性质(?:与|和|及|、)判定/u.test(rest)) return
+    return { number: match[1], title: match[2].replace(/\s/gu, '') }
+  }
+  const first = read(property), second = read(criterion)
+  if (first && first.number === second?.number && first.title === second.title) return first.title
+}
+
 function nearbyBisection(body: string, start: number, end: number, topic: string, relation: string): string | undefined {
   const boundary = /(?:性质|判定)?定理|例(?:题|[\d一二三四五六七八九十])|想一想|做一做|议一议|探究活动|习题|练习|反例/u
   const beforeStart = Math.max(0, start - 160)
@@ -120,6 +137,17 @@ function nearbyBisection(body: string, start: number, end: number, topic: string
   const before = beforeStart ? priorText.replace(/^[^。.!;；]*(?:[。.!;；]|$)/u, '') : priorText
   const after = body.slice(end, end + 160).split(boundary, 1)[0]
   const directRelation = new RegExp(`${relation}(?:[A-Z]{2}(?:和|与|、|,)[A-Z]{2})?(?:也|一定|总是|都|既(?:互相|相互)?垂直又)?(?:互相|相互|彼此)平分`, 'u')
+  // A parenthesized reason can precede another property of this same shape.
+  // Retain just the explicit reason, never the intervening theorem or its proof.
+  const [proof, sibling, extra] = priorText.split(theoremHeading)
+  if (sibling?.startsWith(topic + '的') && extra === undefined && !boundary.test(proof)
+    && !/[?？]|例[:：]|思考[:：]/u.test(proof)
+    && !boundary.test(sibling) && !/[?？]|假设|如果|反例|能否|是否|求证|若/u.test(sibling)
+    && !(sibling.match(geometryTopics) ?? []).some(shape => shape !== topic)) {
+    const argument = proof.split('证明').at(-1)!
+    const reason = new RegExp(`=[A-Z]{2}[,.，。]?\\((${topic}的(?:两条)?${directRelation.source})[。.]?\\)`, 'u').exec(argument)
+    if (reason && !/不|未|是否|能否|已知|求证|如果|若|设|反例/u.test(argument)) return reason[1]
+  }
   // Keep colons within a sentence: a premise such as “已知：…” is not a conclusion.
   const completeSentences = (text: string) => [...text.matchAll(/(?:^|[。.!;；])([^。.!?！？;；]{5,120})(?=[。.!;；])/gu)]
     .map(([, statement]) => statement)
@@ -180,7 +208,9 @@ export function findTheoremPages(pages: TheoremPage[], { topic, relation }: Theo
   const [[propertyPage, { statement: propertyStatement, nearby }]] = matchedProperties
   const [[criterionPage, criterionStatement]] = matchedCriteria
   const propertyText = bodyByPage.get(propertyPage)?.originalText
-  const sectionHeading = !section && propertyText ? propertyPageSectionHeading(propertyText, topic) : undefined
+  const criterionText = bodyByPage.get(criterionPage)?.originalText
+  const sectionHeading = !section && propertyText ? propertyPageSectionHeading(propertyText, topic)
+    ?? (criterionText && criterionPage !== propertyPage ? sharedPageHeading(propertyText, criterionText, topic) : undefined) : undefined
   return [
     { page: propertyPage, statement: `性质定理：${propertyStatement}。${nearby ? `同页补充说明：${nearby}。` : ''}`,
       ...(sectionHeading ? { sectionHeading } : {}) },

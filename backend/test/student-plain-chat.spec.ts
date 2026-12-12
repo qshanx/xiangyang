@@ -1013,12 +1013,18 @@ test('普通数学问答先核对同版两条定理的物理页，追问和历�
 })
 
 test('原问的同页证明送到模型，追问保留独立页眉与同版双页', async t => {
-  for (const [heading, proof, expected] of [
+  for (const [heading, proof, expected, pairedHeader] of [
     ['1菱形的性质与判定', '由菱形的定义及平行四边形的性质可知，两条对角线 AC 和 BD 互相平分。', '对角线AC和BD互相平分'],
     ['1 菱形的性质与判定 3', '因为四边形 ABCD 是菱形，所以 OA=OC，OB=OD。', 'OA=OC,OB=OD'],
+    ['1 菱 形 的 性 质 与 判 定', 'OM=OP，ON=OQ（菱形的两条对角线互相平分），所以两组线段相等。',
+      '菱形的两条对角线互相平分', '1 菱形的性质与判定'],
   ]) await t.test(heading, async () => {
-    const { f, ask, question, followUp } = theoremFixture('property-page',
-      [heading, '定理 菱形的对角线互相垂直。', '证明：' + proof, '例1 这段例题不应发给模型。'].join('\n'))
+    const property = '定理 菱形的对角线互相垂直。'
+    const example = '例1 这段例题不应发给模型。'
+    const { f, ask, question, followUp, pages } = theoremFixture('property-page', pairedHeader
+      ? [heading, '证明：' + proof, '定理 菱形的四条边都相等。', property, example].join(' ')
+      : [heading, property, '证明：' + proof, example].join('\n'))
+    if (pairedHeader) pages[1].content = pairedHeader + ' 观察下面的四边形。' + pages[1].content
     const requests: ChatCompletionRequest[] = []
     const llm = new LlmService(f.prisma, {} as any, {
       async complete() { assert.fail('应走流式') },
@@ -1037,7 +1043,7 @@ test('原问的同页证明送到模型，追问保留独立页眉与同版双�
     const prompt = String(requests[0].messages[0].content)
     assert.ok(prompt.includes(expected), '送入模型的性质页须包含同页证明')
     assert.match(prompt, /判定定理：对角线互相垂直的平行四边形是菱形/u)
-    assert.doesNotMatch(prompt, /这段例题不应发给模型/u)
+    assert.doesNotMatch(prompt, /这段例题不应发给模型|四条边都相等/u)
     if (expected.includes('=')) assert.doesNotMatch(prompt, /互相平分/u)
     assert.match(first.content, /互相平分/u)
     const follow = await ask(followUp)
@@ -1048,6 +1054,31 @@ test('原问的同页证明送到模型，追问保留独立页眉与同版双�
     assert.deepEqual(restored.map(row => [row.content, row.sources]), [first, follow].map(row => [row.content, row.sources]))
     for (const row of [first, follow]) assert.deepEqual(row.sources?.map(source => source.pageStart), [10, 12])
   })
+})
+
+test('空格页眉必须双页同节，跨定理的括号依据不能来自例题、条件或其他图形', () => {
+  const property = '定理 菱形的对角线互相垂直。'
+  const criterion = '判定定理 对角线互相垂直的平行四边形是菱形。'
+  const title = '1 菱形的性质与判定 '
+  const intermediate = '定理 菱形的四条边都相等。'
+  const proof = '证明：OM=OP（菱形的对角线互相平分）。'
+  const find = (before: string, heading: string) => findTheoremPages([
+    { pageNumber: 10, content: title + before + property },
+    { pageNumber: 12, content: heading + criterion },
+  ], { mode: 'answer', topic: '菱形', relation: '对角线' })![0]
+  assert.equal(find(proof + intermediate, title).sectionHeading, '菱形的性质与判定')
+  for (const wrong of ['', '2 菱形的性质与判定 ', '1 矩形的性质与判定 ', '目录 ' + title, title + '方法有很多。', title + '2 矩形的性质与判定 ']) {
+    assert.equal(find(proof + intermediate, wrong).sectionHeading, undefined, wrong)
+  }
+  for (const before of [
+    '例1 ' + proof + intermediate, proof + '定理 矩形的两条对角线相等。',
+    '思考：OM=OP，ON=OQ（菱形的两条对角线互相平分），这样写正确吗？' + intermediate,
+    '例：' + proof + intermediate,
+    '设 OM=OP，ON=OQ（菱形的两条对角线互相平分），求线段的长度。' + intermediate,
+    proof + '反例：' + intermediate, proof.replace('菱形', '矩形') + intermediate,
+    proof.replace('菱形', '若菱形') + intermediate, proof.replace('平分', '平分吗') + intermediate,
+    proof + '定理 菱形的四条边都相等。定理 菱形的对角相等。',
+  ]) assert.equal(find(before, title).statement, '性质定理：菱形的对角线互相垂直。', before)
 })
 
 test('PDF 字形拆成部首角时仍提取定理，两页无独立标题则不猜小节', () => {
