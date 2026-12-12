@@ -12,7 +12,7 @@ import { PDFDocument } from 'pdf-lib'
 import { LlmService } from '../src/rag/llm.service'
 import { startTextbookBrowserFixture } from './fixtures/coach-textbook-flow-server'
 
-const database = process.env.TEXTBOOK_PDF_FLOW_TEST_URL
+const database = process.env.TEXTBOOK_MATH_FLOW_TEST_URL
 const questions = ['我想学三角形的三边关系', '如果两边分别是 3 和 4，第三边可以等于 7 吗？为什么？']
 const rule = 'a + b > c, a + c > b, and b + c > a'
 const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
@@ -21,7 +21,8 @@ async function makeBook(grade: 'seven' | 'eight') {
   const pdf = await PDFDocument.create()
   for (let page = 1; page <= 15; page++) {
     const header = 'Synthetic ' + grade + ' mathematics leaf ' + page + '.'
-    const body = page !== 15 ? 'Number pattern ' + page + '.' : grade === 'seven'
+    const body = page === 14 ? 'Congruent triangles have equal corresponding angles.'
+      : page !== 15 ? 'Number pattern ' + page + '.' : grade === 'seven'
       ? 'Triangle inequalities: ' + rule + '. Example: 3 + 4 = 7 gives a line, not a triangle.'
       : 'Triangle area equals one half of the base times the height.'
     pdf.addPage([600, 700]).drawText(header + '\n' + body, { x: 24, y: 610, size: 11, maxWidth: 550, lineHeight: 16 })
@@ -33,7 +34,7 @@ test('the grade 7 student asks only for the side relationship, follows up, and r
   skip: !database, timeout: 90_000,
 }, async t => {
   assert.equal(new URL(database!).hostname, '127.0.0.1')
-  assert.equal(new URL(database!).pathname, '/textbook_pdf_flow')
+  assert.equal(new URL(database!).pathname, '/textbook_math_flow')
   const db = new PrismaClient({ datasources: { db: { url: database } } })
   const root = await mkdtemp(join(tmpdir(), 'grade7-topic-'))
   const evidence = process.env.TEXTBOOK_MATH_FLOW_EVIDENCE || root
@@ -52,6 +53,7 @@ test('the grade 7 student asks only for the side relationship, follows up, and r
   await db.aiModel.create({ data: { name: 'synthetic-topic-model', displayName: '合成数学', provider: 'ollama', modelCode: 'synthetic-topic',
     maxTokensLimit: 1024, encryptedApiKey: 'unused-test-value', isDefault: 1, allowStudentSelect: 1, connectionStatus: 1 } })
   const inputs: { kbId: number; versionId: number; page: number }[][] = []
+  const modelContexts: string[] = []
   const llm = new LlmService(db, {} as any, {
     async complete() { return assert.fail('expected streaming textbook answer') },
     async *stream({ messages }) {
@@ -60,8 +62,9 @@ test('the grade 7 student asks only for the side relationship, follows up, and r
       assert.ok(context.includes(rule) && context.includes('3 + 4 = 7 gives a line'))
       assert.doesNotMatch(context, /Synthetic eight|Triangle area/i)
       const followUp = String(messages.at(-1)?.content).includes('等于 7')
+      modelContexts.push(context)
       if (!followUp) await sleep(5200)
-      yield { content: followUp ? '不能等于 7。两边长度之和 3 + 4 = 7，等于第三边时只能排成直线。'
+      yield { content: followUp ? '不能等于 7。两边长度之和 3 + 4 = 7，等于第三边时只能排成直线[S2]。'
         : '三角形任意两边的长度之和必须大于第三边，三组不等式都要成立。' }
     },
   })
@@ -72,6 +75,8 @@ test('the grade 7 student asks only for the side relationship, follows up, and r
   const vector = (text: string) => {
     const page = /mathematics leaf (\d+)/i.exec(text)
     const index = page ? Number(page[1]) - 1 : /三角形|第三边|两边/.test(text) ? 14 : 15
+    // Make the same-book distractor a real second retrieval hit on the follow-up.
+    if (!page && text.includes('第三边')) return Array.from({ length: 16 }, (_, n) => n === 13 ? 0.8 : Number(n === index))
     return Array.from({ length: 16 }, (_, n) => Number(n === index))
   }
   const { app, token } = await startTextbookBrowserFixture(db, root, model, vector)
@@ -139,7 +144,14 @@ test('the grade 7 student asks only for the side relationship, follows up, and r
     assert.ok(before[i].content.includes(i ? '不能等于 7' : '三组不等式都要成立'))
     assert.equal(before[i].content.split(rule).length, 2)
     const sources = before[i].sources as any[]
-    t.diagnostic(JSON.stringify({ turn: i + 1, usefulMs: usefulMs[i], trace: before[i].textbookRetrievalTrace }))
+    const trace = before[i].textbookRetrievalTrace as any
+    t.diagnostic(JSON.stringify({ turn: i + 1, usefulMs: usefulMs[i], trace, pages: sources.map(s => s.pageStart),
+      sentDistractor: /Congruent triangles/i.test(modelContexts[i]) }))
+    if (i) {
+      assert.ok(trace.lastCandidates.some((c: any) => c.pageStart === 14 && c.versionId === edition.versionId))
+      assert.doesNotMatch(before[i].content, /\[S2\]/)
+      assert.doesNotMatch(modelContexts[i], /Congruent triangles/i)
+    }
     assert.deepEqual(sources.map(s => [s.documentId, s.documentVersionId, s.pageStart, s.pageEnd]), [[edition.documentId, edition.versionId, 15, 15]])
     for (let readback = 0; readback < 2; readback++) {
       if (readback) await page.reload({ waitUntil: 'domcontentloaded' })
