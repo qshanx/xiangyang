@@ -170,6 +170,18 @@ function guidePdfCitations(options: AnswerOptions, sources: SourceCitation[]): v
   }
 }
 
+function isDirectTextbookStudy(dto: LearningUnitMessageDto, kbIds: number[]): boolean {
+  if (kbIds.length !== 1 || dto.attachments?.length || dto.learningMode || dto.agentSubmission
+    || dto.contentScope || dto.taskRef || dto[processTurn]?.resumeContent !== undefined) return false
+  const question = dto.content.normalize('NFKC').replace(/\s+/gu, '')
+  // Only complete, unambiguous teaching requests can skip the report intent model.
+  // Keep mixed instructions and contextual replies on the original route.
+  if (/报告|文档|文件|总结|汇报|记录|进度|整理|生成|修改|导出|下载|写|改|word|docx/iu.test(question)) return false
+  const lesson = /^(?:我想|我要|(?:请)?带我)(?:学习?|复习|预习)(?:一下)?[\p{Script=Han}a-zA-Z0-9]{1,40}(?:关系|公式|定理|定义|性质|法则|概念|原理|用法)[。!?]?$/u
+  const comparison = /^(?:如果|若|已知)两(?:条)?边(?:长)?(?:分别)?(?:是|为)\d+(?:\.\d+)?(?:和|与|、)\d+(?:\.\d+)?,?第三(?:条)?边(?:长)?(?:可以|能|能否)?(?:等于|大于|小于|是|为)\d+(?:\.\d+)?(?:吗|呢)?[?。]?(?:为什么[?。]?)?$/u
+  return lesson.test(question) || comparison.test(question)
+}
+
 function originalPageRequestKbId(dto: LearningUnitMessageDto, kbIds: number[]): number | undefined {
   if (kbIds.length !== 1 || dto.attachments?.length || dto.agentSubmission || dto.contentScope || dto.learningMode || dto.taskRef) return
   const question = dto.content.normalize('NFKC').replace(/\s+/gu, '')
@@ -2520,9 +2532,11 @@ async *streamMessage(
     try {
       if (dto[submittedAgentUi]) yield { type: 'agent_ui', agentUi: { version: dto.agentUiVersion || 1, presentations: [] }, agentUiUpdates: dto[submittedAgentUi] }
       // The report intent classifier can send the question and its history to the ordinary model.
+      const sessionKbIds = this.parseSessionKbIds(session.selectedKbIds)
       if (this.reportTool && !dto.agentSubmission
-        && originalPageRequestKbId(dto, this.parseSessionKbIds(session.selectedKbIds)) === undefined
-        && !await selectTextbookPilot(userId, sessionId, this.parseSessionKbIds(session.selectedKbIds))) {
+        && originalPageRequestKbId(dto, sessionKbIds) === undefined
+        && !isDirectTextbookStudy(request, sessionKbIds)
+        && !await selectTextbookPilot(userId, sessionId, sessionKbIds)) {
         const result = await this.reportTool.route(sessionId, userId, process.userMessageId, signal)
         if (result) {
           const attachments = result.job ? [reportAttachment(result.job)] : undefined

@@ -2,7 +2,7 @@ import 'reflect-metadata'
 import { strict as assert } from 'node:assert'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -146,6 +146,41 @@ test('student automatically uses the uploaded edition, opens and reopens grounde
   }
   const wrong = await upload(distractor.id, seven)
   const edition = await upload(expected.id, eight)
+  await t.test('physical page reads preserve student role, active material, exact version and stored bytes', async () => {
+    const pageUrl = new URL(`/api/student/sources/${edition.id}/pages/2`, base)
+    pageUrl.searchParams.set('fileHash', edition.sha256)
+    pageUrl.searchParams.set('documentVersionId', String(edition.versionId))
+    const learnerHeaders = { authorization: 'Bearer ' + token(student, 'student') }
+    assert.equal((await fetch(pageUrl)).status, 401)
+    assert.equal((await fetch(pageUrl, { headers })).status, 403)
+    const noVersion = new URL(pageUrl)
+    noVersion.searchParams.delete('documentVersionId')
+    assert.equal((await fetch(noVersion, { headers: learnerHeaders })).status, 400)
+    const wrongVersion = new URL(pageUrl)
+    wrongVersion.searchParams.set('documentVersionId', String(wrong.versionId))
+    assert.equal((await fetch(wrongVersion, { headers: learnerHeaders })).status, 404)
+    const wrongHash = new URL(pageUrl)
+    wrongHash.searchParams.set('fileHash', '0'.repeat(64))
+    assert.equal((await fetch(wrongHash, { headers: learnerHeaders })).status, 404)
+    await db.knowledgeBase.update({ where: { id: expected.id }, data: { isActive: 0 } })
+    try {
+      assert.equal((await fetch(pageUrl, { headers: learnerHeaders })).status, 404)
+    } finally {
+      await db.knowledgeBase.update({ where: { id: expected.id }, data: { isActive: 1 } })
+    }
+    const version = await db.knowledgeDocumentVersion.findUniqueOrThrow({ where: { id: edition.versionId }, include: { source: true } })
+    assert.ok(version.source)
+    const file = join(root, 'sources', version.source.storageObjectRef)
+    const original = await readFile(file)
+    const corrupted = Buffer.from(original)
+    corrupted[corrupted.length - 3] ^= 1
+    await writeFile(file, corrupted)
+    try {
+      assert.equal((await fetch(pageUrl, { headers: learnerHeaders })).status, 404)
+    } finally {
+      await writeFile(file, original)
+    }
+  })
   const puppeteer = require('../../frontend/node_modules/puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
     headless: true, args: ['--no-sandbox', '--disable-background-networking'] })
@@ -181,7 +216,7 @@ test('student automatically uses the uploaded edition, opens and reopens grounde
     } finally { await isolated.close() }
   })
   const page = await openStudentPage(browser)
-  const createBodies: any[] = [], opened: Array<{ physicalPage: number; sha256: string }> = [], usefulMs: number[] = []
+  const createBodies: any[] = [], opened: Array<{ physicalPage: number; sha256: string; visibleMs: number; pageBytes: number }> = [], usefulMs: number[] = []
   const requestedSources: URL[] = [], faults: string[] = [], streamEvents: string[] = []
   page.on('request', (req: any) => {
     const url = new URL(req.url())
@@ -210,29 +245,49 @@ test('student automatically uses the uploaded edition, opens and reopens grounde
     assert.ok(usefulMs[index] <= 5000, 'useful response took ' + usefulMs[index] + 'ms')
   }
   const recordRun = process.env.TEXTBOOK_PDF_FLOW_RECORD === '1'
-  async function openTurnPages(index: number, physicalPages = [2, 3]) {
-    const answers = await page.$$('.message-row.assistant')
+  async function openTurnPages(index: number, physicalPages = [2, 3], activePage = page, accessRequests = requestedSources) {
+    const answers = await activePage.$$('.message-row.assistant')
     const cards = await answers[index].$$('.source-card')
     assert.equal(cards.length, physicalPages.length)
     for (const [offset, p] of physicalPages.entries()) {
-      const pending = browser.waitForTarget((target: any) => target.url().startsWith(base + '/api/student/source-files/') && target.url().endsWith('#page=' + p), { timeout: 10_000 })
+      const originalRequests = accessRequests.length
+      const pageResponse = activePage.waitForResponse((response: any) => new URL(response.url()).pathname === `/api/student/sources/${edition.id}/pages/${p}`)
+      const clickedAt = performance.now()
       await cards[offset].click()
+      const preview = await pageResponse
+      assert.equal(preview.status(), 200)
+      assert.equal(preview.headers()['content-type'], 'image/png')
+      assert.equal(preview.headers()['cache-control'], 'private, no-store')
+      assert.equal(new URL(preview.url()).searchParams.get('documentVersionId'), String(edition.versionId))
+      assert.equal(new URL(preview.url()).searchParams.get('fileHash'), edition.sha256)
+      await activePage.waitForFunction((physical: number) => {
+        const image = document.querySelector<HTMLImageElement>('.coach-source-page-image')
+        return image && image.naturalWidth > 0 && image.alt.includes(String(physical)) && image.getBoundingClientRect().width > 0
+      }, {}, p)
+      const visibleMs = Math.round(performance.now() - clickedAt)
+      if (recordRun) await activePage.screenshot({ path: join(output, `physical-${p}-${opened.length}.png`) })
+      assert.equal(accessRequests.length, originalRequests, 'single-page reading does not request a whole-file ticket')
+      const pending = browser.waitForTarget((target: any) => target.url().startsWith(base + '/api/student/source-files/') && target.url().endsWith('#page=' + p), { timeout: 10_000 })
+      await activePage.locator('aria/打开完整 PDF').click()
       const target = await pending
       if (recordRun) await sleep(450)
       const url = new URL(target.url())
       assert.equal(url.pathname, '/api/student/source-files/' + edition.id)
-      const signedFor = requestedSources.at(-1)!
+      const signedFor = accessRequests.at(-1)!
       assert.equal(signedFor.searchParams.get('documentVersionId'), String(edition.versionId))
       assert.equal(signedFor.searchParams.get('fileHash'), edition.sha256)
       const download = await fetch(url)
       assert.equal(download.headers.get('content-type'), 'application/pdf')
       const received = Buffer.from(await download.arrayBuffer())
       assert.equal(hash(received), edition.sha256)
+      const rendered = execFileSync('pdftoppm', ['-f', String(p), '-l', String(p), '-scale-to', '1800', '-singlefile', '-png', '-'], { input: received })
+      const previewBytes = Buffer.from(await preview.buffer())
+      assert.deepEqual(previewBytes, rendered, 'the visible page comes from the exact original PDF physical page')
       const physicalText = execFileSync('pdftotext', ['-f', String(p), '-l', String(p), '-', '-'], { input: received, encoding: 'utf8' }).trim()
       assert.equal(physicalText, eight[p - 1])
-      opened.push({ physicalPage: p, sha256: hash(received) })
+      opened.push({ physicalPage: p, sha256: hash(received), visibleMs, pageBytes: previewBytes.length })
       await (await target.page())?.close()
-      await page.bringToFront()
+      await activePage.bringToFront()
     }
   }
   const recording = recordRun ? await page.screencast({ path: join(output, 'student-flow.webm'), fps: 12 }) : undefined
@@ -360,24 +415,7 @@ test('student automatically uses the uploaded edition, opens and reopens grounde
           }
           const responses = await studentPage.$$('.message-row.assistant')
           assert.equal((await responses[0].$$('.source-card')).length, 1)
-          const cards = await responses[1].$$('.source-card')
-          assert.equal(cards.length, 2)
-          for (const [index, card] of cards.entries()) {
-            const physical = index + 2
-            const pending = browser.waitForTarget((target: any) => target.url().startsWith(base + '/api/student/source-files/')
-              && target.url().endsWith('#page=' + physical), { timeout: 10_000 })
-            await card.click()
-            const target = await pending, url = new URL(target.url())
-            assert.equal(url.pathname, '/api/student/source-files/' + edition.id)
-            assert.equal(accessUrls.at(-1)?.searchParams.get('documentVersionId'), String(edition.versionId))
-            const response = await fetch(url), bytes = Buffer.from(await response.arrayBuffer())
-            assert.equal(hash(bytes), edition.sha256)
-            const text = execFileSync('pdftotext', ['-f', String(physical), '-l', String(physical), '-', '-'],
-              { input: bytes, encoding: 'utf8' }).trim()
-            assert.equal(text, eight[physical - 1])
-            await (await target.page())?.close()
-            await studentPage.bringToFront()
-          }
+          await openTurnPages(1, [2, 3], studentPage, accessUrls)
         }
         assert.ok(timings.every(value => value <= 5000), JSON.stringify(timings))
         t.diagnostic('original prompts: visible and settled in ' + timings.join('ms / ') + 'ms; PDF 2/3 reopened after refresh')
