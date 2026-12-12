@@ -147,8 +147,8 @@ const editing = ref(false), confirming = ref(false), draftAnswer = ref('')
 const protectedAnswer = computed(() => !!current.value && canCorrectRecordedPhotoAnswer(current.value, props.batch))
 const canEdit = computed(() => {
   const item = current.value
-  return !props.learning && !!item && !item.sessionId && !item.coachingCompleted && !item.wrongQuestionId
-    && !item.revisionNeedsReview && (!item.savedQuestionId || protectedAnswer.value)
+  return !props.learning && !!item && !item.wrongQuestionId && !item.revisionNeedsReview
+    && (item.savedQuestionId ? protectedAnswer.value : !item.sessionId && !item.coachingCompleted)
 })
 let disposed = false
 let protectedEditRevision: number | null = null
@@ -174,7 +174,9 @@ async function saveEdit() {
   const id = item.id, revision = protectedEditRevision ?? item.revision
   if (answer === (item.card?.userAnswer || '')) { editing.value = false; return }
   if (protectedRevision && (props.running || !await confirmAction(
-    item, '旧版作答与原图会保留。这道题会暂时退出已录入列表，核对新版后可重新录入。',
+    item, item.sessionId
+      ? '原图、旧作答和辅导记录将保留为历史。新版不会继承学习进度，核对后可重新录入。'
+      : '旧版作答与原图会保留。这道题会暂时退出已录入列表，核对新版后可重新录入。',
     '纠正原作答', '确认纠正，建立新版本', '继续编辑',
   ))) return
   emit('edit', id, answer, protectedRevision, revision)

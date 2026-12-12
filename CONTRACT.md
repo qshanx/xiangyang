@@ -91,7 +91,7 @@ Gateway 的 `AI_GATEWAY_MODEL_ROUTES` direct 路由新增可选布尔 `disableTh
 
 `POST /student/photo-study/candidates/:id/edit-answer` 使用 `PHOTO_EDIT_ANSWER_COMMAND_SCHEMA`，仅由本人修改版本 3 的原作答；保留模型原判定，完整单/多选且作答及参考答案均合法时重算对错，其他情况如实标为待判断。更新候选和批次版本，已有学习会话受保护；新客户端负责失败回读。
 
-桌面「识别题目」中已录入且尚无学习会话的整页题，更改原作答须同时提交 `confirmProtectedRevision: true`，否则返回 409。事务保留原作答、原图及原收藏，退役旧候选，创建同源的待核对后继并切换本批次选题引用。后继可返回 `revisionNeedsReview: true`，须通过原 `record` 入口提交 `confirmCorrectedSource: true` 后才进入有效收藏。相同请求回放复用原业务结果，历史候选拒绝新的录入请求。此修订不增加正式错题或作答事实，不要求 schema 迁移。回退应用前保留后继数据与旧历史。
+桌面「识别题目」中已录入为本人收藏的整页题，即使已进入辅导，更改原作答也须同时提交 `confirmProtectedRevision: true`，否则返回 409。事务保留原作答、原图及原收藏，退役旧候选，创建同源的待核对后继并切换本批次选题引用。已有会话仅保留为历史，同事务递增会话版本以拒绝迟到写入。后继不继承原会话或完成状态。未录入的已学题与正式错题不适用此操作。后继可返回 `revisionNeedsReview: true`，须通过原 `record` 入口提交 `confirmCorrectedSource: true` 后才进入有效收藏。相同请求回放复用原业务结果，历史候选拒绝新的录入请求。此修订不增加正式错题或作答事实，不要求 schema 迁移。回退应用前保留后继数据与旧历史。
 
 `POST /student/photo-study/pages/:id/reselect` 使用 `PHOTO_TRANSCRIBE_COMMAND_SCHEMA`。版本 3 批次须先停止目标页识别；重选后保留已录入题，停止展示旧范围内未录入候选，并递增批次版本；重复请求按本人、页面与请求身份回放。新识别以题号、题型、题干及选项完全匹配已有记录时复用，无法确认时不得猜测归属。
 
