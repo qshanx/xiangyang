@@ -4,8 +4,11 @@ import {
   type SubmitCorrectionCommand,
 } from '../public/v1'
 import type { CorrectionAttemptProcessor } from './ports'
+import { z } from 'zod'
 import { isCanonicalNumericLearningRef } from './canonical-learning-ref'
 import { validateDependencyRef, validateDependencyRefs } from './validate-learning-ref-result'
+
+const testCenterIntent = z.object({ attemptId: z.string().uuid(), questionId: z.string().uuid() }).strict()
 
 export class CorrectionHandler {
   constructor(private readonly processor: CorrectionAttemptProcessor) {}
@@ -16,7 +19,7 @@ export class CorrectionHandler {
       learnerRef: command.actor.actorId,
       context: command.context,
       wrongQuestionRef: command.wrongQuestionRef,
-      answer: command.answer.trim().toUpperCase(),
+      answer: command.testCenter ? command.answer : command.answer.trim().toUpperCase(),
       ...(command.durationSeconds === undefined
         ? {}
         : { durationSeconds: command.durationSeconds }),
@@ -25,6 +28,10 @@ export class CorrectionHandler {
         completedThrough: command.review.completedThrough,
       } } : {}),
       ...(command.reflection ? { reflection: { submittedAnswer: command.answer } } : {}),
+      ...(command.testCenter === undefined ? {} : { testCenter: {
+        attemptId: command.testCenter.attemptId.toLowerCase(),
+        questionId: command.testCenter.questionId.toLowerCase(),
+      } }),
     })
     validateDependencyRef(
       result.questionRef,
@@ -91,6 +98,12 @@ export class CorrectionHandler {
     }
     if (command.reflection !== undefined && (command.reflection !== true || command.answer.length > 8000)) {
       throw new LearningCoreError('invalid_command', '复盘作答无效')
+    }
+    if (command.testCenter !== undefined && (
+      !testCenterIntent.safeParse(command.testCenter).success
+      || command.review !== undefined || command.reflection !== undefined || command.answer.length > 30000
+    )) {
+      throw new LearningCoreError('invalid_command', '测试订正参数无效')
     }
     const review = command.review
     if (review !== undefined && (!review || typeof review !== 'object' || Array.isArray(review)
