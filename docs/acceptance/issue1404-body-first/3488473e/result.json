@@ -1,0 +1,295 @@
+{
+  "sourceBaseline": "3488473e8b844497526be544bb291606c9f07bc2",
+  "browser": "Chrome/159.0.8154.58",
+  "studentBundle": "/assets/AiTeacher-Duv6VSH6.js",
+  "environment": "isolated Chrome / Nest / PostgreSQL, deterministic answer, quality model, and embedding",
+  "edition": {
+    "id": 2,
+    "versionId": 2,
+    "sha256": "77dd1a309ab53b27c0baa6060ece0d4ed2e7bc283ded31332c212316f0d9ea83",
+    "processedMs": 290
+  },
+  "successor": {
+    "id": 2,
+    "versionId": 5,
+    "sha256": "77dd1a309ab53b27c0baa6060ece0d4ed2e7bc283ded31332c212316f0d9ea83",
+    "processedMs": 283
+  },
+  "wrong": {
+    "id": 1,
+    "versionId": 1,
+    "sha256": "189c1405f9b445c378a867c1e0f91f8946a19ed4e4265d074f5e790dc3d3c66a",
+    "processedMs": 1092
+  },
+  "preparingKbId": 3,
+  "usefulMs": [
+    334,
+    191,
+    117,
+    105,
+    69
+  ],
+  "opened": [
+    {
+      "physicalPage": 2,
+      "sha256": "77dd1a309ab53b27c0baa6060ece0d4ed2e7bc283ded31332c212316f0d9ea83"
+    },
+    {
+      "physicalPage": 3,
+      "sha256": "77dd1a309ab53b27c0baa6060ece0d4ed2e7bc283ded31332c212316f0d9ea83"
+    },
+    {
+      "physicalPage": 2,
+      "sha256": "77dd1a309ab53b27c0baa6060ece0d4ed2e7bc283ded31332c212316f0d9ea83"
+    },
+    {
+      "physicalPage": 3,
+      "sha256": "77dd1a309ab53b27c0baa6060ece0d4ed2e7bc283ded31332c212316f0d9ea83"
+    },
+    {
+      "physicalPage": 2,
+      "sha256": "77dd1a309ab53b27c0baa6060ece0d4ed2e7bc283ded31332c212316f0d9ea83"
+    },
+    {
+      "physicalPage": 3,
+      "sha256": "77dd1a309ab53b27c0baa6060ece0d4ed2e7bc283ded31332c212316f0d9ea83"
+    },
+    {
+      "physicalPage": 2,
+      "sha256": "77dd1a309ab53b27c0baa6060ece0d4ed2e7bc283ded31332c212316f0d9ea83"
+    },
+    {
+      "physicalPage": 3,
+      "sha256": "77dd1a309ab53b27c0baa6060ece0d4ed2e7bc283ded31332c212316f0d9ea83"
+    },
+    {
+      "physicalPage": 6,
+      "sha256": "77dd1a309ab53b27c0baa6060ece0d4ed2e7bc283ded31332c212316f0d9ea83"
+    },
+    {
+      "physicalPage": 6,
+      "sha256": "77dd1a309ab53b27c0baa6060ece0d4ed2e7bc283ded31332c212316f0d9ea83"
+    },
+    {
+      "physicalPage": 2,
+      "sha256": "77dd1a309ab53b27c0baa6060ece0d4ed2e7bc283ded31332c212316f0d9ea83"
+    },
+    {
+      "physicalPage": 3,
+      "sha256": "77dd1a309ab53b27c0baa6060ece0d4ed2e7bc283ded31332c212316f0d9ea83"
+    },
+    {
+      "physicalPage": 2,
+      "sha256": "77dd1a309ab53b27c0baa6060ece0d4ed2e7bc283ded31332c212316f0d9ea83"
+    },
+    {
+      "physicalPage": 3,
+      "sha256": "77dd1a309ab53b27c0baa6060ece0d4ed2e7bc283ded31332c212316f0d9ea83"
+    }
+  ],
+  "modelInputs": [
+    {
+      "kbIds": [
+        2
+      ],
+      "versionIds": [
+        2
+      ],
+      "suppliedPages": [
+        2,
+        3
+      ],
+      "titleFound": true,
+      "activityFound": true
+    },
+    {
+      "kbIds": [
+        2
+      ],
+      "versionIds": [
+        2
+      ],
+      "suppliedPages": [
+        6
+      ],
+      "titleFound": false,
+      "activityFound": false
+    },
+    {
+      "kbIds": [
+        2
+      ],
+      "versionIds": [
+        2
+      ],
+      "suppliedPages": [
+        3
+      ],
+      "titleFound": true,
+      "activityFound": true
+    }
+  ],
+  "turns": [
+    {
+      "content": "第一单元的英文标题是 A Fresh Start。[S1]一种休闲活动是练书法（practice calligraphy）。[S2]",
+      "trace": {
+        "mode": "versioned",
+        "kbIds": [
+          2
+        ],
+        "reason": null,
+        "version": 1,
+        "attempts": 1,
+        "topScore": 10000.5,
+        "sourceCount": 2,
+        "candidateCount": 3,
+        "lastCandidates": [
+          {
+            "kbId": 2,
+            "chunkId": 9,
+            "pageEnd": 3,
+            "pageStart": 3,
+            "versionId": 2,
+            "documentId": 2
+          },
+          {
+            "kbId": 2,
+            "chunkId": 8,
+            "pageEnd": 2,
+            "pageStart": 2,
+            "versionId": 2,
+            "documentId": 2
+          },
+          {
+            "kbId": 2,
+            "chunkId": 10,
+            "pageEnd": 4,
+            "pageStart": 4,
+            "versionId": 2,
+            "documentId": 2
+          }
+        ],
+        "verifiedPageCount": 2,
+        "resolvedSourceCount": 3
+      },
+      "pages": [
+        2,
+        3
+      ]
+    },
+    {
+      "content": "可点击下方的同版教材原页。\n\n- 单元标题见 PDF 物理第 2 页 [S1]\n- 该活动见 PDF 物理第 3 页 [S2]",
+      "trace": {
+        "mode": "versioned",
+        "kbIds": [
+          2
+        ],
+        "reason": null,
+        "version": 1,
+        "attempts": 1,
+        "topScore": 10000.5,
+        "sourceCount": 2,
+        "candidateCount": 3,
+        "lastCandidates": [
+          {
+            "kbId": 2,
+            "chunkId": 9,
+            "pageEnd": 3,
+            "pageStart": 3,
+            "versionId": 2,
+            "documentId": 2
+          },
+          {
+            "kbId": 2,
+            "chunkId": 8,
+            "pageEnd": 2,
+            "pageStart": 2,
+            "versionId": 2,
+            "documentId": 2
+          },
+          {
+            "kbId": 2,
+            "chunkId": 10,
+            "pageEnd": 4,
+            "pageStart": 4,
+            "versionId": 2,
+            "documentId": 2
+          }
+        ],
+        "verifiedPageCount": 2,
+        "resolvedSourceCount": 3
+      },
+      "pages": [
+        2,
+        3
+      ]
+    },
+    {
+      "content": "我在这本教材里没有找到支持这道题的正文。可以补充单元或关键词。",
+      "trace": {
+        "mode": "versioned",
+        "kbIds": [
+          2
+        ],
+        "reason": "no_relevant_content",
+        "version": 1,
+        "attempts": 1,
+        "topScore": null,
+        "sourceCount": 0,
+        "candidateCount": 0,
+        "verifiedPageCount": null,
+        "resolvedSourceCount": 0
+      },
+      "pages": []
+    },
+    {
+      "content": "这一页写了在海边收集 shells。[S1]",
+      "trace": {
+        "mode": "versioned",
+        "kbIds": [
+          2
+        ],
+        "reason": null,
+        "version": 1,
+        "attempts": 1,
+        "topScore": null,
+        "sourceCount": 1,
+        "candidateCount": 1,
+        "lastCandidates": [
+          {
+            "kbId": 2,
+            "chunkId": 12,
+            "pageEnd": 6,
+            "pageStart": 6,
+            "versionId": 2,
+            "documentId": 2
+          }
+        ],
+        "verifiedPageCount": 1,
+        "resolvedSourceCount": 1
+      },
+      "pages": [
+        6
+      ]
+    },
+    {
+      "content": "没有找到可核对的同版 PDF 指定原页。请确认当前教材和 PDF 物理页码。",
+      "trace": {
+        "mode": "versioned",
+        "kbIds": [
+          2
+        ],
+        "reason": "no_relevant_content",
+        "version": 1,
+        "attempts": 1,
+        "topScore": null,
+        "sourceCount": 0,
+        "candidateCount": 0,
+        "verifiedPageCount": null,
+        "resolvedSourceCount": 0
+      },
+      "pages": []
+    }
+  ],
+  "faults": []
+}
