@@ -250,6 +250,29 @@ test('ordinary textbook answers retain only cited, compatible PDF pages without 
   assert.deepEqual(choose('目录显示第一章从 PDF 第 10 页开始。', [{ ...sources[0], chunkId: 0, pageStart: 4, pageEnd: 5 }]), ['S1'])
 })
 
+test('已核首段与同版例题分别核对相邻标签，不让另一页覆盖已核原文', () => {
+  const service = new SourceCitationService({} as any)
+  const rule = { citationLabel: 'S1', knowledgeBaseId: 1, knowledgeBaseName: '合成数学',
+    documentId: 2, documentVersionId: 3, chunkId: 4, documentName: '合成教材.pdf', fileType: 'pdf', fileHash: 'hash',
+    pageStart: 29, pageEnd: 29, snippet: '三角形两边之和大于第三边。' }
+  const example = { ...rule, citationLabel: 'S2', chunkId: 5, pageStart: 30, pageEnd: 30, snippet: '例题' }
+  const choose = (reply: string, other = example) =>
+    service.selectForAnswer(`教材依据：${rule.snippet}[S1]\n\n${reply}`, [rule, other], 'textbook-pdf').map(s => s.citationLabel)
+  assert.deepEqual(choose('例题见 PDF 物理第 ３０ 页【S2】。'), ['S1', 'S2'])
+  assert.deepEqual(choose('例题见 PDF 30 页[S2]。'), ['S1', 'S2'])
+  assert.deepEqual(choose('PDF 第29–30页[S1][S2]。'), ['S1', 'S2'])
+  assert.deepEqual(choose('见第29页[S1]，详见例题[S2]。'), ['S1', 'S2'])
+  assert.deepEqual(choose('PDF 第29–31页[S1][S2]。', { ...example, pageStart: 31, pageEnd: 31 }), [])
+  assert.deepEqual(choose('PDF 第29页[S1][S2]。'), [])
+  assert.deepEqual(choose('例题见第 30 页。'), [])
+  assert.deepEqual(choose('例题见第 29 页[S2]。'), [])
+  assert.deepEqual(choose('见第 29 页[S1]，例题见物理页 99 页[S2]。'), [])
+  assert.deepEqual(choose('见第 30 页[S2]。', { ...example, documentVersionId: 9 }), [])
+  assert.deepEqual(choose('见第29页[S1]，详见例题[S2]。', { ...example, documentVersionId: 9 }), ['S1'])
+  assert.deepEqual(choose('详见另一例题[S2]。', { ...example, documentId: 9 }), ['S1'])
+  assert.deepEqual(choose('见第 30 页[S2]。', { ...example, fileHash: 'mismatch' }), [])
+})
+
 test('普通教材引用核验识别同一 PDF 标记下的物理页列表', async t => {
   const service = new SourceCitationService({} as any)
   const sources = [33, 10, 12, 13].map((pageStart, index) => ({

@@ -14,10 +14,10 @@ const pageRange = pdfPageRange(pageToken)
 const pageBounds = new RegExp(String.raw`^${pdfPageRange(`(${pageToken})`)}(?:\s*页)?$`)
 const pageListSeparator = String.raw`(?:[、,]|以及|和|及|与|或)`
 const pageEmphasis = String.raw`(?:\*\*|__)?`
-const pdfPageClaim = new RegExp(
-  String.raw`${pageEmphasis}(?:\bPDF\s*(?:物理(?:\s*页(?:码)?)?|页码|原页)?|物理\s*页(?:码)?)${pageEmphasis}\s*[:：]?\s*${pageEmphasis}((?:${pageRange}(?:\s*页)?\s*${pageListSeparator}\s*)*${pageRange}\s*页)${pageEmphasis}((?:\s*\[S\d+\])*)`,
-  'gi',
-)
+const pdfPagePrefix = String.raw`${pageEmphasis}(?:\bPDF\s*(?:物理(?:\s*页(?:码)?)?|页码|原页)?|物理\s*页(?:码)?)${pageEmphasis}\s*[:：]?\s*${pageEmphasis}`
+const pageClaimBody = String.raw`((?:${pageRange}(?:\s*页)?\s*${pageListSeparator}\s*)*${pageRange}\s*页)${pageEmphasis}((?:\s*\[S\d+\])*)`
+const pdfPageClaim = new RegExp(pdfPagePrefix + pageClaimBody, 'gi')
+const openingPageClaim = new RegExp(`(?:${pdfPagePrefix}|(?=第))${pageClaimBody}`, 'gi')
 
 export interface SourceCitation {
   citationLabel: string
@@ -475,16 +475,11 @@ export class SourceCitationService {
     }
     const selected = sources.filter(source => labels.has(source.citationLabel))
     if (verifyPdf) {
-      // A page asserted by the continuation must not contradict the verified opening.
       const pageText = normalizedAnswer.replace(/\*\*/g, '')
-      if (openingSource) {
-        // A bare page number refers to the original unless explicitly marked as printed pagination.
-        const physical = pageText.replace(/(?:印刷|书面|纸质)(?:页(?:码)?)?\s*[:：]?\s*第\s*\d+\s*页/gu, '')
-        for (const [, page] of physical.matchAll(/第\s*(\d+)\s*页/gu)) {
-          if (Number(page) !== openingSource.pageStart) return []
-        }
-      }
-      const claims = [...pageText.matchAll(pdfPageClaim)].map(([, pages, adjacentLabels]) => ({
+      const physical = openingSource
+        ? pageText.replace(/(?:印刷|书面|纸质)(?:页(?:码)?)?\s*[:：]?\s*第\s*\d+\s*页/gu, '')
+        : pageText
+      const claims = [...physical.matchAll(openingSource ? openingPageClaim : pdfPageClaim)].map(([, pages, adjacentLabels]) => ({
         ranges: pages.split(new RegExp(pageListSeparator)).map(page => {
           const [, first, last = first] = pageBounds.exec(page.trim()) ?? []
           const [start, end] = [first, last].map(digits => /^\d+$/.test(digits ?? '') ? Number(digits) : NaN)
@@ -492,14 +487,39 @@ export class SourceCitationService {
         }),
         labels: Array.from(adjacentLabels.matchAll(/\[S(\d+)\]/gi), ([, label]) => `S${Number(label)}`),
       }))
+      if (openingSource) {
+        for (const { labels, ranges } of claims) {
+          const linked = labels.length ? labels.map(label => selected.find(s => s.citationLabel === label)) : [openingSource]
+          // Multiple adjacent labels can jointly support a range, but cannot bridge a missing page.
+          const intervals: { start: number; end: number }[] = []
+          for (const source of linked) {
+            if (!source || !isPdfExcerpt(source) || !this.sameEdition(openingSource, source)) return []
+            const { pageStart: start, pageEnd: end = start } = source
+            if (!start || !end || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 1 || start > end
+              || !ranges.some(range => start <= range.end && end >= range.start)) return []
+            intervals.push({ start, end })
+          }
+          intervals.sort((a, b) => a.start - b.start)
+          for (const { start, end } of ranges) {
+            if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 1 || start > end) return []
+            let covered = start - 1
+            for (const page of intervals) {
+              if (page.start > covered + 1) break
+              covered = Math.max(covered, page.end)
+            }
+            if (covered < end) return []
+          }
+        }
+      }
       return selected.filter(source => {
+        if (openingSource && isPdfCitation(source) && !this.sameEdition(openingSource, source)) return false
         if (!isPdfExcerpt(source)) return true
         const { pageStart, pageEnd = pageStart } = source
         if (!pageStart || !pageEnd || !Number.isSafeInteger(pageStart) || !Number.isSafeInteger(pageEnd)
           || pageStart < 1 || pageEnd < pageStart) return false
         // The current reply can contradict an index match, but cannot supply a new source or move its link.
         const linked = claims.filter(claim => claim.labels.includes(source.citationLabel))
-        const applicable = linked.length > 0 ? linked : claims
+        const applicable = linked.length > 0 || openingSource ? linked : claims
         return applicable.length === 0 || applicable.some(claim => claim.ranges.some(({ start, end }) =>
           Number.isSafeInteger(start) && Number.isSafeInteger(end) && start > 0 && start <= end
           && start <= pageEnd && end >= pageStart))

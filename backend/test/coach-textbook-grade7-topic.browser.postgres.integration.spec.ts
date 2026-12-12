@@ -9,6 +9,7 @@ import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { PrismaClient } from '@prisma/client'
 import { PDFDocument } from 'pdf-lib'
+import { LlmService } from '../src/rag/llm.service'
 import { startTextbookBrowserFixture } from './fixtures/coach-textbook-flow-server'
 
 const database = process.env.TEXTBOOK_PDF_FLOW_TEST_URL
@@ -51,17 +52,22 @@ test('the grade 7 student asks only for the side relationship, follows up, and r
   await db.aiModel.create({ data: { name: 'synthetic-topic-model', displayName: '合成数学', provider: 'ollama', modelCode: 'synthetic-topic',
     maxTokensLimit: 1024, encryptedApiKey: 'unused-test-value', isDefault: 1, allowStudentSelect: 1, connectionStatus: 1 } })
   const inputs: { kbId: number; versionId: number; page: number }[][] = []
-  const model = { async answerWithModelStream(question: string, chunks: any[]) {
+  const llm = new LlmService(db, {} as any, {
+    async complete() { return assert.fail('expected streaming textbook answer') },
+    async *stream({ messages }) {
+      const context = String(messages[0].content)
+      assert.match(context, /Synthetic seven mathematics leaf 15/i)
+      assert.ok(context.includes(rule) && context.includes('3 + 4 = 7 gives a line'))
+      assert.doesNotMatch(context, /Synthetic eight|Triangle area/i)
+      const followUp = String(messages.at(-1)?.content).includes('等于 7')
+      if (!followUp) await sleep(5200)
+      yield { content: followUp ? '不能等于 7。两边长度之和 3 + 4 = 7，等于第三边时只能排成直线。'
+        : '三角形任意两边的长度之和必须大于第三边，三组不等式都要成立。' }
+    },
+  })
+  const model = { async answerWithModelStream(question: string, chunks: any[], _id: number, options: any) {
     inputs.push(chunks.map(c => ({ kbId: c.knowledgeBaseId, versionId: c.documentVersionId, page: c.pageStart })))
-    const index = chunks.findIndex(c => c.content.includes(rule))
-    async function* stream() {
-      if (index < 0) { yield '这本教材没有能支持该问题的不等式。'; return }
-      // Exercise a slow first generation without source labels. A verified rule must be readable before model output.
-      if (!question.includes('等于 7')) await sleep(5200)
-      yield question.includes('等于 7') ? '不能等于 7。两边长度之和 3 + 4 = 7，等于第三边时只能排成直线。'
-        : '三角形任意两边的长度之和必须大于第三边，三组不等式都要成立。'
-    }
-    return { stream: stream(), sources: [] }
+    return llm.answerWithGatewayModelStream(question, chunks, 'synthetic', 1024, options)
   } }
   const vector = (text: string) => {
     const page = /mathematics leaf (\d+)/i.exec(text)
