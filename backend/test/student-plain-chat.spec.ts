@@ -1013,16 +1013,17 @@ test('普通数学问答先核对同版两条定理的物理页，追问和历�
 })
 
 test('原问的同页证明送到模型，追问保留独立页眉与同版双页', async t => {
-  for (const [heading, proof, expected, pairedHeader] of [
+  for (const [heading, proof, expected, pairedHeader, label = '证明：'] of [
     ['1菱形的性质与判定', '由菱形的定义及平行四边形的性质可知，两条对角线 AC 和 BD 互相平分。', '对角线AC和BD互相平分'],
     ['1 菱形的性质与判定 3', '因为四边形 ABCD 是菱形，所以 OA=OC，OB=OD。', 'OA=OC,OB=OD'],
     ['1 菱 形 的 性 质 与 判 定', 'OM=OP，ON=OQ（菱形的两条对角线互相平分），所以两组线段相等。',
       '菱形的两条对角线互相平分', '1 菱形的性质与判定'],
+    ['1 菱形的性质与判定', '菱形的两条对角线互相平分。', '菱形的两条对角线互相平分', '1 菱形的性质与判定', '补充说明：'],
   ]) await t.test(heading, async () => {
     const property = '定理 菱形的对角线互相垂直。'
     const example = '例1 这段例题不应发给模型。'
     const { f, ask, question, followUp, pages } = theoremFixture('property-page', pairedHeader
-      ? [heading, '证明：' + proof, '定理 菱形的四条边都相等。', property, example].join(' ')
+      ? [heading, label + proof, '定理 菱形的四条边都相等。', property, example].join(' ')
       : [heading, property, '证明：' + proof, example].join('\n'))
     if (pairedHeader) pages[1].content = pairedHeader + ' 观察下面的四边形。' + pages[1].content
     const requests: ChatCompletionRequest[] = []
@@ -1067,10 +1068,19 @@ test('空格页眉必须双页同节，跨定理的括号依据不能来自例�
     { pageNumber: 12, content: heading + criterion },
   ], { mode: 'answer', topic: '菱形', relation: '对角线' })![0]
   assert.equal(find(proof + intermediate, title).sectionHeading, '菱形的性质与判定')
+  assert.match(find('菱形的两条对角线相互平分。' + intermediate, title).statement, /菱形的两条对角线相互平分/u)
   for (const wrong of ['', '2 菱形的性质与判定 ', '1 矩形的性质与判定 ', '目录 ' + title, title + '方法有很多。', title + '2 矩形的性质与判定 ']) {
     assert.equal(find(proof + intermediate, wrong).sectionHeading, undefined, wrong)
   }
   for (const before of [
+    '已知：菱形的两条对角线互相平分。' + intermediate,
+    '判断下列说法。菱形的两条对角线互相平分。' + intermediate,
+    '例1 判断下列说法。菱形的性质与判定\n菱形的两条对角线互相平分。' + intermediate,
+    '甲'.repeat(200) + '已知：菱形的性质与判定 菱形的两条对角线互相平分。' + intermediate,
+    '例1 补充说明：菱形的两条对角线互相平分。' + intermediate,
+    '补充说明：矩形的两条对角线互相平分。' + intermediate,
+    '补充说明：菱形的两条对角线互相平分吗？' + intermediate,
+    '补充说明：菱形的两条对角线互相平分。定理 矩形的对角线相等。',
     '例1 ' + proof + intermediate, proof + '定理 矩形的两条对角线相等。',
     '思考：OM=OP，ON=OQ（菱形的两条对角线互相平分），这样写正确吗？' + intermediate,
     '例：' + proof + intermediate,
