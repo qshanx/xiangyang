@@ -31,7 +31,7 @@ const visualBody = `关联 #1283
 const recording = `- 录屏：[创建会话](${videoUrl})\n`
 const interactionBody = visualBody.replace('类型：视觉', '类型：交互') + recording
 
-function run(mode, { files = [], body = nonUiBody, remoteBody = body, photo, mergeCheck = false, ...overrides } = {}) {
+function run(mode, { files = [], body = nonUiBody, remoteBody = body, photo, mergeCheck = false, extraArgs = [], ...overrides } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'verified-pr-'))
   try {
     mkdirSync(join(root, 'scripts')); mkdirSync(join(root, 'bin'))
@@ -72,6 +72,7 @@ case "$*" in
 esac
 `, { mode: 0o755 })
     const calls = join(root, 'calls')
+    writeFileSync(calls, '')
     const candidate = mode === 'merge' ? remoteBody : body
     const uiEvidence = { head: sha, comparison: comparisonUrl, h5: h5Url, recording: candidate.includes(recording) ? videoUrl : null }
     let recorded
@@ -121,7 +122,7 @@ esac
       }
     }
     const args = mode === 'create' ? ['create', 'Release', join(root, 'body.md')] : ['merge', '123', ...(mergeCheck ? ['--check'] : [])]
-    const result = spawnSync('bash', ['scripts/verified-pr.sh', ...args], {
+    const result = spawnSync('bash', ['scripts/verified-pr.sh', ...args, ...extraArgs], {
       cwd: root, encoding: 'utf8', env: { ...process.env, PATH: `${root}/bin:${process.env.PATH}`, CALLS: calls, CHANGED_FILES: join(root, 'changed-files'), REMOTE_BODY: join(root, 'remote-body.md'), FAIL_STEP: '', UI_EVIDENCE: Buffer.from(JSON.stringify(uiEvidence)).toString('base64'), PR_META: JSON.stringify({headRefOid: sha, baseRefName:'main', state:'OPEN', isDraft:false, isCrossRepository:false}), ...overrides },
     })
     return { ...result, calls: readFileSync(calls, 'utf8'), recorded }
@@ -131,9 +132,61 @@ test('clean task branch creates PR without running or claiming CI', () => {
   const result = run('create')
   assert.equal(result.status, 0, result.stderr)
   assert.match(result.calls, / push origin codex\/fixture/)
-  assert.match(result.calls, /gh pr create /)
-  assert.doesNotMatch(result.calls, /local-ci|publish|pr-agent-review/)
+  assert.match(result.calls, /^gh pr create --repo fixture\/repo --base main --head codex\/fixture --title Release --body-file [^\s]+$/m)
+  assert.doesNotMatch(result.calls, /--draft|local-ci|publish|pr-agent-review/)
 })
+test('create --draft passes the flag to gh after the usual checks and push', () => {
+  const result = run('create', { body: interactionBody, files: [backendSource], extraArgs: ['--draft'] })
+  assert.equal(result.status, 0, result.stderr)
+  const calls = result.calls.split('\n')
+  const issue = calls.findIndex(call => call.startsWith('gh issue view 1283 '))
+  const evidence = calls.findIndex(call => call.startsWith('gh api repos/fixture/repo/contents/evidence/ui-evidence.json?ref='))
+  const push = calls.findIndex(call => / push origin codex\/fixture$/.test(call))
+  const create = calls.findIndex(call => /^gh pr create --repo fixture\/repo --base main --head codex\/fixture --title Release --body-file \S+ --draft$/.test(call))
+  assert.ok(issue >= 0 && evidence > issue && push > evidence && create > push, result.calls)
+  assert.equal(calls.filter(call => call.includes('--draft')).length, 1)
+})
+
+test('unknown or repeated arguments are rejected before git or gh runs', () => {
+  for (const [mode, extraArgs, mergeCheck] of [
+    ['create', ['--check'], false],
+    ['create', ['--draft', '--draft'], false],
+    ['merge', ['--draft'], false],
+    ['merge', ['--draft'], true],
+  ]) {
+    const result = run(mode, { extraArgs, mergeCheck })
+    assert.equal(result.status, 2, result.stderr)
+    assert.match(result.stderr, /用法/)
+    assert.equal(result.calls, '')
+  }
+})
+
+test('draft creation stops at the same association, evidence and push checks', () => {
+  for (const [options, expected, mayReachPush] of [
+    [{ body: 'Unlinked change' }, /PR 正文必须明确关联 Issue/, false],
+    [{ FAIL_STEP: 'issue' }, /gh issue view 1083 /, false],
+    [{ files: [backendSource] }, /UI 验收/, false],
+    [{ FAIL_STEP: 'push' }, / push origin codex\/fixture/, true],
+  ]) {
+    const result = run('create', { ...options, extraArgs: ['--draft'] })
+    assert.equal(result.status, 1, result.stderr)
+    assert.match(result.stderr + result.calls, expected)
+    assert.equal(/ push origin /.test(result.calls), mayReachPush)
+    assert.doesNotMatch(result.calls, /gh pr create /)
+  }
+})
+
+test('draft PRs are rejected by merge and merge --check', () => {
+  const PR_META = JSON.stringify({ headRefOid: sha, baseRefName: 'main', state: 'OPEN', isDraft: true, isCrossRepository: false })
+  for (const mergeCheck of [false, true]) {
+    const result = run('merge', { PR_META, mergeCheck })
+    assert.equal(result.status, 1, result.stderr)
+    assert.match(result.stderr, /非草稿/)
+    assert.doesNotMatch(result.calls, /gh pr merge /)
+    assert.doesNotMatch(result.stdout, /合并前检查通过/)
+  }
+})
+
 test('dirty branch, failed push or missing issue cannot create PR', () => {
   for (const step of ['dirty', 'fetch', 'issue', 'push']) {
     const result = run('create', { FAIL_STEP: step })
