@@ -41,11 +41,13 @@ test('本轮自带数据的制表题不触发历史报告生成、修改或澄�
   const revise = { action: 'revise', reportId, baseVersion: 1, instruction: '补充数学', includeNewMessages: false }
   const clarify = { action: 'clarify', question: '需要修改哪份报告？' }
   for (const decision of [generate, revise, clarify]) {
-    const f = fixture(decision)
-    f.history.push({ role: 'assistant', content: '学习报告已生成，可下载 Word。' })
-    f.message.content = '请把两组数据放进表格。' + table
-    assert.equal(await f.tool.route(10, 7, 5), null)
-    assert.equal(f.calls.length, 0)
+    for (const prefix of ['请把两组数据放进表格。', '请在表格前面加二级标题“测量记录”。', '这是刚才我自己测的数据。']) {
+      const f = fixture(decision)
+      f.history.push({ role: 'assistant', content: '学习报告已生成，可下载 Word。' })
+      f.message.content = prefix + table
+      assert.equal(await f.tool.route(10, 7, 5), null, prefix)
+      assert.equal(f.calls.length, 0)
+    }
   }
   for (const suffix of ['请顺便整理成 Word。', '请做成一份周报。']) {
     const f = fixture(generate)

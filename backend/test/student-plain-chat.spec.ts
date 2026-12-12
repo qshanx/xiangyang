@@ -1245,6 +1245,13 @@ test('测量表为学生留空或要求自行计算时，不在说明里补出�
   }
 })
 
+test('自己测量是数据来源，不等同于要求留给学生自己计算', async () => {
+  const f = createFixture()
+  f.setModelReply(mistakenComparison)
+  const result = await f.service.sendMessage(41, 8, { content: '以下是我自己测的。' + comparisonQuestion })
+  assertMeasurementFindings(result.content)
+})
+
 test('测量比较不改动正确说明、提示、不同单位、代码样例或无关表格', async () => {
   const valid = comparisonTable + '\n\n1. 甲组的极差是 0.30 厘米，乙组的极差是 0.60 厘米。\n2. 甲乙两组平均值相差 1.95 厘米。'
   const equalSteps = comparisonQuestion.replace('10.20、10.50、10.80', '10.20、10.35、10.50')

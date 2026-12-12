@@ -5,7 +5,7 @@ export function measurementComparisonFilter(content: string) {
   if (/\d[ \t]+\d/u.test(raw)) return
   const question = raw.replace(/[ \t]/gu, '')
   if (!/表格|制表/u.test(question) || !/平均值|均值/u.test(question) || !/发现|结论/u.test(question)
-    || /提示|引导|练习|出题|批改|留空|待填|自行|自己|暂时?不|别(?:给|说|公布|算)|不(?:要|给|说|直接)/u.test(question)
+    || /提示|引导|练习|出题|批改|留空|待填|(?:自行|自己)(?!测|量|采集|收集|记录)|暂时?不|别(?:给|说|公布|算)|不(?:要|给|说|直接)/u.test(question)
     || /代码|翻译|原样|照抄|反例|错误示例|换算|改用|转换|转成|转为|`|~~~|[<>{}]/u.test(question)) return
   const row = /(?:^|[,;:。!?\n])([\p{Script=Han}a-zA-Z0-9]{1,3}组)(?:分别)?(?:为|是|:)?((?:[+-]?\d{1,7}(?:\.\d{1,4})?[、,]){1,7}[+-]?\d{1,7}(?:\.\d{1,4})?)(毫米|厘米|分米|千米|米|mm|cm|dm|km|m)?(?=$|[;。!?\n]|,(?![+-]?\d)|,\d{1,3}组)/gu
   const matches = [...question.matchAll(row)]
