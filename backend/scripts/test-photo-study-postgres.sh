@@ -53,7 +53,8 @@ git show 7789e527a506cc1f22ba33d5b02df0d610848f14:backend/prisma/schema.prisma >
   -f prisma/migrations/20261203140100_coach_textbook_usage_index/migration.sql \
   -f prisma/migrations/20261203140200_coach_v2_textbook_sources_index/migration.sql \
   -f prisma/migrations/20261203140300_coach_textbook_failure_index/migration.sql \
-  -f prisma/migrations/20261203140400_coach_v2_textbook_failure_index/migration.sql >/dev/null
+  -f prisma/migrations/20261203140400_coach_v2_textbook_failure_index/migration.sql \
+  -f prisma/migrations/20261210220000_bind_test_center_question_reviews/migration.sql >/dev/null
 ./node_modules/.bin/prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma > "$test_root/school-schema-diff.txt"
 cmp "$test_root/baseline-diff.txt" "$test_root/school-schema-diff.txt" || {
   sed -n '1,120p' "$test_root/school-schema-diff.txt"
