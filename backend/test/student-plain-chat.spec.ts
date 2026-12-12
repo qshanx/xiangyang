@@ -1574,6 +1574,47 @@ for (const streaming of [false, true]) {
   })
 }
 
+test('普通 Agent 先流出本轮已核原文，讲解缺编号仍保存同页；拒答和错页不附来源', async () => {
+  const f = createFixture(true)
+  const model: any = { id: 7, provider: 'openai', modelCode: 'test-model', isActive: 1, capability: 'chat',
+    fallbackModelId: null, maxTokensLimit: 1000, encryptedApiKey: 'synthetic', apiEndpoint: 'https://gateway.example.test' }
+  model.agentCapability = { protocolVersion: 1, alias: 'coach', routeRevision: 'a'.repeat(64), configFingerprint: modelAgentFingerprint(model),
+    verifiedAt: new Date().toISOString(), tools: true, streaming: true, vision: false, actualModel: 'test-model', evidence: syntheticAgentEvidence('test-model') }
+  f.prisma.aiModel.findUnique = async () => model
+  f.prisma.aiModel.findMany = async () => [model]
+  const source = { knowledgeBaseId: 11, documentId: 21, documentVersionId: 32, chunkId: 43, citationLabel: 'S1',
+    fileType: 'pdf', fileHash: 'a'.repeat(64), documentName: '数学.pdf', knowledgeBaseName: '合成数学',
+    pageStart: 29, pageEnd: 29, snippet: '三角形两边的和大于第三边。' }
+  const citations = new SourceCitationService(f.prisma)
+  citations.resolve = async () => [source]
+  f.prisma.documentVersionChunk = { findFirst: async () => ({ blockIdRange: { blockIndices: [1] } }) }
+  f.prisma.documentVersionBlock = { findMany: async () => [{ content: source.snippet, source: { pageNumber: 29 } }] }
+  let reply = ''
+  const port = { async *stream() { yield { model: 'test-model', content: reply, finishReason: 'stop' } } }
+  Object.assign(f.service, { streamGatewayRouting: new ChatGatewayRouting(true, { 'openai:test-model': 'coach' }),
+    agentChat: port, sourceCitations: citations })
+  ;(f.service as any).retrieval.readConversationContext = async () => ({ background: '合成数学', chunks: [{ ...source, content: source.snippet, score: 1 }] })
+  const outcomes: [string, number][] = []
+  const cases = [
+    ['任意一组都要满足。', 1], ['教材资料不足以支持本题。', 0], ['见第99页[S1]。', 0],
+    ['见 PDF 物理第 99 页[S1]。', 0], ['见第29页[S1]。', 1], ['请看教材第99页[S1]。', 0],
+    ['第99页有这个结论。', 0], ['教材中没有找到相关依据。', 0], ['抱歉，教材资料不足以支持本题。', 0],
+    ['教材第29页有这个结论。', 1], ['对应印刷第 25 页。', 1], ['请看教材第 ９９ 页。', 0],
+  ] as const
+  for (const [answer] of cases) {
+    reply = answer
+    const events: any[] = []
+    for await (const event of f.service.streamMessage(41, 8, '小满', { content: '我想学三角形的三边关系', agentUiVersion: 2 })) events.push(event)
+    const deltas = events.filter(event => event.type === 'text_delta').map(event => event.text)
+    assert.deepEqual(deltas, ['教材依据：' + source.snippet + '[S1]\n\n', answer])
+    assert.equal(events.at(-1).content, deltas.join(''))
+    assert.equal(f.messages.at(-1).content, deltas.join(''))
+    outcomes.push([answer, events.at(-1).sources.length])
+    assert.deepEqual(f.messages.at(-1).sources ?? [], events.at(-1).sources)
+  }
+  assert.deepEqual(outcomes, cases)
+})
+
 test('单册教材明确学习和数值追问直接开始教学流，不等报告模型返回', async () => {
   const f = createFixture(true)
   const events: string[] = []

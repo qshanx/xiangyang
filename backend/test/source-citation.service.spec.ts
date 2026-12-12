@@ -936,6 +936,51 @@ test('synthetic section location opens the original PDF even when OCR produced n
   assert.equal(source.pageStart, 7)
 })
 
+test('triangle rule needs a unique original page in the current authorized PDF chunk', async () => {
+  const identity = { knowledgeBaseId: 6, documentId: 23, documentVersionId: 17, chunkId: 81 }
+  const chunk = { ...identity, fileName: 'synthetic.pdf', score: 1, content: '三角形任意两边之和大于第三边。', pageStart: 28, pageEnd: 31 }
+  const source = { ...identity, fileHash: 'a'.repeat(64), fileType: 'pdf', documentName: chunk.fileName,
+    knowledgeBaseName: '合成数学', citationLabel: 'S4', snippet: chunk.content, pageStart: 28, pageEnd: 31 }
+  const rule = { content: '三角形任意两边的长度之和必须大于第三边。', source: { pageNumber: 29 } }
+  let blocks: { content: string; source: object }[] = [rule]
+  const service = new SourceCitationService({
+    documentVersionChunk: { findFirst: async ({ where }: any) => {
+      assert.deepEqual(where, { id: 81, documentVersionId: 17, documentVersion: {
+        documentId: 23, status: 'ready', sourceFileHash: source.fileHash, document: { knowledgeBaseId: 6 },
+      } })
+      return { blockIdRange: { blockIndices: [1, 2] } }
+    } },
+    documentVersionBlock: { findMany: async ({ where }: any) => {
+      assert.deepEqual(where, { documentVersionId: 17, blockIndex: { in: [1, 2] }, isRagEligible: true })
+      return blocks
+    } },
+  } as any)
+  const find = () => service.findTriangleRuleSource([chunk], [source], 6)
+  assert.deepEqual(await find(), { ...source, pageStart: 29, pageEnd: 29, snippet: rule.content })
+  assert.equal(await service.findTriangleRuleSource([chunk], [source], 7), undefined)
+  assert.equal(await service.findTriangleRuleSource([{ ...chunk, documentVersionId: 18 }], [source], 6), undefined)
+  assert.equal(await service.findTriangleRuleSource([{ ...chunk, evidenceFileHash: 'b'.repeat(64) }], [source], 6), undefined)
+  for (const content of ['三角形任意两边之和大于第三边。', '三角形中，两边的和大于第三边。',
+    'Triangle inequalities: a + b > c, a + c > b, and b + c > a.']) {
+    blocks = [{ ...rule, content }]
+    assert.equal((await find())?.snippet, content)
+  }
+  blocks = [rule, { ...rule, source: { pageNumber: 30 } }]
+  assert.equal(await find(), undefined)
+  for (const metadata of [{ sourcePages: [29, 30] }, { pageNumber: 27 }, { pageNumber: 29, sourceOnly: true },
+    { pageNumber: 29, contentRole: 'knowledge_point_ai_summary' }, { pageNumber: 29, ragEligible: false }]) {
+    blocks = [{ ...rule, source: metadata }]
+    assert.equal(await find(), undefined)
+  }
+  for (const content of ['三角形任意两边之和是否大于第三边？', '三角形任意两边之和大于第三边吗？',
+    '三角形任意两边之和不大于第三边。', '错误说法：三角形任意两边之和大于第三边。',
+    '三角形两边之和大于第三边的两倍。', '三角形两边的和大于等于第三边。', 'Triangle inequalities: a+b>c, a+c>b, a+b>c.',
+    'Triangle inequalities: a+b>=c, a+c>b, b+c>a.', '三角形内角和为 180 度。']) {
+    blocks = [{ ...rule, content }]
+    assert.equal(await find(), undefined, content)
+  }
+})
+
 test('original English unit locations and model context never combine evidence across editions', async () => {
   const knowledgeBaseId = 11
   const versions = [7, 8]

@@ -57,6 +57,23 @@ type OriginalPageRequest = {
   knowledgeBaseId: number
 }
 
+function triangleRuleStatement(text: string): string | undefined {
+  for (const sentence of text.match(/[^。.!?！？;；]+[。.!?！？;；]?/gu) ?? []) {
+    const statement = sentence.trim().replace(/\s+/gu, ' ')
+    const compact = statement.normalize('NFKC').replace(/\s+/gu, '')
+    if (statement.length > 300) continue
+    // Require a complete, affirmative statement. A question or just one inequality is insufficient.
+    const inequalities = /^(?:triangleinequalit(?:y|ies)|三角形不等式):(.+?)[.。]?$/iu.exec(compact)?.[1]
+    if (inequalities) {
+      const sides = inequalities.toLowerCase().split(/[,、](?:and)?/u).map(term => /^([abc])\+([abc])>([abc])$/u.exec(term))
+      if (sides.length === 3 && sides.every(side => side && new Set(side.slice(1)).size === 3)
+        && new Set(sides.map(side => side?.[3])).size === 3) return statement
+    }
+    const rule = compact.replace(/^(?:(?:由此)?(?:可知|可得|可以得到|结论|定理):?)?(?:在?三角形(?:中|的)?,?)?(?:任意|任何)?/u, '')
+    if (/^两(?:条)?边(?:的?长度|长)?(?:的和|之和|和|相加|加起来)(?:都|要|应当|应|需要|需|须|必须|严格|一定)*(?:大于|超过|>)第三边(?:的长度)?[.。!;]?$/u.test(rule)) return statement
+  }
+}
+
 const originalPageUnavailable = '这次未能核验支持本次请求的同版教材原页。'
 function englishWords(text: string): string {
   return ` ${(text.toLowerCase().match(/[a-z]+(?:['’][a-z]+)?/g) ?? []).join(' ')} `
@@ -430,12 +447,16 @@ export class SourceCitationService {
     const isPdfExcerpt = (source: SourceCitation) => isPdfCitation(source) && (source.chunkId !== 0 || source.verifiedPdfPage)
     const verifyPdf = policy === 'textbook-pdf' && sources.some(isPdfExcerpt)
     const explicitOnly = policy === true || verifyPdf
+    const openingSource = verifyPdf && sources.find(source => isPdfExcerpt(source)
+      && answer.startsWith(`教材依据：${source.snippet}[${source.citationLabel}]\n\n`))
+    const explanation = openingSource ? answer.slice(answer.indexOf('\n\n') + 2) : answer
     if (explicitOnly) {
-      const opening = answer.trim().replace(/^[-*#>\s]+/, '').split(/[。！？\n]/u, 1)[0]
+      const opening = explanation.trim().replace(/^[-*#>\s]+/, '').split(/[。！？\n]/u, 1)[0]
       const refusal = policy === true
         ? /教材资料不足以支持本题|(?:本书|这本书|教材|本册).{0,18}(?:没有|不包含|未涉及|不涉及|未找到)|不在.{0,36}(?:这本书|本书|本册|这册|教材)/u
         : /教材资料不足以支持本题|(?:教材|课本|本书|本册).{0,10}(?:没有|未找到|未检索到)(?:可(?:核验|核对)的|(?:能)?(?:支持|回答)本题的|本题所需的|与本题相关的)(?:原文|资料|片段|依据)/u
       if (refusal.test(opening)) return []
+      if (openingSource && /(?:教材|课本|本书|本册).{0,10}(?:没有|没|未)(?:找到|查到|检索到)?(?:相关的?|相应的?)?(?:依据|原文|资料|片段)/u.test(opening)) return []
     }
     if (verifiedPages.length) return verifiedPages
     const labels = new Set<string>()
@@ -454,7 +475,16 @@ export class SourceCitationService {
     }
     const selected = sources.filter(source => labels.has(source.citationLabel))
     if (verifyPdf) {
-      const claims = [...normalizedAnswer.replace(/\*\*/g, '').matchAll(pdfPageClaim)].map(([, pages, adjacentLabels]) => ({
+      // A page asserted by the continuation must not contradict the verified opening.
+      const pageText = normalizedAnswer.replace(/\*\*/g, '')
+      if (openingSource) {
+        // A bare page number refers to the original unless explicitly marked as printed pagination.
+        const physical = pageText.replace(/(?:印刷|书面|纸质)(?:页(?:码)?)?\s*[:：]?\s*第\s*\d+\s*页/gu, '')
+        for (const [, page] of physical.matchAll(/第\s*(\d+)\s*页/gu)) {
+          if (Number(page) !== openingSource.pageStart) return []
+        }
+      }
+      const claims = [...pageText.matchAll(pdfPageClaim)].map(([, pages, adjacentLabels]) => ({
         ranges: pages.split(new RegExp(pageListSeparator)).map(page => {
           const [, first, last = first] = pageBounds.exec(page.trim()) ?? []
           const [start, end] = [first, last].map(digits => /^\d+$/.test(digits ?? '') ? Number(digits) : NaN)
@@ -527,6 +557,26 @@ export class SourceCitationService {
   private sameEdition(left: SourceCitation, right: SourceCitation): boolean {
     return left.knowledgeBaseId === right.knowledgeBaseId && left.documentId === right.documentId
       && left.documentVersionId === right.documentVersionId && left.fileHash === right.fileHash
+  }
+
+  async findTriangleRuleSource(chunks: ChunkResult[], sources: SourceCitation[], knowledgeBaseId: number): Promise<SourceCitation | undefined> {
+    const matches = await Promise.all(sources.map(async source => {
+      if (source.knowledgeBaseId !== knowledgeBaseId || !source.documentVersionId || source.chunkId <= 0
+        || !isPdfCitation(source) || !/^[a-f0-9]{64}$/iu.test(source.fileHash)) return []
+      const chunk = chunks.find(item => item.knowledgeBaseId === knowledgeBaseId && item.documentId === source.documentId
+        && item.documentVersionId === source.documentVersionId && item.chunkId === source.chunkId && !item.citationUnavailable
+        && (!item.evidenceFileHash || item.evidenceFileHash === source.fileHash)
+        && (!item.retrievalKind || item.retrievalKind === 'physical_page'))
+      if (!chunk) return []
+      const blocks = await this.readOriginalBlocks(source)
+      return this.originalPageExcerpts(chunk, source, blocks).flatMap(page => {
+        const snippet = triangleRuleStatement(page.text)
+        return snippet ? [{ ...page.source, snippet }] : []
+      })
+    }))
+    const pages = matches.flat()
+    const [first] = pages
+    if (first && pages.every(page => this.sameEdition(first, page) && first.pageStart === page.pageStart)) return first
   }
 
   async prepareUnitExamplePages(unit: number, knowledgeBaseId: number, chunks: ChunkResult[], candidates: SourceCitation[]) {

@@ -56,8 +56,10 @@ test('the grade 7 student asks only for the side relationship, follows up, and r
     const index = chunks.findIndex(c => c.content.includes(rule))
     async function* stream() {
       if (index < 0) { yield '这本教材没有能支持该问题的不等式。'; return }
-      yield (question.includes('等于 7') ? '不能等于 7。两边长度之和 3 + 4 = 7，等于第三边时只能排成直线。'
-        : '三角形任意两边的长度之和必须大于第三边，三组不等式都要成立。') + '[S' + (index + 1) + ']'
+      // Exercise a slow first generation without source labels. A verified rule must be readable before model output.
+      if (!question.includes('等于 7')) await sleep(5200)
+      yield question.includes('等于 7') ? '不能等于 7。两边长度之和 3 + 4 = 7，等于第三边时只能排成直线。'
+        : '三角形任意两边的长度之和必须大于第三边，三组不等式都要成立。'
     }
     return { stream: stream(), sources: [] }
   } }
@@ -101,7 +103,7 @@ test('the grade 7 student asks only for the side relationship, follows up, and r
   await page.evaluateOnNewDocument((origin: string, access: string) => {
     if (location.origin === origin) { localStorage.setItem('xy-token', access); localStorage.setItem('xy-role', 'student') }
   }, base, token(student, 'student'))
-  const creates: any[] = [], sourceRequests: URL[] = [], usefulMs: number[] = [], opened: number[] = []
+  const creates: any[] = [], sourceRequests: URL[] = [], usefulMs: number[] = [], opened: number[] = [], previewMs: number[] = []
   page.on('request', (req: any) => {
     const url = new URL(req.url())
     if (req.method() === 'POST' && url.pathname === '/api/student/chat-sessions') creates.push(JSON.parse(req.postData()))
@@ -113,7 +115,7 @@ test('the grade 7 student asks only for the side relationship, follows up, and r
     await page.type('.chat-input', question)
     const started = performance.now()
     await page.click('.send-btn:not(:disabled)')
-    const marker = i ? '等于第三边时只能排成直线' : '长度之和必须大于第三边'
+    const marker = i ? '等于第三边时只能排成直线' : rule
     await page.waitForFunction((idx: number, text: string) => document.querySelectorAll('.message-row.assistant .msg-text')[idx]?.textContent?.includes(text),
       { polling: 'raf' }, i, marker)
     usefulMs.push(Math.round(performance.now() - started))
@@ -128,7 +130,10 @@ test('the grade 7 student asks only for the side relationship, follows up, and r
       select: { content: true, sources: true, textbookRetrievalTrace: true } })
     const before = await read()
     assert.equal(before.length, i + 1)
+    assert.ok(before[i].content.includes(i ? '不能等于 7' : '三组不等式都要成立'))
+    assert.equal(before[i].content.split(rule).length, 2)
     const sources = before[i].sources as any[]
+    t.diagnostic(JSON.stringify({ turn: i + 1, usefulMs: usefulMs[i], trace: before[i].textbookRetrievalTrace }))
     assert.deepEqual(sources.map(s => [s.documentId, s.documentVersionId, s.pageStart, s.pageEnd]), [[edition.documentId, edition.versionId, 15, 15]])
     for (let readback = 0; readback < 2; readback++) {
       if (readback) await page.reload({ waitUntil: 'domcontentloaded' })
@@ -137,6 +142,7 @@ test('the grade 7 student asks only for the side relationship, follows up, and r
       const links = await row.$$('.source-card')
       assert.equal(links.length, 1)
       const ready = page.waitForResponse((response: any) => new URL(response.url()).pathname === `/api/student/sources/${edition.documentId}/pages/15`)
+      const clicked = performance.now()
       await links[0].click()
       const preview = await ready
       assert.equal(preview.status(), 200)
@@ -144,6 +150,7 @@ test('the grade 7 student asks only for the side relationship, follows up, and r
         const image = document.querySelector<HTMLImageElement>('.coach-source-page-image')
         return image && image.naturalWidth > 0 && image.alt.includes('15') && image.getBoundingClientRect().width > 0
       })
+      previewMs.push(Math.round(performance.now() - clicked))
       const navigation = browser.waitForTarget((target: any) => target.url().startsWith(base + '/api/student/source-files/') && target.url().endsWith('#page=15'))
       await page.locator('aria/打开完整 PDF').click()
       const tab = await navigation, url = new URL(tab.url())
@@ -164,5 +171,5 @@ test('the grade 7 student asks only for the side relationship, follows up, and r
     await page.screenshot({ path: join(evidence, 'math-turn-' + (i + 1) + '-refreshed.png') })
   }
   assert.deepEqual(inputs, questions.map(() => [{ kbId: edition.kbId, versionId: edition.versionId, page: 15 }]))
-  await writeFile(join(evidence, 'math-result.json'), JSON.stringify({ questions, usefulMs, edition, other, inputs, opened }, null, 2))
+  await writeFile(join(evidence, 'math-result.json'), JSON.stringify({ questions, usefulMs, edition, other, inputs, opened, previewMs }, null, 2))
 })
