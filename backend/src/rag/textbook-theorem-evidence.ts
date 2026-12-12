@@ -28,7 +28,7 @@ type TheoremSection = {
 }
 
 type TheoremPage = { pageNumber: number | null; content: string; metadata?: unknown }
-type TheoremEvidence = { page: number; statement: string }
+type TheoremEvidence = { page: number; statement: string; sectionHeading?: string }
 
 const geometryTopics = /等腰直角三角形|等腰三角形|等边三角形|直角三角形|全等三角形|相似三角形|平行四边形|等腰梯形|直角梯形|正方形|长方形|矩形|菱形|梯形/gu
 const geometryRelations = /对角线|内角和|外角和|底角|对边|对角|邻边|斜边|直角边|中位线|中线|角平分线|垂直平分线/gu
@@ -98,6 +98,21 @@ export function theoremSectionScope(outline: OutlineEntry[], topic: string): The
   return matches[0]
 }
 
+function propertyPageSectionHeading(text: string, topic: string): string | undefined {
+  // Accept a stand-alone title before the first theorem on the qualified original page.
+  const beforeTheorem = text.slice(0, 600).split(exerciseHeading, 1)[0].split(theoremHeading, 1)[0]
+  const opening = beforeTheorem.slice(0, beforeTheorem.lastIndexOf('\n') + 1)
+  if (/^[ \t#]*(?:目\s*录|附\s*录|索\s*引)/mu.test(opening)) return
+  const heading = new RegExp(
+    `^[ \\t#]*(?:(?:第[一二三四五六七八九十\\d]+节|§?\\d{1,3}(?:[.\\-]\\d{1,3})*\\.?)\\s+)?((?:${geometryTopics.source})[ \\t]*的?[ \\t]*性质[ \\t]*(?:与|和|及|、)[ \\t]*判定)[ \\t]*$`,
+    'gmu',
+  )
+  const titles = new Set([...opening.matchAll(heading)].map(([, title]) => title.replace(/\s/gu, '')))
+  if (titles.size !== 1) return
+  const [title] = titles
+  return title.match(geometryTopics)?.[0] === topic ? title : undefined
+}
+
 function nearbyBisection(body: string, start: number, end: number, topic: string, relation: string): string | undefined {
   const boundary = /(?:性质|判定)?定理|例\d+|例题|想一想|做一做|议一议|探究活动/u
   const beforeStart = Math.max(0, start - 160)
@@ -117,20 +132,23 @@ function nearbyBisection(body: string, start: number, end: number, topic: string
 export function findTheoremPages(pages: TheoremPage[], { topic, relation }: TheoremPageQuestion, section?: TheoremSection): [TheoremEvidence, TheoremEvidence] | undefined {
   const property = new RegExp(`^(?:(?:如果|若|在)(?:一个)?|一个)?${topic}(?:的|中|是|有|[,，])`, 'u')
   const criterion = new RegExp(`(?:是|为|构成)(?:一个)?${topic}$`, 'u')
-  const bodyByPage = new Map<number, string>()
+  const bodyByPage = new Map<number, { body: string; originalText?: string }>()
   const ambiguousPages = new Set<number>()
   for (const { pageNumber, content, metadata } of pages) {
     if (!pageNumber || !Number.isSafeInteger(pageNumber) || pageNumber < 1) continue
     if (section && (pageNumber < section.pageStart || (section.pageEnd && pageNumber > section.pageEnd))) continue
     const flags = metadata as { sourceOnly?: boolean; ragEligible?: boolean } | null | undefined
     if (flags?.sourceOnly === true || flags?.ragEligible === false) continue
-    const body = content.normalize('NFKC').replace(/\s/gu, '').split(exerciseHeading, 1)[0]
-    if (bodyByPage.has(pageNumber) && bodyByPage.get(pageNumber) !== body) ambiguousPages.add(pageNumber)
-    bodyByPage.set(pageNumber, body)
+    const text = content.normalize('NFKC')
+    const body = text.replace(/\s/gu, '').split(exerciseHeading, 1)[0]
+    const prior = bodyByPage.get(pageNumber)
+    if (prior && prior.body !== body) ambiguousPages.add(pageNumber)
+    const originalText = prior && prior.originalText !== text ? undefined : text
+    bodyByPage.set(pageNumber, { body, originalText })
   }
   const matchedProperties = new Map<number, { statement: string; nearby?: string }>()
   const matchedCriteria = new Map<number, string>()
-  for (const [pageNumber, body] of bodyByPage) {
+  for (const [pageNumber, { body }] of bodyByPage) {
     if (ambiguousPages.has(pageNumber)) continue
     for (const match of body.matchAll(theoremHeading)) {
       const start = match.index + match[0].length
@@ -149,8 +167,11 @@ export function findTheoremPages(pages: TheoremPage[], { topic, relation }: Theo
   if (matchedProperties.size !== 1 || matchedCriteria.size !== 1) return
   const [[propertyPage, { statement: propertyStatement, nearby }]] = matchedProperties
   const [[criterionPage, criterionStatement]] = matchedCriteria
+  const propertyText = bodyByPage.get(propertyPage)?.originalText
+  const sectionHeading = !section && propertyText ? propertyPageSectionHeading(propertyText, topic) : undefined
   return [
-    { page: propertyPage, statement: `性质定理：${propertyStatement}。${nearby ? `同页补充说明：${nearby}。` : ''}` },
+    { page: propertyPage, statement: `性质定理：${propertyStatement}。${nearby ? `同页补充说明：${nearby}。` : ''}`,
+      ...(sectionHeading ? { sectionHeading } : {}) },
     { page: criterionPage, statement: `判定定理：${criterionStatement}。` },
   ]
 }

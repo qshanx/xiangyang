@@ -915,6 +915,7 @@ export class LlmService {
 
   private buildContext(chunks: ChunkResult[], maxChars = this.MAX_CHARS): string {
     let totalChars = 0
+    let citationNumber = 0
     const parts: string[] = []
     const docNames = new Set<string>()
     for (const chunk of chunks) {
@@ -924,10 +925,11 @@ export class LlmService {
       const location = [
         chunk.sectionPath || chunk.chapterPath,
         chunk.sectionCode ? `编号 ${chunk.sectionCode}` : '',
-        chunk.pageStart ? `PDF 第 ${chunk.pageStart}${chunk.pageEnd && chunk.pageEnd !== chunk.pageStart ? `-${chunk.pageEnd}` : ''} 页` : '',
+        !chunk.citationUnavailable && chunk.pageStart ? `PDF 第 ${chunk.pageStart}${chunk.pageEnd && chunk.pageEnd !== chunk.pageStart ? `-${chunk.pageEnd}` : ''} 页` : '',
       ].filter(Boolean).join(' | ')
+      const label = chunk.citationUnavailable ? '[原文可读，页码未核实，不标注来源编号]' : `[S${++citationNumber}]`
       parts.push(
-        `[S${parts.length + 1}] [文档: ${chunk.fileName}]${location ? ` [章节定位: ${location}]` : ''}\n${content}`,
+        `${label} [文档: ${chunk.fileName}]${location ? ` [章节定位: ${location}]` : ''}\n${content}`,
       )
       totalChars += content.length
       docNames.add(chunk.fileName)
@@ -1439,14 +1441,7 @@ ${context}`)
   ): Promise<{ sources: AnswerResult['sources']; stream: AsyncGenerator<string> }> {
     const verified = options?.pinnedDirectStream ? undefined : await this.verifyCoachAnswer(options, messages => this.completeWithModelMessages(modelId, messages, 256, 0, undefined, options?.signal))
     if (verified) return { sources: verified.sources, stream: (async function* () { options?.signal?.throwIfAborted(); yield verified.content })() }
-    const sources = chunks.map((c, index) => ({
-      citationLabel: `S${index + 1}`,
-      knowledgeBaseId: c.knowledgeBaseId,
-      documentId: c.documentId,
-      chunkId: c.chunkId,
-      fileName: c.fileName,
-      snippet: c.content.length > 200 ? c.content.substring(0, 200) + '...': c.content,
-    }))
+    const sources = this.buildAnswerSources(chunks)
 
     const context = this.buildContext(chunks)
     const systemPrompt = options?.textbookPilotInstruction
@@ -1584,7 +1579,7 @@ ${context}`)
   }
 
   private buildAnswerSources(chunks: ChunkResult[]): AnswerResult['sources'] {
-    return chunks.map((chunk, index) => ({
+    return chunks.filter(chunk => !chunk.citationUnavailable).map((chunk, index) => ({
       citationLabel: `S${index + 1}`,
       knowledgeBaseId: chunk.knowledgeBaseId,
       documentId: chunk.documentId,
