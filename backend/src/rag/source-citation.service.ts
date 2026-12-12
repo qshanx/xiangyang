@@ -3,7 +3,7 @@ import { PrismaClient } from '@prisma/client'
 import type { BoundCoachAnswer } from './ai-coach-answer-context'
 import type { ChunkResult } from './retrieval.service'
 import { readBlockSourcePages, readTextbookBlockSourceMetadata } from '../blockify/blockify.types'
-import { calligraphyActivity, calligraphyTopic, englishUnitHeadings, englishUnitPageNumbers, hasEnglishUnitActivity, requestedEnglishUnits } from './textbook-unit-evidence'
+import { calligraphyActivity, calligraphyTopic, englishUnitExample, englishUnitHeadings, englishUnitPageNumbers, hasEnglishUnitActivity, requestedEnglishUnits } from './textbook-unit-evidence'
 
 const pageToken = String.raw`[−-]?\d+(?:\.\d+)?`
 function pdfPageRange(token: string) {
@@ -51,6 +51,7 @@ type OriginalPageRequest = {
   question: string
   previousQuestion?: string
   previousAnswer?: string
+  previousAnswerWasUnverified?: boolean
   chunks: readonly ChunkResult[]
   candidates: readonly SourceCitation[]
   knowledgeBaseId: number
@@ -63,9 +64,10 @@ function englishWords(text: string): string {
 
 const englishDirectoryPage = /^\s*[#*]*\s*(?:\b(?:table of contents|contents)\b|目\s*录)/iu
 const englishOutlineOpening = /(?:^|[?!][ \t]+)[ \t#*]*Unit\b\s*(?:[•·]\s*)?(\d{1,2})\b[ \t#*.:·–—-]*\s*/gimu
-type EnglishUnitPage = { chunk: ChunkResult; source: SourceCitation & { pageStart: number; pageEnd: number }; outlineHeading?: string }
+type EnglishUnitText = { chunk: ChunkResult; source: SourceCitation; outlineHeading?: string }
+type EnglishUnitPage = EnglishUnitText & { source: { pageStart: number; pageEnd: number } }
 
-function readEnglishUnitHeadings({ chunk, source, outlineHeading }: EnglishUnitPage, unit: number, text = chunk.content) {
+function readEnglishUnitHeadings({ chunk, source, outlineHeading }: EnglishUnitText, unit: number, text = chunk.content) {
   if (outlineHeading) return { headings: [outlineHeading], matchesChapter: true }
   const headings = englishUnitHeadings(text, unit)
   const chunkChapter = englishUnitHeadings(chunk.chapterPath || '', unit)
@@ -78,7 +80,16 @@ function readEnglishUnitHeadings({ chunk, source, outlineHeading }: EnglishUnitP
 function hasEnglishOutlineOpening(text: string, unit: number, title: string): boolean {
   const normalized = text.normalize('NFKC')
   const [marker, adjacentUnit] = normalized.matchAll(englishOutlineOpening)
-  if (!marker || adjacentUnit || Number(marker[1]) !== unit) return false
+  if (!marker) {
+    // Some PDFs flatten the opening spread into “UNIT Title N Title N”.
+    // Only recover this imprint against the unique same-version outline, never an inline mention.
+    const flat = normalized.trim().replace(/\s+/gu, ' ').toLowerCase()
+    const printed = title.trim().normalize('NFKC').replace(/\s+/gu, ' ').toLowerCase()
+    const imprint = `unit ${printed} ${unit} ${printed} ${unit}`
+    return (flat === imprint || flat.endsWith(' ' + imprint))
+      && !/\bunit\s*[•·]?\s*\d+\b/iu.test(flat)
+  }
+  if (adjacentUnit || Number(marker[1]) !== unit) return false
 
   const expected = englishWords(title)
   const opening = normalized.slice(marker.index + marker[0].length)
@@ -469,7 +480,7 @@ export class SourceCitationService {
     return explicitOnly || selected.length > 0 ? selected : sources.slice(0, 3)
   }
 
-  async completeOriginalPageReply({ question, previousQuestion = '', previousAnswer = '', chunks, candidates, knowledgeBaseId }: OriginalPageRequest): Promise<{
+  async completeOriginalPageReply({ question, previousQuestion = '', previousAnswer = '', previousAnswerWasUnverified, chunks, candidates, knowledgeBaseId }: OriginalPageRequest): Promise<{
     content: string
     sources: SourceCitation[]
   } | undefined> {
@@ -488,14 +499,16 @@ export class SourceCitationService {
 
     const unavailable = { content: originalPageUnavailable, sources: [] }
     const priorTitleText = englishWords(earlierAnswer)
-    const originals = await this.readEnglishUnitPages(unit, knowledgeBaseId, chunks, candidates)
+    const { pages: originals } = await this.readEnglishUnitPages(unit, knowledgeBaseId, chunks, candidates)
+    const recheckTitle = previousAnswerWasUnverified && refersBack && englishUnitExample(earlierQuestion) === unit
     const outlineHeading = originals.find(page => page.outlineHeading)?.outlineHeading
     const expectedTitle = outlineHeading && englishWords(outlineHeading)
     const evidence = originals.flatMap(page => {
       const { chunk, source } = page
       const text = chunk.content.slice(0, 6000).normalize('NFKC')
-      const title = readEnglishUnitHeadings(page, unit, text).headings.map(englishWords)
-        .some(heading => (!expectedTitle || heading === expectedTitle) && priorTitleText.includes(heading))
+      const { headings, matchesChapter } = readEnglishUnitHeadings(page, unit, text)
+      const title = headings.map(englishWords).some(heading => (!expectedTitle || heading === expectedTitle)
+        && (priorTitleText.includes(heading) || (recheckTitle && matchesChapter)))
       const activity = text.split(/[.!?;。！？；\n]/u).some(line => calligraphyActivity.test(line)
         && !/不(?:会|能|要|练)|没有|禁止|\b(?:not|never|no|cannot|without|[a-z]+n['’]t)\b/iu.test(line))
       return title || activity ? [{ source, title, activity }] : []
@@ -517,31 +530,36 @@ export class SourceCitationService {
   }
 
   async prepareUnitExamplePages(unit: number, knowledgeBaseId: number, chunks: ChunkResult[], candidates: SourceCitation[]) {
-    const pages = await this.readEnglishUnitPages(unit, knowledgeBaseId, chunks, candidates)
+    const { pages, unlocatedOpening, unlocatedActivities } = await this.readEnglishUnitPages(unit, knowledgeBaseId, chunks, candidates, true)
     const heading = pages.find(page => readEnglishUnitHeadings(page, unit).headings.length)
-    const distinctPages = new Map<number, typeof pages[number]>()
-    if (heading && pages.every(({ source }) => this.sameEdition(source, heading.source))) {
-      for (const page of [heading, ...pages.filter(({ chunk }) => hasEnglishUnitActivity(chunk.content))]) {
-        const physicalPage = page.source.pageStart
-        const prior = distinctPages.get(physicalPage)
-        if (!prior) distinctPages.set(physicalPage, page)
-        else if (!prior.chunk.content.includes(page.chunk.content)) {
-          const content = `${prior.chunk.content}\n${page.chunk.content}`
-          distinctPages.set(physicalPage, {
-            chunk: { ...prior.chunk, content },
-            source: { ...prior.source, snippet: this.buildSnippet([], content) },
-          })
-        }
+    if (!heading && !unlocatedOpening) return { chunks: [], sources: [] }
+    const distinctPages = new Map<number, EnglishUnitPage>()
+    const activities = pages.filter(({ chunk }) => hasEnglishUnitActivity(chunk.content))
+    for (const page of heading ? [heading, ...activities] : activities) {
+      const physicalPage = page.source.pageStart
+      const prior = distinctPages.get(physicalPage)
+      if (!prior) distinctPages.set(physicalPage, page)
+      else if (!prior.chunk.content.includes(page.chunk.content)) {
+        const content = `${prior.chunk.content}\n${page.chunk.content}`
+        distinctPages.set(physicalPage, {
+          chunk: { ...prior.chunk, content },
+          source: { ...prior.source, snippet: this.buildSnippet([], content) },
+        })
       }
     }
-    const originals = [...distinctPages.values()].slice(0, 5)
+    const bodyOnly = !heading && unlocatedOpening ? [unlocatedOpening] : []
+    if (!activities.length && unlocatedActivities?.length) bodyOnly.push(unlocatedActivities[0])
+    const originals = [...distinctPages.values()].slice(0, 5 - bodyOnly.length)
     return {
-      chunks: originals.map(page => page.chunk),
+      chunks: [...originals.map(page => page.chunk), ...bodyOnly],
       sources: originals.map(({ source }, index) => ({ ...source, citationLabel: `S${index + 1}` })),
     }
   }
 
-  private async readEnglishUnitPages(unit: number, knowledgeBaseId: number, chunks: readonly ChunkResult[], candidates: readonly SourceCitation[]): Promise<EnglishUnitPage[]> {
+  private async readEnglishUnitPages(unit: number, knowledgeBaseId: number, chunks: readonly ChunkResult[],
+    candidates: readonly SourceCitation[], includeUnlocated = false): Promise<{
+      pages: EnglishUnitPage[]; unlocatedOpening?: ChunkResult; unlocatedActivities?: ChunkResult[]
+    }> {
     const scoped = await Promise.all(candidates.map(async source => {
       if (source.knowledgeBaseId !== knowledgeBaseId || source.chunkId <= 0 || !source.documentVersionId
         || !isPdfCitation(source) || !/^[a-f0-9]{64}$/iu.test(source.fileHash)) return []
@@ -550,23 +568,35 @@ export class SourceCitationService {
         && (!ch.retrievalKind || ch.retrievalKind === 'physical_page'))
       if (!chunk) return []
       const section = [chunk.chapterPath, chunk.sectionPath, source.chapter, source.section].filter(Boolean).join('\n')
-      const pages = await this.originalPageExcerpts(chunk, source)
-      return pages.filter(({ text }) => supportsEnglishUnitPage(text.slice(0, 6000).normalize('NFKC'), section, unit)).map(({ text, source: pageSource }) => ({
+      const blocks = await this.readOriginalBlocks(source)
+      const pages = this.originalPageExcerpts(chunk, source, blocks)
+      const located = pages.filter(({ text }) => supportsEnglishUnitPage(text.slice(0, 6000).normalize('NFKC'), section, unit)).map(({ text, source: pageSource }) => ({
         chunk: { ...chunk, content: text, pageStart: pageSource.pageStart, pageEnd: pageSource.pageEnd },
         source: pageSource,
       }))
+      // Never manufacture page numbers from a chunk range. A missing location
+      // is usable as text only when the selected unit and original blocks agree.
+      const unlocated = includeUnlocated ? blocks.filter(block => !readBlockSourcePages(block.source).length
+        && supportsEnglishUnitPage(block.content, section, unit))
+        .map(block => ({ source, chunk: { ...chunk, content: block.content, pageStart: undefined,
+          pageEnd: undefined, citationUnavailable: true as const } })) : []
+      return [{ located, unlocated }]
     }))
-    const pages: EnglishUnitPage[] = scoped.flat()
-    const anchor = pages[0]
-    if (anchor && pages.every(page => this.sameEdition(page.source, anchor.source))
-      && !pages.some(page => readEnglishUnitHeadings(page, unit).matchesChapter)) {
-      const heading = await this.readEnglishOutlineHeading(unit, anchor)
-      if (heading) pages.unshift(heading)
-    }
-    return pages
+    const groups = scoped.flat()
+    const pages: EnglishUnitPage[] = groups.flatMap(entry => entry.located)
+    const unlocated = groups.flatMap(entry => entry.unlocated)
+    const anchor = pages[0] ?? unlocated[0]
+    if (!anchor || ![...pages, ...unlocated].every(item => this.sameEdition(item.source, anchor.source))) return { pages: [] }
+    const hasHeading = pages.some(page => readEnglishUnitHeadings(page, unit).matchesChapter)
+    const printed = unlocated.find(item => readEnglishUnitHeadings(item, unit).matchesChapter)
+    const heading = !hasHeading && !printed ? await this.readEnglishOutlineHeading(unit, anchor, includeUnlocated) : undefined
+    if (heading?.page) pages.unshift(heading.page)
+    return { pages, unlocatedOpening: printed?.chunk ?? heading?.unlocatedOpening,
+      unlocatedActivities: unlocated.filter(item => item !== printed && hasEnglishUnitActivity(item.chunk.content)).map(item => item.chunk) }
   }
 
-  private async readEnglishOutlineHeading(unit: number, { source, chunk }: EnglishUnitPage): Promise<EnglishUnitPage | undefined> {
+  private async readEnglishOutlineHeading(unit: number, { source, chunk }: EnglishUnitText,
+    includeUnlocatedOpening: boolean): Promise<{ page?: EnglishUnitPage; unlocatedOpening?: ChunkResult } | undefined> {
     const { documentId, documentVersionId, fileHash, knowledgeBaseId } = source
     if (!documentVersionId) return
     const version = { documentId, status: 'ready', sourceFileHash: fileHash, document: { knowledgeBaseId } }
@@ -592,6 +622,7 @@ export class SourceCitationService {
       orderBy: { chunkIndex: 'asc' },
       select: { id: true },
     })
+    let unlocatedOpening: ChunkResult | undefined
     for (const row of indexed) {
       // The outline points to the opening page; only that page's eligible
       // original text can confirm its title, even when the chunk starts earlier.
@@ -600,19 +631,22 @@ export class SourceCitationService {
         sectionCode: undefined, pageStart, pageEnd: pageStart }
       const openingSource = { ...source, chunkId: row.id, chapter, section: undefined,
         sectionCode: undefined, pageStart, pageEnd: pageStart }
-      const excerpts = await this.originalPageExcerpts(openingChunk, openingSource)
-      const heading = excerpts.find(({ text }) =>
-        supportsEnglishUnitPage(text, chapter, unit) && hasEnglishOutlineOpening(text, unit, chapterTitle))
-      if (heading) return { chunk: { ...openingChunk, content: heading.text }, source: heading.source, outlineHeading: chapterTitle }
+      const blocks = await this.readOriginalBlocks(openingSource)
+      const confirmsTitle = (text: string) => supportsEnglishUnitPage(text, chapter, unit)
+        && hasEnglishOutlineOpening(text, unit, chapterTitle)
+      const heading = this.originalPageExcerpts(openingChunk, openingSource, blocks).find(({ text }) => confirmsTitle(text))
+      if (heading) return { page: { chunk: { ...openingChunk, content: heading.text }, source: heading.source, outlineHeading: chapterTitle } }
+      if (includeUnlocatedOpening && !unlocatedOpening) {
+        const body = blocks.find(({ content }) => confirmsTitle(content))
+        if (body) unlocatedOpening = { ...openingChunk, content: body.content, pageStart: undefined, pageEnd: undefined, citationUnavailable: true }
+      }
     }
+    if (unlocatedOpening) return { unlocatedOpening }
   }
 
-  private async originalPageExcerpts(chunk: ChunkResult, source: SourceCitation) {
-    const { pageStart, pageEnd = pageStart, documentId, documentVersionId, fileHash, knowledgeBaseId } = source
-    if (pageStart === undefined || pageEnd === undefined || !Number.isSafeInteger(pageStart)
-      || !Number.isSafeInteger(pageEnd) || pageStart <= 0 || pageEnd < pageStart) return []
+  private async readOriginalBlocks(source: SourceCitation) {
+    const { documentId, documentVersionId, fileHash, knowledgeBaseId } = source
     if (!documentVersionId) return []
-
     // A chunk page range does not establish that its text came from the original PDF.
     const indexedChunk = await this.prisma.documentVersionChunk.findFirst({
       where: { id: source.chunkId, documentVersionId,
@@ -625,10 +659,18 @@ export class SourceCitationService {
       where: { documentVersionId, blockIndex: { in: indices }, isRagEligible: true },
       select: { content: true, source: true }, orderBy: { blockIndex: 'asc' },
     })
+    return blocks.filter(({ source }) => {
+      const metadata = readTextbookBlockSourceMetadata(source)
+      return !metadata.sourceOnly && metadata.ragEligible !== false && metadata.contentRole !== 'knowledge_point_ai_summary'
+    })
+  }
+
+  private originalPageExcerpts(chunk: ChunkResult, source: SourceCitation, blocks: ReadonlyArray<{ content: string; source: unknown }>) {
+    const { pageStart, pageEnd = pageStart } = source
+    if (pageStart === undefined || pageEnd === undefined || !Number.isSafeInteger(pageStart)
+      || !Number.isSafeInteger(pageEnd) || pageStart <= 0 || pageEnd < pageStart) return []
     const excerpts = new Map<number, string[]>()
     for (const block of blocks) {
-      const metadata = readTextbookBlockSourceMetadata(block.source)
-      if (metadata.sourceOnly || metadata.ragEligible === false || metadata.contentRole === 'knowledge_point_ai_summary') continue
       const pages = readBlockSourcePages(block.source)
       const [page] = pages
       if (pages.length !== 1 || page < Math.max(pageStart, chunk.pageStart ?? pageStart)

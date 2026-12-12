@@ -193,7 +193,12 @@ function verifiedTextbookPageReply(mode: 'answer' | 'sources' | undefined, notic
   }
   if (mode === 'sources') {
     const [property, criterion] = sources
-    const heading = property.section && property.section === criterion.section ? `教材小节：${property.section}。\n\n` : ''
+    let heading = ''
+    if (property.section && property.section === criterion.section) {
+      heading = `教材小节：${property.section}。\n\n`
+    } else if (property.section && !criterion.section) {
+      heading = `PDF 物理第 ${property.pageStart} 页的小节标题：${property.section} [${property.citationLabel}]。\n\n`
+    }
     return { content: `${heading}性质见 PDF 物理第 ${property.pageStart} 页 [${property.citationLabel}]。\n判定见 PDF 物理第 ${criterion.pageStart} 页 [${criterion.citationLabel}]。`, sources }
   }
 }
@@ -721,7 +726,8 @@ export class StudentService {
     return this.sourceCitations.completeOriginalPageReply({
       question,
       ...(previousQuestion?.role === 'user' && previousAnswer?.role === 'assistant'
-        ? { previousQuestion: previousQuestion.content, previousAnswer: previousAnswer.content } : {}),
+        ? { previousQuestion: previousQuestion.content, previousAnswer: previousAnswer.content,
+          previousAnswerWasUnverified: previousAnswer.content === unverifiedTextbookSourceNotice } : {}),
       chunks,
       candidates,
       knowledgeBaseId,
@@ -923,9 +929,9 @@ export class StudentService {
           textbook.pages(pages.sources)
           chunks = pages.chunks
           candidateSources = pages.sources
-          options.conversationBackground = '教材依据以本轮核对的单页正文和来源为准。正文没有支持时说明资料不足。'
+          options.conversationBackground = '教材依据以本轮核对的原文为准。缺少可核验页码的正文不附引用，不猜页。正文没有支持时说明资料不足。'
         }
-        if (unit !== undefined && candidateSources.length === 0) {
+        if (unit !== undefined && chunks.length === 0) {
           answer = unverifiedTextbookSourceNotice
           responseLength = answer.length
         } else {
@@ -2960,16 +2966,15 @@ async *streamMessage(
     if (unit !== undefined) {
       const pages = await this.sourceCitations.prepareUnitExamplePages(unit, selectedKbIds[0], chunks, candidateSources)
       textbook.pages(pages.sources)
-      if (pages.sources.length === 0) {
+      if (pages.chunks.length === 0) {
         yield { type: 'text_delta', text: unverifiedTextbookSourceNotice }
         yield* persistReply(unverifiedTextbookSourceNotice, [])
         return
       }
       chunks = pages.chunks
       candidateSources = pages.sources
-      conversationTurn.options.conversationBackground = '教材依据以本轮核对的单页正文和来源为准。正文没有支持时说明资料不足。'
-    }
-    if (retryMissingSources && candidateSources.length === 0 && asksForTextbook) {
+      conversationTurn.options.conversationBackground = '教材依据以本轮核对的原文为准。缺少可核验页码的正文不附引用，不猜页。正文没有支持时说明资料不足。'
+    } else if (retryMissingSources && candidateSources.length === 0 && asksForTextbook) {
       yield { type: 'text_delta', text: unverifiedTextbookSourceNotice }
       throw new StudentMessageStreamError('KNOWLEDGE_BASE_UNAVAILABLE', unverifiedTextbookSourceNotice)
     }
@@ -2990,7 +2995,10 @@ async *streamMessage(
       const binding = model && readVerifiedCoachAgentBinding(model, gatewayModel.modelAlias, backup, backup && this.streamGatewayRouting.resolve(backup), !!dto.attachments?.some(item => item.type === 'image'))
       if (binding) {
         yield* this.streamAgentReply(session, userId, dto, studentName, gatewayModel, binding,
-          buildConversationPrompt(chunks.map((chunk, index) => fixedTextbookEvidence ? `[S${index + 1}] ${chunk.content}` : chunk.content).join('\n\n'), options), llmQuestion, selectedKbIds,
+          buildConversationPrompt(chunks.map((chunk, index) => {
+            if (chunk.citationUnavailable) return `[原文可读，页码未核实，不标注来源编号] ${chunk.content}`
+            return fixedTextbookEvidence || unit !== undefined ? `[S${index + 1}] ${chunk.content}` : chunk.content
+          }).join('\n\n'), options), llmQuestion, selectedKbIds,
           candidateSources, evidenceContext, signal, options.historyMessages, undefined, conversationTurn.articleFocused, lookupWord)
         return
       }
