@@ -1,4 +1,4 @@
-import { statesTriangleSideRule } from '../rag/triangle-side-relation'
+import { isTriangleSideRelationQuestion, statesTriangleSideRule } from '../rag/triangle-side-relation'
 import {
   hasIncorrectLocalV19Arithmetic, hasLocalTextbookSource, isLocalTextbookContextualFollowUp,
   isLocalV19TriangleSideFollowUp, isLocalV19TriangleSideQuestion, localV19TriangleMathFacts,
@@ -10,6 +10,7 @@ import { StudentReportTool, reportAttachment } from './student-report-tool'
 import { ConversationContext, buildConversationPrompt, type CoachImageRecognition } from '../rag/conversation-context'
 import { CoachTextbookContext, snapshotReadMode, textbookNotReadyNotice, type TextbookRead } from '../rag/coach-textbook-context'
 import { AI_COACH_INTERACTIVE_QUESTION_PROMPT, AI_COACH_AGENT_INTERACTIVE_QUESTION_PROMPT } from '../rag/ai-learning-coach.prompt'
+import { agentComponentRoutes, componentRules } from '../rag/coach-component.prompt'
 import { presentationPlan, TEACHING_PRESENTATION_RULES } from '../rag/teaching-presentation.prompt'
 import { CHAT_COMPLETION_PORT, type ChatCompletionPort, type ChatCompletionMessage, type ChatCompletionRequest } from '../learning-core/ports/chat-completion.port'
 import { CoachAgentRunner } from '../learning-core/coach-agent/coach-agent-runner'
@@ -38,6 +39,7 @@ import { AiRouterService } from '../ai/ai-router.service'
 import type { AttachmentInfo } from '../ai/ai-router.service'
 import { isPdfCitation, SourceCitation, SourceCitationService, useSourceCardsForPdfPages } from '../rag/source-citation.service'
 import { englishUnitExample } from '../rag/textbook-unit-evidence'
+import { theoremPageQuestion } from '../rag/textbook-theorem-evidence'
 import { getStudentAccessibleKbIds } from './student-kb-access'
 import { LocalDocumentVersionSourceStorage } from '../knowledge-admin/local-document-version-source-storage'
 import { DOCUMENT_VERSION_SOURCE_STORAGE, type DocumentVersionSourceStorage } from '../knowledge-admin/document-versioning.ports'
@@ -73,6 +75,7 @@ const nonStreamingTurn = Symbol('non-streaming conversation transport')
 const recognizedImageContext = Symbol('server-recognized image context')
 const submittedAgentUi = Symbol('saved interactive submission')
 type LearningUnitMessageDto = SendMessageDto & {
+  componentVersion?: string
   contentScope?: ContentScope; taskRef?: string
   [nonStreamingTurn]?: boolean
   [processTurn]?: { userMessageId: number; assistantMessageId: number; sequence: number; agentRunId?: string; resumeContent?: string; resumeUi?: CoachAgentUi; textbook?: CoachTextbookContext }
@@ -82,7 +85,7 @@ type LearningUnitMessageDto = SendMessageDto & {
 
 function learningPresentation(dto: LearningUnitMessageDto) {
   if (dto.taskRef || dto.contentScope) return undefined
-  return presentationPlan(dto.learningMode ? 'learning-teaching' : 'learning-chat')
+  return presentationPlan(dto.learningMode ? 'learning-teaching' : 'learning-chat', false, dto.componentVersion)
 }
 
 // Agent retries stay inside the independently verified binding. A plain retry
@@ -90,7 +93,7 @@ function learningPresentation(dto: LearningUnitMessageDto) {
 function plainRetryOptions(options?: AnswerOptions) {
   if (!options?.presentation) return options
   const purpose = options.presentation.purpose === 'learning-teaching' ? 'learning-teaching' : 'learning-chat'
-  return { ...options, presentation: presentationPlan(purpose) }
+  return { ...options, presentation: presentationPlan(purpose, false, options.presentation.componentVersion) }
 }
 
 function beginTextbookTurn(dto: LearningUnitMessageDto, kbIds: number[], requestedIds: number[] = kbIds) {
@@ -170,6 +173,8 @@ function guidePdfCitations(options: AnswerOptions, sources: SourceCitation[]): v
   }
 }
 
+const numericSideComparison = /^(?:如果|若|已知)两(?:条)?边(?:长)?(?:分别)?(?:是|为)\d+(?:\.\d+)?(?:和|与|、)\d+(?:\.\d+)?,?第三(?:条)?边(?:长)?(?:可以|能|能否)?(?:等于|大于|小于|是|为)\d+(?:\.\d+)?(?:吗|呢)?[?。]?(?:为什么[?。]?)?$/u
+
 function isDirectTextbookStudy(dto: LearningUnitMessageDto, kbIds: number[]): boolean {
   if (kbIds.length !== 1 || dto.attachments?.length || dto.learningMode || dto.agentSubmission
     || dto.contentScope || dto.taskRef || dto[processTurn]?.resumeContent !== undefined) return false
@@ -178,8 +183,50 @@ function isDirectTextbookStudy(dto: LearningUnitMessageDto, kbIds: number[]): bo
   // Keep mixed instructions and contextual replies on the original route.
   if (/报告|文档|文件|总结|汇报|记录|进度|整理|生成|修改|导出|下载|写|改|word|docx/iu.test(question)) return false
   const lesson = /^(?:我想|我要|(?:请)?带我)(?:学习?|复习|预习)(?:一下)?[\p{Script=Han}a-zA-Z0-9]{1,40}(?:关系|公式|定理|定义|性质|法则|概念|原理|用法)[。!?]?$/u
-  const comparison = /^(?:如果|若|已知)两(?:条)?边(?:长)?(?:分别)?(?:是|为)\d+(?:\.\d+)?(?:和|与|、)\d+(?:\.\d+)?,?第三(?:条)?边(?:长)?(?:可以|能|能否)?(?:等于|大于|小于|是|为)\d+(?:\.\d+)?(?:吗|呢)?[?。]?(?:为什么[?。]?)?$/u
-  return lesson.test(question) || comparison.test(question)
+  if (lesson.test(question) || numericSideComparison.test(question)) return true
+  if (/周报|月报|年报|表格|简报|排版|打印|汇总|做成|制作|顺便|另外|转成|发给|输出|保存|ppt|pdf|excel/iu.test(question)) return false
+  return englishUnitExample(dto.content) !== undefined || theoremPageQuestion(dto.content, [])?.mode === 'answer'
+}
+
+// Filter before the Agent counts text offsets or saves a partial response. Keep
+// normal prose flowing; only a possible unfinished citation crosses a token boundary.
+function singleRuleTextFilter() {
+  let pending = ''
+  let afterWord = false
+  return (delta: string, final = false) => {
+    const text = pending + delta
+    // A source list stays on one line. Bound the carry even for an unterminated
+    // bracket, and release ordinary intervals, variables and tuples immediately.
+    const tail = final ? '' : text.slice(-128)
+    const bracket = /[\[［【〔][^\[［【〔\]］】〕\r\n]*$/u.exec(tail)?.[0]
+    const body = bracket?.slice(1).normalize('NFKC') ?? ''
+    const sourceList = ['来源', '教材来源', '资料来源'].some(name => name.startsWith(body) || body.startsWith(name))
+    pending = bracket && (sourceList || /^(?:\d+|\^?S\d*|\^)$/iu.test(body)) ? bracket
+      : /(?:[(（](?:[SsＳｓ][0-9０-９]*)?|\*{1,2}|\*{0,2}[SsＳｓ][0-9０-９]*\*{0,2}[ \t]*)$/u.exec(tail)?.[0] ?? ''
+    const ready = text.slice(0, text.length - pending.length)
+    // Keep the preceding word boundary when the stream splits e.g. "AS2:".
+    const prefix = afterWord ? '_' : ''
+    if (ready) afterWord = /\w$/u.test(ready.normalize('NFKC'))
+    return (prefix + ready)
+      .replace(/[\[［【〔](?:来源|教材来源|资料来源)[^\[［【〔\]］】〕\r\n]{0,124}[\]］】〕]/gu, label => {
+        const ids = Array.from(label.normalize('NFKC').matchAll(/\bS(\d+)\b/gi), match => Number(match[1]))
+        if (ids.every(id => id === 1)) return label
+        return ids.includes(1) ? '[S1]' : ''
+      })
+      .replace(/[\[［【〔](?:[\^＾]?[SsＳｓ])?[0-9０-９]+[\]］】〕]|[(（][SsＳｓ][0-9０-９]+[)）]|(?<!\w)\*{0,2}[SsＳｓ][0-9０-９]+\*{0,2}[ \t]*[:：]/gu,
+        label => Number(label.normalize('NFKC').match(/\d+/u)?.[0]) === 1 ? label : '')
+      .slice(prefix.length)
+  }
+}
+
+async function* singleRuleTokens(stream: AsyncIterable<string>) {
+  const filter = singleRuleTextFilter()
+  for await (const token of stream) {
+    const text = filter(token)
+    if (text) yield text
+  }
+  const end = filter('', true)
+  if (end) yield end
 }
 
 function originalPageRequestKbId(dto: LearningUnitMessageDto, kbIds: number[]): number | undefined {
@@ -199,14 +246,14 @@ function originalPageRequestKbId(dto: LearningUnitMessageDto, kbIds: number[]): 
     || /^(?:找不到|查不到|不能核验)(?:就)?(?:直接|明确)?(?:说|说明|告诉我)$/u.test(clause))) return kbIds[0]
 }
 
-function verifiedTextbookPageReply(mode: 'answer' | 'sources' | undefined, notice: string | undefined, sources: SourceCitation[]) {
+function verifiedTextbookPageReply(mode: 'answer' | 'sources' | undefined, notice: string | undefined, sources: SourceCitation[], question: string) {
   if (!mode) return
   if (notice || sources.length !== 2 || sources.some(source => !source.verifiedPdfPage)) {
     return { content: notice || unverifiedTextbookSourceNotice, sources: [] as SourceCitation[] }
   }
   if (mode === 'sources') {
     const [property, criterion] = sources
-    let heading = ''
+    let heading = /小\s*节/u.test(question) ? '未能核实小节名称。\n\n' : ''
     if (property.section && property.section === criterion.section) {
       heading = `教材小节：${property.section}。\n\n`
     } else if (property.section && !criterion.section) {
@@ -917,7 +964,7 @@ export class StudentService {
         : await this.sourceCitations.resolve(chunks)
       textbook.sources(candidateSources)
       verifyPdfCitations = !cardAnswer && !dto.agentSubmission
-      const pageReply = verifiedTextbookPageReply(conversationTurn.pageEvidence, conversationTurn.pageEvidenceNotice, candidateSources)
+      const pageReply = verifiedTextbookPageReply(conversationTurn.pageEvidence, conversationTurn.pageEvidenceNotice, candidateSources, dto.content)
       const originalPagesKbId = verifyPdfCitations && !conversationTurn.articleFocused && !conversationTurn.pageEvidence
         && dto[processTurn]?.resumeContent === undefined ? originalPageRequestKbId(dto, selectedKbIds) : undefined
       const missingChapter = originalPagesKbId !== undefined ? confirmedMissingChapterNotice(dto.content, chunks) : undefined
@@ -2916,7 +2963,7 @@ async *streamMessage(
       }
     }
     if (selectedKbIds.length && dto[processTurn]?.resumeContent === undefined) textbook.sources(candidateSources)
-    const pageReply = verifiedTextbookPageReply(conversationTurn.pageEvidence, conversationTurn.pageEvidenceNotice, candidateSources)
+    const pageReply = verifiedTextbookPageReply(conversationTurn.pageEvidence, conversationTurn.pageEvidenceNotice, candidateSources, dto.content)
     if (pageReply) {
       textbook.pages(pageReply.sources)
       yield { type: 'text_delta', text: pageReply.content }
@@ -3005,6 +3052,41 @@ async *streamMessage(
           promptProfile: 'ai_learning_coach' as const,
         }
     if (boundCard) options.onIncorrectCoachAnswer = grade => { incorrectCoachAnswer = grade }
+    // A page-backed teaching statement is part of the saved answer, even when the
+    // model omits citation labels. Never infer a page from the requested topic.
+    let textbookOpening = ''
+    let triangleRuleScoped = false
+    if (activeModelId && canReportMissingChapter && isDirectTextbookStudy(dto, selectedKbIds)
+      && candidateSources.some(source => source.documentVersionId && isPdfCitation(source))) {
+      const previous = options.historyMessages?.filter(row => row.role === 'user' && !row.contextKind).at(-1)
+      const numericFollowUp = previous && isTriangleSideRelationQuestion(previous.content)
+        && numericSideComparison.test(dto.content.normalize('NFKC').replace(/\s+/gu, '')) ? previous : undefined
+      if (isTriangleSideRelationQuestion(dto.content) || numericFollowUp) {
+        const page = await this.sourceCitations.findTriangleRulePage(chunks, candidateSources, selectedKbIds[0]).catch(() => {
+          this.logger.warn('[coach-textbook] outcome=original_rule_unavailable')
+          return undefined
+        })
+        signal?.throwIfAborted()
+        if (page) {
+          const rule = numericFollowUp ? { ...page.source, citationLabel: 'S1' } : page.source
+          textbook.pages([rule])
+          if (numericFollowUp) {
+            triangleRuleScoped = true
+            candidateSources = [rule]
+            chunks = [{ knowledgeBaseId: rule.knowledgeBaseId, documentId: rule.documentId, documentVersionId: rule.documentVersionId,
+              chunkId: rule.chunkId, fileName: rule.documentName, pageStart: rule.pageStart, pageEnd: rule.pageEnd,
+              content: page.content, score: page.score }]
+            options.historyMessages = [numericFollowUp]
+            options.conversationBackground = '本轮只使用下方核对的同版原页 [S1]，区分教材规则与本题的计算推导。'
+          } else {
+            candidateSources = candidateSources.map(source => source.citationLabel === rule.citationLabel ? rule : source)
+          }
+          textbookOpening = `教材依据：${rule.snippet}[${rule.citationLabel}]\n\n`
+          options.conversationBackground = [options.conversationBackground,
+            `已向学生展示依据：${textbookOpening.trim()}请直接接着讲解本题，不重复开场、提纲或这句结论。`].filter(Boolean).join('\n')
+        }
+      }
+    }
     const nativeSingleAnswer = Boolean(cardAnswer)
     if (!nativeSingleAnswer && ordinaryConversation && isCoachUiVersion(dto.agentUiVersion) && dto[processTurn] && gatewayModel && this.agentChat) {
       const model = await this.prisma.aiModel.findUnique({ where: { id: gatewayModel.id } })
@@ -3014,9 +3096,9 @@ async *streamMessage(
         yield* this.streamAgentReply(session, userId, dto, studentName, gatewayModel, binding,
           buildConversationPrompt(chunks.map((chunk, index) => {
             if (chunk.citationUnavailable) return `[原文可读，页码未核实，不标注来源编号] ${chunk.content}`
-            return fixedTextbookEvidence || unit !== undefined ? `[S${index + 1}] ${chunk.content}` : chunk.content
+            return fixedTextbookEvidence || triangleRuleScoped || unit !== undefined ? `[S${index + 1}] ${chunk.content}` : chunk.content
           }).join('\n\n'), options), llmQuestion, selectedKbIds,
-          candidateSources, evidenceContext, signal, options.historyMessages, undefined, conversationTurn.articleFocused, lookupWord)
+          candidateSources, evidenceContext, signal, options.historyMessages, undefined, conversationTurn.articleFocused, lookupWord, false, textbookOpening, triangleRuleScoped)
         return
       }
     }
@@ -3045,6 +3127,7 @@ async *streamMessage(
       }
       yield { type: 'text_delta', text: fullAnswer }
     } else if (activeModelId) {
+      if (textbookOpening) yield { type: 'text_delta', text: textbookOpening }
       const generationStartedAt = Date.now()
       this.logger.log(`[STUDENT_AI_LATENCY] sessionId=${sessionId} mode=stream stage=model_request_started elapsedMs=0 route=${gatewayModel ? 'gateway' : 'direct'}`)
       try {
@@ -3058,7 +3141,7 @@ async *streamMessage(
             )
           : await this.llm.answerWithModelStream(llmQuestion, chunks, activeModelId, options)
         let receivedFirstContent = false
-        for await (const token of stream) {
+        for await (const token of triangleRuleScoped ? singleRuleTokens(stream) : stream) {
           signal?.throwIfAborted()
           if (!receivedFirstContent) {
             receivedFirstContent = true
@@ -3088,7 +3171,7 @@ async *streamMessage(
               const fallback = fallbackGateway
                 ? await this.llm.answerWithGatewayModelStream(llmQuestion, chunks, fallbackGateway.modelAlias, fallbackGateway.maxTokens, retryOptions)
                 : await this.llm.answerWithModelStream(llmQuestion, chunks, fallbackModelId, retryOptions)
-              for await (const token of fallback.stream) {
+              for await (const token of triangleRuleScoped ? singleRuleTokens(fallback.stream) : fallback.stream) {
                 signal?.throwIfAborted()
                 fullAnswer += token
                 yield { type: 'text_delta', text: token }
@@ -3137,7 +3220,7 @@ async *streamMessage(
     }
 
     if (conversationTurn.pageEvidence === 'answer') fullAnswer = useSourceCardsForPdfPages(fullAnswer)
-    yield* completeTurn(fullAnswer, candidateSources, verifyPdfCitations ? 'textbook-pdf' : false)
+    yield* completeTurn(textbookOpening + fullAnswer, candidateSources, verifyPdfCitations ? 'textbook-pdf' : false)
   }
 
   private async *streamAgentReply(
@@ -3145,7 +3228,7 @@ async *streamMessage(
     model: { modelAlias: string; maxTokens: number }, binding: CoachAgentBinding, system: string, question: string,
     kbIds: number[], candidateSources: SourceCitation[], evidenceContext?: LearningUnitEvidenceContext, signal?: AbortSignal,
     ownerContext?: AnswerOptions['historyMessages'], expectedInstructionVersionId?: number, articleScoped = false, lookupWord?: string,
-    usesGeneralInstruction = false,
+    usesGeneralInstruction = false, textbookOpening = '', scopeToTriangleRule = false,
   ): AsyncIterable<StudentMessageStreamEvent> {
     const process = dto[processTurn]!
     const runId = process.agentRunId || randomUUID()
@@ -3158,15 +3241,23 @@ async *streamMessage(
       throw new StudentMessageStreamError('COACH_RESUME_UNAVAILABLE', '旧回复缺少可核验的教材来源或原上下文，已保存内容保留，请重新发起交流。')
     }
     initial.sourceCitations ??= candidateSources
+    // A resumed tool run can lose presentation capability, but cannot gain it.
+    // Keep the original teaching snapshot regardless of the reconnecting client.
+    const plan = !initial.materialContext || (dto.componentVersion && dto.componentVersion === initial.componentVersion)
+      ? presentationPlan('learning-agent', false, dto.componentVersion) : undefined
+    let extra = plan?.componentVersion ? componentRules(plan, agentComponentRoutes(binding)) : ''
+    if (extra) initial.componentVersion = plan?.componentVersion
     initial.materialContext ??= {
-      system: `${presentationPlan('learning-agent')?.rules ?? TEACHING_PRESENTATION_RULES}\n\n${system}`,
+      system: `${plan?.rules ?? TEACHING_PRESENTATION_RULES}\n\n${system}`,
       knowledgeBaseIds: kbIds,
       selectedKbIds: session.selectedKbIds,
       ...(process.textbook && process.resumeContent === undefined ? { retrieval: process.textbook.observation } : {}),
       ...(articleScoped ? { articleScoped: true } : {}),
+      ...(scopeToTriangleRule ? { triangleRuleScoped: true } : {}),
     }
     const verifiedPages = initial.sourceCitations.some(source => source.verifiedPdfPage)
-    const fixedTextbookEvidence = initial.materialContext.articleScoped === true || verifiedPages
+    const triangleRuleScoped = initial.materialContext.triangleRuleScoped === true
+    const fixedTextbookEvidence = initial.materialContext.articleScoped === true || verifiedPages || triangleRuleScoped
     if (process.resumeContent !== undefined) {
       const original = initial.materialContext
       const accessible = await this.filterAccessibleKbIds(userId, original.knowledgeBaseIds)
@@ -3206,11 +3297,13 @@ async *streamMessage(
     }
     // Old retrieval receipts are not fresh reference material. Only the
     // separately revalidated resume below can replay the interrupted turn.
-    const history: ChatCompletionMessage[] = rows.filter(row => canReuseCoachHistory(row, historyKbIds)).sort((a, b) => a.sequence - b.sequence).flatMap(row => row.role === 'assistant'
+    // A self-contained numeric follow-up needs the preceding question, not its old source labels.
+    const priorRows = triangleRuleScoped ? rows.filter(row => row.role === 'user').slice(0, 1) : rows
+    const history: ChatCompletionMessage[] = priorRows.filter(row => canReuseCoachHistory(row, historyKbIds)).sort((a, b) => a.sequence - b.sequence).flatMap(row => row.role === 'assistant'
       ? (row.contentType?.startsWith('process_') && !readCoachAgentState(row.agentState) ? [] : coachAgentHistory(row.content, row.agentState, false))
       : [{ role: 'user' as const, content: row.content }])
     // Preserve complete recognized-image/answer context assembled by the existing owner.
-    history.unshift(...(ownerContext || []).filter(row => row.contextKind !== 'coach-ui' && (row.contextKind || row.content.startsWith('【本会话'))).map(row => ({ role: row.role, content: row.content })))
+    if (!triangleRuleScoped) history.unshift(...(ownerContext || []).filter(row => row.contextKind !== 'coach-ui' && (row.contextKind || row.content.startsWith('【本会话'))).map(row => ({ role: row.role, content: row.content })))
     const modelCitations = initial.sourceCitations.map(source => {
       const citation = coachModelCitation(source)
       if (!fixedTextbookEvidence) return citation
@@ -3242,10 +3335,15 @@ async *streamMessage(
     const savedWaiting = process.resumeContent !== undefined && initial.receipts.some(receipt => receipt.waiting)
     const port = this.agentChat!
     let activeRevision = routeRevision
+    // Keep the teaching snapshot immutable. A new revision can lose the optional capability.
+    const routedRequest = (request: ChatCompletionRequest): ChatCompletionRequest => ({
+      ...request, expectedRouteRevision: activeRevision,
+      ...(extra ? { messages: [{ role: 'system' as const, content: String(request.messages[0].content) + extra }, ...request.messages.slice(1)] } : {}),
+    })
     const refreshRoute = (signal?: AbortSignal) => this.refreshStaleAgentRoute(binding, !!dto.attachments?.some(item => item.type === 'image'), signal)
     const receiptTrace = model.modelAlias === 'gpt-6-2-sol' && coachLatencyTrace(evidenceContext?.requestId) ? evidenceContext.requestId : undefined
     const gatewayStream = (request: ChatCompletionRequest) => {
-      const events = port.stream({ ...request, expectedRouteRevision: activeRevision, ...(receiptTrace ? { observeUpstreamModel: true } : {}) })
+      const events = port.stream({ ...routedRequest(request), ...(receiptTrace ? { observeUpstreamModel: true } : {}) })
       return receiptTrace ? this.llm.observeCoachGatewayStream(events, model.modelAlias, {
         traceId: receiptTrace, attempt: 'primary',
       }, request.signal) : events
@@ -3264,11 +3362,22 @@ async *streamMessage(
         if (!refreshed || refreshed.primary.capability.routeRevision === routeRevision || refreshed.primary.capability.actualModel !== actualModel) throw error
         await owner.refreshBinding(refreshed, request.signal)
         activeRevision = refreshed.primary.capability.routeRevision
+        if (extra && !componentRules(plan, agentComponentRoutes(refreshed))) extra = ''
         yield* gatewayStream(request)
       }
     }
+    const scopedStream = async function* (request: ChatCompletionRequest) {
+      const filter = singleRuleTextFilter()
+      for await (const event of stream(request)) {
+        yield { ...event, content: filter(event.content, !!event.finishReason || !!event.toolCallDeltas?.length) }
+      }
+    }
+    if (textbookOpening) {
+      await owner.assertActive(signal)
+      yield { type: 'text_delta', text: textbookOpening }
+    }
     const resumed = savedWaiting ? (async function* () { yield { type: 'completed' as const, content: process.resumeContent!, waiting: true } })()
-      : new CoachAgentRunner({ complete: request => port.complete(request), stream }).run({ runId, modelAlias: model.modelAlias, routeRevision, actualModel, messages, initialContent: process.resumeContent,
+      : new CoachAgentRunner({ complete: request => port.complete(request), stream: triangleRuleScoped ? scopedStream : stream }).run({ runId, modelAlias: model.modelAlias, routeRevision, actualModel, messages, initialContent: process.resumeContent ?? textbookOpening,
       tools: [COACH_UI_TOOL, ...(kbIds.length && !fixedTextbookEvidence ? [COACH_SEARCH_TOOL] : [])], maxTokens: Math.min(model.maxTokens, 8000), signal, allowLongStreaming: true,
       assertActive: activeSignal => owner.assertActive(activeSignal), execute: call => owner.execute(call, search) })
     for await (const event of resumed) {
@@ -3280,6 +3389,9 @@ async *streamMessage(
         yield { type: 'agent_ui', agentUi, ...(owner.uiUpdates.length ? { agentUiUpdates: owner.uiUpdates } : {}) }; continue
       }
       const saved = await this.prisma.chatMessage.findUniqueOrThrow({ where: { id: process.assistantMessageId } })
+      if (textbookOpening && event.content.trim() === textbookOpening.trim() && !agentUi.presentations.length) {
+        throw new StudentMessageStreamError('CHAT_MODEL_STREAM_FAILED', '回答未完成，请重试。')
+      }
       const content = verifiedPages ? useSourceCardsForPdfPages(event.content) : event.content
       const savedState = readCoachAgentState(saved.agentState)
       process.textbook = restoredCoachTextbook(savedState)

@@ -656,6 +656,141 @@ test('an active page aborts at the remaining batch budget and fences late model 
   } finally { gate.resolve(); await pending?.catch(() => undefined); await f.close() }
 })
 
+test('desktop selected recovery finishes the same provisional question after the batch deadline', { skip: !url, timeout: 20_000 }, async () => {
+  const f = await fixture([...printedCalculation, '5. 计算 2+2'])
+  const tail = deferred(), lateReference = deferred()
+  let expiredRequest: Promise<BatchView> | undefined
+  try {
+    const batch = await f.stage(f.user.id, true, 'teacher'), pageId = batch.pages[0].id
+    const whole = { expectedBatchRevision: batch.revision, requestId: randomUUID() }
+    f.setVerified(new Map([['q1', { correctAnswer: '2', analysis: '原先已核实。' }]]))
+    const first = await f.agent.transcribeIncremental(f.user.id, pageId, whole, () => {})
+    const confirmed = first.candidates[0]
+    assert.equal(confirmed.review?.current.correctAnswer, '2')
+
+    const rect = { x: 0, y: 0, width: 40, height: 32 }
+    const lease = { userId: f.user.id, operation: `batch:model:${batch.id}`, requestId: 'budget' }
+    await f.prisma.photoStudyReceipt.update({ where: { userId_operation_requestId: lease }, data: { result: { startedAt: Date.now() - 596_000 } } })
+    const later = question('q5')
+    later.card.title = '计算 2+2'
+    f.setResponse({ questions: [question('q2'), question('q3'), question('q4'), later] })
+    f.setHoldAfterQuestion(tail.promise, undefined, 3)
+    const calls: string[][] = []
+    let earlySignal: AbortSignal | undefined
+    f.ai.verifyDesktopPhotoReferences = async (items: Array<{ questionKey: string }>, _model: number, signal: AbortSignal) => {
+      const keys = items.map(item => item.questionKey)
+      calls.push(keys)
+      if (keys.includes('q2')) {
+        earlySignal = signal
+        tail.resolve()
+        await lateReference.promise
+        return new Map(keys.map(key => [key, { correctAnswer: '99', analysis: '迟到的验算。' }]))
+      }
+      return new Map(keys.map(key => [key, { correctAnswer: '4', analysis: '2 加 2 得 4。' }]))
+    }
+
+    expiredRequest = f.agent.transcribeIncremental(f.user.id, pageId, { expectedBatchRevision: first.revision, requestId: randomUUID() }, () => {}, rect)
+    await eventually(async () => calls.length === 2)
+    assert.deepEqual(calls, [['q2', 'q3', 'q4'], ['q5']])
+    const expired = await expiredRequest
+    assert.equal(expired.pages[0].agent?.status, 'failed')
+    assert.equal(expired.modelBudget?.paused, true)
+    assert.equal(earlySignal?.aborted, true)
+    const preview = expired.candidates.find(candidate => candidate.source?.questionNo === '5')!
+    assert.equal(preview.recognitionEvidence?.complete, false)
+    assert.equal(preview.review?.current.correctAnswer, '')
+    await assert.rejects(f.photos.startTeaching(f.user.id, preview.id, randomUUID(), preview.revision, expired.revision, true))
+
+    f.setHoldAfterQuestion()
+    f.setResponse({ questions: [{ ...later, printedStemVisible: true }] })
+    const retry = { expectedBatchRevision: expired.revision, requestId: randomUUID() }
+    const recovered = await f.agent.transcribeIncremental(f.user.id, pageId, retry, () => {}, rect)
+    assert.deepEqual(calls, [['q2', 'q3', 'q4'], ['q5'], ['q5']])
+    assert.equal(recovered.candidates.filter(candidate => candidate.source?.questionNo === '5').length, 1)
+    const ready = recovered.candidates.find(candidate => candidate.id === preview.id)!
+    assert.equal(ready.recognitionEvidence?.complete, true)
+    assert.equal(ready.review?.current.correctAnswer, '4')
+    assert.equal(ready.card?.userAnswer, preview.card?.userAnswer)
+    assert.deepEqual(ready.rawCard, preview.rawCard)
+    assert.deepEqual(recovered.candidates.find(candidate => candidate.id === confirmed.id), confirmed)
+
+    lateReference.resolve()
+    const replay = await f.agent.transcribeIncremental(f.user.id, pageId, retry, () => {}, rect)
+    assert.deepEqual(replay.candidates, recovered.candidates)
+    assert.equal(calls.length, 3)
+    const onReload = await f.photos.readBatch(f.user.id, batch.id)
+    assert.deepEqual(onReload.candidates, recovered.candidates)
+    assert.ok((await f.photos.startTeaching(f.user.id, ready.id, randomUUID(), ready.revision, onReload.revision, true)).sessionId)
+  } finally { tail.resolve(); lateReference.resolve(); await expiredRequest?.catch(() => undefined); await f.close() }
+})
+
+test('desktop recovery uses the expanded source when a provisional drawing was outside the first crop', { skip: !url, timeout: 20_000 }, async () => {
+  const f = await fixture([...printedCalculation, '5. 观察下图判断图形'])
+  const tail = deferred(), late = deferred()
+  let active: Promise<BatchView> | undefined
+  try {
+    const blue = Buffer.from('<svg width="64" height="48"><rect x="45" y="20" width="12" height="15" fill="#0000ff"/></svg>')
+    const original = await sharp(f.image).composite([{ input: blue }]).png().toBuffer()
+    let batch = await f.photos.createBatch(f.user.id, 'teacher', randomUUID(), null, 'batch', true)
+    batch = await f.photos.savePage(f.user.id, batch.id, { mimetype: 'image/png', buffer: original } as Express.Multer.File, randomUUID())
+    batch = await f.photos.acquisition(f.user.id, batch.id, 'end', batch.revision, randomUUID())
+    const pageId = batch.pages[0].id
+    const firstRect = { x: 0, y: 0, width: 40, height: 32 }
+    const resumedRect = { x: 0, y: 0, width: 58, height: 40 }
+    const stemRect = { x: 10, y: 6, width: 30, height: 11 }
+    const figureRect = { x: 45, y: 20, width: 12, height: 15 }
+    const lease = { userId: f.user.id, operation: `batch:model:${batch.id}`, requestId: 'budget' }
+    await f.prisma.photoStudyReceipt.create({ data: { ...lease, fingerprint: 'model-budget', result: { startedAt: Date.now() - 596_000 } } })
+    const diagram = { ...question('q5'), hasVisualMaterial: true }
+    diagram.card.title = '观察下图判断图形'
+    f.setResponse({ questions: [question('q1'), question('q2'), question('q3'), diagram] })
+    f.setHoldAfterQuestion(tail.promise, undefined, 3)
+    let visualReferenceCalls = 0
+    f.ai.verifyDesktopPhotoReferences = async (items: Array<{ questionKey: string }>) => {
+      if (items.some(item => item.questionKey === 'q5')) {
+        visualReferenceCalls++
+        return new Map([['q5', { correctAnswer: '图形未知', analysis: '仅有文字。' }]])
+      }
+      tail.resolve()
+      await late.promise
+      return new Map()
+    }
+
+    active = f.agent.transcribeIncremental(f.user.id, pageId, { expectedBatchRevision: batch.revision, requestId: randomUUID() }, () => {}, firstRect)
+    await eventually(async () => (await f.photos.readBatch(f.user.id, batch.id)).candidates.some(candidate => candidate.source?.questionNo === '5'))
+    const expired = await active
+    const preview = expired.candidates.find(candidate => candidate.source?.questionNo === '5')!
+    assert.equal(preview.recognitionEvidence?.complete, false)
+    assert.deepEqual(preview.regions, [{ pageId, rect: firstRect }])
+
+    f.setHoldAfterQuestion()
+    f.setResponse({ questions: [{ ...diagram, hasVisualMaterial: false, printedStemVisible: true }] })
+    const unconfirmed = await f.agent.transcribeIncremental(f.user.id, pageId,
+      { expectedBatchRevision: expired.revision, requestId: randomUUID() }, () => {}, firstRect)
+    assert.equal(visualReferenceCalls, 0, 'a known drawing must not receive text-only grading')
+    assert.deepEqual(unconfirmed.candidates.find(candidate => candidate.id === preview.id), preview)
+
+    f.setResponse({ questions: [{ ...diagram, printedStemVisible: true }] })
+    f.ai.locateUploadedQuestionImage = async () => [{ rect: stemRect, materialRects: [figureRect] }]
+    const retry = { expectedBatchRevision: unconfirmed.revision, requestId: randomUUID() }
+    const recovered = await f.agent.transcribeIncremental(f.user.id, pageId, retry, () => {}, resumedRect)
+    const ready = recovered.candidates.find(candidate => candidate.id === preview.id)!
+    assert.equal(ready.recognitionEvidence?.complete, true)
+    assert.equal(ready.review?.current.correctAnswer, '')
+    assert.equal(visualReferenceCalls, 0)
+    assert.deepEqual(ready.regions, [{ pageId, rect: resumedRect }], 'the old crop excluded the diagram and must not be the coaching fallback')
+    assert.deepEqual(recovered.pages[0].agent?.questionFrames?.find(frame => frame.candidateId === ready.id)?.regions, [
+      { pageId, rect: stemRect }, { pageId, rect: figureRect },
+    ])
+    const session = await f.photos.startTeaching(f.user.id, ready.id, randomUUID(), ready.revision, recovered.revision, true)
+    const store = new PrismaQuestionCoachingStore(f.prisma, {} as any)
+    const source = await store.readSourceImage(f.user.id, { kind: 'photo-session', id: session.sessionId }, 'coaching-model')
+    assert.ok(source)
+    const colors = await sharp(source.data).removeAlpha().raw().toBuffer()
+    assert.ok(colors.some((channel, index) => index % 3 === 2 && channel > 175 && colors[index - 2] < 80), 'the actual coaching image must include blue from the original figure')
+  } finally { tail.resolve(); late.resolve(); await active?.catch(() => undefined); await f.close() }
+})
+
 test('the actual 45-second page deadline aborts a hanging model and leaves manual selection available', { skip: !url, timeout: 65_000 }, async () => {
   const f = await fixture(), gate = deferred()
   try {
@@ -1719,6 +1854,14 @@ test('correcting a recorded answer preserves successive versions and requires re
     assert.equal((await record(revised, true, recordId)).savedQuestionId, next.id)
     assert.deepEqual((await f.photos.listFavorites(f.user.id)).map(item => [item.id, item.card.userAnswer]), [[next.id, 'A']])
     const recorded = await f.photos.readBatch(f.user.id, revised.id)
+    const teacherId = randomUUID()
+    const start = () => f.photos.startTeaching(f.user.id, next.id, teacherId, recorded.candidates[0].revision, recorded.revision)
+    const target = { kind: 'photo-session' as const, id: (await start()).sessionId }
+    const store = new PrismaQuestionCoachingStore(f.prisma, {} as any)
+    const session = await store.load(f.user.id, target)
+    const originalState = session.coachingState!
+    await assert.rejects(f.photos.editRecordedAnswer(
+      f.user.id, next.id, 'B', recorded.candidates[0].revision, recorded.revision, randomUUID()), status(409))
     const secondEditId = randomUUID()
     const correctAgain = () => f.photos.editRecordedAnswer(
       f.user.id, next.id, 'B', recorded.candidates[0].revision, recorded.revision, secondEditId, true)
@@ -1735,7 +1878,16 @@ test('correcting a recorded answer preserves successive versions and requires re
     assert.deepEqual(rolledBack.candidates.map(item => [item.id, item.status, item.card?.userAnswer]), [[next.id, 'collected', 'A']])
     assert.deepEqual((await f.photos.listFavorites(f.user.id)).map(item => item.id), [next.id])
     assert.equal(await f.prisma.photoStudyCandidate.count({ where: { batchId: revised.id } }), 2)
+    assert.deepEqual(await store.load(f.user.id, target).then(row => row.coachingState), originalState)
     const third = await correctAgain()
+    assert.equal(third.candidates[0].sessionId, null)
+    assert.equal(third.candidates[0].revisionNeedsReview, true)
+    await assert.rejects(start(), status(409))
+    await assert.rejects(store.compareAndSwap(f.user.id, target, originalState,
+      { ...originalState, version: originalState.version + 1 }, session.coachingRevision), status(409))
+    const history = await store.load(f.user.id, target)
+    assert.deepEqual(history.coachingState, { ...originalState, historicalVersion: true })
+    assert.equal(history.coachingRevision, session.coachingRevision! + 1)
     assert.deepEqual(third.candidates[0].lineage, { predecessorIds: [next.id] })
     const middle = await f.prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: next.id } })
     assert.deepEqual(middle.lineage, { predecessorIds: [id], successorIds: [third.candidates[0].id] })

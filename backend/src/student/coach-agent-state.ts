@@ -21,8 +21,9 @@ export function coachAgentJson(value: unknown, depth = 0): CoachAgentJson {
 export type CoachAgentState = {
   version: 1; runId: string; status: 'running' | 'completed' | 'waiting' | 'stopped' | 'failed'
   binding?: CoachAgentBinding
+  componentVersion?: string
   submission?: CoachUiSubmission
-  materialContext?: { system: string; knowledgeBaseIds: number[]; selectedKbIds: string | null; articleScoped?: boolean; retrieval?: TextbookObservation }
+  materialContext?: { system: string; knowledgeBaseIds: number[]; selectedKbIds: string | null; articleScoped?: boolean; triangleRuleScoped?: true; retrieval?: TextbookObservation }
   sourceCitations?: Array<{ [Key in keyof SourceCitation]: SourceCitation[Key] }>
   ui: CoachAgentUi
   receipts: Array<{ callId: string; name: string; fingerprint: string; input: CoachAgentJson; output: CoachAgentJson; afterTextOffset: number; presentationId?: string; waiting?: boolean; retrieval?: TextbookObservation }>

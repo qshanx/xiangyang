@@ -2,8 +2,37 @@ import { Body, Controller, Get, Header, Param, ParseUUIDPipe, Query, Patch, Post
 import { FilesInterceptor } from '@nestjs/platform-express'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 import { TestCenterService } from './test-center.service'
+import { StudentWrongQuestionAiAnalysisService } from '../student/student-wrong-question-ai-analysis.service'
 import type { Response } from 'express'
 const upload = () => FilesInterceptor('files', 20, { limits: { fileSize: 10 * 1024 * 1024, files: 20, fields: 3 } })
+
+@ActiveRole('student')
+@Controller('student/test-center/attempts/:attemptId/questions/:questionId/coach')
+export class StudentTestCenterCoachController {
+  constructor(private readonly tests: TestCenterService, private readonly coach: StudentWrongQuestionAiAnalysisService) {}
+
+  @Header('Cache-Control', 'private, no-store')
+  @Get()
+  async context(@Req() req: any, @Param('attemptId', ParseUUIDPipe) attemptId: string, @Param('questionId', ParseUUIDPipe) questionId: string) {
+    return (await this.tests.readCoachQuestion(req.user.id, attemptId, questionId)).context
+  }
+
+  @Header('Cache-Control', 'private, no-store')
+  @Post()
+  async explain(@Req() req: any, @Res({ passthrough: true }) res: Response,
+    @Param('attemptId', ParseUUIDPipe) attemptId: string, @Param('questionId', ParseUUIDPipe) questionId: string) {
+    const controller = new AbortController()
+    const cancel = () => controller.abort()
+    res.once('close', cancel)
+    try {
+      const { reference } = await this.tests.readCoachQuestion(req.user.id, attemptId, questionId)
+      controller.signal.throwIfAborted()
+      return await this.coach.explainPublishedTestQuestion(reference, controller.signal)
+    } finally {
+      res.off('close', cancel)
+    }
+  }
+}
 
 @ActiveRole('teacher')
 @Controller('teacher/test-center')

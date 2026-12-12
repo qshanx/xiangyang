@@ -4,6 +4,7 @@ import type {
   MicroAssessmentResponse,
   QuestionSupply,
   TeachbackEvaluation,
+  TestCenterCorrectionIntent,
   VariantPracticeQuestion,
   WrongQuestionReviewIntent,
   WrongQuestionReflectionReceipt,
@@ -163,6 +164,7 @@ export type CorrectionAttemptRequest = {
   durationSeconds?: number
   review?: WrongQuestionReviewIntent
   reflection?: { submittedAnswer: string }
+  testCenter?: TestCenterCorrectionIntent
 }
 
 export type CorrectionAttemptResult = {

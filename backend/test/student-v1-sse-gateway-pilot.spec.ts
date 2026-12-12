@@ -32,6 +32,7 @@ function createFixture(options?: {
   let domesticDirectCalls = 0
   const domesticDirectModelIds: number[] = []
   let lastAnswerOptions: Record<string, unknown> | undefined
+  const receiptAttempts: unknown[] = []
   let lastRetrievalQuestion: string | undefined
   const session = {
     id: 41,
@@ -128,6 +129,7 @@ function createFixture(options?: {
       answerOptions: Record<string, unknown>,
     ) => {
       lastAnswerOptions = answerOptions
+      if (answerOptions?.upstreamReceipt) receiptAttempts.push(answerOptions.upstreamReceipt)
       const stream = async function* () {
         if (options?.failGateway) throw new Error('upstream stream failed')
         yield '先把一个未知数表示出来'
@@ -148,6 +150,7 @@ function createFixture(options?: {
       domesticDirectCalls += 1
       domesticDirectModelIds.push(modelId)
       lastAnswerOptions = answerOptions
+      if (answerOptions?.upstreamReceipt) receiptAttempts.push(answerOptions.upstreamReceipt)
       const stream = async function* () {
         yield '这是 DeepSeek 直连的流式回答。[S1]'
       }
@@ -205,6 +208,7 @@ function createFixture(options?: {
     getDomesticDirectCalls: () => domesticDirectCalls,
     getDomesticDirectModelIds: () => domesticDirectModelIds,
     getLastAnswerOptions: () => lastAnswerOptions,
+    receiptAttempts,
     getLastRetrievalQuestion: () => lastRetrievalQuestion,
   }
 }
@@ -337,4 +341,19 @@ test('an ordinary Gateway failure switches to a separate available teacher befor
   assert.deepEqual(events.map(event => event.type), ['text_delta', 'completed'])
   assert.equal(fixture.getDomesticDirectCalls(), 1)
   assert.equal(fixture.messages.length, 2)
+})
+
+test('ordinary GPT gateway failure correlates the primary and distinct fallback with the same request', async () => {
+  const traceId = '5ce26379-94d9-4222-abcc-64eeac4292e9'
+  const fixture = createFixture({
+    failGateway: true,
+    selectedModel: { provider: 'openai', modelCode: 'gpt-6.2-sol' },
+    gatewayAliases: { 'openai:gpt-6.2-sol': 'gpt-6-2-sol' },
+  })
+  const events: LearningStreamEvent[] = []
+  for await (const event of fixture.learningUnit.stream({ ...command, context: { ...command.context, requestId: traceId } })) events.push(event)
+  assert.deepEqual(fixture.receiptAttempts, [{ traceId, attempt: 'primary' }, { traceId, attempt: 'fallback' }])
+  assert.deepEqual(fixture.getDomesticDirectModelIds(), [17])
+  assert.deepEqual(events.map(event => event.type), ['text_delta', 'completed'])
+  assert.equal(fixture.messages.at(-1)?.content, '这是 DeepSeek 直连的流式回答。[S1]')
 })

@@ -18,7 +18,9 @@ fs.writeFileSync(`${output}/baseline.prisma`, schema
   .replace(/\nmodel ProductAnalytics\w+ \{[\s\S]*?\n\}/g, '')
   .replace(/^\s+productAnalyticsEvents\s+ProductAnalyticsEvent[^\n]+\n/gm, '')
   .replace(/\nmodel TestCenter\w+ \{[\s\S]*?\n\}/g, '')
-  .replace(/^\s+testCenter\w+\s+TestCenter[^\n]+\n/gm, ''))
+  .replace(/^\s+testCenter\w+\s+TestCenter[^\n]+\n/gm, '')
+  .replace(/^  testCenter(?:AttemptId|QuestionId)\s+String\?[^\n]+\n/gm, '')
+  .replace(/^  @@index\(\[testCenterAttemptId[^\n]+\n/gm, ''))
 // db push cannot install SQL CHECK constraints. Read the authoritative migration
 // instead of duplicating its allowed states in a permissive test-only schema.
 const migration = fs.readFileSync(`${backend}/prisma/migrations/20260830310000_add_question_authoring_phase_a/migration.sql`, 'utf8')
@@ -43,4 +45,5 @@ psql "$TEST_CENTER_DATABASE_URL" -X -v ON_ERROR_STOP=1 \
   -f "$backend/prisma/migrations/20260922130000_add_test_center_product_analytics/migration.sql" \
   -f "$backend/prisma/migrations/20261024210000_product_analytics_experience_timing/migration.sql" \
   -f "$backend/prisma/migrations/20261122010000_record_test_center_attempt_facts/migration.sql" \
-  -f "$backend/prisma/migrations/20261201160000_freeze_test_center_versions/migration.sql" >/dev/null
+  -f "$backend/prisma/migrations/20261201160000_freeze_test_center_versions/migration.sql" \
+  -f "$backend/prisma/migrations/20261210220000_bind_test_center_question_reviews/migration.sql" >/dev/null

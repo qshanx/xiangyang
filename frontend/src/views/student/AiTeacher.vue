@@ -364,17 +364,18 @@
             </div>
             <template v-else>
               <CoachAgentContent v-if="msg.role === 'assistant' && decodeCoachAgentUi(msg.agentUi)?.presentations.length" :content="msg.content || ''" :agent-ui="msg.agentUi" :conversation="`chat:${currentSessionId}`" :disabled="isLoading || voiceInputState !== 'idle' || sessionHistoryState !== 'ready'" :submit="submitAgentAnswer">
-                <template #text="{ text }"><div class="msg-text" :data-coach-trace-id="msg.traceId" v-read-aloud="{ message: msg, blocks: readAloudBlocksFor(msg), failed: readAloudBlocksFailedFor(msg), enabled: !msg.streaming && !msg.contentType?.startsWith('process_') }" @mouseup="captureReplySelection($event, i)" @keyup="captureReplySelection($event, i)" v-html="renderMarkdown(splitAiCoachMessage(text).markdown, msg.streaming)" /></template>
+                <template #text="{ text }"><div class="msg-text coach-prose" :data-coach-trace-id="msg.traceId" v-read-aloud="{ message: msg, blocks: readAloudBlocksFor(msg), failed: readAloudBlocksFailedFor(msg), enabled: !msg.streaming && !msg.contentType?.startsWith('process_') }" @mouseup="captureReplySelection($event, i)" @keyup="captureReplySelection($event, i)" v-html="renderMarkdown(splitAiCoachMessage(text).markdown, i, msg.streaming)" /></template>
               </CoachAgentContent>
               <div class="msg-text loading-text" v-else-if="msg.streaming && !msg.content"><span class="dot">.</span><span class="dot">.</span><span class="dot">.</span></div>
               <div
                 v-else
                 v-read-aloud="{ message: msg, blocks: readAloudBlocksFor(msg), failed: readAloudBlocksFailedFor(msg), enabled: msg.role === 'assistant' && !msg.streaming && !msg.contentType?.startsWith('process_') }"
                 class="msg-text"
+                :class="{ 'coach-prose': msg.role === 'assistant' }"
                 :data-coach-trace-id="msg.traceId"
                 @mouseup="captureReplySelection($event, i)"
                 @keyup="captureReplySelection($event, i)"
-                v-html="renderMarkdown(splitAiCoachMessage(msg.content).markdown, msg.streaming)"
+                v-html="msg.role === 'assistant' ? renderMarkdown(splitAiCoachMessage(msg.content).markdown, i, msg.streaming) : renderRichMarkdown(splitAiCoachMessage(msg.content).markdown, false, { repairCoachBold: true })"
               ></div>
             </template>
             <section v-if="msg.role === 'assistant' && coachQuestionForMessage(msg)" class="ai-coach-question-card" aria-label="AI 教练题目">
@@ -654,7 +655,7 @@
       <template #footer>
         <div class="instruction-dialog-actions">
           <button type="button" class="instruction-clear" :disabled="savingConversationInstruction" @click="restoreDefaultConversationInstruction">恢复默认提示词</button>
-          <button type="button" class="instruction-save" :disabled="savingConversationInstruction" @click="saveConversationInstruction">{{ savingConversationInstruction ? '保存中…' : '保存' }}</button>
+          <button type="button" class="instruction-save" :data-student-style="studentStyleTheme" :disabled="savingConversationInstruction" @click="saveConversationInstruction">{{ savingConversationInstruction ? '保存中…' : '保存' }}</button>
         </div>
       </template>
     </el-dialog>
@@ -770,8 +771,10 @@ import { coachModelLabel } from '@/modules/coach-model-label'
 import LearningSidebarMenu from './components/LearningSidebarMenu.vue'
 import LearningProjectEditor from './components/LearningProjectEditor.vue'
 import { defaultCoachConversationInstruction } from '@/modules/default-coach-conversation-instruction'
+import { useStudentStyleTheme } from '@/modules/student-style-theme'
 import 'katex/dist/katex.min.css'
-import { renderRichInline, renderRichMarkdown, renderStreamingMarkdown } from '@/utils/richMarkdown'
+import { renderRichInline, renderRichMarkdown } from '@/utils/richMarkdown'
+import { coachComponentsEnabled, componentHeaders, renderCoachMarkdown } from '@/utils/coachComponents'
 import { createLearningRoundResource, decodeLearningRoundStartMicroAssessmentAction } from '@/modules/learning-round'
 import { createGoalSuggestionResource, type GoalSuggestion, type GoalSuggestionCandidate } from '@/modules/goal-suggestion'
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
@@ -795,6 +798,7 @@ import { buildAiCoachAnswerMessage, findAiCoachSubmission, parseAiCoachAnswer, s
 // ─── Router and learning-round resources ───
 const route = useRoute()
 const router = useRouter()
+const { studentStyleTheme } = useStudentStyleTheme()
 // 教师任务保留已有的“复习 → 题卡 → 阐述”闭环；普通 AI 对话不启用旧 LearningRound UI。
 const isLearningRoundReleased = computed(() => Boolean(roundTaskRef.value))
 const activeCoachSurface = ref<'dialogue' | 'assessment'>('dialogue')
@@ -2069,9 +2073,11 @@ function scrollToBottom(force: boolean) {
 }
 
 // ─── Platform-owned rich teaching content renderer ───
-function renderMarkdown(text: string, streaming = false): string {
-  const options = { repairCoachBold: true }
-  return streaming ? renderStreamingMarkdown(text, options) : renderRichMarkdown(text, false, options)
+const componentsEnabled = coachComponentsEnabled('learning')
+function renderMarkdown(text: string, index: number, streaming = false): string {
+  const previous = messages.value[index - 1]
+  return renderCoachMarkdown(text, { enabled: componentsEnabled, streaming, repairCoachBold: true,
+    input: previous?.role === 'user' ? previous.content : undefined })
 }
 
 function renderQuestionMath(text: string): string {
@@ -2717,14 +2723,14 @@ async function sendMessage(edited?: { content: string; attachments: any[]; agent
       stream: async ({ headers, signal }) => {
         const response = await fetch(`${import.meta.env.VITE_API_BASE_URL || '/api'}/student/chat-sessions/${sendingSessionId}/messages/stream`, {
           method: 'POST', signal,
-          headers: { ...headers, 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('xy-token')}` },
+          headers: { ...headers, ...componentHeaders(componentsEnabled), 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('xy-token')}` },
           body: JSON.stringify(body),
         })
         latency.mark('headersMs')
         return response
       },
       fallback: learningMode ? async ({ headers, signal }) => {
-        const response = await request.post(`/student/chat-sessions/${sendingSessionId}/messages`, body, { headers, signal, timeout: 60000 })
+        const response = await request.post(`/student/chat-sessions/${sendingSessionId}/messages`, body, { headers: { ...headers, ...componentHeaders(componentsEnabled) }, signal, timeout: 60000 })
         return (response as any).data
       } : undefined,
       onText: text => {
@@ -3974,3 +3980,4 @@ onUnmounted(() => {
 .composer-shell .composer-toolbar { padding: 4px 8px; }
 .input-area.voice-recording { opacity: 0; }
 </style>
+<style scoped src="./coachProse.css" />

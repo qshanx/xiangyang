@@ -5,7 +5,7 @@ import { tmpdir, release } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 
-const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_') && !['LOCAL_CI_SCOPE', 'LOCAL_CI_COMPONENTS'].includes(key)))
+const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_') && !['LOCAL_CI_SCOPE', 'LOCAL_CI_COMPONENTS', 'LOCAL_CI_RELEASE_BASE'].includes(key)))
 test('a database migration without a verified baseline plans backend partial CI', () => {
   const temp = mkdtempSync(join(tmpdir(), 'ci-migration-plan-'))
   const root = join(temp, 'repo'), bin = join(temp, 'bin')

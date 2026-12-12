@@ -143,10 +143,13 @@ if [[ "$selected_pdf_import" == 1 ]]; then
   export TEXTBOOK_PDF_IMPORT_TEST_URL="postgresql://codex@127.0.0.1:$regression_port/textbook_pdf_import"
 fi
 # Opt-in combined real Chromium/Nest/PG test serves the caller's freshly built student bundle.
-unset TEXTBOOK_PDF_FLOW_TEST_URL
+unset TEXTBOOK_PDF_FLOW_TEST_URL TEXTBOOK_MATH_FLOW_TEST_URL
 if [[ "${TEXTBOOK_PDF_FLOW_BROWSER:-}" == 1 ]]; then
   "$pg_bin/createdb" -h 127.0.0.1 -p "$regression_port" -U codex -T xiangyang_regression textbook_pdf_flow
   export TEXTBOOK_PDF_FLOW_TEST_URL="postgresql://codex@127.0.0.1:$regression_port/textbook_pdf_flow"
+  # Browser files run concurrently and create the same roles and grades.
+  "$pg_bin/createdb" -h 127.0.0.1 -p "$regression_port" -U codex -T xiangyang_regression textbook_math_flow
+  export TEXTBOOK_MATH_FLOW_TEST_URL="postgresql://codex@127.0.0.1:$regression_port/textbook_math_flow"
 fi
 run_learning_report_tests_if_selected() {
   # Module CI passes the exact selected test set. Do not append the independent

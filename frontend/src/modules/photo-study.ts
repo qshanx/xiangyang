@@ -16,7 +16,7 @@ export type CandidateView = { possibleDuplicate?: boolean; revisionNeedsReview?:
 export function canCorrectRecordedPhotoAnswer(candidate: CandidateView, batch: BatchView): boolean {
   return batch.mode === 'collect' && batch.contractVersion === 3 && batch.status === 'draft'
     && candidate.source?.kind === 'whole_page' && candidate.status === 'collected' && !!candidate.savedQuestionId
-    && !candidate.wrongQuestionId && !candidate.sessionId && !candidate.coachingCompleted
+    && !candidate.wrongQuestionId
 }
 export function photoSourceReady(candidate: CandidateView): boolean {
   const evidence = candidate.recognitionEvidence

@@ -18,19 +18,19 @@
 .question-learning-page .rich-copy :deep(p) { margin:0 0 .75em; }
 .question-learning-page .rich-copy :deep(p:last-child) { margin-bottom:0; }
 @media (min-width:900px) {
- .question-learning-page :is(.learning-map, .message:is(.assistant,.assistant-stream) .rich-copy:not(.question-card *)) :deep(table) {
+ .question-learning-page :is(.learning-map, .message:is(.assistant,.assistant-stream) .rich-copy:not(.question-card *)) :deep(table:not(:where(.coach-prose table))) {
   width:100%;
   margin-block:.75em;
   border-collapse:collapse;
  }
- .question-learning-page :is(.learning-map, .message:is(.assistant,.assistant-stream) .rich-copy:not(.question-card *)) :deep(table :is(th,td)) {
+ .question-learning-page :is(.learning-map, .message:is(.assistant,.assistant-stream) .rich-copy:not(.question-card *)) :deep(table:not(:where(.coach-prose table)) :is(th,td)) {
   border:1px solid var(--color-control-border);
   padding:.35em .65em;
   text-align:left;
   vertical-align:top;
   overflow-wrap:anywhere;
  }
- .question-learning-page :is(.learning-map, .message:is(.assistant,.assistant-stream) .rich-copy:not(.question-card *)) :deep(table th) { background:var(--color-bg); }
+ .question-learning-page :is(.learning-map, .message:is(.assistant,.assistant-stream) .rich-copy:not(.question-card *)) :deep(table:not(:where(.coach-prose table)) th) { background:var(--color-bg); }
  .question-learning-page :is(.learning-map, .message:is(.assistant,.assistant-stream) .rich-copy:not(.question-card *)) :deep(table td strong) { color:var(--color-secondary-dark); font-weight:700; }
 }
 .question-learning-page .question-card { background:var(--color-bg-card); border-color:var(--color-border); box-shadow:none; }

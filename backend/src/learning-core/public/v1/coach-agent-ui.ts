@@ -19,6 +19,7 @@ export function decodeCoachBoxPlot(value: unknown): CoachBoxPlot | null {
 
 /** Portable wire contract shared by the business owner and Vue. No runtime service imports. */
 export const COACH_AGENT_UI_VERSION = 2 as const
+export const COACH_COMPONENT_VERSION = '03c-components-v1' as const
 export type CoachUiVersion = 1 | 2
 export type CoachUiBlock =
   | { id: string; type: 'choice'; purpose: 'diagnostic' | 'practice'; prompt: string; options: Array<{ id: string; label: string }>; allowNotes?: boolean }

@@ -9,6 +9,10 @@ import { join } from 'node:path'
 import sharp = require('sharp')
 import { z } from 'zod'
 import { bumpTeacherReviewedWrongQuestionBookRevision, recordTeacherReviewedTestCenterWrongQuestion } from '../learning-core/correction/adapters/test-center-teacher-reviewed-wrong-question-recorder'
+import {
+  normalizeFrozenCorrectionAnswer, readTestCenterFrozenQuestions, readTestCenterRequiredCorrections,
+  type TestCenterCorrectionQuestion,
+} from '../common/test-center-correction-scope'
 import { TestCenterAi } from './test-center.ai'
 import { answersSchema, canWrite, draftSchema, gradesSchema, normalizeRecognitionQuestion, objectiveGrade, parse, readyQuestions, studentSnapshot, TestQuestion, testQuestionContentHash, validateAnswers } from './test-center.domain'
 import { recordPublishedTestCenterAttempts } from './test-center-published-attempts'
@@ -17,6 +21,44 @@ import { ProductAnalyticsService, type TestCenterBlockAction } from '../product-
 const json = (value: unknown) => value as Prisma.InputJsonValue
 const revisionSchema = z.number().int().positive()
 const assetMeta = { id: true, name: true, kind: true, mime: true, createdAt: true } as const
+
+const taskAttemptSelect = {
+  id: true, studentId: true, state: true, totalCenti: true, finalGrades: true, answers: true,
+  correctionReviews: {
+    where: { reviewResult: 1 },
+    select: { userId: true, testCenterQuestionId: true, wrongQuestion: { select: { userId: true, questionId: true } } },
+  },
+} satisfies Prisma.TestCenterAttemptSelect
+
+function publishedCorrectionState(
+  questions: TestCenterCorrectionQuestion[] | null,
+  required: TestCenterCorrectionQuestion[] | null,
+  answers: unknown,
+  passed: ReadonlySet<string>,
+): 'pending' | 'completed' {
+  if (!questions || !required || !required.every(question => passed.has(question.id))) return 'pending'
+  const firstAnswers = answersSchema.safeParse(answers)
+  const answered = new Set((firstAnswers.success ? firstAnswers.data : [])
+    .filter(answer => answer.text.trim() || answer.imageIds.length > 0)
+    .map(answer => answer.questionId.toLowerCase()))
+  return questions.every(question => answered.has(question.id.toLowerCase()) || passed.has(question.id))
+    ? 'completed' : 'pending'
+}
+
+function taskCorrectionState(
+  questions: TestCenterCorrectionQuestion[] | null,
+  attempt: Prisma.TestCenterAttemptGetPayload<{ select: typeof taskAttemptSelect }>,
+) {
+  const required = readTestCenterRequiredCorrections(questions, attempt.finalGrades)
+  const reviews = new Map(attempt.correctionReviews
+    .filter(review => review.userId === attempt.studentId && review.wrongQuestion.userId === attempt.studentId)
+    .map(review => [review.testCenterQuestionId, review.wrongQuestion.questionId]))
+  const passed = new Set(required?.filter(question =>
+    question.questionId !== undefined && reviews.get(question.id.toLowerCase()) === question.questionId,
+  ).map(question => question.id))
+  return publishedCorrectionState(questions, required, attempt.answers, passed)
+}
+
 @Injectable()
 export class TestCenterService {
   constructor(@Inject('PRISMA') private readonly db: PrismaClient, private readonly ai: TestCenterAi, @Optional() @Inject(ProductAnalyticsService) private readonly analytics?: Pick<ProductAnalyticsService, 'recordTestCenterBlocked'>) {}
@@ -233,12 +275,44 @@ export class TestCenterService {
   }
   async tasks(userId: number, role: string) {
     if (role === 'teacher') {
-      const tasks = await this.db.testCenterTask.findMany({ where: { teacherId: userId }, include: { version: true, attempts: { select: { id: true, studentId: true, state: true, totalCenti: true } } }, orderBy: { createdAt: 'desc' } })
-      const names = await this.db.user.findMany({ where: { id: { in: tasks.flatMap(t => t.attempts.map(a => a.studentId)) } }, select: { id: true, name: true } })
-      return tasks.map(t => ({ ...t, attempts: t.attempts.map(a => ({ ...a, name: names.find(n => n.id === a.studentId)?.name })) }))
+      const tasks = await this.db.testCenterTask.findMany({
+        where: { teacherId: userId },
+        include: { version: true, attempts: { select: taskAttemptSelect } },
+        orderBy: { createdAt: 'desc' },
+      })
+      const names = await this.db.user.findMany({
+        where: { id: { in: tasks.flatMap(t => t.attempts.map(a => a.studentId)) } },
+        select: { id: true, name: true },
+      })
+      const nameById = new Map(names.map(user => [user.id, user.name]))
+      return tasks.map(task => {
+        const questions = readTestCenterFrozenQuestions(task.version.snapshot)
+        const correctionProgress = { completed: 0, pendingCorrection: 0, unsubmitted: 0 }
+        const attempts = task.attempts.map(attempt => {
+          const { id, studentId, state, totalCenti } = attempt
+          const view = { id, studentId, state, totalCenti, name: nameById.get(studentId) }
+          if (attempt.state !== 'published') {
+            if (attempt.state === 'assigned' || attempt.state === 'answering') correctionProgress.unsubmitted++
+            return view
+          }
+          const correctionState = taskCorrectionState(questions, attempt)
+          if (correctionState === 'completed') correctionProgress.completed++
+          else correctionProgress.pendingCorrection++
+          return { ...view, correctionState }
+        })
+        return { ...task, attempts, correctionProgress }
+      })
     }
-    const attempts = await this.db.testCenterAttempt.findMany({ where: { studentId: userId, task: { withdrawnAt: null } }, include: { task: { include: { version: true } } }, orderBy: { task: { createdAt: 'desc' } } })
-    return attempts.map(a => ({ id: a.id, title: (a.task.version.snapshot as any).title, state: a.state, deadline: a.task.deadline, totalCenti: a.state === 'published' ? a.totalCenti : null }))
+    const attempts = await this.db.testCenterAttempt.findMany({
+      where: { studentId: userId, task: { withdrawnAt: null } },
+      select: { ...taskAttemptSelect, task: { select: { deadline: true, version: { select: { snapshot: true } } } } },
+      orderBy: { task: { createdAt: 'desc' } },
+    })
+    return attempts.map(a => ({
+      id: a.id, title: (a.task.version.snapshot as any).title, state: a.state, deadline: a.task.deadline,
+      totalCenti: a.state === 'published' ? a.totalCenti : null,
+      ...(a.state === 'published' ? { correctionState: taskCorrectionState(readTestCenterFrozenQuestions(a.task.version.snapshot), a) } : {}),
+    }))
   }
   async taskAction(userId: number, id: string, body: unknown) {
     const input = parse(z.object({ action: z.enum(['extend', 'withdraw']), deadline: z.string().datetime().optional() }), body)
@@ -260,10 +334,88 @@ export class TestCenterService {
     const a = await this.attempt(userId, role, id)
     if (a.task.withdrawnAt) throw new NotFoundException('测试已撤回')
     const published = a.state === 'published'
+    const questions = published ? readTestCenterFrozenQuestions(a.task.version.snapshot) : null
+    const required = readTestCenterRequiredCorrections(questions, a.finalGrades)
+    const corrections = required?.length ? await this.readCorrections(a.id, a.studentId, role, required) : []
+    const passed = new Set(corrections.filter(item => item.status === 'correct').map(item => item.questionId))
     return { id: a.id, state: a.state, revision: a.revision, answers: a.answers, deadline: a.task.deadline,
       snapshot: studentSnapshot(a.task.version.snapshot, role === 'teacher' || published),
       ...(role === 'teacher' ? { preliminary: a.preliminary, gradingState: a.gradingState, studentId: a.studentId } : {}),
-      ...(role === 'teacher' || published ? { finalGrades: a.finalGrades, totalCenti: a.totalCenti } : {}) }
+      ...(role === 'teacher' || published ? { finalGrades: a.finalGrades, totalCenti: a.totalCenti } : {}),
+      ...(published ? { corrections, correctionState: publishedCorrectionState(questions, required, a.answers, passed) } : {}) }
+  }
+  async readCoachQuestion(userId: number, attemptId: string, questionId: string) {
+    const attempt = await this.attempt(userId, 'student', attemptId)
+    if (attempt.task.withdrawnAt || attempt.state !== 'published') throw new NotFoundException('错题讲解不可用')
+
+    const snapshot = attempt.task.version.snapshot
+    const required = readTestCenterRequiredCorrections(readTestCenterFrozenQuestions(snapshot), attempt.finalGrades)
+    const frozenId = required?.find(question => question.id.toLowerCase() === questionId.toLowerCase())?.id
+    const paper = z.object({ title: z.string(), questions: draftSchema.shape.questions }).safeParse(snapshot)
+    const grades = gradesSchema.safeParse(attempt.finalGrades)
+    const answers = answersSchema.safeParse(attempt.answers)
+    const frozen = frozenId && paper.success && paper.data.questions.find(question => question.id === frozenId)
+    const grade = grades.success && grades.data.find(item => item.questionId === frozenId)
+    if (!frozen || !grade || !paper.success || !answers.success) throw new NotFoundException('错题讲解不可用')
+
+    const original = answers.data.find(answer => answer.questionId === frozenId)
+    const { id, number, stem, material, options, imageIds } = frozen
+    return {
+      context: {
+        testTitle: paper.data.title,
+        question: { id, number, stem, material, options, imageIds },
+        originalAnswer: original?.text ?? '',
+        originalAnswerImageIds: original?.imageIds ?? [],
+        earnedCenti: grade.earnedCenti,
+        maxCenti: frozen.maxCenti,
+      },
+      reference: {
+        questionType: frozen.type,
+        questionTitle: [material, stem].filter(Boolean).join('\n\n'),
+        options,
+        userAnswer: original?.text ?? '',
+        correctAnswer: frozen.answer,
+        analysis: frozen.analysis,
+        earnedCenti: grade.earnedCenti,
+        maxCenti: frozen.maxCenti,
+        hasQuestionImage: imageIds.length > 0,
+        hasAnswerImage: Boolean(original?.imageIds.length),
+      },
+    }
+  }
+
+  private async readCorrections(id: string, studentId: number, role: string, questions: TestCenterCorrectionQuestion[]) {
+    const [reviews, owned] = await Promise.all([
+      this.db.wrongQuestionReview.findMany({
+        where: {
+          userId: studentId, testCenterAttemptId: id, testCenterQuestionId: { in: questions.map(q => q.id.toLowerCase()) },
+          wrongQuestion: { userId: studentId },
+        },
+        select: {
+          testCenterQuestionId: true, reviewResult: true, submittedAnswer: true,
+          wrongQuestion: { select: { questionId: true } },
+        },
+        orderBy: { id: 'asc' },
+      }),
+      role === 'student' ? this.db.wrongQuestion.findMany({
+        where: { userId: studentId, questionId: { in: questions.flatMap(q => q.questionId === undefined ? [] : [q.questionId]) } },
+        select: { id: true, questionId: true },
+      }) : [],
+    ])
+    const latest = new Map(reviews.map(review => [`${review.testCenterQuestionId}:${review.wrongQuestion.questionId}`, review]))
+    const ownedByQuestion = new Map<number, number>(owned.map(wrong => [wrong.questionId, wrong.id] as const))
+    return questions.map(question => {
+      const review = latest.get(`${question.id.toLowerCase()}:${question.questionId}`)
+      const wrongQuestionId = question.questionId === undefined ? undefined : ownedByQuestion.get(question.questionId)
+      const canCorrect = wrongQuestionId !== undefined && !!normalizeFrozenCorrectionAnswer(question, question.answer)
+      const status = review?.reviewResult === 1 ? 'correct' : review?.reviewResult === 0 ? 'incorrect' : 'pending'
+      return {
+        questionId: question.id,
+        status,
+        ...(canCorrect ? { wrongQuestionId } : {}),
+        ...(review?.submittedAnswer != null ? { submittedAnswer: review.submittedAnswer } : {}),
+      }
+    })
   }
   async saveAnswers(userId: number, id: string, body: unknown, submit = false) {
     const input = parse(z.object({ revision: revisionSchema, answers: answersSchema }), body)

@@ -4,6 +4,7 @@ import { RagModule } from '../rag/rag.module'
 import { ProductAnalyticsModule } from '../product-analytics/product-analytics.module'
 import { TestCenterAi } from './test-center.ai'
 import { TestCenterService } from './test-center.service'
-import { StudentTestCenterController, TeacherTestCenterController } from './test-center.controller'
-@Module({ imports: [RagModule, ProductAnalyticsModule], providers: [TestCenterAi, TestCenterService, TestCenterGradingWorker], controllers: [StudentTestCenterController, TeacherTestCenterController] })
+import { StudentTestCenterCoachController, StudentTestCenterController, TeacherTestCenterController } from './test-center.controller'
+import { StudentModule } from '../student/student.module'
+@Module({ imports: [RagModule, ProductAnalyticsModule, StudentModule], providers: [TestCenterAi, TestCenterService, TestCenterGradingWorker], controllers: [StudentTestCenterController, StudentTestCenterCoachController, TeacherTestCenterController] })
 export class TestCenterModule {}

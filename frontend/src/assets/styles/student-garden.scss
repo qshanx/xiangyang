@@ -427,7 +427,6 @@
     --workspace-muted:#65778b;
     --workspace-line:#d7e3f0;
     --workspace-tint:#eaf3ff;
-    --workspace-green:#1565c0;
     --coach-accent:#1565c0;
     --coach-accent-strong:#0d47a1;
     --coach-accent-soft:#eaf3ff;
@@ -452,6 +451,11 @@
   .composer-toolbar .send-btn:hover:not(:disabled) { background:#0d47a1; color:#fff; }
   .composer-toolbar .send-btn:disabled { background:#e2eaf2; color:#6f7e8d; }
   .composer-toolbar .stop-btn { background:#eaf3ff; color:#1565c0; }
+}
+
+[data-student-garden][data-student-style="smart-blue"] .ai-teacher-page,
+.coach-instruction-dialog .instruction-save[data-student-style="smart-blue"] {
+  --workspace-green:#1565c0;
 }
 
 .student-garden-drawer.student-style-smart-blue {
