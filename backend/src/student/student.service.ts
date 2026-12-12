@@ -3068,8 +3068,9 @@ async *streamMessage(
               const fallbackGateway = this.streamGatewayRouting.enabled
                 ? await this.findGatewayStreamModel(fallbackModelId)
                 : null
-              const retryOptions = plainRetryOptions(options)
-              if (options.upstreamReceipt) retryOptions.upstreamReceipt = { ...options.upstreamReceipt, attempt: 'fallback' }
+              const retryOptions: AnswerOptions | undefined = options.upstreamReceipt
+                ? { ...plainRetryOptions(options), upstreamReceipt: { ...options.upstreamReceipt, attempt: 'fallback' } }
+                : plainRetryOptions(options)
               const fallback = fallbackGateway
                 ? await this.llm.answerWithGatewayModelStream(llmQuestion, chunks, fallbackGateway.modelAlias, fallbackGateway.maxTokens, retryOptions)
                 : await this.llm.answerWithModelStream(llmQuestion, chunks, fallbackModelId, retryOptions)
