@@ -1661,14 +1661,90 @@ for (const streaming of [false, true]) {
   })
 }
 
-test('普通 Agent 先流出本轮已核原文，讲解缺编号仍保存同页；拒答和错页不附来源', async () => {
-  const f = createFixture(true)
+function useMathAgent(f: ReturnType<typeof createFixture>, port: { stream(request: ChatCompletionRequest): AsyncIterable<{ content: string }> }) {
   const model: any = { id: 7, provider: 'openai', modelCode: 'test-model', isActive: 1, capability: 'chat',
     fallbackModelId: null, maxTokensLimit: 1000, encryptedApiKey: 'synthetic', apiEndpoint: 'https://gateway.example.test' }
   model.agentCapability = { protocolVersion: 1, alias: 'coach', routeRevision: 'a'.repeat(64), configFingerprint: modelAgentFingerprint(model),
     verifiedAt: new Date().toISOString(), tools: true, streaming: true, vision: false, actualModel: 'test-model', evidence: syntheticAgentEvidence('test-model') }
   f.prisma.aiModel.findUnique = async () => model
   f.prisma.aiModel.findMany = async () => [model]
+  Object.assign(f.service, { streamGatewayRouting: new ChatGatewayRouting(true, { 'openai:test-model': 'coach' }),
+    agentChat: port })
+}
+
+for (const agent of [false, true]) {
+  test((agent ? 'Agent' : '普通流式') + ' 三边数值追问只给模型当轮原页，旧标号不能串到全等小节', async t => {
+    const f = createFixture(true)
+    const rule = '三角形任意两边之和大于第三边。'
+    const example = '示例：两段首尾相接成直线。'
+    const wrong = '探索三角形全等的条件。'
+    const common = { knowledgeBaseId: 11, documentId: 21, documentVersionId: 32, fileType: 'pdf',
+      fileHash: 'a'.repeat(64), documentName: '数学.pdf', knowledgeBaseName: '合成数学' }
+    const index = { ...common, chunkId: 41, pageStart: 1, pageEnd: 1, snippet: '本册目录。' }
+    const other = { ...common, chunkId: 42, pageStart: 27, pageEnd: 35, snippet: wrong }
+    const page = { ...common, chunkId: 43, pageStart: 14, pageEnd: 15, snippet: '上一页的练习。' + rule + example }
+    let followUp = false
+    const hits = () => followUp ? [index, other, page] : [index, page]
+    const citations = new SourceCitationService(f.prisma)
+    citations.resolve = async () => hits().map((s, i) => ({ ...s, citationLabel: 'S' + (i + 1) }))
+    f.prisma.documentVersionChunk = { findFirst: async ({ where }: any) => ({ blockIdRange: { blockIndices: [where.id] } }) }
+    f.prisma.documentVersionBlock = { findMany: async ({ where }: any) => {
+      const hit = hits().find(item => item.chunkId === where.blockIndex.in[0])!
+      return hit === page ? [{ content: '上一页的练习。', source: { pageNumber: 14 } },
+        { content: rule + example, source: { pageNumber: 15 } }] : [{ content: hit.snippet, source: { pageNumber: hit.pageStart } }]
+    } }
+    ;(f.service as any).sourceCitations = citations
+    ;(f.service as any).retrieval.readConversationContext = async () => ({ background: '合成数学',
+      chunks: hits().map(item => ({ ...item, content: item.snippet, score: 1 })) })
+    const requests: ChatCompletionRequest[] = []
+    const port = { async complete(): Promise<never> { return assert.fail('expected streaming') },
+      async *stream(request: ChatCompletionRequest) {
+        requests.push(request)
+        const parts = followUp ? Array.from('不能。等号不成立[S2]，三点共线。严格大于[来源于 S2]。'
+          + '规则[来源于 S1, S2]。**S2**：推导[2]。保留[S1]，(a,b,c)、(2)、[2,7]、[x]。') : ['要严格大于。']
+        for (const content of parts) yield { model: 'test-model', content }
+        yield { model: 'test-model', content: '', finishReason: 'stop' }
+      } }
+    if (agent) useMathAgent(f, port)
+    else {
+      const llm = new LlmService(f.prisma, {} as any, port)
+      f.llm.answerWithModelStream = (q, chunks, _, options) => llm.answerWithGatewayModelStream(q, chunks, 'fixture', 256, options)
+    }
+    const ask = async (content: string) => {
+      const events: any[] = []
+      for await (const event of f.service.streamMessage(41, 8, '小满', { content, ...(agent ? { agentUiVersion: 2 } : {}) })) events.push(event)
+      const result = events.at(-1)
+      assert.equal(result.type, 'completed')
+      assert.equal(result.content, events.filter(event => event.type === 'text_delta').map(event => event.text).join(''))
+      return result
+    }
+    const first = await ask('我想学三角形的三边关系')
+    assert.deepEqual(first.sources.map((s: any) => [s.citationLabel, s.pageStart]), [['S2', 15]])
+    followUp = true
+    const second = await ask('如果两边分别是 3 和 4，第三边可以等于 7 吗？为什么？')
+    const prompt = String(requests.at(-1)!.messages[0].content)
+    const saved = await new StudentChatSessionService(f.prisma, {} as any).listMessages(41, 8)
+    const restored = saved.find(row => row.content.includes('等号不成立'))!
+    const pages = (list: any[]) => list.map(s => [s.citationLabel, s.pageStart, s.pageEnd])
+    t.diagnostic(JSON.stringify({ agent, rule: prompt.includes(rule), example: prompt.includes(example),
+      unrelated: prompt.includes(wrong), live: pages(second.sources), refreshed: pages(restored.sources as any[]) }))
+    assert.deepEqual(pages(second.sources), [['S1', 15, 15]])
+    assert.deepEqual(restored.sources, second.sources)
+    assert.equal(restored.content, second.content)
+    assert.match(second.content, /不能。等号不成立，三点共线。/)
+    assert.match(second.content, /严格大于。规则\[(?:来源于 )?S1\]。/)
+    assert.match(second.content, /推导。保留\[S1\]，\(a,b,c\)、\(2\)、\[2,7\]、\[x\]。/)
+    assert.doesNotMatch(second.content, /\bS2\b|\[2\]/)
+    assert.ok(prompt.includes(rule) && prompt.includes(example))
+    assert.doesNotMatch(prompt, /探索三角形全等|上一页的练习|本册目录/)
+    assert.doesNotMatch(JSON.stringify(requests.at(-1)!.messages.filter(msg => msg.role === 'assistant')), /\[S2\]/)
+    assert.ok(saved.some(row => row.content === first.content && row.content.includes('[S2]')))
+    if (agent) assert.ok(!requests.at(-1)!.tools?.some(tool => tool.function.name === 'search_learning_material'))
+  })
+}
+
+test('普通 Agent 先流出本轮已核原文，讲解缺编号仍保存同页；拒答和错页不附来源', async () => {
+  const f = createFixture(true)
   const source = { knowledgeBaseId: 11, documentId: 21, documentVersionId: 32, chunkId: 43, citationLabel: 'S1',
     fileType: 'pdf', fileHash: 'a'.repeat(64), documentName: '数学.pdf', knowledgeBaseName: '合成数学',
     pageStart: 29, pageEnd: 29, snippet: '三角形两边的和大于第三边。' }
@@ -1682,8 +1758,8 @@ test('普通 Agent 先流出本轮已核原文，讲解缺编号仍保存同页�
   } }
   let reply = ''
   const port = { async *stream() { yield { model: 'test-model', content: reply, finishReason: 'stop' } } }
-  Object.assign(f.service, { streamGatewayRouting: new ChatGatewayRouting(true, { 'openai:test-model': 'coach' }),
-    agentChat: port, sourceCitations: citations })
+  useMathAgent(f, port)
+  ;(f.service as any).sourceCitations = citations
   ;(f.service as any).retrieval.readConversationContext = async () => ({ background: '合成数学', chunks: [source, example].map(item => ({ ...item, content: item.snippet, score: 1 })) })
   const outcomes: [string, number][] = []
   const cases = [
