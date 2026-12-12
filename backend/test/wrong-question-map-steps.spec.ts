@@ -4,6 +4,7 @@ import * as assert from 'node:assert/strict'
 import { readLearningMapSteps } from '../src/student/wrong-question-map-steps'
 import { QuestionCoachingService, newCoaching } from '../src/student/question-coaching/question-coaching.service'
 import type { CoachTarget } from '../src/student/question-coaching/question-coaching.store'
+import { PrismaQuestionCoachingStore } from '../src/student/question-coaching/prisma-question-coaching.store'
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
 
 const steps = [{ title: '确认条件', content: '已知 $x=2$。' }, { title: '代入求值', content: '$$x+3=5$$' }]
@@ -142,3 +143,131 @@ test('旧步骤生成异步回包不能覆盖新的学习记录', async () => {
   await assert.rejects(() => f.common.prepareLearningMap(8, target), /stale map/)
   assert.equal(f.state().messages.at(-1).content, '新消息'); assert.equal(f.state().learningMap.steps, undefined)
 })
+
+
+function photoReadingMapFixture(missing: string[], storedMap?: string, recheck?: { subject: string; title: string; reply: string }) {
+  const target = { kind: 'photo-session', id: 'f0000000-0000-4000-8000-000000000001' } as const
+  let state = { ...newCoaching(), ...(storedMap ? { learningMap: { content: storedMap, recordedAt: '2026-12-05' }, learningMapContext: JSON.stringify(['', '']) } : {}) }
+  const candidate = {
+    status: 'ready', batch: { mode: 'teacher', contractVersion: 3 },
+    recognitionEvidence: { complete: !missing.length, missing, answerStatus: 'readable', source: 'image' },
+    source: { kind: 'whole_page', pageId: 'f0000000-0000-4000-8000-000000000002', questionKey: 'q1', questionNo: '25' },
+    card: recheck?.subject === '数学'
+      ? { title: recheck.title, type: 'short_answer', subject: '数学', userAnswer: '', correctAnswer: '', options: [] }
+      : { title: recheck?.title ?? (missing.length ? 'Where is Alice’s bike?' : 'Alice keeps her bike in the hall. Where is Alice’s bike?'),
+      type: 'single_choice', subject: '英语', userAnswer: 'B', correctAnswer: '',
+      options: [{ label: 'A', content: 'In the hall.' }, { label: 'B', content: 'In the yard.' }] },
+  }
+  const store = new PrismaQuestionCoachingStore({ photoStudySession: { findFirst: async () => ({
+    id: target.id, revision: 1, candidate, coachingState: structuredClone(state),
+  }) } } as any, {} as any)
+  const source = { mimeType: 'image/png', data: Buffer.from('synthetic question image') }
+  store.readSourceImage = async () => source
+  store.compareAndSwap = async (_owner, _target, _expected, next) => (state = structuredClone(next))
+  const inputs: unknown[] = []
+  const ai = {
+    async learningMap(input: { originalAnswer?: string }, official: boolean, image: unknown) {
+      inputs.push(input)
+      if (recheck) {
+        assert.equal(official, true)
+        assert.deepEqual(image, source)
+        return recheck.reply
+      }
+      return input.originalAnswer ? '按学生作答猜了 B 是正确答案。' : '题干说明自行车在大厅，所以应选 A。'
+    },
+    async *learningMapStream(input: { originalAnswer?: string }, official: boolean, _signal: unknown, _observation: unknown, image: unknown) {
+      yield { type: 'completed', content: await this.learningMap(input, official, image) }
+    },
+  }
+  return { common: new QuestionCoachingService(store, ai as any), target, inputs, state: () => state }
+}
+
+test('已建拍题会话缺阅读原文时两种学习地图入口均保留待核对，不展示旧猜测', async () => {
+  const f = photoReadingMapFixture(['这一题缺少 Alice 相关阅读材料'], 'B 是正确答案。')
+  const before = f.state()
+  assert.equal((await f.common.coaching(8, f.target)).learningMap, undefined)
+  await assert.rejects(() => f.common.prepareLearningMap(8, f.target), /补拍.*阅读原文/)
+  await assert.rejects(async () => {
+    for await (const event of f.common.prepareLearningMapStream(8, f.target)) assert.fail(JSON.stringify(event))
+  }, /补拍.*阅读原文/)
+  assert.deepEqual(f.inputs, [])
+  assert.deepEqual(f.state(), before)
+})
+
+test('题面完整但暂未核得参考的英语拍题仍能讲解，模型首轮不读取学生选项', async () => {
+  for (const streaming of [false, true]) {
+    const f = photoReadingMapFixture([])
+    if (streaming) for await (const _ of f.common.prepareLearningMapStream(8, f.target)) { /* drain */ }
+    else await f.common.prepareLearningMap(8, f.target)
+    assert.equal(f.inputs.length, 1)
+    const [input] = f.inputs as [{ originalAnswer?: string; correctAnswer: string; title: string }]
+    assert.match(input.title, /Alice/)
+    assert.equal(input.originalAnswer, undefined)
+    assert.equal(input.correctAnswer, '')
+    const saved = await f.common.coaching(8, f.target)
+    assert.match(saved.learningMap?.content ?? '', /大厅，所以应选 A/)
+    assert.equal(saved.question.userAnswer, 'B')
+  }
+})
+
+for (const example of [
+  {
+    subject: '英语', title: 'Where is Alice’s bike?', answer: 'B',
+    old: '你的选择 B 与标准答案一致，回答正确。',
+    reply: '本图只有问题和选项，缺少阅读原文。请补拍对应的文章，暂时无法核对原作答。',
+  },
+  {
+    subject: '数学', title: '如图，计算阴影部分的周长和面积。', answer: '',
+    old: '以正方形的两个对角顶点为圆心，两条四分之一圆弧围成了梭形。',
+    reply: '右边弧的两个端点分别是右上角和右下角，右边为直径，这条弧是半圆弧。',
+  },
+]) for (const streaming of [false, true]) {
+  test(`#938 ${example.subject}旧地图无参考且未核图，${streaming ? '流式' : '非流式'}重取同题图后保留原作答、历史和新讲解`, async () => {
+    const f = photoReadingMapFixture([], example.old, example)
+    const opened = await f.common.coaching(8, f.target)
+    assert.equal(opened.learningMap, undefined)
+    assert.equal(f.state().learningMap?.content, example.old)
+    if (streaming) {
+      let lastEvent
+      for await (const event of f.common.prepareLearningMapStream(8, f.target)) lastEvent = event.type
+      assert.equal(lastEvent, 'completed')
+    } else {
+      await f.common.prepareLearningMap(8, f.target)
+    }
+    assert.equal(f.inputs.length, 1)
+    const refreshed = await f.common.coaching(8, f.target)
+    assert.equal(refreshed.sessionId, f.target.id)
+    assert.equal(refreshed.learningMap?.content, example.reply)
+    assert.equal(refreshed.question.userAnswer, example.answer)
+    const history = await f.common.learningHistory(8, f.target)
+    assert.equal(history.learningMap?.content, example.reply)
+    assert.deepEqual(history.previousLearningMaps?.map(map => map.content), [example.old])
+  })
+}
+
+for (const [title, reply] of [
+  ['What is the past tense of go?', 'go 的过去式是 went，属于不规则变化。'],
+  ['Which word is a verb?', 'run 可表示动作，是动词，happy 描述状态，是形容词。'],
+]) test('#938 独立语言题仍可读原学习地图，不要求补拍文章 ' + title, async () => {
+  const f = photoReadingMapFixture([], reply, { subject: '英语', title, reply })
+  assert.equal((await f.common.prepareLearningMap(8, f.target)).learningMap?.content, reply)
+  assert.equal(f.inputs.length, 0)
+})
+
+test('#938 同页含文章的描述题仍从原图核对，不因收窄疑问词条件跳过', async () => {
+  const reply = '文章说明这群小猫很可爱，找到形容外貌的原句就可以作答。'
+  const f = photoReadingMapFixture([], '旧讲解', { subject: '英语', title: 'What do the kittens look like?', reply })
+  assert.equal((await f.common.prepareLearningMap(8, f.target)).learningMap?.content, reply)
+  assert.equal(f.inputs.length, 1)
+})
+
+for (const title of ['What can we learn from the text?', 'What is the best title for this text?', 'What is the meaning of this phrase in the text?']) {
+  test('#938 明确依赖文章时不沿用旧猜测 ' + title, async () => {
+    const reply = '当前未取得对应材料，请补拍阅读原文。'
+    const f = photoReadingMapFixture([], '你答对了。', { subject: '英语', title, reply })
+    assert.equal((await f.common.coaching(8, f.target)).learningMap, undefined)
+    assert.equal((await f.common.prepareLearningMap(8, f.target)).learningMap?.content, reply)
+    assert.equal((await f.common.coaching(8, f.target)).learningMap?.content, reply)
+    assert.equal(f.inputs.length, 1)
+  })
+}

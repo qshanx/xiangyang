@@ -109,6 +109,28 @@ function normalizeRotationGeometry(value: string) {
     .replace(/\\overline\{([A-Z]'?[A-Z]'?)\}/g, '$1')
 }
 
+export function detectPhotoPracticeRightVertexContradiction(stem: string): boolean {
+  const text = normalizeRotationGeometry(stem).replace(/∠\{([A-Z]{3})\}/g, '∠$1')
+  // Only reject stated conditions in a rotation calculation, not a question asking whether they are possible.
+  const question = /(?:求(?:出)?|则|那么|问)(?:该|这个)?(?:∠|旋转角)/.exec(text)
+  if (!question || !text.includes('旋转')) return false
+  const givens = text.slice(0, question.index)
+  if (/(?:如果|假设|若|是否|能否|不可能|并非)/.test(givens)) return false
+  const triangles = new Set(Array.from(givens.matchAll(/(?:三角形△?|△)([A-Z]{3})(?![A-Z'])/g), ([, points]) => [...points].sort().join('')))
+  const vertices = [...givens.matchAll(/直角顶点(?:是|为|在|位于)?(?:点)?([A-Z])(?![A-Z'])/g)]
+  if (triangles.size !== 1 || vertices.length !== 1) return false
+  const points = [...triangles][0]
+  const vertex = vertices[0][1]
+  if (new Set(points).size !== 3 || !points.includes(vertex)) return false
+  return givens.split(/[,。;、:()!?]|\.(?!\d)|已知|且|其中/).some(part => {
+    const angle = angleEquality.exec(part)
+    if (!angle) return false
+    const [, first, center, second, degrees] = angle
+    return center === vertex && first !== second && first !== vertex && second !== vertex
+      && points.includes(first) && points.includes(second) && Number(degrees) !== 90
+  })
+}
+
 function centeredAngleKey(first: string, center: string, second: string) {
   const [start, end] = [first, second].sort()
   return `∠${start}${center}${end}`

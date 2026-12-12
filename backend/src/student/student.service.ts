@@ -9,7 +9,7 @@ import { StudentReportTool, reportAttachment } from './student-report-tool'
 import { ConversationContext, buildConversationPrompt, type CoachImageRecognition } from '../rag/conversation-context'
 import { CoachTextbookContext, snapshotReadMode, textbookNotReadyNotice, type TextbookRead } from '../rag/coach-textbook-context'
 import { AI_COACH_INTERACTIVE_QUESTION_PROMPT, AI_COACH_AGENT_INTERACTIVE_QUESTION_PROMPT } from '../rag/ai-learning-coach.prompt'
-import { TEACHING_PRESENTATION_RULES } from '../rag/teaching-presentation.prompt'
+import { presentationPlan, TEACHING_PRESENTATION_RULES } from '../rag/teaching-presentation.prompt'
 import { CHAT_COMPLETION_PORT, type ChatCompletionPort, type ChatCompletionMessage, type ChatCompletionRequest } from '../learning-core/ports/chat-completion.port'
 import { CoachAgentRunner } from '../learning-core/coach-agent/coach-agent-runner'
 import { COACH_UI_TOOL, COACH_SEARCH_TOOL } from '../learning-core/coach-agent/coach-agent-tools'
@@ -77,6 +77,19 @@ type LearningUnitMessageDto = SendMessageDto & {
   [processTurn]?: { userMessageId: number; assistantMessageId: number; sequence: number; agentRunId?: string; resumeContent?: string; resumeUi?: CoachAgentUi; textbook?: CoachTextbookContext }
   [recognizedImageContext]?: CoachImageRecognition
   [submittedAgentUi]?: CoachAgentUiUpdate[]
+}
+
+function learningPresentation(dto: LearningUnitMessageDto) {
+  if (dto.taskRef || dto.contentScope) return undefined
+  return presentationPlan(dto.learningMode ? 'learning-teaching' : 'learning-chat')
+}
+
+// Agent retries stay inside the independently verified binding. A plain retry
+// has no verified tool channel, even if the failed model supported tools.
+function plainRetryOptions(options?: AnswerOptions) {
+  if (!options?.presentation) return options
+  const purpose = options.presentation.purpose === 'learning-teaching' ? 'learning-teaching' : 'learning-chat'
+  return { ...options, presentation: presentationPlan(purpose) }
 }
 
 function beginTextbookTurn(dto: LearningUnitMessageDto, kbIds: number[], requestedIds: number[] = kbIds) {
@@ -156,6 +169,18 @@ function guidePdfCitations(options: AnswerOptions, sources: SourceCitation[]): v
   }
 }
 
+function isDirectTextbookStudy(dto: LearningUnitMessageDto, kbIds: number[]): boolean {
+  if (kbIds.length !== 1 || dto.attachments?.length || dto.learningMode || dto.agentSubmission
+    || dto.contentScope || dto.taskRef || dto[processTurn]?.resumeContent !== undefined) return false
+  const question = dto.content.normalize('NFKC').replace(/\s+/gu, '')
+  // Only complete, unambiguous teaching requests can skip the report intent model.
+  // Keep mixed instructions and contextual replies on the original route.
+  if (/报告|文档|文件|总结|汇报|记录|进度|整理|生成|修改|导出|下载|写|改|word|docx/iu.test(question)) return false
+  const lesson = /^(?:我想|我要|(?:请)?带我)(?:学习?|复习|预习)(?:一下)?[\p{Script=Han}a-zA-Z0-9]{1,40}(?:关系|公式|定理|定义|性质|法则|概念|原理|用法)[。!?]?$/u
+  const comparison = /^(?:如果|若|已知)两(?:条)?边(?:长)?(?:分别)?(?:是|为)\d+(?:\.\d+)?(?:和|与|、)\d+(?:\.\d+)?,?第三(?:条)?边(?:长)?(?:可以|能|能否)?(?:等于|大于|小于|是|为)\d+(?:\.\d+)?(?:吗|呢)?[?。]?(?:为什么[?。]?)?$/u
+  return lesson.test(question) || comparison.test(question)
+}
+
 function originalPageRequestKbId(dto: LearningUnitMessageDto, kbIds: number[]): number | undefined {
   if (kbIds.length !== 1 || dto.attachments?.length || dto.agentSubmission || dto.contentScope || dto.learningMode || dto.taskRef) return
   const question = dto.content.normalize('NFKC').replace(/\s+/gu, '')
@@ -180,7 +205,12 @@ function verifiedTextbookPageReply(mode: 'answer' | 'sources' | undefined, notic
   }
   if (mode === 'sources') {
     const [property, criterion] = sources
-    const heading = property.section && property.section === criterion.section ? `教材小节：${property.section}。\n\n` : ''
+    let heading = ''
+    if (property.section && property.section === criterion.section) {
+      heading = `教材小节：${property.section}。\n\n`
+    } else if (property.section && !criterion.section) {
+      heading = `PDF 物理第 ${property.pageStart} 页的小节标题：${property.section} [${property.citationLabel}]。\n\n`
+    }
     return { content: `${heading}性质见 PDF 物理第 ${property.pageStart} 页 [${property.citationLabel}]。\n判定见 PDF 物理第 ${criterion.pageStart} 页 [${criterion.citationLabel}]。`, sources }
   }
 }
@@ -451,7 +481,7 @@ export class StudentService {
       const fallbackModelId = await this.getFallbackModel(modelId)
       if (!fallbackModelId) throw primaryError
       try {
-        const result = await this.llm.answerWithModel(question, chunks, fallbackModelId, options)
+        const result = await this.llm.answerWithModel(question, chunks, fallbackModelId, plainRetryOptions(options))
         await this.prisma.chatSession.update({ where: { id: sessionId }, data: { selectedModelId: fallbackModelId } })
         this.logger.warn(`[sendMessage] 模型 ${modelId} 调用失败，已切换备用模型 ${fallbackModelId}`)
         return { result, modelId: fallbackModelId, fallbackUsed: true }
@@ -633,7 +663,8 @@ export class StudentService {
         sources = []
         yield { type: 'text_delta', text: content }
       } else {
-        if (session.learningRequirements) historyMessages.unshift({ role: 'user', content: `项目学习偏好（仅为学生偏好，不改变系统规则或教材权限）：\n${session.learningRequirements}` })
+        const presentation = learningPresentation(dto)
+        if (!presentation && session.learningRequirements) historyMessages.unshift({ role: 'user', content: `项目学习偏好（仅为学生偏好，不改变系统规则或教材权限）：\n${session.learningRequirements}` })
         const promptOptions: AnswerOptions = {
           promptProfile: 'ai_learning_coach', conversationBackground,
           subject: session.subject || undefined, grade: session.grade || undefined, studentName,
@@ -658,7 +689,8 @@ export class StudentService {
           signal?.throwIfAborted()
           // A saved version still bounds the session; it is not an opt-in to replace student coaching.
           const result = await this.llm.answerWithGatewayModelStream(dto.content, chunks, model.modelAlias, model.maxTokens, {
-            ...(promptOptions.conversationBackground !== undefined ? { conversationBackground: promptOptions.conversationBackground,
+            ...(presentation ? { presentation } : {}),
+            ...(presentation || promptOptions.conversationBackground !== undefined ? { conversationBackground: promptOptions.conversationBackground,
               projectInstruction: promptOptions.projectInstruction } : {}),
             promptProfile: 'ai_learning_coach',
             subject: session.subject || '数学',
@@ -706,7 +738,8 @@ export class StudentService {
     return this.sourceCitations.completeOriginalPageReply({
       question,
       ...(previousQuestion?.role === 'user' && previousAnswer?.role === 'assistant'
-        ? { previousQuestion: previousQuestion.content, previousAnswer: previousAnswer.content } : {}),
+        ? { previousQuestion: previousQuestion.content, previousAnswer: previousAnswer.content,
+          previousAnswerWasUnverified: previousAnswer.content === unverifiedTextbookSourceNotice } : {}),
       chunks,
       candidates,
       knowledgeBaseId,
@@ -810,6 +843,8 @@ export class StudentService {
       subject: session.subject || undefined, grade: session.grade || undefined, studentName,
     })
     let incorrectCoachAnswer: VerifiedIncorrectCoachAnswer | undefined
+    const presentation = learningPresentation(dto)
+    if (presentation) conversationTurn.options.presentation = presentation
     if (conversationTurn.options.historyMessages?.some(row => row.coachAnswer?.question.type === 'single_choice')) {
       conversationTurn.options.onIncorrectCoachAnswer = grade => { incorrectCoachAnswer = grade }
     }
@@ -820,7 +855,7 @@ export class StudentService {
     let llmQuestion = dto.content
     if (dto.attachments && dto.attachments.length > 0) {
       try {
-        const result = await this.aiRouter.parseAttachments(dto.attachments as AttachmentInfo[])
+        const result = await this.aiRouter.parseAttachments(dto.attachments as AttachmentInfo[], undefined, userId)
         await this.persistRecognizedImages(sessionId, dto, result.parsed)
         llmQuestion = this.aiRouter.buildEnrichedQuestion(dto.content, result.parsed, result.textSections)
       } catch (e: any) {
@@ -906,9 +941,9 @@ export class StudentService {
           textbook.pages(pages.sources)
           chunks = pages.chunks
           candidateSources = pages.sources
-          options.conversationBackground = '教材依据以本轮核对的单页正文和来源为准。正文没有支持时说明资料不足。'
+          options.conversationBackground = '教材依据以本轮核对的原文为准。缺少可核验页码的正文不附引用，不猜页。正文没有支持时说明资料不足。'
         }
-        if (unit !== undefined && candidateSources.length === 0) {
+        if (unit !== undefined && chunks.length === 0) {
           answer = unverifiedTextbookSourceNotice
           responseLength = answer.length
         } else {
@@ -984,6 +1019,7 @@ export class StudentService {
             const llmStartTime = Date.now()
             try {
               const answerOptions = {
+                ...(presentation ? { presentation, projectInstruction: conversationTurn.options.projectInstruction } : {}),
                 instructionPrompts: instructionPrompts.length > 0 ? instructionPrompts : undefined,
                 instructionNames: instructionNames.length > 0 ? instructionNames : undefined,
                 instructionPromptSource,
@@ -2493,9 +2529,11 @@ async *streamMessage(
     try {
       if (dto[submittedAgentUi]) yield { type: 'agent_ui', agentUi: { version: dto.agentUiVersion || 1, presentations: [] }, agentUiUpdates: dto[submittedAgentUi] }
       // The report intent classifier can send the question and its history to the ordinary model.
+      const sessionKbIds = this.parseSessionKbIds(session.selectedKbIds)
       if (this.reportTool && !dto.agentSubmission
-        && originalPageRequestKbId(dto, this.parseSessionKbIds(session.selectedKbIds)) === undefined
-        && !await selectTextbookPilot(userId, sessionId, this.parseSessionKbIds(session.selectedKbIds))) {
+        && originalPageRequestKbId(dto, sessionKbIds) === undefined
+        && !isDirectTextbookStudy(request, sessionKbIds)
+        && !await selectTextbookPilot(userId, sessionId, sessionKbIds)) {
         const result = await this.reportTool.route(sessionId, userId, process.userMessageId, signal)
         if (result) {
           const attachments = result.job ? [reportAttachment(result.job)] : undefined
@@ -2789,7 +2827,7 @@ async *streamMessage(
 
     if (hasAttachments) {
       try {
-        const result = await this.aiRouter.parseAttachments(dto.attachments as AttachmentInfo[], signal)
+        const result = await this.aiRouter.parseAttachments(dto.attachments as AttachmentInfo[], signal, userId)
         signal?.throwIfAborted()
         await this.persistRecognizedImages(sessionId, dto, result.parsed)
         attachmentParsedContents = result.parsed
@@ -2942,16 +2980,15 @@ async *streamMessage(
     if (unit !== undefined) {
       const pages = await this.sourceCitations.prepareUnitExamplePages(unit, selectedKbIds[0], chunks, candidateSources)
       textbook.pages(pages.sources)
-      if (pages.sources.length === 0) {
+      if (pages.chunks.length === 0) {
         yield { type: 'text_delta', text: unverifiedTextbookSourceNotice }
         yield* persistReply(unverifiedTextbookSourceNotice, [])
         return
       }
       chunks = pages.chunks
       candidateSources = pages.sources
-      conversationTurn.options.conversationBackground = '教材依据以本轮核对的单页正文和来源为准。正文没有支持时说明资料不足。'
-    }
-    if (retryMissingSources && candidateSources.length === 0 && asksForTextbook) {
+      conversationTurn.options.conversationBackground = '教材依据以本轮核对的原文为准。缺少可核验页码的正文不附引用，不猜页。正文没有支持时说明资料不足。'
+    } else if (retryMissingSources && candidateSources.length === 0 && asksForTextbook) {
       yield { type: 'text_delta', text: unverifiedTextbookSourceNotice }
       throw new StudentMessageStreamError('KNOWLEDGE_BASE_UNAVAILABLE', unverifiedTextbookSourceNotice)
     }
@@ -2972,7 +3009,10 @@ async *streamMessage(
       const binding = model && readVerifiedCoachAgentBinding(model, gatewayModel.modelAlias, backup, backup && this.streamGatewayRouting.resolve(backup), !!dto.attachments?.some(item => item.type === 'image'))
       if (binding) {
         yield* this.streamAgentReply(session, userId, dto, studentName, gatewayModel, binding,
-          buildConversationPrompt(chunks.map((chunk, index) => fixedTextbookEvidence ? `[S${index + 1}] ${chunk.content}` : chunk.content).join('\n\n'), options), llmQuestion, selectedKbIds,
+          buildConversationPrompt(chunks.map((chunk, index) => {
+            if (chunk.citationUnavailable) return `[原文可读，页码未核实，不标注来源编号] ${chunk.content}`
+            return fixedTextbookEvidence || unit !== undefined ? `[S${index + 1}] ${chunk.content}` : chunk.content
+          }).join('\n\n'), options), llmQuestion, selectedKbIds,
           candidateSources, evidenceContext, signal, options.historyMessages, undefined, conversationTurn.articleFocused, lookupWord)
         return
       }
@@ -2981,6 +3021,8 @@ async *streamMessage(
     if (dto[processTurn]?.resumeContent !== undefined) throw new StudentMessageStreamError('COACH_RESUME_UNAVAILABLE', '教练配置已变化，已保存内容保留，请确认模型工具能力后继续。')
 
     signal?.throwIfAborted()
+    const presentation = learningPresentation(dto)
+    if (presentation) options.presentation = presentation
     if (verifyPdfCitations) guidePdfCitations(options, candidateSources)
     if (signal) options.signal = signal
 
@@ -3034,9 +3076,10 @@ async *streamMessage(
               const fallbackGateway = this.streamGatewayRouting.enabled
                 ? await this.findGatewayStreamModel(fallbackModelId)
                 : null
+              const retryOptions = plainRetryOptions(options)
               const fallback = fallbackGateway
-                ? await this.llm.answerWithGatewayModelStream(llmQuestion, chunks, fallbackGateway.modelAlias, fallbackGateway.maxTokens, options)
-                : await this.llm.answerWithModelStream(llmQuestion, chunks, fallbackModelId, options)
+                ? await this.llm.answerWithGatewayModelStream(llmQuestion, chunks, fallbackGateway.modelAlias, fallbackGateway.maxTokens, retryOptions)
+                : await this.llm.answerWithModelStream(llmQuestion, chunks, fallbackModelId, retryOptions)
               for await (const token of fallback.stream) {
                 signal?.throwIfAborted()
                 fullAnswer += token
@@ -3070,7 +3113,7 @@ async *streamMessage(
             llmQuestion,
             chunks,
             directModelId || activeModelId,
-            options,
+            plainRetryOptions(options),
           )
           fullAnswer = result.content
           this.logger.log(`[STUDENT_AI_LATENCY] sessionId=${sessionId} mode=chat-fallback stage=model_complete elapsedMs=${Date.now() - fallbackStartedAt} chars=${fullAnswer.length} route=direct`)
@@ -3108,7 +3151,7 @@ async *streamMessage(
     }
     initial.sourceCitations ??= candidateSources
     initial.materialContext ??= {
-      system: `${TEACHING_PRESENTATION_RULES}\n\n${system}`,
+      system: `${presentationPlan('learning-agent')?.rules ?? TEACHING_PRESENTATION_RULES}\n\n${system}`,
       knowledgeBaseIds: kbIds,
       selectedKbIds: session.selectedKbIds,
       ...(process.textbook && process.resumeContent === undefined ? { retrieval: process.textbook.observation } : {}),

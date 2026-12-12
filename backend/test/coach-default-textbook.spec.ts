@@ -1,5 +1,6 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
+import { PrismaLearningProjects } from '../src/learning-core/implementation/learning-projects'
 import { TutorConversationHandler } from '../src/learning-core/implementation/tutor-conversation-handler'
 import { coachTextbookCandidates } from '../src/learning-core/implementation/coach-default-textbook'
 import type { AvailableLearningMaterial } from '../src/learning-core/content/public/v1'
@@ -83,4 +84,47 @@ test('semester, explicit publisher and subject, mismatching grade, ordinary conv
   assert.equal((await createHandler(all, null, null).handler.create(initial)).selectedKbIds, '[]')
   await assert.rejects(createHandler([english]).handler.create({ ...initial, initialTextbookQuestion: '我想按教材学三角形' }), /没有匹配/)
   await assert.rejects(createHandler(all, null, null).handler.create({ ...initial, initialTextbookQuestion: '我想用课本学三角形' }), /先选择/)
+})
+
+test('opening a saved project and creating a conversation follows its available same-edition replacement', async () => {
+  const formal = { id: 27, name: '七年级上册英语鲁教版', gradeId: 17, subjectId: 7, textbookId: 4, version: '2024' }
+  const historical = { ...formal, id: 94, name: formal.name + '（历史资料）',
+    description: '历史资料隔离库；来源知识库#27。仅保留旧版文件，当前教材请使用同名教材知识库。' }
+  const saved = { id: 39, name: '七年级英语', kbIds: [94], requirements: '按照课文讲解', version: 4 }
+  let materials = [book(27, formal.name, { subject: '英语' })]
+  const catalog = { listAvailableForLearner: async () => ({ materials }) } as any
+  const projects = new PrismaLearningProjects({
+    studentLearningProject: {
+      findMany: async ({ where }: any) => where.userId === 85 ? [saved] : [],
+      findFirst: async ({ where }: any) => where.userId === 85 && where.id === saved.id ? saved : null,
+    },
+    knowledgeBase: { findMany: async ({ where }: any) =>
+      (where.name ? [historical] : [formal]).filter(row => where.id.in.includes(row.id)) },
+  } as any, catalog)
+  const handler = new TutorConversationHandler({
+    aiModel: { findFirst: async () => ({ id: 1 }) },
+    chatSession: { create: async ({ data }: any) => {
+      const now = new Date()
+      return { ...data, id: 133, totalMessages: 0, totalTokens: 0, status: 1, startedAt: now, updatedAt: now,
+        createdAt: now, endedAt: null, selectedModel: null }
+    } },
+  } as any, undefined, undefined, {
+    filterActiveAccessible: async input => input.knowledgeBaseRefs as Array<`knowledge-base:${number}`>,
+  }, projects, catalog)
+  const command = { ...initial, learningProjectId: 39, learningProjectVersion: 4 }
+  assert.deepEqual((await projects.list(85))[0].kbIds, [27])
+  assert.equal((await handler.create(command)).selectedKbIds, '[27]')
+  assert.equal((await handler.create({ ...command, knowledgeBaseRefs: ['knowledge-base:94'] })).selectedKbIds, '[27]')
+  assert.equal((await handler.create({ ...command, knowledgeBaseRefs: [] })).selectedKbIds, '[]')
+  assert.deepEqual((await projects.list(85))[0].kbIds, [27])
+  assert.deepEqual(saved.kbIds, [94])
+  assert.deepEqual(await projects.list(86), [])
+
+  formal.version = '2025'
+  await assert.rejects(handler.create(command), /教材已不可用/)
+  formal.version = '2024'
+  materials = []
+  await assert.rejects(handler.create(command), /教材已不可用/)
+  materials = [book(94, historical.name)]
+  assert.equal((await handler.create(command)).selectedKbIds, '[94]')
 })

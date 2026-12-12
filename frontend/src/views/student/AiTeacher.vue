@@ -364,13 +364,14 @@
             </div>
             <template v-else>
               <CoachAgentContent v-if="msg.role === 'assistant' && decodeCoachAgentUi(msg.agentUi)?.presentations.length" :content="msg.content || ''" :agent-ui="msg.agentUi" :conversation="`chat:${currentSessionId}`" :disabled="isLoading || voiceInputState !== 'idle' || sessionHistoryState !== 'ready'" :submit="submitAgentAnswer">
-                <template #text="{ text }"><div class="msg-text" :data-coach-trace-id="msg.traceId" v-read-aloud="{ message: msg, blocks: readAloudBlocksFor(msg), failed: readAloudBlocksFailedFor(msg), enabled: !msg.streaming && !msg.contentType?.startsWith('process_') }" @mouseup="captureReplySelection($event, i)" @keyup="captureReplySelection($event, i)" v-html="renderMarkdown(splitAiCoachMessage(text).markdown, msg.streaming)" /></template>
+                <template #text="{ text }"><div class="msg-text coach-prose" :data-coach-trace-id="msg.traceId" v-read-aloud="{ message: msg, blocks: readAloudBlocksFor(msg), failed: readAloudBlocksFailedFor(msg), enabled: !msg.streaming && !msg.contentType?.startsWith('process_') }" @mouseup="captureReplySelection($event, i)" @keyup="captureReplySelection($event, i)" v-html="renderMarkdown(splitAiCoachMessage(text).markdown, msg.streaming)" /></template>
               </CoachAgentContent>
               <div class="msg-text loading-text" v-else-if="msg.streaming && !msg.content"><span class="dot">.</span><span class="dot">.</span><span class="dot">.</span></div>
               <div
                 v-else
                 v-read-aloud="{ message: msg, blocks: readAloudBlocksFor(msg), failed: readAloudBlocksFailedFor(msg), enabled: msg.role === 'assistant' && !msg.streaming && !msg.contentType?.startsWith('process_') }"
                 class="msg-text"
+                :class="{ 'coach-prose': msg.role === 'assistant' }"
                 :data-coach-trace-id="msg.traceId"
                 @mouseup="captureReplySelection($event, i)"
                 @keyup="captureReplySelection($event, i)"
@@ -397,8 +398,9 @@
             <!-- Phase26-A: 消息附件渲染 -->
             <div v-if="msg.attachments?.some((att: any) => att.type !== 'learning_report')" class="msg-attachments">
               <div v-for="(att, j) in msg.attachments.filter((att: any) => att.type !== 'learning_report')" :key="j" class="msg-att-item" :class="'att-' + att.type">
-                <div v-if="att.type === 'image'" class="msg-att-img-wrap">
-                  <img :src="att.url" class="msg-att-img" @click="openFilePreview(att)" />
+                <GeneratedCoachImage v-if="att.type === 'generated_image'" :key="att.imageId" :session-id="att.sessionId" :image-id="att.imageId" />
+                <div v-else-if="att.type === 'image'" class="msg-att-img-wrap">
+                  <CoachAttachmentImage :url="att.url" :name="att.fileName" class="msg-att-img" @click="openFilePreview(att)" />
                 </div>
                 <div v-else class="msg-att-file" @click="openFilePreview(att)" :title="att.type === 'pdf' ? '打开文件' : '预览内容'">
                   <span class="msg-att-icon">{{ getFileIcon(att.type) }}</span>
@@ -508,12 +510,23 @@
             <ReadAloudOptions :expanded="readAloudExpanded" :playback-rate="readAloudRate" @toggle="toggleReadAloudExtras" @toggle-slow="toggleReadAloudSlow" />
           </template>
         </CoachConversationHelp>
+        <div v-if="previewState.kind === 'source-file' && previewState.status !== 'failed'" class="coach-pdf-handoff">
+          <p role="status">
+            {{ previewState.status === 'opened'
+              ? 'PDF 已交给新窗口加载。如果页面空白或加载失败，可以重新打开原页。'
+              : '正在获取 PDF 原页链接…' }}
+          </p>
+          <div class="coach-pdf-handoff-actions">
+            <el-button link type="primary" :disabled="previewState.status === 'loading'" @click="preview.retry">重新打开原页</el-button>
+            <el-button link aria-label="关闭提示" @click="closePreview">关闭</el-button>
+          </div>
+        </div>
         <div class="composer-shell">
         <!-- Phase26-A: 附件预览（发送前） -->
         <div v-if="pendingAttachments.length > 0" class="pending-attachments">
           <div v-for="(att, i) in pendingAttachments" :key="i" class="pending-att-item">
             <div v-if="att.type === 'image'" class="pending-att-img-wrap">
-              <img :src="att.url" class="pending-att-img" @click="openFilePreview(att)" />
+              <CoachAttachmentImage :url="att.url" :name="att.fileName" class="pending-att-img" @click="openFilePreview(att)" />
             </div>
             <div v-else class="pending-att-file">
               <span class="pending-att-icon">{{ getFileIcon(att.type) }}</span>
@@ -533,7 +546,7 @@
           </div>
         </div>
         <p v-if="voiceInputState === 'preparing' || voiceInputState === 'transcribing'" class="voice-input-status" role="status">{{ voiceInputState === 'preparing' ? '正在准备麦克风…' : '正在识别语音…' }}</p>
-        <div class="composer-toolbar">
+        <div class="composer-toolbar" :class="{ 'has-image-generation': imageGenerationAvailable }">
           <button type="button" class="upload-btn" :aria-label="isUploading ? '文件上传中' : '上传题目或图片'" :title="isUploading ? '上传中' : '上传题目或图片'" :disabled="voiceInputState !== 'idle'" @click="triggerFileInput"><Plus class="desktop-upload-icon" aria-hidden="true" /><Camera class="mobile-camera-icon" aria-hidden="true" /><span class="upload-label">上传题目</span></button>
           <button ref="materialSelectorRef" type="button" class="material-tool" aria-haspopup="dialog" aria-controls="coach-material-picker" :aria-expanded="showKbSelector" :title="selectedKBs.map(k=>k.name).join('、') || '未引用教材'" @click="openKbSelector"><Folder aria-hidden="true" />{{selectedKBs.length ? `教材 ${selectedKBs.length}` : '教材'}}</button>
 
@@ -558,8 +571,16 @@
           <button type="button" class="instruction-settings-button" :class="{ active: hasConversationInstruction }" :disabled="isLoading || isCreatingSession" @click="openInstructionPanel">
             <EditPen aria-hidden="true" /><span>指令</span>
           </button>
+          <button
+            v-if="imageGenerationAvailable"
+            type="button"
+            class="generate-image-btn"
+            aria-label="生成图片"
+            :disabled="!userInput.trim() || isLoading || isGeneratingImage || isUploading || isCreatingSession || kbSwitchPending || sessionHistoryState !== 'ready' || pendingAttachments.length > 0 || voiceInputState !== 'idle'"
+            @click="generateImageInCoach"
+          >{{ isGeneratingImage ? '正在生成图片…' : '生成图片' }}</button>
           <button v-if="isLoading" type="button" class="send-btn stop-btn" aria-label="停止回复" title="停止回复" @click="stopReply()"><VideoPause aria-hidden="true" /><span class="send-label">停止</span></button>
-          <button v-else type="button" class="send-btn" aria-label="发送" @click="sendMessage()" :disabled="voiceInputState !== 'idle' || sessionHistoryState !== 'ready' || isLoading || isUploading || isCreatingSession || kbSwitchPending || coachSession.listMutationPending.value || (!userInput.trim() && pendingAttachments.length === 0)"><Top aria-hidden="true" /><span class="send-label">发送</span></button>
+          <button v-else type="button" class="send-btn" aria-label="发送" @click="sendMessage()" :disabled="voiceInputState !== 'idle' || sessionHistoryState !== 'ready' || isLoading || isGeneratingImage || isUploading || isCreatingSession || kbSwitchPending || coachSession.listMutationPending.value || (!userInput.trim() && pendingAttachments.length === 0)"><Top aria-hidden="true" /><span class="send-label">发送</span></button>
         </div>
 
         <div v-if="showKbSelector" id="coach-material-picker" ref="materialPanelRef" class="kb-selector-dropdown" role="dialog" aria-label="选择教材" @keydown="onMaterialPanelKeydown">
@@ -634,19 +655,56 @@
       <template #footer>
         <div class="instruction-dialog-actions">
           <button type="button" class="instruction-clear" :disabled="savingConversationInstruction" @click="restoreDefaultConversationInstruction">恢复默认提示词</button>
-          <button type="button" class="instruction-save" :disabled="savingConversationInstruction" @click="saveConversationInstruction">{{ savingConversationInstruction ? '保存中…' : '保存' }}</button>
+          <button type="button" class="instruction-save" :data-student-style="studentStyleTheme" :disabled="savingConversationInstruction" @click="saveConversationInstruction">{{ savingConversationInstruction ? '保存中…' : '保存' }}</button>
         </div>
       </template>
     </el-dialog>
     <LearningProjectEditor v-if="projectEditor" :project="projectEditor.project" :focus="projectEditor.focus" :materials="availableKBs.filter(kb => kb.studentUsable || projectEditor?.project?.kbIds.includes(kb.id))" @close="projectEditor=null" @saved="savedLearningProject" />
     <!-- Phase26-A: 图片预览灯箱 -->
     <div v-if="previewState.kind === 'image'" class="image-lightbox" @click="closePreview">
-      <img :src="previewState.url" class="lightbox-img" @click.stop />
+      <img v-if="previewState.status === 'ready'" :src="previewState.url" class="lightbox-img" @click.stop />
+      <p v-else class="preview-text" role="status">{{ previewState.status === 'loading' ? '加载中…' : previewState.content }}</p>
       <button class="lightbox-close" @click="closePreview">✕</button>
     </div>
 
+    <el-dialog
+      v-if="previewState.kind === 'source-page'"
+      :model-value="true"
+      class="coach-source-page-preview"
+      :title="`教材原页 · 第 ${previewState.page} 页`"
+      width="min(800px, calc(100vw - 24px))"
+      align-center
+      append-to-body
+      :show-close="false"
+      @update:model-value="closePreview"
+    >
+      <div class="coach-source-page-body" :aria-busy="previewState.status === 'loading'">
+        <p v-if="previewState.status === 'loading'" class="preview-loading" role="status">正在加载教材原页…</p>
+        <p v-else-if="previewState.status === 'failed'" class="preview-text" role="status">{{ previewState.content }}</p>
+        <img
+          v-if="previewState.url"
+          v-show="previewState.status === 'ready'"
+          :key="previewState.url"
+          class="coach-source-page-image"
+          :src="previewState.url"
+          :alt="`${previewState.title} 第 ${previewState.page} 页原页`"
+          @load="settleSourcePage"
+          @error="settleSourcePage"
+        />
+      </div>
+      <template #footer>
+        <el-button v-if="previewState.status === 'failed'" type="primary" @click="preview.retry">重试原页</el-button>
+        <el-button v-if="previewState.canOpenFullPdf" @click="preview.openFullPdf">打开完整 PDF</el-button>
+        <el-button @click="closePreview">关闭原页预览</el-button>
+      </template>
+    </el-dialog>
+
     <!-- Phase26-A: 文件内容预览弹窗 -->
-    <div v-if="previewState.kind === 'text' || (previewState.kind === 'file' && previewState.status === 'failed')" class="preview-dialog-overlay" @click="closePreview">
+    <div
+      v-if="previewState.kind === 'text' || ((previewState.kind === 'file' || previewState.kind === 'source-file') && previewState.status === 'failed')"
+      class="preview-dialog-overlay"
+      @click="closePreview"
+    >
       <div class="preview-dialog" @click.stop>
         <div class="preview-dialog-header">
           <span class="preview-dialog-title">{{ previewState.title }}</span>
@@ -655,6 +713,7 @@
         <div class="preview-dialog-body">
           <div v-if="previewState.status === 'loading'" class="preview-loading">加载中...</div>
           <pre v-else class="preview-text">{{ previewState.content }}</pre>
+          <el-button v-if="previewState.kind === 'source-file'" link type="primary" @click="preview.retry">重新打开原页</el-button>
         </div>
       </div>
     </div>
@@ -681,6 +740,7 @@ import { useEnglishReadAloud } from '@/composables/useEnglishReadAloud'
 import ReadAloudOptions from '@/components/ReadAloudOptions.vue'
 import { Fold, Expand } from '@element-plus/icons-vue'
 import { ref, reactive, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
+import GeneratedCoachImage from './components/GeneratedCoachImage.vue'
 import LearningReportAttachment from '@/components/learning-report/LearningReportAttachment.vue'
 import { decodeReportAttachment } from '@/modules/learning-report'
 import { coachConversationTitle, quotedFollowup } from '@/utils/coachConversationPresentation'
@@ -693,12 +753,13 @@ import { createCoachComposer } from '@/modules/coach-composer'
 import { createCoachMaterialSelection, normalizeKbIds, parseSessionKbIds } from '@/modules/coach-material-selection'
 import { createCoachSession } from '@/modules/coach-session'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { createChatSession, updateChatSession, deleteChatSession, clearAllChatSessions, getChatMessages, uploadFile, getStudentAccount, learningRoundApi } from '@/api/student'
+import { createChatSession, updateChatSession, deleteChatSession, clearAllChatSessions, getChatMessages, uploadFile, fetchCoachImage, getStudentAccount, learningRoundApi, getCoachImageAvailability, generateCoachImage } from '@/api/student'
 import { decodeStudentAccount } from '@/modules/student-account'
 import type { Attachment } from '@/types/index'
 import request from '@/api/request'
 import { createCoachConnection } from './coach-connection'
 import { createCoachPreview } from './coach-preview'
+import CoachAttachmentImage from './components/CoachAttachmentImage.vue'
 import { sendChatTurn, ChatTurnTimeoutError } from '@/modules/chat-turn'
 import { createCoachLatency, type CoachLatency } from '@/modules/ai-coach-latency'
 import { beginPracticeTiming, trackRenderTiming, beginViewRender } from '@/modules/product-analytics'
@@ -710,6 +771,7 @@ import { coachModelLabel } from '@/modules/coach-model-label'
 import LearningSidebarMenu from './components/LearningSidebarMenu.vue'
 import LearningProjectEditor from './components/LearningProjectEditor.vue'
 import { defaultCoachConversationInstruction } from '@/modules/default-coach-conversation-instruction'
+import { useStudentStyleTheme } from '@/modules/student-style-theme'
 import 'katex/dist/katex.min.css'
 import { renderRichInline, renderRichMarkdown, renderStreamingMarkdown } from '@/utils/richMarkdown'
 import { createLearningRoundResource, decodeLearningRoundStartMicroAssessmentAction } from '@/modules/learning-round'
@@ -735,6 +797,7 @@ import { buildAiCoachAnswerMessage, findAiCoachSubmission, parseAiCoachAnswer, s
 // ─── Router and learning-round resources ───
 const route = useRoute()
 const router = useRouter()
+const { studentStyleTheme } = useStudentStyleTheme()
 // 教师任务保留已有的“复习 → 题卡 → 阐述”闭环；普通 AI 对话不启用旧 LearningRound UI。
 const isLearningRoundReleased = computed(() => Boolean(roundTaskRef.value))
 const activeCoachSurface = ref<'dialogue' | 'assessment'>('dialogue')
@@ -1508,6 +1571,17 @@ function handleHistoryKeydown(event: KeyboardEvent) {
   else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }
 }
 const isLoading = ref(false)
+const imageGenerationAvailable = ref(false)
+const isGeneratingImage = ref(false)
+let imageRetry: { sessionId: number, prompt: string, requestId: string } | undefined
+
+onMounted(async () => {
+  try {
+    const response = await getCoachImageAvailability()
+    imageGenerationAvailable.value = response.data?.enabled === true
+  } catch { /* Unavailable deployments retain the ordinary coach. */ }
+})
+
 const replyContentStarted = ref(false)
 const messagesRef = ref<HTMLElement | null>(null)
 const chatInput = ref<HTMLTextAreaElement | null>(null)
@@ -1691,9 +1765,11 @@ const currentModelLabel = computed(() => {
 // ─── Phase26-A: Attachment state ───
 const fileInputRef = ref<HTMLInputElement | null>(null)
 const preview = createCoachPreview({
+  privateImage: fetchCoachImage,
   attachment: async (url, signal) => (await request.get('/student/document-preview', { params: { url }, signal })).data,
   materials: learningMaterialsHttpAdapter,
   browser: {
+    isDesktop: () => !isHistoryMobile.value,
     open: () => {
       const viewer = window.open('about:blank', '_blank')
       if (!viewer) return null
@@ -1704,6 +1780,16 @@ const preview = createCoachPreview({
   },
 })
 const previewState = preview.state
+watch(isHistoryMobile, mobile => {
+  if (mobile && (previewState.value.kind === 'source-page' || previewState.value.kind === 'source-file')) preview.close()
+}, { flush: 'sync' })
+watch(currentSessionId, () => {
+  if (previewState.value.kind === 'source-file' || previewState.value.kind === 'source-page') preview.close()
+}, { flush: 'sync' })
+function settleSourcePage(event: Event) {
+  const image = event.currentTarget as HTMLImageElement
+  preview.settlePage(image.src, event.type === 'load' && image.naturalWidth > 0)
+}
 function openFilePreview(attachment: Attachment) { return preview.open({ kind: 'attachment', attachment }) }
 function closePreview() { preview.close() }
 
@@ -2378,7 +2464,7 @@ async function createNewSession(initialQuestion?: string): Promise<boolean> {
       if (!session) return false
       composer.forget(scope)
       currentSubject.value = session.subject || ''
-      if (payload.initialTextbookQuestion !== undefined) {
+      if (payload.initialTextbookQuestion !== undefined || (payload.learningProjectId && session.selectedKbIds != null)) {
         selectedKBs.value = parseSessionKbIds(session.selectedKbIds).map(id => availableKBs.value.find(k => k.id === id) || { id, name: '教材', studentUsable: false })
       }
       isNewSessionDraft.value = false
@@ -2476,6 +2562,37 @@ async function syncAgentHistory() {
   target.splice(0, target.length, ...items.map(message => ({ ...message, sources: decodeLearningSourceCitations(message?.sources) })))
   return target
 }
+async function generateImageInCoach() {
+  if (!imageGenerationAvailable.value || isGeneratingImage.value || isLoading.value || pendingAttachments.value.length
+    || isUploading.value || isCreatingSession.value || kbSwitchPending.value || sessionHistoryState.value !== 'ready'
+    || voiceInputState.value !== 'idle' || isVocabularyDemoPreview) return
+  const prompt = userInput.value.trim()
+  if (!prompt || prompt.length > 1000) {
+    ElMessage.warning('请输入 1–1000 字的图片描述')
+    return
+  }
+  const epoch = captureSessionEpoch()
+  isGeneratingImage.value = true
+  try {
+    if (!currentSessionId.value && !await createNewSession(prompt)) return
+    const sessionId = currentSessionId.value
+    if (!sessionId || !isSessionEpochCurrent(epoch)) return
+    const attempt = imageRetry?.sessionId === sessionId && imageRetry.prompt === prompt
+      ? imageRetry : { sessionId, prompt, requestId: crypto.randomUUID() }
+    imageRetry = attempt
+    await generateCoachImage(sessionId, prompt, attempt.requestId)
+    if (!isSessionEpochCurrent(epoch) || currentSessionId.value !== sessionId) return
+    if (!await syncAgentHistory()) return
+    imageRetry = undefined
+    if (userInput.value.trim() === prompt) composer.clearCurrent()
+    scrollToBottom(true)
+  } catch (error: any) {
+    if (isSessionEpochCurrent(epoch)) ElMessage.error(error?.response?.data?.message || '图片生成或同步失败，请重试')
+  } finally {
+    isGeneratingImage.value = false
+  }
+}
+
 async function submitAgentAnswer(submission: CoachUiSubmission) {
   if (isLoading.value || sessionHistoryState.value !== 'ready') return
   const timing = beginPracticeTiming('chat_v1')
@@ -2502,7 +2619,7 @@ async function retryAgentAnswer(message: Record<string, any>) {
 }
 
 async function sendMessage(edited?: { content: string; attachments: any[]; agentSubmission?: CoachUiSubmission; retryMessage?: Record<string, any>; practiceTiming?: ReturnType<typeof beginPracticeTiming> }) {
-  if (voiceInputState.value !== 'idle') return
+  if (voiceInputState.value !== 'idle' || isGeneratingImage.value) return
   if (isVocabularyDemoPreview) { ElMessage.info('这是现有教练页面的前端预览，请点击背单词体验卡片。'); return }
   if (sessionHistoryState.value !== 'ready' || isUploading.value || isLoading.value) return
   if (isCreatingSession.value || coachSession.listMutationPending.value) return
@@ -3162,6 +3279,9 @@ onUnmounted(() => {
 .preview-loading { text-align: center; color: var(--color-text-secondary); padding: 40px; font-size: 14px; }
 .preview-text { font-size: 13px; line-height: 1.8; color: var(--color-text-primary); white-space: pre-wrap; word-break: break-word; margin: 0; font-family: 'PingFang SC', 'Microsoft YaHei', monospace; }
 
+.coach-source-page-body { max-height: 65vh; overflow: auto; }
+.coach-source-page-image { display: block; width: 100%; height: auto; }
+
 /* ─── 侧边栏底部：清空所有对话 ─── */
 .sidebar-footer { padding: 8px 12px; border-top: 1px solid var(--color-border-light); flex-shrink: 0; }
 .clear-all-btn { width: 100%; padding: 8px; border: 1px solid #f56c6c; background: #fff; color: #f56c6c; border-radius: var(--radius-md); font-size: 12px; cursor: pointer; transition: all 0.2s; }
@@ -3575,6 +3695,16 @@ onUnmounted(() => {
   .welcome-icon { display: none; }
   .input-area { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
 }
+.generate-image-btn {
+  border: 1px solid var(--color-border-light);
+  border-radius: 7px;
+  min-height: 36px;
+  padding: 6px 10px;
+  color: var(--color-text-regular);
+  background: transparent;
+  cursor: pointer;
+}
+.generate-image-btn:disabled { opacity: .5; cursor: not-allowed; }
 </style>
 <style scoped>
 .conversation-list { display:flex; flex-direction:column; overflow:hidden; padding:8px; gap:8px; }
@@ -3662,6 +3792,8 @@ onUnmounted(() => {
   .input-area > :deep(.conversation-help) { width:calc(100% - 28px); }
   .input-area > :deep(.conversation-help .prompts button) { min-height:44px; }
   .composer-shell .composer-toolbar { gap:2px; padding:0 6px 6px; }
+  .composer-shell .composer-toolbar.has-image-generation { flex-wrap:wrap; }
+  .composer-toolbar .generate-image-btn { min-height:44px; }
   .composer-toolbar .upload-btn, .material-tool, .composer-toolbar .model-selector { padding:0 6px; font-size:13px; min-height:44px; height:44px; }
   .composer-toolbar .upload-btn { width:44px; }
   .composer-toolbar .send-btn { width:44px; height:44px; }
@@ -3785,6 +3917,20 @@ onUnmounted(() => {
 .message-row.assistant .source-section { border-color: #dfe7dd; }
 .message-row.assistant .source-card { background: #fff; }
 .input-area { padding: 12px 0 14px; border-color: var(--meadow-line); background: var(--meadow-panel); box-shadow: 0 -8px 22px rgb(39 59 44 / 4%); }
+.coach-pdf-handoff {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 12px;
+  width: min(780px, calc(100% - 28px));
+  margin: 0 auto 6px;
+  color: var(--coach-muted);
+  font-size: 13px;
+}
+.coach-pdf-handoff p { margin: 0; }
+.coach-pdf-handoff-actions { display: flex; }
+.coach-pdf-handoff-actions .el-button { min-height: 36px; }
 .composer-shell { width: min(780px, calc(100% - 56px)); border-color: #d9e4d5; border-radius: 14px; box-shadow: 0 7px 18px rgb(39 59 44 / 6%); }
 .composer-shell:focus-within { border-color: #8db488; box-shadow: 0 7px 20px rgb(40 93 53 / 9%), 0 0 0 3px rgb(68 127 79 / 10%); }
 .composer-shell .composer-toolbar { background: #fbfcfa; border-bottom: 1px solid #e4ece1; }
@@ -3831,3 +3977,4 @@ onUnmounted(() => {
 .composer-shell .composer-toolbar { padding: 4px 8px; }
 .input-area.voice-recording { opacity: 0; }
 </style>
+<style scoped src="./coachProse.css" />

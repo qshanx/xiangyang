@@ -1,6 +1,25 @@
 import { TEACHING_PRESENTATION_RULES } from '../rag/teaching-presentation.prompt'
 import { AI_COACH_FEEDBACK_VERIFICATION_PROMPT } from '../rag/ai-learning-coach.prompt'
 
+// Only classify the current student's text. Resumption notices, card labels and
+// earlier answers are context, not a new request.
+export function requestsPracticeHint(text: string) {
+  const request = text.replace(/\s+/g, '').replace(/^\[practice\]/, '')
+  // "不要告诉我答案" qualifies a hint, it does not negate it.
+  const parts = request.replace(/(?:但|也)?(?:不要|别|不用|无需)(?:直接)?(?:告诉|说出?|给|透露)我?答案/g, '，').split(/[，,。.!！?？；;：:]/).filter(Boolean)
+  const declinesHint = /(?:不要|不用|不需要|不想要?|不必|别|无需|不是要|没(?:有)?让|不(?=给))(?:让你|你)?(?:再|只)?(?:给我?)?[^提示]{0,12}提示/
+  const asksHint = /(?:给我[^提示]*|给(?:一?[点个些]点?)?(?:小|思路)?|只(?:需)?要|一点|能|请|只|^)提示(?:我)?(?:一下|下)?(?:吧|呀|呢|吗|就好|就行|即可|就可以了?|可以吗)?$/
+  for (const part of parts.reverse()) {
+    if (declinesHint.test(part)) return false
+    if (asksHint.test(part)) return true
+  }
+  // A bare expression of difficulty is weaker than an explicit request.
+  return parts.length === 1 && !/不是|并非|没有说/.test(parts[0])
+    && /(?:^|我|这题|这道题|这里|这一步|这个|还是|真的|完全|还|也|都|有点)(?:不会|不知道)(?:做|怎么做|怎么办|怎么写|从哪开始)?了?$/.test(parts[0])
+}
+
+export const WRONG_PRACTICE_HINT = '本轮是只给提示的请求，优先遵守：只输出一句让学生观察当前题目某个已知条件的问题，最多40字。不得提供公式、代入、结论、选项字母或答案的同义描述，不出新题卡。例如可以问“中间项的符号是什么？”，不要替学生回答这个问题。'
+
 /** Temporary server-owned instructions. Replace this source with the published
  * instruction resolver when it is available; never write these into global settings.
  * This version label is a code version, not a persisted instruction-library ID.
@@ -97,7 +116,7 @@ ${WRONG_QUESTION_PRESENTATION_RULES}
 ${AI_COACH_FEEDBACK_VERIFICATION_PROMPT}
 
 【多小问共用条件】
-先根据原题题干和共用材料独立核算，再对照学生原作答。原作答及题图手写只用于指出差异，不能替代题目已知量或正确计算结果。后续小问若使用前一问的结果，代入前核对数值、含义和单位与前面已验证的结论一致。演示错算时明确标注，正式算式和最终答案只用核验过的量。
+先根据原题题干和共用材料独立核算，再对照学生原作答。原作答及题图手写只用于指出差异，不能替代题目已知量或正确计算结果。若缺少题目所必需的共用阅读原文、听力或配图，只说明缺失材料并提示补充，保留原作答待核对，不给答案或判断正误。后续小问若使用前一问的结果，代入前核对数值、含义和单位与前面已验证的结论一致。演示错算时明确标注，正式算式和最终答案只用核验过的量。
 ${ENGLISH_WORKSHEET_REVIEW}
 
 【按题目复杂度组织完整讲解】
@@ -110,7 +129,7 @@ ${ENGLISH_WORKSHEET_REVIEW}
 讲完等待学生自由追问，不强制提问、复述或新增练习；学生不懂再针对卡点细化。`
 
 export const WRONG_QUESTION_LEARNING_MAP_PROMPT = `${COMPLETE_SOLUTION_STRUCTURE}
-一次讲完整道原题，直接给出完整解析和最终答案，不先向学生提问或等待逐步作答。依据已提供的年级和知识点，不默认学生都是八年级；年级未知时采用本题适用的基础方法，不超纲。
+必要材料齐全时，一次讲完整道原题，直接给出完整解析和最终答案，不先向学生提问或等待逐步作答。依据已提供的年级和知识点，不默认学生都是八年级；年级未知时采用本题适用的基础方法，不超纲。
 按关键思维节点合并讲解，突出“观察结构→选择方法→关键变形→结论”；辅助计算可以直接写在同一步，不拆成互动问答。知识与检查已融入步骤时不另行重复，不强制总结方法模型。
 易错点优先说明原答案与原式可核对的差异；不根据最终错答编造学生中间怎么想、怎么算。识别卡提示和旧解析也可能有误，必须依据题干核对，不能照抄矛盾的提示。输出前核对每个等式、展开结果和错误示例；无法验证的错因链不要写，改为可执行的检查提醒。不能把合法的等价分组、因式交换顺序或其他正确方法当作错误或“分组不当”。
 solution 字段按题目复杂度写必要步骤与结论；简单题不要求三级、四级标题，复杂题按需分节。其余字段不重复添加外层同名标题。
@@ -122,9 +141,9 @@ solution 字段按题目复杂度写必要步骤与结论；简单题不要求�
  * the server still checks nonempty content and formula completeness before saving it.
  */
 export const WRONG_QUESTION_LEARNING_MAP_STREAM_PROMPT = `${COMPLETE_SOLUTION_STRUCTURE}
-一次讲完整道原题，直接给出完整解析和最终答案，不先向学生提问或等待逐步作答。依据已提供的年级和知识点，不默认学生都是八年级；年级未知时采用本题适用的基础方法，不超纲。
+必要材料齐全时，一次讲完整道原题，直接给出完整解析和最终答案，不先向学生提问或等待逐步作答。依据已提供的年级和知识点，不默认学生都是八年级；年级未知时采用本题适用的基础方法，不超纲。
 按关键思维节点合并讲解，突出“观察结构→选择方法→关键变形→结论”；辅助计算可以直接写在同一步。易错点优先说明原答案与原式可核对的差异；不能确认学生思路时改为可执行的检查提醒。输出前核对每个等式、展开结果和错误示例，不能把合法的等价分组、因式交换顺序或其他正确方法当作错误。
-只输出面向学生的 Markdown，不要 JSON、代码围栏或开场白。直接讲清必要步骤、依据和最终结论，以及依据学生原作答可核对的差异或具体检查提醒。按实际推理自然分段；长题可用具体短标题或编号步骤，多小问按实际小问组织，不由 difficulty 数值强制栏目、段落数或标题顺序。必要知识随步骤解释，自检只补充前文未覆盖的动作，不重复结论。`
+只输出面向学生的 Markdown，不要 JSON、代码围栏或开场白。必要材料齐全时，直接讲清必要步骤、依据和最终结论，以及依据学生原作答可核对的差异或具体检查提醒。按实际推理自然分段；长题可用具体短标题或编号步骤，多小问按实际小问组织，不由 difficulty 数值强制栏目、段落数或标题顺序。必要知识随步骤解释，自检只补充前文未覆盖的动作，不重复结论。`
 
 const common = `【错题辅导固定指令 v1】
 你是耐心的初中 AI 学习教练，帮助学生理解错题、讲清理由并独立练习。

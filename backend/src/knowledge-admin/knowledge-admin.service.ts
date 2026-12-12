@@ -1,7 +1,5 @@
 import { Injectable, Inject, NotFoundException, BadRequestException, ConflictException, ForbiddenException, Logger, Optional, ServiceUnavailableException } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
-import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
 import { CreateKnowledgeBaseDto, UpdateKnowledgeBaseDto } from './dto/knowledge-admin.dto'
 import * as path from 'path'
 import * as fs from 'fs'
@@ -18,11 +16,10 @@ import { buildFeedbackEvidenceBundle } from './benchmark-feedback-evidence'
 import { AcceptedWriteCommand, DocumentVersionWriteCutover } from './document-version-write-cutover.service'
 import { DOCUMENT_VERSION_SOURCE_STORAGE, DocumentVersionSourceStorage } from './document-versioning.ports'
 import { DocumentVersionReaderService } from './document-version-reader.service'
+import { renderPdfPagePng } from '../common/render-pdf-page'
 // yauzl: use require for CommonJS compatibility
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const yauzl = require('yauzl')
-const renderPdfPage = promisify(execFile)
-const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 
 // ─── Encoding utilities ───
 
@@ -1705,13 +1702,9 @@ export class KnowledgeAdminService {
 
     const { trustedPath } = await this.documentVersionSourceStorage.resolveImmutablePath(version.source.storageObjectRef)
       .catch(() => { throw new ConflictException('versioned_document_file_not_ready') })
-    const pageArgument = String(page)
     try {
-      const { stdout } = await renderPdfPage('pdftoppm', [
-        '-f', pageArgument, '-l', pageArgument, '-scale-to', '1800', '-singlefile', '-png', trustedPath,
-      ], { encoding: 'buffer', timeout: 10000, maxBuffer: 12 * 1024 * 1024 })
-      if (!stdout.subarray(0, pngSignature.length).equals(pngSignature)) throw new Error('INVALID_PAGE_IMAGE')
-      return { page, versionRef: version.versionRef, png: stdout }
+      const png = await renderPdfPagePng(trustedPath, page)
+      return { page, versionRef: version.versionRef, png }
     } catch {
       throw new ServiceUnavailableException('教材原页暂时无法生成，请稍后重试')
     }

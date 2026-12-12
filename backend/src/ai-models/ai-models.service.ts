@@ -4,6 +4,7 @@ import { CreateAiModelDto, UpdateAiModelDto } from './dto/create-ai-model.dto'
 import { encrypt, decrypt, maskApiKey } from '../common/crypto.util'
 import { proxyFetch } from '../common/proxy-fetch'
 import { AdapterRegistry } from './adapters/adapter-registry'
+import { isOpenAiGpt62Model } from './adapters/base/openai-compatible.adapter'
 import { CHAT_COMPLETION_PORT, type ChatCompletionPort } from '../learning-core/ports/chat-completion.port'
 import { STUDENT_V1_SSE_CHAT_GATEWAY_ROUTING, type ChatModelRoute } from '../learning-core/public/v1/chat-model-route'
 import { modelAgentFingerprint, readVerifiedCoachAgentCapability, readVerifiedPhotoAgentCapability } from '../learning-core/coach-agent/coach-agent-capability'
@@ -495,6 +496,13 @@ export class AiModelsService {
 
       const data = await res.json() as any
       const reply = adapter.parseTestConnectionResponse(data)
+      if (provider === 'openai' && isOpenAiGpt62Model(modelCode)) {
+        const expectedModel = modelCode.replace('gpt-6-2-', 'gpt-6.2-')
+        const reportedModel = typeof data?.model === 'string' ? data.model.replace(/-\d{4}-\d{2}-\d{2}$/, '') : ''
+        if (reportedModel !== expectedModel || typeof reply !== 'string' || !reply.trim()) {
+          return { success: false, ...baseResponse, statusCode: res.status, error: '网关未返回指定 GPT‑6.2 模型的正文' }
+        }
+      }
 
       if (reply.includes('连接成功') || reply.includes('success')) {
         return { success: true, ...baseResponse, message: '连接成功' }

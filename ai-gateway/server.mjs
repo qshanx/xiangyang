@@ -475,6 +475,10 @@ function resolveTranscriptionRoute(body) {
 
 function sanitizeRequestBody(body, route) {
   const { apiKey, api_key, providerKey, provider_key, authorization, ...sanitized } = body
+  if (/^gpt-6\.2-(sol|astra)$/.test(route.model)) {
+    const { max_tokens, temperature, top_p, logprobs, top_logprobs, ...compatible } = sanitized
+    return { ...compatible, model: route.model, max_completion_tokens: compatible.max_completion_tokens ?? max_tokens }
+  }
   return { ...sanitized, model: route.model, ...(route.disableThinking ? { thinking: { type: 'disabled' } } : {}) }
 }
 

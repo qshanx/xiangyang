@@ -729,6 +729,54 @@ test('legacy PDF text answers normally but cannot prove a same-version original 
   })
 })
 
+test('同版正文即使无法定位页码也送到普通教练，只有已核实原页才编号和保存', async t => {
+  const question = '只按我选的八上英语教材，第一单元的英文标题是什么？请举出本单元教材里的一种休闲活动。'
+  const identity = { knowledgeBaseId: 11, documentId: 21, documentVersionId: 7, fileName: 'synthetic.pdf', score: 1 }
+  const opening = { ...identity, chunkId: 51, content: 'Unit 1 A Fresh Start', citationUnavailable: true as const }
+  const activity = { ...identity, chunkId: 52, content: 'We practice calligraphy after school.', pageStart: 12, pageEnd: 12 }
+  const source = { ...identity, chunkId: 52, citationLabel: 'S1', documentName: identity.fileName, knowledgeBaseName: '合成教材',
+    fileType: 'pdf', fileHash: 'a'.repeat(64), pageStart: 12, pageEnd: 12, snippet: activity.content }
+  for (const stream of [false, true]) for (const hasPage of [false, true]) {
+    await t.test(`${stream ? '流式补查' : '非流式'} / ${hasPage ? '部分可引用' : '无可引用页'}`, async () => {
+      const f = createFixture(true)
+      const sources = hasPage ? [source] : []
+      const answer = hasPage ? '标题是 A Fresh Start，活动是练书法 [S1]。' : '标题是 A Fresh Start，未核实活动。'
+      const retrieval = (f.service as any).retrieval
+      retrieval.readConversationContext = async () => ({ background: '合成教材', chunks: stream ? [] : [activity] })
+      retrieval.retrieve = async () => [activity]
+      const citations = new SourceCitationService(f.prisma)
+      citations.resolve = async chunks => chunks.length ? [source] : []
+      citations.prepareUnitExamplePages = async () => ({ chunks: hasPage ? [activity, opening] : [opening], sources })
+      Object.assign(f.service, { sourceCitations: citations })
+      const requests: ChatCompletionRequest[] = []
+      const llm = new LlmService(f.prisma, {} as any, {
+        async complete(request) { requests.push(request); return { content: answer } },
+        async *stream(request) { requests.push(request); yield { content: answer } },
+      })
+      f.llm.answerWithModel = (q, chunks, _, options) => llm.answerWithGatewayModel(q, chunks, 'fixture', 256, options)
+      f.llm.answerWithModelStream = (q, chunks, _, options) => llm.answerWithGatewayModelStream(q, chunks, 'fixture', 256, options)
+      if (stream) {
+        const events: any[] = []
+        for await (const event of f.service.streamMessage(41, 8, undefined, { content: question })) events.push(event)
+        assert.equal(events.at(-1).type, 'completed')
+        assert.equal(events.filter(event => event.type === 'text_delta').map(event => event.text).join(''), answer)
+        assert.deepEqual(events.at(-1).sources, sources)
+      } else {
+        const result = await f.service.sendMessage(41, 8, { content: question })
+        assert.deepEqual([result.content, result.sources], [answer, sources])
+      }
+      assert.equal(requests.length, 1)
+      const prompt = String(requests[0].messages[0].content)
+      assert.match(prompt, /Unit 1 A Fresh Start/)
+      assert.equal(prompt.includes(activity.content), hasPage)
+      assert.deepEqual(prompt.match(/\[S\d+\] \[文档:/g) ?? [], hasPage ? ['[S1] [文档:'] : [])
+      assert.equal(prompt.includes('PDF 第 12 页'), hasPage)
+      const saved = (await new StudentChatSessionService(f.prisma, {} as any).listMessages(41, 8)).at(-1)
+      assert.deepEqual([saved?.content, saved?.sources], [answer, sources])
+    })
+  }
+})
+
 test('八上英语纯原页追问用匹配同版正文物理页，摘要或歧义时保留零引用', async (t) => {
   const identity = { knowledgeBaseId: 11, documentId: 21, documentVersionId: 7 }
   const digest = 'a'.repeat(64)
@@ -832,7 +880,7 @@ test('八上英语纯原页追问用匹配同版正文物理页，摘要或歧�
   })
 })
 
-test('普通数学问答先核对同版两条定理的物理页，追问和历史保留实际页码', async () => {
+async function verifyTheoremPagesWithHeading(headingEvidence: 'outline' | 'property-page' | 'ambiguous' | 'exercise-only' | 'inline-before-theorem') {
   const f = createFixture(true)
   const document = {
     id: 90120, knowledgeBaseId: 11, fileName: '【教材】八年级下册数学合成.pdf',
@@ -840,7 +888,13 @@ test('普通数学问答先核对同版两条定理的物理页，追问和历�
     knowledgeBase: { id: 11, name: '合成数学' }, _count: { chunks: 4 },
   }
   const pages = [
-    { pageNumber: 10, content: '6.1 菱形的性质与判定\n菱形是平行四边形，其对角线互相平分。\n定理 菱形的对角线互相垂直。' },
+    { pageNumber: 10, content: [
+      ...(headingEvidence === 'exercise-only' || headingEvidence === 'inline-before-theorem' ? [] : ['6.1 菱形的性质与判定']),
+      ...(headingEvidence === 'ambiguous' ? ['6.2 矩形的性质与判定'] : []),
+      '菱形是平行四边形，其对角线互相平分。',
+      headingEvidence === 'inline-before-theorem' ? '6.1 菱形的性质与判定 定理 菱形的对角线互相垂直。' : '定理 菱形的对角线互相垂直。',
+      ...(headingEvidence === 'exercise-only' ? ['随堂练习', '6.1 菱形的性质与判定'] : []),
+    ].join('\n') },
     { pageNumber: 12, content: '判定定理 对角线互相垂直的平行四边形是菱形。' },
     { pageNumber: 13, content: '随堂练习：用菱形的性质与判定解释对角线是否垂直。' },
     { pageNumber: 33, content: '第六章复习：菱形，两条对角线，性质和判定。' },
@@ -848,7 +902,7 @@ test('普通数学问答先核对同版两条定理的物理页，追问和历�
   const outlines = [{
     documentId: document.id, chapterLabel: '第六章', chapterTitle: '特殊平行四边形', pageStart: 9, pageEnd: 32,
     sections: [
-      { sectionTitle: '菱形的性质与判定', sectionCode: '6-1', sectionNo: '6.1', pageNumber: 10 },
+      { sectionTitle: '菱形的性质与判定', sectionCode: '6-1', sectionNo: '6.1', pageNumber: headingEvidence === 'outline' ? 10 : undefined },
       { sectionTitle: '矩形的性质与判定', sectionCode: '6-2', sectionNo: '6.2', pageNumber: 14 },
     ],
   }]
@@ -901,7 +955,11 @@ test('普通数学问答先核对同版两条定理的物理页，追问和历�
 
   const follow = await ask(followUp)
   assert.match(follow.content, /性质见 PDF 物理第 10 页.*\n判定见 PDF 物理第 12 页/)
-  assert.match(follow.content, /菱形的性质与判定/)
+  if (headingEvidence === 'outline') assert.match(follow.content, /^教材小节：菱形的性质与判定/u)
+  else if (headingEvidence === 'property-page') {
+    assert.match(follow.content, /^PDF 物理第 10 页的小节标题：菱形的性质与判定/u)
+    assert.deepEqual(follow.sources?.map(source => source.section), ['菱形的性质与判定', undefined])
+  } else assert.doesNotMatch(follow.content, /小节标题|菱形的性质与判定|矩形的性质与判定/u)
   assert.deepEqual(originals(follow.sources), expected)
   assert.equal(f.calls.length, 1, '追问原页直接使用已核实的页码')
   const restored = (await new StudentChatSessionService(f.prisma, {} as any).listMessages(41, 8))
@@ -926,6 +984,14 @@ test('普通数学问答先核对同版两条定理的物理页，追问和历�
   assert.equal(theoremPageQuestion('在《九下数学教材》中，菱形的对角线有什么性质和判定？', []), undefined)
   assert.equal(theoremPageQuestion('第九章讲的菱形对角线有什么性质和判定？', []), undefined)
   assert.equal(theoremPageQuestion('菱形有哪些性质和判定？', []), undefined)
+}
+
+test('普通数学问答先核对同版两条定理的物理页，追问和历史保留实际页码', async t => {
+  await t.test('目录落在两条定理同一小节', () => verifyTheoremPagesWithHeading('outline'))
+  await t.test('目录无物理起页，只报性质原页的明确小节标题', () => verifyTheoremPagesWithHeading('property-page'))
+  await t.test('性质原页有冲突的小节标题，只报告已验证页码', () => verifyTheoremPagesWithHeading('ambiguous'))
+  await t.test('性质原页只有练习标题，只报告已验证页码', () => verifyTheoremPagesWithHeading('exercise-only'))
+  await t.test('同一行的定理前缀不能充当独立小节标题', () => verifyTheoremPagesWithHeading('inline-before-theorem'))
 })
 
 test('原有非 PAGE 结构化数学索引继续使用已支持的检索及追问', async () => {
@@ -1507,6 +1573,59 @@ for (const streaming of [false, true]) {
     assert.doesNotMatch(JSON.stringify(call.options.historyMessages), /旧首图条件|最初上传图片的识别快照/)
   })
 }
+
+test('单册教材明确学习和数值追问直接开始教学流，不等报告模型返回', async () => {
+  const f = createFixture(true)
+  const events: string[] = []
+  ;(f.service as any).reportTool = { route: async () => {
+    events.push('报告开始')
+    await new Promise<void>(resolve => setImmediate(resolve))
+    events.push('报告返回')
+    return null
+  } }
+  const questions = [
+    '我想学三角形的三边关系', '如果两边分别是 3 和 4，第三边可以等于 7 吗？为什么？',
+    '请带我复习勾股定理。', '若两条边长为 2.5 和 6，第三条边能大于 9 吗？',
+  ]
+  for (const content of questions) {
+    let text = ''
+    for await (const event of f.service.streamMessage(41, 8, '小满', { content })) {
+      if (event.type === 'text_delta') {
+        if (!text) events.push('教学正文')
+        text += event.text
+      }
+      if (event.type === 'completed') assert.equal(event.content, text)
+    }
+    assert.equal(text, '这是普通对话回答。')
+    assert.equal(f.messages.at(-1).content, text)
+  }
+  assert.deepEqual(events, questions.map(() => '教学正文'))
+  assert.deepEqual(f.calls.map(c => [c.kind, c.question]), questions.map(q => ['stream', q]))
+  for (const call of f.calls) assert.match(call.options.conversationBackground, /测试教材背景/)
+})
+
+test('单册教材报告及混合、歧义请求和非普通单册场景仍先经过报告工具', async () => {
+  const study = '我想学三角形的三边关系'
+  const requests = [
+    { content: '帮我生成一份数学学习报告' }, { content: '把刚才那份的日期改一下' },
+    { content: '好了没？' }, { content: '为什么？' }, { content: '我想学如何写报告的格式' },
+    { content: study + '，请顺便整理成 Word' }, { content: '我想学报告中的函数关系' },
+    { content: '若两边是 4 和 5，第三边能等于 9 吗？请写进总结。' },
+    { content: study, attachments: [{ type: 'image', url: '/uploads/chat/1-2.png' }] },
+    { content: study, learningMode: true }, { content: study, selected: '[]' }, { content: study, selected: '[11,12]' },
+  ]
+  for (const { selected, ...request } of requests) {
+    const f = createFixture(true)
+    if (selected) f.session.selectedKbIds = selected
+    let routes = 0
+    ;(f.service as any).reportTool = { route: async () => { routes++; return { content: '请明确报告范围' } } }
+    f.prisma.chatMessage.update = async ({ where, data }: any) => Object.assign(f.messages.find(m => m.id === where.id), data)
+    for await (const _ of f.service.streamMessage(41, 8, '小满', request as any)) {}
+    assert.equal(routes, 1, JSON.stringify(request))
+    assert.equal(f.calls.length, 0)
+    assert.equal(f.messages.at(-1).content, '请明确报告范围')
+  }
+})
 
 test('报告工具判断为普通聊天后，非流式入口仍使用原普通模型路径', async () => {
   const fixture = createFixture()

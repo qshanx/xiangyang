@@ -5,6 +5,9 @@ import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/cha
 import { modelAgentFingerprint } from '../src/learning-core/coach-agent/coach-agent-capability'
 import { syntheticAgentEvidence } from './fixtures/coach-agent-evidence'
 import { WrongQuestionConversationSession } from '../src/student/wrong-question-conversation'
+import { DeepSeekAdapter } from '../src/ai-models/adapters/providers/deepseek.adapter'
+import { encrypt } from '../src/common/crypto.util'
+import type { ProxyFetchOptions } from '../src/common/proxy-fetch'
 
 test('原生错题对话的拍题来源保留官方模型限制，并使用已验证的 Agent 呈现协议', async () => {
  const model:any={id:17,isActive:1,provider:'deepseek',modelCode:'deepseek-flash',apiEndpoint:'https://api.deepseek.com/v1/chat/completions'}
@@ -98,6 +101,22 @@ function fixture(value: any) {
  const service=new StudentWrongQuestionAiAnalysisService({aiModel:{findMany:async()=>[{provider:'openai',modelCode:'fixture'}]}} as any,{} as any,{complete:async(request:any)=>{calls.push(request);return{content:JSON.stringify(value)}}} as any,{resolve:()=> 'fixture'} as any)
  return{service,calls}
 }
+test('错题严格 JSON 不继承可见排版，独立拍题和回滚沿用原模板', async t => {
+ const key = 'WRONG_COACH_PRESENTATION_V1_ENABLED'
+ const previous = process.env[key]
+ t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous })
+ for (const enabled of [false, true]) {
+  process.env[key] = String(enabled)
+  for (const kind of ['wrong-question', 'photo-session'] as const) {
+   const f = fixture({knowledge:'知识',solution:'过程和答案',pitfalls:'易错点',check:'检查',reply:'合成回答'})
+   await f.service.learningMap({}, false, undefined, kind)
+   await f.service.discussLearning({mode:'guide',messages:[{role:'user',content:'合成追问'}]}, false, kind)
+   assert.equal(f.calls.length, 2)
+   for (const call of f.calls) assert.equal(call.messages[0].content.includes('【教学回复排版】'), !enabled || kind === 'photo-session')
+  }
+ }
+})
+
 test('没有学生过程的追问不猜具体错因，错误质疑要求重新核验而不迎合', async () => {
  const f=fixture({reply:'x=10不满足原方程。请说说你怎样计算。'})
  const messages=[{role:'assistant',content:'原题2(x+3)=14。'},{role:'user',content:'我答x=10，你同意吗？'}]
@@ -325,3 +344,149 @@ test('错题本对话在网关开启时复用学生 AI 教练的已映射模型�
  assert.ok(calls.every(call=>call.modelAlias==='student-coach'))
  assert.ok(queries.every(query=>query.where.allowStudentSelect===1))
 })
+
+
+const photoMapImage = { mimeType: 'image/png', data: Buffer.from('synthetic original image') }
+const photoMapText = '先从原图核对阴影的边界，再分解区域求面积。完整题面可用时才得出结论。'
+const photoMapDone = 'data: [DONE]\n\n'
+
+function officialPhotoMap(reply: (attempt: number, options?: ProxyFetchOptions) => Response) {
+  process.env.ENCRYPTION_KEY ||= 'photo-map-test-only-encryption-key-32'
+  const destination = 'https://api.deepseek.com/v1/chat/completions'
+  const model = { id: 9, provider: 'deepseek', modelCode: 'deepseek-flash', apiEndpoint: destination,
+    isActive: 1, allowStudentSelect: 1, connectionStatus: 1, encryptedApiKey: encrypt('synthetic-photo-map-key') }
+  const models = [model, { ...model, id: 10, encryptedApiKey: encrypt('synthetic-backup-model-key') }]
+  const calls: Array<{ url: string; options?: ProxyFetchOptions; body: any }> = []
+  const service = new StudentWrongQuestionAiAnalysisService({
+    aiModel: { findMany: async ({ where }: any) => models.filter(item => item.provider === where.provider && item.modelCode === where.modelCode) }, $executeRaw: async () => 1,
+  } as any, { get: () => new DeepSeekAdapter() } as any, {} as any, ChatGatewayRouting.disabled(), async (url, options) => {
+    calls.push({ url, options, body: JSON.parse(String(options?.body)) })
+    return reply(calls.length, options)
+  })
+  const events: any[] = []
+  const run = async (kind: 'photo-session' | 'wrong-question' = 'photo-session', image?: typeof photoMapImage, signal?: AbortSignal) => {
+    for await (const event of service.learningMapStream({ title: '如图求阴影部分面积' }, true, signal, undefined, image, kind)) events.push(event)
+  }
+  return { calls, events, run, service }
+}
+
+test('带原图的拍题学习地图遇到空流，原模型同一消息非流式补救一次', async () => {
+  const f = officialPhotoMap(attempt => attempt === 1 ? new Response(photoMapDone)
+    : Response.json({ choices: [{ message: { content: photoMapText } }] }))
+  await f.run('photo-session', photoMapImage)
+  assert.deepEqual(f.events.at(-1), { type: 'completed', content: photoMapText })
+  assert.equal(f.calls.length, 2)
+  const [stream, completion] = f.calls
+  assert.equal(stream.url, completion.url)
+  assert.equal(stream.body.model, completion.body.model)
+  assert.deepEqual(stream.body.messages, completion.body.messages)
+  assert.deepEqual(stream.body.messages[1].content[1], { type: 'image_url', image_url: { url: 'data:image/png;base64,' + photoMapImage.data.toString('base64') } })
+  assert.deepEqual(stream.options?.headers, completion.options?.headers)
+  assert.equal(stream.body.stream, true)
+  assert.notEqual(completion.body.stream, true)
+})
+
+test('拍题学习地图的空流补救不会用于已露出的回复、未授权请求、错题本或无图', async () => {
+  const partial = 'data: ' + JSON.stringify({ choices: [{ delta: { content: '已展示但未完成的原题回复。' } }] }) + '\n\n'
+  for (const [reply, kind, image, failure] of [
+    [() => new Response(partial), 'photo-session', photoMapImage, 'incomplete_stream'],
+    [() => new Response(null, { status: 401 }), 'photo-session', photoMapImage, 'upstream_http'],
+    [() => new Response(photoMapDone), 'wrong-question', photoMapImage, 'empty_content'],
+    [() => new Response(photoMapDone), 'photo-session', undefined, 'empty_content'],
+  ] as const) {
+    const f = officialPhotoMap(reply)
+    await assert.rejects(() => f.run(kind, image), { failure })
+    assert.equal(f.calls.length, 1)
+    assert.ok(f.events.every(event => event.type !== 'completed'))
+  }
+})
+
+test('拍题空流补救取消、再次失败或正文不完整时不换模型也不公布', async () => {
+  const stop = new AbortController()
+  const cancelled = officialPhotoMap(attempt => {
+    if (attempt === 1) return new Response(photoMapDone)
+    stop.abort()
+    return Response.json({ choices: [{ message: { content: photoMapText } }] })
+  })
+  await assert.rejects(() => cancelled.run('photo-session', photoMapImage, stop.signal), { name: 'AbortError' })
+  assert.equal(cancelled.calls.length, 2)
+  assert.equal(cancelled.calls[1].options?.signal?.aborted, true)
+  assert.deepEqual(cancelled.events, [])
+
+  for (const [response, error] of [
+    [() => new Response(null, { status: 503 }), /API错误/],
+    [() => Response.json({ choices: [{ message: { content: '仍未完成的教学说明，其数学部分缺少结束定界符：$a+b' } }] }), /学习地图内容不完整/],
+  ] as const) {
+    const failed = officialPhotoMap(attempt => attempt === 1 ? new Response(photoMapDone) : response())
+    await assert.rejects(() => failed.run('photo-session', photoMapImage), error)
+    assert.equal(failed.calls.length, 2)
+    assert.deepEqual(failed.events, [])
+  }
+})
+
+
+test('拍题空流耗尽原有指导时限后不再发请求', async t => {
+  let elapsed = 0
+  t.mock.method(performance, 'now', () => elapsed)
+  const f = officialPhotoMap(() => {
+    elapsed = 90_000
+    return new Response(photoMapDone)
+  })
+  await assert.rejects(() => f.run('photo-session', photoMapImage), { failure: 'empty_content' })
+  assert.equal(f.calls.length, 1)
+  assert.deepEqual(f.events, [])
+})
+
+async function checkedPhotoReply(question: object, response: object, streaming: boolean) {
+  const content = JSON.stringify(response)
+  const f = officialPhotoMap(() => streaming
+    ? new Response('data: ' + JSON.stringify({ choices: [{ delta: { content }, finish_reason: 'stop' }] }) + '\n\n' + photoMapDone)
+    : Response.json({ choices: [{ message: { content } }] }))
+  let map = ''
+  if (streaming) {
+    for await (const event of f.service.learningMapStream(question, true, undefined, undefined, photoMapImage, 'photo-session')) f.events.push(event)
+    map = f.events.at(-1)?.content
+    assert.equal(f.events.filter(e => e.type === 'delta').map(e => e.content).join(''), map)
+  } else map = await f.service.learningMap(question, true, photoMapImage)
+  assert.equal(f.calls.length, 1)
+  assert.match(f.calls[0].body.messages[1].content[1].image_url.url, /^data:image\/png;base64,/)
+  return map
+}
+
+for (const streaming of [true, false]) {
+  test('#938 同页其他文章和学生勾选不代替阅读依据，有对应原文才讲解 ' + streaming, async () => {
+    const question = { sourceCheck: 'passage', title: 'Where does Lily live?', options: [{ label: 'A', content: 'In a town.' }, { label: 'B', content: 'On a farm.' }] }
+    for (const quote of [null, 'In a town.', question.title, 'Ben has a new red bike.']) {
+      const missing = await checkedPhotoReply(question, { quote, option: 'A', solution: '原文不在图中，但你选择 A 和标准答案一致，回答正确。' }, streaming)
+      assert.match(missing, /补拍.*原文/)
+      assert.doesNotMatch(missing, /回答正确|标准答案|选择 A|quote/)
+    }
+    const available = await checkedPhotoReply(question, { quote: 'Lily lives on a farm near a river.', option: 'B', solution: '原文中的 on a farm 指在农场，回答了地点问题。' }, streaming)
+    assert.match(available, /Lily lives on a farm/)
+    assert.match(available, /B/)
+    assert.doesNotMatch(available, /补拍/)
+  })
+
+  test('#938 从两弧端点和着色区域计算，不能照抄模型的双四分之一弧结论 ' + streaming, async () => {
+    const question = { sourceCheck: 'shaded-geometry', title: '求图中阴影部分的周长和面积。' }
+    const value = { squareSide: 8, unit: 'cm', diameter: ['BR', 'TR'], quarterCenter: 'TR', quarterEnds: ['BR', 'TL'],
+      shading: 'outside_quarter_plus_semidisk', solution: '两条四分之一圆弧围成梭形，所以只需求出两个扇形相交的面积。' }
+    const result = await checkedPhotoReply(question, value, streaming)
+    assert.match(result, /右边.*直径/)
+    assert.match(result, /半圆/)
+    assert.match(result, /24\s*\+\s*8π/)
+    assert.match(result, /64\s*[-−]\s*8π/)
+    assert.doesNotMatch(result, /梭形|squareSide/)
+    await assert.rejects(checkedPhotoReply(question, { ...value, diameter: ['TL', 'BR'] }, streaming), /端点/)
+    await assert.rejects(checkedPhotoReply(question, { ...value, shading: 'other' }, streaming), /端点/)
+    for (const solution of ['阴影是梭形，由两条四分之一圆弧组成，周长等于两条弧的长度之和。', '两条四分之一圆弧构成梭形，直接把两条弧长相加。']) {
+      await assert.rejects(checkedPhotoReply(question, { ...value, shading: 'other', solution }, streaming), /端点/)
+    }
+    const lens = { shading: 'lens', lensCenters: ['TR', 'BL'], lensEnds: ['TL', 'BR'], solution: value.solution }
+    assert.equal(await checkedPhotoReply(question, lens, streaming), lens.solution)
+    const withSide = '两条四分之一圆弧和正方形上方的一段直边共同围住阴影，不是梭形，周长还需要计入这条直边。'
+    assert.equal(await checkedPhotoReply(question, { shading: 'other', solution: withSide }, streaming), withSide)
+    const other = '图中仅有一个三角形阴影，先量出底和相应的高，用底乘高除以二得到面积。'
+    assert.equal(await checkedPhotoReply(question, { shading: 'other', solution: other }, streaming), other)
+  })
+}

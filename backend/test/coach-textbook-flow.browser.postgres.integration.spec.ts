@@ -2,7 +2,7 @@ import 'reflect-metadata'
 import { strict as assert } from 'node:assert'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -13,13 +13,13 @@ import { startTextbookBrowserFixture } from './fixtures/coach-textbook-flow-serv
 
 const database = process.env.TEXTBOOK_PDF_FLOW_TEST_URL
 const questions = [
-  '只按教材回答，八上英语第一单元的英文标题是什么？请举出本单元教材里的一种休闲活动。',
+  '只按我选的八上英语教材，第一单元的英文标题是什么？请举出本单元教材里的一种休闲活动。',
   '刚才的单元标题和“练书法”这个例子，分别在这本教材的哪一页？请给我能点开核对的同版 PDF 原页。',
   '教材有没有给出火星第一个游乐场的开园日期？',
   '只按这本英语教材 PDF 物理第 6 页回答，这页课文讲的是哪一种活动？',
   '只按这本英语教材 PDF 物理第 7 页回答，本页讲了什么？',
 ]
-const title = 'UNIT 1 A Fresh Start. Section A.'
+const title = 'Ready? UNIT A Fresh Start 1 A Fresh Start 1'
 const activity = 'The class practises calligraphy after school.'
 const eight = ['Title page of this synthetic school book.', title, activity, 'A lesson on measuring rainfall.',
   'UNIT 2 School Days. Section A.', 'A lesson on collecting shells on the shore.']
@@ -84,7 +84,7 @@ test('student automatically uses the uploaded edition, opens and reopens grounde
   await db.aiModel.create({ data: { name: 'synthetic', displayName: '合成模型', provider: 'ollama',
     modelCode: 'synthetic', maxTokensLimit: 1024, encryptedApiKey: 'unused-test-value', isDefault: 1, allowStudentSelect: 1, connectionStatus: 1 } })
   const modelInputs: Array<{ kbIds: number[]; versionIds: number[]; suppliedPages: number[]; titleFound: boolean; activityFound: boolean }> = []
-  const model = { async answerWithModelStream(question: string, chunks: Array<{ content: string; documentVersionId: number; knowledgeBaseId: number; pageStart?: number }>) {
+  const model = { async answerWithModelStream(question: string, chunks: Array<{ content: string; documentVersionId: number; knowledgeBaseId: number; pageStart?: number; citationUnavailable?: true }>) {
     const titleLabel = chunks.findIndex(chunk => chunk.content.includes(title)) + 1
     const exampleLabel = chunks.findIndex(chunk => chunk.content.includes(activity)) + 1
     modelInputs.push({ kbIds: [...new Set(chunks.map(chunk => chunk.knowledgeBaseId))],
@@ -97,13 +97,27 @@ test('student automatically uses the uploaded edition, opens and reopens grounde
         else yield '这一页写了在海边收集 ' + /collecting (\w+) on the shore/i.exec(chunks[match].content)![1] + '。[S' + (match + 1) + ']'
       } else if (question.includes('火星') || !titleLabel || !exampleLabel) yield '本册教材没有给出这个问题的依据。'
       else {
-        yield '第一单元的英文标题是 A Fresh Start。[S' + titleLabel + ']'
+        const opening = chunks[titleLabel - 1]
+        assert.equal(Boolean(opening.citationUnavailable), !opening.pageStart)
+        yield '第一单元的英文标题是 A Fresh Start。' + (opening.citationUnavailable ? '' : '[S' + titleLabel + ']')
         yield '一种休闲活动是练书法（practice calligraphy）。[S' + exampleLabel + ']'
       }
     }
     return { stream: stream(), sources: [] }
   } }
-  const { app, token, wireFailures } = await startTextbookBrowserFixture(db, root, model, vector)
+  let conflictingOpeningVersion: number | undefined
+  // Corrupt only the page metadata received by the citation reader.
+  // The uploaded PDF and its ready artifacts stay immutable throughout.
+  const citationReader = db.$extends({ query: { documentVersionBlock: {
+    async findMany({ args, query }) {
+      const blocks = await query(args)
+      if (!conflictingOpeningVersion || args.where?.documentVersionId !== conflictingOpeningVersion) return blocks
+      return blocks.map(block => block.content?.includes(title)
+        ? { ...block, source: { pageNumber: 1, pageStart: 1, pageEnd: 1, sourcePages: [1] } }
+        : block)
+    },
+  } } }) as unknown as PrismaClient
+  const { app, token, wireFailures } = await startTextbookBrowserFixture(db, root, model, vector, citationReader)
   closeServer = () => app.close()
   const base = await app.getUrl()
   const headers = { authorization: 'Bearer ' + token(admin, 'admin_super') }
@@ -111,7 +125,7 @@ test('student automatically uses the uploaded edition, opens and reopens grounde
     const start = performance.now()
     const bytes = await pdf(pages), form = new FormData()
     form.append('source', new Blob([bytes], { type: 'application/pdf' }), 'synthetic-' + id + '.pdf')
-    const toc = [{ title: pages[1].replace('. Section A.', ''), page: 2 }, { title: pages[4].replace('. Section A.', ''), page: 5 }]
+    const toc = [{ title: pages[1] === title ? 'UNIT 1 A Fresh Start' : pages[1].replace('. Section A.', ''), page: 2 }, { title: pages[4].replace('. Section A.', ''), page: 5 }]
     if (thirdHeading) toc.push({ title: thirdHeading, page: 6 })
     form.append('toc', JSON.stringify(toc))
     const response = await fetch(base + '/api/knowledge-admin/' + id + '/documents/textbook-pdf', { method: 'POST', headers, body: form })
@@ -132,6 +146,41 @@ test('student automatically uses the uploaded edition, opens and reopens grounde
   }
   const wrong = await upload(distractor.id, seven)
   const edition = await upload(expected.id, eight)
+  await t.test('physical page reads preserve student role, active material, exact version and stored bytes', async () => {
+    const pageUrl = new URL(`/api/student/sources/${edition.id}/pages/2`, base)
+    pageUrl.searchParams.set('fileHash', edition.sha256)
+    pageUrl.searchParams.set('documentVersionId', String(edition.versionId))
+    const learnerHeaders = { authorization: 'Bearer ' + token(student, 'student') }
+    assert.equal((await fetch(pageUrl)).status, 401)
+    assert.equal((await fetch(pageUrl, { headers })).status, 403)
+    const noVersion = new URL(pageUrl)
+    noVersion.searchParams.delete('documentVersionId')
+    assert.equal((await fetch(noVersion, { headers: learnerHeaders })).status, 400)
+    const wrongVersion = new URL(pageUrl)
+    wrongVersion.searchParams.set('documentVersionId', String(wrong.versionId))
+    assert.equal((await fetch(wrongVersion, { headers: learnerHeaders })).status, 404)
+    const wrongHash = new URL(pageUrl)
+    wrongHash.searchParams.set('fileHash', '0'.repeat(64))
+    assert.equal((await fetch(wrongHash, { headers: learnerHeaders })).status, 404)
+    await db.knowledgeBase.update({ where: { id: expected.id }, data: { isActive: 0 } })
+    try {
+      assert.equal((await fetch(pageUrl, { headers: learnerHeaders })).status, 404)
+    } finally {
+      await db.knowledgeBase.update({ where: { id: expected.id }, data: { isActive: 1 } })
+    }
+    const version = await db.knowledgeDocumentVersion.findUniqueOrThrow({ where: { id: edition.versionId }, include: { source: true } })
+    assert.ok(version.source)
+    const file = join(root, 'sources', version.source.storageObjectRef)
+    const original = await readFile(file)
+    const corrupted = Buffer.from(original)
+    corrupted[corrupted.length - 3] ^= 1
+    await writeFile(file, corrupted)
+    try {
+      assert.equal((await fetch(pageUrl, { headers: learnerHeaders })).status, 404)
+    } finally {
+      await writeFile(file, original)
+    }
+  })
   const puppeteer = require('../../frontend/node_modules/puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
     headless: true, args: ['--no-sandbox', '--disable-background-networking'] })
@@ -167,7 +216,7 @@ test('student automatically uses the uploaded edition, opens and reopens grounde
     } finally { await isolated.close() }
   })
   const page = await openStudentPage(browser)
-  const createBodies: any[] = [], opened: Array<{ physicalPage: number; sha256: string }> = [], usefulMs: number[] = []
+  const createBodies: any[] = [], opened: Array<{ physicalPage: number; sha256: string; visibleMs: number; pageBytes: number }> = [], usefulMs: number[] = []
   const requestedSources: URL[] = [], faults: string[] = [], streamEvents: string[] = []
   page.on('request', (req: any) => {
     const url = new URL(req.url())
@@ -196,29 +245,49 @@ test('student automatically uses the uploaded edition, opens and reopens grounde
     assert.ok(usefulMs[index] <= 5000, 'useful response took ' + usefulMs[index] + 'ms')
   }
   const recordRun = process.env.TEXTBOOK_PDF_FLOW_RECORD === '1'
-  async function openTurnPages(index: number, physicalPages = [2, 3]) {
-    const answers = await page.$$('.message-row.assistant')
+  async function openTurnPages(index: number, physicalPages = [2, 3], activePage = page, accessRequests = requestedSources) {
+    const answers = await activePage.$$('.message-row.assistant')
     const cards = await answers[index].$$('.source-card')
     assert.equal(cards.length, physicalPages.length)
     for (const [offset, p] of physicalPages.entries()) {
-      const pending = browser.waitForTarget((target: any) => target.url().startsWith(base + '/api/student/source-files/') && target.url().endsWith('#page=' + p), { timeout: 10_000 })
+      const originalRequests = accessRequests.length
+      const pageResponse = activePage.waitForResponse((response: any) => new URL(response.url()).pathname === `/api/student/sources/${edition.id}/pages/${p}`)
+      const clickedAt = performance.now()
       await cards[offset].click()
+      const preview = await pageResponse
+      assert.equal(preview.status(), 200)
+      assert.equal(preview.headers()['content-type'], 'image/png')
+      assert.equal(preview.headers()['cache-control'], 'private, no-store')
+      assert.equal(new URL(preview.url()).searchParams.get('documentVersionId'), String(edition.versionId))
+      assert.equal(new URL(preview.url()).searchParams.get('fileHash'), edition.sha256)
+      await activePage.waitForFunction((physical: number) => {
+        const image = document.querySelector<HTMLImageElement>('.coach-source-page-image')
+        return image && image.naturalWidth > 0 && image.alt.includes(String(physical)) && image.getBoundingClientRect().width > 0
+      }, {}, p)
+      const visibleMs = Math.round(performance.now() - clickedAt)
+      if (recordRun) await activePage.screenshot({ path: join(output, `physical-${p}-${opened.length}.png`) })
+      assert.equal(accessRequests.length, originalRequests, 'single-page reading does not request a whole-file ticket')
+      const pending = browser.waitForTarget((target: any) => target.url().startsWith(base + '/api/student/source-files/') && target.url().endsWith('#page=' + p), { timeout: 10_000 })
+      await activePage.locator('aria/打开完整 PDF').click()
       const target = await pending
       if (recordRun) await sleep(450)
       const url = new URL(target.url())
       assert.equal(url.pathname, '/api/student/source-files/' + edition.id)
-      const signedFor = requestedSources.at(-1)!
+      const signedFor = accessRequests.at(-1)!
       assert.equal(signedFor.searchParams.get('documentVersionId'), String(edition.versionId))
       assert.equal(signedFor.searchParams.get('fileHash'), edition.sha256)
       const download = await fetch(url)
       assert.equal(download.headers.get('content-type'), 'application/pdf')
       const received = Buffer.from(await download.arrayBuffer())
       assert.equal(hash(received), edition.sha256)
+      const rendered = execFileSync('pdftoppm', ['-f', String(p), '-l', String(p), '-scale-to', '1800', '-singlefile', '-png', '-'], { input: received })
+      const previewBytes = Buffer.from(await preview.buffer())
+      assert.deepEqual(previewBytes, rendered, 'the visible page comes from the exact original PDF physical page')
       const physicalText = execFileSync('pdftotext', ['-f', String(p), '-l', String(p), '-', '-'], { input: received, encoding: 'utf8' }).trim()
       assert.equal(physicalText, eight[p - 1])
-      opened.push({ physicalPage: p, sha256: hash(received) })
+      opened.push({ physicalPage: p, sha256: hash(received), visibleMs, pageBytes: previewBytes.length })
       await (await target.page())?.close()
-      await page.bringToFront()
+      await activePage.bringToFront()
     }
   }
   const recording = recordRun ? await page.screencast({ path: join(output, 'student-flow.webm'), fps: 12 }) : undefined
@@ -301,6 +370,60 @@ test('student automatically uses the uploaded edition, opens and reopens grounde
     await page.waitForFunction(() => Array.from(document.querySelectorAll('.message-row.assistant .msg-text')).at(-1)?.textContent?.includes('没有找到可核对的同版 PDF 指定原页'))
     assert.equal((await (await page.$$('.message-row.assistant'))[4].$$('.source-card')).length, 0)
     assert.deepEqual((await rows())[4], last)
+    await t.test('ordinary English answer survives an opening-page conflict and the original follow-up can reopen the verified PDF', async () => {
+      const isolated = await browser.createBrowserContext()
+      try {
+        conflictingOpeningVersion = edition.versionId
+        const studentPage = await openStudentPage(isolated)
+        await studentPage.goto(base + '/student/ai-teacher', { waitUntil: 'domcontentloaded' })
+        const accessUrls: URL[] = []
+        studentPage.on('request', (request: any) => {
+          const url = new URL(request.url())
+          if (url.pathname.endsWith('/access-url')) accessUrls.push(url)
+        })
+        const timings: number[] = []
+        const ask = async (question: string, position: number) => {
+          await studentPage.waitForSelector('.chat-input:not(:disabled)', { visible: true })
+          await studentPage.type('.chat-input', question)
+          const start = performance.now()
+          await studentPage.click('.send-btn:not(:disabled)')
+          await studentPage.waitForFunction((index: number) => {
+            const reply = document.querySelectorAll('.message-row.assistant .msg-text')[index]?.textContent
+            return Boolean(reply?.trim()) && !document.querySelector('.stop-btn')
+          }, {}, position)
+          timings.push(Math.round(performance.now() - start))
+          return await studentPage.$$eval('.message-row.assistant .msg-text', (elements: Element[], i: number) => elements[i].textContent || '', position)
+        }
+        const first = await ask(questions[0], 0)
+        assert.match(first, /A Fresh Start.*练书法/s)
+        assert.doesNotMatch(first, /\[S2\]|物理第\s*[12]\s*页/)
+        const firstRow = (await studentPage.$$('.message-row.assistant'))[0]
+        assert.equal((await firstRow.$$('.source-card')).length, 1)
+        assert.deepEqual(modelInputs.at(-1), { kbIds: [expected.id], versionIds: [edition.versionId],
+          suppliedPages: [3], titleFound: true, activityFound: true })
+
+        conflictingOpeningVersion = undefined
+        const follow = await ask(questions[1], 1)
+        assert.match(follow, /物理第 2 页.*物理第 3 页/s)
+        const visible = async () => studentPage.$$eval('.message-row.assistant .msg-text', (elements: Element[]) => elements.map(el => el.textContent))
+        const before = await visible()
+        for (const refreshed of [false, true]) {
+          if (refreshed) {
+            await studentPage.reload({ waitUntil: 'domcontentloaded' })
+            await studentPage.waitForFunction(() => document.querySelectorAll('.source-card').length === 3)
+            assert.deepEqual(await visible(), before)
+          }
+          const responses = await studentPage.$$('.message-row.assistant')
+          assert.equal((await responses[0].$$('.source-card')).length, 1)
+          await openTurnPages(1, [2, 3], studentPage, accessUrls)
+        }
+        assert.ok(timings.every(value => value <= 5000), JSON.stringify(timings))
+        t.diagnostic('original prompts: visible and settled in ' + timings.join('ms / ') + 'ms; PDF 2/3 reopened after refresh')
+      } finally {
+        conflictingOpeningVersion = undefined
+        await isolated.close()
+      }
+    })
     const savedBeforePublication = await rows()
     const successor = await upload(expected.id, eight, 'Activity appendix')
     assert.equal(successor.id, edition.id)

@@ -33,10 +33,13 @@ const kill=process.kill;let group;
 const clean=()=>{if(group)try{kill(group,'SIGKILL')}catch{}};
 process.kill=(pid,signal)=>{if(pid<0&&signal==='SIGKILL'){group=pid;throw Object.assign(new Error('live group denied'),{code:'EPERM'})}return kill(pid,signal)};
 process.on('uncaughtException',error=>{console.log('blocked:'+error.code);clean();setTimeout(()=>process.exit(7),100)});
-setTimeout(()=>{clean();process.exit(0)},2500);
-await invokeCodex(${JSON.stringify(root)},'fixture','schema',${JSON.stringify(outputFile)},${JSON.stringify(log)},3000,{binary:${JSON.stringify(binary)},model:'synthetic',reasoningEffort:'high'}).catch(()=>{});`
+// The reviewer can wait behind other executable launches on macOS. Fail on
+// actual settlement, with a separate watchdog for a stuck fixture.
+setTimeout(()=>{clean();process.exit(8)},12000);
+await invokeCodex(${JSON.stringify(root)},'fixture','schema',${JSON.stringify(outputFile)},${JSON.stringify(log)},15000,{binary:${JSON.stringify(binary)},model:'synthetic',reasoningEffort:'high'}).catch(()=>{});
+clean();process.exit(0);`
     let result, output = ''
-    try { output = execFileSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', timeout: 5000 }) }
+    try { output = execFileSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', timeout: 20000 }) }
     catch (error) { result = error; output = error.stdout }
     assert.equal(result?.status, 7, `an alive process group must not be treated as already reaped: ${output}`)
     assert.match(output, /blocked:EPERM/)

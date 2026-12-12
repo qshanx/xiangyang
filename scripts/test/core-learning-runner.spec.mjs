@@ -75,6 +75,77 @@ test('browser has a 30-minute whole-suite watchdog without changing other suites
   }
 })
 
+test('Chrome probe retries launch once, closes owned browsers and fails closed', t => {
+  const root = mkdtempSync(join(tmpdir(), 'chrome-probe-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const module = join(root, 'frontend/node_modules/puppeteer-core')
+  mkdirSync(module, { recursive: true })
+  mkdirSync(join(root, 'scripts'))
+  const probe = join(root, 'scripts/local-ci-chrome-startup.mjs')
+  copyFileSync(new URL('../local-ci-chrome-startup.mjs', import.meta.url), probe)
+  writeFileSync(join(module, 'index.js'), `
+    let count = 0
+    exports.launch = async () => {
+      console.log('launch')
+      if (++count <= Number(process.env.FAIL_LAUNCH)) throw Error('fixture startup failure')
+      return { connected: true, close: async () => console.log('closed'),
+        newPage: async () => ({ evaluate: async () => process.env.PAGE_STATE }) }
+    }
+  `)
+  for (const [failures, state, status, attempts] of [[1, 'complete', 0, 2], [2, 'complete', 1, 2], [0, 'loading', 1, 1]]) {
+    const result = childProcess.spawnSync(process.execPath, [probe], {
+      env: { ...process.env, FAIL_LAUNCH: String(failures), PAGE_STATE: state }, encoding: 'utf8',
+    })
+    assert.equal(result.status, status, result.stderr)
+    assert.equal(result.stdout.match(/^launch$/gm)?.length, attempts)
+    assert.equal(result.stdout.includes('closed'), failures < 2)
+  }
+})
+
+test('only isolated Puppeteer transport failures replay once, retaining the first TAP', t => {
+  const root = mkdtempSync(join(tmpdir(), 'browser-retry-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const file = join(root, 'transport.mjs')
+  const launch = 'Timed out after 30000 ms while waiting for the WS endpoint URL to appear in stdout!'
+  function attempt(message, { name = 'browser', mixed = false, persist = false, dropCase = false } = {}) {
+    const logDirectory = mkdtempSync(join(root, 'logs-'))
+    const marker = join(logDirectory, 'runs')
+    const frame = message === launch ? 'ChromeLauncher.launch (/puppeteer-core/lib/node/BrowserLauncher.js:1:1)' : 'Connection.send (/puppeteer-core/lib/cdp/Connection.js:1:1)'
+    writeFileSync(file, `
+      import test from 'node:test'
+      import assert from 'node:assert/strict'
+      import { appendFileSync, readFileSync } from 'node:fs'
+      const marker = ${JSON.stringify(marker)}
+      appendFileSync(marker, 'x')
+      const first = readFileSync(marker, 'utf8') === 'x'
+      test('transport', () => {
+        if (!first && !${persist}) return
+        const error = Error(${JSON.stringify(message)})
+        error.stack = 'Error: ' + error.message + '\\n    at ${frame}'
+        throw error
+      })
+      if (first || !${dropCase}) test('business', () => { if (${mixed} && first) assert.fail('wrong answer') })
+    `)
+    const result = runTests(['--test', '--test-reporter=tap', file], { name, logDirectory })
+    return { success: result.success, runs: readFileSync(marker, 'utf8'), logDirectory }
+  }
+  for (const message of [launch, 'Connection closed.']) {
+    const recovered = attempt(message)
+    assert.equal(recovered.runs, 'xx')
+    assert.equal(recovered.success, true)
+    assert.ok(readFileSync(join(recovered.logDirectory, `browser.${process.pid}.attempt-1.log`), 'utf8').includes(message))
+  }
+  assert.equal(attempt(launch, { dropCase: true }).success, false)
+  const repeated = attempt(launch, { persist: true })
+  assert.equal(repeated.runs, 'xx')
+  assert.equal(repeated.success, false)
+  for (const failure of [attempt(launch, { mixed: true }), attempt(launch, { name: 'browser-postgres' }),
+    attempt('Navigating frame was detached'), attempt('test timed out after 25000ms')]) {
+    assert.equal(failure.runs, 'x')
+    assert.equal(failure.success, false)
+  }
+})
+
 test('whole-suite watchdog still rejects unfinished runs and cannot waive a per-test timeout', () => {
   const directory = mkdtempSync(join(tmpdir(), 'core-watchdog-'))
   try {

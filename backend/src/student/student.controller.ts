@@ -1,10 +1,10 @@
-import { Controller, Get, Post, Put, Patch, Delete, Param, Body, ParseIntPipe, Req, Query, Res, UseInterceptors, UploadedFile, BadRequestException, ConflictException, GoneException, Header, Headers, HttpException, Inject, Logger } from '@nestjs/common'
+import { Controller, Get, Post, Put, Patch, Delete, Param, Body, ParseIntPipe, Req, Query, Res, UseInterceptors, UploadedFile, BadRequestException, ConflictException, GoneException, Header, Headers, HttpException, Inject, Logger, ServiceUnavailableException } from '@nestjs/common'
 import { randomUUID } from 'crypto'
 import { Public } from '../auth/decorators/public.decorator'
 import { Response } from 'express'
 import { FileInterceptor } from '@nestjs/platform-express'
 import { diskStorage } from 'multer'
-import { chatAttachmentStorage, isChatImageMimeType, saveChatImage } from './chat-attachment-upload'
+import { chatAttachmentStorage, isChatImageMimeType, readPrivateChatImage, savePrivateChatImage } from './chat-attachment-upload'
 import { extname, join } from 'path'
 import { existsSync, mkdirSync } from 'fs'
 import { StudentService } from './student.service'
@@ -18,6 +18,7 @@ import { AiRouterService } from '../ai/ai-router.service'
 import { CreateChatSessionDto, UpdateChatSessionDto, SendMessageDto, SetSessionModelDto } from './dto/chat-session.dto'
 import { SourceFileTicketService } from './source-file-ticket.service'
 import { assertSourceFileIntegrity, SourceFileIntegrityError } from './source-file-integrity'
+import { renderPdfPagePng } from '../common/render-pdf-page'
 import { CONTENT_CATALOG, INTERVENTION, LEARNING_PROJECTION, LEARNING_UNIT, TUTOR_QUALITY_FEEDBACK } from '../learning-core/public/v1'
 import type {
   AskLearningCommand,
@@ -831,7 +832,7 @@ export class StudentController {
     limits: { fileSize: 100 * 1024 * 1024 }, // 100MB
     fileFilter: chatFileFilter,
   }))
-  async uploadFile(@UploadedFile() file: Express.Multer.File) {
+  async uploadFile(@UploadedFile() file: Express.Multer.File, @Req() req: any) {
     if (!file) throw new BadRequestException('请选择要上传的文件')
     // 修复中文文件名乱码（multer Windows latin1 → 原始编码）
     // 浏览器/curl 发送文件名经 multer 按 latin1 解析，需还原原始字节后用正确编码重新解码
@@ -850,8 +851,8 @@ export class StudentController {
       }
     }
     if (isChatImageMimeType(file.mimetype)) {
-      const image = await saveChatImage(chatUploadDir, file.mimetype, file.buffer)
-      return { url: '/uploads/chat/' + image.filename, fileName: originalName, mimeType: image.mimeType, size: image.size, type: 'image' }
+      const image = await savePrivateChatImage(req.user.id, file.mimetype, file.buffer)
+      return { ...image, fileName: originalName, type: 'image' }
     }
     let type = 'txt'
     if (file.mimetype.includes('pdf')) type = 'pdf'
@@ -1402,14 +1403,14 @@ export class StudentController {
   @Post('wrong-questions/:id/review')
   async reviewWrongQuestion(
     @Param('id', ParseIntPipe) id: number,
-    @Body() body: Pick<SubmitCorrectionCommand, 'answer' | 'durationSeconds' | 'review' | 'reflection'>,
+    @Body() body: Pick<SubmitCorrectionCommand, 'answer' | 'durationSeconds' | 'review' | 'reflection' | 'testCenter'>,
     @Req() req: any,
   ) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
       throw new BadRequestException('请先提交订正答案')
     }
     const requestId = this.readLearningHeader(req, 'x-request-id') || randomUUID()
-    const idempotencyKey = body.review === undefined && body.reflection === undefined
+    const idempotencyKey = body.review === undefined && body.reflection === undefined && body.testCenter === undefined
       ? this.readLearningHeader(req, 'idempotency-key') || requestId
       : this.requireIdempotencyKey(req)
     const command: SubmitCorrectionCommand = {
@@ -1428,6 +1429,7 @@ export class StudentController {
         : { durationSeconds: body.durationSeconds }),
       ...(body.review === undefined ? {} : { review: body.review }),
       ...(body.reflection === undefined ? {} : { reflection: body.reflection }),
+      ...(body.testCenter === undefined ? {} : { testCenter: body.testCenter }),
     }
     try {
       const outcome = await this.learningUnit.execute(command)
@@ -1699,6 +1701,42 @@ export class StudentController {
     }
   }
 
+  @Get('sources/:documentId/pages/:page')
+  async getSourcePage(
+    @Param('documentId', ParseIntPipe) documentId: number,
+    @Param('page') page: string | number,
+    @Query('fileHash') fileHash: string | undefined,
+    @Query('documentVersionId') documentVersionId: string | undefined,
+    @Req() req: any,
+    @Res() res: Response,
+  ) {
+    const pageNumber = typeof page === 'number' ? page : this.optionalPositiveInteger(page)
+    const versionId = this.optionalPositiveInteger(documentVersionId)
+    if (!Number.isSafeInteger(documentId) || documentId < 1
+      || pageNumber === undefined || !Number.isSafeInteger(pageNumber) || pageNumber < 1
+      || versionId === undefined || typeof fileHash !== 'string' || !/^[a-f0-9]{64}$/i.test(fileHash)) {
+      throw new BadRequestException('教材来源请求无效')
+    }
+    const file = await this.service.getSourceFileDocument(req.user.id, documentId, fileHash.toLowerCase(), versionId)
+    if (!['pdf', 'application/pdf'].includes(file.fileType.toLowerCase())) {
+      throw new BadRequestException('仅支持查看 PDF 原页')
+    }
+    try {
+      await assertSourceFileIntegrity(file)
+    } catch (error) {
+      if (error instanceof SourceFileIntegrityError) {
+        throw new ConflictException('原文文件已损坏或不是上传时的原始版本，请联系管理员重新上传')
+      }
+      throw error
+    }
+    const png = await renderPdfPagePng(file.filePath, pageNumber).catch(() => {
+      throw new ServiceUnavailableException('教材原页暂时无法生成，请稍后重试')
+    })
+    res.type('image/png')
+    res.setHeader('Cache-Control', 'private, no-store')
+    return res.send(png)
+  }
+
   @Public()
   @Get('source-files/:documentId')
   async getSourceFileByTicket(
@@ -1748,6 +1786,14 @@ export class StudentController {
     const parsed = Number(value)
     if (!Number.isSafeInteger(parsed)) throw new BadRequestException('教材来源请求无效')
     return parsed
+  }
+
+  @Get('chat-images/:filename')
+  async readChatImage(@Param('filename') filename: string, @Req() req: any, @Res() res: Response) {
+    res.setHeader('Cache-Control', 'private, no-store')
+    const image = await readPrivateChatImage(req.user.id, '/student/chat-images/' + filename)
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    return res.type(image.mimeType).send(image.data)
   }
 
   /**

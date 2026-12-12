@@ -1193,20 +1193,44 @@ test('desktop solve uses the full page, keeps right-column options and starts on
   } finally { await f.close() }
 })
 
-test('incremental transcription sends only the selected image range and retains its source', { skip: !url, timeout: 20000 }, async () => {
+test('incremental transcription recovers an expired batch using only the selected range and replays without spending budget', { skip: !url, timeout: 20000 }, async () => {
   const f = await fixture()
   try {
     const batch = await f.stage(), pageId = batch.pages[0].id
+    const prior = await f.agent.transcribeIncremental(f.user.id, pageId, { expectedBatchRevision: batch.revision, requestId: randomUUID() }, () => {})
+    assert.equal(prior.candidates.length, 1)
+    const original = prior.candidates[0]
+    const second = question('q2')
+    second.card.title = '计算 2+2'
+    f.setResponse({ questions: [second] })
     const rect = { x: 0, y: 0, width: 16, height: 24 }
-    const result = await f.agent.transcribeIncremental(f.user.id, pageId, { expectedBatchRevision: batch.revision, requestId: randomUUID() }, () => {}, rect)
-    const content = f.calls[0].messages.flatMap(message => Array.isArray(message.content) ? message.content : [])
+    const startedAt = Date.now() - 600_001
+    const leaseKey = { userId: f.user.id, operation: `batch:model:${batch.id}`, requestId: 'budget' }
+    await f.prisma.photoStudyReceipt.update({ where: { userId_operation_requestId: leaseKey }, data: { result: { startedAt } } })
+    const previousCalls = f.calls.length
+    const command = { expectedBatchRevision: prior.revision, requestId: randomUUID() }
+    await assert.rejects(f.agent.transcribeIncremental(f.user.id, pageId, command, () => {}), /本页已有题目/)
+    assert.equal(f.calls.length, previousCalls)
+    const result = await f.agent.transcribeIncremental(f.user.id, pageId, command, () => {}, rect)
+    const content = f.calls[previousCalls].messages.flatMap(message => Array.isArray(message.content) ? message.content : [])
     const image = content.find(part => part.type === 'image_url')
     assert.ok(image && image.type === 'image_url')
     const dimensions = await sharp(Buffer.from(image.image_url.url.split(',')[1], 'base64')).metadata()
     assert.equal(dimensions.width, rect.width); assert.equal(dimensions.height, rect.height)
-    assert.deepEqual(result.candidates[0].regions, [{ pageId, rect }])
+    assert.deepEqual(result.candidates.find(item => item.id === original.id)?.card, original.card)
+    assert.equal(result.candidates.find(item => item.id === original.id)?.revision, original.revision)
+    assert.equal(result.candidates.length, 2)
+    const added = result.candidates.find(item => item.source?.questionNo === '2')!
+    assert.deepEqual(added.regions, [{ pageId, rect }])
+    assert.deepEqual(result.pages[0].agent?.visibleCandidateIds, [original.id, added.id])
     assert.deepEqual(result.pages[0].agent?.region, rect)
     assert.equal(validAgentView(JSON.parse(JSON.stringify(result))), true)
+    const calls = f.calls.length
+    const replay = await f.agent.transcribeIncremental(f.user.id, pageId, command, () => {}, rect)
+    assert.deepEqual(replay.candidates.map(item => item.id), result.candidates.map(item => item.id))
+    assert.equal(f.calls.length, calls)
+    const receipt = await f.prisma.photoStudyReceipt.findUniqueOrThrow({ where: { userId_operation_requestId: leaseKey } })
+    assert.deepEqual(receipt.result, { startedAt, recoveryAttempts: 1 })
   } finally { await f.close() }
 })
 
@@ -1695,6 +1719,14 @@ test('correcting a recorded answer preserves successive versions and requires re
     assert.equal((await record(revised, true, recordId)).savedQuestionId, next.id)
     assert.deepEqual((await f.photos.listFavorites(f.user.id)).map(item => [item.id, item.card.userAnswer]), [[next.id, 'A']])
     const recorded = await f.photos.readBatch(f.user.id, revised.id)
+    const teacherId = randomUUID()
+    const start = () => f.photos.startTeaching(f.user.id, next.id, teacherId, recorded.candidates[0].revision, recorded.revision)
+    const target = { kind: 'photo-session' as const, id: (await start()).sessionId }
+    const store = new PrismaQuestionCoachingStore(f.prisma, {} as any)
+    const session = await store.load(f.user.id, target)
+    const originalState = session.coachingState!
+    await assert.rejects(f.photos.editRecordedAnswer(
+      f.user.id, next.id, 'B', recorded.candidates[0].revision, recorded.revision, randomUUID()), status(409))
     const secondEditId = randomUUID()
     const correctAgain = () => f.photos.editRecordedAnswer(
       f.user.id, next.id, 'B', recorded.candidates[0].revision, recorded.revision, secondEditId, true)
@@ -1711,7 +1743,16 @@ test('correcting a recorded answer preserves successive versions and requires re
     assert.deepEqual(rolledBack.candidates.map(item => [item.id, item.status, item.card?.userAnswer]), [[next.id, 'collected', 'A']])
     assert.deepEqual((await f.photos.listFavorites(f.user.id)).map(item => item.id), [next.id])
     assert.equal(await f.prisma.photoStudyCandidate.count({ where: { batchId: revised.id } }), 2)
+    assert.deepEqual(await store.load(f.user.id, target).then(row => row.coachingState), originalState)
     const third = await correctAgain()
+    assert.equal(third.candidates[0].sessionId, null)
+    assert.equal(third.candidates[0].revisionNeedsReview, true)
+    await assert.rejects(start(), status(409))
+    await assert.rejects(store.compareAndSwap(f.user.id, target, originalState,
+      { ...originalState, version: originalState.version + 1 }, session.coachingRevision), status(409))
+    const history = await store.load(f.user.id, target)
+    assert.deepEqual(history.coachingState, { ...originalState, historicalVersion: true })
+    assert.equal(history.coachingRevision, session.coachingRevision! + 1)
     assert.deepEqual(third.candidates[0].lineage, { predecessorIds: [next.id] })
     const middle = await f.prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: next.id } })
     assert.deepEqual(middle.lineage, { predecessorIds: [id], successorIds: [third.candidates[0].id] })

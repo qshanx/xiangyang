@@ -1,7 +1,8 @@
 import type { WrongQuestionLatency } from './wrong-question-latency'
 import { sameCoachAgentBinding } from '../learning-core/coach-agent/coach-agent-capability'
 import { extractMathDiagrams } from '../learning-core/coach-agent/diagram/mathDiagram'
-import { isCoachUiVersion } from '../learning-core/public/v1/coach-agent-ui'
+import { requestsPracticeHint } from './wrong-question-coach-instructions'
+import { coachUiSubmissionAnswers, isCoachUiVersion } from '../learning-core/public/v1/coach-agent-ui'
 import { applyAgentSubmission, coachAgentCardContext, coachAgentHistory, coachAgentJson, coachAgentText, createAgentPresentation, newCoachAgentState, publicCoachAgentUi, readAgentSubmission, readCoachAgentState, submissionFingerprint, type CoachAgentState } from './coach-agent-state'
 import type { CoachAgentUi, CoachAgentUiUpdate, CoachUiInput, CoachUiSubmission } from '../learning-core/public/v1/coach-agent-ui'
 import { BadRequestException, ConflictException, NotFoundException, ServiceUnavailableException } from '@nestjs/common'
@@ -398,6 +399,10 @@ export class WrongQuestionConversationSession {
     if (replay) return
     const currentId = accepted.messages.find(message => message.id === assistantId)?.replyTo
     const current = accepted.messages.find(message => message.id === currentId && message.role === 'user' && message.requestId === body.requestId)!
+    // Use the accepted input, never a generated tool label or the later resume notice.
+    const hintOnly = body.stage === 'practice' && !submission && (current.agentSubmission
+      ? coachUiSubmissionAnswers(current.agentSubmission).some(answer => requestsPracticeHint(answer.notes || ''))
+      : requestsPracticeHint(current.content))
     const cancellation = new AbortController()
     const abort = () => cancellation.abort()
     stream?.signal.addEventListener('abort', abort, { once: true })
@@ -482,7 +487,7 @@ export class WrongQuestionConversationSession {
       if (resumed) agentMessages.push(...coachAgentHistory(resumed.content, resumed.agentState), { role: 'user', content: '上次回复中断，沿已保存正文和工具结果继续，不重复已有正文、卡片或工具操作。' })
       // owned() excludes photo-session stages; a collected photo origin only
       // constrains model selection here, not the native conversation's tools.
-      const agent = isCoachUiVersion(body.agentUiVersion) ? await this.coach.prepareConversationAgent({ mode: body.stage, messages: agentMessages, photoStudyOrigin: row.photoStudyOrigin }) : null
+      const agent = isCoachUiVersion(body.agentUiVersion) ? await this.coach.prepareConversationAgent({ mode: body.stage, hintOnly, messages: agentMessages, photoStudyOrigin: row.photoStudyOrigin }) : null
       if (agent) {
         await this.change(userId, id, s => {
           const message = s.messages.find(item => item.id === assistantId)!
@@ -558,7 +563,7 @@ export class WrongQuestionConversationSession {
         }
       } else {
       if (resumed) throw new ConflictException('教练配置已变化，已保存内容保留，请确认模型工具能力后继续')
-      const iterator = this.coach.discussLearningStream({ mode: body.stage, messages, observation: observation?.context, targetKind: 'wrong-question' }, cancellation.signal, row.photoStudyOrigin)[Symbol.asyncIterator]()
+      const iterator = this.coach.discussLearningStream({ mode: body.stage, hintOnly, messages, observation: observation?.context, targetKind: 'wrong-question' }, cancellation.signal, row.photoStudyOrigin)[Symbol.asyncIterator]()
       let published = 0, lastFlush = 0
       const flush = async () => {
         const visible = visibleWhileStreaming(body.stage, content)
@@ -591,6 +596,8 @@ export class WrongQuestionConversationSession {
         }
       } finally { void iterator.return?.().catch(() => undefined) }
       }
+      // Never repair or persist an unsolicited legacy card in a hint turn.
+      if (finished && hintOnly) content = visibleWhileStreaming(body.stage, content).trimEnd()
       if (finished && content.includes('[AI_COACH_QUESTION]') && !taskFromMessage(content)) {
         finished = false
         const prefix = content.slice(0, content.indexOf('[AI_COACH_QUESTION]')).trim()

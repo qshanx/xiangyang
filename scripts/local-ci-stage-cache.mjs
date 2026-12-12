@@ -35,6 +35,11 @@ const backendOnly = ['PHOTO_COACH_ENTRY_BROWSER', 'WRONGBOOK_ORGANIZER_BROWSER',
 // in the environment identity; do not disable caching just for their presence.
 const hostControlPaths = new Set(['CHROME_EXECUTABLE_PATH', 'GIT_EXEC_PATH',
   'CODEX_APP_RUNTIME_CLI_PATH', 'CODEX_APP_TOOLS_PIPE_PATH', 'CODEX_MCP_NODE_PATH', 'CODEX_TECTONIC_PATH'])
+// local-ci-config.sh also unsets these for direct archive and PostgreSQL runs.
+const configurationReleaseInputs = [
+  'LOCAL_CI_RELEASE_BASE', 'LOCAL_CI_RELEASE_RECHECK', 'LOCAL_CI_RUNNER_ID', 'LOCAL_CI_SIGNER_ID',
+  'LOCAL_CI_SIGNING_KEY_FILE', 'LOCAL_CI_TRUSTED_SIGNERS_FILE', 'LOCAL_CI_PROOF_TTL_SECONDS',
+]
 const configurationGitParameters = "'core.attributesFile=/dev/null'"
 const configurationExternal = new Set(['PERL5OPT', 'PERL5LIB', 'PERLLIB', 'BASH_ENV', 'ENV', 'NODE_OPTIONS', 'NODE_PATH', 'NODE_EXTRA_CA_CERTS',
   'NPM_CONFIG_NODE_OPTIONS', 'npm_config_node_options', 'NPM_CONFIG_SCRIPT_SHELL', 'npm_config_script_shell', 'NPM_CONFIG_CAFILE', 'npm_config_cafile',
@@ -129,7 +134,7 @@ function snapshot(root, phase, command, env, selectionEnv = env) {
     if (!existsSync(path)) { hash.update(JSON.stringify([file, 'missing'])); continue }
     const stat = lstatSync(path)
     observations.push([file, stat.ino, stat.mtimeMs, stat.ctimeMs])
-    if (backend && stat.isSymbolicLink() && file.startsWith('.agents/skills/')) {
+    if ((configuration || backend) && stat.isSymbolicLink() && file.startsWith('.agents/skills/')) {
       const target = realpathSync(path)
       if (!target.startsWith(join(root, 'skills') + '/') || !files.some(input => join(root, input).startsWith(target + '/'))) return { disabled: 'unsupported-file' }
       // The actual skill files are already hashed from inside the working tree.
@@ -230,6 +235,11 @@ export async function runStage(phase, command, { cwd = process.cwd(), env = proc
   // Source selection must retain caller ignore rules; never hash globally ignored private files.
   const selectionEnv = env
   if (phase === 'configuration') {
+    for (const name of configurationReleaseInputs) delete env[name]
+    // local-ci.sh clears Git's local GIT_CONFIG_COUNT, leaving inert numbered pairs.
+    if (!Object.hasOwn(env, 'GIT_CONFIG_COUNT')) {
+      for (const name of Object.keys(env)) if (/^GIT_CONFIG_(KEY|VALUE)_\d+$/.test(name)) delete env[name]
+    }
     // Configuration commands must not inherit mutable default host Git/npm config.
     // Explicit caller overrides still disable caching in snapshot().
     env = { ...env, PYTHONNOUSERSITE: '1', GIT_ATTR_NOSYSTEM: '1',

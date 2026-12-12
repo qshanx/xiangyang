@@ -23,6 +23,7 @@ const CLASSIFIER = new UnifiedModelClassifier([
   { pattern: /preview$/, tags: [], group: '', exclude: [/.*/] },
 
   // ── GPT 最新聊天模型 ──
+  { pattern: /^gpt-6\.2-(sol|astra)$/, tags: ['聊天', '视觉', '推理'], group: 'gpt-latest' },
   { pattern: /^gpt-5\.5(-pro)?(-20\d{2}-\d{2}-\d{2})?$/, tags: ['聊天', '视觉', '推理'], group: 'gpt-latest' },
   { pattern: /^gpt-5\.5-pro(-20\d{2}-\d{2}-\d{2})?$/, tags: ['聊天', '视觉', '推理'], group: 'gpt-latest' },
   { pattern: /^gpt-5\.4(-mini|-nano|-pro)?(-20\d{2}-\d{2}-\d{2})?$/, tags: ['聊天', '推理'], group: 'gpt-latest' },

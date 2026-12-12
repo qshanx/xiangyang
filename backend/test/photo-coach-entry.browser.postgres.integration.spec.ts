@@ -33,6 +33,14 @@ import { STUDENT_WRONG_QUESTION_LEGACY_BOOK, createStudentWrongQuestionLegacyBoo
 import { STUDENT_WRONG_QUESTION_LEGACY_MASTERY, PrismaStudentWrongQuestionLegacyMastery, createPrismaLegacyMasteryStore } from '../src/student/student-wrong-question-legacy-mastery'
 
 const database = process.env.NOTEBOOK_TEST_DATABASE_URL
+
+// Other browser suites share this PostgreSQL database, but their encrypted
+// model credentials belong to different processes. Keep real routing within each fixture.
+function coachDatabase(db: PrismaClient, name: string) {
+  return db.$extends({ query: { aiModel: {
+    findMany({ args, query }) { return query({ ...args, where: { AND: [args.where || {}, { name }] } }) },
+  } } }) as unknown as PrismaClient
+}
 test('original English fill-in persists through actual Vue HTTP PG, legacy pending recovery and rebuilt services', { skip: !database || process.env.PHOTO_COACH_ENTRY_BROWSER !== '1', timeout: 120000 }, async () => {
   assert.equal(new URL(database!).hostname, '127.0.0.1')
   process.env.JWT_SECRET ||= 'synthetic-english-entry-secret'
@@ -61,7 +69,7 @@ test('original English fill-in persists through actual Vue HTTP PG, legacy pendi
     return Response.json({ choices: [{ message: { content: JSON.stringify({ hintProvided: false, target: '英语复数主语', reply: feedback, decision: 'explain', reason: '核对实际学生答案与复数主语', question: null, verifiedAnswers: ['are'], explanation: '并列主语相当于 we，应使用 are。', assessment: { verdict: assessmentOverride?.verdict || (correct ? 'correct' : 'incorrect'), quote: current.studentAnswer, feedback } }) } }] })
   }
   async function httpApp(client: PrismaClient) {
-    const ai = new StudentWrongQuestionAiAnalysisService(client, new AdapterRegistry(), {} as any, { enabled: false, resolve: () => null } as any, fetchModel)
+    const ai = new StudentWrongQuestionAiAnalysisService(coachDatabase(client, 'synthetic-english-entry'), new AdapterRegistry(), {} as any, { enabled: false, resolve: () => null } as any, fetchModel)
     const notebooks = new StudentNotebooksService(client, createPrismaWrongQuestionNotebookOwner(client))
     const common = new QuestionCoachingService(new PrismaQuestionCoachingStore(client, createPrismaWrongQuestionCoachingOwner(client), new WrongQuestionConversationSession(client, ai)), ai)
     const uploads = new StudentUploadedWrongQuestionService(client, ai, common)
@@ -80,7 +88,8 @@ test('original English fill-in persists through actual Vue HTTP PG, legacy pendi
   let app: Awaited<ReturnType<typeof httpApp>> | undefined, rebuilt: PrismaClient | undefined, vite: ReturnType<typeof spawn> | undefined, browser: any
   try {
     await prisma.aiModel.create({ data: { name: 'synthetic-english-entry', provider: 'zhipu', modelCode: 'glm-5.3-flash', encryptedApiKey: encrypt('synthetic-only'), connectionStatus: 1, allowStudentSelect: 1, maxTokensLimit: 8192 } })
-    const role = await prisma.role.upsert({ where: { name: 'student' }, create: { name: 'student', displayName: '学生' }, update: {} })
+    await prisma.role.createMany({ data: [{ name: 'student', displayName: '学生' }], skipDuplicates: true })
+    const role = await prisma.role.findUniqueOrThrow({ where: { name: 'student' } })
     const user = await prisma.user.create({ data: { username: `english-entry-${randomUUID()}`, name: '合成英语学生', password: 'unused', roles: { create: { roleId: role.id } } } })
     const token = new JwtService({ secret: process.env.JWT_SECRET }).sign({ sub: user.id, type: 'access', activeRole: 'student', tver: user.tokenVersion })
     const bank = await prisma.questionBank.create({ data: { name: 'synthetic-english-private', createdById: user.id } })
@@ -253,17 +262,26 @@ test('collected photo session opens from the actual notebook and keeps its exist
   const { JwtStrategy } = await import('../src/auth/strategies/jwt.strategy')
   const prisma = new PrismaClient({ datasources: { db: { url: database } } })
   const requests: any[] = []
-  let choiceCard=false
+  let choiceCard=false, choiceChecks=0
   t.mock.method(Math, 'random', () => choiceCard ? 0.1 : 0.9)
   let holdStream=false, failPractice=false, holdPractice=false, releasePractice:(()=>void)|undefined
   // Only the model HTTP destination is substituted; all application services,
   // ownership checks, persistence and browser calls run unchanged.
-  const coach = new StudentWrongQuestionAiAnalysisService(prisma, new AdapterRegistry(), {} as any, { enabled: false, resolve: () => null } as any, async (url, options) => {
+  const coach = new StudentWrongQuestionAiAnalysisService(coachDatabase(prisma, 'synthetic-entry'), new AdapterRegistry(), {} as any, { enabled: false, resolve: () => null } as any, async (url, options) => {
     assert.ok(url.startsWith('https://open.bigmodel.cn/'))
     const body = JSON.parse(String(options?.body)); requests.push(body)
     if(body.stream && holdStream)return new Response(new ReadableStream({start(controller){controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({choices:[{delta:{content:'正在核对停止测试'}}]})}\n\n`));const abortSignal=options?.signal;abortSignal?.addEventListener('abort',()=>controller.error(abortSignal.reason),{once:true})}}),{headers:{'Content-Type':'text/event-stream'}})
     if(body.stream && body.messages[0].content.includes('一次讲完整道原题')) return new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: '## 最终答案\n5\n\n## 完整解题\n2+3=5，逐项相加得到结果。\n\n## 易错点\n把 2+3 写成 4 时漏加了 1。' } }] })}\n\ndata: [DONE]\n\n`, { headers: { 'Content-Type': 'text/event-stream' } })
     if (body.stream) return new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: '保留你的推理，请解释第二步。' } }] })}\n\ndata: [DONE]\n\n`, { headers: { 'Content-Type': 'text/event-stream' } })
+    if (body.messages[0].content.includes('optionChecks')) {
+      const check = JSON.parse(body.messages.at(-1).content)
+      assert.deepEqual(Object.keys(check).sort(), ['options', 'prompt'])
+      assert.match(check.prompt, /3\+4/)
+      assert.deepEqual(check.options.map((o: any) => o.content), ['7', '8'])
+      choiceChecks++
+      const optionChecks = check.options.map((o: any) => ({ label: o.label, correct: Number(o.content) === 3 + 4 }))
+      return Response.json({ choices: [{ message: { content: JSON.stringify({ optionChecks, explanation: '3+4=7。' }) } }] })
+    }
     if(body.messages[0].content.includes('verifiedAnswers')){
       if(failPractice)return new Response('',{status:503})
       const { studentAnswer: answer } = JSON.parse(body.messages.at(-1).content)
@@ -299,7 +317,8 @@ test('collected photo session opens from the actual notebook and keeps its exist
   let vite: ReturnType<typeof spawn> | undefined, browser: any
   try {
     await prisma.aiModel.create({ data: { name: 'synthetic-entry', provider: 'zhipu', modelCode: 'glm-5.3-flash', encryptedApiKey: encrypt('synthetic-only'), connectionStatus: 1, allowStudentSelect: 1, maxTokensLimit: 8192 } })
-    const role = await prisma.role.upsert({ where: { name: 'student' }, create: { name: 'student', displayName: '学生' }, update: {} })
+    await prisma.role.createMany({ data: [{ name: 'student', displayName: '学生' }], skipDuplicates: true })
+    const role = await prisma.role.findUniqueOrThrow({ where: { name: 'student' } })
     const user = await prisma.user.create({ data: { username: `photo-entry-${Date.now()}`, name: '合成学生', password: 'unused', roles: { create: { roleId: role.id } } } })
     const token = new JwtService({ secret: process.env.JWT_SECRET }).sign({ sub: user.id, type: 'access', activeRole: 'student', tver: user.tokenVersion })
     app.setGlobalPrefix('api'); await app.listen(0, '127.0.0.1')
@@ -544,7 +563,11 @@ test('collected photo session opens from the actual notebook and keeps its exist
     await page.$eval('.question-card:last-of-type [aria-label="题卡答案"]',(input:HTMLInputElement)=>{input.value='';input.dispatchEvent(new Event('input',{bubbles:true}))})
     await page.type('.question-card:last-of-type [aria-label="题卡答案"]','模型失败时的未评估答案')
     failPractice=true;await clickText('提交答案');await page.waitForSelector('[role="alert"]');await idle()
-    await clickText('同步进度');await page.waitForFunction(()=>document.body.textContent?.includes('上次练习尚未完成'))
+    await clickText('同步进度')
+    await page.waitForFunction(() => document.body.textContent?.includes('作答已保存，判定尚未完成'))
+    const pending = await read(`wrong-questions/${wrong.id}/coaching`)
+    assert.equal(pending.dialoguePending?.action, 'dialogue_answer')
+    assert.equal(pending.dialoguePractice.rounds.at(-1).responses.length, 0)
     await clickText('暂停练习')
     await page.waitForFunction(()=>!(document.querySelector('textarea[aria-label="给教练的消息"]') as HTMLTextAreaElement)?.readOnly)
     const paused=await read(`wrong-questions/${wrong.id}/coaching`)
@@ -591,6 +614,7 @@ test('collected photo session opens from the actual notebook and keeps its exist
     if((await read(`wrong-questions/${wrong.id}/coaching`)).dialoguePractice.status==='paused'){await clickText('继续练习');await idle()}
     await clickText('再练一道');await idle()
     await page.waitForSelector('.question-card:last-of-type input[type="radio"]')
+    assert.ok(choiceChecks > 0, '选项经过独立核验才允许出卡')
     await page.click('.question-card:last-of-type input[type="radio"]')
     await page.reload();await page.waitForSelector('.question-card:last-of-type input:checked');await idle()
     await page.$eval('.question-card:last-of-type button.primary',(button:HTMLButtonElement)=>button.click());await idle()

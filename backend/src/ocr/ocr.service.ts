@@ -58,8 +58,8 @@ export class OcrService {
   /**
    * 只读取拍题文字位置，不写文档、知识库或学习事实。
    */
-  async recognizeImageLayout(image: { mimeType: string; data: Buffer }, signal?: AbortSignal): Promise<PhotoImageLayout | null> {
-    const result = await this.requestImageLayout(image, '1', signal)
+  async recognizeImageLayout(image: { mimeType: string; data: Buffer }, signal?: AbortSignal, scope?: 'desktop-teaching-page'): Promise<PhotoImageLayout | null> {
+    const result = await this.requestImageLayout(image, '1', signal, scope)
     return result ? readPhotoImageLayout(result.layout) : null
   }
 
@@ -72,7 +72,7 @@ export class OcrService {
     })
   }
 
-  private async requestImageLayout(image: { mimeType: string; data: Buffer }, mode: '1' | 'angle_choices', signal?: AbortSignal): Promise<{ layout?: unknown; layouts?: unknown } | null> {
+  private async requestImageLayout(image: { mimeType: string; data: Buffer }, mode: '1' | 'angle_choices', signal?: AbortSignal, scope?: 'desktop-teaching-page'): Promise<{ layout?: unknown; layouts?: unknown } | null> {
     signal?.throwIfAborted()
     if (!this.PHOTO_LAYOUT_SERVICE_URL || !['image/png', 'image/jpeg', 'image/webp'].includes(image.mimeType) || image.data.length > 10 * 1024 * 1024) return null
     const controller = new AbortController()
@@ -83,7 +83,9 @@ export class OcrService {
       const form = new FormData()
       const extension = image.mimeType === 'image/jpeg' ? 'jpg' : image.mimeType.slice(6)
       form.set('file', new Blob([new Uint8Array(image.data)], { type: image.mimeType }), `question.${extension}`)
-      const response = await fetch(this.PHOTO_LAYOUT_SERVICE_URL, { method: 'POST', body: form, headers: { 'x-xiangyang-photo-layout': mode }, redirect: 'error', signal: controller.signal })
+      const headers: Record<string, string> = { 'x-xiangyang-photo-layout': mode }
+      if (scope) headers['x-xiangyang-photo-layout-scope'] = scope
+      const response = await fetch(this.PHOTO_LAYOUT_SERVICE_URL, { method: 'POST', body: form, headers, redirect: 'error', signal: controller.signal })
       if (!response.ok) return null
       const bytes = await response.arrayBuffer()
       if (bytes.byteLength > 2 * 1024 * 1024) return null

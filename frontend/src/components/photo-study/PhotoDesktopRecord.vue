@@ -52,6 +52,9 @@
         <span class="verdict">{{ verdict(current) }}</span>
         <button v-if="canEdit && !editing" type="button" class="edit" :disabled="!!saving || (protectedAnswer && running)" @click="startEdit">{{ protectedAnswer ? '纠正原作答' : '修改作答' }}</button>
       </div>
+      <ol v-if="pendingParts.length" aria-label="原作答分问核对">
+        <li v-for="part in pendingParts" :key="part.number">第 {{ part.number }} 小问：{{ part.message }}</li>
+      </ol>
       <p v-if="showReferenceIssue" class="reference-issue" role="status">{{ current.error }}</p>
       <form v-if="editing" class="edit-form" @submit.prevent="saveEdit"><label>原作答 <input v-model="draftAnswer" maxlength="8000" :disabled="confirming || (protectedAnswer && !!saving)" /></label><button type="submit" :disabled="!!saving || confirming || (protectedAnswer && running)">{{ saving === current.id ? '保存中…' : '保存修改' }}</button><button type="button" :disabled="!!saving || confirming" @click="editing = false">取消</button><p>请先保存或取消修改，再切题或录入。</p></form>
       <div v-if="learning && linkedPages.length" class="linked-source">
@@ -73,7 +76,7 @@ import { computed, onUnmounted, ref, useId, watch } from 'vue'
 import { ElMessageBox, ElOption, ElSelect } from 'element-plus'
 import { renderRichInline } from '@/utils/richMarkdown'
 import PhotoQuestionStem from './PhotoQuestionStem.vue'
-import { photoCardDisplayTitle } from '@/modules/photo-study-display'
+import { pendingPhotoParts, photoCardDisplayTitle } from '@/modules/photo-study-display'
 import { canCorrectRecordedPhotoAnswer, photoWholePageStudyReady, type BatchView, type CandidateView } from '@/modules/photo-study'
 import type { WrongQuestionNotebook } from '@/modules/wrong-question-notebooks'
 const props = defineProps<{ batch: BatchView; candidateId: string | null; pageId: string | null; imageUrl?: string; saving: string | null; error: string; running: boolean; learning?: boolean; learningBusy?: boolean; notebooks?: WrongQuestionNotebook[]; targetSaving?: boolean }>()
@@ -144,8 +147,8 @@ const editing = ref(false), confirming = ref(false), draftAnswer = ref('')
 const protectedAnswer = computed(() => !!current.value && canCorrectRecordedPhotoAnswer(current.value, props.batch))
 const canEdit = computed(() => {
   const item = current.value
-  return !props.learning && !!item && !item.sessionId && !item.coachingCompleted && !item.wrongQuestionId
-    && !item.revisionNeedsReview && (!item.savedQuestionId || protectedAnswer.value)
+  return !props.learning && !!item && !item.wrongQuestionId && !item.revisionNeedsReview
+    && (item.savedQuestionId ? protectedAnswer.value : !item.sessionId && !item.coachingCompleted)
 })
 let disposed = false
 let protectedEditRevision: number | null = null
@@ -171,7 +174,9 @@ async function saveEdit() {
   const id = item.id, revision = protectedEditRevision ?? item.revision
   if (answer === (item.card?.userAnswer || '')) { editing.value = false; return }
   if (protectedRevision && (props.running || !await confirmAction(
-    item, '旧版作答与原图会保留。这道题会暂时退出已录入列表，核对新版后可重新录入。',
+    item, item.sessionId
+      ? '原图、旧作答和辅导记录将保留为历史。新版不会继承学习进度，核对后可重新录入。'
+      : '旧版作答与原图会保留。这道题会暂时退出已录入列表，核对新版后可重新录入。',
     '纠正原作答', '确认纠正，建立新版本', '继续编辑',
   ))) return
   emit('edit', id, answer, protectedRevision, revision)
@@ -191,7 +196,23 @@ onUnmounted(() => { disposed = true; emit('dirty-state', false) })
 watch(() => current.value?.id, () => { editing.value = false })
 watch(() => current.value?.card?.userAnswer, value => { if (editing.value && value === draftAnswer.value) editing.value = false })
 const counts = computed(() => { const result = { correct: 0, wrong: 0, pending: 0 }; for (const item of questions.value) { const value = item.review?.current.verdict || 'pending'; result[value]++ }; return result })
-function verdict(item: CandidateView) { if (item.revisionNeedsReview) return '待核对'; const value = item.review?.current.verdict; return value === 'correct' ? '回答正确' : value === 'wrong' ? '回答错误' : item.recognitionEvidence?.answerStatus === 'blank' ? '未识别到作答' : '暂无法判断' }
+function verdict(item: CandidateView) {
+  if (item.revisionNeedsReview) return '待核对'
+  const value = item.review?.current.verdict
+  if (value === 'correct') return '回答正确'
+  if (value === 'wrong') return '回答错误'
+  const evidence = item.recognitionEvidence
+  if (evidence?.answerStatus === 'blank') return '未识别到作答'
+  if (evidence?.complete === false) return '题面不完整，请核对原图'
+  if (evidence?.answerStatus === 'partial' || evidence?.answerStatus === 'unreadable') return '原作答未识别完整，请核对原图'
+  if (!item.review?.current.correctAnswer.trim()) return '未取得参考答案，原作答未批改'
+  return '原作答待核对，不计对错'
+}
+const pendingParts = computed(() => {
+  const item = current.value
+  if (props.running || !item?.card || !item.review || item.revisionNeedsReview || item.review.current.verdict !== 'pending' || !item.recognitionEvidence?.complete || item.recognitionEvidence.answerStatus === 'blank') return []
+  return pendingPhotoParts(item.card.title, item.card.userAnswer, item.review.current.correctAnswer, item.recognitionEvidence.answerStatus === 'readable')
+})
 function typeName(type: string) { return ({ single_choice: '单选题', multiple_choice: '多选题', fill_blank: '填空题', short_answer: '解答题', true_false: '判断题' } as Record<string,string>)[type] || '题目' }
 </script>
 <style scoped>

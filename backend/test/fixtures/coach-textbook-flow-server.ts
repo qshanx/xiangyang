@@ -49,6 +49,8 @@ import { PrismaLearnerMaterialReadiness } from '../../src/rag/learner-material-r
 import { RetrievalService } from '../../src/rag/retrieval.service'
 import { SourceCitationService } from '../../src/rag/source-citation.service'
 import { SourceFileTicketService } from '../../src/student/source-file-ticket.service'
+import { StudentCoachImageController } from '../../src/student/student-coach-image.controller'
+import { StudentCoachImageService } from '../../src/student/student-coach-image.service'
 import { StudentService } from '../../src/student/student.service'
 import { StudentController } from '../../src/student/student.controller'
 import { StudentChatSessionService } from '../../src/student/student-chat-session.service'
@@ -57,7 +59,7 @@ import { StudentLearningProjectsController } from '../../src/student/student-lea
 import { StudentWrongQuestionAiAnalysisService } from '../../src/student/student-wrong-question-ai-analysis.service'
 import { StudentReadAloudService } from '../../src/student/student-read-aloud.service'
 
-export async function startTextbookBrowserFixture(db: PrismaClient, root: string, model: object, vector: (text: string) => number[]) {
+export async function startTextbookBrowserFixture(db: PrismaClient, root: string, model: object, vector: (text: string) => number[], citationReader = db) {
   const [incomingRoot, stagingRoot, sourceRoot] = ['incoming', 'staging', 'sources'].map(name => join(root, name))
   await Promise.all([incomingRoot, stagingRoot, sourceRoot].map(path => mkdir(path)))
   process.env.DOCUMENT_VERSION_SOURCE_INCOMING_ROOT = incomingRoot
@@ -78,7 +80,7 @@ export async function startTextbookBrowserFixture(db: PrismaClient, root: string
   const processing = new KnowledgeDocumentProcessingService(db, importer, embedder, new DocumentVersionWriteCutover(db, storage, importer, versioning))
   const sessions = new StudentChatSessionService(db, {} as any)
   const retrieval = new RetrievalService(db, embedder, new OutlineService(db))
-  const service = new StudentService(db, retrieval, model as any, embedder, {} as any, new SourceCitationService(db),
+  const service = new StudentService(db, retrieval, model as any, embedder, {} as any, new SourceCitationService(citationReader),
     ChatGatewayRouting.disabled(), undefined, sessions, undefined, new TutorAnswerIdentityTransactionParticipant(), storage)
   const catalog = new PrismaContentCatalog(db as any, new PrismaContentAccessAdapter(db as any), undefined, undefined, undefined,
     undefined, undefined, undefined, new PrismaLearnerMaterialReadiness(db, embedder))
@@ -96,10 +98,11 @@ export async function startTextbookBrowserFixture(db: PrismaClient, root: string
   @Module({ providers: [{ provide: 'PRISMA', useValue: db }], exports: ['PRISMA'] })
   class FixtureDatabase {}
   @Module({ imports: [FixtureDatabase, AuthModule, CommonModule, ProductAnalyticsModule],
-    controllers: [AppController, StudentSelfAccountController, StudentVoiceInputController, KnowledgeAdminController, StudentController, StudentLearningMaterialCatalogController, StudentLearningProjectsController],
+    controllers: [AppController, StudentSelfAccountController, StudentVoiceInputController, StudentCoachImageController, KnowledgeAdminController, StudentController, StudentLearningMaterialCatalogController, StudentLearningProjectsController],
     providers: [
       { provide: KnowledgeDocumentProcessingService, useValue: processing }, { provide: DocumentVersionReaderService, useValue: new DocumentVersionReaderService(db, {} as any) },
       { provide: StudentReadAloudService, useValue: new StudentReadAloudService(db, {} as any) },
+      { provide: StudentCoachImageService, useValue: { availability: () => ({ enabled: false }) } },
       { provide: StudentVoiceInputService, useValue: new StudentVoiceInputService(db, {} as any) },
       { provide: StudentService, useValue: service }, { provide: StudentChatSessionService, useValue: sessions },
       { provide: SourceFileTicketService, useValue: new SourceFileTicketService(jwt) },

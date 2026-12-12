@@ -25,6 +25,8 @@ export interface ChunkResult {
   sectionCode?: string
   pageStart?: number
   pageEnd?: number
+  /** Verified original text whose physical page could not be established. */
+  citationUnavailable?: true
   retrievalKind?: 'section_location' | 'figure_location' | 'article_excerpt' | 'page_evidence' | 'physical_page'
   evidenceFileHash?: string
 }
@@ -523,11 +525,12 @@ export class RetrievalService {
       if (pages.length > maxTheoremPageRows) return unavailable
       const evidence = findTheoremPages(pages, question, section)
       if (!evidence || previousSources?.some((source, index) => source.pageStart !== evidence[index].page)) return unavailable
-      const chunks = evidence.map(({ page, statement }, index): ChunkResult => ({
+      const chunks = evidence.map(({ page, statement, sectionHeading }, index): ChunkResult => ({
         chunkId: -1001 - index,
         retrievalKind: 'page_evidence', documentId, knowledgeBaseId: document.knowledgeBaseId, fileName: document.fileName,
         ...(document.versionId ? { documentVersionId: document.versionId } : {}),
-        ...(section ? { chapterPath: section.chapterPath, sectionPath: section.sectionPath, sectionCode: section.sectionCode } : {}),
+        ...(section ? { chapterPath: section.chapterPath, sectionPath: section.sectionPath, sectionCode: section.sectionCode }
+          : sectionHeading ? { sectionPath: sectionHeading } : {}),
         evidenceFileHash: document.fileHash, pageStart: page, pageEnd: page, score: 1, content: statement,
       }))
       return { background: '本轮教材依据仅限下方编号对应的同版原页定理。只用这些片段说明结论，并将自行推导与教材依据区分。',

@@ -8,6 +8,12 @@
 
 计时起点在 Nest Controller 拦截器，包含 multipart 接收与方法执行，不包括前置代理缓冲、鉴权前处理、响应序列化和回传。`agent_total` 包含工具保存及运行校验，不得与其子阶段直接相加或当作纯模型生成时间；HTTP 成功也不表示识别业务成功。使用方式、样本及真实站点基线见 [性能诊断记录](docs/acceptance/photo-study-latency/issue1154.md)。
 
+## 普通 AI 教练教材原页（#1472）
+
+已保存的 PDF 引用有明确版次及物理页码时，普通 V1 教练电脑端先用[学生教材接口](backend/src/student/student.controller.ts)读取该物理页的 PNG。接口使用已有学生身份、教材可见性、ready 版次和原文件 SHA-256 校验，结果仅供当次原页阅读。原件仍可通过「打开完整 PDF」沿旧票据入口读取，非电脑端及缺少版次或页码的历史引用沿原阅读器入口。测试真源见[真实浏览器与隔离 PostgreSQL](backend/test/coach-textbook-flow.browser.postgres.integration.spec.ts)。
+
+新增接口为只读，旧客户端、票据和 Range 路径保持兼容，无数据库迁移。先升级后端再升级前端，回退时先切回旧前端。
+
 ## 普通 AI 教练原生题卡错题收录
 
 - 普通学生教练中的已保存原生单选卡，绑定本人实际作答与独立判错后，才在聊天完成事务中收录。必须具备题干、完整选项、提交选项、独立参考选项与有效提示。正确、不确定、无法建立来源的作答继续原反馈。拍题、课堂、订正练习和互动诊断工具不进入此路径。
@@ -85,7 +91,7 @@ Gateway 的 `AI_GATEWAY_MODEL_ROUTES` direct 路由新增可选布尔 `disableTh
 
 `POST /student/photo-study/candidates/:id/edit-answer` 使用 `PHOTO_EDIT_ANSWER_COMMAND_SCHEMA`，仅由本人修改版本 3 的原作答；保留模型原判定，完整单/多选且作答及参考答案均合法时重算对错，其他情况如实标为待判断。更新候选和批次版本，已有学习会话受保护；新客户端负责失败回读。
 
-桌面「识别题目」中已录入且尚无学习会话的整页题，更改原作答须同时提交 `confirmProtectedRevision: true`，否则返回 409。事务保留原作答、原图及原收藏，退役旧候选，创建同源的待核对后继并切换本批次选题引用。后继可返回 `revisionNeedsReview: true`，须通过原 `record` 入口提交 `confirmCorrectedSource: true` 后才进入有效收藏。相同请求回放复用原业务结果，历史候选拒绝新的录入请求。此修订不增加正式错题或作答事实，不要求 schema 迁移。回退应用前保留后继数据与旧历史。
+桌面「识别题目」中已录入为本人收藏的整页题，即使已进入辅导，更改原作答也须同时提交 `confirmProtectedRevision: true`，否则返回 409。事务保留原作答、原图及原收藏，退役旧候选，创建同源的待核对后继并切换本批次选题引用。已有会话仅保留为历史，同事务递增会话版本以拒绝迟到写入。后继不继承原会话或完成状态。未录入的已学题与正式错题不适用此操作。后继可返回 `revisionNeedsReview: true`，须通过原 `record` 入口提交 `confirmCorrectedSource: true` 后才进入有效收藏。相同请求回放复用原业务结果，历史候选拒绝新的录入请求。此修订不增加正式错题或作答事实，不要求 schema 迁移。回退应用前保留后继数据与旧历史。
 
 `POST /student/photo-study/pages/:id/reselect` 使用 `PHOTO_TRANSCRIBE_COMMAND_SCHEMA`。版本 3 批次须先停止目标页识别；重选后保留已录入题，停止展示旧范围内未录入候选，并递增批次版本；重复请求按本人、页面与请求身份回放。新识别以题号、题型、题干及选项完全匹配已有记录时复用，无法确认时不得猜测归属。
 
@@ -133,6 +139,8 @@ Gateway 的 `AI_GATEWAY_MODEL_ROUTES` direct 路由新增可选布尔 `disableTh
 
 ## 拍题错题练习评估投影（#1055，兼容增量）
 
+拍题填空变式作答（#1471）在本人的学习快照和历史中，为 `dialoguePractice.rounds[].responses[]` 与能唯一绑定该作答的学生消息返回可选字段 `acceptedAt`（UTC ISO 8601）。它记录服务端首次校验并保存该次 `dialogue_answer` 的时间。同请求继续处理或重放沿用原时间，学生主动另交一份答案使用新请求和新时间。仅保存作答尚未判分时，时间不代表已评分或可以完成。客户端传入的时间无效，旧记录缺时间或无法确认归属时省略该字段，不回填。
+
 原 coaching 快照的 `dialoguePractice.rounds[].responses[]` 在 `{answer,verdict,feedback}` 上追加可选 `requestId`，来自该次已保存评估，不暴露题目参考答案、rubric 或内部收据。既有所有权、版本与暂停协议不变。暂停可以消费未评估请求并保存用户消息，但没有对应 response，因此消息或 pending 消失不构成评估完成证据。
 
 题卡恢复在接受快照后按当前待确认 `dialogue_answer` 的题号和字符串 requestId 匹配真实评估：开放题仅清除已评估的本次草稿；关闭题显示权威最后一次答案。暂停 intent 在本地保留被替换作答的最小题号/requestId，另以可选 `fromComposer:true` 标记明确公共输入来源；同一请求已评估时清空已提交公共文字并显式持久化空草稿，独立聊天及来源未知的旧作答/暂停记录保守保留。作答 intent 的本地 `preserveComposer` 使用三态：true 为卡内，false 为明确公共框，缺字段为旧版未知；持久化/恢复保留显式布尔值，不能将缺字段推断成公共框。未知来源重试结构化题的安全讨论快照只恢复题卡，不将旧答灌入公共框。上述本地元数据不进入 HTTP body，刷新后仍能核对暂停预读与提交之间完成的评估。同文不同请求与缺少旧字段均不据此清除。旧客户端忽略增量字段，新客户端对缺字段保守保留，无数据库迁移或历史回填；先更新后端或同步更新，回滚先前端后后端。
@@ -149,6 +157,7 @@ Gateway 的 `AI_GATEWAY_MODEL_ROUTES` direct 路由新增可选布尔 `disableTh
 - `POST /student/learning-projects`：`{name}` 与 `idempotency-key`，按学生隔离重放。
 - `PATCH /student/learning-projects/:id`：`{name,kbIds,requirements,version}`；所有权与教材授权复核、乐观锁冲突拒绝。项目名最长 80 字、教材最多 20 项、要求最长 2000 字。
 - V1 创建对话追加可选 `learningProjectId`、`learningProjectVersion`，服务端保存项目教材/学习要求快照；显式 `kbIds:[]` 表示不引用教材。创建请求支持同键重放，内容变更需新键。
+- 历史隔离教材不可用时，项目列表与新建项目对话按隔离回执解析同版正式教材。来源、书名、年级、学科、教材及版本须一致，正式条目须已发布且对当前学生可用。读取和创建会话不会改写项目绑定。主动保存项目设置以当前界面选择为准，显式取消选书和历史会话快照保持原语义。
 - V1 会话投影追加 `learningProjectId`、`learningRequirements`；原教师 `projectId` 不变。省略 subject 读取所有学科会话；旧会话维持原范围，不自动归入项目。
 
 仅应用到本地实现；上线须先应用追加 migration，回退应用时保留新增数据，具体见学习项目验收文档。
@@ -259,6 +268,12 @@ Gateway 的 `AI_GATEWAY_MODEL_ROUTES` direct 路由新增可选布尔 `disableTh
 | POST | `URL /learning-rounds/:roundId/correction` | `{ expectedRoundVersion, answer, durationSeconds? }`；严格 DTO，必须传非空 `Idempotency-Key` | 仅认证学生本人；`Cache-Control: private, no-store`。round 从本轮 immutable 错题绑定恢复既有订正命令；客户端不提交错题/题目/教材/知识点身份。 |
 | POST | `URL /learning-rounds/:roundId/variant-practice` | `{ expectedRoundVersion, answer }`；严格 DTO，必须传非空 `Idempotency-Key` | 仅认证学生本人；`Cache-Control: private, no-store`。round 从订正后固定的变式快照恢复既有变式命令；客户端不提交题目或错题身份。变式通过后 Content owner 排除旧题固定新三题并返回 `micro_assessment`。 |
 | POST | `URL /learning-rounds/:roundId/teachback` | `{ expectedRoundVersion, explanation }`；严格 DTO，必须传非空 `Idempotency-Key` | 仅认证学生本人；`Cache-Control: private, no-store`。round 在事务内先 claim，才从同一 immutable snapshot 和已记录 3/3 微测恢复既有阐述命令；客户端不得传 assessment/content/knowledge-point/题目引用。阐述通过后 round 才 completed；同键重放返回既有结果，异输入或 pending 失败关闭。 |
+
+### 学生 V1 AI 教练生图
+
+- `GET /api/student/generated-images/availability` 返回 `{ enabled }`。`POST /api/student/chat-sessions/:id/generated-images` 接受 `{ prompt }` 和 UUID 格式的 `Idempotency-Key`，成功后返回 `{ imageId }`。已有成功请求的同键、同描述重放返回已保存图片；同键更换描述返回冲突。
+- 成功时在授权会话内保存描述与图片消息。消息附件 `generated_image` 包含会话 ID、图片 ID、展示文件名、MIME 类型和字节大小。本人可从 `GET /api/student/chat-sessions/:id/generated-images/:imageId` 读取私有 PNG；已删除或无权访问的会话返回 404。
+- 普通「发送」仍走已有聊天流。生图关闭后隐藏新建入口，保留存储目录和原权限时可继续读取已生成图片。
 
 ### AI 教练轮次前端 release surface
 
@@ -860,6 +875,16 @@ P2-A 不表示全部学习事实已迁移。旧练习提交旁路、学生每日
 - 作答事实、公布状态、原错题逻辑和审计同事务。重试同一个已公布提交返回原结果。重新派发有新的提交身份。无法核验旧题版的成绩按原兼容路径公布，审计记录未形成事实的题数。实际写入失败会使公布事务回滚。
 - 无冻结知识点和逐题用时的记录保存零个关联和空用时。本期无画像投影、评分更正、旧已公布数据迁移或新 HTTP 字段。发布应先应用数据库检查迁移再切换后端。回退后端时保留已记录的追加式事实与兼容检查。
 
+<a id="test-center-dispatch-correction"></a>
+
+### 测试中心本次派发订正（#879）
+
+- 学生从本人已公布的测试结果提交订正，沿用 `POST /api/student/wrong-questions/:id/review`、原答案字段和 `Idempotency-Key`，额外传 `testCenter: { attemptId, questionId }`。其中 `questionId` 是当前冻结题的 UUID。正式订正服务确认本人、未撤回、已经公布、该题未满分及与错题本题目一致，再用冻结答案评判。无权访问返回 404，同键不同答案或归属返回 409。
+- 已核实归属与本次 Review 同事务保存。旧错题本提交沿原路径，其 Review 沿原入口读取。派发订正沿用已有 LearningEvidence 格式，保护原首答、成绩、错题本全局状态、回顾安排和知识点掌握。
+- 已公布作答详情的 `corrections` 读取本次冻结题订正状态，本人学生拥有可用的错题引用。已公布的本人任务列表、作答详情与教师逐人进展共用 `correctionState`（`pending` 或 `completed`），公布状态 `state` 保持不变。待订正任务在学生“待完成”中查看结果，通过后归入“已完成”。未公布时无此字段，旧版无该字段时沿用原列表分组。教师派发列表的 `correctionProgress` 统计已完成、待订正和未提交，待复核继续按原作答状态单列。教师仅从本人派发查询此结果。全部题已答且未满分题均通过才计完成。
+- 学生教练讲解使用 `GET/POST /api/student/test-center/attempts/:attemptId/questions/:questionId/coach`。服务端验证本人、未撤回、已公布和本次未满分的冻结题。GET 返回核准题面、原答与得分，POST 直接从同一权威来源构造讲解输入，无需客户端传题目或作答。显示题图及本人原答附件沿既有资产授权，模型仅收到题目和原答的文字、选项、参考和已公布得分，不读取学生附件或私聊。模型不可用时返回 503，学生可原题重试讲解或返回同一题继续订正。讲解不写作答、分数、订正或完成事实。
+- 先加可空归属列、外键和索引，再升级后端与前端。回退时先切回旧前端，再回退后端并保留新列和已记录的 Review，未来恢复版本仍可读回；历史行的归属保持原值。
+
 ## P2-D LearningEvents v1 与事务型 Outbox 契约
 
 `backend/src/learning-core/public/v1/` 公开一个订阅行为，不公开 Outbox 仓储或轮询控制：
@@ -1043,7 +1068,9 @@ V2 payload、事件和 replay 不得含 ORM ID、答案、题目正文、讲解�
 
 ## 普通 AI 教练附件上传
 
-`POST /student/upload` 继续使用现有学生登录与活动角色校验。新上传的静态 JPEG、PNG、WebP 图片以 10 MiB 为输入和重编码输出上限，实际像素解码通过后才以检测到的图片格式写入兼容的 `/uploads/chat/` 地址。同时限制单边 20,000 像素及总计 80,000,000 像素。返回仍为 `url, fileName, mimeType, size, type`，其中图片 `size` 是实际保存的字节数。普通文档仍走现有上传路径和大小限制。已有图片地址和聊天消息无需迁移，私有资产与历史图片授权由 #692 后续切片接续。
+`POST /student/upload` 使用现有学生登录与活动角色校验。JPEG、PNG、WebP 图片经实际解码及重编码后存入上传者的私有存储，输入与输出均限 10 MiB，单边限 20,000 像素，总计限 80,000,000 像素。响应仍为 `url, fileName, mimeType, size, type`，其中图片 `size` 为保存字节数。图片读取、发送时的模型识别、缩略图和大图预览均按当前学生核对该附件归属；受保护的读取响应使用 `Cache-Control: private, no-store`。
+
+已有图片及文档继续通过原引用读取。部署后产生的新图片保持私有；回滚窗口内继续提供该私有读端，或待修复后恢复读端，图片数据保留在私有存储。
 
 ## 学生上传错题闭环
 

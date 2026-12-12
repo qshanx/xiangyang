@@ -59,7 +59,7 @@ GitHub 不对日常推送运行 CI。发布工作流只负责国内业务服务�
 
 ### 本机构建与公网产物发布
 
-同批涉及多个 PR 时，发布负责人先按[批次发布流程](local-ci.md#批次发布流程)准备最终主干版本的本地 CI 和可信证明，再进入以下产物发布步骤。
+发布以最终主干提交和该版本的有效签名 CI 证明为前置。发布负责人按[批次发布流程](local-ci.md#批次发布流程)准备版本与证明，再进入以下步骤。默认发布无需启动本地 staging、同步快照，或为了做诊断先开远端 PR。需要重跑局部测试时直接用本地诊断入口，已有 PR 且需绑定其 head 时再使用 `--pr`。正式变更的 Issue、PR 和签名要求照常适用。
 
 该通道的代码已准备；服务器固定入口需要管理员升级后才能使用，尚未完成真实线上验收。默认从家里本机通过公网 SSH 直接上传服务器并执行发布，不经过 GitHub 附件或 Actions，也不需要公司内网。直接发布由执行本机命令的操作人和既有受限 SSH 权限控制，不经过 GitHub Environment 审批队列；GitHub 仍用于校验 main SHA 和已登记的 local-ci 状态。显式 `--via-github` 才走附件中转及原有 production 工作流。
 
@@ -100,7 +100,7 @@ bash scripts/local-release.sh auto "$release_sha" --deploy-prepared "$bundle_sha
 
 ## 测试环境现状与目标
 
-**当前没有一套独立、可部署的测试环境。** 本地代码验证使用 `bash scripts/local-ci.sh`。`release-gate.yml` 针对已发布版本执行生产只读健康检查。真实教材回读、问答及来源核验见[教材部署与验收流程](textbook-deployment-workflow.md)。
+**当前没有一套独立、可部署的远端测试环境。** 本地代码验证使用 `bash scripts/local-ci.sh`，所选检查自行启动临时测试服务。端口权限问题走[本机端口预检](local-ci.md#本机端口预检)的恢复流程。只有任务需要整套本地联调时才使用[本地 staging](README-dev.md)，已有可用隔离库就直接启动，只有确实需要刷新数据时才同步快照。`release-gate.yml` 针对已发布版本执行生产只读健康检查。真实教材回读、问答及来源核验见[教材部署与验收流程](textbook-deployment-workflow.md)。
 
 正式测试环境应建立 GitHub Environment `staging`，并与生产隔离：
 

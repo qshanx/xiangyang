@@ -6,8 +6,9 @@ import * as assert from 'node:assert/strict'
 import { QuestionCoachingService, newCoaching } from '../src/student/question-coaching/question-coaching.service'
 import type { CoachTarget, QuestionCoachingStore } from '../src/student/question-coaching/question-coaching.store'
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
-import { detectPhotoPracticeAngleAmbiguity, detectPhotoPracticeTranslationContradiction } from '../src/student/photo-study/photo-practice-rotation'
+import { detectPhotoPracticeAngleAmbiguity, detectPhotoPracticeRightVertexContradiction, detectPhotoPracticeTranslationContradiction } from '../src/student/photo-study/photo-practice-rotation'
 import { missingTriangleBoardOrientation } from '../src/student/photo-study/photo-practice-triangle-board'
+import { detectPhotoPracticeSquareAdjacentArcsContradiction } from '../src/student/photo-study/photo-practice-square-arcs'
 import { DeepSeekAdapter } from '../src/ai-models/adapters/providers/deepseek.adapter'
 import { GenericOpenAiCompatibleAdapter } from '../src/ai-models/adapters/providers/generic-openai-compatible.adapter'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
@@ -238,7 +239,40 @@ for (const { answer, verdict } of [
   }
 })
 
-test('#1471 WX1887 missing place survives bounded failure and refresh before an actual retry', async () => {
+test('#1471 WX1887 accepted time survives a failed transport, replay and completion without dating legacy requests', async t => {
+  const first = '2026-11-25T10:00:00.000Z'
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse(first) })
+  for (const legacy of [false, true]) {
+    const id = legacy ? 'old-card' : 'fresh-card'
+    const { f, target, version } = await placeValueCard(id)
+    const command = { action: 'dialogue_answer', questionId: id, version, requestId: 'original',
+      message: placeValueAnswer('100m+10n+p'), acceptedAt: '2000-01-01T00:00:00.000Z' }
+    f.ai.dialoguePracticeTurn = async () => { throw new Error('transport interrupted') }
+    await assert.rejects(f.common.learningAction(8, target, command), /transport interrupted/)
+    const saved = (await f.store.load(8, target)).coachingState as ReturnType<typeof newCoaching>
+    const pending = saved.dialoguePending!
+    if (legacy) {
+      const original = structuredClone(saved)
+      delete pending.acceptedAt
+      await f.store.compareAndSwap(8, target, original, saved)
+    } else assert.equal(pending.acceptedAt, first)
+    t.mock.timers.tick(60_000)
+    const { common } = brokenPhotoDialogue(f)
+    const waiting = await common.coaching(8, target)
+    assert.equal('acceptedAt' in waiting.dialoguePending!, false)
+    const graded = await common.learningAction(8, target, command)
+    assert.equal(graded.dialoguePractice!.rounds[0].responses[0].acceptedAt, legacy ? undefined : first)
+    assert.deepEqual(await common.learningAction(8, target, command), graded)
+    await assert.rejects(common.learningAction(8, target, { ...command, message: placeValueAnswer('100p+10n+m') }), /请求内容已变化/)
+    const done = await common.learningAction(8, target, { action: 'complete', version: graded.version, message: '', requestId: 'complete' })
+    const history = await common.learningHistory(8, target)
+    assert.equal(history.dialoguePractice!.rounds[0].responses[0].acceptedAt, legacy ? undefined : first)
+    assert.deepEqual(done.dialoguePractice!.rounds, graded.dialoguePractice!.rounds)
+  }
+})
+
+test('#1471 WX1887 missing place survives bounded failure and refresh before an actual retry', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-25T11:00:00.000Z') })
   const id = 'wx1887-missing-place'
   const { f, target, version } = await placeValueCard(id, placeValueStem.replace('，个位数字是 p', ''))
   const { common, requests, ai } = brokenPhotoDialogue(f)
@@ -256,7 +290,14 @@ test('#1471 WX1887 missing place survives bounded failure and refresh before an 
   assert.deepEqual(await reopened.coaching(8, target), first)
   assert.deepEqual(await reopened.learningAction(8, target, command), first)
   assert.equal(requests.length, 2)
+  t.mock.timers.tick(60_000)
   const retry = await reopened.learningAction(8, target, { ...command, version: first.version, requestId: 'retry-saved-answer' })
+  assert.deepEqual(retry.messages.filter(item => item.role === 'user').map(item => item.acceptedAt),
+    ['2026-11-25T11:00:00.000Z', '2026-11-25T11:01:00.000Z'])
+  const history = await reopened.learningHistory(8, target)
+  assert.deepEqual(history.messages.filter(item => item.role === 'user').map(item => item.acceptedAt),
+    ['2026-11-25T11:00:00.000Z', '2026-11-25T11:01:00.000Z'])
+  assert.doesNotMatch(JSON.stringify(requests), /acceptedAt|2026-11-25T11:/)
   assert.equal(requests.length, 4)
   assert.equal(retry.canComplete, false)
   assert.deepEqual(retry.messages.filter(item => item.role === 'user').map(item => [item.requestId, item.roundId, item.content]),
@@ -358,6 +399,53 @@ test('phase B legacy wrong-question ID keeps unclear when independent evidence c
   assert.equal(answered.canComplete, false)
   assert.equal(requests.length, 1)
   assert.doesNotMatch(JSON.stringify(requests), /CREATOR_DRAFT_RUBRIC/)
+})
+
+for (const [action, message, choice] of [
+  ['navigate', '', true], ['navigate', '', false], ['dialogue_chat', '请继续练习。', true], ['dialogue_adjust', '换一道', false],
+] as const) test(`#938 桌面阴影首题${message || '首次进入'}核对半圆弧长，拦截${choice ? '错误的复合阴影题' : '错误的填空参考值'}并回读新卡`, async t => {
+  t.mock.method(Math, 'random', () => choice ? 0.1 : 0.9)
+  const target = { kind: 'photo-session', id: 'shaded-first-variant' } as const
+  const f = fixture(target)
+  const load = f.store.load
+  const title = '如图，求阴影部分的周长和面积。'
+  f.store.load = async (...args) => {
+    const row = await load(...args)
+    return { ...row, desktopPhotoSolve: true, correctAnswer: '', question: { ...row!.question, title, analysis: '' } }
+  }
+  await f.store.compareAndSwap(8, target, newCoaching(), { ...newCoaching(),
+    dialoguePractice: message ? { status: 'active', target: '', rounds: [] } : undefined,
+    learningMap: { content: '右边是半圆的直径，另一条弧是四分之一圆弧。', recordedAt: '2026-12-10T00:00:00Z' },
+    learningMapContext: JSON.stringify({ sourceCheck: 'shaded-geometry', title, options: [], answer: '', analysis: '' }) })
+  let drafts = 0
+  const { common, requests } = brokenPhotoDialogue(f, body => {
+    if (body.messages[0].content.includes('"optionChecks"')) {
+      return JSON.stringify({ optionChecks: ['A', 'B', 'C'].map(label => ({ label, correct: label === 'A' })) })
+    }
+    drafts++
+    const { requiredPrompt } = JSON.parse(body.messages[2].content)
+    const prompt = requiredPrompt || '一个半圆的直径是 24 厘米，弧长为 ____π 厘米。'
+    const radius = Number(prompt.match(/(\d+)\s*厘米/)![1]) / 2
+    const question = choice
+      ? { prompt: drafts === 1 ? '求正方形内、半圆外且四分之一圆弧外的阴影周长。' : prompt,
+          questionType: 'single_choice', responseMode: 'choice', multiple: false, answer: 'A',
+          options: [radius, 2 * radius, 4 * radius].map((n, i) => ({ label: 'ABC'[i], content: String(n) })) }
+      : { prompt, questionType: 'fill_blank', responseMode: 'open', multiple: false, blanks: [{ id: 'length' }],
+          answer: String(drafts === 1 ? 2 * radius : radius), options: [] }
+    return JSON.stringify({ target: '半圆弧长', hintProvided: false, reply: '请独立作答。', reason: '开始练习',
+      assessment: null, decision: 'ask', question: { ...question, rubric: '圆周长除以二。' } })
+  })
+  const command = { action, message, ...(message ? {} : { viewPhase: 'practice' }), version: 0, requestId: 'arc-practice' }
+  const started = await common.learningAction(8, target, command)
+  assert.equal(drafts, 2, '不能把错误的初稿存成可作答题卡')
+  assert.equal(requests.length, choice ? 3 : 2, '只有合格的单选稿还需独立核对全部选项')
+  assert.equal(started.dialoguePractice?.rounds.length, 1)
+  const round = started.dialoguePractice!.rounds[0]
+  assert.match(round.prompt, /半圆.*直径.*弧长/)
+  assert.equal(round.questionType, choice ? 'single_choice' : 'fill_blank')
+  assert.deepEqual(round.responses, [])
+  assert.equal(started.canComplete, false)
+  assert.deepEqual(await common.coaching(8, target), started)
 })
 
 for (const retrySucceeds of [true, false]) test(`桌面拍题首次进变式只重新出题一次，${retrySucceeds ? '保存首题并回读' : '坏题仍安全降级'}`, async t => {
@@ -1919,4 +2007,110 @@ test('#1456 rejudges only the selected original receipt, including an older or l
     assert.equal(round.responses[1].answer, exercises[index].correct)
     assert.equal(round.responses[1].verdict, 'correct')
   }
+})
+
+test('#938 直角顶点矛盾检测只拒绝同一三角形明确给定的非 90° 角', () => {
+  const stem = (given: string) => `将△ABC（直角顶点是 A）绕点 A 旋转 30°，${given}，求∠ABB′的度数。`
+  assert.equal(detectPhotoPracticeRightVertexContradiction(stem('∠CAB=60.5°')), true)
+  assert.equal(detectPhotoPracticeRightVertexContradiction(stem(String.raw`$\angle{BAC}=60^\circ$`)), true)
+  assert.equal(detectPhotoPracticeRightVertexContradiction(stem('∠BAC=90°')), false)
+  assert.equal(detectPhotoPracticeRightVertexContradiction(stem('∠ABC=60°')), false)
+  assert.equal(detectPhotoPracticeRightVertexContradiction(stem('∠CAD=60°')), false)
+  assert.equal(detectPhotoPracticeRightVertexContradiction(stem('在另一个△ADE中，∠DAE=60°')), false)
+  assert.equal(detectPhotoPracticeRightVertexContradiction(stem('假设∠BAC=60°')), false)
+  assert.equal(detectPhotoPracticeRightVertexContradiction('将△ABC（直角顶点 A）旋转，问是否可以有∠BAC=60°？'), false)
+})
+
+for (const outcome of ['reject', 'repair'] as const) test(`#938 直角顶点矛盾的桌面变式不能成为可提交题卡（${outcome}）`, async t => {
+  t.mock.method(Math, 'random', () => 0.1)
+  const target = { kind: 'photo-session' as const, id: 'right-vertex-contradiction-938' }
+  const f = fixture(target, true)
+  const load = f.store.load
+  f.store.load = async (...args) => ({ ...await load(...args), desktopPhotoSolve: true })
+  process.env.ENCRYPTION_KEY ||= 'photo-coaching-test-key-32-characters'
+  const model = { id: 9, provider: 'deepseek', modelCode: 'deepseek-flash', apiEndpoint: 'https://api.deepseek.com/v1/chat/completions', isActive: 1, connectionStatus: 1, encryptedApiKey: encrypt('synthetic-right-vertex-contradiction') }
+  const counts = { generation: 0, verification: 0 }
+  const options = ['30°', '60°', '90°', '120°'].map((content, index) => ({ label: 'ABCD'[index], content }))
+  const invalid = '在直角三角形 ABC 中，直角顶点 A，已知 $\\angle BAC=60^\\circ$。将 $\\triangle ABC$ 绕点 A 顺时针旋转 60° 得到 $\\triangle AB′C′$，求 $\\angle ABB′$ 的大小。'
+  const valid = invalid.replace('BAC=60', 'ABC=60')
+  const repairs: string[] = []
+  const coach = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] }, $executeRaw: async () => 1 } as any,
+    { get: () => new DeepSeekAdapter() } as any, {} as any, ChatGatewayRouting.disabled(), async (_url, init) => {
+      const { messages } = JSON.parse(String(init?.body))
+      if (messages[0].content.includes('不使用出题者参考答案')) {
+        counts.verification++
+        return Response.json({ choices: [{ message: { content: JSON.stringify({ optionChecks: options.map(({label}) => ({ label, correct: label === 'B' })) }) } }] })
+      }
+      counts.generation++
+      if (counts.generation === 2) repairs.push(messages.at(-1).content)
+      const prompt = outcome === 'repair' && counts.generation === 2 ? valid : invalid
+      const draft = { target: '旋转性质', hintProvided: false, reply: '请独立作答。', reason: '开始练习', assessment: null, decision: 'ask',
+        question: { prompt, questionType: 'single_choice', responseMode: 'choice', answer: 'B', rubric: '绕点 A 旋转 60°，等腰三角形底角为 60°。', options } }
+      return Response.json({ choices: [{ message: { content: JSON.stringify(draft) } }] })
+    })
+  const service = new QuestionCoachingService(f.store, coach)
+  const command = { action: 'navigate', viewPhase: 'practice', message: '', version: 0, requestId: 'issue-938-right-vertex' }
+  const started = await service.learningAction(8, target, command)
+  assert.deepEqual(started.dialoguePractice?.rounds.map(round => round.prompt), outcome === 'repair' ? [valid] : [], '不能发布同时把 A 指定为直角和 60° 的题面')
+  assert.equal(started.canComplete, false)
+  assert.deepEqual(counts, { generation: 2, verification: Number(outcome === 'repair') })
+  assert.match(repairs[0], /question\.rotation\.right_vertex_contradiction/)
+  assert.deepEqual(await service.coaching(8, target), started)
+  assert.deepEqual(await service.learningAction(8, target, command), started)
+})
+
+test('#938 两条四分之一圆弧的条件保护合法圆弧题和等价格式', () => {
+  const boundary = '阴影边界只有这两条弧'
+  const stem = `在正方形内部，分别以正方形相邻的2个顶点为圆心，以正方形的边长为半径作出2条1/4圆弧。两弧相交并声称围成阴影（${boundary}）。下列结论中正确的是`
+  assert.equal(detectPhotoPracticeSquareAdjacentArcsContradiction(stem), true)
+  assert.equal(detectPhotoPracticeSquareAdjacentArcsContradiction(stem.replace('边长为半径', String.raw`边长 $6\,\mathrm{cm}$ 为半径`).replace('1/4', String.raw`$\tfrac{1}{4}$`)), true)
+  assert.equal(detectPhotoPracticeSquareAdjacentArcsContradiction(stem.replace('相邻', '相对')), false)
+  assert.equal(detectPhotoPracticeSquareAdjacentArcsContradiction(stem.replace(boundary, '阴影边界由两条弧的一部分和正方形的一条边构成')), false)
+  assert.equal(detectPhotoPracticeSquareAdjacentArcsContradiction(stem.replace(boundary, '是否可以仅由这两条弧围成阴影？')), false)
+  assert.equal(detectPhotoPracticeSquareAdjacentArcsContradiction(stem.replace('正方形的边长', '3 cm')), false)
+  assert.equal(detectPhotoPracticeSquareAdjacentArcsContradiction(stem.split('两弧相交')[0] + '求每条弧的弧长。'), false)
+})
+
+for (const outcome of ['reject', 'repair-opposite', 'repair-edge'] as const) test(`#938 相邻圆心的两条四分之一圆弧不能单独围成阴影（${outcome}）`, async t => {
+  t.mock.method(Math, 'random', () => 0.1)
+  const target = { kind: 'photo-session' as const, id: 'square-quarter-arcs-938' }
+  const f = fixture(target, true)
+  const load = f.store.load
+  f.store.load = async (...args) => ({ ...await load(...args), desktopPhotoSolve: true })
+  process.env.ENCRYPTION_KEY ||= 'photo-coaching-test-key-32-characters'
+  const model = { id: 9, provider: 'deepseek', modelCode: 'deepseek-flash', apiEndpoint: 'https://api.deepseek.com/v1/chat/completions', isActive: 1, connectionStatus: 1, encryptedApiKey: encrypt('synthetic-square-quarter-arcs') }
+  const options = ['每条四分之一圆弧长为 $3\\pi$ cm', '每条四分之一圆弧长为 $6\\pi$ cm', '每条四分之一圆弧长为 $9\\pi$ cm', '每条四分之一圆弧长为 $12\\pi$ cm'].map((content, index) => ({ label: 'ABCD'[index], content }))
+  const invalid = '一个边长为 6 cm 的正方形内，分别以正方形相邻的两个顶点为圆心、以边长 6 cm 为半径画两条四分之一圆弧，两条弧在正方形内部围成一个“梭形”阴影区域（阴影边界只有这两条弧）。下列结论中正确的是（ ）'
+  const valid = outcome === 'repair-opposite'
+    ? invalid.replace('相邻', '相对')
+    : invalid.replace('两条弧在正方形内部围成一个“梭形”阴影区域（阴影边界只有这两条弧）',
+      '两条弧在正方形内相交，交点至两个圆心的两段圆弧和两个圆心之间的正方形边围成阴影')
+  const generation: string[] = []
+  let verified = 0
+  const coach = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] }, $executeRaw: async () => 1 } as any,
+    { get: () => new DeepSeekAdapter() } as any, {} as any, ChatGatewayRouting.disabled(), async (_url, init) => {
+      const { messages } = JSON.parse(String(init?.body))
+      if (messages[0].content.includes('不使用出题者参考答案')) {
+        verified++
+        const optionChecks = options.map(({ label }) => ({ label, correct: label === 'A' }))
+        return Response.json({ choices: [{ message: { content: JSON.stringify({ optionChecks }) } }] })
+      }
+      generation.push(messages.at(-1).content)
+      const prompt = outcome !== 'reject' && generation.length === 2 ? valid : invalid
+      const draft = { target: '圆弧长度与阴影边界', hintProvided: false, reply: '请独立作答。', reason: '开始练习', assessment: null, decision: 'ask',
+        question: { prompt, questionType: 'single_choice', responseMode: 'choice', answer: 'A', rubric: '半径为 6 cm，四分之一的圆周长为 3π cm。', options } }
+      return Response.json({ choices: [{ message: { content: JSON.stringify(draft) } }] })
+    })
+  const service = new QuestionCoachingService(f.store, coach)
+  const command = { action: 'navigate', viewPhase: 'practice', message: '', version: 0, requestId: 'issue-938-square-quarter-arcs' }
+  const started = await service.learningAction(8, target, command)
+  assert.deepEqual(started.dialoguePractice?.rounds.map(round => round.prompt), outcome === 'reject' ? [] : [valid], '不能发布仅一处相交却声称两弧单独围成封闭阴影的题面')
+  assert.equal(started.canComplete, false)
+  assert.equal(verified, Number(outcome !== 'reject'))
+  assert.equal(generation.length, 2)
+  assert.match(generation[1], /question\.geometry\.square_adjacent_arcs_contradiction/)
+  if (outcome === 'reject') assert.match(started.messages.at(-1)?.content || '', /换一道练习/)
+  assert.deepEqual(await service.coaching(8, target), started)
+  assert.deepEqual(await service.learningAction(8, target, command), started)
+  assert.equal(generation.length, 2)
 })

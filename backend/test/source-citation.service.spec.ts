@@ -965,6 +965,33 @@ test('original English unit locations and model context never combine evidence a
   assert.deepEqual(reply?.sources, [])
 })
 
+test('eligible unpaginated originals reach the model without source cards, but summaries and other units do not', async () => {
+  const sameBook = { documentId: 7, documentVersionId: 8, knowledgeBaseId: 4 }
+  const chapter = 'Unit 3 Fresh Air'
+  const text = [chapter, 'We practice calligraphy after school.', 'Unit 4 Other Topics. We play cricket.']
+  const chunks = text.map((content, i) => ({ ...sameBook, chunkId: i + 1, chapterPath: chapter,
+    score: 1, fileName: 'synthetic.pdf', content }))
+  const candidates = chunks.map((c, i) => ({ ...c, chapter, fileHash: 'a'.repeat(64), citationLabel: 'S' + (i + 1),
+    documentName: c.fileName, fileType: 'pdf', knowledgeBaseName: 'test', snippet: c.content }))
+  let summary = false
+  const service = new SourceCitationService({
+    documentOutlineVersion: { findMany: async () => [] },
+    documentVersionChunk: { findFirst: async ({ where }: any) => ({ blockIdRange: { blockIndices: [where.id] } }) },
+    documentVersionBlock: { findMany: async ({ where }: any) => {
+      const id = where.blockIndex.in[0]
+      return [{ content: text[id - 1], source: summary && id === 2 ? { contentRole: 'knowledge_point_ai_summary' } : {} }]
+    } },
+  } as any)
+  const prepare = () => service.prepareUnitExamplePages(3, 4, chunks, candidates)
+  const result = await prepare()
+  assert.deepEqual(result.sources, [])
+  assert.deepEqual(result.chunks.map(c => [c.content, c.pageStart, c.citationUnavailable]),
+    [[text[0], undefined, true], [text[1], undefined, true]])
+  summary = true
+  assert.deepEqual((await prepare()).chunks.map(c => c.content), [text[0]])
+  assert.deepEqual(await service.prepareUnitExamplePages(3, 9, chunks, candidates), { chunks: [], sources: [] })
+})
+
 test('the first Unit page can be verified in a boundary chunk outside the ranked activity results', async t => {
   const chapter = 'Unit 1 A Fresh Start'
   const identity = { documentId: 21, documentVersionId: 7, knowledgeBaseId: 11 }
@@ -1002,11 +1029,12 @@ test('the first Unit page can be verified in a boundary chunk outside the ranked
         assert.deepEqual(where.documentVersion, {
           documentId: 21, status: 'ready', sourceFileHash: source.fileHash, document: { knowledgeBaseId: 11 },
         })
-        return { blockIdRange: { blockIndices: where.id === 51 ? [7, 9] : [12] } }
+        return { blockIdRange: { blockIndices: where.id === 51 ? [7, 9] : where.id === 53 ? [13] : [12] } }
       },
     },
     documentVersionBlock: { findMany: async ({ where }: any) => {
       assert.deepEqual([where.documentVersionId, where.isRagEligible], [7, true])
+      if (where.blockIndex.in.includes(13)) return [{ content: chapter, source: {} }]
       return where.blockIndex.in.includes(9)
         ? [{ content: 'Contents: A Fresh Start', source: { pageNumber: 7 } }, openingBlock]
         : [{ content: activityText, source: { pageNumber: 12 } }]
@@ -1016,6 +1044,13 @@ test('the first Unit page can be verified in a boundary chunk outside the ranked
   const prepared = await service.prepareUnitExamplePages(1, scope.knowledgeBaseId, scope.chunks, scope.candidates)
   assert.deepEqual(prepared.sources.map(s => [s.chunkId, s.pageStart, s.pageEnd]), [[51, 9, 9], [52, 12, 12]])
   assert.deepEqual(prepared.chunks.map(c => c.content), [headingPage.content, activity])
+  await t.test('an unpaginated duplicate title cannot mask a verified same-edition opening', async () => {
+    const duplicate = { ...activityChunk, chunkId: 53, content: chapter, pageStart: undefined, pageEnd: undefined }
+    const unlocated = { ...source, chunkId: 53, snippet: chapter, pageStart: undefined, pageEnd: undefined }
+    const first = await service.prepareUnitExamplePages(1, 11, [duplicate, activityChunk], [unlocated, source])
+    assert.deepEqual(first.sources.map(s => [s.documentVersionId, s.chunkId, s.pageStart]), [[7, 51, 9], [7, 52, 12]])
+    assert.deepEqual(first.chunks.map(c => c.content), [headingPage.content, activity])
+  })
   const follow = (previousAnswer = 'A Fresh Start，练书法。') => service.completeOriginalPageReply({ ...scope,
     previousQuestion: '第一单元的英文标题是什么？请举出本单元的一种活动。',
     previousAnswer,
@@ -1041,6 +1076,52 @@ test('the first Unit page can be verified in a boundary chunk outside the ranked
   assert.deepEqual((await follow())?.sources, [])
 
   const prepare = () => service.prepareUnitExamplePages(1, scope.knowledgeBaseId, scope.chunks, scope.candidates)
+  await t.test('flattened opening with repeated title before its number is backed by the unique outline', async () => {
+    const printed = 'What do you enjoy? UNIT   A Fresh Start 1 A Fresh Start  1'
+    try {
+      openingBlock = { ...headingPage, content: printed }
+      const first = await prepare()
+      assert.deepEqual(first.chunks.map(c => c.content), [printed, activity])
+      assert.deepEqual(first.sources.map(s => [s.documentVersionId, s.pageStart]), [[7, 9], [7, 12]])
+      assert.deepEqual((await follow())?.sources.map(s => s.pageStart), [9, 12])
+      for (const content of [
+        'Contents: UNIT A Fresh Start 1 A Fresh Start 1',
+        'UNIT A Fresh Start 2 A Fresh Start 2',
+        'UNIT A Fresh Start 1 A Fresh Start 2',
+        'UNIT 2 Another Chapter. UNIT A Fresh Start 1 A Fresh Start 1',
+        'Review the phrase A Fresh Start 1 A Fresh Start 1',
+        'UNIT A Fresh Start 1 Another Chapter 1',
+      ]) {
+        openingBlock = { ...headingPage, content }
+        assert.deepEqual(await prepare(), { chunks: [], sources: [] })
+        assert.deepEqual((await follow())?.sources, [])
+      }
+    } finally { openingBlock = headingPage }
+  })
+
+  await t.test('the original source follow-up verifies the printed title after a saved refusal', async () => {
+    openingBlock = headingPage
+    const reply = await service.completeOriginalPageReply({ ...scope,
+      previousQuestion: '只按我选的八上英语教材，第一单元的英文标题是什么？请举出本单元教材里的一种休闲活动。',
+      previousAnswer: '当前无法核验所选教材的相关原文和来源，请稍后重试或换个问题。',
+      previousAnswerWasUnverified: true,
+      question: '刚才的单元标题和“练书法”这个例子，分别在这本教材的哪一页？请给我能点开核对的同版 PDF 原页。',
+    })
+    assert.deepEqual(reply?.sources.map(item => [item.documentVersionId, item.pageStart]), [[7, 9], [7, 12]])
+    assert.deepEqual((await follow('课本说标题是 A Very Different Place。'))?.sources, [])
+  })
+
+  await t.test('title text survives a page-range conflict without citing the conflicting page', async () => {
+    openingBlock = { ...headingPage, source: { pageNumber: 8 } }
+    try {
+      const first = await prepare()
+      assert.deepEqual(first.chunks.map(chunk => [chunk.content, chunk.pageStart]), [[activity, 12], [headingPage.content, undefined]])
+      assert.deepEqual(first.sources.map(source => [source.documentVersionId, source.pageStart]), [[7, 12]])
+      assert.deepEqual((await follow())?.sources, [])
+    } finally {
+      openingBlock = headingPage
+    }
+  })
   await t.test('a verified page inside a cross-page chunk is available to both turns', async () => {
     openingRange = { pageStart: 8, pageEnd: 10 }
     openingBlock = headingPage
@@ -1049,7 +1130,7 @@ test('the first Unit page can be verified in a boundary chunk outside the ranked
       assert.deepEqual([first.sources, reply?.sources].map(sources => sources?.map(s => [s.pageStart, s.pageEnd])),
         [[[9, 9], [12, 12]], [[9, 9], [12, 12]]])
       openingBlock = { ...headingPage, source: { pageNumber: 10 } }
-      assert.deepEqual((await prepare()).sources, [])
+      assert.deepEqual((await prepare()).sources.map(source => source.pageStart), [12])
       assert.deepEqual((await follow())?.sources, [])
     } finally {
       openingRange = { pageStart: 8, pageEnd: 9 }

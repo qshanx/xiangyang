@@ -54,7 +54,7 @@
       <p v-if="pending.length || saveError" class="notice" role="status">{{ saveError ? '题框保存失败，请重试保存后再确认。' : '正在保存题框，完成后可确认。' }}</p>
       </div>
     </section>
-    <section v-if="stage === 'review' && !showCollectionResult && (batch?.modelBudget?.paused || batch?.candidates.some(item => item.error?.includes('10分钟预算') || item.error?.includes('45秒')))" class="notice" aria-label="识别已暂停"><p>{{ inlineTeacher ? '识别已暂停，点选题框可重试。' : '识别已暂停，已完成题目与原图均已保存。可先核对可用题，或继续处理未完成题。' }}</p><button v-if="!inlineTeacher" type="button" :disabled="busy" @click="finishCapture(undefined, true)">继续识别未完成题目</button></section>
+    <section v-if="stage === 'review' && !showCollectionResult && (batch?.modelBudget?.paused || batch?.candidates.some(item => item.error?.includes('10分钟预算') || item.error?.includes('45秒')))" class="notice" aria-label="识别已暂停"><p>{{ inlineTeacher ? '识别已暂停，点选题框可重试。' : desktopPageFlow && batch?.modelBudget?.paused ? '整批识别已暂停，原图与已识别题目已保留。请在原图上框选需要补扫的题目。' : '识别已暂停，已完成题目与原图均已保存。可先核对可用题，或继续处理未完成题。' }}</p><button v-if="!inlineTeacher && !(desktopPageFlow && batch?.modelBudget?.paused)" type="button" :disabled="busy" @click="finishCapture(undefined, true)">继续识别未完成题目</button></section>
     <p v-if="!showMobileSolve && compactCollection && !desktopPageFlow && stage === 'review' && batch?.status === 'draft'" class="collection-progress" role="status">已收录 {{ collectionSavedCount }} 道 · 待处理 {{ remainingCollectionCandidates.length }} 道 · 当前勾选 {{ remainingCollectionCandidates.filter(item => item.selected).length }} 道</p>
     <p v-if="collectionExitError" class="collection-exit-error" role="alert">{{ collectionExitError }}</p>
     <section v-if="showCollectionResult" class="notice collection-result" aria-label="收录结果" aria-live="polite">
@@ -667,6 +667,18 @@ async function applyScope(page: string, rect: Rect, generation: number) {
     error.value = ''
     const fresh = await photoStudyApi.batch(batchId)
     if (disposed || generation !== scopeGeneration || batch.value?.id !== batchId || !captureIdentityCurrent()) return
+    if (desktopPageFlow.value && fresh.modelBudget?.paused) {
+      const source = fresh.pages.find(item => item.id === page)
+      if (!source || (rect.x === 0 && rect.y === 0 && rect.width === source.width && rect.height === source.height)) {
+        throw new Error('整批识别已暂停，请只框选需要补扫的题目。')
+      }
+      pageScopes[page] = rect
+      setBatch(fresh); pageId.value = page
+      captureStopRequested = false
+      busy.value = true
+      try { await transcribePages([page], page) } finally { busy.value = false }
+      return
+    }
     const next = await photoStudyApi.reselectPage(page, fresh, crypto.randomUUID())
     if (disposed || generation !== scopeGeneration || batch.value?.id !== batchId || !captureIdentityCurrent()) return
     if (desktopPageSolve.value && rect.x === 0 && rect.y === 0 && rect.width === currentPage.value?.width && rect.height === currentPage.value?.height) delete pageScopes[page]; else pageScopes[page] = rect
@@ -815,7 +827,7 @@ async function recordDesktopCandidate(id: string, confirmCorrectedSource: boolea
     } catch { recordError.value = '录入结果暂未确认，请稍后刷新查看。' }
   } finally { if (!disposed && captureIdentityCurrent()) recordingCandidate.value = null }
 }
-async function transcribePages(pageIds: string[]) {
+async function transcribePages(pageIds: string[], selectedRecoveryPage?: string) {
   const generation = ++transcribeGeneration, batchId = batch.value!.id
   const firstContent = firstTranscriptionContent
   const busyDeadline = Date.now() + 45_000
@@ -823,10 +835,10 @@ async function transcribePages(pageIds: string[]) {
     const id = pageIds[index]
     if (disposed || captureStopRequested || generation !== transcribeGeneration || batch.value?.id !== batchId) return
     const page = batch.value.pages.find(item => item.id === id)
-    if (batch.value.candidates.some(item => photoCandidateOnPage(item, id) && !(desktopPageFlow.value && (item.status === 'collected' || desktopPageSolve.value && !!item.sessionId && !page?.agent?.visibleCandidateIds?.includes(item.id) || item.recognitionEvidence?.source === 'user' && !page?.agent?.visibleCandidateIds?.includes(item.id))))) continue
+    if (id !== selectedRecoveryPage && batch.value.candidates.some(item => photoCandidateOnPage(item, id) && !(desktopPageFlow.value && (item.status === 'collected' || desktopPageSolve.value && !!item.sessionId && !page?.agent?.visibleCandidateIds?.includes(item.id) || item.recognitionEvidence?.source === 'user' && !page?.agent?.visibleCandidateIds?.includes(item.id))))) continue
     if (mobileCollection.value && page?.agent?.status === 'ready') continue
     if (page?.agent?.status === 'running') { stage.value = 'review'; return }
-    if (desktopPageSolve.value && page?.agent && !transcribeIntents.has(id)) continue
+    if (id !== selectedRecoveryPage && desktopPageSolve.value && page?.agent && !transcribeIntents.has(id)) continue
     const intent: { revision: number; requestId: string; endAcquisition: boolean; traceIds: string[]; rejected?: boolean; stopRequested?: boolean } = transcribeIntents.get(id) || { revision: batch.value.revision, requestId: crypto.randomUUID(), endAcquisition: photoCombinedTranscriptionEnabled() && batch.value.acquisitionStatus === 'collecting', traceIds: [] }
     transcribeIntents.set(id, intent)
     const attemptTraceId = crypto.randomUUID()
@@ -913,7 +925,7 @@ async function transcribePages(pageIds: string[]) {
         if (intent.stopRequested) { pendingTranscribeRecovery.value = true; selectPage(id); break }
         error.value = ''; index--; continue
       }
-      intent.rejected ||= status === 409 && /内容已更新|10分钟预算|请在整批收录中结束采集后识别/.test(error.value)
+      intent.rejected ||= status === 409 && /内容已更新|10分钟预算|补扫次数已用完|请在整批收录中结束采集后识别/.test(error.value)
       try {
         const view = await photoStudyApi.batch(batchId)
         if (disposed || generation !== transcribeGeneration || batch.value?.id !== batchId || !captureIdentityCurrent()) return
@@ -922,7 +934,7 @@ async function transcribePages(pageIds: string[]) {
         if (state?.requestId === intent.requestId && state.status !== 'running') { for (const traceId of intent.traceIds) recordPhotoBusinessOutcome(traceId, state.status); transcribeIntents.delete(id) }
         if (intent.rejected && state?.requestId !== intent.requestId) transcribeIntents.delete(id)
         if (transcribeIntents.has(id) && (!state || state.requestId !== intent.requestId || state.status === 'running')) { pendingTranscribeRecovery.value = true; scheduleAgentRefresh() }
-        if (state?.status === 'ready' && view.candidates.some(item => photoCandidateOnPage(item, id))) { error.value = ''; continue }
+        if (state?.status === 'ready' && (id !== selectedRecoveryPage || state.requestId === intent.requestId) && view.candidates.some(item => photoCandidateOnPage(item, id))) { error.value = ''; continue }
         if ((desktopPageFlow.value || mobileCollection.value) && state?.requestId === intent.requestId && (state.status === 'uncertain' || state.status === 'failed')) { error.value = ''; continue }
       } catch { pendingTranscribeRecovery.value = true; scheduleAgentRefresh() /* Preserve the original request identity. */ }
       selectPage(id)

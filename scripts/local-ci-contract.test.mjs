@@ -51,7 +51,17 @@ test('CI binds success to a clean commit and fails closed after a failed rerun',
     assert.match(readFileSync(new URL('../.githooks/pre-push', import.meta.url), 'utf8'), /unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX/)
     git('init', '-q'); git('config', 'user.email', 'ci-test@example.invalid'); git('config', 'user.name', 'CI test')
     git('add', '.'); git('commit', '-qm', 'fixture')
-    const buildOnly = run('bash', ['scripts/local-ci.sh', '--build', 'backend'])
+    // Simulate a sandbox that rejects the probe at Node's actual listen boundary.
+    mkdirSync(join(root, '.runtime'))
+    put('.runtime/deny-loopback.cjs', `const { Server } = require('node:net')
+Server.prototype.listen = function (port, host) {
+  if (port !== 0 || host !== '127.0.0.1') throw Error('expected random IPv4 loopback port')
+  queueMicrotask(() => this.emit('error', Object.assign(Error('sandbox fixture'), { code: 'EPERM' })))
+  return this
+}
+`)
+    const denied = { NODE_OPTIONS: `--require=${join(root, '.runtime/deny-loopback.cjs')}` }
+    const buildOnly = run('bash', ['scripts/local-ci.sh', '--build', 'backend'], denied)
     assert.equal(buildOnly.status, 0, buildOnly.stdout + buildOnly.stderr)
     assert.match(buildOnly.stdout, /仅构建完成/)
     assert.equal(existsSync(join(root, '.runtime/local-ci/success')), false, 'a build cannot certify CI')
@@ -66,6 +76,20 @@ test('CI binds success to a clean commit and fails closed after a failed rerun',
     assert.notEqual(stalePrisma.status, 0)
     assert.match(stalePrisma.stderr, /Prisma Client 需要更新/)
     put('backend/prisma/schema.prisma', 'fixture schema')
+    const planOnly = run('bash', ['scripts/local-ci.sh', '--plan'], denied)
+    assert.equal(planOnly.status, 0, planOnly.stdout + planOnly.stderr)
+    const docsOnly = run('bash', ['scripts/local-ci.sh', '--check', 'docs'], denied)
+    assert.equal(docsOnly.status, 0, docsOnly.stdout + docsOnly.stderr)
+    assert.doesNotMatch(docsOnly.stdout, /loopback-preflight/)
+    const preflight = run('bash', ['scripts/local-ci.sh'], {
+      ...denied, FIXTURE_SCOPE: 'partial', FIXTURE_COMPONENTS: '["backend","frontend"]',
+    })
+    assert.equal(preflight.status, 1, preflight.stdout + preflight.stderr)
+    assert.match(preflight.stdout, /FAIL loopback-preflight/)
+    assert.match(preflight.stdout, /127\.0\.0\.1.*EPERM/)
+    assert.match(preflight.stdout, /单次.*本机终端/)
+    assert.doesNotMatch(preflight.stdout, /▶ (install-|backend-build|frontend-build|core-learning-browser-postgres)/)
+    assert.equal(existsSync(join(root, '.runtime/local-ci/success')), false)
     const narrowed = run('bash', ['scripts/local-ci.sh', '--partial', 'frontend', '--reason', 'ordinary change'], { FIXTURE_SCOPE: 'partial', FIXTURE_COMPONENTS: '["frontend","backend"]' })
     assert.equal(narrowed.status, 2, 'manual partial must cover every required component')
     assert.equal(existsSync(join(root, '.runtime/local-ci/success')), false)
@@ -76,7 +100,7 @@ test('CI binds success to a clean commit and fails closed after a failed rerun',
     assert.equal(existsSync(join(root, '.runtime/local-ci/success')), false)
     const photoPass = run('bash', ['scripts/local-ci.sh'], photoEnv)
     assert.equal(photoPass.status, 0, photoPass.stdout + photoPass.stderr)
-    assert.match(photoPass.stdout, /PASS photo-study-migration/)
+    assert.match(photoPass.stdout, /PASS loopback-preflight[\s\S]*PASS photo-study-migration/)
     assert.match(photoPass.stdout, /PASS whitespace/)
     assert.equal(readFileSync(join(root, '.runtime/local-ci/scope'), 'utf8').trim(), 'partial')
     assert.equal(readFileSync(join(root, '.runtime/photo-migration'), 'utf8').trim().split('\n').length, 2)
@@ -230,6 +254,7 @@ test('CI binds success to a clean commit and fails closed after a failed rerun',
     assert.equal(existsSync(join(root, '.runtime/local-ci/lock')), false, 'failure must clean lock')
     assert.equal(push(`(delete) ${zero} refs/heads/test ${sha}\n`).status, 0)
 
+    put('scripts/local-ci-env.sh', 'export PATH="$PWD/bin:$PATH"\nif [[ ",$LOCAL_CI_COMPONENTS," == *,frontend,* ]]; then needs_chrome=true; fi\n')
     put('scripts/local-ci-chrome-startup.mjs', `import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
@@ -273,7 +298,7 @@ if (process.argv[2] === 'browser') {
     const recovered = runRelease()
     assert.equal(recovered.status, 0, recovered.stdout + recovered.stderr)
     assert.equal(readFileSync(join(root, '.runtime/release-retries'), 'utf8'), '0:0\n1:1\n1:0\n1:0\n1:0\n')
-    for (const [failure, stage] of [[{ FAIL_CHROME_STARTUP: '1', FIXTURE_NESTED_DIAGNOSTIC: '1' }, 'chrome-startup'], [{ FAIL_CI: '1' }, 'install-backend']]) {
+    for (const [failure, stage] of [[{ FAIL_CHROME_STARTUP: '1', FIXTURE_NESTED_DIAGNOSTIC: '1' }, 'chrome-startup'], [{ FAIL_CI: '1' }, 'install-frontend']]) {
       const pointer = join(root, '.runtime', `${stage}-report-pointer`)
       const earlyFailure = runRelease({ ...failure, LOCAL_CI_TERMINAL_POINTER: pointer })
       assert.equal(earlyFailure.status, 1, earlyFailure.stdout + earlyFailure.stderr)

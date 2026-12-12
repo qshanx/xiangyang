@@ -7,7 +7,7 @@ import { stopStream } from '../src/composables/usePhotoCamera.ts'
 import { createPhotoSaveQueue } from '../src/modules/photo-study-save.ts'
 import { canEditPhotoRegion, loadDecodedPhotoImage } from '../src/modules/photo-study-image.ts'
 import { photoRouteDecision } from '../src/modules/photo-study-navigation.ts'
-import { photoCardDisplayTitle } from '../src/modules/photo-study-display.ts'
+import { pendingPhotoParts, photoCardDisplayTitle } from '../src/modules/photo-study-display.ts'
 
 test('photo card displays embedded duplicate options only once without losing question text', () => {
   const options = [{ label: 'A', content: '{1/2}' }, { label: 'B', content: '{0, 1/2}' }, { label: 'C', content: '{0, 1/4}' }, { label: 'D', content: '{1/4}' }]
@@ -338,4 +338,92 @@ test('same revision reference receipt preserves unsaved card and exact retry int
   queue.retry()
   await new Promise(resolve => setImmediate(resolve))
   assert.deepEqual(attempts[1], attempts[0])
+})
+
+test('original-paper review reports only evidenced numbered parts without grading ambiguity', () => {
+  const stem = '共同条件\n（1）求值\n（2）写式\n（3）求值\n（4）求值\n（5）写式'
+  const answer = '（1）3\n（2）x+1/3x\n（4）8'
+  const reference = '(1)3\n(2)4x/3\n(3)5\n(5)9'
+  assert.deepEqual(pendingPhotoParts(stem, answer, reference, true), [
+    { number: '1', message: '转录与参考答案一致' },
+    { number: '2', message: '请对照原图核对原作答' },
+    { number: '3', message: '未确认这小问的原作答' },
+    { number: '4', message: '缺少可对照的参考答案' },
+    { number: '5', message: '未确认这小问的原作答' },
+  ])
+  assert.equal(pendingPhotoParts(stem, answer, reference, false)[0].message, '请对照原图核对原作答')
+  assert.deepEqual(pendingPhotoParts('式子 (1)+ (2)', answer, reference, true), [])
+  assert.deepEqual(pendingPhotoParts('(1)题\n(1)重复 (2)题', answer, reference, true), [])
+})
+
+test('desktop pending review pairs all five line-joined reference answers without changing any judgement', () => {
+  const stem = '共同条件\n（1）第一问\n（2）第二问\n（3）第三问\n（4）第四问\n（5）第五问'
+  const answer = '（1）$8$\n（2）$-7$\n（3）$5$\n（4）$3/4$\n（5）$6$'
+  const reference = '（1）$8$；（2）$7$；（3）$5$；（4）$3/4$；（5）$6$'
+  assert.deepEqual(pendingPhotoParts(stem, answer, reference, true), [
+    { number: '1', message: '转录与参考答案一致' },
+    { number: '2', message: '请对照原图核对原作答' },
+    { number: '3', message: '转录与参考答案一致' },
+    { number: '4', message: '转录与参考答案一致' },
+    { number: '5', message: '转录与参考答案一致' },
+  ])
+  assert.equal(pendingPhotoParts(stem, answer, reference, false)[3].message, '请对照原图核对原作答')
+  assert.equal(pendingPhotoParts(stem, answer.replace('（3）$5$\n', ''), reference, true)[2].message, '未确认这小问的原作答')
+})
+
+test('desktop pending review will not split arithmetic, unverified numbering, or the student answer into reference parts', () => {
+  const stem = '共同条件\n（1）第一问\n（2）第二问'
+  const answer = '（1）$8$\n（2）$9$'
+  const missing = '缺少可对照的参考答案'
+  for (const reference of [
+    '（1）$8；（2）9$',
+    '（1）$8$；（2）$9$；（2）$10$',
+    '（1）$8$；（3）$10$',
+    '（1）$8$ 以及（2）$9$',
+    '（1）$8\\$；（2）$9$',
+  ]) assert.equal(pendingPhotoParts(stem, answer, reference, true)[1].message, missing, reference)
+  assert.equal(pendingPhotoParts(stem, '（1）$8$；（2）$9$', '（1）$8$；（2）$9$', true)[1].message, '未确认这小问的原作答')
+  assert.deepEqual(pendingPhotoParts('目标是（1）$8$；（2）$9$', answer, '（1）$8$；（2）$9$', true), [])
+})
+
+test('math content in a joined reference does not create an extra part marker', () => {
+  const stem = '（1）第一问\n（2）第二问'
+  const firstReference = '$8；（2）9$'
+  const checked = pendingPhotoParts(stem, `（1）${firstReference}\n（2）$10$`, `（1）${firstReference}；（2）$10$`, true)
+  assert.deepEqual(checked.map(part => part.message), ['转录与参考答案一致', '转录与参考答案一致'])
+})
+
+test('desktop pending review pairs the five plain references without losing the second answer condition after readback', () => {
+  const title = '共同条件\n（1）第一问\n（2）第二问\n（3）第三问\n（4）第四问\n（5）第五问'
+  const values = ['y+12', '18/y（y≠0）', '5y-8', 'y/3+7', '8y/5']
+  const label = (value, index) => `（${index + 1}）${value}`
+  const userAnswer = values.map(label).join('\n')
+  const correctAnswer = values.map(label).join('；')
+  const candidate = { card: { title, userAnswer }, review: { current: { correctAnswer, verdict: 'pending' } }, recognitionEvidence: { answerStatus: 'readable' } }
+  const project = ({ card, review, recognitionEvidence }) => pendingPhotoParts(card.title, card.userAnswer, review.current.correctAnswer, recognitionEvidence.answerStatus === 'readable')
+  const pairs = values.map((_, index) => ({ number: String(index + 1), message: '转录与参考答案一致' }))
+  assert.deepEqual(project(candidate), pairs)
+  const afterReadback = JSON.parse(JSON.stringify(candidate))
+  assert.deepEqual(project(afterReadback), pairs)
+  assert.deepEqual(afterReadback, candidate)
+  const missingCondition = { ...candidate, card: { title, userAnswer: userAnswer.replace('（y≠0）', '') } }
+  assert.equal(project(missingCondition)[1].message, '请对照原图核对原作答')
+  const unreadable = { ...candidate, recognitionEvidence: { answerStatus: 'unreadable' } }
+  assert.ok(project(unreadable).every(part => part.message === '请对照原图核对原作答'))
+})
+
+test('desktop plain inline references still require complete unambiguous numbering and formula boundaries', () => {
+  const title = '共同条件\n（1）第一问\n（2）第二问\n（3）第三问'
+  const userAnswer = '（1）y+12\n（2）18/y（y≠0）\n（3）5y-8'
+  for (const reference of [
+    '（1）y+12；（3）5y-8；（2）18/y（y≠0）',
+    '（1）y+12；（2）18/y（y≠0）；（2）5y-8',
+    '（1）y+12；（2）18/y（y≠0；（3）5y-8',
+    '（1）y+12；（2）18/y+（1；（3）5y-8）',
+    '（1）y+12；（2）18/y（y≠0））；（3）5y-8',
+    '（1）y+12；（2）18/y（y≠0）（3）5y-8',
+    '（1）y+12（2）18/y（y≠0）（3）5y-8',
+    '（1）y+12；（2）；（3）5y-8',
+    '（1）y+12；（2）按图作答；（3）5y-8',
+  ]) assert.equal(pendingPhotoParts(title, userAnswer, reference, true)[1].message, '缺少可对照的参考答案', reference)
 })

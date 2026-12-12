@@ -38,7 +38,11 @@ export class PrismaQuestionCoachingStore implements QuestionCoachingStore {
       if (!row) throw new NotFoundException('学习会话不存在')
       const card = row.candidate.card as any
       if (!card?.title || typeof card.correctAnswer !== 'string') throw new BadRequestException('题卡不完整，请重新识别')
-      return { id: row.id, userId, target, photoStudyOrigin: true, desktopPhotoSolve: requested.kind === 'photo-session' && wholePageTeachingBatch(row.candidate.batch), mobilePhotoSolve: requested.kind === 'photo-session' && row.candidate.batch.mode === 'solve', coachingRevision: row.revision, wrongQuestionId: requested.kind === 'wrong-question' ? requested.id : row.candidate.wrongQuestionId, coachingState: { ...(row.coachingState as any), ...(row.candidate.status === 'superseded' ? { historicalVersion: true } : {}) } as any, user: row.user,
+      const desktopPhotoSolve = requested.kind === 'photo-session' && wholePageTeachingBatch(row.candidate.batch)
+      const evidence = row.candidate.recognitionEvidence as { complete?: unknown; missing?: unknown } | null
+      const photoMissingReadingMaterial = desktopPhotoSolve && evidence?.complete === false && Array.isArray(evidence.missing)
+        && evidence.missing.some(item => typeof item === 'string' && /阅读(?:原文|材料|短文|文章|篇章)|(?:短文|文章|篇章|[A-ZＡ-Ｚ]\s*篇)原文/.test(item))
+      return { id: row.id, userId, target, photoStudyOrigin: true, desktopPhotoSolve, photoMissingReadingMaterial, mobilePhotoSolve: requested.kind === 'photo-session' && row.candidate.batch.mode === 'solve', coachingRevision: row.revision, wrongQuestionId: requested.kind === 'wrong-question' ? requested.id : row.candidate.wrongQuestionId, coachingState: { ...(row.coachingState as any), ...(row.candidate.status === 'superseded' ? { historicalVersion: true } : {}) } as any, user: row.user,
         uploadCoachCard: card, userAnswer: card.userAnswer, correctAnswer: card.correctAnswer, difficulty: card.difficulty || 2, errorReason: card.errorReason,
         question: { title: card.title, type: card.type, options: card.options || [], analysis: card.analysis, subject: card.subject ? { name: card.subject } : null, knowledgePoints: (card.knowledgePoints || []).map((name: string) => ({ knowledgePoint: { name } })) },
         hasSourceImage: !!wholePageSource(row.candidate) || Array.isArray(row.candidate.regions) && row.candidate.regions.length > 0,

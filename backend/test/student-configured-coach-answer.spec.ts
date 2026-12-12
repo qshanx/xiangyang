@@ -116,6 +116,27 @@ const image = (id: number, sequence: number, text: string | null, sessionId = 41
 
 for (const streaming of [false, true]) {
   const transport = streaming ? '流式' : '非流式'
+  test(`固定版本${transport}只在受控区加载偏好，关闭后恢复旧消息`, async t => {
+    const key = 'STUDENT_COACH_PRESENTATION_V1_ENABLED'
+    const previous = process.env[key]
+    t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous })
+    for (const enabled of [false, true]) {
+      process.env[key] = String(enabled)
+      const f = fixture()
+      Object.assign(f.session, { learningRequirements: '合成偏好标记' })
+      f.messages.push({ id: 700, sessionId: 41, sequence: 700, role: 'user', content: '项目学习偏好是指什么？', contentType: null })
+      await f.ask(streaming, '为什么要保持等式两边相等？')
+      const messages = f.requests[0].messages
+      const system = String(messages[0].content)
+      assert.equal(JSON.stringify(messages).split('合成偏好标记').length - 1, enabled ? 1 : 2)
+      assert.match(system, /合成偏好标记/)
+      assert.match(system, /不得改变教材范围/)
+      assert.ok(messages.some(m => m.content === '项目学习偏好是指什么？'))
+      assert.doesNotMatch(system, /合成后台配置/)
+      assert.equal(f.session.instructionVersionId, 9)
+    }
+  })
+
   test(`有已发布历史版本的教练${transport}仍将内置提示词和原题卡发给模型`, async () => {
     const f = fixture()
     await f.ask(streaming, '为什么解方程要保持等式两边相等？')

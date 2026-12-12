@@ -21,7 +21,7 @@ const batchInclude = { pages: { select: { id: true, order: true, width: true, he
 const recordedAnswerInclude = {
   batch: { include: { pages: { select: { id: true, agentState: true } } } },
   savedQuestion: { select: { userId: true } },
-  session: { select: { id: true } },
+  session: { select: { id: true, userId: true } },
 } as const
 type RecordedAnswer = Prisma.PhotoStudyCandidateGetPayload<{ include: typeof recordedAnswerInclude }>
 const reviewCorrectedAnswer = '请先核对纠正后的题目并确认录入'
@@ -328,8 +328,9 @@ export class PhotoStudyService {
       await tx.$queryRaw`SELECT id FROM "photo_study_candidates" WHERE id = ${candidateId}::uuid FOR UPDATE`
       await tx.$queryRaw`SELECT id FROM "photo_study_batches" WHERE id = ${initial.batchId}::uuid FOR UPDATE`
       const candidate = await tx.photoStudyCandidate.findFirst({ where: { id: candidateId, batch: { userId } }, include: recordedAnswerInclude })
-      if (!candidate || (candidate.savedQuestion && candidate.savedQuestion.userId !== userId)) throw new NotFoundException('题目不存在')
-      if (candidate.batch.contractVersion !== 3 || candidate.batch.status !== 'draft' || candidate.wrongQuestionId || candidate.session || candidate.status === 'superseded') throw new ConflictException('题目已有学习记录或状态已改变，请返回错题本查看')
+      if (!candidate || (candidate.savedQuestion && candidate.savedQuestion.userId !== userId)
+        || (candidate.session && candidate.session.userId !== userId)) throw new NotFoundException('题目不存在')
+      if (candidate.batch.contractVersion !== 3 || candidate.batch.status !== 'draft' || candidate.wrongQuestionId || (candidate.session && !candidate.savedQuestion) || candidate.status === 'superseded') throw new ConflictException('题目已有学习记录或状态已改变，请返回错题本查看')
       if (candidate.revision !== expectedRevision || candidate.batch.revision !== expectedBatchRevision) throw new ConflictException('内容已更新，请刷新')
       const review = wholePageReview(candidate), card = candidate.card as Record<string, unknown> | null
       if (!review || !card || typeof card.type !== 'string' || !Array.isArray(card.options)) throw new ConflictException('题目内容不可用，请重新识别')
@@ -412,6 +413,13 @@ export class PhotoStudyService {
       data: { status: 'superseded', selected: false, lineage: { ...lineage, successorIds: [successor.id] }, revision: { increment: 1 } },
     })
     if (superseded.count !== 1) throw new ConflictException('内容已更新，请刷新')
+    // Invalidate in-flight coaching writes without copying or changing the old conversation.
+    if (candidate.session) {
+      const retired = await tx.photoStudySession.updateMany({
+        where: { id: candidate.session.id, userId, candidateId: candidate.id }, data: { revision: { increment: 1 } },
+      })
+      if (retired.count !== 1) throw new ConflictException('学习记录已更新，请刷新')
+    }
 
     const viewState = candidate.batch.viewState as BatchViewState | null
     const updated = await tx.photoStudyBatch.updateMany({
