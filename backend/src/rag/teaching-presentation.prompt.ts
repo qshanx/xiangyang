@@ -1,3 +1,4 @@
+import { COACH_COMPONENT_VERSION } from '../learning-core/public/v1/coach-agent-ui'
 import { composePresentation, type PresentationPurpose } from './teaching-presentation-v1.prompt'
 
 /** Shared display contract; teaching flow and answer disclosure stay with each coach. */
@@ -18,13 +19,15 @@ export function wrongQuestionJsonInstruction(template: string) {
 
 // Only student-visible callers opt in. Tool schemas and disclosure limits remain
 // owned by the verified binding and the current teaching stage, respectively.
-export function presentationPlan(purpose: PresentationPurpose, hintOnly = false) {
+export function presentationPlan(purpose: PresentationPurpose, hintOnly = false, componentVersion?: string) {
   const enabled = purpose.startsWith('learning-')
     ? process.env.STUDENT_COACH_PRESENTATION_V1_ENABLED
     : process.env.WRONG_COACH_PRESENTATION_V1_ENABLED
   if (enabled !== 'true') return undefined
   return {
     purpose, version: COACH_PRESENTATION_VERSION,
+    ...(componentVersion === COACH_COMPONENT_VERSION && !hintOnly && purpose !== 'wrong-practice' && purpose !== 'wrong-hint'
+      ? { componentVersion: COACH_COMPONENT_VERSION } : {}),
     protocol: purpose.endsWith('-agent') && !(purpose === 'wrong-agent' && hintOnly) ? 'verified-tools' : 'markdown-katex',
     ...composePresentation(purpose, hintOnly),
   }

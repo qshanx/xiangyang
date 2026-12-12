@@ -9,6 +9,7 @@ import { extname, join } from 'path'
 import { existsSync, mkdirSync } from 'fs'
 import { StudentService } from './student.service'
 import { coachAgentText, supportsCoachAgentUi } from './coach-agent-state'
+import { COACH_COMPONENT_VERSION } from '../learning-core/public/v1/coach-agent-ui'
 import { coachLatencyTrace } from './ai-coach-client-latency'
 import { StudentChatSessionService } from './student-chat-session.service'
 import { StudentReadAloudService } from './student-read-aloud.service'
@@ -575,6 +576,7 @@ export class StudentController {
       },
       conversationRef: `student-v1:${id}`,
       content: dto.content,
+      ...(this.readLearningHeader(req, 'x-coach-components') === COACH_COMPONENT_VERSION ? { componentVersion: COACH_COMPONENT_VERSION } : {}),
       ...(dto.agentUiVersion ? { agentUiVersion: dto.agentUiVersion } : {}),
       ...(dto.agentSubmission ? { agentSubmission: dto.agentSubmission } : {}),
       studentName: req.user.name,

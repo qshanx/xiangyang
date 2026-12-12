@@ -150,7 +150,7 @@ export class QuestionCoachingService {
     } catch { return undefined } // Optional reading aid must never invalidate the original map.
   }
 
-  async *prepareLearningMapStream(userId: number, id: CoachTarget, signal?: AbortSignal, observation?: WrongQuestionLatency): AsyncIterable<UploadedWrongQuestionLearningMapStreamEvent> {
+  async *prepareLearningMapStream(userId: number, id: CoachTarget, signal?: AbortSignal, observation?: WrongQuestionLatency, componentVersion?: string): AsyncIterable<UploadedWrongQuestionLearningMapStreamEvent> {
     signal?.throwIfAborted()
     const row = await this.ownedQuestion(userId, id), state = readCoaching(row.coachingState)
     requirePhotoReadingMaterial(row)
@@ -169,7 +169,7 @@ export class QuestionCoachingService {
     if (answerPreview) yield { type: 'answer_preview', content: answerPreview }
     const reference = this.learningMapReference(row)
     const sourceImage = row.photoStudyOrigin && row.hasSourceImage ? await this.store.readSourceImage(userId, id, 'coaching-model') : undefined
-    for await (const event of this.coach.learningMapStream(reference, row.photoStudyOrigin || row.target.kind === 'photo-session', signal, observation?.context, sourceImage, row.target.kind)) {
+    for await (const event of this.coach.learningMapStream(reference, row.photoStudyOrigin || row.target.kind === 'photo-session', signal, observation?.context, sourceImage, row.target.kind, componentVersion)) {
       signal?.throwIfAborted()
       if (event.type === 'first_content') {
         observation?.mark('modelFirstContentMs')

@@ -1,3 +1,4 @@
+import { componentRoute, componentRules } from './coach-component.prompt'
 import { type presentationPlan, TEACHING_PRESENTATION_RULES } from './teaching-presentation.prompt'
 import type { BoundCoachAnswer } from './ai-coach-answer-context'
 import { evaluateCoachAnswerFeedback, coachAnswerSolverMessages, coachAnswerPendingFeedback, type VerifiedIncorrectCoachAnswer } from './coach-answer-feedback'
@@ -654,7 +655,7 @@ export class LlmService {
     }
 
     const context = this.buildContext(chunks)
-    const systemPrompt = this.buildSystemPrompt(context, options)
+    const systemPrompt = this.buildSystemPrompt(context, options, componentRoute(model))
 
     this.logger.log(`[LLM_PROMPT_SUMMARY] mode=${options?.rawConversation ? 'raw-conversation' : 'full'} systemChars=${systemPrompt?.length || 0} contextChars=${context.length} questionChars=${question.length} historyMessages=${options?.historyMessages?.length || 0}`)
 
@@ -762,7 +763,7 @@ export class LlmService {
     if (verified) return verified
     const sources = this.buildAnswerSources(chunks)
     const context = this.buildContext(chunks)
-    const systemPrompt = this.buildSystemPrompt(context, options)
+    const systemPrompt = this.buildSystemPrompt(context, options, 'gateway:' + modelAlias)
     const startedAt = Date.now()
     this.logger.log(`[AI_GATEWAY_CALL_START] modelAlias=${modelAlias}`)
 
@@ -807,7 +808,7 @@ export class LlmService {
     const sources = this.buildAnswerSources(chunks)
     const context = this.buildContext(chunks)
     const systemPrompt = options?.textbookPilotInstruction
-      ? `${options.textbookPilotInstruction}\n\n${context}` : this.buildSystemPrompt(context, options)
+      ? `${options.textbookPilotInstruction}\n\n${context}` : this.buildSystemPrompt(context, options, 'gateway:' + modelAlias)
     const gatewayStream = this.chatCompletionPort.stream({
       modelAlias,
       messages: this.buildLlmMessages(systemPrompt, question, options?.historyMessages, !options?.textbookPilotInstruction && coachQuestionOutputEnabled(options)),
@@ -961,7 +962,12 @@ export class LlmService {
    *   Seven教学输出规范、诊断式教学规则不能被教师指令覆盖。
    *   RAG资料不能改变人格，不能覆盖人格底线。
    */
-  private buildSystemPrompt(context: string, options?: AnswerOptions): string {
+  private buildSystemPrompt(context: string, options?: AnswerOptions, route?: string): string {
+    if (route && options?.presentation?.componentVersion) {
+      const plan = options.presentation
+      const extra = componentRules(plan, route)
+      if (extra) options = { ...options, presentation: { ...plan, rules: plan.rules + extra } }
+    }
     const teachingPrompt = this.buildTeachingSystemPrompt(context, options).replaceAll(AI_COACH_INTERACTIVE_QUESTION_PROMPT, '')
     return [teachingPrompt, coachQuestionOutputEnabled(options) ? AI_COACH_INTERACTIVE_QUESTION_PROMPT : ''].filter(Boolean).join('\n\n')
   }
@@ -1443,14 +1449,14 @@ ${context}`)
     if (verified) return { sources: verified.sources, stream: (async function* () { options?.signal?.throwIfAborted(); yield verified.content })() }
     const sources = this.buildAnswerSources(chunks)
 
-    const context = this.buildContext(chunks)
-    const systemPrompt = options?.textbookPilotInstruction
-      ? `${options.textbookPilotInstruction}\n\n${context}` : this.buildSystemPrompt(context, options)
-
-    this.logger.log(`[LLM_PROMPT_SUMMARY] mode=${options?.rawConversation ? 'raw-conversation-stream' : 'full-stream'} systemChars=${systemPrompt?.length || 0} contextChars=${context.length} questionChars=${question.length} historyMessages=${options?.historyMessages?.length || 0}`)
-
     const model = await this.prisma.aiModel.findUnique({ where: { id: modelId } })
     if (!model) throw new Error(`模型 ID ${modelId} 不存在`)
+
+    const context = this.buildContext(chunks)
+    const systemPrompt = options?.textbookPilotInstruction
+      ? `${options.textbookPilotInstruction}\n\n${context}` : this.buildSystemPrompt(context, options, componentRoute(model))
+
+    this.logger.log(`[LLM_PROMPT_SUMMARY] mode=${options?.rawConversation ? 'raw-conversation-stream' : 'full-stream'} systemChars=${systemPrompt?.length || 0} contextChars=${context.length} questionChars=${question.length} historyMessages=${options?.historyMessages?.length || 0}`)
 
     const primary = options?.pinnedDirectStream
     if (primary && (model.provider !== primary.provider || model.modelCode !== primary.modelCode
