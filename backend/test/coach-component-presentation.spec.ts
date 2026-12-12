@@ -8,6 +8,7 @@ import { componentRules } from '../src/rag/coach-component.prompt'
 import { LlmService } from '../src/rag/llm.service'
 import { presentationPlan } from '../src/rag/teaching-presentation.prompt'
 import { StudentController } from '../src/student/student.controller'
+import { StudentUploadedWrongQuestionController } from '../src/student/student-uploaded-wrong-question.controller'
 import { StudentReportTool } from '../src/student/student-report-tool'
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
 import { syntheticAgentEvidence } from './fixtures/coach-agent-evidence'
@@ -21,6 +22,8 @@ async function usingFlags(learning: boolean, wrong: boolean, check: () => Promis
     WRONG_COACH_PRESENTATION_V1_ENABLED: 'true',
     STUDENT_COACH_COMPONENTS_V1_ENABLED: String(learning),
     WRONG_COACH_COMPONENTS_V1_ENABLED: String(wrong),
+    COACH_COMPONENTS_V1_PILOT_USER_ID: '1',
+    COACH_COMPONENTS_V1_PILOT_UNTIL: String(Math.floor(Date.now() / 1000) + 600),
     COACH_COMPONENTS_V1_VERIFIED_ROUTES: 'gateway:coach,' + agentRoute,
   }
   const previous = Object.keys(env).map(key => [key, process.env[key]] as const)
@@ -48,25 +51,85 @@ function verify(messages: { role: string; content: unknown }[], enabled: boolean
   assert.match(system, /OUT-01/)
 }
 
-function wrongService() {
+function wrongService(content = '先看两条边。') {
   const model: any = { id: 5, isActive: 1, provider: 'openai', modelCode: 'fixture' }
   model.agentCapability = { protocolVersion: 1, alias: 'coach', routeRevision: revision, configFingerprint: modelAgentFingerprint(model),
     verifiedAt: new Date().toISOString(), tools: true, streaming: true, vision: false, actualModel: model.modelCode,
     evidence: syntheticAgentEvidence(model.modelCode) }
-  const port = new InMemoryChatCompletionAdapter({ coach: { content: '先看两条边。', model: 'fixture', routeRevision: revision, finishReason: 'stop' } })
+  const port = new InMemoryChatCompletionAdapter({ coach: { content, model: 'fixture', routeRevision: revision, finishReason: 'stop' } })
   const service = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] } } as any, {} as any,
     port, new ChatGatewayRouting(true, { 'openai:fixture': 'coach' }))
   return { service, port }
 }
 
-test('V1 only opts in for a supported request header, never from student input', () => {
+test('V1 only opts in for a supported request header, never from student input', () => usingFlags(true, true, async () => {
   const controller = Object.create(StudentController.prototype)
   for (const header of [undefined, 'unknown', version]) {
     const request = { user: { id: 1 }, headers: { 'x-coach-components': header } }
     const command = controller.buildLearningCommand(1, { content: version, componentVersion: version }, request)
     assert.equal(command.componentVersion, header === version ? version : undefined)
   }
-})
+}))
+
+test('only the authenticated pilot student can negotiate the two coach requests and map until withdrawal', () => usingFlags(true, true, async () => {
+  const learning = Object.create(StudentController.prototype)
+  const port = new InMemoryChatCompletionAdapter({ coach: '说明' })
+  const service = new LlmService({} as any, {} as any, port)
+  const wrong = wrongService()
+  const map = wrongService('先看图形的边长和单位，再比较周长与面积的计算方法。')
+  const received: unknown[] = []
+  const controller = new StudentUploadedWrongQuestionController({
+    async *prepareLearningMapStream(_user: number, _id: number, signal: AbortSignal, declared?: string) {
+      received.push(declared)
+      await consume(map.service.learningMapStream({ title: '面积和周长' }, false, signal, undefined, undefined, 'wrong-question', declared))
+      yield { type: 'done', result: {} }
+    },
+    async learningAction(_user: number, _id: number, _body: unknown, options: { componentVersion?: string }) {
+      received.push(options.componentVersion)
+      await consume(wrong.service.discussLearningStream({ mode: 'explain', targetKind: 'wrong-question',
+        componentVersion: options.componentVersion, messages: [{ role: 'user', content: '对比两种方法。' }] }))
+    },
+    recordConversationLatency() {},
+  } as any)
+  const response: any = { on() {}, off() {}, status() {}, setHeader() {}, write(event: string) { assert.doesNotMatch(event, /^event: error/) }, end() {} }
+  const check = async (userId: number, expected: boolean, header: unknown = version) => {
+    const request = { user: { id: userId }, headers: { 'x-coach-components': header, 'x-user-id': '1' } }
+    const command = learning.buildLearningCommand(1, { content: version, userId: 1, componentVersion: version }, request)
+    const presentation = presentationPlan('learning-chat', false, command.componentVersion)
+    await service.answerWithGatewayModel('对比两种方法。', [], 'coach', 1024, { rawConversation: true, richContentOutput: true, presentation })
+    const count = wrong.port.requests.length
+    await controller.mapStream(1, request, response)
+    await controller.actionStream(1, request, { action: 'conversation_send', stage: 'explain', userId: 1, componentVersion: version }, response)
+    assert.equal(port.requests.length, count + 1)
+    assert.equal(map.port.requests.length, count + 1)
+    assert.equal(wrong.port.requests.length, count + 1)
+    assert.deepEqual([command.componentVersion, ...received.splice(0)], Array(3).fill(expected ? version : undefined))
+    verify(port.requests.at(-1)!.messages, expected)
+    verify(map.port.requests.at(-1)!.messages, expected, false)
+    verify(wrong.port.requests.at(-1)!.messages, expected)
+  }
+  await check(1, true)
+  await check(2, false)
+  await check(1, false, [version, version])
+  process.env.COACH_COMPONENTS_V1_PILOT_USER_ID = '1,2'
+  await check(1, false)
+  process.env.COACH_COMPONENTS_V1_PILOT_USER_ID = '1'
+  const activeUntil = process.env.COACH_COMPONENTS_V1_PILOT_UNTIL!
+  delete process.env.COACH_COMPONENTS_V1_PILOT_UNTIL
+  await check(1, false)
+  process.env.COACH_COMPONENTS_V1_PILOT_UNTIL = String(Date.now() + 600_000)
+  await check(1, false)
+  process.env.COACH_COMPONENTS_V1_PILOT_UNTIL = 'invalid'
+  await check(1, false)
+  process.env.COACH_COMPONENTS_V1_PILOT_UNTIL = String(Math.floor(Date.now() / 1000) - 1)
+  await check(1, false)
+  process.env.COACH_COMPONENTS_V1_PILOT_UNTIL = activeUntil
+  await check(1, true)
+  delete process.env.COACH_COMPONENTS_V1_PILOT_USER_ID
+  await check(1, false)
+  delete process.env.COACH_COMPONENTS_V1_PILOT_UNTIL
+  await check(1, false)
+}))
 
 for (const learning of [false, true]) for (const wrong of [false, true]) {
   test('V1 and single-question final requests retain independent capabilities ' + [learning, wrong], () => usingFlags(learning, wrong, async () => {

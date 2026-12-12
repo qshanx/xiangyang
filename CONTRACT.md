@@ -66,7 +66,8 @@ PhotoCollectionOwner 新增事务内的本人完整题重复检查；collect 沿
 - `chart` 的 `kind` 为 bar（横向柱状）、line（时间趋势）或 pie（环形）。表头依次为类别、数值、单位，折线首列为时间。1–16 行，标签不重复，单位相同且不超过 8 字。数值边界同上，总量为正，百分比不超过 100。环形最多 6 项，百分比总和为 100。折线至少两个点，首列须统一为按数值递增的 1–6 位整数、YYYY-MM 或合法 YYYY-MM-DD。点位按真实间隔和零基线计算。图题、明文标签、数值与单位保留为文本。无任意 SVG 输入。
 - `tree` 只允许一个单根无序列表，2–4 层，至多 24 个纯文字节点，每个最多 48 个码元。同级标签不能重复，父子关系由嵌套确定。
 - 指标、图表的标题（包含来源标志）和每个单元格至多 64 个码元，标签唯一。指标项目名最多 32 字。输入未核对通过时不绘制增强呈现。没有“业务已核验”之类的模型可写状态。高级块只读，成绩、提交、归档、完成及掌握状态以对应的业务回执为准。
-- 学习教练和错题教练分别读取页面 `meta[name=xy-coach-components]` 的空格分隔值 `learning`、`wrong`，默认空。空值时使用构建开关 VITE_STUDENT_COACH_COMPONENTS_V1_ENABLED 和 VITE_WRONG_COACH_COMPONENTS_V1_ENABLED，仅字面值 true 启用。部署标签可用 off 显式停用两者。新请求仅在启用时声明 `X-Coach-Components: 03c-components-v1`。历史内容按页面能力校验或降级。旧前端不声明能力，旧后端忽略新请求头。未注册版本不可启用提示扩展。
+- 学习教练和错题教练分别读取页面 `meta[name=xy-coach-components]` 的空格分隔值 `learning`、`wrong`。部署标签缺省或值为空时使用构建开关 VITE_STUDENT_COACH_COMPONENTS_V1_ENABLED 和 VITE_WRONG_COACH_COMPONENTS_V1_ENABLED，仅字面值 true 启用。部署标签可用 off 显式停用两者。新请求仅在启用时声明 `X-Coach-Components: 03c-components-v1`。历史内容按页面能力校验或降级。旧前端不声明能力，旧后端忽略新请求头。未注册版本不可启用提示扩展。
+- 单账号验收阶段仅接受服务端指定的一名已登录学生。将 `COACH_COMPONENTS_V1_PILOT_USER_ID` 设为该学生的十进制正整数 ID，`COACH_COMPONENTS_V1_PILOT_UNTIL` 设为本次验收结束时间（十位 Unix 秒）。V1 普通/流式对话、错题地图和错题阶段流式请求均逐次校验。缺少任一配置、格式错误、身份不一致、已到期或能力头不唯一均不协商。身份不从请求正文、浏览器配置或自填身份头读取。撤回时移除准入配置并使配置生效，下一次请求即使保留原能力头也回到原路径。仅验收浏览器声明前端开关，完成后撤下声明并刷新核对历史原文。
 - 对应 02C 开关打开后，还须显式设置 `STUDENT_COACH_COMPONENTS_V1_ENABLED=true` 或 `WRONG_COACH_COMPONENTS_V1_ENABLED=true`，并在 `COACH_COMPONENTS_V1_VERIFIED_ROUTES` 中逗号分隔列出经验证的路由。可选键为 `direct:<provider>:<modelCode>`、`gateway:<alias>`、`agent:<alias>:<actualModel>:<routeRevision>`，无通配符。普通模型换路重算。Agent 仍使用现有能力证明，绑定的潜在备选也须在清单中。普通路由的别名或直连配置变化后，应撤掉旧准入、重新验证。配置缺失默认停用。
 - 学习地图和引导只声明结构类格式。错题练习、提示、专用机器任务和独立拍题不声明扩展。V2 和其他页面无此入口。关闭页面开关后仍保留原文、旧题卡和既有 Agent 展示。关闭后端开关停用新请求的能力声明，既有工具循环沿原快照完成。
 

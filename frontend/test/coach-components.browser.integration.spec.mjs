@@ -41,9 +41,14 @@ async function openCoach(browser, coach, content, flags = 'learning wrong', inpu
   await page.evaluateOnNewDocument(flags => {
     localStorage.setItem('xy-token','presentation-fixture')
     localStorage.setItem('xy-role','student')
+    if (flags === null) return
     const observer = new MutationObserver(() => {
-      const config = document.querySelector('head meta[name="xy-coach-components"]')
-      if (config) { config.content = flags || 'off'; observer.disconnect() }
+      if (!document.head) return
+      observer.disconnect()
+      const config = document.head.querySelector('meta[name="xy-coach-components"]') || document.createElement('meta')
+      config.name = 'xy-coach-components'
+      config.content = flags || 'off'
+      if (!config.isConnected) document.head.append(config)
     })
     observer.observe(document, { childList:true, subtree:true })
   }, flags)
@@ -407,8 +412,9 @@ for (const coach of ['learning','wrong']) {
     }
     await close()
   }))
-  test(coach + ' · disabled clients omit capabilities and preserve ordinary text even with similar links', {skip,timeout:45000}, () => run(async browser => {
-    const {page,close} = await openCoach(browser, coach, '[xy1-note](https://example.org)\n\n' + table('word','striped',basic),'','原文',{})
+  for (const flags of [null, '']) test(coach + (flags === null ? ' · unconfigured' : ' · disabled') + ' clients omit capabilities and preserve ordinary text even with similar links', {skip,timeout:45000}, () => run(async browser => {
+    const {page,close} = await openCoach(browser, coach, '[xy1-note](https://example.org)\n\n' + table('word','striped',basic),flags,'原文',{})
+    assert.equal(await page.evaluate(() => document.head.querySelector('meta[name="xy-coach-components"]')?.content ?? null), flags === null ? null : 'off')
     assert.deepEqual(await page.$eval('.assistant .coach-prose', e=>[e.querySelector('a')?.textContent,e.querySelectorAll('table').length,!!e.querySelector('.xy-striped')]), ['xy1-note',1,false])
     const wrong = coach==='wrong'
     await page.type(wrong?'textarea[aria-label="给教练的消息"]':'.chat-input','说明一下')
