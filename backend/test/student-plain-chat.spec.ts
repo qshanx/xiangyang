@@ -1574,6 +1574,59 @@ for (const streaming of [false, true]) {
   })
 }
 
+test('单册教材明确学习和数值追问直接开始教学流，不等报告模型返回', async () => {
+  const f = createFixture(true)
+  const events: string[] = []
+  ;(f.service as any).reportTool = { route: async () => {
+    events.push('报告开始')
+    await new Promise<void>(resolve => setImmediate(resolve))
+    events.push('报告返回')
+    return null
+  } }
+  const questions = [
+    '我想学三角形的三边关系', '如果两边分别是 3 和 4，第三边可以等于 7 吗？为什么？',
+    '请带我复习勾股定理。', '若两条边长为 2.5 和 6，第三条边能大于 9 吗？',
+  ]
+  for (const content of questions) {
+    let text = ''
+    for await (const event of f.service.streamMessage(41, 8, '小满', { content })) {
+      if (event.type === 'text_delta') {
+        if (!text) events.push('教学正文')
+        text += event.text
+      }
+      if (event.type === 'completed') assert.equal(event.content, text)
+    }
+    assert.equal(text, '这是普通对话回答。')
+    assert.equal(f.messages.at(-1).content, text)
+  }
+  assert.deepEqual(events, questions.map(() => '教学正文'))
+  assert.deepEqual(f.calls.map(c => [c.kind, c.question]), questions.map(q => ['stream', q]))
+  for (const call of f.calls) assert.match(call.options.conversationBackground, /测试教材背景/)
+})
+
+test('单册教材报告及混合、歧义请求和非普通单册场景仍先经过报告工具', async () => {
+  const study = '我想学三角形的三边关系'
+  const requests = [
+    { content: '帮我生成一份数学学习报告' }, { content: '把刚才那份的日期改一下' },
+    { content: '好了没？' }, { content: '为什么？' }, { content: '我想学如何写报告的格式' },
+    { content: study + '，请顺便整理成 Word' }, { content: '我想学报告中的函数关系' },
+    { content: '若两边是 4 和 5，第三边能等于 9 吗？请写进总结。' },
+    { content: study, attachments: [{ type: 'image', url: '/uploads/chat/1-2.png' }] },
+    { content: study, learningMode: true }, { content: study, selected: '[]' }, { content: study, selected: '[11,12]' },
+  ]
+  for (const { selected, ...request } of requests) {
+    const f = createFixture(true)
+    if (selected) f.session.selectedKbIds = selected
+    let routes = 0
+    ;(f.service as any).reportTool = { route: async () => { routes++; return { content: '请明确报告范围' } } }
+    f.prisma.chatMessage.update = async ({ where, data }: any) => Object.assign(f.messages.find(m => m.id === where.id), data)
+    for await (const _ of f.service.streamMessage(41, 8, '小满', request as any)) {}
+    assert.equal(routes, 1, JSON.stringify(request))
+    assert.equal(f.calls.length, 0)
+    assert.equal(f.messages.at(-1).content, '请明确报告范围')
+  }
+})
+
 test('报告工具判断为普通聊天后，非流式入口仍使用原普通模型路径', async () => {
   const fixture = createFixture()
   let routes = 0
