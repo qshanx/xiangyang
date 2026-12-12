@@ -743,7 +743,7 @@ try {
   }
   const gpt62Stream = await gatewayRequest({ ...gpt62Request, max_completion_tokens: 256, stream: true })
   const gpt62StreamBody = await gpt62Stream.text()
-  if (!gpt62Stream.ok || received.at(-1)?.model !== 'gpt-6.2-sol'
+  if (!gpt62Stream.ok || gpt62Stream.headers.get('x-ai-route-result') !== 'primary' || received.at(-1)?.model !== 'gpt-6.2-sol'
     || !gpt62StreamBody.includes('接成功') || !gpt62StreamBody.includes('data: [DONE]')) {
     throw new Error('GPT-6.2 alias must preserve the explicit completion budget and finish streaming')
   }
@@ -756,6 +756,7 @@ try {
   const fallbackBody = await fallbackResponse.json()
   const fallbackCalls = received.slice(beforeFallback)
   if (
+    fallbackResponse.headers.get('x-ai-route-result') !== 'fallback' ||
     fallbackBody.choices?.[0]?.message?.content !== 'fallback 连接成功' ||
     fallbackCalls.length !== 2 ||
     fallbackCalls[0].model !== 'primary-model' ||

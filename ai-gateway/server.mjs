@@ -557,7 +557,7 @@ async function requestUpstream(route, body, signal, pinned = false) {
       throw new GatewayError('upstream_unavailable', 502, 'Upstream model is unavailable')
     }
 
-    if (upstream.ok) return upstream
+    if (upstream.ok) return { response: upstream, fallback: activeRoute !== route }
     if (allowFallback && isRetryableUpstreamStatus(upstream.status) && activeRoute.fallbackAlias) {
       await discardResponseBody(upstream)
       activeRoute = modelRoutes.routes.get(activeRoute.fallbackAlias)
@@ -1113,7 +1113,7 @@ const server = createServer(async (request, response) => {
     if (expectedRevision !== undefined && expectedRevision !== routeRevision) {
       throw new GatewayError('route_revision_mismatch', 409, 'Model route changed; verify capabilities again')
     }
-    const upstream = await requestUpstream(route, body, controller.signal, expectedRevision !== undefined)
+    const { response: upstream, fallback } = await requestUpstream(route, body, controller.signal, expectedRevision !== undefined)
 
     status = upstream.status
     response.writeHead(status, {
@@ -1121,6 +1121,7 @@ const server = createServer(async (request, response) => {
       'Cache-Control': 'no-store',
       'X-Accel-Buffering': 'no',
       'X-AI-Route-Revision': routeRevision,
+      'X-AI-Route-Result': chatBackend !== 'direct' ? 'unknown' : fallback ? 'fallback' : 'primary',
     })
 
     if (!upstream.body) {
