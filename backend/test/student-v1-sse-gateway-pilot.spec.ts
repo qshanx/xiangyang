@@ -209,6 +209,20 @@ function createFixture(options?: {
   }
 }
 
+test('ordinary GPT stream forwards only its own request UUID for upstream proof', async () => {
+  const traceId = '5ce26379-94d9-4222-abcc-64eeac4292e9'
+  const fixture = createFixture({
+    selectedModel: { provider: 'openai', modelCode: 'gpt-6.2-sol' },
+    gatewayAliases: { 'openai:gpt-6.2-sol': 'gpt-6-2-sol' },
+  })
+  const events: LearningStreamEvent[] = []
+  for await (const event of fixture.learningUnit.stream({ ...command, context: { ...command.context, requestId: traceId } })) {
+    events.push(event)
+  }
+  assert.deepEqual(fixture.getLastAnswerOptions()?.upstreamReceipt, { traceId, attempt: 'primary' })
+  assert.deepEqual(events.map(event => event.type), ['text_delta', 'text_delta', 'completed'])
+})
+
 test('LearningUnit V1 stream uses the Gateway alias and completes after assistant persistence', async () => {
   const fixture = createFixture({
     selectedModel: { provider: 'openai', modelCode: 'gpt-4o-mini' },

@@ -1,7 +1,7 @@
 import { type presentationPlan, TEACHING_PRESENTATION_RULES } from './teaching-presentation.prompt'
 import type { BoundCoachAnswer } from './ai-coach-answer-context'
 import { evaluateCoachAnswerFeedback, coachAnswerSolverMessages, coachAnswerPendingFeedback, type VerifiedIncorrectCoachAnswer } from './coach-answer-feedback'
-import { callIdentity, CONFIGURED_COACH_CHAT, measureAiCall, measureAiStream } from '../ai-models/ai-call-metrics'
+import { callIdentity, CONFIGURED_COACH_CHAT, measureAiCall, measureAiStream, recordAiCall } from '../ai-models/ai-call-metrics'
 import { buildConversationPrompt } from './conversation-context'
 import { Injectable, Logger } from '@nestjs/common'
 import { Inject, Optional, ServiceUnavailableException } from '@nestjs/common'
@@ -17,6 +17,7 @@ import {
   ChatCompletionError,
   type ChatCompletionPort,
   type ChatCompletionMessage,
+  type ChatCompletionStreamEvent,
 } from '../learning-core/ports/chat-completion.port'
 import { AI_COACH_INTERACTIVE_QUESTION_PROMPT, AI_LEARNING_COACH_TEACHING_PROMPT, AI_COACH_QUESTION_HISTORY_REMINDER, coachQuestionOutputEnabled } from './ai-learning-coach.prompt'
 
@@ -47,6 +48,7 @@ export interface AnswerOptions {
   coachInstruction?: import('../prompt-admin/public').CoachInstruction
   /** Internal observation label, never added to model messages. */
   observationOperation?: 'coach_chat'
+  upstreamReceipt?: { traceId: string; attempt: 'primary' | 'fallback' }
   /** Per-request cancellation; never serialized into prompts or persisted. */
   signal?: AbortSignal
   onIncorrectCoachAnswer?: (grade: VerifiedIncorrectCoachAnswer) => void
@@ -810,6 +812,7 @@ export class LlmService {
       ? `${options.textbookPilotInstruction}\n\n${context}` : this.buildSystemPrompt(context, options)
     const gatewayStream = this.chatCompletionPort.stream({
       modelAlias,
+      ...(options?.upstreamReceipt ? { observeUpstreamModel: true } : {}),
       messages: this.buildLlmMessages(systemPrompt, question, options?.historyMessages, !options?.textbookPilotInstruction && coachQuestionOutputEnabled(options)),
       maxTokens: effectiveMaxTokens || 65536,
       temperature: options?.responseMode === 'direct_answer' ? 0 : 0.3,
@@ -817,8 +820,10 @@ export class LlmService {
       ...(options?.pinnedGatewayRevision ? { expectedRouteRevision: options.pinnedGatewayRevision } : {}),
       ...(options?.signal ? { signal: options.signal } : {}),
     })
+    const receipt = options?.upstreamReceipt
+    const events = receipt ? this.observeCoachGatewayStream(gatewayStream, modelAlias, receipt, options?.signal) : gatewayStream
     const stream = async function* () {
-      for await (const event of gatewayStream) yield event.content
+      for await (const event of events) if (!receipt || event.content) yield event.content
     }
     const appliedInstruction = !options?.textbookPilotInstruction && !options?.rawConversation
       && options?.conversationBackground === undefined && options?.promptProfile === 'ai_learning_coach'
@@ -831,6 +836,42 @@ export class LlmService {
     return { sources, stream: operation
       ? measureAiStream(this.prisma, { operation, modelCode: modelAlias, provider: 'gateway', route: 'gateway' }, stream, options?.signal, details)
       : stream() }
+  }
+
+  async *observeCoachGatewayStream(
+    stream: AsyncIterable<ChatCompletionStreamEvent>,
+    modelAlias: string, receipt: NonNullable<AnswerOptions['upstreamReceipt']>, signal?: AbortSignal,
+  ): AsyncGenerator<ChatCompletionStreamEvent> {
+    const started = Date.now()
+    let model: string | undefined
+    let invalid = false
+    let conflict = false
+    let complete = false
+    let hasContent = false
+    let gatewayRoute: 'primary' | 'fallback' | 'unknown' = 'unknown'
+    try {
+      for await (const event of stream) {
+        gatewayRoute = event.upstreamRoute ?? gatewayRoute
+        invalid ||= event.upstreamModelInvalid === true
+        if (event.model !== undefined) {
+          if (/^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/.test(event.model)) {
+            conflict ||= model !== undefined && model !== event.model
+            model ??= event.model
+          } else invalid = true
+        }
+        hasContent ||= Boolean(event.content.trim())
+        yield event
+      }
+      complete = hasContent
+    } finally {
+      const modelStatus = !complete || signal?.aborted ? 'incomplete' : conflict ? 'conflict' : invalid ? 'invalid' : model ? 'reported' : 'missing'
+      await recordAiCall(this.prisma, {
+        operation: 'coach_upstream_model', modelCode: modelAlias, provider: 'gateway', route: 'gateway', streaming: true,
+        outcome: signal?.aborted ? 'cancelled' : complete ? 'success' : 'failed',
+        elapsedMs: Date.now() - started, firstContentMs: null,
+        details: { ...receipt, gatewayRoute, modelStatus, ...(modelStatus === 'reported' ? { upstreamModel: model } : {}) },
+      })
+    }
   }
 
   async answer(question: string, chunks: ChunkResult[], options?: AnswerOptions): Promise<AnswerResult> {
@@ -1470,21 +1511,30 @@ ${context}`)
     const adapter = this.adapterRegistry.get(model.provider)
 
     const useStreaming = adapter.supportsStreaming()
+    const receipt = options?.upstreamReceipt
+    const directDetails = receipt && { ...receipt, modelStatus: 'unavailable', gatewayRoute: 'not_used' }
+    const directIdentity = callIdentity('coach_upstream_model', model)
 
     if (useStreaming) {
       const stream = () => this.callAdapterStream(question, systemPrompt, model, apiKey, streamMaxTokens, options?.historyMessages, options?.signal, !options?.textbookPilotInstruction && coachQuestionOutputEnabled(options), primary?.endpointSha256)
-      return { sources, stream: options?.observationOperation
+      const observed = () => options?.observationOperation
         ? measureAiStream(this.prisma, callIdentity(options.observationOperation, model), stream, options.signal)
-        : stream() }
+        : stream()
+      return { sources, stream: directDetails
+        ? measureAiStream(this.prisma, directIdentity, observed, options?.signal, directDetails)
+        : observed() }
     }
 
     if (primary) throw new Error('指定的直连主模型不支持流式回答')
     // 不支持流式的 provider：退化为非流式调用
     this.logger.log(`[answerWithModelStream] ${model.provider} 不支持流式，退化到非流式调用`)
     const call = () => this.callAdapterChat(question, systemPrompt, model, apiKey, streamMaxTokens, options?.historyMessages, 0.3, options?.signal, this.buildLlmMessages(systemPrompt, question, options?.historyMessages, coachQuestionOutputEnabled(options)))
-    const result = options?.observationOperation
-      ? await measureAiCall(this.prisma, callIdentity(options.observationOperation, model), call, options.signal)
-      : await call()
+    const observed = () => options?.observationOperation
+      ? measureAiCall(this.prisma, callIdentity(options.observationOperation, model), call, options.signal)
+      : call()
+    const result = directDetails
+      ? await measureAiCall(this.prisma, directIdentity, observed, options?.signal, directDetails)
+      : await observed()
     const asyncGen = async function* () { yield result }
     return { sources, stream: asyncGen() }
   }

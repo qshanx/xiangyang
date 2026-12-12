@@ -73,13 +73,17 @@ export class HttpChatCompletionAdapter implements ChatCompletionPort {
     const decoder = new TextDecoder()
     const agent = this.isAgentRequest(request)
     const routeRevision = response.headers.get('x-ai-route-revision') || undefined
-    if (agent && routeRevision) yield { content: '', routeRevision }
     let buffer = ''
     let receivedContent = false
     const guidance = request.streamTiming === 'wrong-question-guidance'
     const streamTimeoutMs = guidance ? WRONG_QUESTION_GUIDANCE_TIMEOUT_MS : this.streamTimeoutMs()
     const firstContentTimeoutMs = guidance ? streamTimeoutMs : Math.min(streamTimeoutMs, FIRST_CONTENT_TIMEOUT_MS)
     try {
+      if (agent && routeRevision) yield { content: '', routeRevision }
+      if (request.observeUpstreamModel) {
+        const route = response.headers.get('x-ai-route-result')
+        yield { content: '', upstreamRoute: route === 'primary' || route === 'fallback' ? route : 'unknown' }
+      }
     while (true) {
       let readResult: ReadableStreamReadResult<Uint8Array>
       try {
@@ -97,7 +101,7 @@ export class HttpChatCompletionAdapter implements ChatCompletionPort {
       const lines = buffer.split('\n')
       buffer = lines.pop() || ''
       for (const line of lines) {
-        const event = this.parseStreamLine(line, agent)
+        const event = this.parseStreamLine(line, agent, request.observeUpstreamModel)
         if (event === 'done') return
         if (event) {
           receivedContent ||= !!event.content || !!event.toolCallDeltas?.length
@@ -106,7 +110,7 @@ export class HttpChatCompletionAdapter implements ChatCompletionPort {
       }
     }
     if (buffer.trim()) {
-      const event = this.parseStreamLine(buffer, agent)
+      const event = this.parseStreamLine(buffer, agent, request.observeUpstreamModel)
       if (event === 'done') return
       if (event) {
         receivedContent ||= !!event.content || !!event.toolCallDeltas?.length
@@ -196,7 +200,7 @@ export class HttpChatCompletionAdapter implements ChatCompletionPort {
     return !!request.tools?.length || !!request.expectedRouteRevision || request.messages.some(message => message.role === 'tool' || message.tool_calls?.length)
   }
 
-  private parseStreamLine(line: string, agent = false): ChatCompletionStreamEvent | 'done' | null {
+  private parseStreamLine(line: string, agent = false, observeUpstreamModel = false): ChatCompletionStreamEvent | 'done' | null {
     const trimmed = line.trim()
     if (!trimmed || trimmed.startsWith('event:')) return null
     if (!trimmed.startsWith('data:')) return null
@@ -209,7 +213,14 @@ export class HttpChatCompletionAdapter implements ChatCompletionPort {
     if (data.error) this.throwGatewayError(data, 502)
     const choice = data?.choices?.[0]
     const content = typeof choice?.delta?.content === 'string' ? choice.delta.content : ''
-    if (!agent) return content ? { content } : null
+    if (!agent) {
+      if (observeUpstreamModel && data.model !== undefined && data.model !== null) {
+        return typeof data.model === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/.test(data.model)
+          ? { content, model: data.model }
+          : { content, upstreamModelInvalid: true }
+      }
+      return content ? { content } : null
+    }
     const deltas = choice?.delta?.tool_calls
     if (deltas !== undefined && (!Array.isArray(deltas) || deltas.some((delta: any) => !Number.isSafeInteger(delta?.index)
       || (delta.id !== undefined && typeof delta.id !== 'string') || (delta.type !== undefined && delta.type !== 'function')

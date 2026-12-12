@@ -4,6 +4,7 @@ import {
   isLocalV19TriangleSideFollowUp, isLocalV19TriangleSideQuestion, localV19TriangleMathFacts,
   matchLocalTextbookTopics, retrieveLocalTextbookExcerpt, selectTextbookPilot,
 } from './local-v19-textbook-coach'
+import { coachLatencyTrace } from './ai-coach-client-latency'
 import { studentModelAvailability, studentModelPreference } from '../ai/student-model-selection'
 import { StudentReportTool, reportAttachment } from './student-report-tool'
 import { ConversationContext, buildConversationPrompt, type CoachImageRecognition } from '../rag/conversation-context'
@@ -692,6 +693,8 @@ export class StudentService {
             ...(presentation ? { presentation } : {}),
             ...(presentation || promptOptions.conversationBackground !== undefined ? { conversationBackground: promptOptions.conversationBackground,
               projectInstruction: promptOptions.projectInstruction } : {}),
+            ...(ordinaryConversation && model.modelAlias === 'gpt-6-2-sol' && coachLatencyTrace(evidenceContext?.requestId)
+              ? { upstreamReceipt: { traceId: evidenceContext.requestId, attempt: 'primary' } } : {}),
             promptProfile: 'ai_learning_coach',
             subject: session.subject || '数学',
             grade: session.grade || '',
@@ -3025,6 +3028,9 @@ async *streamMessage(
     if (presentation) options.presentation = presentation
     if (verifyPdfCitations) guidePdfCitations(options, candidateSources)
     if (signal) options.signal = signal
+    if (ordinaryConversation && gatewayModel?.modelAlias === 'gpt-6-2-sol' && coachLatencyTrace(evidenceContext?.requestId)) {
+      options.upstreamReceipt = { traceId: evidenceContext.requestId, attempt: 'primary' }
+    }
 
     let fullAnswer = ''
     // Phase26-B: 只要有可用模型就调用LLM（无论是否有KB/附件）
@@ -3076,7 +3082,9 @@ async *streamMessage(
               const fallbackGateway = this.streamGatewayRouting.enabled
                 ? await this.findGatewayStreamModel(fallbackModelId)
                 : null
-              const retryOptions = plainRetryOptions(options)
+              const retryOptions: AnswerOptions | undefined = options.upstreamReceipt
+                ? { ...plainRetryOptions(options), upstreamReceipt: { ...options.upstreamReceipt, attempt: 'fallback' } }
+                : plainRetryOptions(options)
               const fallback = fallbackGateway
                 ? await this.llm.answerWithGatewayModelStream(llmQuestion, chunks, fallbackGateway.modelAlias, fallbackGateway.maxTokens, retryOptions)
                 : await this.llm.answerWithModelStream(llmQuestion, chunks, fallbackModelId, retryOptions)
@@ -3235,10 +3243,17 @@ async *streamMessage(
     const port = this.agentChat!
     let activeRevision = routeRevision
     const refreshRoute = (signal?: AbortSignal) => this.refreshStaleAgentRoute(binding, !!dto.attachments?.some(item => item.type === 'image'), signal)
+    const receiptTrace = model.modelAlias === 'gpt-6-2-sol' && coachLatencyTrace(evidenceContext?.requestId) ? evidenceContext.requestId : undefined
+    const gatewayStream = (request: ChatCompletionRequest) => {
+      const events = port.stream({ ...request, expectedRouteRevision: activeRevision, ...(receiptTrace ? { observeUpstreamModel: true } : {}) })
+      return receiptTrace ? this.llm.observeCoachGatewayStream(events, model.modelAlias, {
+        traceId: receiptTrace, attempt: 'primary',
+      }, request.signal) : events
+    }
     const stream = async function* (request: ChatCompletionRequest) {
       let started = false
       try {
-        for await (const event of port.stream({ ...request, expectedRouteRevision: activeRevision })) {
+        for await (const event of gatewayStream(request)) {
           started = true
           yield event
         }
@@ -3249,7 +3264,7 @@ async *streamMessage(
         if (!refreshed || refreshed.primary.capability.routeRevision === routeRevision || refreshed.primary.capability.actualModel !== actualModel) throw error
         await owner.refreshBinding(refreshed, request.signal)
         activeRevision = refreshed.primary.capability.routeRevision
-        yield* port.stream({ ...request, expectedRouteRevision: activeRevision })
+        yield* gatewayStream(request)
       }
     }
     const resumed = savedWaiting ? (async function* () { yield { type: 'completed' as const, content: process.resumeContent!, waiting: true } })()
