@@ -1,0 +1,1005 @@
+{
+  "commit": "6e78d10a48a0f58d92980736f3186fbab494c291",
+  "base": "dfaabafbe6c8747d8d0062edefd084b0d99494f6",
+  "prior": "07177a485d1a1e1ac32c73052593e4e432f643f7",
+  "ci": "20261213-054239-3711",
+  "gate": "20261213-055621-39604",
+  "initialCI": "20261213-051427-56630",
+  "initialBrowser": {
+    "tests": 572,
+    "passed": 571,
+    "failed": 0,
+    "skipped": 0,
+    "cancelled": 1
+  },
+  "cardDiagnostic": "20261213-054011-97775",
+  "cardAttempts": [
+    {
+      "batch": "card-neighbours-1",
+      "scenario": "复合题卡 multiple_choice 接收前断网保留空聊天草稿和理由，刷新同请求重试",
+      "durationMs": 1441.18
+    },
+    {
+      "batch": "card-neighbours-1",
+      "scenario": "复合题卡 multiple_choice 接收前断网保留非空聊天草稿和理由，刷新同请求重试",
+      "durationMs": 1289.93
+    },
+    {
+      "batch": "card-neighbours-1",
+      "scenario": "复合题卡 true_false 接收前断网保留空聊天草稿和理由，刷新同请求重试",
+      "durationMs": 1302.43
+    },
+    {
+      "batch": "card-neighbours-1",
+      "scenario": "复合题卡 true_false 接收前断网保留非空聊天草稿和理由，刷新同请求重试",
+      "durationMs": 1179.55
+    },
+    {
+      "batch": "card-neighbours-1",
+      "scenario": "复合题卡 fill_blank 接收前断网保留空聊天草稿和理由，刷新同请求重试",
+      "durationMs": 1091.41
+    },
+    {
+      "batch": "card-neighbours-1",
+      "scenario": "复合题卡 fill_blank 接收前断网保留非空聊天草稿和理由，刷新同请求重试",
+      "durationMs": 1212.89
+    },
+    {
+      "batch": "card-neighbours-2",
+      "scenario": "复合题卡 multiple_choice 接收前断网保留空聊天草稿和理由，刷新同请求重试",
+      "durationMs": 1604.65
+    },
+    {
+      "batch": "card-neighbours-2",
+      "scenario": "复合题卡 multiple_choice 接收前断网保留非空聊天草稿和理由，刷新同请求重试",
+      "durationMs": 1296.24
+    },
+    {
+      "batch": "card-neighbours-2",
+      "scenario": "复合题卡 true_false 接收前断网保留空聊天草稿和理由，刷新同请求重试",
+      "durationMs": 1279.1
+    },
+    {
+      "batch": "card-neighbours-2",
+      "scenario": "复合题卡 true_false 接收前断网保留非空聊天草稿和理由，刷新同请求重试",
+      "durationMs": 1283.39
+    },
+    {
+      "batch": "card-neighbours-2",
+      "scenario": "复合题卡 fill_blank 接收前断网保留空聊天草稿和理由，刷新同请求重试",
+      "durationMs": 1145.39
+    },
+    {
+      "batch": "card-neighbours-2",
+      "scenario": "复合题卡 fill_blank 接收前断网保留非空聊天草稿和理由，刷新同请求重试",
+      "durationMs": 1199.39
+    },
+    {
+      "batch": "card-plain-1",
+      "scenario": "复合题卡 true_false 接收前断网保留空聊天草稿和理由，刷新同请求重试",
+      "durationMs": 1218.49
+    },
+    {
+      "batch": "card-plain-10",
+      "scenario": "复合题卡 true_false 接收前断网保留空聊天草稿和理由，刷新同请求重试",
+      "durationMs": 1175.61
+    },
+    {
+      "batch": "card-plain-2",
+      "scenario": "复合题卡 true_false 接收前断网保留空聊天草稿和理由，刷新同请求重试",
+      "durationMs": 1048.63
+    },
+    {
+      "batch": "card-plain-3",
+      "scenario": "复合题卡 true_false 接收前断网保留空聊天草稿和理由，刷新同请求重试",
+      "durationMs": 1068.98
+    },
+    {
+      "batch": "card-plain-4",
+      "scenario": "复合题卡 true_false 接收前断网保留空聊天草稿和理由，刷新同请求重试",
+      "durationMs": 1115.33
+    },
+    {
+      "batch": "card-plain-5",
+      "scenario": "复合题卡 true_false 接收前断网保留空聊天草稿和理由，刷新同请求重试",
+      "durationMs": 1194.99
+    },
+    {
+      "batch": "card-plain-6",
+      "scenario": "复合题卡 true_false 接收前断网保留空聊天草稿和理由，刷新同请求重试",
+      "durationMs": 1257.29
+    },
+    {
+      "batch": "card-plain-7",
+      "scenario": "复合题卡 true_false 接收前断网保留空聊天草稿和理由，刷新同请求重试",
+      "durationMs": 1159.79
+    },
+    {
+      "batch": "card-plain-8",
+      "scenario": "复合题卡 true_false 接收前断网保留空聊天草稿和理由，刷新同请求重试",
+      "durationMs": 1205.61
+    },
+    {
+      "batch": "card-plain-9",
+      "scenario": "复合题卡 true_false 接收前断网保留空聊天草稿和理由，刷新同请求重试",
+      "durationMs": 1248.63
+    },
+    {
+      "batch": "card-slow-1",
+      "scenario": "复合题卡 multiple_choice 接收前断网保留空聊天草稿和理由，刷新同请求重试",
+      "durationMs": 3615.08
+    },
+    {
+      "batch": "card-slow-1",
+      "scenario": "复合题卡 multiple_choice 接收前断网保留非空聊天草稿和理由，刷新同请求重试",
+      "durationMs": 3516.64
+    },
+    {
+      "batch": "card-slow-1",
+      "scenario": "复合题卡 true_false 接收前断网保留空聊天草稿和理由，刷新同请求重试",
+      "durationMs": 3462.03
+    },
+    {
+      "batch": "card-slow-1",
+      "scenario": "复合题卡 true_false 接收前断网保留非空聊天草稿和理由，刷新同请求重试",
+      "durationMs": 3437.16
+    },
+    {
+      "batch": "card-slow-1",
+      "scenario": "复合题卡 fill_blank 接收前断网保留空聊天草稿和理由，刷新同请求重试",
+      "durationMs": 3584.76
+    },
+    {
+      "batch": "card-slow-1",
+      "scenario": "复合题卡 fill_blank 接收前断网保留非空聊天草稿和理由，刷新同请求重试",
+      "durationMs": 3598.44
+    },
+    {
+      "batch": "card-slow-2",
+      "scenario": "复合题卡 multiple_choice 接收前断网保留空聊天草稿和理由，刷新同请求重试",
+      "durationMs": 3718.28
+    },
+    {
+      "batch": "card-slow-2",
+      "scenario": "复合题卡 multiple_choice 接收前断网保留非空聊天草稿和理由，刷新同请求重试",
+      "durationMs": 3631.58
+    },
+    {
+      "batch": "card-slow-2",
+      "scenario": "复合题卡 true_false 接收前断网保留空聊天草稿和理由，刷新同请求重试",
+      "durationMs": 3549.08
+    },
+    {
+      "batch": "card-slow-2",
+      "scenario": "复合题卡 true_false 接收前断网保留非空聊天草稿和理由，刷新同请求重试",
+      "durationMs": 3667.87
+    },
+    {
+      "batch": "card-slow-2",
+      "scenario": "复合题卡 fill_blank 接收前断网保留空聊天草稿和理由，刷新同请求重试",
+      "durationMs": 3521.98
+    },
+    {
+      "batch": "card-slow-2",
+      "scenario": "复合题卡 fill_blank 接收前断网保留非空聊天草稿和理由，刷新同请求重试",
+      "durationMs": 3655.08
+    }
+  ],
+  "formal": {
+    "frontend": {
+      "pass": 802,
+      "skip": 571,
+      "fail": 0
+    },
+    "browser": {
+      "pass": 572,
+      "skip": 0,
+      "fail": 0
+    },
+    "matchedPasses": 533
+  },
+  "batches": {
+    "final-general": {
+      "pass": 14,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0
+    },
+    "final-other": {
+      "pass": 10,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0
+    },
+    "earlier-final": {
+      "pass": 3,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0
+    },
+    "final-preview": {
+      "pass": 1,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0
+    },
+    "center-final": {
+      "pass": 1,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0
+    },
+    "auth-finalpg": {
+      "pass": 4,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0
+    },
+    "wrong-finalpg": {
+      "pass": 3,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0
+    },
+    "vocab-finalpg": {
+      "pass": 1,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0
+    },
+    "round-final": {
+      "pass": 7,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0
+    },
+    "paths-final": {
+      "pass": 96,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0
+    },
+    "legacy-final": {
+      "pass": 1,
+      "fail": 6,
+      "cancelled": 0,
+      "skipped": 0
+    },
+    "r6": {
+      "pass": 37,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0
+    },
+    "mobile-pending3": {
+      "pass": 1,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0
+    }
+  },
+  "matrix": [
+    {
+      "index": 6,
+      "code": "B01",
+      "case": "登录表单与跳转",
+      "original": "reference login: validation, roles, password visibility, failure, pending lock, real session and redirect",
+      "reason": "旧入口锚点已撤。改走当前登录页，核验身份、校验、密码显示、重复提交保护与登录会话。",
+      "file": "frontend/test/auth-reference.browser.integration.spec.mjs",
+      "run": "auth-finalpg",
+      "first": "失败",
+      "kind": "现行路径复验",
+      "status": "现行路径通过",
+      "initialEvidence": "auth-first #1",
+      "initialSha256": "94114279b2afd393b1e7c8d2e0cecb2eaa752ee1ebaa69d5bf3e23747ce474a0",
+      "finalEvidence": "auth-finalpg #1",
+      "finalSha256": "acb25309670f46a93622215464532ce9625e91101d117ce9ba20088b29b4af78",
+      "testTitle": "reference login: validation, roles, password visibility, failure, pending lock, real session and redirect"
+    },
+    {
+      "index": 7,
+      "code": "B02",
+      "case": "网络失败后恢复",
+      "original": "reference login: network failure unlocks form, reduced motion and safe redirect",
+      "reason": "过期入口和提示文案挡住了断言。验证断网解除锁定、键盘与减少动画偏好。",
+      "file": "frontend/test/auth-reference.browser.integration.spec.mjs",
+      "run": "auth-finalpg",
+      "first": "失败",
+      "kind": "现行路径复验",
+      "status": "现行路径通过",
+      "initialEvidence": "auth-first #2",
+      "initialSha256": "94114279b2afd393b1e7c8d2e0cecb2eaa752ee1ebaa69d5bf3e23747ce474a0",
+      "finalEvidence": "auth-finalpg #2",
+      "finalSha256": "acb25309670f46a93622215464532ce9625e91101d117ce9ba20088b29b4af78",
+      "testTitle": "reference login: network failure unlocks form, reduced motion and safe redirect"
+    },
+    {
+      "index": 8,
+      "code": "B03",
+      "case": "受保护地址",
+      "original": "reference login preserves a protected return location",
+      "reason": "访问受保护页面后登录，保留回跳位置。",
+      "file": "frontend/test/auth-reference.browser.integration.spec.mjs",
+      "run": "auth-finalpg",
+      "first": "通过",
+      "kind": "原路径通过",
+      "status": "原路径通过",
+      "initialEvidence": "auth-first #3",
+      "initialSha256": "94114279b2afd393b1e7c8d2e0cecb2eaa752ee1ebaa69d5bf3e23747ce474a0",
+      "finalEvidence": "auth-finalpg #3",
+      "finalSha256": "acb25309670f46a93622215464532ce9625e91101d117ce9ba20088b29b4af78",
+      "testTitle": "reference login preserves a protected return location"
+    },
+    {
+      "index": 9,
+      "code": "B04",
+      "case": "两个入口的 Agent 选择",
+      "original": "Agent actual pages persist choices through real controllers and PostgreSQL in both entries",
+      "reason": "由项目的 browser-postgres 环境启动真实控制器与临时数据库，核对两处选择的持久化。",
+      "file": "frontend/test/coach-agent-owner.browser.integration.spec.mjs",
+      "run": "pg-gate",
+      "first": "通过",
+      "kind": "原路径通过",
+      "status": "原路径通过",
+      "initialEvidence": "20261213-043114-20819 / browser-postgres",
+      "initialSha256": "845c012bc7bca6b9587971a1d805eb7a1faf75630f83a4241d3a7dfa8869401d",
+      "finalEvidence": "pg-gate #1",
+      "finalSha256": "5c2d43736faf216e3be50b3d14464d5500d288bf0921d71659efdc53d044bc5a",
+      "testTitle": "Agent actual pages persist choices through real controllers and PostgreSQL in both entries"
+    },
+    {
+      "index": 11,
+      "code": "B05",
+      "case": "课时 Markdown",
+      "original": "learning lesson displays Markdown structure without raw authoring markers",
+      "reason": "讲解结构正常，未显示编写标记。",
+      "file": "frontend/test/learning-lesson-markdown.browser.integration.spec.mjs",
+      "run": "final-other",
+      "first": "通过",
+      "kind": "原路径通过",
+      "status": "原路径通过",
+      "initialEvidence": "general-first #2",
+      "initialSha256": "71131a8b500e67444e41f59eebc5e3e8bbd22e120c97c84aa04f525c3bcb34ba",
+      "finalEvidence": "final-other #6",
+      "finalSha256": "9f8db3f41166bb87c40212534155c98a356b1a6e3a53a560d9b05068c4618817",
+      "testTitle": "learning lesson displays Markdown structure without raw authoring markers"
+    },
+    {
+      "index": 12,
+      "code": "B06",
+      "case": "登录与访客首页",
+      "original": "访客看体验页，已登录和注册成功进入正式页面",
+      "reason": "访客进入体验页，已登录和新注册用户进入正式页面。",
+      "file": "frontend/test/authenticated-home-entry.browser.integration.spec.mjs",
+      "run": "final-other",
+      "first": "通过",
+      "kind": "原路径通过",
+      "status": "原路径通过",
+      "initialEvidence": "general-first #1",
+      "initialSha256": "71131a8b500e67444e41f59eebc5e3e8bbd22e120c97c84aa04f525c3bcb34ba",
+      "finalEvidence": "final-other #5",
+      "finalSha256": "9f8db3f41166bb87c40212534155c98a356b1a6e3a53a560d9b05068c4618817",
+      "testTitle": "访客看体验页，已登录和注册成功进入正式页面"
+    },
+    {
+      "index": 13,
+      "code": "B07",
+      "case": "普通会话内的轮次选择器",
+      "original": "opt-in browser integration keeps the learning-scope selector and switch confirmation usable at 1440 and 390",
+      "reason": "旧测试依赖已撤的实验选择器。复验普通会话不会发起轮次请求。",
+      "file": "frontend/test/learning-round-browser.integration.spec.mjs",
+      "run": "round-final",
+      "first": "失败",
+      "kind": "旧入口已撤",
+      "status": "旧脚本未通过",
+      "initialEvidence": "round-first #1",
+      "initialSha256": "bab26c38953fef9da956f784478f36a3c727867a853fd71833cecc1802f670e2",
+      "finalEvidence": "round-final #1",
+      "finalSha256": "9ec679ad197bc9faf14bd1b8686b87ac5c6a3200c7e6523fe6d76327bcf0b8df",
+      "testTitle": "current contract for old fixture 13 — ordinary chat never initiates a retired round"
+    },
+    {
+      "index": 14,
+      "code": "B08",
+      "case": "首次选择课程和课时",
+      "original": "AI 教练在未选课时先以课程、课时卡片收集学习范围",
+      "reason": "旧测试要求未选课时直接展示课程卡。复验普通对话能进入且不强制开课。",
+      "file": "frontend/test/learning-round-browser.integration.spec.mjs",
+      "run": "round-final",
+      "first": "失败",
+      "kind": "旧入口已撤",
+      "status": "旧脚本未通过",
+      "initialEvidence": "round-first #2",
+      "initialSha256": "bab26c38953fef9da956f784478f36a3c727867a853fd71833cecc1802f670e2",
+      "finalEvidence": "round-final #2",
+      "finalSha256": "9ec679ad197bc9faf14bd1b8686b87ac5c6a3200c7e6523fe6d76327bcf0b8df",
+      "testTitle": "current contract for old fixture 14 — ordinary chat never initiates a retired round"
+    },
+    {
+      "index": 15,
+      "code": "B09",
+      "case": "恢复旧轮次后重新选课",
+      "original": "AI 教练恢复旧轮次后仍允许学生重新选择课程和知识点",
+      "reason": "旧测试依赖原轮次面板。复验传入旧数据不会把普通对话转成轮次。",
+      "file": "frontend/test/learning-round-browser.integration.spec.mjs",
+      "run": "round-final",
+      "first": "失败",
+      "kind": "旧入口已撤",
+      "status": "旧脚本未通过",
+      "initialEvidence": "round-first #3",
+      "initialSha256": "bab26c38953fef9da956f784478f36a3c727867a853fd71833cecc1802f670e2",
+      "finalEvidence": "round-final #3",
+      "finalSha256": "9ec679ad197bc9faf14bd1b8686b87ac5c6a3200c7e6523fe6d76327bcf0b8df",
+      "testTitle": "current contract for old fixture 15 — ordinary chat never initiates a retired round"
+    },
+    {
+      "index": 16,
+      "code": "B10",
+      "case": "知识点与教材自动绑定",
+      "original": "学生确认知识点后自动绑定教材，并把知识点传入苏格拉底对话",
+      "reason": "旧测试要求通过旧面板自动绑定。复验普通入口不发教学轮次或自动发言请求。",
+      "file": "frontend/test/learning-round-browser.integration.spec.mjs",
+      "run": "round-final",
+      "first": "失败",
+      "kind": "旧入口已撤",
+      "status": "旧脚本未通过",
+      "initialEvidence": "round-first #4",
+      "initialSha256": "bab26c38953fef9da956f784478f36a3c727867a853fd71833cecc1802f670e2",
+      "finalEvidence": "round-final #4",
+      "finalSha256": "9ec679ad197bc9faf14bd1b8686b87ac5c6a3200c7e6523fe6d76327bcf0b8df",
+      "testTitle": "current contract for old fixture 16 — ordinary chat never initiates a retired round"
+    },
+    {
+      "index": 17,
+      "code": "B11",
+      "case": "课前小测选择",
+      "original": "entry assessment presents the server-issued previous-lesson choice at 1440 and 390",
+      "reason": "旧测试要求普通聊天出现昨日回顾。复验普通对话不触发小测或隐式发送。",
+      "file": "frontend/test/learning-round-browser.integration.spec.mjs",
+      "run": "round-final",
+      "first": "失败",
+      "kind": "旧入口已撤",
+      "status": "旧脚本未通过",
+      "initialEvidence": "round-first #5",
+      "initialSha256": "bab26c38953fef9da956f784478f36a3c727867a853fd71833cecc1802f670e2",
+      "finalEvidence": "round-final #5",
+      "finalSha256": "9ec679ad197bc9faf14bd1b8686b87ac5c6a3200c7e6523fe6d76327bcf0b8df",
+      "testTitle": "current contract for old fixture 17 — ordinary chat never initiates a retired round"
+    },
+    {
+      "index": 18,
+      "code": "B12",
+      "case": "确认昨日回顾再小测",
+      "original": "student-confirmed previous-lesson review opens the public saved answer card",
+      "reason": "旧测试从已撤的普通聊天确认框进入。复验无隐式保存，另有教师任务正向启动对照。",
+      "file": "frontend/test/learning-round-browser.integration.spec.mjs",
+      "run": "round-final",
+      "first": "失败",
+      "kind": "旧入口已撤",
+      "status": "旧脚本未通过",
+      "initialEvidence": "round-first #6",
+      "initialSha256": "bab26c38953fef9da956f784478f36a3c727867a853fd71833cecc1802f670e2",
+      "finalEvidence": "round-final #6",
+      "finalSha256": "9ec679ad197bc9faf14bd1b8686b87ac5c6a3200c7e6523fe6d76327bcf0b8df",
+      "testTitle": "current contract for old fixture 18 — ordinary chat never initiates a retired round"
+    },
+    {
+      "index": 19,
+      "code": "B13",
+      "case": "小测成绩与补救",
+      "original": "micro-assessment submission presents the server-issued score and remediation at 1440 and 390",
+      "reason": "单独启用测试开关，原流程按服务端结果展示成绩与补救。",
+      "file": "frontend/test/learning-round-browser.integration.spec.mjs",
+      "run": "legacy-final",
+      "first": "通过",
+      "kind": "原路径通过",
+      "status": "原路径通过",
+      "initialEvidence": "round-first #7",
+      "initialSha256": "bab26c38953fef9da956f784478f36a3c727867a853fd71833cecc1802f670e2",
+      "finalEvidence": "legacy-final #7",
+      "finalSha256": "c2ef52b70e406060065f23f6eb303e5f85af01e61cac05b0144cd554a6b432de",
+      "testTitle": "micro-assessment submission presents the server-issued score and remediation at 1440 and 390"
+    },
+    {
+      "index": 20,
+      "code": "B14",
+      "case": "家长登录",
+      "original": "登录页和首页弹窗按所选身份进入正式页面",
+      "reason": "原脚本等待旧角色类名。按当前选中身份和登录完成后的实际路由核对。",
+      "file": "frontend/test/parent-login.browser.integration.spec.mjs",
+      "run": "final-general",
+      "first": "失败",
+      "kind": "现行路径复验",
+      "status": "现行路径通过",
+      "initialEvidence": "general-first #3",
+      "initialSha256": "71131a8b500e67444e41f59eebc5e3e8bbd22e120c97c84aa04f525c3bcb34ba",
+      "finalEvidence": "final-general #1",
+      "finalSha256": "c6e13a73e671e4d817a111453160184312027bae0eac836a213c4efe165b812c",
+      "testTitle": "登录页和首页弹窗按所选身份进入正式页面"
+    },
+    {
+      "index": 21,
+      "code": "B15",
+      "case": "家长报告",
+      "original": "report: automatic learner, desktop, refresh failure clears facts, AI fallback and old report route",
+      "reason": "旧练习报告路由与旧指导面板已撤。复验家长首页与当前报告、统计、空数据和刷新失败清空，不计旧指导面板。",
+      "file": "frontend/test/parent-practice-report.browser.integration.spec.mjs",
+      "run": "final-general",
+      "first": "失败",
+      "kind": "现行路径复验",
+      "status": "现行路径通过",
+      "initialEvidence": "general-first #4",
+      "initialSha256": "71131a8b500e67444e41f59eebc5e3e8bbd22e120c97c84aa04f525c3bcb34ba",
+      "finalEvidence": "final-general #2",
+      "finalSha256": "c6e13a73e671e4d817a111453160184312027bae0eac836a213c4efe165b812c",
+      "testTitle": "report: automatic learner, desktop, refresh failure clears facts, AI fallback and old report route"
+    },
+    {
+      "index": 22,
+      "code": "B16",
+      "case": "批次深链",
+      "original": "batch-only manual deep link waits for authoritative style and offers retry on read failure",
+      "reason": "等待服务端确认收录方式，读取失败允许重试。",
+      "file": "frontend/test/photo-study-entry.browser.integration.spec.mjs",
+      "run": "final-other",
+      "first": "通过",
+      "kind": "原路径通过",
+      "status": "原路径通过",
+      "initialEvidence": "general-first #5",
+      "initialSha256": "71131a8b500e67444e41f59eebc5e3e8bbd22e120c97c84aa04f525c3bcb34ba",
+      "finalEvidence": "final-other #7",
+      "finalSha256": "9f8db3f41166bb87c40212534155c98a356b1a6e3a53a560d9b05068c4618817",
+      "testTitle": "batch-only manual deep link waits for authoritative style and offers retry on read failure"
+    },
+    {
+      "index": 23,
+      "code": "B17",
+      "case": "继续未完成的批次",
+      "original": "resuming a batch draft clears a stale manual collection style from the URL",
+      "reason": "重进草稿后清理地址中的旧手动收录参数。",
+      "file": "frontend/test/photo-study-entry.browser.integration.spec.mjs",
+      "run": "final-other",
+      "first": "通过",
+      "kind": "原路径通过",
+      "status": "原路径通过",
+      "initialEvidence": "general-first #6",
+      "initialSha256": "71131a8b500e67444e41f59eebc5e3e8bbd22e120c97c84aa04f525c3bcb34ba",
+      "finalEvidence": "final-other #8",
+      "finalSha256": "9f8db3f41166bb87c40212534155c98a356b1a6e3a53a560d9b05068c4618817",
+      "testTitle": "resuming a batch draft clears a stale manual collection style from the URL"
+    },
+    {
+      "index": 24,
+      "code": "B18",
+      "case": "丢弃裁剪",
+      "original": "crop discard shows collected actions only after its save succeeds",
+      "reason": "只有保存成功后才显示已收录操作。",
+      "file": "frontend/test/photo-study-entry.browser.integration.spec.mjs",
+      "run": "final-other",
+      "first": "通过",
+      "kind": "原路径通过",
+      "status": "原路径通过",
+      "initialEvidence": "general-first #7",
+      "initialSha256": "71131a8b500e67444e41f59eebc5e3e8bbd22e120c97c84aa04f525c3bcb34ba",
+      "finalEvidence": "final-other #9",
+      "finalSha256": "9f8db3f41166bb87c40212534155c98a356b1a6e3a53a560d9b05068c4618817",
+      "testTitle": "crop discard shows collected actions only after its save succeeds"
+    },
+    {
+      "index": 25,
+      "code": "B19",
+      "case": "手动框选和收录",
+      "original": "manual crop uploads one page, saves and retries one rectangle, then opens the original map",
+      "reason": "原脚本预期自动打开地图。复验上传、保存、失败重试及主动加入错题本，未触发自动求解。",
+      "file": "frontend/test/photo-study-manual.browser.integration.spec.mjs",
+      "run": "final-general",
+      "first": "失败",
+      "kind": "现行路径复验",
+      "status": "现行路径通过",
+      "initialEvidence": "general-first #8",
+      "initialSha256": "71131a8b500e67444e41f59eebc5e3e8bbd22e120c97c84aa04f525c3bcb34ba",
+      "finalEvidence": "final-general #3",
+      "finalSha256": "c6e13a73e671e4d817a111453160184312027bae0eac836a213c4efe165b812c",
+      "testTitle": "manual crop uploads one page, saves and retries one rectangle, then opens the original map"
+    },
+    {
+      "index": 26,
+      "code": "B20",
+      "case": "创建响应丢失",
+      "original": "lost create response reconciles the committed candidate without a second create",
+      "reason": "核对已提交的候选题，无重复创建。",
+      "file": "frontend/test/photo-study-manual.browser.integration.spec.mjs",
+      "run": "final-general",
+      "first": "通过",
+      "kind": "原路径通过",
+      "status": "原路径通过",
+      "initialEvidence": "general-first #9",
+      "initialSha256": "71131a8b500e67444e41f59eebc5e3e8bbd22e120c97c84aa04f525c3bcb34ba",
+      "finalEvidence": "final-general #4",
+      "finalSha256": "c6e13a73e671e4d817a111453160184312027bae0eac836a213c4efe165b812c",
+      "testTitle": "lost create response reconciles the committed candidate without a second create"
+    },
+    {
+      "index": 27,
+      "code": "B21",
+      "case": "错题详情查看统计",
+      "original": "real student telemetry → database → admin dashboard, role isolation and responsive UI",
+      "reason": "真实回归。抽屉显示成功却少记一次查看。补记成功且匹配的当前题，列表加载不计，重复打开去重，统计失败不挡操作。",
+      "file": "frontend/test/product-analytics.browser.integration.spec.mjs",
+      "run": "auth-finalpg",
+      "first": "失败",
+      "kind": "产品修复",
+      "status": "修复后通过",
+      "initialEvidence": "auth-first #4",
+      "initialSha256": "94114279b2afd393b1e7c8d2e0cecb2eaa752ee1ebaa69d5bf3e23747ce474a0",
+      "finalEvidence": "auth-finalpg #4",
+      "finalSha256": "acb25309670f46a93622215464532ce9625e91101d117ce9ba20088b29b4af78",
+      "testTitle": "real student telemetry → database → admin dashboard, role isolation and responsive UI"
+    },
+    {
+      "index": 28,
+      "code": "B22",
+      "case": "自主学习课程书架",
+      "original": "自主学习课程书架：完整游标集合、组合筛选、分页、响应式及授权失效",
+      "reason": "验证筛选、游标、分页、授权失效和响应式布局。",
+      "file": "frontend/test/self-directed-navigation.browser.integration.spec.mjs",
+      "run": "final-other",
+      "first": "通过",
+      "kind": "原路径通过",
+      "status": "原路径通过",
+      "initialEvidence": "general-first #10",
+      "initialSha256": "71131a8b500e67444e41f59eebc5e3e8bbd22e120c97c84aa04f525c3bcb34ba",
+      "finalEvidence": "final-other #10",
+      "finalSha256": "9f8db3f41166bb87c40212534155c98a356b1a6e3a53a560d9b05068c4618817",
+      "testTitle": "自主学习课程书架：完整游标集合、组合筛选、分页、响应式及授权失效"
+    },
+    {
+      "index": 29,
+      "code": "B23",
+      "case": "学生导航",
+      "original": "学生首页交互审查回归（本地浏览器 + 确定性接口夹具）",
+      "reason": "原脚本在桌面等移动抽屉，并依赖已撤评分环。验证现行桌面及手机入口、跳转、刷新与写入边界，含 7 个子项。",
+      "file": "frontend/test/student-navigation-audit.browser.integration.spec.mjs",
+      "run": "final-general",
+      "first": "失败",
+      "kind": "现行路径复验",
+      "status": "现行路径通过",
+      "initialEvidence": "general-first #11",
+      "initialSha256": "71131a8b500e67444e41f59eebc5e3e8bbd22e120c97c84aa04f525c3bcb34ba",
+      "finalEvidence": "final-general #5",
+      "finalSha256": "c6e13a73e671e4d817a111453160184312027bae0eac836a213c4efe165b812c",
+      "testTitle": "学生首页交互审查回归（本地浏览器 + 确定性接口夹具）"
+    },
+    {
+      "index": 30,
+      "code": "B24",
+      "case": "侧栏选中状态",
+      "original": "学生侧栏选中项保持完整内缩，不使用贴边的单侧强调条",
+      "reason": "原脚本锁定单像素边框。改验四边一致、左右内缩和选中背景可区分。",
+      "file": "frontend/test/student-sidebar-selection.browser.integration.spec.mjs",
+      "run": "final-general",
+      "first": "失败",
+      "kind": "现行路径复验",
+      "status": "现行路径通过",
+      "initialEvidence": "general-first #12",
+      "initialSha256": "71131a8b500e67444e41f59eebc5e3e8bbd22e120c97c84aa04f525c3bcb34ba",
+      "finalEvidence": "final-general #6",
+      "finalSha256": "c6e13a73e671e4d817a111453160184312027bae0eac836a213c4efe165b812c",
+      "testTitle": "学生侧栏选中项保持完整内缩，不使用贴边的单侧强调条"
+    },
+    {
+      "index": 31,
+      "code": "B25",
+      "case": "切换和保持主题",
+      "original": "晴日绿只覆盖默认主题，切换蓝色后跨页面和刷新保持",
+      "reason": "原脚本在桌面点击移动专属入口。按现有桌面主题选项核对跨页及刷新保持。",
+      "file": "frontend/test/student-style-theme.browser.integration.spec.mjs",
+      "run": "final-general",
+      "first": "失败",
+      "kind": "现行路径复验",
+      "status": "现行路径通过",
+      "initialEvidence": "general-first #13",
+      "initialSha256": "71131a8b500e67444e41f59eebc5e3e8bbd22e120c97c84aa04f525c3bcb34ba",
+      "finalEvidence": "final-general #7",
+      "finalSha256": "c6e13a73e671e4d817a111453160184312027bae0eac836a213c4efe165b812c",
+      "testTitle": "晴日绿只覆盖默认主题，切换蓝色后跨页面和刷新保持"
+    },
+    {
+      "index": 32,
+      "code": "B26",
+      "case": "测评中心预览",
+      "original": "public test-center UI preview completes teacher/student interactions without production API requests",
+      "reason": "在独立 UI 预览模式验证教师与学生互动，不依赖真实模型。",
+      "file": "frontend/test/test-center-ui.browser.integration.spec.mjs",
+      "run": "final-preview",
+      "first": "通过",
+      "kind": "原路径通过",
+      "status": "原路径通过",
+      "initialEvidence": "preview-first #1",
+      "initialSha256": "a7ed0777cdc1203ab4e80634f5ec89d9fd3504d2ab8228caf6449e020694332b",
+      "finalEvidence": "final-preview #1",
+      "finalSha256": "a281dec63220b2dd6ea6eb020988446d7509019dce2010b9cf5a3f0cc08dcf32",
+      "testTitle": "public test-center UI preview completes teacher/student interactions without production API requests"
+    },
+    {
+      "index": 33,
+      "code": "B27",
+      "case": "测评中心端到端",
+      "original": "teacher upload/correct/dispatch → student answer → teacher review → student published result",
+      "reason": "专用临时数据库和确定性模型，验证教师上传、订正、分发、学生回答和教师回看。",
+      "file": "frontend/test/test-center.browser.integration.spec.mjs",
+      "run": "center-final",
+      "first": "通过",
+      "kind": "原路径通过",
+      "status": "原路径通过",
+      "initialEvidence": "test-center-first #1",
+      "initialSha256": "ffffea0b34e8bd465b6182c1c380c3916da2a29038e3cf396aeda89935f69767",
+      "finalEvidence": "center-final #1",
+      "finalSha256": "b0438639ff257760d7f2797f82662c8792941bfc1ffc52489e03295dd4e0d23a",
+      "testTitle": "teacher upload/correct/dispatch → student answer → teacher review → student published result"
+    },
+    {
+      "index": 34,
+      "code": "B28",
+      "case": "单词草稿、订正和复习",
+      "original": "真实数据库浏览器：草稿恢复、错题订正、一次辨义与复习日期",
+      "reason": "旧测试服务漏注册进度接口，返回 404。临时环境注册现有控制器，核对刷新恢复、输入、辨义、订正和复习日期。",
+      "file": "frontend/test/vocabulary-review.postgres.browser.spec.mjs",
+      "run": "vocab-finalpg",
+      "first": "失败",
+      "kind": "现行路径复验",
+      "status": "现行路径通过",
+      "initialEvidence": "vocab-first #1",
+      "initialSha256": "56652a2fa83598da25de3a88ef6d4fb8ed72aeb20493470ca6283e103dd60c58",
+      "finalEvidence": "vocab-finalpg #1",
+      "finalSha256": "f665fe7cb1780b62b4e0e547051d8ae62b4382b00cdf20010158d252cb33c8dc",
+      "testTitle": "真实数据库浏览器：草稿恢复、错题订正、一次辨义与复习日期"
+    },
+    {
+      "index": 35,
+      "code": "B29",
+      "case": "错题题卡作答",
+      "original": "错题本题卡可点选提交，刷新保留作答且聊天仍能继续",
+      "reason": "原脚本找旧上传按钮。以合成图片题进入现有练习阶段，检查选择、填空、刷新、重复题卡号、失效题卡与继续对话。",
+      "file": "frontend/test/wrong-question-cards.browser.integration.spec.mjs",
+      "run": "wrong-finalpg",
+      "first": "失败",
+      "kind": "现行路径复验",
+      "status": "现行路径通过",
+      "initialEvidence": "wrong-first #1",
+      "initialSha256": "0dac12434c67ecd570d7ecef67f771ccdcb33d60195eef19a521cd1412868c33",
+      "finalEvidence": "wrong-finalpg #1",
+      "finalSha256": "24a595a33c0e78bfdedfd896eeaba720f3498bede5b682d04cb4f417db306340",
+      "testTitle": "错题本题卡可点选提交，刷新保留作答且聊天仍能继续"
+    },
+    {
+      "index": 36,
+      "code": "B30",
+      "case": "错题流式链路",
+      "original": "browser send -> real controller -> model stream -> PostgreSQL links latency without changing the learning UI",
+      "reason": "换用合成图片会话入口，核验图片可读、实际 HTTP、流式首段、三类耗时记录同一追踪号和数据库。",
+      "file": "frontend/test/wrong-question-latency.browser.integration.spec.mjs",
+      "run": "wrong-finalpg",
+      "first": "失败",
+      "kind": "现行路径复验",
+      "status": "现行路径通过",
+      "initialEvidence": "wrong-first #2",
+      "initialSha256": "0dac12434c67ecd570d7ecef67f771ccdcb33d60195eef19a521cd1412868c33",
+      "finalEvidence": "wrong-finalpg #2",
+      "finalSha256": "24a595a33c0e78bfdedfd896eeaba720f3498bede5b682d04cb4f417db306340",
+      "testTitle": "browser send -> real controller -> model stream -> PostgreSQL links latency without changing the learning UI"
+    },
+    {
+      "index": 37,
+      "code": "B31",
+      "case": "错题三阶段和归集",
+      "original": "real HTTP + PostgreSQL: image entry, three streamed stages, stop/retry/reload and background collection",
+      "reason": "旧上传、旧重试和定时归集假设已变。验证学习地图、复述、变式、停止和重试、双窗口、重进与后台分批归集。测试主动触发到期，未等真实空闲周期。",
+      "file": "frontend/test/wrong-question-natural.browser.integration.spec.mjs",
+      "run": "wrong-finalpg",
+      "first": "失败",
+      "kind": "现行路径复验",
+      "status": "现行路径通过",
+      "initialEvidence": "wrong-first #3",
+      "initialSha256": "0dac12434c67ecd570d7ecef67f771ccdcb33d60195eef19a521cd1412868c33",
+      "finalEvidence": "wrong-finalpg #3",
+      "finalSha256": "24a595a33c0e78bfdedfd896eeaba720f3498bede5b682d04cb4f417db306340",
+      "testTitle": "real HTTP + PostgreSQL: image entry, three streamed stages, stop/retry/reload and background collection"
+    },
+    {
+      "index": 2,
+      "code": "T01",
+      "case": "五条高风险操作",
+      "original": "AI coach protects all five high-risk interaction paths",
+      "reason": "原脚本在欢迎页读取尚未渲染的历史回答。改为主动选择历史会话并校验会话地址，再验证新对话、输入、教材和模型切换。",
+      "file": "frontend/test/ai-teacher-interactions.browser.integration.spec.mjs",
+      "run": "final-other",
+      "first": "失败",
+      "kind": "PR 脚本修复",
+      "status": "修复后通过",
+      "initialEvidence": "old-first #1",
+      "initialSha256": "570e96cb159384e897ea4ead989843744fb317f68ee827992acab0ddf3b93842",
+      "finalEvidence": "final-other #1",
+      "finalSha256": "9f8db3f41166bb87c40212534155c98a356b1a6e3a53a560d9b05068c4618817",
+      "testTitle": "AI coach protects all five high-risk interaction paths"
+    },
+    {
+      "index": 3,
+      "code": "T02",
+      "case": "历史区与站点主题",
+      "original": "book-blue coach preserves readable layouts, both drawers and the shared site theme",
+      "reason": "原脚本同样在欢迎页读空元素，且仍依赖旧抽屉和固定蓝色。现核对历史栏收起与展开、正文宽度和当前主题。",
+      "file": "frontend/test/ai-teacher-interactions.browser.integration.spec.mjs",
+      "run": "final-other",
+      "first": "失败",
+      "kind": "PR 脚本修复",
+      "status": "修复后通过",
+      "initialEvidence": "old-first #2",
+      "initialSha256": "570e96cb159384e897ea4ead989843744fb317f68ee827992acab0ddf3b93842",
+      "finalEvidence": "final-other #2",
+      "finalSha256": "9f8db3f41166bb87c40212534155c98a356b1a6e3a53a560d9b05068c4618817",
+      "testTitle": "coach history collapses and reopens without changing readable text or the site theme"
+    },
+    {
+      "index": 4,
+      "code": "T03",
+      "case": "同版原页预览",
+      "original": "coach citation opens a short-lived same-version source URL and returns on five widths without a whole-file Blob request",
+      "reason": "原脚本等新窗口 60 秒超时。现检查页内预览、第 7 页可解码、同版哈希和版本号、关闭并刷新重开。无弹窗、无整本下载。",
+      "file": "frontend/test/ai-teacher-interactions.browser.integration.spec.mjs",
+      "run": "final-other",
+      "first": "超时",
+      "kind": "PR 脚本修复",
+      "status": "修复后通过",
+      "initialEvidence": "old-first #3",
+      "initialSha256": "570e96cb159384e897ea4ead989843744fb317f68ee827992acab0ddf3b93842",
+      "finalEvidence": "final-other #3",
+      "finalSha256": "9f8db3f41166bb87c40212534155c98a356b1a6e3a53a560d9b05068c4618817",
+      "testTitle": "coach citation previews its same-version page in place, restores after refresh and never fetches the whole PDF"
+    },
+    {
+      "index": 0,
+      "code": "A01",
+      "case": "讲解正文",
+      "original": "当前讲解正文在四种宽度可读、公式与表格完整、可滚动且无横向溢出",
+      "reason": "四种宽度核对正文、公式、表格和滚动。",
+      "file": "frontend/test/ai-coach-presentation.browser.integration.spec.mjs",
+      "run": "earlier-final",
+      "first": "此前通过",
+      "kind": "此前通过",
+      "status": "原路径通过",
+      "finalEvidence": "earlier-final #1",
+      "finalSha256": "436b80dbfc8b593664e96d2512886aa9f53074a851d9fda450c2cd9ebffd433a",
+      "testTitle": "当前讲解正文在四种宽度可读、公式与表格完整、可滚动且无横向溢出"
+    },
+    {
+      "index": 1,
+      "code": "A02",
+      "case": "工作区排版",
+      "original": "teaching output has readable rich blocks and responsive workspace",
+      "reason": "保留原有富文本块及响应式工作区检查。",
+      "file": "frontend/test/ai-coach-presentation.browser.integration.spec.mjs",
+      "run": "earlier-final",
+      "first": "此前通过",
+      "kind": "此前通过",
+      "status": "原路径通过",
+      "finalEvidence": "earlier-final #2",
+      "finalSha256": "436b80dbfc8b593664e96d2512886aa9f53074a851d9fda450c2cd9ebffd433a",
+      "testTitle": "teaching output has readable rich blocks and responsive workspace"
+    },
+    {
+      "index": 5,
+      "code": "A03",
+      "case": "会话图片",
+      "original": "普通教练带登录预览新图，刷新同一会话后重取图片",
+      "reason": "普通教练登录态预览，刷新同一会话后重新取图。",
+      "file": "frontend/test/ai-teacher-interactions.browser.integration.spec.mjs",
+      "run": "final-other",
+      "first": "此前通过",
+      "kind": "此前通过",
+      "status": "原路径通过",
+      "finalEvidence": "final-other #4",
+      "finalSha256": "9f8db3f41166bb87c40212534155c98a356b1a6e3a53a560d9b05068c4618817",
+      "testTitle": "普通教练带登录预览新图，刷新同一会话后重取图片"
+    },
+    {
+      "index": 10,
+      "code": "A04",
+      "case": "几何图示",
+      "original": "chat streams a geometry image, replays history and fits phones",
+      "reason": "普通教练流式绘图、历史回放与手机宽度适配。",
+      "file": "frontend/test/geometry-chat.browser.integration.spec.mjs",
+      "run": "earlier-final",
+      "first": "此前通过",
+      "kind": "此前通过",
+      "status": "原路径通过",
+      "finalEvidence": "earlier-final #3",
+      "finalSha256": "436b80dbfc8b593664e96d2512886aa9f53074a851d9fda450c2cd9ebffd433a",
+      "testTitle": "chat streams a geometry image, replays history and fits phones"
+    }
+  ],
+  "measurements": {
+    "r0": {
+      "total": 24,
+      "samples": 5,
+      "errors": 0,
+      "maxRightDelta": 321,
+      "misaligned": 11,
+      "desktopTables": 16,
+      "spaces": 12,
+      "lists": 4
+    },
+    "r1": {
+      "total": 24,
+      "samples": 5,
+      "errors": 0,
+      "maxRightDelta": 0,
+      "misaligned": 0,
+      "desktopTables": 16,
+      "spaces": 12,
+      "lists": 4
+    },
+    "r2": {
+      "total": 24,
+      "samples": 5,
+      "errors": 0,
+      "maxRightDelta": 0,
+      "misaligned": 0,
+      "desktopTables": 16,
+      "spaces": 12,
+      "lists": 4
+    },
+    "r3": {
+      "total": 24,
+      "samples": 5,
+      "errors": 0,
+      "maxRightDelta": 0,
+      "misaligned": 0,
+      "desktopTables": 16,
+      "spaces": 0,
+      "lists": 4
+    },
+    "r4": {
+      "total": 24,
+      "samples": 5,
+      "errors": 0,
+      "maxRightDelta": 0,
+      "misaligned": 0,
+      "desktopTables": 16,
+      "spaces": 0,
+      "lists": 0
+    },
+    "r5": {
+      "total": 24,
+      "samples": 5,
+      "errors": 0,
+      "maxRightDelta": 0,
+      "misaligned": 0,
+      "desktopTables": 16,
+      "spaces": 0,
+      "lists": 0
+    },
+    "r6": {
+      "total": 24,
+      "samples": 5,
+      "errors": 0,
+      "maxRightDelta": 0,
+      "misaligned": 0,
+      "desktopTables": 16,
+      "spaces": 0,
+      "lists": 0
+    },
+    "verified": {
+      "total": 24,
+      "samples": 5,
+      "errors": 0,
+      "maxRightDelta": 0,
+      "misaligned": 0,
+      "desktopTables": 16,
+      "spaces": 0,
+      "lists": 0
+    }
+  },
+  "measurementDriverSHA256": "d73f3358c9d508e116a31a39ba0541b281127ad36c670f29450c104865f8f05f",
+  "recordingSHA256": "b2d20164709f1028e0b41e746e53835e1b908977af6fdc875abc0ab5e7c2c97a"
+}
