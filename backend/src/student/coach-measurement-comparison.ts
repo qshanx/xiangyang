@@ -6,7 +6,7 @@ export function measurementComparisonFilter(content: string) {
   const question = raw.replace(/[ \t]/gu, '')
   if (!/表格|制表/u.test(question) || !/平均值|均值/u.test(question) || !/发现|结论/u.test(question)
     || /提示|引导|不(?:要|给|说|直接)|别给|练习|出题|批改|代码|翻译|原样|照抄|反例|错误示例|换算|改用|转换|转成|转为|`|~~~|[<>{}]/u.test(question)) return
-  const row = /(?:^|[,;:。!?\n])([\p{Script=Han}a-zA-Z0-9]{1,3}组)(?:分别)?(?:为|是|:)?((?:[+-]?\d{1,7}(?:\.\d{1,4})?[、,]){1,7}[+-]?\d{1,7}(?:\.\d{1,4})?)(毫米|厘米|分米|千米|米|mm|cm|dm|km|m)?(?=$|[;。!?\n]|,(?![+-]?\d))/gu
+  const row = /(?:^|[,;:。!?\n])([\p{Script=Han}a-zA-Z0-9]{1,3}组)(?:分别)?(?:为|是|:)?((?:[+-]?\d{1,7}(?:\.\d{1,4})?[、,]){1,7}[+-]?\d{1,7}(?:\.\d{1,4})?)(毫米|厘米|分米|千米|米|mm|cm|dm|km|m)?(?=$|[;。!?\n]|,(?![+-]?\d)|,\d{1,3}组)/gu
   const matches = [...question.matchAll(row)]
   if (matches.length !== 2 || matches[0][1] === matches[1][1]
     || /\d[、,][+-]?\d|组(?:为|是|:)?[+-]?\d/u.test(question.replace(row, ''))) return

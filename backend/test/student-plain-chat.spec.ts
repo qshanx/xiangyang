@@ -1204,9 +1204,10 @@ for (const withKb of [true, false]) test('同一批测量数据的增量、极�
   assert.equal(sync.messages.at(-1).content, visible)
 })
 
-test('网关将发现标题和结论拆成单字返回，保留标题并在末行没有换行时核准差值', async () => {
+test('网关逐字返回数字组名的测量表，保留发现标题并在末行没有换行时核准差值', async () => {
   const f = createFixture()
-  const prefix = comparisonTable + '\r\n\r\n### 两条发现\r\n\r\n'
+  const numericLabels = (text: string) => text.replace('甲组', '1组').replace('乙组', '2组')
+  const prefix = numericLabels(comparisonTable) + '\r\n\r\n### 两条发现\r\n\r\n'
   const reply = prefix + '1. 两组的**极差**均为 0.30 厘米。\r\n2. 两组每次对应值都相差 2.10 厘米。'
   let calls = 0
   f.prisma.aiModel.findMany = async () => [{ id: 7, provider: 'openai', modelCode: 'test-model', maxTokensLimit: 800 }]
@@ -1217,7 +1218,7 @@ test('网关将发现标题和结论拆成单字返回，保留标题并在末�
     return { stream: (async function* () { yield* reply })() }
   }
   let visible = ''
-  for await (const event of f.service.streamMessage(41, 8, '测试', { content: comparisonQuestion })) {
+  for await (const event of f.service.streamMessage(41, 8, '测试', { content: numericLabels(comparisonQuestion) })) {
     if (event.type === 'text_delta') visible += event.text
   }
   assert.equal(calls, 1)
