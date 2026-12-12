@@ -283,7 +283,7 @@ Learning Core 内部的数字稳定引用统一由纯 `canonical-learning-ref` M
 
 ## 2. Module 权责与状态归属
 
-Test Center 保有试卷确认、冻结版本、派发、学生提交与教师公布。首次公布使用同一 PostgreSQL 事务保存经冻结卷与原确认题库记录双重核验的 `LearnerQuestionAttempt`，并通过既有订正适配器写入未得满分的错题。已公布重放不再写入。作答事实不改写题库原题，也不为无标签试卷填充知识点、逐题用时或画像。细则见 [测试中心公布的逐题作答事实](CONTRACT.md#test-center-published-question-attempts)。
+Test Center 保有试卷确认、冻结版本、派发、学生提交与教师公布。首次公布使用同一 PostgreSQL 事务保存经冻结卷与原确认题库记录双重核验的 `LearnerQuestionAttempt`，并通过既有订正适配器写入未得满分的错题。已公布重放不再写入。作答事实不改写题库原题，也不为无标签试卷填充知识点、逐题用时或画像。由既有订正服务在 Review/Evidence 事务中记录已验证的派发作答与冻结题归属，Test Center 读取同一 Review 构建学生任务状态和教师进展，原卷成绩和通用错题本生命周期各沿自己的 owner。本次派发讲解由 Test Center 授权并读冻结题及首次公布作答，复用学生错题教练的分析模型入口。讲解不生成订正或完成事实。细则见 [测试中心公布的逐题作答事实](CONTRACT.md#test-center-published-question-attempts)和[本次派发订正](CONTRACT.md#test-center-dispatch-correction)。
 
 | Module | 当前唯一职责 | 当前拥有/修改的状态 | 对外 Interface | 允许依赖 | 当前问题 |
 |---|---|---|---|---|---|

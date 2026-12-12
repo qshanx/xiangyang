@@ -142,7 +142,7 @@ import {
     },
     StudentLessonFiveStepGuidedService,
   ],
-  exports: [StudentService],
+  exports: [StudentService, StudentWrongQuestionAiAnalysisService],
   imports: [LearningReportNestModule,RagModule, PromptAdminModule, AiModule, AuthModule, LearningCoreNestModule, IdentitySelfAccountNestModule, CoursesAdminModule],
 })
 export class StudentModule implements NestModule {
