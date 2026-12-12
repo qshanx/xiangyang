@@ -1013,12 +1013,18 @@ test('普通数学问答先核对同版两条定理的物理页，追问和历�
 })
 
 test('原问的同页证明送到模型，追问保留独立页眉与同版双页', async t => {
-  for (const [heading, proof, expected] of [
+  for (const [heading, proof, expected, pairedHeader] of [
     ['1菱形的性质与判定', '由菱形的定义及平行四边形的性质可知，两条对角线 AC 和 BD 互相平分。', '对角线AC和BD互相平分'],
     ['1 菱形的性质与判定 3', '因为四边形 ABCD 是菱形，所以 OA=OC，OB=OD。', 'OA=OC,OB=OD'],
+    ['1 菱 形 的 性 质 与 判 定', 'OM=OP，ON=OQ（菱形的两条对角线互相平分），所以两组线段相等。',
+      '菱形的两条对角线互相平分', '1 菱形的性质与判定'],
   ]) await t.test(heading, async () => {
-    const { f, ask, question, followUp } = theoremFixture('property-page',
-      [heading, '定理 菱形的对角线互相垂直。', '证明：' + proof, '例1 这段例题不应发给模型。'].join('\n'))
+    const property = '定理 菱形的对角线互相垂直。'
+    const example = '例1 这段例题不应发给模型。'
+    const { f, ask, question, followUp, pages } = theoremFixture('property-page', pairedHeader
+      ? [heading, '证明：' + proof, '定理 菱形的四条边都相等。', property, example].join(' ')
+      : [heading, property, '证明：' + proof, example].join('\n'))
+    if (pairedHeader) pages[1].content = pairedHeader + ' 观察下面的四边形。' + pages[1].content
     const requests: ChatCompletionRequest[] = []
     const llm = new LlmService(f.prisma, {} as any, {
       async complete() { assert.fail('应走流式') },
@@ -1037,7 +1043,7 @@ test('原问的同页证明送到模型，追问保留独立页眉与同版双�
     const prompt = String(requests[0].messages[0].content)
     assert.ok(prompt.includes(expected), '送入模型的性质页须包含同页证明')
     assert.match(prompt, /判定定理：对角线互相垂直的平行四边形是菱形/u)
-    assert.doesNotMatch(prompt, /这段例题不应发给模型/u)
+    assert.doesNotMatch(prompt, /这段例题不应发给模型|四条边都相等/u)
     if (expected.includes('=')) assert.doesNotMatch(prompt, /互相平分/u)
     assert.match(first.content, /互相平分/u)
     const follow = await ask(followUp)
@@ -1048,6 +1054,31 @@ test('原问的同页证明送到模型，追问保留独立页眉与同版双�
     assert.deepEqual(restored.map(row => [row.content, row.sources]), [first, follow].map(row => [row.content, row.sources]))
     for (const row of [first, follow]) assert.deepEqual(row.sources?.map(source => source.pageStart), [10, 12])
   })
+})
+
+test('空格页眉必须双页同节，跨定理的括号依据不能来自例题、条件或其他图形', () => {
+  const property = '定理 菱形的对角线互相垂直。'
+  const criterion = '判定定理 对角线互相垂直的平行四边形是菱形。'
+  const title = '1 菱形的性质与判定 '
+  const intermediate = '定理 菱形的四条边都相等。'
+  const proof = '证明：OM=OP（菱形的对角线互相平分）。'
+  const find = (before: string, heading: string) => findTheoremPages([
+    { pageNumber: 10, content: title + before + property },
+    { pageNumber: 12, content: heading + criterion },
+  ], { mode: 'answer', topic: '菱形', relation: '对角线' })![0]
+  assert.equal(find(proof + intermediate, title).sectionHeading, '菱形的性质与判定')
+  for (const wrong of ['', '2 菱形的性质与判定 ', '1 矩形的性质与判定 ', '目录 ' + title, title + '方法有很多。', title + '2 矩形的性质与判定 ']) {
+    assert.equal(find(proof + intermediate, wrong).sectionHeading, undefined, wrong)
+  }
+  for (const before of [
+    '例1 ' + proof + intermediate, proof + '定理 矩形的两条对角线相等。',
+    '思考：OM=OP，ON=OQ（菱形的两条对角线互相平分），这样写正确吗？' + intermediate,
+    '例：' + proof + intermediate,
+    '设 OM=OP，ON=OQ（菱形的两条对角线互相平分），求线段的长度。' + intermediate,
+    proof + '反例：' + intermediate, proof.replace('菱形', '矩形') + intermediate,
+    proof.replace('菱形', '若菱形') + intermediate, proof.replace('平分', '平分吗') + intermediate,
+    proof + '定理 菱形的四条边都相等。定理 菱形的对角相等。',
+  ]) assert.equal(find(before, title).statement, '性质定理：菱形的对角线互相垂直。', before)
 })
 
 test('PDF 字形拆成部首角时仍提取定理，两页无独立标题则不猜小节', () => {
@@ -1341,7 +1372,7 @@ test('选库普通聊天不会因后台配置而隐式转入配置教练', async
 })
 
 
-test('页面使用的 Agent 请求在路由证明过期时重新核验后继续回答', async () => {
+for (const negotiated of [false, true]) test('页面使用的 Agent 请求在路由证明过期时重新核验后继续回答' + (negotiated ? '，新路由须重新取得呈现准入' : ''), async t => {
   const f = createFixture()
   const model: any = { id: 7, provider: 'openai', modelCode: 'test-model', isActive: 1, capability: 'chat', fallbackModelId: null, maxTokensLimit: 1000, temperature: 0, topP: 1, timeoutMs: null, encryptedApiKey: 'synthetic', apiEndpoint: 'https://gateway.example.test' }
   const stale = 'a'.repeat(64), current = 'b'.repeat(64)
@@ -1350,11 +1381,26 @@ test('页面使用的 Agent 请求在路由证明过期时重新核验后继续�
   f.prisma.aiModel.findUnique = async () => ({ ...model, agentCapability: stored, updatedAt })
   f.prisma.aiModel.findMany = async () => [{ ...model, agentCapability: stored, updatedAt }]
   f.prisma.aiModel.updateMany = async ({ data }: any) => { stored = data.agentCapability; updatedAt = new Date(updatedAt.getTime() + 1000); return { count: 1 } }
+  const components: boolean[] = []
+  const requestOptions = negotiated ? { componentVersion: '03c-components-v1' } : {}
+  if (negotiated) {
+    const flags = {
+      STUDENT_COACH_PRESENTATION_V1_ENABLED: 'true',
+      STUDENT_COACH_COMPONENTS_V1_ENABLED: 'true',
+      COACH_COMPONENTS_V1_VERIFIED_ROUTES: 'agent:coach:test-model:' + stale,
+    }
+    for (const [key, value] of Object.entries(flags)) {
+      const previous = process.env[key]
+      t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous })
+      process.env[key] = value
+    }
+  }
   const requests: Array<{ revision?: string; toolChoice?: string }> = []
   const port = new HttpChatCompletionAdapter({ baseUrl: 'https://gateway.example.test', accessSecret: 'synthetic' }, async (_url, options) => {
     const revision = (options?.headers as Record<string, string>)['X-AI-Expected-Route-Revision']
     const request = JSON.parse(String(options?.body))
     requests.push({ revision, toolChoice: request.tool_choice })
+    components.push(JSON.stringify(request.messages).includes('03c-components-v1'))
     if (revision === stale) return Response.json({ error: { code: 'route_revision_mismatch' } }, { status: 409 })
     const stream = (delta: object, finish_reason: string) => new Response(
       'data: ' + JSON.stringify({ model: 'test-model', choices: [{ delta, finish_reason }] }) + '\n\ndata: [DONE]\n\n',
@@ -1374,7 +1420,7 @@ test('页面使用的 Agent 请求在路由证明过期时重新核验后继续�
   ;(f.service as any).streamGatewayRouting = new ChatGatewayRouting(true, { 'openai:test-model': 'coach' })
   ;(f.service as any).agentChat = port
   const events: any[] = []
-  for await (const event of f.service.streamMessage(41, 8, '小满', { content: '请只回复：三角形有三个角。', kbIds: [], agentUiVersion: 2 })) events.push(event)
+  for await (const event of f.service.streamMessage(41, 8, '小满', { content: '请只回复：三角形有三个角。', kbIds: [], agentUiVersion: 2, ...requestOptions })) events.push(event)
   assert.equal(events.filter(event => event.type === 'text_delta').map(event => event.text).join(''), '三角形有三个角。')
   assert.equal(events[events.length - 1].type, 'completed')
   assert.equal(stored.routeRevision, current)
@@ -1386,9 +1432,10 @@ test('页面使用的 Agent 请求在路由证明过期时重新核验后继续�
     { revision: current, toolChoice: 'auto' },
   ])
   const next: Array<{ type: string }> = []
-  for await (const event of f.service.streamMessage(41, 8, '小满', { content: '那有几条边？', kbIds: [], agentUiVersion: 2 })) next.push(event)
+  for await (const event of f.service.streamMessage(41, 8, '小满', { content: '那有几条边？', kbIds: [], agentUiVersion: 2, ...requestOptions })) next.push(event)
   assert.equal(next.at(-1)?.type, 'completed')
   assert.deepEqual(requests.slice(4), [{ revision: current, toolChoice: 'auto' }])
+  assert.deepEqual(components, [negotiated, false, false, false, false])
   assert.equal(f.calls.length, 0)
 })
 
@@ -1661,14 +1708,90 @@ for (const streaming of [false, true]) {
   })
 }
 
-test('普通 Agent 先流出本轮已核原文，讲解缺编号仍保存同页；拒答和错页不附来源', async () => {
-  const f = createFixture(true)
+function useMathAgent(f: ReturnType<typeof createFixture>, port: { stream(request: ChatCompletionRequest): AsyncIterable<{ content: string }> }) {
   const model: any = { id: 7, provider: 'openai', modelCode: 'test-model', isActive: 1, capability: 'chat',
     fallbackModelId: null, maxTokensLimit: 1000, encryptedApiKey: 'synthetic', apiEndpoint: 'https://gateway.example.test' }
   model.agentCapability = { protocolVersion: 1, alias: 'coach', routeRevision: 'a'.repeat(64), configFingerprint: modelAgentFingerprint(model),
     verifiedAt: new Date().toISOString(), tools: true, streaming: true, vision: false, actualModel: 'test-model', evidence: syntheticAgentEvidence('test-model') }
   f.prisma.aiModel.findUnique = async () => model
   f.prisma.aiModel.findMany = async () => [model]
+  Object.assign(f.service, { streamGatewayRouting: new ChatGatewayRouting(true, { 'openai:test-model': 'coach' }),
+    agentChat: port })
+}
+
+for (const agent of [false, true]) {
+  test((agent ? 'Agent' : '普通流式') + ' 三边数值追问只给模型当轮原页，旧标号不能串到全等小节', async t => {
+    const f = createFixture(true)
+    const rule = '三角形任意两边之和大于第三边。'
+    const example = '示例：两段首尾相接成直线。'
+    const wrong = '探索三角形全等的条件。'
+    const common = { knowledgeBaseId: 11, documentId: 21, documentVersionId: 32, fileType: 'pdf',
+      fileHash: 'a'.repeat(64), documentName: '数学.pdf', knowledgeBaseName: '合成数学' }
+    const index = { ...common, chunkId: 41, pageStart: 1, pageEnd: 1, snippet: '本册目录。' }
+    const other = { ...common, chunkId: 42, pageStart: 27, pageEnd: 35, snippet: wrong }
+    const page = { ...common, chunkId: 43, pageStart: 14, pageEnd: 15, snippet: '上一页的练习。' + rule + example }
+    let followUp = false
+    const hits = () => followUp ? [index, other, page] : [index, page]
+    const citations = new SourceCitationService(f.prisma)
+    citations.resolve = async () => hits().map((s, i) => ({ ...s, citationLabel: 'S' + (i + 1) }))
+    f.prisma.documentVersionChunk = { findFirst: async ({ where }: any) => ({ blockIdRange: { blockIndices: [where.id] } }) }
+    f.prisma.documentVersionBlock = { findMany: async ({ where }: any) => {
+      const hit = hits().find(item => item.chunkId === where.blockIndex.in[0])!
+      return hit === page ? [{ content: '上一页的练习。', source: { pageNumber: 14 } },
+        { content: rule + example, source: { pageNumber: 15 } }] : [{ content: hit.snippet, source: { pageNumber: hit.pageStart } }]
+    } }
+    ;(f.service as any).sourceCitations = citations
+    ;(f.service as any).retrieval.readConversationContext = async () => ({ background: '合成数学',
+      chunks: hits().map(item => ({ ...item, content: item.snippet, score: 1 })) })
+    const requests: ChatCompletionRequest[] = []
+    const port = { async complete(): Promise<never> { return assert.fail('expected streaming') },
+      async *stream(request: ChatCompletionRequest) {
+        requests.push(request)
+        const parts = followUp ? Array.from('不能。等号不成立[S2]，三点共线。严格大于[来源于 S2]。'
+          + '规则[来源于 S1, S2]。**S2**：推导[2]。保留[S1]，(a,b,c)、(2)、[2,7]、[x]。') : ['要严格大于。']
+        for (const content of parts) yield { model: 'test-model', content }
+        yield { model: 'test-model', content: '', finishReason: 'stop' }
+      } }
+    if (agent) useMathAgent(f, port)
+    else {
+      const llm = new LlmService(f.prisma, {} as any, port)
+      f.llm.answerWithModelStream = (q, chunks, _, options) => llm.answerWithGatewayModelStream(q, chunks, 'fixture', 256, options)
+    }
+    const ask = async (content: string) => {
+      const events: any[] = []
+      for await (const event of f.service.streamMessage(41, 8, '小满', { content, ...(agent ? { agentUiVersion: 2 } : {}) })) events.push(event)
+      const result = events.at(-1)
+      assert.equal(result.type, 'completed')
+      assert.equal(result.content, events.filter(event => event.type === 'text_delta').map(event => event.text).join(''))
+      return result
+    }
+    const first = await ask('我想学三角形的三边关系')
+    assert.deepEqual(first.sources.map((s: any) => [s.citationLabel, s.pageStart]), [['S2', 15]])
+    followUp = true
+    const second = await ask('如果两边分别是 3 和 4，第三边可以等于 7 吗？为什么？')
+    const prompt = String(requests.at(-1)!.messages[0].content)
+    const saved = await new StudentChatSessionService(f.prisma, {} as any).listMessages(41, 8)
+    const restored = saved.find(row => row.content.includes('等号不成立'))!
+    const pages = (list: any[]) => list.map(s => [s.citationLabel, s.pageStart, s.pageEnd])
+    t.diagnostic(JSON.stringify({ agent, rule: prompt.includes(rule), example: prompt.includes(example),
+      unrelated: prompt.includes(wrong), live: pages(second.sources), refreshed: pages(restored.sources as any[]) }))
+    assert.deepEqual(pages(second.sources), [['S1', 15, 15]])
+    assert.deepEqual(restored.sources, second.sources)
+    assert.equal(restored.content, second.content)
+    assert.match(second.content, /不能。等号不成立，三点共线。/)
+    assert.match(second.content, /严格大于。规则\[(?:来源于 )?S1\]。/)
+    assert.match(second.content, /推导。保留\[S1\]，\(a,b,c\)、\(2\)、\[2,7\]、\[x\]。/)
+    assert.doesNotMatch(second.content, /\bS2\b|\[2\]/)
+    assert.ok(prompt.includes(rule) && prompt.includes(example))
+    assert.doesNotMatch(prompt, /探索三角形全等|上一页的练习|本册目录/)
+    assert.doesNotMatch(JSON.stringify(requests.at(-1)!.messages.filter(msg => msg.role === 'assistant')), /\[S2\]/)
+    assert.ok(saved.some(row => row.content === first.content && row.content.includes('[S2]')))
+    if (agent) assert.ok(!requests.at(-1)!.tools?.some(tool => tool.function.name === 'search_learning_material'))
+  })
+}
+
+test('普通 Agent 先流出本轮已核原文，讲解缺编号仍保存同页；拒答和错页不附来源', async () => {
+  const f = createFixture(true)
   const source = { knowledgeBaseId: 11, documentId: 21, documentVersionId: 32, chunkId: 43, citationLabel: 'S1',
     fileType: 'pdf', fileHash: 'a'.repeat(64), documentName: '数学.pdf', knowledgeBaseName: '合成数学',
     pageStart: 29, pageEnd: 29, snippet: '三角形两边的和大于第三边。' }
@@ -1682,8 +1805,8 @@ test('普通 Agent 先流出本轮已核原文，讲解缺编号仍保存同页�
   } }
   let reply = ''
   const port = { async *stream() { yield { model: 'test-model', content: reply, finishReason: 'stop' } } }
-  Object.assign(f.service, { streamGatewayRouting: new ChatGatewayRouting(true, { 'openai:test-model': 'coach' }),
-    agentChat: port, sourceCitations: citations })
+  useMathAgent(f, port)
+  ;(f.service as any).sourceCitations = citations
   ;(f.service as any).retrieval.readConversationContext = async () => ({ background: '合成数学', chunks: [source, example].map(item => ({ ...item, content: item.snippet, score: 1 })) })
   const outcomes: [string, number][] = []
   const cases = [

@@ -580,6 +580,10 @@ export class SourceCitationService {
   }
 
   async findTriangleRuleSource(chunks: ChunkResult[], sources: SourceCitation[], knowledgeBaseId: number): Promise<SourceCitation | undefined> {
+    return (await this.findTriangleRulePage(chunks, sources, knowledgeBaseId))?.source
+  }
+
+  async findTriangleRulePage(chunks: ChunkResult[], sources: SourceCitation[], knowledgeBaseId: number) {
     const matches = await Promise.all(sources.map(async source => {
       if (source.knowledgeBaseId !== knowledgeBaseId || !source.documentVersionId || source.chunkId <= 0
         || !isPdfCitation(source) || !/^[a-f0-9]{64}$/iu.test(source.fileHash)) return []
@@ -589,14 +593,22 @@ export class SourceCitationService {
         && (!item.retrievalKind || item.retrievalKind === 'physical_page'))
       if (!chunk) return []
       const blocks = await this.readOriginalBlocks(source)
-      return this.originalPageExcerpts(chunk, source, blocks).flatMap(page => {
-        const snippet = triangleRuleStatement(page.text)
-        return snippet ? [{ ...page.source, snippet }] : []
-      })
+      return this.originalPageExcerpts(chunk, source, blocks).map(page => ({ ...page, score: chunk.score }))
     }))
     const pages = matches.flat()
-    const [first] = pages
-    if (first && pages.every(page => this.sameEdition(first, page) && first.pageStart === page.pageStart)) return first
+    const rules = pages.flatMap(page => {
+      const snippet = triangleRuleStatement(page.text)
+      return snippet ? [{ source: { ...page.source, snippet }, score: page.score }] : []
+    })
+    const [first] = rules
+    if (!first) return
+    const { source, score } = first
+    const samePage = (other: SourceCitation) => this.sameEdition(source, other) && source.pageStart === other.pageStart
+    if (!rules.every(rule => samePage(rule.source))) return
+    // Other blocks from the same physical page may contain the worked example.
+    // Never send the original multi-page chunk under a single-page label.
+    const content = [...new Set(pages.filter(page => samePage(page.source)).map(page => page.text))].join('\n')
+    return { source, content, score }
   }
 
   async prepareUnitExamplePages(unit: number, knowledgeBaseId: number, chunks: ChunkResult[], candidates: SourceCitation[]) {

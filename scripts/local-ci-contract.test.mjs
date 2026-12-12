@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 
 // A pre-push caller's GIT_DIR must not redirect fixture commands to the real repo.
-const fixtureEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_') && key !== 'NODE_TEST_CONTEXT'))
+const fixtureEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_') && !['NODE_TEST_CONTEXT', 'LOCAL_CI_RELEASE_BASE'].includes(key)))
 Object.assign(fixtureEnv, { GIT_CONFIG_GLOBAL:'/dev/null', GIT_CONFIG_SYSTEM:'/dev/null', GIT_CONFIG_NOSYSTEM:'1', GIT_ATTR_NOSYSTEM:'1', XDG_CONFIG_HOME:'/dev/null' })
 
 // Exercise the real gate with cheap stand-ins for expensive project checks.
