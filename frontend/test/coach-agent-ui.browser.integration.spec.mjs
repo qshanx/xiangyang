@@ -28,7 +28,7 @@ const makeGroupedUi = () => {
 const initialText = initialTextParts.join('')
 const frame = (name, value) => `event: ${name}\ndata: ${JSON.stringify(value)}\n\n`
 
-async function openFixture(browser, surface, width, theme = 'garden', grouped = false) {
+async function openFixture(browser, surface, width, theme = 'garden', grouped = false, instruction) {
   if (process.env.CAPTURE_SCREENSHOTS) await mkdir(process.env.CAPTURE_SCREENSHOTS, { recursive: true })
   const page = await browser.newPage(), errors = [], requests = []
   await page.setViewport({ width, height: 1000 })
@@ -83,7 +83,16 @@ async function openFixture(browser, surface, width, theme = 'garden', grouped = 
     if (path === '/api/auth/me') return void send({ activeRole: 'student', availableRoles: ['student'], user: { id: 1082 } })
     if (path === '/api/student/account') return void send({ name: '合成学生', capabilities: {}, enrollment: { status: 'available', gradeRef: 'grade:7', gradeName: '七年级' } })
     if (path.endsWith('/available-ai-models')) return void send([{ id: 1, label: '合成教练模型' }])
-    if (path.endsWith('/chat-sessions')) return void send([{ id: 7, title: '合成对话', selectedKbIds: '[]', updatedAt: stamp }])
+    if (instruction && path.endsWith('/chat-sessions/7') && request.method() === 'PATCH') {
+      const update = JSON.parse(request.postData())
+      instruction.writes.push(update)
+      void instruction.release.then(() => {
+        instruction.saved = update.learningRequirements
+        return send({ id: 7, learningRequirements: instruction.saved })
+      })
+      return
+    }
+    if (path.endsWith('/chat-sessions')) return void send([{ id: 7, title: '合成对话', selectedKbIds: '[]', updatedAt: stamp, learningRequirements: instruction?.saved }])
     if (path.endsWith('/chat-sessions/7/messages')) {
       // Capture before waiting so this response stays stale even if a later send completes.
       const captured = clone(messages), hold = nextHistoryHold
@@ -617,4 +626,84 @@ test('Model management keeps official photo proof separate and requires vision',
 test('missing held history capture fails promptly instead of leaving the browser process hanging', async () => {
   assert.equal(await waitForHistoryCapture(Promise.resolve('captured'), 20), 'captured')
   await assert.rejects(waitForHistoryCapture(new Promise(() => {}), 20), /history request was not captured/)
+})
+
+
+test('ordinary coach instruction save keeps its workspace color in both themes', { skip: !enabled, timeout: 35_000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
+  const opener = '.instruction-settings-button'
+  const dialog = '.coach-instruction-dialog'
+  const save = `${dialog} .instruction-save`
+  const editor = `${dialog} .instruction-editor`
+  const results = []
+  try {
+    for (const theme of ['garden', 'smart-blue']) {
+      const original = '逐步解释'
+      const updated = '逐步解释，先给提示'
+      let release
+      const instruction = { saved: original, writes: [], release: new Promise(resolve => { release = resolve }) }
+      const { page, errors } = await openFixture(browser, 'ordinary', 1440, theme, false, instruction)
+      const openByKeyboard = async () => {
+        await page.focus(opener)
+        await page.keyboard.press('Enter')
+        await page.waitForSelector(save, { visible: true })
+        await page.waitForFunction(selector => document.querySelector(selector)?.closest('[role="dialog"]')?.contains(document.activeElement), {}, save)
+      }
+      try {
+        await openByKeyboard()
+        const colors = await page.$eval(save, button => {
+          const style = getComputedStyle(button)
+          const workspace = getComputedStyle(document.querySelector('.ai-teacher-page'))
+          return { background: style.backgroundColor, border: style.borderTopColor, text: style.color, accent: workspace.getPropertyValue('--workspace-green').trim(), teleported: !button.closest('.ai-teacher-page') }
+        })
+        results.push(colors)
+        if (process.env.CAPTURE_SCREENSHOTS) {
+          await page.waitForFunction(selector => {
+            const node = document.querySelector(selector)
+            const animation = node?.closest('.el-overlay')
+            return node && animation && getComputedStyle(animation).opacity === '1'
+              && !animation.getAnimations({ subtree: true }).some(effect => effect.playState === 'running')
+          }, {}, dialog)
+          await page.screenshot({ path: `${process.env.CAPTURE_SCREENSHOTS}/instruction-save-${theme}.png` })
+        }
+        await page.focus(editor)
+        await page.keyboard.press('End')
+        await page.keyboard.type('，临时草稿')
+        await page.keyboard.press('Escape')
+        await page.waitForSelector(dialog, { hidden: true })
+        await page.waitForFunction(selector => document.activeElement?.matches(selector), {}, opener)
+        assert.equal(instruction.writes.length, 0)
+        await openByKeyboard()
+        assert.equal(await page.$eval(editor, element => element.value), original)
+        await page.focus(editor)
+        await page.keyboard.press('End')
+        await page.keyboard.type('，先给提示')
+        await page.focus(save)
+        await page.keyboard.press('Enter')
+        await page.waitForFunction(selector => document.querySelector(selector)?.disabled && document.querySelector(selector)?.textContent.includes('保存中'), {}, save)
+        await page.keyboard.press('Escape')
+        assert.equal(await page.$eval(save, element => element.disabled), true)
+        assert.equal(await page.$eval(editor, element => element.disabled), true)
+        assert.deepEqual(instruction.writes, [{ learningRequirements: updated }])
+        release()
+        await page.waitForSelector(dialog, { hidden: true })
+        await page.reload()
+        await page.waitForSelector(`${opener}.active`)
+        await openByKeyboard()
+        assert.equal(await page.$eval(editor, element => element.value), updated)
+        assert.deepEqual(errors, [])
+      } finally {
+        release()
+        await page.close()
+      }
+    }
+    console.log('instruction save computed styles:', JSON.stringify(results))
+    assert.deepEqual(results, [
+      { background: 'rgb(63, 122, 69)', border: 'rgb(63, 122, 69)', text: 'rgb(255, 255, 255)', accent: '#3f7a45', teleported: true },
+      { background: 'rgb(21, 101, 192)', border: 'rgb(21, 101, 192)', text: 'rgb(255, 255, 255)', accent: '#1565c0', teleported: true },
+    ])
+  } finally {
+    await browser.close()
+  }
 })

@@ -655,7 +655,7 @@
       <template #footer>
         <div class="instruction-dialog-actions">
           <button type="button" class="instruction-clear" :disabled="savingConversationInstruction" @click="restoreDefaultConversationInstruction">恢复默认提示词</button>
-          <button type="button" class="instruction-save" :disabled="savingConversationInstruction" @click="saveConversationInstruction">{{ savingConversationInstruction ? '保存中…' : '保存' }}</button>
+          <button type="button" class="instruction-save" :data-student-style="studentStyleTheme" :disabled="savingConversationInstruction" @click="saveConversationInstruction">{{ savingConversationInstruction ? '保存中…' : '保存' }}</button>
         </div>
       </template>
     </el-dialog>
@@ -771,6 +771,7 @@ import { coachModelLabel } from '@/modules/coach-model-label'
 import LearningSidebarMenu from './components/LearningSidebarMenu.vue'
 import LearningProjectEditor from './components/LearningProjectEditor.vue'
 import { defaultCoachConversationInstruction } from '@/modules/default-coach-conversation-instruction'
+import { useStudentStyleTheme } from '@/modules/student-style-theme'
 import 'katex/dist/katex.min.css'
 import { renderRichInline, renderRichMarkdown, renderStreamingMarkdown } from '@/utils/richMarkdown'
 import { createLearningRoundResource, decodeLearningRoundStartMicroAssessmentAction } from '@/modules/learning-round'
@@ -796,6 +797,7 @@ import { buildAiCoachAnswerMessage, findAiCoachSubmission, parseAiCoachAnswer, s
 // ─── Router and learning-round resources ───
 const route = useRoute()
 const router = useRouter()
+const { studentStyleTheme } = useStudentStyleTheme()
 // 教师任务保留已有的“复习 → 题卡 → 阐述”闭环；普通 AI 对话不启用旧 LearningRound UI。
 const isLearningRoundReleased = computed(() => Boolean(roundTaskRef.value))
 const activeCoachSurface = ref<'dialogue' | 'assessment'>('dialogue')
