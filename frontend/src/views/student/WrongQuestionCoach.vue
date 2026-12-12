@@ -23,15 +23,15 @@
       <section class="learning-panel" aria-label="同一教练对话" :inert="mobileSourceOpen">
         <div id="practice-history" ref="conversationElement" class="conversation" role="log" aria-label="学习对话" @scroll="trackScroll">
           <button v-if="mobilePractice && practiceStartIndex > 0" class="practice-history-toggle quiet" type="button" :aria-expanded="mobileHistoryOpen" aria-controls="practice-history" @click="togglePracticeHistory">{{mobileHistoryOpen?'收起讲解':'查看讲解'}}</button>
-          <details v-if="mobilePractice && mapContent" class="practice-map-history"><summary>学习地图</summary><div class="rich-copy coach-prose" v-html="renderRichMarkdown(mapContent)" /></details>
+          <details v-if="mobilePractice && mapContent" class="practice-map-history"><summary>学习地图</summary><div class="rich-copy coach-prose" v-html="renderWrongReply(mapContent)" /></details>
           <article v-if="chat.stage==='guide'" class="message assistant learning-map" :data-status="mapReply?.status"><span class="coach-avatar" aria-hidden="true">AI</span><span class="speaker">AI 学习教练</span>
             <LearningMapSteps :entry-target="mapEntryTarget" v-if="mapContent" :content="mapContent" :storage-key="session.key + ':map-reading'" :steps="snapshot.learningMap?.steps" :disabled="busy || waitingForSavedReply || mapReply?.status==='streaming'" :load-steps="prepareMapSteps">
               <CoachAgentContent v-if="decodeCoachAgentUi(mapReply?.agentUi)?.presentations.length" :content="mapReply?.content || mapContent" :agent-ui="mapReply?.agentUi" :conversation="`wrong:${id}:${chat.sessionId}`" :disabled="agentUiDisabled" :submit="submitAgentAnswer"><template #text="{ text }"><div v-read-aloud="readAloudBinding(mapReadAloud)" class="rich-copy coach-prose" v-html="renderAgentText(text, mapReply?.status === 'streaming')" /></template></CoachAgentContent>
-              <div v-else v-read-aloud="readAloudBinding(mapReadAloud)" class="rich-copy coach-prose" v-html="mapReply?.status==='streaming'?renderStreamingMarkdown(flowingCoachText(splitAiCoachMessage(mapContent).markdown)):renderRichMarkdown(flowingCoachText(splitAiCoachMessage(mapContent).markdown))" />
+              <div v-else v-read-aloud="readAloudBinding(mapReadAloud)" class="rich-copy coach-prose" v-html="renderWrongReply(flowingCoachText(splitAiCoachMessage(mapContent).markdown), mapReply?.status === 'streaming')" />
             </LearningMapSteps>
             <CoachAgentContent v-else-if="decodeCoachAgentUi(mapReply?.agentUi)?.presentations.length" :content="mapReply?.content || mapContent" :agent-ui="mapReply?.agentUi" :conversation="`wrong:${id}:${chat.sessionId}`" :disabled="agentUiDisabled" :submit="submitAgentAnswer"><template #text="{ text }"><div v-read-aloud="readAloudBinding(mapReadAloud)" class="rich-copy coach-prose" v-html="renderAgentText(text, mapReply?.status === 'streaming')" /></template></CoachAgentContent>
             <WrongQuestionGeometryDiagram v-if="snapshot.learningMap?.diagram" :diagram="snapshot.learningMap.diagram" /><button v-if="canPrepareMapDiagram" class="secondary" :disabled="busy||drawingMapDiagram" @click="prepareMapDiagram">{{drawingMapDiagram?'正在补绘…':'补绘示意图'}}</button><button v-if="!mapContent&&!busy" class="secondary" @click="prepareMap">查看讲解</button><button v-if="mapReply?.status==='failed'||mapReply?.status==='stopped'" class="quiet" :disabled="busy" @click="prepareMap">继续生成学习地图</button></article>
-          <div class="messages"><article v-for="message in visibleMessages" :key="message.id" class="message" :class="message.role" :data-status="message.status" :data-message-id="message.id"><span v-if="message.role==='assistant'" class="coach-avatar" aria-hidden="true">AI</span><span v-if="message.role==='assistant'" class="speaker">AI 学习教练</span><CoachAgentContent v-if="message.role === 'assistant' && decodeCoachAgentUi(message.agentUi)?.presentations.length" :content="message.content" :agent-ui="message.agentUi" :conversation="`wrong:${id}:${chat.sessionId}`" :disabled="agentUiDisabled || message.stage !== chat.stage" :submit="submitAgentAnswer"><template #text="{ text }"><div class="rich-copy coach-prose" v-read-aloud="readAloudBinding(readAloudMessage(message))" v-html="renderAgentText(text, message.status === 'streaming')" /></template></CoachAgentContent><div v-else class="rich-copy" :class="{ 'coach-prose': message.role === 'assistant' }" v-read-aloud="readAloudBinding(readAloudMessage(message))" v-html="message.status==='streaming'?renderStreamingMarkdown((message.role==='assistant'?flowingCoachText(compactOptions(splitAiCoachMessage(message.content).markdown)):splitAiCoachMessage(message.content).markdown)):renderRichMarkdown((message.role==='assistant'?flowingCoachText(compactOptions(splitAiCoachMessage(message.content).markdown)):splitAiCoachMessage(message.content).markdown))" /><section v-if="message.role==='assistant'&&message.status==='complete'&&questionFor(message)" class="question-card" aria-label="练习题卡">
+          <div class="messages"><article v-for="message in visibleMessages" :key="message.id" class="message" :class="message.role" :data-status="message.status" :data-message-id="message.id"><span v-if="message.role==='assistant'" class="coach-avatar" aria-hidden="true">AI</span><span v-if="message.role==='assistant'" class="speaker">AI 学习教练</span><CoachAgentContent v-if="message.role === 'assistant' && decodeCoachAgentUi(message.agentUi)?.presentations.length" :content="message.content" :agent-ui="message.agentUi" :conversation="`wrong:${id}:${chat.sessionId}`" :disabled="agentUiDisabled || message.stage !== chat.stage" :submit="submitAgentAnswer"><template #text="{ text }"><div class="rich-copy coach-prose" v-read-aloud="readAloudBinding(readAloudMessage(message))" v-html="renderAgentText(text, message.status === 'streaming', message)" /></template></CoachAgentContent><div v-else class="rich-copy" :class="{ 'coach-prose': message.role === 'assistant' }" v-read-aloud="readAloudBinding(readAloudMessage(message))" v-html="message.role === 'assistant' ? renderAgentText(message.content, message.status === 'streaming', message) : renderRichMarkdown(splitAiCoachMessage(message.content).markdown)" /><section v-if="message.role==='assistant'&&message.status==='complete'&&questionFor(message)" class="question-card" aria-label="练习题卡">
  <div class="rich-copy" v-html="renderRichMarkdown(questionFor(message)!.stem)" />
  <CoachQuestionAnswer :question="questionFor(message)!" :model-value="cardAnswer(message)" @update:model-value="cardAnswers[message.id]=$event" :disabled="cardDisabled(message)" @submit="submitCard(message)" />
  <button class="primary" :disabled="cardDisabled(message)||cardAnswerUnchanged(message)||!isAiCoachAnswerComplete(questionFor(message)!,cardAnswer(message))" @click="submitCard(message)">{{busy ? '正在提交…' : '提交答案'}}</button>
@@ -87,7 +87,8 @@ import { createWrongQuestionStream } from '@/modules/wrong-question-stream'
 import { flowingCoachText } from '@/utils/wrongCoachPresentation'
 import { subscribeSessionEpoch } from '@/modules/auth-session'
 import { useRequestElapsed } from '@/composables/useRequestElapsed'
-import { renderRichMarkdown, renderStreamingMarkdown } from '@/utils/richMarkdown'
+import { renderRichMarkdown } from '@/utils/richMarkdown'
+import { coachComponentsEnabled, componentHeaders, renderCoachMarkdown } from '@/utils/coachComponents'
 import CoachQuestionAnswer from '@/components/student/CoachQuestionAnswer.vue'
 import CoachAgentContent from '@/components/student/CoachAgentContent.vue'
 import { decodeCoachAgentUi, hasCoachPractice, applyCoachAgentUpdates, coachUiAnswerText, type CoachAgentUi, type CoachUiSubmission } from '@/modules/coach-agent-ui'
@@ -162,7 +163,19 @@ function cardDisabled(message:Message){return imageRestoreFailed.value||!!pendin
 const completionHint=computed(()=>chat.value.practiceSubmissions?.some(r=>r.verdict==='correct')?'已保存通过的作答，完成状态尚未确认，请刷新记录后重试。':chat.value.practiceSubmissions?.length?'尚未取得整份作答通过的结果，请查看批改反馈后继续练习。':'先完成并答对一道变式题')
 async function submitCard(message:Message){const q=questionFor(message),answer=cardAnswer(message).trim();if(!q||!answer||!isAiCoachAnswerComplete(q,answer)||cardDisabled(message)||cardAnswerUnchanged(message))return;const content=buildAiCoachAnswerMessage(q,answer,message.id);if(answer.length>2000||content.length>4000){error.value='题卡答案过长，请缩短答案，详细过程可以在对话框补充。';return}await send(content,undefined,undefined,false)}
 const agentUiDisabled=computed(()=>busy.value||waitingForSavedReply.value||controlling.value||imageRestoreFailed.value||!!pendingSend?.imagePending||voiceInputState.value!=='idle')
-function renderAgentText(text:string,streaming=false){const visible=flowingCoachText(compactOptions(splitAiCoachMessage(text).markdown));return streaming?renderStreamingMarkdown(visible):renderRichMarkdown(visible)}
+const componentsEnabled = coachComponentsEnabled('wrong')
+function renderWrongReply(text: string, streaming = false, reply?: Message) {
+  const input = reply?.replyTo && text.includes('[xy1-')
+    ? chat.value.messages.find(m => m.role === 'user' && m.id === reply.replyTo)?.content : undefined
+  return renderCoachMarkdown(text, {
+    enabled: componentsEnabled && reply?.stage !== 'practice',
+    allowData: reply?.stage === 'review' || reply?.stage === 'explain',
+    streaming, input,
+  })
+}
+function renderAgentText(text: string, streaming = false, reply?: Message) {
+  return renderWrongReply(flowingCoachText(compactOptions(splitAiCoachMessage(text).markdown)), streaming, reply)
+}
 async function submitAgentAnswer(submission:CoachUiSubmission){
  const presentation=chat.value.messages.flatMap(message=>decodeCoachAgentUi(message.agentUi)?.presentations||[]).find(item=>item.id===submission.presentationId)
  if(!presentation||agentUiDisabled.value)return
@@ -247,7 +260,8 @@ function readAloudBinding(message: ReturnType<typeof readAloudMessage>) {
 const {elapsedSeconds}=useRequestElapsed(busy)
 const sourceElement=ref<HTMLElement|null>(null),conversationElement=ref<HTMLElement|null>(null),composerInput=ref<HTMLTextAreaElement|null>(null),imageInput=ref<HTMLInputElement|null>(null),imagePreview=ref(''),pendingImage=ref<File|null>(null)
 const imagePreparing=ref(false), imageOptimizing=ref(false), imageOptimizationFailed=ref(false), imageRestoreFailed=ref(false)
-const replyStream=createWrongQuestionStream(`${(import.meta.env.VITE_API_BASE_URL||'/api').replace(/\/$/,'')}${base}/action/stream`,globalThis.fetch,metric=>{
+const replyStream=createWrongQuestionStream(`${(import.meta.env.VITE_API_BASE_URL||'/api').replace(/\/$/,'')}${base}/action/stream`,
+  (url, init) => globalThis.fetch(url, { ...init, headers: { ...init?.headers, ...componentHeaders(componentsEnabled) } }), metric=>{
  const token=localStorage.getItem('xy-token')||localStorage.getItem('token')||sessionStorage.getItem('xy-token')||''
  void fetch(`${(import.meta.env.VITE_API_BASE_URL||'/api').replace(/\/$/,'')}${base}/latency`,{method:'POST',keepalive:true,headers:{'Content-Type':'application/json',...(token?{Authorization:`Bearer ${token}`}:{})},body:JSON.stringify(metric)}).catch(()=>{})
 })

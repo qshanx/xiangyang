@@ -37,6 +37,7 @@ export type LearningSourceCitation = {
 }
 
 export type AskLearningCommand = {
+  componentVersion?: string
   agentUiVersion?: 1 | 2
   agentSubmission?: CoachUiSubmission
   type: 'ask'

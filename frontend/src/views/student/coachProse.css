@@ -174,3 +174,123 @@
 :is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(> :first-child) { margin-top: 0; }
 :is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(> :last-child),
 :is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(blockquote > :last-child) { margin-bottom: 0; }
+
+/* 03C adds only validated, read-only decorations inside the same assistant prose. */
+.coach-prose:is(.msg-text,.rich-copy) :deep(table.xy-table.xy-border-rows) { border: 0; border-radius: 0; }
+.coach-prose:is(.msg-text,.rich-copy) :deep(table.xy-table.xy-border-outer :is(th,td)) { border: 0; }
+.coach-prose:is(.msg-text,.rich-copy) :deep(table.xy-table.xy-border-all :is(th,td) + :is(th,td)) { border-left: var(--prose-border); }
+.coach-prose:is(.msg-text,.rich-copy) :deep(table.xy-table.xy-striped tbody tr:nth-child(even)),
+.coach-prose:is(.msg-text,.rich-copy) :deep(table.xy-table tr.xy-group td) { background: var(--prose-tint); }
+.coach-prose:is(.msg-text,.rich-copy) :deep(table.xy-table:not(.xy-border-outer) tr.xy-group:not(:first-child) td) { border-top: var(--prose-accent-border) solid var(--color-secondary-dark); }
+.coach-prose:is(.msg-text,.rich-copy) :deep(table.xy-table.xy-header th) { color: var(--color-secondary-dark); }
+.coach-prose:is(.msg-text,.rich-copy) :deep(table.xy-table td.xy-emphasis) { font-weight: var(--prose-bold); color: var(--color-secondary-dark); }
+.coach-prose:is(.msg-text,.rich-copy) :deep(table.xy-table .xy-left) { text-align: left; }
+.coach-prose:is(.msg-text,.rich-copy) :deep(table.xy-table .xy-right) { text-align: right; }
+.coach-prose:is(.msg-text,.rich-copy) :deep(table.xy-table .xy-center) { text-align: center; }
+.coach-prose:is(.msg-text,.rich-copy) :deep(table.xy-table .xy-number) { white-space: nowrap; }
+.coach-prose:is(.msg-text,.rich-copy) :deep(.xy-list.xy-grouped),
+.coach-prose:is(.msg-text,.rich-copy) :deep(.xy-list.xy-items > li) {
+  border: var(--prose-border);
+  border-radius: var(--prose-card-radius);
+  padding: 0 var(--prose-gutter) 0 calc(var(--prose-list-indent) + var(--prose-gutter));
+}
+.coach-prose:is(.msg-text,.rich-copy) :deep(.xy-list.xy-items) { padding-left: 0; }
+.coach-prose:is(.msg-text,.rich-copy) :deep(.xy-list.xy-grouped > li),
+.coach-prose:is(.msg-text,.rich-copy) :deep(.xy-list.xy-items > li) { padding-block: .6em; }
+.coach-prose:is(.msg-text,.rich-copy) :deep(.xy-list.xy-grouped > li + li) { border-top: var(--prose-border); margin-top: 0; }
+.coach-prose:is(.msg-text,.rich-copy) :deep(.xy-list.xy-items > li) { list-style-position: inside; padding-left: var(--prose-gutter); }
+
+.coach-prose :deep(:is(.xy-cards,.xy-metrics)) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin: var(--prose-paragraph) 0;
+}
+.coach-prose :deep(.xy-cards.xy-compare) { grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); }
+.coach-prose :deep(.xy-cards.xy-grid) { grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
+.coach-prose :deep(.xy-metrics) { grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); }
+.coach-prose :deep(:is(.xy-card,.xy-metric)) {
+  min-width: 0;
+  border: var(--prose-border);
+  border-radius: var(--prose-card-radius);
+  padding: var(--prose-card-padding);
+  overflow-wrap: anywhere;
+  background: var(--color-bg-card);
+}
+.coach-prose:is(.msg-text,.rich-copy) :deep(.xy-cards .xy-card > :first-child) { margin-top: 0; }
+.coach-prose:is(.msg-text,.rich-copy) :deep(.xy-cards .xy-card > :last-child) { margin-bottom: 0; }
+.coach-prose :deep(.xy-card.xy-formula) { background: var(--prose-tint); }
+.coach-prose :deep(.xy-card :is(.katex-display,table)) { max-width: 100%; overflow-x: auto; }
+.coach-prose :deep(.xy-caption) { margin-top: var(--prose-paragraph); font-weight: var(--prose-heading); }
+.coach-prose :deep(.xy-metric) { display: flex; flex-direction: column; gap: 8px; font-variant-numeric: tabular-nums; }
+.coach-prose :deep(.xy-metric-name) { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 4px; font-size: var(--prose-support); }
+.coach-prose :deep(.xy-status) { font-size: var(--prose-note); color: var(--color-text-secondary); }
+.coach-prose :deep(:is(.xy-status,progress).xy-success) { color: var(--color-success); }
+.coach-prose :deep(:is(.xy-status,progress).xy-error) { color: var(--color-danger); }
+.coach-prose :deep(:is(.xy-status,progress).xy-warning) { color: color-mix(in srgb, var(--color-warning), var(--color-text-primary) 35%); }
+.coach-prose :deep(.xy-value) { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25em; line-height: 1.25; }
+.coach-prose :deep(.xy-amount) { font-size: var(--prose-metric); font-weight: var(--prose-heading); letter-spacing: -.025em; }
+.coach-prose :deep(:is(.xy-total,.xy-unit,.xy-note,.xy-ratio)) { font-size: var(--prose-support); color: var(--color-text-secondary); }
+.coach-prose :deep(.xy-ratio) { margin-left: auto; }
+.coach-prose :deep(.xy-metric progress) {
+  display: block;
+  width: 100%;
+  height: 7px;
+  border: 0;
+  border-radius: 4px;
+  overflow: hidden;
+  appearance: none;
+  background: var(--prose-tint);
+  accent-color: currentColor;
+}
+.coach-prose :deep(.xy-metric progress::-webkit-progress-bar) { background: var(--prose-tint); }
+.coach-prose :deep(.xy-metric progress::-webkit-progress-value) { background: currentColor; border-radius: 4px; }
+.coach-prose :deep(.xy-metric progress::-moz-progress-bar) { background: currentColor; border-radius: 4px; }
+
+.coach-prose:is(.msg-text,.rich-copy) :deep(figure.xy-plot) {
+  margin: var(--prose-paragraph) 0;
+  padding: var(--prose-card-padding);
+  border: var(--prose-border);
+  border-radius: var(--prose-card-radius);
+  background: var(--color-bg-card);
+}
+.coach-prose:is(.msg-text,.rich-copy) :deep(.xy-plot .xy-caption) {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--color-text-primary);
+  font-size: var(--prose-body);
+  margin: 0 0 var(--prose-paragraph);
+}
+.coach-prose :deep(:is(.xy-scale,.xy-ends,.xy-dimension)) { font-size: var(--prose-note); font-weight: var(--prose-weight); color: var(--color-text-secondary); }
+.coach-prose :deep(.xy-graphic) { min-width: 0; font-size: var(--prose-support); font-variant-numeric: tabular-nums; }
+.coach-prose :deep(.xy-legend) { display: grid; gap: 10px; min-width: 0; margin: 0; }
+.coach-prose :deep(.xy-entry) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.coach-prose :deep(.xy-label) { min-width: 0; flex: 1 1 7em; overflow-wrap: anywhere; }
+.coach-prose :deep(.xy-amount-label) { margin: 0; font-weight: var(--prose-heading); overflow-wrap: anywhere; }
+.coach-prose :deep(.xy-bar .xy-entry svg) { display: block; width: 100%; height: 8px; border-radius: 2px; background: var(--prose-tint); fill: var(--color-secondary-dark); }
+.coach-prose :deep(.xy-line .xy-legend) { margin-top: 14px; gap: 8px 24px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr)); }
+.coach-prose :deep(.xy-line .xy-label) { flex-basis: 6em; }
+.coach-prose :deep(.xy-trend svg) { width: 100%; height: auto; display: block; }
+.coach-prose :deep(.xy-trend line) { stroke: var(--color-border); stroke-width: 1; }
+.coach-prose :deep(.xy-trend polyline) { fill: none; stroke: var(--color-secondary-dark); stroke-width: 2.5; stroke-linejoin: round; }
+.coach-prose :deep(.xy-trend circle) { stroke: var(--color-bg-card); stroke-width: 1.5; fill: var(--color-secondary-dark); }
+.coach-prose :deep(.xy-ends) { display: flex; justify-content: space-between; gap: 1em; }
+.coach-prose :deep(.xy-pie .xy-graphic) { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; }
+.coach-prose :deep(.xy-pie svg) { flex: 0 1 10rem; max-width: 100%; margin: auto; display: block; }
+.coach-prose :deep(.xy-pie circle) { fill: none; stroke: currentColor; stroke-width: 16; }
+.coach-prose :deep(.xy-pie .xy-legend) { flex: 1 1 12rem; }
+.coach-prose :deep(.xy-dot) { display: inline-block; width: .75em; height: .75em; border-radius: 50%; background: currentColor; margin-right: .5em; }
+.coach-prose :deep(.xy-series-0) { color: var(--color-secondary-dark); }
+.coach-prose :deep(.xy-series-1) { color: var(--color-warning); }
+.coach-prose :deep(.xy-series-2) { color: var(--color-info); }
+.coach-prose :deep(.xy-series-3) { color: var(--color-text-primary); }
+.coach-prose :deep(.xy-series-4) { color: var(--color-danger); }
+.coach-prose :deep(.xy-series-5) { color: var(--color-secondary-light); }
+.coach-prose:is(.msg-text,.rich-copy) :deep(ul.xy-tree) { padding: var(--prose-card-padding); border: var(--prose-border); border-radius: var(--prose-card-radius); }
+.coach-prose:is(.msg-text,.rich-copy) :deep(ul.xy-tree li) { position: relative; padding: 0; list-style: none; font-weight: var(--prose-weight); }
+.coach-prose:is(.msg-text,.rich-copy) :deep(ul.xy-tree > li) { font-weight: var(--prose-bold); }
+.coach-prose:is(.msg-text,.rich-copy) :deep(ul.xy-tree li > ul) { padding-left: 1.1em; margin-left: .35em; border-left: var(--prose-border); }
+.coach-prose:is(.msg-text,.rich-copy) :deep(ul.xy-tree li li::before) { content: ""; position: absolute; left: -1.1em; top: .85em; width: .8em; border-top: var(--prose-border); }

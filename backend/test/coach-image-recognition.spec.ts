@@ -126,6 +126,23 @@ test('新的普通教练图片只保存解码后的栅格文件，旧图片地�
 })
 
 
+test('普通教练拒绝 PNG 缺尾、截断后拼回结束块及校验损坏，均不写文件', async t => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'coach-image-incomplete-'))
+  t.after(() => rm(directory, { recursive: true, force: true }))
+  const image = await sharp({ create: { width: 72, height: 58, channels: 3, background: '#476c49' } }).png().toBuffer()
+  const end = image.subarray(-12)
+  const badCrc = Buffer.from(image)
+  badCrc[badCrc.length - 13] ^= 1 // IEND 前一个块的校验值
+  for (const bytes of [
+    image.subarray(0, -1),
+    Buffer.concat([image.subarray(0, Math.floor(image.length / 2)), end]),
+    badCrc,
+  ]) {
+    await assert.rejects(saveChatImage(directory, 'image/png', bytes), /图片无法完整读取/)
+  }
+  assert.deepEqual(await readdir(directory), [])
+})
+
 test('新教练图片按上传学生保存在私有目录，授权读取和模型收到同一张图', async () => {
   const directory = await mkdtemp(path.join(tmpdir(), 'coach-private-image-'))
   const oldRoot = process.env.LEARNING_ASSET_STORAGE_ROOT

@@ -55,11 +55,28 @@ const inlineRenderer = renderer as unknown as { renderInline(source: string): st
  * Raw HTML stays disabled; supported rich blocks are parsed before Markdown
  * and restored only from the platform-owned renderers.
  */
-export function renderRichMarkdown(source: string, streaming = false, { repairCoachBold = false, preserveQuestionNumbers = false } = {}): string {
+export function renderRichMarkdown(source: string, streaming = false, { repairCoachBold = false, preserveQuestionNumbers = false, preserveTableCells = false } = {}): string {
   if (!source) return ''
   const diagrams = extractMathDiagrams(source)
   const math = extractMathExpressions(diagrams.markdown)
-  const markdown = renderer.render(math.markdown, { sourceLines: math.markdown.split('\n'), streaming, repairCoachBold, preserveQuestionNumbers })
+  const env = { sourceLines: math.markdown.split('\n'), streaming, repairCoachBold, preserveQuestionNumbers }
+  let markdown: string
+  if (preserveTableCells && math.markdown.includes('|')) {
+    // markdown-it pads short rows and discards excess cells. Only a controlled block
+    // needs to reject that loss. Its token map already excludes code and masks math.
+    const tokens = renderer.parse(math.markdown, env)
+    let width = 0
+    for (const token of tokens) {
+      if (token.type === 'table_open') width = 0
+      if (token.type === 'th_open') width++
+      if (token.type !== 'tr_open' || !width || !token.map) continue
+      const row = env.sourceLines[token.map[0]].trim().split(/(?<!\\)\|/)
+      if (row[0] === '') row.shift()
+      if (row.at(-1) === '') row.pop()
+      if (row.length !== width) return '<pre>' + renderer.utils.escapeHtml(source) + '</pre>'
+    }
+    markdown = renderer.renderer.render(tokens, renderer.options, env)
+  } else markdown = renderer.render(math.markdown, env)
   return restoreMathDiagrams(
     restoreMathExpressions(markdown, math.expressions),
     diagrams.diagrams,
@@ -74,7 +91,7 @@ export function renderRichInline(source: string): string {
 }
 
 /** Hide only an unfinished math expression while the model is still writing it. */
-export function renderStreamingMarkdown(source: string, options?: { repairCoachBold?: boolean }): string {
+export function renderStreamingMarkdown(source: string, options?: { repairCoachBold?: boolean; preserveTableCells?: boolean }): string {
   let code = '', closing = '', opening = -1
   for (const match of source.matchAll(/```|`|\$\$|\$|\\\(|\\\)|\\\[|\\\]/g)) {
     const token = match[0]
