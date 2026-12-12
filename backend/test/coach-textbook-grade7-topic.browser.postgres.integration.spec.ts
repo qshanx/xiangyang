@@ -12,7 +12,7 @@ import { PDFDocument } from 'pdf-lib'
 import { LlmService } from '../src/rag/llm.service'
 import { startTextbookBrowserFixture } from './fixtures/coach-textbook-flow-server'
 
-const database = process.env.TEXTBOOK_PDF_FLOW_TEST_URL
+const database = process.env.TEXTBOOK_MATH_FLOW_TEST_URL
 const questions = ['我想学三角形的三边关系', '如果两边分别是 3 和 4，第三边可以等于 7 吗？为什么？']
 const rule = 'a + b > c, a + c > b, and b + c > a'
 const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
@@ -33,7 +33,7 @@ test('the grade 7 student asks only for the side relationship, follows up, and r
   skip: !database, timeout: 90_000,
 }, async t => {
   assert.equal(new URL(database!).hostname, '127.0.0.1')
-  assert.equal(new URL(database!).pathname, '/textbook_pdf_flow')
+  assert.equal(new URL(database!).pathname, '/textbook_math_flow')
   const db = new PrismaClient({ datasources: { db: { url: database } } })
   const root = await mkdtemp(join(tmpdir(), 'grade7-topic-'))
   const evidence = process.env.TEXTBOOK_MATH_FLOW_EVIDENCE || root
