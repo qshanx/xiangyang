@@ -10,7 +10,7 @@ import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { buildConversationPrompt, ConversationContext } from '../src/rag/conversation-context'
 import { RetrievalService } from '../src/rag/retrieval.service'
-import { theoremPageQuestion } from '../src/rag/textbook-theorem-evidence'
+import { findTheoremPages, theoremPageQuestion } from '../src/rag/textbook-theorem-evidence'
 import { StudentService } from '../src/student/student.service'
 import { StudentChatSessionService } from '../src/student/student-chat-session.service'
 import { HttpChatCompletionAdapter } from '../src/learning-core/adapters/ai-gateway/http-chat-completion.adapter'
@@ -739,6 +739,8 @@ test('同版正文即使无法定位页码也送到普通教练，只有已核�
   for (const stream of [false, true]) for (const hasPage of [false, true]) {
     await t.test(`${stream ? '流式补查' : '非流式'} / ${hasPage ? '部分可引用' : '无可引用页'}`, async () => {
       const f = createFixture(true)
+      let reports = 0
+      if (stream) Object.assign(f.service, { reportTool: { route: async () => { reports++; return null } } })
       const sources = hasPage ? [source] : []
       const answer = hasPage ? '标题是 A Fresh Start，活动是练书法 [S1]。' : '标题是 A Fresh Start，未核实活动。'
       const retrieval = (f.service as any).retrieval
@@ -758,6 +760,7 @@ test('同版正文即使无法定位页码也送到普通教练，只有已核�
       if (stream) {
         const events: any[] = []
         for await (const event of f.service.streamMessage(41, 8, undefined, { content: question })) events.push(event)
+        assert.equal(reports, 0, '明确的单册学习无需先调用报告意图模型')
         assert.equal(events.at(-1).type, 'completed')
         assert.equal(events.filter(event => event.type === 'text_delta').map(event => event.text).join(''), answer)
         assert.deepEqual(events.at(-1).sources, sources)
@@ -880,7 +883,9 @@ test('八上英语纯原页追问用匹配同版正文物理页，摘要或歧�
   })
 })
 
-async function verifyTheoremPagesWithHeading(headingEvidence: 'outline' | 'property-page' | 'ambiguous' | 'exercise-only' | 'inline-before-theorem') {
+type HeadingEvidence = 'outline' | 'property-page' | 'ambiguous' | 'exercise-only' | 'inline-before-theorem'
+
+function theoremFixture(headingEvidence: HeadingEvidence, propertyContent?: string) {
   const f = createFixture(true)
   const document = {
     id: 90120, knowledgeBaseId: 11, fileName: '【教材】八年级下册数学合成.pdf',
@@ -888,7 +893,7 @@ async function verifyTheoremPagesWithHeading(headingEvidence: 'outline' | 'prope
     knowledgeBase: { id: 11, name: '合成数学' }, _count: { chunks: 4 },
   }
   const pages = [
-    { pageNumber: 10, content: [
+    { pageNumber: 10, content: propertyContent ?? [
       ...(headingEvidence === 'exercise-only' || headingEvidence === 'inline-before-theorem' ? [] : ['6.1 菱形的性质与判定']),
       ...(headingEvidence === 'ambiguous' ? ['6.2 矩形的性质与判定'] : []),
       '菱形是平行四边形，其对角线互相平分。',
@@ -935,6 +940,16 @@ async function verifyTheoremPagesWithHeading(headingEvidence: 'outline' | 'prope
     }
     assert.fail('问答应保存并正常完成')
   }
+  return {
+    f, ask, question, followUp, document, pages,
+    get genericChunkReads() { return genericChunkReads },
+    replaceDocument() { selectedDocument = { ...document, id: 90121, fileHash: 'e'.repeat(64) } },
+  }
+}
+
+async function verifyTheoremPagesWithHeading(headingEvidence: HeadingEvidence) {
+  const fixture = theoremFixture(headingEvidence)
+  const { f, ask, question, followUp, document, pages } = fixture
   const originals = (sources: unknown) => {
     assert.ok(Array.isArray(sources))
     return sources.map(source => [source.documentId, source.fileHash, source.chunkId, source.pageStart, source.pageEnd])
@@ -948,7 +963,7 @@ async function verifyTheoremPagesWithHeading(headingEvidence: 'outline' | 'prope
   assert.doesNotMatch(first.content, /第 33 页/)
   assert.match(first.content, /\*\*互相垂直且互相平分\*\*/)
   assert.deepEqual(originals(first.sources), expected)
-  assert.equal(genericChunkReads, 0)
+  assert.equal(fixture.genericChunkReads, 0)
   assert.equal(f.calls.length, 1)
   assert.deepEqual(f.calls[0].chunks.map((chunk: any) => chunk.pageStart), [10, 12])
   assert.match((f.calls[0].chunks[0] as { content: string }).content, /互相平分/)
@@ -959,7 +974,10 @@ async function verifyTheoremPagesWithHeading(headingEvidence: 'outline' | 'prope
   else if (headingEvidence === 'property-page') {
     assert.match(follow.content, /^PDF 物理第 10 页的小节标题：菱形的性质与判定/u)
     assert.deepEqual(follow.sources?.map(source => source.section), ['菱形的性质与判定', undefined])
-  } else assert.doesNotMatch(follow.content, /小节标题|菱形的性质与判定|矩形的性质与判定/u)
+  } else {
+    assert.match(follow.content, /未能核实小节/u)
+    assert.doesNotMatch(follow.content, /小节标题|菱形的性质与判定|矩形的性质与判定/u)
+  }
   assert.deepEqual(originals(follow.sources), expected)
   assert.equal(f.calls.length, 1, '追问原页直接使用已核实的页码')
   const restored = (await new StudentChatSessionService(f.prisma, {} as any).listMessages(41, 8))
@@ -975,7 +993,7 @@ async function verifyTheoremPagesWithHeading(headingEvidence: 'outline' | 'prope
 
   pages.splice(1, 0, criterion)
   assert.deepEqual(originals((await ask(question)).sources), expected)
-  selectedDocument = { ...document, id: 90121, fileHash: 'e'.repeat(64) }
+  fixture.replaceDocument()
   const changed = await ask(followUp)
   assert.match(changed.content, /无法|不足|没有找到|未找到|重新/)
   assert.deepEqual(changed.sources, [], '相同课名和页码也不能把旧追问换成另一版')
@@ -992,6 +1010,75 @@ test('普通数学问答先核对同版两条定理的物理页，追问和历�
   await t.test('性质原页有冲突的小节标题，只报告已验证页码', () => verifyTheoremPagesWithHeading('ambiguous'))
   await t.test('性质原页只有练习标题，只报告已验证页码', () => verifyTheoremPagesWithHeading('exercise-only'))
   await t.test('同一行的定理前缀不能充当独立小节标题', () => verifyTheoremPagesWithHeading('inline-before-theorem'))
+})
+
+test('原问的同页证明送到模型，追问保留独立页眉与同版双页', async t => {
+  for (const [heading, proof, expected] of [
+    ['1菱形的性质与判定', '由菱形的定义及平行四边形的性质可知，两条对角线 AC 和 BD 互相平分。', '对角线AC和BD互相平分'],
+    ['1 菱形的性质与判定 3', '因为四边形 ABCD 是菱形，所以 OA=OC，OB=OD。', 'OA=OC,OB=OD'],
+  ]) await t.test(heading, async () => {
+    const { f, ask, question, followUp } = theoremFixture('property-page',
+      [heading, '定理 菱形的对角线互相垂直。', '证明：' + proof, '例1 这段例题不应发给模型。'].join('\n'))
+    const requests: ChatCompletionRequest[] = []
+    const llm = new LlmService(f.prisma, {} as any, {
+      async complete() { assert.fail('应走流式') },
+      async *stream(request) {
+        requests.push(request)
+        const context = String(request.messages[0].content)
+        yield { content: context.includes(expected)
+          ? '菱形的对角线互相垂直且互相平分 [S1]。对角线互相垂直的平行四边形是菱形 [S2]。' : '没有看到证明。' }
+      },
+    })
+    f.llm.answerWithModelStream = (q, chunks, _, options) => llm.answerWithGatewayModelStream(q, chunks, 'fixture', 256, options)
+    let reports = 0
+    Object.assign(f.service, { reportTool: { route: async () => { reports++; return null } } })
+    const first = await ask(question)
+    assert.equal(reports, 0, '明确的单册定理学习无需先调用报告意图模型')
+    const prompt = String(requests[0].messages[0].content)
+    assert.ok(prompt.includes(expected), '送入模型的性质页须包含同页证明')
+    assert.match(prompt, /判定定理：对角线互相垂直的平行四边形是菱形/u)
+    assert.doesNotMatch(prompt, /这段例题不应发给模型/u)
+    if (expected.includes('=')) assert.doesNotMatch(prompt, /互相平分/u)
+    assert.match(first.content, /互相平分/u)
+    const follow = await ask(followUp)
+    assert.equal(requests.length, 1)
+    assert.match(follow.content, /第 10 页的小节标题：菱形的性质与判定/u)
+    const restored = (await new StudentChatSessionService(f.prisma, {} as any).listMessages(41, 8))
+      .filter(message => message.role === 'assistant')
+    assert.deepEqual(restored.map(row => [row.content, row.sources]), [first, follow].map(row => [row.content, row.sources]))
+    for (const row of [first, follow]) assert.deepEqual(row.sources?.map(source => source.pageStart), [10, 12])
+  })
+})
+
+test('PDF 字形拆成部首角时仍提取定理，两页无独立标题则不猜小节', () => {
+  const pages = [
+    { pageNumber: 10, content: '1 菱 形 的 性 质 与 判 定 定 理 菱 形 的 对 ⻆ 线 互 相 垂 直 。证 明 ：由菱形的定义及平⾏四边形的性质可知，两条对⻆线 AC 和 BD 互相平分。' },
+    { pageNumber: 12, content: '判 定定 理 对 ⻆ 线 互 相 垂 直的 平 ⾏ 四 边 形 是 菱 形 。' },
+  ]
+  const result = findTheoremPages(pages, { mode: 'answer', topic: '菱形', relation: '对角线' })
+  assert.deepEqual(result?.map(item => item.page), [10, 12])
+  assert.match(result![0].statement, /对角线AC和BD互相平分/u)
+  assert.equal(result![0].sectionHeading, undefined)
+})
+
+test('性质定理不混入异图、假设、反问、例题或另一条定理的证明', () => {
+  for (const proof of [
+    '例一：求证菱形ABCD的对角线相互平分。证明：因为四边形 ABCD 是菱形，所以 OA=OC，OB=OD。',
+    '证明：菱形ABCD的四条边相等，所以AB=AD，AB=AD。', '证明：菱形ABCD中OA=OC，OA=OD。',
+    '证明：矩形的两条对角线 AC 和 BD 互相平分。', '证明：如果对角线互相平分，则它是平行四边形。',
+    '证明：对角线 AC 和 BD 是否互相平分？', '证明：对角线 AC 和 BD 并不互相平分。',
+    '已知：两条对角线互相平分。', '例1 证明：菱形的两条对角线互相平分。',
+    '定理 平行四边形的两条对边相等。证明：对角线互相平分。',
+    '证明：四边形 ABCD 是平行四边形，两条对角线互相平分。', '证明：矩形的性质不同。其对角线互相平分。',
+    '证明：因为四边形 ABCD 是矩形，所以 OA=OC，OB=OD。', '设对角线 AC 和 BD 互相平分。',
+    '证明：菱形与矩形的两条对角线都互相平分。', '证明：若四边形 ABCD 是菱形，OA=OC，OB=OD。',
+  ]) {
+    const result = findTheoremPages([
+      { pageNumber: 10, content: '例1 对角线互相平分。定理 菱形的对角线互相垂直。' + proof },
+      { pageNumber: 12, content: '判定定理 对角线互相垂直的平行四边形是菱形。' },
+    ], { mode: 'answer', topic: '菱形', relation: '对角线' })
+    assert.equal(result?.[0].statement, '性质定理：菱形的对角线互相垂直。', proof)
+  }
 })
 
 test('原有非 PAGE 结构化数学索引继续使用已支持的检索及追问', async () => {
@@ -1660,6 +1747,8 @@ test('单册教材报告及混合、歧义请求和非普通单册场景仍先�
   const requests = [
     { content: '帮我生成一份数学学习报告' }, { content: '把刚才那份的日期改一下' },
     { content: '好了没？' }, { content: '为什么？' }, { content: '我想学如何写报告的格式' },
+    { content: '把第一单元的英文标题和活动整理成学习报告，举出一个例子。' },
+    { content: '菱形的对角线有什么性质和判定？请做成一份周报。' },
     { content: study + '，请顺便整理成 Word' }, { content: '我想学报告中的函数关系' },
     { content: '若两边是 4 和 5，第三边能等于 9 吗？请写进总结。' },
     { content: study, attachments: [{ type: 'image', url: '/uploads/chat/1-2.png' }] },

@@ -104,7 +104,7 @@ function propertyPageSectionHeading(text: string, topic: string): string | undef
   const opening = beforeTheorem.slice(0, beforeTheorem.lastIndexOf('\n') + 1)
   if (/^[ \t#]*(?:目\s*录|附\s*录|索\s*引)/mu.test(opening)) return
   const heading = new RegExp(
-    `^[ \\t#]*(?:(?:第[一二三四五六七八九十\\d]+节|§?\\d{1,3}(?:[.\\-]\\d{1,3})*\\.?)\\s+)?((?:${geometryTopics.source})[ \\t]*的?[ \\t]*性质[ \\t]*(?:与|和|及|、)[ \\t]*判定)[ \\t]*$`,
+    `^[ \\t#]*(?:(?:第[一二三四五六七八九十\\d]+节|§?\\d{1,3}(?:[.\\-]\\d{1,3})*\\.?)[ \\t]*)?((?:${geometryTopics.source})[ \\t]*的?[ \\t]*性质[ \\t]*(?:与|和|及|、)[ \\t]*判定)(?:[ \\t]+\\d{1,3})?[ \\t]*$`,
     'gmu',
   )
   const titles = new Set([...opening.matchAll(heading)].map(([, title]) => title.replace(/\s/gu, '')))
@@ -114,18 +114,29 @@ function propertyPageSectionHeading(text: string, topic: string): string | undef
 }
 
 function nearbyBisection(body: string, start: number, end: number, topic: string, relation: string): string | undefined {
-  const boundary = /(?:性质|判定)?定理|例\d+|例题|想一想|做一做|议一议|探究活动/u
+  const boundary = /(?:性质|判定)?定理|例(?:题|[\d一二三四五六七八九十])|想一想|做一做|议一议|探究活动|习题|练习|反例/u
   const beforeStart = Math.max(0, start - 160)
-  const priorText = body.slice(beforeStart, start).split(boundary).at(-1) || ''
-  const before = beforeStart ? priorText.replace(/^[^。.!;；:：]*(?:[。.!;；:：]|$)/u, '') : priorText
+  const priorText = body.slice(beforeStart, start).split(/性质(?:与|和|及|、)判定/u).at(-1) || ''
+  const before = beforeStart ? priorText.replace(/^[^。.!;；]*(?:[。.!;；]|$)/u, '') : priorText
   const after = body.slice(end, end + 160).split(boundary, 1)[0]
-  const directRelation = new RegExp(`${relation}(?:也|一定|总是|都|既(?:互相|相互)?垂直又)?(?:互相|相互|彼此)平分`, 'u')
-  const completeSentences = (text: string) => [...text.matchAll(/(?:^|[。.!;；:：])([^。.!?！？;；:：]{5,80})(?=[。.!;；])/gu)]
+  const directRelation = new RegExp(`${relation}(?:[A-Z]{2}(?:和|与|、|,)[A-Z]{2})?(?:也|一定|总是|都|既(?:互相|相互)?垂直又)?(?:互相|相互|彼此)平分`, 'u')
+  // Keep colons within a sentence: a premise such as “已知：…” is not a conclusion.
+  const completeSentences = (text: string) => [...text.matchAll(/(?:^|[。.!;；])([^。.!?！？;；]{5,120})(?=[。.!;；])/gu)]
     .map(([, statement]) => statement)
-  return [...completeSentences(after), ...completeSentences(before).reverse()].find(statement => {
-    if (!directRelation.test(statement) || /(?:不|未)[^,，]{0,8}(?:互相|相互|彼此)平分|是否|能否|是不是/u.test(statement)) return false
-    const shapes = statement.match(geometryTopics)
-    return !shapes || shapes.includes(topic)
+  const following = completeSentences(after)
+  const preceding = boundary.test(priorText) ? [] : completeSentences(before).reverse()
+  return [...following, ...preceding].find(statement => {
+    if (/不|未|是否|能否|已知|求证|如果|若|设|反例/u.test(statement)) return false
+    const firstShape = statement.match(geometryTopics)?.[0]
+    if (!firstShape) return (statement === following[0] || statement === preceding[0]) && directRelation.test(statement)
+    if (firstShape !== topic) return false
+    const otherShapes = statement.replace(/是平行四边形|平行四边形的性质/gu, '').match(geometryTopics)
+    if (otherShapes?.some(shape => shape !== topic)) return false
+    if (directRelation.test(statement)) return true
+    // Preserve the proof's actual segment equalities, never synthesize a missing textbook sentence.
+    if (relation !== '对角线' || !statement.startsWith('证明')) return false
+    const segments = /([A-Z])([A-Z])=\1([A-Z])[,、和与]\1([A-Z])=\1([A-Z])/u.exec(statement)
+    return segments !== null && new Set(segments.slice(1)).size === 5
   })
 }
 
@@ -139,7 +150,8 @@ export function findTheoremPages(pages: TheoremPage[], { topic, relation }: Theo
     if (section && (pageNumber < section.pageStart || (section.pageEnd && pageNumber > section.pageEnd))) continue
     const flags = metadata as { sourceOnly?: boolean; ragEligible?: boolean } | null | undefined
     if (flags?.sourceOnly === true || flags?.ragEligible === false) continue
-    const text = content.normalize('NFKC')
+    // PDF text layers may use U+2EC6 (CJK radical simplified horn), which NFKC leaves unchanged.
+    const text = content.normalize('NFKC').replace(/⻆/gu, '角')
     const body = text.replace(/\s/gu, '').split(exerciseHeading, 1)[0]
     const prior = bodyByPage.get(pageNumber)
     if (prior && prior.body !== body) ambiguousPages.add(pageNumber)

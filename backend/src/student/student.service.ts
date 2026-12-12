@@ -37,6 +37,7 @@ import { AiRouterService } from '../ai/ai-router.service'
 import type { AttachmentInfo } from '../ai/ai-router.service'
 import { isPdfCitation, SourceCitation, SourceCitationService, useSourceCardsForPdfPages } from '../rag/source-citation.service'
 import { englishUnitExample } from '../rag/textbook-unit-evidence'
+import { theoremPageQuestion } from '../rag/textbook-theorem-evidence'
 import { getStudentAccessibleKbIds } from './student-kb-access'
 import { LocalDocumentVersionSourceStorage } from '../knowledge-admin/local-document-version-source-storage'
 import { DOCUMENT_VERSION_SOURCE_STORAGE, type DocumentVersionSourceStorage } from '../knowledge-admin/document-versioning.ports'
@@ -178,7 +179,9 @@ function isDirectTextbookStudy(dto: LearningUnitMessageDto, kbIds: number[]): bo
   if (/报告|文档|文件|总结|汇报|记录|进度|整理|生成|修改|导出|下载|写|改|word|docx/iu.test(question)) return false
   const lesson = /^(?:我想|我要|(?:请)?带我)(?:学习?|复习|预习)(?:一下)?[\p{Script=Han}a-zA-Z0-9]{1,40}(?:关系|公式|定理|定义|性质|法则|概念|原理|用法)[。!?]?$/u
   const comparison = /^(?:如果|若|已知)两(?:条)?边(?:长)?(?:分别)?(?:是|为)\d+(?:\.\d+)?(?:和|与|、)\d+(?:\.\d+)?,?第三(?:条)?边(?:长)?(?:可以|能|能否)?(?:等于|大于|小于|是|为)\d+(?:\.\d+)?(?:吗|呢)?[?。]?(?:为什么[?。]?)?$/u
-  return lesson.test(question) || comparison.test(question)
+  if (lesson.test(question) || comparison.test(question)) return true
+  if (/周报|月报|年报|表格|简报|排版|打印|汇总|做成|制作|顺便|另外|转成|发给|输出|保存|ppt|pdf|excel/iu.test(question)) return false
+  return englishUnitExample(dto.content) !== undefined || theoremPageQuestion(dto.content, [])?.mode === 'answer'
 }
 
 function originalPageRequestKbId(dto: LearningUnitMessageDto, kbIds: number[]): number | undefined {
@@ -198,14 +201,14 @@ function originalPageRequestKbId(dto: LearningUnitMessageDto, kbIds: number[]): 
     || /^(?:找不到|查不到|不能核验)(?:就)?(?:直接|明确)?(?:说|说明|告诉我)$/u.test(clause))) return kbIds[0]
 }
 
-function verifiedTextbookPageReply(mode: 'answer' | 'sources' | undefined, notice: string | undefined, sources: SourceCitation[]) {
+function verifiedTextbookPageReply(mode: 'answer' | 'sources' | undefined, notice: string | undefined, sources: SourceCitation[], question: string) {
   if (!mode) return
   if (notice || sources.length !== 2 || sources.some(source => !source.verifiedPdfPage)) {
     return { content: notice || unverifiedTextbookSourceNotice, sources: [] as SourceCitation[] }
   }
   if (mode === 'sources') {
     const [property, criterion] = sources
-    let heading = ''
+    let heading = /小\s*节/u.test(question) ? '未能核实小节名称。\n\n' : ''
     if (property.section && property.section === criterion.section) {
       heading = `教材小节：${property.section}。\n\n`
     } else if (property.section && !criterion.section) {
@@ -914,7 +917,7 @@ export class StudentService {
         : await this.sourceCitations.resolve(chunks)
       textbook.sources(candidateSources)
       verifyPdfCitations = !cardAnswer && !dto.agentSubmission
-      const pageReply = verifiedTextbookPageReply(conversationTurn.pageEvidence, conversationTurn.pageEvidenceNotice, candidateSources)
+      const pageReply = verifiedTextbookPageReply(conversationTurn.pageEvidence, conversationTurn.pageEvidenceNotice, candidateSources, dto.content)
       const originalPagesKbId = verifyPdfCitations && !conversationTurn.articleFocused && !conversationTurn.pageEvidence
         && dto[processTurn]?.resumeContent === undefined ? originalPageRequestKbId(dto, selectedKbIds) : undefined
       const missingChapter = originalPagesKbId !== undefined ? confirmedMissingChapterNotice(dto.content, chunks) : undefined
@@ -2913,7 +2916,7 @@ async *streamMessage(
       }
     }
     if (selectedKbIds.length && dto[processTurn]?.resumeContent === undefined) textbook.sources(candidateSources)
-    const pageReply = verifiedTextbookPageReply(conversationTurn.pageEvidence, conversationTurn.pageEvidenceNotice, candidateSources)
+    const pageReply = verifiedTextbookPageReply(conversationTurn.pageEvidence, conversationTurn.pageEvidenceNotice, candidateSources, dto.content)
     if (pageReply) {
       textbook.pages(pageReply.sources)
       yield { type: 'text_delta', text: pageReply.content }
