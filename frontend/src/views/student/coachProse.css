@@ -1,0 +1,176 @@
+/* Scoped to assistant Markdown in V1 and single-question coaching only. */
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) {
+  --prose-body: 17px;
+  --prose-h1: 26px;
+  --prose-h2: 22px;
+  --prose-h3: 20px;
+  --prose-h4: 18px;
+  --prose-h5: 16px;
+  --prose-h6: 15px;
+  --prose-table: 15px;
+  --prose-support: 14px;
+  --prose-note: 13px;
+  --prose-metric: 32px;
+  --prose-weight: 400;
+  --prose-secondary: 500;
+  --prose-heading: 600;
+  --prose-bold: 700;
+  --prose-leading: 1.75;
+  --prose-paragraph: 14px;
+  --prose-section: 24px;
+  --prose-after-heading: 10px;
+  --prose-formula: 18px;
+  --prose-list-indent: 1.4em;
+  --prose-item-gap: 6px;
+  --prose-cell: 10px 14px;
+  --prose-border: 1px solid var(--color-border);
+  --prose-accent-border: 2px;
+  --prose-card-radius: 12px;
+  --prose-card-padding: 16px;
+  --prose-width: 760px;
+  --prose-gutter: 16px;
+  --prose-tint: color-mix(in srgb, var(--color-secondary-dark) 7%, var(--color-bg-card));
+  min-width: 0;
+  max-width: min(100%, 44em, var(--prose-width));
+  font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  font-size: var(--prose-body);
+  font-weight: var(--prose-weight);
+  line-height: var(--prose-leading);
+  letter-spacing: normal;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 768px) {
+  :is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) {
+    --prose-body: 16px;
+    --prose-h1: 23px;
+    --prose-h2: 20px;
+    --prose-h3: 18px;
+    --prose-h4: 17px;
+    --prose-table: 14px;
+    --prose-metric: 28px;
+    --prose-paragraph: 12px;
+    --prose-section: 20px;
+    --prose-after-heading: 8px;
+    --prose-formula: 16px;
+    --prose-item-gap: 5px;
+    --prose-cell: 8px 10px;
+    --prose-card-padding: 12px;
+    max-width: min(100%, 100vw - 2 * var(--prose-gutter));
+  }
+  /* V1 already reserves 14px on the message rail plus 16px inside its bubble. */
+  .message-row.assistant .msg-bubble > .msg-text.coach-prose {
+    margin-inline: calc(var(--prose-gutter) - 30px);
+    max-width: calc(100vw - 2 * var(--prose-gutter));
+  }
+}
+
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(:is(h1,h2,h3,h4,h5,h6)) {
+  margin: var(--prose-section) 0 var(--prose-after-heading);
+  padding: 0;
+  border: 0;
+  color: inherit;
+  font-weight: var(--prose-heading);
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(h1) { font-size: var(--prose-h1); font-weight: var(--prose-bold); }
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(h2) { font-size: var(--prose-h2); font-weight: var(--prose-bold); }
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(h3) { font-size: var(--prose-h3); }
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(h4) { font-size: var(--prose-h4); }
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(h5) { font-size: var(--prose-h5); }
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(h6) { font-size: var(--prose-h6); }
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(:is(strong,b)) { font-weight: var(--prose-bold); }
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(em) { font-weight: var(--prose-secondary); }
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(figcaption) { font-size: var(--prose-support); color: var(--color-secondary-dark); line-height: 1.5; }
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(small) { font-size: var(--prose-note); line-height: 1.5; color: var(--color-text-secondary); }
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(:is(p,li)) { line-height: var(--prose-leading); }
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(p) { margin: 0 0 var(--prose-paragraph); }
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(:is(ul,ol)) { margin: 0 0 var(--prose-paragraph); padding-left: var(--prose-list-indent); }
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(ol) { list-style: decimal outside; }
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(ul) { list-style: disc outside; }
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(li) { display: list-item; margin: 0; padding-left: .2em; }
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(li + li),
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(li > :is(ul,ol)) { margin: var(--prose-item-gap) 0 0; }
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(li::marker) { color: var(--color-text-primary); font-weight: var(--prose-heading); }
+
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(:is(table,pre,.katex-display)) {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+}
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(:is(table,pre,.katex-display):focus-visible) {
+  outline: var(--prose-accent-border) solid var(--color-secondary-dark);
+  outline-offset: -2px;
+}
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(table) {
+  display: block;
+  width: fit-content;
+  min-width: 0;
+  margin: var(--prose-paragraph) 0;
+  border: var(--prose-border);
+  border-radius: 8px;
+  background: var(--color-bg-card);
+  border-collapse: collapse;
+  font-size: var(--prose-table);
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+}
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(table :is(th,td)) {
+  min-width: 6.5em;
+  padding: var(--prose-cell);
+  border: 0;
+  border-bottom: var(--prose-border);
+  font-weight: var(--prose-weight);
+  color: inherit;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  white-space: normal;
+  line-height: inherit;
+  vertical-align: top;
+  text-align: left;
+}
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(table th) { font-weight: var(--prose-bold); background: var(--prose-tint); text-wrap: balance; }
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(tbody tr:last-child td) { border-bottom: 0; }
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(tbody tr:nth-child(even)) { background: transparent; }
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(.katex-display) { margin: var(--prose-formula) 0; padding: .25em 0; text-align: center; }
+/* Center short math, and keep the start of an oversized expression reachable. */
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(.katex-display > .katex) { width: max-content; min-width: 100%; }
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(a) {
+  color: var(--color-secondary-dark);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(td strong) { color: var(--color-secondary-dark); }
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(pre) {
+  margin: var(--prose-paragraph) 0;
+  padding: var(--prose-card-padding);
+  background: var(--prose-tint);
+  border: var(--prose-border);
+  border-radius: 8px;
+  color: inherit;
+  white-space: pre;
+}
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(code) {
+  font-size: var(--prose-support);
+  background: var(--prose-tint);
+  color: var(--color-secondary-dark);
+  border-radius: 4px;
+  padding: .1em .3em;
+}
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(pre code) { padding: 0; color: inherit; background: transparent; white-space: pre; overflow-wrap: normal; font-family: monospace; }
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(blockquote) {
+  margin: var(--prose-paragraph) 0;
+  border: var(--prose-border);
+  border-left: 3px solid var(--color-secondary-dark);
+  border-radius: 8px;
+  background: var(--prose-tint);
+  padding: .65em 1em;
+  color: inherit;
+  line-height: inherit;
+}
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(hr) { margin: var(--prose-section) 0; border: 0; border-top: var(--prose-border); }
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(> :first-child) { margin-top: 0; }
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(> :last-child),
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(blockquote > :last-child) { margin-bottom: 0; }
