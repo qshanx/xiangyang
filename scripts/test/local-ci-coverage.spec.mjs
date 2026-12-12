@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process'
 
 test('coverage binds the real Git diff, components and tested tree', () => {
   const root = mkdtempSync(join(tmpdir(), 'ci-coverage-'))
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_') && !['LOCAL_CI_DESKTOP_ONLY', 'LOCAL_CI_TREE_REUSE_CONTEXT'].includes(key)))
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_') && !['LOCAL_CI_DESKTOP_ONLY', 'LOCAL_CI_TREE_REUSE_CONTEXT', 'LOCAL_CI_RELEASE_BASE'].includes(key)))
   env.GIT_CONFIG_GLOBAL = '/dev/null'
   env.GIT_CONFIG_SYSTEM = '/dev/null'
   env.GIT_CONFIG_NOSYSTEM = '1'
@@ -69,6 +69,12 @@ test('coverage binds the real Git diff, components and tested tree', () => {
     rmSync(coverageFile); rmSync(join(root, '.runtime/local-ci/scope')); rmSync(join(root, '.runtime/local-ci/success'))
     assert.equal(check('restore').status, 0, 'matching shared proof restores the local stamp')
     assert.equal(check('verify').status, 0, 'restored stamp remains verifiable')
+    const verifyReleaseBase = releaseBase => run(process.execPath, [helper, 'verify'], undefined, { LOCAL_CI_RELEASE_BASE: releaseBase })
+    const matchingBase = verifyReleaseBase(base)
+    assert.equal(matchingBase.status, 0, matchingBase.stderr)
+    const differentBase = verifyReleaseBase(git('rev-parse', 'HEAD'))
+    assert.equal(differentBase.status, 2)
+    assert.match(differentBase.stderr, /CI 证明未覆盖当前发布批次基线/)
     writeFileSync(join(root, 'unexpected.txt'), 'dirty')
     assert.equal(check('restore').status, 2, 'dirty worktrees cannot restore proofs')
     rmSync(join(root, 'unexpected.txt'))
