@@ -406,4 +406,47 @@ test('test center explains and corrects exactly one frozen dispatch without chan
   assert.deepEqual(await db.wrongQuestion.findUniqueOrThrow({ where: { id: wrongQuestion.id } }), wrongQuestion)
   assert.deepEqual(await db.testCenterAttempt.findMany({ where: { id: { in: [selected.id, sibling.id] } }, orderBy: { id: 'asc' } }), before)
   assert.deepEqual(await db.learnerQuestionAttempt.findMany({ where: { sourceRef: { in: before.map(a => `test_center:${a.id}`) } }, orderBy: { id: 'asc' } }), initialFacts)
+
+  await t.test('text corrections preserve case in the grade, saved answer, retry and task progress', async () => {
+    const title = '英文缩写的大小写'
+    const draft = await service.createPaper(teacher.id, { title, subject: '英语' })
+    const questions = ['blank', 'written'].map((type, i) => ({
+      ...question, id: randomUUID(), number: String(i + 1), type, options: [],
+      stem: i ? '按原文抄写缩写 Co。' : '按示例 Co 补全缩写 ____。', answer: 'Co', analysis: '',
+    }))
+    const saved = await service.savePaper(teacher.id, draft.id, { title, revision: draft.revision, draft: { questions } })
+    await service.confirm(teacher.id, saved.id, { revision: saved.revision })
+    const task = await service.dispatch(teacher.id, saved.id, {
+      ...dispatch, revision: saved.revision, studentIds: [learner.id], requestKey: randomUUID(),
+    })
+    const attempt = await db.testCenterAttempt.findFirstOrThrow({ where: { taskId: task.id } })
+    const submitted = await service.saveAnswers(learner.id, attempt.id, {
+      revision: attempt.revision, answers: questions.map(q => ({ questionId: q.id, text: 'C', imageIds: [] })),
+    }, true)
+    await service.publish(teacher.id, attempt.id, {
+      revision: submitted.revision, grades: questions.map(q => ({ questionId: q.id, earnedCenti: 0, comment: '' })),
+    })
+    const counts = async () => (await request(teacher, 'teacher', 'teacher/test-center/tasks')).data
+      .find((item: { id: string }) => item.id === task.id).correctionProgress
+    for (const q of questions) {
+      const entry = async () => (await read(attempt.id)).corrections.find((item: { questionId: string }) => item.questionId === q.id)
+      const route = 'student/wrong-questions/' + (await entry()).wrongQuestionId + '/review'
+      const correct = (answer: string, key = randomUUID()) => request(learner, 'student', route,
+        { answer, testCenter: { attemptId: attempt.id, questionId: q.id } }, key)
+      const key = randomUUID()
+      const failed = await correct('CO', key)
+      assert.equal(failed.status, 201)
+      assert.equal(failed.data.isCorrect, false, q.type + ' must distinguish CO from Co')
+      assert.deepEqual(await correct('CO', key), failed)
+      assert.equal((await correct('Co', key)).status, 409)
+      assert.equal((await entry()).submittedAnswer, 'CO')
+      assert.equal((await read(attempt.id)).correctionState, 'pending')
+      assert.deepEqual(await counts(), { completed: 0, pendingCorrection: 1, unsubmitted: 0 })
+      assert.equal((await correct('Co')).data.isCorrect, true)
+      assert.equal((await entry()).submittedAnswer, 'Co')
+      assert.equal(await db.wrongQuestionReview.count({ where: { testCenterAttemptId: attempt.id, testCenterQuestionId: q.id } }), 2)
+    }
+    assert.equal((await read(attempt.id)).correctionState, 'completed')
+    assert.deepEqual(await counts(), { completed: 1, pendingCorrection: 0, unsubmitted: 0 })
+  })
 })

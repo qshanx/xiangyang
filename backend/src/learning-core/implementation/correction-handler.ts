@@ -19,7 +19,7 @@ export class CorrectionHandler {
       learnerRef: command.actor.actorId,
       context: command.context,
       wrongQuestionRef: command.wrongQuestionRef,
-      answer: command.answer.trim().toUpperCase(),
+      answer: command.testCenter ? command.answer : command.answer.trim().toUpperCase(),
       ...(command.durationSeconds === undefined
         ? {}
         : { durationSeconds: command.durationSeconds }),

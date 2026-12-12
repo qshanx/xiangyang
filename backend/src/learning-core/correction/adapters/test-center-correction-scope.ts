@@ -26,9 +26,11 @@ export function readTestCenterFrozenQuestions(snapshot: unknown) {
 export type TestCenterCorrectionQuestion = NonNullable<ReturnType<typeof readTestCenterFrozenQuestions>>[number]
 
 export function normalizeFrozenCorrectionAnswer(question: TestCenterCorrectionQuestion, answer: string): string {
-  const normalized = answer.normalize('NFKC').trim().toUpperCase()
-  if (question.type !== 'multiple') return normalized
-  return [...new Set(normalized.split(/[,，、\s]+/).filter(Boolean))].sort().join(',')
+  const normalized = answer.normalize('NFKC').trim()
+  if (question.type === 'blank' || question.type === 'written') return normalized
+  const labels = normalized.toUpperCase()
+  if (question.type !== 'multiple') return labels
+  return [...new Set(labels.split(/[,，、\s]+/).filter(Boolean))].sort().join(',')
 }
 
 export function readTestCenterRequiredCorrections(
