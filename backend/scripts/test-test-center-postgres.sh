@@ -18,3 +18,5 @@ pg_ctl -D "$test_root/data" -l "$test_root/server.log" -o "-h 127.0.0.1 -p $port
 createdb -h 127.0.0.1 -p "$port" -U codex test_center_test
 bash scripts/setup-test-center-database.sh
 node --test --require ts-node/register test/test-center.domain.spec.ts test/test-center.postgres.integration.spec.ts test/test-center-confirm.postgres.integration.spec.ts test/test-center-analytics.postgres.integration.spec.ts
+# The 50-person fixture performs real serializable publications in the shared test database.
+node --test --require ts-node/register test/test-center-correction.postgres.integration.spec.ts

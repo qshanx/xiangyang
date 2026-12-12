@@ -133,6 +133,18 @@ test('wrong-question analysis uses the configured Gateway alias and scopes the r
   assert.match(gatewayRequests[0].messages[0].content, /正确答案】1000/)
 })
 
+test('wrong-question analysis for a published test makes a failed model catalogue retryable', async () => {
+  const service = new StudentWrongQuestionAiAnalysisService(
+    { aiModel: { findMany: async () => { throw new Error('private catalogue error') } } } as any,
+    {} as any, { complete: async () => assert.fail('Model catalogue failed before dispatch') } as any,
+    ChatGatewayRouting.disabled(),
+  )
+  await assert.rejects(() => service.explainPublishedTestQuestion({
+    earnedCenti: 0, maxCenti: 100, hasQuestionImage: false, hasAnswerImage: false,
+  }), (error: unknown) => (error as { getStatus(): number }).getStatus() === 503
+    && !(error instanceof Error && error.message.includes('private catalogue error')))
+})
+
 test('wrong-question analysis rejects another learner record before calling AI', async () => {
   let called = false
   const service = new StudentWrongQuestionAiAnalysisService(
