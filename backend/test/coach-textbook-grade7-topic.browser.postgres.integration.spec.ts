@@ -136,8 +136,16 @@ test('the grade 7 student asks only for the side relationship, follows up, and r
       const row = (await page.$$('.message-row.assistant'))[i]
       const links = await row.$$('.source-card')
       assert.equal(links.length, 1)
-      const navigation = browser.waitForTarget((target: any) => target.url().startsWith(base + '/api/student/source-files/') && target.url().endsWith('#page=15'))
+      const ready = page.waitForResponse((response: any) => new URL(response.url()).pathname === `/api/student/sources/${edition.documentId}/pages/15`)
       await links[0].click()
+      const preview = await ready
+      assert.equal(preview.status(), 200)
+      await page.waitForFunction(() => {
+        const image = document.querySelector<HTMLImageElement>('.coach-source-page-image')
+        return image && image.naturalWidth > 0 && image.alt.includes('15') && image.getBoundingClientRect().width > 0
+      })
+      const navigation = browser.waitForTarget((target: any) => target.url().startsWith(base + '/api/student/source-files/') && target.url().endsWith('#page=15'))
+      await page.locator('aria/打开完整 PDF').click()
       const tab = await navigation, url = new URL(tab.url())
       assert.equal(url.pathname, '/api/student/source-files/' + edition.documentId)
       assert.equal(sourceRequests.at(-1)?.searchParams.get('documentVersionId'), String(edition.versionId))

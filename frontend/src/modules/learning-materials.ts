@@ -82,6 +82,10 @@ export type LearningSourceCitation = LearningSourceReference & {
   pageEnd?: number
 }
 
+type LearningSourcePageReader = (
+  documentRef: string, revisionRef: string, page: number, documentVersionId: number, signal?: AbortSignal,
+) => Promise<Blob>
+
 export type LearningMaterialsHttpAdapter = {
   list(signal?: AbortSignal): Promise<LearningMaterialCatalog>
   outline(contentRef: string, signal?: AbortSignal): Promise<LearningMaterialOutline[]>
@@ -89,6 +93,7 @@ export type LearningMaterialsHttpAdapter = {
   preview(documentRef: string, chunkRef: string | undefined, revisionRef: string, signal?: AbortSignal, documentVersionId?: number): Promise<LearningSourcePreview>
   file(documentRef: string, revisionRef: string, signal?: AbortSignal, documentVersionId?: number): Promise<Blob>
   fileUrl?(documentRef: string, revisionRef: string, signal?: AbortSignal, documentVersionId?: number): Promise<string>
+  page?: LearningSourcePageReader
 }
 
 type RawLearningMaterialsHttp = {
@@ -98,6 +103,7 @@ type RawLearningMaterialsHttp = {
   preview(documentRef: string, chunkRef: string | undefined, revisionRef: string, signal?: AbortSignal, documentVersionId?: number): Promise<unknown>
   file(documentRef: string, revisionRef: string, signal?: AbortSignal, documentVersionId?: number): Promise<Blob>
   fileUrl?(documentRef: string, revisionRef: string, signal?: AbortSignal, documentVersionId?: number): Promise<unknown>
+  page?: LearningSourcePageReader
 }
 
 export function createLearningMaterialsHttpAdapter(http: RawLearningMaterialsHttp): LearningMaterialsHttpAdapter {
@@ -133,6 +139,13 @@ export function createLearningMaterialsHttpAdapter(http: RawLearningMaterialsHtt
           || [...url.searchParams.keys()].length !== 1 || !url.searchParams.get('ticket')?.trim()) invalid()
         return value.url
       })
+    } } : {}),
+    ...(http.page ? { page(documentRef: string, revisionRef: string, page: number, documentVersionId: number, signal?: AbortSignal) {
+      if (!documentRefPattern.test(documentRef) || !revisionRefPattern.test(revisionRef)
+        || !positiveIdentifier(page) || !positiveIdentifier(documentVersionId)) {
+        return Promise.reject(new Error('learning_materials_invalid_source_ref'))
+      }
+      return http.page!(documentRef, revisionRef, page, documentVersionId, signal)
     } } : {}),
     file: (documentRef, revisionRef, signal, documentVersionId) => {
       if (!documentRefPattern.test(documentRef) || !revisionRefPattern.test(revisionRef)) {
