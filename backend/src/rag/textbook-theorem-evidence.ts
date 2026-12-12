@@ -137,15 +137,22 @@ function nearbyBisection(body: string, start: number, end: number, topic: string
   const before = beforeStart ? priorText.replace(/^[^。.!;；]*(?:[。.!;；]|$)/u, '') : priorText
   const after = body.slice(end, end + 160).split(boundary, 1)[0]
   const directRelation = new RegExp(`${relation}(?:[A-Z]{2}(?:和|与|、|,)[A-Z]{2})?(?:也|一定|总是|都|既(?:互相|相互)?垂直又)?(?:互相|相互|彼此)平分`, 'u')
-  // A parenthesized reason can precede another property of this same shape.
-  // Retain just the explicit reason, never the intervening theorem or its proof.
+  // Retain only an explicit fact before one other property of the same shape.
   const [proof, sibling, extra] = priorText.split(theoremHeading)
   if (sibling?.startsWith(topic + '的') && extra === undefined && !boundary.test(proof)
     && !/[?？]|例[:：]|思考[:：]/u.test(proof)
     && !boundary.test(sibling) && !/[?？]|假设|如果|反例|能否|是否|求证|若/u.test(sibling)
     && !(sibling.match(geometryTopics) ?? []).some(shape => shape !== topic)) {
+    const fact = `(${topic}的(?:两条)?${directRelation.source})`
+    // Splitting at a section name can hide an exercise or premise before it.
+    if (!beforeStart) {
+      const opening = body.slice(0, start - priorText.length)
+      const heading = new RegExp(`^(?:\\d{1,3}(?:\\.\\d{1,3})?)?${topic}的?性质(?:与|和|及|、)判定$`, 'u')
+      const standalone = new RegExp(`^(?:补充说明[:：])?${fact}[。.]$`, 'u').exec(proof)
+      if (standalone && (!opening || heading.test(opening))) return standalone[1]
+    }
     const argument = proof.split('证明').at(-1)!
-    const reason = new RegExp(`=[A-Z]{2}[,.，。]?\\((${topic}的(?:两条)?${directRelation.source})[。.]?\\)`, 'u').exec(argument)
+    const reason = new RegExp(`=[A-Z]{2}[,.，。]?\\(${fact}[。.]?\\)`, 'u').exec(argument)
     if (reason && !/不|未|是否|能否|已知|求证|如果|若|设|反例/u.test(argument)) return reason[1]
   }
   // Keep colons within a sentence: a premise such as “已知：…” is not a conclusion.
