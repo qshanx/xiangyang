@@ -1,0 +1,154 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import puppeteer from 'puppeteer-core'
+
+const { TEST_BASE_URL, CHROME_EXECUTABLE_PATH } = process.env
+const skip = !TEST_BASE_URL || !CHROME_EXECUTABLE_PATH
+const table = [
+  '| 组别 | 第一次 | 第二次 | 第三次 | 最小值 | 最大值 | 平均值 |',
+  '| --- | --- | --- | --- | --- | --- | --- |',
+  '| 甲组 | 12.30 | 12.45 | 12.60 | 12.30 | 12.60 | **12.45** |',
+  '| 乙组 | 10.20 | 10.50 | 10.80 | 10.20 | 10.80 | **10.50** |',
+].join('\n')
+const answer = [
+  '甲组的平均值比乙组高 **1.95**。', '### 测量记录', table,
+  '#### 查看计算过程', '12.45 − 10.50 = **1.95**。',
+  '### 图形对比', '> #### 面积\n> 铺满整个桌面，面积是 $ab$。', '> #### 周长\n> 沿边绕一圈，周长是 $2(a+b)$。',
+  '### 常见公式', '| 图形 | 面积 | 单位 |\n| --- | --- | --- |\n| 正方形 | $a^2$ | 平方米 |\n| 长方形 | $ab$ | 平方米 |',
+  '$$S = a_1 b_1 + a_2 b_2 + a_3 b_3 + a_4 b_4 + a_5 b_5 + a_6 b_6$$',
+  '### 注意单位', '先圈出两个面积的单位。', '#### 再看一步提示', '换成相同单位再比较。',
+].join('\n\n')
+
+async function openCoach(browser, wrong, content = answer) {
+  const page = await browser.newPage()
+  page.setDefaultTimeout(9000)
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.setViewport({ width: 1440, height: 1000 })
+  await page.evaluateOnNewDocument(() => {
+    localStorage.setItem('xy-token', 'reading-fixture')
+    localStorage.setItem('xy-role', 'student')
+    navigator.clipboard.writeText = async text => { window.pasted = text }
+  })
+  await page.setRequestInterception(true)
+  page.on('request', request => {
+    const url = new URL(request.url())
+    if (!url.pathname.startsWith('/api/')) return void request.continue()
+    const path = url.pathname
+    const messages = [
+      { id: 1, role: 'user', content: '帮我整理测量结果。\n\n' + table, stage: 'explain', status: 'complete', requestId: 'read' },
+      { id: 2, role: 'assistant', content, stage: 'explain', status: 'complete', replyTo: 1 },
+    ]
+    let data = []
+    if (path.endsWith('/auth/me')) data = { activeRole: 'student', availableRoles: ['student'] }
+    if (path.endsWith('/student/account')) data = { name: '示例', capabilities: {}, enrollment: { status: 'available', gradeRef: 'grade:7', gradeName: '七年级' } }
+    if (path.endsWith('/available-ai-models')) data = [{ id: 1, label: '合成模型' }]
+    if (path.endsWith('/chat-sessions')) data = [{ id: 1, title: '测量与图形', selectedKbIds: '[]' }]
+    if (path.endsWith('/messages')) data = messages
+    if (path.endsWith('/coaching')) data = {
+      wrongQuestionId: 1, question: { title: '正方形有哪些特点？', userAnswer: '待补充', options: [], subject: '数学' }, messages: [],
+      conversation: { sessionId: 'read', revision: 1, stage: 'explain', drafts: {}, collection: { status: 'idle', through: 0 }, messages },
+    }
+    void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+  })
+  await page.goto(TEST_BASE_URL + '/student/ai-teacher' + (wrong ? '/wrong-question/1' : '?session=1'))
+  await page.waitForSelector('.assistant .coach-prose table', { visible: true })
+  await page.evaluate(() => document.fonts.ready)
+  return { page, errors }
+}
+
+for (const wrong of [false, true]) {
+  test((wrong ? '错题单题' : '学习教练 V1') + ' · 正文表格、可选步骤和图文对照随历史正确重建', { skip, timeout: 60000 }, async t => {
+    const browser = await puppeteer.launch({ executablePath: CHROME_EXECUTABLE_PATH, headless: true })
+    t.after(() => browser.close())
+    const { page, errors } = await openCoach(browser, wrong)
+    const root = '.assistant .coach-prose'
+    const buttons = root + ' button[aria-label="复制表格"]'
+    const first = root + ' table'
+    assert.equal(await page.$$eval(buttons, items => items.length), 2, '两张独立的表各有一个复制入口')
+    assert.equal(await page.$$eval('.user button[aria-label="复制表格"]', items => items.length), 0)
+    assert.equal(await page.$$eval(first, tables => tables.every(table => {
+      const box = table.getBoundingClientRect(), tools = table.previousElementSibling
+      const title = tools.querySelector('h3').getBoundingClientRect()
+      const copy = tools.querySelector('button').getBoundingClientRect()
+      return Math.abs(title.left - box.left) < 2 && Math.abs(copy.right - box.right) < 2
+        && Math.abs((title.top + title.bottom - copy.top - copy.bottom) / 2) < 2
+    })), true, '标题在左，复制按钮靠齐当前表格右侧')
+    await page.click(buttons)
+    assert.equal(await page.evaluate(() => window.pasted), [
+      '组别\t第一次\t第二次\t第三次\t最小值\t最大值\t平均值',
+      '甲组\t12.30\t12.45\t12.60\t12.30\t12.60\t12.45',
+      '乙组\t10.20\t10.50\t10.80\t10.20\t10.80\t10.50',
+    ].join('\n'))
+    const cell = await page.$eval(first, table => [getComputedStyle(table.rows[1].cells[1]).textAlign, table.rows[1].cells[6].innerText])
+    assert.deepEqual(cell, ['right', '12.45'])
+    await page.evaluate(() => { navigator.clipboard.writeText = async () => { throw new DOMException('denied', 'NotAllowedError') } })
+    await (await page.$$(buttons))[1].click()
+    await page.waitForSelector(root + ' textarea[readonly]', { visible: true })
+    const manual = await page.$eval(root + ' textarea', el => el.value)
+    assert.equal(manual, '图形\t面积\t单位\n正方形\ta^2\t平方米\n长方形\tab\t平方米')
+    assert.equal(await page.$eval(root + ' textarea', el => el.selectionEnd - el.selectionStart), manual.length)
+    await page.click(root + ' button[aria-label="收起文本"]')
+    assert.equal(await page.$(root + ' textarea'), null)
+    assert.equal(await page.$$eval(buttons, items => items.length), 2)
+    const steps = await page.$$(root + ' details > summary')
+    assert.equal(steps.length, 2)
+    assert.doesNotMatch(await page.$eval(root, el => el.innerText), /换成相同单位|12\.45 − 10\.50/)
+    for (const step of steps) await step.click()
+    assert.match(await page.$eval(root, el => el.innerText), /12\.45 − 10\.50 = 1\.95。/)
+    assert.match(await page.$eval(root, el => el.innerText), /换成相同单位再比较。/)
+    const sameRow = () => page.$$eval(root + ' blockquote', els => els.length === 2 && Math.abs(els[0].getBoundingClientRect().top - els[1].getBoundingClientRect().top) < 1)
+    assert.equal(await sameRow(), true)
+    await page.setViewport({ width: 390, height: 900 })
+    const jump = root + ' button[aria-label="查看平均值"]'
+    await page.waitForSelector(jump, { visible: true })
+    assert.equal(await sameRow(), false)
+    await page.click(jump)
+    const start = root + ' button[aria-label="回到开头"]'
+    await page.waitForSelector(start, { visible: true })
+    assert.equal(await page.$eval(first, table => {
+      const box = table.getBoundingClientRect()
+      const row = table.rows[1]
+      return table.scrollLeft > 0 && row.cells[0].getBoundingClientRect().left >= box.left - 1
+        && row.cells[6].getBoundingClientRect().right <= box.right + 1
+    }), true)
+    await page.click(start)
+    await page.waitForSelector(jump, { visible: true })
+    assert.equal(await page.$eval(first, el => el.scrollLeft), 0)
+    assert.equal(await page.$eval(root, el => el.querySelectorAll('details[open]').length), 2)
+    assert.equal(await page.$eval(root, el => el.scrollWidth <= el.clientWidth + 1 && !el.querySelector('.katex-error')), true)
+    await page.setViewport({ width: 320, height: 800 })
+    assert.equal(await page.$eval(root + ' .katex-display', math => {
+      const terms = [...math.querySelectorAll('.katex-html > .katex-base')].slice(1)
+      const rows = new Set(terms.map(el => Math.round(el.getBoundingClientRect().top)))
+      return terms.length === 6 && rows.size > 1 && math.scrollWidth <= math.clientWidth + 1
+        && math.querySelector('annotation').textContent.includes('a_6 b_6')
+    }), true, '窄屏保留六项原式，按完整项换行')
+    await page.reload()
+    await page.waitForSelector(first)
+    assert.equal(await page.$$eval(buttons, els => els.length), 2)
+    assert.equal(await page.$$eval(root + ' details[open]', els => els.length), 0)
+    assert.deepEqual(errors, [])
+  })
+}
+
+test('表格复制保留显式对齐和带符号数字，公式型单元格按文本复制，普通章节保持展开', { skip }, async t => {
+  const browser = await puppeteer.launch({ executablePath: CHROME_EXECUTABLE_PATH, headless: true })
+  t.after(() => browser.close())
+  const { page } = await openCoach(browser, false, [
+    '### 误差记录', '| 项目 | 差值 | 内容 |\n| --- | :---: | --- |\n| 甲 | -2.50 | =1+2 |\n| 乙 | +0.15 | @示例 |',
+    '#### 计算过程', '保留所有计算步骤。',
+  ].join('\n\n'))
+  const root = '.assistant .coach-prose'
+  assert.equal(await page.$eval(root + ' td:nth-child(2)', cell => getComputedStyle(cell).textAlign), 'center')
+  assert.equal(await page.$$eval(root + ' details', items => items.length), 0)
+  await page.click(root + ' button[aria-label="复制表格"]')
+  assert.equal(await page.evaluate(() => window.pasted), "项目\t差值\t内容\n甲\t-2.50\t'=1+2\n乙\t+0.15\t'@示例")
+})
+
+test('字面控件示例只读，不能引入可点击的动作', { skip }, async t => {
+  const browser = await puppeteer.launch({ executablePath: CHROME_EXECUTABLE_PATH, headless: true })
+  t.after(() => browser.close())
+  const { page } = await openCoach(browser, true, '<button onclick="bad()">示例</button>\n\n' + table)
+  assert.equal(await page.$$eval('.assistant .coach-prose :is(button,form,[onclick])', nodes => nodes.length), 0)
+})

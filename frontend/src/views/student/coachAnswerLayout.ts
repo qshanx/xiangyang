@@ -1,0 +1,223 @@
+import type { ObjectDirective } from 'vue'
+
+const answer = '.assistant .coach-prose, .practice-map-history .coach-prose'
+const numericCell = /^[+\-−]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?[%％]?$/
+const optionalSection = /^(?:(?:查看|展开)(?:计算过程|推导过程|示例)|换成具体数字看看|再看一步提示)$/
+
+function copyCell(cell: HTMLTableCellElement) {
+  const copy = cell.cloneNode(true) as HTMLElement
+  copy.querySelectorAll('button').forEach(button => button.remove())
+  copy.querySelectorAll('br').forEach(br => br.replaceWith(' '))
+  copy.querySelectorAll('.katex').forEach(math => {
+    const source = math.querySelector('annotation')?.textContent
+    if (source) math.replaceWith(source)
+  })
+  const value = (copy.textContent || '').replace(/[\t\r\n]+/g, ' ').trim()
+  // A spreadsheet must treat untrusted expressions as text. Preserve signed numbers.
+  return /^[=+\-@＝＋－＠]/.test(value) && !numericCell.test(value) ? "'" + value : value
+}
+
+function action(label: string) {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.textContent = label
+  button.setAttribute('aria-label', label)
+  return button
+}
+
+function copyAction(table: HTMLTableElement) {
+  const button = action('复制表格')
+  const status = document.createElement('span')
+  status.setAttribute('role', 'status')
+  let manual: HTMLTextAreaElement | undefined
+  let reset: number | undefined
+  button.onclick = async () => {
+    window.clearTimeout(reset)
+    if (manual?.isConnected) {
+      manual.remove()
+      button.textContent = '复制表格'
+      button.setAttribute('aria-label', button.textContent)
+      status.textContent = ''
+      return
+    }
+    const value = Array.from(table.rows, row => Array.from(row.cells, copyCell).join('\t')).join('\n')
+    try {
+      await navigator.clipboard.writeText(value)
+      status.textContent = '已复制'
+      reset = window.setTimeout(() => { status.textContent = '' }, 2200)
+    } catch {
+      if (!table.isConnected) return
+      status.textContent = '请手动复制'
+      manual ??= document.createElement('textarea')
+      manual.readOnly = true
+      manual.setAttribute('aria-label', '表格文本')
+      manual.value = value
+      table.after(manual)
+      button.textContent = '收起文本'
+      button.setAttribute('aria-label', button.textContent)
+      manual.focus()
+      manual.select()
+    }
+  }
+  return [status, button]
+}
+
+const measurements = new WeakMap<Element, () => void>()
+
+function enhanceTable(table: HTMLTableElement, resize: ResizeObserver) {
+  const header = table.tHead?.rows[0]
+  const rows = Array.from(table.tBodies[0]?.rows || [])
+  if (!header || !rows.length || table.classList.contains('answer-table')) return
+  table.classList.add('answer-table')
+  Array.from(header.cells).forEach((th, index) => {
+    th.scope = 'col'
+    if (table.classList.contains('xy-table') || th.style.textAlign) return
+    if (rows.every(row => numericCell.test(row.cells[index]?.textContent?.trim() || ''))) {
+      th.classList.add('answer-number')
+      rows.forEach(row => row.cells[index].classList.add('answer-number'))
+    }
+  })
+
+  const title = table.previousElementSibling
+  const tools = document.createElement('div')
+  tools.className = 'answer-table-tools'
+  table.before(tools)
+  if (title?.matches('h2,h3,h4,h5,h6')) tools.append(title)
+  tools.append(...copyAction(table))
+
+  const nav = document.createElement('div')
+  nav.className = 'answer-table-nav'
+  const last = header.lastElementChild?.textContent?.trim() || ''
+  const destination = last && last.length <= 8 ? '查看' + last : '查看末列'
+  const jump = action(destination)
+  nav.append('左右滑动查看更多', jump)
+  table.after(nav)
+  const atEnd = () => table.scrollWidth - table.clientWidth - table.scrollLeft < 1
+  const update = () => {
+    tools.style.maxWidth = table.offsetWidth + 'px'
+    const overflow = table.scrollWidth > table.clientWidth + 1
+    nav.hidden = !overflow
+    table.classList.toggle('answer-pinned', overflow && header.cells[0].offsetWidth < table.clientWidth * .45)
+    const label = atEnd() ? '回到开头' : destination
+    if (jump.textContent !== label) {
+      jump.textContent = label
+      jump.setAttribute('aria-label', label)
+    }
+  }
+  jump.onclick = () => { table.scrollLeft = atEnd() ? 0 : table.scrollWidth }
+  measurements.set(table, update)
+  table.addEventListener('scroll', update)
+  resize.observe(table)
+  update()
+}
+
+// Only the existing, validated monthly chart exposes both a legend and plotted points.
+// Keep the original axis and observations. A missing interval is not a zero value.
+function markMonthGaps(chart: Element) {
+  const line = chart.querySelector<SVGPolylineElement>('.xy-trend polyline')
+  if (!line || chart.querySelector('.answer-gap')) return
+  const labels = Array.from(chart.querySelectorAll('.xy-legend .xy-label'), node => node.textContent || '')
+  if (labels.length !== line.points.length || !labels.every(label => /^\d{4}-(0[1-9]|1[0-2])$/.test(label))) return
+  const months = labels.map(label => Number(label.slice(0, 4)) * 12 + Number(label.slice(5)) - 1)
+  const format = (month: number) => Math.floor(month / 12) + ' 年 ' + (month % 12 + 1) + ' 月'
+  const gaps: string[] = []
+  const strokes = [0]
+  for (let i = 1; i < months.length; i++) {
+    const a = line.points[i - 1], b = line.points[i]
+    const length = Math.hypot(b.x - a.x, b.y - a.y)
+    const start = months[i - 1] + 1, end = months[i] - 1
+    if (start <= end) {
+      gaps.push(start === end ? format(start) : format(start) + '至' + format(end))
+      strokes.push(length, 0)
+    } else strokes[strokes.length - 1] += length
+  }
+  if (!gaps.length) return
+  line.style.strokeDasharray = [...strokes, 0].join(' ')
+  const note = document.createElement('small')
+  note.className = 'answer-gap'
+  note.textContent = gaps.join('、') + '无记录，折线在此断开。'
+  chart.querySelector('.xy-trend')?.after(note)
+}
+
+function arrangeSections(root: HTMLElement) {
+  root.querySelectorAll('.xy-line').forEach(markMonthGaps)
+  // Only explicitly optional, self-contained prose. Never hide arbitrary following content.
+  for (const heading of root.querySelectorAll(':scope > :is(h3,h4)')) {
+    if (!heading.previousElementSibling || !optionalSection.test(heading.textContent?.trim() || '')) continue
+    const paragraphs: Element[] = []
+    let next = heading.nextElementSibling
+    while (next?.matches('p')) {
+      paragraphs.push(next)
+      next = next.nextElementSibling
+    }
+    if (!paragraphs.length || (next && !next.matches('h1,h2,h3,h4'))) continue
+    const details = document.createElement('details')
+    details.className = 'answer-step'
+    const summary = document.createElement('summary')
+    heading.before(details)
+    summary.append(heading)
+    details.append(summary, ...paragraphs)
+  }
+  for (const first of root.querySelectorAll(':scope > blockquote')) {
+    const second = first.nextElementSibling
+    if (first.parentElement !== root || first.previousElementSibling?.matches('blockquote') ||
+      !second?.matches('blockquote') || second.nextElementSibling?.matches('blockquote')) continue
+    if (![first, second].every(node => node.firstElementChild?.matches('h3,h4') && node.querySelector('p'))) continue
+    const pair = document.createElement('div')
+    pair.className = 'answer-pair'
+    first.before(pair)
+    pair.append(first, second)
+  }
+  for (const formula of root.querySelectorAll('.katex-display')) {
+    const operators = formula.querySelectorAll('.katex-html > .katex-base > .mbin')
+    if (operators.length >= 3 && Array.from(operators).every(op => op.textContent === '+')) {
+      formula.classList.add('answer-sum')
+    }
+  }
+}
+
+const cleanups = new WeakMap<HTMLElement, () => void>()
+
+// The two conversations replace v-html blocks in place, including Agent text slots.
+// Observe completed Markdown only. Vue retains ownership of the messages and question cards.
+export const vCoachAnswers: ObjectDirective<HTMLElement> = {
+  mounted(container) {
+    const resize = new ResizeObserver(entries => {
+      for (const { target } of entries) measurements.get(target)?.()
+    })
+    function enhance(root: HTMLElement) {
+      if (root.closest('[data-status]:not([data-status="complete"])')) return
+      // Keep literal controls in untrusted or fallback examples completely inert.
+      if (/<(?:button|form|input|select|textarea|iframe|script)\b/i.test(root.textContent || '')) return
+      arrangeSections(root)
+      root.querySelectorAll<HTMLTableElement>(':scope > table').forEach(table => enhanceTable(table, resize))
+    }
+    function scan(element: Element) {
+      if (element instanceof HTMLElement && element.matches(answer)) enhance(element)
+      else element.querySelectorAll<HTMLElement>(answer).forEach(enhance)
+    }
+    scan(container)
+    const observer = new MutationObserver(records => {
+      const changed = new Set<Element>()
+      for (const record of records) {
+        if (record.target instanceof Element && (record.type === 'attributes' || record.target.matches(answer))) {
+          changed.add(record.target)
+        } else {
+          record.addedNodes.forEach(node => { if (node instanceof Element) changed.add(node) })
+        }
+        record.removedNodes.forEach(node => {
+          if (!(node instanceof Element) || container.contains(node)) return
+          if (node.matches('table')) resize.unobserve(node)
+          node.querySelectorAll('table').forEach(table => resize.unobserve(table))
+        })
+      }
+      changed.forEach(node => { if (container.contains(node)) scan(node) })
+    })
+    observer.observe(container, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-status'] })
+    cleanups.set(container, () => { observer.disconnect(); resize.disconnect() })
+  },
+  unmounted(container) {
+    cleanups.get(container)?.()
+    cleanups.delete(container)
+  },
+}

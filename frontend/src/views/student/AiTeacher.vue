@@ -348,9 +348,10 @@
         <button class="retry-btn" :disabled="connectionState.status === 'checking' || connectionState.status === 'recovering'" @click="retryConnection">{{ connectionState.status === 'checking' || connectionState.status === 'recovering' ? '正在重试…' : '立即重试' }}</button>
       </div>
 
-      <div v-show="activeCoachSurface === 'dialogue'" class="messages-area" ref="messagesRef">
+      <div v-show="activeCoachSurface === 'dialogue'" v-coach-answers class="messages-area" ref="messagesRef">
         <button v-if="coachSession.hasOlderHistory.value" type="button" class="load-earlier" :disabled="coachSession.olderHistoryState.value === 'loading'" @click="loadEarlierMessages">{{ coachSession.olderHistoryState.value === 'loading' ? '正在加载…' : coachSession.olderHistoryState.value === 'failed' ? '加载失败，点击重试' : '加载更早消息' }}</button>
-        <div v-for="(msg, i) in messages" :key="msg.id ? 'saved-' + msg.id : 'local-' + i" class="message-row" :class="msg.role">
+        <div v-for="(msg, i) in messages" :key="msg.id ? 'saved-' + msg.id : 'local-' + i" class="message-row" :class="msg.role"
+          :data-status="msg.streaming ? 'streaming' : msg.contentType?.startsWith('process_') ? 'incomplete' : undefined">
           <div class="msg-avatar" aria-hidden="true">{{ msg.role === 'assistant' ? 'AI' : '我' }}</div>
           <div class="msg-bubble">
             <div class="msg-name">{{ msg.role === 'assistant' ? 'Seven老师' : '我' }}</div>
@@ -737,6 +738,7 @@
 
 <script setup lang="ts">
 import { useEnglishReadAloud } from '@/composables/useEnglishReadAloud'
+import { vCoachAnswers } from './coachAnswerLayout'
 import ReadAloudOptions from '@/components/ReadAloudOptions.vue'
 import { Fold, Expand } from '@element-plus/icons-vue'
 import { ref, reactive, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
@@ -3978,3 +3980,4 @@ onUnmounted(() => {
 .input-area.voice-recording { opacity: 0; }
 </style>
 <style scoped src="./coachProse.css" />
+<style scoped src="./coachAnswerLayout.css" />

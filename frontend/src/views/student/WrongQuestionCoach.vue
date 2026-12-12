@@ -21,7 +21,7 @@
         <div class="old-answer">我当时的答案<div class="rich-copy" v-html="renderRichMarkdown(snapshot.question.userAnswer)" /></div>
       </div></details></aside>
       <section class="learning-panel" aria-label="同一教练对话" :inert="mobileSourceOpen">
-        <div id="practice-history" ref="conversationElement" class="conversation" role="log" aria-label="学习对话" @scroll="trackScroll">
+        <div id="practice-history" v-coach-answers ref="conversationElement" class="conversation" role="log" aria-label="学习对话" @scroll="trackScroll">
           <button v-if="mobilePractice && practiceStartIndex > 0" class="practice-history-toggle quiet" type="button" :aria-expanded="mobileHistoryOpen" aria-controls="practice-history" @click="togglePracticeHistory">{{mobileHistoryOpen?'收起讲解':'查看讲解'}}</button>
           <details v-if="mobilePractice && mapContent" class="practice-map-history"><summary>学习地图</summary><div class="rich-copy coach-prose" v-html="renderRichMarkdown(mapContent)" /></details>
           <article v-if="chat.stage==='guide'" class="message assistant learning-map" :data-status="mapReply?.status"><span class="coach-avatar" aria-hidden="true">AI</span><span class="speaker">AI 学习教练</span>
@@ -75,6 +75,7 @@
 </template>
 <script setup lang="ts">
 import { useEnglishReadAloud } from '@/composables/useEnglishReadAloud'
+import { vCoachAnswers } from './coachAnswerLayout'
 import { ElButton, ElMessage } from 'element-plus'
 import ReadAloudOptions from '@/components/ReadAloudOptions.vue'
 import LearningMapSteps from '@/components/student/LearningMapSteps.vue'
@@ -428,3 +429,4 @@ onUnmounted(()=>{window.visualViewport?.removeEventListener('resize',resizeViewp
 </style>
 <style scoped src="./QuestionLearningTheme.css" />
 <style scoped src="./coachProse.css" />
+<style scoped src="./coachAnswerLayout.css" />

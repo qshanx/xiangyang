@@ -1,0 +1,102 @@
+/* Only rendered answers in V1 and the single-question coach use these controls. */
+.coach-prose :deep(.answer-table-tools),
+.coach-prose :deep(.answer-table-nav:not([hidden])) {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+  color: var(--color-text-secondary);
+  font-size: var(--prose-note);
+}
+.coach-prose :deep(.answer-table-tools) { margin: var(--prose-paragraph) 0 6px; }
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(.answer-table-tools > :is(h2,h3,h4,h5,h6)) {
+  margin: 0 auto 0 0;
+  color: var(--color-text-primary);
+}
+.coach-prose :deep(.answer-table-tools > [role="status"]:empty) { display: none; }
+.coach-prose :deep(.answer-table-nav:not([hidden])) { justify-content: space-between; margin: 4px 0 var(--prose-paragraph); }
+.coach-prose :deep(:is(.answer-table-tools, .answer-table-nav) button),
+.coach-prose :deep(.answer-step > summary) {
+  background: transparent;
+  border: 0;
+  color: var(--color-secondary-dark);
+  font: inherit;
+  font-size: var(--prose-support);
+  font-weight: var(--prose-secondary);
+  padding: 4px 0;
+  min-height: 32px;
+  cursor: pointer;
+}
+.coach-prose :deep(:is(.answer-table-tools, .answer-table-nav) button:hover),
+.coach-prose :deep(.answer-step > summary:hover) { text-decoration: underline; text-underline-offset: 3px; }
+.coach-prose :deep(.answer-table + textarea) {
+  display: block;
+  width: 100%;
+  min-height: 6em;
+  padding: 8px;
+  border: var(--prose-border);
+  border-radius: 6px;
+  background: var(--color-bg-card);
+  font-size: var(--prose-support);
+  color: inherit;
+}
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(table.answer-table) { margin: 0 0 8px; }
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(table.answer-table:not(.xy-table)) {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(.answer-table:not(.xy-table) th) {
+  background: transparent;
+}
+@media (min-width: 769px) {
+  :is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(.answer-table:not(.xy-table):not(:has(th:nth-child(5))) th) { min-width: 9.5em; }
+}
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(.answer-table .answer-number) {
+  text-align: right;
+  white-space: nowrap;
+}
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(.answer-table.answer-pinned tr > :first-child) {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background-color: var(--color-bg-card);
+  box-shadow: 1px 0 var(--color-border);
+}
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(.answer-pinned.xy-striped tbody tr:nth-child(even) td:first-child),
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(.answer-pinned tr.xy-group td:first-child) { background-color: var(--prose-tint); }
+
+.coach-prose :deep(.answer-gap) { display: block; color: var(--color-text-secondary); font-size: var(--prose-support); margin: 8px 0; }
+.coach-prose :deep(.answer-step) { margin: var(--prose-paragraph) 0; }
+.coach-prose :deep(.answer-step > summary) { width: fit-content; max-width: 100%; }
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(.answer-step summary > :is(h3,h4)) {
+  display: inline;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+}
+.coach-prose :deep(.answer-pair) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 12px;
+  margin: var(--prose-paragraph) 0;
+}
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(.answer-pair blockquote) {
+  margin: 0;
+  min-width: 0;
+  padding: var(--prose-card-padding);
+  border: var(--prose-border);
+  border-radius: var(--prose-card-radius);
+  background: var(--color-bg-card);
+}
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(.answer-pair blockquote > :first-child) { margin-top: 0; }
+
+/* Let KaTeX wrap only between intact terms. Fractions and other expressions still scroll. */
+:is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(.katex-display.answer-sum > .katex) { width: auto; }
+.coach-prose :deep(.answer-sum > .katex > .katex-html) {
+  white-space: normal;
+  text-wrap: balance;
+  line-height: 1.7;
+}
