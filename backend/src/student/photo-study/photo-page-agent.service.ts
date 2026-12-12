@@ -31,7 +31,7 @@ const uuid = (id: string) => { if (typeof id !== 'string' || !/^[0-9a-f]{8}-[0-9
 const referenceFingerprint = (item: Parameters<typeof desktopPhotoReferenceInput>[0]) => digest(desktopPhotoReferenceInput(item))
 const pendingAssessment: PhotoAssessment = { verdict: 'pending', correctAnswer: '', analysis: '' }
 type AssessmentResult = { current: PhotoAssessment; referenceError: string | null }
-type TeachingStemProof = { confirmed: ReadonlySet<string>; isAnswerOnly: () => boolean; isFresh: (key: string) => boolean }
+type TeachingStemProof = { confirmed: ReadonlySet<string>; resumable: ReadonlySet<string>; isAnswerOnly: () => boolean; isFresh: (key: string) => boolean }
 function recognizedAssessment(item: Proposal, complete: boolean): AssessmentResult {
   if (invalidPhotoChoiceReference(item.card, item.assessment)) {
     return { current: pendingAssessment, referenceError: PHOTO_INITIAL_CHOICE_ANSWER_ERROR }
@@ -69,6 +69,10 @@ const sameQuestion = (candidate: { source: unknown; card: unknown }, pageId: str
   return source?.pageId === pageId && typeof source.questionNo === 'string' && normalized(source.questionNo) === normalized(item.questionNo)
     && typeof card?.title === 'string' && normalized(card.title) === normalized(item.card.title) && card.type === item.card.type
     && JSON.stringify(card.options) === JSON.stringify(item.card.options)
+}
+function isUnfinishedImagePreview(candidate: { status: string; session: unknown; recognitionEvidence: unknown }) {
+  const evidence = candidate.recognitionEvidence as { source?: string; complete?: boolean } | null
+  return candidate.status === 'needs_review' && !candidate.session && evidence?.source === 'image' && evidence.complete === false
 }
 
 type PriorPage = { id: string; order: number; agentState: unknown }
@@ -211,12 +215,21 @@ export class PhotoPageAgentService {
           return angleLayouts
         }
         const previousIds = new Set(initial.batch.candidates.map(candidate => candidate.id))
-        const fresh = (key: string) => !previousIds.has(state.candidateKeys?.[key] || '')
+        const resumablePreviews = initial.batch.candidates.filter(candidate => desktop && append
+          && state.retainedCandidateIds?.includes(candidate.id) && isUnfinishedImagePreview(candidate))
+        const resumable = new Set(resumablePreviews.map(candidate => candidate.id))
+        const knownVisualPreviews = resumablePreviews.filter(candidate =>
+          (candidate.recognitionEvidence as { hasVisualMaterial?: boolean } | null)?.hasVisualMaterial === true)
+        const fresh = (key: string) => {
+          const id = state.candidateKeys?.[key]
+          return !id || !previousIds.has(id) || resumable.has(id)
+        }
         const deniesNewTeachingStem = (item: Proposal) => item.printedStemVisible === false
           || item.printedStemVisible === true && item.complete && !photoPageChoiceOptionsComplete(item.card)
         const hasCompletePrintedStem = (item: Proposal) => item.printedStemVisible === true && item.complete && !item.missing.length
         const eligibleReference = (item: Proposal) => fresh(item.questionKey)
           && item.complete && !item.missing.length && !item.hasVisualMaterial
+          && !knownVisualPreviews.some(candidate => sameQuestion(candidate, pageId, item))
         const verifyReferences = async (items: Proposal[], signal: AbortSignal) => {
           const remaining = Math.min(30_000, Date.parse(state.deadlineAt) - Date.now() - 2_000)
           if (items.length && remaining > 0 && !signal.aborted) {
@@ -383,7 +396,7 @@ export class PhotoPageAgentService {
                   for (const key of await confirmPhotoTeachingStems(prepared, image, needsVisual, signal, proposal.questions.length === 1)) confirmed.add(key)
                 } catch { this.logger.log('desktop_photo_stem_proof outcome=unavailable') }
               }
-              teachingSource = { confirmed, isAnswerOnly, isFresh: fresh }
+              teachingSource = { confirmed, resumable, isAnswerOnly, isFresh: fresh }
             }
             const questions = desktop && proposal
               ? proposal.questions.filter(item => (!teachingSource || teachingSource.confirmed.has(item.questionKey))
@@ -411,7 +424,7 @@ export class PhotoPageAgentService {
           if (timer) clearTimeout(timer)
           if (located) {
             try {
-              const updated = await this.attachLocations(userId, pageId, state, located, selected || { x: 0, y: 0, width: initial.width, height: initial.height }, abort.signal)
+              const updated = await this.attachLocations(userId, pageId, state, located, selected || { x: 0, y: 0, width: initial.width, height: initial.height }, resumable, abort.signal)
               for (const id of updated) { try { onCandidate(id) } catch { /* A closed viewer does not alter saved data. */ } }
             } catch { this.logger.log('photo_location outcome=stale_or_unavailable') }
           }
@@ -448,13 +461,18 @@ export class PhotoPageAgentService {
     } catch { this.logger.log(`photo_location outcome=unavailable duration_ms=${Date.now() - started}`); return null }
   }
 
-  private async attachLocations(userId: number, pageId: string, expected: PageState, located: NonNullable<Awaited<ReturnType<PhotoPageAgentService['locateForIncremental']>>>, scope: Rect, signal: AbortSignal): Promise<string[]> {
+  private async attachLocations(userId: number, pageId: string, expected: PageState, located: NonNullable<Awaited<ReturnType<PhotoPageAgentService['locateForIncremental']>>>, scope: Rect, resumable: ReadonlySet<string>, signal: AbortSignal): Promise<string[]> {
     return this.prisma.$transaction(async tx => {
       await this.lockPage(tx, pageId)
       const page = await this.page(tx, userId, pageId), state = page.agentState as unknown as PageState | null
       signal.throwIfAborted()
       if (!state || state.runId !== expected.runId || state.status !== 'ready' || page.batch.status !== 'draft') return []
-      const candidates = page.batch.candidates.filter(item => state.visibleCandidateIds?.includes(item.id) && !state.retainedCandidateIds?.includes(item.id))
+      const candidates = page.batch.candidates.filter(item => {
+        if (!state.visibleCandidateIds?.includes(item.id)) return false
+        if (!state.retainedCandidateIds?.includes(item.id)) return true
+        const evidence = item.recognitionEvidence as { complete?: boolean; hasVisualMaterial?: boolean } | null
+        return resumable.has(item.id) && evidence?.complete === true && evidence.hasVisualMaterial === true
+      })
       const matched = matchPhotoLocations(candidates, located.locations, located.layout, located.width, located.height, pageId, scope)
       const questionFrames = candidates.flatMap(candidate => { const regions = matched.get(candidate.id); return regions ? [{ candidateId: candidate.id, regions }] : [] })
       if (!questionFrames.length) return []
@@ -467,7 +485,9 @@ export class PhotoPageAgentService {
       const updated = await tx.photoStudyBatch.updateMany({ where: { id: page.batchId, userId, status: 'draft', revision: page.batch.revision }, data: { revision: { increment: 1 } } })
       if (updated.count !== 1) throw new ConflictException('内容已更新，请重新加载')
       await this.syncOtherRunningPages(tx, page.batchId, pageId, page.batch.revision)
-      const next = { ...state, batchRevision: page.batch.revision + 1, questionFrames: [...(state.questionFrames ?? []).filter(frame => state.retainedCandidateIds?.includes(frame.candidateId)), ...questionFrames] }
+      const relocated = new Set(questionFrames.map(frame => frame.candidateId))
+      const retainedFrames = (state.questionFrames ?? []).filter(frame => state.retainedCandidateIds?.includes(frame.candidateId) && !relocated.has(frame.candidateId))
+      const next = { ...state, batchRevision: page.batch.revision + 1, questionFrames: [...retainedFrames, ...questionFrames] }
       await tx.photoStudyPage.update({ where: { id: pageId }, data: { agentState: json(next) } })
       Object.assign(expected, next)
       return questionFrames.map(frame => frame.candidateId)
@@ -590,7 +610,7 @@ export class PhotoPageAgentService {
       const proposal = input.name === 'propose_page_questions' ? input.input as PhotoTeachingPageProposal : null
       const retainedMatch = (item: Proposal) => {
         const matches = page.batch.candidates.filter(candidate => state.retainedCandidateIds?.includes(candidate.id) && sameQuestion(candidate, pageId, item))
-        return matches.length === 1 ? matches[0].id : undefined
+        return matches.length === 1 ? matches[0] : undefined
       }
       const supplements = (proposal?.supplements || []).filter(item => eligibleSupplements.includes(item.candidateId))
       if (supplements.length) await tx.$queryRaw`SELECT id FROM photo_study_candidates WHERE batch_id = ${page.batchId}::uuid AND id = ANY(ARRAY[${Prisma.join([...new Set(supplements.map(item => item.candidateId))])}]::uuid[]) ORDER BY id FOR UPDATE`
@@ -609,15 +629,22 @@ export class PhotoPageAgentService {
       if (proposal) {
         for (const [index, item] of proposal.questions.entries()) {
           const retained = retainedMatch(item)
-          if (retained) { finalIds.push(retained); candidateCount++; continue }
-          if (!allowedStem(item)) continue
+          const streamed = state.incremental ? state.candidateKeys?.[item.questionKey] : undefined
+          const stemAllowed = allowedStem(item)
+          const oldEvidence = retained?.recognitionEvidence as { hasVisualMaterial?: boolean } | null
+          // A narrowed retry needs new source proof, including the previously observed figure.
+          const resume = retained && teachingSource?.resumable.has(retained.id) && isUnfinishedImagePreview(retained)
+            && (!streamed || streamed === retained.id) && stemAllowed && item.complete && !item.missing.length
+            && (oldEvidence?.hasVisualMaterial !== true || item.hasVisualMaterial === true)
+          if (retained && !resume) { finalIds.push(retained.id); candidateCount++; continue }
+          if (!stemAllowed) continue
           const sourceOptions = correctedChoices?.get(item.questionKey)
           const missing = sourceOptions === null ? ['选项归属未确认，请重新框选本题。'] : item.missing
           const complete = item.complete && !missing.length
           const { current, referenceError } = verified
             ? verifiedAssessment(item, verified.get(item.questionKey))
             : recognizedAssessment(item, complete)
-          const published = state.incremental ? state.candidateKeys?.[item.questionKey] : undefined
+          const published = streamed ?? retained?.id
           const ready = complete && !!current.correctAnswer.trim() && !!current.analysis.trim()
           const sourceCard = sourceOptions === undefined ? item.card : withPhotoAngleChoices(item.card, sourceOptions ?? [])
           const hasVisualMaterial = sourceOptions === undefined ? item.hasVisualMaterial : true
@@ -628,10 +655,14 @@ export class PhotoPageAgentService {
             if (!saved || !sameQuestion(saved, pageId, item)) continue
             if (!saved.session && saved.status !== 'collected' && !photoUserEdited(saved)) {
               if ((saved.card as { userAnswer?: unknown } | null)?.userAnswer !== item.card.userAnswer) continue
-              const card = { ...(saved.card as object), ...sourceCard, correctAnswer: current.correctAnswer, analysis: current.analysis, recognitionEvidence: evidence }
+              const card = { ...(saved.card as object), ...(resume ? {} : sourceCard), correctAnswer: current.correctAnswer, analysis: current.analysis, recognitionEvidence: evidence }
+              // The current selected source may include a figure outside the interrupted crop.
+              const selectedSource = resume && hasVisualMaterial && state.region
+              const supplements = Array.isArray(saved.regions) ? (saved.regions as Region[]).filter(region => region.pageId !== pageId || region.role) : []
               const changed = await tx.photoStudyCandidate.updateMany({
-                where: { id: saved.id, revision: saved.revision, status: 'needs_review', session: { is: null }, savedQuestion: { is: null } },
+                where: { id: saved.id, revision: saved.revision, status: 'needs_review', session: { is: null }, savedQuestion: { is: null }, ...(resume ? { wrongQuestionId: null } : {}) },
                 data: { card: json(card), recognitionEvidence: evidence, review: json({ model: item.assessment, current, decision: 'pending' }),
+                  ...(selectedSource ? { regions: json([{ pageId, rect: selectedSource }, ...supplements]) } : {}),
                   selected: current.verdict === 'wrong', status: ready ? 'ready' : 'needs_review', error, revision: { increment: 1 } },
               })
               if (!changed.count) continue
