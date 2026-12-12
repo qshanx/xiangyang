@@ -509,6 +509,17 @@
             <ReadAloudOptions :expanded="readAloudExpanded" :playback-rate="readAloudRate" @toggle="toggleReadAloudExtras" @toggle-slow="toggleReadAloudSlow" />
           </template>
         </CoachConversationHelp>
+        <div v-if="previewState.kind === 'source-file' && previewState.status !== 'failed'" class="coach-pdf-handoff">
+          <p role="status">
+            {{ previewState.status === 'opened'
+              ? 'PDF 已交给新窗口加载。如果页面空白或加载失败，可以重新打开原页。'
+              : '正在获取 PDF 原页链接…' }}
+          </p>
+          <div class="coach-pdf-handoff-actions">
+            <el-button link type="primary" :disabled="previewState.status === 'loading'" @click="preview.retry">重新打开原页</el-button>
+            <el-button link aria-label="关闭提示" @click="closePreview">关闭</el-button>
+          </div>
+        </div>
         <div class="composer-shell">
         <!-- Phase26-A: 附件预览（发送前） -->
         <div v-if="pendingAttachments.length > 0" class="pending-attachments">
@@ -655,8 +666,44 @@
       <button class="lightbox-close" @click="closePreview">✕</button>
     </div>
 
+    <el-dialog
+      v-if="previewState.kind === 'source-page'"
+      :model-value="true"
+      class="coach-source-page-preview"
+      :title="`教材原页 · 第 ${previewState.page} 页`"
+      width="min(800px, calc(100vw - 24px))"
+      align-center
+      append-to-body
+      :show-close="false"
+      @update:model-value="closePreview"
+    >
+      <div class="coach-source-page-body" :aria-busy="previewState.status === 'loading'">
+        <p v-if="previewState.status === 'loading'" class="preview-loading" role="status">正在加载教材原页…</p>
+        <p v-else-if="previewState.status === 'failed'" class="preview-text" role="status">{{ previewState.content }}</p>
+        <img
+          v-if="previewState.url"
+          v-show="previewState.status === 'ready'"
+          :key="previewState.url"
+          class="coach-source-page-image"
+          :src="previewState.url"
+          :alt="`${previewState.title} 第 ${previewState.page} 页原页`"
+          @load="settleSourcePage"
+          @error="settleSourcePage"
+        />
+      </div>
+      <template #footer>
+        <el-button v-if="previewState.status === 'failed'" type="primary" @click="preview.retry">重试原页</el-button>
+        <el-button v-if="previewState.canOpenFullPdf" @click="preview.openFullPdf">打开完整 PDF</el-button>
+        <el-button @click="closePreview">关闭原页预览</el-button>
+      </template>
+    </el-dialog>
+
     <!-- Phase26-A: 文件内容预览弹窗 -->
-    <div v-if="previewState.kind === 'text' || (previewState.kind === 'file' && previewState.status === 'failed')" class="preview-dialog-overlay" @click="closePreview">
+    <div
+      v-if="previewState.kind === 'text' || ((previewState.kind === 'file' || previewState.kind === 'source-file') && previewState.status === 'failed')"
+      class="preview-dialog-overlay"
+      @click="closePreview"
+    >
       <div class="preview-dialog" @click.stop>
         <div class="preview-dialog-header">
           <span class="preview-dialog-title">{{ previewState.title }}</span>
@@ -665,6 +712,7 @@
         <div class="preview-dialog-body">
           <div v-if="previewState.status === 'loading'" class="preview-loading">加载中...</div>
           <pre v-else class="preview-text">{{ previewState.content }}</pre>
+          <el-button v-if="previewState.kind === 'source-file'" link type="primary" @click="preview.retry">重新打开原页</el-button>
         </div>
       </div>
     </div>
@@ -1718,6 +1766,7 @@ const preview = createCoachPreview({
   attachment: async (url, signal) => (await request.get('/student/document-preview', { params: { url }, signal })).data,
   materials: learningMaterialsHttpAdapter,
   browser: {
+    isDesktop: () => !isHistoryMobile.value,
     open: () => {
       const viewer = window.open('about:blank', '_blank')
       if (!viewer) return null
@@ -1728,6 +1777,16 @@ const preview = createCoachPreview({
   },
 })
 const previewState = preview.state
+watch(isHistoryMobile, mobile => {
+  if (mobile && (previewState.value.kind === 'source-page' || previewState.value.kind === 'source-file')) preview.close()
+}, { flush: 'sync' })
+watch(currentSessionId, () => {
+  if (previewState.value.kind === 'source-file' || previewState.value.kind === 'source-page') preview.close()
+}, { flush: 'sync' })
+function settleSourcePage(event: Event) {
+  const image = event.currentTarget as HTMLImageElement
+  preview.settlePage(image.src, event.type === 'load' && image.naturalWidth > 0)
+}
 function openFilePreview(attachment: Attachment) { return preview.open({ kind: 'attachment', attachment }) }
 function closePreview() { preview.close() }
 
@@ -3217,6 +3276,9 @@ onUnmounted(() => {
 .preview-loading { text-align: center; color: var(--color-text-secondary); padding: 40px; font-size: 14px; }
 .preview-text { font-size: 13px; line-height: 1.8; color: var(--color-text-primary); white-space: pre-wrap; word-break: break-word; margin: 0; font-family: 'PingFang SC', 'Microsoft YaHei', monospace; }
 
+.coach-source-page-body { max-height: 65vh; overflow: auto; }
+.coach-source-page-image { display: block; width: 100%; height: auto; }
+
 /* ─── 侧边栏底部：清空所有对话 ─── */
 .sidebar-footer { padding: 8px 12px; border-top: 1px solid var(--color-border-light); flex-shrink: 0; }
 .clear-all-btn { width: 100%; padding: 8px; border: 1px solid #f56c6c; background: #fff; color: #f56c6c; border-radius: var(--radius-md); font-size: 12px; cursor: pointer; transition: all 0.2s; }
@@ -3852,6 +3914,20 @@ onUnmounted(() => {
 .message-row.assistant .source-section { border-color: #dfe7dd; }
 .message-row.assistant .source-card { background: #fff; }
 .input-area { padding: 12px 0 14px; border-color: var(--meadow-line); background: var(--meadow-panel); box-shadow: 0 -8px 22px rgb(39 59 44 / 4%); }
+.coach-pdf-handoff {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 12px;
+  width: min(780px, calc(100% - 28px));
+  margin: 0 auto 6px;
+  color: var(--coach-muted);
+  font-size: 13px;
+}
+.coach-pdf-handoff p { margin: 0; }
+.coach-pdf-handoff-actions { display: flex; }
+.coach-pdf-handoff-actions .el-button { min-height: 36px; }
 .composer-shell { width: min(780px, calc(100% - 56px)); border-color: #d9e4d5; border-radius: 14px; box-shadow: 0 7px 18px rgb(39 59 44 / 6%); }
 .composer-shell:focus-within { border-color: #8db488; box-shadow: 0 7px 20px rgb(40 93 53 / 9%), 0 0 0 3px rgb(68 127 79 / 10%); }
 .composer-shell .composer-toolbar { background: #fbfcfa; border-bottom: 1px solid #e4ece1; }
