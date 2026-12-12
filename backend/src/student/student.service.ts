@@ -1,4 +1,4 @@
-import { statesTriangleSideRule } from '../rag/triangle-side-relation'
+import { isTriangleSideRelationFollowUp, isTriangleSideRelationQuestion, statesTriangleSideRule } from '../rag/triangle-side-relation'
 import {
   hasIncorrectLocalV19Arithmetic, hasLocalTextbookSource, isLocalTextbookContextualFollowUp,
   isLocalV19TriangleSideFollowUp, isLocalV19TriangleSideQuestion, localV19TriangleMathFacts,
@@ -3002,6 +3002,28 @@ async *streamMessage(
           promptProfile: 'ai_learning_coach' as const,
         }
     if (boundCard) options.onIncorrectCoachAnswer = grade => { incorrectCoachAnswer = grade }
+    // A page-backed teaching statement is part of the saved answer, even when the
+    // model omits citation labels. Never infer a page from the requested topic.
+    let textbookOpening = ''
+    if (activeModelId && canReportMissingChapter && isDirectTextbookStudy(dto, selectedKbIds)
+      && candidateSources.some(source => source.documentVersionId && isPdfCitation(source))) {
+      const previous = options.historyMessages?.filter(row => row.role === 'user' && !row.contextKind).at(-1)
+      if (isTriangleSideRelationQuestion(dto.content) ||
+        (isTriangleSideRelationFollowUp(dto.content) && previous && isTriangleSideRelationQuestion(previous.content))) {
+        const rule = await this.sourceCitations.findTriangleRuleSource(chunks, candidateSources, selectedKbIds[0]).catch(() => {
+          this.logger.warn('[coach-textbook] outcome=original_rule_unavailable')
+          return undefined
+        })
+        signal?.throwIfAborted()
+        if (rule) {
+          textbook.pages([rule])
+          candidateSources = candidateSources.map(source => source.citationLabel === rule.citationLabel ? rule : source)
+          textbookOpening = `教材依据：${rule.snippet}[${rule.citationLabel}]\n\n`
+          options.conversationBackground = [options.conversationBackground,
+            `已向学生展示依据：${textbookOpening.trim()}请直接接着讲解本题，不重复开场、提纲或这句结论。`].filter(Boolean).join('\n')
+        }
+      }
+    }
     const nativeSingleAnswer = Boolean(cardAnswer)
     if (!nativeSingleAnswer && ordinaryConversation && isCoachUiVersion(dto.agentUiVersion) && dto[processTurn] && gatewayModel && this.agentChat) {
       const model = await this.prisma.aiModel.findUnique({ where: { id: gatewayModel.id } })
@@ -3013,7 +3035,7 @@ async *streamMessage(
             if (chunk.citationUnavailable) return `[原文可读，页码未核实，不标注来源编号] ${chunk.content}`
             return fixedTextbookEvidence || unit !== undefined ? `[S${index + 1}] ${chunk.content}` : chunk.content
           }).join('\n\n'), options), llmQuestion, selectedKbIds,
-          candidateSources, evidenceContext, signal, options.historyMessages, undefined, conversationTurn.articleFocused, lookupWord)
+          candidateSources, evidenceContext, signal, options.historyMessages, undefined, conversationTurn.articleFocused, lookupWord, false, textbookOpening)
         return
       }
     }
@@ -3039,6 +3061,7 @@ async *streamMessage(
       }
       yield { type: 'text_delta', text: fullAnswer }
     } else if (activeModelId) {
+      if (textbookOpening) yield { type: 'text_delta', text: textbookOpening }
       const generationStartedAt = Date.now()
       this.logger.log(`[STUDENT_AI_LATENCY] sessionId=${sessionId} mode=stream stage=model_request_started elapsedMs=0 route=${gatewayModel ? 'gateway' : 'direct'}`)
       try {
@@ -3129,7 +3152,7 @@ async *streamMessage(
     }
 
     if (conversationTurn.pageEvidence === 'answer') fullAnswer = useSourceCardsForPdfPages(fullAnswer)
-    yield* completeTurn(fullAnswer, candidateSources, verifyPdfCitations ? 'textbook-pdf' : false)
+    yield* completeTurn(textbookOpening + fullAnswer, candidateSources, verifyPdfCitations ? 'textbook-pdf' : false)
   }
 
   private async *streamAgentReply(
@@ -3137,7 +3160,7 @@ async *streamMessage(
     model: { modelAlias: string; maxTokens: number }, binding: CoachAgentBinding, system: string, question: string,
     kbIds: number[], candidateSources: SourceCitation[], evidenceContext?: LearningUnitEvidenceContext, signal?: AbortSignal,
     ownerContext?: AnswerOptions['historyMessages'], expectedInstructionVersionId?: number, articleScoped = false, lookupWord?: string,
-    usesGeneralInstruction = false,
+    usesGeneralInstruction = false, textbookOpening = '',
   ): AsyncIterable<StudentMessageStreamEvent> {
     const process = dto[processTurn]!
     const runId = process.agentRunId || randomUUID()
@@ -3252,8 +3275,12 @@ async *streamMessage(
         yield* port.stream({ ...request, expectedRouteRevision: activeRevision })
       }
     }
+    if (textbookOpening) {
+      await owner.assertActive(signal)
+      yield { type: 'text_delta', text: textbookOpening }
+    }
     const resumed = savedWaiting ? (async function* () { yield { type: 'completed' as const, content: process.resumeContent!, waiting: true } })()
-      : new CoachAgentRunner({ complete: request => port.complete(request), stream }).run({ runId, modelAlias: model.modelAlias, routeRevision, actualModel, messages, initialContent: process.resumeContent,
+      : new CoachAgentRunner({ complete: request => port.complete(request), stream }).run({ runId, modelAlias: model.modelAlias, routeRevision, actualModel, messages, initialContent: process.resumeContent ?? textbookOpening,
       tools: [COACH_UI_TOOL, ...(kbIds.length && !fixedTextbookEvidence ? [COACH_SEARCH_TOOL] : [])], maxTokens: Math.min(model.maxTokens, 8000), signal, allowLongStreaming: true,
       assertActive: activeSignal => owner.assertActive(activeSignal), execute: call => owner.execute(call, search) })
     for await (const event of resumed) {
@@ -3265,6 +3292,9 @@ async *streamMessage(
         yield { type: 'agent_ui', agentUi, ...(owner.uiUpdates.length ? { agentUiUpdates: owner.uiUpdates } : {}) }; continue
       }
       const saved = await this.prisma.chatMessage.findUniqueOrThrow({ where: { id: process.assistantMessageId } })
+      if (textbookOpening && event.content.trim() === textbookOpening.trim() && !agentUi.presentations.length) {
+        throw new StudentMessageStreamError('CHAT_MODEL_STREAM_FAILED', '回答未完成，请重试。')
+      }
       const content = verifiedPages ? useSourceCardsForPdfPages(event.content) : event.content
       const savedState = readCoachAgentState(saved.agentState)
       process.textbook = restoredCoachTextbook(savedState)
