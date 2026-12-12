@@ -822,6 +822,12 @@ export type WrongQuestionReflectionReceipt = {
   submittedAnswer: string | null
 }
 
+/** A correction of a frozen question within one published Test Center attempt. */
+export type TestCenterCorrectionIntent = {
+  attemptId: string
+  questionId: string
+}
+
 export type SubmitCorrectionCommand = {
   type: 'submit_correction'
   actor: ActorContext
@@ -831,6 +837,7 @@ export type SubmitCorrectionCommand = {
   durationSeconds?: number
   review?: WrongQuestionReviewIntent
   reflection?: true
+  testCenter?: TestCenterCorrectionIntent
 }
 
 export type SubmitVariantPracticeCommand = {

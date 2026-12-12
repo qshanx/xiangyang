@@ -158,14 +158,14 @@ export function createPrismaWrongQuestionBookStore(prisma: PrismaClient): WrongQ
               { OR: [
                 { createdAt: dates },
                 { lastWrongAt: dates },
-                { reviews: { some: { userId, createdAt: dates } } },
+                { reviews: { some: { userId, testCenterAttemptId: null, createdAt: dates } } },
               ] },
             ],
           },
           select: {
             ...reflectionSelect,
             reviews: {
-              where: { userId, createdAt: { lt: end } },
+              where: { userId, testCenterAttemptId: null, createdAt: { lt: end } },
               orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
               take: 1,
               select: reflectionReviewSelect,
