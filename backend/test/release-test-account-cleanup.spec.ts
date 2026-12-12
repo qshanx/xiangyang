@@ -1,14 +1,15 @@
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServer } from 'node:net'
 import { PrismaClient } from '@prisma/client'
 const { cleanup }: { cleanup: (tx: any) => Promise<{ deletedAccounts: number; remainingUsers: number }> } = require('../scripts/cleanup-release-test-accounts.cjs')
 
-test('数据库清理严格匹配测试账号；未知关联及真实用户关联回滚；重复运行安全', { timeout: 60000 }, async () => {
+test('数据库清理严格匹配测试账号；未知关联及真实用户关联回滚；重复运行安全', { timeout: 60000 }, async t => {
   const root = mkdtempSync(join(tmpdir(), 'release-account-cleanup-'))
   const port = await new Promise<number>(resolve => { const s = createServer(); s.listen(0, '127.0.0.1', () => { const p = (s.address() as any).port; s.close(() => resolve(p)) }) })
   const data = join(root, 'data')
@@ -36,6 +37,33 @@ test('数据库清理严格匹配测试账号；未知关联及真实用户关�
       `INSERT INTO tutor_answer_identities VALUES(1,1,1,1)`,
       `INSERT INTO shared_records VALUES(1,1)`,
     ]) await db.$executeRawUnsafe(sql)
+    await t.test('清理入口只允许核验通过的恢复点到达事务，损坏归档不得写报告', () => {
+      const cli = join(root, 'cleanup.cjs'), backup = join(root, 'database.dump'), report = join(root, 'result.json')
+      copyFileSync(require.resolve('../scripts/cleanup-release-test-accounts.cjs'), cli)
+      const stub = join(root, 'node_modules/@prisma/client')
+      mkdirSync(stub, { recursive: true })
+      writeFileSync(join(stub, 'index.js'), 'exports.PrismaClient = class { $transaction() { process.exit(42) } }')
+      const verify = (expected: number) => {
+        const result = spawnSync(process.execPath, [cli, backup, report], { env: { PATH: process.env.PATH }, encoding: 'utf8' })
+        assert.equal(result.status, expected, result.stderr)
+        assert.equal(existsSync(report), false)
+      }
+      const writeManifest = (data: Buffer) => writeFileSync(backup + '.manifest.json', JSON.stringify({
+        sizeBytes: data.length, sha256: createHash('sha256').update(data).digest('hex'),
+      }))
+      verify(1) // missing file
+      execFileSync('pg_dump', ['-h', '127.0.0.1', '-p', String(port), '-U', 'cleanup', '-Fc', '-f', backup, 'cleanup'])
+      const valid = readFileSync(backup)
+      writeManifest(valid)
+      verify(42) // valid archive reaches the transaction interceptor
+      const malformed = Buffer.concat([Buffer.from('PGDMP'), Buffer.alloc(2048)])
+      writeFileSync(backup, malformed)
+      writeManifest(malformed)
+      verify(1)
+      writeFileSync(backup, valid)
+      writeManifest(Buffer.alloc(valid.length))
+      verify(1)
+    })
     const run = () => db.$transaction(cleanup, { isolationLevel: 'Serializable', timeout: 15000 })
     await assert.rejects(run(), /Unapproved related table public.shared_records/)
     assert.equal(await db.$queryRawUnsafe<any[]>('SELECT id FROM users').then(rows => rows.length), 5)
