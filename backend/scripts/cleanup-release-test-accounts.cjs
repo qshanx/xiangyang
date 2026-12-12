@@ -1,5 +1,7 @@
 // One-time, fail-closed cleanup authorized in issue #779. No schema changes.
 const fs = require('node:fs')
+const { createHash } = require('node:crypto')
+const { spawnSync } = require('node:child_process')
 const { PrismaClient } = require('@prisma/client')
 const ownedTables = new Set([
   'public.users', 'public.student_profiles', 'public.user_roles', 'public.login_logs',
@@ -79,12 +81,44 @@ async function cleanup(tx) {
   return { deletedAccounts: ids.length, rows: counts, remainingUsers: after[0].count }
 }
 
+function verifyBackup(backup) {
+  const container = process.env.PG_BACKUP_DOCKER_CONTAINER
+  if (container && !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(container)) throw Error('Invalid PG_BACKUP_DOCKER_CONTAINER')
+  let manifest
+  try {
+    manifest = JSON.parse(fs.readFileSync(`${backup}.manifest.json`, 'utf8'))
+  } catch {
+    throw Error('Missing or invalid database backup manifest')
+  }
+  const fd = fs.openSync(backup, 'r')
+  try {
+    const stat = fs.fstatSync(fd)
+    if (!stat.isFile() || stat.size < 1024 || manifest?.sizeBytes !== stat.size) throw Error('Invalid database backup size')
+    // Positional reads leave this same descriptor at byte zero for pg_restore.
+    const hash = createHash('sha256'), chunk = Buffer.alloc(64 * 1024)
+    let offset = 0
+    while (offset < stat.size) {
+      const count = fs.readSync(fd, chunk, 0, chunk.length, offset)
+      if (!count) throw Error('Truncated database backup')
+      if (!offset && chunk.toString('latin1', 0, 5) !== 'PGDMP') throw Error('Expected PostgreSQL custom-format backup')
+      hash.update(chunk.subarray(0, count))
+      offset += count
+    }
+    if (offset !== stat.size || hash.digest('hex') !== manifest.sha256) throw Error('Database backup checksum mismatch')
+
+    // Decode the archive offline. Never connect to a database or log the SQL.
+    const args = ['--format=custom', '--file=-']
+    const result = spawnSync(container ? 'docker' : 'pg_restore',
+      container ? ['exec', '-i', container, 'pg_restore', ...args] : args,
+      { stdio: [fd, 'ignore', 'ignore'] })
+    if (result.error || result.status !== 0) throw Error('Database backup failed pg_restore verification')
+  } finally { fs.closeSync(fd) }
+}
+
 async function main() {
   const backup = process.argv[2], report = process.argv[3]
-  if (!backup || !report || fs.statSync(backup).size < 1024) throw Error('Verified database backup required')
-  const fd = fs.openSync(backup, 'r'), header = Buffer.alloc(5)
-  try { fs.readSync(fd, header, 0, 5, 0) } finally { fs.closeSync(fd) }
-  if (header.toString() !== 'PGDMP') throw Error('Expected PostgreSQL custom-format backup')
+  if (!backup || !report) throw Error('Verified database backup required')
+  verifyBackup(backup)
   const prisma = new PrismaClient()
   try {
     const result = await prisma.$transaction(cleanup, { isolationLevel: 'Serializable', timeout: 120000 })

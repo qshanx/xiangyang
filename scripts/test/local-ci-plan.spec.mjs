@@ -345,6 +345,11 @@ test('health compatibility and staging status tests use config checks without we
   assert.equal(classify(['scripts/health-check.sh', 'scripts/local-staging-new.sh']), 'full')
   assert.equal(classify(['scripts/test/local-staging-new.spec.mjs']), 'full')
 })
+test('release account cleanup requires both backend and config checks, not adjacent scripts', () => {
+  const cleanup = 'backend/scripts/cleanup-release-test-accounts.cjs'
+  assert.equal(classify([cleanup]), 'partial')
+  assert.equal(classify([cleanup, 'backend/scripts/cleanup-unregistered.cjs']), 'full')
+})
 test('report storage runtime config is critical; named database runners execute backend checks', () => {
   assert.equal(classify(['.gitignore']), 'config')
   for (const path of [

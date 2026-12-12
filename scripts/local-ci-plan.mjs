@@ -404,6 +404,7 @@ function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles, integratio
   // This exact offline regression is invoked by backend/test/wrongbook-eval-runner.spec.ts.
   if (file === 'scripts/wrongbook-eval/eval.test.mjs') return ['backend']
   if (backendTestRunners.has(file) || file === 'backend/scripts/audit-textbook-review-coverage.ts' || file === 'backend/scripts/setup-test-center-database.sh' || /^services\/pi-report\/[^/]+\.mjs$/.test(file)) return ['backend']
+  if (file === 'backend/scripts/cleanup-release-test-accounts.cjs') return ['backend', 'config']
   if (file === 'backend/.env.example') return ['backend']
   if (file === 'docker-compose.yml') return ['backend', 'config', 'frontend', 'gateway', 'ocr']
   if (['deploy/pi-report/compose.yml', 'scripts/local-pi-report.sh', 'scripts/local-staging.sh', 'services/pi-report/Dockerfile', 'services/pi-report/Dockerfile.dockerignore', 'deploy/scripts/deploy-pi-report.sh', 'deploy/scripts/configure-pi-report.cjs', 'deploy/scripts/verify-pi-report.cjs'].includes(file)) return ['backend', 'config']
