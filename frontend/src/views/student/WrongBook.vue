@@ -642,17 +642,23 @@ function resetReview() {
   trainingMessage.value = ''
   trainingMastered.value = false
 }
+function recordQuestionView(id: number) {
+  if (isPreview.value || viewedQuestions.has(id)) return
+  viewedQuestions.add(id)
+  trackProductEvent('wrong_book', 'question_viewed', id)
+}
 function selectQuestion(id: number | null, openMobile = false) {
   if (submitting.value) return
   if (openMobile && id !== null && (!isPreview.value || window.matchMedia('(max-width: 768px)').matches)) {
-    void router.push({query:{...route.query,detail:String(id)}}); return
+    const epoch = captureSessionEpoch()
+    void router.push({query:{...route.query,detail:String(id)}}).then(failure => {
+      if (!failure && current(epoch) && viewedQuestion.value?.id === id) recordQuestionView(id)
+    })
+    return
   }
   resetReview()
   selectedId.value = id
-  if (id !== null && !isPreview.value && !viewedQuestions.has(id)) {
-    viewedQuestions.add(id)
-    trackProductEvent('wrong_book', 'question_viewed', id)
-  }
+  if (id !== null) recordQuestionView(id)
   mobileDetail.value = openMobile && id !== null
   if (selected.value) void startReview(selected.value)
   if (openMobile) revealQuestion()
