@@ -589,7 +589,7 @@ export class SourceCitationService {
     if (!anchor || ![...pages, ...unlocated].every(item => this.sameEdition(item.source, anchor.source))) return { pages: [] }
     const hasHeading = pages.some(page => readEnglishUnitHeadings(page, unit).matchesChapter)
     const printed = unlocated.find(item => readEnglishUnitHeadings(item, unit).matchesChapter)
-    const heading = !hasHeading && !printed ? await this.readEnglishOutlineHeading(unit, anchor, includeUnlocated) : undefined
+    const heading = !hasHeading ? await this.readEnglishOutlineHeading(unit, anchor, includeUnlocated) : undefined
     if (heading?.page) pages.unshift(heading.page)
     return { pages, unlocatedOpening: printed?.chunk ?? heading?.unlocatedOpening,
       unlocatedActivities: unlocated.filter(item => item !== printed && hasEnglishUnitActivity(item.chunk.content)).map(item => item.chunk) }
