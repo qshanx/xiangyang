@@ -1,7 +1,17 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-const content = String.raw`### 方差怎么算
+const content = String.raw`# 数据分析
+
+## 离散程度
+
+### 方差怎么算
+
+#### 公式
+
+##### 计算
+
+###### 检查
 
 先求**平均数**，再算离差平方和。
 每一步分别计算，最后除以数据个数。
@@ -15,6 +25,20 @@ $$s^2=\frac{(2-4)^2+(4-4)^2+(6-4)^2}{3}$$
 $$\boxed{s^2=\frac{8}{3}}$$
 
 > **重要结论：** 平移不改变方差。
+
+1. 求平均数
+2. 计算离差
+
+- 核对单位
+
+| 样本编号 | 第一组 | 第二组 | 第三组 | 第四组 | 第五组 | 第六组 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 01 | 12345.67 | 16.5 | 23.4 | 12.3 | 45.6 | 78.9 |
+
+| 名称 | 测量说明和样本编号（同一组实验记录应当使用相同的编号） |
+| --- | --- |
+| 样本 | MeasurementSeriesWithAVeryLongContinuousIdentifierWithoutAnySpaces123456789012345678901234567890 |
+| 面积 | $a^2$ |
 
 句中的 $x\to ax+b$ 保持行内。
 
@@ -109,7 +133,7 @@ for (const surface of ['ordinary', 'wrong']) {
     void request.respond({status:200,contentType:'application/json',body:JSON.stringify({code:200,data})})
    })
    const selector=surface==='ordinary'?'.message-row.assistant .msg-text':'.learning-map .rich-copy'
-   for(const width of [1440, 1024]){
+   for(const width of [1920, 1440, 1280, 1024, 768, 390, 320]){
     await page.setViewport({width,height:1000})
     await page.goto(`${process.env.TEST_BASE_URL}/student/ai-teacher${surface==='ordinary'?'?session=1':'/wrong-question/1'}`)
     await page.waitForSelector(`${selector} .katex-display`)
@@ -117,6 +141,39 @@ for (const surface of ['ordinary', 'wrong']) {
      const quote=el.querySelector('blockquote'),formula=el.querySelector('.katex-display'),strong=el.querySelector('strong')
      return {formulas:el.querySelectorAll('.katex-display').length,lineBreaks:el.querySelectorAll('br').length,font:parseFloat(getComputedStyle(el).fontSize),bold:Number(getComputedStyle(strong).fontWeight),quoteBorders:['borderTopWidth','borderRightWidth','borderBottomWidth','borderLeftWidth'].map(key=>parseFloat(getComputedStyle(quote)[key])),overflow:getComputedStyle(formula).overflowX,formulaAlign:getComputedStyle(formula).textAlign,fits:el.scrollWidth<=el.clientWidth+1,pageFits:document.documentElement.scrollWidth<=innerWidth,errors:el.querySelectorAll('.katex-error').length,boxed:el.innerHTML.includes('\\boxed'),longFormulaScrollable:[...el.querySelectorAll('.katex-display')].some(f=>f.scrollWidth>f.clientWidth)}
     })
+    const reading = await page.$eval(selector, el => {
+      const style = query => getComputedStyle(el.querySelector(query))
+      const table = el.querySelector('table')
+      const notes = el.querySelectorAll('table')[1]
+      const cell = table.querySelector('td:nth-child(2)')
+      const range = document.createRange()
+      range.selectNodeContents(cell)
+      table.scrollLeft = 50
+      const moved = table.scrollLeft > 0
+      table.scrollLeft = 0
+      return {
+        leading: ['p','li'].map(tag => parseFloat(style(tag).lineHeight) / parseFloat(style(tag).fontSize)),
+        headings: ['h1','h2','h3','h4','h5','h6'].map(tag => parseFloat(style(tag).fontSize)),
+        weights: ['h1','h2','h3','h4','h5','h6','th','td','strong'].map(tag => Number(style(tag).fontWeight)),
+        cell: [style('td').fontSize,style('td').padding,style('th').borderBottomWidth],
+        markers: ['ol li','ul li'].map(tag => style(tag).listStyleType),
+        lines: range.getClientRects().length,
+        wideOverflow: table.scrollWidth - table.clientWidth,
+        notesOverflow: notes.scrollWidth - notes.clientWidth,
+        math: notes.querySelectorAll('td .katex').length,
+        moved,
+      }
+    })
+    assert.deepEqual(reading.leading, [1.75,1.75])
+    assert.deepEqual(reading.headings, width <= 768 ? [23,20,18,17,16,15] : [26,22,20,18,16,15])
+    assert.deepEqual(reading.weights, [700,700,600,600,600,600,700,400,700])
+    assert.deepEqual(reading.cell, width <= 768 ? ['14px','8px 10px','1px'] : ['15px','10px 14px','1px'])
+    assert.deepEqual(reading.markers, ['decimal','disc'])
+    assert.equal(reading.lines, 1)
+    assert.equal(reading.math, 1)
+    assert.equal(reading.notesOverflow, 0, JSON.stringify({width, reading}))
+    if (width >= 1280) assert.equal(reading.wideOverflow, 0, JSON.stringify({width, reading}))
+    if (width <= 390) assert.ok(reading.moved, 'wide table scrolls independently')
     assert.equal(result.formulas,4)
     assert.ok(result.lineBreaks>=1,'authored line breaks survive')
     assert.ok(result.font>=16,'phone and desktop copy stays readable')
