@@ -15,7 +15,7 @@ import {
   normalizeFrozenCorrectionAnswer,
   readTestCenterFrozenQuestions,
   readTestCenterRequiredCorrections,
-} from '../../correction/adapters/test-center-correction-scope'
+} from '../../../common/test-center-correction-scope'
 import {
   projectReviewSchedule,
   reviewLocalDate,
