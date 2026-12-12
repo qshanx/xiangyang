@@ -4947,14 +4947,18 @@ model WrongQuestionReview {
   reviewResult    Int      @map("review_result") // 0=又错了 1=做对了 2=待确认
   submittedAnswer String?  @map("submitted_answer") @db.Text
   reflectionFeedback Json? @map("reflection_feedback")
+  testCenterAttemptId String? @map("test_center_attempt_id") @db.Uuid
+  testCenterQuestionId String? @map("test_center_question_id") @db.Uuid
   durationSeconds Int?     @map("duration_seconds")
   createdAt       DateTime @default(now()) @map("created_at")
 
   wrongQuestion WrongQuestion @relation(fields: [wrongQuestionId], references: [id], onDelete: Cascade)
   user          User          @relation(fields: [userId], references: [id])
+  testCenterAttempt TestCenterAttempt? @relation(fields: [testCenterAttemptId], references: [id], onDelete: Restrict)
 
   @@index([wrongQuestionId])
   @@index([userId, createdAt])
+  @@index([testCenterAttemptId, testCenterQuestionId, id], map: "wrong_question_reviews_test_center_scope_idx")
   @@map("wrong_question_reviews")
   @@schema("public")
 }
@@ -5651,6 +5655,7 @@ model TestCenterAttempt {
   reviewer        User? @relation("TestCenterAttemptReviewer", fields: [reviewerId], references: [id], onDelete: Restrict)
   task            TestCenterTask @relation(fields: [taskId], references: [id], onDelete: Restrict)
   assets          TestCenterAsset[]
+  correctionReviews WrongQuestionReview[]
   @@unique([taskId, studentId])
   @@index([studentId, state])
   @@map("test_center_attempts")

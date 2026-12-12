@@ -1403,14 +1403,14 @@ export class StudentController {
   @Post('wrong-questions/:id/review')
   async reviewWrongQuestion(
     @Param('id', ParseIntPipe) id: number,
-    @Body() body: Pick<SubmitCorrectionCommand, 'answer' | 'durationSeconds' | 'review' | 'reflection'>,
+    @Body() body: Pick<SubmitCorrectionCommand, 'answer' | 'durationSeconds' | 'review' | 'reflection' | 'testCenter'>,
     @Req() req: any,
   ) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
       throw new BadRequestException('请先提交订正答案')
     }
     const requestId = this.readLearningHeader(req, 'x-request-id') || randomUUID()
-    const idempotencyKey = body.review === undefined && body.reflection === undefined
+    const idempotencyKey = body.review === undefined && body.reflection === undefined && body.testCenter === undefined
       ? this.readLearningHeader(req, 'idempotency-key') || requestId
       : this.requireIdempotencyKey(req)
     const command: SubmitCorrectionCommand = {
@@ -1429,6 +1429,7 @@ export class StudentController {
         : { durationSeconds: body.durationSeconds }),
       ...(body.review === undefined ? {} : { review: body.review }),
       ...(body.reflection === undefined ? {} : { reflection: body.reflection }),
+      ...(body.testCenter === undefined ? {} : { testCenter: body.testCenter }),
     }
     try {
       const outcome = await this.learningUnit.execute(command)

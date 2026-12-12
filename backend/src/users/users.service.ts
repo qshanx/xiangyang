@@ -42,8 +42,7 @@ export class UsersService {
   constructor(@Inject('PRISMA') private readonly prisma: PrismaClient) {}
 
   /** 移除敏感字段（password、tokenVersion） */
-  private sanitizeUser(user: any) {
-    if (!user) return user
+  private sanitizeUser<T extends { password: string; tokenVersion: number }>(user: T) {
     const { password, tokenVersion, ...safe } = user
     return safe
   }
@@ -114,7 +113,10 @@ export class UsersService {
     const existing = await this.prisma.user.findUnique({ where: { username: dto.username } })
     if (existing) throw new BadRequestException('用户名已存在')
     const hashed = bcrypt.hashSync(dto.password, 10)
-    return this.prisma.user.create({ data: { username: dto.username, password: hashed, name: dto.name, phone: dto.phone || null, status: dto.status ?? 1 } })
+    const user = await this.prisma.user.create({
+      data: { username: dto.username, password: hashed, name: dto.name, phone: dto.phone || null, status: dto.status ?? 1 },
+    })
+    return this.sanitizeUser(user)
   }
 
   async update(id: number, dto: UpdateUserDto) {

@@ -20,9 +20,9 @@ import { type DialogueAssessment, DIALOGUE_PRACTICE_PROMPT, WRONG_QUESTION_ANSWE
 import { readCoachCard, validateCoachAnswer, type CoachTask } from './wrong-question-card-protocol'
 import { checkedOptionAnswer, gradeObjectivePractice, objectiveDialogueQuestion, objectivePracticeType, objectivePracticeVerification, objectiveStemRequiresReason, readObjectiveReference, savedObjectivePracticeAnswer } from './objective-practice-grading'
 import { callIdentity, recordAiCall, measureAiCall, type CallIdentity, type CallObservation } from '../ai-models/ai-call-metrics'
-import { Inject, Injectable, Logger, NotFoundException, Optional, ConflictException } from '@nestjs/common'
+import { Inject, Injectable, Logger, NotFoundException, Optional, ConflictException, ServiceUnavailableException } from '@nestjs/common'
 import { createHash, randomUUID } from 'node:crypto'
-import { PrismaClient, type Prisma } from '@prisma/client'
+import { PrismaClient, type AiModel, type Prisma } from '@prisma/client'
 import { AdapterRegistry } from '../ai-models/adapters/adapter-registry'
 import { requestsPracticeHint, WRONG_PRACTICE_HINT, WRONG_QUESTION_AGENT_PRESENTATION_RULES, WRONG_QUESTION_CHAT_DIAGRAM_PROMPT, WRONG_QUESTION_FREE_DISCUSSION_PROMPT, WRONG_QUESTION_PRESENTATION_RULES, WRONG_QUESTION_LEARNING_MAP_PROMPT, WRONG_QUESTION_LEARNING_MAP_DIAGRAM_PROMPT, WRONG_QUESTION_LEARNING_MAP_STREAM_PROMPT, FIXED_WRONG_QUESTION_GUIDANCE, FIXED_WRONG_QUESTION_RECOGNITION, PHOTO_STUDY_RECOGNITION, PHOTO_ORIGINAL_ANSWER_RULE, PHOTO_STUDY_SOURCE_RECOGNITION, PHOTO_STUDY_IMAGE_REFERENCE_PROMPT, PHOTO_STUDY_INDEPENDENT_REFERENCE_PROMPT, PHOTO_STUDY_TASK_BOUNDARY_RULES, FIXED_WRONG_QUESTION_VARIANTS, WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA } from './wrong-question-coach-instructions'
 import { readTeachBack, type WrongQuestionTeachBack } from './wrong-question-teachback-assessment'
@@ -223,19 +223,46 @@ export class StudentWrongQuestionAiAnalysisService {
 
     const prompt = this.buildPrompt(user?.name || '同学', input)
     try {
-      const alias = this.gatewayRouting.resolve({ provider: model.provider, modelCode: model.modelCode })
-      const content = await measureAiCall(this.prisma, callIdentity('analysis', model, !!alias), async () => {
-      const answer = await this.requests.complete({ model, messages: [{ role: 'user', content: prompt }], maxTokens: 2048, temperature: 0.7, purpose: 'generation' })
-      if (!answer.trim()) throw new WrongQuestionAnalysisUnavailableError('AI 分析生成失败', 'empty_content')
-      return answer
-      })
-      return { analysis: content.trim() }
+      return { analysis: await this.completeAnalysis(model, prompt) }
     } catch (error: any) {
       if (error instanceof WrongQuestionAnalysisUnavailableError) {
         return { analysis: error.message }
       }
       return { analysis: `AI 分析暂时不可用：${error?.message || String(error)}` }
     }
+  }
+
+  async explainPublishedTestQuestion(input: WrongQuestionAnalysisInput & {
+    earnedCenti: number
+    maxCenti: number
+    hasQuestionImage: boolean
+    hasAnswerImage: boolean
+  }, signal?: AbortSignal) {
+    const context = [
+      this.buildPrompt('', input),
+      `【本次已公布得分】${input.earnedCenti / 100} / ${input.maxCenti / 100}。讲解须遵循公布结果，证据不足时说明，不能重新判分。`,
+      ...(input.hasQuestionImage ? ['题目有配图，图像未提供给模型。请依据文字和标准解析，无法核对图形时说明。'] : []),
+      ...(input.hasAnswerImage ? ['原作答包含手写附件，附件内容未提供给模型。不要推断手写作答过程。'] : []),
+    ].join('\n')
+    try {
+      const model = (await this.uploadedCoachModels())[0]
+      if (model) return { analysis: await this.completeAnalysis(model, context, signal) }
+    } catch {
+      // A failed lookup or provider call gives the same retryable response.
+    }
+    throw new ServiceUnavailableException('AI 教练暂时无法讲解，请重试。')
+  }
+
+  private async completeAnalysis(model: AiModel, prompt: string, signal?: AbortSignal) {
+    const alias = this.gatewayRouting.resolve({ provider: model.provider, modelCode: model.modelCode })
+    return measureAiCall(this.prisma, callIdentity('analysis', model, !!alias), async () => {
+      const answer = await this.requests.complete({
+        model, messages: [{ role: 'user', content: prompt }], maxTokens: 2048,
+        temperature: 0.7, purpose: 'generation', signal,
+      })
+      if (!answer.trim()) throw new WrongQuestionAnalysisUnavailableError('AI 分析生成失败', 'empty_content')
+      return answer.trim()
+    }, signal)
   }
 
   /** Sends the original image to the configured GPT/Kimi-compatible model through the existing Chat Gateway. */
@@ -2000,7 +2027,7 @@ export class StudentWrongQuestionAiAnalysisService {
     }
     const questionType = typeLabels[input.questionType || ''] || input.questionType || '题目'
     const lines = [
-      `你是一个耐心的初中学科老师。请为${studentName}同学做这道${questionType}的个性化错题分析。`,
+      `你是一个耐心的初中学科老师。请为${studentName ? studentName + '同学' : '学生'}做这道${questionType}的个性化错题分析。`,
       WRONG_QUESTION_ANSWER_VERIFICATION_RULES,
       TEACHING_PRESENTATION_RULES,
       WRONG_QUESTION_PRESENTATION_RULES,

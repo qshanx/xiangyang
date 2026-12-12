@@ -32,6 +32,9 @@ export class InMemoryCorrectionAttemptProcessor implements CorrectionAttemptProc
   }
 
   async submit(request: CorrectionAttemptRequest): Promise<CorrectionAttemptResult> {
+    if (request.testCenter) {
+      throw new LearningCoreError('dependency_unavailable', '测试订正暂不可用')
+    }
     if (request.reflection) {
       throw new LearningCoreError('dependency_unavailable', '错题复盘暂时不可用')
     }
