@@ -335,6 +335,49 @@ test('configuration reuse binds repository-wide inputs, backend locks, tools and
   } finally { f.cleanup() }
 })
 
+test('configuration binds internal skill links and rejects unrelated targets', async () => {
+  const f = fixture()
+  try {
+    f.put('backend/node_modules/.package-lock.json', '{}')
+    f.put('scripts/local-ci-config.sh', '# synthetic configuration')
+    f.put('skills/project-skill/SKILL.md', 'first')
+    mkdirSync(join(f.root, '.agents/skills'), { recursive: true })
+    const link = join(f.root, '.agents/skills/project-skill')
+    symlinkSync('../../skills/project-skill', link)
+    const run = () => f.run({}, 'configuration', ['bash', 'scripts/local-ci-config.sh'])
+    assert.equal((await run()).status, 0)
+    assert.match((await run()).output, /^REUSE /)
+    f.put('skills/project-skill/SKILL.md', 'changed')
+    assert.match((await run()).output, /inputs-changed/)
+    assert.equal(f.count(), 2)
+    rmSync(link)
+    symlinkSync('../../frontend', link)
+    assert.match((await run()).output, /unsupported-file/)
+    assert.equal(existsSync(f.record('configuration')), false)
+  } finally { f.cleanup() }
+})
+
+test('configuration strips orphaned Git pairs but preserves active overrides', async () => {
+  const f = fixture()
+  try {
+    f.put('backend/node_modules/.package-lock.json', '{}')
+    f.put('scripts/local-ci-config.sh', '# synthetic configuration')
+    f.put('frontend/scripts/fake-tests.cjs', String.raw`const fs = require('node:fs')
+fs.mkdirSync('.runtime', { recursive: true })
+const keys = Object.keys(process.env).filter(key => /^GIT_CONFIG_(KEY|VALUE)_\d+$/.test(key)).sort()
+fs.appendFileSync('.runtime/config-child', JSON.stringify(keys) + '\n')
+console.log(${JSON.stringify(tap)})
+`)
+    const run = extra => f.run(extra, 'configuration', ['bash', 'scripts/local-ci-config.sh'])
+    const pair = { GIT_CONFIG_KEY_0: 'core.ignorecase', GIT_CONFIG_VALUE_0: 'true' }
+    assert.equal((await run({ ...pair, GIT_CONFIG_VALUE_12: 'unused' })).status, 0)
+    assert.match((await run({})).output, /^REUSE /)
+    assert.match((await run({ ...pair, GIT_CONFIG_COUNT: '1' })).output, /external-input/)
+    assert.deepEqual(readFileSync(join(f.root, '.runtime/config-child'), 'utf8').trim().split('\n').map(JSON.parse),
+      [[], ['GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0']])
+  } finally { f.cleanup() }
+})
+
 test('configuration ignores only release inputs removed before tests', async () => {
   const f = fixture()
   try {

@@ -134,7 +134,7 @@ function snapshot(root, phase, command, env, selectionEnv = env) {
     if (!existsSync(path)) { hash.update(JSON.stringify([file, 'missing'])); continue }
     const stat = lstatSync(path)
     observations.push([file, stat.ino, stat.mtimeMs, stat.ctimeMs])
-    if (backend && stat.isSymbolicLink() && file.startsWith('.agents/skills/')) {
+    if ((configuration || backend) && stat.isSymbolicLink() && file.startsWith('.agents/skills/')) {
       const target = realpathSync(path)
       if (!target.startsWith(join(root, 'skills') + '/') || !files.some(input => join(root, input).startsWith(target + '/'))) return { disabled: 'unsupported-file' }
       // The actual skill files are already hashed from inside the working tree.
@@ -236,6 +236,10 @@ export async function runStage(phase, command, { cwd = process.cwd(), env = proc
   const selectionEnv = env
   if (phase === 'configuration') {
     for (const name of configurationReleaseInputs) delete env[name]
+    // local-ci.sh clears Git's local GIT_CONFIG_COUNT, leaving inert numbered pairs.
+    if (!Object.hasOwn(env, 'GIT_CONFIG_COUNT')) {
+      for (const name of Object.keys(env)) if (/^GIT_CONFIG_(KEY|VALUE)_\d+$/.test(name)) delete env[name]
+    }
     // Configuration commands must not inherit mutable default host Git/npm config.
     // Explicit caller overrides still disable caching in snapshot().
     env = { ...env, PYTHONNOUSERSITE: '1', GIT_ATTR_NOSYSTEM: '1',
