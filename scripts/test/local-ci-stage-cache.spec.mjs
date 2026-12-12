@@ -335,6 +335,32 @@ test('configuration reuse binds repository-wide inputs, backend locks, tools and
   } finally { f.cleanup() }
 })
 
+test('configuration ignores only release inputs removed before tests', async () => {
+  const f = fixture()
+  try {
+    f.put('backend/node_modules/.package-lock.json', '{}')
+    f.put('scripts/local-ci-config.sh', '# synthetic configuration')
+    f.put('frontend/scripts/fake-tests.cjs', String.raw`const fs = require('node:fs')
+fs.mkdirSync('.runtime', { recursive: true })
+const input = { signingPath: Object.hasOwn(process.env, 'LOCAL_CI_SIGNING_KEY_FILE'),
+  trustedPath: Object.hasOwn(process.env, 'LOCAL_CI_TRUSTED_SIGNERS_FILE'),
+  realExternalInput: Object.hasOwn(process.env, 'ISSUE1074_EVIDENCE_PATH') }
+fs.appendFileSync('.runtime/config-child', JSON.stringify(input) + '\n')
+console.log(${JSON.stringify(tap)})
+`)
+    const run = extra => f.run(extra, 'configuration', ['bash', 'scripts/local-ci-config.sh'])
+    assert.equal((await run()).status, 0)
+    const signing = { LOCAL_CI_SIGNING_KEY_FILE: '/synthetic/signing-key', LOCAL_CI_TRUSTED_SIGNERS_FILE: '/synthetic/signers' }
+    assert.match((await run(signing)).output, /^REUSE /)
+    assert.match((await run({ ...signing, ISSUE1074_EVIDENCE_PATH: '/synthetic/external' })).output, /external-input/)
+    const childInputs = readFileSync(join(f.root, '.runtime/config-child'), 'utf8').trim().split('\n').map(JSON.parse)
+    assert.deepEqual(childInputs, [
+      { signingPath: false, trustedPath: false, realExternalInput: false },
+      { signingPath: false, trustedPath: false, realExternalInput: true },
+    ])
+  } finally { f.cleanup() }
+})
+
 test('configuration source selection preserves caller global ignores without reading ignored private links', async () => {
   const f = fixture()
   try {
