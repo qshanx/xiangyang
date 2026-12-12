@@ -52,6 +52,28 @@
   background: transparent;
 }
 @media (min-width: 769px) {
+  :is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(ul:not(.xy-list,.xy-tree) > li > ul) { list-style-type: circle; }
+  :is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(ol:not(.xy-list) > li:has(> :is(ul,ol)) + li) { margin-top: var(--prose-paragraph); }
+  .coach-prose :deep(.answer-table-tools:has(> :is(h2,h3,h4,h5,h6))) { flex-wrap: nowrap; }
+  .coach-prose :deep(.answer-table-tools:not(:first-child):has(> :is(h2,h3,h4,h5,h6))) { margin-top: var(--prose-section); }
+  :is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(.answer-table-tools > :is(h2,h3,h4,h5,h6)) {
+    min-width: 0;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+  }
+  .coach-prose :deep(.answer-table-tools > :is(button,[role="status"])) { white-space: nowrap; }
+  .coach-prose :deep(.answer-table-tools > button:not(:hover,:focus-visible)) { color: var(--color-text-secondary); }
+  /* A block table scrolls locally. Size its inner table to that viewport without fixing any column width. */
+  :is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(table.answer-table:not(.xy-table)) {
+    width: 100%;
+    container-type: inline-size;
+  }
+  .coach-prose :deep(table.answer-table:not(.xy-table)::after) {
+    content: "";
+    display: table-caption;
+    width: 100cqi;
+  }
+  :is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(.answer-table:not(.xy-table) :is(th,td)) { min-width: 6em; }
   :is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(.answer-table:not(.xy-table):not(:has(th:nth-child(5))) th) { min-width: 9.5em; }
 }
 :is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(.answer-table .answer-number) {

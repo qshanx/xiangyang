@@ -74,6 +74,20 @@ for (const wrong of [false, true]) {
       return Math.abs(title.left - box.left) < 2 && Math.abs(copy.right - box.right) < 2
         && Math.abs((title.top + title.bottom - copy.top - copy.bottom) / 2) < 2
     })), true, '标题在左，复制按钮靠齐当前表格右侧')
+    for (const width of [1440, 1024]) {
+      await page.setViewport({ width, height: 1000 })
+      await page.waitForFunction(selector => [...document.querySelectorAll(selector)].every(t =>
+        Math.abs(t.previousElementSibling.getBoundingClientRect().right - t.getBoundingClientRect().right) < 2
+      ), {}, first)
+      const edges = await page.$eval(root, prose => [...prose.querySelectorAll('table')].map(t => ({
+        section: getComputedStyle(t.previousElementSibling).marginTop === getComputedStyle(prose.querySelector(':scope > h3')).marginTop,
+        fits: t.scrollWidth <= t.clientWidth + 1,
+        aligned: Math.abs(t.tHead.getBoundingClientRect().right - prose.getBoundingClientRect().right) < 2,
+      })))
+      assert.ok(edges.every(t => t.section), '带复制入口的标题和同级正文标题使用相同的段前距')
+      assert.ok(edges.every(t => t.fits && t.aligned), `${width}px 下两张短数据表与回答对齐，平均值无需横滚`)
+    }
+    await page.setViewport({ width: 1440, height: 1000 })
     await page.click(buttons)
     assert.equal(await page.evaluate(() => window.pasted), [
       '组别\t第一次\t第二次\t第三次\t最小值\t最大值\t平均值',
@@ -136,13 +150,36 @@ test('表格复制保留显式对齐和带符号数字，公式型单元格按�
   const browser = await puppeteer.launch({ executablePath: CHROME_EXECUTABLE_PATH, headless: true })
   t.after(() => browser.close())
   const { page } = await openCoach(browser, false, [
-    '### 误差记录', '| 项目 | 差值 | 内容 |\n| --- | :---: | --- |\n| 甲 | -2.50 | =1+2 |\n| 乙 | +0.15 | @示例 |',
+    '### 这三组实验中哪些条件保持不变，哪些数值能直接拿来比较，最后如何检验平均值？', '| 项目 | 差值 | 内容 |\n| --- | :---: | --- |\n| 甲 | -2.50 | =1+2 |\n| 乙 | +0.15 | @示例 |',
     '#### 计算过程', '保留所有计算步骤。',
+    '1. **先找单位**\n   - 长度\n   - 面积\n2. 再比较。',
+    '- 长度\n  - 米\n  - 千米',
+    '| 换算规则 | 米 | 厘米 |\n| --- | --- | --- |\n| 小数点向右移动两位，检查单位换算是否正确，然后核对数量级。 | 1.20 | 120 |',
   ].join('\n\n'))
   const root = '.assistant .coach-prose'
   assert.equal(await page.$eval(root + ' td:nth-child(2)', cell => getComputedStyle(cell).textAlign), 'center')
+  await page.setViewport({ width: 1024, height: 960 })
+  const tools = root + ' .answer-table-tools'
+  const besideTitle = () => page.$eval(tools, el => {
+    const title = el.querySelector('h3').getBoundingClientRect(), copy = el.querySelector('button').getBoundingClientRect()
+    return title.right <= copy.left && copy.top < title.bottom && el.scrollWidth <= el.clientWidth + 1
+  })
+  assert.ok(await besideTitle(), '长标题换行时保留右侧复制入口')
+  const widths = await page.$$eval(root + ' table', tables => Array.from(tables[1].rows[0].cells, cell => cell.offsetWidth))
+  assert.ok(widths[0] > widths[1] && widths[0] > widths[2], '首列包含长解释时，按内容分配列宽')
+  const list = await page.$eval(root, el => {
+    const style = selector => getComputedStyle(el.querySelector(selector))
+    return {
+      primary: style(':scope > ul').listStyleType, secondary: style('ul ul').listStyleType,
+      stepGap: parseFloat(style('ol > li + li').marginTop), noteGap: parseFloat(style('ol ul > li + li').marginTop),
+    }
+  })
+  assert.notEqual(list.primary, list.secondary, '两级列表有不同的项目符号')
+  assert.ok(list.stepGap > list.noteGap, '带子项的步骤之间比细节之间留出更多间距')
   assert.equal(await page.$$eval(root + ' details', items => items.length), 0)
   await page.click(root + ' button[aria-label="复制表格"]')
+  await page.waitForSelector(tools + ' [role="status"]:not(:empty)')
+  assert.ok(await besideTitle(), '复制成功提示与标题同列可见，不遮挡操作')
   assert.equal(await page.evaluate(() => window.pasted), "项目\t差值\t内容\n甲\t-2.50\t'=1+2\n乙\t+0.15\t'@示例")
 })
 
