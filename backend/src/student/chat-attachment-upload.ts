@@ -3,6 +3,7 @@ import { randomInt } from 'node:crypto'
 import { constants } from 'node:fs'
 import { mkdir, open, realpath, rm } from 'node:fs/promises'
 import { isAbsolute, join, relative, sep } from 'node:path'
+import { crc32 } from 'node:zlib'
 import { MulterError, type StorageEngine } from 'multer'
 import sharp = require('sharp')
 import { MAX_SOURCE_IMAGE_BYTES, MAX_SOURCE_IMAGE_PIXELS, sourceImageData } from './wrong-question-source-image'
@@ -43,11 +44,30 @@ export function chatAttachmentStorage(documentStorage: StorageEngine): StorageEn
   }
 }
 
+// sourceImageData 已检查签名。即使能解码出像素，原文件也可能缺少完整的数据块或结束块。
+function hasIntactPngChunks(raw: Buffer) {
+  let offset = 8
+  let hasData = false
+  while (offset + 12 <= raw.length) {
+    const length = raw.readUInt32BE(offset)
+    const crcOffset = offset + 8 + length
+    if (crcOffset + 4 > raw.length) return false
+    if (crc32(raw.subarray(offset + 4, crcOffset)) !== raw.readUInt32BE(crcOffset)) return false
+    const type = raw.toString('latin1', offset + 4, offset + 8)
+    if (offset === 8 && (type !== 'IHDR' || length !== 13)) return false
+    if (type === 'IDAT') hasData = true
+    if (type === 'IEND') return hasData && length === 0 && crcOffset + 4 === raw.length
+    offset = crcOffset + 4
+  }
+  return false
+}
+
 export async function saveChatImage(directory: string, mimeType: ChatImageMimeType, raw: Buffer) {
   sourceImageData(mimeType, raw)
   const format = imageFormats[mimeType]
   let bytes: Buffer
   try {
+    if (format === 'png' && !hasIntactPngChunks(raw)) throw Error('incomplete PNG')
     const image = sharp(raw, { limitInputPixels: MAX_SOURCE_IMAGE_PIXELS, failOn: 'warning' })
     const metadata = await image.metadata()
     if (metadata.format !== format || !metadata.width || !metadata.height

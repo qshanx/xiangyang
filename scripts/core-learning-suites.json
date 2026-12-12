@@ -14,6 +14,7 @@
     "test/wrong-question-source-image.spec.ts",
     "test/learning-coach-action.spec.ts",
     "test/llm-learning-coach-prompt.spec.ts",
+    "test/coach-component-presentation.spec.ts",
     "test/student-plain-chat.spec.ts",
     "test/wrong-question-conversation.spec.ts",
     "test/conversation-stream-lifecycle.spec.ts",
@@ -49,6 +50,7 @@
   "browser": [
     "test/coach-agent-ui.browser.integration.spec.mjs",
     "test/ai-coach-formula-layout.browser.integration.spec.mjs",
+    "test/coach-components.browser.integration.spec.mjs",
     "test/desktop-wrongbook.browser.integration.spec.mjs",
     "test/wrongbook-notebooks.browser.integration.spec.mjs",
     "test/wrongbook-subject-archive.browser.integration.spec.mjs",
