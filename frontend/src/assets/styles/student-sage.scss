@@ -93,6 +93,9 @@
   --workspace-muted: #626b65;
   --workspace-line: #e0e8db;
   --workspace-tint: #eaf4e3;
+}
+.app-main-layout[data-student-garden][data-student-style="garden"] .ai-teacher-page,
+.coach-instruction-dialog .instruction-save[data-student-style="garden"] {
   --workspace-green: #3f7a45;
 }
 .app-main-layout[data-student-garden][data-student-style="garden"] .project-session-row.active,
