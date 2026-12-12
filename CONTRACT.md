@@ -91,7 +91,7 @@ Gateway 的 `AI_GATEWAY_MODEL_ROUTES` direct 路由新增可选布尔 `disableTh
 
 `POST /student/photo-study/candidates/:id/edit-answer` 使用 `PHOTO_EDIT_ANSWER_COMMAND_SCHEMA`，仅由本人修改版本 3 的原作答；保留模型原判定，完整单/多选且作答及参考答案均合法时重算对错，其他情况如实标为待判断。更新候选和批次版本，已有学习会话受保护；新客户端负责失败回读。
 
-桌面「识别题目」中已录入且尚无学习会话的整页题，更改原作答须同时提交 `confirmProtectedRevision: true`，否则返回 409。事务保留原作答、原图及原收藏，退役旧候选，创建同源的待核对后继并切换本批次选题引用。后继可返回 `revisionNeedsReview: true`，须通过原 `record` 入口提交 `confirmCorrectedSource: true` 后才进入有效收藏。相同请求回放复用原业务结果，历史候选拒绝新的录入请求。此修订不增加正式错题或作答事实，不要求 schema 迁移。回退应用前保留后继数据与旧历史。
+桌面「识别题目」中已录入为本人收藏的整页题，即使已进入辅导，更改原作答也须同时提交 `confirmProtectedRevision: true`，否则返回 409。事务保留原作答、原图及原收藏，退役旧候选，创建同源的待核对后继并切换本批次选题引用。已有会话仅保留为历史，同事务递增会话版本以拒绝迟到写入。后继不继承原会话或完成状态。未录入的已学题与正式错题不适用此操作。后继可返回 `revisionNeedsReview: true`，须通过原 `record` 入口提交 `confirmCorrectedSource: true` 后才进入有效收藏。相同请求回放复用原业务结果，历史候选拒绝新的录入请求。此修订不增加正式错题或作答事实，不要求 schema 迁移。回退应用前保留后继数据与旧历史。
 
 `POST /student/photo-study/pages/:id/reselect` 使用 `PHOTO_TRANSCRIBE_COMMAND_SCHEMA`。版本 3 批次须先停止目标页识别；重选后保留已录入题，停止展示旧范围内未录入候选，并递增批次版本；重复请求按本人、页面与请求身份回放。新识别以题号、题型、题干及选项完全匹配已有记录时复用，无法确认时不得猜测归属。
 
@@ -874,6 +874,16 @@ P2-A 不表示全部学习事实已迁移。旧练习提交旁路、学生每日
 - 教师首次公布成绩时，从该提交绑定的冻结卷、学生提交答案和教师最终逐题分数生成 `LearnerQuestionAttempt`。来源为 `test_center`，作答事实的 `sourceRef` 为 `test_center:<attemptId>`，错题记录保留 `test-attempt:<attemptId>` 的 `sourceContextRef`。每道题的版本与摘要必须匹配原确认记录。满分、零分、部分得分分别记录，缺答保存 JSON null。
 - 作答事实、公布状态、原错题逻辑和审计同事务。重试同一个已公布提交返回原结果。重新派发有新的提交身份。无法核验旧题版的成绩按原兼容路径公布，审计记录未形成事实的题数。实际写入失败会使公布事务回滚。
 - 无冻结知识点和逐题用时的记录保存零个关联和空用时。本期无画像投影、评分更正、旧已公布数据迁移或新 HTTP 字段。发布应先应用数据库检查迁移再切换后端。回退后端时保留已记录的追加式事实与兼容检查。
+
+<a id="test-center-dispatch-correction"></a>
+
+### 测试中心本次派发订正（#879）
+
+- 学生从本人已公布的测试结果提交订正，沿用 `POST /api/student/wrong-questions/:id/review`、原答案字段和 `Idempotency-Key`，额外传 `testCenter: { attemptId, questionId }`。其中 `questionId` 是当前冻结题的 UUID。正式订正服务确认本人、未撤回、已经公布、该题未满分及与错题本题目一致，再用冻结答案评判。无权访问返回 404，同键不同答案或归属返回 409。
+- 已核实归属与本次 Review 同事务保存。旧错题本提交沿原路径，其 Review 沿原入口读取。派发订正沿用已有 LearningEvidence 格式，保护原首答、成绩、错题本全局状态、回顾安排和知识点掌握。
+- 已公布作答详情的 `corrections` 读取本次冻结题订正状态，本人学生拥有可用的错题引用。已公布的本人任务列表、作答详情与教师逐人进展共用 `correctionState`（`pending` 或 `completed`），公布状态 `state` 保持不变。待订正任务在学生“待完成”中查看结果，通过后归入“已完成”。未公布时无此字段，旧版无该字段时沿用原列表分组。教师派发列表的 `correctionProgress` 统计已完成、待订正和未提交，待复核继续按原作答状态单列。教师仅从本人派发查询此结果。全部题已答且未满分题均通过才计完成。
+- 学生教练讲解使用 `GET/POST /api/student/test-center/attempts/:attemptId/questions/:questionId/coach`。服务端验证本人、未撤回、已公布和本次未满分的冻结题。GET 返回核准题面、原答与得分，POST 直接从同一权威来源构造讲解输入，无需客户端传题目或作答。显示题图及本人原答附件沿既有资产授权，模型仅收到题目和原答的文字、选项、参考和已公布得分，不读取学生附件或私聊。模型不可用时返回 503，学生可原题重试讲解或返回同一题继续订正。讲解不写作答、分数、订正或完成事实。
+- 先加可空归属列、外键和索引，再升级后端与前端。回退时先切回旧前端，再回退后端并保留新列和已记录的 Review，未来恢复版本仍可读回；历史行的归属保持原值。
 
 ## P2-D LearningEvents v1 与事务型 Outbox 契约
 
