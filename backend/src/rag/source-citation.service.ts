@@ -43,6 +43,17 @@ export function isPdfCitation(source: Pick<SourceCitation, 'fileType'>): boolean
   return ['pdf', 'application/pdf'].includes(source.fileType?.toLowerCase())
 }
 
+function disclaimsTextbookEvidence(explanation: string): boolean {
+  const text = explanation.replace(/[*_`]/gu, '').replace(/^[-#>\s]+/u, '')
+  const opening = text.split(/[。！？!?\n；;]/u, 1)[0].trim()
+  // A bare “没有” needs context. A separate topic cannot invalidate an earlier supported answer.
+  const scope = /^(?:没有|没找到|没有找到|未找到|未提及)$/u.test(opening)
+    ? text.split(/[。！？!?\n]\s*(?:至于|另外|另一个问题)/u, 1)[0] : opening
+  if (/不在(?:所选|这本|这册|本册)?(?:教材|课本|本书|书)(?:的?(?:内容|范围)|中|里|内|$)/u.test(scope)) return true
+  return /(?:教材|课本|本书|本册|书中)[中里内上]?(?:并)?(?:没有|没|未)(?:提到|提及|涉及|给出|收录)/u.test(scope)
+    && !/[，,]\s*(?:但|却|不过|而是)/u.test(scope)
+}
+
 export function useSourceCardsForPdfPages(answer: string): string {
   return answer.replace(pdfPageClaim, (_claim, _pages, labels: string) => `教材原页${labels}`)
 }
@@ -450,6 +461,7 @@ export class SourceCitationService {
     const openingSource = verifyPdf && sources.find(source => isPdfExcerpt(source)
       && answer.startsWith(`教材依据：${source.snippet}[${source.citationLabel}]\n\n`))
     const explanation = openingSource ? answer.slice(answer.indexOf('\n\n') + 2) : answer
+    if (policy === 'textbook-pdf' && sources.some(isPdfCitation) && disclaimsTextbookEvidence(explanation)) return []
     if (explicitOnly) {
       const opening = explanation.trim().replace(/^[-*#>\s]+/, '').split(/[。！？\n]/u, 1)[0]
       const refusal = policy === true
