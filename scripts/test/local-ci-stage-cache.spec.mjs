@@ -57,6 +57,48 @@ else console.log(${JSON.stringify(tap)});
   return { root, put, git, env, run, count, record, cleanup: () => rmSync(root, { recursive: true, force: true }) }
 }
 
+test('scoped release retries reuse passed units but execute the failed browser and forced rechecks', async t => {
+  const f = fixture()
+  t.after(f.cleanup)
+  const retry = { LOCAL_CI_FORCE_RUN: '1', LOCAL_CI_REUSE_PASSED_BUSINESS: '1' }
+  assert.equal((await f.run({}, 'frontend', unit)).status, 0)
+  assert.notEqual((await f.run({ CACHE_TEST_FAIL: '1' }, 'browser', browser)).status, 0)
+  assert.match((await f.run(retry, 'frontend', unit)).output, /^REUSE /)
+  assert.match((await f.run(retry, 'browser', browser)).output, /^CACHE MISS /)
+  assert.match((await f.run({ LOCAL_CI_FORCE_RUN: '1' }, 'frontend', unit)).output, /forced-execution/)
+  assert.equal(f.count(), 4)
+})
+
+test('a citation-only change reuses frontend results, never a consumed or unknown server input', async t => {
+  const f = fixture()
+  t.after(f.cleanup)
+  const privateFile = 'backend/src/rag/source-citation.service.ts'
+  f.put(privateFile, 'export const v = 1')
+  let executions = 0
+  const check = async expected => {
+    for (const [phase, command] of [['frontend', unit], ['browser', browser]]) {
+      const result = await f.run({}, phase, command)
+      assert.equal(result.status, 0, result.output)
+      assert.equal(result.output.includes('REUSE '), expected, result.output)
+      if (!expected) executions++
+      assert.equal(f.count(), executions, phase)
+    }
+  }
+  await check(false)
+  f.put(privateFile, 'export const v = 2')
+  await check(true)
+  f.put('backend/src/rag/embedding.service.ts', 'export const embed = 1')
+  await check(false)
+  f.put('backend/src/rag/new-contract.ts', 'export const contract = 1')
+  await check(false)
+  f.put('backend/src/learning-core/public/v1/coach-agent-ui.ts', 'export const version = 2')
+  await check(false)
+  f.put('frontend/test/page.spec.mjs', "import '../../backend/src/rag/source-citation.service.ts'")
+  await check(false)
+  f.put(privateFile, 'export const v = 3')
+  await check(false)
+})
+
 test('unchanged dirty-to-commit input reuses successful execution without issuing a commit proof', async () => {
   const f = fixture()
   try {

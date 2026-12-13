@@ -1,7 +1,7 @@
 // One business CI and one configuration-only CI at a time per user.
 // Same-commit runs also serialize across lanes so a later failure wins.
 // Per-worktree locking in local-ci.sh still prevents overlapping installations.
-import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync, rmSync, readFileSync, realpathSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { spawn, execFile, execFileSync } from 'node:child_process'
@@ -16,7 +16,15 @@ const configurationOnly = ['config', 'docs', 'partial', 'pr-entry', 'ci-queue', 
 const desktopSmoke = scope === 'desktop-smoke' && components.length === 1 && components[0] === 'desktop-smoke'
 const frontendBuildOnly = process.argv[3] === 'scripts/local-ci.sh' && process.argv[4] === '--build' && process.argv[5] === 'frontend' && process.argv.length === 6
 const releasePreparation = scope === 'release-prepare' && process.argv[3] === 'scripts/prepare-release-ci.sh'
-const lane = releasePreparation ? '-release-prepare' : configurationOnly ? '-config' : desktopSmoke ? '-desktop' : frontendBuildOnly ? '-frontend-build' : ''
+// local-release builds an already verified commit in its own checkout. No
+// tests, database, staging service or other worktree's dependencies run here.
+const cacheRoot = process.env.LOCAL_CI_BUILD_CACHE_ROOT
+const releaseBuild = process.argv[2] === 'bash' && process.argv[3] === 'scripts/local-ci.sh' && process.argv[4] === '--build'
+  && ['backend', 'frontend'].includes(process.argv[5]) && process.argv.length === 6
+  && process.cwd().endsWith('/.runtime/local-release/source')
+  && existsSync(resolve('../lock')) && cacheRoot?.endsWith('/.runtime/build-cache') && existsSync(resolve(cacheRoot, '..'))
+  && realpathSync(resolve(cacheRoot, '..')) === resolve(process.cwd(), '../..')
+const lane = releasePreparation ? '-release-prepare' : releaseBuild ? '-release-build' : configurationOnly ? '-config' : desktopSmoke ? '-desktop' : frontendBuildOnly ? '-frontend-build' : ''
 const lock = join(tmpdir(), `xiangyang-ci-${process.getuid()}${lane}.lock`)
 let child
 let ownsLock = false
@@ -86,12 +94,14 @@ for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => stop(signal
 
 async function acquire(lock) {
   let lastNotice = 0
+  const started = performance.now()
   while (!stopping) {
     try {
       mkdirSync(lock, { mode: 0o700 })
       ownsLock = true
       heldLocks.push(lock)
       writeFileSync(join(lock, 'owner.json'), JSON.stringify({ pid: process.pid, cwd: process.cwd() }))
+      if (lastNotice || releaseBuild) console.error(`CI 排队耗时 ${Math.round(performance.now() - started)}ms（${lock}）`)
       break
     } catch (error) {
       if (error.code !== 'EEXIST') throw error
@@ -152,6 +162,7 @@ try {
     if (lockedHead && lockedHead !== git('rev-parse', 'HEAD')) throw Error('排队期间提交变化，请重新运行本地 CI。')
     if (!dirtyDiagnostic && process.argv[3] === 'scripts/local-ci.sh' && (process.argv.includes('--check') || process.argv.includes('--check-browser-file'))
       && !git('status', '--porcelain', '--untracked-files=normal')) diagnosticHead = git('rev-parse', 'HEAD')
+    const started = performance.now()
     child = spawn(process.argv[2], process.argv.slice(3), {
       stdio: 'inherit', detached: true,
       env: { ...process.env, LOCAL_CI_PR: '', LOCAL_CI_SERIALIZED: String(process.pid) },
@@ -162,6 +173,7 @@ try {
     })
     // Cancel the whole process group, including npm, test workers and browsers.
     const childCode = await result
+    if (releaseBuild) console.error(`发布构建执行耗时 ${process.argv[5]} ${Math.round(performance.now() - started)}ms（不含排队）`)
     monitorActive = false
     if (!stopping) process.exitCode = childCode
     // Cancellation already signalled the group; do not kill cleanup it started.
