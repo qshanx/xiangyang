@@ -141,10 +141,42 @@ type WrongQuestionBookStore = {
   }
 }
 
+// First publication writes one fact per learner, submission and frozen question.
+// The legacy counter can include older results with no fact. Never add the two.
+async function reconcileTestErrors(prisma: PrismaClient, userId: number, rows: WrongQuestionRow[]) {
+  if (!rows.some(row => row.sourceType === 'test_center' && row.sourceContextRef && row.errorOccurrenceCount !== null)) return rows
+
+  const counts = await prisma.$queryRaw<Array<{ id: number; context: string; errors: number }>>`
+    SELECT w.id, w.source_context_ref AS context, COUNT(*)::int AS errors
+    FROM wrong_questions w
+    JOIN learner_question_attempts f ON f.learner_id = w.user_id AND f.question_id = w.question_id
+    JOIN test_center_attempts a ON a.student_id = f.learner_id AND f.source_ref = 'test_center:' || a.id
+    JOIN test_center_tasks t ON t.id = a.task_id
+    JOIN test_center_versions v ON v.id = t.version_id
+    JOIN questions q ON q.id = f.question_id
+    WHERE w.user_id = ${userId} AND w.source_type = 'test_center' AND w.photo_superseded_at IS NULL
+      AND f.source_type = 'test_center' AND f.attempt_number = 1 AND a.state = 'published'
+      AND f.outcome IN ('incorrect', 'partial') AND f.earned_score < f.max_score
+      AND q.origin = 'test_center' AND q.content_version = f.question_content_version
+      AND q.content_hash = f.question_content_hash
+      AND q.source_ref = 'test:' || v.paper_id || ':' || v.revision || ':' || (q.content->>'id')
+      AND f.attempt_ref = 'test-attempt:' || a.id || ':question:' || (q.content->>'id')
+    GROUP BY w.id
+    HAVING bool_or(w.source_context_ref = 'test-attempt:' || a.id)
+  `
+  const byId = new Map(counts.map(count => [count.id, count]))
+  return rows.map(row => {
+    const count = byId.get(row.id)
+    if (!count || row.sourceType !== 'test_center' || row.sourceContextRef !== count.context
+      || row.errorOccurrenceCount === null || row.errorOccurrenceCount >= count.errors) return row
+    return { ...row, errorOccurrenceCount: count.errors }
+  })
+}
+
 export function createPrismaWrongQuestionBookStore(prisma: PrismaClient): WrongQuestionBookStore {
   return {
     wrongQuestion: {
-      findMany: args => prisma.wrongQuestion.findMany(args),
+      findMany: async args => reconcileTestErrors(prisma, args.where.userId, await prisma.wrongQuestion.findMany(args)),
       countSummary: args => prisma.wrongQuestion.count(args),
       findNextSummary: args => prisma.wrongQuestion.findFirst(args),
       findReflection: (userId, start, end) => {
