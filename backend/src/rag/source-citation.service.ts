@@ -61,11 +61,12 @@ function textbookCitationText(answer: string, explanation: string): string {
   const contrast = /^[^。！？!?\n；;]*?[，,。！？!?\n；;]\s*(?:但是?|却|不过|而是)/u
     .exec(text.slice(denial.index + denial[0].length))
   if (!contrast) return ''
-  // Ignore punctuation inside complete quotations only while finding the
-  // citation boundary. Keep the answer and its page claims unchanged.
+  // Mask punctuation inside quotes and factorials within expressions only
+  // while locating the boundary. Keep the answer and page claims unchanged.
   const quotations = /“[^“”]*”|‘[^‘’]*’|「[^「」]*」|『[^『』]*』|"[^"]*"|'[^'\n]*'/gu
   const rest = normalizeCitationLabels(contrast.input.slice(contrast[0].length))
     .replace(/(?<=[a-z])['’](?=[a-z])/giu, '')
+    .replace(/(?<=[\da-z)\]}])!+(?=\s*[=≠≈<>≤≥+\-−*/×÷·^)\]}])/giu, ' ')
     .replace(quotations, quote => quote.replace(/[。！？!?\n；;]/gu, ' '))
   const statement = rest.split(/[。！？!?\n；;]/u, 1)[0]
   const guidance = statement.replace(quotations, '')

@@ -296,6 +296,9 @@ test('教材范围外的回答不引用旁支材料，有原文依据的否定�
   assert.deepEqual(choose('教材没有给出结论，但例题采用了配方法求解 [S1]。'), [page])
   assert.deepEqual(choose('教材没有给出结论，但由表格第二行就能得到 12【S1】。'), [page])
   assert.deepEqual(choose('教材没有给出结果，但例题中函数的定义域为 [0,1]。[S1]'), [page])
+  assert.deepEqual(choose('教材没有给出结果，但根据例题可得 5! = 120 [S1]。'), [page])
+  assert.deepEqual(choose('教材没有给出结果，但根据例题可得 (n+1)! / n! = n+1 [S1]。'), [page])
+  assert.deepEqual(choose('教材没有给出结果，但请看第 5 题! 另一个单元有例题 [S1]。'), [])
   assert.deepEqual(choose('教材没有给出结果，但例题中函数的定义域为 [0,1]。[S1] 是另一个单元的导读。'), [])
   assert.deepEqual(choose('教材没有给出开园日期。但可以自行查询。书里的活动有练书法 [S1]。'), [])
   const aside = { ...page, citationLabel: 'S2', chunkId: 11, pageStart: 15, pageEnd: 15 }
