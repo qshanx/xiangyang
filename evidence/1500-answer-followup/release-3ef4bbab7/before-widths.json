@@ -1,0 +1,112 @@
+[
+  {
+    "kind": "learning",
+    "width": 768,
+    "height": 840,
+    "copy": 2,
+    "details": 2,
+    "tables": 2,
+    "hints": false,
+    "textWidth": 736,
+    "scrollWidth": 736
+  },
+  {
+    "kind": "learning",
+    "width": 769,
+    "height": 840,
+    "copy": 2,
+    "details": 2,
+    "tables": 2,
+    "hints": false,
+    "textWidth": 427,
+    "scrollWidth": 427
+  },
+  {
+    "kind": "learning",
+    "width": 900,
+    "height": 500,
+    "copy": 2,
+    "details": 2,
+    "tables": 2,
+    "hints": false,
+    "textWidth": 748,
+    "scrollWidth": 748
+  },
+  {
+    "kind": "learning",
+    "width": 900,
+    "height": 501,
+    "copy": 2,
+    "details": 2,
+    "tables": 2,
+    "hints": false,
+    "textWidth": 558,
+    "scrollWidth": 558
+  },
+  {
+    "kind": "learning",
+    "width": 1440,
+    "height": 1000,
+    "copy": 2,
+    "details": 2,
+    "tables": 2,
+    "hints": false,
+    "textWidth": 748,
+    "scrollWidth": 748
+  },
+  {
+    "kind": "wrong",
+    "width": 768,
+    "height": 840,
+    "copy": 2,
+    "details": 2,
+    "tables": 2,
+    "hints": false,
+    "textWidth": 736,
+    "scrollWidth": 736
+  },
+  {
+    "kind": "wrong",
+    "width": 769,
+    "height": 840,
+    "copy": 2,
+    "details": 2,
+    "tables": 2,
+    "hints": false,
+    "textWidth": 653,
+    "scrollWidth": 653
+  },
+  {
+    "kind": "wrong",
+    "width": 900,
+    "height": 500,
+    "copy": 2,
+    "details": 2,
+    "tables": 2,
+    "hints": false,
+    "textWidth": 518,
+    "scrollWidth": 518
+  },
+  {
+    "kind": "wrong",
+    "width": 900,
+    "height": 501,
+    "copy": 2,
+    "details": 2,
+    "tables": 2,
+    "hints": false,
+    "textWidth": 518,
+    "scrollWidth": 518
+  },
+  {
+    "kind": "wrong",
+    "width": 1440,
+    "height": 1000,
+    "copy": 2,
+    "details": 2,
+    "tables": 2,
+    "hints": false,
+    "textWidth": 748,
+    "scrollWidth": 748
+  }
+]

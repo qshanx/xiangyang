@@ -1,0 +1,40 @@
+{
+  "learning": {
+    "article": [
+      748,
+      748
+    ],
+    "tables": [
+      [
+        748,
+        748
+      ],
+      [
+        748,
+        748
+      ]
+    ],
+    "controls": 2,
+    "optional": 2,
+    "mathErrors": 0
+  },
+  "wrong": {
+    "article": [
+      748,
+      748
+    ],
+    "tables": [
+      [
+        748,
+        748
+      ],
+      [
+        748,
+        748
+      ]
+    ],
+    "controls": 2,
+    "optional": 2,
+    "mathErrors": 0
+  }
+}
