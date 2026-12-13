@@ -18,6 +18,20 @@
     "wrong-question-natural.browser.integration.spec.mjs"
   ],
   "components": {
+    "frontend-course-navigation": {
+      "sources": [
+        "frontend/src/views/student/LearningCourseDetail.vue",
+        "frontend/src/views/student/SelfDirectedLearning.vue"
+      ],
+      "tests": [
+        "course-shelf.spec.mjs",
+        "self-directed-meadow-presentation.spec.mjs"
+      ],
+      "browser": [
+        "self-directed-navigation.browser.integration.spec.mjs",
+        "lesson-animation.browser.integration.spec.mjs"
+      ]
+    },
     "frontend-wrongbook": {
       "sources": [
         "frontend/src/views/student/WrongBook.vue",

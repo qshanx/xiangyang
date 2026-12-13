@@ -145,6 +145,41 @@ test('focused frontend gates retain all shared unit tests and the actual consumi
   assert.ok(!moduleBrowserTests('frontend-wrongbook').includes('test/photo-image-optimization.browser.integration.spec.mjs'))
 })
 
+test('course navigation routes the real shelf tests and retains shared coverage', () => {
+  const files = ['frontend/src/views/student/LearningCourseDetail.vue', 'frontend/src/views/student/SelfDirectedLearning.vue',
+    'frontend/test/self-directed-navigation.browser.integration.spec.mjs']
+  const group = 'frontend-course-navigation'
+  assert.equal(classify(files), group)
+  assert.equal(classify([...files, 'frontend/src/router/index.ts']), 'frontend')
+  assert.equal(classify([...files, 'frontend/src/views/student/NewLearningView.vue']), 'frontend')
+  assert.equal(componentCovers('frontend-wrongbook', group), false)
+  assert.equal(componentCovers('frontend-student-learning', group), true)
+  const unit = moduleTests(group)
+  for (const test of ['course-shelf', 'self-directed-meadow-presentation', 'learning-round', 'student-ai-entry', 'student-practice-entry', 'auth-active-role-session']) {
+    assert.ok(unit.includes('test/' + test + '.spec.mjs'), test)
+    assert.ok(moduleTests('frontend-student-learning').includes('test/' + test + '.spec.mjs'), test)
+  }
+  const browser = moduleBrowserTests(group)
+  for (const test of ['self-directed-navigation', 'lesson-animation', 'photo-session-math']) {
+    const file = 'test/' + test + '.browser.integration.spec.mjs'
+    assert.ok(browser.includes(file), file)
+    assert.ok(moduleBrowserTests('frontend-student-learning').includes(file), file)
+  }
+  assert.ok(!browser.includes('test/photo-inline-study.browser.integration.spec.mjs'))
+  // The formal entry exports all changed files, whereas --check has no diff.
+  const previous = process.env.LOCAL_CI_CHANGED_FILES
+  try {
+    process.env.LOCAL_CI_CHANGED_FILES = JSON.stringify(files)
+    assert.deepEqual(moduleBrowserTests(group), browser)
+    assert.deepEqual(moduleTests(group), unit)
+    process.env.LOCAL_CI_CHANGED_FILES = JSON.stringify([...files, 'frontend/src/utils/aiCoachQuestion.ts'])
+    for (const file of browser) assert.ok(moduleBrowserTests('frontend-student-learning').includes(file), file)
+  } finally {
+    if (previous === undefined) delete process.env.LOCAL_CI_CHANGED_FILES
+    else process.env.LOCAL_CI_CHANGED_FILES = previous
+  }
+})
+
 test('only reviewed source and test ownership narrows a frontend gate', () => {
   const cases = {
     'frontend/src/views/student/WrongBook.vue': 'frontend-wrongbook',
@@ -200,7 +235,7 @@ test('new browser cases are included conservatively and missing browser coverage
     for (const file of moduleTests('frontend-student-learning')) writeFileSync(join(root, 'frontend', file), '')
     const added = 'test/photo-new-interaction.browser.integration.spec.mjs'
     writeFileSync(join(root, 'frontend', added), '')
-    for (const component of ['frontend-student-learning', 'frontend-wrongbook', 'frontend-photo-study', 'frontend-wrong-coach', 'frontend-question-card']) assert.ok(moduleBrowserTests(component, root).includes(added), component)
+    for (const component of ['frontend-student-learning', 'frontend-course-navigation', 'frontend-wrongbook', 'frontend-photo-study', 'frontend-wrong-coach', 'frontend-question-card']) assert.ok(moduleBrowserTests(component, root).includes(added), component)
     rmSync(join(root, 'frontend/test/photo-session-math.browser.integration.spec.mjs'))
     assert.throws(() => moduleTests('frontend-wrongbook', root), /缺失或为空/)
     assert.throws(() => moduleBrowserTests('backend-student-learning', root), /未知/)
