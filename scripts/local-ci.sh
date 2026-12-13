@@ -67,12 +67,12 @@ if [[ "${1:-}" == --check-browser-file && "$#" == 2 ]]; then
   browser_file="$2"
   diagnostic=true
 elif [[ "${1:-}" == --check && "$#" == 2 ]]; then
-  case "$2" in docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|backend-learning-report|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card|browser-postgres|desktop-browser-postgres|photo-desktop-postgres|coach-agent|pr-entry|ci-queue|release-cache|release-flow|desktop-smoke|tree-reuse|learning-report|backend-db-selection) diagnostic=true ;;
+  case "$2" in docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|backend-learning-report|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card|frontend-course-navigation|browser-postgres|desktop-browser-postgres|photo-desktop-postgres|coach-agent|pr-entry|ci-queue|release-cache|release-flow|desktop-smoke|tree-reuse|learning-report|backend-db-selection) diagnostic=true ;;
     *) echo '未知诊断范围。' >&2; exit 2 ;;
   esac
 elif [[ "$#" == 4 && "${1:-}" == --partial && "$3" == --reason && -n "${4//[[:space:]]/}" ]]; then
   # Standing authorization for ordinary changes; scope and reason are recorded.
-  [[ "$2" =~ ^(config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|backend-learning-report|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card)(,(config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|backend-learning-report|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card))*$ ]] || { echo '无效的部分 CI 组件列表。' >&2; exit 2; }
+  [[ "$2" =~ ^(config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|backend-learning-report|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card|frontend-course-navigation)(,(config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|backend-learning-report|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card|frontend-course-navigation))*$ ]] || { echo '无效的部分 CI 组件列表。' >&2; exit 2; }
 elif [[ "$#" == 3 && "${1:-}" == --full && "$2" == --reason && -n "${3//[[:space:]]/}" ]]; then
   : # Explicit, recorded exception to automatic component selection.
 elif [[ "$build_only" == false && "$#" != 0 && !( "$#" == 1 && "$1" == --plan ) ]]; then
@@ -443,7 +443,7 @@ case "$LOCAL_CI_SCOPE" in
     step backend-build node scripts/local-ci-build.mjs backend || true
     ;;
   read-aloud) read_aloud_checks ;;
-  backend-textbook|backend-student-learning|backend-learning-report|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card) module_checks "$LOCAL_CI_SCOPE" ;;
+  backend-textbook|backend-student-learning|backend-learning-report|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card|frontend-course-navigation) module_checks "$LOCAL_CI_SCOPE" ;;
   backend) backend_checks ;;
   browser-postgres)
     install_package backend
@@ -509,7 +509,7 @@ case "$LOCAL_CI_SCOPE" in
           step backend-build node scripts/local-ci-build.mjs backend || true
           ;;
         read-aloud) read_aloud_checks ;;
-        backend-textbook|backend-student-learning|backend-learning-report|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card) module_checks "$component" ;;
+        backend-textbook|backend-student-learning|backend-learning-report|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card|frontend-course-navigation) module_checks "$component" ;;
   backend) backend_checks ;;
         ocr) install_package ocr-service; step ocr npm --prefix ocr-service test || true ;;
         gateway) step gateway npm --prefix ai-gateway test || true ;;

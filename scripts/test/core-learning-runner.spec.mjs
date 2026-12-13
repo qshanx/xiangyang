@@ -167,6 +167,29 @@ test('whole-suite watchdog still rejects unfinished runs and cannot waive a per-
   } finally { rmSync(directory, { recursive: true, force: true }) }
 })
 
+test('timed-out browser with an open fixture exits red before the suite watchdog', t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'browser-leaked-fixture-'))
+  t.after(() => rmSync(cwd, { recursive: true, force: true }))
+  const file = join(cwd, 'hung.mjs')
+  writeFileSync(file, `import test from 'node:test'
+    import { writeFileSync } from 'node:fs'
+    test('lost browser', { timeout: 60 }, async () => {
+      writeFileSync('worker', String(process.pid))
+      const handle = setInterval(() => {}, 1000)
+      setTimeout(() => clearInterval(handle), 5000)
+      await new Promise(() => {})
+    })
+    test('next case still runs', () => writeFileSync('next', 'done'))`)
+  const { success, report, output } = runTests(['--test', '--test-reporter=tap', file], { cwd, name: 'browser', timeout: 3000 })
+  assert.equal(success, false)
+  assert.equal(report.error, undefined, output)
+  assert.equal(report.cancelled, 1)
+  assert.equal(report.passed, 1)
+  assert.match(output, /testTimeoutFailure/)
+  assert.equal(readFileSync(join(cwd, 'next'), 'utf8'), 'done')
+  assert.throws(() => process.kill(Number(readFileSync(join(cwd, 'worker'))), 0), { code: 'ESRCH' })
+})
+
 test('browser core gate includes vocabulary and lesson animation learner journeys', () => {
   const suites = JSON.parse(readFileSync(new URL('../core-learning-suites.json', import.meta.url), 'utf8'))
   assert.ok(suites.browser.includes('test/vocabulary-coach.browser.integration.spec.mjs'))

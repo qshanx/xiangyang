@@ -17,6 +17,9 @@ const orchestrationOnly = new Set([
 const backendCommand = ['bash', 'backend/scripts/test-with-isolated-postgres.sh', '--ci']
 const browserSelectionEnv = ['LOCAL_CI_TEST_FILES', 'LOCAL_CI_BUSINESS_MODULE', 'LOCAL_CI_MODULE_COMPONENTS', 'LOCAL_CI_REUSE_BROWSER_FILE', 'LOCAL_CI_DESKTOP_ONLY', 'LOCAL_CI_DIAGNOSTIC_FILE_REUSE']
 const roots = ['frontend', 'backend/src', 'scripts', 'deploy', '.github', 'docs/acceptance/photo-two-entry']
+// Only the reviewed server-side citation implementation is outside the
+// synthetic HTTP preview. Keep all other backend inputs, including unknowns.
+const citationService = 'backend/src/rag/source-citation.service.ts'
 const excluded = /(^|\/)(?:\.env(?:\.|$)|node_modules(?:\/|$)|dist(?:\/|$)|uploads(?:\/|$)|private-data(?:\/|$)|backups(?:\/|$))|\.(?:pem|key|dump)$/
 // Only known generated evidence layouts are outputs. Keep manifest/images
 // fixtures, unknown result files and executable acceptance scripts bound.
@@ -129,6 +132,9 @@ function snapshot(root, phase, command, env, selectionEnv = env) {
     files.push(...filesBelow(root, 'frontend/dist').sort())
   }
   const hash = createHash('sha256'), observations = []
+  const preview = browser || unitPhases.has(phase)
+  let citationBytes
+  let readsRag = false
   for (const file of files) {
     const path = join(root, file)
     if (!existsSync(path)) { hash.update(JSON.stringify([file, 'missing'])); continue }
@@ -142,9 +148,21 @@ function snapshot(root, phase, command, env, selectionEnv = env) {
       continue
     }
     if (!stat.isFile() || realpathSync(path) !== path) return { disabled: 'unsupported-file' }
+    const bytes = readFileSync(path)
+    // A frontend consumer importing or reading a service opts back into the
+    // broad key. Keep shared declarations, tests, tools and built assets bound.
+    if (preview && file === citationService) {
+      hash.update(JSON.stringify([file, stat.mode & 0o777]))
+      citationBytes = bytes
+      continue
+    }
+    if (preview && /^(?:frontend\/|scripts\/run-core-learning-|backend\/src\/(?:learning-core\/(?:.*\/)?(?:public|diagram)\/|student\/(?:animation|photo-study)\/))/.test(file)
+      && /\.(?:vue|[cm]?[jt]sx?|json|sh)$/.test(file)
+      && /(?:\/rag\/|['"]rag['"]|\bsource-citation\.service\b)/.test(bytes)) readsRag = true
     hash.update(JSON.stringify([file, stat.mode & 0o777, stat.size]))
-    hash.update(readFileSync(path))
+    hash.update(bytes)
   }
+  if (readsRag && citationBytes) hash.update(citationBytes)
   const installed = join(root, configuration || backend ? 'backend/node_modules/.package-lock.json' : 'frontend/node_modules/.package-lock.json')
   if (!existsSync(installed)) return { disabled: 'missing-install-lock' }
   hash.update(readFileSync(installed))
@@ -220,7 +238,8 @@ function successfulLog(output, phase) {
 export async function runStage(phase, command, { cwd = process.cwd(), env = process.env, stdout = process.stdout, stderr = process.stderr } = {}) {
   if (!/^[a-z][a-z0-9-]*$/.test(phase) || !command.length) throw Error('Use phase -- command [arguments]')
   const business = phase === 'backend' || browserPhases.has(phase)
-  const forced = env.LOCAL_CI_FORCE_RUN === '1' && !(business && env.LOCAL_CI_REUSE_PASSED_BUSINESS === '1')
+  const retryPassed = (business || unitPhases.has(phase)) && env.LOCAL_CI_REUSE_PASSED_BUSINESS === '1'
+  const forced = env.LOCAL_CI_FORCE_RUN === '1' && !retryPassed
   env = { ...env }
   delete env.LOCAL_CI_REUSE_PASSED_BUSINESS
   if (business) {
