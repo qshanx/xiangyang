@@ -45,6 +45,7 @@ test('AI coach protects all five high-risk interaction paths', { skip: skipReaso
   })
   try {
     const page = await browser.newPage()
+    page.setDefaultTimeout(9000)
     await page.setViewport({ width: 1440, height: 1000 })
     await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'ai-teacher-interaction-test'))
     await page.setRequestInterception(true)
@@ -53,14 +54,13 @@ test('AI coach protects all five high-risk interaction paths', { skip: skipReaso
     await openCoach(page)
 
     const readableDialogue = await page.$eval('.message-row.assistant', row => {
-      const bubble = row.querySelector('.msg-bubble')
       const text = row.querySelector('.msg-text')
-      const bubbleStyle = getComputedStyle(bubble)
       const textStyle = getComputedStyle(text)
       return {
         fontSize: Number.parseFloat(textStyle.fontSize),
         lineHeight: Number.parseFloat(textStyle.lineHeight),
-        paddingTop: Number.parseFloat(bubbleStyle.paddingTop),
+        textFits: text.getBoundingClientRect().left >= row.getBoundingClientRect().left - 1
+          && text.getBoundingClientRect().right <= row.getBoundingClientRect().right + 1,
         headingFontSize: Number.parseFloat(getComputedStyle(text.querySelector('h2')).fontSize),
         emphasisWeight: Number.parseFloat(getComputedStyle(text.querySelector('strong')).fontWeight),
         paragraphSpacing: Number.parseFloat(getComputedStyle(text.querySelector('p')).marginBottom),
@@ -68,7 +68,7 @@ test('AI coach protects all five high-risk interaction paths', { skip: skipReaso
     })
     assert.ok(readableDialogue.fontSize >= 17, `assistant text is ${readableDialogue.fontSize}px`)
     assert.ok(readableDialogue.lineHeight / readableDialogue.fontSize >= 1.7, `assistant leading is ${readableDialogue.lineHeight}px`)
-    assert.ok(readableDialogue.paddingTop >= 18, `assistant bubble padding is ${readableDialogue.paddingTop}px`)
+    assert.ok(readableDialogue.textFits, 'assistant prose stays inside its row')
     assert.ok(readableDialogue.headingFontSize >= 20, `assistant heading is ${readableDialogue.headingFontSize}px`)
     assert.ok(readableDialogue.emphasisWeight >= 700, `assistant emphasis uses weight ${readableDialogue.emphasisWeight}`)
     assert.ok(readableDialogue.paragraphSpacing >= 14, `assistant paragraph gap is ${readableDialogue.paragraphSpacing}px`)
@@ -78,9 +78,9 @@ test('AI coach protects all five high-risk interaction paths', { skip: skipReaso
       const rect = shell.getBoundingClientRect()
       const style = getComputedStyle(shell)
       return {
-        hasKnowledgeControl: Boolean(toolbar?.querySelector('.selected-kb-bar')),
+        hasKnowledgeControl: Boolean(toolbar?.querySelector('button.material-tool')),
         hasModelControl: Boolean(toolbar?.querySelector('.model-selector-row')),
-        hasInput: Boolean(shell.querySelector('.input-row')),
+        hasInput: Boolean(shell.querySelector('textarea.chat-input')),
         borderRadius: Number.parseFloat(style.borderRadius),
         width: rect.width,
       }
@@ -89,16 +89,16 @@ test('AI coach protects all five high-risk interaction paths', { skip: skipReaso
     assert.deepEqual(desktopComposer.hasModelControl, true)
     assert.deepEqual(desktopComposer.hasInput, true)
     assert.equal(desktopComposer.borderRadius >= 14, true)
-    assert.equal(desktopComposer.width <= 920, true)
+    assert.equal(desktopComposer.width <= 960, true)
     const composerGuidance = await page.$eval('.composer-shell', shell => {
       const upload = shell.querySelector('.upload-btn')
       const send = shell.querySelector('.send-btn')
-      const hint = shell.querySelector('.chat-input-hint')
+      const input = shell.querySelector('textarea.chat-input')
       return {
         uploadCopy: upload?.textContent?.trim(),
         uploadLabel: upload?.getAttribute('aria-label'),
         uploadWidth: upload?.getBoundingClientRect().width,
-        shortcut: hint?.textContent?.trim(),
+        shortcut: input.title,
         sendDisabled: send?.hasAttribute('disabled'),
         sendOpacity: getComputedStyle(send).opacity,
       }
@@ -123,13 +123,15 @@ test('AI coach protects all five high-risk interaction paths', { skip: skipReaso
       }
     })
     assert.equal(sidebarEmptyState.listIsEmpty, false)
-    assert.equal(sidebarEmptyState.newChatText, '+ 新建对话')
+    assert.equal(sidebarEmptyState.newChatText, '新建对话')
     assert.equal(sidebarEmptyState.newChatAboveList, true)
     assert.equal(sidebarEmptyState.newChatWithinSidebar, true)
     if (process.env.CAPTURE_SCREENSHOTS) await page.screenshot({ path: `${process.env.CAPTURE_SCREENSHOTS}/ai-coach-composer-desktop.png` })
 
-    await clickButton(page, '+ 新建对话')
-    await page.waitForFunction(() => document.body.innerText.includes('新对话草稿'))
+    await page.click('.sidebar-new-chat')
+    await page.waitForSelector('.welcome-message', { visible: true })
+    assert.equal(await page.$('.message-row.assistant'), null)
+    assert.equal(new URL(page.url()).searchParams.has('session'), false)
     assert.equal(countRequests(requests, 'POST', '/api/student/chat-sessions'), 0, 'starting a draft does not create a server session')
 
     const draftTextarea = await page.waitForSelector('textarea.chat-input')
@@ -139,16 +141,20 @@ test('AI coach protects all five high-risk interaction paths', { skip: skipReaso
     await page.waitForFunction(() => document.body.innerText.includes('模拟回答'))
     assert.equal(countRequests(requests, 'POST', '/api/student/chat-sessions'), 1, 'rapid submit creates exactly one server session')
 
+    assert.equal(countRequests(requests, 'POST', '/api/student/chat-sessions/32/messages/stream'), 1)
     requests.length = 0
     await openCoach(page)
-    await page.waitForSelector('button.kb-remove')
+    await page.click('button.material-tool')
+    await page.waitForSelector('button.kb-remove', { visible: true })
     await page.click('button.kb-remove')
     await page.waitForSelector('.kb-selector-dropdown')
     assert.equal(countSessionMutations(requests), 0, 'removing a knowledge base only stages the change')
-    await clickButton(page, '确认选择（0）')
+    assert.equal(await page.$eval('.kb-save-btn', el => el.textContent.trim()), '确认选择（0）')
+    await page.click('.kb-save-btn')
     await page.waitForFunction(() => document.body.innerText.includes('切换后将创建新对话'))
-    await clickButton(page, '取消')
+    await page.locator('.el-message-box ::-p-aria(取消[role="button"])').click()
     await page.waitForSelector('.el-message-box', { hidden: true })
+    assert.equal(await page.$eval('button.material-tool', el => el.title), knowledgeBase.name)
     assert.equal(countSessionMutations(requests), 0, 'cancelling the warning keeps the current conversation unchanged')
 
     const textarea = await page.waitForSelector('textarea.chat-input')
@@ -172,11 +178,11 @@ test('AI coach protects all five high-risk interaction paths', { skip: skipReaso
     const modelButton = await page.waitForSelector('button.model-selector')
     await modelButton.focus()
     await page.keyboard.press('ArrowDown')
-    await page.waitForSelector('[role="listbox"]')
-    assert.equal(await page.evaluate(() => document.activeElement?.classList.contains('model-item')), true)
+    await page.waitForSelector('#teacher-model-list', { visible: true })
+    await page.waitForFunction(() => document.activeElement?.classList.contains('model-item'))
     await page.keyboard.press('Escape')
     await page.waitForSelector('[role="listbox"]', { hidden: true })
-    assert.equal(await page.evaluate(() => document.activeElement?.classList.contains('model-selector')), true)
+    await page.waitForFunction(() => document.activeElement?.classList.contains('model-selector'))
 
     await modelButton.click()
     const alternativeModel = await page.waitForSelector('button.model-item:nth-child(2)')
@@ -196,16 +202,12 @@ test('AI coach protects all five high-risk interaction paths', { skip: skipReaso
 async function openCoach(page) {
   await page.goto(`${baseUrl}/student/ai-teacher`, { waitUntil: 'domcontentloaded', timeout: 15_000 })
   await page.waitForSelector('.input-area', { timeout: 15_000 })
-  await page.waitForFunction(() => document.body.innerText.includes('关于数学的对话'))
-}
-
-async function clickButton(page, label) {
-  await page.waitForFunction(value => [...document.querySelectorAll('button')].some(button => button.textContent?.trim() === value && getComputedStyle(button).display !== 'none'), {}, label)
-  await page.evaluate(value => {
-    const button = [...document.querySelectorAll('button')].find(item => item.textContent?.trim() === value && getComputedStyle(item).display !== 'none')
-    if (!(button instanceof HTMLButtonElement)) throw new Error(`button not found: ${value}`)
-    button.click()
-  }, label)
+  await page.waitForSelector('.welcome-message', { visible: true })
+  await page.waitForSelector('.conv-select', { visible: true })
+  assert.equal(await page.$('.message-row.assistant'), null)
+  await page.click('.conv-select')
+  await page.waitForSelector('.message-row.assistant .msg-text h2', { visible: true })
+  assert.equal(new URL(page.url()).searchParams.get('session'), '31')
 }
 
 function countRequests(requests, method, path) {
@@ -213,7 +215,7 @@ function countRequests(requests, method, path) {
 }
 
 function countSessionMutations(requests) {
-  return requests.filter(request => request.path.startsWith('/api/student/chat-sessions') && ['POST', 'PATCH', 'PUT', 'DELETE'].includes(request.method)).length
+  return requests.filter(request => request.path.startsWith('/api/student/chat-sessions') && !request.path.endsWith('/latency') && ['POST', 'PATCH', 'PUT', 'DELETE'].includes(request.method)).length
 }
 
 function countMessageRequests(requests) {
@@ -238,9 +240,14 @@ async function mockApi(request, requests) {
     { name: '数学', isActive: true },
     { name: '英语', isActive: true },
   ]
-  else if (path === '/api/student/knowledge-bases') data = [knowledgeBase]
-  else if (path === '/api/student/chat-sessions' && method === 'GET') data = url.searchParams.get('subject') === '英语' ? [] : [session]
-  else if (path === '/api/student/chat-sessions' && method === 'POST') data = { ...session, id: 32, title: '首次提问', totalMessages: 0 }
+  else if (path === '/api/student/learning-materials') data = {
+    materials: [{ contentRef: 'knowledge-base:11', title: knowledgeBase.name, subject: knowledgeBase.subjectName, grade: knowledgeBase.gradeName, textbook: knowledgeBase.textbookName, studentUsable: true }],
+  }
+  else if (path === '/api/student/chat-sessions') {
+    const created = { ...session, id: 32, title: '首次提问', totalMessages: 0 }
+    if (method === 'POST') data = created
+    else data = countRequests(requests, 'POST', path) ? [created, session] : [session]
+  }
   else if (path === '/api/student/chat-sessions/31/messages') data = [{ id: 81, role: 'assistant', content: '## 先抓住今天的重点\n\n**因式分解**就是把一个多项式写成几个因式相乘的形式。\n\n- 先找每一项都有的部分\n- 再检查括号里的式子是否正确' }]
   else if (path === '/api/student/chat-sessions/32/messages/stream') {
     return request.respond({
@@ -258,7 +265,7 @@ async function mockApi(request, requests) {
   return request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
 }
 
-test('book-blue coach preserves readable layouts, both drawers and the shared site theme', { skip: skipReason, timeout: 40_000 }, async () => {
+test('coach history collapses and reopens without changing readable text or the site theme', { skip: skipReason, timeout: 40_000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
   try {
@@ -276,21 +283,21 @@ test('book-blue coach preserves readable layouts, both drawers and the shared si
       workspace: document.querySelector('.main-area').getBoundingClientRect().width,
       history: document.querySelector('.conversation-sidebar').getBoundingClientRect().width,
       text: getComputedStyle(document.querySelector('.msg-text')).fontSize,
-      blue: getComputedStyle(document.querySelector('.ai-teacher-page')).getPropertyValue('--coach-accent').trim(),
+      accent: getComputedStyle(document.querySelector('.ai-teacher-page')).getPropertyValue('--coach-accent').trim(),
       globalPrimary: getComputedStyle(document.documentElement).getPropertyValue('--color-primary').trim(),
     }))
     assert.equal(style.hasGlobalNav, false)
     assert.equal(style.hasTopbar, false)
     assert.equal(style.workspace, 1440)
-    assert.equal(style.history, 244)
+    assert.equal(style.history, 248)
     assert.equal(style.text, '17px')
-    assert.equal(style.blue, '#2786b7')
+    assert.equal(style.accent, '#397b3e')
     assert.equal(style.globalPrimary.toLowerCase(), '#ff9500', 'the rest of the site keeps its orange brand')
     await page.click('.history-collapse')
     assert.equal(await page.$eval('.conversation-sidebar', e => getComputedStyle(e).display), 'none')
     await page.click('.history-expand')
     assert.notEqual(await page.$eval('.conversation-sidebar', e => getComputedStyle(e).display), 'none')
-    if (process.env.CAPTURE_SCREENSHOTS) await page.screenshot({ path: `${process.env.CAPTURE_SCREENSHOTS}/book-blue-desktop.png` })
+    if (process.env.CAPTURE_SCREENSHOTS) await page.screenshot({ path: `${process.env.CAPTURE_SCREENSHOTS}/coach-history-desktop.png` })
     for (const width of [1024]) {
       await page.setViewport({ width, height: 844 })
       await page.waitForFunction(() => document.querySelector('.send-btn').getBoundingClientRect().bottom <= innerHeight)
@@ -310,9 +317,7 @@ test('book-blue coach preserves readable layouts, both drawers and the shared si
 })
 
 
-// Controlled API fixture: proves the real page's short-URL navigation contract,
-// not PDF rendering or production authorization. Real PDF/Range is checked online.
-test('coach citation opens a short-lived same-version source URL and returns on five widths without a whole-file Blob request', { skip: skipReason, timeout: 60_000 }, async () => {
+test('coach citation previews its same-version page in place, restores after refresh and never fetches the whole PDF', { skip: skipReason, timeout: 35_000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
   const hash = 'a'.repeat(64)
@@ -326,62 +331,48 @@ test('coach citation opens a short-lived same-version source URL and returns on 
       await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'synthetic-coach-source-test'))
       const requests = [], errors = []
       page.on('pageerror', error => errors.push(error.message))
-      let preparePopup
-      const popupReady = new Promise(resolve => { preparePopup = resolve })
-      const onTarget = async target => {
-        if (target.type() !== 'page') return
-        const popup = await target.page()
-        if (!popup || popup === page) return
-        browser.off('targetcreated', onTarget)
-        await popup.setRequestInterception(true)
-        popup.on('request', request => {
-          const url = new URL(request.url())
-          requests.push({ method: request.method(), path: url.pathname, query: [...url.searchParams] })
-          if (url.pathname === '/api/student/source-files/46') {
-            return void request.respond({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Synthetic source navigation</title><p>Navigation fixture only.</p>' })
-          }
-          return void request.continue()
-        })
-        preparePopup(popup)
-      }
-      browser.on('targetcreated', onTarget)
+      const pageRequests = []
+      const popups = []
+      page.on('popup', popup => popups.push(popup))
       await page.setRequestInterception(true)
       page.on('request', request => {
         const url = new URL(request.url())
         if (url.pathname === '/api/student/chat-sessions/31/messages') {
           return void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: [{ id: 81, role: 'assistant', content: '三角形有三条边。', sources: [{ citationLabel: 'S1', documentId: 46, chunkId: 8, documentVersionId: 19, documentVersionRef: 'document-version:46:2', fileHash: hash, documentName: '合成数学教材.pdf', fileType: 'pdf', pageStart: 7, pageEnd: 7, snippet: '合成来源' }] }] }) })
         }
-        if (url.pathname === '/api/student/sources/46/access-url') {
-          requests.push({ method: request.method(), path: url.pathname, query: [...url.searchParams] })
-          return void popupReady.then(() => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: { url: '/api/student/source-files/46?ticket=synthetic-range-ticket', expiresInSeconds: 300 } }) }))
+        if (url.pathname === '/api/student/sources/46/pages/7') {
+          pageRequests.push({ method: request.method(), query: Object.fromEntries(url.searchParams) })
+          const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4n0AAAAASUVORK5CYII=', 'base64')
+          return void request.respond({ status: 200, contentType: 'image/png', body: image })
         }
         return void mockApi(request, requests)
       })
       await page.goto(`${baseUrl}/student/ai-teacher?session=31`, { waitUntil: 'domcontentloaded', timeout: 15_000 })
       await page.waitForSelector('.source-card', { visible: true })
       await page.screenshot({ path: join(evidence, `coach-source-before-${width}.png`) })
-      await page.click('.source-card')
-      const popup = await popupReady
-      await popup.setViewport({ width, height: 844 })
-      await popup.waitForFunction(() => location.pathname === '/api/student/source-files/46' && location.hash === '#page=7', { timeout: 10_000 })
-      await popup.screenshot({ path: join(evidence, `coach-source-open-${width}.png`) })
-      assert.equal(requests.filter(item => item.path === '/api/student/learning-sources/file').length, 0, `no entire PDF Blob fetch at ${width}px`)
-      const access = requests.filter(item => item.path === '/api/student/sources/46/access-url')
-      assert.equal(access.length, 1)
-      assert.deepEqual(Object.fromEntries(access[0].query), { fileHash: hash, documentVersionId: '19' })
-      assert.equal(requests.filter(item => item.path === '/api/student/source-files/46').length, 1)
-      await popup.close()
-      await page.bringToFront()
-      assert.equal(new URL(page.url()).searchParams.get('session'), '31')
-      assert.equal(await page.$eval('.chat-input', input => input.value), '')
-      assert.equal(await page.$eval('.source-card', card => card.textContent.includes('合成数学教材.pdf')), true)
-      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+      for (const reload of [false, true]) {
+        if (reload) await page.reload({ waitUntil: 'domcontentloaded' })
+        await page.waitForSelector('.source-card', { visible: true })
+        await page.click('.source-card')
+        await page.waitForFunction(() => document.querySelector('.coach-source-page-image')?.naturalWidth > 0, { timeout: 5000 })
+        if (!reload) await page.screenshot({ path: join(evidence, `coach-source-open-${width}.png`) })
+        await page.locator('aria/关闭原页预览').click()
+        await page.waitForSelector('.coach-source-page-image', { hidden: true })
+        assert.equal(new URL(page.url()).searchParams.get('session'), '31')
+        assert.equal(await page.$eval('.chat-input', input => input.value), '')
+        assert.match(await page.$eval('.source-card', card => card.textContent), /合成数学教材\.pdf/)
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+        assert.equal(pageRequests.length, reload ? 2 : 1)
+      }
+      for (const item of pageRequests) assert.deepEqual(item, { method: 'GET', query: { fileHash: hash, documentVersionId: '19' } })
+      assert.deepEqual(requests.filter(({ path }) => path.includes('/source-files/') || path.endsWith('/access-url') || path.endsWith('/learning-sources/file')), [])
+      assert.equal(popups.length, 0)
       assert.deepEqual(errors, [])
       await page.screenshot({ path: join(evidence, `coach-source-return-${width}.png`) })
-      results.push({ width, height: 844, synthetic: true, requestedDocument: 46, requestedVersion: '19', sourcePage: 7, accessRequests: access.length, wholeFileRequests: requests.filter(item => item.path === '/api/student/learning-sources/file').length, returnedSession: new URL(page.url()).searchParams.get('session'), horizontalOverflow: false, errors })
+      results.push({ width, page: 7, requests: pageRequests.length, reload: true, errors })
       await page.close()
     }
-    await writeFile(join(evidence, 'results.json'), JSON.stringify({ synthetic: true, proves: 'real Vue page source URL navigation; fixture is HTML, not PDF decoding or production authorization', results }, null, 2))
+    await writeFile(join(evidence, 'results.json'), JSON.stringify({ synthetic: true, proves: 'in-page image preview with a synthetic page and version; no production authorization', results }, null, 2))
   } finally { await browser.close() }
 })
 
