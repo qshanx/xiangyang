@@ -57,10 +57,11 @@ function disclaimsTextbookEvidence(explanation: string): boolean {
   const contrast = /^[^。！？!?\n；;]*?[，,。！？!?\n；;]\s*(?:但|却|不过|而是)([^。！？!?\n；;]+)/u
     .exec(text.slice(denial.index + denial[0].length))?.[1]
   if (!contrast || /官网|官方网站|网上查|上网搜/u.test(contrast)) return true
-  if (/(?:没有|并未|未能|不能|无法)(?:直接)?(?:说明|推导|给出|提供|找到|查到|证明|提到)/u.test(contrast)) return true
   const mentionsSource = /(?:例题|例子|实例|示例|课文|教材|课本|本书|书中|原文|文中|图中|表中|定理|公式)/u.test(contrast)
-  const usesSource = /(?:根据|依据|可知|可得|推导|推断|推出|算出|说明|展示|表明|列举|举例|给出|提到|记载|写道|指出|证明|原文(?:是|为|[:：]))/u.test(contrast)
-  return !(mentionsSource && usesSource)
+  // Only negation of the attribution itself counts. In “例题证明了…无法推导”,
+  // the later negation belongs to the conclusion, not to the example.
+  const attribution = /(没有|没|并未|未能|未|不能|无法)?(?:直接|明确)?(?:根据|依据|可知|可得|推导|推断|推出|算出|说明|展示|表明|列举|举例|给出|提供|提到|记载|写道|指出|证明|原文(?:是|为|[:：]))/u.exec(contrast)
+  return !mentionsSource || !attribution || Boolean(attribution[1])
 }
 
 export function useSourceCardsForPdfPages(answer: string): string {
