@@ -517,6 +517,39 @@ test('普通选书问答保存实际引用的同版 PDF 原页，不保存与正
   assert.deepEqual(f.messages.at(-1).sources, candidates.slice(1))
 })
 
+test('八上英语首问有依据，教材外追问附带旁支编号时完成帧与重读都只保留首问来源', async () => {
+  const f = createFixture(true)
+  const citations = new SourceCitationService(f.prisma)
+  const pages = [10, 11, 112].map((page, index) => ({
+    citationLabel: `S${index + 1}`, knowledgeBaseId: 11, knowledgeBaseName: '合成八上英语',
+    documentId: 21, documentVersionId: 7, chunkId: 51 + index, documentName: '合成教材.pdf',
+    fileType: 'pdf', fileHash: 'a'.repeat(64), pageStart: page, pageEnd: page,
+    snippet: ['Unit 1 A Fresh Start', 'We practice calligraphy.', 'Listening Scripts'][index],
+  }))
+  citations.resolve = async () => pages
+  Object.assign(f.service, { sourceCitations: citations })
+  ;(f.service as any).retrieval.readConversationContext = async () => ({
+    background: '合成英语', chunks: pages.map(source => ({ ...source, content: source.snippet })),
+  })
+  const ask = async (content: string, reply: string) => {
+    f.setModelReply(reply)
+    for await (const event of f.service.streamMessage(41, 8, undefined, { content })) {
+      if (event.type === 'completed') return event
+    }
+    assert.fail('问答应完成')
+  }
+  const first = await ask('只看这册八上英语，Unit 1 的英文题目是什么？请举一个这个单元提到的休闲活动。',
+    '英文标题是 A Fresh Start [S1]，活动是练书法 [S2]。')
+  assert.deepEqual(first.sources, pages.slice(0, 2))
+  const follow = await ask('教材有没有给出火星第一个游乐场的开园日期？',
+    '没有。\n\n本单元介绍了休闲活动 [S1][S3]，比如练书法 [S2]。\n\n“火星第一个游乐场”不在教材内容里。')
+  assert.match(follow.content, /没有。/)
+  assert.deepEqual(follow.sources, [])
+  const saved = (await new StudentChatSessionService(f.prisma, {} as any).listMessages(41, 8))
+    .filter(message => message.role === 'assistant')
+  assert.deepEqual(saved.map(m => [m.content, m.sources]), [[first.content, first.sources], [follow.content, []]])
+})
+
 test('八上英语原追问只从正文写出有依据的同版页，流式到刷新均一致', async () => {
   const fixture = createFixture(true)
   const citationService = new SourceCitationService(fixture.prisma)
