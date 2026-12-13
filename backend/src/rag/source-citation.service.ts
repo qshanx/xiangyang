@@ -69,7 +69,7 @@ function textbookCitationText(answer: string, explanation: string): string {
     .replace(quotations, quote => quote.replace(/[。！？!?\n；;]/gu, ' '))
   const statement = rest.split(/[。！？!?\n；;]/u, 1)[0]
   const guidance = statement.replace(quotations, '')
-  if (/(?:建议|不妨|可以|请|去|到|登录|查询|访问|查阅)[^，,。]{0,24}(?:官网|官方网站)|(?:官网|官方网站)(?:上)?(?:查|搜|核实)|网上查|上网搜/u.test(guidance)) return ''
+  if (/(?:^\s*[去到]|建议|不妨|可以|请|登录|查询|访问|查阅)[^，,。]{0,24}(?:官网|官方网站)|(?:官网|官方网站)(?:上)?(?:查|搜|核实)|网上查|上网搜/u.test(guidance)) return ''
   if (/^(?:教材|课本|本书|本册|例题|原文|文中|书中)?[中里内上]?(?:也|仍|并)?(?:没有|没|未|不能|无法)(?:直接|明确)?(?:说明|给出|提供|提到|展示|证明)/u.test(statement)) return ''
   if (/\[|\(S\d+\)/iu.test(statement)) return statement
   const adjacent = /^[。！？!?\n；;](?:\s*(?:\[[^\]\n]+\]|\(S\d+\)))+(?=\s*(?:$|[。！？!?\n；;]))/iu.exec(rest.slice(statement.length))

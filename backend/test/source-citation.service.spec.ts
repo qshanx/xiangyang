@@ -280,6 +280,7 @@ test('教材范围外的回答不引用旁支材料，有原文依据的否定�
   assert.deepEqual(choose('教材没有给出标准答案，但原文是“我们每天练习书法。” [S1]。'), [page])
   assert.deepEqual(choose('教材没有给出标准答案，但原文是“请登录官方网站了解更多信息。” [S1]。'), [page])
   assert.deepEqual(choose('教材没有给出标准答案，但课文介绍了官方网站的用途 [S1]。'), [page])
+  assert.deepEqual(choose('教材没有给出标准答案，但课文提到官方网站的用途 [S1]。'), [page])
   assert.deepEqual(choose('教材没有给出日期，但建议到官方网站查询 [S1]。'), [])
   assert.deepEqual(choose('教材没有给出标准答案，但例句是 "Can we play? Yes!" [S1]。'), [page])
   assert.deepEqual(choose("教材没有给出答案，但例句是 'Why can't I?' [S1]。"), [page])
