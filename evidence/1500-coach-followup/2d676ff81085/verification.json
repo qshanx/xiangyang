@@ -1,0 +1,78 @@
+{
+  "versions": {
+    "before": "bfb9a5665b7bae3424e52d30674d3ddb2a0f8c80",
+    "after": "2d676ff81085c54c486ef6a3b8d7f5ca80fca8cb",
+    "tree": "c9e85d9f4773382701ccb031452f244420a8519c"
+  },
+  "video": {
+    "codec_name": "h264",
+    "width": 1440,
+    "height": 1040,
+    "duration": "54.666667",
+    "nb_frames": "1312",
+    "sha256": "90c4126fb657d7fd429f661d8d01e076797057aedd63bf12b17321953b092530"
+  },
+  "sections": [
+    {
+      "name": "mean",
+      "phase": "before",
+      "duration": 11.25,
+      "capturedFrames": 178
+    },
+    {
+      "name": "mean",
+      "phase": "after",
+      "duration": 11.333333,
+      "capturedFrames": 175
+    },
+    {
+      "name": "hint",
+      "phase": "before",
+      "duration": 16.041667,
+      "capturedFrames": 106
+    },
+    {
+      "name": "hint",
+      "phase": "after",
+      "duration": 16.041667,
+      "capturedFrames": 107
+    }
+  ],
+  "type": "desktop isolated PostgreSQL and synthetic models",
+  "modelRequests": "no external calls",
+  "after": {
+    "requestList": [
+      "conversation_send",
+      "conversation_stage",
+      "conversation_send",
+      "conversation_stage",
+      "conversation_send",
+      "conversation_send",
+      "conversation_send",
+      "conversation_complete"
+    ],
+    "verifications": 1,
+    "hintChecks": 1,
+    "stage": "practice",
+    "completion": true,
+    "verdict": "correct",
+    "receipts": 1,
+    "expected": "要让左边只剩含 x 的项，等号两边应同时进行什么运算？"
+  },
+  "files": {
+    "after-hint-reopened.png": "46281bf54fc20b43b15ba76cce3df1b83e38522fc0e3c9a20aa28ba7af6ac632",
+    "before-hint-reopened.png": "46281bf54fc20b43b15ba76cce3df1b83e38522fc0e3c9a20aa28ba7af6ac632",
+    "before-hint-reload.png": "acebed412efae449859fd9f2a4dbfb88e22532c9f9fff9ee0979f1dcf7a20fea",
+    "comparison.png": "51e8856efb921ae700ce49c63d4496a33db08f3f65f66d8b62cb4baca76fa7f3",
+    "after-measurement-live.png": "6dde1e5170e6fa8bbe5f9c0c9e20919f6f1d40092107aecd043d9d89d209155c",
+    "after-hint-graded.png": "50edc68be2dca73d6229c912392007529e4ae4cad4b2c22be3bef3844ef4ce89",
+    "before-hint-graded.png": "01796f797750fbd20e095e2d97eef271c60e957cbd85f1fd236adc9cb9b6114e",
+    "before-measurement-live.png": "998f6b8e5611b107177dfd8f6512eb5d9696c3def6dc2572d1a71239ed499bed",
+    "after-measurement-reload.png": "ac10100a1d395dec2b2575c2d2349559064680496db7d9d7220f136057d45ffd",
+    "after-hint-live.png": "585509420bbae8f06ddb44019916fa072e6f96c999b64f21737c9e3f002cf5ee",
+    "after-hint-reload.png": "acebed412efae449859fd9f2a4dbfb88e22532c9f9fff9ee0979f1dcf7a20fea",
+    "before-hint-live.png": "dde06ce0ac7944563999a08dfa49a186a1b720059c3b29fa64a1cbc531c4e05c",
+    "before-measurement-reload.png": "7e8211aa01d0763128439eb6b4279c16a4942398ab4ab934e9dc51028e9dc0ce",
+    "desktop.mp4": "90c4126fb657d7fd429f661d8d01e076797057aedd63bf12b17321953b092530"
+  }
+}
