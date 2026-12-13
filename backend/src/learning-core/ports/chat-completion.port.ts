@@ -25,6 +25,7 @@ export type ChatCompletionRequest = {
   topP?: number
   /** Internal timing policy for a stream with the wrong-question teaching deadline. */
   streamTiming?: 'wrong-question-guidance'
+  observeUpstreamModel?: boolean
   tools?: ChatToolDefinition[]
   toolChoice?: 'auto' | 'none' | 'required'
   /** Opaque gateway route revision verified by the administrator; never a provider URL. */
@@ -41,6 +42,8 @@ export type ChatCompletionResult = {
 
 export type ChatCompletionStreamEvent = {
   content: string
+  upstreamRoute?: 'primary' | 'fallback' | 'unknown'
+  upstreamModelInvalid?: true
   toolCallDeltas?: ChatToolCallDelta[]
   finishReason?: string
   routeRevision?: string
