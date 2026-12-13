@@ -43,10 +43,11 @@ function copyAction(table: HTMLTableElement) {
     const value = Array.from(table.rows, row => Array.from(row.cells, copyCell).join('\t')).join('\n')
     try {
       await navigator.clipboard.writeText(value)
+      if (!button.isConnected) return
       status.textContent = '已复制'
       reset = window.setTimeout(() => { status.textContent = '' }, 2200)
     } catch {
-      if (!table.isConnected) return
+      if (!button.isConnected || !table.isConnected) return
       status.textContent = '请手动复制'
       manual ??= document.createElement('textarea')
       manual.readOnly = true
@@ -59,9 +60,12 @@ function copyAction(table: HTMLTableElement) {
       manual.select()
     }
   }
-  return [status, button]
+  return { status, button, dispose() { window.clearTimeout(reset); manual?.remove() } }
 }
 
+// Undo only the enhancements in the current Markdown. Replaced v-html blocks
+// can be collected without replaying stale content when the window narrows.
+const restores = new WeakMap<Element, () => void>()
 const measurements = new WeakMap<Element, () => void>()
 
 function enhanceTable(table: HTMLTableElement, resize: ResizeObserver) {
@@ -69,8 +73,9 @@ function enhanceTable(table: HTMLTableElement, resize: ResizeObserver) {
   const rows = Array.from(table.tBodies[0]?.rows || [])
   if (!header || !rows.length || table.classList.contains('answer-table')) return
   table.classList.add('answer-table')
+  const scopes = Array.from(header.cells).filter(th => !th.hasAttribute('scope'))
+  scopes.forEach(th => { th.scope = 'col' })
   Array.from(header.cells).forEach((th, index) => {
-    th.scope = 'col'
     if (table.classList.contains('xy-table') || th.style.textAlign) return
     if (rows.every(row => numericCell.test(row.cells[index]?.textContent?.trim() || ''))) {
       th.classList.add('answer-number')
@@ -83,7 +88,8 @@ function enhanceTable(table: HTMLTableElement, resize: ResizeObserver) {
   tools.className = 'answer-table-tools'
   table.before(tools)
   if (title?.matches('h2,h3,h4,h5,h6')) tools.append(title)
-  tools.append(...copyAction(table))
+  const copy = copyAction(table)
+  tools.append(copy.status, copy.button)
 
   const nav = document.createElement('div')
   nav.className = 'answer-table-nav'
@@ -108,6 +114,17 @@ function enhanceTable(table: HTMLTableElement, resize: ResizeObserver) {
   measurements.set(table, update)
   table.addEventListener('scroll', update)
   resize.observe(table)
+  restores.set(table, () => {
+    table.removeEventListener('scroll', update)
+    measurements.delete(table)
+    copy.dispose()
+    if (title?.parentElement === tools) tools.before(title)
+    tools.remove()
+    nav.remove()
+    table.classList.remove('answer-table', 'answer-pinned')
+    table.querySelectorAll('.answer-number').forEach(cell => cell.classList.remove('answer-number'))
+    scopes.forEach(th => th.removeAttribute('scope'))
+  })
   update()
 }
 
@@ -132,11 +149,13 @@ function markMonthGaps(chart: Element) {
     } else strokes[strokes.length - 1] += length
   }
   if (!gaps.length) return
+  const original = line.style.strokeDasharray
   line.style.strokeDasharray = [...strokes, 0].join(' ')
   const note = document.createElement('small')
   note.className = 'answer-gap'
   note.textContent = gaps.join('、') + '无记录，折线在此断开。'
   chart.querySelector('.xy-trend')?.after(note)
+  restores.set(note, () => { line.style.strokeDasharray = original; note.remove() })
 }
 
 function arrangeSections(root: HTMLElement) {
@@ -157,6 +176,7 @@ function arrangeSections(root: HTMLElement) {
     heading.before(details)
     summary.append(heading)
     details.append(summary, ...paragraphs)
+    restores.set(details, () => details.replaceWith(heading, ...paragraphs))
   }
   for (const first of root.querySelectorAll(':scope > blockquote')) {
     const second = first.nextElementSibling
@@ -167,11 +187,13 @@ function arrangeSections(root: HTMLElement) {
     pair.className = 'answer-pair'
     first.before(pair)
     pair.append(first, second)
+    restores.set(pair, () => pair.replaceWith(first, second))
   }
   for (const formula of root.querySelectorAll('.katex-display')) {
     const operators = formula.querySelectorAll('.katex-html > .katex-base > .mbin')
     if (operators.length >= 3 && Array.from(operators).every(op => op.textContent === '+')) {
       formula.classList.add('answer-sum')
+      restores.set(formula, () => formula.classList.remove('answer-sum'))
     }
   }
 }
@@ -180,44 +202,65 @@ const cleanups = new WeakMap<HTMLElement, () => void>()
 
 // The two conversations replace v-html blocks in place, including Agent text slots.
 // Observe completed Markdown only. Vue retains ownership of the messages and question cards.
-export const vCoachAnswers: ObjectDirective<HTMLElement> = {
-  mounted(container) {
-    const resize = new ResizeObserver(entries => {
-      for (const { target } of entries) measurements.get(target)?.()
-    })
-    function enhance(root: HTMLElement) {
-      if (root.closest('[data-status]:not([data-status="complete"])')) return
-      // Keep literal controls in untrusted or fallback examples completely inert.
-      if (/<(?:button|form|input|select|textarea|iframe|script)\b/i.test(root.textContent || '')) return
-      arrangeSections(root)
-      root.querySelectorAll<HTMLTableElement>(':scope > table').forEach(table => enhanceTable(table, resize))
-    }
-    function scan(element: Element) {
-      if (element instanceof HTMLElement && element.matches(answer)) enhance(element)
-      else element.querySelectorAll<HTMLElement>(answer).forEach(enhance)
-    }
-    scan(container)
-    const observer = new MutationObserver(records => {
-      const changed = new Set<Element>()
-      for (const record of records) {
-        if (record.target instanceof Element && (record.type === 'attributes' || record.target.matches(answer))) {
-          changed.add(record.target)
-        } else {
-          record.addedNodes.forEach(node => { if (node instanceof Element) changed.add(node) })
-        }
-        record.removedNodes.forEach(node => {
-          if (!(node instanceof Element) || container.contains(node)) return
-          if (node.matches('table')) resize.unobserve(node)
-          node.querySelectorAll('table').forEach(table => resize.unobserve(table))
-        })
+function enableDesktop(container: HTMLElement) {
+  container.dataset.answerDesktop = ''
+  const resize = new ResizeObserver(entries => {
+    for (const { target } of entries) measurements.get(target)?.()
+  })
+  function enhance(root: HTMLElement) {
+    if (root.closest('[data-status]:not([data-status="complete"])')) return
+    // Keep literal controls in untrusted or fallback examples completely inert.
+    if (/<(?:button|form|input|select|textarea|iframe|script)\b/i.test(root.textContent || '')) return
+    arrangeSections(root)
+    root.querySelectorAll<HTMLTableElement>(':scope > table').forEach(table => enhanceTable(table, resize))
+  }
+  function scan(element: Element) {
+    if (element instanceof HTMLElement && element.matches(answer)) enhance(element)
+    else element.querySelectorAll<HTMLElement>(answer).forEach(enhance)
+  }
+  scan(container)
+  const observer = new MutationObserver(records => {
+    const changed = new Set<Element>()
+    for (const record of records) {
+      if (record.target instanceof Element && (record.type === 'attributes' || record.target.matches(answer))) {
+        changed.add(record.target)
+      } else {
+        record.addedNodes.forEach(node => { if (node instanceof Element) changed.add(node) })
       }
-      changed.forEach(node => { if (container.contains(node)) scan(node) })
+      record.removedNodes.forEach(node => {
+        if (!(node instanceof Element) || container.contains(node)) return
+        if (node.matches('table')) resize.unobserve(node)
+        node.querySelectorAll('table').forEach(table => resize.unobserve(table))
+      })
+    }
+    changed.forEach(node => { if (container.contains(node)) scan(node) })
+  })
+  observer.observe(container, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-status'] })
+  cleanups.set(container, () => {
+    observer.disconnect()
+    resize.disconnect()
+    delete container.dataset.answerDesktop
+    container.querySelectorAll('.answer-table, .answer-gap, .answer-step, .answer-pair, .answer-sum').forEach(node => {
+      restores.get(node)?.()
+      restores.delete(node)
     })
-    observer.observe(container, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-status'] })
-    cleanups.set(container, () => { observer.disconnect(); resize.disconnect() })
+  })
+}
+
+function disableDesktop(container: HTMLElement) {
+  cleanups.get(container)?.()
+  cleanups.delete(container)
+}
+
+// Both pages already track their own compact viewport, including V1's short landscape layout.
+export const vCoachAnswers: ObjectDirective<HTMLElement, boolean> = {
+  mounted(container, { value }) {
+    if (value) enableDesktop(container)
   },
-  unmounted(container) {
-    cleanups.get(container)?.()
-    cleanups.delete(container)
+  updated(container, { value, oldValue }) {
+    if (value === oldValue) return
+    if (value) enableDesktop(container)
+    else disableDesktop(container)
   },
+  unmounted: disableDesktop,
 }

@@ -58,6 +58,54 @@ async function openCoach(browser, wrong, content = answer) {
 }
 
 for (const wrong of [false, true]) {
+  test((wrong ? '错题单题' : '学习教练 V1') + ' · 电脑窗口跨过紧凑布局边界后还原原文，放宽时只增强一次', { skip, timeout: 60000 }, async t => {
+    const browser = await puppeteer.launch({ executablePath: CHROME_EXECUTABLE_PATH, headless: true })
+    t.after(() => browser.close())
+    const { page, errors } = await openCoach(browser, wrong)
+    const root = '.assistant .coach-prose'
+    const resize = async (width, height) => {
+      await page.setViewport({ width, height })
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    }
+    const assertOriginal = async () => {
+      const state = await page.$eval(root, el => ({
+        actions: el.querySelectorAll('.answer-table-tools, .answer-table-nav, .answer-number, .answer-table, .answer-sum, .answer-pair, details.answer-step, textarea').length,
+        headings: [...el.querySelectorAll(':scope > h4')].map(h => h.textContent),
+        quotes: el.querySelectorAll(':scope > blockquote').length,
+        hints: el.innerText.includes('换成相同单位再比较。') && el.innerText.includes('12.45 − 10.50'),
+        tables: el.querySelectorAll(':scope > h3 + table').length,
+      }))
+      assert.deepEqual(state, { actions: 0, headings: ['查看计算过程', '再看一步提示'], quotes: 2, hints: true, tables: 2 })
+    }
+    const copy = root + ' button[aria-label="复制表格"]'
+    const assertDesktop = async () => {
+      assert.equal(await page.$$eval(copy, nodes => nodes.length), 2)
+      assert.equal(await page.$$eval(root + ' .answer-step', nodes => nodes.length), 2)
+      assert.equal(await page.$$eval(root + ' .answer-pair', nodes => nodes.length), 1)
+    }
+    await assertDesktop()
+    await page.evaluate(() => {
+      navigator.clipboard.writeText = () => new Promise((_, reject) => { window.rejectCopy = reject })
+    })
+    await page.click(copy)
+    await resize(768, 840)
+    await page.evaluate(() => window.rejectCopy(new DOMException('denied', 'NotAllowedError')))
+    await assertOriginal()
+    await page.reload()
+    await page.waitForSelector(root + ' table', { visible: true })
+    await assertOriginal()
+    await resize(769, 840)
+    await assertDesktop()
+    await resize(900, 500)
+    if (wrong) await assertDesktop()
+    else await assertOriginal()
+    await resize(900, 501)
+    await assertDesktop()
+    await page.click(copy)
+    assert.match(await page.evaluate(() => window.pasted), /12\.30\t12\.45/)
+    assert.deepEqual(errors, [])
+  })
+
   test((wrong ? '错题单题' : '学习教练 V1') + ' · 正文表格、可选步骤和图文对照随历史正确重建', { skip, timeout: 60000 }, async t => {
     const browser = await puppeteer.launch({ executablePath: CHROME_EXECUTABLE_PATH, headless: true })
     t.after(() => browser.close())
@@ -113,7 +161,8 @@ for (const wrong of [false, true]) {
     assert.match(await page.$eval(root, el => el.innerText), /换成相同单位再比较。/)
     const sameRow = () => page.$$eval(root + ' blockquote', els => els.length === 2 && Math.abs(els[0].getBoundingClientRect().top - els[1].getBoundingClientRect().top) < 1)
     assert.equal(await sameRow(), true)
-    await page.setViewport({ width: 390, height: 900 })
+    // Exercise narrow content inside the desktop page, without switching the coach to its compact UI.
+    await page.$eval(root, el => { el.style.maxWidth = '390px' })
     const jump = root + ' button[aria-label="查看平均值"]'
     await page.waitForSelector(jump, { visible: true })
     assert.equal(await sameRow(), false)
@@ -131,13 +180,13 @@ for (const wrong of [false, true]) {
     assert.equal(await page.$eval(first, el => el.scrollLeft), 0)
     assert.equal(await page.$eval(root, el => el.querySelectorAll('details[open]').length), 2)
     assert.equal(await page.$eval(root, el => el.scrollWidth <= el.clientWidth + 1 && !el.querySelector('.katex-error')), true)
-    await page.setViewport({ width: 320, height: 800 })
+    await page.$eval(root, el => { el.style.maxWidth = '320px' })
     assert.equal(await page.$eval(root + ' .katex-display', math => {
       const terms = [...math.querySelectorAll('.katex-html > .katex-base')].slice(1)
       const rows = new Set(terms.map(el => Math.round(el.getBoundingClientRect().top)))
       return terms.length === 6 && rows.size > 1 && math.scrollWidth <= math.clientWidth + 1
         && math.querySelector('annotation').textContent.includes('a_6 b_6')
-    }), true, '窄屏保留六项原式，按完整项换行')
+    }), true, '桌面窄栏保留六项原式，按完整项换行')
     await page.reload()
     await page.waitForSelector(first)
     assert.equal(await page.$$eval(buttons, els => els.length), 2)

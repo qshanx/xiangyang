@@ -348,7 +348,7 @@
         <button class="retry-btn" :disabled="connectionState.status === 'checking' || connectionState.status === 'recovering'" @click="retryConnection">{{ connectionState.status === 'checking' || connectionState.status === 'recovering' ? '正在重试…' : '立即重试' }}</button>
       </div>
 
-      <div v-show="activeCoachSurface === 'dialogue'" v-coach-answers class="messages-area" ref="messagesRef">
+      <div v-show="activeCoachSurface === 'dialogue'" v-coach-answers="!isHistoryMobile" class="messages-area" ref="messagesRef">
         <button v-if="coachSession.hasOlderHistory.value" type="button" class="load-earlier" :disabled="coachSession.olderHistoryState.value === 'loading'" @click="loadEarlierMessages">{{ coachSession.olderHistoryState.value === 'loading' ? '正在加载…' : coachSession.olderHistoryState.value === 'failed' ? '加载失败，点击重试' : '加载更早消息' }}</button>
         <div v-for="(msg, i) in messages" :key="msg.id ? 'saved-' + msg.id : 'local-' + i" class="message-row" :class="msg.role"
           :data-status="msg.streaming ? 'streaming' : msg.contentType?.startsWith('process_') ? 'incomplete' : undefined">
