@@ -53,7 +53,10 @@ function runOnce(args, { cwd, logDirectory, name, timeout, expectedTests }) {
   const env = { ...process.env }
   delete env.NODE_TEST_CONTEXT // The gate can itself be exercised by node:test.
   if (name === 'browser') for (const key of ['LOCAL_CI_TEST_FILES', 'LOCAL_CI_BUSINESS_MODULE', 'LOCAL_CI_MODULE_COMPONENTS', 'LOCAL_CI_REUSE_BROWSER_FILE', 'LOCAL_CI_SCOPE', 'LOCAL_CI_COMPONENTS', 'LOCAL_CI_REPORT', 'LOCAL_CI_FORCE_RUN', 'LOCAL_CI_SERIALIZED', 'LOCAL_CI_DESKTOP_ONLY', 'LOCAL_CI_DIAGNOSTIC_FILE_REUSE']) delete env[key]
-  const result = spawnSync(process.execPath, args, {
+  // A timed-out test can leave an open HTTP fixture or a Puppeteer connection.
+  // Exit each preview worker after its last case, preserving TAP and exit code.
+  const command = name === 'browser' && args.includes('--test') ? ['--test-force-exit', ...args] : args
+  const result = spawnSync(process.execPath, command, {
     cwd, env, encoding: 'utf8', timeout, maxBuffer: 32 * 1024 * 1024,
   })
   const output = (result.stdout || '') + (result.stderr || '')

@@ -128,6 +128,10 @@ function changedModuleTests(component, root) {
   if (!raw) return null
   const changed = JSON.parse(raw)
   if (!Array.isArray(changed)) return null
+  // A changed navigation test must not replace the parent discovery list.
+  // The navigation suite adds its own protections and unassigned browsers.
+  if (component === 'frontend-student-learning'
+    && changed.some(file => focusedFrontendComponent(file) === 'frontend-course-navigation')) return null
   const owner = component.startsWith('frontend') ? 'frontend' : 'backend'
   const extension = owner === 'backend' ? '.spec.ts' : '.spec.mjs'
   const names = changed.filter(file => file.startsWith(`${owner}/test/`) && file.endsWith(extension) && !file.slice(`${owner}/test/`.length).includes('/'))
@@ -147,6 +151,11 @@ function changedModuleTests(component, root) {
   return related.length ? [...new Set(related)].sort() : null
 }
 export function moduleTests(component, root = process.cwd()) {
+  if (component === 'frontend-course-navigation') {
+    const units = [...frontendSuites.components[component].tests, 'auth-active-role-session.spec.mjs',
+      'student-ai-entry.spec.mjs', 'student-practice-entry.spec.mjs', 'learning-round.spec.mjs']
+    return [...units.map(file => 'test/' + file), ...moduleBrowserTests(component, root)].sort()
+  }
   if (Object.hasOwn(frontendSuites.components, component)) {
     const allShared = moduleTests('frontend-student-learning', root).filter(file => !file.includes('.browser.integration.'))
     // WrongBook's own pages consume auth, photo and wrong-question modules;
@@ -179,6 +188,8 @@ export function moduleTests(component, root = process.cwd()) {
   if (owner === 'frontend') names.add('desktop-wrongbook.browser.integration.spec.mjs')
   for (const name of readdirSync(resolve(root, owner, 'test'))) {
     if (name.endsWith(extension) && learningTestFile(name)) names.add(name)
+    if (owner === 'frontend' && /^(?:self-directed-|course-shelf\.|student-practice-entry\.|learning-round\.|lesson-animation\.)/.test(name)
+      && name.endsWith(extension)) names.add(name)
   }
   const tests = [...names].filter(name => owner !== 'frontend' || !/^mobile[-.]/i.test(name)).sort().map(name => `test/${name}`)
   if (!tests.length) throw Error('模块缺少测试，拒绝空检查')
