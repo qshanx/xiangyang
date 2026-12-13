@@ -63,12 +63,13 @@ function textbookCitationText(answer: string, explanation: string): string {
   if (!contrast) return ''
   // Ignore punctuation inside complete quotations only while finding the
   // citation boundary. Keep the answer and its page claims unchanged.
+  const quotations = /“[^“”]*”|‘[^‘’]*’|「[^「」]*」|『[^『』]*』|"[^"]*"|'[^'\n]*'/gu
   const rest = normalizeCitationLabels(contrast.input.slice(contrast[0].length))
     .replace(/(?<=[a-z])['’](?=[a-z])/giu, '')
-    .replace(/“[^“”]*”|‘[^‘’]*’|「[^「」]*」|『[^『』]*』|"[^"]*"|'[^'\n]*'/gu,
-      quote => quote.replace(/[。！？!?\n；;]/gu, ' '))
+    .replace(quotations, quote => quote.replace(/[。！？!?\n；;]/gu, ' '))
   const statement = rest.split(/[。！？!?\n；;]/u, 1)[0]
-  if (/官网|官方网站|网上查|上网搜/u.test(statement)) return ''
+  const guidance = statement.replace(quotations, '')
+  if (/(?:建议|不妨|可以|请|去|到|登录|查询|访问|查阅)[^，,。]{0,24}(?:官网|官方网站)|(?:官网|官方网站)(?:上)?(?:查|搜|核实)|网上查|上网搜/u.test(guidance)) return ''
   if (/^(?:教材|课本|本书|本册|例题|原文|文中|书中)?[中里内上]?(?:也|仍|并)?(?:没有|没|未|不能|无法)(?:直接|明确)?(?:说明|给出|提供|提到|展示|证明)/u.test(statement)) return ''
   if (/\[|\(S\d+\)/iu.test(statement)) return statement
   const adjacent = /^[。！？!?\n；;](?:\s*(?:\[[^\]\n]+\]|\(S\d+\)))+(?=\s*(?:$|[。！？!?\n；;]))/iu.exec(rest.slice(statement.length))
