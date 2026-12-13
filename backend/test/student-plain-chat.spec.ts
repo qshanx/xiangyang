@@ -517,6 +517,39 @@ test('普通选书问答保存实际引用的同版 PDF 原页，不保存与正
   assert.deepEqual(f.messages.at(-1).sources, candidates.slice(1))
 })
 
+test('八上英语首问有依据，教材外追问附带旁支编号时完成帧与重读都只保留首问来源', async () => {
+  const f = createFixture(true)
+  const citations = new SourceCitationService(f.prisma)
+  const pages = [10, 11, 112].map((page, index) => ({
+    citationLabel: `S${index + 1}`, knowledgeBaseId: 11, knowledgeBaseName: '合成八上英语',
+    documentId: 21, documentVersionId: 7, chunkId: 51 + index, documentName: '合成教材.pdf',
+    fileType: 'pdf', fileHash: 'a'.repeat(64), pageStart: page, pageEnd: page,
+    snippet: ['Unit 1 A Fresh Start', 'We practice calligraphy.', 'Listening Scripts'][index],
+  }))
+  citations.resolve = async () => pages
+  Object.assign(f.service, { sourceCitations: citations })
+  ;(f.service as any).retrieval.readConversationContext = async () => ({
+    background: '合成英语', chunks: pages.map(source => ({ ...source, content: source.snippet })),
+  })
+  const ask = async (content: string, reply: string) => {
+    f.setModelReply(reply)
+    for await (const event of f.service.streamMessage(41, 8, undefined, { content })) {
+      if (event.type === 'completed') return event
+    }
+    assert.fail('问答应完成')
+  }
+  const first = await ask('只看这册八上英语，Unit 1 的英文题目是什么？请举一个这个单元提到的休闲活动。',
+    '英文标题是 A Fresh Start [S1]，活动是练书法 [S2]。')
+  assert.deepEqual(first.sources, pages.slice(0, 2))
+  const follow = await ask('教材有没有给出火星第一个游乐场的开园日期？',
+    '没有。\n\n本单元介绍了休闲活动 [S1][S3]，比如练书法 [S2]。\n\n“火星第一个游乐场”不在教材内容里。')
+  assert.match(follow.content, /没有。/)
+  assert.deepEqual(follow.sources, [])
+  const saved = (await new StudentChatSessionService(f.prisma, {} as any).listMessages(41, 8))
+    .filter(message => message.role === 'assistant')
+  assert.deepEqual(saved.map(m => [m.content, m.sources]), [[first.content, first.sources], [follow.content, []]])
+})
+
 test('八上英语原追问只从正文写出有依据的同版页，流式到刷新均一致', async () => {
   const fixture = createFixture(true)
   const citationService = new SourceCitationService(fixture.prisma)
@@ -1152,6 +1185,162 @@ test('原有非 PAGE 结构化数学索引继续使用已支持的检索及追�
   ])
   assert.deepEqual([first.chunks, follow.chunks], [[candidate], [candidate]])
   assert.equal(ordinaryRetrievals, 2)
+})
+
+const comparisonQuestion = '请直接在聊天框中回答这道数学题，限 160 字。甲组为 12.30、12.45、12.60 厘米，乙组为 10.20、10.50、10.80 厘米。请用一张七列 Markdown 表格对比组别、第一次、第二次、第三次、最小值、最大值、平均值，数值保留两位小数。用两条有序列表说明发现，关键词加粗，最后用一个公式表示平均值。'
+const comparisonTable = [
+  '| 组别 | 第一次 | 第二次 | 第三次 | 最小值 | 最大值 | 平均值 |',
+  '| --- | --- | --- | --- | --- | --- | --- |',
+  '| 甲组 | 12.30 | 12.45 | 12.60 | 12.30 | 12.60 | 12.45 |',
+  '| 乙组 | 10.20 | 10.50 | 10.80 | 10.20 | 10.80 | 10.50 |',
+].join('\n')
+const averageFormula = '$$\\bar{x}=\\frac{x_1+x_2+x_3}{3}$$'
+const mistakenComparison = [
+  comparisonTable, '',
+  '1. 两组数据都**逐次递增**，每次增加 0.15 厘米，**极差**都是 0.30 厘米。',
+  '2. 甲组每个值都比乙组对应值大 **2.10 厘米**，两组**平均值**也相差 1.95 厘米。',
+  '', averageFormula,
+].join('\n')
+
+function assertMeasurementFindings(text: string) {
+  assert.ok(text.startsWith(comparisonTable + '\n'))
+  assert.ok(text.endsWith(averageFormula))
+  const findings = text.slice(comparisonTable.length, -averageFormula.length).trim()
+  assert.equal(findings.match(/^\d+\.\s/gm)?.length, 2)
+  assert.match(findings, /\*\*[^*]+\*\*/)
+  assert.doesNotMatch(findings, /极差\**都是|每个值都比/)
+  assert.match(findings, /^1\. .*甲组 0\.15.*乙组 0\.30.*极差.*0\.30、0\.60/m)
+  assert.match(findings, /^2\. .*甲组减乙组.*2\.10、1\.95、1\.80.*平均值.*1\.95/m)
+}
+
+for (const withKb of [true, false]) test('同一批测量数据的增量、极差和逐项差在发送和保存前一致核算 ' + (withKb ? '单册' : '无教材'), async () => {
+  const f = createFixture(withKb)
+  f.llm.answerWithModelStream = async () => ({ stream: (async function* () { yield* mistakenComparison })() })
+  let visible = ''
+  for await (const event of f.service.streamMessage(41, 8, '测试', { content: comparisonQuestion, agentUiVersion: 2 })) {
+    if (event.type === 'text_delta') {
+      visible += event.text
+      assert.equal(f.messages.at(-1).content, visible)
+    }
+    if (event.type === 'completed') {
+      assert.equal(event.content, visible)
+      assert.equal(event.assistantMessage?.content, visible)
+    }
+  }
+  assertMeasurementFindings(visible)
+  const restored = await new StudentChatSessionService(f.prisma, {} as any).listMessages(41, 8)
+  assert.equal(restored.at(-1)?.content, visible)
+  const sync = createFixture(withKb)
+  sync.setModelReply(mistakenComparison)
+  const result = await sync.service.sendMessage(41, 8, { content: comparisonQuestion })
+  assert.equal(result.content, visible)
+  assert.equal(sync.messages.at(-1).content, visible)
+})
+
+test('网关逐字返回数字组名的测量表，保留发现标题并在末行没有换行时核准差值', async () => {
+  const f = createFixture()
+  const numericLabels = (text: string) => text.replace('甲组', '1组').replace('乙组', '2组')
+  const prefix = numericLabels(comparisonTable) + '\r\n\r\n### 两条发现\r\n\r\n'
+  const reply = prefix + '1. 两组的**极差**均为 0.30 厘米。\r\n2. 两组每次对应值都相差 2.10 厘米。'
+  let calls = 0
+  f.prisma.aiModel.findMany = async () => [{ id: 7, provider: 'openai', modelCode: 'test-model', maxTokensLimit: 800 }]
+  Object.assign(f.service, { streamGatewayRouting: new ChatGatewayRouting(true, { 'openai:test-model': 'measurement' }) })
+  f.llm.answerWithGatewayModelStream = async (_q: string, _c: unknown[], alias: string) => {
+    assert.equal(alias, 'measurement')
+    calls++
+    return { stream: (async function* () { yield* reply })() }
+  }
+  let visible = ''
+  for await (const event of f.service.streamMessage(41, 8, '测试', { content: numericLabels(comparisonQuestion) })) {
+    if (event.type === 'text_delta') visible += event.text
+  }
+  assert.equal(calls, 1)
+  assert.ok(visible.startsWith(prefix))
+  const findings = visible.slice(prefix.length)
+  assert.match(findings, /^1\. .*极差.*0\.30、0\.60.*\r\n2\. .*2\.10、1\.95、1\.80 厘米。$/)
+  assert.doesNotMatch(findings, /增量|平均值|均值差/)
+  assert.equal(f.messages.at(-1).content, visible)
+})
+
+test('测量表为学生留空或要求自行计算时，不在说明里补出答案', async () => {
+  const partial = comparisonTable.replace('12.45 |\n', '待求 |\n').replace('10.80 | 10.50 |', '10.80 | 待求 |')
+  const claim = '\n\n1. 两组每次对应值都相差 2.10 厘米。'
+  for (const [content, table] of [
+    [comparisonQuestion.replace('用两条有序列表', '平均值列先留空，平均值的差让我自己算，暂时别公布结果。用两条有序列表'), partial],
+    [comparisonQuestion + '差值让我自己算。', comparisonTable],
+    [comparisonQuestion, partial],
+  ]) {
+    const f = createFixture()
+    f.setModelReply(table + claim)
+    const result = await f.service.sendMessage(41, 8, { content })
+    assert.equal(result.content, table + claim)
+    assert.equal(f.messages.at(-1).content, result.content)
+  }
+})
+
+test('自己测量是数据来源，不等同于要求留给学生自己计算', async () => {
+  const f = createFixture()
+  f.setModelReply(mistakenComparison)
+  const result = await f.service.sendMessage(41, 8, { content: '以下是我自己测的。' + comparisonQuestion })
+  assertMeasurementFindings(result.content)
+})
+
+test('测量比较不改动正确说明、提示、不同单位、代码样例或无关表格', async () => {
+  const valid = comparisonTable + '\n\n1. 甲组的极差是 0.30 厘米，乙组的极差是 0.60 厘米。\n2. 甲乙两组平均值相差 1.95 厘米。'
+  const equalSteps = comparisonQuestion.replace('10.20、10.50、10.80', '10.20、10.35、10.50')
+  const uniform = mistakenComparison.replace('10.50 | 10.80 | 10.20 | 10.80 | 10.50', '10.35 | 10.50 | 10.20 | 10.50 | 10.35')
+    .replace('1.95 厘米', '2.10 厘米')
+  for (const [content, reply] of [
+    [comparisonQuestion, valid],
+    [equalSteps, uniform],
+    [comparisonQuestion + '先只给提示，不要给出答案。', mistakenComparison],
+    [comparisonQuestion.replace('10.80 厘米', '10.80 毫米'), mistakenComparison],
+    [comparisonQuestion.replace('、10.80', ''), mistakenComparison],
+    [comparisonQuestion + '丙组为 11.22、12.33、13.44 厘米。', mistakenComparison],
+    [comparisonQuestion.replace('10.50', '待测'), mistakenComparison],
+    [comparisonQuestion, mistakenComparison.replace('12.60', '12.62')],
+    [comparisonQuestion, mistakenComparison.replace('1. 两组', '### 错误示例\n1. 两组')],
+    [comparisonQuestion, mistakenComparison.replace('1. 两组', '1. 并不是两组').replace('2. 甲组', '2. 不能说甲组')],
+    [comparisonQuestion, '~~~md\n' + mistakenComparison + '\n~~~'],
+  ]) {
+    const f = createFixture()
+    f.setModelReply(reply)
+    const result = await f.service.sendMessage(41, 8, { content })
+    assert.equal(result.content, reply, content)
+  }
+})
+
+test('主模型未输出时备用模型也核对测量结论，有正文后中断不拼接另一份答案', async () => {
+  for (const interrupt of [false, true]) {
+    const f = createFixture()
+    const models: number[] = []
+    f.prisma.aiModel.findFirst = async ({ where }: any) => ({ id: where.id?.not ? 19 : 7 })
+    f.llm.answerWithModelStream = async (_q: string, _c: unknown[], id: number) => {
+      models.push(id)
+      if (id === 19) return { stream: (async function* () { yield mistakenComparison })() }
+      return { stream: (async function* () {
+        if (interrupt) yield comparisonTable + '\n\n1. 两组数据都'
+        throw new Error('disconnected')
+      })() }
+    }
+    let visible = ''
+    const ask = async () => {
+      for await (const event of f.service.streamMessage(41, 8, '测试', { content: comparisonQuestion })) {
+        if (event.type === 'text_delta') visible += event.text
+      }
+    }
+    if (interrupt) {
+      await assert.rejects(ask, /回答未完成/)
+      assert.ok(visible.startsWith(comparisonTable))
+      assert.equal(f.messages.at(-1).contentType, 'process_failed')
+      assert.deepEqual(models, [7])
+    } else {
+      await ask()
+      assertMeasurementFindings(visible)
+      assert.deepEqual(models, [7, 19])
+    }
+    assert.equal(f.messages.at(-1).content, visible)
+  }
 })
 
 test('未选教材的普通消息直接调用模型，不检索教材也不附加教练提示词', async () => {

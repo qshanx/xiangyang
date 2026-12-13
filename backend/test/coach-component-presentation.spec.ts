@@ -182,7 +182,7 @@ test('Agent preserves the tool contract, hint-only isolation and verified fallba
 }))
 
 
-test('a seven-column measurement request can receive two distinct router outcomes before any presentation logic', async () => {
+test('#1500: a self-contained measurement table stays in chat even if the report model proposes generation', async () => {
   const instruction = '用二级标题“测量记录”开头。请用七列表格列出两组长度（厘米），表头为组别、第一次、第二次、第三次、最小值、最大值、平均值。甲组 12.30、12.45、12.60，乙组 10.20、10.50、10.80。保留两位小数。再用编号列两条发现，加粗关键词，最后用公式说明平均值。'
   const prisma: any = {
     chatSession: { findFirst: async () => ({ id: 10, userId: 7, selectedModelId: 42 }) },
@@ -202,7 +202,7 @@ test('a seven-column measurement request can receive two distinct router outcome
         return JSON.stringify(action === 'chat' ? { action } : { action, instruction, subjects: [] })
       },
     } as any)
-    assert.deepEqual(await tool.route(10, 7, 5), action === 'chat' ? null : { content: '当前对话还没有学习记录，先完成学习后再整理报告。' })
+    assert.deepEqual(await tool.route(10, 7, 5), null)
   }
   assert.equal(calls, 2)
 })

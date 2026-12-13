@@ -216,7 +216,9 @@ async function selectPage(page: number) {
   await nextTick(); catalogue.value?.scrollIntoView({ block: 'start', behavior: 'auto' }); savePosition()
 }
 function statusLabel(course: ShelfCourse) { return { all: '', not_started: '未开始', in_progress: '学习中', completed: '已完成' }[shelfCourseStatus(course)] }
-function openCourse(courseRef: string) { void router.push({ name: 'StudentLearningCourseDetail', params: { courseRef } }) }
+function openCourse(courseRef: string) {
+  void router.push({ name: 'StudentLearningCourseDetail', params: { courseRef }, query: { from: 'shelf' } })
+}
 function continueLearning() {
   if (resume.value && resumeCourse.value) void router.push({ name: 'StudentLessonFiveStep', params: { lessonRef: resume.value.lessonRef } })
 }
