@@ -51,6 +51,9 @@ export function measurementComparisonFilter(content: string) {
     return '**相邻增量**为' + names[0] + ' ' + increments[0] + '，' + names[1] + ' ' + increments[1] + ' ' + unit
   }
 
+  // Do not split a bold span across a replacement boundary.
+  const openBold = (part: string) => (part.match(/\*\*/gu)?.length ?? 0) % 2 !== 0
+
   // Only the opening assertion supplies context. Keep unrelated clauses and
   // formatting intact; never turn a question or a rejected claim into an answer.
   function compoundFinding(body: string) {
@@ -60,8 +63,6 @@ export function measurementComparisonFilter(content: string) {
     // A later clause evaluating the preceding statement must keep that statement verbatim.
     if (/[,;。](?:但|然而)?(?:这[种个句]?|该|上述)(?:说法|结论|表述|判断|话)/u.test(context)) return body
     const parts = sentence.split(/([，,；;])/u)
-    // Do not split a bold span across a replacement boundary.
-    const openBold = (part: string) => (part.match(/\*\*/gu)?.length ?? 0) % 2 !== 0
     if (parts.some(openBold)) return body
     const [first, , second = ''] = parts.map(normalizeClaim)
     const trend = /^两组(?:数据|读数|数值)?(?:均|都)?是?(?:([二两三四五六七八2-8])次(?:测量|读数))?(?:依次|逐次)(增大|递增|减小|递减)$/u.exec(first)
@@ -113,8 +114,12 @@ export function measurementComparisonFilter(content: string) {
     const claim = normalizeClaim(item[2])
     const shared = /^两组(?:数据|读数|数值)?(?:(?:均|都)?(?:逐次|依次)?(?:递增|递减),)?每次(?:均|都)?(增加|减少|递增|递减)(\d+(?:\.\d+)?)(?:[,;。]极差(?:均|都)(?:为|是)?(\d+(?:\.\d+)?))?。?$/u.exec(claim)
     const range = /^两组(?:数据|读数|数值)?的?极差(?:均|都)(?:为|是)?(\d+(?:\.\d+)?)。?$/u.exec(claim)
-    const mean = /[,;。]两组(?:平均值|均值)(?:也)?相差(\d+(?:\.\d+)?)。?$/u.exec(claim)
-    const comparison = mean ? claim.slice(0, mean.index) : claim
+    // A verified pair can supply the omitted subject in “平均值也相差…”.
+    // Split before normalization so a correct mean keeps its original markup.
+    const split = item[2].search(/[，,；;。]/u)
+    const suffix = split < 0 ? '' : item[2].slice(split)
+    const mean = /^[,;。](?:两组)?(?:平均值|均值)(?:也)?相差(\d+(?:\.\d+)?)。?$/u.exec(normalizeClaim(suffix))
+    const comparison = mean ? normalizeClaim(item[2].slice(0, split)) : claim
     const pair = /^(.{1,3}组)(?:每个值|每一?次的?(?:测量值|测量结果|读数)|每项)(?:均|都)?比(.{1,3}组)(?:对应值|对应读数)?(大|小|多|少)(\d+(?:\.\d+)?)。?$/u.exec(comparison)
     const absolute = /^两组(?:各次|每次)?对应(?:值|读数|数据)(?:均|都)相差(\d+(?:\.\d+)?)。?$/u.exec(comparison)
     let text: string
@@ -136,9 +141,10 @@ export function measurementComparisonFilter(content: string) {
         correct = differences.every(n => n / scale === difference)
       } else if (absolute) correct = differences.every(n => Math.abs(n) / scale === Number(absolute[1]))
       else return line
-      if (correct && (!mean || Number(mean[1]) === distance)) return line
+      const correctMean = mean && Number(mean[1]) === distance
+      if (correct && (!mean || correctMean)) return line
       text = '**' + names[0] + '减' + names[1] + '**依次为 ' + differences.map(format).join('、') + ' ' + unit
-        + (mean ? '，' + meanGap : '') + '。'
+      text += correctMean && !openBold(suffix) ? suffix : (mean ? '，' + meanGap : '') + '。'
     }
     return item[1] + text + (item[3] ?? '')
   }

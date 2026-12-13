@@ -50,7 +50,86 @@ test('练习只要提示时，模型附加的合法开放题卡不写入回复�
  assert.equal(reply.content, prefix)
 })
 
-test('错题互动卡补充请求提示后中断，重试沿用原提示范围且只提交一次', async t => {
+const equationHint = ['观察', '方程 $3x-', '5=16$', '：要让左边只剩含 $', 'x$ 的项，等号两边应同时进行什么运算？']
+const hintQuestion = '要让左边只剩含 x 的项，等号两边应同时进行什么运算？'
+const fallbackHint = '题目中哪个已知条件能帮助你确定下一步？'
+for (const [route, message, chunks, expected, interrupted] of [
+ ['普通', '给点提示但不要告诉我答案', equationHint, hintQuestion],
+ ['Agent', '给点提示但不要告诉我答案', equationHint, hintQuestion],
+ ['普通', '给点提示', ['观察等号左边，', '哪一项不含未知数？'], '观察等号左边，哪一项不含未知数？'],
+ ['普通', '提示一下', ['观察方程 3x−5=16：', hintQuestion, '解得 x=7。'], hintQuestion],
+ ['Agent', '只给提示', ['观察方程 \\(3x-5=16\\)：要让左边只剩含 \\(x\\) 的项，等号两边应同时进行什么运算？'], hintQuestion],
+ ['普通', '给我一个小提示', ['答案是：', '7，对吗？'], fallbackHint],
+ ['Agent', '给我一点点提示', ['正确选项是：', 'B 吗？'], fallbackHint],
+ ['普通', '只要提示，不要答案', ['x 是不是 ', '7？'], fallbackHint],
+ ['Agent', '能提示我一下吗？', ['把 7 代入原式后，', '等号成立吗？'], fallbackHint],
+ ['普通', '我不会，不要说答案', ['先两边加 5，再除以 3，', '得到 7，对吗？'], fallbackHint],
+ ['普通', '能提示我一下吗？', ['观察句子，哪个词提示了动作发生的时间？'], '观察句子，哪个词提示了动作发生的时间？'],
+ ['Agent', '给我一个小提示', ['诗句中哪些词写出了色彩？'], '诗句中哪些词写出了色彩？'],
+ ['Agent', '只要提示，不要答案', ['图中 $y$ 轴表示哪个量？'], '图中 y 轴表示哪个量？'],
+ ['Agent', '给点提示', ['答案是七，', '你能说说为什么吗？'], fallbackHint],
+ ['普通', '给点提示', ['把七代入原式后，', '等号是否成立？'], fallbackHint],
+ ['Agent', '只给提示', ['你能找出题目给出的单位吗？'], '你能找出题目给出的单位吗？'],
+ ['普通', '给点提示', ['你能看出七就是方程的解吗？'], fallbackHint],
+ ['Agent', '只给提示', ['你发现第二项才正确了吗？'], fallbackHint],
+ ['Agent', '给我一个小提示', ['你发现第一个选项是对的，为什么？'], fallbackHint],
+ ['普通', '只给提示', ['你能看出等号两边有什么共同点吗？'], '你能看出等号两边有什么共同点吗？'],
+ ['Agent', '给点提示', ['三角形中哪两条边已知？'], '三角形中哪两条边已知？'],
+ ['普通', '提示一下', ['哪一项是常数项？'], '哪一项是常数项？'],
+ ['Agent', '给点提示', ['哪一个选项是题干提及的条件？'], '哪一个选项是题干提及的条件？'],
+ ['普通', '只给提示', ['$x=', '7$'], fallbackHint],
+ ['Agent', '提示一下', ['正确答案是七吗？'], fallbackHint],
+ ['普通', '我不会', ['请仔细观察这道变式题的所有已知条件并逐一核对左右两边各项的位置，你会先处理哪一项？'], fallbackHint],
+ ['Agent', '给点提示', ['先看方程 $3x-', '5='], '', true],
+ ['普通', '我不会做', ['观察方程 3x−', '5='], '', true],
+ ['普通', '不要提示，请讲解这道题', equationHint, equationHint.join('')],
+] as const) {
+ test(`练习回复在每次推送、保存和重进时只对提示过滤泄露内容（${route}，${message}，${chunks[0]}）`, async () => {
+  const f = fixture()
+  const card = '[AI_COACH_QUESTION]' + JSON.stringify({ id: 'linear-equation', type: 'open', stem: '解方程 3x-5=16。' }) + '[/AI_COACH_QUESTION]'
+  f.ai.discussLearningStream = async function* () { yield card }
+  await f.command('conversation_send', { message: '请出一道变式题' })
+  assert.equal(f.row.coachingState.conversation.messages.at(-1).content, card)
+
+  const saved: string[] = [], pushed: string[] = []
+  const update = f.prisma.wrongQuestion.updateMany
+  f.prisma.wrongQuestion.updateMany = async (args: any) => {
+   const result = await update(args)
+   if (result.count) saved.push(f.row.coachingState.conversation.messages.at(-1).content)
+   return result
+  }
+  const calls: string[] = []
+  async function* model(name: string) {
+   calls.push(name)
+   yield* chunks
+   if (interrupted) throw new Error('synthetic equation interruption')
+  }
+  f.ai.discussLearningStream = () => model('普通')
+  f.ai.prepareConversationAgent = async () => ({ binding: {} })
+  f.ai.runConversationAgent = async function* () {
+   for await (const text of model('Agent')) yield { type: 'text_delta', text }
+   yield { type: 'completed', waiting: false }
+  }
+  const pending = f.service.learningAction(8, 7, { action: 'conversation_send', stage: 'practice', message, requestId: 'equation-hint',
+   ...(route === 'Agent' ? { agentUiVersion: 2 } : {}) },
+   { signal: new AbortController().signal, onDelta: text => pushed.push(text) })
+  if (interrupted) await assert.rejects(pending, /synthetic equation interruption/)
+  else await pending
+  const { conversation } = await f.service.coaching(8, 7) as any
+  assert.deepEqual(calls, [route])
+  let displayed = ''
+  for (const delta of pushed) { displayed += delta; assert.ok(expected.startsWith(displayed), `已推送：${displayed}`) }
+  for (const content of saved) assert.ok(expected.startsWith(content), `已保存：${content}`)
+  assert.equal(displayed, expected)
+  assert.equal(saved.at(-1), expected)
+  assert.equal(conversation.messages.at(-1).status, interrupted ? 'failed' : 'complete')
+  assert.equal(conversation.messages.at(-1).content, expected)
+  assert.equal(conversation.messages.at(-3).content, card)
+  assert.equal(conversation.practiceSubmissions, undefined)
+ })
+}
+
+for (const legacy of [false, true]) test('错题互动卡补充请求提示后中断，重试沿用原提示范围且只提交一次' + (legacy ? '（旧版残留方程）' : ''), async t => {
  const key = 'WRONG_COACH_PRESENTATION_V1_ENABLED'
  const previous = process.env[key]
  t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous })
@@ -79,30 +158,47 @@ test('错题互动卡补充请求提示后中断，重试沿用原提示范围�
  const provider = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] } } as any,
   {} as any, port as any, new ChatGatewayRouting(true, { 'openai:synthetic': 'coach' }))
  f.ai.prepareConversationAgent = provider.prepareConversationAgent.bind(provider)
- f.ai.runConversationAgent = provider.runConversationAgent.bind(provider)
+ const initialContent: (string | undefined)[] = []
+ f.ai.runConversationAgent = (agent: any, run: any) => {
+  initialContent.push(run.initialContent)
+  return provider.runConversationAgent(agent, run)
+ }
  await f.command('conversation_send', { message: '帮我找出卡点', requestId: 'hint-diagnostic', agentUiVersion: 2 })
  const presentationId = f.row.coachingState.conversation.messages.at(-1).agentState.ui.presentations[0].id
  const requestId = 'hint-submission'
- const submit = () => f.command('conversation_send', { requestId, message: '我的回答已通过卡片提交。', agentUiVersion: 2,
-  agentSubmission: { version: 2, requestId, presentationId, answers: [{ blockId: 'difficulty', optionId: 'sign', notes: '给点提示' }] } })
+ const submit = (stream?: Parameters<typeof f.service.learningAction>[3]) => f.service.learningAction(8, 7, {
+  action: 'conversation_send', stage: 'practice', requestId, message: '我的回答已通过卡片提交。', agentUiVersion: 2,
+  agentSubmission: { version: 2, requestId, presentationId, answers: [{ blockId: 'difficulty', optionId: 'sign', notes: '给点提示' }] } }, stream)
  await assert.rejects(submit, /synthetic hint interruption/)
  const failed = structuredClone(f.row.coachingState.conversation.messages.at(-1))
  assert.equal(failed.status, 'failed')
  assert.equal(failed.content, '先看')
- await submit()
+ const stale = '观察方程 $3x-'
+ if (legacy) f.row.coachingState.conversation.messages.at(-1).content = stale
+ const prefix = legacy ? '' : '先看'
+ const accepted: string[] = [], deltas: string[] = []
+ await submit({ signal: new AbortController().signal, onAccepted: state => accepted.push(state.messages.at(-1)!.content),
+  onDelta: text => deltas.push(text) })
+ assert.deepEqual(accepted, [prefix])
+ assert.equal(initialContent.at(-1), prefix)
+ assert.deepEqual(deltas, ['中间项的符号是什么？'])
  const saved = f.row.coachingState.conversation.messages
  const reply = saved.at(-1)
  assert.equal(reply.id, failed.id)
  assert.notEqual(reply.agentState.runId, failed.agentState.runId)
  assert.equal(reply.status, 'complete')
- assert.equal(reply.content, '先看中间项的符号是什么？')
+ assert.equal(reply.content, prefix + '中间项的符号是什么？')
+ const reread = (await f.service.coaching(8, 7) as any).conversation
+ assert.equal(reread.messages.at(-1).content, accepted[0] + deltas.join(''))
+ assert.equal(reread.practiceSubmissions, undefined)
  assert.equal(saved.filter((m: any) => m.requestId === requestId).length, 1)
  assert.equal(saved[1].agentState.ui.presentations[0].submissions.length, 1)
  assert.equal(saved[1].agentState.receipts.length, 1)
  assert.equal(requests.length, 3)
  assert.match(requests[1].at(-1).content, /补充：给点提示$/)
  assert.match(requests[2].at(-1).content, /上次回复中断/)
- assert.ok(requests[2].some(m => m.role === 'assistant' && m.content === '先看'))
+ assert.ok(!requests[2].some(m => m.role === 'assistant' && m.content?.includes(stale)))
+ if (!legacy) assert.ok(requests[2].some(m => m.role === 'assistant' && m.content === '先看'))
  for (const messages of requests.slice(1)) {
   assert.equal(messages.filter(m => m.role === 'tool' && m.tool_call_id === 'diagnostic-card').length, 1)
   assert.deepEqual(messages[0].content.match(/OUT-\d{2}/g), ['OUT-01', 'OUT-04', 'OUT-15', 'OUT-17', 'OUT-18'])
@@ -885,3 +981,31 @@ test('hint-only turn selects narrow guidance without restricting answer grading'
  assert.match(requests[0].messages[0].content,/本轮是只给提示的请求/)
  assert.doesNotMatch(requests[1].messages[0].content,/本轮是只给提示的请求/)
 })
+
+for (const action of ['conversation_stop', 'conversation_stage']) {
+ test('其他页面暂停或切换阶段后，短提示不再读取后续模型内容：' + action, async () => {
+  const f = fixture()
+  const deltas: string[] = []
+  let pulledAfterStop = false, cancelled = false
+  f.ai.discussLearningStream = async function* (_input: unknown, signal: AbortSignal) {
+   try {
+    yield '观察方程 $'
+    await f.command(action, { message: '保留我的草稿', ...(action === 'conversation_stage' ? { targetStage: 'explain' } : {}) })
+    yield 'x'.repeat(512)
+    pulledAfterStop = true
+    yield '是否还要继续？'
+   } finally { cancelled = signal.aborted }
+  }
+  await f.service.learningAction(8, 7, { action: 'conversation_send', stage: 'practice', message: '只给提示', requestId: 'stop-hint-from-other-tab' },
+   { signal: new AbortController().signal, onDelta: text => deltas.push(text) })
+  const { conversation } = await f.service.coaching(8, 7) as any
+  assert.equal(pulledAfterStop, false)
+  assert.equal(cancelled, true)
+  assert.deepEqual(deltas, [])
+  assert.equal(conversation.stage, action === 'conversation_stage' ? 'explain' : 'practice')
+  assert.equal(conversation.drafts.practice, '保留我的草稿')
+  assert.equal(conversation.messages.at(-1).status, 'stopped')
+  assert.equal(conversation.messages.at(-1).content, '')
+  assert.equal(conversation.practiceSubmissions, undefined)
+ })
+}
