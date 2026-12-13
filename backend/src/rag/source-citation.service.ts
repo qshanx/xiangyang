@@ -43,7 +43,11 @@ export function isPdfCitation(source: Pick<SourceCitation, 'fileType'>): boolean
   return ['pdf', 'application/pdf'].includes(source.fileType?.toLowerCase())
 }
 
-function disclaimsTextbookEvidence(explanation: string): boolean {
+function normalizeCitationLabels(text: string): string {
+  return text.normalize('NFKC').replace(/[【〔]/g, '[').replace(/[】〕]/g, ']')
+}
+
+function textbookCitationText(answer: string, explanation: string): string {
   const text = explanation.replace(/[*_`]/gu, '').replace(/^[-#>\s]+/u, '')
   const opening = text.split(/[。！？!?\n；;]/u, 1)[0].trim()
   // A bare “没有” needs context. A separate topic cannot invalidate an earlier supported answer.
@@ -51,17 +55,19 @@ function disclaimsTextbookEvidence(explanation: string): boolean {
     ? text.split(/[。！？!?\n]\s*(?:至于|另外|另一个问题)/u, 1)[0] : opening
   const denial = /不在(?:所选|这本|这册|本册)?(?:教材|课本|本书|书)(?:的?(?:内容|范围)|中|里|内|$)/u.exec(scope)
     ?? /(?:教材|课本|本书|本册|书中)(?:的?范围)?[中里内上]?(?:并)?(?:没有|没|未)(?:提到|提及|涉及|给出|收录|出现|包含|记载|写明|提供|答案|相关(?:内容|资料|信息))/u.exec(scope)
-  if (!denial) return false
-  // A suggestion to check elsewhere is not evidence. Look only in the contrasting
-  // statement, never in a later aside that happens to cite another page.
-  const contrast = /^[^。！？!?\n；;]*?[，,。！？!?\n；;]\s*(?:但|却|不过|而是)([^。！？!?\n；;]+)/u
-    .exec(text.slice(denial.index + denial[0].length))?.[1]
-  if (!contrast || /官网|官方网站|网上查|上网搜/u.test(contrast)) return true
-  const mentionsSource = /(?:例题|例子|实例|示例|课文|教材|课本|本书|书中|原文|文中|图中|表中|定理|公式)/u.test(contrast)
-  // Only negation of the attribution itself counts. In “例题证明了…无法推导”,
-  // the later negation belongs to the conclusion, not to the example.
-  const attribution = /(没有|没|并未|未能|未|不能|无法)?(?:直接|明确)?(?:根据|依据|可知|可得|推导|推断|推出|算出|说明|展示|表明|列举|举例|给出|提供|提到|记载|写道|指出|证明|原文(?:是|为|[:：]))/u.exec(contrast)
-  return !mentionsSource || !attribution || Boolean(attribution[1])
+  if (!denial) return answer
+  // Only labels attached to the alternative explanation can support it. Don't
+  // require a particular teaching verb or borrow labels from the next topic.
+  const contrast = /^[^。！？!?\n；;]*?[，,。！？!?\n；;]\s*(?:但是?|却|不过|而是)/u
+    .exec(text.slice(denial.index + denial[0].length))
+  if (!contrast) return ''
+  const rest = normalizeCitationLabels(contrast.input.slice(contrast[0].length))
+  const statement = rest.split(/[。！？!?\n；;]/u, 1)[0]
+  if (/官网|官方网站|网上查|上网搜/u.test(statement)) return ''
+  if (/^(?:教材|课本|本书|本册|例题|原文|文中|书中)?[中里内上]?(?:也|仍|并)?(?:没有|没|未|不能|无法)(?:直接|明确)?(?:说明|给出|提供|提到|展示|证明)/u.test(statement)) return ''
+  if (/\[|\(S\d+\)/iu.test(statement)) return statement
+  const adjacent = /^[。！？!?\n；;](?:\s*(?:\[[^\]\n]+\]|\(S\d+\)))+(?=\s*(?:$|[。！？!?\n；;]))/iu.exec(rest.slice(statement.length))
+  return statement + (adjacent?.[0] ?? '')
 }
 
 export function useSourceCardsForPdfPages(answer: string): string {
@@ -471,7 +477,10 @@ export class SourceCitationService {
     const openingSource = verifyPdf && sources.find(source => isPdfExcerpt(source)
       && answer.startsWith(`教材依据：${source.snippet}[${source.citationLabel}]\n\n`))
     const explanation = openingSource ? answer.slice(answer.indexOf('\n\n') + 2) : answer
-    if (policy === 'textbook-pdf' && sources.some(isPdfCitation) && disclaimsTextbookEvidence(explanation)) return []
+    const citationText = policy === 'textbook-pdf' && sources.some(isPdfCitation)
+      ? textbookCitationText(answer, explanation) : answer
+    const narrowed = citationText !== answer
+    if (narrowed && !citationText) return []
     if (explicitOnly) {
       const opening = explanation.trim().replace(/^[-*#>\s]+/, '').split(/[。！？\n]/u, 1)[0]
       const refusal = policy === true
@@ -480,11 +489,9 @@ export class SourceCitationService {
       if (refusal.test(opening)) return []
       if (openingSource && /(?:教材|课本|本书|本册).{0,10}(?:没有|没|未)(?:找到|查到|检索到)?(?:相关的?|相应的?)?(?:依据|原文|资料|片段)/u.test(opening)) return []
     }
-    if (verifiedPages.length) return verifiedPages
+    if (verifiedPages.length && !narrowed) return verifiedPages
     const labels = new Set<string>()
-    const normalizedAnswer = answer.normalize('NFKC')
-      .replace(/[【〔]/g, '[')
-      .replace(/[】〕]/g, ']')
+    const normalizedAnswer = normalizeCitationLabels(citationText)
     for (const match of normalizedAnswer.matchAll(/\[S(\d+)\]/gi)) labels.add(`S${Number(match[1])}`)
     for (const match of normalizedAnswer.matchAll(/\[\^S(\d+)\]/gi)) labels.add(`S${Number(match[1])}`)
     for (const match of normalizedAnswer.matchAll(/\[(\d+)\]/g)) labels.add(`S${Number(match[1])}`)
@@ -495,9 +502,10 @@ export class SourceCitationService {
     for (const bracket of normalizedAnswer.matchAll(/\[(?:来源于|来源|教材来源|资料来源)[^\]]+\]/gi)) {
       for (const match of bracket[0].matchAll(/\bS(\d+)\b/gi)) labels.add(`S${Number(match[1])}`)
     }
+    if (verifiedPages.length) return verifiedPages.filter(source => labels.has(source.citationLabel))
     const selected = sources.filter(source => labels.has(source.citationLabel))
     if (verifyPdf) {
-      const pageText = normalizedAnswer.replace(/\*\*/g, '')
+      const pageText = (narrowed ? normalizeCitationLabels(answer) : normalizedAnswer).replace(/\*\*/g, '')
       const physical = openingSource
         ? pageText.replace(/(?:印刷|书面|纸质)(?:页(?:码)?)?\s*[:：]?\s*第\s*\d+\s*页/gu, '')
         : pageText
@@ -549,7 +557,7 @@ export class SourceCitationService {
     }
     // 模型偶尔会遗漏 [S1]，但检索已经命中了授权教材。此时仍须保留
     // 一个可核验的来源入口，不能把“没有引用编号”伪装成“没有来源”。
-    return explicitOnly || selected.length > 0 ? selected : sources.slice(0, 3)
+    return explicitOnly || narrowed || selected.length > 0 ? selected : sources.slice(0, 3)
   }
 
   async completeOriginalPageReply({ question, previousQuestion = '', previousAnswer = '', previousAnswerWasUnverified, chunks, candidates, knowledgeBaseId }: OriginalPageRequest): Promise<{
