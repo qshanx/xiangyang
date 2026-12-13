@@ -295,6 +295,8 @@ test('教材范围外的回答不引用旁支材料，有原文依据的否定�
   assert.deepEqual(choose('教材没有给出计算结果，但可以利用图中的数据计算三角形面积 [S1]。'), [page])
   assert.deepEqual(choose('教材没有给出结论，但例题采用了配方法求解 [S1]。'), [page])
   assert.deepEqual(choose('教材没有给出结论，但由表格第二行就能得到 12【S1】。'), [page])
+  assert.deepEqual(choose('教材没有给出结果，但例题中函数的定义域为 [0,1]。[S1]'), [page])
+  assert.deepEqual(choose('教材没有给出结果，但例题中函数的定义域为 [0,1]。[S1] 是另一个单元的导读。'), [])
   assert.deepEqual(choose('教材没有给出开园日期。但可以自行查询。书里的活动有练书法 [S1]。'), [])
   const aside = { ...page, citationLabel: 'S2', chunkId: 11, pageStart: 15, pageEnd: 15 }
   assert.deepEqual(service.selectForAnswer('教材没给出结果，但从表格可以计算 [S1]。另外，导读见 [S2]。', [page, aside], 'textbook-pdf'), [page])
