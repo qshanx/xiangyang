@@ -44,6 +44,7 @@ import { getStudentAccessibleKbIds } from './student-kb-access'
 import { LocalDocumentVersionSourceStorage } from '../knowledge-admin/local-document-version-source-storage'
 import { DOCUMENT_VERSION_SOURCE_STORAGE, type DocumentVersionSourceStorage } from '../knowledge-admin/document-versioning.ports'
 import { StudentChatSessionService } from './student-chat-session.service'
+import { measurementComparisonFilter } from './coach-measurement-comparison'
 import { clientCoachLatency } from './ai-coach-client-latency'
 import { recordJourneyLatency } from '../ai-models/journey-latency'
 import { buildStudentGreetingReply, isStudentGreeting } from './student-greeting'
@@ -219,8 +220,14 @@ function singleRuleTextFilter() {
   }
 }
 
-async function* singleRuleTokens(stream: AsyncIterable<string>) {
-  const filter = singleRuleTextFilter()
+function measurementFilter(dto: LearningUnitMessageDto, history: AnswerOptions['historyMessages']) {
+  if (dto.contentScope || dto.learningMode || dto.taskRef || dto.attachments?.length || dto.agentSubmission
+    || dto[processTurn]?.resumeContent !== undefined || history?.some(row => row.contextKind === 'coach-answer' || row.contextKind === 'coach-ui')) return
+  return measurementComparisonFilter(dto.content)
+}
+
+async function* filteredTokens(stream: AsyncIterable<string>, filter?: ReturnType<typeof singleRuleTextFilter>) {
+  if (!filter) { yield* stream; return }
   for await (const token of stream) {
     const text = filter(token)
     if (text) yield text
@@ -749,7 +756,8 @@ export class StudentService {
             ...(boundCard ? { onIncorrectCoachAnswer: (grade: VerifiedIncorrectCoachAnswer) => { incorrectCoachAnswer = grade } } : {}),
             ...(signal ? { signal } : {}),
           })
-          for await (const token of result.stream) { signal?.throwIfAborted(); content += token; yield { type: 'text_delta', text: token } }
+          const filter = article || instruction.requiresKnowledgeBase ? undefined : measurementFilter(dto, historyMessages)
+          for await (const token of filteredTokens(result.stream, filter)) { signal?.throwIfAborted(); content += token; yield { type: 'text_delta', text: token } }
         } catch (error) {
           if (signal?.aborted) throw error
           throw new StudentMessageStreamError('COACH_UNAVAILABLE', '这次回答没有完成，请重试。')
@@ -1127,6 +1135,10 @@ export class StudentService {
       }
     }
 
+    if (llmCalled && !conversationTurn.articleFocused && !conversationTurn.pageEvidence) {
+      answer = measurementFilter(dto, historyMessages)?.(answer, true) ?? answer
+      responseLength = answer.length
+    }
     const logEndTime = Date.now()
 
     const modelLabel = activeModel
@@ -3128,6 +3140,8 @@ async *streamMessage(
       yield { type: 'text_delta', text: fullAnswer }
     } else if (activeModelId) {
       if (textbookOpening) yield { type: 'text_delta', text: textbookOpening }
+      const replyFilter = () => triangleRuleScoped ? singleRuleTextFilter()
+        : fixedTextbookEvidence ? undefined : measurementFilter(dto, options.historyMessages)
       const generationStartedAt = Date.now()
       this.logger.log(`[STUDENT_AI_LATENCY] sessionId=${sessionId} mode=stream stage=model_request_started elapsedMs=0 route=${gatewayModel ? 'gateway' : 'direct'}`)
       try {
@@ -3141,7 +3155,7 @@ async *streamMessage(
             )
           : await this.llm.answerWithModelStream(llmQuestion, chunks, activeModelId, options)
         let receivedFirstContent = false
-        for await (const token of triangleRuleScoped ? singleRuleTokens(stream) : stream) {
+        for await (const token of filteredTokens(stream, replyFilter())) {
           signal?.throwIfAborted()
           if (!receivedFirstContent) {
             receivedFirstContent = true
@@ -3171,7 +3185,7 @@ async *streamMessage(
               const fallback = fallbackGateway
                 ? await this.llm.answerWithGatewayModelStream(llmQuestion, chunks, fallbackGateway.modelAlias, fallbackGateway.maxTokens, retryOptions)
                 : await this.llm.answerWithModelStream(llmQuestion, chunks, fallbackModelId, retryOptions)
-              for await (const token of triangleRuleScoped ? singleRuleTokens(fallback.stream) : fallback.stream) {
+              for await (const token of filteredTokens(fallback.stream, replyFilter())) {
                 signal?.throwIfAborted()
                 fullAnswer += token
                 yield { type: 'text_delta', text: token }
@@ -3367,7 +3381,9 @@ async *streamMessage(
       }
     }
     const scopedStream = async function* (request: ChatCompletionRequest) {
-      const filter = singleRuleTextFilter()
+      const filter = triangleRuleScoped ? singleRuleTextFilter()
+        : fixedTextbookEvidence || (expectedInstructionVersionId && !usesGeneralInstruction) ? undefined : measurementFilter(dto, ownerContext)
+      if (!filter) { yield* stream(request); return }
       for await (const event of stream(request)) {
         yield { ...event, content: filter(event.content, !!event.finishReason || !!event.toolCallDeltas?.length) }
       }
@@ -3377,7 +3393,7 @@ async *streamMessage(
       yield { type: 'text_delta', text: textbookOpening }
     }
     const resumed = savedWaiting ? (async function* () { yield { type: 'completed' as const, content: process.resumeContent!, waiting: true } })()
-      : new CoachAgentRunner({ complete: request => port.complete(request), stream: triangleRuleScoped ? scopedStream : stream }).run({ runId, modelAlias: model.modelAlias, routeRevision, actualModel, messages, initialContent: process.resumeContent ?? textbookOpening,
+      : new CoachAgentRunner({ complete: request => port.complete(request), stream: scopedStream }).run({ runId, modelAlias: model.modelAlias, routeRevision, actualModel, messages, initialContent: process.resumeContent ?? textbookOpening,
       tools: [COACH_UI_TOOL, ...(kbIds.length && !fixedTextbookEvidence ? [COACH_SEARCH_TOOL] : [])], maxTokens: Math.min(model.maxTokens, 8000), signal, allowLongStreaming: true,
       assertActive: activeSignal => owner.assertActive(activeSignal), execute: call => owner.execute(call, search) })
     for await (const event of resumed) {

@@ -773,6 +773,74 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
     assert.equal(cancelledRows[1].contentType, 'process_stopped'); assert.equal((cancelledRows[1].agentState as any).status, 'stopped')
     assert.equal(await observer.tutorAnswerIdentity.count({ where: { v1MessageId: cancelledRows[1].id } }), 0)
 
+    await t.test('测量对照表的错误推断在 Agent 发出正文前核对，刷新和同键重放共用已保存结论', async () => {
+      const target = await session()
+      const question = '用表格比较两组长度，丙组为 5.00、4.80、4.30 厘米，丁组为 4.50、4.60、4.90 厘米。列出各次、最小值、最大值和平均值，保留两位小数，再用编号列两条发现。'
+      const dto = { content: question, agentUiVersion: 2 }
+      const context = { idempotencyKey: 'measure-' + suffix, conversationRef: 'student-v1-session:' + target.id }
+      const table = [
+        '| 组别 | 第一次 | 第二次 | 第三次 | 最小值 | 最大值 | 平均值 |',
+        '| --- | --- | --- | --- | --- | --- | --- |',
+        '| 丙组 | 5.00 | 4.80 | 4.30 | 4.30 | 5.00 | 4.70 |',
+        '| 丁组 | 4.50 | 4.60 | 4.90 | 4.50 | 4.90 | 4.67 |',
+      ].join('\n')
+      const previous = replyText
+      const before = calls
+      response = 'text'
+      replyText = table + '\n\n1. 两组每次增加 0.10 厘米，极差均为 0.40 厘米。\n2. 丙组每个值都比丁组对应值大 0.50 厘米，两组平均值相差 0.50 厘米。'
+      beforeResponse = async () => {
+        const input = requests.at(-1).messages.at(-1)
+        assert.equal(input.role, 'user')
+        assert.equal(input.content, question)
+      }
+      try {
+        const events = await send(target.id, dto, undefined, context)
+        const visible = events.filter(e => e.type === 'text_delta').map(e => e.text).join('')
+        assert.ok(visible.startsWith(table))
+        const findings = visible.slice(table.length)
+        assert.doesNotMatch(findings, /每次增加|每个值都比/)
+        assert.match(findings, /-0\.20、-0\.50.*0\.10、0\.30.*0\.70、0\.40/)
+        assert.match(findings, /0\.50、0\.20、-0\.60.*约 0\.03/)
+        assert.equal(events.at(-1).content, visible)
+        assert.equal((await read(target.id))[1].content, visible)
+        assert.equal((await sessions.listMessages(target.id, student.id))[1].content, visible)
+        assert.equal((await send(target.id, dto, undefined, context)).at(-1).content, visible)
+        assert.equal(calls, before + 1)
+        assert.equal((await read(target.id)).length, 2)
+      } finally { beforeResponse = undefined; response = 'card'; replyText = previous }
+    })
+
+    await t.test('测量表的复合结论在 Agent 首次发送和同键重放时均按各组读数核对', async () => {
+      const target = await session()
+      const dto = {
+        content: '请用表格列出两组长度（厘米）。丙组 2.00、2.20、2.40，丁组 1.00、1.30、1.60。列出最小值、最大值和平均值，保留两位小数，并列出两条发现。',
+        agentUiVersion: 2,
+      }
+      const context = { idempotencyKey: 'compound-' + suffix, conversationRef: 'student-v1-session:' + target.id }
+      const table = [
+        '| 组别 | 第一次 | 第二次 | 第三次 | 最小值 | 最大值 | 平均值 |',
+        '| --- | --- | --- | --- | --- | --- | --- |',
+        '| 丙组 | 2.00 | 2.20 | 2.40 | 2.00 | 2.40 | 2.20 |',
+        '| 丁组 | 1.00 | 1.30 | 1.60 | 1.00 | 1.60 | 1.30 |',
+      ].join('\n')
+      const previous = replyText, before = calls
+      response = 'text'
+      replyText = table + '\n\n1. 两组都是**三次测量依次增大**，每次相差 **0.20 厘米**，最小值都是第一次。\n2. 两组数据**波动幅度相同**（都是 0.40 厘米），但丁组整体比丙组**小 0.90 厘米**。'
+      try {
+        const events = await send(target.id, dto, undefined, context)
+        const visible = events.filter(e => e.type === 'text_delta').map(e => e.text).join('')
+        assert.ok(visible.startsWith(table))
+        assert.match(visible, /^1\. .*丙组.*0\.20.*丁组.*0\.30.*最小值都是第一次。$/m)
+        assert.match(visible, /^2\. .*极差.*0\.40.*0\.60.*平均值.*0\.90/m)
+        assert.equal(events.at(-1).content, visible)
+        assert.equal((await read(target.id))[1].content, visible)
+        assert.equal((await sessions.listMessages(target.id, student.id))[1].content, visible)
+        assert.equal((await send(target.id, dto, undefined, context)).at(-1).content, visible)
+        assert.equal(calls, before + 1)
+        assert.equal((await read(target.id)).length, 2)
+      } finally { response = 'card'; replyText = previous }
+    })
+
     await t.test('普通追问已保存但客户端丢失响应时重放原请求不重复生成', async () => {
       const target = await session(), content = '可以紧接着讲第二题'
       const context = { idempotencyKey: `lost-response-${suffix}`, conversationRef: `student-v1-session:${target.id}` }

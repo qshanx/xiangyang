@@ -9,6 +9,11 @@ const routes: RouteRecordRaw[] = [
         name: 'UiComponentsPreview',
         component: () => import('@/views/prototype/UiComponentsPreview.vue'),
         meta: { title: '正式组件使用示例 · 开发预览', isPublic: true },
+      }, {
+        path: '/prototype/coach-answers',
+        name: 'CoachAnswerPreview',
+        component: () => import('@/views/prototype/coach-answers/CoachAnswerPreview.vue'),
+        meta: { title: 'AI 回答排版对照 · 开发预览', isPublic: true },
       }]
     : []),
   ...(import.meta.env.DEV

@@ -37,6 +37,38 @@ test('different work directories serialize and release the shared lock', async (
     assert.equal(existsSync(join(root, `xiangyang-ci-${process.getuid()}.lock`)), false)
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
+test('only the isolated release build can proceed while the business queue is busy', {timeout: 15000}, async t => {
+  const root = mkdtempSync(join(tmpdir(), 'release-priority-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const source = join(root, '.runtime/local-release/source')
+  mkdirSync(join(root, '.runtime/local-release/lock'), { recursive: true })
+  mkdirSync(join(source, 'scripts'), { recursive: true })
+  writeFileSync(join(source, 'scripts/local-ci.sh'), 'echo "built $2"')
+  for (const args of [['init', '-q'], ['add', '.'], ['-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','fixture']]) {
+    execFileSync('git', args, { cwd: source })
+  }
+  const owner = start(root, "require('fs').writeFileSync('busy','1');setInterval(()=>{},1000)")
+  await until(() => existsSync(join(root, 'busy')))
+  const build = cache => startCommand(root, 'bash', ['scripts/local-ci.sh', '--build', 'backend'], source,
+    { LOCAL_CI_BUILD_CACHE_ROOT: cache, LOCAL_CI_SCOPE: 'backend', LOCAL_CI_COMPONENTS: 'backend' })
+  const ordinary = build(join(root, 'another-cache'))
+  const release = build(join(root, '.runtime/build-cache'))
+  try {
+    await until(() => ordinary.output.includes('等待本机其他 CI'))
+    await until(() => release.child.exitCode !== null || release.output.includes('等待本机其他 CI'))
+    assert.match(release.output, /built backend/)
+    assert.match(release.output, /发布构建执行耗时 backend \d+ms/)
+    assert.equal((await release.done).code, 0)
+    assert.equal(owner.child.exitCode, null)
+    assert.doesNotMatch(ordinary.output, /built backend/)
+  } finally {
+    owner.child.kill('SIGTERM')
+    await Promise.all([owner.done, ordinary.done, release.done])
+  }
+  assert.match(ordinary.output, /built backend/)
+  assert.match(ordinary.output, /排队耗时.*ms/)
+})
+
 test('cancellation reaps the worker before admitting the next run', async () => {
   const root = mkdtempSync(join(tmpdir(), 'ci-serial-cancel-'))
   try {

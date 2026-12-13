@@ -250,6 +250,26 @@ test('ordinary textbook answers retain only cited, compatible PDF pages without 
   assert.deepEqual(choose('目录显示第一章从 PDF 第 10 页开始。', [{ ...sources[0], chunkId: 0, pageStart: 4, pageEnd: 5 }]), ['S1'])
 })
 
+test('教材范围外的回答不引用旁支材料，有原文依据的否定结论照常引用', () => {
+  const service = new SourceCitationService({} as any)
+  const page = { citationLabel: 'S1', knowledgeBaseId: 1, knowledgeBaseName: '合成教材',
+    documentId: 2, chunkId: 4, documentName: '教材.pdf', fileType: 'pdf', fileHash: 'hash',
+    pageStart: 10, pageEnd: 10, snippet: '本单元介绍休闲活动。' }
+  const choose = (text: string, source = page) => service.selectForAnswer(text, [source], 'textbook-pdf')
+  const denied = '**没有。**\n\n本单元介绍休闲活动 [S1]。\n\n这个日期**不在教材内容里**。'
+  assert.deepEqual(choose(denied), [])
+  assert.deepEqual(choose('教材中没有提到这个日期。其他活动见 [S1]。'), [])
+  assert.deepEqual(choose('这个问题不在本册教材的范围内。', { ...page, chunkId: 0 }), [])
+  assert.deepEqual(choose('没有。文中明确说当天没有参加活动 [S1]。'), [page])
+  assert.deepEqual(choose('不能。等号不成立，三点共线。[S1]'), [page])
+  assert.deepEqual(choose('教材没有给出公式，但用例题说明了三角形两边之和大于第三边 [S1]。'), [page])
+  assert.deepEqual(choose('这个公式不在教材中直接给出，但可以由教材的例题推导得到 [S1]。'), [page])
+  assert.deepEqual(choose('没有。书中介绍了休闲活动 [S1]，但开园日期不在教材内容里。'), [])
+  assert.deepEqual(choose('没有。书中明确说他没参加活动 [S1]。至于开园日期，不在教材内容里。'), [page])
+  assert.deepEqual(choose('活动是练书法 [S1]。另外，开园日期不在教材内容里。'), [page])
+  assert.deepEqual(service.selectForAnswer(denied, [page]), [page])
+})
+
 test('已核首段与同版例题分别核对相邻标签，不让另一页覆盖已核原文', () => {
   const service = new SourceCitationService({} as any)
   const rule = { citationLabel: 'S1', knowledgeBaseId: 1, knowledgeBaseName: '合成数学',

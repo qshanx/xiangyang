@@ -28,19 +28,32 @@ test('real student telemetry → database → admin dashboard, role isolation an
   const page=await browser.newPage(), errors=[]
   page.on('pageerror',e=>errors.push(e.message))
   await page.setViewport({width:1440,height:1050})
+  const isEvent=(request,action)=>request.url().endsWith('/product-analytics/events')&&request.method()==='POST'&&JSON.parse(request.postData()).action===action
+  const views=[]
+  page.on('request',request=>{if(isEvent(request,'question_viewed'))views.push(JSON.parse(request.postData()).questionId)})
   await page.evaluateOnNewDocument(token=>localStorage.setItem('xy-token',token),student)
   await page.goto(`${base}/student/wrong-book`,{waitUntil:'domcontentloaded'})
   await page.waitForSelector('.question-row')
   await page.bringToFront()
   await new Promise(resolve=>setTimeout(resolve,1800))
-  const eventResponse=page.waitForResponse(r=>r.url().includes('/product-analytics/events')&&r.request().method()==='POST')
-  await page.click('.question-row');assert.equal((await eventResponse).status(),201)
-  // Same question in one page visit is deduplicated.
-  await page.click('.question-row')
-  const aiVisit=page.waitForResponse(r=>r.url().includes('/product-analytics/events')&&r.request().method()==='POST')
+  assert.deepEqual(views,[],'listing questions must not count as opening one')
+  const openQuestion=async()=>{
+   await page.click('.question-row')
+   await page.waitForSelector('.notebook-detail-drawer [aria-label="关闭错题详情"]',{visible:true})
+  }
+  const eventResponse=page.waitForResponse(r=>isEvent(r.request(),'question_viewed'),{timeout:8000})
+  await openQuestion()
+  assert.equal((await eventResponse).status(),201)
+  const questionId=Number(new URL(page.url()).searchParams.get('detail'))
+  assert.ok(questionId>0)
+  await page.click('.notebook-detail-drawer [aria-label="关闭错题详情"]')
+  await page.waitForSelector('.notebook-detail-drawer',{hidden:true})
+  await openQuestion()
+  const aiVisit=page.waitForResponse(r=>isEvent(r.request(),'module_viewed')&&JSON.parse(r.request().postData()).module==='ai_coach')
   await page.goto(`${base}/student/ai-teacher`,{waitUntil:'domcontentloaded'})
   await aiVisit
   await new Promise(resolve=>setTimeout(resolve,500))
+  assert.deepEqual(views,[questionId],'reopening the same question during one visit must count only once')
   const after=(await api('/product-analytics/dashboard?days=30',admin)).data
   assert.ok(after.modules[1].timing.seconds >= before.modules[1].timing.seconds + 1)
   assert.equal(after.modules[1].details,before.modules[1].details+1)
@@ -52,6 +65,7 @@ test('real student telemetry → database → admin dashboard, role isolation an
   page.on('request',req=>req.url().includes('/product-analytics/events')?req.abort('failed'):req.continue())
   await page.goto(`${base}/student/wrong-book`,{waitUntil:'domcontentloaded'})
   await page.waitForSelector('.question-row')
+  await openQuestion()
   assert.equal(await page.evaluate(()=>!!localStorage.getItem('xy-token')),true)
   await page.close()
   const view=await browser.newPage();view.on('pageerror',e=>errors.push(e.message))
