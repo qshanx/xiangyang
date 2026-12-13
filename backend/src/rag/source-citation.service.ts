@@ -65,9 +65,9 @@ function textbookCitationText(answer: string, explanation: string): string {
   // while locating the boundary. Keep the answer and page claims unchanged.
   const quotations = /“[^“”]*”|‘[^‘’]*’|「[^「」]*」|『[^『』]*』|"[^"]*"|'[^'\n]*'/gu
   const rest = normalizeCitationLabels(contrast.input.slice(contrast[0].length))
-    // A display formula continues the preceding clause. Keep the newline
-    // after it, so a separate topic cannot donate its citation.
-    .replace(/(?:\r?\n[ \t]*)*(?:\\\[[\s\S]*?\\\]|\$\$[\s\S]*?\$\$)/gu, ' ')
+    // Delimited math is one unit, including TeX punctuation such as \;.
+    // Leave any following line break in place to separate the next topic.
+    .replace(/(?:\r?\n[ \t]*)*(?:\\\[[\s\S]*?\\\]|\$\$[\s\S]*?\$\$|\\\([\s\S]*?\\\)|\$[^$\n]+\$)/gu, ' ')
     .replace(/(?<=[a-z])['’](?=[a-z])/giu, '')
     .replace(/(?<=[\da-z)\]}])!+(?=\s*[=≠≈<>≤≥+\-−*/×÷·^)\]}])/giu, ' ')
     .replace(quotations, quote => quote.replace(/[。！？!?\n；;]/gu, ' '))
