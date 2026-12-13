@@ -1634,11 +1634,16 @@ test('选库普通聊天不会因后台配置而隐式转入配置教练', async
 })
 
 
-for (const negotiated of [false, true]) test('页面使用的 Agent 请求在路由证明过期时重新核验后继续回答' + (negotiated ? '，新路由须重新取得呈现准入' : ''), async t => {
+for (const [negotiated, observe, retainsCapability] of [
+  [false, false, false], [true, false, false], [true, true, false], [true, true, true],
+] as const) test('页面使用的 Agent 请求在路由证明过期时重新核验后继续回答' + (observe
+  ? '，Sol 回执和组件' + (retainsCapability ? '保留' : '撤回')
+  : negotiated ? '，新路由须重新取得呈现准入' : ''), async t => {
   const f = createFixture()
   const model: any = { id: 7, provider: 'openai', modelCode: 'test-model', isActive: 1, capability: 'chat', fallbackModelId: null, maxTokensLimit: 1000, temperature: 0, topP: 1, timeoutMs: null, encryptedApiKey: 'synthetic', apiEndpoint: 'https://gateway.example.test' }
   const stale = 'a'.repeat(64), current = 'b'.repeat(64)
-  model.agentCapability = { protocolVersion: 1, alias: 'coach', routeRevision: stale, configFingerprint: modelAgentFingerprint(model), verifiedAt: new Date().toISOString(), tools: true, streaming: true, vision: false, actualModel: 'test-model', evidence: syntheticAgentEvidence('test-model') }
+  const modelAlias = observe ? 'gpt-6-2-sol' : 'coach'
+  model.agentCapability = { protocolVersion: 1, alias: modelAlias, routeRevision: stale, configFingerprint: modelAgentFingerprint(model), verifiedAt: new Date().toISOString(), tools: true, streaming: true, vision: false, actualModel: 'test-model', evidence: syntheticAgentEvidence('test-model') }
   let stored = model.agentCapability, updatedAt = new Date('2026-11-10T00:00:00Z')
   f.prisma.aiModel.findUnique = async () => ({ ...model, agentCapability: stored, updatedAt })
   f.prisma.aiModel.findMany = async () => [{ ...model, agentCapability: stored, updatedAt }]
@@ -1649,7 +1654,8 @@ for (const negotiated of [false, true]) test('页面使用的 Agent 请求在路
     const flags = {
       STUDENT_COACH_PRESENTATION_V1_ENABLED: 'true',
       STUDENT_COACH_COMPONENTS_V1_ENABLED: 'true',
-      COACH_COMPONENTS_V1_VERIFIED_ROUTES: 'agent:coach:test-model:' + stale,
+      COACH_COMPONENTS_V1_VERIFIED_ROUTES: [stale, ...(retainsCapability ? [current] : [])]
+        .map(revision => ['agent', modelAlias, 'test-model', revision].join(':')).join(','),
     }
     for (const [key, value] of Object.entries(flags)) {
       const previous = process.env[key]
@@ -1657,16 +1663,27 @@ for (const negotiated of [false, true]) test('页面使用的 Agent 请求在路
       process.env[key] = value
     }
   }
+  const trace = (requestId: string) => ({ requestId, idempotencyKey: requestId, correlationId: requestId,
+    conversationRef: 'student-v1:41', occurredAt: new Date().toISOString() })
+  const first = trace('5ce26379-94d9-4222-abcc-64eeac4292e9')
+  const second = trace('656d506e-a711-4d09-bde5-5cf2c8507e3d')
+  const metrics: Array<{ outcome: unknown; details: unknown }> = []
+  f.prisma.$executeRaw = async (_sql: unknown, ...values: unknown[]) => {
+    if (values[0] === 'coach_upstream_model') metrics.push({ outcome: values[5], details: JSON.parse(String(values[9])) })
+  }
+  let omitRouteReceipt = false
   const requests: Array<{ revision?: string; toolChoice?: string }> = []
   const port = new HttpChatCompletionAdapter({ baseUrl: 'https://gateway.example.test', accessSecret: 'synthetic' }, async (_url, options) => {
     const revision = (options?.headers as Record<string, string>)['X-AI-Expected-Route-Revision']
     const request = JSON.parse(String(options?.body))
+    assert.equal(request.model, modelAlias)
+    assert.doesNotMatch(String(options?.body), /5ce26379|656d506e/)
     requests.push({ revision, toolChoice: request.tool_choice })
     components.push(JSON.stringify(request.messages).includes('03c-components-v1'))
     if (revision === stale) return Response.json({ error: { code: 'route_revision_mismatch' } }, { status: 409 })
     const stream = (delta: object, finish_reason: string) => new Response(
       'data: ' + JSON.stringify({ model: 'test-model', choices: [{ delta, finish_reason }] }) + '\n\ndata: [DONE]\n\n',
-      { headers: { 'X-AI-Route-Revision': current } },
+      { headers: { 'X-AI-Route-Revision': current, ...(omitRouteReceipt ? {} : { 'X-AI-Route-Result': 'primary' }) } },
     )
     if (request.tool_choice === 'required') {
       assert.equal(revision, undefined)
@@ -1679,10 +1696,12 @@ for (const negotiated of [false, true]) test('页面使用的 Agent 请求在路
     }
     return stream({ content: '三角形有三个角。' }, 'stop')
   })
-  ;(f.service as any).streamGatewayRouting = new ChatGatewayRouting(true, { 'openai:test-model': 'coach' })
+  const observed = new LlmService(f.prisma, {} as any, port)
+  f.llm.observeCoachGatewayStream = observed.observeCoachGatewayStream.bind(observed)
+  ;(f.service as any).streamGatewayRouting = new ChatGatewayRouting(true, { 'openai:test-model': modelAlias })
   ;(f.service as any).agentChat = port
   const events: any[] = []
-  for await (const event of f.service.streamMessage(41, 8, '小满', { content: '请只回复：三角形有三个角。', kbIds: [], agentUiVersion: 2, ...requestOptions })) events.push(event)
+  for await (const event of f.service.streamMessage(41, 8, '小满', { content: '请只回复：三角形有三个角。', kbIds: [], agentUiVersion: 2, ...requestOptions }, observe ? first : undefined)) events.push(event)
   assert.equal(events.filter(event => event.type === 'text_delta').map(event => event.text).join(''), '三角形有三个角。')
   assert.equal(events[events.length - 1].type, 'completed')
   assert.equal(stored.routeRevision, current)
@@ -1693,11 +1712,22 @@ for (const negotiated of [false, true]) test('页面使用的 Agent 请求在路
     { revision: current, toolChoice: 'none' },
     { revision: current, toolChoice: 'auto' },
   ])
+  if (observe) {
+    assert.equal(events.at(-1)?.evidenceCorrelationId, first.correlationId)
+    assert.doesNotMatch(JSON.stringify(events), /upstreamModel|modelStatus|gatewayRoute|test-model/)
+  }
+  omitRouteReceipt = observe
   const next: Array<{ type: string }> = []
-  for await (const event of f.service.streamMessage(41, 8, '小满', { content: '那有几条边？', kbIds: [], agentUiVersion: 2, ...requestOptions })) next.push(event)
+  for await (const event of f.service.streamMessage(41, 8, '小满', { content: '那有几条边？', kbIds: [], agentUiVersion: 2, ...requestOptions }, observe ? second : undefined)) next.push(event)
   assert.equal(next.at(-1)?.type, 'completed')
   assert.deepEqual(requests.slice(4), [{ revision: current, toolChoice: 'auto' }])
-  assert.deepEqual(components, [negotiated, false, false, false, false])
+  assert.deepEqual(components, [negotiated, false, false, retainsCapability, retainsCapability])
+  assert.equal(f.messages.at(-1)?.content, '三角形有三个角。')
+  assert.deepEqual(metrics, observe ? [
+    { outcome: 'failed', details: { traceId: first.requestId, attempt: 'primary', gatewayRoute: 'unknown', modelStatus: 'incomplete' } },
+    { outcome: 'success', details: { traceId: first.requestId, attempt: 'primary', gatewayRoute: 'primary', modelStatus: 'reported', upstreamModel: 'test-model' } },
+    { outcome: 'success', details: { traceId: second.requestId, attempt: 'primary', gatewayRoute: 'unknown', modelStatus: 'reported', upstreamModel: 'test-model' } },
+  ] : [])
   assert.equal(f.calls.length, 0)
 })
 
