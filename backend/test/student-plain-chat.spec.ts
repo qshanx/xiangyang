@@ -545,9 +545,13 @@ test('八上英语首问有依据，教材外追问附带旁支编号时完成�
     '没有。\n\n本单元介绍了休闲活动 [S1][S3]，比如练书法 [S2]。\n\n“火星第一个游乐场”不在教材内容里。')
   assert.match(follow.content, /没有。/)
   assert.deepEqual(follow.sources, [])
+  const absent = await ask('教材有没有给出火星第一个游乐场的开园日期？',
+    '没有。这册八上英语教材里没有出现“火星上的游乐场”这类内容，更没有开园日期。第一单元介绍了休闲活动 [S1][S2]。这个问题在教材范围内没有答案。')
+  assert.match(absent.content, /教材里没有出现/)
+  assert.deepEqual(absent.sources, [])
   const saved = (await new StudentChatSessionService(f.prisma, {} as any).listMessages(41, 8))
     .filter(message => message.role === 'assistant')
-  assert.deepEqual(saved.map(m => [m.content, m.sources]), [[first.content, first.sources], [follow.content, []]])
+  assert.deepEqual(saved.map(m => [m.content, m.sources]), [[first.content, first.sources], [follow.content, []], [absent.content, []]])
 })
 
 test('八上英语原追问只从正文写出有依据的同版页，流式到刷新均一致', async () => {
