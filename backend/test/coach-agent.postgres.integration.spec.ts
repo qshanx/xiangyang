@@ -841,6 +841,35 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
       } finally { response = 'card'; replyText = previous }
     })
 
+    await t.test('测量表中逐次差和同极差的组合误判在 Agent 输出、落库和重放前纠正', async () => {
+      const target = await session()
+      const dto = { content: '用表格对比两组长度，丙组为 3.00、3.10、3.20 厘米，丁组为 2.00、2.30、2.60 厘米。列出最小值、最大值、平均值，保留两位小数，写两条发现。', agentUiVersion: 2 }
+      const context = { idempotencyKey: 'paired-' + suffix, conversationRef: 'student-v1-session:' + target.id }
+      const table = [
+        '| 组别 | 第一次 | 第二次 | 第三次 | 最小值 | 最大值 | 平均值 |',
+        '| --- | --- | --- | --- | --- | --- | --- |',
+        '| 丙组 | 3.00 | 3.10 | 3.20 | 3.00 | 3.20 | 3.10 |',
+        '| 丁组 | 2.00 | 2.30 | 2.60 | 2.00 | 2.60 | 2.30 |',
+      ].join('\n')
+      const previous = replyText, before = calls
+      response = 'text'
+      replyText = table + '\n\n1. **丙组**每次测量值都比丁组对应值大 **1.00 厘米**，两组**平均值**也相差 0.80 厘米。\n2. 两组数据都**逐次递增**，且**极差**相同，均为 0.20 厘米，说明变化幅度一致。'
+      try {
+        const events = await send(target.id, dto, undefined, context)
+        const visible = events.filter(e => e.type === 'text_delta').map(e => e.text).join('')
+        assert.ok(visible.startsWith(table))
+        assert.doesNotMatch(visible, /每次测量值都比|极差\**相同|变化幅度一致/)
+        assert.match(visible, /^1\. .*丙组减丁组.*1\.00、0\.80、0\.60.*平均值.*0\.80/m)
+        assert.match(visible, /^2\. .*逐次递增.*极差.*0\.20、0\.60/m)
+        assert.equal(events.at(-1).content, visible)
+        assert.equal((await read(target.id))[1].content, visible)
+        assert.equal((await sessions.listMessages(target.id, student.id))[1].content, visible)
+        assert.equal((await send(target.id, dto, undefined, context)).at(-1).content, visible)
+        assert.equal(calls, before + 1)
+        assert.equal((await read(target.id)).length, 2)
+      } finally { response = 'card'; replyText = previous }
+    })
+
     await t.test('普通追问已保存但客户端丢失响应时重放原请求不重复生成', async () => {
       const target = await session(), content = '可以紧接着讲第二题'
       const context = { idempotencyKey: `lost-response-${suffix}`, conversationRef: `student-v1-session:${target.id}` }

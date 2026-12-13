@@ -54,37 +54,57 @@ export function measurementComparisonFilter(content: string) {
   // Only the opening assertion supplies context. Keep unrelated clauses and
   // formatting intact; never turn a question or a rejected claim into an answer.
   function compoundFinding(body: string) {
-    const sentence = /^([^。！？!?]+)(?:。|$)/u.exec(body)?.[1]
+    const [sentence, ...rest] = body.split('。')
     const context = normalizeClaim(body)
-    if (!sentence || /\?|是否|反例|示例|假设|错误|有误|不(?:正确|成立|准确|对|一定)|是错的/u.test(context)) return body
+    if (!sentence || /[！!]/u.test(sentence) || /\?|是否|反例|示例|假设|错误|有误|不(?:正确|成立|准确|对|一定)|是错的/u.test(context)) return body
     // A later clause evaluating the preceding statement must keep that statement verbatim.
     if (/[,;。](?:但|然而)?(?:这[种个句]?|该|上述)(?:说法|结论|表述|判断|话)/u.test(context)) return body
     const parts = sentence.split(/([，,；;])/u)
     // Do not split a bold span across a replacement boundary.
-    if (parts.some(part => (part.match(/\*\*/gu)?.length ?? 0) % 2 !== 0)) return body
-    const [first, , second = '', , third = ''] = parts.map(normalizeClaim)
+    const openBold = (part: string) => (part.match(/\*\*/gu)?.length ?? 0) % 2 !== 0
+    if (parts.some(openBold)) return body
+    const [first, , second = ''] = parts.map(normalizeClaim)
     const trend = /^两组(?:数据|读数|数值)?(?:均|都)?是?(?:([二两三四五六七八2-8])次(?:测量|读数))?(?:依次|逐次)(增大|递增|减小|递减)$/u.exec(first)
+    if (trend) {
+      const sign = trend[2].includes('减') ? -1 : 1
+      if ((trend[1] && ![String(count), '零一二三四五六七八'[count]].includes(trend[1].replace('两', '二')))
+        || !steps.every(list => list.every(n => n * sign > 0))) return body
+    }
     const gap = /^每次(?:均|都)?相差(\d+(?:\.\d+)?)$/u.exec(second)
-    const spread = /^两组(?:数据|读数|数值)?的?(?:波动幅度|极差)(?:相同|相等|一致)\((?:均|都)(?:为|是)?(\d+(?:\.\d+)?)\)$/u.exec(first)
     if (trend && gap) {
       // “每次相差” can also describe corresponding readings across groups.
       const amount = Number(gap[1])
-      const sign = trend[2].includes('减') ? -1 : 1
-      if ((trend[1] && ![String(count), '零一二三四五六七八'[count]].includes(trend[1].replace('两', '二')))
-        || !steps.every(list => list.every(n => n * sign > 0))
-        || steps.every(list => list.every(n => Math.abs(n) / scale === amount))
+      if (steps.every(list => list.every(n => Math.abs(n) / scale === amount))
         || differences.every(n => Math.abs(n) / scale === amount)) return body
       parts[2] = incrementText()
-    } else if (spread && !ranges.every(n => n / scale === Number(spread[1]))) {
-      parts[0] = names.join('、') + '的' + rangeText
-      const overall = /^(?:但|而)?(.{1,3}组)整体比(.{1,3}组)(?:大|小|多|少)\d+(?:\.\d+)?$/u.exec(second)
+    } else {
+      // Only a verified two-group trend can supply an omitted subject. The
+      // shared range may be parenthesized or stated in the following clause.
+      const start = trend ? 2 : 0
+      const label = trend ? second.replace(/^(?:并且|且|但|而)/u, '') : first
+      const spread = /^(两组(?:数据|读数|数值)?的?)?(?:波动幅度|极差)(?:相同|相等|一致)(?:\((?:均|都)(?:为|是)?(\d+(?:\.\d+)?)\))?$/u.exec(label)
+      if (!spread || (!trend && !spread[1])) return body
+      const following = normalizeClaim(parts[start + 2] ?? '')
+      const amount = spread[2] ?? /^(?:均|都)(?:为|是)?(\d+(?:\.\d+)?)$/u.exec(following)?.[1]
+      if (!amount || ranges.every(n => n / scale === Number(amount))) return body
+      parts.splice(start, spread[2] ? 1 : 3, names.join('、') + '的' + rangeText)
+
+      const next = start + 2
+      const overall = /^(?:但|而)?(.{1,3}组)整体比(.{1,3}组)(?:大|小|多|少)\d+(?:\.\d+)?$/u.exec(normalizeClaim(parts[next] ?? ''))
       if (overall && overall[1] !== overall[2] && names.includes(overall[1]) && names.includes(overall[2])) {
-        parts[2] = '两组' + meanGap
+        parts[next] = '两组' + meanGap
         // A conjecture based on the replaced comparison does not follow from the readings.
-        if (/^(?:这?说明|由此可见|可见).{0,24}(?:可能|或许|也许)/u.test(third)) parts.splice(3, 2)
+        if (/^(?:这?说明|由此可见|可见).{0,24}(?:可能|或许|也许)/u.test(normalizeClaim(parts[next + 2] ?? ''))) parts.splice(next + 1, 2)
+      } else if (ranges[0] !== ranges[1]) {
+        // The same inference can follow either a comma or a sentence break.
+        const inference = parts[next] ?? rest[0] ?? ''
+        if (!openBold(inference) && /^(?:这?说明|由此可见|可见)(?:两组(?:数据)?的?)?(?:变化幅度|波动幅度|极差)(?:相同|相等|一致)$/u.test(normalizeClaim(inference))) {
+          if (parts[next] !== undefined) parts.splice(next - 1, 2)
+          else rest.shift()
+        }
       }
-    } else return body
-    return parts.join('') + body.slice(sentence.length)
+    }
+    return [parts.join(''), ...rest].join('。')
   }
 
   function finding(line: string) {
@@ -95,7 +115,7 @@ export function measurementComparisonFilter(content: string) {
     const range = /^两组(?:数据|读数|数值)?的?极差(?:均|都)(?:为|是)?(\d+(?:\.\d+)?)。?$/u.exec(claim)
     const mean = /[,;。]两组(?:平均值|均值)(?:也)?相差(\d+(?:\.\d+)?)。?$/u.exec(claim)
     const comparison = mean ? claim.slice(0, mean.index) : claim
-    const pair = /^(.{1,3}组)(?:每个值|每次读数|每项)(?:均|都)?比(.{1,3}组)(?:对应值|对应读数)?(大|小|多|少)(\d+(?:\.\d+)?)。?$/u.exec(comparison)
+    const pair = /^(.{1,3}组)(?:每个值|每一?次的?(?:测量值|测量结果|读数)|每项)(?:均|都)?比(.{1,3}组)(?:对应值|对应读数)?(大|小|多|少)(\d+(?:\.\d+)?)。?$/u.exec(comparison)
     const absolute = /^两组(?:各次|每次)?对应(?:值|读数|数据)(?:均|都)相差(\d+(?:\.\d+)?)。?$/u.exec(comparison)
     let text: string
     if (shared || range) {
