@@ -52,8 +52,15 @@ function disclaimsTextbookEvidence(explanation: string): boolean {
   const denial = /不在(?:所选|这本|这册|本册)?(?:教材|课本|本书|书)(?:的?(?:内容|范围)|中|里|内|$)/u.exec(scope)
     ?? /(?:教材|课本|本书|本册|书中)(?:的?范围)?[中里内上]?(?:并)?(?:没有|没|未)(?:提到|提及|涉及|给出|收录|出现|包含|记载|写明|提供|答案|相关(?:内容|资料|信息))/u.exec(scope)
   if (!denial) return false
-  // Only a contrast following the disclaimer can supply an alternative basis.
-  return !/^[^。！？!?\n；;]*[，,。！？!?\n；;]\s*(?:但|却|不过|而是)/u.test(text.slice(denial.index + denial[0].length))
+  // A suggestion to check elsewhere is not evidence. Look only in the contrasting
+  // statement, never in a later aside that happens to cite another page.
+  const contrast = /^[^。！？!?\n；;]*?[，,。！？!?\n；;]\s*(?:但|却|不过|而是)([^。！？!?\n；;]+)/u
+    .exec(text.slice(denial.index + denial[0].length))?.[1]
+  if (!contrast || /官网|官方网站|网上查|上网搜/u.test(contrast)) return true
+  if (/(?:没有|并未|未能|不能|无法)(?:直接)?(?:说明|推导|给出|提供|找到|查到|证明|提到)/u.test(contrast)) return true
+  const mentionsSource = /(?:例题|例子|实例|示例|课文|教材|课本|本书|书中|原文|文中|图中|表中|定理|公式)/u.test(contrast)
+  const usesSource = /(?:根据|依据|可知|可得|推导|推断|推出|算出|说明|展示|表明|列举|举例|给出|提到|记载|写道|指出|证明|原文(?:是|为|[:：]))/u.test(contrast)
+  return !(mentionsSource && usesSource)
 }
 
 export function useSourceCardsForPdfPages(answer: string): string {
