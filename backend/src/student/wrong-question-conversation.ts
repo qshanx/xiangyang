@@ -34,6 +34,12 @@ const practiceCardMarker = '[AI_COACH_QUESTION]'
 const practiceCardEnd = '[/AI_COACH_QUESTION]'
 const practiceCardUnavailable = '这道练习暂时无法可靠核对。你可以继续讨论或换一道练习。'
 
+function practiceHintRequested(current: ConversationMessage) {
+  return current.stage === 'practice' && (current.agentSubmission
+    ? coachUiSubmissionAnswers(current.agentSubmission).some(answer => requestsPracticeHint(answer.notes || ''))
+    : requestsPracticeHint(current.content))
+}
+
 function isExplicitPracticeReplacement(message: string) {
   const command = message.trim().replace(/[。.!！?？]+$/, '')
   return command === '换一道' || command === '请围绕同一知识目标换一道练习'
@@ -52,6 +58,33 @@ function visibleWhileStreaming(stage: ConversationStage, content: string) {
     if (content.endsWith(practiceCardMarker.slice(0, length))) return content.slice(0, -length)
   }
   return content
+}
+
+// A hint is one short question. A partial sentence can still turn into an equation
+// or an answer, so neither transport may publish it before this check.
+function practiceHintText(raw: string, finished: boolean, prior = '') {
+  const text = visibleWhileStreaming('practice', raw).trim()
+  if (!text) return ''
+  // An interrupted Agent can resume a neutral opening, never a partial calculation.
+  const opening = /^(?:请|先|不妨)?(?:看看?|观察|想想|留意)(?:一下)?$/
+  const prefix = opening.test(prior) ? prior : ''
+  if (!finished) return opening.test(text) ? text : prefix
+  const first = text.match(/^[^？?]*[？?]/u)?.[0] || ''
+  // Remove only an explicitly introduced equation. Dropping arbitrary clauses can
+  // turn “答案是：7，对吗？” into an apparently independent question about 7.
+  const equation = /^(?:请|先)?(?:观察|看看?)(?:原)?(?:方程|等式)[\dA-Za-z $\\()+\-−×÷*/^]{1,64}[=＝][\dA-Za-z $\\()+\-−×÷*/^]{1,64}[：:]\s*/u
+  let question = first.replace(equation, '').replace(/\$\s*([a-zA-Z])\s*\$|\\\(\s*([a-zA-Z])\s*\\\)/g, '$1$2').trim()
+  if (!question.startsWith(prefix)) question = prefix + question
+  // Accept a short observation question as a whole, not a candidate value or a
+  // sequence of instructions followed by a request for confirmation.
+  const plain = /^[\p{Script=Han}a-zA-Z \t，,、“”‘’（）()]{1,39}[？?]$/u.test(question)
+  const compact = question.replace(/\s+/gu, '')
+  const observation = /哪|什么|谁|几|多少|怎|如何|为何|是否|能否|有无|有没有|注意到|看出|找出|找到|发现/u.test(compact)
+  const disclosure = /\b[A-H]\b|(?:选(?:择|项)?|填)[a-h]\b|代入|解得|答案[是为选]|(?:结论|结果|正确选项)[是为]|(?:加上?|减去?|乘以?|除以?|等于|得到|为|是)[零一二两三四五六七八九十百千万]/u
+  // A question can also assert a candidate ("七就是方程的解吗？").
+  const candidate = /(?<!哪)[零一二两三四五六七八九十百千万](?:个?选项|项)?(?:就|才|正|应)?(?:是|为|正确|对了|成立)/u
+  return plain && observation && !disclosure.test(compact) && !candidate.test(compact)
+    ? question : prefix + '题目中哪个已知条件能帮助你确定下一步？'
 }
 
 function textObjectiveCard(task: CoachTask, content: string, material: Pick<ConversationMessage, 'agentState' | 'agentUi'> = {}) {
@@ -355,6 +388,9 @@ export class WrongQuestionConversationSession {
           assistantId = previous.id; runId = randomUUID()
           const state = readCoachAgentState(previous.agentState) || newCoachAgentState(runId, body.agentUiVersion || 1)
           state.runId = runId; state.status = 'running'
+          // A legacy interrupted turn may contain a raw equation. Sanitize this
+          // retry before both the accepted snapshot and Agent continuation use it.
+          if (practiceHintRequested(user)) previous.content = practiceHintText(previous.content, false)
           previous.agentState = state; previous.status = 'streaming'; previous.updatedAt = Date.now()
           // The same message will change in place: rebuild derived collection
           // output and revoke any collector lease over its previous content.
@@ -400,9 +436,7 @@ export class WrongQuestionConversationSession {
     const currentId = accepted.messages.find(message => message.id === assistantId)?.replyTo
     const current = accepted.messages.find(message => message.id === currentId && message.role === 'user' && message.requestId === body.requestId)!
     // Use the accepted input, never a generated tool label or the later resume notice.
-    const hintOnly = body.stage === 'practice' && !submission && (current.agentSubmission
-      ? coachUiSubmissionAnswers(current.agentSubmission).some(answer => requestsPracticeHint(answer.notes || ''))
-      : requestsPracticeHint(current.content))
+    const hintOnly = !submission && practiceHintRequested(current)
     const cancellation = new AbortController()
     const abort = () => cancellation.abort()
     stream?.signal.addEventListener('abort', abort, { once: true })
@@ -512,7 +546,7 @@ export class WrongQuestionConversationSession {
         const events = savedWaiting ? (async function* () { yield { type: 'completed' as const, waiting: true } })()
           : this.coach.runConversationAgent(agent, { runId, initialContent: resumed?.content, signal: cancellation.signal, assertActive,
           execute: async call => {
-            if (call.name !== 'present_learning_ui') throw new BadRequestException('工具不可用')
+            if (hintOnly || call.name !== 'present_learning_ui') throw new BadRequestException('工具不可用')
             let output: any
             await this.change(userId, id, s => {
               const message = s.messages.find(item => item.id === assistantId)!
@@ -549,6 +583,7 @@ export class WrongQuestionConversationSession {
           if (event.type === 'tool_status') continue
           if (event.type === 'text_delta') {
             content += event.text
+            if (hintOnly) continue
             const visible = visibleWhileStreaming(body.stage, content)
             if (visible.length === published) continue
             await this.change(userId, id, s => {
@@ -569,10 +604,21 @@ export class WrongQuestionConversationSession {
       } else {
       if (resumed) throw new ConflictException('教练配置已变化，已保存内容保留，请确认模型工具能力后继续')
       const iterator = this.coach.discussLearningStream({ mode: body.stage, hintOnly, messages, componentVersion: stream?.componentVersion, observation: observation?.context, targetKind: 'wrong-question' }, cancellation.signal, row.photoStudyOrigin)[Symbol.asyncIterator]()
-      let published = 0, lastFlush = 0
+      let cursor = 0, lastFlush = 0
       const flush = async () => {
+        if (hintOnly) {
+          // Keep the same stop/stage checks while the short hint is private.
+          if (cursor === content.length) return
+          const live = await this.owned(userId, id)
+          const state = (live.coachingState as any)?.conversation as WrongQuestionConversation | undefined
+          if (state?.messages.find(m => m.id === assistantId)?.status !== 'streaming') {
+            stopped = true; abort(); return
+          }
+          cursor = content.length; lastFlush = Date.now()
+          return
+        }
         const visible = visibleWhileStreaming(body.stage, content)
-        if (visible.length === published) return
+        if (visible.length === cursor) return
         const saving = performance.now()
         await this.change(userId, id, s => {
           const m = s.messages.find(m => m.id === assistantId)!
@@ -583,8 +629,8 @@ export class WrongQuestionConversationSession {
         observation?.add('streamSaveMs', performance.now() - saving)
         if (stopped) { abort(); return }
         observation?.mark('firstDeltaMs')
-        stream?.onDelta(visible.slice(published))
-        published = visible.length; lastFlush = Date.now()
+        stream?.onDelta(visible.slice(cursor))
+        cursor = visible.length; lastFlush = Date.now()
       }
       try {
         while (true) {
@@ -595,14 +641,14 @@ export class WrongQuestionConversationSession {
           }
           if (next.value) observation?.mark('modelFirstContentMs')
           content += next.value
-          // First text is immediate; subsequent tiny tokens share a bounded persistence batch.
-          if (!published || Date.now() - lastFlush >= 150 || content.length - published >= 512) await flush()
+          // Check the first chunk immediately, then batch small deltas.
+          if (!cursor || Date.now() - lastFlush >= 150 || content.length - cursor >= 512) await flush()
           if (stopped) break
         }
       } finally { void iterator.return?.().catch(() => undefined) }
       }
       // Never repair or persist an unsolicited legacy card in a hint turn.
-      if (finished && hintOnly) content = visibleWhileStreaming(body.stage, content).trimEnd()
+      if (finished && hintOnly) content = practiceHintText(content, true, resumed?.content)
       if (finished && content.includes('[AI_COACH_QUESTION]') && !taskFromMessage(content)) {
         finished = false
         const prefix = content.slice(0, content.indexOf('[AI_COACH_QUESTION]')).trim()
@@ -636,11 +682,11 @@ export class WrongQuestionConversationSession {
       }
     } finally {
       clearTimeout(deadline); stream?.signal.removeEventListener('abort', abort)
-      if (!finished) content = visibleWhileStreaming(body.stage, content)
+      if (!finished) content = hintOnly ? practiceHintText(content, false, resumed?.content) : visibleWhileStreaming(body.stage, content)
       const saving = performance.now()
       const replacing = finished && body.stage === 'practice' && !body.imageId && !submission && !agentSubmission && isExplicitPracticeReplacement(body.message)
       let repeatedCard = false
-      await this.change(userId, id, s => {
+      const saved = await this.change(userId, id, s => {
         repeatedCard = false
         const m = s.messages.find(m => m.id === assistantId)!
         if (m.agentState && m.agentState.runId !== runId) throw new ConflictException('本次回复已结束')
@@ -658,6 +704,14 @@ export class WrongQuestionConversationSession {
         if (s.collection.status !== 'running') s.collection = { ...s.collection, status: 'pending', attempts: 0, dueAt: s.stage === 'review' ? Date.now() : Date.now() + idleMs }
       })
       observation?.add('finalSaveMs', performance.now() - saving)
+      if (hintOnly && finished && !stream?.signal.aborted) {
+        const reply = saved.messages.find(m => m.id === assistantId)
+        const prior = resumed?.content || ''
+        if (reply?.status === 'complete' && (!reply.agentState || reply.agentState.runId === runId)) {
+          const delta = reply.content.startsWith(prior) ? reply.content.slice(prior.length) : ''
+          if (delta) { observation?.mark('firstDeltaMs'); stream?.onDelta(delta) }
+        }
+      }
       if (repeatedCard) throw new ServiceUnavailableException('这道练习与当前题目重复，原题和已保存的作答仍在，请重新回复。')
     }
   }

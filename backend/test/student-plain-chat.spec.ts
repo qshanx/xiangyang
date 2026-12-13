@@ -1301,7 +1301,48 @@ test('测量复合句保留真实的等幅变化，不改写否定、举例、�
 })
 
 const pairedClaim = '**甲组**每次测量值都比乙组对应值大 **2.10 厘米**，两组**平均值**也相差 1.95 厘米。'
+const implicitMeanClaim = '甲组每个值都比乙组对应值大 **2.10 厘米**，平均值也相差 1.95 厘米。'
 const rangeClaim = '两组数据都**逐次递增**，且**极差**相同，均为 0.30 厘米，说明变化幅度一致。'
+
+test('测量表均值说明省略主语时，流式输出、保存与重读均纠正逐次差并保留正确的均值说明', async () => {
+  const first = '1. 两组数据都**逐次递增**，甲组、乙组的**极差**分别为 0.30、0.60 厘米。'
+  const prefix = comparisonTable + '\n\n' + first + '\n2. '
+  const tail = '\n\n平均值公式：\n\n' + averageFormula
+  const reply = prefix + implicitMeanClaim + tail
+  const f = createFixture()
+  f.llm.answerWithModelStream = async () => ({ stream: (async function* () { yield* reply })() })
+  let visible = ''
+  let completed = false
+  for await (const event of f.service.streamMessage(41, 8, '测试', { content: comparisonQuestion, agentUiVersion: 2 })) {
+    if (event.type === 'text_delta') {
+      visible += event.text
+      assert.doesNotMatch(visible, /每个值都比/)
+      assert.equal(f.messages.at(-1).content, visible)
+    }
+    if (event.type === 'completed') {
+      completed = true
+      assert.equal(event.assistantMessage?.content, visible)
+    }
+  }
+  assert.ok(completed && visible.startsWith(prefix) && visible.endsWith(tail))
+  assert.match(visible, /^2\. .*甲组减乙组.*2\.10、1\.95、1\.80 厘米，平均值也相差 1\.95 厘米。$/m)
+  assert.equal((await new StudentChatSessionService(f.prisma, {} as any).listMessages(41, 8)).at(-1)?.content, visible)
+  const sync = createFixture(true)
+  sync.setModelReply(reply)
+  assert.equal((await sync.service.sendMessage(41, 8, { content: comparisonQuestion })).content, visible)
+})
+
+test('测量表只在确定的两组比较后复算省略主语的均值差', async () => {
+  for (const [suffix, expected] of [
+    ['。**均值**相差 1.95 厘米。', '。**均值**相差 1.95 厘米。'],
+    ['；平均值也相差 2.10 厘米。', '，**平均值**相差 1.95 厘米。'],
+  ]) {
+    const f = createFixture()
+    f.setModelReply(comparisonTable + '\n\n1. 两组每次对应值都相差 2.10 厘米' + suffix)
+    const { content } = await f.service.sendMessage(41, 8, { content: comparisonQuestion })
+    assert.ok(content.endsWith('2.10、1.95、1.80 厘米' + expected))
+  }
+})
 
 test('测量表逐次差与趋势后的极差分别复算，逐字输出、保存与刷新保持一致', async () => {
   const tail = '\n\n平均值公式：\n\n' + averageFormula
@@ -1331,6 +1372,13 @@ test('测量表保留确实相同的差值、否定示例和不相关的后续�
   const table = comparisonTable.replace('10.50 | 10.80 | 10.20 | 10.80 | 10.50', '10.35 | 10.50 | 10.20 | 10.50 | 10.35')
   for (const [content, rows, claim] of [
     [equal, table, pairedClaim.replace('1.95', '2.10') + '\n2. ' + rangeClaim],
+    [equal, table, implicitMeanClaim.replace('1.95', '2.10')],
+    [comparisonQuestion, comparisonTable, implicitMeanClaim.replace('1.95 厘米', '1.95 毫米')],
+    [comparisonQuestion, comparisonTable, implicitMeanClaim.replace('。', '吗？')],
+    [comparisonQuestion, comparisonTable, '不能说' + implicitMeanClaim],
+    [comparisonQuestion, comparisonTable, '“' + implicitMeanClaim + '”'],
+    [comparisonQuestion, comparisonTable, implicitMeanClaim.replace('，平均值', '，建议检查平均值')],
+    [comparisonQuestion + '只给提示。', comparisonTable, implicitMeanClaim],
     [comparisonQuestion, comparisonTable, rangeClaim + '这种说法错了。'],
     [comparisonQuestion, comparisonTable, rangeClaim.replace('，说明', '。说明') + '这个判断有误。'],
     [comparisonQuestion, comparisonTable, rangeClaim.replace('0.30 厘米', '0.30 毫米')],
