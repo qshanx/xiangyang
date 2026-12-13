@@ -64,6 +64,7 @@ function textbookCitationText(answer: string, explanation: string): string {
   // Ignore punctuation inside complete quotations only while finding the
   // citation boundary. Keep the answer and its page claims unchanged.
   const rest = normalizeCitationLabels(contrast.input.slice(contrast[0].length))
+    .replace(/(?<=[a-z])['’](?=[a-z])/giu, '')
     .replace(/“[^“”]*”|‘[^‘’]*’|「[^「」]*」|『[^『』]*』|"[^"]*"|'[^'\n]*'/gu,
       quote => quote.replace(/[。！？!?\n；;]/gu, ' '))
   const statement = rest.split(/[。！？!?\n；;]/u, 1)[0]
