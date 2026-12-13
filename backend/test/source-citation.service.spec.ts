@@ -263,6 +263,8 @@ test('教材范围外的回答不引用旁支材料，有原文依据的否定�
   assert.deepEqual(choose('没有。文中明确说当天没有参加活动 [S1]。'), [page])
   assert.deepEqual(choose('不能。等号不成立，三点共线。[S1]'), [page])
   assert.deepEqual(choose('教材没有给出公式，但用例题说明了三角形两边之和大于第三边 [S1]。'), [page])
+  assert.deepEqual(choose('这个公式不在教材中直接给出，但可以由教材的例题推导得到 [S1]。'), [page])
+  assert.deepEqual(choose('没有。书中介绍了休闲活动 [S1]，但开园日期不在教材内容里。'), [])
   assert.deepEqual(choose('没有。书中明确说他没参加活动 [S1]。至于开园日期，不在教材内容里。'), [page])
   assert.deepEqual(choose('活动是练书法 [S1]。另外，开园日期不在教材内容里。'), [page])
   assert.deepEqual(service.selectForAnswer(denied, [page]), [page])
