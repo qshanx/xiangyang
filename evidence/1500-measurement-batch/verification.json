@@ -1,0 +1,178 @@
+{
+  "scope": "One synthetic desktop Q2 replay with the textbook selected. No real account, no live model, no production data. No PDF candidate supplied. The release owner checks the eventual commit tree.",
+  "main": "31906670ef5cc9aa009c2212f491d00f5a0b1032",
+  "pr1528Head": "922d9b4dc290f9936ecc338de4ed7d17b6c9f387",
+  "pr1528Tree": "d3e45ac94479990e073b99c258ca468a55a1698a",
+  "pr1531Head": "6341a4c10feec03111f5dbf3e6534054f83b49c3",
+  "pr1531Tree": "7c30cbe2c920d9dc31321a69e024a816ba7081e6",
+  "testedTree": "0d93b5569c21f1053f03c19074a89ace2dd7a01c",
+  "run": "20261213-182611-13715",
+  "counts": {
+    "name": "browser",
+    "status": 0,
+    "signal": null,
+    "tests": 5,
+    "passed": 5,
+    "failed": 0,
+    "skipped": 0,
+    "cancelled": 0,
+    "todo": 0,
+    "success": true
+  },
+  "recalculated": {
+    "increments": [
+      [
+        "0.15",
+        "0.15"
+      ],
+      [
+        "0.30",
+        "0.30"
+      ]
+    ],
+    "ranges": [
+      "0.30",
+      "0.60"
+    ],
+    "means": [
+      "12.45",
+      "10.50"
+    ],
+    "meanGap": "1.95",
+    "pairwise": [
+      "2.10",
+      "1.95",
+      "1.80"
+    ]
+  },
+  "citationServiceBlob": "4fc37338e01c2559a2b25c89163ae94e6a7a07df",
+  "currentCase": {
+    "case": "with-book",
+    "control": "教材 1",
+    "title": "数学 · 合成教材",
+    "kbIds": [
+      11
+    ],
+    "modelStubCalls": 1,
+    "textDeltaCount": 51,
+    "historyRowCounts": [
+      0,
+      2
+    ],
+    "sseAndRestoredAnswerEqual": true,
+    "table": [
+      [
+        "组别",
+        "第一次",
+        "第二次",
+        "第三次",
+        "最小值",
+        "最大值",
+        "平均值"
+      ],
+      [
+        "甲组",
+        "12.30",
+        "12.45",
+        "12.60",
+        "12.30",
+        "12.60",
+        "12.45"
+      ],
+      [
+        "乙组",
+        "10.20",
+        "10.50",
+        "10.80",
+        "10.20",
+        "10.80",
+        "10.50"
+      ]
+    ],
+    "findings": [
+      "甲组减乙组依次为 2.10、1.95、1.80 厘米，平均值相差 1.95 厘米。",
+      "两组数据都逐次递增，甲组、乙组的极差分别为 0.30、0.60 厘米。"
+    ],
+    "formula": [
+      "\\bar{x}=\\frac{x_1+x_2+x_3}{3}"
+    ],
+    "citation": {
+      "citationBlob": "4fc37338e01c2559a2b25c89163ae94e6a7a07df",
+      "trace": {
+        "implementation": "SourceCitationService",
+        "selected": [
+          {
+            "answer": "| 组别 | 第一次 | 第二次 | 第三次 | 最小值 | 最大值 | 平均值 |\n| --- | --- | --- | --- | --- | --- | --- |\n| 甲组 | 12.30 | 12.45 | 12.60 | 12.30 | 12.60 | 12.45 |\n| 乙组 | 10.20 | 10.50 | 10.80 | 10.20 | 10.80 | 10.50 |\n\n1. **甲组减乙组**依次为 2.10、1.95、1.80 厘米，**平均值**相差 1.95 厘米。\n2. 两组数据都**逐次递增**，甲组、乙组的**极差**分别为 0.30、0.60 厘米。\n\n平均值公式：\n\n$$\n\\bar{x}=\\frac{x_1+x_2+x_3}{3}\n$$",
+            "policy": "textbook-pdf",
+            "candidates": 0,
+            "selected": 0
+          }
+        ],
+        "resolved": [
+          {
+            "input": 0,
+            "resolved": 0
+          }
+        ],
+        "rawSavedSources": [],
+        "retrievalCalls": 1
+      },
+      "doneSources": [
+        []
+      ],
+      "savedSources": [],
+      "restoredSources": []
+    },
+    "initialCitationView": {
+      "sections": 0,
+      "cards": 0,
+      "labels": [],
+      "heading": null
+    },
+    "restoredCitationView": {
+      "sections": 0,
+      "cards": 0,
+      "labels": [],
+      "heading": null
+    },
+    "screenshotSha256": {
+      "q2-with-book.png": "bac9c1fa8a68baafcd76cc2a501569d7236b7a760d344cfe9d8a4607908bcaad",
+      "q2-with-book-refresh.png": "3e8fba5d63e1b462b1908e57989c853967d87fd074c64f2ce8a4d2f04d0dc93d",
+      "q2-with-book-full.png": "d85e091f35fbb6b2685eaeaada565c80e926c5692dc5008cbfa1b525528c9acf",
+      "q2-with-book-refresh-full.png": "57da66bc6a5b0f56675f8745bc24b90cbd60aa87e9a4b2931c811d27ad3f0cc0"
+    },
+    "movie": {
+      "file": "q2-with-book.mp4",
+      "from": "input",
+      "to": "first response",
+      "rawFrameCount": 89,
+      "seconds": 10.32,
+      "width": 1656,
+      "height": 900,
+      "fullyDecoded": true,
+      "sha256": "cd7fc24a80df49e3bc3b21b60a4d58de061d07c6a4315903a9abd198b5688a1c"
+    }
+  },
+  "priorComparisons": {
+    "no-book": {
+      "sourceRun": "20261213-180548-96156",
+      "testedTree": "30668834636601b8a967f02ab40eec653ed1a93a",
+      "rerun": false,
+      "sameVisibleAnswer": true,
+      "screenshots": {
+        "prior-q2-no-book.png": "ca8530f03179364033852c5db7a49bca86963011781cec5b07a835aac20a6013",
+        "prior-q2-no-book-refresh.png": "0c1be84aca8cea602964208158ee0a5208056305ed638734ecd6c80bed0bb55a"
+      }
+    },
+    "period-no-book": {
+      "sourceRun": "20261213-180548-96156",
+      "testedTree": "30668834636601b8a967f02ab40eec653ed1a93a",
+      "rerun": false,
+      "sameVisibleAnswer": true,
+      "screenshots": {
+        "prior-q2-period-no-book.png": "409aef142bfb5a30f4a84878804e47d7bf0b56d2a6e742c7033b900058a2993d",
+        "prior-q2-period-no-book-refresh.png": "409aef142bfb5a30f4a84878804e47d7bf0b56d2a6e742c7033b900058a2993d"
+      }
+    }
+  }
+}
