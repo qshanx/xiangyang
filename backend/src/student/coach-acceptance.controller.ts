@@ -8,7 +8,7 @@ import { COACH_COMPONENT_VERSION, type CoachCheckKind, type CoachPresentationChe
 import { LlmService } from '../rag/llm.service'
 import { checkedPresentation } from '../rag/teaching-presentation.prompt'
 import { measurementComparisonFilter } from './coach-measurement-comparison'
-import { StudentWrongQuestionAiAnalysisService } from './student-wrong-question-ai-analysis.service'
+import { OFFICIAL_DEEPSEEK_CHAT_ENDPOINT, StudentWrongQuestionAiAnalysisService } from './student-wrong-question-ai-analysis.service'
 
 type StudentRequest = { user: { id: number; username: string } }
 type CheckRelease = { campaign: string; commitment: string; cutoff: number }
@@ -73,7 +73,7 @@ export class CoachAcceptanceController {
   private async preflight(row?: CheckRow) {
     const models = await this.db.aiModel.findMany({
       where: { name: 'deepseek-direct', provider: 'deepseek', modelCode: 'deepseek-flash', isDefault: 1,
-        apiEndpoint: 'https://api.deepseek.com/v1/chat/completions', capability: 'chat', isActive: 1,
+        apiEndpoint: OFFICIAL_DEEPSEEK_CHAT_ENDPOINT, capability: 'chat', isActive: 1,
         allowStudentSelect: 1, fallbackModelId: null, maxTokensLimit: { gte: 1000 } },
       select: { id: true, provider: true, modelCode: true, maxTokensLimit: true }, take: 2,
     })

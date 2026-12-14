@@ -61,6 +61,7 @@ type Fetcher = (url: string, options?: ProxyFetchOptions) => Promise<Response>
 type PhotoPageObservation = { deadlineAt: number; requestId: string }
 
 const STUDENT_WRONG_QUESTION_ANALYSIS_FETCHER = Symbol('STUDENT_WRONG_QUESTION_ANALYSIS_FETCHER')
+export const OFFICIAL_DEEPSEEK_CHAT_ENDPOINT = 'https://api.deepseek.com/v1/chat/completions'
 const UPLOADED_COACH_RECOGNITION_MAX_TOKENS = 4096
 const PHOTO_QUESTION_FAILURE_CODES = new Set([
   'model_unconfigured', 'model_not_available', 'agent_route_unavailable', 'route_revision_mismatch', 'unauthorized',
@@ -724,7 +725,7 @@ export class StudentWrongQuestionAiAnalysisService {
 
   private assertPhotoStudyOfficialDestination(model: any): void {
     const official: Record<string, string> = {
-      deepseek: 'https://api.deepseek.com/v1/chat/completions',
+      deepseek: OFFICIAL_DEEPSEEK_CHAT_ENDPOINT,
       zhipu: 'https://open.bigmodel.cn/api/paas/v4/chat/completions',
     }
     const destination = official[model.provider]

@@ -100,6 +100,11 @@ test('03C acceptance | authenticated one-time slots, verified credit, atomic CAS
     assert.equal((await open()).status, 503)
     assert.deepEqual(preflights, [2])
     funded = true
+    await db.aiModel.update({ where: { id: model.id }, data: { apiEndpoint: null } })
+    assert.equal((await open()).status, 503)
+    assert.deepEqual(preflights, [2])
+    assert.deepEqual((await call()).json, { state: 'inactive' })
+    await db.aiModel.update({ where: { id: model.id }, data: { apiEndpoint: model.apiEndpoint } })
     const windows = await Promise.all([open(), open()])
     assert.deepEqual(windows.map(v => v.status).sort(), [200, 409])
     const window = windows.find(v => v.status === 200)!.json
@@ -122,7 +127,19 @@ test('03C acceptance | authenticated one-time slots, verified credit, atomic CAS
     await db.aiModel.update({ where: { id: model.id }, data: { isActive: 0 } })
     assert.equal((await ask('wrong')).status, 503)
     await db.aiModel.update({ where: { id: model.id }, data: { isActive: 1 } })
+    const checked = preflights.length
+    for (const apiEndpoint of [null, '', 'https://wrong.invalid/v1/chat/completions', model.apiEndpoint + '/']) {
+      await db.aiModel.update({ where: { id: model.id }, data: { apiEndpoint } })
+      assert.equal((await ask('learning')).status, 503)
+      assert.equal((await ask('wrong')).status, 503)
+    }
+    const unused = await db.coachPresentationCheck.findUniqueOrThrow({ where: { campaign: release.campaign } })
+    assert.equal(unused.learningAt, null)
+    assert.equal(unused.wrongAt, null)
+    assert.equal(preflights.length, checked)
     assert.equal(calls.length, 0)
+    await db.aiModel.update({ where: { id: model.id }, data: { apiEndpoint: model.apiEndpoint } })
+    t.diagnostic('missing or non-exact official endpoint blocks activation and both turns before credit checks and claims')
     t.diagnostic('role, identity, one-time window, model availability, funding and route drift failed closed')
     const results = await Promise.all([ask('learning'), ask('learning'), ask('learning')])
     assert.deepEqual(results.map(v => v.status).sort(), [200, 409, 409])
