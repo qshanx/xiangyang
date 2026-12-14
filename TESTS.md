@@ -526,6 +526,12 @@ P3 功能闭环及微测、订正、变式题三条原子证据链已通过。�
 | 委托与边界 | `learning-core-public-interface.spec.ts`、`learning-core-nest-assembly.spec.ts` | 根 `backend/src/learning-core/public/v1` 只导出 selector/结果/token，不暴露 Clock 或日历实现；两个 Plan 实现与生产 Nest token 都委托统一 policy。 |
 | 阶段总结消费 | `periodic-learning-summary-interface.spec.ts`、`periodic-learning-summary-job.spec.ts`、`periodic-learning-summary-nest.spec.ts` | Stage summary 仅把日期映射为 `normalizeClosedPeriod(range)`；Calendar 独占关闭判定，Summary 保留 366 天、授权、幂等与 job/revision 行为。 |
 
+## 03C 单账号限时验收（#1500）
+
+- `bash scripts/local-ci.sh --check gateway` 用模拟官方服务核验模型元数据、可用人民币余额、路由绑定、请求截止和令牌上限，禁用真实计费探测。
+- `bash scripts/local-ci.sh --check backend-student-learning` 含 [隔离数据库用例](backend/test/coach-acceptance.postgres.integration.spec.ts)，覆盖认证、同名账号、并发占用、两种最终请求、断流、撤回与过期。须核实该用例确实执行。
+- `bash scripts/local-ci.sh --check-browser-file frontend/test/coach-components.browser.integration.spec.mjs` 覆盖原页面入口、合成回包、表格、双卡、刷新和撤回。可将 `COACH_CHECK_EVIDENCE_DIR` 指向已有的私有空目录录制电脑端合成演示。生产另核版本、账号独占、授权、费用及真实回复，不能将本用例当作线上验收。
+
 ## TEST-COACH-INSTRUCTION-001：配置指令驱动教练
 
 以下保留历史验证范围。所列指令库测试及夹具在当前快照缺失，不能按这些旧路径直接复跑，也不能把当时结果作为当前版本门禁；恢复相应覆盖前应按现行 PromptAdmin/TeachingInstructions 契约重新定位测试。

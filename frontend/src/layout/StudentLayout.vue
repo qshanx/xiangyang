@@ -26,13 +26,14 @@
     <div v-if="route.query.from === 'today'" class="today-return" role="navigation" aria-label="今日学习接续"><span>一次专心做一件，随时可以暂停。</span><router-link to="/student/dashboard#today-learning">返回今日安排 →</router-link></div>
     <div v-else-if="isAiTeacherRoute && route.query.from === 'teaching-class'" class="today-return" role="navigation" aria-label="教学班任务接续"><router-link to="/student/my-classes">返回我的教学班 →</router-link></div>
     <template v-if="!isPhotoCaptureRoute && !isPhotoSessionRoute" #mobile-navigation><MobileBottomNavigation v-if="!route.path.startsWith('/student/ai-teacher/wrong-question/')" :items="mobileNavigation" /></template>
-    <router-view :key="studentPageKey" />
+    <CoachAcceptance v-if="checkCoach" :key="'03c-' + studentPageKey" :coach="checkCoach" :question-id="String(route.params.id || '')" />
+    <router-view :key="studentPageKey" v-else />
     <StudentProfileDrawer v-model="profileDrawerOpen" />
   </AppMainLayout>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import { trackProductEvent, startProductUsageTracking, usageModuleForPath } from '@/modules/product-analytics'
 import { useRoute, useRouter } from 'vue-router'
 import { House, Grid, Reading, ChatDotRound, Notebook, DataAnalysis, User, MagicStick, Search, Bell, Setting, DocumentChecked, OfficeBuilding, School } from '@element-plus/icons-vue'
@@ -51,6 +52,10 @@ const coachNavIcons: Record<string, Component> = {
   '/student/join-class': OfficeBuilding, '/student/my-classes': School,
 }
 const route = useRoute()
+// Do not mount normal coach hooks (drafts, map generation or Agent recovery) during a paid check.
+const CoachAcceptance = defineAsyncComponent(() => import('@/views/student/CoachAcceptance.vue'))
+const checkCoach = computed(() => route.query.coachAcceptance !== '03c' ? undefined
+  : route.name === 'StudentAiTeacher' ? 'learning' : route.name === 'StudentWrongQuestionCoach' ? 'wrong' : undefined)
 const router = useRouter()
 const mobileNavigation = [
   { to: '/student/ai-teacher', label: '学习教练', icon: ChatDotRound },

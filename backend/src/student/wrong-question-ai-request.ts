@@ -14,6 +14,7 @@ type Request = {
   purpose: 'recognition' | 'guidance' | 'generation'
   /** Dispatch the supplied checked model instead of reloading it by ID in LlmService. */
   useModelSnapshot?: boolean
+  coachCheck?: { expectedRouteRevision: string; coachCheckUntil: number }
   reasoning?: boolean
   streamTiming?: ChatCompletionRequest['streamTiming']
   signal?: AbortSignal
@@ -76,6 +77,7 @@ export class WrongQuestionAiRequest {
     let contentSeen = false
     try {
       const alias = this.gatewayRouting.resolve(model)
+      if (request.coachCheck && alias !== 'coach-deepseek') throw new WrongQuestionAnalysisUnavailableError('验收模型不可用')
       const source = alias ? this.gatewayStream(alias, request, lifetime.signal)
         : this.streamWithCompatibilityAdapter(model, messages, maxTokens, temperature, totalTimeoutMs, lifetime.signal, !recognition)
       iterator = source[Symbol.asyncIterator]()
@@ -101,6 +103,7 @@ export class WrongQuestionAiRequest {
   private async *gatewayStream(alias: string, request: Request, signal: AbortSignal): AsyncIterable<string> {
     for await (const event of this.chatCompletion.stream({ modelAlias: alias, messages: request.messages, maxTokens: request.maxTokens,
       temperature: request.temperature, topP: 1, signal,
+      ...request.coachCheck,
       ...(request.purpose === 'guidance' && request.streamTiming ? { streamTiming: request.streamTiming } : {}),
     })) {
       signal.throwIfAborted()

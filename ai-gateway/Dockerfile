@@ -7,7 +7,7 @@ ENV NODE_ENV=production
 COPY package.json ./
 RUN npm install --omit=dev --ignore-scripts
 
-COPY server.mjs verify.mjs transcription.spec.mjs ./
+COPY server.mjs verify.mjs transcription.spec.mjs coach-agent.spec.mjs ./
 RUN npm test
 
 USER node

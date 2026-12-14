@@ -45,6 +45,7 @@ export interface AnswerOptions {
   presentation?: ReturnType<typeof presentationPlan>
   textbookPilotInstruction?: string
   pinnedGatewayRevision?: string
+  coachCheckUntil?: number
   pinnedDirectStream?: { provider: string; modelCode: string; endpointSha256: string }
   coachInstruction?: import('../prompt-admin/public').CoachInstruction
   /** Internal observation label, never added to model messages. */
@@ -819,6 +820,7 @@ export class LlmService {
       temperature: options?.responseMode === 'direct_answer' ? 0 : 0.3,
       topP: 1,
       ...(options?.pinnedGatewayRevision ? { expectedRouteRevision: options.pinnedGatewayRevision } : {}),
+      ...(options?.coachCheckUntil !== undefined ? { coachCheckUntil: options.coachCheckUntil } : {}),
       ...(options?.signal ? { signal: options.signal } : {}),
     })
     const receipt = options?.upstreamReceipt

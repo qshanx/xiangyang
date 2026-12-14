@@ -1,4 +1,4 @@
-export { STUDENT_V1_SSE_CHAT_GATEWAY_ROUTING } from '../../public/v1/chat-model-route'
+export { STUDENT_V1_SSE_CHAT_GATEWAY_ROUTING, STUDENT_WRONG_QUESTION_AI_GATEWAY_ROUTING } from '../../public/v1/chat-model-route'
 
 export type ChatModelIdentity = {
   provider: string
@@ -8,7 +8,6 @@ export type ChatModelIdentity = {
 type GatewayRoutingEnvironment = Record<string, string | undefined>
 
 export const COURSES_ADMIN_CHAT_GATEWAY_ROUTING = Symbol('COURSES_ADMIN_CHAT_GATEWAY_ROUTING')
-export const STUDENT_WRONG_QUESTION_AI_GATEWAY_ROUTING = Symbol('STUDENT_WRONG_QUESTION_AI_GATEWAY_ROUTING')
 export const TEACHBACK_CHAT_GATEWAY_ROUTING = Symbol('TEACHBACK_CHAT_GATEWAY_ROUTING')
 export const STUDENT_CHAT_IMAGE_GATEWAY_ROUTING = Symbol('STUDENT_CHAT_IMAGE_GATEWAY_ROUTING')
 

@@ -5190,6 +5190,24 @@ model TokenUsage {
   @@schema("public")
 }
 
+/// One non-renewable, synthetic acceptance window. Not a chat session or a learning fact.
+model CoachPresentationCheck {
+  campaign        String    @id @db.VarChar(48)
+  userId          Int       @map("user_id")
+  wrongQuestionId Int       @map("wrong_question_id")
+  modelId         Int       @map("model_id")
+  routeRevision   String    @map("route_revision") @db.Char(64)
+  expiresAt       DateTime  @map("expires_at")
+  revokedAt       DateTime? @map("revoked_at")
+  learningAt      DateTime? @map("learning_at")
+  wrongAt         DateTime? @map("wrong_at")
+  learningAnswer  String?   @map("learning_answer") @db.Text
+  wrongAnswer     String?   @map("wrong_answer") @db.Text
+
+  @@map("coach_presentation_checks")
+  @@schema("public")
+}
+
 model StudentVoiceInputDailyUsage {
   id           Int      @id @default(autoincrement())
   userId       Int      @map("user_id")

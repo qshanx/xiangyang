@@ -9,7 +9,7 @@ import { solveMobilePhotoPracticeCondition, solvePhotoPracticeCondition } from '
 import { photoTimingMilestone, photoTimingTraceId } from './photo-study/photo-timing'
 import { latencyTrace } from './wrong-question-latency'
 import { agentComponentRoutes, componentRoute, componentRules } from '../rag/coach-component.prompt'
-import { presentationPlan, TEACHING_PRESENTATION_RULES, wrongQuestionJsonInstruction } from '../rag/teaching-presentation.prompt'
+import { checkedPresentation, presentationPlan, TEACHING_PRESENTATION_RULES, wrongQuestionJsonInstruction } from '../rag/teaching-presentation.prompt'
 import { CoachAgentRunner, type CoachAgentRun } from '../learning-core/coach-agent/coach-agent-runner'
 import { COACH_UI_TOOL } from '../learning-core/coach-agent/coach-agent-tools'
 import { readVerifiedCoachAgentBinding, readVerifiedPhotoAgentCapability, type CoachAgentCapability } from '../learning-core/coach-agent/coach-agent-capability'
@@ -1581,7 +1581,7 @@ export class StudentWrongQuestionAiAnalysisService {
     yield* (photoStudyOfficialOnly ? this.photoRequests : this.requests).stream({ model, messages, maxTokens, temperature: 0.3, purpose: 'guidance', signal, streamTiming })
   }
 
-  private discussionContext(input: { componentVersion?: string; mode?: unknown; messages?: unknown; hintOnly?: boolean }, visible?: 'stream' | 'agent') {
+  private discussionContext(input: { componentVersion?: string; mode?: unknown; messages?: unknown; hintOnly?: boolean }, visible?: 'stream' | 'agent', checkedGuide = false) {
     const isGuide = input && typeof input === 'object' && 'mode' in input && input.mode === 'guide'
     const instruction = input?.mode === 'practice'
       ? '你正在与学生自然对话练习。直接回应学生答案、提示或调难度的请求；先依据当前题干独立核对作答，再决定是否需要继续解释。出题一次一道，给出完整条件和选项；不要出依赖未提供图片的题。不得把原题与新变式混淆。答案正确可以建议点击反思回顾，但不能替学生切换步骤或宣布掌握。不需要固定题数，不强制学生先答某道题才能继续对话。'
@@ -1597,7 +1597,7 @@ export class StudentWrongQuestionAiAnalysisService {
     const last = messages.at(-1)!
     const text = typeof last.content === 'string' ? last.content : last.content.flatMap(part => part.type === 'text' ? [part.text] : []).join('')
     const hintOnly = !!visible && input.mode === 'practice' && (input.hintOnly ?? (last.role === 'user' && requestsPracticeHint(text)))
-    const plan = visible && presentationPlan(visible === 'agent' ? 'wrong-agent'
+    const plan = checkedGuide ? checkedPresentation('wrong-guide') : visible && presentationPlan(visible === 'agent' ? 'wrong-agent'
       : hintOnly ? 'wrong-hint' : isGuide ? 'wrong-guide' : input.mode === 'practice' ? 'wrong-practice'
       : input.mode === 'review' ? 'wrong-review' : 'wrong-explain', hintOnly, input.mode === 'practice' ? undefined : input.componentVersion)
     const verifiedInstruction = instruction.includes(AI_COACH_FEEDBACK_VERIFICATION_PROMPT) ? instruction : `${AI_COACH_FEEDBACK_VERIFICATION_PROMPT}\n${instruction}`
@@ -1674,8 +1674,12 @@ export class StudentWrongQuestionAiAnalysisService {
       : sharedInteractiveInstruction
   }
 
-  async *discussLearningStream(input: { componentVersion?: string; mode?: unknown; hintOnly?: boolean; messages?: unknown; observation?: Record<string, unknown>; targetKind?: CoachTarget['kind'] }, signal?: AbortSignal, photoStudyOfficialOnly = false): AsyncIterable<string> {
-    const { isGuide, hintOnly, instruction, messages, plan } = this.discussionContext(input, input.targetKind === 'wrong-question' ? 'stream' : undefined)
+  async *discussLearningStream(input: { componentVersion?: string; mode?: unknown; hintOnly?: boolean; messages?: unknown; observation?: Record<string, unknown>; targetKind?: CoachTarget['kind'] }, signal?: AbortSignal, photoStudyOfficialOnly = false,
+    check?: { model: { id: number; provider: string; modelCode: string }; expectedRouteRevision: string; coachCheckUntil: number }): AsyncIterable<string> {
+    if (check && (photoStudyOfficialOnly || input.targetKind !== 'wrong-question' || input.mode !== 'guide' || input.hintOnly)) {
+      throw new WrongQuestionAnalysisUnavailableError('此阶段不支持验收')
+    }
+    const { isGuide, hintOnly, instruction, messages, plan } = this.discussionContext(input, input.targetKind === 'wrong-question' ? 'stream' : undefined, !!check)
     const interactiveInstruction = hintOnly ? '' : this.discussionCardInstruction(input.mode, instruction)
     const lastMessage = messages.at(-1)?.content
     const legacyHint = input.targetKind !== 'wrong-question' && input.mode === 'practice' && typeof lastMessage === 'string' && /(?:给点提示|给个提示|给我.*提示|一点提示|不会|不知道)[。！!？?\s]*$/.test(lastMessage)
@@ -1690,7 +1694,8 @@ export class StudentWrongQuestionAiAnalysisService {
       + (briefAcknowledgement ? '\n学生本轮只是简短确认理解。仍按当前学习阶段自然回应，最多两句、80字；不复述整题、不出题卡、不使用固定套话。' : '')
     let lastError: unknown
     const hasImages = messages.some(message => Array.isArray(message.content))
-    for (const model of await (hasImages ? this.uploadedCoachVisionModels(photoStudyOfficialOnly) : this.uploadedCoachModels(photoStudyOfficialOnly))) {
+    const models = check ? [check.model] : await (hasImages ? this.uploadedCoachVisionModels(photoStudyOfficialOnly) : this.uploadedCoachModels(photoStudyOfficialOnly))
+    for (const model of models) {
       if (photoStudyOfficialOnly) this.assertPhotoStudyOfficialDestination(model)
       signal?.throwIfAborted()
       const started = performance.now()
@@ -1698,7 +1703,12 @@ export class StudentWrongQuestionAiAnalysisService {
       try {
         const extra = plan?.componentVersion && !photoStudyOfficialOnly && !briefAcknowledgement && !legacyHint
           ? componentRules(plan, componentRoute(model, this.gatewayRouting.resolve(model))) : ''
-        for await (const chunk of this.streamLearningMapContent(model, [{ role: 'system', content: system + extra }, ...messages], maxTokens, signal, photoStudyOfficialOnly, streamTiming)) {
+        const prompt = [{ role: 'system' as const, content: system + extra }, ...messages]
+        if (check && (!extra || hasImages)) throw new WrongQuestionAnalysisUnavailableError('验收仅限文字讲解')
+        const stream = check ? this.requests.stream({ model, messages: prompt, maxTokens, temperature: 0.3, purpose: 'guidance',
+          signal, streamTiming, coachCheck: { expectedRouteRevision: check.expectedRouteRevision, coachCheckUntil: check.coachCheckUntil } })
+          : this.streamLearningMapContent(model, prompt, maxTokens, signal, photoStudyOfficialOnly, streamTiming)
+        for await (const chunk of stream) {
           signal?.throwIfAborted()
           if (!chunk) continue
           content += chunk
@@ -1711,7 +1721,7 @@ export class StudentWrongQuestionAiAnalysisService {
         return
       } catch (error) {
         lastError = error
-        if (!canTryNextWrongQuestionModel(error, content, signal)) throw error
+        if (check || !canTryNextWrongQuestionModel(error, content, signal)) throw error
       } finally {
         void recordAiCall(this.prisma, { ...callIdentity(isGuide ? 'guidance' : 'teachback', model, !photoStudyOfficialOnly && !!this.gatewayRouting.resolve(model)), streaming: true, outcome: success ? 'success' : signal?.aborted ? 'cancelled' : 'failed', elapsedMs: Math.round(performance.now() - started), firstContentMs, details: input.observation })
       }

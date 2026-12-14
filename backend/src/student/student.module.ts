@@ -1,3 +1,4 @@
+import { COACH_CHECK_RELEASE, CoachAcceptanceController, coachCheckRelease } from './coach-acceptance.controller'
 import { StudentLessonAnimationController } from './student-lesson-animation.controller'
 import { StudentLessonAnimationService } from './student-lesson-animation.service'
 import { StudentReportTool } from './student-report-tool'
@@ -73,6 +74,7 @@ import {
 
 @Module({
   controllers: [
+    CoachAcceptanceController,
     StudentLessonAnimationController,
     StudentReportController,
     StudentKnowledgeTagsController,
@@ -107,6 +109,7 @@ import {
     StudentLessonFiveStepController,
   ],
   providers: [
+    { provide: COACH_CHECK_RELEASE, useValue: coachCheckRelease },
     StudentLessonAnimationService,
     StudentReportTool,
     StudentKnowledgeTagsService,

@@ -1,8 +1,9 @@
 import type { CoachAgentBinding } from '../learning-core/coach-agent/coach-agent-capability'
 import { COACH_COMPONENT_VERSION } from '../learning-core/public/v1/coach-agent-ui'
 import type { PresentationPurpose } from './teaching-presentation-v1.prompt'
+import { FUNDED_COACH_CHECK } from './teaching-presentation.prompt'
 
-type Plan = { purpose: PresentationPurpose; componentVersion?: string }
+type Plan = { purpose: PresentationPurpose; componentVersion?: string; [FUNDED_COACH_CHECK]?: true }
 type Model = { provider: string; modelCode: string }
 
 export function componentRoute(model: Model, alias?: string | null) {
@@ -39,10 +40,14 @@ export function componentRules(plan: Plan | undefined, route: string | string[],
   if (plan?.componentVersion !== COACH_COMPONENT_VERSION || plan.purpose === 'wrong-hint' || plan.purpose === 'wrong-practice') return ''
   const flag = plan.purpose.startsWith('learning-')
     ? process.env.STUDENT_COACH_COMPONENTS_V1_ENABLED : process.env.WRONG_COACH_COMPONENTS_V1_ENABLED
-  if (flag !== 'true') return ''
+  const scoped = plan[FUNDED_COACH_CHECK]
+  if (scoped && (route !== 'gateway:coach-deepseek' || !['learning-chat', 'wrong-guide'].includes(plan.purpose))) {
+    throw new Error('Unavailable coach check route')
+  }
+  if (!scoped && flag !== 'true') return ''
   const verified = new Set((process.env.COACH_COMPONENTS_V1_VERIFIED_ROUTES || '').split(',').map(v => v.trim()).filter(Boolean))
   const targets = Array.isArray(route) ? route : [route]
-  if (!targets.length || !targets.every(key => verified.has(key))) return ''
+  if (!scoped && (!targets.length || !targets.every(key => verified.has(key)))) return ''
   const basic = guide || plan.purpose === 'wrong-map' || plan.purpose === 'wrong-guide'
   return '\n\n' + (basic ? base : base + '\n' + data)
 }

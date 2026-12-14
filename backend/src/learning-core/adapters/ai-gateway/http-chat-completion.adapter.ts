@@ -36,6 +36,18 @@ export class HttpChatCompletionAdapter implements ChatCompletionPort {
     private readonly fetcher: GatewayFetcher = proxyFetch,
   ) {}
 
+  async checkCoachCredit(remaining: 1 | 2) {
+    const { baseUrl, accessSecret } = this.connection()
+    const response = await this.fetcher(`${baseUrl}/v1/coach-presentation/preflight`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessSecret}` },
+      body: JSON.stringify({ model: 'coach-deepseek', remaining }), redirect: 'error', timeout: 8000,
+    })
+    const proof = this.parseJson(await response.text())
+    if (!response.ok || typeof proof?.routeRevision !== 'string' || !/^[a-f0-9]{64}$/.test(proof.routeRevision)
+      || proof.reserveFen !== 212) throw new ChatCompletionError('model_not_available', 'Coach check not funded or verified')
+    return { routeRevision: proof.routeRevision as string, reserveFen: proof.reserveFen as number }
+  }
+
   async complete(request: ChatCompletionRequest): Promise<ChatCompletionResult> {
     const response = await this.requestGateway(request, false)
 
@@ -78,6 +90,23 @@ export class HttpChatCompletionAdapter implements ChatCompletionPort {
     const guidance = request.streamTiming === 'wrong-question-guidance'
     const streamTimeoutMs = guidance ? WRONG_QUESTION_GUIDANCE_TIMEOUT_MS : this.streamTimeoutMs()
     const firstContentTimeoutMs = guidance ? streamTimeoutMs : Math.min(streamTimeoutMs, FIRST_CONTENT_TIMEOUT_MS)
+    const check = request.coachCheckUntil !== undefined
+    let confirmedModel = false, stopped = false
+    const parse = (line: string) => {
+      const event = this.parseStreamLine(line, agent, check || request.observeUpstreamModel)
+      if (!check || !event) return event
+      if (event === 'done') {
+        if (!confirmedModel || !stopped) throw new ChatCompletionError('invalid_gateway_response', 'Incomplete coach check')
+        return event
+      }
+      if (event.upstreamModelInvalid || (event.model !== undefined && !['deepseek-flash', 'deepseek-v4-flash'].includes(event.model))
+        || event.toolCallDeltas || (event.finishReason && event.finishReason !== 'stop') || (stopped && event.content)) {
+        throw new ChatCompletionError('invalid_gateway_response', 'Unexpected coach check response')
+      }
+      confirmedModel ||= !!event.model
+      stopped ||= event.finishReason === 'stop'
+      return event
+    }
     try {
       if (agent && routeRevision) yield { content: '', routeRevision }
       if (request.observeUpstreamModel) {
@@ -101,7 +130,7 @@ export class HttpChatCompletionAdapter implements ChatCompletionPort {
       const lines = buffer.split('\n')
       buffer = lines.pop() || ''
       for (const line of lines) {
-        const event = this.parseStreamLine(line, agent, request.observeUpstreamModel)
+        const event = parse(line)
         if (event === 'done') return
         if (event) {
           receivedContent ||= !!event.content || !!event.toolCallDeltas?.length
@@ -110,7 +139,7 @@ export class HttpChatCompletionAdapter implements ChatCompletionPort {
       }
     }
     if (buffer.trim()) {
-      const event = this.parseStreamLine(buffer, agent, request.observeUpstreamModel)
+      const event = parse(buffer)
       if (event === 'done') return
       if (event) {
         receivedContent ||= !!event.content || !!event.toolCallDeltas?.length
@@ -146,7 +175,7 @@ export class HttpChatCompletionAdapter implements ChatCompletionPort {
     }
   }
 
-  private async requestGateway(request: ChatCompletionRequest, stream: boolean): Promise<Response> {
+  private connection() {
     const baseUrl = String(this.config.baseUrl || '').trim().replace(/\/+$/, '').replace(/\/v1$/, '')
     const accessSecret = String(this.config.accessSecret || '').trim()
     if (!baseUrl || !accessSecret) {
@@ -156,13 +185,26 @@ export class HttpChatCompletionAdapter implements ChatCompletionPort {
       )
     }
 
+    return { baseUrl, accessSecret }
+  }
+
+  private async requestGateway(request: ChatCompletionRequest, stream: boolean): Promise<Response> {
+    const { baseUrl, accessSecret } = this.connection()
+    const check = request.coachCheckUntil !== undefined
+    if (check && (!stream || !request.expectedRouteRevision || request.modelAlias !== 'coach-deepseek'
+      || !Number.isSafeInteger(request.coachCheckUntil) || request.coachCheckUntil! <= Date.now() || request.tools
+      || request.toolChoice || !Number.isSafeInteger(request.maxTokens) || request.maxTokens < 1 || request.maxTokens > 2048)) {
+      throw new ChatCompletionError('model_not_available', 'Invalid coach check')
+    }
     const guidance = stream && request.streamTiming === 'wrong-question-guidance'
     try {
-      const response = await this.fetcher(`${baseUrl}/v1/chat/completions`, {
+      const path = check ? 'coach-presentation/chat/completions' : 'chat/completions'
+      const response = await this.fetcher(`${baseUrl}/v1/${path}`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${accessSecret}`,
+          ...(check ? { 'X-Coach-Check-Until': String(request.coachCheckUntil) } : {}),
           ...(guidance ? { 'X-AI-Stream-Timing': 'wrong-question-guidance' } : {}),
           ...(request.expectedRouteRevision ? { 'X-AI-Expected-Route-Revision': request.expectedRouteRevision } : {}),
         },
@@ -182,7 +224,8 @@ export class HttpChatCompletionAdapter implements ChatCompletionPort {
         signal: request.signal,
         redirect: 'error',
       })
-      if (response.ok && request.expectedRouteRevision && response.headers.get('x-ai-route-revision') !== request.expectedRouteRevision) {
+      if (response.ok && ((request.expectedRouteRevision && response.headers.get('x-ai-route-revision') !== request.expectedRouteRevision)
+        || (check && response.headers.get('x-ai-route-result') !== 'primary'))) {
         await response.body?.cancel().catch(() => {})
         throw new ChatCompletionError('route_revision_mismatch', 'AI Gateway route changed; verify its capabilities again')
       }

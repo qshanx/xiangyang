@@ -1,0 +1,193 @@
+import 'reflect-metadata'
+import * as assert from 'node:assert/strict'
+import { createHash, randomBytes } from 'node:crypto'
+import { test } from 'node:test'
+import { Module } from '@nestjs/common'
+import { APP_GUARD, NestFactory } from '@nestjs/core'
+import { JwtService } from '@nestjs/jwt'
+import { PassportModule } from '@nestjs/passport'
+import { PrismaClient } from '@prisma/client'
+import { JwtAuthGuard } from '../src/auth/guards/jwt-auth.guard'
+import { ActiveRoleGuard } from '../src/auth/guards/active-role.guard'
+import { ChatGatewayRouting, STUDENT_V1_SSE_CHAT_GATEWAY_ROUTING, STUDENT_WRONG_QUESTION_AI_GATEWAY_ROUTING } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
+import { HttpChatCompletionAdapter } from '../src/learning-core/adapters/ai-gateway/http-chat-completion.adapter'
+import { CHAT_COMPLETION_PORT } from '../src/learning-core/ports/chat-completion.port'
+import { COACH_COMPONENT_VERSION } from '../src/learning-core/public/v1/coach-agent-ui'
+import { LlmService } from '../src/rag/llm.service'
+import { COACH_CHECK_RELEASE, CoachAcceptanceController } from '../src/student/coach-acceptance.controller'
+import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
+
+const url = process.env.COACH_AGENT_TEST_DATABASE_URL
+test('03C acceptance | authenticated one-time slots, verified credit, atomic CAS, live wire and rollback isolation', { skip: !url, timeout: 45000 }, async t => {
+  assert.match(url!, /^postgresql:\/\/codex@127\.0\.0\.1:\d+\/coach_agent_test$/)
+  process.env.JWT_SECRET ||= 'synthetic-only-jwt-for-coach-check'
+  const { JwtStrategy } = await import('../src/auth/strategies/jwt.strategy')
+  const db = new PrismaClient({ datasources: { db: { url } } })
+  const routing = new ChatGatewayRouting(true, { 'deepseek:deepseek-flash': 'coach-deepseek' })
+  const release = { campaign: 'check-' + Date.now(), commitment: '', cutoff: Date.now() + 3600000 }
+  let funded = false, revision = 'a'.repeat(64), interrupt = false
+  let onDispatch: (() => Promise<void>) | undefined
+  const preflights: number[] = [], calls: any[] = []
+  const adapter = new HttpChatCompletionAdapter({ baseUrl: 'http://127.0.0.1:3107', accessSecret: 'synthetic' },
+    async (target, init) => {
+      const body = JSON.parse(String(init!.body))
+      assert.equal(body.model, 'coach-deepseek')
+      assert.equal(init!.redirect, 'error')
+      if (target.endsWith('/v1/coach-presentation/preflight')) {
+        preflights.push(body.remaining)
+        return funded ? Response.json({ routeRevision: revision, reserveFen: 212 }) : new Response('no', { status: 503 })
+      }
+      assert.equal(target, 'http://127.0.0.1:3107/v1/coach-presentation/chat/completions')
+      const headers = new Headers(init!.headers as any)
+      assert.equal(headers.get('x-ai-expected-route-revision'), revision)
+      assert.ok(Number(headers.get('x-coach-check-until')) > Date.now())
+      const receipt = await db.coachPresentationCheck.findUniqueOrThrow({ where: { campaign: release.campaign } })
+      assert.ok(body.messages.at(-1).content.includes('甲组') ? receipt.learningAt : receipt.wrongAt)
+      calls.push(body)
+      await onDispatch?.()
+      const event = { model: 'deepseek-flash', choices: [{ delta: { content: '合成测试结果' }, finish_reason: 'stop' }] }
+      return new Response('data: ' + JSON.stringify(event) + '\n\n' + (interrupt ? '' : 'data: [DONE]\n\n'), {
+        headers: { 'Content-Type': 'text/event-stream', 'X-AI-Route-Revision': revision, 'X-AI-Route-Result': 'primary' },
+      })
+    })
+  @Module({
+    controllers: [CoachAcceptanceController], imports: [PassportModule.register({ defaultStrategy: 'jwt' })],
+    providers: [JwtStrategy, { provide: APP_GUARD, useClass: JwtAuthGuard }, { provide: APP_GUARD, useClass: ActiveRoleGuard },
+      { provide: 'PRISMA', useValue: db }, { provide: COACH_CHECK_RELEASE, useValue: release },
+      { provide: CHAT_COMPLETION_PORT, useValue: adapter }, { provide: STUDENT_V1_SSE_CHAT_GATEWAY_ROUTING, useValue: routing },
+      { provide: STUDENT_WRONG_QUESTION_AI_GATEWAY_ROUTING, useValue: routing },
+      { provide: LlmService, useValue: new LlmService(db, {} as any, adapter) },
+      { provide: StudentWrongQuestionAiAnalysisService, useValue: new StudentWrongQuestionAiAnalysisService(db, {} as any, adapter, routing) }],
+  }) class Harness {}
+  const app = await NestFactory.create(Harness, { logger: false, abortOnError: false })
+  try {
+    const jwt = new JwtService({ secret: process.env.JWT_SECRET })
+    const createUser = async (roleName: string, label: string) => {
+      const role = await db.role.upsert({ where: { name: roleName }, create: { name: roleName, displayName: roleName }, update: {} })
+      const user = await db.user.create({ data: { username: release.campaign + label, password: 'unused', name: '同名模拟用户', roles: { create: { roleId: role.id } } } })
+      return { ...user, token: jwt.sign({ sub: user.id, username: user.username, type: 'access', activeRole: roleName, tver: user.tokenVersion }) }
+    }
+    const a = await createUser('student', '-a'), b = await createUser('student', '-b'), otherRole = await createUser('teacher', '-t')
+    const bank = await db.questionBank.create({ data: { name: release.campaign, createdById: a.id } })
+    const q = await db.question.create({ data: { questionBankId: bank.id, type: 'fill', title: 'not-in-wire', content: {}, correctAnswer: '2', createdById: a.id } })
+    const w = await db.wrongQuestion.create({ data: { userId: a.id, questionId: q.id, sourceType: 'manual', userAnswer: '3', correctAnswer: '2' } })
+    const model = await db.aiModel.create({ data: { name: 'deepseek-direct', provider: 'deepseek', modelCode: 'deepseek-flash', isDefault: 1,
+      apiEndpoint: 'https://api.deepseek.com/v1/chat/completions', encryptedApiKey: 'unused', maxTokensLimit: 4096, allowStudentSelect: 1 } })
+    const ticket = String(w.id) + '.' + randomBytes(32).toString('hex')
+    const bind = () => { release.commitment = createHash('sha256').update(JSON.stringify([release.campaign, a.username, ticket])).digest('hex') }
+    bind()
+    app.setGlobalPrefix('api')
+    await app.listen(0, '127.0.0.1')
+    const root = await app.getUrl() + '/api/student/coach-acceptance'
+    async function call(path = '', data?: any, token = a.token, version: string = COACH_COMPONENT_VERSION) {
+      const response = await fetch(root + path, { method: path ? 'POST' : 'GET',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', 'X-Coach-Components': version },
+        body: data === undefined ? undefined : JSON.stringify(data) })
+      if (response.ok) assert.match(response.headers.get('cache-control') || '', /no-store/)
+      const json = await response.json()
+      assert.doesNotMatch(JSON.stringify(json), new RegExp(ticket + '|' + a.username + '|routeRevision|reserveFen'))
+      return { status: response.status, json }
+    }
+    const open = () => call('/open', { ticket })
+    const ask = (coach: string) => call('/ask', { coach })
+    assert.equal((await call('', undefined, 'absent')).status, 401)
+    assert.equal((await call('/open', { ticket }, otherRole.token)).status, 403)
+    assert.equal((await call('/open', { ticket }, b.token)).status, 403)
+    assert.equal((await call('/open', { ticket: ticket + '0' })).status, 403)
+    assert.equal((await call('/open', { ticket, ttl: 86400 })).status, 400)
+    assert.equal((await ask('learning')).status, 403)
+    assert.deepEqual(preflights, [])
+    assert.equal((await open()).status, 503)
+    assert.deepEqual(preflights, [2])
+    funded = true
+    const windows = await Promise.all([open(), open()])
+    assert.deepEqual(windows.map(v => v.status).sort(), [200, 409])
+    const window = windows.find(v => v.status === 200)!.json
+    assert.equal(window.state, 'active')
+    assert.equal(window.wrongQuestionId, w.id)
+    assert.ok(Date.parse(window.expiresAt) <= Date.now() + 1800000)
+    assert.deepEqual((await call('', undefined, b.token)).json, { state: 'inactive' })
+    assert.equal((await call('/ask', { coach: 'wrong' }, b.token)).status, 403)
+    await call('/revoke', {}, b.token)
+    assert.equal((await call()).json.state, 'active')
+    assert.equal((await call('/ask', { coach: 'learning', content: 'other' })).status, 400)
+    assert.equal((await call('/ask', { coach: 'learning' }, a.token, 'old')).status, 400)
+    assert.equal((await ask('photo')).status, 400)
+    revision = 'b'.repeat(64)
+    assert.equal((await ask('learning')).status, 503)
+    revision = 'a'.repeat(64)
+    funded = false
+    assert.equal((await ask('learning')).status, 503)
+    funded = true
+    await db.aiModel.update({ where: { id: model.id }, data: { isActive: 0 } })
+    assert.equal((await ask('wrong')).status, 503)
+    await db.aiModel.update({ where: { id: model.id }, data: { isActive: 1 } })
+    assert.equal(calls.length, 0)
+    t.diagnostic('role, identity, one-time window, model availability, funding and route drift failed closed')
+    const results = await Promise.all([ask('learning'), ask('learning'), ask('learning')])
+    assert.deepEqual(results.map(v => v.status).sort(), [200, 409, 409])
+    assert.equal((await ask('wrong')).status, 200)
+    assert.equal(preflights.at(-1), 1)
+    assert.equal(calls.length, 2)
+    for (const [i, turn] of ['learning', 'wrong'].entries()) {
+      const wire = calls[i]
+      assert.equal(wire.stream, true)
+      assert.ok(wire.max_tokens > 0 && wire.max_tokens <= 2048)
+      assert.ok(Buffer.byteLength(JSON.stringify(wire)) <= 65536)
+      assert.equal(wire.tools, undefined)
+      assert.equal(wire.messages.at(-1).role, 'user')
+      assert.equal(wire.messages.at(-1).content, window[turn].question)
+      assert.ok([2, 3].includes(wire.messages.length) && wire.messages.slice(0, -1).every((m: any) => m.role === 'system'))
+      const body = JSON.stringify(wire)
+      assert.equal(body.split(COACH_COMPONENT_VERSION).length, 2)
+      assert.doesNotMatch(body, /not-in-wire|同名模拟用户/)
+      assert.equal(body.includes(ticket), false)
+      assert.equal(body.includes(a.username), false)
+      assert.equal((await ask(turn)).status, 409)
+      assert.equal((await call()).json[turn].answer, '合成测试结果')
+    }
+    assert.equal(calls.length, 2)
+    assert.equal(await db.chatSession.count({ where: { userId: a.id } }), 0)
+    assert.deepEqual(await db.wrongQuestion.findUnique({ where: { id: w.id } }), w)
+    assert.deepEqual((await call('/revoke', {})).json, { state: 'revoked' })
+    assert.equal((await ask('wrong')).status, 403)
+    assert.equal((await open()).status, 409)
+    const spent = await db.coachPresentationCheck.findUniqueOrThrow({ where: { campaign: release.campaign } })
+    assert.ok(spent.wrongAt && spent.learningAt && !spent.learningAnswer && !spent.wrongAnswer)
+    t.diagnostic('two real serialized synthetic requests, no retries after refresh, no chat or wrong-question mutation')
+    release.campaign += '-failure'
+    bind()
+    assert.equal((await open()).status, 200)
+    interrupt = true
+    assert.equal((await ask('learning')).status, 503)
+    assert.equal((await ask('learning')).status, 409)
+    assert.equal((await call()).json.learning.claimed, true)
+    await db.coachPresentationCheck.update({ where: { campaign: release.campaign }, data: { expiresAt: new Date(Date.now() - 1) } })
+    assert.deepEqual((await call()).json, { state: 'expired' })
+    assert.equal((await ask('wrong')).status, 403)
+    assert.equal((await open()).status, 409)
+    release.campaign += '-race'
+    bind()
+    assert.equal((await open()).status, 200)
+    interrupt = false
+    let releaseReply!: () => void
+    const wait = new Promise<void>(resolve => { releaseReply = resolve })
+    const sent = new Promise<void>(resolve => { onDispatch = async () => { resolve(); await wait } })
+    const late = ask('wrong')
+    await sent
+    try {
+      assert.equal((await call('/revoke', {})).json.state, 'revoked')
+    } finally { releaseReply() }
+    assert.equal((await late).status, 403)
+    assert.equal((await db.coachPresentationCheck.findUniqueOrThrow({ where: { campaign: release.campaign } })).wrongAnswer, null)
+    assert.equal((await ask('learning')).status, 403)
+    release.campaign += '-cutoff'
+    bind()
+    release.cutoff = Date.now() - 1
+    assert.equal((await open()).status, 403)
+    assert.equal(calls.length, 4)
+  } finally {
+    await app.close()
+    await db.$disconnect()
+  }
+})
