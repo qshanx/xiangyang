@@ -495,6 +495,57 @@ function chatRouteRevision(route) {
     credential: route.providerKey, fallbackAlias: route.fallbackAlias, disableThinking: route.disableThinking })).digest('hex')
 }
 
+// Only the existing direct text route is costed for this two-question check.
+// Peak CNY per million tokens, 2026-12-14, api-docs.deepseek.com/zh-cn/quick_start/pricing/
+const checkOutputLimit = 2048
+const checkReserveFen = Math.ceil((1048576 * 2 + checkOutputLimit * 8) / 10000)
+
+function assertCheckRoute(route, body) {
+  if (chatBackend !== 'direct' || body.model !== 'coach-deepseek' || route.alias !== body.model
+    || route.model !== 'deepseek-flash' || route.endpoint !== 'https://api.deepseek.com/v1/chat/completions'
+    || route.disableThinking !== true || route.fallbackAlias || checkReserveFen * 2 > 500) {
+    throw new GatewayError('check_unavailable', 503, 'Verified coach check route unavailable')
+  }
+}
+
+async function checkCoachCredit(route, remaining, signal) {
+  if (remaining !== 1 && remaining !== 2) throw new GatewayError('invalid_request', 400, 'Invalid check count')
+  const unavailable = () => new GatewayError('check_unavailable', 503, 'Coach check unavailable')
+  const get = async path => {
+    const response = await fetch('https://api.deepseek.com/' + path, {
+      headers: { Authorization: `Bearer ${route.providerKey}` }, redirect: 'error',
+      signal: AbortSignal.any([signal, AbortSignal.timeout(6000)]),
+    })
+    if (!response.ok) { await discardResponseBody(response); throw unavailable() }
+    return response.json()
+  }
+  const [models, balance] = await Promise.all([get('models'), get('user/balance')])
+  const flash = Array.isArray(models?.data) && models.data.find(m => m?.id === route.model && m.object === 'model')
+  const cny = Array.isArray(balance?.balance_infos) && balance.balance_infos.filter(b => b?.currency === 'CNY')
+  const total = cny.length === 1 && cny[0].total_balance
+  if (!flash || !Number.isSafeInteger(flash.context_window) || flash.context_window < checkOutputLimit || flash.context_window > 1048576
+    || !Array.isArray(flash.input_modalities) || !flash.input_modalities.includes('text')
+    || !Array.isArray(flash.output_modalities) || !flash.output_modalities.includes('text')
+    || balance?.is_available !== true || typeof total !== 'string' || !/^\d{1,12}(?:\.\d{1,12})?$/.test(total)) throw unavailable()
+  const [whole, fraction = ''] = total.split('.')
+  const fen = Number(whole) * 100 + Number(fraction.padEnd(2, '0').slice(0, 2))
+  if (fen < remaining * checkReserveFen) throw unavailable()
+  return { routeRevision: chatRouteRevision(route), reserveFen: checkReserveFen }
+}
+
+function assertCheckChat(body, headers, revision) {
+  const until = Number(headers['x-coach-check-until'])
+  if (headers['x-ai-expected-route-revision'] !== revision || !Number.isSafeInteger(until)
+    || until <= Date.now() || until > Date.now() + 30 * 60000 || body.stream !== true
+    || !Number.isSafeInteger(body.max_tokens) || body.max_tokens < 1 || body.max_tokens > checkOutputLimit
+    || Object.keys(body).some(k => !['model', 'stream', 'max_tokens', 'temperature', 'top_p', 'messages'].includes(k))
+    || !Array.isArray(body.messages) || ![2, 3].includes(body.messages.length)
+    || body.messages.some((m, i) => m?.role !== (i === body.messages.length - 1 ? 'user' : 'system') || typeof m.content !== 'string'
+      || !m.content.trim() || Object.keys(m).length !== 2) || Buffer.byteLength(JSON.stringify(body)) > 65536) {
+    throw new GatewayError('invalid_request', 400, 'Invalid coach check request')
+  }
+}
+
 function embeddingRequestBody(body, route) {
   if (!Array.isArray(body.input) || body.input.length === 0 || body.input.some(item => typeof item !== 'string' || item.length === 0)) {
     throw new GatewayError('invalid_request', 400, 'Embedding input must be a non-empty array of strings')
@@ -528,7 +579,7 @@ async function discardResponseBody(upstream) {
   }
 }
 
-async function requestUpstream(route, body, signal, pinned = false) {
+async function requestUpstream(route, body, signal, pinned = false, coachCheck = false) {
   const visitedAliases = new Set()
   let activeRoute = route
   const allowFallback = !hasToolContext(body) && !pinned
@@ -544,6 +595,7 @@ async function requestUpstream(route, body, signal, pinned = false) {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(sanitizeRequestBody(body, activeRoute)),
+        ...(coachCheck ? { redirect: 'error' } : {}),
         signal,
       })
     } catch (error) {
@@ -1014,7 +1066,9 @@ const server = createServer(async (request, response) => {
     return
   }
 
-  const isChatCompletion = request.url === '/v1/chat/completions'
+  const coachPreflight = request.url === '/v1/coach-presentation/preflight'
+  const coachCheck = request.url === '/v1/coach-presentation/chat/completions'
+  const isChatCompletion = request.url === '/v1/chat/completions' || coachPreflight || coachCheck
   const isEmbedding = request.url === '/v1/embeddings'
   const isTranscription = request.url === '/v1/audio/transcriptions'
   if (request.method !== 'POST' || (!isChatCompletion && !isEmbedding && !isSpeech && !isTranscription)) {
@@ -1106,6 +1160,14 @@ const server = createServer(async (request, response) => {
     }
     const route = resolveRoute(body)
     const routeRevision = chatRouteRevision(route)
+    if (coachPreflight || coachCheck) assertCheckRoute(route, body)
+    if (coachPreflight) {
+      const proof = await checkCoachCredit(route, body.remaining, controller.signal)
+      status = 200
+      sendJson(response, status, proof)
+      return
+    }
+    if (coachCheck) assertCheckChat(body, request.headers, routeRevision)
     const expectedRevision = request.headers['x-ai-expected-route-revision']
     if (chatBackend !== 'direct' && (hasToolContext(body) || expectedRevision !== undefined)) {
       throw new GatewayError('agent_route_unavailable', 503, 'Agent requires a verified direct route; proxy routing is not enabled for Agent requests')
@@ -1113,7 +1175,7 @@ const server = createServer(async (request, response) => {
     if (expectedRevision !== undefined && expectedRevision !== routeRevision) {
       throw new GatewayError('route_revision_mismatch', 409, 'Model route changed; verify capabilities again')
     }
-    const { response: upstream, fallback } = await requestUpstream(route, body, controller.signal, expectedRevision !== undefined)
+    const { response: upstream, fallback } = await requestUpstream(route, body, controller.signal, expectedRevision !== undefined, coachCheck)
 
     status = upstream.status
     response.writeHead(status, {

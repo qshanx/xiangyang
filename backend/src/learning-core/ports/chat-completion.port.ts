@@ -30,6 +30,8 @@ export type ChatCompletionRequest = {
   toolChoice?: 'auto' | 'none' | 'required'
   /** Opaque gateway route revision verified by the administrator; never a provider URL. */
   expectedRouteRevision?: string
+  /** Only for an already reserved synthetic presentation check. Fails closed on older gateways. */
+  coachCheckUntil?: number
 }
 
 export type ChatCompletionResult = {
@@ -75,6 +77,7 @@ export class ChatCompletionError extends Error {
 }
 
 export interface ChatCompletionPort {
+  checkCoachCredit?(remaining: 1 | 2): Promise<{ routeRevision: string; reserveFen: number }>
   complete(request: ChatCompletionRequest): Promise<ChatCompletionResult>
   stream(request: ChatCompletionRequest): AsyncIterable<ChatCompletionStreamEvent>
 }

@@ -20,6 +20,13 @@ export function decodeCoachBoxPlot(value: unknown): CoachBoxPlot | null {
 /** Portable wire contract shared by the business owner and Vue. No runtime service imports. */
 export const COACH_AGENT_UI_VERSION = 2 as const
 export const COACH_COMPONENT_VERSION = '03c-components-v1' as const
+
+/** Student-only synthetic acceptance receipts. No account fields or provider balance. */
+export type CoachCheckKind = 'learning' | 'wrong'
+export type CoachCheckTurn = { question: string; claimed: boolean; answer: string | null }
+export type CoachPresentationCheck =
+  | { state: 'inactive' | 'expired' | 'revoked' }
+  | { state: 'active'; expiresAt: string; wrongQuestionId: number; learning: CoachCheckTurn; wrong: CoachCheckTurn }
 export type CoachUiVersion = 1 | 2
 export type CoachUiBlock =
   | { id: string; type: 'choice'; purpose: 'diagnostic' | 'practice'; prompt: string; options: Array<{ id: string; label: string }>; allowNotes?: boolean }

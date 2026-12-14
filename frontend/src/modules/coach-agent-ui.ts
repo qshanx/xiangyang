@@ -3,6 +3,7 @@ import { subscribeSessionEpoch } from './auth-session.ts'
 
 export { COACH_COMPONENT_VERSION, decodeCoachAgentUi, decodeCoachUiSubmission, coachUiAnswerText, validateCoachUiSubmission, coachUiAnswerableBlocks, coachUiSubmissionAnswers } from '../../../backend/src/learning-core/public/v1/coach-agent-ui.ts'
 export type { CoachAgentUi, CoachUiBlock, CoachUiPresentation, CoachUiSubmission, CoachUiReceipt, CoachUiAnswer } from '../../../backend/src/learning-core/public/v1/coach-agent-ui.ts'
+export type { CoachCheckKind, CoachPresentationCheck } from '../../../backend/src/learning-core/public/v1/coach-agent-ui.ts'
 export type CoachAgentPart = { kind: 'text'; text: string; key: string } | { kind: 'ui'; presentation: CoachUiPresentation; key: string }
 
 /** Offsets refer to the original assistant text, before Markdown rendering. */

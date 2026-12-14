@@ -24,6 +24,17 @@ export function presentationPlan(purpose: PresentationPurpose, hintOnly = false,
     ? process.env.STUDENT_COACH_PRESENTATION_V1_ENABLED
     : process.env.WRONG_COACH_PRESENTATION_V1_ENABLED
   if (enabled !== 'true') return undefined
+  return assemblePresentation(purpose, hintOnly, componentVersion)
+}
+
+// The restricted endpoint authorizes these two fixed turns independently of
+// the normal rollout. Its marker cannot arrive in a JSON body or HTTP header.
+export const FUNDED_COACH_CHECK = Symbol('funded-coach-check')
+export function checkedPresentation(purpose: 'learning-chat' | 'wrong-guide') {
+  return { ...assemblePresentation(purpose, false, COACH_COMPONENT_VERSION), [FUNDED_COACH_CHECK]: true as const }
+}
+
+function assemblePresentation(purpose: PresentationPurpose, hintOnly: boolean, componentVersion?: string) {
   return {
     purpose, version: COACH_PRESENTATION_VERSION,
     ...(componentVersion === COACH_COMPONENT_VERSION && !hintOnly && purpose !== 'wrong-practice' && purpose !== 'wrong-hint'

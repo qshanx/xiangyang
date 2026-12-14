@@ -7,9 +7,10 @@ import { fileURLToPath } from 'node:url'
 async function listen(server) { await new Promise(resolve => server.listen(0, '127.0.0.1', resolve)); return server.address().port }
 async function stop(server) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)) }
 
-async function startGateway(t, environment) {
+async function startGateway(t, environment, harness = '') {
   const reservation = createServer(); const port = await listen(reservation); await stop(reservation)
-  const processHandle = spawn(process.execPath, [fileURLToPath(new URL('./server.mjs', import.meta.url))], {
+  const preload = harness ? ['--import', 'data:text/javascript,' + encodeURIComponent(harness)] : []
+  const processHandle = spawn(process.execPath, [...preload, fileURLToPath(new URL('./server.mjs', import.meta.url))], {
     // Never inherit real env files, credentials, proxies or student data.
     env: { HOST: '127.0.0.1', PORT: String(port), GATEWAY_SECRET: 'synthetic-gateway-secret', ...environment },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -20,10 +21,69 @@ async function startGateway(t, environment) {
     processHandle.once('exit', code => { clearTimeout(timeout); reject(new Error(`gateway exited ${code}`)) })
     processHandle.stdout.on('data', bytes => { if (String(bytes).includes('"event":"ready"')) { clearTimeout(timeout); resolve() } })
   })
-  return (body, revision, headers = {}) => fetch(`http://127.0.0.1:${port}/v1/chat/completions`, { method: 'POST', headers: {
+  return (body, revision, headers = {}, path = 'chat/completions') => fetch(`http://127.0.0.1:${port}/v1/${path}`, { method: 'POST', headers: {
     Authorization: 'Bearer synthetic-gateway-secret', 'Content-Type': 'application/json', ...(revision ? { 'X-AI-Expected-Route-Revision': revision } : {}), ...headers,
   }, body: JSON.stringify({ model: 'coach', stream: true, ...body }) })
 }
+
+// This child never contacts a supplier. Its fetch implementation rejects every
+// destination except the exact read-only checks and the single text request.
+const pilotHarness = `
+  let calls = 0
+  globalThis.fetch = async (target, options) => {
+    if (options.redirect !== 'error' || options.headers.Authorization !== 'Bearer synthetic-route') throw Error('transport')
+    if (target === 'https://api.deepseek.com/user/balance' && !options.body) {
+      return Response.json({ is_available: true, balance_infos: [{ currency: 'CNY', total_balance: process.env.TEST_BALANCE }] })
+    }
+    if (target === 'https://api.deepseek.com/models' && !options.body) {
+      return Response.json({ data: [{ id: 'deepseek-flash', object: 'model', context_window: 1048576, input_modalities: ['text'], output_modalities: ['text'] }] })
+    }
+    if (target !== 'https://api.deepseek.com/v1/chat/completions' || options.method !== 'POST') throw Error('destination')
+    const body = JSON.parse(options.body)
+    if (++calls !== 1 || body.model !== 'deepseek-flash' || body.thinking?.type !== 'disabled' ||
+        body.tools || body.max_tokens !== 2048 || body.messages.at(-1).content !== 'synthetic question') throw Error('wire')
+    return new Response('data: {"model":"deepseek-flash","choices":[{"delta":{"content":"single reply"}}]}\\n\\ndata: [DONE]\\n\\n',
+      {headers: {'Content-Type':'text/event-stream'}})
+  }
+`
+const pilotEnv = {
+  TEST_BALANCE: '4.24', PRIMARY_KEY: 'synthetic-route', PRIMARY_URL: 'https://api.deepseek.com/v1/chat/completions',
+  AI_GATEWAY_MODEL_ROUTES: JSON.stringify({ 'coach-deepseek': { model: 'deepseek-flash', endpointEnv: 'PRIMARY_URL', apiKeyEnv: 'PRIMARY_KEY', disableThinking: true } }),
+}
+const pilotCheck = { model: 'coach-deepseek', stream: false, remaining: 2 }
+const pilotChat = { model: 'coach-deepseek', stream: true, max_tokens: 2048, temperature: 0.3, top_p: 1,
+  messages: [{ role: 'system', content: 'synthetic rules' }, { role: 'user', content: 'synthetic question' }] }
+
+test('03C gateway requires funded pinned text, fails closed without probing with paid questions', async t => {
+  const send = await startGateway(t, pilotEnv, pilotHarness)
+  const check = 'coach-presentation/preflight', chat = 'coach-presentation/chat/completions'
+  assert.equal((await send(pilotCheck, null, { Authorization: 'Bearer invalid' }, check)).status, 401)
+  const ready = await send(pilotCheck, null, {}, check)
+  assert.equal(ready.status, 200)
+  const proof = await ready.json()
+  assert.match(proof.routeRevision, /^[a-f0-9]{64}$/)
+  assert.deepEqual(proof, { routeRevision: proof.routeRevision, reserveFen: 212 })
+  const headers = { 'X-Coach-Check-Until': String(Date.now() + 60000) }
+  for (const overrides of [{ max_tokens: 2049 }, { tools: [] }, { n: 2 }, { stream: false }, { model: 'wrong' },
+    { messages: [{ role: 'user', content: [{ type: 'image_url' }] }] }]) {
+    assert.equal((await send({ ...pilotChat, ...overrides }, proof.routeRevision, headers, chat)).ok, false)
+  }
+  for (const rev of [undefined, '0'.repeat(64)]) assert.equal((await send(pilotChat, rev, headers, chat)).ok, false)
+  assert.equal((await send(pilotChat, proof.routeRevision, { 'X-Coach-Check-Until': '1' }, chat)).ok, false)
+  const live = await send({ ...pilotChat, messages: [pilotChat.messages[0], { role: 'system', content: 'question reminder' }, pilotChat.messages[1]] },
+    proof.routeRevision, headers, chat)
+  assert.equal(live.status, 200)
+  assert.match(await live.text(), /single reply/)
+})
+
+test('03C gateway rejects underfunding, unknown balance and non-official endpoints without disclosing credit', async t => {
+  for (const overrides of [{ TEST_BALANCE: '4.2399' }, { TEST_BALANCE: 'unknown' }, { PRIMARY_URL: 'https://example.invalid/v1/chat/completions' }]) {
+    const send = await startGateway(t, { ...pilotEnv, ...overrides }, pilotHarness)
+    const response = await send(pilotCheck, null, {}, 'coach-presentation/preflight')
+    assert.equal(response.status, 503)
+    assert.doesNotMatch(await response.text(), /4\.2399|synthetic-route|example\.invalid/)
+  }
+})
 
 test('gateway pins Agent route, preserves tool SSE and prevents fallback after tools/history', async t => {
   let primaryStatus = 200, primaryCalls = 0, fallbackCalls = 0, captured

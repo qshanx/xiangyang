@@ -93,6 +93,120 @@ async function run(check) {
   try { await check(browser) } finally { await browser.close() }
 }
 
+test('03C · scoped desktop check never starts ordinary coach work, requests exactly one table and one comparison, reloads and revokes', { skip, timeout: 75000 }, () => run(async browser => {
+  const page = await browser.newPage()
+  page.setDefaultTimeout(10000)
+  await page.setViewport({ width: 1440, height: 900 })
+  await page.evaluateOnNewDocument(() => {
+    localStorage.setItem('xy-token', 'synthetic-session')
+    localStorage.setItem('xy-role', 'student')
+  })
+  const dir = process.env.COACH_CHECK_EVIDENCE_DIR
+  const shots = async name => {
+    if (!dir) return
+    await page.evaluate(() => document.fonts.ready)
+    await new Promise(resolve => setTimeout(resolve, 700))
+    await page.screenshot({ path: dir + '/' + name + '.png' })
+    await new Promise(resolve => setTimeout(resolve, 1200))
+  }
+  const tableAnswer = table('compare', 'full_border', wide, { cols: [6] }) + '\n\n1. **三次差值**依次为 2.10、1.95、1.80 厘米。\n2. **平均值之差**为 1.95 厘米。'
+  const cardsAnswer = block('polynomial', { type: 'cards', kind: 'contrast', layout: 'compare' },
+    '### 完全平方公式\n\n首尾两项是平方，中间项为 $-2\\times 7x$。\n\n---\n\n### 配方法\n\n$x^2-14x$ 加上 $7^2$ 得到 $(x-7)^2$。')
+  const start = process.env.TEST_BASE_URL + '/student/ai-teacher'
+  const check = start + '?coachAcceptance=03c'
+  const api = '/api/student/coach-acceptance'
+  const errors = [], actions = []
+  const ticket = '72.' + 'a'.repeat(64)
+  let receipt = { state: 'inactive' }
+  page.on('pageerror', error => errors.push(error.message))
+  await page.setRequestInterception(true)
+  page.on('request', req => {
+    if (req.url().includes(ticket)) errors.push('ticket in URL')
+    const path = new URL(req.url()).pathname
+    if (!path.startsWith('/api/')) return void req.continue()
+    const send = (data, status = 200) => req.respond({ status, contentType: 'application/json', body: JSON.stringify({ code: status, data }) })
+    if (path.endsWith('/auth/me')) return void send({ activeRole: 'student', availableRoles: ['student'] })
+    if (path.endsWith('/student/account')) return void send({ name: '合成账号', capabilities: {}, enrollment: { status: 'available' } })
+    if (path === api && req.method() === 'GET') return void send(receipt)
+    if (path.startsWith(api + '/')) {
+      const body = JSON.parse(req.postData())
+      const action = path.slice(api.length + 1)
+      actions.push(action + (body.coach || ''))
+      if (action === 'open') {
+        if (Object.keys(body).length !== 1 || body.ticket !== ticket) errors.push('wrong activation request')
+        receipt = { state: 'active', expiresAt: new Date(Date.now() + 1799000).toISOString(), wrongQuestionId: 72,
+          learning: { question: '甲、乙两组测量数据请用七列表格比较，并说明差值。', claimed: false, answer: null },
+          wrong: { question: '合成原题：将 $x^2-14x+49$ 因式分解，用两张并排卡片对比两种方法。', claimed: false, answer: null } }
+      } else if (action === 'ask') {
+        if (req.headers()['x-coach-components'] !== '03c-components-v1' || Object.keys(body).length !== 1 || !receipt[body.coach] || receipt[body.coach].claimed) {
+          errors.push('invalid or repeated question'); return void send(null, 409)
+        }
+        receipt[body.coach] = { ...receipt[body.coach], claimed: true, answer: body.coach === 'learning' ? tableAnswer : cardsAnswer }
+        return void setTimeout(() => send(receipt), dir ? 850 : 150)
+      } else if (action === 'revoke') receipt = { state: 'revoked' }
+      else errors.push('unexpected acceptance operation')
+      return void send(receipt)
+    }
+    if (/chat-sessions|coaching|agent|available-ai-models|learning-map|wrong-questions/.test(path)) errors.push(path)
+    return void send([])
+  })
+  if (dir) {
+    const old = await openCoach(browser, 'learning', tableAnswer, '')
+    await old.page.screenshot({ path: dir + '/ordinary.png' })
+    assert.equal(await old.page.$('table.xy-table'), null)
+    await old.close()
+  }
+  await page.goto(check)
+  await page.waitForSelector('#check-ticket')
+  assert.deepEqual(actions, [])
+  const video = dir && await page.screencast({ path: dir + '/coach-check.webm', ffmpegPath: process.env.FFMPEG_PATH || 'ffmpeg', fps: 12, overwrite: true })
+  try {
+    await shots('before')
+    await page.type('#check-ticket', ticket, { delay: dir ? 8 : 0 })
+    await page.click('.coach-check .el-button--primary')
+    await page.waitForSelector('.check-question')
+    assert.deepEqual(actions, ['open'])
+    assert.equal(await page.evaluate(t => [JSON.stringify(localStorage), JSON.stringify(sessionStorage), location.href, document.body.innerText].some(txt => txt.includes(t)), ticket), false)
+    await shots('activated')
+    const submit = async () => {
+      await page.waitForSelector('.coach-check .el-button--primary:not(:disabled)')
+      await page.$eval('.coach-check .el-button--primary', el => { el.click(); el.click() })
+    }
+    await submit()
+    await page.waitForSelector('.coach-prose.msg-text table.xy-full_border')
+    const dimensions = await page.$eval('table.xy-full_border', el => [el.rows.length, el.rows[1].cells.length,
+      el.rows[2].cells[6].textContent.trim(), getComputedStyle(el.rows[1].cells[1]).borderLeftWidth, document.body.scrollWidth <= innerWidth])
+    assert.deepEqual(dimensions, [3, 7, '10.50', '1px', true])
+    await shots('table')
+    await page.reload()
+    await page.waitForSelector('.xy-full_border')
+    assert.equal(await page.$('.coach-check .el-button--primary'), null)
+    await page.click('.coach-check a[href*="wrong-question"]')
+    await page.waitForSelector('.check-question .katex')
+    await shots('original')
+    await submit()
+    await page.waitForSelector('.coach-prose.rich-copy .xy-compare .xy-contrast .katex')
+    const cards = await page.$$eval('.xy-contrast', nodes => nodes.map(node => node.getBoundingClientRect().left))
+    assert.ok(cards.length === 2 && cards[0] < cards[1])
+    await shots('comparison')
+    await page.reload()
+    await page.waitForSelector('.xy-compare')
+    await shots('reloaded')
+    assert.deepEqual(actions, ['open', 'asklearning', 'askwrong'])
+    await page.click('.coach-check header .el-button')
+    await page.waitForFunction(() => document.body.innerText.includes('验收已撤回'))
+    await page.reload()
+    await page.waitForFunction(() => document.body.innerText.includes('验收已撤回'))
+    assert.equal(await page.$('.coach-prose, #check-ticket, .check-question'), null)
+    await shots('revoked')
+    assert.deepEqual(actions, ['open', 'asklearning', 'askwrong', 'revoke'])
+    assert.deepEqual(errors, [])
+  } finally {
+    if (video) await video.stop()
+    await page.close()
+  }
+}))
+
 for (const coach of ['learning','wrong']) {
   test(coach + ' · table scope, emphasis, alignment, formulas, lists and keyboard reachability', {skip,timeout:90000}, () => run(async browser => {
     const {page,close} = await openCoach(browser,coach,tables)

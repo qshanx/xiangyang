@@ -1,6 +1,7 @@
 import * as assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
+import { HttpChatCompletionAdapter } from '../src/learning-core/adapters/ai-gateway/http-chat-completion.adapter'
 import { InMemoryChatCompletionAdapter } from '../src/learning-core/adapters/in-memory/in-memory-chat-completion.adapter'
 import { modelAgentFingerprint } from '../src/learning-core/coach-agent/coach-agent-capability'
 import { COACH_COMPONENT_VERSION as version } from '../src/learning-core/public/v1/coach-agent-ui'
@@ -15,6 +16,42 @@ import { syntheticAgentEvidence } from './fixtures/coach-agent-evidence'
 
 const revision = 'c'.repeat(64)
 const agentRoute = 'agent:coach:fixture:' + revision
+
+test('03C funded text uses a dedicated pinned HTTP route and never retries through ordinary chat', async () => {
+  const calls: Array<{ url: string; headers: any; body: any }> = []
+  const adapter = new HttpChatCompletionAdapter({ baseUrl: 'http://127.0.0.1:3107', accessSecret: 'synthetic' },
+    async (url, options) => {
+      calls.push({ url, headers: options!.headers, body: JSON.parse(String(options!.body)) })
+      return new Response('{"error":{"code":"upstream_unavailable"}}', { status: 503 })
+    })
+  const until = Date.now() + 60000
+  const request = { modelAlias: 'coach-deepseek', messages: [{ role: 'user' as const, content: 'synthetic' }],
+    temperature: 0.3, maxTokens: 800, expectedRouteRevision: revision, coachCheckUntil: until }
+  await assert.rejects(consume(adapter.stream(request)))
+  assert.deepEqual(calls.map(call => call.url), ['http://127.0.0.1:3107/v1/coach-presentation/chat/completions'])
+  assert.equal(calls[0].headers['X-Coach-Check-Until'], String(until))
+  assert.equal(calls[0].headers['X-AI-Expected-Route-Revision'], revision)
+  assert.equal(calls[0].body.tools, undefined)
+  assert.equal(calls[0].body.coachCheckUntil, undefined)
+})
+
+test('03C funded text rejects routing changes, missing model, truncation, tools and unexpected results', async () => {
+  const until = Date.now() + 60000
+  const request = { modelAlias: 'coach-deepseek', messages: [{ role: 'user' as const, content: 'synthetic' }],
+    temperature: 0.3, maxTokens: 800, expectedRouteRevision: revision, coachCheckUntil: until }
+  for (const change of ['route', 'fallback', 'truncated', 'no-model', 'other-model', 'tools']) {
+    const adapter = new HttpChatCompletionAdapter({ baseUrl: 'http://127.0.0.1:3107', accessSecret: 'synthetic' }, async () => {
+      const event = { model: change === 'no-model' ? undefined : change === 'other-model' ? 'unapproved' : 'deepseek-flash',
+        choices: [{ finish_reason: change === 'truncated' ? 'length' : 'stop',
+          delta: { content: 'synthetic', tool_calls: change === 'tools' ? [{ index: 0 }] : undefined } }] }
+      return new Response('data: ' + JSON.stringify(event) + '\n\ndata: [DONE]\n\n', { headers: {
+        'x-ai-route-result': change === 'fallback' ? 'fallback' : 'primary',
+        'x-ai-route-revision': change === 'route' ? 'a'.repeat(64) : revision,
+      } })
+    })
+    await assert.rejects(consume(adapter.stream(request)), change)
+  }
+})
 
 async function usingFlags(learning: boolean, wrong: boolean, check: () => Promise<void>) {
   const env = {
