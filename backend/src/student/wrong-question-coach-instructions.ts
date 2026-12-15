@@ -3,18 +3,19 @@ import { AI_COACH_FEEDBACK_VERIFICATION_PROMPT } from '../rag/ai-learning-coach.
 
 // Only classify the current student's text. Resumption notices, card labels and
 // earlier answers are context, not a new request.
-export function requestsPracticeHint(text: string) {
-  const request = text.replace(/\s+/g, '').replace(/^\[practice\]/, '')
+export function requestsCoachHint(stage: unknown, text: string) {
+  if (stage !== 'practice' && stage !== 'guide') return false
+  const request = text.replace(/\s+/g, '').replace(/^\[(?:practice|guide)\]/, '')
   // "不要告诉我答案" qualifies a hint, it does not negate it.
   const parts = request.replace(/(?:但|也)?(?:不要|别|不用|无需)(?:直接)?(?:告诉|说出?|给|透露)我?答案/g, '，').split(/[，,。.!！?？；;：:]/).filter(Boolean)
   const declinesHint = /(?:不要|不用|不需要|不想要?|不必|别|无需|不是要|没(?:有)?让|不(?=给))(?:让你|你)?(?:再|只)?(?:给我?)?[^提示]{0,12}提示/
   const asksHint = /(?:给我[^提示]*|给(?:一?[点个些]点?)?(?:小|思路)?|只(?:需)?要|一点|能|请|只|^)提示(?:我)?(?:一下|下)?(?:吧|呀|呢|吗|就好|就行|即可|就可以了?|可以吗)?$/
   for (const part of parts.reverse()) {
     if (declinesHint.test(part)) return false
-    if (asksHint.test(part)) return true
+    if (asksHint.test(part) || /^(?:请)?只提示(?:当前这?一步|这一步|下一步)$/.test(part)) return true
   }
   // A bare expression of difficulty is weaker than an explicit request.
-  return parts.length === 1 && !/不是|并非|没有说/.test(parts[0])
+  return stage === 'practice' && parts.length === 1 && !/不是|并非|没有说/.test(parts[0])
     && /(?:^|我|这题|这道题|这里|这一步|这个|还是|真的|完全|还|也|都|有点)(?:不会|不知道)(?:做|怎么做|怎么办|怎么写|从哪开始)?了?$/.test(parts[0])
 }
 
@@ -93,6 +94,8 @@ mark(parallel,AF,BC)
 - geometry 是受限几何语言，只允许 point、along、line、circle、project、intersect、mark、text；不得输出 HTML、SVG、脚本、Python、GeoGebra 或外部资源。中点用 along(A,B,0.5)，垂足用 project，交点用 intersect；仅标记题目已知或已经推导出的平行、直角、等长和数值。凡是传给 mark 的线段（例如 AE、ED、BD、DC），必须先用 line 明确声明；不能只写两个点名或假定已有线段。
 - 坐标系、函数曲线或简单示意图使用 math-diagram 代码块，内容只能是 title、xRange、yRange、grid、axes、points、lines、paths、circles 这些 JSON 字段。
 - 图示只能使用 geometry 或 math-diagram 代码块；先用一句文字说明图中表达的已知关系，图不能代替必要推导。`
+
+export const WRONG_CHAT_PRACTICE_FOLLOW_UP = `仅当本轮正在批改聊天变式时，先逐问说明结果及实际用对或需巩固的知识点，再给一个明确的下一步。答错就针对有证据的差异给一个修改方向；答对但仍需确认就只问一个关键问题。已经说清时，引导到“变式练习”用题卡提交；已在该阶段时说明在当前题卡上提交，没有题卡时可请求一道正式变式。普通聊天不是正式提交，不能仅凭口头答对声称通过、保存或完成。正式资格只看页面回执，费曼复述可选。尊重只要提示、简批和停止要求，不强制追加练习。`
 
 /** Free follow-up after the complete solution; legacy guidance stays separate. */
 export const WRONG_QUESTION_FREE_DISCUSSION_PROMPT = `${TEACHING_PRESENTATION_RULES}

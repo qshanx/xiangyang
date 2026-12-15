@@ -20,7 +20,10 @@ type DecisionContext = { instruction: string; reports: unknown[]; history: unkno
 function isSelfContainedTable(instruction: string, editingReport: boolean): boolean {
   const request = instruction.normalize('NFKC').replace(/\s+/gu, '')
   if (!/表格|制表|(?:做|列|排|整理)成表/u.test(request)) return false
-  if (/报告|[日周月季年简汇]报|学情|学习(?:记录|总结)|文档|文件|word|docx|导出|下载/iu.test(request)) return false
+  // An explicit refusal is not a report target. Keep any other request to
+  // generate, export or edit a report, including instructions about its parts.
+  const reportTarget = request.replace(/(^|[，,。.!！?？;；、])请?(?:不要|不用|不需要|无需|别)(?:写|生成|制作|做)?(?:学习)?报告(?=$|[，,。.!！?？;；、])/gu, '$1')
+  if (/报告|[日周月季年简汇]报|学情|学习(?:记录|总结)|文档|文件|word|docx|导出|下载/iu.test(reportTarget)) return false
   if (/[这那]份|[上前]一[版份]|修订|修改|替换|(?:[写补加放][进到入]|补充[到进]|追加)(?:去|第)/u.test(request)) return false
   if (/(?:刚才|之前|上次|原有|原来|前面)的?第[一二三四五六七八九十百0-9]+(?:章|节|段|部分)/u.test(request)
     && /加|插入|更新|补|放|写|改/u.test(request)) return false

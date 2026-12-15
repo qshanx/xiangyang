@@ -144,10 +144,16 @@ for (const streaming of [false, true]) {
     assert.match(system, /一、知识学习闭环/)
     assert.match(system, /【可交互题目协议】/)
     assert.doesNotMatch(system, /合成后台配置/)
+    assert.doesNotMatch(system, /5 道代表性/)
+    await f.ask(streaming, '开始学习吧')
+    const study = String(f.requests.at(-1)!.messages[0].content)
+    assert.ok(study.includes('5 道代表性') && !study.includes('课前小测固定为 3 题'))
+    assert.doesNotMatch(study, /合成后台配置/)
 
     await f.ask(streaming)
     const grading = f.requests.at(-1)!.messages
     assert.match(String(grading[0].content), /独立求解以下单选题/)
+    assert.doesNotMatch(String(grading[0].content), /课前小测|OUT-\d\d/)
     assert.ok(grading.some(message => String(message.content).includes(card.stem)))
     assert.equal(f.session.instructionVersionId, 9)
   })

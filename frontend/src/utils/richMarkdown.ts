@@ -7,7 +7,7 @@ const renderer = new MarkdownIt({ html: false, linkify: true, breaks: true })
 // A model may put horizontal whitespace after the opening **. Repair only
 // paired plain text in coach replies, at the inline parser boundary (not in code).
 renderer.inline.ruler.before('emphasis', 'coach_loose_strong', (state, silent) => {
-  if (!state.env?.repairCoachBold || state.src[state.pos - 1] === '*'
+  if (state.env?.coachReply || !state.env?.repairCoachBold || state.src[state.pos - 1] === '*'
     || !state.src.startsWith('**', state.pos) || !/[ \t]/.test(state.src[state.pos + 2] ?? '')) return false
   const match = /^\*\*[ \t]+([^*\\\r\n`<>\[\]]+?)\*\*(?!\*)/.exec(state.src.slice(state.pos, state.posMax))
   const text = match?.[1].trim()
@@ -19,6 +19,46 @@ renderer.inline.ruler.before('emphasis', 'coach_loose_strong', (state, silent) =
   }
   state.pos += match[0].length
   return true
+})
+// In coach replies, let Markdown pair valid ** first. Otherwise a closing
+// marker followed by whitespace can consume the next opening marker.
+renderer.core.ruler.after('inline', 'coach_reply_text', state => {
+  if (!state.env?.coachReply) return
+  const repair = state.env.repairCoachBold
+  for (const [index, block] of state.tokens.entries()) {
+    if (block.type !== 'inline' || !block.children) continue
+    const cell = state.tokens[index - 1]?.type === 'td_open'
+    if (!cell && !repair) continue
+    block.children = block.children.flatMap(token => {
+      if (token.type !== 'text') return [token]
+      const parts: Array<typeof token> = []
+      let offset = 0
+      const append = (value: string) => {
+        if (value) parts.push(Object.assign(new state.Token('text', '', 0), { content: value, level: token.level }))
+      }
+      for (const match of token.content.matchAll(/<br ?\/?>|(?<!\*)\*\*([ \t][^*\\\r\n`<>\[\]]+?)\*\*(?!\*)/gi)) {
+        const raw = match[1]
+        if (raw ? !repair || !raw.trim() : !cell) continue
+        append(token.content.slice(offset, match.index))
+        if (raw) {
+          const word = raw.trim()
+          const start = raw.indexOf(word)
+          append(raw.slice(0, start))
+          parts.push(new state.Token('strong_open', 'strong', 1))
+          append(word)
+          parts.push(new state.Token('strong_close', 'strong', -1))
+          append(raw.slice(start + word.length))
+        } else {
+          // Only a literal, attribute-free separator in a data cell. HTML stays off.
+          parts.push(new state.Token('coach_cell_break', 'br', 0))
+        }
+        offset = match.index! + match[0].length
+      }
+      if (!offset) return [token]
+      append(token.content.slice(offset))
+      return parts
+    })
+  }
 })
 renderer.core.ruler.after('inline', 'original_question_numbers', state => {
   if (!state.env?.preserveQuestionNumbers) return
@@ -55,11 +95,11 @@ const inlineRenderer = renderer as unknown as { renderInline(source: string): st
  * Raw HTML stays disabled; supported rich blocks are parsed before Markdown
  * and restored only from the platform-owned renderers.
  */
-export function renderRichMarkdown(source: string, streaming = false, { repairCoachBold = false, preserveQuestionNumbers = false, preserveTableCells = false } = {}): string {
+export function renderRichMarkdown(source: string, streaming = false, { repairCoachBold = false, preserveQuestionNumbers = false, preserveTableCells = false, coachReply = false } = {}): string {
   if (!source) return ''
   const diagrams = extractMathDiagrams(source)
   const math = extractMathExpressions(diagrams.markdown)
-  const env = { sourceLines: math.markdown.split('\n'), streaming, repairCoachBold, preserveQuestionNumbers }
+  const env = { sourceLines: math.markdown.split('\n'), streaming, repairCoachBold, preserveQuestionNumbers, coachReply }
   let markdown: string
   if (preserveTableCells && math.markdown.includes('|')) {
     // markdown-it pads short rows and discards excess cells. Only a controlled block
@@ -91,7 +131,7 @@ export function renderRichInline(source: string): string {
 }
 
 /** Hide only an unfinished math expression while the model is still writing it. */
-export function renderStreamingMarkdown(source: string, options?: { repairCoachBold?: boolean; preserveTableCells?: boolean }): string {
+export function renderStreamingMarkdown(source: string, options?: { repairCoachBold?: boolean; preserveTableCells?: boolean; coachReply?: boolean }): string {
   let code = '', closing = '', opening = -1
   for (const match of source.matchAll(/```|`|\$\$|\$|\\\(|\\\)|\\\[|\\\]/g)) {
     const token = match[0]

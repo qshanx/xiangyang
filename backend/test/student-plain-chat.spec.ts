@@ -2116,7 +2116,121 @@ function useMathAgent(f: ReturnType<typeof createFixture>, port: { stream(reques
     agentChat: port })
 }
 
+function captureStudyRequests(f: ReturnType<typeof createFixture>, agent: boolean) {
+  const requests: ChatCompletionRequest[] = []
+  const port = { async complete(): Promise<never> { return assert.fail('expected streaming') },
+    async *stream(request: ChatCompletionRequest) {
+      // The Agent appends its reply to the running transcript after dispatch.
+      requests.push({ ...request, messages: structuredClone(request.messages) })
+      yield { model: 'test-model', content: '你想学习哪个单元？' }
+      yield { model: 'test-model', content: '', finishReason: 'stop' }
+    } }
+  if (agent) useMathAgent(f, port)
+  else {
+    const llm = new LlmService(f.prisma, {} as any, port)
+    f.llm.answerWithModelStream = (q, chunks, _, options) => llm.answerWithGatewayModelStream(q, chunks, 'fixture', 1024, options)
+  }
+  return requests
+}
+
+test('无教材时模板和普通词义不启动课程，明确开课和独立批改各走本轮任务', async () => {
+  const f = createFixture()
+  Object.assign(f.session, { learningRequirements: '我们开始学习吧，先问单元。' })
+  const requests = captureStudyRequests(f, false)
+  for (const [content, study, review] of [
+    ['开始学习吧是什么意思？', false, false], ['开始学习吧，是什么意思？', false, false],
+    ['请批改以下5道题，每题20分。1.6×7=42；2.15−8=8；3.1/2+1/4=3/4；4.3²=6；5.8÷2=4。', false, true],
+    ['我们开始学习吧', true, true], ['现在进行时', true, true],
+    ['停止学习', false, false], ['apple 是什么意思？', false, false],
+    ['我想系统学习现在进行时', true, true], ['结束学习', false, false], ['请开始系统学习英语', true, true],
+  ] as const) {
+    for await (const _ of f.service.streamMessage(41, 8, undefined, { content })) {}
+    const system = String(requests.at(-1)!.messages[0].content)
+    assert.equal(system.includes('【系统学习入口】'), study, content)
+    assert.equal(system.includes('【小测汇总与试卷批改】'), review, content)
+    assert.equal(requests.at(-1)!.messages.at(-1)?.content, content)
+  }
+})
+
 for (const agent of [false, true]) {
+  test((agent ? 'Agent' : '普通流式') + ' V1 英语小测汇总保留本轮五张题卡和实际作答，排除上轮及越权材料', async () => {
+    const f = createFixture(true)
+    const requests = captureStudyRequests(f, agent)
+    const add = (role: string, content: string, sources?: unknown[], agentState?: unknown) => {
+      const id = f.messages.length + 1
+      f.messages.push({ id, sequence: id, sessionId: 41, role, content, sources, agentState })
+    }
+    add('assistant', '上轮无关内容')
+    const stems = ['Look! The boy ____ basketball.', 'They ____ doing their homework now.', 'run 的 -ing 形式？',
+      'Listen! Someone ____ (sing) in the classroom.', 'She is reading a book. 改为一般疑问句。']
+    const options = [['plays', 'is playing', 'play', 'playing'], ['am', 'is', 'are', 'be'], ['runing', 'running', 'runying', 'runs']]
+    const answers = ['B', 'C', 'B', 'in sing', '不会']
+    for (const [i, stem] of stems.entries()) {
+      const card = { id: 'quiz-' + i, type: i < 3 ? 'single_choice' : 'fill_blank', stem: (agent ? '' : '给定语境。'.repeat(176)) + stem,
+        options: options[i]?.map((text, j) => ({ text, label: 'ABCD'[j] })) }
+      // The student can switch away from an Agent after the third question.
+      const searched = i === 2
+      const aside = searched ? '过期检索说明。' : i === 0 ? '扩窗外的其他说明。' : ''
+      add('assistant', aside + '课前小测 第 ' + (i + 1) + '/5 题\n[AI_COACH_QUESTION]' + JSON.stringify(card) + '[/AI_COACH_QUESTION]',
+        undefined, searched ? { version: 1, runId: 'search', status: 'completed', ui: { version: 1, presentations: [] },
+          materialContext: { system: '', knowledgeBaseIds: [11], selectedKbIds: '[11]' },
+          receipts: [{ name: 'search_learning_material', fingerprint: 'saved', callId: 'call', afterTextOffset: 0, input: {}, output: '历史工具正文' }] } : undefined)
+      add('user', '[AI_COACH_ANSWER]' + JSON.stringify({ questionId: card.id, questionType: card.type, answer: answers[i], questionMessageId: String(f.messages.length) }) + '[/AI_COACH_ANSWER]')
+      add('assistant', (i < 3 ? '答对了。' : '需要巩固。') + '核对说明。'.repeat(40))
+      if (i === 0) add('assistant', '不可复用的旧资料', [{ knowledgeBaseId: 99 }])
+      if (i < 4) add('user', '继续')
+    }
+    for await (const _ of f.service.streamMessage(41, 8, undefined, { content: '请逐题批改并引导我学习。', ...(agent ? { agentUiVersion: 2 } : {}) })) {}
+    const history = requests.at(-1)!.messages.slice(1).map(row => row.content).join('\n')
+    for (const [i, stem] of stems.entries()) {
+      assert.equal(history.split(stem).length - 1, 1, stem)
+      assert.ok(history.includes('"answer":"' + answers[i] + '"'))
+    }
+    assert.doesNotMatch(history, /上轮无关内容|不可复用的旧资料|过期检索说明|历史工具正文|扩窗外的其他说明/)
+  })
+
+  test((agent ? 'Agent' : '普通流式') + ' V1 会话先选单元，5 题可跳过，按真实作答逐题讲解；普通提问不强制开课', async () => {
+    const f = createFixture(true, '合成教师要求：按时态对比。')
+    Object.assign(f.session, { subject: '英语', learningRequirements: '合成偏好：用短句。' })
+    ;(f.service as any).retrieval.readConversationContext = async () => ({ background: '合成目录：Unit 1 现在进行时，Unit 2 一般现在时。', chunks: [] })
+    const requests = captureStudyRequests(f, agent)
+    for (const content of ['开始学习吧', 'Unit 1 现在进行时', '这次跳过小测']) {
+      for await (const _ of f.service.streamMessage(41, 8, undefined, { content, ...(agent ? { agentUiVersion: 2 } : {}) })) {}
+      const messages = requests.at(-1)!.messages
+      const system = String(messages[0].content)
+      for (const part of ['合成目录：Unit 1', '合成教师要求', '不得直接进入第一单元', '5 道代表性', '可跳过', '待核对',
+        '未作答', '正确率', '【分步提示】', '【完整解析】', '【易错点提醒】', '3 题课后小测', '不强制', '【可交互题目协议】']) {
+        assert.ok(system.includes(part), part)
+      }
+      assert.equal(JSON.stringify(messages).split('合成偏好：用短句。').length - 1, 1)
+      assert.ok(!/课前小测固定为 3 题|首次从零学习直接开始讲解|出3-5道/.test(system))
+      if (content !== '开始学习吧') assert.ok(messages.some(m => m.content === '你想学习哪个单元？'))
+      assert.equal(messages.at(-1)?.content, content)
+    }
+    assert.equal(requests.length, 3)
+  })
+
+  test((agent ? 'Agent' : '普通流式') + ' 知识点快捷入口和课时引导保持原教学规则', async () => {
+    const f = createFixture(true)
+    const source = { knowledgeBaseId: 11, documentId: 21, documentVersionId: 32, chunkId: 43, citationLabel: 'S1',
+      fileType: 'pdf', fileHash: 'a'.repeat(64), documentName: '合成英语.pdf', knowledgeBaseName: '合成英语',
+      pageStart: 1, pageEnd: 1, snippet: '合成资料：be 动词和现在进行时。' }
+    const citations = new SourceCitationService(f.prisma)
+    citations.resolve = async () => [source]
+    ;(f.service as any).sourceCitations = citations
+    ;(f.service as any).retrieval.readConversationContext = async () => ({ background: '合成英语',
+      chunks: [{ ...source, content: source.snippet, score: 1 }] })
+    const requests = captureStudyRequests(f, agent)
+    for (const content of ['我想学习知识点「be 动词」（所属课时：时态）。请基于当前教材，从这个知识点开始引导我。',
+      '我想学习课时「现在进行时」，请从一个简短问题开始带我学习。']) {
+      for await (const _ of f.service.streamMessage(41, 8, undefined, { content, ...(agent ? { agentUiVersion: 2 } : {}) })) {}
+      const system = String(requests.at(-1)!.messages[0].content)
+      assert.ok(system.includes(source.snippet))
+      assert.doesNotMatch(system, /【系统学习入口】|5 道代表性/)
+    }
+    assert.equal(requests.length, 2)
+  })
+
   test((agent ? 'Agent' : '普通流式') + ' 三边数值追问只给模型当轮原页，旧标号不能串到全等小节', async t => {
     const f = createFixture(true)
     const rule = '三角形任意两边之和大于第三边。'

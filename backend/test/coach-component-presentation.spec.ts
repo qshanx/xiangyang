@@ -196,6 +196,48 @@ for (const learning of [false, true]) for (const wrong of [false, true]) {
   }))
 }
 
+test('原题明确只要提示时，普通和 Agent 最终请求均隔离组件，否定提示和一般困难仍走原有讲解', () => usingFlags(true, true, async () => {
+  const { service, port } = wrongService()
+  for (const [content, hint] of [['给点提示但不要告诉我答案。', true], ['只提示当前一步。', true],
+    ['不要提示，请详细讲这道题。', false], ['我不会。', false]] as const) {
+    const input = { mode: 'guide', componentVersion: version, messages: [{ role: 'user' as const, content }] }
+    await consume(service.discussLearningStream({ ...input, targetKind: 'wrong-question' }))
+    const agent = await service.prepareConversationAgent(input)
+    assert.ok(agent)
+    await consume(service.runConversationAgent(agent, { runId: 'synthetic', signal: new AbortController().signal,
+      assertActive: async () => {}, execute: async () => assert.fail('unexpected tool execution') }))
+    const [stream, tool] = port.requests.slice(-2)
+    for (const call of [stream, tool]) {
+      verify(call.messages, !hint, false)
+      assert.equal(String(call.messages[0].content).includes('本轮是只给提示的请求'), hint)
+    }
+    assert.equal(!!tool.tools?.length, !hint)
+  }
+}))
+
+test('错题聊天中的变式批改要指明下一步，不能冒充题卡提交，提示和独立拍题不继承', () => usingFlags(true, true, async () => {
+  const { service, port } = wrongService()
+  for (const mode of ['guide', 'explain', 'practice']) {
+    const input = { mode, messages: [
+      { role: 'assistant' as const, content: '每天 x 件，原计划 y 天，提前 3 天完成。总量和现在每天的件数各是多少？' },
+      { role: 'user' as const, content: '（1）xy （2）xy/(y-3)' },
+    ] }
+    await consume(service.discussLearningStream({ ...input, targetKind: 'wrong-question' }))
+    const agent = await service.prepareConversationAgent(input)
+    assert.ok(agent)
+    await consume(service.runConversationAgent(agent, { runId: 'synthetic', signal: new AbortController().signal,
+      assertActive: async () => {}, execute: async () => assert.fail('unexpected tool execution') }))
+    for (const call of port.requests.slice(-2)) {
+      const system = String(call.messages[0].content)
+      assert.ok(system.includes('聊天变式') && system.includes('下一步') && system.includes('正式提交'))
+      assert.ok(!system.includes('建议点击反思回顾'))
+      assert.equal(call.messages.at(-1)?.content, input.messages[1].content)
+    }
+    await consume(service.discussLearningStream(input))
+    assert.ok(!String(port.requests.at(-1)!.messages[0].content).includes('聊天变式'))
+  }
+}))
+
 test('Agent preserves the tool contract, hint-only isolation and verified fallback intersection', () => usingFlags(true, true, async () => {
   const { service, port } = wrongService()
   for (const mode of ['guide', 'explain', 'practice']) {
@@ -210,6 +252,7 @@ test('Agent preserves the tool contract, hint-only isolation and verified fallba
     assert.equal(call.expectedRouteRevision, revision)
   }
   const plan = presentationPlan('learning-agent', false, version)
+  assert.ok(plan?.rules.includes('<br>') && plan.rules.includes("isn't"))
   assert.ok(componentRules(plan, [agentRoute]))
   assert.equal(componentRules(plan, [agentRoute, 'agent:other:unverified:' + revision]), '')
   assert.equal(componentRules(plan, [agentRoute.replace(revision, 'd'.repeat(64))]), '')
