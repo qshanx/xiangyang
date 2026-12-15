@@ -7,6 +7,15 @@ import { APP_GUARD, NestFactory } from '@nestjs/core'
 import { JwtService } from '@nestjs/jwt'
 import { PassportModule } from '@nestjs/passport'
 import { PrismaClient } from '@prisma/client'
+import { AiRouterService } from '../src/ai/ai-router.service'
+import { IDENTITY_SELF_ACCOUNT } from '../src/identity-self-account/identity-self-account'
+import { LEGACY_STUDENT_PROFILE_COMPATIBILITY } from '../src/identity-self-account/legacy-student-profile-compatibility'
+import { CONTENT_CATALOG, INTERVENTION, LEARNING_PROJECTION, LEARNING_UNIT, TUTOR_QUALITY_FEEDBACK } from '../src/learning-core/public/v1'
+import { SourceFileTicketService } from '../src/student/source-file-ticket.service'
+import { StudentChatSessionService } from '../src/student/student-chat-session.service'
+import { StudentReadAloudService } from '../src/student/student-read-aloud.service'
+import { StudentController } from '../src/student/student.controller'
+import { StudentService } from '../src/student/student.service'
 import { JwtAuthGuard } from '../src/auth/guards/jwt-auth.guard'
 import { ActiveRoleGuard } from '../src/auth/guards/active-role.guard'
 import { ChatGatewayRouting, STUDENT_V1_SSE_CHAT_GATEWAY_ROUTING, STUDENT_WRONG_QUESTION_AI_GATEWAY_ROUTING } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
@@ -51,8 +60,11 @@ test('03C acceptance | authenticated one-time slots, verified credit, atomic CAS
       })
     })
   @Module({
-    controllers: [CoachAcceptanceController], imports: [PassportModule.register({ defaultStrategy: 'jwt' })],
+    controllers: [CoachAcceptanceController, StudentController], imports: [PassportModule.register({ defaultStrategy: 'jwt' })],
     providers: [JwtStrategy, { provide: APP_GUARD, useClass: JwtAuthGuard }, { provide: APP_GUARD, useClass: ActiveRoleGuard },
+      ...[AiRouterService, CONTENT_CATALOG, IDENTITY_SELF_ACCOUNT, INTERVENTION, LEARNING_PROJECTION, LEARNING_UNIT,
+        LEGACY_STUDENT_PROFILE_COMPATIBILITY, TUTOR_QUALITY_FEEDBACK, SourceFileTicketService, StudentChatSessionService,
+        StudentReadAloudService, StudentService].map(provide => ({ provide, useValue: {} })),
       { provide: 'PRISMA', useValue: db }, { provide: COACH_CHECK_RELEASE, useValue: release },
       { provide: CHAT_COMPLETION_PORT, useValue: adapter }, { provide: STUDENT_V1_SSE_CHAT_GATEWAY_ROUTING, useValue: routing },
       { provide: STUDENT_WRONG_QUESTION_AI_GATEWAY_ROUTING, useValue: routing },
@@ -88,6 +100,36 @@ test('03C acceptance | authenticated one-time slots, verified credit, atomic CAS
       assert.doesNotMatch(JSON.stringify(json), new RegExp(ticket + '|' + a.username + '|routeRevision|reserveFen'))
       return { status: response.status, json }
     }
+    await t.test('普通入口资格仅绑定当前学生，不承认自报账号、不缓存、不消耗验收次数', async () => {
+      const flags = {
+        STUDENT_COACH_PRESENTATION_V1_ENABLED: 'true', WRONG_COACH_PRESENTATION_V1_ENABLED: 'true',
+        STUDENT_COACH_COMPONENTS_V1_ENABLED: 'true', WRONG_COACH_COMPONENTS_V1_ENABLED: 'true',
+        COACH_COMPONENTS_V1_VERIFIED_ROUTES: 'gateway:coach-deepseek', COACH_COMPONENTS_V1_PILOT_USER_ID: String(a.id),
+        COACH_COMPONENTS_V1_PILOT_UNTIL: String(Math.floor(Date.now() / 1000) + 300),
+      }
+      const saved = Object.keys(flags).map(key => [key,process.env[key]] as const)
+      Object.assign(process.env, flags)
+      try {
+        const get = async (token: string) => fetch(await app.getUrl() + '/api/student/coach-components?userId=' + a.id,
+          { headers: { Authorization: 'Bearer ' + token, 'X-User-Id': String(a.id) } })
+        assert.equal((await get('not-signed')).status, 401)
+        assert.equal((await get(otherRole.token)).status, 403)
+        const response = await get(a.token)
+        assert.equal(response.status, 200)
+        assert.match(response.headers.get('cache-control') ?? '', /private, no-store/)
+        const access = await response.json()
+        assert.deepEqual(access, { learning: true, wrong: true, version: COACH_COMPONENT_VERSION, serverTime: access.serverTime,
+          expiresAt: Number(flags.COACH_COMPONENTS_V1_PILOT_UNTIL) * 1000 })
+        const off = { learning: false, wrong: false }
+        assert.deepEqual(await (await get(b.token)).json(), off)
+        delete process.env.COACH_COMPONENTS_V1_PILOT_USER_ID
+        assert.deepEqual(await (await get(a.token)).json(), off)
+        assert.deepEqual(calls, [])
+        assert.deepEqual(preflights, [])
+      } finally {
+        for (const [key,value] of saved) { if (value === undefined) delete process.env[key]; else process.env[key] = value }
+      }
+    })
     const open = () => call('/open', { ticket })
     const ask = (coach: string) => call('/ask', { coach })
     assert.equal((await call('', undefined, 'absent')).status, 401)

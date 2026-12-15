@@ -39,7 +39,7 @@ async function openCoach(browser, coach, content, flags = 'learning wrong', inpu
   page.on('pageerror', e => errors.push(e.message))
   await page.setViewport({width:1440,height:900})
   await page.evaluateOnNewDocument(flags => {
-    localStorage.setItem('xy-token','presentation-fixture')
+    if (!localStorage.getItem('xy-token')) localStorage.setItem('xy-token','presentation-fixture')
     localStorage.setItem('xy-role','student')
     if (flags === null) return
     const observer = new MutationObserver(() => {
@@ -63,6 +63,14 @@ async function openCoach(browser, coach, content, flags = 'learning wrong', inpu
       {id:2,role:'assistant',content:saved?.content ?? content,stage,status:'complete',replyTo:1,agentUi:saved?.agentUi},
     ]
     let data = []
+    if (path === '/api/student/coach-components') {
+      if (saved?.access) {
+        return void Promise.resolve(saved.access(request.headers().authorization)).then(access => request.respond({
+          status: access === null ? 503 : 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: access }),
+        })).catch(error => { if (!request.failure()) errors.push(error.message) })
+      }
+      data = flags === null ? {} : activeGrant('learning wrong')
+    }
     if (path.endsWith('/auth/me')) data={activeRole:'student',availableRoles:['student']}
     if (path.endsWith('/student/account')) data={name:'示例',capabilities:{},enrollment:{status:'available',gradeRef:'grade:7',gradeName:'七年级'}}
     const models = [{id:1,label:'合成模型'}, {id:2,label:'备用示例'}]
@@ -270,6 +278,91 @@ for (const coach of ['learning','wrong']) {
       await close()
     }
   }))
+}
+
+for (const coach of ['learning', 'wrong']) {
+  test(coach + ' · account-scoped ordinary entry without build flags renders and declares only an authorized grant', {skip,timeout:50000}, () => run(async browser => {
+    for (const allowed of [true, false]) {
+      const saved = { access: () => allowed ? activeGrant(coach) : {} }
+      const {page, close} = await openCoach(browser, coach, table('scoped','striped',basic), allowed ? null : 'learning wrong', '合成原文', saved)
+      if (allowed) await page.waitForFunction(() => document.querySelector('.assistant .xy-striped'), {timeout:3000})
+      assert.deepEqual(await page.$eval('.assistant .coach-prose', e => [!!e.querySelector('.xy-striped'), e.querySelectorAll('.katex').length, e.innerText.includes('[xy')]), [allowed,2,false])
+      await sendOrdinary(page, coach)
+      assert.equal(await page.evaluate(() => window.opens[0].version ?? null), allowed ? '03c-components-v1' : null)
+      await page.evaluate(() => window.feed('读完了。', true))
+      await page.waitForFunction(() => document.body.innerText.includes('读完了。'))
+      await close()
+    }
+  }))
+}
+
+for (const coach of ['learning','wrong']) {
+  test(coach + ' · account-scoped access expires using server time, revokes before send and tolerates unavailable status', {skip,timeout:70000}, () => run(async browser => {
+    for (const mode of ['expires','revoked','unavailable','unregistered','other-coach']) {
+      let revoked = false, reads = 0
+      const saved = { access: () => {
+        ++reads
+        if (mode === 'unavailable') return null
+        if (mode === 'unregistered') return { ...activeGrant(coach), version: 'unknown' }
+        if (mode === 'other-coach') return activeGrant(coach === 'learning' ? 'wrong' : 'learning')
+        if (mode === 'expires') return { ...activeGrant(coach), serverTime: 1_500_000_000_000, expiresAt: 1_500_000_001_100 }
+        return revoked ? {learning:false,wrong:false} : activeGrant(coach)
+      } }
+      const {page,close} = await openCoach(browser, coach, table('scoped','striped',basic), null,'合成原文',saved)
+      if (mode === 'revoked' || mode === 'expires') await page.waitForSelector('.assistant .xy-striped')
+      if (mode === 'revoked') revoked = true
+      if (mode === 'expires') await page.waitForFunction(() => !document.querySelector('.xy-striped'))
+      if (mode !== 'revoked') assert.equal(await page.$('.xy-striped'), null)
+      await sendOrdinary(page, coach)
+      assert.equal(await page.evaluate(() => window.opens[0].version ?? null), null, mode)
+      assert.ok(reads >= (mode === 'revoked' ? 2 : 1), mode)
+      assert.equal(await page.$('.xy-striped'), null)
+      await page.evaluate(() => window.feed('普通内容保留。', true))
+      await page.waitForFunction(() => document.body.innerText.includes('普通内容保留。'))
+      await close()
+    }
+  }))
+
+  test(coach + ' · account-scoped access discards a delayed response across an actual cross-tab identity change', {skip,timeout:45000}, () => run(async browser => {
+    let release
+    const held = new Promise(resolve => { release = resolve })
+    const tokens = []
+    const saved = { access: authorization => {
+      tokens.push(authorization)
+      return authorization === 'Bearer presentation-fixture' ? held : {learning:false,wrong:false}
+    } }
+    const {page,close} = await openCoach(browser, coach, table('scoped','striped',basic), null,'合成原文',saved)
+    const other = await page.browserContext().newPage()
+    await other.setRequestInterception(true)
+    other.on('request', request => void request.respond({status:200, contentType:'text/html',body:'<p>第二个标签页</p>'}))
+    await other.goto(process.env.TEST_BASE_URL + '/session-fixture')
+    const navigated = page.waitForNavigation()
+    await other.evaluate(() => localStorage.setItem('xy-token','second-student'))
+    await navigated
+    await page.bringToFront()
+    await page.waitForSelector('.assistant .coach-prose')
+    release(activeGrant(coach))
+    await page.waitForFunction(() => localStorage.getItem('xy-token') === 'second-student')
+    assert.ok(tokens.includes('Bearer presentation-fixture') && tokens.includes('Bearer second-student'))
+    assert.equal(await page.$('.xy-striped'), null)
+    await sendOrdinary(page, coach)
+    assert.equal(await page.evaluate(() => window.opens[0].version ?? null), null)
+    await page.evaluate(() => window.feed('第二个账号。', true))
+    await close()
+  }))
+}
+
+function activeGrant(scope, ttl = 60000) {
+  const serverTime = Date.now()
+  return { version:'03c-components-v1', learning:scope.includes('learning'), wrong:scope.includes('wrong'), serverTime, expiresAt:serverTime + ttl }
+}
+
+async function sendOrdinary(page, coach) {
+  const wrong = coach === 'wrong'
+  await page.type(wrong ? 'textarea[aria-label="给教练的消息"]' : '.chat-input', '说明一下')
+  if (wrong) await page.evaluate(() => [...document.querySelectorAll('button')].find(e => e.innerText.trim() === '问教练').click())
+  else await page.click('.send-btn')
+  await page.waitForFunction(() => window.opens.length === 1)
 }
 
 const records = '| 项目 | 数值 | 总量 | 单位 | 说明 | 状态 |\n| --- | --- | --- | --- | --- | --- |\n| 练习 | 8 | 10 | 道 | 基础题 | 达标 |\n| 订正 | 2 | 4 | 道 | 复查步骤 | 注意 |\n| 阅读 | 20 | — | 分钟 | — | 正常 |'

@@ -590,4 +590,51 @@ test('Agent actual pages persist choices through real controllers and PostgreSQL
     assert.deepEqual(mapErrors, [])
     t.diagnostic('verified: real PG guide Agent map keeps one composer step entry at 1440, focus and navigation, original card/drafts after return and reload, no reading commands, and one saved original receipt')
   } finally { await mapPage.close() }
+  await t.test('#1500 普通入口按本人协商，地图首发与 V1 均到达模型，撤回不改历史', async () => {
+    const measurements = '甲组为12.30、12.45、12.60厘米，乙组为10.20、10.50、10.80厘米，请按表格比较。'
+    const session = await mapDb.chatSession.create({ data: { userId: original.userId, selectedModelId: seedSession.selectedModelId,
+      selectedKbIds: '[]', title: '两组测量记录', subject: '数学' } })
+    const question = await mapDb.question.create({ data: { questionBankId: original.question.questionBankId, type: 'proof',
+      title: measurements, content: {}, correctAnswer: '甲组都更大。', createdById: original.userId } })
+    const wrong = await mapDb.wrongQuestion.create({ data: { userId: original.userId, questionId: question.id, sourceType: 'manual',
+      userAnswer: '不确定如何对齐两行数据。', correctAnswer: '甲组都更大。' } })
+    for (const learning of [true, false]) {
+      const path = learning ? '/student/ai-teacher?session=' + session.id : '/student/ai-teacher/wrong-question/' + wrong.id
+      const read = async () => learning
+        ? mapDb.chatMessage.findMany({where:{sessionId:session.id}, orderBy:{sequence:'asc'},select:{id:true,content:true}})
+        : (await mapDb.wrongQuestion.findUniqueOrThrow({ where: {id:wrong.id} })).coachingState.conversation.messages.map(({id,content}) => ({id,content}))
+      const page = await browser.newPage()
+      try {
+        await compatibilityPost('/api/acceptance/components', { active: true })
+        const before = (await state()).modelRequests.length
+        await page.setViewport({width:1440,height:900})
+        await page.evaluateOnNewDocument(token => localStorage.setItem('xy-token', token), fixture.token)
+        const outgoing = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/stream'))
+        await page.goto(base + path)
+        if (learning) {
+          await page.waitForSelector('.chat-input')
+          await page.type('.chat-input', measurements)
+          await page.click('.send-btn')
+        }
+        assert.equal((await outgoing).headers()['x-coach-components'], '03c-components-v1')
+        await page.waitForSelector('.assistant .xy-striped')
+        const calls = (await state()).modelRequests.slice(before)
+        assert.equal(calls.length, 1)
+        assert.equal(calls[0].messages[0].content.split('03c-components-v1').length - 1, 1)
+        assert.equal(calls[0].expectedRouteRevision, 'b'.repeat(64))
+        const saved = await read()
+        assert.equal(saved.length, 2)
+        assert.match(saved[1].content, /\[xy1-length-end\]/)
+        await page.reload()
+        await page.waitForSelector('.assistant .xy-striped')
+        await compatibilityPost('/api/acceptance/components', { active: false })
+        await page.waitForFunction(() => !document.querySelector('.xy-striped') && document.querySelector('.assistant table')?.textContent.includes('12.45'), {timeout:10000})
+        await page.reload()
+        await page.waitForSelector('.assistant table')
+        assert.equal(await page.$('.xy-striped'), null)
+        assert.deepEqual(await read(), saved)
+        assert.equal((await state()).modelRequests.length, before + 1)
+      } finally { await page.close() }
+    }
+  })
 })

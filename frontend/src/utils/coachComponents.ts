@@ -6,13 +6,6 @@ import { COACH_COMPONENT_VERSION } from '../modules/coach-agent-ui'
 export function componentHeaders(enabled: boolean): Record<string, string> {
   return enabled ? { 'X-Coach-Components': COACH_COMPONENT_VERSION } : {}
 }
-export function coachComponentsEnabled(coach: 'learning' | 'wrong') {
-  const rollout = document.head.querySelector<HTMLMetaElement>('meta[name="xy-coach-components"]')?.content
-  if (rollout) return rollout.split(/\s+/).includes(coach)
-  return coach === 'learning'
-    ? import.meta.env.VITE_STUDENT_COACH_COMPONENTS_V1_ENABLED === 'true'
-    : import.meta.env.VITE_WRONG_COACH_COMPONENTS_V1_ENABLED === 'true'
-}
 
 type Options = { enabled: boolean; allowData?: boolean; input?: string; streaming?: boolean; repairCoachBold?: boolean }
 type Part = { text: string; id?: string; spec?: string; wrapped?: boolean }
