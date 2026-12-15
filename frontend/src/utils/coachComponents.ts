@@ -171,7 +171,7 @@ function decodeSpec(raw?: string): Spec | undefined {
 
 export function renderCoachMarkdown(source: string, options: Options): string {
   const render = (text: string, preserveTableCells = false) => {
-    const config = { repairCoachBold: options.repairCoachBold, preserveTableCells }
+    const config = { coachReply: true, repairCoachBold: options.repairCoachBold, preserveTableCells }
     return options.streaming ? renderStreamingMarkdown(text, config) : renderRichMarkdown(text, false, config)
   }
   if (!source.includes('[xy')) return render(source)

@@ -7,6 +7,7 @@ import { ConversationContext } from '../src/rag/conversation-context'
 import { createHash } from 'node:crypto'
 import { InMemoryChatCompletionAdapter } from '../src/learning-core/adapters/in-memory/in-memory-chat-completion.adapter'
 import { presentationPlan, TEACHING_PRESENTATION_RULES } from '../src/rag/teaching-presentation.prompt'
+import { composePresentation } from '../src/rag/teaching-presentation-v1.prompt'
 
 test('ordinary chat without textbooks offers the diagram protocol on demand and preserves streamed diagram source', async () => {
   const question = '在直角三角形 ABC 中，已知两条直角边，求斜边。'
@@ -260,12 +261,18 @@ test('02C product copy and scoped rules reach the gateway once, with an independ
     assert.equal(system.split(chat?.rules ?? TEACHING_PRESENTATION_RULES).length - 1, 1)
     assert.equal(system.includes(TEACHING_PRESENTATION_RULES), !chat)
     assert.equal(system.includes('OUT-01｜'), !!chat)
+    assert.equal(system.split('组间用无属性的 <br> 分行').length - 1, chat ? 1 : 0)
     assert.ok(!system.includes('OUT-09｜'))
   }
   const full = presentationPlan('learning-teaching')!
   assert.equal(full.version, '02c-v1')
   assert.equal(full.modules.length, 18)
-  assert.equal(createHash('sha256').update(full.rules).digest('hex'), '36c2d1db62adff68845fe2afbab8050bb54c373dab4ce28a8ee1764ccaa773a8')
+  // Pin the original 18 sections and the assembled rules independently.
+  const product = composePresentation('learning-teaching', false).rules
+  assert.equal(createHash('sha256').update(product).digest('hex'), '36c2d1db62adff68845fe2afbab8050bb54c373dab4ce28a8ee1764ccaa773a8')
+  assert.equal(createHash('sha256').update(full.rules).digest('hex'), '2e6d335408e48e7f60a086ac296822cbda36ed05e015eeb032a891ba0238c0c9')
+  const english = full.rules.slice(product.length)
+  assert.match(english, /^\n\n英文只加粗核心词/)
   const hint = presentationPlan('wrong-hint')!
   assert.deepEqual(hint.modules, ['OUT-01', 'OUT-04', 'OUT-15', 'OUT-17', 'OUT-18'])
   assert.equal(presentationPlan('wrong-agent', true)!.rules, hint.rules)
@@ -274,6 +281,8 @@ test('02C product copy and scoped rules reach the gateway once, with an independ
   for (const purpose of ['learning-chat', 'learning-teaching', 'learning-agent', 'wrong-map', 'wrong-guide',
     'wrong-explain', 'wrong-practice', 'wrong-hint', 'wrong-review', 'wrong-agent'] as const) {
     const plan = presentationPlan(purpose)!
+    const base = composePresentation(purpose, false).rules
+    assert.equal(plan.rules, plan.modules.includes('OUT-10') ? base + english : base)
     assert.deepEqual(plan.rules.match(/OUT-\d{2}/g), plan.modules)
     assert.deepEqual([...new Set(plan.modules)].sort(), plan.modules)
     for (const id of ['OUT-01', 'OUT-04', 'OUT-17', 'OUT-18'] as const) assert.ok(plan.modules.includes(id))

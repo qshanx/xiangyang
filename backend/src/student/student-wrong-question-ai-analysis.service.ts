@@ -25,7 +25,7 @@ import { Inject, Injectable, Logger, NotFoundException, Optional, ConflictExcept
 import { createHash, randomUUID } from 'node:crypto'
 import { PrismaClient, type AiModel, type Prisma } from '@prisma/client'
 import { AdapterRegistry } from '../ai-models/adapters/adapter-registry'
-import { requestsPracticeHint, WRONG_PRACTICE_HINT, WRONG_QUESTION_AGENT_PRESENTATION_RULES, WRONG_QUESTION_CHAT_DIAGRAM_PROMPT, WRONG_QUESTION_FREE_DISCUSSION_PROMPT, WRONG_QUESTION_PRESENTATION_RULES, WRONG_QUESTION_LEARNING_MAP_PROMPT, WRONG_QUESTION_LEARNING_MAP_DIAGRAM_PROMPT, WRONG_QUESTION_LEARNING_MAP_STREAM_PROMPT, FIXED_WRONG_QUESTION_GUIDANCE, FIXED_WRONG_QUESTION_RECOGNITION, PHOTO_STUDY_RECOGNITION, PHOTO_ORIGINAL_ANSWER_RULE, PHOTO_STUDY_SOURCE_RECOGNITION, PHOTO_STUDY_IMAGE_REFERENCE_PROMPT, PHOTO_STUDY_INDEPENDENT_REFERENCE_PROMPT, PHOTO_STUDY_TASK_BOUNDARY_RULES, FIXED_WRONG_QUESTION_VARIANTS, WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA } from './wrong-question-coach-instructions'
+import { requestsCoachHint, WRONG_PRACTICE_HINT, WRONG_CHAT_PRACTICE_FOLLOW_UP, WRONG_QUESTION_AGENT_PRESENTATION_RULES, WRONG_QUESTION_CHAT_DIAGRAM_PROMPT, WRONG_QUESTION_FREE_DISCUSSION_PROMPT, WRONG_QUESTION_PRESENTATION_RULES, WRONG_QUESTION_LEARNING_MAP_PROMPT, WRONG_QUESTION_LEARNING_MAP_DIAGRAM_PROMPT, WRONG_QUESTION_LEARNING_MAP_STREAM_PROMPT, FIXED_WRONG_QUESTION_GUIDANCE, FIXED_WRONG_QUESTION_RECOGNITION, PHOTO_STUDY_RECOGNITION, PHOTO_ORIGINAL_ANSWER_RULE, PHOTO_STUDY_SOURCE_RECOGNITION, PHOTO_STUDY_IMAGE_REFERENCE_PROMPT, PHOTO_STUDY_INDEPENDENT_REFERENCE_PROMPT, PHOTO_STUDY_TASK_BOUNDARY_RULES, FIXED_WRONG_QUESTION_VARIANTS, WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA } from './wrong-question-coach-instructions'
 import { readTeachBack, type WrongQuestionTeachBack } from './wrong-question-teachback-assessment'
 export type { WrongQuestionTeachBack } from './wrong-question-teachback-assessment'
 import { proxyFetch, type ProxyFetchOptions } from '../common/proxy-fetch'
@@ -1585,7 +1585,7 @@ export class StudentWrongQuestionAiAnalysisService {
   private discussionContext(input: { componentVersion?: string; mode?: unknown; messages?: unknown; hintOnly?: boolean }, visible?: 'stream' | 'agent', checkedGuide = false) {
     const isGuide = input && typeof input === 'object' && 'mode' in input && input.mode === 'guide'
     const instruction = input?.mode === 'practice'
-      ? '你正在与学生自然对话练习。直接回应学生答案、提示或调难度的请求；先依据当前题干独立核对作答，再决定是否需要继续解释。出题一次一道，给出完整条件和选项；不要出依赖未提供图片的题。不得把原题与新变式混淆。答案正确可以建议点击反思回顾，但不能替学生切换步骤或宣布掌握。不需要固定题数，不强制学生先答某道题才能继续对话。'
+      ? `你正在与学生自然对话练习。直接回应学生答案、提示或调难度的请求；先依据当前题干独立核对作答，再决定是否需要继续解释。出题一次一道，给出完整条件和选项；不要出依赖未提供图片的题。不得把原题与新变式混淆。${visible ? '不能替学生切换步骤或宣布掌握。' : '答案正确可以建议点击反思回顾，但不能替学生切换步骤或宣布掌握。'}不需要固定题数，不强制学生先答某道题才能继续对话。`
       : input?.mode === 'review'
       ? '你正在引导本题的反思回顾。结合原题、解析、学生真实作答、提示与练习记录，先简短指出一项有证据的收获或卡点，然后只问一个具体问题，帮助学生说清原来哪里错了或下次如何检查。没有学生证据时不要编造错因或判断掌握；不出新练习、不要求机械填写栏目。已回答的内容不重复追问，直接回应当前疑问。输出 {"reply":"面向学生的反思引导"}。'
       : isGuide
@@ -1597,7 +1597,8 @@ export class StudentWrongQuestionAiAnalysisService {
     if (!messages.length) throw new WrongQuestionAnalysisUnavailableError('学习对话上下文为空')
     const last = messages.at(-1)!
     const text = typeof last.content === 'string' ? last.content : last.content.flatMap(part => part.type === 'text' ? [part.text] : []).join('')
-    const hintOnly = !!visible && input.mode === 'practice' && (input.hintOnly ?? (last.role === 'user' && requestsPracticeHint(text)))
+    const hintOnly = !!visible && (isGuide || input.mode === 'practice')
+      && (input.hintOnly ?? (last.role === 'user' && requestsCoachHint(input.mode, text)))
     const plan = checkedGuide ? checkedPresentation('wrong-guide') : visible && presentationPlan(visible === 'agent' ? 'wrong-agent'
       : hintOnly ? 'wrong-hint' : isGuide ? 'wrong-guide' : input.mode === 'practice' ? 'wrong-practice'
       : input.mode === 'review' ? 'wrong-review' : 'wrong-explain', hintOnly, input.mode === 'practice' ? undefined : input.componentVersion)
@@ -1608,7 +1609,9 @@ export class StudentWrongQuestionAiAnalysisService {
         AI_COACH_FEEDBACK_VERIFICATION_PROMPT, '不公布选项字母、最终表达式，不输出题卡或完整解析。只使用纯文本，不调用工具或绘图，不代替学生提交或宣布掌握。', WRONG_PRACTICE_HINT].join('\n')
       return { isGuide, hintOnly, instruction, messages, plan }
     }
-    const teachingInstruction = isGuide ? verifiedInstruction.replace(TEACHING_PRESENTATION_RULES, () => rules) : `${rules}\n${verifiedInstruction}`
+    const followUp = visible && (isGuide || input.mode === 'practice' || input.mode === 'explain')
+      ? WRONG_CHAT_PRACTICE_FOLLOW_UP + '\n' : ''
+    const teachingInstruction = followUp + (isGuide ? verifiedInstruction.replace(TEACHING_PRESENTATION_RULES, () => rules) : `${rules}\n${verifiedInstruction}`)
     const presentationInstruction = `${WRONG_QUESTION_ANSWER_VERIFICATION_RULES}\n${teachingInstruction.includes(WRONG_QUESTION_PRESENTATION_RULES) ? teachingInstruction : `${WRONG_QUESTION_PRESENTATION_RULES}\n${teachingInstruction}`}`
     return { isGuide, hintOnly, plan, instruction: presentationInstruction.includes(WRONG_QUESTION_CHAT_DIAGRAM_PROMPT) ? presentationInstruction : `${presentationInstruction}\n${WRONG_QUESTION_CHAT_DIAGRAM_PROMPT}`, messages }
   }

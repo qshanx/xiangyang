@@ -35,6 +35,24 @@ function fixture(decision: unknown, owned = true, version = 1) {
   return { tool, calls, message, history }
 }
 
+test('自带数据制表且明确不要写学习报告时，分类错误也不创建任务或追问报告', async () => {
+  const data = '下面是两组实验读数，单位为厘米。甲组 12.30、12.45、12.60，乙组 10.20、10.50、10.80。请按组别、第一次、第二次、第三次、最小值、最大值、平均值制成七列表格，保留两位小数。再用甲减乙，依次给出三次差值和差值的平均数，用两条有序发现和一个公式复核。'
+  const generate = { action: 'generate', instruction: '生成学习报告', subjects: [] }
+  for (const decision of [generate, { action: 'clarify', question: '修改哪份？' },
+    { action: 'revise', reportId, baseVersion: 1, instruction: '补充实验', includeNewMessages: false }]) {
+    const f = fixture(decision)
+    f.message.content = data + '不要写学习报告。'
+    assert.equal(await f.tool.route(10, 7, 5), null)
+    assert.equal(f.calls.length, 0)
+  }
+  for (const suffix of ['不要写学习报告。请另做一份周报。', '不要写学习报告的附录，只生成正文。']) {
+    const f = fixture(generate)
+    f.message.content = data + suffix
+    await f.tool.route(10, 7, 5)
+    assert.equal(f.calls.length, 1)
+  }
+})
+
 test('本轮自带数据的制表题不触发历史报告生成、修改或澄清，明确索取报告时保留原流程', async () => {
   const table = 'A组 3、1、8，B组 6、5、2，请用表格对比平均数。'
   const generate = { action: 'generate', instruction: '整理学习内容', subjects: [] }

@@ -47,7 +47,7 @@
           <details v-if="snapshot.messages.length>1"><summary>此前的学习记录</summary><WrongQuestionLearningHistory :wrong-question-id="id" legacy-only /></details>
           <p v-if="busy||waitingForSavedReply" class="thinking" role="status"><span class="reply-pulse" aria-hidden="true">●</span> {{ busy?(hasReply?'教练正在回复…':'教练正在看你的思路…'):'正在恢复回复…' }} {{ busy?elapsedSeconds+' 秒':'' }}</p>
           <p v-if="chat.completion" class="coaching-completed" role="status">本次辅导已结束</p>
-          <p v-else-if="!nextStep&&!chat.canComplete" class="completion-hint" role="status">{{completionHint}}</p>
+          <p v-else-if="!nextStep" class="completion-hint" role="status">{{completionHint}}</p>
           <div class="mobile-stage-continue"><button v-if="nextStep" type="button" class="secondary" :disabled="controlling" @click="navigateStage(nextStep.phase)">继续下一步 →</button><ElButton v-else native-type="button" class="secondary learning-action-button" :disabled="busy||controlling||waitingForSavedReply||(!chat.completion&&!chat.canComplete)" @click="completeQuestion">{{ chat.completion ? '返回错题本' : '完成本题' }}</ElButton></div>
         </div>
         <p v-if="error" class="error-bar" role="alert">{{ error }} <button :disabled="busy" @click="load()">同步记录</button></p>
@@ -161,7 +161,20 @@ function cardStatus(message:Message){
 function cardAnswer(message:Message){const saved=cardReceipt(message)?.answer??cardSubmission(message)?.answer;return cardPassed(message)||activePracticeQuestion.value?.id!==message.id?saved??cardAnswers.value[message.id]??findAiCoachSubmission(chat.value.messages,message)?.answer??'':cardAnswers.value[message.id]??saved??findAiCoachSubmission(chat.value.messages,message)?.answer??''}
 function cardAnswerUnchanged(message:Message){const receipt=cardReceipt(message),retry=parseAiCoachAnswer(pendingSend?.message||''),answer=cardAnswer(message).trim();return !!receipt&&!(pendingSend?.stage===message.stage&&retry?.questionMessageId===message.id&&retry.questionId===questionFor(message)?.id&&retry.questionType===questionFor(message)?.type&&retry.answer.trim()===answer)&&answer===receipt.answer.trim()}
 function cardDisabled(message:Message){return imageRestoreFailed.value||!!pendingSend?.imagePending||busy.value||waitingForSavedReply.value||controlling.value||message.stage!==chat.value.stage||activePracticeQuestion.value?.id!==message.id||cardPassed(message)}
-const completionHint=computed(()=>chat.value.practiceSubmissions?.some(r=>r.verdict==='correct')?'已保存通过的作答，完成状态尚未确认，请刷新记录后重试。':chat.value.practiceSubmissions?.length?'尚未取得整份作答通过的结果，请查看批改反馈后继续练习。':'先完成并答对一道变式题')
+const completionHint=computed(()=>{
+  const receipts=chat.value.practiceSubmissions||[]
+  if(chat.value.canComplete)return '已有变式作答通过。你可以点「完成本题」结束本次辅导。'
+  if(receipts.some(r=>r.verdict==='correct'))return '已保存通过的作答，完成状态尚未确认，请刷新记录后重试。'
+  const current=activePracticeQuestion.value
+  if(!current||(!questionFor(current)&&!parseAiCoachOpenTask(current.content))){
+    return '先完成并答对一道变式题。请向教练请求一张变式题卡，聊天讨论不能替代正式作答。'
+  }
+  const receipt=cardReceipt(current)||openCardReceipt(current)
+  if(!receipt)return receipts.length?'尚未取得整份作答通过的结果，请在当前题卡上作答并提交。':'先完成并答对一道变式题，请在当前题卡上作答并提交。'
+  return receipt.verdict==='incorrect'
+    ?'尚未取得整份作答通过的结果，请按反馈修改后重新提交。'
+    :'尚未取得整份作答通过的结果，请补充作答后重新提交。'
+})
 async function submitCard(message:Message){const q=questionFor(message),answer=cardAnswer(message).trim();if(!q||!answer||!isAiCoachAnswerComplete(q,answer)||cardDisabled(message)||cardAnswerUnchanged(message))return;const content=buildAiCoachAnswerMessage(q,answer,message.id);if(answer.length>2000||content.length>4000){error.value='题卡答案过长，请缩短答案，详细过程可以在对话框补充。';return}await send(content,undefined,undefined,false)}
 const agentUiDisabled=computed(()=>busy.value||waitingForSavedReply.value||controlling.value||imageRestoreFailed.value||!!pendingSend?.imagePending||voiceInputState.value!=='idle')
 const componentsEnabled = coachComponentsEnabled('wrong')
@@ -425,7 +438,11 @@ async function restoreAttachment(){
  else if(pendingSend?.imagePending)throw new Error('待发送图片尚未保存，已停止重试。请重新选择图片，或明确放弃后继续。')
  }catch(cause){if(!disposed){imageRestoreFailed.value=true;error.value=cause instanceof Error?cause.message:'待发送图片暂时无法恢复，请重新选择图片。'}}
 }
-onMounted(async()=>{window.visualViewport?.addEventListener('resize',resizeViewport);window.addEventListener('resize',resizeViewport);await restoreAttachment();if(disposed)return;await load();if(disposed)return;if(snapshot.value&&!pendingSend&&!imageRestoreFailed.value&&chat.value.stage==='guide'&&!mapReply.value&&!mapContent.value)void prepareMap();poll=setInterval(()=>{if(!busy.value&&snapshot.value)void load(true)},5000)})
+onMounted(async()=>{window.visualViewport?.addEventListener('resize',resizeViewport);window.addEventListener('resize',resizeViewport);await restoreAttachment();if(disposed)return;await load();if(disposed)return
+ // On first load the conversation mounts only after the loading placeholder is gone.
+ if(!isMobile.value&&snapshot.value&&chat.value.stage==='practice'&&!chat.value.completion&&chat.value.practiceSubmissions?.length)await scroll(true)
+ if(disposed)return
+ if(snapshot.value&&!pendingSend&&!imageRestoreFailed.value&&chat.value.stage==='guide'&&!mapReply.value&&!mapContent.value)void prepareMap();poll=setInterval(()=>{if(!busy.value&&snapshot.value)void load(true)},5000)})
 const unsubscribe=subscribeSessionEpoch(()=>{abort();session.clear();snapshot.value=null;input.value='';clearImage();cardAnswers.value={}})
 onUnmounted(()=>{window.visualViewport?.removeEventListener('resize',resizeViewport);window.removeEventListener('resize',resizeViewport);remember();disposed=true;session.dispose();abort();replyStream.dispose();unsubscribe();clearInterval(poll);clearImage()})
 </script>

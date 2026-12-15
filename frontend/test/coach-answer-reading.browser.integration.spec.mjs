@@ -19,7 +19,7 @@ const answer = [
   '### 注意单位', '先圈出两个面积的单位。', '#### 再看一步提示', '换成相同单位再比较。',
 ].join('\n\n')
 
-async function openCoach(browser, wrong, content = answer) {
+async function openCoach(browser, wrong, content = answer, conversation = {}) {
   const page = await browser.newPage()
   page.setDefaultTimeout(9000)
   const errors = []
@@ -37,7 +37,7 @@ async function openCoach(browser, wrong, content = answer) {
     const path = url.pathname
     const messages = [
       { id: 1, role: 'user', content: '帮我整理测量结果。\n\n' + table, stage: 'explain', status: 'complete', requestId: 'read' },
-      { id: 2, role: 'assistant', content, stage: 'explain', status: 'complete', replyTo: 1 },
+      { id: 2, role: 'assistant', content, stage: 'explain', status: 'complete', replyTo: 1, createdAt: '2026-12-15T00:00:00Z' },
     ]
     let data = []
     if (path.endsWith('/auth/me')) data = { activeRole: 'student', availableRoles: ['student'] }
@@ -45,9 +45,10 @@ async function openCoach(browser, wrong, content = answer) {
     if (path.endsWith('/available-ai-models')) data = [{ id: 1, label: '合成模型' }]
     if (path.endsWith('/chat-sessions')) data = [{ id: 1, title: '测量与图形', selectedKbIds: '[]' }]
     if (path.endsWith('/messages')) data = messages
+    if (path.includes('/read-aloud-blocks')) data = { blocks: [{ id: 'english-block:0', displayText: 'She is doing her homework.', text: 'She is doing her homework.' }] }
     if (path.endsWith('/coaching')) data = {
       wrongQuestionId: 1, question: { title: '正方形有哪些特点？', userAnswer: '待补充', options: [], subject: '数学' }, messages: [],
-      conversation: { sessionId: 'read', revision: 1, stage: 'explain', drafts: {}, collection: { status: 'idle', through: 0 }, messages },
+      conversation: { sessionId: 'read', revision: 1, stage: 'explain', drafts: {}, collection: { status: 'idle', through: 0 }, messages, ...conversation },
     }
     void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
   })
@@ -57,7 +58,93 @@ async function openCoach(browser, wrong, content = answer) {
   return { page, errors }
 }
 
+test('单题教练只按正式回执引导完成或重答，聊天答对不解锁，刷新后仍看实际资格', { skip, timeout: 30000 }, async t => {
+  const browser = await puppeteer.launch({ executablePath: CHROME_EXECUTABLE_PATH, headless: true })
+  t.after(() => browser.close())
+  const proof = [{ requestId: 'submit', questionId: 'variant', questionType: 'open', questionMessageId: 'q', answer: '（1）xy （2）xy/(y-3)', verdict: 'correct' }]
+  const feedback = ['### 本次作答', '总量不变，天数改为 $y-3$。', '| 问题 | 核对 |\n| --- | --- |\n| 原计划总量 | $xy$ |\n| 现在每天 | $xy/(y-3)$ |', '分母要保留括号，$y>3$。'].join('\n\n')
+  const prompt = '每天 x 件，原计划 y 天，提前 3 天完成。求总量及现每天件数。'
+  const card = '[AI_COACH_QUESTION]' + JSON.stringify({ id: 'variant', type: 'open', stem: prompt }) + '[/AI_COACH_QUESTION]'
+  const failed = [{ ...proof[0], verdict: 'incorrect' }]
+  for (const [receipts, ready, expected, next] of [
+    [proof, true, /可.*完成本题/], [[], false, /请求.*题卡/],
+    [failed, false, /修改.*提交/],
+    [[{ ...proof[0], verdict: 'unclear' }], false, /补充.*提交/],
+    [proof, false, /尚未确认/], [failed, false, /当前题卡/, card],
+    [failed, false, /请求.*题卡/, '[AI_COACH_QUESTION]{}[/AI_COACH_QUESTION]'],
+  ]) {
+    const { page, errors } = await openCoach(browser, true, feedback, {
+      stage: 'practice', canComplete: ready, practiceSubmissions: receipts,
+      messages: [
+        { id: 'q', role: 'assistant', stage: 'practice', status: 'complete', content: receipts.length ? card : prompt },
+        { id: 'u', role: 'user', stage: 'practice', status: 'complete', content: proof[0].answer, requestId: 'submit' },
+        { id: 'r', role: 'assistant', stage: 'practice', status: 'complete', content: feedback, replyTo: 'u' },
+        ...(next ? [{ id: 'q2', role: 'assistant', stage: 'practice', status: 'complete', content: next }] : []),
+      ],
+    })
+    const check = async () => {
+      assert.equal(await page.$eval('.stage-continue button', button => button.disabled), !ready)
+      const hint = await page.$eval('.completion-hint', node => node.innerText)
+      assert.match(hint, expected)
+      if (next) assert.doesNotMatch(hint, /修改|重新提交/)
+      if (ready) {
+        const visible = await page.$eval('.completion-hint', node => {
+          const rect = node.getBoundingClientRect(), pane = node.closest('.conversation').getBoundingClientRect()
+          return rect.height > 0 && rect.top >= pane.top - 1 && rect.bottom <= pane.bottom + 1
+        })
+        assert.ok(visible, '重新进入时完成提示应在电脑端对话可视区域内')
+      }
+      assert.equal(await page.$('.coaching-completed'), null)
+    }
+    await check()
+    if (ready) {
+      await page.reload()
+      await page.waitForSelector('.assistant .coach-prose table')
+      await check()
+    }
+    assert.deepEqual(errors, [])
+    await page.close()
+  }
+})
+
 for (const wrong of [false, true]) {
+  test((wrong ? '错题单题' : '学习教练 V1') + ' · 英语例句保留词间空格、精确强调，同格搭配独立分行', { skip }, async t => {
+    const browser = await puppeteer.launch({ executablePath: CHROME_EXECUTABLE_PATH, headless: true })
+    t.after(() => browser.close())
+    const { page, errors } = await openCoach(browser, wrong, [
+      '### 现在进行时',
+      'She **is doing** her homework.',
+      '- **否定句：** She **is not doing** her homework.\n- **Is** she **doing** her homework?\n- **Does** she **play** volleyball every day?',
+      "He is **sleeping** now. Yes, she **is**. I'm ready. She isn’t late.",
+      '### 常用搭配',
+      '| 动词 | 常用搭配 |\n| --- | --- |\n| be | **be ready for** 为……做好准备<br>be good at 擅长…… |\n| have | have breakfast 吃早餐<br/>have an English lesson 上一节英语课 |\n| do | do homework 做作业<br />do housework 做家务 |',
+      '原样保留：a；b、/ɪz/、`<br>`、<br>。',
+      '| 语法 | 例子 |\n| --- | --- |\n| 代码 | `<br>`；$a^2$ |\n| 文本 | x；y<br onclick="bad()">z、\\<br>、&lt;br&gt; |',
+      ...(wrong ? [] : ['短语：** swam well**，保留 `** keep literal**`。']),
+    ].join('\n\n'))
+    const root = '.assistant .coach-prose'
+    await page.waitForSelector(root + ' button[aria-label="复制表格"]')
+    await page.waitForSelector(root + ' .inline-read-aloud')
+    assert.deepEqual(await page.$$eval(root + ' li', nodes => nodes.map(n => n.innerText)), [
+      '否定句： She is not doing her homework.', 'Is she doing her homework?', 'Does she play volleyball every day?',
+    ])
+    assert.deepEqual(await page.$$eval(root + ' li strong', nodes => nodes.map(n => n.textContent)),
+      ['否定句：', 'is not doing', 'Is', 'doing', 'Does', 'play'])
+    assert.deepEqual(await page.$$eval(root + ' p', nodes => nodes.map(n => n.innerText)), [
+      'She is doing her homework.', "He is sleeping now. Yes, she is. I'm ready. She isn’t late.", '原样保留：a；b、/ɪz/、<br>、<br>。',
+      ...(wrong ? [] : ['短语： swam well，保留 ** keep literal**。']),
+    ])
+    if (!wrong) assert.equal(await page.$eval(root + ' p:last-child strong', node => node.textContent), 'swam well')
+    const pairs = ['be ready for 为……做好准备\nbe good at 擅长……', 'have breakfast 吃早餐\nhave an English lesson 上一节英语课', 'do homework 做作业\ndo housework 做家务']
+    assert.deepEqual(await page.$eval(root + ' table', table => [...table.tBodies[0].rows].map(row => row.cells[1].innerText)), pairs)
+    assert.equal(await page.$$eval(root + ' br', nodes => nodes.length), 3)
+    assert.equal(await page.$$eval(root + ' [onclick], ' + root + ' .katex-error', nodes => nodes.length), 0)
+    assert.ok(await page.$(root + ' td .katex'))
+    await page.click(root + ' button[aria-label="复制表格"]')
+    assert.equal(await page.evaluate(() => window.pasted), '动词\t常用搭配\n' + pairs.map(p => p.split(' ')[0] + '\t' + p.replace('\n', ' ')).join('\n'))
+    assert.deepEqual(errors, [])
+  })
+
   test((wrong ? '错题单题' : '学习教练 V1') + ' · 电脑窗口跨过紧凑布局边界后还原原文，放宽时只增强一次', { skip, timeout: 60000 }, async t => {
     const browser = await puppeteer.launch({ executablePath: CHROME_EXECUTABLE_PATH, headless: true })
     t.after(() => browser.close())

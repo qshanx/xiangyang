@@ -20,7 +20,7 @@ import {
   type ChatCompletionMessage,
   type ChatCompletionStreamEvent,
 } from '../learning-core/ports/chat-completion.port'
-import { AI_COACH_INTERACTIVE_QUESTION_PROMPT, AI_LEARNING_COACH_TEACHING_PROMPT, AI_COACH_QUESTION_HISTORY_REMINDER, coachQuestionOutputEnabled } from './ai-learning-coach.prompt'
+import { AI_COACH_INTERACTIVE_QUESTION_PROMPT, AI_LEARNING_COACH_TEACHING_PROMPT, AI_COACH_QUESTION_HISTORY_REMINDER, V1_CONVERSATION_TEACHING_PROMPT, V1_COACH_REVIEW, coachQuestionOutputEnabled } from './ai-learning-coach.prompt'
 
 export class ModelCompletionError extends Error {
   constructor(readonly failure: 'upstream_http' | 'empty_content' | 'model_unconfigured' | 'invalid_provider_response', message: string, readonly upstreamStatus?: number, readonly responseFormat?: 'empty' | 'html' | 'sse' | 'json' | 'other', readonly htmlCategory?: 'challenge' | 'not_found' | 'login' | 'other') {
@@ -54,7 +54,9 @@ export interface AnswerOptions {
   /** Per-request cancellation; never serialized into prompts or persisted. */
   signal?: AbortSignal
   onIncorrectCoachAnswer?: (grade: VerifiedIncorrectCoachAnswer) => void
-  /** 未选择教材时，不加载教学流程或默认系统提示词。 */
+  /** V1 chat only. Never used to advance a formal lesson or to award a grade. */
+  v1Activity?: 'study' | 'review'
+  /** 未选教材时保持普通对话，只有明确请求的学习或批改任务使用对应指引。 */
   rawConversation?: boolean
   /** Formal coach turns without textbooks may still request the client rendering protocol. */
   richContentOutput?: boolean
@@ -70,7 +72,7 @@ export interface AnswerOptions {
   /** Project-scoped teaching preference, captured when the conversation starts. */
   projectInstruction?: string
   // Phase24-G.3: 历史对话上下文
-  historyMessages?: Array<{ role: 'user' | 'assistant'; content: string; contextKind?: 'coach-image' | 'coach-answer' | 'coach-ui'; coachAnswer?: BoundCoachAnswer }>
+  historyMessages?: Array<{ role: 'user' | 'assistant'; content: string; contextKind?: 'coach-image' | 'coach-answer' | 'coach-ui'; coachAnswer?: BoundCoachAnswer; fullQuizRecord?: true }>
   responseMode?: 'teaching' | 'direct_answer'
   /** Backward-compatible formal learning-round hint; new coach entry uses promptProfile. */
   learningMode?: 'socratic_guidance'
@@ -608,7 +610,7 @@ export class LlmService {
       // Filter out empty content, ensure valid roles
       for (const h of historyMessages) {
         if (h.content && h.content.trim().length > 0 && (h.role === 'user' || h.role === 'assistant')) {
-          const completeQuestion = h.contextKind === 'coach-image' || h.contextKind === 'coach-answer'
+          const completeQuestion = h.contextKind === 'coach-image' || h.contextKind === 'coach-answer' || h.fullQuizRecord
           // Only the owner-validated saved UI receives this private, schema-bounded context kind.
           const content = h.contextKind === 'coach-ui' ? h.content : completeQuestion
             ? h.content.length <= 12000 ? h.content : '【题目上下文超出长度限制】当前题面无法完整读取，请学生重新上传清晰的完整题目或补充必要条件。不要根据不完整上下文判断答案。'
@@ -1020,6 +1022,7 @@ export class LlmService {
     // opt into the rendering protocol without inheriting the teaching workflow.
     if (options?.rawConversation) {
       return [
+        options.v1Activity === 'study' ? V1_CONVERSATION_TEACHING_PROMPT : options.v1Activity === 'review' ? V1_COACH_REVIEW : '',
         buildProjectInstructionBlock(options.projectInstruction),
         options.richContentOutput ? `${richContentRules(options?.presentation?.rules)}\n\n${MATH_DIAGRAM_OUTPUT_RULES}` : '',
       ].filter(Boolean).join('\n\n')
@@ -1056,7 +1059,7 @@ ${instruction.requiresKnowledgeBase
           ? '教材事实只能来自本次参考资料；资料不足时明确说明。'
           : '可使用通用学科知识和学生提供的学习内容，不能把通用知识说成特定教材原文。'}`
         : ''
-      return `${AI_LEARNING_COACH_TEACHING_PROMPT}${instructionBlock}
+      return `${options.v1Activity === 'study' ? V1_CONVERSATION_TEACHING_PROMPT : AI_LEARNING_COACH_TEACHING_PROMPT}${options.v1Activity === 'review' ? '\n\n' + V1_COACH_REVIEW : ''}${instructionBlock}
 
 
 【当前教学信息】

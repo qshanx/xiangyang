@@ -1,7 +1,7 @@
 import type { WrongQuestionLatency } from './wrong-question-latency'
 import { sameCoachAgentBinding } from '../learning-core/coach-agent/coach-agent-capability'
 import { extractMathDiagrams } from '../learning-core/coach-agent/diagram/mathDiagram'
-import { requestsPracticeHint } from './wrong-question-coach-instructions'
+import { requestsCoachHint } from './wrong-question-coach-instructions'
 import { coachUiSubmissionAnswers, isCoachUiVersion } from '../learning-core/public/v1/coach-agent-ui'
 import { applyAgentSubmission, coachAgentCardContext, coachAgentHistory, coachAgentJson, coachAgentText, createAgentPresentation, newCoachAgentState, publicCoachAgentUi, readAgentSubmission, readCoachAgentState, submissionFingerprint, type CoachAgentState } from './coach-agent-state'
 import type { CoachAgentUi, CoachAgentUiUpdate, CoachUiInput, CoachUiSubmission } from '../learning-core/public/v1/coach-agent-ui'
@@ -34,10 +34,10 @@ const practiceCardMarker = '[AI_COACH_QUESTION]'
 const practiceCardEnd = '[/AI_COACH_QUESTION]'
 const practiceCardUnavailable = '这道练习暂时无法可靠核对。你可以继续讨论或换一道练习。'
 
-function practiceHintRequested(current: ConversationMessage) {
-  return current.stage === 'practice' && (current.agentSubmission
-    ? coachUiSubmissionAnswers(current.agentSubmission).some(answer => requestsPracticeHint(answer.notes || ''))
-    : requestsPracticeHint(current.content))
+function conversationHintRequested(current: ConversationMessage) {
+  return current.agentSubmission
+    ? coachUiSubmissionAnswers(current.agentSubmission).some(answer => requestsCoachHint(current.stage, answer.notes || ''))
+    : requestsCoachHint(current.stage, current.content)
 }
 
 function isExplicitPracticeReplacement(message: string) {
@@ -80,7 +80,7 @@ function practiceHintText(raw: string, finished: boolean, prior = '') {
   const plain = /^[\p{Script=Han}a-zA-Z \t，,、“”‘’（）()]{1,39}[？?]$/u.test(question)
   const compact = question.replace(/\s+/gu, '')
   const observation = /哪|什么|谁|几|多少|怎|如何|为何|是否|能否|有无|有没有|注意到|看出|找出|找到|发现/u.test(compact)
-  const disclosure = /\b[A-H]\b|(?:选(?:择|项)?|填)[a-h]\b|代入|解得|答案[是为选]|(?:结论|结果|正确选项)[是为]|(?:加上?|减去?|乘以?|除以?|等于|得到|为|是)[零一二两三四五六七八九十百千万]/u
+  const disclosure = /\b[A-H]\b|(?:选(?:择|项)?|填)[a-h]\b|代入|解得|答案[是为选]|(?:结论|结果|正确选项|方程的?解)[是为]|(?:加上?|减去?|乘以?|除以?|等于|得到|为|是)(?:正|负)?[零一二两三四五六七八九十百千万]/u
   // A question can also assert a candidate ("七就是方程的解吗？").
   const candidate = /(?<!哪)[零一二两三四五六七八九十百千万](?:个?选项|项)?(?:就|才|正|应)?(?:是|为|正确|对了|成立)/u
   return plain && observation && !disclosure.test(compact) && !candidate.test(compact)
@@ -390,7 +390,7 @@ export class WrongQuestionConversationSession {
           state.runId = runId; state.status = 'running'
           // A legacy interrupted turn may contain a raw equation. Sanitize this
           // retry before both the accepted snapshot and Agent continuation use it.
-          if (practiceHintRequested(user)) previous.content = practiceHintText(previous.content, false)
+          if (conversationHintRequested(user)) previous.content = practiceHintText(previous.content, false)
           previous.agentState = state; previous.status = 'streaming'; previous.updatedAt = Date.now()
           // The same message will change in place: rebuild derived collection
           // output and revoke any collector lease over its previous content.
@@ -436,7 +436,7 @@ export class WrongQuestionConversationSession {
     const currentId = accepted.messages.find(message => message.id === assistantId)?.replyTo
     const current = accepted.messages.find(message => message.id === currentId && message.role === 'user' && message.requestId === body.requestId)!
     // Use the accepted input, never a generated tool label or the later resume notice.
-    const hintOnly = !submission && practiceHintRequested(current)
+    const hintOnly = !submission && conversationHintRequested(current)
     const cancellation = new AbortController()
     const abort = () => cancellation.abort()
     stream?.signal.addEventListener('abort', abort, { once: true })

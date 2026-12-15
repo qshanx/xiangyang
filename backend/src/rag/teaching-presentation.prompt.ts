@@ -35,11 +35,16 @@ export function checkedPresentation(purpose: 'learning-chat' | 'wrong-guide') {
 }
 
 function assemblePresentation(purpose: PresentationPurpose, hintOnly: boolean, componentVersion?: string) {
+  const { modules, rules } = composePresentation(purpose, hintOnly)
+  // The two coach renderers recognize only this attribute-free cell separator.
+  const english = modules.includes('OUT-10')
+    ? "\n\n英文只加粗核心词或语法结构，词间空格放在加粗标记外，普通解释不整段加粗。英文缩写写成 I'm、isn't，不拆开，引用保留原文。同格多组英汉搭配时，每组词组与对应释义放在一起，组间用无属性的 <br> 分行；这只是表格数据格的分隔符，不输出其他标签。"
+    : ''
   return {
     purpose, version: COACH_PRESENTATION_VERSION,
     ...(componentVersion === COACH_COMPONENT_VERSION && !hintOnly && purpose !== 'wrong-practice' && purpose !== 'wrong-hint'
       ? { componentVersion: COACH_COMPONENT_VERSION } : {}),
     protocol: purpose.endsWith('-agent') && !(purpose === 'wrong-agent' && hintOnly) ? 'verified-tools' : 'markdown-katex',
-    ...composePresentation(purpose, hintOnly),
+    modules, rules: rules + english,
   }
 }

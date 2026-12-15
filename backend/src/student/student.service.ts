@@ -7,7 +7,7 @@ import {
 import { coachLatencyTrace } from './ai-coach-client-latency'
 import { studentModelAvailability, studentModelPreference } from '../ai/student-model-selection'
 import { StudentReportTool, reportAttachment } from './student-report-tool'
-import { ConversationContext, buildConversationPrompt, type CoachImageRecognition } from '../rag/conversation-context'
+import { ConversationContext, buildConversationPrompt, conversationActivity, recentCoachMessages, type CoachImageRecognition } from '../rag/conversation-context'
 import { CoachTextbookContext, snapshotReadMode, textbookNotReadyNotice, type TextbookRead } from '../rag/coach-textbook-context'
 import { AI_COACH_INTERACTIVE_QUESTION_PROMPT, AI_COACH_AGENT_INTERACTIVE_QUESTION_PROMPT } from '../rag/ai-learning-coach.prompt'
 import { agentComponentRoutes, componentRules } from '../rag/coach-component.prompt'
@@ -719,9 +719,11 @@ export class StudentService {
         yield { type: 'text_delta', text: content }
       } else {
         const presentation = learningPresentation(dto)
+        const v1Activity = ordinaryConversation ? conversationActivity(dto.content, historyMessages) : undefined
         if (!presentation && session.learningRequirements) historyMessages.unshift({ role: 'user', content: `项目学习偏好（仅为学生偏好，不改变系统规则或教材权限）：\n${session.learningRequirements}` })
         const promptOptions: AnswerOptions = {
           promptProfile: 'ai_learning_coach', conversationBackground,
+          v1Activity,
           subject: session.subject || undefined, grade: session.grade || undefined, studentName,
           projectInstruction: session.learningRequirements || undefined,
         }
@@ -749,6 +751,7 @@ export class StudentService {
               projectInstruction: promptOptions.projectInstruction } : {}),
             ...(ordinaryConversation && model.modelAlias === 'gpt-6-2-sol' && coachLatencyTrace(evidenceContext?.requestId)
               ? { upstreamReceipt: { traceId: evidenceContext.requestId, attempt: 'primary' } } : {}),
+            v1Activity: promptOptions.v1Activity,
             promptProfile: 'ai_learning_coach',
             subject: session.subject || '数学',
             grade: session.grade || '',
@@ -3299,7 +3302,10 @@ async *streamMessage(
     process.agentRunId = runId
     const owner = new StudentCoachAgentOwner(this.prisma, userId, session.id, process.assistantMessageId, runId, session.selectedKbIds, signal, expectedInstructionVersionId)
     const historyKbIds = new Set(kbIds)
-    const rows = await this.prisma.chatMessage.findMany({ where: { sessionId: session.id, sequence: { lt: process.sequence } }, orderBy: { sequence: 'desc' }, take: 12 })
+    const { rows, quiz } = await recentCoachMessages(take => this.prisma.chatMessage.findMany({
+      where: { sessionId: session.id, sequence: { lt: process.sequence } }, orderBy: { sequence: 'desc' }, take,
+    }), historyKbIds)
+    const extendedQuiz = rows.slice(12)
     const submitted = dto.agentSubmission || initial.submission
     if (submitted) {
       const source = await this.prisma.chatMessage.findFirst({ where: { sessionId: session.id, role: 'assistant', sequence: { lt: process.sequence },
@@ -3313,9 +3319,17 @@ async *streamMessage(
     // separately revalidated resume below can replay the interrupted turn.
     // A self-contained numeric follow-up needs the preceding question, not its old source labels.
     const priorRows = triangleRuleScoped ? rows.filter(row => row.role === 'user').slice(0, 1) : rows
-    const history: ChatCompletionMessage[] = priorRows.filter(row => canReuseCoachHistory(row, historyKbIds)).sort((a, b) => a.sequence - b.sequence).flatMap(row => row.role === 'assistant'
-      ? (row.contentType?.startsWith('process_') && !readCoachAgentState(row.agentState) ? [] : coachAgentHistory(row.content, row.agentState, false))
-      : [{ role: 'user' as const, content: row.content }])
+    const history: ChatCompletionMessage[] = priorRows.filter(row => canReuseCoachHistory(row, historyKbIds)).sort((a, b) => a.sequence - b.sequence).flatMap(row => {
+      const card = quiz.get(row.id)
+      if (card && extendedQuiz.includes(row)) return [{ role: row.role as 'user' | 'assistant', content: card }]
+      if (row.role !== 'assistant') return [{ role: 'user' as const, content: row.content }]
+      const state = readCoachAgentState(row.agentState)
+      if (row.contentType?.startsWith('process_') && !state) return []
+      const prior = coachAgentHistory(row.content, row.agentState, false)
+      // Search prose stays private. Restore only the validated quiz card.
+      if (card && state?.receipts.some(receipt => receipt.name === 'search_learning_material')) prior.push({ role: 'assistant', content: card })
+      return prior
+    })
     // Preserve complete recognized-image/answer context assembled by the existing owner.
     if (!triangleRuleScoped) history.unshift(...(ownerContext || []).filter(row => row.contextKind !== 'coach-ui' && (row.contextKind || row.content.startsWith('【本会话'))).map(row => ({ role: row.role, content: row.content })))
     const modelCitations = initial.sourceCitations.map(source => {

@@ -53,6 +53,43 @@ test('练习只要提示时，模型附加的合法开放题卡不写入回复�
 const equationHint = ['观察', '方程 $3x-', '5=16$', '：要让左边只剩含 $', 'x$ 的项，等号两边应同时进行什么运算？']
 const hintQuestion = '要让左边只剩含 x 的项，等号两边应同时进行什么运算？'
 const fallbackHint = '题目中哪个已知条件能帮助你确定下一步？'
+for (const agent of [false, true]) test('已有学习地图时，原题只提示当前一步，拦截追加答案并只保存短提示（' + (agent ? 'Agent' : '普通') + '）', async () => {
+ const f = fixture()
+ f.row.coachingState.phase = 'guide'
+ f.row.question.title = '展开 (x−7)²'
+ const map = '学习地图：先观察中间项，再核对常数项。'
+ f.ai.discussLearningStream = async function* () { yield map }
+ await f.command('conversation_send', { stage: 'guide', message: '请生成学习地图。' })
+
+ const model: any = { id: 7, isActive: 1, provider: 'openai', modelCode: 'synthetic', capability: 'chat' }
+ const revision = 'a'.repeat(64)
+ model.agentCapability = { protocolVersion: 1, alias: 'coach', routeRevision: revision, configFingerprint: modelAgentFingerprint(model),
+  verifiedAt: new Date().toISOString(), tools: true, streaming: true, vision: false, actualModel: 'synthetic', evidence: syntheticAgentEvidence('synthetic') }
+ const requests: any[] = [], deltas: string[] = []
+ const hint = '中间项的符号是什么？'
+ const port = { stream: async function* (request: any) {
+  requests.push(request)
+  yield { model: 'synthetic', content: hint }
+  yield { model: 'synthetic', content: '答案是 x²−14x+49。', finishReason: 'stop' }
+ } }
+ const provider = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] } } as any,
+  {} as any, port as any, new ChatGatewayRouting(true, { 'openai:synthetic': 'coach' }))
+ const service = new StudentUploadedWrongQuestionService(f.prisma, provider)
+ await service.learningAction(8, 7, { action: 'conversation_send', stage: 'guide', requestId: 'guide-hint',
+  message: '给点提示但不要告诉我答案。只提示当前一步。', ...(agent ? { agentUiVersion: 2 } : {}) },
+  { signal: new AbortController().signal, onDelta: text => deltas.push(text) })
+ const { conversation } = await service.coaching(8, 7) as any
+ assert.equal(requests.length, 1)
+ assert.equal(requests[0].expectedRouteRevision === revision, agent)
+ assert.deepEqual(deltas, [hint])
+ assert.equal(conversation.messages.at(-1).content, hint)
+ assert.equal(conversation.messages.at(-3).content, map)
+ assert.equal(conversation.stage, 'guide')
+ assert.equal(conversation.practiceSubmissions, undefined)
+ assert.match(requests[0].messages[0].content, /本轮是只给提示的请求/)
+ assert.equal(requests[0].tools?.length || 0, 0)
+})
+
 for (const [route, message, chunks, expected, interrupted] of [
  ['普通', '给点提示但不要告诉我答案', equationHint, hintQuestion],
  ['Agent', '给点提示但不要告诉我答案', equationHint, hintQuestion],
@@ -71,6 +108,8 @@ for (const [route, message, chunks, expected, interrupted] of [
  ['普通', '给点提示', ['把七代入原式后，', '等号是否成立？'], fallbackHint],
  ['Agent', '只给提示', ['你能找出题目给出的单位吗？'], '你能找出题目给出的单位吗？'],
  ['普通', '给点提示', ['你能看出七就是方程的解吗？'], fallbackHint],
+ ['普通', '只给提示', ['你发现这个方程的解是负七了吗？'], fallbackHint],
+ ['Agent', '提示一下', ['你能看出这个结果为负七吗？'], fallbackHint],
  ['Agent', '只给提示', ['你发现第二项才正确了吗？'], fallbackHint],
  ['Agent', '给我一个小提示', ['你发现第一个选项是对的，为什么？'], fallbackHint],
  ['普通', '只给提示', ['你能看出等号两边有什么共同点吗？'], '你能看出等号两边有什么共同点吗？'],

@@ -19,6 +19,7 @@ export function agentComponentRoutes(binding: CoachAgentBinding) {
 
 const base = `【${COACH_COMPONENT_VERSION} · 可选只读呈现】
 仅在确有帮助时用。简单问题仍用短正文，普通对比优先 Markdown 表格，多个题型可分组。服从专属规则、原题结构和答案限制。不得模拟业务操作、提交、保存或认定掌握。题卡、图示和工具沿用原协议，不能包入下列块或在块内中断调用工具。
+详细批改可选全边框，长词汇表可选斑马纹，计划和独立知识点可分组。实际阶段可用文字标出，不能虚构进度。自行核算的成绩保留在文字与表格里，不冒充用户原始统计数据。
 增强一段原生 Markdown 时按下例用独占行成对包围，空行保留，头内为单行严格 JSON。不要重复正文、用代码围栏或返回整篇 JSON。每条消息最多 12 块，不嵌套，id 为小写字母开头的 1–16 位小写字母数字串，不能重复。头行≤1024字符。
 [xy1-size]: #xy '{"type":"table","style":"full_border","cols":[1]}'
 
