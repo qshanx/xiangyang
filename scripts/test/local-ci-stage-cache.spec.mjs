@@ -183,9 +183,17 @@ test('the business stages reuse a completed result across CI-only commits', asyn
     }
     const run = (phase, command, extra = {}) => f.run({ PATH: `${f.root}/bin:${f.root}/bin/postgresql:${process.env.PATH}`, ...extra }, phase, command)
     const stages = [['backend', backend], ['browser', browser]]
+    const release = { LOCAL_CI_RELEASE_BASE: 'a'.repeat(40), LOCAL_CI_RUNNER_ID: 'runner',
+      LOCAL_CI_SIGNER_ID: 'signer', LOCAL_CI_SIGNING_KEY_FILE: '/synthetic/key' }
+    const recheck = { ...release, LOCAL_CI_RELEASE_RECHECK: '1', LOCAL_CI_TRUSTED_SIGNERS_FILE: '/synthetic/signers',
+      LOCAL_CI_PROOF_TTL_SECONDS: '60' }
+    const child = 'frontend/scripts/fake-tests.cjs'
+    f.put(child, readFileSync(join(f.root, child), 'utf8') +
+      `fs.appendFileSync('.runtime/release-inputs', JSON.stringify(${JSON.stringify(Object.keys(recheck))}.filter(k => k in process.env)) + '\\n');`)
     for (const [phase, command] of stages) {
       assert.match((await run(phase, command, { LOCAL_CI_SIGNING_KEY_FILE: '/synthetic/release-signer' })).output, /^CACHE MISS /)
     }
+    for (const [phase, command] of stages) assert.match((await run(phase, command, release)).output, /^REUSE /)
 
     // Same three paths as the f0d3a074 → 7853f076 release-batch change.
     f.put('scripts/local-ci.sh', '# runner fixture\nunset CODEX_APP_RUNTIME_GIT_PATH')
@@ -200,6 +208,16 @@ test('the business stages reuse a completed result across CI-only commits', asyn
       assert.match(reused.output, /^REUSE /)
     }
     assert.equal(f.count(), 2)
+
+    for (const [phase, command] of [...stages, ['frontend', unit]]) {
+      assert.match((await run(phase, command, { ...recheck, LOCAL_CI_FORCE_RUN: '1' })).output, /forced-execution/)
+      assert.match((await run(phase, command)).output, /^REUSE /)
+      assert.match((await run(phase, command, { ...release, FEATURE_FLAG: 'changed' })).output, /environment-changed/)
+      assert.match((await run(phase, command)).output, /environment-changed/)
+    }
+    const seen = readFileSync(join(f.root, '.runtime/release-inputs'), 'utf8').trim().split('\n').map(JSON.parse)
+    assert.equal(seen.length, f.count())
+    assert.ok(seen.every(names => names.length === 0))
 
     f.put('backend/src/service.ts', 'export const answer = 2')
     for (const [phase, command] of stages) assert.match((await run(phase, command)).output, /inputs-changed/)

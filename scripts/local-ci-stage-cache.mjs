@@ -38,8 +38,9 @@ const backendOnly = ['PHOTO_COACH_ENTRY_BROWSER', 'WRONGBOOK_ORGANIZER_BROWSER',
 // in the environment identity; do not disable caching just for their presence.
 const hostControlPaths = new Set(['CHROME_EXECUTABLE_PATH', 'GIT_EXEC_PATH',
   'CODEX_APP_RUNTIME_CLI_PATH', 'CODEX_APP_TOOLS_PIPE_PATH', 'CODEX_MCP_NODE_PATH', 'CODEX_TECTONIC_PATH'])
+// Planning, forced rechecks and proof signing happen outside the test child.
 // local-ci-config.sh also unsets these for direct archive and PostgreSQL runs.
-const configurationReleaseInputs = [
+const releaseInputs = [
   'LOCAL_CI_RELEASE_BASE', 'LOCAL_CI_RELEASE_RECHECK', 'LOCAL_CI_RUNNER_ID', 'LOCAL_CI_SIGNER_ID',
   'LOCAL_CI_SIGNING_KEY_FILE', 'LOCAL_CI_TRUSTED_SIGNERS_FILE', 'LOCAL_CI_PROOF_TTL_SECONDS',
 ]
@@ -111,8 +112,7 @@ function snapshot(root, phase, command, env, selectionEnv = env) {
   if (backend && (existsSync(join(root, 'backend/reports')) || backendOnly.some(name => env[name]) || Object.entries(env).some(([name, value]) => value
     && !hostControlPaths.has(name) && !transient.has(name)
     && (configurationExternal.has(name) || /_(?:FILE|PATH|DIR|ROOT|SCRIPT|MANIFEST|IMAGE|URL|BASE)$/.test(name))
-    && !(name === 'DATABASE_URL' && value === 'postgresql://codex@127.0.0.1:1/local_ci_unavailable')
-    && !(name === 'LOCAL_CI_RELEASE_BASE' && /^[0-9a-f]{40}$/.test(value))))) return { disabled: 'external-input' }
+    && !(name === 'DATABASE_URL' && value === 'postgresql://codex@127.0.0.1:1/local_ci_unavailable')))) return { disabled: 'external-input' }
   // Never open local environment files. Their presence disables reuse instead.
   for (const directory of configuration ? ['.', 'frontend', 'backend', 'ocr-service'] : backend ? ['.', 'frontend', 'backend'] : ['frontend']) {
     if (existsSync(join(root, directory)) && readdirSync(join(root, directory)).some(name => /^\.env(?:\.|$)/.test(name) && !/\.(?:example|sample)$/.test(name))) return { disabled: 'local-env-file' }
@@ -242,11 +242,10 @@ export async function runStage(phase, command, { cwd = process.cwd(), env = proc
   const forced = env.LOCAL_CI_FORCE_RUN === '1' && !retryPassed
   env = { ...env }
   delete env.LOCAL_CI_REUSE_PASSED_BUSINESS
-  if (business) {
-    delete env.CODEX_APP_RUNTIME_GIT_PATH
-    // Release proof signing runs outside the test stage.
-    delete env.LOCAL_CI_SIGNING_KEY_FILE
+  if (business || unitPhases.has(phase) || phase === 'configuration') {
+    for (const name of releaseInputs) delete env[name]
   }
+  if (business) delete env.CODEX_APP_RUNTIME_GIT_PATH
   if (unitPhases.has(phase) || browserPhases.has(phase)) {
     env = { ...env }
     for (const name of [...backendOnly, 'LOCAL_CI_REUSE_BROWSER_FILE']) delete env[name]
@@ -254,7 +253,6 @@ export async function runStage(phase, command, { cwd = process.cwd(), env = proc
   // Source selection must retain caller ignore rules; never hash globally ignored private files.
   const selectionEnv = env
   if (phase === 'configuration') {
-    for (const name of configurationReleaseInputs) delete env[name]
     // local-ci.sh clears Git's local GIT_CONFIG_COUNT, leaving inert numbered pairs.
     if (!Object.hasOwn(env, 'GIT_CONFIG_COUNT')) {
       for (const name of Object.keys(env)) if (/^GIT_CONFIG_(KEY|VALUE)_\d+$/.test(name)) delete env[name]
