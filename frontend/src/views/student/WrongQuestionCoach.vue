@@ -89,7 +89,8 @@ import { flowingCoachText } from '@/utils/wrongCoachPresentation'
 import { subscribeSessionEpoch } from '@/modules/auth-session'
 import { useRequestElapsed } from '@/composables/useRequestElapsed'
 import { renderRichMarkdown } from '@/utils/richMarkdown'
-import { coachComponentsEnabled, componentHeaders, renderCoachMarkdown } from '@/utils/coachComponents'
+import { renderCoachMarkdown } from '@/utils/coachComponents'
+import { useCoachComponents } from '@/composables/useCoachComponents'
 import CoachQuestionAnswer from '@/components/student/CoachQuestionAnswer.vue'
 import CoachAgentContent from '@/components/student/CoachAgentContent.vue'
 import { decodeCoachAgentUi, hasCoachPractice, applyCoachAgentUpdates, coachUiAnswerText, type CoachAgentUi, type CoachUiSubmission } from '@/modules/coach-agent-ui'
@@ -177,12 +178,11 @@ const completionHint=computed(()=>{
 })
 async function submitCard(message:Message){const q=questionFor(message),answer=cardAnswer(message).trim();if(!q||!answer||!isAiCoachAnswerComplete(q,answer)||cardDisabled(message)||cardAnswerUnchanged(message))return;const content=buildAiCoachAnswerMessage(q,answer,message.id);if(answer.length>2000||content.length>4000){error.value='题卡答案过长，请缩短答案，详细过程可以在对话框补充。';return}await send(content,undefined,undefined,false)}
 const agentUiDisabled=computed(()=>busy.value||waitingForSavedReply.value||controlling.value||imageRestoreFailed.value||!!pendingSend?.imagePending||voiceInputState.value!=='idle')
-const componentsEnabled = coachComponentsEnabled('wrong')
 function renderWrongReply(text: string, streaming = false, reply?: Message) {
   const input = reply?.replyTo && text.includes('[xy1-')
     ? chat.value.messages.find(m => m.role === 'user' && m.id === reply.replyTo)?.content : undefined
   return renderCoachMarkdown(text, {
-    enabled: componentsEnabled && reply?.stage !== 'practice',
+    enabled: components.enabled.value && reply?.stage !== 'practice',
     allowData: reply?.stage === 'review' || reply?.stage === 'explain',
     streaming, input,
   })
@@ -250,6 +250,7 @@ function beginVoiceInput(event: PointerEvent) {
 function finishVoiceInput(event: PointerEvent) { voiceInput.finish(event) }
 function cancelVoiceInput(event: PointerEvent) { voiceInput.cancel(event) }
 const drawingMapDiagram=ref(false)
+const components = useCoachComponents('wrong', () => !!snapshot.value && !photoSessionId.value)
 const chat=computed(()=>snapshot.value!.conversation),displayStage=computed(()=>chat.value.stage==='review'?'practice':chat.value.stage),stepIndex=computed(()=>steps.findIndex(s=>s.phase===displayStage.value)),currentStep=computed(()=>steps[stepIndex.value]!),nextStep=computed(()=>steps[stepIndex.value+1])
 const mapReadAloud = computed(() => ({
   id: snapshot.value?.learningMap?.content ? 'learning-map' : 'message:' + (mapReply.value?.id || ''),
@@ -275,7 +276,7 @@ const {elapsedSeconds}=useRequestElapsed(busy)
 const sourceElement=ref<HTMLElement|null>(null),conversationElement=ref<HTMLElement|null>(null),composerInput=ref<HTMLTextAreaElement|null>(null),imageInput=ref<HTMLInputElement|null>(null),imagePreview=ref(''),pendingImage=ref<File|null>(null)
 const imagePreparing=ref(false), imageOptimizing=ref(false), imageOptimizationFailed=ref(false), imageRestoreFailed=ref(false)
 const replyStream=createWrongQuestionStream(`${(import.meta.env.VITE_API_BASE_URL||'/api').replace(/\/$/,'')}${base}/action/stream`,
-  (url, init) => globalThis.fetch(url, { ...init, headers: { ...init?.headers, ...componentHeaders(componentsEnabled) } }), metric=>{
+  async (url, init) => globalThis.fetch(url, { ...init, headers: { ...init?.headers, ...await components.headers() } }), metric=>{
  const token=localStorage.getItem('xy-token')||localStorage.getItem('token')||sessionStorage.getItem('xy-token')||''
  void fetch(`${(import.meta.env.VITE_API_BASE_URL||'/api').replace(/\/$/,'')}${base}/latency`,{method:'POST',keepalive:true,headers:{'Content-Type':'application/json',...(token?{Authorization:`Bearer ${token}`}:{})},body:JSON.stringify(metric)}).catch(()=>{})
 })

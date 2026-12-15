@@ -74,6 +74,13 @@ const modelServer = createServer(async (request, response) => {
     write({ content: '先核对已知条件。' })
     await new Promise(resolve => setTimeout(resolve, 80))
     response.destroy(); return
+  } else if (last.role === 'user' && String(input.messages[0]?.content).includes('03c-components-v1')) {
+    write({ content: [
+      '## 比较两组长度', '', '[xy1-length]: #xy \'{"type":"table","style":"striped"}\'', '',
+      '| 组别 | 第一次 | 第二次 | 第三次 |', '| --- | --- | --- | --- |',
+      '| 甲组 | 12.30 | 12.45 | 12.60 |', '| 乙组 | 10.20 | 10.50 | 10.80 |', '', '[xy1-length-end]: #xy',
+      '', '先核对单位，再按列比较。每一列中，**甲组**的测量值都更大。',
+    ].join('\n') }); write({}, 'stop')
   } else if (last.role === 'user' && /生成多选练习|生成判断练习/.test(String(last.content))) {
     const multiple = String(last.content).includes('多选')
     const question = multiple
@@ -183,6 +190,19 @@ async function main() {
     if (request.method === 'GET' && request.path === '/health') return response.json({ code: 200, data: await health.health() })
     if (request.headers.authorization !== `Bearer ${token}`) return response.status(401).json({ message: 'Local synthetic identity required' })
     request.user = { id: student.id, name: student.name, roles: ['student'] }
+    if (request.method === 'GET' && request.path === '/student/coach-components') {
+      return response.json({ code: 200, data: await controller.coachComponents(request) })
+    }
+    if (request.method === 'POST' && request.path === '/acceptance/components') {
+      Object.assign(process.env, {
+        STUDENT_COACH_PRESENTATION_V1_ENABLED: 'true', WRONG_COACH_PRESENTATION_V1_ENABLED: 'true',
+        STUDENT_COACH_COMPONENTS_V1_ENABLED: 'true', WRONG_COACH_COMPONENTS_V1_ENABLED: 'true',
+        COACH_COMPONENTS_V1_PILOT_USER_ID: request.body.active === true ? String(student.id) : '',
+        COACH_COMPONENTS_V1_PILOT_UNTIL: String(Math.floor(Date.now() / 1000) + 600),
+        COACH_COMPONENTS_V1_VERIFIED_ROUTES: ['agent', modelCode, modelCode, revision].join(':'),
+      })
+      return response.json({ code: 200 })
+    }
     if (request.method === 'POST' && request.path === '/acceptance/revoke-textbook') {
       await db.knowledgeBase.update({ where: { id: privateTextbook.id }, data: { isActive: 0 } })
       return response.json({ code: 200 })

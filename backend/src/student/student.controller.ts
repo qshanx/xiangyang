@@ -9,7 +9,7 @@ import { extname, join } from 'path'
 import { existsSync, mkdirSync } from 'fs'
 import { StudentService } from './student.service'
 import { coachAgentText, supportsCoachAgentUi } from './coach-agent-state'
-import { coachComponentRequest } from './coach-component-request'
+import { coachComponentAccess, coachComponentRequest } from './coach-component-request'
 import { coachLatencyTrace } from './ai-coach-client-latency'
 import { StudentChatSessionService } from './student-chat-session.service'
 import { StudentReadAloudService } from './student-read-aloud.service'
@@ -123,6 +123,12 @@ export class StudentController {
     @Inject(TUTOR_QUALITY_FEEDBACK) private readonly tutorQualityFeedback?: TutorQualityFeedback,
     private readonly readAloudService?: StudentReadAloudService,
   ) {}
+
+  @Get('coach-components')
+  @Header('Cache-Control', 'private, no-store')
+  coachComponents(@Req() req: { user: { id: number } }) {
+    return coachComponentAccess(req.user.id)
+  }
 
   @Get('available-ai-models')
   async getAvailableModels(@Req() req: any) {

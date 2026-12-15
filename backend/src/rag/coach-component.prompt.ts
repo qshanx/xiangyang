@@ -37,16 +37,23 @@ const data = `type 另可选 metrics 或 chart，数据区仅在下列来源可�
 metrics 至多6行，项目名≤32字，表头依次是 项目|数值|总量|单位|说明|状态。状态限达标/有误/注意/正常/待确认。数值不大于有效总量，百分比≤100且总量填 —。总量为零不计算比例。
 chart 的 kind 为 bar / line / pie。表头依次是 类别|数值|单位，至多16行，单位一致。line 首列改为时间，严格递增的整数、YYYY-MM 或 YYYY-MM-DD，同一格式。pie 至多6项，总量为正，百分比合计100。不满足时保留普通表格或文字。`
 
+export function coachComponentFlag(coach: 'learning' | 'wrong') {
+  return (coach === 'learning' ? process.env.STUDENT_COACH_COMPONENTS_V1_ENABLED : process.env.WRONG_COACH_COMPONENTS_V1_ENABLED) === 'true'
+}
+
+export function verifiedComponentRoutes() {
+  return new Set((process.env.COACH_COMPONENTS_V1_VERIFIED_ROUTES || '').split(',').map(v => v.trim())
+    .filter(key => /^(?:gateway:[^:,\s*]+|direct:[^:,\s*]+:[^,\s*]+|agent:[^:,\s*]+:[^,\s*]+:[a-f0-9]{64})$/.test(key)))
+}
+
 export function componentRules(plan: Plan | undefined, route: string | string[], guide = false): string {
   if (plan?.componentVersion !== COACH_COMPONENT_VERSION || plan.purpose === 'wrong-hint' || plan.purpose === 'wrong-practice') return ''
-  const flag = plan.purpose.startsWith('learning-')
-    ? process.env.STUDENT_COACH_COMPONENTS_V1_ENABLED : process.env.WRONG_COACH_COMPONENTS_V1_ENABLED
   const scoped = plan[FUNDED_COACH_CHECK]
   if (scoped && (route !== 'gateway:coach-deepseek' || !['learning-chat', 'wrong-guide'].includes(plan.purpose))) {
     throw new Error('Unavailable coach check route')
   }
-  if (!scoped && flag !== 'true') return ''
-  const verified = new Set((process.env.COACH_COMPONENTS_V1_VERIFIED_ROUTES || '').split(',').map(v => v.trim()).filter(Boolean))
+  if (!scoped && !coachComponentFlag(plan.purpose.startsWith('learning-') ? 'learning' : 'wrong')) return ''
+  const verified = verifiedComponentRoutes()
   const targets = Array.isArray(route) ? route : [route]
   if (!scoped && (!targets.length || !targets.every(key => verified.has(key)))) return ''
   const basic = guide || plan.purpose === 'wrong-map' || plan.purpose === 'wrong-guide'

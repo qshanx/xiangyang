@@ -776,7 +776,8 @@ import { defaultCoachConversationInstruction } from '@/modules/default-coach-con
 import { useStudentStyleTheme } from '@/modules/student-style-theme'
 import 'katex/dist/katex.min.css'
 import { renderRichInline, renderRichMarkdown } from '@/utils/richMarkdown'
-import { coachComponentsEnabled, componentHeaders, renderCoachMarkdown } from '@/utils/coachComponents'
+import { renderCoachMarkdown } from '@/utils/coachComponents'
+import { useCoachComponents } from '@/composables/useCoachComponents'
 import { createLearningRoundResource, decodeLearningRoundStartMicroAssessmentAction } from '@/modules/learning-round'
 import { createGoalSuggestionResource, type GoalSuggestion, type GoalSuggestionCandidate } from '@/modules/goal-suggestion'
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
@@ -2075,10 +2076,10 @@ function scrollToBottom(force: boolean) {
 }
 
 // ─── Platform-owned rich teaching content renderer ───
-const componentsEnabled = coachComponentsEnabled('learning')
+const components = useCoachComponents('learning', () => route.name === 'StudentAiTeacher' && !isVocabularyDemoPreview)
 function renderMarkdown(text: string, index: number, streaming = false): string {
   const previous = messages.value[index - 1]
-  return renderCoachMarkdown(text, { enabled: componentsEnabled, streaming, repairCoachBold: true,
+  return renderCoachMarkdown(text, { enabled: components.enabled.value, streaming, repairCoachBold: true,
     input: previous?.role === 'user' ? previous.content : undefined })
 }
 
@@ -2725,14 +2726,14 @@ async function sendMessage(edited?: { content: string; attachments: any[]; agent
       stream: async ({ headers, signal }) => {
         const response = await fetch(`${import.meta.env.VITE_API_BASE_URL || '/api'}/student/chat-sessions/${sendingSessionId}/messages/stream`, {
           method: 'POST', signal,
-          headers: { ...headers, ...componentHeaders(componentsEnabled), 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('xy-token')}` },
+          headers: { ...headers, ...await components.headers(), 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('xy-token')}` },
           body: JSON.stringify(body),
         })
         latency.mark('headersMs')
         return response
       },
       fallback: learningMode ? async ({ headers, signal }) => {
-        const response = await request.post(`/student/chat-sessions/${sendingSessionId}/messages`, body, { headers: { ...headers, ...componentHeaders(componentsEnabled) }, signal, timeout: 60000 })
+        const response = await request.post(`/student/chat-sessions/${sendingSessionId}/messages`, body, { headers: { ...headers, ...await components.headers() }, signal, timeout: 60000 })
         return (response as any).data
       } : undefined,
       onText: text => {

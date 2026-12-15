@@ -108,6 +108,42 @@ test('V1 only opts in for a supported request header, never from student input',
   }
 }))
 
+test('03C account scope discloses only current student eligibility, never identity or routes', () => usingFlags(true, true, async () => {
+  const controller = Object.create(StudentController.prototype)
+  const read = (id: number) => controller.coachComponents({ user: { id }, query: { userId: 1 }, headers: { 'x-user-id': '1' } })
+  const off = { learning: false, wrong: false }
+  const before = Date.now()
+  const result = await read(1)
+  assert.deepEqual(result, { version, learning: true, wrong: true, serverTime: result.serverTime,
+    expiresAt: Number(process.env.COACH_COMPONENTS_V1_PILOT_UNTIL) * 1000 })
+  assert.ok(result.serverTime >= before && result.serverTime <= Date.now())
+  assert.deepEqual(await read(2), off)
+  assert.deepEqual(await read(0), off)
+  assert.deepEqual(await read(1.5), off)
+  process.env.STUDENT_COACH_COMPONENTS_V1_ENABLED = 'false'
+  const wrongOnly = await read(1)
+  assert.equal(wrongOnly.learning, false)
+  assert.equal(wrongOnly.wrong, true)
+  process.env.WRONG_COACH_PRESENTATION_V1_ENABLED = 'false'
+  assert.deepEqual(await read(1), off)
+  process.env.STUDENT_COACH_COMPONENTS_V1_ENABLED = 'true'
+  assert.equal((await read(1)).learning, true)
+  assert.equal((await read(1)).wrong, false)
+  const routes = process.env.COACH_COMPONENTS_V1_VERIFIED_ROUTES
+  for (const invalid of ['', ' , ', '*', 'gateway:', 'gateway:*']) {
+    process.env.COACH_COMPONENTS_V1_VERIFIED_ROUTES = invalid
+    assert.deepEqual(await read(1), off)
+  }
+  process.env.COACH_COMPONENTS_V1_VERIFIED_ROUTES = routes
+  delete process.env.COACH_COMPONENTS_V1_PILOT_USER_ID
+  assert.deepEqual(await read(1), off)
+  process.env.COACH_COMPONENTS_V1_PILOT_USER_ID = '1'
+  for (const invalid of ['not-a-time', String(Date.now()), String(Math.floor(Date.now()/1000))]) {
+    process.env.COACH_COMPONENTS_V1_PILOT_UNTIL = invalid
+    assert.deepEqual(await read(1), off)
+  }
+}))
+
 test('only the authenticated pilot student can negotiate the two coach requests and map until withdrawal', () => usingFlags(true, true, async () => {
   const learning = Object.create(StudentController.prototype)
   const port = new InMemoryChatCompletionAdapter({ coach: '说明' })
