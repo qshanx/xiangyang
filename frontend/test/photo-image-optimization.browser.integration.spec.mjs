@@ -121,8 +121,18 @@ test('主拍题失败后刷新恢复同一prepared图片和request，缺附件�
         if (scenario === 'response-lost') { assert.ok(uploadTraces[0] && uploadTraces[1]); assert.notEqual(uploadTraces[0], uploadTraces[1], 'a retry preserves the upload receipt identity but receives a new diagnostic trace') }
         if (scenario === 'partial-upload') {
           for (const index of [0, 1]) {
-            const presentation = page.waitForResponse(response => response.url().endsWith('/presentation'))
-            await page.click(`.capture-thumbnails button:nth-child(${index + 1})`); await presentation
+            const pageId = batch.pages[index].id
+            // 上传后自动保存的上一页回执可能晚于本次点击到达。
+            const presentation = page.waitForResponse(response =>
+              new URL(response.url()).pathname === `/api/student/photo-study/batches/${batch.id}/presentation` &&
+              response.request().method() === 'POST' && JSON.parse(response.request().postData()).viewState?.pageId === pageId)
+            await page.click(`.capture-thumbnails button:nth-child(${index + 1})`)
+            const receipt = await presentation
+            assert.equal(receipt.ok(), true)
+            const { code, data } = await receipt.json()
+            assert.equal(code, 200)
+            assert.equal(data.id, batch.id)
+            assert.equal(data.viewState.pageId, pageId)
             await page.waitForFunction(() => !document.querySelector('.capture-toolbar > button')?.disabled)
             assert.equal(batch.viewState.pageId, batch.pages[index].id, '切图保存返回完整批次')
           }
