@@ -21,18 +21,22 @@ export function decodeCoachBoxPlot(value: unknown): CoachBoxPlot | null {
 export const COACH_AGENT_UI_VERSION = 2 as const
 export const COACH_COMPONENT_VERSION = '03c-components-v1' as const
 
-/** Eligibility for ordinary coach pages. Both times are server Unix milliseconds. */
+export const COACH_COMPONENT_REFRESH_MS = 60_000 as const
+
+/** Eligibility for ordinary coach pages. Both timestamps are server Unix milliseconds. */
 export type CoachComponentAccess =
   | { learning: false; wrong: false }
-  | { version: typeof COACH_COMPONENT_VERSION; learning: boolean; wrong: boolean; serverTime: number; expiresAt: number }
+  | { version: typeof COACH_COMPONENT_VERSION; learning: boolean; wrong: boolean; serverTime: number; expiresAt: number; refreshAfterMs?: typeof COACH_COMPONENT_REFRESH_MS }
 
 export function coachComponentLifetime(value: unknown, coach: 'learning' | 'wrong'): number {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return 0
   const grant = value as Record<string, unknown>
-  if (Object.keys(grant).length !== 5 || grant.version !== COACH_COMPONENT_VERSION ||
+  const renewable = 'refreshAfterMs' in grant
+  if (Object.keys(grant).length !== (renewable ? 6 : 5) || grant.version !== COACH_COMPONENT_VERSION ||
     typeof grant.learning !== 'boolean' || typeof grant.wrong !== 'boolean' || !grant[coach] ||
     !Number.isSafeInteger(grant.serverTime) || !Number.isSafeInteger(grant.expiresAt)) return 0
   const start = Number(grant.serverTime), end = Number(grant.expiresAt)
+  if (renewable && (grant.refreshAfterMs !== COACH_COMPONENT_REFRESH_MS || end - start !== 2 * COACH_COMPONENT_REFRESH_MS)) return 0
   return start > 0 && end > start ? end - start : 0
 }
 

@@ -35,7 +35,7 @@ export function useCoachComponents(coach: CoachCheckKind, ordinary: () => boolea
     if (pending) return pending
     const active = controller = new AbortController()
     const start = performance.now()
-    pending = request.get<unknown, { code: number; data: unknown }>('/student/coach-components', { signal: active.signal, timeout: 1500 })
+    pending = request.get<unknown, { code: number; data: { refreshAfterMs?: number } }>('/student/coach-components', { signal: active.signal, timeout: 1500 })
       .then(response => {
         if (controller !== active) return
         if (!current() || !ordinary() || response?.code !== 200) return reset()
@@ -45,8 +45,9 @@ export function useCoachComponents(coach: CoachCheckKind, ordinary: () => boolea
         clearTimeout(expiry)
         clearTimeout(recheck)
         expiry = window.setTimeout(reset, Math.min(ttl, 2147483647))
-        // Only an active grant needs an idle revocation check.
-        if (ttl > 5000) recheck = window.setTimeout(refresh, 5000)
+        // The validated renewable grant avoids polling every student at the pilot interval.
+        const interval = response.data.refreshAfterMs ?? 5000
+        if (ttl > interval) recheck = window.setTimeout(refresh, interval)
       })
       .catch(() => { if (controller === active) reset() })
       .finally(() => { if (controller === active) controller = pending = undefined })

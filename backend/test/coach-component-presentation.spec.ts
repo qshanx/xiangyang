@@ -4,7 +4,7 @@ import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/cha
 import { HttpChatCompletionAdapter } from '../src/learning-core/adapters/ai-gateway/http-chat-completion.adapter'
 import { InMemoryChatCompletionAdapter } from '../src/learning-core/adapters/in-memory/in-memory-chat-completion.adapter'
 import { modelAgentFingerprint } from '../src/learning-core/coach-agent/coach-agent-capability'
-import { COACH_COMPONENT_VERSION as version } from '../src/learning-core/public/v1/coach-agent-ui'
+import { COACH_COMPONENT_VERSION as version, coachComponentLifetime } from '../src/learning-core/public/v1/coach-agent-ui'
 import { componentRules } from '../src/rag/coach-component.prompt'
 import { LlmService } from '../src/rag/llm.service'
 import { presentationPlan } from '../src/rag/teaching-presentation.prompt'
@@ -64,7 +64,9 @@ async function usingFlags(learning: boolean, wrong: boolean, check: () => Promis
     COACH_COMPONENTS_V1_VERIFIED_ROUTES: 'gateway:coach,' + agentRoute,
   }
   const previous = Object.keys(env).map(key => [key, process.env[key]] as const)
+  previous.push(['COACH_COMPONENTS_V1_AUDIENCE', process.env.COACH_COMPONENTS_V1_AUDIENCE])
   try {
+    delete process.env.COACH_COMPONENTS_V1_AUDIENCE
     Object.assign(process.env, env)
     await check()
   } finally {
@@ -144,7 +146,50 @@ test('03C account scope discloses only current student eligibility, never identi
   }
 }))
 
-test('only the authenticated pilot student can negotiate the two coach requests and map until withdrawal', () => usingFlags(true, true, async () => {
+test('03C all students: short renewable access keeps per-coach, identity and route checks, with a fail-closed rollback', () => usingFlags(true, true, async () => {
+  const controller = Object.create(StudentController.prototype)
+  const read = (id: number) => controller.coachComponents({ user: { id }, query: { audience: 'all', userId: 1 } })
+  const off = { learning: false, wrong: false }
+  assert.deepEqual(read(2), off)
+  process.env.COACH_COMPONENTS_V1_AUDIENCE = 'all'
+  for (const id of [1, 2]) {
+    const grant = read(id)
+    assert.deepEqual(grant, { version, learning: true, wrong: true, serverTime: grant.serverTime,
+      expiresAt: grant.serverTime + 120_000, refreshAfterMs: 60_000 })
+    assert.equal(coachComponentLifetime(grant, 'learning'), 120_000)
+    assert.equal(coachComponentLifetime(grant, 'wrong'), 120_000)
+    for (const invalid of [1, 0, '60000', 120_000]) {
+      assert.equal(coachComponentLifetime({ ...grant, refreshAfterMs: invalid }, 'wrong'), 0)
+    }
+    assert.equal(coachComponentLifetime({ ...grant, expiresAt: grant.expiresAt + 1 }, 'learning'), 0)
+    assert.equal(coachComponentLifetime({ ...grant, userId: id }, 'learning'), 0)
+  }
+  for (const id of [0, -1, NaN, 1.2, Number.MAX_SAFE_INTEGER + 1]) assert.deepEqual(read(id), off)
+  process.env.STUDENT_COACH_COMPONENTS_V1_ENABLED = 'false'
+  assert.equal(read(2).learning, false)
+  assert.equal(read(2).wrong, true)
+  process.env.WRONG_COACH_PRESENTATION_V1_ENABLED = 'false'
+  assert.deepEqual(read(2), off)
+  process.env.STUDENT_COACH_COMPONENTS_V1_ENABLED = 'true'
+  assert.equal(read(2).learning, true)
+  assert.equal(read(2).wrong, false)
+  process.env.STUDENT_COACH_PRESENTATION_V1_ENABLED = 'false'
+  assert.deepEqual(read(2), off)
+  process.env.STUDENT_COACH_PRESENTATION_V1_ENABLED = 'true'
+  for (const audience of ['off', 'ALL', 'all ', '*', '']) {
+    process.env.COACH_COMPONENTS_V1_AUDIENCE = audience
+    assert.deepEqual(read(1), off)
+    assert.deepEqual(read(2), off)
+  }
+  process.env.COACH_COMPONENTS_V1_AUDIENCE = 'pilot'
+  assert.equal(read(1).learning, true)
+  assert.deepEqual(read(2), off)
+  process.env.COACH_COMPONENTS_V1_AUDIENCE = 'all'
+  process.env.COACH_COMPONENTS_V1_VERIFIED_ROUTES = '*,gateway:*'
+  assert.deepEqual(read(2), off)
+}))
+
+test('03C pilot, all students and rollback are enforced at the final V1, map and wrong-question requests', () => usingFlags(true, true, async () => {
   const learning = Object.create(StudentController.prototype)
   const port = new InMemoryChatCompletionAdapter({ coach: '说明' })
   const service = new LlmService({} as any, {} as any, port)
@@ -165,7 +210,7 @@ test('only the authenticated pilot student can negotiate the two coach requests 
     recordConversationLatency() {},
   } as any)
   const response: any = { on() {}, off() {}, status() {}, setHeader() {}, write(event: string) { assert.doesNotMatch(event, /^event: error/) }, end() {} }
-  const check = async (userId: number, expected: boolean, header: unknown = version) => {
+  const check = async (userId: number, expected: boolean, header: unknown = version, negotiated = expected) => {
     const request = { user: { id: userId }, headers: { 'x-coach-components': header, 'x-user-id': '1' } }
     const command = learning.buildLearningCommand(1, { content: version, userId: 1, componentVersion: version }, request)
     const presentation = presentationPlan('learning-chat', false, command.componentVersion)
@@ -176,7 +221,7 @@ test('only the authenticated pilot student can negotiate the two coach requests 
     assert.equal(port.requests.length, count + 1)
     assert.equal(map.port.requests.length, count + 1)
     assert.equal(wrong.port.requests.length, count + 1)
-    assert.deepEqual([command.componentVersion, ...received.splice(0)], Array(3).fill(expected ? version : undefined))
+    assert.deepEqual([command.componentVersion, ...received.splice(0)], Array(3).fill(negotiated ? version : undefined))
     verify(port.requests.at(-1)!.messages, expected)
     verify(map.port.requests.at(-1)!.messages, expected, false)
     verify(wrong.port.requests.at(-1)!.messages, expected)
@@ -202,6 +247,25 @@ test('only the authenticated pilot student can negotiate the two coach requests 
   await check(1, false)
   delete process.env.COACH_COMPONENTS_V1_PILOT_UNTIL
   await check(1, false)
+  process.env.COACH_COMPONENTS_V1_AUDIENCE = 'all'
+  await check(1, true)
+  await check(2, true)
+  await check(0, false)
+  await check(2, false, 'unknown')
+  await check(2, false, [version, version])
+  // The client may still advertise support after an operator withdraws this route.
+  const routes = process.env.COACH_COMPONENTS_V1_VERIFIED_ROUTES!
+  process.env.COACH_COMPONENTS_V1_VERIFIED_ROUTES = 'gateway:other'
+  await check(2, false, version, true)
+  process.env.COACH_COMPONENTS_V1_VERIFIED_ROUTES = routes
+  process.env.COACH_COMPONENTS_V1_AUDIENCE = 'off'
+  await check(2, false)
+  process.env.COACH_COMPONENTS_V1_PILOT_USER_ID = '1'
+  process.env.COACH_COMPONENTS_V1_PILOT_UNTIL = activeUntil
+  await check(1, false)
+  delete process.env.COACH_COMPONENTS_V1_AUDIENCE
+  await check(1, true)
+  await check(2, false)
 }))
 
 for (const learning of [false, true]) for (const wrong of [false, true]) {

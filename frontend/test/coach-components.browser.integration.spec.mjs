@@ -297,6 +297,39 @@ for (const coach of ['learning', 'wrong']) {
 }
 
 for (const coach of ['learning','wrong']) {
+  test(coach + ' · all students use a renewable grant, recheck before sending and fall back after withdrawal', {skip,timeout:45000}, () => run(async browser => {
+    let allowed = true, reads = 0
+    const saved = { access: () => {
+      reads++
+      return allowed ? { ...activeGrant('learning wrong', 120000), refreshAfterMs:60000 } : { learning:false, wrong:false }
+    } }
+    const {page,close} = await openCoach(browser, coach, table('scoped','striped',basic), null, '合成原文', saved)
+    await page.waitForSelector('.assistant .xy-striped', { timeout: 5000 })
+    const first = reads
+    await new Promise(resolve => setTimeout(resolve, 5500))
+    assert.equal(reads, first, 'all-student pages must not keep the 5-second pilot poll')
+    await sendOrdinary(page, coach)
+    assert.equal(await page.evaluate(() => window.opens[0].version), '03c-components-v1')
+    assert.ok(reads > first)
+    await page.evaluate(() => window.feed('已核对。', true))
+    await page.waitForFunction(() => document.body.innerText.includes('已核对。'))
+    await page.reload()
+    await page.waitForSelector('.assistant .xy-striped')
+    const before = reads
+    allowed = false
+    await sendOrdinary(page, coach)
+    assert.equal(await page.evaluate(() => window.opens[0].version ?? null), null)
+    assert.ok(reads > before)
+    assert.equal(await page.$('.xy-striped'), null)
+    await page.evaluate(() => window.feed('基础回答。', true))
+    await page.waitForFunction(() => document.body.innerText.includes('基础回答。'))
+    await page.reload()
+    await page.waitForSelector('.assistant .coach-prose table')
+    assert.deepEqual(await page.$eval('.assistant .coach-prose', e =>
+      [!!e.querySelector('.xy-striped'), e.querySelectorAll('.katex').length, e.innerText.includes('[xy')]), [false,2,false])
+    await close()
+  }))
+
   test(coach + ' · account-scoped access expires using server time, revokes before send and tolerates unavailable status', {skip,timeout:70000}, () => run(async browser => {
     for (const mode of ['expires','revoked','unavailable','unregistered','other-coach']) {
       let revoked = false, reads = 0
