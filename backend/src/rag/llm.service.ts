@@ -348,10 +348,12 @@ LengthBC = text(2, -0.4, "4")
 - 坐标范围要包含所有图形，标签尽量简短，图形数据必须与题目条件一致。
 - 先用文字说明“图中哪些是已知条件”，不要让图示取代必要推导。`
 
-const richContentRules = (rules = TEACHING_PRESENTATION_RULES) => `${rules}
+const richContentRules = (options?: AnswerOptions) => `${options?.presentation?.rules ?? TEACHING_PRESENTATION_RULES}
 
 ▎富内容输出协议
-平台使用 Markdown、KaTeX 和受控图形组件展示教学内容。必须按内容语义选择格式，不得输出 HTML、SVG 或可执行脚本。
+平台使用 Markdown、KaTeX 和受控图形组件展示教学内容。必须按内容语义选择格式。${options?.presentation?.modules.includes('OUT-10')
+  ? '仅英文表格数据格可使用上文指定的无属性换行符分隔多组英汉搭配，禁止其他 HTML、SVG、CSS、脚本和未授权组件。'
+  : '不得输出 HTML、SVG、CSS、脚本或未授权组件。'}
 
 - 普通解释、标题、列表和表格使用标准 Markdown。
 - 行内数学公式统一使用 $...$，例如 $\\angle A = 50^\\circ$。
@@ -359,7 +361,7 @@ const richContentRules = (rules = TEACHING_PRESENTATION_RULES) => `${rules}
 - 分数、根式、上下标、集合、矩阵、方程组、极限、导数、积分等统一使用标准 LaTeX 命令，不逐字替换成转义文本。
 - 不要把数学公式放入代码块；只有真正的程序代码才使用带语言名称的代码块。
 - 不混用残缺的 $、$$、\\(...\\) 或 \\[...\\] 定界符。不能形成合法公式时，改用清晰纯文本表达。
-- 选择题、填空题等练习先用清晰 Markdown 表达；不得输出模型自定义 HTML 表单。
+- ${coachQuestionOutputEnabled(options) ? '对于允许交互的题型，本轮题卡协议优先于普通 Markdown，不在正文重复题干和选项。' : ''}普通列表和文字练习使用 Markdown，不自造表单或控件。
 - 几何图使用下方 geometry 受控格式；坐标系和函数图使用 math-diagram 受控格式。`
 
 /// Seven教学输出规范 — 教学内容呈现方式的平台级固定约束
@@ -1024,7 +1026,7 @@ export class LlmService {
       return [
         options.v1Activity === 'study' ? V1_CONVERSATION_TEACHING_PROMPT : options.v1Activity === 'review' ? V1_COACH_REVIEW : '',
         buildProjectInstructionBlock(options.projectInstruction),
-        options.richContentOutput ? `${richContentRules(options?.presentation?.rules)}\n\n${MATH_DIAGRAM_OUTPUT_RULES}` : '',
+        options.richContentOutput ? `${richContentRules(options)}\n\n${MATH_DIAGRAM_OUTPUT_RULES}` : '',
       ].filter(Boolean).join('\n\n')
     }
     const instructionPrompts = options?.instructionPrompts || []
@@ -1036,7 +1038,7 @@ export class LlmService {
 
     if (options?.conversationBackground !== undefined) {
       return `${buildConversationPrompt(context, options)}
-${richContentRules(options?.presentation?.rules)}
+${richContentRules(options)}
 ${MATH_DIAGRAM_OUTPUT_RULES}`
     }
 
@@ -1067,7 +1069,7 @@ ${teachingInfo}
 
 ${buildProjectInstructionBlock(options.projectInstruction)}
 
-${richContentRules(options?.presentation?.rules)}
+${richContentRules(options)}
 
 ${MATH_DIAGRAM_OUTPUT_RULES}
 
@@ -1085,7 +1087,7 @@ ${context && context.trim().length > 0 ? context : '当前没有检索到可用�
 
 ${DIRECT_KNOWLEDGE_ANSWER_RULES}
 
-${richContentRules(options?.presentation?.rules)}
+${richContentRules(options)}
 
 ${MATH_DIAGRAM_OUTPUT_RULES}
 
@@ -1094,7 +1096,7 @@ ${MATH_DIAGRAM_OUTPUT_RULES}
 2. 资料足够时直接回答；资料只支持部分结论时，明确说明哪一部分无法确认。
 3. 对每个关键结论就近标注实际支持它的 [S编号]，不得编造来源。
 4. 参考资料即使是英文或中英混排，也必须先按原文理解后再用中文作答；不得因为资料不是中文而声称没有依据。
-5. 不输出 HTML，不堆砌无关开场白、鸡汤或重复建议。
+5. 不堆砌无关开场白、鸡汤或重复建议。
 6. 回答完用户明确要求的事项后即停止，不添加参考资料未直接支持的延伸结论。
 7. 表格、公式或图文混排资料中，检索文本没有展开表格单元格时，只能说明检索文本未完整展示数据，不能断言原 PDF 没有数据。
 8. 检索文本只显示表头、字段名或“补充完整”等任务说明时，不得把原表描述为“空白表格”或“空表”；应明确说明当前文本抽取未展示单元格数据。

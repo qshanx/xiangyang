@@ -53,13 +53,14 @@ test('练习只要提示时，模型附加的合法开放题卡不写入回复�
 const equationHint = ['观察', '方程 $3x-', '5=16$', '：要让左边只剩含 $', 'x$ 的项，等号两边应同时进行什么运算？']
 const hintQuestion = '要让左边只剩含 x 的项，等号两边应同时进行什么运算？'
 const fallbackHint = '题目中哪个已知条件能帮助你确定下一步？'
-for (const agent of [false, true]) test('已有学习地图时，原题只提示当前一步，拦截追加答案并只保存短提示（' + (agent ? 'Agent' : '普通') + '）', async () => {
+for (const stage of ['guide', 'explain']) for (const agent of [false, true]) test('已有学习地图时，' + stage + ' 只提示当前一步，拦截追加答案并只保存短提示（' + (agent ? 'Agent' : '普通') + '）', async () => {
  const f = fixture()
  f.row.coachingState.phase = 'guide'
  f.row.question.title = '展开 (x−7)²'
  const map = '学习地图：先观察中间项，再核对常数项。'
  f.ai.discussLearningStream = async function* () { yield map }
  await f.command('conversation_send', { stage: 'guide', message: '请生成学习地图。' })
+ if (stage === 'explain') await f.command('conversation_stage', { stage: 'guide', targetStage: stage, message: '' })
 
  const model: any = { id: 7, isActive: 1, provider: 'openai', modelCode: 'synthetic', capability: 'chat' }
  const revision = 'a'.repeat(64)
@@ -75,7 +76,7 @@ for (const agent of [false, true]) test('已有学习地图时，原题只提示
  const provider = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] } } as any,
   {} as any, port as any, new ChatGatewayRouting(true, { 'openai:synthetic': 'coach' }))
  const service = new StudentUploadedWrongQuestionService(f.prisma, provider)
- await service.learningAction(8, 7, { action: 'conversation_send', stage: 'guide', requestId: 'guide-hint',
+ await service.learningAction(8, 7, { action: 'conversation_send', stage, requestId: stage + '-hint',
   message: '给点提示但不要告诉我答案。只提示当前一步。', ...(agent ? { agentUiVersion: 2 } : {}) },
   { signal: new AbortController().signal, onDelta: text => deltas.push(text) })
  const { conversation } = await service.coaching(8, 7) as any
@@ -84,7 +85,7 @@ for (const agent of [false, true]) test('已有学习地图时，原题只提示
  assert.deepEqual(deltas, [hint])
  assert.equal(conversation.messages.at(-1).content, hint)
  assert.equal(conversation.messages.at(-3).content, map)
- assert.equal(conversation.stage, 'guide')
+ assert.equal(conversation.stage, stage)
  assert.equal(conversation.practiceSubmissions, undefined)
  assert.match(requests[0].messages[0].content, /本轮是只给提示的请求/)
  assert.equal(requests[0].tools?.length || 0, 0)

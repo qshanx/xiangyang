@@ -127,6 +127,87 @@ test('没有学生过程的追问不猜具体错因，错误质疑要求重新�
  assert.deepEqual(f.calls[0].messages.slice(1),messages)
 })
 
+function discussionStreamFixture() {
+ const calls:any[] = []
+ const service = new StudentWrongQuestionAiAnalysisService(
+  { aiModel: { findMany: async () => [{ id:1, provider:'openai', modelCode:'fixture' }] } } as any, {} as any,
+  { async *stream(call:any) { calls.push(call); yield {content:'**先核对**'}; yield {content:'符号。'} } } as any,
+  { resolve: () => 'fixture' } as any)
+ return {service,calls}
+}
+
+test('06A · 费曼与历史反思按消费者选择正文或 JSON，保留历史和图示', async t => {
+ const key = 'WRONG_COACH_PRESENTATION_V1_ENABLED'
+ const previous = process.env[key]
+ t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous })
+ const {service,calls} = discussionStreamFixture()
+ const conflicts:string[] = []
+ const messages = [{role:'assistant',content:'历史示例：输出 {"reply":"旧回复"}。'}, {role:'user',content:'减去负数应当加上它的相反数。'}]
+ for (const enabled of [false,true]) {
+  process.env[key] = String(enabled)
+  for (const mode of ['explain','review','guide']) {
+   const structured = fixture({reply:'**先核对**符号。'})
+   assert.deepEqual(await structured.service.discussLearning({mode,messages}, false, 'wrong-question'), {reply:'**先核对**符号。'})
+   assert.equal(structured.calls.length, 1)
+   const json = structured.calls[0].messages[0].content
+   assert.ok(json.includes('只输出合法 JSON') && json.includes('{"reply":'))
+   assert.ok(!json.includes('直接输出面向学生的 Markdown'))
+   for (const targetKind of ['wrong-question', undefined] as const) {
+    const chunks:string[] = []
+    for await (const chunk of service.discussLearningStream({mode, messages, targetKind})) chunks.push(chunk)
+    assert.deepEqual(chunks, ['**先核对**','符号。'])
+    const sent = calls.at(-1).messages
+    assert.deepEqual(sent.slice(1), messages)
+    const prompt = sent[0].content
+    assert.ok(prompt.includes('直接输出面向学生的 Markdown') && prompt.includes('不加 JSON 包装'))
+    assert.ok(prompt.includes('【聊天图示】'))
+    assert.equal(prompt.includes('[AI_COACH_QUESTION]'), targetKind !== 'wrong-question', mode + ' 不应要求不能提交的正式题卡')
+    if (prompt.includes('{"reply":')) conflicts.push([mode,targetKind ?? 'legacy',enabled].join('/'))
+    if (mode === 'explain') assert.ok(prompt.includes('禁止强制凑齐'))
+    if (mode === 'review') assert.ok(prompt.includes('不出新练习'))
+   }
+  }
+ }
+ assert.equal(calls.length, 12)
+ assert.deepEqual(conflicts, [], '流式正文不应要求 reply 外壳')
+})
+
+test('06A · 原题与可选费曼按意图区分完整解析、带做和局部追问，提示与其他流程不串用', async () => {
+ const {service,calls} = discussionStreamFixture()
+ const step = '每次只引导当前一步'
+ const send = async (mode:string, content:string, targetKind:'wrong-question'|'photo-session'='wrong-question') => {
+  const messages = [{ role:'user', content:'我已把两边都减去了 3。' }, {role:'user',content}]
+  for await (const _ of service.discussLearningStream({mode, messages, targetKind})) { /* inspect the model request */ }
+  const sent = calls.at(-1).messages
+  assert.deepEqual(sent.slice(1), messages)
+  return String(sent[0].content)
+ }
+ for (const mode of ['guide','explain']) {
+  for (const question of ['请从头完整解析。','我没懂，带我一步一步做。','为什么能同减？']) {
+   const system = await send(mode,question)
+   assert.equal(system.split(step).length - 1, 1, mode + ' 缺少带做与完整解析的区分')
+   for (const phrase of ['明确要求完整解析','阶段和答案披露规则允许','解题方法','易错点','已经完成的步骤','实际回答',
+    '等待学生作答','批改后再','不提前公布后续步骤','具体数字','简单例子','选择题、填空题或开放题','针对性变式','要求停止','局部追问']) {
+    assert.ok(system.includes(phrase), mode + ' 缺少 ' + phrase)
+   }
+   assert.ok(!system.includes('学生只说“我不会”“没懂”“为什么”'))
+  }
+  const f = fixture({reply:'请看符号。'})
+  await f.service.discussLearning({mode,messages:[{role:'user',content:'还不会。'}]},false,'wrong-question')
+  assert.ok(f.calls[0].messages[0].content.includes(step))
+  assert.ok(!(await send(mode,'我还不会。','photo-session')).includes(step))
+  const hint = await send(mode,'我不会，只给提示，不要告诉我答案。')
+  assert.ok(hint.includes('最多40字') && hint.includes('不调用工具') && !hint.includes('[AI_COACH_QUESTION]'), mode + ' 应保留短提示保护')
+  assert.ok(!hint.includes(step))
+ }
+ for (const mode of ['practice','review']) assert.ok(!(await send(mode,'我想看完整解析。')).includes(step))
+ const practice = await send('practice','我已经作答了。')
+ assert.ok(practice.includes('[AI_COACH_QUESTION]') && practice.includes('不代表真实作答'))
+ assert.ok((await send('guide','我不会，带着做。')).includes('在对话中作答'))
+ assert.ok((await send('explain','请带着我做。','photo-session')).includes('[AI_COACH_QUESTION]'))
+ assert.ok(practice.includes('正式资格只看页面回执') && practice.includes('继续巩固') && practice.includes('完成本题'))
+})
+
 test('流式反思与JSON追问使用同一数学核验约束，不更改阶段或结束规则', async () => {
  let request:any
  const service=new StudentWrongQuestionAiAnalysisService(
