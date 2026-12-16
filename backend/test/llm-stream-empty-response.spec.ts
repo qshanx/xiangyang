@@ -263,6 +263,18 @@ test('02C product copy and scoped rules reach the gateway once, with an independ
     assert.equal(system.includes('OUT-01｜'), !!chat)
     assert.equal(system.split('组间用无属性的 <br> 分行').length - 1, chat ? 1 : 0)
     assert.ok(!system.includes('OUT-09｜'))
+    assert.equal(system.includes('仅英文表格数据格可使用上文指定的无属性换行符'), !!chat)
+    assert.ok(system.includes('禁止其他 HTML、SVG、CSS、脚本和未授权组件') || !chat)
+    assert.ok(system.includes('本轮题卡协议优先') && system.includes('普通列表和文字练习使用 Markdown'))
+    assert.equal(system.split('【可交互题目协议】').length - 1, 1)
+    assert.ok(!system.includes('选择题、填空题等练习先用清晰 Markdown'))
+    await llm.answerWithGatewayModel('比较英文搭配', [], 'layout', 8192, {
+      responseMode: 'direct_answer', presentation: chat,
+    })
+    const direct = String(adapter.requests[1].messages[0].content)
+    assert.equal(direct.includes('仅英文表格数据格可使用上文指定的无属性换行符'), !!chat)
+    assert.ok(!direct.includes('【可交互题目协议】') && !direct.includes('本轮题卡协议优先'))
+    assert.ok(!chat || !direct.includes('5. 不输出 HTML'))
   }
   const full = presentationPlan('learning-teaching')!
   assert.equal(full.version, '02c-v1')

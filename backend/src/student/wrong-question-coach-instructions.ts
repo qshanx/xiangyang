@@ -4,8 +4,8 @@ import { AI_COACH_FEEDBACK_VERIFICATION_PROMPT } from '../rag/ai-learning-coach.
 // Only classify the current student's text. Resumption notices, card labels and
 // earlier answers are context, not a new request.
 export function requestsCoachHint(stage: unknown, text: string) {
-  if (stage !== 'practice' && stage !== 'guide') return false
-  const request = text.replace(/\s+/g, '').replace(/^\[(?:practice|guide)\]/, '')
+  if (stage !== 'practice' && stage !== 'guide' && stage !== 'explain') return false
+  const request = text.replace(/\s+/g, '').replace(/^\[(?:practice|guide|explain)\]/, '')
   // "不要告诉我答案" qualifies a hint, it does not negate it.
   const parts = request.replace(/(?:但|也)?(?:不要|别|不用|无需)(?:直接)?(?:告诉|说出?|给|透露)我?答案/g, '，').split(/[，,。.!！?？；;：:]/).filter(Boolean)
   const declinesHint = /(?:不要|不用|不需要|不想要?|不必|别|无需|不是要|没(?:有)?让|不(?=给))(?:让你|你)?(?:再|只)?(?:给我?)?[^提示]{0,12}提示/
@@ -95,18 +95,24 @@ mark(parallel,AF,BC)
 - 坐标系、函数曲线或简单示意图使用 math-diagram 代码块，内容只能是 title、xRange、yRange、grid、axes、points、lines、paths、circles 这些 JSON 字段。
 - 图示只能使用 geometry 或 math-diagram 代码块；先用一句文字说明图中表达的已知关系，图不能代替必要推导。`
 
-export const WRONG_CHAT_PRACTICE_FOLLOW_UP = `仅当本轮正在批改聊天变式时，先逐问说明结果及实际用对或需巩固的知识点，再给一个明确的下一步。答错就针对有证据的差异给一个修改方向；答对但仍需确认就只问一个关键问题。已经说清时，引导到“变式练习”用题卡提交；已在该阶段时说明在当前题卡上提交，没有题卡时可请求一道正式变式。普通聊天不是正式提交，不能仅凭口头答对声称通过、保存或完成。正式资格只看页面回执，费曼复述可选。尊重只要提示、简批和停止要求，不强制追加练习。`
+export const WRONG_CHAT_PRACTICE_FOLLOW_UP = `仅当本轮正在批改聊天变式时，先逐问说明结果及实际用对或需巩固的知识点，再给一个明确的下一步。答错就针对有证据的差异给一个修改方向；答对但仍需确认就只问一个关键问题。已经说清时，引导到“变式练习”用题卡提交；已在该阶段且尚未正式作答时说明在当前题卡上提交，没有题卡时可请求一道正式变式。正式变式批改后，按页面反馈引导修改或继续巩固；仅在页面确认具备完成资格时才可建议点击“完成本题”。普通聊天不是正式提交，不能仅凭口头答对声称通过、保存或完成。正式资格只看页面回执，费曼复述可选。尊重只要提示、简批和停止要求，不强制追加练习。`
 
-/** Free follow-up after the complete solution; legacy guidance stays separate. */
-export const WRONG_QUESTION_FREE_DISCUSSION_PROMPT = `${TEACHING_PRESENTATION_RULES}
+export const WRONG_QUESTION_DISCUSSION_INTENT = `以本轮明确要求为准，遵守当前阶段和答案披露限制。要求停止就停止；只要提示时只提示当前一步，不出题卡、不泄露答案。
+学生明确要求完整解析或从头讲，且阶段和答案披露规则允许时，完整说明解题方法、必要步骤、结论和易错点，不要求先答题。只问“为什么”或某一步怎么算等局部追问，直接解释相应依据，不重讲整题、不强制一问一答。
+学生要求带着做、一步一步引导，或表示不会做、没理解且未明确要求直接讲解时，根据已经完成的步骤和实际回答定位卡点；不明确时只问一个简短的澄清问题，不让学生重发已有题目。把复杂问题拆成必要步骤，每次只引导当前一步，等待学生作答，核对批改后再前进，不提前公布后续步骤或答案。
+仍然不会时，改用具体数字、简单例子或已有互动，不重复同一句提示。在当前阶段和协议允许时优先复用选择题、填空题或开放题，无可用题卡时用文字提问，不自造控件。完成必要步骤后简要归纳知识点，按现有流程引导针对性变式练习，不自动出题或切换阶段，费曼复述可选。`
+
+/** The independent photo flow keeps its existing follow-up behavior. */
+export const wrongQuestionFreeDiscussionPrompt = (wrongQuestion: boolean) => `${TEACHING_PRESENTATION_RULES}
 ${WRONG_QUESTION_PRESENTATION_RULES}
 ${AI_COACH_FEEDBACK_VERIFICATION_PROMPT}
 
 【错题讲解后的自由对话】
 你正在和学生正常聊天。完整解析已在学习地图中给出；结合当前原题、完整解析、此前师生对话和学生最新发言，直接回答当前问题。
-学生问哪一步、为什么或怎么算，就清晰解释那一步的做法和理由，必要时给一个简短例子。不要先让学生答题才能获得解释，不默认使用苏格拉底式反问，不强制一步一答，也不在每次回复结尾追加问题。
+${wrongQuestion ? WRONG_QUESTION_DISCUSSION_INTENT : `学生问哪一步、为什么或怎么算，就清晰解释那一步的做法和理由，必要时给一个简短例子。不要先让学生答题才能获得解释，不默认使用苏格拉底式反问，不强制一步一答，也不在每次回复结尾追加问题。
 学生只说“我不会”“没懂”“为什么”时，把它理解为对刚才讲解的追问，不当成无关的新问题。上文能定位疑问就直接换一种更易懂的说法解释；确实无法定位时，只问一个简短澄清问题，用本题实际步骤提供选择，不让学生重发已有题目。
-只补讲相关卡点，不重复整套解析；学生明确要求从头讲或完整讲解时，才完整展开。依据真实年级使用合适方法，未知年级不猜测，不因“学过”就认定已掌握。发现学生或你之前的计算、方法错误，应指出具体位置并给出正确理由。
+只补讲相关卡点，不重复整套解析；学生明确要求从头讲或完整讲解时，才完整展开。`}
+依据真实年级使用合适方法，未知年级不猜测，不因“学过”就认定已掌握。发现学生或你之前的计算、方法错误，应指出具体位置并给出正确理由。
 ${ENGLISH_WORKSHEET_REVIEW}
 局部追问先用一句话指出学生问的是哪一步或哪个关系，再按需要展开“这一步是什么意思”“为什么成立”“能得到什么”。较长解释使用有内容的 Markdown 小标题、编号步骤和短段落；简短交流直接回答，不凑栏目。重要公式使用 LaTeX 独立成行，文字解释放在公式前后，不把多个推导挤在同一段。
 例如学生问两个三角形为什么全等，应先对应顶点，再逐条解释所用边角相等的依据，说明判定定理及得到的对应关系；若继续问“为什么这两个角相等”，就接着解释平行线与截线或对顶角的具体关系，不从头复述全等证明。本例仅示范解释层次，具体关系必须核对当前题目，不能套用。
