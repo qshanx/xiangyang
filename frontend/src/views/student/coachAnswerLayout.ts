@@ -76,7 +76,7 @@ function enhanceTable(table: HTMLTableElement, resize: ResizeObserver) {
   const scopes = Array.from(header.cells).filter(th => !th.hasAttribute('scope'))
   scopes.forEach(th => { th.scope = 'col' })
   Array.from(header.cells).forEach((th, index) => {
-    if (table.classList.contains('xy-table') || th.style.textAlign) return
+    if (table.matches('.xy-table:not(.xy-auto-table)') || th.style.textAlign) return
     if (rows.every(row => numericCell.test(row.cells[index]?.textContent?.trim() || ''))) {
       th.classList.add('answer-number')
       rows.forEach(row => row.cells[index].classList.add('answer-number'))
