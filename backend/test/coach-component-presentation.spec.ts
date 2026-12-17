@@ -281,13 +281,22 @@ for (const learning of [false, true]) for (const wrong of [false, true]) {
     await service.answerWithGatewayModel('比较面积和周长', [], 'coach', 1024, { ...options, presentation: presentationPlan('learning-chat') })
     assert.equal(presentation.rules, original)
     assert.equal(port.requests.length, 4)
-    port.requests.forEach((call, i) => verify(call.messages, learning && i < 2))
+    port.requests.forEach((call, i) => {
+      const enabled = learning && i < 2
+      verify(call.messages, enabled)
+      const system = String(call.messages[0].content)
+      assert.equal(system.includes('[xy1-pair]: #xy'), enabled)
+      assert.equal(system.includes('[xy1-pair-end]: #xy'), enabled)
+      assert.equal(system.includes('普通对比优先 Markdown'), false)
+    })
     const coach = wrongService()
     for (const mode of ['guide', 'explain', 'practice', 'review']) {
       await consume(coach.service.discussLearningStream({ mode, targetKind: 'wrong-question', componentVersion: version,
         messages: [{ role: 'user', content: mode === 'practice' ? '只给提示' : '请帮我比较面积和周长。' }] }))
       const enabled = wrong && mode !== 'practice'
-      verify(coach.port.requests.at(-1)!.messages, enabled, enabled && mode !== 'guide')
+      const messages = coach.port.requests.at(-1)!.messages
+      verify(messages, enabled, enabled && mode !== 'guide')
+      assert.equal(String(messages[0].content).includes('[xy1-pair]'), false)
     }
     assert.equal(coach.port.requests.length, 4)
     const hint = String(coach.port.requests[2].messages[0].content)
