@@ -365,7 +365,7 @@
             </div>
             <template v-else>
               <CoachAgentContent v-if="msg.role === 'assistant' && decodeCoachAgentUi(msg.agentUi)?.presentations.length" :content="msg.content || ''" :agent-ui="msg.agentUi" :conversation="`chat:${currentSessionId}`" :disabled="isLoading || voiceInputState !== 'idle' || sessionHistoryState !== 'ready'" :submit="submitAgentAnswer">
-                <template #text="{ text }"><div class="msg-text coach-prose" :data-coach-trace-id="msg.traceId" v-read-aloud="{ message: msg, blocks: readAloudBlocksFor(msg), failed: readAloudBlocksFailedFor(msg), enabled: !msg.streaming && !msg.contentType?.startsWith('process_') }" @mouseup="captureReplySelection($event, i)" @keyup="captureReplySelection($event, i)" v-html="renderMarkdown(splitAiCoachMessage(text).markdown, i, msg.streaming)" /></template>
+                <template #text="{ text }"><div class="msg-text coach-prose" :data-coach-trace-id="msg.traceId" v-read-aloud="{ message: msg, blocks: readAloudBlocksFor(msg), failed: readAloudBlocksFailedFor(msg), enabled: !msg.streaming && !msg.contentType?.startsWith('process_') }" @mouseup="captureReplySelection($event, i)" @keyup="captureReplySelection($event, i)" v-html="renderMarkdown(i, text)" /></template>
               </CoachAgentContent>
               <div class="msg-text loading-text" v-else-if="msg.streaming && !msg.content"><span class="dot">.</span><span class="dot">.</span><span class="dot">.</span></div>
               <div
@@ -376,7 +376,7 @@
                 :data-coach-trace-id="msg.traceId"
                 @mouseup="captureReplySelection($event, i)"
                 @keyup="captureReplySelection($event, i)"
-                v-html="msg.role === 'assistant' ? renderMarkdown(splitAiCoachMessage(msg.content).markdown, i, msg.streaming) : renderRichMarkdown(splitAiCoachMessage(msg.content).markdown, false, { repairCoachBold: true })"
+                v-html="msg.role === 'assistant' ? renderMarkdown(i) : renderRichMarkdown(splitAiCoachMessage(msg.content).markdown, false, { repairCoachBold: true })"
               ></div>
             </template>
             <section v-if="msg.role === 'assistant' && coachQuestionForMessage(msg)" class="ai-coach-question-card" aria-label="AI 教练题目">
@@ -2077,9 +2077,13 @@ function scrollToBottom(force: boolean) {
 
 // ─── Platform-owned rich teaching content renderer ───
 const components = useCoachComponents('learning', () => route.name === 'StudentAiTeacher' && !isVocabularyDemoPreview)
-function renderMarkdown(text: string, index: number, streaming = false): string {
+function renderMarkdown(index: number, agentText?: string): string {
+  const message = messages.value[index]
   const previous = messages.value[index - 1]
-  return renderCoachMarkdown(text, { enabled: components.enabled.value, streaming, repairCoachBold: true,
+  const { markdown, question, openQuestion } = splitAiCoachMessage(agentText ?? message.content)
+  const autoLayout = agentText === undefined && !isHistoryMobile.value && !question && !openQuestion
+    && !message.contentType?.startsWith('process_')
+  return renderCoachMarkdown(markdown, { enabled: components.enabled.value, streaming: message.streaming, autoLayout, repairCoachBold: true,
     input: previous?.role === 'user' ? previous.content : undefined })
 }
 

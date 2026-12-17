@@ -63,7 +63,8 @@ PhotoCollectionOwner 新增事务内的本人完整题重复检查；collect 沿
 ```
 
 - 每个消息正文片段最多允许 12 个独立块。ID 匹配 `[a-z][a-z0-9]{0,15}`，不能嵌套。单行头含标记至多 1024 个 UTF-16 码元，正文至多 12000。代码围栏内为普通代码。未闭合、未知、越界或标识重复时只渲染基础正文。不得传 HTML、CSS、事件或可执行图形。输入经现有 Markdown、数学和图示渲染后，只有校验成功的完整块才增加受控样式。
-- `table` 对应一张表，至多 100 行数据和 16 列。行列从 0 开始，不计表头。样式 `horizontal/full_border/striped/grouped`，显式 `border` 的 `outer/rows/all` 覆盖预设，省略或 `auto` 沿用预设。分组仅传严格递增且以 0 开始的组首行 `groups`。可选 `header` 为布尔，`rows/cols` 为不重复的重点索引，`cells` 为至多 32 对不重复的 [行,列]，`align` 按整表列数列出 left/right/center。表头仍为粗体。普通表格无标记即保持原样。
+- `table` 对应一张表，至多 100 行数据和 16 列。行列从 0 开始，不计表头。样式 `horizontal/full_border/striped/grouped`，显式 `border` 的 `outer/rows/all` 覆盖预设，省略或 `auto` 沿用预设。分组仅传严格递增且以 0 开始的组首行 `groups`。可选 `header` 为布尔，`rows/cols` 为不重复的重点索引，`cells` 为至多 32 对不重复的 [行,列]，`align` 按整表列数列出 left/right/center。表头仍为粗体。无标记时默认保持原样。
+- 电脑端普通学习教练 V1 取得有效组件资格后，对没有协议标记、已完成且不含题卡与工具分段的回答，可按现有结构排版。对比提问中点名的两个概念可并排呈现，至少两行数据、两列的表格可增强，多步解题可突出有序步骤。只使用原文，不推断数值、来源或生成图表，不改变历史存储。流式生成中、中断、资格撤回和其他入口保持原行为。
 - `list` 对应一个有序或无序列表，`style` 为 grouped 或 items，最多 80 项、4 层。标记和层级仍由语义化的 ol/ul/li 承载。
 - `cards` 的 `kind` 为 knowledge/formula/example/contrast/mistake/result。用顶层 Markdown 分隔线分开 1–6 张卡，`layout` 为 stack（默认）、compare（正好两张）或 grid。内容可包含标题、段落、公式、列表、引用和表格。只读，不折叠、不承载提交或授权。
 - 受控数值区块以四级标题“示例数据 · 范围”或“用户提供 · 范围”和一张明文表组成。前者必须显式标明示例，后者的范围、表头、行值和顺序必须与对应学生输入的连续记录一致。仅接受 `source` 为 example 或 input，不接受模型自称已验证。需要核对的业务状态仍以原有接口为准。

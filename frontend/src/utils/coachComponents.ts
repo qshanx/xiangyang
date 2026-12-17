@@ -7,7 +7,7 @@ export function componentHeaders(enabled: boolean): Record<string, string> {
   return enabled ? { 'X-Coach-Components': COACH_COMPONENT_VERSION } : {}
 }
 
-type Options = { enabled: boolean; allowData?: boolean; input?: string; streaming?: boolean; repairCoachBold?: boolean }
+type Options = { enabled: boolean; autoLayout?: boolean; allowData?: boolean; input?: string; streaming?: boolean; repairCoachBold?: boolean }
 type Part = { text: string; id?: string; spec?: string; wrapped?: boolean }
 
 // A pair of Markdown reference definitions is invisible to older Markdown readers.
@@ -162,12 +162,59 @@ function decodeSpec(raw?: string): Spec | undefined {
   } catch { /* Keep the original body when metadata is malformed. */ }
 }
 
+// Only reshape existing top-level blocks. Never infer a fact, a chart or a source.
+function naturalLayout(html: string, input: string): string {
+  const compare = /分不清|区分|辨别|辨析|区别|不同|差异|对比|比较|异同|容易混|怎么分|如何分/.test(input)
+  const steps = /怎么解|如何解|怎么做|怎么算|解题|步骤|推导|解方程|分解因式|证明/.test(input)
+  if (!html.includes('<table') && !compare && !html.includes('<ol')) return html
+
+  const template = document.createElement('template')
+  template.innerHTML = html
+  const blocks = Array.from(template.content.children)
+  for (const block of blocks) {
+    if (block instanceof HTMLTableElement && block.rows.length >= 3 && block.rows[0].cells.length >= 2) {
+      if (decorateTable(block, { style: 'full_border', header: true })) block.classList.add('xy-auto-table')
+    } else if (block.matches('ol') && block.childElementCount >= 2 && block.childElementCount <= 80
+      && !block.querySelector('ol,ul') && (steps || /第[一1]步/.test(block.textContent || ''))) {
+      block.classList.add('xy-list', 'xy-items')
+    }
+  }
+  if (compare) pairDefinitions(blocks, input)
+  return template.innerHTML
+}
+
+function pairDefinitions(blocks: Element[], input: string) {
+  for (const block of blocks) {
+    const list = block.matches('ul')
+    const next = block.nextElementSibling
+    const pair = list ? Array.from(block.children) : block.matches('p') && next?.matches('p') ? [block, next] : []
+    if (pair.length !== 2 || pair.some(part => part.querySelector('ol,ul,pre,table,code,br'))) continue
+    const labels = pair.map(part => /^([^：:，。！？\n]{1,20})[：:]\s*\S/.exec(part.textContent?.trim() || '')?.[1].trim())
+    if (labels[0] === labels[1] || !labels.every(label => label && input.includes(label))) continue
+
+    const grid = element('div', 'xy-cards xy-compare')
+    block.before(grid)
+    for (const part of pair) {
+      const card = element('section', 'xy-card xy-contrast')
+      if (list) card.append(...Array.from(part.childNodes))
+      else card.append(part)
+      grid.append(card)
+    }
+    if (list) block.remove()
+    return
+  }
+}
+
 export function renderCoachMarkdown(source: string, options: Options): string {
   const render = (text: string, preserveTableCells = false) => {
     const config = { coachReply: true, repairCoachBold: options.repairCoachBold, preserveTableCells }
     return options.streaming ? renderStreamingMarkdown(text, config) : renderRichMarkdown(text, false, config)
   }
-  if (!source.includes('[xy')) return render(source)
+  if (!source.includes('[xy')) {
+    const html = render(source)
+    return options.autoLayout && options.enabled && !options.streaming && options.input && source.length <= 12000 && !source.includes('#xy')
+      ? naturalLayout(html, options.input) : html
+  }
   return partsOf(source, options.streaming).map(part => {
     const html = render(part.text, part.wrapped)
     if (!part.wrapped) return html

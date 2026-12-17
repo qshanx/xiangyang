@@ -64,17 +64,17 @@
   .coach-prose :deep(.answer-table-tools > :is(button,[role="status"])) { white-space: nowrap; }
   .coach-prose :deep(.answer-table-tools > button:not(:hover,:focus-visible)) { color: var(--color-text-secondary); }
   /* A block table scrolls locally. Size its inner table to that viewport without fixing any column width. */
-  :is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(table.answer-table:not(.xy-table)) {
+  :is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(table.answer-table:is(:not(.xy-table),.xy-auto-table)) {
     width: 100%;
     container-type: inline-size;
   }
-  .coach-prose :deep(table.answer-table:not(.xy-table)::after) {
+  .coach-prose :deep(table.answer-table:is(:not(.xy-table),.xy-auto-table)::after) {
     content: "";
     display: table-caption;
     width: 100cqi;
   }
-  :is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(.answer-table:not(.xy-table) :is(th,td)) { min-width: 6em; }
-  :is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(.answer-table:not(.xy-table):not(:has(th:nth-child(5))) th) { min-width: 9.5em; }
+  :is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(.answer-table:is(:not(.xy-table),.xy-auto-table) :is(th,td)) { min-width: 6em; }
+  :is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(.answer-table:is(:not(.xy-table),.xy-auto-table):not(:has(th:nth-child(5))) th) { min-width: 9.5em; }
 }
 :is(.assistant, .practice-map-history) .coach-prose:is(.msg-text, .rich-copy) :deep(.answer-table .answer-number) {
   text-align: right;
