@@ -108,6 +108,33 @@ test('单题教练只按正式回执引导完成或重答，聊天答对不解�
 })
 
 for (const wrong of [false, true]) {
+  test((wrong ? '错题单题' : '学习教练 V1') + ' · 中文引号强调紧邻汉字，复制和重进保留正文', { skip }, async t => {
+    const browser = await puppeteer.launch({ executablePath: CHROME_EXECUTABLE_PATH, headless: true })
+    t.after(() => browser.close())
+    const { page, errors } = await openCoach(browser, wrong, [
+      '**“有没有绕固定点转”**才是关键。观察**“固定点”**再看 **方向**。',
+      '看**甲**“中间”**乙**。分辨**平移**与**“旋转”**的不同，观察**“固定点”**再判断。',
+      '保留 `**“代码”**原样` 和 \\*\\*“转义”\\*\\*原样。',
+      '| 概念 | 例子 |\n| --- | --- |\n| **“平移”**的例子 | 电梯 |\n| **“旋转”**的例子 | 风车 |',
+    ].join('\n\n'))
+    const root = '.assistant .coach-prose'
+    const copy = root + ' button[aria-label="复制表格"]'
+    for (const reload of [false, true]) {
+      if (reload) await page.reload()
+      await page.waitForSelector(copy)
+      assert.deepEqual(await page.$$eval(root + ' p', nodes => nodes.map(n => n.innerText)), [
+        '“有没有绕固定点转”才是关键。观察“固定点”再看 方向。',
+        '看甲“中间”乙。分辨平移与“旋转”的不同，观察“固定点”再判断。',
+        '保留 **“代码”**原样 和 **“转义”**原样。',
+      ])
+      assert.deepEqual(await page.$$eval(root + ' strong', nodes => nodes.map(n => n.textContent)),
+        ['“有没有绕固定点转”', '“固定点”', '方向', '甲', '乙', '平移', '“旋转”', '“固定点”', '“平移”', '“旋转”'])
+      await page.click(copy)
+      assert.equal(await page.evaluate(() => window.pasted), '概念\t例子\n“平移”的例子\t电梯\n“旋转”的例子\t风车')
+    }
+    assert.deepEqual(errors, [])
+  })
+
   test((wrong ? '错题单题' : '学习教练 V1') + ' · 英语例句保留词间空格、精确强调，同格搭配独立分行', { skip }, async t => {
     const browser = await puppeteer.launch({ executablePath: CHROME_EXECUTABLE_PATH, headless: true })
     t.after(() => browser.close())
