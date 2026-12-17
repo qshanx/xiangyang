@@ -44,6 +44,8 @@ test('学习教练桌面普通对话只增强已完成且有资格的结构化�
       [question, definitions + '\n\n[AI_COACH_QUESTION]{"type":"true_false","id":"q1","stem":"电梯是平移吗？"}[/AI_COACH_QUESTION]'],
       ['面积和周长有什么区别？','**面积**：图形占地的大小。\n\n**周长**：边界的长度。'],
       [question, '~~~\n' + answer + '\n~~~'],
+      [question, definitions + '\n\n[AI_COACH_QUESTION]{"type":'],
+      ['核对数据', '| 组 | 分数 |\n| --- | --- |\n| 甲 | 12.45 | 99 |\n| 乙 | 10.50 |'],
     ]
     const messages = samples.flatMap(([input,content,contentType],i) => [
       {id:2*i+1, role:'user', content:input},
@@ -69,14 +71,16 @@ test('学习教练桌面普通对话只增强已完成且有资格的结构化�
     const root = '.assistant .coach-prose'
     const count = selector => page.$$eval(root, (nodes,sel) => nodes.map(n => n.querySelectorAll(sel).length), selector)
     await page.waitForSelector(root + ' .xy-striped')
-    assert.deepEqual(await count('.xy-compare > .xy-contrast'), [2,0,0,0,0,0,0,0,0,2,0])
-    assert.deepEqual(await count('table.xy-table'), [1,0,0,0,1,0,0,1,0,0,0])
-    assert.deepEqual(await count('ol.xy-list > li'), [0,3,0,0,0,0,0,0,0,0,0])
+    assert.deepEqual(await count('.xy-compare > .xy-contrast'), [2,0,0,0,0,0,0,0,0,2,0,0,0])
+    assert.deepEqual(await count('table.xy-table'), [1,0,0,0,1,0,0,1,0,0,0,0,0])
+    assert.deepEqual(await count('ol.xy-list > li'), [0,3,0,0,0,0,0,0,0,0,0,0,0])
     assert.equal(await page.$$eval('.xy-contrast', cards => cards[0].offsetTop === cards[1].offsetTop), true)
     assert.deepEqual(await page.$$eval('table.xy-full_border tr td:nth-child(2)', cells => cells.map(c => c.textContent)), ['平移','旋转','旋转','平移','12.45','10.50'])
     assert.equal(await page.$$eval('table.xy-full_border .answer-number', cells => cells.length),3)
     await page.waitForSelector('.answer-table-tools button')
     await page.waitForSelector('.ai-coach-question-card')
+    assert.ok(await page.$$eval('.assistant pre', nodes => nodes.some(n => n.textContent.includes('12.45 | 99'))))
+    assert.ok(await page.$$eval('.assistant .coach-prose', nodes => !nodes.some(n => n.textContent.includes('[AI_COACH_QUESTION]'))))
     assert.equal(await page.$eval('.xy-auto-table', table => Math.abs(table.offsetWidth - table.parentElement.clientWidth) <= 2),true)
     assert.equal(await page.$eval('ol.xy-list', steps => !!steps.querySelector('.katex')),true)
     const capture = async name => {
@@ -99,7 +103,7 @@ test('学习教练桌面普通对话只增强已完成且有资格的结构化�
     allowed = false
     await page.evaluate(() => window.dispatchEvent(new Event('focus')))
     await page.waitForFunction(() => !document.querySelector('.assistant .xy-table, .assistant .xy-compare, .assistant .xy-list'))
-    assert.equal(await page.$$eval('.assistant table', tables => tables.length),6)
+    assert.equal(await page.$$eval('.assistant table', tables => tables.length),7)
     await capture('plain')
     assert.deepEqual(errors,[])
   } finally { await browser.close() }

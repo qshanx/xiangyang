@@ -211,9 +211,9 @@ export function renderCoachMarkdown(source: string, options: Options): string {
     return options.streaming ? renderStreamingMarkdown(text, config) : renderRichMarkdown(text, false, config)
   }
   if (!source.includes('[xy')) {
-    const html = render(source)
-    return options.autoLayout && options.enabled && !options.streaming && options.input && source.length <= 12000 && !source.includes('#xy')
-      ? naturalLayout(html, options.input) : html
+    if (!options.autoLayout || !options.enabled || options.streaming || !options.input
+      || source.length > 12000 || source.includes('#xy')) return render(source)
+    return naturalLayout(render(source, true), options.input)
   }
   return partsOf(source, options.streaming).map(part => {
     const html = render(part.text, part.wrapped)

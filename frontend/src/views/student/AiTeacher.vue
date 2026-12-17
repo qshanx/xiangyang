@@ -2080,9 +2080,9 @@ const components = useCoachComponents('learning', () => route.name === 'StudentA
 function renderMarkdown(index: number, agentText?: string): string {
   const message = messages.value[index]
   const previous = messages.value[index - 1]
-  const { markdown, question, openQuestion } = splitAiCoachMessage(agentText ?? message.content)
-  const autoLayout = agentText === undefined && !isHistoryMobile.value && !question && !openQuestion
-    && !message.contentType?.startsWith('process_')
+  const { markdown } = splitAiCoachMessage(agentText ?? message.content)
+  const autoLayout = agentText === undefined && !isHistoryMobile.value && !message.contentType?.startsWith('process_')
+    && !message.content.includes('[AI_COACH_QUESTION]')
   return renderCoachMarkdown(markdown, { enabled: components.enabled.value, streaming: message.streaming, autoLayout, repairCoachBold: true,
     input: previous?.role === 'user' ? previous.content : undefined })
 }
