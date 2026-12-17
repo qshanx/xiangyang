@@ -4,14 +4,32 @@ import { extractMathExpressions, restoreMathExpressions } from './mathMarkdown.t
 import { renderGeometryDiagram } from './geometryDiagram.ts'
 
 const renderer = new MarkdownIt({ html: false, linkify: true, breaks: true })
-// A model may put horizontal whitespace after the opening **. Repair only
-// paired plain text in coach replies, at the inline parser boundary (not in code).
+const inlineRenderer = renderer as unknown as { renderInline(source: string): string }
+const quoteBoundary = new WeakMap<object, number>()
+// Markdown treats ** between a closing quote and a Han character as an opener.
+// Consume the quoted phrase before it can pair with a later, unrelated marker.
 renderer.inline.ruler.before('emphasis', 'coach_loose_strong', (state, silent) => {
-  if (state.env?.coachReply || !state.env?.repairCoachBold || state.src[state.pos - 1] === '*'
-    || !state.src.startsWith('**', state.pos) || !/[ \t]/.test(state.src[state.pos + 2] ?? '')) return false
-  const match = /^\*\*[ \t]+([^*\\\r\n`<>\[\]]+?)\*\*(?!\*)/.exec(state.src.slice(state.pos, state.posMax))
+  if (state.src[state.pos - 1] === '*' || !state.src.startsWith('**', state.pos)) return false
+  const quoted = state.env?.coachReply
+  if (quoted) {
+    if (state.src[state.pos + 2] !== '“' || silent || ('linkLevel' in state && state.linkLevel)) return false
+  } else if (!state.env?.repairCoachBold || !/[ \t]/.test(state.src[state.pos + 2] ?? '')) return false
+  const pattern = quoted
+    ? /^\*\*(“[\p{L}\p{N} \t，。、！？；：‘’（）-]+”)\*\*(?=\p{Script=Han})/u
+    : /^\*\*[ \t]+([^*\\\r\n`<>\[\]]+?)\*\*(?!\*)/
+  const match = pattern.exec(state.src.slice(state.pos, state.posMax))
   const text = match?.[1].trim()
   if (!match || !text) return false
+  if (quoted) {
+    // In 看**甲**“中间”**乙**, the first ** of the match already closes 甲.
+    // Let Markdown decide, without re-pairing earlier repaired quotes.
+    const prefix = state.src.slice(quoteBoundary.get(state) ?? 0, state.pos + 2)
+    if (prefix.indexOf('**') < prefix.length - 2 && inlineRenderer.renderInline(prefix).endsWith('</strong>')) {
+      quoteBoundary.set(state, state.pos + 2)
+      return false
+    }
+    quoteBoundary.set(state, state.pos + match[0].length)
+  }
   if (!silent) {
     state.push('strong_open', 'strong', 1)
     state.push('text', '', 0).content = text
@@ -88,7 +106,6 @@ renderer.renderer.rules.fence = (tokens, index, options, env, self) => {
   if (!closed) return `<p class="geometry-diagram-status" role="status">${env.streaming ? '正在绘制图示…' : '图示未完成，请让老师重新绘制。'}</p>`
   return renderGeometryDiagram(token.content)
 }
-const inlineRenderer = renderer as unknown as { renderInline(source: string): string }
 
 /**
  * Single presentation boundary for model-authored teaching content.

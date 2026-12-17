@@ -216,6 +216,35 @@ test('03C · scoped desktop check never starts ordinary coach work, requests exa
 }))
 
 for (const coach of ['learning','wrong']) {
+  test(coach + ' · 桌面对比卡只在整条公式单独选中时复制一次原式', { skip }, () => run(async browser => {
+    const source = 'x^2-14x+49=(x^2-14x+49)+49-49'
+    const cards = block('pair', { type: 'cards', kind: 'contrast', layout: 'compare' },
+      '### 直接识别\n\n使用完全平方公式。\n\n---\n\n### 配方法\n\n先补项，再减去同一项。\n\n$$' + source + '$$')
+    const { page, close } = await openCoach(browser, coach, cards)
+    const display = '.assistant .xy-compare .xy-card:nth-child(2) .katex-display'
+    await page.waitForSelector(display)
+    const result = await page.$eval(display, el => {
+      const visual = el.querySelector('.katex-html')
+      const selection = getSelection()
+      const copy = (node, partial = false) => {
+        const range = new Range()
+        range.selectNodeContents(node)
+        if (partial) range.setEndAfter(visual.querySelector('.mord'))
+        selection.removeAllRanges()
+        selection.addRange(range)
+        const event = new ClipboardEvent('copy', { bubbles: true, cancelable: true, clipboardData: new DataTransfer() })
+        node.dispatchEvent(event)
+        selection.removeAllRanges()
+        return event.defaultPrevented ? event.clipboardData.getData('text/plain') : null
+      }
+      el.scrollLeft = el.scrollWidth
+      const end = el.scrollWidth - el.clientWidth - el.scrollLeft
+      return [el.scrollLeft > 0 && end < 1, copy(visual), copy(el), copy(visual, true), copy(el.closest('.xy-card'))]
+    })
+    assert.deepEqual(result, [true, source, source, null, null])
+    await close()
+  }))
+
   test(coach + ' · table scope, emphasis, alignment, formulas, lists and keyboard reachability', {skip,timeout:90000}, () => run(async browser => {
     const {page,close} = await openCoach(browser,coach,tables)
     for (const [width,height] of viewports) {

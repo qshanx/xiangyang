@@ -4,6 +4,25 @@ const answer = '.assistant .coach-prose, .practice-map-history .coach-prose'
 const numericCell = /^[+\-−]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?[%％]?$/
 const optionalSection = /^(?:(?:查看|展开)(?:计算过程|推导过程|示例)|换成具体数字看看|再看一步提示)$/
 
+// Browser selection can flatten exponents or include both KaTeX layers.
+// Only substitute the source when copying one entire comparison formula.
+function copyComparisonMath(event: ClipboardEvent) {
+  const selection = window.getSelection()
+  if (event.defaultPrevented || !event.clipboardData || !selection || selection.isCollapsed || selection.rangeCount !== 1) return
+  const range = selection.getRangeAt(0)
+  const node = range.commonAncestorContainer
+  const element = node instanceof Element ? node : node.parentElement
+  const display = element?.closest('.assistant .coach-prose .xy-compare .katex-display')
+  if (!display || !(event.currentTarget instanceof Element) || !event.currentTarget.contains(display)) return
+  if (display.closest('[data-status]:not([data-status="complete"])')) return
+  const selected = range.toString()
+  if (selected !== display.textContent && selected !== display.querySelector('.katex-html')?.textContent) return
+  const source = display.querySelector('annotation[encoding="application/x-tex"]')?.textContent
+  if (!source) return
+  event.clipboardData.setData('text/plain', source)
+  event.preventDefault()
+}
+
 function copyCell(cell: HTMLTableCellElement) {
   const copy = cell.cloneNode(true) as HTMLElement
   copy.querySelectorAll('button').forEach(button => button.remove())
@@ -204,6 +223,7 @@ const cleanups = new WeakMap<HTMLElement, () => void>()
 // Observe completed Markdown only. Vue retains ownership of the messages and question cards.
 function enableDesktop(container: HTMLElement) {
   container.dataset.answerDesktop = ''
+  container.addEventListener('copy', copyComparisonMath)
   const resize = new ResizeObserver(entries => {
     for (const { target } of entries) measurements.get(target)?.()
   })
@@ -237,6 +257,7 @@ function enableDesktop(container: HTMLElement) {
   })
   observer.observe(container, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-status'] })
   cleanups.set(container, () => {
+    container.removeEventListener('copy', copyComparisonMath)
     observer.disconnect()
     resize.disconnect()
     delete container.dataset.answerDesktop
