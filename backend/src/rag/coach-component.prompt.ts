@@ -17,8 +17,23 @@ export function agentComponentRoutes(binding: CoachAgentBinding) {
     ['agent', c.alias, c.actualModel, c.routeRevision].join(':'))
 }
 
-const base = `【${COACH_COMPONENT_VERSION} · 可选只读呈现】
-仅在确有帮助时用。简单问题仍用短正文，普通对比优先 Markdown 表格，多个题型可分组。服从专属规则、原题结构和答案限制。不得模拟业务操作、提交、保存或认定掌握。题卡、图示和工具沿用原协议，不能包入下列块或在块内中断调用工具。
+const learningSelection = `按本轮学习目的主动选择呈现，学生无需指定格式。遵守专属教学、阶段和答案限制，尊重学生明确的格式要求。简单判断、短追问直接用短正文。需要组织信息时，先用一句话点明关键，再选最合适的一种增强块，避免重复：
+- 分不清两个概念、比较两种方法时，优先用下列双卡。在两张卡中分别写判断依据和对应例子，替换示例内容。
+[xy1-pair]: #xy '{"type":"cards","kind":"contrast","layout":"compare"}'
+
+**概念甲**：判断依据和例子。
+
+---
+
+**概念乙**：判断依据和例子。
+
+[xy1-pair-end]: #xy
+- 重点是比较多项数值、逐项归类或核对记录时，优先用下方增强 table，突出关键列，计算结果写明依据。学生给出零散数值也可整理成表，图表和指标仍须满足来源限制。
+- 多步推导或操作需逐步说明时，用 {"type":"list","style":"items"} 包一个有序列表。仅在层级清晰的知识归纳中用 tree。
+适合增强的内容按协议成对输出，不只写普通 Markdown。格式不适用时保留可读正文。`
+
+const base = (learning: boolean) => `【${COACH_COMPONENT_VERSION} · 可选只读呈现】
+${learning ? learningSelection : '仅在确有帮助时用。简单问题仍用短正文，普通对比优先 Markdown 表格，多个题型可分组。'}服从专属规则、原题结构和答案限制。不得模拟业务操作、提交、保存或认定掌握。题卡、图示和工具沿用原协议，不能包入下列块或在块内中断调用工具。
 详细批改可选全边框，长词汇表可选斑马纹，计划和独立知识点可分组。实际阶段可用文字标出，不能虚构进度。自行核算的成绩保留在文字与表格里，不冒充用户原始统计数据。
 增强一段原生 Markdown 时按下例用独占行成对包围，空行保留，头内为单行严格 JSON。不要重复正文、用代码围栏或返回整篇 JSON。每条消息最多 12 块，不嵌套，id 为小写字母开头的 1–16 位小写字母数字串，不能重复。头行≤1024字符。
 [xy1-size]: #xy '{"type":"table","style":"full_border","cols":[1]}'
@@ -57,5 +72,6 @@ export function componentRules(plan: Plan | undefined, route: string | string[],
   const targets = Array.isArray(route) ? route : [route]
   if (!scoped && (!targets.length || !targets.every(key => verified.has(key)))) return ''
   const basic = guide || plan.purpose === 'wrong-map' || plan.purpose === 'wrong-guide'
-  return '\n\n' + (basic ? base : base + '\n' + data)
+  const rules = base(plan.purpose.startsWith('learning-'))
+  return '\n\n' + (basic ? rules : rules + '\n' + data)
 }
