@@ -1,0 +1,19 @@
+{
+  "head": "0fcc4f91cff4566d9cf3536d5b0ea1628cf7444c",
+  "comparison": "https://github.com/qshanx/xiangyang/blob/57bec3dbcb39581321dc47f46243662fd67370e4/evidence/coach-1500-smart-blue-1218/comparison.png?raw=true",
+  "h5": "https://github.com/qshanx/xiangyang/blob/57bec3dbcb39581321dc47f46243662fd67370e4/evidence/coach-1500-smart-blue-1218/README.md",
+  "recording": "https://github.com/qshanx/xiangyang/blob/57bec3dbcb39581321dc47f46243662fd67370e4/evidence/coach-1500-smart-blue-1218/desktop.mp4?raw=true",
+  "photoSource": {
+    "version": "xiangyang-photo-source/v1",
+    "repository": "qshanx/xiangyang",
+    "head": "0fcc4f91cff4566d9cf3536d5b0ea1628cf7444c",
+    "caseId": "WX-20261125-1888-Q23",
+    "imageSha256": "c42038f740638f12a38324f848623510a26a6ea7450f5477c75014a46bb75051",
+    "runner": "daoer-mac-ci",
+    "keyId": "mac-20260920",
+    "issuedAt": 1797609741,
+    "expiresAt": 1798214541,
+    "uploadedPageId": "088a144a-d746-4ac4-88b0-21b73169d560",
+    "signature": "5XIdpTq2-twdAazqOKcvRHGiVEbDwEZ5ZKm8aNIA8-X2o6iKwWG2y5kG04ywsVlTIYfq0WPh2e_jSycCTB_lDw"
+  }
+}
