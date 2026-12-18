@@ -784,13 +784,14 @@ for (const serverOnly of [false, true]) test('变式出题有进度，刷新后�
  } finally { await browser.close() }
 })
 
-for (const scenario of ['rapid', 'late', 'ungraded', 'wake', 'hanging', 'stop']) test('变式换题与追问恢复 · ' + scenario, { skip: !base || !chrome, timeout: 30000 }, async () => {
+for (const scenario of ['rapid', 'late', 'away', 'ungraded', 'other-round', 'wake', 'hanging', 'stop']) test('变式换题与追问恢复 · ' + scenario, { skip: !base || !chrome, timeout: 30000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
  let recording
  try {
   const page = await browser.newPage()
   const sid = '15431543-1543-4543-8543-154315431546'
+  const otherId = '15431543-1543-4543-8543-154315431547'
   const mobile = ['wake','hanging','stop'].includes(scenario)
   const evidence = process.env.PHOTO_CARD_EVIDENCE_DIR
   const shot = async name => {
@@ -824,14 +825,18 @@ for (const scenario of ['rapid', 'late', 'ungraded', 'wake', 'hanging', 'stop'])
    if (!path.startsWith('/api/')) return req.continue()
    const reply = (value,status=200) => req.respond({status,contentType:'application/json',body:JSON.stringify(value)})
    if (path === '/api/auth/me') return reply({activeRole:'student',availableRoles:['student']})
+   if (path.endsWith('/'+otherId+'/coaching')) return reply({...state,sessionId:otherId,version:1,
+    messages:[],dialoguePractice:{status:'active',rounds:[round('other',5)]}})
    if (path.endsWith('/coaching/action')) {
     const body = JSON.parse(req.postData())
     posts.push(body)
     if (scenario === 'rapid') { finish(body); return reply(state) }
-    if (scenario === 'ungraded') {
+    if (scenario === 'ungraded' || scenario === 'other-round') {
      state.version++
      state.dialoguePractice.draftAnswer = body.message
-     state.messages.push({role:'user',requestId:body.requestId,roundId:body.questionId,content:body.message},
+     // Open answers saved without a verdict have no roundId in the history projection.
+     state.messages.push({role:'user',requestId:body.requestId,content:body.message,
+       ...(scenario==='other-round'?{roundId:'different'}:{})},
       {role:'assistant',content:'暂时不能判定，已保留你的作答。'})
     }
     if (scenario === 'hanging' || scenario === 'stop') return
@@ -839,6 +844,7 @@ for (const scenario of ['rapid', 'late', 'ungraded', 'wake', 'hanging', 'stop'])
    }
    if (path.endsWith('/coaching') && posts.length && state.version === 1) {
     checks++
+    if (scenario === 'away') return reply(state)
     const {action,message,requestId} = posts[0]
     if (mobile) {
      if (ready) finish(posts[0])
@@ -858,9 +864,16 @@ for (const scenario of ['rapid', 'late', 'ungraded', 'wake', 'hanging', 'stop'])
   await page.type(active,'6')
   await page.type(composer,'移项为什么要变号')
   await shot('before')
-  if (scenario === 'ungraded') {
+  if (scenario === 'ungraded' || scenario === 'other-round') {
    await page.click('[data-practice-round] button.primary')
    await page.waitForFunction(()=>document.querySelector('.conversation').textContent.includes('暂时不能判定'),{timeout:3000})
+   if (scenario === 'other-round') {
+    await page.reload()
+    await page.waitForSelector('.learning-panel > .error')
+    assert.equal(await page.$(active),null,'不同轮的消息不能解除这次未确认的提交')
+    assert.deepEqual(posts.map(b=>b.action),['dialogue_answer'])
+    return
+   }
    await page.waitForSelector(active,{timeout:2000})
    await page.reload()
    await page.waitForSelector(active,{timeout:2000})
@@ -909,6 +922,25 @@ for (const scenario of ['rapid', 'late', 'ungraded', 'wake', 'hanging', 'stop'])
   }
   await change()
   const currentCard = '[data-practice-round]:not([data-practice-round="first"]) textarea:not(:disabled)'
+  if (scenario === 'away') {
+   await page.waitForFunction(()=>document.querySelector('.learning-panel > .error')?.textContent.includes('暂时没有查到'))
+   await page.goto(`${base}/student/photo-study/sessions/${otherId}`)
+   await page.waitForSelector('[data-practice-round="other"] textarea:not(:disabled)')
+   await page.type(active,'1')
+   await page.type(composer,'另一题的追问')
+   finish(posts[0])
+   await page.reload()
+   await page.waitForSelector(active)
+   assert.deepEqual(await page.$$eval('[data-practice-round]',nodes=>nodes.map(n=>n.dataset.practiceRound)),['other'])
+   assert.equal(await page.$eval(active,n=>n.value),'1')
+   assert.equal(await page.$eval(composer,n=>n.value),'另一题的追问')
+   await page.goBack()
+   await page.waitForSelector(currentCard)
+   assert.deepEqual(await page.$$eval('[data-practice-round]',nodes=>nodes.map(n=>n.dataset.practiceRound)),['first',posts[0].requestId])
+   assert.equal(await page.$eval(composer,n=>n.value),'移项为什么要变号')
+   assert.equal(posts.length,1)
+   return
+  }
   if (scenario==='late') await shot('checking')
   await page.waitForSelector(currentCard,{timeout:6000})
   if (scenario === 'rapid') {

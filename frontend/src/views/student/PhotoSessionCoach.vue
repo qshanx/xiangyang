@@ -490,12 +490,22 @@ async function load(reconnecting = false) {
       const saved: Snapshot = value.data || value
       // The server can retain a submitted draft after grading fails. Only the
       // same request bound to the same open card unlocks editing, never completion.
-      const savedDraft = pendingBody?.action === 'dialogue_answer'
+      const latestRound = saved.dialoguePractice?.rounds.at(-1)
+      // Unassessed answers outside structured fill-in cards lack a roundId. Only trust the immediate
+      // successor of this submission while the original card is still active.
+      const unboundDraft = pendingBody?.action === 'dialogue_answer' && !saved.completion && !saved.dialoguePending
+        && saved.version === pendingBody.version + 1
+        && saved.dialoguePractice?.status === 'active' && latestRound && !latestRound.closed
+        && latestRound.id === pendingBody.questionId
+        && !(latestRound.questionType === 'fill_blank' && latestRound.blanks?.length)
+        && !saved.dialoguePractice.rounds.some(r => r.responses.some(a => a.requestId === observed))
+      const savedDraft = pendingBody?.action === 'dialogue_answer' && !!observed
         && saved.version > pendingBody.version && saved.dialoguePending?.requestId !== observed
         && typeof pendingBody.message === 'string' && saved.dialoguePractice?.draftAnswer === pendingBody.message.trim()
         && saved.dialoguePractice?.rounds.some(r => r.id === pendingBody.questionId && !r.closed)
         && saved.messages.some(m => m.role === 'user' && m.requestId === observed
-          && m.roundId === pendingBody.questionId && m.content === saved.dialoguePractice?.draftAnswer)
+          && m.imageId === undefined && m.content === saved.dialoguePractice?.draftAnswer
+          && (m.roundId === pendingBody.questionId || (m.roundId === undefined && unboundDraft)))
       if (reconnecting && busy.value) {
         // A suspended tab can leave a POST waiting long after the server committed.
         // Never interrupt a live reply just because the browser became visible.
