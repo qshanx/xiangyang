@@ -85,7 +85,7 @@ import request from '@/api/request'
 import { beginPracticeTiming, trackProductEvent } from '@/modules/product-analytics'
 import { createQuestionLearningSession, questionLearningSteps, questionLearningCompletionMessage, type LearningAction } from '@/modules/wrong-question-learning-session'
 import { createWrongQuestionStream } from '@/modules/wrong-question-stream'
-import { flowingCoachText } from '@/utils/wrongCoachPresentation'
+import { flowingCoachText, revealPracticeCard } from '@/utils/wrongCoachPresentation'
 import { subscribeSessionEpoch } from '@/modules/auth-session'
 import { useRequestElapsed } from '@/composables/useRequestElapsed'
 import { renderRichMarkdown } from '@/utils/richMarkdown'
@@ -321,7 +321,20 @@ async function prepareMapDiagram(){
  finally{drawingMapDiagram.value=false}
 }
 function trackScroll(){const el=conversationElement.value;if(el)followBottom=el.scrollHeight-el.scrollTop-el.clientHeight<100}
-async function scroll(force=false){await nextTick();if((force||followBottom)&&conversationElement.value)conversationElement.value.scrollTop=mobilePractice.value&&!mobileHistoryOpen.value&&(force||visibleMessages.value.length===1)?0:conversationElement.value.scrollHeight}
+async function scroll(force=false, exercise?:Message){
+ await nextTick()
+ const log=conversationElement.value
+ if(!log||(!force&&!followBottom))return
+ if(!isMobile.value&&exercise&&exercise.id===activePracticeQuestion.value?.id&&!chat.value.completion
+    &&!cardReceipt(exercise)&&!openCardReceipt(exercise)){
+  const card=log.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(exercise.id)}"] .question-card`)
+  if(card){
+   revealPracticeCard(log,card)
+   return
+  }
+ }
+ log.scrollTop=mobilePractice.value&&!mobileHistoryOpen.value&&(force||visibleMessages.value.length===1)?0:log.scrollHeight
+}
 function remember(){if(snapshot.value)session.remember(chat.value.stage,input.value)}
 watch(input,()=>{voiceDraftRevision.value++;remember();const el=composerInput.value;if(el){el.style.height='auto';el.style.height=Math.min(el.scrollHeight,140)+'px'}},{flush:'sync'})
 let wakeReading=false, authorized=true
@@ -379,6 +392,8 @@ async function load(silent=false,allowBusy=false){
    const stalled=busy.value&&!allowBusy
    if(stalled&&(!completed||completed.requestId!==activeRequest))return
    const previousStage=snapshot.value?.conversation.stage
+   const previousRevision=snapshot.value?.conversation.revision
+   const previousQuestion=activePracticeQuestion.value?.id
    if(previousStage)remember()
    if(!apply(value))return
    if(completed)finishSend(completed)
@@ -394,7 +409,13 @@ async function load(silent=false,allowBusy=false){
     }
     error.value='';followBottom=true
    }
-   await scroll(!silent)
+   if(!isMobile.value&&chat.value.stage==='practice'&&!chat.value.completion){
+    // The initial placeholder must give way to the log before measuring the card.
+    if(!previousStage)loading.value=false
+    if(silent&&previousRevision===chat.value.revision&&!completed)return
+   }
+   const current=activePracticeQuestion.value
+   await scroll(!silent, !silent || previousQuestion!==current?.id ? current : undefined)
   },
   failed(e){
    if(!silent)error.value=e?.response?.data?.message||'学习记录暂时无法读取，请重试。'
@@ -432,6 +453,7 @@ async function navigateStage(stage:Phase){
  if(await control('enter',stage)){
   input.value=composerDraft(session.draft(stage,chat.value.drafts[stage]??''));error.value=''
   const opening=session.entryMessage(stage);if(opening)await send(opening, undefined, undefined, true, undefined, timing)
+  else if(!isMobile.value&&stage==='practice'&&activePracticeQuestion.value)await scroll(true,activePracticeQuestion.value)
  }
 }
 async function stop(){remember();abort();await control('stop')}
@@ -505,6 +527,7 @@ async function send(quick?:string,replay?:Message,stableRequestId?:string,includ
  }
  const stage=chat.value.stage,requestId=stableRequestId||replay?.requestId||(quick===mapPrompt?mapRequestId:undefined)||(pendingSend?.message===text&&pendingSend.stage===stage?pendingSend.requestId:crypto.randomUUID())
  activeRequest=requestId
+ const previousQuestion=activePracticeQuestion.value?.id
  wakeChecks=undefined
  busy.value=true;hasReply.value=false;error.value='';followBottom=true
  let accepted=false,userId=replay?.id||'local-'+requestId,assistantId='reply-'+requestId
@@ -560,7 +583,11 @@ async function send(quick?:string,replay?:Message,stableRequestId?:string,includ
     if(quick===undefined&&input.value&&pendingSend?.requestId===requestId)keepPending({...pendingSend,restoredDraft:true})
    }
    await load(true,true)
-  },async settled(){busy.value=false;await scroll()}})
+  },async settled(){
+   busy.value=false
+   const current=activePracticeQuestion.value
+   await scroll(false, previousQuestion!==current?.id ? current : undefined)
+  }})
 }
 async function restoreAttachment(){
  try{const intent=await session.restoreIntent();if(disposed)return;if(intent?.body instanceof FormData){const form=intent.body,file=form.get('file');if(!(file instanceof File))throw new Error('待发送图片记录不完整，请重新选择图片。');pendingImage.value=file;imagePreview.value=URL.createObjectURL(file);uploadRequestId=String(form.get('requestId')||'');keepPending({requestId:String(form.get('sendRequestId')||''),stage:String(form.get('stage')) as Phase,message:String(form.get('message')||''),imagePending:true});if(!uploadRequestId||!pendingSend?.requestId)throw new Error('待发送图片记录不完整，请重新选择图片。')}
@@ -569,9 +596,6 @@ async function restoreAttachment(){
  }catch(cause){if(!disposed){imageRestoreFailed.value=true;error.value=cause instanceof Error?cause.message:'待发送图片暂时无法恢复，请重新选择图片。'}}
 }
 onMounted(async()=>{window.visualViewport?.addEventListener('resize',resizeViewport);window.addEventListener('resize',resizeViewport);await restoreAttachment();if(disposed)return;await load();if(disposed)return
- // On first load the conversation mounts only after the loading placeholder is gone.
- if(!isMobile.value&&snapshot.value&&chat.value.stage==='practice'&&!chat.value.completion&&chat.value.practiceSubmissions?.length)await scroll(true)
- if(disposed)return
  if(snapshot.value&&!pendingSend&&!imageRestoreFailed.value&&chat.value.stage==='guide'&&!mapReply.value&&!mapContent.value)void prepareMap()
  window.addEventListener('online',onWake)
  window.addEventListener('pageshow',onPageShow)

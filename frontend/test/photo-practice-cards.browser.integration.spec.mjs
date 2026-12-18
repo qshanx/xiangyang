@@ -447,6 +447,13 @@ for (const { legacyLocal, recoveryButton, mobile } of [
  }finally{await browser.close()}
 })
 
+// Check before click/type, which would silently scroll the element into view.
+const visible = (page, selector) => page.$eval(selector, node => {
+ const rect = node.getBoundingClientRect()
+ const clip = node.closest('.conversation').getBoundingClientRect()
+ return rect.top >= clip.top && rect.bottom <= clip.bottom && node.contains(document.elementFromPoint(rect.left + 8, rect.top + 12))
+})
+
 for (const scenario of ['刷新定位', '关页重进', '完成回看', '共享存储写满', '迟到判分', '继续另一页的提示', '重试另一页的同文作答', '远端重试中刷新', '重试已送出的原稿']) test('电脑端拍题恢复 · ' + scenario, { skip: !base || !chrome, timeout: 40000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
@@ -513,11 +520,6 @@ for (const scenario of ['刷新定位', '关页重进', '完成回看', '共享�
   return page
  }
  const values = page => page.evaluate((field, composer) => [document.querySelector(field).value, document.querySelector(composer).value], field, composer)
- const visible = (page, selector) => page.$eval(selector, node => {
-  const rect = node.getBoundingClientRect()
-  const clip = node.closest('.conversation').getBoundingClientRect()
-  return rect.top >= clip.top && rect.bottom <= clip.bottom && node.contains(document.elementFromPoint(rect.left + 8, rect.top + 12))
- })
  try {
   if (scenario === '完成回看') {
    round.closed = true
@@ -662,6 +664,150 @@ for (const scenario of ['刷新定位', '关页重进', '完成回看', '共享�
   }
   assert.deepEqual(writes, [], '恢复不能自动提交或生成')
  } finally { await browser.close() }
+})
+
+for (const scenario of ['generate', 'rapid', 'resume', 'recover', 'history', 'map', 'return', 'pauseHistory']) test('电脑端长题卡定位 · ' + scenario, { skip: !base || !chrome, timeout: 30000 }, async () => {
+ const { default: puppeteer } = await import('puppeteer-core')
+ const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+ const sid = '15431543-1543-4543-8543-154315431548'
+ const evidence = process.env.PHOTO_CARD_EVIDENCE_DIR
+ const generate = scenario === 'generate' || scenario === 'map', resume = scenario === 'resume'
+ const returning = scenario === 'return', pauseHistory = scenario === 'pauseHistory'
+ const history = scenario === 'history' || pauseHistory
+ const weak = scenario === 'recover' || scenario === 'history' || returning
+ const existing = resume || returning || pauseHistory
+ const blanks = Array.from({ length: 16 }, (_, i) => ({ id: 'blank-' + (i + 1) }))
+ const short = { questionType: 'fill_blank', responseMode: 'open', options: [], multiple: false, responses: [] }
+ const longRound = id => ({ ...short, id, closed: false, blanks,
+  prompt: blanks.map((_, i) => `第${i + 1}空：求 x + ${i + 2} = 20 的解。`).join('\n\n') })
+ const rounds = generate ? [] : Array.from({ length: 4 }, (_, i) => ({
+  ...short, id: 'earlier-' + i, prompt: `求 x + ${i + 1} = 10 的解。`, closed: existing || i < 3 }))
+ if (existing) rounds.push(longRound('current'))
+ const snapshot = { sessionId: sid, desktopPhotoSolve: true, wrongQuestionId: null, version: 5,
+  phase: 'guide', viewPhase: generate || returning ? 'guide' : 'practice', question: { title: '一元一次方程', hasSourceImage: false },
+  learningMap: { content: '先观察等式两边。\n\n'.repeat(scenario === 'map' ? 110 : 1) },
+  messages: [{ role: 'assistant', content: '等式两边同时减去相同的数。' }],
+  ...(!generate ? { dialoguePractice: { status: 'active', rounds } } : {}) }
+ const posts = []
+ let reads = 0, release, reading, recording, pausing = false
+ const readback = new Promise(resolve => { reading = resolve })
+ const waiting = new Promise(resolve => { release = resolve })
+ async function openPage() {
+  const page = await browser.newPage()
+  page.setDefaultTimeout(6000)
+  await page.setViewport({ width: 1366, height: 768 })
+  await page.evaluateOnNewDocument(() => {
+   localStorage.setItem('xy-token', 'e30.' + btoa(JSON.stringify({ sub: 1543, activeRole: 'student' })) + '.synthetic')
+   localStorage.setItem('xy-role', 'student')
+  })
+  await page.setRequestInterception(true)
+  page.on('request', async request => {
+   const path = new URL(request.url()).pathname
+   if (!path.startsWith('/api/')) return request.continue()
+   const reply = (data, status = 200) => request.respond({ status, contentType: 'application/json', body: JSON.stringify(data) })
+   if (path === '/api/auth/me') return reply({ activeRole: 'student', availableRoles: ['student'] })
+   if (path.endsWith('/coaching') && request.method() === 'GET') {
+    if (pausing || (weak && posts.length)) {
+     reads++
+     if (history) { reading(); await waiting }
+    }
+    return reply(snapshot)
+   }
+   if (!path.endsWith('/coaching/action')) return reply(null)
+   const body = JSON.parse(request.postData())
+   posts.push(body)
+   if (body.action === 'dialogue_pause') snapshot.dialoguePractice.status = 'paused'
+   else if (body.action === 'dialogue_resume') snapshot.dialoguePractice.status = 'active'
+   else if (returning) snapshot.viewPhase = 'practice'
+   else {
+    if (rounds.length) rounds.at(-1).closed = true
+    rounds.push(longRound(body.requestId))
+    snapshot.viewPhase = 'practice'
+    snapshot.dialoguePractice = { status: 'active', rounds }
+    snapshot.messages.push({ role: 'user', requestId: body.requestId, content: body.message || '针对这里练一下' },
+     { role: 'assistant', roundId: body.requestId, content: '按顺序填写各空。' })
+   }
+   snapshot.version++
+   return weak ? reply({ message: '网关超时' }, 504) : reply(snapshot)
+  })
+  await page.goto(`${base}/student/photo-study/sessions/${sid}`)
+  await page.waitForSelector('.phase-steps button:nth-child(3):not(:disabled)')
+  return page
+ }
+ try {
+  let page = await openPage()
+  if (scenario === 'map') {
+   const start = await page.$eval('.conversation', log => {
+    log.scrollTop = log.scrollHeight
+    return log.scrollTop
+   })
+   assert.ok(start > 2500, '长讲解切到题卡时会缩短可滚动距离')
+  }
+  const click = label => page.evaluate(label => [...document.querySelectorAll('.practice-actions button')].find(b => b.textContent.trim() === label).click(), label)
+  const shot = async name => {
+   if (evidence) await page.screenshot({ path: join(evidence, `desktop-focus-${scenario}-${name}.png`) })
+  }
+  if (evidence) {
+   await mkdir(evidence, { recursive: true })
+   if (!resume) recording = await page.screencast({ path: join(evidence, `desktop-focus-${scenario}.webm`), fps: 12, overwrite: true })
+   await shot('before')
+  }
+  const field = '[data-practice-round] input[aria-label="题卡第1空"]'
+  if (resume) {
+   const composer = 'textarea[aria-label="给教练的消息"]'
+   const positions = {}
+   const check = async (name, paused) => {
+    await page.waitForSelector(field + (paused ? ':disabled' : ':not(:disabled)'))
+    assert.deepEqual(await page.$$eval('[data-practice-round]', cards => cards.map(c => c.dataset.practiceRound)), rounds.map(r => r.id))
+    assert.equal(await page.$eval(field, node => node.value), '18')
+    assert.equal(await page.$eval(composer, node => node.value), '为什么两边都要减')
+    await shot(name)
+    positions[name] = await visible(page, field)
+   }
+   await page.waitForSelector(field + ':not(:disabled)')
+   assert.ok(await visible(page, field), '首次进入已有五题的会话应能直接填写第五题')
+   await page.type(field, '18')
+   await page.type(composer, '为什么两边都要减')
+   await page.reload()
+   await check('reload', false)
+   await click('暂停')
+   await page.waitForFunction(() => [...document.querySelectorAll('.practice-actions button')].some(b => b.textContent.trim() === '继续练习' && !b.disabled))
+   await check('paused', true)
+   await page.close()
+   page = await openPage()
+   await check('reopened', true)
+   await click('继续练习')
+   await check('resumed', false)
+   assert.deepEqual(posts.map(p => p.action), ['dialogue_pause', 'dialogue_resume'])
+   assert.deepEqual(positions, { reload: true, paused: true, reopened: true, resumed: true }, '刷新、暂停、重进和继续后首空均在可视区')
+   return
+  }
+  if (generate || returning) await page.click('.phase-steps button:nth-child(3)')
+  else if (pauseHistory) { pausing = true; await click('暂停') }
+  else await click('再练一道')
+  if (history) {
+   await readback
+   const rect = await page.$eval('.conversation', log => ({ x: log.getBoundingClientRect().left + 30, y: log.getBoundingClientRect().top + 40, top: log.scrollTop }))
+   assert.ok(rect.top > 0)
+   await page.mouse.move(rect.x, rect.y)
+   await page.mouse.wheel({ deltaY: -3000 })
+   await page.waitForFunction(() => document.querySelector('.conversation').scrollTop === 0)
+   await shot('reading')
+   release()
+  }
+  if (pauseHistory) {
+   await page.waitForFunction(() => [...document.querySelectorAll('.practice-actions button')].some(b => b.textContent.trim() === '继续练习' && !b.disabled))
+  } else await page.waitForSelector(field + ':not(:disabled)')
+  if (scenario === 'rapid') for (let i = 0; i < 6; i++) await click('再练一道')
+  if (evidence) await new Promise(resolve => setTimeout(resolve, 700))
+  await shot('result')
+  assert.deepEqual(posts.map(p => p.action), [generate || returning ? 'navigate' : pauseHistory ? 'dialogue_pause' : 'dialogue_adjust'])
+  if (generate || returning) assert.equal(posts[0].viewPhase, 'practice')
+  if (weak || pauseHistory) assert.equal(reads, 1, '只查询一次会话')
+  assert.equal(await page.$eval(field, node => node.closest('[data-practice-round]').dataset.practiceRound), existing ? 'current' : posts[0].requestId)
+  if (history) assert.equal(await page.$eval('.conversation', log => log.scrollTop), 0, '等待时上翻后，新题到达不能强拉离开历史')
+  else assert.ok(await visible(page, field), '新题首空在点击前必须可见且命中')
+ } finally { try { await recording?.stop() } finally { await browser.close() } }
 })
 
 for (const serverOnly of [false, true]) test('变式出题有进度，刷新后只读恢复同一题，再练一道保留独立图文草稿 · ' + (serverOnly ? '仅服务端记录' : '本地和服务端记录'), { skip: !base || !chrome, timeout: 30000 }, async () => {
