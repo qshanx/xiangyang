@@ -29,7 +29,7 @@
             </label>
             <p v-else class="record-target">错题本：{{ recordNotebookName }}</p>
           </template>
-          <button class="record" type="button" :disabled="!!current.savedQuestionId || !!current.wrongQuestionId || !!saving || targetSaving || editing || confirming || (current.revisionNeedsReview && running)" @click="requestRecord">{{ current.savedQuestionId || current.wrongQuestionId ? '已录入' : saving === current.id ? '处理中…' : saving ? '请稍候' : current.revisionNeedsReview ? '核对并录入' : '加入错题本' }}</button>
+          <button class="record" type="button" :disabled="!!current.savedQuestionId || !!current.wrongQuestionId || !!saving || targetSaving || editing || confirming || (current.revisionNeedsReview && running)" @click="requestRecord">{{ recordLabel }}</button>
         </div>
       </div>
       <p v-if="!learning && current.possibleDuplicate" class="duplicate-hint" role="status">可能与已录入题重复，请对照原图</p>
@@ -79,9 +79,9 @@ import PhotoQuestionStem from './PhotoQuestionStem.vue'
 import { pendingPhotoParts, photoCardDisplayTitle } from '@/modules/photo-study-display'
 import { canCorrectRecordedPhotoAnswer, photoWholePageStudyReady, type BatchView, type CandidateView } from '@/modules/photo-study'
 import type { WrongQuestionNotebook } from '@/modules/wrong-question-notebooks'
-const props = defineProps<{ batch: BatchView; candidateId: string | null; pageId: string | null; imageUrl?: string; saving: string | null; error: string; running: boolean; learning?: boolean; learningBusy?: boolean; notebooks?: WrongQuestionNotebook[]; targetSaving?: boolean }>()
+const props = defineProps<{ batch: BatchView; candidateId: string | null; pageId: string | null; imageUrl?: string; saving: string | null; recordState?: 'unknown' | 'saved' | 'retry'; error: string; running: boolean; learning?: boolean; learningBusy?: boolean; notebooks?: WrongQuestionNotebook[]; targetSaving?: boolean; targetLocked?: boolean }>()
 const emit = defineEmits<{ (event: 'preview-page', id: string): void; (event: 'select', id: string): void; (event: 'learn', id: string, resume: boolean): void; (event: 'record', id: string, confirmed: boolean, revision: number): void; (event: 'target', id: number): void; (event: 'edit', id: string, answer: string, confirmed: boolean, revision: number): void; (event: 'dirty-state', dirty: boolean): void }>()
-const canChooseNotebook = computed(() => !props.running && !props.batch.targetNotebookId && !!props.notebooks?.length
+const canChooseNotebook = computed(() => !props.targetLocked && !props.running && !props.batch.targetNotebookId && !!props.notebooks?.length
   && !props.batch.candidates.some(item => item.savedQuestionId || item.wrongQuestionId))
 const recordNotebookName = computed(() => props.batch.targetNotebookId
   ? props.notebooks?.find(book => book.id === props.batch.targetNotebookId)?.name || '指定错题本'
@@ -105,6 +105,15 @@ const index = computed(() => questions.value.findIndex(item => item.id === props
 const previousIndex = computed(() => previousQuestions.value.findIndex(item => item.id === props.candidateId))
 const isPrevious = computed(() => index.value < 0 && previousIndex.value >= 0)
 const current = computed(() => questions.value[index.value] || (showPrevious.value ? previousQuestions.value[previousIndex.value] : null) || null)
+const recordLabel = computed(() => {
+  const item = current.value
+  if (item?.savedQuestionId || item?.wrongQuestionId) return '已录入'
+  if (props.recordState === 'saved') return props.saving ? '已录入' : '核对进度'
+  if (props.saving) return props.saving === item?.id ? '处理中…' : '请稍候'
+  if (props.recordState === 'unknown') return '核对录入结果'
+  if (props.recordState === 'retry') return '重试录入'
+  return item?.revisionNeedsReview ? '核对并录入' : '加入错题本'
+})
 const canLearn = computed(() => !!current.value && (!!current.value.sessionId || photoWholePageStudyReady(current.value, props.batch)))
 const referenceIssues = [
   '首轮识别校验未通过，参考答案与选项标签或题型不匹配，请重新核对',
@@ -147,7 +156,7 @@ const editing = ref(false), confirming = ref(false), draftAnswer = ref('')
 const protectedAnswer = computed(() => !!current.value && canCorrectRecordedPhotoAnswer(current.value, props.batch))
 const canEdit = computed(() => {
   const item = current.value
-  return !props.learning && !!item && !item.wrongQuestionId && !item.revisionNeedsReview
+  return !props.learning && props.recordState !== 'unknown' && props.recordState !== 'saved' && !!item && !item.wrongQuestionId && !item.revisionNeedsReview
     && (item.savedQuestionId ? protectedAnswer.value : !item.sessionId && !item.coachingCompleted)
 })
 let disposed = false

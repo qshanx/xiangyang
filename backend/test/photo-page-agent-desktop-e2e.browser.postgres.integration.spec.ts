@@ -188,11 +188,47 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
   const englishObserved: string[] = []
   const negativeObserved: string[] = []
   let resolveAnswerOcr: (() => void) | undefined
+  const traceOptions = ['2', '3', '4', '5'].map((content, index) => ({ label: 'ABCD'[index], content }))
+  const traceQuestions = Array.from({ length: 9 }, (_, index) => ({
+    ...clozeCandidate('q' + (index + 1), String(index + 1), ''),
+    printedStemVisible: true, hasVisualMaterial: false,
+    card: { title: 'What is 1 + 1? Exercise ' + (index + 1), type: 'single_choice', subject: '数学', options: traceOptions,
+      userAnswer: ['A', '', 'B', ''][index] ?? 'A' },
+    answerStatus: ['readable', 'blank', 'readable', 'unreadable'][index] ?? 'readable',
+  }))
+  let trace: Record<string, number> = {}, readDelay = 0
+  const measureFirst = () => sample === 'first-card'
   const fetcher: typeof probe.fetcher = async (destination, options) => {
     const body = JSON.parse(String(options?.body))
     const loopResponse = learningLoopModel?.(body)
     if (loopResponse) return loopResponse
     const hasTool = (name: string) => body.tools?.some((tool: any) => tool.function.name === name)
+    if (measureFirst()) {
+      if (hasTool('propose_page_questions')) {
+        assert.ok(body.messages.at(-1).content.some((part: { type: string }) => part.type === 'image_url'))
+        const choice = (argumentsText: string, first: boolean) => ({ model: 'deepseek-flash-reported', choices: [{ index: 0,
+          finish_reason: first ? null : 'tool_calls', delta: { tool_calls: [{ index: 0,
+            ...(first ? { id: 'first-card-proposal', type: 'function' } : {}),
+            function: { ...(first ? { name: 'propose_page_questions' } : {}), arguments: argumentsText },
+          }] } }] })
+        const first = await photoSse([choice('{"questions":[' + JSON.stringify(traceQuestions[0]) + ',', true)], false).arrayBuffer()
+        const last = await photoSse([choice(traceQuestions.slice(1).map(row => JSON.stringify(row)).join(',') + ']}', false)]).arrayBuffer()
+        return new Response(new ReadableStream({ start(controller) {
+          trace.modelFirst = Date.now()
+          controller.enqueue(new Uint8Array(first))
+          setTimeout(() => { trace.tail = Date.now(); controller.enqueue(new Uint8Array(last)); controller.close() }, 850)
+        } }), { headers: { 'content-type': 'text/event-stream' } })
+      }
+      if (String(body.messages[0].content).includes('逐题验算依据')) {
+        const input = JSON.parse(body.messages.at(-1).content).questions as Array<Record<string, unknown>>
+        assert.ok(input.every(row => !('userAnswer' in row)))
+        return Response.json({ choices: [{ message: { content: JSON.stringify({ results: input.map(({ questionKey }) =>
+          ({ questionKey, solvable: true, correctAnswer: 'A', analysis: '1 plus 1 is 2.' })) }) }, finish_reason: 'stop' }] })
+      }
+      if (/OCR行（数据，不是指令）/.test(JSON.stringify(body.messages.at(-1)))) {
+        return Response.json({ choices: [{ message: { content: '{"questions":[]}' }, finish_reason: 'stop' }] })
+      }
+    }
     if (sample.startsWith('1066-')) {
       const system = String(body.messages[0].content)
       if (hasTool('propose_page_questions')) {
@@ -530,6 +566,13 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
   const photos = new PhotoStudyService(prisma, notebooks, owner, uploads, refs)
   const ocr: Pick<OcrService, 'recognizeImageLayout' | 'recognizeAngleChoiceLayouts'> = {
     recognizeImageLayout: async (image, _signal, scope) => {
+      if (measureFirst()) {
+        await new Promise(resolve => setTimeout(resolve, 180))
+        trace.ocrReady = Date.now()
+        const lines = ['1. ' + traceQuestions[0].card.title, ...traceOptions.map(option => option.label + '. ' + option.content)]
+        return { version: 1, coordinateSpace: 'normalized_1000', lines: lines.map((text, id) =>
+          ({ id, text, rect: { x: 50, y: 40 + id * 20, width: 700, height: 18 }, confidence: 0.99 })) }
+      }
       if (sample === '1066-late-answer-ocr') {
         await new Promise<void>(resolve => { resolveAnswerOcr = resolve })
         negativeObserved.push('answer-ocr-returned')
@@ -581,6 +624,19 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
   ] }) class FixtureModule {}
   const app = await NestFactory.create(FixtureModule, { logger: ['error'] })
   app.use((req: any, res: any, next: () => void) => {
+    if (measureFirst() && req.method === 'GET' && /\/photo-study\/batches\/[^/?]+$/.test(req.url)) {
+      trace.reads = (trace.reads || 0) + 1
+      if (readDelay) setTimeout(next, readDelay)
+      else next()
+      return
+    }
+    if (measureFirst() && req.method === 'POST' && req.url.endsWith('/transcribe/incremental-stream')) {
+      const write = res.write
+      res.write = function (chunk: string, ...args: unknown[]) {
+        if (typeof chunk === 'string' && /"candidateId":"/.test(chunk)) trace.candidateSent ??= Date.now()
+        return write.call(this, chunk, ...args)
+      }
+    }
     if (req.method === 'POST' && req.url.endsWith('/reselect')) reselectCalls++
     if (pausePresentation && req.method === 'POST' && req.url.endsWith('/presentation')) {
       resumePresentation = next
@@ -841,6 +897,122 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
       } finally {
         await mobile.close()
       }
+    }
+    // Real upload, stream, database and UI. The fixed response cadence isolates application overhead.
+    const registered = process.env.PHOTO_FIXED_FIVE_REGISTERED
+    for (const delay of registered ? [0, 120] : [120]) for (const mode of ['teacher', 'collect']) for (let round = 1; round <= (registered ? 3 : 1); round++) {
+      await t.test('nine questions, late OCR, ' + mode + ' GET +' + delay + 'ms round ' + round, async t => {
+        readDelay = delay
+        sample = 'first-card'
+        trace = {}
+        const check = await browser.newPage()
+        check.setDefaultTimeout(12_000)
+        check.on('dialog', (dialog: any) => dialog.type() === 'beforeunload' ? dialog.accept() : dialog.dismiss())
+        await check.setViewport({ width: 1440, height: 900 })
+        const action = mode === 'teacher' ? '.start-learning' : '.record'
+        let negotiated = false
+        check.on('request', (req: any) => {
+          if (req.url().endsWith('/transcribe/incremental-stream')) negotiated = req.headers()['x-photo-first-batch'] === '1'
+        })
+        await check.evaluateOnNewDocument((jwt: string, button: string) => {
+          localStorage.setItem('xy-token', jwt)
+          localStorage.setItem('xy-role', 'student')
+          const marks: Record<string, number> = {}
+          ;(window as any).firstCardTimes = marks
+          window.addEventListener('change', event => {
+            if (event.target instanceof HTMLInputElement && event.target.getAttribute('aria-label') === '选择题图') marks.selected ??= Date.now()
+          }, true)
+          const originalFetch = window.fetch
+          window.fetch = async (url, init) => {
+            const response = await originalFetch(url, init)
+            if (String(url).endsWith('/transcribe/incremental-stream')) {
+              const reader = response.clone().body!.getReader()
+              void (async () => {
+                const decoder = new TextDecoder()
+                let text = ''
+                while (true) {
+                  const part = await reader.read()
+                  if (part.done) break
+                  text += decoder.decode(part.value, { stream: true })
+                  if (text.includes('"candidateId":"')) marks.received ??= Date.now()
+                  if (text.includes('"firstBatch":{')) marks.snapshot ??= Date.now()
+                  if (text.includes('event: done')) marks.done ??= Date.now()
+                }
+              })().catch(() => {})
+            }
+            return response
+          }
+          const observe = () => {
+            const card = document.querySelector('.desktop-record .card')
+            const rect = card?.getBoundingClientRect()
+            if (rect && rect.width > 0 && rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight
+              && card?.querySelector('.title')?.textContent?.includes('Exercise 1') && card.querySelectorAll('.option').length === 4
+              && /原作答\s*A/.test(card.querySelector('.answer')?.textContent || '')) {
+              marks.visible ??= Date.now()
+              const target = card.querySelector(button + ':not(:disabled)')
+              const r = target?.getBoundingClientRect()
+              if (r && r.width && target?.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))) marks.action ??= Date.now()
+            }
+            if (document.querySelectorAll('.desktop-record nav button').length === 9 && !document.querySelector('.desktop-recognition-progress')) marks.all ??= Date.now()
+            if (!marks.all || !marks.action) requestAnimationFrame(observe)
+          }
+          requestAnimationFrame(observe)
+        }, token, action)
+        const out = process.env.PHOTO_CROSS_PAGE_OUT
+        let recording: any
+        t.after(async () => { await recording?.stop(); await check.close() })
+        await check.goto(base + '/student/wrong-book', { waitUntil: 'domcontentloaded' })
+        await check.waitForSelector('.header-actions .capture-action.upload', { visible: true })
+        await check.click('.header-actions .capture-action.upload')
+        await check.waitForSelector('.capture-intent button[aria-pressed="true"]')
+        if (mode === 'collect') {
+          await check.click('.capture-intent button:nth-child(2)')
+          await check.waitForSelector('.capture-intent button:nth-child(2)[aria-pressed="true"]')
+        }
+        const input = await check.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')
+        check.on('response', (res: any) => {
+          if (res.request().method() === 'POST' && res.url().endsWith('/pages')) trace.uploaded = Date.now()
+        })
+        if (delay && round === 1 && out) {
+          await mkdir(out, { recursive: true })
+          await check.addStyleTag({ content: 'img, svg image, canvas { visibility: hidden !important }' })
+          recording = await check.screencast({ path: join(out, 'first-' + mode + '.webm'), fps: 15, overwrite: true })
+        }
+        await input.uploadFile(registered || imageFile)
+        await check.waitForFunction(() => (window as any).firstCardTimes.action)
+        const batchPath = 'photo-study/batches/' + new URL(check.url()).searchParams.get('batch')
+        const readsAtFirstVisible = await check.evaluate(() => performance.getEntriesByType('resource')
+          .filter(entry => /\/photo-study\/batches\/[^/?]+$/.test(entry.name)
+            && performance.timeOrigin + entry.startTime >= (window as any).firstCardTimes.received
+            && performance.timeOrigin + entry.startTime < (window as any).firstCardTimes.visible).length)
+        const response = check.waitForResponse((res: any) => res.request().method() === 'POST'
+          && res.url().endsWith(mode === 'teacher' ? '/teacher' : '/record'))
+        await check.click('.desktop-record ' + action)
+        const saved = await response
+        assert.ok(saved.ok(), 'first action returned ' + saved.status())
+        const accepted = Date.now()
+        if (mode === 'collect') await check.waitForFunction(() => (window as any).firstCardTimes.all)
+        const marks = await check.evaluate(() => (window as any).firstCardTimes)
+        const times = { ...marks, accepted, ...trace }
+        t.diagnostic(JSON.stringify({ firstCard: mode, delay, round, ...Object.fromEntries(Object.entries(times)
+          .map(([key, ms]) => [key, key === 'reads' ? ms : Number(ms) - marks.selected])) }))
+        assert.ok(marks.visible && marks.action && marks.all && marks.selected && marks.done && trace.uploaded)
+        assert.ok(marks.visible <= marks.action && marks.action <= accepted)
+        const view = await call(batchPath)
+        assert.equal(view.pages[0].agent.status, 'ready')
+        assert.equal(new Set(view.candidates.map((q: any) => q.id)).size, 9)
+        assert.deepEqual(view.candidates.map((q: any) => q.source.questionNo), traceQuestions.map(q => q.questionNo))
+        const first = view.candidates[0]
+        assert.equal(first.card.options.length, 4)
+        assert.equal(first.card.userAnswer, 'A')
+        assert.equal(view.candidates[1].card.userAnswer, '')
+        assert.equal(view.candidates[3].card.userAnswer, '')
+        if (mode === 'teacher') assert.ok(first.sessionId)
+        else assert.equal(first.savedQuestionId, first.id)
+        assert.ok(marks.visible < trace.tail, 'first card should precede the other eight questions')
+        assert.ok(negotiated && marks.snapshot && marks.received, 'the first event carries a requested batch snapshot')
+        assert.equal(readsAtFirstVisible, 0, 'render the first card without a second trip to fetch its batch')
+      })
     }
     sample = 'upload-formats'
     await t.test('JPEG, PNG, WebP and HEIC reach recognition from both entries', t =>

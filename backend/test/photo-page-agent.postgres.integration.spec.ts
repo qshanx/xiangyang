@@ -44,7 +44,7 @@ type PrintedStem = { questionKey: string; questionNo: string; title: string; opt
 const printedCalculation = ['1. 计算 1+1', '2. 计算 1+1', '3. 计算 1+1', '4. 计算 1+1']
 
 /** Real business services and PostgreSQL, with controlled model and printed-source evidence. */
-async function fixture(printedLines?: string[]) {
+async function fixture(printedLines?: string[] | Promise<string[]>) {
   assert.equal(new URL(url!).hostname, '127.0.0.1')
   assert.equal(new URL(url!).pathname, '/photo_study_test')
   const prisma = new PrismaClient({ datasources: { db: { url } } })
@@ -110,7 +110,7 @@ async function fixture(printedLines?: string[]) {
   const ocr = printedLines ? {
     recognizeImageLayout: async (): Promise<PhotoImageLayout> => ({
       version: 1, coordinateSpace: 'normalized_1000',
-      lines: printedLines.map((text, index) => ({ id: index + 1, text, confidence: 0.99, rect: { x: 100, y: 50 + index * 25, width: 800, height: 18 } })),
+      lines: (await printedLines).map((text, index) => ({ id: index + 1, text, confidence: 0.99, rect: { x: 100, y: 50 + index * 25, width: 800, height: 18 } })),
     }),
     recognizeAngleChoiceLayouts: async () => [],
   } : undefined
@@ -160,6 +160,68 @@ test('separate acquisition streams previews before atomic persistence', { skip: 
     assert.ok(typeof prompt === 'string')
     assert.match(prompt, /第 1 题必须最先完整闭合.*assessment:\{"verdict":"pending".*全部题面都闭合后/s)
   } finally { gate.resolve(); await f.close() }
+})
+
+test('late OCR publishes the first desktop teaching preview without waiting for more model output', { skip: !url, timeout: 20_000 }, async () => {
+  const sent = deferred(), layout = deferred(), tail = deferred()
+  const f = await fixture(layout.promise.then(() => printedCalculation))
+  let running: Promise<BatchView> | undefined
+  try {
+    const batch = await f.stage(f.user.id, true, 'teacher'), events: string[] = []
+    f.setResponse({ questions: [question('q1'), question('q2')] })
+    f.setVerified(new Map([['q1', { correctAnswer: '2', analysis: '独立验算得到 2。' }]]))
+    f.setHoldAfterQuestion(tail.promise, sent.resolve)
+    running = f.agent.transcribeIncremental(f.user.id, batch.pages[0].id,
+      { expectedBatchRevision: batch.revision, requestId: randomUUID() }, id => events.push(id))
+    await sent.promise
+    assert.deepEqual(events, [])
+    assert.equal((await f.photos.readBatch(f.user.id, batch.id)).candidates.length, 0)
+    layout.resolve()
+    await eventually(async () => events.length > 0)
+    const partial = await f.photos.readBatch(f.user.id, batch.id)
+    assert.equal(partial.pages[0].agent?.status, 'running')
+    assert.deepEqual(partial.pages[0].agent?.visibleCandidateIds, events)
+    assert.equal(partial.candidates.length, 1)
+    const preview = partial.candidates[0]
+    assert.deepEqual(events, [preview.id])
+    assert.equal(preview.source?.questionNo, '1')
+    assert.equal(preview.recognitionEvidence?.complete, false)
+    assert.deepEqual(preview.review?.current, { verdict: 'pending', correctAnswer: '', analysis: '' })
+    await assert.rejects(f.photos.startTeaching(f.user.id, preview.id, randomUUID(), preview.revision, partial.revision, true), /尚未完整识别/)
+    tail.resolve()
+    await running
+    const saved = await f.photos.readBatch(f.user.id, batch.id)
+    assert.equal(saved.pages[0].agent?.status, 'ready')
+    assert.deepEqual(saved.candidates.map(item => item.source?.questionNo), ['1', '2'])
+    const first = saved.candidates[0]
+    assert.equal(first.id, preview.id)
+    assert.equal(first.recognitionEvidence?.complete, true)
+    assert.equal(first.review?.current.analysis, '独立验算得到 2。')
+    assert.equal(first.sessionId, null)
+    const learned = await f.photos.startTeaching(f.user.id, first.id, randomUUID(), first.revision, saved.revision, true)
+    assert.equal((await f.photos.readBatch(f.user.id, batch.id)).candidates[0].sessionId, learned.sessionId)
+  } finally { layout.resolve(); tail.resolve(); await running?.catch(() => {}); await f.close() }
+})
+
+test('late OCR cannot publish a queued teaching preview after cancellation', { skip: !url, timeout: 20_000 }, async () => {
+  const sent = deferred(), layout = deferred(), tail = deferred()
+  const f = await fixture(layout.promise.then(() => printedCalculation))
+  let running: Promise<BatchView> | undefined
+  try {
+    const batch = await f.stage(f.user.id, true, 'teacher'), events: string[] = []
+    const pageId = batch.pages[0].id, command = { expectedBatchRevision: batch.revision, requestId: randomUUID() }
+    f.setHoldAfterQuestion(tail.promise, sent.resolve)
+    running = f.agent.transcribeIncremental(f.user.id, pageId, command, id => events.push(id))
+    await sent.promise
+    await f.agent.cancel(f.user.id, pageId, command)
+    layout.resolve()
+    tail.resolve()
+    await running
+    const saved = await f.photos.readBatch(f.user.id, batch.id)
+    assert.equal(saved.pages[0].agent?.status, 'cancelled')
+    assert.deepEqual(saved.candidates, [])
+    assert.deepEqual(events, [])
+  } finally { layout.resolve(); tail.resolve(); await running?.catch(() => {}); await f.close() }
 })
 
 test('desktop reference verification overlaps transcription and commits only the final result', { skip: !url, timeout: 20_000 }, async t => {

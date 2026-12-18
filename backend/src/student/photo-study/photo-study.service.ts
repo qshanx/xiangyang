@@ -800,7 +800,7 @@ export class PhotoStudyService {
       const changed = await tx.photoStudyBatch.updateMany({ where: { id: batchId, userId, revision: batch.revision, status: 'draft' }, data: { acquisitionStatus: batch.contractVersion >= 2 ? 'collecting' : 'ended', decisionRevision: { increment: 1 }, revision: { increment: 1 } } })
       if (changed.count !== 1) throw new ConflictException('内容已更新，请重新加载')
       if (batch.contractVersion >= 2) await tx.photoStudyCandidate.updateMany({ where: { batchId, session: { is: null }, wrongQuestionId: null }, data: { verification: Prisma.DbNull } })
-      const page = await tx.photoStudyPage.create({ data: { batchId, uploadKey: requestId, sha256, mimeType: source.mimeType, data: normalized, width, height, order: batch.pages.length } })
+      const page = await tx.photoStudyPage.create({ select: { id: true }, data: { batchId, uploadKey: requestId, sha256, mimeType: source.mimeType, data: normalized, width, height, order: batch.pages.length } })
       return { ...await this.view(await this.owned(userId, batchId, tx)), uploadedPageId: page.id }
     }))
   }

@@ -80,7 +80,7 @@
     <button v-if="mobileQuestionView && stage === 'review' && mobileSolveEdit" type="button" class="mobile-solve-back" :disabled="busy || hasLocalChanges()" @click="mobileSolveEdit = false">返回解题结果</button>
     <section v-if="(stage === 'review' || desktopPageSolve && stage === 'capture') && !showCollectionResult && !manualSingle && !inlineTeacher && (!mobileQuestionView || mobileSolveEdit) && batch && batch.pages.length" class="photo-workspace">
       <div class="original-panel"><button v-if="desktopPageSolve" class="collection-capture" type="button" :disabled="busy || scopeBusy || uploadLocked" @click="openCaptureInput">继续添加图片</button><button v-if="desktopPageSolve && currentPage && !currentPage.agent" class="collection-capture" type="button" :disabled="busy || scopeBusy || pendingTranscribeRecovery" @click="finishCapture()">识别题目</button><button v-if="compactCollection && !desktopRecordFlow" class="collection-capture" type="button" :disabled="busy || !!collectionExitAction || !!pending.length || !!saveError || cardDirty || batch.status !== 'draft'" @click="resumeCapture">继续补拍</button><div v-if="batch.pages.length > 1" class="page-switch" role="group" aria-label="题图页码"><button v-for="(page,index) in batch.pages" :key="page.id" type="button" :aria-pressed="pageId === page.id" @click="selectPage(page.id)">第 {{ index + 1 }} 页</button></div><PhotoScopePicker v-if="desktopPageFlow && currentPage && imageStates[currentPage.id] === 'ready'" :key="currentPage.id" :image-url="imageUrls[currentPage.id]" :width="currentPage.width" :height="currentPage.height" :value="scopeFor(currentPage)" :disabled="scopeBusy || cardDirty" :error="scopeError" :reset-key="scopeResetKey" :question-frames="currentPage.agent?.questionFrames" :candidates="desktopPageCandidates" :candidate-id="candidateId" :page-id="currentPage.id" @change="queueScope" @select="selectCandidate" /><div v-else-if="currentPage && wholePageVisible && imageStates[currentPage.id] === 'ready'" class="whole-page-original"><img :src="imageUrls[currentPage.id]" alt="本页原图，供逐题核对" /><ElButton class="photo-agent-action" native-type="button" @click="previewIndex = batch.pages.findIndex(page => page.id === currentPage!.id)">放大查看整页原图</ElButton></div><PhotoRegionPicker v-else-if="currentPage && imageStates[currentPage.id] === 'ready'" :page="currentPage" :image-url="imageUrls[currentPage.id]" :candidates="batch.candidates" :candidate-id="candidateId" :saving="busy || pendingTranscribeRecovery || pending.length > 0 || !!saveError || cardDirty" :simple="!adjusting && mode !== 'solve'" @select-candidate="selectCandidate" @change-region="saveRegion" @add-region="addRegion" @split-region="splitCandidateFrame" @add-material="addMaterial" /><div v-else-if="currentPage" class="notice" role="status">{{ imageStates[currentPage.id] === 'failed' ? '原图加载失败，暂不能编辑题框。' : '正在加载原图…' }} <button v-if="imageStates[currentPage.id] === 'failed'" type="button" @click="loadImage(currentPage.id, true)">重试加载原图</button></div><div v-if="adjusting && currentPage && imageStates[currentPage.id] === 'ready'" class="zoom-actions"><button type="button" @click="zoom = Math.max(1, zoom - .25)">缩小原图</button><span>{{ Math.round(zoom * 100) }}%</span><button type="button" @click="zoom = Math.min(3, zoom + .25)">放大原图</button></div><div v-if="currentPage && imageStates[currentPage.id] === 'ready' && zoom > 1" class="zoom-window"><img :src="imageUrls[currentPage.id]" alt="放大的当前题图" :style="{ width: `${zoom * 100}%` }" /></div></div>
-      <PhotoDesktopRecord v-if="desktopPageFlow && reviewBatch" :key="reviewKey" :batch="reviewBatch" :candidate-id="candidateId" :page-id="pageId" :image-url="currentPage ? imageUrls[currentPage.id] : ''" :learning="desktopPageSolve" :learning-busy="busy || scopeBusy || pendingTranscribeRecovery || pending.length > 0 || !!saveError" @learn="(id, resume) => resumeLearning(id, !resume)" @preview-page="id => previewIndex = batch!.pages.findIndex(page => page.id === id)" :saving="recordingCandidate" :notebooks="notebooks" :target-saving="desktopRecordTargetSaving" @target="setDesktopRecordTarget" :error="recordErrorCandidate === candidateId ? recordError : ''" :running="serverAgentRunning || !!activeTranscribe || pendingTranscribeRecovery" @select="selectCandidate" @record="recordDesktopCandidate" @edit="editDesktopAnswer" @dirty-state="cardDirty = $event"><template #progress><span v-if="activeTranscribe || serverAgentRunning || pendingTranscribeRecovery" class="desktop-recognition-progress" aria-label="整页识别进度" role="status">{{ transcribeReadbackPending ? '正在核对本次识别结果…' : '正在识别…' }} <button class="photo-agent-action" type="button" :disabled="cancellingTranscribe" @click="cancelTranscribe()">{{ cancellingTranscribe ? '正在停止…' : '停止整页识别' }}</button></span></template></PhotoDesktopRecord>
+      <PhotoDesktopRecord v-if="desktopPageFlow && reviewBatch" :key="reviewKey" :batch="reviewBatch" :candidate-id="candidateId" :page-id="pageId" :image-url="currentPage ? imageUrls[currentPage.id] : ''" :learning="desktopPageSolve" :learning-busy="busy || scopeBusy || pendingTranscribeRecovery || pending.length > 0 || !!saveError" @learn="(id, resume) => resumeLearning(id, !resume)" @preview-page="id => previewIndex = batch!.pages.findIndex(page => page.id === id)" :saving="recordingCandidate" :record-state="candidateId ? desktopRecords.get(candidateId)?.state : undefined" :notebooks="notebooks" :target-saving="desktopRecordTargetSaving" :target-locked="recordReadPending" @target="setDesktopRecordTarget" :error="recordErrorCandidate === candidateId ? recordError : ''" :running="serverAgentRunning || !!activeTranscribe || pendingTranscribeRecovery" @select="selectCandidate" @record="recordDesktopCandidate" @edit="editDesktopAnswer" @dirty-state="cardDirty = $event"><template #progress><span v-if="activeTranscribe || serverAgentRunning || pendingTranscribeRecovery" class="desktop-recognition-progress" aria-label="整页识别进度" role="status">{{ transcribeReadbackPending ? '正在核对本次识别结果…' : '正在识别…' }} <button class="photo-agent-action" type="button" :disabled="cancellingTranscribe" @click="cancelTranscribe()">{{ cancellingTranscribe ? '正在停止…' : '停止整页识别' }}</button></span></template></PhotoDesktopRecord>
       <PhotoBatchReview v-else :key="reviewKey" :batch="reviewBatch!" :candidate-id="candidateId" :notebooks="notebooks" :busy="busy || pendingTranscribeRecovery || !!collectionExitAction || pending.length > 0 || !!saveError" :pause-busy="busy || !!collectionExitAction || pending.length > 0 || !!saveError" :manual-single="manualSingle" :edit-request="collectionEditRequest" @pause-collection="pauseCollection" @end-collection="requestEndCollection" :simple="mode !== 'solve'" @editing="adjusting=$event" :target-locked="collectedCount > 0" :filter="reviewFilter" @select="selectCandidate" @toggle="toggleSelected" @recognize="recognize" @collect="collect" @review-whole-page="reviewWholePage" @complete-reviewed="completeReviewed" @continue="resumeCapture" @recrop="stage='crop'" @target="setTarget" @create-notebook="createNotebook" @save-card="saveCard" @learn="confirmLearning" @resume="resumeLearning" @verify="confirmForCollection" @solve="directSolve" @structure="changeStructure" @regions="(id, regions) => queue(id, { regions })" @reorder="reorderQuestions" @filter="setReviewFilter" @dirty-state="cardDirty=$event" />
       <button v-if="manualSingle && collectedCount > 0 && currentCandidate?.status !== 'collected'" type="button" :disabled="busy || !!pending.length || !!saveError || cardDirty" @click="discardCurrent">放弃当前未收录题框</button>
     </section>
@@ -327,6 +327,12 @@ const desktopPageSolve = computed(() => mode.value === 'teacher' && batch.value?
 const desktopPageFlow = computed(() => desktopRecordFlow.value || desktopPageSolve.value)
 const recordingCandidate = ref<string | null>(null), recordErrorCandidate = ref<string | null>(null), recordError = ref('')
 const desktopRecordTargetSaving = ref(false)
+// Keep the exact write identity until a batch read resolves it. A reconnect can only read.
+const desktopRecords = reactive(new Map<string, {
+  revision: number; batchRevision: number; notebookId: BatchView['targetNotebookId']
+  requestId: string; state: 'unknown' | 'saved' | 'retry'
+}>())
+const recordReadPending = computed(() => [...desktopRecords.values()].some(intent => intent.state !== 'retry'))
 let desktopRevisionIntent: {
   batchId: string
   batchRevision: number
@@ -431,7 +437,24 @@ function setBatch(view: BatchView, traceId?: string) {
   const responseTraceId = traceId || photoResponseTrace(view)
   const finishRender = responseTraceId ? beginPhotoStep('batch_vue_flush', responseTraceId) : () => {}
   const firstLoad = batch.value?.id !== view.id
-  if (firstLoad) desktopRevisionIntent = null
+  if (firstLoad) {
+    desktopRevisionIntent = null
+    desktopRecords.clear()
+    recordingCandidate.value = null
+    recordErrorCandidate.value = null
+    recordError.value = ''
+  } else if (desktopRecords.size && view.revision >= batch.value!.revision) {
+    for (const [id, intent] of desktopRecords) {
+      const item = view.candidates.find(candidate => candidate.id === id)
+      if (!item || item.savedQuestionId || item.wrongQuestionId || item.revision !== intent.revision ||
+          view.targetNotebookId !== intent.notebookId || view.status !== 'draft' || item.revisionNeedsReview) {
+        desktopRecords.delete(id)
+        if (recordErrorCandidate.value === id) {
+          recordError.value = item?.savedQuestionId || item?.wrongQuestionId ? '' : '题目或目标错题本已更新，请核对后重新录入。'
+        }
+      }
+    }
+  }
   if (firstLoad && mobileQuestionView.value) { mobileSolveEdit.value = false; mobilePagePicks.clear(); mobileAnswerRevisions.clear(); lastMobileAttempt = '' }
   if (firstLoad) { recognizedCandidate.value = null; recognizingCandidateId.value = null; recognitionSyncPending.value = false; collectionReceipt.value = null; collectionReviewOpen.value = false; collectionProblems.value = []; collectionAttempted.value = false; collectionEditRequest.value = undefined; collectionExitAction.value = null; collectionExitError.value = ''; endCollectionVisible.value = false; endCollectionIntent = null; collectionExitGeneration++ }
   if (firstLoad) { reviewFilter.value = view.viewState?.filter || 'all'; pageId.value = view.viewState?.pageId || pageId.value; candidateId.value = typeof route.query.candidate === 'string' ? route.query.candidate : view.viewState?.selectedCandidateId || null }
@@ -786,46 +809,98 @@ async function editDesktopAnswer(id: string, answer: string, confirmProtectedRev
     } catch { recordError.value = '修改结果暂未确认，请稍后刷新查看。' }
   } finally { if (!disposed && captureIdentityCurrent()) recordingCandidate.value = null }
 }
+async function checkDesktopRecords(batchId: string) {
+  const view = await photoStudyApi.batch(batchId)
+  if (disposed || !captureIdentityCurrent() || batch.value?.id !== batchId || view.id !== batchId ||
+      view.revision < batch.value.revision || hasLocalChanges() || desktopRecordTargetSaving.value) return false
+  setBatch(view)
+  if (uncertainViewBatch === batchId) {
+    uncertainViewBatch = null
+    if (error.value.startsWith('查看位置未保存')) error.value = ''
+  }
+  for (const [id, intent] of desktopRecords) {
+    if (intent.state === 'saved') continue
+    intent.state = 'retry'
+    if (recordErrorCandidate.value === id) recordError.value = '尚未查到这道题的录入记录，请重试录入。'
+  }
+  if (!recordReadPending.value && viewPending.value) scheduleViewState()
+  return true
+}
+async function resumeDesktopRecords() {
+  if (disposed || !captureIdentityCurrent() || !desktopRecordFlow.value || recordingCandidate.value ||
+      !batch.value || hasLocalChanges() || desktopRecordTargetSaving.value) return
+  const waiting = [...desktopRecords].find(([, intent]) => intent.state !== 'retry')
+  if (!waiting) return
+  const [id] = waiting
+  recordingCandidate.value = id
+  const batchId = batch.value.id
+  try { await checkDesktopRecords(batchId) }
+  catch {
+    if (!disposed && captureIdentityCurrent() && batch.value?.id === batchId && recordErrorCandidate.value === id) {
+      recordError.value = '暂时无法同步，请稍后再核对。'
+    }
+  }
+  finally { if (recordingCandidate.value === id) recordingCandidate.value = null }
+}
+onMounted(() => window.addEventListener('online', resumeDesktopRecords))
+onUnmounted(() => window.removeEventListener('online', resumeDesktopRecords))
 async function recordDesktopCandidate(id: string, confirmCorrectedSource: boolean, revision: number) {
   if (desktopRecordTargetSaving.value) return
   if (confirmCorrectedSource) return submitDesktopRevision(id, revision, null)
-  if (recordingCandidate.value || !batch.value || !captureIdentityCurrent()) return
+  if (recordingCandidate.value || !batch.value || !captureIdentityCurrent() || hasLocalChanges()) return
   const displayed = batch.value.candidates.find(item => item.id === id)
   if (!displayed || displayed.revision !== revision || displayed.savedQuestionId || displayed.wrongQuestionId || displayed.revisionNeedsReview) return
   const batchId = batch.value.id, notebookId = batch.value.targetNotebookId
   const stillCurrent = () => !disposed && captureIdentityCurrent() && batch.value?.id === batchId
+  const outstanding = desktopRecords.get(id)
+  if (outstanding && outstanding.state !== 'retry') return resumeDesktopRecords()
   recordingCandidate.value = id; recordErrorCandidate.value = id; recordError.value = ''
   try {
-    if (!await waitForViewSave() || !stillCurrent()) return
-    const snapshot = batch.value!
+    if (!await waitForViewSave(batchId) || !stillCurrent()) return
     const record = async (view: BatchView) => {
       const current = view.candidates.find(item => item.id === id)
       if (current?.savedQuestionId || current?.wrongQuestionId) return
-      if (!current || current.revisionNeedsReview || current.revision !== displayed.revision || view.targetNotebookId !== notebookId || view.status !== 'draft') {
+      if (!current || current.revisionNeedsReview || current.revision !== revision || view.targetNotebookId !== notebookId || view.status !== 'draft') {
         throw new Error('题目内容已更新，请核对后重新录入。')
       }
-      await photoStudyApi.recordCandidate(current, view, crypto.randomUUID())
+      // The server fingerprints both revisions. A changed batch needs a new command.
+      const previous = desktopRecords.get(id)
+      const requestId = previous && previous.batchRevision === view.revision && previous.revision === revision &&
+        previous.notebookId === notebookId ? previous.requestId : crypto.randomUUID()
+      desktopRecords.set(id, { revision, batchRevision: view.revision, notebookId, requestId, state: 'unknown' })
+      const result = await photoStudyApi.recordCandidate(current, view, requestId)
+      const intent = desktopRecords.get(id)
+      if (stillCurrent() && intent?.requestId === requestId && result.candidateId === id && result.savedQuestionId) {
+        intent.state = 'saved'
+      }
     }
+    const snapshot = batch.value!
     try { await record(snapshot) }
     catch (cause) {
-      if ((cause as { response?: { status?: number } }).response?.status !== 409) throw cause
-      const fresh = await photoStudyApi.batch(batchId)
-      if (!stillCurrent()) return
-      if (fresh.revision <= snapshot.revision) throw cause
-      setBatch(fresh)
+      if ((cause as { response?: { status?: number } }).response?.status !== 409 || !stillCurrent()) throw cause
+      if (!await checkDesktopRecords(batchId) || !stillCurrent() || batch.value!.revision <= snapshot.revision) throw cause
+      if (!desktopRecords.has(id)) return
       await record(batch.value!)
     }
-    const view = await photoStudyApi.batch(batchId)
-    if (stillCurrent() && view.revision >= batch.value!.revision) setBatch(view)
+    if (stillCurrent()) await checkDesktopRecords(batchId)
   } catch (cause) {
-    try {
-      const view = await photoStudyApi.batch(batchId)
-      if (!disposed && captureIdentityCurrent() && batch.value?.id === batchId) {
-        if (view.revision >= batch.value.revision) setBatch(view)
-        if (!view.candidates.some(item => item.id === id && (item.savedQuestionId || item.wrongQuestionId))) recordError.value = photoError(cause)
-      }
-    } catch { recordError.value = '录入结果暂未确认，请稍后刷新查看。' }
-  } finally { if (!disposed && captureIdentityCurrent()) recordingCandidate.value = null }
+    if (!stillCurrent()) return
+    const status = (cause as { response?: { status?: number } }).response?.status
+    if (navigator.onLine && await checkDesktopRecords(batchId).catch(() => false)) {
+      if (!stillCurrent()) return
+      const state = desktopRecords.get(id)?.state
+      const item = batch.value!.candidates.find(candidate => candidate.id === id)
+      if (status && state === 'retry') recordError.value = photoError(cause)
+      if (!state && !item?.savedQuestionId && !item?.wrongQuestionId && !recordError.value) recordError.value = photoError(cause)
+    }
+  } finally {
+    if (stillCurrent()) {
+      const state = desktopRecords.get(id)?.state
+      if (state === 'unknown') recordError.value = '录入结果尚未确认，联网后会自动核对。'
+      if (state === 'saved') recordError.value = '已录入，题目状态暂未同步。请核对进度。'
+      recordingCandidate.value = null
+    }
+  }
 }
 async function transcribePages(pageIds: string[], selectedRecoveryPage?: string) {
   const generation = ++transcribeGeneration, batchId = batch.value!.id
@@ -850,13 +925,32 @@ async function transcribePages(pageIds: string[], selectedRecoveryPage?: string)
     let previewShown = false, resolvePreviewVisible: (() => void) | undefined
     const previewVisible = new Promise<void>(resolve => { resolvePreviewVisible = resolve })
     activity.value = `正在识别第 ${batch.value.pages.findIndex(item => item.id === id) + 1} 页全部题目…`
+    let closed = false
     try {
-      let progressReads = Promise.resolve()
-      const onCandidate = desktopPageFlow.value ? () => {
-        progressReads = progressReads.then(async () => {
-          const fresh = await photoStudyApi.batch(batchId)
-          if (!disposed && generation === transcribeGeneration && batch.value?.id === batchId && captureIdentityCurrent() && fresh.revision >= batch.value.revision) setBatch(fresh)
-        }).catch(() => { /* Final response or a later refresh remains authoritative. */ })
+      let reading = false, queued = false
+      const current = () => !closed && !disposed && generation === transcribeGeneration && batch.value?.id === batchId
+        && activeTranscribe.value?.requestId === intent.requestId && captureIdentityCurrent()
+      // One active read plus at most one pending refresh. The final frame supersedes both.
+      const refresh = async () => {
+        if (reading) { queued = true; return }
+        reading = true
+        do {
+          queued = false
+          try {
+            const fresh = await photoStudyApi.batch(batchId)
+            if (current() && fresh.id === batchId && fresh.revision >= batch.value!.revision) setBatch(fresh)
+          } catch { /* The next notification or terminal view can recover this read. */ }
+        } while (queued && current())
+        reading = false
+      }
+      const onCandidate = desktopPageFlow.value ? (candidateId: string, snapshot?: BatchView) => {
+        if (!current()) return
+        if (snapshot && snapshot.id === batchId && snapshot.revision >= batch.value!.revision
+          && Array.isArray(snapshot.pages) && snapshot.pages.some(page => page.id === id && page.agent?.requestId === intent.requestId
+            && page.agent.visibleCandidateIds?.includes(candidateId))
+          && Array.isArray(snapshot.candidates) && snapshot.candidates.some(item => item.id === candidateId && item.source?.pageId === id)) {
+          setBatch(snapshot)
+        } else void refresh()
       } : undefined
       const view = await (photoStreamPreviewEnabled() || onCandidate ? transcriptionStream.run(id, intent.revision, intent.requestId, (content, first) => {
         if (disposed || generation !== transcribeGeneration || batch.value?.id !== batchId || !captureIdentityCurrent()) return
@@ -884,7 +978,7 @@ async function transcribePages(pageIds: string[], selectedRecoveryPage?: string)
           checkPreviewVisibility()
         }
       }, intent.endAcquisition, attemptTraceId, onCandidate, desktopPageFlow.value ? pageScopes[id] || page?.agent?.region : undefined) : photoStudyApi.transcribe(id, intent.revision, intent.requestId, attemptTraceId))
-      await progressReads
+      closed = true
       if (disposed || generation !== transcribeGeneration || batch.value?.id !== batchId || !captureIdentityCurrent()) return
       if (transcriptionPreview.value && document.visibilityState === 'visible') {
         await nextTick()
@@ -907,6 +1001,7 @@ async function transcribePages(pageIds: string[], selectedRecoveryPage?: string)
         break
       }
     } catch (cause) {
+      closed = true
       if (disposed || generation !== transcribeGeneration || batch.value?.id !== batchId || !captureIdentityCurrent()) return
       error.value = photoError(cause)
       const waitError = cause as { kind?: string; code?: string } | undefined
@@ -1197,7 +1292,7 @@ function scheduleViewState() {
   if (!viewSavePromise && !busy.value && sameViewState(currentViewState(), batch.value.viewState)) { viewPending.value = false; if (viewTimer) clearTimeout(viewTimer); viewTimer = null; return }
   viewPending.value = true
   if (viewTimer) clearTimeout(viewTimer)
-  viewTimer = setTimeout(() => { viewTimer = null; if (busy.value || recordingCandidate.value || scopeBusy.value || pendingTranscribeRecovery.value || hasLocalChanges()) scheduleViewState(); else void persistViewState() }, 700)
+  viewTimer = setTimeout(() => { viewTimer = null; if (recordReadPending.value) return; if (busy.value || recordingCandidate.value || scopeBusy.value || pendingTranscribeRecovery.value || hasLocalChanges()) scheduleViewState(); else void persistViewState() }, 700)
 }
 function selectPage(id: string) { if (cardDirty.value && currentCandidate.value?.source && id !== pageId.value) return; pageId.value = id
   if (!currentCandidate.value || !photoCandidateOnPage(currentCandidate.value, id)) {
@@ -1549,7 +1644,7 @@ async function setDesktopRecordTarget(id: number) {
   finally { desktopRecordTargetSaving.value = false }
 }
 function desktopRecordTargetBlocked() {
-  return !desktopRecordFlow.value || recordingCandidate.value || scopeBusy.value || serverAgentRunning.value || !!activeTranscribe.value || pendingTranscribeRecovery.value
+  return !desktopRecordFlow.value || recordReadPending.value || recordingCandidate.value || scopeBusy.value || serverAgentRunning.value || !!activeTranscribe.value || pendingTranscribeRecovery.value
 }
 async function setTarget(id: number | null) { if (!await waitForViewSave()) return; if (!batch.value || busy.value || pending.length || saveError.value || collectedCount.value || (desktopRecordTargetSaving.value && desktopRecordTargetBlocked())) return; busy.value = true; try { const view = await photoStudyApi.target(batch.value, id); setBatch(view); await updateRoute(view) } catch (cause) { error.value = photoError(cause) } finally { busy.value = false } }
 async function createNotebook(name: string) { if (!await waitForViewSave()) return; if (busy.value || pending.length || saveError.value || collectedCount.value) return; busy.value = true; try { const book = await photoStudyApi.createNotebook(name); notebooks.value = [...notebooks.value, book]; if (batch.value) { const view = await photoStudyApi.target(batch.value, book.id); setBatch(view); await updateRoute(view) } } catch (cause) { error.value = photoError(cause) } finally { busy.value = false } }
@@ -1736,7 +1831,7 @@ async function goNotebook(viewConfirmedResults: unknown = false) {
   if (disposed || !captureIdentityCurrent()) return
   const receipt = collectionReceipt.value
   const ids = [...new Set([...(batch.value?.candidates.filter(item => item.status === 'collected' && item.wrongQuestionId).map(item => item.wrongQuestionId!) || []), ...(receipt && receipt.batchId === batch.value?.id ? receipt.results.filter(item => item.wrongQuestionId && !item.error).map(item => item.wrongQuestionId!) : [])])]
-  const hasSavedQuestion = batch.value?.candidates.some(item => item.savedQuestionId) || receipt && receipt.batchId === batch.value?.id && receipt.results.some(item => item.savedQuestionId && !item.error)
+  const hasSavedQuestion = [...desktopRecords.values()].some(intent => intent.state === 'saved') || batch.value?.candidates.some(item => item.savedQuestionId) || receipt && receipt.batchId === batch.value?.id && receipt.results.some(item => item.savedQuestionId && !item.error)
   const target = { path: '/student/wrong-book', query: { book: 'list', status: hasSavedQuestion ? (ids.length ? 'all' : 'saved') : 'pending', collected: ids.length ? ids.join(',') : undefined, notebook: batch.value?.targetNotebookId ? String(batch.value.targetNotebookId) : undefined } }
   if (viewConfirmedResults === true && receipt && receipt.batchId === batch.value?.id && receipt.pendingRead && collectionSavedCount.value && !busy.value && !saving.value && !saveError.value && !hasLocalChanges()) {
     // Viewing a confirmed record does not promise that the current position saved.

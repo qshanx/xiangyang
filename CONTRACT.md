@@ -129,7 +129,7 @@ Gateway 的 `AI_GATEWAY_MODEL_ROUTES` direct 路由新增可选布尔 `disableTh
 
 `POST /student/photo-study/candidates/:id/record` 复用 `photo-agent-contract.ts` 的 `PHOTO_RECORD_COMMAND_SCHEMA` 和 `PHOTO_SAVED_RESULT_SCHEMA`。对已持久化且属于本人的整页候选，用户显式记录时保存 `PhotoSavedQuestion`，保留原图、题面与已有判断；空白作答、未完成判断、不完整题面或模型判错均不伪造错题发生，也不以完整性作记录门槛。它不改变旧 `save-to-book` 和批量错题收录语义。请求号以本人、候选、指纹保护回放，候选及批次版本、目标本归属需核对；重复请求不得创建重复记录。新记录由已有 `GET saved-questions` 读取。
 
-`POST /student/photo-study/pages/:id/transcribe/incremental-stream` 接受 `PHOTO_INCREMENTAL_STREAM_COMMAND_SCHEMA`（兼容既有流请求并支持可选原图像素选区）；新 `delta` 的机器形状为 `PHOTO_INCREMENTAL_DELTA_SCHEMA`，只通知已持久化 candidateId，客户端读取本人批次取得权威数据。最终 `done` 仍返回 BatchView；版本 3 的 Page agent 以可选 `visibleCandidateIds` 标识当前运行已识别的候选，避免上次范围中已录入的题混入当前展示；`region` 记录当前范围。旧 `transcribe/stream` 的预览和原子行为不变。
+`POST /student/photo-study/pages/:id/transcribe/incremental-stream` 接受 `PHOTO_INCREMENTAL_STREAM_COMMAND_SCHEMA`（兼容既有流请求并支持可选原图像素选区）；新 `delta` 的机器形状为 `PHOTO_INCREMENTAL_DELTA_SCHEMA`，默认只通知已持久化 candidateId，客户端读取本人批次取得权威数据。携带请求头 `X-Photo-First-Batch: 1` 时，首条候选通知可附带 `firstBatch`，由服务端按本人权限读取与批次查询相同的 BatchView。客户端校验批次、页面、请求、候选和版本后使用。旧服务端、首读失败或 100 毫秒内未返回时按原方式回读。后续通知合并在途读取，终态到达后停止应用进度读取。最终 `done` 仍返回 BatchView；版本 3 的 Page agent 以可选 `visibleCandidateIds` 标识当前运行已识别的候选，避免上次范围中已录入的题混入当前展示；`region` 记录当前范围。旧 `transcribe/stream` 的预览和原子行为不变。
 
 `incremental-stream` 在带有效 `X-Photo-Trace` 的诊断请求中，另发符合 `PHOTO_TIMING_DELTA_SCHEMA` 的空正文 `delta`，仅包含白名单阶段耗时。首候选结构校验、持久化后通知与最终结果分别可观测。旧客户端可忽略空正文；关掉诊断即保持原有响应，诊断不表示候选已收录。
 
@@ -190,6 +190,8 @@ Gateway 的 `AI_GATEWAY_MODEL_ROUTES` direct 路由新增可选布尔 `disableTh
 拍题填空变式作答（#1471）在本人的学习快照和历史中，为 `dialoguePractice.rounds[].responses[]` 与能唯一绑定该作答的学生消息返回可选字段 `acceptedAt`（UTC ISO 8601）。它记录服务端首次校验并保存该次 `dialogue_answer` 的时间。同请求继续处理或重放沿用原时间，学生主动另交一份答案使用新请求和新时间。仅保存作答尚未判分时，时间不代表已评分或可以完成。客户端传入的时间无效，旧记录缺时间或无法确认归属时省略该字段，不回填。
 
 原 coaching 快照的 `dialoguePractice.rounds[].responses[]` 在 `{answer,verdict,feedback}` 上追加可选 `requestId`，来自该次已保存评估，不暴露题目参考答案、rubric 或内部收据。既有所有权、版本与暂停协议不变。暂停可以消费未评估请求并保存用户消息，但没有对应 response，因此消息或 pending 消失不构成评估完成证据。
+
+拍题辅导出题和换题（#1543）在联网或刷新后回读同一会话。出题请求号与已保存的题卡编号匹配时恢复该题，仍在处理时有限回读，不自动补发。已保存同请求的讨论消息但没有新卡时保留服务端说明和原有题卡。未送达时由学生明确重试原请求。暂停出题不把换题指令当成原题作答草稿，不影响真实作答的暂停恢复。换题与难度快捷操作保留未发送的追问和附件。
 
 题卡恢复在接受快照后按当前待确认 `dialogue_answer` 的题号和字符串 requestId 匹配真实评估：开放题仅清除已评估的本次草稿；关闭题显示权威最后一次答案。暂停 intent 在本地保留被替换作答的最小题号/requestId，另以可选 `fromComposer:true` 标记明确公共输入来源；同一请求已评估时清空已提交公共文字并显式持久化空草稿，独立聊天及来源未知的旧作答/暂停记录保守保留。作答 intent 的本地 `preserveComposer` 使用三态：true 为卡内，false 为明确公共框，缺字段为旧版未知；持久化/恢复保留显式布尔值，不能将缺字段推断成公共框。未知来源重试结构化题的安全讨论快照只恢复题卡，不将旧答灌入公共框。上述本地元数据不进入 HTTP body，刷新后仍能核对暂停预读与提交之间完成的评估。同文不同请求与缺少旧字段均不据此清除。旧客户端忽略增量字段，新客户端对缺字段保守保留，无数据库迁移或历史回填；先更新后端或同步更新，回滚先前端后后端。
 
