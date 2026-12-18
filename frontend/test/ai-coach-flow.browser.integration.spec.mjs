@@ -518,6 +518,10 @@ test('完成后的消息身份不会影响下一轮生成状态', { skip: skipRe
     await secondReady
     assert.equal(await page.$eval('.send-btn', el => el.getAttribute('aria-label')), '停止回复')
     await page.click('button[aria-label="停止回复"]')
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event('online'))
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+    })
     assert.equal(await page.$eval('.message-row.assistant .msg-text', el => el.textContent.trim()), '完整回答')
     await secondRequest.respond({ status: 200, contentType: 'text/event-stream', body: 'data: {"t":"迟到回答"}\n\nevent: done\ndata: {"id":902,"createdAt":"2026-09-21T00:00:01.000Z"}\n\n' }).catch(() => {})
     await page.waitForNetworkIdle({ idleTime: 150 })
@@ -565,6 +569,95 @@ test('普通聊天在第一段输出前显示准备中，停止后不提供快�
   })
 })
 
+test('普通聊天切出页面再返回原会话，继续同一次回复并回读完成结果', { skip: skipReason, timeout: 25_000 }, async () => {
+  const requests = [], messages = []
+  let started
+  const received = new Promise(resolve => { started = resolve })
+  await withMockedCoach({ requests, messages, evidenceName: 'coach-return', intercept: request => {
+    if (!new URL(request.url()).pathname.endsWith('/31/messages/stream')) return false
+    started(request)
+    messages.push({ id: 81, role: 'user', content: '为什么要约分' },
+      { id: 82, role: 'assistant', content: '把分子和分母', contentType: 'process_pending' })
+    return true
+  } }, async (page, shot) => {
+    await page.waitForSelector('.conv-select[aria-pressed="true"]')
+    await page.type('.chat-input', '为什么要约分')
+    await page.click('.send-btn')
+    const stream = await received
+    await shot('sending')
+    await page.click('.garden-coach-home')
+    await page.waitForFunction(() => location.pathname === '/student/dashboard')
+    await shot('away')
+    await page.evaluate(() => history.back())
+    await page.waitForFunction(() => document.querySelector('.messages-area')?.textContent.includes('把分子和分母'))
+    await shot('returned')
+    assert.ok(await page.$('.stop-btn'), '原回复仍在生成，回来后可以停止')
+    await page.type('.chat-input', '下一个问题先不发')
+    Object.assign(messages[1], { content: '把分子和分母同时除以公因数。', contentType: null })
+    await stream.respond({ status: 200, contentType: 'text/event-stream',
+      body: 'data: {"t":"把分子和分母同时除以公因数。"}\n\nevent: done\ndata: {"id":82}\n\n' })
+    await page.waitForFunction(() => document.querySelector('.messages-area')?.textContent.includes('同时除以公因数') && !document.querySelector('.stop-btn'))
+    assert.equal(await page.$('.process-status'), null)
+    assert.equal(await page.$eval('.chat-input', el => el.value), '下一个问题先不发')
+    assert.equal((await page.$$('.message-row.assistant')).length, 1)
+    assert.equal(requests.filter(r => r.path.endsWith('/messages/stream')).length, 1)
+    await shot('completed')
+  })
+})
+
+test('普通聊天唤醒后只同步原会话未完成的答复，重复事件不重发问题', { skip: skipReason, timeout: 20_000 }, async () => {
+  const requests = [], messages = [{ id: 81, role: 'user', content: '什么是素数？' },
+    { id: 82, role: 'assistant', contentType: 'process_pending', content: '素数是' }]
+  await withMockedCoach({ messages, requests, evidenceName: 'coach-wake' }, async (page, shot) => {
+    await page.waitForSelector('.process-status')
+    await page.type('.chat-input', '先不发送这句')
+    await shot('pending')
+    Object.assign(messages[1], { contentType: null, content: '素数是只有两个正因数的自然数。' })
+    await page.evaluate(() => {
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+      window.dispatchEvent(new Event('online'))
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await page.waitForFunction(() => document.querySelector('.messages-area')?.textContent.includes('只有两个正因数'), { timeout: 4000 })
+    assert.equal(await page.$('.process-status'), null)
+    assert.equal(await page.$eval('.chat-input', el => el.value), '先不发送这句')
+    assert.equal(requests.filter(r => r.path.endsWith('/messages/stream')).length, 0)
+    assert.equal(requests.filter(r => r.path.endsWith('/31/messages')).length, 2)
+    await shot('completed')
+  })
+})
+
+test('普通聊天手机前台首次仍在生成，稍后自动读到完成，不覆盖追问', { skip: skipReason, timeout: 20_000 }, async () => {
+  const requests = [], messages = [{ id: 81, role: 'user', content: '为什么要通分？' },
+    { id: 82, role: 'assistant', contentType: 'process_pending', content: '通分是为了' }]
+  await withMockedCoach({ messages, requests, evidenceName: 'coach-mobile-wake',
+    viewport: { width: 390, height: 844, isMobile: true, hasTouch: true } }, async (page, shot) => {
+    await page.waitForSelector('.process-status')
+    await page.type('.chat-input', '能再举个例子吗')
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'onLine', { configurable: true, value: false })
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+      document.dispatchEvent(new Event('visibilitychange'))
+      window.dispatchEvent(new Event('offline'))
+    })
+    await shot('before')
+    messages[1].content += '让分数'
+    await page.evaluate(() => {
+      delete navigator.onLine
+      delete document.visibilityState
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await page.waitForFunction(() => document.querySelector('.messages-area')?.textContent.includes('让分数'))
+    Object.assign(messages[1], { contentType: null, content: '通分是为了让分数有相同的分母。' })
+    await page.waitForFunction(() => document.querySelector('.messages-area')?.textContent.includes('相同的分母'), { timeout: 6000 })
+    assert.equal(await page.$('.process-status'), null)
+    assert.equal(await page.$eval('.chat-input', el => el.value), '能再举个例子吗')
+    assert.equal(requests.filter(r => r.path.endsWith('/messages/stream')).length, 0)
+    assert.equal(requests.filter(r => r.path.endsWith('/31/messages')).length, 3)
+    await shot('after')
+  })
+})
+
 test('普通聊天掉线后按原请求恢复完整回答及教材引用', { skip: skipReason, timeout: 20_000 }, async () => {
   const turns = []
   const savedReply = { id: 82, createdAt: '2026-09-02T10:02:00Z', sources: [{
@@ -605,6 +698,63 @@ test('普通聊天掉线后按原请求恢复完整回答及教材引用', { ski
     assert.ok(turns[0].key)
     assert.deepEqual(turns[1], turns[0], 'reconnect reuses the original question, textbook scope and identity')
     assert.equal(await page.$$eval('.message-row.user', rows => rows.filter(row => row.textContent.includes('请讲一下三角形')).length), 1)
+  })
+})
+
+test('普通聊天重连与原轮冲突，只读匹配的消息跟到完成，不覆盖未发追问', { skip: skipReason, timeout: 20_000 }, async () => {
+  const requests = [], keys = []
+  const messages = [{ sessionId: 31, id: 77, sequence: 8, role: 'assistant', content: '上一轮结束' }]
+  const conflict = 'event: error\ndata: {"errorCode":"idempotency_conflict","message":"本次操作已保存，请刷新查看；重新提问会创建新的尝试"}\n\n'
+  await withMockedCoach({ requests, messages, evidenceName: 'coach-conflict', intercept: async request => {
+    if (!new URL(request.url()).pathname.endsWith('/31/messages/stream')) return false
+    keys.push(request.headers()['idempotency-key'])
+    if (keys.length === 1) messages.push(
+      { sessionId: 31, id: 83, sequence: 9, role: 'user', content: '什么是角平分线？' },
+      { sessionId: 31, id: 84, sequence: 10, role: 'assistant', content: '角平分线把一个角', contentType: 'process_pending' })
+    await request.respond({ status: 200, contentType: 'text/event-stream', body: keys.length === 1
+      ? 'data: {"t":"角平分线"}\n\n' : conflict })
+    return true
+  } }, async (page, shot) => {
+    await page.waitForFunction(() => document.querySelector('.messages-area')?.textContent.includes('上一轮结束'))
+    await page.type('.chat-input', '什么是角平分线？')
+    await page.click('.send-btn')
+    await page.waitForFunction(() => document.querySelector('.messages-area')?.textContent.includes('角平分线把一个角'), { timeout: 5000 })
+    await page.type('.chat-input', '怎么作图？')
+    await shot('pending')
+    Object.assign(messages.at(-1), { contentType: null, content: '角平分线把一个角分成两个相等的角。' })
+    await page.waitForFunction(() => document.querySelector('.messages-area')?.textContent.includes('两个相等的角'), { timeout: 6000 })
+    assert.equal(await page.$('.process-status'), null)
+    assert.equal(await page.$eval('.chat-input', el => el.value), '怎么作图？')
+    assert.equal((await page.$$('.message-row.assistant')).length, 2)
+    assert.equal(requests.filter(r => r.path.endsWith('/31/messages') && r.method === 'GET').length, 3)
+    assert.ok(keys[0])
+    assert.deepEqual(keys, [keys[0], keys[0]])
+    await shot('completed')
+  })
+})
+
+test('普通聊天同键冲突不能认领另一个同文问题的回复', { skip: skipReason, timeout: 20_000 }, async () => {
+  let sends = 0
+  const messages = [{ sessionId: 31, id: 3, sequence: 2, role: 'assistant', content: '之前的回答' }]
+  await withMockedCoach({ messages, intercept: async request => {
+    if (!new URL(request.url()).pathname.endsWith('/31/messages/stream')) return false
+    if (++sends === 2) messages.push(
+      { sessionId: 31, id: 12, sequence: 5, role: 'user', content: '什么是角平分线？' },
+      { sessionId: 31, id: 13, sequence: 6, role: 'assistant', content: '正在讨论另一轮' })
+    await request.respond({ status: 200, contentType: 'text/event-stream', body: sends === 1
+      ? 'data: {"t":"正在讨论"}\n\n' : 'event: error\ndata: {"errorCode":"idempotency_conflict"}\n\n' })
+    return true
+  } }, async page => {
+    await page.waitForFunction(() => document.querySelector('.messages-area')?.textContent.includes('之前的回答'))
+    await page.type('.chat-input', '什么是角平分线？')
+    const read = page.waitForResponse(r => new URL(r.url()).pathname.endsWith('/31/messages'), { timeout: 5000 })
+    await page.click('.send-btn')
+    await read
+    await page.waitForSelector('.process-status')
+    const area = await page.$eval('.messages-area', el => el.textContent)
+    assert.match(area, /正在讨论/)
+    assert.doesNotMatch(area, /另一轮/)
+    assert.equal(sends, 2)
   })
 })
 
@@ -754,18 +904,25 @@ for (const streamBody of ['', 'data: {"t":"半截回答"}\n\n']) {
 async function withMockedCoach(options, verify) {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox', ...(options.setupVoice ? voiceBrowserArgs : [])] })
+  const dir = options.evidenceName && process.env.INVARIANT_EVIDENCE_DIR
+  let recording
   try {
     const page = await browser.newPage()
-    await page.setViewport({ width: 1440, height: 1000 })
+    await page.setViewport(options.viewport ?? { width: 1440, height: 1000 })
     await options.setupVoice?.(page)
     await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'ai-coach-flow-test'))
     await page.setRequestInterception(true)
     page.on('request', request => void mockApi(request, options))
     await page.goto(`${baseUrl}/student/ai-teacher${options.route ?? '?session=31'}`, { waitUntil: 'domcontentloaded', timeout: 15_000 })
     await page.waitForSelector('.input-area', { timeout: 15_000 })
-    await verify(page)
+    if (dir) recording = await page.screencast({ path: join(dir, options.evidenceName + '.webm'), ffmpegPath: process.env.FFMPEG_PATH || 'ffmpeg' })
+    await verify(page, async stage => {
+      if (!dir) return
+      await new Promise(resolve => setTimeout(resolve, 500))
+      await page.screenshot({ path: join(dir, options.evidenceName + '-' + stage + '.png') })
+    })
   } catch (error) { await captureCoreFailure(browser, 'ai-coach-flow').catch(() => {}); throw error } finally {
-    await browser.close()
+    try { await recording?.stop() } finally { await browser.close() }
   }
 }
 

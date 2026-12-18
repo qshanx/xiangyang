@@ -784,6 +784,158 @@ for (const serverOnly of [false, true]) test('变式出题有进度，刷新后�
  } finally { await browser.close() }
 })
 
+for (const scenario of ['rapid', 'late', 'ungraded', 'wake', 'hanging', 'stop']) test('变式换题与追问恢复 · ' + scenario, { skip: !base || !chrome, timeout: 30000 }, async () => {
+ const { default: puppeteer } = await import('puppeteer-core')
+ const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+ let recording
+ try {
+  const page = await browser.newPage()
+  const sid = '15431543-1543-4543-8543-154315431546'
+  const mobile = ['wake','hanging','stop'].includes(scenario)
+  const evidence = process.env.PHOTO_CARD_EVIDENCE_DIR
+  const shot = async name => {
+   if (evidence) await page.screenshot({path:join(evidence,`practice-${scenario}-${name}.png`)})
+  }
+  if (evidence) await mkdir(evidence,{recursive:true})
+  await page.setViewport(mobile ? {width:390,height:844,isMobile:true,hasTouch:true} : {width:1440,height:900})
+  await page.evaluateOnNewDocument(() => {
+   localStorage.setItem('xy-token', 'e30.' + btoa(JSON.stringify({ sub: 1543, activeRole: 'student' })) + '.synthetic')
+   localStorage.setItem('xy-role', 'student')
+  })
+  const round = (id,n=0) => ({ id, prompt: `求 x + ${2+n} = 8 的解。`, responseMode: 'open', options: [], multiple: false, closed: false, responses: [] })
+  const state = { sessionId:sid, wrongQuestionId:null, version:1, phase:'practice', viewPhase:'practice',
+   question:{title:'一元一次方程',hasSourceImage:false}, messages:[{role:'assistant',roundId:'first',content:'试试看。'}],
+   dialoguePractice:{status:'active',rounds:[round('first')]} }
+  let checks = 0, ready = false
+  const posts = []
+  function finish(body) {
+   if (body.action === 'dialogue_adjust') {
+    state.dialoguePractice.rounds.at(-1).closed = true
+    state.dialoguePractice.rounds.push(round(body.requestId,posts.length))
+   }
+   state.messages.push({role:'user',requestId:body.requestId,content:body.message},
+    {role:'assistant',content:'先把等式两边都减去二。',...(!mobile ? {roundId:body.requestId} : {})})
+   delete state.dialoguePending
+   state.version++
+  }
+  await page.setRequestInterception(true)
+  page.on('request', req => {
+   const path = new URL(req.url()).pathname
+   if (!path.startsWith('/api/')) return req.continue()
+   const reply = (value,status=200) => req.respond({status,contentType:'application/json',body:JSON.stringify(value)})
+   if (path === '/api/auth/me') return reply({activeRole:'student',availableRoles:['student']})
+   if (path.endsWith('/coaching/action')) {
+    const body = JSON.parse(req.postData())
+    posts.push(body)
+    if (scenario === 'rapid') { finish(body); return reply(state) }
+    if (scenario === 'ungraded') {
+     state.version++
+     state.dialoguePractice.draftAnswer = body.message
+     state.messages.push({role:'user',requestId:body.requestId,roundId:body.questionId,content:body.message},
+      {role:'assistant',content:'暂时不能判定，已保留你的作答。'})
+    }
+    if (scenario === 'hanging' || scenario === 'stop') return
+    return reply({message:'网关超时'},504)
+   }
+   if (path.endsWith('/coaching') && posts.length && state.version === 1) {
+    checks++
+    const {action,message,requestId} = posts[0]
+    if (mobile) {
+     if (ready) finish(posts[0])
+     else state.dialoguePending = {action,message,requestId}
+    } else if (checks === 1) return reply({},503)
+    else if (checks === 3) state.dialoguePending = {action,message,requestId}
+    else if (checks === 4) finish(posts[0])
+   }
+   return reply(path.endsWith('/coaching') ? state : null)
+  })
+  const composer = 'textarea[aria-label="给教练的消息"]'
+  const active = '[data-practice-round] textarea[aria-label="题卡答案"]:not(:disabled)'
+  const change = () => page.evaluate(() => [...document.querySelectorAll('.practice-actions button')].find(b => b.textContent.trim() === '再练一道').click())
+  await page.goto(`${base}/student/photo-study/sessions/${sid}`)
+  await page.waitForSelector(active)
+  if (evidence && !mobile) recording = await page.screencast({path:join(evidence,`practice-${scenario}.webm`),fps:12,overwrite:true})
+  await page.type(active,'6')
+  await page.type(composer,'移项为什么要变号')
+  await shot('before')
+  if (scenario === 'ungraded') {
+   await page.click('[data-practice-round] button.primary')
+   await page.waitForFunction(()=>document.querySelector('.conversation').textContent.includes('暂时不能判定'),{timeout:3000})
+   await page.waitForSelector(active,{timeout:2000})
+   await page.reload()
+   await page.waitForSelector(active,{timeout:2000})
+   assert.equal(await page.$eval(active,n=>n.value),'6')
+   assert.equal(await page.$eval(composer,n=>n.value),'移项为什么要变号')
+   assert.equal(await page.$('.practice-feedback'),null)
+   assert.equal(await page.$eval('.learning-controls .stage-next',n=>n.disabled),true)
+   assert.deepEqual(posts.map(b=>b.action),['dialogue_answer'])
+   return
+  }
+  if (mobile) {
+   const sent = page.waitForRequest(req=>new URL(req.url()).pathname.endsWith('/coaching/action'))
+   await page.click('.composer button[type="submit"]')
+   await sent
+   if (scenario === 'wake') await page.waitForFunction(() => document.querySelector('.learning-panel > [role="status"]')?.innerText.includes('继续处理'),{timeout:3000})
+   if (scenario === 'stop') await page.click('.input-row button:not([type="submit"]):last-child')
+   assert.equal(posts[0].action,'dialogue_chat')
+   const devtools = await page.createCDPSession()
+   const other = await browser.newPage()
+   await other.bringToFront()
+   await page.waitForFunction(()=>document.hidden,{polling:50,timeout:2000})
+   await devtools.send('Page.setWebLifecycleState',{state:'frozen'})
+   ready = true
+   await devtools.send('Page.setWebLifecycleState',{state:'active'})
+   await page.bringToFront()
+   await page.waitForFunction(()=>!document.hidden,{polling:50,timeout:2000})
+   await other.close()
+   await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})))
+   if (scenario === 'stop') {
+    await page.waitForFunction(()=>document.querySelector('.learning-panel .error')?.innerText.includes('已停止等待'),{timeout:1500})
+    assert.equal(checks,0)
+    assert.equal(posts.length,1)
+    return
+   }
+   await page.waitForFunction(() => document.querySelector('.conversation').innerText.includes('先把等式两边都减去二。'),{timeout:4000})
+   await page.waitForSelector(active)
+   await shot('recovered')
+   assert.equal(await page.$eval(active,n=>n.value),'6')
+   assert.equal(await page.$eval(composer,n=>n.value),'')
+   assert.equal(posts.length,1)
+   await page.reload()
+   await page.waitForSelector(active,{timeout:4000})
+   assert.equal(await page.$eval(active,n=>n.value),'6')
+   assert.equal(posts.length,1)
+   return
+  }
+  await change()
+  const currentCard = '[data-practice-round]:not([data-practice-round="first"]) textarea:not(:disabled)'
+  if (scenario==='late') await shot('checking')
+  await page.waitForSelector(currentCard,{timeout:6000})
+  if (scenario === 'rapid') {
+   for (let i=0;i<16;i++) { await change(); await new Promise(resolve => setTimeout(resolve,45)) }
+   assert.equal(posts.length,1,'快速回包后连续点击仍只应出一道题')
+   await shot('burst')
+   await new Promise(resolve => setTimeout(resolve,550))
+   await change()
+   await page.waitForFunction(() => document.querySelectorAll('[data-practice-round]').length===3)
+   assert.equal(posts.length,2,'稍后有意换题可以继续')
+   assert.notEqual(posts[1].requestId,posts[0].requestId)
+  } else {
+   assert.equal(checks,4,'首次查询失败、早于受理、处理中、出题完成')
+   await change()
+   await new Promise(resolve => setTimeout(resolve,120))
+   assert.equal(posts.length,1,'只回读，不重复换题')
+  }
+  assert.equal(await page.$eval(composer,n=>n.value),'移项为什么要变号')
+  assert.equal(await page.$eval(currentCard,n=>n.value),'')
+  await shot('recovered')
+  await page.reload()
+  await page.waitForSelector(currentCard)
+  assert.deepEqual(await page.$$eval('[data-practice-round]',nodes=>nodes.map(n=>n.dataset.practiceRound)),['first',...posts.map(p=>p.requestId)])
+  assert.equal(await page.$eval(composer,n=>n.value),'移项为什么要变号')
+ } finally { try { await recording?.stop() } finally { await browser.close() } }
+})
+
 test('电脑版解题等待判分时说明进度，收到结果后才解锁完成', { skip: !base || !chrome, timeout: 45000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })

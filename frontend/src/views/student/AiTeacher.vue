@@ -435,7 +435,7 @@
                 <span class="source-open">查看原文 →</span>
               </button>
             </div>
-            <p v-if="msg.role === 'assistant' && msg.contentType?.startsWith('process_')" class="process-status" role="status">{{ msg.agentRetry ? '你的回答已保存，教练回复尚未完成。' : !msg.id ? (msg.contentType === 'process_stopped' ? '已停止 · 已保存现有内容，请刷新查看' : '回答未完成，请刷新查看保存结果；可重新提问重试。') : msg.contentType === 'process_stopped' ? '已停止 · 已保存现有内容' : msg.contentType === 'process_failed' ? '回答失败 · 已保存现有内容，请重新提问重试' : '回答未完成 · 已保存现有内容，可重新提问' }} <el-button v-if="msg.agentRetry && msg === messages.at(-1)" class="agent-resume" :disabled="isLoading || sessionHistoryState !== 'ready'" @click="retryAgentAnswer(msg)">继续上次回复</el-button></p>
+            <p v-if="msg.role === 'assistant' && !msg.streaming && msg.contentType?.startsWith('process_')" class="process-status" role="status">{{ msg.agentRetry ? '你的回答已保存，教练回复尚未完成。' : !msg.id ? (msg.contentType === 'process_stopped' ? '已停止 · 已保存现有内容，请刷新查看' : '回答未完成，请刷新查看保存结果；可重新提问重试。') : msg.contentType === 'process_stopped' ? '已停止 · 已保存现有内容' : msg.contentType === 'process_failed' ? '回答失败 · 已保存现有内容，请重新提问重试' : '回答未完成 · 已保存现有内容，可重新提问' }} <el-button v-if="msg.agentRetry && msg === messages.at(-1)" class="agent-resume" :disabled="isLoading || sessionHistoryState !== 'ready'" @click="retryAgentAnswer(msg)">继续上次回复</el-button></p>
             <div v-if="msg.role === 'assistant' && !msg.streaming && !msg.contentType?.startsWith('process_')" class="answer-actions">
             <button v-if="!hasLearningRoundContext" class="quote-reply-button" type="button" :disabled="isLoading || coachSession.olderHistoryState.value === 'loading'" title="选中回答里的文字，再点此处追问" @mousedown.prevent @click="quoteReply(i)">{{replySelection?.index === i ? '解释选中内容' : '引用追问'}}</button>
             <div v-if="msg.answerRef" class="answer-feedback" aria-label="回答反馈">
@@ -762,7 +762,7 @@ import request from '@/api/request'
 import { createCoachConnection } from './coach-connection'
 import { createCoachPreview } from './coach-preview'
 import CoachAttachmentImage from './components/CoachAttachmentImage.vue'
-import { sendChatTurn, ChatTurnTimeoutError } from '@/modules/chat-turn'
+import { sendChatTurn, ChatTurnTimeoutError, ChatTurnConflictError, pendingOrdinaryReply, startOrdinaryReply } from '@/modules/chat-turn'
 import { createCoachLatency, type CoachLatency } from '@/modules/ai-coach-latency'
 import { beginPracticeTiming, trackRenderTiming, beginViewRender } from '@/modules/product-analytics'
 import { learningProjectsApi, type LearningProject } from '@/api/learning-projects'
@@ -1741,7 +1741,11 @@ const connection = createCoachConnection({
       if (!sessions.value.some(session => session.id === target)) return false
       await switchSession(target, true)
       if (signal.aborted || currentSessionId.value !== target || sessionHistoryState.value !== 'ready') return false
-    } else if (sessionHistoryState.value !== 'ready') return false
+    } else {
+      if (sessionHistoryState.value !== 'ready') return false
+      await refreshPendingReply()
+      if (!stillSelected()) return false
+    }
     dataLoadError.value = false
     return true
   },
@@ -2406,6 +2410,8 @@ async function switchSession(id: number, preserveRouteContext = false) {
   ++conversationNavigationVersion
   replySelection.value = null
   saveComposerDraft()
+  // Capture before the read: the stream may finish while its pending page is in flight.
+  const pendingReply = pendingOrdinaryReply(id)
   const history = coachSession.open(id).then(loaded => ({ loaded, error: false }), () => ({ loaded: false, error: true }))
   mobileHistoryOpen.value = false
   invalidateGoalSuggestion()
@@ -2421,7 +2427,11 @@ async function switchSession(id: number, preserveRouteContext = false) {
     const result = await history
     if (currentSessionId.value !== id) return
     if (result.error) dataLoadError.value = true
-    if (result.loaded) scrollToBottom(true)
+    if (result.loaded) {
+      if (pendingReply && !isLoading.value) void followOrdinaryReply(id, pendingReply)
+      else schedulePendingReply()
+      scrollToBottom(true)
+    }
   } catch {
     if (currentSessionId.value === id) dataLoadError.value = true
   }
@@ -2521,7 +2531,10 @@ async function deleteSession(id: number) {
   if (currentSessionId.value === id) invalidateGoalSuggestion()
   try {
     const result = await coachSession.remove(id)
-    if (result) composer.forget(`session:${id}`)
+    if (result) {
+      pendingOrdinaryReply(id)?.stop()
+      composer.forget(`session:${id}`)
+    }
     if (result && result.removedCurrent && currentSessionId.value === null) selectedKBs.value = []
   } catch {
     ElMessage.error('删除对话失败，请重试')
@@ -2532,8 +2545,10 @@ async function clearAllSessions() {
   if (!confirm('⚠️ 确定要清空所有AI历史对话和记忆吗？此操作不可恢复！')) return
   invalidateGoalSuggestion()
   try {
+    const ids = sessions.value.map(session => session.id)
     const d = await coachSession.clear()
     if (!d) return
+    ids.forEach(id => pendingOrdinaryReply(id)?.stop())
     composer.forgetSessions()
     selectedKBs.value = []
     ElMessage.success(d.message || '已清空所有对话')
@@ -2561,12 +2576,110 @@ function handleKeydown(e: KeyboardEvent) {
 }
 
 let agentHistoryRevision = 0
-async function syncAgentHistory() {
+let refreshingReply: { message: object; read: Promise<void> } | undefined
+let replyTimer: number | undefined
+
+// A read right after waking up can race the final server write. Limit follow-ups
+// so an abandoned process_pending row cannot keep polling indefinitely.
+function schedulePendingReply(attempt = 0) {
+  clearTimeout(replyTimer)
+  const last = messages.value.at(-1)
+  if (attempt >= 3 || last?.contentType !== 'process_pending' || isLoading.value) return
+  replyTimer = window.setTimeout(() => {
+    if (messages.value.at(-1) === last && document.visibilityState === 'visible' && navigator.onLine) {
+      void refreshPendingReply(undefined, attempt + 1).catch(() => { /* Connection recovery owns failed reads. */ })
+    }
+  }, 2000 * 2 ** attempt)
+}
+
+// A same-key reconnect can race the original write before SSE returns a message ID.
+// History does not expose request keys. Only accept one new pair after the known
+// tail, with matching input, attachments and sequence. Never guess by text alone.
+function findPendingReply(id: number, local: any[], rows: any[]) {
+  const last = local.at(-1)
+  if (last.id) return rows.find(row => row.id === last.id && row.role === 'assistant'
+    && (row.sessionId == null || row.sessionId === id) && (last.sequence == null || row.sequence === last.sequence))
+  const previous = local.at(-3), question = local.at(-2)
+  const anchor = rows.at(-3), savedQuestion = rows.at(-2), savedReply = rows.at(-1)
+  if (!last.traceId || question?.role !== 'user' || savedQuestion?.role !== 'user' || savedReply?.role !== 'assistant'
+    || savedQuestion.sessionId !== id || savedReply.sessionId !== id || savedQuestion.content !== question.content
+    || !Number.isSafeInteger(savedReply.id) || savedReply.id <= 0 || !Number.isSafeInteger(savedQuestion.sequence)
+    || savedReply.sequence !== savedQuestion.sequence + 1) return
+  if (previous ? !previous.id || anchor?.id !== previous.id || anchor.sessionId !== id
+    || (previous.sequence != null && previous.sequence !== anchor.sequence)
+    || savedQuestion.sequence !== anchor.sequence + 1 : anchor || savedQuestion.sequence !== 1) return
+  const attachments = (files: any[] | null | undefined) => JSON.stringify((files ?? []).map(file =>
+    [file.type, file.url, file.fileName, file.mimeType, file.size]))
+  if (attachments(question.attachments) === attachments(savedQuestion.attachments)) return savedReply
+}
+
+async function refreshPendingReply(following?: () => boolean, attempt = 0) {
+  const id = currentSessionId.value, target = messages.value, last = target.at(-1)
+  if (!id || routedCoachDisposed || (!following && isLoading.value) || last?.role !== 'assistant'
+    || last.contentType !== 'process_pending') return
+  if (refreshingReply && refreshingReply.message === last) return refreshingReply.read
+  const epoch = captureSessionEpoch(), revision = agentHistoryRevision
+  const current = () => !routedCoachDisposed && isSessionEpochCurrent(epoch) && currentSessionId.value === id
+    && target === messages.value && target.at(-1) === last && revision === agentHistoryRevision
+    && (following ? following() : !isLoading.value)
+  const read = (async () => {
+    const response = await getChatMessages(id, { limit: 30, direction: 'older', agentUiVersion: 2 })
+    if (!current()) return
+    const rows = Array.isArray(response.data) ? response.data : response.data?.items
+    if (!Array.isArray(rows)) throw new Error('学习记录尚未确认')
+    const saved = findPendingReply(id, target, rows)
+    if (!saved || typeof saved.content !== 'string' || !saved.content.startsWith(last.content || '')) {
+      if (!following) schedulePendingReply(attempt)
+      return
+    }
+    target.splice(target.length - 1, 1, { ...saved, sources: decodeLearningSourceCitations(saved.sources) })
+    if (!following) schedulePendingReply(attempt)
+    scrollToBottom(false)
+  })()
+  refreshingReply = { message: last, read }
+  try { await read } catch (error) {
+    if (current()) { dataLoadError.value = true; throw error }
+  } finally { if (refreshingReply?.read === read) refreshingReply = undefined }
+}
+
+function wakeCoachReply() {
+  if (document.visibilityState !== 'visible' || !navigator.onLine) return
+  if (connectionState.value.failure || dataLoadError.value) void retryConnection()
+  else void refreshPendingReply().catch(() => { /* Keep the last confirmed text until the next read. */ })
+}
+
+async function followOrdinaryReply(id: number, reply: NonNullable<ReturnType<typeof pendingOrdinaryReply>>) {
+  const target = messages.value, last = target.at(-1)
+  const operation = goalSuggestionResource.begin()
+  const current = () => goalSuggestionResource.isCurrent(operation) && currentSessionId.value === id && messages.value === target
+  operation.signal.addEventListener('abort', () => { if (!routedCoachDisposed) reply.stop() }, { once: true })
+  isLoading.value = true
+  const known = last?.role === 'assistant' && last.id && last.contentType === 'process_pending'
+  replyContentStarted.value = !!(known && last.content)
+  if (known) last.streaming = true
+  try {
+    await reply.finished
+    if (!current()) return
+    if (known) await refreshPendingReply(current)
+    else await syncAgentHistory(current)
+    if (current()) scrollToBottom(false)
+  } catch {
+    if (current()) dataLoadError.value = true
+  } finally {
+    if (current()) {
+      if (last) delete last.streaming
+      isLoading.value = false
+      schedulePendingReply()
+    }
+  }
+}
+
+async function syncAgentHistory(current: () => boolean = () => true) {
   const revision = ++agentHistoryRevision
   const id = currentSessionId.value, target = messages.value, epoch = captureSessionEpoch()
   if (!id) return null
   const response = await getChatMessages(id, { agentUiVersion: 2 })
-  if (revision !== agentHistoryRevision || !isSessionEpochCurrent(epoch) || currentSessionId.value !== id || messages.value !== target) return null
+  if (!current() || revision !== agentHistoryRevision || !isSessionEpochCurrent(epoch) || currentSessionId.value !== id || messages.value !== target) return null
   const items = Array.isArray(response.data) ? response.data : response.data?.items
   if (!Array.isArray(items)) throw new Error('学习记录尚未确认，请重试以同步记录。')
   target.splice(0, target.length, ...items.map(message => ({ ...message, sources: decodeLearningSourceCitations(message?.sources) })))
@@ -2720,17 +2833,28 @@ async function sendMessage(edited?: { content: string; attachments: any[]; agent
     ...(learningTarget ? { learningTarget } : {}),
   }
   const savedContent = retryMessage ? String(assistantMessage.content || '') : ''
-  let fullContent = '', receivedText = false
+  let fullContent = '', receivedText = false, reconnecting = false
   let latencyOutcome: CoachLatency['outcome'] = 'failed'
+  const ordinary = !learningMode && !edited?.agentSubmission ? startOrdinaryReply(sendingSessionId) : null
+  const sender = localStorage.getItem('xy-token')
+  if (ordinary) operation.signal.addEventListener('abort', () => { if (!routedCoachDisposed) ordinary.stop() }, { once: true })
   try {
+    // Capability negotiation belongs to the original request. A resumed stream
+    // cannot query its disposed page; the server still checks the grant on use.
+    const originalHeaders = components.headers()
     const msg = await sendChatTurn({
       requestId: traceId,
-      signal: operation.signal,
-      reconnect: !learningMode && !edited?.agentSubmission,
+      signal: ordinary?.signal ?? operation.signal,
+      reconnect: !!ordinary,
       stream: async ({ headers, signal }) => {
+        const capabilities = await originalHeaders
+        signal.throwIfAborted()
+        if (!isSessionEpochCurrent(latencyEpoch) || localStorage.getItem('xy-token') !== sender) {
+          throw new DOMException('登录状态已变化，请重新进入。', 'AbortError')
+        }
         const response = await fetch(`${import.meta.env.VITE_API_BASE_URL || '/api'}/student/chat-sessions/${sendingSessionId}/messages/stream`, {
           method: 'POST', signal,
-          headers: { ...headers, ...await components.headers(), 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('xy-token')}` },
+          headers: { ...headers, ...capabilities, 'Content-Type': 'application/json', Authorization: `Bearer ${sender}` },
           body: JSON.stringify(body),
         })
         latency.mark('headersMs')
@@ -2759,11 +2883,12 @@ async function sendMessage(edited?: { content: string; attachments: any[]; agent
         scrollToBottom(false)
       },
       onFallback: () => {
+        reconnecting = !!ordinary
         latency.useFallback()
         if (isCurrentOperation() && (learningMode || !receivedText)) assistantMessage.content = '回答连接中断，正在恢复完整回复…'
       },
     })
-    if (!isCurrentOperation()) { latencyOutcome = 'cancelled'; return }
+    if (!isCurrentOperation()) { latencyOutcome = routedCoachDisposed && ordinary ? 'success' : 'cancelled'; return }
     const finalRenderFrom = performance.now()
     assistantMessage.content = msg.content
     delete assistantMessage.agentRetry
@@ -2808,6 +2933,11 @@ async function sendMessage(edited?: { content: string; attachments: any[]; agent
     } else {
       assistantMessage.content = receivedText ? fullContent : savedContent
       assistantMessage.contentType = stopped ? 'process_stopped' : 'process_failed'
+      if (reconnecting && error instanceof ChatTurnConflictError && isCurrentOperation()) {
+        assistantMessage.contentType = 'process_pending'
+        try { await refreshPendingReply(isCurrentOperation) } catch { /* Keep the visible prefix and retry only the read. */ }
+        if (!isCurrentOperation()) return
+      }
       if (edited?.agentSubmission) {
         if (sendingMessages.some(message => decodeCoachAgentUi(message.agentUi)?.presentations.some(card => card.submissions.some(receipt => receipt.requestId === edited.agentSubmission!.requestId)))) assistantMessage.agentRetry = edited.agentSubmission
         try { await syncAgentHistory() } catch { /* Keep the original request and draft until an authoritative read succeeds. */ }
@@ -2815,6 +2945,7 @@ async function sendMessage(edited?: { content: string; attachments: any[]; agent
     }
     scrollToBottom(false)
   } finally {
+    ordinary?.release()
     latency.finish(latencyOutcome)
     const report = async () => {
       if (framePromise) await framePromise
@@ -2831,7 +2962,11 @@ async function sendMessage(edited?: { content: string; attachments: any[]; agent
     }
     void report()
     delete assistantMessage.streaming
-    if (isActiveOperation()) { isLoading.value = false; void loadSessions() }
+    if (isActiveOperation()) {
+      isLoading.value = false
+      if (assistantMessage.contentType === 'process_pending') schedulePendingReply()
+      void loadSessions()
+    }
   }
 }
 
@@ -2869,6 +3004,9 @@ onUnmounted(() => window.removeEventListener('beforeunload', protectDraftBeforeU
 onMounted(async () => {
   viewRender.viewReady()
   if (isVocabularyDemoPreview) { kbLoadState.value = 'loaded'; return }
+  window.addEventListener('online', wakeCoachReply)
+  window.addEventListener('pageshow', wakeCoachReply)
+  document.addEventListener('visibilitychange', wakeCoachReply)
   if (isLearningRoundReleased.value) {
     void initializeLearningRound()
   }
@@ -2902,6 +3040,10 @@ onMounted(async () => {
 
 onUnmounted(() => {
   routedCoachDisposed = true
+  clearTimeout(replyTimer)
+  window.removeEventListener('online', wakeCoachReply)
+  window.removeEventListener('pageshow', wakeCoachReply)
+  document.removeEventListener('visibilitychange', wakeCoachReply)
   invalidateRoutedCoachEntry()
   stopRoutedCoachSession()
   preview.dispose()

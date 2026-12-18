@@ -486,6 +486,185 @@ test('返回已有变式不重复出题，再练一道沿用换题且保留旧�
  },{learningMap:{content:'原学习地图'},streamReply:()=>entryQuestion('next-1','下一道变式题')})
 })
 
+const changePractice = page => page.$$eval('.quick-actions button', buttons => buttons.find(b => b.textContent === '再练一道').click())
+async function capturePractice(page,name){
+ const directory=process.env.INVARIANT_EVIDENCE_DIR
+ if(!directory)return
+ await mkdir(directory,{recursive:true})
+ await page.screenshot({path:join(directory,'wrong-coach-'+name+'.png')})
+}
+
+test('原生错题首次读取短暂失败自动恢复，重读不触发出题',{skip,timeout:20000},async()=>{
+ let reads=0
+ await withConversation(entryQuestion('first','首读恢复原题'),async(page,requests)=>{
+  await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('首读恢复原题'),{timeout:3500})
+  assert.equal(reads,2)
+  assert.equal(requests.length,0)
+ },{failRead:()=>++reads===1})
+})
+
+test('再练一道快速回包后的连续点击只换一次，稍后主动换题正常',{skip,timeout:20000},async()=>{
+ let generated=0
+ await withConversation(entryQuestion('first','原来的题目'),async(page,requests)=>{
+  await page.waitForSelector(card)
+  await changePractice(page)
+  await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('新练习第1题')&&!document.querySelector('.thinking'))
+  await changePractice(page)
+  await page.waitForFunction(()=>!document.querySelector('.thinking'))
+  assert.equal(requests.length,1,'快速回包后紧跟的点击不能再次出题')
+  for(let i=0;i<5;i++){
+   await new Promise(resolve=>setTimeout(resolve,210))
+   await changePractice(page)
+  }
+  await page.waitForFunction(()=>!document.querySelector('.thinking'))
+  assert.equal(requests.length,1,'持续一秒的连击也只换一次')
+  await capturePractice(page,'rapid')
+  await new Promise(resolve=>setTimeout(resolve,550))
+  await changePractice(page)
+  await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('新练习第2题'))
+  assert.equal(requests.length,2)
+  assert.notEqual(requests[0].requestId,requests[1].requestId)
+  await page.reload()
+  await page.waitForFunction(()=>document.querySelectorAll('[aria-label="练习题卡"]').length===3)
+  assert.equal(requests.length,2)
+ },{streamReply:()=>entryQuestion('next-'+(++generated),'新练习第'+generated+'题')})
+})
+
+test('换题已保存但回包和首次回读丢失，复网唤醒只查原结果，下一次换题不用旧请求',{skip,timeout:20000},async()=>{
+ let readable=false, failedReads=0, generated=0
+ const input='textarea[aria-label="给教练的消息"]'
+ await withConversation(entryQuestion('first','原来的题目'),async(page,requests)=>{
+  await page.waitForSelector(card)
+  await page.type(input,'没发出的追问')
+  await changePractice(page)
+  await page.waitForFunction(()=>document.querySelector('.error-bar')&&!document.querySelector('.thinking'))
+  assert.equal(failedReads,1,'已保存后首个 GET 故意失败')
+  await capturePractice(page,'offline')
+  readable=true
+  await page.evaluate(()=>{
+   window.dispatchEvent(new Event('online'))
+   document.dispatchEvent(new Event('visibilitychange'))
+   window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}))
+  })
+  await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('恢复的第1题'),{timeout:2000})
+  assert.equal(requests.length,1,'复网只允许 GET')
+  assert.equal(await page.$('.error-bar'),null)
+  assert.equal(await page.$eval(input,e=>e.value),'没发出的追问')
+  await capturePractice(page,'recovered')
+  await new Promise(resolve=>setTimeout(resolve,550))
+  await changePractice(page)
+  await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('恢复的第2题'))
+  assert.equal(requests.length,2)
+  assert.notEqual(requests[0].requestId,requests[1].requestId,'已确认的换题请求不能吞掉下一次换题')
+  await page.reload()
+  await page.waitForFunction(()=>document.querySelectorAll('[aria-label="练习题卡"]').length===3)
+  assert.equal(await page.$eval(input,e=>e.value),'没发出的追问')
+  assert.equal(requests.length,2)
+ },{streamFailure:'saved',failRead:sends=>{if(sends&&!readable){failedReads++;return true}},streamReply:()=>entryQuestion('recovered-'+(++generated),'恢复的第'+generated+'题')})
+})
+
+for(const reloadFirst of [false,true])for(const edited of [false,true])test(`普通追问已保存但回包丢失，${reloadFirst?'确认前刷新，':''}读回后${edited?'保留重新编辑的相同文字':'清除自动回填的原追问'}`,{skip,timeout:20000},async()=>{
+ const input='textarea[aria-label="给教练的消息"]', question='为什么先算乘法？'
+ let readable=!edited&&!reloadFirst
+ await withConversation(entryQuestion('first','初始题目'),async(page,requests)=>{
+  await page.waitForSelector(card)
+  await page.type(input,question)
+  await page.click('.input-row button.primary')
+  if(!readable){
+   await page.waitForFunction(()=>document.querySelector('.error-bar')&&!document.querySelector('.thinking'))
+   assert.equal(await page.$eval(input,e=>e.value),question)
+   if(edited){
+    await page.type(input,'补')
+    await page.keyboard.press('Backspace')
+   }
+   readable=true
+   if(reloadFirst)await page.reload()
+   else await page.evaluate(()=>window.dispatchEvent(new Event('online')))
+  }
+  await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('已保存的途中回复')&&!document.querySelector('.thinking'))
+  assert.equal(await page.$eval(input,e=>e.value),edited?question:'')
+  if(!edited){await page.focus(input);await page.keyboard.press('Enter')}
+  await page.reload()
+  await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('已保存的途中回复'))
+  assert.equal(await page.$eval(input,e=>e.value),edited?question:'')
+  assert.equal(requests.length,1)
+ },{streamFailure:'saved',failRead:sends=>sends&&!readable,streamReply:()=> '已保存的途中回复'})
+})
+
+test('手机恢复页面时，挂起的换题连接在首查失败后再次读回同一请求的完整回复',{skip,timeout:20000},async()=>{
+ let resumedReads=0
+ const input='textarea[aria-label="给教练的消息"]'
+ await withConversation(entryQuestion('first','最初的题目'),async(page,requests)=>{
+  await page.setViewport({width:390,height:844})
+  await page.waitForSelector(card)
+  await page.type(input,'回到前台继续写')
+  await page.click('.mobile-more')
+  const pending=page.waitForRequest(r=>r.url().endsWith('/action/stream'))
+  await changePractice(page)
+  await pending
+  await page.waitForSelector('.thinking')
+  const firstRead=page.waitForRequest(r=>r.method()==='GET'&&new URL(r.url()).pathname.endsWith('/coaching'))
+  await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})))
+  await firstRead
+  assert.ok(await page.$('.thinking'),'首查失败时不能把回复当作完成')
+  await page.waitForFunction(()=>!document.querySelector('.thinking')&&document.querySelector('.conversation')?.textContent.includes('后台完成的新题'),{timeout:7500})
+  assert.equal(resumedReads,2,'唤醒后首查失败，再次读取真实结果')
+  assert.equal(requests.length,1,'唤醒后不能重新生成')
+  assert.equal(await page.$eval(input,e=>e.value),'回到前台继续写')
+  assert.equal(await page.$eval(`${card} input[value=A]`,e=>e.disabled),false)
+  await capturePractice(page,'mobile-wake')
+ },{streamFailure:'hanging',failRead:sends=>sends&&++resumedReads===1,streamReply:()=>entryQuestion('background','后台完成的新题')})
+})
+
+async function attachPracticeImage(page){
+ await page.evaluate(()=>{
+  const bytes=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1kAAAAASUVORK5CYII='),c=>c.charCodeAt(0))
+  const transfer=new DataTransfer();transfer.items.add(new File([bytes],'chat-draft.png',{type:'image/png'}))
+  const field=document.querySelector('.composer input[type=file]');field.files=transfer.files;field.dispatchEvent(new Event('change',{bubbles:true}))
+ })
+ await page.waitForSelector('.image-draft img')
+ await page.waitForSelector('.input-row button.primary:enabled')
+}
+
+test('快捷换题回包丢失，首次读回已完成时不发送或移除独立聊天图文',{skip,timeout:20000},async()=>{
+ const input='textarea[aria-label="给教练的消息"]'
+ await withConversation(entryQuestion('first','初始题目'),async(page,requests,{imageUploads})=>{
+  await page.waitForSelector(card)
+  await page.type(input,'这张图的追问还没发')
+  await attachPracticeImage(page)
+  await changePractice(page)
+  await page.waitForFunction(()=>!document.querySelector('.thinking')&&document.querySelector('.conversation')?.textContent.includes('已生成的新题'))
+  assert.equal(requests.length,1)
+  assert.equal(imageUploads(),0)
+  assert.equal(requests[0].imageId,undefined)
+  assert.equal(await page.$('.error-bar'),null)
+  assert.equal(await page.$eval(input,e=>e.value),'这张图的追问还没发')
+  assert.ok(await page.$('.image-draft img'))
+ },{streamFailure:'saved',streamReply:()=>entryQuestion('next','已生成的新题')})
+})
+
+test('上次带图提问未确认时换题不覆盖原请求，手动重试复用图片和请求身份',{skip,timeout:20000},async()=>{
+ await withConversation(entryQuestion('first','初始题目'),async(page,requests,{imageUploads})=>{
+  await page.waitForSelector(card)
+  await page.type('textarea[aria-label="给教练的消息"]','请看我的步骤')
+  await attachPracticeImage(page)
+  await page.click('.input-row button.primary')
+  await page.waitForFunction(()=>!document.querySelector('.thinking')&&document.querySelector('.incomplete button'))
+  assert.equal(requests[0].imageId,88)
+  await changePractice(page)
+  await page.waitForFunction(()=>document.querySelector('.error-bar')?.textContent.includes('带图提问尚未确认'))
+  assert.equal(requests.length,1)
+  await page.click('.incomplete button')
+  await page.waitForFunction(()=>!document.querySelector('.thinking')&&document.querySelector('.conversation')?.textContent.includes('作答已收到'))
+  assert.equal(requests.length,2)
+  assert.equal(requests[1].requestId,requests[0].requestId)
+  assert.equal(requests[1].message,requests[0].message)
+  assert.equal(requests[1].imageId,88)
+  assert.equal(imageUploads(),1)
+  assert.equal(await page.$('.image-draft img'),null)
+ },{streamFailure:'before',imageId:88})
+})
+
 test('完成本题保存失败留在当前页，刷新重试保持身份并返回错题本', {skip,timeout:25000}, async()=>{
  await withConversation('这道变式的作答已保存为正确。',async(page,requests)=>{
   await page.waitForSelector('.stage-continue button')
@@ -507,7 +686,7 @@ test('完成本题保存失败留在当前页，刷新重试保持身份并返�
  },{canComplete:true,completionFailure:true})
 })
 
-async function withConversation(content,verify,{stage='practice',learningMap,backfillDiagram,setupVoice,question={},conversationMap=false,initialMessages,streamReply,streamFailure,setupDraft,canComplete=false,completionFailure=false,imageId,voiceAvailabilityFailure=false,sourceImage}={}) {
+async function withConversation(content,verify,{stage='practice',learningMap,backfillDiagram,setupVoice,question={},conversationMap=false,initialMessages,streamReply,streamFailure,failRead,setupDraft,canComplete=false,completionFailure=false,imageId,voiceAvailabilityFailure=false,sourceImage}={}) {
   const {default:puppeteer}=await import('puppeteer-core')
   const browser=await puppeteer.launch({executablePath:chrome,headless:true,args:['--no-sandbox',...(setupVoice?voiceBrowserArgs:[])]})
   try {
@@ -539,15 +718,20 @@ async function withConversation(content,verify,{stage='practice',learningMap,bac
       else if(path==='/api/auth/me')data={activeRole:'student',availableRoles:['student']}
       else if(sourceImage && /\/(source-image|thumbnail)$/.test(path))return request.respond({status:200,...sourceImage})
       else if(sourceImage && path==='/api/student/wrong-questions')data=[{ id:wrongQuestionId,questionId:wrongQuestionId,wrongCount:1,resolved:false,...snapshot.question }]
-      else if(path.endsWith('/coaching'))data=snapshot
+      else if(path.endsWith('/coaching')){
+        if(failRead?.(requests.length))return request.abort('failed')
+        data=snapshot
+      }
       else if(path.endsWith('/action/stream')){
         const body=JSON.parse(request.postData());requests.push(body)
         if(streamFailure==='before'&&requests.length===1)return request.abort('failed')
         const existing=snapshot.conversation.messages.find(message=>message.requestId===body.requestId)
         const userId=existing?.id||'answer-message-'+requests.length,replyId='reply-message-'+requests.length
-        if(!existing)snapshot.conversation.messages.push({id:userId,role:'user',stage:body.stage,status:'complete',content:body.message,requestId:body.requestId})
+        if(!existing)snapshot.conversation.messages.push({id:userId,role:'user',stage:body.stage,status:'complete',content:body.message,requestId:body.requestId,imageId:body.imageId})
         snapshot.conversation.messages.push({id:replyId,role:'assistant',stage:body.stage,status:'complete',content:streamReply?.(body) || '作答已收到',replyTo:userId})
         snapshot.conversation.revision++
+        if(streamFailure==='hanging'&&requests.length===1)return // Saved, but this HTTP response never arrives.
+        if(streamFailure==='saved'&&requests.length===1)return request.abort('failed')
         if(streamFailure==='after'&&requests.length===1){
           snapshot.conversation.messages.at(-1).status='failed'
           return request.respond({status:200,contentType:'text/event-stream',body:'event: accepted\ndata: '+JSON.stringify({conversation:snapshot.conversation})+'\n\nevent: error\ndata: '+JSON.stringify({message:'连接中断，已经收到的内容已保留。'})+'\n\n'})
