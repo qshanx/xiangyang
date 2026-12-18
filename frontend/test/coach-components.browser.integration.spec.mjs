@@ -52,15 +52,16 @@ async function openCoach(browser, coach, content, flags = 'learning wrong', inpu
     })
     observer.observe(document, { childList:true, subtree:true })
   }, flags)
+  if (saved?.theme) await page.evaluateOnNewDocument(theme => localStorage.setItem('xy-student-style-theme',theme),saved.theme)
   if (saved) await page.evaluateOnNewDocument(installStream, wrong)
   await page.setRequestInterception(true)
   page.on('request', request => {
     const path = new URL(request.url()).pathname
     if (!path.startsWith('/api/')) return void request.continue()
     const stage = saved?.stage || 'explain'
-    const messages = [
-      {id:1,role:'user',content:input,stage,status:'complete',requestId:stage==='guide'?'learning-map-1':'req'},
-      {id:2,role:'assistant',content:saved?.content ?? content,stage,status:'complete',replyTo:1,agentUi:saved?.agentUi},
+    const messages = saved?.history || [
+      {id:1,role:'user',content:input,stage,status:'complete',requestId:stage==='guide'&&!saved?.ordinary?'learning-map-1':'req'},
+      {id:2,role:'assistant',content:saved?.content ?? content,stage,status:saved?.status || 'complete',replyTo:1,agentUi:saved?.agentUi},
     ]
     let data = []
     if (path === '/api/student/coach-components') {
@@ -81,7 +82,7 @@ async function openCoach(browser, coach, content, flags = 'learning wrong', inpu
     }
     if (path.endsWith('/chat-sessions')) data=[{id:1,title:'测量与图形',selectedModel:models[(saved?.model||1)-1],selectedKbIds:'[]',updatedAt:'2026-09-11T00:00:00Z'}]
     if (path.endsWith('/messages')) data=messages
-    if (path.endsWith('/coaching')) data={wrongQuestionId:1,question:{title:'正方形有哪些特点？',userAnswer:'待补充',options:[],subject:'数学'},messages:[],conversation:{sessionId:'synthetic',revision:1,stage,drafts:{},collection:{status:'idle',through:0},messages}}
+    if (path.endsWith('/coaching')) data={wrongQuestionId:1,learningMap:saved?.ordinary && stage==='guide' ? {content:'已生成的学习地图。'} : undefined,question:{title:'正方形有哪些特点？',userAnswer:'待补充',options:[],subject:'数学'},messages:[],conversation:{sessionId:'synthetic',revision:1,stage,drafts:{},collection:{status:'idle',through:0},messages}}
     if (saved && path.endsWith('/coaching/action') && JSON.parse(request.postData()).action === 'conversation_stop') {
       messages[0].requestId = saved.key
       messages[1].status='stopped'
@@ -100,6 +101,342 @@ async function run(check) {
   const browser = await puppeteer.launch({executablePath:process.env.CHROME_EXECUTABLE_PATH,headless:true,args:['--no-sandbox']})
   try { await check(browser) } finally { await browser.close() }
 }
+
+const marks = '| 科目 | 得分 | 满分 | 说明 |\n| --- | --- | --- | --- |\n| 数学 | 78 | 100 | 继续努力 |\n| 化学 | **68** | 100 | 未达标 |'
+const ask = '这次数学78分，化学68分。请列成表，把化学的分数标绿。'
+for (const coach of ['learning', 'wrong']) {
+  test(coach + ' · 智能少年蓝桌面对话按本轮要求只标分数，刷新、复制保留原值', {skip}, () => run(async browser => {
+    const {page, close} = await openCoach(browser, coach, marks, coach, ask, {theme:'smart-blue'})
+    for (const reload of [false, true]) {
+      if (reload) await page.reload()
+      await page.waitForSelector('.assistant .xy-auto-table')
+      await page.waitForSelector('.assistant .answer-table-tools button')
+      const actual = await page.evaluate(() => {
+        const style = selector => getComputedStyle(document.querySelector(selector))
+        const cells = Array.from(document.querySelectorAll('.assistant tbody td'))
+        const color = cell => getComputedStyle(cell.querySelector('strong') || cell).color
+        return {
+          ink:style('.assistant .coach-prose').color,
+          paper:style('.chat-main, .wrong-coach .conversation').backgroundColor,
+          bubble:style('.user .msg-bubble, .wrong-coach .message.user').backgroundColor,
+          target:color(cells[5]), other:new Set(cells.filter((_,i)=>i!==5).map(color)).has(color(cells[5])),
+          values:cells.map(cell=>cell.textContent),
+        }
+      })
+      assert.deepEqual(actual, {
+        ink:'rgb(25, 27, 31)', paper:'rgb(255, 255, 255)', bubble:'rgb(230, 241, 255)',
+        target:'rgb(20, 113, 73)', other:false,
+        values:['数学','78','100','继续努力','化学','68','100','未达标'],
+      })
+      await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {configurable:true,value:{writeText:text=>{window.tableText=text}}}))
+      await page.click('.assistant .answer-table-tools button')
+      assert.equal(await page.evaluate(()=>window.tableText),'科目\t得分\t满分\t说明\n数学\t78\t100\t继续努力\n化学\t68\t100\t未达标')
+    }
+    await close()
+  }))
+
+  test(coach + ' · 有来源的成绩才补柱状图，分组和知识树复用现有结构', {skip, timeout:45000}, () => run(async browser => {
+    const scores = '| 学科 | 分数 |\n| --- | --- |\n| 数学 | 78 |\n| 化学 | 68 |'
+    const graph = '数学78分，化学68分，画柱状图，化学分数标绿'
+    for (const [input, content, chartCount, markCount, tableCount=1] of [
+      [graph, scores, 1, 2],
+      [graph, table('gradechart','striped',scores), 1, 2],
+      [graph.replace('78','7 8'), scores, 0, 1],
+      [graph.replace('78','7:8'), scores, 0, 1],
+      ['化学成绩标绿', scores.replace('68','`68`'), 0, 0],
+      ['化学分数标绿', scores + '\n\n' + scores, 0, 0, 2],
+      ['数学：78 分，化学：68 分，画柱状图，用绿色标出化学分数', scores, 1, 2],
+      ['把化学那分数标个绿色', scores.replace('| 数学 | 78 |\n',''), 0, 1],
+      ['把化学的分数标为绿色，数学不要调整', scores, 0, 1],
+      ['用绿色标出化学实验的次数', scores, 0, 0],
+      ['化学分数标绿色还是红色？', scores, 0, 0],
+      [graph, scores.replace('68','88'), 0, 0],
+      ['英语80分，' + graph, scores, 0, 1],
+      ['只要表格，不要柱状图，化学分数不要标绿', scores, 0, 0],
+      ['化学分数标绿', scores + '\n| 化学 | 75 |', 0, 0],
+      ['把化学分数标绿', table('grades','striped',scores), 0, 1],
+      ['把化学分数标绿', '本次成绩如下。\n\n' + table('one','striped',scores) + '\n\n请核对。', 0, 1],
+      ['把化学分数标绿', table('one','striped',scores) + '\n\n' + table('two','striped',scores), 0, 0, 2],
+      ['数学78分，化学68分，我先补哪门？化学分数标绿。', scores, 0, 1],
+    ]) {
+      const {page, close} = await openCoach(browser, coach, content, coach, input)
+      await page.waitForSelector('.assistant .xy-table')
+      assert.deepEqual(await page.$eval('.assistant .coach-prose', root => [
+        root.querySelectorAll('.xy-plot.xy-bar').length, root.querySelectorAll('.xy-mark-green').length,
+        root.querySelectorAll('table').length,
+      ]), [chartCount, markCount, tableCount], input)
+      await close()
+    }
+    const nested = '- 物质\n  - 纯净物\n    - 化合物\n  - 混合物'
+    const {page,close} = await openCoach(browser, coach, nested, coach, '整理成知识树')
+    await page.waitForSelector('.assistant .xy-tree')
+    assert.equal(await page.$$eval('.assistant .xy-tree li', nodes=>nodes.length), 4)
+    await close()
+  }))
+}
+
+for (const coach of ['learning', 'wrong']) {
+  test(coach + ' · 不指定格式时按回答结构呈现，简答、仅提示和格式拒绝优先', {skip,timeout:45000}, () => run(async browser => {
+    const relation = '- **蒸发**：液体表面发生汽化。\n- **沸腾**：内部和表面同时发生汽化。'
+    const data = '| 科目 | 得分 |\n| --- | --- |\n| 物理 | 83 |\n| 生物 | 74 |\n| 数学 | 91 |'
+    const source = '物理83分，生物74分，数学91分，时间不多，先补哪一科更有用？'
+    const order = '1. 先展开括号。\n2. 合并一次项。\n3. 代回原式检查。'
+    const sorted = '| 科目 | 成绩 | 顺序 |\n| --- | --- | --- |\n| 数学 | **91分** | 1 |\n| 物理 | 83分 | 2 |\n| 生物 | 74分 | 3 |'
+    const changedOrder = '这回物理 83 分、数学 91 分、生物 74 分。复习时间有限，精力先花在哪儿？'
+    const tree = '- 生物\n  - 动物\n    - 鱼类\n  - 植物'
+    for (const [q, answer, selector, count] of [
+      ['蒸发和沸腾是一回事吗？',relation, '.xy-contrast',2],
+      ['蒸发和沸腾是一回事吗？不要卡片。',relation, '.xy-contrast',0],
+      ['我在哪一步出错了？',order, 'ol.xy-items > li',3],
+      ['它们分别属于哪一类？',tree, 'ul.xy-tree',1],
+      [changedOrder, sorted, '.xy-bar', 1],
+      [changedOrder.replace('83 分','83.0 分'), sorted, '.xy-bar', 0],
+      [changedOrder.replace('物理 83','物理 38'), sorted, '.xy-bar', 0],
+      [changedOrder.replace('数学','物理'), sorted, '.xy-bar', 0],
+      [changedOrder.replace('。','、历史92分。'), sorted, '.xy-bar', 0],
+      [changedOrder, sorted.replace('生物','数学'), '.xy-bar', 0],
+      [changedOrder + '不用任何图表。', sorted, '.xy-plot', 0],
+      [changedOrder + '只用纯文本。', sorted, '.xy-bar', 0],
+      [changedOrder + '只需要表格。', sorted, '.xy-bar', 0],
+      [changedOrder + '不要表格。', sorted, '.xy-table', 0],
+      ['我哪里出了问题？','1. 首先找出错误。\n   - 检查括号\n2. 再验证其他项。','ol.xy-items > li',2],
+      [source,data,'.xy-bar',1],
+      [source + '只用表格。',data,'.xy-bar',0],
+      [source + '不需要图。',data,'.xy-bar',0],
+      ['哪门分低？',data,'.xy-bar',0],
+      ['哪门分低？', '生物。','[class*="xy-"]',0],
+      ['能给我一点提示吗？', order,'.xy-items',0],
+    ]) {
+      const {page,close}=await openCoach(browser,coach,answer,coach,q)
+      await page.waitForSelector('.assistant .coach-prose')
+      if(count) await page.waitForSelector('.assistant .coach-prose '+selector)
+      assert.equal(await page.$$eval('.assistant .coach-prose '+selector,nodes=>nodes.length),count,q)
+      await close()
+    }
+  }))
+}
+
+for (const coach of ['learning', 'wrong']) {
+  test(coach + ' · 颜色仅落在与本轮可核对的唯一成绩上，错列或歧义不标色', {skip,timeout:45000}, () => run(async browser => {
+    const source = '科目|分数\n数学|78\n化学|68\n把化学分数标绿'
+    const wrong = marks.replace('68','88')
+    const escaped = '| 项目\\|数值\\|总量 | 单位\\|说明\\|状态 |\n|---|---|\n| 化学 | 68 |'
+    const actual = []
+    for (const [q,answer] of [
+      ['化学考了68分，化学分数标绿',wrong],
+      ['化学考了68分，化学分数标绿',marks],
+      [source,wrong], [source,marks],
+      ['分数|学科|满分\n68|化学|100\n把化学分数标绿',marks],
+      ['化学6 8分，化学分数标绿',marks],
+      ['化学上次88分，这次68分，化学分数标绿',wrong],
+      ['化学分数标绿',escaped],
+    ]) {
+      const {page,close} = await openCoach(browser,coach,answer,coach,q)
+      await page.waitForSelector('.assistant table', {timeout:4000})
+      actual.push(await page.$$eval('.assistant .xy-mark-green', nodes=>nodes.map(n=>n.textContent)))
+      await close()
+    }
+    assert.deepEqual(actual,[[],['68'],[],['68'],['68'],[],[],[]])
+  }))
+
+  test(coach + ' · 同次 Agent 工具两侧出现成绩表时不跨段推断标色与图表', {skip,timeout:30000}, () => run(async browser => {
+    const lead = marks + '\n\n'
+    const agentUi = {version:1,presentations:[{
+      id:'audit',version:1,status:'active',afterTextOffset:lead.length,layout:'stack',submissions:[],
+      blocks:[{id:'note',type:'steps',title:'检查',items:[{title:'核对',description:'确认分数。'}]}],
+    }]}
+    for (const tail of [marks, table('later','striped',marks.replace('68','88'))]) {
+      const {page,close}=await openCoach(browser,coach,lead+'\n\n'+tail,coach,'数学78分，化学68分，画柱状图，化学分数标绿',{agentUi})
+      await page.waitForSelector('.coach-agent-content .xy-table')
+      assert.deepEqual(await page.$eval('.assistant .coach-agent-content',r=>[
+        r.querySelectorAll('table').length,r.querySelectorAll('.xy-mark-green,.xy-plot').length,
+      ]),[2,0])
+      await close()
+    }
+  }))
+
+  test(coach + ' · 正文里的括注术语可以加粗，保留既有粗体、代码、转义与未闭合文本', {skip}, () => run(async browser => {
+    const answer = [
+      '指针围绕一个**固定点（中心轴）**转动。观察**方向**和**“位置”**的变化。',
+      '看**甲**变化（速度）**乙**。**电流（I）**通过导线。',
+      '`**原文（示例）**示范` 与 \\*\\*原样（保留）\\*\\*显示。',
+      '最大的**“提升空间”**。这是**重点**之一。按照**“错误类型”**（概念或计算）分类。',
+      '**尚未闭合（术语）',
+    ].join('\n\n')
+    const {page,close}=await openCoach(browser,coach,answer)
+    const v=await page.$eval('.assistant .coach-prose',root=>({
+      strong:[...root.querySelectorAll('strong')].map(n=>n.innerText),
+      text:root.innerText,code:root.querySelector('code')?.innerText
+    }))
+    assert.deepEqual(v.strong, ['固定点（中心轴）','方向','“位置”','甲','乙','电流（I）','“提升空间”','重点','“错误类型”'])
+    assert.equal(v.code,'**原文（示例）**示范')
+    assert.ok(v.text.includes('**原样（保留）**显示。') && v.text.includes('**尚未闭合（术语）'))
+    await close()
+  }))
+
+  test(coach + ' · 指定成绩用列表回答时只标记原分数，不执行模型样式', {skip,timeout:45000}, () => run(async browser => {
+    const input = '数学78分、化学68分、语文95分、英语86分。列出我的各科成绩，把化学那分数标个绿色。'
+    const list = '*   **语文**：95分\n*   **英语**：86分\n*   **数学**：78分\n*   **化学**：'
+    const literal = '<span style="color:green;">68分</span>'
+    for (const [q,answer,green,blocked] of [
+      [input,list+literal,['68分']],
+      [input,list+'68分',['68分']],
+      ['把化学分数标绿。','- 化学：88分\n- 化学：**68**分',[]],
+      ['把化学分数标绿。','- 化学：**68**分\n- 化学：88分',[]],
+      ['把化学分数标绿。','- 化学：88分\n- 化学：68分，目标80分',[]],
+      [input,list+'**68**分',['68']],
+      [input,list+literal.replace('green','red'),['68分']],
+      [input,block('grade',{type:'list',style:'grouped'},list+literal),['68分']],
+      [input,marks.replace('**68**',literal),['68分']],
+      [input,list+literal.replace('68','88'),[]],
+      [input,list+'68分\n*   **化学**：88分',[]],
+      [input,list+'68分，目标80分',[]],
+      [input,list+'\x60'+literal+'\x60',[],true],
+      [input,list+literal.replace('style=', 'onclick="alert(1)" style='),[],true],
+      [input.replace('标个绿色','不要标绿'),list+'68分',[]],
+    ]) {
+      const {page,close}=await openCoach(browser,coach,answer,coach,q)
+      const result=await page.$eval('.assistant .coach-prose',root=>({
+        marks:[...root.querySelectorAll('.xy-mark-green')].map(el=>el.innerText),
+        colors:[...root.querySelectorAll('.xy-mark-green')].map(el=>getComputedStyle(el).color),
+        text:root.innerText,unsafe:!!root.querySelector('[style*="color:"],[onclick],.xy-mark-red'),
+      }))
+      assert.deepEqual(result.marks,green)
+      assert.deepEqual(result.colors,green.map(()=>'rgb(20, 113, 73)'))
+      assert.equal(result.unsafe,false)
+      assert.equal(result.text.includes('<span'),!!blocked)
+      assert.ok(result.text.includes(answer.includes('88分') && !answer.includes('68分') ? '88分':'68分'))
+      await close()
+    }
+  }))
+
+  test(coach + ' · 电脑端普通回答的偏好不影响专用题卡附带的原有协议', {skip,timeout:25000}, () => run(async browser => {
+    const raw = table('scores','striped',marks)
+    const saved = {content:raw}
+    const {page,close} = await openCoach(browser,coach,raw,coach,'请给个思路提示。',saved)
+    assert.equal(await page.$$eval('.assistant .xy-striped',els=>els.length),0)
+    saved.content = raw + '\n\n[AI_COACH_QUESTION]{"id":"q","type":"fill_blank","stem":"一米是几厘米？"}[/AI_COACH_QUESTION]'
+    await page.reload()
+    await page.waitForSelector('.assistant .xy-striped',{timeout:4500})
+    assert.ok(await page.$eval('.assistant .coach-prose',e=>e.innerText.includes('68')&&!e.innerText.includes('[xy')))
+    await close()
+  }))
+
+  test(coach + ' · 提示、否定提示和拒绝格式在长回答及组件协议前优先', {skip,timeout:45000}, () => run(async browser => {
+    const order = '1. 确认已知条件。\n2. 观察两个角。'
+    const panel = table('length','full_border',wide)
+    const result=[]
+    for (const [q,answer] of [
+      ['给我一个小提示',order],['请给个思路提示',order],['提示',order],['不要提示，请完整解析',order],
+      ['别只给我提示，讲完原理。',order],['不要用表格',panel],['只要提示','补充说明。'.repeat(2500)+'\n\n'+panel],
+      ['只用表格。',block('steps',{type:'list',style:'items'},order)],
+    ]) {
+      const {page,close}=await openCoach(browser,coach,answer,coach,q)
+      result.push(await page.$$eval('.assistant .xy-items,.assistant .xy-table',nodes=>nodes.length))
+      await close()
+    }
+    assert.deepEqual(result,[0,0,0,1,1,0,0,0])
+  }))
+}
+
+test('错题桌面历史图表延迟展开时保留当前变式题位置，翻阅时不拉回', {skip,timeout:25000}, () => run(async browser => {
+  const history = []
+  for (let i = 0; i < 6; i++) history.push(
+    {id:'u'+i,role:'user',stage:'explain',status:'complete',content:'物理83分，生物74分，数学91分，复习先看哪门？'},
+    {id:'a'+i,role:'assistant',replyTo:'u'+i,stage:'explain',status:'complete',content:'| 科目 | 得分 |\n|---|---|\n| 物理 | 83 |\n| 生物 | 74 |\n| 数学 | 91 |'},
+  )
+  history.push({id:'current',role:'assistant',stage:'practice',status:'complete',
+    content:'[AI_COACH_QUESTION]{"id":"square","type":"fill_blank","stem":"边长 6 米的正方形，周长是多少米？"}[/AI_COACH_QUESTION]'})
+  for (const manual of [false,true]) {
+    let grant
+    const access = new Promise(resolve=>{ grant=resolve })
+    const {page,close}=await openCoach(browser,'wrong','','wrong','',{stage:'practice',history,access:()=>access})
+    const field = '[data-message-id="current"] input[aria-label="题卡答案"]'
+    await page.waitForSelector(field + ':enabled')
+    if (manual) await page.$eval('.conversation',log=>{ log.scrollTop=0 })
+    const position = () => page.$eval(field,async input=>{
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
+      const {x,y,width,height}=input.getBoundingClientRect()
+      return {y,hit:document.elementFromPoint(x+width/2,y+height/2)===input,scroll:input.closest('.conversation').scrollTop}
+    })
+    const before = await position()
+    assert.equal(before.hit,!manual)
+    grant(activeGrant('wrong'))
+    await page.waitForSelector('.xy-bar',{timeout:4000})
+    const after = await position()
+    assert.equal(after.hit,!manual)
+    if (manual) assert.equal(after.scroll,0)
+    else assert.ok(Math.abs(after.y-before.y)<=1)
+    await close()
+  }
+}))
+
+test('错题讲解自动比较与步骤，提示、练习、无权限和停止时保留原文', {skip, timeout:45000}, () => run(async browser => {
+  const content = '- 平移：方向不变。\n- 旋转：绕点转动。\n\n1. 找到对应点。\n2. 观察位置变化。'
+  const input = '平移和旋转怎么区分？分步骤说明。'
+  for (const [q, stage, flags, status, count] of [
+    [input, 'explain', 'wrong', 'complete', 2],
+    [input, 'guide', 'wrong', 'complete', 2],
+    [input + '只给提示。', 'explain', 'wrong', 'complete', 0],
+    [input + '提示一下，不要说答案。', 'explain', 'wrong', 'complete', 0],
+    [input, 'practice', 'wrong', 'complete', 0],
+    [input, 'explain', 'learning', 'complete', 0],
+    [input, 'explain', 'wrong', 'stopped', 0],
+  ]) {
+    const {page,close} = await openCoach(browser, 'wrong', content, flags, q, {stage, status, ordinary:true})
+    assert.equal(await page.evaluate(()=>window.opens.length),0)
+    const answer = '.messages .assistant .coach-prose'
+    await page.waitForSelector(answer)
+    if (count) await page.waitForSelector(answer + ' .xy-compare')
+    assert.deepEqual(await page.$eval(answer,root=>[
+      root.querySelectorAll('.xy-compare .xy-card').length, root.querySelectorAll('.xy-items > li').length,
+      root.textContent.includes('观察位置变化'),
+    ]), [count, count, true], q + stage + flags + status)
+    await close()
+  }
+}))
+
+test('自然排版只用学生当轮的完整结构化数据，不猜成绩或改状态', {skip, timeout:45000}, () => run(async browser => {
+  const report = '| 项目 | 数值 | 总量 | 单位 | 说明 | 状态 |\n|---|---|---|---|---|---|\n| 数学 | 78 | 100 | 分 | — | 正常 |\n| 化学 | 68 | 100 | 分 | 核对 | 注意 |'
+  const series = '| 时间 | 数值 | 单位 |\n|---|---|---|\n| 2026-01 | 8 | 次 |\n| 2026-02 | 10 | 次 |'
+  for (const [kind, data, instruction] of [
+    ['.xy-metrics', report, '整理成指标卡，化学分数标绿'],
+    ['.xy-line', series, '画折线图'],
+    ['.xy-pie', series.replace('时间','类别').replace('2026-01','甲').replace('2026-02','乙'), '画饼图'],
+  ]) {
+    const output = '### 练习记录\n\n' + data
+    const req = instruction + '\n练习记录\n' + data
+    for (const valid of [true, false]) {
+      const {page,close} = await openCoach(browser,'learning',output,'learning',valid ? req : req.replace('练习记录','其他数据'))
+      await page.waitForSelector('.xy-auto-table')
+      assert.equal(await page.$$eval('.assistant ' + kind, nodes=>nodes.length), valid ? 1 : 0)
+      if (kind === '.xy-metrics' && valid) {
+        assert.equal(await page.$eval('.xy-auto-table td.xy-mark-green',node=>node.textContent),'68')
+        assert.deepEqual(await page.$eval('.xy-metric:last-child',node=>[
+          node.querySelector('.xy-amount.xy-mark-green')?.textContent, node.querySelector('.xy-status')?.textContent,
+        ]),['68','注意'])
+      }
+      await close()
+    }
+  }
+}))
+
+test('分组清单保留项目，现有 Agent 工具前后仍按原顺序显示', {skip, timeout:45000}, () => run(async browser => {
+  const lead = '- 先看题干\n- 再找条件\n\n'
+  const tail = '\n\n' + marks
+  const agentUi = {version:1,presentations:[{
+    id:'steps',version:1,status:'active',afterTextOffset:lead.length,layout:'stack',submissions:[],
+    blocks:[{id:'flow',type:'steps',title:'检查',items:[{title:'观察',description:'核对已知条件。'}]}],
+  }]}
+  for (const coach of ['learning','wrong']) {
+    const {page,close} = await openCoach(browser,coach,lead + tail,coach,'做一份分组清单，化学分数标绿。',{agentUi})
+    await page.waitForSelector('.coach-agent-content .xy-mark-green')
+    assert.deepEqual(await page.$eval('.assistant .coach-agent-content',root=>[...root.children].map(el=>
+      el.querySelectorAll('ul.xy-grouped li').length === 2 ? 'list' : el.innerText.includes('核对已知条件') ? 'steps' : el.querySelector('table') ? 'table' : 'other'
+    )),['list','steps','table'])
+    await close()
+  }
+}))
 
 test('03C · scoped desktop check never starts ordinary coach work, requests exactly one table and one comparison, reloads and revokes', { skip, timeout: 75000 }, () => run(async browser => {
   const page = await browser.newPage()
@@ -419,9 +756,9 @@ function activeGrant(scope, ttl = 60000) {
   return { version:'03c-components-v1', learning:scope.includes('learning'), wrong:scope.includes('wrong'), serverTime, expiresAt:serverTime + ttl }
 }
 
-async function sendOrdinary(page, coach) {
+async function sendOrdinary(page, coach, question = '说明一下') {
   const wrong = coach === 'wrong'
-  await page.type(wrong ? 'textarea[aria-label="给教练的消息"]' : '.chat-input', '说明一下')
+  await page.type(wrong ? 'textarea[aria-label="给教练的消息"]' : '.chat-input', question)
   if (wrong) await page.evaluate(() => [...document.querySelectorAll('button')].find(e => e.innerText.trim() === '问教练').click())
   else await page.click('.send-btn')
   await page.waitForFunction(() => window.opens.length === 1)
@@ -490,7 +827,7 @@ function installStream(wrong) {
     const body = JSON.parse(init.body)
     const key = wrong ? body.requestId : init.headers['Idempotency-Key']
     window.opens.push({key,version:init.headers['X-Coach-Components']})
-    const user = {id:'u',role:'user',content:'列出测量数据。',status:'complete',stage:'explain',requestId:key}
+    const user = {id:'u',role:'user',content:body.message || body.content || body.text,status:'complete',stage:'explain',requestId:key}
     const reply = {id:'a',replyTo:'u',role:'assistant',content:'',status:'streaming',stage:'explain'}
     const conversation = {sessionId:'synthetic',revision:window.opens.length*2,stage:'explain',drafts:{},collection:{status:'idle',through:0},messages:[user,reply]}
     const stream = new ReadableStream({start(c) {
@@ -513,6 +850,48 @@ function installStream(wrong) {
 }
 
 for (const coach of ['learning','wrong']) {
+  test(coach + ' · 只在收到完整分数后标色，流式普通列表不闪标签或提前强调', {skip,timeout:30000}, () => run(async browser => {
+    const {page,close}=await openCoach(browser,coach,'上一轮。',coach,'上一个问题',{})
+    await sendOrdinary(page,coach,'这次化学68分，把化学分数标绿。')
+    await page.evaluate(()=>window.feed('成绩如下：\n\n* **化学**：<spa',false))
+    await page.waitForFunction(()=>document.body.innerText.includes('化学：') || document.body.innerText.includes('成绩如下'))
+    const inspect=()=>page.evaluate(()=>{
+      const root=[...document.querySelectorAll('.assistant .coach-prose')].at(-1)
+      return [root.innerText.includes('化学'),root.innerText.includes('<'),root.querySelector('.xy-mark-green')?.textContent ?? null]
+    })
+    for (const fragment of ['', 'n style="color:green;">','68分</sp','an>']) {
+      if (fragment) await page.evaluate(t=>window.feed(t,false),fragment)
+      await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))))
+      assert.deepEqual(await inspect(),[true,false,null])
+    }
+    await page.evaluate(()=>window.feed('',true))
+    await page.waitForSelector('.assistant .xy-mark-green',{timeout:3500})
+    assert.deepEqual(await inspect(),[true,false,'68分'])
+    assert.equal(await page.evaluate(()=>window.opens.length),1)
+    await close()
+  }))
+
+  test(coach + ' · 流式及完成后都遵守拒绝格式，保留原表正文', {skip,timeout:30000}, () => run(async browser => {
+    const wrong = coach === 'wrong'
+    const {page,close} = await openCoach(browser,coach,'前一条回答。',coach,'上一个问题',{})
+    const field = wrong ? 'textarea[aria-label="给教练的消息"]' : '.chat-input'
+    await page.type(field,'不要用表格，简单说。')
+    if (wrong) await page.evaluate(()=>[...document.querySelectorAll('button')].find(e=>e.innerText.trim()==='问教练').click())
+    else await page.click('.send-btn')
+    await page.waitForFunction(()=>window.opens.length===1)
+    await page.evaluate(t=>window.feed(t,false),table('length','full_border',wide)+'\n\n正在说明。')
+    await page.waitForFunction(()=>document.body.innerText.includes('正在说明。'))
+    const inspect=()=>page.evaluate(()=>{
+      const answer=[...document.querySelectorAll('.assistant .coach-prose')].at(-1)
+      return [answer.innerText.includes('12.45'),!!answer.querySelector('.xy-table'),answer.innerText.includes('[xy')]
+    })
+    const during=await inspect()
+    await page.evaluate(()=>window.feed('已完成。',true))
+    await page.waitForFunction(()=>document.body.innerText.includes('已完成。'))
+    assert.deepEqual([during,await inspect()],[[true,false,false],[true,false,false]])
+    await close()
+  }))
+
   test(coach + ' · live deltas, interruption, re-entry and exactly one final presentation', {skip,timeout:70000}, () => run(async browser => {
     const wrong = coach === 'wrong'
     const saved = {content:'前一次回答。'}

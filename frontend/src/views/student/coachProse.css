@@ -184,6 +184,15 @@
 .coach-prose:is(.msg-text,.rich-copy) :deep(table.xy-table:not(.xy-border-outer) tr.xy-group:not(:first-child) td) { border-top: var(--prose-accent-border) solid var(--color-secondary-dark); }
 .coach-prose:is(.msg-text,.rich-copy) :deep(table.xy-table.xy-header th) { color: var(--color-secondary-dark); }
 .coach-prose:is(.msg-text,.rich-copy) :deep(table.xy-table td.xy-emphasis) { font-weight: var(--prose-bold); color: var(--color-secondary-dark); }
+.coach-prose :deep(.xy-mark-green) { --score-ink: #147149; }
+.coach-prose :deep(.xy-mark-blue) { --score-ink: #145ba7; }
+.coach-prose :deep(.xy-mark-red) { --score-ink: #b13736; }
+.assistant .coach-prose:is(.msg-text,.rich-copy) :deep(:is(td,.xy-amount,.xy-amount-label,.xy-score):is(.xy-mark-green,.xy-mark-blue,.xy-mark-red)) {
+  /* The wrong-question theme uses this accent for nested bold text. */
+  --color-secondary-dark: var(--score-ink);
+  color: var(--score-ink);
+  font-weight: var(--prose-bold);
+}
 .coach-prose:is(.msg-text,.rich-copy) :deep(table.xy-table .xy-left) { text-align: left; }
 .coach-prose:is(.msg-text,.rich-copy) :deep(table.xy-table .xy-right) { text-align: right; }
 .coach-prose:is(.msg-text,.rich-copy) :deep(table.xy-table .xy-center) { text-align: center; }

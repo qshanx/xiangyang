@@ -1,4 +1,4 @@
-import { componentRoute, componentRules } from './coach-component.prompt'
+import { componentRoute, componentRules, withComponentRules } from './coach-component.prompt'
 import { type presentationPlan, TEACHING_PRESENTATION_RULES } from './teaching-presentation.prompt'
 import type { BoundCoachAnswer } from './ai-coach-answer-context'
 import { evaluateCoachAnswerFeedback, coachAnswerSolverMessages, coachAnswerPendingFeedback, type VerifiedIncorrectCoachAnswer } from './coach-answer-feedback'
@@ -1013,7 +1013,7 @@ export class LlmService {
     if (route && options?.presentation?.componentVersion) {
       const plan = options.presentation
       const extra = componentRules(plan, route)
-      if (extra) options = { ...options, presentation: { ...plan, rules: plan.rules + extra } }
+      if (extra) options = { ...options, presentation: { ...plan, rules: withComponentRules(plan.rules, extra) } }
     }
     const teachingPrompt = this.buildTeachingSystemPrompt(context, options).replaceAll(AI_COACH_INTERACTIVE_QUESTION_PROMPT, '')
     return [teachingPrompt, coachQuestionOutputEnabled(options) ? AI_COACH_INTERACTIVE_QUESTION_PROMPT : ''].filter(Boolean).join('\n\n')

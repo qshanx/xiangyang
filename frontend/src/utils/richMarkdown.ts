@@ -6,21 +6,24 @@ import { renderGeometryDiagram } from './geometryDiagram.ts'
 const renderer = new MarkdownIt({ html: false, linkify: true, breaks: true })
 const inlineRenderer = renderer as unknown as { renderInline(source: string): string }
 const quoteBoundary = new WeakMap<object, number>()
-// Markdown treats ** between a closing quote and a Han character as an opener.
-// Consume the quoted phrase before it can pair with a later, unrelated marker.
+// Markdown can misread ** between closing punctuation and a Han character.
+// Consume only a complete quoted phrase or a short term with a parenthetical gloss.
 renderer.inline.ruler.before('emphasis', 'coach_loose_strong', (state, silent) => {
   if (state.src[state.pos - 1] === '*' || !state.src.startsWith('**', state.pos)) return false
   const quoted = state.env?.coachReply
   if (quoted) {
-    if (state.src[state.pos + 2] !== '“' || silent || ('linkLevel' in state && state.linkLevel)) return false
+    if (silent || ('linkLevel' in state && state.linkLevel)) return false
+    if (state.src[state.pos + 2] !== '“' && !state.env?.coachTermBold) return false
   } else if (!state.env?.repairCoachBold || !/[ \t]/.test(state.src[state.pos + 2] ?? '')) return false
   const pattern = quoted
-    ? /^\*\*(“[\p{L}\p{N} \t，。、！？；：‘’（）-]+”)\*\*(?=\p{Script=Han})/u
+    ? /^\*\*(“[\p{L}\p{N} \t，。、！？；：‘’（）-]+”|[\p{L}\p{N}]{1,24}（[\p{L}\p{N} \t、-]{1,32}）)\*\*(?!\*)/u
     : /^\*\*[ \t]+([^*\\\r\n`<>\[\]]+?)\*\*(?!\*)/
   const match = pattern.exec(state.src.slice(state.pos, state.posMax))
   const text = match?.[1].trim()
   if (!match || !text) return false
   if (quoted) {
+    const after = state.src.slice(state.pos + match[0].length, state.posMax)
+    if (!/^\p{Script=Han}/u.test(after) && !(state.env?.coachTermBold && /^[，。！？、；：（]/.test(after))) return false
     // In 看**甲**“中间”**乙**, the first ** of the match already closes 甲.
     // Let Markdown decide, without re-pairing earlier repaired quotes.
     const prefix = state.src.slice(quoteBoundary.get(state) ?? 0, state.pos + 2)
@@ -112,11 +115,11 @@ renderer.renderer.rules.fence = (tokens, index, options, env, self) => {
  * Raw HTML stays disabled; supported rich blocks are parsed before Markdown
  * and restored only from the platform-owned renderers.
  */
-export function renderRichMarkdown(source: string, streaming = false, { repairCoachBold = false, preserveQuestionNumbers = false, preserveTableCells = false, coachReply = false } = {}): string {
+export function renderRichMarkdown(source: string, streaming = false, { repairCoachBold = false, preserveQuestionNumbers = false, preserveTableCells = false, coachReply = false, coachTermBold = false } = {}): string {
   if (!source) return ''
   const diagrams = extractMathDiagrams(source)
   const math = extractMathExpressions(diagrams.markdown)
-  const env = { sourceLines: math.markdown.split('\n'), streaming, repairCoachBold, preserveQuestionNumbers, coachReply }
+  const env = { sourceLines: math.markdown.split('\n'), streaming, repairCoachBold, preserveQuestionNumbers, coachReply, coachTermBold }
   let markdown: string
   if (preserveTableCells && math.markdown.includes('|')) {
     // markdown-it pads short rows and discards excess cells. Only a controlled block
