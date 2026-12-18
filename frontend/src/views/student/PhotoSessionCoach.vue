@@ -374,9 +374,16 @@ const persistIntent=session.persistIntent
 async function restoreIntent(){const value=await session.restoreIntent();pending.value=value;if(value?.body instanceof FormData)image.value=value.body.get('file') as File}
 watch(input,()=>{voiceDraftRevision.value++;remember()},{flush:'sync'})
 watch(answers,()=>{if(authorized&&!disposed)session.saveCards(answers.value)},{deep:true,flush:'sync'})
+let lastNextClick = -Infinity
 function apply(raw:any) {
   const value = raw.data || raw
   const accepted=session.accept(value as Snapshot);if(!accepted)return
+  // A slow POST or a later GET can unlock the button during the same tap burst.
+  const change = pendingCommand.value
+  if (change?.action === 'dialogue_adjust' && change.message === '换一道'
+    && accepted.dialoguePractice?.rounds.some(round => round.id === change.requestId)) {
+    lastNextClick = performance.now()
+  }
   if (!snapshot.value) restoreTextDrafts(accepted)
   snapshot.value = accepted
   let answerConfirmed = false
@@ -401,6 +408,9 @@ function apply(raw:any) {
   return { answerConfirmed }
 }
 let awaitingConnection = false
+let submissionFailure = ''
+let stopped = false
+let reading: ReturnType<typeof session.capture> | undefined
 let pendingTimer: ReturnType<typeof setTimeout> | undefined
 const gradingDelays = [250, 500, 1000, 2000]
 // Cover the 90-second desktop generation budget without repeating the command.
@@ -409,33 +419,47 @@ let pendingCheck = 0
 function cancelCheck() {
   clearTimeout(pendingTimer)
   awaitingConnection = false
+  submissionFailure = ''
+  reading = undefined
   pendingCheck = 0
+}
+function recoverable(body: Intent['body']) {
+  return requestsExercise(body) || ['dialogue_answer', 'complete', 'dialogue_chat', 'chat'].includes(body?.action)
+}
+function temporaryFailure(status?: number) {
+  return !status || [408, 502, 503, 504].includes(status)
 }
 function followPending() {
   const local = pending.value
   const remote = snapshot.value?.dialoguePending
-  if (!remote || (local && !isSamePhotoPracticeRequest(local, remote))) return
-  const exercise = requestsExercise(pendingCommand.value)
-  if (!exercise && (remote.action !== 'dialogue_answer' || (local && local.body.questionId !== remote.questionId))) return
-  const delays = exercise ? exerciseDelays : gradingDelays
+  const body = pendingCommand.value
+  // A lookup can race the server accepting the POST. Keep the original intent
+  // until a matching receipt arrives, even if the first GET returned the old card.
+  if (stopped || (snapshot.value && !recoverable(body))) return
+  if (remote && local && (!isSamePhotoPracticeRequest(local, remote)
+    || (remote.action === 'dialogue_answer' && local.body.questionId !== remote.questionId))) return
+  const delays = requestsExercise(body) || body?.action === 'dialogue_chat' || body?.action === 'chat'
+    ? exerciseDelays : gradingDelays
   if (pendingCheck >= delays.length) return
   const ticket = session.capture()
   clearTimeout(pendingTimer)
   pendingTimer = setTimeout(() => {
-    if (!current(ticket) || snapshot.value?.dialoguePending?.requestId !== remote.requestId) return
+    if (!current(ticket) || pendingCommand.value?.requestId !== body?.requestId) return
     awaitingConnection = true
     void checkPendingResult()
   }, delays[pendingCheck++])
 }
+function wake() {
+  if (stopped || document.hidden || reading || (!awaitingConnection && !recoverable(pendingCommand.value))) return
+  awaitingConnection = true
+  void checkPendingResult()
+}
 async function checkPendingResult() {
-  const body = pendingCommand.value
-  if (!awaitingConnection || disposed || !authorized || busy.value || !navigator.onLine ||
-      (body?.action !== 'dialogue_answer' && body?.action !== 'complete' && !requestsExercise(body))) return
+  if (!awaitingConnection || stopped || disposed || !authorized || reading || !navigator.onLine) return
+  if (snapshot.value && !recoverable(pendingCommand.value)) return
+  clearTimeout(pendingTimer)
   awaitingConnection = false
-  busy.value = true
-  const ticket = session.capture()
-  try { await load(true) }
-  finally { if (session.current(ticket)) busy.value = false }
+  await load(true)
 }
 // Reveal the recovered exercise once. Later polling must leave history reading alone.
 async function revealPractice(state: Snapshot) {
@@ -454,13 +478,54 @@ async function revealPractice(state: Snapshot) {
   log.scrollTop += top - 12
 }
 async function load(reconnecting = false) {
-  const loaded = await session.perform(signal => request.get(base,{signal}), {
+  if (!reconnecting) stopped = false
+  const ticket = reading = session.capture()
+  const observed = pendingCommand.value?.requestId
+  const loaded = await session.perform(signal => request.get(base,{signal, timeout: 10000}), {
     async complete(value) {
+      if (reading !== ticket || observed !== pendingCommand.value?.requestId) return
       const initial = !snapshot.value
       const previous = phase.value
       const pendingBody = pendingCommand.value
+      const saved: Snapshot = value.data || value
+      // The server can retain a submitted draft after grading fails. Only the
+      // same request bound to the same open card unlocks editing, never completion.
+      const latestRound = saved.dialoguePractice?.rounds.at(-1)
+      // Unassessed answers outside structured fill-in cards lack a roundId. Only trust the immediate
+      // successor of this submission while the original card is still active.
+      const unboundDraft = pendingBody?.action === 'dialogue_answer' && !saved.completion && !saved.dialoguePending
+        && saved.version === pendingBody.version + 1
+        && saved.dialoguePractice?.status === 'active' && latestRound && !latestRound.closed
+        && latestRound.id === pendingBody.questionId
+        && !(latestRound.questionType === 'fill_blank' && latestRound.blanks?.length)
+        && !saved.dialoguePractice.rounds.some(r => r.responses.some(a => a.requestId === observed))
+      const savedDraft = pendingBody?.action === 'dialogue_answer' && !!observed
+        && saved.version > pendingBody.version && saved.dialoguePending?.requestId !== observed
+        && typeof pendingBody.message === 'string' && saved.dialoguePractice?.draftAnswer === pendingBody.message.trim()
+        && saved.dialoguePractice?.rounds.some(r => r.id === pendingBody.questionId && !r.closed)
+        && saved.messages.some(m => m.role === 'user' && m.requestId === observed
+          && m.imageId === undefined && m.content === saved.dialoguePractice?.draftAnswer
+          && (m.roundId === pendingBody.questionId || (m.roundId === undefined && unboundDraft)))
+      if (reconnecting && busy.value) {
+        // A suspended tab can leave a POST waiting long after the server committed.
+        // Never interrupt a live reply just because the browser became visible.
+        const confirmed = pendingBody?.action === 'complete' ? saved.completion
+          : pendingBody?.action === 'dialogue_answer'
+            ? savedDraft || saved.dialoguePractice?.rounds.some(r => r.id === pendingBody.questionId && r.responses.some(a => a.requestId === observed))
+            : saved.dialoguePractice?.rounds.some(r => r.id === observed)
+              || saved.messages.some(m => m.role === 'user' && m.requestId === observed)
+        if (!observed || !confirmed || saved.dialoguePending?.requestId === observed) {
+          followPending()
+          return
+        }
+      }
       const accepted = apply(value)
       if (!accepted) return
+      if (reconnecting && busy.value) {
+        session.stop()
+        busy.value = false
+        streamed.value = ''
+      }
       const state = snapshot.value!
       const exercise = requestsExercise(pendingBody)
       const requestId = pendingBody?.requestId
@@ -472,14 +537,17 @@ async function load(reconnecting = false) {
         && state.dialoguePractice?.rounds.some(round => round.id === pendingBody.questionId && round.closed)
       // A failed generation can end with a discussion message and no card. Neither
       // that message nor an unrelated older card is evidence of a graded answer.
-      if (exercise && requestId && state.dialoguePending?.requestId !== requestId &&
+      if ((exercise || pendingBody?.action === 'dialogue_chat' || pendingBody?.action === 'chat')
+          && requestId && state.dialoguePending?.requestId !== requestId &&
           (generated || state.messages.some(message => message.role === 'user' && message.requestId === requestId)
             || (pendingBody.action === 'navigate' && state.viewPhase === 'practice' && state.version > pendingBody.version))) {
         // A typed request was sent. A shortcut only sent its own label.
-        if (pending.value && !pending.value.preserveComposer && ['dialogue_chat', 'dialogue_start'].includes(pendingBody.action)
-          && (input.value || session.draft('practice')).trim() === pendingBody.message) {
+        const submittedPhase = initial ? phase.value : previous
+        if (pending.value && !pending.value.preserveComposer && ['chat', 'dialogue_chat', 'dialogue_start'].includes(pendingBody.action)
+          && (input.value || session.draft(submittedPhase)).trim() === pendingBody.message) {
+          sharedDrafts?.retire('chat:' + submittedPhase, requestId)
           input.value = ''
-          session.remember('practice', '')
+          session.remember(submittedPhase, '')
         }
         clearPending()
         if (previous !== phase.value) input.value = session.draft(phase.value)
@@ -491,7 +559,7 @@ async function load(reconnecting = false) {
           const card = Array.from(cards || []).find(node => node.dataset.practiceRound === requestId)
           card?.scrollIntoView({ block: 'nearest' })
         }
-      } else if (accepted.answerConfirmed || replacedAnswer || pending.value?.body?.action === 'dialogue_rejudge') {
+      } else if (accepted.answerConfirmed || savedDraft || replacedAnswer || pending.value?.body?.action === 'dialogue_rejudge') {
         clearPending()
       } else if (pending.value?.body?.action === 'complete' && snapshot.value?.completion) {
         clearPending()
@@ -501,7 +569,7 @@ async function load(reconnecting = false) {
           await showCompletion()
           return
         }
-      } else if(pending.value && (conflicted.value || (!exercise && pending.value.body?.action==='dialogue_chat'))){
+      } else if(pending.value && conflicted.value){
         const body=pending.value.body, requestId=body instanceof FormData?body.get('requestId'):body.requestId
         if(snapshot.value?.dialoguePending?.requestId!==requestId){
           if(body.action!=='dialogue_answer'&&!pending.value.submittedAnswer&&snapshot.value?.messages.some(message=>message.role==='user'&&message.requestId===requestId)){if(!pending.value.preserveComposer){input.value='';session.remember(phase.value,'');image.value=null}}
@@ -513,18 +581,18 @@ async function load(reconnecting = false) {
       if(!input.value)input.value=session.draft(phase.value,'')
       error.value = !pending.value ? '' : exercise
         ? state.dialoguePending?.requestId === requestId ? '' : '暂时没有查到这次出题结果，请重试原请求。'
-        : '上次请求尚未确认，可重试原请求。已保存内容不会重复写入。'
+        : submissionFailure || '上次请求尚未确认，可重试原请求。已保存内容不会重复写入。'
       if (initial) await revealPractice(state)
     },
     failed(e) {
-      if (!e?.response && pendingCommand.value) {
-        awaitingConnection = true
-        if (reconnecting && generating.value) followPending()
-      }
+      if (reading !== ticket || observed !== pendingCommand.value?.requestId) return
+      if (e?.isAxiosError && temporaryFailure(e?.response?.status) && (pendingCommand.value || !snapshot.value)) followPending()
+      if (reconnecting && busy.value) return
       if ([403, 404].includes(e?.response?.status)) snapshot.value = null
-      error.value = e?.response?.data?.message || '原拍题记录暂时无法读取，请重试。'
+      error.value = (temporaryFailure(e?.response?.status) && submissionFailure) || e?.response?.data?.message || '原拍题记录暂时无法读取，请重试。'
     },
   })
+  if (reading === ticket) reading = undefined
   if (loaded && snapshot.value && !autoMapChecked) {
     autoMapChecked = true
     if (canPrepareMap.value && !desktopOriginalReview.value) void prepareMap()
@@ -567,6 +635,7 @@ async function showCompletion() {
 async function run(intent:Intent, timing?: ReturnType<typeof beginPracticeTiming>) {
   if(busy.value)return
   cancelCheck()
+  stopped = false
   busy.value=true; error.value=''; streamed.value=''; remember()
   const previousPhase=phase.value
   const requestId = intent.body?.requestId
@@ -632,14 +701,17 @@ async function run(intent:Intent, timing?: ReturnType<typeof beginPracticeTiming
         await load()
         return
       }
-      if (pending.value && requestsExercise(intent.body) && (!status || [502, 503, 504].includes(status))) {
+      if (pending.value && recoverable(intent.body) && temporaryFailure(status)) {
+        // Keep an explicit submission error visible while checking for a late
+        // receipt. A failed check must not be mistaken for a rejected answer.
+        const detail = e?.response?.data?.message
+        if (['dialogue_answer', 'complete'].includes(intent.body.action) && typeof detail === 'string' && detail.trim()) {
+          error.value = submissionFailure = detail
+          followPending()
+          return
+        }
         awaitingConnection = true
-        error.value = '出题结果尚未确认，联网后会自动核对。'
-        return
-      }
-      if (!status && pending.value && ['dialogue_answer', 'complete'].includes(intent.body?.action)) {
-        awaitingConnection = true
-        error.value = '结果尚未确认。联网后会自动核对，输入已保留。'
+        error.value = requestsExercise(intent.body) ? '出题结果尚未确认，联网后会自动核对。' : '结果尚未确认。联网后会自动核对，输入已保留。'
         return
       }
       if (intent.body?.action === 'complete' && [400,409].includes(status)) {
@@ -705,6 +777,12 @@ async function pausePractice(){
 }
 function act(action:LearningAction,message:string,extra:{targetStage?:Phase;questionId?:string}={}) {
   if(!snapshot.value||busy.value||pending.value||snapshot.value.dialoguePending)return
+  if (action === 'next') {
+    const now = performance.now()
+    const repeated = now - lastNextClick < 450
+    lastNextClick = now
+    if (repeated) return
+  }
   const shortcut = ['next', 'easier', 'harder', 'chat', 'hint'].includes(action)
   return execute('/action',session.command(action,message,extra),action==='send'&&snapshot.value.dialoguePractice?.status!=='active', shortcut || undefined)
 }
@@ -760,11 +838,20 @@ async function prepareMap(){
   }catch(e:any){if(current(ticket))error.value=e?.message||'讲解未完成，可以重试'}
   finally{if(current(ticket)){busy.value=false;mapGenerating.value=false;streamed.value=''}}
 }
-function stop(){cancelCheck();const wasMapGenerating=mapGenerating.value;voiceInput.cancel();remember();session.stop();controller?.abort();chatStream.cancel();mapStream.cancel();busy.value=false;mapGenerating.value=false;streamed.value='';error.value=wasMapGenerating?'讲解已停止，可重试讲解。':'已停止等待。未确认的请求与输入已保留，可同步进度或重试原请求。'}
+function stop(){stopped=true;cancelCheck();const wasMapGenerating=mapGenerating.value;voiceInput.cancel();remember();session.stop();controller?.abort();chatStream.cancel();mapStream.cancel();busy.value=false;mapGenerating.value=false;streamed.value='';error.value=wasMapGenerating?'讲解已停止，可重试讲解。':'已停止等待。未确认的请求与输入已保留，可同步进度或重试原请求。'}
 async function back(){stop();const target=route.query.returnTo;await router.push(typeof target==='string'&&(wrongBookReturn.test(target) || returnToUpload.value)?target:'/student/wrong-book')}
 const unsubscribe=subscribeSessionEpoch(()=>{authorized=false;stop();snapshot.value=null;clearPending();input.value='';image.value=null;session.clear()})
-onMounted(()=>window.addEventListener('online', checkPendingResult))
-onUnmounted(()=>{cancelCheck();window.removeEventListener('online', checkPendingResult)})
+onMounted(() => {
+  window.addEventListener('online', wake)
+  window.addEventListener('pageshow', wake)
+  document.addEventListener('visibilitychange', wake)
+})
+onUnmounted(() => {
+  cancelCheck()
+  window.removeEventListener('online', wake)
+  window.removeEventListener('pageshow', wake)
+  document.removeEventListener('visibilitychange', wake)
+})
 onMounted(async()=>{window.addEventListener('resize',resizeComposer);let restoreError='';try{await restoreIntent()}catch(cause){restoreError=cause instanceof Error?cause.message:'待发送图片暂时无法恢复，已停止重试。'}if(disposed||!authorized)return;imageRestoreFailed.value=!!restoreError;await load();if(restoreError&&!disposed&&authorized)error.value=restoreError})
 onUnmounted(()=>{window.removeEventListener('resize',resizeComposer);remember();disposed=true;session.dispose();controller?.abort();chatStream.dispose();mapStream.dispose();unsubscribe();if(imagePreview.value)URL.revokeObjectURL(imagePreview.value)})
 </script>

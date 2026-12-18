@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { sendChatTurn, ChatTurnTimeoutError } from '../src/modules/chat-turn.ts'
+import { invalidateSessionEpoch } from '../src/modules/auth-session.ts'
 
 const encode = text => new TextEncoder().encode(text)
 function stream(...frames) {
@@ -90,12 +91,87 @@ test('ordinary reconnect retries a pre-header network failure with the original 
   assert.equal(f.calls[0][1].headers['Idempotency-Key'], f.calls[2][1].headers['Idempotency-Key'])
 })
 
+test('普通回复首字网络超时只断开旧连接，同键恢复一次，迟到的首个响应失效', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const f = fixture(null)
+  const attempts = []
+  let release
+  delete f.input.fallback
+  f.input.reconnect = true
+  f.input.stream = async request => {
+    attempts.push({ key: request.headers['Idempotency-Key'], signal: request.signal })
+    if (attempts.length === 1) return new Promise(resolve => { release = resolve })
+    return stream('data: {"t":"本轮恢复的回答"}\n\nevent: done\ndata: {"id":42}\n\n')
+  }
+  const pending = sendChatTurn(f.input)
+  t.mock.timers.tick(30_000)
+  assert.deepEqual(await pending, { id: 42, content: '本轮恢复的回答' })
+  assert.equal(attempts.length, 2)
+  assert.ok(attempts[0].signal.aborted)
+  assert.equal(attempts[1].key, attempts[0].key)
+  release(stream('data: {"t":"迟到的回答"}\n\n'))
+  await Promise.resolve()
+  assert.deepEqual(f.texts, ['本轮恢复的回答'])
+})
+
 test('ordinary reconnect never resends a turn after a definite business error', async () => {
   const f = fixture(stream('event: error\ndata: {"errorCode":"forbidden"}\n\n'))
   delete f.input.fallback
   f.input.reconnect = true
   await assert.rejects(sendChatTurn(f.input), /回答流失败/)
   assert.deepEqual(f.calls.map(c => c[0]), ['stream'])
+})
+
+test('普通回复正文停滞后重连仍超时，保留原文并取消两次请求', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const f = fixture(null), attempts = []
+  let received, reconnected
+  const first = new Promise(resolve => { received = resolve })
+  const second = new Promise(resolve => { reconnected = resolve })
+  f.input.reconnect = true
+  delete f.input.fallback
+  f.input.onText = text => { f.texts.push(text); received() }
+  f.input.stream = request => {
+    attempts.push(request)
+    if (attempts.length === 1) return Promise.resolve(new Response(new ReadableStream({
+      start(c) { c.enqueue(encode('data: {"t":"第一段"}\n\n')) },
+    })))
+    reconnected()
+    return new Promise(() => {})
+  }
+  const rejected = assert.rejects(sendChatTurn(f.input), ChatTurnTimeoutError)
+  await first
+  t.mock.timers.tick(45_000)
+  await second
+  t.mock.timers.tick(30_000)
+  await rejected
+  assert.deepEqual(f.texts, ['第一段'])
+  assert.equal(attempts.length, 2)
+  assert.equal(attempts[0].headers, attempts[1].headers)
+  assert.ok(attempts.every(request => request.signal.aborted))
+})
+
+test('后台普通回复按会话独立，主动停止或身份变化后不再重连', async () => {
+  const { pendingOrdinaryReply, startOrdinaryReply } = await import('../src/modules/chat-turn.ts')
+  const first = startOrdinaryReply(31), second = startOrdinaryReply(32)
+  const send = signal => sendChatTurn({ signal, reconnect: true,
+    stream: async () => new Response(new ReadableStream({})),
+    onText: assert.fail, onFallback: () => assert.fail('取消不能重连') })
+  const stopped = assert.rejects(send(first.signal), { name: 'AbortError' })
+  const switched = assert.rejects(send(second.signal), { name: 'AbortError' })
+  const live = pendingOrdinaryReply(31)
+  live.stop()
+  await Promise.all([stopped, live.finished])
+  assert.equal(pendingOrdinaryReply(31), undefined)
+  assert.equal(second.signal.aborted, false)
+  const next = startOrdinaryReply(31)
+  first.release()
+  assert.ok(pendingOrdinaryReply(31), '旧回复的清理不能移除新一轮')
+  invalidateSessionEpoch()
+  await switched
+  assert.equal(next.signal.aborted, true)
+  assert.equal(pendingOrdinaryReply(31), undefined)
+  assert.equal(pendingOrdinaryReply(32), undefined)
 })
 
 test('a gateway timeout preserves partial text and is terminal without automatic reconnect', async () => {

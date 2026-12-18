@@ -1,4 +1,5 @@
 import { decodeCoachAgentUi, type CoachAgentUi } from './coach-agent-ui.ts'
+import { subscribeSessionEpoch } from './auth-session.ts'
 
 type TurnRequest = {
   headers: Readonly<Record<string, string>>
@@ -22,24 +23,56 @@ export class ChatTurnTimeoutError extends Error {
   constructor() { super('回答请求已超时，请重试。') }
 }
 
+export class ChatTurnConflictError extends Error {}
+
 class ChatTurnTransportError extends Error {}
 
 const STREAM_FIRST_CONTENT_TIMEOUT_MS = 30_000
 const STREAM_IDLE_CONTENT_TIMEOUT_MS = 45_000
-const STREAM_RECONNECT_WAIT_MS = 15_000
+const STREAM_RECONNECT_WAIT_MS = 60_000
 
 function waitForNetwork(signal: AbortSignal) {
   if (typeof window === 'undefined' || navigator.onLine) return
   return new Promise<void>(resolve => {
     const ready = () => {
+      if (!navigator.onLine && !signal.aborted) return
       window.removeEventListener('online', ready)
+      window.removeEventListener('pageshow', ready)
+      document.removeEventListener('visibilitychange', ready)
       signal.removeEventListener('abort', ready)
       resolve()
     }
-    window.addEventListener('online', ready, { once: true })
+    window.addEventListener('online', ready)
+    window.addEventListener('pageshow', ready)
+    document.addEventListener('visibilitychange', ready)
     signal.addEventListener('abort', ready, { once: true })
     if (navigator.onLine || signal.aborted) ready()
   })
+}
+
+// An ordinary turn may outlive its SPA page, never the authenticated student.
+// Retain just the live transport and completion signal. History owns the text.
+const ordinaryReplies = new Map<number, { stop(): void; finished: Promise<void> }>()
+
+export function pendingOrdinaryReply(sessionId: number) {
+  return ordinaryReplies.get(sessionId)
+}
+
+export function startOrdinaryReply(sessionId: number) {
+  const transport = new AbortController()
+  let finish!: () => void
+  const finished = new Promise<void>(resolve => { finish = resolve })
+  const reply = { stop: () => transport.abort(), finished }
+  ordinaryReplies.get(sessionId)?.stop()
+  ordinaryReplies.set(sessionId, reply)
+  const unsubscribe = subscribeSessionEpoch(reply.stop)
+  function release() {
+    unsubscribe()
+    if (ordinaryReplies.get(sessionId) === reply) ordinaryReplies.delete(sessionId)
+    finish()
+  }
+  transport.signal.addEventListener('abort', release, { once: true })
+  return { signal: transport.signal, stop: reply.stop, release }
 }
 
 /** One user turn keeps its identity across streaming and recovery. */
@@ -56,9 +89,12 @@ export async function sendChatTurn(input: {
   const key = input.requestId || globalThis.crypto?.randomUUID?.()
     || `chat-${Date.now()}-${Math.random().toString(36).slice(2)}`
   const controller = new AbortController()
+  // A client-side stall cancels one transport. Server errors and Stop are terminal.
+  const initial = input.reconnect ? new AbortController() : controller
+  if (initial !== controller) controller.signal.addEventListener('abort', () => initial.abort(controller.signal.reason))
   const request = {
     headers: Object.freeze({ 'Idempotency-Key': key, 'X-Request-Id': key }),
-    signal: controller.signal,
+    signal: initial.signal,
   }
   const abort = () => controller.abort(input.signal.reason)
   input.signal.addEventListener('abort', abort, { once: true })
@@ -79,35 +115,37 @@ export async function sendChatTurn(input: {
     if (streamTimeout) clearTimeout(streamTimeout)
     streamTimeout = undefined
   }
-  const armStreamTimeout = (ms: number) => {
+  const armStreamTimeout = (ms: number, connection: AbortController) => {
     clearStreamTimeout()
     streamTimeout = setTimeout(() => {
       clearStreamTimeout()
-      controller.abort(new ChatTurnTimeoutError())
+      connection.abort(new ChatTurnTimeoutError())
     }, ms)
   }
-  const openStream = async (onText: (text: string) => void) => {
+  const openStream = async (onText: (text: string) => void, deadlineOwner: AbortController) => {
     controller.signal.throwIfAborted()
-    armStreamTimeout(STREAM_FIRST_CONTENT_TIMEOUT_MS)
+    const signal = initial.signal.aborted ? controller.signal : initial.signal
+    signal.throwIfAborted()
+    armStreamTimeout(STREAM_FIRST_CONTENT_TIMEOUT_MS, deadlineOwner)
     let response: Awaited<ReturnType<typeof input.stream>>
     try {
-      response = await input.stream(request)
+      response = await input.stream(signal === request.signal ? request : { ...request, signal })
     } catch (error) {
-      controller.signal.throwIfAborted()
+      signal.throwIfAborted()
       if (error instanceof TypeError) throw new ChatTurnTransportError('回答连接中断')
       throw error
     }
-    if (controller.signal.aborted) {
+    if (signal.aborted) {
       void response.body?.cancel().catch(() => undefined)
-      controller.signal.throwIfAborted()
+      signal.throwIfAborted()
     }
     if (!response.ok || !response.body) throw new Error(`SSE unavailable: ${response.status}`)
     return readTurnStream(
       response.body,
-      controller.signal,
+      signal,
       onText,
       input.onAgentUi,
-      () => armStreamTimeout(STREAM_IDLE_CONTENT_TIMEOUT_MS),
+      () => armStreamTimeout(STREAM_IDLE_CONTENT_TIMEOUT_MS, deadlineOwner),
     )
   }
   const run = async () => {
@@ -117,20 +155,24 @@ export async function sendChatTurn(input: {
       input.onText(text)
     }
     try {
-      return await openStream(showText)
+      if (!input.reconnect) return await openStream(showText, controller)
+      const stalled = new Promise<never>((_, reject) => {
+        initial.signal.addEventListener('abort', () => reject(initial.signal.reason), { once: true })
+      })
+      return await Promise.race([openStream(showText, initial), stalled])
     } catch (error) {
       controller.signal.throwIfAborted()
-      if (input.reconnect && error instanceof ChatTurnTransportError) {
+      if (input.reconnect && (error instanceof ChatTurnTransportError || initial.signal.aborted)) {
         // The existing server owner replays the completed turn or resumes it with
         // this same key. Do not erase visible text while its prefix is replayed.
         clearStreamTimeout()
         input.onFallback()
-        deadline(STREAM_RECONNECT_WAIT_MS, error)
+        deadline(STREAM_RECONNECT_WAIT_MS, error instanceof Error ? error : new ChatTurnTimeoutError())
         await waitForNetwork(controller.signal)
         clearTimeout(timer)
         const recovered = await openStream(text => {
           if (text.length > displayed.length && text.startsWith(displayed)) showText(text)
-        })
+        }, controller)
         if (!recovered.content.startsWith(displayed)) throw new Error('恢复的回答与已显示的内容不一致')
         return recovered
       }
@@ -193,6 +235,7 @@ async function readTurnStream(
         if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('无效回答事件')
         if (event === 'error') {
           if (payload.reason === 'upstream_timeout') throw new ChatTurnTimeoutError()
+          if (payload.errorCode === 'idempotency_conflict') throw new ChatTurnConflictError('原回复需要同步')
           throw new Error('回答流失败')
         }
         if (event === 'agent_ui') {
