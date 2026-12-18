@@ -124,7 +124,7 @@ async function fixedFormat(action, singleChoice = false) {
   try { return await action() } finally { Math.random = random }
 }
 
-const scenarios = ['hint-interrupt-pause', 'stale-pause-second-tab', 'collected-questions-lost-reply', 'collected-questions-not-sent', 'collected-lost-reply', 'collected-not-sent', 'collected-correct', 'collected-no-reference', 'correct', 'wrong-then-next', 'disconnect', 'refresh', 'double-click',
+const scenarios = ['hint-interrupt-pause', 'stale-pause-second-tab', 'collected-questions-lost-reply', 'collected-questions-not-sent', 'collected-lost-reply', 'collected-not-sent', 'collected-correct', 'collected-no-reference', 'collected-wrong-then-next', 'correct', 'wrong-then-next', 'disconnect', 'refresh', 'double-click',
   'malformed', 'timeout', 'unclear-continue', 'historical-unclear', 'pause-resume', 'paused-submit', 'hint-easier', 'harder', 'unclear-evidence-exit']
 
 export async function runLearningLoop(t, { page, base, call, evidence, imageDir, englishPhotoChoices, englishImage, englishStem, prepare, useLegacyObjectiveRound }) {
@@ -236,11 +236,12 @@ export async function runLearningLoop(t, { page, base, call, evidence, imageDir,
       assert.equal(writes.length, clicks + 1)
       if (clicks) assert.deepEqual(writes[1], writes[0], 'retry must preserve the original request and input')
     }
-    const notebookName = generation ? (lost ? '出题丢回包' : '出题未送达') : fault ? (lost ? '丢回包' : '未送达') : scenario === 'collected-correct' ? '闭环完整题' : '闭环待核题'
+    const recover = scenario === 'collected-wrong-then-next'
+    const notebookName = recover ? '恢复与回看' : generation ? (lost ? '出题丢回包' : '出题未送达') : fault ? (lost ? '丢回包' : '未送达') : scenario === 'collected-correct' ? '闭环完整题' : '闭环待核题'
     const notebookId = collect ? (await call('wrong-question-notebooks', 'POST', { name: notebookName })).id : null
     const withStudentWork = scenario === 'correct'
     prepare(model.reply, withStudentWork, scenario === 'collected-correct', historyCase)
-    const checkDraft = ['wrong-then-next', 'hint-easier', 'harder'].includes(scenario)
+    const checkDraft = recover || ['wrong-then-next', 'hint-easier', 'harder'].includes(scenario)
     const record = process.env.PHOTO_CROSS_PAGE_OUT && (fault || checkDraft || ['hint-interrupt-pause', 'stale-pause-second-tab', 'collected-correct', 'collected-no-reference', 'historical-unclear', 'unclear-evidence-exit'].includes(scenario))
     if (record) {
       await page.goto('about:blank')
@@ -248,6 +249,23 @@ export async function runLearningLoop(t, { page, base, call, evidence, imageDir,
       test.after(() => recording.stop())
     }
     const show = () => record ? delay(650) : undefined
+    const checkRecovery = async (tab, stage, answer, paused = false) => {
+      await tab.waitForFunction((answer, paused) => {
+        const field = document.querySelectorAll('.question-card')[1]?.querySelector('[aria-label="题卡答案"]')
+        if (!field || field.value !== answer || field.disabled !== paused) return false
+        const rect = field.getBoundingClientRect()
+        return document.elementFromPoint(rect.x + 5, rect.y + rect.height / 2) === field
+      }, { timeout: 5000 }, answer, paused)
+      const id = await tab.$$eval(card, cards => cards[1].dataset.practiceRound)
+      const state = await snapshot()
+      assert.equal(id, state.dialoguePractice.rounds[1].id)
+      assert.equal(state.dialoguePractice.rounds[1].responses.length, 0)
+      assert.equal(state.dialoguePractice.status, paused ? 'paused' : 'active')
+      assert.equal(await tab.$eval('textarea[aria-label="给教练的消息"]', node => node.value), '我还想问为什么要移项')
+      test.diagnostic('1543 ' + stage + ' verified current card, draft, chat, status and zero new receipts')
+      await tab.screenshot({ path: join(evidence, '1543-' + stage + '.png') })
+      await show()
+    }
     const entry = collect ? '/student/photo-study?mode=collect&flow=incremental&notebook=' + notebookId : '/student/photo-study?mode=teacher'
     if (measured) {
       await page.goto(base + '/student/wrong-book?book=list&status=all', { waitUntil: 'domcontentloaded' })
@@ -422,6 +440,10 @@ export async function runLearningLoop(t, { page, base, call, evidence, imageDir,
         return state.dialoguePractice.status === 'paused' && state
       }, 'pause did not persist')
       model.release()
+      if (recover) {
+        await page.reload({ waitUntil: 'domcontentloaded' })
+        await checkRecovery(page, 'paused', '', true)
+      }
       await show()
       await clickText('.practice-actions button', '继续练习')
       await until(async () => (await snapshot()).dialoguePractice.status === 'active', 'resume did not persist')
@@ -543,7 +565,7 @@ export async function runLearningLoop(t, { page, base, call, evidence, imageDir,
       await clickText('.question-card button', '先做下一题')
       await page.waitForFunction(() => document.querySelectorAll('.question-card').length === 2)
     }, true)
-    const wrong = generation || scenario === 'wrong-then-next' || adjust
+    const wrong = generation || recover || scenario === 'wrong-then-next' || adjust
     if (['malformed', 'timeout'].includes(scenario)) model.fail(scenario)
     if (scenario.includes('unclear')) model.fail('unclear')
     const interrupted = ['refresh', 'disconnect', 'double-click'].includes(scenario)
@@ -746,7 +768,7 @@ export async function runLearningLoop(t, { page, base, call, evidence, imageDir,
           afterRefresh: await valueInCard(), chat: await page.$eval(composer, field => field.value),
           receipts: (await snapshot()).dialoguePractice.rounds[1].responses.length,
         }
-        await (await page.$$(card))[1].evaluate(node => node.scrollIntoView({ block: 'center', behavior: 'instant' }))
+        if (!recover) await (await page.$$(card))[1].evaluate(node => node.scrollIntoView({ block: 'center', behavior: 'instant' }))
         await page.waitForFunction(() => {
           const field = document.querySelectorAll('.question-card')[1].querySelector('[aria-label="题卡答案"]')
           const rect = field.getBoundingClientRect()
@@ -759,10 +781,33 @@ export async function runLearningLoop(t, { page, base, call, evidence, imageDir,
         assert.equal(payload.expectedPendingRequestId, null)
       }
       await fill(1, '8')
+      if (recover) {
+        await page.reload({ waitUntil: 'domcontentloaded' })
+        await checkRecovery(page, 'recovered-answer', '8')
+        await page.goto(detailUrl, { waitUntil: 'domcontentloaded' })
+        await click('[data-testid="learn-question"]')
+        await checkRecovery(page, 'detail', '8')
+        const other = await page.browser().newPage()
+        try {
+          await other.setViewport({ width: 1440, height: 900 })
+          await other.goto(page.url(), { waitUntil: 'domcontentloaded' })
+          await checkRecovery(other, 'reopened', '8')
+        } finally { await other.close(); await page.bringToFront() }
+      }
       await submitAt(1)
       state = await responseAt(1, 1)
       assert.deepEqual(state.dialoguePractice.rounds[0].responses, [receipt])
       assert.equal(state.dialoguePractice.rounds[1].responses[0].verdict, 'correct')
+      if (recover) {
+        assert.equal(submissions.length, 2)
+        await page.reload({ waitUntil: 'domcontentloaded' })
+        await go('.question-card:last-of-type .practice-feedback')
+        assert.equal(await page.$eval('.question-card:last-of-type .practice-feedback', node => {
+          const rect = node.getBoundingClientRect()
+          return node.contains(document.elementFromPoint(rect.left + 10, rect.top + 12))
+        }), true)
+        await show()
+      }
     } else if (scenario === 'unclear-continue') {
       assert.equal(state.canComplete, false)
       model.fail(undefined)
@@ -806,6 +851,15 @@ export async function runLearningLoop(t, { page, base, call, evidence, imageDir,
     assert.equal(new URL(page.url()).pathname, session.pathname)
     await click(practice)
     await go(card + ' .practice-feedback')
+    assert.equal(await page.$('.learning-controls > .practice-actions button'), null)
+    assert.equal(await page.$('.question-card [aria-label="题卡答案"]:not(:disabled)'), null)
+    await go('.learning-controls .stage-next:not(:disabled)')
+    if (recover) {
+      assert.match(await page.$eval('.learning-controls', node => node.innerText), /返回错题本/)
+      assert.equal(await page.$eval('.question-card:last-of-type ' + input, node => node.value), '8')
+      await page.screenshot({ path: join(evidence, '1543-completed.png') })
+      test.diagnostic('1543 completed with two answers, feedback and return action, no practice shortcuts')
+    }
     const reopened = await snapshot()
     assert.deepEqual(reopened.completion, finished.completion)
     assert.deepEqual(reopened.dialoguePractice.rounds, state.dialoguePractice.rounds)

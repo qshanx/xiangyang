@@ -1,5 +1,6 @@
 import { questionSessionAdapter, type SessionTarget, type SessionSnapshot, type LearningPhase, type LearningAction } from './wrong-question-session-adapters.ts'
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from './auth-session.ts'
+import { localActor } from './photo-coach-drafts.ts'
 import type { Rect } from './photo-study.ts'
 export { questionLearningSteps } from './wrong-question-session-adapters.ts'
 export type { LearningPhase, LearningAction } from './wrong-question-session-adapters.ts'
@@ -7,7 +8,7 @@ export type { LearningPhase, LearningAction } from './wrong-question-session-ada
 export const questionLearningCompletionMessage = '做得好，你完成了这次练习！下次先读清条件，独立作答后再检查答案和理由。'
 
 type Pending = { requestId: string; message: string; stage: LearningPhase; imageId?: number; imagePending?: boolean }
-export type LearningIntent = { path: string; body: any; stream: boolean; preserveComposer?: boolean; submittedAnswer?: { questionId: string; requestId: string; fromComposer?: true } }
+export type LearningIntent = { path: string; body: any; stream: boolean; preserveComposer?: boolean; preserveAnswer?: true; submittedAnswer?: { questionId: string; requestId: string; fromComposer?: true } }
 export function isSamePhotoPracticeRequest(local: LearningIntent, remote: { requestId: string; action: string }): boolean {
   return local.path === '/action' && local.body?.requestId === remote.requestId && local.body?.action === remote.action
 }
@@ -42,13 +43,6 @@ const browserImages: IntentImageStore = {
     const request = store.index('scope').openCursor(IDBKeyRange.only(scope))
     request.onsuccess = () => { const cursor = request.result; if (cursor) { cursor.delete(); cursor.continue() } }
   }),
-}
-function localActor() {
-  try {
-    const token = globalThis.localStorage?.getItem('xy-token') || globalThis.localStorage?.getItem('token') || globalThis.sessionStorage?.getItem('xy-token') || globalThis.sessionStorage?.getItem('token') || ''
-    const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')))
-    return Number.isSafeInteger(payload.sub) && payload.sub > 0 ? `${payload.sub}:${payload.activeRole || ''}` : null
-  } catch { return null }
 }
 export function captureImageTransferIdentity() {
   const actor = localActor(), epoch = captureSessionEpoch()
@@ -249,7 +243,7 @@ export function createQuestionLearningSession(target: SessionTarget, storage: St
       value.body = form
     }
     if (!current(ticket) || !owner.active || revision !== intentGeneration) return null
-    return { path: value.path, body: value.body, stream: value.stream === true, ...(typeof value.preserveComposer === 'boolean' ? { preserveComposer: value.preserveComposer } : {}), ...(typeof value.submittedAnswer?.questionId === 'string' && typeof value.submittedAnswer.requestId === 'string' ? { submittedAnswer: { questionId: value.submittedAnswer.questionId, requestId: value.submittedAnswer.requestId, ...(value.submittedAnswer.fromComposer === true ? { fromComposer: true } : {}) } } : {}) }
+    return { path: value.path, body: value.body, stream: value.stream === true, ...(value.preserveAnswer === true ? { preserveAnswer: true as const } : {}), ...(typeof value.preserveComposer === 'boolean' ? { preserveComposer: value.preserveComposer } : {}), ...(typeof value.submittedAnswer?.questionId === 'string' && typeof value.submittedAnswer.requestId === 'string' ? { submittedAnswer: { questionId: value.submittedAnswer.questionId, requestId: value.submittedAnswer.requestId, ...(value.submittedAnswer.fromComposer === true ? { fromComposer: true } : {}) } } : {}) }
   }
   function clearIntent() {
     intentGeneration++

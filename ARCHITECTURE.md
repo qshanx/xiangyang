@@ -73,7 +73,7 @@ A0 补齐（2026-10-23，PR 候选，未发布）：模型 owner 在配置了备
 
 collect 批量录入复用 CoachAgentRunner，模型通过拍题工具提交全页候选或无法处理的原因；该入口直接替换自动定位，失败提示人工框选。错题本桌面、手机和空列表的新录入按钮统一进入此 collect 批量路径；继续草稿及上传记录按保存的 collectionStyle 恢复，显式 manual_single 链接仍走原单题流程。原 solve/teacher/manual_single 和拍题专属学习阶段保留原流程。页面仍是 PhotoStudyEntry → PhotoStudy 与 PhotoBatchReview，没有新增聊天会话或另造学习 owner。
 
-拍题辅导暂停（#1543）由 PhotoSessionCoach 核对点击和预读时的待处理请求，QuestionCoachingService 在写入前再校验该请求身份及学习版本。保存仍沿用拍题会话的原子版本校验。未发送的追问仅归本页草稿管理，暂停不将提问或提示转成答案。兼容规则见 [CONTRACT](CONTRACT.md#拍题错题练习评估投影1055兼容增量)。
+拍题辅导暂停（#1543）由 PhotoSessionCoach 核对点击和预读时的待处理请求，QuestionCoachingService 在写入前再校验该请求身份及学习版本。保存仍沿用拍题会话的原子版本校验。桌面端由 PhotoSessionCoach 在读回本人会话后恢复本浏览器中的文字草稿，按学生、角色、会话和阶段或题卡隔离。附件和待重试操作仍由原标签页管理。暂停不将提问或提示转成答案。兼容规则见 [CONTRACT](CONTRACT.md#拍题错题练习评估投影1055兼容增量)。
 
 桌面整页识别（#1543）沿用 PhotoStudy 的事务与候选身份。解题首题先于文字识别返回时，在后续模型输出间隙复核已有文字证据，核实后可提前显示，学习仍等整页核验结束。增量流可按客户端请求随首个候选返回一次本人批次视图，其他通知合并刷新，终态优先。旧客户端继续按候选编号回读，无数据库迁移。
 
