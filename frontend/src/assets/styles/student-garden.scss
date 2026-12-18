@@ -441,6 +441,22 @@
   .ordinary-history .conversation-item.active .conv-title { color:#0d47a1; }
   .chat-main { background:radial-gradient(circle at 104% 6%, #e2f0ff 0, #f1f7ff 130px, transparent 131px), #f8fbff; }
   .chat-main::before { filter:hue-rotate(145deg) saturate(.78); }
+
+  // Both desktop coaches opt in on the reading surface only.
+  .coach-reading {
+    background: #fff;
+
+    &.chat-main::before { content: none; }
+    .message-row.user .msg-bubble, .message.user {
+      background: #e6f1ff;
+      border-color: #d5e7fb;
+    }
+    .message-row .msg-text, .message.user > .rich-copy, .assistant .coach-prose {
+      --color-text-primary: #191b1f;
+      --workspace-ink: #191b1f;
+      color: var(--color-text-primary);
+    }
+  }
   .coach-account-link > span { border-color:#dcecff; background:#b8dcff; color:#0d47a1; }
   .welcome-icon, .welcome-task-icon { background:#eaf3ff; }
   .welcome-actions .welcome-task-icon svg { color:#1565c0; }

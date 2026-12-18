@@ -1,5 +1,5 @@
 import { chart, decorateTree } from './coachCharts'
-import { element, metrics, readData } from './coachData'
+import { element, emphasizeScore, metrics, readData, scoreSeries } from './coachData'
 import { renderRichMarkdown, renderStreamingMarkdown } from './richMarkdown'
 import { COACH_COMPONENT_VERSION } from '../modules/coach-agent-ui'
 
@@ -7,7 +7,7 @@ export function componentHeaders(enabled: boolean): Record<string, string> {
   return enabled ? { 'X-Coach-Components': COACH_COMPONENT_VERSION } : {}
 }
 
-type Options = { enabled: boolean; autoLayout?: boolean; allowData?: boolean; input?: string; streaming?: boolean; repairCoachBold?: boolean }
+type Options = { enabled: boolean; fullReply?: string; autoLayout?: boolean; allowData?: boolean; input?: string; streaming?: boolean; repairCoachBold?: boolean }
 type Part = { text: string; id?: string; spec?: string; wrapped?: boolean }
 
 // A pair of Markdown reference definitions is invisible to older Markdown readers.
@@ -131,6 +131,13 @@ function cards(body: DocumentFragment, spec: Spec) {
   return true
 }
 
+function decorateList(root: Element, style: unknown) {
+  if (!root.matches('ul,ol') || (style !== 'grouped' && style !== 'items')
+    || root.querySelectorAll('li').length > 80 || root.querySelector('li li li li li')) return false
+  root.classList.add('xy-list', 'xy-' + style)
+  return true
+}
+
 function decorate(body: DocumentFragment, spec: Spec, data: ReturnType<typeof readData>) {
   if (spec.type === 'cards') return cards(body, spec)
   if (spec.type === 'metrics' && fields(spec, ['source'])
@@ -145,12 +152,7 @@ function decorate(body: DocumentFragment, spec: Spec, data: ReturnType<typeof re
   if (!root || body.children.length !== 1) return false
   if (spec.type === 'tree' && fields(spec, [])) return decorateTree(root)
   if (spec.type === 'table' && root instanceof HTMLTableElement) return decorateTable(root, spec)
-  if (spec.type === 'list' && ['UL', 'OL'].includes(root.tagName) && fields(spec, ['style'])
-    && (spec.style === 'grouped' || spec.style === 'items') && root.querySelectorAll('li').length <= 80
-    && !root.querySelector('li li li li li')) {
-    root.classList.add('xy-list', 'xy-' + spec.style)
-    return true
-  }
+  if (spec.type === 'list' && fields(spec, ['style'])) return decorateList(root, spec.style)
   return false
 }
 
@@ -162,24 +164,82 @@ function decodeSpec(raw?: string): Spec | undefined {
   } catch { /* Keep the original body when metadata is malformed. */ }
 }
 
-// Only reshape existing top-level blocks. Never infer a fact, a chart or a source.
-function naturalLayout(html: string, input: string): string {
-  const compare = /分不清|区分|辨别|辨析|区别|不同|差异|对比|比较|异同|容易混|怎么分|如何分/.test(input)
-  const steps = /怎么解|如何解|怎么做|怎么算|解题|步骤|推导|解方程|分解因式|证明/.test(input)
-  if (!html.includes('<table') && !compare && !html.includes('<ol')) return html
+// Reuse the registered read-only renderers. Keep the original table selectable
+// and copyable, even when the student also asked for a chart.
+const declineGraphics = /(?:不要|不用|别|无需|不需要|禁止|取消)[^，。；\n]{0,12}(?:图|指标|卡片)/
+const onlyTable = /只(?:要|需要?|用|给我?|显示|保留|做|输出|想看)(?:一张|一个)?表/
+
+// This only limits presentation. The server owns teaching intent and disclosure.
+function prefersPlain(input: string) {
+  const text = input.replace(/\s+/g, '')
+  if (/只(?:用|回|要|给)(?:纯?文字|纯文本|一句话?)|(?:不要|不用|别|无需|不需要|不想要?)(?:再)?(?:使用|用|做|生成|给我)?(?:任何)?表格/.test(text)) return true
+  for (const part of text.split(/[，,。.!！?？；;：:]/).reverse()) {
+    if (/(?:不要|不用|不需要|不想要?|不必|别|无需|不是要|没(?:有)?让|不(?=给))[^提示]{0,12}提示/.test(part)) return false
+    if (/(?:不要|别|不用|无需)(?:直接)?(?:告诉|说出?|给|透露)我?(?:最终)?答案/.test(part)
+      || /(?:给我[^提示]{0,20}|给(?:一?[点个些]点?)?(?:小|思路)?|只(?:需)?要|一点|能|请|只|^)提示(?:我)?(?:一下|下|当前这?一步|这一步|下一步)?(?:吧|呀|呢|吗|就好|就行|即可|就可以了?|可以吗)?$/.test(part)) return true
+  }
+  return false
+}
+
+function dataPanel(table: HTMLTableElement, input: string, automatic: boolean) {
+  if (declineGraphics.test(input) || onlyTable.test(input)) return
+  const kinds = [
+    /柱状图|条形图/.test(input) && 'bar',
+    /折线图/.test(input) && 'line',
+    /饼图|环形图/.test(input) && 'pie',
+    /指标卡|成绩卡|分数卡/.test(input) && 'metrics',
+  ].filter(Boolean)
+  if (kinds.length > 1 || (!automatic && !kinds.length)) return
+  const heading = table.previousElementSibling
+  let data: ReturnType<typeof readData>
+  if (heading?.matches('h2,h3,h4') && !heading.childElementCount) {
+    const source = document.createDocumentFragment()
+    const title = (heading.textContent || '').trim().replace(/^用户提供\s*·\s*/, '')
+    source.append(element('h4', '', '用户提供 · ' + title), table.cloneNode(true))
+    data = readData(source, 'input', input)
+  }
+  if (!data && (!kinds.length || kinds[0] === 'bar')) data = scoreSeries(table, input)
+  if (!data) return
+  // Only infer the shape of an already verified dataset, never its meaning,
+  // denominator or status. Plain two-value comparisons need no second view.
+  if (!kinds.length && data.rows.length < 3 && data.columns.length < 6) return
+  const kind = kinds[0] || (data.columns.length === 6 ? 'metrics' : data.columns[0] === '时间' ? 'line' : 'bar')
+  const panel = kind === 'metrics' ? metrics(data) : chart(data, kind)
+  if (panel) table.after(panel)
+}
+
+function naturalLayout(html: string, input: string, allowData: boolean, unique: boolean): string {
+  if (!/<(?:table|ol|ul|p)\b/.test(html)) return html
+  const tableOnly = onlyTable.test(input)
+  const group = /分组|分类清单/.test(input)
 
   const template = document.createElement('template')
   template.innerHTML = html
   const blocks = Array.from(template.content.children)
+  const tableCount = template.content.querySelectorAll('table').length
+  const singleTable = unique && tableCount === 1
   for (const block of blocks) {
-    if (block instanceof HTMLTableElement && block.rows.length >= 3 && block.rows[0].cells.length >= 2) {
-      if (decorateTable(block, { style: 'full_border', header: true })) block.classList.add('xy-auto-table')
-    } else if (block.matches('ol') && block.childElementCount >= 2 && block.childElementCount <= 80
-      && !block.querySelector('ol,ul') && (steps || /第[一1]步/.test(block.textContent || ''))) {
-      block.classList.add('xy-list', 'xy-items')
+    if (block instanceof HTMLTableElement && block.rows.length >= 2 && block.rows[0].cells.length >= 2) {
+      if (block.rows.length === 2 && !/[绿蓝红]|指标卡|成绩卡|分数卡/.test(input)) continue
+      if (!decorateTable(block, { style: 'full_border', header: true })) continue
+      block.classList.add('xy-auto-table')
+      if (singleTable && allowData) dataPanel(block, input, true)
+      continue
+    }
+    if (tableOnly || !block.matches('ul,ol')) continue
+    if (!group && !declineGraphics.test(input) && decorateTree(block)) continue
+    if (block.childElementCount < 2) continue
+    if (group) decorateList(block, 'grouped')
+    else if (block.matches('ol')
+      && (block.querySelector('.katex') || Array.from(block.children).every(li => (li.textContent?.trim().length ?? 0) >= 4))) {
+      decorateList(block, 'items')
+    } else if (block.matches('ul') && block.childElementCount >= 3
+      && Array.from(block.children).every(li => li.firstElementChild?.matches('strong:first-child') && /[：:]/.test(li.textContent || ''))) {
+      decorateList(block, 'grouped')
     }
   }
-  if (compare) pairDefinitions(blocks, input)
+  if (unique && tableCount <= 1) emphasizeScore(template.content, input)
+  if (!group && !tableOnly && !declineGraphics.test(input)) pairDefinitions(blocks, input)
   return template.innerHTML
 }
 
@@ -205,22 +265,45 @@ function pairDefinitions(blocks: Element[], input: string) {
   }
 }
 
+function hasOtherData(text: string) {
+  return text.includes('|') || (text.includes('分') && /\d/.test(text))
+}
+
 export function renderCoachMarkdown(source: string, options: Options): string {
+  const request = options.enabled && options.autoLayout ? options.input : undefined
+  const plain = !!request && prefersPlain(request)
   const render = (text: string, preserveTableCells = false) => {
-    const config = { coachReply: true, repairCoachBold: options.repairCoachBold, preserveTableCells }
-    return options.streaming ? renderStreamingMarkdown(text, config) : renderRichMarkdown(text, false, config)
+    const config = { coachReply: true, coachTermBold: options.enabled && options.autoLayout,
+      repairCoachBold: options.repairCoachBold, preserveTableCells }
+    if (!options.streaming) return renderRichMarkdown(text, false, config)
+    const html = renderStreamingMarkdown(text, config)
+    if (!request || plain || !html.includes('&lt;') || !/[绿蓝红]/.test(request)) return html
+    const template = document.createElement('template')
+    template.innerHTML = html
+    emphasizeScore(template.content, request, true)
+    return template.innerHTML
   }
+  const input = !options.streaming && source.length <= 12000 && !plain ? request : undefined
+  // The tool renders each side independently. Never attribute the same request
+  // to multiple tables before and after the tool in a single answer.
+  const rest = options.fullReply?.replace(source, '') ?? ''
+  const unique = !hasOtherData(rest)
   if (!source.includes('[xy')) {
-    if (!options.autoLayout || !options.enabled || options.streaming || !options.input
-      || source.length > 12000 || source.includes('#xy')) return render(source)
-    return naturalLayout(render(source, true), options.input)
+    if (!input || source.includes('#xy')) return render(source)
+    return naturalLayout(render(source, true), input, options.allowData !== false, unique)
   }
-  return partsOf(source, options.streaming).map(part => {
+  const parts = partsOf(source, options.streaming)
+  // Introductory prose is common. An additional block or table makes a
+  // request such as “mark the chemistry score” ambiguous.
+  const single = unique && parts.filter(part => part.wrapped).length === 1
+    && parts.every(part => part.wrapped || !hasOtherData(part.text))
+  return parts.map(part => {
     const html = render(part.text, part.wrapped)
     if (!part.wrapped) return html
     const spec = part.text.length <= 12000 ? decodeSpec(part.spec) : undefined
     const numeric = spec?.type === 'metrics' || spec?.type === 'chart'
-    const allowed = options.enabled && spec && (!numeric || options.allowData !== false)
+    const allowed = options.enabled && spec && !plain && (!numeric || options.allowData !== false)
+      && (!request || spec.type === 'table' || (!onlyTable.test(request) && !declineGraphics.test(request)))
 
     // Check provenance even for disabled, malformed, interrupted and historical blocks.
     // The only HTML input is the existing trusted Markdown renderer.
@@ -241,6 +324,12 @@ export function renderCoachMarkdown(source: string, options: Options): string {
       }
     }
     const fallback = template.innerHTML
-    return allowed && spec && decorate(body, spec, data) ? template.innerHTML : fallback
+    if (!allowed || !spec || !decorate(body, spec, data)) return fallback
+    if (input && single && spec.type === 'table' && options.allowData !== false) {
+      const table = body.querySelector('table')
+      if (table) dataPanel(table, input, false)
+    }
+    if (input && single && (spec.type === 'table' || spec.type === 'list' || data?.source === 'input')) emphasizeScore(body, input)
+    return template.innerHTML
   }).join('')
 }

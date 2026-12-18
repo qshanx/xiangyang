@@ -59,7 +59,7 @@
       <div class="chat-header"><div class="chat-header-left"><button type="button" class="round-button secondary" @click="vocabularyPreviewOpen = false">← 返回对话</button><div><div class="chat-header-title">背单词 · Seven老师</div><div class="chat-header-sub">卡片练习 · 前端体验</div></div></div></div>
       <slot name="vocabularyDemo" />
     </div>
-    <div v-show="!vocabularyPreviewOpen" class="chat-main" :inert="mobileHistoryOpen">
+    <div v-show="!vocabularyPreviewOpen" class="chat-main" :class="{ 'coach-reading': ordinaryCoach() && !isHistoryMobile }" :inert="mobileHistoryOpen">
       <div class="chat-header">
         <strong class="mobile-coach-title">AI 教练</strong>
         <div class="chat-header-left">
@@ -2080,14 +2080,16 @@ function scrollToBottom(force: boolean) {
 }
 
 // ─── Platform-owned rich teaching content renderer ───
-const components = useCoachComponents('learning', () => route.name === 'StudentAiTeacher' && !isVocabularyDemoPreview)
+const ordinaryCoach = () => route.name === 'StudentAiTeacher' && !isVocabularyDemoPreview
+const components = useCoachComponents('learning', ordinaryCoach)
 function renderMarkdown(index: number, agentText?: string): string {
   const message = messages.value[index]
   const previous = messages.value[index - 1]
   const { markdown } = splitAiCoachMessage(agentText ?? message.content)
-  const autoLayout = agentText === undefined && !isHistoryMobile.value && !message.contentType?.startsWith('process_')
+  const autoLayout = !isHistoryMobile.value && !message.contentType?.startsWith('process_')
     && !message.content.includes('[AI_COACH_QUESTION]')
   return renderCoachMarkdown(markdown, { enabled: components.enabled.value, streaming: message.streaming, autoLayout, repairCoachBold: true,
+    fullReply: agentText === undefined ? undefined : message.content,
     input: previous?.role === 'user' ? previous.content : undefined })
 }
 

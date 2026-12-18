@@ -21,7 +21,7 @@
         <div class="old-answer">我当时的答案<div class="rich-copy" v-html="renderRichMarkdown(snapshot.question.userAnswer)" /></div>
       </div></details></aside>
       <section class="learning-panel" aria-label="同一教练对话" :inert="mobileSourceOpen">
-        <div id="practice-history" v-coach-answers="!isMobile" ref="conversationElement" class="conversation" role="log" aria-label="学习对话" @scroll="trackScroll">
+        <div id="practice-history" v-coach-answers="!isMobile" ref="conversationElement" class="conversation" :class="{ 'coach-reading': !isMobile }" role="log" aria-label="学习对话" @scroll="trackScroll">
           <button v-if="mobilePractice && practiceStartIndex > 0" class="practice-history-toggle quiet" type="button" :aria-expanded="mobileHistoryOpen" aria-controls="practice-history" @click="togglePracticeHistory">{{mobileHistoryOpen?'收起讲解':'查看讲解'}}</button>
           <details v-if="mobilePractice && mapContent" class="practice-map-history"><summary>学习地图</summary><div class="rich-copy coach-prose" v-html="renderWrongReply(mapContent)" /></details>
           <article v-if="chat.stage==='guide'" class="message assistant learning-map" :data-status="mapReply?.status"><span class="coach-avatar" aria-hidden="true">AI</span><span class="speaker">AI 学习教练</span>
@@ -179,12 +179,14 @@ const completionHint=computed(()=>{
 async function submitCard(message:Message){const q=questionFor(message),answer=cardAnswer(message).trim();if(!q||!answer||!isAiCoachAnswerComplete(q,answer)||cardDisabled(message)||cardAnswerUnchanged(message))return;const content=buildAiCoachAnswerMessage(q,answer,message.id);if(answer.length>2000||content.length>4000){error.value='题卡答案过长，请缩短答案，详细过程可以在对话框补充。';return}await send(content,undefined,undefined,false)}
 const agentUiDisabled=computed(()=>busy.value||waitingForSavedReply.value||controlling.value||imageRestoreFailed.value||!!pendingSend?.imagePending||voiceInputState.value!=='idle')
 function renderWrongReply(text: string, streaming = false, reply?: Message) {
-  const input = reply?.replyTo && text.includes('[xy1-')
-    ? chat.value.messages.find(m => m.role === 'user' && m.id === reply.replyTo)?.content : undefined
+  const autoLayout = !isMobile.value && (reply?.status === 'complete' || reply?.status === 'streaming') && reply.stage !== 'practice'
+    && !reply.content.includes('[AI_COACH_QUESTION]')
+  const input = reply?.replyTo && ((autoLayout && (!streaming || text.includes('<'))) || text.includes('[xy1-'))
+    ? chat.value.messages.find(m => m.role === 'user' && m.id === reply.replyTo && m.stage === reply.stage)?.content : undefined
   return renderCoachMarkdown(text, {
     enabled: components.enabled.value && reply?.stage !== 'practice',
     allowData: reply?.stage === 'review' || reply?.stage === 'explain',
-    streaming, input,
+    streaming, input, autoLayout, fullReply: reply?.agentUi ? reply.content : undefined,
   })
 }
 function renderAgentText(text: string, streaming = false, reply?: Message) {
@@ -321,13 +323,31 @@ async function prepareMapDiagram(){
  finally{drawingMapDiagram.value=false}
 }
 function trackScroll(){const el=conversationElement.value;if(el)followBottom=el.scrollHeight-el.scrollTop-el.clientHeight<100}
+function practiceCard(log: HTMLElement, exercise: Message) {
+  return log.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(exercise.id)}"] .question-card`)
+}
+
+// A delayed grant may expand earlier answers. Preserve the visible exercise's
+// position without pulling a student reading history back to the bottom.
+watch(components.enabled, async () => {
+  const log = conversationElement.value, exercise = activePracticeQuestion.value
+  if (!log || isMobile.value || !exercise || chat.value.completion || cardReceipt(exercise) || openCardReceipt(exercise)) return
+  const card = practiceCard(log, exercise)
+  if (!card) return
+  const before = card.getBoundingClientRect(), clip = log.getBoundingClientRect()
+  if (before.top >= clip.bottom || before.bottom <= clip.top) return
+  await nextTick()
+  if (card.isConnected && exercise.id === activePracticeQuestion.value?.id) {
+    log.scrollTop += card.getBoundingClientRect().top - before.top
+  }
+})
 async function scroll(force=false, exercise?:Message){
  await nextTick()
  const log=conversationElement.value
  if(!log||(!force&&!followBottom))return
  if(!isMobile.value&&exercise&&exercise.id===activePracticeQuestion.value?.id&&!chat.value.completion
     &&!cardReceipt(exercise)&&!openCardReceipt(exercise)){
-  const card=log.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(exercise.id)}"] .question-card`)
+  const card=practiceCard(log,exercise)
   if(card){
    revealPracticeCard(log,card)
    return

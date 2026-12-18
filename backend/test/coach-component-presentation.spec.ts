@@ -101,6 +101,32 @@ function wrongService(content = '先看两条边。') {
   return { service, port }
 }
 
+test('03C 由两个教练在同一轮按内容选择组件，不要求用户指定版式', () => usingFlags(true, true, async () => {
+  const port = new InMemoryChatCompletionAdapter({ coach: '说明' })
+  const service = new LlmService({} as any, {} as any, port)
+  const wrong = wrongService()
+  for (const q of ['复习时间只够一科，先从哪门开始？', '我不明白为什么要有这一项。']) {
+    const options = { rawConversation: true, richContentOutput: true, presentation: presentationPlan('learning-chat', false, version) }
+    await consume((await service.answerWithGatewayModelStream(q, [], 'coach', 1024, options)).stream)
+    await consume(wrong.service.discussLearningStream({ mode:'explain', targetKind:'wrong-question', componentVersion:version,
+      messages:[{role:'user',content:q}] }))
+    for (const request of [port.requests.at(-1)!,wrong.port.requests.at(-1)!]) {
+      verify(request.messages, true)
+      const system = String(request.messages[0].content)
+      assert.equal(system.split('按内容自主选择').length, 2)
+      assert.match(system, /学生无需指定格式/)
+      assert.ok(system.indexOf(version) < system.indexOf('OUT-01'))
+      assert.match(system, request === port.requests.at(-1) ? /\[xy1-pair\]/ : /\[xy1-check\]/)
+      assert.match(system, /拒绝的格式/)
+      assert.match(system, /时间变化用 line/)
+      assert.doesNotMatch(system, /普通对比优先 Markdown/)
+      assert.equal(request.messages.at(-1)!.content,q)
+    }
+  }
+  assert.equal(port.requests.length,2)
+  assert.equal(wrong.port.requests.length,2)
+}))
+
 test('V1 only opts in for a supported request header, never from student input', () => usingFlags(true, true, async () => {
   const controller = Object.create(StudentController.prototype)
   for (const header of [undefined, 'unknown', version]) {

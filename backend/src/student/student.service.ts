@@ -10,7 +10,7 @@ import { StudentReportTool, reportAttachment } from './student-report-tool'
 import { ConversationContext, buildConversationPrompt, conversationActivity, recentCoachMessages, type CoachImageRecognition } from '../rag/conversation-context'
 import { CoachTextbookContext, snapshotReadMode, textbookNotReadyNotice, type TextbookRead } from '../rag/coach-textbook-context'
 import { AI_COACH_INTERACTIVE_QUESTION_PROMPT, AI_COACH_AGENT_INTERACTIVE_QUESTION_PROMPT } from '../rag/ai-learning-coach.prompt'
-import { agentComponentRoutes, componentRules } from '../rag/coach-component.prompt'
+import { agentComponentRoutes, componentRules, withComponentRules } from '../rag/coach-component.prompt'
 import { presentationPlan, TEACHING_PRESENTATION_RULES } from '../rag/teaching-presentation.prompt'
 import { CHAT_COMPLETION_PORT, type ChatCompletionPort, type ChatCompletionMessage, type ChatCompletionRequest } from '../learning-core/ports/chat-completion.port'
 import { CoachAgentRunner } from '../learning-core/coach-agent/coach-agent-runner'
@@ -3366,7 +3366,7 @@ async *streamMessage(
     // Keep the teaching snapshot immutable. A new revision can lose the optional capability.
     const routedRequest = (request: ChatCompletionRequest): ChatCompletionRequest => ({
       ...request, expectedRouteRevision: activeRevision,
-      ...(extra ? { messages: [{ role: 'system' as const, content: String(request.messages[0].content) + extra }, ...request.messages.slice(1)] } : {}),
+      ...(extra ? { messages: [{ role: 'system' as const, content: withComponentRules(String(request.messages[0].content), extra) }, ...request.messages.slice(1)] } : {}),
     })
     const refreshRoute = (signal?: AbortSignal) => this.refreshStaleAgentRoute(binding, !!dto.attachments?.some(item => item.type === 'image'), signal)
     const receiptTrace = model.modelAlias === 'gpt-6-2-sol' && coachLatencyTrace(evidenceContext?.requestId) ? evidenceContext.requestId : undefined
