@@ -150,7 +150,7 @@ for (const closed of [true, false]) for (const fromCard of [true, false]) test(`
  } finally { await browser.close() }
 })
 
-for (const outcome of ['assessed', 'unassessed', 'legacy', 'race']) for (const fromCard of [true, false]) test(`review #1057: pause recovery ${outcome} ${fromCard ? 'card' : 'composer'} reconciles the exact assessed request`, { skip: !base || !chrome, timeout: 30000 }, async () => {
+for (const outcome of ['assessed', 'unassessed', 'legacy', 'race', 'replaced']) for (const fromCard of [true, false]) test(`review #1057: pause recovery ${outcome} ${fromCard ? 'card' : 'composer'} reconciles the exact assessed request`, { skip: !base || !chrome, timeout: 30000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
  try {
@@ -160,6 +160,10 @@ for (const outcome of ['assessed', 'unassessed', 'legacy', 'race']) for (const f
   const round = { id: 'pause-fill', prompt: '填写答案', questionType: 'fill_blank', responseMode: 'open', options: [], multiple: false, closed: false, responses: [{ answer: '8', verdict: 'unclear', requestId: 'previous-answer' }] }
   const snapshot = { sessionId: '10551055-1055-4055-8055-105510551055', wrongQuestionId: 1055, version: 2, phase: 'guide', viewPhase: 'practice', question: { title: '合成暂停恢复', hasSourceImage: false }, messages: [], dialoguePractice: { status: 'active', canContinue: false, rounds: [round] } }
   const submissions = []
+  // A network failure now triggers a read. Keep this test about assessment
+  // arriving between that read (including legacy reload) and the user's pause.
+  const beforeAssessment = structuredClone(snapshot)
+  let pausing = false
   await page.setRequestInterception(true)
   page.on('request', request => {
    const path = new URL(request.url()).pathname
@@ -170,6 +174,7 @@ for (const outcome of ['assessed', 'unassessed', 'legacy', 'race']) for (const f
     const body = JSON.parse(request.postData()); submissions.push(body)
     if (submissions.length === 1) {
      assert.equal(body.action, 'dialogue_answer')
+     if (outcome === 'replaced') return request.abort('failed')
      if (['unassessed', 'race'].includes(outcome)) snapshot.dialoguePending = body
      else {
       round.responses.push({ answer: body.message, verdict: 'unclear', ...(['assessed', 'race'].includes(outcome) ? { requestId: body.requestId } : {}) })
@@ -199,7 +204,7 @@ for (const outcome of ['assessed', 'unassessed', 'legacy', 'race']) for (const f
     }
     snapshot.version++; return reply(snapshot)
    }
-   if (path.endsWith('/coaching')) return reply(snapshot)
+   if (path.endsWith('/coaching')) return reply(outcome === 'assessed' && !pausing ? beforeAssessment : snapshot)
    return reply(null)
   })
   const clickText = text => page.evaluate(text => { const button = [...document.querySelectorAll('button')].find(button => button.textContent.trim() === text); if (!button) throw Error('Missing button: ' + text); button.click() }, text)
@@ -211,6 +216,26 @@ for (const outcome of ['assessed', 'unassessed', 'legacy', 'race']) for (const f
   await page.$eval('.question-card button.primary', button => button.click())
   await page.waitForFunction(() => [...document.querySelectorAll('[role="alert"]')].some(el => el.textContent.includes('重试原请求')) && ![...document.querySelectorAll('button')].find(button => button.textContent.trim() === '重试原请求')?.disabled)
   if (!fromCard) await restoreLegacyComposerIntent(page)
+  assert.equal(submissions.length, 1, 'an older receipt with the same answer must not be replayed')
+  pausing = true
+  if (outcome === 'replaced') {
+   // The local answer never arrived. Another tab has already finished generating a new card.
+   round.closed = true
+   snapshot.dialoguePractice.rounds.push({ ...round, id: 'new-card', prompt: '另一页的新题', responses: [], closed: false })
+   snapshot.version++
+   await clickText('暂停')
+   await page.waitForSelector('[data-practice-round="new-card"]')
+   await page.waitForFunction(() => ![...document.querySelectorAll('button')].some(button => button.textContent.trim() === '停止'))
+   assert.deepEqual(submissions.map(body => body.action), ['dialogue_answer'], '旧页只同步，不得暂停另一页已换好的题')
+   assert.equal(snapshot.dialoguePractice.status, 'active')
+   const newAnswer = '[data-practice-round="new-card"] input[aria-label="题卡答案"]'
+   assert.equal(await page.$eval(newAnswer, el => el.value), '')
+   assert.equal(await page.$eval(newAnswer, el => el.disabled), false, '同步后可以直接答新题，不需要重试旧作答')
+   await page.type(newAnswer, '9')
+   assert.equal(await page.$eval(newAnswer, el => el.value), '9')
+   assert.equal(await page.$eval('textarea[aria-label="给教练的消息"]', el => el.value), composerDraft)
+   return
+  }
   await clickText('暂停')
   if (outcome === 'race') {
    await page.waitForFunction(() => [...document.querySelectorAll('[role="alert"]')].some(el => el.textContent.includes('状态已更新')))
@@ -339,7 +364,9 @@ for (const closed of [false, true]) test(`upgrade recovery: legacy answer source
   await page.evaluate(()=>[...document.querySelectorAll('button')].find(button=>button.textContent.trim()==='暂停').click())
   await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(button=>button.textContent.trim()==='继续练习'&&!button.disabled))
   await check();await page.reload();await check()
-  assert.equal(actions.length,1);assert.equal(actions[0].message,draft)
+  assert.equal(actions.length, 1)
+  assert.equal(actions[0].message, '', '暂停不得上传独立聊天草稿')
+  assert.equal(actions[0].expectedPendingRequestId, null)
   assert.equal('preserveComposer' in actions[0],false);assert.equal('submittedAnswer' in actions[0],false)
  }finally{await browser.close()}
 })
@@ -414,6 +441,126 @@ for (const { legacyLocal, recoveryButton, mobile } of [
   }
   assert.deepEqual(actions,[command]);assert.equal(round.responses.length,0)
  }finally{await browser.close()}
+})
+
+for (const serverOnly of [false, true]) test('变式出题有进度，刷新后只读恢复同一题，再练一道保留独立图文草稿 · ' + (serverOnly ? '仅服务端记录' : '本地和服务端记录'), { skip: !base || !chrome, timeout: 30000 }, async () => {
+ const { default: puppeteer } = await import('puppeteer-core')
+ const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+ const sid = '15431543-1543-4543-8543-154315431543'
+ try {
+  const page = await browser.newPage()
+  page.setDefaultTimeout(8000)
+  await page.setViewport({ width: 1440, height: 900 })
+  await page.evaluateOnNewDocument(() => {
+   localStorage.setItem('xy-token', 'e30.' + btoa(JSON.stringify({ sub: 1543, activeRole: 'student' })) + '.synthetic')
+   localStorage.setItem('xy-role', 'student')
+  })
+  const snapshot = { sessionId: sid, desktopPhotoSolve: true, wrongQuestionId: null, version: 1, phase: 'guide', viewPhase: 'guide',
+   question: { title: '合成变式练习', hasSourceImage: false }, learningMap: { content: '先观察等式两边。' }, messages: [] }
+  const actions = []
+  let reloaded = false, recoveryReads = 0
+  function finishRound({ requestId, message }) {
+   const rounds = snapshot.dialoguePractice?.rounds || []
+   if (rounds.length) rounds.at(-1).closed = true
+   rounds.push({ id: requestId, prompt: rounds.length ? '解方程 x − 2 = 5。' : '解方程 x + 1 = 3。', responseMode: 'open', options: [], multiple: false, closed: false, responses: [] })
+   snapshot.dialoguePractice = { status: 'active', rounds }
+   snapshot.messages.push({ role: 'user', requestId, content: message || '针对这里练一下' }, { role: 'assistant', roundId: requestId, content: '试试这道题。' })
+   snapshot.viewPhase = 'practice'
+   snapshot.version++
+   delete snapshot.dialoguePending
+  }
+  await page.setRequestInterception(true)
+  page.on('request', request => {
+   const path = new URL(request.url()).pathname
+   if (request.isNavigationRequest() && request.frame() === page.mainFrame() && actions.length) reloaded = true
+   if (!path.startsWith('/api/')) return request.continue()
+   const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(data) })
+   if (path === '/api/auth/me') return reply({ activeRole: 'student', availableRoles: ['student'] })
+   if (path.endsWith('/coaching/action')) {
+    const body = JSON.parse(request.postData())
+    actions.push(body)
+    if (actions.length === 1) {
+     snapshot.dialoguePending = { action: body.action, requestId: body.requestId, message: body.message }
+     return // The page reload interrupts the original POST while the server is still working.
+    }
+    if (body.action === 'dialogue_adjust') finishRound(body)
+    if (body.action === 'dialogue_chat') {
+     // The model ended with a safe discussion reply, but no replacement card.
+     snapshot.version++
+     snapshot.messages.push({ role: 'user', requestId: body.requestId, content: body.message }, { role: 'assistant', content: '这道练习暂时没准备好。' })
+     return request.abort('failed')
+    }
+    return reply(snapshot)
+   }
+   if (path.endsWith('/coaching') && request.method() === 'GET') {
+    if (reloaded && snapshot.dialoguePending && ++recoveryReads === 2) finishRound(actions[0])
+    return reply(snapshot)
+   }
+   return reply(null)
+  })
+  await page.goto(`${base}/student/photo-study/sessions/${sid}`)
+  const practice = '.phase-steps button:nth-child(3)'
+  await page.waitForSelector(practice + ':not(:disabled)')
+  const firstPost = page.waitForRequest(request => request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/coaching/action'))
+  await page.click(practice)
+  const first = JSON.parse((await firstPost).postData())
+  assert.equal(first.action, 'navigate')
+  assert.equal(first.viewPhase, 'practice')
+  assert.ok(first.requestId)
+  await page.waitForFunction(() => [...document.querySelectorAll('.learning-panel [role="status"]')].some(el => el.getClientRects().length && el.innerText.includes('出题')))
+  assert.equal(await page.$eval(practice, button => button.disabled), true)
+  if (serverOnly) await page.evaluate(() => sessionStorage.clear())
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  await page.waitForSelector(`[data-practice-round="${first.requestId}"] textarea[aria-label="题卡答案"]:not(:disabled)`, { visible: true })
+  assert.equal(recoveryReads, 2, '刷新时仍在出题，自动补读才收到题卡')
+  const composer = 'textarea[aria-label="给教练的消息"]'
+  assert.deepEqual(actions, [first], '恢复只读取进度，不能重复出题')
+  if (serverOnly) {
+   // A different tab requested an easier exercise while this tab had its own draft.
+   await page.type(composer, '先别忘了移项的问题')
+   snapshot.dialoguePending = { action: 'dialogue_adjust', message: '简单一点', requestId: 'another-tab-adjust' }
+   await page.reload({ waitUntil: 'domcontentloaded' })
+   const resume = '.learning-panel > [role="status"] button:first-of-type:not(:disabled)'
+   await page.waitForSelector(resume)
+   assert.equal(await page.$eval(resume, button => button.textContent.trim()), '继续处理')
+   assert.equal(await page.$eval(composer, field => field.value), '先别忘了移项的问题')
+   await page.click(resume)
+   await page.waitForSelector('[data-practice-round="another-tab-adjust"] textarea:not(:disabled)')
+   assert.equal(actions.length, 2)
+   assert.equal(actions[1].requestId, 'another-tab-adjust')
+   assert.equal(await page.$eval(composer, field => field.value), '先别忘了移项的问题', '继续另一页的换题不能清除本页追问')
+   return
+  }
+  await page.type(composer, '想问一下移项的原因')
+  await page.$eval('.composer input[type="file"]', async field => {
+   const blob = await new Promise(resolve => document.createElement('canvas').toBlob(resolve))
+   const files = new DataTransfer()
+   files.items.add(new File([blob], 'draft.png', { type: 'image/png' }))
+   field.files = files.files
+   field.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  await page.waitForSelector('.coaching-image-draft img', { visible: true })
+  await page.evaluate(() => [...document.querySelectorAll('.practice-actions button')].find(button => button.textContent.trim() === '再练一道').click())
+  await page.waitForFunction(() => document.querySelectorAll('[data-practice-round]').length === 2 && document.querySelector('[data-practice-round]:last-of-type textarea[aria-label="题卡答案"]:not(:disabled)'))
+  assert.equal(actions.length, 2)
+  assert.equal(actions[1].action, 'dialogue_adjust')
+  assert.equal(actions[1].message, '换一道')
+  assert.notEqual(actions[1].requestId, first.requestId)
+  assert.equal(await page.$eval(composer, field => field.value), '想问一下移项的原因')
+  assert.match(await page.$eval('.coaching-image-draft', el => el.innerText), /draft\.png/)
+  assert.ok(await page.$('.coaching-image-draft img'))
+  await page.click('.coaching-image-draft button')
+  await page.$eval(composer, field => { field.value = '换一道'; field.dispatchEvent(new Event('input', { bubbles: true })) })
+  await page.focus(composer)
+  await page.keyboard.press('Enter')
+  await page.waitForFunction(() => document.querySelector('.conversation')?.textContent.includes('这道练习暂时没准备好。')
+    && !document.querySelector('textarea[aria-label="给教练的消息"]').readOnly)
+  assert.equal(actions.length, 3)
+  assert.equal(actions[2].action, 'dialogue_chat')
+  assert.equal(await page.$eval(composer, field => field.value), '', '只清掉已发出的换题文字')
+  assert.equal((await page.$$('[data-practice-round]')).length, 2, '安全讨论不产生新题卡')
+  assert.ok(await page.$('.practice-actions button:not(:disabled)'))
+ } finally { await browser.close() }
 })
 
 test('电脑版解题等待判分时说明进度，收到结果后才解锁完成', { skip: !base || !chrome, timeout: 45000 }, async () => {

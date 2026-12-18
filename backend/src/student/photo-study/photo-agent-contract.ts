@@ -56,7 +56,12 @@ export const PHOTO_PROGRESS_CARD_SCHEMA = exact({
   answerStatus: { enum: ['readable', 'blank', 'unreadable', 'partial'] },
   assessment: { anyOf: [PHOTO_ASSESSMENT_SCHEMA, { type: 'null' }] },
 })
-export const PHOTO_INCREMENTAL_DELTA_SCHEMA = exact({ content: { const: '' }, candidateId: uuid })
+const candidateDelta = exact({ content: { const: '' }, candidateId: uuid })
+export const PHOTO_INCREMENTAL_DELTA_SCHEMA = {
+  ...candidateDelta,
+  properties: { ...candidateDelta.properties, firstBatch: { type: 'object', required: ['id', 'revision', 'pages', 'candidates'],
+    properties: { id: uuid, revision, pages: { type: 'array' }, candidates: { type: 'array' } } } },
+}
 const photoEditAnswerFields = { expectedRevision: revision, expectedBatchRevision: revision, requestId, answer: text(8000) }
 export const PHOTO_EDIT_ANSWER_COMMAND_SCHEMA = { ...exact(photoEditAnswerFields), properties: { ...photoEditAnswerFields, confirmProtectedRevision: { const: true } } }
 const photoSaveFields = { expectedRevision: revision, expectedBatchRevision: revision, requestId }

@@ -233,12 +233,22 @@ export class PhotoStudyController {
       } catch { /* Optional diagnostics cannot change candidate or terminal frames. */ }
     }
     try {
-      const result = await this.pageAgent!.transcribeIncremental(userId, id, { expectedBatchRevision: command.expectedBatchRevision, requestId: command.requestId }, candidateId => {
-        send('delta', { content: '', candidateId })
-        if (!sentFirstCandidate) {
-          sentFirstCandidate = true
-          sendTiming()
-        }
+      const result = await this.pageAgent!.transcribeIncremental(userId, id, { expectedBatchRevision: command.expectedBatchRevision, requestId: command.requestId }, async (candidateId, batchId) => {
+        if (sentFirstCandidate) return send('delta', { content: '', candidateId })
+        sentFirstCandidate = true
+        // Send the same authorized view as GET, once, only to clients that requested it.
+        if (req.headers?.['x-photo-first-batch'] === '1' && !res.destroyed) {
+          // A slow optional snapshot must not stall transcription. Fall back to the ID.
+          let timer: ReturnType<typeof setTimeout> | undefined
+          try {
+            const firstBatch = await Promise.race([
+              this.photos.readBatch(userId, batchId).catch(() => undefined),
+              new Promise<undefined>(resolve => { timer = setTimeout(() => resolve(undefined), 100) }),
+            ])
+            send('delta', { content: '', candidateId, firstBatch })
+          } finally { clearTimeout(timer) }
+        } else send('delta', { content: '', candidateId })
+        sendTiming()
       }, command.region)
       sendTiming()
       send('done', result)

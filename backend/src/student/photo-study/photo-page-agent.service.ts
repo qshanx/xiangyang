@@ -102,11 +102,11 @@ export class PhotoPageAgentService {
     return this.transcribe(userId, pageId, command, onPreview)
   }
 
-  async transcribeIncremental(userId: number, pageId: string, value: PhotoTranscribeCommand, onCandidate: (candidateId: string) => void, region?: Rect) {
+  async transcribeIncremental(userId: number, pageId: string, value: PhotoTranscribeCommand, onCandidate: (candidateId: string, batchId: string) => void, region?: Rect) {
     return this.transcribe(userId, pageId, value, undefined, onCandidate, region)
   }
 
-  async transcribe(userId: number, pageId: string, value: PhotoTranscribeCommand, onPreview?: (content: string, first?: string) => void, onCandidate?: (candidateId: string) => void, region?: Rect) {
+  async transcribe(userId: number, pageId: string, value: PhotoTranscribeCommand, onPreview?: (content: string, first?: string) => void, onCandidate?: (candidateId: string, batchId: string) => void, region?: Rect) {
     uuid(pageId)
     const command = decodePhotoTranscribeCommand(value)
     if (!command) throw new BadRequestException('识别请求无效')
@@ -160,7 +160,7 @@ export class PhotoPageAgentService {
           const changed = await tx.photoStudyBatch.updateMany({ where: { id: current.batchId, userId, revision: command.expectedBatchRevision, status: 'draft', mode: current.batch.mode, acquisitionStatus: 'ended' }, data: { revision: { increment: 1 } } })
           if (changed.count !== 1) throw new ConflictException('内容已更新，请重新加载')
           await this.syncOtherRunningPages(tx, current.batchId, pageId, command.expectedBatchRevision)
-          await tx.photoStudyPage.update({ where: { id: pageId }, data: { agentState: json(state) } })
+          await tx.photoStudyPage.update({ select: { id: true }, where: { id: pageId }, data: { agentState: json(state) } })
           await tx.photoStudyReceipt.create({ data: { userId, operation, requestId: command.requestId, fingerprint, result: { runId: state.runId, status: 'running' } } })
           return true
         })
@@ -182,9 +182,11 @@ export class PhotoPageAgentService {
         abort.signal.addEventListener('abort', stopLocation, { once: true })
         const teachingStemProof = !!onCandidate && wholePageTeachingBatch(initial.batch)
         let recognitionLayout: PhotoImageLayout | null = null
+        let awaitingLayout = teachingStemProof && !!this.ocr
         const readLayout = onCandidate && this.ocr
           ? this.ocr.recognizeImageLayout(image, locationAbort.signal, teachingStemProof && !selected ? 'desktop-teaching-page' : undefined)
             .then(layout => recognitionLayout = layout)
+            .finally(() => { awaitingLayout = false })
           : null
         let ocrFallback: { layout: PhotoImageLayout; locations: []; width: number; height: number } | null = null
         const location = readLayout ? this.locateForIncremental(image, locationAbort.signal, readLayout, (layout, width, height) => { ocrFallback = { layout, width, height, locations: [] } }) : Promise.resolve(null)
@@ -192,7 +194,7 @@ export class PhotoPageAgentService {
         await this.prisma.$transaction(async tx => {
           await this.lockPage(tx, pageId)
           this.assertRun(await this.page(tx, userId, pageId), state, abort.signal)
-          await tx.photoStudyPage.update({ where: { id: pageId }, data: { agentState: json(state) } })
+          await tx.photoStudyPage.update({ select: { id: true }, where: { id: pageId }, data: { agentState: json(state) } })
         })
         const report = (content: string, first?: string) => { try { onPreview?.(content, first) } catch { /* A closed viewer must not alter the persisted result. */ } }
         const desktop = wholePageTeachingBatch(initial.batch)
@@ -253,11 +255,56 @@ export class PhotoPageAgentService {
               name: string; arguments: string; stream: PhotoPageQuestionStream; candidateBlocked: boolean; keys: Set<string>; previews: string[]
             }>()
             const published = new Set<string>()
-            let previous = '', firstCardTimed = false
+            const publish = async (item: Proposal, index: number, canCreate: boolean) => {
+              const signal = request.signal ? AbortSignal.any([request.signal, abort.signal]) : abort.signal
+              photoTimingMilestone('first_candidate_validated_at')
+              const id = await self.persistIncremental(userId, pageId, state, prepared, item, index, signal, canCreate)
+              if (!id) return
+              published.add(item.questionKey)
+              photoTimingMilestone('first_candidate_committed_at')
+              try { await onCandidate?.(id, initial.batchId) } catch { /* A disconnected viewer does not roll back a candidate. */ }
+              if (canStartEarly && eligibleReference(item)) {
+                firstReferenceGroup.push(item)
+                if (firstReferenceGroup.length === DESKTOP_PHOTO_REFERENCE_GROUP_SIZE) {
+                  canStartEarly = false
+                  const controller = new AbortController()
+                  earlyVerification = { controller, result: verifyReferences(firstReferenceGroup, AbortSignal.any([abort.signal, controller.signal])) }
+                }
+              }
+            }
+            // Wait for the existing OCR pass only while the next model fragment is in flight.
+            // Use this same iterator for both paths so candidate transactions never overlap.
+            const layoutSettled = awaitingLayout ? readLayout?.then(() => null, () => null) : undefined
+            let pendingFirst: { item: Proposal; call: { candidateBlocked: boolean } } | undefined
+            const model = prepared.port.stream(request)
+            async function* withLateProof() {
+              const iterator = model[Symbol.asyncIterator]()
+              let exhausted = false
+              try {
+                while (true) {
+                  const next = iterator.next()
+                  const pending = pendingFirst
+                  if (pending && layoutSettled && await Promise.race([layoutSettled, next]) === null) {
+                    pendingFirst = undefined
+                    if (!abort.signal.aborted && !request.signal?.aborted && !pending.call.candidateBlocked
+                      && !published.has(pending.item.questionKey) && photoOcrConfirmsStem(recognitionLayout, pending.item)) {
+                      await publish(pending.item, 0, true)
+                    }
+                  }
+                  const result = await next
+                  if (result.done) { exhausted = true; return }
+                  yield result.value
+                }
+              } finally {
+                if (!exhausted) void iterator.return?.().catch(() => {})
+              }
+            }
+            let previous = '', firstCardTimed = false, finished = false
             report('')
-            for await (const event of prepared.port.stream(request)) {
+            for await (const event of layoutSettled ? withLateProof() : model) {
               // Resume only after Runner has checked the model and fragment limits.
               yield event
+              if (event.finishReason) { finished = true; pendingFirst = undefined }
               if (event.toolCallDeltas?.length) photoTimingMilestone('model_first_delta_at')
               for (const delta of event.toolCallDeltas || []) {
                 if (delta.function?.arguments) photoTimingMilestone('model_first_arguments_at')
@@ -268,7 +315,13 @@ export class PhotoPageAgentService {
                 for (const { question, index } of call.stream.read(call.arguments)) {
                   if ((onPreview || !firstCardTimed && !call.previews.length) && question && (!teachingStemProof || question.printedStemVisible !== false)) {
                     const preview = renderPhotoPageQuestion(question, index)
-                    if (preview) call.previews.push(preview)
+                    if (preview) {
+                      call.previews.push(preview)
+                      if (!firstCardTimed) {
+                        firstCardTimed = true
+                        photoTimingMilestone('model_first_card_at')
+                      }
+                    }
                   }
                   if (!onCandidate || call.candidateBlocked) continue
                   const valid = readClosedPhotoPageQuestion(question)
@@ -286,26 +339,14 @@ export class PhotoPageAgentService {
                     continue
                   }
                   const canCreate = !teachingStemProof || !deniesNewTeachingStem(valid) && photoOcrConfirmsStem(recognitionLayout, valid)
-                  if (!canCreate && !reusable(valid)) continue
-                  photoTimingMilestone('first_candidate_validated_at')
-                  const id = await self.persistIncremental(userId, pageId, state, prepared, valid, index, abort.signal, canCreate)
-                  if (id) {
-                    published.add(valid.questionKey)
-                    photoTimingMilestone('first_candidate_committed_at')
-                    try { onCandidate(id) } catch { /* A disconnected viewer does not roll back a candidate. */ }
-                    if (canStartEarly && eligibleReference(valid)) {
-                      firstReferenceGroup.push(valid)
-                      if (firstReferenceGroup.length === DESKTOP_PHOTO_REFERENCE_GROUP_SIZE) {
-                        canStartEarly = false
-                        const controller = new AbortController()
-                        earlyVerification = { controller, result: verifyReferences(firstReferenceGroup, AbortSignal.any([abort.signal, controller.signal])) }
-                      }
+                  if (!canCreate && !reusable(valid)) {
+                    if (index === 0 && !finished && awaitingLayout && !pendingFirst && fresh(valid.questionKey)
+                      && valid.complete && !valid.missing.length && !deniesNewTeachingStem(valid) && photoPageChoiceOptionsComplete(valid.card)) {
+                      pendingFirst = { item: valid, call }
                     }
+                    continue
                   }
-                }
-                if (!firstCardTimed && call.previews.length) {
-                  firstCardTimed = true
-                  photoTimingMilestone('model_first_card_at')
+                  await publish(valid, index, canCreate)
                 }
                 if (!onPreview) continue
                 const preview = call.stream.oversized ? '' : call.previews.join('\n\n')
@@ -425,7 +466,7 @@ export class PhotoPageAgentService {
           if (located) {
             try {
               const updated = await this.attachLocations(userId, pageId, state, located, selected || { x: 0, y: 0, width: initial.width, height: initial.height }, resumable, abort.signal)
-              for (const id of updated) { try { onCandidate(id) } catch { /* A closed viewer does not alter saved data. */ } }
+              for (const id of updated) { try { await onCandidate(id, initial.batchId) } catch { /* A closed viewer does not alter saved data. */ } }
             } catch { this.logger.log('photo_location outcome=stale_or_unavailable') }
           }
         }
@@ -488,7 +529,7 @@ export class PhotoPageAgentService {
       const relocated = new Set(questionFrames.map(frame => frame.candidateId))
       const retainedFrames = (state.questionFrames ?? []).filter(frame => state.retainedCandidateIds?.includes(frame.candidateId) && !relocated.has(frame.candidateId))
       const next = { ...state, batchRevision: page.batch.revision + 1, questionFrames: [...retainedFrames, ...questionFrames] }
-      await tx.photoStudyPage.update({ where: { id: pageId }, data: { agentState: json(next) } })
+      await tx.photoStudyPage.update({ select: { id: true }, where: { id: pageId }, data: { agentState: json(next) } })
       Object.assign(expected, next)
       return questionFrames.map(frame => frame.candidateId)
     })
@@ -526,7 +567,7 @@ export class PhotoPageAgentService {
       if (state.status !== 'running') return { batchId: page.batchId, runId: state.runId, pending: false, outcome: state.status }
       await tx.$queryRaw`SELECT id FROM photo_study_batches WHERE id = ${page.batchId}::uuid FOR UPDATE`
       if (Date.parse(state.deadlineAt) <= Date.now()) {
-        await tx.photoStudyPage.update({ where: { id: pageId }, data: { agentState: json({ ...state, status: 'failed', message: '识别已中断，请重试或人工框选。' }) } })
+        await tx.photoStudyPage.update({ select: { id: true }, where: { id: pageId }, data: { agentState: json({ ...state, status: 'failed', message: '识别已中断，请重试或人工框选。' }) } })
         await tx.photoStudyReceipt.updateMany({ where: { userId, operation: `page:transcribe:${pageId}`, requestId: state.requestId }, data: { result: { runId: state.runId, status: 'failed' } } })
         return { batchId: page.batchId, runId: state.runId, pending: false, outcome: 'failed' as const }
       }
@@ -535,7 +576,7 @@ export class PhotoPageAgentService {
       const changed = await tx.photoStudyBatch.updateMany({ where: { id: page.batchId, userId, revision, status: 'draft' }, data: { revision: { increment: 1 } } })
       if (changed.count !== 1) throw new ConflictException('内容已更新，请重新加载')
       await this.syncOtherRunningPages(tx, page.batchId, pageId, revision)
-      await tx.photoStudyPage.update({ where: { id: pageId }, data: { agentState: json({ ...state, status: 'cancelled', message: '已取消识别，可人工框选题目。', batchRevision: revision + 1 }) } })
+      await tx.photoStudyPage.update({ select: { id: true }, where: { id: pageId }, data: { agentState: json({ ...state, status: 'cancelled', message: '已取消识别，可人工框选题目。', batchRevision: revision + 1 }) } })
       await tx.photoStudyReceipt.update({ where: { userId_operation_requestId: { userId, operation: `page:transcribe:${pageId}`, requestId: state.requestId } }, data: { result: { runId: state.runId, status: 'cancelled' } } })
       return { batchId: page.batchId, runId: state.runId, pending: false, outcome: 'cancelled' as const }
     })
@@ -563,7 +604,7 @@ export class PhotoPageAgentService {
         if (updated.count !== 1) throw new ConflictException('内容已更新，请重新加载')
         await this.syncOtherRunningPages(tx, page.batchId, pageId, state.batchRevision)
         const next = { ...state, batchRevision: state.batchRevision + 1, visibleCandidateIds: [...new Set([...(state.visibleCandidateIds || []), existing.id])], candidateKeys: { ...state.candidateKeys, [item.questionKey]: existing.id } }
-        await tx.photoStudyPage.update({ where: { id: pageId }, data: { agentState: json(next) } })
+        await tx.photoStudyPage.update({ select: { id: true }, where: { id: pageId }, data: { agentState: json(next) } })
         signal.throwIfAborted(); Object.assign(state, next)
         return existing.id
       }
@@ -583,7 +624,7 @@ export class PhotoPageAgentService {
       const candidate = await tx.photoStudyCandidate.create({ data: { batchId: page.batchId, regions: state.region ? [{ pageId, rect: state.region }] : [], displayOrder: page.order * 20 + index, source: { kind: 'whole_page', pageId, questionKey: item.questionKey, questionNo: item.questionNo }, review: json({ model: item.assessment, current, decision: 'pending' }), card: json(card), rawCard: json({ ...card, correctAnswer: item.assessment.correctAnswer, analysis: item.assessment.analysis }), recognitionEvidence: evidence,
         selected: current.verdict === 'wrong', status: complete && !!current.correctAnswer.trim() && !!current.analysis.trim() ? 'ready' : 'needs_review', error: complete ? referenceError : item.missing.join('；') || '题面不完整' } })
       const next = { ...state, batchRevision: state.batchRevision + 1, visibleCandidateIds: [...(state.visibleCandidateIds || []), candidate.id], candidateKeys: { ...state.candidateKeys, [item.questionKey]: candidate.id } }
-      await tx.photoStudyPage.update({ where: { id: pageId }, data: { agentState: json(next) } })
+      await tx.photoStudyPage.update({ select: { id: true }, where: { id: pageId }, data: { agentState: json(next) } })
       signal.throwIfAborted()
       Object.assign(state, next)
       return candidate.id
@@ -707,7 +748,7 @@ export class PhotoPageAgentService {
       const message = recognized ? null : proposal ? (teachingSource ? (answerOnly ? answerOnlyMessage : missingStemMessage) : '无法确认本页材料属于哪一道题。') : `${(input.input as { reason: string }).reason}；请人工框选题目。`
       const next: PageState = { ...state, batchRevision: nextRevision, status: recognized ? 'ready' : 'uncertain', message, ...(state.incremental ? { visibleCandidateIds } : {}) }
       const output = { status: next.status, candidateCount }
-      await tx.photoStudyPage.update({ where: { id: pageId }, data: { agentState: json(next) } })
+      await tx.photoStudyPage.update({ select: { id: true }, where: { id: pageId }, data: { agentState: json(next) } })
       await tx.photoStudyReceipt.create({ data: { userId, operation, requestId, fingerprint: input.inputFingerprint, result: output } })
       await tx.photoStudyReceipt.update({ where: { userId_operation_requestId: { userId, operation: `page:transcribe:${pageId}`, requestId: state.requestId } }, data: { result: { runId: state.runId, ...output } } })
       // Recheck after all writes: a deadline reached during this transaction rolls back the entire page.
@@ -780,7 +821,7 @@ export class PhotoPageAgentService {
       const state = page.agentState as unknown as PageState | null
       if (state?.status !== 'running') continue
       if (state.batchRevision !== revision) throw new ConflictException('识别状态已改变，请刷新')
-      await tx.photoStudyPage.update({ where: { id: page.id }, data: { agentState: json({ ...state, batchRevision: revision + 1 }) } })
+      await tx.photoStudyPage.update({ select: { id: true }, where: { id: page.id }, data: { agentState: json({ ...state, batchRevision: revision + 1 }) } })
     }
   }
   private async fail(userId: number, pageId: string, expected: PageState, status: 'failed' | 'cancelled', message: string) {
@@ -789,7 +830,7 @@ export class PhotoPageAgentService {
       const page = await this.page(tx, userId, pageId), current = page.agentState as unknown as PageState | null
       if (current?.runId !== expected.runId || current.status !== 'running') return
       const safeMessage = `${message.slice(0, 850)}${message.includes('人工框选') ? '' : '；请人工框选题目。'}`
-      await tx.photoStudyPage.update({ where: { id: pageId }, data: { agentState: json({ ...current, status, message: safeMessage }) } })
+      await tx.photoStudyPage.update({ select: { id: true }, where: { id: pageId }, data: { agentState: json({ ...current, status, message: safeMessage }) } })
       await tx.photoStudyReceipt.update({ where: { userId_operation_requestId: { userId, operation: `page:transcribe:${pageId}`, requestId: current.requestId } }, data: { result: { runId: current.runId, status } } })
     })
   }

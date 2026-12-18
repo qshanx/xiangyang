@@ -504,6 +504,101 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
   } finally { await browser.close() }
 })
 
+async function installIncrementalStream(page) {
+  await page.evaluateOnNewDocument(() => {
+    localStorage.setItem('xy-token', `test.${btoa(JSON.stringify({ sub: 101, activeRole: 'student' }))}.signature`)
+    localStorage.setItem('xy-role', 'student')
+    const native = window.fetch
+    window.fetch = (input, init) => {
+      if (!String(input).endsWith('/transcribe/incremental-stream')) return native(input, init)
+      window.__incrementalCommand = JSON.parse(init.body)
+      window.__incrementalRuns = (window.__incrementalRuns || 0) + 1
+      return Promise.resolve(new Response(new ReadableStream({ start(controller) { window.__incrementalEvent = (event, value) => controller.enqueue(new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(value)}\n\n`)) } }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } }))
+    }
+  })
+}
+
+test('desktop teaching coalesces candidate reads and renders done before a stale read returns', { skip: !base || !chrome, timeout: 30000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const image = await readFile(new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url))
+  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+  const page = await browser.newPage(), errors = [], reads = []
+  const batchId = 'd5286f7b-caa1-4b9e-9f50-550ceec3a113', pageId = 'd5286f7b-caa1-4b9e-9f50-550ceec3a114'
+  const firstId = 'd5286f7b-caa1-4b9e-9f50-550ceec3a115', secondId = 'd5286f7b-caa1-4b9e-9f50-550ceec3a116'
+  const batch = { id: batchId, revision: 1, contractVersion: 3, mode: 'teacher', collectionStyle: 'batch', acquisitionStatus: 'ended', status: 'draft', pages: [{ id: pageId, order: 0, width: 1024, height: 1536 }], candidates: [] }
+  const assessment = { verdict: 'pending', correctAnswer: '', analysis: '' }
+  const candidate = (id, number) => ({
+    id, revision: 1, status: 'needs_review', selected: false, wrongQuestionId: null, error: null, regions: [],
+    source: { kind: 'whole_page', pageId, questionKey: `q${number}`, questionNo: String(number) },
+    card: { title: `预览题面 ${number}`, type: 'fill_blank', subject: '数学', userAnswer: '', options: [] },
+    recognitionEvidence: { complete: false, missing: [], answerStatus: 'blank', source: 'image' },
+    review: { model: assessment, current: assessment, decision: 'pending' },
+  })
+  const notify = (...ids) => page.evaluate(ids => {
+    for (const candidateId of ids) window.__incrementalEvent('delta', { content: '', candidateId })
+  }, ids)
+  const batchRead = request => request.method() === 'GET' && new URL(request.url()).pathname.endsWith('/batches/' + batchId)
+  try {
+    await page.setViewport({ width: 1440, height: 900 })
+    page.setDefaultTimeout(8000)
+    page.on('pageerror', error => errors.push(error.message))
+    await installIncrementalStream(page)
+    await page.setRequestInterception(true)
+    page.on('request', request => {
+      const path = new URL(request.url()).pathname
+      if (!path.startsWith('/api/')) return void request.continue()
+      const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+      if (path === '/api/auth/me') return void reply({ activeRole: 'student', availableRoles: ['student'] })
+      if (path.endsWith('/image')) return void request.respond({ status: 200, contentType: 'image/png', body: image })
+      if (path.endsWith('/presentation')) { batch.viewState = JSON.parse(request.postData()).viewState; batch.revision++; return void reply(batch) }
+      if (batchRead(request)) {
+        if (!batch.pages[0].agent) return void reply(batch)
+        const snapshot = structuredClone(batch)
+        reads.push(() => reply(snapshot))
+        if (reads.length === 1 || reads.length === 3) return
+        return void reply(snapshot)
+      }
+      if (path.startsWith('/api/student/photo-study/') && request.method() !== 'GET') errors.push(`unexpected request: ${path}`)
+      return void reply([])
+    })
+    await page.goto(`${base}/student/photo-study?mode=teacher&flow=incremental&batch=${batchId}`, { waitUntil: 'domcontentloaded' })
+    await page.waitForNetworkIdle({ idleTime: 100 })
+    const recognize = await page.waitForFunction(() => [...document.querySelectorAll('.original-panel button:not(:disabled)')].find(button => button.textContent.trim() === '识别题目'))
+    await recognize.asElement().click()
+    await page.waitForFunction(() => !!window.__incrementalCommand)
+    const requestId = await page.evaluate(() => window.__incrementalCommand.requestId)
+    const agent = batch.pages[0].agent = { status: 'running', requestId, deadlineAt: new Date(Date.now() + 45000).toISOString(), message: null, visibleCandidateIds: [firstId] }
+    batch.candidates.push(candidate(firstId, 1)); batch.revision++
+    await Promise.all([page.waitForRequest(batchRead), notify(firstId)])
+    batch.candidates.push(candidate(secondId, 2)); agent.visibleCandidateIds.push(secondId); batch.revision++
+    await notify(secondId, firstId, secondId, secondId)
+    await page.waitForNetworkIdle({ concurrency: 1, idleTime: 100 })
+    assert.equal(reads.length, 1, 'the burst cannot start parallel batch reads')
+    await reads[0]()
+    await page.waitForSelector('[aria-label="切换题目"] button[aria-label="第 2 题"]')
+    await page.waitForNetworkIdle({ concurrency: 1, idleTime: 100 })
+    assert.equal(reads.length, 2, 'one trailing read reveals the second candidate before done')
+    assert.ok(await page.$('[aria-label="整页识别进度"]'))
+    assert.equal(await page.$('.start-learning:not(:disabled)'), null, 'previews cannot start a session')
+
+    await Promise.all([page.waitForRequest(batchRead), notify(firstId)])
+    await notify(secondId, firstId)
+    agent.status = 'ready'; batch.revision++
+    for (const item of batch.candidates) { item.revision++; item.recognitionEvidence.complete = true; item.card.title = `最终题面 ${item.source.questionNo}` }
+    await page.evaluate(value => window.__incrementalEvent('done', value), { ...batch, transcribeOutcome: 'ready' })
+    await page.waitForSelector('.desktop-record .start-learning:not(:disabled)')
+    assert.match(await page.$eval('.desktop-record .title', node => node.textContent), /最终题面\s*1/)
+    const [late] = await Promise.all([page.waitForResponse(response => batchRead(response.request())), reads[2]()])
+    assert.equal((await late.json()).data.pages[0].agent.status, 'running', 'the browser received the earlier, provisional snapshot')
+    await page.waitForNetworkIdle({ idleTime: 100 })
+    assert.equal(reads.length, 3, 'done discards the pending refresh')
+    assert.equal(await page.$('[aria-label="整页识别进度"]'), null)
+    assert.match(await page.$eval('.desktop-record .title', node => node.textContent), /最终题面\s*1/)
+    assert.ok(await page.$('.desktop-record .start-learning:not(:disabled)'))
+    assert.deepEqual(errors, [])
+  } finally { await browser.close() }
+})
+
 test('desktop incremental candidate can be recorded while later questions are still streaming', { skip: !base || !chrome, timeout: 30000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const image = await readFile(new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url))
@@ -518,17 +613,7 @@ test('desktop incremental candidate can be recorded while later questions are st
   let failReselect = true, heldRecord, retiredOriginal
   await page.setViewport({ width: 1440, height: 900 }); page.setDefaultTimeout(8000); page.on('pageerror', error => errors.push(error.message))
   page.on('dialog', dialog => dialog.type() === 'beforeunload' ? void dialog.accept() : void dialog.dismiss())
-  await page.evaluateOnNewDocument(() => {
-    localStorage.setItem('xy-token', `test.${btoa(JSON.stringify({ sub: 101, activeRole: 'student' }))}.signature`)
-    localStorage.setItem('xy-role', 'student')
-    const native = window.fetch
-    window.fetch = (input, init) => {
-      if (!String(input).endsWith('/transcribe/incremental-stream')) return native(input, init)
-      window.__incrementalCommand = JSON.parse(init.body)
-      window.__incrementalRuns = (window.__incrementalRuns || 0) + 1
-      return Promise.resolve(new Response(new ReadableStream({ start(controller) { window.__incrementalEvent = (event, value) => controller.enqueue(new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(value)}\n\n`)) } }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } }))
-    }
-  })
+  await installIncrementalStream(page)
   await page.setRequestInterception(true)
   page.on('request', request => {
     const path = new URL(request.url()).pathname

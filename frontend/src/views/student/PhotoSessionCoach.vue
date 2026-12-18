@@ -4,7 +4,7 @@
       <button type="button" aria-label="返回本次上传" @click="back">‹</button>
     </header>
     <header v-else-if="!embedded || snapshot" class="coach-topbar"><button v-if="!embedded" class="coach-back" type="button" :aria-label="returnToUpload ? '返回本次上传' : '返回错题本'" @click="back">← {{ returnToUpload ? '本次上传' : '错题本' }}</button><nav class="phase-steps" v-if="snapshot" aria-label="错题学习目录"><button v-for="(step,index) in steps" :key="step.id" type="button" :aria-current="phase === step.id ? 'step' : undefined" :disabled="snapshot?.historicalVersion || busy || !!pending || !!snapshot.dialoguePending" @click="navigate(step.id)"><b aria-hidden="true">{{ index + 1 }}</b>{{ step.label }}</button></nav></header>
-    <p v-if="!snapshot" role="status">{{ error || '正在恢复原拍题会话…' }} <button v-if="error" type="button" @click="load">重试读取</button></p>
+    <p v-if="!snapshot" role="status">{{ error || '正在恢复原拍题会话…' }} <button v-if="error" type="button" @click="load()">重试读取</button></p>
     <p v-if="snapshot?.historicalVersion" class="error" role="status">旧版本依据 · 仅供查看历史。请返回本次上传，核对并学习有效新版题目。</p>
     <div v-if="snapshot" class="workspace">
       <aside v-if="!embedded && !mobileFollowup">
@@ -63,8 +63,9 @@
           <article v-if="streamed && !mapGenerating" class="message assistant-stream"><div class="rich-copy" v-html="renderStreamingMarkdown(visibleAssistantContent(streamed))" /></article>
         </div>
         <p v-if="imageRestoreFailed" class="error" role="alert">待发送图片尚未恢复，未发送任何替代文字。请重新选择图片，或明确放弃后继续。<ElButton native-type="button" class="photo-added-control" data-testid="discard-unrestorable-image" :disabled="busy || snapshot?.historicalVersion" @click="discardUnrestorableImage">放弃待发送图片</ElButton></p>
-        <p v-if="error" class="error" role="alert">{{ error }} <button v-if="pending" type="button" :disabled="snapshot?.historicalVersion || busy" @click="retry">重试原请求</button><button type="button" :disabled="snapshot?.historicalVersion || busy" @click="load">同步进度</button></p>
-        <p v-if="snapshot.dialoguePending" role="status">{{ snapshot.dialoguePending.action === 'dialogue_answer' ? '作答已保存，判定尚未完成。' : '上次练习尚未完成。' }}<button type="button" :disabled="snapshot?.historicalVersion || busy" @click="retryDialogue">继续处理</button><button type="button" :disabled="snapshot?.historicalVersion || busy" @click="pausePractice">暂停练习</button></p>
+        <p v-if="error" class="error" role="alert">{{ error }} <button v-if="pending" type="button" :disabled="snapshot?.historicalVersion || busy" @click="retry">重试原请求</button><button type="button" :disabled="snapshot?.historicalVersion || busy" @click="load()">同步进度</button></p>
+        <p v-if="busy && generating && !snapshot.dialoguePending" role="status">正在出题，请稍候…</p>
+        <p v-if="snapshot.dialoguePending" role="status">{{ generating ? '出题尚未完成，可以继续处理或暂停。' : snapshot.dialoguePending.action === 'dialogue_answer' ? '作答已保存，判定尚未完成。' : '上次练习尚未完成。' }}<button type="button" :disabled="snapshot?.historicalVersion || busy" @click="retryDialogue">继续处理</button><button type="button" :disabled="snapshot?.historicalVersion || busy" @click="pausePractice">暂停练习</button></p>
         <p v-if="snapshot.completion" class="coaching-completed" role="status">{{ desktopUploadSession ? '本题已完成' : '本次辅导已结束' }}</p>
         <form class="composer" :class="{'voice-recording': voiceInputState === 'recording'}" @submit.prevent="send" @paste="pasteImage" @dragover.prevent @drop.prevent="dropImage">
           <div v-if="!mobileFollowup || phase === 'practice' || phase === 'review'" class="learning-controls">
@@ -271,6 +272,20 @@ function advancePastRound(round: Round) {
 function roundAnswerComplete(round:Round) { const question=questionForRound(round),answer=roundAnswer(round).answer;return question ? isAiCoachAnswerComplete(question,answer) : !!answer.trim() && answer.length <= 4000 }
 type Intent = LearningIntent
 const pending = ref<Intent|null>(null)
+function requestsExercise(body?: { action?: string; viewPhase?: string; message?: string }) {
+  return body?.action === 'dialogue_start' || body?.action === 'dialogue_adjust'
+    || (body?.action === 'navigate' && body.viewPhase === 'practice')
+    || (body?.action === 'dialogue_chat' && /^(?:请)?(?:继续练习|换一道|难一点|简单一点)[。！!\s]*$/.test(body.message?.trim() || ''))
+}
+// Only initial practice navigation creates a server-side dialoguePending.
+// Its public projection deliberately omits viewPhase.
+const pendingCommand = computed(() => {
+  if (pending.value) return pending.value.body
+  const remote = snapshot.value?.dialoguePending
+  return remote?.action === 'navigate' ? { ...remote, viewPhase: 'practice' } : remote
+})
+const generating = computed(() => requestsExercise(pendingCommand.value)
+  && (pendingCommand.value.action !== 'navigate' || !snapshot.value?.dialoguePractice))
 const canPrepareMap = computed(() => !!snapshot.value && !snapshot.value.historicalVersion && phase.value === 'guide' && !snapshot.value.learningMap && !pending.value && !snapshot.value.dialoguePending && !busy.value)
 const composerInput = ref<HTMLTextAreaElement|null>(null), voiceDraftRevision = ref(0)
 function resizeComposer() {
@@ -299,7 +314,7 @@ const voiceInputAvailable = computed(() => !snapshot.value?.historicalVersion
 const mapReadAloud = computed(() => ({ id: 'learning-map', content: snapshot.value?.learningMap?.content || '', role: 'assistant', streaming: false }))
 async function prepareMapSteps() {
   if (snapshot.value?.historicalVersion || busy.value || pending.value) return
-  await session.perform(signal => request.post(base + '/map', {}, { signal, timeout: 100000 }), { complete: apply })
+  await session.perform(signal => request.post(base + '/map', {}, { signal, timeout: 100000 }), { complete: value => { apply(value) } })
 }
 function readAloudMessage(message:Snapshot['messages'][number],index:number) { return { ...message, content: visibleUserAnswer(message), id: 'message:' + index, streaming: false } }
 const { vReadAloud, readAloudBlocksFor, readAloudBlocksFailedFor, readAloudExpanded, hasReadAloudContent, toggleReadAloudExtras, readAloudRate, toggleReadAloudSlow } = useEnglishReadAloud({
@@ -327,7 +342,7 @@ function canSwitch() {
   return true
 }
 defineExpose({ canSwitch })
-function clearPending(){pending.value=null;conflicted.value=false;try{session.clearIntent()}catch{}}
+function clearPending(){cancelCheck();pending.value=null;conflicted.value=false;try{session.clearIntent()}catch{}}
 function discardUnrestorableImage(){if(disposed||!authorized||busy.value||snapshot.value?.historicalVersion)return;clearPending();image.value=null;imageRestoreFailed.value=false;imageOptimizationFailed.value=false;error.value=''}
 const persistIntent=session.persistIntent
 async function restoreIntent(){const value=await session.restoreIntent();pending.value=value;if(value?.body instanceof FormData)image.value=value.body.get('file') as File}
@@ -337,6 +352,7 @@ function apply(raw:any) {
   const value = raw.data || raw
   const accepted=session.accept(value as Snapshot);if(!accepted)return
   snapshot.value = accepted
+  let answerConfirmed = false
   const directAnswer=pending.value?.body?.action==='dialogue_answer'
   const submitted=directAnswer?pending.value!.body:pending.value?.submittedAnswer
   const fromComposer=directAnswer?pending.value!.preserveComposer===false:submitted?.fromComposer===true
@@ -344,33 +360,121 @@ function apply(raw:any) {
     if(fromComposer && submitted?.questionId===round.id && !round.closed && !Object.prototype.hasOwnProperty.call(answers.value,round.id))answers.value[round.id]=''
     if(round.closed && round.responses.length) answers.value[round.id] = round.responses.at(-1)!.answer
     if(typeof submitted?.requestId==='string' && round.id===submitted.questionId && round.responses.some(response=>response.requestId===submitted.requestId)){
+      answerConfirmed = directAnswer
       if(!round.closed)answers.value[round.id]=''
       if(fromComposer){input.value='';session.remember(phase.value,'')}
     }
   }
   const draftRound=accepted.dialoguePractice?.rounds.at(-1)
   if(accepted.dialoguePractice?.draftAnswer && draftRound && !draftRound.closed && !Object.prototype.hasOwnProperty.call(answers.value,draftRound.id) && !(fromComposer && submitted?.questionId===draftRound.id))answers.value[draftRound.id]=accepted.dialoguePractice.draftAnswer
+  return { answerConfirmed }
 }
-async function load() {
+let awaitingConnection = false
+let pendingTimer: ReturnType<typeof setTimeout> | undefined
+const gradingDelays = [250, 500, 1000, 2000]
+// Cover the 90-second desktop generation budget without repeating the command.
+const exerciseDelays = [...gradingDelays, 4000, 8000, 12000, 16000, 20000, 30000]
+let pendingCheck = 0
+function cancelCheck() {
+  clearTimeout(pendingTimer)
+  awaitingConnection = false
+  pendingCheck = 0
+}
+function followPending() {
+  const local = pending.value
+  const remote = snapshot.value?.dialoguePending
+  if (!remote || (local && !isSamePhotoPracticeRequest(local, remote))) return
+  const exercise = requestsExercise(pendingCommand.value)
+  if (!exercise && (remote.action !== 'dialogue_answer' || (local && local.body.questionId !== remote.questionId))) return
+  const delays = exercise ? exerciseDelays : gradingDelays
+  if (pendingCheck >= delays.length) return
+  const ticket = session.capture()
+  clearTimeout(pendingTimer)
+  pendingTimer = setTimeout(() => {
+    if (!current(ticket) || snapshot.value?.dialoguePending?.requestId !== remote.requestId) return
+    awaitingConnection = true
+    void checkPendingResult()
+  }, delays[pendingCheck++])
+}
+async function checkPendingResult() {
+  const body = pendingCommand.value
+  if (!awaitingConnection || disposed || !authorized || busy.value || !navigator.onLine ||
+      (body?.action !== 'dialogue_answer' && body?.action !== 'complete' && !requestsExercise(body))) return
+  awaitingConnection = false
+  busy.value = true
+  const ticket = session.capture()
+  try { await load(true) }
+  finally { if (session.current(ticket)) busy.value = false }
+}
+async function load(reconnecting = false) {
   const loaded = await session.perform(signal => request.get(base,{signal}), {
-    complete(value) {
-      apply(value)
-      if (pending.value?.body?.action === 'dialogue_rejudge') {
+    async complete(value) {
+      const previous = phase.value
+      const pendingBody = pendingCommand.value
+      const accepted = apply(value)
+      if (!accepted) return
+      const state = snapshot.value!
+      const exercise = requestsExercise(pendingBody)
+      const requestId = pendingBody?.requestId
+      const generated = exercise && state.dialoguePractice?.rounds.find(round => round.id === requestId)
+      // A different tab replaced the card. Drop only the obsolete retry, keeping both local drafts.
+      const replacedAnswer = pendingBody?.action === 'dialogue_answer' && state.version > pendingBody.version
+        && state.dialoguePending?.requestId !== requestId
+        && state.dialoguePractice?.rounds.at(-1)?.id !== pendingBody.questionId
+        && state.dialoguePractice?.rounds.some(round => round.id === pendingBody.questionId && round.closed)
+      // A failed generation can end with a discussion message and no card. Neither
+      // that message nor an unrelated older card is evidence of a graded answer.
+      if (exercise && requestId && state.dialoguePending?.requestId !== requestId &&
+          (generated || state.messages.some(message => message.role === 'user' && message.requestId === requestId)
+            || (pendingBody.action === 'navigate' && state.viewPhase === 'practice' && state.version > pendingBody.version))) {
+        // A typed request was sent. A shortcut only sent its own label.
+        if (pending.value && !pending.value.preserveComposer && ['dialogue_chat', 'dialogue_start'].includes(pendingBody.action)
+          && (input.value || session.draft('practice')).trim() === pendingBody.message) {
+          input.value = ''
+          session.remember('practice', '')
+        }
         clearPending()
-      } else if (desktopUploadSession.value && pending.value?.body?.action === 'complete' && snapshot.value?.completion) {
+        if (previous !== phase.value) input.value = session.draft(phase.value)
+        if (generated && !generated.closed) {
+          const ticket = session.capture()
+          await nextTick()
+          if (!current(ticket)) return
+          const cards = conversation.value?.querySelectorAll<HTMLElement>('[data-practice-round]')
+          const card = Array.from(cards || []).find(node => node.dataset.practiceRound === requestId)
+          card?.scrollIntoView({ block: 'nearest' })
+        }
+      } else if (accepted.answerConfirmed || replacedAnswer || pending.value?.body?.action === 'dialogue_rejudge') {
+        clearPending()
+      } else if (pending.value?.body?.action === 'complete' && snapshot.value?.completion) {
         clearPending()
         session.clearCompletion()
-      } else if(pending.value && (conflicted.value || pending.value.body?.action==='dialogue_chat')){
+        if (reconnecting) {
+          error.value = ''
+          await showCompletion()
+          return
+        }
+      } else if(pending.value && (conflicted.value || (!exercise && pending.value.body?.action==='dialogue_chat'))){
         const body=pending.value.body, requestId=body instanceof FormData?body.get('requestId'):body.requestId
         if(snapshot.value?.dialoguePending?.requestId!==requestId){
-          if(body.action!=='dialogue_answer'&&!pending.value.submittedAnswer&&snapshot.value?.messages.some(message=>message.role==='user'&&message.requestId===requestId)){if(!pending.value.preserveComposer){input.value='';session.remember(phase.value,'')}image.value=null}
+          if(body.action!=='dialogue_answer'&&!pending.value.submittedAnswer&&snapshot.value?.messages.some(message=>message.role==='user'&&message.requestId===requestId)){if(!pending.value.preserveComposer){input.value='';session.remember(phase.value,'');image.value=null}}
           clearPending()
         }
       }
+      if (!reconnecting) pendingCheck = 0
+      followPending()
       if(!input.value)input.value=session.draft(phase.value,'')
-      error.value=pending.value?'上次请求尚未确认，可重试原请求；已保存内容不会重复写入。':''
+      error.value = !pending.value ? '' : exercise
+        ? state.dialoguePending?.requestId === requestId ? '' : '暂时没有查到这次出题结果，请重试原请求。'
+        : '上次请求尚未确认，可重试原请求。已保存内容不会重复写入。'
     },
-    failed(e) { if([403,404].includes(e?.response?.status))snapshot.value=null;error.value=e?.response?.data?.message || '原拍题记录暂时无法读取，请重试。' },
+    failed(e) {
+      if (!e?.response && pendingCommand.value) {
+        awaitingConnection = true
+        if (reconnecting && generating.value) followPending()
+      }
+      if ([403, 404].includes(e?.response?.status)) snapshot.value = null
+      error.value = e?.response?.data?.message || '原拍题记录暂时无法读取，请重试。'
+    },
   })
   if (loaded && snapshot.value && !autoMapChecked) {
     autoMapChecked = true
@@ -387,8 +491,15 @@ async function execute(path:string,body:any,stream=false,preserveComposer?:boole
   const timing = path === '/action' && body.requestId !== snapshot.value?.dialoguePending?.requestId ? beginPracticeTiming('photo_coach') : undefined
   try{if(await persistIntent(intent))await run(intent, timing)}catch{if(body instanceof FormData){pending.value=null;conflicted.value=false;imageRestoreFailed.value=true;error.value='本浏览器暂时无法保存重试记录，图片和文字仍保留，请释放存储空间后重新选择图片，或明确放弃后继续。'}else{clearPending();error.value='本浏览器暂时无法保存重试记录，图片和文字仍保留，请释放存储空间后重试。'}}
 }
+async function showCompletion() {
+  if (mobileFollowup.value) { await back(); return }
+  if (!desktopUploadSession.value && (await router.push(bookReturnPath()) || router.currentRoute.value.path !== '/student/wrong-book')) return
+  ElMessage({message:questionLearningCompletionMessage,type:'success',duration:7000,showClose:true,customClass:'coaching-completion-feedback',appendTo:document.querySelector<HTMLElement>('[data-student-garden]')||document.body})
+  showCoachingCompletionFireworks()
+}
 async function run(intent:Intent, timing?: ReturnType<typeof beginPracticeTiming>) {
   if(busy.value)return
+  cancelCheck()
   busy.value=true; error.value=''; streamed.value=''; remember()
   const previousPhase=phase.value
   const requestId = intent.body?.requestId
@@ -401,14 +512,14 @@ async function run(intent:Intent, timing?: ReturnType<typeof beginPracticeTiming
     replace:true,
     progress:(event:any)=>{if(event.event==='delta')streamed.value+=event.value.content},
     async complete(value) {
-      apply(value); clearPending()
+      const accepted = apply(value)
+      if (!accepted || (intent.body?.action === 'complete' && !snapshot.value?.completion)) {
+        throw new Error('结果尚未确认，请同步进度。')
+      }
+      clearPending()
       if(intent.body?.action==='complete') {
-        if(!snapshot.value?.completion)throw new Error('完成状态尚未确认，请同步记录后重试。')
         session.clearCompletion()
-        if (mobileFollowup.value) { await back(); return }
-        if (!desktopUploadSession.value && (await router.push(bookReturnPath()) || router.currentRoute.value.path !== '/student/wrong-book')) return
-        ElMessage({message:questionLearningCompletionMessage,type:'success',duration:7000,showClose:true,customClass:'coaching-completion-feedback',appendTo:document.querySelector<HTMLElement>('[data-student-garden]')||document.body})
-        showCoachingCompletionFireworks()
+        await showCompletion()
         return
       }
       if(intent.body?.action==='dialogue_answer'&&snapshot.value?.dialoguePractice?.draftAnswer&&!snapshot.value.dialoguePractice.rounds.some(round=>round.id===intent.body.questionId&&round.responses.some(response=>response.requestId===intent.body.requestId))){
@@ -420,7 +531,7 @@ async function run(intent:Intent, timing?: ReturnType<typeof beginPracticeTiming
       else if (intent.path === '/image' || intent.path === '/reflection'
         || !['navigate', 'dialogue_pause', 'dialogue_resume', 'dialogue_answer', 'dialogue_rejudge'].includes(intent.body.action)) {
         if (!intent.preserveComposer) input.value = ''
-        image.value = null
+        if (intent.path === '/image') image.value = null
       }
       remember()
       await nextTick()
@@ -438,8 +549,32 @@ async function run(intent:Intent, timing?: ReturnType<typeof beginPracticeTiming
         }
       }
     },
-    failed(e) { const status=e?.response?.status || e?.status;if(intent.body?.action==='complete'&&[400,409].includes(status)){clearPending();session.clearCompletion()}else if(status===400 || (status===503 && intent.body?.action==='dialogue_rejudge'))clearPending();else conflicted.value=status===409;error.value=e?.response?.data?.message || e?.message || '请求尚未确认，输入已保留，请重试原请求。' },
-    settled() { busy.value=false;streamed.value='' },
+    async failed(e) {
+      const status = e?.response?.status || e?.status
+      if (status === 409 && intent.body?.action === 'dialogue_pause' && !intent.submittedAnswer) {
+        // Another tab has moved on. Discard only this stale pause, never replay it against the new request.
+        clearPending()
+        await load()
+        return
+      }
+      if (pending.value && requestsExercise(intent.body) && (!status || [502, 503, 504].includes(status))) {
+        awaitingConnection = true
+        error.value = '出题结果尚未确认，联网后会自动核对。'
+        return
+      }
+      if (!status && pending.value && ['dialogue_answer', 'complete'].includes(intent.body?.action)) {
+        awaitingConnection = true
+        error.value = '结果尚未确认。联网后会自动核对，输入已保留。'
+        return
+      }
+      if (intent.body?.action === 'complete' && [400,409].includes(status)) {
+        clearPending()
+        session.clearCompletion()
+      } else if (status === 400 || (status === 503 && intent.body?.action === 'dialogue_rejudge')) clearPending()
+      else conflicted.value = status === 409
+      error.value = e?.response?.data?.message || e?.message || '请求尚未确认，输入已保留，请重试原请求。'
+    },
+    settled() { busy.value=false;streamed.value='';void checkPendingResult() },
   })
 }
 async function practiceChat(body:any,signal:AbortSignal) {
@@ -454,19 +589,39 @@ async function practiceChat(body:any,signal:AbortSignal) {
 }
 async function retry(){if(pending.value)await run(pending.value)}
 async function pausePractice(){
-  if(busy.value||imageRestoreFailed.value)return
+  if (busy.value || imageRestoreFailed.value || !snapshot.value) return
+  const observed = snapshot.value
+  const original = pending.value?.body
   voiceInput.cancel()
+  cancelCheck()
   busy.value=true;const ticket=session.begin()
   controller=new AbortController()
   try{
     const value=await request.get(base,{signal:controller.signal})
     if(!current(ticket))return
-    apply(value)
+    const latest: Snapshot = value.data || value
+    const waiting = latest.dialoguePending
+    const observedId = observed.dialoguePending?.requestId ?? original?.requestId
+    // A lost reply may have just graded this answer. Never borrow another tab's newer card/version.
+    const lastRound = latest.dialoguePractice?.rounds.at(-1)
+    const justGraded = original?.action === 'dialogue_answer' && latest.version === observed.version + 1
+      && lastRound && lastRound.id === original.questionId
+      && lastRound.responses.some(response => response.requestId === original.requestId)
+    if ((waiting && waiting.requestId !== observedId)
+      || (!waiting && (observed.dialoguePending || requestsExercise(original)) && original?.action !== 'dialogue_answer')
+      || (latest.version !== observed.version && !justGraded)) {
+      await load()
+      return
+    }
+    if (!apply(value)) return
     // Only the owner's pause command may consume a saved, unassessed answer.
     // Keep the original request locally until the replacement receipt is durable.
-    const original=pending.value?.body
     const submittedAnswer=original?.action==='dialogue_answer'?{questionId:original.questionId,requestId:original.requestId,...(pending.value?.preserveComposer===false?{fromComposer:true as const}:{})}:pending.value?.submittedAnswer
-    const intent:Intent={path:'/action',stream:false,body:session.command('pause',snapshot.value!.dialoguePending?.message || input.value),...(submittedAnswer?{submittedAnswer}:{})}
+    const intent: Intent = {
+      path: '/action', stream: false,
+      body: { ...session.command('pause', ''), expectedPendingRequestId: waiting?.requestId ?? null },
+      ...(submittedAnswer ? { submittedAnswer } : {}),
+    }
     if(!await persistIntent(intent) || !current(ticket))return
     pending.value=intent;busy.value=false;await run(intent)
   }catch(e:any){if(current(ticket))error.value=e?.response?.data?.message || '暂停尚未保存，原请求与输入保留，请重试。'}
@@ -474,7 +629,8 @@ async function pausePractice(){
 }
 function act(action:LearningAction,message:string,extra:{targetStage?:Phase;questionId?:string}={}) {
   if(!snapshot.value||busy.value||pending.value||snapshot.value.dialoguePending)return
-  return execute('/action',session.command(action,message,extra),action==='send'&&snapshot.value.dialoguePractice?.status!=='active')
+  const shortcut = ['next', 'easier', 'harder', 'chat', 'hint'].includes(action)
+  return execute('/action',session.command(action,message,extra),action==='send'&&snapshot.value.dialoguePractice?.status!=='active', shortcut || undefined)
 }
 function navigate(viewPhase:Phase){if(viewPhase!==phase.value)void act('enter','',{targetStage:viewPhase})}
 function bookReturnPath(){const value=route.query.returnTo;return typeof value==='string'&&/^\/student\/wrong-book(?:\?[^#]*)?$/.test(value)?value:'/student/wrong-book'}
@@ -496,7 +652,9 @@ function retryDialogue() {
     }
     return
   }
-  void execute('/action', { ...intent, version: practice.version, ...(intent.action === 'navigate' ? { viewPhase: 'practice' } : {}) })
+  // A request recovered from the server did not send this tab's draft.
+  const body = { ...intent, version: practice.version, ...(intent.action === 'navigate' ? { viewPhase: 'practice' } : {}) }
+  void execute('/action', body, false, requestsExercise(body) || undefined)
 }
 function answerRound(round:Round){if(!snapshot.value||snapshot.value.historicalVersion||busy.value||pending.value||imageRestoreFailed.value||voiceInputState.value!=='idle'||!canAnswerRound(round)||!roundAnswerComplete(round))return;const question=questionForRound(round),source=roundAnswer(round),answer=source.answer;if(!source.fromCard&&(image.value||imagePreparing.value||imageOptimizationFailed.value))return;if(question&&answer.length>2000){error.value='题卡答案过长，请缩短答案，详细过程可以在对话框补充。';return}if(question&&!source.fromCard)answers.value[round.id]='';void execute('/action',session.command('answer',answer,{questionId:round.id}),false,source.fromCard)}
 async function acceptImage(file?:File) {
@@ -526,9 +684,11 @@ async function prepareMap(){
   }catch(e:any){if(current(ticket))error.value=e?.message||'讲解未完成，可以重试'}
   finally{if(current(ticket)){busy.value=false;mapGenerating.value=false;streamed.value=''}}
 }
-function stop(){const wasMapGenerating=mapGenerating.value;voiceInput.cancel();remember();session.stop();controller?.abort();chatStream.cancel();mapStream.cancel();busy.value=false;mapGenerating.value=false;streamed.value='';error.value=wasMapGenerating?'讲解已停止，可重试讲解。':'已停止等待。未确认的请求与输入已保留，可同步进度或重试原请求。'}
+function stop(){cancelCheck();const wasMapGenerating=mapGenerating.value;voiceInput.cancel();remember();session.stop();controller?.abort();chatStream.cancel();mapStream.cancel();busy.value=false;mapGenerating.value=false;streamed.value='';error.value=wasMapGenerating?'讲解已停止，可重试讲解。':'已停止等待。未确认的请求与输入已保留，可同步进度或重试原请求。'}
 async function back(){stop();const target=route.query.returnTo;await router.push(typeof target==='string'&&(wrongBookReturn.test(target) || returnToUpload.value)?target:'/student/wrong-book')}
 const unsubscribe=subscribeSessionEpoch(()=>{authorized=false;stop();snapshot.value=null;clearPending();input.value='';image.value=null;session.clear()})
+onMounted(()=>window.addEventListener('online', checkPendingResult))
+onUnmounted(()=>{cancelCheck();window.removeEventListener('online', checkPendingResult)})
 onMounted(async()=>{window.addEventListener('resize',resizeComposer);let restoreError='';try{await restoreIntent()}catch(cause){restoreError=cause instanceof Error?cause.message:'待发送图片暂时无法恢复，已停止重试。'}if(disposed||!authorized)return;imageRestoreFailed.value=!!restoreError;await load();if(restoreError&&!disposed&&authorized)error.value=restoreError})
 onUnmounted(()=>{window.removeEventListener('resize',resizeComposer);remember();disposed=true;session.dispose();controller?.abort();chatStream.dispose();mapStream.dispose();unsubscribe();if(imagePreview.value)URL.revokeObjectURL(imagePreview.value)})
 </script>

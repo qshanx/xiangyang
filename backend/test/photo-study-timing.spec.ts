@@ -105,6 +105,50 @@ test('stream diagnostics precede final success/error and do not add content when
   }
 })
 
+function incrementalEvents(chunks: string[]) {
+  return chunks.filter(chunk => chunk.startsWith('event:')).map(chunk => {
+    const [event, payload] = chunk.split('\n')
+    return { event: event.slice(7), value: JSON.parse(payload.slice(6)) }
+  })
+}
+
+test('only the first incremental candidate can include an opt-in batch; read failure keeps both id notifications', async () => {
+  const validateCandidate = new Ajv().compile(PHOTO_INCREMENTAL_DELTA_SCHEMA)
+  const batchId = 'd5286f7b-caa1-4b9e-9f50-550ceec3a115', secondId = 'd5286f7b-caa1-4b9e-9f50-550ceec3a116'
+  const firstBatch = { id: batchId, revision: 2, pages: [{ id: traces[0] }], candidates: [{ id: traces[1] }] }
+  const result = { ...firstBatch, revision: 3, candidates: [...firstBatch.candidates, { id: secondId }] }
+  assert.equal(validateCandidate({ content: '', candidateId: traces[1], firstBatch: { id: batchId } }), false)
+  for (const mode of ['legacy', 'snapshot', 'read failure', 'stalled read']) {
+    const chunks: string[] = [], reads: Array<[number, string]> = []
+    const controller = new PhotoStudyController({
+      readBatch: async (userId: number, id: string) => {
+        reads.push([userId, id])
+        if (mode === 'read failure') throw new Error('private read failure')
+        if (mode === 'stalled read') return new Promise(() => {})
+        return firstBatch
+      },
+    } as any, {} as any, {} as any, {
+      transcribeIncremental: async (_user: unknown, _id: unknown, _command: unknown, publish: (id: string, batchId: string) => Promise<void>) => {
+        await publish(traces[1], batchId)
+        await publish(secondId, batchId)
+        return result
+      },
+    } as any)
+    const res: any = { status() {}, setHeader() {}, flushHeaders() {}, write: (s: string) => chunks.push(s), end() {} }
+    const headers = mode === 'legacy' ? undefined : { 'x-photo-first-batch': '1' }
+    await controller.transcribeIncremental({ user: { id: 1, roles: ['student'] }, headers }, traces[0],
+      { requestId: traces[1], expectedBatchRevision: 1, stage: 'photo_transcribe', traceId: traces[0] }, res)
+    const events = incrementalEvents(chunks)
+    assert.deepEqual(reads, mode === 'legacy' ? [] : [[1, batchId]])
+    assert.deepEqual(events, [
+      { event: 'delta', value: { content: '', candidateId: traces[1], ...(mode === 'snapshot' ? { firstBatch } : {}) } },
+      { event: 'delta', value: { content: '', candidateId: secondId } },
+      { event: 'done', value: result },
+    ])
+    for (const { value } of events.slice(0, 2)) assert.equal(validateCandidate(value), true, JSON.stringify(validateCandidate.errors))
+  }
+})
+
 test('incremental candidate notifications and terminal frames retain opt-in timing without changing business data', async () => {
   const ajv = new Ajv()
   const validateCandidate = ajv.compile(PHOTO_INCREMENTAL_DELTA_SCHEMA)
@@ -115,12 +159,12 @@ test('incremental candidate notifications and terminal frames retain opt-in timi
   ]) {
     const item = fixture(enabled ? traces[0] : 'bad'), chunks: string[] = []
     const controller = new PhotoStudyController({} as any, {} as any, {} as any, {
-      transcribeIncremental: async (_user: unknown, _id: unknown, _command: unknown, publish: (id: string) => void) => {
+      transcribeIncremental: async (_user: unknown, _id: unknown, _command: unknown, publish: (id: string, batchId: string) => Promise<void>) => {
         photoTimingMilestone('private_value')
         if (candidate) {
           photoTimingMilestone('first_candidate_validated_at')
           photoTimingMilestone('first_candidate_committed_at')
-          publish(traces[1])
+          await publish(traces[1], traces[0])
         }
         photoTimingMilestone('result_read_at')
         if (failed) throw new Error('private failure')
@@ -131,10 +175,7 @@ test('incremental candidate notifications and terminal frames retain opt-in timi
     await lastValueFrom(item.interceptor.intercept(item.context, { handle: () => defer(() => controller.transcribeIncremental(
       { user: { id: 1, roles: ['student'] } }, traces[0], { requestId: traces[1], expectedBatchRevision: 1, stage: 'photo_transcribe', traceId: traces[0] }, res,
     )) }))
-    const events = chunks.filter(chunk => chunk.startsWith('event:')).map(chunk => {
-      const [event, payload] = chunk.split('\n')
-      return { event: event.slice(7), value: JSON.parse(payload.slice(6)) }
-    })
+    const events = incrementalEvents(chunks)
     const diagnostic = events.filter(({ value }) => value.diagnosticOnly === true)
     assert.equal(diagnostic.length, enabled ? (candidate ? 2 : 1) : 0)
     const business = events.filter(({ value }) => !value.diagnosticOnly)

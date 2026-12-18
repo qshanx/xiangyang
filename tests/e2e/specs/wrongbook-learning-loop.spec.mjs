@@ -18,7 +18,7 @@ const practice = '.phase-steps button:last-child:not(:disabled)'
 const complete = '.learning-controls .stage-next:not(:disabled)'
 
 function controlledModel(choices) {
-  let fault, gate, verification, calls = 0
+  let fault, gate, verification, calls = 0, generated = 0
   const checks = []
   const reply = body => {
     if (body.stream || body.tools?.length) return
@@ -40,11 +40,15 @@ function controlledModel(choices) {
       })), ...(verification ? { explanation: exercise.explanation } : {}) }))
     }
     if (messages.at(-1)?.content === '给我一点提示') {
-      return turn({ decision: 'explain', assessment: null, question: null, hintProvided: true, reply: '先找每排的块数。' })
+      const hint = () => turn({ decision: 'explain', assessment: null, question: null, hintProvided: true, reply: '先找每排的块数。' })
+      if (!gate) return hint()
+      gate.started.resolve()
+      return gate.release.promise.then(hint)
     }
     const command = commands.findLast(value => value?.studentAnswer || value?.intent)
     if (!command) return
     if (['start_practice', 'replace_without_assessment'].includes(command.intent)) {
+      generated++
       const index = command.previousQuestions?.length ? 1 : 0
       if (choices) {
         const exercise = choices[index]
@@ -89,6 +93,7 @@ function controlledModel(choices) {
   return {
     reply,
     get calls() { return calls },
+    get generated() { return generated },
     fail(value) { fault = value },
     verify(value) { verification = value },
     checks,
@@ -119,7 +124,7 @@ async function fixedFormat(action, singleChoice = false) {
   try { return await action() } finally { Math.random = random }
 }
 
-const scenarios = ['collected-correct', 'collected-no-reference', 'correct', 'wrong-then-next', 'disconnect', 'refresh', 'double-click',
+const scenarios = ['hint-interrupt-pause', 'stale-pause-second-tab', 'collected-questions-lost-reply', 'collected-questions-not-sent', 'collected-lost-reply', 'collected-not-sent', 'collected-correct', 'collected-no-reference', 'correct', 'wrong-then-next', 'disconnect', 'refresh', 'double-click',
   'malformed', 'timeout', 'unclear-continue', 'historical-unclear', 'pause-resume', 'paused-submit', 'hint-easier', 'harder', 'unclear-evidence-exit']
 
 export async function runLearningLoop(t, { page, base, call, evidence, imageDir, englishPhotoChoices, englishImage, englishStem, prepare, useLegacyObjectiveRound }) {
@@ -166,18 +171,117 @@ export async function runLearningLoop(t, { page, base, call, evidence, imageDir,
       checkConflicts()
     })
     const collect = scenario.startsWith('collected-')
-    const notebookId = collect ? (await call('wrong-question-notebooks', 'POST', { name: scenario === 'collected-correct' ? '闭环完整题' : '闭环待核题' })).id : null
+    const generation = scenario.startsWith('collected-questions-')
+    const lost = scenario.endsWith('-lost-reply')
+    const fault = lost || scenario.endsWith('-not-sent')
+    const measured = fault || scenario === 'collected-no-reference'
+    const commands = []
+    const track = request => {
+      if (request.method() === 'POST' && /\/(record|coaching\/action)$/.test(request.url())) commands.push(JSON.parse(request.postData()))
+    }
+    if (measured) page.on('request', track)
+    test.after(() => page.off('request', track))
+    const measure = async (step, endpoint, readPath, send, saved, ready, retry) => {
+      const start = commands.length
+      let since = performance.now(), clicks = 0, reads = 0
+      const interrupt = generation ? step === 'first' || step === 'next' : fault
+      if (interrupt) {
+        const devtools = await page.createCDPSession()
+        let held
+        test.after(() => devtools.detach())
+        devtools.on('Fetch.requestPaused', event => {
+          if (event.request.method === 'POST') held = event
+          else void devtools.send('Fetch.failRequest', { requestId: event.requestId, errorReason: 'InternetDisconnected' })
+        })
+        try {
+          await devtools.send('Fetch.enable', { patterns: [
+            { urlPattern: '*' + endpoint, requestStage: lost ? 'Response' : 'Request' },
+            { urlPattern: '*/' + readPath, requestStage: 'Request' },
+          ] })
+          await send()
+          const event = await until(() => held, step + ' did not reach the selected interruption point')
+          if (lost) assert.ok(event.responseStatusCode >= 200 && event.responseStatusCode < 300)
+          await page.setOfflineMode(true)
+          await devtools.send('Fetch.failRequest', { requestId: event.requestId, errorReason: 'InternetDisconnected' })
+          await go(step === 'record' ? '.desktop-record p[role=alert]' : '.learning-panel > .error button:not(:disabled)')
+          assert.equal(await saved(), lost, step + ' persisted before reconnect')
+        } finally { await devtools.send('Fetch.disable') }
+        await show()
+        assert.equal(await page.evaluate(() => navigator.onLine), false, step + ' must be offline before reconnect')
+        const observe = response => { if (response.url().endsWith('/' + readPath) && response.ok()) reads++ }
+        page.on('response', observe)
+        const read = page.waitForResponse(response => response.url().endsWith('/' + readPath) && response.ok(), { timeout: 5000 })
+        since = performance.now()
+        try {
+          await page.setOfflineMode(false)
+          await read
+          if (!lost) {
+            await page.waitForFunction(step => step === 'record'
+              ? document.querySelector('.desktop-record .record:not(:disabled)')?.textContent.trim() === '重试录入'
+              : !!document.querySelector('.learning-panel > .error button:not(:disabled)'), { timeout: 5000 }, step)
+            assert.equal(commands.length, start + 1, 'reconnecting must not submit an unconfirmed command')
+            assert.equal(await saved(), false)
+            clicks++
+          }
+        } finally { page.off('response', observe) }
+        if (clicks) await retry()
+      } else await send()
+      await page.waitForFunction(ready, { timeout: 5000 })
+      const elapsedMs = Math.round(performance.now() - since)
+      const writes = commands.slice(start)
+      test.diagnostic('1543 ' + scenario + ' ' + JSON.stringify({ step, elapsedMs, reads, clicks, posts: writes.length, keys: new Set(writes.map(x => x.requestId)).size }))
+      if (interrupt) assert.equal(reads, 1, 'a reconnect only needs one successful lookup for a settled result')
+      assert.equal(await saved(), true)
+      assert.ok(writes[0]?.requestId)
+      assert.equal(writes.length, clicks + 1)
+      if (clicks) assert.deepEqual(writes[1], writes[0], 'retry must preserve the original request and input')
+    }
+    const notebookName = generation ? (lost ? '出题丢回包' : '出题未送达') : fault ? (lost ? '丢回包' : '未送达') : scenario === 'collected-correct' ? '闭环完整题' : '闭环待核题'
+    const notebookId = collect ? (await call('wrong-question-notebooks', 'POST', { name: notebookName })).id : null
     const withStudentWork = scenario === 'correct'
     prepare(model.reply, withStudentWork, scenario === 'collected-correct', historyCase)
-    const record = process.env.PHOTO_CROSS_PAGE_OUT && ['collected-correct', 'collected-no-reference', 'historical-unclear', 'unclear-evidence-exit'].includes(scenario)
+    const checkDraft = ['wrong-then-next', 'hint-easier', 'harder'].includes(scenario)
+    const record = process.env.PHOTO_CROSS_PAGE_OUT && (fault || checkDraft || ['hint-interrupt-pause', 'stale-pause-second-tab', 'collected-correct', 'collected-no-reference', 'historical-unclear', 'unclear-evidence-exit'].includes(scenario))
     if (record) {
+      await page.goto('about:blank')
       const recording = await page.screencast({ path: join(process.env.PHOTO_CROSS_PAGE_OUT, '1456-' + scenario + '.webm'), fps: 15, overwrite: true })
       test.after(() => recording.stop())
     }
     const show = () => record ? delay(650) : undefined
     const entry = collect ? '/student/photo-study?mode=collect&flow=incremental&notebook=' + notebookId : '/student/photo-study?mode=teacher'
-    await page.goto(base + entry, { waitUntil: 'domcontentloaded' })
+    if (measured) {
+      await page.goto(base + '/student/wrong-book?book=list&status=all', { waitUntil: 'domcontentloaded' })
+      await click('.notebook-picker input[role=combobox]')
+      await go('.wrongbook-picker-menu [role=option]')
+      await page.waitForFunction(() => !document.querySelector('.wrongbook-picker-menu[class*="enter-active"]'))
+      await clickText('.wrongbook-picker-menu .el-select-dropdown__item', notebookName + '（个人本）')
+      await page.waitForFunction(id => new URL(location.href).searchParams.get('notebook') === String(id), {}, notebookId)
+      await clickText('.capture-action', '拍题')
+      await clickText('.capture-intent button', '识别题目')
+      await go('.capture-intent button:nth-child(2)[aria-pressed=true]')
+    } else await page.goto(base + entry, { waitUntil: 'domcontentloaded' })
     const upload = await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')
+    const pickBeforeDone = scenario === 'collected-correct'
+    // Deliver the real server's last frame only after the student selects question 3.
+    if (pickBeforeDone) await page.evaluate(() => {
+      const nativeFetch = window.fetch
+      window.fetch = async (...args) => {
+        const response = await nativeFetch(...args)
+        if (!String(args[0]).endsWith('/transcribe/incremental-stream')) return response
+        window.fetch = nativeFetch
+        const events = await response.text()
+        const end = events.lastIndexOf('event: done\n')
+        if (end < 0) throw new Error('missing final recognition frame')
+        const encoder = new TextEncoder()
+        return new Response(new ReadableStream({ start(controller) {
+          controller.enqueue(encoder.encode(events.slice(0, end)))
+          window.releaseRecognition = () => {
+            controller.enqueue(encoder.encode(events.slice(end)))
+            controller.close()
+          }
+        } }), { status: response.status, headers: response.headers })
+      }
+    })
     const pages = withStudentWork ? ['C-01.png', 'C-02.png'] : ['C-01.png']
     await upload.uploadFile(...(historyCase ? [englishImage] : pages.map(name => join(imageDir, name))))
     if (withStudentWork) {
@@ -197,13 +301,33 @@ export async function runLearningLoop(t, { page, base, call, evidence, imageDir,
     const batchId = new URL(page.url()).searchParams.get('batch')
     const candidate = (await call('photo-study/batches/' + batchId)).candidates.find(item => item.source?.questionNo === String(number))
     assert.ok(candidate?.card.title.includes(anchor))
+    if (pickBeforeDone) {
+      assert.ok(await page.$('.desktop-recognition-progress'))
+      await page.evaluate(() => window.releaseRecognition())
+      await page.waitForSelector('.desktop-recognition-progress', { hidden: true })
+      assert.equal(await page.$eval('.desktop-record nav [aria-pressed=true]', node => node.textContent.trim()), '3',
+        'finishing the page must preserve the student’s selection')
+    }
     let detailUrl
     if (collect) {
-      await click('.desktop-record .record:not(:disabled)')
-      await page.waitForFunction(() => document.querySelector('.desktop-record .record')?.textContent.trim() === '已录入')
-      const saved = (await call('photo-study/saved-questions')).find(item => item.id === candidate.id)
-      assert.equal(saved?.notebookId, notebookId)
+      const saveCard = () => click('.desktop-record .record:not(:disabled)')
+      const recorded = () => document.querySelector('.desktop-record .record')?.textContent.trim() === '已录入'
+      if (measured) await measure('record', '/candidates/' + candidate.id + '/record', 'photo-study/batches/' + batchId,
+        saveCard, async () => (await call('photo-study/saved-questions')).some(item => item.id === candidate.id), recorded, saveCard)
+      else {
+        const [request] = await Promise.all([
+          page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/record')),
+          saveCard(),
+        ])
+        assert.ok(request.url().endsWith('/candidates/' + candidate.id + '/record'), 'record the selected question')
+        await page.waitForFunction(recorded)
+      }
+      const matches = (await call('photo-study/saved-questions')).filter(item => item.id === candidate.id)
+      assert.equal(matches.length, 1)
+      const [saved] = matches
+      assert.equal(saved.notebookId, notebookId)
       assert.equal(!!saved.assessment.correctAnswer, scenario === 'collected-correct')
+      await show()
       await click('.photo-header button')
       await clickText('.saved-question-section .question-row .card-stem', candidate.card.title)
       await go('[data-testid="learn-question"]')
@@ -229,8 +353,31 @@ export async function runLearningLoop(t, { page, base, call, evidence, imageDir,
     const sessionId = session.pathname.split('/').at(-1)
     const coachingPath = 'photo-study/sessions/' + sessionId + '/coaching'
     const snapshot = () => call(coachingPath)
+    const retryCommand = () => clickText('.learning-panel > .error button', '重试原请求')
+    const generate = async (index, send) => {
+      const start = commands.length
+      const saved = async () => {
+        const rounds = (await snapshot()).dialoguePractice?.rounds || []
+        return rounds.length === index + 1 && rounds[index].id === commands[start].requestId && !rounds[index].responses.length
+      }
+      const firstReady = () => !!document.querySelector('.question-card [aria-label="题卡答案"]:not(:disabled)')
+      const nextReady = () => document.querySelectorAll('.question-card').length === 2
+        && !!document.querySelectorAll('.question-card')[1].querySelector('[aria-label="题卡答案"]:not(:disabled)')
+      await measure(index ? 'next' : 'first', '/coaching/action', coachingPath, send, saved, index ? nextReady : firstReady, retryCommand)
+      assert.equal(model.generated, index + 1, 'only one model generation per exercise')
+      assert.equal(await page.$('.learning-panel > .error'), null)
+      assert.equal(await page.$$eval(card, nodes => nodes.at(-1).dataset.practiceRound), commands[start].requestId)
+      const posted = commands.length
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await page.waitForFunction(index ? nextReady : firstReady)
+      assert.equal(new URL(page.url()).pathname, session.pathname)
+      assert.equal(await saved(), true)
+      assert.equal(model.generated, index + 1)
+      assert.equal(commands.length, posted, 'reopening must not send a new generation command')
+    }
     await fixedFormat(async () => {
-      await click(practice)
+      if (generation) await generate(0, () => click(practice))
+      else await click(practice)
       await go(card + ' ' + (historyCase ? 'input[type="radio"]' : input))
     }, historyCase)
     await reachable()
@@ -262,9 +409,98 @@ export async function runLearningLoop(t, { page, base, call, evidence, imageDir,
       await button.click({ count })
     }
     const next = (action = '再练一道') => fixedFormat(async () => {
-      await clickText('.practice-actions button', action)
+      if (generation) await generate(1, () => clickText('.practice-actions button', action))
+      else await clickText('.practice-actions button', action)
       await page.waitForFunction(() => document.querySelectorAll('.question-card').length === 2)
     }, historyCase)
+    const pauseAndResume = async (scope, label) => {
+      const posted = page.waitForRequest(req => req.url().endsWith('/coaching/action') && req.method() === 'POST' && JSON.parse(req.postData()).action === 'dialogue_pause')
+      await clickText(scope, label)
+      const payload = JSON.parse((await posted).postData())
+      const paused = await until(async () => {
+        const state = await snapshot()
+        return state.dialoguePractice.status === 'paused' && state
+      }, 'pause did not persist')
+      model.release()
+      await show()
+      await clickText('.practice-actions button', '继续练习')
+      await until(async () => (await snapshot()).dialoguePractice.status === 'active', 'resume did not persist')
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      return { payload, paused }
+    }
+    if (scenario === 'hint-interrupt-pause') {
+      const started = model.hold()
+      await clickText('.practice-actions button', '给点提示')
+      await started
+      const waiting = (await snapshot()).dialoguePending
+      assert.equal(waiting.action, 'dialogue_chat')
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      const { payload, paused } = await pauseAndResume('.learning-panel > [role=status] button', '暂停练习')
+      const shown = await (await go(card + ' ' + input + ':not(:disabled)')).evaluate(field => field.value)
+      const result = { draft: paused.dialoguePractice.draftAnswer || '', shown, receipts: (await snapshot()).dialoguePractice.rounds[0].responses.length }
+      await page.screenshot({ path: join(evidence, '1544-pending-hint.png') })
+      await show()
+      test.diagnostic('1544 pending hint ' + JSON.stringify(result))
+      assert.deepEqual(result, { draft: '', shown: '', receipts: 0 })
+      assert.equal(payload.expectedPendingRequestId, waiting.requestId)
+      assert.ok(paused.messages.some(item => item.role === 'user' && item.requestId === waiting.requestId && item.content === '给我一点提示'))
+      assert.doesNotMatch(paused.messages.at(-1).content, /尚未评估/)
+      return
+    }
+    if (scenario === 'stale-pause-second-tab') {
+      const other = await page.browser().newPage()
+      const cdp = await page.createCDPSession()
+      test.after(async () => { await cdp.detach(); await other.close(); await page.bringToFront() })
+      await other.setViewport({ width: 1440, height: 900 })
+      await other.goto(page.url(), { waitUntil: 'domcontentloaded' })
+      await other.waitForSelector(card + ' ' + input + ':not(:disabled)')
+      // Pause A between its preflight read and write. B then submits at the same public version.
+      let queued
+      cdp.on('Fetch.requestPaused', event => { queued = event })
+      await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*/coaching/action', requestStage: 'Request' }] })
+      const isAction = response => response.request().method() === 'POST' && response.url().endsWith('/coaching/action')
+      await page.bringToFront()
+      await clickText('.practice-actions button', '暂停')
+      await until(() => queued, 'pause request was not captured')
+      const pause = JSON.parse(queued.request.postData)
+      assert.equal(pause.action, 'dialogue_pause')
+      const started = model.hold()
+      await other.bringToFront()
+      await other.locator(card + ' ' + input).fill('21')
+      await other.waitForSelector(card + ' ' + submit, { visible: true })
+      await other.click(card + ' ' + submit)
+      await started
+      const before = await snapshot()
+      assert.equal(before.dialoguePending.action, 'dialogue_answer')
+      assert.equal(before.version, pause.version)
+      const replyA = page.waitForResponse(isAction)
+      await cdp.send('Fetch.continueRequest', { requestId: queued.requestId })
+      const rejected = await replyA
+      await cdp.send('Fetch.disable')
+      const intentRetained = (await snapshot()).dialoguePending?.requestId === before.dialoguePending.requestId
+      const replyB = other.waitForResponse(isAction)
+      model.release()
+      const accepted = await replyB
+      const after = await snapshot()
+      const receipts = after.dialoguePractice.rounds[0].responses
+      test.diagnostic('1544 stale pause ' + JSON.stringify({ statusA: rejected.status(), statusB: accepted.status(), intentRetained, receipts: receipts.length, mode: after.dialoguePractice.status }))
+      assert.equal(intentRetained, true, 'a pause cannot consume a submission it never saw')
+      assert.equal(pause.expectedPendingRequestId, null)
+      assert.equal(rejected.status(), 409)
+      assert.match((await rejected.json()).message, /学习进度已更新/)
+      expectedPausedConflict = rejected
+      assert.ok(accepted.ok())
+      assert.equal(after.dialoguePractice.status, 'active')
+      assert.deepEqual(receipts.map(r => [r.requestId, r.verdict]), [[before.dialoguePending.requestId, 'correct']])
+      await page.bringToFront()
+      await go('.practice-feedback')
+      assert.equal(await page.$('.learning-panel > .error button:first-child'), null)
+      await show()
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await go('.practice-feedback')
+      assert.deepEqual((await snapshot()).dialoguePractice.rounds[0].responses, receipts)
+      return
+    }
     if (scenario === 'pause-resume' || scenario === 'paused-submit') {
       await clickText('.practice-actions button', '暂停')
       await until(async () => (await snapshot()).dialoguePractice.status === 'paused', 'pause did not persist')
@@ -307,7 +543,7 @@ export async function runLearningLoop(t, { page, base, call, evidence, imageDir,
       await clickText('.question-card button', '先做下一题')
       await page.waitForFunction(() => document.querySelectorAll('.question-card').length === 2)
     }, true)
-    const wrong = scenario === 'wrong-then-next' || adjust
+    const wrong = generation || scenario === 'wrong-then-next' || adjust
     if (['malformed', 'timeout'].includes(scenario)) model.fail(scenario)
     if (scenario.includes('unclear')) model.fail('unclear')
     const interrupted = ['refresh', 'disconnect', 'double-click'].includes(scenario)
@@ -327,7 +563,11 @@ export async function runLearningLoop(t, { page, base, call, evidence, imageDir,
     }
     if (historyCase) await click(card + ' input[value="B"]')
     else await fill(0, wrong ? '20' : '21')
-    await submitAt(0, scenario === 'double-click' ? 2 : 1)
+    if (measured) await measure('answer', '/coaching/action', coachingPath, () => submitAt(0),
+      async () => (await snapshot()).dialoguePractice.rounds[0].responses.length === 1,
+      generation ? () => !!document.querySelector('.practice-feedback') && !!document.querySelector('.practice-actions button:not(:disabled)')
+        : () => !!document.querySelector('.practice-feedback') && document.querySelector('.learning-controls .stage-next:not(:disabled)')?.textContent.trim() === '完成本题', retryCommand)
+    else await submitAt(0, scenario === 'double-click' ? 2 : 1)
     if (started) {
       await until(() => model.calls, 'answer never reached the actual grading service')
       await started
@@ -335,7 +575,10 @@ export async function runLearningLoop(t, { page, base, call, evidence, imageDir,
       assert.equal(inFlight.dialoguePending.requestId, submissions[0].requestId)
       assert.equal(inFlight.dialoguePending.questionId, first.id)
       assert.deepEqual(inFlight.dialoguePractice.rounds[0].responses, [])
-      if (scenario === 'refresh') await page.reload({ waitUntil: 'domcontentloaded' })
+      if (scenario === 'refresh') {
+        await page.reload({ waitUntil: 'domcontentloaded' })
+        await page.waitForFunction(() => document.querySelector('.learning-panel')?.textContent.includes('作答已保存，判定尚未完成'))
+      }
       model.release()
       await responseAt(0, 1)
       if (scenario === 'disconnect') {
@@ -352,9 +595,7 @@ export async function runLearningLoop(t, { page, base, call, evidence, imageDir,
         await go('.photo-session-coach')
         await until(async () => {
           const done = await page.$(complete)
-          if (done && (await done.evaluate(node => node.textContent.trim())) === '完成本题') return true
-          const retry = await page.$('.learning-panel > .error button:not(:disabled)')
-          if (retry) await retry.click()
+          return done && (await done.evaluate(node => node.textContent.trim())) === '完成本题'
         }, 'the same committed answer cannot be resumed from the browser')
       }
     }
@@ -489,7 +730,34 @@ export async function runLearningLoop(t, { page, base, call, evidence, imageDir,
       return
     } else if (wrong) {
       assert.equal(state.canComplete, false)
+      const unsent = '我还想问为什么要移项'
+      const composer = 'textarea[aria-label="给教练的消息"]'
+      if (checkDraft) await (await go(composer)).asLocator().fill(unsent)
       await next(scenario === 'hint-easier' ? '简单一点' : scenario === 'harder' ? '难一点' : '再练一道')
+      if (checkDraft) {
+        const valueInCard = async () => (await page.$$(card))[1].$eval(input, field => field.value)
+        assert.equal(await page.$eval(composer, field => field.value), unsent)
+        assert.equal(await valueInCard(), '')
+        await show()
+        const { payload, paused } = await pauseAndResume('.practice-actions button', '暂停')
+        await page.waitForFunction(() => document.querySelectorAll('.question-card')[1]?.querySelector('[aria-label="题卡答案"]:not(:disabled)'))
+        const result = {
+          pauseSentChat: payload.message === unsent, storedChatAsAnswer: paused.dialoguePractice.draftAnswer === unsent,
+          afterRefresh: await valueInCard(), chat: await page.$eval(composer, field => field.value),
+          receipts: (await snapshot()).dialoguePractice.rounds[1].responses.length,
+        }
+        await (await page.$$(card))[1].evaluate(node => node.scrollIntoView({ block: 'center', behavior: 'instant' }))
+        await page.waitForFunction(() => {
+          const field = document.querySelectorAll('.question-card')[1].querySelector('[aria-label="题卡答案"]')
+          const rect = field.getBoundingClientRect()
+          return document.elementFromPoint(rect.x + 5, rect.y + rect.height / 2) === field
+        }, { timeout: 3500 })
+        await page.screenshot({ path: join(evidence, '1544-' + scenario + '-new-card.png') })
+        await show()
+        test.diagnostic('1544 draft separation ' + scenario + ' ' + JSON.stringify(result))
+        assert.deepEqual(result, { pauseSentChat: false, storedChatAsAnswer: false, afterRefresh: '', chat: unsent, receipts: 0 })
+        assert.equal(payload.expectedPendingRequestId, null)
+      }
       await fill(1, '8')
       await submitAt(1)
       state = await responseAt(1, 1)
@@ -507,14 +775,28 @@ export async function runLearningLoop(t, { page, base, call, evidence, imageDir,
     assert.equal(state.canComplete, true)
     assert.equal(state.question.userAnswer, initial.question.userAnswer)
     await show()
-    await clickText('.learning-controls button', '完成本题')
+    const finish = () => clickText('.learning-controls button', '完成本题')
+    let completionAt
+    if (measured) await measure('complete', '/coaching/action', coachingPath, finish, async () => {
+      const time = (await snapshot()).completion?.completedAt
+      if (completionAt) assert.equal(time, completionAt)
+      completionAt = time
+      return !!time
+    },
+      () => location.pathname === '/student/wrong-book' || !!document.querySelector('.coaching-completed'), retryCommand)
+    else await finish()
     const finished = await until(async () => {
       const state = await snapshot()
       return state.completion?.completedAt && state
     }, 'completion timestamp was not persisted')
     assert.ok(Number.isFinite(Date.parse(finished.completion.completedAt)))
     if (collect) {
-      await page.goto(detailUrl, { waitUntil: 'domcontentloaded' })
+      if (measured) {
+        await go('[data-testid="learn-question"]:not(:disabled)')
+        assert.equal(page.url(), detailUrl)
+        assert.equal(new URL(page.url()).searchParams.get('notebook'), String(notebookId))
+        await page.reload({ waitUntil: 'domcontentloaded' })
+      } else await page.goto(detailUrl, { waitUntil: 'domcontentloaded' })
       await click('[data-testid="learn-question"]')
     } else {
       await clickText('.learning-controls button', '返回本次上传')

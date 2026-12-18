@@ -537,6 +537,48 @@ for (const action of ['dialogue_adjust', 'dialogue_answer']) test(`拍题${actio
   assert.equal(replaced.dialoguePractice?.rounds[1].id, 'safe-replacement')
 })
 
+for (const [action, message] of [
+  ['navigate', ''], ['dialogue_start', '请根据原题出一道变式题。'], ['dialogue_chat', '请继续练习。'],
+  ['dialogue_chat', '给我一点提示'], ['dialogue_chat', '这一步是怎么来的？'], ['chat', '这个符号怎么读？'],
+  ['dialogue_adjust', '换一道'], ['dialogue_adjust', '难一点'], ['dialogue_answer', '我认为中间项是两倍乘积'],
+] as const) test(`拍题暂停待处理的${action}「${message}」只把真实作答保存为答案草稿`, async () => {
+  const target: CoachTarget = { kind: 'photo-session', id: 'pause-photo-practice' }, f = fixture(target)
+  const act = (command: object) => f.common.learningAction(8, target, command)
+  const hasRound = ['dialogue_adjust', 'dialogue_answer', 'dialogue_chat', 'chat'].includes(action)
+  const draft = '我先把平方展开'
+  if (hasRound) {
+    await act({ action: 'navigate', message: '', viewPhase: 'practice', version: 0, requestId: 'initial-card' })
+    await act({ action: 'dialogue_pause', message: draft, version: 1, requestId: 'save-draft' })
+    const resumed = await act({ action: 'dialogue_resume', message: '', version: 2, requestId: 'resume-draft' })
+    assert.equal(resumed.dialoguePractice?.draftAnswer, draft)
+  }
+  const before = await f.common.coaching(8, target)
+  f.ai.dialoguePracticeTurn = async () => { throw new WrongQuestionAnalysisUnavailableError('请求未确认', 'upstream_http', 503) }
+  const request = { action, message, version: before.version, requestId: 'pending-command',
+    ...(action === 'navigate' ? { viewPhase: 'practice' } : {}), ...(action === 'dialogue_answer' ? { questionId: 'initial-card' } : {}) }
+  await assert.rejects(act(request), /请求未确认/)
+  const waiting = await f.common.coaching(8, target)
+  assert.equal(waiting.dialoguePending?.requestId, request.requestId)
+  const pause = { action: 'dialogue_pause', message: '', version: waiting.version, requestId: 'pause-command', expectedPendingRequestId: request.requestId }
+  for (const expectedPendingRequestId of [null, 'other-command']) {
+    await assert.rejects(act({ ...pause, expectedPendingRequestId }), /学习进度已更新/)
+    assert.deepEqual(await f.common.coaching(8, target), waiting)
+  }
+  const paused = await act(pause)
+  assert.equal(paused.dialoguePending, undefined)
+  assert.equal(paused.dialoguePractice?.status, 'paused')
+  assert.equal(paused.dialoguePractice?.draftAnswer, action === 'dialogue_answer' ? message : before.dialoguePractice?.draftAnswer)
+  assert.equal(paused.messages.at(-1)?.content.includes('尚未评估'), action === 'dialogue_answer')
+  assert.deepEqual(await act(request), paused)
+  assert.deepEqual(await act(pause), paused)
+  await assert.rejects(act({ ...pause, expectedPendingRequestId: null }), /请求内容已变化/)
+  await assert.rejects(act({ ...pause, expectedPendingRequestId: undefined }), /请求内容已变化/)
+  const resumed = await act({ action: 'dialogue_resume', message: '', version: paused.version, requestId: 'resume-command' })
+  assert.deepEqual(resumed.dialoguePractice?.rounds, before.dialoguePractice?.rounds || [])
+  assert.equal(resumed.dialoguePractice?.draftAnswer, paused.dialoguePractice?.draftAnswer)
+  assert.deepEqual(await f.common.coaching(8, target), resumed)
+})
+
 for (const status of [503, 403]) test(`拍题模型网络或权限失败${status}不能伪装成已完成的安全回复，原等待请求保留`, async () => {
   const target: CoachTarget = { kind: 'photo-session', id: 'network-error' }, f = fixture(target)
   f.ai.dialoguePracticeTurn = async () => { throw new WrongQuestionAnalysisUnavailableError('请求未确认', 'upstream_http', status) }
