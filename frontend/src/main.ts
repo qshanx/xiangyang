@@ -6,6 +6,7 @@ import App from './App.vue'
 import router from './router'
 import './assets/styles/index.scss'
 import './modules/install-shortcut'
+import './modules/photo-coach-drafts'
 
 const app = createApp(App)
 

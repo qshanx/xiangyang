@@ -9,6 +9,8 @@ const base = process.env.TEST_BASE_URL, chrome = process.env.CHROME_EXECUTABLE_P
 async function restoreLegacyComposerIntent(page) {
  await page.evaluate(() => {
   const key=Object.keys(sessionStorage).find(key=>key.endsWith(':pending')&&key.startsWith('photo-coach-draft:'))
+  // This fixture represents the old client, which did not publish cross-tab edits.
+  for (const field of Object.keys(localStorage)) if (field.startsWith('photo-coach-text:')) localStorage.removeItem(field)
   const pending=JSON.parse(sessionStorage.getItem(key));pending.preserveComposer=false
   sessionStorage.setItem(key,JSON.stringify(pending));sessionStorage.setItem(key.replace(/:pending$/,':cards'),'{}')
  })
@@ -20,7 +22,9 @@ test('拍题来源错题：选择和填写题卡按题保存、提交、重载�
  const sid = '10551055-1055-4055-8055-105510551055'
  try {
   for (const width of [1024, 1440]) for (const theme of ['garden', 'smart-blue']) {
-   const page = await browser.newPage(); page.setDefaultTimeout(5000); await page.setViewport({ width, height: 900 })
+   // Each layout starts a separate student journey with the same synthetic ID.
+   const context = await browser.createBrowserContext()
+   const page = await context.newPage(); page.setDefaultTimeout(5000); await page.setViewport({ width, height: 900 })
    await page.evaluateOnNewDocument(theme => { localStorage.setItem('xy-token', 'e30.' + btoa(JSON.stringify({ sub: 1055, activeRole: 'student' })) + '.synthetic'); localStorage.setItem('xy-role', 'student'); localStorage.setItem('xy-student-style-theme', theme) }, theme)
    const round = { id: 'fill-1', prompt: '分解因式：$x^2+10x+25=$（　）', questionType: 'fill_blank', responseMode: 'open', options: [], multiple: false, closed: false, responses: [] }
    const snapshot = { sessionId: sid, wrongQuestionId: 1055, version: 1, phase: 'guide', viewPhase: 'practice', question: { title: '完全平方公式', hasSourceImage: false }, messages: [], dialoguePractice: { status: 'active', canContinue: false, rounds: [round] } }
@@ -81,7 +85,7 @@ test('拍题来源错题：选择和填写题卡按题保存、提交、重载�
    assert.equal(submissions[2].message, 'A')
    await page.reload(); await page.waitForSelector('.question-card:last-of-type input:checked')
    if (process.env.PHOTO_LAYOUT_SCREENSHOTS) { await mkdir(process.env.PHOTO_LAYOUT_SCREENSHOTS, { recursive: true }); await page.screenshot({ path: join(process.env.PHOTO_LAYOUT_SCREENSHOTS, `cards-${width}-${theme}.png`) }) }
-   await page.close()
+   await context.close()
   }
  } finally { await browser.close() }
 })
@@ -441,6 +445,223 @@ for (const { legacyLocal, recoveryButton, mobile } of [
   }
   assert.deepEqual(actions,[command]);assert.equal(round.responses.length,0)
  }finally{await browser.close()}
+})
+
+for (const scenario of ['刷新定位', '关页重进', '完成回看', '共享存储写满', '迟到判分', '继续另一页的提示', '重试另一页的同文作答', '远端重试中刷新', '重试已送出的原稿']) test('电脑端拍题恢复 · ' + scenario, { skip: !base || !chrome, timeout: 40000 }, async () => {
+ const { default: puppeteer } = await import('puppeteer-core')
+ const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+ const sid = '15431543-1543-4543-8543-154315431543'
+ const round = { id: 'current', prompt: '长 12 厘米，宽 7 厘米，长方形的周长是多少厘米？', questionType: 'fill_blank', responseMode: 'open', options: [], multiple: false, closed: false, responses: [] }
+ const previous = { ...round, id: 'previous', prompt: '长 9 厘米，宽 4 厘米，求周长。', closed: true }
+ const snapshot = { sessionId: sid, wrongQuestionId: 1055, version: 5, phase: 'guide', viewPhase: 'practice',
+  question: { title: '长 8 厘米，宽 5 厘米，求长方形周长。', hasSourceImage: false },
+  messages: Array.from({ length: 7 }, (_, index) => ({ role: 'assistant', content: '步骤 ' + (index + 1) + '，先看清长和宽。' })),
+  dialoguePractice: { status: 'active', canContinue: false, rounds: [previous, round] } }
+ const field = '[data-practice-round="current"] input[aria-label="题卡答案"]'
+ const composer = 'textarea[aria-label="给教练的消息"]'
+ const draft = '我还想问为什么要先加再乘，先留在这里。'
+ const writes = []
+ let finishAnswer
+ async function openPage(student = 1543) {
+  const page = await browser.newPage()
+  page.setDefaultTimeout(6000)
+  await page.setViewport({ width: 1820, height: 896 })
+  await page.evaluateOnNewDocument(sub => {
+   localStorage.setItem('xy-token', 'e30.' + btoa(JSON.stringify({ sub, activeRole: 'student' })) + '.synthetic')
+   localStorage.setItem('xy-role', 'student')
+  }, student)
+  await page.setRequestInterception(true)
+  page.on('request', request => {
+   const path = new URL(request.url()).pathname
+   if (!path.startsWith('/api/')) return request.continue()
+   const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(data) })
+   if (path === '/api/auth/me') return reply({ activeRole: 'student', availableRoles: ['student'] })
+   if (path.endsWith('/coaching') && request.method() === 'GET') return reply(snapshot)
+   if (path.endsWith('/coaching/action') && request.method() === 'POST') {
+    const action = JSON.parse(request.postData())
+    writes.push(action)
+    if (scenario === '迟到判分') {
+     finishAnswer = () => {
+      round.responses.push({ requestId: action.requestId, answer: action.message, verdict: 'incorrect', feedback: '请核对计算' })
+      snapshot.version++
+      return reply(snapshot)
+     }
+     return
+    }
+    if (scenario === '重试已送出的原稿' && !snapshot.dialoguePending) {
+     snapshot.dialoguePending = action
+     return request.abort('failed')
+    }
+    if (['重试另一页的同文作答', '远端重试中刷新', '重试已送出的原稿', '共享存储写满'].includes(scenario)) {
+     if (scenario === '远端重试中刷新' && writes.length === 1) return request.abort('failed')
+     delete snapshot.dialoguePending
+     round.responses.push({ requestId: action.requestId, answer: action.message, verdict: 'incorrect', feedback: '请核对计算' })
+     snapshot.version++
+     return reply(snapshot)
+    }
+    if (scenario === '继续另一页的提示') {
+     delete snapshot.dialoguePending
+     snapshot.version++
+     snapshot.messages.push({ role: 'user', requestId: action.requestId, content: action.message })
+     return reply(snapshot)
+    }
+   }
+   return reply(null)
+  })
+  await page.goto(`${base}/student/ai-teacher/wrong-question/1055`)
+  await page.waitForSelector(field)
+  return page
+ }
+ const values = page => page.evaluate((field, composer) => [document.querySelector(field).value, document.querySelector(composer).value], field, composer)
+ const visible = (page, selector) => page.$eval(selector, node => {
+  const rect = node.getBoundingClientRect()
+  const clip = node.closest('.conversation').getBoundingClientRect()
+  return rect.top >= clip.top && rect.bottom <= clip.bottom && node.contains(document.elementFromPoint(rect.left + 8, rect.top + 12))
+ })
+ try {
+  if (scenario === '完成回看') {
+   round.closed = true
+   round.responses.push({ requestId: 'answer-38', answer: '38', verdict: 'correct', feedback: '长与宽的和乘 2。' })
+   snapshot.dialoguePractice.canContinue = true
+   snapshot.canComplete = true
+   const page = await openPage()
+   assert.ok(await page.$('.learning-controls .practice-actions button'), '答对但未主动完成时仍能练习')
+   snapshot.completion = { completedAt: '2026-12-18T07:00:00Z' }
+   snapshot.version++
+   await page.reload()
+   await page.waitForSelector('.coaching-completed')
+   assert.deepEqual(await page.$$eval('.learning-controls .practice-actions button', nodes => nodes.map(node => node.textContent.trim())), [])
+   assert.equal(await page.$eval(field, node => node.disabled && node.value), '38')
+   assert.ok(await visible(page, '[data-practice-round="current"] .practice-feedback'))
+   assert.match(await page.$eval('.learning-controls', node => node.innerText), /返回错题本/)
+   await page.type(composer, draft)
+   assert.deepEqual(await values(page), ['38', draft])
+  } else {
+   const page = await openPage()
+   await page.type(field, '38')
+   await page.type(composer, draft)
+   if (scenario === '共享存储写满') {
+    await page.evaluate(() => {
+     const set = Storage.prototype.setItem
+     Storage.prototype.setItem = function (key, value) {
+      if (this === localStorage && key.startsWith('photo-coach-text:')) throw new DOMException('full', 'QuotaExceededError')
+      return set.call(this, key, value)
+     }
+    })
+    await page.type(field, '0')
+    await page.type(composer, '补充')
+    await page.reload()
+    await page.waitForSelector(field)
+    assert.deepEqual(await values(page), ['380', draft + '补充'], '本页最新输入优先于写满前的旧副本')
+    snapshot.dialoguePending = { action: 'dialogue_answer', requestId: 'other-attempt', questionId: round.id, message: '38' }
+    await page.reload()
+    await page.waitForSelector('.learning-panel > [role=status] button')
+    await page.click('.learning-panel > [role=status] button')
+    await page.waitForSelector('.practice-feedback')
+    assert.deepEqual(writes.map(action => action.message), ['38'])
+    assert.deepEqual(await values(page), ['380', draft + '补充'], '远端回执也不能清理仅在本页暂存的新稿')
+    return
+   } else if (scenario === '迟到判分') {
+    const editor = await openPage()
+    await page.bringToFront()
+    const sent = page.waitForRequest(request => request.url().endsWith('/coaching/action'))
+    await page.click('[data-practice-round="current"] button.primary')
+    await sent
+    await editor.bringToFront()
+    await editor.locator(field).fill('39')
+    await editor.locator(field).fill('38')
+    await finishAnswer()
+    await page.waitForSelector('.practice-feedback')
+    assert.equal(writes.length, 1)
+    assert.equal(writes[0].message, '38')
+    assert.equal(await page.$eval(field, node => node.value), '')
+    assert.deepEqual(await values(await openPage()), ['38', draft], '已判请求不能清掉别页重新输入的同文草稿')
+    return
+   } else if (['重试另一页的同文作答', '远端重试中刷新', '重试已送出的原稿'].includes(scenario)) {
+    const original = scenario === '重试已送出的原稿'
+    const reload = scenario === '远端重试中刷新'
+    if (original) {
+     await page.click('[data-practice-round="current"] button.primary')
+     await page.waitForSelector('.learning-panel > .error')
+     await page.close()
+    } else snapshot.dialoguePending = { action: 'dialogue_answer', requestId: 'other-attempt', questionId: round.id, message: '38' }
+    const retry = await openPage()
+    await retry.click('.learning-panel > [role=status] button')
+    if (reload) {
+     await retry.waitForSelector('.learning-panel > .error')
+     await retry.reload()
+     await retry.waitForSelector('.learning-panel > .error button:not(:disabled)')
+     await retry.click('.learning-panel > .error button:not(:disabled)')
+    }
+    await retry.waitForSelector('.practice-feedback')
+    assert.equal(writes.length, original || reload ? 2 : 1)
+    assert.equal(writes.at(-1).requestId, original ? writes[0].requestId : 'other-attempt')
+    assert.equal('preserveAnswer' in writes.at(-1), false)
+    const expected = [original ? '' : '38', draft]
+    assert.deepEqual(await values(retry), expected, '当前页只能清除原请求实际发送的草稿')
+    assert.deepEqual(await values(await openPage()), expected, '新页也只能清除原请求实际发送的草稿')
+    return
+   } else if (scenario === '继续另一页的提示') {
+    snapshot.dialoguePending = { action: 'dialogue_chat', requestId: 'other-hint', message: '给我一点提示' }
+    await page.reload()
+    await page.waitForSelector('.learning-panel > [role=status] button')
+    await page.click('.learning-panel > [role=status] button')
+    await page.waitForFunction(() => !document.querySelector('.learning-panel > [role=status] button') && !document.querySelector('textarea[aria-label="给教练的消息"]').readOnly)
+    assert.equal(writes.length, 1)
+    assert.equal(writes[0].message, '给我一点提示')
+    assert.deepEqual(await values(page), ['38', draft])
+    assert.deepEqual(await values(await openPage()), ['38', draft])
+    return
+   } else if (scenario === '刷新定位') {
+    for (const status of ['active', 'paused']) {
+     snapshot.dialoguePractice.status = status
+     snapshot.version++
+     await page.reload()
+     await page.waitForSelector(field)
+     assert.deepEqual(await values(page), ['38', draft])
+     assert.equal(await page.$eval(field, node => node.disabled), status === 'paused')
+     assert.ok(await visible(page, field), status + ' 恢复后输入框应落在对话可视区内')
+     assert.match(await page.$eval('[data-practice-round="previous"]', node => node.innerText), /已换题/)
+    }
+   } else {
+    await page.close()
+    const reopened = await openPage()
+    assert.deepEqual(await values(reopened), ['38', draft], '新标签页恢复两个独立草稿')
+    const editor = await openPage()
+    await editor.type(field, '0')
+    await editor.type(composer, '新追问')
+    await reopened.goto('about:blank')
+    await editor.close()
+    const latest = await openPage()
+    assert.deepEqual(await values(latest), ['380', draft + '新追问'], '旧页退出不覆盖新页输入')
+    const clear = await openPage()
+    for (const selector of [composer, field]) {
+     await clear.$eval(selector, node => { node.focus(); node.select() })
+     await clear.keyboard.press('Backspace')
+    }
+    assert.deepEqual(await values(clear), ['', ''], '先核对编辑页已清空')
+    await latest.reload()
+    await latest.waitForSelector(field)
+    assert.deepEqual(await values(latest), ['', ''], '另一页清空后旧标签页刷新不能复活内容')
+    await clear.close()
+    await latest.type(composer, draft)
+    await latest.close()
+    const other = await openPage(1544)
+    assert.deepEqual(await values(other), ['', ''], '同一浏览器切换学生后不回填')
+    await other.type(field, '7')
+    // Leave the coach before signing out to exercise cleanup without its component.
+    await other.goto(`${base}/student/wrong-book`)
+    await other.waitForSelector('.logout-btn')
+    await other.click('.logout-btn')
+    await other.waitForFunction(() => location.pathname === '/login' || document.querySelector('.install-shortcut-dismiss'))
+    if (await other.$('.install-shortcut-dismiss')) await other.click('.install-shortcut-dismiss')
+    await other.waitForFunction(() => !localStorage.getItem('xy-token'))
+    await other.close()
+    assert.deepEqual(await values(await openPage(1544)), ['', ''], '退出后同一学生重新登录不继承上次草稿')
+   }
+  }
+  assert.deepEqual(writes, [], '恢复不能自动提交或生成')
+ } finally { await browser.close() }
 })
 
 for (const serverOnly of [false, true]) test('变式出题有进度，刷新后只读恢复同一题，再练一道保留独立图文草稿 · ' + (serverOnly ? '仅服务端记录' : '本地和服务端记录'), { skip: !base || !chrome, timeout: 30000 }, async () => {
