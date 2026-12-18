@@ -256,6 +256,27 @@ export async function runLearningLoop(t, { page, base, call, evidence, imageDir,
       await go('.capture-intent button:nth-child(2)[aria-pressed=true]')
     } else await page.goto(base + entry, { waitUntil: 'domcontentloaded' })
     const upload = await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')
+    const pickBeforeDone = scenario === 'collected-correct'
+    // Deliver the real server's last frame only after the student selects question 3.
+    if (pickBeforeDone) await page.evaluate(() => {
+      const nativeFetch = window.fetch
+      window.fetch = async (...args) => {
+        const response = await nativeFetch(...args)
+        if (!String(args[0]).endsWith('/transcribe/incremental-stream')) return response
+        window.fetch = nativeFetch
+        const events = await response.text()
+        const end = events.lastIndexOf('event: done\n')
+        if (end < 0) throw new Error('missing final recognition frame')
+        const encoder = new TextEncoder()
+        return new Response(new ReadableStream({ start(controller) {
+          controller.enqueue(encoder.encode(events.slice(0, end)))
+          window.releaseRecognition = () => {
+            controller.enqueue(encoder.encode(events.slice(end)))
+            controller.close()
+          }
+        } }), { status: response.status, headers: response.headers })
+      }
+    })
     const pages = withStudentWork ? ['C-01.png', 'C-02.png'] : ['C-01.png']
     await upload.uploadFile(...(historyCase ? [englishImage] : pages.map(name => join(imageDir, name))))
     if (withStudentWork) {
@@ -275,13 +296,27 @@ export async function runLearningLoop(t, { page, base, call, evidence, imageDir,
     const batchId = new URL(page.url()).searchParams.get('batch')
     const candidate = (await call('photo-study/batches/' + batchId)).candidates.find(item => item.source?.questionNo === String(number))
     assert.ok(candidate?.card.title.includes(anchor))
+    if (pickBeforeDone) {
+      assert.ok(await page.$('.desktop-recognition-progress'))
+      await page.evaluate(() => window.releaseRecognition())
+      await page.waitForSelector('.desktop-recognition-progress', { hidden: true })
+      assert.equal(await page.$eval('.desktop-record nav [aria-pressed=true]', node => node.textContent.trim()), '3',
+        'finishing the page must preserve the student’s selection')
+    }
     let detailUrl
     if (collect) {
       const saveCard = () => click('.desktop-record .record:not(:disabled)')
       const recorded = () => document.querySelector('.desktop-record .record')?.textContent.trim() === '已录入'
       if (measured) await measure('record', '/candidates/' + candidate.id + '/record', 'photo-study/batches/' + batchId,
         saveCard, async () => (await call('photo-study/saved-questions')).some(item => item.id === candidate.id), recorded, saveCard)
-      else { await saveCard(); await page.waitForFunction(recorded) }
+      else {
+        const [request] = await Promise.all([
+          page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/record')),
+          saveCard(),
+        ])
+        assert.ok(request.url().endsWith('/candidates/' + candidate.id + '/record'), 'record the selected question')
+        await page.waitForFunction(recorded)
+      }
       const matches = (await call('photo-study/saved-questions')).filter(item => item.id === candidate.id)
       assert.equal(matches.length, 1)
       const [saved] = matches

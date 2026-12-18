@@ -1219,7 +1219,9 @@ async function finishCapture(explicitCandidateId?: string, reopenBudget = false)
       try { const result = await recognizeCandidate(candidate, captureEpoch); if (captureStopRequested || captureEpoch !== captureRunEpoch || disposed || !captureIdentityCurrent()) return; if (result.error) error.value = result.error; if (result.error?.includes('10分钟预算')) break } catch (cause) { if (captureStopRequested || captureEpoch !== captureRunEpoch || disposed || !captureIdentityCurrent()) return; error.value = photoError(cause); if (recognitionSyncPending.value || error.value.includes('10分钟预算')) break }
     }
     if (recognitionSyncPending.value) { stage.value = 'review'; return }
-    if (mode.value === 'collect' && selectedPageId && !error.value) {
+    // A student can select or record a question while the rest of the page is streaming.
+    const keepSelection = desktopRecordFlow.value && desktopPageCandidates.value.some(item => item.id === candidateId.value)
+    if (mode.value === 'collect' && selectedPageId && !error.value && !keepSelection) {
       selectPage(selectedPageId)
       const remaining = batch.value?.candidates.filter(item => item.status !== 'collected' && !item.wrongQuestionId && !item.savedQuestionId) || []
       const next = remaining.find(item => photoCandidateOnPage(item, selectedPageId)) || remaining[0]
