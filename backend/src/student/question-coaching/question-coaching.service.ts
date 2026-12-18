@@ -255,33 +255,43 @@ export class QuestionCoachingService {
     }
     learningCommand(body)
     if (!['chat', 'guide', 'explain', 'practice', 'dialogue_start', 'dialogue_pause', 'dialogue_resume', 'dialogue_adjust', 'dialogue_answer', 'dialogue_chat', 'dialogue_cancel', 'dialogue_rejudge', 'navigate', 'complete'].includes(body.action) || typeof body.message !== 'string' || body.message.length > 4000 || (body.action === 'chat' && !body.message.trim())) throw new BadRequestException('请填写有效的学习请求')
+    const expected = body.action === 'dialogue_pause' ? body.expectedPendingRequestId : undefined
+    if (expected != null && (typeof expected !== 'string' || !/^[a-zA-Z0-9-]{8,80}$/.test(expected))) {
+      throw new BadRequestException('暂停请求格式不正确')
+    }
+    // Keep the exact five-field fingerprint for older clients. Explicit null means no pending request was observed.
+    const fingerprint = JSON.stringify([body.version, body.action, body.message.trim(), body.viewPhase || null, body.questionId || null,
+      ...(expected === undefined ? [] : [expected])])
     if (body.action.startsWith('dialogue_') || body.action === 'navigate') {
       // A retry can arrive before the first request has persisted its receipt.
       // Coalesce only an exact command: a reused requestId with changed content
       // must still be rejected by the durable fingerprint check below.
-      const key = JSON.stringify([userId, id.kind, id.id, body.requestId, body.version, body.action, body.message.trim(), body.viewPhase || null, body.questionId || null])
+      const key = JSON.stringify([userId, id.kind, id.id, body.requestId, fingerprint])
       const active = this.dialogueRequests.get(key)
       if (active) {
         await active
         return this.coaching(userId, id)
       }
-      const request = this.learningActionOnce(userId, id, body, stream)
+      const request = this.learningActionOnce(userId, id, body, fingerprint, stream)
       this.dialogueRequests.set(key, request)
       try { return await request }
       finally { if (this.dialogueRequests.get(key) === request) this.dialogueRequests.delete(key) }
     }
-    return this.learningActionOnce(userId, id, body, stream)
+    return this.learningActionOnce(userId, id, body, fingerprint, stream)
   }
 
-  private async learningActionOnce(userId: number, id: CoachTarget, body: any, stream?: ConversationStream) {
+  private async learningActionOnce(userId: number, id: CoachTarget, body: any, fingerprint: string, stream?: ConversationStream) {
     const row = await this.ownedQuestion(userId, id), state = readCoaching(row.coachingState)
-    const fingerprint = JSON.stringify([body.version, body.action, body.message.trim(), body.viewPhase || null, body.questionId || null])
     const old = state.learningRequests?.find(item => item.requestId === body.requestId)
     if (old) { if (old.fingerprint !== fingerprint) throw new ConflictException('请求内容已变化'); return this.coaching(userId, id) }
     if (body.action === 'dialogue_rejudge') {
       return this.rejudgePhotoAnswer(userId, id, row, state, body, fingerprint)
     }
     if (state.version !== body.version) throw new ConflictException('学习进度已更新，请同步后继续')
+    if (row.target.kind === 'photo-session' && body.action === 'dialogue_pause' && body.expectedPendingRequestId !== undefined
+      && body.expectedPendingRequestId !== (state.dialoguePending?.requestId ?? null)) {
+      throw new ConflictException('学习进度已更新，本次暂停未生效，请同步后继续')
+    }
     if (!['dialogue_pause', 'dialogue_cancel'].includes(body.action) && state.dialoguePending && (state.dialoguePending.requestId !== body.requestId || state.dialoguePending.fingerprint !== fingerprint)) throw new ConflictException('有一条练习回答等待处理，请先重试该回答')
     if (body.action === 'complete') {
       if (!['practice', 'review'].includes(state.viewPhase || state.phase) || !canCompleteCoaching(state)) throw new BadRequestException('先完成并答对一道变式题')
@@ -395,11 +405,16 @@ export class QuestionCoachingService {
         ['navigate', 'dialogue_start', 'dialogue_adjust'].includes(pending.action)
         || ['dialogue_chat', 'chat'].includes(pending.action) && (adjustPracticeMessage.test(pending.message) || continuePracticeMessage.test(pending.message))
       )
-      if (!pausedGeneration) {
-        if (pending) practice.draftAnswer = pending.message
-        else if (body.action === 'dialogue_pause') practice.draftAnswer = body.message
+      const pausedDiscussion = row.target.kind === 'photo-session' && pending && ['dialogue_chat', 'chat'].includes(pending.action)
+      if (pending) {
+        if (row.target.kind !== 'photo-session' || pending.action === 'dialogue_answer') practice.draftAnswer = pending.message
+      } else if (body.action === 'dialogue_pause' && (row.target.kind !== 'photo-session' || body.expectedPendingRequestId === undefined)) {
+        // Older clients carried a draft in the pause command. New clients keep unsent text locally.
+        practice.draftAnswer = body.message
       }
-      const reply = pausedGeneration ? '练习已暂停，本次没有添加新题。' : '练习已暂停，这条回答尚未评估。继续练习时可以重新提交。'
+      const reply = pausedGeneration ? '练习已暂停，本次没有添加新题。'
+        : pausedDiscussion ? '练习已暂停，这条提问还没有回复。'
+          : '练习已暂停，这条回答尚未评估。继续练习时可以重新提交。'
       await this.saveCoaching(row, { ...state, dialoguePending: undefined, version: state.version + 1, dialoguePractice: practice,
         messages: pending?.message ? [...state.messages, { role: 'user', content: pending.message, requestId: pending.requestId }, { role: 'assistant', content: reply }] : state.messages,
         learningRequests: [...(state.learningRequests || []), ...(pending ? [dialogueReceipt(pending)] : []), { requestId: body.requestId, fingerprint }] })

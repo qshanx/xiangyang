@@ -539,11 +539,12 @@ for (const action of ['dialogue_adjust', 'dialogue_answer']) test(`拍题${actio
 
 for (const [action, message] of [
   ['navigate', ''], ['dialogue_start', '请根据原题出一道变式题。'], ['dialogue_chat', '请继续练习。'],
+  ['dialogue_chat', '给我一点提示'], ['dialogue_chat', '这一步是怎么来的？'], ['chat', '这个符号怎么读？'],
   ['dialogue_adjust', '换一道'], ['dialogue_adjust', '难一点'], ['dialogue_answer', '我认为中间项是两倍乘积'],
 ] as const) test(`拍题暂停待处理的${action}「${message}」只把真实作答保存为答案草稿`, async () => {
   const target: CoachTarget = { kind: 'photo-session', id: 'pause-photo-practice' }, f = fixture(target)
   const act = (command: object) => f.common.learningAction(8, target, command)
-  const hasRound = action === 'dialogue_adjust' || action === 'dialogue_answer'
+  const hasRound = ['dialogue_adjust', 'dialogue_answer', 'dialogue_chat', 'chat'].includes(action)
   const draft = '我先把平方展开'
   if (hasRound) {
     await act({ action: 'navigate', message: '', viewPhase: 'practice', version: 0, requestId: 'initial-card' })
@@ -558,7 +559,11 @@ for (const [action, message] of [
   await assert.rejects(act(request), /请求未确认/)
   const waiting = await f.common.coaching(8, target)
   assert.equal(waiting.dialoguePending?.requestId, request.requestId)
-  const pause = { action: 'dialogue_pause', message, version: waiting.version, requestId: 'pause-command' }
+  const pause = { action: 'dialogue_pause', message: '', version: waiting.version, requestId: 'pause-command', expectedPendingRequestId: request.requestId }
+  for (const expectedPendingRequestId of [null, 'other-command']) {
+    await assert.rejects(act({ ...pause, expectedPendingRequestId }), /学习进度已更新/)
+    assert.deepEqual(await f.common.coaching(8, target), waiting)
+  }
   const paused = await act(pause)
   assert.equal(paused.dialoguePending, undefined)
   assert.equal(paused.dialoguePractice?.status, 'paused')
@@ -566,6 +571,8 @@ for (const [action, message] of [
   assert.equal(paused.messages.at(-1)?.content.includes('尚未评估'), action === 'dialogue_answer')
   assert.deepEqual(await act(request), paused)
   assert.deepEqual(await act(pause), paused)
+  await assert.rejects(act({ ...pause, expectedPendingRequestId: null }), /请求内容已变化/)
+  await assert.rejects(act({ ...pause, expectedPendingRequestId: undefined }), /请求内容已变化/)
   const resumed = await act({ action: 'dialogue_resume', message: '', version: paused.version, requestId: 'resume-command' })
   assert.deepEqual(resumed.dialoguePractice?.rounds, before.dialoguePractice?.rounds || [])
   assert.equal(resumed.dialoguePractice?.draftAnswer, paused.dialoguePractice?.draftAnswer)

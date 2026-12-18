@@ -150,7 +150,7 @@ for (const closed of [true, false]) for (const fromCard of [true, false]) test(`
  } finally { await browser.close() }
 })
 
-for (const outcome of ['assessed', 'unassessed', 'legacy', 'race']) for (const fromCard of [true, false]) test(`review #1057: pause recovery ${outcome} ${fromCard ? 'card' : 'composer'} reconciles the exact assessed request`, { skip: !base || !chrome, timeout: 30000 }, async () => {
+for (const outcome of ['assessed', 'unassessed', 'legacy', 'race', 'replaced']) for (const fromCard of [true, false]) test(`review #1057: pause recovery ${outcome} ${fromCard ? 'card' : 'composer'} reconciles the exact assessed request`, { skip: !base || !chrome, timeout: 30000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
  try {
@@ -174,6 +174,7 @@ for (const outcome of ['assessed', 'unassessed', 'legacy', 'race']) for (const f
     const body = JSON.parse(request.postData()); submissions.push(body)
     if (submissions.length === 1) {
      assert.equal(body.action, 'dialogue_answer')
+     if (outcome === 'replaced') return request.abort('failed')
      if (['unassessed', 'race'].includes(outcome)) snapshot.dialoguePending = body
      else {
       round.responses.push({ answer: body.message, verdict: 'unclear', ...(['assessed', 'race'].includes(outcome) ? { requestId: body.requestId } : {}) })
@@ -217,6 +218,24 @@ for (const outcome of ['assessed', 'unassessed', 'legacy', 'race']) for (const f
   if (!fromCard) await restoreLegacyComposerIntent(page)
   assert.equal(submissions.length, 1, 'an older receipt with the same answer must not be replayed')
   pausing = true
+  if (outcome === 'replaced') {
+   // The local answer never arrived. Another tab has already finished generating a new card.
+   round.closed = true
+   snapshot.dialoguePractice.rounds.push({ ...round, id: 'new-card', prompt: '另一页的新题', responses: [], closed: false })
+   snapshot.version++
+   await clickText('暂停')
+   await page.waitForSelector('[data-practice-round="new-card"]')
+   await page.waitForFunction(() => ![...document.querySelectorAll('button')].some(button => button.textContent.trim() === '停止'))
+   assert.deepEqual(submissions.map(body => body.action), ['dialogue_answer'], '旧页只同步，不得暂停另一页已换好的题')
+   assert.equal(snapshot.dialoguePractice.status, 'active')
+   const newAnswer = '[data-practice-round="new-card"] input[aria-label="题卡答案"]'
+   assert.equal(await page.$eval(newAnswer, el => el.value), '')
+   assert.equal(await page.$eval(newAnswer, el => el.disabled), false, '同步后可以直接答新题，不需要重试旧作答')
+   await page.type(newAnswer, '9')
+   assert.equal(await page.$eval(newAnswer, el => el.value), '9')
+   assert.equal(await page.$eval('textarea[aria-label="给教练的消息"]', el => el.value), composerDraft)
+   return
+  }
   await clickText('暂停')
   if (outcome === 'race') {
    await page.waitForFunction(() => [...document.querySelectorAll('[role="alert"]')].some(el => el.textContent.includes('状态已更新')))
@@ -345,7 +364,9 @@ for (const closed of [false, true]) test(`upgrade recovery: legacy answer source
   await page.evaluate(()=>[...document.querySelectorAll('button')].find(button=>button.textContent.trim()==='暂停').click())
   await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(button=>button.textContent.trim()==='继续练习'&&!button.disabled))
   await check();await page.reload();await check()
-  assert.equal(actions.length,1);assert.equal(actions[0].message,draft)
+  assert.equal(actions.length, 1)
+  assert.equal(actions[0].message, '', '暂停不得上传独立聊天草稿')
+  assert.equal(actions[0].expectedPendingRequestId, null)
   assert.equal('preserveComposer' in actions[0],false);assert.equal('submittedAnswer' in actions[0],false)
  }finally{await browser.close()}
 })

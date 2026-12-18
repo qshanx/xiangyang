@@ -40,7 +40,10 @@ function controlledModel(choices) {
       })), ...(verification ? { explanation: exercise.explanation } : {}) }))
     }
     if (messages.at(-1)?.content === '给我一点提示') {
-      return turn({ decision: 'explain', assessment: null, question: null, hintProvided: true, reply: '先找每排的块数。' })
+      const hint = () => turn({ decision: 'explain', assessment: null, question: null, hintProvided: true, reply: '先找每排的块数。' })
+      if (!gate) return hint()
+      gate.started.resolve()
+      return gate.release.promise.then(hint)
     }
     const command = commands.findLast(value => value?.studentAnswer || value?.intent)
     if (!command) return
@@ -121,7 +124,7 @@ async function fixedFormat(action, singleChoice = false) {
   try { return await action() } finally { Math.random = random }
 }
 
-const scenarios = ['collected-questions-lost-reply', 'collected-questions-not-sent', 'collected-lost-reply', 'collected-not-sent', 'collected-correct', 'collected-no-reference', 'correct', 'wrong-then-next', 'disconnect', 'refresh', 'double-click',
+const scenarios = ['hint-interrupt-pause', 'stale-pause-second-tab', 'collected-questions-lost-reply', 'collected-questions-not-sent', 'collected-lost-reply', 'collected-not-sent', 'collected-correct', 'collected-no-reference', 'correct', 'wrong-then-next', 'disconnect', 'refresh', 'double-click',
   'malformed', 'timeout', 'unclear-continue', 'historical-unclear', 'pause-resume', 'paused-submit', 'hint-easier', 'harder', 'unclear-evidence-exit']
 
 export async function runLearningLoop(t, { page, base, call, evidence, imageDir, englishPhotoChoices, englishImage, englishStem, prepare, useLegacyObjectiveRound }) {
@@ -237,8 +240,10 @@ export async function runLearningLoop(t, { page, base, call, evidence, imageDir,
     const notebookId = collect ? (await call('wrong-question-notebooks', 'POST', { name: notebookName })).id : null
     const withStudentWork = scenario === 'correct'
     prepare(model.reply, withStudentWork, scenario === 'collected-correct', historyCase)
-    const record = process.env.PHOTO_CROSS_PAGE_OUT && (fault || ['collected-correct', 'collected-no-reference', 'historical-unclear', 'unclear-evidence-exit'].includes(scenario))
+    const checkDraft = ['wrong-then-next', 'hint-easier', 'harder'].includes(scenario)
+    const record = process.env.PHOTO_CROSS_PAGE_OUT && (fault || checkDraft || ['hint-interrupt-pause', 'stale-pause-second-tab', 'collected-correct', 'collected-no-reference', 'historical-unclear', 'unclear-evidence-exit'].includes(scenario))
     if (record) {
+      await page.goto('about:blank')
       const recording = await page.screencast({ path: join(process.env.PHOTO_CROSS_PAGE_OUT, '1456-' + scenario + '.webm'), fps: 15, overwrite: true })
       test.after(() => recording.stop())
     }
@@ -408,6 +413,94 @@ export async function runLearningLoop(t, { page, base, call, evidence, imageDir,
       else await clickText('.practice-actions button', action)
       await page.waitForFunction(() => document.querySelectorAll('.question-card').length === 2)
     }, historyCase)
+    const pauseAndResume = async (scope, label) => {
+      const posted = page.waitForRequest(req => req.url().endsWith('/coaching/action') && req.method() === 'POST' && JSON.parse(req.postData()).action === 'dialogue_pause')
+      await clickText(scope, label)
+      const payload = JSON.parse((await posted).postData())
+      const paused = await until(async () => {
+        const state = await snapshot()
+        return state.dialoguePractice.status === 'paused' && state
+      }, 'pause did not persist')
+      model.release()
+      await show()
+      await clickText('.practice-actions button', '继续练习')
+      await until(async () => (await snapshot()).dialoguePractice.status === 'active', 'resume did not persist')
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      return { payload, paused }
+    }
+    if (scenario === 'hint-interrupt-pause') {
+      const started = model.hold()
+      await clickText('.practice-actions button', '给点提示')
+      await started
+      const waiting = (await snapshot()).dialoguePending
+      assert.equal(waiting.action, 'dialogue_chat')
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      const { payload, paused } = await pauseAndResume('.learning-panel > [role=status] button', '暂停练习')
+      const shown = await (await go(card + ' ' + input + ':not(:disabled)')).evaluate(field => field.value)
+      const result = { draft: paused.dialoguePractice.draftAnswer || '', shown, receipts: (await snapshot()).dialoguePractice.rounds[0].responses.length }
+      await page.screenshot({ path: join(evidence, '1544-pending-hint.png') })
+      await show()
+      test.diagnostic('1544 pending hint ' + JSON.stringify(result))
+      assert.deepEqual(result, { draft: '', shown: '', receipts: 0 })
+      assert.equal(payload.expectedPendingRequestId, waiting.requestId)
+      assert.ok(paused.messages.some(item => item.role === 'user' && item.requestId === waiting.requestId && item.content === '给我一点提示'))
+      assert.doesNotMatch(paused.messages.at(-1).content, /尚未评估/)
+      return
+    }
+    if (scenario === 'stale-pause-second-tab') {
+      const other = await page.browser().newPage()
+      const cdp = await page.createCDPSession()
+      test.after(async () => { await cdp.detach(); await other.close(); await page.bringToFront() })
+      await other.setViewport({ width: 1440, height: 900 })
+      await other.goto(page.url(), { waitUntil: 'domcontentloaded' })
+      await other.waitForSelector(card + ' ' + input + ':not(:disabled)')
+      // Pause A between its preflight read and write. B then submits at the same public version.
+      let queued
+      cdp.on('Fetch.requestPaused', event => { queued = event })
+      await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*/coaching/action', requestStage: 'Request' }] })
+      const isAction = response => response.request().method() === 'POST' && response.url().endsWith('/coaching/action')
+      await page.bringToFront()
+      await clickText('.practice-actions button', '暂停')
+      await until(() => queued, 'pause request was not captured')
+      const pause = JSON.parse(queued.request.postData)
+      assert.equal(pause.action, 'dialogue_pause')
+      const started = model.hold()
+      await other.bringToFront()
+      await other.locator(card + ' ' + input).fill('21')
+      await other.waitForSelector(card + ' ' + submit, { visible: true })
+      await other.click(card + ' ' + submit)
+      await started
+      const before = await snapshot()
+      assert.equal(before.dialoguePending.action, 'dialogue_answer')
+      assert.equal(before.version, pause.version)
+      const replyA = page.waitForResponse(isAction)
+      await cdp.send('Fetch.continueRequest', { requestId: queued.requestId })
+      const rejected = await replyA
+      await cdp.send('Fetch.disable')
+      const intentRetained = (await snapshot()).dialoguePending?.requestId === before.dialoguePending.requestId
+      const replyB = other.waitForResponse(isAction)
+      model.release()
+      const accepted = await replyB
+      const after = await snapshot()
+      const receipts = after.dialoguePractice.rounds[0].responses
+      test.diagnostic('1544 stale pause ' + JSON.stringify({ statusA: rejected.status(), statusB: accepted.status(), intentRetained, receipts: receipts.length, mode: after.dialoguePractice.status }))
+      assert.equal(intentRetained, true, 'a pause cannot consume a submission it never saw')
+      assert.equal(pause.expectedPendingRequestId, null)
+      assert.equal(rejected.status(), 409)
+      assert.match((await rejected.json()).message, /学习进度已更新/)
+      expectedPausedConflict = rejected
+      assert.ok(accepted.ok())
+      assert.equal(after.dialoguePractice.status, 'active')
+      assert.deepEqual(receipts.map(r => [r.requestId, r.verdict]), [[before.dialoguePending.requestId, 'correct']])
+      await page.bringToFront()
+      await go('.practice-feedback')
+      assert.equal(await page.$('.learning-panel > .error button:first-child'), null)
+      await show()
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await go('.practice-feedback')
+      assert.deepEqual((await snapshot()).dialoguePractice.rounds[0].responses, receipts)
+      return
+    }
     if (scenario === 'pause-resume' || scenario === 'paused-submit') {
       await clickText('.practice-actions button', '暂停')
       await until(async () => (await snapshot()).dialoguePractice.status === 'paused', 'pause did not persist')
@@ -637,7 +730,34 @@ export async function runLearningLoop(t, { page, base, call, evidence, imageDir,
       return
     } else if (wrong) {
       assert.equal(state.canComplete, false)
+      const unsent = '我还想问为什么要移项'
+      const composer = 'textarea[aria-label="给教练的消息"]'
+      if (checkDraft) await (await go(composer)).asLocator().fill(unsent)
       await next(scenario === 'hint-easier' ? '简单一点' : scenario === 'harder' ? '难一点' : '再练一道')
+      if (checkDraft) {
+        const valueInCard = async () => (await page.$$(card))[1].$eval(input, field => field.value)
+        assert.equal(await page.$eval(composer, field => field.value), unsent)
+        assert.equal(await valueInCard(), '')
+        await show()
+        const { payload, paused } = await pauseAndResume('.practice-actions button', '暂停')
+        await page.waitForFunction(() => document.querySelectorAll('.question-card')[1]?.querySelector('[aria-label="题卡答案"]:not(:disabled)'))
+        const result = {
+          pauseSentChat: payload.message === unsent, storedChatAsAnswer: paused.dialoguePractice.draftAnswer === unsent,
+          afterRefresh: await valueInCard(), chat: await page.$eval(composer, field => field.value),
+          receipts: (await snapshot()).dialoguePractice.rounds[1].responses.length,
+        }
+        await (await page.$$(card))[1].evaluate(node => node.scrollIntoView({ block: 'center', behavior: 'instant' }))
+        await page.waitForFunction(() => {
+          const field = document.querySelectorAll('.question-card')[1].querySelector('[aria-label="题卡答案"]')
+          const rect = field.getBoundingClientRect()
+          return document.elementFromPoint(rect.x + 5, rect.y + rect.height / 2) === field
+        }, { timeout: 3500 })
+        await page.screenshot({ path: join(evidence, '1544-' + scenario + '-new-card.png') })
+        await show()
+        test.diagnostic('1544 draft separation ' + scenario + ' ' + JSON.stringify(result))
+        assert.deepEqual(result, { pauseSentChat: false, storedChatAsAnswer: false, afterRefresh: '', chat: unsent, receipts: 0 })
+        assert.equal(payload.expectedPendingRequestId, null)
+      }
       await fill(1, '8')
       await submitAt(1)
       state = await responseAt(1, 1)

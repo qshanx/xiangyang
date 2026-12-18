@@ -385,7 +385,7 @@ function followPending() {
   const remote = snapshot.value?.dialoguePending
   if (!remote || (local && !isSamePhotoPracticeRequest(local, remote))) return
   const exercise = requestsExercise(pendingCommand.value)
-  if (!exercise && (local?.body?.action !== 'dialogue_answer' || local.body.questionId !== remote.questionId)) return
+  if (!exercise && (remote.action !== 'dialogue_answer' || (local && local.body.questionId !== remote.questionId))) return
   const delays = exercise ? exerciseDelays : gradingDelays
   if (pendingCheck >= delays.length) return
   const ticket = session.capture()
@@ -417,6 +417,11 @@ async function load(reconnecting = false) {
       const exercise = requestsExercise(pendingBody)
       const requestId = pendingBody?.requestId
       const generated = exercise && state.dialoguePractice?.rounds.find(round => round.id === requestId)
+      // A different tab replaced the card. Drop only the obsolete retry, keeping both local drafts.
+      const replacedAnswer = pendingBody?.action === 'dialogue_answer' && state.version > pendingBody.version
+        && state.dialoguePending?.requestId !== requestId
+        && state.dialoguePractice?.rounds.at(-1)?.id !== pendingBody.questionId
+        && state.dialoguePractice?.rounds.some(round => round.id === pendingBody.questionId && round.closed)
       // A failed generation can end with a discussion message and no card. Neither
       // that message nor an unrelated older card is evidence of a graded answer.
       if (exercise && requestId && state.dialoguePending?.requestId !== requestId &&
@@ -438,7 +443,7 @@ async function load(reconnecting = false) {
           const card = Array.from(cards || []).find(node => node.dataset.practiceRound === requestId)
           card?.scrollIntoView({ block: 'nearest' })
         }
-      } else if (accepted.answerConfirmed || pending.value?.body?.action === 'dialogue_rejudge') {
+      } else if (accepted.answerConfirmed || replacedAnswer || pending.value?.body?.action === 'dialogue_rejudge') {
         clearPending()
       } else if (pending.value?.body?.action === 'complete' && snapshot.value?.completion) {
         clearPending()
@@ -544,8 +549,14 @@ async function run(intent:Intent, timing?: ReturnType<typeof beginPracticeTiming
         }
       }
     },
-    failed(e) {
+    async failed(e) {
       const status = e?.response?.status || e?.status
+      if (status === 409 && intent.body?.action === 'dialogue_pause' && !intent.submittedAnswer) {
+        // Another tab has moved on. Discard only this stale pause, never replay it against the new request.
+        clearPending()
+        await load()
+        return
+      }
       if (pending.value && requestsExercise(intent.body) && (!status || [502, 503, 504].includes(status))) {
         awaitingConnection = true
         error.value = '出题结果尚未确认，联网后会自动核对。'
@@ -578,7 +589,9 @@ async function practiceChat(body:any,signal:AbortSignal) {
 }
 async function retry(){if(pending.value)await run(pending.value)}
 async function pausePractice(){
-  if(busy.value||imageRestoreFailed.value)return
+  if (busy.value || imageRestoreFailed.value || !snapshot.value) return
+  const observed = snapshot.value
+  const original = pending.value?.body
   voiceInput.cancel()
   cancelCheck()
   busy.value=true;const ticket=session.begin()
@@ -586,12 +599,29 @@ async function pausePractice(){
   try{
     const value=await request.get(base,{signal:controller.signal})
     if(!current(ticket))return
-    apply(value)
+    const latest: Snapshot = value.data || value
+    const waiting = latest.dialoguePending
+    const observedId = observed.dialoguePending?.requestId ?? original?.requestId
+    // A lost reply may have just graded this answer. Never borrow another tab's newer card/version.
+    const lastRound = latest.dialoguePractice?.rounds.at(-1)
+    const justGraded = original?.action === 'dialogue_answer' && latest.version === observed.version + 1
+      && lastRound && lastRound.id === original.questionId
+      && lastRound.responses.some(response => response.requestId === original.requestId)
+    if ((waiting && waiting.requestId !== observedId)
+      || (!waiting && (observed.dialoguePending || requestsExercise(original)) && original?.action !== 'dialogue_answer')
+      || (latest.version !== observed.version && !justGraded)) {
+      await load()
+      return
+    }
+    if (!apply(value)) return
     // Only the owner's pause command may consume a saved, unassessed answer.
     // Keep the original request locally until the replacement receipt is durable.
-    const original=pending.value?.body
     const submittedAnswer=original?.action==='dialogue_answer'?{questionId:original.questionId,requestId:original.requestId,...(pending.value?.preserveComposer===false?{fromComposer:true as const}:{})}:pending.value?.submittedAnswer
-    const intent:Intent={path:'/action',stream:false,body:session.command('pause',snapshot.value!.dialoguePending?.message || input.value),...(submittedAnswer?{submittedAnswer}:{})}
+    const intent: Intent = {
+      path: '/action', stream: false,
+      body: { ...session.command('pause', ''), expectedPendingRequestId: waiting?.requestId ?? null },
+      ...(submittedAnswer ? { submittedAnswer } : {}),
+    }
     if(!await persistIntent(intent) || !current(ticket))return
     pending.value=intent;busy.value=false;await run(intent)
   }catch(e:any){if(current(ticket))error.value=e?.response?.data?.message || '暂停尚未保存，原请求与输入保留，请重试。'}
