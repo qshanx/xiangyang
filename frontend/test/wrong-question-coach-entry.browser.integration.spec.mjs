@@ -487,6 +487,109 @@ test('返回已有变式不重复出题，再练一道沿用换题且保留旧�
 })
 
 const changePractice = page => page.$$eval('.quick-actions button', buttons => buttons.find(b => b.textContent === '再练一道').click())
+
+// #1543: measure before clicking or typing, which would scroll the field into view.
+async function checkDesktopCard(page, selector, step, long = false) {
+  await page.waitForSelector(selector + ':enabled')
+  const view = await page.$eval(selector, async field => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    const clip = field.closest('.conversation').getBoundingClientRect()
+    const card = field.closest('.question-card').getBoundingClientRect()
+    const box = field.getBoundingClientRect()
+    const within = rect => rect.top >= clip.top && rect.bottom <= clip.bottom
+    return { long: card.height > clip.height, whole: within(card), visible: within(box),
+      hit: document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) === field,
+      top: box.top, bottom: box.bottom, clip: [clip.top, clip.bottom] }
+  })
+  const directory = process.env.PHOTO_CARD_EVIDENCE_DIR
+  if (directory) {
+    await mkdir(directory, { recursive: true })
+    await page.screenshot({ path: join(directory, 'native-' + step + '.png') })
+  }
+  assert.equal(view.long, long, '题卡高度必须覆盖指定场景')
+  assert.ok(view.visible && view.hit, step + ' 第一空应完整可见并可点击 ' + JSON.stringify(view))
+  if (!long) assert.ok(view.whole, step + ' 短题卡应整张可见')
+}
+
+test('原生错题桌面长历史刷新、重进和切回直达未提交题，翻阅历史时轮询不抢位置', { skip, timeout: 25000 }, async () => {
+  const history = Array.from({ length: 16 }, (_, i) => ({
+    id: 'step-' + i, role: 'assistant', stage: 'explain', status: 'complete', content: '第 ' + (i + 1) + ' 步，检查长方形的两组对边。'
+  }))
+  history.push({ id: 'current', role: 'assistant', stage: 'practice', status: 'complete',
+    content: '[AI_COACH_QUESTION]{"id":"perimeter","type":"fill_blank","stem":"长 12 米、宽 7 米，长方形的周长是多少米？"}[/AI_COACH_QUESTION]' })
+  await withConversation('', async (page, requests) => {
+    const field = '[data-message-id="current"] input[aria-label="题卡答案"]'
+    const composer = 'textarea[aria-label="给教练的消息"]'
+    const draft = '为什么要乘二？'
+    const url = page.url()
+    await page.waitForSelector(field)
+    await page.reload()
+    await checkDesktopCard(page, field, 'refresh')
+    await page.type(field, '38')
+    await page.type(composer, draft)
+    await page.goto('about:blank')
+    await page.goto(url)
+    await checkDesktopCard(page, field, 'reopen')
+    const readHistory = async () => {
+      const box = await page.$eval('.conversation', log => {
+        const rect = log.getBoundingClientRect()
+        return [rect.left + rect.width / 2, rect.top + rect.height / 2]
+      })
+      if (await page.$eval('.conversation', log => log.scrollTop > 0)) {
+        await page.mouse.move(...box)
+        await page.mouse.wheel({ deltaY: -10000 })
+        await page.waitForFunction(() => document.querySelector('.conversation').scrollTop === 0)
+      }
+      assert.ok(await page.$eval(field, el => el.getBoundingClientRect().top > el.closest('.conversation').getBoundingClientRect().bottom))
+    }
+    await readHistory()
+    const poll = await page.waitForResponse(r => r.request().method() === 'GET' && new URL(r.url()).pathname.endsWith('/coaching'))
+    await poll.text()
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    assert.equal(await page.$eval('.conversation', log => log.scrollTop), 0, '静默回读不应跳离历史')
+    await page.click('.phase-steps button:first-child')
+    await page.waitForSelector('.phase-steps button:first-child[aria-current="step"]:enabled')
+    await readHistory()
+    await page.click('.phase-steps button:nth-child(3)')
+    await page.waitForSelector('.phase-steps button:nth-child(3)[aria-current="step"]:enabled')
+    await checkDesktopCard(page, field, 'return')
+    assert.equal(await page.$eval(field, el => el.value), '38')
+    assert.equal(await page.$eval(composer, el => el.value), draft)
+    assert.equal(requests.length, 0, '恢复现有题卡不能重新出题或提交')
+  }, { initialMessages: history, learningMap: { content: '先找到两组对边。' } })
+})
+
+test('原生错题桌面在首题出题中暂停，重进后可直接重新回复', { skip, timeout: 15000 }, async () => {
+  const initialMessages = [
+    { id: 'history', stage: 'explain', role: 'assistant', status: 'complete', content: '先算长和宽的和。\n\n'.repeat(55) },
+    { id: 'ask', stage: 'practice', role: 'user', status: 'complete', content: '出一道变式题。', requestId: 'first' },
+    { id: 'paused', stage: 'practice', role: 'assistant', status: 'stopped', content: '', replyTo: 'ask' },
+  ]
+  await withConversation('', async (page, requests) => {
+    const retry = '[data-message-id="paused"] .incomplete button'
+    await page.waitForSelector(retry + ':enabled')
+    assert.ok(await page.$eval(retry, button => {
+      const { left, top, width, height } = button.getBoundingClientRect()
+      return button.textContent.includes('重新回复') && document.elementFromPoint(left + width / 2, top + height / 2) === button
+    }))
+    assert.equal(requests.length, 0)
+  }, { initialMessages })
+})
+
+for (const change of [false, true]) test('原生错题桌面超长题卡第一空可操作 · ' + (change ? '换题' : '首次出题'), { skip, timeout: 15000 }, async () => {
+  const question = { id: 'long', type: 'fill_blank', stem: '依次填入 1 到 14 的平方。', blanks: Array.from({ length: 14 }, (_, i) => ({ id: 'n' + i })) }
+  await withConversation(change ? entryQuestion('old', '2 的平方是多少？') : '准备进入变式练习。', async (page, requests) => {
+    await page.waitForSelector('.conversation')
+    if (change) await page.locator('aria/再练一道').click()
+    else await page.click('.phase-steps button:nth-child(3)')
+    const field = '[data-message-id="reply-message-1"] input[aria-label="题卡第1空"]'
+    await checkDesktopCard(page, field, change ? 'change' : 'first', true)
+    assert.equal(requests.length, 1)
+    assert.match(requests[0].message, change ? /^换一道$/ : /出一道条件完整的变式题/)
+    assert.equal(await page.$$eval(card, cards => cards.length), change ? 2 : 1)
+  }, { stage: change ? 'practice' : 'explain', streamReply: () => '[AI_COACH_QUESTION]' + JSON.stringify(question) + '[/AI_COACH_QUESTION]' })
+})
+
 async function capturePractice(page,name){
  const directory=process.env.INVARIANT_EVIDENCE_DIR
  if(!directory)return

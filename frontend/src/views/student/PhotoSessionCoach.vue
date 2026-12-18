@@ -113,6 +113,7 @@ import { createWrongQuestionStream } from '@/modules/wrong-question-stream'
 import { photoCoachDrafts } from '@/modules/photo-coach-drafts'
 import { subscribeSessionEpoch } from '@/modules/auth-session'
 import { renderRichMarkdown, renderStreamingMarkdown } from '@/utils/richMarkdown'
+import { revealPracticeCard } from '@/utils/wrongCoachPresentation'
 import PhotoQuestionStem from '@/components/photo-study/PhotoQuestionStem.vue'
 import 'katex/dist/katex.min.css'
 import CoachQuestionAnswer from '@/components/student/CoachQuestionAnswer.vue'
@@ -461,7 +462,12 @@ async function checkPendingResult() {
   awaitingConnection = false
   await load(true)
 }
-// Reveal the recovered exercise once. Later polling must leave history reading alone.
+// Keep the same reading position reference across a slow POST and its recovery GETs.
+let practiceStartTop = 0
+function readingHistory() {
+  const log = conversation.value
+  return log && log.scrollTop < Math.min(practiceStartTop, log.scrollHeight - log.clientHeight) - 2
+}
 async function revealPractice(state: Snapshot) {
   if (mobileAtEntry || phase.value !== 'practice' || !state.dialoguePractice?.rounds.length) return
   const ticket = session.capture()
@@ -470,12 +476,7 @@ async function revealPractice(state: Snapshot) {
   const card = log?.querySelectorAll<HTMLElement>('[data-practice-round]').item(state.dialoguePractice.rounds.length - 1)
   if (!log || !card || !current(ticket) || snapshot.value !== state) return
   const round = state.dialoguePractice.rounds.at(-1)!
-  const feedback = card.querySelectorAll<HTMLElement>('.practice-feedback')
-  const focus = round.closed || state.completion ? feedback.item(feedback.length - 1)
-    : card.querySelector<HTMLElement>('.coach-card-answer, .coach-open-answer')
-  const target = card.offsetHeight <= log.clientHeight - 24 ? card : focus || card
-  const top = target.getBoundingClientRect().top - log.getBoundingClientRect().top
-  log.scrollTop += top - 12
+  if (card.dataset.practiceRound === round.id) revealPracticeCard(log, card, !!round.closed || !!state.completion)
 }
 async function load(reconnecting = false) {
   if (!reconnecting) stopped = false
@@ -486,6 +487,7 @@ async function load(reconnecting = false) {
       if (reading !== ticket || observed !== pendingCommand.value?.requestId) return
       const initial = !snapshot.value
       const previous = phase.value
+      const previousRound = snapshot.value?.dialoguePractice?.rounds.at(-1)?.id
       const pendingBody = pendingCommand.value
       const saved: Snapshot = value.data || value
       // The server can retain a submitted draft after grading fails. Only the
@@ -530,6 +532,10 @@ async function load(reconnecting = false) {
       const exercise = requestsExercise(pendingBody)
       const requestId = pendingBody?.requestId
       const generated = exercise && state.dialoguePractice?.rounds.find(round => round.id === requestId)
+      const enteredPractice = pendingBody?.action === 'navigate' && state.viewPhase === 'practice' && state.version > pendingBody.version
+      const recoveredCard = requestId && state.dialoguePending?.requestId !== requestId && latestRound
+        && ((generated && !generated.closed && generated.id === latestRound.id)
+          || (enteredPractice && latestRound.id === previousRound))
       // A different tab replaced the card. Drop only the obsolete retry, keeping both local drafts.
       const replacedAnswer = pendingBody?.action === 'dialogue_answer' && state.version > pendingBody.version
         && state.dialoguePending?.requestId !== requestId
@@ -540,7 +546,7 @@ async function load(reconnecting = false) {
       if ((exercise || pendingBody?.action === 'dialogue_chat' || pendingBody?.action === 'chat')
           && requestId && state.dialoguePending?.requestId !== requestId &&
           (generated || state.messages.some(message => message.role === 'user' && message.requestId === requestId)
-            || (pendingBody.action === 'navigate' && state.viewPhase === 'practice' && state.version > pendingBody.version))) {
+            || enteredPractice)) {
         // A typed request was sent. A shortcut only sent its own label.
         const submittedPhase = initial ? phase.value : previous
         if (pending.value && !pending.value.preserveComposer && ['chat', 'dialogue_chat', 'dialogue_start'].includes(pendingBody.action)
@@ -551,7 +557,7 @@ async function load(reconnecting = false) {
         }
         clearPending()
         if (previous !== phase.value) input.value = session.draft(phase.value)
-        if ((!initial || mobileAtEntry) && generated && !generated.closed) {
+        if (mobileAtEntry && generated && !generated.closed) {
           const ticket = session.capture()
           await nextTick()
           if (!current(ticket)) return
@@ -582,7 +588,12 @@ async function load(reconnecting = false) {
       error.value = !pending.value ? '' : exercise
         ? state.dialoguePending?.requestId === requestId ? '' : '暂时没有查到这次出题结果，请重试原请求。'
         : submissionFailure || '上次请求尚未确认，可重试原请求。已保存内容不会重复写入。'
-      if (initial) await revealPractice(state)
+      if (initial) {
+        await revealPractice(state)
+        practiceStartTop = conversation.value?.scrollTop || 0
+      } else if (!mobileAtEntry && recoveredCard && !readingHistory()) {
+        await revealPractice(state)
+      }
     },
     failed(e) {
       if (reading !== ticket || observed !== pendingCommand.value?.requestId) return
@@ -603,6 +614,7 @@ async function execute(path:string,body:any,stream=false,preserveComposer?:boole
   if (snapshot.value?.historicalVersion) return
   if(imageRestoreFailed.value){error.value='请先重新选择图片，或明确放弃待发送图片。';return}
   if(busy.value || pending.value)return
+  if (!mobileAtEntry) practiceStartTop = conversation.value?.scrollTop || 0
   voiceInput.cancel()
   const fresh = body instanceof FormData || body.requestId !== snapshot.value?.dialoguePending?.requestId
   const intent: Intent = { path, body, stream, preserveComposer }
@@ -639,6 +651,9 @@ async function run(intent:Intent, timing?: ReturnType<typeof beginPracticeTiming
   busy.value=true; error.value=''; streamed.value=''; remember()
   const previousPhase=phase.value
   const requestId = intent.body?.requestId
+  const practiceAction = !mobileAtEntry && (requestsExercise(intent.body)
+    || intent.body?.action === 'dialogue_pause' || intent.body?.action === 'dialogue_resume')
+  let exercise: Snapshot | undefined
   const observed = timing && snapshot.value?.dialoguePractice?.rounds.some(round => round.id === requestId
     || round.responses.some(response => response.requestId === requestId))
   await session.perform((signal,publish) => intent.stream
@@ -648,6 +663,8 @@ async function run(intent:Intent, timing?: ReturnType<typeof beginPracticeTiming
     replace:true,
     progress:(event:any)=>{if(event.event==='delta')streamed.value+=event.value.content},
     async complete(value) {
+      // Removing a long map can clamp scrollTop even without a wheel event.
+      const keepPosition = practiceAction && readingHistory()
       const accepted = apply(value)
       if (!accepted) throw new Error('结果尚未确认，请同步进度。')
       if (intent.body?.action === 'complete' && !snapshot.value?.completion) {
@@ -679,7 +696,9 @@ async function run(intent:Intent, timing?: ReturnType<typeof beginPracticeTiming
       }
       remember()
       await nextTick()
-      if (conversation.value && !(desktopOriginalReview.value && previousPhase !== 'guide')) {
+      if (practiceAction && phase.value === 'practice' && snapshot.value?.dialoguePractice?.rounds.length) {
+        if (!keepPosition) exercise = snapshot.value
+      } else if (conversation.value && !(desktopOriginalReview.value && previousPhase !== 'guide')) {
         conversation.value.scrollTop = conversation.value.scrollHeight
       }
       if (timing && !disposed && !observed && typeof requestId === 'string') {
@@ -721,7 +740,12 @@ async function run(intent:Intent, timing?: ReturnType<typeof beginPracticeTiming
       else conflicted.value = status === 409
       error.value = e?.response?.data?.message || e?.message || '请求尚未确认，输入已保留，请重试原请求。'
     },
-    settled() { busy.value=false;streamed.value='';void checkPendingResult() },
+    async settled() {
+      busy.value=false
+      streamed.value=''
+      if (exercise) await revealPractice(exercise)
+      void checkPendingResult()
+    },
   })
 }
 async function practiceChat(body:any,signal:AbortSignal) {
@@ -734,9 +758,14 @@ async function practiceChat(body:any,signal:AbortSignal) {
   }catch(error){if(signal.aborted)metric.outcome='cancelled';throw error}
   finally{metric.elapsedMs=elapsed();reportLatency('action')(metric)}
 }
-async function retry(){if(pending.value)await run(pending.value)}
+async function retry(){
+  if(!pending.value || busy.value)return
+  if (!mobileAtEntry) practiceStartTop = conversation.value?.scrollTop || 0
+  await run(pending.value)
+}
 async function pausePractice(){
   if (busy.value || imageRestoreFailed.value || !snapshot.value) return
+  if (!mobileAtEntry) practiceStartTop = conversation.value?.scrollTop || 0
   const observed = snapshot.value
   const original = pending.value?.body
   voiceInput.cancel()
