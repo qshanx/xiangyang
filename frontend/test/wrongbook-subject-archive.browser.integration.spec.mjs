@@ -1,3 +1,4 @@
+import { includeMobile } from './desktop-cases.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
@@ -259,7 +260,7 @@ test('无目标本收录后直接返回错题本，刷新保留后端学科且�
   } finally { await browser.close() }
 })
 
-test('同一选择器可按固定学科和未分类查看，详情新建本只移动当前题，两端刷新保持归属', { skip: !base || !chrome, timeout: 45000 }, async () => {
+test('同一选择器可按固定学科和未分类查看，刷新保持归属', { skip: !base || !chrome, timeout: 45000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
   const books = [{ id: 7, name: '第一次月考', count: 1 }]
@@ -306,6 +307,7 @@ test('同一选择器可按固定学科和未分类查看，详情新建本只�
       return drawer && drawer.getBoundingClientRect().left >= -1 && drawer.getAnimations({ subtree: true }).every(animation => animation.playState !== 'running')
     })
     assert.equal(await page.$('[data-testid=move-question-menu]'), null, '桌面预览不再包含归档菜单')
+    if (!includeMobile) return
     await page.setViewport({ width: 390, height: 844 })
     await page.waitForSelector('[data-testid=move-question-menu]', { visible: true })
     await page.click('[data-testid=move-question-menu]')

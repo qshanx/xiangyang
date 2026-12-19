@@ -1,14 +1,15 @@
+import { desktopWidth } from './desktop-cases.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 const base = process.env.TEST_BASE_URL, chrome = process.env.CHROME_EXECUTABLE_PATH
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jJ1sAAAAASUVORK5CYII='
-for (const existing of [false, true]) test(`source page order ${existing ? 'locked after recognition with region reading order retained' : 'capture page switching preserves original source order'}`, { skip: !base || !chrome, timeout: 25000 }, async () => {
+for (const existing of [false, true]) for (const width of (existing ? [760, 1440] : [1440]).filter(desktopWidth)) test(`source page order ${existing ? (desktopWidth(width) ? 'locked after recognition on desktop' : 'locked after recognition with region reading order retained') : 'capture page switching preserves original source order'}`, { skip: !base || !chrome, timeout: 25000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
  const batch = { id: 'order-batch', revision: 1, contractVersion: 2, mode: 'teacher', collectionStyle: 'batch', acquisitionStatus: existing ? 'ended' : 'collecting', status: 'draft', pages: Array.from({ length: existing ? 1 : 2 }, (_, n) => ({ id: `p${n + 1}`, order: n, width: 100, height: 100 })), candidates: existing ? [{ id: 'c1', revision: 1, status: 'needs_review', selected: true, wrongQuestionId: null, card: { title: '原题缺必要图表', type: 'short_answer', options: [], userAnswer: '' }, recognitionEvidence: { complete: false, missing: ['必要图表'], answerStatus: 'not_provided', source: 'image' }, regions: [{ pageId: 'p1', role: 'stem', rect: { x: 0, y: 0, width: 100, height: 50 } }, { pageId: 'p1', role: 'material', rect: { x: 0, y: 50, width: 100, height: 50 } }] }] : [] }
  const pageOrders = [], regionOrders = []
  try {
-  const page = await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({ width: existing ? 760 : 1440, height: 900 })
+  const page = await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({ width, height: 900 })
   await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', 'photo-test'); localStorage.setItem('xy-role', 'student') })
   await page.setRequestInterception(true)
   page.on('request', request => {
@@ -50,6 +51,12 @@ for (const existing of [false, true]) test(`source page order ${existing ? 'lock
   if (!existing) { assert.equal(batch.acquisitionStatus, 'collecting'); return }
   await page.waitForFunction(() => !!document.querySelector('.capture-pages .region-box') && !document.querySelector('.capture-pages .region-box').disabled)
   await page.click('.capture-pages .region-box')
+  if (desktopWidth(width)) {
+   await page.waitForSelector('.inline-study .question-actions-row')
+   assert.equal(await page.$('.correction-toggle'), null)
+   assert.equal(regionOrders.length, 0)
+   return
+  }
   await page.waitForSelector('.correction-toggle'); await page.click('.correction-toggle'); await page.waitForSelector('.advanced-toggle'); await page.click('.advanced-toggle'); await page.waitForSelector('.region-relation')
   const saved = page.waitForResponse(response => response.request().method() === 'PATCH' && response.url().includes('/candidates/'))
   await page.$$eval('.region-relation:last-of-type button', buttons => buttons.find(button => button.textContent === '提前阅读').click()); await saved

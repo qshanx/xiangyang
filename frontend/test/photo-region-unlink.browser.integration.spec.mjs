@@ -1,8 +1,9 @@
+import { desktopWidth } from './desktop-cases.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 const base = process.env.TEST_BASE_URL, chrome = process.env.CHROME_EXECUTABLE_PATH
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jJ1sAAAAASUVORK5CYII='
-for (const protection of ['editable', 'learned', 'collected']) test(`exclude wrong cropped region ${protection}`, { skip: !base || !chrome, timeout: 25000 }, async () => {
+for (const width of [760, 1440].filter(desktopWidth)) for (const protection of ['editable', 'learned', 'collected']) test(`${desktopWidth(width) ? 'desktop keeps both regions until correction' : 'exclude wrong cropped region'} ${protection}`, { skip: !base || !chrome, timeout: 25000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
  const sid = '11111111-1111-4111-8111-111111111111', raw = { title: '题目缺选项，请补原题', type: 'single_choice', subject: '数学', options: [], userAnswer: '' }, clear = { title: '下列数哪个是偶数？', type: 'single_choice', subject: '数学', options: [{ label: 'A', content: '1' }, { label: 'B', content: '2' }, { label: 'C', content: '3' }, { label: 'D', content: '5' }], userAnswer: '' }
@@ -10,7 +11,7 @@ for (const protection of ['editable', 'learned', 'collected']) test(`exclude wro
  const batch = { id: 'unlink-batch', revision: 1, contractVersion: 2, mode: 'teacher', collectionStyle: 'batch', acquisitionStatus: 'ended', status: protection === 'collected' ? 'completed' : 'draft', pages: [{ id: 'old-crop', order: 0, width: 100, height: 100 }, { id: 'clear-page', order: 1, width: 100, height: 100 }], candidates: [candidate] }
  const receipts = [], calls = []
  try {
-  const page = await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({ width: 760, height: 1000 })
+  const page = await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({ width, height: 1000 })
   await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', 'photo-test'); localStorage.setItem('xy-role', 'student') })
   await page.setRequestInterception(true)
   page.on('request', request => {
@@ -34,6 +35,15 @@ for (const protection of ['editable', 'learned', 'collected']) test(`exclude wro
    const image = document.querySelector('.original-panel .region-stage img')
    return image?.complete && image.naturalWidth > 0
   })
+  // The desktop teacher flow has no inline editor for removing a region.
+  if (desktopWidth(width)) {
+   await page.waitForSelector('.inline-study .question-actions-row')
+   assert.equal(await page.$('.correction-toggle, [data-testid=exclude-photo-region]'), null)
+   assert.equal(Boolean(await page.$('.correct-recognition')), protection !== 'editable')
+   assert.deepEqual(candidate.regions.map(region => region.pageId), ['clear-page', 'old-crop'])
+   assert.deepEqual(calls, [])
+   return
+  }
   await page.locator('.correction-toggle[aria-expanded="false"]').click()
   await page.waitForSelector('.correction-toggle[aria-expanded="true"]')
   await page.locator('.advanced-toggle[aria-expanded="false"]').click()

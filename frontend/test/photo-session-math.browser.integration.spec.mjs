@@ -1,3 +1,4 @@
+import { desktopWidth } from './desktop-cases.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { mkdir, readFile } from 'node:fs/promises'
@@ -235,7 +236,7 @@ test('拍题学习地图的短分式完整可见，宽公式只在公式框内�
   const selector = '.conversation > .message.assistant:not(.learning-map) .katex-display'
   await page.waitForSelector(selector)
   const observations = []
-  for (const width of [1440, 430]) {
+  for (const width of [1440, 430].filter(desktopWidth)) {
    await page.setViewport({ width, height: 900 })
    await page.evaluate(async selector => {
     document.querySelector(selector).closest('.rich-copy').style.fontSize = '18px'

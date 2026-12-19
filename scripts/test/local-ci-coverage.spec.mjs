@@ -4,6 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { moduleBrowserTests } from '../local-ci-modules.mjs'
 import { spawnSync } from 'node:child_process'
 
 test('coverage binds the real Git diff, components and tested tree', () => {
@@ -39,7 +40,14 @@ test('coverage binds the real Git diff, components and tested tree', () => {
     const focused = { scope:'partial', components:['frontend-browser-files'], base, browserFiles:['frontend/test/example.browser.spec.mjs'] }
     writeFileSync(join(root, '.runtime/local-ci/plan.json'), JSON.stringify(focused))
     assert.equal(check('record', '.runtime/local-ci/plan.json').status, 2, 'missing focused-file execution log cannot be recorded')
-    writeFileSync(join(root, '.runtime/local-ci/browser-file-0.log'), 'real focused test output')
+    const viewport = (path, extra = {}) => '# XY_VIEWPORT ' + JSON.stringify({
+      file:path.split('/').at(-1), target:'desktop', actual:'desktop', width:1440, isMobile:false, hasTouch:false, ...extra,
+    }) + '\n'
+    const report = name => join(root, '.runtime/local-ci', name)
+    writeFileSync(report('summary.txt'), 'PASS browser-file-0 (1s)\n')
+    writeFileSync(report('browser-file-0.log'), viewport('another.spec.mjs'))
+    assert.equal(check('record', '.runtime/local-ci/plan.json').status, 2, 'wrong browser file')
+    writeFileSync(report('browser-file-0.log'), viewport(focused.browserFiles[0]))
     assert.equal(check('record', '.runtime/local-ci/plan.json').status, 0)
     assert.deepEqual(JSON.parse(readFileSync(coverageFile, 'utf8')).checks, ['frontend-browser-files'])
     writeFileSync(join(root, '.runtime/local-ci/scope'), 'partial\n')
@@ -97,6 +105,28 @@ test('coverage binds the real Git diff, components and tested tree', () => {
     assert.equal(desktopRecord().status, 2, 'the desktop database-browser check must actually finish')
     writeFileSync(join(root, '.runtime/local-ci/core-learning-desktop-postgres.log'), 'DESKTOP_ONLY_MOBILE_NOT_RUN\n')
     writeFileSync(join(root, '.runtime/local-ci/summary.txt'), 'PASS core-learning-desktop-postgres (1s)\n')
+    assert.equal(desktopRecord().status, 2, 'a desktop marker alone is insufficient')
+    const suites = JSON.parse(readFileSync(new URL('../core-learning-suites.json', import.meta.url)))
+    const pg = [...suites['browser-postgres'], 'photo-page-agent.browser.postgres.integration.spec.ts',
+      'photo-page-agent-desktop-e2e.browser.postgres.integration.spec.ts']
+    const pgLog = files => writeFileSync(report('core-learning-desktop-postgres.log'),
+      files.map(file => viewport(file)).join('') + 'DESKTOP_ONLY_MOBILE_NOT_RUN\n')
+    pgLog(pg)
+    assert.equal(desktopRecord().status, 2, 'missing regular browser stage')
+    writeFileSync(report('summary.txt'), 'PASS browser (1s)\nPASS core-learning-desktop-postgres (1s)\n')
+    const files = [...new Set([...suites.browser.filter(f => !/^test\/mobile[-.]/i.test(f)), ...moduleBrowserTests('frontend-student-learning')])]
+    const honest = files.map(file => viewport(file)).join('')
+    for (const invalid of [viewport(files[0], { width:390 }), viewport(files[0], { actual:'mobile' }),
+      viewport(files[0], { hasTouch:true }), '    # Subtest: 宽度 390\n', '# XY_VIEWPORT {}\n']) {
+      writeFileSync(report('browser.log'), honest + invalid)
+      assert.equal(desktopRecord().status, 2, 'contradictory browser data must not prove mobile-not-run')
+    }
+    writeFileSync(report('browser.log'), honest.slice(honest.indexOf('\n') + 1))
+    assert.equal(desktopRecord().status, 2, 'one missing browser worker')
+    writeFileSync(report('browser.log'), honest)
+    pgLog(pg.slice(1))
+    assert.equal(desktopRecord().status, 2, 'one missing PG worker')
+    pgLog(pg)
     assert.equal(desktopRecord().status, 0)
     const desktopCoverage = JSON.parse(readFileSync(coverageFile, 'utf8'))
     assert.deepEqual(desktopCoverage.checks, ['desktop-only', 'mobile-not-run'])
@@ -162,4 +192,29 @@ test('focused configuration proof is bound to its actual changed group and passi
     writeFileSync(coverage,JSON.stringify({...proof,checks:['config-group:staging']}))
     assert.equal(run(process.execPath,[helper,'verify']).status,2,'cannot claim another group')
   } finally { rmSync(root,{recursive:true,force:true}) }
+})
+
+test('desktop proof binds TAP width children to their own file and checks result lines', async () => {
+  const { verifyDesktopViewports } = await import('../../frontend/test/desktop-cases.mjs')
+  const book = 'wrongbook-notebooks.browser.integration.spec.mjs'
+  const other = 'photo-page-order.browser.integration.spec.mjs'
+  const seen = (file, width) => '# XY_VIEWPORT ' + JSON.stringify({
+    file, target:'desktop', actual:'desktop', width, isMobile:false, hasTouch:false,
+  }) + '\n'
+  const parent = '# Subtest: 错题本切换订正状态后打开详情、关闭和刷新仍保留筛选\n'
+  const child = '    # Subtest: 宽度 1440\n    ok 1 - 宽度 1440\n'
+  const group = seen(other, 1440) + seen(book, 800) + seen(book, 1024)
+  const check = log => verifyDesktopViewports(log, [other, book])
+  const actual = group + seen(book, 1440) + parent + child
+  check(actual)
+  assert.throws(() => check(group + parent + child), /视口/)
+  assert.throws(() => check(group + seen(other, 1440) + parent + child), /视口/)
+  assert.throws(() => verifyDesktopViewports(seen(book, 800) + parent + child, [book]), /视口/)
+  for (const result of ['ok', 'not ok']) {
+    assert.throws(() => check(actual + '    ' + result + ' 2 - 宽度 390\n'), /混入非电脑端/)
+  }
+  assert.throws(() => check(actual.replace('ok 1 - 宽度 1440', 'ok 1 - 宽度 1024')), /宽度/)
+  assert.throws(() => check(actual.replace(parent, '')), /宽度/)
+  assert.throws(() => verifyDesktopViewports(actual, [other]), /宽度/)
+  assert.throws(() => check(actual + 'ok 3 - 父例结束\n' + child), /宽度/)
 })

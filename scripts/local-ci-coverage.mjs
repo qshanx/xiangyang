@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { changes } from './local-ci-plan.mjs'
-import { componentCovers, normalizeComponents } from './local-ci-modules.mjs'
+import { componentCovers, moduleBrowserTests, moduleComponents, normalizeComponents } from './local-ci-modules.mjs'
 import { revokedComponents, proofEnvironment, verifyCurrentProof, desktopModeDeclared, desktopProofMode } from './local-ci-proof.mjs'
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
@@ -40,6 +41,34 @@ try {
         if (!existsSync(log) || !existsSync(summary) || !readFileSync(log, 'utf8').includes('DESKTOP_ONLY_MOBILE_NOT_RUN') || !/^PASS core-learning-desktop-postgres \(\d+s\)$/m.test(readFileSync(summary, 'utf8'))) throw Error('桌面 CI 缺少实际通过的桌面数据库浏览器检查及手机未执行标记。')
       }
       if (plan.components?.includes('frontend-browser-files') && (!plan.browserFiles?.length || plan.browserFiles.some((_, i) => !existsSync(join(dirname(process.argv[3]), `browser-file-${i}.log`))))) throw Error('单文件 CI 缺少执行日志。')
+      if (plan.desktopOnly || plan.components?.includes('frontend-browser-files')) {
+        const { verifyDesktopViewports } = await import('../frontend/test/desktop-cases.mjs')
+        const report = dirname(process.argv[3])
+        const summary = readFileSync(join(report, 'summary.txt'), 'utf8')
+        const verifyStage = (stage, files) => {
+          if (!new RegExp(`^PASS ${stage} \\(\\d+s\\)$`, 'm').test(summary)) throw Error('缺少通过记录：' + stage)
+          verifyDesktopViewports(readFileSync(join(report, stage + '.log'), 'utf8'), files)
+        }
+        if (plan.components.includes('frontend-browser-files')) {
+          plan.browserFiles.forEach((file, index) => verifyStage('browser-file-' + index, [file]))
+        }
+        if (plan.desktopOnly) {
+          const suites = read(new URL('./core-learning-suites.json', import.meta.url))
+          const root = fileURLToPath(new URL('../', import.meta.url))
+          const modules = plan.components.filter(c => c.startsWith('frontend-') && moduleComponents.includes(c))
+          if (plan.components.includes('frontend')) verifyStage('browser', [
+            ...suites.browser.filter(file => !/^test\/mobile[-.]/i.test(file)), ...moduleBrowserTests('frontend-student-learning', root),
+          ])
+          if (modules.length) verifyStage('student-learning-browser', modules.flatMap(c => moduleBrowserTests(c, root)))
+          verifyStage('core-learning-desktop-postgres', [
+            ...suites['browser-postgres'], 'photo-page-agent.browser.postgres.integration.spec.ts',
+            'photo-page-agent-desktop-e2e.browser.postgres.integration.spec.ts',
+          ])
+          for (const file of readdirSync(report).filter(f => /^(?:frontend.*|.*browser.*)\.log$/.test(f))) {
+            verifyDesktopViewports(readFileSync(join(report, file), 'utf8'), [])
+          }
+        }
+      }
       const checks = plan.components?.includes('frontend-browser-files') ? ['frontend-browser-files'] : plan.releaseFlow && existsSync(join(dirname(process.argv[3]), 'release-flow.log')) ? ['release-flow'] : []
       if (plan.configGroup && existsSync(join(dirname(process.argv[3]), `config-${plan.configGroup}.log`))) {
         const required = changes(base, 'record-config-group')

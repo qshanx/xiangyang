@@ -1,3 +1,4 @@
+import { desktopRows, includeMobile } from './desktop-cases.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { mkdir } from 'node:fs/promises'
@@ -379,7 +380,7 @@ for (const { legacyLocal, recoveryButton, mobile } of [
  { legacyLocal: true, recoveryButton: '重试原请求', mobile: false },
  { legacyLocal: false, recoveryButton: '继续处理', mobile: false },
  { legacyLocal: true, recoveryButton: '继续处理', mobile: true },
-]) test(`upgrade recovery: ${mobile ? 'mobile with both pending notices' : legacyLocal ? 'legacy local retry' : 'server pending retry'} keeps safe discussion in the card`, { skip: !base || !chrome, timeout: 30000 }, async () => {
+].filter(({ mobile }) => includeMobile || !mobile)) test(`upgrade recovery: ${mobile ? 'mobile with both pending notices' : legacyLocal ? 'legacy local retry' : 'server pending retry'} keeps safe discussion in the card`, { skip: !base || !chrome, timeout: 30000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
  const browser=await puppeteer.launch({executablePath:chrome,headless:true,args:['--no-sandbox']})
  const sid='10551055-1055-4055-8055-105510551055',draft=legacyLocal?'独立重试草稿':''
@@ -930,7 +931,8 @@ for (const serverOnly of [false, true]) test('变式出题有进度，刷新后�
  } finally { await browser.close() }
 })
 
-for (const scenario of ['rapid', 'late', 'away', 'ungraded', 'other-round', 'wake', 'hanging', 'stop']) test('变式换题与追问恢复 · ' + scenario, { skip: !base || !chrome, timeout: 30000 }, async () => {
+const mobileScenarios = ['wake','hanging','stop']
+for (const scenario of ['rapid', 'late', 'away', 'ungraded', 'other-round', ...(includeMobile ? mobileScenarios : [])]) test('变式换题与追问恢复 · ' + scenario, { skip: !base || !chrome, timeout: 30000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
  let recording
@@ -938,7 +940,7 @@ for (const scenario of ['rapid', 'late', 'away', 'ungraded', 'other-round', 'wak
   const page = await browser.newPage()
   const sid = '15431543-1543-4543-8543-154315431546'
   const otherId = '15431543-1543-4543-8543-154315431547'
-  const mobile = ['wake','hanging','stop'].includes(scenario)
+  const mobile = mobileScenarios.includes(scenario)
   const evidence = process.env.PHOTO_CARD_EVIDENCE_DIR
   const shot = async name => {
    if (evidence) await page.screenshot({path:join(evidence,`practice-${scenario}-${name}.png`)})
@@ -1119,7 +1121,7 @@ test('电脑版解题等待判分时说明进度，收到结果后才解锁完�
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
  const sid = '11721172-1172-4172-8172-117211721172'
  try {
-  for (const [width, desktopPhotoSolve] of [[1440, true], [390, true], [1440, false]]) {
+  for (const [width, desktopPhotoSolve] of desktopRows([[1440, true], [390, true], [1440, false]])) {
    const page = await browser.newPage()
    await page.setViewport({ width, height: 900 })
    await page.evaluateOnNewDocument(() => {

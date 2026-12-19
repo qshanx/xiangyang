@@ -1,3 +1,4 @@
+import { includeMobile } from './desktop-cases.mjs'
 import assert from 'node:assert/strict'
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -121,13 +122,14 @@ test('the student coach generates a PNG, downloads the same bytes, reloads it an
     assert.equal(chats[0].content, textPrompt)
     assert.equal(generated.length, 2)
     assert.deepEqual(errors, [])
-    await page.setViewport({ width: 390, height: 844, isMobile: true })
-    await page.waitForFunction(() => ['生成图片', '发送'].every(label => {
-      const control = document.querySelector(`button[aria-label="${label}"]`)
-      const rect = control?.getBoundingClientRect()
-      return rect && rect.width > 0 && rect.left >= 0 && rect.right <= innerWidth
-    }))
-
+    if (includeMobile) {
+      await page.setViewport({ width: 390, height: 844, isMobile: true })
+      await page.waitForFunction(() => ['生成图片', '发送'].every(label => {
+        const control = document.querySelector(`button[aria-label="${label}"]`)
+        const rect = control?.getBoundingClientRect()
+        return rect && rect.width > 0 && rect.left >= 0 && rect.right <= innerWidth
+      }))
+    }
     enabled = false
     await Promise.all([
       page.waitForResponse(response => new URL(response.url()).pathname === '/api/student/generated-images/availability'),

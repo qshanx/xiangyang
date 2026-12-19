@@ -1,3 +1,4 @@
+import { includeMobile } from './desktop-cases.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
@@ -228,7 +229,7 @@ test('a same revision complete reference can be collected without a source edit'
   })
 })
 
-for (const field of ['title', 'userAnswer']) test(`final learning after ${field} edit accepts source-ready recheck and reuses answer-only work`, options, async () => {
+if (includeMobile) for (const field of ['title', 'userAnswer']) test(`final learning after ${field} edit accepts source-ready recheck and reuses answer-only work`, options, async () => {
   await withSourcePage('teacher', async (page, state) => {
     const correction = await page.waitForSelector('.correction-toggle:not(:disabled)', { visible: true })
     await correction.press('Enter')
@@ -349,7 +350,7 @@ test('cancelled, unsolvable and missing reference tasks keep unedited collection
 })
 
 
-test('mobile follow-up uses one stage row and keeps practice, chat and return on the same question', options, async () => {
+if (includeMobile) test('mobile follow-up uses one stage row and keeps practice, chat and return on the same question', options, async () => {
   await withSourcePage('solve', async (page, state) => {
     const followup = await page.waitForSelector('.mobile-solve footer .primary:not(:disabled)')
     assert.equal(await followup.evaluate(button => button.textContent.trim()), '追问本题')
@@ -405,7 +406,7 @@ test('mobile follow-up uses one stage row and keeps practice, chat and return on
   }, 390)
 })
 
-test('mobile wrong-book follow-up returns to the same question and original notebook', options, async () => {
+if (includeMobile) test('mobile wrong-book follow-up returns to the same question and original notebook', options, async () => {
   const wrongBook = '/student/wrong-book?notebook=7'
   await withSourcePage('collect', async (page, state) => {
     const ask = await page.waitForSelector('.mobile-solve footer .primary:not(:disabled)')
@@ -423,7 +424,7 @@ test('mobile wrong-book follow-up returns to the same question and original note
   }, 390, undefined, wrongBook)
 })
 
-test('mobile question crops keep their proportions and place the explanation below a compact preview', options, async () => {
+if (includeMobile) test('mobile question crops keep their proportions and place the explanation below a compact preview', options, async () => {
   await withSourcePage('solve', async (page, state) => {
     const candidate = state.batch.candidates[0]
     const pageId = state.batch.pages[0].id
@@ -451,7 +452,7 @@ test('mobile question crops keep their proportions and place the explanation bel
   }, 390)
 })
 
-test('mobile results show a figure once when its entire crop is already inside the question crop', options, async () => {
+if (includeMobile) test('mobile results show a figure once when its entire crop is already inside the question crop', options, async () => {
   await withSourcePage('solve', async (page, state) => {
     const candidate = state.batch.candidates[0]
     const pageId = state.batch.pages[0].id
@@ -470,7 +471,7 @@ test('mobile results show a figure once when its entire crop is already inside t
   }, 390)
 })
 
-test('mobile preview merges overlapping crops without losing the part beyond the question edge', options, async () => {
+if (includeMobile) test('mobile preview merges overlapping crops without losing the part beyond the question edge', options, async () => {
   await withSourcePage('solve', async (page, state) => {
     const candidate = state.batch.candidates[0]
     const pageId = state.batch.pages[0].id
@@ -524,7 +525,7 @@ test('mobile preview merges overlapping crops without losing the part beyond the
   }, 390)
 })
 
-test('mobile preview keeps a source in the empty corner of an overlap group separate', options, async () => {
+if (includeMobile) test('mobile preview keeps a source in the empty corner of an overlap group separate', options, async () => {
   await withSourcePage('solve', async (page, state) => {
     const candidate = state.batch.candidates[0]
     const pageId = state.batch.pages[0].id
@@ -560,7 +561,7 @@ test('mobile preview keeps a source in the empty corner of an overlap group sepa
   }, 390)
 })
 
-test('mobile preview merges an overlap chain while keeping an independent figure separate', options, async () => {
+if (includeMobile) test('mobile preview merges an overlap chain while keeping an independent figure separate', options, async () => {
   await withSourcePage('solve', async (page, state) => {
     const candidate = state.batch.candidates[0]
     const pageId = state.batch.pages[0].id
@@ -594,7 +595,7 @@ test('mobile preview merges an overlap chain while keeping an independent figure
   }, 390)
 })
 
-for (const budget of ['expired', 'active', 'expired since opening']) {
+if (includeMobile) for (const budget of ['expired', 'active', 'expired since opening']) {
   test(`mobile locate retries the same page when its budget is ${budget}`, options, async () => {
     await withSourcePage('solve', async (page, state) => {
       assert.equal(await page.$('.mobile-solve .numbers button'), null)

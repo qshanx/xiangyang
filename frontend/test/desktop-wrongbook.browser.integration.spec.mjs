@@ -1,3 +1,4 @@
+import { includeMobile } from './desktop-cases.mjs'
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -118,6 +119,7 @@ test('桌面错题分页限制题卡渲染并保留筛选、详情、收藏和�
     await chooseFilterOption('.knowledge-point-picker', '整式')
     await assertPage(1, 24, 28)
 
+    if (!includeMobile) return
     await page.setViewport({ width: 390, height: 850 })
     await page.goto(base + '/student/wrong-book?book=list&status=pending')
     await page.waitForSelector(rows, { visible: true })

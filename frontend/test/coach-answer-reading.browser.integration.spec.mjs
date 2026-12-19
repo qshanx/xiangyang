@@ -1,3 +1,4 @@
+import { includeMobile } from './desktop-cases.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import puppeteer from 'puppeteer-core'
@@ -198,16 +199,18 @@ for (const wrong of [false, true]) {
       assert.equal(await page.$$eval(root + ' .answer-pair', nodes => nodes.length), 1)
     }
     await assertDesktop()
-    await page.evaluate(() => {
-      navigator.clipboard.writeText = () => new Promise((_, reject) => { window.rejectCopy = reject })
-    })
-    await page.click(copy)
-    await resize(768, 840)
-    await page.evaluate(() => window.rejectCopy(new DOMException('denied', 'NotAllowedError')))
-    await assertOriginal()
-    await page.reload()
-    await page.waitForSelector(root + ' table', { visible: true })
-    await assertOriginal()
+    if (includeMobile) {
+      await page.evaluate(() => {
+        navigator.clipboard.writeText = () => new Promise((_, reject) => { window.rejectCopy = reject })
+      })
+      await page.click(copy)
+      await resize(768, 840)
+      await page.evaluate(() => window.rejectCopy(new DOMException('denied', 'NotAllowedError')))
+      await assertOriginal()
+      await page.reload()
+      await page.waitForSelector(root + ' table', { visible: true })
+      await assertOriginal()
+    }
     await resize(769, 840)
     await assertDesktop()
     await resize(900, 500)

@@ -1,3 +1,4 @@
+import { includeMobile } from './desktop-cases.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 const base = process.env.TEST_BASE_URL, chrome = process.env.CHROME_EXECUTABLE_PATH
@@ -7,7 +8,7 @@ async function waitForUpload(getUpload) {
  assert.ok(getUpload(), 'upload request did not arrive')
 }
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jJ1sAAAAASUVORK5CYII='
-test('consecutive coordinate edits retain region 2 after each saved batch response', { skip: !base || !chrome, timeout: 25000 }, async () => {
+if (includeMobile) test('consecutive coordinate edits retain region 2 after each saved batch response', { skip: !base || !chrome, timeout: 25000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
  const material = { pageId: 'p1', role: 'material', rect: { x: 10, y: 20, width: 100, height: 110 } }
@@ -90,7 +91,7 @@ test('adding a sorted-first region selects the new candidate and leaves four ori
  } finally { await browser.close() }
 })
 
-test('splitting a merged automatic frame replaces it with two editable successor frames', { skip: !base || !chrome, timeout: 25000 }, async () => {
+if (includeMobile) test('splitting a merged automatic frame replaces it with two editable successor frames', { skip: !base || !chrome, timeout: 25000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
  const merged = { id: 'merged', revision: 1, status: 'located', selected: true, wrongQuestionId: null, card: { title: '两道待拆分题', type: 'short_answer', subject: '数学', userAnswer: '', options: [] }, regions: [{ pageId: 'p1', rect: { x: 100, y: 200, width: 300, height: 400 } }] }

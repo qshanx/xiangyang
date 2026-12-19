@@ -206,7 +206,7 @@ test('prepared PostgreSQL browser mode creates isolated schemas without rerunnin
     for (const directory of ['scripts', 'backend', 'bin']) mkdirSync(join(root, directory), { recursive: true })
     put('scripts/run-core-learning-ci.sh', readFileSync(new URL('../run-core-learning-ci.sh', import.meta.url)))
     const log = join(root, 'commands.log')
-    put('bin/node', '#!/bin/sh\nprintf "node:%s\\n" "$*" >> "$CORE_FIXTURE_LOG"\ncase "$1" in -p) echo 22;; -e) echo 55451;; --test) printf "photo-db:%s\\n" "$PHOTO_AGENT_BROWSER_DATABASE_URL" >> "$CORE_FIXTURE_LOG"; [ "${FAIL_PHOTO_BROWSER:-}" != 1 ];; esac\n')
+    put('bin/node', '#!/bin/sh\nprintf "node:%s\\n" "$*" >> "$CORE_FIXTURE_LOG"\ncase "$1" in -p) echo 22;; -e) echo 55451;; --test) if [ "$2" = --import ]; then [ "$PHOTO_AGENT_DESKTOP_ONLY" = 1 ] || exit 9; fi; printf "photo-db:%s\\n" "$PHOTO_AGENT_BROWSER_DATABASE_URL" >> "$CORE_FIXTURE_LOG"; [ "${FAIL_PHOTO_BROWSER:-}" != 1 ];; esac\n')
     for (const command of ['npm', 'initdb', 'pg_ctl', 'createdb']) {
       put(`bin/${command}`, `#!/bin/sh\nprintf '${command}:%s\\n' "$*" >> "$CORE_FIXTURE_LOG"\n`)
     }
@@ -224,7 +224,7 @@ test('prepared PostgreSQL browser mode creates isolated schemas without rerunnin
     assert.match(browserOnly, /createdb:.* photo_agent_browser_test/)
     assert.match(browserOnly, /schema:postgresql:\/\/conversation_test@127\.0\.0\.1:55451\/photo_agent_browser_test prisma db push --skip-generate/)
     assert.match(browserOnly, /photo-db:postgresql:\/\/conversation_test@127\.0\.0\.1:55451\/photo_agent_browser_test/)
-    assert.deepEqual(browserOnly.split('\n').filter(line => line.startsWith('node:--test')), ['node:--test --require ts-node/register test/photo-page-agent.browser.postgres.integration.spec.ts'])
+    assert.deepEqual(browserOnly.split('\n').filter(line => line.startsWith('node:--test')), ['node:--test --import ../frontend/test/desktop-viewport.mjs --require ts-node/register test/photo-page-agent.browser.postgres.integration.spec.ts'])
     assert.doesNotMatch(browserOnly, /npm:|run-core-learning-tests\.mjs|browser:browser agent-db:/)
     assert.match(browserOnly, /pg_ctl:.*-m fast -w stop/)
     put('commands.log', '')
@@ -235,6 +235,11 @@ test('prepared PostgreSQL browser mode creates isolated schemas without rerunnin
     assert.match(complete, /node:--test scripts\/test\/core-learning-/)
     assert.match(complete, /browser:browser agent-db:/)
     assert.match(complete, /browser:browser-postgres agent-db:/)
+    put('commands.log', '')
+    result = run('--prepared-desktop-browser-postgres')
+    assert.equal(result.status, 0, result.stderr)
+    assert.match(result.stdout, /DESKTOP_ONLY_MOBILE_NOT_RUN/)
+    assert.equal(readFileSync(log, 'utf8').split('\n').filter(line => line.startsWith('node:--test --import ../frontend/test/desktop-viewport.mjs')).length, 2)
     for (const failure of ['FAIL_SCHEMA', 'FAIL_BROWSER', 'FAIL_PHOTO_BROWSER']) {
       put('commands.log', '')
       result = run('--prepared-browser-postgres', { [failure]: '1' })
@@ -280,7 +285,15 @@ async function moduleBrowserFixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'core-module-browser-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   mkdirSync(join(root, 'scripts'), { recursive: true })
+  // This suite exercises the scheduler with synthetic test workers, without Chrome.
   mkdirSync(join(root, 'frontend/test'), { recursive: true })
+  copyFileSync(new URL('../../frontend/test/desktop-cases.mjs', import.meta.url), join(root, 'frontend/test/desktop-cases.mjs'))
+  writeFileSync(join(root, 'frontend/test/desktop-viewport.mjs'), `
+    import { basename } from 'node:path'
+    if (process.env.NODE_TEST_CONTEXT) console.log('XY_VIEWPORT ' + JSON.stringify({
+      file: basename(process.argv[1]), target:'desktop', actual:'desktop', width:1440, isMobile:false, hasTouch:false,
+    }))
+  `)
   for (const file of ['run-core-learning-tests.mjs', 'local-ci-modules.mjs', 'local-ci-frontend-suites.json']) {
     copyFileSync(new URL('../' + file, import.meta.url), join(root, 'scripts', file))
   }
@@ -438,4 +451,25 @@ test('browser test child does not inherit CI selection or desktop markers', t =>
     for (const k of keys) process.env[k] = 'fixture'
     assert.equal(runTests(['--test', '--test-reporter=tap', file], { cwd:root, name:'browser' }).success, true)
   } finally { for (const k of keys) prior[k] === undefined ? delete process.env[k] : process.env[k] = prior[k] }
+})
+
+test('wrongbook status filtering registers only the desktop child before opening a page', () => {
+  const probe = `
+    import { registerHooks } from 'node:module'
+    const cases = []
+    globalThis.collect = (name, options, fn) => cases.push({ name, fn })
+    registerHooks({ resolve(specifier, context, next) {
+      if (!['node:test', 'puppeteer-core'].includes(specifier)) return next(specifier, context)
+      const stub = specifier === 'node:test' ? 'export default globalThis.collect'
+        : 'export default { launch: async () => ({ close() {}, newPage() { throw Error("inventory only") } }) }'
+      return { shortCircuit: true, url: 'data:text/javascript,' + encodeURIComponent(stub) }
+    } })
+    await import('${new URL('../../frontend/test/wrongbook-notebooks.browser.integration.spec.mjs', import.meta.url).href}')
+    const children = []
+    await cases.find(c => c.name.includes('切换订正状态')).fn({ test: name => children.push(name) })
+    console.log(JSON.stringify(children))
+  `
+  const result = childProcess.spawnSync(process.execPath, ['--input-type=module', '-e', probe], { encoding:'utf8' })
+  assert.equal(result.status, 0, result.stderr)
+  assert.deepEqual(JSON.parse(result.stdout), ['宽度 1440'])
 })

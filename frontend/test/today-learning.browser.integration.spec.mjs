@@ -1,3 +1,4 @@
+import { includeMobile } from './desktop-cases.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
@@ -368,7 +369,7 @@ test('课程已绑定教材但无知识点时仍可进入，共享会话切换�
  }finally{await browser.close()}
 })
 
-if (process.env.XIANGYANG_VERIFY_MOBILE_TODAY_RETURN === '1') test('手机从今日安排进入错题辅导，返回后重新读取待订正摘要', {
+if (includeMobile && process.env.XIANGYANG_VERIFY_MOBILE_TODAY_RETURN === '1') test('手机从今日安排进入错题辅导，返回后重新读取待订正摘要', {
  skip: !base || !chrome,
  timeout: 45000,
 }, async () => {

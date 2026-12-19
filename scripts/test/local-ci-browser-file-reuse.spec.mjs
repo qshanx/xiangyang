@@ -17,6 +17,15 @@ test('real browser runner executes only the remaining file after a matching sing
   for (const name of ['local-ci-modules.mjs','run-core-learning-tests.mjs']) {
     mkdirSync(join(root,'scripts'), {recursive:true}); copyFileSync(new URL('../'+name,import.meta.url), join(root,'scripts',name))
   }
+  // This suite exercises the scheduler with synthetic test workers, without Chrome.
+  mkdirSync(join(root, 'frontend/test'), { recursive: true })
+  copyFileSync(new URL('../../frontend/test/desktop-cases.mjs', import.meta.url), join(root, 'frontend/test/desktop-cases.mjs'))
+  writeFileSync(join(root, 'frontend/test/desktop-viewport.mjs'), `
+    import { basename } from 'node:path'
+    if (process.env.NODE_TEST_CONTEXT) console.log('XY_VIEWPORT ' + JSON.stringify({
+      file: basename(process.argv[1]), target:'desktop', actual:'desktop', width:1440, isMobile:false, hasTouch:false,
+    }))
+  `)
   const names = ['photo-one.browser.integration.spec.mjs','photo-two.browser.integration.spec.mjs']
   put('scripts/core-learning-suites.json', JSON.stringify({frontend:names.map(n=>'test/'+n),browser:names.map(n=>'test/'+n)}))
   put('scripts/local-ci-frontend-suites.json', JSON.stringify({protectedBrowser:[], parentOnlyBrowser:['desktop-wrongbook.browser.integration.spec.mjs'], standaloneBrowser:[], components:{'frontend-photo-study':{sources:[],tests:[],browser:names}}}))
