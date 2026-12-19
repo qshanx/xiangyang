@@ -33,6 +33,8 @@
 | LESSON-012 | 默认值保留显式选择 | 候选 | 1× |
 | LESSON-013 | 恢复行为先确认历史基准 | 候选 | 1× |
 | LESSON-014 | 流式超时区分进展与停滞 | 候选 | 1× |
+| LESSON-015 | 先确认测试跑在预期环境里 | 候选 | 1× |
+| LESSON-016 | 重跑前先看哪些输入变了 | 候选 | 1× |
 
 <a id="lesson-001"></a>
 
@@ -249,6 +251,64 @@
 2026-11-12 复查 [a1e3aa0d](https://github.com/qshanx/xiangyang/commit/a1e3aa0df16ae0eb9270013c1cacc1b5528a057c)及后续 [7161bdc3](https://github.com/qshanx/xiangyang/commit/7161bdc34929d7416ab37bcf6809ccca14273bbd)：持续输出的 AI 教练回答仍会受固定时间上限截断。后续修复覆盖 Agent runner、HTTP adapter、网关和浏览器，区分正文／工具进展与空心跳，并保留工具预算及取消。这是同一问题链的补全，只记一次。
 
 证据：上述提交含前端超时、runner、gateway 及持久化测试，检查有进展的长流继续、无进展退出和主动取消。近期对话另有未取得服务端日志的线上断流，未证明同因，未并入本条；这些历史测试也不能代替那次线上故障的验收。
+
+## 测试环境与结果复用
+
+两条候选均于 2026-12-12（北京时间）首次复盘，各计一个发现日。下列修正和后续复验不另计。候选只供排查，不新增审核门禁。
+
+<a id="lesson-015"></a>
+
+### LESSON-015｜先确认测试跑在预期环境里
+
+新工作区启动失败时，先区分配置、依赖和监听权限。[启动故障记录](https://github.com/qshanx/xiangyang/issues/1495#issuecomment-7627319376)中，测试误读本地开关与缺少依赖是两个问题。[离线对照](https://github.com/qshanx/xiangyang/issues/1085#issuecomment-7642727532)另证实，锁文件和安装记录未变时，旧检查在整包或入口文件缺失后仍报告可复用。该对照不能反推历史缺包的原因。
+
+**Done right**　隔离启动配置，再核对安装记录所列文件并实际加载依赖。[#1501](https://github.com/qshanx/xiangyang/pull/1501) 修正后，两种缺失均拒绝复用，重装可恢复加载，[完整安装仍能复用](https://github.com/qshanx/xiangyang/issues/1085#issuecomment-7642997303)。安装检查通过后仍要重走原失败步骤。
+
+<a id="lesson-016"></a>
+
+### LESSON-016｜重跑前先看哪些输入变了
+
+同一代码树再次执行时，先区分强制检查、有效输入变化和缓存未命中。[#1501 合入后的配置报告](https://github.com/qshanx/xiangyang/issues/1085#issuecomment-7643345807)仍为 `external-input`。仅凭这个原因码无法确定具体变量。复用整次提交证明时，若根本没进入配置阶段，也不能算作该阶段命中。
+
+**Done right**　先核对测试进程实际接收的输入。配置脚本已清除的发布参数不影响测试。[#1503 的复验](https://github.com/qshanx/xiangyang/issues/1085#issuecomment-7644071517)进一步确认，只有缺少 `GIT_CONFIG_COUNT` 时才可忽略残留编号项。有效的外部配置仍阻止复用，仓库内技能链接的目标内容变化仍触发重跑。
+
+[#1503 合入首轮](https://github.com/qshanx/xiangyang/issues/1085#issuecomment-7644370753)只证实配置结果已存储。同版另一次本地对照中，两轮计划和环境指纹一致，第二轮 `reused / hit` 的来源日志指回第一轮。[#1530 的后续实测](https://github.com/qshanx/xiangyang/issues/1085#issuecomment-7668844909)也记录了配置命中，归档和隔离数据库检查仍各自执行。两次对照均不能推断其他组件的复用效果。
+
+<details>
+<summary>维护这两条经验时单独核对编号、状态和来源</summary>
+
+在要核对的版本根目录执行。两条各输出一次“通过”。检查只读本地文件，不访问链接，也不接入业务 PR。
+
+```bash
+node --input-type=module <<'NODE'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+const path = 'docs/agents/pr-review-lessons-evidence.md'
+const [short, source] = ['LESSONS.md', path].map(p => readFileSync(p, 'utf8').split(/\r?\n/))
+function unique(lines, token) {
+  const hits = lines.filter(line => line.includes(token))
+  assert.equal(hits.length, 1, `缺失或重复 ${token}`)
+  return hits[0]
+}
+for (const [num, comment] of [['015', '7642727532'], ['016', '7644370753']]) {
+  const id = `LESSON-${num}`
+  const anchor = id.toLowerCase()
+  const [, , title, status] = unique(source, `| ${id} |`).split('|').map(s => s.trim())
+  assert.ok(title && status === '候选', `${id} 标题或状态异常`)
+  const line = unique(short, id)
+  assert.ok(line.startsWith(`**${title}。**`) && line.endsWith(`[${id} · ${status}](${path}#${anchor})`), id)
+  const tag = unique(source, `id="${anchor}"`)
+  const i = source.indexOf(unique(source, `### ${id}｜`))
+  assert.equal(tag, `<a id="${anchor}"></a>`)
+  assert.deepEqual(source.slice(i - 2, i + 1), [tag, '', `### ${id}｜${title}`])
+  const section = source.slice(i + 1).join('\n').split(/^(?:#{1,6}\s|<details\b)/m, 1)[0]
+  assert.ok(section.includes(`](https://github.com/qshanx/xiangyang/issues/1085#issuecomment-${comment})`), `${id} 来源异常`)
+  console.log(`${id} 通过`)
+}
+NODE
+```
+
+</details>
 
 ## 2026-11-12 本轮回查范围与续查位置
 
