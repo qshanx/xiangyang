@@ -527,6 +527,67 @@
       }
       .answer-data .xy-bar .xy-entry svg { grid-column: 2; grid-row: 1; }
       .answer-data .xy-bar .xy-amount-label { grid-column: 3; justify-self: end; }
+      figure.xy-plot.answer-scores {
+        padding: 0;
+        border: 0;
+        .xy-caption {
+          gap: 4px 12px;
+          justify-content: flex-start;
+          align-items: center;
+          margin: 0 0 6px;
+          font-size: var(--prose-table);
+        }
+        .answer-table-tools { margin: 0 0 0 auto; font-weight: var(--prose-weight); }
+        .answer-table-tools button:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }
+        table.answer-table { margin: 0; }
+        table.answer-table.xy-auto-table :is(th,td) {
+          min-width: 5em;
+          padding: 10px clamp(8px, 2cqi, 16px);
+          border-left: 0;
+          vertical-align: middle;
+        }
+        table.answer-table.xy-auto-table th {
+          color: var(--color-text-regular);
+          background: #f2f6fc;
+        }
+        td:has(> .answer-score) { width: 1%; }
+        .answer-score {
+          display: grid;
+          grid-template-columns: clamp(4.5em, 20cqi, 11em) minmax(max-content, 1fr);
+          gap: 12px;
+          align-items: center;
+          text-align: right;
+          white-space: nowrap;
+          font-weight: var(--prose-heading);
+        }
+        .answer-score svg {
+          display: block;
+          width: 100%;
+          height: 9px;
+          fill: var(--color-primary);
+          background: #e6eef8;
+          border-radius: 3px;
+        }
+        &.answer-plain .answer-score svg { display: none; }
+        &.answer-plain .answer-score { display: block; }
+      }
+      .xy-compare:has(.answer-term) {
+        gap: 16px;
+        .xy-card {
+          border-color: #dce6f3;
+          background: #f7faff;
+          padding: 12px 16px;
+        }
+        .answer-term {
+          display: block;
+          color: var(--color-secondary-dark);
+          font-size: var(--prose-h4);
+          line-height: 1.4;
+          font-weight: var(--prose-bold);
+          margin-bottom: calc(6px + var(--term-offset, 0px));
+          text-wrap: balance;
+        }
+      }
       .xy-compare:has(.katex-display) {
         display: flex;
         flex-wrap: wrap;

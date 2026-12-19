@@ -7,10 +7,10 @@ const definitions = '- **平移**：整体移动，方向不变。\n- **旋转**
 const table = '| 物体 | 判断 | 理由 |\n| --- | --- | --- |\n| 推拉窗 | 平移 | 直线移动 |\n| 指针 | 旋转 | 绕中心 |\n| 风车 | 旋转 | 绕轴 |\n| 电梯 | 平移 | 上下移动 |'
 const answer = definitions + '\n\n' + table
 
-async function loadSession(page, messages, wrong = false) {
+async function loadSession(page, messages, wrong = false, readAloud) {
   let allowed = true
   await page.setRequestInterception(true)
-  page.on('request', req => {
+  page.on('request', async req => {
     const path = new URL(req.url()).pathname
     if (!path.startsWith('/api/')) return void req.continue()
     const serverTime = Date.now()
@@ -22,7 +22,7 @@ async function loadSession(page, messages, wrong = false) {
     if (path.endsWith('/available-ai-models')) data = [model]
     if (path.endsWith('/chat-sessions')) data = [{id:1,title:'图形运动',selectedModel:model,selectedKbIds:'[]',updatedAt:'2026-12-17T00:00:00Z'}]
     if (path.endsWith('/messages')) data = messages
-    if (path.includes('/read-aloud-blocks')) data = {blocks:[{id:'line-1',displayText:'She is drawing a map.',text:'She is drawing a map.'}]}
+    if (path.includes('/read-aloud-blocks')) data = {blocks:await readAloud ?? [{id:'line-1',displayText:'She is drawing a map.',text:'She is drawing a map.'}]}
     if (path.endsWith('/coaching')) data = {
       wrongQuestionId:1, question:{title:'比较这几科的成绩',userAnswer:'还没想好',options:[],subject:'数学'}, messages:[],
       conversation:{sessionId:'synthetic',revision:1,stage:'explain',drafts:{},collection:{status:'idle',through:0},messages},
@@ -299,5 +299,156 @@ for (const wrong of [false, true]) {
     await page.waitForFunction(() => !document.querySelector('.xy-bar, .xy-table, .xy-list, .xy-compare'))
     assert.equal(await page.$$eval('.assistant tbody tr', rows => rows.length),4)
     assert.equal(await page.$$eval(root + ' .inline-read-aloud', buttons => buttons.length),1,'撤权重绘后保留对应句的一个朗读入口')
+  })
+}
+
+for (const wrong of [false, true]) {
+  test((wrong ? '错题教练' : '学习教练') + ' · 已核对成绩与评语同行，比较概念分层，切换和复制不改原文', {skip, timeout:30000}, async t => {
+    const {default:puppeteer} = await import('puppeteer-core')
+    const browser = await puppeteer.launch({executablePath:process.env.CHROME_EXECUTABLE_PATH,headless:true,args:['--no-sandbox']})
+    t.after(() => browser.close())
+    const page = await browser.newPage()
+    page.setDefaultTimeout(8000)
+    await page.setViewport({width:1440,height:900})
+    await page.evaluateOnNewDocument(() => {
+      localStorage.setItem('xy-token','synthetic')
+      localStorage.setItem('xy-role','student')
+      localStorage.setItem('xy-student-style-theme','smart-blue')
+      navigator.clipboard.writeText = async text => { window.copied = text }
+    })
+    const input = '语文107分，化学68分，数学80.5分，科学实验0分，我该怎么复习？'
+    const scores = '| 说明 | 科目 | 分数 |\n| --- | --- | --- |\n| 回顾实验 | 科学实验 | 0 |\n| 复习基础 | 化学 | **68** |\n| 温习错题 | 数学 | 80.5 |\n| 保持 | 语文 | 107 |'
+    const compare = (first,second) => [
+      "[xy1-c]: #xy '{\"type\":\"cards\",\"kind\":\"contrast\",\"layout\":\"compare\"}'",
+      first, '---', second, '[xy1-c-end]: #xy',
+    ].join('\n\n')
+    const items = [
+      [input, scores],
+      [question, compare('**平移（窗扇）**：保持**朝向**。', '**旋转（指针）：**绕中心转。')],
+      [input + '只要表格，不需要图。', scores],
+      [input, scores.replace('**68**','58')],
+      [question, compare('**观察**窗扇。','**旋转**：围绕中心发生。')],
+      [question, definitions],
+      [question, compare('**直线平移和曲线运动的关系（推拉窗）**：保持朝向。','**旋转**：方向随时间变化。')],
+      [question, compare('\\*\\*平移：\\*\\*保持方向。', '**旋转**：绕中心转。')],
+    ]
+    const messages = items.flatMap(([q,a],i) => [
+      {stage:'explain',status:'complete',id:'u'+i,role:'user',requestId:'r'+i,content:q},
+      {stage:'explain',status:'complete',id:'a'+i,role:'assistant',replyTo:'u'+i,content:a},
+    ])
+    const revoke = await loadSession(page,messages,wrong)
+    const selector = '.assistant .coach-prose'
+    const check = async () => {
+      await page.waitForSelector(selector + ' .xy-bar')
+      const detail = await page.$$eval(selector, nodes => nodes.map(el => ({
+        bars:el.querySelectorAll('td svg[aria-hidden="true"]').length,
+        headings:[...el.querySelectorAll('.answer-term')].map(n => n.textContent),
+      })))
+      assert.deepEqual(detail.map(d => d.bars),[4,0,0,0,0,0,0,0], '仅合并已核对并允许绘图的表格')
+      assert.deepEqual(detail.map(d => d.headings),[[],['平移（窗扇）：','旋转（指针）：'],[],[],[],['平移：','旋转：'],
+        ['直线平移和曲线运动的关系（推拉窗）：','旋转：'],[]])
+      assert.match(await page.$$eval(selector, els => els.at(-1).textContent), /\*\*平移：\*\*保持方向/)
+      assert.deepEqual(await page.$$eval('.xy-compare:first-child .xy-card', nodes => nodes.slice(0,2).map(n=>n.textContent.trim())),
+        ['平移（窗扇）：保持朝向。','旋转（指针）：绕中心转。'])
+      assert.equal(await page.$eval('.answer-term', n => getComputedStyle(n).display), 'block')
+      assert.match(await page.$eval('.xy-bar figcaption', n => n.innerText), /0[–—]107 分.*本组最高/)
+      const shape = await page.$$eval('td svg', nodes => nodes.map(n => [
+        Math.round(n.getBoundingClientRect().x), n.clientWidth, Number(n.querySelector('rect').getAttribute('width')),
+      ]))
+      assert.ok(shape.every(([x,w],i) => x === shape[0][0] && w === shape[0][1] && w > 40 &&
+        Math.abs(shape[i][2]-[0,68,80.5,107][i]/107*100)<1e-6))
+      assert.equal(await page.$eval('.xy-bar table', n => n.scrollWidth <= n.clientWidth + 1),true)
+    }
+    await check()
+    const toggle = await page.waitForSelector('button[aria-label="只看表格"]')
+    await toggle.focus()
+    await page.keyboard.press('Enter')
+    assert.equal(await page.$eval('td svg', el => el.clientWidth),0)
+    assert.equal(await page.evaluate(() => document.activeElement.textContent),'显示条形图')
+    await page.keyboard.press('Space')
+    await check()
+    await page.click('button[aria-label="复制表格"]')
+    assert.equal(await page.evaluate(()=>window.copied),'说明\t科目\t分数\n回顾实验\t科学实验\t0\n复习基础\t化学\t68\n温习错题\t数学\t80.5\n保持\t语文\t107')
+    await page.reload()
+    await check()
+    for (const width of [1024,1440]) {
+      await page.setViewport({width,height:900})
+      const starts = await page.$$eval(selector, async nodes => {
+        // Sample after one layout and ResizeObserver delivery, on both shrink and expand.
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        return [...nodes[6].querySelectorAll('.xy-card')].map(card => {
+          const range = new Range()
+          range.selectNodeContents(card.querySelector('p').lastChild)
+          return Math.round(range.getBoundingClientRect().top)
+        })
+      })
+      assert.equal(starts.length,2)
+      assert.equal(starts[0],starts[1], '一边标题换行或恢复单行时，两边解释仍然对齐')
+    }
+    const theme = style => page.$eval('[data-student-garden]', (n,s) => { n.dataset.studentStyle = s },style)
+    await theme('garden')
+    await page.waitForFunction(() => !document.querySelector('td svg, .answer-term, button[aria-label="只看表格"]'))
+    assert.equal(await page.$$eval('.xy-graphic .xy-entry svg', n => n.length),4)
+    await theme('smart-blue')
+    await check()
+    await revoke()
+    await page.waitForFunction(() => !document.querySelector('.xy-bar, .answer-term, button[aria-label="只看表格"]'))
+    assert.equal(await page.$$eval('.assistant tbody tr', rows => rows.length),12)
+  })
+
+  test((wrong ? '错题教练' : '学习教练') + ' · 英文对比卡保留整句朗读，时间和长分数不拆不遮', {skip, timeout:30000}, async t => {
+    const {default:puppeteer} = await import('puppeteer-core')
+    const browser = await puppeteer.launch({executablePath:process.env.CHROME_EXECUTABLE_PATH,headless:true,args:['--no-sandbox']})
+    t.after(() => browser.close())
+    const page = await browser.newPage()
+    page.setDefaultTimeout(8000)
+    await page.setViewport({width:1440,height:900})
+    await page.evaluateOnNewDocument(() => {
+      localStorage.setItem('xy-token','synthetic')
+      localStorage.setItem('xy-role','student')
+      localStorage.setItem('xy-student-style-theme','smart-blue')
+      navigator.clipboard.writeText = async () => { throw Error('请手动复制') }
+    })
+    const sentences = ['一般现在时：She goes to school every day.', '现在进行时：She is going to school now.', 'She is drawing a map.']
+    const items = [
+      ['一般现在时和现在进行时有什么区别？',sentences.join('\n\n')],
+      ['这两个时刻分别在做什么？',["[xy1-t]: #xy '{\"type\":\"cards\",\"kind\":\"contrast\",\"layout\":\"compare\"}'",
+        '上午8:30到校。','---','下午4:20放学。','[xy1-t-end]: #xy'].join('\n\n')],
+      ['化学123456.1234分，科学实验0分，美术3.3分，我先看哪科？',
+        '| 科目 | 得分 | 建议 |\n| --- | --- | --- |\n| 美术 | 3.3分 | 练习 |\n| 化学 | 123456.1234分 | 对照目标 |\n| 科学实验 | 0分 | 复习 |'],
+    ]
+    const messages = items.flatMap(([q,a],i) => [
+      {stage:'explain',status:'complete',id:'u'+i,role:'user',requestId:'r'+i,content:q},
+      {stage:'explain',status:'complete',id:'a'+i,role:'assistant',replyTo:'u'+i,content:a,createdAt:'2026-12-15T00:00:00Z'},
+    ])
+    let release
+    const blocks = new Promise(resolve=>{release=resolve})
+    await loadSession(page,messages,wrong,blocks)
+    await page.waitForSelector('.xy-contrast .answer-term')
+    release(sentences.map((displayText,i)=>({id:'line-'+i,displayText,text:displayText.split('：').at(-1)})))
+    for (const width of [1440,1024]) {
+      await page.setViewport({width,height:900})
+      await page.waitForSelector('.coach-prose > p .inline-read-aloud')
+      await page.waitForSelector('.answer-score')
+      const check = await page.evaluate(() => {
+        const [english,time] = document.querySelectorAll('.xy-compare')
+        const values = [...document.querySelectorAll('.answer-score > span')]
+        return {
+          speakers:english.querySelectorAll('p .inline-read-aloud').length,
+          terms:english.querySelectorAll('p .answer-term').length,
+          timeLabels:time.querySelectorAll('.answer-term').length,
+          clipped:values.filter(value=>value.scrollWidth > value.clientWidth + 1).length,
+          values:values.map(value=>value.textContent),
+        }
+      })
+      assert.deepEqual(check,{speakers:2,terms:2,timeLabels:0,clipped:0,values:['3.3分','123456.1234分','0分']})
+      if (width===1440) await page.reload()
+    }
+    await page.click('button[aria-label="复制表格"]')
+    await page.waitForSelector('.answer-table + textarea')
+    await page.$eval('[data-student-garden]', n=>{n.dataset.studentStyle='garden'})
+    await page.waitForFunction(()=>!document.querySelector('.answer-term'))
+    assert.match(await page.$eval('.answer-table + textarea', n=>n.value), /化学\t123456\.1234分\t对照目标/)
+    assert.equal((await page.$$('.xy-contrast p .inline-read-aloud')).length,2)
   })
 }

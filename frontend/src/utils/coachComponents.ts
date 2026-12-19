@@ -338,6 +338,18 @@ export function renderCoachMarkdown(source: string, options: Options): string {
     }
     const fallback = template.innerHTML
     if (!allowed || !spec || !decorate(body, spec, data)) return fallback
+    // The rendered text alone cannot distinguish literal escaped stars from
+    // an unpaired **label：** before Han text. Check the original card first.
+    if (input && spec.type === 'cards' && spec.kind === 'contrast' && spec.layout === 'compare'
+      && part.text.includes('：**') && !part.text.includes('\\*')) {
+      const lines = part.text.split('\n')
+      for (const p of body.querySelectorAll('.xy-contrast > p:first-child')) {
+        const first = p.firstChild
+        if (first instanceof Text && first.data.startsWith('**') && lines.some(line => line.startsWith(first.data))) {
+          p.setAttribute('data-coach-label', '')
+        }
+      }
+    }
     if (input && single && spec.type === 'table' && options.allowData !== false) {
       const table = body.querySelector('table')
       if (table) dataPanel(table, input, false)
