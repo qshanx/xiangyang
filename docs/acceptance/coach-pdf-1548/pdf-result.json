@@ -1,0 +1,161 @@
+{
+  "browser": "Chrome/159.0.8154.113",
+  "model": "synthetic-agent",
+  "agentTurns": 18,
+  "graded": 2,
+  "keptInstruction": 9,
+  "recognized": [
+    [
+      1543,
+      1800
+    ],
+    [
+      904,
+      225
+    ],
+    [
+      1543,
+      1800
+    ]
+  ],
+  "whole": [
+    1543,
+    1800
+  ],
+  "cropped": [
+    325,
+    225
+  ],
+  "faults": [],
+  "expectedMissingPage": true,
+  "unexpectedFailures": 0,
+  "scopes": [
+    {
+      "withPdf": false,
+      "tools": [
+        "present_learning_ui"
+      ],
+      "messages": 2
+    },
+    {
+      "withPdf": true,
+      "tools": [
+        "present_learning_ui"
+      ],
+      "messages": 4
+    },
+    {
+      "withPdf": true,
+      "tools": [
+        "present_learning_ui"
+      ],
+      "messages": 6
+    },
+    {
+      "withPdf": true,
+      "tools": [
+        "present_learning_ui"
+      ],
+      "messages": 8
+    },
+    {
+      "withPdf": true,
+      "tools": [
+        "present_learning_ui"
+      ],
+      "messages": 12
+    },
+    {
+      "withPdf": true,
+      "tools": [
+        "present_learning_ui"
+      ],
+      "messages": 14
+    },
+    {
+      "withPdf": true,
+      "tools": [
+        "present_learning_ui"
+      ],
+      "messages": 16
+    },
+    {
+      "withPdf": true,
+      "tools": [
+        "present_learning_ui"
+      ],
+      "messages": 16
+    },
+    {
+      "withPdf": false,
+      "tools": [
+        "present_learning_ui"
+      ],
+      "messages": 16
+    },
+    {
+      "withPdf": true,
+      "tools": [
+        "present_learning_ui"
+      ],
+      "messages": 2
+    },
+    {
+      "withPdf": false,
+      "tools": [
+        "present_learning_ui",
+        "search_learning_material"
+      ],
+      "messages": 4
+    },
+    {
+      "withPdf": true,
+      "tools": [
+        "present_learning_ui"
+      ],
+      "messages": 6
+    },
+    {
+      "withPdf": true,
+      "tools": [
+        "present_learning_ui"
+      ],
+      "messages": 8
+    },
+    {
+      "withPdf": true,
+      "tools": [
+        "present_learning_ui"
+      ],
+      "messages": 10
+    },
+    {
+      "withPdf": true,
+      "tools": [
+        "present_learning_ui"
+      ],
+      "messages": 12
+    },
+    {
+      "withPdf": true,
+      "tools": [
+        "present_learning_ui"
+      ],
+      "messages": 14
+    },
+    {
+      "withPdf": true,
+      "tools": [
+        "present_learning_ui"
+      ],
+      "messages": 14
+    },
+    {
+      "withPdf": true,
+      "tools": [
+        "present_learning_ui"
+      ],
+      "messages": 14
+    }
+  ]
+}
