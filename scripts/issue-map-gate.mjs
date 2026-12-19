@@ -2,27 +2,42 @@
 export const mapMarker = '<!-- xiangyang-task-map:v1 -->'
 const maintained = row => ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(row.author_association)
 const ownBot = row => row.user?.type === 'Bot' && row.user.login === 'github-actions[bot]'
-export function taskRefs(body, repository) {
+// An unnumbered item needs review but must never create a parent/child edge.
+export function checklist(body, repository, isPullRequest) {
+  const lines = (body || '').split('\n')
   const refs = new Set()
+  let unlinked = false, prLines = 0
   let fence = null
-  for (const line of (body || '').split('\n')) {
+  for (const line of lines) {
     const boundary = line.match(/^\s*(`{3,}|~{3,})/)
     if (boundary) { if (!fence) fence = boundary[1][0]; else if (boundary[1][0] === fence) fence = null; continue }
     if (fence) continue
     const task = line.match(/^\s*[-*+]\s+\[[ xX]\]\s+(.+)$/)
     if (!task) continue
     const short = task[1].match(/^#([1-9]\d*)\b/)
-    if (short) { refs.add(Number(short[1])); continue }
-    const url = task[1].match(/^(?:\[[^\]]*\]\()?https:\/\/github\.com\/([^\s/)]+\/[^\s/)]+)\/issues\/([1-9]\d*)\b/)
-    if (url && url[1].toLowerCase() === repository.toLowerCase()) refs.add(Number(url[2]))
+    const url = task[1].match(/^(?:\[[^\]]*\]\()?https:\/\/github\.com\/([^\s/)]+\/[^\s/)]+)\/(issues|pull)\/([1-9]\d*)\b/)
+    const local = url && url[1].toLowerCase() === repository.toLowerCase()
+    const number = short ? Number(short[1]) : local ? Number(url[3]) : null
+    if (number && isPullRequest?.(number)) prLines++
+    else if (number && (short || url[2] === 'issues')) refs.add(number)
+    else unlinked = true
   }
-  return [...refs]
+  return {
+    refs: [...refs],
+    hasTasks: unlinked || refs.size > 0,
+    onlyPullRequests: prLines > 0 && prLines === lines.filter(line => line.trim()).length,
+  }
+}
+
+export function taskRefs(body, repository) {
+  return checklist(body, repository).refs
 }
 
 export async function loadMap(api, repository) {
   const root = `/repos/${repository}`
   const allIssues = await api('LIST', `${root}/issues?state=all`)
   const prNumbers = new Set(allIssues.filter(i => i.pull_request).map(i => i.number))
+  const isPullRequest = n => prNumbers.has(n)
   const issues = new Map(allIssues.filter(i => !i.pull_request).map(i => [i.number, i]))
   const comments = new Map()
   for (const c of await api('LIST', `${root}/issues/comments`)) {
@@ -33,7 +48,7 @@ export async function loadMap(api, repository) {
   }
   const children = new Map(), parents = new Map(), nativeLoaded = new Set()
   const add = (p, c) => {
-    if (prNumbers.has(p) || prNumbers.has(c)) return
+    if (isPullRequest(p) || isPullRequest(c)) return
     if (!children.has(p)) children.set(p, new Set())
     if (!parents.has(c)) parents.set(c, new Set())
     children.get(p).add(c); parents.get(c).add(p)
@@ -72,7 +87,7 @@ export async function loadMap(api, repository) {
     }
     await visit(number); return [...found]
   }
-  return { issues, comments, children, parents, refreshNative, descendants, ancestors, add }
+  return { issues, comments, children, parents, isPullRequest, refreshNative, descendants, ancestors, add }
 }
 
 export async function childRows({ api, repository, map, number, assess, approvers }) {
@@ -82,9 +97,13 @@ export async function childRows({ api, repository, map, number, assess, approver
     if (issue.pull_request) throw new Error(`任务清单 #${n} 指向PR，请改为实际Issue`)
     if (issue.state !== 'closed') { rows.push({ number: n, status: '未完成', passed: false }); continue }
     const comments = await api('LIST', `/repos/${repository}/issues/${n}/comments`)
-    const result = assess(issue, comments, approvers)
+    const result = assess(issue, comments, approvers, repository, map.isPullRequest)
     const audit = comments.filter(c => ownBot(c) && c.body?.startsWith('<!-- xiangyang-closure-audit:v1 -->')).at(-1)
-    const audited = !result.errors.length && audit?.body.includes('\n关闭校验通过。') && audit.body.includes(result.comment.html_url) && Date.parse(audit.created_at) >= Date.parse(result.comment.updated_at)
+    const lines = audit?.body.split(/\r?\n/)
+    const audited = !result.errors.length && result.approval && lines?.[1] === '关闭校验通过。' &&
+      lines.includes(`验收记录：${result.comment.html_url}`) &&
+      lines.includes(`确认评论 ID：${result.approval.id}`) &&
+      Date.parse(audit.created_at) >= Math.max(Date.parse(result.comment.updated_at), Date.parse(result.approval.created_at))
     rows.push({ number: n, passed: Boolean(audited), status: audited ? (result.record.kind === 'not_planned' ? '已确认取消/不做' : '已验收完成') : '已关闭，但验收凭据不齐或已失效' })
   }
   return rows
