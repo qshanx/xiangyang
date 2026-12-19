@@ -1,4 +1,5 @@
 import { computed, type ComputedRef, type ObjectDirective } from 'vue'
+import { scoreCells } from '../../utils/coachData'
 
 // Per page and per message object, never by a saved ID or by the text alone.
 // Vue tracks the text, stream state and component grant inside render. Prepending
@@ -257,11 +258,151 @@ function arrangeSections(root: HTMLElement) {
   }
 }
 
+// A score and its explanation belong on the same row. Reuse the verified
+// series, never infer a denominator or draw a bar from an arbitrary number.
+function alignScores(table: HTMLTableElement) {
+  const tools = table.previousElementSibling
+  const next = table.nextElementSibling
+  const nav = next instanceof HTMLTextAreaElement ? next.nextElementSibling : next
+  const plot = nav?.nextElementSibling
+  if (table.rows[0]?.cells.length !== 3 || !tools?.matches('.answer-table-tools')
+    || !nav?.matches('.answer-table-nav') || !plot?.matches('figure.xy-bar')) return
+  const graphic = plot.querySelector('.xy-graphic')
+  const caption = plot.querySelector('figcaption')
+  const unit = caption?.querySelector('.xy-dimension')
+  if (!graphic || !caption || !unit || unit.textContent !== '单位 · 分') return
+  const rows = scoreCells(table)
+  const bars = Array.from(graphic.querySelectorAll('.xy-entry > svg'))
+  if (!rows.length || bars.length !== rows.length || rows.some(({label, value}, i) => {
+    const entry = bars[i].parentElement
+    return entry?.querySelector('.xy-label')?.textContent !== label ||
+      entry.querySelector('.xy-amount-label')?.textContent !== value + '分'
+  })) return
+
+  const title = tools.querySelector('h2,h3,h4,h5,h6')
+  // Copy may have opened a manual text area before or after the theme changed.
+  const group = () => {
+    const text = table.nextElementSibling
+    return text instanceof HTMLTextAreaElement ? [table, text, nav] : [table, nav]
+  }
+  const toggle = action('只看表格')
+  const unitText = unit.textContent
+  const maximum = Math.max(...rows.map(row => Number(row.value)))
+  const scale = '0–' + maximum + ' 分（本组最高）'
+  unit.textContent = scale
+  const values = rows.map(({cell}, i) => {
+    const row = document.createElement('span')
+    row.className = 'answer-score'
+    const number = document.createElement('span')
+    number.append(...cell.childNodes)
+    row.append(bars[i], number)
+    cell.append(row)
+    return number
+  })
+  toggle.onclick = () => {
+    const plain = plot.classList.toggle('answer-plain')
+    toggle.textContent = plain ? '显示条形图' : '只看表格'
+    toggle.setAttribute('aria-label', toggle.textContent)
+    unit.textContent = plain ? unitText : scale
+  }
+  if (title) tools.before(title)
+  tools.before(plot)
+  plot.classList.add('answer-scores')
+  graphic.remove()
+  tools.lastElementChild?.before(toggle)
+  caption.append(tools)
+  plot.append(...group())
+  restores.set(plot, () => {
+    if (title) tools.prepend(title)
+    plot.before(tools, ...group())
+    toggle.remove()
+    unit.textContent = unitText
+    const entries = graphic.querySelectorAll('.xy-entry')
+    values.forEach((number, i) => {
+      entries[i].append(bars[i])
+      number.parentElement?.replaceWith(...number.childNodes)
+    })
+    plot.append(graphic)
+    plot.classList.remove('answer-scores', 'answer-plain')
+  })
+}
+
+// Lift a short, explicit label on both sides together. Never turn the
+// first highlighted phrase in a sentence into an invented heading.
+function comparisonLabel(card: Element) {
+  const line = card.querySelector(':scope > p:first-child') ?? card
+  const first = line.firstChild
+  const strong = first instanceof HTMLElement && first.matches('strong,b') && !first.childElementCount
+  if (!first || !(first instanceof Text || strong)) return
+  const raw = line.hasAttribute('data-coach-label')
+  const pattern = raw ? /^\*\*([\p{L}][\p{L}\p{N} （）()·-]{0,19})：\*\*(?=\p{Script=Han})/u
+    : /^\s*([\p{L}][\p{L}\p{N} （）()·-]{0,19})\s*[：:](?=\s*[^/\s])/u
+  const content = line.textContent || ''
+  const match = pattern.exec(content)
+  if (!match) return
+  const length = match[0].length
+  if (/\p{N}$/u.test(match[1].trim()) && /^\s*\p{N}/u.test(content.slice(length))) return
+  const leading = first.textContent || ''
+  const range = document.createRange()
+  range.setStartBefore(first)
+  if (first instanceof Text && first.length >= length) range.setEnd(first, length)
+  else if (strong && leading.length === length) range.setEndAfter(first)
+  else if (strong && leading.trim() === match[1].trim() && first.nextSibling instanceof Text
+    && first.nextSibling.length >= length - leading.length) {
+    range.setEnd(first.nextSibling, length - leading.length)
+  } else return
+  return {range, text:raw ? match[1] + '：' : undefined}
+}
+
+function liftComparison(pair: Element, resize: ResizeObserver) {
+  if (pair.children.length !== 2 || !pair.firstElementChild?.matches('.xy-contrast') || pair.querySelector('.answer-term')) return
+  const [left, right] = Array.from(pair.children, comparisonLabel)
+  if (!left || !right) return
+  const terms = [left, right].map(({range, text}) => {
+    const label = document.createElement('span')
+    label.className = 'answer-term'
+    range.surroundContents(label)
+    const original = label.textContent
+    if (text) label.textContent = text
+    const line = label.parentElement
+    restores.set(label, () => {
+      resize.unobserve(label)
+      measurements.delete(label)
+      if (text) label.textContent = original
+      label.replaceWith(...label.childNodes)
+      line?.normalize()
+    })
+    return label
+  })
+  // Keep the complete sentence in its paragraph for asynchronous read-aloud
+  // matching. Only align labels in the same row, without resizing their boxes.
+  const measure = () => {
+    const [a,b] = terms.map(term => term.getBoundingClientRect())
+    const delta = Math.abs(a.top - b.top) < 1 ? a.height - b.height : 0
+    return () => {
+      terms[0].style.setProperty('--term-offset', Math.max(-delta, 0) + 'px')
+      terms[1].style.setProperty('--term-offset', Math.max(delta, 0) + 'px')
+    }
+  }
+  for (const term of terms) {
+    measurements.set(term, measure)
+    resize.observe(term)
+  }
+}
+
+function restoreReadingStyle(container: HTMLElement) {
+  container.querySelectorAll('.answer-scores, .answer-term').forEach(node => {
+    restores.get(node)?.()
+    restores.delete(node)
+  })
+}
+
 const cleanups = new WeakMap<HTMLElement, () => void>()
 
 // The two conversations replace v-html blocks in place, including Agent text slots.
 // Observe completed Markdown only. Vue retains ownership of the messages and question cards.
 function enableDesktop(container: HTMLElement) {
+  const garden = container.closest<HTMLElement>('[data-student-garden]')
   container.dataset.answerDesktop = ''
   container.addEventListener('copy', copyComparisonMath)
   const updateJump = () => {
@@ -284,6 +425,10 @@ function enableDesktop(container: HTMLElement) {
     if (/<(?:button|form|input|select|textarea|iframe|script)\b/i.test(root.textContent || '')) return
     arrangeSections(root)
     root.querySelectorAll<HTMLTableElement>(':scope > table').forEach(table => enhanceTable(table, resize))
+    if (garden?.dataset.studentStyle === 'smart-blue' && root.matches('.coach-reading .assistant .coach-prose')) {
+      root.querySelectorAll<HTMLTableElement>(':scope > table.xy-auto-table').forEach(alignScores)
+      root.querySelectorAll('.xy-compare').forEach(pair => liftComparison(pair, resize))
+    }
   }
   function scan(element: Element) {
     if (element instanceof HTMLElement && element.matches(answer)) enhance(element)
@@ -293,15 +438,18 @@ function enableDesktop(container: HTMLElement) {
   const observer = new MutationObserver(records => {
     const changed = new Set<Element>()
     for (const record of records) {
-      if (record.target instanceof Element && (record.type === 'attributes' || record.target.matches(answer))) {
+      if (record.target === garden) {
+        restoreReadingStyle(container)
+        changed.add(container)
+      } else if (record.target instanceof Element && (record.type === 'attributes' || record.target.matches(answer))) {
         changed.add(record.target)
       } else {
         record.addedNodes.forEach(node => { if (node instanceof Element) changed.add(node) })
       }
       record.removedNodes.forEach(node => {
         if (!(node instanceof Element) || container.contains(node)) return
-        if (node.matches('table')) resize.unobserve(node)
-        node.querySelectorAll('table').forEach(table => resize.unobserve(table))
+        if (node.matches('table,.answer-term')) resize.unobserve(node)
+        node.querySelectorAll('table,.answer-term').forEach(item => resize.unobserve(item))
       })
     }
     changed.forEach(node => { if (container.contains(node)) scan(node) })
@@ -312,6 +460,7 @@ function enableDesktop(container: HTMLElement) {
     })
   })
   observer.observe(container, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-status'] })
+  if (garden) observer.observe(garden, { attributes: true, attributeFilter: ['data-student-style'] })
   cleanups.set(container, () => {
     container.removeEventListener('copy', copyComparisonMath)
     container.removeEventListener('scroll', updateJump)
@@ -320,6 +469,7 @@ function enableDesktop(container: HTMLElement) {
     observer.disconnect()
     resize.disconnect()
     delete container.dataset.answerDesktop
+    restoreReadingStyle(container)
     container.querySelectorAll('.answer-table, .answer-gap, .answer-step, .answer-pair, .answer-sum').forEach(node => {
       restores.get(node)?.()
       restores.delete(node)
