@@ -60,9 +60,10 @@ test('admin CLI publishes physical PDF pages with a verified immutable version, 
 
   const pdf = await PDFDocument.create()
   const pageTexts = Array.from({ length: 13 }, (_, i) => i === 3 ? '' : 'Lesson ' + (i + 1) + ' discusses the unique physical page anchor in this synthetic book.')
+  pageTexts[6] += '\n(1) Measure a strip.\n(2) Compare lengths.'
   for (const text of pageTexts) {
     const page = pdf.addPage()
-    if (text) page.drawText(text, { x: 20, y: 500, size: 10 })
+    text.split('\n').forEach((line, i) => { if (line) page.drawText(line, { x: 20, y: 500 - 26 * i, size: 10 }) })
   }
   const bytes = Buffer.from(await pdf.save()), sourcePath = join(root, '合成教材.pdf')
   await writeFile(sourcePath, bytes)
@@ -84,8 +85,10 @@ test('admin CLI publishes physical PDF pages with a verified immutable version, 
       })
     },
   })
+  let rejectSample = false
   const quality = new DocumentVersionQualityReviewService(prisma, { complete: async () => ({
-    content: JSON.stringify({ approved: true, lowConfidence: false, reasons: [] }),
+    content: JSON.stringify(rejectSample ? { approved: false, lowConfidence: true, failureCode: 'unreliable_source' }
+      : { approved: true, lowConfidence: false, reasons: [] }),
   }) } as any)
   const importer = new DocumentImportService(prisma, parser, {} as any, versioning, compiler, embedder, quality)
   const cutover = new DocumentVersionWriteCutover(prisma, storage, importer, versioning)
@@ -185,6 +188,12 @@ test('admin CLI publishes physical PDF pages with a verified immutable version, 
     assert.equal(repaired.sections[0].pageNumber, 7)
     assert.equal((repaired.chunks.find(chunk => (chunk.metadata as any).pageStart === 8)!.metadata as any).sectionPath, 'Second Part')
     assert.equal((await upload(token)).status, 409, 'historical job must not present itself as the current publication')
+    rejectSample = true
+    const rejected = await upload(token, [{ title: 'Third edition', page: 1 }])
+    assert.equal(rejected.status, 202)
+    const rejectedJob = await terminal((await rejected.json()).jobRef)
+    assert.equal(rejectedJob.failureCode, 'QUALITY_REVIEW_REJECTED')
+    assert.equal((await prisma.knowledgeDocument.findUniqueOrThrow({ where: { id: first.documentId } })).currentReadyVersionId, repaired.id)
     const legacyKb = await prisma.knowledgeBase.create({ data: { name: 'Unmigrated synthetic book', createdById: owner.id } })
     await prisma.knowledgeBasePermission.create({ data: { knowledgeBaseId: legacyKb.id, grantType: 'user', grantId: owner.id, permissionLevel: 'manage', createdById: owner.id } })
     const legacy = await prisma.knowledgeDocument.create({ data: { knowledgeBaseId: legacyKb.id, fileHash: sourceHash, fileName: 'synthetic.pdf',

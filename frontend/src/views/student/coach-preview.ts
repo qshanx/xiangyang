@@ -21,6 +21,7 @@ const empty = (): State => ({ kind: 'closed', status: 'ready', title: '', conten
 /** Owns preview identity and resources across attachment and citation readers. */
 export function createCoachPreview(input: {
   attachment(url: string, signal: AbortSignal): Promise<unknown>
+  privatePdf?(attachment: Attachment, signal: AbortSignal): Promise<Blob>
   privateImage?(url: string, signal: AbortSignal): Promise<Blob>
   materials: Pick<LearningMaterialsHttpAdapter, 'preview' | 'file' | 'fileUrl' | 'page'>
   browser: { isDesktop(): boolean; open(): PreviewWindow | null; createURL(blob: Blob): string; revokeURL(url: string): void }
@@ -35,6 +36,11 @@ export function createCoachPreview(input: {
     const timer = urls.get(url)
     if (timer === undefined) return
     clearTimeout(timer); urls.delete(url); input.browser.revokeURL(url)
+  }
+  function objectUrl(blob: Blob) {
+    const url = input.browser.createURL(blob)
+    urls.set(url, setTimeout(() => revoke(url), 10 * 60 * 1000))
+    return url
   }
   function revokePage() {
     if (state.value.kind === 'source-page' && state.value.url) input.browser.revokeURL(state.value.url)
@@ -93,15 +99,18 @@ export function createCoachPreview(input: {
         if (!viewer) throw new Error('浏览器阻止了新窗口，请允许弹出窗口后重试。')
         pendingWindow = viewer
         let url = attachment?.url
-        if (source) {
+        if (attachment && url?.startsWith('/student/coach-pdfs/')) {
+          if (!input.privatePdf) throw new Error('暂时无法打开 PDF')
+          const blob = await input.privatePdf(attachment, next.signal)
+          if (!current()) return
+          url = objectUrl(blob) + (url.match(/#page=\d+/)?.[0] || '')
+        } else if (source) {
           if (input.materials.fileUrl) {
             url = await input.materials.fileUrl(source.documentRef, source.revisionRef, next.signal, source.documentVersionId)
           } else {
             const blob = await input.materials.file(source.documentRef, source.revisionRef, next.signal, source.documentVersionId)
             if (!current()) return
-            url = input.browser.createURL(blob)
-            const objectURL = url
-            urls.set(objectURL, setTimeout(() => revoke(objectURL), 10 * 60 * 1000))
+            url = objectUrl(blob)
           }
           if (source.pageStart) url += `#page=${source.pageStart}`
         }
@@ -152,5 +161,5 @@ export function createCoachPreview(input: {
   function openFullPdf() {
     if (sourceToRetry && state.value.kind === 'source-page' && state.value.canOpenFullPdf) return open(sourceToRetry, true)
   }
-  return { state: readonly(state), open, retry, openFullPdf, settlePage, close, dispose() { disposed = true; invalidate(); unsubscribe() } }
+  return { state: readonly(state), open, retry, currentSource: () => sourceToRetry?.source, openFullPdf, settlePage, close, dispose() { disposed = true; invalidate(); unsubscribe() } }
 }

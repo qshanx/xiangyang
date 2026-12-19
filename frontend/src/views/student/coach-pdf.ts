@@ -1,0 +1,231 @@
+import { computed, onUnmounted, ref, watch } from 'vue'
+import request from '@/api/request'
+import { parseAiCoachAnswer } from '@/utils/aiCoachQuestion'
+import { coachAgentDraftActor } from '@/modules/coach-agent-ui'
+import { subscribeSessionEpoch } from '@/modules/auth-session'
+import type { Attachment } from '@/types'
+import type { LearningSourceCitation } from '@/modules/learning-materials'
+
+const pdfUrl = /^\/student\/coach-pdfs\/(?:[a-f0-9]{32}|book-[1-9]\d*-\d+-[a-f0-9]{64})$/
+export function pdfLocation(attachment: Pick<Attachment, 'type' | 'url'>) {
+  if (attachment?.type !== 'pdf' || typeof attachment.url !== 'string') return
+  const [base, location, extra] = attachment.url.split('#')
+  if (!pdfUrl.test(base) || extra !== undefined) return
+  if (location === '') return
+  const match = /^page=([1-9]\d{0,6})(?:&box=(\d{1,5},\d{1,5},\d{1,5},\d{1,5}))?$/.exec(location)
+  if (location && !match) return
+  const page = Number(match?.[1] || 1)
+  const box = match?.[2]?.split(',').map(Number)
+  if (box && (box.some(x => x > 10000) || box[0] >= box[2] || box[1] >= box[3])) return
+  const label = match ? `第 ${page} 页${box ? ' · 框选内容' : ''}` : '整份 PDF'
+  return { base, page, box, label, whole: !match }
+}
+
+async function uploadCoachPdf(file: File, signal: AbortSignal, progress: (value: number) => void): Promise<Attachment> {
+  if (file.size > 200 * 1024 * 1024) throw Error('PDF 超过 200 MB，可拆分章节后上传。')
+  const data = new FormData()
+  data.append('file', file.type === 'application/pdf' ? file : file.slice(0, file.size, 'application/pdf'), file.name)
+  const response = await request.post('/student/coach-pdfs', data, {
+    headers: { 'Content-Type': 'multipart/form-data' }, timeout: 300000, signal,
+    onUploadProgress: event => { if (event.total && !signal.aborted) progress(Math.floor(100 * event.loaded / event.total)) },
+  })
+  if (!pdfLocation(response.data)) throw Error('上传失败，请检查 PDF 后重试。')
+  return response.data
+}
+
+export async function bookPdfs(kbId: number, signal: AbortSignal): Promise<Attachment[]> {
+  const response = await request.get(`/student/knowledge-bases/${kbId}/coach-pdfs`, { signal })
+  return (response.data as Attachment[]).filter(item => pdfLocation(item))
+}
+
+export function citationPdf(source: LearningSourceCitation): Attachment {
+  const doc = source.documentRef.split(':')[1], hash = source.revisionRef.split(':')[1]
+  return { type: 'pdf', fileName: source.documentName, mimeType: 'application/pdf', size: 0,
+    url: `/student/coach-pdfs/book-${doc}-${source.documentVersionId}-${hash}#page=${source.pageStart}` }
+}
+
+async function fetchPdfInfo(base: string, signal: AbortSignal) {
+  if (!pdfUrl.test(base)) throw Error('PDF 不可用')
+  const response = await request.get(base + '/info', { signal })
+  if (!Number.isSafeInteger(response.data?.pages) || response.data.pages < 1) throw Error('页码不可用')
+  return response.data as { pages: number; indexing?: boolean; incompletePages?: string; processed?: number; total?: number; textReady?: boolean }
+}
+
+export async function readPdfInfo(base: string, signal: AbortSignal) {
+  return (await fetchPdfInfo(base, signal)).pages
+}
+
+export async function readPdfImage(base: string, page: number, signal: AbortSignal) {
+  if (!pdfUrl.test(base)) throw Error('PDF 不可用')
+  const blob = await request.get(`${base}/pages/${page}`, { responseType: 'blob', signal }) as unknown as Blob
+  if (!blob.size || blob.type !== 'image/png') throw Error('原页不可用')
+  return blob
+}
+
+export async function readPdfFile(attachment: Attachment, signal: AbortSignal) {
+  const location = pdfLocation(attachment)
+  if (!location) throw Error('PDF 不可用')
+  const blob = await request.get(location.base, { responseType: 'blob', signal }) as unknown as Blob
+  if (!blob.size || blob.type !== 'application/pdf') throw Error('PDF 不可用')
+  return blob
+}
+
+export type ReadingPosition = { page: number; zoom: number; top: number; left: number; width?: number }
+type Reading = {
+  id: number; files: Attachment[]; file: Attachment; opened: boolean; visited: boolean; position: ReadingPosition
+}
+const prefix = 'coach-pdf-view:'
+subscribeSessionEpoch(() => {
+  try {
+    for (const key of Object.keys(sessionStorage)) if (key.startsWith(prefix)) sessionStorage.removeItem(key)
+  } catch { /* Private browsing may disable storage. */ }
+})
+
+/** Only keep view preferences here. A restored attachment must come from the current student's conversation. */
+export function useCoachPdf(sessionId: () => number | null) {
+  const reading = ref<Reading>()
+  const fetching = ref(false)
+  const drafts = new Map<number, Reading>()
+  let run = 0, request: AbortController | undefined
+  const scope = computed(() => reading.value && pdfLocation(reading.value.file))
+  const scanNotice = ref('')
+  const transfer = ref<number>()
+  let uploading: AbortController | undefined
+  async function upload(file: File) {
+    const controller = uploading = new AbortController()
+    transfer.value = 0
+    try {
+      return await uploadCoachPdf(file, controller.signal, value => { if (controller === uploading) transfer.value = value })
+    } finally {
+      if (controller === uploading) { uploading = undefined; transfer.value = undefined }
+    }
+  }
+  watch(() => scope.value?.base, (base, _, cleanup) => {
+    scanNotice.value = ''
+    if (!base || base.includes('/book-')) return
+    const controller = new AbortController()
+    let timer: number | undefined
+    cleanup(() => { controller.abort(); window.clearTimeout(timer) })
+    const check = async () => {
+      try {
+        const info = await fetchPdfInfo(base, controller.signal)
+        if (controller.signal.aborted) return
+        if (info.indexing) {
+          const progress = info.total ? '（' + (info.processed || 0) + '/' + info.total + ' 页）' : ''
+          scanNotice.value = info.textReady
+            ? '正文可以提问，正在补充识别图片' + progress + '。'
+            : '正在识别 PDF' + progress + '，可以先问当前页或框选。'
+          timer = window.setTimeout(check, 3000)
+        } else {
+          scanNotice.value = info.incompletePages
+            ? '第 ' + info.incompletePages + ' 页图文识别不完整。可指定页码或框选原题。' : ''
+        }
+      } catch {
+        if (!controller.signal.aborted) scanNotice.value = '暂时无法核实 PDF，请重新打开原页检查。'
+      }
+    }
+    timer = window.setTimeout(check, 600)
+  })
+  function key(id: number) { return prefix + coachAgentDraftActor() + ':' + id }
+  function remember() {
+    const id = sessionId(), view = reading.value
+    if (!id || !view) return
+    drafts.set(id, view)
+    try { sessionStorage.setItem(key(id), JSON.stringify({ url: view.file.url, ...view.position })) } catch { /* keep in tab */ }
+  }
+  function reset() {
+    uploading?.abort()
+    transfer.value = undefined
+    request?.abort()
+    fetching.value = false
+    reading.value = undefined
+    ++run
+  }
+  function forget(id: number) {
+    drafts.delete(id)
+    try { sessionStorage.removeItem(key(id)) } catch { /* memory only */ }
+  }
+  function remove() {
+    reset()
+    const id = sessionId()
+    if (!id) return
+    drafts.delete(id)
+    try { sessionStorage.setItem(key(id), 'removed') } catch { /* memory only */ }
+  }
+  function pin(file: Attachment, opened = false, files = [file], position?: ReadingPosition) {
+    const loc = pdfLocation(file)
+    if (!loc) return
+    reset()
+    reading.value = { id: run, files, file, opened, visited: opened,
+      position: position ?? { page: loc.page, zoom: 100, top: 0, left: 0 } }
+    remember()
+  }
+  function restore(id: number, messages: any[], books: number[]) {
+    if (id !== sessionId()) return
+    const draft = drafts.get(id)
+    if (draft) {
+      reading.value = { ...draft, id: ++run, opened: false, visited: false }
+      return
+    }
+    let saved
+    try {
+      const value = sessionStorage.getItem(key(id))
+      if (value === 'removed') return
+      saved = value && JSON.parse(value)
+    } catch { /* ignore invalid local preferences */ }
+    // An ordinary message without a PDF ends the previous personal reference. Native grading
+    // is the exception, since it submits the card alone and must not detach its source.
+    const newest = [...messages].reverse().find(m => m.role === 'user' && !parseAiCoachAnswer(m.content || ''))
+    const file = Array.isArray(newest?.attachments) ? newest.attachments.find(pdfLocation) : undefined
+    const savedLocation = saved && pdfLocation({ type: 'pdf', url: saved.url })
+    if (!file) {
+      if (books.length && savedLocation?.whole && savedLocation.base.includes('/book-') && validPosition(saved)) {
+        void openBooks(books, saved).catch(() => { /* The book may no longer be available. */ })
+      }
+      return
+    }
+    if (savedLocation && savedLocation.base === pdfLocation(file)?.base
+      && validPosition(saved)) {
+      pin({ ...file, url: saved.url }, false, [file], { page: savedLocation.whole ? saved.page : savedLocation.page,
+        zoom: saved.zoom, top: saved.top, left: saved.left, width: saved.width })
+    } else pin(file)
+  }
+  function show(open: boolean) {
+    if (!reading.value) return
+    reading.value.opened = open
+    if (open) reading.value.visited = true
+  }
+  function validPosition(p: ReadingPosition) {
+    return Number.isSafeInteger(p.page) && p.page > 0 && Number.isInteger(p.zoom) && p.zoom >= 75 && p.zoom <= 225
+      && Number.isFinite(p.top) && Number.isFinite(p.left) && (p.width === undefined || (Number.isFinite(p.width) && p.width >= 30 && p.width <= 70))
+  }
+  async function openBooks(ids: number[], saved?: ReadingPosition & { url: string }) {
+    if (fetching.value) return
+    const controller = request = new AbortController()
+    fetching.value = true
+    try {
+      const files = (await Promise.all(ids.map(id => bookPdfs(id, controller.signal)))).flat()
+      if (controller.signal.aborted) return
+      if (!files.length) throw Error('这本教材还没有可读的 PDF 原页，仍可继续对话。')
+      if (saved) {
+        const restored = files.find(item => item.url === saved.url)
+        if (restored) pin(restored, false, files, { page: saved.page, zoom: saved.zoom, top: saved.top, left: saved.left, width: saved.width })
+      } else pin(files[0], true, files)
+    } catch (error) {
+      if (!controller.signal.aborted) throw error
+    } finally { if (controller === request) fetching.value = false }
+  }
+  function update(file: Attachment, position: ReadingPosition) {
+    if (!reading.value) return
+    reading.value.file = file
+    reading.value.position = position
+    remember()
+  }
+  function clearScope() {
+    const view = reading.value
+    if (view && scope.value) update({ ...view.file, url: scope.value.base }, view.position)
+  }
+  const unsubscribe = subscribeSessionEpoch(() => { reset(); drafts.clear() })
+  onUnmounted(() => { reset(); unsubscribe() })
+  return { reading, scope, fetching, scanNotice, transfer, upload, pin, openBooks, show, update, clearScope, reset, remember, restore, remove, forget }
+}

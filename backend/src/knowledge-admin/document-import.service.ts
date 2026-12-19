@@ -242,7 +242,7 @@ export class DocumentImportService {
       const previous = input.previousVersionRef
         ? await this.recoverPhysicalPages(input.documentId, input.previousVersionRef, source.sha256, bookmarks)
         : undefined
-      const pdf = previous ?? await this.parser.parsePdf(source.filePath, input.physicalPdf.toc ? undefined : bookmarks)
+      const pdf = previous ?? await this.parser.parsePdf(source.filePath, input.physicalPdf.toc ? undefined : bookmarks, true)
       if (pdf.pdfPageFailures.length) {
         const first = pdf.pdfPageFailures[0]
         return { status: 'candidate_failed', failureCode: `${first.reason}:${first.pageNumber}` }
@@ -374,7 +374,10 @@ export class DocumentImportService {
   private async completeVersionedVectorGate(input: { versionRef: string; attemptToken: string; chunks: Array<{ chunkIndex: number; contentHash: string; content: string }>; modelAlias: string; dimension: number; scopedTarget?: { modelAlias: string; dimension: number; qualityModelAlias: string }; onStage?: VersionedCandidateCompileInput['onStage']; physicalPdf?: TextbookPdfCompileOptions }) {
     if (!this.embedder || !this.qualityReview || !this.versioning) throw new ConflictException('版本化质量或向量 capability 未装配')
     const review = await this.qualityReview.review(input.versionRef, input.scopedTarget?.qualityModelAlias)
-    if (review.status !== 'approved') throw new ConflictException(review.failureCode || 'QUALITY_REVIEW_REJECTED')
+    if (review.status !== 'approved') {
+      // The provider's free-form reason stays in the review, never in a public job code.
+      throw new ConflictException(input.physicalPdf ? 'QUALITY_REVIEW_REJECTED' : review.failureCode || 'QUALITY_REVIEW_REJECTED')
+    }
     const inputContentHash = createHash('sha256').update(JSON.stringify(input.chunks.slice().sort((left, right) => left.chunkIndex - right.chunkIndex).map(chunk => ({ chunkIndex: chunk.chunkIndex, contentHash: chunk.contentHash })))).digest('hex')
     const attempt = await this.versionedVectorStage('VECTOR_GENERATION_BEGIN_FAILED', () => this.versioning!.beginRetrieval({
       versionRef: input.versionRef,

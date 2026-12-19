@@ -1,10 +1,10 @@
 import { BadRequestException, NotFoundException, ServiceUnavailableException } from '@nestjs/common'
-import { randomInt } from 'node:crypto'
+import { randomBytes, randomInt } from 'node:crypto'
 import { constants } from 'node:fs'
 import { mkdir, open, realpath, rm } from 'node:fs/promises'
 import { isAbsolute, join, relative, sep } from 'node:path'
 import { crc32 } from 'node:zlib'
-import { MulterError, type StorageEngine } from 'multer'
+import { diskStorage, MulterError, type StorageEngine } from 'multer'
 import sharp = require('sharp')
 import { MAX_SOURCE_IMAGE_BYTES, MAX_SOURCE_IMAGE_PIXELS, sourceImageData } from './wrong-question-source-image'
 
@@ -31,12 +31,21 @@ async function bufferImage(file: Express.Multer.File): Promise<Partial<Express.M
 }
 
 export function chatAttachmentStorage(documentStorage: StorageEngine): StorageEngine {
+  const pdfStorage = diskStorage({
+    destination(req, _file, done) {
+      void privateChatDirectory((req.user as { id?: number })?.id, true, 'coach-pdfs')
+        .then(directory => done(null, directory), error => done(error, ''))
+    },
+    filename(_req, _file, done) { done(null, randomBytes(16).toString('hex') + '.pdf') },
+  })
   return {
     _handleFile(req, file, done) {
+      if (file.mimetype === 'application/pdf') return pdfStorage._handleFile(req, file, done)
       if (!isChatImageMimeType(file.mimetype)) return documentStorage._handleFile(req, file, done)
       void bufferImage(file).then(info => done(null, info), done)
     },
     _removeFile(req, file, done) {
+      if (file.mimetype === 'application/pdf') return pdfStorage._removeFile(req, file, done)
       if (!isChatImageMimeType(file.mimetype)) return documentStorage._removeFile(req, file, done)
       file.buffer = Buffer.alloc(0)
       done(null)
@@ -100,7 +109,7 @@ const privateImagePrefix = '/student/chat-images/'
 const privateImageName = /^\d{13}-\d{1,12}\.(png|jpeg|webp)$/
 const unavailableImage = () => new NotFoundException('附件不可用，请重新上传。')
 
-async function privateChatImageDirectory(ownerId: unknown, create: boolean) {
+export async function privateChatDirectory(ownerId: unknown, create: boolean, kind: 'coach-images' | 'coach-pdfs') {
   if (typeof ownerId !== 'number' || !Number.isSafeInteger(ownerId) || ownerId < 1) throw unavailableImage()
   const configuredRoot = process.env.LEARNING_ASSET_STORAGE_ROOT
   if (!configuredRoot || !isAbsolute(configuredRoot)) throw new ServiceUnavailableException('附件存储未就绪')
@@ -113,7 +122,7 @@ async function privateChatImageDirectory(ownerId: unknown, create: boolean) {
       throw new ServiceUnavailableException('附件存储未就绪')
     }
   }
-  const namespace = join(root, 'coach-images')
+  const namespace = join(root, kind)
   if (create) await mkdir(namespace, { recursive: true, mode: 0o700 })
   if (await realpath(namespace) !== namespace) throw unavailableImage()
   const directory = join(namespace, String(ownerId))
@@ -125,7 +134,7 @@ async function privateChatImageDirectory(ownerId: unknown, create: boolean) {
 export function isPrivateChatImageUrl(url: string) { return url.startsWith(privateImagePrefix) }
 
 export async function savePrivateChatImage(ownerId: number, mimeType: ChatImageMimeType, raw: Buffer) {
-  const image = await saveChatImage(await privateChatImageDirectory(ownerId, true), mimeType, raw)
+  const image = await saveChatImage(await privateChatDirectory(ownerId, true, 'coach-images'), mimeType, raw)
   return { url: privateImagePrefix + image.filename, mimeType: image.mimeType, size: image.size }
 }
 
@@ -133,7 +142,7 @@ export async function readPrivateChatImage(ownerId: unknown, url: string) {
   const name = isPrivateChatImageUrl(url) ? url.slice(privateImagePrefix.length) : ''
   if (!privateImageName.test(name)) throw unavailableImage()
   try {
-    const path = join(await privateChatImageDirectory(ownerId, false), name)
+    const path = join(await privateChatDirectory(ownerId, false, 'coach-images'), name)
     const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW)
     try {
       const stat = await handle.stat()
