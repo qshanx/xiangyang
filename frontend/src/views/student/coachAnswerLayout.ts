@@ -1,4 +1,22 @@
-import type { ObjectDirective } from 'vue'
+import { computed, type ComputedRef, type ObjectDirective } from 'vue'
+
+// Per page and per message object, never by a saved ID or by the text alone.
+// Vue tracks the text, stream state and component grant inside render. Prepending
+// older history can also change which question belongs to the first answer.
+export function desktopMessageHtml<T extends object>(
+  desktop: () => boolean, render: (message: T, previous?: T) => string,
+) {
+  const entries = new WeakMap<T, { previous?: T; html: ComputedRef<string> }>()
+  return (message: T, previous?: T) => {
+    if (!desktop()) return render(message, previous)
+    let entry = entries.get(message)
+    if (!entry || entry.previous !== previous) {
+      entry = { previous, html: computed(() => render(message, previous)) }
+      entries.set(message, entry)
+    }
+    return entry.html.value
+  }
+}
 
 const answer = '.assistant .coach-prose, .practice-map-history .coach-prose'
 const numericCell = /^[+\-−]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?[%％]?$/
@@ -85,7 +103,7 @@ function copyAction(table: HTMLTableElement) {
 // Undo only the enhancements in the current Markdown. Replaced v-html blocks
 // can be collected without replaying stale content when the window narrows.
 const restores = new WeakMap<Element, () => void>()
-const measurements = new WeakMap<Element, () => void>()
+const measurements = new WeakMap<Element, () => () => void>()
 
 function enhanceTable(table: HTMLTableElement, resize: ResizeObserver) {
   const header = table.tHead?.rows[0]
@@ -112,31 +130,54 @@ function enhanceTable(table: HTMLTableElement, resize: ResizeObserver) {
 
   const nav = document.createElement('div')
   nav.className = 'answer-table-nav'
+  nav.hidden = true
   const last = header.lastElementChild?.textContent?.trim() || ''
   const destination = last && last.length <= 8 ? '查看' + last : '查看末列'
   const jump = action(destination)
   nav.append('左右滑动查看更多', jump)
   table.after(nav)
+  // Only an automatic, short two-column table has a matching, verified
+  // bar series. The source and the copy control stay in reading order.
+  const plot = nav.nextElementSibling
+  let pair: HTMLElement | undefined
+  if (table.classList.contains('xy-auto-table') && header.cells.length === 2 && rows.length <= 6
+      && plot?.matches('figure.xy-bar')) {
+    pair = document.createElement('div')
+    pair.className = 'answer-data'
+    const cells = document.createElement('div')
+    table.before(pair)
+    cells.append(table, nav)
+    pair.append(cells, plot)
+  }
   const atEnd = () => table.scrollWidth - table.clientWidth - table.scrollLeft < 1
-  const update = () => {
-    tools.style.maxWidth = table.offsetWidth + 'px'
-    const overflow = table.scrollWidth > table.clientWidth + 1
-    nav.hidden = !overflow
-    table.classList.toggle('answer-pinned', overflow && header.cells[0].offsetWidth < table.clientWidth * .45)
-    const label = atEnd() ? '回到开头' : destination
+  const setJump = (end: boolean) => {
+    const label = end ? '回到开头' : destination
     if (jump.textContent !== label) {
       jump.textContent = label
       jump.setAttribute('aria-label', label)
     }
   }
   jump.onclick = () => { table.scrollLeft = atEnd() ? 0 : table.scrollWidth }
-  measurements.set(table, update)
-  table.addEventListener('scroll', update)
+  const onScroll = () => setJump(atEnd())
+  measurements.set(table, () => {
+    const width = table.offsetWidth
+    const overflow = table.scrollWidth > table.clientWidth + 1
+    const pin = overflow && header.cells[0].offsetWidth < table.clientWidth * .45
+    const end = atEnd()
+    return () => {
+      tools.style.maxWidth = width + 'px'
+      nav.hidden = !overflow
+      table.classList.toggle('answer-pinned', pin)
+      setJump(end)
+    }
+  })
+  table.addEventListener('scroll', onScroll)
   resize.observe(table)
   restores.set(table, () => {
-    table.removeEventListener('scroll', update)
+    table.removeEventListener('scroll', onScroll)
     measurements.delete(table)
     copy.dispose()
+    if (pair && plot) pair.replaceWith(table, nav, plot)
     if (title?.parentElement === tools) tools.before(title)
     tools.remove()
     nav.remove()
@@ -144,7 +185,6 @@ function enhanceTable(table: HTMLTableElement, resize: ResizeObserver) {
     table.querySelectorAll('.answer-number').forEach(cell => cell.classList.remove('answer-number'))
     scopes.forEach(th => th.removeAttribute('scope'))
   })
-  update()
 }
 
 // Only the existing, validated monthly chart exposes both a legend and plotted points.
@@ -224,9 +264,20 @@ const cleanups = new WeakMap<HTMLElement, () => void>()
 function enableDesktop(container: HTMLElement) {
   container.dataset.answerDesktop = ''
   container.addEventListener('copy', copyComparisonMath)
+  const updateJump = () => {
+    const gap = container.scrollHeight - container.scrollTop - container.clientHeight
+    container.toggleAttribute('data-reading-history', gap > Math.max(180, container.clientHeight / 2))
+  }
+  container.addEventListener('scroll', updateJump, { passive: true })
+  let jumpFrame = 0
   const resize = new ResizeObserver(entries => {
-    for (const { target } of entries) measurements.get(target)?.()
+    // The first observation also covers initial load. Measure the whole batch
+    // before changing widths, otherwise every history table forces a layout.
+    const updates = entries.map(({ target }) => measurements.get(target)?.())
+    if (entries.some(({ target }) => target === container)) updateJump()
+    for (const update of updates) update?.()
   })
+  resize.observe(container)
   function enhance(root: HTMLElement) {
     if (root.closest('[data-status]:not([data-status="complete"])')) return
     // Keep literal controls in untrusted or fallback examples completely inert.
@@ -254,10 +305,18 @@ function enableDesktop(container: HTMLElement) {
       })
     }
     changed.forEach(node => { if (container.contains(node)) scan(node) })
+    // The scroll box can stay the same size while the answer grows below it.
+    if (!jumpFrame) jumpFrame = requestAnimationFrame(() => {
+      jumpFrame = 0
+      updateJump()
+    })
   })
   observer.observe(container, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-status'] })
   cleanups.set(container, () => {
     container.removeEventListener('copy', copyComparisonMath)
+    container.removeEventListener('scroll', updateJump)
+    cancelAnimationFrame(jumpFrame)
+    delete container.dataset.readingHistory
     observer.disconnect()
     resize.disconnect()
     delete container.dataset.answerDesktop

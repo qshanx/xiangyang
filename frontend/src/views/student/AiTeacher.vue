@@ -371,7 +371,7 @@
             </div>
             <template v-else>
               <CoachAgentContent v-if="msg.role === 'assistant' && decodeCoachAgentUi(msg.agentUi)?.presentations.length" :content="msg.content || ''" :agent-ui="msg.agentUi" :conversation="`chat:${currentSessionId}`" :disabled="isLoading || voiceInputState !== 'idle' || sessionHistoryState !== 'ready'" :submit="submitAgentAnswer">
-                <template #text="{ text }"><div class="msg-text coach-prose" :data-coach-trace-id="msg.traceId" v-read-aloud="{ message: msg, blocks: readAloudBlocksFor(msg), failed: readAloudBlocksFailedFor(msg), enabled: !msg.streaming && !msg.contentType?.startsWith('process_') }" @mouseup="captureReplySelection($event, i)" @keyup="captureReplySelection($event, i)" v-html="renderMarkdown(i, text)" /></template>
+                <template #text="{ text }"><div class="msg-text coach-prose" :data-coach-trace-id="msg.traceId" v-read-aloud="{ message: msg, blocks: readAloudBlocksFor(msg), failed: readAloudBlocksFailedFor(msg), enabled: !msg.streaming && !msg.contentType?.startsWith('process_') }" @mouseup="captureReplySelection($event, i)" @keyup="captureReplySelection($event, i)" v-html="renderMarkdown(msg, messages[i - 1], text)" /></template>
               </CoachAgentContent>
               <div class="msg-text loading-text" v-else-if="msg.streaming && !msg.content"><span class="dot">.</span><span class="dot">.</span><span class="dot">.</span></div>
               <div
@@ -382,7 +382,7 @@
                 :data-coach-trace-id="msg.traceId"
                 @mouseup="captureReplySelection($event, i)"
                 @keyup="captureReplySelection($event, i)"
-                v-html="msg.role === 'assistant' ? renderMarkdown(i) : renderRichMarkdown(splitAiCoachMessage(msg.content).markdown, false, { repairCoachBold: true })"
+                v-html="messageHtml(msg, messages[i - 1])"
               ></div>
             </template>
             <section v-if="msg.role === 'assistant' && coachQuestionForMessage(msg)" class="ai-coach-question-card" aria-label="AI 教练题目">
@@ -509,6 +509,8 @@
       </div>
 
       <div v-show="activeCoachSurface === 'dialogue'" class="input-area" :class="{ 'voice-recording': voiceInputState === 'recording' }" @paste="handlePaste" @dragover.prevent @drop.prevent="handleDrop">
+        <button v-if="ordinaryCoach() && !isHistoryMobile && messages.length" class="answer-jump" type="button"
+          aria-label="回到最新消息" title="回到最新消息" @click="scrollToBottom(true)">↓</button>
         <CoachConversationHelp
           :starter="false"
           :followup="Boolean(messages.length && messages[messages.length - 1]?.role === 'assistant' && messages[messages.length - 1]?.content && !messages[messages.length - 1]?.contentType?.startsWith('process_') && !coachQuestionForMessage(messages[messages.length - 1]) && !hasLearningRoundContext)"
@@ -768,7 +770,7 @@
 
 <script setup lang="ts">
 import { useEnglishReadAloud } from '@/composables/useEnglishReadAloud'
-import { vCoachAnswers } from './coachAnswerLayout'
+import { desktopMessageHtml, vCoachAnswers } from './coachAnswerLayout'
 import ReadAloudOptions from '@/components/ReadAloudOptions.vue'
 import { Fold, Expand } from '@element-plus/icons-vue'
 import { ref, reactive, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
@@ -1661,6 +1663,7 @@ function cancelVoiceInput(event: PointerEvent) { voiceInput.cancel(event) }
 const { vReadAloud, readAloudBlocksFor, readAloudBlocksFailedFor, readAloudExpanded, hasReadAloudContent, toggleReadAloudExtras, readAloudRate, toggleReadAloudSlow } = useEnglishReadAloud({
   scope: () => currentSessionId.value ? '/student/chat-sessions/' + currentSessionId.value : null,
   sourceType: 'assistant_message',
+  stableDesktop: () => ordinaryCoach() && !isHistoryMobile.value,
   sourceRef: id => 'chat-message:' + id,
   blockPath: id => '/read-aloud-blocks/' + id,
   messages: () => messages.value as Record<string, unknown>[],
@@ -2186,9 +2189,12 @@ function scrollToBottom(force: boolean) {
 // ─── Platform-owned rich teaching content renderer ───
 const ordinaryCoach = () => route.name === 'StudentAiTeacher' && !isVocabularyDemoPreview
 const components = useCoachComponents('learning', ordinaryCoach)
-function renderMarkdown(index: number, agentText?: string): string {
-  const message = messages.value[index]
-  const previous = messages.value[index - 1]
+type MessageText = { role: string; content: string; contentType?: string; streaming?: boolean }
+const messageHtml = desktopMessageHtml<MessageText>(() => ordinaryCoach() && !isHistoryMobile.value,
+  (message, previous) => message.role === 'assistant'
+    ? renderMarkdown(message, previous)
+    : renderRichMarkdown(splitAiCoachMessage(message.content).markdown, false, { repairCoachBold: true }))
+function renderMarkdown(message: MessageText, previous?: MessageText, agentText?: string): string {
   const { markdown } = splitAiCoachMessage(agentText ?? message.content)
   const autoLayout = !isHistoryMobile.value && !message.contentType?.startsWith('process_')
     && !message.content.includes('[AI_COACH_QUESTION]')
@@ -3360,6 +3366,8 @@ onUnmounted(() => {
 .retry-btn { padding: 4px 12px; border: 1px solid #FF7A00; background: #fff; color: #FF7A00; border-radius: 4px; cursor: pointer; font-size: 12px; }
 .retry-btn:hover { background: #FF7A00; color: #fff; }
 .messages-area { flex: 1; min-height: 0; overflow-y: auto; padding: 28px clamp(24px, 7vw, 108px) 40px; display: flex; flex-direction: column; gap: 18px; background: #fff; scroll-behavior: smooth; }
+/* Repeated smooth-scroll animations fall behind fast chunks and look like a manual scroll up. */
+.coach-reading .messages-area { scroll-behavior: auto; }
 .message-row { display: flex; gap: 11px; width: min(780px, 100%); max-width: 100%; }
 .message-row.user { align-self: flex-end; flex-direction: row-reverse; }
 .message-row.assistant { align-self: flex-start; }
