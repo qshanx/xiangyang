@@ -43,7 +43,7 @@
   <p v-if="openCardReceipt(message)?.verdict==='correct'">已作答，批改见下方对话。</p>
 </section>
 <section v-else-if="message.role==='assistant'&&message.status==='complete'&&message.content.includes('[AI_COACH_QUESTION]')&&!splitAiCoachMessage(message.content).openQuestion" class="question-card" role="status">这道练习暂时没准备好，你可以继续和教练讨论。<ElButton class="quiet learning-action-button" native-type="button" :disabled="busy||waitingForSavedReply||controlling" @click="send('请围绕同一知识目标换一道练习。')">换一道练习</ElButton></section>
-<WrongQuestionSourceImage v-if="message.imageId" :wrong-question-id="id" :coaching-image-id="message.imageId" /><div v-if="message.status==='failed'||message.status==='stopped'" class="incomplete">{{ message.status==='stopped'?'已暂停，内容已保留':'回复未完成，内容已保留' }}<button class="quiet" :disabled="busy" @click="retry(message)">{{message.stage===chat.stage?'重新回复':'返回该步骤重试'}}</button></div></article></div>
+<WrongQuestionSourceImage v-if="message.imageId" :wrong-question-id="id" :coaching-image-id="message.imageId" /><div v-if="message.status==='failed'||message.status==='stopped'" class="incomplete">{{ message.status==='stopped'?'已暂停，内容已保留':'回复未完成，内容已保留' }}<button v-if="!hasCompletedReply(message)" class="quiet" :disabled="busy" @click="retry(message)">{{message.stage===chat.stage?'重新回复':'返回该步骤重试'}}</button></div></article></div>
           <details v-if="snapshot.messages.length>1"><summary>此前的学习记录</summary><WrongQuestionLearningHistory :wrong-question-id="id" legacy-only /></details>
           <p v-if="busy||waitingForSavedReply" class="thinking" role="status"><span class="reply-pulse" aria-hidden="true">●</span> {{ busy?(hasReply?'教练正在回复…':'教练正在看你的思路…'):'正在恢复回复…' }} {{ busy?elapsedSeconds+' 秒':'' }}</p>
           <p v-if="chat.completion" class="coaching-completed" role="status">本次辅导已结束</p>
@@ -509,10 +509,18 @@ watch(input,resizeComposer,{flush:'post'})
 function removeSelectedImage(){try{void session.clearIntent();clearImage();keepPending(null);imageRestoreFailed.value=false;error.value=''}catch{error.value='图片重试记录尚未清除，请恢复浏览器本地存储后重试。'}}
 function clearImage(){draftViewer.value?.close();if(imagePreview.value)URL.revokeObjectURL(imagePreview.value);imagePreview.value='';pendingImage.value=null;imageOptimizationFailed.value=false;savedImageId=undefined;uploadRequestId='';if(imageInput.value)imageInput.value.value=''}
 function keydown(event:KeyboardEvent){if(voiceInput.keydown(event,!busy.value&&!waitingForSavedReply.value&&!controlling.value))return;if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();void send()}}
+const completedReplyTargets=computed(()=>{
+ const targets=new Set<string>()
+ for(const m of chat.value.messages)if(m.role==='assistant'&&m.status==='complete'&&m.replyTo)targets.add(m.replyTo)
+ return targets
+})
+function hasCompletedReply(message:Message){
+ return !isMobile.value&&!!message.replyTo&&completedReplyTargets.value.has(message.replyTo)
+}
 async function retry(message:Message){
  const user=chat.value.messages.find(m=>m.id===message.replyTo)
- if(!user)return
- if(user.stage!==chat.value.stage){await navigateStage(user.stage);if(!snapshot.value||chat.value.stage!==user.stage)return}
+ if(!user||hasCompletedReply(message))return
+ if(user.stage!==chat.value.stage){await navigateStage(user.stage);if(!snapshot.value||chat.value.stage!==user.stage||hasCompletedReply(message))return}
  // A disconnect before "accepted" leaves only the optimistic user message, without imageId.
  const pendingImageRetry=pendingSend&&pendingSend.requestId===user.requestId&&(pendingSend.imagePending||pendingSend.imageId)
  await send(user.content,user,undefined,user.imageId!==undefined||!!pendingImageRetry,user.agentSubmission)

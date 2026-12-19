@@ -60,3 +60,107 @@ test('电脑端收藏题铺满列表，抽屉只显示一组选项并能继续�
     await page.waitForFunction(() => location.pathname.endsWith('/photo-study/sessions/00000000-0000-4000-8000-000000000011'))
   } finally { await browser.close() }
 })
+
+test('电脑端收藏未读到时不报零或空列表，重试仅读取，辅导失败不混入列表', { skip: !base || !process.env.CHROME_EXECUTABLE_PATH, timeout: 30000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
+  try {
+    const page = await browser.newPage()
+    page.setDefaultTimeout(6000)
+    await page.setViewport({ width: 1366, height: 768 })
+    await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'saved-read-fixture'))
+    const saved = {
+      id: '00000000-0000-4000-8000-000000000001', notebookId: null, createdAt: '2026-11-08T00:00:00.000Z',
+      batchId: '00000000-0000-4000-8000-000000000010', batchRevision: 1, revision: 1, sessionId: null,
+      card: { title: '求长方形的周长。', type: 'fill_blank', subject: '数学', options: [], userAnswer: '' },
+      assessment: { verdict: 'pending', correctAnswer: '', analysis: '' },
+    }
+    const questions = Array.from({ length: 25 }, (_, i) => ({
+      id: i + 1, questionId: i + 1, title: '已读到的错题 ' + (i + 1), subject: '数学',
+      createdAt: saved.createdAt, resolved: false, wrongCount: 1,
+    }))
+    const requests = []
+    const firstRead = Promise.withResolvers()
+    const controlledReads = [fail => firstRead.resolve(fail)]
+    let empty = false
+    await page.setRequestInterception(true)
+    page.on('request', request => {
+      const path = new URL(request.url()).pathname
+      if (!path.startsWith('/api/')) return void request.continue()
+      const fail = () => request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '请求暂时失败' }) })
+      if (path === '/api/student/photo-study/saved-questions') {
+        requests.push(request.method())
+        if (controlledReads.length) return controlledReads.shift()(fail)
+      }
+      if (path === '/api/student/photo-study/candidates/' + saved.id + '/teacher') {
+        requests.push(request.method())
+        return void fail()
+      }
+      const data = path === '/api/auth/me' ? { activeRole: 'student', availableRoles: ['student'] }
+        : path === '/api/student/wrong-questions' ? questions
+        : path === '/api/student/photo-study/saved-questions' && !empty ? [saved] : []
+      void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+    })
+    const counts = () => page.$$eval('.statuses button span', nodes => nodes.map(node => node.textContent.trim()))
+    const section = '.saved-question-section'
+    await page.goto(base + '/student/wrong-book?status=saved', { waitUntil: 'domcontentloaded' })
+    const failRead = await firstRead.promise
+    await page.waitForSelector('[aria-label="收藏题目录"]', { visible: true })
+    const loading = await counts()
+    const loadingText = await page.$eval('.question-list', node => node.innerText)
+    await failRead()
+    await page.waitForSelector(section + ' [role=alert]', { visible: true })
+    assert.deepEqual(await counts(), ['25', '0', '—', '—'])
+    assert.equal(await page.$('.question-list .list-empty'), null)
+    assert.deepEqual(loading, ['25', '0', '—', '—'])
+    assert.match(loadingText, /正在读取收藏题/)
+    assert.doesNotMatch(loadingText, /没有符合条件|还没有收录/)
+    await page.click('.statuses button:last-child')
+    await page.waitForSelector('.question-list > .question-row', { visible: true })
+    assert.match(await page.$eval('.question-list > .question-row', node => node.innerText), /已读到的错题/)
+    assert.doesNotMatch(await page.$eval('.book-pagination', node => node.innerText), /共\s*25\s*题/)
+    await page.click('.statuses button:nth-child(3)')
+    await page.waitForSelector('[aria-label="收藏题目录"] [role=alert] button', { visible: true })
+    await page.click(section + ' [role=alert] button')
+    await page.waitForSelector(section + ' .question-row', { visible: true })
+    assert.deepEqual(requests, ['GET', 'GET'])
+    assert.deepEqual(await counts(), ['25', '0', '1', '26'])
+    assert.equal(await page.$(section + ' [role=alert]'), null)
+    await page.click(section + ' .question-row')
+    await page.waitForSelector('[data-testid=learn-question]', { visible: true })
+    const openCoach = async () => {
+      await page.locator('[data-testid=learn-question]').click()
+      await page.waitForFunction(() => document.querySelector('.notebook-detail-drawer [role=alert]')?.innerText.includes('辅导暂时无法打开'))
+    }
+    await openCoach()
+    assert.deepEqual(requests, ['GET', 'GET', 'POST', 'GET'])
+    assert.deepEqual(await counts(), ['25', '0', '1', '26'])
+    assert.equal(await page.$(section + ' [role=alert]'), null)
+
+    // 打开失败后的回读也失败，列表重试过程中仍可重新打开保留的题目。
+    const retry = Promise.withResolvers()
+    controlledReads.push(fail => void fail(), fail => retry.resolve(fail))
+    await openCoach()
+    await page.waitForSelector(section + ' [role=alert]', { visible: true })
+    await page.locator('[aria-label="关闭错题详情"]').click()
+    await page.waitForSelector('.notebook-detail-drawer', { hidden: true })
+    await page.click(section + ' [role=alert] button')
+    const failRetry = await retry.promise
+    await page.waitForSelector(section + ' [role=status]', { visible: true })
+    await page.click(section + ' .question-row')
+    await openCoach()
+    assert.deepEqual(requests.slice(4), ['POST', 'GET', 'GET', 'POST', 'GET'])
+    assert.deepEqual(await counts(), ['25', '0', '1', '26'])
+    const lateResponse = page.waitForResponse(r => r.url().endsWith('/saved-questions') && r.status() === 503)
+    await failRetry()
+    await (await lateResponse).text()
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    assert.deepEqual(await counts(), ['25', '0', '1', '26'], '迟到的旧失败不能推翻后一次成功读取')
+    assert.equal(await page.$(section + ' [role=alert]'), null)
+    empty = true
+    await page.goto(base + '/student/wrong-book?status=saved')
+    await page.waitForSelector('.question-list .list-empty', { visible: true })
+    assert.deepEqual(await counts(), ['25', '0', '0', '25'])
+    assert.equal(await page.$(section + ' [role=alert]'), null)
+  } finally { await browser.close() }
+})
