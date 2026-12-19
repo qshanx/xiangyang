@@ -156,6 +156,60 @@ test('学习教练桌面普通对话只增强已完成且有资格的结构化�
 })
 
 for (const wrong of [false, true]) {
+  test((wrong ? '错题单题' : '学习教练 V1') + ' · 桌面对比卡限定文字和公式时仍保留两张卡，纯文字、提示和拒绝优先', {skip, timeout:30000}, async t => {
+    const {default:puppeteer} = await import('puppeteer-core')
+    const browser = await puppeteer.launch({executablePath:process.env.CHROME_EXECUTABLE_PATH,headless:true,args:['--no-sandbox']})
+    t.after(() => browser.close())
+    const page = await browser.newPage()
+    await page.setViewport({width:1440,height:900})
+    await page.evaluateOnNewDocument(() => {
+      localStorage.setItem('xy-token','synthetic')
+      localStorage.setItem('xy-role','student')
+    })
+    const pair = [
+      "[xy1-p]: #xy '{\"type\":\"cards\",\"kind\":\"contrast\",\"layout\":\"compare\"}'",
+      '### 原式', '$$x^2-14x+49$$', '---', '### 配方', '$$x^2-14x+49=(x^2-14x+49)+49-49$$', '[xy1-p-end]: #xy',
+    ].join('\n\n')
+    const cases = [
+      ['请用两张并排对比卡分别讲两种方法，只用文字和公式。',2],
+      ['做成对比卡，卡内只用文字与数学公式。',2],
+      ['只用文字和公式。',0],
+      ['请用对比卡，只用文字。',0],
+      ['不要用两张对比卡，只用文字和公式。',0],
+      ['不使用对比卡，只用文字及公式。',0],
+      ['请用对比卡，只用文字和公式。只给当前这一步的提示，不要解析。',0],
+      ['请用对比卡，只用文字和公式。还是别做成对比卡了。',0],
+      ['请用对比卡，只用文字和公式。对比卡不要了。',0],
+      ['只用文字和公式解释对比卡是什么。',0],
+      ['请解释对比卡是什么意思，只用文字和公式。',0],
+      ['请用对比卡，只用文字和公式。只给提示。',0],
+      ['请用对比卡，只用文字和公式。只要表格。',0],
+      ['请用对比卡，只用文字和公式。',0,pair.replace('contrast','unknown')],
+      ['请用对比卡，只用文字和公式。',0,definitions],
+      ['请用对比卡，只用文字和公式。',0,pair.replace('compare','grid')],
+    ]
+    const common = {stage:'explain',status:'complete'}
+    const history = cases.flatMap(([input,,content = pair],i) => [
+      {...common,id:2*i+1,role:'user',requestId:'r'+i,content:input},
+      {...common,id:2*i+2,role:'assistant',replyTo:2*i+1,content},
+    ])
+    const revoke = await loadSession(page,history,wrong)
+    const root = '.assistant .coach-prose'
+    const check = async () => {
+      await page.waitForFunction((selector,n) => document.querySelectorAll(selector).length === n, {timeout:8000}, root, cases.length)
+      const counts = await page.$$eval(root, replies => replies.map(el => el.querySelectorAll('.xy-card').length))
+      assert.deepEqual(counts,cases.map(([,n]) => n))
+      assert.deepEqual(await page.$eval('.xy-compare', el => [...el.querySelectorAll('annotation')].map(n => n.textContent)),
+        ['x^2-14x+49','x^2-14x+49=(x^2-14x+49)+49-49'])
+    }
+    await check()
+    await page.reload()
+    await check()
+    await revoke()
+    await page.waitForFunction(() => !document.querySelector('.xy-card'))
+    assert.equal(await page.$$eval(root + ' .katex-display', els => els.length), 2 * (cases.length-1))
+  })
+
   test((wrong ? '错题单题' : '学习教练 V1') + ' · 电脑端输入复用历史排版，成绩与步骤易读，撤权后回到原文', {skip, timeout:30000}, async t => {
     const { default: puppeteer } = await import('puppeteer-core')
     const browser = await puppeteer.launch({ executablePath:process.env.CHROME_EXECUTABLE_PATH, headless:true, args:['--no-sandbox'] })

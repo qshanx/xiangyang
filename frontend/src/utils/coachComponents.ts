@@ -181,6 +181,17 @@ function prefersPlain(input: string) {
   return false
 }
 
+// A request for comparison cards can limit the contents to text and formulas.
+// This exception never enables other components or automatic layout.
+function requestsFormulaCards(input: string) {
+  const text = input.replace(/\s+/g, '')
+  const rest = text.replace(/只用文字(?:和|及|与|、)(?:数学)?公式/, '')
+  if (rest === text || prefersPlain(rest) || rest.includes('提示')) return false
+  const requested = /(?:用|给我?|给出|生成|做成|制作|做|提供|展示|整理成|想看|需要|输出)(?:一组|一对|两张|两个|2张)?(?:左右)?(?:并排)?的?对[比照]卡/
+  const declined = /(?:不|别|勿|没|禁止|取消|无需|无须|拒绝)[^，,。.!！?？；;]{0,16}卡|卡片?(?:就|也|还是|请)?(?:不|别|取消|算了|去掉|省略|删掉|免了)/
+  return requested.test(text) && !declined.test(text)
+}
+
 function dataPanel(table: HTMLTableElement, input: string, automatic: boolean) {
   if (declineGraphics.test(input) || onlyTable.test(input)) return
   const kinds = [
@@ -302,7 +313,9 @@ export function renderCoachMarkdown(source: string, options: Options): string {
     if (!part.wrapped) return html
     const spec = part.text.length <= 12000 ? decodeSpec(part.spec) : undefined
     const numeric = spec?.type === 'metrics' || spec?.type === 'chart'
-    const allowed = options.enabled && spec && !plain && (!numeric || options.allowData !== false)
+    const formulaCards = plain && request && spec?.type === 'cards' && spec.layout === 'compare'
+      && spec.kind === 'contrast' && requestsFormulaCards(request)
+    const allowed = options.enabled && spec && (!plain || formulaCards) && (!numeric || options.allowData !== false)
       && (!request || spec.type === 'table' || (!onlyTable.test(request) && !declineGraphics.test(request)))
 
     // Check provenance even for disabled, malformed, interrupted and historical blocks.
