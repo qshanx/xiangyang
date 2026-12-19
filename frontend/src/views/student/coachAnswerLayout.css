@@ -1,4 +1,5 @@
 /* Only rendered answers in V1 and the single-question coach use these controls. */
+.answer-jump { display: none; }
 .coach-prose :deep(.answer-table-tools),
 .coach-prose :deep(.answer-table-nav:not([hidden])) {
   display: flex;
@@ -16,6 +17,8 @@
 }
 .coach-prose :deep(.answer-table-tools > [role="status"]:empty) { display: none; }
 .coach-prose :deep(.answer-table-nav:not([hidden])) { justify-content: space-between; margin: 4px 0 var(--prose-paragraph); }
+.coach-prose :deep(.answer-data),
+.coach-prose :deep(.answer-data > div) { display: contents; }
 .coach-prose :deep(:is(.answer-table-tools, .answer-table-nav) button),
 .coach-prose :deep(.answer-step > summary) {
   background: transparent;

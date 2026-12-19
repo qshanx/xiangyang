@@ -48,6 +48,23 @@ renderer.core.ruler.after('inline', 'coach_reply_text', state => {
   const repair = state.env.repairCoachBold
   for (const [index, block] of state.tokens.entries()) {
     if (block.type !== 'inline' || !block.children) continue
+    // At the live edge **word* is parsed as literal * followed by italics.
+    // Preview just its text until the closing star arrives. Never edit source.
+    const lines = state.env.sourceLines
+    if (state.env.streaming && state.env.coachTermBold && Array.isArray(lines) && block.map?.[1] === lines.length) {
+      const [lead, open, word, close] = block.children.slice(-4)
+      const split = lead?.type === 'text' && lead.content.endsWith('*') && open?.type === 'em_open'
+        && open.markup === '*' && word?.type === 'text' && close?.type === 'em_close' && close.markup === '*'
+      const tail = split ? lead : block.children[block.children.length - 1]
+      if (tail?.type === 'text') {
+        const raw = split ? lead.content + '*' + word.content + '*' : tail.content
+        const preview = raw.replace(/(^|[\s\p{Script=Han}，。！：；、（])\*\*(?:([\p{L}\p{N}“][^*\x60<>\\\n]{0,95})\*?)?$/u, '$1$2')
+        if (raw !== preview && block.content.endsWith(raw)) {
+          tail.content = preview
+          if (split) block.children.splice(-3)
+        }
+      }
+    }
     const cell = state.tokens[index - 1]?.type === 'td_open'
     if (!cell && !repair) continue
     block.children = block.children.flatMap(token => {
