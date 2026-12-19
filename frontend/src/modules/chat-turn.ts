@@ -24,6 +24,7 @@ export class ChatTurnTimeoutError extends Error {
 }
 
 export class ChatTurnConflictError extends Error {}
+export class ChatTurnMaterialError extends Error {}
 
 class ChatTurnTransportError extends Error {}
 
@@ -81,6 +82,8 @@ export async function sendChatTurn(input: {
   signal: AbortSignal
   stream(request: TurnRequest): Promise<Pick<Response, 'ok' | 'status' | 'body'>>
   reconnect?: boolean
+  /** Retrieval or OCR may precede the first token. Stop and the normal idle deadline still apply. */
+  readingMaterial?: 'pdf' | 'textbook'
   fallback?(request: TurnRequest): Promise<ChatTurnResult>
   onText(content: string): void
   onAgentUi?(value: CoachAgentUi, updates?: unknown): void
@@ -126,7 +129,9 @@ export async function sendChatTurn(input: {
     controller.signal.throwIfAborted()
     const signal = initial.signal.aborted ? controller.signal : initial.signal
     signal.throwIfAborted()
-    armStreamTimeout(STREAM_FIRST_CONTENT_TIMEOUT_MS, deadlineOwner)
+    const first = input.readingMaterial === 'pdf' ? 240_000
+      : input.readingMaterial === 'textbook' ? 90_000 : STREAM_FIRST_CONTENT_TIMEOUT_MS
+    armStreamTimeout(first, deadlineOwner)
     let response: Awaited<ReturnType<typeof input.stream>>
     try {
       response = await input.stream(signal === request.signal ? request : { ...request, signal })
@@ -236,6 +241,9 @@ async function readTurnStream(
         if (event === 'error') {
           if (payload.reason === 'upstream_timeout') throw new ChatTurnTimeoutError()
           if (payload.errorCode === 'idempotency_conflict') throw new ChatTurnConflictError('原回复需要同步')
+          if (payload.errorCode === 'source_preview_unavailable' && typeof payload.message === 'string') {
+            throw new ChatTurnMaterialError(payload.message.slice(0, 240))
+          }
           throw new Error('回答流失败')
         }
         if (event === 'agent_ui') {

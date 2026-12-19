@@ -5,7 +5,8 @@
     <details><summary>使用外部目录（可选）</summary><label>目录 JSON <input ref="tocInput" type="file" accept=".json,application/json" :disabled="busy" @change="selectToc" /></label></details>
     <el-button type="primary" :loading="busy" :disabled="!pdf" @click="upload">上传并建立索引</el-button>
     <p v-if="job" aria-live="polite">{{ textbookStageLabel(job) }} <span v-if="job.failureCode">（{{ job.failureCode }}）</span>
-      <span v-if="job.status === 'failed'">可在修正问题后重新选择相同 PDF 和目录续跑。</span>
+      <span v-if="job.failureCode === 'QUALITY_REVIEW_REJECTED'">教材质量复核未通过。请核对原件中的正文、公式和图表是否清晰完整。</span>
+      <span v-else-if="job.status === 'failed'">可在修正问题后重新选择相同 PDF 和目录续跑。</span>
       <el-button v-if="job.result?.versionRef" link @click="preview">查看 PDF 第 1 页</el-button>
     </p>
     <img v-if="pageUrl" :src="pageUrl" alt="本次导入教材的 PDF 物理第 1 页" />

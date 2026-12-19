@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
 import { isAbsolute } from 'node:path'
 import { promisify } from 'node:util'
+import sharp = require('sharp')
 
 const execFileAsync = promisify(execFile)
 const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
@@ -15,4 +16,26 @@ export async function renderPdfPagePng(trustedPath: string, page: number): Promi
   ], { encoding: 'buffer', timeout: 10_000, maxBuffer: 12 * 1024 * 1024, killSignal: 'SIGKILL' })
   if (!stdout.subarray(0, pngSignature.length).equals(pngSignature)) throw new Error('INVALID_PAGE_IMAGE')
   return stdout
+}
+
+// A scanned flyleaf may have one pale trim line at the very edge. Never infer
+// blankness from a low ink percentage or an empty OCR result: even one faint
+// mark inside the page may be a symbol that matters to the exercise.
+export async function isBlankPdfPage(png: Buffer) {
+  const { data, info: { width, height } } = await sharp(png).removeAlpha().toColourspace('srgb')
+    .raw().toBuffer({ resolveWithObject: true })
+  let count = 0, left = width, top = height, right = -1, bottom = -1
+  for (let i = 0; i < data.length; i += 3) {
+    const value = Math.min(data[i], data[i + 1], data[i + 2])
+    if (value === 255) continue
+    const x = i / 3 % width, y = Math.floor(i / 3 / width)
+    if (value < 200 || (x >= 2 && x < width - 2 && y >= 2 && y < height - 2)) return false
+    count++
+    left = Math.min(left, x)
+    top = Math.min(top, y)
+    right = Math.max(right, x)
+    bottom = Math.max(bottom, y)
+  }
+  return !count || (left === right && count >= height / 2 && count === bottom - top + 1)
+    || (top === bottom && count >= width / 2 && count === right - left + 1)
 }

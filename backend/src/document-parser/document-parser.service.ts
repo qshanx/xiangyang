@@ -41,7 +41,7 @@ import * as path from 'path'
 import * as fs from 'fs'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import sharp = require('sharp')
+import { isBlankPdfPage } from '../common/render-pdf-page'
 import { OutlineService } from '../outline/outline.service'
 import { BlockifyService } from '../blockify/blockify.service'
 import { EmbeddingService } from '../rag/embedding.service'
@@ -144,7 +144,7 @@ type PdfTextItemWithPosition = {
  * PDF 文本流的绘制顺序经常和页面阅读顺序不同，教材的图文混排尤其明显。
  * 先按基线分行，再按行内横坐标排序，保证跨页续写文本位于下一页的开头。
  */
-export function orderPdfTextItemsForReading(items: PdfTextItemWithPosition[]): PdfTextItemWithPosition[] {
+function pdfReadingLines(items: PdfTextItemWithPosition[]) {
   const positioned = items
     .filter(item => item.str?.trim())
     .map((item, index) => ({
@@ -168,7 +168,11 @@ export function orderPdfTextItemsForReading(items: PdfTextItemWithPosition[]): P
 
   return lines
     .sort((a, b) => b.y - a.y)
-    .flatMap(line => line.entries.sort((a, b) => a.x - b.x || a.index - b.index).map(entry => entry.item))
+    .map(line => line.entries.sort((a, b) => a.x - b.x || a.index - b.index).map(entry => entry.item))
+}
+
+export function orderPdfTextItemsForReading(items: PdfTextItemWithPosition[]): PdfTextItemWithPosition[] {
+  return pdfReadingLines(items).flat()
 }
 
 /** 教材页码与页脚常被插到跨页续写正文中，解析时不作为正文块保留。 */
@@ -433,9 +437,9 @@ export class DocumentParserService {
   // ═══ Format parsers ═══
 
   /** Keep one slot per physical page, including blank pages. OCR receives a raster of one page. */
-  async parsePdf(filePath: string, bookmarks?: PdfBookmark[]): Promise<PdfParseResult> {
+  async parsePdf(filePath: string, bookmarks?: PdfBookmark[], preserveLines = false): Promise<PdfParseResult> {
     const bytes = await fs.promises.readFile(filePath)
-    let pages = await this.parsePdfWithPdfjs(bytes, bookmarks)
+    let pages = await this.parsePdfWithPdfjs(bytes, bookmarks, preserveLines)
     let parser = 'pdfjs-dist'
     if (!pages) {
       parser = 'pdf-parse'
@@ -443,7 +447,7 @@ export class DocumentParserService {
       try {
         // pdf-parse's joined text has no reliable page delimiters. Use each real page callback.
         const result = await pdfParse(bytes, { pagerender: async (page: any) => {
-          const content = await this.readPdfTextPage(page, parser)
+          const content = await this.readPdfTextPage(page, parser, preserveLines)
           byNumber.set(page.pageNumber, content)
           return ''
         } })
@@ -482,7 +486,7 @@ export class DocumentParserService {
     }
   }
 
-  private async readPdfTextPage(page: any, parser: string): Promise<PdfPageContent> {
+  private async readPdfTextPage(page: any, parser: string, preserveLines: boolean): Promise<PdfPageContent> {
     const result: PdfPageContent = {
       type: 'PAGE', pageNumber: page.pageNumber, sectionIndex: page.pageNumber - 1,
       content: '', metadata: { pageNum: page.pageNumber, source: parser },
@@ -491,9 +495,12 @@ export class DocumentParserService {
       const { items } = await page.getTextContent()
       // pdf-parse bundles an older PDF.js whose viewport takes a number.
       const viewport = page.getViewport(parser === 'pdfjs-dist' ? { scale: 1 } : 1)
-      const body = orderPdfTextItemsForReading(items.filter((item: PdfTextItemWithPosition) =>
-        item.str?.trim() && isPdfTextItemInPageBody(item, viewport.height)))
-      result.content = body.map(item => item.str).join(' ').trim()
+      const body = items.filter((item: PdfTextItemWithPosition) =>
+        item.str?.trim() && isPdfTextItemInPageBody(item, viewport.height))
+      // Keep row breaks for the physical textbook review and search. Other importers
+      // still receive their original space-joined text and stable content hashes.
+      result.content = pdfReadingLines(body).map(line => line.map(item => item.str).join(' '))
+        .join(preserveLines ? '\n' : ' ').trim()
       result.metadata.filterStats = { total: items.length, kept: body.length }
     } catch {
       result.metadata.textLayerFailure = 'PDF_TEXT_EXTRACTION_FAILED'
@@ -501,7 +508,7 @@ export class DocumentParserService {
     return result
   }
 
-  private async parsePdfWithPdfjs(bytes: Buffer, bookmarks?: PdfBookmark[]): Promise<PdfPageContent[] | null> {
+  private async parsePdfWithPdfjs(bytes: Buffer, bookmarks: PdfBookmark[] | undefined, preserveLines: boolean): Promise<PdfPageContent[] | null> {
     let doc: any
     try {
       const pdfjs = require('pdfjs-dist')
@@ -514,7 +521,7 @@ export class DocumentParserService {
       const pages: PdfPageContent[] = []
       for (let number = 1; number <= doc.numPages; number++) {
         const page = await doc.getPage(number)
-        pages.push(await this.readPdfTextPage(page, 'pdfjs-dist'))
+        pages.push(await this.readPdfTextPage(page, 'pdfjs-dist', preserveLines))
       }
       if (bookmarks) bookmarks.push(...await readPdfBookmarks(doc, await doc.getOutline() || []))
       return pages
@@ -534,8 +541,7 @@ export class DocumentParserService {
       const result = await renderPdfPage('pdftoppm', ['-f', page, '-l', page, '-scale-to', '1800', '-singlefile', '-png', filePath],
         { encoding: 'buffer', timeout: 10000, maxBuffer: 12 * 1024 * 1024 })
       image = result.stdout
-      const { channels } = await sharp(image).stats()
-      if (channels.every(channel => channel.min === 255)) return { status: 'blank', text: '', attempted: false }
+      if (await isBlankPdfPage(image)) return { status: 'blank', text: '', attempted: false }
     } catch {
       return { status: 'unprocessed', text: '', reason: 'PDF_PAGE_RENDER_FAILED', attempted: false }
     }

@@ -89,7 +89,7 @@ const blockSchema: Schema = { anyOf: [
 /** Standard JSON Schema; the model tool parameters and both wire decoders consume this definition. */
 export const coachUiInputSchema: Schema = {
   $schema: 'http://json-schema.org/draft-07/schema#',
-  ...object({ layout: { enum: ['stack', 'grid'] }, blocks: array(blockSchema, 1, 8), replaces: id }, ['layout', 'blocks']),
+  ...object({ layout: { type: 'string', enum: ['stack', 'grid'] }, blocks: array(blockSchema, 1, 8), replaces: id }, ['layout', 'blocks']),
 }
 const answerProperties = {
   blockId: id, optionId: id, values: { type: 'object', maxProperties: 8, propertyNames: id, additionalProperties: text(2000) }, notes: { type: 'string', maxLength: 2000 },

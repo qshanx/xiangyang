@@ -32,7 +32,8 @@ export class AiRouterService {
    * 解析附件并构建富文本 user message
    * 文档离线解析；原图交给 GLM，识别失败不能伪装成已读图片。
    */
-  async parseAttachments(attachments: AttachmentInfo[], signal?: AbortSignal, ownerId?: number): Promise<{
+  async parseAttachments(attachments: AttachmentInfo[], signal?: AbortSignal, ownerId?: number,
+    readPdf?: (url: string) => Promise<string>): Promise<{
     parsed: ParsedContent[]
     textSections: string[]
   }> {
@@ -76,9 +77,10 @@ export class AiRouterService {
         }
         case 'image': break // Already recognized together, preserving image order.
         case 'pdf': {
-          // PDF — 本阶段暂不支持解析，仅回显
-          parsed.push({ type: 'pdf', content: '', name: att.fileName })
-          textSections.push(`用户上传了一个PDF文件（${att.fileName}）。PDF解析功能还在开发中，请转成Word或截图后重新上传。`)
+          if (!readPdf) throw new BadRequestException('请在学习教练中重新打开 PDF 后提问。')
+          const content = await readPdf(att.url)
+          parsed.push({ type: 'pdf', content, name: att.fileName })
+          textSections.push('【PDF 学习材料】\n' + content + '\n【材料结束】')
           break
         }
       }
@@ -125,7 +127,7 @@ export class AiRouterService {
       // 只有附件没有文字时，根据附件类型生成默认引导
       // Phase26-B-1: 如果图片已通过OCR提取了文字内容(textSections含【图片识别结果】)，跳过默认引导
       const hasImage = parsed.some(p => p.type === 'image')
-      const hasDoc = parsed.some(p => p.type === 'word' || p.type === 'txt')
+      const hasDoc = parsed.some(p => p.type === 'word' || p.type === 'txt' || p.type === 'pdf')
       const hasTable = parsed.some(p => p.type === 'table')
       const imageHasOcr = textSections.some(s => s.includes('【图片识别结果】'))
       if (hasImage && !hasDoc && !hasTable && !imageHasOcr) {

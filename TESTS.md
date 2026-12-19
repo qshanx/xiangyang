@@ -550,6 +550,12 @@ P3 功能闭环及微测、订正、变式题三条原子证据链已通过。�
 
 `TEST-RELEASE-ARTIFACT-001`：`scripts/test/local-ci-release-artifact.spec.mjs` 覆盖签名包生成/校验、版本/配置及签名 CI 证明绑定、文件路径/摘要/大小/过期拒绝、stdin 中断、本机直传不写 GitHub 与可选 GitHub→SSH 模拟传输、前端部署与 HTTP 失败回滚、全量发布保留 Linux 依赖但跳过编译。由 `bash scripts/local-ci.sh --check config` 执行；临时密钥、模拟传输和合成发布目录不构成真实线上验收。
 
+## 对话中引用 PDF（#1548）
+
+先在同一工作树执行 `bash scripts/local-ci.sh --build frontend`，再执行 `TEXTBOOK_PDF_FLOW_BROWSER=1 bash scripts/local-ci.sh --check backend-textbook`。后者包含 [逐页检索测试](backend/test/coach-pdf-textbook.spec.ts) 和 [电脑端浏览器路径](backend/test/fixtures/coach-pdf-browser.ts)。按需设置 `TEXTBOOK_PDF_FLOW_EVIDENCE` 保存截图及去正文的模型调用范围记录。需本机 Chrome、Poppler 和项目隔离 PostgreSQL 环境。
+
+浏览器复用平台教材上传、发布和教练服务，覆盖历史列表迟到时的选书、底部私有上传、不开原页连续提问、生成中开合和拖动、整页与选区的转写及视觉输入、互动卡、单选判分、交卷后追问时区分原练习与 PDF 例题、损坏题卡的提示与同范围重试、重进、移除及学生隔离。常规回归使用合成教材与受控模型，真实教材的定位准确性和真实模型带学效果另验。
+
 ## 学生教练按教材原页回答（#1457）
 
 在仓库根目录使用当前源码构建的 `frontend/dist`、本机 Chrome 和 `pdftotext`，运行以下隔离测试。可用 `CORE_CI_FRONTEND_DIST` 指向同版前端，用 `TEXTBOOK_PDF_FLOW_EVIDENCE` 指定保存结果和截图的目录。

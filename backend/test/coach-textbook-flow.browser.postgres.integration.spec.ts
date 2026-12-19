@@ -9,6 +9,7 @@ import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { PrismaClient } from '@prisma/client'
 import { PDFDocument } from 'pdf-lib'
+import { uploadPlatformPdf, verifyCoachPdf } from './fixtures/coach-pdf-browser'
 import { startTextbookBrowserFixture } from './fixtures/coach-textbook-flow-server'
 
 const database = process.env.TEXTBOOK_PDF_FLOW_TEST_URL
@@ -45,7 +46,7 @@ function vector(input: string) {
 }
 
 test('student automatically uses the uploaded edition, opens and reopens grounded pages, and gets no unrelated sources', {
-  skip: !database, timeout: 100_000,
+  skip: !database, timeout: 180_000,
 }, async t => {
   assert.equal(new URL(database!).hostname, '127.0.0.1')
   assert.equal(new URL(database!).pathname, '/textbook_pdf_flow')
@@ -121,6 +122,10 @@ test('student automatically uses the uploaded edition, opens and reopens grounde
   closeServer = () => app.close()
   const base = await app.getUrl()
   const headers = { authorization: 'Bearer ' + token(admin, 'admin_super') }
+  const puppeteer = require('../../frontend/node_modules/puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    headless: true, args: ['--no-sandbox', '--disable-background-networking'] })
+  closeBrowser = () => browser.close()
   async function upload(id: number, pages: string[], thirdHeading?: string) {
     const start = performance.now()
     const bytes = await pdf(pages), form = new FormData()
@@ -128,7 +133,9 @@ test('student automatically uses the uploaded edition, opens and reopens grounde
     const toc = [{ title: pages[1] === title ? 'UNIT 1 A Fresh Start' : pages[1].replace('. Section A.', ''), page: 2 }, { title: pages[4].replace('. Section A.', ''), page: 5 }]
     if (thirdHeading) toc.push({ title: thirdHeading, page: 6 })
     form.append('toc', JSON.stringify(toc))
-    const response = await fetch(base + '/api/knowledge-admin/' + id + '/documents/textbook-pdf', { method: 'POST', headers, body: form })
+    const response = id === expected.id && !thirdHeading
+      ? await uploadPlatformPdf({ browser, base, access: token(admin, 'admin_super'), root, output, bytes, id, toc })
+      : await fetch(base + '/api/knowledge-admin/' + id + '/documents/textbook-pdf', { method: 'POST', headers, body: form })
     const accepted = await response.json()
     assert.equal(response.status, 202, JSON.stringify(accepted))
     const job = accepted.data ?? accepted
@@ -181,10 +188,6 @@ test('student automatically uses the uploaded edition, opens and reopens grounde
       await writeFile(file, original)
     }
   })
-  const puppeteer = require('../../frontend/node_modules/puppeteer-core')
-  const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-    headless: true, args: ['--no-sandbox', '--disable-background-networking'] })
-  closeBrowser = () => browser.close()
   async function openStudentPage(context: any) {
     const page = await context.newPage()
     page.setDefaultTimeout(12_000)
@@ -448,6 +451,10 @@ test('student automatically uses the uploaded edition, opens and reopens grounde
       turns: (await rows()).map(row => ({ content: row.content, trace: row.textbookRetrievalTrace, pages: (row.sources as any[] || []).map(s => s.pageStart) })), faults }
     await writeFile(join(output, 'result.json'), JSON.stringify(report, null, 2))
     t.diagnostic(JSON.stringify(report))
+    await t.test('PDF questions keep the original coach, split view, native grading, access control and history', async () => {
+      const other = await actor('synthetic-pdf-other', 'student')
+      await verifyCoachPdf({ db, root, output, browser, student, other, kbId: expected.id, vector, book: await pdf(eight) })
+    })
   } catch (error) {
     const saved = await db.chatMessage.findMany({ where: { session: { userId: student.id }, role: 'assistant' }, select: { content: true, sources: true, textbookRetrievalTrace: true } })
     const editionOutlines = await db.documentOutlineVersion.findMany({ where: { documentVersionId: edition.versionId },

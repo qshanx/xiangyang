@@ -19,6 +19,8 @@ import { AiRouterService } from '../ai/ai-router.service'
 import { CreateChatSessionDto, UpdateChatSessionDto, SendMessageDto, SetSessionModelDto } from './dto/chat-session.dto'
 import { SourceFileTicketService } from './source-file-ticket.service'
 import { assertSourceFileIntegrity, SourceFileIntegrityError } from './source-file-integrity'
+import { finishPdfUpload, maxCoachPdfBytes, pdfPage } from './coach-pdf'
+import { pdfScanStatus } from './coach-pdf-index'
 import { renderPdfPagePng } from '../common/render-pdf-page'
 import { CONTENT_CATALOG, INTERVENTION, LEARNING_PROJECTION, LEARNING_UNIT, TUTOR_QUALITY_FEEDBACK } from '../learning-core/public/v1'
 import type {
@@ -862,9 +864,9 @@ export class StudentController {
       const image = await savePrivateChatImage(req.user.id, file.mimetype, file.buffer)
       return { ...image, fileName: originalName, type: 'image' }
     }
+    if (file.mimetype === 'application/pdf') return finishPdfUpload(file, originalName)
     let type = 'txt'
-    if (file.mimetype.includes('pdf')) type = 'pdf'
-    else if (file.mimetype.includes('word')) type = 'word'
+    if (file.mimetype.includes('word')) type = 'word'
     else if (file.mimetype.includes('spreadsheet') || file.mimetype.includes('csv')) type = file.mimetype.includes('csv') ? 'csv' : 'excel'
     return {
       url: '/uploads/chat/' + file.filename,
@@ -1794,6 +1796,46 @@ export class StudentController {
     const parsed = Number(value)
     if (!Number.isSafeInteger(parsed)) throw new BadRequestException('教材来源请求无效')
     return parsed
+  }
+
+  @Post('coach-pdfs')
+  @UseInterceptors(FileInterceptor('file', {
+    storage: chatStorage, limits: { files: 1, fileSize: maxCoachPdfBytes + 1 },
+    fileFilter: (_req, file, done) => file.mimetype === 'application/pdf'
+      ? done(null, true) : done(new BadRequestException('请选择 PDF 教材或试卷。'), false),
+  }))
+  uploadCoachPdf(@UploadedFile() file: Express.Multer.File, @Req() req: any) {
+    return this.uploadFile(file, req)
+  }
+
+  @Get('knowledge-bases/:id/coach-pdfs')
+  @Header('Cache-Control', 'private, no-store')
+  listCoachPdfs(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
+    return this.service.listCoachPdfs(req.user.id, id)
+  }
+
+  @Get('coach-pdfs/:key/info')
+  @Header('Cache-Control', 'private, no-store')
+  async coachPdfInfo(@Param('key') key: string, @Req() req: any) {
+    const pdf = await this.service.openCoachPdf(req.user.id, key)
+    return { pages: pdf.pages, fileName: pdf.fileName, ...pdfScanStatus(pdf) }
+  }
+
+  @Get('coach-pdfs/:key/pages/:page')
+  async coachPdfPage(@Param('key') key: string, @Param('page', ParseIntPipe) page: number, @Req() req: any, @Res() res: Response) {
+    const pdf = await this.service.openCoachPdf(req.user.id, key)
+    res.setHeader('Cache-Control', 'private, no-store')
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    return res.type('image/png').send(await pdfPage(pdf, page))
+  }
+
+  @Get('coach-pdfs/:key')
+  async coachPdfFile(@Param('key') key: string, @Req() req: any, @Res() res: Response) {
+    const pdf = await this.service.openCoachPdf(req.user.id, key)
+    res.setHeader('Cache-Control', 'private, no-store')
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('Content-Disposition', 'attachment; filename="material.pdf"')
+    return res.type('application/pdf').sendFile(pdf.filePath)
   }
 
   @Get('chat-images/:filename')

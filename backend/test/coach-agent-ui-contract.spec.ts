@@ -29,6 +29,18 @@ test('Agent UI wire definitions compile as standard JSON Schema and accept the s
   assert.equal(ajv.compile(coachAgentUiEventSchema)(JSON.parse(JSON.stringify(event))), true)
 })
 
+test('model tool renderers see a typed layout and both supported layouts stay readable', () => {
+  // Some tool renderers omit a top-level enum when its scalar type is absent.
+  assert.equal(coachUiInputSchema.properties.layout.type, 'string')
+  const check = new Ajv({ strict: false }).compile(coachUiInputSchema)
+  for (const layout of ['stack', 'grid', 'vertical', 1]) {
+    const candidate = { ...input, layout }
+    const supported = layout === 'stack' || layout === 'grid'
+    assert.equal(check(candidate), supported)
+    assert.equal(!!decodeCoachUiInput(candidate), supported)
+  }
+})
+
 test('Agent UI rejects extra executable fields, excessive size, unknown components, and incomplete input', () => {
   const invalid = [
     { ...input, html: '<script>alert(1)</script>' },

@@ -91,6 +91,25 @@ test('ordinary reconnect retries a pre-header network failure with the original 
   assert.equal(f.calls[0][1].headers['Idempotency-Key'], f.calls[2][1].headers['Idempotency-Key'])
 })
 
+for (const [readingMaterial, limit] of [['textbook', 90_000], ['pdf', 240_000]]) {
+  test('教材准备时间单独计算，首字出现前仍能随时停止 ' + readingMaterial, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const f = fixture(null)
+    f.input.readingMaterial = readingMaterial
+    f.input.reconnect = true
+    delete f.input.fallback
+    f.input.stream = request => { f.calls.push(['stream', request]); return new Promise(() => {}) }
+    const stopped = assert.rejects(sendChatTurn(f.input), { name: 'AbortError' })
+    t.mock.timers.tick(limit - 1)
+    assert.equal(f.calls.length, 1)
+    assert.equal(f.calls[0][1].signal.aborted, false)
+    f.controller.abort()
+    await stopped
+    assert.ok(f.calls[0][1].signal.aborted)
+    assert.equal(f.calls.length, 1)
+  })
+}
+
 test('普通回复首字网络超时只断开旧连接，同键恢复一次，迟到的首个响应失效', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const f = fixture(null)

@@ -12,6 +12,7 @@ import { ProductAnalyticsModule } from '../../src/product-analytics/product-anal
 import { StudentSelfAccountController } from '../../src/student/student-self-account.controller'
 import { StudentVoiceInputController } from '../../src/student/student-voice-input.controller'
 import { StudentVoiceInputService } from '../../src/student/student-voice-input.service'
+import type { ChatCompletionPort } from '../../src/learning-core/ports/chat-completion.port'
 import { AiRouterService } from '../../src/ai/ai-router.service'
 import { CommonModule } from '../../src/common/common.module'
 import { IdentitySelfAccountService } from '../../src/identity-self-account/identity-self-account.service'
@@ -26,6 +27,12 @@ import { DocumentVersionWriteCutover } from '../../src/knowledge-admin/document-
 import { DocumentVersioningService } from '../../src/knowledge-admin/document-versioning.service'
 import { KnowledgeAdminController } from '../../src/knowledge-admin/knowledge-admin.controller'
 import { KnowledgeAdminService } from '../../src/knowledge-admin/knowledge-admin.service'
+import { CurriculumSourceBundleService } from '../../src/knowledge-admin/curriculum-source-bundle.service'
+import { TextbooksModule } from '../../src/textbooks/textbooks.module'
+import { SubjectsModule } from '../../src/subjects/subjects.module'
+import { GradesModule } from '../../src/grades/grades.module'
+import { PromptAdminController } from '../../src/prompt-admin/prompt-admin.controller'
+import { PromptAdminService } from '../../src/prompt-admin/prompt-admin.service'
 import { KnowledgeDocumentProcessingService } from '../../src/knowledge-admin/knowledge-document-processing.service'
 import { LocalDocumentVersionSourceStorage } from '../../src/knowledge-admin/local-document-version-source-storage'
 import { PrismaTutorAnswerIdentityOwner } from '../../src/learning-core/adapters/prisma-tutor-answer-identity-owner'
@@ -59,12 +66,16 @@ import { StudentLearningProjectsController } from '../../src/student/student-lea
 import { StudentWrongQuestionAiAnalysisService } from '../../src/student/student-wrong-question-ai-analysis.service'
 import { StudentReadAloudService } from '../../src/student/student-read-aloud.service'
 
-export async function startTextbookBrowserFixture(db: PrismaClient, root: string, model: object, vector: (text: string) => number[], citationReader = db) {
+// The Nest JWT strategy is loaded once per test process, including a second model session.
+const fixtureSecret = randomUUID()
+export async function startTextbookBrowserFixture(db: PrismaClient, root: string, model: object, vector: (text: string) => number[], citationReader = db,
+    agent?: { routing: ChatGatewayRouting; port: ChatCompletionPort }) {
   const [incomingRoot, stagingRoot, sourceRoot] = ['incoming', 'staging', 'sources'].map(name => join(root, name))
-  await Promise.all([incomingRoot, stagingRoot, sourceRoot].map(path => mkdir(path)))
+  process.env.LEARNING_ASSET_STORAGE_ROOT = join(root, 'private-files')
+  await Promise.all([incomingRoot, stagingRoot, sourceRoot, process.env.LEARNING_ASSET_STORAGE_ROOT].map(path => mkdir(path, { recursive: true })))
   process.env.DOCUMENT_VERSION_SOURCE_INCOMING_ROOT = incomingRoot
   process.env.DOCUMENT_VERSION_QUALITY_MODEL_ALIAS = 'synthetic-review'
-  process.env.JWT_SECRET = randomUUID()
+  process.env.JWT_SECRET = fixtureSecret
   process.env.LEARNING_EVIDENCE_SOURCE_VERSION_SECRET = randomUUID()
   const { AuthModule } = await import('../../src/auth/auth.module')
   const storage = new LocalDocumentVersionSourceStorage({ incomingRoot, stagingRoot, sourceRoot })
@@ -77,13 +88,18 @@ export async function startTextbookBrowserFixture(db: PrismaClient, root: string
     content: JSON.stringify({ approved: true, lowConfidence: false, reasons: [] }),
   }) } as any)
   const importer = new DocumentImportService(db, parser, {} as any, versioning, new DocumentVersionArtifactCompiler({} as any), embedder, quality)
-  const processing = new KnowledgeDocumentProcessingService(db, importer, embedder, new DocumentVersionWriteCutover(db, storage, importer, versioning))
-  const sessions = new StudentChatSessionService(db, {} as any)
+  const cutover = new DocumentVersionWriteCutover(db, storage, importer, versioning)
+  const processing = new KnowledgeDocumentProcessingService(db, importer, embedder, cutover)
+  const reader = new DocumentVersionReaderService(db, {} as any)
+  const admin = new KnowledgeAdminService(db, parser, {} as any, embedder, new OutlineService(db), importer, reader, cutover, storage, processing)
+  const instructions = new PromptAdminService(db, agent?.port ?? {} as ChatCompletionPort)
+  const sessions = new StudentChatSessionService(db, {} as any, undefined, instructions)
   const retrieval = new RetrievalService(db, embedder, new OutlineService(db))
-  const service = new StudentService(db, retrieval, model as any, embedder, {} as any, new SourceCitationService(citationReader),
-    ChatGatewayRouting.disabled(), undefined, sessions, undefined, new TutorAnswerIdentityTransactionParticipant(), storage)
   const catalog = new PrismaContentCatalog(db as any, new PrismaContentAccessAdapter(db as any), undefined, undefined, undefined,
     undefined, undefined, undefined, new PrismaLearnerMaterialReadiness(db, embedder))
+  const service = new StudentService(db, retrieval, model as any, embedder, new AiRouterService(model as any), new SourceCitationService(citationReader),
+    agent?.routing ?? ChatGatewayRouting.disabled(), undefined, sessions, undefined, new TutorAnswerIdentityTransactionParticipant(), storage,
+    undefined, agent?.port, undefined, catalog)
   const projects = new PrismaLearningProjects(db, {} as any)
   const conversations = new TutorConversationHandler(db as any, undefined, 'test-only-textbook-cursor-with-sufficient-length',
     new PrismaTutorConversationKnowledgeBaseAccess(db as any), projects, catalog)
@@ -97,10 +113,13 @@ export async function startTextbookBrowserFixture(db: PrismaClient, root: string
   @Global()
   @Module({ providers: [{ provide: 'PRISMA', useValue: db }], exports: ['PRISMA'] })
   class FixtureDatabase {}
-  @Module({ imports: [FixtureDatabase, AuthModule, CommonModule, ProductAnalyticsModule],
-    controllers: [AppController, StudentSelfAccountController, StudentVoiceInputController, StudentCoachImageController, KnowledgeAdminController, StudentController, StudentLearningMaterialCatalogController, StudentLearningProjectsController],
+  @Module({ imports: [FixtureDatabase, AuthModule, CommonModule, ProductAnalyticsModule, TextbooksModule, GradesModule, SubjectsModule],
+    controllers: [AppController, PromptAdminController, StudentSelfAccountController, StudentVoiceInputController, StudentCoachImageController, KnowledgeAdminController, StudentController, StudentLearningMaterialCatalogController, StudentLearningProjectsController],
     providers: [
-      { provide: KnowledgeDocumentProcessingService, useValue: processing }, { provide: DocumentVersionReaderService, useValue: new DocumentVersionReaderService(db, {} as any) },
+      { provide: KnowledgeDocumentProcessingService, useValue: processing }, { provide: DocumentVersionReaderService, useValue: reader },
+      { provide: KnowledgeAdminService, useValue: admin },
+      { provide: PromptAdminService, useValue: instructions },
+      { provide: CurriculumSourceBundleService, useValue: new CurriculumSourceBundleService(db, admin, importer) },
       { provide: StudentReadAloudService, useValue: new StudentReadAloudService(db, {} as any) },
       { provide: StudentCoachImageService, useValue: { availability: () => ({ enabled: false }) } },
       { provide: StudentVoiceInputService, useValue: new StudentVoiceInputService(db, {} as any) },
@@ -109,12 +128,14 @@ export async function startTextbookBrowserFixture(db: PrismaClient, root: string
       { provide: LEARNING_PROJECTS, useValue: projects }, { provide: LEARNING_UNIT, useValue: unit },
       { provide: CONTENT_CATALOG, useValue: catalog }, { provide: TUTOR_QUALITY_FEEDBACK, useValue: feedback },
       { provide: IDENTITY_SELF_ACCOUNT, useValue: account }, { provide: LEGACY_STUDENT_PROFILE_COMPATIBILITY, useValue: account },
-      ...[INTERVENTION, LEARNING_PROJECTION, KnowledgeAdminService, AiRouterService, StudentWrongQuestionAiAnalysisService]
+      ...[INTERVENTION, LEARNING_PROJECTION, AiRouterService, StudentWrongQuestionAiAnalysisService]
         .map(provide => ({ provide, useValue: Object.freeze({}) })),
     ] })
   class TextbookFlowModule {}
   const app = await NestFactory.create(TextbookFlowModule, { logger: ['error'], abortOnError: false })
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true, transformOptions: { enableImplicitConversion: true } }))
+  // Scope main.ts's BigInt serialization to this fixture instead of mutating global prototypes.
+  app.getHttpAdapter().getInstance().set('json replacer', (_key: string, value: unknown) => typeof value === 'bigint' ? Number(value) : value)
   app.setGlobalPrefix('api')
   const wireFailures: string[] = []
   app.use((request: any, response: any, next: () => void) => {
@@ -136,6 +157,6 @@ export async function startTextbookBrowserFixture(db: PrismaClient, root: string
   await app.listen(0, '127.0.0.1')
   const token = (user: { id: number; username: string; tokenVersion: number }, role: string) => jwt.sign({
     sub: user.id, username: user.username, tver: user.tokenVersion, type: 'access', activeRole: role,
-  }, { expiresIn: '10m' })
+  }, { expiresIn: agent ? '45m' : '10m' })
   return { app, token, wireFailures }
 }
