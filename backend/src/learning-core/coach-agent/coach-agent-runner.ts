@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { COACH_SCENE_TOOL } from './coach-agent-tools'
 import type { ChatCompletionMessage, ChatCompletionPort, ChatCompletionRequest, ChatToolCall, ChatToolCallDelta } from '../ports/chat-completion.port'
 import type { CoachUiPresentation } from '../public/v1/coach-agent-ui'
 
@@ -19,6 +20,8 @@ export type CoachAgentRun = {
   runId: string; modelAlias: string; routeRevision: string; actualModel: string; messages: ChatCompletionMessage[]
   tools: CoachAgentTool[]; maxTokens: number; signal?: AbortSignal
   initialContent?: string
+  /** Only supply the interactive variant while the current route still permits it. */
+  sceneSystem?(): string | undefined
   /** Ordinary coaching permits a healthy stream to run beyond the tool budget. */
   allowLongStreaming?: boolean
   streamTiming?: ChatCompletionRequest['streamTiming']
@@ -76,7 +79,7 @@ async function bounded<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
 export class CoachAgentRunner {
   constructor(private readonly port: ChatCompletionPort) {}
   async *run(input: CoachAgentRun): AsyncIterable<CoachAgentEvent> {
-    if (!input.routeRevision || !input.actualModel || new Set(input.tools.map(tool => tool.name)).size !== input.tools.length) throw invalid()
+    if (!input.routeRevision || !input.actualModel || input.tools.some(tool => tool.name === COACH_SCENE_TOOL.name) || new Set(input.tools.map(tool => tool.name)).size !== input.tools.length) throw invalid()
     const controller = new AbortController()
     const cancel = () => controller.abort(input.signal?.reason)
     input.signal?.addEventListener('abort', cancel, { once: true })
@@ -95,10 +98,15 @@ export class CoachAgentRunner {
         await active()
         const collector = new CoachToolCallCollector()
         let turnText = '', finishReason: string | undefined, modelVerified = false
+        const sceneSystem = !continuedText && !presentations && !input.initialContent ? input.sceneSystem?.() : undefined
+        const first = messages[0]
+        if (sceneSystem && (first?.role !== 'system' || typeof first.content !== 'string')) throw invalid()
+        const tools = sceneSystem ? [...input.tools, COACH_SCENE_TOOL] : input.tools
+        const prompt = sceneSystem ? [{ ...first, content: COACH_SCENE_TOOL.instruction + '\n\n' + sceneSystem }, ...messages.slice(1)] : messages
         const iterator = this.port.stream({ modelAlias: input.modelAlias, expectedRouteRevision: input.routeRevision,
-          messages, maxTokens: input.maxTokens, temperature: 0.3, signal,
+          messages: prompt, maxTokens: input.maxTokens, temperature: 0.3, signal,
           ...(input.streamTiming ? { streamTiming: input.streamTiming } : {}),
-          ...(input.tools.length ? { tools: input.tools.map(tool => ({ type: 'function', function: { name: tool.name, description: tool.description, parameters: tool.parameters } })), toolChoice: continuedText ? 'none' : 'auto' } : {}),
+          ...(tools.length ? { tools: tools.map(tool => ({ type: 'function', function: { name: tool.name, description: tool.description, parameters: tool.parameters } })), toolChoice: continuedText ? 'none' : 'auto' } : {}),
         })[Symbol.asyncIterator]()
         try {
           while (true) {
@@ -134,6 +142,22 @@ export class CoachAgentRunner {
         }
         if (!['stop', 'tool_calls'].includes(finishReason || '')) throw invalid()
         const calls = collector.finish(finishReason)
+        // Do not queue a second inference or manufacture a submission receipt.
+        // Only one complete, still-authorized call can close a text turn.
+        if (calls.some(call => call.function.name === COACH_SCENE_TOOL.name)) {
+          if (!sceneSystem || calls.length !== 1 || !input.sceneSystem?.()) throw invalid()
+          if (callsUsed >= COACH_AGENT_LIMITS.calls) throw new CoachAgentError('budget_exceeded', '本次工具调用已达上限，请继续提问。')
+          const result = COACH_SCENE_TOOL.render(calls[0].function.arguments, content)
+          if (!result?.trim()) throw invalid()
+          const text = turnText.trim() ? '\n\n' + result : result
+          if (content.length + text.length > COACH_AGENT_LIMITS.textChars) throw new CoachAgentError('budget_exceeded', '本次回答过长，请缩小问题范围。')
+          transcript.push({ role: 'assistant', content: turnText + text })
+          await active()
+          yield { type: 'text_delta', text }
+          await active()
+          yield { type: 'completed', messages: transcript, waiting: false, content: content + text }
+          return
+        }
         const assistant: ChatCompletionMessage = { role: 'assistant', content: turnText, ...(calls.length ? { tool_calls: calls } : {}) }
         messages.push(assistant); transcript.push(assistant)
         if (!calls.length) {

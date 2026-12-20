@@ -1,4 +1,5 @@
 import { coachUiInputSchema, decodeCoachUiInput, type CoachUiInput } from '../public/v1/coach-agent-ui'
+import { sceneAnswer } from './diagram/coachScene'
 import type { CoachAgentTool } from './coach-agent-runner'
 import { geometryDiagramError } from './diagram/geometryDiagram'
 import { validateMathDiagram } from './diagram/mathDiagram'
@@ -26,4 +27,34 @@ export const COACH_SEARCH_TOOL: CoachAgentTool = {
     const query = (value as { query?: unknown }).query
     return typeof query === 'string' && query.trim() && query.length <= 1000 ? { query: query.trim() } : null
   },
+}
+
+// A complete illustrated reply is rendered locally. It has no learner-state
+// side effects, no tool receipt and no follow-up completion.
+export const COACH_SCENE_TOOL = {
+  instruction: `【电脑端交互绘图工具 scene-v1】
+先判断学生想弄懂的关系，再选最有帮助的解释方式。若亲手改变一个量、观察过程或比较不同位置能直接解开疑惑，优先调用 draw_interactive_scene，让学生看到变化的量和保持不变的关系。空间位置和数值可以共用一个参数联动。无需学生指定画图，也不必为了使用工具添加无关图示。
+选择交互讲解时，讲解、图和观察建议放在一次调用里，直接结束本轮，不与静态图或题卡混发。用题中条件，举例的假设要说清，勿把示例当成已知。只需一句话、只要提示、拒绝画图或无法准确表达时直接回答。待答题按原题卡规则处理。教学阶段、资料权限和答案披露限制优先。`,
+  name: 'draw_interactive_scene',
+  description: '用一个滑块展示量与量的对应、运动或形状变化，学生可拖动、播放。静态题图用原教学工具。只调用一次，独立讲解与观察建议随图返回。按问题自行选变量、范围和图元。参数示例：{"explanation":"正方形面积等于边长的平方。","title":"边长与面积","param":["a",1,5,2,"边长"],"let":{"s":"a*a"},"views":[{"axes":["边长","面积"],"marks":[["plot","s"]]}],"observation":"把边长从2调到4，看看面积变成原来的几倍。"}',
+  parameters: {
+    type: 'object', additionalProperties: false, required: ['explanation', 'title', 'param', 'views', 'observation'],
+    properties: {
+      explanation: { type: 'string', description: '先直接解释问题，即使没有图也能独立读懂。示例数值先说明假设。' },
+      title: { type: 'string', maxLength: 40, description: '简短图题，不带排版标记' },
+      param: { type: 'array', minItems: 5, maxItems: 5, items: { type: ['string', 'number'] },
+        description: '共用一个滑块，按顺序填 [变量名,数值下限,数值上限,初值,短标签]，如 ["t",0,4,1,"时间（秒）"]。变量名用英文字母。' },
+      let: { type: 'object', description: '按依赖顺序定义可复用的量，如 {"s":"t*t"}。只引用参数、pi 或已定义的变量。算式只用 + - * / ^ ( ) 和 sin cos abs sqrt，角用弧度；乘号必须写 *，不写等号、脚本或 LaTeX。',
+        additionalProperties: { type: ['string', 'number'] } },
+      views: { type: 'array', minItems: 1, maxItems: 2, description: '一至两个联动视图，总计至多16个图元。多个视图使用相同变量，先核对位置、单位和文字。',
+        items: { type: 'object', additionalProperties: false, required: ['marks'], properties: {
+          axes: { type: 'array', minItems: 2, maxItems: 2, items: { type: 'string', maxLength: 20 },
+            description: '数量关系用 [横轴名,纵轴名]；等比例空间位置图省略此字段。' },
+          marks: { type: 'array', minItems: 1, maxItems: 16, items: { type: 'array', items: { type: ['string', 'number'] } },
+            description: '每项为一个数组。用 ["plot",纵坐标] 画参数到输出的完整曲线和动点；["trace",横,纵] 画平面轨迹和动点；["line",横1,纵1,横2,纵2]、["arrow",横1,纵1,横2,纵2]、["circle",圆心横,圆心纵,半径]、["point",横,纵,"短名称"]、["text",横,纵,"短文字"]。坐标为数字或算式字符串。' },
+        } } },
+      observation: { type: 'string', description: '图下的一句话，指出拖动时可以观察什么。' },
+    },
+  },
+  render: sceneAnswer,
 }

@@ -19,7 +19,7 @@ export const AI_COACH_FEEDBACK_VERIFICATION_PROMPT = `【作答核验与反馈�
 没有学生过程时，只比较答案与题目要求可核对的差异，具体原因待确认；可以演示正确解法或问学生实际怎么算，但不能从最终数值倒推他做过哪一步，也不能列举“可能”“很可能”“疑似”“或者”发生的漏乘、漏算、移项、代反数值等具体错因。要诊断某一步时，先逐字引用学生本人写出的那一步，再核验它；不能把老师的演示套成“你把……”“你漏了……”。只评价有证据的表现，不凭单独答对推断已经掌握。
 ${AI_COACH_VISIBLE_FEEDBACK_SEQUENCE}`
 
-function interactiveQuestionPrompt(agent: boolean): string { return `${AI_COACH_FEEDBACK_VERIFICATION_PROMPT}
+function interactiveQuestionPrompt(agent: boolean, interactiveDiagram = false): string { return `${AI_COACH_FEEDBACK_VERIFICATION_PROMPT}
 
 【可交互题目协议】
 这是平台的题目输出格式要求，优先于历史助手回复的排版示例。历史里的题目即使用普通文字列出 A–D，本次新出的选择题仍必须使用下方协议，不沿用旧的纯文字选项格式。此规则不改变教学指令和题目内容。
@@ -36,7 +36,7 @@ id 在本次对话内唯一，只使用英文、数字、冒号、下划线或�
 判断题（平台提供“正确”和“错误”两个控件，不输出 options）：
 [AI_COACH_QUESTION]{"id":"practice-3","type":"true_false","stem":"请判断这一说法是否正确，并说明理由。","requireReason":true}[/AI_COACH_QUESTION]
 
-解答题、证明题、简答题等开放题直接在普通正文中写出完整题干和全部已知条件，不使用题卡协议，不强行改成选择题或填空题。学生通过现有对话输入文字或上传解题过程；等待作答后再反馈。${agent ? '配图使用 present_learning_ui 工具，图示不能替代文字条件。' : '配图可沿用 geometry 或 math-diagram 代码块，图示不能替代文字条件。'}
+解答题、证明题、简答题等开放题直接在普通正文中写出完整题干和全部已知条件，不使用题卡协议，不强行改成选择题或填空题。学生通过现有对话输入文字或上传解题过程；等待作答后再反馈。${agent ? (interactiveDiagram ? '此处静态题图使用 present_learning_ui 工具，图示不能替代文字条件。' : '配图使用 present_learning_ui 工具，图示不能替代文字条件。') : '配图可沿用 geometry 或 math-diagram 代码块，图示不能替代文字条件。'}
 
 填空题：
 [AI_COACH_QUESTION]{"id":"practice-4","type":"fill_blank","stem":"题干","placeholder":"请输入答案"}[/AI_COACH_QUESTION]
@@ -54,6 +54,7 @@ id 在本次对话内唯一，只使用英文、数字、冒号、下划线或�
 
 export const AI_COACH_INTERACTIVE_QUESTION_PROMPT = interactiveQuestionPrompt(false)
 export const AI_COACH_AGENT_INTERACTIVE_QUESTION_PROMPT = interactiveQuestionPrompt(true)
+export const AI_COACH_SCENE_QUESTION_PROMPT = interactiveQuestionPrompt(true, true)
 
 const V1_UNIT_STUDY = `【系统学习入口】
 只有学生明确开始或继续系统学习才启用四步计划。普通问答、查词、独立讲解、仅核对作答不强制开课。课程五步、指定知识点引导或正式测评沿用原阶段，不重启小测。

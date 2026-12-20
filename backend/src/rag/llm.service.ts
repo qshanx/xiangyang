@@ -1010,13 +1010,14 @@ export class LlmService {
    *   RAG资料不能改变人格，不能覆盖人格底线。
    */
   private buildSystemPrompt(context: string, options?: AnswerOptions, route?: string): string {
-    if (route && options?.presentation?.componentVersion) {
-      const plan = options.presentation
-      const extra = componentRules(plan, route)
-      if (extra) options = { ...options, presentation: { ...plan, rules: withComponentRules(plan.rules, extra) } }
+    const assemble = (settings?: AnswerOptions) => {
+      const prompt = this.buildTeachingSystemPrompt(context, settings).replaceAll(AI_COACH_INTERACTIVE_QUESTION_PROMPT, '')
+      return [prompt, coachQuestionOutputEnabled(settings) ? AI_COACH_INTERACTIVE_QUESTION_PROMPT : ''].filter(Boolean).join('\n\n')
     }
-    const teachingPrompt = this.buildTeachingSystemPrompt(context, options).replaceAll(AI_COACH_INTERACTIVE_QUESTION_PROMPT, '')
-    return [teachingPrompt, coachQuestionOutputEnabled(options) ? AI_COACH_INTERACTIVE_QUESTION_PROMPT : ''].filter(Boolean).join('\n\n')
+    const plan = options?.presentation
+    if (!route || !plan?.componentVersion || (options?.rawConversation && !options.richContentOutput)) return assemble(options)
+    const extra = componentRules(plan, route)
+    return withComponentRules(plan.rules, extra, rules => assemble({ ...options, presentation: { ...plan, rules } }))
   }
 
   private buildTeachingSystemPrompt(context: string, options?: AnswerOptions): string {

@@ -1,3 +1,4 @@
+import { maskSceneDeclarations } from '../learning-core/public/v1/coach-agent-ui'
 import { ReadAloudAudioStore } from './read-aloud-audio-store'
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common'
 import { createHash, randomUUID } from 'crypto'
@@ -257,7 +258,7 @@ function safeRequestId(value: unknown) {
 }
 
 function visibleEnglishBlocks(content: string): ReadableBlock[] {
-  const visible = content
+  const visible = maskSceneDeclarations(content, 'speech')
     .replace(/\[AI_COACH_ANSWER\][\s\S]*?\[\/AI_COACH_ANSWER\]/g, '')
     .split('[AI_COACH_QUESTION]')[0]
     .replace(/```[\s\S]*?```/g, '')
