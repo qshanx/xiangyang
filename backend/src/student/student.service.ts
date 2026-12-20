@@ -1,5 +1,5 @@
 import { readPrintedPageQuestions } from '../rag/printed-textbook-question'
-import { attachedPdfPages, bookKey, copyCoachPdf, type CoachPdf, type PdfEvidence, privatePdfDigest, pdfFigureCheck, pdfHeadings, pdfPageMaterial, pdfPrefix, pdfTarget, privatePdf, readPdfQuestion, pdfTurnEvidence, pdfPreview, verifiedBookPdf } from './coach-pdf'
+import { attachedPdfPages, bookKey, copyCoachPdf, type CoachPdf, type PdfEvidence, privatePdfDigest, pdfFigureCheck, pdfHeadings, pdfPageMaterial, pdfPrefix, pdfTarget, privatePdf, readPdfQuestion, pdfTurnEvidence, pdfPreview, verifiedBookPdf, availablePageExcerpt, pdfLookupEvidence } from './coach-pdf'
 import { documentReadPolicies } from '../rag/document-retrieval-policy'
 import { isTriangleSideRelationQuestion, statesTriangleSideRule, triangleBoundary, triangleChecks, triangleRanges } from '../rag/triangle-side-relation'
 import {
@@ -77,6 +77,7 @@ import {
 class LearningEvidenceReplayRequired extends Error {}
 
 const turnProgress = Symbol('transport progress')
+const turnTiming = Symbol('transport timing')
 const processTurn = Symbol('persisted conversation process')
 const reportAgent = Symbol('verified book coach with report delegation')
 const nonStreamingTurn = Symbol('non-streaming conversation transport')
@@ -86,6 +87,7 @@ type LearningUnitMessageDto = SendMessageDto & {
   componentVersion?: string
   contentScope?: ContentScope; taskRef?: string
   [turnProgress]?: AskStreamOptions['onProgress']
+  [turnTiming]?: AskStreamOptions['onTiming']
   [reportAgent]?: CoachAgentBinding
   [nonStreamingTurn]?: boolean
   [processTurn]?: { userMessageId: number; assistantMessageId: number; sequence: number; agentRunId?: string; resumeContent?: string; resumeUi?: CoachAgentUi; textbook?: CoachTextbookContext }
@@ -579,14 +581,18 @@ export class StudentService {
     return uniqueIds.filter(id => activeIds.has(id))
   }
 
-  private async getAuthorizedSourceDocument(userId: number, documentId: number, expectedFileHash?: string, documentVersionId?: number) {
+  private async getAuthorizedSourceDocument(userId: number, documentId: number, expectedFileHash?: string, documentVersionId?: number, readerScope?: string, mark?: AskStreamOptions['onTiming']) {
     const document = await this.prisma.knowledgeDocument.findUnique({
       where: { id: documentId },
-      include: { knowledgeBase: { select: { id: true, name: true, isActive: true } } },
+      select: {
+        knowledgeBaseId: true, knowledgeBase: { select: { isActive: true } },
+        filePath: true, fileName: true, fileType: true, fileSizeBytes: true, fileHash: true,
+      },
     })
     if (!document || document.knowledgeBase.isActive !== 1) throw new NotFoundException('来源不存在')
     const accessibleIds = await getStudentAccessibleKbIds(this.prisma, userId)
     if (!accessibleIds.has(document.knowledgeBaseId)) throw new NotFoundException('来源不存在')
+    mark?.('authorize')
     if (!documentVersionId) {
       if (expectedFileHash && document.fileHash !== expectedFileHash) throw new NotFoundException('该来源对应的教材版本已更新')
       return document
@@ -602,12 +608,14 @@ export class StudentService {
       },
     })
     if (!version?.source?.storageObjectRef) throw new NotFoundException('该来源对应的教材版本已更新')
+    mark?.('version')
     let trustedPath: string
     try {
-      trustedPath = (await this.versionSourceStorage.resolveImmutablePath(version.source.storageObjectRef)).trustedPath
+      trustedPath = (await this.versionSourceStorage.resolveImmutablePath(version.source.storageObjectRef, readerScope)).trustedPath
     } catch {
       throw new NotFoundException('该来源对应的教材版本已更新')
     }
+    mark?.('integrity')
     return {
       ...document,
       filePath: trustedPath,
@@ -697,16 +705,23 @@ export class StudentService {
     }
   }
 
-  async openCoachPdf(userId: number, key: string, selected?: number[]) {
+  async openCoachPdf(userId: number, key: string, selected?: number[], mark?: AskStreamOptions['onTiming']) {
     const book = bookKey.exec(key)
-    if (!book) return privatePdf(userId, key)
+    if (!book) {
+      const file = await privatePdf(userId, key)
+      mark?.('source')
+      return file
+    }
     const [, id, version, hash] = book
-    const document = await this.getAuthorizedSourceDocument(userId, Number(id), hash, Number(version) || undefined)
+    const document = await this.getAuthorizedSourceDocument(userId, Number(id), hash, Number(version) || undefined, JSON.stringify([userId, key]), mark)
     if ((selected && !selected.includes(document.knowledgeBaseId))
       || !(await this.listCoachPdfs(userId, document.knowledgeBaseId)).some(item => item.url === pdfPrefix + key)) {
       throw new NotFoundException('请重新选择这本教材的可用版本。')
     }
-    return verifiedBookPdf(userId, key, document)
+    mark?.('catalog')
+    const file = await verifiedBookPdf(userId, key, document)
+    mark?.('source')
+    return file
   }
 
   async coachPdfOutline(userId: number, key: string) {
@@ -743,9 +758,16 @@ export class StudentService {
       let priorQuestions: string[] = []
       let readMore: ((query: string, wholeDocument?: boolean) => Promise<string>) | undefined
       let readingHint = ''
+      const mark = dto[turnTiming]
+      const recognize: LlmService['recognizeChatImages'] = async (images, abort) => {
+        mark?.('recognize')
+        try { return await this.llm.recognizeChatImages(images, abort) }
+        finally { mark?.('recognized') }
+      }
       const parsed = await this.aiRouter.parseAttachments(dto.attachments as AttachmentInfo[], signal, userId, async url => {
         const target = pdfTarget(url)
-        const pdf = await this.openCoachPdf(userId, target.key, kbIds)
+        mark?.('read')
+        const pdf = await this.openCoachPdf(userId, target.key, kbIds, mark)
         const turn = dto[processTurn]
         priorQuestions = history && turn && dto.attachments?.length === 1
           ? consecutivePdfQuestions(history, sessionId, turn.sequence, url, new Set(kbIds)) : []
@@ -763,7 +785,7 @@ export class StudentService {
           readMore = async (query, wholeDocument) => {
             signal?.throwIfAborted()
             try {
-              const current = await this.openCoachPdf(userId, target.key, kbIds)
+              const current = await this.openCoachPdf(userId, target.key, kbIds, mark)
               if (current.pageCacheKey !== pdf.pageCacheKey) throw new ConflictException('PDF 已变化，请重新打开。')
               if (target.page && evidence?.pageRead) return evidence.text
               // Only the soft reading scope can be widened by the coach. A box
@@ -777,13 +799,14 @@ export class StudentService {
               }
               const readScope = { ...target, view: undefined, page: focus }
               const lookup = requested && requested.length > 1 ? requested.map(n => '第' + n + '页').join('、') : query
-              const text = await readPdfQuestion(current, readScope, lookup, this.llm.recognizeChatImages.bind(this.llm), signal)
+              mark?.('lookup')
+              const text = await readPdfQuestion(current, readScope, lookup, recognize, signal)
+              mark?.('returned')
               signal?.throwIfAborted()
               // A new tool result may refer to a different exercise or page.
               pdfReadPage = focus
-              const indexed = focus && evidence?.questionPage === focus && evidence.questions?.length ? evidence : undefined
-              const questions = indexed?.questions ?? text.split(/\r?\n/u).filter(line => /^\s*例(?:题)?\s*[1-9]\d*/u.test(line)).slice(0, 8)
-              evidence = { text, questions, questionPage: focus, privateEdition: indexed?.privateEdition, ...(target.page ? { pageRead: true } : {}) }
+              evidence = pdfLookupEvidence(text, focus, evidence)
+              if (target.page) evidence.pageRead = true
               return text
             } catch (error) {
               signal?.throwIfAborted()
@@ -802,6 +825,9 @@ export class StudentService {
           && (!pages || (pages.length === 1 && previous.questionPage === page))
           && (!previous.privateEdition || previous.privateEdition === edition?.key)) {
           evidence = previous
+          mark?.('reuse')
+          // Reusing context is not a new citation. A visible page by itself does
+          // not establish that an ordinary reply was about this page.
           if (pages?.length === 1) pdfReadPage = previous.questionPage
           return evidence.text
         }
@@ -816,11 +842,12 @@ export class StudentService {
               if (!edition) throw error
               return [] // The personal file remains readable if its optional index is unavailable.
             })
+          mark?.('index')
           signal?.throwIfAborted()
           if (questions.length) {
             const text = ['本次材料为' + pdf.fileName + '，PDF 第 ' + page + ' 页。以下是核对过的题干节选，未附本页其他内容或图形，缺少所问内容时调用 read_attached_pdf。', ...questions].join('\n')
-            pdfReadPage = page
-            evidence = { text, questions, questionPage: page, privateEdition: edition?.key }
+            if (target.page || pages?.length === 1) pdfReadPage = page
+            evidence = { text, questions, indexedQuestions: questions, questionPage: page, privateEdition: edition?.key }
             return text
           }
         }
@@ -828,14 +855,25 @@ export class StudentService {
           signal?.throwIfAborted()
           dto[turnProgress]?.('material')
           const material = await pdfPageMaterial(pdf, target.page, target.box, dto.content)
+          mark?.('preview')
           image = material.image
           evidence = { text: '上轮已提供 PDF 第 ' + target.page + ' 页' + (target.box ? '框选区域' : '原页')
             + '图片。可以根据对话继续，需要新证据再调用 read_attached_pdf。' }
           return material.text
         }
+        if (history && page && page <= pdf.pages && page > 0) {
+          const excerpt = await availablePageExcerpt(pdf, page, target.box)
+          signal?.throwIfAborted()
+          mark?.('layer')
+          if (excerpt) {
+            if (target.page || pages?.length === 1) pdfReadPage = page
+            evidence = excerpt
+            return excerpt.text
+          }
+        }
         if (!history) dto[turnProgress]?.('material')
         const text = history ? pdfPreview(pdf, target)
-          : await readPdfQuestion(pdf, target, dto.content, this.llm.recognizeChatImages.bind(this.llm), signal)
+          : await readPdfQuestion(pdf, target, dto.content, recognize, signal)
         evidence = { text }
         return text
       })
@@ -2758,6 +2796,7 @@ async *streamMessage(
     sessionId: number, userId: number, studentName: string | undefined,
     dto: LearningUnitMessageDto, evidenceContext?: LearningUnitEvidenceContext, signal?: AbortSignal,
     onProgress?: AskStreamOptions['onProgress'],
+    onTiming?: AskStreamOptions['onTiming'],
   ): AsyncIterable<StudentMessageStreamEvent> {
     signal?.throwIfAborted()
     const session = await this.prisma.chatSession.findFirst({ where: { id: sessionId, userId, status: 1 } })
@@ -2858,7 +2897,8 @@ async *streamMessage(
     // A resumed run keeps its saved UI protocol. Buffer only unsupported UI at the
     // public boundary; the loop below continues persisting raw model text first.
     let resumeUi: CoachAgentUi | undefined = 'resumeUi' in process && !supportsCoachAgentUi(process.resumeUi, dto.agentUiVersion) ? process.resumeUi : undefined
-    const request: LearningUnitMessageDto = { ...dto, [processTurn]: process, [turnProgress]: onProgress }
+    onTiming?.('session')
+    const request: LearningUnitMessageDto = { ...dto, [processTurn]: process, [turnProgress]: onProgress, [turnTiming]: onTiming }
     let completed = false
     let upstreamTimedOut = false
     try {
@@ -3541,6 +3581,7 @@ async *streamMessage(
     const { rows, quiz, practice } = await recentCoachMessages(take => this.prisma.chatMessage.findMany({
       where: { sessionId: session.id, sequence: { lt: process.sequence } }, orderBy: { sequence: 'desc' }, take,
     }), historyKbIds, followUpPdf)
+    dto[turnTiming]?.('history')
     const pdf = pdfFile
       ? await this.pdfQuestion(session.id, userId, dto, kbIds, signal, canViewPdf(binding), rows) : undefined
     if (process.resumeContent !== undefined && !sameCoachAgentBinding(initial.binding, binding)) throw new StudentMessageStreamError('COACH_RESUME_UNAVAILABLE', '教练配置已变化，已保存内容保留，请重新发起交流。')
@@ -3753,6 +3794,7 @@ async *streamMessage(
     const gatewayStream = (request: ChatCompletionRequest) => {
       finalReplyValidated = false
       dto[turnProgress]?.('coach')
+      dto[turnTiming]?.('model')
       const events = port.stream({ ...routedRequest(request), ...(receiptTrace ? { observeUpstreamModel: true } : {}) })
       // The runner aborts its transport on cleanup as well as on cancellation.
       // A rejected final answer is a failure unless the caller actually cancelled.
@@ -3761,10 +3803,19 @@ async *streamMessage(
         traceId: receiptTrace, attempt: 'primary',
       }, receiptSignal, () => finalReplyValidated) : events
     }
+    const timedGatewayStream = async function* (request: ChatCompletionRequest) {
+      let seen = false
+      try {
+        for await (const event of gatewayStream(request)) {
+          if (!seen) { seen = true; dto[turnTiming]?.('first') }
+          yield event
+        }
+      } finally { dto[turnTiming]?.('end') }
+    }
     const stream = async function* (request: ChatCompletionRequest) {
       let started = false
       try {
-        for await (const event of gatewayStream(request)) {
+        for await (const event of timedGatewayStream(request)) {
           started = true
           yield event
         }
@@ -3777,7 +3828,7 @@ async *streamMessage(
         await owner.refreshBinding(refreshed, request.signal)
         activeRevision = refreshed.primary.capability.routeRevision
         if (extra && !componentRules(plan, agentComponentRoutes(refreshed))) extra = ''
-        yield* gatewayStream(request)
+        yield* timedGatewayStream(request)
       }
     }
     const textFilter = () => triangleRuleScoped ? singleRuleTextFilter()
@@ -3831,6 +3882,7 @@ async *streamMessage(
     for await (const event of resumed) {
       if (event.type === 'text_delta') { yield event; continue }
       if (event.type === 'tool_status') {
+        dto[turnTiming]?.(event.status === 'executing' ? 'tool' : 'toolEnd')
         if (event.name === coachReportTool.name && event.status === 'completed' && reportResult) {
           const { user, assistant } = await owner.finishReport(reportResult, process.userMessageId)
           yield { type: 'completed', content: assistant.content, sources: [], stateVersion: assistant.sequence,

@@ -62,6 +62,7 @@ type LegacyV1Tutor = {
     evidenceContext?: LearningUnitEvidenceContext,
     signal?: AbortSignal,
     onProgress?: AskStreamOptions['onProgress'],
+    onTiming?: AskStreamOptions['onTiming'],
   ): AsyncIterable<
     | { type: 'text_delta'; text: string }
     | { type: 'agent_ui'; agentUi: CoachAgentUi; agentUiUpdates?: CoachAgentUiUpdate[] }
@@ -277,6 +278,7 @@ export class LegacyTutorLearningUnit {
         this.toEvidenceContext(command),
         options?.signal,
         options?.onProgress,
+        options?.onTiming,
       )) {
         if (event.type === 'text_delta' || event.type === 'agent_ui') {
           yield event

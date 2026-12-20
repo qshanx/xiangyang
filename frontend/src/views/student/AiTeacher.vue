@@ -57,7 +57,7 @@
 
     <CoachPdfReader
       v-if="pdfEnabled && pdfReading?.visited" v-show="pdfSplit" :key="pdfReading.id"
-      :files="pdfReading.files" :active="pdfReading.file" :position="pdfReading.position" :visible="pdfSplit"
+      :files="pdfReading.files" :active="pdfReading.file" :position="pdfReading.position" :visible="pdfSplit" :highlight="pdfReading.highlight"
       @close="pdf.show(false)" @scope="pdf.update" @focus="focusCoachComposer" @explain="explainPdfSelection" @hint="startMaterial('请只针对我框选的地方给一个提示，先别告诉我答案。')"
       @resize="keepPdfChatPosition" @original="preview.open({ kind: 'attachment', attachment: $event })"
     />
@@ -604,7 +604,7 @@
           <button type="button" class="pdf-toggle" :aria-expanded="pdfSplit" :disabled="pdfFetching" @click="togglePdf">
             <Reading aria-hidden="true" />{{ pdfFetching ? '打开中…' : pdfSplit ? '收起原页' : '打开原页' }}
           </button>
-          <button type="button" class="pdf-remove" aria-label="移除 PDF 引用" title="移除 PDF 引用" :disabled="isCreatingSession || kbSwitchPending" @click="removePdf"><Close /></button>
+          <button type="button" class="pdf-remove" aria-label="移除 PDF 引用" title="移除后不再引用这份教材，仅想隐藏页面请用收起" :disabled="isCreatingSession || kbSwitchPending" @click="removePdf"><Close /></button>
         </div>
         <p v-if="pdfEnabled && pdf.transfer.value !== undefined" class="pdf-status" role="status"><span>{{ pdf.uploadName.value }}</span> · {{ pdf.transfer.value < 0 ? '正在核对已有文件…' : pdf.transfer.value < 100 ? '正在上传 · ' + pdf.transfer.value + '%' : '正在检查文件和页数…' }}</p>
         <p v-else-if="pdfEnabled && pdfScope?.whole && pdf.scanNotice.value" class="pdf-status" role="status">{{ pdf.scanNotice.value }}</p>
@@ -723,7 +723,7 @@
                 :role="multiBook ? 'checkbox' : undefined" :aria-checked="multiBook ? isKbSelected(kb.id) : undefined"
                 :class="{ selected: isKbSelected(kb.id) }" :disabled="kbSwitchPending" @click="chooseBook(kb)">
                 <span v-if="multiBook" aria-hidden="true" class="book-check">{{ isKbSelected(kb.id) ? '✓' : '' }}</span>
-                <span class="book-copy"><strong>{{ kb.name }}</strong><small v-if="bookDetails(kb)">{{ bookDetails(kb) }}</small></span>
+                <span class="book-copy"><strong>{{ kb.name }}</strong><small v-if="bookDetails(kb) || recentBooks.has(kb.id)">{{ recentBooks.has(kb.id) ? '最近使用 · ' : '' }}{{ bookDetails(kb) }}</small></span>
                 <span v-if="!multiBook" class="book-action">{{ isKbSelected(kb.id) ? '已选' : '选用' }}</span>
               </button>
             </div>
@@ -2198,10 +2198,11 @@ async function requestKnowledgeBaseSelection(nextKBs: any[], purpose: 'selection
       // a live response, sharing an in-flight request with the picker if possible.
       validatingBook.value = true
       try {
-        const loaded = await loadKBs(undefined, undefined, 'validate')
+        const loaded = await loadKBs(undefined, undefined, 'validate', nextKBs.length === 1 ? nextKBs[0].id : undefined)
         if (!isSessionEpochCurrent(epoch) || currentSessionId.value !== session || !showKbSelector.value || !loaded) return false
         const available = (k: any) => usableBooks.value.some(book => book.id === k.id && book.version === k.version)
         if (!nextKBs.every(available)) {
+          pdf.discardInventory()
           draftSelectedKBs.value = draftSelectedKBs.value.filter(available)
           if (!session) selectedKBs.value = selectedKBs.value.filter(available)
           ElMessage.warning('教材权限或版本有变化，请重新选择')
@@ -2218,6 +2219,9 @@ async function requestKnowledgeBaseSelection(nextKBs: any[], purpose: 'selection
     composer.booksChosen.value = true
     closeKbSelector()
     selectedKBs.value = result.kbIds.map(id => availableKBs.value.find(kb => kb.id === id) || { id, name: '教材暂不可用', studentUsable: false })
+    if (pdfEnabled.value && purpose === 'selection' && result.kbIds.length === 1 && !pdfReading.value) {
+      pdf.prepareInventory(result.kbIds[0])
+    }
     const persisted = result.session
     if (persisted) {
       currentSubject.value = persisted.subject || ''
@@ -2470,13 +2474,17 @@ function bookDetails(kb: any) {
 function bookSearchKey(text: string) {
   return text.normalize('NFKC').toLowerCase().replace(/年级|册|[\s·-]/g, '')
 }
-const filteredCoachKBs = computed(() => {
-  if (isHistoryMobile.value) return availableKBs.value.filter(kb => getKbDisplayName(kb).toLocaleLowerCase().includes(kbSearchQuery.value.trim().toLocaleLowerCase()))
-  const terms = bookSearchKey(kbSearchQuery.value).split(/(?=[上下])|(?<=[上下])/).filter(Boolean)
+const recentBooks = computed(() => {
   const recent = new Map<number, number>()
   sessions.value.forEach((session, index) => {
     for (const id of parseSessionKbIds(session.selectedKbIds)) if (!recent.has(id)) recent.set(id, index)
   })
+  return recent
+})
+const filteredCoachKBs = computed(() => {
+  if (isHistoryMobile.value) return availableKBs.value.filter(kb => getKbDisplayName(kb).toLocaleLowerCase().includes(kbSearchQuery.value.trim().toLocaleLowerCase()))
+  const terms = bookSearchKey(kbSearchQuery.value).split(/(?=[上下])|(?<=[上下])/).filter(Boolean)
+  const recent = recentBooks.value
   const rank = (kb: any) => recent.get(kb.id) ?? (sessions.value.length + (getKbGradeName(kb) === currentGrade.value ? 0 : 1))
   return usableBooks.value.filter(kb => {
     const key = bookSearchKey(kb.name + ' ' + bookDetails(kb))
@@ -2485,7 +2493,7 @@ const filteredCoachKBs = computed(() => {
 })
 // The catalogue is private to this mounted coach and the active auth epoch.
 // Concurrent consumers share only the transport, never the caller's cancellation.
-let kbInFlight: { controller: AbortController; result: Promise<boolean> } | undefined
+let kbInFlight: { controller: AbortController; result: Promise<boolean>; only?: number } | undefined
 let kbLoadedAt = 0
 function clearBookDirectory() {
   openingTurn.value = undefined
@@ -2499,21 +2507,39 @@ function clearBookDirectory() {
   showKbSelector.value = false
 }
 const stopBookDirectory = subscribeSessionEpoch(clearBookDirectory)
-async function loadKBs(_subject?: string, signal?: AbortSignal, reuse: boolean | 'validate' = false) {
+async function loadKBs(_subject?: string, signal?: AbortSignal, reuse: boolean | 'validate' = false, only?: number): Promise<boolean> {
   if (signal?.aborted) return false
+  if (kbInFlight?.only && kbInFlight.only !== only) {
+    const pending = kbInFlight
+    await pending.result
+    if (pending.controller.signal.aborted || signal?.aborted) return false
+    return loadKBs(_subject, signal, reuse, only)
+  }
   if (!kbInFlight && reuse === true && kbLoadState.value === 'loaded' && Date.now() - kbLoadedAt < 30000) return true
   if (!kbInFlight) {
     const controller = new AbortController(), epoch = captureSessionEpoch()
     const current = () => !controller.signal.aborted && isSessionEpochCurrent(epoch)
     if (!reuse || !availableKBs.value.length) kbLoadState.value = 'loading'
-    const result = request.get('/student/learning-materials', { signal: controller.signal }).then(res => {
+    const result = request.get('/student/learning-materials', {
+      signal: controller.signal, ...(only ? { params: { contentRef: 'knowledge-base:' + only } } : {}),
+    }).catch(error => {
+      // A previous server may reject the optional filter during rollback.
+      if (only && current() && error.response?.status === 400) return request.get('/student/learning-materials', { signal: controller.signal })
+      throw error
+    }).then(res => {
       if (!current()) return false
-      availableKBs.value = (res.data.materials || []).map((m: any) => ({
+      const fresh = (res.data.materials || []).map((m: any) => ({
         id: Number(m.contentRef.split(':')[1]), name: m.title, subjectName: m.subject, gradeName: m.grade,
         textbookName: m.textbook, version: m.version, isTextbook: m.isTextbook === true, isPublished: m.isPublished === true, studentUsable: m.studentUsable === true,
         documentStats: m.documentStats, chunkStats: m.chunkStats,
       }))
-      kbLoadedAt = Date.now()
+      if (only) {
+        const updated = fresh.find((kb: any) => kb.id === only)
+        availableKBs.value = availableKBs.value.flatMap(kb => kb.id !== only ? [kb] : updated ? [updated] : [])
+      } else {
+        availableKBs.value = fresh
+        kbLoadedAt = Date.now()
+      }
       kbLoadState.value = 'loaded'
       return true
     }).catch(() => {
@@ -2523,7 +2549,7 @@ async function loadKBs(_subject?: string, signal?: AbortSignal, reuse: boolean |
       if (!reuse) dataLoadError.value = true
       return false
     }).finally(() => { if (kbInFlight?.controller === controller) kbInFlight = undefined })
-    kbInFlight = { controller, result }
+    kbInFlight = { controller, result, only }
   }
   const loaded = await kbInFlight.result
   return loaded && !signal?.aborted

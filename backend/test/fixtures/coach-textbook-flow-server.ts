@@ -138,11 +138,18 @@ export async function startTextbookBrowserFixture(db: PrismaClient, root: string
   app.getHttpAdapter().getInstance().set('json replacer', (_key: string, value: unknown) => typeof value === 'bigint' ? Number(value) : value)
   app.setGlobalPrefix('api')
   const wireFailures: string[] = []
+  const doneTimings: [string, number][][] = []
   app.use((request: any, response: any, next: () => void) => {
     if (request.path.endsWith('/messages/stream')) {
       const write = response.write.bind(response)
       response.write = (chunk: unknown, ...args: unknown[]) => {
         if (typeof chunk === 'string' && chunk.includes('event: error')) wireFailures.push(chunk)
+        // The client stops reading after done and may abort the connection before
+        // Chrome archives the body. Observe the actual outgoing event on the
+        // existing test wire tap, without cloning or replaying the browser request.
+        if (typeof chunk === 'string' && chunk.startsWith('event: done\ndata: ')) {
+          doneTimings.push(JSON.parse(chunk.split('\n')[1].slice(6)).timing ?? [])
+        }
         return write(chunk, ...args)
       }
     }
@@ -158,5 +165,5 @@ export async function startTextbookBrowserFixture(db: PrismaClient, root: string
   const token = (user: { id: number; username: string; tokenVersion: number }, role: string) => jwt.sign({
     sub: user.id, username: user.username, tver: user.tokenVersion, type: 'access', activeRole: role,
   }, { expiresIn: agent ? '45m' : '10m' })
-  return { app, token, wireFailures }
+  return { app, token, wireFailures, doneTimings }
 }

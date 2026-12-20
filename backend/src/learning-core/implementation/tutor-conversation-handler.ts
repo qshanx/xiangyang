@@ -193,9 +193,7 @@ export class TutorConversationHandler {
       ? await this.knowledgeBaseAccess.filterActiveAccessible({ actorRef: command.actor.actorId as `student:${number}`, knowledgeBaseRefs: requestedKnowledgeBases })
       : []
     if (this.contentCatalog && availableKnowledgeBases.length !== requestedKnowledgeBases.length) throw new LearningCoreError('invalid_command', '部分教材已不可用，请重新选择')
-    const materials = this.contentCatalog && requestedKnowledgeBases.length
-      ? (catalog ?? (await this.contentCatalog.listAvailableForLearner({ requesterRef: `student:${learnerId}` })).materials)
-        .filter(m => requestedKnowledgeBases.includes(m.contentRef as `knowledge-base:${number}`)) : []
+    const materials = await this.selectedMaterials(learnerId, requestedKnowledgeBases, catalog)
     if (this.contentCatalog && materials.length !== requestedKnowledgeBases.length) throw new LearningCoreError('invalid_command', '部分教材已不可用，请重新选择')
     const subjects = [...new Set(materials.map(m => m.subject).filter(Boolean))]
     const subject = this.contentCatalog ? (subjects.length === 1 ? subjects[0]! : subjects.length > 1 ? '跨学科' : '') : command.subject
@@ -308,8 +306,7 @@ export class TutorConversationHandler {
     const currentKnowledgeBases = this.parseKnowledgeBaseRefs(session.selectedKbIds)
     const scopeChanged = !this.sameKnowledgeBaseRefs(currentKnowledgeBases, availableKnowledgeBases)
     if (scopeChanged && (session.totalMessages > 0 || session._count.messages > 0)) this.kbContextSwitchRequiresNewSession()
-    const materials = this.contentCatalog && requestedKnowledgeBases.length
-      ? (await this.contentCatalog.listAvailableForLearner({ requesterRef: `student:${learnerId}` })).materials.filter(m => requestedKnowledgeBases.includes(m.contentRef as `knowledge-base:${number}`)) : []
+    const materials = await this.selectedMaterials(learnerId, requestedKnowledgeBases)
     if (this.contentCatalog && (materials.length !== requestedKnowledgeBases.length || availableKnowledgeBases.length !== requestedKnowledgeBases.length)) {
       throw new LearningCoreError('invalid_command', '部分教材已不可用，请重新选择')
     }
@@ -629,6 +626,15 @@ export class TutorConversationHandler {
   private requireKnowledgeBaseAccess(): TutorConversationKnowledgeBaseAccess {
     if (!this.knowledgeBaseAccess) throw new LearningCoreError('dependency_unavailable', '会话知识库服务暂不可用')
     return this.knowledgeBaseAccess
+  }
+
+  private async selectedMaterials(learnerId: number, refs: readonly string[], catalog?: AvailableLearningMaterial[]) {
+    if (!this.contentCatalog || !refs.length) return []
+    const materials = catalog ?? (await this.contentCatalog.listAvailableForLearner({
+      requesterRef: `student:${learnerId}`,
+      ...(refs.length === 1 ? { contentRef: refs[0] } : {}),
+    })).materials
+    return materials.filter(material => refs.includes(material.contentRef))
   }
 
   private normalizeKnowledgeBaseRefs(refs: string[]): Array<`knowledge-base:${number}`> {

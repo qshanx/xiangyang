@@ -1072,6 +1072,9 @@ export type LearningRetrievalSummary = {
 export type AskStreamOptions = {
   signal?: AbortSignal
   onProgress?: (stage: 'material' | 'coach') => void
+  onTiming?: (mark: 'session' | 'history' | 'authorize' | 'version' | 'integrity' | 'catalog' | 'source' | 'reuse'
+    | 'index' | 'layer' | 'preview' | 'read' | 'recognize' | 'recognized' | 'lookup' | 'returned'
+    | 'model' | 'first' | 'end' | 'tool' | 'toolEnd' | 'text') => void
 }
 
 export type LearningStreamEvent =

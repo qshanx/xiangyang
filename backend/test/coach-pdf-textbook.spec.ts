@@ -14,7 +14,7 @@ import { test } from 'node:test'
 import { degrees, PDFDocument, rgb } from 'pdf-lib'
 import { DocumentParserService } from '../src/document-parser/document-parser.service'
 import sharp = require('sharp')
-import { copyCoachPdf, countPdfPages, pdfFigureCheck, reviewedArcLabels, pdfHeadings, pdfPageMaterial, pdfTarget, readPdfQuestion, pdfPreview, pdfTurnEvidence, verifiedBookPdf } from '../src/student/coach-pdf'
+import { copyCoachPdf, countPdfPages, pdfFigureCheck, reviewedArcLabels, pdfHeadings, pdfPageMaterial, pdfTarget, readPdfQuestion, pdfPreview, pdfTurnEvidence, verifiedBookPdf, availablePageExcerpt, pdfLookupEvidence } from '../src/student/coach-pdf'
 import { ConversationContext, consecutivePdfQuestions, pdfPracticeForFollowUp } from '../src/rag/conversation-context'
 import { indexPdf, pdfScanStatus } from '../src/student/coach-pdf-index'
 
@@ -208,6 +208,17 @@ test('current page grounds a numbered problem under the requested heading, a cro
   await writeFile(filePath, await doc.save())
   const pdf = { filePath, fileName: '练习', pages: 2 }
   const q = '“Measuring strips”第一个问题让我们做什么？'
+  const scoped = { ...pdf, pageCacheKey: 'edition:' + filePath }
+  const selected = await availablePageExcerpt(scoped, 1, [850, 1250, 1720, 1540])
+  assert.equal(selected?.questionPage, 1)
+  assert.match(selected!.text, /框选区域[\s\S]*Wrong$/)
+  assert.doesNotMatch(selected!.text, /Warm up|activity|Private solution|Outside/)
+  assert.equal(await availablePageExcerpt(scoped, 1, [0, 8000, 10000, 10000]), undefined)
+  assert.equal(await availablePageExcerpt(scoped, 3), undefined)
+  const other = await availablePageExcerpt(scoped, 2, [8800, 300, 9400, 2000])
+  assert.match(other!.text, /Inside$/)
+  assert.doesNotMatch(other!.text, /Wrong|Outside/)
+  assert.equal(other?.questionPage, 2)
   const { text } = await pdfPageMaterial(pdf, 1, undefined, q)
   assert.match(text, /Fig 9[\s\S]*Compare the two paths/)
   assert.doesNotMatch(text, /Fig 4|Private solution/)
@@ -557,6 +568,26 @@ test('verified exercise excerpts retain the printed heading and omit solution fi
   }
 })
 
+test('a tool read replaces a partial layer and adds missing exercises to a verified same-page index', () => {
+  const plain = '例 1 图中哪条线段最长？'
+  const scanned = '例 6 两条边长 12 厘米和 7 厘米，第三边取 2 厘米或 22 厘米，能构成三角形吗？'
+  const excerpt = { text: plain, questionPage: 4, questions: [plain] }
+  const observed = pdfLookupEvidence(scanned, 4, excerpt)
+  assert.deepEqual(observed.questions, [scanned])
+  assert.match(triangleRanges(observed.questions!, ['那另一头呢？'])[0].explanation, /5 < x < 19/)
+  const indexed = { ...excerpt, indexedQuestions: [plain], privateEdition: 'verified' }
+  const read = pdfLookupEvidence('例题１ 不完整转录\n' + scanned, 4, indexed)
+  assert.deepEqual(read.questions, [plain, scanned])
+  assert.equal(read.privateEdition, 'verified')
+  assert.match(triangleChecks(read.questions!, ['第三边取值呢？']), /5 < x < 19/)
+  assert.deepEqual(pdfLookupEvidence(scanned, 4, read).questions, [plain, scanned])
+  for (const page of [5, undefined]) {
+    const other = pdfLookupEvidence(scanned, page, read)
+    assert.deepEqual(other.questions, [scanned])
+    assert.equal(other.privateEdition, undefined)
+  }
+})
+
 test('reusing verified page data never reuses another learner, selection, question or changed file', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'coach-pdf-reuse-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
@@ -593,7 +624,7 @@ test('reusing verified page data never reuses another learner, selection, questi
   const here = pdfTarget(url + '#page=1')
   const region = pdfTarget(url + '#page=1&box=0,0,9500,2800')
   let calls = 0
-  const read = async () => 'observed-' + ++calls
+  const read = async () => 'observed-' + ++calls + '\n例 9 两条边长 7 厘米和 12 厘米，第三边取 2 厘米或 22 厘米，能构成三角形吗？'
   await assert.rejects(readPdfQuestion(book, here, '初次', async () => { throw new Error('failed') }), /failed/)
   assert.match(await readPdfQuestion(book, here, '初次', read), /observed-1/)
   assert.match(await readPdfQuestion(again, here, '为什么', read), /observed-1/)
@@ -601,6 +632,11 @@ test('reusing verified page data never reuses another learner, selection, questi
   assert.match(await readPdfQuestion(book, region, '这部分', read), /observed-3/)
   assert.match(await readPdfQuestion(book, region, '再问', read), /observed-3/)
   assert.match(await readPdfQuestion(book, pdfTarget(url + '#page=2'), '另一页', read), /observed-4/)
+  const revisited = await availablePageExcerpt(book, 1)
+  assert.ok(revisited?.pageRead)
+  assert.deepEqual(revisited?.questions, ['例 9 两条边长 7 厘米和 12 厘米，第三边取 2 厘米或 22 厘米，能构成三角形吗？'])
+  assert.match(triangleRanges(revisited.questions, ['那另一头呢？'])[0].explanation, /5 < x < 19/)
+  assert.equal(calls, 4)
   const changed = Buffer.from(bytes)
   changed[changed.length - 1] ^= 1
   await writeFile(filePath, changed)

@@ -114,13 +114,13 @@ export async function readPdfImage(base: string, page: number, signal: AbortSign
   let total = 0
   // The image and its page count share one authorization, digest and PDF inspection.
   const blob = await request.get(`${base}/pages/${page}`, {
-    responseType: 'blob', signal,
+    responseType: 'blob', signal, headers: { Accept: 'image/webp, image/png' },
     transformResponse: (value, headers) => {
       total = Number(headers?.['x-coach-pdf-pages'])
       return value
     },
   }) as unknown as Blob
-  if (!blob.size || blob.type !== 'image/png') throw Error('原页不可用')
+  if (!blob.size || !['image/png', 'image/webp'].includes(blob.type)) throw Error('原页不可用')
   const pages = Number.isSafeInteger(total) && total >= page ? total : knownPages || (await fetchPdfInfo(base, signal)).pages
   if (page > pages) throw Error('这份文件中没有这一页。')
   return { blob, pages }
@@ -140,6 +140,7 @@ export type ReadingPosition = {
 }
 type Reading = {
   id: number; files: Attachment[]; file: Attachment; opened: boolean; visited: boolean; position: ReadingPosition
+  highlight?: { base: string; page: number; box: number[] }
 }
 const prefix = 'coach-pdf-view:'
 subscribeSessionEpoch(() => {
@@ -215,13 +216,48 @@ export function useCoachPdf(sessionId: () => number | null) {
     timer = window.setTimeout(check, 600)
   })
   function key(id: number) { return prefix + coachAgentDraftActor() + ':' + id }
+  // Across conversations keep coordinates only for the exact same platform
+  // edition. Never carry a personal attachment, box or question scope forward.
+  const bookmark = (base: string) => prefix + coachAgentDraftActor() + ':book:' + base
+  function lastPosition(file: Attachment): ReadingPosition | undefined {
+    const loc = pdfLocation(file)
+    if (!loc?.base.includes('/book-')) return
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(bookmark(loc.base)) || 'null')
+      if (saved && validPosition(saved)) {
+        const { page, zoom, top, left, width } = saved
+        return { page, zoom, top, left, width }
+      }
+    } catch { /* Invalid or unavailable tab preferences. */ }
+  }
   function remember() {
     const id = sessionId(), view = reading.value
-    if (!id || !view) return
+    if (!view) return
+    const loc = pdfLocation(view.file)
+    if (view.opened && view.position.pageState === 'ready' && loc?.base.includes('/book-')) {
+      const { page, zoom, top, left, width } = view.position
+      try { sessionStorage.setItem(bookmark(loc.base), JSON.stringify({ page, zoom, top, left, width })) } catch { /* memory only */ }
+    }
+    if (!id) return
     drafts.set(id, view)
     try { sessionStorage.setItem(key(id), JSON.stringify({ url: view.file.url, ...view.position })) } catch { /* keep in tab */ }
   }
+  // Warm just the inventory after a successful single-book selection.
+  // The page endpoint and every message independently authorize the edition.
+  let inventory: { id: number; controller: AbortController; until: number; files: Promise<Attachment[] | undefined> } | undefined
+  function discardInventory() {
+    inventory?.controller.abort()
+    inventory = undefined
+  }
+  function prepareInventory(id: number) {
+    if (inventory?.id === id && inventory.until > Date.now()) return
+    discardInventory()
+    const controller = new AbortController()
+    const files = bookPdfs(id, controller.signal).catch(() => undefined)
+    inventory = { id, controller, files, until: Date.now() + 30000 }
+  }
   function reset() {
+    discardInventory()
     uploading?.abort()
     transfer.value = undefined
     uploadName.value = ''
@@ -253,7 +289,7 @@ export function useCoachPdf(sessionId: () => number | null) {
     if (id !== sessionId()) return
     const draft = drafts.get(id)
     if (draft) {
-      reading.value = { ...draft, id: ++run, opened: false, visited: false }
+      reading.value = { ...draft, id: ++run, opened: false, visited: false, highlight: undefined }
       return
     }
     let saved
@@ -289,7 +325,11 @@ export function useCoachPdf(sessionId: () => number | null) {
     const loc = pdfLocation(file)
     if (!loc) return
     const sameFile = view && scope.value?.base === loc.base
-    if (sameFile && view.position.page === loc.page && view.position.pageState !== 'failed') return show(true)
+    const highlight = loc.box && { base: loc.base, page: loc.page, box: loc.box }
+    if (sameFile && view.position.page === loc.page && view.position.pageState !== 'failed') {
+      view.highlight = highlight
+      return show(true)
+    }
     // Visiting a citation is navigation, not a request to lock future questions.
     const target = { ...file, url: loc.base }
     const files = view?.files.some(item => pdfLocation(item)?.base === loc.base) ? view.files : [target]
@@ -297,6 +337,7 @@ export function useCoachPdf(sessionId: () => number | null) {
       page: loc.page, zoom: sameFile ? view.position.zoom : 100, width: view?.position.width,
       follow: sameFile ? view.position.follow : true, top: 0, left: 0,
     })
+    if (reading.value) reading.value.highlight = highlight
   }
   function show(open: boolean) {
     if (!reading.value) return
@@ -312,7 +353,10 @@ export function useCoachPdf(sessionId: () => number | null) {
     const controller = request = new AbortController()
     fetching.value = true
     try {
-      const files = (await Promise.all(ids.map(id => bookPdfs(id, controller.signal)))).flat()
+      const warm = !saved && ids.length === 1 && inventory?.id === ids[0] && inventory.until > Date.now()
+        ? await inventory.files : undefined
+      if (controller.signal.aborted) return
+      const files = warm?.length ? warm : (await Promise.all(ids.map(id => bookPdfs(id, controller.signal)))).flat()
       if (controller.signal.aborted) return
       if (!files.length) throw Error('这本教材还没有可读的 PDF 原页，仍可继续对话。')
       if (saved) {
@@ -320,13 +364,20 @@ export function useCoachPdf(sessionId: () => number | null) {
         const restored = files.find(item => item.url === loc?.base)
         if (restored && loc) pin({ ...restored, url: saved.url }, false, files,
           { page: loc.whole ? saved.page : loc.page, zoom: saved.zoom, top: saved.top, left: saved.left, width: saved.width, follow: saved.follow !== false })
-      } else pin(files[0], true, files)
+      } else pin(files[0], true, files, lastPosition(files[0]))
     } catch (error) {
       if (!controller.signal.aborted) throw error
     } finally { if (controller === request) fetching.value = false }
   }
   function update(file: Attachment, position: ReadingPosition) {
     if (!reading.value) return
+    const mark = reading.value.highlight
+    const loc = pdfLocation(file)
+    // Revisiting a citation may scroll. Keep the student's pending box until
+    // the selection itself changes, independently of the navigation highlight.
+    if (mark && (loc?.base !== mark.base || mark.page !== position.page || reading.value.file.url !== file.url)) {
+      reading.value.highlight = undefined
+    }
     reading.value.file = file
     reading.value.position = position
     remember()
@@ -337,5 +388,5 @@ export function useCoachPdf(sessionId: () => number | null) {
   }
   const unsubscribe = subscribeSessionEpoch(() => { reset(); drafts.clear() })
   onUnmounted(() => { reset(); unsubscribe() })
-  return { reading, scope, questionFile, fetching, scanNotice, transfer, uploadName, upload, pin, jump, openBooks, show, update, clearScope, reset, remember, restore, remove, forget }
+  return { reading, scope, questionFile, fetching, scanNotice, transfer, uploadName, upload, pin, jump, openBooks, prepareInventory, discardInventory, show, update, clearScope, reset, remember, restore, remove, forget }
 }
