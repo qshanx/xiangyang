@@ -1,6 +1,7 @@
 import {
   LearningCoreError,
   type AskLearningCommand,
+  type AskStreamOptions,
   type LearningOutcome,
   type LearningSourceCitation,
   type LearningStreamEvent,
@@ -60,6 +61,7 @@ type LegacyV1Tutor = {
     dto: AgentRequest & { content: string; attachments?: LearningAttachment[]; kbIds?: number[]; contentScope?: ContentScope; learningMode?: 'socratic_guidance'; learningTarget?: string },
     evidenceContext?: LearningUnitEvidenceContext,
     signal?: AbortSignal,
+    onProgress?: AskStreamOptions['onProgress'],
   ): AsyncIterable<
     | { type: 'text_delta'; text: string }
     | { type: 'agent_ui'; agentUi: CoachAgentUi; agentUiUpdates?: CoachAgentUiUpdate[] }
@@ -236,7 +238,7 @@ export class LegacyTutorLearningUnit {
     }
   }
 
-  async *stream(command: AskLearningCommand, options?: { signal?: AbortSignal }): AsyncIterable<LearningStreamEvent> {
+  async *stream(command: AskLearningCommand, options?: AskStreamOptions): AsyncIterable<LearningStreamEvent> {
     try {
       options?.signal?.throwIfAborted()
       validateAskCommand(command)
@@ -273,6 +275,7 @@ export class LegacyTutorLearningUnit {
         },
         this.toEvidenceContext(command),
         options?.signal,
+        options?.onProgress,
       )) {
         if (event.type === 'text_delta' || event.type === 'agent_ui') {
           yield event

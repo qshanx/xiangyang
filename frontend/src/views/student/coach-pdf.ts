@@ -51,15 +51,29 @@ async function fetchPdfInfo(base: string, signal: AbortSignal) {
   return response.data as { pages: number; indexing?: boolean; incompletePages?: string; processed?: number; total?: number; textReady?: boolean }
 }
 
-export async function readPdfInfo(base: string, signal: AbortSignal) {
-  return (await fetchPdfInfo(base, signal)).pages
+export type PdfHeading = { page: number; title: string }
+export async function readPdfOutline(base: string, signal: AbortSignal): Promise<PdfHeading[]> {
+  if (!pdfUrl.test(base)) throw Error('PDF 不可用')
+  const { data } = await request.get(base + '/info', { params: { outline: 1 }, signal })
+  return Array.isArray(data?.outline) ? data.outline.filter((it: PdfHeading) =>
+    Number.isSafeInteger(it?.page) && it.page > 0 && it.page <= data.pages && typeof it.title === 'string') : []
 }
 
-export async function readPdfImage(base: string, page: number, signal: AbortSignal) {
+export async function readPdfImage(base: string, page: number, signal: AbortSignal, knownPages: number) {
   if (!pdfUrl.test(base)) throw Error('PDF 不可用')
-  const blob = await request.get(`${base}/pages/${page}`, { responseType: 'blob', signal }) as unknown as Blob
+  let total = 0
+  // The image and its page count share one authorization, digest and PDF inspection.
+  const blob = await request.get(`${base}/pages/${page}`, {
+    responseType: 'blob', signal,
+    transformResponse: (value, headers) => {
+      total = Number(headers?.['x-coach-pdf-pages'])
+      return value
+    },
+  }) as unknown as Blob
   if (!blob.size || blob.type !== 'image/png') throw Error('原页不可用')
-  return blob
+  const pages = Number.isSafeInteger(total) && total >= page ? total : knownPages || (await fetchPdfInfo(base, signal)).pages
+  if (page > pages) throw Error('这份文件中没有这一页。')
+  return { blob, pages }
 }
 
 export async function readPdfFile(attachment: Attachment, signal: AbortSignal) {
@@ -190,6 +204,14 @@ export function useCoachPdf(sessionId: () => number | null) {
         zoom: saved.zoom, top: saved.top, left: saved.left, width: saved.width })
     } else pin(file)
   }
+  function jump(file: Attachment) {
+    const view = reading.value
+    const loc = pdfLocation(file)
+    if (!loc) return
+    if (!view || scope.value?.base !== loc.base) return pin(file, true)
+    if (view.file.url === file.url && view.position.page === loc.page) return show(true)
+    pin({ ...view.file, url: file.url }, true, view.files, { ...view.position, page: loc.page, top: 0, left: 0 })
+  }
   function show(open: boolean) {
     if (!reading.value) return
     reading.value.opened = open
@@ -227,5 +249,5 @@ export function useCoachPdf(sessionId: () => number | null) {
   }
   const unsubscribe = subscribeSessionEpoch(() => { reset(); drafts.clear() })
   onUnmounted(() => { reset(); unsubscribe() })
-  return { reading, scope, fetching, scanNotice, transfer, upload, pin, openBooks, show, update, clearScope, reset, remember, restore, remove, forget }
+  return { reading, scope, fetching, scanNotice, transfer, upload, pin, jump, openBooks, show, update, clearScope, reset, remember, restore, remove, forget }
 }

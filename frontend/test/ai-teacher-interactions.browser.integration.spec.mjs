@@ -103,8 +103,8 @@ test('AI coach protects all five high-risk interaction paths', { skip: skipReaso
         sendOpacity: getComputedStyle(send).opacity,
       }
     })
-    assert.equal(composerGuidance.uploadCopy, '上传题目')
-    assert.equal(composerGuidance.uploadLabel, '上传题目或图片')
+    assert.equal(composerGuidance.uploadCopy, '添加资料')
+    assert.equal(composerGuidance.uploadLabel, '添加资料')
     assert.ok(composerGuidance.uploadWidth >= 90)
     assert.equal(composerGuidance.shortcut, '回车发送 · Shift+回车换行')
     assert.equal(composerGuidance.sendDisabled, true)
@@ -144,6 +144,7 @@ test('AI coach protects all five high-risk interaction paths', { skip: skipReaso
     assert.equal(countRequests(requests, 'POST', '/api/student/chat-sessions/32/messages/stream'), 1)
     requests.length = 0
     await openCoach(page)
+    await page.click('.add-materials')
     await page.click('button.material-tool')
     await page.waitForSelector('button.kb-remove', { visible: true })
     await page.click('button.kb-remove')

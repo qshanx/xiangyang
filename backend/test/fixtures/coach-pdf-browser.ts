@@ -1,5 +1,6 @@
 import { strict as assert } from 'node:assert'
-import { writeFile } from 'node:fs/promises'
+import { once } from 'node:events'
+import { rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { PrismaClient, User } from '@prisma/client'
 import sharp = require('sharp')
@@ -8,6 +9,8 @@ import { ChatGatewayRouting } from '../../src/learning-core/adapters/ai-gateway/
 import { modelAgentFingerprint } from '../../src/learning-core/coach-agent/coach-agent-capability'
 import type { ChatCompletionPort, ChatCompletionRequest } from '../../src/learning-core/ports/chat-completion.port'
 import { LlmService } from '../../src/rag/llm.service'
+import { StudentService } from '../../src/student/student.service'
+import { pdfTarget, privatePdf } from '../../src/student/coach-pdf'
 import { PromptAdminService } from '../../src/prompt-admin/prompt-admin.service'
 import { syntheticAgentEvidence } from './coach-agent-evidence'
 import { startTextbookBrowserFixture } from './coach-textbook-flow-server'
@@ -34,10 +37,19 @@ export async function verifyCoachPdf(input: {
   }
   const previousFlags = Object.keys(flags).map(key => [key, process.env[key]] as const)
   const claims: ChatCompletionRequest[] = []
+  const firstUnitTitle = '第一单元的英文标题是什么？'
+  const bookDiagnostic = '我想再听一遍。'
+  const reportRequest = '把刚才学的内容整理成一份 Word 学习报告。'
   const recognized: number[][] = []
   let graded = 0, keptInstruction = 0
+  const questionText = (content?: ChatCompletionRequest['messages'][number]['content']) => typeof content === 'string'
+    ? content : content?.map(part => part.type === 'text' ? part.text : '').join('\n') ?? ''
+  const stopPrompt = '按刚才框内的材料解释第一步，等我补充。'
+  let stopSignal: AbortSignal | undefined
   let release = () => {}
   const pause = new Promise<void>(resolve => { release = resolve })
+  let finishDiagnostic = () => {}
+  const waitForDiagnostic = new Promise<void>(resolve => { finishDiagnostic = resolve })
   const rich = `先比较这两个数。$2 + 3 = 5$
 
 [xy1-twigs]: #xy '{"type":"table","style":"full_border","cols":[1],"align":["left","right"]}'
@@ -76,8 +88,57 @@ export async function verifyCoachPdf(input: {
       assert.ok(request.tools?.some(item => item.function.name === 'present_learning_ui'))
       claims.push(request)
       yield { model: code, content: '' }
-      const last = String(request.messages.at(-1)?.content)
-      if (last.includes('边读边问')) {
+      const user = [...request.messages].reverse().find(message => message.role === 'user')
+      const last = questionText(user?.content)
+      const spoken = last.startsWith('【已选平台教材】') ? last.slice(last.indexOf('学生原话：') + '学生原话：'.length) : last
+      if (spoken === firstUnitTitle) {
+        const end = request.messages.at(-1)!
+        if (end.role === 'user') {
+          assert.ok(request.tools?.some(item => item.function.name === 'search_learning_material'))
+          assert.doesNotMatch(String(request.messages[0].content), /本轮没有匹配片段/)
+          assert.match(last, /^【已选平台教材】.+search_learning_material.+\n学生原话：/u)
+          assert.doesNotMatch(last, /A Fresh Start/)
+          yield { content: '', toolCallDeltas: [{ index: 0, id: 'unit-title', function: {
+            name: 'search_learning_material', arguments: JSON.stringify({ query: firstUnitTitle }),
+          } }] }
+          yield { content: '', finishReason: 'tool_calls' }
+          return
+        }
+        assert.equal(end.role, 'tool')
+        assert.equal(JSON.parse(String(end.content)).studentQuestion, firstUnitTitle)
+        const hits = JSON.parse(String(end.content)).sources as { snippet: string; citationLabel: string }[]
+        const hit = hits.find(item => item.snippet.includes('A Fresh Start'))
+        assert.ok(hit, 'the book tool must supply the synthetic English title')
+        yield { content: '第一单元的标题是 A Fresh Start。[' + hit.citationLabel + ']' }
+        yield { content: '', finishReason: 'stop' }
+        return
+      }
+      if (spoken === reportRequest) {
+        assert.ok(request.tools?.some(item => item.function.name === 'handle_learning_report'))
+        yield { content: '', toolCallDeltas: [{ index: 0, id: 'report-1', function: { name: 'handle_learning_report', arguments: '{}' } }] }
+        yield { content: '', finishReason: 'tool_calls' }
+        return
+      }
+      const beyond = last.includes('PDF 第 99 页讲了什么？')
+      if ((last.includes('本次尚未附该区域正文') || beyond) && request.messages.at(-1)?.role === 'user'
+        && !last.includes(stopPrompt) && !last.includes('再解释这个框里的标题')) {
+        assert.ok(request.tools?.some(item => item.function.name === 'read_attached_pdf'))
+        assert.ok(!request.tools?.some(item => item.function.name === 'search_learning_material'))
+        yield { content: '', toolCallDeltas: [{ index: 0, id: 'read-' + claims.length, function: {
+          name: 'read_attached_pdf', arguments: JSON.stringify({ query: beyond ? 'PDF 第 99 页' : '读取学生指定的区域' }),
+        } }] }
+        yield { content: '', finishReason: 'tool_calls' }
+        return
+      }
+      if (!stopSignal && last.includes(stopPrompt)) {
+        assert.ok(request.signal)
+        stopSignal = request.signal
+        yield { content: '先看框中第一行。' }
+        if (!stopSignal.aborted) await once(stopSignal, 'abort')
+        stopSignal.throwIfAborted()
+        return
+      }
+      if (last.includes('边读边问') || spoken === bookDiagnostic) {
         yield { content: '正在一起看这份练习。' }
         await pause
         yield { content: rich }
@@ -87,7 +148,14 @@ export async function verifyCoachPdf(input: {
         yield { content: '', finishReason: 'tool_calls' }
         return
       }
-      if (last.includes('给我一张练习卡')) yield { content: brokenCard }
+      if (last.includes('把我的困惑做成自评')) {
+        const reflection = { ...question, id: 'my-needs', stem: '你觉得哪个知识点最需要我详细讲解？',
+          options: ['理解题干', '相等的情况', '检查计算'].map((text, i) => ({ label: 'ABC'[i], text })) }
+        yield { content: '[AI_COACH_QUESTION]' + JSON.stringify(reflection) }
+        await waitForDiagnostic
+        yield { content: '[/AI_COACH_QUESTION]' }
+      }
+      else if (last.includes('给我一张练习卡')) yield { content: brokenCard }
       else if (last.includes('独立试一题') || last.includes('再出一次')) yield { content: '请你试一试。\n[AI_COACH_QUESTION]' + JSON.stringify(last.includes('再出一次') ? withUnits : question) + '[/AI_COACH_QUESTION]' }
       else yield { content: rich + '请告诉我你的想法。' }
       yield { content: '', finishReason: 'stop' }
@@ -152,7 +220,11 @@ export async function verifyCoachPdf(input: {
       assert.deepEqual(wireFailures, [])
       assert.deepEqual(faults, [])
     }
-    const latest = () => String(claims.at(-1)?.messages.at(-1)?.content)
+    const latest = () => {
+      const messages = claims.at(-1)!.messages
+      const start = messages.map(m => m.role).lastIndexOf('user')
+      return messages.slice(start).map(m => String(m.content)).join('\n')
+    }
     const move = async (selector: string, a: number, b: number, c: number, d: number) => {
       const r = await (await at(selector)).boundingBox()
       await page.mouse.move(r.x + r.width * a, r.y + r.height * b)
@@ -161,7 +233,11 @@ export async function verifyCoachPdf(input: {
       await page.mouse.up()
     }
     await page.goto(base + '/student/ai-teacher', { waitUntil: 'domcontentloaded' })
-    await at('.composer-toolbar .pdf-upload')
+    await at('.composer-toolbar .add-materials')
+    assert.equal((await page.$$('.composer-shell input[type=file]')).length, 1)
+    const accepts = await page.$eval('.composer-shell input[type=file]', (el: HTMLInputElement) => el.accept)
+    assert.ok(accepts.includes('image/png') && accepts.includes('application/pdf'))
+    assert.equal(await page.$('.welcome-message input[type=file], .welcome-message .pdf-upload'), null)
     assert.equal((await page.$$('.pdf-upload')).length, 1)
     assert.equal(await page.$('.pdf-reader'), null)
     await shot('chat')
@@ -181,11 +257,30 @@ export async function verifyCoachPdf(input: {
     assert.ok(claims[0].messages.some(m => String(m.content).includes(preference)))
     await page.waitForSelector('.el-message--success', { hidden: true })
     await shot('plain')
+    checkpoint = 'one local chooser recognizes a picture before selecting a PDF'
+    const picture = join(root, '图片题目.png')
+    await sharp({ create: { width: 180, height: 80, channels: 3, background: '#e8f3ff' } }).png().toFile(picture)
+    const picturePicker = page.waitForFileChooser()
+    const receivedPicture = page.waitForResponse((r: any) => new URL(r.url()).pathname === '/api/student/upload' && r.request().method() === 'POST')
+    await page.click('.add-materials')
+    await page.click('.pdf-upload')
+    await (await picturePicker).accept([picture])
+    const body = await (await receivedPicture).json()
+    const pictureFile = body.data ?? body
+    assert.equal(pictureFile.type, 'image')
+    assert.match(pictureFile.url, /^\/student\/chat-images\//)
+    await at('.pending-att-img-wrap')
+    assert.equal(await page.$('.pdf-context'), null)
+    await page.click('.pending-att-remove')
+    await page.waitForSelector('.pending-att-img-wrap', { hidden: true })
+    assert.equal((await page.$$('.message-row.user')).length, 1)
     checkpoint = 'personal upload'
     const path = join(root, '我的练习单.pdf')
     await writeFile(path, book)
     const chooser = page.waitForFileChooser()
     const uploaded = page.waitForResponse((r: any) => new URL(r.url()).pathname === '/api/student/coach-pdfs' && r.request().method() === 'POST')
+    await page.click('.add-materials')
+    await at('.materials-menu .pdf-upload')
     await page.click('.pdf-upload')
     await (await chooser).accept([path])
     const result = await (await uploaded).json()
@@ -194,6 +289,12 @@ export async function verifyCoachPdf(input: {
     await at('.pdf-context')
     assert.equal(await page.$('.pdf-reader'), null)
     assert.equal((await fetch(base + '/api' + location + '/info', { headers: auth(other) })).status, 404)
+    assert.equal((await fetch(base + '/api' + location + '/info?outline=1', { headers: auth(other) })).status, 404)
+    const originalPage = await fetch(base + '/api' + location + '/pages/1', { headers })
+    assert.equal(originalPage.status, 200)
+    assert.equal(originalPage.headers.get('x-coach-pdf-pages'), String((result.data ?? result).pages))
+    await originalPage.arrayBuffer()
+    assert.equal((await fetch(base + '/api' + location + '/pages/1', { headers: auth(other) })).status, 404)
     assert.equal((await fetch(base + '/api' + location + '/pages/2')).status, 401)
     assert.equal((await fetch(base + '/api' + location + '/pages/0', { headers })).status, 400)
     const own = await fetch(base + '/api' + location, { headers })
@@ -241,10 +342,14 @@ export async function verifyCoachPdf(input: {
     await page.waitForFunction(() => document.querySelector('.pdf-viewport')!.scrollTop > 100)
     const scrolled = await page.$eval('.pdf-viewport', (el: HTMLElement) => el.scrollTop)
     await shot('stream')
+    await page.type('.chat-input', '先记下下一问')
     await close()
     await at('.stop-btn')
+    assert.equal(await page.$eval('.chat-input', (el: HTMLTextAreaElement) => el.value), '先记下下一问')
     release()
     await done(4)
+    await page.$eval('.chat-input', (el: HTMLTextAreaElement) => el.select())
+    await page.keyboard.press('Backspace')
     await at('.agent-presentation')
     await page.click('.agent-presentation .coach-options label:nth-of-type(2)')
     await page.type('.agent-notes textarea', '不会比较')
@@ -268,25 +373,41 @@ export async function verifyCoachPdf(input: {
     checkpoint = 'current page'
     await open()
     await page.click('.pdf-actions button:nth-child(2)')
-    await typeQuestion('这一页在讲什么？')
+    await typeQuestion('这一页在讲什么？如果看不清，我需要框出哪里？')
     await done(6)
     assert.match(latest(), /第 2 页原页识别内容/)
+    assert.equal(claims.at(-1)?.messages.at(-1)?.role, 'tool')
+    assert.equal(recognized.length, 1)
     assert.match(latest(), /TWIG-PAGE/)
     assert.doesNotMatch(latest(), /TWIG-CROP/)
     checkpoint = 'box and native question'
     await move('.pdf-paper', .025, .095, .61, .22)
     await at('.pdf-bubble')
     await shot('box')
-    await page.click('.pdf-bubble button:nth-child(2)')
+    await page.click('.pdf-bubble button:last-child')
     await typeQuestion('根据这个区域让我独立试一题')
     await done(7)
     assert.match(latest(), /第 2 页框选区域/)
+    assert.equal(claims.at(-1)?.messages.at(-1)?.role, 'tool')
     assert.match(latest(), /TWIG-CROP/)
     assert.doesNotMatch(latest(), /TWIG-PAGE/)
     assert.equal(recognized.length, 2)
     assert.doesNotMatch(latest(), /刚提交的练习/)
     await at('.ai-coach-submit')
     await page.click('.coach-card-answer .coach-options label:nth-of-type(2)')
+    const checkBlueCard = async () => {
+      const colors = await page.$eval('.ai-coach-question-card', (card: Element) => ({
+        surface: getComputedStyle(card).backgroundColor,
+        title: getComputedStyle(card.querySelector('strong')!).color,
+        border: getComputedStyle(card).borderTopColor,
+        submit: getComputedStyle(card.querySelector('.ai-coach-submit')!).backgroundColor,
+      }))
+      assert.deepEqual(colors, {
+        surface: 'rgb(234, 243, 255)', title: 'rgb(22, 42, 67)',
+        border: 'rgb(215, 227, 240)', submit: 'rgb(21, 101, 192)',
+      })
+    }
+    await checkBlueCard()
     await shot('card-split')
     await page.setViewport({ width: 1024, height: 768 })
     await at('.coach-card-answer input:checked')
@@ -300,6 +421,7 @@ export async function verifyCoachPdf(input: {
     await page.setViewport({ width: 1440, height: 900 })
     await close()
     assert.equal(await page.$eval('.coach-card-answer input:checked', (e: HTMLInputElement) => e.value), 'B')
+    await checkBlueCard()
     await shot('card-chat')
     const beforeAnswer = claims.length
     await page.click('.ai-coach-submit:not(:disabled)')
@@ -370,6 +492,7 @@ export async function verifyCoachPdf(input: {
     const pendingList = page.waitForRequest(isList)
     await page.goto(base + '/student/ai-teacher', { waitUntil: 'domcontentloaded' })
     const list = await pendingList
+    await page.click('.add-materials')
     await page.click('[aria-controls="coach-material-picker"]')
     await at('#coach-material-picker .coach-material-search')
     await list.continue()
@@ -384,17 +507,34 @@ export async function verifyCoachPdf(input: {
     await at('.pdf-toggle')
     await open()
     assert.equal(await page.$('.message-row'), null)
+    await page.click('[aria-controls="pdf-contents"]')
+    await at('#pdf-contents button')
+    assert.ok(await page.$eval('#pdf-contents', (node: HTMLElement) => node.textContent?.includes('Fresh Start')))
+    await page.click('#pdf-contents button')
+    await page.waitForFunction(() => document.querySelector<HTMLInputElement>('[aria-label="PDF 页码"]')?.value === '2')
+    await at('.pdf-paper.ready img')
+    await page.click('.pdf-reader [aria-label="上一页"]')
+    await at('.pdf-paper.ready img')
     await shot('platform')
     await page.click('.pdf-actions button:nth-child(2)')
-    await typeQuestion('教我这一页')
+    await typeQuestion('教我这一页，只提示这一步。')
     await done(1)
     assert.match(latest(), /第 1 页原页识别内容/)
+    assert.match(latest(), /教我这一页，只提示这一步。/)
+    assert.match(String(claims.at(-1)?.messages[0].content), /学生只要一步提示/)
+    assert.ok(claims.at(-1)?.tools?.some(item => item.function.name === 'read_attached_pdf'))
     assert.ok(claims.at(-1)?.tools?.every(item => item.function.name !== 'search_learning_material'))
     await close()
     await page.click('.pdf-context button:nth-of-type(2)')
-    await typeQuestion('第一单元的英文标题是什么？')
+    const beforeLookup = claims.length
+    await typeQuestion(firstUnitTitle)
     await done(2)
-    assert.match(String(claims.at(-1)?.messages[0].content), /A Fresh Start/)
+    assert.equal(claims.length, beforeLookup + 2)
+    assert.ok(claims.at(-1)?.tools?.every(item => item.function.name !== 'read_attached_pdf'))
+    assert.doesNotMatch(String(claims[beforeLookup].messages[0].content), /A Fresh Start/)
+    assert.equal(claims.at(-1)?.messages.at(-1)?.role, 'tool')
+    assert.match(latest(), /A Fresh Start/)
+    assert.match(await page.$$eval('.message-row.assistant', (els: HTMLElement[]) => els.at(-1)!.innerText), /A Fresh Start/)
     await shot('platform-followup')
     checkpoint = 'platform scope after a reload'
     await page.reload({ waitUntil: 'domcontentloaded' })
@@ -422,12 +562,15 @@ export async function verifyCoachPdf(input: {
     assert.equal(keptInstruction, 1)
     await close()
     const personal = page.waitForFileChooser()
+    await page.click('.add-materials')
+    await at('.materials-menu .pdf-upload')
     await page.click('.pdf-upload')
     await (await personal).accept([path])
     await page.waitForFunction(() => document.querySelector('.pdf-context')?.textContent?.includes('我的练习单'))
     await typeQuestion('这次请改看我上传的这份练习。')
     await done(4)
     assert.equal(keptInstruction, 2)
+    assert.doesNotMatch(String(claims.at(-1)?.messages[0].content), /本轮没有匹配片段/)
     assert.match(latest(), /calligraphy/i)
     assert.match(latest(), /PDF 学习材料/)
     assert.match(String(claims.at(-1)?.messages[0].content), /xy1-/)
@@ -466,10 +609,19 @@ export async function verifyCoachPdf(input: {
     assert.equal(Math.max(...whole), 1800)
     await move('.pdf-paper', .025, .095, .235, .22)
     await at('.pdf-bubble')
-    await page.click('.pdf-bubble button:nth-child(2)')
+    await page.click('.pdf-bubble button:last-child')
     await close()
-    await typeQuestion('再看我圈住的图。')
+    const construction = '再看我圈住的图。以 P 为圆心、PQ 为半径作弧，交射线 PX 于 T。我同桌说 PT 是弧。'
+    await typeQuestion(construction)
     await done(6)
+    const current = claims.at(-1)!.messages
+    assert.equal(current[0].role, 'system')
+    assert.match(String(current[0].content), /PT 是半径/)
+    assert.doesNotMatch(String(current[0].content), /我同桌说|Title page of/)
+    const speaker = current.at(-1)!
+    assert.equal(speaker.role, 'user')
+    assert.ok(questionText(speaker.content).includes(construction))
+    assert.doesNotMatch(questionText(speaker.content), /PT 是半径/)
     const cropped = await readPixels(/PDF 第 1 页框选区域/, false)
     assert.ok(cropped[0] < whole[0] && cropped[1] < whole[1])
     assert.equal(recognized.length, oldRecognitions)
@@ -483,6 +635,10 @@ export async function verifyCoachPdf(input: {
       const text = await page.evaluate(() => (Array.from(document.querySelectorAll('.message-row.assistant')).at(-1) as HTMLElement).innerText)
       assert.match(text, /练习卡[\s\S]*再出一次/)
       assert.doesNotMatch(text, /AI_COACH_QUESTION|broken-pdf-card/)
+      assert.deepEqual(await page.$eval('.pdf-card-retry button', (button: Element) => {
+        const style = getComputedStyle(button)
+        return [style.color, style.borderTopColor]
+      }), ['rgb(21, 101, 192)', 'rgb(215, 227, 240)'])
       assert.equal(await page.$('.ai-coach-submit'), null)
     }
     await retryHint()
@@ -529,16 +685,171 @@ export async function verifyCoachPdf(input: {
     assert.match(latest(), /PDF 学习材料/)
     checkPractice(withUnits)
     await shot('retry-restored')
+    checkpoint = 'diagnostic supplied with the wrong protocol remains ungraded'
+    await typeQuestion('把我的困惑做成自评，可以点选提交，不打分。')
+    await page.waitForSelector('.message-row[data-status="streaming"] .msg-text')
+    const waiting = await at('.message-row[data-status="streaming"] .coach-wait')
+    assert.match(await waiting.evaluate((el: HTMLElement) => el.innerText), /等教练回答/)
+    assert.doesNotMatch(await page.$eval('.message-row[data-status="streaming"]', (el: HTMLElement) => el.innerText), /AI_COACH|my-needs|提交答案/)
+    await shot('waiting-for-card')
+    finishDiagnostic()
+    await done(11)
+    await at('.self-assessment-label')
+    assert.equal((await page.$$('.ai-coach-submit')).length, 1)
+    await page.click('.agent-presentation .coach-options label:nth-of-type(2)')
+    await open()
+    await at('.agent-presentation input:checked')
+    await close()
+    await at('.agent-presentation input:checked')
+    await page.click('.agent-submit:not(:disabled)')
+    await done(12)
+    await at('.agent-saved')
+    assert.equal(graded, 2)
+    assert.match(String(claims.at(-1)?.messages[0].content), /刚提交的是学习自评/)
+    assert.match(latest(), /相等的情况/)
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await done(12)
+    await at('.agent-saved')
+    await at('.agent-presentation input:checked')
+    assert.equal((await page.$$('.ai-coach-submit')).length, 1)
+    await shot('diagnostic')
+    checkpoint = 'changing a third side uses the requested lengths'
+    await typeQuestion('请演示两根木条长 4 厘米和 7 厘米，拖动第三边能围成三角形吗？')
+    await done(13)
+    const slider = await at('.triangle-explorer input')
+    const adjust = async (value: number, expected: RegExp) => {
+      await slider.evaluate((el: HTMLInputElement, n: number) => {
+        el.value = String(n)
+        el.dispatchEvent(new Event('input', { bubbles: true }))
+      }, value)
+      assert.match(await page.$eval('.triangle-explorer [role="status"]', (el: HTMLElement) => el.innerText), expected)
+    }
+    await adjust(20, /太短/)
+    await adjust(30, /同一直线/)
+    await adjust(40, /组成了三角形/)
+    await open()
+    await adjust(110, /同一直线/)
+    await close()
+    assert.equal(await slider.evaluate((el: HTMLInputElement) => el.value), '110')
+    await adjust(115, /太长/)
+    await shot('experiment')
+    checkpoint = 'a transient missing original can retry the same box and request while keeping a new draft'
+    await open()
+    await move('.pdf-paper', .025, .095, .235, .22)
+    await at('.pdf-bubble')
+    await page.click('.pdf-bubble button:last-child')
+    await close()
+    const lastUser = await db.chatMessage.findFirstOrThrow({ where: { sessionId, role: 'user' }, orderBy: { sequence: 'desc' } })
+    const privateUrl = (lastUser.attachments as any[]).find(file => file.type === 'pdf').url
+    const { filePath } = await privatePdf(student.id, pdfTarget(privateUrl).key)
+    const beforeRetry = claims.length
+    await rename(filePath, filePath + '.unavailable')
+    try {
+      await typeQuestion('再解释这个框里的标题。')
+      await at('.retry-question:not(:disabled)')
+      assert.equal(claims.length, beforeRetry)
+      assert.match(wireFailures.shift() || '', /source_preview_unavailable/)
+    } finally {
+      await rename(filePath + '.unavailable', filePath)
+    }
+    await page.type('.chat-input', '接着想问')
+    await page.click('.retry-question')
+    await done(14)
+    assert.equal(claims.length, beforeRetry + 1)
+    assert.equal(await db.chatMessage.count({ where: { sessionId, role: 'user', content: '再解释这个框里的标题。' } }), 1)
+    assert.match(JSON.stringify(claims.at(-1)?.messages.at(-1)?.content), /框选区域/)
+    assert.equal(await page.$eval('.chat-input', (el: HTMLTextAreaElement) => el.value), '接着想问')
+    await page.$eval('.chat-input', (el: HTMLTextAreaElement) => el.select())
+    await page.keyboard.press('Backspace')
+    checkpoint = 'stop a scoped answer, retry without losing the draft or duplicating a message, then reload'
+    const beforeStop = claims.length
+    await typeQuestion(stopPrompt)
+    await page.waitForFunction(() => document.querySelector('.message-row[data-status="streaming"]')?.textContent?.includes('先看框中第一行'))
+    assert.match(questionText(claims.at(-1)?.messages.at(-1)?.content), /框选区域/)
+    await page.type('.chat-input', '下一步想问的内容')
+    await page.click('.stop-btn')
+    await page.waitForFunction(() => document.querySelector('.process-status')?.textContent?.includes('已停止'))
+    await at('.retry-question:not(:disabled)')
+    const stoppedRow = () => db.chatMessage.findFirstOrThrow({ where: { sessionId, role: 'assistant' },
+      orderBy: { sequence: 'desc' }, select: { id: true, contentType: true } })
+    const deadline = Date.now() + 5000
+    let stopped = await stoppedRow()
+    while (stopped.contentType === 'process_pending' && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 40))
+      stopped = await stoppedRow()
+    }
+    assert.equal(stopped.contentType, 'process_stopped')
+    assert.equal(stopSignal?.aborted, true)
+    await shot('stopped')
+    await page.click('.retry-question')
+    await done(15)
+    assert.equal(claims.length, beforeStop + 2)
+    assert.equal((await stoppedRow()).id, stopped.id)
+    assert.equal(await db.chatMessage.count({ where: { sessionId, role: 'user', content: stopPrompt } }), 1)
+    assert.ok(claims.at(-1)!.messages.some(row => questionText(row.content).includes('框选区域') && questionText(row.content).includes(stopPrompt)))
+    assert.equal(await page.$eval('.chat-input', (el: HTMLTextAreaElement) => el.value), '下一步想问的内容')
+    await page.$eval('.chat-input', (el: HTMLTextAreaElement) => el.select())
+    await page.keyboard.press('Backspace')
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await done(15)
+    assert.equal(claims.length, beforeStop + 2)
+    assert.equal(graded, 2)
+    await page.click('.pdf-context button:nth-of-type(2)')
     checkpoint = 'explain missing coverage'
     const beforeGap = claims.length
     await typeQuestion('PDF 第 99 页讲了什么？')
     await page.waitForFunction(() => document.querySelector('.process-status')?.textContent?.includes('请核对 PDF 页码'))
-    assert.equal(claims.length, beforeGap)
+    // The coach decides to read the file. The scoped tool rejects a nonexistent page before OCR.
+    assert.equal(claims.length, beforeGap + 1)
+    assert.ok(claims.at(-1)?.tools?.some(item => item.function.name === 'read_attached_pdf'))
     assert.equal(wireFailures.length, 1)
     assert.match(wireFailures[0], /source_preview_unavailable/)
     assert.match(wireFailures[0], /共 6 页/)
     await shot('missing-page')
     assert.deepEqual(faults, [])
+    checkpoint = 'book follow-ups delegate only actual report requests to the report service'
+    const reportSession = await db.chatSession.create({ data: {
+      userId: student.id, selectedKbIds: JSON.stringify([kbId]), selectedModelId: model.id,
+    } })
+    const reporter = app.get(StudentService)
+    const routed: string[] = []
+    Object.assign(reporter, { reportTool: { route: async (id: number, learner: number, messageId: number) => {
+      assert.equal(id, reportSession.id)
+      assert.equal(learner, student.id)
+      const original = await db.chatMessage.findFirstOrThrow({ where: { id: messageId, sessionId: id, role: 'user' } })
+      routed.push(original.content)
+      return { content: '请确认要整理的学科范围。' }
+    } } })
+    let bookCard = ''
+    for (const content of ['我不是说自己没懂，刚才是别人的想法。', bookDiagnostic, reportRequest]) {
+      const count = claims.length
+      const output: string[] = []
+      for await (const event of reporter.streamMessage(reportSession.id, student.id, undefined, { content, agentUiVersion: 2 })) {
+        if (event.type === 'text_delta') output.push(event.text)
+        if (event.type === 'agent_ui' && content === bookDiagnostic) bookCard = event.agentUi.presentations[0]?.id
+      }
+      assert.equal(claims.length, count + 1, JSON.stringify({ content, output: output.join('').slice(0, 125), routed, count, actual: claims.length }))
+      assert.equal(routed.length, content === reportRequest ? 1 : 0)
+      if (content === bookDiagnostic) {
+        assert.ok(bookCard)
+        const before = graded
+        const feedback: string[] = []
+        for await (const event of reporter.streamMessage(reportSession.id, student.id, undefined, {
+          content: '', agentUiVersion: 2, agentSubmission: { version: 2, requestId: 'book-diagnostic', presentationId: bookCard,
+            answers: [{ blockId: 'where', optionId: 'read', notes: '我还没听懂' }] },
+        })) if (event.type === 'text_delta') feedback.push(event.text)
+        assert.equal(claims.length, count + 2, feedback.join('').slice(0, 125))
+        assert.match(JSON.stringify(claims.at(-1)?.messages), /刚提交的是学习自评/)
+        assert.ok(feedback.join('').includes('请告诉我你的想法'))
+        assert.equal(graded, before)
+        assert.equal(routed.length, 0)
+      }
+      if (content === reportRequest) assert.equal(output.join(''), '请确认要整理的学科范围。')
+    }
+    assert.deepEqual(routed, [reportRequest])
+    const finished = await db.chatMessage.findFirstOrThrow({ where: { sessionId: reportSession.id, role: 'assistant' }, orderBy: { sequence: 'desc' } })
+    assert.equal(finished.content, '请确认要整理的学科范围。')
+    assert.equal(finished.contentType, null)
     const proof = { browser: await browser.version(), model: 'synthetic-agent', agentTurns: claims.length, graded, keptInstruction, recognized, whole, cropped,
       faults, expectedMissingPage: true, unexpectedFailures: wireFailures.length - 1, scopes: claims.map(r => ({ withPdf: JSON.stringify(r.messages.at(-1)?.content).includes('PDF 学习材料'),
         tools: r.tools?.map(tool => tool.function.name), messages: r.messages.length })) }
@@ -549,6 +860,7 @@ export async function verifyCoachPdf(input: {
       visible: await page.evaluate(() => document.body.innerText.slice(-650)) }))
   } finally {
     release()
+    finishDiagnostic()
     for (const [key, value] of previousFlags) {
       if (value === undefined) delete process.env[key]
       else process.env[key] = value

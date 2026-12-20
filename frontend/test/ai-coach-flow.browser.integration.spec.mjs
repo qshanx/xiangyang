@@ -18,6 +18,31 @@ const account = {
 const knowledgeBase = { id: 11, name: '鲁教版数学八年级上册', subjectName: '数学', gradeName: '八年级', textbookName: '鲁教版八年级上册', studentUsable: true, documentStats: { pass: 1, warn: 0, fail: 0 } }
 const topic = { courseRef: 'course:1', courseTitle: '第一章', lessonRef: 'lesson:593', lessonTitle: '因式分解', knowledgePointRef: 'knowledge-point:2', displayName: '提公因式法' }
 
+test('电脑端选书未展开时，无引用的练习卡也按公式显示各组单位，原页入口跟随蓝色主题', { skip: skipReason, timeout: 25_000 }, async () => {
+  const sources = [{ citationLabel: 'S1', documentId: 46, chunkId: 4, documentVersionId: 19,
+    fileHash: 'a'.repeat(64), documentName: 'synthetic-book.pdf', fileType: 'pdf', pageStart: 24, pageEnd: 24, snippet: '' }]
+  const card = { id: 'choose-lengths', type: 'single_choice', stem: '以下哪一组边长能构成三角形？',
+    options: [{ label: 'A', text: '$3 \text{ cm}$、$4 \text{ cm}$、$7 \text{ cm}$' },
+      { label: 'B', text: '$6 \\text{ cm}$、$8 \\text{ cm}$、$10 \\text{ cm}$' }] }
+  await withMockedCoach({ messages: [
+    { id: 1, role: 'assistant', content: '先看书里的例子。', sources },
+    { id: 2, role: 'user', content: '让我独立练习。' },
+    { id: 3, role: 'assistant', content: '[AI_COACH_QUESTION]' + JSON.stringify(card) + '[/AI_COACH_QUESTION]' },
+  ] }, async page => {
+    await page.evaluate(() => localStorage.setItem('xy-student-style-theme', 'smart-blue'))
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('[data-student-style="smart-blue"] .source-open')
+    await page.waitForSelector('.coach-options .katex-html')
+    assert.deepEqual(await page.evaluate(() => ({
+      active: Boolean(document.querySelector('.pdf-reader')),
+      color: getComputedStyle(document.querySelector('.source-open')).color,
+      lengths: [...document.querySelectorAll('.coach-options .katex-html')].map(el => el.textContent.replace(/\s/g, '')),
+    })), { active: false, color: 'rgb(21, 101, 192)', lengths: ['3cm', '4cm', '7cm', '6cm', '8cm', '10cm'] })
+    await page.click('.coach-options label:nth-of-type(2)')
+    assert.equal(await page.$eval('.coach-options input:checked', el => el.value), 'B')
+  })
+})
+
 test('教练同版原页先读单页，失败可重试，刷新仍打开保存的物理页', { skip: skipReason, timeout: 25_000 }, async () => {
   const editions = [{ id: 46, version: 19, page: 24, hash: 'a'.repeat(64) }, { id: 47, version: 20, page: 94, hash: 'b'.repeat(64) }]
   const sources = editions.map((entry, index) => ({
@@ -1193,6 +1218,7 @@ test('学生可以从原对话移除准备中的教材，但不能重新勾选�
   ]
   await withMockedCoach({ materials }, async page => {
     await page.waitForSelector('.conv-select[aria-pressed="true"]')
+    await page.click('.add-materials')
     await page.click('.material-tool')
     await page.waitForSelector('#coach-material-picker .coach-material-search')
     await page.type('#coach-material-picker .coach-material-search', '教材')
@@ -1221,6 +1247,7 @@ for (const count of [0, 2]) test(`教材模块在${count ? '有历史时新建�
     },
   }, async page => {
     await page.waitForSelector('.conv-select[aria-pressed="true"]')
+    await page.click('.add-materials')
     await page.click('.material-tool'); await page.waitForSelector('.kb-remove'); await page.click('.kb-remove'); await page.click('.kb-save-btn')
     if (count) {
       await page.waitForSelector('.el-message-box')

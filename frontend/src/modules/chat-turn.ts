@@ -83,6 +83,7 @@ export async function sendChatTurn(input: {
   stream(request: TurnRequest): Promise<Pick<Response, 'ok' | 'status' | 'body'>>
   reconnect?: boolean
   /** Retrieval or OCR may precede the first token. Stop and the normal idle deadline still apply. */
+  onProgress?: (stage: 'material' | 'coach') => void
   readingMaterial?: 'pdf' | 'textbook'
   fallback?(request: TurnRequest): Promise<ChatTurnResult>
   onText(content: string): void
@@ -151,6 +152,7 @@ export async function sendChatTurn(input: {
       onText,
       input.onAgentUi,
       () => armStreamTimeout(STREAM_IDLE_CONTENT_TIMEOUT_MS, deadlineOwner),
+      input.onProgress,
     )
   }
   const run = async () => {
@@ -207,6 +209,7 @@ async function readTurnStream(
   onText: (content: string) => void,
   onAgentUi?: (value: CoachAgentUi, updates?: unknown) => void,
   onContentReceived?: () => void,
+  onProgress?: (stage: 'material' | 'coach') => void,
 ): Promise<ChatTurnResult> {
   const reader = body.getReader()
   const cancel = () => { void reader.cancel().catch(() => undefined) }
@@ -245,6 +248,10 @@ async function readTurnStream(
             throw new ChatTurnMaterialError(payload.message.slice(0, 240))
           }
           throw new Error('回答流失败')
+        }
+        if (event === 'progress') {
+          if (payload.stage === 'material' || payload.stage === 'coach') onProgress?.(payload.stage)
+          continue
         }
         if (event === 'agent_ui') {
           const decoded = decodeCoachAgentUi(payload.agentUi)

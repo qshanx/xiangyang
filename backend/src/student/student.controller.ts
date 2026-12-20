@@ -777,7 +777,17 @@ export class StudentController {
       }
       ensureStarted()
       let streamedContent = ''
-      for await (const event of this.learningUnit.stream(this.buildLearningCommand(id, dto, req), { signal: abort.signal })) {
+      let lastStage: string | undefined
+      const onProgress = (stage: 'material' | 'coach') => {
+        if (abort.signal.aborted || stage === lastStage || streamedContent) return
+        lastStage = stage
+        res.write('event: progress\ndata: ' + JSON.stringify({ stage }) + '\n\n')
+        ;(res as Response & { flush?: () => void }).flush?.()
+      }
+      const wantsProgress = this.readLearningHeader(req, 'x-coach-progress') === '1'
+      for await (const event of this.learningUnit.stream(this.buildLearningCommand(id, dto, req), {
+        signal: abort.signal, ...(wantsProgress ? { onProgress } : {}),
+      })) {
         if (abort.signal.aborted) return
         if (event.type === 'agent_ui') {
           if (!supportsCoachAgentUi(event.agentUi, dto.agentUiVersion)) continue
@@ -1816,7 +1826,8 @@ export class StudentController {
 
   @Get('coach-pdfs/:key/info')
   @Header('Cache-Control', 'private, no-store')
-  async coachPdfInfo(@Param('key') key: string, @Req() req: any) {
+  async coachPdfInfo(@Param('key') key: string, @Req() req: any, @Query('outline') outline?: string) {
+    if (outline === '1') return this.service.coachPdfOutline(req.user.id, key)
     const pdf = await this.service.openCoachPdf(req.user.id, key)
     return { pages: pdf.pages, fileName: pdf.fileName, ...pdfScanStatus(pdf) }
   }
@@ -1826,7 +1837,9 @@ export class StudentController {
     const pdf = await this.service.openCoachPdf(req.user.id, key)
     res.setHeader('Cache-Control', 'private, no-store')
     res.setHeader('X-Content-Type-Options', 'nosniff')
-    return res.type('image/png').send(await pdfPage(pdf, page))
+    const png = await pdfPage(pdf, page)
+    res.setHeader('X-Coach-Pdf-Pages', String(pdf.pages))
+    return res.type('image/png').send(png)
   }
 
   @Get('coach-pdfs/:key')

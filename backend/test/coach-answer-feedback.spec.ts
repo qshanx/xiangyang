@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { LlmService, type AnswerOptions } from '../src/rag/llm.service'
 import { ConversationContext } from '../src/rag/conversation-context'
-import { COACH_ANSWER_PENDING, type VerifiedIncorrectCoachAnswer } from '../src/rag/coach-answer-feedback'
+import { COACH_ANSWER_PENDING, coachAnswerSolverMessages, evaluateCoachAnswerFeedback, type VerifiedIncorrectCoachAnswer } from '../src/rag/coach-answer-feedback'
 import { resolveCoachAnswer } from '../src/rag/ai-coach-answer-context'
 import { OpenAiAdapter } from '../src/ai-models/adapters/providers/openai.adapter'
 import { encrypt } from '../src/common/crypto.util'
@@ -27,6 +27,91 @@ async function options(selection = 'C'): Promise<AnswerOptions> {
   const question = `[AI_COACH_ANSWER]${JSON.stringify({ questionId: card.id, questionMessageId: '42', questionType: 'single_choice', answer: selection })}[/AI_COACH_ANSWER]`
   return (await context.prepare({ sessionId: 7, knowledgeBaseIds: [], question, ordinary: false })).options
 }
+
+test('a conflicting triangle verdict cannot approve a wrong answer or collect a false mistake', () => {
+  const evaluate = (stem: string, choices: string[], selected: string, reference: string) =>
+    evaluateCoachAnswerFeedback({
+      sourceMessageId: 42, studentAnswer: selected, question: {
+        id: 'triangle-1', type: 'single_choice', stem, options: choices.map((text, index) => ({ label: 'ABCD'[index], text })),
+      },
+    }, JSON.stringify({ answer: reference, hint: '比较短边之和与最长边。' }))
+  const original = '已知三根木棒的长度分别为 3cm、4cm 和 6cm。用这三根木棒首尾相接围成的图形，能否构成一个三角形？'
+  const choices = ['能，因为三根木棒都大于零。', '不能，因为其中两根木棒之和小于第三根木棒。', '能，因为它们首尾相接。', '不能，因为它们不共线。']
+  for (const reference of ['A', 'B', 'C', 'D']) {
+    for (const selected of ['A', 'B']) {
+      const reply = evaluate(original, choices, selected, reference)
+      assert.ok(reply.content.startsWith(COACH_ANSWER_PENDING))
+      assert.equal(reply.incorrect, undefined)
+    }
+  }
+  for (const [values, wrong, right] of [
+    ['4、7、11', '4+7<11', '4+7=11，三点共线'],
+    ['6、9、16', '9+6=16', '6+9<16'],
+    ['0.3、0.2、0.1', '0.2+0.1<0.3', '0.2+0.1=0.3'],
+  ]) {
+    const stem = '三根木棒长 ' + values + ' 厘米，能围成三角形吗？'
+    const reasons = ['不能，因为' + wrong + '。', '不能，因为' + right + '。', '能。']
+    for (const selected of ['A', 'B']) {
+      const disputed = evaluate(stem, reasons, selected, 'A')
+      assert.ok(disputed.content.startsWith(COACH_ANSWER_PENDING))
+      assert.equal(disputed.incorrect, undefined)
+    }
+    assert.match(evaluate(stem, reasons, 'B', 'B').content, /这次选择正确/)
+    assert.ok(evaluate(stem, [reasons[0], '能。'], 'A', 'A').content.startsWith(COACH_ANSWER_PENDING))
+    assert.ok(evaluate(stem, ['不能，因为看上去不合适。', reasons[1]], 'A', 'A').content.startsWith(COACH_ANSWER_PENDING))
+  }
+  const plain = ['不能', '能']
+  const reasoned = ['能，因为三边为正。', '能，因为最短两边之和大于最长边。', '不能。']
+  assert.ok(evaluate(original, reasoned, 'A', 'A').content.startsWith(COACH_ANSWER_PENDING))
+  assert.match(evaluate(original, reasoned, 'B', 'B').content, /这次选择正确/)
+  assert.ok(evaluate('3根木棒长 8、5 和 3 厘米，能围成一个三角形吗？', plain, 'B', 'B').content.startsWith(COACH_ANSWER_PENDING))
+  assert.match(evaluate(original, plain, 'B', 'B').content, /这次选择正确/)
+  assert.equal(evaluate(original, plain, 'A', 'B').incorrect?.correctLabel, 'B')
+  for (const values of ['0.3、0.1、0.2', '4、9、3']) {
+    const stem = '三条线段长 ' + values + ' 厘米，能围成三角形吗？'
+    assert.ok(evaluate(stem, plain, 'B', 'B').content.startsWith(COACH_ANSWER_PENDING))
+    assert.match(evaluate(stem, plain, 'A', 'A').content, /这次选择正确/)
+  }
+  // Only veto unambiguous, same-unit feasibility questions. Never generate a grade or re-key a card.
+  for (const stem of ['三根木棒长 4 cm、7 mm、6 cm，能否围成三角形？', '边长为 3、4、6 的三角形，能否构成直角三角形？',
+    '三根木棒长 3、4、6 厘米，能否构成三角形？请选择错误的说法。', '三根木棒长 5、6、7 厘米，折断第一根后能否围成三角形？']) {
+    assert.match(evaluate(stem, plain, 'A', 'A').content, /这次选择正确/)
+  }
+})
+
+test('single-choice side groups keep the saved units and require a unique independent match', () => {
+  const original = ['$3 \text{ cm}$、$4 \text{ cm}$、$7 \text{ cm}$', '$5 \\text{ cm}$、$5 \\text{ cm}$、$10 \\text{ cm}$', '6 cm、8 cm、10 cm']
+  const make = (choices: string[], selected: string, stem = '以下哪一组边长一定能构成三角形？') => ({
+    sourceMessageId: 42, studentAnswer: selected, question: {
+      id: 'groups', type: 'single_choice' as const, stem, options: choices.map((text, i) => ({ label: 'ABC'[i], text })),
+    },
+  })
+  const question = make(original, 'C')
+  const prompts = coachAnswerSolverMessages(question)
+  assert.deepEqual(prompts, coachAnswerSolverMessages(make(original, 'B')), 'the independent solver cannot see the submission')
+  assert.deepEqual(JSON.parse(String(prompts[1].content).split('\n')[0]), { stem: question.question.stem, options: question.question.options })
+  assert.match(String(prompts[1].content), /3 \+ 4 = 7[\s\S]+5 \+ 5 = 10[\s\S]+6 \+ 8 = 14/)
+  const check = (target: ReturnType<typeof make>, answer: string | null) =>
+    evaluateCoachAnswerFeedback(target, JSON.stringify({ answer, hint: '先比较两条较短边的长度之和与最长边。' }))
+  assert.match(check(question, 'C').content, /这次选择正确/)
+  assert.equal(check(make(original, 'B'), 'C').incorrect?.correctLabel, 'C')
+  const reordered = make([original[2], original[0], original[1]], 'A')
+  assert.match(check(reordered, 'A').content, /这次选择正确/)
+  const decimal = make(['0.3、0.1、0.2', '0.02、0.04、0.05'], 'B')
+  assert.match(check(decimal, 'B').content, /这次选择正确/)
+  for (const reply of [
+    check(question, null), check(question, 'B'), check(reordered, 'C'), check(decimal, 'A'),
+    check(make(['4、6、9', '6、9、8', '7、2、9'], 'C'), 'B'), check(make(['4、7、11', '5、9、14'], 'A'), 'A'),
+  ]) {
+    assert.ok(reply.content.startsWith(COACH_ANSWER_PENDING), reply.content)
+    assert.equal(reply.incorrect, undefined)
+  }
+  for (const other of [
+    make(original, 'C', '以下哪一组边长不能构成三角形？'),
+    make(original, 'C', '以下哪一组边长能构成直角三角形？'),
+    ...['6 cm、8 mm、10 cm', '6、8、10 的一半', '1/6、8、10', '6、8、10米以上', '6、8、10%'].map(a => make([a, original[0]], 'B')),
+  ]) assert.doesNotMatch(String(coachAnswerSolverMessages(other)[1].content), /逐组核算/)
+})
 
 for (const route of ['model', 'model-stream', 'gateway', 'gateway-stream', 'default'] as const) {
   for (const selected of ['C', 'A']) test(`${route} compares a saved card only after an independent reference, selection=${selected}`, async () => {
