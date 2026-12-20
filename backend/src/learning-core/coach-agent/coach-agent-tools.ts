@@ -29,6 +29,27 @@ export const COACH_SEARCH_TOOL: CoachAgentTool = {
   },
 }
 
+// A standalone open exercise is ordinary conversation text, not a graded
+// submission. Only the question goes to the student and into future turns.
+export const COACH_INDEPENDENT_QUESTION = {
+  name: 'assign_independent_question',
+  description: '给准备自己尝试的学生出一道独立解答的新题。只发完整题干，随后等学生从对话框作答。讲解、求助、自评、批改和可选可填的正式题卡不用此工具。',
+  parameters: {
+    type: 'object', additionalProperties: false, required: ['stem'],
+    properties: { stem: { type: 'string', minLength: 1, maxLength: 2000,
+      description: '用一行文字写出全部已知条件和要学生独立完成的任务。只写试卷上的题面。不得给思路、方法、提示、解答或评价。' } },
+  },
+  render(raw: string) {
+    let value: unknown
+    try { value = JSON.parse(raw) } catch { return null }
+    if (!value || typeof value !== 'object' || !('stem' in value) || typeof value.stem !== 'string') return null
+    const stem = value.stem.trim()
+    if (!stem || stem.length > 2000 || stem.includes('[AI_COACH_QUESTION]')) return null
+    // A second line may be advice or part of the task. Never guess or truncate.
+    return /[\r\n\u2028\u2029]/.test(stem) ? null : stem
+  },
+}
+
 // A complete illustrated reply is rendered locally. It has no learner-state
 // side effects, no tool receipt and no follow-up completion.
 export const COACH_SCENE_TOOL = {

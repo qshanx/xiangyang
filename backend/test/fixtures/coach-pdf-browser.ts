@@ -40,7 +40,8 @@ export async function verifyCoachPdf(input: {
   const claims: ChatCompletionRequest[] = []
   const firstUnitTitle = '第一单元的英文标题是什么？'
   const bookDiagnostic = '我想再听一遍。'
-  const independent = '请换一道题让我独立做，只给题干。'
+  const independent = '换一道题让我自己试试。'
+  const exercise = '三根木条分别长 4 cm、9 cm、14 cm，能拼成三角形吗？请说明理由。'
   const verdict = '我认为不能，最短两根合起来还是不够。'
   const reportRequest = '把刚才学的内容整理成一份 Word 学习报告。'
   const recognized: number[][] = []
@@ -116,8 +117,25 @@ export async function verifyCoachPdf(input: {
         yield { content: '', finishReason: 'stop' }
         return
       }
-      if (spoken === independent || spoken === verdict) {
-        yield { content: spoken === independent ? '三根木条分别长 4 cm、9 cm、14 cm，能拼成三角形吗？' : '两根木条合计 13 cm，确实还差 1 cm。' }
+      if (spoken === independent || last.endsWith('用户问题：' + independent)) {
+        const name = 'assign_independent_question'
+        const extra = '（提示：先找出较短的两根，再比较。）'
+        if (!request.tools?.some(item => item.function.name === name)) {
+          yield { content: exercise + '\n\n' + extra }
+          yield { content: '', finishReason: 'stop' }
+          return
+        }
+        assert.match(String(request.messages[0].content), /assign_independent_question/)
+        // The provider may try to continue after the stem. Neither notes nor
+        // subsequent text belong in the stream, stored history or next prompt.
+        const args = JSON.stringify({ stem: exercise, hint: extra, solution: '4+9=13' })
+        yield { content: '', toolCallDeltas: [{ index: 0, id: 'open-exercise', function: { name, arguments: args.slice(0, 10) } }] }
+        yield { content: '', toolCallDeltas: [{ index: 0, function: { arguments: args.slice(10) } }] }
+        yield { content: extra, finishReason: 'tool_calls' }
+        return
+      }
+      if (spoken === verdict) {
+        yield { content: '两根木条合计 13 cm，确实还差 1 cm。' }
         yield { content: '', finishReason: 'stop' }
         return
       }
@@ -305,13 +323,30 @@ export async function verifyCoachPdf(input: {
     page.on('request', monitor)
     const path = join(root, '我的练习单.pdf')
     await writeFile(path, platformBook)
-    const selection = page.waitForFileChooser()
-    const negotiated = page.waitForResponse((r: any) => new URL(r.url()).pathname === '/api/student/coach-pdfs/reuse')
-    await page.click('.add-materials')
-    await at('.materials-menu .pdf-upload')
-    await page.click('.pdf-upload')
-    await (await selection).accept([path])
-    const hit = await (await negotiated).json()
+    const chooseSameFile = async () => {
+      const selection = page.waitForFileChooser()
+      const negotiated = page.waitForResponse((r: any) => new URL(r.url()).pathname === '/api/student/coach-pdfs/reuse')
+      await page.click('.add-materials')
+      await at('.materials-menu .pdf-upload')
+      await page.click('.pdf-upload')
+      await (await selection).accept([path])
+      return negotiated
+    }
+    const service = app.get(StudentService)
+    const lookup = service.reuseCoachPdf.bind(service)
+    // Real bytes and authorization. Delay the first successful response past
+    // the former 3s client limit without changing the request or its result.
+    let delayMs = 0
+    service.reuseCoachPdf = async (...args: Parameters<StudentService['reuseCoachPdf']>) => {
+      const result = await lookup(...args)
+      const start = performance.now()
+      await new Promise(resolve => setTimeout(resolve, 3250))
+      delayMs = performance.now() - start
+      return result
+    }
+    const hit = await (await chooseSameFile()).json()
+    service.reuseCoachPdf = lookup
+    assert.ok(delayMs >= 3000)
     const local = (hit.data ?? hit).attachment
     assert.match(local?.url, /^\/student\/coach-pdfs\/[a-f0-9]{32}$/)
     await at('.pdf-context')
@@ -322,6 +357,25 @@ export async function verifyCoachPdf(input: {
     assert.deepEqual(Buffer.from(await (await fetch(base + '/api' + local.url, { headers })).arrayBuffer()), platformBook)
     assert.equal((await fetch(base + '/api' + local.url + '/info', { headers: auth(other) })).status, 404)
     await shot('matched-upload')
+    await page.click('.pdf-context .pdf-remove')
+    await page.waitForSelector('.pdf-context', { hidden: true })
+    checkpoint = 'a matched copy that cannot be verified must not trigger a second upload'
+    const owned = await privatePdf(student.id, pdfTarget(local.url).key)
+    const altered = Buffer.from(platformBook)
+    altered[altered.lastIndexOf('startxref') - 2] ^= 1
+    await writeFile(owned.filePath, altered)
+    try {
+      assert.equal((await chooseSameFile()).status(), 503)
+      await page.waitForFunction(() => document.querySelector('.el-message--error')?.textContent?.includes('未上传原文件'))
+      await shot('reuse-error')
+      await page.waitForSelector('.el-message--error', { hidden: true })
+      assert.equal(await page.$('.pdf-context'), null)
+      assert.deepEqual(matches.splice(0), ['/api/student/coach-pdfs/reuse'])
+    } finally { await writeFile(owned.filePath, platformBook) }
+    const retry = await (await chooseSameFile()).json()
+    assert.equal((retry.data ?? retry).attachment.url, local.url)
+    await at('.pdf-context')
+    assert.deepEqual(matches.splice(0), ['/api/student/coach-pdfs/reuse'])
     await page.click('.pdf-context .pdf-remove')
     await page.waitForSelector('.pdf-context', { hidden: true })
     checkpoint = 'changed content with identical name and size falls back to personal upload'
@@ -849,6 +903,32 @@ export async function verifyCoachPdf(input: {
     assert.equal(claims.length, beforeStop + 2)
     assert.equal(graded, 2)
     await page.click('.pdf-context button:nth-of-type(2)')
+    checkpoint = 'open exercise ends with the question, without extra advice or another model round'
+    const beforeIndependent = claims.length
+    await typeQuestion(independent)
+    await done(16)
+    assert.equal(claims.length, beforeIndependent + 1)
+    const checkExercise = async () => {
+      const row = await db.chatMessage.findFirstOrThrow({ where: { sessionId, role: 'assistant' }, orderBy: { sequence: 'desc' } })
+      assert.equal(row.content, exercise)
+      const visible = await page.$$eval('.message-row.assistant', (items: HTMLElement[]) => items.at(-1)!.innerText)
+      assert.ok(visible.includes(exercise))
+      assert.doesNotMatch(visible, /提示：|4\+9=13|assign_independent_question/)
+      assert.equal(await page.$('.pdf-reader'), null)
+    }
+    await checkExercise()
+    await shot('independent')
+    checkpoint = 'the newest independent exercise survives a reload and older history pagination'
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    // The latest page contains 30 messages. Check the new exercise first,
+    // then bring back the initial exchange to verify all sixteen pairs.
+    await done(15)
+    await checkExercise()
+    await at('.load-earlier:not(:disabled)')
+    await page.click('.load-earlier:not(:disabled)')
+    await done(16)
+    await checkExercise()
+    assert.equal(claims.length, beforeIndependent + 1)
     checkpoint = 'explain missing coverage'
     const beforeGap = claims.length
     await typeQuestion('PDF 第 99 页讲了什么？')
@@ -884,7 +964,9 @@ export async function verifyCoachPdf(input: {
       }
       assert.equal(claims.length, count + 1, JSON.stringify({ content, output: output.join('').slice(0, 125), routed, count, actual: claims.length }))
       assert.equal(routed.length, content === reportRequest ? 1 : 0)
+      if (content === independent) assert.equal(output.join(''), exercise)
       if (content === verdict) {
+        assert.doesNotMatch(JSON.stringify(claims.at(-1)!.messages.filter(m => m.role === 'assistant')), /先找出较短的两根|4\+9=13/)
         const request = claims.at(-1)!
         assert.match(String(request.messages[0].content), /上轮教练.*4 \+ 9 = 13 < 14.*14 - 13 = 1 cm/)
         assert.ok(request.messages.some(row => row.role === 'assistant' && questionText(row.content).includes('4 cm、9 cm、14 cm')))
@@ -918,7 +1000,7 @@ export async function verifyCoachPdf(input: {
       assert.match(system, /独立练习换一组没出现过的条件/)
       assert.match(system, /不附方法提示/)
     }
-    const proof = { browser: await browser.version(), model: 'synthetic-agent', matchedUpload: true, changedBytesUploaded: true, agentTurns: claims.length, graded, keptInstruction, recognized, whole, cropped,
+    const proof = { browser: await browser.version(), model: 'synthetic-agent', matchedUpload: true, delayMs, refusedCorruptCopy: true, independentStemOnly: true, changedBytesUploaded: true, agentTurns: claims.length, graded, keptInstruction, recognized, whole, cropped,
       faults, expectedMissingPage: true, unexpectedFailures: wireFailures.length - 1, scopes: claims.map(r => ({ withPdf: JSON.stringify(r.messages.at(-1)?.content).includes('PDF 学习材料'),
         tools: r.tools?.map(tool => tool.function.name), messages: r.messages.length })) }
     await writeFile(join(output, 'pdf-result.json'), JSON.stringify(proof, null, 2))

@@ -50,6 +50,29 @@ function input(execute: CoachAgentRun['execute']): CoachAgentRun {
 }
 async function collect(events: AsyncIterable<CoachAgentEvent>) { const result: CoachAgentEvent[] = []; for await (const event of events) result.push(event); return result }
 
+test('independent exercise is one clean turn, never mixed with existing content or advice', async () => {
+  const exercise = 'assign_independent_question'
+  const stem = '有 24 本书，平均放到 4 个格子中，每格放几本？'
+  const run = (rounds: ChatCompletionStreamEvent[][], initialContent = '') => {
+    const fake = scripted(rounds)
+    return collect(new CoachAgentRunner(fake.port).run({
+      ...input(async () => ({ output: {}, presentation })), independentQuestion: true, initialContent,
+    }))
+  }
+  const call = callEvents(exercise, { stem })
+  await assert.rejects(run([[{ content: '可以先想除法。' }, ...call]]), /不完整/)
+  await assert.rejects(run([call], '刚才的提示'), /不完整/)
+  await assert.rejects(run([callEvents('present_learning_ui', card), call]), /不完整/)
+  for (const invalid of [stem + '\n先想除法。', '有 24 本书。\n\n每格放几本？']) {
+    await assert.rejects(run([callEvents(exercise, { stem: invalid })]), /不完整/)
+  }
+  const events = await run([callEvents(exercise, { stem, solution: '6' })])
+  assert.deepEqual(events, [
+    { type: 'text_delta', text: stem },
+    { type: 'completed', content: stem, waiting: false, messages: [{ role: 'assistant', content: stem }] },
+  ])
+})
+
 test('ordinary Agent drains an active real Gateway response beyond the response-header deadline', async () => {
   const parts = Array.from({ length: 10 }, (_, index) => `第${index + 1}步。`)
   const upstream = createServer((_request, response) => {
