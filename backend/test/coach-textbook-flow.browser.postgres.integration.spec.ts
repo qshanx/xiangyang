@@ -29,12 +29,17 @@ const seven = ['Title page of the separate synthetic school book.', 'UNIT 1 A Di
   'UNIT 2 Winter Rain. Section A.', 'A lesson on making a lantern for a festival.']
 const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
 
-async function pdf(pages: string[]) {
+async function pdf(pages: string[], large = false) {
   const book = await PDFDocument.create()
   book.setCreationDate(new Date('2026-01-01'))
   book.setModificationDate(new Date('2026-01-01'))
   for (const text of pages) book.addPage([600, 700]).drawText(text, { x: 24, y: 600, size: 12 })
-  return Buffer.from(await book.save())
+  const bytes = Buffer.from(await book.save())
+  if (!large) return bytes
+  // Cross the desktop digest threshold without changing pages or xref offsets.
+  const marker = bytes.lastIndexOf('startxref')
+  assert.ok(marker > 0)
+  return Buffer.concat([bytes.subarray(0, marker), Buffer.from(('%' + ' '.repeat(126) + '\n').repeat(8192)), bytes.subarray(marker)])
 }
 
 function vector(input: string) {
@@ -128,7 +133,7 @@ test('student automatically uses the uploaded edition, opens and reopens grounde
   closeBrowser = () => browser.close()
   async function upload(id: number, pages: string[], thirdHeading?: string) {
     const start = performance.now()
-    const bytes = await pdf(pages), form = new FormData()
+    const bytes = await pdf(pages, id === expected.id), form = new FormData()
     form.append('source', new Blob([bytes], { type: 'application/pdf' }), 'synthetic-' + id + '.pdf')
     const toc = [{ title: pages[1] === title ? 'UNIT 1 A Fresh Start' : pages[1].replace('. Section A.', ''), page: 2 }, { title: pages[4].replace('. Section A.', ''), page: 5 }]
     if (thirdHeading) toc.push({ title: thirdHeading, page: 6 })
@@ -453,7 +458,7 @@ test('student automatically uses the uploaded edition, opens and reopens grounde
     t.diagnostic(JSON.stringify(report))
     await t.test('PDF questions keep the original coach, split view, native grading, access control and history', async () => {
       const other = await actor('synthetic-pdf-other', 'student')
-      await verifyCoachPdf({ db, root, output, browser, student, other, kbId: expected.id, vector, book: await pdf(eight) })
+      await verifyCoachPdf({ db, root, output, browser, student, other, kbId: expected.id, vector, book: await pdf(eight, true) })
     })
   } catch (error) {
     const saved = await db.chatMessage.findMany({ where: { session: { userId: student.id }, role: 'assistant' }, select: { content: true, sources: true, textbookRetrievalTrace: true } })

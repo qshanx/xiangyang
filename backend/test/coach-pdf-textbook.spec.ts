@@ -1,4 +1,6 @@
 import { printedPageCitationPolicy, RetrievalService } from '../src/rag/retrieval.service'
+import { StudentService } from '../src/student/student.service'
+import { AiRouterService } from '../src/ai/ai-router.service'
 import { SourceCitationService } from '../src/rag/source-citation.service'
 import { triangleChecks } from '../src/rag/triangle-side-relation'
 import { printedQuestion, printedPageQuestions, readPrintedExample } from '../src/rag/printed-textbook-question'
@@ -12,7 +14,7 @@ import { test } from 'node:test'
 import { degrees, PDFDocument, rgb } from 'pdf-lib'
 import { DocumentParserService } from '../src/document-parser/document-parser.service'
 import sharp = require('sharp')
-import { countPdfPages, pdfFigureCheck, reviewedArcLabels, pdfHeadings, pdfPageMaterial, pdfTarget, readPdfQuestion, pdfPreview, pdfTurnEvidence, verifiedBookPdf } from '../src/student/coach-pdf'
+import { copyCoachPdf, countPdfPages, pdfFigureCheck, reviewedArcLabels, pdfHeadings, pdfPageMaterial, pdfTarget, readPdfQuestion, pdfPreview, pdfTurnEvidence, verifiedBookPdf } from '../src/student/coach-pdf'
 import { ConversationContext, consecutivePdfQuestions, pdfPracticeForFollowUp } from '../src/rag/conversation-context'
 import { indexPdf, pdfScanStatus } from '../src/student/coach-pdf-index'
 
@@ -75,6 +77,77 @@ test('未展开的教材按物理页读到同版原题，即使该页题卡不�
   assert.deepEqual(checked, [24, 24, 25])
   page.content = '版本不同。' + page.content
   assert.deepEqual((await service.readConversationContext('第24页例7', [11], [], [], true, { mode: 'available' })).chunks, [])
+})
+
+test('同版个人文件按物理页只给已核题干，不读取答案、其他页、选区外内容或已撤下材料', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'coach-private-book-'))
+  const old = process.env.LEARNING_ASSET_STORAGE_ROOT
+  process.env.LEARNING_ASSET_STORAGE_ROOT = root
+  t.after(async () => {
+    if (old === undefined) delete process.env.LEARNING_ASSET_STORAGE_ROOT
+    else process.env.LEARNING_ASSET_STORAGE_ROOT = old
+    await rm(root, { recursive: true, force: true })
+  })
+  const doc = await PDFDocument.create()
+  doc.addPage()
+  doc.addPage().drawText('Example 9. Compare the two ribbons.')
+  const bytes = Buffer.from(await doc.save())
+  const hash = createHash('sha256').update(bytes).digest('hex')
+  const key = 'book-34-12-' + hash
+  const filePath = join(root, 'library.pdf')
+  await writeFile(filePath, bytes)
+  const book = await verifiedBookPdf(3, key, { filePath, fileName: '课本', fileHash: hash, fileSizeBytes: bytes.length })
+  const local = await copyCoachPdf(3, book, hash, bytes.length)
+  const stem = '例 9 比一比两条彩带的长度。'
+  let allowed = true, indexUnavailable = false
+  const seen: number[] = []
+  const owner: any = Object.assign(Object.create(StudentService.prototype), {
+    aiRouter: new AiRouterService({} as any),
+    listCoachPdfs: async () => allowed ? [{ url: '/student/coach-pdfs/' + key }] : [],
+    prisma: {
+      knowledgeBase: { findMany: async () => [{ id: 11 }] },
+      knowledgeDocument: { findMany: async ({ where }: any) => where.currentReadyVersion.sourceFileHash === hash
+        ? [{ id: 34, currentReadyVersionId: 12, knowledgeBaseId: 11 }] : [] },
+      documentVersionContent: { findMany: async ({ where }: any) => {
+        assert.equal(where.documentVersionId, 12)
+        assert.deepEqual(where.documentVersion.document.knowledgeBaseId.in, [11])
+        assert.equal(where.documentVersion.sourceFileHash, hash)
+        seen.push(where.pageNumber)
+        if (indexUnavailable) throw Error('index unavailable')
+        return where.pageNumber === 2 ? [
+          { contentType: 'PAGE', content: stem + '\n解：秘密解答' },
+          { contentType: 'TEXTBOOK_QUESTION_CARD', content: stem, metadata: { questionCard: { role: 'example',
+            sourceSpans: [{ physicalPageNumber: 2, start: 0, end: Array.from(stem).length }],
+            contextQuestionRefs: [], figureRefs: [], sourceSolution: { text: '答案键' } } } },
+        ] : []
+      } },
+    },
+  })
+  const ask = async (content: string, part = '') => owner.pdfQuestion(1, 3, {
+    content, attachments: [{ ...local, url: local.url + part }],
+  }, [], undefined, false, [])
+  for (const result of [await ask('第二页讲的是什么？'), await ask('我看不懂', '#page=2')]) {
+    assert.deepEqual(result.questions, [stem])
+    assert.match(result.text, /例 9 比一比/)
+    assert.doesNotMatch(result.text, /秘密解答|答案键|book-34/)
+  }
+  assert.deepEqual((await ask('第1页呢？')).questions, [])
+  assert.deepEqual((await ask('看这里', '#page=2&box=0,0,5000,5000')).questions, [])
+  indexUnavailable = true
+  const fallback = await ask('第2页呢？')
+  assert.deepEqual(fallback.questions, [])
+  assert.match(fallback.text, /read_attached_pdf/)
+  indexUnavailable = false
+  allowed = false
+  assert.deepEqual((await ask('第2页呢？')).questions, [])
+  allowed = true
+  const privateFile = await owner.openCoachPdf(3, pdfTarget(local.url).key)
+  const changed = Buffer.from(bytes)
+  changed[changed.length - 1] ^= 1
+  await writeFile(privateFile.filePath, changed)
+  assert.deepEqual((await ask('第2页呢？')).questions, [])
+  await assert.rejects(copyCoachPdf(3, book, hash, bytes.length))
+  assert.deepEqual(seen, [2, 2, 1, 2])
 })
 
 test('a PDF message can only specify a canonical owner key, a valid physical page and an ordered box', () => {

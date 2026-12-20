@@ -1,5 +1,5 @@
 import { readPrintedPageQuestions } from '../rag/printed-textbook-question'
-import { bookKey, type PdfEvidence, pdfFigureCheck, pdfHeadings, pdfPageMaterial, pdfPrefix, pdfTarget, privatePdf, readPdfQuestion, pdfTurnEvidence, pdfPreview, verifiedBookPdf } from './coach-pdf'
+import { bookKey, copyCoachPdf, type CoachPdf, type PdfEvidence, privatePdfDigest, pdfFigureCheck, pdfHeadings, pdfPageMaterial, pdfPrefix, pdfTarget, privatePdf, readPdfQuestion, pdfTurnEvidence, pdfPreview, verifiedBookPdf } from './coach-pdf'
 import { documentReadPolicies } from '../rag/document-retrieval-policy'
 import { isTriangleSideRelationQuestion, statesTriangleSideRule, triangleBoundary, triangleChecks } from '../rag/triangle-side-relation'
 import {
@@ -22,13 +22,13 @@ import { modelAgentFingerprint, readVerifiedCoachAgentBinding, sameCoachAgentBin
 import { ChatCompletionError } from '../learning-core/ports/chat-completion.port'
 import { probeCoachAgentCapability } from '../ai-models/coach-agent-capability-probe'
 import { canReuseCoachHistory, coachAgentHistory, coachAgentText, createAgentPresentation, newCoachAgentState, publicCoachAgentMessage, publicCoachAgentUi, readAgentSubmission, readCoachAgentState, restoredCoachTextbook, submissionFingerprint, supportsCoachAgentUi } from './coach-agent-state'
-import { coachModelCitation, coachSelfAssessment, coachMaterialRules, coachReportTool, missingMaterialAnswer, StudentCoachAgentOwner } from './student-coach-agent'
+import { coachModelCitation, coachSelfAssessment, coachMaterialRules, coachTurnGuidance, coachReportTool, missingMaterialAnswer, StudentCoachAgentOwner } from './student-coach-agent'
 import { coachReplyVersion, coachUiAnswerableBlocks, coachUiSubmissionAnswers, isCoachUiVersion, type CoachAgentUi, type CoachAgentUiUpdate, type CoachUiInput } from '../learning-core/public/v1/coach-agent-ui'
 import { Injectable, Inject, NotFoundException, BadRequestException, ConflictException, HttpException, Logger, Optional } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 import { createHash, randomUUID } from 'crypto'
 import { SendMessageDto } from './dto/chat-session.dto'
-import { ChunkResult, type ConversationExcerpt, printedPageCitationPolicy, RetrievalService } from '../rag/retrieval.service'
+import { ChunkResult, type ConversationExcerpt, printedPageCitationPolicy, requestedPdfPages, RetrievalService } from '../rag/retrieval.service'
 import { LlmService, type AnswerOptions } from '../rag/llm.service'
 import { resolveCoachAnswer } from '../rag/ai-coach-answer-context'
 import type { VerifiedIncorrectCoachAnswer } from '../rag/coach-answer-feedback'
@@ -662,6 +662,41 @@ export class StudentService {
     })
   }
 
+  // A digest is a lookup hint, never a download capability. Restrict candidates
+  // to the same pinned edition and duplicate policy as the student's bookshelf.
+  private async matchingCoachBook(userId: number, hash: string, size?: number) {
+    const accessible = await getStudentAccessibleKbIds(this.prisma, userId)
+    const candidates = await this.prisma.knowledgeDocument.findMany({
+      where: { knowledgeBaseId: { in: [...accessible] }, qualityStatus: { not: 3 },
+        currentReadyVersion: { status: 'ready', sourceFileHash: hash, sourceFileSizeBytes: size } },
+      select: { id: true, knowledgeBaseId: true, currentReadyVersionId: true }, orderBy: { id: 'asc' }, take: 8,
+    })
+    for (const doc of candidates) {
+      if (!doc.currentReadyVersionId) continue
+      const key = 'book-' + doc.id + '-' + doc.currentReadyVersionId + '-' + hash
+      const files = await this.listCoachPdfs(userId, doc.knowledgeBaseId).catch(error => {
+        if (error instanceof NotFoundException) return
+        throw error
+      })
+      if (files?.some(item => item.url === pdfPrefix + key && (size === undefined || item.size === size))) {
+        return { key, kbId: doc.knowledgeBaseId }
+      }
+    }
+  }
+
+  async reuseCoachPdf(userId: number, hash: string, size: number) {
+    const match = await this.matchingCoachBook(userId, hash, size)
+    if (!match) return null
+    try {
+      const book = await this.openCoachPdf(userId, match.key, [match.kbId])
+      return await copyCoachPdf(userId, book, hash, size)
+    } catch {
+      // Stale editions, changed originals and unavailable storage are misses.
+      // Do not disclose any source identity. The normal upload is still usable.
+      return null
+    }
+  }
+
   async openCoachPdf(userId: number, key: string, selected?: number[]) {
     const book = bookKey.exec(key)
     if (!book) return privatePdf(userId, key)
@@ -689,6 +724,12 @@ export class StudentService {
     return { pages: pdf.pages, fileName: pdf.fileName, outline: await pdfHeadings(pdf) }
   }
 
+  private async matchedPrivateEdition(userId: number, pdf: CoachPdf) {
+    const hash = await privatePdfDigest(pdf)
+    // The optional index can be offline without invalidating the personal file.
+    return this.matchingCoachBook(userId, hash).catch(() => undefined)
+  }
+
   private async pdfQuestion(sessionId: number, userId: number, dto: LearningUnitMessageDto, kbIds: number[], signal?: AbortSignal, vision = false, history?: Awaited<ReturnType<typeof recentCoachMessages>>['rows']) {
     if (dto.taskRef || dto.learningMode || dto.contentScope || dto.attachments?.filter(att => att.type === 'pdf').length !== 1
       || (dto.agentSubmission && dto.attachments.length !== 1)) {
@@ -706,6 +747,9 @@ export class StudentService {
         const turn = dto[processTurn]
         priorQuestions = history && turn && dto.attachments?.length === 1
           ? consecutivePdfQuestions(history, sessionId, turn.sequence, url, new Set(kbIds)) : []
+        const book = bookKey.exec(target.key)
+        const pages = !target.page && history ? requestedPdfPages(dto.content) : undefined
+        const page = target.page ?? (pages?.length === 1 ? pages[0] : undefined)
         if (history && turn) {
           memory = pdfTurnEvidence(pdf, userId, sessionId, url, priorQuestions.length ? history[0].id : undefined)
           readMore = async query => {
@@ -716,7 +760,8 @@ export class StudentService {
               if (target.page && evidence?.pageRead) return evidence.text
               const text = await readPdfQuestion(current, target, query, this.llm.recognizeChatImages.bind(this.llm), signal)
               signal?.throwIfAborted()
-              evidence = { text, questions: evidence?.questions, ...(target.page ? { pageRead: true } : {}) }
+              // A new tool result may refer to a different exercise or page.
+              evidence = target.page ? { ...evidence, text, pageRead: true } : { text }
               return text
             } catch (error) {
               signal?.throwIfAborted()
@@ -724,21 +769,32 @@ export class StudentService {
                 ? error.message : 'PDF 读取失败，请重新打开后再试。')
             }
           }
-          if (memory.current) {
-            evidence = memory.current
-            return evidence.text
-          }
         }
-        // A verified list is independent of the wording of the question. Only
-        // the model can choose a topic or ask the scoped tool for the actual page.
-        const source = history && target.page && !target.box && bookKey.exec(target.key)
-        if (source && Number(source[2]) && target.page && target.page <= pdf.pages) {
-          const versionId = Number(source[2])
-          const questions = await readPrintedPageQuestions(this.prisma, Number(source[1]), versionId, source[3], kbIds, target.page)
+        // Reuse only consecutive evidence from the same scope. An explicit new
+        // page supersedes the old excerpt, but does not change the selected file.
+        const previous = memory?.current
+        const lookup = history && !target.box && page && page <= pdf.pages
+        const edition = !book && (lookup || previous?.privateEdition)
+          ? await this.matchedPrivateEdition(userId, pdf) : undefined
+        if (previous && (!pages || (pages.length === 1 && previous.questionPage === page))
+          && (!previous.privateEdition || previous.privateEdition === edition?.key)) {
+          evidence = previous
+          return evidence.text
+        }
+        // Only a physical page selects evidence. The coach decides which
+        // question it needs and can still ask for the page or another topic.
+        const source = book ?? (edition && bookKey.exec(edition.key))
+        if (lookup && source && Number(source[2]) && page) {
+          const scope = edition ? [edition.kbId] : kbIds
+          const questions = await readPrintedPageQuestions(this.prisma, Number(source[1]), Number(source[2]), source[3], scope, page)
+            .catch(error => {
+              if (!edition) throw error
+              return [] // The personal file remains readable if its optional index is unavailable.
+            })
           signal?.throwIfAborted()
           if (questions.length) {
-            const text = ['本次材料为' + pdf.fileName + '，PDF 第 ' + target.page + ' 页。以下是核对过的题干节选，未附本页其他内容或图形，缺少所问内容时调用 read_attached_pdf。', ...questions].join('\n')
-            evidence = { text, questions }
+            const text = ['本次材料为' + pdf.fileName + '，PDF 第 ' + page + ' 页。以下是核对过的题干节选，未附本页其他内容或图形，缺少所问内容时调用 read_attached_pdf。', ...questions].join('\n')
+            evidence = { text, questions, questionPage: page, privateEdition: edition?.key }
             return text
           }
         }
@@ -3645,7 +3701,8 @@ async *streamMessage(
         // Teaching takes precedence over optional formatting examples. Drop the
         // scene instruction and tool together when a refreshed route loses access.
         messages: [{ role: 'system', content: coachMaterialRules + '\n\n'
-          + withComponentRules(String((withdrawn ? messages : request.messages)[0].content), extra) }, ...request.messages.slice(1)],
+          + withComponentRules(String((withdrawn ? messages : request.messages)[0].content), extra)
+          + '\n\n' + coachTurnGuidance }, ...request.messages.slice(1)],
       }
     }
     const refreshRoute = (signal?: AbortSignal) => this.refreshStaleAgentRoute(binding, !!dto.attachments?.some(item => item.type === 'image'), signal)
@@ -3705,7 +3762,7 @@ async *streamMessage(
           // sees this reminder. The saved receipt stays a pure material record.
           return { ...result, output: { ...result.output,
             ...(dto.content && dto.content.length <= 1000 ? { studentQuestion: dto.content } : {}),
-            next: '结合资料回应当前问题。带练时仅给当前一步，让学生自己试，问完就停。只说查阅进度不能代替回答。缺少依据可以再查或澄清。',
+            next: '结合资料回应当前问题。了解题意只说条件和目标。带练只给一步，学生自己做时只出题，不附提示和解答。只说查阅进度不能代替回答。缺少依据可以再查或澄清。',
           } }
         }
         // The report service checks the original request and uses its own idempotency key.

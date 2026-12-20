@@ -218,7 +218,7 @@ function parseChineseNumeral(value: string): number | null {
 }
 
 /** Only numeric page requests restrict retrieval. “依据在哪一页” is a source follow-up. */
-function requestedPdfPages(question: string): number[] | undefined {
+export function requestedPdfPages(question: string): number[] | undefined {
   const text = question.normalize('NFKC')
   const mentions = [...text.matchAll(/(?:第\s*|(?:PDF|物理页码?)\s*)([一二三四五六七八九十百零〇\d]+(?:\s*(?:[-–—~至到、,]|和|与|及)\s*(?:第\s*)?[一二三四五六七八九十百零〇\d]+)*)\s*页/giu)]
   if (!mentions.length) return
