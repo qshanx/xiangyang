@@ -2146,7 +2146,7 @@ test('学习教练经原 Agent 工具流直接保存交互讲解，不创建待�
     assert.equal(++calls, 1)
     assert.equal(request.toolChoice, 'auto')
     assert.equal(request.messages.at(-1)?.content, content)
-    assert.deepEqual(request.tools?.map(tool => tool.function.name), ['present_learning_ui', 'draw_interactive_scene'])
+    assert.deepEqual(request.tools?.map(tool => tool.function.name), ['present_learning_ui', 'assign_independent_question', 'draw_interactive_scene'])
     const system = String(request.messages[0].content)
     assert.ok(!system.includes('需要画图时必须调用 present_learning_ui'))
     assert.match(system, /静态题图.*present_learning_ui/)

@@ -24,7 +24,7 @@ import { probeCoachAgentCapability } from '../ai-models/coach-agent-capability-p
 import { canReuseCoachHistory, coachAgentHistory, coachAgentText, createAgentPresentation, newCoachAgentState, publicCoachAgentMessage, publicCoachAgentUi, readAgentSubmission, readCoachAgentState, restoredCoachTextbook, submissionFingerprint, supportsCoachAgentUi } from './coach-agent-state'
 import { coachModelCitation, coachSelfAssessment, coachMaterialRules, coachTurnGuidance, coachReportTool, missingMaterialAnswer, StudentCoachAgentOwner } from './student-coach-agent'
 import { coachReplyVersion, coachUiAnswerableBlocks, coachUiSubmissionAnswers, isCoachUiVersion, type CoachAgentUi, type CoachAgentUiUpdate, type CoachUiInput } from '../learning-core/public/v1/coach-agent-ui'
-import { Injectable, Inject, NotFoundException, BadRequestException, ConflictException, HttpException, Logger, Optional } from '@nestjs/common'
+import { Injectable, Inject, NotFoundException, BadRequestException, ConflictException, HttpException, Logger, Optional, ServiceUnavailableException } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 import { createHash, randomUUID } from 'crypto'
 import { SendMessageDto } from './dto/chat-session.dto'
@@ -691,9 +691,9 @@ export class StudentService {
       const book = await this.openCoachPdf(userId, match.key, [match.kbId])
       return await copyCoachPdf(userId, book, hash, size)
     } catch {
-      // Stale editions, changed originals and unavailable storage are misses.
-      // Do not disclose any source identity. The normal upload is still usable.
-      return null
+      // A confirmed match with an unavailable copy is not a cache miss. Do
+      // not disclose its source or invite a second upload of the same bytes.
+      throw new ServiceUnavailableException('暂时无法准备个人 PDF，请稍后重试。')
     }
   }
 
@@ -3752,6 +3752,7 @@ async *streamMessage(
       : new CoachAgentRunner({ complete: request => port.complete(request), stream: scopedStream }).run({ runId, modelAlias: model.modelAlias, routeRevision, actualModel, messages, initialContent: process.resumeContent ?? textbookOpening,
       sceneSystem: () => !fixedTextbookEvidence && !initial.ui.presentations.length && offersSceneTool(plan, extra)
         ? agentSystem(true) : undefined,
+      independentQuestion: !initial.ui.presentations.length,
       tools: [COACH_UI_TOOL, ...materialTools, ...(report ? [coachReportTool] : [])], maxTokens: Math.min(model.maxTokens, 8000), signal, allowLongStreaming: true,
       assertActive: activeSignal => owner.assertActive(activeSignal),
       execute: async call => {

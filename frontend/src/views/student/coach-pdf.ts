@@ -4,7 +4,7 @@ import request from '@/api/request'
 import { parseAiCoachAnswer } from '@/utils/aiCoachQuestion'
 import { coachAgentDraftActor } from '@/modules/coach-agent-ui'
 import { subscribeSessionEpoch } from '@/modules/auth-session'
-import type { Attachment } from '@/types'
+import type { ApiResponse, Attachment } from '@/types'
 import type { LearningSourceCitation } from '@/modules/learning-materials'
 
 const pdfUrl = /^\/student\/coach-pdfs\/(?:[a-f0-9]{32}|book-[1-9]\d*-\d+-[a-f0-9]{64})$/
@@ -23,34 +23,45 @@ export function pdfLocation(attachment: Pick<Attachment, 'type' | 'url'>) {
 }
 
 type UploadedPdf = Attachment & { pages: number }
+type PdfReuseResponse = ApiResponse<{ attachment: UploadedPdf | null }>
 
 async function reuseCoachPdf(file: File, signal: AbortSignal): Promise<UploadedPdf | undefined> {
   const subtle = globalThis.crypto?.subtle
-  if (file.size < 1024 * 1024 || !subtle) return
+  if (file.size < 1024 * 1024 || typeof subtle?.digest !== 'function' || typeof file.arrayBuffer !== 'function') return
+  const retryMessage = '暂时无法确认是否已有同版 PDF，未上传原文件。请重新选择文件重试。'
   let sha256: string
   try {
     const bytes = await file.arrayBuffer()
     if (signal.aborted) return
     const digest = await subtle.digest('SHA-256', bytes)
     sha256 = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
-  } catch { return }
+  } catch {
+    signal.throwIfAborted()
+    throw Error(retryMessage)
+  }
   signal.throwIfAborted()
 
-  let attachment: UploadedPdf | null
+  let response: PdfReuseResponse
   try {
-    const response = await request.post<{ attachment: UploadedPdf | null }>('/student/coach-pdfs/reuse',
-      { sha256, size: file.size }, { signal, timeout: 3000 })
-    attachment = response?.data?.attachment
+    response = await request.post<unknown, PdfReuseResponse>('/student/coach-pdfs/reuse',
+      { sha256, size: file.size }, { signal })
   } catch (error) {
-    // An unavailable lookup may fall back to uploading. Never retry a denied or cancelled operation.
-    if (!isAxiosError(error) || error.code === 'ERR_CANCELED') throw error
-    const status = error.response?.status
-    if (status && status < 500 && ![404, 405, 408].includes(status)) throw error
-    return
+    signal.throwIfAborted()
+    if (isAxiosError(error)) {
+      const status = error.response?.status
+      if (error.code === 'ERR_CANCELED' || status === 401 || status === 403) throw error
+      if (status === 404 || status === 405) return // Older servers have no lookup endpoint.
+    }
+    throw Error(retryMessage)
   }
+  signal.throwIfAborted()
+  // Only an explicit miss permits sending the original after a successful lookup.
+  if (response?.code !== 200 && response?.code !== 201) throw Error(retryMessage)
+  const attachment = response.data?.attachment
+  if (attachment === null) return
   if (attachment?.type !== 'pdf' || attachment.mimeType !== 'application/pdf' || attachment.size !== file.size
     || typeof attachment.url !== 'string' || !/^\/student\/coach-pdfs\/[a-f0-9]{32}$/.test(attachment.url)
-    || !Number.isSafeInteger(attachment.pages) || attachment.pages < 1) return
+    || !Number.isSafeInteger(attachment.pages) || attachment.pages < 1) throw Error(retryMessage)
   return { type: 'pdf', mimeType: 'application/pdf', url: attachment.url, size: file.size, pages: attachment.pages, fileName: file.name }
 }
 

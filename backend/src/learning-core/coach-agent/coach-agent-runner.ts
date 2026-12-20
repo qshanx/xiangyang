@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { COACH_SCENE_TOOL } from './coach-agent-tools'
+import { COACH_INDEPENDENT_QUESTION, COACH_SCENE_TOOL } from './coach-agent-tools'
 import type { ChatCompletionMessage, ChatCompletionPort, ChatCompletionRequest, ChatToolCall, ChatToolCallDelta } from '../ports/chat-completion.port'
 import type { CoachUiPresentation } from '../public/v1/coach-agent-ui'
 
@@ -20,6 +20,8 @@ export type CoachAgentRun = {
   runId: string; modelAlias: string; routeRevision: string; actualModel: string; messages: ChatCompletionMessage[]
   tools: CoachAgentTool[]; maxTokens: number; signal?: AbortSignal
   initialContent?: string
+  /** Let the ordinary coach deliver a standalone exercise as plain text. */
+  independentQuestion?: boolean
   /** Only supply the interactive variant while the current route still permits it. */
   sceneSystem?(): string | undefined
   /** Ordinary coaching permits a healthy stream to run beyond the tool budget. */
@@ -48,6 +50,10 @@ export class CoachToolCallCollector {
       if (call.function.arguments.length > COACH_AGENT_LIMITS.argumentChars || call.function.name.length > 100 || call.id.length > 200) throw invalid()
       this.calls.set(delta.index, call)
     }
+  }
+  get isAssigningQuestion() {
+    const name = this.calls.get(0)?.function.name
+    return !!name && COACH_INDEPENDENT_QUESTION.name.startsWith(name)
   }
   finish(reason: string | undefined): ChatToolCall[] {
     const entries = [...this.calls].sort(([a], [b]) => a - b)
@@ -79,7 +85,7 @@ async function bounded<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
 export class CoachAgentRunner {
   constructor(private readonly port: ChatCompletionPort) {}
   async *run(input: CoachAgentRun): AsyncIterable<CoachAgentEvent> {
-    if (!input.routeRevision || !input.actualModel || input.tools.some(tool => tool.name === COACH_SCENE_TOOL.name) || new Set(input.tools.map(tool => tool.name)).size !== input.tools.length) throw invalid()
+    if (!input.routeRevision || !input.actualModel || input.tools.some(tool => tool.name === COACH_SCENE_TOOL.name || tool.name === COACH_INDEPENDENT_QUESTION.name) || new Set(input.tools.map(tool => tool.name)).size !== input.tools.length) throw invalid()
     const controller = new AbortController()
     const cancel = () => controller.abort(input.signal?.reason)
     input.signal?.addEventListener('abort', cancel, { once: true })
@@ -101,7 +107,9 @@ export class CoachAgentRunner {
         const sceneSystem = !continuedText && !presentations && !input.initialContent ? input.sceneSystem?.() : undefined
         const first = messages[0]
         if (sceneSystem && (first?.role !== 'system' || typeof first.content !== 'string')) throw invalid()
-        const tools = sceneSystem ? [...input.tools, COACH_SCENE_TOOL] : input.tools
+        const canAssign = input.independentQuestion && !presentations && !content.trim() && !continuedText
+        const tools = [...input.tools, ...(canAssign ? [COACH_INDEPENDENT_QUESTION] : []),
+          ...(sceneSystem ? [COACH_SCENE_TOOL] : [])]
         const prompt = sceneSystem ? [{ ...first, content: COACH_SCENE_TOOL.instruction + '\n\n' + sceneSystem }, ...messages.slice(1)] : messages
         const iterator = this.port.stream({ modelAlias: input.modelAlias, expectedRouteRevision: input.routeRevision,
           messages: prompt, maxTokens: input.maxTokens, temperature: 0.3, signal,
@@ -120,7 +128,9 @@ export class CoachAgentRunner {
               collector.add(event.toolCallDeltas)
             }
             if (event.finishReason) { if (finishReason && finishReason !== event.finishReason) throw invalid(); finishReason = event.finishReason }
-            if (event.content) {
+            // Once the model selects a standalone question, free-form
+            // continuations must never reach the stream or a partial save.
+            if (event.content && !(canAssign && collector.isAssigningQuestion)) {
               if (finishReason && finishReason !== 'stop' && finishReason !== 'tool_calls'
                 && !(input.allowLongStreaming && finishReason === 'length')) throw invalid()
               turnText += event.content; content += event.content
@@ -144,10 +154,14 @@ export class CoachAgentRunner {
         const calls = collector.finish(finishReason)
         // Do not queue a second inference or manufacture a submission receipt.
         // Only one complete, still-authorized call can close a text turn.
-        if (calls.some(call => call.function.name === COACH_SCENE_TOOL.name)) {
-          if (!sceneSystem || calls.length !== 1 || !input.sceneSystem?.()) throw invalid()
+        const exercise = calls.some(call => call.function.name === COACH_INDEPENDENT_QUESTION.name)
+        if (exercise || calls.some(call => call.function.name === COACH_SCENE_TOOL.name)) {
+          if (calls.length !== 1) throw invalid()
+          // A mixed response must not become a completed independent exercise.
+          if (exercise ? !canAssign || content.trim() : !sceneSystem || !input.sceneSystem?.()) throw invalid()
           if (callsUsed >= COACH_AGENT_LIMITS.calls) throw new CoachAgentError('budget_exceeded', '本次工具调用已达上限，请继续提问。')
-          const result = COACH_SCENE_TOOL.render(calls[0].function.arguments, content)
+          const result = exercise ? COACH_INDEPENDENT_QUESTION.render(calls[0].function.arguments)
+            : COACH_SCENE_TOOL.render(calls[0].function.arguments, content)
           if (!result?.trim()) throw invalid()
           const text = turnText.trim() ? '\n\n' + result : result
           if (content.length + text.length > COACH_AGENT_LIMITS.textChars) throw new CoachAgentError('budget_exceeded', '本次回答过长，请缩小问题范围。')
