@@ -367,8 +367,13 @@ test('group reply failure and unknown save result recover the same logical messa
       assert.equal(ids.length, 4)
       await page.reload(); await page.waitForSelector(retry)
       await page.waitForFunction(selector => !document.querySelector(selector).disabled, {}, retry)
+      // The saved failed message already contains the same text as success.
+      // A hidden retry button alone is also true while the request is starting.
+      const retried = page.waitForResponse(response => response.request().method() === 'POST'
+        && /\/(?:messages|action)\/stream$/.test(new URL(response.url()).pathname))
       await page.click(retry)
-      await page.waitForFunction(() => document.body.innerText.includes('收到你的回答，我们继续讨论。') && !document.querySelector('.agent-resume, .incomplete button'))
+      assert.equal((await retried).status(), 200)
+      await page.waitForFunction(() => document.body.innerText.includes('收到你的回答，我们继续讨论。') && !document.querySelector('.agent-resume, .incomplete button, .message-row[data-status="streaming"]'))
       assert.equal(requests.length, 2)
       assert.deepEqual(requests[0].agentSubmission, requests[1].agentSubmission)
       assert.deepEqual(fixture.messages().map(message => message.id), ids)

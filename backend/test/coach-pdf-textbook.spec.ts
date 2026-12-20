@@ -2,7 +2,7 @@ import { printedPageCitationPolicy, RetrievalService } from '../src/rag/retrieva
 import { StudentService } from '../src/student/student.service'
 import { AiRouterService } from '../src/ai/ai-router.service'
 import { SourceCitationService } from '../src/rag/source-citation.service'
-import { triangleChecks } from '../src/rag/triangle-side-relation'
+import { triangleChecks, triangleRanges } from '../src/rag/triangle-side-relation'
 import { printedQuestion, printedPageQuestions, readPrintedExample } from '../src/rag/printed-textbook-question'
 import { strict as assert } from 'node:assert'
 import { createHash } from 'node:crypto'
@@ -152,7 +152,9 @@ test('同版个人文件按物理页只给已核题干，不读取答案、其�
 
 test('a PDF message can only specify a canonical owner key, a valid physical page and an ordered box', () => {
   assert.deepEqual(pdfTarget(url + '#page=2&box=8,10,5000,10000').box, [8, 10, 5000, 10000])
-  for (const value of ['https://example.org/x.pdf', url + '/../other', url + '#page=-1', url + '#page=0',
+  assert.equal(pdfTarget(url + '#view=3').view, 3)
+  assert.equal(pdfTarget(url + '#view=3').page, undefined)
+  for (const value of [url + '#view=0', url + '#view=3&box=1,2,3,4', url + '#view=2#page=3', 'https://example.org/x.pdf', url + '/../other', url + '#page=-1', url + '#page=0',
     url + '#page=2&box=-1,2,3,4', url + '#page=2&box=0,2,5,10001', url + '#page=2&box=5,5,5,6',
     url + '#page=99#page=1', url + '#page=1&box=12,20,3,4', url + '?mac=1']) {
     assert.throws(() => pdfTarget(value), /请重新打开/)
@@ -432,6 +434,56 @@ test('candidate questions come from the verified source, not from classifying wh
     book.replace('第三边取', '其余两段为'), book.replace('3 厘米', '3 厘米或4厘米')]) assert.equal(triangleChecks([other], []), '')
 })
 
+test('a variable length has both strict bounds, independently of ordering, wording and other questions', () => {
+  for (const [a, b, low, high] of [[5, 8, 3, 13], [7, 4, 3, 11], [12, 7, 5, 19], [4, 4, 0, 8], [0.1, 0.2, 0.1, 0.3]]) {
+    const range = low + ' < x < ' + high
+    for (const [u, v] of [[a, b], [b, a]]) {
+      const problem = '例 11 两条边长 ' + u + ' 厘米和 ' + v + ' 厘米，第三边取 1 厘米或 22 厘米，能构成三角形吗？'
+      for (const message of ['怎样才可以围成呢？', '他说只看上限。', '那另一头呢？']) {
+        const facts = triangleChecks([problem], [message])
+        assert.ok(facts.includes(range))
+        assert.match(facts, /均不能取等号/)
+        const results = triangleRanges([problem], [message])
+        assert.equal(results.length, 1)
+        assert.ok(results[0].explanation.includes(range))
+      }
+      assert.ok(triangleRanges([], ['改成 ' + u + ' cm 和 ' + v + ' cm。'])[0].explanation.includes(range))
+      if (low > 0) {
+        for (const x of [low, high]) assert.match(triangleChecks([problem], [u + '厘米、' + v + '厘米、' + x + '厘米。']), /本轮.*等于第三边.*不能围成/)
+      }
+    }
+  }
+  const original = '例 3 两根木棒长 5 cm 和 8 cm，第三根选 2 cm 或 13 cm，能围成三角形吗？'
+  const facts = triangleChecks([original], ['同学只检查了上限。'])
+  assert.match(facts, /2 \+ 5 = 7 < 8.*不能围成/)
+  const next = triangleRanges([original], ['再换成 11 cm 和 6 cm。'])
+  assert.match(next[0].explanation, /5 < x < 17/)
+  assert.doesNotMatch(next[0].explanation, /3 < x < 13/)
+  assert.match(next[1].explanation, /3 < x < 13/)
+  for (const bad of ['-5米和8米', '0厘米、4厘米', '6分米、11厘米', '7米和约8米', '2 + 5 = 7 < 8']) {
+    assert.deepEqual(triangleRanges([], [bad]), [])
+  }
+})
+
+test('an independent exercise keeps its own endpoints even when the next reply omits the fixed lengths', () => {
+  const book = '例 3 两根木棒长 5 cm 和 8 cm，第三根选 2 cm 或 13 cm，能围成三角形吗？'
+  const reply = '两端都摆成了直线，我选中间那些整数。'
+  for (const exercise of ['两根分别是 9 cm、4 cm。第三边可以是哪些整数？', '小明有两根长度分别为 4 cm 和 9 cm 的木棒。他要摆三角形。']) {
+    const checks = triangleChecks([book], [reply], exercise)
+    assert.match(checks, /上轮教练.*5 < x < 13.*4 \+ 5 = 9.*4 \+ 9 = 13/)
+    const [current, old] = triangleRanges([book], [reply], exercise)
+    assert.match(old.explanation, /3 < x < 13/)
+    const correct = current.checkIntegers([12, 6, 7, 8, 9, 10, 11])
+    assert.match(correct, /整数答案正确.*5 < x < 13.*4 \+ 5 = 9.*4 \+ 9 = 13/)
+    assert.doesNotMatch(correct, /3 < x < 13/)
+    for (const values of [[5, 6, 7, 8, 9, 10, 11, 12], [6, 7, 8, 9, 10, 11, 12, 13], [7, 8, 9, 10, 11, 12], [11, 14]]) {
+      assert.doesNotMatch(current.checkIntegers(values), /答案正确|5 < x < 13/)
+    }
+  }
+  const [fraction] = triangleRanges([], [], '两条边分别为 5.5 厘米、1.25 厘米。')
+  assert.match(fraction.checkIntegers([5, 6]), /整数答案正确.*4.25 < x < 6.75/)
+})
+
 test('follow-up evidence requires the exact authorized file, session, previous reply, page and box', () => {
   const pdf = { filePath: 'synthetic', fileName: '合成', pages: 29, pageCacheKey: 'revision-1' }
   const page = url + '#page=16'
@@ -655,6 +707,15 @@ test('late chapter, continuous follow-up, mixed pages, cropped pixels and incomp
   assert.match(chapter, /第 33 页\n第三章/)
   assert.match(chapter, /第 34 页\n接上页/)
   assert.match(chapter, /第 35 页[\s\S]+WILLOW-834/)
+  const visible = pdfTarget(url + '#view=34')
+  const here = await readPdfQuestion(scan, visible, '那这里呢？', noVision)
+  assert.match(here, /当前阅读第 34 页[^\n]+\n接上页。第三根长 13 厘米。隐藏编号 WILLOW-831/)
+  const other = await readPdfQuestion(scan, visible, '第 2 页有多长？', async () => '另页独有内容')
+  assert.match(other, /第 2 页原页识别内容：\n另页独有内容/)
+  assert.doesNotMatch(other, /WILLOW-831/)
+  const wider = await readPdfQuestion(scan, visible, '全书里找 FROST-100', noVision)
+  assert.match(wider, /第 37 页\n第四章.*FROST-100/)
+  await assert.rejects(readPdfQuestion(scan, { ...visible, view: count + 1 }, '这里呢', noVision), /不可用/)
   // The excerpt budget ends well before the next chapter. Do not tell the model
   // that the last excerpt marks the end of a chapter, even with a corrupt running header.
   const longChapter = await readPdfQuestion(scan, file, '第二章标题是什么？请标明页码。', noVision)

@@ -150,11 +150,11 @@ export async function copyCoachPdf(ownerId: number, book: CoachPdf, hash: string
 export function pdfTarget(url: string) {
   const invalid = () => new BadRequestException('请重新打开 PDF，检查页码和选区。')
   if (!url.startsWith(pdfPrefix)) throw invalid()
-  const match = /^([a-z0-9-]+)(?:#page=([1-9]\d{0,6})(?:&box=(\d{1,5},\d{1,5},\d{1,5},\d{1,5}))?)?$/.exec(url.slice(pdfPrefix.length))
+  const match = /^([a-z0-9-]+)(?:#page=([1-9]\d{0,6})(?:&box=(\d{1,5},\d{1,5},\d{1,5},\d{1,5}))?|#view=([1-9]\d{0,6}))?$/.exec(url.slice(pdfPrefix.length))
   if (!match || !(personalKey.test(match[1]) || bookKey.test(match[1]))) throw invalid()
   const box = match[3]?.split(',').map(Number)
   if (box && (box.some(n => n > 10000) || box[2] <= box[0] || box[3] <= box[1])) throw invalid()
-  return { key: match[1], page: match[2] ? Number(match[2]) : undefined, box }
+  return { key: match[1], page: match[2] ? Number(match[2]) : undefined, box, ...(match[4] ? { view: Number(match[4]) } : {}) }
 }
 
 // Each request still resolves and authorizes the source. Keep hot rasters private
@@ -398,6 +398,11 @@ export async function pdfHeadings(pdf: CoachPdf) {
   return Array.from(chapters.values())
 }
 
+export function attachedPdfPages(question: string, count: number) {
+  const pages = requestedPages(normalize(question), count)
+  return pages.size ? [...pages] : undefined
+}
+
 function requestedPages(query: string, count: number) {
   const result = new Set<number>()
   for (const match of query.matchAll(/第?(\d+)(?:页?([、和至到~—-])第?(\d+))?页/g)) {
@@ -485,6 +490,10 @@ export function pdfPreview(pdf: CoachPdf, target: ReturnType<typeof pdfTarget>) 
     return header + '当前指定 PDF 第 ' + target.page + ' 页' + (target.box ? '框选区域' : '原页')
       + '。本次尚未附该区域正文。要回答有关内容的问题，请调用 read_attached_pdf 核对，然后回答。'
   }
+  if (target.view) {
+    if (target.view > pdf.pages) throw new BadRequestException('页码超出 PDF 范围，请重新选择。')
+    return header + '当前可见 PDF 第 ' + target.view + ' 页。本次尚未附该区域正文。需要教材依据时调用 read_attached_pdf，不能仅根据页码推测。'
+  }
   const ready = indexedPdfPreview(pdf)
   const parts: string[] = []
   let remaining = 3200
@@ -571,6 +580,25 @@ export async function readPdfQuestion(pdf: CoachPdf, target: ReturnType<typeof p
   }
   const query = normalize(question)
   const requested = requestedPages(query, pdf.pages)
+  if (target.view && !requested.size) {
+    // A model without tools gets the actual visible page plus relevant text
+    // elsewhere. Never start full-book OCR just to answer a page reference.
+    const visible = target.view
+    if (visible > pdf.pages) throw new BadRequestException('当前阅读页已不可用，请重新打开原页。')
+    const rows: IndexedPage[] = await availablePdfPages(pdf).catch(() => [])
+    signal?.throwIfAborted()
+    const row = rows.find(item => item.page === visible)
+    const primary = row?.text.trim() && (!row.visual || row.scanned)
+      ? row.text : await recognizePage(pdf, visible, undefined, recognize, signal)
+    const sections = [header, '当前阅读第 ' + visible + ' 页，优先参考这页。', reviewedArcLabels(primary)]
+    if (rows.length) {
+      const { matches, locations } = rankPages(rows, query, requested)
+      const related = matches.filter(hit => hit.page !== visible && hit.score > 0 && hit.text.trim()).slice(0, 5)
+      if (locations.length || related.length) sections.push('其他相关节选，仅供跨页问题核对，未覆盖全书。', ...locations,
+        ...related.map(hit => '第 ' + hit.page + ' 页\n' + excerpt(hit.text, query, 1250)))
+    }
+    return sections.join('\n')
+  }
   if (requested.size && requested.size <= 4) {
     const parts = [header]
     for (const n of requested) parts.push(`第 ${n} 页原页识别内容：\n` + await recognizePage(pdf, n, undefined, recognize, signal))

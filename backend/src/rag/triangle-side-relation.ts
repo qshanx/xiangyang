@@ -193,6 +193,66 @@ function checkTriangleSum(values: number[], unit: string, numericOnly = false) {
     + '成形核验：' + compare(a, b, c) + '，' + reason + '三角形。' + margin + ' ' + unit + '。'
 }
 
+// All numbers are scaled integers. The unknown side can be either the longest
+// or the shortest. Bind both inequalities to the same pair, in either order.
+function sideInterval(a: number, b: number, unit: string) {
+  const [short, long] = a <= b ? [a, b] : [b, a]
+  const show = (n: number) => String(n / triangleLengthScale)
+  const low = show(long - short), high = show(long + short)
+  const fixed = show(short) + ' ' + unit + ' 和 ' + show(long) + ' ' + unit
+  const limits = low + ' < x < ' + high
+  const atLow = short === long ? '下限是 0，长度为零不能作边。'
+    : '取 ' + low + ' 时，' + show(short) + ' + ' + low + ' = ' + show(long) + '，只能排成一条直线。'
+  const atHigh = '取 ' + high + ' 时，' + show(short) + ' + ' + show(long) + ' = ' + high + '，也围不出面积。'
+  const endpoints = atLow + atHigh
+  const min = Math.floor((long - short) / triangleLengthScale) + 1
+  const max = Math.ceil((long + short) / triangleLengthScale) - 1
+  return {
+    label: '固定两边 ' + fixed,
+    fact: '两边固定为 ' + fixed + ' 时，第三边 x（' + unit + '）的完整充要条件是 ' + limits
+      + '。只满足其中一个不等式不能保证成形。下限是两边之差，上限是两边之和，均不能取等号。' + endpoints,
+    explanation: '固定的两条边是 ' + fixed + '。第三边太短，和短边接起来就够不到长边。太长，另外两条边又够不到它。所以它要比两边之差长，比两边之和短，满足 **$'
+      + limits + '$**（' + unit + '）。\n\n' + endpoints,
+    checkIntegers(values: readonly number[]) {
+      // Compare sets, including zero solutions for a narrow open interval. No
+      // assumption about which side is longest, or which end was given first.
+      const submitted = new Set(values)
+      if (submitted.has(Number(low)) || submitted.has(Number(high))) {
+        return '再看看你写的边界值。把这三条边摆在一起时，能不能围出一块有面积的地方？'
+      }
+      if (values.some(n => n < min || n > max)) return '你写的长度里有不能围成三角形的。你能挑出一个来说明原因吗？'
+      if (submitted.size !== Math.max(0, max - min + 1)) return '你列的长度还不完整。再找找看，有没有落下的整数？'
+      const solution = min > max ? '没有符合条件的整数长度' : (min === max ? '只有 ' + min : '从 ' + min + ' 到 ' + max + ' 的整数') + '（' + unit + '）'
+      return '整数答案正确，' + solution + '。固定 ' + fixed + ' 时，第三边满足 $' + limits + '$。' + endpoints
+    },
+  }
+}
+
+// Extract only complete, comparable pairs. Whether the student is asking
+// about these measurements, a quotation or a new problem is the coach's job.
+function measuredPairs(message: string) {
+  const pairs: ReturnType<typeof sideInterval>[] = []
+  for (const line of message.normalize('NFKC').split(/[。!?;\n]/u)) {
+    const lengths = readTriangleLengths(line, 2)
+    const unit = /(?:\d)\s*(厘米|毫米|分米|千米|米|cm|mm|dm|km|m)(?![a-z])/iu.exec(line)?.[1]
+    if (lengths && unit && !/[约近≈+\-−=<>×÷/%]/u.test(line)) pairs.push(sideInterval(lengths[0], lengths[1], unit))
+  }
+  return pairs
+}
+
+export function triangleRanges(excerpts: string[], userTurns: string[], priorCoachTurn = '') {
+  const ranges = new Map<string, ReturnType<typeof sideInterval>>()
+  const add = (item: ReturnType<typeof sideInterval>) => { ranges.set(item.label, item) }
+  for (const statement of [userTurns[0], priorCoachTurn, userTurns[1]]) {
+    if (statement) for (const pair of measuredPairs(statement).slice(0, 2)) add(pair)
+  }
+  for (const excerpt of excerpts) {
+    const source = printedTriangleMeasurements(excerpt)
+    if (source) add(sideInterval(source.lengths[0], source.lengths[1], source.unit))
+  }
+  return [...ranges.values()].slice(0, 8)
+}
+
 export const triangleBoundary = '若解释不能围成的原因，区分两种情况。两条短边之和等于最长边时，放直后恰能连接最长边的两个端点，但三个顶点共线，无法围成三角形。只有两条短边之和小于最长边时才够不到端点。'
 
 // Private checks are facts for the original coach, never an answer to stream,
@@ -203,12 +263,17 @@ export function triangleChecks(excerpts: string[], userTurns: string[], priorCoa
     const source = printedTriangleMeasurements(excerpt)
     if (!source) continue
     const [a, b, x, y] = source.lengths
+    checks.push(source.example + '。' + sideInterval(a, b, source.unit).fact)
     for (const side of [x, y]) {
       const alternative = side === Math.min(x, y) ? '较短' : '较长'
       checks.push(source.example + '第三根选' + alternative + '的 ' + side / triangleLengthScale + checkTriangleSum([a, b, side], source.unit))
     }
   }
   const verifiedProblem = checks.length > 0
+  // Keep the immediately preceding exercise separate from the source example.
+  // The next answer can contain only the solution, omitting both fixed lengths.
+  for (const pair of measuredPairs(userTurns[0] ?? '').slice(0, 2)) checks.push('本轮若以这两个长度为固定边，' + pair.fact)
+  for (const pair of measuredPairs(priorCoachTurn).slice(0, 2)) checks.push('上轮教练列出的长度，若为本题固定边，' + pair.fact)
   // A coach-set exercise can be answered without restating the three lengths.
   // Its numbers stay separate from both the book and the student's attempt.
   for (const trial of measurementGroups(priorCoachTurn).slice(0, 2)) {

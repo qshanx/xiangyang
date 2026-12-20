@@ -13,6 +13,7 @@ export type ChatTurnResult = {
   sources?: unknown
   attachments?: unknown
   answerRef?: unknown
+  pdfReadPage?: number
   goalSuggestion?: unknown
   debug?: unknown
   agentUi?: CoachAgentUi

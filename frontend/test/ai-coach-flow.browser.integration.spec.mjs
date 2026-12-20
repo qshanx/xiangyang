@@ -65,6 +65,9 @@ test('教练同版原页先读单页，失败可重试，刷新仍打开保存�
     return true
   } }, async page => {
     const savedCards = async () => {
+      await page.waitForSelector('.source-card')
+      const summary = await page.$('.answer-evidence:not([open]) summary')
+      if (summary) await summary.click()
       await page.waitForSelector('.source-card', { visible: true })
       return page.$$('.source-card')
     }
@@ -1210,6 +1213,165 @@ test('历史模块按最近页打开，更早页失败可重试且不重复消�
   })
 })
 
+test('桌面书库立即打开并合并请求，选同版教材后首问先回显，建会话失败能重试并保留下一条草稿', { skip: skipReason, timeout: 30000 }, async () => {
+  const requests = []
+  let catalogue, firstSend
+  const waitCatalogue = new Promise(resolve => { catalogue = resolve })
+  const waitFailure = new Promise(resolve => { firstSend = resolve })
+  const options = { route: '', requests, sessions: [{ id: 31, title: '上次的问题', totalMessages: 3, selectedKbIds: '[12]' }],
+    materials: [{ contentRef: 'knowledge-base:11', title: '合成七年级数学上册', subject: '数学', grade: '七年级', version: 18, studentUsable: true },
+      { contentRef: 'knowledge-base:12', title: '未完成版本', subject: '数学', grade: '七年级', studentUsable: false }],
+    intercept: async request => {
+      const path = new URL(request.url()).pathname
+      if (path === '/api/student/learning-materials') await waitCatalogue
+      if (path === '/api/student/chat-sessions' && request.method() === 'POST' &&
+        requests.filter(r => r.path === path && r.method === 'POST').length === 1) {
+        await waitFailure
+        await request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '临时不可用' }) })
+        return true
+      }
+      return false
+    } }
+  await withMockedCoach(options, async page => {
+    const books = () => requests.filter(r => r.path.endsWith('/learning-materials'))
+    const turn = () => requests.filter(r => r.path.endsWith('/messages/stream'))
+    const open = async () => {
+      await page.click('.add-materials')
+      await page.click('.material-tool')
+      await page.waitForSelector('.book-picker .coach-material-search', { visible: true })
+    }
+    await open()
+    assert.match(await page.$eval('.kb-list-scroll', node => node.textContent), /正在打开/)
+    await page.keyboard.press('Escape')
+    await open()
+    await page.keyboard.sendCharacter('七上数学')
+    catalogue()
+    await page.waitForSelector('.kb-option')
+    await page.waitForSelector('.resume-study')
+    assert.equal(books().length, 1)
+    assert.equal(await page.$('.pdf-context'), null)
+    assert.match(await page.$eval('.kb-list-scroll', node => node.innerText), /版本 18/)
+    assert.equal((await page.$$('.kb-option')).length, 1)
+    await page.click('.kb-option')
+    await page.waitForSelector('#coach-material-picker', { hidden: true })
+    assert.equal(books().length, 2, 'one shared list load, one live check on selection')
+    assert.ok(await page.evaluate(() => document.activeElement.matches('.chat-input')))
+    await page.keyboard.sendCharacter('请帮我看一下这道题')
+    await page.click('.send-btn')
+    await page.waitForSelector('.message-row.user[data-status="sending"]')
+    assert.equal((await page.$$('.message-row.user')).length, 1)
+    assert.equal(turn().length, 0)
+    await page.type('.chat-input', '下一条草稿')
+    firstSend()
+    await page.waitForSelector('.opening-turn .retry-question')
+    assert.match(await page.$eval('.pdf-context', el => el.innerText), /合成七年级数学/)
+    await page.click('.opening-turn .retry-question')
+    await page.waitForFunction(() => document.querySelector('.message-row.assistant')?.innerText.includes('小测'))
+    assert.equal((await page.$$('.message-row.user')).length, 1)
+    assert.equal(await page.$eval('.chat-input', el => el.value), '下一条草稿')
+    assert.equal(turn().length, 1)
+    assert.equal(JSON.parse(turn()[0].body).content, '请帮我看一下这道题')
+    const sent = requests.filter(r => r.method === 'POST' && r.path.endsWith('/chat-sessions')).map(r => JSON.parse(r.body))
+    assert.equal(sent.length, 2)
+    for (const body of sent) {
+      assert.deepEqual(body.kbIds, [11])
+      assert.match(body.learningRequirements, /七年级数学学习教练/)
+      assert.doesNotMatch(body.learningRequirements, /当前学科/)
+    }
+  })
+})
+
+test('选书复核版本和撤权，首问待选书时下一条草稿保持独立', { skip: skipReason, timeout: 25000 }, async () => {
+  const requests = []
+  const book = { contentRef: 'knowledge-base:11', title: '合成七年级数学上册', subject: '数学', grade: '七年级', version: 1, studentUsable: true }
+  let finishFirst, ask = true
+  const pending = new Promise(resolve => { finishFirst = resolve })
+  const options = { route: '', requests, sessions: [], materials: [book], intercept: async request => {
+    if (ask && new URL(request.url()).pathname === '/api/student/chat-sessions' && request.method() === 'POST') {
+      ask = false
+      await pending
+      await request.respond({ status: 409, contentType: 'application/json', body: JSON.stringify({
+        code: 409, errorCode: 'textbook_selection_required', message: '请选择册次和版本。', data: null,
+      }) })
+      return true
+    }
+    return false
+  } }
+  await withMockedCoach(options, async page => {
+    await page.type('.chat-input', '我想看这个例题')
+    await page.click('.send-btn')
+    await page.waitForSelector('.message-row.user[data-status="sending"]')
+    await page.type('.chat-input', '下一条')
+    finishFirst()
+    await page.waitForSelector('.book-picker .kb-option:enabled')
+    await page.waitForSelector('.opening-turn .retry-question')
+    options.materials = [{ ...book, version: 2 }]
+    await page.click('.kb-option')
+    await page.waitForFunction(() => document.querySelector('.kb-option:enabled')?.innerText.includes('版本 2'))
+    assert.equal(await page.$('.current-textbook'), null)
+    options.materials = [{ ...book, studentUsable: false }]
+    await page.click('.kb-option')
+    await page.waitForFunction(() => document.querySelector('.kb-empty')?.innerText.includes('暂无可用教材'))
+    assert.equal(await page.$('.current-textbook'), null)
+    assert.equal(await page.$('.kb-option'), null)
+    options.materials = [{ ...book, version: 3 }]
+    await page.click('.kb-empty button')
+    await page.waitForSelector('.kb-option:enabled')
+    await page.click('.kb-option')
+    await page.waitForSelector('.book-picker', { hidden: true })
+    assert.equal(requests.filter(r => r.path.endsWith('/messages/stream')).length, 0)
+    assert.equal(await page.$eval('.chat-input', el => el.value), '下一条')
+    await page.click('.opening-turn .retry-question')
+    await page.waitForFunction(() => document.querySelector('.message-row.assistant')?.innerText.includes('小测'))
+    const sent = requests.filter(r => r.path.endsWith('/messages/stream'))
+    assert.equal(sent.length, 1)
+    assert.equal(JSON.parse(sent[0].body).content, '我想看这个例题')
+    assert.equal(await page.$eval('.chat-input', el => el.value), '下一条')
+    assert.equal((await page.$$('.message-row.user')).length, 1)
+  })
+})
+
+test('继续上次按实际查阅页定位，浏览点击不会隐式锁页，未查阅不标错页', { skip: skipReason, timeout: 25000 }, async () => {
+  const requests = []
+  const base = '/student/coach-pdfs/' + 'f'.repeat(32)
+  const pdf = { type: 'pdf', fileName: '合成练习.pdf', size: 1234, mimeType: 'application/pdf', url: base + '#view=3' }
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4n0AAAAASUVORK5CYII=', 'base64')
+  await withMockedCoach({ route: '', requests, sessions: [{ id: 31, title: '上次的合成例题', selectedKbIds: '[]', totalMessages: 4 }],
+    messages: [{ id: 1, role: 'user', content: '4页例3', attachments: [pdf] },
+      { id: 2, role: 'assistant', content: '来看这道题。', pdfReadPage: 4 },
+      { id: 3, role: 'user', content: '再聊会儿', attachments: [pdf] },
+      { id: 4, role: 'assistant', content: '好的。' }],
+    intercept: async request => {
+      const url = new URL(request.url())
+      if (url.pathname.startsWith('/api' + base + '/pages/')) {
+        await request.respond({ status: 200, contentType: 'image/png', headers: { 'x-coach-pdf-pages': '120' }, body: png })
+        return true
+      }
+      if (url.pathname === '/api' + base + '/info') {
+        await request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: { pages: 120, textReady: true } }) })
+        return true
+      }
+      return false
+    } }, async page => {
+    await page.waitForSelector('.resume-study')
+    assert.equal(await page.$('.pdf-context'), null)
+    await page.click('.resume-study')
+    await page.waitForSelector('.pdf-source-link')
+    assert.equal((await page.$$('.pdf-source-link')).length, 1)
+    assert.match(await page.$eval('.pdf-source-link', el => el.innerText), /第 4 页/)
+    await page.click('.pdf-source-link')
+    await page.waitForSelector('.pdf-paper.ready[data-page="4"]')
+    await page.waitForFunction(() => document.querySelector('.pdf-context small')?.innerText.trim() === '优先第 4 页')
+    await page.click('.pdf-reader [aria-label="收起原页"]')
+    await page.waitForFunction(() => document.querySelector('.pdf-context small')?.innerText.trim() === '整份 PDF')
+    await page.reload()
+    await page.waitForSelector('.pdf-context')
+    await page.click('.pdf-file')
+    await page.waitForSelector('.pdf-paper.ready[data-page="4"]')
+    assert.equal(requests.filter(r => r.path.endsWith('/messages/stream')).length, 0)
+  })
+})
+
 test('学生可以从原对话移除准备中的教材，但不能重新勾选，未标就绪的教材也不能新增', { skip: skipReason, timeout: 25000 }, async () => {
   const materials = [
     { contentRef: 'knowledge-base:11', title: '已选的合成教材', studentUsable: false },
@@ -1222,16 +1384,17 @@ test('学生可以从原对话移除准备中的教材，但不能重新勾选�
     await page.click('.material-tool')
     await page.waitForSelector('#coach-material-picker .coach-material-search')
     await page.type('#coach-material-picker .coach-material-search', '教材')
-    await page.waitForFunction(() => document.querySelectorAll('.kb-option').length === 3)
-    const rows = await page.$$('.kb-option')
-    assert.equal(rows.length, 3)
-    assert.deepEqual(await Promise.all(rows.map(row => row.evaluate(el => [el.disabled, el.getAttribute('aria-checked')]))),
-      [[false, 'true'], [false, 'false'], [true, 'false']])
-    assert.match(await rows[0].evaluate(el => el.textContent), /准备中/)
-    await rows[0].click()
-    assert.deepEqual(await rows[0].evaluate(el => [el.disabled, el.getAttribute('aria-checked')]), [true, 'false'])
-    await rows[1].click()
-    assert.equal(await rows[1].evaluate(el => el.getAttribute('aria-checked')), 'true')
+    await page.waitForFunction(() => document.querySelectorAll('.kb-option').length === 1)
+    assert.match(await page.$eval('.kb-header-title', el => el.textContent), /1 本/)
+    assert.doesNotMatch(await page.$eval('.kb-list-scroll', el => el.textContent), /准备中|未设置|状态缺失|已选的合成/)
+    assert.match(await page.$eval('.kb-selected-tags', el => el.textContent), /已选的合成教材/)
+    await page.click('.kb-remove')
+    assert.equal((await page.$$('.kb-option')).length, 1, 'a removed, unavailable book cannot be selected again')
+    const selected = await page.$('.kb-option')
+    assert.equal(await selected.evaluate(el => el.getAttribute('aria-checked')), 'false')
+    await selected.click()
+    assert.equal(await selected.evaluate(el => el.getAttribute('aria-checked')), 'true')
+    assert.match(await selected.evaluate(el => el.textContent), /就绪合成教材/)
   })
 })
 
@@ -1477,7 +1640,9 @@ test('预览关闭后打开历史来源：旧附件不串内容且完整传递�
     await page.waitForSelector('.preview-loading')
     await page.waitForNetworkIdle({ idleTime: 100, concurrency: 1 })
     assert.ok(oldRequest)
-    await page.click('.preview-dialog-close'); await page.click('.source-section button')
+    await page.click('.preview-dialog-close')
+    await page.click('.answer-evidence > summary')
+    await page.click('.answer-evidence .source-card')
     await page.waitForFunction(() => document.querySelector('.preview-text')?.textContent === 'B 版本原文')
     await oldRequest.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { content: 'A 迟到原文' } }) }).catch(() => {})
     await page.waitForNetworkIdle({ idleTime: 100 })
