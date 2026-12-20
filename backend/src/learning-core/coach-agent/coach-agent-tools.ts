@@ -33,10 +33,10 @@ export const COACH_SEARCH_TOOL: CoachAgentTool = {
 // side effects, no tool receipt and no follow-up completion.
 export const COACH_SCENE_TOOL = {
   instruction: `【电脑端交互绘图工具 scene-v1】
-本轮可选 draw_interactive_scene，直接给出能拖动的图文解释。先判断学生需要看清什么。若改变一个量、比较两个位置或观察全过程能直观解决疑惑，优先用这个工具让学生动手验证，不必等学生提出画图。空间位置与对应数值需要一起看时，用同一个变量联动两个视图。简单事实、只要提示、拒绝图示、待作答或不能准确表达时直接用文字。教学阶段和答案限制优先。
-上文 present_learning_ui 的绘图约定只针对静态图与题卡。交互讲解单独调用以上工具，说明和观察建议一次给全，不与题卡、静态图或其他工具同时调用；不要在正文里输出图形代码。`,
+先判断学生想弄懂的关系，再选最有帮助的解释方式。若亲手改变一个量、观察过程或比较不同位置能直接解开疑惑，优先调用 draw_interactive_scene，让学生看到变化的量和保持不变的关系。空间位置和数值可以共用一个参数联动。无需学生指定画图，也不必为了使用工具添加无关图示。
+选择交互讲解时，讲解、图和观察建议放在一次调用里，直接结束本轮，不与静态图或题卡混发。用题中条件，举例的假设要说清，勿把示例当成已知。只需一句话、只要提示、拒绝画图或无法准确表达时直接回答。待答题按原题卡规则处理。教学阶段、资料权限和答案披露限制优先。`,
   name: 'draw_interactive_scene',
-  description: '用可拖动、可播放的图文回答帮助学生自己看清变化、对应关系或轨迹。选择最合适的图元和视图。只调用一次，说明和观察建议都放在参数里，本轮直接结束。静态题图和待答练习仍走原教学工具。',
+  description: '用一个滑块展示量与量的对应、运动或形状变化，学生可拖动、播放。静态题图用原教学工具。只调用一次，独立讲解与观察建议随图返回。按问题自行选变量、范围和图元。参数示例：{"explanation":"正方形面积等于边长的平方。","title":"边长与面积","param":["a",1,5,2,"边长"],"let":{"s":"a*a"},"views":[{"axes":["边长","面积"],"marks":[["plot","s"]]}],"observation":"把边长从2调到4，看看面积变成原来的几倍。"}',
   parameters: {
     type: 'object', additionalProperties: false, required: ['explanation', 'title', 'param', 'views', 'observation'],
     properties: {

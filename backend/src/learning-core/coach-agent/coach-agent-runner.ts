@@ -20,8 +20,8 @@ export type CoachAgentRun = {
   runId: string; modelAlias: string; routeRevision: string; actualModel: string; messages: ChatCompletionMessage[]
   tools: CoachAgentTool[]; maxTokens: number; signal?: AbortSignal
   initialContent?: string
-  /** Recheck capability after a possible route refresh before accepting the answer. */
-  allowScene?(): boolean
+  /** Only supply the interactive variant while the current route still permits it. */
+  sceneSystem?(): string | undefined
   /** Ordinary coaching permits a healthy stream to run beyond the tool budget. */
   allowLongStreaming?: boolean
   streamTiming?: ChatCompletionRequest['streamTiming']
@@ -98,11 +98,11 @@ export class CoachAgentRunner {
         await active()
         const collector = new CoachToolCallCollector()
         let turnText = '', finishReason: string | undefined, modelVerified = false
-        const draw = !continuedText && !presentations && !input.initialContent && input.allowScene?.()
+        const sceneSystem = !continuedText && !presentations && !input.initialContent ? input.sceneSystem?.() : undefined
         const first = messages[0]
-        if (draw && (first?.role !== 'system' || typeof first.content !== 'string')) throw invalid()
-        const tools = draw ? [...input.tools, COACH_SCENE_TOOL] : input.tools
-        const prompt = draw ? [{ ...first, content: first.content + '\n\n' + COACH_SCENE_TOOL.instruction }, ...messages.slice(1)] : messages
+        if (sceneSystem && (first?.role !== 'system' || typeof first.content !== 'string')) throw invalid()
+        const tools = sceneSystem ? [...input.tools, COACH_SCENE_TOOL] : input.tools
+        const prompt = sceneSystem ? [{ ...first, content: COACH_SCENE_TOOL.instruction + '\n\n' + sceneSystem }, ...messages.slice(1)] : messages
         const iterator = this.port.stream({ modelAlias: input.modelAlias, expectedRouteRevision: input.routeRevision,
           messages: prompt, maxTokens: input.maxTokens, temperature: 0.3, signal,
           ...(input.streamTiming ? { streamTiming: input.streamTiming } : {}),
@@ -145,7 +145,7 @@ export class CoachAgentRunner {
         // Do not queue a second inference or manufacture a submission receipt.
         // Only one complete, still-authorized call can close a text turn.
         if (calls.some(call => call.function.name === COACH_SCENE_TOOL.name)) {
-          if (!draw || calls.length !== 1 || !input.allowScene?.()) throw invalid()
+          if (!sceneSystem || calls.length !== 1 || !input.sceneSystem?.()) throw invalid()
           if (callsUsed >= COACH_AGENT_LIMITS.calls) throw new CoachAgentError('budget_exceeded', '本次工具调用已达上限，请继续提问。')
           const result = COACH_SCENE_TOOL.render(calls[0].function.arguments, content)
           if (!result?.trim()) throw invalid()

@@ -1791,6 +1791,11 @@ for (const [negotiated, observe, retainsCapability, scene = false] of [
     const drawings = request.tools?.filter((tool: any) => tool.function.name === 'draw_interactive_scene').length ?? 0
     scenes.push(drawings)
     assert.equal(JSON.stringify(request.messages).includes('draw_interactive_scene'), drawings === 1)
+    if (request.tool_choice === 'auto') {
+      const system = String(request.messages[0].content)
+      assert.equal(system.includes('需要画图时必须调用 present_learning_ui'), drawings === 0)
+      assert.equal(system.includes('静态数学图形使用 present_learning_ui'), drawings === 1)
+    }
     assert.doesNotMatch(JSON.stringify(request.messages), /xy1-scene-inline/)
     if (revision === stale) return Response.json({ error: { code: 'route_revision_mismatch' } }, { status: 409 })
     const stream = (delta: object, finish_reason: string) => new Response(
@@ -2142,6 +2147,11 @@ test('学习教练经原 Agent 工具流直接保存交互讲解，不创建待�
     assert.equal(request.toolChoice, 'auto')
     assert.equal(request.messages.at(-1)?.content, content)
     assert.deepEqual(request.tools?.map(tool => tool.function.name), ['present_learning_ui', 'draw_interactive_scene'])
+    const system = String(request.messages[0].content)
+    assert.ok(!system.includes('需要画图时必须调用 present_learning_ui'))
+    assert.match(system, /静态题图.*present_learning_ui/)
+    assert.equal(system.split('draw_interactive_scene').length, 2)
+    assert.ok(!system.includes('摩天轮'))
     yield { model: 'test-model', content: '', toolCallDeltas: [{ index: 0, id: 'end', function: { name: 'draw_interactive_scene', arguments: JSON.stringify(drawing) } }] }
     yield { content: '', finishReason: 'tool_calls' }
   } })

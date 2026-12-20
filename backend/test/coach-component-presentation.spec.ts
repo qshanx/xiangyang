@@ -4,6 +4,7 @@ import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/cha
 import { HttpChatCompletionAdapter } from '../src/learning-core/adapters/ai-gateway/http-chat-completion.adapter'
 import { InMemoryChatCompletionAdapter } from '../src/learning-core/adapters/in-memory/in-memory-chat-completion.adapter'
 import type { CoachAgentEvent } from '../src/learning-core/coach-agent/coach-agent-runner'
+import { sceneAnswer } from '../src/learning-core/coach-agent/diagram/coachScene'
 import { modelAgentFingerprint } from '../src/learning-core/coach-agent/coach-agent-capability'
 import { COACH_COMPONENT_VERSION as version, COACH_COMPONENTS_WITH_FIGURES as figuresVersion, coachComponentLifetime } from '../src/learning-core/public/v1/coach-agent-ui'
 import { componentRules, offersSceneTool } from '../src/rag/coach-component.prompt'
@@ -506,7 +507,19 @@ test('双教练画布是可选的最终答复，新旧客户端和只提示互�
     assert.equal(request.tools?.filter(t => t.function.name === 'draw_interactive_scene').length ?? 0, Number(enabled))
     assert.equal(String(request.messages[0].content).includes('draw_interactive_scene'), enabled)
     assert.doesNotMatch(String(request.messages[0].content), /xy1-scene-inline/)
-    if (enabled) assert.equal(request.toolChoice, 'auto')
+    const system = String(request.messages[0].content)
+    if (enabled) {
+      assert.equal(request.toolChoice, 'auto')
+      assert.ok(!system.includes('自主决定直接回复或调用 present_learning_ui'))
+      assert.match(system, /静态数学图形使用 math 块/)
+      const draw = request.tools?.find(t => t.function.name === 'draw_interactive_scene')
+      const sample = draw?.function.description?.split('参数示例：')[1]
+      assert.ok(sample && sceneAnswer(sample, '')?.includes('[xy1-scene-inline]'))
+      assert.equal(system.split('draw_interactive_scene').length, 2)
+      assert.ok(!system.includes('摩天轮'))
+    } else if (!hintOnly) {
+      assert.match(system, /自主决定直接回复或调用 present_learning_ui/)
+    }
     if (hintOnly) assert.equal(request.tools, undefined)
   }
 }))
