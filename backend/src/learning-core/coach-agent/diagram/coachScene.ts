@@ -261,21 +261,101 @@ export function compileScene(raw: string): Scene | undefined {
   } catch { return }
 }
 
+// A single measured coordinate drives the path and the time graph. With no
+// dimensions, use one radius and one period as units, not invented metres or seconds.
+function motionFields(input: Record<string, unknown>) {
+  if (input.motion !== 'vertical_circle' && input.motion !== 'vertical_height') return
+  if (Object.keys(input).some(k => !['motion', 'scale', 'title'].includes(k))) return
+  const measured = input.scale !== undefined
+  const scale = measured ? input.scale : { radius: 1, bottom: 0, period: 1 }
+  if (!scale || typeof scale !== 'object' || Array.isArray(scale)
+    || Object.keys(scale).some(k => !['radius', 'bottom', 'period'].includes(k))) return
+  const { radius, bottom, period } = scale as Record<string, unknown>
+  if (typeof radius !== 'number' || !(radius > 0) || typeof bottom !== 'number' || !(bottom >= 0)
+    || typeof period !== 'number' || !(period > 0)) return
+  const title = input.title === undefined ? '匀速圆周运动示意（地面为零，首尾在同一最低点）' : input.title
+  if (typeof title !== 'string' || !title.trim()) return
+  const time = measured ? '时间（秒）' : '经过时间（周期数）'
+  const height = measured ? '离地高度（米）' : '离地高度（半径）'
+  const position = { axes: ['位置示意', height], marks: [
+    ['trace', 'x', 'h'], ['line', '-w', 0, 'w', 0], ['text', 'w', 0, '地面 0'], ['point', 0, 'b+r', '圆心'],
+  ] }
+  const chart = { axes: [time, height], marks: [
+    ['plot', 'h'], ['line', 0, 0, 'p', 0],
+    ['text', 0, 'b', '起点（最低）'], ['text', 'p/2', 'b+2*r', '最高'], ['text', 'p', 'b', '终点（最低）'],
+  ] }
+  return {
+    title,
+    param: ['t', 0, period, 0, time],
+    // Frame the entire height above ground in a square, even when the lowest point is elevated.
+    let: { r: radius, b: bottom, p: period, w: 'r+b/2', a: '2*pi*t/p', x: 'r*sin(a)', h: 'b+r*(1-cos(a))' },
+    views: input.motion === 'vertical_height' ? [chart] : [position, chart],
+  }
+}
+
+// The note belongs to this construction only. It is separate from the model's
+// explanation and remains readable even when the interactive view is disabled.
+function motionReading(period: number, measured: boolean) {
+  const quarterMs = period * 250
+  const times = measured && Number.isSafeInteger(quarterMs) && quarterMs > 0
+    ? `第 ${quarterMs / 1000} 秒和第 ${3 * quarterMs / 1000} 秒` : '经过 0.25 个周期和 0.75 个周期时'
+  return [
+    `每个时刻都对应唯一的高度，所以高度是时间的函数。比如，${times}的高度相同。`,
+    '从最低点出发转一圈，只有中间高度在上升和下降时各经过一次。最高点和最低点各只有一个位置。首尾是两个不同时刻，位于同一最低点。',
+  ]
+}
+
+// This only allows collapsing an optional source after an already mounted
+// scene. A matching heading on an older or custom diagram is not sufficient.
+export function matchesMotionReading(spec: string, first: string, second: string) {
+  try {
+    const { title, param, let: vars, views } = JSON.parse(spec)
+    const scale = param[4] === '时间（秒）' ? { radius: vars.r, bottom: vars.b, period: vars.p } : undefined
+    const motion = views.length === 1 ? 'vertical_height' : 'vertical_circle'
+    const fields = motionFields({ motion, scale, title })
+    if (!fields || JSON.stringify({ type: 'scene', ...fields }) !== spec) return false
+    const [reading, limit] = motionReading(vars.p, !!scale)
+    return first === '图上核对　' + reading && second === limit
+  } catch { return false }
+}
+
+// Only a plot's horizontal axis expresses the slider variable. Never infer
+// units from the student question, prose, or a spatial trace's coordinates.
+function mismatchedUnits(scene: Scene) {
+  const captions = [scene.param!.label]
+  scene.views.forEach((view, i) => {
+    if (view.axes && scene.samples[0][i].some(mark => mark.kind === 'plot')) captions.push(view.axes[0])
+  })
+  const time = /时间|时刻|\btime\b|(?:^|[（(])\s*(?:毫秒|秒|分钟|小时|周期数?|ms|s|sec(?:onds?)?|min(?:utes?)?)\s*(?:[）)]|$)/i
+  const angle = /弧度|°|(?:^|[（(])\s*度\s*(?:[）)]|$)|\b(?:rad(?:ians?)?|deg(?:rees?)?)\b/i
+  return captions.some(label => time.test(label)) && captions.some(label => angle.test(label))
+}
+
 // Convert only the model's own arguments into the same inert scene declaration
 // used by older text transports. Never evaluate a script or repair the prose.
-export function sceneAnswer(raw: string, prefix: string): string | undefined {
+export function sceneAnswer(raw: string, prefix: string, allowMotion = false): string | undefined {
   try {
     const value = JSON.parse(raw)
     if (!value || typeof value !== 'object' || Array.isArray(value) || keyCount(raw) !== keyCount(JSON.stringify(value))) return
-    const { explanation, observation, ...fields } = value
+    const { explanation, observation, ...input } = value
     // An embedded card could trigger answer handling or a second repair call.
     if ([prefix, explanation, observation].some(text => typeof text === 'string' && /\[\/?AI_COACH_|\[xy|(?:`{3,}|~{3,})\s*(?:math-diagram|geometry|geom)\b/i.test(text))) return
     if (typeof explanation !== 'string' || !explanation.trim() || explanation.length > 8000) return
-    if (!Array.isArray(fields.param) || fields.param.length !== 5 || 'type' in fields || typeof fields.title !== 'string'
+    const fields = allowMotion && 'motion' in input ? motionFields(input) : input
+    if (!fields || !Array.isArray(fields.param) || fields.param.length !== 5 || 'type' in fields || typeof fields.title !== 'string'
       || typeof observation !== 'string' || !observation.trim() || observation.length > 1000) return explanation
     const spec = JSON.stringify({ type: 'scene', ...fields })
     const line = "[xy1-scene-inline]: #xy '" + spec + "'"
-    if (line.length > 1024 || !compileScene(spec)) return explanation
+    if (line.length > 1024) return explanation
+    const scene = compileScene(spec)
+    if (!scene?.param || (allowMotion && mismatchedUnits(scene))) return explanation
+    if (allowMotion && 'motion' in input) {
+      const [reading, limit] = motionReading(scene.param.max, input.scale !== undefined)
+      return [
+        '**图上核对**　' + reading, limit, line,
+        '#### 查看 AI 原讲解（可能有误）', explanation, observation,
+      ].join('\n\n')
+    }
     return [explanation, line, observation].filter(Boolean).join('\n\n')
   } catch { return }
 }

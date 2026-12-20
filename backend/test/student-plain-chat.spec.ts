@@ -1791,7 +1791,10 @@ for (const [negotiated, observe, retainsCapability, scene = false] of [
     const drawings = request.tools?.filter((tool: any) => tool.function.name === 'draw_interactive_scene').length ?? 0
     scenes.push(drawings)
     assert.equal(JSON.stringify(request.messages).includes('draw_interactive_scene'), drawings === 1)
-    if (request.tool_choice === 'auto') {
+    const textReplies = request.tools?.filter((tool: any) => tool.function.name === 'reply_in_text').length ?? 0
+    assert.equal(textReplies, drawings)
+    assert.equal(JSON.stringify(request.messages).includes('reply_in_text'), drawings === 1)
+    if (revision && request.tool_choice !== 'none') {
       const system = String(request.messages[0].content)
       assert.equal(system.includes('需要画图时必须调用 present_learning_ui'), drawings === 0)
       assert.equal(system.includes('静态数学图形使用 present_learning_ui'), drawings === 1)
@@ -1802,6 +1805,11 @@ for (const [negotiated, observe, retainsCapability, scene = false] of [
       'data: ' + JSON.stringify({ model: 'test-model', choices: [{ delta, finish_reason }] }) + '\n\ndata: [DONE]\n\n',
       { headers: { 'X-AI-Route-Revision': current, ...(omitRouteReceipt ? {} : { 'X-AI-Route-Result': 'primary' }) } },
     )
+    if (drawings) {
+      assert.equal(request.tool_choice, 'required')
+      return stream({ tool_calls: [{ id: 'selected', index: 0, type: 'function',
+        function: { name: 'reply_in_text', arguments: JSON.stringify({ text: '三角形有三个角。' }) } }] }, 'tool_calls')
+    }
     if (request.tool_choice === 'required') {
       assert.equal(revision, undefined)
       const nonce = request.tools[0].function.parameters.properties.value.enum[0]
@@ -1824,10 +1832,10 @@ for (const [negotiated, observe, retainsCapability, scene = false] of [
   assert.equal(stored.routeRevision, current)
   assert.equal(f.messages.at(-1)?.agentState?.binding?.primary?.capability?.routeRevision, current)
   assert.deepEqual(requests, [
-    { revision: stale, toolChoice: 'auto' },
+    { revision: stale, toolChoice: scene ? 'required' : 'auto' },
     { revision: undefined, toolChoice: 'required' },
     { revision: current, toolChoice: 'none' },
-    { revision: current, toolChoice: 'auto' },
+    { revision: current, toolChoice: scene && retainsCapability ? 'required' : 'auto' },
   ])
   if (observe) {
     assert.equal(events.at(-1)?.evidenceCorrelationId, first.correlationId)
@@ -1837,7 +1845,7 @@ for (const [negotiated, observe, retainsCapability, scene = false] of [
   const next: Array<{ type: string }> = []
   for await (const event of f.service.streamMessage(41, 8, '小满', { content: '那有几条边？', kbIds: [], agentUiVersion: 2, ...requestOptions }, observe ? second : undefined)) next.push(event)
   assert.equal(next.at(-1)?.type, 'completed')
-  assert.deepEqual(requests.slice(4), [{ revision: current, toolChoice: 'auto' }])
+  assert.deepEqual(requests.slice(4), [{ revision: current, toolChoice: scene && retainsCapability ? 'required' : 'auto' }])
   assert.deepEqual(components, [negotiated, false, false, retainsCapability, retainsCapability])
   assert.deepEqual(scenes, components.map(permitted => Number(scene && permitted)))
   assert.equal(f.messages.at(-1)?.content, '三角形有三个角。')
@@ -2144,12 +2152,17 @@ test('学习教练经原 Agent 工具流直接保存交互讲解，不创建待�
     explanation: '同一个位置可以对应不同的时刻。', observation: '先看出发点。' }
   useMathAgent(f, { async *stream(request) {
     assert.equal(++calls, 1)
-    assert.equal(request.toolChoice, 'auto')
+    assert.equal(request.toolChoice, 'required')
     assert.equal(request.messages.at(-1)?.content, content)
-    assert.deepEqual(request.tools?.map(tool => tool.function.name), ['present_learning_ui', 'assign_independent_question', 'draw_interactive_scene'])
+    assert.deepEqual(request.tools?.map(tool => tool.function.name).sort(), ['assign_independent_question', 'draw_interactive_scene', 'present_learning_ui', 'reply_in_text'])
     const system = String(request.messages[0].content)
     assert.ok(!system.includes('需要画图时必须调用 present_learning_ui'))
     assert.match(system, /静态题图.*present_learning_ui/)
+    const decision = system.indexOf('draw_interactive_scene')
+    assert.ok(system.includes('静态数学图形使用 present_learning_ui') && decision > system.indexOf('静态数学图形使用 present_learning_ui'))
+    assert.ok(system.includes('[xy1-pair]') && decision > system.indexOf('[xy1-pair]'))
+    assert.ok(system.includes('先选讲解方式') && system.includes('直接回答'))
+    assert.match(JSON.stringify(request.tools?.find(t => t.function.name === 'draw_interactive_scene')), /vertical_circle/)
     assert.equal(system.split('draw_interactive_scene').length, 2)
     assert.ok(!system.includes('摩天轮'))
     yield { model: 'test-model', content: '', toolCallDeltas: [{ index: 0, id: 'end', function: { name: 'draw_interactive_scene', arguments: JSON.stringify(drawing) } }] }
@@ -2177,6 +2190,8 @@ test('学习教练经原 Agent 工具流直接保存交互讲解，不创建待�
   assert.equal(bookRequests.length, 1)
   const tools = bookRequests[0].tools?.map(tool => tool.function.name)
   assert.ok(tools?.includes('handle_learning_report') && tools.includes('draw_interactive_scene'))
+  assert.equal(bookRequests[0].toolChoice, 'auto')
+  assert.ok(!tools?.includes('reply_in_text'))
 
   for (const question of ['只要一个提示', '这题我只要一个小提示。', '只要一个简短的提示', '直接说吧，不用画图',
     '我不想看图，解释一下原因。', '不画图，讲讲这个过程。', '只给我文字', '只要表格']) {
@@ -2187,6 +2202,8 @@ test('学习教练经原 Agent 工具流直接保存交互讲解，不创建待�
     })) { /* drain the stream */ }
     assert.equal(requests.length, 1)
     assert.ok(!requests[0].tools?.some(tool => tool.function.name === 'draw_interactive_scene'))
+    assert.ok(!requests[0].tools?.some(tool => tool.function.name === 'reply_in_text'))
+    assert.notEqual(requests[0].toolChoice, 'required')
     assert.doesNotMatch(String(requests[0].messages[0].content), /draw_interactive_scene/)
   }
 })

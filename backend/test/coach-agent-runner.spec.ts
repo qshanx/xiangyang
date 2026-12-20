@@ -16,6 +16,7 @@ import { PERMISSION_KEY } from '../src/auth/decorators/permission.decorator'
 import { CoachAgentRunner, CoachToolCallCollector, COACH_AGENT_LIMITS, coachToolFingerprint, type CoachAgentRun, type CoachAgentEvent } from '../src/learning-core/coach-agent/coach-agent-runner'
 import { triangleRanges } from '../src/rag/triangle-side-relation'
 import { COACH_READING_TOOL, COACH_SEARCH_TOOL, COACH_UI_TOOL } from '../src/learning-core/coach-agent/coach-agent-tools'
+import { compileScene, matchesMotionReading } from '../src/learning-core/coach-agent/diagram/coachScene'
 import { PHOTO_PAGE_AGENT_TOOLS } from '../src/student/photo-study/photo-agent-tools'
 import { AI_COACH_AGENT_INTERACTIVE_QUESTION_PROMPT, AI_COACH_INTERACTIVE_QUESTION_PROMPT } from '../src/rag/ai-learning-coach.prompt'
 import { modelAgentFingerprint, readVerifiedCoachAgentCapability, readVerifiedCoachAgentBinding, sameCoachAgentBinding } from '../src/learning-core/coach-agent/coach-agent-capability'
@@ -24,6 +25,7 @@ import { HttpChatCompletionAdapter } from '../src/learning-core/adapters/ai-gate
 import { probeCoachAgentCapability } from '../src/ai-models/coach-agent-capability-probe'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
+import { LlmService } from '../src/rag/llm.service'
 
 const revision = 'a'.repeat(64)
 test('Agent practice instructions route diagrams through the tool while legacy prompts keep fenced diagrams', () => {
@@ -198,6 +200,312 @@ test('Agent allows zero tools and returns only this turn transcript', async () =
   const events = await collect(new CoachAgentRunner(fake.port).run(input(async () => { throw new Error('must not execute') })))
   assert.deepEqual(events.at(-1), { type: 'completed', messages: [{ role: 'assistant', content: '你好。' }], waiting: false, content: '你好。' })
   assert.equal(fake.requests[0].expectedRouteRevision, revision)
+})
+
+function desktopRun() {
+  return { ...input(async () => assert.fail('a final answer must not execute a business tool')),
+    tools: [COACH_UI_TOOL], sceneSystem: () => '教学业务约束',
+    messages: [{ role: 'system' as const, content: '教学业务约束' }, { role: 'user' as const, content: '能再解释一下吗？' }] }
+}
+
+test('desktop agent links a moving point and its graph to one ground reference, without a second call', async () => {
+  const explanation = '比较不同的时刻。', observation = '两边的数值是否相同？'
+  const inspect = async (extra: object) => {
+    const args = { explanation, observation, motion: 'vertical_circle', ...extra }
+    const fake = scripted([callEvents('draw_interactive_scene', args)])
+    const events = await collect(new CoachAgentRunner(fake.port).run(desktopRun()))
+    assert.equal(fake.requests.length, 1)
+    assert.equal(fake.requests[0].toolChoice, 'required')
+    assert.match(JSON.stringify(fake.requests[0].tools?.find(t => t.function.name === 'draw_interactive_scene')), /vertical_circle/)
+    assert.deepEqual(events.map(e => e.type), ['text_delta', 'completed'])
+    const last = events.at(-1)!
+    assert.ok(last.type === 'completed' && !last.waiting)
+    assert.deepEqual(last.messages, [{ role: 'assistant', content: last.content }])
+    return last.content
+  }
+  const scale = { radius: 3, bottom: 2, period: 20 }
+  for (const [params, period, low, radius] of [
+    [{}, 1, 0, 1], [{ scale }, 20, 2, 3], [{ scale: { radius: 1, bottom: 2, period: 12 } }, 12, 2, 1],
+  ] as const) {
+    const answer = await inspect(params)
+    const [reading, boundary, declaration, source, first, last] = answer.split('\n\n')
+    assert.match(reading, /每个时刻.*唯一.*函数/)
+    assert.ok(reading.includes('scale' in params ? '第 ' + period / 4 + ' 秒和第 ' + period * 3 / 4 + ' 秒' : '0.25 个周期和 0.75 个周期'))
+    assert.match(boundary, /只有中间高度.*最高点和最低点各.*首尾.*不同.*同一/)
+    assert.equal(source, '#### 查看 AI 原讲解（可能有误）')
+    assert.equal(first, explanation)
+    assert.equal(last, observation)
+    assert.ok(answer.endsWith(explanation + '\n\n' + observation))
+    const spec = declaration.match(/^\[xy1-scene-inline\]: #xy '(.*)'$/)![1]
+    const plain = reading.replaceAll('**', '')
+    assert.equal(matchesMotionReading(spec, plain, boundary), true)
+    assert.equal(matchesMotionReading(spec, plain, '其他文字'), false)
+    assert.equal(matchesMotionReading(spec.replace('1-cos(a)', '1+cos(a)'), plain, boundary), false)
+    const scene = compileScene(spec)
+    assert.ok(scene?.param)
+    assert.match(scene.title, /示意.*地面/)
+    assert.equal(scene.views[0].axes?.[1], scene.views[1].axes?.[1])
+    assert.match(scene.views[1].axes![1], 'scale' in params ? /米/ : /半径/)
+    const [ground, baseline] = scene.at(0)!.map(marks => marks.find(m => m.kind === 'line')!.values)
+    assert.equal(ground[1], 0)
+    assert.equal(ground[3], 0)
+    assert.equal(ground[2] - ground[0], low + 2 * radius)
+    assert.deepEqual(baseline, [0, 0, period, 0])
+    assert.equal(scene.param.max, period)
+    for (const [i, factor] of [0, 1, 2, 1, 0].entries()) {
+      const [left, right] = scene.at(i * period / 4)!
+      const [x, y] = left.find(m => m.kind === 'trace')!.values
+      const [time, h] = right.find(m => m.kind === 'plot')!.values
+      assert.equal(time, i * period / 4)
+      assert.equal(y, h)
+      assert.ok(Math.abs(h - (low + radius * factor)) < 1e-9)
+      if (i === 1 || i === 3) assert.ok(Math.abs(x - (i === 1 ? radius : -radius)) < 1e-9)
+    }
+    for (const [a, b] of scene.samples) {
+      assert.equal(a.find(m => m.kind === 'trace')!.values[1], b.find(m => m.kind === 'plot')!.values[1])
+    }
+  }
+  const title = '题'.repeat(40)
+  assert.ok((await inspect({ title })).includes(title))
+  for (const bad of [{ motion: 'unknown' }, { title: null }, { title: title + '外' }, { scale: { radius: 5 } }, { scale: null },
+    { scale: { ...scale, period: 0 } }, { scale: { ...scale, bottom: -1 } },
+    { scale: { ...scale, radius: '1+1' } }, { scale: { ...scale, extra: 1 } },
+    { views: [] }, { let: { h: 't' } }, { title: '<img>' }]) {
+    assert.equal(await inspect(bad), explanation)
+  }
+})
+
+test('a single height plot and the linked view share a period, extrema and distinct endpoint times', async () => {
+  const build = async (arg: object) => {
+    const fake = scripted([callEvents('draw_interactive_scene', {
+      explanation: '原始说明。', observation: '自己比较一下。', ...arg,
+    })])
+    const last = (await collect(new CoachAgentRunner(fake.port).run(desktopRun()))).at(-1)
+    assert.equal(fake.requests.length, 1)
+    assert.ok(last?.type === 'completed' && !last.waiting)
+    const raw = last.content.match(/^\[xy1-scene-inline\]: #xy '(.*)'$/m)?.[1]
+    if (!raw) assert.equal(last.content, '原始说明。')
+    else if ('motion' in arg) {
+      assert.match(last.content, /^\*\*图上核对\*\*.*唯一.*函数/)
+      assert.ok(last.content.endsWith('#### 查看 AI 原讲解（可能有误）\n\n原始说明。\n\n自己比较一下。'))
+    } else assert.equal(last.content, '原始说明。\n\n' + "[xy1-scene-inline]: #xy '" + raw + "'\n\n自己比较一下。")
+    return raw && compileScene(raw)
+  }
+  for (const scale of [undefined, { period: 30, radius: 2.5, bottom: 0.5 }]) {
+    const p = scale?.period ?? 1, r = scale?.radius ?? 1, b = scale?.bottom ?? 0
+    const single = await build({ motion: 'vertical_height', scale })
+    const linked = await build({ motion: 'vertical_circle', scale })
+    assert.ok(single && single.param && linked && linked.param)
+    assert.equal(single.views.length, 1)
+    assert.deepEqual(single.param, linked.param)
+    assert.deepEqual(single.views[0].axes, linked.views[1].axes)
+    assert.equal(single.param.label, single.views[0].axes![0])
+    assert.match(single.param.label, scale ? /秒/ : /周期/)
+    const readings = Array.from({ length: 121 }, (_, i) => {
+      const t = p * i / 120, marks = single.at(t)![0]
+      assert.deepEqual(marks, linked.at(t)![1])
+      const [time, h] = marks.find(m => m.kind === 'plot')!.values
+      assert.equal(time, t)
+      assert.ok(Math.abs(h - (b + r * (1 - Math.cos(2 * Math.PI * i / 120)))) < 1e-9)
+      return h
+    })
+    // Count a geometric revolution on [0, p), then check its endpoint separately.
+    const occurrences = (h: number) => readings.slice(0, -1).filter(n => Math.abs(n - h) < 1e-9).length
+    assert.equal(occurrences(b), 1)
+    assert.equal(occurrences(b + 2 * r), 1)
+    for (const h of readings.slice(1, 60)) assert.equal(occurrences(h), 2)
+    assert.equal(readings[0], readings[120])
+    assert.deepEqual(single.at(0)![0].filter(m => m.kind === 'text').map(m => m.label), ['起点（最低）', '最高', '终点（最低）'])
+  }
+  const plot = (label: string, x: string) => build({
+    title: '示意', param: ['u', 0, 4, 1, label], views: [{ axes: [x, '位移'], marks: [['plot', 'sin(u)']] }],
+  })
+  assert.equal(await plot('时间 t（弧度）', '时间 t'), undefined)
+  assert.equal(await plot('转角（rad）', '经过时间'), undefined)
+  for (const [slider, axis] of [
+    ['t（秒）', '转角（弧度）'], ['时间（秒）', '转角（度）'], ['t（分钟）', '相位（rad）'],
+    ['u（周期数）', 'θ (deg)'], ['t(s)', '转角 (rad)'],
+  ]) assert.equal(await plot(slider, axis), undefined)
+  assert.ok(await plot('转角（弧度）', '角度'))
+  assert.ok(await plot('相位（度）', '转角（度）'))
+  assert.ok(await plot('时间（秒）', '速度'))
+  assert.ok(await build({
+    title: '位置轨迹', param: ['u', 0, 4, 1, '时间（秒）'],
+    views: [{ axes: ['转角（度）', '位移'], marks: [['trace', 'u', 'sin(u)']] }],
+  }))
+})
+
+test('desktop selection preserves the independent stem and the existing verified-result route', async () => {
+  const stem = '写一个负数，并说明理由。'
+  const fake = scripted([callEvents('assign_independent_question', { stem })])
+  const events = await collect(new CoachAgentRunner(fake.port).run({ ...desktopRun(), independentQuestion: true }))
+  assert.equal(fake.requests.length, 1)
+  assert.equal(fake.requests[0].toolChoice, 'required')
+  assert.deepEqual(events.filter(e => e.type === 'text_delta'), [{ type: 'text_delta', text: stem }])
+  const facts = [{ label: '给定条件', explanation: '已核算。' }]
+  const verified = scripted([callEvents('present_verified_result', { condition: facts[0].label })])
+  const result = await collect(new CoachAgentRunner(verified.port).run({ ...desktopRun(), verifiedResults: () => facts }))
+  assert.equal(verified.requests.length, 1)
+  assert.equal(verified.requests[0].toolChoice, 'auto')
+  assert.ok(!verified.requests[0].tools?.some(t => t.function.name === 'reply_in_text'))
+  assert.deepEqual(result.filter(e => e.type === 'text_delta'), [{ type: 'text_delta', text: facts[0].explanation }])
+})
+
+test('desktop text is a one-call answer, streaming just its decoded text before the last fragment', async () => {
+  const text = '先读“**定义**”。\n公式 $\\frac{2}{3}$，反斜杠\\，引号 "A"。🌱'
+  const raw = JSON.stringify({ text }).replace('🌱', '\\ud83c\\udf31')
+  let early = '', requests = 0
+  const port: ChatCompletionPort = { complete: async () => assert.fail(), async *stream(request) {
+    assert.equal(++requests, 1)
+    assert.equal(request.toolChoice, 'required')
+    assert.deepEqual(request.tools?.map(t => t.function.name).sort(), ['draw_interactive_scene', 'present_learning_ui', 'reply_in_text'])
+    yield { model: 'synthetic-v1', content: '', toolCallDeltas: [{ index: 0, id: 't', function: { name: 'reply_in_' } }] }
+    for (let i = 0; i < raw.length; i++) {
+      yield { content: '', toolCallDeltas: [{ index: 0, function: { name: i ? '' : 'text', arguments: raw[i] } }] }
+      if (i === 15) assert.ok(early.startsWith('先读'))
+    }
+    yield { content: '', finishReason: 'tool_calls' }
+  } }
+  const events: CoachAgentEvent[] = []
+  for await (const e of new CoachAgentRunner(port).run(desktopRun())) {
+    events.push(e)
+    if (e.type === 'text_delta') {
+      assert.doesNotMatch(e.text, /[\uD800-\uDFFF]/u)
+      early += e.text
+      assert.ok(text.startsWith(early))
+    }
+  }
+  assert.equal(early, text)
+  assert.deepEqual(events.at(-1), { type: 'completed', content: text, messages: [{ role: 'assistant', content: text }], waiting: false })
+  assert.ok(events.slice(0, -1).every(e => e.type === 'text_delta'))
+})
+
+test('a desktop terminal reply reports the upstream model only for a verified visible answer and a complete stream', async () => {
+  const text = callEvents('reply_in_text', { text: 'PRIVATE_ANSWER' })
+  const drawing = callEvents('draw_interactive_scene', { title: '示意', param: ['a', 0, 2, 1, '输入'],
+    views: [{ marks: [['plot', 'a*a']] }], explanation: 'PRIVATE_ANSWER', observation: '试一试。' })
+  for (const [kind, parts, success] of [
+    ['text', text, true], ['illustrated', drawing, true], ['empty', [], false],
+    ['partial', text.slice(0, 2), false], ['broken', callEvents('reply_in_text', { text: 'PRIVATE_ANSWER', extra: 1 }), false],
+    ['waiting', callEvents('present_learning_ui', card), false], ['interrupted', text, false], ['cancelled', text, false],
+    ['diagram interrupted', drawing, false], ['diagram cancelled', drawing, false],
+  ] as const) {
+    const rows: unknown[][] = []
+    const service = new LlmService({ $executeRaw: async (_sql: unknown, ...values: unknown[]) => rows.push(values) } as any, {} as any, scripted([]).port)
+    const controller = new AbortController()
+    async function* upstream() {
+      for (const part of parts) yield { model: 'synthetic-v1', ...part }
+      if (kind.endsWith('interrupted')) throw new Error('no DONE')
+      if (kind.endsWith('cancelled')) controller.abort()
+    }
+    let visible = false
+    const runner = new CoachAgentRunner({ complete: async () => assert.fail(), stream: () =>
+      service.observeCoachGatewayStream(upstream(), 'gpt-6-2-sol', { traceId: 'synthetic', attempt: 'primary' },
+        controller.signal, () => visible) })
+    let output = ''
+    const consume = async () => {
+      for await (const event of runner.run({ ...desktopRun(), signal: controller.signal,
+        onFinalReplyValidated: () => { visible = true },
+        execute: async () => ({ output: { saved: true }, presentation, waiting: true }) })) {
+        if (event.type === 'text_delta') output += event.text
+      }
+    }
+    if (success || kind === 'waiting') await consume()
+    else await assert.rejects(consume)
+    assert.equal(output.includes('[xy1-scene-inline]'), kind === 'illustrated', kind)
+    // On cancellation the runner closes the upstream iterator asynchronously.
+    await new Promise<void>(resolve => setImmediate(resolve))
+    assert.equal(rows.length, 1, kind)
+    assert.equal(rows[0][5], success ? 'success' : kind.endsWith('cancelled') ? 'cancelled' : 'failed', kind)
+    const details = JSON.parse(String(rows[0][9]))
+    assert.equal(details.modelStatus, success ? 'reported' : 'incomplete', kind)
+    assert.equal(details.upstreamModel, success ? 'synthetic-v1' : undefined, kind)
+    assert.doesNotMatch(JSON.stringify(rows), /PRIVATE_|reply_in_text|draw_interactive_scene/)
+  }
+})
+
+test('malformed, unauthorized or mixed final answers never execute tools, complete or start another call', async () => {
+  for (const [raw, mode] of [
+    ['{"text":"未结束', 'partial'], ['{"text":"x","text":"y"}', 'duplicate'], ['{"other":"x"}', 'unknown'],
+    ['{"text":1}', 'number'], ['{"text":" "}', 'blank'], ['{"text":"x"}', 'revoked'], ['{"text":"x"}', 'mixed'],
+    ['{"text":"x"}', 'second'], ['{"text":"x"}', 'unavailable'],
+    ['{"text":"\\ud800a"}', 'unpaired-high'], ['{"text":"\\udf31"}', 'unpaired-low'],
+  ]) {
+    const fake = scripted([[
+      { content: mode === 'mixed' ? '前缀' : '', toolCallDeltas: [{ index: 0, id: 't', function: { name: 'reply_in_text', arguments: raw } }] },
+      ...(mode === 'second' ? [{ content: '', toolCallDeltas: [{ index: 1, id: 'u', function: { name: 'present_learning_ui', arguments: '{}' } }] }] : []),
+      { content: '', finishReason: mode === 'length' ? 'length' : 'tool_calls' },
+    ]])
+    let active = mode !== 'unavailable'
+    const run = { ...desktopRun(), sceneSystem() {
+      const allowed = active
+      if (mode === 'revoked') active = false
+      return allowed ? '教学业务约束' : undefined
+    } }
+    await assert.rejects(() => collect(new CoachAgentRunner(fake.port).run(run)), /不完整/, mode)
+    assert.equal(fake.requests.length, 1)
+  }
+})
+
+test('a desktop choice rejects a raw envelope, nested canvas, unknown or multiple calls before executing or continuing', async () => {
+  for (const events of [
+    [{ content: '{"text":"直接返回的参数"}', finishReason: 'stop' }],
+    callEvents('not_available', {}),
+    [{ content: '', toolCallDeltas: [0, 1].map(index => ({ index, id: 'c' + index,
+      function: { name: 'present_learning_ui', arguments: JSON.stringify(card) } })), finishReason: 'tool_calls' }],
+    [{ content: '', toolCallDeltas: [{ index: 0, id: 'c', function: { name: 'reply_in_text', arguments: '{"text":"一段解释。\\n[xy1-scen' } }] },
+      { content: '', toolCallDeltas: [{ index: 0, function: { arguments: 'e-inline]: #xy ..."}' } }], finishReason: 'tool_calls' }],
+  ]) {
+    const fake = scripted([events])
+    let visible = ''
+    await assert.rejects(async () => {
+      for await (const event of new CoachAgentRunner(fake.port).run(desktopRun())) {
+        if (event.type === 'text_delta') visible += event.text
+      }
+    }, /不完整/)
+    assert.doesNotMatch(visible, /xy1-scene-inline|直接返回的参数/)
+    assert.equal(fake.requests.length, 1)
+  }
+})
+
+test('a truncated text decision keeps the received prose and never extends incomplete JSON as another turn', async () => {
+  const fake = scripted([[{ content: '', toolCallDeltas: [{ index: 0, id: 't', function: {
+    name: 'reply_in_text', arguments: '{"text":"已经显示的解释。' } }], finishReason: 'length' }]])
+  const iterator = new CoachAgentRunner(fake.port).run({ ...desktopRun(), allowLongStreaming: true })[Symbol.asyncIterator]()
+  assert.deepEqual((await iterator.next()).value, { type: 'text_delta', text: '已经显示的解释。' })
+  await assert.rejects(iterator.next(), { code: 'budget_exceeded' })
+  assert.equal(fake.requests.length, 1)
+})
+
+test('cancelling a partial desktop explanation never releases the parameter envelope or the next fragment', async () => {
+  const controller = new AbortController()
+  const fake = scripted([[
+    { content: '', toolCallDeltas: [{ index: 0, id: 't', function: { name: 'reply_in_text', arguments: '{"text":"第一句。\\u' } }] },
+    { content: '', toolCallDeltas: [{ index: 0, function: { arguments: '7b2c二句。"}' } }] },
+    { content: '', finishReason: 'tool_calls' },
+  ]])
+  const iterator = new CoachAgentRunner(fake.port).run({ ...desktopRun(), signal: controller.signal })[Symbol.asyncIterator]()
+  assert.deepEqual((await iterator.next()).value, { type: 'text_delta', text: '第一句。' })
+  controller.abort()
+  await assert.rejects(iterator.next(), { name: 'AbortError' })
+  assert.equal(fake.requests.length, 1)
+})
+
+test('a desktop decision preserves existing waiting cards, tool continuation and resume rules', async () => {
+  for (const waiting of [true, false]) {
+    const fake = scripted([callEvents('present_learning_ui', card), [{ content: '接着看下一步。', finishReason: 'stop' }]])
+    const events = await collect(new CoachAgentRunner(fake.port).run({ ...desktopRun(),
+      execute: async () => ({ output: { saved: true }, presentation, waiting }) }))
+    assert.deepEqual(fake.requests.map(r => r.toolChoice), waiting ? ['required'] : ['required', 'auto'])
+    assert.equal(events.filter(e => e.type === 'ui').length, 1)
+    const end = events.at(-1)
+    assert.ok(end?.type === 'completed' && end.waiting === waiting)
+    if (!waiting) assert.deepEqual(fake.requests[1].tools?.map(t => t.function.name), ['present_learning_ui'])
+  }
+  const fake = scripted([[{ content: '继续。', finishReason: 'stop' }]])
+  await collect(new CoachAgentRunner(fake.port).run({ ...desktopRun(), initialContent: '上次内容' }))
+  assert.equal(fake.requests[0].toolChoice, 'auto')
+  assert.deepEqual(fake.requests[0].tools?.map(t => t.function.name), ['present_learning_ui'])
 })
 
 test('ordinary Agent continues once after a provider length finish and completes the same answer', async () => {

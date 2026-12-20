@@ -17,7 +17,7 @@ import { agentComponentRoutes, componentRules, offersSceneTool, withComponentRul
 import { presentationPlan, TEACHING_PRESENTATION_RULES } from '../rag/teaching-presentation.prompt'
 import { CHAT_COMPLETION_PORT, type ChatCompletionPort, type ChatCompletionMessage, type ChatCompletionRequest } from '../learning-core/ports/chat-completion.port'
 import { CoachAgentRunner } from '../learning-core/coach-agent/coach-agent-runner'
-import { COACH_UI_TOOL, COACH_SEARCH_TOOL, COACH_READING_TOOL, COACH_SCENE_TOOL } from '../learning-core/coach-agent/coach-agent-tools'
+import { COACH_UI_TOOL, COACH_SEARCH_TOOL, COACH_READING_TOOL, COACH_SCENE_TOOL, COACH_TEXT_TOOL } from '../learning-core/coach-agent/coach-agent-tools'
 import { modelAgentFingerprint, readVerifiedCoachAgentBinding, sameCoachAgentBinding, type CoachAgentBinding } from '../learning-core/coach-agent/coach-agent-capability'
 import { ChatCompletionError } from '../learning-core/ports/chat-completion.port'
 import { probeCoachAgentCapability } from '../ai-models/coach-agent-capability-probe'
@@ -3738,7 +3738,8 @@ async *streamMessage(
       const withdrawn = !extra && request.tools?.some(tool => tool.function.name === COACH_SCENE_TOOL.name)
       return {
         ...request, expectedRouteRevision: activeRevision,
-        ...(withdrawn ? { tools: request.tools?.filter(tool => tool.function.name !== COACH_SCENE_TOOL.name) } : {}),
+        ...(withdrawn ? { toolChoice: 'auto' as const,
+          tools: request.tools?.filter(tool => ![COACH_SCENE_TOOL.name, COACH_TEXT_TOOL.name].includes(tool.function.name)) } : {}),
         // Teaching takes precedence over optional formatting examples. Drop the
         // scene instruction and tool together when a refreshed route loses access.
         messages: [{ role: 'system', content: coachMaterialRules + '\n\n'
@@ -3748,12 +3749,17 @@ async *streamMessage(
     }
     const refreshRoute = (signal?: AbortSignal) => this.refreshStaleAgentRoute(binding, !!dto.attachments?.some(item => item.type === 'image'), signal)
     const receiptTrace = model.modelAlias === 'gpt-6-2-sol' && coachLatencyTrace(evidenceContext?.requestId) ? evidenceContext.requestId : undefined
+    let finalReplyValidated = false
     const gatewayStream = (request: ChatCompletionRequest) => {
+      finalReplyValidated = false
       dto[turnProgress]?.('coach')
       const events = port.stream({ ...routedRequest(request), ...(receiptTrace ? { observeUpstreamModel: true } : {}) })
+      // The runner aborts its transport on cleanup as well as on cancellation.
+      // A rejected final answer is a failure unless the caller actually cancelled.
+      const receiptSignal = request.toolChoice === 'required' ? signal : request.signal
       return receiptTrace ? this.llm.observeCoachGatewayStream(events, model.modelAlias, {
         traceId: receiptTrace, attempt: 'primary',
-      }, request.signal) : events
+      }, receiptSignal, () => finalReplyValidated) : events
     }
     const stream = async function* (request: ChatCompletionRequest) {
       let started = false
@@ -3774,9 +3780,13 @@ async *streamMessage(
         yield* gatewayStream(request)
       }
     }
+    const textFilter = () => triangleRuleScoped ? singleRuleTextFilter()
+      : fixedTextbookEvidence || (expectedInstructionVersionId && !usesGeneralInstruction) ? undefined : measurementFilter(dto, ownerContext)
+    const initialFilter = textFilter()
+    let firstRound = true
     const scopedStream = async function* (request: ChatCompletionRequest) {
-      const filter = triangleRuleScoped ? singleRuleTextFilter()
-        : fixedTextbookEvidence || (expectedInstructionVersionId && !usesGeneralInstruction) ? undefined : measurementFilter(dto, ownerContext)
+      const filter = firstRound ? initialFilter : textFilter()
+      firstRound = false
       if (!filter) { yield* stream(request); return }
       for await (const event of stream(request)) {
         yield { ...event, content: filter(event.content, !!event.finishReason || !!event.toolCallDeltas?.length) }
@@ -3790,7 +3800,9 @@ async *streamMessage(
       ? this.reportTool : undefined
     let reportResult: Awaited<ReturnType<StudentReportTool['route']>> | undefined
     const resumed = savedWaiting ? (async function* () { yield { type: 'completed' as const, content: process.resumeContent!, waiting: true } })()
-      : new CoachAgentRunner({ complete: request => port.complete(request), stream: scopedStream }).run({ runId, modelAlias: model.modelAlias, routeRevision, actualModel, messages, initialContent: process.resumeContent ?? textbookOpening,
+      : new CoachAgentRunner({ complete: request => port.complete(request), stream: scopedStream }).run({ runId, modelAlias: model.modelAlias, routeRevision, actualModel, messages,
+      initialContent: process.resumeContent ?? (textbookOpening || undefined), directText: !!submitted || !!initialFilter,
+      onFinalReplyValidated: () => { finalReplyValidated = true },
       sceneSystem: () => !fixedTextbookEvidence && !initial.ui.presentations.length && offersSceneTool(plan, extra)
         ? agentSystem(true) : undefined,
       independentQuestion: !initial.ui.presentations.length,

@@ -160,6 +160,22 @@ test('学习教练桌面普通对话只增强已完成且有资格的结构化�
     await chunk('，(x+1)**n')
     assert.match(await tailText(), /\(x\+1\)\*\*n$/)
     await chunk('。\n\n')
+    await chunk('核对依据：函数要求“**')
+    assert.equal(await tailText(), '核对依据：函数要求“')
+    await chunk('一个输入')
+    assert.equal(await tailText(), '核对依据：函数要求“一个输入')
+    await chunk('对应唯一输出*')
+    assert.equal(await tailText(), '核对依据：函数要求“一个输入对应唯一输出')
+    await chunk('*”。\n\n')
+    assert.equal(await page.$eval(live + ' p:last-child strong', n => n.innerText), '一个输入对应唯一输出')
+    await chunk('对照一下——**')
+    assert.equal(await tailText(), '对照一下——')
+    await chunk('两次记录')
+    assert.equal(await tailText(), '对照一下——两次记录')
+    await chunk('可以相同*')
+    assert.equal(await tailText(), '对照一下——两次记录可以相同')
+    await chunk('*，保留 `——**原样`。\n\n')
+    assert.deepEqual(await page.$eval(live + ' p:last-child', n => [n.querySelector('strong')?.innerText, n.querySelector('code')?.innerText]), ['两次记录可以相同', '——**原样'])
     await chunk('**先选一个时刻。**换个位置，**还是同一个时刻吗？**试试看。')
     assert.deepEqual(await page.$$eval(live+' p:last-child strong',nodes=>nodes.map(n=>n.innerText)),['先选一个时刻。','还是同一个时刻吗？'])
     assert.doesNotMatch(await tailText(), /\*/)
@@ -550,6 +566,69 @@ async function openScenes(t, wrong, samples) {
 
 for (const wrong of [false,true]) {
   const name = wrong ? '错题单题' : '普通学习'
+  test(name+' · 高于地面的等比轨迹与时间图共用零点、标题不重叠，标记后能比较等高位置', {skip, timeout:35000}, async t => {
+    const scene = {
+      title:'位置和高度', param:['t',0,12,0,'时间（秒）'],
+      let:{r:1,b:2,p:12,w:'r+b/2',a:'2*pi*t/p',x:'r*sin(a)',h:'b+r*(1-cos(a))'},
+      views:[
+        {axes:['位置示意','离地高度（米）'],marks:[['trace','x','h'],['line','-w',0,'w',0],['text','w',0,'地面 0'],['point',0,'b+r','圆心']]},
+        {axes:['时间（秒）','离地高度（米）'],marks:[['plot','h'],['line',0,0,'p',0],
+          ['text',0,'b','起点（最低）'],['text','p/2','b+2*r','最高'],['text','p','b','终点（最低）']]},
+      ],
+    }
+    const source = '#### 查看 AI 原讲解（可能有误）\n\n比较两个时刻的位置。\n\n试着标记。'
+    const reading = '**图上核对**　每个时刻都对应唯一的高度，所以高度是时间的函数。比如，第 3 秒和第 9 秒的高度相同。'
+      + '\n\n从最低点出发转一圈，只有中间高度在上升和下降时各经过一次。最高点和最低点各只有一个位置。首尾是两个不同时刻，位于同一最低点。'
+    const answer = explained(scene, reading) + '\n\n' + source
+    const {page,failures} = await openScenes(t,wrong,[
+      [sceneQuestion,answer],
+      ['看一段文字。','普通段落。\n\n' + source],
+      [sceneQuestion,explained(scene,'原有讲解。') + '\n\n' + source],
+      [sceneQuestion,explained(moving,reading) + '\n\n' + source],
+    ])
+    const fig = sceneRoot+':has(> details.answer-step) .coach-scene'
+    await page.waitForSelector(fig+' input')
+    await page.evaluate(() => document.fonts.ready)
+    const original = sceneRoot+' details.answer-step'
+    await page.waitForSelector(original)
+    assert.equal((await page.$$(original)).length,1)
+    assert.equal(await page.$eval(original,el=>el.open),false)
+    const visible = await page.$$eval(sceneRoot,els=>els.map(el=>el.innerText))
+    assert.match(visible[0],/图上核对/)
+    assert.doesNotMatch(visible[0],/比较两个时刻/)
+    assert.equal(visible.length,4)
+    for (const other of visible.slice(1)) assert.match(other,/比较两个时刻/)
+    await page.click(original+' summary')
+    assert.deepEqual(await page.$$eval(original+' p',ps=>ps.map(p=>p.innerText)),['比较两个时刻的位置。','试着标记。'])
+    await page.click(original+' summary')
+    const gaps = await page.$$eval(fig+' .axis', axes=>axes.map(axis=>{
+      const [left,right] = [...axis.querySelectorAll(':scope > text')].map(node=>node.getBBox())
+      return right.x-left.x-left.width
+    }))
+    assert.equal(gaps.length,2)
+    const labels = await page.$$eval(fig+' .scene-view:last-child .label', nodes=>nodes.map(node=>node.textContent))
+    assert.deepEqual(labels,['起点（最低）','最高','终点（最低）'])
+    assert.ok(gaps.every(gap=>gap>0))
+    for (const [i,height] of [2,3,4,3,2].entries()) {
+      if (i) {
+        await page.focus(fig+' input')
+        await page.keyboard.down('Shift')
+        await page.keyboard.press('ArrowRight')
+        await page.keyboard.up('Shift')
+      }
+      await page.waitForFunction((s,t)=>Number(document.querySelector(s+' output').dataset.value)===t,{},fig,i*3)
+      const [a,b] = await page.$$eval(fig+' .scene-view', views=>views.map(v=>{
+        const dot = v.querySelector('[data-mark="trace"] .dot, [data-mark="plot"] .dot').getBoundingClientRect()
+        return [dot.top+dot.height/2, v.querySelector('.segment').getBoundingClientRect().top]
+      }))
+      assert.ok(Math.abs(a[0]-b[0])<1 && Math.abs(a[1]-b[1])<1)
+      assert.ok(Math.abs(await page.$eval(fig+' [data-result]',n=>Number(n.dataset.result))-height)<1e-9)
+      if (i===1) await page.click(fig+' .pin')
+      if (i===3) assert.match(await page.$eval(fig+' .pinned',el=>el.textContent),/3.*→.*3/)
+    }
+    assert.deepEqual(failures,[])
+  })
+
   test(name+' · 同一张画布组合轨迹、函数和静态图元，拖动、标记、播放与重进不产生作答', {skip, timeout:35000}, async t => {
     const items = [
       [sceneQuestion, explained(moving)],

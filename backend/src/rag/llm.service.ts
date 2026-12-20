@@ -848,6 +848,7 @@ export class LlmService {
   async *observeCoachGatewayStream(
     stream: AsyncIterable<ChatCompletionStreamEvent>,
     modelAlias: string, receipt: NonNullable<AnswerOptions['upstreamReceipt']>, signal?: AbortSignal,
+    hasValidatedReply?: () => boolean,
   ): AsyncGenerator<ChatCompletionStreamEvent> {
     const started = Date.now()
     let model: string | undefined
@@ -869,7 +870,9 @@ export class LlmService {
         hasContent ||= Boolean(event.content.trim())
         yield event
       }
-      complete = hasContent
+      // Terminal answer tools carry the visible text in their validated
+      // arguments. An ordinary action, a fragment or a broken stream is not proof.
+      complete = hasContent || hasValidatedReply?.() === true
     } finally {
       const modelStatus = !complete || signal?.aborted ? 'incomplete' : conflict ? 'conflict' : invalid ? 'invalid' : model ? 'reported' : 'missing'
       await recordAiCall(this.prisma, {

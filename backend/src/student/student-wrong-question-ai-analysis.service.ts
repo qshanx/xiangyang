@@ -19,7 +19,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { FOLDED_LEARNING_MAP_TITLE_PROMPT, LEARNING_MAP_STEPS_PROMPT, readLearningMapSteps } from './wrong-question-map-steps'
 import { AI_COACH_FEEDBACK_VERIFICATION_PROMPT, AI_COACH_INTERACTIVE_QUESTION_PROMPT } from '../rag/ai-learning-coach.prompt'
 import { type DialogueAssessment, DIALOGUE_PRACTICE_PROMPT, WRONG_QUESTION_ANSWER_VERIFICATION_RULES, dialogueProgress, isRepeatedDialogueQuestion, validateDialogueTurn, type DialoguePractice, type DialogueQuestion, type DialogueTurn } from './wrong-question-dialogue-practice'
-import { readCoachCard, validateCoachAnswer, type CoachTask } from './wrong-question-card-protocol'
+import { readCoachCard, taskFromMessage, validateCoachAnswer, type CoachTask } from './wrong-question-card-protocol'
 import { checkedOptionAnswer, gradeObjectivePractice, objectiveDialogueQuestion, objectivePracticeType, objectivePracticeVerification, objectiveStemRequiresReason, readObjectiveReference, savedObjectivePracticeAnswer } from './objective-practice-grading'
 import { callIdentity, recordAiCall, measureAiCall, type CallIdentity, type CallObservation } from '../ai-models/ai-call-metrics'
 import { Inject, Injectable, Logger, NotFoundException, Optional, ConflictException, ServiceUnavailableException } from '@nestjs/common'
@@ -1675,7 +1675,8 @@ export class StudentWrongQuestionAiAnalysisService {
 
   runConversationAgent(prepared: NonNullable<Awaited<ReturnType<StudentWrongQuestionAiAnalysisService['prepareConversationAgent']>>>,
     input: Pick<CoachAgentRun, 'runId' | 'signal' | 'assertActive' | 'execute' | 'initialContent'>) {
-    return new CoachAgentRunner(this.chatCompletion).run({ ...prepared, ...input, tools: prepared.hintOnly ? [] : [COACH_UI_TOOL] })
+    return new CoachAgentRunner(this.chatCompletion).run({ ...prepared, ...input, tools: prepared.hintOnly ? [] : [COACH_UI_TOOL],
+      acceptTextReply: text => !text.includes('[AI_COACH_QUESTION]') || !!taskFromMessage(text) })
   }
 
   private discussionCardInstruction(mode: unknown, instruction: string): string {

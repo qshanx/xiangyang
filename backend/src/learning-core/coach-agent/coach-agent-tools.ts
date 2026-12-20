@@ -101,14 +101,34 @@ export const COACH_INDEPENDENT_QUESTION = {
   },
 }
 
+const SCENE_EXAMPLE = '参数示例：{"explanation":"正方形面积等于边长的平方。","title":"边长与面积","param":["a",1,5,2,"边长"],"let":{"s":"a*a"},"views":[{"axes":["边长","面积"],"marks":[["plot","s"]]}],"observation":"把边长从2调到4，看看面积变成原来的几倍。"}'
+
+// The selected function is the response format, not an instruction to draw.
+export const COACH_TEXT_TOOL = {
+  name: 'reply_in_text',
+  description: '用正文回答事实问题、简短说明或静态辨析。适合操作无法增进理解的情况。保留当前允许的 Markdown、公式与正文协议。',
+  parameters: {
+    type: 'object', additionalProperties: false, required: ['text'],
+    properties: { text: { type: 'string', minLength: 1, description: '直接写给学生的正文，不要附工具参数、图形代码或选择理由。' } },
+  },
+}
+
+export const COACH_REPLY_CHOICE = `【电脑端讲解方式选择】
+先选讲解方式，用一个函数回答，不在调用前另写正文。按学生理解所需的证据选择，无需学生点名工具。
+· 学生对变化、对应关系或运动有困惑，能通过改变输入、标记和比较两个状态来检验想法时，优先选 draw_interactive_scene。图内的讲解可以直接回答、纠正误解，再让学生操作验证。只展示与当前疑点有关的量。用一个基准和单位表示同一个量，有联动描述时优先使用，不另算一套坐标。
+· 需要学生提交选择、填空，或使用原有步骤、流程、静态题图时，沿用 present_learning_ui 及原教学规则。
+· 不需要观察变化的事实、静态辨析、只需简短说明或无法可靠作图时，用 reply_in_text 直接回答。
+所有方式均须遵守本轮教学阶段、资料权限、题卡规则、答案披露限制和学生明确的形式要求。`
+
 // A complete illustrated reply is rendered locally. It has no learner-state
 // side effects, no tool receipt and no follow-up completion.
 export const COACH_SCENE_TOOL = {
   instruction: `【电脑端交互绘图工具 scene-v1】
-先判断学生想弄懂的关系，再选最有帮助的解释方式。若亲手改变一个量、观察过程或比较不同位置能直接解开疑惑，优先调用 draw_interactive_scene，让学生看到变化的量和保持不变的关系。空间位置和数值可以共用一个参数联动。无需学生指定画图，也不必为了使用工具添加无关图示。
-选择交互讲解时，讲解、图和观察建议放在一次调用里，直接结束本轮，不与静态图或题卡混发。用题中条件，举例的假设要说清，勿把示例当成已知。只需一句话、只要提示、拒绝画图或无法准确表达时直接回答。待答题按原题卡规则处理。教学阶段、资料权限和答案披露限制优先。`,
+先选讲解方式，再写正文。如果学生改变一个量、观察另一个量或位置的变化，就能亲自验证所问的关系，优先调用 draw_interactive_scene。辨析正误时也先看关键证据是否来自变化过程，不凭问句长短决定是否演示。静态属性或正误依据的比较适合对照卡，静态题图沿用原协议。无需学生指定工具。
+选交互图时直接调用一次，把独立讲解、图和观察建议一并交给工具，不先写正文，不混用其他图或题卡。按题中条件建模；没有具体数值时可用简单的相对量，明说是示意，不虚构题目数据。位置和数值需要对照时用同一参数联动，先核对关键位置与讲解一致。
+只需简短事实、只要提示、明确拒绝画图或无法可靠表达时直接回答。学生指定的形式、教学阶段、题卡和待答规则、资料权限及答案披露限制优先。`,
   name: 'draw_interactive_scene',
-  description: '用一个滑块展示量与量的对应、运动或形状变化，学生可拖动、播放。静态题图用原教学工具。只调用一次，独立讲解与观察建议随图返回。按问题自行选变量、范围和图元。参数示例：{"explanation":"正方形面积等于边长的平方。","title":"边长与面积","param":["a",1,5,2,"边长"],"let":{"s":"a*a"},"views":[{"axes":["边长","面积"],"marks":[["plot","s"]]}],"observation":"把边长从2调到4，看看面积变成原来的几倍。"}',
+  description: '用一个滑块展示量与量的对应、运动或形状变化，学生可拖动、播放。静态题图用原教学工具。只调用一次，独立讲解与观察建议随图返回。按问题自行选变量、范围和图元。' + SCENE_EXAMPLE,
   parameters: {
     type: 'object', additionalProperties: false, required: ['explanation', 'title', 'param', 'views', 'observation'],
     properties: {
@@ -129,4 +149,27 @@ export const COACH_SCENE_TOOL = {
     },
   },
   render: sceneAnswer,
+}
+
+// Only fresh desktop choices advertise the compact form. Legacy callers keep
+// the original schema, and both forms persist the same validated scene-v1 data.
+export const COACH_LINKED_SCENE_TOOL = {
+  ...COACH_SCENE_TOOL,
+  description: '用图解释或纠正一个判断，学生可拖动并标记一个状态，再去另一处验证。讲解和图一次返回。符合 motion 的运动或高度曲线只填 motion、explanation、observation，未给尺度时注明是示意；其他关系同时填 title、param、views 自定义图元。' + SCENE_EXAMPLE,
+  parameters: {
+    type: 'object', additionalProperties: false, required: ['explanation', 'observation'],
+    properties: {
+      motion: { type: 'string', enum: ['vertical_circle', 'vertical_height'],
+        description: '竖直面匀速圆周运动，从最低点出发一圈。vertical_circle 联动位置与离地高度，vertical_height 只看高度随时间变化。均省略 title、param、let、views。默认以地面为零，最低点为零，时间用周期数 0 到 1，高度用半径为单位。一周内仅中间高度上升、下降各一次，最高与最低各一个位置。包含两端时，起终位置相同而时刻不同。' },
+      scale: { type: 'object', additionalProperties: false, required: ['radius', 'bottom', 'period'],
+        description: '仅 motion 且已知全部实际尺寸时填写。半径、最低点离地高度用米，周期用秒。未给数值时省略，明确是相对量示意。仅知部分尺寸或起点不同，改用自定义图元保留已知条件，不补造数据。',
+        properties: { radius: { type: 'number', exclusiveMinimum: 0 }, bottom: { type: 'number', minimum: 0 }, period: { type: 'number', exclusiveMinimum: 0 } } },
+      ...COACH_SCENE_TOOL.parameters.properties,
+      explanation: { type: 'string', description: '独立解释，说明示意假设。讨论对应次数时区分位置与时刻，核对极值和区间端点。区分每个输入有唯一输出和多个输入可以有同一输出。' },
+      observation: { type: 'string', description: '建议学生用图验证结论，核对边界，勿将局部规律推广到所有取值。' },
+      param: { ...COACH_SCENE_TOOL.parameters.properties.param,
+        description: COACH_SCENE_TOOL.parameters.properties.param.description + ' 时间轴与滑块使用同一时间单位或周期分数。弧度只表示角度，三角函数用转换后的角度计算。' },
+    },
+  },
+  render: (raw: string, prefix: string) => sceneAnswer(raw, prefix, true),
 }
