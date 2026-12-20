@@ -1,0 +1,14 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>按页取材与教材追问 · 向阳</title><style>
+*{box-sizing:border-box}body{margin:auto;background:#f0f5fb;color:#10294f;font:18px/1.6 -apple-system,"PingFang SC",sans-serif}main{max-width:1400px;padding:40px;margin:auto}header{display:flex;justify-content:space-between;align-items:center;color:#295dab;font-size:17px;font-weight:650}
+h1{font-size:37px;margin:10px 0 5px;line-height:1.3}h2{font-size:24px;margin:0 0 8px}p{margin:0 0 15px;color:#465d7b}section{padding:25px 0 12px}img,video{width:100%;border-radius:10px;display:block;border:1px solid #d4e2f3}article{padding:20px;border-radius:16px;background:white;box-shadow:0 3px 18px #183c6d08}b{color:#15478e}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:22px}small{display:block;color:#466286;margin-top:10px}.line{padding:16px 22px;margin:20px 0 0;border-left:5px solid #2464c9;background:#e1ecff;border-radius:8px;font-size:17px}a{color:#034da9;text-decoration:none}footer{font-size:16px;color:#495f79;padding:16px 0}figure{margin:0}
+</style><main><div id="pair"><header><span>向阳学习 · AI 教练</span><span>电脑端回归 / #1548 / 103948a63</span></header>
+<h1>学生只说页码和题号，教练能找到原题吗？</h1>
+<p>合成检查用例给出“第 24 页例 7”。该页有可核对的题卡，通用检索片段为空。</p>
+<section class="grid"><article><h2>修复前 · 原有取材规则</h2><p>指定页查不到通用片段时，未展开的教材无法从同版题卡补取题干。</p><a href="earlier.png"><img src="earlier.png"></a><small>原有交互 · 收起练习册，追问第一单元名称。</small></article>
+<article><h2>修复后 · 候选版检查已通过</h2><p>取回第 24 页例 7 的彩带题，保留原页来源。排除答案，错书、错页或原文变化均不代入。</p><a href="followup.png"><img src="followup.png"></a><small>同一路径复验 · 仍可连续提问，并定位到第 2 页。</small></article></section>
+<div class="line"><b>两项证据分别核对。</b> 上方文字说明按页取题的后端规则与测试结果。两张原图核对同一份合成英语练习册的追问和引用，页面布局保持一致。</div>
+<footer>合成教材与受控回复 · 隔离 PostgreSQL / Chrome · 真实教学和等待时间须在正式站另验</footer></div>
+<section><h2>教材上传、追问和恢复</h2><p>管理端与学生端的两段浏览器操作。点击下方视频可播放或暂停。</p><video controls preload="none" src="interaction.mp4"></video></section>
+<section class="grid"><article><h2>个人 PDF · 自评后接着讲</h2><img src="personal.png"></article><article><h2>重进会话 · 页码和选区</h2><img src="restored.png"></article></section>
+<footer>教材组件 502 项通过，0 项失败，32 项条件跳过。37 次受控请求，2 次判分，无意外失败。仅电脑端。</footer></main></html>
