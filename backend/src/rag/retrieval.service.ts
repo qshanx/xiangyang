@@ -3,7 +3,7 @@ import { Inject } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 import { EmbeddingService } from './embedding.service'
 import { snapshotReadMode, textbookNotReadyNotice, type TextbookRead } from './coach-textbook-context'
-import { readPrintedExample } from './printed-textbook-question'
+import { readPrintedExample, readPrintedPageQuestions } from './printed-textbook-question'
 import type { SourceCitation } from './source-citation.service'
 import { OutlineService } from '../outline/outline.service'
 import { numberedTextbookHeading } from '../outline/numbered-textbook-heading'
@@ -235,6 +235,14 @@ function requestedPdfPages(question: string): number[] | undefined {
   return pages.size <= 5 ? [...pages] : []
 }
 
+/** Only a current, unambiguous page request earns an implicit page link. */
+export function printedPageCitationPolicy(question: string, sources: SourceCitation[]): true | 'textbook-pdf' {
+  const pages = requestedPdfPages(question)
+  return pages?.length === 1 && sources.length > 0 && sources.every(source =>
+    source.verifiedPdfPage && source.pageStart === pages[0] && source.pageEnd === pages[0])
+    ? 'textbook-pdf' : true
+}
+
 function detectIntent(question: string): IntentType[] {
   const q = question || ''
   const latestQuestion = q.includes('\n追问：')
@@ -446,6 +454,23 @@ export class RetrievalService {
         }
         const wrongBook = await this.buildMissingExplicitDocumentResult(question, kbIds, ids)
         const chunks = wrongBook ? [] : await this.requestedPageChunks(pages, ids, snapshot, question, 5)
+        // Question cards intentionally stay out of the full-text index. Apply
+        // the same source-span and edition checks as opening the physical page.
+        const document = access && !wrongBook && pages.length === 1 && kbIds.length === 1 && ids.length === 1
+          ? snapshot?.get(ids[0]) : undefined
+        if (!chunks.length && document?.versionId && document.knowledgeBaseId === kbIds[0]
+          && document.parserVersion === 'codex-structured-textbook-rag/v3'
+          && /^(?:application\/)?pdf$/iu.test(document.fileType) && /^[a-f0-9]{64}$/iu.test(document.fileHash)) {
+          const page = pages[0]
+          const questions = await readPrintedPageQuestions(this.prisma, ids[0], document.versionId, document.fileHash, kbIds, page)
+          if (questions.length) return {
+            onDemand: true, bookName: document.fileName, articleFocused: true, textbookRead: read,
+            background: '以下是指定物理页已核对的题干节选。按学生指定的题目回应，题号或条件不符时请澄清，不挪用其他题。',
+            chunks: questions.map((content, i) => ({ retrievalKind: 'page_evidence', chunkId: -1001 - i,
+              documentId: ids[0], documentVersionId: document.versionId!, knowledgeBaseId: document.knowledgeBaseId,
+              fileName: document.fileName, evidenceFileHash: document.fileHash, pageStart: page, pageEnd: page, content, score: 1 })),
+          }
+        }
         return chunks.length ? { background: '本轮仅依据学生指定的同版 PDF 物理页内所附段落作答。', chunks, textbookRead: read }
           : { background: notice, chunks: [], articleFocused: true, articleNotice: notice, textbookRead: read }
       } catch {

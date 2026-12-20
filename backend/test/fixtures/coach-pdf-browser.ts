@@ -39,6 +39,8 @@ export async function verifyCoachPdf(input: {
   const claims: ChatCompletionRequest[] = []
   const firstUnitTitle = '第一单元的英文标题是什么？'
   const bookDiagnostic = '我想再听一遍。'
+  const independent = '请换一道题让我独立做，只给题干。'
+  const verdict = '我认为不能，最短两根合起来还是不够。'
   const reportRequest = '把刚才学的内容整理成一份 Word 学习报告。'
   const recognized: number[][] = []
   let graded = 0, keptInstruction = 0
@@ -110,6 +112,11 @@ export async function verifyCoachPdf(input: {
         const hit = hits.find(item => item.snippet.includes('A Fresh Start'))
         assert.ok(hit, 'the book tool must supply the synthetic English title')
         yield { content: '第一单元的标题是 A Fresh Start。[' + hit.citationLabel + ']' }
+        yield { content: '', finishReason: 'stop' }
+        return
+      }
+      if (spoken === independent || spoken === verdict) {
+        yield { content: spoken === independent ? '三根木条分别长 4 cm、9 cm、14 cm，能拼成三角形吗？' : '两根木条合计 13 cm，确实还差 1 cm。' }
         yield { content: '', finishReason: 'stop' }
         return
       }
@@ -821,7 +828,7 @@ export async function verifyCoachPdf(input: {
       return { content: '请确认要整理的学科范围。' }
     } } })
     let bookCard = ''
-    for (const content of ['我不是说自己没懂，刚才是别人的想法。', bookDiagnostic, reportRequest]) {
+    for (const content of ['我不是说自己没懂，刚才是别人的想法。', bookDiagnostic, independent, verdict, reportRequest]) {
       const count = claims.length
       const output: string[] = []
       for await (const event of reporter.streamMessage(reportSession.id, student.id, undefined, { content, agentUiVersion: 2 })) {
@@ -830,6 +837,13 @@ export async function verifyCoachPdf(input: {
       }
       assert.equal(claims.length, count + 1, JSON.stringify({ content, output: output.join('').slice(0, 125), routed, count, actual: claims.length }))
       assert.equal(routed.length, content === reportRequest ? 1 : 0)
+      if (content === verdict) {
+        const request = claims.at(-1)!
+        assert.match(String(request.messages[0].content), /上轮教练.*4 \+ 9 = 13 < 14.*14 - 13 = 1 cm/)
+        assert.ok(request.messages.some(row => row.role === 'assistant' && questionText(row.content).includes('4 cm、9 cm、14 cm')))
+        assert.doesNotMatch(questionText(request.messages.at(-1)?.content), /14 - 13/)
+        assert.match(output.join(''), /还差 1 cm/)
+      }
       if (content === bookDiagnostic) {
         assert.ok(bookCard)
         const before = graded

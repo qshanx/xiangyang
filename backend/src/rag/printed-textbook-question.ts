@@ -57,6 +57,22 @@ export function printedPageQuestions(rows: PrintedQuestionRow[], page: number) {
   return prompts.filter((text): text is string => !!text).slice(0, 8)
 }
 
+/** A physical page can contain verified questions even when it has no indexable prose. */
+export async function readPrintedPageQuestions(prisma: Pick<PrismaClient, 'documentVersionContent'>, documentId: number,
+  versionId: number, fileHash: string, kbIds: number[], page: number) {
+  const rows = await prisma.documentVersionContent.findMany({
+    where: {
+      documentVersionId: versionId, pageNumber: page,
+      documentVersion: { documentId, status: 'ready', sourceFileHash: fileHash,
+        parserVersion: 'codex-structured-textbook-rag/v3',
+        document: { currentReadyVersionId: versionId, knowledgeBaseId: { in: kbIds }, qualityStatus: { not: 3 } } },
+      contentType: { in: ['PAGE', 'TEXTBOOK_QUESTION_CARD'] },
+    },
+    select: { contentType: true, content: true, metadata: true }, take: 65,
+  })
+  return rows.length <= 64 ? printedPageQuestions(rows, page) : []
+}
+
 // Source lookup for an initially selected book. Match literal words shared by
 // the query and one printed example, without classifying the student's intent.
 function matchedPairs(text: string, query: string) {

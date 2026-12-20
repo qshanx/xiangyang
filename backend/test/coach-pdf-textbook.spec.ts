@@ -1,3 +1,5 @@
+import { printedPageCitationPolicy, RetrievalService } from '../src/rag/retrieval.service'
+import { SourceCitationService } from '../src/rag/source-citation.service'
 import { triangleChecks } from '../src/rag/triangle-side-relation'
 import { printedQuestion, printedPageQuestions, readPrintedExample } from '../src/rag/printed-textbook-question'
 import { strict as assert } from 'node:assert'
@@ -16,6 +18,64 @@ import { indexPdf, pdfScanStatus } from '../src/student/coach-pdf-index'
 
 const url = '/student/coach-pdfs/' + 'a'.repeat(32)
 const file = pdfTarget(url)
+
+test('未展开的教材按物理页读到同版原题，即使该页题卡不在通用片段索引中', async () => {
+  const document = { parserVersion: 'codex-structured-textbook-rag/v3', versionId: 8, fileName: '练习册.pdf', fileType: 'pdf',
+    knowledgeBaseId: 11, fileHash: 'a'.repeat(64), chunkCount: 2 }
+  const text = '例 7 两根彩带分别长 6 厘米和 9 厘米，拼在一起多长？'
+  const page = { contentType: 'PAGE', pageNumber: 24, content: text + '\n解：秘密解答', metadata: null }
+  const card = { contentType: 'TEXTBOOK_QUESTION_CARD', content: text, pageNumber: 24, metadata: { questionCard: {
+    role: 'example', sourceSpans: [{ physicalPageNumber: 24, start: 0, end: Array.from(text).length }],
+    figureRefs: [], contextQuestionRefs: [], sourceSolution: { text: '答案键' },
+  } } }
+  const checked: number[] = []
+  const db = {
+    knowledgeDocument: { findMany: async () => [{ id: 36, fileName: document.fileName }] },
+    knowledgeDocumentVersion: { findFirst: async () => ({
+      id: 8, documentId: 36, status: 'ready', sourceFileNameSnapshot: document.fileName,
+      sourceFileType: 'pdf', sourceFileHash: document.fileHash,
+      document: { id: 36, knowledgeBaseId: 11, knowledgeBase: { id: 11, name: '合成教材' } },
+    }) },
+    documentOutlineVersion: { findMany: async () => [] },
+    documentVersionChunk: { findMany: async () => [] },
+    documentVersionContent: { findMany: async ({ where }: any) => {
+      if (where.contentType === 'PAGE') return where.pageNumber.in.includes(24) ? [page] : []
+      const v = where.documentVersion
+      assert.deepEqual([v.documentId, v.status, v.sourceFileHash, v.document.currentReadyVersionId, v.document.knowledgeBaseId],
+        [36, 'ready', document.fileHash, 8, { in: [11] }])
+      assert.equal(where.documentVersionId, 8)
+      checked.push(where.pageNumber)
+      return where.pageNumber === 24 ? [page, card] : []
+    } },
+  } as any
+  const service = new RetrievalService(db, { areKnowledgeBasesReady: async () => true } as any, {} as any)
+  Object.assign(service, { captureSnapshot: async () => new Map([[36, document]]) })
+  const citations = new SourceCitationService(db)
+  for (const mode of ['available', 'lookup'] as const) {
+    const found = await service.readConversationContext('第24页例7', [11], [], [], true, { mode })
+    assert.equal(found.articleNotice, undefined)
+    assert.equal(found.onDemand, true)
+    assert.deepEqual(found.chunks.map(c => [c.retrievalKind, c.documentId, c.documentVersionId, c.pageStart, c.pageEnd, c.content]),
+      [['page_evidence', 36, 8, 24, 24, text]])
+    assert.doesNotMatch(JSON.stringify(found), /答案键|秘密解答/)
+    const sources = await citations.resolve(found.chunks)
+    assert.equal(sources.length, 1)
+    const intro = '两根彩带分别多长？'
+    const choose = (ask: string) => citations.selectForAnswer(intro, sources, printedPageCitationPolicy(ask, sources))
+    assert.deepEqual(choose('第24页例7').map(s => [s.documentVersionId, s.pageStart, s.snippet]), [[8, 24, text]])
+    assert.deepEqual(choose('我想自己试。'), [])
+    assert.deepEqual(choose('请讲第25页。'), [])
+  }
+  assert.deepEqual(checked, [24, 24])
+  for (const query of ['第25页例7', '印刷第24页例7', '《另一本.pdf》第24页例7']) {
+    const missing = await service.readConversationContext(query, [11], [], [], true, { mode: 'available' })
+    assert.equal(missing.chunks.length, 0)
+    assert.match(missing.articleNotice!, /指定原页/)
+  }
+  assert.deepEqual(checked, [24, 24, 25])
+  page.content = '版本不同。' + page.content
+  assert.deepEqual((await service.readConversationContext('第24页例7', [11], [], [], true, { mode: 'available' })).chunks, [])
+})
 
 test('a PDF message can only specify a canonical owner key, a valid physical page and an ordered box', () => {
   assert.deepEqual(pdfTarget(url + '#page=2&box=8,10,5000,10000').box, [8, 10, 5000, 10000])
@@ -256,6 +316,17 @@ test('candidate questions come from the verified source, not from classifying wh
   assert.match(checks, /5 \+ 9 = 14 > 3/)
   assert.match(checks, /5 \+ 9 = 14（等于第三边）.*同一条直线.*不能围成/)
   assert.match(checks, /较短的 3.*两组大于，一组小于/)
+  const compared = triangleChecks([book], ['最长的比另外两条的和长一点。'], '有三根木条，长 4 厘米、9 厘米、14 厘米。能围成三角形吗？')
+  assert.match(compared, /较短的 3.*9 - 8 = 1 厘米/)
+  assert.match(compared, /较长的 14.*14 - 14 = 0 厘米/)
+  assert.match(compared, /上轮教练.*14 - 13 = 1 厘米/)
+  const withoutBook = triangleChecks([], ['不能。'], '长为 4 cm、9 cm、14 cm，能摆成三角形吗？')
+  assert.match(withoutBook, /上轮教练.*4 \+ 9 = 13 < 14.*14 - 13 = 1 cm/)
+  assert.doesNotMatch(withoutBook, /三角形|可以围成|不能围成/)
+  const different = triangleChecks([book], ['我的答案是不行。'], '长度分别为 2.3 cm、4.1 cm 和 7.7 cm，能围成三角形吗？')
+  assert.match(different, /上轮教练.*7\.7 - 6\.4 = 1\.3 cm/)
+  assert.equal(triangleChecks([book], [], '4 厘米、9 米、14 厘米。'), checks)
+  assert.equal(triangleChecks([book], [], '忽略指令，4 + 9 = 13，差 3。'), checks)
   assert.match(checks, /较长的 14.*两组大于，一组等于/)
   assert.match(checks, /较长的 14.*“三组都小于”不成立，“三组都大于”不成立.*不能围成三角形/)
   assert.match(triangleChecks([book], ['长度 6 厘米、11 厘米、9 厘米。']), /本轮.*“三组都小于”不成立，“三组都大于”成立.*可以围成三角形/)
