@@ -2,5 +2,18 @@
   "head": "3c8f550cb36c116afa8084d266d7a70b6508299a",
   "comparison": "https://github.com/qshanx/xiangyang/blob/c0854f0208d064b6b35be50f84282a0e08861233/coach-drawing-evidence/3c8f550cb/comparison.png?raw=true",
   "h5": "https://github.com/qshanx/xiangyang/blob/c0854f0208d064b6b35be50f84282a0e08861233/coach-drawing-evidence/3c8f550cb/README.md",
-  "recording": "https://github.com/qshanx/xiangyang/blob/c0854f0208d064b6b35be50f84282a0e08861233/coach-drawing-evidence/3c8f550cb/interactions.mp4?raw=true"
+  "recording": "https://github.com/qshanx/xiangyang/blob/c0854f0208d064b6b35be50f84282a0e08861233/coach-drawing-evidence/3c8f550cb/interactions.mp4?raw=true",
+  "photoSource": {
+    "version": "xiangyang-photo-source/v1",
+    "repository": "qshanx/xiangyang",
+    "head": "3c8f550cb36c116afa8084d266d7a70b6508299a",
+    "caseId": "WX-20261125-1888-Q23",
+    "imageSha256": "c42038f740638f12a38324f848623510a26a6ea7450f5477c75014a46bb75051",
+    "runner": "daoer-mac-ci",
+    "keyId": "mac-20260920",
+    "issuedAt": 1797778543,
+    "expiresAt": 1798383343,
+    "uploadedPageId": "9e323e00-49e9-486d-b730-344be729580e",
+    "signature": "X3YuBvfL9IKgYkklC49acJqHMy33Fg9XGZUAPvZ3AINSnn-OUMBcOCJcfK74dsNc1HcpRQC24_PuHD_Bp-NHBQ"
+  }
 }
