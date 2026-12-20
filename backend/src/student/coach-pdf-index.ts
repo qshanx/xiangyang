@@ -7,7 +7,7 @@ import type { CoachPdf } from './coach-pdf'
 
 const run = promisify(execFile)
 export type IndexedPage = { page: number; text: string; visual: boolean; scanned: boolean }
-type Entry = { layer: Promise<IndexedPage[]>; result: Promise<IndexedPage[]>; ready?: IndexedPage[]; progress?: IndexedPage[]; expires: number }
+type Entry = { layer: Promise<IndexedPage[]>; result?: Promise<IndexedPage[]>; ready?: IndexedPage[]; progress?: IndexedPage[]; expires: number }
 // Derived, short-lived search data only. Requests still resolve the immutable file and authorize its owner/version first.
 const active = new Map<string, Entry>()
 const maxCharacters = 4 * 1024 * 1024
@@ -83,24 +83,19 @@ async function supplement(pdf: CoachPdf, rows: IndexedPage[]) {
 
 function prepare(pdf: CoachPdf): Entry {
   if (pdf.pages > 1000) throw noIndex()
-  const key = pdf.filePath
+  const key = pdf.pageCacheKey ?? pdf.filePath
   const previous = active.get(key)
   if (previous && previous.expires > Date.now()) return previous
   for (const [id, item] of active) if (item.expires < Date.now()) active.delete(id)
   if (active.size >= 12) {
-    const evict = [...active].find(([, item]) => item.ready)
+    const evict = [...active].find(([, item]) => item.ready || item.progress && !item.result)
     if (!evict) throw new ServiceUnavailableException('扫描件正在排队。可以先打开原页框选，或稍后再问整份。')
     active.delete(evict[0])
   }
-  const layer = extract(pdf)
-  const result = layer.then(rows => {
-    entry.progress = rows.map(row => ({ ...row }))
-    return supplement(pdf, entry.progress)
-  })
-  const entry: Entry = { layer, result, expires: Date.now() + 15 * 60_000 }
+  const entry: Entry = { layer: extract(pdf), expires: Date.now() + 15 * 60_000 }
   active.set(key, entry)
   const expire = () => { if (active.get(key) === entry) active.delete(key) }
-  void entry.result.then(rows => { entry.ready = rows }, expire)
+  void entry.layer.then(rows => { entry.progress = rows }, expire)
   setTimeout(expire, 15 * 60_000).unref()
   return entry
 }
@@ -130,7 +125,28 @@ export async function indexPdf(pdf: CoachPdf, canUseText?: (rows: IndexedPage[])
       return (entry.progress ?? rows).map(row => ({ ...row }))
     }
   }
+  // Only an actual request for evidence starts OCR. Upload, the table of
+  // contents and a conversation about something else can use the text layer.
+  if (!entry.result) {
+    entry.result = entry.layer.then(rows => {
+      entry.progress = rows.map(row => ({ ...row }))
+      return supplement(pdf, entry.progress)
+    })
+    void entry.result.then(rows => { entry.ready = rows }, () => { entry.result = undefined })
+  }
   return waitForIndex(entry.result, signal)
+}
+
+export function indexedPdfPreview(pdf: CoachPdf) {
+  const entry = active.get(pdf.pageCacheKey ?? pdf.filePath)
+  return entry && entry.expires > Date.now() ? entry.ready ?? entry.progress : undefined
+}
+
+// Opening the contents must not wait behind OCR of unrelated pages.
+export async function availablePdfPages(pdf: CoachPdf) {
+  const entry = prepare(pdf)
+  const layer = await entry.layer
+  return entry.ready ?? entry.progress ?? layer
 }
 
 export function pageRanges(numbers: number[]) {
@@ -144,8 +160,8 @@ export function pageRanges(numbers: number[]) {
 }
 
 export function pdfScanStatus(pdf: CoachPdf) {
-  const entry = active.get(pdf.filePath)
-  if (!entry) return {}
+  const entry = active.get(pdf.pageCacheKey ?? pdf.filePath)
+  if (!entry || entry.expires <= Date.now() || entry.progress && !entry.result) return {}
   if (!entry.ready) {
     const visual = entry.progress?.filter(row => row.visual)
     return { indexing: true, processed: visual?.filter(row => row.scanned).length, total: visual?.length,

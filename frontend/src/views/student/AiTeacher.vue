@@ -58,7 +58,7 @@
     <CoachPdfReader
       v-if="pdfEnabled && pdfReading?.visited" v-show="pdfSplit" :key="pdfReading.id"
       :files="pdfReading.files" :active="pdfReading.file" :position="pdfReading.position" :visible="pdfSplit"
-      @close="pdf.show(false)" @scope="pdf.update" @focus="focusCoachComposer" @explain="explainPdfSelection"
+      @close="pdf.show(false)" @scope="pdf.update" @focus="focusCoachComposer" @explain="explainPdfSelection" @hint="startMaterial('请只针对我框选的地方给一个提示，先别告诉我答案。')"
       @resize="keepPdfChatPosition" @original="preview.open({ kind: 'attachment', attachment: $event })"
     />
     <div v-if="$slots.vocabularyDemo" v-show="vocabularyPreviewOpen" class="chat-main vocabulary-preview-surface" :inert="mobileHistoryOpen">
@@ -370,12 +370,13 @@
               </div>
             </div>
             <template v-else>
+              <span v-if="pdfEnabled && isLearningSelfAssessment(msg)" class="self-assessment-label">学习自评 · 不计分</span>
               <CoachAgentContent v-if="msg.role === 'assistant' && decodeCoachAgentUi(msg.agentUi)?.presentations.length" :content="msg.content || ''" :agent-ui="msg.agentUi" :conversation="`chat:${currentSessionId}`" :disabled="isLoading || voiceInputState !== 'idle' || sessionHistoryState !== 'ready'" :submit="submitAgentAnswer">
                 <template #text="{ text }"><div class="msg-text coach-prose" :data-coach-trace-id="msg.traceId" v-read-aloud="{ message: msg, blocks: readAloudBlocksFor(msg), failed: readAloudBlocksFailedFor(msg), enabled: !msg.streaming && !msg.contentType?.startsWith('process_') }" @mouseup="captureReplySelection($event, i)" @keyup="captureReplySelection($event, i)" v-html="renderMarkdown(msg, messages[i - 1], text)" /></template>
               </CoachAgentContent>
-              <div class="msg-text loading-text" v-else-if="msg.streaming && !msg.content"><span class="dot">.</span><span class="dot">.</span><span class="dot">.</span></div>
+              <div class="msg-text loading-text" v-else-if="msg.streaming && !msg.content && !pdfEnabled"><span class="dot">.</span><span class="dot">.</span><span class="dot">.</span></div>
               <div
-                v-else
+                v-else-if="!msg.streaming || msg.content"
                 v-read-aloud="{ message: msg, blocks: readAloudBlocksFor(msg), failed: readAloudBlocksFailedFor(msg), enabled: msg.role === 'assistant' && !msg.streaming && !msg.contentType?.startsWith('process_') }"
                 class="msg-text"
                 :class="{ 'coach-prose': msg.role === 'assistant' }"
@@ -385,9 +386,14 @@
                 v-html="messageHtml(msg, messages[i - 1])"
               ></div>
             </template>
+            <CoachTriangleExplorer v-if="pdfEnabled && msg.role === 'assistant' && !msg.streaming && !msg.contentType && msg.content
+              && !msg.content.includes('[AI_COACH_') && !msg.agentUi?.presentations?.length && messages[i - 1]?.role === 'user'"
+              :question="messages[i - 1].content || ''" :reply="msg.content" />
+            <CoachReplyWait v-if="pdfEnabled && msg.streaming" :stage="msg.progressStage" :characters="splitAiCoachMessage(msg.content || '').markdown.length"
+              :cards="msg.agentUi?.presentations?.length || 0" :material="!!pdfReading || !!selectedKBs.length" />
             <section v-if="msg.role === 'assistant' && coachQuestionForMessage(msg)" class="ai-coach-question-card" aria-label="AI 教练题目">
-              <strong v-html="renderQuestionMath(displayCoachQuestion(msg, i).stem)"></strong>
-              <CoachQuestionAnswer :question="displayCoachQuestion(msg, i)" :class="{ 'ai-coach-fill': coachQuestionForMessage(msg)?.type === 'fill_blank' }" :model-value="coachAnswerDraft(i, msg)" :disabled="isAiCoachQuestionAnswered(msg) || isLoading" @update:model-value="setCoachAnswerDraft(i, msg, $event)" @submit="submitAiCoachAnswer(i, coachQuestionForMessage(msg))" />
+              <strong v-html="renderQuestionMath(displayCoachQuestion(msg).stem)"></strong>
+              <CoachQuestionAnswer :question="displayCoachQuestion(msg)" :class="{ 'ai-coach-fill': coachQuestionForMessage(msg)?.type === 'fill_blank' }" :model-value="coachAnswerDraft(i, msg)" :disabled="isAiCoachQuestionAnswered(msg) || isLoading" @update:model-value="setCoachAnswerDraft(i, msg, $event)" @submit="submitAiCoachAnswer(i, coachQuestionForMessage(msg))" />
               <button type="button" class="ai-coach-submit" :disabled="!isAiCoachAnswerComplete(coachQuestionForMessage(msg)!, coachAnswerDraft(i, msg)) || isAiCoachQuestionAnswered(msg) || isLoading" @click="submitAiCoachAnswer(i, coachQuestionForMessage(msg))">提交答案</button>
               <small v-if="isAiCoachQuestionAnswered(msg)">已作答，Seven 老师的批改见下方对话。</small>
             </section>
@@ -425,6 +431,10 @@
                 </div>
               </div>
             </div>
+            <template v-if="pdfEnabled && msg.role === 'assistant' && !msg.streaming && !msg.contentType?.startsWith('process_')">
+              <button v-for="link in pdfPageLinks(msg, i)" :key="link.file.url" type="button" class="pdf-source-link"
+                :title="link.file.fileName" @click="pdf.jump(link.file)"><Reading aria-hidden="true" />{{ link.label }} ↗</button>
+            </template>
             <div v-if="msg.role === 'assistant' && msg.sources && msg.sources.length > 0" class="source-section">
               <div class="source-section-title">本次检索依据</div>
               <button
@@ -447,7 +457,7 @@
                 <span class="source-open">查看原文 →</span>
               </button>
             </div>
-            <p v-if="msg.role === 'assistant' && !msg.streaming && msg.contentType?.startsWith('process_')" class="process-status" role="status">{{ msg.materialError ? msg.materialError : msg.agentRetry ? '你的回答已保存，教练回复尚未完成。' : !msg.id ? (msg.contentType === 'process_stopped' ? '已停止 · 已保存现有内容，请刷新查看' : '回答未完成，请刷新查看保存结果；可重新提问重试。') : msg.contentType === 'process_stopped' ? '已停止 · 已保存现有内容' : msg.contentType === 'process_failed' ? '回答失败 · 已保存现有内容，请重新提问重试' : '回答未完成 · 已保存现有内容，可重新提问' }} <el-button v-if="msg.agentRetry && msg === messages.at(-1)" class="agent-resume" :disabled="isLoading || sessionHistoryState !== 'ready'" @click="retryAgentAnswer(msg)">继续上次回复</el-button></p>
+            <p v-if="msg.role === 'assistant' && !msg.streaming && msg.contentType?.startsWith('process_')" class="process-status" role="status">{{ msg.materialError ? msg.materialError : msg.agentRetry ? '你的回答已保存，教练回复尚未完成。' : !msg.id ? (msg.contentType === 'process_stopped' ? '已停止 · 已保存现有内容，请刷新查看' : '回答未完成，请刷新查看保存结果；可重新提问重试。') : msg.contentType === 'process_stopped' ? '已停止 · 已保存现有内容' : msg.contentType === 'process_failed' ? '回答失败 · 已保存现有内容，请重新提问重试' : '回答未完成 · 已保存现有内容，可重新提问' }} <button v-if="canRetryQuestion(msg)" class="retry-question" type="button" :disabled="isLoading || isUploading || kbSwitchPending || sessionHistoryState !== 'ready'" @click="retryQuestion(msg)">重试原问题</button> <el-button v-if="msg.agentRetry && msg === messages.at(-1)" class="agent-resume" :disabled="isLoading || sessionHistoryState !== 'ready'" @click="retryAgentAnswer(msg)">继续上次回复</el-button></p>
             <div v-if="msg.role === 'assistant' && !msg.streaming && !msg.contentType?.startsWith('process_')" class="answer-actions">
             <button v-if="!hasLearningRoundContext" class="quote-reply-button" type="button" :disabled="isLoading || coachSession.olderHistoryState.value === 'loading'" title="选中回答里的文字，再点此处追问" @mousedown.prevent @click="quoteReply(i)">{{replySelection?.index === i ? '解释选中内容' : '引用追问'}}</button>
             <div v-if="msg.answerRef" class="answer-feedback" aria-label="回答反馈">
@@ -489,10 +499,30 @@
           </div>
         </div>
         
-        <div v-if="!currentSessionId && !messages.length" class="welcome-message">
+        <div v-if="pdfEnabled && startingReply" class="opening-turn">
+          <div class="msg-avatar" aria-hidden="true">AI</div>
+          <div class="msg-bubble" role="status">正在准备对话…</div>
+        </div>
+        <section v-else-if="pdfEnabled && !messages.length && (pdfReading || selectedKBs.length)" class="material-intro">
+          <div class="material-title">
+            <Reading aria-hidden="true" />
+            <div><small>{{ pdfScope && !pdfScope.base.includes('/book-') ? '我的资料' : '平台教材' }}</small>
+              <h3>{{ pdfReading?.file.fileName || selectedKBs.map(k => k.name).join('、') }}</h3>
+            </div>
+          </div>
+          <h3>想从哪里开始？</h3>
+          <p>可以直接问，也可以打开原页，框选看不懂的地方。</p>
+          <div class="material-prompts">
+            <button type="button" @click="startMaterial('我刚开始学，请从这份材料的第一个知识点带我学，每次只讲一步，等我回答。')">带我从头学</button>
+            <button type="button" @click="startMaterial('请按这份材料的顺序，简要介绍主要内容，并标出可以从哪里开始。')">看看主要内容</button>
+            <button type="button" @click="startMaterial('请根据这份材料出一道基础题让我独立作答，等我提交后再讲答案。')">考考我</button>
+          </div>
+        </section>
+        <div v-else-if="!currentSessionId && !messages.length" class="welcome-message">
           <div class="mobile-coach-greeting"><Sunny aria-hidden="true" /><span>我是 Seven 老师。<br />学习上的问题，尽管问我。</span></div>
           <h3>今天，我们一起弄懂什么？</h3>
-          <p>写下题目、卡住的步骤，或上传题目图片，我会一步步陪你分析。</p>
+          <p v-if="pdfEnabled">直接提问，或从下方「添加资料」选择图片、PDF 或平台教材。</p>
+          <p v-else>写下题目、卡住的步骤，或上传题目图片，我会一步步陪你分析。</p>
           <button v-if="$slots.vocabularyDemo" type="button" class="vocabulary-preview-entry" @click="vocabularyPreviewOpen = true"><span class="vocabulary-preview-symbol">Aa</span><span><strong>背单词 · 听读音</strong><small>中英双向卡片，滑动复习</small></span><span aria-hidden="true">→</span></button>
           <div class="welcome-actions" aria-label="选择学习任务">
             <template v-for="task in welcomeTasks" :key="task.title">
@@ -537,12 +567,20 @@
           </div>
         </div>
         <div class="composer-shell">
-        <div v-if="pdfEnabled && pdfReading && pdfScope" class="pdf-context" aria-label="当前引用的 PDF">
+        <div v-if="pdfEnabled && (pdfReading || selectedKBs.length)" class="pdf-context" aria-label="当前引用的 PDF">
+          <template v-if="pdfReading && pdfScope">
           <button type="button" class="pdf-file" :title="pdfReading.file.fileName" @click="pdf.show(true)">
             <Document aria-hidden="true" /><span>{{ pdfReading.file.fileName }}</span>
           </button>
           <small aria-live="polite">{{ pdfScope.label }}</small>
           <button v-if="!pdfScope.whole" type="button" @click="pdf.clearScope">改问整份</button>
+          </template>
+          <button v-else type="button" class="pdf-file" :title="selectedKBs.map(k => k.name).join('、')" @click="openKbSelector">
+            <Reading aria-hidden="true" /><span>{{ selectedKBs.map(k => k.name).join('、') }}</span>
+          </button>
+          <button type="button" class="pdf-toggle" :aria-expanded="pdfSplit" :disabled="pdfFetching" @click="togglePdf">
+            <Reading aria-hidden="true" />{{ pdfFetching ? '打开中…' : pdfSplit ? '收起原页' : '打开原页' }}
+          </button>
           <button type="button" class="pdf-remove" aria-label="移除 PDF 引用" title="移除 PDF 引用" :disabled="isCreatingSession || kbSwitchPending" @click="removePdf"><Close /></button>
         </div>
         <p v-if="pdfEnabled && pdf.transfer.value !== undefined" class="pdf-status" role="status">{{ pdf.transfer.value < 100 ? '正在上传 PDF · ' + pdf.transfer.value + '%' : '正在检查文件和页数…' }}</p>
@@ -565,23 +603,34 @@
         </div>
 
         <div class="input-row">
-          <input ref="fileInputRef" type="file" accept="image/png,image/jpeg,image/webp,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" multiple style="display:none" @change="handleFileSelect" />
+          <input ref="fileInputRef" type="file" accept="image/png,image/jpeg,image/webp,application/pdf,.pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" multiple style="display:none" @change="handleFileSelect" />
           <div class="chat-input-field" :class="{ 'voice-recording': voiceInputState === 'recording' }">
             <textarea ref="chatInput" v-model="userInput" rows="1" class="chat-input" aria-label="输入问题" title="回车发送 · Shift+回车换行" :readonly="voiceInputState !== 'idle'" :aria-busy="voiceInputState !== 'idle'" :placeholder="voiceInputState === 'preparing' ? '正在准备麦克风…' : voiceInputState === 'recording' ? (voiceKeyboardHeld ? '正在听，松开空格结束' : '正在听，请松开结束') : voiceInputState === 'transcribing' ? '正在识别语音…' : pdfEnabled && pdfScope ? '根据' + pdfScope.label + '提问，或接着上次的内容聊…' : voiceInputAvailable && !userInput.trim() ? '输入问题，' + voiceInput.holdHint : '输入问题，或说说你卡在哪里…'" @input="resizeChatInput" @keydown="handleKeydown" @pointerdown="beginVoiceInput" @pointerup="finishVoiceInput" @pointercancel="cancelVoiceInput" @keyup="voiceInput.keyup" @blur="voiceInput.cancelKeyboard" @compositionstart="voiceInput.cancelKeyboard"></textarea>
           </div>
         </div>
         <p v-if="voiceInputState === 'preparing' || voiceInputState === 'transcribing'" class="voice-input-status" role="status">{{ voiceInputState === 'preparing' ? '正在准备麦克风…' : '正在识别语音…' }}</p>
         <div class="composer-toolbar" :class="{ 'has-image-generation': imageGenerationAvailable }">
-          <button type="button" class="upload-btn" :aria-label="isUploading ? '文件上传中' : '上传题目或图片'" :title="isUploading ? '上传中' : '上传题目或图片'" :disabled="voiceInputState !== 'idle'" @click="triggerFileInput"><Plus class="desktop-upload-icon" aria-hidden="true" /><Camera class="mobile-camera-icon" aria-hidden="true" /><span class="upload-label">上传题目</span></button>
-          <template v-if="pdfEnabled">
-            <input ref="pdfInputRef" type="file" accept="application/pdf,.pdf" hidden @change="handleFileSelect" />
-            <button type="button" class="pdf-tool pdf-upload" :disabled="isUploading || isCreatingSession || kbSwitchPending || voiceInputState !== 'idle'" @click="pdfInputRef?.click()"><Document aria-hidden="true" />上传 PDF</button>
+          <div v-if="pdfEnabled" class="materials" @keydown.esc.stop.prevent="closeMaterials" @focusout="onMaterialsBlur">
+            <button type="button" ref="materialSelectorRef" class="upload-btn add-materials" aria-label="添加资料"
+              aria-controls="add-materials-panel" :aria-expanded="materialsOpen" :disabled="isUploading || isCreatingSession || kbSwitchPending || voiceInputState !== 'idle'"
+              @click="materialsOpen = !materialsOpen" @keydown.down.prevent="openMaterials">
+              <Plus aria-hidden="true" /><span>{{ isUploading ? '上传中…' : '添加资料' }}</span>
+            </button>
+            <div v-show="materialsOpen" id="add-materials-panel" class="materials-menu" @mousedown.prevent role="group" aria-label="添加学习资料">
+              <button type="button" class="pdf-upload" @click="triggerFileInput">
+                <Document aria-hidden="true" /><span>上传文件<small>图片题目、PDF 教材或试卷</small></span>
+              </button>
+              <button type="button" class="material-tool" aria-haspopup="dialog" aria-controls="coach-material-picker"
+                :aria-expanded="showKbSelector" :title="selectedKBs.map(k => k.name).join('、') || '未引用教材'"
+                @click="materialsOpen = false; openKbSelector()">
+                <Folder aria-hidden="true" /><span>平台教材<small>{{ selectedKBs.length ? '已选 ' + selectedKBs.length + ' 本，点击更换' : '从书库选择教材' }}</small></span>
+              </button>
+            </div>
+          </div>
+          <template v-else>
+            <button type="button" class="upload-btn" :aria-label="isUploading ? '文件上传中' : '上传题目或图片'" :title="isUploading ? '上传中' : '上传题目或图片'" :disabled="voiceInputState !== 'idle'" @click="triggerFileInput"><Plus class="desktop-upload-icon" aria-hidden="true" /><Camera class="mobile-camera-icon" aria-hidden="true" /><span class="upload-label">上传题目</span></button>
+            <button ref="materialSelectorRef" type="button" class="material-tool" aria-haspopup="dialog" aria-controls="coach-material-picker" :aria-expanded="showKbSelector" :title="selectedKBs.map(k=>k.name).join('、') || '未引用教材'" @click="openKbSelector"><Folder aria-hidden="true" />{{selectedKBs.length ? `教材 ${selectedKBs.length}` : '教材'}}</button>
           </template>
-          <button ref="materialSelectorRef" type="button" class="material-tool" aria-haspopup="dialog" aria-controls="coach-material-picker" :aria-expanded="showKbSelector" :title="selectedKBs.map(k=>k.name).join('、') || '未引用教材'" @click="openKbSelector"><Folder aria-hidden="true" />{{selectedKBs.length ? `教材 ${selectedKBs.length}` : '教材'}}</button>
-
-          <button v-if="pdfEnabled && (pdfReading || selectedKBs.length)" type="button" class="pdf-tool pdf-toggle" :aria-expanded="pdfSplit" :disabled="pdfFetching" @click="togglePdf">
-            <Reading aria-hidden="true" />{{ pdfFetching ? '打开中…' : pdfSplit ? '收起原页' : '打开原页' }}
-          </button>
           <div class="model-selector-row">
             <button
               ref="modelSelectorRef"
@@ -795,6 +844,8 @@ import { createCoachConnection } from './coach-connection'
 import { createCoachPreview } from './coach-preview'
 import { citationPdf, pdfLocation, readPdfFile, useCoachPdf } from './coach-pdf'
 import CoachPdfReader from './components/CoachPdfReader.vue'
+import CoachTriangleExplorer from './components/CoachTriangleExplorer.vue'
+import CoachReplyWait from './components/CoachReplyWait.vue'
 import CoachAttachmentImage from './components/CoachAttachmentImage.vue'
 import { sendChatTurn, ChatTurnTimeoutError, ChatTurnConflictError, ChatTurnMaterialError, pendingOrdinaryReply, startOrdinaryReply } from '@/modules/chat-turn'
 import { createCoachLatency, type CoachLatency } from '@/modules/ai-coach-latency'
@@ -1598,7 +1649,6 @@ const recentOrdinarySessions = computed(() => sessions.value.filter(session => !
 const visibleOrdinarySessions = computed(() => showAllOrdinarySessions.value ? recentOrdinarySessions.value : recentOrdinarySessions.value.slice(0, 5))
 const historyViewport = window.matchMedia('(max-width: 768px), (max-width: 900px) and (max-height: 500px)')
 const isHistoryMobile = ref(historyViewport.matches)
-const pdfInputRef = ref<HTMLInputElement>()
 const pdf = useCoachPdf(() => currentSessionId.value)
 const { reading: pdfReading, scope: pdfScope, fetching: pdfFetching } = pdf
 const pdfEnabled = computed(() => route.name === 'StudentAiTeacher' && !isVocabularyDemoPreview && !isHistoryMobile.value
@@ -1631,6 +1681,7 @@ onMounted(async () => {
 })
 
 const replyContentStarted = ref(false)
+const startingReply = ref(false)
 const messagesRef = ref<HTMLElement | null>(null)
 const chatInput = ref<HTMLTextAreaElement | null>(null)
 const voiceDraftRevision = ref(0)
@@ -1709,7 +1760,15 @@ type CoachTopicOption = {
 }
 const coachAnswerDrafts = reactive(new Map<object, string>())
 
+function isLearningSelfAssessment(message: any) {
+  const cards = decodeCoachAgentUi(message.agentUi)?.presentations.filter(card => card.status === 'active')
+  const inputs = cards?.flatMap(card => card.blocks).filter(block => block.type === 'choice' || block.type === 'fill_blank')
+  return !!inputs?.length && inputs.every(block => block.purpose === 'diagnostic')
+}
+
 function coachQuestionForMessage(message: any): AiCoachQuestion | undefined {
+  // Wait for the server's final card type, including non-graded self-reports.
+  if (pdfEnabled.value && (message?.streaming || message?.contentType?.startsWith('process_'))) return
   return splitAiCoachMessage(typeof message?.content === 'string' ? message.content : '').question
 }
 
@@ -1866,9 +1925,14 @@ async function togglePdf() {
   catch (error: any) { ElMessage.warning(error.response?.data?.message || error.message || '暂时无法打开教材原页。') }
 }
 async function removePdf() {
-  if (pdfScope.value?.base.includes('/book-') && selectedKBs.value.length && !await requestKnowledgeBaseSelection([])) return
+  if ((!pdfScope.value || pdfScope.value.base.includes('/book-')) && selectedKBs.value.length && !await requestKnowledgeBaseSelection([])) return
   pdf.remove()
   focusCoachComposer()
+}
+function startMaterial(prompt: string) {
+  if (!userInput.value.trim()) userInput.value = prompt
+  if (userInput.value === prompt && !isLoading.value) void sendMessage()
+  else focusCoachComposer()
 }
 function explainPdfSelection() {
   if (!userInput.value.trim()) userInput.value = '请一步一步讲讲我框选的部分。'
@@ -2070,8 +2134,23 @@ async function confirmKbSelection() {
 }
 
 // ─── Phase26-A: 文件上传 ───
+const materialsOpen = ref(false)
+function closeMaterials() {
+  materialsOpen.value = false
+  materialSelectorRef.value?.focus()
+}
+async function openMaterials() {
+  materialsOpen.value = true
+  await nextTick()
+  materialSelectorRef.value?.parentElement?.querySelector<HTMLButtonElement>('.pdf-upload')?.focus()
+}
+function onMaterialsBlur(event: FocusEvent) {
+  if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) materialsOpen.value = false
+}
+watch([currentSessionId, pdfEnabled], () => { materialsOpen.value = false })
 function triggerFileInput() {
   if (isUploading.value) return
+  if (materialsOpen.value) closeMaterials()
   fileInputRef.value?.click()
 }
 
@@ -2850,6 +2929,31 @@ function cardPdf(rows: any[], index: number, retry = false) {
   return file && (retry || pdfLocation(file)?.base === pdfScope.value?.base) ? [file] : []
 }
 
+// Only the preceding turn determines the personal file. Model page mentions are
+// navigation aids for checking the original, never promoted to verified citations.
+function pdfPageLinks(message: any, index: number) {
+  const links = new Map<string, { file: Attachment; label: string }>()
+  function add(file: Attachment, check = false) {
+    const loc = pdfLocation(file)
+    if (!loc || loc.whole || links.size >= 4 || links.has(file.url)) return
+    links.set(file.url, { file, label: (check ? '去原页核对 · ' : '查看原页 · ') + loc.label })
+  }
+  const [file] = cardPdf(messages.value, index, true)
+  const loc = file && pdfLocation(file)
+  if (loc && !loc.whole) add(file)
+  if (loc?.whole) {
+    const plain = String(message.content || '').replace(/[*_]/g, '')
+    for (const match of plain.matchAll(/PDF\s*(?:的\s*)?(?:物理\s*)?(?:页(?:码)?\s*(?:是|为|[:：])?\s*)?第?\s*([1-9]\d{0,5})\s*页/gi)) {
+      add({ ...file, url: loc.base + '#page=' + match[1] }, true)
+    }
+  }
+  for (const source of message.sources || []) {
+    if (source.fileType?.toLowerCase().includes('pdf') && source.documentVersionId && source.pageStart
+      && source.documentRef && source.revisionRef) add(citationPdf(source))
+  }
+  return Array.from(links.values())
+}
+
 function hasPdfMaterial(message: any, index: number) {
   return pdfEnabled.value && (cardPdf(messages.value, index, true).length > 0
     || message.sources?.some((source: LearningSourceCitation) => source.fileType.toLowerCase().includes('pdf')))
@@ -2857,9 +2961,10 @@ function hasPdfMaterial(message: any, index: number) {
 
 // Some otherwise valid cards encode LaTeX \text as JSON's tab escape.
 // Correct only the math shown on screen. Submission and history use the original card.
-function displayCoachQuestion(message: any, index: number): AiCoachQuestion {
+function displayCoachQuestion(message: any): AiCoachQuestion {
   const question = coachQuestionForMessage(message)!
-  if (!hasPdfMaterial(message, index)) return question
+  // A platform book can be active without an attachment or a citation on this particular exercise.
+  if (!pdfEnabled.value) return question
   if (!question.stem.includes('\t') && !('options' in question && question.options.some(item => item.text.includes('\t')))) return question
   const display = (value: string) => value.replace(/\$[^$\r\n]+\$/g, math =>
     math.replace(/\u0009ext(?=\{[^{}]*\})/g, '\\text'))
@@ -2915,6 +3020,19 @@ async function retryAgentAnswer(message: Record<string, any>) {
   } catch { ElMessage.warning('暂时无法同步已保存的回答，请重试。') }
 }
 
+function canRetryQuestion(msg: any) {
+  const saved = msg.questionRetry
+  if (!pdfEnabled.value || !saved || !msg.traceId || msg !== messages.value.at(-1) || msg.contentType === 'process_pending') return false
+  if (saved.books !== normalizeKbIds(selectedKBs.value.map(k => k.id)).join(',')) return false
+  const file = saved.attachments.find(pdfLocation)
+  return !file || pdfLocation(file)?.base === pdfScope.value?.base
+}
+function retryQuestion(msg: any) {
+  if (!canRetryQuestion(msg) || isLoading.value) return
+  const { content, attachments } = msg.questionRetry
+  void sendMessage({ content, attachments, retryMessage: msg })
+}
+
 async function sendMessage(edited?: { content: string; attachments: any[]; agentSubmission?: CoachUiSubmission; retryMessage?: Record<string, any>; practiceTiming?: ReturnType<typeof beginPracticeTiming> }) {
   if (voiceInputState.value !== 'idle' || isGeneratingImage.value) return
   if (isVocabularyDemoPreview) { ElMessage.info('这是现有教练页面的前端预览，请点击背单词体验卡片。'); return }
@@ -2935,15 +3053,15 @@ async function sendMessage(edited?: { content: string; attachments: any[]; agent
   const hasAttachments = sendAttachments.length > 0
   if (!sendContent && !hasAttachments) return
   ++agentHistoryRevision
-  const traceId = edited?.agentSubmission?.requestId || crypto.randomUUID()
+  const traceId = edited?.agentSubmission?.requestId || edited?.retryMessage?.traceId || crypto.randomUUID()
   const latency = createCoachLatency(traceId, 'ordinary')
   const practiceTiming = edited?.retryMessage ? undefined : edited?.practiceTiming ?? beginPracticeTiming('chat_v1')
   const latencyEpoch = captureSessionEpoch()
   if (!currentSessionId.value) {
-    const created = await createNewSession(sendContent)
-    if (!created || !currentSessionId.value) {
-      return
-    }
+    startingReply.value = true
+    try {
+      if (!await createNewSession(sendContent) || !currentSessionId.value) return
+    } finally { startingReply.value = false }
   }
   latency.mark('sessionReadyMs')
 
@@ -2974,13 +3092,14 @@ async function sendMessage(edited?: { content: string; attachments: any[]; agent
   const assistantMessage = retryMessage || reactive<Record<string, unknown>>({
     role: 'assistant',
     traceId,
-    content: attachments?.some(a => pdfLocation(a)) ? '正在阅读 PDF…' : sendingKbIds.length > 0 ? '正在检索教材并生成回答…' : '正在生成回答…',
+    content: pdfEnabled.value ? '' : sendingKbIds.length > 0 ? '正在检索教材并生成回答…' : '正在生成回答…',
     streaming: true,
   })
   if (edited?.agentSubmission) assistantMessage.agentRequestId = traceId
   assistantMessage.streaming = true
   delete assistantMessage.contentType
   delete assistantMessage.materialError
+  delete assistantMessage.progressStage
   if (!retryMessage) sendingMessages.push(assistantMessage)
   scrollToBottom(true)
   const operation = goalSuggestionResource.begin()
@@ -3027,6 +3146,9 @@ async function sendMessage(edited?: { content: string; attachments: any[]; agent
       requestId: traceId,
       signal: ordinary?.signal ?? operation.signal,
       reconnect: !!ordinary,
+      onProgress: stage => {
+        if (isCurrentOperation() && !receivedText) assistantMessage.progressStage = stage
+      },
       readingMaterial: attachments?.some(a => !!pdfLocation(a)) ? 'pdf'
         : pdfEnabled.value && !edited && selectedKBs.value.some(book => book.isTextbook) ? 'textbook' : undefined,
       stream: async ({ headers, signal }) => {
@@ -3037,7 +3159,7 @@ async function sendMessage(edited?: { content: string; attachments: any[]; agent
         }
         const response = await fetch(`${import.meta.env.VITE_API_BASE_URL || '/api'}/student/chat-sessions/${sendingSessionId}/messages/stream`, {
           method: 'POST', signal,
-          headers: { ...headers, ...capabilities, 'Content-Type': 'application/json', Authorization: `Bearer ${sender}` },
+          headers: { ...headers, ...capabilities, ...(pdfEnabled.value ? { 'X-Coach-Progress': '1' } : {}), 'Content-Type': 'application/json', Authorization: `Bearer ${sender}` },
           body: JSON.stringify(body),
         })
         latency.mark('headersMs')
@@ -3052,8 +3174,14 @@ async function sendMessage(edited?: { content: string; attachments: any[]; agent
         receivedText = true
         fullContent = text
         assistantMessage.content = text
-        if (text.trim()) replyContentStarted.value = true
-        markFirstContent(text)
+        // A leading question protocol is hidden until the server chooses the
+        // final card type. Keep the waiting state while it has no readable text.
+        const visible = pdfEnabled.value ? splitAiCoachMessage(text).markdown : text
+        if (visible.trim()) {
+          delete assistantMessage.progressStage
+          replyContentStarted.value = true
+          markFirstContent(visible)
+        }
         scrollToBottom(false)
       },
       onAgentUi: (agentUi, updates) => {
@@ -3061,23 +3189,27 @@ async function sendMessage(edited?: { content: string; attachments: any[]; agent
         applyCoachAgentUpdates(sendingMessages, updates)
         if (!edited?.retryMessage || agentUi.presentations.length) assistantMessage.agentUi = agentUi
         if (!edited?.retryMessage || receivedText) assistantMessage.content = fullContent
-        if (agentUi.presentations.length) replyContentStarted.value = true
-        markFirstContent('互动内容')
+        if (agentUi.presentations.length) {
+          replyContentStarted.value = true
+          markFirstContent('互动内容')
+        }
         scrollToBottom(false)
       },
       onFallback: () => {
         reconnecting = !!ordinary
         latency.useFallback()
-        if (isCurrentOperation() && (learningMode || !receivedText)) assistantMessage.content = '回答连接中断，正在恢复完整回复…'
+        if (isCurrentOperation() && pdfEnabled.value) assistantMessage.progressStage = 'recovering'
+        else if (isCurrentOperation() && (learningMode || !receivedText)) assistantMessage.content = '回答连接中断，正在恢复完整回复…'
       },
     })
     if (!isCurrentOperation()) { latencyOutcome = routedCoachDisposed && ordinary ? 'success' : 'cancelled'; return }
     const finalRenderFrom = performance.now()
     assistantMessage.content = msg.content
     delete assistantMessage.agentRetry
+    delete assistantMessage.questionRetry
     if (msg.agentUi) assistantMessage.agentUi = msg.agentUi
     applyCoachAgentUpdates(sendingMessages, msg.agentUiUpdates)
-    markFirstContent(msg.content)
+    markFirstContent(msg.agentUi?.presentations?.length ? '互动内容' : msg.content)
     if (Array.isArray(msg.attachments)) assistantMessage.attachments = msg.attachments.map(decodeReportAttachment).filter(Boolean)
     assistantMessage.sources = decodeLearningSourceCitations(msg.sources)
     if (typeof msg.answerRef === 'string') assistantMessage.answerRef = msg.answerRef
@@ -3115,6 +3247,9 @@ async function sendMessage(edited?: { content: string; attachments: any[]; agent
         ? errorData.message : '抱歉，暂时无法回复，请稍后再试。'
     } else {
       assistantMessage.content = receivedText ? fullContent : savedContent
+      if (pdfEnabled.value && !edited?.agentSubmission && !parseAiCoachAnswer(content)) {
+        assistantMessage.questionRetry = { content, attachments: attachments || [], books: sendingKbIds.join(',') }
+      }
       if (error instanceof ChatTurnMaterialError && attachments?.some(a => pdfLocation(a))) {
         assistantMessage.materialError = error.message
       }
@@ -4321,17 +4456,51 @@ onUnmounted(() => {
 <style scoped src="./coachAnswerLayout.css" />
 
 <style scoped>
+.pdf-enabled .input-area :deep(.conversation-help .waiting) { display: none; }
+.self-assessment-label { display: inline-block; margin: 3px 0 8px; padding: 4px 9px; border-radius: 7px; background: var(--workspace-tint); color: var(--workspace-green); font-size: 13px; }
+.opening-turn { display: flex; align-items: center; gap: 12px; width: min(780px, 100%); }
+.opening-turn .msg-bubble { color: var(--workspace-muted); }
 .pdf-card-retry { margin: 8px 0 0; font-size: 14px; line-height: 1.8; }
 .pdf-card-retry .round-link-button { margin: 0 8px 0 4px; padding: 4px 10px; font-size: 14px; }
+.pdf-enabled .pdf-card-retry .round-link-button { color: var(--workspace-green); border-color: var(--workspace-line); }
 .pdf-status { margin: 4px 16px 0; font-size: 12px; color: var(--workspace-muted); line-height: 1.5; }
 .pdf-enabled .composer-toolbar { flex-wrap: wrap; }
 .pdf-enabled .composer-toolbar :is(.material-tool, .pdf-tool) { white-space: nowrap; flex: none; cursor: pointer; }
-.pdf-enabled .composer-toolbar .pdf-toggle { background: var(--workspace-tint); color: var(--workspace-green); }
+.pdf-enabled .composer-shell { overflow: visible; }
+.materials { position: relative; flex: none; }
+.pdf-enabled .composer-toolbar .add-materials { width: auto; min-width: 98px; gap: 4px; color: var(--workspace-green); background: var(--workspace-tint); cursor: pointer; }
+.add-materials svg { width: 17px; height: 17px; }
+.materials-menu { position: absolute; bottom: calc(100% + 10px); left: 0; z-index: 12; width: 250px; padding: 6px; border: 1px solid var(--workspace-line); border-radius: 16px; background: var(--color-bg-card, #fff); box-shadow: 0 8px 32px #132c4d21; }
+.pdf-enabled .composer-toolbar .materials-menu button { display: flex; align-items: center; justify-content: flex-start; width: 100%; height: auto; gap: 12px; padding: 10px 12px; background: transparent; text-align: left; color: var(--workspace-ink); border-radius: 10px; border: 0; font-size: 15px; font-weight: 600; cursor: pointer; }
+.pdf-enabled .composer-toolbar .materials-menu button:is(:hover, :focus-visible) { background: var(--workspace-tint); }
+.materials-menu button svg { color: var(--workspace-green); width: 21px; height: 21px; }
+.materials-menu small { display: block; margin-top: 4px; font-size: 12px; font-weight: 400; color: var(--workspace-muted); }
+.material-intro { display: grid; justify-items: center; flex: none; text-align: center; margin: auto; width: min(520px, 100%); color: var(--workspace-ink); }
+.material-title { display: flex; align-items: center; gap: 18px; box-sizing: border-box; width: 100%; padding: 22px; margin-bottom: 28px; text-align: left; background: linear-gradient(115deg, var(--workspace-tint), var(--workspace-sidebar)); border: 1px solid var(--workspace-line); border-radius: 18px; }
+.material-title svg { flex: none; width: 40px; height: 40px; color: var(--workspace-green); }
+.material-intro h3 { margin: 4px 0; font-size: 20px; line-height: 1.5; overflow-wrap: anywhere; }
+.material-intro small, .material-intro p { color: var(--workspace-muted); }
+.material-intro p { margin: 5px 0 20px; font-size: 14px; line-height: 1.65; }
+.material-prompts { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; }
+.material-prompts button, .pdf-source-link, .retry-question { cursor: pointer; font: inherit; font-size: 14px; border-radius: 10px; padding: 9px 14px; border: 1px solid var(--workspace-line); color: var(--workspace-green); background: var(--color-bg-card, white); }
+.material-prompts button:first-child { background: var(--workspace-green); border-color: transparent; color: #fff; }
+.material-prompts button:hover, .pdf-source-link:hover, .retry-question:hover { border-color: var(--workspace-green); }
+.pdf-source-link { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; margin: 10px 6px 0 0; background: var(--workspace-tint); border-color: transparent; font-size: 13px; }
+.pdf-source-link svg { width: 15px; height: 15px; }
 .pdf-enabled .composer-toolbar button:disabled { cursor: not-allowed; }
 .pdf-context, .pdf-message, .pdf-context button { display: inline-flex; align-items: center; gap: 6px; min-width: 0; border: 0; font: inherit; font-size: 13px; }
 .pdf-context, .pdf-message { max-width: 100%; box-sizing: border-box; background: var(--workspace-tint); color: var(--workspace-green); border-radius: 10px; padding: 4px 8px; }
 .pdf-message { padding: 9px 12px; text-align: left; cursor: pointer; }
-.pdf-context { margin: 10px 12px 0; max-width: calc(100% - 24px); }
+.pdf-context { display: flex; margin: 10px 12px 0; max-width: calc(100% - 24px); }
+.pdf-context .pdf-file { flex: 0 1 auto; }
+.pdf-context .pdf-toggle { margin-left: auto; color: var(--workspace-green); font-weight: 600; }
+.pdf-context .pdf-remove { padding: 4px; }
+.pdf-context .pdf-file svg { flex: none; }
+@container (max-width: 550px) {
+  .pdf-split .pdf-context { flex-wrap: wrap; gap: 2px 6px; }
+  .pdf-split .pdf-context .pdf-file { flex: 1 1 100%; justify-content: flex-start; }
+  .pdf-split .pdf-context .pdf-toggle svg { display: none; }
+}
 .pdf-context button { padding: 3px 4px; border-radius: 6px; background: none; color: inherit; white-space: nowrap; cursor: pointer; min-height: 28px; }
 .pdf-context button:not(.pdf-file), .pdf-context small, .pdf-message small { flex: none; }
 .pdf-context small, .pdf-message small { font-size: 12px; color: var(--workspace-muted); white-space: nowrap; }

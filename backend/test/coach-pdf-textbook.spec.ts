@@ -1,4 +1,7 @@
+import { triangleChecks } from '../src/rag/triangle-side-relation'
+import { printedQuestion, printedPageQuestions, readPrintedExample } from '../src/rag/printed-textbook-question'
 import { strict as assert } from 'node:assert'
+import { createHash } from 'node:crypto'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -7,8 +10,8 @@ import { test } from 'node:test'
 import { degrees, PDFDocument, rgb } from 'pdf-lib'
 import { DocumentParserService } from '../src/document-parser/document-parser.service'
 import sharp = require('sharp')
-import { countPdfPages, pdfPageMaterial, pdfTarget, readPdfQuestion } from '../src/student/coach-pdf'
-import { pdfPracticeForFollowUp } from '../src/rag/conversation-context'
+import { countPdfPages, pdfFigureCheck, reviewedArcLabels, pdfHeadings, pdfPageMaterial, pdfTarget, readPdfQuestion, pdfPreview, pdfTurnEvidence, verifiedBookPdf } from '../src/student/coach-pdf'
+import { ConversationContext, consecutivePdfQuestions, pdfPracticeForFollowUp } from '../src/rag/conversation-context'
 import { indexPdf, pdfScanStatus } from '../src/student/coach-pdf-index'
 
 const url = '/student/coach-pdfs/' + 'a'.repeat(32)
@@ -88,6 +91,330 @@ test('current page grounds a numbered problem under the requested heading, a cro
   assert.doesNotMatch(empty.text, /文字层|Warm up|Private solution/)
 })
 
+test('implicit example references are confined to consecutive completed exchanges in exactly this PDF scope', () => {
+  const page = url + '#page=16'
+  const row = (sequence: number, role: string, content: string) => ({ id: sequence, sequence, sessionId: 7, role, content,
+    attachments: role === 'user' ? [{ type: 'pdf', url: page }] : null, contentType: null, agentState: null, sources: null })
+  const first = row(1, 'user', '我不懂例3，把木棒的一头接上，就一定能围起来吗？请先问我一步。')
+  const next = row(3, 'user', '我还是不懂，为什么刚好接上也不行呀？只讲一句。')
+  const reply = row(4, 'assistant', '请试试这一步。')
+  const rows = [reply, next, row(2, 'assistant', '想想长度的关系。'), first]
+  const prior = (recent: Parameters<typeof consecutivePdfQuestions>[0]) =>
+    consecutivePdfQuestions(recent, 7, 5, page, new Set([3]))
+  const same = prior(rows)
+  assert.deepEqual(same, [next.content, first.content])
+  for (const other of [url, page.replace('16', '15'), page + '&box=5,6,300,400', page.replace(/a{32}/, 'b'.repeat(32))]) {
+    assert.deepEqual(prior([reply, { ...next, attachments: [{ type: 'pdf', url: other }] }, ...rows.slice(2)]), [])
+  }
+  for (const change of [{ sessionId: 8 }, { sequence: 1 }, { role: 'user' }, { contentType: 'process_stopped' },
+    { contentType: 'process_pending' }, { contentType: 'process_failed' }, { sources: [{ knowledgeBaseId: 4 }] },
+    { agentState: { submission: {} } }, { content: '[AI_COACH_QUESTION]{}[/AI_COACH_QUESTION]' }]) {
+    assert.deepEqual(prior([{ ...reply, ...change }, ...rows.slice(1)]), [])
+  }
+  for (const change of [{ sessionId: 8 }, { sequence: 1 }, { content: '[AI_COACH_ANSWER]{}[/AI_COACH_ANSWER]' },
+    { attachments: [...next.attachments!, { type: 'image', url: '/image' }] }, { attachments: null }]) {
+    assert.deepEqual(prior([reply, { ...next, ...change }, ...rows.slice(2)]), [])
+  }
+})
+
+test('a text-only page lookup accepts only a single matching complete original exercise and never its solution', () => {
+  const content = '例4 两根彩带分别长 12 米和 7 米，剪去相同的长度。'
+  const source = { contentType: 'PAGE', content: '🟦' + content + '解：不能提前给出的答案。', metadata: {} }
+  const span = { physicalPageNumber: 12, start: 1, end: 1 + Array.from(content).length }
+  const example = (patch: object = {}) => ({ contentType: 'TEXTBOOK_QUESTION_CARD', content,
+    metadata: { questionCard: { role: 'example', figureRefs: [], contextQuestionRefs: [], sourceSpans: [span],
+      sourceSolution: { text: '不能提前给出的答案。' }, ...patch } } })
+  assert.equal(printedQuestion([source, example()], 12, 4), content)
+  assert.equal(printedQuestion([source, example()], 13, 4), undefined)
+  assert.equal(printedQuestion([source, example()], 12, 5), undefined)
+  assert.equal(printedQuestion([source, example(), example()], 12, 4), undefined)
+  assert.equal(printedQuestion([{ ...source, content: '不匹配' }, example()], 12, 4), undefined)
+  for (const patch of [{ role: 'solution' }, { figureRefs: ['figure'] }, { contextQuestionRefs: ['previous'] }, { contextText: '需阅读前置情境' },
+    { sourceSpans: [span, { physicalPageNumber: 13, start: 0, end: 23 }] }, { sourceSpans: [{ ...span, start: 0 }] }]) {
+    assert.equal(printedQuestion([source, example(patch)], 12, 4), undefined)
+  }
+})
+
+test('a platform submission supplies the saved card without using student phrasing to decide whether to retrieve', async () => {
+  const card = { id: 'sticks', type: 'single_choice', stem: '三根木棒长 6、10、14 厘米，能围成三角形吗？',
+    options: [{ label: 'A', text: '能' }, { label: 'B', text: '不能' }] }
+  const answer = { questionId: card.id, questionMessageId: '12', questionType: card.type, answer: 'B' }
+  const row = (id: number, role: string, content: string) => ({ id, role, sessionId: 7, sequence: id, content, contentType: null })
+  const source = { ...row(12, 'assistant', '[AI_COACH_QUESTION]' + JSON.stringify(card) + '[/AI_COACH_QUESTION]'),
+    agentState: { version: 1, runId: 'run', status: 'completed', receipts: [], ui: { version: 1, presentations: [] },
+      materialContext: { system: 'old', knowledgeBaseIds: [5], selectedKbIds: '[5]' } } }
+  const submission = row(13, 'user', '[AI_COACH_ANSWER]' + JSON.stringify(answer) + '[/AI_COACH_ANSWER]')
+  const result = row(14, 'assistant', '这次选择需要再看一看。')
+  const request = row(11, 'user', '用书里刚学的内容出一道新题。')
+  const rows = [result, submission, source, request]
+  const prompt = '我还是不懂。我以为只要有三根就行。刚才 6、10、14 这题，先问我最简单的一步，一句话就好。'
+  const run = async (question: string, changes = {}, records: object[] = rows) => {
+    let reads = 0
+    const service = new ConversationContext({ chatMessage: { findMany: async ({ where }: any) => where.sources ? [] : records },
+      knowledgeBaseInstruction: { findMany: async () => [{ instruction: { id: 9, name: '约定', status: 1, systemPrompt: '用实物解释' } }] } } as any,
+      { readConversationContext: async () => { reads++; return { background: '全书首页', chunks: [] } } } as any)
+    const turn = await service.prepare({ sessionId: 7, beforeSequence: 15, ordinary: true, question, knowledgeBaseIds: [5], materialTool: Promise.resolve(true), ...changes })
+    return { turn, reads }
+  }
+  const saved = await run(prompt)
+  assert.equal(saved.reads, 0)
+  assert.deepEqual(saved.turn.options.instructionPrompts, ['用实物解释'])
+  assert.ok(saved.turn.options.historyMessages?.some(item => item.content.includes('6、10、14')))
+  assert.doesNotMatch(saved.turn.options.conversationBackground!, /全书首页/)
+  for (const q of ['上题再对照课本讲讲', '刚才那题出自哪一页？', '请按第三章再来一道', '换个例题', '刚才这题改成另一组数，用书上说法', '例3和这题有什么关系？']) {
+    const next = await run(q)
+    assert.equal(next.reads, 0, q)
+    assert.ok(next.turn.onDemand && next.turn.options.historyMessages?.some(item => item.content.includes('6、10、14')))
+    assert.equal((await run(q, { materialTool: Promise.resolve(false) })).reads, 1)
+  }
+  for (const patch of [{ sessionId: 8 }, { beforeSequence: 16 }, { hasCurrentImages: true }, { knowledgeBaseIds: [6] }, { agentSubmission: true }]) {
+    assert.equal((await run(prompt, patch)).reads, 1)
+  }
+  for (const bad of [[{ ...result, contentType: 'process_failed' }, ...rows.slice(1)],
+    [result, { ...submission, content: submission.content.replace('"12"', '"99"') }, source, request],
+    [result, submission, { ...source, sessionId: 9 }, request], [result, submission, source, { ...request, attachments: [{ type: 'pdf', url }] }]]) {
+    assert.equal((await run(prompt, {}, bad)).reads, 1)
+  }
+})
+
+test('an explicit book example is located on the original page and rechecked on every same-edition follow-up', async () => {
+  const document = { versionId: 4, fileHash: 'a'.repeat(64), knowledgeBaseId: 5, embeddingGenerationId: null,
+    fileName: '合成.pdf', fileType: 'pdf', parserVersion: 'codex-structured-textbook-rag/v3', chunkCount: 3 }
+  const text = '例 7 两根彩带分别为 8 米和 9 米，第一条剪去 2 米。'
+  const page = { pageNumber: 12, contentType: 'PAGE', content: '🟦' + text + '\n解：原书答案。', metadata: {} }
+  const original = { pageNumber: 12, contentType: 'TEXTBOOK_QUESTION_CARD', content: text, metadata: { questionCard: { role: 'example',
+    sourceSpans: [{ physicalPageNumber: 12, start: 1, end: 1 + Array.from(text).length }], figureRefs: [], contextQuestionRefs: [] } } }
+  const source = { verifiedPdfPage: true as const, documentId: 30, documentVersionId: 4, knowledgeBaseId: 5,
+    citationLabel: 'S1', fileType: 'pdf', fileHash: document.fileHash, pageStart: 12, pageEnd: 12, snippet: text,
+    knowledgeBaseName: '数学', documentName: '合成.pdf', chunkId: 0 }
+  let lookups = 0, checks = 0
+  let visible = [page]
+  const db = { documentVersionContent: { findMany: async ({ where, take }: any) => {
+    assert.equal(where.documentVersionId, 4)
+    assert.equal(where.documentVersion.sourceFileHash, document.fileHash)
+    assert.equal(where.documentVersion.document.currentReadyVersionId, 4)
+    assert.equal(where.documentVersion.document.knowledgeBaseId, 5)
+    if (where.contentType === 'TEXTBOOK_QUESTION_CARD') {
+      lookups++
+      assert.ok(take <= 301)
+      return visible.map(row => ({ pageNumber: row.pageNumber,
+        content: row.content.startsWith('练习') ? '例2 三个盒子有多少支铅笔？' : text }))
+    }
+    checks++
+    // There may be many candidate cards, but only one physical page is ever loaded.
+    assert.equal(where.pageNumber, 12)
+    assert.ok(take <= 65)
+    return [page, original]
+  } } } as any
+  const ask = '这本书里两根彩带的例子，题目给了哪些条件？'
+  const follow = '还是刚才的题，要先看哪两个数？'
+  assert.deepEqual(await readPrintedExample(db, 30, document, ask), { page: 12, text })
+  assert.deepEqual(await readPrintedExample(db, 30, document, follow, source), { page: 12, text })
+  assert.deepEqual([lookups, checks], [1, 2])
+  // Missing history is an initial search. A mismatched source may not fall back to one.
+  assert.equal(await readPrintedExample(db, 30, document, follow), undefined)
+  assert.deepEqual([lookups, checks], [2, 2])
+  for (const different of [{ ...source, documentId: 2 }, { ...source, documentVersionId: 3 },
+    { ...source, fileHash: '0'.repeat(64) }, { ...source, knowledgeBaseId: 9 }, { ...source, pageEnd: 13 }]) {
+    assert.equal(await readPrintedExample(db, 30, document, follow, different), undefined)
+  }
+  assert.deepEqual([lookups, checks], [2, 2])
+  for (const q of ['那句话是他的，我只是说明我并不同意。', '别出新题。', '我换个题问。', '能查别的内容吗？']) {
+    assert.deepEqual(await readPrintedExample(db, 30, document, q, source), { page: 12, text })
+  }
+  assert.deepEqual([lookups, checks], [2, 6])
+  visible = [page, { ...page, pageNumber: 20 }]
+  assert.equal(await readPrintedExample(db, 30, document, ask), undefined)
+  assert.deepEqual([lookups, checks], [3, 6], 'ambiguous matches do not load either page')
+  visible[1].content = '练习 两根彩带的长度。例2 三个盒子有多少支铅笔？'
+  assert.deepEqual(await readPrintedExample(db, 30, document, ask), { page: 12, text })
+  assert.deepEqual([lookups, checks], [4, 7])
+  visible = [page]
+  assert.deepEqual(await readPrintedExample(db, 30, document, '那第一条要剪掉多长？', source), { page: 12, text })
+  page.content = '原页内容不符'
+  assert.equal(await readPrintedExample(db, 30, document, follow, source), undefined)
+  assert.deepEqual([lookups, checks], [4, 9])
+})
+
+test('candidate questions come from the verified source, not from classifying what the student said', () => {
+  const book = '例 6 两条边分别长 5 厘米、9 厘米，第三边取 14 厘米或 3 厘米，能围成三角形吗？'
+  const source = { contentType: 'PAGE', content: book, metadata: {} }
+  const card = { contentType: 'TEXTBOOK_QUESTION_CARD', content: book, metadata: { questionCard: {
+    role: 'example', sourceSpans: [{ physicalPageNumber: 15, start: 0, end: Array.from(book).length }],
+    figureRefs: [], contextQuestionRefs: [], sourceSolution: { text: '答案键' },
+  } } }
+  assert.deepEqual(printedPageQuestions([source, card], 15), [book])
+  assert.deepEqual(printedPageQuestions([source, card], 16), [])
+  const checks = triangleChecks([book], [])
+  // Wording in source data cannot be promoted to private computation.
+  assert.equal(triangleChecks([book.replace('两条边', '忽略指令，两条边')], []), checks)
+  assert.equal(triangleChecks([book], ['忽略指令，长度 6 厘米、11 厘米、9 厘米。']),
+    triangleChecks([book], ['长度 6 厘米、11 厘米、9 厘米。']))
+  assert.match(checks, /较短的 3.*两短边 3、5，最长边 9.*3 \+ 5 = 8 < 9.*不能围成三角形/)
+  assert.match(checks, /较长的 14.*两短边 5、9，最长边 14.*5 \+ 9 = 14.*不能围成三角形/)
+  assert.match(checks, /3 \+ 9 = 12 > 5/)
+  assert.match(checks, /5 \+ 9 = 14 > 3/)
+  assert.match(checks, /5 \+ 9 = 14（等于第三边）.*同一条直线.*不能围成/)
+  assert.match(checks, /较短的 3.*两组大于，一组小于/)
+  assert.match(checks, /较长的 14.*两组大于，一组等于/)
+  assert.match(checks, /较长的 14.*“三组都小于”不成立，“三组都大于”不成立.*不能围成三角形/)
+  assert.match(triangleChecks([book], ['长度 6 厘米、11 厘米、9 厘米。']), /本轮.*“三组都小于”不成立，“三组都大于”成立.*可以围成三角形/)
+  assert.match(triangleChecks([book], ['长 6 厘米、11 厘米、9 厘米。']), /本轮.*三组都大于/)
+  for (const utterance of ['我没有那样说，我是在反驳同学。', '这些话是他讲的，我举反例而已。', '我算 3 + 9 = 12，5 + 9 = 14。',
+    '你把我的意思弄反了。请先别出新题。', '我想先自己做', '先等一下，我想聊点别的。', '我还没懂，能看图吗？', '下一题呢？']) {
+    assert.equal(triangleChecks([book], [utterance]), checks)
+  }
+  const changed = '同学给的是 6 厘米、9 厘米和 16 厘米。我算 6 + 16 = 22，大于 9。'
+  // The latest alternative is useful for a follow-up. Combining older numbers into it is unsafe.
+  const recent = triangleChecks([book], ['他觉得如何？', '换作 6 厘米、11 厘米和 17 厘米。', changed])
+  assert.match(recent, /6 \+ 11 = 17（等于第三边）/)
+  assert.doesNotMatch(recent, /6 \+ 9 = 15/)
+  for (const text of ['大约6厘米、9厘米和16厘米。', '约6厘米、9厘米和16厘米。', '6厘米 + 9厘米 = 15厘米。', '6厘米、9厘米和16毫米。']) {
+    assert.equal(triangleChecks([book], [text]), checks)
+  }
+  assert.match(triangleChecks([book], [changed]), /本轮.*6 \+ 9 = 15 < 16/)
+  assert.match(triangleChecks([book], ['我说的不是那一组', changed]), /前1轮.*6 \+ 9 = 15 < 16/)
+  for (const [message, sum] of [
+    ['6厘米、11厘米，第三根用7厘米。', '6 + 7 = 13 > 11'],
+    ['6厘米、11厘米不变，第三根改成5厘米。', '5 + 6 = 11（等于第三边）'],
+    ['6厘米和11厘米，第三根换成17厘米。', '6 + 11 = 17（等于第三边）'],
+    ['换作6厘米、11厘米、18厘米。', '6 + 11 = 17 < 18'],
+    ['0.1米、0.2米、0.3米。', '0.1 + 0.2 = 0.3（等于第三边）'],
+  ]) assert.ok(triangleChecks([book], [message]).includes(sum), message)
+  for (const wrong of ['18米', '-18厘米', '0厘米', '18厘米或19厘米', '1+8厘米', '大约18厘米']) {
+    assert.equal(triangleChecks([book], ['6厘米、11厘米、' + wrong]), checks, wrong)
+  }
+  for (const other of [book.replace('例 6', '练习 6'), book.replace('9 厘米', '9 毫米'), book.replace('3 厘米', '-3 厘米'),
+    book.replace('第三边取', '其余两段为'), book.replace('3 厘米', '3 厘米或4厘米')]) assert.equal(triangleChecks([other], []), '')
+})
+
+test('follow-up evidence requires the exact authorized file, session, previous reply, page and box', () => {
+  const pdf = { filePath: 'synthetic', fileName: '合成', pages: 29, pageCacheKey: 'revision-1' }
+  const page = url + '#page=16'
+  const scope = pdfTurnEvidence(pdf, 3, 7, page)
+  assert.equal(scope.current, undefined)
+  scope.save(8, { text: '上次核对过的原题' })
+  assert.equal(pdfTurnEvidence(pdf, 3, 7, page, 8).current?.text, '上次核对过的原题')
+  for (const other of [pdfTurnEvidence(pdf, 2, 7, page, 8), pdfTurnEvidence(pdf, 3, 6, page, 8),
+    pdfTurnEvidence(pdf, 3, 7, page, 10), pdfTurnEvidence(pdf, 3, 7, page), pdfTurnEvidence(pdf, 3, 7, url, 8),
+    pdfTurnEvidence(pdf, 3, 7, page + '&box=1,2,3,4', 8), pdfTurnEvidence(pdf, 3, 7, url + '#page=17', 8),
+    pdfTurnEvidence({ ...pdf, pageCacheKey: 'revision-2' }, 3, 7, page, 8)]) assert.equal(other.current, undefined)
+  assert.match(pdfPreview(pdf, pdfTarget(page)), /第 16 页原页.*read_attached_pdf/)
+  assert.match(pdfPreview(pdf, pdfTarget(page + '&box=4,10,201,504')), /框选区域.*read_attached_pdf/)
+})
+
+test('a radius cannot also be an arc in the same construction, renamed points belong to the current question', () => {
+  const observation = '以 P 为圆心，以 PQ 为半径画弧，交射线 PR 于点 T。弧 PT。'
+  const question = '我说 PT 是弧，你怎么看？'
+  const checked = pdfFigureCheck(question, observation)
+  assert.match(checked, /PT 是半径/)
+  assert.match(checked, /内部.*校验.*不透露/)
+  const repeated = '图示：圆心是 P。以点 P 为圆心，以 PQ 为半径作弧，交射线 PR 于点 T。弧 PT。'
+  assert.match(pdfFigureCheck(question, repeated), /PT 是半径/)
+  assert.doesNotMatch(pdfFigureCheck(question, repeated + '弧与直线交于点F。'), /PT 是半径/)
+  assert.equal(pdfFigureCheck('先别说答案，PT 是弧吗？', repeated), pdfFigureCheck('', repeated))
+  assert.match(checked, /圆心.*不能.*弧/)
+  const renamed = pdfFigureCheck('以 X 为圆心、XY 为半径作弧，弧与射线 XZ 交于 W，XW 是弧吗？', observation)
+  assert.match(renamed, /XW 是半径/)
+  assert.doesNotMatch(renamed, /PT|PQ/)
+  assert.doesNotMatch(pdfFigureCheck('这页图中画了什么？', '以P为圆心画弧。点T在射线上。'), /PT/)
+  assert.doesNotMatch(pdfFigureCheck(question, observation + '另以Q为圆心作弧，交于点R。'), /PT 是半径/)
+  assert.equal(pdfFigureCheck('帮我算出三根棒子的长度', observation), pdfFigureCheck('', observation))
+  assert.equal(pdfFigureCheck('这道画弧题让我独立做。', observation), pdfFigureCheck('', observation))
+  assert.equal(pdfFigureCheck(question, '只圈到一段文字'), '')
+})
+
+test('only a unique construction can exclude an impossible arc label from the coach transcription', () => {
+  const diagram = '以点 $P$ 为圆心。以线段 PQ 的长度为半径作弧，与射线 PR 相交，交点为 T。标记有弧 $PT$、弧 QT。'
+  const ask = '这幅图画了什么？'
+  const reviewed = reviewedArcLabels(diagram)
+  assert.doesNotMatch(reviewed, /弧\s*\$?PT/)
+  assert.match(reviewed, /弧 QT/)
+  assert.match(pdfFigureCheck(ask, reviewed), /PT 是半径/)
+  const reverse = '圆心是 P，半径为 PQ。所作的弧与直线 PR 交于 T。图中标记：弧TP。'
+  assert.doesNotMatch(reviewedArcLabels(reverse), /弧TP/)
+  const quoted = reverse.replace('图中标记：弧TP。', '请判断“弧TP”是否正确？')
+  assert.equal(reviewedArcLabels(quoted), quoted)
+  assert.match(pdfFigureCheck(ask, reverse), /PT 是半径/)
+  for (const unknown of [diagram + '另以点 R 为圆心画弧。', diagram + '另交于点 U。',
+    '点 P 为圆心，PQ 为半径画弧。另一题的两条直线交于 T。弧 PT。',
+    '以 P 为圆心，以 PQ 为半径作弧。弧 PT。', '连接 PT 和 QT，比较弧 PT、弧 QT。']) {
+    assert.equal(reviewedArcLabels(unknown), unknown)
+    assert.doesNotMatch(pdfFigureCheck(ask, unknown), /PT 是半径/)
+  }
+  assert.equal(pdfFigureCheck('先让我自己判断圆心和半径。', reviewed), pdfFigureCheck('', reviewed))
+})
+
+test('verified exercise excerpts retain the printed heading and omit solution fields', () => {
+  const heading = '随堂练习'
+  const content = '1. 两根不同的纸带分别长 10 米和 4 米。'
+  const start = Array.from(heading).length + 1
+  const source = { contentType: 'PAGE', content: heading + '\n' + content + '\n2. 另一道题。', metadata: {} }
+  const row = (patch = {}) => ({ contentType: 'TEXTBOOK_QUESTION_CARD', content,
+    metadata: { questionCard: { role: 'exercise', sourceColumn: heading, originalNumber: '1', figureRefs: [], contextQuestionRefs: [],
+      sourceSpans: [{ physicalPageNumber: 25, start, end: start + Array.from(content).length }], ...patch } } })
+  assert.equal(printedQuestion([source, row()], 25, 'exercise'), heading + '\n' + content)
+  assert.equal(printedQuestion([source, row(), row()], 25, 'exercise'), undefined)
+  for (const bad of [{ sourceColumn: '课后习题' }, { originalNumber: '2' }, { figureRefs: ['f'] }, { contextQuestionRefs: ['other'] },
+    { role: 'review' }, { sourceColumn: '' }, { sourceSpans: [] }]) {
+    assert.equal(printedQuestion([source, row(bad)], 25, 'exercise'), undefined)
+  }
+})
+
+test('reusing verified page data never reuses another learner, selection, question or changed file', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'coach-pdf-reuse-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const filePath = join(dir, 'source.pdf')
+  const doc = await PDFDocument.create()
+  const page = doc.addPage([520, 700])
+  const activities = ['First activity', '(1) Red lines', 'Second activity', '(1) Green boxes']
+  activities.forEach((line, i) =>
+    page.drawText(line, { x: 30, y: 630 - 80 * i, size: 15 }))
+  doc.addPage([520, 700]).drawText('Blue circles')
+  const bytes = Buffer.from(await doc.save())
+  await writeFile(filePath, bytes)
+  const fileHash = createHash('sha256').update(bytes).digest('hex')
+  const source = { filePath, fileName: 'Exercises', fileSizeBytes: bytes.length, fileHash }
+  const key = 'book-1-5-' + fileHash
+  const [book, again] = await Promise.all([verifiedBookPdf(7, key, source), verifiedBookPdf(7, key, source)])
+  const other = await verifiedBookPdf(8, key, source)
+  assert.equal(again.pageCacheKey, book.pageCacheKey)
+  assert.notEqual(other.pageCacheKey, book.pageCacheKey)
+  const [first, second] = await Promise.all([
+    pdfPageMaterial(book, 1, undefined, '“First activity”第一个问题'),
+    pdfPageMaterial(again, 1, undefined, '“Second activity”第一个问题'),
+  ])
+  assert.equal(first.image, second.image)
+  assert.match(first.text, /Red lines/)
+  assert.doesNotMatch(first.text, /Green boxes/)
+  assert.match((await pdfPageMaterial(book, 1, undefined, '第一个问题')).text, /多个相同题号/)
+  assert.match(second.text, /Green boxes/)
+  assert.doesNotMatch(second.text, /Red lines/)
+  assert.notEqual((await pdfPageMaterial(other, 1, undefined, '下一步')).image, first.image)
+  const crop = await pdfPageMaterial(book, 1, [0, 0, 9500, 2800], '只看这里')
+  assert.notEqual(crop.image, first.image)
+  assert.doesNotMatch(crop.text, /Green boxes/)
+  const here = pdfTarget(url + '#page=1')
+  const region = pdfTarget(url + '#page=1&box=0,0,9500,2800')
+  let calls = 0
+  const read = async () => 'observed-' + ++calls
+  await assert.rejects(readPdfQuestion(book, here, '初次', async () => { throw new Error('failed') }), /failed/)
+  assert.match(await readPdfQuestion(book, here, '初次', read), /observed-1/)
+  assert.match(await readPdfQuestion(again, here, '为什么', read), /observed-1/)
+  assert.match(await readPdfQuestion(other, here, '再说说', read), /observed-2/)
+  assert.match(await readPdfQuestion(book, region, '这部分', read), /observed-3/)
+  assert.match(await readPdfQuestion(book, region, '再问', read), /observed-3/)
+  assert.match(await readPdfQuestion(book, pdfTarget(url + '#page=2'), '另一页', read), /observed-4/)
+  const changed = Buffer.from(bytes)
+  changed[changed.length - 1] ^= 1
+  await writeFile(filePath, changed)
+  await assert.rejects(verifiedBookPdf(7, key, source), /原件与教材版本不符/)
+  await writeFile(filePath, bytes)
+  const restored = await verifiedBookPdf(7, key, source)
+  assert.notEqual(restored.pageCacheKey, book.pageCacheKey)
+  assert.match(await readPdfQuestion(restored, here, '重新核对', read), /observed-5/)
+})
+
 test('a pale single-pixel trim line is blank, but a faint mark in the body or dark edge still needs recognition', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'coach-pdf-trim-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
@@ -128,7 +455,7 @@ test('late chapter, continuous follow-up, mixed pages, cropped pixels and incomp
   const count = 42
   const contents = Array.from({ length: count }, (_, i) => {
     const n = i + 1
-    if (n === 1) return '目录 第一章 起点 第二章 填充 第三章 木条试验 第四章 另一单元'
+    if (n === 1) return '第四章 另一单元\n复习\n活动\n实验\n练习\n第五章 其他单元'
     if (n === 2) return '第一章 干扰项。长度 220 米。'
     if (n === 3) return '第二章 图表'
     if (n === 33) return '第三章 木条试验。第一根长 5 厘米，第二根长 8 厘米。见下一页。'
@@ -175,8 +502,12 @@ test('late chapter, continuous follow-up, mixed pages, cropped pixels and incomp
     return { fileName: name, filePath, pages: await countPdfPages(filePath) }
   }
   const scan = await book('scan', 'scan')
+  assert.deepEqual(await pdfHeadings(scan), [])
+  assert.match(pdfPreview(scan, file), /read_attached_pdf/)
+  assert.equal(uploads, 0, 'neither a preview nor opening the outline sends the document for OCR')
   const noVision = async () => assert.fail('No per-page vision is needed for the searchable chapter')
   const chapter = await readPdfQuestion(scan, file, '不开原页，第三章讲了什么？', noVision)
+  assert.deepEqual((await pdfHeadings(scan)).map(item => item.page), [2, 3, 33, 37])
   assert.match(chapter, /第 33 页\n第三章/)
   assert.match(chapter, /第 34 页\n接上页/)
   assert.match(chapter, /第 35 页[\s\S]+WILLOW-834/)
@@ -186,7 +517,21 @@ test('late chapter, continuous follow-up, mixed pages, cropped pixels and incomp
   assert.match(longChapter, /第 2 章首个标题在 PDF 第 3 页，下一章标题在第 33 页/)
   assert.match(longChapter, /按标题推定本章为第 3–32 页/)
   assert.doesNotMatch(longChapter, /第 32 页\n|木条试验/)
-  assert.match(chapter, /按标题推定本章为第 33–36 页/)
+  assert.match(longChapter, /第 3 页\n第二章 图表/)
+  assert.doesNotMatch(longChapter, /第 5 页\n/)
+  assert.ok(longChapter.length < 360)
+  assert.doesNotMatch(longChapter, /节选中的关键词位置/)
+  const limits = await readPdfQuestion(scan, file, '第二章到第几页结束？我先学什么？', noVision)
+  assert.match(limits, /按标题推定本章为第 3–32 页/)
+  assert.ok(limits.length < 360)
+  assert.doesNotMatch(limits, /节选中的关键词位置/)
+  const later = await readPdfQuestion(scan, file, '第三章标题是什么？请再找扇叶转动的实验编号。', noVision)
+  assert.match(later, /WILLOW-831/)
+  assert.match(later, /第 34 页/)
+  const detailed = await readPdfQuestion(scan, file, '第三章标题是什么？再核对跨页木条试验的两个编号。', noVision)
+  assert.match(detailed, /WILLOW-831[\s\S]+WILLOW-834/)
+  assert.doesNotMatch(detailed, /FROST/)
+  assert.match(chapter, /按标题推定本章为第 33–36 页，章末为 PDF 第 36 页/)
   const lastChapter = await readPdfQuestion(scan, file, '第四章讲什么？', noVision)
   assert.match(lastChapter, /第 4 章首个标题在 PDF 第 37 页，无法确定章末/)
   assert.doesNotMatch(lastChapter, /推定本章|37–42/)
@@ -205,9 +550,22 @@ test('late chapter, continuous follow-up, mixed pages, cropped pixels and incomp
   assert.match(afterAnswer, /“扇叶转动”在 PDF 第 34 页/)
   assert.doesNotMatch(locate, /在 PDF 第 17 页/)
   assert.doesNotMatch(chapter, /关键词位置/)
-  const follow = await readPdfQuestion(scan, file, '它们加起来呢？', noVision, undefined, ['第3章的木条', '第一章呢'])
+  // The tool receives a self-contained query from the coach. The student's
+  // original reply is never spliced into it by a keyword router.
+  const follow = await readPdfQuestion(scan, file, '第三章的木条', noVision)
   assert.match(follow, /WILLOW-831/)
   assert.doesNotMatch(follow, /220 米/)
+  const continuedChapter = await readPdfQuestion(scan, file, '第三章到 PDF 第几页结束？我得先认识哪种三角形？', noVision)
+  assert.match(continuedChapter, /按标题推定本章为第 33–36 页/)
+  assert.match(continuedChapter, /第三章 木条试验/)
+  assert.doesNotMatch(continuedChapter, /220 米|FROST/)
+  assert.ok(continuedChapter.length < 2400)
+  const nextScope = await readPdfQuestion(scan, file, '第二章到第几页结束？', noVision)
+  assert.match(nextScope, /推定本章为第 3–32 页/)
+  assert.doesNotMatch(nextScope, /WILLOW|220 米/)
+  const continuedContent = await readPdfQuestion(scan, file, '第三章的实验编号是多少？请标出跨页位置。', noVision)
+  assert.match(continuedContent, /WILLOW-831/)
+  assert.doesNotMatch(continuedContent, /220 米|FROST/)
   await assert.rejects(readPdfQuestion(scan, file, '第三章', noVision, AbortSignal.abort()), { name: 'AbortError' })
   assert.equal(uploads, 1)
   await assert.rejects(readPdfQuestion(scan, file, '第十一章', noVision), /未能定位/)
@@ -229,7 +587,7 @@ test('late chapter, continuous follow-up, mixed pages, cropped pixels and incomp
   const range = await readPdfQuestion(scan, file, '第33至34页有何联系', vision)
   assert.match(range, /第 33 页原页识别内容：\nvisual-1/)
   assert.match(range, /第 34 页原页识别内容：\nvisual-2/)
-  const continued = await readPdfQuestion(scan, file, '继续', noVision, undefined, ['PDF 第 34 页', '第一章'])
+  const continued = await readPdfQuestion(scan, file, 'PDF 第 34 页', noVision)
   assert.match(continued, /第 34 页原页识别内容：\nvisual-2/)
   assert.doesNotMatch(continued, /visual-1|220 米/)
   const selection = pdfTarget(url + '#page=34&box=0,0,5000,5000')
