@@ -1,6 +1,6 @@
 import { computed, h, render, type ComputedRef, type ObjectDirective } from 'vue'
 import { scoreCells } from '../../utils/coachData'
-import { compileScene } from '../../utils/coachScene'
+import { compileScene, matchesMotionReading } from '../../utils/coachScene'
 import CoachScene from '../../components/student/CoachScene.vue'
 
 // Per page and per message object, never by a saved ID or by the text alone.
@@ -224,14 +224,22 @@ function arrangeSections(root: HTMLElement) {
   root.querySelectorAll('.xy-line').forEach(markMonthGaps)
   // Only explicitly optional, self-contained prose. Never hide arbitrary following content.
   for (const heading of root.querySelectorAll(':scope > :is(h3,h4)')) {
-    if (!heading.previousElementSibling || !optionalSection.test(heading.textContent?.trim() || '')) continue
+    const previous = heading.previousElementSibling
+    if (!previous) continue
+    const title = heading.textContent?.trim() || ''
+    const limit = previous.previousElementSibling
+    const sceneSource = heading.matches('h4') && title === '查看 AI 原讲解（可能有误）'
+      && previous.querySelector(':scope > .coach-scene') && limit?.matches('p')
+      && matchesMotionReading(previous.getAttribute('data-coach-scene') || '',
+        limit.previousElementSibling?.textContent || '', limit.textContent || '')
+    if (!sceneSource && !optionalSection.test(title)) continue
     const paragraphs: Element[] = []
     let next = heading.nextElementSibling
     while (next?.matches('p')) {
       paragraphs.push(next)
       next = next.nextElementSibling
     }
-    if (!paragraphs.length || (next && !next.matches('h1,h2,h3,h4'))) continue
+    if (!paragraphs.length || (next && (sceneSource || !next.matches('h1,h2,h3,h4')))) continue
     const details = document.createElement('details')
     details.className = 'answer-step'
     const summary = document.createElement('summary')

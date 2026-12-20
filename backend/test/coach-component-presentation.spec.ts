@@ -483,9 +483,22 @@ test('桌面通用画布只对声明能力且通过路由核验的两种教练�
   const agent = await wrong.service.prepareConversationAgent({ mode:'explain', componentVersion:versionWithFigures,
     messages: [{ role:'user', content:question }] })
   assert.ok(agent)
-  await consume(wrong.service.runConversationAgent(agent, { runId:'figures', signal:new AbortController().signal,
-    assertActive:async () => {}, execute:async () => { throw new Error('模型未要求调用工具') } }))
-  assert.match(String(wrong.port.requests.at(-1)!.messages[0].content), /draw_interactive_scene/)
+  // A verified desktop agent can choose text even when a canvas is available.
+  let requests = 0
+  wrong.port.stream = async function* (request) {
+    assert.equal(++requests, 1)
+    assert.equal(request.toolChoice, 'required')
+    assert.equal(request.messages.at(-1)!.content, question)
+    assert.match(String(request.messages[0].content), /draw_interactive_scene/)
+    yield { model: 'fixture', content: '', finishReason: 'tool_calls', toolCallDeltas: [{ index: 0, id: 'text',
+      function: { name: 'reply_in_text', arguments: '{"text":"先看条件。"}' } }] }
+  }
+  const events: CoachAgentEvent[] = []
+  for await (const event of wrong.service.runConversationAgent(agent, { runId: 'figures', signal: new AbortController().signal,
+    assertActive: async () => {}, execute: async () => assert.fail() })) events.push(event)
+  assert.equal(requests, 1)
+  assert.deepEqual(events.map(event => event.type), ['text_delta', 'completed'])
+  assert.deepEqual(events[0], { type: 'text_delta', text: '先看条件。' })
 }))
 
 // The agent may send a complete illustrated explanation in one tool call.
@@ -501,18 +514,29 @@ test('双教练画布是可选的最终答复，新旧客户端和只提示互�
   ] as const) {
     const agent = await service.prepareConversationAgent({ mode, componentVersion, hintOnly, messages: [prompt] })
     assert.ok(agent)
-    await consume(service.runConversationAgent(agent, { runId: 'desktop', execute: async () => assert.fail() }))
+    const result = consume(service.runConversationAgent(agent, { runId: 'desktop', execute: async () => assert.fail() }))
+    // The fixture always returns bare content. Only an active choice requires one named function.
+    if (enabled) await assert.rejects(result, /不完整/)
+    else await result
     const request = port.requests.at(-1)!
     assert.equal(request.messages.at(-1)!.content, question)
     assert.equal(request.tools?.filter(t => t.function.name === 'draw_interactive_scene').length ?? 0, Number(enabled))
+    assert.equal(request.tools?.filter(t => t.function.name === 'reply_in_text').length ?? 0, Number(enabled))
+    assert.equal(request.toolChoice, enabled ? 'required' : hintOnly ? undefined : 'auto')
     assert.equal(String(request.messages[0].content).includes('draw_interactive_scene'), enabled)
     assert.doesNotMatch(String(request.messages[0].content), /xy1-scene-inline/)
     const system = String(request.messages[0].content)
     if (enabled) {
-      assert.equal(request.toolChoice, 'auto')
+      assert.match(system, /reply_in_text/)
       assert.ok(!system.includes('自主决定直接回复或调用 present_learning_ui'))
       assert.match(system, /静态数学图形使用 math 块/)
+      const decision = system.indexOf('draw_interactive_scene')
+      assert.ok(decision > system.indexOf('静态数学图形使用 math 块'))
+      assert.ok(system.includes('[xy1-check]') && decision > system.indexOf('[xy1-check]'))
+      assert.ok(system.includes('先选讲解方式') && system.includes('直接回答'))
       const draw = request.tools?.find(t => t.function.name === 'draw_interactive_scene')
+      assert.match(JSON.stringify(draw?.function.parameters), /vertical_circle/)
+      assert.doesNotMatch(JSON.stringify(draw), /摩天轮|座舱/)
       const sample = draw?.function.description?.split('参数示例：')[1]
       assert.ok(sample && sceneAnswer(sample, '')?.includes('[xy1-scene-inline]'))
       assert.equal(system.split('draw_interactive_scene').length, 2)
@@ -521,6 +545,54 @@ test('双教练画布是可选的最终答复，新旧客户端和只提示互�
       assert.match(system, /自主决定直接回复或调用 present_learning_ui/)
     }
     if (hintOnly) assert.equal(request.tools, undefined)
+  }
+}))
+
+test('错题讲解选择文字时保留原文分片，不写工具回执或再次调用', () => usingFlags(true, true, async () => {
+  const { service, port } = wrongService()
+  const agent = await service.prepareConversationAgent({ mode: 'explain', componentVersion: figuresVersion,
+    messages: [{ role: 'user', content: '为什么这一步不成立？' }] })
+  assert.ok(agent)
+  let requests = 0
+  port.stream = async function* (request) {
+    assert.equal(++requests, 1)
+    assert.equal(request.toolChoice, 'required')
+    yield { model: 'fixture', content: '', toolCallDeltas: [{ index: 0, id: 't', function: { name: 'reply_in_text', arguments: '{"text":"先看条件。' } }] }
+    yield { content: '', toolCallDeltas: [{ index: 0, function: { arguments: '\\n再看 $a^2$。"}' } }], finishReason: 'tool_calls' }
+  }
+  const events: CoachAgentEvent[] = []
+  for await (const event of service.runConversationAgent(agent, { runId: 'desktop', execute: async () => assert.fail() })) events.push(event)
+  const content = '先看条件。\n再看 $a^2$。'
+  assert.deepEqual(events, [{ type: 'text_delta', text: '先看条件。' }, { type: 'text_delta', text: '\n再看 $a^2$。' },
+    { type: 'completed', content, waiting: false, messages: [{ role: 'assistant', content }] }])
+  assert.equal(requests, 1)
+}))
+
+test('错题文字终答不能以损坏题卡触发补写，原有合规题卡仍然有效', () => usingFlags(true, true, async () => {
+  const { service, port } = wrongService()
+  const agent = await service.prepareConversationAgent({ mode: 'explain', componentVersion: figuresVersion,
+    messages: [{ role: 'user', content: '我能自己试一道吗？' }] })
+  assert.ok(agent)
+  for (const complete of [false, true]) {
+    let requests = 0
+    const text = '试一下。\n[AI_COACH_QUESTION]' + (complete ? '{"id":"t1","type":"open","stem":"谈谈你的理由。"}[/AI_COACH_QUESTION]' : '{')
+    port.stream = async function* () {
+      assert.equal(++requests, 1)
+      const raw = JSON.stringify({ text })
+      for (const [i, part] of [raw.slice(0, 20), raw.slice(20)].entries()) {
+        yield { model: 'fixture', content: '', toolCallDeltas: [{ index: 0, id: 't', function: {
+          name: i ? '' : 'reply_in_text', arguments: part } }] }
+      }
+      yield { content: '', finishReason: 'tool_calls' }
+    }
+    const stream = service.runConversationAgent(agent, { runId: 'desktop', execute: async () => assert.fail() })
+    const deltas: string[] = []
+    const drain = async () => { for await (const event of stream) if (event.type === 'text_delta') deltas.push(event.text) }
+    if (complete) await drain()
+    else await assert.rejects(drain(), /不完整/)
+    assert.equal(deltas.join(''), complete ? text : '试一下。\n')
+    assert.ok(!deltas[0].includes('[AI_'))
+    assert.equal(requests, 1)
   }
 }))
 
@@ -533,7 +605,7 @@ test('绘图工具增量收齐后一次返回模型原文与可重建画布；�
     let requests = 0
     port.stream = async function* (request) {
       assert.equal(++requests, 1)
-      assert.equal(request.toolChoice, 'auto')
+      assert.equal(request.toolChoice, 'required')
       assert.ok(request.tools?.some(tool => tool.function.name === 'draw_interactive_scene'))
       const args = JSON.stringify({ ...base, ...changes })
       yield { model: 'fixture', content: prefix, toolCallDeltas: [{ index: 0, id: 'demo', function: { name: 'draw_interactive_', arguments: args.slice(0, 7) } }] }
@@ -580,6 +652,8 @@ test('拒图、提示或已输出正文后续写，出站工具与说明同时�
     port.stream = async function* (request) {
       assert.equal(++requests, 1)
       assert.ok(!request.tools?.some(t => t.function.name === 'draw_interactive_scene'))
+      assert.ok(!request.tools?.some(t => t.function.name === 'reply_in_text'))
+      assert.notEqual(request.toolChoice, 'required')
       assert.doesNotMatch(String(request.messages[0].content), /draw_interactive_scene/)
       yield { model: 'fixture', content: '', toolCallDeltas: [{ index: 0, id: 'unexpected', function: { name: 'draw_interactive_scene', arguments: '{}' } }] }
       yield { content: '', finishReason: 'tool_calls' }

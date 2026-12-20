@@ -67,7 +67,7 @@ renderer.core.ruler.after('inline', 'coach_reply_text', state => {
         // Each short inline formula expands to a long temporary marker. Count
         // it as one symbol at the live edge, then restore the untouched token.
         // After closing punctuation preview Chinese emphasis, without hiding powers such as (x+1)**n.
-        const preview = raw.replace(/(^|[\s\p{Script=Han}，。！：；、（]|[\p{Pe}\p{Pf}](?=\*{1,2}(?:$|[\p{Script=Han}“])))\*(?:\*(?:([\p{L}\p{N}“][^*\x60<>\\\n]{0,511})\*?)?)?$/u,
+        const preview = raw.replace(/(^|[\s\p{Script=Han}，。！：；、（“‘—]|[\p{Pe}\p{Pf}](?=\*{1,2}(?:$|[\p{Script=Han}“])))\*(?:\*(?:([\p{L}\p{N}“][^*\x60<>\\\n]{0,511})\*?)?)?$/u,
           (full: string, boundary: string, phrase = '') => {
             const length = phrase.replace(/XY_MATH_EXPRESSION_(\d+)/g,
               (marker: string, i: string) => Number(i) < Number(state.env?.formulaCount) ? 'x' : marker).length
