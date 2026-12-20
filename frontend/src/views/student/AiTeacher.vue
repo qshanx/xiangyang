@@ -2268,7 +2268,7 @@ function scrollToBottom(force: boolean) {
 // ─── Platform-owned rich teaching content renderer ───
 const ordinaryCoach = () => route.name === 'StudentAiTeacher' && !isVocabularyDemoPreview
 const components = useCoachComponents('learning', ordinaryCoach)
-type MessageText = { role: string; content: string; contentType?: string; streaming?: boolean }
+type MessageText = { role: string; content: string; agentUi?: unknown; contentType?: string; streaming?: boolean }
 const messageHtml = desktopMessageHtml<MessageText>(() => ordinaryCoach() && !isHistoryMobile.value,
   (message, previous) => message.role === 'assistant'
     ? renderMarkdown(message, previous)
@@ -2278,7 +2278,7 @@ function renderMarkdown(message: MessageText, previous?: MessageText, agentText?
   const autoLayout = !isHistoryMobile.value && !message.contentType?.startsWith('process_')
     && !message.content.includes('[AI_COACH_QUESTION]')
   return renderCoachMarkdown(markdown, { enabled: components.enabled.value, streaming: message.streaming, autoLayout, repairCoachBold: true,
-    fullReply: agentText === undefined ? undefined : message.content,
+    fullReply: agentText === undefined ? undefined : message.content, agentUi: message.agentUi,
     input: previous?.role === 'user' ? previous.content : undefined })
 }
 
@@ -3141,7 +3141,7 @@ async function sendMessage(edited?: { content: string; attachments: any[]; agent
   try {
     // Capability negotiation belongs to the original request. A resumed stream
     // cannot query its disposed page; the server still checks the grant on use.
-    const originalHeaders = components.headers()
+    const originalHeaders = components.headers(!isHistoryMobile.value)
     const msg = await sendChatTurn({
       requestId: traceId,
       signal: ordinary?.signal ?? operation.signal,

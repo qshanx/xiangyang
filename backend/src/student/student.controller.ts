@@ -584,7 +584,7 @@ export class StudentController {
       },
       conversationRef: `student-v1:${id}`,
       content: dto.content,
-      ...coachComponentRequest(req.user.id, req.headers?.['x-coach-components']),
+      ...coachComponentRequest(req.user.id, req.headers?.['x-coach-components'], req.headers?.['x-coach-figures']),
       ...(dto.agentUiVersion ? { agentUiVersion: dto.agentUiVersion } : {}),
       ...(dto.agentSubmission ? { agentSubmission: dto.agentSubmission } : {}),
       studentName: req.user.name,

@@ -20,6 +20,56 @@ export function decodeCoachBoxPlot(value: unknown): CoachBoxPlot | null {
 /** Portable wire contract shared by the business owner and Vue. No runtime service imports. */
 export const COACH_AGENT_UI_VERSION = 2 as const
 export const COACH_COMPONENT_VERSION = '03c-components-v1' as const
+export const COACH_SCENE_VERSION = 'scene-v1' as const
+export const COACH_COMPONENTS_WITH_FIGURES = `${COACH_COMPONENT_VERSION}+${COACH_SCENE_VERSION}` as const
+
+export const declineGraphics = /(?:不(?:想)?(?:看|画|显示|展示)(?:任何|这[种幅张])?图|(?:不要|不用|别|无需|不需要|禁止|取消)[^，。；\n]{0,12}(?:图|指标|卡片))/
+export const onlyTable = /只(?:要|需要?|用|给我?|显示|保留|做|输出|想看)(?:一张|一个)?表/
+
+// This only limits presentation. The server owns teaching intent and disclosure.
+export function prefersPlain(input: string) {
+  const text = input.replace(/\s+/g, '')
+  if (/(?<!不要|不用|别|无需|不必|不)只(?:用|回|要|给我?)(?:纯?文字|纯文本|一句话?)|(?:不要|不用|别|无需|不需要|不想要?)(?:再)?(?:使用|用|做|生成|给我)?(?:任何)?表格/.test(text)) return true
+  for (const part of text.split(/[，,。.!！?？；;：:]/).reverse()) {
+    if (/(?:不要|不用|不需要|不想要?|不必|别|无需|不是要|没(?:有)?让|不(?=给))[^提示]{0,12}提示/.test(part)) return false
+    if (/(?:不要|别|不用|无需)(?:直接)?(?:告诉|说出?|给|透露)我?(?:最终)?答案/.test(part)
+      || /(?:给我[^提示]{0,20}|给(?:一?[点个些]点?)?(?:小|思路)?|只(?:需)?要(?:一[个点条])?(?:小|简短的?)?|一点|能|请|只|^)提示(?:我)?(?:一下|下|当前这?一步|这一步|下一步)?(?:吧|呀|呢|吗|就好|就行|即可|就可以了?|可以吗)?$/.test(part)) return true
+  }
+  return false
+}
+
+// Negative intent can remove a capability. No keywords grant a drawing.
+export function coachReplyVersion(version: string | undefined, input: string, suppress = false) {
+  if (version !== COACH_COMPONENTS_WITH_FIGURES) return version
+  return suppress || prefersPlain(input) || declineGraphics.test(input) || onlyTable.test(input)
+    ? COACH_COMPONENT_VERSION : version
+}
+
+// Reserved scene definitions are single-line metadata. An Agent can split
+// even the marker itself. Keep original offsets while hiding only the broken
+// definition and its JSON continuation. Speech skips every declaration,
+// including complete ones with English captions.
+export function maskSceneDeclarations(content: string, target: readonly number[] | 'speech') {
+  if (!content.includes('[xy1-scene-inline]')) return content
+  const jsonLine = /^\s*(?:["'{}\[\],]|(?:-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)\s*(?:[,\]}]|$))/
+  let fence = '', continuation = false
+  return content.replace(/[^\n]+/g, (line, start: number) => {
+    if (fence) {
+      if (line.trim().length >= fence.length && [...line.trim()].every(c => c === fence[0])) fence = ''
+      return line
+    }
+    fence = /^ {0,3}(\x60{3,}|~{3,})/.exec(line)?.[1] || ''
+    if (/^ {0,3}\[xy1-scene-inline\]:\s*#xy/.test(line)) {
+      continuation = !/}\s*'\s*$/.test(line)
+      if (target !== 'speech' && !continuation && !target.some(i => i > start && i < start + line.length)) return line
+    } else {
+      continuation = continuation && jsonLine.test(line)
+      if (!continuation) return line
+      if (/'\s*$/.test(line)) continuation = false
+    }
+    return ' '.repeat(line.length)
+  })
+}
 
 export const COACH_COMPONENT_REFRESH_MS = 60_000 as const
 

@@ -64,10 +64,10 @@ export function useCoachComponents(coach: CoachCheckKind, ordinary: () => boolea
     reset()
   })
 
-  async function headers() {
+  async function headers(desktop = false) {
     if (enabled.value || pending) await refresh()
     if (!current()) throw new DOMException('登录状态已变化，请重新进入。', 'AbortError')
-    return componentHeaders(enabled.value && ordinary() && available(coach))
+    return componentHeaders(enabled.value && ordinary() && available(coach), desktop)
   }
   return { enabled, headers }
 }

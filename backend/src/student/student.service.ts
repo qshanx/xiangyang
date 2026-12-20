@@ -13,17 +13,17 @@ import { StudentReportTool, reportAttachment } from './student-report-tool'
 import { ConversationContext, buildConversationPrompt, conversationActivity, consecutivePdfQuestions, recentCoachMessages, type CoachImageRecognition } from '../rag/conversation-context'
 import { CoachTextbookContext, snapshotReadMode, textbookNotReadyNotice, type TextbookRead } from '../rag/coach-textbook-context'
 import { AI_COACH_INTERACTIVE_QUESTION_PROMPT, AI_COACH_AGENT_INTERACTIVE_QUESTION_PROMPT } from '../rag/ai-learning-coach.prompt'
-import { agentComponentRoutes, componentRules, withComponentRules } from '../rag/coach-component.prompt'
+import { agentComponentRoutes, componentRules, offersSceneTool, withComponentRules } from '../rag/coach-component.prompt'
 import { presentationPlan, TEACHING_PRESENTATION_RULES } from '../rag/teaching-presentation.prompt'
 import { CHAT_COMPLETION_PORT, type ChatCompletionPort, type ChatCompletionMessage, type ChatCompletionRequest } from '../learning-core/ports/chat-completion.port'
 import { CoachAgentRunner } from '../learning-core/coach-agent/coach-agent-runner'
-import { COACH_UI_TOOL, COACH_SEARCH_TOOL } from '../learning-core/coach-agent/coach-agent-tools'
+import { COACH_UI_TOOL, COACH_SEARCH_TOOL, COACH_SCENE_TOOL } from '../learning-core/coach-agent/coach-agent-tools'
 import { modelAgentFingerprint, readVerifiedCoachAgentBinding, sameCoachAgentBinding, type CoachAgentBinding } from '../learning-core/coach-agent/coach-agent-capability'
 import { ChatCompletionError } from '../learning-core/ports/chat-completion.port'
 import { probeCoachAgentCapability } from '../ai-models/coach-agent-capability-probe'
 import { canReuseCoachHistory, coachAgentHistory, coachAgentText, createAgentPresentation, newCoachAgentState, publicCoachAgentMessage, publicCoachAgentUi, readAgentSubmission, readCoachAgentState, restoredCoachTextbook, submissionFingerprint, supportsCoachAgentUi } from './coach-agent-state'
 import { coachModelCitation, coachSelfAssessment, coachMaterialRules, coachReportTool, missingMaterialAnswer, StudentCoachAgentOwner } from './student-coach-agent'
-import { coachUiAnswerableBlocks, coachUiSubmissionAnswers, isCoachUiVersion, type CoachAgentUi, type CoachAgentUiUpdate, type CoachUiInput } from '../learning-core/public/v1/coach-agent-ui'
+import { coachReplyVersion, coachUiAnswerableBlocks, coachUiSubmissionAnswers, isCoachUiVersion, type CoachAgentUi, type CoachAgentUiUpdate, type CoachUiInput } from '../learning-core/public/v1/coach-agent-ui'
 import { Injectable, Inject, NotFoundException, BadRequestException, ConflictException, HttpException, Logger, Optional } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 import { createHash, randomUUID } from 'crypto'
@@ -93,9 +93,13 @@ type LearningUnitMessageDto = SendMessageDto & {
   [submittedAgentUi]?: CoachAgentUiUpdate[]
 }
 
+function learningComponents(dto: LearningUnitMessageDto) {
+  return coachReplyVersion(dto.componentVersion, dto.content, !!dto.agentSubmission || !!dto.taskRef || !!dto.contentScope)
+}
+
 function learningPresentation(dto: LearningUnitMessageDto) {
   if (dto.taskRef || dto.contentScope) return undefined
-  return presentationPlan(dto.learningMode ? 'learning-teaching' : 'learning-chat', false, dto.componentVersion)
+  return presentationPlan(dto.learningMode ? 'learning-teaching' : 'learning-chat', false, learningComponents(dto))
 }
 
 // Agent retries stay inside the independently verified binding. A plain retry
@@ -3462,7 +3466,7 @@ async *streamMessage(
     // A resumed tool run can lose presentation capability, but cannot gain it.
     // Keep the original teaching snapshot regardless of the reconnecting client.
     const plan = !initial.materialContext || (dto.componentVersion && dto.componentVersion === initial.componentVersion)
-      ? presentationPlan('learning-agent', false, dto.componentVersion) : undefined
+      ? presentationPlan('learning-agent', false, learningComponents(dto)) : undefined
     let extra = plan?.componentVersion ? componentRules(plan, agentComponentRoutes(binding)) : ''
     if (extra) initial.componentVersion = plan?.componentVersion
     initial.materialContext ??= {
@@ -3632,13 +3636,17 @@ async *streamMessage(
     const port = this.agentChat!
     let activeRevision = routeRevision
     // Keep the teaching snapshot immutable. A new revision can lose the optional capability.
-    const routedRequest = (request: ChatCompletionRequest): ChatCompletionRequest => ({
-      ...request, expectedRouteRevision: activeRevision,
-      // Teaching takes precedence over optional formatting examples, including
-      // when a refreshed route has lost its component capability.
-      messages: [{ role: 'system', content: coachMaterialRules + '\n\n'
-        + withComponentRules(String(request.messages[0].content), extra) }, ...request.messages.slice(1)],
-    })
+    const routedRequest = (request: ChatCompletionRequest): ChatCompletionRequest => {
+      const withdrawn = !extra && request.tools?.some(tool => tool.function.name === COACH_SCENE_TOOL.name)
+      return {
+        ...request, expectedRouteRevision: activeRevision,
+        ...(withdrawn ? { tools: request.tools?.filter(tool => tool.function.name !== COACH_SCENE_TOOL.name) } : {}),
+        // Teaching takes precedence over optional formatting examples. Drop the
+        // scene instruction and tool together when a refreshed route loses access.
+        messages: [{ role: 'system', content: coachMaterialRules + '\n\n'
+          + withComponentRules(String((withdrawn ? messages : request.messages)[0].content), extra) }, ...request.messages.slice(1)],
+      }
+    }
     const refreshRoute = (signal?: AbortSignal) => this.refreshStaleAgentRoute(binding, !!dto.attachments?.some(item => item.type === 'image'), signal)
     const receiptTrace = model.modelAlias === 'gpt-6-2-sol' && coachLatencyTrace(evidenceContext?.requestId) ? evidenceContext.requestId : undefined
     const gatewayStream = (request: ChatCompletionRequest) => {
@@ -3684,6 +3692,7 @@ async *streamMessage(
     let reportResult: Awaited<ReturnType<StudentReportTool['route']>> | undefined
     const resumed = savedWaiting ? (async function* () { yield { type: 'completed' as const, content: process.resumeContent!, waiting: true } })()
       : new CoachAgentRunner({ complete: request => port.complete(request), stream: scopedStream }).run({ runId, modelAlias: model.modelAlias, routeRevision, actualModel, messages, initialContent: process.resumeContent ?? textbookOpening,
+      allowScene: () => !fixedTextbookEvidence && !initial.ui.presentations.length && offersSceneTool(plan, extra),
       tools: [COACH_UI_TOOL, ...materialTools, ...(report ? [coachReportTool] : [])], maxTokens: Math.min(model.maxTokens, 8000), signal, allowLongStreaming: true,
       assertActive: activeSignal => owner.assertActive(activeSignal),
       execute: async call => {

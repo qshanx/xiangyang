@@ -9,7 +9,7 @@ export function requestsCoachHint(stage: unknown, text: string) {
   // "不要告诉我答案" qualifies a hint, it does not negate it.
   const parts = request.replace(/(?:但|也)?(?:不要|别|不用|无需)(?:直接)?(?:告诉|说出?|给|透露)我?答案/g, '，').split(/[，,。.!！?？；;：:]/).filter(Boolean)
   const declinesHint = /(?:不要|不用|不需要|不想要?|不必|别|无需|不是要|没(?:有)?让|不(?=给))(?:让你|你)?(?:再|只)?(?:给我?)?[^提示]{0,12}提示/
-  const asksHint = /(?:给我[^提示]*|给(?:一?[点个些]点?)?(?:小|思路)?|只(?:需)?要|一点|能|请|只|^)提示(?:我)?(?:一下|下)?(?:吧|呀|呢|吗|就好|就行|即可|就可以了?|可以吗)?$/
+  const asksHint = /(?:给我[^提示]*|给(?:一?[点个些]点?)?(?:小|思路)?|只(?:需)?要(?:一[个点条])?(?:小|简短的?)?|一点|能|请|只|^)提示(?:我)?(?:一下|下)?(?:吧|呀|呢|吗|就好|就行|即可|就可以了?|可以吗)?$/
   for (const part of parts.reverse()) {
     if (declinesHint.test(part)) return false
     if (asksHint.test(part) || /^(?:请)?只提示(?:当前这?一步|这一步|下一步)$/.test(part)) return true

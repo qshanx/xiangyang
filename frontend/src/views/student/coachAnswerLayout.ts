@@ -1,5 +1,7 @@
-import { computed, type ComputedRef, type ObjectDirective } from 'vue'
+import { computed, h, render, type ComputedRef, type ObjectDirective } from 'vue'
 import { scoreCells } from '../../utils/coachData'
+import { compileScene } from '../../utils/coachScene'
+import CoachScene from '../../components/student/CoachScene.vue'
 
 // Per page and per message object, never by a saved ID or by the text alone.
 // Vue tracks the text, stream state and component grant inside render. Prepending
@@ -419,10 +421,27 @@ function enableDesktop(container: HTMLElement) {
     for (const update of updates) update?.()
   })
   resize.observe(container)
+  // Vue replaces completed Markdown via v-html. Dispose the nested renderer on
+  // replacement, permission withdrawal, route exit and switching to compact view.
+  const figures = new Set<HTMLElement>()
+  function detachFigures() {
+    for (const slot of figures) {
+      if (container.contains(slot)) continue
+      render(null, slot)
+      figures.delete(slot)
+    }
+  }
   function enhance(root: HTMLElement) {
     if (root.closest('[data-status]:not([data-status="complete"])')) return
     // Keep literal controls in untrusted or fallback examples completely inert.
     if (/<(?:button|form|input|select|textarea|iframe|script)\b/i.test(root.textContent || '')) return
+    for (const slot of root.querySelectorAll<HTMLElement>(':scope > [data-coach-scene]')) {
+      if (figures.has(slot)) continue
+      const scene = compileScene(slot.dataset.coachScene!)
+      if (!scene) continue
+      figures.add(slot)
+      render(h(CoachScene, { scene }), slot)
+    }
     arrangeSections(root)
     root.querySelectorAll<HTMLTableElement>(':scope > table').forEach(table => enhanceTable(table, resize))
     if (garden?.dataset.studentStyle === 'smart-blue' && root.matches('.coach-reading .assistant .coach-prose')) {
@@ -437,7 +456,10 @@ function enableDesktop(container: HTMLElement) {
   scan(container)
   const observer = new MutationObserver(records => {
     const changed = new Set<Element>()
+    let affectsLayout = false
     for (const record of records) {
+      if (record.target instanceof Element && record.target.closest('[data-coach-scene]')) continue
+      affectsLayout = true
       if (record.target === garden) {
         restoreReadingStyle(container)
         changed.add(container)
@@ -452,6 +474,8 @@ function enableDesktop(container: HTMLElement) {
         node.querySelectorAll('table,.answer-term').forEach(item => resize.unobserve(item))
       })
     }
+    if (!affectsLayout) return
+    if (figures.size) detachFigures()
     changed.forEach(node => { if (container.contains(node)) scan(node) })
     // The scroll box can stay the same size while the answer grows below it.
     if (!jumpFrame) jumpFrame = requestAnimationFrame(() => {
@@ -468,6 +492,8 @@ function enableDesktop(container: HTMLElement) {
     delete container.dataset.readingHistory
     observer.disconnect()
     resize.disconnect()
+    for (const slot of figures) render(null, slot)
+    figures.clear()
     delete container.dataset.answerDesktop
     restoreReadingStyle(container)
     container.querySelectorAll('.answer-table, .answer-gap, .answer-step, .answer-pair, .answer-sum').forEach(node => {

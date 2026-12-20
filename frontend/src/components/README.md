@@ -126,6 +126,12 @@ v2 每个呈现使用一个原生 form，所有可答块填写完整后一次提
 
 `coach-agent-owner.browser.integration.spec.mjs` 另走实际 Controller、业务 owner 与隔离 PostgreSQL，先确认流完成、数据库终态和回答身份，再刷新回读收据；身份与模型为合成夹具，不覆盖完整 Nest Guard/ValidationPipe。诊断日志和可审阅截图见[本地验证记录](../../../docs/acceptance/2026-10-23-issue1082-local-agent.md)。
 
+## CoachScene · 电脑端通用交互画布
+
+[CoachScene.vue](student/CoachScene.vue) 由 [coachAnswerLayout.ts](../views/student/coachAnswerLayout.ts) 挂载到普通 V1 与错题单题的已完成讲解。模型可直接给出声明，或在 Agent 流中选择一次完成图文答复的工具。[compileScene](../../../backend/src/learning-core/coach-agent/diagram/coachScene.ts) 校验变量、算式和图元，[projectView](../utils/coachSceneLayout.ts) 决定视口与静态轨迹。页面不改写模型的数学解释。资格、字段与回退见[教练只读呈现扩展](../../../CONTRACT.md#教练只读呈现扩展)。
+
+场景只在本地响应播放、拖动、键盘和标记，不自动播放或发网络请求。重进按模型给出的初始参数显示。浏览器回归见 `ai-coach-natural-layout.browser.integration.spec.mjs`。
+
 ## CoachQuestionAnswer：共享题卡输入
 
 源码：[student/CoachQuestionAnswer.vue](student/CoachQuestionAnswer.vue)。生产消费者：`AiTeacher.vue`、`WrongQuestionCoach.vue`、`PhotoSessionCoach.vue`；`WrongQuestionLearningHistory.vue` 只读展示。

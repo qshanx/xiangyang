@@ -3,9 +3,10 @@ import { test } from 'node:test'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
 import { HttpChatCompletionAdapter } from '../src/learning-core/adapters/ai-gateway/http-chat-completion.adapter'
 import { InMemoryChatCompletionAdapter } from '../src/learning-core/adapters/in-memory/in-memory-chat-completion.adapter'
+import type { CoachAgentEvent } from '../src/learning-core/coach-agent/coach-agent-runner'
 import { modelAgentFingerprint } from '../src/learning-core/coach-agent/coach-agent-capability'
-import { COACH_COMPONENT_VERSION as version, coachComponentLifetime } from '../src/learning-core/public/v1/coach-agent-ui'
-import { componentRules } from '../src/rag/coach-component.prompt'
+import { COACH_COMPONENT_VERSION as version, COACH_COMPONENTS_WITH_FIGURES as figuresVersion, coachComponentLifetime } from '../src/learning-core/public/v1/coach-agent-ui'
+import { componentRules, offersSceneTool } from '../src/rag/coach-component.prompt'
 import { LlmService } from '../src/rag/llm.service'
 import { presentationPlan } from '../src/rag/teaching-presentation.prompt'
 import { StudentController } from '../src/student/student.controller'
@@ -433,3 +434,147 @@ test('#1500: a self-contained measurement table stays in chat even if the report
   }
   assert.equal(calls, 2)
 })
+
+test('桌面通用画布只对声明能力且通过路由核验的两种教练开放，不根据学生措辞加图', () => usingFlags(true, true, async () => {
+  const learning = Object.create(StudentController.prototype)
+  const port = new InMemoryChatCompletionAdapter({ coach: '解释' })
+  const service = new LlmService({} as any, {} as any, port)
+  const wrong = wrongService()
+  const request = (id = 1, figures: unknown = 'scene-v1') => ({
+    user: { id }, headers: { 'x-coach-components': version, 'x-coach-figures': figures },
+  })
+  const question = '为什么同一个高度会遇到两次？'
+  const controller = new StudentUploadedWrongQuestionController({
+    async learningAction(_user: number, _id: number, _body: unknown, options: { componentVersion?: string }) {
+      await consume(wrong.service.discussLearningStream({ mode: 'explain', targetKind: 'wrong-question',
+        componentVersion: options.componentVersion, messages: [{ role: 'user', content: question }] }))
+    },
+    recordConversationLatency() {},
+  } as any)
+  const response: any = { on() {}, off() {}, status() {}, setHeader() {}, write(chunk: string) { assert.doesNotMatch(chunk, /^event: error/) }, end() {} }
+  for (const [req, permitted] of [[request(), true], [request(1, 'unknown'), false], [request(1, 'function-v1'), false],
+    [request(1, ['scene-v1']), false], [request(2), false]] as const) {
+    const dto = learning.buildLearningCommand(1, { content: question }, req)
+    const presentation = presentationPlan('learning-chat', false, dto.componentVersion)
+    await consume((await service.answerWithGatewayModelStream(question, [], 'coach', 1024,
+      { rawConversation: true, richContentOutput: true, presentation })).stream)
+    const previous = wrong.port.requests.length
+    await controller.actionStream(1, req as any, { action: 'conversation_send', stage: 'explain' } as any, response)
+    assert.equal(wrong.port.requests.length, previous + 1)
+    for (const call of [port.requests.at(-1)!, wrong.port.requests.at(-1)!]) {
+      const system = String(call.messages[0].content)
+      assert.equal(system.split('[xy1-scene-inline]: #xy').length - 1, permitted ? 1 : 0)
+      assert.equal(system.includes('"type":"scene"'), permitted)
+      assert.doesNotMatch(system, /"kind":"(?:wheel|linear)"|xy1-fn-inline|同一座舱匀速|t 和 T−t/)
+      if (permitted) assert.ok(system.lastIndexOf('"type":"scene"') > system.lastIndexOf('math-diagram'))
+      assert.equal(call.messages.at(-1)!.content, question)
+    }
+    const agent = presentationPlan('learning-agent', false, dto.componentVersion)
+    assert.equal(offersSceneTool(agent, componentRules(agent, [agentRoute])), permitted)
+    assert.equal(componentRules(agent, [agentRoute, 'gateway:other']), '')
+    for (const purpose of ['wrong-map', 'wrong-guide', 'wrong-practice', 'wrong-hint'] as const) {
+      assert.doesNotMatch(componentRules(presentationPlan(purpose, false, dto.componentVersion), 'gateway:coach'), /"type":"scene"/)
+    }
+    assert.doesNotMatch(componentRules(presentationPlan('wrong-agent', false, dto.componentVersion), [agentRoute], true), /"type":"scene"/)
+    assert.equal(componentRules(presentationPlan('wrong-explain', true, dto.componentVersion), 'gateway:coach'), '')
+  }
+  const versionWithFigures = learning.buildLearningCommand(1, { content: question }, request()).componentVersion
+  const agent = await wrong.service.prepareConversationAgent({ mode:'explain', componentVersion:versionWithFigures,
+    messages: [{ role:'user', content:question }] })
+  assert.ok(agent)
+  await consume(wrong.service.runConversationAgent(agent, { runId:'figures', signal:new AbortController().signal,
+    assertActive:async () => {}, execute:async () => { throw new Error('模型未要求调用工具') } }))
+  assert.match(String(wrong.port.requests.at(-1)!.messages[0].content), /draw_interactive_scene/)
+}))
+
+// The agent may send a complete illustrated explanation in one tool call.
+// No second inference, pending UI receipt or fabricated answer is needed.
+test('双教练画布是可选的最终答复，新旧客户端和只提示互相隔离', () => usingFlags(true, true, async () => {
+  const question = '这两个量是怎么一起变化的？'
+  const prompt = { role: 'user' as const, content: question }
+  const { service, port } = wrongService()
+  for (const [mode, hintOnly, componentVersion, enabled] of [
+    ['explain', false, figuresVersion, true], ['guide', false, figuresVersion, false],
+    ['practice', false, figuresVersion, false], ['explain', true, figuresVersion, false],
+    ['explain', false, version, false], ['explain', false, undefined, false],
+  ] as const) {
+    const agent = await service.prepareConversationAgent({ mode, componentVersion, hintOnly, messages: [prompt] })
+    assert.ok(agent)
+    await consume(service.runConversationAgent(agent, { runId: 'desktop', execute: async () => assert.fail() }))
+    const request = port.requests.at(-1)!
+    assert.equal(request.messages.at(-1)!.content, question)
+    assert.equal(request.tools?.filter(t => t.function.name === 'draw_interactive_scene').length ?? 0, Number(enabled))
+    assert.equal(String(request.messages[0].content).includes('draw_interactive_scene'), enabled)
+    assert.doesNotMatch(String(request.messages[0].content), /xy1-scene-inline/)
+    if (enabled) assert.equal(request.toolChoice, 'auto')
+    if (hintOnly) assert.equal(request.tools, undefined)
+  }
+}))
+
+test('绘图工具增量收齐后一次返回模型原文与可重建画布；坏参数只保留独立讲解', () => usingFlags(true, true, async () => {
+  const { service, port } = wrongService()
+  const base = { explanation: '先观察两个量的对应关系。', observation: '试着改变起点。',
+    title: '两种变化', param: ['t', 0, 3, 1, '时间'], let: { s: 't*t' },
+    views: [{ marks: [['point', 's', 0]] }, { axes: ['时间', '位置'], marks: [['plot', 's']] }] }
+  const run = async (changes: object, finishReason = 'tool_calls', mixed = false, prefix = '') => {
+    let requests = 0
+    port.stream = async function* (request) {
+      assert.equal(++requests, 1)
+      assert.equal(request.toolChoice, 'auto')
+      assert.ok(request.tools?.some(tool => tool.function.name === 'draw_interactive_scene'))
+      const args = JSON.stringify({ ...base, ...changes })
+      yield { model: 'fixture', content: prefix, toolCallDeltas: [{ index: 0, id: 'demo', function: { name: 'draw_interactive_', arguments: args.slice(0, 7) } }] }
+      yield { content: '', toolCallDeltas: [{ index: 0, function: { name: 'scene', arguments: args.slice(7) } }] }
+      if (mixed) yield { content: '', toolCallDeltas: [{ index: 1, id: 'other', function: { name: 'present_learning_ui', arguments: '{}' } }] }
+      yield { content: '', finishReason }
+    }
+    const agent = await service.prepareConversationAgent({ mode: 'explain', componentVersion: figuresVersion,
+      messages: [{ role: 'user', content: '这两个量是怎么一起变化的？' }] })
+    assert.ok(agent)
+    const events: CoachAgentEvent[] = []
+    for await (const event of service.runConversationAgent(agent, { runId: 'desktop', execute: async () => assert.fail('不得写作答回执') })) events.push(event)
+    assert.equal(requests, 1)
+    assert.deepEqual(events.map(event => event.type), ['text_delta', 'completed'])
+    const last = events.at(-1)!
+    assert.ok(last.type === 'completed' && !last.waiting)
+    assert.deepEqual(last.messages, [{ role: 'assistant', content: last.content }])
+    assert.deepEqual(events[0], { type: 'text_delta', text: last.content })
+    return last.content
+  }
+  const full = await run({})
+  assert.ok(full.startsWith(base.explanation + '\n\n[xy1-scene-inline]: #xy '))
+  assert.ok(full.endsWith('\n\n' + base.observation))
+  assert.equal(full.match(/xy1-scene-inline/g)?.length, 1)
+  for (const invalid of [{ let: { s: 'fetch(t)' } }, { let: { s: '1/(t-0.01)' } }, { title: '<script>' }, { views: [] },
+    { unsafe: true }, { title: undefined }, { observation: undefined }, { param: ['t', 0, 3, 1] }]) {
+    assert.equal(await run(invalid), base.explanation)
+  }
+  await assert.rejects(run({}, 'length'), /不完整/)
+  await assert.rejects(run({}, 'tool_calls', true), /不完整/)
+  await assert.rejects(run({ explanation: '[AI_COACH_QUESTION]{}' }), /不完整/)
+  await assert.rejects(run({ observation: '[AI_COACH_ANSWER]{}' }), /不完整/)
+  await assert.rejects(run({}, 'tool_calls', false, '[AI_COACH_QUESTION]'), /不完整/)
+}))
+
+test('拒图、提示或已输出正文后续写，出站工具与说明同时撤下，越权调用不执行也不续调', () => usingFlags(true, true, async () => {
+  const { service, port } = wrongService()
+  for (const [content, initialContent] of [
+    ['只要一个提示', ''], ['这题我只要一个小提示。', ''], ['只要一个简短的提示', ''],
+    ['请不要画图', ''], ['我不想看图，解释一下原因。', ''], ['不画图，讲讲这个过程。', ''],
+    ['只给我文字', ''], ['这两个量有什么关系？', '已有内容'],
+  ]) {
+    let requests = 0
+    port.stream = async function* (request) {
+      assert.equal(++requests, 1)
+      assert.ok(!request.tools?.some(t => t.function.name === 'draw_interactive_scene'))
+      assert.doesNotMatch(String(request.messages[0].content), /draw_interactive_scene/)
+      yield { model: 'fixture', content: '', toolCallDeltas: [{ index: 0, id: 'unexpected', function: { name: 'draw_interactive_scene', arguments: '{}' } }] }
+      yield { content: '', finishReason: 'tool_calls' }
+    }
+    const agent = await service.prepareConversationAgent({ mode: 'explain', componentVersion: figuresVersion, messages: [{ role: 'user', content }] })
+    assert.ok(agent)
+    assert.equal(agent.hintOnly, content.includes('提示'))
+    await assert.rejects(consume(service.runConversationAgent(agent, { runId: 'desktop', initialContent, execute: async () => assert.fail() })), /不完整/)
+    assert.equal(requests, 1)
+  }
+}))

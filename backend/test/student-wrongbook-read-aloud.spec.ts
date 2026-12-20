@@ -18,6 +18,23 @@ function fixture() {
 }
 const status = (code: number) => (error: unknown) => error instanceof HttpException && error.getStatus() === code
 
+test('错题讲解的绘图参数和英文图题不参与朗读，独立英文段落仍可读', async () => {
+  const { service, row, calls } = fixture()
+  const [reply] = row.coachingState.conversation.messages
+  const scene = "[xy1-scene-inline]: #xy '" + JSON.stringify({ type: 'scene', title: 'Distance over time.', views: [{ marks: [['point', 1, 2]] }] }) + "'"
+  const pretty = "[xy1-scene-inline]: #xy '" + JSON.stringify({ type: 'scene', param: ['t', 0, 1, 0.5],
+    views: [{ marks: [['plot', 't*t']] }], title: 'Distance over time.' }, null, 2) + "'"
+  for (const header of [scene, scene.replace(',"title"', ',\n"title"'), pretty]) {
+    reply.content = '先看位置。\n\n' + header
+    const silent = await service.wrongQuestionBlocks(7, 12, 'message:reply-1')
+    assert.deepEqual(silent.blocks, [])
+    reply.content += '\n\nWatch it move.'
+    const result = await service.wrongQuestionBlocks(7, 12, 'message:reply-1')
+    assert.deepEqual(result.blocks.map(b => b.text), ['Watch it move.'])
+  }
+  assert.equal(calls.length, 0)
+})
+
 test('wrongbook map and complete coach prose resolve saved English and share the synthesis cache', async () => {
   const { service, calls, queries } = fixture()
   const map = await service.wrongQuestionBlocks(7, 12, 'learning-map')

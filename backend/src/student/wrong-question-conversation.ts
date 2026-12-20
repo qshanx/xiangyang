@@ -2,7 +2,7 @@ import type { WrongQuestionLatency } from './wrong-question-latency'
 import { sameCoachAgentBinding } from '../learning-core/coach-agent/coach-agent-capability'
 import { extractMathDiagrams } from '../learning-core/coach-agent/diagram/mathDiagram'
 import { requestsCoachHint } from './wrong-question-coach-instructions'
-import { coachUiSubmissionAnswers, isCoachUiVersion } from '../learning-core/public/v1/coach-agent-ui'
+import { coachReplyVersion, coachUiSubmissionAnswers, isCoachUiVersion } from '../learning-core/public/v1/coach-agent-ui'
 import { applyAgentSubmission, coachAgentCardContext, coachAgentHistory, coachAgentJson, coachAgentText, createAgentPresentation, newCoachAgentState, publicCoachAgentUi, readAgentSubmission, readCoachAgentState, submissionFingerprint, type CoachAgentState } from './coach-agent-state'
 import type { CoachAgentUi, CoachAgentUiUpdate, CoachUiInput, CoachUiSubmission } from '../learning-core/public/v1/coach-agent-ui'
 import { BadRequestException, ConflictException, NotFoundException, ServiceUnavailableException } from '@nestjs/common'
@@ -437,6 +437,9 @@ export class WrongQuestionConversationSession {
     const current = accepted.messages.find(message => message.id === currentId && message.role === 'user' && message.requestId === body.requestId)!
     // Use the accepted input, never a generated tool label or the later resume notice.
     const hintOnly = !submission && conversationHintRequested(current)
+    // Resume messages include an internal continuation request. Respect the
+    // original student's display preference across both transport paths.
+    const componentVersion = coachReplyVersion(stream?.componentVersion, current.content, !!submission || !!current.agentSubmission)
     const cancellation = new AbortController()
     const abort = () => cancellation.abort()
     stream?.signal.addEventListener('abort', abort, { once: true })
@@ -523,8 +526,8 @@ export class WrongQuestionConversationSession {
       // constrains model selection here, not the native conversation's tools.
       const agent = isCoachUiVersion(body.agentUiVersion) ? await this.coach.prepareConversationAgent({
         mode: body.stage, hintOnly, messages: agentMessages, photoStudyOrigin: row.photoStudyOrigin,
-        componentVersion: !resumed || resumed.agentState?.componentVersion === stream?.componentVersion
-          ? stream?.componentVersion : undefined,
+        componentVersion: !resumed || resumed.agentState?.componentVersion === componentVersion
+          ? componentVersion : undefined,
       }) : null
       if (agent) {
         await this.change(userId, id, s => {
@@ -603,7 +606,7 @@ export class WrongQuestionConversationSession {
         }
       } else {
       if (resumed) throw new ConflictException('教练配置已变化，已保存内容保留，请确认模型工具能力后继续')
-      const iterator = this.coach.discussLearningStream({ mode: body.stage, hintOnly, messages, componentVersion: stream?.componentVersion, observation: observation?.context, targetKind: 'wrong-question' }, cancellation.signal, row.photoStudyOrigin)[Symbol.asyncIterator]()
+      const iterator = this.coach.discussLearningStream({ mode: body.stage, hintOnly, messages, componentVersion, observation: observation?.context, targetKind: 'wrong-question' }, cancellation.signal, row.photoStudyOrigin)[Symbol.asyncIterator]()
       let cursor = 0, lastFlush = 0
       const flush = async () => {
         if (hintOnly) {

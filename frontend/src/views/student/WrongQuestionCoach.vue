@@ -189,7 +189,8 @@ function renderWrongReply(text: string, streaming = false, reply?: Message) {
   return renderCoachMarkdown(text, {
     enabled: components.enabled.value && reply?.stage !== 'practice',
     allowData: reply?.stage === 'review' || reply?.stage === 'explain',
-    streaming, input, autoLayout, fullReply: reply?.agentUi ? reply.content : undefined,
+    streaming, input, autoLayout, agentUi: reply?.agentUi,
+    fullReply: reply?.agentUi ? reply.content : undefined,
   })
 }
 function renderAgentText(text: string, streaming = false, reply?: Message) {
@@ -287,7 +288,7 @@ const {elapsedSeconds}=useRequestElapsed(busy)
 const sourceElement=ref<HTMLElement|null>(null),conversationElement=ref<HTMLElement|null>(null),composerInput=ref<HTMLTextAreaElement|null>(null),imageInput=ref<HTMLInputElement|null>(null),imagePreview=ref(''),pendingImage=ref<File|null>(null)
 const imagePreparing=ref(false), imageOptimizing=ref(false), imageOptimizationFailed=ref(false), imageRestoreFailed=ref(false)
 const replyStream=createWrongQuestionStream(`${(import.meta.env.VITE_API_BASE_URL||'/api').replace(/\/$/,'')}${base}/action/stream`,
-  async (url, init) => globalThis.fetch(url, { ...init, headers: { ...init?.headers, ...await components.headers() } }), metric=>{
+  async (url, init) => globalThis.fetch(url, { ...init, headers: { ...init?.headers, ...await components.headers(!isMobile.value) } }), metric=>{
  const token=localStorage.getItem('xy-token')||localStorage.getItem('token')||sessionStorage.getItem('xy-token')||''
  void fetch(`${(import.meta.env.VITE_API_BASE_URL||'/api').replace(/\/$/,'')}${base}/latency`,{method:'POST',keepalive:true,headers:{'Content-Type':'application/json',...(token?{Authorization:`Bearer ${token}`}:{})},body:JSON.stringify(metric)}).catch(()=>{})
 })
