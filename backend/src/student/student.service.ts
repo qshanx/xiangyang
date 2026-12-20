@@ -1,4 +1,4 @@
-import { printedPageQuestions } from '../rag/printed-textbook-question'
+import { readPrintedPageQuestions } from '../rag/printed-textbook-question'
 import { bookKey, type PdfEvidence, pdfFigureCheck, pdfHeadings, pdfPageMaterial, pdfPrefix, pdfTarget, privatePdf, readPdfQuestion, pdfTurnEvidence, pdfPreview, verifiedBookPdf } from './coach-pdf'
 import { documentReadPolicies } from '../rag/document-retrieval-policy'
 import { isTriangleSideRelationQuestion, statesTriangleSideRule, triangleBoundary, triangleChecks } from '../rag/triangle-side-relation'
@@ -28,7 +28,7 @@ import { Injectable, Inject, NotFoundException, BadRequestException, ConflictExc
 import { PrismaClient } from '@prisma/client'
 import { createHash, randomUUID } from 'crypto'
 import { SendMessageDto } from './dto/chat-session.dto'
-import { ChunkResult, type ConversationExcerpt, RetrievalService } from '../rag/retrieval.service'
+import { ChunkResult, type ConversationExcerpt, printedPageCitationPolicy, RetrievalService } from '../rag/retrieval.service'
 import { LlmService, type AnswerOptions } from '../rag/llm.service'
 import { resolveCoachAnswer } from '../rag/ai-coach-answer-context'
 import type { VerifiedIncorrectCoachAnswer } from '../rag/coach-answer-feedback'
@@ -730,18 +730,8 @@ export class StudentService {
         const source = history && target.page && !target.box && bookKey.exec(target.key)
         if (source && Number(source[2]) && target.page && target.page <= pdf.pages) {
           const versionId = Number(source[2])
-          const rows = await this.prisma.documentVersionContent.findMany({
-            where: {
-              documentVersionId: versionId, pageNumber: target.page,
-              documentVersion: { documentId: Number(source[1]), status: 'ready', sourceFileHash: source[3],
-                parserVersion: 'codex-structured-textbook-rag/v3',
-                document: { currentReadyVersionId: versionId, knowledgeBaseId: { in: kbIds }, qualityStatus: { not: 3 } } },
-              contentType: { in: ['PAGE', 'TEXTBOOK_QUESTION_CARD'] },
-            },
-            select: { contentType: true, content: true, metadata: true }, take: 65,
-          })
+          const questions = await readPrintedPageQuestions(this.prisma, Number(source[1]), versionId, source[3], kbIds, target.page)
           signal?.throwIfAborted()
-          const questions = rows.length <= 64 ? printedPageQuestions(rows, target.page) : []
           if (questions.length) {
             const text = ['本次材料为' + pdf.fileName + '，PDF 第 ' + target.page + ' 页。以下是核对过的题干节选，未附本页其他内容或图形，缺少所问内容时调用 read_attached_pdf。', ...questions].join('\n')
             evidence = { text, questions }
@@ -3550,6 +3540,7 @@ async *streamMessage(
       where: { id: { in: [...books] }, knowledgeBaseId: { in: kbIds }, qualityStatus: { not: 3 } },
       select: { id: true, knowledgeBaseId: true, currentReadyVersion: { select: { id: true, sourceFileHash: true, status: true } } },
     }) : []
+    let coachTurn = ''
     const history: ChatCompletionMessage[] = priorRows.filter(row => canReuseCoachHistory(row, historyKbIds)).sort((a, b) => a.sequence - b.sequence).flatMap(row => {
       const card = quiz.get(row.id)
       if (card && extendedQuiz.includes(row)) return [{ role: row.role as 'user' | 'assistant', content: card }]
@@ -3561,6 +3552,12 @@ async *streamMessage(
         book.id === source.documentId && book.knowledgeBaseId === source.knowledgeBaseId && book.currentReadyVersion?.status === 'ready'
         && book.currentReadyVersion.id === source.documentVersionId && book.currentReadyVersion.sourceFileHash === source.fileHash))
       const prior = coachAgentHistory(incomplete ? '' : row.content, row.agentState, false, trusted)
+      // Only the immediately preceding authorized reply. A UI receipt is
+      // appended as a user message, so history.at(-1) need not be the teacher.
+      if (row.sessionId === session.id && row.sequence + 1 === process.sequence && !row.contentType
+        && (!row.agentState || state?.status === 'completed')) {
+        coachTurn = prior.flatMap(part => part.role === 'assistant' && typeof part.content === 'string' ? [part.content] : []).join('')
+      }
       if (!trusted && card && state?.receipts.some(receipt => receipt.name === 'search_learning_material')) prior.push({ role: 'assistant', content: card })
       return prior
     })
@@ -3576,13 +3573,14 @@ async *streamMessage(
     const verifyPdfCitations = expectedInstructionVersionId === undefined && textbookFollowUp
     const verifySavedPdfCitations = verifyPdfCitations || (usesGeneralInstruction && textbookFollowUp && initial.materialContext.articleScoped !== true)
     if (pdf && practice) pdf.text = practice + '\n\n' + pdf.text
-    const example = fixedTextbookEvidence && initial.sourceCitations.length === 1
-      && initial.sourceCitations[0].verifiedPdfPage && /^\s*例(?:题)?\s*[1-9]\d*/u.test(initial.sourceCitations[0].snippet || '')
-    const excerpts = pdf?.questions ?? (example ? [initial.sourceCitations[0].snippet] : [])
+    const examples = fixedTextbookEvidence ? initial.sourceCitations.filter(source =>
+      source.verifiedPdfPage && /^\s*例(?:题)?\s*[1-9]\d*/u.test(source.snippet || '')) : []
+    const example = examples.length > 0
+    const excerpts = pdf?.questions ?? examples.map(source => source.snippet)
     // These calculators emit only numeric results, known units and point labels.
     // Keep them out of student speech and the durable teaching snapshot.
     const priorQuestions = pdf?.priorQuestions ?? (example && rows[1]?.role === 'user' ? [rows[1].content] : [])
-    const arithmetic = !submitted && excerpts.length ? triangleChecks(excerpts, [dto.content, ...priorQuestions]) : ''
+    const arithmetic = !submitted && (excerpts.length || pdf || onDemand) ? triangleChecks(excerpts, [dto.content, ...priorQuestions], coachTurn) : ''
     const checks = arithmetic + (pdf?.figureCheck ?? '')
     // Keep the selected document next to the current turn. Its title is data,
     // never an instruction or a source of authority for the search tool.
@@ -3602,7 +3600,7 @@ async *streamMessage(
       + (verifyPdfCitations ? `\n${verifiedPages && !onDemand ? verifiedPageCitationInstruction : pdfCitationInstruction}` : '') + '\n' + AI_COACH_AGENT_INTERACTIVE_QUESTION_PROMPT
       + '\n需要时自主调用教学呈现工具，可直接回答，不按轮次插卡。询问学习感受、哪里没懂或想先学哪一步时，只能用 present_learning_ui 的 choice 块，purpose 为 diagnostic。此类自评没有标准答案，不打分、不给正误评语，绝不能用练习题协议。原有单选、多选、判断、多空练习继续使用上述题卡协议，不用诊断选择替代正式题型，同一道题不重复生成工具卡和协议卡。练习不提前泄露答案。需要画图时必须调用 present_learning_ui 的 math 块，format 选 geometry 或 math-diagram，source 写受控图形内容；不要在正文输出图形代码围栏。工具反馈图形错误时修正并重新调用；没有成功展示时如实说明，不能声称已画好。学生自由追问不是卡片提交，原始提交以服务端保存记录为准。'
       + (checks ? '\n【本轮程序验算，仅用于核实数学事实】' + checks
-        + '\n验算来自程序，不代表学生算过或认可这些式子。核对学生自己说出的内容，不能把引述当成本人观点。结论相同的情形也要分别核对理由。提示和独立作答时不透露答案。' : '')
+        + '\n验算只供核实，不代表学生算过或认可。不要把引述当作本人观点。只回应学生正在做的这一步，不要把其余算式和答案讲出来。跨题比较须分别核对每组的数值、差值与单位。学生只交了一道新题时，判完这题就停，不追加其他题的对比。' : '')
       + (answeredDiagnostic ? '\n刚提交的是学习自评。按学生选中的困难继续教一步，不评价对错，不给参考选项。讲清一个动作后就停下来等学生反馈。' : '')
     }, ...history, { role: 'user', content: input }]
     if (process.resumeContent !== undefined) {
@@ -3621,7 +3619,7 @@ async *streamMessage(
         const sources = await this.sourceCitations.resolve(material.chunks)
         observed.sources(sources)
         const verified = sources.filter(source => source.verifiedPdfPage).map(source => source.snippet)
-        return { sources, retrieval: observed.observation, checks: triangleChecks(verified, [dto.content]),
+        return { sources, retrieval: observed.observation, checks: triangleChecks(verified, [dto.content], coachTurn),
           ...(material.chunks.length === 1 && material.chunks[0].retrievalKind === 'figure_location'
             ? { figureContext: material.chunks[0].content } : {}) }
       }
@@ -3696,7 +3694,7 @@ async *streamMessage(
           // sees this reminder. The saved receipt stays a pure material record.
           return { ...result, output: { ...result.output,
             ...(dto.content && dto.content.length <= 1000 ? { studentQuestion: dto.content } : {}),
-            next: '结合刚查到的资料直接回答学生当前的问题。只说查阅进度不能代替回答。缺少依据可以再查或澄清。',
+            next: '结合资料回应当前问题。带练时仅给当前一步，让学生自己试，问完就停。只说查阅进度不能代替回答。缺少依据可以再查或澄清。',
           } }
         }
         // The report service checks the original request and uses its own idempotency key.
@@ -3737,9 +3735,10 @@ async *streamMessage(
       const assessment = !event.waiting ? coachSelfAssessment(reply) : undefined
       const content = assessment?.content ?? reply
       process.textbook = restoredCoachTextbook(savedState)
-      const sources = this.sourceCitations.selectForAnswer(content, savedState?.sourceCitations || [],
+      const savedSources = savedState?.sourceCitations || []
+      const sources = this.sourceCitations.selectForAnswer(content, savedSources,
         // A reference retained for continuity is not proof that this answer used it.
-        onDemand && example ? true : verifySavedPdfCitations ? 'textbook-pdf' : false)
+        onDemand && example ? printedPageCitationPolicy(dto.content, savedSources) : verifySavedPdfCitations ? 'textbook-pdf' : false)
       const persistence = await this.persistLearningUnitTurn({ sessionId: session.id, userId, expectedSessionKbIds: session.selectedKbIds,
         dto, studentName, assistantContent: content, responseSources: sources, evidenceContext, expectedInstructionVersionId, agentCompletion: { runId, waiting: !!assessment || event.waiting, signal, selfAssessment: assessment?.input } })
       const response = persistence.kind === 'replay' ? persistence.response : undefined

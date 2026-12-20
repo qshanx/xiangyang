@@ -168,26 +168,36 @@ function printedTriangleMeasurements(excerpt: string) {
   return { lengths: original, unit: measurements[0][2], example: example[0] }
 }
 
-function checkTriangleSum(values: number[], unit: string) {
+function checkTriangleSum(values: number[], unit: string, numericOnly = false) {
   const [a, b, c] = [...values].sort((x, y) => x - y)
   const show = (n: number) => n / triangleLengthScale
   const compare = (x: number, y: number, z: number) => show(x) + ' + ' + show(y) + ' = ' + show(x + y)
-    + (x + y === z ? '（等于第三边）' : x + y > z ? ' > ' + show(z) : ' < ' + show(z))
+    + (x + y === z ? (numericOnly ? '（等于最大数）' : '（等于第三边）') : x + y > z ? ' > ' + show(z) : ' < ' + show(z))
   // For positive sides only the shortest pair can fail the strict comparison.
   const counts = a + b === c ? '两组大于，一组等于' : a + b < c ? '两组大于，一组小于' : '三组都大于'
   const reason = a + b === c ? '等号不满足严格大于，只能接成同一条直线，没有面积，不能围成'
     : a + b < c ? '拉直也够不到，不能围成' : '可以围成'
+  const delta = c - (a + b)
+  // A set of three measurements in a preceding exercise is enough to compare
+  // numbers, not to infer that the student wants a geometry lesson.
+  if (numericOnly) {
+    const gap = show(Math.max(c, a + b)) + ' - ' + show(Math.min(c, a + b)) + ' = ' + show(Math.abs(delta))
+    return '（' + unit + '）。' + compare(a, b, c) + '。两数之和与最大数相差 ' + gap + ' ' + unit + '。'
+  }
+  const margin = delta >= 0
+    ? '最长边减两短边之和：' + show(c) + ' - ' + show(a + b) + ' = ' + show(delta)
+    : '两短边之和超过最长边：' + show(a + b) + ' - ' + show(c) + ' = ' + show(-delta)
   return '（' + unit + '）。两短边 ' + show(a) + '、' + show(b) + '，最长边 ' + show(c)
     + '。三组比较中，' + counts + '。“三组都小于”不成立，“三组都大于”' + (a + b > c ? '成立' : '不成立')
     + '。反例核验：' + compare(a, c, b) + ' 和 ' + compare(b, c, a) + ' 各自就足以推翻“三组都小于”。'
-    + '成形核验：' + compare(a, b, c) + '，' + reason + '三角形。'
+    + '成形核验：' + compare(a, b, c) + '，' + reason + '三角形。' + margin + ' ' + unit + '。'
 }
 
 export const triangleBoundary = '若解释不能围成的原因，区分两种情况。两条短边之和等于最长边时，放直后恰能连接最长边的两个端点，但三个顶点共线，无法围成三角形。只有两条短边之和小于最长边时才够不到端点。'
 
 // Private checks are facts for the original coach, never an answer to stream,
 // a grading key, or an instruction to pick either alternative.
-export function triangleChecks(excerpts: string[], userTurns: string[]) {
+export function triangleChecks(excerpts: string[], userTurns: string[], priorCoachTurn = '') {
   const checks: string[] = []
   for (const excerpt of excerpts) {
     const source = printedTriangleMeasurements(excerpt)
@@ -198,7 +208,13 @@ export function triangleChecks(excerpts: string[], userTurns: string[]) {
       checks.push(source.example + '第三根选' + alternative + '的 ' + side / triangleLengthScale + checkTriangleSum([a, b, side], source.unit))
     }
   }
-  if (!checks.length) return ''
+  const verifiedProblem = checks.length > 0
+  // A coach-set exercise can be answered without restating the three lengths.
+  // Its numbers stay separate from both the book and the student's attempt.
+  for (const trial of measurementGroups(priorCoachTurn).slice(0, 2)) {
+    checks.push('上轮教练列出的长度，' + checkTriangleSum(trial.lengths, trial.unit, !verifiedProblem))
+  }
+  if (!verifiedProblem) return checks.join('\n')
   for (const [i, message] of userTurns.slice(0, 5).entries()) {
     const trials = measurementGroups(message)
     if (!trials.length) continue
