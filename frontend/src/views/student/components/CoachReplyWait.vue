@@ -16,12 +16,18 @@ const props = defineProps<{
 }>()
 const hasContent = computed(() => props.characters > 0 || props.cards > 0)
 const paused = ref(false), slow = ref(false)
+const lookingUp = ref(false)
+watch(() => props.stage, (stage, _, onCleanup) => {
+  lookingUp.value = false
+  if (stage !== 'material') return
+  const timer = window.setTimeout(() => { lookingUp.value = true }, 450)
+  onCleanup(() => window.clearTimeout(timer))
+}, { immediate: true })
 const label = computed(() => {
   if (props.stage === 'recovering') return '连接中断，正在恢复这次回复…'
   if (hasContent.value) return '还在等教练继续回复…'
-  if (props.stage === 'material') return '正在查阅学习资料…'
-  if (props.stage === 'coach') return '正在等教练回答…'
-  return '正在准备回复…'
+  if (lookingUp.value) return '正在查阅学习资料…'
+  return '正在等教练回答…'
 })
 const slowTimer = window.setTimeout(() => { slow.value = true }, 6000)
 let pauseTimer: number | undefined

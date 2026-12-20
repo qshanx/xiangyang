@@ -101,6 +101,7 @@ type LegacyV2Tutor = {
 }
 
 type LegacyV2Message = {
+  pdfReadPage?: number
   agentUi?: CoachAgentUi
   id: number
   sessionId: number
@@ -302,6 +303,7 @@ export class LegacyTutorLearningUnit {
         }
         attachLegacyV1Response(outcome, this.withLegacyAnswerRef(
           { content: event.content, sources: event.sources, attachments: event.assistantMessage?.attachments,
+            ...(event.assistantMessage?.pdfReadPage ? { pdfReadPage: event.assistantMessage.pdfReadPage } : {}),
             ...(event.agentUi ? { agentUi: event.agentUi } : {}), ...(event.agentUiUpdates ? { agentUiUpdates: event.agentUiUpdates } : {}) },
           outcome.messages?.tutor.answerRef,
         ))

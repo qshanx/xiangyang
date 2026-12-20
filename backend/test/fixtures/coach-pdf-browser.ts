@@ -38,6 +38,14 @@ export async function verifyCoachPdf(input: {
   }
   const previousFlags = Object.keys(flags).map(key => [key, process.env[key]] as const)
   const claims: ChatCompletionRequest[] = []
+  const wholeRequest = '查整份教材中提到书法的段落'
+  const otherRequest = '我问的是 PDF 第 4 页的内容'
+  const bareRequest = '4页例3'
+  const pageCountProblem = '我每天读20页，三天读多少页？'
+  const askRangeExercise = '再给我一道求整数长度的新题，我自己算。'
+  const rangeExercise = '两条木棒分别长 9 cm 和 4 cm。第三条取哪些整数长度可以围成三角形？'
+  const checkRangeExercise = '我算出 6 到 12，两端拉直都不行。请查一下课本的原题，再核对我刚做的新题。'
+  const rangeRequest = '如果固定的是 8 cm 和 5 cm。还有其他限制吗？'
   const firstUnitTitle = '第一单元的英文标题是什么？'
   const bookDiagnostic = '我想再听一遍。'
   const independent = '换一道题让我自己试试。'
@@ -145,13 +153,53 @@ export async function verifyCoachPdf(input: {
         yield { content: '', finishReason: 'tool_calls' }
         return
       }
+      if (last.includes(pageCountProblem)) {
+        yield { content: '你打算把每天的页数加几次？', finishReason: 'stop' }
+        return
+      }
+      if (last.includes(askRangeExercise)) {
+        yield { content: '', toolCallDeltas: [{ index: 0, id: 'range-exercise', function: {
+          name: 'assign_independent_question', arguments: JSON.stringify({ stem: rangeExercise }),
+        } }], finishReason: 'tool_calls' }
+        return
+      }
+      if (last.includes(checkRangeExercise)) {
+        const end = request.messages.at(-1)!
+        assert.ok(request.messages.some(msg => msg.role === 'assistant' && msg.content === rangeExercise))
+        if (end.role === 'user') {
+          yield { content: '', toolCallDeltas: [{ index: 0, id: 'verify-exercise-source', function: {
+            name: 'read_attached_pdf', arguments: JSON.stringify({ query: '第 4 页的原题' }),
+          } }], finishReason: 'tool_calls' }
+          return
+        }
+        assert.equal(end.role, 'tool')
+        const tool = request.tools?.find(item => item.function.name === 'present_verified_result')
+        assert.ok(tool)
+        assert.match(JSON.stringify(tool.function.parameters), /固定两边 4 cm 和 9 cm/)
+        assert.match(JSON.stringify(tool.function.parameters), /固定两边 5 cm 和 8 cm/)
+        assert.match(String(end.content), /5 < x < 13/)
+        assert.match(String(end.content), /3 < x < 13/)
+        yield { content: '', toolCallDeltas: [{ index: 0, id: 'verify-exercise', function: {
+          name: 'present_verified_result', arguments: JSON.stringify({ condition: '固定两边 4 cm 和 9 cm', studentIntegers: [6,7,8,9,10,11,12] }),
+        } }], finishReason: 'tool_calls' }
+        return
+      }
+      if (last.includes(rangeRequest)) {
+        assert.ok(request.tools?.some(item => item.function.name === 'present_verified_result'))
+        yield { content: '', toolCallDeltas: [{ index: 0, id: 'math-range', function: {
+          name: 'present_verified_result', arguments: JSON.stringify({ condition: '固定两边 5 cm 和 8 cm' }),
+        } }] }
+        yield { content: '只要小于上限即可', finishReason: 'tool_calls' }
+        return
+      }
       const beyond = last.includes('PDF 第 99 页讲了什么？')
-      if ((last.includes('本次尚未附该区域正文') || beyond) && request.messages.at(-1)?.role === 'user'
+      if ((last.includes('本次尚未附该区域正文') || beyond || last.includes(wholeRequest) || last.includes(otherRequest) || last.includes(bareRequest)) && request.messages.at(-1)?.role === 'user'
         && !last.includes(stopPrompt) && !last.includes('再解释这个框里的标题')) {
         assert.ok(request.tools?.some(item => item.function.name === 'read_attached_pdf'))
         assert.ok(!request.tools?.some(item => item.function.name === 'search_learning_material'))
         yield { content: '', toolCallDeltas: [{ index: 0, id: 'read-' + claims.length, function: {
-          name: 'read_attached_pdf', arguments: JSON.stringify({ query: beyond ? 'PDF 第 99 页' : '读取学生指定的区域' }),
+          name: 'read_attached_pdf', arguments: JSON.stringify(last.includes(wholeRequest)
+            ? { query: 'calligraphy', wholeDocument: true } : { query: beyond ? 'PDF 第 99 页' : last.includes(bareRequest) ? bareRequest : '读取学生指定的区域' }),
         } }] }
         yield { content: '', finishReason: 'tool_calls' }
         return
@@ -192,7 +240,7 @@ export async function verifyCoachPdf(input: {
     const { width, height } = await sharp(images[0].data).metadata()
     assert.ok(width && height)
     recognized.push([width, height])
-    return Math.max(width, height) === 1800 ? '完整原图标记 TWIG-PAGE' : '选区图形标记 TWIG-CROP'
+    return Math.max(width, height) === 1800 ? '完整原图标记 TWIG-PAGE\n例 6 两根木棒长 5 cm 和 8 cm，第三根选 2 cm 或 13 cm，能围成三角形吗？' : '选区图形标记 TWIG-CROP'
   }
   const { app, token, wireFailures } = await startTextbookBrowserFixture(db, root, llm, vector, db, { routing, port })
   const base = await app.getUrl()
@@ -344,9 +392,18 @@ export async function verifyCoachPdf(input: {
       delayMs = performance.now() - start
       return result
     }
-    const hit = await (await chooseSameFile()).json()
+    const waitingForReuse = chooseSameFile()
+    await at('.pdf-status')
+    assert.match(await page.$eval('.pdf-status', (el: HTMLElement) => el.innerText), /我的练习单.*核对/)
+    await page.type('.chat-input', '请先看这里')
+    assert.ok(await page.$('.send-btn:disabled'))
+    const hit = await (await waitingForReuse).json()
     service.reuseCoachPdf = lookup
     assert.ok(delayMs >= 3000)
+    await at('.send-btn:not(:disabled)')
+    assert.equal(await page.$eval('.chat-input', (el: HTMLTextAreaElement) => el.value), '请先看这里')
+    await page.$eval('.chat-input', (el: HTMLTextAreaElement) => el.select())
+    await page.keyboard.press('Backspace')
     const local = (hit.data ?? hit).attachment
     assert.match(local?.url, /^\/student\/coach-pdfs\/[a-f0-9]{32}$/)
     await at('.pdf-context')
@@ -442,12 +499,29 @@ export async function verifyCoachPdf(input: {
       await at('.pdf-paper.ready img')
       assert.equal(await page.$eval('[aria-label="PDF 页码"]', (el: HTMLInputElement) => el.value), String(n))
     }
+    const beforeReading = claims.length
     await goTo(4)
     await goTo(2)
+    await move('.pdf-paper', .08, .06, .5, .18)
+    await at('.pdf-bubble')
+    await page.hover('.pdf-viewport')
+    const pageHeight = await page.$eval('.pdf-paper', (el: HTMLElement) => el.offsetHeight)
+    await page.mouse.wheel({ deltaY: pageHeight + 16 })
+    await at('.pdf-paper.ready[data-page="3"]')
+    assert.equal(await page.$('.pdf-selection'), null)
+    assert.match(await page.$eval('.pdf-context small', (el: HTMLElement) => el.innerText), /优先第 3 页/)
+    await page.mouse.wheel({ deltaY: -pageHeight - 16 })
+    await at('.pdf-paper.ready[data-page="2"]')
+    await goTo(2)
+    checkpoint = 'visible page is the default on send'
+    await shot('visible-page')
+    assert.match(await page.$eval('.pdf-context small', (el: HTMLElement) => el.innerText), /第 2 页/)
+    assert.equal(claims.length, beforeReading)
     await page.click('.pdf-reader [aria-label="放大原页"]')
     await page.hover('.pdf-viewport')
     await page.mouse.wheel({ deltaY: 150 })
-    await page.waitForFunction(() => document.querySelector('.pdf-viewport')!.scrollTop > 100)
+    await page.waitForFunction(() => document.querySelector('.pdf-paper')!.getBoundingClientRect().top <
+      document.querySelector('.pdf-viewport')!.getBoundingClientRect().top - 100)
     const scrolled = await page.$eval('.pdf-viewport', (el: HTMLElement) => el.scrollTop)
     await shot('stream')
     await page.type('.chat-input', '先记下下一问')
@@ -467,9 +541,9 @@ export async function verifyCoachPdf(input: {
     assert.ok((await divider.boundingBox()).x > bounds.x + 100)
     assert.equal(await page.$eval('.agent-notes textarea', (e: HTMLTextAreaElement) => e.value), '不会比较')
     assert.ok(Math.abs(await page.$eval('.pdf-viewport', (el: HTMLElement) => el.scrollTop) - scrolled) < 3)
-    await page.hover('.pdf-viewport')
-    await page.mouse.wheel({ deltaY: -300 })
-    await page.waitForFunction(() => document.querySelector('.pdf-viewport')!.scrollTop === 0)
+    await goTo(2)
+    await page.waitForFunction(() => Math.abs(document.querySelector('.pdf-paper')!.getBoundingClientRect().top -
+      document.querySelector('.pdf-viewport')!.getBoundingClientRect().top - 14) < 3)
     assert.ok((await page.$$('.message-row.assistant table.xy-table')).length >= 4)
     await shot('agent-split')
     await close()
@@ -478,11 +552,15 @@ export async function verifyCoachPdf(input: {
     await at('.agent-saved')
     assert.ok(claims.at(-1)?.messages.some(row => String(row.content).includes('不会比较')))
     assert.match(latest(), /calligraphy/i)
-    checkpoint = 'current page'
+    checkpoint = 'current page without an extra click'
     await open()
-    await page.click('.pdf-actions button:nth-child(2)')
+    const visibleQuestion = page.waitForRequest((req: any) => req.method() === 'POST' && new URL(req.url()).pathname.endsWith('/messages/stream'))
     await typeQuestion('这一页在讲什么？如果看不清，我需要框出哪里？')
+    assert.match(JSON.parse((await visibleQuestion).postData()).attachments[0].url, /#view=2$/)
     await done(6)
+    assert.match(await page.$$eval('.message-row.assistant', (items: HTMLElement[]) => items.at(-1)?.querySelector('.pdf-source-link')?.textContent || ''), /第 2 页/)
+    assert.match(latest(), /发送时可见 PDF 第 2 页/)
+    assert.ok(claims.at(-1)?.tools?.some(item => item.function.name === 'read_attached_pdf' && JSON.stringify(item.function.parameters).includes('wholeDocument')))
     assert.match(latest(), /第 2 页原页识别内容/)
     assert.equal(claims.at(-1)?.messages.at(-1)?.role, 'tool')
     assert.equal(recognized.length, 1)
@@ -492,7 +570,7 @@ export async function verifyCoachPdf(input: {
     await move('.pdf-paper', .025, .095, .61, .22)
     await at('.pdf-bubble')
     await shot('box')
-    await page.click('.pdf-bubble button:last-child')
+    await page.click('.pdf-bubble button[aria-label="自己问"]')
     await typeQuestion('根据这个区域让我独立试一题')
     await done(7)
     assert.match(latest(), /第 2 页框选区域/)
@@ -611,8 +689,9 @@ export async function verifyCoachPdf(input: {
     await page.type('.coach-material-search', '八年级上册英语')
     await at('.kb-option:not(:disabled)')
     await page.click('.kb-option:not(:disabled)')
-    await page.click('.kb-save-btn')
     await at('.pdf-toggle')
+    assert.equal(await page.$('#coach-material-picker'), null)
+    assert.ok(await page.evaluate(() => document.activeElement?.matches('.chat-input')))
     await open()
     assert.equal(await page.$('.message-row'), null)
     await page.click('[aria-controls="pdf-contents"]')
@@ -717,7 +796,7 @@ export async function verifyCoachPdf(input: {
     assert.equal(Math.max(...whole), 1800)
     await move('.pdf-paper', .025, .095, .235, .22)
     await at('.pdf-bubble')
-    await page.click('.pdf-bubble button:last-child')
+    await page.click('.pdf-bubble button[aria-label="自己问"]')
     await close()
     const construction = '再看我圈住的图。以 P 为圆心、PQ 为半径作弧，交射线 PX 于 T。我同桌说 PT 是弧。'
     await typeQuestion(construction)
@@ -845,7 +924,7 @@ export async function verifyCoachPdf(input: {
     await open()
     await move('.pdf-paper', .025, .095, .235, .22)
     await at('.pdf-bubble')
-    await page.click('.pdf-bubble button:last-child')
+    await page.click('.pdf-bubble button[aria-label="自己问"]')
     await close()
     const lastUser = await db.chatMessage.findFirstOrThrow({ where: { sessionId, role: 'user' }, orderBy: { sequence: 'desc' } })
     const privateUrl = (lastUser.attachments as any[]).find(file => file.type === 'pdf').url
@@ -993,6 +1072,51 @@ export async function verifyCoachPdf(input: {
     const finished = await db.chatMessage.findFirstOrThrow({ where: { sessionId: reportSession.id, role: 'assistant' }, orderBy: { sequence: 'desc' } })
     assert.equal(finished.content, '请确认要整理的学科范围。')
     assert.equal(finished.contentType, null)
+    checkpoint = 'soft view, explicit page, whole book and checked conclusion from the same agent'
+    let actualPage: number | undefined
+    const readFrom = async (content: string, n: number) => {
+      actualPage = undefined
+      const answer: string[] = []
+      for await (const event of reporter.streamMessage(reportSession.id, student.id, undefined, {
+        content, agentUiVersion: 2, attachments: [{ ...files[0], url: files[0].url + '#view=' + n }],
+      })) {
+        if (event.type === 'text_delta') answer.push(event.text)
+        if (event.type === 'completed') actualPage = (event.assistantMessage as { pdfReadPage?: number })?.pdfReadPage
+      }
+      return answer.join('')
+    }
+    await readFrom('这里呢？', 3)
+    assert.equal(actualPage, 3)
+    assert.match(latest(), /第 3 页原页识别内容/)
+    await readFrom(otherRequest, 3)
+    assert.equal(actualPage, 4)
+    assert.match(latest(), /第 4 页原页识别内容/)
+    assert.doesNotMatch(latest(), /第 3 页原页识别内容/)
+    await readFrom(bareRequest, 3)
+    assert.equal(actualPage, 4)
+    assert.match(latest(), /第 4 页原页识别内容/)
+    assert.doesNotMatch(latest(), /第 3 页原页识别内容/)
+    await readFrom(wholeRequest, 3)
+    assert.equal(actualPage, undefined)
+    assert.match(latest(), /calligraphy/i)
+    assert.doesNotMatch(latest(), /第 3 页原页识别内容/)
+    const beforeRange = claims.length
+    const completeRange = await readFrom(rangeRequest, 3)
+    assert.match(completeRange, /3 < x < 13/)
+    assert.doesNotMatch(completeRange, /只要小于上限/)
+    assert.equal(claims.length, beforeRange + 1)
+    checkpoint = 'a page quantity is ordinary speech and looking up a source keeps the independent exercise distinct'
+    const countBefore = claims.length
+    assert.match(await readFrom(pageCountProblem, 3), /每天的页数/)
+    assert.equal(claims.length, countBefore + 1)
+    assert.equal(actualPage, undefined)
+    assert.equal(await readFrom(askRangeExercise, 3), rangeExercise)
+    const beforeSupplement = claims.length
+    const checked = await readFrom(checkRangeExercise, 3)
+    assert.equal(actualPage, 4)
+    assert.equal(claims.length, beforeSupplement + 2)
+    assert.match(checked, /答案正确.*5 < x < 13.*4 \+ 5 = 9.*4 \+ 9 = 13/)
+    assert.doesNotMatch(checked, /3 < x < 13/)
     for (const request of claims) {
       const system = String(request.messages[0].content)
       assert.match(system, /学生想了解题意时，只说清已知条件/)

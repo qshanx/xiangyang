@@ -685,6 +685,7 @@ export class TutorConversationHandler {
       || !this.optionalCount(row.inputTokens) || !this.optionalCount(row.outputTokens) || !this.optionalCount(row.latencyMs)) {
       throw new LearningCoreError('invalid_state', '会话消息状态无效')
     }
+    const pdfReadPage = row.role === 'assistant' && (row.agentState as { pdfReadPage?: number } | null)?.pdfReadPage
     const retry = row.role === 'assistant' && ['process_failed', 'process_stopped'].includes(row.contentType || '')
       ? decodeCoachUiSubmission((row.agentState as any)?.submission) : null
     const message = {
@@ -693,6 +694,7 @@ export class TutorConversationHandler {
       content: row.content,
       ...(decodeCoachAgentUi((row.agentState as any)?.ui) ? { agentUi: decodeCoachAgentUi((row.agentState as any).ui)! } : {}),
       ...(retry ? { agentRetry: retry } : {}),
+      ...(pdfReadPage && Number.isSafeInteger(pdfReadPage) && pdfReadPage > 0 ? { pdfReadPage } : {}),
       attachments: row.attachments,
       sources: row.sources,
       contentType: row.contentType,

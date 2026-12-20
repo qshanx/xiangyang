@@ -123,7 +123,7 @@
         <div v-else-if="kbLoadState === 'failed'" class="coach-scope-empty" role="status">
           <span>教材暂时没有加载出来。</span><button type="button" @click="refreshCoachKnowledgeBases">重新加载</button>
         </div>
-        <template v-else-if="availableKBs.length">
+        <template v-else-if="isHistoryMobile ? availableKBs.length : usableBooks.length">
           <input v-model="kbSearchQuery" type="search" class="coach-material-search" aria-label="搜索教材名称或年级" placeholder="搜索教材名称或年级" maxlength="50" />
           <div class="coach-scope-step">
             <span class="coach-scope-step-label">教材</span>
@@ -431,36 +431,43 @@
                 </div>
               </div>
             </div>
-            <template v-if="pdfEnabled && msg.role === 'assistant' && !msg.streaming && !msg.contentType?.startsWith('process_')">
-              <button v-for="link in pdfPageLinks(msg, i)" :key="link.file.url" type="button" class="pdf-source-link"
-                :title="link.file.fileName" @click="pdf.jump(link.file)"><Reading aria-hidden="true" />{{ link.label }} ↗</button>
+            <template v-if="msg.role === 'assistant'">
+              <template v-for="links in [pdfEnabled && !msg.streaming && !msg.contentType?.startsWith('process_') ? pdfPageLinks(msg, i) : []]" :key="i">
+                <button v-if="links.length" type="button" class="pdf-source-link" :title="links[0].file.fileName"
+                  @click="pdf.jump(links[0].file)"><Reading aria-hidden="true" />{{ links[0].label }} ↗</button>
+                <component :is="pdfEnabled ? 'details' : 'div'" v-if="links.length > 1 || msg.sources?.length"
+                  :class="pdfEnabled ? 'answer-evidence' : 'source-section'">
+                  <summary v-if="pdfEnabled">{{ msg.sources?.length ? '查看依据（' + msg.sources.length + '）' : '更多原页' }}</summary>
+                  <div v-else class="source-section-title">本次检索依据</div>
+                  <button v-for="link in links.slice(1)" :key="link.file.url" type="button" class="pdf-source-link"
+                    :title="link.file.fileName" @click="pdf.jump(link.file)"><Reading aria-hidden="true" />{{ link.label }} ↗</button>
+                  <button
+                    v-for="source in msg.sources"
+                    :key="source.citationLabel + '-' + source.documentRef + '-' + source.chunkRef"
+                    class="source-card"
+                    type="button"
+                    @click="openSource(source)"
+                  >
+                    <span class="source-label">[{{ source.citationLabel }}]</span>
+                    <span class="source-card-main">
+                      <span class="source-document">{{ source.documentName }}</span>
+                      <span class="source-location">
+                        {{ source.knowledgeBaseName }}
+                        <template v-if="source.section || source.chapter"> · {{ source.section || source.chapter }}<template v-if="source.sectionCode"> ({{ source.sectionCode }})</template></template>
+                        <template v-if="source.pageStart"> · {{ formatSourcePages(source) }}</template>
+                      </span>
+                      <span class="source-snippet">{{ source.snippet }}</span>
+                    </span>
+                    <span class="source-open">查看原文 →</span>
+                  </button>
+                </component>
+              </template>
             </template>
-            <div v-if="msg.role === 'assistant' && msg.sources && msg.sources.length > 0" class="source-section">
-              <div class="source-section-title">本次检索依据</div>
-              <button
-                v-for="source in msg.sources"
-                :key="source.citationLabel + '-' + source.documentRef + '-' + source.chunkRef"
-                class="source-card"
-                type="button"
-                @click="openSource(source)"
-              >
-                <span class="source-label">[{{ source.citationLabel }}]</span>
-                <span class="source-card-main">
-                  <span class="source-document">{{ source.documentName }}</span>
-                  <span class="source-location">
-                    {{ source.knowledgeBaseName }}
-                    <template v-if="source.section || source.chapter"> · {{ source.section || source.chapter }}<template v-if="source.sectionCode"> ({{ source.sectionCode }})</template></template>
-                    <template v-if="source.pageStart"> · {{ formatSourcePages(source) }}</template>
-                  </span>
-                  <span class="source-snippet">{{ source.snippet }}</span>
-                </span>
-                <span class="source-open">查看原文 →</span>
-              </button>
-            </div>
             <p v-if="msg.role === 'assistant' && !msg.streaming && msg.contentType?.startsWith('process_')" class="process-status" role="status">{{ msg.materialError ? msg.materialError : msg.agentRetry ? '你的回答已保存，教练回复尚未完成。' : !msg.id ? (msg.contentType === 'process_stopped' ? '已停止 · 已保存现有内容，请刷新查看' : '回答未完成，请刷新查看保存结果；可重新提问重试。') : msg.contentType === 'process_stopped' ? '已停止 · 已保存现有内容' : msg.contentType === 'process_failed' ? '回答失败 · 已保存现有内容，请重新提问重试' : '回答未完成 · 已保存现有内容，可重新提问' }} <button v-if="canRetryQuestion(msg)" class="retry-question" type="button" :disabled="isLoading || isUploading || kbSwitchPending || sessionHistoryState !== 'ready'" @click="retryQuestion(msg)">重试原问题</button> <el-button v-if="msg.agentRetry && msg === messages.at(-1)" class="agent-resume" :disabled="isLoading || sessionHistoryState !== 'ready'" @click="retryAgentAnswer(msg)">继续上次回复</el-button></p>
             <div v-if="msg.role === 'assistant' && !msg.streaming && !msg.contentType?.startsWith('process_')" class="answer-actions">
             <button v-if="!hasLearningRoundContext" class="quote-reply-button" type="button" :disabled="isLoading || coachSession.olderHistoryState.value === 'loading'" title="选中回答里的文字，再点此处追问" @mousedown.prevent @click="quoteReply(i)">{{replySelection?.index === i ? '解释选中内容' : '引用追问'}}</button>
-            <div v-if="msg.answerRef" class="answer-feedback" aria-label="回答反馈">
+            <component :is="pdfEnabled ? 'details' : 'div'" v-if="msg.answerRef" class="answer-feedback" aria-label="回答反馈">
+              <summary v-if="pdfEnabled">{{ msg.feedbackSubmitted || msg.feedback?.rating ? '已反馈' : '反馈' }}</summary>
               <span v-if="msg.feedbackSubmitted || msg.feedback?.rating" class="answer-feedback-thanks" role="status">已收到你的反馈</span>
               <span v-else-if="msg.feedbackUnavailable" class="answer-feedback-thanks">反馈暂不可用，请稍后刷新</span>
               <template v-else>
@@ -468,7 +475,7 @@
                 <button type="button" :disabled="msg.feedbackSubmitting" @click="submitAnswerFeedback(msg, 'NOT_HELPFUL')">👎 不满意</button>
               </template>
               <span v-if="msg.feedbackError" class="answer-feedback-error" role="alert">{{ msg.feedbackError }}</span>
-            </div>
+            </component>
             </div>
             <section v-if="isLearningRoundReleased && msg.role === 'assistant' && msg.goalSuggestion" class="goal-suggestion-section" aria-label="推荐学习目标">
               <div class="goal-suggestion-title">可以继续学习这些目标</div>
@@ -499,10 +506,22 @@
           </div>
         </div>
         
-        <div v-if="pdfEnabled && startingReply" class="opening-turn">
-          <div class="msg-avatar" aria-hidden="true">AI</div>
-          <div class="msg-bubble" role="status">正在准备对话…</div>
-        </div>
+        <template v-if="pdfEnabled && openingTurn">
+          <div class="message-row user" :data-status="startingReply ? 'sending' : 'unsent'">
+            <div class="msg-avatar" aria-hidden="true">我</div>
+            <div class="msg-bubble">
+              <div class="msg-name">我</div>
+              <div class="msg-text pending-question">{{ openingTurn.question }}</div>
+              <div v-for="file in openingTurn.attachments" :key="file.url" class="pending-question">{{ file.fileName }}</div>
+            </div>
+          </div>
+          <div class="opening-turn" role="status">
+            <template v-if="startingReply">正在发送…</template>
+            <template v-else>{{ openingTurn.materialChanged ? '资料已变更，重试将使用当前资料。' : '消息未发出，原问题和资料已保留。' }}
+              <button type="button" class="retry-question" :disabled="isCreatingSession || isUploading || kbSwitchPending" @click="retryOpeningTurn">重试原问题</button>
+            </template>
+          </div>
+        </template>
         <section v-else-if="pdfEnabled && !messages.length && (pdfReading || selectedKBs.length)" class="material-intro">
           <div class="material-title">
             <Reading aria-hidden="true" />
@@ -523,6 +542,10 @@
           <h3>今天，我们一起弄懂什么？</h3>
           <p v-if="pdfEnabled">直接提问，或从下方「添加资料」选择图片、PDF 或平台教材。</p>
           <p v-else>写下题目、卡住的步骤，或上传题目图片，我会一步步陪你分析。</p>
+          <button v-if="pdfEnabled && latestStudy" type="button" class="resume-study"
+            :disabled="isCreatingSession || isUploading || kbSwitchPending" @click="switchSession(latestStudy.id)">
+            <span>继续上次学习</span><strong>{{ latestStudy.title || '未命名对话' }}</strong><ArrowRight aria-hidden="true" />
+          </button>
           <button v-if="$slots.vocabularyDemo" type="button" class="vocabulary-preview-entry" @click="vocabularyPreviewOpen = true"><span class="vocabulary-preview-symbol">Aa</span><span><strong>背单词 · 听读音</strong><small>中英双向卡片，滑动复习</small></span><span aria-hidden="true">→</span></button>
           <div class="welcome-actions" aria-label="选择学习任务">
             <template v-for="task in welcomeTasks" :key="task.title">
@@ -583,7 +606,7 @@
           </button>
           <button type="button" class="pdf-remove" aria-label="移除 PDF 引用" title="移除 PDF 引用" :disabled="isCreatingSession || kbSwitchPending" @click="removePdf"><Close /></button>
         </div>
-        <p v-if="pdfEnabled && pdf.transfer.value !== undefined" class="pdf-status" role="status">{{ pdf.transfer.value < 100 ? '正在上传 PDF · ' + pdf.transfer.value + '%' : '正在检查文件和页数…' }}</p>
+        <p v-if="pdfEnabled && pdf.transfer.value !== undefined" class="pdf-status" role="status"><span>{{ pdf.uploadName.value }}</span> · {{ pdf.transfer.value < 0 ? '正在核对已有文件…' : pdf.transfer.value < 100 ? '正在上传 · ' + pdf.transfer.value + '%' : '正在检查文件和页数…' }}</p>
         <p v-else-if="pdfEnabled && pdfScope?.whole && pdf.scanNotice.value" class="pdf-status" role="status">{{ pdf.scanNotice.value }}</p>
         <!-- Phase26-A: 附件预览（发送前） -->
         <div v-if="pendingAttachments.length > 0" class="pending-attachments">
@@ -661,12 +684,16 @@
             @click="generateImageInCoach"
           >{{ isGeneratingImage ? '正在生成图片…' : '生成图片' }}</button>
           <button v-if="isLoading" type="button" class="send-btn stop-btn" aria-label="停止回复" title="停止回复" @click="stopReply()"><VideoPause aria-hidden="true" /><span class="send-label">停止</span></button>
-          <button v-else type="button" class="send-btn" aria-label="发送" @click="sendMessage()" :disabled="voiceInputState !== 'idle' || sessionHistoryState !== 'ready' || isLoading || isGeneratingImage || isUploading || isCreatingSession || kbSwitchPending || coachSession.listMutationPending.value || (!userInput.trim() && pendingAttachments.length === 0)"><Top aria-hidden="true" /><span class="send-label">发送</span></button>
+          <button v-else type="button" class="send-btn" aria-label="发送" @click="sendMessage()" :disabled="(pdfEnabled && pdfScope?.pending) || voiceInputState !== 'idle' || sessionHistoryState !== 'ready' || isLoading || isGeneratingImage || isUploading || isCreatingSession || kbSwitchPending || coachSession.listMutationPending.value || (!userInput.trim() && pendingAttachments.length === 0)"><Top aria-hidden="true" /><span class="send-label">发送</span></button>
         </div>
 
-        <div v-if="showKbSelector" id="coach-material-picker" ref="materialPanelRef" class="kb-selector-dropdown" role="dialog" aria-label="选择教材" @keydown="onMaterialPanelKeydown">
+        <div v-if="showKbSelector" id="coach-material-picker" ref="materialPanelRef" class="kb-selector-dropdown" :class="{ 'book-picker': pdfEnabled }" role="dialog" aria-label="选择教材" @keydown="onMaterialPanelKeydown">
           <div class="kb-selector-header">
-            <div class="kb-header-title">选择教材 · 全部学科</div>
+            <template v-if="pdfEnabled">
+              <div class="kb-header-title">平台教材<span v-if="kbLoadState === 'loaded'" role="status"> · {{ filteredCoachKBs.length }} 本</span></div>
+              <button type="button" class="book-mode" :aria-pressed="multiBook" :disabled="kbSwitchPending" @click="changeBookMode">{{ multiBook ? '返回单选' : '多选' }}</button>
+            </template>
+            <div v-else class="kb-header-title">选择教材 · 全部学科</div>
             <button type="button" class="kb-close-btn" aria-label="关闭教材选择" @click="closeKbSelector">✕</button>
           </div>
           <div v-if="draftSelectedKBs.length > 0" class="kb-selected-summary">
@@ -678,7 +705,30 @@
               </span>
             </div>
           </div>
-          <div class="kb-list-scroll">
+          <template v-if="pdfEnabled">
+            <input v-model="kbSearchQuery" type="search" class="coach-material-search" placeholder="搜索教材、学科或年级" aria-label="搜索教材、学科或年级" maxlength="80" />
+            <div class="kb-list-scroll" :aria-busy="kbLoadState === 'loading' || validatingBook">
+              <div v-if="validatingBook" role="status" class="book-validation">正在核对教材版本…</div>
+              <div v-if="kbLoadState === 'loading'" class="kb-empty" role="status">正在打开书库…</div>
+              <div v-else-if="kbLoadState === 'failed'" class="kb-empty" role="alert">
+                书库没能加载。<button type="button" class="book-mode" @click="refreshCoachKnowledgeBases">重新加载</button>
+              </div>
+              <div v-else-if="!usableBooks.length" class="kb-empty" role="status">
+                暂无可用教材，可以直接提问。<button type="button" class="book-mode" @click="refreshCoachKnowledgeBases">刷新</button>
+              </div>
+              <div v-else-if="!filteredCoachKBs.length" class="kb-empty" role="status">
+                没有找到匹配教材。<button type="button" class="book-mode" @click="kbSearchQuery = ''">清空搜索</button>
+              </div>
+              <button v-for="kb in filteredCoachKBs" v-else :key="kb.id" type="button" class="kb-option"
+                :role="multiBook ? 'checkbox' : undefined" :aria-checked="multiBook ? isKbSelected(kb.id) : undefined"
+                :class="{ selected: isKbSelected(kb.id) }" :disabled="kbSwitchPending" @click="chooseBook(kb)">
+                <span v-if="multiBook" aria-hidden="true" class="book-check">{{ isKbSelected(kb.id) ? '✓' : '' }}</span>
+                <span class="book-copy"><strong>{{ kb.name }}</strong><small v-if="bookDetails(kb)">{{ bookDetails(kb) }}</small></span>
+                <span v-if="!multiBook" class="book-action">{{ isKbSelected(kb.id) ? '已选' : '选用' }}</span>
+              </button>
+            </div>
+          </template>
+          <div v-else class="kb-list-scroll">
             <input v-model="kbSearchQuery" class="coach-material-search" placeholder="搜索教材、学科或年级" aria-label="搜索教材、学科或年级" />
             <div v-if="Object.keys(groupedKBs).length === 0" class="kb-empty" role="status">{{ kbSearchQuery.trim() ? '没有找到匹配教材，试试学科、年级或更短的名称。' : '暂无可用教材' }}<button v-if="kbSearchQuery.trim()" type="button" class="material-clear-search" @click="kbSearchQuery = ''">清空搜索</button></div>
             <div v-for="(group, textbook) in groupedKBs" :key="textbook" class="kb-group">
@@ -701,8 +751,8 @@
               </div>
             </div>
           </div>
-          <div class="kb-selector-footer">
-            <button class="kb-save-btn" :disabled="kbSwitchPending" @click="confirmKbSelection">{{ kbSwitchPending ? '切换中…' : `确认选择（${draftSelectedKBs.length}）` }}</button>
+          <div v-if="!pdfEnabled || multiBook || !draftSelectedKBs.length" class="kb-selector-footer">
+            <button class="kb-save-btn" :disabled="kbSwitchPending" @click="confirmKbSelection">{{ kbSwitchPending ? '切换中…' : pdfEnabled && !multiBook ? '暂不使用教材' : `确认选择（${draftSelectedKBs.length}）` }}</button>
           </div>
         </div>
 
@@ -727,7 +777,7 @@
     <el-dialog v-model="showInstructionPanel" class="coach-instruction-dialog" width="min(640px, calc(100vw - 32px))" align-center append-to-body destroy-on-close :show-close="false" :close-on-click-modal="!savingConversationInstruction" :close-on-press-escape="!savingConversationInstruction">
       <template #header="{ titleId }">
         <div class="teacher-picker-heading"><h2 :id="titleId">本次对话指令</h2><button type="button" class="teacher-picker-close" aria-label="关闭指令设置" :disabled="savingConversationInstruction" @click="showInstructionPanel = false"><Close aria-hidden="true" /></button></div>
-        <p class="teacher-picker-description">告诉教练你希望怎样学习，例如“先给一个提示，再让我自己完成步骤”。保存后从下一轮回复起生效。</p>
+        <p class="teacher-picker-description">{{ pdfEnabled ? '保存后只影响这次对话，从下一轮回答起生效。' : '告诉教练你希望怎样学习，例如“先给一个提示，再让我自己完成步骤”。保存后从下一轮回复起生效。' }}</p>
       </template>
       <label class="instruction-editor-label" for="coach-conversation-instruction">教练应该怎样陪你学？</label>
       <textarea id="coach-conversation-instruction" v-model="conversationInstructionDraft" class="instruction-editor" maxlength="2000" placeholder="例如：讲解简洁一些；每一步先问我再提示；做完后给一道检查题。" :disabled="savingConversationInstruction" />
@@ -1587,20 +1637,32 @@ const hasConversationInstruction = computed(() => {
     : pendingConversationInstruction.value)?.trim())
 })
 
+function defaultInstruction() {
+  if (!pdfEnabled.value) return defaultCoachConversationInstruction({ subject: currentSubject.value, grade: currentGrade.value })
+  const books = selectedKBs.value.filter(book => book.studentUsable)
+  const subjects = [...new Set<string>(books.map(book => book.subjectName).filter(Boolean))]
+  const grades = [...new Set<string>(books.map(getKbGradeName).filter(Boolean))]
+  return defaultCoachConversationInstruction({
+    subject: subjects.length === 1 ? subjects[0] : subjects.length ? '' : currentSubject.value,
+    grade: grades.length === 1 ? grades[0] : currentGrade.value,
+    conversation: true,
+  })
+}
+
 function openInstructionPanel() {
   if (currentSessionId.value) {
     const saved = sessions.value.find(session => session.id === currentSessionId.value)?.learningRequirements
-    conversationInstructionDraft.value = saved == null ? defaultCoachConversationInstruction({ subject: currentSubject.value, grade: currentGrade.value }) : saved
+    conversationInstructionDraft.value = saved == null ? defaultInstruction() : saved
   } else {
     conversationInstructionDraft.value = pendingConversationInstruction.value === undefined
-      ? activeLearningProject.value?.requirements || defaultCoachConversationInstruction({ subject: currentSubject.value, grade: currentGrade.value })
+      ? activeLearningProject.value?.requirements || defaultInstruction()
       : pendingConversationInstruction.value || ''
   }
   showInstructionPanel.value = true
 }
 
 function restoreDefaultConversationInstruction() {
-  conversationInstructionDraft.value = defaultCoachConversationInstruction({ subject: currentSubject.value, grade: currentGrade.value })
+  conversationInstructionDraft.value = defaultInstruction()
 }
 
 function openProjectInstructionEditor() {
@@ -1681,7 +1743,11 @@ onMounted(async () => {
 })
 
 const replyContentStarted = ref(false)
-const startingReply = ref(false)
+const latestStudy = computed(() => sessions.value.find(session =>
+  (session.totalMessages ?? session._count?.messages ?? 0) > 0
+  && (!activeLearningProjectId.value || session.learningProjectId === activeLearningProjectId.value)))
+const openingTurn = ref<{ question: string; attachments: Attachment[]; failed: boolean; materialChanged?: boolean }>()
+const startingReply = computed(() => !!openingTurn.value && !openingTurn.value.failed)
 const messagesRef = ref<HTMLElement | null>(null)
 const chatInput = ref<HTMLTextAreaElement | null>(null)
 const voiceDraftRevision = ref(0)
@@ -1926,6 +1992,7 @@ async function togglePdf() {
 }
 async function removePdf() {
   if ((!pdfScope.value || pdfScope.value.base.includes('/book-')) && selectedKBs.value.length && !await requestKnowledgeBaseSelection([])) return
+  updateUnsentMaterial()
   pdf.remove()
   focusCoachComposer()
 }
@@ -2047,8 +2114,26 @@ async function openKbSelector() {
   }
   await showKbSelectorWithDraft([...selectedKBs.value])
 }
+const multiBook = ref(false)
+function changeBookMode() {
+  multiBook.value = !multiBook.value
+  draftSelectedKBs.value = [...selectedKBs.value]
+}
+async function chooseBook(kb: any) {
+  if (multiBook.value) return toggleKb(kb)
+  await requestKnowledgeBaseSelection([kb])
+}
 async function showKbSelectorWithDraft(nextDraft: any[]) {
   draftSelectedKBs.value = nextDraft
+  kbSearchQuery.value = ''
+  if (pdfEnabled.value) {
+    multiBook.value = nextDraft.length > 1
+    showKbSelector.value = true
+    void loadKBs(currentSubject.value, undefined, true)
+    await nextTick()
+    materialPanelRef.value?.querySelector<HTMLInputElement>('input')?.focus()
+    return
+  }
   await loadKBs(currentSubject.value)
   const keys = Object.keys(groupedKBs.value)
   expandedGroups.value = new Set<string>()
@@ -2075,6 +2160,7 @@ function closeKbSelector() {
   void nextTick(() => materialSelectorRef.value?.focus())
 }
 function removeDraftKb(id: number) {
+  if (pdfEnabled.value) multiBook.value = true
   draftSelectedKBs.value = draftSelectedKBs.value.filter(kb => kb.id !== id)
 }
 const materialSelection = createCoachMaterialSelection({
@@ -2100,13 +2186,35 @@ const materialSelection = createCoachMaterialSelection({
     } catch { return false }
   },
 })
-const kbSwitchPending = materialSelection.pending
+const validatingBook = ref(false)
+const kbSwitchPending = computed(() => validatingBook.value || materialSelection.pending.value)
 async function requestKnowledgeBaseSelection(nextKBs: any[], purpose: 'selection' | 'learning-round' = 'selection'): Promise<boolean> {
   if (isLoading.value) { ElMessage.warning('请等待当前回答完成后再切换知识库'); return false }
   try {
+    if (pdfEnabled.value && nextKBs.length && purpose === 'selection') {
+      const epoch = captureSessionEpoch(), session = currentSessionId.value
+      if (kbSwitchPending.value) return false
+      // Reuse the directory for display only. Validate the chosen edition against
+      // a live response, sharing an in-flight request with the picker if possible.
+      validatingBook.value = true
+      try {
+        const loaded = await loadKBs(undefined, undefined, 'validate')
+        if (!isSessionEpochCurrent(epoch) || currentSessionId.value !== session || !showKbSelector.value || !loaded) return false
+        const available = (k: any) => usableBooks.value.some(book => book.id === k.id && book.version === k.version)
+        if (!nextKBs.every(available)) {
+          draftSelectedKBs.value = draftSelectedKBs.value.filter(available)
+          if (!session) selectedKBs.value = selectedKBs.value.filter(available)
+          ElMessage.warning('教材权限或版本有变化，请重新选择')
+          return false
+        }
+      } finally { validatingBook.value = false }
+    }
     const result = await materialSelection.select(nextKBs.map(kb => kb.id), purpose)
     if (!result) return false
-    if (pdfEnabled.value && result.kind !== 'unchanged') pdf.remove()
+    if (pdfEnabled.value && result.kind !== 'unchanged') {
+      updateUnsentMaterial()
+      pdf.remove()
+    }
     composer.booksChosen.value = true
     closeKbSelector()
     selectedKBs.value = result.kbIds.map(id => availableKBs.value.find(kb => kb.id === id) || { id, name: '教材暂不可用', studentUsable: false })
@@ -2122,8 +2230,10 @@ async function requestKnowledgeBaseSelection(nextKBs: any[], purpose: 'selection
         if (current) { current.selectedKbIds = JSON.stringify(result.kbIds); current.subject = currentSubject.value }
       }
     }
+    if (pdfEnabled.value && purpose === 'selection') void nextTick(() => chatInput.value?.focus())
     return true
   } catch (error: any) {
+    if (pdfEnabled.value) void loadKBs()
     ElMessage.error(error?.response?.data?.message || '知识库切换失败')
     return false
   }
@@ -2195,12 +2305,14 @@ async function uploadFiles(files: File[]) {
   const index = pendingAttachments.value.findIndex(item => pdfLocation(item))
   if (index < 0) return
   const [file] = pendingAttachments.value.splice(index, 1)
+  updateUnsentMaterial()
   pdf.pin(file)
   focusCoachComposer()
 }
 
 function removeAttachment(index: number) {
   pendingAttachments.value.splice(index, 1)
+  updateUnsentMaterial()
 }
 
 function getFileIcon(type: string): string {
@@ -2259,10 +2371,12 @@ function isNearBottom() {
 }
 
 function scrollToBottom(force: boolean) {
-  if (!force && !isNearBottom()) return;
-  nextTick(function() {
-    if (messagesRef.value) messagesRef.value.scrollTop = messagesRef.value.scrollHeight;
-  });
+  const el = messagesRef.value
+  if (!el || (!force && !isNearBottom())) return
+  const before = el.scrollTop
+  nextTick(() => {
+    if (messagesRef.value === el && (force || el.scrollTop >= before - 1)) el.scrollTop = el.scrollHeight
+  })
 }
 
 // ─── Platform-owned rich teaching content renderer ───
@@ -2348,27 +2462,71 @@ async function loadSubjects() {
 }
 const kbLoadState = ref<'loading' | 'loaded' | 'failed'>('loading')
 const kbSearchQuery = ref('')
+const usableBooks = computed(() => availableKBs.value.filter(kb => kb.studentUsable === true))
+function bookDetails(kb: any) {
+  return [...new Set([kb.subjectName, getKbGradeName(kb), getKbTextbookName(kb),
+    kb.version ? '版本 ' + kb.version : ''].filter(Boolean))].join(' · ')
+}
+function bookSearchKey(text: string) {
+  return text.normalize('NFKC').toLowerCase().replace(/年级|册|[\s·-]/g, '')
+}
 const filteredCoachKBs = computed(() => {
-  const query = kbSearchQuery.value.trim().toLocaleLowerCase()
-  return availableKBs.value.filter(kb => getKbDisplayName(kb).toLocaleLowerCase().includes(query))
+  if (isHistoryMobile.value) return availableKBs.value.filter(kb => getKbDisplayName(kb).toLocaleLowerCase().includes(kbSearchQuery.value.trim().toLocaleLowerCase()))
+  const terms = bookSearchKey(kbSearchQuery.value).split(/(?=[上下])|(?<=[上下])/).filter(Boolean)
+  const recent = new Map<number, number>()
+  sessions.value.forEach((session, index) => {
+    for (const id of parseSessionKbIds(session.selectedKbIds)) if (!recent.has(id)) recent.set(id, index)
+  })
+  const rank = (kb: any) => recent.get(kb.id) ?? (sessions.value.length + (getKbGradeName(kb) === currentGrade.value ? 0 : 1))
+  return usableBooks.value.filter(kb => {
+    const key = bookSearchKey(kb.name + ' ' + bookDetails(kb))
+    return terms.every(term => key.includes(term))
+  }).sort((a, b) => rank(a) - rank(b))
 })
-let kbLoadRun = 0
-async function loadKBs(_subject?: string, signal?: AbortSignal) {
-  const current = ++kbLoadRun
-  kbLoadState.value = 'loading'; availableKBs.value = []; kbSearchQuery.value = ''
-  try {
-    const res = await request.get('/student/learning-materials', { signal })
-    if (current !== kbLoadRun || signal?.aborted) return false
-    availableKBs.value = (res.data.materials || []).map((m:any) => ({
-      id: Number(m.contentRef.split(':')[1]), name: m.title, subjectName: m.subject, gradeName: m.grade,
-      textbookName: m.textbook, isTextbook: m.isTextbook === true, isPublished: m.isPublished === true, studentUsable: m.studentUsable === true,
-      documentStats: m.documentStats, chunkStats: m.chunkStats,
-    }))
-    kbLoadState.value = 'loaded'; return true
-  } catch {
-    if (current !== kbLoadRun || signal?.aborted) return false
-    availableKBs.value = []; kbLoadState.value = 'failed'; dataLoadError.value = true; return false
+// The catalogue is private to this mounted coach and the active auth epoch.
+// Concurrent consumers share only the transport, never the caller's cancellation.
+let kbInFlight: { controller: AbortController; result: Promise<boolean> } | undefined
+let kbLoadedAt = 0
+function clearBookDirectory() {
+  openingTurn.value = undefined
+  kbInFlight?.controller.abort()
+  kbInFlight = undefined
+  kbLoadedAt = 0
+  kbLoadState.value = 'loading'
+  availableKBs.value = []
+  draftSelectedKBs.value = []
+  kbSearchQuery.value = ''
+  showKbSelector.value = false
+}
+const stopBookDirectory = subscribeSessionEpoch(clearBookDirectory)
+async function loadKBs(_subject?: string, signal?: AbortSignal, reuse: boolean | 'validate' = false) {
+  if (signal?.aborted) return false
+  if (!kbInFlight && reuse === true && kbLoadState.value === 'loaded' && Date.now() - kbLoadedAt < 30000) return true
+  if (!kbInFlight) {
+    const controller = new AbortController(), epoch = captureSessionEpoch()
+    const current = () => !controller.signal.aborted && isSessionEpochCurrent(epoch)
+    if (!reuse || !availableKBs.value.length) kbLoadState.value = 'loading'
+    const result = request.get('/student/learning-materials', { signal: controller.signal }).then(res => {
+      if (!current()) return false
+      availableKBs.value = (res.data.materials || []).map((m: any) => ({
+        id: Number(m.contentRef.split(':')[1]), name: m.title, subjectName: m.subject, gradeName: m.grade,
+        textbookName: m.textbook, version: m.version, isTextbook: m.isTextbook === true, isPublished: m.isPublished === true, studentUsable: m.studentUsable === true,
+        documentStats: m.documentStats, chunkStats: m.chunkStats,
+      }))
+      kbLoadedAt = Date.now()
+      kbLoadState.value = 'loaded'
+      return true
+    }).catch(() => {
+      if (!current()) return false
+      availableKBs.value = []
+      kbLoadState.value = 'failed'
+      if (!reuse) dataLoadError.value = true
+      return false
+    }).finally(() => { if (kbInFlight?.controller === controller) kbInFlight = undefined })
+    kbInFlight = { controller, result }
   }
+  const loaded = await kbInFlight.result
+  return loaded && !signal?.aborted
 }
 async function refreshCoachKnowledgeBases() {
   await loadKBs(currentSubject.value)
@@ -2551,7 +2709,7 @@ async function loadSessions() {
     if (!currentSessionId.value && !isNewSessionDraft.value && !route.query.session && !restoringConversation) {
       // The composer is usable while the initial history request is in flight.
       // Preserve a material the student has already opened or started uploading.
-      if (pdfEnabled.value && (showKbSelector.value || pdfReading.value || pdf.transfer.value !== undefined || composer.booksChosen.value)) {
+      if (pdfEnabled.value && (showKbSelector.value || pdfReading.value || pdf.transfer.value !== undefined || composer.booksChosen.value || userInput.value.trim() || openingTurn.value)) {
         isNewSessionDraft.value = true
         return
       }
@@ -2608,6 +2766,7 @@ async function switchSession(id: number, preserveRouteContext = false) {
   if (!await allowConversationNavigation()) return
   invalidateRoutedCoachEntry()
   ++conversationNavigationVersion
+  openingTurn.value = undefined
   replySelection.value = null
   saveComposerDraft()
   // Capture before the read: the stream may finish while its pending page is in flight.
@@ -2643,6 +2802,7 @@ async function startNewSessionDraft(project?: LearningProject) {
   if (isCreatingSession.value || !await allowConversationNavigation()) return
   invalidateRoutedCoachEntry()
   ++conversationNavigationVersion
+  openingTurn.value = undefined
   replySelection.value = null
   saveComposerDraft(); coachSession.reset()
   pdf.reset()
@@ -2676,9 +2836,9 @@ async function createNewSession(initialQuestion?: string): Promise<boolean> {
     }
     if (activeLearningProjectId.value) { payload.learningProjectId = activeLearningProjectId.value; payload.learningProjectVersion = draftProjectVersion.value }
     payload.learningRequirements = pendingConversationInstruction.value === undefined
-      ? activeLearningProject.value?.requirements || defaultCoachConversationInstruction({ subject: currentSubject.value, grade: currentGrade.value })
+      ? activeLearningProject.value?.requirements || defaultInstruction()
       : pendingConversationInstruction.value
-    payload.title = coachConversationTitle(userInput.value)
+    payload.title = coachConversationTitle(initialQuestion || userInput.value)
     if (selectedModelId.value) payload.modelId = selectedModelId.value
     try {
       const scope = draftKey()
@@ -2940,16 +3100,18 @@ function pdfPageLinks(message: any, index: number) {
   }
   const [file] = cardPdf(messages.value, index, true)
   const loc = file && pdfLocation(file)
-  if (loc && !loc.whole) add(file)
-  if (loc?.whole) {
+  if (loc && !loc.whole && !loc.following) add(file)
+  for (const source of message.sources || []) {
+    if (source.fileType?.toLowerCase().includes('pdf') && source.documentVersionId && source.pageStart
+      && source.documentRef && source.revisionRef) add(citationPdf(source))
+  }
+  if ((loc?.whole || loc?.following) && Number.isSafeInteger(message.pdfReadPage) && message.pdfReadPage > 0) {
+    add({ ...file, url: loc.base + '#page=' + message.pdfReadPage }, true)
+  } else if (loc?.whole && !links.size) {
     const plain = String(message.content || '').replace(/[*_]/g, '')
     for (const match of plain.matchAll(/PDF\s*(?:的\s*)?(?:物理\s*)?(?:页(?:码)?\s*(?:是|为|[:：])?\s*)?第?\s*([1-9]\d{0,5})\s*页/gi)) {
       add({ ...file, url: loc.base + '#page=' + match[1] }, true)
     }
-  }
-  for (const source of message.sources || []) {
-    if (source.fileType?.toLowerCase().includes('pdf') && source.documentVersionId && source.pageStart
-      && source.documentRef && source.revisionRef) add(citationPdf(source))
   }
   return Array.from(links.values())
 }
@@ -3033,11 +3195,24 @@ function retryQuestion(msg: any) {
   void sendMessage({ content, attachments, retryMessage: msg })
 }
 
-async function sendMessage(edited?: { content: string; attachments: any[]; agentSubmission?: CoachUiSubmission; retryMessage?: Record<string, any>; practiceTiming?: ReturnType<typeof beginPracticeTiming> }) {
+function updateUnsentMaterial() {
+  const pending = openingTurn.value
+  if (!pending?.failed) return
+  pending.attachments = pending.attachments.filter(file => !pdfLocation(file) && pendingAttachments.value.includes(file))
+  pending.materialChanged = true
+  if (!pending.question && !pending.attachments.length) openingTurn.value = undefined
+}
+function retryOpeningTurn() {
+  const pending = openingTurn.value
+  if (!pending?.failed || currentSessionId.value) return
+  void sendMessage({ content: pending.question, attachments: pending.attachments, openingRetry: true })
+}
+
+async function sendMessage(edited?: { content: string; attachments: any[]; openingRetry?: boolean; agentSubmission?: CoachUiSubmission; retryMessage?: Record<string, any>; practiceTiming?: ReturnType<typeof beginPracticeTiming> }) {
   if (voiceInputState.value !== 'idle' || isGeneratingImage.value) return
   if (isVocabularyDemoPreview) { ElMessage.info('这是现有教练页面的前端预览，请点击背单词体验卡片。'); return }
   if (sessionHistoryState.value !== 'ready' || isUploading.value || isLoading.value) return
-  if (isCreatingSession.value || coachSession.listMutationPending.value) return
+  if (startingReply.value || isCreatingSession.value || coachSession.listMutationPending.value) return
   if (kbSwitchPending.value) {
     ElMessage.warning('知识库正在切换，请稍后再发送')
     return
@@ -3046,10 +3221,17 @@ async function sendMessage(edited?: { content: string; attachments: any[]; agent
   // A whole, single platform book keeps its normal chapter retrieval and source citations.
   // An explicit document, page or box is a snapshot for this turn. Card submissions keep their original identity.
   const reading = pdfEnabled.value && pdfReading.value
+  const materialChanged = edited?.openingRetry && openingTurn.value?.materialChanged
+  if ((!edited || materialChanged) && reading && pdfScope.value?.pending) {
+    ElMessage.info('请等待本页显示，或改问整份 PDF。')
+    return
+  }
+  const file = pdf.questionFile.value
   const useBook = reading && pdfScope.value?.whole && pdfScope.value.base.includes('/book-')
     && selectedKBs.value.length === 1 && reading.files.length === 1
-  const sendAttachments = edited?.attachments ?? (reading && !useBook
-    ? [...pendingAttachments.value, { ...reading.file }] : [...pendingAttachments.value])
+  const currentFiles = edited?.attachments ?? pendingAttachments.value
+  const sendAttachments = (!edited || materialChanged) && reading && file && !useBook
+    ? [...currentFiles, { ...file }] : [...currentFiles]
   const hasAttachments = sendAttachments.length > 0
   if (!sendContent && !hasAttachments) return
   ++agentHistoryRevision
@@ -3057,18 +3239,40 @@ async function sendMessage(edited?: { content: string; attachments: any[]; agent
   const latency = createCoachLatency(traceId, 'ordinary')
   const practiceTiming = edited?.retryMessage ? undefined : edited?.practiceTiming ?? beginPracticeTiming('chat_v1')
   const latencyEpoch = captureSessionEpoch()
+  const opening = !currentSessionId.value && pdfEnabled.value
+  const questionDraft = userInput.value
+  const consumesDraft = !edited || (edited.openingRetry && questionDraft.trim() === sendContent)
   if (!currentSessionId.value) {
-    startingReply.value = true
-    try {
-      if (!await createNewSession(sendContent) || !currentSessionId.value) return
-    } finally { startingReply.value = false }
+    if (opening) {
+      openingTurn.value = { question: sendContent, attachments: sendAttachments, failed: false }
+      if (consumesDraft) userInput.value = ''
+      scrollToBottom(true)
+    }
+    const navigation = conversationNavigationVersion
+    const created = await createNewSession(sendContent)
+    if (navigation !== conversationNavigationVersion || !isSessionEpochCurrent(latencyEpoch) || routedCoachDisposed) return
+    if (!created || !currentSessionId.value) {
+      if (opening && openingTurn.value) {
+        if (consumesDraft && !userInput.value) userInput.value = questionDraft
+        if (showKbSelector.value && userInput.value === questionDraft && consumesDraft) openingTurn.value = undefined
+        else openingTurn.value.failed = true
+      }
+      return
+    }
+    openingTurn.value = undefined
   }
   latency.mark('sessionReadyMs')
 
   invalidateGoalSuggestion()
   // Phase26-A: 提取附件并清空输入区
   const attachments = hasAttachments ? sendAttachments.map(a => ({ type: a.type, url: a.url, fileName: a.fileName, mimeType: a.mimeType, size: a.size })) : undefined
-  if (!edited) composer.clearCurrent()
+  if (!edited || edited.openingRetry) {
+    const nextDraft = opening ? userInput.value : ''
+    const newFiles = opening ? pendingAttachments.value.filter(file => !sendAttachments.includes(file)) : []
+    composer.clearCurrent()
+    if (nextDraft) userInput.value = nextDraft
+    if (newFiles.length) pendingAttachments.value = newFiles
+  }
   const content = sendContent
   const sendingSessionId = currentSessionId.value
   const sendingKbIds = normalizeKbIds(selectedKBs.value.map(kb => kb.id))
@@ -3150,7 +3354,7 @@ async function sendMessage(edited?: { content: string; attachments: any[]; agent
         if (isCurrentOperation() && !receivedText) assistantMessage.progressStage = stage
       },
       readingMaterial: attachments?.some(a => !!pdfLocation(a)) ? 'pdf'
-        : pdfEnabled.value && !edited && selectedKBs.value.some(book => book.isTextbook) ? 'textbook' : undefined,
+        : pdfEnabled.value && (!edited || edited.openingRetry) && selectedKBs.value.some(book => book.isTextbook) ? 'textbook' : undefined,
       stream: async ({ headers, signal }) => {
         const capabilities = await originalHeaders
         signal.throwIfAborted()
@@ -3212,6 +3416,7 @@ async function sendMessage(edited?: { content: string; attachments: any[]; agent
     markFirstContent(msg.agentUi?.presentations?.length ? '互动内容' : msg.content)
     if (Array.isArray(msg.attachments)) assistantMessage.attachments = msg.attachments.map(decodeReportAttachment).filter(Boolean)
     assistantMessage.sources = decodeLearningSourceCitations(msg.sources)
+    assistantMessage.pdfReadPage = msg.pdfReadPage
     if (typeof msg.answerRef === 'string') assistantMessage.answerRef = msg.answerRef
     assistantMessage.debug = msg.debug || null
     const suggestion = isLearningRoundReleased.value
@@ -3371,7 +3576,8 @@ onUnmounted(() => {
   composer.dispose()
   materialSelection.dispose()
   coachSession.dispose()
-  ++kbLoadRun
+  stopBookDirectory()
+  clearBookDirectory()
   stopHealthCheck()
   stopGoalSuggestionSession()
   invalidateGoalSuggestion()
@@ -3556,6 +3762,20 @@ onUnmounted(() => {
 .kb-selected-tags { display: flex; flex-wrap: wrap; gap: 4px; }
 .kb-list-scroll { overflow-y: auto; flex: 1; }
 .kb-group-header { display: flex; align-items: center; gap: 6px; padding: 8px 16px; cursor: pointer; border-bottom: 1px solid var(--color-border-light); user-select: none; }
+.book-picker .kb-header-title { flex: 1; font-size: 15px; }
+.book-picker .book-mode, .book-picker .book-action { color: var(--color-primary); font-size: 13px; font-weight: 600; }
+.book-picker .book-mode { border: 0; background: none; padding: 6px 12px; cursor: pointer; }
+.book-picker .kb-selected-summary { max-height: 84px; overflow: auto; }
+.book-picker .coach-material-search { margin: 10px 14px; width: calc(100% - 28px); box-sizing: border-box; flex: none; }
+.book-picker .kb-list-scroll { flex: 1 1 auto; min-height: 0; overscroll-behavior: contain; padding: 0 8px 8px; }
+.book-picker .kb-option { text-align: left; width: 100%; border: 0; border-radius: 10px; background: transparent; gap: 12px; padding: 10px 12px; color: var(--color-text-primary); }
+.book-picker .kb-option:hover, .book-picker .kb-option.selected { background: var(--color-primary-bg); }
+.book-picker .book-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; display: grid; gap: 4px; }
+.book-picker .book-copy strong { font-size: 14px; line-height: 1.5; font-weight: 600; }
+.book-picker .book-copy small { color: var(--color-text-secondary); line-height: 1.45; font-size: 13px; }
+.book-picker .book-check { border: 1px solid var(--color-border); width: 16px; height: 16px; border-radius: 5px; text-align: center; }
+.book-picker .selected .book-check { background: var(--color-primary); color: white; }
+.book-picker button:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
 .kb-group-header:hover { background: var(--color-primary-bg); }
 .kb-group-arrow { font-size: 10px; color: var(--color-text-placeholder); width: 12px; flex-shrink: 0; }
 .kb-group-name { font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); flex: 1; }
@@ -4458,8 +4678,15 @@ onUnmounted(() => {
 <style scoped>
 .pdf-enabled .input-area :deep(.conversation-help .waiting) { display: none; }
 .self-assessment-label { display: inline-block; margin: 3px 0 8px; padding: 4px 9px; border-radius: 7px; background: var(--workspace-tint); color: var(--workspace-green); font-size: 13px; }
+.resume-study { border: 1px solid var(--color-border); border-radius: 12px; color: var(--color-text-primary); background: var(--color-bg-container, #fff); padding: 10px 14px; max-width: min(100%, 440px); display: inline-flex; align-items: center; gap: 12px; margin: 6px 0 12px; font-size: 14px; cursor: pointer; }
+.resume-study span { flex: none; font-weight: 600; color: var(--coach-accent-strong); }
+.resume-study strong { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; font-weight: 400; }
+.resume-study svg { width: 16px; flex: none; }
+.resume-study:hover, .resume-study:focus-visible { border-color: var(--coach-accent-strong); }
 .opening-turn { display: flex; align-items: center; gap: 12px; width: min(780px, 100%); }
-.opening-turn .msg-bubble { color: var(--workspace-muted); }
+.opening-turn { color: var(--color-text-secondary); justify-content: flex-end; font-size: 13px; }
+.pdf-status span { overflow-wrap: anywhere; }
+.pending-question { white-space: pre-wrap; overflow-wrap: anywhere; }
 .pdf-card-retry { margin: 8px 0 0; font-size: 14px; line-height: 1.8; }
 .pdf-card-retry .round-link-button { margin: 0 8px 0 4px; padding: 4px 10px; font-size: 14px; }
 .pdf-enabled .pdf-card-retry .round-link-button { color: var(--workspace-green); border-color: var(--workspace-line); }
@@ -4487,6 +4714,15 @@ onUnmounted(() => {
 .material-prompts button:hover, .pdf-source-link:hover, .retry-question:hover { border-color: var(--workspace-green); }
 .pdf-source-link { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; margin: 10px 6px 0 0; background: var(--workspace-tint); border-color: transparent; font-size: 13px; }
 .pdf-source-link svg { width: 15px; height: 15px; }
+.answer-evidence, details.answer-feedback { display: block; max-width: 100%; margin-top: 8px; color: var(--color-text-secondary); font-size: 13px; }
+.answer-evidence summary, details.answer-feedback summary { cursor: pointer; width: fit-content; padding: 4px 2px; }
+.answer-evidence .source-card { margin-top: 6px; width: 100%; overflow-wrap: anywhere; text-align: left; }
+.answer-evidence .source-card-main { min-width: 0; }
+.answer-evidence .source-open { flex: none; }
+details.answer-feedback button { min-height: 32px; color: var(--workspace-green); background: var(--workspace-tint); }
+.answer-actions:has(details) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 12px; }
+.answer-evidence summary:focus-visible, details.answer-feedback summary:focus-visible, .pdf-source-link:focus-visible { outline: 2px solid var(--coach-accent-strong); outline-offset: 2px; }
+
 .pdf-enabled .composer-toolbar button:disabled { cursor: not-allowed; }
 .pdf-context, .pdf-message, .pdf-context button { display: inline-flex; align-items: center; gap: 6px; min-width: 0; border: 0; font: inherit; font-size: 13px; }
 .pdf-context, .pdf-message { max-width: 100%; box-sizing: border-box; background: var(--workspace-tint); color: var(--workspace-green); border-radius: 10px; padding: 4px 8px; }

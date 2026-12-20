@@ -14,7 +14,8 @@ import { ActiveRoleGuard } from '../src/auth/guards/active-role.guard'
 import { ACTIVE_ROLE_KEY } from '../src/auth/decorators/active-role.decorator'
 import { PERMISSION_KEY } from '../src/auth/decorators/permission.decorator'
 import { CoachAgentRunner, CoachToolCallCollector, COACH_AGENT_LIMITS, coachToolFingerprint, type CoachAgentRun, type CoachAgentEvent } from '../src/learning-core/coach-agent/coach-agent-runner'
-import { COACH_SEARCH_TOOL, COACH_UI_TOOL } from '../src/learning-core/coach-agent/coach-agent-tools'
+import { triangleRanges } from '../src/rag/triangle-side-relation'
+import { COACH_READING_TOOL, COACH_SEARCH_TOOL, COACH_UI_TOOL } from '../src/learning-core/coach-agent/coach-agent-tools'
 import { PHOTO_PAGE_AGENT_TOOLS } from '../src/student/photo-study/photo-agent-tools'
 import { AI_COACH_AGENT_INTERACTIVE_QUESTION_PROMPT, AI_COACH_INTERACTIVE_QUESTION_PROMPT } from '../src/rag/ai-learning-coach.prompt'
 import { modelAgentFingerprint, readVerifiedCoachAgentCapability, readVerifiedCoachAgentBinding, sameCoachAgentBinding } from '../src/learning-core/coach-agent/coach-agent-capability'
@@ -49,6 +50,73 @@ function input(execute: CoachAgentRun['execute']): CoachAgentRun {
   return { runId: 'run-1', modelAlias: 'coach', routeRevision: revision, actualModel: 'synthetic-v1', messages: [{ role: 'user', content: '解释一下。' }], tools: [COACH_UI_TOOL, COACH_SEARCH_TOOL], maxTokens: 1000, execute }
 }
 async function collect(events: AsyncIterable<CoachAgentEvent>) { const result: CoachAgentEvent[] = []; for await (const event of events) result.push(event); return result }
+
+test('verified conclusion uses the current calculation, cannot mix an unchecked inequality, and needs no new inference', async () => {
+  const name = 'present_verified_result'
+  const facts = [{ label: '固定两边 3 cm 和 7 cm', explanation: '第三边必须满足 $4 < x < 10$。' }]
+  const run = (round: ChatCompletionStreamEvent[], results = facts) => {
+    const fake = scripted([round])
+    const result = collect(new CoachAgentRunner(fake.port).run({
+      ...input(async () => assert.fail('a calculation output is not a second tool turn')),
+      verifiedResults: () => results,
+    }))
+    return { requests: fake.requests, result }
+  }
+  const call = callEvents(name, { condition: facts[0].label, conclusion: '只要小于 10' })
+  const attempt = run([...call.slice(0, -1), { content: '只要小于 10', finishReason: 'tool_calls' }])
+  const events = await attempt.result
+  assert.deepEqual(events.filter(item => item.type === 'text_delta'), [{ type: 'text_delta', text: facts[0].explanation }])
+  assert.equal(attempt.requests.length, 1)
+  assert.ok(attempt.requests[0].tools?.some(tool => tool.function.name === 'present_learning_ui'))
+  assert.doesNotMatch(JSON.stringify(events), /只要小于/)
+  await assert.rejects(run(call, []).result, /不完整/)
+  await assert.rejects(run(callEvents(name, { condition: '上道题的条件' })).result, /不完整/)
+  await assert.rejects(run([{ content: '另一个结论' }, ...call]).result, /不完整/)
+})
+
+test('an authorized page read supplies this turn’s bounds and the final integer check needs no extra inference', async () => {
+  const page = '例 6 两根木棒长 9 cm 和 4 cm，第三根选 3 cm 或 12 cm，能围成三角形吗？'
+  const fake = scripted([
+    callEvents('read_attached_pdf', { query: '题面中的两根木棒' }),
+    callEvents('present_verified_result', { condition: '固定两边 4 cm 和 9 cm', studentIntegers: [6, 7, 8, 9, 10, 11, 12] }, 'call-2'),
+  ])
+  let facts: ReturnType<typeof triangleRanges> = []
+  const events = await collect(new CoachAgentRunner(fake.port).run({
+    ...input(async () => {
+      facts = triangleRanges([page], [])
+      return { output: { pdfExcerpt: page } }
+    }),
+    tools: [COACH_READING_TOOL, COACH_UI_TOOL], verifiedResults: () => facts,
+  }))
+  assert.equal(fake.requests.length, 2)
+  assert.deepEqual(fake.requests.map(req => req.tools?.some(tool => tool.function.name === 'present_verified_result')), [false, true])
+  assert.deepEqual(events.filter(event => event.type === 'text_delta'), [{ type: 'text_delta', text: facts[0].checkIntegers([6, 7, 8, 9, 10, 11, 12]) }])
+  assert.ok(events.some(event => event.type === 'completed' && /答案正确.*5 < x < 13.*4 \+ 5 = 9.*4 \+ 9 = 13/.test(event.content)))
+})
+
+test('a split present_ tool name preserves ordinary UI prose and withholds unchecked calculations', async () => {
+  const facts = [{ label: '待核条件', explanation: '已核对结论' }]
+  for (const ui of [true, false]) {
+    const fake = scripted([[
+      { content: '同帧正文', toolCallDeltas: [{ index: 0, id: 'split', function: { name: 'present_' } }] },
+      { content: '继续', toolCallDeltas: [{ index: 0, function: {
+        name: ui ? 'learning_ui' : 'verified_result', arguments: JSON.stringify(ui ? card : { condition: facts[0].label }),
+      } }], finishReason: 'tool_calls' },
+    ]])
+    const result = await collect(new CoachAgentRunner(fake.port).run({
+      ...input(async call => {
+        assert.equal(call.assistantMessage.content, '同帧正文继续')
+        assert.equal(call.afterTextOffset, '同帧正文继续'.length)
+        return { output: {}, presentation, waiting: true }
+      }),
+      verifiedResults: () => facts,
+    }))
+    const expected = ui ? '同帧正文继续' : facts[0].explanation
+    assert.deepEqual(result.filter(event => event.type === 'text_delta'), [{ type: 'text_delta', text: expected }])
+    assert.ok(result.some(event => event.type === 'completed' && event.content === expected))
+    assert.equal(result.some(event => event.type === 'ui'), ui)
+  }
+})
 
 test('independent exercise is one clean turn, never mixed with existing content or advice', async () => {
   const exercise = 'assign_independent_question'

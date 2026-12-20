@@ -157,6 +157,8 @@ test('the grade 7 student asks only for the side relationship, follows up, and r
       if (readback) await page.reload({ waitUntil: 'domcontentloaded' })
       await page.waitForFunction((idx: number, text: string) => document.querySelectorAll('.message-row.assistant .msg-text')[idx]?.textContent?.includes(text), {}, i, marker)
       const row = (await page.$$('.message-row.assistant'))[i]
+      const details = await row.$('details.answer-evidence:not([open]) > summary')
+      if (details) await details.click()
       const links = await row.$$('.source-card')
       assert.equal(links.length, 1)
       const ready = page.waitForResponse((response: any) => new URL(response.url()).pathname === `/api/student/sources/${edition.documentId}/pages/15`)

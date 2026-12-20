@@ -202,7 +202,7 @@ test('student automatically uses the uploaded edition, opens and reopens grounde
     }, base, token(student, 'student'))
     return page
   }
-  await t.test('a new student question for the preparing math book explains why it cannot be cited', async () => {
+  await t.test('an unavailable book is explained on direct request, excluded from usable results, and leaves the question unsent', async () => {
     const isolated = await browser.createBrowserContext()
     try {
       const preparingPage = await openStudentPage(isolated)
@@ -216,9 +216,12 @@ test('student automatically uses the uploaded edition, opens and reopens grounde
       assert.equal(body.errorCode, 'textbook_selection_required')
       assert.match(body.message, /准备中/)
       await preparingPage.waitForSelector('#coach-material-picker', { visible: true })
+      await preparingPage.waitForFunction(() => Array.from(document.querySelectorAll('.el-message')).some(el => el.textContent?.includes('准备中')))
       await preparingPage.type('.coach-material-search', '数学')
-      await preparingPage.waitForFunction(() => Array.from(document.querySelectorAll('#coach-material-picker button:disabled'))
-        .some(el => el.textContent?.includes('数学') && el.textContent?.includes('准备中')))
+      await preparingPage.waitForFunction(() => document.querySelector('.kb-list-scroll[aria-busy="false"] .kb-empty')?.textContent?.includes('没有找到匹配教材'))
+      assert.equal(await preparingPage.$('#coach-material-picker .kb-option'), null)
+      assert.match(await preparingPage.$eval('.kb-header-title', (el: HTMLElement) => el.innerText), /0 本/)
+      assert.equal(await preparingPage.$eval('.chat-input', (el: HTMLTextAreaElement) => el.value), '只按八上数学教材说明三角形有几条边？')
       assert.equal(await db.chatSession.count({ where: { userId: student.id } }), 0)
       await preparingPage.screenshot({ path: join(output, 'preparing-book.png') })
     } finally { await isolated.close() }
@@ -255,6 +258,8 @@ test('student automatically uses the uploaded edition, opens and reopens grounde
   const recordRun = process.env.TEXTBOOK_PDF_FLOW_RECORD === '1'
   async function openTurnPages(index: number, physicalPages = [2, 3], activePage = page, accessRequests = requestedSources) {
     const answers = await activePage.$$('.message-row.assistant')
+    const details = await answers[index].$('details.answer-evidence:not([open]) > summary')
+    if (details) await details.click()
     const cards = await answers[index].$$('.source-card')
     assert.equal(cards.length, physicalPages.length)
     for (const [offset, p] of physicalPages.entries()) {
