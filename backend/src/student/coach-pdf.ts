@@ -1,6 +1,8 @@
 import { BadRequestException, ConflictException, NotFoundException, ServiceUnavailableException } from '@nestjs/common'
 import { execFile } from 'node:child_process'
-import { lstat, open, rm } from 'node:fs/promises'
+import { createHash, randomUUID } from 'node:crypto'
+import { constants } from 'node:fs'
+import { chmod, copyFile, link, lstat, open, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import sharp = require('sharp')
@@ -8,7 +10,7 @@ import { renderPdfPagePng } from '../common/render-pdf-page'
 import { availablePdfPages, indexedPdfPreview, indexPdf, pageRanges, type IndexedPage } from './coach-pdf-index'
 import { privateChatDirectory } from './chat-attachment-upload'
 import type { LlmService } from '../rag/llm.service'
-import { assertSourceFileIntegrity, type SourceFileIntegrityInput } from './source-file-integrity'
+import { assertSourceFileIntegrity, sha256File, type SourceFileIntegrityInput } from './source-file-integrity'
 
 const run = promisify(execFile)
 export const pdfPrefix = '/student/coach-pdfs/'
@@ -32,7 +34,7 @@ export async function countPdfPages(path: string) {
 
 // Never cache access decisions. A file can be reused only after the caller has
 // authorized the exact edition and we have rechecked its filesystem identity.
-const fileFacts = new Map<string, { pages: Promise<number>; until: number }>()
+const fileFacts = new Map<string, { pages: Promise<number>; until: number; digest?: Promise<string> }>()
 const reuseMs = 120_000
 
 async function fileIdentity(filePath: string, scope: string) {
@@ -104,6 +106,47 @@ export async function privatePdf(ownerId: number, key: string): Promise<CoachPdf
 }
 
 // The fragment is part of the immutable message attachment, never a filesystem path.
+// The digest is computed from the owner's actual bytes, never from attachment metadata.
+// A replacement of the same length invalidates both the page count and the digest.
+export async function privatePdfDigest(pdf: CoachPdf) {
+  const id = await fileIdentity(pdf.filePath, 'private')
+  if (id !== pdf.pageCacheKey) throw new ConflictException('PDF 已变化，请重新打开。')
+  const entry = fileFacts.get(id)
+  if (entry?.digest) return entry.digest
+  const digest = sha256File(pdf.filePath).then(async hash => {
+    if (await fileIdentity(pdf.filePath, 'private') !== id) throw new ConflictException('PDF 已变化，请重新打开。')
+    return hash
+  })
+  if (entry) entry.digest = digest
+  try { return await digest } catch (error) {
+    if (entry) delete entry.digest
+    throw error
+  }
+}
+
+// Publish an independent, owner-only copy. Concurrent selections of identical
+// bytes converge on one file. Never link the private attachment to a library inode.
+export async function copyCoachPdf(ownerId: number, book: CoachPdf, hash: string, size: number) {
+  const directory = await privateChatDirectory(ownerId, true, 'coach-pdfs')
+  const key = createHash('sha256').update('coach-pdf:' + ownerId + ':' + hash).digest('hex').slice(0, 32)
+  const destination = join(directory, key + '.pdf')
+  const existing = await lstat(destination).catch(error => {
+    if (error.code !== 'ENOENT') throw error
+  })
+  if (!existing) {
+    const temp = join(directory, '.' + randomUUID() + '.tmp')
+    await copyFile(book.filePath, temp, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE)
+    try {
+      await chmod(temp, 0o600)
+      await assertSourceFileIntegrity({ filePath: temp, fileName: '个人 PDF', fileHash: hash, fileSizeBytes: size })
+      await link(temp, destination).catch(error => { if (error.code !== 'EEXIST') throw error })
+    } finally { await rm(temp, { force: true }) }
+  }
+  const file = await privatePdf(ownerId, key)
+  if (file.pages !== book.pages || await privatePdfDigest(file) !== hash) throw new ConflictException('PDF 已变化，请重新上传。')
+  return { type: 'pdf', url: pdfPrefix + key, size, mimeType: 'application/pdf', fileName: file.fileName, pages: file.pages }
+}
+
 export function pdfTarget(url: string) {
   const invalid = () => new BadRequestException('请重新打开 PDF，检查页码和选区。')
   if (!url.startsWith(pdfPrefix)) throw invalid()
@@ -459,7 +502,7 @@ export function pdfPreview(pdf: CoachPdf, target: ReturnType<typeof pdfTarget>) 
 // Retain only a bounded excerpt, never a student's question, model reply,
 // answer key or a rendered image. The caller has already re-authorized the
 // file and checked that the preceding completed exchange used the same scope.
-export type PdfEvidence = { text: string; questions?: string[]; pageRead?: true }
+export type PdfEvidence = { text: string; questions?: string[]; pageRead?: true; questionPage?: number; privateEdition?: string }
 const activeExcerpts = new Map<string, { reply: number; until: number; evidence: PdfEvidence }>()
 export function pdfTurnEvidence(pdf: CoachPdf, userId: number, sessionId: number, url: string, previousReply?: number) {
   const key = JSON.stringify([userId, sessionId, pdf.pageCacheKey, url])

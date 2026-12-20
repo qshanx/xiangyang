@@ -1808,6 +1808,15 @@ export class StudentController {
     return parsed
   }
 
+  @Post('coach-pdfs/reuse')
+  @Header('Cache-Control', 'private, no-store')
+  async reuseCoachPdf(@Req() req: any, @Body() body: { sha256?: unknown; size?: unknown }) {
+    const hash = body?.sha256, size = body?.size
+    if (typeof hash !== 'string' || !/^[a-f0-9]{64}$/.test(hash) || typeof size !== 'number'
+      || !Number.isSafeInteger(size) || size < 1 || size > maxCoachPdfBytes) throw new BadRequestException('请检查 PDF 文件。')
+    return { attachment: await this.service.reuseCoachPdf(req.user.id, hash, size) }
+  }
+
   @Post('coach-pdfs')
   @UseInterceptors(FileInterceptor('file', {
     storage: chatStorage, limits: { files: 1, fileSize: maxCoachPdfBytes + 1 },

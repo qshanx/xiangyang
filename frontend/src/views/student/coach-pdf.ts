@@ -1,4 +1,5 @@
 import { computed, onUnmounted, ref, watch } from 'vue'
+import { isAxiosError } from 'axios'
 import request from '@/api/request'
 import { parseAiCoachAnswer } from '@/utils/aiCoachQuestion'
 import { coachAgentDraftActor } from '@/modules/coach-agent-ui'
@@ -21,14 +22,50 @@ export function pdfLocation(attachment: Pick<Attachment, 'type' | 'url'>) {
   return { base, page, box, label, whole: !match }
 }
 
+type UploadedPdf = Attachment & { pages: number }
+
+async function reuseCoachPdf(file: File, signal: AbortSignal): Promise<UploadedPdf | undefined> {
+  const subtle = globalThis.crypto?.subtle
+  if (file.size < 1024 * 1024 || !subtle) return
+  let sha256: string
+  try {
+    const bytes = await file.arrayBuffer()
+    if (signal.aborted) return
+    const digest = await subtle.digest('SHA-256', bytes)
+    sha256 = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
+  } catch { return }
+  signal.throwIfAborted()
+
+  let attachment: UploadedPdf | null
+  try {
+    const response = await request.post<{ attachment: UploadedPdf | null }>('/student/coach-pdfs/reuse',
+      { sha256, size: file.size }, { signal, timeout: 3000 })
+    attachment = response?.data?.attachment
+  } catch (error) {
+    // An unavailable lookup may fall back to uploading. Never retry a denied or cancelled operation.
+    if (!isAxiosError(error) || error.code === 'ERR_CANCELED') throw error
+    const status = error.response?.status
+    if (status && status < 500 && ![404, 405, 408].includes(status)) throw error
+    return
+  }
+  if (attachment?.type !== 'pdf' || attachment.mimeType !== 'application/pdf' || attachment.size !== file.size
+    || typeof attachment.url !== 'string' || !/^\/student\/coach-pdfs\/[a-f0-9]{32}$/.test(attachment.url)
+    || !Number.isSafeInteger(attachment.pages) || attachment.pages < 1) return
+  return { type: 'pdf', mimeType: 'application/pdf', url: attachment.url, size: file.size, pages: attachment.pages, fileName: file.name }
+}
+
 async function uploadCoachPdf(file: File, signal: AbortSignal, progress: (value: number) => void): Promise<Attachment> {
   if (file.size > 200 * 1024 * 1024) throw Error('PDF 超过 200 MB，可拆分章节后上传。')
+  const existing = await reuseCoachPdf(file, signal)
+  signal.throwIfAborted()
+  if (existing) return existing
   const data = new FormData()
   data.append('file', file.type === 'application/pdf' ? file : file.slice(0, file.size, 'application/pdf'), file.name)
   const response = await request.post('/student/coach-pdfs', data, {
     headers: { 'Content-Type': 'multipart/form-data' }, timeout: 300000, signal,
     onUploadProgress: event => { if (event.total && !signal.aborted) progress(Math.floor(100 * event.loaded / event.total)) },
   })
+  signal.throwIfAborted()
   if (!pdfLocation(response.data)) throw Error('上传失败，请检查 PDF 后重试。')
   return response.data
 }
@@ -106,6 +143,7 @@ export function useCoachPdf(sessionId: () => number | null) {
   const transfer = ref<number>()
   let uploading: AbortController | undefined
   async function upload(file: File) {
+    if (uploading && !uploading.signal.aborted) throw Error('请等待当前 PDF 上传完成。')
     const controller = uploading = new AbortController()
     transfer.value = 0
     try {

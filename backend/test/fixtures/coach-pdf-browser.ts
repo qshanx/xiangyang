@@ -1,5 +1,6 @@
 import { strict as assert } from 'node:assert'
 import { once } from 'node:events'
+import { createHash } from 'node:crypto'
 import { rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { PrismaClient, User } from '@prisma/client'
@@ -20,7 +21,7 @@ export async function verifyCoachPdf(input: {
   db: PrismaClient; root: string; output: string; vector: (text: string) => number[]
   browser: any; student: User; other: User; kbId: number; book: Buffer
 }) {
-  const { db, root, output, vector, browser, student, other, kbId, book } = input
+  const { db, root, output, vector, browser, student, other, kbId, book: platformBook } = input
   const code = 'coach-pdf-test-agent'
   await db.aiModel.updateMany({ data: { isDefault: 0, allowStudentSelect: 0 } })
   const model = await db.aiModel.create({ data: { name: code, displayName: '测试教练', provider: 'ollama', modelCode: code,
@@ -193,9 +194,23 @@ export async function verifyCoachPdf(input: {
     assert.match(files[0].url, /^\/student\/coach-pdfs\/book-/)
     // The student catalog is shared. Only a private upload must be isolated from the second student.
     const info = base + '/api' + files[0].url + '/info'
+    const hash = createHash('sha256').update(platformBook).digest('hex')
+    assert.ok(files[0].url.endsWith('-' + hash))
+    const reuse = async (sha256 = hash, size = platformBook.length) => {
+      const response = await fetch(base + '/api/student/coach-pdfs/reuse', { method: 'POST',
+        headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ sha256, size }) })
+      assert.equal(response.ok, true)
+      const payload = await response.json()
+      return (payload.data ?? payload).attachment
+    }
+    assert.equal(await reuse('0'.repeat(64)), null)
+    assert.equal(await reuse(hash, platformBook.length - 1), null)
     assert.equal((await fetch(info, { headers: auth(other) })).status, 200)
     await db.knowledgeBase.update({ where: { id: kbId }, data: { status: 2 } })
-    try { assert.equal((await fetch(info, { headers })).status, 404) }
+    try {
+      assert.equal((await fetch(info, { headers })).status, 404)
+      assert.equal(await reuse(), null)
+    }
     finally { await db.knowledgeBase.update({ where: { id: kbId }, data: { status: 1 } }) }
     const broken = new FormData()
     broken.append('file', new Blob(['%PDF-not-a-file'], { type: 'application/pdf' }), 'bad.pdf')
@@ -281,8 +296,37 @@ export async function verifyCoachPdf(input: {
     await page.click('.pending-att-remove')
     await page.waitForSelector('.pending-att-img-wrap', { hidden: true })
     assert.equal((await page.$$('.message-row.user')).length, 1)
-    checkpoint = 'personal upload'
+    checkpoint = 'same file selected from the bottom composer'
+    const matches: string[] = []
+    const monitor = (request: any) => {
+      const route = new URL(request.url()).pathname
+      if (request.method() === 'POST' && route.startsWith('/api/student/coach-pdfs')) matches.push(route)
+    }
+    page.on('request', monitor)
     const path = join(root, '我的练习单.pdf')
+    await writeFile(path, platformBook)
+    const selection = page.waitForFileChooser()
+    const negotiated = page.waitForResponse((r: any) => new URL(r.url()).pathname === '/api/student/coach-pdfs/reuse')
+    await page.click('.add-materials')
+    await at('.materials-menu .pdf-upload')
+    await page.click('.pdf-upload')
+    await (await selection).accept([path])
+    const hit = await (await negotiated).json()
+    const local = (hit.data ?? hit).attachment
+    assert.match(local?.url, /^\/student\/coach-pdfs\/[a-f0-9]{32}$/)
+    await at('.pdf-context')
+    assert.equal(await page.$eval('.pdf-context .pdf-file', (el: HTMLElement) => el.title), '我的练习单.pdf')
+    assert.equal(await page.$('.pdf-reader'), null)
+    assert.deepEqual(matches.splice(0), ['/api/student/coach-pdfs/reuse'])
+    assert.deepEqual(await reuse(), local)
+    assert.deepEqual(Buffer.from(await (await fetch(base + '/api' + local.url, { headers })).arrayBuffer()), platformBook)
+    assert.equal((await fetch(base + '/api' + local.url + '/info', { headers: auth(other) })).status, 404)
+    await shot('matched-upload')
+    await page.click('.pdf-context .pdf-remove')
+    await page.waitForSelector('.pdf-context', { hidden: true })
+    checkpoint = 'changed content with identical name and size falls back to personal upload'
+    const book = Buffer.from(platformBook)
+    book[book.lastIndexOf('startxref') - 2] = 65
     await writeFile(path, book)
     const chooser = page.waitForFileChooser()
     const uploaded = page.waitForResponse((r: any) => new URL(r.url()).pathname === '/api/student/coach-pdfs' && r.request().method() === 'POST')
@@ -292,6 +336,9 @@ export async function verifyCoachPdf(input: {
     await (await chooser).accept([path])
     const result = await (await uploaded).json()
     const location = (result.data ?? result).url
+    assert.notEqual(location, local.url)
+    assert.deepEqual(matches, ['/api/student/coach-pdfs/reuse', '/api/student/coach-pdfs'])
+    page.off('request', monitor)
     assert.match(location, /^\/student\/coach-pdfs\/[a-f0-9]{32}$/)
     await at('.pdf-context')
     assert.equal(await page.$('.pdf-reader'), null)
@@ -864,7 +911,14 @@ export async function verifyCoachPdf(input: {
     const finished = await db.chatMessage.findFirstOrThrow({ where: { sessionId: reportSession.id, role: 'assistant' }, orderBy: { sequence: 'desc' } })
     assert.equal(finished.content, '请确认要整理的学科范围。')
     assert.equal(finished.contentType, null)
-    const proof = { browser: await browser.version(), model: 'synthetic-agent', agentTurns: claims.length, graded, keptInstruction, recognized, whole, cropped,
+    for (const request of claims) {
+      const system = String(request.messages[0].content)
+      assert.match(system, /学生想了解题意时，只说清已知条件/)
+      assert.match(system, /带练时一次只走一步/)
+      assert.match(system, /独立练习换一组没出现过的条件/)
+      assert.match(system, /不附方法提示/)
+    }
+    const proof = { browser: await browser.version(), model: 'synthetic-agent', matchedUpload: true, changedBytesUploaded: true, agentTurns: claims.length, graded, keptInstruction, recognized, whole, cropped,
       faults, expectedMissingPage: true, unexpectedFailures: wireFailures.length - 1, scopes: claims.map(r => ({ withPdf: JSON.stringify(r.messages.at(-1)?.content).includes('PDF 学习材料'),
         tools: r.tools?.map(tool => tool.function.name), messages: r.messages.length })) }
     await writeFile(join(output, 'pdf-result.json'), JSON.stringify(proof, null, 2))
