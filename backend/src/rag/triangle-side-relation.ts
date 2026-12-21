@@ -33,6 +33,8 @@ export function statesTriangleSideRule(answer: string): boolean {
 
 export const triangleLengthScale = 1_000_000
 
+const lengthSeparator = /^(?:[、,](?:和|与|及)?|和|与|及)$/u
+
 export function readTriangleLengths(text: string, count: number): number[] | undefined {
   const matches = [...text.matchAll(/([+−-]?\d+(?:\.\d+)?)[ \t]*(厘米|毫米|分米|千米|米|cm|mm|dm|km|m)?/giu)]
   if (matches.length !== count || new Set(matches.flatMap(match => match[2] ? [match[2].toLowerCase()] : [])).size > 1) return
@@ -44,7 +46,7 @@ export function readTriangleLengths(text: string, count: number): number[] | und
     if (i > 0) {
       const previous = matches[i - 1]
       const separator = text.slice(previous.index + previous[0].length, start).trim()
-      if (!/^(?:[、,](?:和|与|及)?|和|与|及)$/u.test(separator)) return
+      if (!lengthSeparator.test(separator)) return
     }
     if (!/^\d{1,7}(?:\.\d{1,6})?$/u.test(match[1])) return
     const [whole, fractional = ''] = match[1].split('.')
@@ -130,6 +132,85 @@ export function conflictingTriangleChoice(stem: string, reference: string, optio
   }
   const valid = same.filter(option => supported(option.text))
   return valid.length !== 1 || valid[0].label !== reference
+}
+
+// Only an authorized question can supply the inputs. The coach identifies
+// the three lengths; it cannot set their order, sign or interpretation of '='.
+export function sideComparison(excerpts: readonly string[]) {
+  const sources: number[][] = []
+  for (const excerpt of excerpts) {
+    const body = excerpt.normalize('NFKC').trim()
+      .replace(/^(?:例(?:题)?\s*\d+|(?:[^\d\n]*\n)?\s*\d+(?:[.、](?!\d)|\s+))/u, '')
+    // A count outside a list is not a side. Explicit units take priority.
+    // In unitless exercises require a sequence of numeric terms connected
+    // by real list separators. A fixed pair can have separate trial questions.
+    if (/[+\-−=<>×÷/%≈^°]|\(\s*\d+\s*\)|\n\s*(?:例|\d+[.、](?!\d))/u.test(body)) continue
+    const tokens = [...body.matchAll(/\d+(?:\.\d+)?[ \t]*(厘米|毫米|分米|千米|米|cm|mm|dm|km|m)?/giu)]
+    if (tokens.length > 24 || tokens.some(m => body[m.index - 1] === '.' || /[a-z²³]/iu.test(body[m.index + m[0].length] || ''))) continue
+    const separators = tokens.map((current, i) => {
+      if (!i) return ''
+      const prev = tokens[i - 1]
+      const gap = body.slice(prev.index + prev[0].length, current.index).trim()
+      return lengthSeparator.test(gap) || /^(?:或|或者)$/u.test(gap) ? gap : ''
+    })
+    const measured = tokens.map(m => !!m[1])
+    let measurements: typeof tokens
+    if (measured.some(Boolean)) {
+      // A trailing unit covers the linked values to its left. A comma
+      // alone can separate a preceding count from the list of lengths.
+      for (let i = measured.length - 1; i > 0; i--) {
+        if (measured[i] && separators[i] && separators[i] !== ',') measured[i - 1] = true
+      }
+      measurements = tokens.filter((_, i) => measured[i])
+    } else {
+      measurements = tokens.filter((_, i) => separators[i] || separators[i + 1])
+      if (measurements.length === 2) {
+        const after = measurements[1].index
+        // For separate alternatives, accept a bare scalar at a question
+        // boundary or parallel slots with the same ending. An isolated noun
+        // following a number is not sufficient evidence.
+        const trials = tokens.filter(m => m.index > after)
+        const endings = trials.map(m => /^(\p{Script=Han}?)\?/u.exec(body.slice(m.index + m[0].length))?.[1])
+        measurements.push(...trials.filter((_, i) => endings[i] === ''
+          || (endings[i] !== undefined && endings.some((value, j) => j !== i && value === endings[i]))))
+      }
+    }
+    if (measurements.length < 3) continue
+    const numbers = readTriangleLengths(measurements.map(m => m[0]).join('、'), measurements.length)
+    if (numbers) sources.push(numbers)
+  }
+  if (!sources.length) return
+  return (groups: unknown): string | undefined => {
+    if (!Array.isArray(groups) || !groups.length || groups.length > 8) return
+    let candidates = sources
+    const lines: string[] = []
+    for (const group of groups) {
+      if (!Array.isArray(group) || group.length !== 3 || !group.every(n => typeof n === 'number' && Number.isFinite(n) && n > 0)) return
+      const sides = readTriangleLengths(group.join('、'), 3)
+      if (!sides) return
+      // All groups must still belong to one question, including repeated sides.
+      candidates = candidates.filter(source => {
+        const available = [...source]
+        for (const value of sides) {
+          const i = available.indexOf(value)
+          if (i === -1) return false
+          available.splice(i, 1)
+        }
+        return true
+      })
+      if (!candidates.length) return
+      const [a, b, c] = sides.sort((x, y) => x - y)
+      const total = a + b
+      const show = (n: number) => n / triangleLengthScale
+      const sum = show(a) + ' + ' + show(b) + ' = ' + show(total)
+      const [comparison, reason] = total === c
+        ? ['', '两条短边之和与最长边恰好相等，接起来只能排成一条直线，围不成三角形。']
+        : total < c ? [' < ' + show(c), '两条短边拉直也够不到最长边的两端，围不成三角形。']
+          : [' > ' + show(c), '两条短边之和大于最长边，可以折起来围成三角形。']
+      lines.push('$' + sum + comparison + '$，' + reason)
+    }
+    return lines.join('\n\n')
+  }
 }
 
 // Pure arithmetic on explicit measurements. No choice of a student's intended
@@ -311,13 +392,17 @@ export const triangleBoundary = '若解释不能围成的原因，区分两种�
 
 // Private checks are facts for the original coach, never an answer to stream,
 // a grading key, or an instruction to pick either alternative.
-export function triangleChecks(excerpts: string[], userTurns: string[], priorCoachTurn = '') {
+export function triangleChecks(excerpts: string[], userTurns: string[], priorCoachTurn = '', onDemand = false) {
   const checks: string[] = []
   for (const excerpt of excerpts) {
     const source = printedTriangleMeasurements(excerpt)
     if (!source) continue
+    // A printed question authorizes the tools, not a worked solution in the
+    // opening prompt. Keep any actual attempts or prior exercise independent.
+    if (onDemand && !priorCoachTurn) continue
     const [a, b, x, y] = source.lengths
     checks.push(source.example + '。' + sideInterval(a, b, source.unit).fact)
+    if (onDemand) continue
     for (const side of [x, y]) {
       const alternative = side === Math.min(x, y) ? '较短' : '较长'
       checks.push(source.example + '第三根选' + alternative + '的 ' + side / triangleLengthScale + checkTriangleSum([a, b, side], source.unit))

@@ -30,6 +30,16 @@ export const coachTurnGuidance = [
   '【独立出题的交付方式】当学生想独立做一道需要判断并说理由、计算、证明或简答的新题且提供了出题工具时，必须直接单独调用 assign_independent_question。它负责以普通正文展示题面，本轮到此结束。不要自行用正文代替此工具，不写开场白或另附文字。正式单选、多选、判断题卡和填空仍按原题卡协议，只发题卡。学生已经作答则只核对本题的判断与理由，不顺带发新题。',
 ].join('\n')
 
+// For a grounded problem choose one response shape inside the normal model
+// turn. This is also supplied after the coach requested another page.
+export const coachProblemGuidance = [
+  '【本轮有可核对的题干】直接选择一个工具回应，工具参数就是本次回答，不要在调用前后另写正文。先按学生最新意图区分读题、理解概念、尝试作答与求解。',
+  '只了解题目研究什么、从何入手或与已学内容的联系，直接用 guide_problem。题目出现在材料里不等于学生要求解答。未做过的新题先让学生找条件或目标，不演算、不评价结果。学生明确要独立练习、反驳、验算、题卡、完整解答或其他工具时，尊重他的选择。',
+  '只问一个概念、澄清、回顾、闲聊或其他普通讲解，选 reply_in_text，用学生听得懂的话接着讲，不把未要求的例子代算。区分拉直仍够不到与拉直恰好够到。需要核算教材内具体三边时，调用 compare_triangle_sides（若提供）提交同一题里的三条边，不自行写比较结果。范围和反例按 present_verified_result 的适用条件处理。',
+  '需要补证据时仍可读书。按需选择原有结构化工具、练习和题卡。每次只处理一件事，使用什么形式都不替学生完成当前留给他的步骤。',
+].join('\n')
+
+
 // Use the committed offset, not the latest transport event. A retry can
 // include earlier prose and a failed presentation has no saved UI receipt.
 export function missingMaterialAnswer(state: CoachAgentState | null, content: string, waiting = false): boolean {

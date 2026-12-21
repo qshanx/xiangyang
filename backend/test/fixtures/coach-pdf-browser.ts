@@ -45,6 +45,9 @@ export async function verifyCoachPdf(input: {
   const askRangeExercise = '再给我一道求整数长度的新题，我自己算。'
   const rangeExercise = '两条木棒分别长 9 cm 和 4 cm。第三条取哪些整数长度可以围成三角形？'
   const checkRangeExercise = '我算出 6 到 12，两端拉直都不行。请查一下课本的原题，再核对我刚做的新题。'
+  const introduction = '第 4 页的例 6 在研究什么问题？'
+  const connection = '这一道和前面研究的事情有什么关系？'
+  const explainCases = '这次请完整演算这两种选择，说明差别。'
   const rebuttal = '回到第 4 页例 6。同学说比 13 cm 短就行，我是在反驳他。我该怎么说清楚？'
   const followUp = '我先不算。刚好一样长为什么不行呢？'
   const rangeRequest = '如果固定的是 8 cm 和 5 cm。还有其他限制吗？'
@@ -158,7 +161,13 @@ export async function verifyCoachPdf(input: {
         return
       }
       if (last.includes(pageCountProblem)) {
-        yield { content: '你打算把每天的页数加几次？', finishReason: 'stop' }
+        const text = '你打算把每天的页数加几次？'
+        if (request.toolChoice === 'required') {
+          assert.ok(request.tools?.some(t => t.function.name === 'reply_in_text'))
+          yield { content: '', toolCallDeltas: [{ index: 0, id: 'reading-rate', function: {
+            name: 'reply_in_text', arguments: JSON.stringify({ text }),
+          } }], finishReason: 'tool_calls' }
+        } else yield { content: text, finishReason: 'stop' }
         return
       }
       if (last.includes(askRangeExercise)) {
@@ -188,6 +197,25 @@ export async function verifyCoachPdf(input: {
         } }], finishReason: 'tool_calls' }
         return
       }
+      if ([introduction, connection, explainCases].some(value => last.endsWith('用户问题：' + value))) {
+        const compare = last.endsWith(explainCases)
+        const tool = compare ? 'compare_triangle_sides' : 'guide_problem'
+        const unchecked = compare ? '5 + 8 = 13，小于 13。' : '把两个结果都算给你。2 + 5 = 7 < 8，5 + 8 = 13。'
+        if (request.toolChoice !== 'required' || !request.tools?.some(t => t.function.name === tool)) {
+          yield { content: unchecked, finishReason: 'stop' }
+          return
+        }
+        assert.ok(request.tools.some(t => t.function.name === 'reply_in_text'))
+        assert.ok(request.tools.some(t => t.function.name === 'read_attached_pdf'))
+        assert.match(last, /例 6 两根木棒长 5 cm 和 8 cm/)
+        assert.doesNotMatch(String(request.messages[0].content), /第三根选较短|第三根选较长/)
+        const input = compare ? { groups: [[8, 2, 5], [13, 5, 8]], reason: unchecked }
+          : { purpose: last.endsWith(connection) ? 'connect' : 'introduce', topic: '三角形', given: '两根木棒长 5 cm 和 8 cm', ask: 'changes', solution: unchecked }
+        const args = JSON.stringify(input)
+        yield { content: '', toolCallDeltas: [{ index: 0, id: 'action-' + claims.length, function: { name: tool, arguments: args.slice(0, 5) } }] }
+        yield { content: unchecked, toolCallDeltas: [{ index: 0, function: { arguments: args.slice(5) } }], finishReason: 'tool_calls' }
+        return
+      }
       if (last.includes(rebuttal)) {
         assert.equal(request.messages.at(-1)?.role, 'user')
         assert.match(last, /发送时可见 PDF 第 3 页/)
@@ -209,8 +237,16 @@ export async function verifyCoachPdf(input: {
         assert.ok(request.messages.some(row => row.role === 'assistant' && /2 < 13/.test(questionText(row.content))))
         assert.ok(request.messages.some(row => row.role === 'user' && questionText(row.content).includes(rebuttal)))
         assert.match(String(request.messages[0].content), /概念.*不代算/)
-        yield { content: '刚好相等时，三根木棒只能排成一条直线。' }
-        yield { content: '它们能围出面积吗？', finishReason: 'stop' }
+        const start = '刚好相等时，三根木棒只能排成一条直线。'
+        const next = '它们能围出面积吗？'
+        if (request.toolChoice === 'required') {
+          assert.ok(request.tools?.some(t => t.function.name === 'reply_in_text'))
+          yield { content: '', toolCallDeltas: [{ index: 0, id: 'concept', function: { name: 'reply_in_text', arguments: '{"text":"' + start } }] }
+          yield { content: '', toolCallDeltas: [{ index: 0, function: { arguments: next + '"}' } }], finishReason: 'tool_calls' }
+        } else {
+          yield { content: start }
+          yield { content: next, finishReason: 'stop' }
+        }
         return
       }
       if (last.includes(rangeRequest)) {
@@ -1228,6 +1264,30 @@ export async function verifyCoachPdf(input: {
     assert.equal(claims.length, beforeSupplement + 2)
     assert.match(checked, /答案正确.*5 < x < 13.*4 \+ 5 = 9.*4 \+ 9 = 13/)
     assert.doesNotMatch(checked, /3 < x < 13/)
+    checkpoint = 'a verified question offers a first step and checked comparisons in the same coach'
+    const beforeGuidance = claims.length
+    const firstStep = await readFrom(introduction, 4)
+    const related = await readFrom(connection, 4)
+    const compared = await readFrom(explainCases, 4)
+    assert.equal(claims.length, beforeGuidance + 3)
+    assert.deepEqual([firstStep.startsWith('这道题'), related.includes('上一题'),
+      compared.includes('2 + 5 = 7 < 8'), compared.includes('5 + 8 = 13'),
+      compared.includes('恰好相等'), compared.includes('小于 13')], [true, true, true, true, true, false],
+      JSON.stringify({ firstStep, related, compared }))
+    for (const opening of [firstStep, related]) {
+      assert.match(opening, /三角形.*两根木棒长 5 cm 和 8 cm.*？$/s)
+      assert.doesNotMatch(opening, /[+=<>]|两个结果|不能围成|一条直线/)
+    }
+    const saved = await db.chatMessage.findMany({ where: { sessionId: reportSession.id, role: 'assistant' }, orderBy: { sequence: 'desc' }, take: 3 })
+    assert.deepEqual(saved.map(m => m.content), [compared, related, firstStep])
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.waitForFunction(() => Array.from(document.querySelectorAll('.message-row.assistant')).at(-1)?.textContent?.includes('恰好相等'))
+    const refreshed = await page.$$eval('.message-row.assistant', (items: HTMLElement[]) => items.slice(-3).map(el => ({
+      text: el.innerText, eq: Array.from(el.querySelectorAll('.katex annotation')).map(e => e.textContent),
+    })))
+    assert.ok(refreshed[2].eq.includes('5 + 8 = 13') && refreshed[2].eq.includes('2 + 5 = 7 < 8'))
+    assert.doesNotMatch(JSON.stringify(refreshed), /两个结果|小于 13|guide_problem|compare_triangle_sides/)
+    await shot('guided')
     for (const request of claims) {
       const system = String(request.messages[0].content)
       assert.match(system, /学生想了解题意时，只说清已知条件/)
@@ -1235,7 +1295,7 @@ export async function verifyCoachPdf(input: {
       assert.match(system, /独立练习换一组没出现过的条件/)
       assert.match(system, /不附方法提示/)
     }
-    const proof = { browser: await browser.version(), model: 'synthetic-agent', matchedUpload: true, delayMs, refusedCorruptCopy: true, independentStemOnly: true, checkedRebuttal: objection, restoredMath: rendered.math, changedBytesUploaded: true, agentTurns: claims.length, graded, keptInstruction, recognized, whole, cropped,
+    const proof = { firstStep, related, compared, browser: await browser.version(), model: 'synthetic-agent', matchedUpload: true, delayMs, refusedCorruptCopy: true, independentStemOnly: true, checkedRebuttal: objection, restoredMath: rendered.math, changedBytesUploaded: true, agentTurns: claims.length, graded, keptInstruction, recognized, whole, cropped,
       faults, expectedMissingPage: true, unexpectedFailures: wireFailures.length - 1, scopes: claims.map(r => ({ withPdf: JSON.stringify(r.messages.at(-1)?.content).includes('PDF 学习材料'),
         tools: r.tools?.map(tool => tool.function.name), messages: r.messages.length })) }
     await writeFile(join(output, 'pdf-result.json'), JSON.stringify(proof, null, 2))

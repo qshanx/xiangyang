@@ -95,6 +95,55 @@ export function verifiedResultTool(facts: ReadonlyArray<VerifiedResult>) {
   }
 }
 
+// A reading step contains a subject and an unanswered question, never an
+// explanation field. Extra provider arguments cannot append a worked answer.
+export const COACH_GUIDE_TOOL = {
+  name: 'guide_problem',
+  description: '读题起步。学生想知道题意、学习目标或题与题的联系，尚未要求你解题，就选这个工具。只点明主题，留一步给学生。介绍例题或联系新旧练习也属于读题。',
+  parameters: {
+    type: 'object', additionalProperties: false, required: ['purpose', 'topic', 'ask'],
+    properties: {
+      purpose: { type: 'string', enum: ['introduce', 'connect'], description: '介绍本题或联系上题' },
+      topic: { type: 'string', maxLength: 24, description: '摘录题干中研究的对象或任务，必须是原文连续的短语，不写判断、数值、公式或标点。' },
+      given: { type: 'string', maxLength: 48, description: '可原样摘录同一道题中一小段已知条件，不要解答或改写。' },
+      ask: { type: 'string', enum: ['given', 'goal', 'changes'], description: '留给学生找已知条件、目标或变化的量，只选一项。' },
+    },
+  },
+  render(value: Record<string, unknown>, questions: readonly string[]) {
+    const { purpose, topic, given, ask } = value
+    if (purpose !== 'introduce' && purpose !== 'connect') return
+    // Both excerpts must be verbatim in the same current question. Neither a
+    // fabricated topic nor prose in an extra argument can smuggle in a solution.
+    const phrase = typeof topic === 'string' && /^[\p{L} ]{1,24}$/u.test(topic) && topic.trim()
+    const sources = phrase ? questions.filter(s => s.includes(phrase)) : []
+    const subject = sources.length && phrase
+    const known = typeof given === 'string' && /^[\p{L}\d 、，,.]{1,48}$/u.test(given) && given.trim()
+    const detail = known && sources.some(s => s.includes(known)) ? '题目给出的条件里有“' + known + '”。' : ''
+    const lead = purpose === 'introduce'
+      ? (subject ? '这道题研究的是**' + subject + '**。' : '先把题目读懂。')
+      : (subject ? '这道题和上一题都在研究**' + subject + '**。' : '把这道题和上一题放在一起看。')
+    const question = ask === 'changes' ? '哪些条件保持不变，变化的是哪一个？'
+      : ask === 'goal' ? '你能用自己的话说说题目要你找什么吗？' : '先看题干，你能找出一个已知条件吗？'
+    return lead + detail + '\n\n' + question
+  },
+}
+
+export const sideComparisonName = 'compare_triangle_sides'
+export function comparisonTool(compare: (groups: unknown) => string | undefined) {
+  return {
+    name: sideComparisonName,
+    description: '当学生要求演算或核对教材中具体三边的尝试时，逐组提交同一题、同单位的三个原始长度。只由计算器说明和与最长边的关系及理由。未要求解题时不要提交数值。',
+    parameters: { type: 'object', additionalProperties: false, required: ['groups'],
+      properties: {
+        groups: { type: 'array', minItems: 1, maxItems: 8, items: {
+          type: 'array', minItems: 3, maxItems: 3, items: { type: 'number' },
+        } },
+      },
+    },
+    render(value: Record<string, unknown>) { return compare(value.groups) },
+  }
+}
+
 // A standalone open exercise is ordinary conversation text, not a graded
 // submission. Only the question goes to the student and into future turns.
 export const COACH_INDEPENDENT_QUESTION = {

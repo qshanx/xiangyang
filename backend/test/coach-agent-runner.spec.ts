@@ -14,7 +14,7 @@ import { ActiveRoleGuard } from '../src/auth/guards/active-role.guard'
 import { ACTIVE_ROLE_KEY } from '../src/auth/decorators/active-role.decorator'
 import { PERMISSION_KEY } from '../src/auth/decorators/permission.decorator'
 import { CoachAgentRunner, CoachToolCallCollector, COACH_AGENT_LIMITS, coachToolFingerprint, type CoachAgentRun, type CoachAgentEvent } from '../src/learning-core/coach-agent/coach-agent-runner'
-import { triangleRanges } from '../src/rag/triangle-side-relation'
+import { sideComparison, triangleRanges } from '../src/rag/triangle-side-relation'
 import { COACH_LINKED_SCENE_TOOL, COACH_READING_TOOL, COACH_SEARCH_TOOL, COACH_UI_TOOL } from '../src/learning-core/coach-agent/coach-agent-tools'
 import { compileScene, matchesMotionReading } from '../src/learning-core/coach-agent/diagram/coachScene'
 import { PHOTO_PAGE_AGENT_TOOLS } from '../src/student/photo-study/photo-agent-tools'
@@ -94,6 +94,98 @@ test('an authorized page read supplies this turn’s bounds and the final intege
   assert.deepEqual(fake.requests.map(req => req.tools?.some(tool => tool.function.name === 'present_verified_result')), [false, true])
   assert.deepEqual(events.filter(event => event.type === 'text_delta'), [{ type: 'text_delta', text: facts[0].checkIntegers([6, 7, 8, 9, 10, 11, 12]) }])
   assert.ok(events.some(event => event.type === 'completed' && /答案正确.*5 < x < 13.*4 \+ 5 = 9.*4 \+ 9 = 13/.test(event.content)))
+})
+
+test('source steps keep only the chosen task and a checked comparison, with no classification or second answer', async () => {
+  const questions = ['课后练习\n8. 两根木棍长 6 和 10。还能选 4、3 或 9 围成三角形吗？']
+  const compare = sideComparison(questions)
+  for (const [action, data, expected] of [
+    ['guide_problem', { purpose: 'introduce', topic: '三角形', ask: 'given' }, /这道题.*三角形.*\n\n.*已知条件.*？/],
+    ['guide_problem', { purpose: 'connect', topic: '木棍', ask: 'changes' }, /上一题.*木棍.*\n\n.*变化.*？/],
+    ['guide_problem', { purpose: 'introduce', topic: '两组都不能围成', given: '这两种都不成立', ask: 'goal' }, /先把题目读懂。.*\n\n.*找什么吗/],
+    ['guide_problem', { purpose: 'introduce', topic: '4 + 6 = 10，不能', ask: 'goal' }, /先把题目读懂。.*\n\n.*找什么吗/],
+    ['compare_triangle_sides', { groups: [[10, 6, 4]] }, /4 \+ 6 = 10.*相等.*直线/],
+    ['compare_triangle_sides', { groups: [[9, 10, 6]] }, /6 \+ 9 = 15 > 10.*大于.*可以/],
+    ['compare_triangle_sides', { groups: [[6, 3, 10]] }, /3 \+ 6 = 9 < 10.*够不到/],
+  ] as const) {
+    const extra = '解答和提示不应出现'
+    const args = JSON.stringify({ ...data, solution: extra })
+    const fake = scripted([[
+      { content: '', toolCallDeltas: [{ index: 0, id: 'p', function: { name: action.slice(0, 2) } }] },
+      { content: '', toolCallDeltas: [{ index: 0, function: { name: action.slice(2), arguments: args.slice(0, 4) } }] },
+      { content: extra, toolCallDeltas: [{ index: 0, function: { arguments: args.slice(4) } }], finishReason: 'tool_calls' },
+    ]])
+    const events = await collect(new CoachAgentRunner(fake.port).run({
+      ...input(async () => assert.fail('presentation only')), problemStep: () => ({ questions, compare }), independentQuestion: true,
+    }))
+    assert.equal(fake.requests.length, 1)
+    assert.equal(fake.requests[0].toolChoice, 'required')
+    const names = fake.requests[0].tools!.map(t => t.function.name)
+    for (const n of ['present_learning_ui', 'assign_independent_question', 'reply_in_text', 'search_learning_material']) assert.ok(names.includes(n))
+    const last = events.at(-1)!
+    assert.ok(last.type === 'completed')
+    assert.match(last.content, expected)
+    assert.deepEqual(last.messages, [{ role: 'assistant', content: last.content }])
+    assert.doesNotMatch(JSON.stringify(events), /解答和提示不应出现|4 \+ 6 = 10，不能|两组都不能围成|这两种都不成立/)
+    if (action === 'guide_problem') assert.doesNotMatch(last.content, /[0-9<>+=]/)
+  }
+})
+
+test('a replacement page cannot reuse a previous calculation, or force unrelated text through the calculator', async () => {
+  let questions = ['数值为 3、4、5。']
+  let compare = sideComparison(questions)
+  const loadPage = async () => {
+    questions = ['这里没有数值。']
+    compare = sideComparison(questions)
+    return { output: { snippet: '新页的文本' } }
+  }
+  const chunks = callEvents('reply_in_text', { text: '先看看新页的概念。\n\n| 量 | 表达式 |\n|---|---|\n| 和 | $a+b$ |' }, 's2')
+  const tail = chunks[1].toolCallDeltas![0].function!
+  const rest = tail.arguments!
+  tail.arguments = rest.slice(0, 10)
+  chunks.splice(2, 0, { content: '', toolCallDeltas: [{ index: 0, function: { arguments: rest.slice(10) } }] })
+  const fake = scripted([
+    callEvents('search_learning_material', { query: '另翻一页' }),
+    chunks,
+  ])
+  const shown = await collect(new CoachAgentRunner(fake.port).run({ ...input(loadPage), problemStep: () => ({ questions, compare }) }))
+  assert.deepEqual(fake.requests.map(r => r.tools!.some(t => t.function.name === 'compare_triangle_sides')), [true, false])
+  assert.ok(shown.some(e => e.type === 'completed' && e.content.includes('$a+b$')))
+  assert.ok(shown.filter(e => e.type === 'text_delta').length >= 2)
+  for (const events of [callEvents('compare_triangle_sides', { groups: [[3, 4, 5]] }), [{ content: '绕开工具的解答', finishReason: 'stop' as const }]]) {
+    const bad = scripted([events])
+    const out: string[] = []
+    await assert.rejects(async () => {
+      for await (const e of new CoachAgentRunner(bad.port).run({ ...input(loadPage), problemStep: () => ({ questions, compare }) })) {
+        if (e.type === 'text_delta') out.push(e.text)
+      }
+    }, /不完整/)
+    assert.deepEqual(out, [])
+  }
+})
+
+test('a guided page preserves the original question, streamed introduction and waiting receipt', async () => {
+  const intro = '你想从哪一小步开始？'
+  const fake = scripted([[
+    { content: intro },
+    { content: '', toolCallDeltas: [{ index: 0, id: 'ui', function: { name: 'present_' } }] },
+    { content: '', toolCallDeltas: [{ index: 0, function: {
+      name: 'learning_ui', arguments: JSON.stringify(card),
+    } }], finishReason: 'tool_calls' },
+  ]])
+  const events = await collect(new CoachAgentRunner(fake.port).run({
+    ...input(async call => {
+      assert.equal(call.name, 'present_learning_ui')
+      assert.equal(call.assistantMessage.content, intro)
+      assert.equal(call.afterTextOffset, intro.length)
+      return { output: {}, presentation, waiting: true }
+    }),
+    problemStep: () => ({ questions: ['练习题干'] }),
+  }))
+  assert.deepEqual(events.filter(e => e.type === 'text_delta'), [{ type: 'text_delta', text: intro }])
+  assert.ok(events.some(e => e.type === 'ui'))
+  assert.ok(events.some(e => e.type === 'completed' && e.waiting && e.content === intro))
+  assert.equal(fake.requests.length, 1)
 })
 
 test('a split present_ tool name preserves ordinary UI prose and withholds unchecked calculations', async () => {
@@ -539,6 +631,75 @@ test('a desktop choice rejects a raw envelope, nested canvas, unknown or multipl
       }
     }, /不完整/)
     assert.doesNotMatch(visible, /xy1-scene-inline|直接返回的参数/)
+    assert.equal(fake.requests.length, 1)
+  }
+})
+
+test('grounded final tools validate the receipt before EOF but publish only after a clean stream', async () => {
+  const questions = ['例 7 三条边分别长 6 cm、10 cm、4 cm，能围成三角形吗？']
+  const compare = sideComparison(questions)
+  const guide = callEvents('guide_problem', { purpose: 'introduce', topic: '三角形', ask: 'given' })
+  const check = callEvents('compare_triangle_sides', { groups: [[4, 10, 6]] })
+  for (const [label, parts, good] of [
+    ['guide', guide, true], ['check', check, true],
+    ['exercise', callEvents('assign_independent_question', { stem: '小明有 3 张卡片，又得到 2 张，现在有多少张？' }), true],
+    ['result', callEvents('present_verified_result', { condition: '已核条件' }), true],
+    ['interrupted', guide, false], ['cancelled', check, false],
+    ['invalid', callEvents('compare_triangle_sides', { groups: [[4, 5, 6]] }), false],
+    ['missing finish', guide.slice(0, -1), false],
+  ] as const) {
+    let verified = 0, output = ''
+    const rows: unknown[][] = []
+    const service = new LlmService({ $executeRaw: async (_sql: unknown, ...values: unknown[]) => rows.push(values) } as any, {} as any, scripted([]).port)
+    const controller = new AbortController()
+    async function* upstream() {
+      for (const part of parts) yield { model: 'synthetic-v1', ...part }
+      assert.equal(output, '', 'do not publish a final result before EOF')
+      if (label === 'interrupted') throw Error('no DONE')
+      if (label === 'cancelled') controller.abort()
+    }
+    const run = new CoachAgentRunner({ complete: async () => assert.fail(), stream: () =>
+      service.observeCoachGatewayStream(upstream(), 'gpt-6-2-sol', { traceId: 'synthetic', attempt: 'primary' },
+        controller.signal, () => verified > 0) }).run({
+      ...input(async () => assert.fail()), signal: controller.signal, independentQuestion: true,
+      verifiedResults: () => [{ label: '已核条件', explanation: '核对过的结论。' }],
+      problemStep: () => ({ questions, compare }), onFinalReplyValidated: () => { verified++ },
+    })
+    const consume = async () => { for await (const e of run) if (e.type === 'text_delta') output += e.text }
+    if (good) await consume()
+    else await assert.rejects(consume)
+    await new Promise<void>(resolve => setImmediate(resolve))
+    assert.equal(!!output, good, label)
+    assert.equal(rows.length, 1, label)
+    assert.equal(rows[0][5], good ? 'success' : label === 'cancelled' ? 'cancelled' : 'failed', label)
+    assert.equal(JSON.parse(String(rows[0][9])).modelStatus, good ? 'reported' : 'incomplete', label)
+    assert.doesNotMatch(JSON.stringify(rows), /三角形|6 cm|guide_problem|compare_triangle_sides/)
+    if (good) assert.equal(verified, 1)
+  }
+})
+
+test('a grounded plain explanation continues once with only decoded text, never tool arguments or a held card', async () => {
+  const start = '先看第一行。\n| 项 | 值 |\n|---|---|\n| 长度 | '
+  const tail = '$a+b$ |'
+  const problemStep = () => ({ questions: ['例 7 把两个量填入表格。'] })
+  const length = (raw: string): ChatCompletionStreamEvent => ({ content: '', finishReason: 'length',
+    toolCallDeltas: [{ index: 0, id: 't', function: { name: 'reply_in_text', arguments: raw } }] })
+  const prefix = JSON.stringify({ text: start }).slice(0, -2)
+  for (const fragment of [prefix, prefix + '\\u7', prefix + '"}']) {
+    const fake = scripted([[length(fragment)], [{ content: tail, finishReason: 'stop' }]])
+    const events = await collect(new CoachAgentRunner(fake.port).run({
+      ...input(async () => assert.fail()), allowLongStreaming: true, problemStep,
+    }))
+    assert.deepEqual(fake.requests.map(r => r.toolChoice), ['required', 'none'])
+    assert.deepEqual(fake.requests[1].messages.at(-2), { role: 'assistant', content: start })
+    assert.deepEqual(events.filter(e => e.type === 'text_delta').map(e => e.text), [start, tail])
+    const last = events.at(-1)
+    assert.ok(last?.type === 'completed' && last.content === start + tail)
+  }
+  for (const fragment of [prefix + '[AI_COACH_QUESTION]{"', prefix + '","unexpected":3}', prefix + '\\q']) {
+    const fake = scripted([[length(fragment)]])
+    const run = new CoachAgentRunner(fake.port).run({ ...input(async () => assert.fail()), allowLongStreaming: true, problemStep })
+    await assert.rejects(collect(run))
     assert.equal(fake.requests.length, 1)
   }
 })
