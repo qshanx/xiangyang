@@ -28,12 +28,20 @@ function printedExcerpt({ content, metadata }: PrintedQuestionRow, chars: string
   if (!card || card.role !== (request === 'exercise' ? 'exercise' : 'example') || !Array.isArray(card.figureRefs) || card.figureRefs.length
     || !Array.isArray(card.contextQuestionRefs) || card.contextQuestionRefs.length
     || card.contextSourceSpans?.length || card.contextText?.trim()
-    || !Array.isArray(card.sourceSpans) || card.sourceSpans.length !== 1
+    || !Array.isArray(card.sourceSpans) || !card.sourceSpans.length || card.sourceSpans.length > 100
     || content.trim().length < 5 || content.length > 2000 || /图|表格|如上|如下|上题|下题|前例|解[：:]|答案|[=∠√∑∫^\\]/u.test(content)) return
+  // The v3 importer joins a question's source spans with a newline. Keep
+  // their exact order and never include gaps, neighbouring answers or pages.
+  const parts: string[] = []
+  let end = 0
+  for (const part of card.sourceSpans) {
+    if (part?.physicalPageNumber !== page || !Number.isInteger(part.start) || !Number.isInteger(part.end)
+      || part.start < end || part.end <= part.start || part.end > chars.length) return
+    parts.push(chars.slice(part.start, part.end).join(''))
+    end = part.end
+  }
   const span = card.sourceSpans[0]
-  if (span?.physicalPageNumber !== page || !Number.isInteger(span.start) || !Number.isInteger(span.end)
-    || span.start < 0 || span.end <= span.start || span.end > chars.length) return
-  const text = chars.slice(span.start, span.end).join('')
+  const text = parts.join('\n')
   if (text !== content) return
   if (request !== 'exercise') return { start: span.start, text }
   const heading = chars.slice(0, span.start).join('').trimEnd().split('\n').at(-1)?.trim()

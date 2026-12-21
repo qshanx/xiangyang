@@ -1,7 +1,7 @@
 import { readPrintedPageQuestions } from '../rag/printed-textbook-question'
 import { prepareIllustration } from './coach-illustration'
 import { COACH_ILLUSTRATION_TOOL } from '../learning-core/coach-agent/coach-illustration-tool'
-import { attachedPdfPages, bookKey, copyCoachPdf, type CoachPdf, type PdfEvidence, privatePdfDigest, pdfFigureCheck, pdfHeadings, pdfPageMaterial, pdfPrefix, pdfTarget, privatePdf, readPdfQuestion, pdfTurnEvidence, pdfPreview, verifiedBookPdf, availablePageExcerpt, pdfLookupEvidence } from './coach-pdf'
+import { attachedPdfPages, bookKey, copyCoachPdf, type CoachPdf, type PdfEvidence, privatePdfDigest, pdfFigureCheck, pdfHeadings, pdfPageMaterial, pdfPrefix, pdfTarget, privatePdf, readPdfQuestion, pdfTurnEvidence, pdfPreview, verifiedBookPdf, availablePageExcerpt, indexedPageEvidence, pdfLookupEvidence } from './coach-pdf'
 import { documentReadPolicies } from '../rag/document-retrieval-policy'
 import { isTriangleSideRelationQuestion, statesTriangleSideRule, triangleBoundary, triangleChecks, triangleRanges } from '../rag/triangle-side-relation'
 import {
@@ -847,10 +847,9 @@ export class StudentService {
           mark?.('index')
           signal?.throwIfAborted()
           if (questions.length) {
-            const text = ['本次材料为' + pdf.fileName + '，PDF 第 ' + page + ' 页。以下是核对过的题干节选，未附本页其他内容或图形，缺少所问内容时调用 read_attached_pdf。', ...questions].join('\n')
             if (target.page || pages?.length === 1) pdfReadPage = page
-            evidence = { text, questions, indexedQuestions: questions, questionPage: page, privateEdition: edition?.key }
-            return text
+            evidence = indexedPageEvidence(pdf, page, questions, edition?.key)
+            return evidence.text
           }
         }
         if (target.page && vision) {

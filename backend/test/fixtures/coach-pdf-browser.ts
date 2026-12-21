@@ -45,6 +45,8 @@ export async function verifyCoachPdf(input: {
   const askRangeExercise = '再给我一道求整数长度的新题，我自己算。'
   const rangeExercise = '两条木棒分别长 9 cm 和 4 cm。第三条取哪些整数长度可以围成三角形？'
   const checkRangeExercise = '我算出 6 到 12，两端拉直都不行。请查一下课本的原题，再核对我刚做的新题。'
+  const rebuttal = '回到第 4 页例 6。同学说比 13 cm 短就行，我是在反驳他。我该怎么说清楚？'
+  const followUp = '我先不算。刚好一样长为什么不行呢？'
   const rangeRequest = '如果固定的是 8 cm 和 5 cm。还有其他限制吗？'
   const firstUnitTitle = '第一单元的英文标题是什么？'
   const bookDiagnostic = '我想再听一遍。'
@@ -184,6 +186,31 @@ export async function verifyCoachPdf(input: {
         yield { content: '', toolCallDeltas: [{ index: 0, id: 'verify-exercise', function: {
           name: 'present_verified_result', arguments: JSON.stringify({ condition: '固定两边 4 cm 和 9 cm', studentIntegers: [6,7,8,9,10,11,12] }),
         } }], finishReason: 'tool_calls' }
+        return
+      }
+      if (last.includes(rebuttal)) {
+        assert.equal(request.messages.at(-1)?.role, 'user')
+        assert.match(last, /发送时可见 PDF 第 3 页/)
+        assert.match(last, /第 4 页.*已识别节选/)
+        assert.doesNotMatch(last, /第 3 页原页识别内容/)
+        assert.match(String(request.messages[0].content), /x < 13.*排除.*13.*反例/)
+        const math = request.tools?.find(item => item.function.name === 'present_verified_result')
+        assert.match(JSON.stringify(math?.function.parameters), /固定两边 5 cm 和 8 cm/)
+        assert.match(JSON.stringify(math?.function.parameters), /sufficient/)
+        yield { content: '', toolCallDeltas: [{ index: 0, id: 'check-claim', function: {
+          name: 'present_verified_result', arguments: JSON.stringify({
+            condition: '固定两边 5 cm 和 8 cm', claim: { direction: 'sufficient', lt: 13 },
+          }),
+        } }] }
+        yield { content: '把已排除的上界当作反例', finishReason: 'tool_calls' }
+        return
+      }
+      if (last.includes(followUp)) {
+        assert.ok(request.messages.some(row => row.role === 'assistant' && /2 < 13/.test(questionText(row.content))))
+        assert.ok(request.messages.some(row => row.role === 'user' && questionText(row.content).includes(rebuttal)))
+        assert.match(String(request.messages[0].content), /概念.*不代算/)
+        yield { content: '刚好相等时，三根木棒只能排成一条直线。' }
+        yield { content: '它们能围出面积吗？', finishReason: 'stop' }
         return
       }
       if (last.includes(rangeRequest)) {
@@ -1162,6 +1189,33 @@ export async function verifyCoachPdf(input: {
     assert.match(completeRange, /3 < x < 13/)
     assert.doesNotMatch(completeRange, /只要小于上限/)
     assert.equal(claims.length, beforeRange + 1)
+    checkpoint = 'explicit return to a different physical page and one conceptual follow-up'
+    const readsBefore = recognized.length
+    const objection = await readFrom(rebuttal, 3)
+    assert.equal(actualPage, 4)
+    assert.match(objection, /2 < 13.*2 \+ 5 = 7 < 8.*不能围成/s)
+    assert.doesNotMatch(objection, /已排除的上界当作反例|取 13|x = 13/)
+    const savedObjection = await db.chatMessage.findFirstOrThrow({ where: { sessionId: reportSession.id, role: 'assistant' }, orderBy: { sequence: 'desc' } })
+    assert.equal(savedObjection.content, objection)
+    // Re-open the actual saved exchange. Check the math renderer, link and
+    // the visible result independently of the service's text deltas.
+    await page.goto(base + '/student/ai-teacher?session=' + reportSession.id, { waitUntil: 'domcontentloaded' })
+    await page.waitForFunction(() => Array.from(document.querySelectorAll('.message-row.assistant')).at(-1)?.textContent?.includes('还不够'))
+    const rendered = await page.$$eval('.message-row.assistant', (items: HTMLElement[]) => {
+      const last = items.at(-1)!
+      return {
+        visible: last.innerText, page: last.querySelector('.pdf-source-link')?.textContent,
+        math: Array.from(last.querySelectorAll('.katex annotation')).map(node => node.textContent),
+      }
+    })
+    assert.match(rendered.page ?? '', /第 4 页/)
+    assert.ok(rendered.math.includes('2 < 13') && rendered.math.includes('2 + 5 = 7 < 8'))
+    assert.match(rendered.visible, /不能围成/)
+    assert.doesNotMatch(rendered.visible, /已排除的上界当作反例|x = 13/)
+    await shot('counterexample')
+    assert.equal(await readFrom(followUp, 3), '刚好相等时，三根木棒只能排成一条直线。它们能围出面积吗？')
+    assert.equal(claims.length, beforeRange + 3)
+    assert.equal(recognized.length, readsBefore)
     checkpoint = 'a page quantity is ordinary speech and looking up a source keeps the independent exercise distinct'
     const countBefore = claims.length
     assert.match(await readFrom(pageCountProblem, 3), /每天的页数/)
@@ -1181,7 +1235,7 @@ export async function verifyCoachPdf(input: {
       assert.match(system, /独立练习换一组没出现过的条件/)
       assert.match(system, /不附方法提示/)
     }
-    const proof = { browser: await browser.version(), model: 'synthetic-agent', matchedUpload: true, delayMs, refusedCorruptCopy: true, independentStemOnly: true, changedBytesUploaded: true, agentTurns: claims.length, graded, keptInstruction, recognized, whole, cropped,
+    const proof = { browser: await browser.version(), model: 'synthetic-agent', matchedUpload: true, delayMs, refusedCorruptCopy: true, independentStemOnly: true, checkedRebuttal: objection, restoredMath: rendered.math, changedBytesUploaded: true, agentTurns: claims.length, graded, keptInstruction, recognized, whole, cropped,
       faults, expectedMissingPage: true, unexpectedFailures: wireFailures.length - 1, scopes: claims.map(r => ({ withPdf: JSON.stringify(r.messages.at(-1)?.content).includes('PDF 学习材料'),
         tools: r.tools?.map(tool => tool.function.name), messages: r.messages.length })) }
     await writeFile(join(output, 'pdf-result.json'), JSON.stringify(proof, null, 2))
