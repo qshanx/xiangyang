@@ -124,13 +124,19 @@ function connectionText(link: unknown, stem: string) {
   if (!link || typeof link !== 'object' || !('commonTask' in link) || !('change' in link) || !('nextStep' in link)) return
   // The question supplies the values. A change in phrasing or punctuation
   // should not drop the explanation. Never render equations or markup here.
-  const numbers = (text: string) => text.normalize('NFKC').match(/\p{Nd}+(?:\.\p{Nd}+)?/gu) ?? []
-  const known = new Set(numbers(stem))
+  // Compare whole quantities: neither the sign nor a percent suffix is decoration.
+  // Mask only verified literals before checking the remaining prose for operators.
+  const notation = (text: string) => text.normalize('NFKC').replace(/−/gu, '-')
+  const quantity = /(?:[+-] *)?\p{Nd}+(?:\.\p{Nd}+)?(?: *%| *°[CF]?)?/gu
+  const key = (literal: string) => literal.replace(/ /gu, '')
+  const known = new Set((notation(stem).match(quantity) ?? []).map(key))
   const sentence = (value: unknown, end: '。' | '？') => {
     if (typeof value !== 'string' || value.length > 96) return
     const words = value.trim().replace(/[。.!！?？]$/u, '')
-    if (!/\p{L}/u.test(words) || numbers(words).some(n => !known.has(n))) return
-    if (!/^[\p{L}\p{M}\p{Nd} ，,、：:；;“”‘’（）()—]+$/u.test(words.replace(/(\d)\.(?=\d)/gu, '$1'))) return
+    const text = notation(words)
+    if (!/\p{L}/u.test(words) || /(?:[\p{Nd}%°)]|\b[a-zA-Z]) *[+-]/u.test(text)) return
+    if (text.match(quantity)?.some(n => !known.has(key(n)))) return
+    if (!/^[\p{L}\p{M}0 ,、:;“”‘’()—]+$/u.test(text.replace(quantity, '0'))) return
     return words + end
   }
   const task = sentence(link.commonTask, '。'), change = sentence(link.change, '。')

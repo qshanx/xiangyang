@@ -15,7 +15,7 @@ import { ACTIVE_ROLE_KEY } from '../src/auth/decorators/active-role.decorator'
 import { PERMISSION_KEY } from '../src/auth/decorators/permission.decorator'
 import { CoachAgentRunner, CoachToolCallCollector, COACH_AGENT_LIMITS, coachToolFingerprint, type CoachAgentRun, type CoachAgentEvent } from '../src/learning-core/coach-agent/coach-agent-runner'
 import { sideComparison, triangleRanges } from '../src/rag/triangle-side-relation'
-import { COACH_LINKED_SCENE_TOOL, COACH_READING_TOOL, COACH_SEARCH_TOOL, COACH_UI_TOOL } from '../src/learning-core/coach-agent/coach-agent-tools'
+import { COACH_GUIDE_TOOL, COACH_LINKED_SCENE_TOOL, COACH_READING_TOOL, COACH_SEARCH_TOOL, COACH_UI_TOOL } from '../src/learning-core/coach-agent/coach-agent-tools'
 import { compileScene, matchesMotionReading } from '../src/learning-core/coach-agent/diagram/coachScene'
 import { PHOTO_PAGE_AGENT_TOOLS } from '../src/student/photo-study/photo-agent-tools'
 import { AI_COACH_AGENT_INTERACTIVE_QUESTION_PROMPT, AI_COACH_INTERACTIVE_QUESTION_PROMPT } from '../src/rag/ai-learning-coach.prompt'
@@ -26,6 +26,7 @@ import { probeCoachAgentCapability } from '../src/ai-models/coach-agent-capabili
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
 import { LlmService } from '../src/rag/llm.service'
+import { coachAgentHistory, coachAgentJson, newCoachAgentState } from '../src/student/coach-agent-state'
 
 const revision = 'a'.repeat(64)
 test('Agent practice instructions route diagrams through the tool while legacy prompts keep fenced diagrams', () => {
@@ -205,6 +206,59 @@ test('an ungrounded connection cannot stand in for the missing comparison or lea
     assert.match(last.content, /车票一张 8 元.*4 张.*？/s)
     assert.doesNotMatch(last.content, /一个新情境|刚才学到的关系|算总价|36|32|AI_COACH_QUESTION|报答案/)
     assert.equal(fake.requests.length, 1)
+  }
+})
+
+test('connection text preserves signed values and percentages from the selected question only', () => {
+  const guide = (stem: string, change: string) => COACH_GUIDE_TOOL.render({
+    purpose: 'connect', source: '例7',
+    link: { commonTask: '两题都要比较变化前后的量', change, nextStep: '这次要从哪个量开始比' },
+  }, ['例 7 ' + stem], true)!
+  const rate = '原价为 50 元，优惠 8%，现价是多少？'
+  const temperature = '清晨气温为 -8 摄氏度，中午为 4 摄氏度，升高了多少？'
+  for (const [stem, change] of [
+    [rate, '这次给出的折扣是 8%'],
+    [rate, '这次的优惠是 ８％'],
+    [temperature, '这次的起点是 -8 摄氏度'],
+    [temperature, '这次的起点是 −8 摄氏度'],
+    ['气温从 −8.5℃ 上升到 2℃，升高了多少？', '现在从 -8.5°C 开始'],
+  ]) assert.ok(guide(stem, change).startsWith('两题都要比较变化前后的量。' + change + '。'))
+  for (const [stem, change] of [
+    [rate, '优惠改为 8 元'], [rate, '优惠改为 50%'], [rate, '优惠改为 -8%'],
+    [temperature, '起点是 8 摄氏度'], [temperature, '起点是 -4 摄氏度'],
+    [temperature, '这次比较 4-8'], [temperature, '这次比较 4 −8'], [temperature, '这次比较 x - 8'], [rate, '算出 50 × 8%'],
+    [rate, '优惠 [8%]'], [rate, '这次的优惠是 8%%'],
+  ]) assert.match(guide(stem, change), /哪道题对照/)
+})
+
+test('a saved explanation before a final interactive card can ground a connection, an empty call cannot', async () => {
+  for (const content of ['每支笔的价格和买的支数能帮我们找总价。', '', '  ']) {
+    const state = newCoachAgentState('previous')
+    state.status = 'waiting'
+    const afterTextOffset = content.length
+    state.ui.presentations.push({ ...presentation, afterTextOffset })
+    state.receipts.push({ callId: 'show', name: COACH_UI_TOOL.name, fingerprint: coachToolFingerprint(COACH_UI_TOOL.name, card),
+      input: coachAgentJson(card), output: { displayed: true }, afterTextOffset, presentationId: presentation.id })
+    const history = coachAgentHistory(content, state, false)
+    assert.deepEqual(history.map(m => m.role), ['assistant', 'tool', 'user'])
+    assert.equal(history[0].content, content)
+    assert.equal(history[0].tool_calls?.[0].function.name, COACH_UI_TOOL.name)
+    const fake = scripted([callEvents('guide_problem', {
+      purpose: 'connect', source: '例7', link: { commonTask: '两题都能从单价和数量找总价',
+        change: '上题买笔，现在换成买票，给出了每张票的价钱和张数', nextStep: '你找到每张票的价钱了吗' },
+    })])
+    const events = await collect(new CoachAgentRunner(fake.port).run({
+      ...input(async () => assert.fail('no extra read')), messages: [...history, { role: 'user', content: '和刚才的题有什么联系？' }],
+      problemStep: () => ({ questions: ['例 7 每张票 8 元，买 4 张一共多少钱？'] }),
+    }))
+    assert.equal(fake.requests.length, 1)
+    const tool = fake.requests[0].tools!.find(t => t.function.name === 'guide_problem')!
+    const offered = (tool.function.parameters as any).properties
+    assert.equal(offered.purpose.enum.includes('connect'), !!content.trim())
+    const last = events.at(-1)!
+    assert.ok(last.type === 'completed')
+    assert.match(last.content, content.trim() ? /单价和数量.*上题买笔.*现在换成买票/ : /哪道题对照/)
+    assert.doesNotMatch(last.content, /present_learning_ui|displayed/)
   }
 })
 

@@ -170,8 +170,9 @@ export class CoachAgentRunner {
     if (input.signal?.aborted) cancel()
     const timer = input.allowLongStreaming ? undefined : setTimeout(() => controller.abort(new CoachAgentError('budget_exceeded', '本次回答已到时间上限，请继续提问。')), COACH_AGENT_LIMITS.milliseconds)
     const signal = controller.signal, messages = structuredClone(input.messages), transcript: ChatCompletionMessage[] = []
-    // A lookup in this turn does not count as a previous lesson.
-    const hasPriorReply = input.messages.some(message => message.role === 'assistant' && !message.tool_calls?.length
+    // Saved prose can share its assistant message with a trailing teaching card.
+    // Check the input only, before this turn adds any lookup or tool receipts.
+    const hasPriorReply = input.messages.some(message => message.role === 'assistant'
       && typeof message.content === 'string' && !!message.content.trim())
     let content = input.initialContent || '', callsUsed = 0, presentations = 0
     let continuedText = false
