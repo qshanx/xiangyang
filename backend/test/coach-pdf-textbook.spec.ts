@@ -603,6 +603,30 @@ test('the quantity of objects cannot substitute for the length of a side', () =>
   assert.match(plain([[5, 2, 3], [3, 8, 5]])!, /2 \+ 3 = 5.*相等.*3 \+ 5 = 8.*相等/s)
 })
 
+test('a shared unit belongs to its connected length list, never to a separate count', () => {
+  for (const text of [
+    '例 6 两根木棒长 5 和 8 cm，第三根选 2 cm 或 13 cm，能围成三角形吗？',
+    '例 7 有 3 根木条，其中两根长 8、5 厘米，第三根长 13 或 2 厘米，能围成三角形吗？',
+    '固定边长 8 cm 与 5 cm，另取 2 或者 13 cm。',
+  ]) {
+    const calculate = sideComparison([text])!
+    assert.match(calculate([[8, 2, 5], [5, 13, 8]])!, /2 \+ 5 = 7 < 8.*5 \+ 8 = 13.*恰好相等/s)
+    assert.equal(calculate([[3, 5, 8]]), undefined)
+    assert.equal(calculate([[8, 5, 5]]), undefined)
+  }
+  for (const text of ['木棒的数量为 3，5 cm、8 cm 和 12 cm 各一根。', '木棒数量为 3, 12、5 和 8 cm 各一根。']) {
+    const calculate = sideComparison([text])!
+    assert.match(calculate([[8, 5, 12]])!, /5 \+ 8 = 13 > 12/)
+    assert.equal(calculate([[3, 5, 8]]), undefined)
+  }
+  const list = sideComparison(['有 3 根长 1.25、2.75 和 4 米的木棒。'])!
+  assert.match(list([[4, 2.75, 1.25]])!, /1\.25 \+ 2\.75 = 4.*恰好相等/)
+  assert.equal(list([[3, 2.75, 4]]), undefined)
+  assert.equal(sideComparison(['三条边分别为 4、5 mm 和 8 cm。']), undefined)
+  assert.equal(sideComparison(['两种长度为 5 和 8 cm，取 3 根。']), undefined)
+  assert.equal(sideComparison(['把 3 根绳子分成长 4、6 cm 的线段。']), undefined)
+})
+
 test('the calculation uses one comparison for the formula and the reason, including exercises without units', () => {
   const sheet = '随堂练习\n1. 三角形的两条边长是 3、5，另一条能是 8 或者 2 吗？'
   const compare = sideComparison([sheet])!

@@ -147,16 +147,23 @@ export function sideComparison(excerpts: readonly string[]) {
     if (/[+\-−=<>×÷/%≈^°]|\(\s*\d+\s*\)|\n\s*(?:例|\d+[.、](?!\d))/u.test(body)) continue
     const tokens = [...body.matchAll(/\d+(?:\.\d+)?[ \t]*(厘米|毫米|分米|千米|米|cm|mm|dm|km|m)?/giu)]
     if (tokens.length > 24 || tokens.some(m => body[m.index - 1] === '.' || /[a-z²³]/iu.test(body[m.index + m[0].length] || ''))) continue
-    const explicit = tokens.filter(m => m[1])
-    let measurements = explicit
-    if (!explicit.length) {
-      const linked = tokens.map((current, i) => {
-        if (!i) return false
-        const prev = tokens[i - 1]
-        const gap = body.slice(prev.index + prev[0].length, current.index).trim()
-        return lengthSeparator.test(gap) || /^(?:或|或者)$/u.test(gap)
-      })
-      measurements = tokens.filter((_, i) => linked[i] || linked[i + 1])
+    const separators = tokens.map((current, i) => {
+      if (!i) return ''
+      const prev = tokens[i - 1]
+      const gap = body.slice(prev.index + prev[0].length, current.index).trim()
+      return lengthSeparator.test(gap) || /^(?:或|或者)$/u.test(gap) ? gap : ''
+    })
+    const measured = tokens.map(m => !!m[1])
+    let measurements: typeof tokens
+    if (measured.some(Boolean)) {
+      // A trailing unit covers the linked values to its left. A comma
+      // alone can separate a preceding count from the list of lengths.
+      for (let i = measured.length - 1; i > 0; i--) {
+        if (measured[i] && separators[i] && separators[i] !== ',') measured[i - 1] = true
+      }
+      measurements = tokens.filter((_, i) => measured[i])
+    } else {
+      measurements = tokens.filter((_, i) => separators[i] || separators[i + 1])
       if (measurements.length === 2) {
         const after = measurements[1].index
         // For separate alternatives, accept a bare scalar at a question
