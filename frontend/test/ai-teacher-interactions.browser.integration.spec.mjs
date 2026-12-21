@@ -103,8 +103,8 @@ test('AI coach protects all five high-risk interaction paths', { skip: skipReaso
         sendOpacity: getComputedStyle(send).opacity,
       }
     })
-    assert.equal(composerGuidance.uploadCopy, '上传题目')
-    assert.equal(composerGuidance.uploadLabel, '上传题目或图片')
+    assert.equal(composerGuidance.uploadCopy, '添加资料')
+    assert.equal(composerGuidance.uploadLabel, '添加资料')
     assert.ok(composerGuidance.uploadWidth >= 90)
     assert.equal(composerGuidance.shortcut, '回车发送 · Shift+回车换行')
     assert.equal(composerGuidance.sendDisabled, true)
@@ -144,6 +144,7 @@ test('AI coach protects all five high-risk interaction paths', { skip: skipReaso
     assert.equal(countRequests(requests, 'POST', '/api/student/chat-sessions/32/messages/stream'), 1)
     requests.length = 0
     await openCoach(page)
+    await page.click('.add-materials')
     await page.click('button.material-tool')
     await page.waitForSelector('button.kb-remove', { visible: true })
     await page.click('button.kb-remove')
@@ -348,11 +349,17 @@ test('coach citation previews its same-version page in place, restores after ref
         return void mockApi(request, requests)
       })
       await page.goto(`${baseUrl}/student/ai-teacher?session=31`, { waitUntil: 'domcontentloaded', timeout: 15_000 })
-      await page.waitForSelector('.source-card', { visible: true })
+      const showEvidence = async () => {
+        await page.waitForSelector('.source-card')
+        const summary = await page.$('.answer-evidence:not([open]) summary')
+        if (summary) await summary.click()
+        await page.waitForSelector('.source-card', { visible: true })
+      }
+      await showEvidence()
       await page.screenshot({ path: join(evidence, `coach-source-before-${width}.png`) })
       for (const reload of [false, true]) {
         if (reload) await page.reload({ waitUntil: 'domcontentloaded' })
-        await page.waitForSelector('.source-card', { visible: true })
+        await showEvidence()
         await page.click('.source-card')
         await page.waitForFunction(() => document.querySelector('.coach-source-page-image')?.naturalWidth > 0, { timeout: 5000 })
         if (!reload) await page.screenshot({ path: join(evidence, `coach-source-open-${width}.png`) })

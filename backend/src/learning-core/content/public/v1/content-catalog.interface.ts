@@ -32,6 +32,8 @@ export type ContentCatalogQuery = {
 export type LearnerMaterialCatalogQuery = {
   requesterRef: string
   includePreparing?: boolean
+  /** Restrict the same visibility and readiness checks to one known material. */
+  contentRef?: string
   /** Optional, server-resolved enrollment filter for the first ordinary question. */
   gradeRef?: string
 }

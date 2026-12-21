@@ -94,8 +94,8 @@ test('晴日绿只覆盖默认主题，切换蓝色后跨页面和刷新保持',
     assert.deepEqual(blueCoach.geometry, gardenCoach.geometry, 'theme selection must not change AI workspace geometry')
 
     await page.goto(`${baseUrl}/student/profile`, { waitUntil: 'networkidle0' })
-    await page.click('[aria-label="选择界面风格"]')
-    await page.waitForSelector('.style-theme-options', { visible: true })
+    await page.waitForSelector('.profile-page .style-theme-options', { visible: true })
+    assert.equal((await readThemeState(page)).selected, 'smart-blue')
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
     assert.equal((await readThemeState(page)).theme, 'smart-blue')
 

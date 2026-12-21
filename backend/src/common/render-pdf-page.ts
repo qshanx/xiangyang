@@ -6,14 +6,24 @@ import sharp = require('sharp')
 const execFileAsync = promisify(execFile)
 const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 
-export async function renderPdfPagePng(trustedPath: string, page: number): Promise<Buffer> {
+export async function renderPdfPagePng(trustedPath: string, page: number, encoding: 'standard' | 'fast' = 'standard'): Promise<Buffer> {
   if (!isAbsolute(trustedPath) || !Number.isSafeInteger(page) || page < 1) {
     throw new RangeError('Invalid single-page PDF input')
   }
   const pageArgument = String(page)
   const { stdout } = await execFileAsync('pdftoppm', [
-    '-f', pageArgument, '-l', pageArgument, '-scale-to', '1800', '-singlefile', '-png', trustedPath,
+    '-f', pageArgument, '-l', pageArgument, '-scale-to', '1800', '-singlefile', ...(encoding === 'fast' ? [] : ['-png']), trustedPath,
   ], { encoding: 'buffer', timeout: 10_000, maxBuffer: 12 * 1024 * 1024, killSignal: 'SIGKILL' })
+  // Poppler's default P6 raster is the same 8-bit RGB surface it feeds to
+  // libpng. Avoid the slow high-compression pass before a reader crop or WebP.
+  if (encoding === 'fast') {
+    const header = /^P6\n(\d{1,4}) (\d{1,4})\n255\n/u.exec(stdout.toString('ascii', 0, 32))
+    const width = Number(header?.[1]), height = Number(header?.[2])
+    if (!header || !width || !height || width > 1800 || height > 1800 || stdout.length !== header[0].length + width * height * 3) {
+      throw new Error('INVALID_PAGE_IMAGE')
+    }
+    return sharp(stdout.subarray(header[0].length), { raw: { width, height, channels: 3 } }).png({ compressionLevel: 1 }).toBuffer()
+  }
   if (!stdout.subarray(0, pngSignature.length).equals(pngSignature)) throw new Error('INVALID_PAGE_IMAGE')
   return stdout
 }

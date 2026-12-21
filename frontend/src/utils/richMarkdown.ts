@@ -7,7 +7,7 @@ const renderer = new MarkdownIt({ html: false, linkify: true, breaks: true })
 const inlineRenderer = renderer as unknown as { renderInline(source: string): string }
 const quoteBoundary = new WeakMap<object, number>()
 // Markdown can misread ** between closing punctuation and a Han character.
-// Consume only a complete quoted phrase or a short term with a parenthetical gloss.
+// Only repair complete Chinese phrases. Leave code and escaped markers to Markdown.
 renderer.inline.ruler.before('emphasis', 'coach_loose_strong', (state, silent) => {
   if (state.src[state.pos - 1] === '*' || !state.src.startsWith('**', state.pos)) return false
   const quoted = state.env?.coachReply
@@ -16,14 +16,25 @@ renderer.inline.ruler.before('emphasis', 'coach_loose_strong', (state, silent) =
     if (state.src[state.pos + 2] !== '“' && !state.env?.coachTermBold) return false
   } else if (!state.env?.repairCoachBold || !/[ \t]/.test(state.src[state.pos + 2] ?? '')) return false
   const pattern = quoted
-    ? /^\*\*(“[\p{L}\p{N} \t，。、！？；：‘’（）-]+”|[\p{L}\p{N}]{1,24}（[\p{L}\p{N} \t、-]{1,32}）)\*\*(?!\*)/u
+    ? /^\*\*(“[\p{L}\p{N} \t，。、！？；：‘’（）_-]+”|[\p{L}\p{N}]{1,24}（[\p{L}\p{N} \t、_-]{1,32}）|[\p{L}\p{N}“][\p{L}\p{N} \t“”‘’（），。、！？；：_-]{0,94}[。！？：；，])\*\*(?!\*)/u
     : /^\*\*[ \t]+([^*\\\r\n`<>\[\]]+?)\*\*(?!\*)/
-  const match = pattern.exec(state.src.slice(state.pos, state.posMax))
+  const source = state.src.slice(state.pos, state.posMax)
+  // In a desktop explanation a quotation can begin a longer expression.
+  // Markdown otherwise treats ** between a Han character and “ as a closer.
+  const match = pattern.exec(source) ?? (quoted && state.env?.coachTermBold
+    ? /^\*\*(“[\p{L}\p{N} \t，。、！？；：‘’（）_-]{1,48}”\p{Script=Han}(?:[\p{L}\p{N} \t，、‘’（）_-]{0,42}[\p{L}\p{N}）])?)\*\*(?!\*)/u.exec(source)
+    : null)
   const text = match?.[1].trim()
   if (!match || !text) return false
   if (quoted) {
+    // Formula markers are restored after Markdown. Admit their underscores
+    // only for real inline formulas, never for arbitrary emphasis or links.
+    const count = state.env?.formulaCount
+    if (text.includes('_') && (!state.env?.coachTermBold || typeof count !== 'number'
+      || text.replace(/XY_MATH_EXPRESSION_(\d+)/g, (token, i) => Number(i) < count ? '' : token).includes('_'))) return false
     const after = state.src.slice(state.pos + match[0].length, state.posMax)
-    if (!/^\p{Script=Han}/u.test(after) && !(state.env?.coachTermBold && /^[，。！？、；：（]/.test(after))) return false
+    const complete = state.env?.coachTermBold && (text.includes('_') || text.startsWith('“')) && (!after || /^\s/.test(after))
+    if (!complete && !/^\p{Script=Han}/u.test(after) && !(state.env?.coachTermBold && /^[，。！？、；：（]/.test(after))) return false
     // In 看**甲**“中间”**乙**, the first ** of the match already closes 甲.
     // Let Markdown decide, without re-pairing earlier repaired quotes.
     const prefix = state.src.slice(quoteBoundary.get(state) ?? 0, state.pos + 2)
@@ -48,6 +59,31 @@ renderer.core.ruler.after('inline', 'coach_reply_text', state => {
   const repair = state.env.repairCoachBold
   for (const [index, block] of state.tokens.entries()) {
     if (block.type !== 'inline' || !block.children) continue
+    // At the live edge **word* is parsed as literal * followed by italics.
+    // Preview just its text until the closing star arrives. Never edit source.
+    const lines = state.env.sourceLines
+    if (state.env.streaming && state.env.coachTermBold && Array.isArray(lines) && block.map?.[1] === lines.length) {
+      const [lead, open, word, close] = block.children.slice(-4)
+      const split = lead?.type === 'text' && lead.content.endsWith('*') && open?.type === 'em_open'
+        && open.markup === '*' && word?.type === 'text' && close?.type === 'em_close' && close.markup === '*'
+      const tail = split ? lead : block.children[block.children.length - 1]
+      if (tail?.type === 'text') {
+        const raw = split ? lead.content + '*' + word.content + '*' : tail.content
+        // Each short inline formula expands to a long temporary marker. Count
+        // it as one symbol at the live edge, then restore the untouched token.
+        // After closing punctuation preview Chinese emphasis, without hiding powers such as (x+1)**n.
+        const preview = raw.replace(/(^|[\s\p{Script=Han}，。！：；、（“‘—]|[\p{Pe}\p{Pf}](?=\*{1,2}(?:$|[\p{Script=Han}“])))\*(?:\*(?:([\p{L}\p{N}“][^*\x60<>\\\n]{0,511})\*?)?)?$/u,
+          (full: string, boundary: string, phrase = '') => {
+            const length = phrase.replace(/XY_MATH_EXPRESSION_(\d+)/g,
+              (marker: string, i: string) => Number(i) < Number(state.env?.formulaCount) ? 'x' : marker).length
+            return length <= 96 ? boundary + phrase : full
+          })
+        if (raw !== preview && block.content.endsWith(raw)) {
+          tail.content = preview
+          if (split) block.children.splice(-3)
+        }
+      }
+    }
     const cell = state.tokens[index - 1]?.type === 'td_open'
     if (!cell && !repair) continue
     block.children = block.children.flatMap(token => {
@@ -119,7 +155,7 @@ export function renderRichMarkdown(source: string, streaming = false, { repairCo
   if (!source) return ''
   const diagrams = extractMathDiagrams(source)
   const math = extractMathExpressions(diagrams.markdown)
-  const env = { sourceLines: math.markdown.split('\n'), streaming, repairCoachBold, preserveQuestionNumbers, coachReply, coachTermBold }
+  const env = { formulaCount: math.expressions.length, sourceLines: math.markdown.split('\n'), streaming, repairCoachBold, preserveQuestionNumbers, coachReply, coachTermBold }
   let markdown: string
   if (preserveTableCells && math.markdown.includes('|')) {
     // markdown-it pads short rows and discards excess cells. Only a controlled block

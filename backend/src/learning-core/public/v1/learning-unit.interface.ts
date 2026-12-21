@@ -231,6 +231,7 @@ export type TutorConversationMessagesProjection = {
   messages: Array<{
     agentUi?: CoachAgentUi
     agentRetry?: CoachUiSubmission
+    pdfReadPage?: number
     messageRef: string
     role: string
     content: string
@@ -1067,6 +1068,15 @@ export type LearningRetrievalSummary = {
   mode: 'section_location' | 'outline' | 'semantic'
 }
 
+// Ephemeral delivery feedback. It is not an answer event and is never replayed as learning evidence.
+export type AskStreamOptions = {
+  signal?: AbortSignal
+  onProgress?: (stage: 'material' | 'coach') => void
+  onTiming?: (mark: 'session' | 'history' | 'authorize' | 'version' | 'integrity' | 'catalog' | 'source' | 'reuse'
+    | 'index' | 'layer' | 'preview' | 'read' | 'recognize' | 'recognized' | 'lookup' | 'returned'
+    | 'model' | 'first' | 'end' | 'tool' | 'toolEnd' | 'text') => void
+}
+
 export type LearningStreamEvent =
   | { type: 'text_delta'; text: string; eventId?: number }
   | { type: 'agent_ui'; agentUi: CoachAgentUi; agentUiUpdates?: CoachAgentUiUpdate[]; eventId?: number }
@@ -1116,6 +1126,6 @@ export interface LearningUnit {
   execute(command: PauseLearningRoundCommand): Promise<LearningRoundResult>
   execute(command: ResumeLearningRoundCommand): Promise<LearningRoundCommandResult>
   execute(command: CompleteLearningRoundTeacherTaskCommand): Promise<LearningRoundResult>
-  stream(command: AskLearningCommand, options?: { signal?: AbortSignal }): AsyncIterable<LearningStreamEvent>
+  stream(command: AskLearningCommand, options?: AskStreamOptions): AsyncIterable<LearningStreamEvent>
   stream(command: CoachLearningCommand): AsyncIterable<LearningStreamEvent>
 }

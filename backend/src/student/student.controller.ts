@@ -19,7 +19,7 @@ import { AiRouterService } from '../ai/ai-router.service'
 import { CreateChatSessionDto, UpdateChatSessionDto, SendMessageDto, SetSessionModelDto } from './dto/chat-session.dto'
 import { SourceFileTicketService } from './source-file-ticket.service'
 import { assertSourceFileIntegrity, SourceFileIntegrityError } from './source-file-integrity'
-import { finishPdfUpload, maxCoachPdfBytes, pdfPage } from './coach-pdf'
+import { finishPdfUpload, maxCoachPdfBytes, pdfDisplayPage } from './coach-pdf'
 import { pdfScanStatus } from './coach-pdf-index'
 import { renderPdfPagePng } from '../common/render-pdf-page'
 import { CONTENT_CATALOG, INTERVENTION, LEARNING_PROJECTION, LEARNING_UNIT, TUTOR_QUALITY_FEEDBACK } from '../learning-core/public/v1'
@@ -453,6 +453,7 @@ export class StudentController {
       role: message.role,
       content: supportsCoachAgentUi(message.agentUi, agentUiVersion) || !message.agentUi ? message.content : coachAgentText(message.content, message.agentUi),
       ...(supportsCoachAgentUi(message.agentUi, agentUiVersion) && message.agentUi ? { agentUi: message.agentUi } : {}),
+      ...(message.pdfReadPage ? { pdfReadPage: message.pdfReadPage } : {}),
       ...(message.agentRetry && (agentUiVersion === 2 || agentUiVersion === 1 && message.agentRetry.version === 1) ? { agentRetry: message.agentRetry } : {}),
       attachments: message.attachments,
       sources: message.sources,
@@ -584,7 +585,7 @@ export class StudentController {
       },
       conversationRef: `student-v1:${id}`,
       content: dto.content,
-      ...coachComponentRequest(req.user.id, req.headers?.['x-coach-components']),
+      ...coachComponentRequest(req.user.id, req.headers?.['x-coach-components'], req.headers?.['x-coach-figures']),
       ...(dto.agentUiVersion ? { agentUiVersion: dto.agentUiVersion } : {}),
       ...(dto.agentSubmission ? { agentSubmission: dto.agentSubmission } : {}),
       studentName: req.user.name,
@@ -777,7 +778,23 @@ export class StudentController {
       }
       ensureStarted()
       let streamedContent = ''
-      for await (const event of this.learningUnit.stream(this.buildLearningCommand(id, dto, req), { signal: abort.signal })) {
+      let lastStage: string | undefined
+      const onProgress = (stage: 'material' | 'coach') => {
+        if (abort.signal.aborted || stage === lastStage || streamedContent) return
+        lastStage = stage
+        res.write('event: progress\ndata: ' + JSON.stringify({ stage }) + '\n\n')
+        ;(res as Response & { flush?: () => void }).flush?.()
+      }
+      const wantsProgress = this.readLearningHeader(req, 'x-coach-progress') === '1'
+      const startedAt = performance.now()
+      const timing: [string, number][] = []
+      // Relative timestamps only. No file names, IDs, prompts, model settings or tool inputs.
+      const onTiming = (mark: string) => {
+        if (timing.length < 96) timing.push([mark, Math.round(performance.now() - startedAt)])
+      }
+      for await (const event of this.learningUnit.stream(this.buildLearningCommand(id, dto, req), {
+        signal: abort.signal, ...(wantsProgress ? { onProgress, onTiming } : {}),
+      })) {
         if (abort.signal.aborted) return
         if (event.type === 'agent_ui') {
           if (!supportsCoachAgentUi(event.agentUi, dto.agentUiVersion)) continue
@@ -786,6 +803,7 @@ export class StudentController {
           continue
         }
         if (event.type === 'text_delta') {
+          if (wantsProgress && !streamedContent && event.text) onTiming('text')
           streamedContent += event.text
           markContent(event.text)
           ensureStarted()
@@ -805,10 +823,12 @@ export class StudentController {
         const savedContent = legacyResponse?.content ?? event.outcome.answer.content
         res.write('event: done\ndata: ' + JSON.stringify({
           sources,
+          ...(wantsProgress && timing.length ? { timing } : {}),
           ...(streamedContent.length > 0 && typeof savedContent === 'string' && savedContent !== streamedContent ? { content: savedContent } : {}),
           ...(supportsCoachAgentUi(legacyResponse?.agentUi, dto.agentUiVersion) ? { agentUi: legacyResponse!.agentUi } : {}),
           ...(Array.isArray(legacyResponse?.agentUiUpdates) ? { agentUiUpdates: legacyResponse.agentUiUpdates.filter(update => supportsCoachAgentUi(update.agentUi, dto.agentUiVersion)) } : {}),
           ...(legacyResponse?.attachments ? { attachments: legacyResponse.attachments } : {}),
+          ...(legacyResponse?.pdfReadPage ? { pdfReadPage: legacyResponse.pdfReadPage } : {}),
           ...this.toLegacyReplyIdentity(event.outcome),
           ...(event.outcome.messages?.tutor.answerRef ? { answerRef: event.outcome.messages.tutor.answerRef } : {}),
           ...(event.outcome.goalSuggestion ? { goalSuggestion: event.outcome.goalSuggestion } : {}),
@@ -1798,6 +1818,15 @@ export class StudentController {
     return parsed
   }
 
+  @Post('coach-pdfs/reuse')
+  @Header('Cache-Control', 'private, no-store')
+  async reuseCoachPdf(@Req() req: any, @Body() body: { sha256?: unknown; size?: unknown }) {
+    const hash = body?.sha256, size = body?.size
+    if (typeof hash !== 'string' || !/^[a-f0-9]{64}$/.test(hash) || typeof size !== 'number'
+      || !Number.isSafeInteger(size) || size < 1 || size > maxCoachPdfBytes) throw new BadRequestException('请检查 PDF 文件。')
+    return { attachment: await this.service.reuseCoachPdf(req.user.id, hash, size) }
+  }
+
   @Post('coach-pdfs')
   @UseInterceptors(FileInterceptor('file', {
     storage: chatStorage, limits: { files: 1, fileSize: maxCoachPdfBytes + 1 },
@@ -1816,17 +1845,24 @@ export class StudentController {
 
   @Get('coach-pdfs/:key/info')
   @Header('Cache-Control', 'private, no-store')
-  async coachPdfInfo(@Param('key') key: string, @Req() req: any) {
+  async coachPdfInfo(@Param('key') key: string, @Req() req: any, @Query('outline') outline?: string) {
+    if (outline === '1') return this.service.coachPdfOutline(req.user.id, key)
     const pdf = await this.service.openCoachPdf(req.user.id, key)
     return { pages: pdf.pages, fileName: pdf.fileName, ...pdfScanStatus(pdf) }
   }
 
   @Get('coach-pdfs/:key/pages/:page')
   async coachPdfPage(@Param('key') key: string, @Param('page', ParseIntPipe) page: number, @Req() req: any, @Res() res: Response) {
+    const opened = performance.now()
     const pdf = await this.service.openCoachPdf(req.user.id, key)
     res.setHeader('Cache-Control', 'private, no-store')
     res.setHeader('X-Content-Type-Options', 'nosniff')
-    return res.type('image/png').send(await pdfPage(pdf, page))
+    const acceptsWebp = String(req.headers?.accept ?? '').split(',').some(part => part.trim() === 'image/webp')
+    const start = performance.now()
+    const result = await pdfDisplayPage(pdf, page, acceptsWebp)
+    res.setHeader('X-Coach-Pdf-Pages', String(pdf.pages))
+    res.setHeader('Server-Timing', 'source;dur=' + (start - opened).toFixed(1) + ', raster;dur=' + (performance.now() - start).toFixed(1))
+    return res.type(result.webp ? 'image/webp' : 'image/png').send(result.image)
   }
 
   @Get('coach-pdfs/:key')

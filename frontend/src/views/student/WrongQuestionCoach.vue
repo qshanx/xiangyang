@@ -31,7 +31,7 @@
             </LearningMapSteps>
             <CoachAgentContent v-else-if="decodeCoachAgentUi(mapReply?.agentUi)?.presentations.length" :content="mapReply?.content || mapContent" :agent-ui="mapReply?.agentUi" :conversation="`wrong:${id}:${chat.sessionId}`" :disabled="agentUiDisabled" :submit="submitAgentAnswer"><template #text="{ text }"><div v-read-aloud="readAloudBinding(mapReadAloud)" class="rich-copy coach-prose" v-html="renderAgentText(text, mapReply?.status === 'streaming')" /></template></CoachAgentContent>
             <WrongQuestionGeometryDiagram v-if="snapshot.learningMap?.diagram" :diagram="snapshot.learningMap.diagram" /><button v-if="canPrepareMapDiagram" class="secondary" :disabled="busy||drawingMapDiagram" @click="prepareMapDiagram">{{drawingMapDiagram?'正在补绘…':'补绘示意图'}}</button><button v-if="!mapContent&&!busy" class="secondary" @click="prepareMap">查看讲解</button><button v-if="mapReply?.status==='failed'||mapReply?.status==='stopped'" class="quiet" :disabled="busy" @click="prepareMap">继续生成学习地图</button></article>
-          <div class="messages"><article v-for="message in visibleMessages" :key="message.id" class="message" :class="message.role" :data-status="message.status" :data-message-id="message.id"><span v-if="message.role==='assistant'" class="coach-avatar" aria-hidden="true">AI</span><span v-if="message.role==='assistant'" class="speaker">AI 学习教练</span><CoachAgentContent v-if="message.role === 'assistant' && decodeCoachAgentUi(message.agentUi)?.presentations.length" :content="message.content" :agent-ui="message.agentUi" :conversation="`wrong:${id}:${chat.sessionId}`" :disabled="agentUiDisabled || message.stage !== chat.stage" :submit="submitAgentAnswer"><template #text="{ text }"><div class="rich-copy coach-prose" v-read-aloud="readAloudBinding(readAloudMessage(message))" v-html="renderAgentText(text, message.status === 'streaming', message)" /></template></CoachAgentContent><div v-else class="rich-copy" :class="{ 'coach-prose': message.role === 'assistant' }" v-read-aloud="readAloudBinding(readAloudMessage(message))" v-html="message.role === 'assistant' ? renderAgentText(message.content, message.status === 'streaming', message) : renderRichMarkdown(splitAiCoachMessage(message.content).markdown)" /><section v-if="message.role==='assistant'&&message.status==='complete'&&questionFor(message)" class="question-card" aria-label="练习题卡">
+          <div class="messages"><article v-for="message in visibleMessages" :key="message.id" class="message" :class="message.role" :data-status="message.status" :data-message-id="message.id"><span v-if="message.role==='assistant'" class="coach-avatar" aria-hidden="true">AI</span><span v-if="message.role==='assistant'" class="speaker">AI 学习教练</span><CoachAgentContent v-if="message.role === 'assistant' && decodeCoachAgentUi(message.agentUi)?.presentations.length" :content="message.content" :agent-ui="message.agentUi" :conversation="`wrong:${id}:${chat.sessionId}`" :disabled="agentUiDisabled || message.stage !== chat.stage" :submit="submitAgentAnswer"><template #text="{ text }"><div class="rich-copy coach-prose" v-read-aloud="readAloudBinding(readAloudMessage(message))" v-html="renderAgentText(text, message.status === 'streaming', message)" /></template></CoachAgentContent><div v-else class="rich-copy" :class="{ 'coach-prose': message.role === 'assistant' }" v-read-aloud="readAloudBinding(readAloudMessage(message))" v-html="messageHtml(message)" /><section v-if="message.role==='assistant'&&message.status==='complete'&&questionFor(message)" class="question-card" aria-label="练习题卡">
  <div class="rich-copy" v-html="renderRichMarkdown(questionFor(message)!.stem)" />
  <CoachQuestionAnswer :question="questionFor(message)!" :model-value="cardAnswer(message)" @update:model-value="cardAnswers[message.id]=$event" :disabled="cardDisabled(message)" @submit="submitCard(message)" />
  <button class="primary" :disabled="cardDisabled(message)||cardAnswerUnchanged(message)||!isAiCoachAnswerComplete(questionFor(message)!,cardAnswer(message))" @click="submitCard(message)">{{busy ? '正在提交…' : '提交答案'}}</button>
@@ -53,7 +53,10 @@
         <p v-if="error" class="error-bar" role="alert">{{ error }} <button :disabled="busy" @click="load()">同步记录</button></p>
         <p v-if="imageRestoreFailed" class="error-bar" role="alert">待发送图片尚未恢复，未发送任何替代文字。请重新选择图片，或明确放弃后继续。<ElButton native-type="button" class="learning-action-button" data-testid="discard-unrestorable-image" :disabled="busy" @click="removeSelectedImage">放弃待发送图片</ElButton></p>
         <form class="composer" :class="{practice:chat.stage==='practice', 'voice-recording': voiceInputState === 'recording'}" @submit.prevent="send()" @paste="pasteImage" @dragover.prevent @drop.prevent="dropImage">
-          <div class="stage-continue"><button v-if="nextStep" type="button" class="secondary" :disabled="controlling" @click="navigateStage(nextStep.phase)">继续下一步 →</button><ElButton v-else class="secondary learning-action-button" native-type="button" :disabled="busy||controlling||waitingForSavedReply||(!chat.completion&&!chat.canComplete)" @click="completeQuestion">{{ chat.completion ? '返回错题本' : '完成本题' }}</ElButton></div>
+          <div class="stage-continue"><button v-if="nextStep" type="button" class="secondary" :disabled="controlling" @click="navigateStage(nextStep.phase)">继续下一步 →</button><ElButton v-else class="secondary learning-action-button" native-type="button" :disabled="busy||controlling||waitingForSavedReply||(!chat.completion&&!chat.canComplete)" @click="completeQuestion">{{ chat.completion ? '返回错题本' : '完成本题' }}</ElButton>
+            <button v-if="!isMobile && visibleMessages.length" class="answer-jump" type="button"
+              aria-label="回到最新消息" title="回到最新消息" @click="scroll(true)">↓</button>
+          </div>
           <div v-if="isMobile||chat.stage==='practice'||hasReadAloudContent" id="wrong-coach-actions" class="quick-actions" :class="{'mobile-open':mobileMoreOpen,'mobile-read-aloud':chat.stage!=='practice'&&hasReadAloudContent}">
             <button class="mobile-upload quiet" type="button" :disabled="busy || voiceInputState !== 'idle'" @click="imageInput?.click()">上传解题过程</button>
             <span v-if="isMobile && mobileMoreOpen && voiceInputAvailable" class="voice-input-hint">按住输入框说话</span>
@@ -75,7 +78,7 @@
 </template>
 <script setup lang="ts">
 import { useEnglishReadAloud } from '@/composables/useEnglishReadAloud'
-import { vCoachAnswers } from './coachAnswerLayout'
+import { desktopMessageHtml, vCoachAnswers } from './coachAnswerLayout'
 import { ElButton, ElMessage } from 'element-plus'
 import ReadAloudOptions from '@/components/ReadAloudOptions.vue'
 import LearningMapSteps from '@/components/student/LearningMapSteps.vue'
@@ -186,12 +189,17 @@ function renderWrongReply(text: string, streaming = false, reply?: Message) {
   return renderCoachMarkdown(text, {
     enabled: components.enabled.value && reply?.stage !== 'practice',
     allowData: reply?.stage === 'review' || reply?.stage === 'explain',
-    streaming, input, autoLayout, fullReply: reply?.agentUi ? reply.content : undefined,
+    streaming, input, autoLayout, agentUi: reply?.agentUi,
+    fullReply: reply?.agentUi ? reply.content : undefined,
   })
 }
 function renderAgentText(text: string, streaming = false, reply?: Message) {
   return renderWrongReply(flowingCoachText(compactOptions(splitAiCoachMessage(text).markdown)), streaming, reply)
 }
+const messageHtml = desktopMessageHtml<Message>(() => !isMobile.value && !photoSessionId.value,
+  message => message.role === 'assistant'
+    ? renderAgentText(message.content, message.status === 'streaming', message)
+    : renderRichMarkdown(splitAiCoachMessage(message.content).markdown))
 async function submitAgentAnswer(submission:CoachUiSubmission){
  const presentation=chat.value.messages.flatMap(message=>decodeCoachAgentUi(message.agentUi)?.presentations||[]).find(item=>item.id===submission.presentationId)
  if(!presentation||agentUiDisabled.value)return
@@ -263,6 +271,7 @@ const mapReadAloud = computed(() => ({
 const { vReadAloud, readAloudBlocksFor, readAloudBlocksFailedFor, readAloudExpanded, hasReadAloudContent, toggleReadAloudExtras, readAloudRate, toggleReadAloudSlow } = useEnglishReadAloud({
   scope: () => `/student/wrong-questions/${id}`,
   sourceType: 'wrong_question', sourceRef: id => id, blockPath: () => '/read-aloud-blocks',
+  stableDesktop: () => !isMobile.value && !photoSessionId.value,
   messages: () => snapshot.value ? [
     ...(chat.value.stage === 'guide' && mapContent.value ? [mapReadAloud.value] : []),
     ...visibleMessages.value.map(readAloudMessage),
@@ -279,7 +288,7 @@ const {elapsedSeconds}=useRequestElapsed(busy)
 const sourceElement=ref<HTMLElement|null>(null),conversationElement=ref<HTMLElement|null>(null),composerInput=ref<HTMLTextAreaElement|null>(null),imageInput=ref<HTMLInputElement|null>(null),imagePreview=ref(''),pendingImage=ref<File|null>(null)
 const imagePreparing=ref(false), imageOptimizing=ref(false), imageOptimizationFailed=ref(false), imageRestoreFailed=ref(false)
 const replyStream=createWrongQuestionStream(`${(import.meta.env.VITE_API_BASE_URL||'/api').replace(/\/$/,'')}${base}/action/stream`,
-  async (url, init) => globalThis.fetch(url, { ...init, headers: { ...init?.headers, ...await components.headers() } }), metric=>{
+  async (url, init) => globalThis.fetch(url, { ...init, headers: { ...init?.headers, ...await components.headers(!isMobile.value) } }), metric=>{
  const token=localStorage.getItem('xy-token')||localStorage.getItem('token')||sessionStorage.getItem('xy-token')||''
  void fetch(`${(import.meta.env.VITE_API_BASE_URL||'/api').replace(/\/$/,'')}${base}/latency`,{method:'POST',keepalive:true,headers:{'Content-Type':'application/json',...(token?{Authorization:`Bearer ${token}`}:{})},body:JSON.stringify(metric)}).catch(()=>{})
 })
@@ -356,7 +365,14 @@ async function scroll(force=false, exercise?:Message){
  log.scrollTop=mobilePractice.value&&!mobileHistoryOpen.value&&(force||visibleMessages.value.length===1)?0:log.scrollHeight
 }
 function remember(){if(snapshot.value)session.remember(chat.value.stage,input.value)}
-watch(input,()=>{voiceDraftRevision.value++;remember();const el=composerInput.value;if(el){el.style.height='auto';el.style.height=Math.min(el.scrollHeight,140)+'px'}},{flush:'sync'})
+watch(input,()=>{
+ voiceDraftRevision.value++
+ remember()
+ // Desktop already measures once after Vue has written the new draft.
+ if(!isMobile.value)return
+ const el=composerInput.value
+ if(el){el.style.height='auto';el.style.height=Math.min(el.scrollHeight,140)+'px'}
+},{flush:'sync'})
 let wakeReading=false, authorized=true
 let activeRequest='', failedSendError='', nextChangeAt=0
 let wakeChecks:{requestId:string;remaining:number}|undefined

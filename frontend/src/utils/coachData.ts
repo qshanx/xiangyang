@@ -58,7 +58,7 @@ function scoreFields(fields: string[]) {
   return {subject, score, unit:-1}
 }
 
-function scoreCells(table: HTMLTableElement): ScoreCell[] {
+export function scoreCells(table: HTMLTableElement): ScoreCell[] {
   const [header, ...rows] = Array.from(table.rows)
   if (!header) return []
   const fields = readRow(header)

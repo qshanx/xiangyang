@@ -1,4 +1,4 @@
-import { reactive, ref, computed, watch, onUnmounted } from 'vue'
+import { reactive, ref, computed, watch, onUnmounted, type FunctionDirective } from 'vue'
 import { ElMessage } from 'element-plus'
 import request from '@/api/request'
 import '@/styles/english-read-aloud.css'
@@ -12,6 +12,7 @@ export function useEnglishReadAloud(options: {
   messages: () => Record<string, unknown>[]
   reload: () => Promise<unknown>
   context?: () => unknown
+  stableDesktop?: () => boolean
 }) {
   type ReadAloudDirectiveValue = {
     message: Record<string, unknown>
@@ -71,9 +72,22 @@ export function useEnglishReadAloud(options: {
     return /\b[A-Za-z][A-Za-z'’\-]*(?:\s+[A-Za-z0-9][A-Za-z0-9'’\-]*){2,}[.!?](?=\s|$|[^A-Za-z0-9])/.test(block.displayText)
   }
 
-  const vReadAloud = {
-    mounted(element: HTMLElement, binding: { value: ReadAloudDirectiveValue }) { decorateReadAloudParagraphs(element, binding.value) },
-    updated(element: HTMLElement, binding: { value: ReadAloudDirectiveValue }) { decorateReadAloudParagraphs(element, binding.value) },
+  // The composer can update without changing the answer. Only retain controls
+  // while the rendered HTML, saved source and the visible block set all match.
+  // Playback and preparation update their button states independently.
+  const decorated = new WeakMap<HTMLElement, { key: string; content: unknown }>()
+  const vReadAloud: FunctionDirective<HTMLElement, ReadAloudDirectiveValue> = (element, { value, oldValue }, node, previous) => {
+    if (!options.stableDesktop?.() || value.failed || !value.enabled || !value.blocks.length) {
+      decorated.delete(element)
+      return decorateReadAloudParagraphs(element, value)
+    }
+    const old = decorated.get(element)
+    const key = readAloudBlockCacheKey(String(value.message.id), readAloudContentVersion(value.message) || '')
+    if (old?.key === key && old.content === value.message.content && oldValue
+      && typeof node.props?.innerHTML === 'string' && previous?.props?.innerHTML === node.props.innerHTML
+      && oldValue.blocks.length === value.blocks.length && oldValue.blocks.every((block, i) => block === value.blocks[i])) return
+    decorateReadAloudParagraphs(element, value)
+    decorated.set(element, { key, content: value.message.content })
   }
 
   function decorateReadAloudParagraphs(element: HTMLElement, value: ReadAloudDirectiveValue) {

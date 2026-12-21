@@ -18,6 +18,31 @@ const account = {
 const knowledgeBase = { id: 11, name: '鲁教版数学八年级上册', subjectName: '数学', gradeName: '八年级', textbookName: '鲁教版八年级上册', studentUsable: true, documentStats: { pass: 1, warn: 0, fail: 0 } }
 const topic = { courseRef: 'course:1', courseTitle: '第一章', lessonRef: 'lesson:593', lessonTitle: '因式分解', knowledgePointRef: 'knowledge-point:2', displayName: '提公因式法' }
 
+test('电脑端选书未展开时，无引用的练习卡也按公式显示各组单位，原页入口跟随蓝色主题', { skip: skipReason, timeout: 25_000 }, async () => {
+  const sources = [{ citationLabel: 'S1', documentId: 46, chunkId: 4, documentVersionId: 19,
+    fileHash: 'a'.repeat(64), documentName: 'synthetic-book.pdf', fileType: 'pdf', pageStart: 24, pageEnd: 24, snippet: '' }]
+  const card = { id: 'choose-lengths', type: 'single_choice', stem: '以下哪一组边长能构成三角形？',
+    options: [{ label: 'A', text: '$3 \text{ cm}$、$4 \text{ cm}$、$7 \text{ cm}$' },
+      { label: 'B', text: '$6 \\text{ cm}$、$8 \\text{ cm}$、$10 \\text{ cm}$' }] }
+  await withMockedCoach({ messages: [
+    { id: 1, role: 'assistant', content: '先看书里的例子。', sources },
+    { id: 2, role: 'user', content: '让我独立练习。' },
+    { id: 3, role: 'assistant', content: '[AI_COACH_QUESTION]' + JSON.stringify(card) + '[/AI_COACH_QUESTION]' },
+  ] }, async page => {
+    await page.evaluate(() => localStorage.setItem('xy-student-style-theme', 'smart-blue'))
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('[data-student-style="smart-blue"] .source-open')
+    await page.waitForSelector('.coach-options .katex-html')
+    assert.deepEqual(await page.evaluate(() => ({
+      active: Boolean(document.querySelector('.pdf-reader')),
+      color: getComputedStyle(document.querySelector('.source-open')).color,
+      lengths: [...document.querySelectorAll('.coach-options .katex-html')].map(el => el.textContent.replace(/\s/g, '')),
+    })), { active: false, color: 'rgb(21, 101, 192)', lengths: ['3cm', '4cm', '7cm', '6cm', '8cm', '10cm'] })
+    await page.click('.coach-options label:nth-of-type(2)')
+    assert.equal(await page.$eval('.coach-options input:checked', el => el.value), 'B')
+  })
+})
+
 test('教练同版原页先读单页，失败可重试，刷新仍打开保存的物理页', { skip: skipReason, timeout: 25_000 }, async () => {
   const editions = [{ id: 46, version: 19, page: 24, hash: 'a'.repeat(64) }, { id: 47, version: 20, page: 94, hash: 'b'.repeat(64) }]
   const sources = editions.map((entry, index) => ({
@@ -40,6 +65,9 @@ test('教练同版原页先读单页，失败可重试，刷新仍打开保存�
     return true
   } }, async page => {
     const savedCards = async () => {
+      await page.waitForSelector('.source-card')
+      const summary = await page.$('.answer-evidence:not([open]) summary')
+      if (summary) await summary.click()
       await page.waitForSelector('.source-card', { visible: true })
       return page.$$('.source-card')
     }
@@ -1185,6 +1213,458 @@ test('历史模块按最近页打开，更早页失败可重试且不重复消�
   })
 })
 
+test('桌面书库立即打开并合并请求，选同版教材后首问先回显，建会话失败能重试并保留下一条草稿', { skip: skipReason, timeout: 30000 }, async () => {
+  const requests = []
+  let catalogue, firstSend
+  const waitCatalogue = new Promise(resolve => { catalogue = resolve })
+  const waitFailure = new Promise(resolve => { firstSend = resolve })
+  const options = { route: '', requests, sessions: [{ id: 31, title: '上次的问题', totalMessages: 3, selectedKbIds: '[12]' }],
+    materials: [{ contentRef: 'knowledge-base:11', title: '合成七年级数学上册', subject: '数学', grade: '七年级', version: 18, studentUsable: true },
+      { contentRef: 'knowledge-base:12', title: '未完成版本', subject: '数学', grade: '七年级', studentUsable: false }],
+    intercept: async request => {
+      const path = new URL(request.url()).pathname
+      if (path === '/api/student/learning-materials') await waitCatalogue
+      if (path === '/api/student/chat-sessions' && request.method() === 'POST' &&
+        requests.filter(r => r.path === path && r.method === 'POST').length === 1) {
+        await waitFailure
+        await request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '临时不可用' }) })
+        return true
+      }
+      return false
+    } }
+  await withMockedCoach(options, async page => {
+    const books = () => requests.filter(r => r.path.endsWith('/learning-materials'))
+    const turn = () => requests.filter(r => r.path.endsWith('/messages/stream'))
+    const open = async () => {
+      await page.click('.add-materials')
+      await page.click('.material-tool')
+      await page.waitForSelector('.book-picker .coach-material-search', { visible: true })
+    }
+    await open()
+    assert.match(await page.$eval('.kb-list-scroll', node => node.textContent), /正在打开/)
+    await page.keyboard.press('Escape')
+    await open()
+    await page.keyboard.sendCharacter('七上数学')
+    catalogue()
+    await page.waitForSelector('.kb-option')
+    await page.waitForSelector('.resume-study')
+    assert.equal(books().length, 1)
+    assert.equal(await page.$('.pdf-context'), null)
+    assert.match(await page.$eval('.kb-list-scroll', node => node.innerText), /版本 18/)
+    assert.equal((await page.$$('.kb-option')).length, 1)
+    await page.click('.kb-option')
+    await page.waitForSelector('#coach-material-picker', { hidden: true })
+    assert.equal(books().length, 2, 'one shared list load, one live check on selection')
+    assert.ok(await page.evaluate(() => document.activeElement.matches('.chat-input')))
+    await page.keyboard.sendCharacter('请帮我看一下这道题')
+    await page.click('.send-btn')
+    await page.waitForSelector('.message-row.user[data-status="sending"]')
+    assert.equal((await page.$$('.message-row.user')).length, 1)
+    assert.equal(turn().length, 0)
+    await page.type('.chat-input', '下一条草稿')
+    firstSend()
+    await page.waitForSelector('.opening-turn .retry-question')
+    assert.match(await page.$eval('.pdf-context', el => el.innerText), /合成七年级数学/)
+    await page.click('.opening-turn .retry-question')
+    await page.waitForFunction(() => document.querySelector('.message-row.assistant')?.innerText.includes('小测'))
+    assert.equal((await page.$$('.message-row.user')).length, 1)
+    assert.equal(await page.$eval('.chat-input', el => el.value), '下一条草稿')
+    assert.equal(turn().length, 1)
+    assert.equal(JSON.parse(turn()[0].body).content, '请帮我看一下这道题')
+    const sent = requests.filter(r => r.method === 'POST' && r.path.endsWith('/chat-sessions')).map(r => JSON.parse(r.body))
+    assert.equal(sent.length, 2)
+    for (const body of sent) {
+      assert.deepEqual(body.kbIds, [11])
+      assert.match(body.learningRequirements, /七年级数学学习教练/)
+      assert.doesNotMatch(body.learningRequirements, /当前学科/)
+    }
+  })
+})
+
+test('选书复核版本和撤权，首问待选书时下一条草稿保持独立', { skip: skipReason, timeout: 25000 }, async () => {
+  const requests = []
+  const book = { contentRef: 'knowledge-base:11', title: '合成七年级数学上册', subject: '数学', grade: '七年级', version: 1, studentUsable: true }
+  let finishFirst, ask = true
+  const pending = new Promise(resolve => { finishFirst = resolve })
+  const options = { route: '', requests, sessions: [], materials: [book], intercept: async request => {
+    if (ask && new URL(request.url()).pathname === '/api/student/chat-sessions' && request.method() === 'POST') {
+      ask = false
+      await pending
+      await request.respond({ status: 409, contentType: 'application/json', body: JSON.stringify({
+        code: 409, errorCode: 'textbook_selection_required', message: '请选择册次和版本。', data: null,
+      }) })
+      return true
+    }
+    return false
+  } }
+  await withMockedCoach(options, async page => {
+    await page.type('.chat-input', '我想看这个例题')
+    await page.click('.send-btn')
+    await page.waitForSelector('.message-row.user[data-status="sending"]')
+    await page.type('.chat-input', '下一条')
+    finishFirst()
+    await page.waitForSelector('.book-picker .kb-option:enabled')
+    await page.waitForSelector('.opening-turn .retry-question')
+    options.materials = [{ ...book, version: 2 }]
+    await page.click('.kb-option')
+    await page.waitForFunction(() => document.querySelector('.kb-option:enabled')?.innerText.includes('版本 2'))
+    assert.equal(await page.$('.current-textbook'), null)
+    options.materials = [{ ...book, studentUsable: false }]
+    await page.click('.kb-option')
+    await page.waitForFunction(() => document.querySelector('.kb-empty')?.innerText.includes('暂无可用教材'))
+    assert.equal(await page.$('.current-textbook'), null)
+    assert.equal(await page.$('.kb-option'), null)
+    options.materials = [{ ...book, version: 3 }]
+    await page.click('.kb-empty button')
+    await page.waitForSelector('.kb-option:enabled')
+    await page.click('.kb-option')
+    await page.waitForSelector('.book-picker', { hidden: true })
+    assert.equal(requests.filter(r => r.path.endsWith('/messages/stream')).length, 0)
+    assert.equal(await page.$eval('.chat-input', el => el.value), '下一条')
+    await page.click('.opening-turn .retry-question')
+    await page.waitForFunction(() => document.querySelector('.message-row.assistant')?.innerText.includes('小测'))
+    const sent = requests.filter(r => r.path.endsWith('/messages/stream'))
+    assert.equal(sent.length, 1)
+    assert.equal(JSON.parse(sent[0].body).content, '我想看这个例题')
+    assert.equal(await page.$eval('.chat-input', el => el.value), '下一条')
+    assert.equal((await page.$$('.message-row.user')).length, 1)
+  })
+})
+
+test('电脑端冷开时输错页码能直接改正，断网重试不丢问题也不改问整书', { skip: skipReason, timeout: 25000 }, async () => {
+  const requests = [], base = '/student/coach-pdfs/book-47-20-' + 'b'.repeat(64)
+  const book = { type: 'pdf', fileName: '合成练习册.pdf', size: 1234, mimeType: 'application/pdf', url: base }
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4n0AAAAASUVORK5CYII=', 'base64')
+  let cover, attempts = 0
+  await withMockedCoach({ route: '', sessions: [], requests, evidenceName: 'page-correction',
+    materials: [{ contentRef: 'knowledge-base:11', title: '合成练习册', isPublished: true, isTextbook: true, studentUsable: true, version: 20 }],
+    intercept: async request => {
+      const path = new URL(request.url()).pathname
+      if (path.endsWith('/knowledge-bases/11/coach-pdfs')) {
+        await request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: [book] }) })
+      } else if (path === '/api' + base + '/info') {
+        await request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: { pages: 120 } }) })
+      } else if (path.startsWith('/api' + base + '/pages/')) {
+        const n = Number(path.split('/').pop())
+        if (n === 1 && !cover) cover = request
+        else if (n > 120) await request.respond({ status: 400, contentType: 'application/json', body: '{"message":"页码超出 PDF 范围。"}' })
+        else if (n === 16 && ++attempts === 1) await request.abort('internetdisconnected')
+        else await request.respond({ status: 200, contentType: 'image/png', headers: { 'x-coach-pdf-pages': '120' }, body: png })
+      } else return false
+      return true
+    } }, async (page, shot) => {
+    const field = '[aria-label="PDF 页码"]'
+    const question = '请只提示第一步。'
+    await page.click('.add-materials')
+    await page.click('.material-tool')
+    await page.waitForSelector('.kb-option:enabled')
+    await page.click('.kb-option')
+    await page.waitForSelector('.pdf-toggle:enabled')
+    const opening = page.waitForRequest(r => r.url().endsWith(base + '/pages/1'))
+    await page.click('.pdf-toggle')
+    await opening
+    await page.type('.chat-input', question)
+    await page.click(field)
+    await page.keyboard.type('999')
+    await page.keyboard.press('Enter')
+    await cover.abort().catch(() => {})
+    const notice = '.pdf-paper [role="alert"]'
+    await page.waitForSelector(notice, { timeout: 4000 })
+    await shot('range')
+    assert.match(await page.$eval(notice, el => el.innerText), /共 120 页/)
+    assert.equal(await page.$eval('.send-btn', el => el.disabled), true)
+    await page.click(notice + ' button')
+    assert.ok(await page.$eval(field, el => document.activeElement === el))
+    await page.keyboard.type('16')
+    await page.keyboard.press('Enter')
+    await page.waitForSelector('[data-page="16"] [role="alert"] button', { timeout: 4000 })
+    await shot('offline')
+    assert.equal(await page.$eval('.chat-input', el => el.value), question)
+    assert.equal(await page.$eval('.send-btn', el => el.disabled), true)
+    await page.click('[data-page="16"] [role="alert"] button')
+    await page.waitForSelector('.pdf-paper.ready[data-page="16"]', { timeout: 4000 })
+    assert.equal(attempts, 2)
+    assert.equal(requests.filter(r => r.path.endsWith(base + '/pages/999')).length, 1)
+    assert.equal(requests.filter(r => r.path.endsWith('/messages/stream')).length, 0)
+    assert.equal(await page.$eval('.chat-input', el => el.value), question)
+    await shot('ready')
+    await page.click('.send-btn')
+    await page.waitForSelector('.message-row.assistant')
+    const turns = requests.filter(r => r.path.endsWith('/messages/stream')).map(r => JSON.parse(r.body))
+    assert.equal(turns.length, 1)
+    assert.equal(turns[0].content, question)
+    assert.equal(turns[0].attachments[0].url, base + '#view=16')
+  })
+})
+
+test('电脑端同一学生重新开标签页后只续读同版平台书，不带指定页限制、草稿或其他学生的位置', { skip: skipReason, timeout: 27000 }, async () => {
+  const requests = [], base = '/student/coach-pdfs/book-48-21-' + 'c'.repeat(64)
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4n0AAAAASUVORK5CYII=', 'base64')
+  let edition = base
+  const options = { route: '', sessions: [], requests,
+    materials: [{ contentRef: 'knowledge-base:11', title: '同版课本', isPublished: true, isTextbook: true, studentUsable: true, version: 21 }],
+    intercept: async request => {
+      const path = new URL(request.url()).pathname
+      if (path.endsWith('/knowledge-bases/11/coach-pdfs')) {
+        const book = { type: 'pdf', fileName: '同版课本.pdf', size: 420, mimeType: 'application/pdf', url: edition }
+        await request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: [book] }) })
+      } else if (path.startsWith('/api' + edition + '/pages/')) {
+        await request.respond({ status: 200, contentType: 'image/png', headers: { 'x-coach-pdf-pages': '45' }, body: png })
+      } else return false
+      return true
+    } }
+  const open = async page => {
+    await page.waitForSelector('.add-materials')
+    await page.click('.add-materials')
+    await page.click('.material-tool')
+    await page.waitForSelector('.kb-option:enabled')
+    await page.click('.kb-option')
+    await page.waitForSelector('.pdf-toggle:enabled')
+    await page.click('.pdf-toggle')
+    await page.waitForSelector('.pdf-paper.ready', { timeout: 5000 })
+  }
+  await withMockedCoach(options, async first => {
+    const browser = first.browser()
+    // The helper page installs a different login on every navigation. Keep its
+    // storage listener out of this test of one student reopening a closed tab.
+    await first.goto('about:blank')
+    const fresh = async user => {
+      const tab = await browser.newPage()
+      await tab.setViewport({ width: 1440, height: 1000 })
+      await tab.evaluateOnNewDocument(sub => localStorage.setItem('xy-token', 'mock.' + btoa(JSON.stringify({ sub, activeRole: 'student' })) + '.mock'), user)
+      await tab.setRequestInterception(true)
+      tab.on('request', request => void mockApi(request, options))
+      await tab.goto(baseUrl + '/student/ai-teacher', { waitUntil: 'domcontentloaded' })
+      await open(tab)
+      return tab
+    }
+    const a = await fresh(671)
+    await a.click('[aria-label="PDF 页码"]')
+    await a.keyboard.type('18')
+    await a.keyboard.press('Enter')
+    await a.waitForSelector('.pdf-paper.ready[data-page="18"]')
+    await a.click('[aria-label="放大原页"]')
+    await a.waitForSelector('.pdf-paper.ready[data-page="18"]')
+    await a.focus('.pdf-divider')
+    await a.keyboard.press('ArrowRight')
+    await a.waitForSelector('.pdf-divider[aria-valuenow="49"]')
+    const geometry = () => {
+      const pane = document.querySelector('.pdf-viewport')
+      const sheet = document.querySelector('.pdf-paper')
+      return [pane.clientWidth, pane.scrollLeft, pane.scrollTop - sheet.offsetTop]
+    }
+    await a.waitForSelector('.pdf-sheet[data-page="17"] img')
+    await a.$eval('.pdf-viewport', pane => pane.scrollTo(53, pane.querySelector('.pdf-paper').offsetTop + 87))
+    await a.waitForFunction(() => {
+      const pane = document.querySelector('.pdf-viewport')
+      return pane.scrollLeft === 53 && pane.scrollTop - pane.querySelector('.pdf-paper').offsetTop === 87
+    })
+    await a.click('aria/只问本页')
+    await a.waitForFunction(() => document.querySelector('.pdf-context small')?.innerText === '第 18 页')
+    await a.type('.chat-input', '没有发送的内容')
+    const stored = await a.evaluate(() => Object.keys(localStorage)
+      .filter(key => key.startsWith('coach-pdf-view:671:student:book:'))
+      .map(key => JSON.parse(localStorage.getItem(key))))
+    assert.equal(stored.length, 1)
+    assert.equal(stored[0].page, 18)
+    assert.deepEqual(Object.keys(stored[0]).sort(), ['left', 'page', 'top', 'width', 'zoom'])
+    const measured = await a.evaluate(geometry)
+    assert.deepEqual(measured.slice(1), [53, 87])
+    await a.close()
+    const again = await fresh(671)
+    assert.equal(await again.$eval('.pdf-paper.ready', el => el.dataset.page), '18')
+    assert.equal(await again.$eval('[aria-label="适合页宽"]', el => el.innerText), '125%')
+    assert.equal(await again.$eval('.pdf-divider', el => el.getAttribute('aria-valuenow')), '49')
+    await again.waitForSelector('.pdf-sheet[data-page="17"] img')
+    assert.deepEqual(await again.evaluate(geometry), measured)
+    assert.match(await again.$eval('.pdf-context small', el => el.innerText), /优先第 18 页/)
+    assert.equal(await again.$eval('.chat-input', el => el.value), '')
+    await again.close()
+    edition = base.replace('-21-', '-22-')
+    const changed = await fresh(671)
+    assert.equal(await changed.$eval('.pdf-paper.ready', el => el.dataset.page), '1')
+    await changed.close()
+    edition = base
+    const other = await fresh(672)
+    assert.equal(await other.$eval('.pdf-paper.ready', el => el.dataset.page), '1')
+    await other.close()
+    assert.equal(requests.filter(r => r.path.endsWith('/messages/stream')).length, 0)
+  })
+})
+
+for (const via of ['手动翻页', '点击历史引用']) test(`电脑端${via}断网后换对话再回来，恢复最后读到的页且原问题不串到别的对话`, { skip: skipReason, timeout: 25000 }, async () => {
+  const requests = [], base = '/student/coach-pdfs/book-49-22-' + 'd'.repeat(64)
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4n0AAAAASUVORK5CYII=', 'base64')
+  const sessions = [{ id: 31, title: '会话甲', selectedKbIds: '[11]' }, { id: 32, title: '会话乙', selectedKbIds: '[]' }]
+  const book = { type: 'pdf', fileName: '合成课本.pdf', size: 400, mimeType: 'application/pdf', url: base }
+  const messages = via === '点击历史引用' ? [
+    { id: 1, role: 'user', content: '上次那道例题在哪一页？', attachments: [book] },
+    { id: 2, role: 'assistant', content: '可以查看原页。', pdfReadPage: 38 },
+  ] : []
+  await withMockedCoach({ sessions, requests, messages, intercept: async request => {
+    const path = new URL(request.url()).pathname
+    if (path.endsWith('/knowledge-bases/11/coach-pdfs')) {
+      await request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: [book] }) })
+    } else if (path.startsWith('/api' + base + '/pages/')) {
+      if (path.endsWith('/38')) await request.abort('internetdisconnected')
+      else await request.respond({ status: 200, contentType: 'image/png', headers: { 'x-coach-pdf-pages': '90' }, body: png })
+    } else return false
+    return true
+  } }, async page => {
+    const jump = async n => {
+      await page.click('[aria-label="PDF 页码"]')
+      await page.keyboard.type(String(n))
+      await page.keyboard.press('Enter')
+    }
+    await page.waitForSelector('.pdf-toggle:enabled')
+    await page.click('.pdf-toggle')
+    await page.waitForSelector('.pdf-paper.ready')
+    await jump(16)
+    await page.waitForSelector('.pdf-paper.ready[data-page="16"]')
+    await page.click('aria/只问本页')
+    await page.waitForFunction(() => document.querySelector('.pdf-context small')?.innerText === '第 16 页')
+    await page.type('.chat-input', '第一步为什么这样算？')
+    if (via === '点击历史引用') {
+      assert.match(await page.$eval('.pdf-source-link', el => el.innerText), /第 38 页/)
+      await page.click('.pdf-source-link')
+    } else await jump(38)
+    await page.waitForSelector('[data-page="38"] [role="alert"]')
+    assert.equal(requests.filter(r => r.path === '/api' + base + '/pages/38').length, 1)
+    await page.click('.pdf-reader [aria-label="收起原页"]')
+    await page.click('.conv-select[aria-label="会话乙"]')
+    await page.waitForFunction(() => new URL(location.href).searchParams.get('session') === '32')
+    assert.equal(await page.$eval('.chat-input', el => el.value), '')
+    assert.equal(await page.$('.pdf-context'), null)
+    await page.click('.conv-select[aria-label="会话甲"]')
+    await page.waitForSelector('.pdf-file[title="合成课本.pdf"]', { visible: true })
+    await page.click('.pdf-toggle:enabled')
+    await page.waitForSelector('.pdf-paper.ready, .pdf-paper [role="alert"]')
+    assert.equal(await page.$eval('[aria-label="PDF 页码"]', el => el.value), '16')
+    assert.equal(await page.$eval('.pdf-context small', el => el.innerText), '优先第 16 页')
+    assert.equal(await page.$eval('.chat-input', el => el.value), '第一步为什么这样算？')
+    assert.equal(requests.filter(r => r.path.endsWith('/messages/stream')).length, 0)
+  })
+})
+
+test('电脑端冷开原页可立刻跳页，异步图片和滚动不改输入，连续跳页保留最后目标', { skip: skipReason, timeout: 25000 }, async () => {
+  const requests = [], pages = [], lookups = [], base = '/student/coach-pdfs/book-46-19-' + 'a'.repeat(64)
+  const book = { type: 'pdf', fileName: '合成七上数学.pdf', size: 1234, mimeType: 'application/pdf', url: base }
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4n0AAAAASUVORK5CYII=', 'base64')
+  const delayed = new Map()
+  let fail = true
+  const respond = request => request.respond({ status: 200, contentType: 'image/png', headers: { 'x-coach-pdf-pages': '120' }, body: png })
+  await withMockedCoach({ route: '', sessions: [], requests, evidenceName: 'reader-cold',
+    materials: [{ contentRef: 'knowledge-base:11', title: '合成七上数学', isPublished: true, isTextbook: true, studentUsable: true, version: 19 }],
+    intercept: async request => {
+      const path = new URL(request.url()).pathname
+      if (path.endsWith('/learning-materials')) lookups.push(new URL(request.url()).searchParams.get('contentRef'))
+      if (path.endsWith('/knowledge-bases/11/coach-pdfs')) {
+        await request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: [book] }) })
+      } else if (path.startsWith('/api' + base + '/pages/')) {
+        const n = Number(path.split('/').pop())
+        pages.push(n)
+        if ((n === 1 || n === 112) && !delayed.has(n)) delayed.set(n, request)
+        else if (n === 113 && fail) { fail = false; await request.respond({ status: 503 }) }
+        else await respond(request)
+      } else return false
+      return true
+    } }, async (page, shot) => {
+    const field = '[aria-label="PDF 页码"]'
+    const goto = async n => {
+      await page.click(field)
+      await page.keyboard.type(String(n))
+      await page.keyboard.press('Enter')
+    }
+    await page.click('.add-materials')
+    await page.click('.material-tool')
+    await page.waitForSelector('.kb-option:enabled')
+    await page.click('.kb-option')
+    await page.waitForSelector('.pdf-toggle:enabled')
+    await page.click('.pdf-toggle')
+    await page.waitForSelector(field, { visible: true })
+    const canType = await page.$eval(field, el => !el.disabled)
+    if (!canType) await shot('blocked')
+    assert.ok(canType, '即便首页尚未返回，页码输入也应可用')
+    await goto(16)
+    if (delayed.has(1)) await respond(delayed.get(1)).catch(() => {})
+    await page.waitForSelector('.pdf-paper.ready[data-page="16"]', { timeout: 4000 })
+    await shot('jump')
+    await page.click(field)
+    await page.keyboard.type('11')
+    await page.$eval('.pdf-viewport', el => { el.scrollTop += el.querySelector('.pdf-paper').offsetHeight + 16 })
+    await page.waitForSelector('.pdf-paper[data-page="17"]', { timeout: 3000 })
+    assert.equal(await page.$eval(field, el => el.value), '11', '可见页变动不能覆盖输入中的页码')
+    const loading = page.waitForRequest(r => new URL(r.url()).pathname.endsWith('/pages/112'))
+    await page.keyboard.type('2')
+    await page.keyboard.press('Enter')
+    await loading
+    await goto(113)
+    await page.waitForSelector('[data-page="113"] [role="alert"] button', { timeout: 4000 })
+    await respond(delayed.get(112)).catch(() => {})
+    await page.click('[data-page="113"] [role="alert"] button')
+    await page.waitForSelector('.pdf-paper.ready[data-page="113"]', { timeout: 4000 })
+    await page.click('[aria-label="放大原页"]')
+    await page.focus('.pdf-divider')
+    await page.keyboard.press('ArrowRight')
+    await page.click('.pdf-reader [aria-label="收起原页"]')
+    await page.click('.pdf-toggle')
+    await page.waitForFunction(() => document.querySelector('.pdf-context small')?.innerText.includes('优先第 113 页'))
+    assert.equal(await page.$eval(field, el => el.value), '113')
+    assert.equal(pages.filter(n => n === 113).length, 2, '只在失败后重试，收起再开不重取当前页')
+    assert.deepEqual(lookups, [null, 'knowledge-base:11'], '选书核对只查选中的版本')
+    assert.equal(requests.filter(r => r.path.endsWith('/knowledge-bases/11/coach-pdfs')).length, 1)
+    assert.equal(requests.filter(r => r.path.endsWith('/messages/stream')).length, 0)
+    await shot('reopen')
+    await page.type('.chat-input', '这里讲什么？')
+    await page.click('.send-btn')
+    await page.waitForSelector('.message-row.assistant')
+    const turn = requests.filter(r => r.path.endsWith('/messages/stream'))
+    assert.equal(turn.length, 1)
+    assert.equal(JSON.parse(turn[0].body).attachments[0].url, base + '#view=113')
+  })
+})
+
+test('继续上次按实际查阅页定位，浏览点击不会隐式锁页，未查阅不标错页', { skip: skipReason, timeout: 25000 }, async () => {
+  const requests = []
+  const base = '/student/coach-pdfs/' + 'f'.repeat(32)
+  const pdf = { type: 'pdf', fileName: '合成练习.pdf', size: 1234, mimeType: 'application/pdf', url: base + '#view=3' }
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4n0AAAAASUVORK5CYII=', 'base64')
+  await withMockedCoach({ route: '', requests, sessions: [{ id: 31, title: '上次的合成例题', selectedKbIds: '[]', totalMessages: 4 }],
+    messages: [{ id: 1, role: 'user', content: '4页例3', attachments: [pdf] },
+      { id: 2, role: 'assistant', content: '来看这道题。', pdfReadPage: 4 },
+      { id: 3, role: 'user', content: '再聊会儿', attachments: [pdf] },
+      { id: 4, role: 'assistant', content: '好的。' }],
+    intercept: async request => {
+      const url = new URL(request.url())
+      if (url.pathname.startsWith('/api' + base + '/pages/')) {
+        await request.respond({ status: 200, contentType: 'image/png', headers: { 'x-coach-pdf-pages': '120' }, body: png })
+        return true
+      }
+      if (url.pathname === '/api' + base + '/info') {
+        await request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: { pages: 120, textReady: true } }) })
+        return true
+      }
+      return false
+    } }, async page => {
+    await page.waitForSelector('.resume-study')
+    assert.equal(await page.$('.pdf-context'), null)
+    await page.click('.resume-study')
+    await page.waitForSelector('.pdf-source-link')
+    assert.equal((await page.$$('.pdf-source-link')).length, 1)
+    assert.match(await page.$eval('.pdf-source-link', el => el.innerText), /第 4 页/)
+    await page.click('.pdf-source-link')
+    await page.waitForSelector('.pdf-paper.ready[data-page="4"]')
+    await page.waitForFunction(() => document.querySelector('.pdf-context small')?.innerText.trim() === '优先第 4 页')
+    await page.click('.pdf-reader [aria-label="收起原页"]')
+    await page.waitForFunction(() => document.querySelector('.pdf-context small')?.innerText.trim() === '整份 PDF')
+    await page.reload()
+    await page.waitForSelector('.pdf-context')
+    await page.click('.pdf-file')
+    await page.waitForSelector('.pdf-paper.ready[data-page="4"]')
+    assert.equal(requests.filter(r => r.path.endsWith('/messages/stream')).length, 0)
+  })
+})
+
 test('学生可以从原对话移除准备中的教材，但不能重新勾选，未标就绪的教材也不能新增', { skip: skipReason, timeout: 25000 }, async () => {
   const materials = [
     { contentRef: 'knowledge-base:11', title: '已选的合成教材', studentUsable: false },
@@ -1193,19 +1673,21 @@ test('学生可以从原对话移除准备中的教材，但不能重新勾选�
   ]
   await withMockedCoach({ materials }, async page => {
     await page.waitForSelector('.conv-select[aria-pressed="true"]')
+    await page.click('.add-materials')
     await page.click('.material-tool')
     await page.waitForSelector('#coach-material-picker .coach-material-search')
     await page.type('#coach-material-picker .coach-material-search', '教材')
-    await page.waitForFunction(() => document.querySelectorAll('.kb-option').length === 3)
-    const rows = await page.$$('.kb-option')
-    assert.equal(rows.length, 3)
-    assert.deepEqual(await Promise.all(rows.map(row => row.evaluate(el => [el.disabled, el.getAttribute('aria-checked')]))),
-      [[false, 'true'], [false, 'false'], [true, 'false']])
-    assert.match(await rows[0].evaluate(el => el.textContent), /准备中/)
-    await rows[0].click()
-    assert.deepEqual(await rows[0].evaluate(el => [el.disabled, el.getAttribute('aria-checked')]), [true, 'false'])
-    await rows[1].click()
-    assert.equal(await rows[1].evaluate(el => el.getAttribute('aria-checked')), 'true')
+    await page.waitForFunction(() => document.querySelectorAll('.kb-option').length === 1)
+    assert.match(await page.$eval('.kb-header-title', el => el.textContent), /1 本/)
+    assert.doesNotMatch(await page.$eval('.kb-list-scroll', el => el.textContent), /准备中|未设置|状态缺失|已选的合成/)
+    assert.match(await page.$eval('.kb-selected-tags', el => el.textContent), /已选的合成教材/)
+    await page.click('.kb-remove')
+    assert.equal((await page.$$('.kb-option')).length, 1, 'a removed, unavailable book cannot be selected again')
+    const selected = await page.$('.kb-option')
+    assert.equal(await selected.evaluate(el => el.getAttribute('aria-checked')), 'false')
+    await selected.click()
+    assert.equal(await selected.evaluate(el => el.getAttribute('aria-checked')), 'true')
+    assert.match(await selected.evaluate(el => el.textContent), /就绪合成教材/)
   })
 })
 
@@ -1221,6 +1703,7 @@ for (const count of [0, 2]) test(`教材模块在${count ? '有历史时新建�
     },
   }, async page => {
     await page.waitForSelector('.conv-select[aria-pressed="true"]')
+    await page.click('.add-materials')
     await page.click('.material-tool'); await page.waitForSelector('.kb-remove'); await page.click('.kb-remove'); await page.click('.kb-save-btn')
     if (count) {
       await page.waitForSelector('.el-message-box')
@@ -1450,7 +1933,9 @@ test('预览关闭后打开历史来源：旧附件不串内容且完整传递�
     await page.waitForSelector('.preview-loading')
     await page.waitForNetworkIdle({ idleTime: 100, concurrency: 1 })
     assert.ok(oldRequest)
-    await page.click('.preview-dialog-close'); await page.click('.source-section button')
+    await page.click('.preview-dialog-close')
+    await page.click('.answer-evidence > summary')
+    await page.click('.answer-evidence .source-card')
     await page.waitForFunction(() => document.querySelector('.preview-text')?.textContent === 'B 版本原文')
     await oldRequest.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { content: 'A 迟到原文' } }) }).catch(() => {})
     await page.waitForNetworkIdle({ idleTime: 100 })

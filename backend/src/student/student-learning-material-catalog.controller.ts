@@ -23,12 +23,13 @@ export class StudentLearningMaterialCatalogController {
     @Req() req: { user?: { id?: number; roles?: string[] }; headers?: Record<string, unknown> },
     @Res({ passthrough: true }) response: NoStoreResponse,
   ) {
-    if (Object.keys(query ?? {}).length > 0 || this.hasBody(req)) {
-      throw new BadRequestException({ code: 'invalid_command', message: '教材目录请求无效' })
-    }
+    const contentRef = Object.keys(query ?? {}).length ? this.contentRef(query) : undefined
+    if (this.hasBody(req)) this.invalidCommand()
     const requesterRef = this.requesterRef(req)
     try {
-      const result = await this.catalog.listAvailableForLearner({ requesterRef, includePreparing: true })
+      const result = await this.catalog.listAvailableForLearner({
+        requesterRef, includePreparing: true, ...(contentRef ? { contentRef } : {}),
+      })
       response.setHeader('Cache-Control', 'private, no-store')
       return result
     } catch (error) {

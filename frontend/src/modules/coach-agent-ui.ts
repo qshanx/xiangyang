@@ -1,7 +1,7 @@
-import { decodeCoachAgentUi, type CoachAgentUi, type CoachUiPresentation, type CoachUiSubmission, type CoachUiAnswer } from '../../../backend/src/learning-core/public/v1/coach-agent-ui.ts'
+import { maskSceneDeclarations, decodeCoachAgentUi, type CoachAgentUi, type CoachUiPresentation, type CoachUiSubmission, type CoachUiAnswer } from '../../../backend/src/learning-core/public/v1/coach-agent-ui.ts'
 import { subscribeSessionEpoch } from './auth-session.ts'
 
-export { COACH_COMPONENT_VERSION, coachComponentLifetime, decodeCoachAgentUi, decodeCoachUiSubmission, coachUiAnswerText, validateCoachUiSubmission, coachUiAnswerableBlocks, coachUiSubmissionAnswers } from '../../../backend/src/learning-core/public/v1/coach-agent-ui.ts'
+export { declineGraphics, declinesCoachGraphics, onlyTable, prefersPlain, COACH_COMPONENT_VERSION, COACH_SCENE_VERSION, maskSceneDeclarations, coachComponentLifetime, decodeCoachAgentUi, decodeCoachUiSubmission, coachUiAnswerText, validateCoachUiSubmission, coachUiAnswerableBlocks, coachUiSubmissionAnswers } from '../../../backend/src/learning-core/public/v1/coach-agent-ui.ts'
 export type { CoachAgentUi, CoachUiBlock, CoachUiPresentation, CoachUiSubmission, CoachUiReceipt, CoachUiAnswer } from '../../../backend/src/learning-core/public/v1/coach-agent-ui.ts'
 export type { CoachCheckKind, CoachPresentationCheck } from '../../../backend/src/learning-core/public/v1/coach-agent-ui.ts'
 export type CoachAgentPart = { kind: 'text'; text: string; key: string } | { kind: 'ui'; presentation: CoachUiPresentation; key: string }
@@ -11,14 +11,15 @@ export function coachAgentParts(content: string, value: unknown): CoachAgentPart
   const ui = decodeCoachAgentUi(value)
   if (!ui) return [{ kind: 'text', text: content, key: 'text:0' }]
   const parts: CoachAgentPart[] = []
+  const display = maskSceneDeclarations(content, ui.presentations.map(p => p.afterTextOffset))
   let offset = 0
   for (const presentation of [...ui.presentations].sort((a, b) => a.afterTextOffset - b.afterTextOffset)) {
     const end = Math.min(content.length, presentation.afterTextOffset)
-    if (end > offset) parts.push({ kind: 'text', text: content.slice(offset, end), key: `text:${offset}` })
+    if (end > offset) parts.push({ kind: 'text', text: display.slice(offset, end), key: `text:${offset}` })
     parts.push({ kind: 'ui', presentation, key: `ui:${presentation.id}:${presentation.version}` })
     offset = end
   }
-  if (offset < content.length) parts.push({ kind: 'text', text: content.slice(offset), key: `text:${offset}` })
+  if (offset < content.length) parts.push({ kind: 'text', text: display.slice(offset), key: `text:${offset}` })
   return parts
 }
 

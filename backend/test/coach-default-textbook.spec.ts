@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { PrismaLearningProjects } from '../src/learning-core/implementation/learning-projects'
 import { TutorConversationHandler } from '../src/learning-core/implementation/tutor-conversation-handler'
 import { coachTextbookCandidates } from '../src/learning-core/implementation/coach-default-textbook'
-import type { AvailableLearningMaterial } from '../src/learning-core/content/public/v1'
+import type { AvailableLearningMaterial, LearnerMaterialCatalogQuery } from '../src/learning-core/content/public/v1'
 import { LearningCoreError } from '../src/learning-core/public/v1'
 
 function book(id: number, title: string, overrides: Partial<AvailableLearningMaterial> = {}): AvailableLearningMaterial {
@@ -23,23 +23,40 @@ const initial = { type: 'create_tutor_conversation' as const, actor: { actorId: 
 
 function createHandler(materials: AvailableLearningMaterial[], previous: string | null = null, grade: string | null = '七年级') {
   const calls = { catalogs: 0, profiles: 0, creations: 0 }
+  const queries: LearnerMaterialCatalogQuery[] = []
   const learnerId = 85
+  let session: any
   const handler = new TutorConversationHandler({
     studentProfile: { findUnique: async (args: any) => { calls.profiles++; assert.equal(args.where.userId, learnerId); return { grade: grade && { id: 17, name: grade } } } },
-    chatSession: { findFirst: async (args: any) => { assert.equal(args.where.userId, learnerId); assert.equal(args.where.subject, '数学'); return { selectedKbIds: previous } },
+    chatSession: {
+      findFirst: async ({ where }: any) => {
+        assert.equal(where.userId, learnerId)
+        if (where.id === 42) return { ...session, _count: { messages: 0 } }
+        assert.equal(where.subject, '数学')
+        return { selectedKbIds: previous }
+      },
       create: async ({ data }: any) => {
         calls.creations++
         const now = new Date()
-        return { ...data, id: 42, totalMessages: 0, totalTokens: 0, status: 1, startedAt: now, updatedAt: now, createdAt: now, endedAt: null, selectedModel: null }
-      } },
+        session = { ...data, id: 42, totalMessages: 0, totalTokens: 0, status: 1, startedAt: now, updatedAt: now, createdAt: now, endedAt: null, selectedModel: null }
+        return session
+      },
+      updateMany: async ({ where, data }: any) => {
+        assert.equal(where.selectedKbIds, session.selectedKbIds)
+        session = { ...session, ...data }
+        return { count: 1 }
+      },
+    },
     aiModel: { findFirst: async () => ({ id: 1 }) },
   } as any, undefined, undefined, {
     filterActiveAccessible: async input => { assert.equal(input.actorRef, 'student:85'); return input.knowledgeBaseRefs as Array<`knowledge-base:${number}`> },
-  }, undefined, { listAvailableForLearner: async ({ requesterRef, includePreparing, gradeRef }: any) => {
+  }, undefined, { listAvailableForLearner: async (query: LearnerMaterialCatalogQuery) => {
+    queries.push(query)
+    const { requesterRef, includePreparing, gradeRef } = query
     if (includePreparing) assert.equal(gradeRef, 'grade:17')
     calls.catalogs++; assert.equal(requesterRef, 'student:85'); return { materials }
   } } as any)
-  return { handler, calls }
+  return { handler, calls, queries }
 }
 
 test('a first question uses the enrolled grade, ready textbook, and canonical selected IDs', async () => {
@@ -52,10 +69,27 @@ test('a first question uses the enrolled grade, ready textbook, and canonical se
 })
 
 test('explicit selection and deselection win and do not read the profile', async () => {
-  const { handler, calls } = createHandler([upper, english])
+  const { handler, calls, queries } = createHandler([upper, english])
   assert.equal((await handler.create({ ...initial, knowledgeBaseRefs: [] })).selectedKbIds, '[]')
   assert.equal((await handler.create({ ...initial, knowledgeBaseRefs: ['knowledge-base:4'] })).selectedKbIds, '[4]')
+  assert.equal((await handler.create({ ...initial, knowledgeBaseRefs: [upper.contentRef, english.contentRef] })).subject, '跨学科')
+  assert.deepEqual(queries.at(-1), { requesterRef: 'student:85' })
   assert.equal(calls.profiles, 0)
+})
+
+test('explicit creation and an empty-session switch check only the selected book and reject a withdrawn selection', async () => {
+  const materials = [upper, english]
+  const { handler, queries } = createHandler(materials)
+  const created = await handler.create({ ...initial, knowledgeBaseRefs: [english.contentRef] })
+  assert.equal(created.subject, '英语')
+  const change = { type: 'update_tutor_conversation_context' as const, actor: initial.actor, context: initial.context,
+    conversationRef: created.conversationRef, knowledgeBaseRefs: [upper.contentRef] }
+  const switched = await handler.updateContext(change)
+  assert.equal(switched.selectedKbIds, '[1]')
+  assert.equal(switched.subject, '数学')
+  materials.pop()
+  await assert.rejects(handler.updateContext({ ...change, knowledgeBaseRefs: [english.contentRef] }), /教材已不可用/)
+  assert.deepEqual(queries, [english, upper, english].map(({ contentRef }) => ({ requesterRef: 'student:85', contentRef })))
 })
 
 test('a choice between editions reuses only an accessible matching last book, otherwise asks before creating', async () => {

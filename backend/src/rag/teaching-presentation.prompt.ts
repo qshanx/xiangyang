@@ -1,4 +1,4 @@
-import { COACH_COMPONENT_VERSION } from '../learning-core/public/v1/coach-agent-ui'
+import { COACH_COMPONENT_VERSION, COACH_COMPONENTS_WITH_FIGURES } from '../learning-core/public/v1/coach-agent-ui'
 import { composePresentation, type PresentationPurpose } from './teaching-presentation-v1.prompt'
 
 /** Shared display contract; teaching flow and answer disclosure stay with each coach. */
@@ -42,8 +42,8 @@ function assemblePresentation(purpose: PresentationPurpose, hintOnly: boolean, c
     : ''
   return {
     purpose, version: COACH_PRESENTATION_VERSION,
-    ...(componentVersion === COACH_COMPONENT_VERSION && !hintOnly && purpose !== 'wrong-practice' && purpose !== 'wrong-hint'
-      ? { componentVersion: COACH_COMPONENT_VERSION } : {}),
+    ...((componentVersion === COACH_COMPONENT_VERSION || componentVersion === COACH_COMPONENTS_WITH_FIGURES)
+      && !hintOnly && purpose !== 'wrong-practice' && purpose !== 'wrong-hint' ? { componentVersion } : {}),
     protocol: purpose.endsWith('-agent') && !(purpose === 'wrong-agent' && hintOnly) ? 'verified-tools' : 'markdown-katex',
     modules, rules: rules + english,
   }
