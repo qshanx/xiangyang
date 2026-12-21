@@ -15,23 +15,24 @@
       <select v-else v-model="index" aria-label="选择 PDF">
         <option v-for="(item, i) of files" :key="item.url" :value="i">{{ item.fileName }}</option>
       </select>
+      <div class="page-controls">
+        <button type="button" aria-label="上一页" :disabled="page <= 1" @click="go(page - 1)"><ArrowLeft /></button>
+        <label>第 <input :value="pageDraft ?? page" type="number" min="1" :max="pages || 9999999" required aria-label="PDF 页码"
+          @focus="selectPage" @click="selectPage" @input="editPage" @keydown.enter.prevent="jump" @change="jump"
+          @keydown.esc.prevent="cancelPage" @blur="pageDraft = undefined" /> / {{ pages || '…' }} 页</label>
+        <button type="button" aria-label="下一页" :disabled="!!pages && page >= pages" @click="go(page + 1)"><ArrowRight /></button>
+        <div class="spacer"></div>
+        <button type="button" aria-label="缩小原页" :disabled="zoom <= 75" @click="zoom -= 25"><Minus /></button>
+        <button type="button" aria-label="适合页宽" @click="zoom = 100">{{ zoom }}%</button>
+        <button type="button" aria-label="放大原页" :disabled="zoom >= 225" @click="zoom += 25"><Plus /></button>
+      </div>
       <button type="button" title="在新窗口打开完整 PDF" aria-label="在新窗口打开完整 PDF" @click="openOriginal"><TopRight /></button>
       <button type="button" title="收起原页，保留引用" aria-label="收起原页" @click="emit('close')"><Close /></button>
-    <div class="page-controls">
-      <button type="button" aria-label="上一页" :disabled="page <= 1" @click="go(page - 1)"><ArrowLeft /></button>
-      <label>第 <input v-model="pageDraft" type="number" min="1" :max="pages" :disabled="!pages" aria-label="PDF 页码"
-        @focus="selectPage" @click="selectPage" @keydown.enter.prevent="jump" @change="jump" /> / {{ pages || '…' }} 页</label>
-      <button type="button" aria-label="下一页" :disabled="page >= pages" @click="go(page + 1)"><ArrowRight /></button>
-      <div class="spacer"></div>
-      <button type="button" aria-label="缩小原页" :disabled="zoom <= 75" @click="zoom -= 25"><Minus /></button>
-      <button type="button" aria-label="适合页宽" @click="zoom = 100">{{ zoom }}%</button>
-      <button type="button" aria-label="放大原页" :disabled="zoom >= 225" @click="zoom += 25"><Plus /></button>
-    </div>
     </header>
     <div ref="viewport" class="pdf-viewport" tabindex="0" aria-label="连续阅读 PDF" @scroll.passive="onScroll">
       <div class="pdf-stack" :style="stackStyle">
         <div v-for="row in windowPages" :key="row.n" class="pdf-sheet" :data-page="row.n" :style="row.style"
-          :class="{ 'pdf-paper': page === row.n, ready: row.image?.ready, selecting: page === row.n && selecting }"
+          :class="{ 'pdf-paper': page === row.n, ready: page === row.n ? ready : row.image?.ready, selecting: page === row.n && selecting }"
           @pointerdown="start($event, row.n)" @pointermove="move" @pointerup="finish" @pointercancel="cancel" @lostpointercapture="cancel">
           <img v-if="row.image?.url" :key="row.image.url" :src="row.image.url" :alt="file.fileName + ' 第 ' + row.n + ' 页'"
             draggable="false" @load="settle(row.n, $event)" @error="settle(row.n, $event)" />
@@ -39,7 +40,8 @@
             {{ row.image.error }} <button type="button" @click="retry(row.n)">重新加载第 {{ row.n }} 页</button>
           </div>
           <p v-else-if="!row.image?.ready" class="reader-notice">正在打开第 {{ row.n }} 页…</p>
-          <div v-if="page === row.n && box" class="pdf-selection" :style="selectionStyle"></div>
+          <div v-if="page === row.n && citationBox" class="pdf-citation-highlight" role="img" aria-label="教练引用区域" :style="regionStyle(citationBox)"></div>
+          <div v-if="page === row.n && ready && box" class="pdf-selection" :style="regionStyle(box)"></div>
         </div>
       </div>
     </div>
@@ -76,7 +78,10 @@ import type { Attachment } from '@/types'
 import { pdfLocation, readPdfOutline, type PdfHeading, type ReadingPosition } from '../coach-pdf'
 import { usePdfPages } from '../coach-pdf-pages'
 
-const props = defineProps<{ files: Attachment[]; active: Attachment; position: ReadingPosition; visible: boolean }>()
+const props = defineProps<{
+  files: Attachment[]; active: Attachment; position: ReadingPosition; visible: boolean
+  highlight?: { base: string; page: number; box: number[] }
+}>()
 const emit = defineEmits<{ close: []; focus: []; explain: []; hint: []; resize: []; original: [Attachment]; scope: [Attachment, ReadingPosition] }>()
 const index = ref(Math.max(0, props.files.findIndex(item => pdfLocation(item)?.base === pdfLocation(props.active)?.base)))
 const pane = ref<HTMLElement>()
@@ -99,9 +104,8 @@ function resize(e: PointerEvent) {
 const file = computed(() => props.files[index.value])
 const location = computed(() => pdfLocation(file.value)!)
 const page = ref(1), zoom = ref(props.position.zoom)
-// Keep partially typed page numbers intact while chat tokens and scan progress update.
-const pageDraft = ref<number | string>(1)
-watch(page, number => { pageDraft.value = number }, { flush: 'sync' })
+// A focused edit belongs to the reader, even while another page scrolls into view.
+const pageDraft = ref<string>()
 const contentsTrigger = ref<HTMLButtonElement>()
 const contentsOpen = ref(false), outlineLoading = ref(false), outlineError = ref('')
 const headings = ref<PdfHeading[]>([])
@@ -128,14 +132,26 @@ async function toggleContents() {
 }
 const mode = ref<'whole' | 'page' | 'follow'>('follow'), box = ref<number[]>()
 let drag: { id: number; x: number; y: number; paper: HTMLElement; previous?: number[] } | undefined
-const { viewport, pages, ready, windowPages, stackStyle, reset, go, onScroll, retry, settle, position } =
+const { viewport, pages, ready, windowPages, stackStyle, reset, go, onScroll, retry, settle, position, reveal } =
   usePdfPages(computed(() => location.value.base), toRef(props, 'visible'), zoom, page, changePage, publish)
 
-const selectionStyle = computed(() => {
-  if (!box.value) return {}
-  const [l, t, r, b] = box.value
-  return { left: l / 100 + '%', top: t / 100 + '%', width: (r - l) / 100 + '%', height: (b - t) / 100 + '%' }
+const citationBox = computed(() => {
+  const mark = props.highlight
+  if (!ready.value || !mark || mark.base !== location.value.base || mark.page !== page.value) return
+  const bounds = mark.box
+  if (Array.isArray(bounds) && bounds.length === 4 && bounds.every(n => Number.isInteger(n) && n >= 0 && n <= 10000)
+    && bounds[0] < bounds[2] && bounds[1] < bounds[3]) return bounds
 })
+let shown: typeof props.highlight
+watch([() => props.highlight, citationBox], ([mark, bounds]) => {
+  if (!bounds || shown === mark) return
+  shown = mark
+  actions.value = false
+  reveal(bounds)
+}, { flush: 'post' })
+function regionStyle([l, t, r, b]: number[]) {
+  return { left: l / 100 + '%', top: t / 100 + '%', width: (r - l) / 100 + '%', height: (b - t) / 100 + '%' }
+}
 function openOriginal() {
   emit('original', { ...file.value, url: location.value.base + '#page=' + page.value })
 }
@@ -153,7 +169,10 @@ function changePage() {
 }
 watch(file, (_, previous) => {
   const start = previous ? location.value : pdfLocation(props.active)!
+  pageDraft.value = undefined
+  shown = undefined
   outlineRequest?.abort()
+  outlineError.value = ''
   contentsOpen.value = outlineLoading.value = false
   headings.value = []
   changePage()
@@ -167,16 +186,30 @@ watch(() => props.position.follow, follow => {
 })
 watch(width, publish)
 watch(() => props.visible, visible => {
-  if (!visible) { contentsOpen.value = actions.value = false; cancel() }
+  if (!visible) { contentsOpen.value = actions.value = false; pageDraft.value = undefined; cancel() }
 })
 onUnmounted(() => outlineRequest?.abort())
 function selectPage(event: Event) {
   const input = event.target as HTMLInputElement
+  pageDraft.value = input.value
   input.select()
 }
+function editPage(event: Event) {
+  pageDraft.value = (event.target as HTMLInputElement).value
+}
+function cancelPage(event: Event) {
+  pageDraft.value = undefined
+  const input = event.target as HTMLInputElement
+  input.value = String(page.value)
+  input.blur()
+}
 function jump(event: Event) {
-  go((event.target as HTMLInputElement).valueAsNumber)
-  pageDraft.value = page.value
+  if (event.type === 'change' && pageDraft.value === undefined) return
+  const input = event.target as HTMLInputElement
+  if (input.validity.valid) go(input.valueAsNumber)
+  else if (event.type === 'keydown') return input.reportValidity()
+  pageDraft.value = undefined
+  input.value = String(page.value)
 }
 function toggleSelection() {
   if (box.value) return choosePage()
@@ -234,25 +267,25 @@ function finish(e: PointerEvent) {
 </script>
 
 <style scoped>
-.pdf-reader { position: relative; flex: 0 0 clamp(min(335px, 44%), var(--pdf-width), max(44%, 100% - 450px)); min-width: 0; display: flex; flex-direction: column; background: var(--color-bg-card, white); color: var(--workspace-ink); border-right: 1px solid var(--workspace-line); }
+.pdf-reader { position: relative; container-type: inline-size; flex: 0 0 clamp(min(335px, 44%), var(--pdf-width), max(44%, 100% - 450px)); min-width: 0; display: flex; flex-direction: column; background: var(--color-bg-card, white); color: var(--workspace-ink); border-right: 1px solid var(--workspace-line); }
 .pdf-divider { position: absolute; z-index: 3; top: 0; bottom: 0; width: 11px; right: -6px; cursor: col-resize; touch-action: none; outline-offset: -2px; }
 .pdf-divider::before, .pdf-divider::after { content: ''; position: absolute; left: 5px; height: 100%; width: 1px; background: var(--workspace-line); }
 .pdf-divider::after { left: 3px; top: calc(50% - 24px); width: 5px; height: 48px; border-radius: 5px; background: var(--color-secondary); }
 .pdf-divider:hover::before, .pdf-divider:focus-visible::before { background: var(--color-secondary); width: 3px; left: 4px; }
 
 .selecting { outline: 2px dashed var(--color-secondary); }
-header, .page-controls, .pdf-actions { display: flex; align-items: center; gap: 6px; }
-header { flex-wrap: wrap; padding: 8px 12px; border-bottom: 1px solid var(--workspace-line); }
-header strong, select { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 15px; }
-header button:first-child { color: var(--color-secondary-dark); margin-right: 4px; flex: none; }
+header, footer, .page-controls, .pdf-actions, .pdf-bubble { display: flex; align-items: center; gap: 3px; }
+header, footer { flex: none; padding: 4px 9px; }
+header { border-bottom: 1px solid var(--workspace-line); }
+header > strong, select { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 14px; }
 svg { width: 17px; height: 17px; flex: none; }
-button { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; min-height: 32px; padding: 0 7px; border-radius: 8px; color: inherit; background: transparent; border: 1px solid transparent; cursor: pointer; font-size: 13px; }
+button { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; min-height: 32px; padding: 0 6px; border-radius: 8px; color: inherit; background: transparent; border: 1px solid transparent; cursor: pointer; font-size: 13px; }
 button:disabled { cursor: default; opacity: .4; }
 button:hover:not(:disabled), button[aria-pressed=true] { color: var(--color-secondary-dark); background: var(--color-secondary-bg); }
 button[aria-pressed=true] { border-color: var(--color-secondary); font-weight: 600; }
 button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--color-focus-ring); }
-.page-controls { flex: 1 0 260px; gap: 2px; font-size: 13px; font-variant-numeric: tabular-nums; }
-.spacer { flex: 1; }
+.page-controls { flex: none; gap: 1px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.spacer { flex: 1; margin: 0 4px; }
 input, select { border-radius: 6px; border: 1px solid var(--workspace-line); background: transparent; color: inherit; font: inherit; height: 30px; }
 input { width: 43px; text-align: center; appearance: textfield; }
 input::-webkit-inner-spin-button, input::-webkit-outer-spin-button { appearance: none; }
@@ -262,15 +295,14 @@ input::-webkit-inner-spin-button, input::-webkit-outer-spin-button { appearance:
 .pdf-sheet { position: absolute; left: 50%; transform: translateX(-50%); background: white; box-shadow: 0 1px 6px rgb(0 0 0 / 10%); }
 .pdf-sheet.ready { cursor: crosshair; user-select: none; touch-action: none; }
 .pdf-sheet img { display: block; width: 100%; height: 100%; pointer-events: none; }
-.pdf-selection { position: absolute; pointer-events: none; box-sizing: border-box; border: 2px solid var(--color-secondary); border-radius: 4px; background: color-mix(in srgb, var(--color-secondary) 13%, transparent); }
-footer { padding: 8px 12px 10px; border-top: 1px solid var(--workspace-line); }
-footer p, .reader-notice { margin: 0 0 7px; line-height: 1.6; font-size: 13px; color: var(--workspace-muted); }
-.reader-notice { padding: 24px; text-align: center; color: #41516a; }
-.reader-notice button { color: #2158b3; text-decoration: underline; }
+.pdf-selection, .pdf-citation-highlight { position: absolute; pointer-events: none; box-sizing: border-box; border: 2px solid var(--workspace-green); border-radius: 4px; background: color-mix(in srgb, var(--workspace-green) 11%, transparent); }
+.pdf-citation-highlight { border-style: dashed; background: color-mix(in srgb, var(--workspace-green) 6%, transparent); }
+footer { border-top: 1px solid var(--workspace-line); justify-content: center; }
+footer p, .reader-notice { margin: 0; line-height: 1.6; font-size: 13px; color: var(--workspace-muted); }
+.reader-notice { padding: 24px; text-align: center; }
+.reader-notice button { color: var(--workspace-green); text-decoration: underline; }
 .page-controls label { white-space: nowrap; }
-header strong { flex-basis: 130px; }
-.pdf-actions { gap: 2px; }
-.pdf-actions { flex-wrap: wrap; }
+.pdf-actions, .pdf-bubble { flex-wrap: wrap; justify-content: center; white-space: nowrap; }
 .contents { flex: none; position: relative; }
 .contents > button { gap: 6px; color: var(--coach-accent); }
 .contents nav { position: absolute; z-index: 3; top: calc(100% + 6px); left: 0; width: min(310px, 34vw); max-height: min(56vh, 460px); overflow: auto; overscroll-behavior: contain; padding: 10px; background: var(--color-bg-card, white); border: 1px solid var(--workspace-line); border-radius: 14px; box-shadow: 0 12px 36px #15355720; }
@@ -280,10 +312,17 @@ header strong { flex-basis: 130px; }
 .contents nav button span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .contents nav small { flex: none; font-size: 12px; color: var(--workspace-muted); }
 .contents nav button[aria-current] { color: var(--workspace-green); background: var(--workspace-tint); }
-.pdf-bubble { display: flex; align-items: center; max-width: 100%; flex-wrap: wrap; gap: 2px; white-space: nowrap; }
 .pdf-bubble button { color: var(--workspace-green); }
 .pdf-bubble button:first-child { color: white; background: var(--workspace-green); }
-.pdf-selection { border-color: var(--workspace-green); background: color-mix(in srgb, var(--workspace-green) 11%, transparent); }
 .pdf-reader .pdf-viewport { background: var(--workspace-sidebar); }
 .pdf-divider:hover, .pdf-divider:focus-visible { background: color-mix(in srgb, var(--workspace-green) 18%, transparent); }
+@container (max-width: 540px) {
+  header { flex-wrap: wrap; row-gap: 0; }
+  .page-controls { order: 1; flex-basis: 100%; }
+  footer p { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+@container (max-width: 360px) {
+  header, footer { padding-inline: 5px; }
+  footer button { padding-inline: 4px; }
+}
 </style>

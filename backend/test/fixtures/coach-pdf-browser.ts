@@ -53,6 +53,8 @@ export async function verifyCoachPdf(input: {
   const verdict = '我认为不能，最短两根合起来还是不够。'
   const reportRequest = '把刚才学的内容整理成一份 Word 学习报告。'
   const recognized: number[][] = []
+  // Simulate a coach that needs to verify a figure even when the text layer is present.
+  let needsPicture = false
   let graded = 0, keptInstruction = 0
   const questionText = (content?: ChatCompletionRequest['messages'][number]['content']) => typeof content === 'string'
     ? content : content?.map(part => part.type === 'text' ? part.text : '').join('\n') ?? ''
@@ -193,7 +195,7 @@ export async function verifyCoachPdf(input: {
         return
       }
       const beyond = last.includes('PDF 第 99 页讲了什么？')
-      if ((last.includes('本次尚未附该区域正文') || beyond || last.includes(wholeRequest) || last.includes(otherRequest) || last.includes(bareRequest)) && request.messages.at(-1)?.role === 'user'
+      if ((needsPicture || last.includes('本次尚未附该区域正文') || beyond || last.includes(wholeRequest) || last.includes(otherRequest) || last.includes(bareRequest)) && request.messages.at(-1)?.role === 'user'
         && !last.includes(stopPrompt) && !last.includes('再解释这个框里的标题')) {
         assert.ok(request.tools?.some(item => item.function.name === 'read_attached_pdf'))
         assert.ok(!request.tools?.some(item => item.function.name === 'search_learning_material'))
@@ -231,7 +233,15 @@ export async function verifyCoachPdf(input: {
       }
       else if (last.includes('给我一张练习卡')) yield { content: brokenCard }
       else if (last.includes('独立试一题') || last.includes('再出一次')) yield { content: '请你试一试。\n[AI_COACH_QUESTION]' + JSON.stringify(last.includes('再出一次') ? withUnits : question) + '[/AI_COACH_QUESTION]' }
-      else yield { content: rich + '请告诉我你的想法。' }
+      else if (request.toolChoice === 'required') {
+        // Match the current coach's required reply selection for an unbound conversation.
+        assert.ok(request.tools?.some(item => item.function.name === 'reply_in_text'))
+        yield { content: '', toolCallDeltas: [{ index: 0, id: 'text-' + claims.length, function: {
+          name: 'reply_in_text', arguments: JSON.stringify({ text: rich + '请告诉我你的想法。' }),
+        } }] }
+        yield { content: '', finishReason: 'tool_calls' }
+        return
+      } else yield { content: rich + '请告诉我你的想法。' }
       yield { content: '', finishReason: 'stop' }
     },
   }
@@ -242,7 +252,7 @@ export async function verifyCoachPdf(input: {
     recognized.push([width, height])
     return Math.max(width, height) === 1800 ? '完整原图标记 TWIG-PAGE\n例 6 两根木棒长 5 cm 和 8 cm，第三根选 2 cm 或 13 cm，能围成三角形吗？' : '选区图形标记 TWIG-CROP'
   }
-  const { app, token, wireFailures } = await startTextbookBrowserFixture(db, root, llm, vector, db, { routing, port })
+  const { app, token, wireFailures, doneTimings } = await startTextbookBrowserFixture(db, root, llm, vector, db, { routing, port })
   const base = await app.getUrl()
   const context = await browser.createBrowserContext()
   const page = await context.newPage()
@@ -555,6 +565,7 @@ export async function verifyCoachPdf(input: {
     checkpoint = 'current page without an extra click'
     await open()
     const visibleQuestion = page.waitForRequest((req: any) => req.method() === 'POST' && new URL(req.url()).pathname.endsWith('/messages/stream'))
+    needsPicture = true
     await typeQuestion('这一页在讲什么？如果看不清，我需要框出哪里？')
     assert.match(JSON.parse((await visibleQuestion).postData()).attachments[0].url, /#view=2$/)
     await done(6)
@@ -573,6 +584,7 @@ export async function verifyCoachPdf(input: {
     await page.click('.pdf-bubble button[aria-label="自己问"]')
     await typeQuestion('根据这个区域让我独立试一题')
     await done(7)
+    needsPicture = false
     assert.match(latest(), /第 2 页框选区域/)
     assert.equal(claims.at(-1)?.messages.at(-1)?.role, 'tool')
     assert.match(latest(), /TWIG-CROP/)
@@ -656,6 +668,36 @@ export async function verifyCoachPdf(input: {
     assert.match(full.headers()['content-type'], /^application\/pdf/)
     await (await popup.page())?.close()
     await page.bringToFront()
+    const noQuestions = claims.length
+    await goTo(1)
+    await at('.pdf-paper.ready[data-page="1"]')
+    const visitBox = async () => assert.ok(await page.evaluate(() => {
+      const link = Array.from(document.querySelectorAll<HTMLButtonElement>('.pdf-source-link')).find(el => el.innerText.includes('框选内容'))
+      link?.click()
+      return !!link
+    }))
+    await visitBox()
+    await at('.pdf-paper.ready[data-page="2"] .pdf-citation-highlight')
+    assert.equal(await page.$('.pdf-selection'), null)
+    assert.match(await page.$eval('.pdf-context small', (node: HTMLElement) => node.innerText), /优先第 2 页/)
+    await shot('citation')
+    const boxStyle = (selector: string) => page.$eval(selector, (el: HTMLElement) => el.getAttribute('style'))
+    const cited = await boxStyle('.pdf-citation-highlight')
+    await move('.pdf-paper', .135, .315, .51, .415)
+    await at('.pdf-bubble')
+    const pending = await boxStyle('.pdf-selection')
+    assert.notEqual(pending, cited)
+    assert.equal(await page.$('.pdf-citation-highlight'), null)
+    await visitBox()
+    await at('.pdf-citation-highlight')
+    assert.equal(await boxStyle('.pdf-citation-highlight'), cited)
+    assert.equal(await boxStyle('.pdf-selection'), pending)
+    assert.match(await page.$eval('.pdf-context small', (node: HTMLElement) => node.innerText), /框选内容/)
+    await shot('citation-and-selection')
+    await goTo(1)
+    await at('.pdf-paper.ready[data-page="1"]')
+    assert.equal(await page.$('.pdf-citation-highlight'), null)
+    assert.equal(claims.length, noQuestions)
     await close()
     await page.click('.pdf-context .pdf-remove')
     await typeQuestion('继续普通交流')
@@ -704,9 +746,20 @@ export async function verifyCoachPdf(input: {
     await at('.pdf-paper.ready img')
     await shot('platform')
     await page.click('.pdf-actions button:nth-child(2)')
+    const beforeDirect = claims.length, visualCalls = recognized.length, completed = doneTimings.length
+    const readingStream = page.waitForResponse((res: any) => new URL(res.url()).pathname.endsWith('/messages/stream'))
     await typeQuestion('教我这一页，只提示这一步。')
     await done(1)
-    assert.match(latest(), /第 1 页原页识别内容/)
+    assert.equal(claims.length, beforeDirect + 1)
+    assert.ok((await readingStream).ok())
+    assert.equal(doneTimings.length, completed + 1)
+    const marks = doneTimings[completed]
+    assert.ok(marks.every(([name, ms], i) => /^[A-Za-z]+$/.test(name) && ms >= (i ? marks[i - 1][1] : 0)))
+    assert.deepEqual(marks.map(([name]) => name).filter(name => ['layer', 'recognize', 'model', 'first', 'text'].includes(name)),
+      ['layer', 'model', 'first', 'text'])
+    assert.equal(recognized.length, visualCalls)
+    assert.match(latest(), /第 1 页文字节选[\s\S]*Title page of this synthetic school book/)
+    assert.equal(claims.at(-1)?.messages.at(-1)?.role, 'user')
     assert.match(latest(), /教我这一页，只提示这一步。/)
     assert.match(String(claims.at(-1)?.messages[0].content), /学生只要一步提示/)
     assert.ok(claims.at(-1)?.tools?.some(item => item.function.name === 'read_attached_pdf'))
@@ -741,8 +794,10 @@ export async function verifyCoachPdf(input: {
     await at('.pdf-context')
     await open()
     await page.click('.pdf-actions button:nth-child(2)')
+    needsPicture = true
     await typeQuestion('还是用这本书，想接着学这一页。')
     await done(3)
+    needsPicture = false
     assert.match(latest(), /第 1 页原页识别内容/)
     assert.match(String(claims.at(-1)?.messages[0].content), /知识学习闭环/)
     assert.doesNotMatch(String(claims.at(-1)?.messages[0].content), /旧版后台文本/)
@@ -1085,7 +1140,9 @@ export async function verifyCoachPdf(input: {
       }
       return answer.join('')
     }
+    needsPicture = true
     await readFrom('这里呢？', 3)
+    needsPicture = false
     assert.equal(actualPage, 3)
     assert.match(latest(), /第 3 页原页识别内容/)
     await readFrom(otherRequest, 3)
