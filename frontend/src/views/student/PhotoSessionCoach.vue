@@ -563,6 +563,14 @@ async function load(reconnecting = false) {
         && state.dialoguePending?.requestId !== requestId
         && state.dialoguePractice?.rounds.at(-1)?.id !== pendingBody.questionId
         && state.dialoguePractice?.rounds.some(round => round.id === pendingBody.questionId && round.closed)
+      // A plain pause/resume changes the practice status without adding a chat message.
+      // Refresh can beat its POST response. Never use that status to confirm an answer.
+      const restoredControl = !mobileAtEntry && pending.value && !pending.value.submittedAnswer
+        && !state.historicalVersion && !state.completion && !state.dialoguePending
+        && pendingBody?.message === '' && state.version === pendingBody.version + 1
+        && ((pendingBody.action === 'dialogue_resume' && state.dialoguePractice?.status === 'active')
+          || (pendingBody.action === 'dialogue_pause' && pendingBody.expectedPendingRequestId === null
+            && state.dialoguePractice?.status === 'paused'))
       // A failed generation can end with a discussion message and no card. Neither
       // that message nor an unrelated older card is evidence of a graded answer.
       if ((exercise || pendingBody?.action === 'dialogue_chat' || pendingBody?.action === 'chat')
@@ -587,7 +595,7 @@ async function load(reconnecting = false) {
           const card = Array.from(cards || []).find(node => node.dataset.practiceRound === requestId)
           card?.scrollIntoView({ block: 'nearest' })
         }
-      } else if (accepted.answerConfirmed || savedDraft || replacedAnswer || pending.value?.body?.action === 'dialogue_rejudge') {
+      } else if (restoredControl || accepted.answerConfirmed || savedDraft || replacedAnswer || pending.value?.body?.action === 'dialogue_rejudge') {
         clearPending()
       } else if (pending.value?.body?.action === 'complete' && snapshot.value?.completion) {
         clearPending()

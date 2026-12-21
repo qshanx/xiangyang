@@ -155,3 +155,69 @@ test('电脑端重复题号按原消息恢复，旧答、补答、服务回执�
     assert.deepEqual(writes, [])
   } finally { await browser.close() }
 })
+
+test('电脑端暂停和继续在回执前刷新，已保存的状态可操作，未送达沿用原请求', { skip: !base || !chrome, timeout: 25000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+  try {
+    const page = await browser.newPage()
+    page.setDefaultTimeout(6000)
+    await page.setViewport({ width: 1366, height: 768 })
+    await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'e30.' + btoa(JSON.stringify({ sub: 1543, activeRole: 'student' })) + '.synthetic'))
+    const sessionId = '15431543-1543-4543-8543-154315431543'
+    const rounds = ['first', 'second'].map(id => ({
+      id, prompt: id === 'first' ? '计算 3 + 4。' : '计算 3 + 5。', questionType: 'fill_blank', responseMode: 'open',
+      options: [], closed: id === 'first', responses: [],
+    }))
+    const state = {
+      sessionId, version: 5, phase: 'guide', viewPhase: 'practice', messages: [],
+      question: { title: '加法练习', hasSourceImage: false }, dialoguePractice: { status: 'active', rounds },
+    }
+    const posts = []
+    await page.setRequestInterception(true)
+    page.on('request', request => {
+      const path = new URL(request.url()).pathname
+      if (!path.startsWith('/api/')) return request.continue()
+      const json = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+      if (path === '/api/auth/me') return json({ activeRole: 'student', availableRoles: ['student'] })
+      if (path.endsWith('/coaching')) return json(state)
+      if (!path.endsWith('/coaching/action')) return json([])
+      const body = JSON.parse(request.postData())
+      posts.push(body)
+      // The first resume never reaches the service. Other writes commit before the browser receives a response.
+      if (posts.length !== 2) {
+        state.version++
+        state.dialoguePractice.status = body.action === 'dialogue_pause' ? 'paused' : 'active'
+      }
+    })
+    const answer = '[data-practice-round="second"] input[aria-label="题卡答案"]'
+    const discussion = 'textarea[aria-label="给教练的消息"]'
+    const interrupt = async label => {
+      const sent = page.waitForRequest(r => r.method() === 'POST' && r.url().endsWith('/coaching/action'))
+      await page.$$eval('button', (nodes, text) => nodes.find(b => !b.disabled && b.innerText.trim() === text).click(), label)
+      await sent
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await page.waitForSelector(answer)
+      assert.equal(await page.$eval(answer, e => e.value), '8')
+      assert.equal(await page.$eval(discussion, e => e.value), '还可以怎样算？')
+    }
+    await page.goto(base + '/student/photo-study/sessions/' + sessionId)
+    await page.waitForSelector(answer + ':enabled')
+    await page.type(answer, '8')
+    await page.type(discussion, '还可以怎样算？')
+    await interrupt('暂停')
+    const resumeEnabled = () => page.$$eval('.practice-actions button', nodes => nodes.some(b => b.innerText === '继续练习' && !b.disabled))
+    assert.equal(await resumeEnabled(), true, '已暂停后应能继续练习')
+    assert.ok(await page.$(answer + ':disabled'))
+    await interrupt('继续练习')
+    assert.equal(await resumeEnabled(), false)
+    assert.ok(await page.$(answer + ':disabled'))
+    await interrupt('重试原请求')
+    assert.ok(await page.$(answer + ':enabled'), '已恢复后应能继续填写第二题')
+    assert.equal(await page.$('.learning-panel > .error'), null)
+    assert.deepEqual(posts.map(b => [b.action, b.version, b.message]), [['dialogue_pause', 5, ''], ['dialogue_resume', 6, ''], ['dialogue_resume', 6, '']])
+    assert.equal(posts[0].expectedPendingRequestId, null)
+    assert.ok(posts[1].requestId)
+    assert.deepEqual(posts[2], posts[1])
+  } finally { await browser.close() }
+})
