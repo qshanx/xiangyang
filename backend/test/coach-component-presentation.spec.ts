@@ -5,6 +5,7 @@ import { HttpChatCompletionAdapter } from '../src/learning-core/adapters/ai-gate
 import { InMemoryChatCompletionAdapter } from '../src/learning-core/adapters/in-memory/in-memory-chat-completion.adapter'
 import type { CoachAgentEvent } from '../src/learning-core/coach-agent/coach-agent-runner'
 import { sceneAnswer } from '../src/learning-core/coach-agent/diagram/coachScene'
+import { COACH_LINKED_SCENE_TOOL, COACH_SCENE_TOOL } from '../src/learning-core/coach-agent/coach-agent-tools'
 import { modelAgentFingerprint } from '../src/learning-core/coach-agent/coach-agent-capability'
 import { COACH_COMPONENT_VERSION as version, COACH_COMPONENTS_WITH_FIGURES as figuresVersion, coachComponentLifetime } from '../src/learning-core/public/v1/coach-agent-ui'
 import { componentRules, offersSceneTool } from '../src/rag/coach-component.prompt'
@@ -537,8 +538,18 @@ test('双教练画布是可选的最终答复，新旧客户端和只提示互�
       const draw = request.tools?.find(t => t.function.name === 'draw_interactive_scene')
       assert.match(JSON.stringify(draw?.function.parameters), /vertical_circle/)
       assert.doesNotMatch(JSON.stringify(draw), /摩天轮|座舱/)
-      const sample = draw?.function.description?.split('参数示例：')[1]
+      // The short construction contract describes the available operations.
+      // Keep the legacy free-form example working through both entry points.
+      assert.deepEqual(draw?.function.parameters, COACH_LINKED_SCENE_TOOL.parameters)
+      assert.equal(draw?.function.description, COACH_LINKED_SCENE_TOOL.description)
+      assert.match(draw!.function.description!, /construction.*inspect.*motion/)
+      const sample = COACH_SCENE_TOOL.description.split('参数示例：')[1]
       assert.ok(sample && sceneAnswer(sample, '')?.includes('[xy1-scene-inline]'))
+      assert.equal(COACH_LINKED_SCENE_TOOL.render(sample, ''), sceneAnswer(sample, ''))
+      const compared = { ...JSON.parse(sample), inspect: { at: [2, 4], relation: 'higher' } }
+      assert.match(COACH_LINKED_SCENE_TOOL.render(JSON.stringify(compared), '')!, /输出为 4.*输出为 16.*xy1-scene-inline/s)
+      compared.inspect.relation = 'lower'
+      assert.doesNotMatch(COACH_LINKED_SCENE_TOOL.render(JSON.stringify(compared), '')!, /xy1-scene-inline/)
       assert.equal(system.split('draw_interactive_scene').length, 2)
       assert.ok(!system.includes('摩天轮'))
     } else if (!hintOnly) {

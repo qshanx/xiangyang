@@ -132,6 +132,8 @@ v2 每个呈现使用一个原生 form，所有可答块填写完整后一次提
 
 场景只在本地响应播放、拖动、键盘和标记，不自动播放或发网络请求。重进按模型给出的初始参数显示。浏览器回归见 `ai-coach-natural-layout.browser.integration.spec.mjs`。
 
+打开变量数值可精确输入，回车提交，Esc 取消。定长构造的长度不可调。与画布并列的 [CoachIllustration.vue](student/CoachIllustration.vue) 只按已保存的本人引用读取情境插图。等待时先读讲解，可点击放大或缩小。授予资格、读取和撤回见[情境插图契约](../../../CONTRACT.md#双教练的可选情境插图)。
+
 ## CoachQuestionAnswer：共享题卡输入
 
 源码：[student/CoachQuestionAnswer.vue](student/CoachQuestionAnswer.vue)。生产消费者：`AiTeacher.vue`、`WrongQuestionCoach.vue`、`PhotoSessionCoach.vue`；`WrongQuestionLearningHistory.vue` 只读展示。

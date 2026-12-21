@@ -15,7 +15,7 @@ import { ACTIVE_ROLE_KEY } from '../src/auth/decorators/active-role.decorator'
 import { PERMISSION_KEY } from '../src/auth/decorators/permission.decorator'
 import { CoachAgentRunner, CoachToolCallCollector, COACH_AGENT_LIMITS, coachToolFingerprint, type CoachAgentRun, type CoachAgentEvent } from '../src/learning-core/coach-agent/coach-agent-runner'
 import { triangleRanges } from '../src/rag/triangle-side-relation'
-import { COACH_READING_TOOL, COACH_SEARCH_TOOL, COACH_UI_TOOL } from '../src/learning-core/coach-agent/coach-agent-tools'
+import { COACH_LINKED_SCENE_TOOL, COACH_READING_TOOL, COACH_SEARCH_TOOL, COACH_UI_TOOL } from '../src/learning-core/coach-agent/coach-agent-tools'
 import { compileScene, matchesMotionReading } from '../src/learning-core/coach-agent/diagram/coachScene'
 import { PHOTO_PAGE_AGENT_TOOLS } from '../src/student/photo-study/photo-agent-tools'
 import { AI_COACH_AGENT_INTERACTIVE_QUESTION_PROMPT, AI_COACH_INTERACTIVE_QUESTION_PROMPT } from '../src/rag/ai-learning-coach.prompt'
@@ -207,6 +207,81 @@ function desktopRun() {
     tools: [COACH_UI_TOOL], sceneSystem: () => '教学业务约束',
     messages: [{ role: 'system' as const, content: '教学业务约束' }, { role: 'user' as const, content: '能再解释一下吗？' }] }
 }
+
+test('desktop construction derives fixed lengths, extrema and strict inequality from one angle', async () => {
+  for (const [a, b, direction] of [[8, 5, 0], [5, 8, -72], [2.5, 2.5, 90], [3, 4, 270], [.2, .3, -360]]) {
+    const fake = scripted([callEvents('draw_interactive_scene', {
+      construction: { lengths: [a, b], direction, goal: direction ? 'distance' : 'path' },
+    })])
+    const events = await collect(new CoachAgentRunner(fake.port).run(desktopRun()))
+    assert.equal(fake.requests.length, 1)
+    assert.match(JSON.stringify(fake.requests[0].tools?.[0]), /"construction"/)
+    const last = events.at(-1)!
+    assert.ok(last.type === 'completed' && !last.waiting)
+    assert.match(last.content, /共线/)
+    assert.match(last.content, /线段.*最短/)
+    assert.match(last.content, /BA \+ AC > BC/)
+    assert.match(last.content, /任意一边/)
+    const scene = compileScene(last.content.match(/\[xy1-scene-inline\]: #xy '(.*)'/)![1])
+    assert.ok(scene?.param)
+    assert.equal(scene.param.min, 0)
+    assert.equal(scene.param.max, 360)
+    const equal = (actual: number, wanted: number) => assert.ok(Math.abs(actual-wanted) < 1e-9)
+    const radians = (deg: number) => deg * Math.PI / 180
+    for (let t = 0; t <= 360; t++) {
+      const [shape, [plot]] = scene.at(t)!
+      const [x, y] = shape.find(m => m.label === 'B')!.values
+      const [u, v] = shape.find(m => m.label === 'C')!.values
+      equal(x, a*Math.cos(radians(direction)))
+      equal(y, a*Math.sin(radians(direction)))
+      equal(Math.hypot(u, v), b)
+      equal(shape.find(m => m.kind === 'circle')!.values[2], b)
+      equal(plot.values[1], Math.hypot(x-u, y-v))
+      if (t % 180 === 0) {
+        equal(x*v-y*u, 0)
+        equal(plot.values[1], t === 180 ? a+b : Math.abs(a-b))
+      } else assert.ok(plot.values[1] > Math.abs(a-b) && plot.values[1] < a+b)
+    }
+  }
+})
+
+test('checked scenes reject false or unreachable comparisons and preserve legacy plots and text', () => {
+  const render = (input: object) => COACH_LINKED_SCENE_TOOL.render(JSON.stringify(input), '')
+  const fields = { title: '长度', param: ['a', 0, 5, 1, '输入'], views: [{ axes: ['输入', '输出'], marks: [['plot', 'a^2']] }] }
+  const legacy = { ...fields, explanation: '原话', observation: '试一试。' }
+  assert.match(render(legacy)!, /^原话\n\n\[xy1-scene-inline\].*试一试。$/s)
+  assert.match(render({ ...fields, inspect: { at: [1,3], relation: 'higher' } })!, /两次读数.*xy1-scene-inline/s)
+  for (const inspect of [{ at: [1,6], relation: 'higher' }, { at: [1,3], relation: 'lower' }, { at: [1,1], relation: 'equal' }]) {
+    const reply = render({ ...legacy, inspect })!
+    assert.doesNotMatch(reply, /xy1-scene-inline/)
+    assert.match(reply, /原话/)
+    assert.match(reply, /未显示/)
+  }
+  for (const lengths of [[0, 5], [8], [8, -3], ['8', 5], [8, 5, 2], [1, 1.0001], [1.0001, 1], [1.0015, 1]]) {
+    assert.doesNotMatch(render({ construction: { lengths, goal: 'path' } })!, /xy1-scene-inline/)
+  }
+  const construction = { lengths: [8,5], goal: 'distance' }
+  assert.doesNotMatch(render({ construction, ...fields })!, /xy1-scene-inline/)
+  assert.equal(render({ construction, explanation: '[AI_COACH_QUESTION]' }), undefined)
+  assert.equal(COACH_LINKED_SCENE_TOOL.render('{"construction":{},"construction":{}}', ''), undefined)
+})
+
+test('checked readings must be distinguishable and reproducible on the same controls as the graph', () => {
+  const compare = (expression: string, at: number[], relation: string) => COACH_LINKED_SCENE_TOOL.render(JSON.stringify({
+    param: ['x', 0, 10, 1, '输入'], title: '两个位置', views: [{ axes: ['输入', '读数'], marks: [['plot', expression]] }],
+    inspect: { at, relation },
+  }), '')!
+  for (const [expression, at, relation] of [
+    ['3*x', [.5, 2], 'higher'], ['2*x+1', [1,3], 'higher'], ['(x-2)^2', [3,2], 'lower'],
+    ['cos(x*pi/4)', [1,7], 'equal'], ['sin(x*pi/4)', [0,4], 'equal'],
+  ] as const) {
+    assert.match(compare(expression, [...at], relation), /两次读数.*xy1-scene-inline.*输入/s)
+  }
+  assert.doesNotMatch(compare('x', [1,1.00001], 'higher'), /xy1-scene-inline/)
+  assert.doesNotMatch(compare('x^3', [0,.01], 'higher'), /xy1-scene-inline/)
+  assert.doesNotMatch(compare('x-x+7', [0,6], 'higher'), /xy1-scene-inline/)
+  assert.doesNotMatch(compare('1/(x-3.1234)', [0,6], 'higher'), /xy1-scene-inline/)
+})
 
 test('desktop agent links a moving point and its graph to one ground reference, without a second call', async () => {
   const explanation = '比较不同的时刻。', observation = '两边的数值是否相同？'
@@ -935,4 +1010,287 @@ test('Agent admission rejects a non-chat primary or backup even with a fresh mat
   }
   assert.equal(readVerifiedCoachAgentBinding({ ...primary, capability: 'transcription' }, 'primary', backup, 'backup'), null)
   assert.equal(readVerifiedCoachAgentBinding(primary, 'primary', { ...backup, capability: 'transcription' }, 'backup'), null)
+})
+
+test('only a fresh authorized desktop choice can request one separate contextual illustration', async () => {
+  const run = { ...desktopRun(), canIllustrate: () => true }
+  const standalone = { subject: 'garden', style: 'story', explanation: '叶片能接受阳光。' }
+  const sameQuestion = async (value: object, settings: CoachAgentRun = run) => {
+    const fake = scripted([callEvents('illustrate_context', value)])
+    const events = await collect(new CoachAgentRunner(fake.port).run(settings))
+    assert.equal(fake.requests.length, 1)
+    assert.equal(fake.requests[0].toolChoice, 'required')
+    assert.deepEqual(fake.requests[0].tools?.map(item => item.function.name),
+      ['draw_interactive_scene', 'present_learning_ui', 'reply_in_text', 'illustrate_context'])
+    const directions = String(fake.requests[0].messages[0].content)
+    assert.match(directions, /illustrate_context.*外观.*精确/)
+    assert.match(directions, /draw_interactive_scene.*读数/)
+    assert.doesNotMatch(directions, /优先选 draw_interactive_scene/)
+    const end = events.at(-1)!
+    assert.ok(end.type === 'completed' && !end.waiting)
+    assert.equal(end.content, events.map(ev => ev.type === 'text_delta' ? ev.text : '').join(''))
+    assert.doesNotMatch(end.content, /illustrate_context|imageId|subject|style|private/)
+    return end
+  }
+  const image = await sameQuestion(standalone)
+  assert.equal(image.content, standalone.explanation)
+  assert.deepEqual(image.illustration, { subject: 'garden', style: 'story' })
+  for (const available of [false, true]) {
+    const fake = scripted([callEvents('reply_in_text', { text: '请先找到窗扇和滑轨。' })])
+    const events = await collect(new CoachAgentRunner(fake.port).run({ ...run, canIllustrate: () => available }))
+    assert.equal(fake.requests.length, 1)
+    assert.equal(String(fake.requests[0].messages[0].content).includes('illustrate_context'), available)
+    assert.equal(fake.requests[0].tools?.some(item => item.function.name === 'illustrate_context'), available)
+    const end = events.at(-1)!
+    assert.ok(end.type === 'completed' && end.content === '请先找到窗扇和滑轨。' && !end.illustration)
+  }
+  const joint = await sameQuestion({ subject: 'observation_wheel', style: 'simple', explanation: '看座舱的高度。', motion: 'vertical_circle', observation: '比较一圈内多个时刻。' })
+  assert.ok(joint.illustration)
+  assert.match(joint.content, /图上核对.*xy1-scene-inline.*看座舱的高度/s)
+  const arms = await sameQuestion({ subject: 'hinged_rods', style: 'simple', explanation: '想象两根铰接木条。', construction: { lengths: [8,5], goal: 'distance' } })
+  assert.match(arms.content, /3 < BC < 13/)
+  const guided = { subject: 'hinged_rods', style: 'simple', explanation: '两段可以绕连接点转动。',
+    construction: { lengths: [7, 3], goal: 'distance' }, observation: '尝试缩小夹角，比较自由端的距离。' }
+  const annotated = await sameQuestion(guided)
+  assert.deepEqual(annotated.illustration, { subject: guided.subject, style: guided.style })
+  assert.match(annotated.content, /xy1-scene-inline.*4 < BC < 10.*AI 原说明/s)
+  assert.ok(annotated.content.endsWith(`${guided.explanation}\n\n${guided.observation}`))
+  for (const invalid of [{ observation: {} }, { observation: '长'.repeat(1001) }, { extra: true }, { motion: 'vertical_circle' }]) {
+    const invalidResult = await sameQuestion({ ...guided, ...invalid })
+    assert.equal(invalidResult.illustration, undefined)
+    assert.doesNotMatch(invalidResult.content, /xy1-scene-inline/)
+  }
+  for (const value of [{ ...standalone, prompt: 'private' }, { ...standalone, subject: 'private' }, { ...standalone, style: '__proto__' },
+    { ...standalone, construction: { lengths: [8,5], goal: 'distance' } }, { ...standalone, subject: 'hinged_rods', construction: { lengths: [0,5], goal: 'distance' } }]) {
+    const result = await sameQuestion(value)
+    assert.match(result.content, /叶片/)
+    assert.doesNotMatch(result.content, /xy1-scene-inline/)
+    assert.equal(result.illustration, undefined)
+  }
+  await assert.rejects(sameQuestion({ ...standalone, explanation: '[AI_COACH_QUESTION]' }))
+  await assert.rejects(sameQuestion(standalone, desktopRun()), /不完整/)
+  let authorized = true
+  const fake = scripted([callEvents('illustrate_context', standalone)])
+  const events = await collect(new CoachAgentRunner(fake.port).run({ ...run, canIllustrate: () => authorized, onFinalReplyValidated: () => { authorized = false } }))
+  assert.ok(events.some(event => event.type === 'completed' && !event.illustration && event.content === standalone.explanation))
+})
+
+test('an earlier assistant scene supports a one-step explanation or a new drawing without guessing intent from the question', async () => {
+  const previous = COACH_LINKED_SCENE_TOOL.render(JSON.stringify({ construction: { lengths: [7, 4], goal: 'distance' } }), '')!
+  const original = { ...desktopRun(), independentQuestion: true }
+  const run = async (assistant: string, question: string, draw = false) => {
+    const messages: CoachAgentRun['messages'] = [
+      { role: 'system', content: '教学阶段保持不变' }, { role: 'user', content: '距离如何改变？' },
+      { role: 'assistant', content: assistant }, { role: 'user', content: question },
+    ]
+    const fake = scripted([draw
+      ? callEvents('draw_interactive_scene', { construction: { lengths: [4, 4], goal: 'distance' } })
+      : callEvents('reply_in_text', { text: '让它们排成一条直线。你读到了多少？' })])
+    const events = await collect(new CoachAgentRunner(fake.port).run({ ...original, messages }))
+    assert.equal(fake.requests.length, 1)
+    const request = fake.requests[0]
+    assert.equal(request.toolChoice, 'required')
+    assert.deepEqual(request.messages.slice(1), messages.slice(1))
+    const end = events.at(-1)!
+    assert.ok(end.type === 'completed' && !end.waiting)
+    if (draw) assert.match(end.content, /0 < BC < 8/)
+    else assert.equal(end.content, '让它们排成一条直线。你读到了多少？')
+    return request
+  }
+  const reuse = await run(previous, '我卡在这里了。')
+  assert.match(String(reuse.messages[0].content), /已有交互图.*reply_in_text/)
+  assert.doesNotMatch(String(reuse.messages[0].content), /优先选 draw_interactive_scene/)
+  const tools = reuse.tools!.map(t => t.function)
+  assert.deepEqual(tools.map(t => t.name).sort(), ['assign_independent_question', 'draw_interactive_scene', 'present_learning_ui', 'reply_in_text'])
+  assert.match(tools.find(t => t.name === 'reply_in_text')!.description, /已有图/)
+  const changed = await run(previous, '换成两段都是四呢？', true)
+  assert.deepEqual(changed.tools, reuse.tools)
+  const line = previous.split('\n').find(line => line.includes('[xy1-scene-inline]'))!
+  for (const unusable of ['没有图', "[xy1-scene-inline]: #xy '{}'", '```\n' + previous + '\n```',
+    previous + '\n' + previous, line, line + '\n123', previous + '字'.repeat(12000),
+    previous.replace(line, line + ' '.repeat(1024)), previous + '\n~~~geometry\nA=point(1,2)\n~~~',
+    previous + '\n{"kind":"box-plot","groups":[{"label":"一","values":[1,2,3,4,5]}]}']) {
+    const control = await run(unusable, previous)
+    assert.doesNotMatch(String(control.messages[0].content), /已有交互图/)
+    assert.deepEqual(control.tools!.map(t => t.function.name).sort(), tools.map(t => t.name).sort())
+  }
+})
+
+test('follow-up choice uses context without a student keyword switch and cannot grant an image on restricted paths', async () => {
+  const followup: CoachAgentRun = { ...desktopRun(), canIllustrate: () => true, messages: [
+    { role: 'system', content: '规则' }, { role: 'user', content: '哪条路最近？' }, { role: 'assistant', content: '先找起点和终点。' },
+    { role: 'user', content: '这句我懂了，到这里就好。' },
+  ] }
+  const fake = scripted([callEvents('reply_in_text', { text: '好，今天到这里。' })])
+  const result = await collect(new CoachAgentRunner(fake.port).run(followup))
+  assert.match(String(fake.requests[0].messages[0].content), /结合前一轮.*明确结束就停止/)
+  assert.deepEqual(fake.requests[0].messages.slice(1), followup.messages.slice(1))
+  assert.ok(result.some(e => e.type === 'completed' && !e.illustration && e.content === '好，今天到这里。'))
+  for (const change of [{ initialContent: '' }, { sceneSystem: undefined }, { directText: true }, { tools: [] }, { tools: [COACH_UI_TOOL, COACH_SEARCH_TOOL] }]) {
+    const raw = scripted([[{ content: '仍按当前阶段。' }, { content: '', finishReason: 'stop' }]])
+    await collect(new CoachAgentRunner(raw.port).run({ ...followup, ...change }))
+    assert.equal(raw.requests[0].tools?.some(t => t.function.name === 'illustrate_context') ?? false, false)
+    assert.doesNotMatch(String(raw.requests[0].messages[0].content), /结合前一轮/)
+  }
+})
+
+test('an illustration needs a funded grant and a matching completed reply, spends one persistent slot, and refresh only reads', async t => {
+  const { mkdtemp, rm } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const { prepareIllustration, readIllustration } = await import('../src/student/coach-illustration')
+  const { decodeCoachAgentUi, coachReplyVersion, COACH_COMPONENTS_WITH_FIGURES, COACH_COMPONENT_VERSION } = await import('../src/learning-core/public/v1/coach-agent-ui')
+  const { transportReady } = await import('../src/student/coach-image-transport')
+  const sharp = require('sharp')
+  const png: Buffer = await sharp({ create: { width: 1024, height: 1024, channels: 3, background: '#dff2ec' } }).png().toBuffer()
+  const dir = await mkdtemp(resolve(tmpdir(), 'xy-illustration-'))
+  const route = 'agent:coach:synthetic-v1:' + revision
+  const grant = { id: 'test-batch', provider: 'approved', userIds: [77], verifiedModel: 'synthetic-image', verifiedRevision: revision,
+    expiresAt: Math.floor(Date.now()/1000) + 300, maxImages: 1 }
+  const proof = { protocol: 'xiangyang-sol-image-v1', provider: grant.provider, model: grant.verifiedModel, revision,
+    origin: 'http://127.0.0.1:39120', expiresAt: grant.expiresAt, billing: true, n: 1, retries: 0 }
+  const env = {
+    AI_GATEWAY_URL: '', AI_GATEWAY_SECRET: '', COACH_IMAGE_GATEWAY_URL: proof.origin, COACH_IMAGE_STORAGE_DIR: dir,
+    COACH_IMAGE_GATEWAY_SECRET: 'synthetic', COACH_ILLUSTRATION_GRANT: JSON.stringify(grant),
+    COACH_IMAGE_VERIFIED_ROUTE: JSON.stringify(proof),
+    STUDENT_COACH_PRESENTATION_V1_ENABLED: 'true', STUDENT_COACH_COMPONENTS_V1_ENABLED: 'true',
+    WRONG_COACH_PRESENTATION_V1_ENABLED: 'true', WRONG_COACH_COMPONENTS_V1_ENABLED: 'true',
+    COACH_COMPONENTS_V1_AUDIENCE: 'all', COACH_COMPONENTS_V1_VERIFIED_ROUTES: route,
+  }
+  const before = Object.keys(env).map(k => [k, process.env[k]] as const)
+  const originalFetch = globalThis.fetch
+  t.after(async () => {
+    globalThis.fetch = originalFetch
+    for (const [key, value] of before) if (value === undefined) delete process.env[key]; else process.env[key] = value
+    await rm(dir, { force: true, recursive: true })
+  })
+  Object.assign(process.env, env)
+  let generation = 0, failure = false
+  const sent: unknown[] = []
+  globalThis.fetch = async input => {
+    generation++
+    assert.ok(input instanceof Request)
+    assert.equal(input.method, 'POST')
+    assert.equal(input.redirect, 'error')
+    assert.equal(input.headers.get('Authorization'), 'Bearer synthetic')
+    assert.equal(input.url, proof.origin + '/v1/images/generations')
+    sent.push(await input.json())
+    return new Response(failure ? new Uint8Array([137,80,78,71]) : new Uint8Array(png), { headers: { 'content-type': 'image/png' } })
+  }
+  delete process.env.COACH_IMAGE_STORAGE_DIR
+  assert.equal(transportReady(), true)
+  Object.assign(process.env, env)
+  const state: any = {
+    version: 1, runId: 'turn', status: 'running', ui: { version: 2, presentations: [] }, receipts: [],
+    binding: { primary: { capability: { alias: 'coach', actualModel: 'synthetic-v1', routeRevision: revision } } },
+  }
+  const message = { role: 'assistant', status: 'complete', agentState: state }
+  const db = {
+    chatMessage: { findFirst: async ({ where }: any) => where.session.userId === 77 && where.sessionId === 5 &&
+      where.agentState.equals === state.ui.illustration ? message : null },
+    wrongQuestion: { findFirst: async ({ where }: any) => where.userId === 77 && where.id === 5 ?
+      { coachingState: { conversation: { messages: [message] } } } : null },
+  } as any
+  const owner = { userId: 77, coach: 'learning' as const, target: 5, turn: 8, routes: [route] }
+  for (const value of [undefined, '{', JSON.stringify({ ...grant, maxImages: 0 }),
+    JSON.stringify({ ...grant, expiresAt: grant.expiresAt - 600 }), JSON.stringify({ ...grant, expiresAt: Date.now() - 60_000 })]) {
+    if (value === undefined) delete process.env.COACH_ILLUSTRATION_GRANT
+    else process.env.COACH_ILLUSTRATION_GRANT = value
+    assert.equal(await prepareIllustration(db, owner), undefined)
+  }
+  Object.assign(process.env, env)
+  assert.equal(await prepareIllustration(db, { ...owner, userId: 78 }), undefined)
+  assert.equal(await prepareIllustration(db, { ...owner, routes: [route, 'unverified'] }), undefined)
+  for (const url of ['https://example.invalid', 'http://127.0.0.1:39120/other', 'invalid']) {
+    process.env.COACH_IMAGE_GATEWAY_URL = url
+    assert.equal(transportReady(), false)
+    assert.equal(await prepareIllustration(db, owner), undefined)
+  }
+  Object.assign(process.env, env)
+  assert.equal(generation, 0)
+  process.env.COACH_ILLUSTRATION_GRANT = JSON.stringify({ ...grant, verifiedRevision: '5'.repeat(64) })
+  assert.equal(await prepareIllustration(db, owner), undefined)
+  assert.equal(generation, 0)
+  Object.assign(process.env, env)
+  for (const mismatch of [undefined, { provider: 'unknown' }, { origin: proof.origin + '/other' }, { protocol: 'other' },
+    { model: 'another' }, { billing: false }, { n: 2 }, { retries: 1 }, { expiresAt: proof.expiresAt - 600 }]) {
+    process.env.COACH_IMAGE_VERIFIED_ROUTE = mismatch ? JSON.stringify({ ...proof, ...mismatch }) : ''
+    assert.equal(await prepareIllustration(db, owner), undefined)
+  }
+  assert.equal(generation, 0)
+  Object.assign(process.env, env)
+  const job = await prepareIllustration(db, owner)
+  assert.ok(job)
+  state.ui.illustration = job.reference
+  for (const input of ['请用文字就好', '用文字就好', '只给提示', '不用图', '别画图', '我不想要图片，只讲原理。',
+    '请用纯文字讲解', '讲一下就好。用纯文本解释。', '为什么会这样？请用纯文字讲解。', '我还有点疑惑\n用文字就好',
+    '上一步：请用纯文字讲解', '可以用纯文字讲吗？', '只看文字。', '请只用\n文字讲解', '不要直接告诉我\n答案',
+    '请用纯\n文本讲解', '我不想\n要图片', '给我一\n点提示']) {
+    assert.equal(coachReplyVersion(COACH_COMPONENTS_WITH_FIGURES, input), COACH_COMPONENT_VERSION, input)
+  }
+  for (const input of ['我不是不想要图片，我想先明白它是怎么转的。', '不要只用文字，你觉得怎么讲合适？', '不用纯文字讲解。',
+    '我不想只看文字。', '不要\n只用文字', '我不是\n不想要图片']) {
+    assert.equal(coachReplyVersion(COACH_COMPONENTS_WITH_FIGURES, input), COACH_COMPONENTS_WITH_FIGURES, input)
+  }
+  assert.ok(decodeCoachAgentUi(state.ui))
+  assert.equal(decodeCoachAgentUi({ ...state.ui, illustration: '../../path' }), null)
+  assert.equal(decodeCoachAgentUi({ ...state.ui, version: 1 }), null)
+  assert.equal(decodeCoachAgentUi({ ...state.ui, presentations: [presentation] }), null)
+  const subject = { subject: 'garden' as const, style: 'story' as const }
+  await job.start(subject)
+  assert.equal(generation, 0)
+  state.status = 'completed'
+  const validBinding = state.binding
+  state.binding = {}
+  assert.equal(await readIllustration(db, 77, job.reference), undefined)
+  await job.start(subject)
+  assert.equal(generation, 0)
+  state.binding = validBinding
+  process.env.COACH_IMAGE_VERIFIED_ROUTE = JSON.stringify({ ...proof, revision: '0'.repeat(64) })
+  assert.equal(job.allowed(), false)
+  await job.start(subject)
+  Object.assign(process.env, env)
+  process.env.COACH_IMAGE_GATEWAY_SECRET = 'rotated'
+  assert.equal(job.allowed(), false)
+  await job.start(subject)
+  assert.equal(generation, 0)
+  Object.assign(process.env, env)
+  assert.equal(await readIllustration(db, 77, job.reference.replace('.5.', '.9999999999.')), undefined)
+  assert.equal(await readIllustration(db, 77, job.reference), 'pending')
+  for (const malformed of [{ ...subject, prompt: 'private' }, { ...subject, n: 2 }, { ...subject, subject: ['garden'] },
+    { ...subject, subject: '__proto__' }, { ...subject, style: 'constructor' }]) await job.start(malformed as any)
+  assert.equal(generation, 0)
+  await Promise.all([job.start(subject), job.start(subject)])
+  assert.equal(generation, 1)
+  assert.deepEqual(sent, [{ prompt: '清晰的水彩绘本。一株幼苗从松软的土中长出，叶片朝向阳光。情境用图，背景简洁。不要人物、标注、文字、公式、数字、徽标、水印或图表。' }])
+  for (let i = 0; i < 2; i++) assert.ok(Buffer.isBuffer(await readIllustration(db, 77, job.reference)))
+  assert.equal(await readIllustration(db, 78, job.reference), undefined)
+  assert.equal(await readIllustration(db, 77, job.reference.replace('.5.', '.4.')), undefined)
+  // The owner can revoke a grant while an authorized read is still awaiting its row.
+  const revoked = { chatMessage: { findFirst: async () => { delete process.env.COACH_ILLUSTRATION_GRANT; return message } } } as any
+  assert.equal(await readIllustration(revoked, 77, job.reference), undefined)
+  Object.assign(process.env, env)
+  assert.equal(await prepareIllustration(db, owner), undefined)
+  assert.equal(await prepareIllustration(db, { ...owner, turn: 9 }), undefined)
+  assert.equal(generation, 1)
+  assert.equal(await prepareIllustration(db, { ...owner, coach: 'wrong' }), undefined)
+  process.env.COACH_ILLUSTRATION_GRANT = JSON.stringify({ ...grant, id: 'test-batch-2', maxImages: 2 })
+  assert.equal(job.allowed(), false)
+  const wrong = await prepareIllustration(db, { ...owner, coach: 'wrong' })
+  assert.ok(wrong)
+  state.ui.illustration = wrong.reference
+  failure = true
+  await wrong.start(subject)
+  assert.equal(await readIllustration(db, 77, wrong.reference), undefined)
+  await wrong.start(subject)
+  assert.equal(generation, 2)
+  assert.equal(await prepareIllustration(db, { ...owner, coach: 'wrong', target: 6, turn: 9 }), undefined)
+  assert.ok(await prepareIllustration(db, { ...owner, turn: 9 }))
+  process.env.COACH_ILLUSTRATION_GRANT = JSON.stringify({ ...grant, id: 'test-batch-3' })
+  const later = await prepareIllustration(db, { ...owner, coach: 'wrong', turn: 22 })
+  assert.ok(later)
+  state.ui.illustration = later.reference
+  delete process.env.COACH_ILLUSTRATION_GRANT
+  await later.start(subject)
+  assert.equal(await readIllustration(db, 77, later.reference), undefined)
+  assert.equal(generation, 2)
 })

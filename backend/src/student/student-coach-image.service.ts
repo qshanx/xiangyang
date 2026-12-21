@@ -2,14 +2,15 @@ import { BadRequestException, ConflictException, Inject, Injectable, NotFoundExc
 import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
 import { mkdir, open, rm } from 'node:fs/promises'
-import { isAbsolute, join } from 'node:path'
+import { join } from 'node:path'
 import { Prisma, PrismaClient } from '@prisma/client'
 import { saveChatImage } from './chat-attachment-upload'
+import { coachImageDirectory, coachImageTransport, generationUnavailable } from './coach-image-transport'
+import { readIllustration } from './coach-illustration'
 import { MAX_SOURCE_IMAGE_BYTES } from './wrong-question-source-image'
 
 const imageName = /^\d{13}-\d{1,12}\.png$/
 const requestIdFormat = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const generationUnavailable = '生图服务暂时不可用，请稍后再试'
 
 @Injectable()
 export class StudentCoachImageService {
@@ -18,7 +19,11 @@ export class StudentCoachImageService {
   constructor(@Inject('PRISMA') private readonly prisma: PrismaClient) {}
 
   availability() {
-    return { enabled: !!this.configuration() }
+    return { enabled: !!coachImageTransport() }
+  }
+
+  illustration(userId: number, reference: string) {
+    return readIllustration(this.prisma, userId, reference)
   }
 
   async generate(userId: number, sessionId: number, rawPrompt: unknown, requestId: string | undefined) {
@@ -26,7 +31,7 @@ export class StudentCoachImageService {
     if (!prompt || prompt.length > 1000 || !requestId || !requestIdFormat.test(requestId)) {
       throw new BadRequestException('请输入 1–1000 字的图片描述并重新提交')
     }
-    const config = this.configuration()
+    const config = coachImageTransport()
     if (!config) throw new ServiceUnavailableException(generationUnavailable)
     await this.assertSession(userId, sessionId)
 
@@ -40,7 +45,7 @@ export class StudentCoachImageService {
     let filename: string | undefined
     try {
       await mkdir(config.directory, { recursive: true, mode: 0o700 })
-      const png = await this.fetchImage(config.endpoint, config.secret, prompt)
+      const png = await config.generate(prompt)
       let image
       try {
         image = await saveChatImage(config.directory, 'image/png', png)
@@ -78,7 +83,7 @@ export class StudentCoachImageService {
   }
 
   async read(userId: number, sessionId: number, imageId: string) {
-    const directory = this.directory()
+    const directory = coachImageDirectory()
     if (!directory || !imageName.test(imageId)) throw new NotFoundException('图片不存在')
     const message = await this.prisma.chatMessage.findFirst({
       where: { sessionId, role: 'assistant', contentType: 'generated_image', requestKey: `coach-image-file:${imageId}`,
@@ -100,26 +105,6 @@ export class StudentCoachImageService {
     }
   }
 
-  private directory() {
-    const path = process.env.COACH_IMAGE_STORAGE_DIR?.trim()
-    return path && isAbsolute(path) ? path : undefined
-  }
-
-  private configuration() {
-    const base = process.env.COACH_IMAGE_GATEWAY_URL
-    const secret = process.env.COACH_IMAGE_GATEWAY_SECRET
-    const directory = this.directory()
-    if (!base || !secret || !directory) return
-    try {
-      const endpoint = new URL(base)
-      const local = endpoint.protocol === 'http:' && ['127.0.0.1', '[::1]'].includes(endpoint.hostname)
-      if (!local || endpoint.username || endpoint.password
-        || endpoint.pathname !== '/' || endpoint.search || endpoint.hash) return
-      endpoint.pathname = '/v1/images/generations'
-      return { endpoint, secret, directory }
-    } catch { return }
-  }
-
   private async assertSession(userId: number, sessionId: number) {
     const session = await this.prisma.chatSession.findFirst({ where: { id: sessionId, userId, status: 1 }, select: { id: true } })
     if (!session) throw new NotFoundException('对话不存在')
@@ -133,43 +118,5 @@ export class StudentCoachImageService {
     const imageId = reply?.requestKey?.slice('coach-image-file:'.length)
     if (!imageId || !imageName.test(imageId)) throw new ConflictException('图片记录尚未同步，请刷新后重试')
     return { imageId }
-  }
-
-  private async fetchImage(endpoint: URL, secret: string, prompt: string) {
-    const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(), 115_000)
-    try {
-      const request = new Request(endpoint, {
-        method: 'POST', redirect: 'error', signal: controller.signal,
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` },
-        body: JSON.stringify({ prompt }),
-      })
-      const result = await fetch(request)
-      if (result.status === 503) throw new ServiceUnavailableException('生图模型未配置或未获授权，请联系管理员')
-      if (!result.ok || result.headers.get('content-type') !== 'image/png' || !result.body) throw new Error('Invalid gateway response')
-      const chunks: Uint8Array[] = []
-      let length = 0
-      const reader = result.body.getReader()
-      try {
-        for (;;) {
-          const { value, done } = await reader.read()
-          if (done) break
-          length += value.length
-          if (length > MAX_SOURCE_IMAGE_BYTES) throw new Error('Image exceeds size limit')
-          chunks.push(value)
-        }
-      } finally {
-        reader.releaseLock()
-      }
-      const bytes = Buffer.concat(chunks, length)
-      if (length < 24 || bytes.readUInt32BE(16) !== 1024 || bytes.readUInt32BE(20) !== 1024) throw Error('Invalid generated image dimensions')
-      return bytes
-    } catch (error) {
-      if (error instanceof ServiceUnavailableException) throw error
-      throw new ServiceUnavailableException(generationUnavailable)
-    } finally {
-      controller.abort()
-      clearTimeout(timeout)
-    }
   }
 }

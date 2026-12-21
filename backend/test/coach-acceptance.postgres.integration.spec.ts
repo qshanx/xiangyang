@@ -1,6 +1,10 @@
 import 'reflect-metadata'
 import * as assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
+import { createServer } from 'node:http'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { Module } from '@nestjs/common'
 import { APP_GUARD, NestFactory } from '@nestjs/core'
@@ -24,6 +28,8 @@ import { CHAT_COMPLETION_PORT } from '../src/learning-core/ports/chat-completion
 import { COACH_COMPONENT_VERSION } from '../src/learning-core/public/v1/coach-agent-ui'
 import { LlmService } from '../src/rag/llm.service'
 import { COACH_CHECK_RELEASE, CoachAcceptanceController } from '../src/student/coach-acceptance.controller'
+import { prepareIllustration, readIllustration } from '../src/student/coach-illustration'
+import { imageTrialCampaign, imageTrialCutoff } from '../src/student/coach-illustration-trial'
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
 
 const url = process.env.COACH_AGENT_TEST_DATABASE_URL
@@ -33,7 +39,7 @@ test('03C acceptance | authenticated one-time slots, verified credit, atomic CAS
   const { JwtStrategy } = await import('../src/auth/strategies/jwt.strategy')
   const db = new PrismaClient({ datasources: { db: { url } } })
   const routing = new ChatGatewayRouting(true, { 'deepseek:deepseek-flash': 'coach-deepseek' })
-  const release = { campaign: 'check-' + Date.now(), commitment: '', cutoff: Date.now() + 3600000 }
+  const release = { campaign: 'check-' + Date.now(), commitment: '', cutoff: Date.now() + 3600000, illustrationCommitment: '' }
   let funded = false, revision = 'a'.repeat(64), interrupt = false
   let onDispatch: (() => Promise<void>) | undefined
   const preflights: number[] = [], calls: any[] = []
@@ -92,7 +98,7 @@ test('03C acceptance | authenticated one-time slots, verified credit, atomic CAS
     await app.listen(0, '127.0.0.1')
     const root = await app.getUrl() + '/api/student/coach-acceptance'
     async function call(path = '', data?: any, token = a.token, version: string = COACH_COMPONENT_VERSION) {
-      const response = await fetch(root + path, { method: path ? 'POST' : 'GET',
+      const response = await fetch(root + path, { method: data === undefined ? 'GET' : 'POST',
         headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', 'X-Coach-Components': version },
         body: data === undefined ? undefined : JSON.stringify(data) })
       if (response.ok) assert.match(response.headers.get('cache-control') || '', /no-store/)
@@ -245,6 +251,135 @@ test('03C acceptance | authenticated one-time slots, verified credit, atomic CAS
     release.cutoff = Date.now() - 1
     assert.equal((await open()).status, 403)
     assert.equal(calls.length, 4)
+    await t.test('情境插图仅允许已绑定的双角色本人限时开通，双端各一次，读回、撤回与迟到结果隔离', async t => {
+      // Opening five minutes before cutoff must not admit sessions from
+      // the previous 25 minutes, even with a nominal 30 minute window.
+      const clock = imageTrialCutoff - 5 * 60000
+      let now = clock
+      t.mock.method(Date, 'now', () => now)
+      const route = 'agent:coach-deepseek:deepseek-flash:' + revision
+      const admin = await db.role.upsert({ where: { name: 'admin_super' },
+        create: { name: 'admin_super', displayName: 'admin_super' }, update: {} })
+      const token = (user: typeof a) => jwt.sign({ sub: user.id, username: user.username, activeRole: 'admin_super', type: 'access', tver: user.tokenVersion })
+      const adminRole = { userId: a.id, roleId: admin.id }
+      await db.userRole.createMany({ data: [adminRole, { userId: b.id, roleId: admin.id }] })
+      const directory = await mkdtemp(join(tmpdir(), 'coach-trial-'))
+      const png: Buffer = await require('sharp')({ create: { width: 1024, height: 1024, channels: 3, background: '#def' } }).png().toBuffer()
+      let late = false, releaseImage!: () => void, received!: () => void
+      const pause = new Promise<void>(resolve => { releaseImage = resolve })
+      const started = new Promise<void>(resolve => { received = resolve })
+      const requests: any[] = []
+      const server = createServer(async (req, res) => {
+        let body = ''
+        for await (const chunk of req) body += chunk
+        requests.push([req.method, req.url, req.headers.authorization, JSON.parse(body)])
+        if (late) { received(); await pause }
+        res.writeHead(200, { 'Content-Type': 'image/png' }).end(png)
+      })
+      await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+      const addr = server.address()
+      assert.ok(addr && typeof addr !== 'string')
+      const flags = {
+        STUDENT_COACH_PRESENTATION_V1_ENABLED: 'true', WRONG_COACH_PRESENTATION_V1_ENABLED: 'true',
+        STUDENT_COACH_COMPONENTS_V1_ENABLED: 'true', WRONG_COACH_COMPONENTS_V1_ENABLED: 'true',
+        COACH_COMPONENTS_V1_AUDIENCE: 'all', COACH_COMPONENTS_V1_VERIFIED_ROUTES: route,
+        COACH_IMAGE_GATEWAY_URL: 'http://127.0.0.1:' + addr.port, COACH_IMAGE_GATEWAY_SECRET: 'fake', COACH_IMAGE_STORAGE_DIR: directory,
+      }
+      const keys = [...Object.keys(flags), 'COACH_ILLUSTRATION_GRANT', 'COACH_IMAGE_VERIFIED_ROUTE']
+      const original = keys.map(k => [k, process.env[k]] as const)
+      t.after(async () => {
+        releaseImage()
+        server.close()
+        for (const [key, value] of original) if (value === undefined) delete process.env[key]; else process.env[key] = value
+        await rm(directory, { recursive: true, force: true })
+      })
+      Object.assign(process.env, flags)
+      delete process.env.COACH_ILLUSTRATION_GRANT
+      delete process.env.COACH_IMAGE_VERIFIED_ROUTE
+      release.illustrationCommitment = createHash('sha256').update(JSON.stringify([imageTrialCampaign, a.id, a.username, ticket])).digest('hex')
+      const activate = () => call('/illustration/open', { ticket }, token(a))
+      const inspect = () => call('/illustration')
+      const stop = () => call('/illustration/revoke', {})
+      assert.equal((await call('/illustration/open', { ticket })).status, 403)
+      assert.equal((await call('/illustration/open', { ticket }, token(b))).status, 403)
+      assert.equal((await call('/illustration/open', { ticket, userId: b.id }, token(a))).status, 400)
+      assert.equal((await call('/illustration/open', { ticket: ticket + '1' }, token(a))).status, 403)
+      now = imageTrialCutoff
+      assert.equal((await activate()).status, 403)
+      now = clock
+      process.env.COACH_IMAGE_VERIFIED_ROUTE = 'not-a-verified-route'
+      assert.equal((await activate()).status, 503)
+      delete process.env.COACH_IMAGE_VERIFIED_ROUTE
+      process.env.COACH_COMPONENTS_V1_VERIFIED_ROUTES = 'gateway:coach-deepseek'
+      assert.equal((await activate()).status, 503)
+      process.env.COACH_COMPONENTS_V1_VERIFIED_ROUTES = route
+      const windows = await Promise.all([activate(), activate()])
+      assert.deepEqual(windows.map(x => x.status).sort(), [200, 409])
+      assert.deepEqual((await inspect()).json, { state: 'active', ready: true,
+        expiresAt: new Date(imageTrialCutoff).toISOString(), learningClaimed: false, wrongClaimed: false })
+      assert.equal((await db.coachPresentationCheck.findUniqueOrThrow({ where: { campaign: imageTrialCampaign } })).expiresAt.getTime(), clock + 1800000)
+      assert.deepEqual((await call('/illustration/revoke', {}, b.token)).json, { state: 'inactive' })
+      const session = await db.chatSession.create({ data: { userId: a.id, createdAt: new Date(clock + 10) } })
+      const old = await db.chatSession.create({ data: { userId: a.id, createdAt: new Date(clock - 60000) } })
+      const owner = { userId: a.id, coach: 'learning' as const, target: session.id, turn: 1, modelId: model.id, routes: [route] }
+      const wrongOwner = { ...owner, coach: 'wrong' as const, target: w.id }
+      for (const other of [{ ...owner, userId: b.id }, { ...owner, target: old.id }, { ...wrongOwner, target: w.id + 1 },
+        { ...owner, routes: [route, route] }, { ...owner, modelId: model.id + 1 }]) {
+        assert.equal(await prepareIllustration(db, other), undefined)
+      }
+      now = imageTrialCutoff
+      assert.equal((await inspect()).json.state, 'expired')
+      assert.equal(await prepareIllustration(db, owner), undefined)
+      now = clock + 100
+      const reply = (reference: string) => ({ version: 1, status: 'completed', runId: 'trial', receipts: [],
+        ui: { version: 2, presentations: [], illustration: reference },
+        binding: { version: 1, primary: { modelId: model.id, capability: { alias: 'coach-deepseek', actualModel: 'deepseek-flash', routeRevision: revision } }, backup: null } })
+      const first = await prepareIllustration(db, owner), second = await prepareIllustration(db, { ...owner, turn: 2 })
+      assert.ok(first && second)
+      const subject = { subject: 'clock' as const, style: 'simple' as const }
+      await first.start(subject)
+      assert.equal(requests.length, 0)
+      await db.chatMessage.createMany({ data: [first, second].map((job, index) => ({ role: 'assistant', content: 'private synthetic',
+        sessionId: session.id, sequence: index + 1, agentState: reply(job.reference) })) })
+      await Promise.all([first.start(subject), second.start(subject)])
+      assert.equal(requests.length, 1)
+      const checked = await db.coachPresentationCheck.findUniqueOrThrow({ where: { campaign: imageTrialCampaign } })
+      const reference = checked.learningAnswer!
+      assert.ok(reference === first.reference || reference === second.reference)
+      assert.equal((await inspect()).json.learningClaimed, true)
+      assert.equal(await prepareIllustration(db, { ...owner, turn: 3 }), undefined)
+      for (let i = 0; i < 2; i++) assert.ok(Buffer.isBuffer(await readIllustration(db, a.id, reference)))
+      assert.equal(await readIllustration(db, b.id, reference), undefined)
+      await db.userRole.deleteMany({ where: adminRole })
+      assert.equal(await readIllustration(db, a.id, reference), undefined)
+      assert.equal(await prepareIllustration(db, wrongOwner), undefined)
+      await db.userRole.create({ data: adminRole })
+      const wrong = await prepareIllustration(db, wrongOwner)
+      assert.ok(wrong)
+      await db.wrongQuestion.update({ where: { id: w.id }, data: { coachingState: { conversation: { messages: [
+        { role: 'assistant', status: 'complete', agentState: reply(wrong.reference) },
+      ] } } } })
+      late = true
+      const transfer = wrong.start(subject)
+      await Promise.race([started, transfer.then(() => { throw Error('no dispatch') })])
+      try {
+        assert.equal((await inspect()).json.wrongClaimed, true)
+        assert.equal(await readIllustration(db, a.id, wrong.reference), 'pending')
+        assert.equal((await stop()).json.state, 'revoked')
+      } finally { releaseImage() }
+      await transfer
+      await wrong.start(subject)
+      assert.equal(await readIllustration(db, a.id, wrong.reference), undefined)
+      assert.equal(await readIllustration(db, a.id, reference), undefined)
+      assert.equal((await activate()).status, 409)
+      assert.equal(requests.length, 2)
+      for (const [method, path, auth, json] of requests) {
+        assert.deepEqual([method, path, auth, Object.keys(json)], ['POST', '/v1/images/generations', 'Bearer fake', ['prompt']])
+        assert.match(json.prompt, /时钟/)
+        assert.doesNotMatch(json.prompt, /private|synthetic/)
+      }
+      assert.equal(calls.length, 4)
+    })
   } finally {
     await app.close()
     await db.$disconnect()

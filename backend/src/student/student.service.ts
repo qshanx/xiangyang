@@ -1,4 +1,6 @@
 import { readPrintedPageQuestions } from '../rag/printed-textbook-question'
+import { prepareIllustration } from './coach-illustration'
+import { COACH_ILLUSTRATION_TOOL } from '../learning-core/coach-agent/coach-illustration-tool'
 import { attachedPdfPages, bookKey, copyCoachPdf, type CoachPdf, type PdfEvidence, privatePdfDigest, pdfFigureCheck, pdfHeadings, pdfPageMaterial, pdfPrefix, pdfTarget, privatePdf, readPdfQuestion, pdfTurnEvidence, pdfPreview, verifiedBookPdf, availablePageExcerpt, pdfLookupEvidence } from './coach-pdf'
 import { documentReadPolicies } from '../rag/document-retrieval-policy'
 import { isTriangleSideRelationQuestion, statesTriangleSideRule, triangleBoundary, triangleChecks, triangleRanges } from '../rag/triangle-side-relation'
@@ -1505,7 +1507,7 @@ export class StudentService {
     evidenceContext?: LearningUnitEvidenceContext
     incorrectCoachAnswer?: VerifiedIncorrectCoachAnswer
     signal?: AbortSignal
-    agentCompletion?: { runId: string; waiting: boolean; signal?: AbortSignal; selfAssessment?: CoachUiInput; pdfReadPage?: number }
+    agentCompletion?: { runId: string; waiting: boolean; signal?: AbortSignal; selfAssessment?: CoachUiInput; pdfReadPage?: number; illustration?: string }
   }): Promise<StudentV1TurnPersistence> {
     const {
       sessionId,
@@ -1573,6 +1575,9 @@ export class StudentService {
           }
           if (running && input.agentCompletion?.pdfReadPage) running.pdfReadPage = input.agentCompletion.pdfReadPage
           if (running) running.status = input.agentCompletion?.waiting ? 'waiting' : 'completed'
+          if (running?.status === 'completed' && input.agentCompletion?.illustration && !running.ui.presentations.length && running.ui.version === 2) {
+            running.ui.illustration = input.agentCompletion.illustration
+          }
           const completed = await tx.chatMessage.updateMany({
             where: { id: process.assistantMessageId, sessionId, contentType: 'process_pending' },
             data: { content: committedContent, sources: responseSources as any, contentType: null, ...retrievalData, ...(running ? { agentState: running } : {}) },
@@ -3780,7 +3785,7 @@ async *streamMessage(
       return {
         ...request, expectedRouteRevision: activeRevision,
         ...(withdrawn ? { toolChoice: 'auto' as const,
-          tools: request.tools?.filter(tool => ![COACH_SCENE_TOOL.name, COACH_TEXT_TOOL.name].includes(tool.function.name)) } : {}),
+          tools: request.tools?.filter(tool => ![COACH_SCENE_TOOL.name, COACH_TEXT_TOOL.name, COACH_ILLUSTRATION_TOOL.name].includes(tool.function.name)) } : {}),
         // Teaching takes precedence over optional formatting examples. Drop the
         // scene instruction and tool together when a refreshed route loses access.
         messages: [{ role: 'system', content: coachMaterialRules + '\n\n'
@@ -3850,10 +3855,17 @@ async *streamMessage(
     const report = dto[reportAgent] && sameCoachAgentBinding(dto[reportAgent], binding) && !pdf && !submitted && kbIds.length === 1
       ? this.reportTool : undefined
     let reportResult: Awaited<ReturnType<StudentReportTool['route']>> | undefined
+    const image = initial.ui.version === 2 && offersSceneTool(plan, extra) && !submitted && !initialFilter &&
+      !initial.ui.presentations.length && process.resumeContent === undefined && !textbookOpening && !fixedTextbookEvidence &&
+      !report && !materialTools.length && !ranges.length && !dto.attachments?.length && !dto.learningMode &&
+      !quiz.size && !rows.some(row => readCoachAgentState(row.agentState)?.status === 'waiting')
+      ? await prepareIllustration(this.prisma, { userId, coach: 'learning', target: session.id, turn: process.userMessageId,
+        modelId: binding.primary.modelId, routes: agentComponentRoutes(binding) }, signal) : undefined
     const resumed = savedWaiting ? (async function* () { yield { type: 'completed' as const, content: process.resumeContent!, waiting: true } })()
       : new CoachAgentRunner({ complete: request => port.complete(request), stream: scopedStream }).run({ runId, modelAlias: model.modelAlias, routeRevision, actualModel, messages,
       initialContent: process.resumeContent ?? (textbookOpening || undefined), directText: !!submitted || !!initialFilter,
       onFinalReplyValidated: () => { finalReplyValidated = true },
+      canIllustrate: () => !!image && activeRevision === routeRevision && image.allowed(),
       sceneSystem: () => !fixedTextbookEvidence && !initial.ui.presentations.length && offersSceneTool(plan, extra)
         ? agentSystem(true) : undefined,
       independentQuestion: !initial.ui.presentations.length,
@@ -3914,12 +3926,16 @@ async *streamMessage(
       const sources = this.sourceCitations.selectForAnswer(content, savedSources,
         // A reference retained for continuity is not proof that this answer used it.
         onDemand && example ? printedPageCitationPolicy(dto.content, savedSources) : verifySavedPdfCitations ? 'textbook-pdf' : false)
+      const choice = 'illustration' in event && !assessment && !event.waiting && image?.allowed() ? event.illustration : undefined
       const persistence = await this.persistLearningUnitTurn({ sessionId: session.id, userId, expectedSessionKbIds: session.selectedKbIds,
-        dto, studentName, assistantContent: content, responseSources: sources, evidenceContext, expectedInstructionVersionId, agentCompletion: { runId, waiting: !!assessment || event.waiting, signal, selfAssessment: assessment?.input, pdfReadPage: pdf?.readPage() } })
+        dto, studentName, assistantContent: content, responseSources: sources, evidenceContext, expectedInstructionVersionId, agentCompletion: {
+          runId, waiting: !!assessment || event.waiting, signal, selfAssessment: assessment?.input, pdfReadPage: pdf?.readPage(),
+          ...(choice && image ? { illustration: image.reference } : {}) } })
       const response = persistence.kind === 'replay' ? persistence.response : undefined
       const turn = persistence.kind === 'recorded' ? persistence.turn : undefined
       if (persistence.kind === 'recorded') pdf?.save(process.assistantMessageId)
       const finalUi = (response?.assistantMessage || turn!.assistantMessage).agentUi!
+      if (choice && image && persistence.kind === 'recorded' && finalUi?.illustration === image.reference) void image.start(choice)
       const responseSources = response?.sources ?? sources
       yield { type: 'completed', content: response?.content ?? content, sources: responseSources, stateVersion: response?.stateVersion || turn!.assistantMessage.sequence,
         userMessage: response?.userMessage || turn?.userMessage,

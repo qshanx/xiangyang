@@ -8,16 +8,18 @@ import { COACH_COMPONENT_VERSION, type CoachCheckKind, type CoachPresentationChe
 import { LlmService } from '../rag/llm.service'
 import { checkedPresentation } from '../rag/teaching-presentation.prompt'
 import { measurementComparisonFilter } from './coach-measurement-comparison'
+import { imageTrialCampaign, imageTrialCutoff, imageTrialDuration, trialOwner, trialReady, trialState } from './coach-illustration-trial'
 import { OFFICIAL_DEEPSEEK_CHAT_ENDPOINT, StudentWrongQuestionAiAnalysisService } from './student-wrong-question-ai-analysis.service'
 
 type StudentRequest = { user: { id: number; username: string } }
-type CheckRelease = { campaign: string; commitment: string; cutoff: number }
+type CheckRelease = { campaign: string; commitment: string; cutoff: number; illustrationCommitment: string }
 export const COACH_CHECK_RELEASE = Symbol('coach-check-release')
 
 // Public commitment only. No alternate identity, renewal or environment override.
 export const coachCheckRelease: Readonly<CheckRelease> = Object.freeze({
   campaign: 'xy-03c-20261214', cutoff: Date.parse('2026-12-15T16:00:00.000Z'),
   commitment: '94d7416bc7ff39459303898d1643e5b6bd6a6877589b13ae38b0aa7058748263',
+  illustrationCommitment: 'e2bd26fb9573365504fd4b4929ba5b0498fa939eba19feb35c0f99deee040464',
 })
 
 const questions = {
@@ -83,6 +85,48 @@ export class CoachAcceptanceController {
     const proof = await this.chat.checkCoachCredit(row?.wrongAt || row?.learningAt ? 1 : 2).catch(() => null)
     if (!proof || proof.reserveFen !== 212 || (row && row.routeRevision !== proof.routeRevision)) throw unavailable()
     return { model, routeRevision: proof.routeRevision }
+  }
+
+  @ActiveRole('admin_super')
+  @Post('illustration/open')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  async openIllustration(@Req() req: StudentRequest, @Body() body: unknown) {
+    const ticket = singleField(body, 'ticket')
+    const id = typeof ticket === 'string' && /^([1-9]\d{0,9})\.[0-9a-f]{64}$/.exec(ticket)
+    if (!id || Number(id[1]) > 2147483647 || Date.now() >= imageTrialCutoff) throw denied()
+    const campaign = imageTrialCampaign, userId = req.user.id, wrongQuestionId = Number(id[1])
+    const actual = createHash('sha256').update(JSON.stringify([campaign, userId, req.user.username, ticket])).digest()
+    if (!timingSafeEqual(actual, Buffer.from(this.release.illustrationCommitment, 'hex'))
+      || !await trialOwner(this.db, userId, wrongQuestionId)) throw denied()
+    if (await this.db.coachPresentationCheck.findUnique({ where: { campaign }, select: { campaign: true } })) throw spent()
+    const { model, routeRevision } = await this.preflight()
+    if (!trialReady(userId, routeRevision)) throw unavailable()
+    // Keep the full window in storage so its start is exact even when the
+    // release cutoff takes effect sooner. Reads enforce the earlier deadline.
+    const expiresAt = new Date(Date.now() + imageTrialDuration)
+    const result = await this.db.coachPresentationCheck.createMany({ skipDuplicates: true,
+      data: [{ campaign, userId, wrongQuestionId, modelId: model.id, routeRevision, expiresAt }] })
+    if (result.count !== 1) throw spent()
+    return this.illustrationStatus(req)
+  }
+
+  @Get('illustration')
+  @Header('Cache-Control', 'private, no-store')
+  async illustrationStatus(@Req() req: StudentRequest) {
+    const row = await this.db.coachPresentationCheck.findFirst({ where: { campaign: imageTrialCampaign, userId: req.user.id } })
+    const status = trialState(row)
+    if (!row || status.state !== 'active') return status
+    return { ...status, ready: trialReady(row.userId, row.routeRevision) && await trialOwner(this.db, row.userId, row.wrongQuestionId) }
+  }
+
+  @Post('illustration/revoke')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  async revokeIllustration(@Req() req: StudentRequest) {
+    await this.db.coachPresentationCheck.updateMany({ where: { campaign: imageTrialCampaign, userId: req.user.id, revokedAt: null },
+      data: { revokedAt: new Date(), learningAnswer: null, wrongAnswer: null } })
+    return this.illustrationStatus(req)
   }
 
   @Post('open')

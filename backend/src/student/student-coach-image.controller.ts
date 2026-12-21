@@ -14,6 +14,16 @@ export class StudentCoachImageController {
     return this.images.availability()
   }
 
+  @Get('coach-illustrations/:reference')
+  @Header('Cache-Control', 'private, no-store')
+  @Header('X-Content-Type-Options', 'nosniff')
+  async illustration(@Param('reference') reference: string, @Req() req: { user: { id: number } }, @Res() res: Response) {
+    const image = await this.images.illustration(req.user.id, reference)
+    if (image === 'pending') { res.status(202).end(); return }
+    if (!image) { res.status(404).end(); return }
+    res.type('image/png').send(image)
+  }
+
   @Post('chat-sessions/:id/generated-images')
   generate(
     @Param('id', ParseIntPipe) id: number,

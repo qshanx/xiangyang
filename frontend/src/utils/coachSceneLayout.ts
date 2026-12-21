@@ -1,9 +1,4 @@
-import type { Mark, Scene } from './coachScene'
-
-export function displayNumber(value: number, span = 1) {
-  const decimals = Math.min(12, Math.max(3, Math.ceil(2 - Math.log10(span))))
-  return String(Number(value.toFixed(decimals)))
-}
+import { displayNumber, sceneBounds, type Mark, type Scene } from './coachScene'
 
 function ticks(low: number, high: number) {
   const unit = 10 ** Math.floor(Math.log10((high - low) / 4))
@@ -18,21 +13,7 @@ export function projectView(scene: Scene, index: number) {
   const frames = scene.samples.map(frame => frame[index])
   const axes = scene.views[index].axes
   const width = scene.views.length === 2 ? 390 : 736, height = 282
-  let left = Infinity, right = -Infinity, low = Infinity, high = -Infinity
-  function include(x: number, y: number, r = 0) {
-    left = Math.min(left, x - r)
-    right = Math.max(right, x + r)
-    low = Math.min(low, y - r)
-    high = Math.max(high, y + r)
-  }
-  for (const marks of frames) {
-    for (const { kind, values: [x, y, u, v] } of marks) {
-      include(x, y, kind === 'circle' ? u : 0)
-      if (kind === 'line' || kind === 'arrow') include(u, v)
-    }
-  }
-  if (right - left < 1e-10) { left--; right++ }
-  if (high - low < 1e-10) { low--; high++ }
+  const { left, right, low, high } = sceneBounds(frames)
   const xt = axes ? ticks(left,right) : [], yt = axes ? ticks(low,high) : []
   const xText = (n: number) => displayNumber(n, right-left)
   const yText = (n: number) => displayNumber(n, high-low)

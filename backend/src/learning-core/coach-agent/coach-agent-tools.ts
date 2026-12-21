@@ -1,5 +1,6 @@
 import { coachUiInputSchema, decodeCoachUiInput, type CoachUiInput } from '../public/v1/coach-agent-ui'
 import { sceneAnswer } from './diagram/coachScene'
+import { construction, inspect, renderLinkedScene } from './coach-construction'
 import type { CoachAgentTool } from './coach-agent-runner'
 import { geometryDiagramError } from './diagram/geometryDiagram'
 import { validateMathDiagram } from './diagram/mathDiagram'
@@ -113,12 +114,22 @@ export const COACH_TEXT_TOOL = {
   },
 }
 
-export const COACH_REPLY_CHOICE = `【电脑端讲解方式选择】
+export function coachReplyChoice(revisit: boolean, offerImage: boolean) {
+  const context = offerImage
+    ? '· 如果难点在于想象真实物体或周围环境，可用 illustrate_context 说明外观和部件位置。还需要验证数量关系时，可在同一次调用中附带相符的精确模型。讲解应独立可读，插图可能晚到或不显示，不能用它读数或证明。\n'
+    : ''
+  const evidence = revisit
+    ? '上轮已有交互图记录。先判断学生需要新的证据，还是需要理解已有的证据。已有图能验证的，选 reply_in_text，针对卡点换一种解释或给一个具体操作并等学生观察。不要重复生成同一幅图，不假定学生已看到图或动过滑块。条件、要观察的关系变了，或学生希望重新演示时，可选 draw_interactive_scene 制作所需的新图。'
+    : offerImage
+      ? '如果只需验证运动、变化或对应关系，可用 draw_interactive_scene 比较读数或位置。'
+      : '学生对变化、对应关系或运动有困惑，能通过改变输入、标记和比较两个状态来检验想法时，优先选 draw_interactive_scene。图内的讲解可以直接回答、纠正误解，再让学生操作验证。'
+  return `【电脑端讲解方式选择】
 先选讲解方式，用一个函数回答，不在调用前另写正文。按学生理解所需的证据选择，无需学生点名工具。
-· 学生对变化、对应关系或运动有困惑，能通过改变输入、标记和比较两个状态来检验想法时，优先选 draw_interactive_scene。图内的讲解可以直接回答、纠正误解，再让学生操作验证。只展示与当前疑点有关的量。用一个基准和单位表示同一个量，有联动描述时优先使用，不另算一套坐标。
+${context}· ${evidence}只展示与当前疑点有关的量。用一个基准和单位表示同一个量，有联动描述时优先使用，不另算一套坐标。
 · 需要学生提交选择、填空，或使用原有步骤、流程、静态题图时，沿用 present_learning_ui 及原教学规则。
 · 不需要观察变化的事实、静态辨析、只需简短说明或无法可靠作图时，用 reply_in_text 直接回答。
 所有方式均须遵守本轮教学阶段、资料权限、题卡规则、答案披露限制和学生明确的形式要求。`
+}
 
 // A complete illustrated reply is rendered locally. It has no learner-state
 // side effects, no tool receipt and no follow-up completion.
@@ -155,10 +166,11 @@ export const COACH_SCENE_TOOL = {
 // the original schema, and both forms persist the same validated scene-v1 data.
 export const COACH_LINKED_SCENE_TOOL = {
   ...COACH_SCENE_TOOL,
-  description: '用图解释或纠正一个判断，学生可拖动并标记一个状态，再去另一处验证。讲解和图一次返回。符合 motion 的运动或高度曲线只填 motion、explanation、observation，未给尺度时注明是示意；其他关系同时填 title、param、views 自定义图元。' + SCENE_EXAMPLE,
+  description: '交互探究。根据教学目的选一类。① 两段定长相连、转动、折线和两端间距的关系只填 construction，勿手写坐标、讲解或操作。② 其他数值关系填 title、param、views、可选 let 及 inspect，验证两次读数，不能用恒等式演示变化。③ 竖直圆周高度填 motion、explanation、observation，可选 scale。静态图与题卡沿用原教学工具。',
   parameters: {
-    type: 'object', additionalProperties: false, required: ['explanation', 'observation'],
+    type: 'object', additionalProperties: false,
     properties: {
+      construction, inspect,
       motion: { type: 'string', enum: ['vertical_circle', 'vertical_height'],
         description: '竖直面匀速圆周运动，从最低点出发一圈。vertical_circle 联动位置与离地高度，vertical_height 只看高度随时间变化。均省略 title、param、let、views。默认以地面为零，最低点为零，时间用周期数 0 到 1，高度用半径为单位。一周内仅中间高度上升、下降各一次，最高与最低各一个位置。包含两端时，起终位置相同而时刻不同。' },
       scale: { type: 'object', additionalProperties: false, required: ['radius', 'bottom', 'period'],
@@ -171,5 +183,5 @@ export const COACH_LINKED_SCENE_TOOL = {
         description: COACH_SCENE_TOOL.parameters.properties.param.description + ' 时间轴与滑块使用同一时间单位或周期分数。弧度只表示角度，三角函数用转换后的角度计算。' },
     },
   },
-  render: (raw: string, prefix: string) => sceneAnswer(raw, prefix, true),
+  render: renderLinkedScene,
 }

@@ -1674,7 +1674,7 @@ export class StudentWrongQuestionAiAnalysisService {
   }
 
   runConversationAgent(prepared: NonNullable<Awaited<ReturnType<StudentWrongQuestionAiAnalysisService['prepareConversationAgent']>>>,
-    input: Pick<CoachAgentRun, 'runId' | 'signal' | 'assertActive' | 'execute' | 'initialContent'>) {
+    input: Pick<CoachAgentRun, 'runId' | 'signal' | 'assertActive' | 'execute' | 'initialContent' | 'canIllustrate'>) {
     return new CoachAgentRunner(this.chatCompletion).run({ ...prepared, ...input, tools: prepared.hintOnly ? [] : [COACH_UI_TOOL],
       acceptTextReply: text => !text.includes('[AI_COACH_QUESTION]') || !!taskFromMessage(text) })
   }
