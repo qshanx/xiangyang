@@ -52,16 +52,28 @@ export const verifiedResultName = 'present_verified_result'
 export type VerifiedResult = {
   label: string
   explanation: string
+  checkClaim?(claim: unknown): string | undefined
   checkIntegers?(values: readonly number[]): string
 }
 export function verifiedResultTool(facts: ReadonlyArray<VerifiedResult>) {
   if (!facts.length) return
   const answers = new Map(facts.map(item => [item.label, item]))
+  const claim = {
+    type: 'object', required: ['direction'], additionalProperties: false,
+    description: '只在核对或反驳一个范围主张时传入。原样表示该主张对正边长 x 的限制，单位与固定边一致。只填对方说过的界，不自行补全。仅适用无其他限制的正实数长度。',
+    properties: {
+      direction: { type: 'string', enum: ['sufficient', 'necessary', 'equivalent'],
+        description: '满足条件就能围成选 sufficient；能围成就满足条件选 necessary；两者等价选 equivalent。' },
+      gt: { type: 'number', description: 'x 严格大于' }, gte: { type: 'number', description: 'x 大于或等于' },
+      lt: { type: 'number', description: 'x 严格小于' }, lte: { type: 'number', description: 'x 小于或等于' },
+    },
+  }
   return {
     name: verifiedResultName,
-    description: '固定两边求第三边的完整范围、判断某条件是否足够，或学生已给出整数解和理由需核对时，选准当前题的固定边后必须单独调用。由工具核算上下限及等号，直接显示结果。分步带学、等学生尝试、尚未说明理由、讨论其他问题或条件不符时不用。',
+    description: '固定两边时，核对主张或帮学生说明反例用 claim，求完整范围只传 condition，学生已给出整数解和理由用 studentIntegers。选准当前题的固定边后单独调用，直接显示核算结果。分步带学、等学生尝试、尚未说明理由、讨论其他问题或条件不符时不用。',
     parameters: { type: 'object', additionalProperties: false, required: ['condition'],
       properties: {
+        ...(facts.some(item => item.checkClaim) ? { claim } : {}),
         condition: { type: 'string', enum: [...answers.keys()] },
         studentIntegers: { type: 'array', maxItems: 100, items: { type: 'integer' },
           description: '仅在核对学生已说明理由的整数答案时，原样列出他提交的全部整数值，不自行修正。其他情况不传。' },
@@ -71,7 +83,9 @@ export function verifiedResultTool(facts: ReadonlyArray<VerifiedResult>) {
       try { value = JSON.parse(raw) } catch { return }
       if (value && typeof value === 'object' && 'condition' in value && typeof value.condition === 'string') {
         const answer = answers.get(value.condition)
-        if (!answer || !('studentIntegers' in value)) return answer?.explanation
+        if (!answer) return
+        if ('claim' in value) return 'studentIntegers' in value ? undefined : answer.checkClaim?.(value.claim)
+        if (!('studentIntegers' in value)) return answer.explanation
         const values = value.studentIntegers
         if (Array.isArray(values) && values.length <= 100 && values.every(n => Number.isSafeInteger(n))) {
           return answer.checkIntegers?.(values)

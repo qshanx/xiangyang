@@ -1,7 +1,10 @@
+import { verifyReaderFile } from '../src/common/verify-reader-file'
+import { renderPdfPagePng } from '../src/common/render-pdf-page'
 import { printedPageCitationPolicy, RetrievalService } from '../src/rag/retrieval.service'
 import { StudentService } from '../src/student/student.service'
 import { AiRouterService } from '../src/ai/ai-router.service'
 import { SourceCitationService } from '../src/rag/source-citation.service'
+import { verifiedResultTool } from '../src/learning-core/coach-agent/coach-agent-tools'
 import { triangleChecks, triangleRanges } from '../src/rag/triangle-side-relation'
 import { printedQuestion, printedPageQuestions, readPrintedExample } from '../src/rag/printed-textbook-question'
 import { strict as assert } from 'node:assert'
@@ -14,7 +17,7 @@ import { test } from 'node:test'
 import { degrees, PDFDocument, rgb } from 'pdf-lib'
 import { DocumentParserService } from '../src/document-parser/document-parser.service'
 import sharp = require('sharp')
-import { copyCoachPdf, countPdfPages, pdfFigureCheck, reviewedArcLabels, pdfHeadings, pdfPageMaterial, pdfTarget, readPdfQuestion, pdfPreview, pdfTurnEvidence, verifiedBookPdf, availablePageExcerpt, pdfLookupEvidence } from '../src/student/coach-pdf'
+import { pdfDisplayPage, pdfPage, copyCoachPdf, countPdfPages, pdfFigureCheck, reviewedArcLabels, pdfHeadings, pdfPageMaterial, pdfTarget, readPdfQuestion, pdfPreview, pdfTurnEvidence, verifiedBookPdf, availablePageExcerpt, pdfLookupEvidence } from '../src/student/coach-pdf'
 import { ConversationContext, consecutivePdfQuestions, pdfPracticeForFollowUp } from '../src/rag/conversation-context'
 import { indexPdf, pdfScanStatus } from '../src/student/coach-pdf-index'
 
@@ -150,6 +153,49 @@ test('同版个人文件按物理页只给已核题干，不读取答案、其�
   assert.deepEqual(seen, [2, 2, 1, 2])
 })
 
+test('a partial page index cannot hide a previously observed exercise or lend it to a crop', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'coach-same-page-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const filePath = join(dir, 'page.pdf')
+  const doc = await PDFDocument.create()
+  doc.addPage()
+  doc.addPage()
+  await writeFile(filePath, await doc.save())
+  const pdf = { filePath, fileName: '两页', pages: 2, pageCacheKey: 'book:' + filePath }
+  const key = 'book-1-2-' + 'b'.repeat(64)
+  const stem = '例 8 两根木条长 9 cm 和 6 cm，第三根选 2 cm 或 17 cm，能围成三角形吗？'
+  const observed = '例 9 两根木条长 8 cm 和 4 cm，第三根选 1 cm 或 9 cm，能围成三角形吗？'
+  const owner: any = Object.assign(Object.create(StudentService.prototype), {
+    aiRouter: new AiRouterService({} as any), openCoachPdf: async () => pdf,
+    prisma: { documentVersionContent: { findMany: async ({ where }: any) => where.pageNumber === 2 ? [
+      { contentType: 'PAGE', content: stem + '\n解：秘密解答' },
+      { contentType: 'TEXTBOOK_QUESTION_CARD', content: stem, metadata: { questionCard: { role: 'example',
+        sourceSpans: [{ physicalPageNumber: 2, start: 0, end: stem.length }], contextQuestionRefs: [], figureRefs: [] } } },
+    ] : [] } },
+  })
+  const target = '/student/coach-pdfs/' + key
+  const ask = (content: string, scope = '#view=1') => owner.pdfQuestion(12, 7, {
+    content, attachments: [{ type: 'pdf', fileName: '两页.pdf', url: target + scope }],
+  }, [3], undefined, false, [])
+  let calls = 0
+  const read = async () => { calls++; return '例 8 错误识别\n' + observed + '\n解：不可提前泄露' }
+  await readPdfQuestion(pdf, pdfTarget(target + '#page=2'), '整页', read)
+  const reply = await ask('回到第2页，例9怎么理解？')
+  assert.deepEqual(reply.questions, [stem, observed])
+  assert.ok(reply.text.includes(observed))
+  assert.doesNotMatch(reply.text, /错误识别|不可提前泄露|秘密解答/)
+  assert.equal(reply.readPage(), 2)
+  assert.equal(calls, 1)
+  const box = '#page=2&box=0,0,5000,5000'
+  const selection = await ask('框内呢？', box)
+  assert.doesNotMatch(selection.text, /例 8|例 9/)
+  await readPdfQuestion(pdf, pdfTarget(target + box), '仅看这里', async () => { calls++; return '只在这个框内' })
+  assert.match((await ask('原框呢？', box)).text, /只在这个框内/)
+  assert.doesNotMatch((await ask('换个框', '#page=2&box=0,0,5500,5000')).text, /只在这个框内|例 9/)
+  assert.doesNotMatch((await ask('这一页呢？')).text, /例 9|只在这个框内/)
+  assert.equal(calls, 2)
+})
+
 test('a PDF message can only specify a canonical owner key, a valid physical page and an ordered box', () => {
   assert.deepEqual(pdfTarget(url + '#page=2&box=8,10,5000,10000').box, [8, 10, 5000, 10000])
   assert.equal(pdfTarget(url + '#view=3').view, 3)
@@ -278,6 +324,24 @@ test('a text-only page lookup accepts only a single matching complete original e
   for (const patch of [{ role: 'solution' }, { figureRefs: ['figure'] }, { contextQuestionRefs: ['previous'] }, { contextText: '需阅读前置情境' },
     { sourceSpans: [span, { physicalPageNumber: 13, start: 0, end: 23 }] }, { sourceSpans: [{ ...span, start: 0 }] }]) {
     assert.equal(printedQuestion([source, example(patch)], 12, 4), undefined)
+  }
+})
+
+test('a verified example on multiple spans stays on its own physical page and does not include intervening text', () => {
+  const first = '例 8 两根木条长 9 cm 和 6 cm，'
+  const second = '第三根选 2 cm 或 17 cm，能围成三角形吗？'
+  const gap = '不能带进题干的解答'
+  const content = first + '\n' + second
+  const page = { contentType: 'PAGE', content: first + gap + second, metadata: null }
+  const a = { physicalPageNumber: 5, start: 0, end: first.length }
+  const b = { physicalPageNumber: 5, start: first.length + gap.length, end: page.content.length }
+  const card = (sourceSpans: typeof a[]) => ({ contentType: 'TEXTBOOK_QUESTION_CARD', content,
+    metadata: { questionCard: { role: 'example', sourceSpans, figureRefs: [], contextQuestionRefs: [] } } })
+  const prompts = printedPageQuestions([page, card([a, b])], 5)
+  assert.deepEqual(prompts, [content])
+  assert.match(triangleChecks(prompts, []), /3 < x < 15/)
+  for (const spans of [[b, a], [a, { ...b, physicalPageNumber: 6 }], [a, { ...b, start: a.end - 1 }], [a, { ...b, start: b.start + 1 }]]) {
+    assert.deepEqual(printedPageQuestions([page, card(spans)], 5), [])
   }
 })
 
@@ -476,6 +540,61 @@ test('a variable length has both strict bounds, independently of ordering, wordi
   }
 })
 
+test('counterexamples must pass the quoted premise and fail the conclusion, not just fail construction', () => {
+  const problem = '例 9 两根木棒长 8 cm 和 5 cm，第三根选 2 cm 或 13 cm，能围成三角形吗？'
+  const dispute = '他说够短就可以，我在找漏洞。'
+  const facts = triangleChecks([problem], [dispute])
+  assert.match(facts, /x < 13.*排除.*13.*反例/)
+  const options = triangleRanges([problem], [dispute])
+  const tool = verifiedResultTool(options)!
+  const condition = options[0].label
+  const answer = (claim: object) => tool.render(JSON.stringify({ condition, claim })) ?? ''
+  const response = answer({ direction: 'sufficient', lt: 13 })
+  assert.match(response, /x < 13.*必要/)
+  assert.match(response, /2 < 13.*2 \+ 5 = 7 < 8.*不能围成/s)
+  assert.doesNotMatch(response, /x = 13|取 13|你错|你说/)
+  assert.match(answer({ direction: 'necessary', lt: 13 }), /必要条件成立/)
+  assert.match(answer({ direction: 'equivalent', gt: 3, lt: 13 }), /完全一致/)
+  assert.match(answer({ direction: 'sufficient', gt: 3, lte: 13 }), /x = 13.*5 \+ 8 = 13.*直线/s)
+  assert.match(answer({ direction: 'sufficient', gte: 3, lt: 13 }), /x = 3.*3 \+ 5 = 8.*直线/s)
+  assert.match(answer({ direction: 'sufficient', gt: 3 }), /x = 13.*不能围成/s)
+  assert.match(answer({ direction: 'sufficient', gt: 4, lt: 10 }), /足以保证/)
+  assert.match(answer({ direction: 'necessary', gt: 4, lt: 10 }), /能围成.*不满足/s)
+  // An impossible condition can still be refuted as a necessary condition:
+  // in that direction the premise is that the three sides form a triangle.
+  for (const direction of ['necessary', 'equivalent']) {
+    assert.match(answer({ direction, lte: 0 }), /x = 8.*能围成.*不满足/s)
+    assert.match(answer({ direction, gt: 4, lt: 4 }), /能围成.*不满足/s)
+  }
+  assert.match(answer({ direction: 'sufficient', lte: 0 }), /没有正的边长.*找不到/)
+  for (const claim of [{}, { direction: 'necessary' }, { direction: 'sufficient', lt: '13' },
+    { direction: 'opposite', lt: 10 }, { direction: 'necessary', lt: 10, lte: 10 },
+    { direction: 'necessary', gte: 1, gt: 1 }, { direction: 'sufficient', lt: 13, conclusion: '肯定' }]) {
+    assert.equal(answer(claim), '')
+  }
+  assert.equal(tool.render(JSON.stringify({ condition, studentIntegers: [], claim: { direction: 'necessary', lt: 13 } })), undefined)
+})
+
+test('changing order, scale, and domain keeps the witness inside the asserted set of positive lengths', () => {
+  for (const [pair, low, high] of [['11 mm 和 6 mm', 5, 17], ['6 mm 和 11 mm', 5, 17],
+    ['0.2 cm、0.1 cm', 0.1, 0.3], ['5 cm、5 cm', 0, 10]] as const) {
+    const ranges = triangleRanges([], [pair])
+    const tool = verifiedResultTool(ranges)!
+    const check = (claim: object) => tool.render(JSON.stringify({ condition: ranges[0].label, claim })) ?? ''
+    const upper = check({ direction: 'sufficient', lt: high })
+    if (low === 0) {
+      assert.match(upper, /足以保证/)
+      assert.doesNotMatch(upper, /x = 0|反例|还不够/)
+      assert.doesNotMatch(ranges[0].fact, /只满足其中一个不等式不能保证/)
+    } else {
+      assert.ok(upper.includes('x = ' + low))
+      assert.doesNotMatch(upper, /0\.3000000/)
+    }
+    assert.ok(check({ direction: 'sufficient', gt: low }).includes('x = ' + high))
+    assert.match(check({ direction: 'equivalent', gt: low, lt: high }), /完全一致/)
+  }
+})
+
 test('an independent exercise keeps its own endpoints even when the next reply omits the fixed lengths', () => {
   const book = '例 3 两根木棒长 5 cm 和 8 cm，第三根选 2 cm 或 13 cm，能围成三角形吗？'
   const reply = '两端都摆成了直线，我选中间那些整数。'
@@ -645,6 +764,79 @@ test('reusing verified page data never reuses another learner, selection, questi
   const restored = await verifiedBookPdf(7, key, source)
   assert.notEqual(restored.pageCacheKey, book.pageCacheKey)
   assert.match(await readPdfQuestion(restored, here, '重新核对', read), /observed-5/)
+})
+
+test('the first reader raster preserves the original pixels and is reused on reopen', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'coach-first-raster-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const filePath = join(dir, 'color.pdf')
+  const doc = await PDFDocument.create()
+  const page = doc.addPage([600, 850])
+  const pixels = Buffer.alloc(1200 * 1700)
+  for (let i = 0; i < pixels.length; i++) pixels[i] = 218 + (i * 17 + Math.floor(i / 1221)) % 38
+  const paper = await doc.embedJpg(await sharp(pixels, { raw: { width: 1200, height: 1700, channels: 1 } }).jpeg().toBuffer())
+  page.drawImage(paper, { x: 0, y: 0, width: 600, height: 850 })
+  for (let i = 0; i < 31; i++) page.drawText('Chapter ' + i + '   1. Compare these lengths.    2. What do you notice?', {
+    x: 22, y: 820 - i * 26, size: 14, color: rgb(.1, i / 40, .7),
+  })
+  await writeFile(filePath, await doc.save())
+  const pdf = { filePath, fileName: '合成练习', pages: 1, pageCacheKey: 'raster:' + filePath }
+  const t0 = performance.now()
+  const reference = await renderPdfPagePng(filePath, 1)
+  const t1 = performance.now()
+  const original = await pdfPage(pdf, 1)
+  const t2 = performance.now()
+  const displayed = await pdfDisplayPage(pdf, 1, true)
+  const t3 = performance.now()
+  assert.ok((await pdfDisplayPage(pdf, 1, true)).image === displayed.image)
+  const t4 = performance.now()
+  const sample = (input: Buffer) => sharp(input).removeAlpha().raw().toBuffer({ resolveWithObject: true })
+  const [before, after] = await Promise.all([sample(reference), sample(original)])
+  assert.deepEqual(after.info, before.info)
+  assert.ok(after.data.equals(before.data))
+  assert.equal((await sharp(displayed.image).metadata()).height, before.info.height)
+  assert.ok((await pdfDisplayPage(pdf, 1, false)).image === original)
+  t.diagnostic('reader-raster-ms ' + JSON.stringify({ original: t1 - t0, reader: t2 - t1, display: t3 - t2, reopen: t4 - t3 }))
+})
+
+test('a long reading pause keeps immutable page work warm but still checks the file and the reader', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'coach-reading-pause-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const filePath = join(dir, 'book.pdf')
+  const doc = await PDFDocument.create()
+  doc.addPage().drawText('First page')
+  doc.addPage().drawText('Next page')
+  const bytes = Buffer.from(await doc.save())
+  await writeFile(filePath, bytes)
+  const fileHash = createHash('sha256').update(bytes).digest('hex')
+  const key = 'book-9-5-' + fileHash
+  const source = { filePath, fileName: 'Math', fileHash, fileSizeBytes: bytes.length }
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const streams = t.mock.method(require('node:fs') as typeof import('node:fs'), 'createReadStream')
+  const reads = () => streams.mock.calls.filter(c => c.arguments[0] === filePath).length
+  const opened = await verifiedBookPdf(3, key, source)
+  const image = await pdfPage(opened, 1)
+  const shown = await pdfDisplayPage(opened, 1, true)
+  assert.equal(reads(), 1)
+  now += 376_372
+  await verifyReaderFile(filePath, bytes.length, fileHash, JSON.stringify([3, key]))
+  const resumed = await verifiedBookPdf(3, key, source)
+  assert.equal(reads(), 1, 'a six-minute pause must not rehash the entire unchanged edition')
+  assert.ok((await pdfDisplayPage(resumed, 1, true)).image === shown.image)
+  assert.ok(await pdfPage(resumed, 1) === image)
+  assert.ok(await pdfPage(resumed, 2) !== image)
+  const other = await verifiedBookPdf(7, key, source)
+  assert.equal(reads(), 2)
+  assert.ok(await pdfPage(other, 1) !== image)
+  now += 16 * 60_000
+  const later = await verifiedBookPdf(3, key, source)
+  assert.equal(reads(), 3)
+  assert.ok(await pdfPage(later, 1) !== image)
+  bytes[bytes.length - 1] ^= 1
+  await writeFile(filePath, bytes)
+  await assert.rejects(verifiedBookPdf(3, key, source), /原件与教材版本不符/)
+  assert.equal(reads(), 4)
 })
 
 test('a pale single-pixel trim line is blank, but a faint mark in the body or dark edge still needs recognition', async t => {

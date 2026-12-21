@@ -293,10 +293,14 @@ test('student automatically uses the uploaded edition, opens and reopens grounde
       assert.equal(download.headers.get('content-type'), 'application/pdf')
       const received = Buffer.from(await download.arrayBuffer())
       assert.equal(hash(received), edition.sha256)
-      const rendered = execFileSync('pdftoppm', ['-f', String(p), '-l', String(p), '-scale-to', '1800', '-singlefile', '-png', '-'], { input: received })
+      // Avoid leaving Poppler waiting for EOF on a synchronous stdin pipe.
+      // Use the exact bytes just downloaded, never the fixture's source PDF.
+      const downloaded = join(root, 'received-' + opened.length + '.pdf')
+      await writeFile(downloaded, received, { flag: 'wx', mode: 0o600 })
+      const rendered = execFileSync('pdftoppm', ['-f', String(p), '-l', String(p), '-scale-to', '1800', '-singlefile', '-png', downloaded], { timeout: 10_000 })
       const previewBytes = Buffer.from(await preview.buffer())
       assert.deepEqual(previewBytes, rendered, 'the visible page comes from the exact original PDF physical page')
-      const physicalText = execFileSync('pdftotext', ['-f', String(p), '-l', String(p), '-', '-'], { input: received, encoding: 'utf8' }).trim()
+      const physicalText = execFileSync('pdftotext', ['-f', String(p), '-l', String(p), downloaded, '-'], { timeout: 10_000, encoding: 'utf8' }).trim()
       assert.equal(physicalText, eight[p - 1])
       opened.push({ physicalPage: p, sha256: hash(received), visibleMs, pageBytes: previewBytes.length })
       await (await target.page())?.close()

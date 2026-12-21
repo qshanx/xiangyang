@@ -193,9 +193,59 @@ function checkTriangleSum(values: number[], unit: string, numericOnly = false) {
     + '成形核验：' + compare(a, b, c) + '，' + reason + '三角形。' + margin + ' ' + unit + '。'
 }
 
+// Both statements are intervals on positive lengths. Test each endpoint and
+// one point in every open piece: the truth of either statement is constant
+// there. Work in scaled units, including half units for narrow intervals.
+function checkSideClaim(raw: unknown, short: number, long: number, unit: string, examples: readonly number[]) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return
+  const claim = raw as Record<string, unknown>
+  const direction = claim.direction
+  if (direction !== 'sufficient' && direction !== 'necessary' && direction !== 'equivalent') return
+  if (('gt' in claim && 'gte' in claim) || ('lt' in claim && 'lte' in claim)) return
+  const bounds: { sign: string; value: number }[] = []
+  const signs: Record<string, string> = { gt: '>', gte: '≥', lt: '<', lte: '≤' }
+  for (const [op, n] of Object.entries(claim)) {
+    if (op === 'direction') continue
+    if (!Object.prototype.hasOwnProperty.call(signs, op) || typeof n !== 'number' || !/^-?\d{1,8}(?:\.\d{1,6})?$/u.test(String(n))) return
+    bounds.push({ sign: signs[op], value: Math.round(n * triangleLengthScale) })
+  }
+  if (!bounds.length) return
+  const low = long - short, high = long + short
+  const makesTriangle = (x: number) => low < x && x < high
+  const matches = (x: number) => bounds.every(({ sign, value }) =>
+    sign === '>' ? x > value : sign === '≥' ? x >= value : sign === '<' ? x < value : x <= value)
+  const cuts = [...new Set([0, low, high, ...bounds.map(b => b.value).filter(x => x > 0)])].sort((a, b) => a - b)
+  const candidates = [...examples, ...cuts.slice(1), ...cuts.map((n, i) =>
+    i + 1 < cuts.length ? (n + cuts[i + 1]) / 2 : n + triangleLengthScale)]
+  const premise = candidates.filter(matches)
+  if (!premise.length && direction === 'sufficient') {
+    return '没有正的边长能满足这个前提，所以找不到满足前提的反例，也不能用它选出一条边。'
+  }
+  const outside = premise.find(x => !makesTriangle(x))
+  const missing = candidates.find(x => makesTriangle(x) && !matches(x))
+  const show = (n: number) => String(n / triangleLengthScale)
+  const statement = (x: string) => bounds.map(b => x + ' ' + b.sign + ' ' + show(b.value)).join('$ 且 $')
+  const condition = '$' + statement('x') + '$'
+  const limits = '$' + show(low) + ' < x < ' + show(high) + '$'
+  const take = (x: number) => '取 $x = ' + show(x) + '$（' + unit + '）'
+  if (direction !== 'necessary' && outside !== undefined) {
+    const [a, b, c] = [short, long, outside].sort((x, y) => x - y)
+    const sum = show(a) + ' + ' + show(b) + ' = ' + show(a + b)
+    const why = a + b === c ? '$，只能排成一条直线' : ' < ' + show(c) + '$，两根拉直也够不到'
+    return condition + (missing === undefined ? ' 是必要条件，这一点对。但只看这一条还不够。' : ' 还不够。')
+      + take(outside) + '，满足 $' + statement(show(outside)) + '$，但 $' + sum + why + '，不能围成三角形。'
+  }
+  if (direction !== 'sufficient' && missing !== undefined) {
+    return take(missing) + '，在 ' + limits + ' 这个范围里，能围成三角形，却不满足 ' + condition + '。所以这个条件并非必需。'
+  }
+  if (direction === 'equivalent') return '在正长度中，' + condition + ' 与能围成三角形的范围 ' + limits + ' 完全一致。'
+  return direction === 'necessary' ? '这个必要条件成立。能围成三角形就有 ' + limits + '，因此一定满足 ' + condition + '。'
+    : '对正长度来说，' + condition + ' 足以保证第三边落在 ' + limits + ' 内，可以围成三角形。'
+}
+
 // All numbers are scaled integers. The unknown side can be either the longest
 // or the shortest. Bind both inequalities to the same pair, in either order.
-function sideInterval(a: number, b: number, unit: string) {
+function sideInterval(a: number, b: number, unit: string, examples: readonly number[] = []) {
   const [short, long] = a <= b ? [a, b] : [b, a]
   const show = (n: number) => String(n / triangleLengthScale)
   const low = show(long - short), high = show(long + short)
@@ -205,12 +255,16 @@ function sideInterval(a: number, b: number, unit: string) {
     : '取 ' + low + ' 时，' + show(short) + ' + ' + low + ' = ' + show(long) + '，只能排成一条直线。'
   const atHigh = '取 ' + high + ' 时，' + show(short) + ' + ' + show(long) + ' = ' + high + '，也围不出面积。'
   const endpoints = atLow + atHigh
+  const upper = 'x < ' + high + ' 已排除 ' + high + '，不能拿它当反例。'
+  const boundary = short === long ? '正边长自动大于零，满足上限就够了。'
+    : '只满足其中一个不等式不能保证成形。' + upper + '反例可取 ' + low + '。反过来，x > ' + low + ' 排除了 ' + low + '，反例可取 ' + high + '。'
   const min = Math.floor((long - short) / triangleLengthScale) + 1
   const max = Math.ceil((long + short) / triangleLengthScale) - 1
   return {
     label: '固定两边 ' + fixed,
     fact: '两边固定为 ' + fixed + ' 时，第三边 x（' + unit + '）的完整充要条件是 ' + limits
-      + '。只满足其中一个不等式不能保证成形。下限是两边之差，上限是两边之和，均不能取等号。' + endpoints,
+      + '。下限是两边之差，上限是两边之和，均不能取等号。' + endpoints + boundary,
+    checkClaim(claim: unknown) { return checkSideClaim(claim, short, long, unit, examples) },
     explanation: '固定的两条边是 ' + fixed + '。第三边太短，和短边接起来就够不到长边。太长，另外两条边又够不到它。所以它要比两边之差长，比两边之和短，满足 **$'
       + limits + '$**（' + unit + '）。\n\n' + endpoints,
     checkIntegers(values: readonly number[]) {
@@ -248,7 +302,7 @@ export function triangleRanges(excerpts: string[], userTurns: string[], priorCoa
   }
   for (const excerpt of excerpts) {
     const source = printedTriangleMeasurements(excerpt)
-    if (source) add(sideInterval(source.lengths[0], source.lengths[1], source.unit))
+    if (source) add(sideInterval(source.lengths[0], source.lengths[1], source.unit, source.lengths.slice(2)))
   }
   return [...ranges.values()].slice(0, 8)
 }
