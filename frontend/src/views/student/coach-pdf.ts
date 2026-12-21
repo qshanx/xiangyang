@@ -94,7 +94,7 @@ export function citationPdf(source: LearningSourceCitation): Attachment {
     url: `/student/coach-pdfs/book-${doc}-${source.documentVersionId}-${hash}#page=${source.pageStart}` }
 }
 
-async function fetchPdfInfo(base: string, signal: AbortSignal) {
+export async function fetchPdfInfo(base: string, signal: AbortSignal) {
   if (!pdfUrl.test(base)) throw Error('PDF 不可用')
   const response = await request.get(base + '/info', { signal })
   if (!Number.isSafeInteger(response.data?.pages) || response.data.pages < 1) throw Error('页码不可用')
@@ -143,7 +143,15 @@ type Reading = {
   highlight?: { base: string; page: number; box: number[] }
 }
 const prefix = 'coach-pdf-view:'
+let bookmarkOwner = coachAgentDraftActor()
 subscribeSessionEpoch(() => {
+  try {
+    if (bookmarkOwner) {
+      const ownBooks = prefix + bookmarkOwner + ':book:'
+      for (const key of Object.keys(localStorage)) if (key.startsWith(ownBooks)) localStorage.removeItem(key)
+    }
+  } catch { /* Storage may be unavailable. */ }
+  bookmarkOwner = coachAgentDraftActor()
   try {
     for (const key of Object.keys(sessionStorage)) if (key.startsWith(prefix)) sessionStorage.removeItem(key)
   } catch { /* Private browsing may disable storage. */ }
@@ -218,12 +226,24 @@ export function useCoachPdf(sessionId: () => number | null) {
   function key(id: number) { return prefix + coachAgentDraftActor() + ':' + id }
   // Across conversations keep coordinates only for the exact same platform
   // edition. Never carry a personal attachment, box or question scope forward.
-  const bookmark = (base: string) => prefix + coachAgentDraftActor() + ':book:' + base
+  const owner = coachAgentDraftActor()
+  bookmarkOwner = owner
+  const bookmark = (base: string) => prefix + owner + ':book:' + base
+  // Only authorized platform editions can share coordinates across tabs.
+  // Keep personal files, drafts, selection boxes and chat state tab-local.
+  function sharedBookmarks() {
+    return owner?.endsWith(':student') && owner === coachAgentDraftActor()
+  }
   function lastPosition(file: Attachment): ReadingPosition | undefined {
     const loc = pdfLocation(file)
     if (!loc?.base.includes('/book-')) return
     try {
-      const saved = JSON.parse(sessionStorage.getItem(bookmark(loc.base)) || 'null')
+      const key = bookmark(loc.base)
+      let raw = sessionStorage.getItem(key)
+      if (sharedBookmarks()) {
+        try { raw = localStorage.getItem(key) ?? raw } catch { /* Keep this tab's last position. */ }
+      }
+      const saved = JSON.parse(raw || 'null')
       if (saved && validPosition(saved)) {
         const { page, zoom, top, left, width } = saved
         return { page, zoom, top, left, width }
@@ -236,11 +256,29 @@ export function useCoachPdf(sessionId: () => number | null) {
     const loc = pdfLocation(view.file)
     if (view.opened && view.position.pageState === 'ready' && loc?.base.includes('/book-')) {
       const { page, zoom, top, left, width } = view.position
-      try { sessionStorage.setItem(bookmark(loc.base), JSON.stringify({ page, zoom, top, left, width })) } catch { /* memory only */ }
+      const key = bookmark(loc.base)
+      const position = JSON.stringify({ page, zoom, top, left, width })
+      try {
+        if (sharedBookmarks()) localStorage.setItem(key, position)
+        else sessionStorage.setItem(key, position)
+      } catch {
+        try { localStorage.removeItem(key) } catch { /* Storage may be unavailable. */ }
+        try { sessionStorage.setItem(key, position) } catch { /* memory only */ }
+      }
     }
     if (!id) return
-    drafts.set(id, view)
-    try { sessionStorage.setItem(key(id), JSON.stringify({ url: view.file.url, ...view.position })) } catch { /* keep in tab */ }
+    let position = view.position
+    if (position.pageState && position.pageState !== 'ready') {
+      const prior = drafts.get(id)
+      if (!prior || !loc?.whole || pdfLocation(prior.file)?.base !== loc.base) return
+      if (prior.file.url === view.file.url && prior.position.follow === position.follow) return
+      // Turning the page clears an old selection even if the new page fails.
+      // Keep the last readable coordinates and apply only the new question scope.
+      position = { ...prior.position, follow: position.follow }
+    }
+    // update() replaces the live file and position before the next page is ready.
+    drafts.set(id, { ...view, position })
+    try { sessionStorage.setItem(key(id), JSON.stringify({ url: view.file.url, ...position })) } catch { /* keep in tab */ }
   }
   // Warm just the inventory after a successful single-book selection.
   // The page endpoint and every message independently authorize the edition.
@@ -333,8 +371,9 @@ export function useCoachPdf(sessionId: () => number | null) {
     // Visiting a citation is navigation, not a request to lock future questions.
     const target = { ...file, url: loc.base }
     const files = view?.files.some(item => pdfLocation(item)?.base === loc.base) ? view.files : [target]
+    // Keep the last readable position until the reader confirms the cited page.
     pin(target, true, files, {
-      page: loc.page, zoom: sameFile ? view.position.zoom : 100, width: view?.position.width,
+      page: loc.page, pageState: 'loading', zoom: sameFile ? view.position.zoom : 100, width: view?.position.width,
       follow: sameFile ? view.position.follow : true, top: 0, left: 0,
     })
     if (reading.value) reading.value.highlight = highlight

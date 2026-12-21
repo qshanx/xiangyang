@@ -1,8 +1,8 @@
 import { isAxiosError } from 'axios'
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowReactive, watch, type Ref } from 'vue'
-import { readPdfImage } from './coach-pdf'
+import { fetchPdfInfo, readPdfImage } from './coach-pdf'
 
-type Sheet = { controller: AbortController; url?: string; ready?: boolean; error?: string }
+type Sheet = { controller: AbortController; url?: string; ready?: boolean; error?: string; limit?: number }
 
 // Keep dimensions after evicting images, so measured pages do not change the scroll range.
 export function usePdfPages(base: Ref<string>, visible: Ref<boolean>, zoom: Ref<number>, page: Ref<number>,
@@ -97,6 +97,17 @@ export function usePdfPages(base: Ref<string>, visible: Ref<boolean>, zoom: Ref<
       }
     } catch (error) {
       if (!current()) return
+      // An early jump can precede the first page-count header. Check only
+      // rejected jumps, and never let a late metadata reply change navigation.
+      if (!pages.value && n > 1 && isAxiosError(error) && error.response?.status === 400) {
+        const info = await fetchPdfInfo(source, controller.signal).catch(() => undefined)
+        if (!current()) return
+        if (info && n > info.pages) {
+          images.set(n, { controller, limit: info.pages, error: '这份 PDF 共 ' + info.pages + ' 页。' })
+          publish()
+          return
+        }
+      }
       if (isAxiosError(error) && [401, 403, 404].includes(error.response?.status ?? 0)) {
         clearImages()
         images.set(page.value, { controller, error: '暂时无法读取这份 PDF' })
@@ -254,5 +265,6 @@ export function usePdfPages(base: Ref<string>, visible: Ref<boolean>, zoom: Ref<
     observer.disconnect()
     clearImages()
   })
-  return { viewport, pages, ready, windowPages, stackStyle, reset, go, onScroll, retry, settle, position, reveal }
+  const pageCount = computed(() => pages.value || images.get(page.value)?.limit || 0)
+  return { viewport, pages: pageCount, ready, windowPages, stackStyle, reset, go, onScroll, retry, settle, position, reveal }
 }
