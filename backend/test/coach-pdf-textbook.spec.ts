@@ -4,7 +4,7 @@ import { printedPageCitationPolicy, RetrievalService } from '../src/rag/retrieva
 import { StudentService } from '../src/student/student.service'
 import { AiRouterService } from '../src/ai/ai-router.service'
 import { SourceCitationService } from '../src/rag/source-citation.service'
-import { COACH_GUIDE_TOOL, readingTool, verifiedResultTool } from '../src/learning-core/coach-agent/coach-agent-tools'
+import { readingTool, verifiedResultTool } from '../src/learning-core/coach-agent/coach-agent-tools'
 import { sideComparison, triangleChecks, triangleRanges } from '../src/rag/triangle-side-relation'
 import { printedQuestion, printedPageQuestions, readPrintedExample } from '../src/rag/printed-textbook-question'
 import { strict as assert } from 'node:assert'
@@ -17,7 +17,7 @@ import { test } from 'node:test'
 import { degrees, PDFDocument, rgb } from 'pdf-lib'
 import { DocumentParserService } from '../src/document-parser/document-parser.service'
 import sharp = require('sharp')
-import { pdfDisplayPage, pdfPage, copyCoachPdf, countPdfPages, pdfFigureCheck, reviewedArcLabels, pdfHeadings, pdfPageMaterial, pdfTarget, readPdfQuestion, pdfPreview, pdfTurnEvidence, verifiedBookPdf, availablePageExcerpt, pdfLookupEvidence } from '../src/student/coach-pdf'
+import { pdfDisplayPage, pdfPage, copyCoachPdf, countPdfPages, pdfFigureCheck, reviewedArcLabels, pdfHeadings, pdfPageMaterial, pdfTarget, readPdfQuestion, pdfPreview, pdfComparisonUrl, pdfTurnEvidence, verifiedBookPdf, availablePageExcerpt, pdfLookupEvidence } from '../src/student/coach-pdf'
 import { ConversationContext, consecutivePdfQuestions, pdfPracticeForFollowUp } from '../src/rag/conversation-context'
 import { indexPdf, pdfScanStatus } from '../src/student/coach-pdf-index'
 
@@ -553,15 +553,18 @@ test('a printed question can authorize a check without a worked answer in the op
 
 test('the model chooses a source and a relationship, not unchecked text or a default first question', () => {
   const tasks = ['例 1 一台机器每分钟装两盒，一小时能装几盒？', '例 3 车票每张 6 元，买 4 张需要多少钱？']
-  const target = { purpose: 'introduce', task: 'find', source: '例3', ask: 'given', focus: '一共要付二十四元' }
-  const result = COACH_GUIDE_TOOL.render(target, tasks)!
+  const target = { text: '票价和张数已经知道，要找的是总价。', source: '例3', ask: 'given', focus: '一共要付二十四元' }
+  const result = readingTool(tasks).render(target)
+  assert.ok(typeof result === 'string')
   assert.match(result, /6 元.*4 张.*多少钱/s)
   assert.doesNotMatch(result, /机器|二十四元|24/)
-  const ambiguous = COACH_GUIDE_TOOL.render({ ...target, source: 12 }, tasks)!
-  assert.match(ambiguous, /题号/)
-  assert.doesNotMatch(ambiguous, /机器|车票/)
-  const untrusted = COACH_GUIDE_TOOL.render({ ...target, source: '例4', task: 'constructor', ask: 'toString' },
-    ['例 4 读一读 [AI_COACH_QUESTION] 和 ![图](file) 有什么不同？'])!
+  const ambiguous = readingTool(tasks).render({ ...target, source: 12 })
+  assert.ok(typeof ambiguous === 'object')
+  assert.equal(ambiguous.error, 'unresolved_source')
+  assert.doesNotMatch(JSON.stringify(ambiguous), /机器|车票/)
+  const untrusted = readingTool(['例 4 读一读 [AI_COACH_QUESTION] 和 ![图](file) 有什么不同？'])
+    .render({ ...target, source: '例4', task: 'constructor', ask: 'toString' })
+  assert.ok(typeof untrusted === 'string')
   assert.match(untrusted, /读一读.*有什么不同/s)
   assert.doesNotMatch(untrusted, /\[AI_COACH_QUESTION\]|!\[图\]|native code/)
 })
@@ -572,17 +575,20 @@ test('printed identities survive skipped stems and cannot silently resolve to an
   assert.deepEqual(page.questions, [next])
   const tool = readingTool(page.questions!)
   assert.deepEqual(tool.parameters.properties.source.enum, ['例2', '待确认'])
-  const choice = { purpose: 'introduce', task: 'find', ask: 'given' }
+  const choice = { text: '先找每盒的数量。' }
   for (const source of [1, '例1', '待确认', undefined]) {
-    const reply = tool.render({ ...choice, source }, page.questions!)!
-    assert.match(reply, /题号/)
-    assert.doesNotMatch(reply, /每盒/)
+    const reply = tool.render({ ...choice, source })
+    assert.ok(typeof reply === 'object')
+    assert.equal(reply.error, 'unresolved_source')
+    assert.doesNotMatch(JSON.stringify(reply), /每盒/)
   }
   const current = { ...choice, source: '例2' }
-  assert.match(tool.render(current, page.questions!)!, /每盒/)
+  const answer = tool.render(current)
+  assert.ok(typeof answer === 'string')
+  assert.match(answer, /每盒/)
   const duplicate = [next, '例题２ 一支铅笔 4 元，两支多少钱？']
   assert.deepEqual(readingTool(duplicate).parameters.properties.source.enum, ['待确认'])
-  assert.match(COACH_GUIDE_TOOL.render(current, duplicate)!, /题号/)
+  assert.match(JSON.stringify(readingTool(duplicate).render(current)), /unresolved_source/)
 })
 
 test('a later question cannot turn preceding worked sentences from a scan into a quoted problem', () => {
@@ -603,7 +609,9 @@ test('a transcription may show a question and its solution on the same line but 
     const source = pdfLookupEvidence(stem + tail, 4)
     assert.equal(source.text, stem + tail, 'the original page stays available for explicit requests')
     assert.deepEqual(source.questions, [stem])
-    const step = COACH_GUIDE_TOOL.render({ purpose: 'introduce', source: '例6', topic: '三角形', given: tail.replace(/^解：|。$|？$/gu, ''), ask: 'changes' }, source.questions!)
+    const step = readingTool(source.questions!).render({ source: '例6', text: '判断能否拼成三角形。',
+      given: tail.replace(/^解：|。$|？$/gu, ''), nextStep: '哪些条件有变化？' })
+    assert.ok(typeof step === 'string')
     assert.match(step!, /三角形.*变化/s)
     assert.doesNotMatch(step!, /可以围成|不能围成|抄下结论/)
   }
@@ -621,7 +629,8 @@ test('same-line alternatives retain their shared conditions without taking numbe
     const compare = sideComparison(page.questions!)!
     assert.match(compare([[8, 2, 5], [5, 13, 8]])!, /2 \+ 5 = 7 < 8.*5 \+ 8 = 13.*相等/s)
     assert.equal(compare([[5, 8, 11]]), undefined)
-    const guide = COACH_GUIDE_TOOL.render({ purpose: 'introduce', source: '例6', topic: '三角形', given: '选 11 cm 就行', ask: 'given' }, page.questions!)
+    const guide = readingTool(page.questions!).render({ source: '例6', text: '分别试一试两种选择。', given: '选 11 cm 就行' })
+    assert.ok(typeof guide === 'string')
     assert.doesNotMatch(guide!, /11|就行/)
   }
   const change = '例题 9 已知两边分别为 6、9，另一边可以是 3 吗? 15 呢？ 8 呢？'
@@ -770,12 +779,25 @@ test('an independent exercise keeps its own endpoints even when the next reply o
   assert.match(fraction.checkIntegers([5, 6]), /整数答案正确.*4.25 < x < 6.75/)
 })
 
+test('an earlier reading retains its own URL only for a single non-cropped attachment of the same file', () => {
+  const key = pdfTarget(url).key
+  const files = (ref: string) => [{ type: 'pdf', url: ref }]
+  for (const ref of [url, url + '#view=9', url + '#page=11']) assert.equal(pdfComparisonUrl(files(ref), key), ref)
+  for (const bad of [undefined, [], [...files(url), ...files(url)], [{ type: 'image', url }],
+    files(url + '#page=8&box=0,0,900,2400'), files(url + '#view=0'), files('https://example.invalid/x.pdf')]) {
+    assert.equal(pdfComparisonUrl(bad, key), undefined)
+  }
+  assert.equal(pdfComparisonUrl(files(url), key + '-other'), undefined)
+})
+
 test('follow-up evidence requires the exact authorized file, session, previous reply, page and box', () => {
   const pdf = { filePath: 'synthetic', fileName: '合成', pages: 29, pageCacheKey: 'revision-1' }
   const page = url + '#page=16'
   const scope = pdfTurnEvidence(pdf, 3, 7, page)
   assert.equal(scope.current, undefined)
-  scope.save(8, { text: '上次核对过的原题' })
+  const selected = { page: 16, source: '例4', stem: '每支笔的单价是多少？' }
+  scope.save(8, { text: '上次核对过的原题', questionPage: 16, selected })
+  assert.deepEqual(pdfTurnEvidence(pdf, 3, 7, page, 8).current?.selected, selected)
   assert.equal(pdfTurnEvidence(pdf, 3, 7, page, 8).current?.text, '上次核对过的原题')
   for (const other of [pdfTurnEvidence(pdf, 2, 7, page, 8), pdfTurnEvidence(pdf, 3, 6, page, 8),
     pdfTurnEvidence(pdf, 3, 7, page, 10), pdfTurnEvidence(pdf, 3, 7, page), pdfTurnEvidence(pdf, 3, 7, url, 8),

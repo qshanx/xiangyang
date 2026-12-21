@@ -226,18 +226,25 @@ export async function verifyCoachPdf(input: {
         assert.ok(request.tools.some(t => t.function.name === 'read_attached_pdf'))
         if (!compare) {
           const guide = request.tools.find(item => item.function.name === 'guide_problem')!
-          if (connecting) assert.deepEqual((guide.function.parameters as any).properties.link.required, ['commonTask', 'change', 'nextStep'])
+          const fields = guide.function.parameters as any
+          assert.deepEqual(fields.required, ['source', 'text'])
+          assert.equal(fields.properties.link, undefined)
+          if (connecting) {
+            assert.match(fields.properties.previous.description, /第 4 页例6.*"5".*"8".*"2".*"13"/)
+            assert.ok(request.messages.some(m => m.role === 'user' && questionText(m.content).includes(introduction)))
+            assert.ok(request.messages.some(m => m.role === 'assistant' && questionText(m.content).includes('两根木棒的长度不变')))
+          }
           assert.deepEqual((guide.function.parameters as any).properties.source.enum, [connecting ? '例9' : '例6', '待确认'])
         }
         if (!connecting) assert.match(last, /例 6 两根木棒长 5 cm 和 8 cm/)
         assert.doesNotMatch(String(request.messages[0].content), /第三根选较短|第三根选较长/)
         const input = compare ? { groups: [[8, 2, 5], [13, 5, 8]], reason: unchecked }
           : connecting
-            ? { purpose: 'connect', source: '例9', focus: '能否组成三角形', solution: unchecked,
-              link: { commonTask: '两题都要判断能不能围成三角形，关键是较短的两段接起来能不能超过最长的一段。',
-                change: '上一题要分别试两种长度的第三根木棒，这次三条细绳的长度都已经给定。',
-                nextStep: '这三条细绳里，你会先挑出哪两条短的？' } }
-            : { purpose: 'introduce', source: '例6', task: 'alternatives', focus: '围成三角形', ask: 'changes', solution: unchecked }
+            ? { source: '例9', solution: unchecked,
+              previous: '上一题固定了 5 cm 和 8 cm 两根木棒，要分别试两种长度的第三根。',
+              text: '两题都要判断能不能围成三角形，关键是较短的两段接起来能不能超过最长的一段。这次三条细绳的长度都已经给定。你会先挑出哪两条短的？' }
+            : { source: '例6', text: '两根木棒的长度不变，换一换第三根，分别判断能不能围成三角形。',
+              nextStep: '你想先试哪一根？', solution: unchecked }
         const args = JSON.stringify(input)
         yield { content: '', toolCallDeltas: [{ index: 0, id: 'action-' + claims.length, function: { name: tool, arguments: args.slice(0, 5) } }] }
         yield { content: unchecked, toolCallDeltas: [{ index: 0, function: { arguments: args.slice(5) } }], finishReason: 'tool_calls' }
@@ -1343,21 +1350,21 @@ export async function verifyCoachPdf(input: {
     assert.equal(claims.length, beforeGuidance + 3, 'one explicit source request and one grounded reply')
     const compared = await readFrom(explainCases, 4)
     assert.equal(claims.length, beforeGuidance + 4)
-    assert.deepEqual([firstStep.startsWith('这道题'), related.includes('上一题'),
+    assert.deepEqual([firstStep.startsWith('两根木棒的长度不变'), related.includes('上一题'),
       compared.includes('2 + 5 = 7 < 8'), compared.includes('5 + 8 = 13'),
       compared.includes('恰好相等'), compared.includes('小于 13')], [true, true, true, true, true, false],
       JSON.stringify({ firstStep, related, compared }))
     // Verify all visible paragraphs. The open question “能不能围成” itself
     // contains “不能围成”, so a substring check would reject the question.
     assert.deepEqual(firstStep.split('\n\n'), [
-      '这道题要你换着条件，分别判断能不能围成三角形。',
+      '两根木棒的长度不变，换一换第三根，分别判断能不能围成三角形。',
       '“两根木棒长 5 cm 和 8 cm，第三根选 2 cm 或 13 cm，能围成三角形吗？”',
-      '哪些条件保持不变，变化的是哪一个？',
+      '你想先试哪一根？',
     ])
     assert.deepEqual(related.split('\n\n'), [
-      '两题都要判断能不能围成三角形，关键是较短的两段接起来能不能超过最长的一段。上一题要分别试两种长度的第三根木棒，这次三条细绳的长度都已经给定。',
+      '上一题固定了 5 cm 和 8 cm 两根木棒，要分别试两种长度的第三根。',
+      '两题都要判断能不能围成三角形，关键是较短的两段接起来能不能超过最长的一段。这次三条细绳的长度都已经给定。你会先挑出哪两条短的？',
       '“三条细绳长 7 cm、11 cm、15 cm，能围成三角形吗？”',
-      '这三条细绳里，你会先挑出哪两条短的？',
     ])
     const saved = await db.chatMessage.findMany({ where: { sessionId: reportSession.id, role: 'assistant' }, orderBy: { sequence: 'desc' }, take: 3 })
     assert.deepEqual(saved.map(m => m.content), [compared, related, firstStep])
@@ -1367,8 +1374,9 @@ export async function verifyCoachPdf(input: {
       text: el.innerText, eq: Array.from(el.querySelectorAll('.katex annotation')).map(e => e.textContent),
     })))
     assert.match(refreshed[0].text, /分别判断.*5 cm 和 8 cm/s)
-    assert.match(refreshed[1].text, /判断能不能围成三角形.*较短的两段.*超过最长.*上一题.*分别试两种长度的第三根木棒.*三条细绳的长度都已经给定.*7 cm、11 cm、15 cm.*挑出哪两条短的/s)
-    assert.doesNotMatch(refreshed[1].text, /第三根选|一个新情境|5 cm 和 8 cm|[+=<>]/)
+    assert.match(refreshed[1].text, /上一题固定了 5 cm 和 8 cm.*分别试两种长度.*判断能不能围成三角形.*较短的两段.*超过最长.*三条细绳的长度都已经给定.*挑出哪两条短的.*7 cm、11 cm、15 cm/s)
+    assert.equal(refreshed[1].text.split('5 cm 和 8 cm').length, 2, 'the old values belong only in the previous comparison')
+    assert.doesNotMatch(refreshed[1].text, /第三根选|一个新情境|哪道题对照|[+=<>]/)
     assert.ok(refreshed[2].eq.includes('5 + 8 = 13') && refreshed[2].eq.includes('2 + 5 = 7 < 8'))
     assert.doesNotMatch(JSON.stringify(refreshed), /两个结果|小于 13|guide_problem|compare_triangle_sides/)
     await shot('guided')
