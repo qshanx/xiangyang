@@ -206,14 +206,14 @@ export async function verifyCoachPdf(input: {
           assert.match(last, /发送时可见 PDF 第 5 页/)
           assert.ok(request.messages.some(m => m.role === 'assistant' && questionText(m.content).includes('第三根选')))
           const end = request.messages.at(-1)!
-          if (end.role === 'user') {
+          if (end.role === 'user' && !last.includes(nextExercise)) {
             assert.doesNotMatch(last, /第三根选/)
             yield { content: '', toolCallDeltas: [{ index: 0, id: 'read-next', function: {
               name: 'read_attached_pdf', arguments: JSON.stringify({ query: '看一下眼前这道练习的条件' }),
             } }], finishReason: 'tool_calls' }
             return
           }
-          assert.equal(end.role, 'tool')
+          assert.equal(end.role, readingNextExercise ? 'tool' : 'user')
           assert.ok(questionText(end.content).includes(nextExercise))
         }
         const tool = compare ? 'compare_triangle_sides' : 'guide_problem'
@@ -1380,6 +1380,46 @@ export async function verifyCoachPdf(input: {
     assert.ok(refreshed[2].eq.includes('5 + 8 = 13') && refreshed[2].eq.includes('2 + 5 = 7 < 8'))
     assert.doesNotMatch(JSON.stringify(refreshed), /两个结果|小于 13|guide_problem|compare_triangle_sides/)
     await shot('guided')
+    // The same pages are now available before the agent's first call. Neither a
+    // #view hint nor a previous citation can stand in for a selected question.
+    checkpoint = 'follow the visible page with a warm source'
+    if (!await page.$('.pdf-reader')) await open()
+    const beforeRevisit = { calls: claims.length, images: recognized.length }
+    assert.equal(await fromReader(introduction, 4), firstStep)
+    assert.equal(await fromReader(connection, 5), related)
+    assert.equal(claims.length, beforeRevisit.calls + 2)
+    assert.equal(recognized.length, beforeRevisit.images)
+    const sent = doneStreams.length
+    const jump = async (position: number, n: number) => {
+      checkpoint = 'follow answer citation to its own page ' + n
+      const rows = await page.$$('.message-row.assistant')
+      const row = rows.at(position)!
+      const links = await row.$$('.pdf-source-link')
+      assert.equal(links.length, 1)
+      assert.ok((await links[0].evaluate((el: HTMLElement) => el.innerText)).includes('第 ' + n + ' 页'))
+      await links[0].click()
+      await page.waitForFunction((n: number) => {
+        const page = document.querySelector<HTMLImageElement>('.pdf-paper.ready[data-page="' + n + '"] img')
+        const view = document.querySelector('.pdf-viewport')?.getBoundingClientRect()
+        if (!page?.naturalWidth || !view) return false
+        const rect = page.getBoundingClientRect()
+        return document.querySelector<HTMLInputElement>('[aria-label="PDF 页码"]')?.value === String(n)
+          && rect.top < view.bottom && rect.bottom > view.top
+      }, {}, n)
+      assert.equal(doneStreams.length, sent)
+      assert.equal(claims.length, beforeRevisit.calls + 2)
+    }
+    await shot('direct')
+    await close()
+    await shot('direct-closed')
+    await jump(-1, 5)
+    await shot('direct-open')
+    await jump(-2, 4)
+    await shot('direct-first')
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.waitForFunction(() => Array.from(document.querySelectorAll('.message-row.assistant')).at(-1)?.textContent?.includes('挑出哪两条短的'))
+    await jump(-1, 5)
+    await shot('direct-restored')
     for (const request of claims) {
       const system = String(request.messages[0].content)
       assert.match(system, /学生想了解题意时，只说清已知条件/)
@@ -1387,7 +1427,7 @@ export async function verifyCoachPdf(input: {
       assert.match(system, /独立练习换一组没出现过的条件/)
       assert.match(system, /不附方法提示/)
     }
-    const proof = { firstStep, related, compared, browser: await browser.version(), model: 'synthetic-agent', matchedUpload: true, delayMs, refusedCorruptCopy: true, independentStemOnly: true, checkedRebuttal: objection, restoredMath: rendered.math, changedBytesUploaded: true, agentTurns: claims.length, graded, keptInstruction, recognized, whole, cropped,
+    const proof = { firstStep, related, compared, direct: { pages: [5, 4, 5], calls: claims.length - beforeRevisit.calls, images: recognized.length - beforeRevisit.images }, browser: await browser.version(), model: 'synthetic-agent', matchedUpload: true, delayMs, refusedCorruptCopy: true, independentStemOnly: true, checkedRebuttal: objection, restoredMath: rendered.math, changedBytesUploaded: true, agentTurns: claims.length, graded, keptInstruction, recognized, whole, cropped,
       faults, expectedMissingPage: true, unexpectedFailures: wireFailures.length - 1, scopes: claims.map(r => ({ withPdf: JSON.stringify(r.messages.at(-1)?.content).includes('PDF 学习材料'),
         tools: r.tools?.map(tool => tool.function.name), messages: r.messages.length })) }
     await writeFile(join(output, 'pdf-result.json'), JSON.stringify(proof, null, 2))

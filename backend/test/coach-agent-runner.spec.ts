@@ -168,6 +168,96 @@ test('a page turn preserves the coach’s explanation with a verified earlier va
   assert.deepEqual(fake.requests[0].messages, messages)
 })
 
+test('verified page and exercise labels are references, never extra quantities or another inference', async () => {
+  const previous = { source: '例4', page: 11, stem: '长 12 米、宽 7 米的木板面积是多少？' }
+  const questions = ['练习\n6. 长 15 米、宽 9 米的布，面积是多少？']
+  const earlier = '第 11 页的例 4 里，木板宽 7 米。'
+  const text = '这道题和例4都求长方形的面积。第12页练习6改成了长 15 米、宽 9 米的布。你先找找哪条边是宽？'
+  const reply = { source: '练习6', previous: earlier, text }
+  const corrected = { source: '练习6', text: '两题都求长方形的面积。这次求布的面积。' }
+  const problem = { questions, page: 12, previous }
+  const fake = scripted([callEvents('guide_problem', reply), callEvents('guide_problem', corrected, 'rewrite')])
+  const events = await collect(new CoachAgentRunner(fake.port).run({
+    ...input(async () => assert.fail('the two questions are already present')), problemStep: () => problem,
+    messages: [{ role: 'assistant', content: previous.stem }, { role: 'user', content: '这次有什么变化？' }],
+  }))
+  const last = events.at(-1)!
+  assert.ok(last.type === 'completed')
+  assert.equal(fake.requests.length, 1, JSON.stringify(fake.requests[1]?.messages.at(-1)))
+  assert.deepEqual(last.content.split('\n\n'), [earlier, text, '“长 15 米、宽 9 米的布，面积是多少？”'])
+  assert.equal(events.filter(e => e.type === 'text_delta').map(e => e.text).join(''), last.content)
+  const guide = readingTool(questions, previous, undefined, 12)
+  assert.equal(guide.render({ ...reply, source: '练习 ６' }), last.content)
+  for (const ref of ['第12页（练习6）', '例4（第11页）', '第12页和例4相比', '练习6和例4都要求面积', '练习6的宽是 9 米',
+    '例4在第11页', '第12页上面的练习6', '例4和第12页相比', '第12页给了布的尺寸。例4讲的是木板',
+    '第12页给了布的尺寸，例4讲的是木板', '例4讲的是木板，第12页的练习6讲的是布',
+    '第12页给了布的尺寸，例4（第11页）讲的是木板']) {
+    const advice = ref + '，两题都要用长和宽。'
+    assert.ok(String(guide.render({ ...reply, text: advice })).includes(advice), ref)
+  }
+  for (const wrong of ['第12页的例4。', '第12页，例4。', '例4，第12页。', '第11页练习6。', '第12页（例4）求布的面积。', '例4（第12页）求面积。',
+    '例4在第12页，都是求面积。', '第12页上面的例4要求面积。', '练习6的题目印在第11页。', '第11页展示的练习6要求面积。',
+    '例4.9。', '练习6的宽是 6 米。', '例4和这道题都是宽 7 米。', '新布长 11 米。',
+    '这是例9。', '去看第15页。', '例4用 15 + 9。']) {
+    assert.match(JSON.stringify(guide.render({ ...reply, text: wrong })), /unverified_explanation/)
+  }
+})
+
+test('ordinary quantities are not printed identifiers, even when a number matches the heading', () => {
+  const ratio = readingTool(['例 4 画纸宽 9 厘米，长 12 厘米，面积是多少？'])
+  assert.match(JSON.stringify(ratio.render({ source: '例4', text: '按比例4比9缩小。' })), /unverified_explanation/)
+  const duration = readingTool(['练习\n6. 小明每天练习 15 分钟，9 天共练习多久？'], undefined, undefined, 12)
+  const explain = (value: number) => duration.render({ source: '练习6', text: '已知他每天练习 ' + value + ' 分钟。' })
+  assert.match(String(explain(15)), /每天练习 15 分钟/)
+  assert.match(JSON.stringify(explain(6)), /unverified_explanation/)
+  // Validate the entire amount, including a decimal whose integer part
+  // happens to be the printed exercise number.
+  for (const value of ['15.5', '6.25']) {
+    const decimal = readingTool(['练习\n6. 小明每天练习 ' + value + ' 分钟，9 天共练习多久？'])
+    const render = (text: string) => decimal.render({ source: '练习6', text })
+    for (const text of ['已知他每天练习' + value + '分钟。', '已知他每天练习 ' + value + ' 分钟。',
+      '每天练习' + value + ' min。']) {
+      assert.ok(String(render(text)).includes(text), text)
+    }
+    for (const text of ['每天练习6.5分钟。', '每天练习9分钟。', '每天练习' + value + '天。',
+      '已知他每天练习' + value + '小时。', '每天练习' + value + ' sec。']) {
+      assert.match(JSON.stringify(render(text)), /unverified_explanation/, text)
+    }
+  }
+  // A count can share a value with the printed number or a different fact.
+  // The coach can paraphrase the activity, so bind the value to the unit.
+  for (const activity of ['练习', '练习跳绳']) {
+    const counts = readingTool(['练习\n6. 小明每天' + activity + ' 15 次，6 天一共多少次？'], undefined, undefined, 12)
+    for (const text of ['每天练习15次。', '第12页练习6的任务是求总量。', '练习6和前题都要看天数。']) {
+      assert.ok(String(counts.render({ source: '练习6', text })).includes(text))
+    }
+    for (const text of ['已知他每天练习 6 次。', '第12页，练习6次。', '每天练习 15 天。', '已知他每天练习 6 遍。']) {
+      assert.match(JSON.stringify(counts.render({ source: '练习6', text })), /unverified_explanation/)
+    }
+  }
+  // The same printed number can also follow the verb "练习". A different
+  // classifier in the explanation must not turn a count into a citation.
+  for (const id of [6, 8]) {
+    const guide = readingTool(['练习\n' + id + '. 小明每天练习跳绳 15 次，9 天一共多少次？'], undefined, undefined, 12)
+    const source = '练习' + id
+    const render = (text: string) => guide.render({ source, text })
+    for (const unit of ['遍', '下', '轮', '组']) {
+      for (const text of ['已知他每天练习 ' + id + ' ' + unit + '。', '每天练习' + id + unit + '跳绳。',
+        '第12页说他每天练习' + id + unit + '。', '第12页说他每天练习' + id + unit + '跳绳。',
+        '第12页，练习' + id + unit + '就够了。', '第12页，练习' + id + unit + '跳绳。']) {
+        assert.match(JSON.stringify(render(text)), /unverified_explanation/, text)
+      }
+    }
+    for (const text of ['已知他每天练习 15 遍。', source + '的任务是求总量。', '看第12页，' + source + '。',
+      '第12页' + source + '改成了跳绳。', '第12页上面的' + source + '改成了跳绳。', source + '在第12页。']) {
+      assert.ok(String(render(text)).includes(text), text)
+    }
+  }
+  for (const text of ['第12页，练习 6 分钟。', '第12页练习6分钟。', '练习6km。']) {
+    assert.match(JSON.stringify(duration.render({ source: '练习6', text })), /unverified_explanation/)
+  }
+})
+
 test('a first reading keeps the actual teaching words even when they paraphrase the printed task', async () => {
   const text = '这是一张购票单。已经知道每张票的价格和要买的张数，想知道一共要付多少钱。'
   const nextStep = '先看看，哪一个数表示要买的张数？'
@@ -234,8 +324,10 @@ test('a guide reports missing context, incomplete text and unsupported math sepa
   ] as const
   for (const [bad, error] of corrections) {
     const fake = scripted([callEvents('guide_problem', bad), callEvents('guide_problem', supplied, 'new-call')])
+    const retries: string[] = []
     const events = await collect(new CoachAgentRunner(fake.port).run({
       ...input(async () => assert.fail('validation runs before any external tool')), problemStep: () => ({ questions }),
+      onRetry: reason => retries.push(reason),
       messages: [{ role: 'user', content: '看看上一个例子。' }, { role: 'assistant', content: '一支笔卖 36 元。' },
         { role: 'user', content: '这两道题有什么联系？' }],
     }))
@@ -243,6 +335,7 @@ test('a guide reports missing context, incomplete text and unsupported math sepa
     const feedback = fake.requests[1].messages.at(-1)!
     assert.equal(feedback.role, 'tool')
     assert.equal(JSON.parse(String(feedback.content)).error, error)
+    assert.deepEqual(retries, [error === 'unresolved_source' ? 'guideSource' : error === 'missing_explanation' ? 'guideText' : 'guideCheck'])
     const last = events.at(-1)!
     assert.ok(last.type === 'completed')
     assert.deepEqual(last.messages, [{ role: 'assistant', content: last.content }])
