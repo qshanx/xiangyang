@@ -166,6 +166,7 @@ function withoutLocators(text: string, refs: ReadingTarget[]) {
     const at = part.index!
     const gap = text.slice(end, at)
     const paired = lastPage !== undefined && lastPage !== !!page && !separateReferences(gap)
+    const source = heading && printedLabel(heading)
     if (heading) {
       if (words.containing(at)?.index !== at) continue
       // Segment the suffix separately so a number joined to a unit such
@@ -176,10 +177,26 @@ function withoutLocators(text: string, refs: ReadingTarget[]) {
         const amounts = byUnit.get(suffix)
         if (amounts && !amounts.has(heading.replace(/^\D+/u, ''))) return
         if (amounts || unitNames.has(suffix)) continue
+        // 练习 can also be a verb. An unfamiliar word after a number is not
+        // evidence of a printed heading. Keep the number in the math check
+        // unless the reference is coordinated or qualified by a page.
+        if (heading.startsWith('练习') && !listSeparators.has(suffix)) {
+          const rest = tail.slice(suffix.length).trimStart()
+          // A comma can separate two labels, but it cannot make an
+          // ambiguous verb part of a compound page reference.
+          const attached = !gap.trim() || gap.trimEnd().endsWith('的')
+          const pageBefore = paired && attached && /^\p{L}/u.test(rest)
+          const pageAfter = /^第 *\d+ *页/u.test(rest)
+          if (!pageBefore && !pageAfter) {
+            // An ambiguous ordinal may also equal an unrelated quantity
+            // (e.g. a duration). A unit match was already checked above.
+            if (refs.some(ref => ref.source === source)) return
+            continue
+          }
+        }
       }
       if (/^\.\d/u.test(tail)) return
     }
-    const source = heading && printedLabel(heading)
     candidates = (paired ? candidates : refs).filter(ref => page ? String(ref.page) === page : ref.source === source)
     if (!candidates.length) return
     prose += gap + ' '

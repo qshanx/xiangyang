@@ -217,8 +217,26 @@ test('ordinary quantities are not printed identifiers, even when a number matche
     for (const text of ['每天练习15次。', '第12页练习6的任务是求总量。', '练习6和前题都要看天数。']) {
       assert.ok(String(counts.render({ source: '练习6', text })).includes(text))
     }
-    for (const text of ['已知他每天练习 6 次。', '第12页，练习6次。', '每天练习 15 天。']) {
+    for (const text of ['已知他每天练习 6 次。', '第12页，练习6次。', '每天练习 15 天。', '已知他每天练习 6 遍。']) {
       assert.match(JSON.stringify(counts.render({ source: '练习6', text })), /unverified_explanation/)
+    }
+  }
+  // The same printed number can also follow the verb "练习". A different
+  // classifier in the explanation must not turn a count into a citation.
+  for (const id of [6, 8]) {
+    const guide = readingTool(['练习\n' + id + '. 小明每天练习跳绳 15 次，9 天一共多少次？'], undefined, undefined, 12)
+    const source = '练习' + id
+    const render = (text: string) => guide.render({ source, text })
+    for (const unit of ['遍', '下', '轮', '组']) {
+      for (const text of ['已知他每天练习 ' + id + ' ' + unit + '。', '每天练习' + id + unit + '跳绳。',
+        '第12页说他每天练习' + id + unit + '。', '第12页说他每天练习' + id + unit + '跳绳。',
+        '第12页，练习' + id + unit + '就够了。', '第12页，练习' + id + unit + '跳绳。']) {
+        assert.match(JSON.stringify(render(text)), /unverified_explanation/, text)
+      }
+    }
+    for (const text of ['已知他每天练习 15 遍。', source + '的任务是求总量。', '看第12页，' + source + '。',
+      '第12页' + source + '改成了跳绳。', '第12页上面的' + source + '改成了跳绳。', source + '在第12页。']) {
+      assert.ok(String(render(text)).includes(text), text)
     }
   }
   for (const text of ['第12页，练习 6 分钟。', '第12页练习6分钟。', '练习6km。']) {
