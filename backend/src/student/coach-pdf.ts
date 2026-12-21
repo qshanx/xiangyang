@@ -403,7 +403,13 @@ function exampleNumber(line: string) {
 }
 
 function pdfExcerptQuestions(text: string) {
-  return text.split(/\r?\n/u).filter(exampleNumber).slice(0, 8)
+  // OCR and the text layer may run an answer into the same line. Only a
+  // bounded question can be quoted by a teaching action. Keep the original
+  // material intact for an explicit request to examine the full page.
+  return text.split(/\r?\n/u).filter(exampleNumber).flatMap(line => {
+    const stem = /^[^?？:：=]{1,1199}[?？]/u.exec(line)?.[0]
+    return stem ? [stem] : []
+  }).slice(0, 8)
 }
 
 function observedExcerpt(pdf: CoachPdf, page: number, box?: number[]) {

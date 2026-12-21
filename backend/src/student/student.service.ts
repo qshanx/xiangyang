@@ -3,7 +3,7 @@ import { prepareIllustration } from './coach-illustration'
 import { COACH_ILLUSTRATION_TOOL } from '../learning-core/coach-agent/coach-illustration-tool'
 import { attachedPdfPages, bookKey, copyCoachPdf, type CoachPdf, type PdfEvidence, privatePdfDigest, pdfFigureCheck, pdfHeadings, pdfPageMaterial, pdfPrefix, pdfTarget, privatePdf, readPdfQuestion, pdfTurnEvidence, pdfPreview, verifiedBookPdf, availablePageExcerpt, indexedPageEvidence, pdfLookupEvidence } from './coach-pdf'
 import { documentReadPolicies } from '../rag/document-retrieval-policy'
-import { isTriangleSideRelationQuestion, statesTriangleSideRule, triangleBoundary, triangleChecks, triangleRanges } from '../rag/triangle-side-relation'
+import { isTriangleSideRelationQuestion, sideComparison, statesTriangleSideRule, triangleBoundary, triangleChecks, triangleRanges } from '../rag/triangle-side-relation'
 import {
   hasIncorrectLocalV19Arithmetic, hasLocalTextbookSource, isLocalTextbookContextualFollowUp,
   isLocalV19TriangleSideFollowUp, isLocalV19TriangleSideQuestion, localV19TriangleMathFacts,
@@ -19,12 +19,12 @@ import { agentComponentRoutes, componentRules, offersSceneTool, withComponentRul
 import { presentationPlan, TEACHING_PRESENTATION_RULES } from '../rag/teaching-presentation.prompt'
 import { CHAT_COMPLETION_PORT, type ChatCompletionPort, type ChatCompletionMessage, type ChatCompletionRequest } from '../learning-core/ports/chat-completion.port'
 import { CoachAgentRunner } from '../learning-core/coach-agent/coach-agent-runner'
-import { COACH_UI_TOOL, COACH_SEARCH_TOOL, COACH_READING_TOOL, COACH_SCENE_TOOL, COACH_TEXT_TOOL } from '../learning-core/coach-agent/coach-agent-tools'
+import { COACH_UI_TOOL, COACH_SEARCH_TOOL, COACH_READING_TOOL, COACH_SCENE_TOOL, COACH_TEXT_TOOL, COACH_GUIDE_TOOL } from '../learning-core/coach-agent/coach-agent-tools'
 import { modelAgentFingerprint, readVerifiedCoachAgentBinding, sameCoachAgentBinding, type CoachAgentBinding } from '../learning-core/coach-agent/coach-agent-capability'
 import { ChatCompletionError } from '../learning-core/ports/chat-completion.port'
 import { probeCoachAgentCapability } from '../ai-models/coach-agent-capability-probe'
 import { canReuseCoachHistory, coachAgentHistory, coachAgentText, createAgentPresentation, newCoachAgentState, publicCoachAgentMessage, publicCoachAgentUi, readAgentSubmission, readCoachAgentState, restoredCoachTextbook, submissionFingerprint, supportsCoachAgentUi } from './coach-agent-state'
-import { coachModelCitation, coachSelfAssessment, coachMaterialRules, coachTurnGuidance, coachReportTool, missingMaterialAnswer, StudentCoachAgentOwner } from './student-coach-agent'
+import { coachModelCitation, coachSelfAssessment, coachMaterialRules, coachTurnGuidance, coachProblemGuidance, coachReportTool, missingMaterialAnswer, StudentCoachAgentOwner } from './student-coach-agent'
 import { coachReplyVersion, coachUiAnswerableBlocks, coachUiSubmissionAnswers, isCoachUiVersion, type CoachAgentUi, type CoachAgentUiUpdate, type CoachUiInput } from '../learning-core/public/v1/coach-agent-ui'
 import { Injectable, Inject, NotFoundException, BadRequestException, ConflictException, HttpException, Logger, Optional, ServiceUnavailableException } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
@@ -3716,11 +3716,16 @@ async *streamMessage(
     const priorQuestions = pdf?.priorQuestions ?? (example && rows[1]?.role === 'user' ? [rows[1].content] : [])
     // Replace only the evidence when the coach looks something up. An answer
     // may refer to the preceding authorized exercise without restating its data.
+    let problem: { questions: string[]; compare?: ReturnType<typeof sideComparison> } | undefined
     let ranges: ReturnType<typeof triangleRanges> = []
     const calculate = (verified: string[], questions = [dto.content]) => {
       if (submitted) return ''
+      // Only current, source-scoped question bodies can authorize a worked
+      // comparison. A lookup replaces that set, including an empty result.
+      const bodies = pdf ? verified : verified.filter(text => /^\s*例(?:题)?\s*[1-9]\d*/u.test(text))
+      problem = bodies.length ? { questions: bodies, compare: sideComparison(bodies) } : undefined
       ranges = triangleRanges(verified, questions, coachTurn)
-      return triangleChecks(verified, questions, coachTurn)
+      return triangleChecks(verified, questions, coachTurn, !!problem?.compare)
     }
     const arithmetic = excerpts.length || pdf || onDemand ? calculate(excerpts, [dto.content, ...priorQuestions]) : ''
     const checks = arithmetic + (pdf?.figureCheck ?? '')
@@ -3781,15 +3786,17 @@ async *streamMessage(
     // Keep the teaching snapshot immutable. A new revision can lose the optional capability.
     const routedRequest = (request: ChatCompletionRequest): ChatCompletionRequest => {
       const withdrawn = !extra && request.tools?.some(tool => tool.function.name === COACH_SCENE_TOOL.name)
+      const guided = request.tools?.some(tool => tool.function.name === COACH_GUIDE_TOOL.name)
       return {
         ...request, expectedRouteRevision: activeRevision,
-        ...(withdrawn ? { toolChoice: 'auto' as const,
-          tools: request.tools?.filter(tool => ![COACH_SCENE_TOOL.name, COACH_TEXT_TOOL.name, COACH_ILLUSTRATION_TOOL.name].includes(tool.function.name)) } : {}),
+        ...(withdrawn ? { toolChoice: guided ? request.toolChoice : 'auto' as const,
+          tools: request.tools?.filter(tool => ![COACH_SCENE_TOOL.name, COACH_ILLUSTRATION_TOOL.name].includes(tool.function.name)
+            && (guided || tool.function.name !== COACH_TEXT_TOOL.name)) } : {}),
         // Teaching takes precedence over optional formatting examples. Drop the
         // scene instruction and tool together when a refreshed route loses access.
         messages: [{ role: 'system', content: coachMaterialRules + '\n\n'
           + withComponentRules(String((withdrawn ? messages : request.messages)[0].content), extra)
-          + '\n\n' + coachTurnGuidance }, ...request.messages.slice(1)],
+          + '\n\n' + coachTurnGuidance + (guided ? '\n' + coachProblemGuidance : '') }, ...request.messages.slice(1)],
       }
     }
     const refreshRoute = (signal?: AbortSignal) => this.refreshStaleAgentRoute(binding, !!dto.attachments?.some(item => item.type === 'image'), signal)
@@ -3869,6 +3876,7 @@ async *streamMessage(
         ? agentSystem(true) : undefined,
       independentQuestion: !initial.ui.presentations.length,
       verifiedResults: !initial.ui.presentations.length ? () => ranges : undefined,
+      problemStep: !submitted && !initial.ui.presentations.length ? () => problem : undefined,
       tools: [COACH_UI_TOOL, ...materialTools, ...(report ? [coachReportTool] : [])], maxTokens: Math.min(model.maxTokens, 8000), signal, allowLongStreaming: true,
       assertActive: activeSignal => owner.assertActive(activeSignal),
       execute: async call => {

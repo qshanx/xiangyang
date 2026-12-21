@@ -4,8 +4,8 @@ import { printedPageCitationPolicy, RetrievalService } from '../src/rag/retrieva
 import { StudentService } from '../src/student/student.service'
 import { AiRouterService } from '../src/ai/ai-router.service'
 import { SourceCitationService } from '../src/rag/source-citation.service'
-import { verifiedResultTool } from '../src/learning-core/coach-agent/coach-agent-tools'
-import { triangleChecks, triangleRanges } from '../src/rag/triangle-side-relation'
+import { COACH_GUIDE_TOOL, verifiedResultTool } from '../src/learning-core/coach-agent/coach-agent-tools'
+import { sideComparison, triangleChecks, triangleRanges } from '../src/rag/triangle-side-relation'
 import { printedQuestion, printedPageQuestions, readPrintedExample } from '../src/rag/printed-textbook-question'
 import { strict as assert } from 'node:assert'
 import { createHash } from 'node:crypto'
@@ -538,6 +538,73 @@ test('a variable length has both strict bounds, independently of ordering, wordi
   for (const bad of ['-5米和8米', '0厘米、4厘米', '6分米、11厘米', '7米和约8米', '2 + 5 = 7 < 8']) {
     assert.deepEqual(triangleRanges([], [bad]), [])
   }
+})
+
+test('a printed question can authorize a check without a worked answer in the opening context', () => {
+  const text = '例 8 两根木棒长 7 cm 和 9 cm，第三根选 1 cm 或 16 cm，能围成三角形吗？'
+  const exchange = ['请说说这道题。']
+  assert.ok(sideComparison([text]))
+  assert.match(triangleChecks([text], exchange), /7 \+ 9 = 16/)
+  assert.equal(triangleChecks([text], exchange, '', true), '')
+  const next = triangleChecks([text], exchange, '请你先读题。', true)
+  assert.doesNotMatch(next, /第三根选|1 \+ 7 = 8/)
+  assert.match(triangleChecks([text], ['我算出这些。'], '两条边分别为 12 厘米和 5 厘米。', true), /7 < x < 17/)
+})
+
+test('a transcription may show a question and its solution on the same line but only the question can be quoted', () => {
+  const stem = '例 6 有 3 根木棒，长度分别为 5 cm、8 cm 和 12 cm，能围成三角形吗？'
+  for (const tail of ['解：可以围成三角形。', '不能围成三角形。', '抄下结论后再想想为什么？']) {
+    const source = pdfLookupEvidence(stem + tail, 4)
+    assert.equal(source.text, stem + tail, 'the original page stays available for explicit requests')
+    assert.deepEqual(source.questions, [stem])
+    const step = COACH_GUIDE_TOOL.render({ purpose: 'introduce', topic: '三角形', given: tail.replace(/^解：|。$|？$/gu, ''), ask: 'changes' }, source.questions!)
+    assert.match(step!, /三角形.*变化/s)
+    assert.doesNotMatch(step!, /可以围成|不能围成|抄下结论/)
+  }
+  assert.deepEqual(pdfLookupEvidence('例题 9 这行缺少题目边界。后面可能已经是解答。', 5).questions, [])
+  assert.deepEqual(pdfLookupEvidence('例题 2 不完整的行。解：这是结论。为什么？', 5).questions, [])
+})
+
+test('the quantity of objects cannot substitute for the length of a side', () => {
+  for (const stem of [
+    '例 6 有 3 根木棒，长度分别为 5 cm、8 cm 和 12 cm，能围成三角形吗？',
+    '例 5 有 3 根木棒，长度分别为 5、8 和 12，能拼成三角形吗？',
+    '例 6 有 3 根长 5、8、12 的木棒，能围成三角形吗？',
+    '取3段长12、8、5的绳子。',
+    '练习\n9. 取 3 段绳子，长 12 毫米、5 毫米和 8 毫米。',
+  ]) {
+    const compare = sideComparison([stem])!
+    assert.equal(compare([[3, 5, 8]]), undefined)
+    assert.match(compare([[8, 12, 5]])!, /5 \+ 8 = 13 > 12.*可以/)
+  }
+  assert.equal(sideComparison(['各取 3 根长 5 的和 8 根长 12 的木条。']), undefined)
+  assert.equal(sideComparison(['3 根木棒是 5、8 的整倍数。']), undefined)
+  assert.equal(sideComparison(['边长为 5、8，取 3 根？']), undefined)
+  const plain = sideComparison(['练习\n7. 两边分别是3和5，第三边可以是8吗？可以是2吗？'])!
+  assert.match(plain([[5, 2, 3], [3, 8, 5]])!, /2 \+ 3 = 5.*相等.*3 \+ 5 = 8.*相等/s)
+})
+
+test('the calculation uses one comparison for the formula and the reason, including exercises without units', () => {
+  const sheet = '随堂练习\n1. 三角形的两条边长是 3、5，另一条能是 8 或者 2 吗？'
+  const compare = sideComparison([sheet])!
+  const text = compare([[5, 8, 3], [2, 5, 3]])
+  assert.match(text!, /3 \+ 5 = 8\$，.*恰好相等.*直线/)
+  assert.match(text!, /2 \+ 3 = 5\$，.*恰好相等.*直线/)
+  assert.doesNotMatch(text!, /小于|够不到|大于/)
+  assert.equal(compare([[1, 2, 3]]), undefined, 'the printed problem number is not a side')
+  assert.equal(compare([[3, 3, 5]]), undefined)
+  assert.equal(compare([[3, 5, 8], [3, 5, 9]]), undefined)
+  const multiple = sideComparison(['例 7 有 2.5 米、0.7 米、3.2 米三根杆子。', '练习\n2. 边长分别是 4、3 和 6。', '木条长度为 12、7、3。'])!
+  assert.match(multiple([[3.2, 2.5, 0.7]])!, /0.7 \+ 2.5 = 3.2.*恰好相等/)
+  assert.match(multiple([[4, 6, 3]])!, /3 \+ 4 = 7 > 6.*可以/)
+  assert.match(multiple([[7, 3, 12]])!, /3 \+ 7 = 10 < 12.*够不到/)
+  assert.equal(multiple([[4, 3, 7]]), undefined, 'no combining numbers across questions')
+  assert.equal(multiple([[4, 3, 6], [12, 7, 3]]), undefined, 'all groups belong to a single question')
+  for (const invalid of [[], [[12, -7, 3]], [[7, 3]], ['3', '4', '6'], [null], [[NaN, 3, 4]]]) assert.equal(multiple(invalid), undefined)
+  assert.equal(sideComparison(['3 mm、4 cm、5 cm']), undefined)
+  assert.equal(sideComparison(['长度是 3 km、4 cm 和 5 cm']), undefined)
+  assert.equal(sideComparison(['3、4、-5']), undefined)
+  assert.equal(sideComparison(['三条边为 4、5、x。']), undefined)
 })
 
 test('counterexamples must pass the quoted premise and fail the conclusion, not just fail construction', () => {
