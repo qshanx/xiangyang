@@ -95,65 +95,26 @@ export function verifiedResultTool(facts: ReadonlyArray<VerifiedResult>) {
   }
 }
 
-// The model chooses the teaching move and the current question. Bind that
-// selection before rendering: a paraphrase is not a key into the source.
-const readingTasks = {
-  judge: '先看清条件，再作判断',
-  alternatives: '把题里给出的选择分开，分别判断每种选择是否可行',
-  find: '从已知条件出发，找出题里要求的量',
-  compare: '比较几种情况，找出它们的异同',
-  explain: '说明为什么会出现题里的现象',
-  explore: '先分清已知条件和要解决的问题',
-}
-// Let the coach explain the connection. Keep the two observations separate
-// from the verified question and any worked solution.
-const readingLink = {
-  type: 'object', additionalProperties: false, required: ['commonTask', 'change', 'nextStep'],
-  description: 'connect 时必填。两句讲清联系，再留一个问题。系统另附原题。不代入数值演算，不告知结论。',
-  properties: {
-    commonTask: { type: 'string', minLength: 1, maxLength: 96,
-      description: '用学生听得懂的话解释两题共同要解决什么、依据什么关系来想。说出具体的判断依据，不只报知识点名称。' },
-    change: { type: 'string', minLength: 1, maxLength: 96,
-      description: '对比上一题，说明当前哪个已知量、选择或要求具体怎么变了。概括旧条件，只引用当前题里的数值。' },
-    nextStep: { type: 'string', minLength: 1, maxLength: 96,
-      description: '结合刚才的解释，向学生提一个能自己试的小问题。不透露答案，不让学生重复你刚说的内容。' },
-  },
-}
+// A question may be quoted, never its solution. Keep earlier and current
+// quantities separate, even when the same printed number occurs on both pages.
+export type ReadingSource = { source: string; stem: string; page: number }
+const notation = (text: string) => text.normalize('NFKC').replace(/−/gu, '-')
+const quantity = /(?:[+-] *)?\p{Nd}+(?:\.\p{Nd}+)?(?: *%| *°[CF]?)?/gu
+const quantities = (text: string) => (notation(text).match(quantity) ?? []).map(n => n.replace(/ /gu, ''))
 
-function connectionText(link: unknown, stem: string) {
-  if (!link || typeof link !== 'object' || !('commonTask' in link) || !('change' in link) || !('nextStep' in link)) return
-  // The question supplies the values. A change in phrasing or punctuation
-  // should not drop the explanation. Never render equations or markup here.
-  // Compare whole quantities: neither the sign nor a percent suffix is decoration.
-  // Mask only verified literals before checking the remaining prose for operators.
-  const notation = (text: string) => text.normalize('NFKC').replace(/−/gu, '-')
-  const quantity = /(?:[+-] *)?\p{Nd}+(?:\.\p{Nd}+)?(?: *%| *°[CF]?)?/gu
-  const key = (literal: string) => literal.replace(/ /gu, '')
-  const known = new Set((notation(stem).match(quantity) ?? []).map(key))
-  const sentence = (value: unknown, end: '。' | '？') => {
-    if (typeof value !== 'string' || value.length > 96) return
-    const words = value.trim().replace(/[。.!！?？]$/u, '')
-    const text = notation(words)
-    if (!/\p{L}/u.test(words) || /(?:[\p{Nd}%°)]|\b[a-zA-Z]) *[+-]/u.test(text)) return
-    if (text.match(quantity)?.some(n => !known.has(key(n)))) return
-    if (!/^[\p{L}\p{M}0 ,、:;“”‘’()—]+$/u.test(text.replace(quantity, '0'))) return
-    return words + end
-  }
-  const task = sentence(link.commonTask, '。'), change = sentence(link.change, '。')
-  const question = sentence(link.nextStep, '？')
-  if (task && change && question && task !== change) return { explanation: task + change, question }
-}
-
-const readingPrompts = {
-  given: '先找一找，题里已经告诉了你哪些条件？',
-  changes: '哪些条件保持不变，变化的是哪一个？',
-  first: '我们只看第一种情况。你能把这一种情况的条件说出来吗？',
-  group: '先只看第一组，你能把这一组的条件读出来吗？',
-  start: '你想从哪一个条件开始？',
-}
-
-function readingChoice<T extends Record<string, string>>(choices: T, value: unknown) {
-  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(choices, value) ? choices[value] : undefined
+// Validate a whole passage from the coach. Punctuation, number of sentences
+// and the wording of the exercise are not a protocol. Calculations have their
+// own checked tools and must not slip through as a reading hint.
+function readingProse(value: unknown, stem: string) {
+  if (typeof value !== 'string' || value.length > 900) return
+  const words = value.trim()
+  // Inspect the contents of emphasis, retaining the original markup for display.
+  const text = notation(words).replace(/(?<![\d*])\*\*([^*\n]+)\*\*(?![\d*])/gu, '$1')
+  if (!/\p{L}/u.test(words) || /(?:[\p{Nd}%°)]|\b[a-zA-Z]) *[+-]/u.test(text)) return
+  const known = new Set(quantities(stem))
+  if (quantities(text).some(number => !known.has(number))) return
+  if (!/^[\p{L}\p{M}\p{Pi}\p{Pf}0 \n\r\t,.!?。、:;「」『』()—'"]+$/u.test(text.replace(quantity, '0'))) return
+  return words
 }
 
 // The raw page can contain other questions that did not qualify for quotation.
@@ -172,55 +133,43 @@ function readingSources(questions: readonly string[]) {
   return sources
 }
 
-export const COACH_GUIDE_TOOL = {
-  name: 'guide_problem',
-  description: '读题用 introduce，选本轮题目、任务和一个观察问题。解释新旧两题的联系用 connect，选本轮题目后填写 link 的三个字段。工具另附核对过的题面。',
-  parameters: {
-    type: 'object', additionalProperties: false, required: ['purpose', 'source', 'task', 'ask'],
-    properties: {
-      purpose: { type: 'string', enum: ['introduce', 'connect'], description: '读懂题意或联系上文。只有上文已有相关内容才能选择 connect。' },
-      source: { type: 'string', description: '按本轮原题的类型和印刷题号选对应标识，不能按出现顺序猜。题目不在可选范围或无法确认时选待确认。' },
-      focus: { type: 'string', maxLength: 32, description: 'introduce 中判断可行性时，摘出题干中要完成的动作短语。只摘动作和对象，不含能否、已知量、结论或标点。其他任务可省略。' },
-      task: { type: 'string', enum: Object.keys(readingTasks), description: 'introduce 时必填。判断、分别判断备选情况、求量、比较、解释或其他。' },
-      link: readingLink,
-      ask: { type: 'string', enum: Object.keys(readingPrompts), description: 'introduce 时必填。留一步找已知、找变化、看第一种情况、看第一组或选择起点。' },
-    },
-  },
-  render(value: Record<string, unknown>, questions: readonly string[], hasPriorReply = false) {
-    const { purpose, source, task, link, ask, focus } = value
-    if (purpose !== 'introduce' && purpose !== 'connect') return
-    const stem = typeof source === 'string' ? readingSources(questions).get(source) : undefined
-    if (!stem) return '我还没确定你指的是哪一道。你能告诉我题号，或者框出想看的题目吗？'
-    // These are question bodies only. Do not let source text create a card,
-    // link, image or diagram in an assistant message.
-    const plain = stem.replace(/[\x00-\x1f\x7f]+/gu, ' ').replace(/([\\\x60*_[\]<>$~|])/gu, '\\$1').trim()
-    if (!plain) return
-    if (purpose === 'connect') {
-      const connection = hasPriorReply && connectionText(link, stem)
-      if (!connection) return '“' + plain + '”\n\n我还没法核对这两题的联系。你想和前面的哪道题对照？'
-      return connection.explanation + '\n\n“' + plain + '”\n\n' + connection.question
-    }
-    const prompt = readingChoice(readingPrompts, ask) ?? readingPrompts.given
-    const action = typeof focus === 'string' && /^[\p{L} ]{2,32}$/u.test(focus)
-      && focus.trim() && stem.includes(focus.trim()) ? focus.trim() : undefined
-    const move = action && (task === 'judge' || task === 'alternatives')
-      ? (task === 'alternatives' ? '换着条件，分别判断能不能' : '根据给出的条件，判断能不能') + action
-      : readingChoice(readingTasks, task) ?? readingTasks.explore
-    return '这道题要你' + move + '。\n\n“' + plain + '”\n\n' + prompt
-  },
-}
+export const COACH_GUIDE_TOOL = { name: 'guide_problem' }
 
-export function readingTool(questions: readonly string[], hasPriorReply = false) {
-  const { parameters } = COACH_GUIDE_TOOL
-  const { properties } = parameters
-  const source = { ...properties.source, enum: [...readingSources(questions).keys(), '待确认'] }
-  const { link, ...common } = properties
-  const fields = hasPriorReply ? { link } : { purpose: { type: 'string', enum: ['introduce'] } }
-  const required = hasPriorReply ? ['purpose', 'source'] : parameters.required
+export function readingTool(questions: readonly string[], previous?: ReadingSource, onSelected?: (source: string, stem: string) => void) {
+  const sources = readingSources(questions)
+  const previousField = previous ? { previous: {
+    type: 'string', maxLength: 900,
+    description: '需要对照时，在这里用一句话回顾上题，单独放上题的数值。上次选中的是第 ' + previous.page + ' 页'
+      + previous.source + '，上题可引用的量为 ' + JSON.stringify(quantities(previous.stem)) + '。不要把这些量当成本题条件。',
+  } } : {}
   return {
-    ...COACH_GUIDE_TOOL, parameters: { ...parameters, required, properties: { ...common, ...fields, source } },
-    render(value: Record<string, unknown>, current: readonly string[]) {
-      return COACH_GUIDE_TOOL.render(value, current, hasPriorReply)
+    ...COACH_GUIDE_TOOL,
+    description: '帮学生读懂当前题或联系前面学过的题。直接写给学生，工具另附当前题面。不代算，不揭晓结论。缺依据时先用教材工具补取或用正文澄清。',
+    parameters: { type: 'object', additionalProperties: false, required: ['source', 'text'],
+      properties: {
+        source: { type: 'string', enum: [...sources.keys(), '待确认'], description: '按当前材料的题型和印刷题号选题，不按顺序猜。' },
+        ...previousField,
+        text: { type: 'string', minLength: 1, maxLength: 900,
+          description: '直接讲清题目给了什么、要做什么。问到联系时，具体说明两题共用的判断方法和这次改变的条件。这里的数值只来自当前题。题号和页码由来源提供，无需抄写。' },
+        nextStep: { type: 'string', maxLength: 900, description: '留一个学生可以自己试的小问题。正文已经提问时省略。' },
+      },
+    },
+    render(value: Record<string, unknown>) {
+      const source = value.source
+      const stem = typeof source === 'string' ? sources.get(source) : undefined
+      if (!stem || typeof source !== 'string') return { error: 'unresolved_source',
+        message: '尚未选中唯一的当前题。根据材料核对印刷题号，缺少资料时请查书，确有歧义再用自己的话问清。' }
+      if (typeof value.text !== 'string' || !value.text.trim()) return { error: 'missing_explanation',
+        message: '缺少给学生的讲解。用 text 直接解释当前问题，不要只提交题号。' }
+      const text = readingProse(value.text, stem)
+      if (!text) return { error: 'unverified_explanation',
+        message: '请保留原意，用自然语言重新说明。本题的数值记在 text，上题的数值只能记在已提供的 previous。不要在读题时写算式、答案或控制标记。' }
+      const earlier = previous && readingProse(value.previous, previous.stem)
+      const step = readingProse(value.nextStep, stem)
+      // Escape the source only. Its contents cannot create a card, link, image or diagram.
+      const plain = stem.replace(/[\x00-\x1f\x7f]+/gu, ' ').replace(/([\\\x60*_[\]<>$~|])/gu, '\\$1').trim()
+      onSelected?.(source, stem)
+      return [earlier, text, '“' + plain + '”', step].filter(Boolean).join('\n\n')
     },
   }
 }

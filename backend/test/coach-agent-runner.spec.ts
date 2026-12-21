@@ -15,7 +15,7 @@ import { ACTIVE_ROLE_KEY } from '../src/auth/decorators/active-role.decorator'
 import { PERMISSION_KEY } from '../src/auth/decorators/permission.decorator'
 import { CoachAgentRunner, CoachToolCallCollector, COACH_AGENT_LIMITS, coachToolFingerprint, type CoachAgentRun, type CoachAgentEvent } from '../src/learning-core/coach-agent/coach-agent-runner'
 import { sideComparison, triangleRanges } from '../src/rag/triangle-side-relation'
-import { COACH_GUIDE_TOOL, COACH_LINKED_SCENE_TOOL, COACH_READING_TOOL, COACH_SEARCH_TOOL, COACH_UI_TOOL } from '../src/learning-core/coach-agent/coach-agent-tools'
+import { readingTool, COACH_LINKED_SCENE_TOOL, COACH_READING_TOOL, COACH_SEARCH_TOOL, COACH_UI_TOOL } from '../src/learning-core/coach-agent/coach-agent-tools'
 import { compileScene, matchesMotionReading } from '../src/learning-core/coach-agent/diagram/coachScene'
 import { PHOTO_PAGE_AGENT_TOOLS } from '../src/student/photo-study/photo-agent-tools'
 import { AI_COACH_AGENT_INTERACTIVE_QUESTION_PROMPT, AI_COACH_INTERACTIVE_QUESTION_PROMPT } from '../src/rag/ai-learning-coach.prompt'
@@ -101,13 +101,11 @@ test('source steps keep only the chosen task and a checked comparison, with no c
   const questions = ['课后练习\n8. 两根木棍长 6 和 10。还能选 4、3 或 9 围成三角形吗？']
   const compare = sideComparison(questions)
   for (const [action, data, expected] of [
-    ['guide_problem', { purpose: 'introduce', source: '练习8', task: 'judge', focus: '围成三角形', ask: 'given' }, /这道题.*围成三角形.*已经告诉.*条件.*？/s],
-    ['guide_problem', { purpose: 'connect', source: '练习8', task: 'judge',
-      link: { commonTask: '和上一题一样，要判断木棍能不能围成三角形。', change: '这次固定了两根木棍，第三根有几种选择。',
-        nextStep: '每试一次，有变化的是哪根木棍？' },
-      ask: 'changes' }, /上一题.*木棍.*变化.*？/s],
-    ['guide_problem', { purpose: 'introduce', source: '练习8', topic: '两组都不能围成', given: '这两种都不成立', ask: 'goal' }, /两根木棍长 6 和 10.*条件.*？/s],
-    ['guide_problem', { purpose: 'introduce', source: '练习8', topic: '4 + 6 = 10，不能', ask: 'goal' }, /两根木棍长 6 和 10.*条件.*？/s],
+    ['guide_problem', { source: '练习8', text: '这道题要你判断木棍能否围成三角形。', nextStep: '哪两根的长度已经给定了？' }, /这道题.*围成三角形.*哪两根.*？/s],
+    ['guide_problem', { source: '练习8', text: '和上一题一样，要判断木棍能不能围成三角形。这次固定了两根，第三根有几种选择。',
+      nextStep: '每试一次，有变化的是哪根木棍？' }, /上一题.*木棍.*变化.*？/s],
+    ['guide_problem', { source: '练习8', text: '分开看每种选择。', topic: '两组都不能围成', given: '这两种都不成立' }, /分开看.*两根木棍长 6 和 10/s],
+    ['guide_problem', { source: '练习8', text: '请先找出题中的已知条件。', topic: '4 + 6 = 10，不能' }, /已知条件.*两根木棍长 6 和 10/s],
     ['compare_triangle_sides', { groups: [[10, 6, 4]] }, /4 \+ 6 = 10.*相等.*直线/],
     ['compare_triangle_sides', { groups: [[9, 10, 6]] }, /6 \+ 9 = 15 > 10.*大于.*可以/],
     ['compare_triangle_sides', { groups: [[6, 3, 10]] }, /3 \+ 6 = 9 < 10.*够不到/],
@@ -121,7 +119,7 @@ test('source steps keep only the chosen task and a checked comparison, with no c
     ]])
     const events = await collect(new CoachAgentRunner(fake.port).run({
       ...input(async () => assert.fail('presentation only')), problemStep: () => ({ questions, compare }), independentQuestion: true,
-      ...(action === 'guide_problem' && data.purpose === 'connect' ? { messages: [
+      ...(action === 'guide_problem' && 'nextStep' in data ? { messages: [
         { role: 'user' as const, content: '刚才那一题呢？' },
         { role: 'assistant' as const, content: '题目给了三根木棍的长度，要判断能不能围成三角形。' },
         { role: 'user' as const, content: '这两道题怎么联系起来？' },
@@ -143,6 +141,48 @@ test('source steps keep only the chosen task and a checked comparison, with no c
   }
 })
 
+test('a page turn preserves the coach’s explanation with a verified earlier value and no optional question field', async () => {
+  const previous = { source: '例4', page: 11, stem: '木板长 12 厘米、宽 7 厘米，求它的面积。' }
+  const earlier = '刚才那块木板长 12 厘米、宽 7 厘米。'
+  const text = '想一想：长方形的面积都要看长和宽。这次换成一块布，宽变成了 9 厘米。你能先找出长吗？'
+  const messages: CoachAgentRun['messages'] = [
+    { role: 'user', content: '这一题是在问什么？' }, { role: 'assistant', content: earlier },
+    { role: 'user', content: '我刚翻过来。能接起来讲吗？' },
+  ]
+  const fake = scripted([callEvents('guide_problem', {
+    source: '练习6', previous: earlier, text,
+    // An obsolete optional field must not override valid scoped prose.
+    purpose: 'connect', link: { commonTask: '都要算长方形面积。', change: earlier },
+  })])
+  const events = await collect(new CoachAgentRunner(fake.port).run({
+    ...input(async () => assert.fail('no extra lookup')), messages,
+    problemStep: () => ({ questions: ['随堂练习\n6. 长 15 厘米、宽 9 厘米的一块长方形布，面积是多少？'], previous }),
+  }))
+  const last = events.at(-1)!
+  assert.ok(last.type === 'completed')
+  assert.ok(last.content.includes(text), last.content)
+  assert.ok(last.content.includes(earlier))
+  assert.doesNotMatch(last.content, /哪道题对照|没法核对|都要算长方形面积/)
+  assert.equal(events.filter(e => e.type === 'text_delta').map(e => e.text).join(''), last.content)
+  assert.equal(fake.requests.length, 1)
+  assert.deepEqual(fake.requests[0].messages, messages)
+})
+
+test('a first reading keeps the actual teaching words even when they paraphrase the printed task', async () => {
+  const text = '这是一张购票单。已经知道每张票的价格和要买的张数，想知道一共要付多少钱。'
+  const nextStep = '先看看，哪一个数表示要买的张数？'
+  const fake = scripted([callEvents('guide_problem', { source: '例7', purpose: 'introduce', text, nextStep, solution: '8 × 4 = 32' })])
+  const events = await collect(new CoachAgentRunner(fake.port).run({
+    ...input(async () => assert.fail('no extra read')), problemStep: () => ({ questions: ['例 7 车票一张 8 元，买 4 张需要多少钱？'] }),
+  }))
+  const last = events.at(-1)!
+  assert.ok(last.type === 'completed')
+  assert.ok(last.content.includes(text), last.content)
+  assert.ok(last.content.includes(nextStep))
+  assert.doesNotMatch(last.content, /32|先找一找，题里|告诉了你哪些条件/)
+  assert.equal(fake.requests.length, 1)
+})
+
 test('a page connection keeps the coach’s own common task and concrete change, not a category reply', async () => {
   const previous = '先看两根木条，长度是 4 和 9 厘米。还要选第三根，试能不能拼成三角形。'
   const current = '随堂练习\n2. 三角形两边长分别为 6 和 8，第三边能取 14 吗？取 2 呢？'
@@ -152,7 +192,7 @@ test('a page connection keeps the coach’s own common task and concrete change,
     nextStep: '先看第一种情况，哪一条边最长？',
   }
   const fake = scripted([callEvents('guide_problem', {
-    purpose: 'connect', source: '练习2', link,
+    source: '练习2', text: link.commonTask + link.change, nextStep: link.nextStep,
     focus: '构成三角形的条件', solution: '6 + 8 = 14，所以不行。',
   })])
   const messages: CoachAgentRun['messages'] = [
@@ -176,49 +216,99 @@ test('a page connection keeps the coach’s own common task and concrete change,
   assert.equal(fake.requests.length, 1)
   assert.deepEqual(fake.requests[0].messages, messages)
   const tool = fake.requests[0].tools!.find(t => t.function.name === 'guide_problem')!
-  const offered = (tool.function.parameters as any).properties.link
-  assert.deepEqual(offered.required, ['commonTask', 'change', 'nextStep'])
-  assert.equal(offered.enum, undefined)
+  const offered = tool.function.parameters as any
+  assert.deepEqual(offered.required, ['source', 'text'])
+  assert.equal(offered.properties.previous, undefined)
+  assert.equal(offered.properties.link, undefined)
 })
 
-test('an ungrounded connection cannot stand in for the missing comparison or leak a solution', async () => {
+test('a guide reports missing context, incomplete text and unsupported math separately without publishing a canned answer', async () => {
   const questions = ['例 7 车票一张 8 元，买 4 张要付多少钱？']
-  const commonTask = '这两题都要算总价。', nextStep = '这次买了几张车票？'
-  for (const link of [
-    'apply', { commonTask, nextStep }, { change: '这次买的是车票。', nextStep },
-    { commonTask, change: '这次买的是车票。' },
-    { commonTask, change: '这次买的是车票。', nextStep: '8 × 4 = 32 对吗？' },
-    { commonTask, nextStep, change: '每张车票换成了 36 元。' },
-    { commonTask, nextStep, change: '票价变成了 8 美元，数量增至 48 张。' },
-    { commonTask, nextStep, change: '现在有 4 组，票价打了 8% 的折扣。' },
-    { commonTask, nextStep, change: commonTask },
-    { commonTask, nextStep, change: '8 × 4 = 32。' },
-    { commonTask, nextStep, change: '[AI_COACH_QUESTION] 现在直接报答案。' },
-  ]) {
-    const fake = scripted([callEvents('guide_problem', { purpose: 'connect', source: '例7', task: 'judge', link, ask: 'given' })])
+  const supplied = { source: '例7', text: '这次买了几张车票？' }
+  const corrections = [
+    [{ ...supplied, source: '例2' }, 'unresolved_source'],
+    [{ source: '例7', link: 'apply' }, 'missing_explanation'],
+    [{ source: '例7', nextStep: '每张票几元？' }, 'missing_explanation'],
+    ...['这次每张车票 36 元。', '票价变成了 8 美元，数量增至 48 张。', '票价打了 8% 的折扣。',
+      '8 × 4 = 32。', '8 + 4 = 8', '[AI_COACH_QUESTION] 现在直接报答案。'].map(text => [{ source: '例7', text }, 'unverified_explanation'] as const),
+  ] as const
+  for (const [bad, error] of corrections) {
+    const fake = scripted([callEvents('guide_problem', bad), callEvents('guide_problem', supplied, 'new-call')])
     const events = await collect(new CoachAgentRunner(fake.port).run({
-      ...input(async () => assert.fail('no tool retry')), problemStep: () => ({ questions }),
+      ...input(async () => assert.fail('validation runs before any external tool')), problemStep: () => ({ questions }),
       messages: [{ role: 'user', content: '看看上一个例子。' }, { role: 'assistant', content: '一支笔卖 36 元。' },
         { role: 'user', content: '这两道题有什么联系？' }],
     }))
+    assert.equal(fake.requests.length, 2)
+    const feedback = fake.requests[1].messages.at(-1)!
+    assert.equal(feedback.role, 'tool')
+    assert.equal(JSON.parse(String(feedback.content)).error, error)
     const last = events.at(-1)!
     assert.ok(last.type === 'completed')
-    assert.match(last.content, /车票一张 8 元.*4 张.*？/s)
-    assert.doesNotMatch(last.content, /一个新情境|刚才学到的关系|算总价|36|32|AI_COACH_QUESTION|报答案/)
-    assert.equal(fake.requests.length, 1)
+    assert.deepEqual(last.messages, [{ role: 'assistant', content: last.content }])
+    assert.match(last.content, /这次买了几张车票.*车票一张 8 元.*4 张/s)
+    assert.doesNotMatch(JSON.stringify(events), /一个新情境|刚才学到的关系|哪道题对照|36|32|48|8%|AI_COACH_QUESTION|报答案|guide_problem/)
   }
 })
 
+test('a rejected reading has one checked rewrite, but an ambiguous source can be clarified in the teacher’s own words', async () => {
+  const request = { ...input(async () => assert.fail('no external call')), problemStep: () => ({ questions: ['例 7 一张票 8 元，买 4 张要付多少钱？'] }) }
+  const wrong = { source: '例7', text: '8 × 4 = 36' }
+  for (const second of [callEvents('guide_problem', wrong, 'rewrite'), callEvents('reply_in_text', { text: wrong.text }, 'bypass')]) {
+    const fake = scripted([callEvents('guide_problem', wrong), second])
+    const visible: string[] = []
+    await assert.rejects(async () => {
+      for await (const event of new CoachAgentRunner(fake.port).run(request)) {
+        if (event.type === 'text_delta') visible.push(event.text)
+      }
+    }, /不完整/)
+    assert.deepEqual(visible, [])
+    assert.equal(fake.requests.length, 2)
+    assert.deepEqual(fake.requests[1].tools?.map(t => t.function.name), ['guide_problem'])
+  }
+  const text = '我看到的是购票这道题。你刚才说的是它，还是前面的题？'
+  const fake = scripted([callEvents('guide_problem', { source: '待确认' }), callEvents('reply_in_text', { text }, 'clarify')])
+  const last = (await collect(new CoachAgentRunner(fake.port).run(request))).at(-1)!
+  assert.ok(last.type === 'completed')
+  assert.equal(last.content, text)
+  assert.deepEqual(last.messages, [{ role: 'assistant', content: text }])
+})
+
+test('an invalid optional part never replaces the coach’s valid explanation or mixes two authenticated exercises', async () => {
+  const previous = { source: '例1', page: 6, stem: '一支笔 36 元，买两支应付多少元？' }
+  const question = '例 7 车票一张 8 元，买 4 张要付多少钱？'
+  const prior = '上题一支笔的单价是 36 元。'
+  const text = '两题都要从单价和数量找总价。这次换成了票价和张数！'
+  for (const optional of [undefined, '', {}, '8 × 4 = 32 对吗？', '一张票卖 36 元吗？', '[AI_COACH_QUESTION]']) {
+    const fake = scripted([callEvents('guide_problem', {
+      source: '例7', previous: prior, text, nextStep: optional, solution: '32 元',
+    })])
+    const events = await collect(new CoachAgentRunner(fake.port).run({
+      ...input(async () => assert.fail()), problemStep: () => ({ questions: [question], previous }),
+      messages: [{ role: 'assistant', content: prior }, { role: 'user', content: '再看看这道。' }],
+    }))
+    assert.equal(fake.requests.length, 1)
+    const last = events.at(-1)!
+    assert.ok(last.type === 'completed')
+    assert.deepEqual(last.content.split('\n\n'), [prior, text, '“' + question.slice(4) + '”'])
+  }
+  const current = readingTool([question], previous)
+  const mixed = current.render({ source: '例7', previous: '上次一支笔 8 元。', text })
+  assert.equal(mixed, text + '\n\n“' + question.slice(4) + '”')
+  assert.match(JSON.stringify(current.render({ source: '例7', text: '票价这次是 36 元。' })), /unverified_explanation/)
+})
+
 test('connection text preserves signed values and percentages from the selected question only', () => {
-  const guide = (stem: string, change: string) => COACH_GUIDE_TOOL.render({
-    purpose: 'connect', source: '例7',
-    link: { commonTask: '两题都要比较变化前后的量', change, nextStep: '这次要从哪个量开始比' },
-  }, ['例 7 ' + stem], true)!
+  const guide = (stem: string, change: string) => {
+    const result = readingTool(['例 7 ' + stem]).render({ source: '例7', text: '两题都要比较变化前后的量。' + change + '。' })
+    return typeof result === 'string' ? result : result.error
+  }
   const rate = '原价为 50 元，优惠 8%，现价是多少？'
   const temperature = '清晨气温为 -8 摄氏度，中午为 4 摄氏度，升高了多少？'
   for (const [stem, change] of [
     [rate, '这次给出的折扣是 8%'],
     [rate, '这次的优惠是 ８％'],
+    [rate, '这次的优惠是 **８％**——注意看「优惠」这个量'],
     [temperature, '这次的起点是 -8 摄氏度'],
     [temperature, '这次的起点是 −8 摄氏度'],
     ['气温从 −8.5℃ 上升到 2℃，升高了多少？', '现在从 -8.5°C 开始'],
@@ -227,8 +317,9 @@ test('connection text preserves signed values and percentages from the selected 
     [rate, '优惠改为 8 元'], [rate, '优惠改为 50%'], [rate, '优惠改为 -8%'],
     [temperature, '起点是 8 摄氏度'], [temperature, '起点是 -4 摄氏度'],
     [temperature, '这次比较 4-8'], [temperature, '这次比较 4 −8'], [temperature, '这次比较 x - 8'], [rate, '算出 50 × 8%'],
+    [rate, '计算 50**8%'], [rate, '计算 **50 + 8%**'],
     [rate, '优惠 [8%]'], [rate, '这次的优惠是 8%%'],
-  ]) assert.match(guide(stem, change), /哪道题对照/)
+  ]) assert.equal(guide(stem, change), 'unverified_explanation')
 })
 
 test('a saved explanation before a final interactive card can ground a connection, an empty call cannot', async () => {
@@ -244,20 +335,21 @@ test('a saved explanation before a final interactive card can ground a connectio
     assert.equal(history[0].content, content)
     assert.equal(history[0].tool_calls?.[0].function.name, COACH_UI_TOOL.name)
     const fake = scripted([callEvents('guide_problem', {
-      purpose: 'connect', source: '例7', link: { commonTask: '两题都能从单价和数量找总价',
-        change: '上题买笔，现在换成买票，给出了每张票的价钱和张数', nextStep: '你找到每张票的价钱了吗' },
+      source: '例7', previous: '上题买笔，每支 3 元。', text: '现在换成买票，给出了每张票的价钱和张数。', nextStep: '你找到每张票的价钱了吗？',
     })])
     const events = await collect(new CoachAgentRunner(fake.port).run({
       ...input(async () => assert.fail('no extra read')), messages: [...history, { role: 'user', content: '和刚才的题有什么联系？' }],
-      problemStep: () => ({ questions: ['例 7 每张票 8 元，买 4 张一共多少钱？'] }),
+      problemStep: () => ({ questions: ['例 7 每张票 8 元，买 4 张一共多少钱？'],
+        previous: { page: 3, source: '例5', stem: '每支笔 3 元。' } }),
     }))
     assert.equal(fake.requests.length, 1)
     const tool = fake.requests[0].tools!.find(t => t.function.name === 'guide_problem')!
     const offered = (tool.function.parameters as any).properties
-    assert.equal(offered.purpose.enum.includes('connect'), !!content.trim())
+    assert.equal(!!offered.previous, !!content.trim())
     const last = events.at(-1)!
     assert.ok(last.type === 'completed')
-    assert.match(last.content, content.trim() ? /单价和数量.*上题买笔.*现在换成买票/ : /哪道题对照/)
+    assert.match(last.content, /现在换成买票/)
+    assert.equal(last.content.includes('上题买笔'), !!content.trim())
     assert.doesNotMatch(last.content, /present_learning_ui|displayed/)
   }
 })
@@ -269,7 +361,7 @@ test('a different subject can connect a paraphrase and a changed unknown without
     nextStep: '这里的总价对应几张票？',
   }
   const fake = scripted([callEvents('guide_problem', {
-    purpose: 'connect', task: 'find', source: '例7', link, ask: 'given', solution: '一张 8 元。',
+    source: '例7', text: link.commonTask + '。' + link.change, nextStep: link.nextStep, solution: '一张 8 元。',
   })])
   const events = await collect(new CoachAgentRunner(fake.port).run({
     ...input(async () => assert.fail('the question is already available')),
@@ -290,8 +382,7 @@ test('reading the first page does not create a prior teacher turn for a comparis
   const page = '例 7 车票一张 8 元，买 4 张要付多少钱？'
   const fake = scripted([
     callEvents('read_attached_pdf', { query: '看当前题目' }),
-    callEvents('guide_problem', { purpose: 'connect', source: '例7', task: 'find', ask: 'given',
-      link: { commonTask: '两次都要求总价。', change: '上次买笔，这次改买车票。', nextStep: '这次买了几张？' } }, 'call-2'),
+    callEvents('guide_problem', { source: '例7', text: '先看看车票的单价和要买的张数。', previous: '上次买笔，两次都要求总价。' }, 'call-2'),
   ])
   let questions: string[] = []
   const events = await collect(new CoachAgentRunner(fake.port).run({
@@ -304,11 +395,11 @@ test('reading the first page does not create a prior teacher turn for a comparis
   assert.equal(fake.requests.length, 2)
   const tool = fake.requests[1].tools!.find(t => t.function.name === 'guide_problem')!
   const fields = (tool.function.parameters as any).properties
-  assert.deepEqual(fields.purpose.enum, ['introduce'])
+  assert.equal(fields.previous, undefined)
   assert.equal(fields.link, undefined)
   const last = events.at(-1)!
   assert.ok(last.type === 'completed')
-  assert.match(last.content, /车票一张 8 元.*哪道题/s)
+  assert.match(last.content, /先看看车票的单价.*车票一张 8 元/s)
   assert.doesNotMatch(last.content, /两次|买笔/)
 })
 
@@ -318,12 +409,11 @@ test('an introduction and a new-page connection keep the actual task even if the
   const prior: CoachAgentRun['messages'] = []
   for (const [isNext, prompt, questions, choice] of [
     [false, '这道题是要我干什么呀？', ['例 5 测量一段长 72 m 的路。', first], {
-      purpose: 'introduce', source: '例8', topic: '判断三边能否成形', given: '先算出16', task: 'alternatives', ask: 'changes',
+      source: '例8', text: '用同一对木条，分别判断两种选法能否拼成三角形。', nextStep: '是哪一段在变？', topic: '判断三边能否成形', given: '先算出16', task: 'alternatives', ask: 'changes',
     }],
     [true, '翻过来了，它跟刚才学的有什么关系？', [next], {
-      purpose: 'connect', source: '练习1', topic: '构成三角形的条件', given: '6 cm 和 10 cm', task: 'judge', ask: 'given',
-      link: { commonTask: '和上一题一样，要判断三段长度能不能拼成三角形。', change: '条件从自己选第三段变成了三根细绳的长度都给定了。',
-        nextStep: '如果把这三条绳子排一排，你会把哪一条放在最前面？' },
+      source: '练习1', given: '6 cm 和 10 cm', text: '和上一题一样，要判断三段长度能不能拼成三角形。条件从自己选第三段变成了三根细绳的长度都给定了。',
+      nextStep: '如果把这三条绳子排一排，你会把哪一条放在最前面？',
     }],
   ] as const) {
     const fake = scripted([callEvents('guide_problem', { ...choice, solution: '已经够长，可以围成', hint: '先做加法' })])
@@ -854,7 +944,7 @@ test('a desktop choice rejects a raw envelope, nested canvas, unknown or multipl
 test('grounded final tools validate the receipt before EOF but publish only after a clean stream', async () => {
   const questions = ['例 7 三条边分别长 6 cm、10 cm、4 cm，能围成三角形吗？']
   const compare = sideComparison(questions)
-  const guide = callEvents('guide_problem', { purpose: 'introduce', source: '例7', task: 'judge', focus: '围成三角形', ask: 'given' })
+  const guide = callEvents('guide_problem', { source: '例7', text: '先圈出已知的三条边长。' })
   const check = callEvents('compare_triangle_sides', { groups: [[4, 10, 6]] })
   for (const [label, parts, good] of [
     ['guide', guide, true], ['check', check, true],

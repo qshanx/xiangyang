@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { ADAPT_EXPLANATION, COACH_ILLUSTRATION_TOOL, illustrationReply, type IllustrationChoice } from './coach-illustration-tool'
 import {
   COACH_INDEPENDENT_QUESTION, COACH_LINKED_SCENE_TOOL, coachReplyChoice, COACH_SCENE_TOOL, COACH_TEXT_TOOL, COACH_UI_TOOL,
-  COACH_GUIDE_TOOL, readingTool, comparisonTool, sideComparisonName, verifiedResultName, verifiedResultTool, type VerifiedResult,
+  COACH_GUIDE_TOOL, readingTool, type ReadingSource, comparisonTool, sideComparisonName, verifiedResultName, verifiedResultTool, type VerifiedResult,
 } from './coach-agent-tools'
 import type { ChatCompletionMessage, ChatCompletionPort, ChatCompletionRequest, ChatToolCall, ChatToolCallDelta, ChatToolDefinition } from '../ports/chat-completion.port'
 import { maskSceneDeclarations, type CoachUiPresentation } from '../public/v1/coach-agent-ui'
@@ -30,7 +30,12 @@ export type CoachAgentRun = {
   /** Only checked, request-local results. Re-evaluate after a material lookup. */
   verifiedResults?(): ReadonlyArray<VerifiedResult>
   /** A current, authorized problem can support a question instead of a solution. */
-  problemStep?(): { questions: readonly string[]; compare?: (groups: unknown) => string | undefined } | undefined
+  problemStep?(): {
+    questions: readonly string[]
+    previous?: ReadingSource
+    onSelected?: (source: string, stem: string) => void
+    compare?: (groups: unknown) => string | undefined
+  } | undefined
   /** Only supply the interactive variant while the current route still permits it. */
   sceneSystem?(): string | undefined
   /** Business owner may offer an approved catalogue. No image I/O in the runner. */
@@ -176,6 +181,7 @@ export class CoachAgentRunner {
       && typeof message.content === 'string' && !!message.content.trim())
     let content = input.initialContent || '', callsUsed = 0, presentations = 0
     let continuedText = false
+    let rejectedReading: string | undefined
     const boundedTool = async <T>(work: Promise<T>) => {
       const deadline = input.allowLongStreaming ? setTimeout(() => controller.abort(new CoachAgentError('budget_exceeded', '本次工具处理已到时间上限，请继续提问。')), COACH_AGENT_LIMITS.milliseconds) : undefined
       try { return await bounded(work, signal) } finally { if (deadline) clearTimeout(deadline) }
@@ -193,13 +199,14 @@ export class CoachAgentRunner {
         const canAssign = input.independentQuestion && standalone
         const resultTool = standalone && input.verifiedResults ? verifiedResultTool(input.verifiedResults()) : undefined
         const problem = standalone && input.initialContent === undefined && !input.directText ? input.problemStep?.() : undefined
-        const steps = problem ? [readingTool(problem.questions, hasPriorReply), ...(problem.compare ? [comparisonTool(problem.compare)] : [])] : []
+        const steps = problem ? [readingTool(problem.questions, hasPriorReply ? problem.previous : undefined, problem.onSelected), ...(problem.compare ? [comparisonTool(problem.compare)] : [])] : []
         // The model chooses the teaching action and its arguments in a single
         // completion. A source lookup may change the options for the next round.
         const choose = !problem && !!sceneSystem && !round && input.initialContent === undefined && !input.directText && !resultTool
           && input.tools.length === 1 && input.tools[0].name === COACH_UI_TOOL.name
         let reply: TextReplyStream | undefined
         let finalSuffix: string | undefined
+        let readingError: { error: string; message: string } | undefined
         let illustration: IllustrationChoice | undefined
         const offerImage = choose && input.canIllustrate?.() === true
         const adapt = choose && messages.some(message => message.role === 'assistant')
@@ -210,10 +217,13 @@ export class CoachAgentRunner {
         const chooseReply = choose || !!problem
         const allowReply = () => !!problem || (choose && !!input.sceneSystem?.())
         const ordinary = canAssign ? [...input.tools, COACH_INDEPENDENT_QUESTION] : input.tools
-        const tools: ChatToolDefinition['function'][] = choose
+        // A rejected explanation must go through the same checks again. An
+        // ambiguous source, in contrast, can require a lookup or a clarification.
+        const rewrite = !!rejectedReading && rejectedReading !== 'unresolved_source'
+        const tools: ChatToolDefinition['function'][] = rewrite ? steps.filter(tool => tool.name === COACH_GUIDE_TOOL.name) : choose
           ? [sceneTool, ...ordinary, textTool, ...(offerImage ? [COACH_ILLUSTRATION_TOOL] : [])]
           : [...steps, ...ordinary, ...(resultTool ? [resultTool] : []), ...(sceneSystem ? [sceneTool] : []),
-            ...(problem ? [{ ...COACH_TEXT_TOOL, description: '只讲当前概念、回应日常聊天或处理其他任务。保留公式、表格与题卡。题意和联系走 guide_problem，三边代入核算使用对应的计算工具。' }] : [])]
+            ...(problem ? [{ ...COACH_TEXT_TOOL, description: '日常交流、概念解释、澄清或其他普通讲解。保留公式、表格与题卡。有题面时，读题与对照用 guide_problem，三边代入核算使用计算工具。' }] : [])]
         const prompt = sceneSystem ? [{ ...first, content: choose
           ? sceneSystem + '\n\n' + coachReplyChoice(revisit, offerImage) + (adapt ? '\n' + ADAPT_EXPLANATION : '')
           : COACH_SCENE_TOOL.instruction + '\n\n' + sceneSystem }, ...messages.slice(1)] : messages
@@ -227,7 +237,7 @@ export class CoachAgentRunner {
             const next = await bounded(iterator.next(), signal)
             if (next.done) break
             const event = next.value
-            if (finalSuffix !== undefined && (event.content || event.toolCallDeltas?.length)) throw invalid()
+            if ((finalSuffix !== undefined || readingError) && (event.content || event.toolCallDeltas?.length)) throw invalid()
             if (event.model) { if (event.model !== input.actualModel) throw invalid(); modelVerified = true }
             if ((event.content || event.toolCallDeltas?.length) && !modelVerified) throw invalid()
             let delta = event.content
@@ -247,6 +257,7 @@ export class CoachAgentRunner {
             // Tool names may be split: "present_" can still be the regular UI.
             // Keep only ambiguous text until we know which protocol owns it.
             const name = collector.firstName
+            if (rewrite && name && !COACH_GUIDE_TOOL.name.startsWith(name)) throw invalid()
             const standaloneName = name && ((canAssign && COACH_INDEPENDENT_QUESTION.name.startsWith(name))
               ? COACH_INDEPENDENT_QUESTION.name : (resultTool && verifiedResultName.startsWith(name)) ? verifiedResultName
                 : steps.find(step => step.name.startsWith(name))?.name)
@@ -274,7 +285,7 @@ export class CoachAgentRunner {
             // a visible answer from a tool-only round. Still wait for clean EOF
             // before publishing a scene, a held card or the completion event.
             const call = collector.single
-            if (event.finishReason === 'tool_calls' && finalSuffix === undefined && call
+            if (event.finishReason === 'tool_calls' && finalSuffix === undefined && !readingError && call
               && (standaloneName || reply || call.function.name === COACH_SCENE_TOOL.name || call.function.name === COACH_ILLUSTRATION_TOOL.name)) {
               if (!call.id) throw invalid()
               if (standaloneName) {
@@ -286,7 +297,12 @@ export class CoachAgentRunner {
                   let args: unknown
                   try { args = JSON.parse(raw) } catch { throw invalid() }
                   if (!args || typeof args !== 'object' || Array.isArray(args)) throw invalid()
-                  finalSuffix = step.render(args as Record<string, unknown>, problem.questions)
+                  const result = step.render(args as Record<string, unknown>)
+                  if (typeof result === 'object') {
+                    readingError = result
+                    continue
+                  }
+                  finalSuffix = result
                 } else finalSuffix = standaloneName === COACH_INDEPENDENT_QUESTION.name
                   ? COACH_INDEPENDENT_QUESTION.render(raw) ?? undefined : resultTool?.render(raw)
                 if (!finalSuffix?.trim()) throw invalid()
@@ -335,6 +351,16 @@ export class CoachAgentRunner {
         if (!['stop', 'tool_calls'].includes(finishReason || '')) throw invalid()
         const calls = collector.finish(finishReason)
         if (allowReply() && (calls.length !== 1 || !tools.some(tool => tool.name === calls[0].function.name))) throw invalid()
+        if (readingError) {
+          // Only a rejected guide is returned to the coach, never displayed or
+          // persisted as a learner turn. Valid replies need no extra completion.
+          if (rejectedReading || calls.length !== 1 || calls[0].function.name !== COACH_GUIDE_TOOL.name) throw invalid()
+          rejectedReading = readingError.error
+          callsUsed++
+          messages.push({ role: 'assistant', content: '', tool_calls: calls },
+            { role: 'tool', tool_call_id: calls[0].id, content: JSON.stringify(readingError) })
+          continue
+        }
         if (calls.some(call => reserved.includes(call.function.name))) {
           if (finalSuffix === undefined || calls.length !== 1) throw invalid()
           if ([COACH_SCENE_TOOL.name, COACH_ILLUSTRATION_TOOL.name].includes(calls[0].function.name) && !input.sceneSystem?.()) throw invalid()

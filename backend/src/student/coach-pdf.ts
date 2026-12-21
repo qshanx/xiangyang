@@ -630,6 +630,18 @@ export function pdfPreview(pdf: CoachPdf, target: ReturnType<typeof pdfTarget>) 
 export type PdfEvidence = {
   text: string; questions?: string[]; pageRead?: true; questionPage?: number; privateEdition?: string
   indexedQuestions?: string[]
+  selected?: { source: string; stem: string; page: number }
+}
+
+// A previous page may supply a comparison, never a new reading scope. Use
+// the original attachment URL for both the history check and the cache key.
+export function pdfComparisonUrl(attachments: unknown, key: string): string | undefined {
+  const file = Array.isArray(attachments) && attachments.length === 1 ? attachments[0] : undefined
+  if (file?.type !== 'pdf' || typeof file.url !== 'string') return
+  try {
+    const target = pdfTarget(file.url)
+    if (target.key === key && !target.box) return file.url
+  } catch { return } // An invalid historical attachment cannot block the current page.
 }
 
 // An excerpt from the text layer need not contain every exercise on the page.

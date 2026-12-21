@@ -1,7 +1,7 @@
 import { readPrintedPageQuestions } from '../rag/printed-textbook-question'
 import { prepareIllustration } from './coach-illustration'
 import { COACH_ILLUSTRATION_TOOL } from '../learning-core/coach-agent/coach-illustration-tool'
-import { attachedPdfPages, bookKey, copyCoachPdf, type CoachPdf, type PdfEvidence, privatePdfDigest, pdfFigureCheck, pdfHeadings, pdfPageMaterial, pdfPrefix, pdfTarget, privatePdf, readPdfQuestion, pdfTurnEvidence, pdfPreview, verifiedBookPdf, availablePageExcerpt, indexedPageEvidence, pdfLookupEvidence } from './coach-pdf'
+import { attachedPdfPages, bookKey, copyCoachPdf, type CoachPdf, type PdfEvidence, privatePdfDigest, pdfComparisonUrl, pdfFigureCheck, pdfHeadings, pdfPageMaterial, pdfPrefix, pdfTarget, privatePdf, readPdfQuestion, pdfTurnEvidence, pdfPreview, verifiedBookPdf, availablePageExcerpt, indexedPageEvidence, pdfLookupEvidence } from './coach-pdf'
 import { documentReadPolicies } from '../rag/document-retrieval-policy'
 import { isTriangleSideRelationQuestion, sideComparison, statesTriangleSideRule, triangleBoundary, triangleChecks, triangleRanges } from '../rag/triangle-side-relation'
 import {
@@ -18,7 +18,7 @@ import { AI_COACH_INTERACTIVE_QUESTION_PROMPT, AI_COACH_AGENT_INTERACTIVE_QUESTI
 import { agentComponentRoutes, componentRules, offersSceneTool, withComponentRules } from '../rag/coach-component.prompt'
 import { presentationPlan, TEACHING_PRESENTATION_RULES } from '../rag/teaching-presentation.prompt'
 import { CHAT_COMPLETION_PORT, type ChatCompletionPort, type ChatCompletionMessage, type ChatCompletionRequest } from '../learning-core/ports/chat-completion.port'
-import { CoachAgentRunner } from '../learning-core/coach-agent/coach-agent-runner'
+import { CoachAgentRunner, type CoachAgentRun } from '../learning-core/coach-agent/coach-agent-runner'
 import { COACH_UI_TOOL, COACH_SEARCH_TOOL, COACH_READING_TOOL, COACH_SCENE_TOOL, COACH_TEXT_TOOL, COACH_GUIDE_TOOL } from '../learning-core/coach-agent/coach-agent-tools'
 import { modelAgentFingerprint, readVerifiedCoachAgentBinding, sameCoachAgentBinding, type CoachAgentBinding } from '../learning-core/coach-agent/coach-agent-capability'
 import { ChatCompletionError } from '../learning-core/ports/chat-completion.port'
@@ -757,6 +757,9 @@ export class StudentService {
       let evidence: PdfEvidence | undefined
       let pdfReadPage: number | undefined
       let memory: ReturnType<typeof pdfTurnEvidence> | undefined
+      let previousProblem: PdfEvidence['selected']
+      let selected: PdfEvidence['selected']
+      let onSelected: ((source: string, stem: string) => void) | undefined
       let priorQuestions: string[] = []
       let readMore: ((query: string, wholeDocument?: boolean) => Promise<string>) | undefined
       let readingHint = ''
@@ -823,6 +826,23 @@ export class StudentService {
         const lookup = history && !target.box && page && page <= pdf.pages
         const edition = !book && (lookup || previous?.privateEdition)
           ? await this.matchedPrivateEdition(userId, pdf) : undefined
+        if (history && turn && !target.box && dto.attachments?.length === 1 && !dto.agentSubmission && !dto.content.includes('[AI_COACH_ANSWER]')) {
+          // Only a resolved guide selection can identify the problem. A viewer
+          // position, an entire page or earlier prose cannot select it for us.
+          onSelected = (source, stem) => {
+            if (evidence?.questionPage && evidence.questions?.length) selected = { source, stem, page: evidence.questionPage }
+          }
+          if (!target.page) {
+            let prior = previous
+            const oldUrl = pdfComparisonUrl(history[1]?.attachments, target.key)
+            if (oldUrl && oldUrl !== url && consecutivePdfQuestions(history.slice(0, 2), sessionId, turn.sequence, oldUrl, new Set(kbIds)).length) {
+              prior = pdfTurnEvidence(pdf, userId, sessionId, oldUrl, history[0].id).current
+            }
+            if (prior?.selected && prior.selected.page === prior.questionPage && (!prior.privateEdition || prior.privateEdition === edition?.key)) {
+              previousProblem = { ...prior.selected }
+            }
+          }
+        }
         if (previous && (!target.view || previous.questionPage === page)
           && (!pages || (pages.length === 1 && previous.questionPage === page))
           && (!previous.privateEdition || previous.privateEdition === edition?.key)) {
@@ -884,8 +904,9 @@ export class StudentService {
         text: (readingHint ? readingHint + '\n' : '') + this.aiRouter.buildEnrichedQuestion(dto.content, parsed.parsed, parsed.textSections),
         hasReadingHint: !!readingHint, image, readMore, readPage: () => pdfReadPage,
         get questions() { return evidence?.questions ?? [] },
-        priorQuestions,
-        save: (reply: number) => { if (evidence) memory?.save(reply, evidence) },
+        priorQuestions, previousProblem, onSelected,
+        // Never mutate the preceding reply or carry its selection through an unrelated turn.
+        save: (reply: number) => { if (evidence) memory?.save(reply, { ...evidence, selected }) },
         figureCheck: pdfFigureCheck(dto.content, parsed.textSections.join('\n')),
       }
     } catch (error) {
@@ -3717,14 +3738,17 @@ async *streamMessage(
     const priorQuestions = pdf?.priorQuestions ?? (example && rows[1]?.role === 'user' ? [rows[1].content] : [])
     // Replace only the evidence when the coach looks something up. An answer
     // may refer to the preceding authorized exercise without restating its data.
-    let problem: { questions: string[]; compare?: ReturnType<typeof sideComparison> } | undefined
+    let problem: ReturnType<NonNullable<CoachAgentRun['problemStep']>>
     let ranges: ReturnType<typeof triangleRanges> = []
     const calculate = (verified: string[], questions = [dto.content]) => {
       if (submitted) return ''
       // Only current, source-scoped question bodies can authorize a worked
       // comparison. A lookup replaces that set, including an empty result.
       const bodies = pdf ? verified : verified.filter(text => /^\s*例(?:题)?\s*[1-9]\d*/u.test(text))
-      problem = bodies.length ? { questions: bodies, compare: sideComparison(bodies) } : undefined
+      problem = bodies.length ? {
+        questions: bodies, compare: sideComparison(bodies),
+        ...(pdf?.onSelected ? { previous: pdf.previousProblem, onSelected: pdf.onSelected } : {}),
+      } : undefined
       ranges = triangleRanges(verified, questions, coachTurn)
       return triangleChecks(verified, questions, coachTurn, !!problem?.compare)
     }
