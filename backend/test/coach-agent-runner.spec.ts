@@ -210,6 +210,20 @@ test('ordinary quantities are not printed identifiers, even when a number matche
   const explain = (value: number) => duration.render({ source: '练习6', text: '已知他每天练习 ' + value + ' 分钟。' })
   assert.match(String(explain(15)), /每天练习 15 分钟/)
   assert.match(JSON.stringify(explain(6)), /unverified_explanation/)
+  // Validate the entire amount, including a decimal whose integer part
+  // happens to be the printed exercise number.
+  for (const value of ['15.5', '6.25']) {
+    const decimal = readingTool(['练习\n6. 小明每天练习 ' + value + ' 分钟，9 天共练习多久？'])
+    const render = (text: string) => decimal.render({ source: '练习6', text })
+    for (const text of ['已知他每天练习' + value + '分钟。', '已知他每天练习 ' + value + ' 分钟。',
+      '每天练习' + value + ' min。']) {
+      assert.ok(String(render(text)).includes(text), text)
+    }
+    for (const text of ['每天练习6.5分钟。', '每天练习9分钟。', '每天练习' + value + '天。',
+      '已知他每天练习' + value + '小时。', '每天练习' + value + ' sec。']) {
+      assert.match(JSON.stringify(render(text)), /unverified_explanation/, text)
+    }
+  }
   // A count can share a value with the printed number or a different fact.
   // The coach can paraphrase the activity, so bind the value to the unit.
   for (const activity of ['练习', '练习跳绳']) {

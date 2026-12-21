@@ -108,12 +108,23 @@ const printedLabel = (s: string) => notation(s).replace(/^(例(?:题)?|练习)\s
 
 // Page numbers and printed problem numbers identify sources. They are not
 // measurements. Check a paired locator against one source, not two lists.
-const locator = /第 *(\d+) *页|((?:例(?:题)?|练习) *\d+)/gu
+// Read the same complete numeric token as the math check. Matching only
+// an integer prefix would turn a decimal or percentage into a heading.
+const locator = new RegExp(String.raw`第 *(\d+) *页|((?:例(?:题)?|练习) *(${quantity.source}))`, 'gu')
 const wordBreaks = new Intl.Segmenter('zh', { granularity: 'word' })
 // Use locale data for measurement units, independent of the book or wording.
-const unitNames = new Set(Intl.supportedValuesOf('unit').flatMap(unit =>
-  ['zh', 'en'].flatMap(locale => new Intl.NumberFormat(locale, { style: 'unit', unit })
-    .formatToParts(1).filter(part => part.type === 'unit').map(part => part.value))))
+const unitNames = new Map<string, string>()
+for (const unit of Intl.supportedValuesOf('unit')) {
+  for (const locale of ['zh', 'en']) {
+    for (const unitDisplay of ['short', 'long'] as const) {
+      const format = new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay })
+      for (const n of [1, 2]) {
+        const name = format.formatToParts(n).find(part => part.type === 'unit')?.value
+        if (name) unitNames.set(name, unit)
+      }
+    }
+  }
+}
 
 // Bind counts to the word following each quantity in the verified problem.
 // This also covers local units absent from Intl. Do not require the same verb
@@ -130,8 +141,9 @@ function quantityUnit(tail: string) {
 function quantitiesByUnit(stem: string) {
   const values = new Map<string, Set<string>>()
   for (const match of stem.matchAll(quantity)) {
-    const unit = quantityUnit(stem.slice(match.index! + match[0].length))
-    if (!unit) continue
+    const suffix = quantityUnit(stem.slice(match.index! + match[0].length))
+    if (!suffix) continue
+    const unit = unitNames.get(suffix) ?? suffix
     if (!values.has(unit)) values.set(unit, new Set())
     values.get(unit)!.add(match[0])
   }
@@ -162,7 +174,7 @@ function withoutLocators(text: string, refs: ReadingTarget[]) {
   let prose = '', end = 0, lastPage: boolean | undefined
   let candidates = refs
   for (const part of parts) {
-    const [label, page, heading] = part
+    const [label, page, heading, amount] = part
     const at = part.index!
     const gap = text.slice(end, at)
     const paired = lastPage !== undefined && lastPage !== !!page && !separateReferences(gap)
@@ -173,10 +185,17 @@ function withoutLocators(text: string, refs: ReadingTarget[]) {
       // as “6km” is checked as a quantity, even immediately after a page.
       const tail = text.slice(at + label.length).trimStart()
       const suffix = quantityUnit(tail)
+      const unit = suffix && unitNames.get(suffix)
+      const amounts = suffix ? byUnit.get(unit ?? suffix) : undefined
+      // A different measurement is not a paraphrase. Accept equivalent unit
+      // spellings, but never borrow an amount from another dimension.
+      if ((unit || amounts) && !amounts?.has(amount)) return
+      if (!/^\d+$/u.test(amount)) {
+        if (!heading.startsWith('练习')) return
+        continue
+      }
       if (suffix) {
-        const amounts = byUnit.get(suffix)
-        if (amounts && !amounts.has(heading.replace(/^\D+/u, ''))) return
-        if (amounts || unitNames.has(suffix)) continue
+        if (amounts) continue
         // 练习 can also be a verb. An unfamiliar word after a number is not
         // evidence of a printed heading. Keep the number in the math check
         // unless the reference is coordinated or qualified by a page.
