@@ -2,6 +2,7 @@ import { computed, h, render, type ComputedRef, type ObjectDirective } from 'vue
 import { scoreCells } from '../../utils/coachData'
 import { compileScene, matchesMotionReading } from '../../utils/coachScene'
 import CoachScene from '../../components/student/CoachScene.vue'
+import CoachIllustration from '../../components/student/CoachIllustration.vue'
 
 // Per page and per message object, never by a saved ID or by the text alone.
 // Vue tracks the text, stream state and component grant inside render. Prepending
@@ -450,6 +451,13 @@ function enableDesktop(container: HTMLElement) {
       figures.add(slot)
       render(h(CoachScene, { scene }), slot)
     }
+    for (const slot of root.querySelectorAll<HTMLElement>(':scope > [data-coach-illustration]')) {
+      if (figures.has(slot)) continue
+      const reference = slot.dataset.coachIllustration
+      if (!reference || !/^(learning|wrong)\.[1-9]\d{0,9}\.[a-f0-9]{64}$/.test(reference)) continue
+      figures.add(slot)
+      render(h(CoachIllustration, { reference }), slot)
+    }
     arrangeSections(root)
     root.querySelectorAll<HTMLTableElement>(':scope > table').forEach(table => enhanceTable(table, resize))
     if (garden?.dataset.studentStyle === 'smart-blue' && root.matches('.coach-reading .assistant .coach-prose')) {
@@ -466,7 +474,7 @@ function enableDesktop(container: HTMLElement) {
     const changed = new Set<Element>()
     let affectsLayout = false
     for (const record of records) {
-      if (record.target instanceof Element && record.target.closest('[data-coach-scene]')) continue
+      if (record.target instanceof Element && record.target.closest('[data-coach-scene],[data-coach-illustration]')) continue
       affectsLayout = true
       if (record.target === garden) {
         restoreReadingStyle(container)

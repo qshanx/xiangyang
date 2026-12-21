@@ -18,7 +18,12 @@ renderer.inline.ruler.before('emphasis', 'coach_loose_strong', (state, silent) =
   const pattern = quoted
     ? /^\*\*(“[\p{L}\p{N} \t，。、！？；：‘’（）_-]+”|[\p{L}\p{N}]{1,24}（[\p{L}\p{N} \t、_-]{1,32}）|[\p{L}\p{N}“][\p{L}\p{N} \t“”‘’（），。、！？；：_-]{0,94}[。！？：；，])\*\*(?!\*)/u
     : /^\*\*[ \t]+([^*\\\r\n`<>\[\]]+?)\*\*(?!\*)/
-  const match = pattern.exec(state.src.slice(state.pos, state.posMax))
+  const source = state.src.slice(state.pos, state.posMax)
+  // In a desktop explanation a quotation can begin a longer expression.
+  // Markdown otherwise treats ** between a Han character and “ as a closer.
+  const match = pattern.exec(source) ?? (quoted && state.env?.coachTermBold
+    ? /^\*\*(“[\p{L}\p{N} \t，。、！？；：‘’（）_-]{1,48}”\p{Script=Han}(?:[\p{L}\p{N} \t，、‘’（）_-]{0,42}[\p{L}\p{N}）])?)\*\*(?!\*)/u.exec(source)
+    : null)
   const text = match?.[1].trim()
   if (!match || !text) return false
   if (quoted) {

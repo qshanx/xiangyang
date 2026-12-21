@@ -1,7 +1,7 @@
 import { maskSceneDeclarations, decodeCoachAgentUi, type CoachAgentUi, type CoachUiPresentation, type CoachUiSubmission, type CoachUiAnswer } from '../../../backend/src/learning-core/public/v1/coach-agent-ui.ts'
 import { subscribeSessionEpoch } from './auth-session.ts'
 
-export { declineGraphics, onlyTable, prefersPlain, COACH_COMPONENT_VERSION, COACH_SCENE_VERSION, maskSceneDeclarations, coachComponentLifetime, decodeCoachAgentUi, decodeCoachUiSubmission, coachUiAnswerText, validateCoachUiSubmission, coachUiAnswerableBlocks, coachUiSubmissionAnswers } from '../../../backend/src/learning-core/public/v1/coach-agent-ui.ts'
+export { declineGraphics, declinesCoachGraphics, onlyTable, prefersPlain, COACH_COMPONENT_VERSION, COACH_SCENE_VERSION, maskSceneDeclarations, coachComponentLifetime, decodeCoachAgentUi, decodeCoachUiSubmission, coachUiAnswerText, validateCoachUiSubmission, coachUiAnswerableBlocks, coachUiSubmissionAnswers } from '../../../backend/src/learning-core/public/v1/coach-agent-ui.ts'
 export type { CoachAgentUi, CoachUiBlock, CoachUiPresentation, CoachUiSubmission, CoachUiReceipt, CoachUiAnswer } from '../../../backend/src/learning-core/public/v1/coach-agent-ui.ts'
 export type { CoachCheckKind, CoachPresentationCheck } from '../../../backend/src/learning-core/public/v1/coach-agent-ui.ts'
 export type CoachAgentPart = { kind: 'text'; text: string; key: string } | { kind: 'ui'; presentation: CoachUiPresentation; key: string }

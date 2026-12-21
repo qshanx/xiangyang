@@ -2,7 +2,7 @@ import { chart, decorateTree } from './coachCharts'
 import { element, emphasizeScore, metrics, readData, scoreSeries } from './coachData'
 import { renderRichMarkdown, renderStreamingMarkdown } from './richMarkdown'
 import { extractMathDiagrams } from './mathDiagram'
-import { declineGraphics, onlyTable, prefersPlain, COACH_COMPONENT_VERSION, COACH_SCENE_VERSION, decodeCoachAgentUi, maskSceneDeclarations } from '../modules/coach-agent-ui'
+import { declinesCoachGraphics, onlyTable, prefersPlain, COACH_COMPONENT_VERSION, COACH_SCENE_VERSION, decodeCoachAgentUi, maskSceneDeclarations } from '../modules/coach-agent-ui'
 
 export function componentHeaders(enabled: boolean, desktop = false): Record<string, string> {
   if (!enabled) return {}
@@ -190,7 +190,7 @@ function requestsFormulaCards(input: string) {
 }
 
 function dataPanel(table: HTMLTableElement, input: string, automatic: boolean) {
-  if (declineGraphics.test(input) || onlyTable.test(input)) return
+  if (declinesCoachGraphics(input) || onlyTable.test(input)) return
   const kinds = [
     /柱状图|条形图/.test(input) && 'bar',
     /折线图/.test(input) && 'line',
@@ -235,7 +235,7 @@ function naturalLayout(html: string, input: string, allowData: boolean, unique: 
       continue
     }
     if (tableOnly || !block.matches('ul,ol')) continue
-    if (!group && !declineGraphics.test(input) && decorateTree(block)) continue
+    if (!group && !declinesCoachGraphics(input) && decorateTree(block)) continue
     if (block.childElementCount < 2) continue
     if (group) decorateList(block, 'grouped')
     else if (block.matches('ol')
@@ -247,7 +247,7 @@ function naturalLayout(html: string, input: string, allowData: boolean, unique: 
     }
   }
   if (unique && tableCount <= 1) emphasizeScore(template.content, input)
-  if (!group && !tableOnly && !declineGraphics.test(input)) pairDefinitions(blocks, input)
+  if (!group && !tableOnly && !declinesCoachGraphics(input)) pairDefinitions(blocks, input)
   return template.innerHTML
 }
 
@@ -289,6 +289,22 @@ function hasOtherData(text: string) {
 }
 
 export function renderCoachMarkdown(source: string, options: Options): string {
+  const answer = renderCoachBody(source, options)
+  if (!options.agentUi || !options.enabled || !options.autoLayout || options.allowData === false || options.streaming ||
+      !options.input?.trim() || prefersPlain(options.input) || onlyTable.test(options.input) || declinesCoachGraphics(options.input) ||
+      !source.trim() || source.includes('[AI_COACH_QUESTION]')) return answer
+  const reference = decodeCoachAgentUi(options.agentUi)?.illustration
+  if (!reference) return answer
+  // Only the owner's saved UI can identify a private illustration. Never
+  // recognize a model's URL, a user-supplied tag or an example in the text.
+  const slot = document.createElement('div')
+  slot.dataset.coachIllustration = reference
+  // Keep the verified reading, figure and optional original explanation
+  // contiguous. A late image must not become part of that explanation.
+  return answer.includes('<div data-coach-scene=') ? slot.outerHTML + answer : answer + slot.outerHTML
+}
+
+function renderCoachBody(source: string, options: Options): string {
   const request = options.enabled && options.autoLayout ? options.input : undefined
   const plain = !!request && prefersPlain(request)
   const render = (text: string, preserveTableCells = false) => {
@@ -316,7 +332,7 @@ export function renderCoachMarkdown(source: string, options: Options): string {
   // the question, modify the prose, or combine a split or pending tool turn.
   const scene = parts.find(part => part.standalone)
   if (scene?.spec && input?.trim() && options.allowData !== false
-    && !onlyTable.test(input) && !declineGraphics.test(input)
+    && !onlyTable.test(input) && !declinesCoachGraphics(input)
     && parts.some(part => /\p{L}/u.test(part.text))
     && compatibleWithScene(options.fullReply ?? source, options.agentUi)) {
     const slot = document.createElement('div')
@@ -335,7 +351,7 @@ export function renderCoachMarkdown(source: string, options: Options): string {
     const formulaCards = plain && request && spec?.type === 'cards' && spec.layout === 'compare'
       && spec.kind === 'contrast' && requestsFormulaCards(request)
     const allowed = options.enabled && spec && (!plain || formulaCards) && (!numeric || options.allowData !== false)
-      && (!request || spec.type === 'table' || (!onlyTable.test(request) && !declineGraphics.test(request)))
+      && (!request || spec.type === 'table' || (!onlyTable.test(request) && !declinesCoachGraphics(request)))
 
     // Check provenance even for disabled, malformed, interrupted and historical blocks.
     // The only HTML input is the existing trusted Markdown renderer.

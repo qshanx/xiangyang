@@ -47,7 +47,7 @@
             </template>
             <circle class="glow" r="12"/><circle class="dot" r="6.2"/>
           </g>
-          <text v-if="m.label" class="label" :x="view.label(m).x" :y="view.label(m).y" :text-anchor="view.label(m).anchor">{{ m.label }}</text>
+          <text v-if="labels[i][j]" class="label" :x="view.label(m).x" :y="view.label(m).y" :text-anchor="view.label(m).anchor">{{ labels[i][j] }}</text>
         </g>
       </svg>
     </div>
@@ -55,7 +55,16 @@
     <template v-if="param">
       <div class="readings">
         <output :data-value="value">
-          <span>{{ param.label }} <b>{{ parameterText(value) }}</b></span>
+          <span class="variable">{{ param.label }}
+            <input v-if="editing" ref="editor" type="number" step="any" required
+              :min="param.min" :max="param.max" :value="value" :aria-label="'输入' + param.label"
+              @keydown.enter.stop.prevent="commit()" @keydown.esc.stop.prevent="finishEdit" @blur="commit(false)" />
+            <button v-else ref="editButton" type="button" class="edit-value" :aria-label="'设置' + param.label"
+              :title="'输入 ' + param.min + ' 到 ' + param.max + ' 之间的值'" @click="edit">
+              <b>{{ parameterText(value) }}</b>
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 12 9-9 4 4-9 9-5 1Zm7-7 4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+            </button>
+          </span>
           <span v-for="(r,i) in readings" :key="i" :data-result="r.n">{{ r.label }} <b>{{ r.text }}</b></span>
         </output>
         <span v-if="pinned && pin !== null" class="pinned">已标记 {{ parameterText(pin) }} → {{ values(pinned).map(r => r.text).join('、') }}</span>
@@ -77,17 +86,40 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import type { Frame, Mark, Scene } from '../../utils/coachScene'
-import { displayNumber, projectView } from '../../utils/coachSceneLayout'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { displayNumber, type Frame, type Mark, type Scene } from '../../utils/coachScene'
+import { projectView } from '../../utils/coachSceneLayout'
 
 const { scene } = defineProps<{ scene: Scene }>()
 const param = scene.param
-const parameterText = (t: number) => displayNumber(t, param ? param.max - param.min : 1)
+// Keep the underlying values for interaction. Rounding must not imply that
+// a moving point has already reached an exact boundary.
+function reading(n: number, text: string) {
+  return Math.abs(n - Number(text)) > 16 * Number.EPSILON * Math.max(1, Math.abs(n)) ? '≈' + text : text
+}
+const parameterText = (t: number) => reading(t, displayNumber(t, param ? param.max - param.min : 1))
 const views = scene.views.map((_, index) => projectView(scene, index))
 const root = ref<HTMLElement>()
 const value = ref(param?.start ?? 0)
+const editor = ref<HTMLInputElement>()
+const editButton = ref<HTMLButtonElement>()
+const editing = ref(false)
 const frame = computed(() => scene.at(value.value))
+// At an exact coincidence keep both names visible without moving either point.
+const labels = computed(() => (frame.value ?? []).map(marks => {
+  const names = marks.map(m => m.label)
+  marks.forEach((m, i) => {
+    if (m.kind !== 'point' || !m.label) return
+    const first = marks.findIndex(p => p.kind === 'point' && p.label &&
+      Math.hypot(p.values[0] - m.values[0], p.values[1] - m.values[1]) <=
+        1e-12 * Math.max(1, ...m.values.map(Math.abs), ...p.values.map(Math.abs)))
+    if (first >= 0 && first < i) {
+      names[first] += '、' + m.label
+      names[i] = undefined
+    }
+  })
+  return names
+}))
 const pin = ref<number | null>(null)
 const pinned = computed(() => pin.value === null ? undefined : scene.at(pin.value))
 const playing = ref(false)
@@ -99,7 +131,8 @@ function values(current: Frame) {
   const hasPlot = current.some(marks => marks.some(m => m.kind === 'plot'))
   return current.flatMap((marks, i) => marks.flatMap((mark, j) => {
     if (mark.kind !== (hasPlot ? 'plot' : 'trace')) return []
-    return [{ label:views[i].axes?.[1] || (j ? 'y' + (j+1) : 'y'), n:mark.values[1], text:views[i].yText(mark.values[1]) }]
+    const n = mark.values[1]
+    return [{ label:views[i].axes?.[1] || (j ? 'y' + (j+1) : 'y'), n, text:reading(n, views[i].yText(n)) }]
   }))
 }
 const readings = computed(() => frame.value ? values(frame.value) : [])
@@ -129,6 +162,28 @@ function change(n: number) {
   if (!param || !Number.isFinite(n)) return
   pause()
   value.value = Math.max(param.min, Math.min(param.max, Number(n.toPrecision(10))))
+}
+async function edit() {
+  pause()
+  editing.value = true
+  await nextTick()
+  editor.value?.focus()
+  editor.value?.select()
+}
+async function finishEdit() {
+  editing.value = false
+  await nextTick()
+  editButton.value?.focus({ preventScroll: true })
+}
+function commit(byKey = true) {
+  if (!editing.value || !editor.value) return
+  const input = editor.value
+  if (input.validity.valid) {
+    if (value.value !== input.valueAsNumber) change(input.valueAsNumber)
+  }
+  else if (byKey) { input.reportValidity(); return }
+  if (byKey) void finishEdit()
+  else editing.value = false
 }
 function keyStep(event: KeyboardEvent) {
   if (!param || !['ArrowDown','ArrowLeft','ArrowUp','ArrowRight'].includes(event.key)) return
@@ -185,7 +240,7 @@ onBeforeUnmount(() => {
 .plots { display:flex; gap:10px; margin-top:14px; }
 .scene-view { flex:1 1 0; min-width:0; display:block; width:100%; border-radius:12px; background:#f5f9fe; }
 .scene-view:only-child { background:#f7faff; }
-.interactive { cursor:crosshair; touch-action:none; }
+.interactive { cursor:crosshair; touch-action:none; user-select:none; }
 .axis { fill:#56697f; font-size:14px; }
 .axis line { stroke:#dde6f0; stroke-width:1; }
 .axis .zero { stroke:#9eafc3; stroke-width:1.3; }
@@ -204,6 +259,10 @@ circle.reference { stroke-dasharray:none; fill:white; }
 output { gap:6px 22px; flex-wrap:wrap; }
 output span { color:#495f76; }
 output b { font-size:16px; font-weight:620; color:#135eac; margin-left:4px; }
+.variable,.edit-value { display:inline-flex; align-items:center; gap:4px; }
+.variable input { box-sizing:border-box; width:9em; height:28px; border:1px solid #8ab4df; border-radius:6px; padding:2px 6px; color:#135eac; background:white; font:inherit; }
+.variable .edit-value { width:auto; height:28px; border-radius:6px; padding-right:4px; font:inherit; }
+.edit-value svg { width:14px; height:14px; }
 button { cursor:pointer; border:0; background:transparent; justify-content:center; color:#46617b; flex-shrink:0; padding:0; height:32px; width:32px; border-radius:50%; }
 button svg { width:18px; height:18px; }
 button:focus-visible, input:focus-visible { outline:2px solid #1b67b5; outline-offset:3px; }

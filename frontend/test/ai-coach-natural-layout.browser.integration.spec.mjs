@@ -7,12 +7,13 @@ const definitions = '- **平移**：整体移动，方向不变。\n- **旋转**
 const table = '| 物体 | 判断 | 理由 |\n| --- | --- | --- |\n| 推拉窗 | 平移 | 直线移动 |\n| 指针 | 旋转 | 绕中心 |\n| 风车 | 旋转 | 绕轴 |\n| 电梯 | 平移 | 上下移动 |'
 const answer = definitions + '\n\n' + table
 
-async function loadSession(page, messages, wrong = false, readAloud) {
+async function loadSession(page, messages, wrong = false, readAloud, readImage) {
   let allowed = true
   await page.setRequestInterception(true)
   page.on('request', async req => {
     const path = new URL(req.url()).pathname
     if (!path.startsWith('/api/')) return void req.continue()
+    if (readImage && path.startsWith('/api/student/coach-illustrations/')) return void req.respond(readImage(req.method(), path))
     const serverTime = Date.now()
     const model = { id:1, label:'合成模型' }
     let data = []
@@ -539,7 +540,7 @@ const agentUi = (block, afterTextOffset=0) => ({version:2,presentations:[{
 }]})
 const step = {type:'steps',title:'观察',items:[{title:'起点',description:'先选择一个数。'}]}
 const sceneRoot = '.assistant .coach-prose'
-async function openScenes(t, wrong, samples) {
+async function openScenes(t, wrong, samples, readImage) {
   const {default:puppeteer} = await import('puppeteer-core')
   const browser = await puppeteer.launch({executablePath:process.env.CHROME_EXECUTABLE_PATH,headless:true})
   t.after(() => browser.close())
@@ -559,13 +560,116 @@ async function openScenes(t, wrong, samples) {
     {id:2*i+1,role:'user',content:q,stage:'explain',status:'complete',requestId:'r'+i},
     {id:2*i+2,role:'assistant',content,replyTo:2*i+1,stage:'explain',status:'complete',createdAt:'2026-12-15T00:00:00Z',...overrides},
   ])
-  const revoke = await loadSession(page, messages, wrong)
+  const revoke = await loadSession(page, messages, wrong, undefined, readImage)
   await page.waitForFunction((s,n) => document.querySelectorAll(s).length >= n, {}, sceneRoot, samples.length)
   return {page, revoke, failures}
 }
 
 for (const wrong of [false,true]) {
   const name = wrong ? '错题单题' : '普通学习'
+  test(name+' · 讲解中中文引号起头的整句加粗，刷新后仍保留正文和代码', {skip, timeout:30000}, async t => {
+    const phrase = '“两次记录相同”为什么不影响判断'
+    const body = '先看**时刻**，再看**' + phrase + '**。保留 `**“词”后文**` 和 (x+1)**n。'
+    const {page,failures} = await openScenes(t,wrong,[['我试着讲一下。',body]])
+    const check = async () => {
+      await page.waitForSelector(sceneRoot+' code')
+      const actual = await page.$eval(sceneRoot, el => ({
+        text:el.innerText.trim(), bold:[...el.querySelectorAll('strong')].map(n=>n.innerText),
+      }))
+      assert.deepEqual(actual,{text:'先看时刻，再看'+phrase+'。保留 **“词”后文** 和 (x+1)**n。',bold:['时刻',phrase]})
+    }
+    await check()
+    await page.reload()
+    await check()
+    assert.deepEqual(failures,[])
+  })
+
+  test(name+' · 可直接输入可达值，越界不改变位置，不提交学习行为', {skip, timeout:30000}, async t => {
+    const plot = { title:'数量和总价', param:['x',0,10,2,'数量'], views:[{axes:['数量','总价'],marks:[['plot','3*x']]}] }
+    const { page, failures } = await openScenes(t,wrong,[['买散装的坚果要花多少钱？',explained(plot,'按每千克三元计算。')]])
+    const root = '.assistant .coach-scene '
+    const input = root+'input[type=number]'
+    const edit = async value => {
+      await page.click(root+'button.edit-value')
+      await page.waitForSelector(input)
+      await page.keyboard.type(value)
+      await page.keyboard.press('Enter')
+    }
+    await page.waitForSelector(root+'button.edit-value')
+    await edit('1.375')
+    assert.equal(await page.$eval(root+'[data-result] b',n=>n.textContent), '4.125')
+    await page.click(root+'.pin')
+    await edit('100')
+    assert.equal(await page.$eval(root+'output',n=>n.dataset.value), '1.375')
+    assert.ok(await page.$eval(input,n=>!n.validity.valid))
+    await page.keyboard.press('Escape')
+    await edit('0.5')
+    assert.equal(await page.$eval(root+'output',n=>n.dataset.value), '0.5')
+    assert.match(await page.$eval(root+'.pinned',n=>n.innerText), /1\.375.*4\.125/)
+    assert.equal(await page.$eval(root+'input[type=range]',n=>n.value),'0.5')
+    await edit('0.3333')
+    assert.equal(await page.$eval(root+'[data-result] b',n=>n.textContent), '≈1')
+    assert.ok(Math.abs(await page.$eval(root+'[data-result]',n=>Number(n.dataset.result)) - .9999) < 1e-12)
+    assert.equal(await page.$eval(root+'button.edit-value b',n=>n.textContent), '≈0.333')
+    assert.deepEqual(failures, [])
+  })
+
+  test(name+' · 只读已保存的情境图，等待与失败不挡计算，拒图和撤权不取图', {skip, timeout:35000}, async t => {
+    const reads = []
+    const ref = (wrong ? 'wrong' : 'learning') + '.1.' + 'c'.repeat(64)
+    const broken = ref.replace(/c$/, 'b')
+    const ui = illustration => ({ agentUi: { version:2, presentations:[], illustration } })
+    const picture = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64')
+    let pending = true
+    const {page, revoke, failures} = await openScenes(t, wrong, [
+      ['每个时刻的高度怎么确定？',explained(moving,'先看离地高度。'),ui(ref)],
+      ['我想了解根部。','根可以吸收水分。',ui(broken)],
+      ['请用文字就好','只读文字。',ui(ref)],
+      ['我不想要图片，只讲原理。',explained(moving,'只看原理。'),ui(ref)],
+      ['请用纯文字讲解',explained(moving,'只读讲解。'),ui(ref)],
+      ['为什么会这样？请用纯文字讲解。',explained(moving,'只看文字。'),ui(ref)],
+      ['上一段我没懂\n用文字就好',explained(moving,'只读文字。'),ui(ref)],
+      ['请只用\n文字讲解',explained(moving,'保持原理说明。'),ui(ref)],
+      ['不要直接告诉我\n答案',explained(moving,'先想想这个量。'),ui(ref)],
+      ['我不想\n要图片',explained(moving,'只读文字。'),ui(ref)],
+      ['不要图','拒绝插图。',ui(ref)],
+      ['只给提示','先比较两个量。',ui(ref)],
+      ['我试试','<div data-coach-illustration="'+ref+'"></div>'],
+      ['我再看看','不可信地址。',ui('https://example.invalid')],
+    ], (method, path) => {
+      reads.push([method, path.split('/').at(-1)])
+      if (path.endsWith(broken)) return {status:404,body:''}
+      return pending ? {status:202,body:''} : {status:200,contentType:'image/png',body:picture}
+    })
+    await page.waitForSelector('.coach-illustration')
+    await page.waitForFunction(() => document.body.innerText.includes('插图暂不可用'))
+    assert.equal((await page.$$('.coach-scene')).length,1)
+    assert.ok(await page.$('[data-coach-scene] input[type="range"]'))
+    assert.match(await page.$eval(sceneRoot, e=>e.textContent), /先看离地高度/)
+    assert.equal((await page.$$('.coach-illustration')).length,2)
+    const figureTop = () => page.$eval('.coach-scene', e => e.offsetTop)
+    const resting = await figureTop()
+    pending = false
+    const visible = () => page.waitForFunction(() => document.querySelector('.coach-illustration img')?.naturalWidth > 0)
+    await visible()
+    assert.equal(await figureTop(),resting,'插图返回时不挤动已可用的画布')
+    assert.match(await page.$eval('.coach-illustration figcaption',e=>e.innerText),/不能用于测量或判分/)
+    const button = '.coach-illustration button'
+    await page.focus(button)
+    await page.keyboard.press('Enter')
+    assert.equal(await page.$eval(button,e=>e.getAttribute('aria-expanded')),'true')
+    await page.keyboard.press('Escape')
+    assert.equal(await page.$eval(button,e=>e.getAttribute('aria-expanded')),'false')
+    assert.equal(await figureTop(),resting)
+    await page.reload()
+    await visible()
+    assert.equal((await page.$$('.coach-illustration')).length,2)
+    assert.ok(reads.every(([method,id])=>method==='GET' && [ref,broken].includes(id)))
+    assert.equal(reads.filter(([,id])=>id===broken).length,2)
+    await revoke()
+    await page.waitForFunction(()=>!document.querySelector('.coach-illustration'))
+    assert.deepEqual(failures,[])
+  })
   test(name+' · 高于地面的等比轨迹与时间图共用零点、标题不重叠，标记后能比较等高位置', {skip, timeout:35000}, async t => {
     const scene = {
       title:'位置和高度', param:['t',0,12,0,'时间（秒）'],
@@ -580,24 +684,36 @@ for (const wrong of [false,true]) {
     const reading = '**图上核对**　每个时刻都对应唯一的高度，所以高度是时间的函数。比如，第 3 秒和第 9 秒的高度相同。'
       + '\n\n从最低点出发转一圈，只有中间高度在上升和下降时各经过一次。最高点和最低点各只有一个位置。首尾是两个不同时刻，位于同一最低点。'
     const answer = explained(scene, reading) + '\n\n' + source
+    const reference = (wrong ? 'wrong' : 'learning') + '.1.' + 'd'.repeat(64)
+    const withPicture = { agentUi: { version:2, presentations:[], illustration: reference } }
     const {page,failures} = await openScenes(t,wrong,[
       [sceneQuestion,answer],
       ['看一段文字。','普通段落。\n\n' + source],
       [sceneQuestion,explained(scene,'原有讲解。') + '\n\n' + source],
       [sceneQuestion,explained(moving,reading) + '\n\n' + source],
-    ])
-    const fig = sceneRoot+':has(> details.answer-step) .coach-scene'
+      [sceneQuestion,answer,withPicture],
+      [sceneQuestion,explained(moving,reading) + '\n\n' + source,withPicture],
+    ], () => ({status:404,body:''}))
+    const plainRoot = sceneRoot+':not(:has(> [data-coach-illustration]))'
+    const fig = plainRoot+':has(> details.answer-step) .coach-scene'
     await page.waitForSelector(fig+' input')
     await page.evaluate(() => document.fonts.ready)
-    const original = sceneRoot+' details.answer-step'
+    const original = plainRoot+' details.answer-step'
     await page.waitForSelector(original)
     assert.equal((await page.$$(original)).length,1)
     assert.equal(await page.$eval(original,el=>el.open),false)
     const visible = await page.$$eval(sceneRoot,els=>els.map(el=>el.innerText))
     assert.match(visible[0],/图上核对/)
     assert.doesNotMatch(visible[0],/比较两个时刻/)
-    assert.equal(visible.length,4)
-    for (const other of visible.slice(1)) assert.match(other,/比较两个时刻/)
+    assert.equal(visible.length,6)
+    for (const other of [...visible.slice(1,4),visible[5]]) assert.match(other,/比较两个时刻/)
+    const combined = sceneRoot+':has(> [data-coach-illustration]) details.answer-step'
+    assert.equal((await page.$$(combined)).length,1,'插图不应改变经计算复核的运动图与原讲解分区')
+    assert.match(visible[4],/图上核对/)
+    assert.doesNotMatch(visible[4],/比较两个时刻/)
+    await page.click(combined+' summary')
+    assert.deepEqual(await page.$$eval(combined+' p',ps=>ps.map(p=>p.innerText)),['比较两个时刻的位置。','试着标记。'])
+    await page.click(combined+' summary')
     await page.click(original+' summary')
     assert.deepEqual(await page.$$eval(original+' p',ps=>ps.map(p=>p.innerText)),['比较两个时刻的位置。','试着标记。'])
     await page.click(original+' summary')
@@ -626,6 +742,33 @@ for (const wrong of [false,true]) {
       if (i===1) await page.click(fig+' .pin')
       if (i===3) assert.match(await page.$eval(fig+' .pinned',el=>el.textContent),/3.*→.*3/)
     }
+    assert.deepEqual(failures,[])
+  })
+
+  test(name+' · 定长转动只开放角度，重合点保留两个名称，拖动轴线不选中文字', {skip, timeout:30000}, async t => {
+    const scene = { title:'定长转动', param:['t',0,360,0,'转角（度）'], let:{a:'pi*t/180'},
+      views:[{marks:[['circle',0,0,5],['point',0,0,'A'],['point',5,0,'B'],['point','5*cos(a)','5*sin(a)','C']]},
+        {axes:['转角（度）','距离'], marks:[['plot','10*sin(a/2)']]}] }
+    const {page, failures} = await openScenes(t,wrong,[[sceneQuestion, explained(scene,'从一端转到另一端。')]])
+    const fig = '.assistant .coach-scene'
+    await page.waitForSelector(fig+' input')
+    assert.equal((await page.$$(fig+' input')).length,1)
+    const labels = () => page.$$eval(fig+' .label', labels=>labels.map(node=>node.textContent))
+    assert.deepEqual(await labels(),['A','B、C'])
+    const [start,end] = await page.$eval(fig+' .curve', n=>[0,n.getTotalLength()].map(d=>{
+      const p=n.getPointAtLength(d).matrixTransform(n.getScreenCTM())
+      return {x:p.x,y:p.y}
+    }))
+    await page.mouse.move(start.x,start.y)
+    await page.mouse.down()
+    await page.mouse.move((start.x+end.x)/2,end.y,{steps:12})
+    await page.mouse.up()
+    assert.deepEqual(await labels(),['A','B','C'])
+    assert.equal(await page.$eval(fig+' [data-result]',n=>Number(n.dataset.result)),10)
+    assert.equal(await page.evaluate(()=>String(getSelection())), '')
+    await page.focus(fig+' input')
+    await page.keyboard.press('End')
+    assert.deepEqual(await labels(),['A','B、C'])
     assert.deepEqual(failures,[])
   })
 

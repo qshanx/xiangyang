@@ -48,6 +48,10 @@ export function getGeneratedCoachImage(sessionId: number, imageId: string) {
   return request.get<Blob, Blob>(`/student/chat-sessions/${sessionId}/generated-images/${encodeURIComponent(imageId)}`, { responseType: 'blob' })
 }
 
+export function getCoachIllustration(reference: string, signal: AbortSignal) {
+  return request.get<Blob, Blob>('/student/coach-illustrations/' + encodeURIComponent(reference), { responseType: 'blob', signal })
+}
+
 export function getDailyTasks() {
   return request.get('/student/daily-tasks')
 }

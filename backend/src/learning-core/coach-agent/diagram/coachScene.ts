@@ -13,6 +13,31 @@ export type Scene = {
   at: (t: number) => Frame | undefined
 }
 
+// The check printed alongside a plot must use exactly the precision shown on it.
+export function sceneBounds(frames: Mark[][]) {
+  let left = Infinity, right = -Infinity, low = Infinity, high = -Infinity
+  function include(x: number, y: number, r = 0) {
+    left = Math.min(left, x - r)
+    right = Math.max(right, x + r)
+    low = Math.min(low, y - r)
+    high = Math.max(high, y + r)
+  }
+  for (const marks of frames) {
+    for (const { kind, values: [x, y, u, v] } of marks) {
+      include(x, y, kind === 'circle' ? u : 0)
+      if (kind === 'line' || kind === 'arrow') include(u, v)
+    }
+  }
+  if (right - left < 1e-10) { left--; right++ }
+  if (high - low < 1e-10) { low--; high++ }
+  return { left, right, low, high }
+}
+
+export function displayNumber(value: number, span = 1) {
+  const decimals = Math.min(12, Math.max(3, Math.ceil(2 - Math.log10(span))))
+  return String(Number(value.toFixed(decimals)))
+}
+
 function check(ok: unknown): asserts ok {
   if (!ok) throw new Error('Invalid scene')
 }
@@ -331,15 +356,24 @@ function mismatchedUnits(scene: Scene) {
   return captions.some(label => time.test(label)) && captions.some(label => angle.test(label))
 }
 
+export function readSceneArguments(raw: string, prefix: string) {
+  try {
+    const value = JSON.parse(raw)
+    if (!value || typeof value !== 'object' || Array.isArray(value) || keyCount(raw) !== keyCount(JSON.stringify(value))) return
+    const { explanation, observation } = value
+    // An embedded card could trigger answer handling or a second repair call.
+    if ([prefix, explanation, observation].some(text => typeof text === 'string' && /\[\/?AI_COACH_|\[xy|(?:`{3,}|~{3,})\s*(?:math-diagram|geometry|geom)\b/i.test(text))) return
+    return value as Record<string, unknown>
+  } catch { return }
+}
+
 // Convert only the model's own arguments into the same inert scene declaration
 // used by older text transports. Never evaluate a script or repair the prose.
 export function sceneAnswer(raw: string, prefix: string, allowMotion = false): string | undefined {
   try {
-    const value = JSON.parse(raw)
-    if (!value || typeof value !== 'object' || Array.isArray(value) || keyCount(raw) !== keyCount(JSON.stringify(value))) return
+    const value = readSceneArguments(raw, prefix)
+    if (!value) return
     const { explanation, observation, ...input } = value
-    // An embedded card could trigger answer handling or a second repair call.
-    if ([prefix, explanation, observation].some(text => typeof text === 'string' && /\[\/?AI_COACH_|\[xy|(?:`{3,}|~{3,})\s*(?:math-diagram|geometry|geom)\b/i.test(text))) return
     if (typeof explanation !== 'string' || !explanation.trim() || explanation.length > 8000) return
     const fields = allowMotion && 'motion' in input ? motionFields(input) : input
     if (!fields || !Array.isArray(fields.param) || fields.param.length !== 5 || 'type' in fields || typeof fields.title !== 'string'

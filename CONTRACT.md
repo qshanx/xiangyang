@@ -75,6 +75,7 @@ PhotoCollectionOwner 新增事务内的本人完整题重复检查；collect 沿
 - 每条完成消息可在独立可读的说明中使用一行 `[xy1-scene-inline]: #xy '…'`。单引号内为 `type: "scene"` 的 JSON，整行最多 1024 个码元。普通回答直接使用该声明。已协商扩展且工具路由已核验时，Agent 可自主选择 `draw_interactive_scene`。单个完整工具调用经共享解码后，讲解、图形声明和观察建议作为一条助手正文返回，不创建作答回执，不续调。图形校验失败只保留独立讲解，工具分段不完整或混合调用时拒绝执行。绘图声明及识别出的残片不进入英文朗读。未完成、拒绝图形、只提示、题卡、静态数学图或缺少资格时不挂载。未知或不合法的图形回退为原说明，不按题目、数值或错句修改模型讲解。
   - `param` 可选，按变量名、最小值、最大值、可选初值、可选标签指定一个共享参数。初值默认取最小值。`let` 可按顺序定义派生量，引用只允许已声明变量和常量 pi。算式仅识别有界四则、幂、括号及 sin、cos、sqrt、abs。断点或越界风险可导致整图回退。
   - `views` 包含一至两个视图，`axes` 可注明横纵轴标签。每个视图的 `marks` 由 plot、trace、line、arrow、circle、point、text 组合，共不超过 16 个图元。组件绘制可信 SVG，不运行输入脚本或加载外部资源。拖动、播放、标记和重置仅改变当前图，重进从声明的初值开始。
+  - 选择式绘图工具支持 `construction: { lengths: [a, b], goal: 'distance' | 'path', direction?: number }`。两段同单位的长度各在 0.001 至 10000 间，初始方向角在 −360° 至 360° 间。只开放转动角。若画布精度不足以显示两端距离的实际上下界，保留文字并提示图示未通过核对。操作中的读数若经过舍入，用“≈”标出，标记位置仍取原始值。自由图可带 `inspect: { at: [x1, x2], relation: 'higher' | 'lower' | 'equal' }`，比较第一视图中唯一函数的第二次输出相对第一次的关系。取值须不同、能在页面输入且可见读数支持这一关系。核对失败时给出提示，保留独立讲解，不补图。旧图无需该参数。
 - 指标、图表的标题（包含来源标志）和每个单元格至多 64 个码元，标签唯一。指标项目名最多 32 字。输入未核对通过时不绘制增强呈现。没有“业务已核验”之类的模型可写状态。高级块只读，成绩、提交、归档、完成及掌握状态以对应的业务回执为准。
 - 登录学生进入普通 V1 或错题单题页，经 `GET /api/student/coach-components` 只读查询本人的可选呈现范围。业务服务拥有[共享返回契约与校验器](backend/src/learning-core/public/v1/coach-agent-ui.ts)（`CoachComponentAccess`、`coachComponentLifetime`），沿用 HTTP 成功信封，`Cache-Control: private, no-store`。不接收目标账号，不返回身份、路由或凭证。未开通只返回两项关闭标志。客户端按服务器剩余时间扣除请求耗时，版本不识别、网络失败、已过期或切换身份时立即降级，不存盘。历史原文、题卡和学习状态不回写。
 - 页面 `meta[name=xy-coach-components]`（空格分隔 `learning`、`wrong`，或 `off`）仅能缩小范围。无标签时，未设置构建变量即可采用服务端范围，显式设置的 `VITE_STUDENT_COACH_COMPONENTS_V1_ENABLED` 和 `VITE_WRONG_COACH_COMPONENTS_V1_ENABLED` 仅允许字面值 true。只在获准后声明 `X-Coach-Components: 03c-components-v1`。普通前端先读资格，已启用时每次发题前重查，窗口重新获得焦点时也会复核。服务端对新请求独立判定。查询接口无数据迁移，新页面遇旧后端无接口时保留基础呈现。
@@ -326,6 +327,17 @@ Gateway 的 `AI_GATEWAY_MODEL_ROUTES` direct 路由新增可选布尔 `disableTh
 | POST | `URL /learning-rounds/:roundId/correction` | `{ expectedRoundVersion, answer, durationSeconds? }`；严格 DTO，必须传非空 `Idempotency-Key` | 仅认证学生本人；`Cache-Control: private, no-store`。round 从本轮 immutable 错题绑定恢复既有订正命令；客户端不提交错题/题目/教材/知识点身份。 |
 | POST | `URL /learning-rounds/:roundId/variant-practice` | `{ expectedRoundVersion, answer }`；严格 DTO，必须传非空 `Idempotency-Key` | 仅认证学生本人；`Cache-Control: private, no-store`。round 从订正后固定的变式快照恢复既有变式命令；客户端不提交题目或错题身份。变式通过后 Content owner 排除旧题固定新三题并返回 `micro_assessment`。 |
 | POST | `URL /learning-rounds/:roundId/teachback` | `{ expectedRoundVersion, explanation }`；严格 DTO，必须传非空 `Idempotency-Key` | 仅认证学生本人；`Cache-Control: private, no-store`。round 在事务内先 claim，才从同一 immutable snapshot 和已记录 3/3 微测恢复既有阐述命令；客户端不得传 assessment/content/knowledge-point/题目引用。阐述通过后 round 才 completed；同键重放返回既有结果，异输入或 pending 失败关闭。 |
+
+### 双教练的可选情境插图
+
+- 电脑端有绘图资格的讲解轮还需 v2、独立且未过期的授权、可用私有卷、已核验的主备教学路由及图像通道版本。默认关闭。可选 `illustrate_context` 只接受目录中的 `subject`、`style` 和可独立阅读的 `explanation`。木条可以组合定长构造，摩天轮可以组合竖直圆周运动。提示、拒图、待答及作答不开放插图。精确图或正文可独立完成。
+- 常规授权仅由服务端配置 `COACH_ILLUSTRATION_GRANT`。字段为一次性批次 `id`、本人白名单 `userIds`、截止时间 `expiresAt`（10 位 Unix 秒，不接受毫秒时间戳）、上限 `maxImages`（1 至 64）、`provider`、`verifiedModel` 与 `verifiedRevision`。批次限制张数，金额由授权人员按供应商价格另核。所有实例须共享支持原子创建的私有 `COACH_IMAGE_STORAGE_DIR`。已占名额在失败时不释放，不删除或复用批次作为重试手段。
+- 自动插图与手动生图共用回环代理。服务端的独立核验记录 `COACH_IMAGE_VERIFIED_ROUTE` 对照既有绑定核准 `protocol`（`xiangyang-sol-image-v1`）、`origin`、`provider`、`model`、`revision`、`expiresAt`（Unix 秒）、`billing: true`、`n: 1`、`retries: 0`。记录只能由运维在确认对应服务及计费后提供，不能由前端或模型提供。传输就绪不代表上游有权生图。路由变更须先撤销记录再复核，原代理不返回实时路由版本。自动插图只向原 `POST /v1/images/generations` 传固定目录生成的 `{ prompt }`，不传学生文本、题图、身份、网址或模型自拟描述。一次只收一张 1024×1024 PNG，不重试、不切备。一批内同一学生每个教练至多发起一次，追问及并发不另扣。
+- 仅已完成、无题卡的 v2 消息可选带 `agentUi.illustration` 引用。先保存主回答，再异步生成并校验 PNG。本人学生 `GET /api/student/coach-illustrations/:reference` 只读返回私有图片（200）、等待中（202）或不可用（404），不缓存。读取、刷新和失败均不能生成。缩放只影响本地显示。结束授权时撤下该批配置即可阻止新调用和后续读取，保留私有卷及已占名额。无数据库迁移，旧消息无此字段，退回旧版前先撤销插图授权。与下方学生手动生图入口分开。
+
+另有隔离的一次性验收窗口。仅在上述两个插图授权配置均不存在时，指定双角色验收人可在超级管理员身份向 `/api/student/coach-acceptance/illustration/open` 提交单字段票据。票据绑定本人和一条已收录的合成错题。服务端核实错题归属、双教练资格、无备用的 DeepSeek 路由与对话额度预检，以及手动生图传输条件。只允许本次验收人自己的学生身份在窗口内新建的普通对话、指定错题讲解中各提交一次图片请求。该例外不证明图像供应方的余额、模型或扣费次数。仅应用端限次，不开放重试。
+
+学生本人可 `GET /api/student/coach-acceptance/illustration` 查看期限、就绪与占用状态，或 `POST /api/student/coach-acceptance/illustration/revoke` 撤回。复用验收表的独立批次，原子占用时仅保存回复引用和时间。撤回后清空引用，保留占用事实，不能续期或再次开通。最长 30 分钟且不晚于 2026-12-22 04:00 UTC。回退前撤回，过期或撤回后不再派发或读取，已发送的请求不能取消扣费。
 
 ### 学生 V1 AI 教练生图
 

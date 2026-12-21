@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto'
+import { ADAPT_EXPLANATION, COACH_ILLUSTRATION_TOOL, illustrationReply, type IllustrationChoice } from './coach-illustration-tool'
 import {
-  COACH_INDEPENDENT_QUESTION, COACH_LINKED_SCENE_TOOL, COACH_REPLY_CHOICE, COACH_SCENE_TOOL, COACH_TEXT_TOOL, COACH_UI_TOOL,
+  COACH_INDEPENDENT_QUESTION, COACH_LINKED_SCENE_TOOL, coachReplyChoice, COACH_SCENE_TOOL, COACH_TEXT_TOOL, COACH_UI_TOOL,
   verifiedResultName, verifiedResultTool, type VerifiedResult,
 } from './coach-agent-tools'
 import type { ChatCompletionMessage, ChatCompletionPort, ChatCompletionRequest, ChatToolCall, ChatToolCallDelta, ChatToolDefinition } from '../ports/chat-completion.port'
-import type { CoachUiPresentation } from '../public/v1/coach-agent-ui'
+import { maskSceneDeclarations, type CoachUiPresentation } from '../public/v1/coach-agent-ui'
+import { compileScene } from './diagram/coachScene'
 
 export type CoachAgentTool = { name: string; description: string; parameters: Record<string, unknown>; decode(value: unknown): unknown | null; validate?(value: unknown): unknown | null }
 export type CoachAgentExecution = {
@@ -18,7 +20,7 @@ export type CoachAgentEvent =
   | { type: 'text_delta'; text: string }
   | { type: 'tool_status'; callId: string; name: string; status: 'executing' | 'completed' }
   | { type: 'ui'; presentation: CoachUiPresentation }
-  | { type: 'completed'; messages: ChatCompletionMessage[]; waiting: boolean; content: string }
+  | { type: 'completed'; messages: ChatCompletionMessage[]; waiting: boolean; content: string; illustration?: IllustrationChoice }
 export type CoachAgentRun = {
   runId: string; modelAlias: string; routeRevision: string; actualModel: string; messages: ChatCompletionMessage[]
   tools: CoachAgentTool[]; maxTokens: number; signal?: AbortSignal
@@ -29,6 +31,8 @@ export type CoachAgentRun = {
   verifiedResults?(): ReadonlyArray<VerifiedResult>
   /** Only supply the interactive variant while the current route still permits it. */
   sceneSystem?(): string | undefined
+  /** Business owner may offer an approved catalogue. No image I/O in the runner. */
+  canIllustrate?(): boolean
   /** Preserve the original transport when the owner needs raw content deltas. */
   directText?: boolean
   /** A final text reply must not require a separate owner-side repair call. */
@@ -129,11 +133,27 @@ async function bounded<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   finally { signal.removeEventListener('abort', abort) }
 }
 
+// Only an actual prior assistant diagram can be reused. A quoted example, a
+// broken declaration or text supplied by the student is not a rendered scene.
+function previousScene(messages: ChatCompletionMessage[]) {
+  const content = [...messages].reverse().find(m => m.role === 'assistant')?.content
+  if (typeof content !== 'string' || content.length > 12000 || !content.includes('[xy1-scene-inline]')
+      || content.indexOf('[xy') !== content.lastIndexOf('[xy')) return false
+  const line = /^ {0,3}\[xy1-scene-inline\]: #xy '([^'\r\n]+)'[ \t]*$/m.exec(content)
+  if (!line || line[0].length > 1024) return false
+  const prose = maskSceneDeclarations(content, 'speech')
+  if (prose === content || !/\p{L}/u.test(prose)) return false
+  // A mixed answer may be rendered as a static diagram instead. Stay
+  // conservative without importing the browser's Markdown implementation.
+  if (/\{\s*"|^ {0,3}(?:\x60{3,}|~{3,})\s*(?:math-diagram|geometry|geom)\b/im.test(prose)) return false
+  return !!compileScene(line[1])?.param
+}
+
 /** Request-local loop. The caller owns authorization, fencing, atomic receipts and replay. */
 export class CoachAgentRunner {
   constructor(private readonly port: ChatCompletionPort) {}
   async *run(input: CoachAgentRun): AsyncIterable<CoachAgentEvent> {
-    const reserved = [verifiedResultName, COACH_SCENE_TOOL.name, COACH_INDEPENDENT_QUESTION.name, COACH_TEXT_TOOL.name]
+    const reserved = [verifiedResultName, COACH_SCENE_TOOL.name, COACH_INDEPENDENT_QUESTION.name, COACH_TEXT_TOOL.name, COACH_ILLUSTRATION_TOOL.name]
     if (!input.routeRevision || !input.actualModel || input.tools.some(tool => reserved.includes(tool.name))
       || new Set(input.tools.map(tool => tool.name)).size !== input.tools.length) throw invalid()
     const controller = new AbortController()
@@ -165,13 +185,19 @@ export class CoachAgentRunner {
           && input.tools.length === 1 && input.tools[0].name === COACH_UI_TOOL.name
         let reply: TextReplyStream | undefined
         let finalSuffix: string | undefined
+        let illustration: IllustrationChoice | undefined
+        const offerImage = choose && input.canIllustrate?.() === true
+        const adapt = choose && messages.some(message => message.role === 'assistant')
+        const revisit = adapt && previousScene(messages)
         const sceneTool = choose ? COACH_LINKED_SCENE_TOOL : COACH_SCENE_TOOL
+        const textTool = revisit ? { ...COACH_TEXT_TOOL,
+          description: '借用已有图解答追问、换种讲法、给一步操作或结束本次交流。也可直接回答其他问题。不要生成新图或复述图形代码。' } : COACH_TEXT_TOOL
         const ordinary = canAssign ? [...input.tools, COACH_INDEPENDENT_QUESTION] : input.tools
         const tools: ChatToolDefinition['function'][] = choose
-          ? [sceneTool, ...ordinary, COACH_TEXT_TOOL]
+          ? [sceneTool, ...ordinary, textTool, ...(offerImage ? [COACH_ILLUSTRATION_TOOL] : [])]
           : [...ordinary, ...(resultTool ? [resultTool] : []), ...(sceneSystem ? [sceneTool] : [])]
         const prompt = sceneSystem ? [{ ...first, content: choose
-          ? sceneSystem + '\n\n' + COACH_REPLY_CHOICE
+          ? sceneSystem + '\n\n' + coachReplyChoice(revisit, offerImage) + (adapt ? '\n' + ADAPT_EXPLANATION : '')
           : COACH_SCENE_TOOL.instruction + '\n\n' + sceneSystem }, ...messages.slice(1)] : messages
         const iterator = this.port.stream({ modelAlias: input.modelAlias, expectedRouteRevision: input.routeRevision,
           messages: prompt, maxTokens: input.maxTokens, temperature: 0.3, signal,
@@ -226,12 +252,18 @@ export class CoachAgentRunner {
             // before publishing a scene, a held card or the completion event.
             const call = collector.single
             if (event.finishReason === 'tool_calls' && finalSuffix === undefined && call
-              && (reply || call.function.name === COACH_SCENE_TOOL.name)) {
+              && (reply || call.function.name === COACH_SCENE_TOOL.name || call.function.name === COACH_ILLUSTRATION_TOOL.name)) {
               if (!call.id || !sceneSystem || !input.sceneSystem?.()) throw invalid()
               if (reply) {
                 const text = reply.finish(call.function.arguments, turnText)
                 if (input.acceptTextReply && !input.acceptTextReply(text)) throw invalid()
                 finalSuffix = text.slice(turnText.length)
+              } else if (call.function.name === COACH_ILLUSTRATION_TOOL.name) {
+                if (!offerImage || turnText || !choose) throw invalid()
+                const result = illustrationReply(call.function.arguments)
+                if (!result || (input.acceptTextReply && !input.acceptTextReply(result.content))) throw invalid()
+                finalSuffix = result.content
+                illustration = result.illustration
               } else {
                 if (callsUsed >= COACH_AGENT_LIMITS.calls) throw new CoachAgentError('budget_exceeded', '本次工具调用已达上限，请继续提问。')
                 const result = sceneTool.render(call.function.arguments, content)
@@ -271,7 +303,7 @@ export class CoachAgentRunner {
             : resultTool?.render(calls[0].function.arguments)
           if (!finalSuffix?.trim()) throw invalid()
           if (content.length + finalSuffix.length > COACH_AGENT_LIMITS.textChars) throw new CoachAgentError('budget_exceeded', '本次回答过长，请缩小问题范围。')
-        } else if (calls.some(call => call.function.name === COACH_TEXT_TOOL.name || call.function.name === COACH_SCENE_TOOL.name)) {
+        } else if (calls.some(call => [COACH_TEXT_TOOL.name, COACH_SCENE_TOOL.name, COACH_ILLUSTRATION_TOOL.name].includes(call.function.name))) {
           if (finalSuffix === undefined || calls.length !== 1 || !input.sceneSystem?.()) throw invalid()
         }
         if (finalSuffix !== undefined) {
@@ -281,7 +313,8 @@ export class CoachAgentRunner {
           }
           transcript.push({ role: 'assistant', content: turnText + finalSuffix })
           await active()
-          yield { type: 'completed', messages: transcript, waiting: false, content: content + finalSuffix }
+          yield { type: 'completed', messages: transcript, waiting: false, content: content + finalSuffix,
+            ...(illustration && input.canIllustrate?.() ? { illustration } : {}) }
           return
         }
         const assistant: ChatCompletionMessage = { role: 'assistant', content: turnText, ...(calls.length ? { tool_calls: calls } : {}) }
