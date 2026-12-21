@@ -25,6 +25,7 @@ export type CoachAgentState = {
   submission?: CoachUiSubmission
   materialContext?: { system: string; knowledgeBaseIds: number[]; selectedKbIds: string | null; articleScoped?: boolean; onDemand?: true; bookName?: string; triangleRuleScoped?: true; retrieval?: TextbookObservation }
   pdfReadPage?: number
+  illustrationRequestedAt?: number
   sourceCitations?: Array<{ [Key in keyof SourceCitation]: SourceCitation[Key] }>
   ui: CoachAgentUi
   receipts: Array<{ callId: string; name: string; fingerprint: string; input: CoachAgentJson; output: CoachAgentJson; afterTextOffset: number; presentationId?: string; waiting?: boolean; retrieval?: TextbookObservation }>

@@ -10,6 +10,7 @@ import { readCoachAgentState } from './coach-agent-state'
 import { illustrationPrompt, type IllustrationChoice } from '../learning-core/coach-agent/coach-illustration-tool'
 import { coachImageTransport } from './coach-image-transport'
 import { trialGrant } from './coach-illustration-trial'
+import { dailyGrant } from './coach-illustration-daily'
 import { MAX_SOURCE_IMAGE_BYTES } from './wrong-question-source-image'
 
 type Coach = 'learning' | 'wrong'
@@ -55,18 +56,26 @@ async function reserve(directory: string) {
   catch (e) { if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e; return false }
 }
 
-async function committed(db: PrismaClient, userId: number, reference: string, trial?: { modelId: number; route: string }) {
+async function scopedGrant(db: PrismaClient, userId: number, coach: Coach, target: number, reading = false) {
+  const daily = await dailyGrant(db, userId, coach, target, reading)
+  if (daily !== undefined) return daily && { ...daily, mode: 'daily' as const }
+  const trial = await trialGrant(db, userId, coach, target)
+  return trial && { ...trial, mode: 'trial' as const }
+}
+
+async function committed(db: PrismaClient, userId: number, reference: string, scope?: { modelId: number; route: string }) {
   const [coach, target] = reference.split('.')
   const id = Number(target)
   if (!Number.isSafeInteger(id) || id <= 0 || id > 2147483647) return false
-  const matches = (value: unknown) => {
+  const matches = (value: unknown, completedAt?: number) => {
     try {
       const state = readCoachAgentState(value)
       if (state?.status !== 'completed' || state.ui.illustration !== reference || !state.binding) return false
       const verified = verifiedComponentRoutes()
       const routes = agentComponentRoutes(state.binding)
-      return routes.every(key => verified.has(key)) && (!trial || (state.binding.primary.modelId === trial.modelId
-        && routes.length === 1 && routes[0] === trial.route))
+      if (!routes.every(key => verified.has(key))) return false
+      if (scope && (state.binding.primary.modelId !== scope.modelId || routes.length !== 1 || routes[0] !== scope.route)) return false
+      return { completedAt: completedAt ?? state.illustrationRequestedAt }
     } catch { return false } // Historical or malformed bindings must not authorize an image.
   }
   if (coach === 'learning') {
@@ -74,11 +83,17 @@ async function committed(db: PrismaClient, userId: number, reference: string, tr
       session: { userId, status: 1 }, agentState: { path: ['ui', 'illustration'], equals: reference } }, select: { agentState: true } })
     return matches(message?.agentState)
   }
-  const row = await db.wrongQuestion.findFirst({ where: { id, userId, ...(trial ? {} : { photoStudyCandidate: null }) },
+  const row = await db.wrongQuestion.findFirst({ where: { id, userId, ...(scope ? {} : { photoStudyCandidate: null }) },
     select: { coachingState: true } })
   const conversation = (row?.coachingState as { conversation?: { messages?: unknown[] } } | null)?.conversation
-  return Array.isArray(conversation?.messages) && conversation.messages.some((m: any) =>
-    m?.role === 'assistant' && m.status === 'complete' && matches(m.agentState))
+  if (!Array.isArray(conversation?.messages)) return false
+  for (const item of conversation.messages) {
+    const message = item as { role?: string; status?: string; updatedAt?: number; agentState?: unknown }
+    if (message?.role !== 'assistant' || message.status !== 'complete') continue
+    const saved = matches(message.agentState, message.updatedAt)
+    if (saved) return saved
+  }
+  return false
 }
 
 async function cleanPng(data: Buffer) {
@@ -93,10 +108,10 @@ export async function prepareIllustration(db: PrismaClient, owner: Owner, signal
   const { userId, coach, target, turn, routes } = owner
   if (!Number.isSafeInteger(target) || target <= 0 || !turn || !routes.length) return
   const regular = owner.photoStudyOrigin ? undefined : grant(userId, coach)
-  const g = regular ?? await trialGrant(db, userId, coach, target).catch(() => undefined)
+  const g = regular ?? await scopedGrant(db, userId, coach, target).catch(() => undefined)
   if (!g) return
-  const trial = 'claim' in g ? g : undefined
-  if (trial && (trial.claimed || trial.modelId !== owner.modelId || routes.length !== 1 || trial.route !== routes[0])) return
+  const scoped = 'claim' in g ? g : undefined
+  if (scoped && (scoped.claimed || scoped.modelId !== owner.modelId || routes.length !== 1 || scoped.route !== routes[0])) return
   const allowed = () => g.allowed() && routes.every(key => verifiedComponentRoutes().has(key))
   const digest = createHash('sha256').update(JSON.stringify([userId, coach, target, turn])).digest('hex')
   const reference = [coach, target, digest].join('.')
@@ -119,14 +134,14 @@ export async function prepareIllustration(db: PrismaClient, owner: Owner, signal
     // interrupted process or lost response never releases a possibly spent slot.
     const start = async (choice: IllustrationChoice) => {
       const prompt = illustrationPrompt(choice)
-      if (!prompt || !allowed() || signal?.aborted || !await committed(db, userId, reference, trial)) return
+      if (!prompt || !allowed() || signal?.aborted || !await committed(db, userId, reference, scoped)) return
       await mkdir(g.directory, { recursive: true, mode: 0o700 })
       if (!await reserve(folder)) return
       try {
         if (!allowed() || signal?.aborted || !await claim()) return
-        const stillOwned = async () => await committed(db, userId, reference, trial)
-          && (!trial || await trial.current(reference)) && allowed()
-        if (!await stillOwned() || signal?.aborted) return
+        const stillOwned = async () => await committed(db, userId, reference, scoped)
+          && (!scoped || await scoped.current(reference)) && allowed()
+        if (!await stillOwned() || signal?.aborted || (scoped?.mode === 'daily' && !scoped.sameDay())) return
         const png = await cleanPng(await g.gateway.generate(prompt))
         if (!await stillOwned()) return
         await writeFile(join(folder, 'clean.tmp'), png, { flag: 'wx', mode: 0o600 })
@@ -144,12 +159,16 @@ export async function readIllustration(db: PrismaClient, userId: number, referen
   if (!/^(learning|wrong)\.[1-9]\d{0,9}\.[a-f0-9]{64}$/.test(reference)) return
   const [coach, target, digest] = reference.split('.')
   if (Number(target) > 2147483647) return
-  const g = grant(userId, coach as Coach) ?? await trialGrant(db, userId, coach as Coach, Number(target)).catch(() => undefined)
+  const g = grant(userId, coach as Coach) ?? await scopedGrant(db, userId, coach as Coach, Number(target), true).catch(() => undefined)
   if (!g) return
-  const trial = 'claim' in g ? g : undefined
-  const allowed = async (pending = false) => (!trial || await trial.current(reference, pending)) && g.allowed()
+  const scoped = 'claim' in g ? g : undefined
+  const saved = await committed(db, userId, reference, scoped)
+  if (!saved || !g.allowed()) return
+  const allowed = async (pending = false) => {
+    if (scoped?.mode === 'daily') return await scoped.current(reference, pending, saved.completedAt) && g.allowed()
+    return (!scoped || await scoped.current(reference, pending)) && g.allowed()
+  }
   const folder = join(g.directory, digest)
-  if (!await committed(db, userId, reference, trial) || !g.allowed()) return
   try {
     const file = await open(join(folder, 'context.png'), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
     try {
@@ -160,6 +179,7 @@ export async function readIllustration(db: PrismaClient, userId: number, referen
       }
     } finally { await file.close() }
   } catch {
-    if (await unclaimed(join(folder, 'finished')) && await allowed(true)) return 'pending' as const
+    if (!await unclaimed(join(folder, 'finished')) || !await allowed(true)) return
+    return 'pending' as const
   }
 }

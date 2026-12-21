@@ -1576,6 +1576,7 @@ export class StudentService {
           if (running) running.status = input.agentCompletion?.waiting ? 'waiting' : 'completed'
           if (running?.status === 'completed' && input.agentCompletion?.illustration && !running.ui.presentations.length && running.ui.version === 2) {
             running.ui.illustration = input.agentCompletion.illustration
+            running.illustrationRequestedAt = Date.now()
           }
           const completed = await tx.chatMessage.updateMany({
             where: { id: process.assistantMessageId, sessionId, contentType: 'process_pending' },

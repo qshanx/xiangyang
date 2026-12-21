@@ -8,6 +8,7 @@ import { COACH_COMPONENT_VERSION, type CoachCheckKind, type CoachPresentationChe
 import { LlmService } from '../rag/llm.service'
 import { checkedPresentation } from '../rag/teaching-presentation.prompt'
 import { measurementComparisonFilter } from './coach-measurement-comparison'
+import { dailyChannel, dailyPolicyRevision, dailyStatus, setDailyPolicy } from './coach-illustration-daily'
 import { imageTrialCampaign, imageTrialCutoff, imageTrialDuration, trialOwner, trialReady, trialState } from './coach-illustration-trial'
 import { OFFICIAL_DEEPSEEK_CHAT_ENDPOINT, StudentWrongQuestionAiAnalysisService } from './student-wrong-question-ai-analysis.service'
 
@@ -85,6 +86,33 @@ export class CoachAcceptanceController {
     const proof = await this.chat.checkCoachCredit(row?.wrongAt || row?.learningAt ? 1 : 2).catch(() => null)
     if (!proof || proof.reserveFen !== 212 || (row && row.routeRevision !== proof.routeRevision)) throw unavailable()
     return { model, routeRevision: proof.routeRevision }
+  }
+
+  @Get('illustration/daily')
+  @Header('Cache-Control', 'private, no-store')
+  async dailyIllustration(@Req() req: StudentRequest) {
+    return dailyStatus(this.db, req.user.id)
+  }
+
+  @ActiveRole('admin_super')
+  @Post('illustration/daily')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  async changeDailyIllustration(@Req() req: StudentRequest, @Body() body: unknown) {
+    const enabled = singleField(body, 'enabled')
+    if (typeof enabled !== 'boolean') throw new BadRequestException('请明确开启或关闭自动插图')
+    if (enabled) {
+      const expectedRevision = await dailyPolicyRevision(this.db)
+      const { model, routeRevision } = await this.preflight()
+      const gateway = dailyChannel(req.user.id, routeRevision)
+      if (!gateway) throw unavailable()
+      const activated = await setDailyPolicy(this.db, req.user.id, { expectedRevision, modelId: model.id, routeRevision, imageOrigin: gateway.origin })
+      if (!activated) throw new ConflictException('自动配图设置已变化，请刷新核对')
+    } else {
+      // Always permit a stop, even when the channel or credit check is down.
+      await setDailyPolicy(this.db, req.user.id)
+    }
+    return dailyStatus(this.db, req.user.id)
   }
 
   @ActiveRole('admin_super')

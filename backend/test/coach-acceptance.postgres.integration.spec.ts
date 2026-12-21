@@ -11,6 +11,8 @@ import { APP_GUARD, NestFactory } from '@nestjs/core'
 import { JwtService } from '@nestjs/jwt'
 import { PassportModule } from '@nestjs/passport'
 import { PrismaClient } from '@prisma/client'
+import { AdapterRegistry } from '../src/ai-models/adapters/adapter-registry'
+import { TutorAnswerIdentityTransactionParticipant } from '../src/learning-core/implementation/tutor-answer-identity-transaction-participant'
 import { AiRouterService } from '../src/ai/ai-router.service'
 import { IDENTITY_SELF_ACCOUNT } from '../src/identity-self-account/identity-self-account'
 import { LEGACY_STUDENT_PROFILE_COMPATIBILITY } from '../src/identity-self-account/legacy-student-profile-compatibility'
@@ -46,6 +48,7 @@ test('03C acceptance | authenticated one-time slots, verified credit, atomic CAS
   const release = { campaign: 'check-' + Date.now(), commitment: '', cutoff: Date.now() + 3600000, illustrationCommitment: '' }
   let funded = false, revision = 'a'.repeat(64), interrupt = false
   let onDispatch: (() => Promise<void>) | undefined
+  let beforeCredit: (() => Promise<void>) | undefined
   const preflights: number[] = [], calls: any[] = []
   const adapter = new HttpChatCompletionAdapter({ baseUrl: 'http://127.0.0.1:3107', accessSecret: 'synthetic' },
     async (target, init) => {
@@ -54,6 +57,7 @@ test('03C acceptance | authenticated one-time slots, verified credit, atomic CAS
       assert.equal(init!.redirect, 'error')
       if (target.endsWith('/v1/coach-presentation/preflight')) {
         preflights.push(body.remaining)
+        await beforeCredit?.()
         return funded ? Response.json({ routeRevision: revision, reserveFen: 212 }) : new Response('no', { status: 503 })
       }
       assert.equal(target, 'http://127.0.0.1:3107/v1/coach-presentation/chat/completions')
@@ -269,8 +273,8 @@ test('03C acceptance | authenticated one-time slots, verified credit, atomic CAS
       await db.userRole.createMany({ data: [adminRole, { userId: b.id, roleId: admin.id }] })
       const directory = await mkdtemp(join(tmpdir(), 'coach-trial-'))
       const png: Buffer = await require('sharp')({ create: { width: 1024, height: 1024, channels: 3, background: '#def' } }).png().toBuffer()
-      let late = false, releaseImage!: () => void, received!: () => void
-      const pause = new Promise<void>(resolve => { releaseImage = resolve })
+      let late = false, rejectImage = false, releaseImage!: () => void, received!: () => void
+      let pause = new Promise<void>(resolve => { releaseImage = resolve })
       const started = new Promise<void>(resolve => { received = resolve })
       const requests: any[] = []
       const server = createServer(async (req, res) => {
@@ -278,6 +282,7 @@ test('03C acceptance | authenticated one-time slots, verified credit, atomic CAS
         for await (const chunk of req) body += chunk
         requests.push([req.method, req.url, req.headers.authorization, JSON.parse(body)])
         if (late) { received(); await pause }
+        if (rejectImage) { res.writeHead(503).end(); return }
         res.writeHead(200, { 'Content-Type': 'image/png' }).end(png)
       })
       await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
@@ -383,7 +388,7 @@ test('03C acceptance | authenticated one-time slots, verified credit, atomic CAS
         assert.doesNotMatch(json.prompt, /private|synthetic/)
       }
       assert.equal(calls.length, 4)
-      await t.test('已收录且无独立拍题会话的本人错题可以在普通讲解中选择插图，重进不再次生成', async () => {
+      await t.test('已收录且无独立拍题会话的本人错题可以在普通讲解中选择插图，重进不再次生成', async collected => {
         // Reset only this isolated test's already revoked fixture. Reuse its authenticated HTTP boundary.
         await db.coachPresentationCheck.delete({ where: { campaign: imageTrialCampaign, revokedAt: { not: null } } })
         const batch = await db.photoStudyBatch.create({ data: { userId: a.id, mode: 'collect' } })
@@ -468,6 +473,179 @@ test('03C acceptance | authenticated one-time slots, verified credit, atomic CAS
         assert.equal((await inspect()).json.ready, false)
         assert.equal(await readIllustration(db, a.id, ref), undefined)
         assert.equal((await stop()).json.state, 'revoked')
+        await collected.test('显式全员授权按北京时间共享两个教练的配图名额，已收录路径、刷新及撤回互不越权', async () => {
+          now++ // The previous trial was revoked before this policy was enabled.
+          const endpoint = '/illustration/daily'
+          const enable = (enabled: boolean) => call(endpoint, { enabled }, token(a))
+          const status = async (student = a) => (await call(endpoint, undefined, student.token)).json
+          const plainStudent = await createUser('student', '-ordinary')
+          const active = { enabled: true, learning: true, wrong: true, perStudent: 2, perSite: 64, available: true }
+          const off = { ...active, learning: false, wrong: false, enabled: false, available: false }
+          assert.deepEqual(await status(), off)
+          assert.equal((await call(endpoint, { enabled: true })).status, 403)
+          assert.equal((await call(endpoint, { enabled: true }, otherRole.token)).status, 403)
+          assert.equal((await call(endpoint, { enabled: true, perStudent: 20 }, token(a))).status, 400)
+          assert.equal((await call(endpoint, { enabled: 'true' }, token(a))).status, 400)
+          funded = false
+          assert.equal((await enable(true)).status, 503)
+          funded = true
+          process.env.COACH_ILLUSTRATION_GRANT = '{'
+          assert.equal((await enable(true)).status, 503)
+          delete process.env.COACH_ILLUSTRATION_GRANT
+          const closeDuringPreflight = async () => {
+            let reached!: () => void, resume!: () => void
+            const started = new Promise<void>(resolve => { reached = resolve })
+            const pause = new Promise<void>(resolve => { resume = resolve })
+            beforeCredit = async () => { reached(); await pause }
+            const pending = enable(true)
+            try {
+              await Promise.race([started, pending.then(() => { throw Error('preflight not reached') })])
+              assert.deepEqual((await enable(false)).json, off)
+            } finally { beforeCredit = undefined; resume() }
+            assert.equal((await pending).status, 409)
+            assert.deepEqual(await status(), off)
+          }
+          await closeDuringPreflight()
+          // Restore the empty fixture to exercise a first successful activation, too.
+          assert.equal((await db.coachIllustrationPolicy.deleteMany({ where: { enabled: false } })).count, 1)
+          assert.deepEqual((await enable(true)).json, active)
+          assert.deepEqual(await status(plainStudent), active)
+          assert.equal((await inspect()).json.state, 'revoked')
+          assert.equal(await readIllustration(db, a.id, ref), undefined)
+          assert.equal(await readIllustration(db, a.id, reference), undefined)
+          assert.equal(await prepareIllustration(db, { ...wrongOwner, photoStudyOrigin: true }), undefined)
+          await db.photoStudyCandidate.update({ where, data: { status: 'collected' } })
+          await db.photoStudyBatch.update({ where: { id: batch.id }, data: { userId: b.id } })
+          assert.equal(await prepareIllustration(db, { ...wrongOwner, photoStudyOrigin: true }), undefined)
+          await db.photoStudyBatch.update({ where: { id: batch.id }, data: { userId: a.id } })
+          const standalone = await db.photoStudySession.create({ data: { userId: a.id, candidateId: candidate.id, coachingState: {} } })
+          assert.equal(await prepareIllustration(db, { ...wrongOwner, photoStudyOrigin: true }), undefined)
+          await db.photoStudySession.delete({ where: { id: standalone.id } })
+          assert.equal(await readIllustration(db, a.id, ref), undefined, 'restoring collection must not restart a revoked trial')
+          assert.equal(await prepareIllustration(db, { ...owner, userId: b.id }), undefined)
+          assert.equal(await prepareIllustration(db, { ...owner, modelId: model.id + 1 }), undefined)
+          assert.equal(await prepareIllustration(db, { ...owner, routes: [route, route] }), undefined)
+          const start = requests.length
+          const image = async (user: typeof a, key: string) => {
+            for (let i = 0; i < 100; i++) {
+              if (Buffer.isBuffer(await readIllustration(db, user.id, key))) return
+              await new Promise(resolve => setTimeout(resolve, 20))
+            }
+            assert.fail('saved image did not become readable')
+          }
+          const askWrong = async () => conversation.action(a.id, w.id, {
+            action: 'conversation_send', requestId: 'daily-collected', stage: 'explain',
+            agentUiVersion: 2, message: '短针和长针怎么走？',
+          }, { ...coachComponentRequest(a.id, COACH_COMPONENT_VERSION, COACH_SCENE_VERSION),
+            signal: new AbortController().signal, onDelta() {} })
+          await askWrong()
+          const wrongRef = (await conversation.read(a.id, w.id)).messages.at(-1)?.agentUi?.illustration
+          assert.ok(wrongRef && wrongRef !== ref)
+          await image(a, wrongRef)
+          await askWrong()
+          assert.equal((await conversation.read(a.id, w.id)).messages.at(-1)?.agentUi?.illustration, wrongRef)
+          assert.equal(requests.length, start + 1)
+          await db.wrongQuestion.update({ where: { id: w.id }, data: { photoSupersededAt: new Date(now) } })
+          assert.equal(await readIllustration(db, a.id, wrongRef), undefined)
+          await db.wrongQuestion.update({ where: { id: w.id }, data: { photoSupersededAt: null } })
+
+          // Exercise the V1 owner as well, with the actual saved Agent state.
+          await db.aiModel.update({ where: { id: model.id }, data: { connectionStatus: 1 } })
+          const service = new StudentService(db, {} as any, new LlmService(db, new AdapterRegistry(), port), {} as any, {} as any,
+            { selectForAnswer: () => [], resolve: async () => [] } as any, routing, undefined,
+            new StudentChatSessionService(db, {} as any), undefined, new TutorAnswerIdentityTransactionParticipant(), undefined, undefined, port)
+          const lesson = await db.chatSession.create({ data: { userId: a.id, selectedKbIds: '[]', selectedModelId: model.id } })
+          for await (const _ of service.streamMessage(lesson.id, a.id, a.name || undefined, {
+            content: '钟面上短针和长针怎么走？', agentUiVersion: 2,
+            ...coachComponentRequest(a.id, COACH_COMPONENT_VERSION, COACH_SCENE_VERSION),
+          })) { /* consume the complete stream */ }
+          const message = await db.chatMessage.findFirstOrThrow({ where: { sessionId: lesson.id, role: 'assistant' } })
+          const learningRef = (message.agentState as any)?.ui?.illustration
+          assert.ok(learningRef)
+          assert.equal((message.agentState as any).illustrationRequestedAt, now)
+          assert.equal((message.agentState as any).ui.illustrationRequestedAt, undefined)
+          await image(a, learningRef)
+          assert.equal(requests.length, start + 2)
+          assert.equal(await readIllustration(db, b.id, learningRef), undefined)
+          assert.equal(await prepareIllustration(db, { ...owner, turn: 55 }), undefined)
+          assert.equal(await prepareIllustration(db, { ...wrongOwner, turn: 56, photoStudyOrigin: true }), undefined)
+          assert.deepEqual(await status(), { ...active, available: false })
+          assert.deepEqual(await status(plainStudent), active)
+          await image(a, learningRef)
+          await image(a, wrongRef)
+          assert.equal(requests.length, start + 2)
+          const prepare = async (user: typeof a, turn: number) => {
+            const session = await db.chatSession.create({ data: { userId: user.id } })
+            const job = await prepareIllustration(db, { ...owner, userId: user.id, target: session.id, turn })
+            assert.ok(job)
+            await db.chatMessage.create({ data: { role: 'assistant', content: '合成讲解', sessionId: session.id,
+              createdAt: new Date(now - 150_000), sequence: 1,
+              agentState: { ...reply(job.reference), illustrationRequestedAt: now } } })
+            return job
+          }
+          // The placeholder predates completion by 150 seconds. Read before
+          // dispatch to reproduce the first GET racing the reservation.
+          const stale = await prepare(plainStudent, 60)
+          assert.equal(await readIllustration(db, plainStudent.id, stale.reference), 'pending')
+          assert.equal(requests.length, start + 2)
+          now += 120_001
+          assert.equal(await readIllustration(db, plainStudent.id, stale.reference), undefined)
+          await closeDuringPreflight()
+          funded = false
+          assert.deepEqual((await enable(false)).json, off)
+          assert.equal(await readIllustration(db, a.id, learningRef), undefined)
+          funded = true
+          await enable(true)
+          await stale.start(subject)
+          assert.equal(await readIllustration(db, plainStudent.id, stale.reference), undefined)
+          assert.equal(requests.length, start + 2)
+          assert.equal((await status()).available, false)
+          const concurrent = await Promise.all([61, 62, 63, 64].map(i => prepare(plainStudent, i)))
+          await Promise.all(concurrent.flatMap(job => [job.start(subject), job.start(subject)]))
+          assert.equal(requests.length, start + 4)
+          assert.equal((await status(plainStudent)).available, false)
+          const day = new Date('2026-12-22T00:00:00Z')
+          assert.equal(await db.coachIllustrationRequest.count({ where: { usageDate: day } }), 4)
+          // Seed the rest of the shared budget up to one available site slot.
+          await db.coachIllustrationRequest.createMany({ data: Array.from({ length: 59 }, (_, i) => ({
+            reference: 'synthetic-' + i, userId: 1_000_000 + i, usageDate: day, siteSlot: 5 + i, userSlot: 1,
+          })) })
+          const c = await createUser('student', '-last')
+          const last = await Promise.all([prepare(b, 70), prepare(c, 71)])
+          rejectImage = true
+          await Promise.all(last.map(job => job.start(subject)))
+          rejectImage = false
+          await Promise.all(last.map(job => job.start(subject)))
+          assert.equal(requests.length, start + 5)
+          assert.equal(await db.coachIllustrationRequest.count({ where: { usageDate: day } }), 64)
+          assert.equal((await status(c)).available, false)
+          await image(a, learningRef)
+          now = Date.parse('2026-12-22T15:59:59.999Z')
+          assert.equal((await status(a)).available, false)
+          now++
+          assert.deepEqual(await status(), active)
+          assert.deepEqual(await status(c), active)
+          const tomorrow = await prepare(a, 80)
+          now += 120_001 // A long answer must not consume the image transfer window.
+          late = true
+          pause = new Promise<void>(resolve => { releaseImage = resolve })
+          const entered = new Promise<void>(resolve => { received = resolve })
+          const dispatch = tomorrow.start(subject)
+          try {
+            await Promise.race([entered, dispatch.then(() => { throw Error('no daily dispatch') })])
+            assert.equal(await readIllustration(db, a.id, tomorrow.reference), 'pending')
+          } finally { releaseImage() }
+          await dispatch
+          assert.equal(requests.length, start + 6)
+          await image(a, learningRef)
+          await image(a, tomorrow.reference)
+          process.env.COACH_COMPONENTS_V1_VERIFIED_ROUTES = 'agent:coach-deepseek:deepseek-flash:' + 'c'.repeat(64)
+          assert.deepEqual(await status(), { ...off, enabled: true })
+          assert.equal(await prepareIllustration(db, { ...owner, turn: 81 }), undefined)
+          assert.equal(await readIllustration(db, a.id, tomorrow.reference), undefined)
+          assert.deepEqual((await enable(false)).json, off)
+          assert.equal(requests.length, start + 6)
+        })
       })
     })
   } finally {
