@@ -188,11 +188,15 @@ test('verified page and exercise labels are references, never extra quantities o
   assert.equal(events.filter(e => e.type === 'text_delta').map(e => e.text).join(''), last.content)
   const guide = readingTool(questions, previous, undefined, 12)
   assert.equal(guide.render({ ...reply, source: '练习 ６' }), last.content)
-  for (const ref of ['第12页（练习6）', '例4（第11页）', '第12页和例4相比', '练习6和例4都要求面积', '练习6的宽是 9 米']) {
+  for (const ref of ['第12页（练习6）', '例4（第11页）', '第12页和例4相比', '练习6和例4都要求面积', '练习6的宽是 9 米',
+    '例4在第11页', '第12页上面的练习6', '例4和第12页相比', '第12页给了布的尺寸。例4讲的是木板',
+    '第12页给了布的尺寸，例4讲的是木板', '例4讲的是木板，第12页的练习6讲的是布',
+    '第12页给了布的尺寸，例4（第11页）讲的是木板']) {
     const advice = ref + '，两题都要用长和宽。'
-    assert.ok(String(guide.render({ ...reply, text: advice })).includes(advice))
+    assert.ok(String(guide.render({ ...reply, text: advice })).includes(advice), ref)
   }
-  for (const wrong of ['第12页的例4。', '第11页练习6。', '第12页（例4）求布的面积。', '例4（第12页）求面积。',
+  for (const wrong of ['第12页的例4。', '第12页，例4。', '例4，第12页。', '第11页练习6。', '第12页（例4）求布的面积。', '例4（第12页）求面积。',
+    '例4在第12页，都是求面积。', '第12页上面的例4要求面积。', '练习6的题目印在第11页。', '第11页展示的练习6要求面积。',
     '例4.9。', '练习6的宽是 6 米。', '例4和这道题都是宽 7 米。', '新布长 11 米。',
     '这是例9。', '去看第15页。', '例4用 15 + 9。']) {
     assert.match(JSON.stringify(guide.render({ ...reply, text: wrong })), /unverified_explanation/)

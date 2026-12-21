@@ -118,10 +118,10 @@ const unitNames = new Set(Intl.supportedValuesOf('unit').flatMap(unit =>
 // Bind counts to the word following each quantity in the verified problem.
 // This also covers local units absent from Intl. Do not require the same verb
 // or a verbatim noun phrase in the coach's explanation.
-const sourceGap = /^[\s\p{Ps}\p{Pe}\p{Pi}\p{Pf}:·、,的]*$/u
+const nonUnit = /^[\s\p{Ps}\p{Pe}\p{Pi}\p{Pf}:·、,的]*$/u
 function quantityUnit(tail: string) {
   const token = wordBreaks.segment(tail.trimStart()).containing(0)
-  if (!token?.isWordLike || sourceGap.test(token.segment)) return
+  if (!token?.isWordLike || nonUnit.test(token.segment)) return
   // A connective between two numbers is not a unit.
   if (!unitNames.has(token.segment) && /^\s*\d/u.test(token.input.slice(token.segment.length))) return
   return token.segment
@@ -138,6 +138,20 @@ function quantitiesByUnit(stem: string) {
   return values
 }
 
+// A page and an exercise in the same citation must resolve together.
+// Only an explicit boundary or a coordinated list separates references;
+// arbitrary descriptive prose between the two cannot reset the source.
+const listSeparators = new Set((['conjunction', 'disjunction'] as const).flatMap(type =>
+  new Intl.ListFormat('zh', { type }).formatToParts(['a', 'b'])
+    .filter(part => part.type === 'literal').map(part => part.value)))
+function separateReferences(gap: string) {
+  if (/[。?!;]/u.test(gap) || listSeparators.has(gap.trim())) return true
+  // A bare comma may separate a page from its heading. After a description
+  // it can end the first clause, leaving the next citation to bind locally.
+  const comma = gap.indexOf(',')
+  return comma > 0 && /\p{L}/u.test(gap.slice(0, comma))
+}
+
 // Group a page and its printed heading even in reverse order or parentheses.
 // A number following a verb, or occurring inside another word, is still data.
 function withoutLocators(text: string, refs: ReadingTarget[]) {
@@ -151,7 +165,7 @@ function withoutLocators(text: string, refs: ReadingTarget[]) {
     const [label, page, heading] = part
     const at = part.index!
     const gap = text.slice(end, at)
-    const paired = lastPage !== undefined && lastPage !== !!page && sourceGap.test(gap)
+    const paired = lastPage !== undefined && lastPage !== !!page && !separateReferences(gap)
     if (heading) {
       if (words.containing(at)?.index !== at) continue
       // Segment the suffix separately so a number joined to a unit such
