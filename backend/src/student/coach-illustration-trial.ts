@@ -21,7 +21,10 @@ export async function trialOwner(db: PrismaClient, userId: number, wrongQuestion
   const user = await db.user.findFirst({ where: { id: userId, status: 1,
     AND: ['admin_super', 'student'].map(name => ({ roles: { some: { role: { name } } } })) }, select: { id: true } })
   return !!user && !!await db.wrongQuestion.findFirst({ where: { id: wrongQuestionId, userId,
-    photoSupersededAt: null, photoStudyCandidate: null }, select: { id: true } })
+    photoSupersededAt: null, OR: [
+      { photoStudyCandidate: null },
+      { photoStudyCandidate: { status: 'collected', session: null, batch: { userId } } },
+    ] }, select: { id: true } })
 }
 
 export function trialState(row: CoachPresentationCheck | null) {
