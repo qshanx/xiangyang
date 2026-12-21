@@ -1074,7 +1074,8 @@ export type AskStreamOptions = {
   onProgress?: (stage: 'material' | 'coach') => void
   onTiming?: (mark: 'session' | 'history' | 'authorize' | 'version' | 'integrity' | 'catalog' | 'source' | 'reuse'
     | 'index' | 'layer' | 'preview' | 'read' | 'recognize' | 'recognized' | 'lookup' | 'returned'
-    | 'model' | 'first' | 'end' | 'tool' | 'toolEnd' | 'text') => void
+    | 'model' | 'first' | 'end' | 'tool' | 'toolEnd' | 'text'
+    | 'guideSource' | 'guideText' | 'guideCheck' | 'toolInput') => void
 }
 
 export type LearningStreamEvent =
