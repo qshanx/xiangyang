@@ -95,37 +95,92 @@ export function verifiedResultTool(facts: ReadonlyArray<VerifiedResult>) {
   }
 }
 
-// A reading step contains a subject and an unanswered question, never an
-// explanation field. Extra provider arguments cannot append a worked answer.
+// The model chooses the teaching move and the current question. Bind that
+// selection before rendering: a paraphrase is not a key into the source.
+const readingTasks = {
+  judge: '先看清条件，再作判断',
+  alternatives: '把题里给出的选择分开，分别判断每种选择是否可行',
+  find: '从已知条件出发，找出题里要求的量',
+  compare: '比较几种情况，找出它们的异同',
+  explain: '说明为什么会出现题里的现象',
+  explore: '先分清已知条件和要解决的问题',
+}
+const readingLinks = {
+  changed: '和上一题相比，给出的条件换了，要做的判断没变。',
+  groups: '刚才学的是怎样判断。现在换成了几组条件，每一组都要用同样的办法来判断。',
+  reverse: '上一题给出的条件，现在成了要找的量。先分清这次已知什么、要求什么。',
+  apply: '刚才学到的关系，这里要用在一个新情境里。',
+  extend: '这题在上一题的基础上又多了一个要求。',
+  contrast: '先对照上一题，看看这次要解决的问题有什么不同。',
+}
+const readingPrompts = {
+  given: '先找一找，题里已经告诉了你哪些条件？',
+  changes: '哪些条件保持不变，变化的是哪一个？',
+  first: '我们只看第一种情况。你能把这一种情况的条件说出来吗？',
+  group: '先只看第一组，你能把这一组的条件读出来吗？',
+  start: '你想从哪一个条件开始？',
+}
+
+function readingChoice<T extends Record<string, string>>(choices: T, value: unknown) {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(choices, value) ? choices[value] : undefined
+}
+
+// The raw page can contain other questions that did not qualify for quotation.
+// Use the printed identifier, never a position in either list. A repeated
+// label is ambiguous even when the surrounding text happens to be identical.
+function readingSources(questions: readonly string[]) {
+  const sources = new Map<string, string>()
+  for (const question of questions) {
+    const text = question.trim()
+    const heading = /^(?:例(?:题)?\s*([1-9１-９][\d０-９]*)|(?:[^\d\n]*\n)?\s*([1-9１-９][\d０-９]*)(?:[.、．](?![\d０-９])|\s))\s*/u.exec(text)
+    if (!heading) continue
+    const key = (heading[1] ? '例' + heading[1] : '练习' + heading[2]).normalize('NFKC')
+    sources.set(key, sources.has(key) ? '' : text.slice(heading[0].length))
+  }
+  for (const [key, stem] of sources) if (!stem) sources.delete(key)
+  return sources
+}
+
 export const COACH_GUIDE_TOOL = {
   name: 'guide_problem',
-  description: '读题起步。学生想知道题意、学习目标或题与题的联系，尚未要求你解题，就选这个工具。只点明主题，留一步给学生。介绍例题或联系新旧练习也属于读题。',
+  description: '学生想读懂题意、了解任务或联系前面学过的内容时使用。选出当前题目，说明要做的事。联系上文时还要说明具体哪里相同或不同。只留一个观察问题，工具会展示已核对的题面，不传解答或演算。',
   parameters: {
-    type: 'object', additionalProperties: false, required: ['purpose', 'topic', 'ask'],
+    type: 'object', additionalProperties: false, required: ['purpose', 'source', 'task', 'ask'],
     properties: {
-      purpose: { type: 'string', enum: ['introduce', 'connect'], description: '介绍本题或联系上题' },
-      topic: { type: 'string', maxLength: 24, description: '摘录题干中研究的对象或任务，必须是原文连续的短语，不写判断、数值、公式或标点。' },
-      given: { type: 'string', maxLength: 48, description: '可原样摘录同一道题中一小段已知条件，不要解答或改写。' },
-      ask: { type: 'string', enum: ['given', 'goal', 'changes'], description: '留给学生找已知条件、目标或变化的量，只选一项。' },
+      purpose: { type: 'string', enum: ['introduce', 'connect'], description: '读懂题意或联系上文。只有上文已有相关内容才能选择 connect。' },
+      source: { type: 'string', description: '按本轮原题的类型和印刷题号选对应标识，不能按出现顺序猜。题目不在可选范围或无法确认时选待确认。' },
+      focus: { type: 'string', maxLength: 32, description: '判断可行性时，摘出题干中要完成的动作短语。只摘动作和对象，不含能否、已知量、结论或标点。其他任务可省略。' },
+      task: { type: 'string', enum: Object.keys(readingTasks), description: '判断、分别判断备选情况、求量、比较、解释或其他。选最贴合题意的一项。' },
+      link: { type: 'string', enum: Object.keys(readingLinks), description: 'connect 时按上文与当前题选择：换条件再判断、分组练习、反过来求已知量、应用、扩展或对照。' },
+      ask: { type: 'string', enum: Object.keys(readingPrompts), description: '留一步找已知、找变化、看第一种情况、看第一组或选择起点。' },
     },
   },
   render(value: Record<string, unknown>, questions: readonly string[]) {
-    const { purpose, topic, given, ask } = value
+    const { purpose, source, task, link, ask, focus } = value
     if (purpose !== 'introduce' && purpose !== 'connect') return
-    // Both excerpts must be verbatim in the same current question. Neither a
-    // fabricated topic nor prose in an extra argument can smuggle in a solution.
-    const phrase = typeof topic === 'string' && /^[\p{L} ]{1,24}$/u.test(topic) && topic.trim()
-    const sources = phrase ? questions.filter(s => s.includes(phrase)) : []
-    const subject = sources.length && phrase
-    const known = typeof given === 'string' && /^[\p{L}\d 、，,.]{1,48}$/u.test(given) && given.trim()
-    const detail = known && sources.some(s => s.includes(known)) ? '题目给出的条件里有“' + known + '”。' : ''
-    const lead = purpose === 'introduce'
-      ? (subject ? '这道题研究的是**' + subject + '**。' : '先把题目读懂。')
-      : (subject ? '这道题和上一题都在研究**' + subject + '**。' : '把这道题和上一题放在一起看。')
-    const question = ask === 'changes' ? '哪些条件保持不变，变化的是哪一个？'
-      : ask === 'goal' ? '你能用自己的话说说题目要你找什么吗？' : '先看题干，你能找出一个已知条件吗？'
-    return lead + detail + '\n\n' + question
+    const stem = typeof source === 'string' ? readingSources(questions).get(source) : undefined
+    if (!stem) return '我还没确定你指的是哪一道。你能告诉我题号，或者框出想看的题目吗？'
+    // These are question bodies only. Do not let source text create a card,
+    // link, image or diagram in an assistant message.
+    const plain = stem.replace(/[\x00-\x1f\x7f]+/gu, ' ').replace(/([\\\x60*_[\]<>$~|])/gu, '\\$1').trim()
+    if (!plain) return
+    const action = typeof focus === 'string' && /^[\p{L} ]{2,32}$/u.test(focus)
+      && focus.trim() && stem.includes(focus.trim()) ? focus.trim() : undefined
+    const move = action && (task === 'judge' || task === 'alternatives')
+      ? (task === 'alternatives' ? '换着条件，分别判断能不能' : '根据给出的条件，判断能不能') + action
+      : readingChoice(readingTasks, task) ?? readingTasks.explore
+    const relation = purpose === 'connect' ? readingChoice(readingLinks, link) ?? readingLinks.contrast : ''
+    const prompt = readingChoice(readingPrompts, ask) ?? readingPrompts.given
+    const lead = relation && task === 'judge' && !action ? relation : relation + '这道题要你' + move + '。'
+    return lead + '\n\n“' + plain + '”\n\n' + prompt
   },
+}
+
+export function readingTool(questions: readonly string[]) {
+  const { parameters } = COACH_GUIDE_TOOL
+  const { properties } = parameters
+  const source = { ...properties.source, enum: [...readingSources(questions).keys(), '待确认'] }
+  return { ...COACH_GUIDE_TOOL, parameters: { ...parameters, properties: { ...properties, source } } }
 }
 
 export const sideComparisonName = 'compare_triangle_sides'

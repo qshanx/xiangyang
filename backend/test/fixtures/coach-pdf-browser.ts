@@ -46,7 +46,9 @@ export async function verifyCoachPdf(input: {
   const rangeExercise = '两条木棒分别长 9 cm 和 4 cm。第三条取哪些整数长度可以围成三角形？'
   const checkRangeExercise = '我算出 6 到 12，两端拉直都不行。请查一下课本的原题，再核对我刚做的新题。'
   const introduction = '第 4 页的例 6 在研究什么问题？'
-  const connection = '这一道和前面研究的事情有什么关系？'
+  const connection = '翻到这里了，这页和上一题有什么联系？'
+  const nextExercise = '例 9 三条细绳长 7 cm、11 cm、15 cm，能围成三角形吗？'
+  let readingNextExercise = false
   const explainCases = '这次请完整演算这两种选择，说明差别。'
   const rebuttal = '回到第 4 页例 6。同学说比 13 cm 短就行，我是在反驳他。我该怎么说清楚？'
   const followUp = '我先不算。刚好一样长为什么不行呢？'
@@ -199,6 +201,21 @@ export async function verifyCoachPdf(input: {
       }
       if ([introduction, connection, explainCases].some(value => last.endsWith('用户问题：' + value))) {
         const compare = last.endsWith(explainCases)
+        const connecting = last.endsWith(connection)
+        if (connecting) {
+          assert.match(last, /发送时可见 PDF 第 5 页/)
+          assert.ok(request.messages.some(m => m.role === 'assistant' && questionText(m.content).includes('第三根选')))
+          const end = request.messages.at(-1)!
+          if (end.role === 'user') {
+            assert.doesNotMatch(last, /第三根选/)
+            yield { content: '', toolCallDeltas: [{ index: 0, id: 'read-next', function: {
+              name: 'read_attached_pdf', arguments: JSON.stringify({ query: '看一下眼前这道练习的条件' }),
+            } }], finishReason: 'tool_calls' }
+            return
+          }
+          assert.equal(end.role, 'tool')
+          assert.ok(questionText(end.content).includes(nextExercise))
+        }
         const tool = compare ? 'compare_triangle_sides' : 'guide_problem'
         const unchecked = compare ? '5 + 8 = 13，小于 13。' : '把两个结果都算给你。2 + 5 = 7 < 8，5 + 8 = 13。'
         if (request.toolChoice !== 'required' || !request.tools?.some(t => t.function.name === tool)) {
@@ -207,10 +224,16 @@ export async function verifyCoachPdf(input: {
         }
         assert.ok(request.tools.some(t => t.function.name === 'reply_in_text'))
         assert.ok(request.tools.some(t => t.function.name === 'read_attached_pdf'))
-        assert.match(last, /例 6 两根木棒长 5 cm 和 8 cm/)
+        if (!compare) {
+          const guide = request.tools.find(item => item.function.name === 'guide_problem')!
+          assert.deepEqual((guide.function.parameters as any).properties.source.enum, [connecting ? '例9' : '例6', '待确认'])
+        }
+        if (!connecting) assert.match(last, /例 6 两根木棒长 5 cm 和 8 cm/)
         assert.doesNotMatch(String(request.messages[0].content), /第三根选较短|第三根选较长/)
         const input = compare ? { groups: [[8, 2, 5], [13, 5, 8]], reason: unchecked }
-          : { purpose: last.endsWith(connection) ? 'connect' : 'introduce', topic: '三角形', given: '两根木棒长 5 cm 和 8 cm', ask: 'changes', solution: unchecked }
+          : connecting
+            ? { purpose: 'connect', source: '例9', task: 'judge', focus: '能否组成三角形', link: 'changed', ask: 'given', solution: unchecked }
+            : { purpose: 'introduce', source: '例6', task: 'alternatives', focus: '围成三角形', ask: 'changes', solution: unchecked }
         const args = JSON.stringify(input)
         yield { content: '', toolCallDeltas: [{ index: 0, id: 'action-' + claims.length, function: { name: tool, arguments: args.slice(0, 5) } }] }
         yield { content: unchecked, toolCallDeltas: [{ index: 0, function: { arguments: args.slice(5) } }], finishReason: 'tool_calls' }
@@ -313,6 +336,7 @@ export async function verifyCoachPdf(input: {
     const { width, height } = await sharp(images[0].data).metadata()
     assert.ok(width && height)
     recognized.push([width, height])
+    if (readingNextExercise) return nextExercise
     return Math.max(width, height) === 1800 ? '完整原图标记 TWIG-PAGE\n例 6 两根木棒长 5 cm 和 8 cm，第三根选 2 cm 或 13 cm，能围成三角形吗？' : '选区图形标记 TWIG-CROP'
   }
   const { app, token, wireFailures, doneTimings } = await startTextbookBrowserFixture(db, root, llm, vector, db, { routing, port })
@@ -1267,17 +1291,32 @@ export async function verifyCoachPdf(input: {
     checkpoint = 'a verified question offers a first step and checked comparisons in the same coach'
     const beforeGuidance = claims.length
     const firstStep = await readFrom(introduction, 4)
-    const related = await readFrom(connection, 4)
+    assert.equal(claims.length, beforeGuidance + 1)
+    const beforeNextPageRead = recognized.length
+    readingNextExercise = true
+    const related = await readFrom(connection, 5)
+    readingNextExercise = false
+    assert.equal(actualPage, 5)
+    assert.equal(recognized.length, beforeNextPageRead + 1)
+    assert.equal(claims.length, beforeGuidance + 3, 'one explicit source request and one grounded reply')
     const compared = await readFrom(explainCases, 4)
-    assert.equal(claims.length, beforeGuidance + 3)
+    assert.equal(claims.length, beforeGuidance + 4)
     assert.deepEqual([firstStep.startsWith('这道题'), related.includes('上一题'),
       compared.includes('2 + 5 = 7 < 8'), compared.includes('5 + 8 = 13'),
       compared.includes('恰好相等'), compared.includes('小于 13')], [true, true, true, true, true, false],
       JSON.stringify({ firstStep, related, compared }))
-    for (const opening of [firstStep, related]) {
-      assert.match(opening, /三角形.*两根木棒长 5 cm 和 8 cm.*？$/s)
-      assert.doesNotMatch(opening, /[+=<>]|两个结果|不能围成|一条直线/)
-    }
+    // Verify all visible paragraphs. The open question “能不能围成” itself
+    // contains “不能围成”, so a substring check would reject the question.
+    assert.deepEqual(firstStep.split('\n\n'), [
+      '这道题要你换着条件，分别判断能不能围成三角形。',
+      '“两根木棒长 5 cm 和 8 cm，第三根选 2 cm 或 13 cm，能围成三角形吗？”',
+      '哪些条件保持不变，变化的是哪一个？',
+    ])
+    assert.deepEqual(related.split('\n\n'), [
+      '和上一题相比，给出的条件换了，要做的判断没变。',
+      '“三条细绳长 7 cm、11 cm、15 cm，能围成三角形吗？”',
+      '先找一找，题里已经告诉了你哪些条件？',
+    ])
     const saved = await db.chatMessage.findMany({ where: { sessionId: reportSession.id, role: 'assistant' }, orderBy: { sequence: 'desc' }, take: 3 })
     assert.deepEqual(saved.map(m => m.content), [compared, related, firstStep])
     await page.reload({ waitUntil: 'domcontentloaded' })
@@ -1285,6 +1324,9 @@ export async function verifyCoachPdf(input: {
     const refreshed = await page.$$eval('.message-row.assistant', (items: HTMLElement[]) => items.slice(-3).map(el => ({
       text: el.innerText, eq: Array.from(el.querySelectorAll('.katex annotation')).map(e => e.textContent),
     })))
+    assert.match(refreshed[0].text, /分别判断.*5 cm 和 8 cm/s)
+    assert.match(refreshed[1].text, /上一题.*7 cm、11 cm、15 cm/s)
+    assert.doesNotMatch(refreshed[1].text, /第三根选/)
     assert.ok(refreshed[2].eq.includes('5 + 8 = 13') && refreshed[2].eq.includes('2 + 5 = 7 < 8'))
     assert.doesNotMatch(JSON.stringify(refreshed), /两个结果|小于 13|guide_problem|compare_triangle_sides/)
     await shot('guided')
