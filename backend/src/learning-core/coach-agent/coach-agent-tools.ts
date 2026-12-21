@@ -1,3 +1,4 @@
+/// <reference lib="es2022.intl" />
 import { coachUiInputSchema, decodeCoachUiInput, type CoachUiInput } from '../public/v1/coach-agent-ui'
 import { sceneAnswer } from './diagram/coachScene'
 import { construction, inspect, renderLinkedScene } from './coach-construction'
@@ -102,18 +103,141 @@ const notation = (text: string) => text.normalize('NFKC').replace(/−/gu, '-')
 const quantity = /(?:[+-] *)?\p{Nd}+(?:\.\p{Nd}+)?(?: *%| *°[CF]?)?/gu
 const quantities = (text: string) => (notation(text).match(quantity) ?? []).map(n => n.replace(/ /gu, ''))
 
-// Validate a whole passage from the coach. Punctuation, number of sentences
-// and the wording of the exercise are not a protocol. Calculations have their
-// own checked tools and must not slip through as a reading hint.
-function readingProse(value: unknown, stem: string) {
+type ReadingTarget = { source: string; page?: number; stem: string }
+const printedLabel = (s: string) => notation(s).replace(/^(例(?:题)?|练习)\s+(?=\d)/u, '$1').replace(/^例题(?=\d)/u, '例')
+
+// Page numbers and printed problem numbers identify sources. They are not
+// measurements. Check a paired locator against one source, not two lists.
+// Read the same complete numeric token as the math check. Matching only
+// an integer prefix would turn a decimal or percentage into a heading.
+const locator = new RegExp(String.raw`第 *(\d+) *页|((?:例(?:题)?|练习) *(${quantity.source}))`, 'gu')
+const wordBreaks = new Intl.Segmenter('zh', { granularity: 'word' })
+// Use locale data for measurement units, independent of the book or wording.
+const unitNames = new Map<string, string>()
+for (const unit of Intl.supportedValuesOf('unit')) {
+  for (const locale of ['zh', 'en']) {
+    for (const unitDisplay of ['short', 'long'] as const) {
+      const format = new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay })
+      for (const n of [1, 2]) {
+        const name = format.formatToParts(n).find(part => part.type === 'unit')?.value
+        if (name) unitNames.set(name, unit)
+      }
+    }
+  }
+}
+
+// Bind counts to the word following each quantity in the verified problem.
+// This also covers local units absent from Intl. Do not require the same verb
+// or a verbatim noun phrase in the coach's explanation.
+const nonUnit = /^[\s\p{Ps}\p{Pe}\p{Pi}\p{Pf}:·、,的]*$/u
+function quantityUnit(tail: string) {
+  const token = wordBreaks.segment(tail.trimStart()).containing(0)
+  if (!token?.isWordLike || nonUnit.test(token.segment)) return
+  // A connective between two numbers is not a unit.
+  if (!unitNames.has(token.segment) && /^\s*\d/u.test(token.input.slice(token.segment.length))) return
+  return token.segment
+}
+
+function quantitiesByUnit(stem: string) {
+  const values = new Map<string, Set<string>>()
+  for (const match of stem.matchAll(quantity)) {
+    const suffix = quantityUnit(stem.slice(match.index! + match[0].length))
+    if (!suffix) continue
+    const unit = unitNames.get(suffix) ?? suffix
+    if (!values.has(unit)) values.set(unit, new Set())
+    values.get(unit)!.add(match[0])
+  }
+  return values
+}
+
+// A page and an exercise in the same citation must resolve together.
+// Only an explicit boundary or a coordinated list separates references;
+// arbitrary descriptive prose between the two cannot reset the source.
+const listSeparators = new Set((['conjunction', 'disjunction'] as const).flatMap(type =>
+  new Intl.ListFormat('zh', { type }).formatToParts(['a', 'b'])
+    .filter(part => part.type === 'literal').map(part => part.value)))
+function separateReferences(gap: string) {
+  if (/[。?!;]/u.test(gap) || listSeparators.has(gap.trim())) return true
+  // A bare comma may separate a page from its heading. After a description
+  // it can end the first clause, leaving the next citation to bind locally.
+  const comma = gap.indexOf(',')
+  return comma > 0 && /\p{L}/u.test(gap.slice(0, comma))
+}
+
+// Group a page and its printed heading even in reverse order or parentheses.
+// A number following a verb, or occurring inside another word, is still data.
+function withoutLocators(text: string, refs: ReadingTarget[]) {
+  const parts = [...text.matchAll(locator)]
+  if (!parts.length) return text
+  const words = wordBreaks.segment(text)
+  const byUnit = quantitiesByUnit(notation(refs[0].stem))
+  let prose = '', end = 0, lastPage: boolean | undefined
+  let candidates = refs
+  for (const part of parts) {
+    const [label, page, heading, amount] = part
+    const at = part.index!
+    const gap = text.slice(end, at)
+    const paired = lastPage !== undefined && lastPage !== !!page && !separateReferences(gap)
+    const source = heading && printedLabel(heading)
+    if (heading) {
+      if (words.containing(at)?.index !== at) continue
+      // Segment the suffix separately so a number joined to a unit such
+      // as “6km” is checked as a quantity, even immediately after a page.
+      const tail = text.slice(at + label.length).trimStart()
+      const suffix = quantityUnit(tail)
+      const unit = suffix && unitNames.get(suffix)
+      const amounts = suffix ? byUnit.get(unit ?? suffix) : undefined
+      // A different measurement is not a paraphrase. Accept equivalent unit
+      // spellings, but never borrow an amount from another dimension.
+      if ((unit || amounts) && !amounts?.has(amount)) return
+      if (!/^\d+$/u.test(amount)) {
+        if (!heading.startsWith('练习')) return
+        continue
+      }
+      if (suffix) {
+        if (amounts) continue
+        // 练习 can also be a verb. An unfamiliar word after a number is not
+        // evidence of a printed heading. Keep the number in the math check
+        // unless the reference is coordinated or qualified by a page.
+        if (heading.startsWith('练习') && !listSeparators.has(suffix)) {
+          const rest = tail.slice(suffix.length).trimStart()
+          // A comma can separate two labels, but it cannot make an
+          // ambiguous verb part of a compound page reference.
+          const attached = !gap.trim() || gap.trimEnd().endsWith('的')
+          const pageBefore = paired && attached && /^\p{L}/u.test(rest)
+          const pageAfter = /^第 *\d+ *页/u.test(rest)
+          if (!pageBefore && !pageAfter) {
+            // An ambiguous ordinal may also equal an unrelated quantity
+            // (e.g. a duration). A unit match was already checked above.
+            if (refs.some(ref => ref.source === source)) return
+            continue
+          }
+        }
+      }
+      if (/^\.\d/u.test(tail)) return
+    }
+    candidates = (paired ? candidates : refs).filter(ref => page ? String(ref.page) === page : ref.source === source)
+    if (!candidates.length) return
+    prose += gap + ' '
+    end = at + label.length
+    lastPage = paired ? undefined : !!page
+  }
+  return prose + text.slice(end)
+}
+
+// Inspect references separately, then check the remaining quantities against
+// only the exercise that owns this passage. Never rewrite the displayed text.
+function readingProse(value: unknown, current: ReadingTarget, other?: ReadingSource) {
   if (typeof value !== 'string' || value.length > 900) return
   const words = value.trim()
   // Inspect the contents of emphasis, retaining the original markup for display.
   const text = notation(words).replace(/(?<![\d*])\*\*([^*\n]+)\*\*(?![\d*])/gu, '$1')
-  if (!/\p{L}/u.test(words) || /(?:[\p{Nd}%°)]|\b[a-zA-Z]) *[+-]/u.test(text)) return
-  const known = new Set(quantities(stem))
-  if (quantities(text).some(number => !known.has(number))) return
-  if (!/^[\p{L}\p{M}\p{Pi}\p{Pf}0 \n\r\t,.!?。、:;「」『』()—'"]+$/u.test(text.replace(quantity, '0'))) return
+  if (/(?:[\p{Nd}%°)]|\b[a-zA-Z]) *[+-]/u.test(text)) return
+  const prose = withoutLocators(text, other ? [current, other] : [current])
+  if (!prose || !/\p{L}/u.test(prose)) return
+  const known = new Set(quantities(current.stem))
+  if (quantities(prose).some(number => !known.has(number))) return
+  if (!/^[\p{L}\p{M}\p{Pi}\p{Pf}0 \n\r\t,.!?。、:;「」『』()—'"]+$/u.test(prose.replace(quantity, '0'))) return
   return words
 }
 
@@ -135,7 +259,8 @@ function readingSources(questions: readonly string[]) {
 
 export const COACH_GUIDE_TOOL = { name: 'guide_problem' }
 
-export function readingTool(questions: readonly string[], previous?: ReadingSource, onSelected?: (source: string, stem: string) => void) {
+export function readingTool(questions: readonly string[], previous?: ReadingSource,
+  onSelected?: (source: string, stem: string) => void, page?: number) {
   const sources = readingSources(questions)
   const previousField = previous ? { previous: {
     type: 'string', maxLength: 900,
@@ -144,28 +269,30 @@ export function readingTool(questions: readonly string[], previous?: ReadingSour
   } } : {}
   return {
     ...COACH_GUIDE_TOOL,
-    description: '帮学生读懂当前题或联系前面学过的题。直接写给学生，工具另附当前题面。不代算，不揭晓结论。缺依据时先用教材工具补取或用正文澄清。',
+    description: '读题或联系上题。题面会自动附上，用简洁的自然语言讲清关键点，不代算、不揭晓结论。依据足够就直接讲。',
     parameters: { type: 'object', additionalProperties: false, required: ['source', 'text'],
       properties: {
         source: { type: 'string', enum: [...sources.keys(), '待确认'], description: '按当前材料的题型和印刷题号选题，不按顺序猜。' },
         ...previousField,
         text: { type: 'string', minLength: 1, maxLength: 900,
-          description: '直接讲清题目给了什么、要做什么。问到联系时，具体说明两题共用的判断方法和这次改变的条件。这里的数值只来自当前题。题号和页码由来源提供，无需抄写。' },
+          description: '读题讲清已知和任务。问联系时，讲清共同的判断依据和本题具体变化。只用本题的数值，别重复题干。'
+            + (previous ? '涉及上题数值时单放在 previous。' : '') },
         nextStep: { type: 'string', maxLength: 900, description: '留一个学生可以自己试的小问题。正文已经提问时省略。' },
       },
     },
     render(value: Record<string, unknown>) {
-      const source = value.source
-      const stem = typeof source === 'string' ? sources.get(source) : undefined
-      if (!stem || typeof source !== 'string') return { error: 'unresolved_source',
+      const source = typeof value.source === 'string' ? printedLabel(value.source.trim()) : ''
+      const stem = sources.get(source)
+      if (!stem) return { error: 'unresolved_source',
         message: '尚未选中唯一的当前题。根据材料核对印刷题号，缺少资料时请查书，确有歧义再用自己的话问清。' }
       if (typeof value.text !== 'string' || !value.text.trim()) return { error: 'missing_explanation',
         message: '缺少给学生的讲解。用 text 直接解释当前问题，不要只提交题号。' }
-      const text = readingProse(value.text, stem)
+      const current = { source, stem, page }
+      const text = readingProse(value.text, current, previous)
       if (!text) return { error: 'unverified_explanation',
         message: '请保留原意，用自然语言重新说明。本题的数值记在 text，上题的数值只能记在已提供的 previous。不要在读题时写算式、答案或控制标记。' }
-      const earlier = previous && readingProse(value.previous, previous.stem)
-      const step = readingProse(value.nextStep, stem)
+      const earlier = previous && readingProse(value.previous, previous)
+      const step = readingProse(value.nextStep, current)
       // Escape the source only. Its contents cannot create a card, link, image or diagram.
       const plain = stem.replace(/[\x00-\x1f\x7f]+/gu, ' ').replace(/([\\\x60*_[\]<>$~|])/gu, '\\$1').trim()
       onSelected?.(source, stem)

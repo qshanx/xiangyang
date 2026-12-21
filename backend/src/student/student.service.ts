@@ -902,7 +902,10 @@ export class StudentService {
       await this.persistRecognizedImages(sessionId, dto, parsed.parsed)
       return {
         text: (readingHint ? readingHint + '\n' : '') + this.aiRouter.buildEnrichedQuestion(dto.content, parsed.parsed, parsed.textSections),
-        hasReadingHint: !!readingHint, image, readMore, readPage: () => pdfReadPage,
+        // Browsing is a hint. Only a successful guide selection can turn a
+        // preloaded exercise into the source of this particular answer.
+        hasReadingHint: !!readingHint, image, readMore, readPage: () => selected?.page ?? pdfReadPage,
+        get questionPage() { return evidence?.questionPage },
         get questions() { return evidence?.questions ?? [] },
         priorQuestions, previousProblem, onSelected,
         // Never mutate the preceding reply or carry its selection through an unrelated turn.
@@ -3747,7 +3750,7 @@ async *streamMessage(
       const bodies = pdf ? verified : verified.filter(text => /^\s*例(?:题)?\s*[1-9]\d*/u.test(text))
       problem = bodies.length ? {
         questions: bodies, compare: sideComparison(bodies),
-        ...(pdf?.onSelected ? { previous: pdf.previousProblem, onSelected: pdf.onSelected } : {}),
+        ...(pdf?.onSelected ? { page: pdf.questionPage, previous: pdf.previousProblem, onSelected: pdf.onSelected } : {}),
       } : undefined
       ranges = triangleRanges(verified, questions, coachTurn)
       return triangleChecks(verified, questions, coachTurn, !!problem?.compare)
@@ -3896,6 +3899,7 @@ async *streamMessage(
       : new CoachAgentRunner({ complete: request => port.complete(request), stream: scopedStream }).run({ runId, modelAlias: model.modelAlias, routeRevision, actualModel, messages,
       initialContent: process.resumeContent ?? (textbookOpening || undefined), directText: !!submitted || !!initialFilter,
       onFinalReplyValidated: () => { finalReplyValidated = true },
+      onRetry: dto[turnTiming],
       canIllustrate: () => !!image && activeRevision === routeRevision && image.allowed(),
       sceneSystem: () => !fixedTextbookEvidence && !initial.ui.presentations.length && offersSceneTool(plan, extra)
         ? agentSystem(true) : undefined,

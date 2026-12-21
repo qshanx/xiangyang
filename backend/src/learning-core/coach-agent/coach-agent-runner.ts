@@ -32,6 +32,7 @@ export type CoachAgentRun = {
   /** A current, authorized problem can support a question instead of a solution. */
   problemStep?(): {
     questions: readonly string[]
+    page?: number
     previous?: ReadingSource
     onSelected?: (source: string, stem: string) => void
     compare?: (groups: unknown) => string | undefined
@@ -46,6 +47,8 @@ export type CoachAgentRun = {
   acceptTextReply?(text: string): boolean
   /** Receipt signal only. No tool arguments or student text leave the runner. */
   onFinalReplyValidated?(): void
+  /** Fixed timing labels only. Never include model output or tool arguments. */
+  onRetry?(reason: 'guideSource' | 'guideText' | 'guideCheck' | 'toolInput'): void
   /** Ordinary coaching permits a healthy stream to run beyond the tool budget. */
   allowLongStreaming?: boolean
   streamTiming?: ChatCompletionRequest['streamTiming']
@@ -199,7 +202,7 @@ export class CoachAgentRunner {
         const canAssign = input.independentQuestion && standalone
         const resultTool = standalone && input.verifiedResults ? verifiedResultTool(input.verifiedResults()) : undefined
         const problem = standalone && input.initialContent === undefined && !input.directText ? input.problemStep?.() : undefined
-        const steps = problem ? [readingTool(problem.questions, hasPriorReply ? problem.previous : undefined, problem.onSelected), ...(problem.compare ? [comparisonTool(problem.compare)] : [])] : []
+        const steps = problem ? [readingTool(problem.questions, hasPriorReply ? problem.previous : undefined, problem.onSelected, problem.page), ...(problem.compare ? [comparisonTool(problem.compare)] : [])] : []
         // The model chooses the teaching action and its arguments in a single
         // completion. A source lookup may change the options for the next round.
         const choose = !problem && !!sceneSystem && !round && input.initialContent === undefined && !input.directText && !resultTool
@@ -356,6 +359,8 @@ export class CoachAgentRunner {
           // persisted as a learner turn. Valid replies need no extra completion.
           if (rejectedReading || calls.length !== 1 || calls[0].function.name !== COACH_GUIDE_TOOL.name) throw invalid()
           rejectedReading = readingError.error
+          input.onRetry?.(rejectedReading === 'unresolved_source' ? 'guideSource'
+            : rejectedReading === 'missing_explanation' ? 'guideText' : 'guideCheck')
           callsUsed++
           messages.push({ role: 'assistant', content: '', tool_calls: calls },
             { role: 'tool', tool_call_id: calls[0].id, content: JSON.stringify(readingError) })
@@ -393,6 +398,7 @@ export class CoachAgentRunner {
           try { if (tool) decoded = tool.decode(JSON.parse(call.function.arguments)) } catch { /* invalid arguments are model-visible, never executed */ }
           let result: CoachAgentToolResult
           const validation = tool && decoded !== null ? tool.validate?.(decoded) : null
+          if (!tool || decoded === null || validation) input.onRetry?.('toolInput')
           if (!tool || decoded === null) result = { output: { error: !tool ? 'unknown_tool' : 'invalid_arguments' } }
           else if (validation) result = { output: validation }
           else {
