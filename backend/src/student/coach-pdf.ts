@@ -407,8 +407,23 @@ function pdfExcerptQuestions(text: string) {
   // bounded question can be quoted by a teaching action. Keep the original
   // material intact for an explicit request to examine the full page.
   return text.split(/\r?\n/u).filter(exampleNumber).flatMap(line => {
-    const stem = /^[^?？:：=]{1,1199}[?？]/u.exec(line)?.[0]
-    return stem ? [stem] : []
+    const bounded = line.slice(0, 1200)
+    let stem = /^[^?？:：=]+[?？]/u.exec(bounded)?.[0]
+    if (!stem) return []
+    // A repeated trial either changes the number in the same question
+    // or gives just the new value. A later sentence ending in a question
+    // mark is not by itself evidence that its numbers are other choices.
+    const shape = (s: string) => s.normalize('NFKC').replace(/\s/gu, '').replace(/\d+(?:\.\d+)?/gu, '#')
+    const original = shape(stem)
+    const bare = /#\p{Script=Han}?\?$/u.test(original)
+    while (stem.length < bounded.length) {
+      const next = /^[^?？:：=。!！<>≤≥]+[?？]/u.exec(bounded.slice(stem.length))?.[0]
+      if (!next || exampleNumber(next)) break
+      const trial = shape(next)
+      if (!trial.includes('#') || !(original.endsWith(trial) || (bare && /^#\p{Script=Han}?\?$/u.test(trial)))) break
+      stem += next
+    }
+    return [stem]
   }).slice(0, 8)
 }
 

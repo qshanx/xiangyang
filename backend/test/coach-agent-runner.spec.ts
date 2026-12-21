@@ -635,6 +635,75 @@ test('a desktop choice rejects a raw envelope, nested canvas, unknown or multipl
   }
 })
 
+test('grounded final tools validate the receipt before EOF but publish only after a clean stream', async () => {
+  const questions = ['例 7 三条边分别长 6 cm、10 cm、4 cm，能围成三角形吗？']
+  const compare = sideComparison(questions)
+  const guide = callEvents('guide_problem', { purpose: 'introduce', topic: '三角形', ask: 'given' })
+  const check = callEvents('compare_triangle_sides', { groups: [[4, 10, 6]] })
+  for (const [label, parts, good] of [
+    ['guide', guide, true], ['check', check, true],
+    ['exercise', callEvents('assign_independent_question', { stem: '小明有 3 张卡片，又得到 2 张，现在有多少张？' }), true],
+    ['result', callEvents('present_verified_result', { condition: '已核条件' }), true],
+    ['interrupted', guide, false], ['cancelled', check, false],
+    ['invalid', callEvents('compare_triangle_sides', { groups: [[4, 5, 6]] }), false],
+    ['missing finish', guide.slice(0, -1), false],
+  ] as const) {
+    let verified = 0, output = ''
+    const rows: unknown[][] = []
+    const service = new LlmService({ $executeRaw: async (_sql: unknown, ...values: unknown[]) => rows.push(values) } as any, {} as any, scripted([]).port)
+    const controller = new AbortController()
+    async function* upstream() {
+      for (const part of parts) yield { model: 'synthetic-v1', ...part }
+      assert.equal(output, '', 'do not publish a final result before EOF')
+      if (label === 'interrupted') throw Error('no DONE')
+      if (label === 'cancelled') controller.abort()
+    }
+    const run = new CoachAgentRunner({ complete: async () => assert.fail(), stream: () =>
+      service.observeCoachGatewayStream(upstream(), 'gpt-6-2-sol', { traceId: 'synthetic', attempt: 'primary' },
+        controller.signal, () => verified > 0) }).run({
+      ...input(async () => assert.fail()), signal: controller.signal, independentQuestion: true,
+      verifiedResults: () => [{ label: '已核条件', explanation: '核对过的结论。' }],
+      problemStep: () => ({ questions, compare }), onFinalReplyValidated: () => { verified++ },
+    })
+    const consume = async () => { for await (const e of run) if (e.type === 'text_delta') output += e.text }
+    if (good) await consume()
+    else await assert.rejects(consume)
+    await new Promise<void>(resolve => setImmediate(resolve))
+    assert.equal(!!output, good, label)
+    assert.equal(rows.length, 1, label)
+    assert.equal(rows[0][5], good ? 'success' : label === 'cancelled' ? 'cancelled' : 'failed', label)
+    assert.equal(JSON.parse(String(rows[0][9])).modelStatus, good ? 'reported' : 'incomplete', label)
+    assert.doesNotMatch(JSON.stringify(rows), /三角形|6 cm|guide_problem|compare_triangle_sides/)
+    if (good) assert.equal(verified, 1)
+  }
+})
+
+test('a grounded plain explanation continues once with only decoded text, never tool arguments or a held card', async () => {
+  const start = '先看第一行。\n| 项 | 值 |\n|---|---|\n| 长度 | '
+  const tail = '$a+b$ |'
+  const problemStep = () => ({ questions: ['例 7 把两个量填入表格。'] })
+  const length = (raw: string): ChatCompletionStreamEvent => ({ content: '', finishReason: 'length',
+    toolCallDeltas: [{ index: 0, id: 't', function: { name: 'reply_in_text', arguments: raw } }] })
+  const prefix = JSON.stringify({ text: start }).slice(0, -2)
+  for (const fragment of [prefix, prefix + '\\u7', prefix + '"}']) {
+    const fake = scripted([[length(fragment)], [{ content: tail, finishReason: 'stop' }]])
+    const events = await collect(new CoachAgentRunner(fake.port).run({
+      ...input(async () => assert.fail()), allowLongStreaming: true, problemStep,
+    }))
+    assert.deepEqual(fake.requests.map(r => r.toolChoice), ['required', 'none'])
+    assert.deepEqual(fake.requests[1].messages.at(-2), { role: 'assistant', content: start })
+    assert.deepEqual(events.filter(e => e.type === 'text_delta').map(e => e.text), [start, tail])
+    const last = events.at(-1)
+    assert.ok(last?.type === 'completed' && last.content === start + tail)
+  }
+  for (const fragment of [prefix + '[AI_COACH_QUESTION]{"', prefix + '","unexpected":3}', prefix + '\\q']) {
+    const fake = scripted([[length(fragment)]])
+    const run = new CoachAgentRunner(fake.port).run({ ...input(async () => assert.fail()), allowLongStreaming: true, problemStep })
+    await assert.rejects(collect(run))
+    assert.equal(fake.requests.length, 1)
+  }
+})
+
 test('a truncated text decision keeps the received prose and never extends incomplete JSON as another turn', async () => {
   const fake = scripted([[{ content: '', toolCallDeltas: [{ index: 0, id: 't', function: {
     name: 'reply_in_text', arguments: '{"text":"已经显示的解释。' } }], finishReason: 'length' }]])

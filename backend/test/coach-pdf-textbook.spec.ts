@@ -565,6 +565,25 @@ test('a transcription may show a question and its solution on the same line but 
   assert.deepEqual(pdfLookupEvidence('例题 2 不完整的行。解：这是结论。为什么？', 5).questions, [])
 })
 
+test('same-line alternatives retain their shared conditions without taking numbers from a solution or another example', () => {
+  const stem = '例 6 两根木棒长 5 cm 和 8 cm，第三根选 2 cm 能围成三角形吗？选 13 cm 能围成三角形吗？'
+  const other = '例 7 固定两边 11 cm 和 17 cm，第三边能是 18 cm 吗？'
+  for (const tail of ['', '解：选 11 cm 可以吗？', '选 11 cm 就行。你想试试吗？', '选 11 cm 就行，你想试试吗？', '选 11 cm 就行吗？', '2+5=7，为什么小于 8？', other]) {
+    const page = pdfLookupEvidence(stem + tail, 9)
+    assert.deepEqual(page.questions, [stem])
+    assert.equal(page.text, stem + tail)
+    const compare = sideComparison(page.questions!)!
+    assert.match(compare([[8, 2, 5], [5, 13, 8]])!, /2 \+ 5 = 7 < 8.*5 \+ 8 = 13.*相等/s)
+    assert.equal(compare([[5, 8, 11]]), undefined)
+    const guide = COACH_GUIDE_TOOL.render({ purpose: 'introduce', topic: '三角形', given: '选 11 cm 就行', ask: 'given' }, page.questions!)
+    assert.doesNotMatch(guide!, /11|就行/)
+  }
+  const change = '例题 9 已知两边分别为 6、9，另一边可以是 3 吗? 15 呢？ 8 呢？'
+  const page = pdfLookupEvidence(change + '解答：先找出最长的一边。', 2)
+  assert.deepEqual(page.questions, [change])
+  assert.match(sideComparison(page.questions!)!([[15, 6, 9], [8, 9, 6]])!, /6 \+ 9 = 15.*相等.*6 \+ 8 = 14 > 9/s)
+})
+
 test('the quantity of objects cannot substitute for the length of a side', () => {
   for (const stem of [
     '例 6 有 3 根木棒，长度分别为 5 cm、8 cm 和 12 cm，能围成三角形吗？',
