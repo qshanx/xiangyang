@@ -16,8 +16,8 @@
         <option v-for="(item, i) of files" :key="item.url" :value="i">{{ item.fileName }}</option>
       </select>
       <div class="page-controls">
-        <button type="button" aria-label="上一页" :disabled="page <= 1" @click="go(page - 1)"><ArrowLeft /></button>
-        <label>第 <input :value="pageDraft ?? page" type="number" min="1" :max="pages || 9999999" required aria-label="PDF 页码"
+        <button type="button" aria-label="上一页" :disabled="page <= 1" @click="go(Math.min(page - 1, pages || page))"><ArrowLeft /></button>
+        <label>第 <input ref="pageInput" :value="pageDraft ?? page" type="number" min="1" :max="pages || 9999999" required aria-label="PDF 页码"
           @focus="selectPage" @click="selectPage" @input="editPage" @keydown.enter.prevent="jump" @change="jump"
           @keydown.esc.prevent="cancelPage" @blur="pageDraft = undefined" /> / {{ pages || '…' }} 页</label>
         <button type="button" aria-label="下一页" :disabled="!!pages && page >= pages" @click="go(page + 1)"><ArrowRight /></button>
@@ -37,9 +37,11 @@
           <img v-if="row.image?.url" :key="row.image.url" :src="row.image.url" :alt="file.fileName + ' 第 ' + row.n + ' 页'"
             draggable="false" @load="settle(row.n, $event)" @error="settle(row.n, $event)" />
           <div v-if="row.image?.error" class="reader-notice" role="alert" @pointerdown.stop>
-            {{ row.image.error }} <button type="button" @click="retry(row.n)">重新加载第 {{ row.n }} 页</button>
+            {{ row.image.error }}
+            <button v-if="row.image.limit" type="button" @click="pageInput?.focus()">重新输入页码</button>
+            <button v-else type="button" @click="retry(row.n)">重新加载第 {{ row.n }} 页</button>
           </div>
-          <p v-else-if="!row.image?.ready" class="reader-notice">正在打开第 {{ row.n }} 页…</p>
+          <p v-else-if="!row.image?.ready" class="reader-notice">正在打开第 {{ row.n }} 页…<span v-if="page === row.n && mode !== 'whole'">可以先写问题，页面打开后再发送。</span></p>
           <div v-if="page === row.n && citationBox" class="pdf-citation-highlight" role="img" aria-label="教练引用区域" :style="regionStyle(citationBox)"></div>
           <div v-if="page === row.n && ready && box" class="pdf-selection" :style="regionStyle(box)"></div>
         </div>
@@ -104,6 +106,7 @@ function resize(e: PointerEvent) {
 const file = computed(() => props.files[index.value])
 const location = computed(() => pdfLocation(file.value)!)
 const page = ref(1), zoom = ref(props.position.zoom)
+const pageInput = ref<HTMLInputElement>()
 // A focused edit belongs to the reader, even while another page scrolls into view.
 const pageDraft = ref<string>()
 const contentsTrigger = ref<HTMLButtonElement>()

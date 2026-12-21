@@ -1331,6 +1331,221 @@ test('选书复核版本和撤权，首问待选书时下一条草稿保持独�
   })
 })
 
+test('电脑端冷开时输错页码能直接改正，断网重试不丢问题也不改问整书', { skip: skipReason, timeout: 25000 }, async () => {
+  const requests = [], base = '/student/coach-pdfs/book-47-20-' + 'b'.repeat(64)
+  const book = { type: 'pdf', fileName: '合成练习册.pdf', size: 1234, mimeType: 'application/pdf', url: base }
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4n0AAAAASUVORK5CYII=', 'base64')
+  let cover, attempts = 0
+  await withMockedCoach({ route: '', sessions: [], requests, evidenceName: 'page-correction',
+    materials: [{ contentRef: 'knowledge-base:11', title: '合成练习册', isPublished: true, isTextbook: true, studentUsable: true, version: 20 }],
+    intercept: async request => {
+      const path = new URL(request.url()).pathname
+      if (path.endsWith('/knowledge-bases/11/coach-pdfs')) {
+        await request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: [book] }) })
+      } else if (path === '/api' + base + '/info') {
+        await request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: { pages: 120 } }) })
+      } else if (path.startsWith('/api' + base + '/pages/')) {
+        const n = Number(path.split('/').pop())
+        if (n === 1 && !cover) cover = request
+        else if (n > 120) await request.respond({ status: 400, contentType: 'application/json', body: '{"message":"页码超出 PDF 范围。"}' })
+        else if (n === 16 && ++attempts === 1) await request.abort('internetdisconnected')
+        else await request.respond({ status: 200, contentType: 'image/png', headers: { 'x-coach-pdf-pages': '120' }, body: png })
+      } else return false
+      return true
+    } }, async (page, shot) => {
+    const field = '[aria-label="PDF 页码"]'
+    const question = '请只提示第一步。'
+    await page.click('.add-materials')
+    await page.click('.material-tool')
+    await page.waitForSelector('.kb-option:enabled')
+    await page.click('.kb-option')
+    await page.waitForSelector('.pdf-toggle:enabled')
+    const opening = page.waitForRequest(r => r.url().endsWith(base + '/pages/1'))
+    await page.click('.pdf-toggle')
+    await opening
+    await page.type('.chat-input', question)
+    await page.click(field)
+    await page.keyboard.type('999')
+    await page.keyboard.press('Enter')
+    await cover.abort().catch(() => {})
+    const notice = '.pdf-paper [role="alert"]'
+    await page.waitForSelector(notice, { timeout: 4000 })
+    await shot('range')
+    assert.match(await page.$eval(notice, el => el.innerText), /共 120 页/)
+    assert.equal(await page.$eval('.send-btn', el => el.disabled), true)
+    await page.click(notice + ' button')
+    assert.ok(await page.$eval(field, el => document.activeElement === el))
+    await page.keyboard.type('16')
+    await page.keyboard.press('Enter')
+    await page.waitForSelector('[data-page="16"] [role="alert"] button', { timeout: 4000 })
+    await shot('offline')
+    assert.equal(await page.$eval('.chat-input', el => el.value), question)
+    assert.equal(await page.$eval('.send-btn', el => el.disabled), true)
+    await page.click('[data-page="16"] [role="alert"] button')
+    await page.waitForSelector('.pdf-paper.ready[data-page="16"]', { timeout: 4000 })
+    assert.equal(attempts, 2)
+    assert.equal(requests.filter(r => r.path.endsWith(base + '/pages/999')).length, 1)
+    assert.equal(requests.filter(r => r.path.endsWith('/messages/stream')).length, 0)
+    assert.equal(await page.$eval('.chat-input', el => el.value), question)
+    await shot('ready')
+    await page.click('.send-btn')
+    await page.waitForSelector('.message-row.assistant')
+    const turns = requests.filter(r => r.path.endsWith('/messages/stream')).map(r => JSON.parse(r.body))
+    assert.equal(turns.length, 1)
+    assert.equal(turns[0].content, question)
+    assert.equal(turns[0].attachments[0].url, base + '#view=16')
+  })
+})
+
+test('电脑端同一学生重新开标签页后只续读同版平台书，不带指定页限制、草稿或其他学生的位置', { skip: skipReason, timeout: 27000 }, async () => {
+  const requests = [], base = '/student/coach-pdfs/book-48-21-' + 'c'.repeat(64)
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4n0AAAAASUVORK5CYII=', 'base64')
+  let edition = base
+  const options = { route: '', sessions: [], requests,
+    materials: [{ contentRef: 'knowledge-base:11', title: '同版课本', isPublished: true, isTextbook: true, studentUsable: true, version: 21 }],
+    intercept: async request => {
+      const path = new URL(request.url()).pathname
+      if (path.endsWith('/knowledge-bases/11/coach-pdfs')) {
+        const book = { type: 'pdf', fileName: '同版课本.pdf', size: 420, mimeType: 'application/pdf', url: edition }
+        await request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: [book] }) })
+      } else if (path.startsWith('/api' + edition + '/pages/')) {
+        await request.respond({ status: 200, contentType: 'image/png', headers: { 'x-coach-pdf-pages': '45' }, body: png })
+      } else return false
+      return true
+    } }
+  const open = async page => {
+    await page.waitForSelector('.add-materials')
+    await page.click('.add-materials')
+    await page.click('.material-tool')
+    await page.waitForSelector('.kb-option:enabled')
+    await page.click('.kb-option')
+    await page.waitForSelector('.pdf-toggle:enabled')
+    await page.click('.pdf-toggle')
+    await page.waitForSelector('.pdf-paper.ready', { timeout: 5000 })
+  }
+  await withMockedCoach(options, async first => {
+    const browser = first.browser()
+    // The helper page installs a different login on every navigation. Keep its
+    // storage listener out of this test of one student reopening a closed tab.
+    await first.goto('about:blank')
+    const fresh = async user => {
+      const tab = await browser.newPage()
+      await tab.setViewport({ width: 1440, height: 1000 })
+      await tab.evaluateOnNewDocument(sub => localStorage.setItem('xy-token', 'mock.' + btoa(JSON.stringify({ sub, activeRole: 'student' })) + '.mock'), user)
+      await tab.setRequestInterception(true)
+      tab.on('request', request => void mockApi(request, options))
+      await tab.goto(baseUrl + '/student/ai-teacher', { waitUntil: 'domcontentloaded' })
+      await open(tab)
+      return tab
+    }
+    const a = await fresh(671)
+    await a.click('[aria-label="PDF 页码"]')
+    await a.keyboard.type('18')
+    await a.keyboard.press('Enter')
+    await a.waitForSelector('.pdf-paper.ready[data-page="18"]')
+    await a.click('[aria-label="放大原页"]')
+    await a.waitForSelector('.pdf-paper.ready[data-page="18"]')
+    await a.focus('.pdf-divider')
+    await a.keyboard.press('ArrowRight')
+    await a.waitForSelector('.pdf-divider[aria-valuenow="49"]')
+    const geometry = () => {
+      const pane = document.querySelector('.pdf-viewport')
+      const sheet = document.querySelector('.pdf-paper')
+      return [pane.clientWidth, pane.scrollLeft, pane.scrollTop - sheet.offsetTop]
+    }
+    await a.waitForSelector('.pdf-sheet[data-page="17"] img')
+    await a.$eval('.pdf-viewport', pane => pane.scrollTo(53, pane.querySelector('.pdf-paper').offsetTop + 87))
+    await a.waitForFunction(() => {
+      const pane = document.querySelector('.pdf-viewport')
+      return pane.scrollLeft === 53 && pane.scrollTop - pane.querySelector('.pdf-paper').offsetTop === 87
+    })
+    await a.click('aria/只问本页')
+    await a.waitForFunction(() => document.querySelector('.pdf-context small')?.innerText === '第 18 页')
+    await a.type('.chat-input', '没有发送的内容')
+    const stored = await a.evaluate(() => Object.keys(localStorage)
+      .filter(key => key.startsWith('coach-pdf-view:671:student:book:'))
+      .map(key => JSON.parse(localStorage.getItem(key))))
+    assert.equal(stored.length, 1)
+    assert.equal(stored[0].page, 18)
+    assert.deepEqual(Object.keys(stored[0]).sort(), ['left', 'page', 'top', 'width', 'zoom'])
+    const measured = await a.evaluate(geometry)
+    assert.deepEqual(measured.slice(1), [53, 87])
+    await a.close()
+    const again = await fresh(671)
+    assert.equal(await again.$eval('.pdf-paper.ready', el => el.dataset.page), '18')
+    assert.equal(await again.$eval('[aria-label="适合页宽"]', el => el.innerText), '125%')
+    assert.equal(await again.$eval('.pdf-divider', el => el.getAttribute('aria-valuenow')), '49')
+    await again.waitForSelector('.pdf-sheet[data-page="17"] img')
+    assert.deepEqual(await again.evaluate(geometry), measured)
+    assert.match(await again.$eval('.pdf-context small', el => el.innerText), /优先第 18 页/)
+    assert.equal(await again.$eval('.chat-input', el => el.value), '')
+    await again.close()
+    edition = base.replace('-21-', '-22-')
+    const changed = await fresh(671)
+    assert.equal(await changed.$eval('.pdf-paper.ready', el => el.dataset.page), '1')
+    await changed.close()
+    edition = base
+    const other = await fresh(672)
+    assert.equal(await other.$eval('.pdf-paper.ready', el => el.dataset.page), '1')
+    await other.close()
+    assert.equal(requests.filter(r => r.path.endsWith('/messages/stream')).length, 0)
+  })
+})
+
+for (const via of ['手动翻页', '点击历史引用']) test(`电脑端${via}断网后换对话再回来，恢复最后读到的页且原问题不串到别的对话`, { skip: skipReason, timeout: 25000 }, async () => {
+  const requests = [], base = '/student/coach-pdfs/book-49-22-' + 'd'.repeat(64)
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4n0AAAAASUVORK5CYII=', 'base64')
+  const sessions = [{ id: 31, title: '会话甲', selectedKbIds: '[11]' }, { id: 32, title: '会话乙', selectedKbIds: '[]' }]
+  const book = { type: 'pdf', fileName: '合成课本.pdf', size: 400, mimeType: 'application/pdf', url: base }
+  const messages = via === '点击历史引用' ? [
+    { id: 1, role: 'user', content: '上次那道例题在哪一页？', attachments: [book] },
+    { id: 2, role: 'assistant', content: '可以查看原页。', pdfReadPage: 38 },
+  ] : []
+  await withMockedCoach({ sessions, requests, messages, intercept: async request => {
+    const path = new URL(request.url()).pathname
+    if (path.endsWith('/knowledge-bases/11/coach-pdfs')) {
+      await request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: [book] }) })
+    } else if (path.startsWith('/api' + base + '/pages/')) {
+      if (path.endsWith('/38')) await request.abort('internetdisconnected')
+      else await request.respond({ status: 200, contentType: 'image/png', headers: { 'x-coach-pdf-pages': '90' }, body: png })
+    } else return false
+    return true
+  } }, async page => {
+    const jump = async n => {
+      await page.click('[aria-label="PDF 页码"]')
+      await page.keyboard.type(String(n))
+      await page.keyboard.press('Enter')
+    }
+    await page.waitForSelector('.pdf-toggle:enabled')
+    await page.click('.pdf-toggle')
+    await page.waitForSelector('.pdf-paper.ready')
+    await jump(16)
+    await page.waitForSelector('.pdf-paper.ready[data-page="16"]')
+    await page.click('aria/只问本页')
+    await page.waitForFunction(() => document.querySelector('.pdf-context small')?.innerText === '第 16 页')
+    await page.type('.chat-input', '第一步为什么这样算？')
+    if (via === '点击历史引用') {
+      assert.match(await page.$eval('.pdf-source-link', el => el.innerText), /第 38 页/)
+      await page.click('.pdf-source-link')
+    } else await jump(38)
+    await page.waitForSelector('[data-page="38"] [role="alert"]')
+    assert.equal(requests.filter(r => r.path === '/api' + base + '/pages/38').length, 1)
+    await page.click('.pdf-reader [aria-label="收起原页"]')
+    await page.click('.conv-select[aria-label="会话乙"]')
+    await page.waitForFunction(() => new URL(location.href).searchParams.get('session') === '32')
+    assert.equal(await page.$eval('.chat-input', el => el.value), '')
+    assert.equal(await page.$('.pdf-context'), null)
+    await page.click('.conv-select[aria-label="会话甲"]')
+    await page.waitForSelector('.pdf-file[title="合成课本.pdf"]', { visible: true })
+    await page.click('.pdf-toggle:enabled')
+    await page.waitForSelector('.pdf-paper.ready, .pdf-paper [role="alert"]')
+    assert.equal(await page.$eval('[aria-label="PDF 页码"]', el => el.value), '16')
+    assert.equal(await page.$eval('.pdf-context small', el => el.innerText), '优先第 16 页')
+    assert.equal(await page.$eval('.chat-input', el => el.value), '第一步为什么这样算？')
+    assert.equal(requests.filter(r => r.path.endsWith('/messages/stream')).length, 0)
+  })
+})
+
 test('电脑端冷开原页可立刻跳页，异步图片和滚动不改输入，连续跳页保留最后目标', { skip: skipReason, timeout: 25000 }, async () => {
   const requests = [], pages = [], lookups = [], base = '/student/coach-pdfs/book-46-19-' + 'a'.repeat(64)
   const book = { type: 'pdf', fileName: '合成七上数学.pdf', size: 1234, mimeType: 'application/pdf', url: base }

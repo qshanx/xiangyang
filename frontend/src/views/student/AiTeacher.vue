@@ -607,6 +607,7 @@
           <button type="button" class="pdf-remove" aria-label="移除 PDF 引用" title="移除后不再引用这份教材，仅想隐藏页面请用收起" :disabled="isCreatingSession || kbSwitchPending" @click="removePdf"><Close /></button>
         </div>
         <p v-if="pdfEnabled && pdf.transfer.value !== undefined" class="pdf-status" role="status"><span>{{ pdf.uploadName.value }}</span> · {{ pdf.transfer.value < 0 ? '正在核对已有文件…' : pdf.transfer.value < 100 ? '正在上传 · ' + pdf.transfer.value + '%' : '正在检查文件和页数…' }}</p>
+        <p v-else-if="pdfEnabled && pdfScope?.pending && pdfReading?.position.pageState === 'failed' && userInput.trim()" class="pdf-status" role="status">问题已保留。请先打开有效页面，或点击“改问整份”。</p>
         <p v-else-if="pdfEnabled && pdfScope?.whole && pdf.scanNotice.value" class="pdf-status" role="status">{{ pdf.scanNotice.value }}</p>
         <!-- Phase26-A: 附件预览（发送前） -->
         <div v-if="pendingAttachments.length > 0" class="pending-attachments">
