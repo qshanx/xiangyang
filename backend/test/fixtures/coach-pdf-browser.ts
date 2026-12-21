@@ -226,13 +226,17 @@ export async function verifyCoachPdf(input: {
         assert.ok(request.tools.some(t => t.function.name === 'read_attached_pdf'))
         if (!compare) {
           const guide = request.tools.find(item => item.function.name === 'guide_problem')!
+          if (connecting) assert.deepEqual((guide.function.parameters as any).properties.link.required, ['commonTask', 'change', 'nextStep'])
           assert.deepEqual((guide.function.parameters as any).properties.source.enum, [connecting ? '例9' : '例6', '待确认'])
         }
         if (!connecting) assert.match(last, /例 6 两根木棒长 5 cm 和 8 cm/)
         assert.doesNotMatch(String(request.messages[0].content), /第三根选较短|第三根选较长/)
         const input = compare ? { groups: [[8, 2, 5], [13, 5, 8]], reason: unchecked }
           : connecting
-            ? { purpose: 'connect', source: '例9', task: 'judge', focus: '能否组成三角形', link: 'changed', ask: 'given', solution: unchecked }
+            ? { purpose: 'connect', source: '例9', focus: '能否组成三角形', solution: unchecked,
+              link: { commonTask: '两题都要判断能不能围成三角形，关键是较短的两段接起来能不能超过最长的一段。',
+                change: '上一题要分别试两种长度的第三根木棒，这次三条细绳的长度都已经给定。',
+                nextStep: '这三条细绳里，你会先挑出哪两条短的？' } }
             : { purpose: 'introduce', source: '例6', task: 'alternatives', focus: '围成三角形', ask: 'changes', solution: unchecked }
         const args = JSON.stringify(input)
         yield { content: '', toolCallDeltas: [{ index: 0, id: 'action-' + claims.length, function: { name: tool, arguments: args.slice(0, 5) } }] }
@@ -339,7 +343,7 @@ export async function verifyCoachPdf(input: {
     if (readingNextExercise) return nextExercise
     return Math.max(width, height) === 1800 ? '完整原图标记 TWIG-PAGE\n例 6 两根木棒长 5 cm 和 8 cm，第三根选 2 cm 或 13 cm，能围成三角形吗？' : '选区图形标记 TWIG-CROP'
   }
-  const { app, token, wireFailures, doneTimings } = await startTextbookBrowserFixture(db, root, llm, vector, db, { routing, port })
+  const { app, token, wireFailures, doneStreams } = await startTextbookBrowserFixture(db, root, llm, vector, db, { routing, port })
   const base = await app.getUrl()
   const context = await browser.createBrowserContext()
   const page = await context.newPage()
@@ -833,14 +837,14 @@ export async function verifyCoachPdf(input: {
     await at('.pdf-paper.ready img')
     await shot('platform')
     await page.click('.pdf-actions button:nth-child(2)')
-    const beforeDirect = claims.length, visualCalls = recognized.length, completed = doneTimings.length
+    const beforeDirect = claims.length, visualCalls = recognized.length, completed = doneStreams.length
     const readingStream = page.waitForResponse((res: any) => new URL(res.url()).pathname.endsWith('/messages/stream'))
     await typeQuestion('教我这一页，只提示这一步。')
     await done(1)
     assert.equal(claims.length, beforeDirect + 1)
     assert.ok((await readingStream).ok())
-    assert.equal(doneTimings.length, completed + 1)
-    const marks = doneTimings[completed]
+    assert.equal(doneStreams.length, completed + 1)
+    const marks = doneStreams[completed].timing
     assert.ok(marks.every(([name, ms], i) => /^[A-Za-z]+$/.test(name) && ms >= (i ? marks[i - 1][1] : 0)))
     assert.deepEqual(marks.map(([name]) => name).filter(name => ['layer', 'recognize', 'model', 'first', 'text'].includes(name)),
       ['layer', 'model', 'first', 'text'])
@@ -866,7 +870,8 @@ export async function verifyCoachPdf(input: {
     checkpoint = 'platform scope after a reload'
     await page.reload({ waitUntil: 'domcontentloaded' })
     await done(2)
-    await at('.pdf-context')
+    await at('.pdf-context small')
+    await at('.pdf-context .pdf-toggle:not(:disabled)')
     assert.match(await page.$eval('.pdf-context', (el: HTMLElement) => el.innerText), /整份 PDF/)
     assert.equal(await page.$('.pdf-paper'), null)
     checkpoint = 'preserve the configured coach and material on an existing session'
@@ -878,7 +883,8 @@ export async function verifyCoachPdf(input: {
     await db.chatSession.update({ where: { id: sessionId, userId: student.id }, data: { instructionVersionId: version.id } })
     await page.reload({ waitUntil: 'domcontentloaded' })
     await done(2)
-    await at('.pdf-context')
+    await at('.pdf-context small')
+    await at('.pdf-context .pdf-toggle:not(:disabled)')
     await open()
     await page.click('.pdf-actions button:nth-child(2)')
     needsPicture = true
@@ -1289,14 +1295,50 @@ export async function verifyCoachPdf(input: {
     assert.match(checked, /答案正确.*5 < x < 13.*4 \+ 5 = 9.*4 \+ 9 = 13/)
     assert.doesNotMatch(checked, /3 < x < 13/)
     checkpoint = 'a verified question offers a first step and checked comparisons in the same coach'
+    // Exercise the desktop sender as well as the checked source and saved
+    // reply. The page in the outgoing request must survive the whole turn.
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await at('.pdf-context small')
+    await at('.pdf-context .pdf-toggle:not(:disabled)')
+    if (!await page.$('.pdf-reader')) await open()
+    const fromReader = async (content: string, n: number) => {
+      checkpoint = 'go to source page ' + n
+      await goTo(n)
+      await at('.pdf-paper.ready[data-page="' + n + '"]')
+      checkpoint = 'send and read source page ' + n
+      const completed = doneStreams.length
+      const before = await page.$$eval('.message-row.assistant', (items: HTMLElement[]) => items.length)
+      const pending = page.waitForResponse((response: any) => response.request().method() === 'POST'
+        && new URL(response.url()).pathname.endsWith('/messages/stream'))
+      await typeQuestion(content)
+      const response = await pending
+      assert.ok(response.ok())
+      const sent = JSON.parse(response.request().postData())
+      assert.equal(sent.content, content)
+      assert.equal(sent.attachments[0].url, files[0].url + '#view=' + n)
+      checkpoint = 'completed answer on source page ' + n
+      await page.waitForFunction((before: number) => {
+        const rows = document.querySelectorAll('.message-row.assistant')
+        return rows.length === before + 1 && !rows[before].hasAttribute('data-status') && !document.querySelector('.stop-btn')
+      }, {}, before)
+      assert.equal(doneStreams.length, completed + 1)
+      const { text: answer, pdfReadPage } = doneStreams[completed]
+      assert.ok(answer)
+      assert.equal(pdfReadPage, n)
+      const shown = await page.$$eval('.message-row.assistant', (rows: HTMLElement[]) => rows.at(-1)!.innerText)
+      for (const paragraph of answer.split('\n\n')) assert.ok(shown.includes(paragraph), JSON.stringify({ paragraph, shown }))
+      assert.deepEqual(faults, [])
+      assert.equal(wireFailures.length, 1, 'only the earlier deliberate missing page')
+      return answer
+    }
     const beforeGuidance = claims.length
-    const firstStep = await readFrom(introduction, 4)
+    const firstStep = await fromReader(introduction, 4)
     assert.equal(claims.length, beforeGuidance + 1)
     const beforeNextPageRead = recognized.length
     readingNextExercise = true
-    const related = await readFrom(connection, 5)
+    const related = await fromReader(connection, 5)
     readingNextExercise = false
-    assert.equal(actualPage, 5)
+    await shot('page-connection')
     assert.equal(recognized.length, beforeNextPageRead + 1)
     assert.equal(claims.length, beforeGuidance + 3, 'one explicit source request and one grounded reply')
     const compared = await readFrom(explainCases, 4)
@@ -1313,9 +1355,9 @@ export async function verifyCoachPdf(input: {
       '哪些条件保持不变，变化的是哪一个？',
     ])
     assert.deepEqual(related.split('\n\n'), [
-      '和上一题相比，给出的条件换了，要做的判断没变。',
+      '两题都要判断能不能围成三角形，关键是较短的两段接起来能不能超过最长的一段。上一题要分别试两种长度的第三根木棒，这次三条细绳的长度都已经给定。',
       '“三条细绳长 7 cm、11 cm、15 cm，能围成三角形吗？”',
-      '先找一找，题里已经告诉了你哪些条件？',
+      '这三条细绳里，你会先挑出哪两条短的？',
     ])
     const saved = await db.chatMessage.findMany({ where: { sessionId: reportSession.id, role: 'assistant' }, orderBy: { sequence: 'desc' }, take: 3 })
     assert.deepEqual(saved.map(m => m.content), [compared, related, firstStep])
@@ -1325,8 +1367,8 @@ export async function verifyCoachPdf(input: {
       text: el.innerText, eq: Array.from(el.querySelectorAll('.katex annotation')).map(e => e.textContent),
     })))
     assert.match(refreshed[0].text, /分别判断.*5 cm 和 8 cm/s)
-    assert.match(refreshed[1].text, /上一题.*7 cm、11 cm、15 cm/s)
-    assert.doesNotMatch(refreshed[1].text, /第三根选/)
+    assert.match(refreshed[1].text, /判断能不能围成三角形.*较短的两段.*超过最长.*上一题.*分别试两种长度的第三根木棒.*三条细绳的长度都已经给定.*7 cm、11 cm、15 cm.*挑出哪两条短的/s)
+    assert.doesNotMatch(refreshed[1].text, /第三根选|一个新情境|5 cm 和 8 cm|[+=<>]/)
     assert.ok(refreshed[2].eq.includes('5 + 8 = 13') && refreshed[2].eq.includes('2 + 5 = 7 < 8'))
     assert.doesNotMatch(JSON.stringify(refreshed), /两个结果|小于 13|guide_problem|compare_triangle_sides/)
     await shot('guided')
