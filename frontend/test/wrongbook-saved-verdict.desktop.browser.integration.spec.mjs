@@ -164,3 +164,79 @@ test('电脑端收藏未读到时不报零或空列表，重试仅读取，辅�
     assert.equal(await page.$(section + ' [role=alert]'), null)
   } finally { await browser.close() }
 })
+
+test('电脑端收藏辅导只响应原来的抽屉，离开的题不阻塞新题，也不能跳转或报错', { skip: !base || !process.env.CHROME_EXECUTABLE_PATH, timeout: 45000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
+  const saved = ['长方形的周长', '平行四边形的面积'].map((title, index) => ({
+    id: '00000000-0000-4000-8000-00000000000' + (index + 1), notebookId: null, createdAt: '2026-11-08T00:00:00.000Z',
+    batchId: '00000000-0000-4000-8000-000000000010', batchRevision: 1, revision: 1, sessionId: null,
+    card: { title, type: 'fill_blank', subject: '数学', options: [], userAnswer: '' },
+    assessment: { verdict: 'pending', correctAnswer: '', analysis: '' },
+  }))
+  const learn = '[data-testid=learn-question]', rows = '.saved-question-section .question-row'
+  try {
+    for (const scenario of ['success', 'failure', 'reopened', 'late-read']) {
+      const page = await browser.newPage()
+      page.setDefaultTimeout(6000)
+      await page.setViewport({ width: 1366, height: 768 })
+      await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'saved-navigation-fixture'))
+      const pending = new Map(), writes = []
+      let reads = 0
+      await page.setRequestInterception(true)
+      page.on('request', request => {
+        const path = new URL(request.url()).pathname
+        if (!path.startsWith('/api/')) return void request.continue()
+        const reply = (data, status = 200) => request.respond({ status, contentType: 'application/json', body: JSON.stringify({ code: status, data }) })
+        if (path.endsWith('/teacher')) {
+          const id = path.split('/').at(-2)
+          writes.push(id)
+          return void pending.set(id, reply)
+        }
+        if (path.endsWith('/saved-questions') && ++reads > 1 && scenario === 'late-read') return void pending.set('read', reply)
+        void reply(path === '/api/auth/me' ? { activeRole: 'student', availableRoles: ['student'] } : path.endsWith('/saved-questions') ? saved : [])
+      })
+      const respond = async (key, data, status) => {
+        const received = page.waitForResponse(r => r.url().endsWith(key === 'read' ? '/saved-questions' : '/' + key + '/teacher'))
+        await pending.get(key)(data, status)
+        await (await received).text()
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+      }
+      const open = async index => {
+        await page.locator(rows + ':nth-of-type(' + (index + 1) + ')').click()
+        await page.waitForSelector(learn, { visible: true })
+      }
+      const start = async id => {
+        const issued = page.waitForRequest(r => r.url().endsWith('/' + id + '/teacher'))
+        await page.locator(learn).click()
+        await issued
+        assert.equal(await page.$eval(learn, button => button.disabled), true)
+      }
+      await page.goto(base + '/student/wrong-book?status=saved', { waitUntil: 'domcontentloaded' })
+      await open(0)
+      await start(saved[0].id)
+      if (scenario === 'late-read') {
+        const reread = page.waitForRequest(r => r.url().endsWith('/saved-questions'))
+        await respond(saved[0].id, null, 503)
+        await reread
+      }
+      await page.locator('[aria-label="关闭错题详情"]').click()
+      await page.waitForSelector('.notebook-detail-drawer', { hidden: true })
+      const same = scenario === 'reopened', next = same ? saved[0] : saved[1]
+      await open(same ? 0 : 1)
+      assert.equal(await page.$eval(learn, button => button.disabled), same, '只阻止同一题重复打开')
+      if (!same) await start(next.id)
+      if (scenario === 'late-read') await respond('read', [])
+      else await respond(saved[0].id, { sessionId: saved[0].id }, scenario === 'failure' ? 503 : 200)
+      assert.equal(new URL(page.url()).searchParams.get('detail'), 'saved:' + next.id)
+      assert.equal(await page.$('.notebook-detail-drawer [role=alert]'), null)
+      assert.equal(await page.$eval(learn, button => button.disabled), !same, '旧回执不能解除另一道题的等待')
+      assert.equal(reads, scenario === 'late-read' ? 2 : 1, '离开题目后不再发起旧请求回读')
+      if (same) await page.locator(learn).click()
+      else await pending.get(next.id)({ sessionId: next.id })
+      await page.waitForFunction(id => location.pathname.endsWith('/sessions/' + id), {}, next.id)
+      assert.deepEqual(writes, same ? [saved[0].id] : [saved[0].id, next.id])
+      await page.close()
+    }
+  } finally { await browser.close() }
+})

@@ -21,7 +21,10 @@ test('错题本学习地图和教练英文一键朗读，中文/未完成回复�
   ]
   const snapshot = { wrongQuestionId: 12, question: { title: 'She ___ to school every day.', subject: '英语', userAnswer: 'go', options: [] }, messages: [], learningMap: { content }, conversation: {
     sessionId: 'wrong-question:12', revision: 1, stage: 'guide', drafts: {}, collection: { status: 'idle', through: 0 }, messages: [
-      { id: 'reply-1', role: 'assistant', status: 'complete', stage: 'guide', content: 'He goes home.' },
+      { id: 'zh', role: 'assistant', status: 'complete', stage: 'guide', content: '先试试看。' },
+      { id: 'math', role: 'assistant', status: 'complete', stage: 'guide', content: '请解方程 $2x=4$。\n\nA. $x=1$\nB. $x=2$' },
+      { id: 'practice', role: 'assistant', status: 'complete', stage: 'guide', content: '请填空。\n\n[AI_COACH_QUESTION]{"id":"blank","type":"fill_blank","stem":"I ___ home."}[/AI_COACH_QUESTION]' },
+      { id: 'reply-1', role: 'assistant', status: 'complete', stage: 'guide', content: 'He goes home.\n\n另有 $x=2$。\n\n[AI_COACH_QUESTION]{"id":"next","type":"fill_blank","stem":"She ___ home."}[/AI_COACH_QUESTION]' },
       { id: 'user-1', role: 'user', status: 'complete', stage: 'guide', content: 'Do not read me.' },
       { id: 'failed-1', role: 'assistant', status: 'failed', stage: 'guide', content: 'Incomplete reply.' },
     ],

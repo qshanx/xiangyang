@@ -3,6 +3,15 @@ import { ElMessage } from 'element-plus'
 import request from '@/api/request'
 import '@/styles/english-read-aloud.css'
 
+// The service reads only prose before a practice card and skips paragraphs
+// containing math. Leave markup that may be rewritten on the server alone.
+function mayHaveEnglishProse(content: string) {
+  const prose = content.split('[AI_COACH_QUESTION]', 1)[0] || ''
+  if (!/[A-Za-z]/.test(prose)) return false
+  if (prose.includes('[') || prose.includes('`') || prose.includes('\\n')) return true
+  return prose.split('\n').some(line => /[A-Za-z]/.test(line) && !/\$[^$]+\$/.test(line))
+}
+
 /** One player and failure contract for chat and wrongbook; callers supply saved source references only. */
 export function useEnglishReadAloud(options: {
   scope: () => string | null
@@ -501,6 +510,8 @@ export function useEnglishReadAloud(options: {
   }
 
   async function loadReadAloudBlocks(message: Record<string, unknown>, sessionId = options.scope(), force = false, staleRecovery = false) {
+    if (options.sourceType === 'wrong_question' && options.stableDesktop?.()
+      && typeof message.content === 'string' && !mayHaveEnglishProse(message.content)) return
     const messageId = String(message.id ?? '')
     const contentVersion = readAloudContentVersion(message)
     if (!sessionId || !messageId || !contentVersion) return
