@@ -170,6 +170,9 @@ export class CoachAgentRunner {
     if (input.signal?.aborted) cancel()
     const timer = input.allowLongStreaming ? undefined : setTimeout(() => controller.abort(new CoachAgentError('budget_exceeded', '本次回答已到时间上限，请继续提问。')), COACH_AGENT_LIMITS.milliseconds)
     const signal = controller.signal, messages = structuredClone(input.messages), transcript: ChatCompletionMessage[] = []
+    // A lookup in this turn does not count as a previous lesson.
+    const hasPriorReply = input.messages.some(message => message.role === 'assistant' && !message.tool_calls?.length
+      && typeof message.content === 'string' && !!message.content.trim())
     let content = input.initialContent || '', callsUsed = 0, presentations = 0
     let continuedText = false
     const boundedTool = async <T>(work: Promise<T>) => {
@@ -189,7 +192,7 @@ export class CoachAgentRunner {
         const canAssign = input.independentQuestion && standalone
         const resultTool = standalone && input.verifiedResults ? verifiedResultTool(input.verifiedResults()) : undefined
         const problem = standalone && input.initialContent === undefined && !input.directText ? input.problemStep?.() : undefined
-        const steps = problem ? [readingTool(problem.questions), ...(problem.compare ? [comparisonTool(problem.compare)] : [])] : []
+        const steps = problem ? [readingTool(problem.questions, hasPriorReply), ...(problem.compare ? [comparisonTool(problem.compare)] : [])] : []
         // The model chooses the teaching action and its arguments in a single
         // completion. A source lookup may change the options for the next round.
         const choose = !problem && !!sceneSystem && !round && input.initialContent === undefined && !input.directText && !resultTool

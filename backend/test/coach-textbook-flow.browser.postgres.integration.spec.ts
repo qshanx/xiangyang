@@ -22,8 +22,11 @@ const questions = [
 ]
 const title = 'Ready? UNIT A Fresh Start 1 A Fresh Start 1'
 const activity = 'The class practises calligraphy after school.'
-const eight = ['Title page of this synthetic school book.', title, activity, 'A lesson on measuring rainfall.',
-  'UNIT 2 School Days. Section A.', 'A lesson on collecting shells on the shore.']
+// Put the two problems used by the controlled reading test on their actual pages.
+const eight = ['Title page of this synthetic school book.', title, activity,
+  'Example 6. Two sticks are 5 cm and 8 cm long.\nCan you make a triangle with a third stick of 2 cm? How about 13 cm?',
+  'UNIT 2 School Days. Section A.\nExample 9. Can three strings of lengths 7 cm, 11 cm and 15 cm form a triangle?',
+  'A lesson on collecting shells on the shore.']
 const seven = ['Title page of the separate synthetic school book.', 'UNIT 1 A Different World. Section A.',
   'They enjoy rowing a boat in the lake.', 'A lesson on tracing stars in the sky.',
   'UNIT 2 Winter Rain. Section A.', 'A lesson on making a lantern for a festival.']
@@ -135,7 +138,7 @@ test('student automatically uses the uploaded edition, opens and reopens grounde
     const start = performance.now()
     const bytes = await pdf(pages, id === expected.id), form = new FormData()
     form.append('source', new Blob([bytes], { type: 'application/pdf' }), 'synthetic-' + id + '.pdf')
-    const toc = [{ title: pages[1] === title ? 'UNIT 1 A Fresh Start' : pages[1].replace('. Section A.', ''), page: 2 }, { title: pages[4].replace('. Section A.', ''), page: 5 }]
+    const toc = [{ title: pages[1] === title ? 'UNIT 1 A Fresh Start' : pages[1].replace('. Section A.', ''), page: 2 }, { title: pages[4].split('\n')[0].replace('. Section A.', ''), page: 5 }]
     if (thirdHeading) toc.push({ title: thirdHeading, page: 6 })
     form.append('toc', JSON.stringify(toc))
     const response = id === expected.id && !thirdHeading
