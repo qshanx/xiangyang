@@ -98,10 +98,10 @@
             <span>累计错 {{ question.errorOccurrenceCount }} 次</span>
           </div>
           <div class="card-preview" :class="{ 'with-image': !isPreview && question.hasSourceImage }">
-            <div v-if="question.title.trim() && question.title !== '上传的原题（请查看图片）'" class="card-stem rich-copy" v-html="renderRichMarkdown(mobileViewport || question.hasSourceImage ? question.title : photoCardDisplayTitle(question.title, question.options))" />
+            <div v-if="question.title.trim() && question.title !== '上传的原题（请查看图片）'" class="card-stem rich-copy" v-html="renderListMarkdown(mobileViewport || question.hasSourceImage ? question.title : photoCardDisplayTitle(question.title, question.options))" />
             <WrongQuestionThumbnail v-if="!isPreview && question.hasSourceImage" :wrong-question-id="question.id" />
             <template v-else>
-              <div v-for="option in question.options" :key="option.label" class="card-option"><span>{{ option.label }}.</span><span class="rich-copy" v-html="renderRichMarkdown(option.content)" /></div>
+              <div v-for="option in question.options" :key="option.label" class="card-option"><span>{{ option.label }}.</span><span class="rich-copy" v-html="renderListMarkdown(option.content)" /></div>
               <span v-if="!question.title.trim()" class="card-missing">题目内容暂缺</span>
             </template>
           </div>
@@ -121,8 +121,8 @@
           <p v-else-if="savedError" role="alert">{{ savedError }} <button type="button" @click="loadSavedQuestions()">重试</button></p>
           <component :is="mobileViewport ? 'article' : 'button'" v-for="item in pageSaved" :key="item.id" class="question-row" :type="mobileViewport ? undefined : 'button'" @click="!mobileViewport && openSavedDetail(item.id)">
             <div class="card-meta"><span>{{ item.card.subject || '未分类' }}</span><span class="card-status">收藏题 · {{ item.assessment.verdict === 'correct' ? '答对' : item.assessment.verdict === 'wrong' ? '答错' : '待判断' }}</span></div>
-            <div class="card-stem rich-copy" v-html="renderRichMarkdown(mobileViewport ? item.card.title : photoCardDisplayTitle(item.card.title, item.card.options))" />
-            <div v-for="option in item.card.options" :key="option.label" class="card-option"><span>{{ option.label }}.</span><span class="rich-copy" v-html="renderRichMarkdown(option.content)" /></div>
+            <div class="card-stem rich-copy" v-html="renderListMarkdown(mobileViewport ? item.card.title : photoCardDisplayTitle(item.card.title, item.card.options))" />
+            <div v-for="option in item.card.options" :key="option.label" class="card-option"><span>{{ option.label }}.</span><span class="rich-copy" v-html="renderListMarkdown(option.content)" /></div>
             <button v-if="mobileViewport" type="button" class="primary" :disabled="!!savedBusy" @click="learnSavedQuestion(item)">{{ savedBusy === item.id ? '正在打开…' : item.sessionId ? '继续 AI 辅导' : '跟 AI 教练学习' }}</button>
           </component>
         </section>
@@ -588,6 +588,18 @@ const pageSaved = computed(() => {
   const start = pageStart.value - filteredList.value.length
   return filteredSaved.value.slice(Math.max(0, start), Math.max(0, start + pageSize))
 })
+// Opening a drawer changes the route but leaves the same 24 previews in view.
+// Keep only this page's rendered sources, never an answer or a student ID.
+const listMarkdown = new Map<string, string>()
+watch([pageQuestions, pageSaved], () => listMarkdown.clear())
+function renderListMarkdown(source: string) {
+  if (!paginateDesktop.value) return renderRichMarkdown(source)
+  const html = listMarkdown.get(source)
+  if (html !== undefined) return html
+  const rendered = renderRichMarkdown(source)
+  listMarkdown.set(source, rendered)
+  return rendered
+}
 async function changePage(page: number) {
   if (page < 1 || page > pageCount.value || submitting.value || archiving.value) return
   const failure = await router.replace({ query: { ...route.query, page: page === 1 ? undefined : String(page) } })

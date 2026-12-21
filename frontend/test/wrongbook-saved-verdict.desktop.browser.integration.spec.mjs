@@ -119,6 +119,14 @@ test('电脑端收藏未读到时不报零或空列表，重试仅读取，辅�
     await page.waitForSelector('.question-list > .question-row', { visible: true })
     assert.match(await page.$eval('.question-list > .question-row', node => node.innerText), /已读到的错题/)
     assert.doesNotMatch(await page.$eval('.book-pagination', node => node.innerText), /共\s*25\s*题/)
+    const firstTitle = () => page.$eval('.question-list > .question-row .card-stem', node => node.textContent.trim())
+    const first = await firstTitle()
+    await page.click('.book-pagination button:last-child')
+    await page.waitForFunction(() => document.querySelectorAll('.question-list > .question-row').length === 1)
+    assert.equal(await firstTitle(), '已读到的错题 25')
+    await page.click('.book-pagination button:first-child')
+    await page.waitForFunction(() => document.querySelectorAll('.question-list > .question-row').length === 24)
+    assert.equal(await firstTitle(), first)
     await page.click('.statuses button:nth-child(3)')
     await page.waitForSelector('[aria-label="收藏题目录"] [role=alert] button', { visible: true })
     await page.click(section + ' [role=alert] button')
@@ -148,7 +156,12 @@ test('电脑端收藏未读到时不报零或空列表，重试仅读取，辅�
     const failRetry = await retry.promise
     await page.waitForSelector(section + ' [role=status]', { visible: true })
     await page.click(section + ' .question-row')
+    saved.card.title = '同一收藏题重新读取后，求面积 $6 \\times 4$。'
+    saved.card.options = [{ label: 'A', content: '$24$' }, { label: 'B', content: '$20$' }]
     await openCoach()
+    assert.match(await page.$eval(section + ' .card-stem', el => el.innerText), /求面积/)
+    assert.equal(await page.$$eval(section + ' .card-option .katex', els => els.length), 2)
+    assert.doesNotMatch(await page.$eval(section, el => el.innerText), /周长/)
     assert.deepEqual(requests.slice(4), ['POST', 'GET', 'GET', 'POST', 'GET'])
     assert.deepEqual(await counts(), ['25', '0', '1', '26'])
     const lateResponse = page.waitForResponse(r => r.url().endsWith('/saved-questions') && r.status() === 503)

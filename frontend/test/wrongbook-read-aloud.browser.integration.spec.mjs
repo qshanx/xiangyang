@@ -157,6 +157,59 @@ test('错题本学习地图和教练英文一键朗读，中文/未完成回复�
   } finally { releaseAudio(); await browser.close() }
 })
 
+test('电脑端长英文历史先读取学习地图与最新回复，切阶段后不再启动旧段落查询', { skip, timeout: 20_000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+  const gate = Promise.withResolvers(), batch = Promise.withResolvers()
+  try {
+    const page = await browser.newPage()
+    page.setDefaultTimeout(6000)
+    await page.setViewport({ width: 1280, height: 800 })
+    await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'read-queue-fixture'))
+    const content = 'We are ready to learn.'
+    const messages = Array.from({ length: 12 }, (_, i) => ({
+      id: 'turn-' + i, role: 'assistant', status: 'complete', stage: 'guide', content,
+    }))
+    const snapshot = {
+      wrongQuestionId: 12, question: { title: '英文练习', subject: '英语', userAnswer: '', options: [] }, messages: [], learningMap: { content },
+      conversation: { sessionId: 'read-queue', revision: 1, stage: 'guide', drafts: {}, collection: { status: 'idle', through: 0 }, messages },
+    }
+    const refs = []
+    await page.setRequestInterception(true)
+    page.on('request', async request => {
+      const url = new URL(request.url()), path = url.pathname
+      if (!path.startsWith('/api/')) return request.continue()
+      const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+      if (path.endsWith('/read-aloud-blocks')) {
+        const ref = url.searchParams.get('sourceRef')
+        if (ref === 'message:current') return reply({ contentVersion: 'new', blocks: [{ id: 'english-block:0', displayText: content, text: content }] })
+        refs.push(ref)
+        if (refs.length === 4) batch.resolve()
+        await gate.promise
+        return reply({ contentVersion: 'old', blocks: [] }).catch(() => {}) // Navigation can abort the old request.
+      }
+      if (path.endsWith('/coaching/action')) {
+        snapshot.conversation.stage = 'explain'
+        snapshot.conversation.revision++
+        snapshot.conversation.messages = [{ ...messages[0], id: 'current', stage: 'explain' }]
+        return reply(snapshot)
+      }
+      return reply(path === '/api/auth/me' ? { activeRole: 'student', availableRoles: ['student'] } : path.endsWith('/coaching') ? snapshot : [])
+    })
+    await page.goto(baseUrl + '/student/ai-teacher/wrong-question/12', { waitUntil: 'domcontentloaded' })
+    await batch.promise
+    await page.type('textarea[aria-label="给教练的消息"]', '保留讨论')
+    assert.equal(refs.length, 4)
+    assert.ok(refs.includes('learning-map') && refs.includes('message:turn-11'))
+    await page.click('.phase-steps button:nth-child(2)')
+    await page.waitForSelector('[data-message-id=current] .inline-read-aloud')
+    gate.resolve()
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    assert.equal(refs.length, 4, '不继续读取旧阶段已移除的消息')
+    assert.equal(await page.$$eval('.inline-read-aloud', buttons => buttons.length), 1)
+  } finally { gate.resolve(); await browser.close() }
+})
+
 function silentWav() {
   const output = Buffer.alloc(46)
   output.write('RIFF', 0); output.writeUInt32LE(38, 4); output.write('WAVEfmt ', 8)

@@ -54,6 +54,10 @@ export function useEnglishReadAloud(options: {
   const readAloudBlocks = reactive(new Map<string, ReadAloudBlock[]>())
   const readAloudBlockFailures = reactive(new Set<string>())
   const readAloudBlockLoads = new Map<string, Promise<void>>()
+  const desktopWrongBook = () => options.sourceType === 'wrong_question' && options.stableDesktop?.()
+  const maxHistoryReads = 4
+  let queuedHistory: Record<string, unknown>[] = []
+  let historyController: AbortController | undefined
   const READ_ALOUD_REQUEST_TIMEOUT_MS = 30_000
   const readAloudExpanded = ref(false)
   // Match the wide coaching layout and exclude ordinary chat's short landscape layout.
@@ -364,6 +368,9 @@ export function useEnglishReadAloud(options: {
     preparedReadAloud.clear()
     serverVersions.clear()
     contentIdentities.clear()
+    queuedHistory = []
+    historyController?.abort()
+    historyController = undefined
     readAloudBlocks.clear()
     readAloudBlockLoads.clear()
   }
@@ -510,8 +517,8 @@ export function useEnglishReadAloud(options: {
   }
 
   async function loadReadAloudBlocks(message: Record<string, unknown>, sessionId = options.scope(), force = false, staleRecovery = false) {
-    if (options.sourceType === 'wrong_question' && options.stableDesktop?.()
-      && typeof message.content === 'string' && !mayHaveEnglishProse(message.content)) return
+    const desktop = desktopWrongBook()
+    if (desktop && typeof message.content === 'string' && !mayHaveEnglishProse(message.content)) return
     const messageId = String(message.id ?? '')
     const contentVersion = readAloudContentVersion(message)
     if (!sessionId || !messageId || !contentVersion) return
@@ -522,7 +529,9 @@ export function useEnglishReadAloud(options: {
     }
     if (readAloudBlocks.has(key) || readAloudBlockLoads.has(key)) return readAloudBlockLoads.get(key)
     const navigation = preparationNavigation
+    if (desktop) historyController ??= new AbortController()
     const load = request.get(sessionId + options.blockPath(messageId), {
+      signal: desktop ? historyController?.signal : undefined,
       params: options.sourceType === 'wrong_question' ? { sourceRef: options.sourceRef(messageId) } : { contentVersion },
     }).then((response: any) => {
       if (!readAloudMounted || options.scope() !== sessionId || navigation !== preparationNavigation) return
@@ -547,17 +556,35 @@ export function useEnglishReadAloud(options: {
         return
       }
       readAloudBlockFailures.add(key)
-    }).finally(() => { if (readAloudBlockLoads.get(key) === load) readAloudBlockLoads.delete(key) })
+    }).finally(() => {
+      if (readAloudBlockLoads.get(key) === load) readAloudBlockLoads.delete(key)
+      if (navigation === preparationNavigation) readHistory()
+    })
     readAloudBlockLoads.set(key, load)
     return load
+  }
+
+  // Starting a load reserves a slot synchronously. Cached and non-English
+  // messages skip the request, so they do not hold up the rest of the page.
+  function readHistory() {
+    while (queuedHistory.length && readAloudBlockLoads.size < maxHistoryReads) {
+      void loadReadAloudBlocks(queuedHistory.pop()!)
+    }
   }
 
   watch([() => options.scope(), () => options.context?.()], () => { stopReadAloud(); resetReadAloudPreparation() })
   watch(() => options.messages().map(message => [message.id, message.createdAt, message.content, message.role, message.streaming, message.contentType]), () => {
     const messages = options.messages()
     if (activeReadAloudSource && !isCurrentReadAloudSource(activeReadAloudSource, messages)) stopReadAloud()
-    for (const message of messages) {
-      if (message.role === 'assistant' && !message.streaming) void loadReadAloudBlocks(message as Record<string, unknown>)
+    const replies = messages.filter(message => message.role === 'assistant' && !message.streaming)
+    if (desktopWrongBook()) {
+      // Replace stale work on refresh. Read the learning map and newest replies first.
+      queuedHistory = replies
+      if (replies[0]?.id === 'learning-map') queuedHistory.push(queuedHistory.shift()!)
+      readHistory()
+    } else {
+      queuedHistory = []
+      for (const message of replies) void loadReadAloudBlocks(message)
     }
   }, { deep: true, flush: 'post' })
   onUnmounted(() => {
