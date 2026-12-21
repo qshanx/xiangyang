@@ -1,0 +1,21 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>教材原页 · 跳错页后继续提问</title><style>
+*{box-sizing:border-box}body{margin:0;background:#f5f7fb;color:#1a3453;font:16px/1.65 -apple-system,"PingFang SC",sans-serif;font-variant-numeric:tabular-nums}main{max-width:1170px;margin:0 auto;padding:30px 26px 60px}header{display:flex;align-items:center;justify-content:space-between;font-size:14px;border-bottom:1px solid #dbe2ed;padding-bottom:14px}b,a{color:#1556b2}h1{font-size:clamp(24px,4vw,40px);margin:24px 0 4px}h2{font-size:23px;margin:28px 0 10px}p{margin:5px 0 14px}.muted,small{color:#506176}.row{display:grid;grid-template-columns:minmax(0,1fr) 284px;gap:18px;margin:20px 0;align-items:start}img,video{display:block;max-width:100%;height:auto;border-radius:12px;background:#fff;border:1px solid #d9e2ed}.stack{display:grid;gap:9px}button,article{border:1px solid #dce4f0;background:white;color:inherit;text-align:left;font:inherit;border-radius:12px;padding:14px}button{cursor:pointer}button:hover{border-color:#85a2cc}button[aria-pressed=true]{background:#eaf2ff;border-color:#3374d1;box-shadow:inset 3px 0 #2466c4}button:focus-visible{outline:3px solid #3f7bd4}button strong{display:block;margin-bottom:3px}button span{font-size:14px;color:#415672}.facts{display:grid;grid-template-columns:1fr 1fr;gap:15px}article p{margin:4px 0 0}video{max-height:505px;margin:12px auto}footer{margin-top:30px;padding-top:16px;border-top:1px solid #dbe2ed;font-size:14px;color:#506176} @media(max-width:860px){.row,.facts{grid-template-columns:1fr}.stack{grid-template-columns:1fr 1fr}main{padding:20px 14px}}
+</style></head><body><main><header><b>向阳　·　AI 教练</b><span>电脑端　/　合成练习册</span></header>
+<h1>跳错页后，问题还在</h1><p class="muted">一本 120 页的练习册。首页尚未加载，先写下问题，再输入第 999 页。选择右侧步骤查看浏览器原始截图。</p>
+<section class="row"><a id="full" href="range.png" target="_blank" rel="noopener"><img id="proof" src="range.png" alt="显示真实总页数和重新输入页码按钮" width="1440" height="1000"></a>
+<div class="stack">
+<button aria-pressed="false" data-shot="before"><strong>01　旧版提示</strong><span>原先只让学生重试第 999 页，无法看出文件总页数。</span></button>
+<button aria-pressed="true" data-shot="range"><strong>02　提示实际范围</strong><span>显示共 120 页，点击“重新输入页码”即可改正。</span></button>
+<button aria-pressed="false" data-shot="offline"><strong>03　目标页断网</strong><span>改为第 16 页。网络失败时保留问题，等待学生重试。</span></button>
+<button aria-pressed="false" data-shot="ready"><strong>04　重试成功</strong><span>第 16 页已打开，原问题仍在。学生点击发送后只产生一次请求。</span></button>
+<small>点击截图可查看原始尺寸。</small></div></section>
+<h2>断网、切会话和重新开书</h2>
+<section class="facts"><article><b>只恢复读到的位置</b><p>从第 16 页手动跳到第 38 页，或点击历史回答的第 38 页引用，两次都模拟断网。切换对话再回来，回到第 16 页，原来的问题也还在。页码优先，不再附加之前的“只问本页”限制。</p></article>
+<article><b>关标签重开同版书</b><p>第 18 页、125% 缩放、49% 分栏与横向 53、页内纵向 87 像素均实测一致。新标签未带入原问题，换账号或换版本从第 1 页开始。</p></article></section>
+<h2>改页与重试的浏览器录像</h2><p class="muted">这是本地浏览器自动化用例的原速片段。可以暂停或用播放器调整速度。其余恢复结果来自同次检查中的独立用例。</p>
+<video playsinline controls poster="range.png" preload="metadata" src="interaction.mp4"></video>
+<footer>本地 Chrome　·　1440 × 1000　·　71 项通过，无跳过。画面只含虚构身份与合成教材，使用受控接口，未向正式模型提问。</footer>
+</main><script>
+const buttons=[...document.querySelectorAll("button[data-shot]")],im=document.querySelector("#proof"),link=document.querySelector("#full");
+buttons.forEach(b=>b.addEventListener("click",()=>{const s=b.dataset.shot+".png";im.src=s;im.alt=b.innerText;link.href=s;buttons.forEach(n=>n.setAttribute("aria-pressed",String(n===b)))}));
+</script></body></html>
