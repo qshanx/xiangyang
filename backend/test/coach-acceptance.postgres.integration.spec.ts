@@ -24,8 +24,12 @@ import { JwtAuthGuard } from '../src/auth/guards/jwt-auth.guard'
 import { ActiveRoleGuard } from '../src/auth/guards/active-role.guard'
 import { ChatGatewayRouting, STUDENT_V1_SSE_CHAT_GATEWAY_ROUTING, STUDENT_WRONG_QUESTION_AI_GATEWAY_ROUTING } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
 import { HttpChatCompletionAdapter } from '../src/learning-core/adapters/ai-gateway/http-chat-completion.adapter'
-import { CHAT_COMPLETION_PORT } from '../src/learning-core/ports/chat-completion.port'
-import { COACH_COMPONENT_VERSION } from '../src/learning-core/public/v1/coach-agent-ui'
+import { CHAT_COMPLETION_PORT, type ChatCompletionPort } from '../src/learning-core/ports/chat-completion.port'
+import { modelAgentFingerprint } from '../src/learning-core/coach-agent/coach-agent-capability'
+import { syntheticAgentEvidence } from './fixtures/coach-agent-evidence'
+import { WrongQuestionConversationSession } from '../src/student/wrong-question-conversation'
+import { coachComponentRequest } from '../src/student/coach-component-request'
+import { COACH_COMPONENT_VERSION, COACH_SCENE_VERSION } from '../src/learning-core/public/v1/coach-agent-ui'
 import { LlmService } from '../src/rag/llm.service'
 import { COACH_CHECK_RELEASE, CoachAcceptanceController } from '../src/student/coach-acceptance.controller'
 import { prepareIllustration, readIllustration } from '../src/student/coach-illustration'
@@ -379,6 +383,92 @@ test('03C acceptance | authenticated one-time slots, verified credit, atomic CAS
         assert.doesNotMatch(json.prompt, /private|synthetic/)
       }
       assert.equal(calls.length, 4)
+      await t.test('已收录且无独立拍题会话的本人错题可以在普通讲解中选择插图，重进不再次生成', async () => {
+        // Reset only this isolated test's already revoked fixture. Reuse its authenticated HTTP boundary.
+        await db.coachPresentationCheck.delete({ where: { campaign: imageTrialCampaign, revokedAt: { not: null } } })
+        const batch = await db.photoStudyBatch.create({ data: { userId: a.id, mode: 'collect' } })
+        const candidate = await db.photoStudyCandidate.create({ data: { batchId: batch.id, wrongQuestionId: w.id, regions: [], status: 'ready' } })
+        const where = { id: candidate.id }
+        assert.equal((await activate()).status, 403)
+        await db.photoStudyCandidate.update({ where, data: { status: 'collected' } })
+        await db.photoStudyBatch.update({ where: { id: batch.id }, data: { userId: b.id } })
+        assert.equal((await activate()).status, 403)
+        await db.photoStudyBatch.update({ where: { id: batch.id }, data: { userId: a.id } })
+        const photo = await db.photoStudySession.create({ data: { userId: a.id, candidateId: candidate.id, coachingState: {} } })
+        assert.equal((await activate()).status, 403)
+        await db.photoStudySession.delete({ where: { id: photo.id } })
+        await db.wrongQuestion.update({ where: { id: w.id }, data: { photoSupersededAt: new Date(clock) } })
+        assert.equal((await activate()).status, 403)
+        await db.wrongQuestion.update({ where: { id: w.id }, data: { photoSupersededAt: null, sourceContextRef: 'photo-study:' + candidate.id,
+          coachingState: { version: 0, phase: 'explain', messages: [], conversation: {
+            sessionId: 'wrong-question:' + w.id, stage: 'explain', revision: 1, drafts: {}, controls: [],
+            collection: { status: 'complete', dueAt: 0, through: 2, attempts: 0 }, messages: [
+              { id: 'map-request', role: 'user', stage: 'guide', content: '请生成学习地图。', status: 'complete', updatedAt: now },
+              { id: 'map', role: 'assistant', stage: 'guide', content: '先看指针的位置。', replyTo: 'map-request', status: 'complete', updatedAt: now },
+            ],
+          } } } })
+        assert.equal((await inspect()).json.state, 'inactive')
+        assert.equal((await activate()).status, 200, 'collected question without a photo session')
+        assert.equal((await inspect()).json.ready, true)
+        await db.aiModel.update({ where: { id: model.id }, data: { agentCapability: {
+          protocolVersion: 1, alias: 'coach-deepseek', routeRevision: revision, configFingerprint: modelAgentFingerprint(model),
+          verifiedAt: new Date(now).toISOString(), tools: true, streaming: true, vision: false, actualModel: model.modelCode,
+          evidence: syntheticAgentEvidence(model.modelCode),
+        } } })
+        const offered: boolean[] = []
+        const port: ChatCompletionPort = {
+          async complete() { throw Error('unexpected completion') },
+          async *stream(request) {
+            assert.equal(request.expectedRouteRevision, revision)
+            assert.ok(request.messages.every(m => typeof m.content === 'string'))
+            const available = !!request.tools?.some(tool => tool.function.name === 'illustrate_context')
+            offered.push(available)
+            if (!available) {
+              assert.equal(request.tools?.some(tool => tool.function.name === 'reply_in_text'), false)
+              yield { model: model.modelCode, content: '请先看短针。', finishReason: 'stop' }
+              return
+            }
+            assert.equal(request.toolChoice, 'required')
+            const answer = { subject: 'clock', style: 'simple', explanation: '观察时针。' }
+            yield { model: model.modelCode, content: '', toolCallDeltas: [{ index: 0, id: 'turn-1',
+              function: { name: 'illustrate_context', arguments: JSON.stringify(answer) } }] }
+            yield { model: model.modelCode, content: '', finishReason: 'tool_calls' }
+          },
+        }
+        const conversation = new WrongQuestionConversationSession(db, new StudentWrongQuestionAiAnalysisService(db, {} as any, port, routing))
+        const send = (figures: boolean) => conversation.action(a.id, w.id,
+          { action: 'conversation_send', requestId: figures ? 'collected-explain' : 'collected-plain', stage: 'explain',
+            agentUiVersion: 2, message: figures ? '时针为什么转得慢？' : '哪一根是时针？' },
+          { ...coachComponentRequest(a.id, COACH_COMPONENT_VERSION, figures ? COACH_SCENE_VERSION : undefined),
+            signal: new AbortController().signal, onDelta() {} })
+        late = false
+        const before = requests.length
+        await send(false)
+        assert.deepEqual(offered, [false])
+        assert.equal((await inspect()).json.wrongClaimed, false)
+        assert.equal(requests.length, before)
+        await send(true)
+        assert.deepEqual(offered, [false, true])
+        const saved = await conversation.read(a.id, w.id)
+        const ref = saved.messages.at(-1)?.agentUi?.illustration
+        assert.equal(saved.stage, 'explain')
+        assert.ok(ref)
+        await send(true)
+        for (let i = 0; i < 100 && !Buffer.isBuffer(await readIllustration(db, a.id, ref)); i++) await new Promise(resolve => setTimeout(resolve, 20))
+        assert.ok(Buffer.isBuffer(await readIllustration(db, a.id, ref)))
+        assert.equal((await conversation.read(a.id, w.id)).messages.at(-1)?.agentUi?.illustration, ref)
+        assert.equal((await inspect()).json.wrongClaimed, true)
+        assert.equal(await readIllustration(db, b.id, ref), undefined)
+        assert.deepEqual(offered, [false, true])
+        assert.equal(requests.length, before + 1)
+        assert.deepEqual(Object.keys(requests.at(-1)[3]), ['prompt'])
+        assert.match(requests.at(-1)[3].prompt, /时钟/)
+        assert.doesNotMatch(requests.at(-1)[3].prompt, /报告|时针为什么|not-in-wire|photo-study/)
+        await db.photoStudyCandidate.update({ where, data: { status: 'ready' } })
+        assert.equal((await inspect()).json.ready, false)
+        assert.equal(await readIllustration(db, a.id, ref), undefined)
+        assert.equal((await stop()).json.state, 'revoked')
+      })
     })
   } finally {
     await app.close()

@@ -13,7 +13,7 @@ import { trialGrant } from './coach-illustration-trial'
 import { MAX_SOURCE_IMAGE_BYTES } from './wrong-question-source-image'
 
 type Coach = 'learning' | 'wrong'
-type Owner = { userId: number; coach: Coach; target: number; turn: number | string; routes: string[]; modelId?: number }
+type Owner = { userId: number; coach: Coach; target: number; turn: number | string; routes: string[]; modelId?: number; photoStudyOrigin?: boolean }
 
 // An existing image transport is not permission to spend. Require a distinct,
 // finite, operator-verified grant. All instances must share the private volume.
@@ -74,7 +74,8 @@ async function committed(db: PrismaClient, userId: number, reference: string, tr
       session: { userId, status: 1 }, agentState: { path: ['ui', 'illustration'], equals: reference } }, select: { agentState: true } })
     return matches(message?.agentState)
   }
-  const row = await db.wrongQuestion.findFirst({ where: { id, userId }, select: { coachingState: true } })
+  const row = await db.wrongQuestion.findFirst({ where: { id, userId, ...(trial ? {} : { photoStudyCandidate: null }) },
+    select: { coachingState: true } })
   const conversation = (row?.coachingState as { conversation?: { messages?: unknown[] } } | null)?.conversation
   return Array.isArray(conversation?.messages) && conversation.messages.some((m: any) =>
     m?.role === 'assistant' && m.status === 'complete' && matches(m.agentState))
@@ -91,7 +92,8 @@ async function cleanPng(data: Buffer) {
 export async function prepareIllustration(db: PrismaClient, owner: Owner, signal?: AbortSignal) {
   const { userId, coach, target, turn, routes } = owner
   if (!Number.isSafeInteger(target) || target <= 0 || !turn || !routes.length) return
-  const g = grant(userId, coach) ?? await trialGrant(db, userId, coach, target).catch(() => undefined)
+  const regular = owner.photoStudyOrigin ? undefined : grant(userId, coach)
+  const g = regular ?? await trialGrant(db, userId, coach, target).catch(() => undefined)
   if (!g) return
   const trial = 'claim' in g ? g : undefined
   if (trial && (trial.claimed || trial.modelId !== owner.modelId || routes.length !== 1 || trial.route !== routes[0])) return

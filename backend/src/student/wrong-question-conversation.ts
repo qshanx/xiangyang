@@ -482,13 +482,14 @@ export class WrongQuestionConversationSession {
       ].join('\n') }]
       const hasCompleteLearningMap = accepted.messages.some(message => message.role === 'assistant' && message.stage === 'guide' && message.status === 'complete' && message.content.trim()
         && accepted.messages.some(request => request.id === message.replyTo && request.role === 'user' && /学习地图/.test(request.content)))
-      if (!hasCompleteLearningMap || requestsOriginalDiagram(body.message)) {
+      const needsSource = !hasCompleteLearningMap || requestsOriginalDiagram(body.message)
+      if (needsSource) {
         const source = await this.source(userId, id, row.photoStudyOrigin)
         if (source) messages.push({ role: 'user', content: [{ type: 'text', text: '这是本次学习的原题图片。看不清时请学生补充，不猜测条件。' }, { type: 'image_url', image_url: { url: `data:${source.mimeType};base64,${Buffer.from(source.data).toString('base64')}` } }] })
       }
       // Old records are read-only context. New question/answer pairs have stable message identities.
-      const legacy = (row.coachingState as any)?.messages || []
-      messages.push(...legacy.slice(-12).map((m: any) => ({ role: m.role, content: m.content })))
+      const legacy = ((row.coachingState as any)?.messages || []).slice(-12)
+      messages.push(...legacy.map((m: any) => ({ role: m.role, content: m.content })))
       const latestLearningMap = [...accepted.messages].reverse().find(message => message.role === 'assistant' && message.stage === 'guide' && message.status === 'complete' && message.content.trim()
         && accepted.messages.some(request => request.id === message.replyTo && request.role === 'user' && /学习地图/.test(request.content)))
       const recentHistory = new Set(accepted.messages.slice(-14).map(message => message.id))
@@ -552,10 +553,12 @@ export class WrongQuestionConversationSession {
         }
         const savedWaiting = resumed?.agentState?.receipts.some(receipt => receipt.waiting)
         if (body.agentUiVersion === 2 && agent.sceneSystem && !resumed && !submission && !agentSubmission && !hintOnly &&
-            !row.photoStudyOrigin && !current.imageId && (body.stage === 'review' || body.stage === 'explain') &&
+            !current.imageId && (body.stage === 'review' || body.stage === 'explain') &&
+            (!row.photoStudyOrigin || (body.stage === 'explain' && !needsSource && !recentImageIds.size &&
+              !legacy.some((m: any) => m.imageId) && agentMessages.every(m => typeof m.content === 'string'))) &&
             !accepted.messages.some(m => m.stage === body.stage && m.agentState?.status === 'waiting')) {
           illustration = await prepareIllustration(this.prisma, { userId, coach: 'wrong', target: id, turn: current.id,
-            modelId: agent.binding.primary.modelId, routes: agentComponentRoutes(agent.binding) }, cancellation.signal)
+            photoStudyOrigin: row.photoStudyOrigin, modelId: agent.binding.primary.modelId, routes: agentComponentRoutes(agent.binding) }, cancellation.signal)
         }
         const events = savedWaiting ? (async function* () { yield { type: 'completed' as const, waiting: true } })()
           : this.coach.runConversationAgent(agent, { runId, initialContent: resumed?.content, signal: cancellation.signal, assertActive,
