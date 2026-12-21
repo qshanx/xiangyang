@@ -75,12 +75,21 @@ const modelServer = createServer(async (request, response) => {
     await new Promise(resolve => setTimeout(resolve, 80))
     response.destroy(); return
   } else if (last.role === 'user' && String(input.messages[0]?.content).includes('03c-components-v1')) {
-    write({ content: [
+    const text = [
       '## 比较两组长度', '', '[xy1-length]: #xy \'{"type":"table","style":"striped"}\'', '',
       '| 组别 | 第一次 | 第二次 | 第三次 |', '| --- | --- | --- | --- |',
       '| 甲组 | 12.30 | 12.45 | 12.60 |', '| 乙组 | 10.20 | 10.50 | 10.80 |', '', '[xy1-length-end]: #xy',
       '', '先核对单位，再按列比较。每一列中，**甲组**的测量值都更大。',
-    ].join('\n') }); write({}, 'stop')
+    ].join('\n')
+    // The desktop chooser returns text as a terminal tool. A guide turn
+    // still accepts ordinary content and must not gain a text tool.
+    if (input.tool_choice === 'required' && input.tools?.some((t: { function: { name: string } }) => t.function.name === 'reply_in_text')) {
+      write({ tool_calls: [{ index: 0, id: 'call-' + modelRequests.length, type: 'function',
+        function: { name: 'reply_in_text', arguments: JSON.stringify({ text }) } }] })
+      write({}, 'tool_calls')
+    } else {
+      write({ content: text }); write({}, 'stop')
+    }
   } else if (last.role === 'user' && /生成多选练习|生成判断练习/.test(String(last.content))) {
     const multiple = String(last.content).includes('多选')
     const question = multiple
