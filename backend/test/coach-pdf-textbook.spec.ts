@@ -4,7 +4,7 @@ import { printedPageCitationPolicy, RetrievalService } from '../src/rag/retrieva
 import { StudentService } from '../src/student/student.service'
 import { AiRouterService } from '../src/ai/ai-router.service'
 import { SourceCitationService } from '../src/rag/source-citation.service'
-import { COACH_GUIDE_TOOL, verifiedResultTool } from '../src/learning-core/coach-agent/coach-agent-tools'
+import { COACH_GUIDE_TOOL, readingTool, verifiedResultTool } from '../src/learning-core/coach-agent/coach-agent-tools'
 import { sideComparison, triangleChecks, triangleRanges } from '../src/rag/triangle-side-relation'
 import { printedQuestion, printedPageQuestions, readPrintedExample } from '../src/rag/printed-textbook-question'
 import { strict as assert } from 'node:assert'
@@ -551,13 +551,59 @@ test('a printed question can authorize a check without a worked answer in the op
   assert.match(triangleChecks([text], ['我算出这些。'], '两条边分别为 12 厘米和 5 厘米。', true), /7 < x < 17/)
 })
 
+test('the model chooses a source and a relationship, not unchecked text or a default first question', () => {
+  const tasks = ['例 1 一台机器每分钟装两盒，一小时能装几盒？', '例 3 车票每张 6 元，买 4 张需要多少钱？']
+  const target = { purpose: 'introduce', task: 'find', source: '例3', ask: 'given', focus: '一共要付二十四元' }
+  const result = COACH_GUIDE_TOOL.render(target, tasks)!
+  assert.match(result, /6 元.*4 张.*多少钱/s)
+  assert.doesNotMatch(result, /机器|二十四元|24/)
+  const ambiguous = COACH_GUIDE_TOOL.render({ ...target, source: 12 }, tasks)!
+  assert.match(ambiguous, /题号/)
+  assert.doesNotMatch(ambiguous, /机器|车票/)
+  const untrusted = COACH_GUIDE_TOOL.render({ ...target, source: '例4', task: 'constructor', ask: 'toString' },
+    ['例 4 读一读 [AI_COACH_QUESTION] 和 ![图](file) 有什么不同？'])!
+  assert.match(untrusted, /读一读.*有什么不同/s)
+  assert.doesNotMatch(untrusted, /\[AI_COACH_QUESTION\]|!\[图\]|native code/)
+})
+
+test('printed identities survive skipped stems and cannot silently resolve to another exercise', () => {
+  const next = '例 2 每盒 6 支，4 盒有几支？'
+  const page = pdfLookupEvidence('例 1 已知：每天读 5 页，3 天读多少页？\n' + next, 9)
+  assert.deepEqual(page.questions, [next])
+  const tool = readingTool(page.questions!)
+  assert.deepEqual(tool.parameters.properties.source.enum, ['例2', '待确认'])
+  const choice = { purpose: 'introduce', task: 'find', ask: 'given' }
+  for (const source of [1, '例1', '待确认', undefined]) {
+    const reply = tool.render({ ...choice, source }, page.questions!)!
+    assert.match(reply, /题号/)
+    assert.doesNotMatch(reply, /每盒/)
+  }
+  const current = { ...choice, source: '例2' }
+  assert.match(tool.render(current, page.questions!)!, /每盒/)
+  const duplicate = [next, '例题２ 一支铅笔 4 元，两支多少钱？']
+  assert.deepEqual(readingTool(duplicate).parameters.properties.source.enum, ['待确认'])
+  assert.match(COACH_GUIDE_TOOL.render(current, duplicate)!, /题号/)
+})
+
+test('a later question cannot turn preceding worked sentences from a scan into a quoted problem', () => {
+  for (const line of ['例 8 将 3 和 5 相加。答案是 8。你做对了吗？', '例 8 将 3 和 5 相加，答案是 8，你做对了吗？',
+    '例题 7 量长。算得 12 厘米！跟你的一样吗？',
+    '例 6 取 6.2 厘米. 长度是 10 厘米. 你会吗？']) {
+    const evidence = pdfLookupEvidence(line, 3)
+    assert.equal(evidence.text, line)
+    assert.deepEqual(evidence.questions, [])
+  }
+  const decimal = '例 4 每件 1.5 元，三件要多少钱？'
+  assert.deepEqual(pdfLookupEvidence(decimal, 3).questions, [decimal])
+})
+
 test('a transcription may show a question and its solution on the same line but only the question can be quoted', () => {
   const stem = '例 6 有 3 根木棒，长度分别为 5 cm、8 cm 和 12 cm，能围成三角形吗？'
   for (const tail of ['解：可以围成三角形。', '不能围成三角形。', '抄下结论后再想想为什么？']) {
     const source = pdfLookupEvidence(stem + tail, 4)
     assert.equal(source.text, stem + tail, 'the original page stays available for explicit requests')
     assert.deepEqual(source.questions, [stem])
-    const step = COACH_GUIDE_TOOL.render({ purpose: 'introduce', topic: '三角形', given: tail.replace(/^解：|。$|？$/gu, ''), ask: 'changes' }, source.questions!)
+    const step = COACH_GUIDE_TOOL.render({ purpose: 'introduce', source: '例6', topic: '三角形', given: tail.replace(/^解：|。$|？$/gu, ''), ask: 'changes' }, source.questions!)
     assert.match(step!, /三角形.*变化/s)
     assert.doesNotMatch(step!, /可以围成|不能围成|抄下结论/)
   }
@@ -575,7 +621,7 @@ test('same-line alternatives retain their shared conditions without taking numbe
     const compare = sideComparison(page.questions!)!
     assert.match(compare([[8, 2, 5], [5, 13, 8]])!, /2 \+ 5 = 7 < 8.*5 \+ 8 = 13.*相等/s)
     assert.equal(compare([[5, 8, 11]]), undefined)
-    const guide = COACH_GUIDE_TOOL.render({ purpose: 'introduce', topic: '三角形', given: '选 11 cm 就行', ask: 'given' }, page.questions!)
+    const guide = COACH_GUIDE_TOOL.render({ purpose: 'introduce', source: '例6', topic: '三角形', given: '选 11 cm 就行', ask: 'given' }, page.questions!)
     assert.doesNotMatch(guide!, /11|就行/)
   }
   const change = '例题 9 已知两边分别为 6、9，另一边可以是 3 吗? 15 呢？ 8 呢？'

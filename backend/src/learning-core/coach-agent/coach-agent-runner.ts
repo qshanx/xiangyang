@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { ADAPT_EXPLANATION, COACH_ILLUSTRATION_TOOL, illustrationReply, type IllustrationChoice } from './coach-illustration-tool'
 import {
   COACH_INDEPENDENT_QUESTION, COACH_LINKED_SCENE_TOOL, coachReplyChoice, COACH_SCENE_TOOL, COACH_TEXT_TOOL, COACH_UI_TOOL,
-  COACH_GUIDE_TOOL, comparisonTool, sideComparisonName, verifiedResultName, verifiedResultTool, type VerifiedResult,
+  COACH_GUIDE_TOOL, readingTool, comparisonTool, sideComparisonName, verifiedResultName, verifiedResultTool, type VerifiedResult,
 } from './coach-agent-tools'
 import type { ChatCompletionMessage, ChatCompletionPort, ChatCompletionRequest, ChatToolCall, ChatToolCallDelta, ChatToolDefinition } from '../ports/chat-completion.port'
 import { maskSceneDeclarations, type CoachUiPresentation } from '../public/v1/coach-agent-ui'
@@ -189,7 +189,7 @@ export class CoachAgentRunner {
         const canAssign = input.independentQuestion && standalone
         const resultTool = standalone && input.verifiedResults ? verifiedResultTool(input.verifiedResults()) : undefined
         const problem = standalone && input.initialContent === undefined && !input.directText ? input.problemStep?.() : undefined
-        const steps = problem ? [COACH_GUIDE_TOOL, ...(problem.compare ? [comparisonTool(problem.compare)] : [])] : []
+        const steps = problem ? [readingTool(problem.questions), ...(problem.compare ? [comparisonTool(problem.compare)] : [])] : []
         // The model chooses the teaching action and its arguments in a single
         // completion. A source lookup may change the options for the next round.
         const choose = !problem && !!sceneSystem && !round && input.initialContent === undefined && !input.directText && !resultTool

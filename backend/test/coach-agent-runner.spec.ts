@@ -100,10 +100,10 @@ test('source steps keep only the chosen task and a checked comparison, with no c
   const questions = ['课后练习\n8. 两根木棍长 6 和 10。还能选 4、3 或 9 围成三角形吗？']
   const compare = sideComparison(questions)
   for (const [action, data, expected] of [
-    ['guide_problem', { purpose: 'introduce', topic: '三角形', ask: 'given' }, /这道题.*三角形.*\n\n.*已知条件.*？/],
-    ['guide_problem', { purpose: 'connect', topic: '木棍', ask: 'changes' }, /上一题.*木棍.*\n\n.*变化.*？/],
-    ['guide_problem', { purpose: 'introduce', topic: '两组都不能围成', given: '这两种都不成立', ask: 'goal' }, /先把题目读懂。.*\n\n.*找什么吗/],
-    ['guide_problem', { purpose: 'introduce', topic: '4 + 6 = 10，不能', ask: 'goal' }, /先把题目读懂。.*\n\n.*找什么吗/],
+    ['guide_problem', { purpose: 'introduce', source: '练习8', task: 'judge', focus: '围成三角形', ask: 'given' }, /这道题.*围成三角形.*已经告诉.*条件.*？/s],
+    ['guide_problem', { purpose: 'connect', source: '练习8', task: 'judge', link: 'changed', ask: 'changes' }, /上一题.*木棍.*变化.*？/s],
+    ['guide_problem', { purpose: 'introduce', source: '练习8', topic: '两组都不能围成', given: '这两种都不成立', ask: 'goal' }, /两根木棍长 6 和 10.*条件.*？/s],
+    ['guide_problem', { purpose: 'introduce', source: '练习8', topic: '4 + 6 = 10，不能', ask: 'goal' }, /两根木棍长 6 和 10.*条件.*？/s],
     ['compare_triangle_sides', { groups: [[10, 6, 4]] }, /4 \+ 6 = 10.*相等.*直线/],
     ['compare_triangle_sides', { groups: [[9, 10, 6]] }, /6 \+ 9 = 15 > 10.*大于.*可以/],
     ['compare_triangle_sides', { groups: [[6, 3, 10]] }, /3 \+ 6 = 9 < 10.*够不到/],
@@ -127,7 +127,43 @@ test('source steps keep only the chosen task and a checked comparison, with no c
     assert.match(last.content, expected)
     assert.deepEqual(last.messages, [{ role: 'assistant', content: last.content }])
     assert.doesNotMatch(JSON.stringify(events), /解答和提示不应出现|4 \+ 6 = 10，不能|两组都不能围成|这两种都不成立/)
-    if (action === 'guide_problem') assert.doesNotMatch(last.content, /[0-9<>+=]/)
+    if (action === 'guide_problem') {
+      assert.deepEqual(last.content.match(/\d+/g), ['6', '10', '4', '3', '9'], 'only the selected question supplies numbers')
+      assert.doesNotMatch(last.content, /[<>+=]/)
+    }
+  }
+})
+
+test('an introduction and a new-page connection keep the actual task even if the coach paraphrases it', async () => {
+  const first = '例 8 用两根长 6 cm 和 10 cm 的木条，分别配上 3 cm 或 9 cm 的木条，能拼成三角形吗？'
+  const next = '随堂练习\n1. 三根细绳长 7 cm、11 cm 和 15 cm，能围成三角形吗？'
+  const prior: CoachAgentRun['messages'] = []
+  for (const [isNext, prompt, questions, choice] of [
+    [false, '这道题是要我干什么呀？', ['例 5 测量一段长 72 m 的路。', first], {
+      purpose: 'introduce', source: '例8', topic: '判断三边能否成形', given: '先算出16', task: 'alternatives', ask: 'changes',
+    }],
+    [true, '翻过来了，它跟刚才学的有什么关系？', [next], {
+      purpose: 'connect', source: '练习1', topic: '构成三角形的条件', given: '6 cm 和 10 cm', link: 'changed', task: 'judge', ask: 'given',
+    }],
+  ] as const) {
+    const fake = scripted([callEvents('guide_problem', { ...choice, solution: '已经够长，可以围成', hint: '先做加法' })])
+    const events = await collect(new CoachAgentRunner(fake.port).run({
+      ...input(async () => assert.fail('no lookup for a known task')), messages: [...prior, { role: 'user', content: prompt }],
+      problemStep: () => ({ questions }), independentQuestion: true,
+    }))
+    const last = events.at(-1)!
+    assert.ok(last.type === 'completed')
+    assert.equal(fake.requests.length, 1)
+    assert.equal(events.filter(ev => ev.type === 'text_delta').map(ev => ev.text).join(''), last.content)
+    assert.deepEqual(last.messages, [{ role: 'assistant', content: last.content }])
+    const guide = fake.requests[0].tools!.find(t => t.function.name === 'guide_problem')!
+    assert.deepEqual((guide.function.parameters as any).properties.source.enum,
+      isNext ? ['练习1', '待确认'] : ['例5', '例8', '待确认'])
+    assert.match(last.content, isNext ? /7 cm.*11 cm.*15 cm.*围成三角形/s : /6 cm.*10 cm.*3 cm.*9 cm.*拼成三角形/s)
+    assert.match(last.content, isNext ? /上一题.*条件|刚才.*条件/s : /分别判断/)
+    assert.doesNotMatch(last.content, /72 m|先算出|已经够长|可以围成|做加法|找什么吗|[+=<>]/)
+    if (isNext) assert.doesNotMatch(last.content, /6 cm|10 cm|木条/)
+    prior.push({ role: 'user', content: prompt }, ...last.messages)
   }
 })
 
@@ -638,7 +674,7 @@ test('a desktop choice rejects a raw envelope, nested canvas, unknown or multipl
 test('grounded final tools validate the receipt before EOF but publish only after a clean stream', async () => {
   const questions = ['例 7 三条边分别长 6 cm、10 cm、4 cm，能围成三角形吗？']
   const compare = sideComparison(questions)
-  const guide = callEvents('guide_problem', { purpose: 'introduce', topic: '三角形', ask: 'given' })
+  const guide = callEvents('guide_problem', { purpose: 'introduce', source: '例7', task: 'judge', focus: '围成三角形', ask: 'given' })
   const check = callEvents('compare_triangle_sides', { groups: [[4, 10, 6]] })
   for (const [label, parts, good] of [
     ['guide', guide, true], ['check', check, true],
