@@ -26,9 +26,9 @@
 | --- | --- | --- |
 | `variables.scss`、`global.scss` | 全局文字、色彩、间距、圆角、焦点及 Element Plus 基础映射 | 教师 `:root[data-workspace-theme='teacher']` 青蓝、管理端 `admin` 靛蓝与公共基础 |
 | `[data-student-meadow]` | 学生基础布局和既有控件适配 | 不把 Meadow 历史色当成所有学生主题的最终色 |
-| `[data-student-garden]` 与 `data-student-style` | 学生主题；`StudentLayout` 携带作用域，`useStudentStyleTheme` 管理选择 | `garden`（向阳绿）/ `smart-blue`（智能少年蓝）、现有本地存储键及默认选择 |
+| `[data-student-garden]` 与 `data-student-style` | 学生主题；`StudentLayout` 携带作用域，`useStudentStyleTheme` 管理选择 | 电脑端无有效偏好时默认 `smart-blue`（智能少年蓝），手机端仍默认 `garden`（向阳绿）。沿用 `xy-student-style-theme`，仅主动切换时保存，已选主题优先 |
 | `student-garden-learning.scss` | 学习页局部适配 | 仅按影响范围修复，不扩大页面选择器 |
-| 最后的 `student-sage.scss` | 默认 garden 的晴日配色：黄色主行动、绿色选中/正向反馈 | 只覆盖 garden；smart-blue、教师、管理端保持各自主题 |
+| 最后的 `student-sage.scss` | `garden` 主题使用晴日配色，黄色表示主行动，绿色表示选中或正向反馈 | 只覆盖 garden；smart-blue、教师、管理端保持各自主题 |
 
 按语义取变量，不按颜色名称机械替换：
 

@@ -5208,6 +5208,36 @@ model CoachPresentationCheck {
   @@schema("public")
 }
 
+/// One deliberate opt-in for automatic illustrations, independent of synthetic acceptance windows.
+model CoachIllustrationPolicy {
+  id            Int      @id
+  enabled       Boolean  @default(false)
+  revision      Int      @default(1)
+  updatedBy     Int      @map("updated_by")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+  modelId       Int?     @map("model_id")
+  routeRevision String?  @map("route_revision") @db.Char(64)
+  imageOrigin   String?  @map("image_origin") @db.VarChar(64)
+
+  @@map("coach_illustration_policies")
+  @@schema("public")
+}
+
+/// An application dispatch reservation, never a provider billing receipt.
+model CoachIllustrationRequest {
+  reference String   @id @db.VarChar(85)
+  userId    Int      @map("user_id")
+  usageDate DateTime @map("usage_date") @db.Date
+  siteSlot  Int?     @map("site_slot") @db.SmallInt
+  userSlot  Int?     @map("user_slot") @db.SmallInt
+  claimedAt DateTime @default(now()) @map("claimed_at")
+
+  @@unique([usageDate, siteSlot])
+  @@unique([usageDate, userId, userSlot])
+  @@map("coach_illustration_requests")
+  @@schema("public")
+}
+
 model StudentVoiceInputDailyUsage {
   id           Int      @id @default(autoincrement())
   userId       Int      @map("user_id")

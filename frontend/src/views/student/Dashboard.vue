@@ -208,6 +208,10 @@ onMounted(() => { loadDashboard(); refreshTodayPlan() })
 <style scoped>
 .dashboard-review { margin-bottom:20px; }
 .student-dashboard { max-width: 1200px; min-width: 0; }
+@media (min-width: 769px) {
+  /* The fading mask must stop intercepting clicks once the actions appear. */
+  .student-dashboard > :deep(.el-loading-mask.el-loading-fade-leave-active) { pointer-events: none; }
+}
 .dashboard-more { margin-top: 12px; }
 .dashboard-more > summary { width: fit-content; min-height: 40px; display: flex; align-items: center; gap: 8px; list-style: none; color: var(--color-brand-ink); font-size: 13px; font-weight: 700; cursor: pointer; }
 .dashboard-more > summary::-webkit-details-marker { display: none; }

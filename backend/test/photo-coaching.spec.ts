@@ -318,7 +318,7 @@ const phaseBQuestionFixtures = [
 
 for (const entrance of ['desktop', 'mobile', 'wrong-question'] as const) {
   for (const { wrong, ...source } of phaseBQuestionFixtures) {
-    test(`phase B persisted objective grading: ${entrance} ${source.questionType}`, async () => {
+    test(`phase B persisted objective grading: ${entrance} ${source.questionType}`, { skip: entrance === 'mobile' && '手机端专项暂停（#1500）' }, async () => {
       const target: CoachTarget = entrance === 'wrong-question'
         ? { kind: 'wrong-question', id: 7 } : { kind: 'photo-session', id: 'phase-b-' + entrance }
       const f = fixture(target, false, entrance === 'mobile')

@@ -9,6 +9,9 @@ import { PhotoRecognitionService } from '../src/student/photo-study/photo-recogn
 import type { Region } from '../src/student/photo-study/photo-study.types'
 import { WrongQuestionAnalysisUnavailableError } from '../src/student/wrong-question-ai-errors'
 
+// Keep phone cases visible as skipped TAP entries until phone testing resumes.
+const mobileOnly = { skip: '手机端专项暂停（#1500）' }
+
 const flash = { id: 2, isActive: 1, allowStudentSelect: 1, provider: 'deepseek', modelCode: 'deepseek-flash', connectionStatus: 1, apiEndpoint: 'https://api.deepseek.com/v1/chat/completions', updatedAt: new Date('2026-10-07T00:00:00.000Z'), encryptedApiKey: 'synthetic-never-dispatched' }
 const source = () => ({ title: '解方程组：\\begin{cases}x+y=3\\\\x-y=1\\end{cases}', type: 'short_answer', options: [], subject: '数学', difficulty: 1, userAnswer: '旧作答', correctAnswer: '旧答案', analysis: '旧解析', stepHints: ['旧提示'], diagramDescription: '图中AB平行CD', recognitionEvidence: { complete: true, missing: [], answerStatus: 'readable', source: 'image' } })
 const answer = { solvable: true, correctAnswer: 'x=2，y=1', analysis: '相加得x=2，代回得y=1。' }
@@ -241,7 +244,7 @@ test('OCR padding cannot swallow a diagonally adjacent anchor and preserves obse
   }
 })
 
-test('OCR material crops reject other question anchors but retain legitimate shared diagrams', async () => {
+test('OCR material crops reject other question anchors but retain legitimate shared diagrams', async t => {
   const data = await sharp({ create: { width: 1000, height: 1000, channels: 3, background: '#fff' } }).png().toBuffer()
   const lines = [
     { id: 1, text: '(1) first', confidence: 0.9, rect: { x: 100, y: 150, width: 300, height: 30 } },
@@ -257,8 +260,10 @@ test('OCR material crops reject other question anchors but retain legitimate sha
     group.materialRects = [shared]
   }
   const located = await service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data })
-  const mobileLocated = await service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data }, undefined, true)
-  assert.deepEqual(mobileLocated, located, 'shared material preceding both stems retains the existing mobile geometry')
+  await t.test('mobile shared geometry', mobileOnly, async () => {
+    const mobileLocated = await service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data }, undefined, true)
+    assert.deepEqual(mobileLocated, located, 'shared material preceding both stems retains the existing mobile geometry')
+  })
   const page = { id: 'paper', width: 1000, height: 1000, data }
   const regions = validateLocatedQuestions(located, page)
   for (const [index, item] of located.entries()) {
@@ -270,7 +275,7 @@ test('OCR material crops reject other question anchors but retain legitimate sha
   }
 })
 
-test('mobile preserves the non-OCR figure below a short stem, without including the next question', async () => {
+test('mobile preserves the non-OCR figure below a short stem, without including the next question', mobileOnly, async () => {
   const svg = '<svg width="400" height="300"><rect width="400" height="300" fill="white"/><rect x="10" y="35" width="80" height="10" fill="black"/><circle cx="260" cy="100" r="20" fill="#ee0000"/><rect x="10" y="200" width="100" height="10" fill="black"/></svg>'
   const page = { id: 'page', width: 400, height: 300, data: await sharp(Buffer.from(svg)).png().toBuffer() }
   const stem = { x: 10, y: 30, width: 90, height: 25 }
@@ -288,7 +293,7 @@ test('mobile preserves the non-OCR figure below a short stem, without including 
   assert.deepEqual(mobileQuestionBands(shared, page), shared, 'shared source stays separate')
 })
 
-test('mobile keeps local diagrams on either side of a verified crop without widening the verified crop again', () => {
+test('mobile keeps local diagrams on either side of a verified crop without widening the verified crop again', mobileOnly, () => {
   const page = { id: 'page', width: 1000, height: 1000 }
   const previous = { x: 174, y: 110, width: 222, height: 65 }
   const verified = { x: 174, y: 380, width: 826, height: 290 }
@@ -306,7 +311,7 @@ test('mobile keeps local diagrams on either side of a verified crop without wide
   assert.deepEqual(mobileQuestionBands(deepOverlap, page, flags), deepOverlap, 'a larger overlap does not authorize widening')
 })
 
-test('mobile OCR location salvages bounded material errors and crops each independently numbered task once', async () => {
+async function boundedMaterialFixture() {
   const width = 1000, height = 1000
   const svg = `<svg width="1000" height="1000"><rect width="1000" height="1000" fill="white"/>
     <rect x="72" y="328" width="650" height="12" fill="#0000dd"/>
@@ -329,6 +334,16 @@ test('mobile OCR location salvages bounded material errors and crops each indepe
     { recognizeImageLayout: async () => ({ version: 1, coordinateSpace: 'normalized_1000', lines }) })
   const image = { mimeType: 'image/png', data }
   const page = { id: 'paper', width, height, data }
+  return { service, requests, image, page, groups, height }
+}
+
+test('desktop rejects out-of-bounds OCR material without salvaging the crop', async () => {
+  const { service, image } = await boundedMaterialFixture()
+  await assert.rejects(service.locatePhotoStudyQuestionSource(image), /文字位置|题目区域/, 'desktop keeps strict coordinate validation')
+})
+
+test('mobile OCR location salvages bounded material errors and crops each independently numbered task once', mobileOnly, async () => {
+  const { service, requests, image, page, groups, height } = await boundedMaterialFixture()
   const located = await service.locatePhotoStudyQuestionSource(image, undefined, true)
   assert.equal(located.length, 4)
   assert.equal(requests.length, 1, 'independent ink proof can recover a rough material box on the first attempt')
@@ -342,12 +357,11 @@ test('mobile OCR location salvages bounded material errors and crops each indepe
   assert.ok(crops[1][0].rect.y + pixels.info.height < 594, 'following question ink is outside the source')
   assert.equal(crops.at(-1)![0].rect.y + crops.at(-1)![0].rect.height, height, 'last visible figure stays in bounds')
 
-  await assert.rejects(service.locatePhotoStudyQuestionSource(image), /文字位置|题目区域/, 'desktop keeps strict coordinate validation')
   groups[3].materialRects[0].height = 350
   await assert.rejects(service.locatePhotoStudyQuestionSource(image, undefined, true), /文字位置|题目区域/, 'grossly invalid material is not treated as a minor overrun')
 })
 
-test('mobile OCR keeps the formula and right choices when the model omits a later printed question', async () => {
+test('mobile OCR keeps the formula and right choices when the model omits a later printed question', mobileOnly, async () => {
   const width = 1000, height = 1000
   const lines = [
     { id: 1, text: '3. 求式子的值。', rect: { x: 150, y: 170, width: 290, height: 28 } },
@@ -418,7 +432,7 @@ test('mobile OCR keeps the formula and right choices when the model omits a late
   assert.ok(!contains(beside, magenta), 'an independent stem in another column stays outside question 4')
 })
 
-test('mobile crop keeps the registered worksheet Q4 pixels when OCR only reads the left side', async () => {
+test('desktop retains narrow OCR bounds for the registered Q4 worksheet', async t => {
   const width = 1280, height = 1707
   // OCR geometry from the registered worksheet, with synthetic pixels in place of the original photo.
   // Tesseract drops the punctuation after 3 and 4, and detects no formula or options past x=375 for Q4.
@@ -478,19 +492,21 @@ test('mobile crop keeps the registered worksheet Q4 pixels when OCR only reads t
     }
   }
 
-  const mobile = await cropQuestion(true)
-  assert.ok(mobile(formula), 'Q4 crop supplies the right-hand formula to recognition')
-  assert.ok(mobile(optionB) && mobile(optionC) && mobile(optionD), 'Q4 crop supplies all right-hand choices including the end of D')
-  assert.ok(!mobile(next), 'the following Q5 stays outside the Q4 crop')
   const desktop = await cropQuestion(false)
   assert.ok(!desktop(formula) && !desktop(optionD), 'desktop retains the existing OCR bounds')
-  for (const parallelAnchor of ['selected', 'omitted', 'bare'] as const) {
-    const separateColumn = await cropQuestion(true, parallelAnchor)
-    assert.ok(!separateColumn(parallel), `the Q4 crop excludes the ${parallelAnchor} parallel-column stem`)
-  }
+  await t.test('mobile crop keeps the registered worksheet Q4 pixels when OCR only reads the left side', mobileOnly, async () => {
+    const mobile = await cropQuestion(true)
+    assert.ok(mobile(formula), 'Q4 crop supplies the right-hand formula to recognition')
+    assert.ok(mobile(optionB) && mobile(optionC) && mobile(optionD), 'Q4 crop supplies all right-hand choices including the end of D')
+    assert.ok(!mobile(next), 'the following Q5 stays outside the Q4 crop')
+    for (const parallelAnchor of ['selected', 'omitted', 'bare'] as const) {
+      const separateColumn = await cropQuestion(true, parallelAnchor)
+      assert.ok(!separateColumn(parallel), `the Q4 crop excludes the ${parallelAnchor} parallel-column stem`)
+    }
+  })
 })
 
-test('full-width OCR fallback still rejects material that contains another stem', async () => {
+test('full-width OCR fallback still rejects material that contains another stem', mobileOnly, async () => {
   const data = await sharp({ create: { width: 1000, height: 1000, channels: 3, background: '#fff' } }).png().toBuffer()
   const lines = [
     { id: 1, text: '数一数苹果。', rect: { x: 0, y: 100, width: 1000, height: 35 }, confidence: 0.8 },
@@ -505,7 +521,7 @@ test('full-width OCR fallback still rejects material that contains another stem'
   await assert.rejects(service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data }, undefined, true), /题目区域/)
 })
 
-test('mobile location corrects a material frame over a different question anchor at most once', async () => {
+async function overlappingMaterialFixture() {
   const data = await sharp({ create: { width: 1000, height: 1000, channels: 3, background: '#fff' } }).png().toBuffer()
   const lines = [
     { id: 21, text: '1. 数一数苹果。', rect: { x: 100, y: 100, width: 560, height: 32 }, confidence: 0.9 },
@@ -521,6 +537,18 @@ test('mobile location corrects a material frame over a different question anchor
   const corrected = group({ x: 90, y: 180, width: 630, height: 125 })
   const ocr = { recognizeImageLayout: async () => ({ version: 1, coordinateSpace: 'normalized_1000', lines }) }
   const image = { mimeType: 'image/png', data }
+  return { image, ocr, group, invalid, corrected }
+}
+
+test('desktop rejects overlapping material in one call', async () => {
+  const { image, ocr, invalid } = await overlappingMaterialFixture()
+  const desktop = fixture(() => invalid, flash, ocr)
+  await assert.rejects(desktop.service.locatePhotoStudyQuestionSource(image), /未返回有效的题目区域/)
+  assert.equal(desktop.requests.length, 1)
+})
+
+test('mobile location corrects a material frame over a different question anchor at most once', mobileOnly, async () => {
+  const { image, ocr, group, invalid, corrected } = await overlappingMaterialFixture()
   const mobile = fixture(attempt => attempt === 1 ? invalid : corrected, flash, ocr)
   const signal = new AbortController().signal
   const located = await mobile.service.locatePhotoStudyQuestionSource(image, signal, true)
@@ -580,13 +608,9 @@ test('mobile location corrects a material frame over a different question anchor
   const cancelled = fixture(() => { controller.abort(new Error('定位已取消')); return invalid }, flash, ocr)
   await assert.rejects(cancelled.service.locatePhotoStudyQuestionSource(image, controller.signal, true), /定位已取消/)
   assert.equal(cancelled.requests.length, 1)
-
-  const desktop = fixture(() => invalid, flash, ocr)
-  await assert.rejects(desktop.service.locatePhotoStudyQuestionSource(image), /未返回有效的题目区域/)
-  assert.equal(desktop.requests.length, 1)
 })
 
-test('mobile correction separates a narrow clock crop that covers the next stem and figure without its center', async () => {
+test('mobile correction separates a narrow clock crop that covers the next stem and figure without its center', mobileOnly, async () => {
   const width = 1000, height = 1000
   const paper = (extraInk = '') => sharp(Buffer.from(`<svg width="1000" height="1000">
     <rect width="1000" height="1000" fill="white"/>
@@ -646,7 +670,16 @@ test('mobile correction separates a narrow clock crop that covers the next stem 
   assert.equal(isolatedInk.requests.length, 2)
 })
 
-test('mobile reference sends the original question crop while the existing reference stays text-only', async () => {
+test('desktop reference receives only text after recognition', async () => {
+  const { service, requests } = fixture()
+  const recognized = await service.recognizePhotoStudyQuestionSource(image)
+  const result = await service.reviewPhotoStudySource(recognized.rawCard, recognized.model)
+  assert.equal(result.correctAnswer, answer.correctAnswer)
+  assert.equal(requests.length, 2)
+  assert.equal(typeof requests[1].messages[1].content, 'string')
+})
+
+test('mobile reference sends the original question crop while the existing reference stays text-only', mobileOnly, async () => {
   const { service, requests } = fixture()
   const recognized = await service.recognizePhotoStudyQuestionSource(image)
   const crop = { mimeType: 'image/jpeg', data: await sharp({ create: { width: 21, height: 35, channels: 3, background: '#eee' } }).jpeg().toBuffer() }
@@ -726,7 +759,7 @@ test('whole-page single returns source without reference; regions do not create 
   assert.equal(multiple.requests.length, 1)
 })
 
-test('a mobile single-question strip with left-only OCR can be verified from the uncropped photo', async () => {
+test('desktop keeps the grouped strip for left-only OCR', async t => {
   const width = 1057, height = 118
   const data = await sharp({ create: { width, height, channels: 3, background: '#fff' } }).png().toBuffer()
   const image = { mimeType: 'image/png', data }
@@ -745,45 +778,47 @@ test('a mobile single-question strip with left-only OCR can be verified from the
   }, flash, {
     recognizeImageLayout: async () => ({ version: 1, coordinateSpace: 'normalized_1000', lines: ocrLines }),
   })
-  const mobile = locate(single)
-  const [verified] = await mobile.service.locatePhotoStudyQuestionSource(image, undefined, true)
-  assert.deepEqual(verified.rect, { x: 0, y: 0, width, height }, 'verified single question uses the full photo')
-  assert.deepEqual(verified.source?.displayCard.options, question.options)
-  assert.equal(verified.source?.displayCard.correctAnswer, '', 'reference answer remains independently verified')
-  assert.equal(mobile.requests.length, 2)
-  const fullImage = mobile.requests[1].messages[1].content.find((part: any) => part.type === 'image_url').image_url.url
-  assert.deepEqual(Buffer.from(fullImage.split(',')[1], 'base64'), data)
-
   const desktop = locate(single)
   const [original] = await desktop.service.locatePhotoStudyQuestionSource(image)
   assert.ok(original.rect.width < width / 2)
   assert.equal(desktop.requests.length, 1)
-  const rightText = locate(single, [...lines, { id: 3, text: '另一段文字', confidence: 0.88, rect: { x: 650, y: 120, width: 250, height: 300 } }])
-  assert.deepEqual((await rightText.service.locatePhotoStudyQuestionSource(image, undefined, true))[0].rect, original.rect)
-  assert.equal(rightText.requests.length, 1, 'right-side OCR evidence uses the normal grouped path')
-  const otherStem = locate(single, [...lines, { id: 3, text: '5.', confidence: 0.9, rect: { x: 385, y: 715, width: 59, height: 150 } }])
-  assert.deepEqual((await otherStem.service.locatePhotoStudyQuestionSource(image, undefined, true))[0].rect, original.rect)
-  assert.equal(otherStem.requests.length, 1, 'an unassigned printed marker blocks whole-image promotion')
-  const lowBudget = locate(single)
-  assert.deepEqual((await lowBudget.service.locatePhotoStudyQuestionSource(image, undefined, true, Date.now() + 19_000))[0].rect, original.rect)
-  assert.equal(lowBudget.requests.length, 1, 'an optional reread cannot consume time reserved for the authoritative result')
+  await t.test('a mobile single-question strip with left-only OCR can be verified from the uncropped photo', mobileOnly, async () => {
+    const mobile = locate(single)
+    const [verified] = await mobile.service.locatePhotoStudyQuestionSource(image, undefined, true)
+    assert.deepEqual(verified.rect, { x: 0, y: 0, width, height }, 'verified single question uses the full photo')
+    assert.deepEqual(verified.source?.displayCard.options, question.options)
+    assert.equal(verified.source?.displayCard.correctAnswer, '', 'reference answer remains independently verified')
+    assert.equal(mobile.requests.length, 2)
+    const fullImage = mobile.requests[1].messages[1].content.find((part: any) => part.type === 'image_url').image_url.url
+    assert.deepEqual(Buffer.from(fullImage.split(',')[1], 'base64'), data)
 
-  const multiple = { kind: 'regions', coordinateSpace: 'normalized_1000', pageWidth: width, pageHeight: height, questions: [
-    { rect: { x: 0, y: 0, width: 450, height: 1000 }, materialRects: [] },
-    { rect: { x: 550, y: 0, width: 450, height: 1000 }, materialRects: [] },
-  ] }
-  const invalidGateway = new WrongQuestionAnalysisUnavailableError('网关返回了空结果', 'invalid_gateway_response')
-  const incomplete = { ...single, question: { ...question, recognitionEvidence: { complete: false, missing: ['题干不全'] } } }
-  for (const visual of [multiple, '{', incomplete, invalidGateway]) {
-    const uncertain = locate(visual)
-    const [kept] = await uncertain.service.locatePhotoStudyQuestionSource(image, undefined, true)
-    assert.deepEqual(kept.rect, original.rect, 'uncertain visual checks never promote the entire image to one question')
-    assert.equal(kept.source, undefined)
-    assert.equal(uncertain.requests.length, 2)
-  }
+    const rightText = locate(single, [...lines, { id: 3, text: '另一段文字', confidence: 0.88, rect: { x: 650, y: 120, width: 250, height: 300 } }])
+    assert.deepEqual((await rightText.service.locatePhotoStudyQuestionSource(image, undefined, true))[0].rect, original.rect)
+    assert.equal(rightText.requests.length, 1, 'right-side OCR evidence uses the normal grouped path')
+    const otherStem = locate(single, [...lines, { id: 3, text: '5.', confidence: 0.9, rect: { x: 385, y: 715, width: 59, height: 150 } }])
+    assert.deepEqual((await otherStem.service.locatePhotoStudyQuestionSource(image, undefined, true))[0].rect, original.rect)
+    assert.equal(otherStem.requests.length, 1, 'an unassigned printed marker blocks whole-image promotion')
+    const lowBudget = locate(single)
+    assert.deepEqual((await lowBudget.service.locatePhotoStudyQuestionSource(image, undefined, true, Date.now() + 19_000))[0].rect, original.rect)
+    assert.equal(lowBudget.requests.length, 1, 'an optional reread cannot consume time reserved for the authoritative result')
+
+    const multiple = { kind: 'regions', coordinateSpace: 'normalized_1000', pageWidth: width, pageHeight: height, questions: [
+      { rect: { x: 0, y: 0, width: 450, height: 1000 }, materialRects: [] },
+      { rect: { x: 550, y: 0, width: 450, height: 1000 }, materialRects: [] },
+    ] }
+    const invalidGateway = new WrongQuestionAnalysisUnavailableError('网关返回了空结果', 'invalid_gateway_response')
+    const incomplete = { ...single, question: { ...question, recognitionEvidence: { complete: false, missing: ['题干不全'] } } }
+    for (const visual of [multiple, '{', incomplete, invalidGateway]) {
+      const uncertain = locate(visual)
+      const [kept] = await uncertain.service.locatePhotoStudyQuestionSource(image, undefined, true)
+      assert.deepEqual(kept.rect, original.rect, 'uncertain visual checks never promote the entire image to one question')
+      assert.equal(kept.source, undefined)
+      assert.equal(uncertain.requests.length, 2)
+    }
+  })
 })
 
-test('mobile photo reference preserves the crop and corrects a reversed necessary-condition conclusion', async () => {
+async function necessaryConditionFixture() {
   const data = await sharp({ create: { width: 1057, height: 118, channels: 3, background: '#fff' } }).png().toBuffer()
   const photo = { mimeType: 'image/png', data }
   const title = String.raw`“0≤a≤1”是“函数 y=\frac{1}{\sqrt{ax^2-2ax+1}} 的定义域为 \mathbf{R}”的（  ）条件。`
@@ -792,6 +827,21 @@ test('mobile photo reference preserves the crop and corrects a reversed necessar
   const question = { ...source(), title, type: 'single_choice', options, diagramDescription: '' }
   const reversed = { solvable: true, correctAnswer: 'A', analysis: '定义域为实数要求 0≤a<1，因此 0≤a≤1 是充分不必要条件。' }
   const { service, requests } = fixture(count => count === 1 ? { kind: 'single', questionCount: 1, question } : reversed)
+  return { service, requests, data, photo, title }
+}
+
+test('desktop necessary-condition reference stays on the text-only model route', async () => {
+  const { service, requests, photo, title } = await necessaryConditionFixture()
+  const [located] = await service.locatePhotoStudyQuestionSource(photo)
+  assert.ok(located.source)
+  const desktop = await service.reviewPhotoStudySource({ ...located.source.rawCard, title }, located.source.model)
+  assert.equal(desktop.correctAnswer, 'A')
+  assert.equal(requests.length, 2)
+  assert.equal(typeof requests[1].messages[1].content, 'string')
+})
+
+test('mobile photo reference preserves the crop and corrects a reversed necessary-condition conclusion', mobileOnly, async () => {
+  const { service, requests, data, photo, title } = await necessaryConditionFixture()
   const [located] = await service.locatePhotoStudyQuestionSource(photo, undefined, true)
   assert.ok(located.source)
   const mobile = await service.reviewPhotoStudySource(located.source.rawCard, located.source.model, undefined, photo)

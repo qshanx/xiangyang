@@ -1,3 +1,4 @@
+import { includeMobile } from './desktop-cases.mjs'
 import { captureCoreFailure } from './helpers/core-learning-artifacts.mjs'
 import './authenticated-home-entry.browser.integration.spec.mjs'
 import test from 'node:test'
@@ -201,11 +202,13 @@ test('projects remain visible above long history and composer stays compact', { 
     await page.click('.welcome-actions button')
     assert.ok(await page.$eval('.chat-input', el => el.value.length > 0))
     await page.$eval('.chat-input', el => { el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })) })
-    const [chooser] = await Promise.all([page.waitForFileChooser(), page.click('.upload-btn')])
+    await page.click('.add-materials')
+    const [chooser] = await Promise.all([page.waitForFileChooser(), page.click('.pdf-upload')])
     await chooser.cancel()
+    await page.click('.add-materials')
     await page.click('.material-tool')
     await page.waitForSelector('.kb-selector-dropdown')
-    await page.click('.material-tool')
+    await page.click('.kb-close-btn')
     await page.waitForSelector('.kb-selector-dropdown', { hidden: true })
     await page.click('.model-selector')
     await page.waitForSelector('[role="listbox"]')
@@ -509,7 +512,7 @@ test('guest home offers trial and redirects after login', { skip: !process.env.T
 })
 
 // The #795 mobile regression is opt-in so the daily desktop CI scope stays intact.
-if (process.env.XIANGYANG_VERIFY_MOBILE_WRONGBOOK_PREVIEW === '1') test('mobile guest can read a filtered wrong-book sample before choosing to log in', {
+if (includeMobile && process.env.XIANGYANG_VERIFY_MOBILE_WRONGBOOK_PREVIEW === '1') test('mobile guest can read a filtered wrong-book sample before choosing to log in', {
   skip: !process.env.TEST_BASE_URL || !process.env.CHROME_EXECUTABLE_PATH,
   timeout: 60000,
 }, async () => {

@@ -14,7 +14,7 @@
 
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
-const props = defineProps<{ starter: boolean; followup: boolean; busy: boolean; uploading: boolean; replying: boolean; disabled: boolean; hasDraft: boolean }>()
+const props = defineProps<{ starter: boolean; followup: boolean; busy: boolean; uploading: boolean; replying: boolean; disabled: boolean; hasDraft: boolean; practice?: boolean }>()
 defineEmits<{ choose: [text: string] }>()
 const elapsed = ref(0)
 let timer: ReturnType<typeof setInterval> | undefined
@@ -34,6 +34,7 @@ const options = computed(() => props.starter ? [
 ] : [
   { label: '这步没看懂', text: '我还没看懂，请先用一句话问清我卡在哪一步，暂时不要重复整题讲解。' },
   { label: '给个提示', text: '请只用一两句话给我一个小提示，最多一个必要公式，不重复整题，不公布完整答案，让我自己试试。' },
+  ...(props.practice ? [{ label: '自己试一题', text: '请根据刚才的知识点，换一个条件出一道类似的题。先让我独立作答，等我提交后再给提示和讲解。' }] : []),
   { label: '换个例子', text: '请换一个更简单的例子，帮我理解刚才的知识点。' },
 ])
 </script>

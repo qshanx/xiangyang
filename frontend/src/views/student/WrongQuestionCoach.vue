@@ -14,11 +14,13 @@
     <p v-if="loading" class="page-status" role="status">正在恢复学习记录…</p>
     <div v-else-if="!snapshot" class="page-status" role="alert">{{ error }} <button v-if="recoveryBatchId" class="primary" @click="router.push({path:'/student/photo-study',query:{batch:recoveryBatchId}})">返回本次上传，核对新版题目</button><button v-else class="primary" @click="load()">重新加载</button></div>
     <div v-else class="coach-workspace">
-      <aside ref="sourceElement" class="source-panel" :class="{'mobile-open':mobileSourceOpen}" :role="mobileSourceOpen?'dialog':undefined" :aria-modal="mobileSourceOpen||undefined" aria-label="原题" tabindex="-1" @keydown="sourceKeydown"><button type="button" class="mobile-source-close quiet" @click="closeMobilePanels">关闭原题</button><details :open="wideScreen||mobileSourceOpen"><summary>查看原题</summary><div class="source-content">
-        <small>{{ snapshot.question.subject }}</small><div class="rich-copy source-title" v-html="renderRichMarkdown(snapshot.question.title, false, { preserveQuestionNumbers: true })" />
-        <div class="source-options"><div v-for="option in snapshot.question.options" :key="option.label"><strong>{{ option.label }}</strong><div class="rich-copy" v-html="renderRichMarkdown(option.content)" /></div></div>
-        <WrongQuestionSourceImage :key="id" :wrong-question-id="id" :has-source-image="snapshot.question.hasSourceImage" :diagram="snapshot.question.diagram" zoomable @viewer-closed="closeMobileSourceViewer" />
-        <div class="old-answer">我当时的答案<div class="rich-copy" v-html="renderRichMarkdown(snapshot.question.userAnswer)" /></div>
+      <aside ref="sourceElement" class="source-panel question-content" :class="{'mobile-open':mobileSourceOpen}" :role="mobileSourceOpen?'dialog':undefined" :aria-modal="mobileSourceOpen||undefined" aria-label="原题" tabindex="-1" @keydown="sourceKeydown"><button type="button" class="mobile-source-close quiet" @click="closeMobilePanels">关闭原题</button><details :open="wideScreen||mobileSourceOpen"><summary>查看原题</summary><div class="source-content">
+        <small>{{ snapshot.question.subject }}</small>
+        <PhotoQuestionStem v-if="!isMobile" class="rich-copy source-title" :text="snapshot.question.title" />
+        <div v-else class="rich-copy source-title" v-html="renderRichMarkdown(snapshot.question.title, false, { preserveQuestionNumbers: true })" />
+        <div class="source-options"><div v-for="option in sourceHtml.options" :key="option.label"><strong>{{ option.label }}</strong><div class="rich-copy" v-html="option.html" /></div></div>
+        <WrongQuestionSourceImage :key="id" :wrong-question-id="id" :has-source-image="snapshot.question.hasSourceImage" :diagram="snapshot.question.diagram" :optimize-upload="optimizeOriginalUpload" zoomable @viewer-closed="closeMobileSourceViewer" />
+        <div class="old-answer">我当时的答案<div class="rich-copy" v-html="sourceHtml.answer" /></div>
       </div></details></aside>
       <section class="learning-panel" aria-label="同一教练对话" :inert="mobileSourceOpen">
         <div id="practice-history" v-coach-answers="!isMobile" ref="conversationElement" class="conversation" :class="{ 'coach-reading': !isMobile }" role="log" aria-label="学习对话" @scroll="trackScroll">
@@ -31,19 +33,24 @@
             </LearningMapSteps>
             <CoachAgentContent v-else-if="decodeCoachAgentUi(mapReply?.agentUi)?.presentations.length" :content="mapReply?.content || mapContent" :agent-ui="mapReply?.agentUi" :conversation="`wrong:${id}:${chat.sessionId}`" :disabled="agentUiDisabled" :submit="submitAgentAnswer"><template #text="{ text }"><div v-read-aloud="readAloudBinding(mapReadAloud)" class="rich-copy coach-prose" v-html="renderAgentText(text, mapReply?.status === 'streaming')" /></template></CoachAgentContent>
             <WrongQuestionGeometryDiagram v-if="snapshot.learningMap?.diagram" :diagram="snapshot.learningMap.diagram" /><button v-if="canPrepareMapDiagram" class="secondary" :disabled="busy||drawingMapDiagram" @click="prepareMapDiagram">{{drawingMapDiagram?'正在补绘…':'补绘示意图'}}</button><button v-if="!mapContent&&!busy" class="secondary" @click="prepareMap">查看讲解</button><button v-if="mapReply?.status==='failed'||mapReply?.status==='stopped'" class="quiet" :disabled="busy" @click="prepareMap">继续生成学习地图</button></article>
-          <div class="messages"><article v-for="message in visibleMessages" :key="message.id" class="message" :class="message.role" :data-status="message.status" :data-message-id="message.id"><span v-if="message.role==='assistant'" class="coach-avatar" aria-hidden="true">AI</span><span v-if="message.role==='assistant'" class="speaker">AI 学习教练</span><CoachAgentContent v-if="message.role === 'assistant' && decodeCoachAgentUi(message.agentUi)?.presentations.length" :content="message.content" :agent-ui="message.agentUi" :conversation="`wrong:${id}:${chat.sessionId}`" :disabled="agentUiDisabled || message.stage !== chat.stage" :submit="submitAgentAnswer"><template #text="{ text }"><div class="rich-copy coach-prose" v-read-aloud="readAloudBinding(readAloudMessage(message))" v-html="renderAgentText(text, message.status === 'streaming', message)" /></template></CoachAgentContent><div v-else class="rich-copy" :class="{ 'coach-prose': message.role === 'assistant' }" v-read-aloud="readAloudBinding(readAloudMessage(message))" v-html="messageHtml(message)" /><section v-if="message.role==='assistant'&&message.status==='complete'&&questionFor(message)" class="question-card" aria-label="练习题卡">
- <div class="rich-copy" v-html="renderRichMarkdown(questionFor(message)!.stem)" />
+          <div class="messages">
+            <CoachHistoryRows :rows="visibleMessages" v-slot="{ row: message }">
+              <article class="message" :class="[message.role, { 'question-content': message.role === 'assistant' && message.content.includes('[AI_COACH_QUESTION]') }]" :data-status="message.status" :data-message-id="message.id"><span v-if="message.role==='assistant'" class="coach-avatar" aria-hidden="true">AI</span><span v-if="message.role==='assistant'" class="speaker">AI 学习教练</span><CoachAgentContent v-if="message.role === 'assistant' && decodeCoachAgentUi(message.agentUi)?.presentations.length" :content="message.content" :agent-ui="message.agentUi" :conversation="`wrong:${id}:${chat.sessionId}`" :disabled="agentUiDisabled || message.stage !== chat.stage" :submit="submitAgentAnswer"><template #text="{ text }"><div class="rich-copy coach-prose" v-read-aloud="readAloudBinding(readAloudMessage(message))" v-html="renderAgentText(text, message.status === 'streaming', message)" /></template></CoachAgentContent><div v-else class="rich-copy" :class="{ 'coach-prose': message.role === 'assistant' }" v-read-aloud="readAloudBinding(readAloudMessage(message))" v-html="messageHtml(message)" /><section v-if="message.role==='assistant'&&message.status==='complete'&&questionFor(message)" class="question-card" aria-label="练习题卡">
+ <PhotoQuestionStem v-if="!isMobile" class="rich-copy" :text="questionFor(message)!.stem" />
+ <div v-else class="rich-copy" v-html="renderRichMarkdown(questionFor(message)!.stem)" />
  <CoachQuestionAnswer :question="questionFor(message)!" :model-value="cardAnswer(message)" @update:model-value="cardAnswers[message.id]=$event" :disabled="cardDisabled(message)" @submit="submitCard(message)" />
  <button class="primary" :disabled="cardDisabled(message)||cardAnswerUnchanged(message)||!isAiCoachAnswerComplete(questionFor(message)!,cardAnswer(message))" @click="submitCard(message)">{{busy ? '正在提交…' : '提交答案'}}</button>
  <p v-if="cardReceipt(message)" role="status">{{cardStatus(message)}}</p><p v-else-if="message.stage!==chat.stage">返回{{steps.find(s=>s.phase===message.stage)?.label}}后可继续作答。</p>
 </section>
-<section v-else-if="message.role==='assistant'&&message.status==='complete'&&parseAiCoachOpenTask(message.content)" class="question-card" aria-label="练习题卡">
+<section v-else-if="message.role==='assistant'&&message.status==='complete'&&openTaskFor(message)" class="question-card" aria-label="练习题卡">
   <CoachOpenAnswer :model-value="openCardAnswer(message)" :disabled="openCardDisabled(message)" @update:model-value="cardAnswers[message.id]=$event"><small v-if="pendingImage||hasPendingImage">下方已选解题图片会随本次作答提交，讨论草稿不会提交。</small></CoachOpenAnswer>
   <ElButton class="primary learning-action-button" native-type="button" :disabled="openCardDisabled(message)||(!openCardAnswer(message).trim()&&!pendingImage&&!hasPendingImage)" @click="submitOpenAnswer(message)">{{busy ? '正在提交…' : '提交答案'}}</ElButton>
   <p v-if="openCardReceipt(message)?.verdict==='correct'">已作答，批改见下方对话。</p>
 </section>
-<section v-else-if="message.role==='assistant'&&message.status==='complete'&&message.content.includes('[AI_COACH_QUESTION]')&&!splitAiCoachMessage(message.content).openQuestion" class="question-card" role="status">这道练习暂时没准备好，你可以继续和教练讨论。<ElButton class="quiet learning-action-button" native-type="button" :disabled="busy||waitingForSavedReply||controlling" @click="send('请围绕同一知识目标换一道练习。')">换一道练习</ElButton></section>
-<WrongQuestionSourceImage v-if="message.imageId" :wrong-question-id="id" :coaching-image-id="message.imageId" /><div v-if="message.status==='failed'||message.status==='stopped'" class="incomplete">{{ message.status==='stopped'?'已暂停，内容已保留':'回复未完成，内容已保留' }}<button class="quiet" :disabled="busy" @click="retry(message)">{{message.stage===chat.stage?'重新回复':'返回该步骤重试'}}</button></div></article></div>
+<section v-else-if="message.role==='assistant'&&message.status==='complete'&&message.content.includes('[AI_COACH_QUESTION]')&&!cardContent(message).openQuestion" class="question-card" role="status">这道练习暂时没准备好，你可以继续和教练讨论。<ElButton class="quiet learning-action-button" native-type="button" :disabled="busy||waitingForSavedReply||controlling" @click="send('请围绕同一知识目标换一道练习。')">换一道练习</ElButton></section>
+<WrongQuestionSourceImage v-if="message.imageId" :wrong-question-id="id" :coaching-image-id="message.imageId" /><div v-if="message.status==='failed'||message.status==='stopped'" class="incomplete">{{ message.status==='stopped'?'已暂停，内容已保留':'回复未完成，内容已保留' }}<button v-if="!hasCompletedReply(message)" class="quiet" :disabled="busy" @click="retry(message)">{{message.stage===chat.stage?'重新回复':'返回该步骤重试'}}</button></div></article>
+            </CoachHistoryRows>
+          </div>
           <details v-if="snapshot.messages.length>1"><summary>此前的学习记录</summary><WrongQuestionLearningHistory :wrong-question-id="id" legacy-only /></details>
           <p v-if="busy||waitingForSavedReply" class="thinking" role="status"><span class="reply-pulse" aria-hidden="true">●</span> {{ busy?(hasReply?'教练正在回复…':'教练正在看你的思路…'):'正在恢复回复…' }} {{ busy?elapsedSeconds+' 秒':'' }}</p>
           <p v-if="chat.completion" class="coaching-completed" role="status">本次辅导已结束</p>
@@ -82,7 +89,7 @@ import { desktopMessageHtml, vCoachAnswers } from './coachAnswerLayout'
 import { ElButton, ElMessage } from 'element-plus'
 import ReadAloudOptions from '@/components/ReadAloudOptions.vue'
 import LearningMapSteps from '@/components/student/LearningMapSteps.vue'
-import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import request from '@/api/request'
 import { beginPracticeTiming, trackProductEvent } from '@/modules/product-analytics'
@@ -95,6 +102,8 @@ import { renderRichMarkdown } from '@/utils/richMarkdown'
 import { renderCoachMarkdown } from '@/utils/coachComponents'
 import { useCoachComponents } from '@/composables/useCoachComponents'
 import CoachQuestionAnswer from '@/components/student/CoachQuestionAnswer.vue'
+import PhotoQuestionStem from '@/components/photo-study/PhotoQuestionStem.vue'
+import CoachHistoryRows from './components/CoachHistoryRows.vue'
 import CoachAgentContent from '@/components/student/CoachAgentContent.vue'
 import { decodeCoachAgentUi, hasCoachPractice, applyCoachAgentUpdates, coachUiAnswerText, type CoachAgentUi, type CoachUiSubmission } from '@/modules/coach-agent-ui'
 import CoachOpenAnswer from '@/components/student/CoachOpenAnswer.vue'
@@ -129,6 +138,9 @@ const mapUser=computed(()=>snapshot.value?.conversation.messages.find(m=>m.reque
 const mapReply=computed(()=>mapUser.value?snapshot.value?.conversation.messages.filter(m=>m.replyTo===mapUser.value?.id).at(-1):undefined)
 const allVisibleMessages=computed(()=>chat.value.messages.filter(m=>!mapUser.value||m.id!==mapUser.value.id&&m.replyTo!==mapUser.value.id))
 const isMobile=ref(window.innerWidth<=768),mobileHistoryOpen=ref(false)
+// A desktop side panel can be narrow without losing desktop image handling.
+const desktopPointer = window.matchMedia('(hover: hover) and (pointer: fine)').matches
+const optimizeOriginalUpload = computed(() => !isMobile.value || desktopPointer)
 const mobilePractice=computed(()=>isMobile.value&&snapshot.value?.conversation.stage==='practice')
 const practiceStartIndex=computed(()=>{
  const messages=allVisibleMessages.value
@@ -147,14 +159,86 @@ async function prepareMapSteps(){
 }
 const cardAnswers=ref<Record<string,string>>({})
 const activePracticeQuestion=computed(()=>snapshot.value&&chat.value.stage==='practice'?chat.value.messages.filter(m=>m.role==='assistant'&&m.stage==='practice'&&m.status==='complete'&&m.content.includes('[AI_COACH_QUESTION]')).at(-1):undefined)
-const activeOpenTask=computed(()=>{const message=activePracticeQuestion.value;if(!message)return;const task=parseAiCoachOpenTask(message.content);if(!task||chat.value.practiceSubmissions?.some(r=>r.questionMessageId===message.id&&r.verdict==='correct'))return;return {...task,messageId:message.id}})
-function openCardReceipt(message:Message){const task=parseAiCoachOpenTask(message.content);return task?[...(chat.value.practiceSubmissions||[])].reverse().find(r=>r.questionMessageId===message.id&&r.questionId===task.id&&r.questionType==='open'):undefined}
-function openCardAnswer(message:Message){return cardAnswers.value[message.id]??openCardReceipt(message)?.answer??''}
+const sourceHtml = computed(() => {
+  const question = snapshot.value!.question
+  return {
+    options: (question.options || []).map(option => ({ label: option.label, html: renderRichMarkdown(option.content) })),
+    answer: renderRichMarkdown(question.userAnswer),
+  }
+})
+// Index this conversation only. A streaming reply becomes a card when it settles,
+// so its individual text chunks need not reparse all the saved questions.
+const desktopCards = computed(() => {
+  type Card = ReturnType<typeof splitAiCoachMessage> & {
+    task?: ReturnType<typeof parseAiCoachOpenTask>
+    receipt?: NonNullable<Chat['practiceSubmissions']>[number]
+    draft?: string
+  }
+  const cards = new Map<string, Card>()
+  const latest = new Map<string, Card>()
+  for (const message of chat.value.messages) {
+    if (message.role === 'assistant') {
+      if (message.status === 'streaming' || !message.content.includes('[AI_COACH_QUESTION]')) continue
+      const card: Card = splitAiCoachMessage(message.content)
+      if (card.openQuestion) card.task = parseAiCoachOpenTask(message.content)
+      if (card.question) latest.set(card.question.id, card)
+      cards.set(message.id, card)
+      continue
+    }
+    if (String(message.id).startsWith('local-')) continue
+    const answer = parseAiCoachAnswer(message.content)
+    if (!answer) continue
+    // The last explicit attempt wins. An unbound legacy answer belongs only
+    // to the preceding card with that ID, and only its first attempt counts.
+    const card = answer.questionMessageId ? cards.get(answer.questionMessageId) : latest.get(answer.questionId)
+    if (card?.question?.id !== answer.questionId || card.question.type !== answer.questionType) continue
+    if (answer.questionMessageId || card.draft === undefined) card.draft = answer.answer
+  }
+  for (const receipt of chat.value.practiceSubmissions || []) {
+    const card = cards.get(receipt.questionMessageId)
+    if (!card) continue
+    const matches = receipt.questionType === 'open' ? card.task?.id === receipt.questionId
+      : card.question?.id === receipt.questionId && card.question.type === receipt.questionType
+    if (matches) card.receipt = receipt
+  }
+  return cards
+})
+function cardContent(message: Message): Partial<ReturnType<typeof splitAiCoachMessage>> {
+  return isMobile.value ? splitAiCoachMessage(message.content) : desktopCards.value.get(message.id) || {}
+}
+function openTaskFor(message: Message) {
+  return isMobile.value ? parseAiCoachOpenTask(message.content) : desktopCards.value.get(message.id)?.task
+}
+const activeOpenTask = computed(() => {
+  const message = activePracticeQuestion.value
+  if (!message) return
+  const task = openTaskFor(message)
+  if (!task) return
+  const passed = isMobile.value
+    ? chat.value.practiceSubmissions?.some(r => r.questionMessageId === message.id && r.verdict === 'correct')
+    : openCardReceipt(message)?.verdict === 'correct'
+  if (!passed) return { ...task, messageId: message.id }
+})
+function openCardReceipt(message: Message) {
+  if (!isMobile.value) return desktopCards.value.get(message.id)?.receipt
+  const task = openTaskFor(message)
+  return task && [...(chat.value.practiceSubmissions || [])].reverse().find(r =>
+    r.questionMessageId === message.id && r.questionId === task.id && r.questionType === 'open')
+}
+function openAnswerText(answer: string) {
+  return answer === '我的作答见图片' ? '' : answer
+}
+function openCardAnswer(message: Message) {
+  const receipt = openCardReceipt(message)
+  if (!isMobile.value && receipt?.verdict === 'correct') return openAnswerText(receipt.answer)
+  return cardAnswers.value[message.id] ?? receipt?.answer ?? ''
+}
 function openCardDisabled(message:Message){return activeOpenTask.value?.messageId!==message.id||imageRestoreFailed.value||imagePreparing.value||imageOptimizationFailed.value||busy.value||controlling.value||waitingForSavedReply.value||voiceInputState.value!=='idle'}
 async function submitOpenAnswer(message:Message){const task=activeOpenTask.value;if(!task||openCardDisabled(message))return;const answer=openCardAnswer(message).trim()||(pendingImage.value||hasPendingImage.value?'我的作答见图片':'');if(!answer)return;const content=`我的作答：${answer}\n\n[AI_COACH_ANSWER]${JSON.stringify({questionId:task.id,questionMessageId:task.messageId,questionType:'open',answer})}[/AI_COACH_ANSWER]`;if(answer.length>2000||content.length>4000){error.value='本次作答过长，请缩短后提交。';return}await send(content)}
-function questionFor(message:Message){return splitAiCoachMessage(message.content).question}
-function cardSubmission(message:Message){return findAiCoachSubmission(chat.value.messages,message,chat.value.practiceSubmissions||[])}
-function cardReceipt(message:Message){const question=questionFor(message);return question?[...(chat.value.practiceSubmissions||[])].reverse().find(r=>r.questionMessageId===message.id&&r.questionId===question.id&&r.questionType===question.type):undefined}
+function questionFor(message:Message){return cardContent(message).question}
+function cardReceipt(message:Message){
+ if (!isMobile.value) return desktopCards.value.get(message.id)?.receipt
+ const question=questionFor(message);return question?[...(chat.value.practiceSubmissions||[])].reverse().find(r=>r.questionMessageId===message.id&&r.questionId===question.id&&r.questionType===question.type):undefined}
 function cardPassed(message:Message){return cardReceipt(message)?.verdict==='correct'}
 function cardStatus(message:Message){
  const receipt=cardReceipt(message);if(!receipt)return '';if(receipt.verdict==='correct')return '本次作答已通过，批改见下方对话。'
@@ -162,15 +246,23 @@ function cardStatus(message:Message){
  if(activePracticeQuestion.value?.id!==message.id)return result+'，批改见下方对话。'
  return result+(receipt.verdict==='incorrect'?'，请根据反馈修改答案或理由后再次提交。':'，请根据反馈补充后再次提交。')
 }
-function cardAnswer(message:Message){const saved=cardReceipt(message)?.answer??cardSubmission(message)?.answer;return cardPassed(message)||activePracticeQuestion.value?.id!==message.id?saved??cardAnswers.value[message.id]??findAiCoachSubmission(chat.value.messages,message)?.answer??'':cardAnswers.value[message.id]??saved??findAiCoachSubmission(chat.value.messages,message)?.answer??''}
-function cardAnswerUnchanged(message:Message){const receipt=cardReceipt(message),retry=parseAiCoachAnswer(pendingSend?.message||''),answer=cardAnswer(message).trim();return !!receipt&&!(pendingSend?.stage===message.stage&&retry?.questionMessageId===message.id&&retry.questionId===questionFor(message)?.id&&retry.questionType===questionFor(message)?.type&&retry.answer.trim()===answer)&&answer===receipt.answer.trim()}
-function cardDisabled(message:Message){return imageRestoreFailed.value||!!pendingSend?.imagePending||busy.value||waitingForSavedReply.value||controlling.value||message.stage!==chat.value.stage||activePracticeQuestion.value?.id!==message.id||cardPassed(message)}
+function cardAnswer(message: Message) {
+  const receipt = cardReceipt(message)
+  const draft = cardAnswers.value[message.id]
+  const answer = receipt?.verdict === 'correct' || activePracticeQuestion.value?.id !== message.id
+    ? receipt?.answer ?? draft : draft ?? receipt?.answer
+  if (answer !== undefined) return answer
+  return (isMobile.value ? findAiCoachSubmission(chat.value.messages, message)?.answer
+    : desktopCards.value.get(message.id)?.draft) ?? ''
+}
+function cardAnswerUnchanged(message:Message){const receipt=cardReceipt(message),retry=parseAiCoachAnswer(pendingRequest.value?.message||''),answer=cardAnswer(message).trim();return !!receipt&&!(pendingRequest.value?.stage===message.stage&&retry?.questionMessageId===message.id&&retry.questionId===questionFor(message)?.id&&retry.questionType===questionFor(message)?.type&&retry.answer.trim()===answer)&&answer===receipt.answer.trim()}
+function cardDisabled(message:Message){return imageRestoreFailed.value||!!pendingRequest.value?.imagePending||busy.value||waitingForSavedReply.value||controlling.value||message.stage!==chat.value.stage||activePracticeQuestion.value?.id!==message.id||cardPassed(message)}
 const completionHint=computed(()=>{
   const receipts=chat.value.practiceSubmissions||[]
   if(chat.value.canComplete)return '已有变式作答通过。你可以点「完成本题」结束本次辅导。'
   if(receipts.some(r=>r.verdict==='correct'))return '已保存通过的作答，完成状态尚未确认，请刷新记录后重试。'
   const current=activePracticeQuestion.value
-  if(!current||(!questionFor(current)&&!parseAiCoachOpenTask(current.content))){
+  if(!current||(!questionFor(current)&&!openTaskFor(current))){
     return '先完成并答对一道变式题。请向教练请求一张变式题卡，聊天讨论不能替代正式作答。'
   }
   const receipt=cardReceipt(current)||openCardReceipt(current)
@@ -180,7 +272,7 @@ const completionHint=computed(()=>{
     :'尚未取得整份作答通过的结果，请补充作答后重新提交。'
 })
 async function submitCard(message:Message){const q=questionFor(message),answer=cardAnswer(message).trim();if(!q||!answer||!isAiCoachAnswerComplete(q,answer)||cardDisabled(message)||cardAnswerUnchanged(message))return;const content=buildAiCoachAnswerMessage(q,answer,message.id);if(answer.length>2000||content.length>4000){error.value='题卡答案过长，请缩短答案，详细过程可以在对话框补充。';return}await send(content,undefined,undefined,false)}
-const agentUiDisabled=computed(()=>busy.value||waitingForSavedReply.value||controlling.value||imageRestoreFailed.value||!!pendingSend?.imagePending||voiceInputState.value!=='idle')
+const agentUiDisabled=computed(()=>busy.value||waitingForSavedReply.value||controlling.value||imageRestoreFailed.value||!!pendingRequest.value?.imagePending||voiceInputState.value!=='idle')
 function renderWrongReply(text: string, streaming = false, reply?: Message) {
   const autoLayout = !isMobile.value && (reply?.status === 'complete' || reply?.status === 'streaming') && reply.stage !== 'practice'
     && !reply.content.includes('[AI_COACH_QUESTION]')
@@ -189,7 +281,8 @@ function renderWrongReply(text: string, streaming = false, reply?: Message) {
   return renderCoachMarkdown(text, {
     enabled: components.enabled.value && reply?.stage !== 'practice',
     allowData: reply?.stage === 'review' || reply?.stage === 'explain',
-    streaming, input, autoLayout, fullReply: reply?.agentUi ? reply.content : undefined,
+    streaming, input, autoLayout, agentUi: reply?.agentUi,
+    fullReply: reply?.agentUi ? reply.content : undefined,
   })
 }
 function renderAgentText(text: string, streaming = false, reply?: Message) {
@@ -226,7 +319,7 @@ async function closeMobilePanels(){
  mobileStepsOpen.value=false;mobileSourceOpen.value=false;mobileMoreOpen.value=false
  if(trigger){await nextTick();trigger.focus()}
 }
-function closeMobileSourceViewer(){if(isMobile.value&&mobileSourceOpen.value)void closeMobilePanels()}
+function closeMobileSourceViewer(){if(!optimizeOriginalUpload.value&&mobileSourceOpen.value)void closeMobilePanels()}
 function chooseMobileStage(stage:Phase){mobileStepsOpen.value=false;void navigateStage(stage)}
 function sourceKeydown(event:KeyboardEvent){if(!mobileSourceOpen.value||event.key!=='Tab')return;const items=Array.from(sourceElement.value?.querySelectorAll<HTMLElement>('button:not(:disabled),summary,[tabindex="0"]')||[]).filter(el=>el.getClientRects().length);const first=items[0],last=items.at(-1);if(event.shiftKey&&(document.activeElement===first||document.activeElement===sourceElement.value)){event.preventDefault();last?.focus()}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus()}}
 function resizeViewport(){viewportHeight.value=window.visualViewport?.height||window.innerHeight;isMobile.value=window.innerWidth<=768;if(window.innerWidth>768)closeMobilePanels()}
@@ -287,7 +380,7 @@ const {elapsedSeconds}=useRequestElapsed(busy)
 const sourceElement=ref<HTMLElement|null>(null),conversationElement=ref<HTMLElement|null>(null),composerInput=ref<HTMLTextAreaElement|null>(null),imageInput=ref<HTMLInputElement|null>(null),imagePreview=ref(''),pendingImage=ref<File|null>(null)
 const imagePreparing=ref(false), imageOptimizing=ref(false), imageOptimizationFailed=ref(false), imageRestoreFailed=ref(false)
 const replyStream=createWrongQuestionStream(`${(import.meta.env.VITE_API_BASE_URL||'/api').replace(/\/$/,'')}${base}/action/stream`,
-  async (url, init) => globalThis.fetch(url, { ...init, headers: { ...init?.headers, ...await components.headers() } }), metric=>{
+  async (url, init) => globalThis.fetch(url, { ...init, headers: { ...init?.headers, ...await components.headers(!isMobile.value) } }), metric=>{
  const token=localStorage.getItem('xy-token')||localStorage.getItem('token')||sessionStorage.getItem('xy-token')||''
  void fetch(`${(import.meta.env.VITE_API_BASE_URL||'/api').replace(/\/$/,'')}${base}/latency`,{method:'POST',keepalive:true,headers:{'Content-Type':'application/json',...(token?{Authorization:`Bearer ${token}`}:{})},body:JSON.stringify(metric)}).catch(()=>{})
 })
@@ -295,15 +388,15 @@ let disposed=false,followBottom=true,uploadRequestId='',savedImageId:number|unde
 cardAnswers.value=session.readCards()
 watch(cardAnswers,value=>session.saveCards(value),{deep:true,flush:'sync'})
 type PendingSend={requestId:string;message:string;stage:Phase;imageId?:number;imagePending?:boolean;restoredDraft?:boolean}
-const pendingRevision=ref(0)
-let pendingSend:PendingSend|null=session.pending()
+const pendingRequest = shallowRef<PendingSend | null>(session.pending())
 function keepPending(value:PendingSend|null){
  // Rehydrating an image or retrying the same request must preserve draft ownership.
- if(value && value.restoredDraft===undefined && pendingSend?.requestId===value.requestId
-    && pendingSend.stage===value.stage && pendingSend.message===value.message)value.restoredDraft=pendingSend.restoredDraft
- pendingSend=value;pendingRevision.value++;session.keepPending(value)
+ if(value && value.restoredDraft===undefined && pendingRequest.value?.requestId===value.requestId
+    && pendingRequest.value.stage===value.stage && pendingRequest.value.message===value.message)value.restoredDraft=pendingRequest.value.restoredDraft
+ pendingRequest.value = value
+ session.keepPending(value)
 }
-const hasPendingImage=computed(()=>pendingRevision.value>=0&&!!pendingSend?.imageId)
+const hasPendingImage = computed(() => !!pendingRequest.value?.imageId)
 const waitingForSavedReply=computed(()=>snapshot.value?.conversation.messages.some(m=>m.status==='streaming'))
 function composerDraft(value:string){
  // Structured card answers belong to cardAnswers/PendingSend, not the chat
@@ -311,7 +404,7 @@ function composerDraft(value:string){
  return parseAiCoachAnswer(value)?'':value
 }
 function apply(value:any){
- const unsavedUser=pendingSend&&snapshot.value?chat.value.messages.find(m=>m.role==='user'&&m.id==='local-'+pendingSend!.requestId):undefined
+ const unsavedUser=pendingRequest.value&&snapshot.value?chat.value.messages.find(m=>m.role==='user'&&m.id==='local-'+pendingRequest.value!.requestId):undefined
  const unsavedReply=unsavedUser?chat.value.messages.find(m=>m.role==='assistant'&&m.replyTo===unsavedUser.id&&(m.status==='failed'||m.status==='stopped')):undefined
  const accepted=session.accept((value.data||value) as Snapshot)
  if(!accepted)return
@@ -319,9 +412,29 @@ function apply(value:any){
  // Readback may precede server acceptance. Retain this pending local retry
  // across both manual refresh and polling until a durable request replaces it.
  if(unsavedUser&&unsavedReply&&!chat.value.messages.some(m=>m.role==='user'&&m.requestId===unsavedUser.requestId))chat.value.messages.push(unsavedUser,unsavedReply)
- const savedAnswers=[pendingSend?.message||'',...chat.value.messages.filter(m=>m.role==='user').reverse().map(m=>m.content)]
- for(const content of savedAnswers){const previous=parseAiCoachAnswer(content);if(previous?.questionType!=='open'||!previous.questionMessageId||Object.prototype.hasOwnProperty.call(cardAnswers.value,previous.questionMessageId))continue;const target=chat.value.messages.find(m=>m.id===previous.questionMessageId&&m.role==='assistant');if(target&&parseAiCoachOpenTask(target.content)?.id===previous.questionId)cardAnswers.value[previous.questionMessageId]=previous.answer==='我的作答见图片'?'':previous.answer}
+ restoreOpenAnswers()
  return true
+}
+function restoreOpenAnswers() {
+  // Pending first, then newest saved answers. Never replace a local edit.
+  const answers = [pendingRequest.value?.message || '', ...chat.value.messages
+    .filter(m => m.role === 'user').reverse().map(m => m.content)]
+  let drafts = cardAnswers.value
+  for (const content of answers) {
+    const previous = parseAiCoachAnswer(content)
+    if (previous?.questionType !== 'open' || !previous.questionMessageId) continue
+    const id = previous.questionMessageId
+    if (Object.prototype.hasOwnProperty.call(drafts, id)) continue
+    const task = isMobile.value
+      ? chat.value.messages.find(m => m.id === id && m.role === 'assistant')
+      : undefined
+    const targetId = isMobile.value ? task && parseAiCoachOpenTask(task.content)?.id : desktopCards.value.get(id)?.task?.id
+    if (targetId !== previous.questionId) continue
+    // Commit the desktop batch once. The synchronous draft watcher persists each edit.
+    if (!isMobile.value && drafts === cardAnswers.value) drafts = { ...drafts }
+    drafts[id] = openAnswerText(previous.answer)
+  }
+  if (drafts !== cardAnswers.value) cardAnswers.value = drafts
 }
 async function prepareMapDiagram(){
  if(!canPrepareMapDiagram.value||drawingMapDiagram.value||busy.value)return
@@ -376,8 +489,8 @@ let wakeReading=false, authorized=true
 let activeRequest='', failedSendError='', nextChangeAt=0
 let wakeChecks:{requestId:string;remaining:number}|undefined
 function markDraftEdit(){
- if(pendingSend && pendingSend.stage===snapshot.value?.conversation.stage && pendingSend.restoredDraft!==false)
-  keepPending({...pendingSend,restoredDraft:false})
+ if(pendingRequest.value && pendingRequest.value.stage===snapshot.value?.conversation.stage && pendingRequest.value.restoredDraft!==false)
+  keepPending({...pendingRequest.value,restoredDraft:false})
 }
 let firstReadRetry:ReturnType<typeof setTimeout>|undefined, firstReadFailures=0
 const changeInterval=450
@@ -422,7 +535,7 @@ async function load(silent=false,allowBusy=false){
    const resolved:any=(value as any).data||value
    if(resolved.wrongQuestionId===id&&typeof resolved.sessionId==='string'&&/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(resolved.sessionId)){photoSessionId.value=resolved.sessionId;return}
    if(snapshot.value&&resolved.conversation?.sessionId!==chat.value.sessionId)return
-   const completed=pendingSend && confirmedReply(resolved.conversation,pendingSend) ? pendingSend : null
+   const completed=pendingRequest.value && confirmedReply(resolved.conversation,pendingRequest.value) ? pendingRequest.value : null
    // A wake-up read may overtake a stalled stream. Never replace live deltas with partial history.
    const stalled=busy.value&&!allowBusy
    if(stalled&&(!completed||completed.requestId!==activeRequest))return
@@ -437,10 +550,10 @@ async function load(silent=false,allowBusy=false){
    if(!analyticsOpened){analyticsOpened=true;trackProductEvent('wrong_book','coaching_opened',id)}
    if(!silent||previousStage!==chat.value.stage){
     input.value=composerDraft(session.draft(chat.value.stage,chat.value.drafts[chat.value.stage]??''))
-    if(!input.value&&pendingSend?.stage===chat.value.stage&&pendingSend.restoredDraft!==false
-       &&!changesExercise(pendingSend.message)&&!chat.value.messages.some(m=>m.requestId===pendingSend?.requestId)){
-     input.value=composerDraft(pendingSend.message)
-     if(input.value)keepPending({...pendingSend,restoredDraft:true})
+    if(!input.value&&pendingRequest.value?.stage===chat.value.stage&&pendingRequest.value.restoredDraft!==false
+       &&!changesExercise(pendingRequest.value.message)&&!chat.value.messages.some(m=>m.requestId===pendingRequest.value?.requestId)){
+     input.value=composerDraft(pendingRequest.value.message)
+     if(input.value)keepPending({...pendingRequest.value,restoredDraft:true})
     }
     error.value='';followBottom=true
    }
@@ -466,7 +579,7 @@ async function load(silent=false,allowBusy=false){
 async function refreshProgress(){
  if(disposed||!authorized||photoSessionId.value||loading.value||controlling.value||wakeReading||document.hidden||!navigator.onLine)return
  if(busy.value){
-  if(!wakeChecks||pendingSend?.requestId!==activeRequest||wakeChecks.requestId!==activeRequest||!wakeChecks.remaining)return
+  if(!wakeChecks||pendingRequest.value?.requestId!==activeRequest||wakeChecks.requestId!==activeRequest||!wakeChecks.remaining)return
   wakeChecks.remaining--
  }
  wakeReading=true
@@ -475,7 +588,7 @@ async function refreshProgress(){
 function onWake(){
  if(document.hidden||!navigator.onLine)return
  // Follow only the stream that was active on return, within its 105 s timeout.
- if(busy.value&&pendingSend?.requestId===activeRequest)wakeChecks={requestId:activeRequest,remaining:21}
+ if(busy.value&&pendingRequest.value?.requestId===activeRequest)wakeChecks={requestId:activeRequest,remaining:21}
  void refreshProgress()
 }
 function onPageShow(event:PageTransitionEvent){if(event.persisted)onWake()}
@@ -524,12 +637,20 @@ watch(input,resizeComposer,{flush:'post'})
 function removeSelectedImage(){try{void session.clearIntent();clearImage();keepPending(null);imageRestoreFailed.value=false;error.value=''}catch{error.value='图片重试记录尚未清除，请恢复浏览器本地存储后重试。'}}
 function clearImage(){draftViewer.value?.close();if(imagePreview.value)URL.revokeObjectURL(imagePreview.value);imagePreview.value='';pendingImage.value=null;imageOptimizationFailed.value=false;savedImageId=undefined;uploadRequestId='';if(imageInput.value)imageInput.value.value=''}
 function keydown(event:KeyboardEvent){if(voiceInput.keydown(event,!busy.value&&!waitingForSavedReply.value&&!controlling.value))return;if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();void send()}}
+const completedReplyTargets=computed(()=>{
+ const targets=new Set<string>()
+ for(const m of chat.value.messages)if(m.role==='assistant'&&m.status==='complete'&&m.replyTo)targets.add(m.replyTo)
+ return targets
+})
+function hasCompletedReply(message:Message){
+ return !isMobile.value&&!!message.replyTo&&completedReplyTargets.value.has(message.replyTo)
+}
 async function retry(message:Message){
  const user=chat.value.messages.find(m=>m.id===message.replyTo)
- if(!user)return
- if(user.stage!==chat.value.stage){await navigateStage(user.stage);if(!snapshot.value||chat.value.stage!==user.stage)return}
+ if(!user||hasCompletedReply(message))return
+ if(user.stage!==chat.value.stage){await navigateStage(user.stage);if(!snapshot.value||chat.value.stage!==user.stage||hasCompletedReply(message))return}
  // A disconnect before "accepted" leaves only the optimistic user message, without imageId.
- const pendingImageRetry=pendingSend&&pendingSend.requestId===user.requestId&&(pendingSend.imagePending||pendingSend.imageId)
+ const pendingImageRetry=pendingRequest.value&&pendingRequest.value.requestId===user.requestId&&(pendingRequest.value.imagePending||pendingRequest.value.imageId)
  await send(user.content,user,undefined,user.imageId!==undefined||!!pendingImageRetry,user.agentSubmission)
 }
 async function uploadAttachment(signal:AbortSignal,requestId:string,message:string,stage:Phase){
@@ -546,11 +667,11 @@ async function uploadAttachment(signal:AbortSignal,requestId:string,message:stri
 }
 async function send(quick?:string,replay?:Message,stableRequestId?:string,includeImage=true,agentSubmission?:CoachUiSubmission,entryTiming?:ReturnType<typeof beginPracticeTiming>){
  if(!snapshot.value||busy.value||controlling.value||waitingForSavedReply.value||imagePreparing.value||imageOptimizationFailed.value||imageRestoreFailed.value||voiceInputState.value!=='idle')return
- if(pendingSend?.imagePending&&pendingSend.stage!==chat.value.stage){error.value='请回到原阶段重试待发送图片，或明确移除后继续。';return}
- const text=quick??input.value.trim();if(!text&&includeImage&&!pendingImage.value&&!replay?.imageId&&!(pendingSend?.stage===chat.value.stage&&pendingSend.imageId))return
+ if(pendingRequest.value?.imagePending&&pendingRequest.value.stage!==chat.value.stage){error.value='请回到原阶段重试待发送图片，或明确移除后继续。';return}
+ const text=quick??input.value.trim();if(!text&&includeImage&&!pendingImage.value&&!replay?.imageId&&!(pendingRequest.value?.stage===chat.value.stage&&pendingRequest.value.imageId))return
  if((quick===undefined&&draftTooLong.value)||(!agentSubmission&&text.length>4000))return
  if(!replay&&quick&&changesExercise(quick)){
-  if(pendingSend?.imagePending||pendingSend?.imageId){
+  if(pendingRequest.value?.imagePending||pendingRequest.value?.imageId){
    failedSendError=error.value='上次带图提问尚未确认，请先同步记录或重试原提问。'
    return
   }
@@ -560,13 +681,13 @@ async function send(quick?:string,replay?:Message,stableRequestId?:string,includ
   nextChangeAt=now+changeInterval
   if(repeated)return
  }
- const stage=chat.value.stage,requestId=stableRequestId||replay?.requestId||(quick===mapPrompt?mapRequestId:undefined)||(pendingSend?.message===text&&pendingSend.stage===stage?pendingSend.requestId:crypto.randomUUID())
+ const stage=chat.value.stage,requestId=stableRequestId||replay?.requestId||(quick===mapPrompt?mapRequestId:undefined)||(pendingRequest.value?.message===text&&pendingRequest.value.stage===stage?pendingRequest.value.requestId:crypto.randomUUID())
  activeRequest=requestId
  const previousQuestion=activePracticeQuestion.value?.id
  wakeChecks=undefined
  busy.value=true;hasReply.value=false;error.value='';followBottom=true
  let accepted=false,userId=replay?.id||'local-'+requestId,assistantId='reply-'+requestId
- const retainedDraft=input.value,retainedImageId=includeImage?(replay?.imageId??(pendingSend?.requestId===requestId?pendingSend.imageId:undefined)):undefined
+ const retainedDraft=input.value,retainedImageId=includeImage?(replay?.imageId??(pendingRequest.value?.requestId===requestId?pendingRequest.value.imageId:undefined)):undefined
  if(!agentSubmission)keepPending({requestId,message:text,stage,...(retainedImageId?{imageId:retainedImageId}:includeImage&&pendingImage.value?{imagePending:true}:{})})
  const retainedUser=chat.value.messages.find(m=>m.role==='user'&&m.requestId===requestId)
  const timing = replay || retainedUser ? undefined : entryTiming ?? beginPracticeTiming('wrong_coach')
@@ -579,7 +700,7 @@ async function send(quick?:string,replay?:Message,stableRequestId?:string,includ
  await session.perform(async (signal,publish)=>{
   const cancel=()=>replyStream.cancel();signal.addEventListener('abort',cancel,{once:true})
   try{await scroll();signal.throwIfAborted();return await replyStream.run(async signal=>{
-   let imageId=includeImage?(replay?.imageId??(pendingSend?.requestId===requestId?pendingSend.imageId:undefined)??savedImageId):undefined
+   let imageId=includeImage?(replay?.imageId??(pendingRequest.value?.requestId===requestId?pendingRequest.value.imageId:undefined)??savedImageId):undefined
    if(includeImage&&pendingImage.value&&!imageId)imageId=await uploadAttachment(signal,requestId,text,stage)
    signal.throwIfAborted()
    const body={...session.command('send',agentSubmission?'我的回答已通过卡片提交。':text,{stage,requestId,...(imageId?{imageId}:{})}),agentUiVersion:2,...(agentSubmission?{agentSubmission}:{})}
@@ -608,14 +729,14 @@ async function send(quick?:string,replay?:Message,stableRequestId?:string,includ
      void nextTick(() => { if (!disposed) timing(graded ? 'practice_feedback_ready' : 'practice_question_ready') })
     }
    }
-   if(!agentSubmission&&pendingSend&&pendingSend.requestId===requestId&&confirmedReply(chat.value,pendingSend))finishSend(pendingSend)
+   if(!agentSubmission&&pendingRequest.value&&pendingRequest.value.requestId===requestId&&confirmedReply(chat.value,pendingRequest.value))finishSend(pendingRequest.value)
   },async failed(e){
    const message=chat.value.messages.find(m=>m.id===assistantId)
    if(message)message.status='failed'
    failedSendError=error.value=/NetworkError|Failed to fetch|Load failed|fetch resource/i.test(e.message||'')?'网络连接中断，当前作答已保留，请同步记录后重试。':e.message||'回复未完成，请重试'
    if(!accepted&&!replay&&!agentSubmission&&voiceDraftRevision.value===sentDraftRevision){
     input.value=composerDraft(retainedDraft||(changesExercise(text)?'':text))
-    if(quick===undefined&&input.value&&pendingSend?.requestId===requestId)keepPending({...pendingSend,restoredDraft:true})
+    if(quick===undefined&&input.value&&pendingRequest.value?.requestId===requestId)keepPending({...pendingRequest.value,restoredDraft:true})
    }
    await load(true,true)
   },async settled(){
@@ -625,13 +746,13 @@ async function send(quick?:string,replay?:Message,stableRequestId?:string,includ
   }})
 }
 async function restoreAttachment(){
- try{const intent=await session.restoreIntent();if(disposed)return;if(intent?.body instanceof FormData){const form=intent.body,file=form.get('file');if(!(file instanceof File))throw new Error('待发送图片记录不完整，请重新选择图片。');pendingImage.value=file;imagePreview.value=URL.createObjectURL(file);uploadRequestId=String(form.get('requestId')||'');keepPending({requestId:String(form.get('sendRequestId')||''),stage:String(form.get('stage')) as Phase,message:String(form.get('message')||''),imagePending:true});if(!uploadRequestId||!pendingSend?.requestId)throw new Error('待发送图片记录不完整，请重新选择图片。')}
+ try{const intent=await session.restoreIntent();if(disposed)return;if(intent?.body instanceof FormData){const form=intent.body,file=form.get('file');if(!(file instanceof File))throw new Error('待发送图片记录不完整，请重新选择图片。');pendingImage.value=file;imagePreview.value=URL.createObjectURL(file);uploadRequestId=String(form.get('requestId')||'');keepPending({requestId:String(form.get('sendRequestId')||''),stage:String(form.get('stage')) as Phase,message:String(form.get('message')||''),imagePending:true});if(!uploadRequestId||!pendingRequest.value?.requestId)throw new Error('待发送图片记录不完整，请重新选择图片。')}
  else if(intent?.path==='/action'&&intent.body?.imageId){keepPending({requestId:intent.body.requestId,stage:intent.body.stage,message:intent.body.message,imageId:intent.body.imageId});savedImageId=intent.body.imageId}
- else if(pendingSend?.imagePending)throw new Error('待发送图片尚未保存，已停止重试。请重新选择图片，或明确放弃后继续。')
+ else if(pendingRequest.value?.imagePending)throw new Error('待发送图片尚未保存，已停止重试。请重新选择图片，或明确放弃后继续。')
  }catch(cause){if(!disposed){imageRestoreFailed.value=true;error.value=cause instanceof Error?cause.message:'待发送图片暂时无法恢复，请重新选择图片。'}}
 }
 onMounted(async()=>{window.visualViewport?.addEventListener('resize',resizeViewport);window.addEventListener('resize',resizeViewport);await restoreAttachment();if(disposed)return;await load();if(disposed)return
- if(snapshot.value&&!pendingSend&&!imageRestoreFailed.value&&chat.value.stage==='guide'&&!mapReply.value&&!mapContent.value)void prepareMap()
+ if(snapshot.value&&!pendingRequest.value&&!imageRestoreFailed.value&&chat.value.stage==='guide'&&!mapReply.value&&!mapContent.value)void prepareMap()
  window.addEventListener('online',onWake)
  window.addEventListener('pageshow',onPageShow)
  document.addEventListener('visibilitychange',onWake)
@@ -658,7 +779,11 @@ onUnmounted(()=>{
  .composer:has(> .map-composer-actions:not(:empty)) > .quick-actions { grid-column:2; }
  .composer:has(> .map-composer-actions:not(:empty)) > .stage-continue { grid-column:3; }
 }
+@media (min-width: 769px) {
+  .source-panel .source-options, .source-panel :deep(.file-label) { grid-template-columns: minmax(0, 1fr); }
+}
 </style>
 <style scoped src="./QuestionLearningTheme.css" />
+<style scoped src="./wrongQuestionContent.css" />
 <style scoped src="./coachProse.css" />
 <style scoped src="./coachAnswerLayout.css" />

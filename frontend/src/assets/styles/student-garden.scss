@@ -349,6 +349,24 @@
   [data-student-garden] .report-page .report-section { padding: 18px; }
 }
 
+@media (min-width: 769px) {
+  // The first route loads after the global background. Keep the empty student shell neutral.
+  #app[data-student-entry]:empty { background-color: #fff; }
+
+  [data-student-garden][data-student-style="smart-blue"] {
+    --gradient-panel-hero: linear-gradient(115deg, #eef5ff, #fff 65%);
+    --color-text-secondary: #53667c;
+    .today-learning .button-primary { background: var(--color-primary); color: white; }
+    .today-learning .button-primary:hover:not(:disabled) { background: var(--color-primary-dark); }
+    .student-global-search svg { color: var(--color-text-secondary); }
+    .student-global-search input::placeholder { color: var(--color-text-secondary); }
+    .nav-item:hover:not(.router-link-active) { background: var(--color-bg-secondary); }
+    .profile-page .profile-leaves { display: none; }
+    .profile-page .account-facts dd { color: var(--color-text-regular); }
+    .profile-page .security-card summary { color: var(--color-text-primary); }
+  }
+}
+
 // The blue style intentionally keeps content and layout intact. These overrides
 // cover the remaining garden-specific surfaces that predate semantic tokens.
 [data-student-garden][data-student-style="smart-blue"] {
@@ -442,6 +460,31 @@
   .ordinary-history .conversation-item.active .conv-title { color:#0d47a1; }
   .chat-main { background:radial-gradient(circle at 104% 6%, #e2f0ff 0, #f1f7ff 130px, transparent 131px), #f8fbff; }
   .chat-main::before { filter:hue-rotate(145deg) saturate(.78); }
+
+  .ai-teacher-page .pdf-enabled {
+    // The desktop coach workspace defines garden colors on its own root.
+    --color-text-primary:var(--workspace-ink);
+    --color-text-regular:#40566f;
+    --color-text-secondary:var(--workspace-muted);
+    --color-brand-ink:#162d4a;
+    --color-border:var(--workspace-line);
+    --color-border-light:#e5edf6;
+
+    .source-label, .source-open { color:var(--workspace-green); }
+    .conversation-sidebar :is(.project-list-heading, .project-empty, .project-session-count, .conv-time, .conv-icon, .folder-icon) { color:var(--workspace-muted); }
+    .conversation-sidebar :is(.create-project-button, .row-menu, .history-section-toggle) { color:var(--workspace-muted); }
+    .conversation-sidebar :is(.project-title, .project-conversation, .conv-title) { color:var(--workspace-ink); }
+    .conversation-sidebar :is(.project-row:hover, .project-session-row:hover, .conversation-item:hover, .project-conversation.active) { background:var(--workspace-tint); }
+    .conversation-sidebar .active :is(.conv-title, .project-title, .conv-icon) { color:var(--coach-accent-strong); }
+    .composer-toolbar .model-selector { background:var(--workspace-tint); color:var(--coach-accent); }
+    .composer-toolbar :is(.add-materials, .model-selector):hover { background:#deedff; }
+    .opening-turn .msg-avatar { background:var(--workspace-tint); color:var(--coach-accent); border-color:var(--workspace-line); }
+    .ai-coach-question-card { border-color:var(--color-border); background:var(--color-primary-bg); }
+    .ai-coach-question-card > strong { color:var(--color-text-primary); }
+    .ai-coach-question-card > small { color:var(--color-text-regular); }
+    .ai-coach-submit { border-color:var(--color-primary); background:var(--color-primary); }
+    .ai-coach-submit:hover:not(:disabled) { border-color:var(--color-primary-dark); background:var(--color-primary-dark); }
+  }
 
   // Both desktop coaches opt in on the reading surface only.
   .coach-reading .messages-area[data-reading-history] + .input-area {

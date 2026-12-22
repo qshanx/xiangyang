@@ -79,7 +79,7 @@
     <div v-else class="book-workspace" :class="{ 'mobile-detail': mobileDetail && selected, 'browsing': !selected }">
       <aside v-show="!selected" ref="questionList" class="question-list" :aria-label="reviewDueOnly ? '待回顾错题' : filterStatus === 'saved' ? '收藏题目录' : '错题目录'" :data-testid="reviewDueOnly && !scheduledReview ? 'wrong-question-review-due-list' : undefined">
         <div v-if="reviewDueOnly && !filteredList.length" class="list-empty" role="status">暂无到期错题</div>
-        <div v-else-if="!filteredList.length && !filteredSaved.length && !missingCollectedQuestions" class="list-empty"><h3>{{ (wrongList.length || savedQuestions.length) ? '没有符合条件的题目' : '还没有收录错题' }}</h3><p>{{ filterStatus === 'pending' && savedQuestions.length ? '已录入的收藏题可在「收藏题」中查看。' : (wrongList.length || savedQuestions.length) ? '试试其他错题本、学科或状态。' : '录入题目后，会显示在这里。' }}</p><button v-if="!wrongList.length || notebookFilter" type="button" class="primary" @click="openCapture">录入错题</button></div>
+        <div v-else-if="!filteredList.length && !filteredSaved.length && !missingCollectedQuestions && !incompleteSavedList" class="list-empty"><h3>{{ (wrongList.length || savedQuestions.length) ? '没有符合条件的题目' : '还没有收录错题' }}</h3><p>{{ filterStatus === 'pending' && savedQuestions.length ? '已录入的收藏题可在「收藏题」中查看。' : (wrongList.length || savedQuestions.length) ? '试试其他错题本、学科或状态。' : '录入题目后，会显示在这里。' }}</p><button v-if="!wrongList.length || notebookFilter" type="button" class="primary" @click="openCapture">录入错题</button></div>
         <component
           :is="!archiveMode && question.reviewSchedule?.next ? 'article' : 'button'"
           v-for="question in pageQuestions" :key="question.id"
@@ -98,10 +98,10 @@
             <span>累计错 {{ question.errorOccurrenceCount }} 次</span>
           </div>
           <div class="card-preview" :class="{ 'with-image': !isPreview && question.hasSourceImage }">
-            <div v-if="question.title.trim() && question.title !== '上传的原题（请查看图片）'" class="card-stem rich-copy" v-html="renderRichMarkdown(mobileViewport || question.hasSourceImage ? question.title : photoCardDisplayTitle(question.title, question.options))" />
+            <div v-if="question.title.trim() && question.title !== '上传的原题（请查看图片）'" class="card-stem rich-copy" v-html="renderListMarkdown(mobileViewport || question.hasSourceImage ? question.title : photoCardDisplayTitle(question.title, question.options))" />
             <WrongQuestionThumbnail v-if="!isPreview && question.hasSourceImage" :wrong-question-id="question.id" />
             <template v-else>
-              <div v-for="option in question.options" :key="option.label" class="card-option"><span>{{ option.label }}.</span><span class="rich-copy" v-html="renderRichMarkdown(option.content)" /></div>
+              <div v-for="option in question.options" :key="option.label" class="card-option"><span>{{ option.label }}.</span><span class="rich-copy" v-html="renderListMarkdown(option.content)" /></div>
               <span v-if="!question.title.trim()" class="card-missing">题目内容暂缺</span>
             </template>
           </div>
@@ -115,19 +115,21 @@
             </div>
           </div>
         </component>
-        <section v-if="!archiveMode && (pageSaved.length || savedError)" class="saved-question-section" aria-label="收藏题">
+        <section v-if="!archiveMode && (pageSaved.length || incompleteSavedList || (mobileViewport && savedError))" class="saved-question-section" aria-label="收藏题">
           <h3>收藏题</h3>
-          <p v-if="savedError" role="alert">{{ savedError }} <button type="button" @click="loadSavedQuestions">重试</button></p>
+          <p v-if="incompleteSavedList && savedLoading" role="status">正在读取收藏题…</p>
+          <p v-else-if="savedError" role="alert">{{ savedError }} <button type="button" @click="loadSavedQuestions()">重试</button></p>
           <component :is="mobileViewport ? 'article' : 'button'" v-for="item in pageSaved" :key="item.id" class="question-row" :type="mobileViewport ? undefined : 'button'" @click="!mobileViewport && openSavedDetail(item.id)">
             <div class="card-meta"><span>{{ item.card.subject || '未分类' }}</span><span class="card-status">收藏题 · {{ item.assessment.verdict === 'correct' ? '答对' : item.assessment.verdict === 'wrong' ? '答错' : '待判断' }}</span></div>
-            <div class="card-stem rich-copy" v-html="renderRichMarkdown(mobileViewport ? item.card.title : photoCardDisplayTitle(item.card.title, item.card.options))" />
-            <div v-for="option in item.card.options" :key="option.label" class="card-option"><span>{{ option.label }}.</span><span class="rich-copy" v-html="renderRichMarkdown(option.content)" /></div>
+            <div class="card-stem rich-copy" v-html="renderListMarkdown(mobileViewport ? item.card.title : photoCardDisplayTitle(item.card.title, item.card.options))" />
+            <div v-for="option in item.card.options" :key="option.label" class="card-option"><span>{{ option.label }}.</span><span class="rich-copy" v-html="renderListMarkdown(option.content)" /></div>
             <button v-if="mobileViewport" type="button" class="primary" :disabled="!!savedBusy" @click="learnSavedQuestion(item)">{{ savedBusy === item.id ? '正在打开…' : item.sessionId ? '继续 AI 辅导' : '跟 AI 教练学习' }}</button>
           </component>
         </section>
         <nav v-if="paginateDesktop && pageCount > 1" class="book-pagination" aria-label="错题分页">
           <button type="button" class="quiet" :disabled="currentPage <= 1 || archiving || submitting" @click="changePage(currentPage - 1)">上一页</button>
-          <span aria-live="polite">第 {{ currentPage }} / {{ pageCount }} 页 · 共 {{ pageItemCount }} 题</span>
+          <span v-if="incompleteSavedList" aria-live="polite">第 {{ currentPage }} 页 · 仅显示已读取的题目</span>
+          <span v-else aria-live="polite">第 {{ currentPage }} / {{ pageCount }} 页 · 共 {{ pageItemCount }} 题</span>
           <button type="button" class="quiet" :disabled="currentPage >= pageCount || archiving || submitting" @click="changePage(currentPage + 1)">下一页</button>
         </nav>
       </aside>
@@ -216,7 +218,7 @@
     </template>
   </div>
   <NotebookCreateDialog :open="createNotebookOpen" @close="createNotebookOpen = false; createArchiveIds = []" @created="notebookCreated" />
-  <el-drawer v-if="!scheduledReview" :model-value="!!viewedQuestion || !!viewedSavedQuestion" direction="rtl" title="错题详情" class="notebook-detail-drawer" size="min(640px, 100vw)" append-to-body :show-close="false" :before-close="closeQuestionDetail">
+  <el-drawer v-if="!scheduledReview" :model-value="!!viewedQuestion || !!viewedSavedQuestion" direction="rtl" title="错题详情" class="notebook-detail-drawer" size="min(640px, 100vw)" append-to-body :show-close="false" :before-close="closeQuestionDetail" @open="keepCompletionVisible">
     <template #header>
       <div v-if="mobileViewport" class="notebook-detail-header" @keydown.esc="closeDetailMore">
         <button type="button" class="quiet notebook-detail-back mobile-back-icon" aria-label="关闭错题详情" @click="closeQuestionDetail">← 错题本</button>
@@ -234,8 +236,8 @@
       </div>
       <div v-else class="desktop-drawer-header"><strong>题目</strong><button type="button" class="quiet notebook-detail-back" aria-label="关闭错题详情" @click="closeQuestionDetail">×</button></div>
     </template>
-    <section v-if="!mobileViewport && desktopDrawerQuestion" aria-label="查看错题" class="notebook-question-detail desktop-drawer-question">
-      <div class="rich-copy" v-html="renderRichMarkdown(desktopDrawerQuestion.title && desktopDrawerQuestion.title !== '上传的原题（请查看图片）' ? photoCardDisplayTitle(desktopDrawerQuestion.title, desktopDrawerQuestion.options) : '暂未识别出题面')" />
+    <section v-if="!mobileViewport && desktopDrawerQuestion" aria-label="查看错题" class="notebook-question-detail desktop-drawer-question question-content">
+      <PhotoQuestionStem class="rich-copy" :text="desktopDrawerQuestion.title && desktopDrawerQuestion.title !== '上传的原题（请查看图片）' ? photoCardDisplayTitle(desktopDrawerQuestion.title, desktopDrawerQuestion.options) : '暂未识别出题面'" />
       <div v-for="option in desktopDrawerQuestion.options" :key="option.label" class="desktop-drawer-option"><strong>{{ option.label }}.</strong><div class="rich-copy" v-html="renderRichMarkdown(option.content)" /></div>
       <details v-if="reflectionRange && viewedQuestion && (viewedQuestion.analysis || viewedQuestion.correctAnswer)" class="detail-fold notebook-analysis" aria-label="答案解析"><summary>答案解析</summary><div v-if="viewedQuestion.correctAnswer" class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.correctAnswer)" /><div v-if="viewedQuestion.analysis" class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.analysis)" /></details>
     </section>
@@ -256,8 +258,8 @@
     </section>
     <template #footer>
       <template v-if="!mobileViewport && desktopDrawerQuestion">
-        <p v-if="viewedSavedQuestion && savedError" role="alert">{{ savedError }}</p>
-        <button type="button" class="primary notebook-learn" data-testid="learn-question" :disabled="!!savedBusy" @click="viewedSavedQuestion ? learnSavedQuestion(viewedSavedQuestion) : learnViewedQuestion()">跟着学习</button>
+        <p v-if="viewedSavedQuestion && failedSavedOpen === viewedSavedQuestion.id" role="alert">{{ savedOpenMessage }}</p>
+        <button type="button" class="primary notebook-learn" data-testid="learn-question" :disabled="openingViewedSaved" :aria-busy="openingViewedSaved" @click="viewedSavedQuestion ? learnSavedQuestion(viewedSavedQuestion) : learnViewedQuestion()">{{ openingViewedSaved ? '正在打开…' : '跟着学习' }}</button>
       </template>
       <template v-else-if="mobileViewport"><button v-if="viewedQuestion" type="button" class="primary notebook-learn" data-testid="learn-question" @click="learnViewedQuestion">{{ isPreview ? '登录后学习' : viewedQuestion.coachingStarted ? '继续学习' : '跟 AI 教练学习' }}</button></template>
     </template>
@@ -268,9 +270,10 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { isAxiosError } from 'axios'
-import { ElButton, ElSelect, ElOption, ElOptionGroup, ElMessage, type SelectInstance } from 'element-plus'
+import { ElButton, ElSelect, ElOption, ElOptionGroup, ElMessage, useZIndex, type SelectInstance } from 'element-plus'
 import { Camera, Reading } from '@element-plus/icons-vue'
 import { photoCardDisplayTitle } from '@/modules/photo-study-display'
+import PhotoQuestionStem from '@/components/photo-study/PhotoQuestionStem.vue'
 import { wrongQuestionCoachRoute } from '@/modules/wrong-question-coach-route'
 import WrongQuestionSourceImage from './components/WrongQuestionSourceImage.vue'
 import WrongQuestionThumbnail from './components/WrongQuestionThumbnail.vue'
@@ -312,7 +315,11 @@ const reviewReturnLabel = computed(() => reflectionRange.value ? '返回复盘' 
   : scheduledReview.value && route.query.from === 'home' ? '返回首页' : '返回列表')
 const wrongList = ref<WrongQuestionItem[]>([])
 const savedQuestions = ref<PhotoSavedQuestion[]>([])
-const savedError = ref(''), savedBusy = ref<string | null>(null)
+const savedError = ref('')
+const openingSaved = ref(new Set<string>())
+const savedBusy = computed(() => openingSaved.value.values().next().value)
+const savedLoading = ref(false), failedSavedOpen = ref<string | null>(null)
+const savedOpenMessage = '辅导暂时无法打开，请重试。'
 // These return markers request a read check; only the authenticated list owns
 // the question and subject facts, never the URL or recognition draft.
 const collectedQuestionIds = ref(typeof route.query.collected === 'string' ? route.query.collected.split(',').map(Number).filter(id => Number.isSafeInteger(id) && id > 0) : [])
@@ -444,6 +451,13 @@ function updateKnowledgeTags(id: number, value: { labels: string[]; status: 'mat
 }
 const moveTarget = ref(''), moving = ref(false), moveError = ref(''), detailMoreOpen = ref(false)
 const mobileViewport = ref(window.matchMedia('(max-width: 768px)').matches)
+const { nextZIndex } = useZIndex()
+function keepCompletionVisible() {
+  if (mobileViewport.value) return
+  // Returning can restore the drawer after the success message has already mounted.
+  const feedback = document.querySelector<HTMLElement>('[data-student-garden] .coaching-completion-feedback')
+  if (feedback) feedback.style.zIndex = String(nextZIndex())
+}
 const detailMoreTrigger = ref<HTMLButtonElement>()
 function updateMobileViewport() { mobileViewport.value = window.matchMedia('(max-width: 768px)').matches; detailMoreOpen.value = false }
 function closeDetailMore(event: KeyboardEvent) {
@@ -491,21 +505,47 @@ const mobileBookGroups = computed(() => [
   { label: '', books: mobileBooks.value.filter(book => book.subject !== undefined || book.key === 'all') },
   { label: '个人错题本（手动整理）', books: mobileBooks.value.filter(book => book.id !== undefined || book.key === 'unfiled').map(book => book.key === 'unfiled' ? { ...book, label: '未加入个人本' } : book) },
 ].filter(group => group.books.length))
-const filteredSaved = computed(() => reviewDueOnly.value || (filterStatus.value !== 'saved' && filterStatus.value !== 'all') || knowledgePointFilter.value ? [] : savedQuestions.value.filter(item => (!filterSubject.value || (item.card.subject || '未分类') === filterSubject.value) && (!notebookFilter.value || (notebookFilter.value === 'unfiled' ? item.notebookId == null : String(item.notebookId) === notebookFilter.value))))
-async function loadSavedQuestions() {
+const savedInBook = computed(() => savedQuestions.value.filter(item =>
+  (!filterSubject.value || (item.card.subject || '未分类') === filterSubject.value)
+  && (!notebookFilter.value || (notebookFilter.value === 'unfiled' ? item.notebookId == null : String(item.notebookId) === notebookFilter.value))))
+const filteredSaved = computed(() => reviewDueOnly.value || (filterStatus.value !== 'saved' && filterStatus.value !== 'all') || knowledgePointFilter.value ? [] : savedInBook.value)
+let savedReadRun = 0
+async function loadSavedQuestions(stillViewing?: () => boolean) {
   if (isPreview.value) return
-  const epoch = captureSessionEpoch()
-  try { const items = await photoStudyApi.favorites(); if (current(epoch)) { savedQuestions.value = items.filter(item => !!item.card && !!item.assessment); savedError.value = '' } }
-  catch { if (current(epoch)) savedError.value = '收藏题暂时没有加载出来。' }
+  const epoch = captureSessionEpoch(), run = ++savedReadRun
+  // 桌面列表重试时仍能打开已读取的题，辅导失败后的新回读优先。
+  const ownsRead = () => current(epoch) && (mobileViewport.value || run === savedReadRun)
+  savedLoading.value = true
+  try {
+    const items = await photoStudyApi.favorites()
+    if (!ownsRead() || (stillViewing && !stillViewing())) return
+    savedQuestions.value = items.filter(item => !!item.card && !!item.assessment)
+    savedError.value = ''
+  } catch { if (ownsRead() && (!stillViewing || stillViewing())) savedError.value = '收藏题暂时没有加载出来。' }
+  finally { if (ownsRead()) savedLoading.value = false }
 }
 async function learnSavedQuestion(item: PhotoSavedQuestion) {
-  if (savedBusy.value) return
-  const epoch = captureSessionEpoch(); savedBusy.value = item.id; savedError.value = ''
+  const mobile = mobileViewport.value
+  if (mobile ? savedBusy.value : openingSaved.value.has(item.id)) return
+  const epoch = captureSessionEpoch(), origin = router.currentRoute.value
+  // Closing and reopening even the same question is a different navigation.
+  const stillViewing = () => current(epoch) && (mobile ||
+    (router.currentRoute.value === origin && viewedSavedQuestion.value?.id === item.id))
+  openingSaved.value.add(item.id)
+  failedSavedOpen.value = null
+  if (mobile) savedError.value = ''
   try {
     const sessionId = item.sessionId || (await photoStudyApi.teacher(item.id, { requestId: crypto.randomUUID(), expectedRevision: item.revision, expectedBatchRevision: item.batchRevision })).sessionId
-    if (current(epoch)) await router.push({ name: 'StudentPhotoSessionCoach', params: { sessionId }, query: { returnTo: route.fullPath, candidate: item.id } })
-  } catch { if (current(epoch)) { await loadSavedQuestions(); if (current(epoch)) savedError.value = '辅导暂时无法打开，请重试。' } }
-  finally { savedBusy.value = null }
+    // A late success can be reused on the next explicit click, only on the original list item.
+    if (!mobile && current(epoch) && !item.sessionId && savedQuestions.value.includes(item)) item.sessionId = sessionId
+    if (stillViewing()) await router.push({ name: 'StudentPhotoSessionCoach', params: { sessionId }, query: { returnTo: route.fullPath, candidate: item.id } })
+  } catch {
+    if (!stillViewing()) return
+    await loadSavedQuestions(stillViewing)
+    if (!stillViewing()) return
+    if (mobile) savedError.value = savedOpenMessage
+    else failedSavedOpen.value = item.id
+  } finally { if (current(epoch)) openingSaved.value.delete(item.id) }
 }
 const questionsInBook = computed(() => wrongList.value.filter(q => (!filterSubject.value || (q.subject || '未分类') === filterSubject.value)
   && (!notebookFilter.value || (notebookFilter.value === 'unfiled' ? q.notebookId == null : String(q.notebookId) === notebookFilter.value))))
@@ -527,6 +567,11 @@ const filteredList = computed(() => {
 const questionList = ref<HTMLElement | null>(null)
 const pageSize = 24
 const paginateDesktop = computed(() => !mobileViewport.value && !isPreview.value && !reviewDueOnly.value)
+function savedCountUnknown(status: Status) {
+  return paginateDesktop.value && (savedLoading.value || !!savedError.value)
+    && (status === 'saved' || (status === 'all' && !knowledgePointFilter.value))
+}
+const incompleteSavedList = computed(() => !archiveMode.value && savedCountUnknown(filterStatus.value))
 const pageItemCount = computed(() => filteredList.value.length + (archiveMode.value ? 0 : filteredSaved.value.length))
 const pageCount = computed(() => Math.max(1, Math.ceil(pageItemCount.value / pageSize)))
 const currentPage = computed(() => {
@@ -543,15 +588,28 @@ const pageSaved = computed(() => {
   const start = pageStart.value - filteredList.value.length
   return filteredSaved.value.slice(Math.max(0, start), Math.max(0, start + pageSize))
 })
+// Opening a drawer changes the route but leaves the same 24 previews in view.
+// Keep only this page's rendered sources, never an answer or a student ID.
+const listMarkdown = new Map<string, string>()
+watch([pageQuestions, pageSaved], () => listMarkdown.clear())
+function renderListMarkdown(source: string) {
+  if (!paginateDesktop.value) return renderRichMarkdown(source)
+  const html = listMarkdown.get(source)
+  if (html !== undefined) return html
+  const rendered = renderRichMarkdown(source)
+  listMarkdown.set(source, rendered)
+  return rendered
+}
 async function changePage(page: number) {
   if (page < 1 || page > pageCount.value || submitting.value || archiving.value) return
   const failure = await router.replace({ query: { ...route.query, page: page === 1 ? undefined : String(page) } })
   if (!failure) questionList.value?.scrollIntoView({ block: 'start' })
 }
 const viewedSavedQuestion = computed(() => mobileViewport.value ? undefined : savedQuestions.value.find(item => 'saved:' + item.id === route.query.detail))
+const openingViewedSaved = computed(() => !!viewedSavedQuestion.value && openingSaved.value.has(viewedSavedQuestion.value.id))
 const desktopDrawerQuestion = computed(() => viewedSavedQuestion.value?.card || viewedQuestion.value)
 function openSavedDetail(id: string) {
-  savedError.value = ''
+  failedSavedOpen.value = null
   void router.push({ query: { ...route.query, detail: 'saved:' + id } })
 }
 const selected = computed(() => wrongList.value.find(q => q.id === selectedId.value))
@@ -604,7 +662,13 @@ function unwrap(value: unknown): unknown {
   return typeof value === 'object' && value !== null && 'data' in value ? value.data : value
 }
 function current(epoch: number) { return !disposed && isSessionEpochCurrent(epoch) }
-function statusCount(status: Status): number { if (status === 'saved') return savedQuestions.value.filter(item => (!filterSubject.value || (item.card.subject || '未分类') === filterSubject.value) && (!notebookFilter.value || (notebookFilter.value === 'unfiled' ? item.notebookId == null : String(item.notebookId) === notebookFilter.value))).length; return matchingQuestions.value.filter(q => status === 'all' || q.isResolved === (status === 'resolved')).length + (status === 'all' && !knowledgePointFilter.value ? statusCount('saved') : 0) }
+const statusCounts = computed(() => {
+  const total = matchingQuestions.value.length
+  const resolved = matchingQuestions.value.filter(question => question.isResolved).length
+  const saved = savedInBook.value.length
+  return { pending: total - resolved, resolved, saved, all: total + (knowledgePointFilter.value ? 0 : saved) }
+})
+function statusCount(status: Status) { return savedCountUnknown(status) ? '—' : statusCounts.value[status] }
 function formatDate(value: string) {
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' })
@@ -966,7 +1030,8 @@ const unsubscribe = subscribeSessionEpoch(() => {
   sources.value = []; sourcesOpen.value = false; sourcesError.value = ''
   submitting.value = false
   selectQuestion(null)
-  wrongList.value = []; savedQuestions.value = []; savedError.value = ''; savedBusy.value = null
+  wrongList.value = []; savedQuestions.value = []; savedError.value = ''; openingSaved.value.clear()
+  savedLoading.value = false; failedSavedOpen.value = null
   loadState.value = 'loading'
 })
 watch([reflectionRange, scheduledReview], ([range, active], previous) => {
@@ -1179,6 +1244,11 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .browsing .list-empty { grid-column:1 / -1; }
   .browsing .saved-question-section { grid-column:1 / -1; display:grid; grid-template-columns:subgrid; }
   .saved-question-section > :is(h3, p) { grid-column:1 / -1; margin:0; }
+  /* Leave both ends of the 640px drawer header free for its title and close button. */
+  :global(body:has(.notebook-detail-drawer.open) .el-message.coaching-completion-feedback) {
+    left:calc(100% - 320px);
+    max-width:460px;
+  }
   .desktop-drawer-header { width:100%; display:flex; align-items:center; justify-content:space-between; }
   .desktop-drawer-header strong { font-size:18px; }
   .desktop-drawer-header button { min-width:44px; font-size:22px; }
@@ -1314,3 +1384,4 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .question-row .card-knowledge-tags > span { padding:3px 6px; font-size:11px; line-height:18px; }
 }
 </style>
+<style scoped src="./wrongQuestionContent.css" />

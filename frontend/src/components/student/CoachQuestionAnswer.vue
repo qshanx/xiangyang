@@ -4,7 +4,7 @@
     <div v-else class="blank-fields">
       <label v-for="(blank, index) in blanks" :key="blank.id">
         <span>{{ blank.label || (blanks.length > 1 ? `第${index + 1}空` : '答案') }}</span>
-        <ElInput :model-value="parts.values[index]" :aria-label="blanks.length === 1 ? '题卡答案' : `题卡第${index + 1}空`" :placeholder="blank.placeholder || '请输入答案'" maxlength="500" :disabled="disabled" @update:model-value="setValue(index, $event)" @keydown.enter.prevent="$emit('submit')" />
+        <ElInput :model-value="parts.values[index]" :aria-label="blanks.length === 1 ? '题卡答案' : `题卡第${index + 1}空`" :placeholder="blank.placeholder || '请输入答案'" maxlength="500" :disabled="disabled" @update:model-value="setValue(index, $event)" @keydown.enter="submitOnEnter" />
       </label>
     </div>
     <label v-if="question.requireReason" class="reason-field"><span>说明理由</span><ElInput type="textarea" :model-value="parts.reason" aria-label="题卡理由" :rows="2" maxlength="1000" :disabled="disabled" @update:model-value="setReason($event)" /></label>
@@ -22,6 +22,14 @@ const emit = defineEmits<{ 'update:modelValue': [value: string]; submit: [] }>()
 const parts = computed(() => aiCoachAnswerParts(props.question, props.modelValue || ''))
 const blanks = computed(() => props.question.type === 'fill_blank' ? props.question.blanks || [{ id: 'answer', placeholder: props.question.placeholder }] : [])
 const choiceOptions = computed(() => props.question.type === 'single_choice' || props.question.type === 'multiple_choice' ? props.question.options.map(option => ({ label: option.label, content: option.text })) : props.question.type === 'true_false' ? [{ label: '正确', content: '正确' }, { label: '错误', content: '错误' }] : [])
+function submitOnEnter(event: Event) {
+  if (!(event instanceof KeyboardEvent)) return
+  // Keep Enter from clearing the candidate before Element Plus receives compositionend.
+  event.preventDefault()
+  if ((event.isComposing || event.keyCode === 229)
+    && !window.matchMedia('(max-width: 768px), (max-width: 900px) and (max-height: 500px)').matches) return
+  if (!props.disabled) emit('submit')
+}
 function setValue(index: number, value: string) {
   if (props.disabled) return
   const values = [...parts.value.values]; values[index] = value

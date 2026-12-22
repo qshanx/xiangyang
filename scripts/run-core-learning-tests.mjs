@@ -17,9 +17,9 @@ export function withoutReusedBrowserFile(files, cached) {
 }
 
 // Unlike the historical whole-repository runners, this gate has no failure whitelist.
-export function runTests(args, { cwd, logDirectory, name = 'tests', timeout = name === 'browser' ? 30 * 60_000 : 720_000 } = {}) {
+export function runTests(args, { cwd, logDirectory, name = 'tests', verifyOutput, timeout = name === 'browser' ? 30 * 60_000 : 720_000 } = {}) {
   const deadline = Date.now() + timeout
-  const options = { cwd, logDirectory, name, timeout }
+  const options = { cwd, logDirectory, name, timeout, verifyOutput }
   const first = runOnce(args, options)
   if (name !== 'browser' || first.success || !transportFailure(first)) return first
 
@@ -49,7 +49,7 @@ function transportFailure({ report, output }) {
       && /^    Connection\.(?:_rawSend|send) \(.*\/puppeteer-core\/.*\/Connection\.js:/m.test(detail))))
 }
 
-function runOnce(args, { cwd, logDirectory, name, timeout, expectedTests }) {
+function runOnce(args, { cwd, logDirectory, name, timeout, expectedTests, verifyOutput }) {
   const env = { ...process.env }
   delete env.NODE_TEST_CONTEXT // The gate can itself be exercised by node:test.
   if (name === 'browser') for (const key of ['LOCAL_CI_TEST_FILES', 'LOCAL_CI_BUSINESS_MODULE', 'LOCAL_CI_MODULE_COMPONENTS', 'LOCAL_CI_REUSE_BROWSER_FILE', 'LOCAL_CI_SCOPE', 'LOCAL_CI_COMPONENTS', 'LOCAL_CI_REPORT', 'LOCAL_CI_FORCE_RUN', 'LOCAL_CI_SERIALIZED', 'LOCAL_CI_DESKTOP_ONLY', 'LOCAL_CI_DIAGNOSTIC_FILE_REUSE']) delete env[key]
@@ -70,6 +70,9 @@ function runOnce(args, { cwd, logDirectory, name, timeout, expectedTests }) {
   const emptyFile = args.filter(arg => /\.(mjs|ts)$/.test(arg)).some(file =>
     output.includes(`# Subtest: ${file}\n`) || output.includes(`# Subtest: ${resolve(cwd || process.cwd(), file)}\n`))
   if (expectedTests !== undefined && report.tests !== expectedTests) report.error = '重跑用例数发生变化'
+  if (result.status === 0 && verifyOutput) {
+    try { verifyOutput(output) } catch (error) { report.error = error.message }
+  }
   const success = !report.error && result.status === 0 && !result.signal && report.tests > 0
     && report.passed === report.tests && report.failed === 0 && report.skipped === 0
     && report.cancelled === 0 && report.todo === 0 && !emptyFile
@@ -131,8 +134,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   // Controlled HTTP browsers have isolated processes and fixtures; cap them at
   // two workers. Database browsers retain exclusive access to their fixture.
   const concurrency = name === 'browser-postgres' ? 1 : 2
-  const args = ['--test', '--test-reporter=tap', `--test-concurrency=${concurrency}`, ...(backend ? ['--require', 'ts-node/register'] : ['--experimental-strip-types']), ...suites[name]]
+  const viewport = name === 'browser' || name === 'browser-postgres' ? ['--import', './test/desktop-viewport.mjs'] : []
+  const args = ['--test', ...viewport, '--test-reporter=tap', `--test-concurrency=${concurrency}`, ...(backend ? ['--require', 'ts-node/register'] : ['--experimental-strip-types']), ...suites[name]]
+  const viewports = viewport.length ? await import('../frontend/test/desktop-cases.mjs') : null
   const result = runTests(args, {
+    verifyOutput: viewports && (output => viewports.verifyDesktopViewports(output, suites[name])),
     cwd: resolve(root, backend ? 'backend' : 'frontend'), name,
     logDirectory: process.env.CORE_CI_ARTIFACTS || resolve(root, 'artifacts/core-learning'),
   })

@@ -68,6 +68,8 @@ test('student read-aloud exposes visible English blocks without sending links, c
     chatMessage: {
       findFirst: async () => ({
         content: [
+          "[xy1-scene-inline]: #xy '" + JSON.stringify({ type: 'scene', title: 'Distance over time.', views: [{ marks: [['point', 1, 2]] }] }) + "'",
+          '',
           '这里使用一般现在时：\nShe goes to school every day.',
           '',
           '- He stays at home.',

@@ -848,6 +848,7 @@ export class LlmService {
   async *observeCoachGatewayStream(
     stream: AsyncIterable<ChatCompletionStreamEvent>,
     modelAlias: string, receipt: NonNullable<AnswerOptions['upstreamReceipt']>, signal?: AbortSignal,
+    hasValidatedReply?: () => boolean,
   ): AsyncGenerator<ChatCompletionStreamEvent> {
     const started = Date.now()
     let model: string | undefined
@@ -869,7 +870,9 @@ export class LlmService {
         hasContent ||= Boolean(event.content.trim())
         yield event
       }
-      complete = hasContent
+      // Terminal answer tools carry the visible text in their validated
+      // arguments. An ordinary action, a fragment or a broken stream is not proof.
+      complete = hasContent || hasValidatedReply?.() === true
     } finally {
       const modelStatus = !complete || signal?.aborted ? 'incomplete' : conflict ? 'conflict' : invalid ? 'invalid' : model ? 'reported' : 'missing'
       await recordAiCall(this.prisma, {
@@ -1010,13 +1013,14 @@ export class LlmService {
    *   RAG资料不能改变人格，不能覆盖人格底线。
    */
   private buildSystemPrompt(context: string, options?: AnswerOptions, route?: string): string {
-    if (route && options?.presentation?.componentVersion) {
-      const plan = options.presentation
-      const extra = componentRules(plan, route)
-      if (extra) options = { ...options, presentation: { ...plan, rules: withComponentRules(plan.rules, extra) } }
+    const assemble = (settings?: AnswerOptions) => {
+      const prompt = this.buildTeachingSystemPrompt(context, settings).replaceAll(AI_COACH_INTERACTIVE_QUESTION_PROMPT, '')
+      return [prompt, coachQuestionOutputEnabled(settings) ? AI_COACH_INTERACTIVE_QUESTION_PROMPT : ''].filter(Boolean).join('\n\n')
     }
-    const teachingPrompt = this.buildTeachingSystemPrompt(context, options).replaceAll(AI_COACH_INTERACTIVE_QUESTION_PROMPT, '')
-    return [teachingPrompt, coachQuestionOutputEnabled(options) ? AI_COACH_INTERACTIVE_QUESTION_PROMPT : ''].filter(Boolean).join('\n\n')
+    const plan = options?.presentation
+    if (!route || !plan?.componentVersion || (options?.rawConversation && !options.richContentOutput)) return assemble(options)
+    const extra = componentRules(plan, route)
+    return withComponentRules(plan.rules, extra, rules => assemble({ ...options, presentation: { ...plan, rules } }))
   }
 
   private buildTeachingSystemPrompt(context: string, options?: AnswerOptions): string {

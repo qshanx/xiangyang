@@ -17,6 +17,7 @@ import { HttpChatCompletionAdapter } from '../src/learning-core/adapters/ai-gate
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
 import type { ChatCompletionRequest } from '../src/learning-core/ports/chat-completion.port'
 import { modelAgentFingerprint } from '../src/learning-core/coach-agent/coach-agent-capability'
+import { COACH_COMPONENTS_WITH_FIGURES } from '../src/learning-core/public/v1/coach-agent-ui'
 import { syntheticAgentEvidence } from './fixtures/coach-agent-evidence'
 
 function createFixture(withKb = false, teacherPrompt?: string) {
@@ -1739,11 +1740,12 @@ test('选库普通聊天不会因后台配置而隐式转入配置教练', async
 })
 
 
-for (const [negotiated, observe, retainsCapability] of [
+for (const [negotiated, observe, retainsCapability, scene = false] of [
   [false, false, false], [true, false, false], [true, true, false], [true, true, true],
+  [true, true, false, true], [true, true, true, true],
 ] as const) test('页面使用的 Agent 请求在路由证明过期时重新核验后继续回答' + (observe
   ? '，Sol 回执和组件' + (retainsCapability ? '保留' : '撤回')
-  : negotiated ? '，新路由须重新取得呈现准入' : ''), async t => {
+  : negotiated ? '，新路由须重新取得呈现准入' : '') + (scene ? '，含通用绘图' : ''), async t => {
   const f = createFixture()
   const model: any = { id: 7, provider: 'openai', modelCode: 'test-model', isActive: 1, capability: 'chat', fallbackModelId: null, maxTokensLimit: 1000, temperature: 0, topP: 1, timeoutMs: null, encryptedApiKey: 'synthetic', apiEndpoint: 'https://gateway.example.test' }
   const stale = 'a'.repeat(64), current = 'b'.repeat(64)
@@ -1754,7 +1756,8 @@ for (const [negotiated, observe, retainsCapability] of [
   f.prisma.aiModel.findMany = async () => [{ ...model, agentCapability: stored, updatedAt }]
   f.prisma.aiModel.updateMany = async ({ data }: any) => { stored = data.agentCapability; updatedAt = new Date(updatedAt.getTime() + 1000); return { count: 1 } }
   const components: boolean[] = []
-  const requestOptions = negotiated ? { componentVersion: '03c-components-v1' } : {}
+  const scenes: number[] = []
+  const requestOptions = negotiated ? { componentVersion: scene ? COACH_COMPONENTS_WITH_FIGURES : '03c-components-v1' } : {}
   if (negotiated) {
     const flags = {
       STUDENT_COACH_PRESENTATION_V1_ENABLED: 'true',
@@ -1785,11 +1788,28 @@ for (const [negotiated, observe, retainsCapability] of [
     assert.doesNotMatch(String(options?.body), /5ce26379|656d506e/)
     requests.push({ revision, toolChoice: request.tool_choice })
     components.push(JSON.stringify(request.messages).includes('03c-components-v1'))
+    const drawings = request.tools?.filter((tool: any) => tool.function.name === 'draw_interactive_scene').length ?? 0
+    scenes.push(drawings)
+    assert.equal(JSON.stringify(request.messages).includes('draw_interactive_scene'), drawings === 1)
+    const textReplies = request.tools?.filter((tool: any) => tool.function.name === 'reply_in_text').length ?? 0
+    assert.equal(textReplies, drawings)
+    assert.equal(JSON.stringify(request.messages).includes('reply_in_text'), drawings === 1)
+    if (revision && request.tool_choice !== 'none') {
+      const system = String(request.messages[0].content)
+      assert.equal(system.includes('需要画图时必须调用 present_learning_ui'), drawings === 0)
+      assert.equal(system.includes('静态数学图形使用 present_learning_ui'), drawings === 1)
+    }
+    assert.doesNotMatch(JSON.stringify(request.messages), /xy1-scene-inline/)
     if (revision === stale) return Response.json({ error: { code: 'route_revision_mismatch' } }, { status: 409 })
     const stream = (delta: object, finish_reason: string) => new Response(
       'data: ' + JSON.stringify({ model: 'test-model', choices: [{ delta, finish_reason }] }) + '\n\ndata: [DONE]\n\n',
       { headers: { 'X-AI-Route-Revision': current, ...(omitRouteReceipt ? {} : { 'X-AI-Route-Result': 'primary' }) } },
     )
+    if (drawings) {
+      assert.equal(request.tool_choice, 'required')
+      return stream({ tool_calls: [{ id: 'selected', index: 0, type: 'function',
+        function: { name: 'reply_in_text', arguments: JSON.stringify({ text: '三角形有三个角。' }) } }] }, 'tool_calls')
+    }
     if (request.tool_choice === 'required') {
       assert.equal(revision, undefined)
       const nonce = request.tools[0].function.parameters.properties.value.enum[0]
@@ -1812,10 +1832,10 @@ for (const [negotiated, observe, retainsCapability] of [
   assert.equal(stored.routeRevision, current)
   assert.equal(f.messages.at(-1)?.agentState?.binding?.primary?.capability?.routeRevision, current)
   assert.deepEqual(requests, [
-    { revision: stale, toolChoice: 'auto' },
+    { revision: stale, toolChoice: scene ? 'required' : 'auto' },
     { revision: undefined, toolChoice: 'required' },
     { revision: current, toolChoice: 'none' },
-    { revision: current, toolChoice: 'auto' },
+    { revision: current, toolChoice: scene && retainsCapability ? 'required' : 'auto' },
   ])
   if (observe) {
     assert.equal(events.at(-1)?.evidenceCorrelationId, first.correlationId)
@@ -1825,8 +1845,9 @@ for (const [negotiated, observe, retainsCapability] of [
   const next: Array<{ type: string }> = []
   for await (const event of f.service.streamMessage(41, 8, '小满', { content: '那有几条边？', kbIds: [], agentUiVersion: 2, ...requestOptions }, observe ? second : undefined)) next.push(event)
   assert.equal(next.at(-1)?.type, 'completed')
-  assert.deepEqual(requests.slice(4), [{ revision: current, toolChoice: 'auto' }])
+  assert.deepEqual(requests.slice(4), [{ revision: current, toolChoice: scene && retainsCapability ? 'required' : 'auto' }])
   assert.deepEqual(components, [negotiated, false, false, retainsCapability, retainsCapability])
+  assert.deepEqual(scenes, components.map(permitted => Number(scene && permitted)))
   assert.equal(f.messages.at(-1)?.content, '三角形有三个角。')
   assert.deepEqual(metrics, observe ? [
     { outcome: 'failed', details: { traceId: first.requestId, attempt: 'primary', gatewayRoute: 'unknown', modelStatus: 'incomplete' } },
@@ -2115,6 +2136,77 @@ function useMathAgent(f: ReturnType<typeof createFixture>, port: { stream(reques
   Object.assign(f.service, { streamGatewayRouting: new ChatGatewayRouting(true, { 'openai:test-model': 'coach' }),
     agentChat: port })
 }
+
+test('学习教练经原 Agent 工具流直接保存交互讲解，不创建待答或额外模型轮次', async t => {
+  const f = createFixture()
+  const values = { STUDENT_COACH_PRESENTATION_V1_ENABLED: 'true', STUDENT_COACH_COMPONENTS_V1_ENABLED: 'true',
+    COACH_COMPONENTS_V1_VERIFIED_ROUTES: 'agent:coach:test-model:' + 'a'.repeat(64) }
+  for (const [name, value] of Object.entries(values)) {
+    const prior = process.env[name]
+    t.after(() => { if (prior === undefined) delete process.env[name]; else process.env[name] = prior })
+    process.env[name] = value
+  }
+  let calls = 0
+  const content = '为什么经过同一个地方时刻会不同？'
+  const drawing = { title: '位置的变化', param: ['t', 0, 2, 0, '时间'], views: [{ axes: ['时间', '位置'], marks: [['plot', 't*(2-t)']] }],
+    explanation: '同一个位置可以对应不同的时刻。', observation: '先看出发点。' }
+  useMathAgent(f, { async *stream(request) {
+    assert.equal(++calls, 1)
+    assert.equal(request.toolChoice, 'required')
+    assert.equal(request.messages.at(-1)?.content, content)
+    assert.deepEqual(request.tools?.map(tool => tool.function.name).sort(), ['assign_independent_question', 'draw_interactive_scene', 'present_learning_ui', 'reply_in_text'])
+    const system = String(request.messages[0].content)
+    assert.ok(!system.includes('需要画图时必须调用 present_learning_ui'))
+    assert.match(system, /静态题图.*present_learning_ui/)
+    const decision = system.indexOf('draw_interactive_scene')
+    assert.ok(system.includes('静态数学图形使用 present_learning_ui') && decision > system.indexOf('静态数学图形使用 present_learning_ui'))
+    assert.ok(system.includes('[xy1-pair]') && decision > system.indexOf('[xy1-pair]'))
+    assert.ok(system.includes('先选讲解方式') && system.includes('直接回答'))
+    assert.match(JSON.stringify(request.tools?.find(t => t.function.name === 'draw_interactive_scene')), /vertical_circle/)
+    assert.equal(system.split('draw_interactive_scene').length, 2)
+    assert.ok(!system.includes('摩天轮'))
+    yield { model: 'test-model', content: '', toolCallDeltas: [{ index: 0, id: 'end', function: { name: 'draw_interactive_scene', arguments: JSON.stringify(drawing) } }] }
+    yield { content: '', finishReason: 'tool_calls' }
+  } })
+  let received = ''
+  for await (const event of f.service.streamMessage(41, 8, undefined, { content, agentUiVersion: 2, componentVersion: COACH_COMPONENTS_WITH_FIGURES })) {
+    if (event.type === 'text_delta') received += event.text
+    if (event.type === 'completed') assert.equal(event.content, received)
+    assert.notEqual(event.type, 'agent_ui')
+  }
+  assert.equal(calls, 1)
+  assert.equal(received, f.messages.at(-1)?.content)
+  assert.equal(received.split('[xy1-scene-inline]').length, 2)
+  assert.ok(received.startsWith(drawing.explanation) && received.endsWith(drawing.observation))
+  assert.deepEqual(f.messages.at(-1)?.agentState?.receipts, [])
+
+  // A book makes the report tool available; it does not request a report.
+  const book = createFixture(true)
+  Object.assign(book.service, { reportTool: { route: async () => assert.fail('不应生成报告') } })
+  const bookRequests = captureStudyRequests(book, true)
+  for await (const _event of book.service.streamMessage(41, 8, undefined, {
+    content: '这两个量怎么一起变化？', agentUiVersion: 2, componentVersion: COACH_COMPONENTS_WITH_FIGURES,
+  })) { /* drain the stream */ }
+  assert.equal(bookRequests.length, 1)
+  const tools = bookRequests[0].tools?.map(tool => tool.function.name)
+  assert.ok(tools?.includes('handle_learning_report') && tools.includes('draw_interactive_scene'))
+  assert.equal(bookRequests[0].toolChoice, 'auto')
+  assert.ok(!tools?.includes('reply_in_text'))
+
+  for (const question of ['只要一个提示', '这题我只要一个小提示。', '只要一个简短的提示', '直接说吧，不用画图',
+    '我不想看图，解释一下原因。', '不画图，讲讲这个过程。', '只给我文字', '只要表格']) {
+    const other = createFixture()
+    const requests = captureStudyRequests(other, true)
+    for await (const _event of other.service.streamMessage(41, 8, undefined, {
+      content: question, agentUiVersion: 2, componentVersion: COACH_COMPONENTS_WITH_FIGURES,
+    })) { /* drain the stream */ }
+    assert.equal(requests.length, 1)
+    assert.ok(!requests[0].tools?.some(tool => tool.function.name === 'draw_interactive_scene'))
+    assert.ok(!requests[0].tools?.some(tool => tool.function.name === 'reply_in_text'))
+    assert.notEqual(requests[0].toolChoice, 'required')
+    assert.doesNotMatch(String(requests[0].messages[0].content), /draw_interactive_scene/)
+  }
+})
 
 function captureStudyRequests(f: ReturnType<typeof createFixture>, agent: boolean) {
   const requests: ChatCompletionRequest[] = []

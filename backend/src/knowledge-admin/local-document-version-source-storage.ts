@@ -1,3 +1,4 @@
+import { verifyReaderFile } from '../common/verify-reader-file'
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream, promises as fs } from 'node:fs'
 import type { Readable } from 'node:stream'
@@ -236,7 +237,7 @@ export class LocalDocumentVersionSourceStorage implements DocumentVersionSourceS
     }
   }
 
-  async resolveImmutablePath(storageObjectRef: string): Promise<{ trustedPath: string; sizeBytes: number }> {
+  async resolveImmutablePath(storageObjectRef: string, readerScope?: string): Promise<{ trustedPath: string; sizeBytes: number }> {
     const sourceRoot = await this.realRoot(this.sourceRoot(), 'DOCUMENT_VERSION_SOURCE_ROOT_REQUIRED')
     const target = await this.resolveObjectPath(sourceRoot, storageObjectRef, false)
     const stat = await fs.lstat(target)
@@ -244,7 +245,8 @@ export class LocalDocumentVersionSourceStorage implements DocumentVersionSourceS
     const actual = await fs.realpath(target)
     if (!this.isInside(sourceRoot, actual)) throw new Error('DOCUMENT_VERSION_SOURCE_OBJECT_ESCAPE')
     const sourceHash = storageObjectRef.split('/')[2]
-    await this.verifyImmutableTarget(actual, { sha256: sourceHash, sizeBytes: stat.size })
+    if (readerScope) await verifyReaderFile(actual, stat.size, sourceHash, readerScope)
+    else await this.verifyImmutableTarget(actual, { sha256: sourceHash, sizeBytes: stat.size })
     return { trustedPath: actual, sizeBytes: stat.size }
   }
 

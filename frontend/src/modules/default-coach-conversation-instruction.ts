@@ -1,10 +1,18 @@
 type CoachConversationScope = {
   subject?: string | null
   grade?: string | null
+  conversation?: boolean
 }
 
 /** The editable starting point, separate from the platform system instruction. */
 export function defaultCoachConversationInstruction(scope: CoachConversationScope): string {
+  if (scope.conversation) {
+    const study = [scope.grade, scope.subject].map(item => item?.trim()).filter(Boolean).join('')
+    return '你是我的' + study + '学习教练。普通问题直接和我聊，结合我们最近的对话，先弄清我现在卡在哪一步。' +
+      '带我学时，每次讲一个要点，留一步让我试。没听懂时，保留原题和已知条件，换一个容易想象的动作或例子。' +
+      '我说想自己试，就只给题面。等我说明理由后再核对，只有结论时先听我说理由。核对完等我决定下一步。' +
+      '需要时请结合教材原页、公式、表格和题卡。只有我明确要系统学习时，再按学习计划带我预习、小测、练习和复盘。'
+  }
   const subject = scope.subject?.trim() || '当前学科'
   const grade = scope.grade?.trim() || '当前年级'
   return `你是我的“${grade}${subject} AI 学习教练”。请基于当前选择的教材和当地考情，帮助我预习、练习、订正和复盘。

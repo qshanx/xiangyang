@@ -385,7 +385,7 @@
 @media(max-width:1100px) and (min-width:769px) {
   .conversation-sidebar { width:252px; }
   .chat-header { gap:12px; padding-inline:20px; }
-  .coach-account-link { display:none; }
+  a.coach-account-link { display:none; }
   .welcome-task-icon { width:38px; height:42px; }
   .welcome-actions button, .welcome-action-link { padding:16px; gap:10px; }
 }
@@ -452,3 +452,103 @@
 
 .conversation-sidebar .ordinary-scope-button { color:inherit; font-size:inherit; font-weight:inherit; padding:0; }
 @media(max-width:768px) { .learning-project-item .project-row .project-title { min-height:44px; } }
+
+/* The ordinary desktop coach keeps one composer and one set of draft controls. */
+.pdf-enabled .coach-desktop-return { color:var(--workspace-muted); background:transparent; border-color:transparent; }
+.pdf-enabled .coach-desktop-return:hover { color:var(--workspace-green); border-color:currentColor; }
+.pdf-enabled :is(button, a):focus-visible { outline:2px solid var(--workspace-green); outline-offset:2px; }
+.pdf-enabled .coach-start { --start-width:820px; overflow-y:auto; overflow-x:hidden; reading-flow:flex-visual; }
+@media (max-height:800px) {
+  .pdf-enabled:not(.pdf-split) .chat-main:not(.coach-start) > .messages-area { padding-block:14px 8px; gap:14px; }
+  .pdf-enabled:not(.pdf-split) .message-row.assistant .msg-bubble { padding-block:3px; }
+  .pdf-enabled:not(.pdf-split) .message-row.assistant .msg-text :deep(p) { margin-bottom:8px; }
+  .pdf-enabled:not(.pdf-split) .chat-main:not(.coach-start) > .input-area { padding-block:6px 12px; }
+}
+.coach-start > .chat-header { position:sticky; top:0; flex-shrink:0; z-index:12; }
+.coach-start > .input-area { margin-top:auto; padding:28px 0 0; position:relative; bottom:auto; }
+.start-intro { text-align:center; margin:0 20px 24px; }
+.start-intro h2 { color:var(--workspace-ink); font-size:clamp(24px, 2.25vw, 32px); font-weight:650; line-height:1.45; margin:0; }
+.start-intro p { margin:9px 0 0; font-size:15px; line-height:1.6; color:var(--workspace-muted); }
+.coach-start .composer-shell { width:min(var(--start-width), calc(100% - 48px)); border-radius:18px; }
+.coach-start .composer-shell .chat-input { min-height:50px; font-size:17px; padding:10px 12px; }
+.coach-start .composer-shell .composer-toolbar { padding:0 12px 12px; }
+.coach-start > .messages-area {
+  order:1; flex:0 0 auto; overflow:visible; margin-bottom:auto; padding:16px 24px 42px;
+}
+.coach-start .welcome-message { display:flex; flex-direction:column; width:100%; max-width:var(--start-width); padding:0; }
+.coach-start .welcome-actions { gap:12px; margin:0; }
+.coach-start .welcome-actions :is(button, a) {
+  padding:13px 16px; min-height:72px; gap:13px; border-radius:12px; box-shadow:none;
+}
+.coach-start .welcome-actions :is(button, a):hover:not(:disabled), .coach-start .resume-study:hover {
+  border-color:var(--workspace-green); background:var(--workspace-tint);
+}
+.coach-start .welcome-task-icon { width:38px; height:38px; flex:none; border-radius:10px; }
+.coach-start .welcome-actions .welcome-task-icon svg { width:22px; height:22px; }
+.coach-start .welcome-actions strong { font-size:15px; line-height:1.5; }
+.coach-start .welcome-actions small { margin-top:2px; font-size:13px; line-height:1.5; }
+.coach-start .resume-study { align-self:center; width:auto; margin:0 0 16px; max-width:100%; padding:9px 14px; gap:10px; background:var(--workspace-tint); border:1px solid transparent; }
+.coach-start .resume-study span { color:var(--workspace-green); }
+.coach-start .kb-selector-dropdown.book-picker {
+  position:fixed; width:min(620px, 86vw); max-height:min(600px, 78vh); top:50%; left:50%; bottom:auto;
+  transform:translate(-50%,-50%); box-shadow:0 12px 56px rgba(16,39,68,.2);
+}
+.pdf-enabled .composer-toolbar .upload-photo {
+  flex:none; display:flex; align-items:center; width:auto; min-width:0; min-height:38px; gap:6px; padding:0 10px;
+  color:var(--workspace-green); background:var(--workspace-tint); font-weight:600; font-size:14px;
+}
+.pdf-enabled .composer-toolbar .upload-photo svg { width:18px; height:18px; }
+.pdf-enabled .composer-toolbar .upload-photo span { white-space:nowrap; }
+.pdf-enabled .composer-toolbar .upload-photo:hover:not(:disabled) { box-shadow:inset 0 0 0 1px var(--workspace-green); }
+.pdf-enabled .composer-toolbar .photo-file-input { display:none; }
+.pdf-enabled .conversation-sidebar .ordinary-scope-button {
+  display:inline-flex; align-items:baseline; flex-direction:row; justify-content:flex-start; white-space:nowrap; background:none;
+}
+.pdf-enabled .ordinary-history .conv-select .conv-info {
+  display:grid; grid-template-columns:minmax(0,1fr) max-content; align-items:center; gap:6px; min-width:0;
+}
+.pdf-enabled .conversation-sidebar .conversation-item { height:44px; padding:0 7px; margin:3px 0; }
+.pdf-enabled .conversation-sidebar .conversation-item .conv-title { font-size:14px; font-weight:500; }
+.pdf-enabled .conversation-sidebar .conversation-item .conv-time { display:block; margin:0; font-size:11px; color:var(--workspace-muted); }
+.pdf-enabled .composer-shell .pending-attachments {
+  background:transparent; border-color:var(--workspace-line); gap:10px; max-height:min(22vh,196px); overflow-y:auto;
+}
+.pdf-enabled .pending-att-item { max-width:100%; border:1px solid var(--workspace-line); border-radius:12px; }
+.pdf-enabled .pending-photo {
+  display:flex; align-items:center; gap:12px; padding:6px 38px 6px 6px; text-align:left; cursor:zoom-in;
+  border:0; border-radius:inherit; color:var(--workspace-ink); background:var(--workspace-canvas);
+}
+.pdf-enabled .pending-photo .pending-att-img { flex:none; width:104px; height:72px; object-fit:contain; background:#fff; border-radius:8px; }
+.pending-photo span { display:grid; gap:5px; min-width:0; }
+.pending-photo strong { display:block; max-width:148px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; font-weight:600; }
+.pending-photo small { font-size:12px; color:var(--workspace-muted); }
+.pdf-enabled .pending-att-remove {
+  top:6px; right:6px; width:26px; height:26px; border:1px solid var(--workspace-line); background:#fff; color:var(--workspace-ink); cursor:pointer;
+}
+.pdf-enabled .pending-att-remove:hover { color:var(--color-danger); border-color:currentColor; }
+.pdf-enabled .pending-att-file { padding-right:39px; }
+.pdf-enabled .composer-shell.drag-files { border-color:var(--workspace-green); outline:2px dashed var(--workspace-green); outline-offset:4px; }
+.photo-drop-hint { margin:0; text-align:center; color:var(--workspace-green); padding:10px; background:var(--workspace-tint); border-radius:16px 16px 0 0; pointer-events:none; }
+.photo-transfers { max-height:145px; overflow:auto; }
+.photo-transfer, .quote-note { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 14px; color:var(--workspace-muted); font-size:13px; }
+.photo-transfer img { width:56px; height:48px; object-fit:contain; border:1px solid var(--workspace-line); border-radius:6px; }
+.photo-transfer .transfer-name { max-width:32%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--workspace-ink); }
+.photo-transfer.failed { color:var(--color-danger); }
+.photo-transfer button, .quote-note button { min-height:32px; border:0; border-radius:6px; padding:0 10px; color:var(--workspace-green); background:var(--workspace-tint); cursor:pointer; }
+.quote-note { padding-bottom:0; justify-content:space-between; }
+.selection-explain {
+  position:fixed; z-index:35; padding:0 16px; min-height:38px; border:none; border-radius:9px; color:#fff;
+  background:var(--workspace-green); box-shadow:0 4px 14px rgba(16,39,68,.18); font-size:14px; cursor:pointer;
+}
+@media (max-width:1100px) {
+  .pdf-enabled:not(.pdf-split) .chat-header { gap:6px; padding-inline:14px; }
+  .pdf-enabled .coach-desktop-return { padding:0 6px; }
+  .pdf-enabled .composer-toolbar .send-label { display:inline; }
+  .coach-start .welcome-actions :is(button, a) { padding:12px; gap:8px; }
+  .coach-start .welcome-actions small { font-size:12px; }
+}
+@media (max-height:740px) {
+  .coach-start > .input-area { padding-top:16px; }
+  .start-intro { margin-bottom:16px; }
+  .coach-start > .messages-area { padding-bottom:20px; }
+}
