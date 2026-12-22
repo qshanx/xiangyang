@@ -1,7 +1,9 @@
 import { captureCoreFailure } from './helpers/core-learning-artifacts.mjs'
+import { includeMobile } from './desktop-cases.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
+import { chooseQuestionImage, readQuestionImage } from './helpers/question-image.mjs'
 
 const baseUrl=process.env.TEST_BASE_URL,chrome=process.env.CHROME_EXECUTABLE_PATH
 const skip=!baseUrl||!chrome?'requires TEST_BASE_URL and CHROME_EXECUTABLE_PATH':false
@@ -15,8 +17,9 @@ async function fixture(options,verify){
  const snapshot={wrongQuestionId:1,question:{title:'测试原题',userAnswer:'原答案',options:[]},messages:[],conversation:{sessionId:'synthetic',revision:1,stage:options.practice?'practice':options.map?'guide':'explain',drafts:{},collection:{status:'idle',through:0},messages:[]}}
  const sends=[],controls=[],connections=[],practiceMetrics=[]
  const server=createServer(async(req,res)=>{
-  res.setHeader('Access-Control-Allow-Origin','*');res.setHeader('Access-Control-Allow-Headers','Authorization,Content-Type');res.setHeader('Access-Control-Allow-Methods','POST,OPTIONS')
+  res.setHeader('Access-Control-Allow-Origin','*');res.setHeader('Access-Control-Allow-Headers','Authorization,Content-Type');res.setHeader('Access-Control-Allow-Methods','GET,POST,OPTIONS')
   if(req.method==='OPTIONS'){res.writeHead(204);res.end();return}
+  if(req.url==='/source-image' && options.sourceImage) return options.sourceImage(req,res,snapshot)
   let raw='';for await(const chunk of req)raw+=chunk
   const body=JSON.parse(raw);sends.push(body)
   const connection={closed:false};connections.push(connection);res.on('close',()=>{connection.closed=true})
@@ -48,13 +51,20 @@ async function fixture(options,verify){
  const browser=await puppeteer.launch({executablePath:chrome,headless:true,args:['--no-sandbox']})
  try{
   const page=await browser.newPage();page.setDefaultTimeout(8000)
-  await page.setViewport({width:1440,height:1000})
-  await page.evaluateOnNewDocument((streamUrl,fastTimeout)=>{
+  await page.setViewport(options.viewport ?? {width:1440,height:1000})
+  await page.evaluateOnNewDocument((streamUrl,fastTimeout,sourceImage)=>{
    localStorage.setItem('xy-token','synthetic-stream-test')
+   if (sourceImage) {
+    const open = XMLHttpRequest.prototype.open
+    XMLHttpRequest.prototype.open = function (method, url, ...args) {
+     const target = String(url).endsWith('/student/wrong-questions/1/source-image') ? new URL('/source-image', streamUrl).href : url
+     return open.call(this, method, target, ...args)
+    }
+   }
    const nativeFetch=window.fetch.bind(window)
    window.fetch=(url,init)=>nativeFetch(String(url).endsWith('/coaching/action/stream')?streamUrl:url,init)
    if(fastTimeout){const timer=window.setTimeout.bind(window);window.setTimeout=(fn,ms,...args)=>timer(fn,ms===105000?300:ms,...args)}
-  },streamUrl,!!options.timeout)
+  },streamUrl,!!options.timeout,!!options.sourceImage)
   await page.setRequestInterception(true)
   page.on('request',async request=>{
    const path=new URL(request.url()).pathname
@@ -163,3 +173,105 @@ test('超时中止连接并保留 pending，退出页面同样释放流',{skip,t
   await page.waitForFunction(()=>location.pathname==='/student/wrong-book')
  })
 })
+
+test('桌面旧错题补传原图会先优化大图，确认后上传，失败重试与刷新回读保持同一图片', { skip, timeout: 30000 }, () => verifyOriginalUpload())
+test('电脑端窄窗口展开原题后可预览、补传超过 10 MB 的图片并在刷新后查看', { skip, timeout: 30000 }, () => verifyOriginalUpload({ width: 800, height: 724 }))
+// The 589px case came from a Mac side panel. The viewport policy reserves all widths <=768 for the paused suite.
+if (includeMobile) test('电脑端侧栏小窗口仍能预览、补传超过 10 MB 的旧题原图并在刷新后查看', { skip, timeout: 30000 }, () => verifyOriginalUpload({ width: 589, height: 724 }))
+
+async function verifyOriginalUpload(viewport) {
+ const uploads = []
+ let reads = 0
+ const sourceImage = async (req, res, snapshot) => {
+  if (req.method === 'POST') {
+   const chunks = []
+   for await (const chunk of req) chunks.push(chunk)
+   const form = await new Request('http://localhost/source-image', { method: 'POST', headers: req.headers, body: Buffer.concat(chunks) }).formData()
+   const file = form.get('file')
+   uploads.push({ type: file.type, bytes: Buffer.from(await file.arrayBuffer()) })
+   if (uploads.length === 1) {
+    res.writeHead(503, { 'Content-Type': 'application/json' })
+    return res.end(JSON.stringify({ message: '原图未保存，请重试。' }))
+   }
+   snapshot.question.hasSourceImage = true
+   res.writeHead(200, { 'Content-Type': 'application/json' })
+   return res.end(JSON.stringify({ code: 200, data: { hasSourceImage: true } }))
+  }
+  reads++
+  res.writeHead(200, { 'Content-Type': uploads.at(-1).type, 'Cache-Control': 'no-store' })
+  res.end(uploads.at(-1).bytes)
+ }
+ await fixture({ sourceImage, viewport }, async ({ page, sends }) => {
+  const revealOriginal = async () => {
+   if (!viewport) return
+   assert.ok(await page.evaluate(() => matchMedia('(pointer: fine)').matches), '使用电脑端鼠标窗口')
+   if (viewport.width > 768) {
+    await page.click('.source-panel details:not([open]) > summary')
+    await page.waitForSelector('.source-panel details[open] .original-image', { visible: true })
+    return
+   }
+   await button(page, '原题')
+   await page.waitForSelector('.source-panel[role=dialog]', { visible: true })
+  }
+  await revealOriginal()
+  const choose = kind => chooseQuestionImage(page, kind)
+  const image = selector => readQuestionImage(page, selector)
+  const preview = '.original-image .candidate img', stored = '.original-image .preview img'
+  const small = await choose('small')
+  const unchanged = await image(preview)
+  assert.deepEqual([unchanged.type, unchanged.size, unchanged.width, unchanged.height], ['image/png', small, 120, 80])
+  await page.click('.original-image .candidate button:last-child')
+  await page.waitForSelector(preview, { hidden: true })
+  const original = await choose('large')
+  assert.ok(original > 10 * 1024 * 1024)
+  await page.waitForSelector('.original-image .candidate img, .original-image [role=alert]')
+  assert.equal(await page.$eval('.original-image', el => el.querySelector('[role=alert]')?.textContent ?? ''), '', '可优化的大图应进入预览')
+  const prepared = await image(preview)
+  assert.equal(prepared.type, 'image/jpeg')
+  assert.ok(prepared.size > 0 && prepared.size <= 8 * 1024 * 1024)
+  assert.deepEqual([prepared.width, prepared.height], [2300, 1700])
+  await page.click('.candidate-preview')
+  await page.waitForSelector('.original-image dialog[open] .zoom-image', { visible: true })
+  assert.deepEqual(await image('.original-image dialog[open] .zoom-image'), prepared)
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('.original-image dialog[open]', { hidden: true })
+  assert.ok(await page.$eval('.save-original', el => el.getClientRects().length > 0), '关闭放大预览后仍可确认补传')
+  assert.equal(uploads.length, 0)
+  // Hold one real decode so cancelling during preparation is deterministic.
+  await page.evaluate(() => {
+   const decode = HTMLImageElement.prototype.decode
+   HTMLImageElement.prototype.decode = async function () {
+    HTMLImageElement.prototype.decode = decode
+    await decode.call(this)
+    await new Promise(resolve => { window.resumeOriginalDecode = resolve })
+   }
+  })
+  await choose('small')
+  await page.waitForFunction(() => !!window.resumeOriginalDecode)
+  await page.click('.original-image .preparing button')
+  await choose('invalid')
+  await page.waitForSelector('.original-image [role=alert]')
+  await page.evaluate(() => { window.resumeOriginalDecode(); return new Promise(requestAnimationFrame) })
+  assert.equal(await page.$(preview), null)
+  assert.equal(uploads.length, 0)
+  await choose('large')
+  assert.deepEqual(await image(preview), prepared)
+  await button(page, '确认补传原图')
+  await page.waitForFunction(() => document.querySelector('.original-image [role=alert]')?.textContent.includes('请重试'))
+  assert.deepEqual(await image(preview), prepared)
+  await button(page, '确认补传原图')
+  assert.deepEqual(await image(stored), prepared)
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  await page.waitForSelector(input)
+  await revealOriginal()
+  assert.deepEqual(await image(stored), prepared)
+  assert.equal(uploads.length, 2)
+  assert.equal(uploads[0].type, uploads[1].type)
+  assert.ok(uploads[0].bytes.equals(uploads[1].bytes), '重试应复用同一份优化图')
+  assert.equal(uploads[1].type, prepared.type)
+  assert.equal(uploads[1].bytes.length, prepared.size)
+  assert.equal(reads, 2)
+  assert.equal(sends.length, 0)
+  console.info('错题原图补传', { original, prepared: prepared.size, reads, attempts: uploads.length })
+ })
+}

@@ -6,7 +6,7 @@ type Book = { id: number; [key: string]: any }
 type Draft = { text: string; attachments: Attachment[]; books: Book[]; booksChosen: boolean; version?: number; instruction?: string | null }
 
 /** Owns in-memory drafts and the lifetime/ownership of uploaded attachments. */
-export function createCoachComposer(input: { scope(): string; upload(file: File): Promise<Attachment> }) {
+export function createCoachComposer(input: { scope(): string; upload(file: File): Promise<Attachment | undefined> }) {
   const text = ref(''), attachments = ref<Attachment[]>([]), books = ref<Book[]>([]), version = ref<number>()
   const booksChosen = ref(false)
   // undefined inherits the project default; null explicitly clears it.
@@ -53,7 +53,7 @@ export function createCoachComposer(input: { scope(): string; upload(file: File)
         if (!current()) break
         try {
           const result = await input.upload(file)
-          if (current()) attachments.value.push(result)
+          if (current() && result) attachments.value.push(result)
         } catch (error: any) {
           if (current()) failures.push({ fileName: file.name, message: error?.response?.data?.message || error?.message || '未知错误' })
         }

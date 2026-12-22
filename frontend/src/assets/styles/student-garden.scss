@@ -349,6 +349,24 @@
   [data-student-garden] .report-page .report-section { padding: 18px; }
 }
 
+@media (min-width: 769px) {
+  // The first route loads after the global background. Keep the empty student shell neutral.
+  #app[data-student-entry]:empty { background-color: #fff; }
+
+  [data-student-garden][data-student-style="smart-blue"] {
+    --gradient-panel-hero: linear-gradient(115deg, #eef5ff, #fff 65%);
+    --color-text-secondary: #53667c;
+    .today-learning .button-primary { background: var(--color-primary); color: white; }
+    .today-learning .button-primary:hover:not(:disabled) { background: var(--color-primary-dark); }
+    .student-global-search svg { color: var(--color-text-secondary); }
+    .student-global-search input::placeholder { color: var(--color-text-secondary); }
+    .nav-item:hover:not(.router-link-active) { background: var(--color-bg-secondary); }
+    .profile-page .profile-leaves { display: none; }
+    .profile-page .account-facts dd { color: var(--color-text-regular); }
+    .profile-page .security-card summary { color: var(--color-text-primary); }
+  }
+}
+
 // The blue style intentionally keeps content and layout intact. These overrides
 // cover the remaining garden-specific surfaces that predate semantic tokens.
 [data-student-garden][data-student-style="smart-blue"] {

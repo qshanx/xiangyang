@@ -71,6 +71,13 @@ async function main(){
   res.json({accessToken:'synthetic-acceptance',activeRole:'student',availableRoles:['student']})
  })
  http.get('/api/auth/me',(_:any,res:any)=>res.json({activeRole:'student',availableRoles:['student']}))
+ http.post('/api/acceptance/legacy-question',async(_:any,res:any,next:any)=>{
+  try{
+   const recognized={title:'计算 1/2 + 3/4。',type:'short_answer',subject:null,knowledgePoints:[],difficulty:2,userAnswer:'1',correctAnswer:'5/4',errorReason:'待确认',remediation:'',stepHints:[],analysis:'',pitfalls:[],options:[],variants:[]}
+   const draft=await prisma.studentUploadedWrongQuestionDraft.create({data:{userId:learnerId,recognized,expiresAt:new Date(Date.now()+60000)}})
+   res.json(await service.confirm(learnerId,{draftId:draft.id}))
+  }catch(error){next(error)}
+ })
  http.post('/api/acceptance/image-conversations',require('express').json({limit:'1mb'}),async(req:any,res:any,next:any)=>{
   try{
    const data=Buffer.from(String(req.body?.data||''),'base64')

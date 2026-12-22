@@ -25,13 +25,18 @@ const account = {
   },
 }
 
-test('晴日绿只覆盖默认主题，切换蓝色后跨页面和刷新保持', { skip, timeout: 45_000 }, async () => {
+test('电脑端未选择时默认蓝色，显式选择绿或蓝后跨页面和刷新保持', { skip, timeout: 45_000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
   const page = await browser.newPage()
   await page.setViewport({ width: 1440, height: 1000 })
   await page.evaluateOnNewDocument(() => {
     if (location.pathname !== '/login') localStorage.setItem('xy-token', 'student-theme-test')
+    document.addEventListener('readystatechange', () => {
+      if (document.readyState !== 'interactive') return
+      const root = document.querySelector('#app:empty')
+      if (root) window.studentEntryBackground = getComputedStyle(root).backgroundColor
+    })
   })
   await page.setRequestInterception(true)
   page.on('request', request => void mockApi(request))
@@ -51,17 +56,27 @@ test('晴日绿只覆盖默认主题，切换蓝色后跨页面和刷新保持',
       assert.ok(regionNames.includes(name), `桌面读屏应能按名称找到${name}区域`)
     }
 
+    assert.equal(await page.evaluate(() => window.studentEntryBackground), 'rgb(255, 255, 255)', '学生路由挂载前不闪过全局绿色底')
+    const initial = await readThemeState(page)
+    assert.equal(initial.theme, 'smart-blue')
+    assert.equal(initial.selected, 'smart-blue')
+    assert.equal(await page.evaluate(() => localStorage.getItem('xy-student-style-theme')), null)
+    await page.click('[data-theme-option="garden"]')
+    await page.reload({ waitUntil: 'networkidle0' })
+    await page.waitForSelector('.profile-page .style-theme-options')
     const garden = await readThemeState(page)
     assert.equal(garden.theme, 'garden')
     assert.equal(garden.primary, '#f3b544')
     assert.equal(garden.secondary, '#3f7a45')
     assert.equal(garden.selected, 'garden')
+    await checkAccountMenu(page, 'garden', ['rgb(57, 123, 62)', 'rgb(223, 230, 221)', 'rgb(233, 238, 231)'])
 
     await page.click('[data-theme-option="smart-blue"]')
     await page.waitForFunction(() => document.querySelector('.app-main-layout')?.getAttribute('data-student-style') === 'smart-blue')
     const blue = await readThemeState(page)
     assert.equal(blue.primary, '#1565c0')
     assert.equal(blue.selected, 'smart-blue')
+    await checkAccountMenu(page, 'smart-blue', ['rgb(21, 101, 192)', 'rgb(215, 227, 240)', 'rgb(229, 237, 246)'])
     assert.deepEqual(blue.geometry, garden.geometry, 'theme selection must not change profile geometry')
     assert.equal(await page.evaluate(() => localStorage.getItem('xy-student-style-theme')), 'smart-blue')
 
@@ -101,11 +116,24 @@ test('晴日绿只覆盖默认主题，切换蓝色后跨页面和刷新保持',
 
     await page.evaluate(() => localStorage.removeItem('xy-token'))
     await page.goto(`${baseUrl}/login`, { waitUntil: 'domcontentloaded' })
-    assert.equal(await page.$('[data-student-garden]'), null, 'non-student pages must not receive student palette variables')
+    assert.equal(await page.$('[data-student-garden], [data-student-entry]'), null, 'non-student pages must not receive student palette variables')
   } finally {
     await browser.close()
   }
 })
+
+async function checkAccountMenu(page, theme, expected) {
+  await page.click('.student-account-trigger')
+  const menu = await page.waitForSelector('.student-account-menu', { visible: true })
+  const actual = await menu.evaluate(el => [
+    getComputedStyle(el.querySelector('.el-icon')).color,
+    getComputedStyle(el).borderTopColor,
+    getComputedStyle(el.querySelector('[role="separator"]')).borderTopColor,
+  ])
+  assert.deepEqual(actual, expected, theme + ' 的头像菜单图标、边框与分隔线跟随当前风格')
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('.student-account-menu', { hidden: true })
+}
 
 async function readThemeState(page) {
   return page.$eval('.app-main-layout', root => {
