@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { ADAPT_EXPLANATION, COACH_ILLUSTRATION_TOOL, illustrationReply, type IllustrationChoice } from './coach-illustration-tool'
 import {
   COACH_INDEPENDENT_QUESTION, COACH_LINKED_SCENE_TOOL, coachReplyChoice, COACH_SCENE_TOOL, COACH_TEXT_TOOL, COACH_UI_TOOL,
-  COACH_GUIDE_TOOL, readingTool, type ReadingSource, comparisonTool, sideComparisonName, verifiedResultName, verifiedResultTool, type VerifiedResult,
+  COACH_GUIDE_TOOL, readingTool, type ReadingOpening, type ReadingSource, comparisonTool, sideComparisonName, verifiedResultName, verifiedResultTool, type VerifiedResult,
 } from './coach-agent-tools'
 import type { ChatCompletionMessage, ChatCompletionPort, ChatCompletionRequest, ChatToolCall, ChatToolCallDelta, ChatToolDefinition } from '../ports/chat-completion.port'
 import { maskSceneDeclarations, type CoachUiPresentation } from '../public/v1/coach-agent-ui'
@@ -35,6 +35,8 @@ export type CoachAgentRun = {
     page?: number
     previous?: ReadingSource
     onSelected?: (source: string, stem: string) => void
+    onOpening?: (source: string) => void
+    retrySource?: string
     compare?: (groups: unknown) => string | undefined
   } | undefined
   /** Only supply the interactive variant while the current route still permits it. */
@@ -202,7 +204,9 @@ export class CoachAgentRunner {
         const canAssign = input.independentQuestion && standalone
         const resultTool = standalone && input.verifiedResults ? verifiedResultTool(input.verifiedResults()) : undefined
         const problem = standalone && input.initialContent === undefined && !input.directText ? input.problemStep?.() : undefined
-        const steps = problem ? [readingTool(problem.questions, hasPriorReply ? problem.previous : undefined, problem.onSelected, problem.page), ...(problem.compare ? [comparisonTool(problem.compare)] : [])] : []
+        const guide = problem && readingTool(problem.questions, hasPriorReply ? problem.previous : undefined, problem.onSelected, problem.page, problem.retrySource)
+        const steps = problem && guide ? [guide, ...(problem.compare ? [comparisonTool(problem.compare)] : [])] : []
+        let opening: ReadingOpening | undefined
         // The model chooses the teaching action and its arguments in a single
         // completion. A source lookup may change the options for the next round.
         const choose = !problem && !!sceneSystem && !round && input.initialContent === undefined && !input.directText && !resultTool
@@ -222,7 +226,7 @@ export class CoachAgentRunner {
         const ordinary = canAssign ? [...input.tools, COACH_INDEPENDENT_QUESTION] : input.tools
         // A rejected explanation must go through the same checks again. An
         // ambiguous source, in contrast, can require a lookup or a clarification.
-        const rewrite = !!rejectedReading && rejectedReading !== 'unresolved_source'
+        const rewrite = !!problem?.retrySource || (!!rejectedReading && rejectedReading !== 'unresolved_source')
         const tools: ChatToolDefinition['function'][] = rewrite ? steps.filter(tool => tool.name === COACH_GUIDE_TOOL.name) : choose
           ? [sceneTool, ...ordinary, textTool, ...(offerImage ? [COACH_ILLUSTRATION_TOOL] : [])]
           : [...steps, ...ordinary, ...(resultTool ? [resultTool] : []), ...(sceneSystem ? [sceneTool] : []),
@@ -261,6 +265,20 @@ export class CoachAgentRunner {
             // Keep only ambiguous text until we know which protocol owns it.
             const name = collector.firstName
             if (rewrite && name && !COACH_GUIDE_TOOL.name.startsWith(name)) throw invalid()
+            // Let the student read the checked explanation while the coach
+            // writes the follow-up. No tool effects, answer or receipt yet.
+            if (opening && collector.single?.function.name !== COACH_GUIDE_TOOL.name) throw invalid()
+            // A lookup or UI receipt already has its own continuation protocol.
+            // Only a direct, recoverable reading can publish before the tool ends.
+            if (!opening && guide && problem?.onOpening && callsUsed === 0 && name === guide.name
+              && collector.single?.id && !finishReason && event.toolCallDeltas?.length) {
+              opening = guide.opening(collector.single.function.arguments)
+              if (opening) {
+                await active()
+                problem.onOpening(opening.source)
+                yield { type: 'text_delta', text: opening.prose }
+              }
+            }
             const standaloneName = name && ((canAssign && COACH_INDEPENDENT_QUESTION.name.startsWith(name))
               ? COACH_INDEPENDENT_QUESTION.name : (resultTool && verifiedResultName.startsWith(name)) ? verifiedResultName
                 : steps.find(step => step.name.startsWith(name))?.name)
@@ -300,8 +318,9 @@ export class CoachAgentRunner {
                   let args: unknown
                   try { args = JSON.parse(raw) } catch { throw invalid() }
                   if (!args || typeof args !== 'object' || Array.isArray(args)) throw invalid()
-                  const result = step.render(args as Record<string, unknown>)
+                  const result = step.render(args as Record<string, unknown>, opening)
                   if (typeof result === 'object') {
+                    if (opening) throw invalid()
                     readingError = result
                     continue
                   }
@@ -371,9 +390,10 @@ export class CoachAgentRunner {
           if ([COACH_SCENE_TOOL.name, COACH_ILLUSTRATION_TOOL.name].includes(calls[0].function.name) && !input.sceneSystem?.()) throw invalid()
         }
         if (finalSuffix !== undefined) {
-          if (finalSuffix) {
+          const remaining = opening ? finalSuffix.slice(opening.prose.length) : finalSuffix
+          if (remaining) {
             await active()
-            yield { type: 'text_delta', text: finalSuffix }
+            yield { type: 'text_delta', text: remaining }
           }
           transcript.push({ role: 'assistant', content: turnText + finalSuffix })
           await active()

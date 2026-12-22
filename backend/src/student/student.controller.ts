@@ -1,5 +1,5 @@
-import { Controller, Get, Post, Put, Patch, Delete, Param, Body, ParseIntPipe, Req, Query, Res, UseInterceptors, UploadedFile, BadRequestException, ConflictException, GoneException, Header, Headers, HttpException, Inject, Logger, ServiceUnavailableException } from '@nestjs/common'
-import { randomUUID } from 'crypto'
+import { Controller, Optional, Get, Post, Put, Patch, Delete, Param, Body, ParseIntPipe, Req, Query, Res, UseInterceptors, UploadedFile, BadRequestException, ConflictException, GoneException, Header, Headers, HttpException, Inject, Logger, ServiceUnavailableException } from '@nestjs/common'
+import { createHash, randomUUID } from 'crypto'
 import { Public } from '../auth/decorators/public.decorator'
 import { Response } from 'express'
 import { FileInterceptor } from '@nestjs/platform-express'
@@ -8,6 +8,7 @@ import { chatAttachmentStorage, isChatImageMimeType, readPrivateChatImage, saveP
 import { extname, join } from 'path'
 import { existsSync, mkdirSync } from 'fs'
 import { StudentService } from './student.service'
+import { OcrService } from '../ocr/ocr.service'
 import { coachAgentText, supportsCoachAgentUi } from './coach-agent-state'
 import { coachComponentAccess, coachComponentRequest } from './coach-component-request'
 import { coachLatencyTrace } from './ai-coach-client-latency'
@@ -19,7 +20,7 @@ import { AiRouterService } from '../ai/ai-router.service'
 import { CreateChatSessionDto, UpdateChatSessionDto, SendMessageDto, SetSessionModelDto } from './dto/chat-session.dto'
 import { SourceFileTicketService } from './source-file-ticket.service'
 import { assertSourceFileIntegrity, SourceFileIntegrityError } from './source-file-integrity'
-import { finishPdfUpload, maxCoachPdfBytes, pdfDisplayPage } from './coach-pdf'
+import { bookKey, finishPdfUpload, maxCoachPdfBytes, pdfDisplayPage, pdfQuoteBox } from './coach-pdf'
 import { pdfScanStatus } from './coach-pdf-index'
 import { renderPdfPagePng } from '../common/render-pdf-page'
 import { CONTENT_CATALOG, INTERVENTION, LEARNING_PROJECTION, LEARNING_UNIT, TUTOR_QUALITY_FEEDBACK } from '../learning-core/public/v1'
@@ -124,6 +125,7 @@ export class StudentController {
     @Inject(LEGACY_STUDENT_PROFILE_COMPATIBILITY) private readonly legacyProfiles?: LegacyStudentProfileCompatibility,
     @Inject(TUTOR_QUALITY_FEEDBACK) private readonly tutorQualityFeedback?: TutorQualityFeedback,
     private readonly readAloudService?: StudentReadAloudService,
+    @Optional() private readonly pageLayout?: OcrService,
   ) {}
 
   @Get('coach-components')
@@ -803,11 +805,13 @@ export class StudentController {
           continue
         }
         if (event.type === 'text_delta') {
-          if (wantsProgress && !streamedContent && event.text) onTiming('text')
+          const firstText = wantsProgress && !streamedContent && !!event.text
+          if (firstText) onTiming('text')
           streamedContent += event.text
           markContent(event.text)
           ensureStarted()
           res.write('data: ' + JSON.stringify({ t: event.text }) + '\n\n')
+          if (firstText) (res as Response & { flush?: () => void }).flush?.()
           continue
         }
         if (event.type === 'failed') {
@@ -1839,8 +1843,8 @@ export class StudentController {
 
   @Get('knowledge-bases/:id/coach-pdfs')
   @Header('Cache-Control', 'private, no-store')
-  listCoachPdfs(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
-    return this.service.listCoachPdfs(req.user.id, id)
+  listCoachPdfs(@Param('id', ParseIntPipe) id: number, @Req() req: any, @Query('selected') selected?: string) {
+    return this.service.listCoachPdfs(req.user.id, id, selected === '1')
   }
 
   @Get('coach-pdfs/:key/info')
@@ -1851,18 +1855,47 @@ export class StudentController {
     return { pages: pdf.pages, fileName: pdf.fileName, ...pdfScanStatus(pdf) }
   }
 
+  @Post('coach-pdfs/:key/pages/:page/locate')
+  @Header('Cache-Control', 'private, no-store')
+  async locateCoachPdfQuote(@Param('key') key: string, @Param('page', ParseIntPipe) page: number, @Req() req: any,
+    @Body('quote') quote: unknown) {
+    if (typeof quote !== 'string' || !quote.trim() || quote.length > 1200) throw new BadRequestException('请核对原页引文。')
+    const pdf = await this.service.openCoachPdf(req.user.id, key)
+    return { box: await pdfQuoteBox(pdf, page, quote, this.pageLayout) }
+  }
+
   @Get('coach-pdfs/:key/pages/:page')
   async coachPdfPage(@Param('key') key: string, @Param('page', ParseIntPipe) page: number, @Req() req: any, @Res() res: Response) {
     const opened = performance.now()
-    const pdf = await this.service.openCoachPdf(req.user.id, key)
+    const timings: string[] = []
+    let last = opened
+    const pdf = await this.service.openCoachPdf(req.user.id, key, undefined, mark => {
+      const now = performance.now()
+      timings.push((mark === 'source' ? 'inspect' : mark) + ';dur=' + (now - last).toFixed(1))
+      last = now
+    })
+    // A quick jump can cancel a restored page while both requests are waiting
+    // on the same file check. Do not compete with the requested page for CPU.
+    if (res.destroyed) return
     res.setHeader('Cache-Control', 'private, no-store')
     res.setHeader('X-Content-Type-Options', 'nosniff')
-    const acceptsWebp = String(req.headers?.accept ?? '').split(',').some(part => part.trim() === 'image/webp')
+    const accepts = String(req.headers?.accept ?? '').split(',').map(part => part.trim())
+    const format = accepts.includes('image/jpeg') ? 'jpeg' : accepts.includes('image/webp') ? 'webp' : 'png'
     const start = performance.now()
-    const result = await pdfDisplayPage(pdf, page, acceptsWebp)
+    const result = await pdfDisplayPage(pdf, page, format)
+    // Only versioned platform previews can be revalidated. Express may send
+    // 304 only after the same authorization and file checks as a full read.
+    if (format !== 'png' && Number(bookKey.exec(key)?.[2]) > 0 && pdf.pageCacheKey) {
+      const tag = createHash('sha256').update(JSON.stringify([req.user.id, key, pdf.pageCacheKey, page, format]))
+        .update(result.image).digest('hex')
+      res.vary('Authorization').vary('Accept')
+      res.setHeader('Cache-Control', 'private, no-cache, must-revalidate, no-transform')
+      res.setHeader('ETag', '"' + tag + '"')
+    }
     res.setHeader('X-Coach-Pdf-Pages', String(pdf.pages))
-    res.setHeader('Server-Timing', 'source;dur=' + (start - opened).toFixed(1) + ', raster;dur=' + (performance.now() - start).toFixed(1))
-    return res.type(result.webp ? 'image/webp' : 'image/png').send(result.image)
+    timings.push('source;dur=' + (start - opened).toFixed(1), 'raster;dur=' + (performance.now() - start).toFixed(1))
+    res.setHeader('Server-Timing', timings.join(', '))
+    return res.type('image/' + (result.format ?? 'png')).send(result.image)
   }
 
   @Get('coach-pdfs/:key')

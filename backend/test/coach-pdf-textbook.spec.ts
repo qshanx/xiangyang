@@ -17,7 +17,7 @@ import { test } from 'node:test'
 import { degrees, PDFDocument, rgb } from 'pdf-lib'
 import { DocumentParserService } from '../src/document-parser/document-parser.service'
 import sharp = require('sharp')
-import { pdfDisplayPage, pdfPage, copyCoachPdf, countPdfPages, pdfFigureCheck, reviewedArcLabels, pdfHeadings, pdfPageMaterial, pdfTarget, readPdfQuestion, pdfPreview, pdfComparisonUrl, pdfTurnEvidence, verifiedBookPdf, availablePageExcerpt, pdfLookupEvidence } from '../src/student/coach-pdf'
+import { pdfQuoteBox, pdfDisplayPage, pdfPage, copyCoachPdf, countPdfPages, pdfFigureCheck, reviewedArcLabels, pdfHeadings, pdfPageMaterial, pdfTarget, readPdfQuestion, pdfPreview, pdfComparisonUrl, pdfTurnEvidence, verifiedBookPdf, availablePageExcerpt, pdfLookupEvidence } from '../src/student/coach-pdf'
 import { ConversationContext, consecutivePdfQuestions, pdfPracticeForFollowUp } from '../src/rag/conversation-context'
 import { indexPdf, pdfScanStatus } from '../src/student/coach-pdf-index'
 
@@ -885,6 +885,51 @@ test('a tool read replaces a partial layer and adds missing exercises to a verif
   }
 })
 
+test('citation coordinates require one full printed quote on the authorized physical page', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'coach-citation-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const filePath = join(dir, 'reader.pdf'), doc = await PDFDocument.create()
+  const page = doc.addPage([500, 700])
+  page.drawText('Two pieces have lengths of 12 and 9 cm.', { x: 60, y: 135, size: 16 })
+  page.drawText('Try adding a third piece.', { x: 60, y: 108, size: 16 })
+  for (const y of [630, 510]) page.drawText('Read the next example.', { x: 60, y, size: 15 })
+  doc.addPage([500, 700])
+  await writeFile(filePath, await doc.save())
+  const pdf = { filePath, pages: 2, fileName: 'reader.pdf', pageCacheKey: filePath }
+  const quote = 'Two pieces have lengths of 12 and 9 cm. Try adding a third piece.'
+  const box = await pdfQuoteBox(pdf, 1, quote)
+  assert.ok(box && box[0] < 1200 && box[1] > 7600 && box[2] > 6000 && box[3] > 8400)
+  assert.equal(await pdfQuoteBox(pdf, 1, 'Read the next example.'), undefined)
+  assert.equal(await pdfQuoteBox(pdf, 1, '2 and 9 cm.'), undefined)
+  assert.equal(await pdfQuoteBox(pdf, 1, quote.replace('12', '13')), undefined)
+  assert.equal(await pdfQuoteBox(pdf, 2, quote), undefined)
+  await assert.rejects(pdfQuoteBox(pdf, 3, quote), /页码/)
+  let calls = 0
+  const ocr = { recognizeImageLayout: async () => {
+    calls++
+    return { version: 1 as const, coordinateSpace: 'normalized_1000' as const, lines: [
+      { id: 1, text: '例二 红绳有 12 米，', confidence: .98, rect: { x: 80, y: 190, width: 500, height: 30 } },
+      { id: 2, text: '用掉了６米，还剩多少？', confidence: .97, rect: { x: 80, y: 226, width: 620, height: 30 } },
+      { id: 3, text: '无法核对的模糊题干内容', confidence: .21, rect: { x: 80, y: 330, width: 400, height: 30 } },
+      { id: 4, text: '−12 摄氏度比昨天高 3 摄氏度', confidence: .97, rect: { x: 80, y: 430, width: 400, height: 30 } },
+      { id: 5, text: '请比较 x² 与 10 的大小', confidence: .98, rect: { x: 80, y: 530, width: 400, height: 30 } },
+      { id: 6, text: '该商品的利润率为１２％', confidence: .99, rect: { x: 80, y: 610, width: 410, height: 30 } },
+      { id: 7, text: '这段道路的坡度是7‰', confidence: .99, rect: { x: 80, y: 680, width: 430, height: 30 } },
+    ] }
+  } }
+  assert.deepEqual(await pdfQuoteBox(pdf, 2, '红绳有12米，用掉了6米，还剩多少？', ocr), [755, 1855, 7045, 2605])
+  assert.equal(await pdfQuoteBox(pdf, 2, '无法核对的模糊题干内容', ocr), undefined)
+  assert.equal(await pdfQuoteBox(pdf, 2, '12 摄氏度比昨天高 3 摄氏度', ocr), undefined)
+  assert.ok(await pdfQuoteBox(pdf, 2, '−12 摄氏度比昨天高 3 摄氏度', ocr))
+  assert.equal(await pdfQuoteBox(pdf, 2, '请比较 x2 与 10 的大小', ocr), undefined)
+  assert.ok(await pdfQuoteBox(pdf, 2, '请比较 x² 与 10 的大小', ocr))
+  for (const text of ['该商品的利润率为12%', '这段道路的坡度是7‰']) {
+    assert.equal(await pdfQuoteBox(pdf, 2, text.slice(0, -1), ocr), undefined)
+    assert.ok(await pdfQuoteBox(pdf, 2, text, ocr))
+  }
+  assert.equal(calls, 1)
+})
+
 test('reusing verified page data never reuses another learner, selection, question or changed file', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'coach-pdf-reuse-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
@@ -944,6 +989,47 @@ test('reusing verified page data never reuses another learner, selection, questi
   assert.match(await readPdfQuestion(restored, here, '重新核对', read), /observed-5/)
 })
 
+test('only a confirmed single edition starts a bounded integrity check; the page still requires current access', { timeout: 4000 }, async () => {
+  const hash = 'd'.repeat(64)
+  const key = 'book-34-12-' + hash
+  const edition = { status: 'ready', parserVersion: 'textbook-pdf-pages/v1', retrievalMode: 'vector', sourceFileType: 'pdf',
+    sourceFileHash: hash, sourceFileSizeBytes: 42, sourceFileNameSnapshot: '合成练习.pdf', id: 12 }
+  const document = { id: 34, knowledgeBaseId: 11, currentReadyVersionId: 12, currentReadyVersion: edition, fileHash: hash, fileType: 'pdf' }
+  let allowed = true
+  const db = {
+    knowledgeBase: { findMany: async () => allowed ? [{ id: 11 }] : [] },
+    knowledgeDocument: { findMany: async () => [document], findUnique: async () => ({ ...document, knowledgeBase: { isActive: 1 } }) },
+    knowledgeDocumentVersion: { findFirst: async () => ({ ...edition, source: { storageObjectRef: 'immutable' } }) },
+  }
+  const service = new StudentService(db as any, {} as any, {} as any, {} as any, {} as any, {} as any)
+  const checks: string[] = []
+  let release!: () => void
+  const pending = new Promise<void>(resolve => { release = resolve })
+  Object.assign(service, {
+    coachCatalog: { listAvailableForLearner: async () => ({ materials: [{ studentUsable: true, isPublished: true, contentRef: 'knowledge-base:11' }] }) },
+    versionSourceStorage: { resolveImmutablePath: async (_: string, scope: string) => {
+      checks.push(scope)
+      await pending
+      throw Error('cannot verify')
+    } },
+  })
+  try {
+    await service.listCoachPdfs(3, 11)
+    await new Promise<void>(resolve => setImmediate(resolve))
+    assert.equal(checks.length, 0)
+    for (const student of [3, 3, 7, 9]) assert.equal((await service.listCoachPdfs(student, 11, true))[0].url, '/student/coach-pdfs/' + key)
+    await new Promise<void>(resolve => setImmediate(resolve))
+    assert.deepEqual(checks, [3, 7].map(user => JSON.stringify([user, key])))
+    allowed = false
+    await assert.rejects(service.openCoachPdf(3, key), /来源不存在/)
+    assert.equal(checks.length, 2)
+  } finally { release() }
+  await new Promise<void>(resolve => setImmediate(resolve))
+  allowed = true
+  await assert.rejects(service.openCoachPdf(3, key), /版本已更新/)
+  assert.equal(checks.length, 3)
+})
+
 test('the first reader raster preserves the original pixels and is reused on reopen', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'coach-first-raster-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
@@ -964,17 +1050,66 @@ test('the first reader raster preserves the original pixels and is reused on reo
   const t1 = performance.now()
   const original = await pdfPage(pdf, 1)
   const t2 = performance.now()
-  const displayed = await pdfDisplayPage(pdf, 1, true)
+  const displayed = await pdfDisplayPage(pdf, 1, 'webp')
   const t3 = performance.now()
-  assert.ok((await pdfDisplayPage(pdf, 1, true)).image === displayed.image)
+  assert.ok((await pdfDisplayPage(pdf, 1, 'webp')).image === displayed.image)
   const t4 = performance.now()
   const sample = (input: Buffer) => sharp(input).removeAlpha().raw().toBuffer({ resolveWithObject: true })
   const [before, after] = await Promise.all([sample(reference), sample(original)])
   assert.deepEqual(after.info, before.info)
   assert.ok(after.data.equals(before.data))
   assert.equal((await sharp(displayed.image).metadata()).height, before.info.height)
-  assert.ok((await pdfDisplayPage(pdf, 1, false)).image === original)
+  assert.ok((await pdfDisplayPage(pdf, 1, 'png')).image === original)
+  assert.equal(displayed.format, 'webp')
+  // Start with a browser request. Different clients may request different
+  // encodings; crops and model input still need the exact original pixels.
+  const fresh = { ...pdf, pageCacheKey: 'first-display:' + filePath }
+  const first = await pdfDisplayPage(fresh, 1, 'jpeg')
+  assert.equal(first.format, 'jpeg')
+  const info = await sharp(first.image).metadata()
+  assert.equal(info.format, 'jpeg')
+  assert.equal(info.chromaSubsampling, '4:4:4')
+  assert.equal(info.width, before.info.width)
+  assert.equal(info.height, before.info.height)
+  assert.ok(first.image.length < original.length)
+  assert.ok((await pdfDisplayPage(fresh, 1, 'jpeg')).image === first.image)
+  assert.ok((await pdfDisplayPage(fresh, 1, 'webp')).image.equals(displayed.image))
+  assert.ok((await pdfPage(fresh, 1)).equals(original))
   t.diagnostic('reader-raster-ms ' + JSON.stringify({ original: t1 - t0, reader: t2 - t1, display: t3 - t2, reopen: t4 - t3 }))
+})
+
+test('a refreshed reader reuses the encoding decision when line art is smaller as PNG', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'coach-line-art-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const filePath = join(dir, 'line-art.pdf')
+  const doc = await PDFDocument.create()
+  const width = 1200, height = 1800
+  const pixels = Buffer.alloc(width * height, 255)
+  // Sparse, high-contrast print is expensive for JPEG and compresses well as PNG.
+  let seed = 42
+  for (let i = 0; i < pixels.length; i++) {
+    seed = Math.imul(seed, 1664525) + 1013904223 | 0
+    if ((seed >>> 24) < 8) pixels[i] = 0
+  }
+  const drawing = await doc.embedPng(await sharp(pixels, { raw: { width, height, channels: 1 } }).png().toBuffer())
+  doc.addPage([width, height]).drawImage(drawing, { width, height })
+  const bytes = await doc.save()
+  await writeFile(filePath, bytes)
+  const fileHash = createHash('sha256').update(bytes).digest('hex')
+  const book = { filePath, fileHash, fileName: '合成图册', fileSizeBytes: bytes.length }
+  const open = (student: number) => verifiedBookPdf(student, 'book-7-2-' + fileHash, book)
+  const jpeg = t.mock.method(Object.getPrototypeOf(sharp()) as sharp.Sharp, 'jpeg')
+  const first = await pdfDisplayPage(await open(3), 1, 'jpeg')
+  assert.equal(first.format, undefined)
+  assert.ok(first.image.length >= 128 * 1024)
+  assert.equal(jpeg.mock.callCount(), 1)
+  const start = performance.now()
+  const second = await pdfDisplayPage(await open(3), 1, 'jpeg')
+  t.diagnostic('line art reopen ms ' + (performance.now() - start).toFixed(1) + ', JPEG encodes ' + jpeg.mock.callCount())
+  assert.ok(first.image === second.image)
+  assert.equal(jpeg.mock.callCount(), 1, 'a page that stayed lossless must not be transcoded on every revisit')
+  assert.ok((await pdfDisplayPage(await open(7), 1, 'jpeg')).image !== first.image)
+  assert.equal(jpeg.mock.callCount(), 2, 'a different reader does not share the decision')
 })
 
 test('a long reading pause keeps immutable page work warm but still checks the file and the reader', async t => {
@@ -995,13 +1130,13 @@ test('a long reading pause keeps immutable page work warm but still checks the f
   const reads = () => streams.mock.calls.filter(c => c.arguments[0] === filePath).length
   const opened = await verifiedBookPdf(3, key, source)
   const image = await pdfPage(opened, 1)
-  const shown = await pdfDisplayPage(opened, 1, true)
+  const shown = await pdfDisplayPage(opened, 1, 'jpeg')
   assert.equal(reads(), 1)
   now += 376_372
   await verifyReaderFile(filePath, bytes.length, fileHash, JSON.stringify([3, key]))
   const resumed = await verifiedBookPdf(3, key, source)
   assert.equal(reads(), 1, 'a six-minute pause must not rehash the entire unchanged edition')
-  assert.ok((await pdfDisplayPage(resumed, 1, true)).image === shown.image)
+  assert.ok((await pdfDisplayPage(resumed, 1, 'jpeg')).image === shown.image)
   assert.ok(await pdfPage(resumed, 1) === image)
   assert.ok(await pdfPage(resumed, 2) !== image)
   const other = await verifiedBookPdf(7, key, source)

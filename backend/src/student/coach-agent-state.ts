@@ -25,6 +25,8 @@ export type CoachAgentState = {
   submission?: CoachUiSubmission
   materialContext?: { system: string; knowledgeBaseIds: number[]; selectedKbIds: string | null; articleScoped?: boolean; onDemand?: true; bookName?: string; triangleRuleScoped?: true; retrieval?: TextbookObservation }
   pdfReadPage?: number
+  // An interrupted, tool-free first explanation is not a completed citation.
+  pendingReading?: { source: string; evidenceHash: string }
   illustrationRequestedAt?: number
   sourceCitations?: Array<{ [Key in keyof SourceCitation]: SourceCitation[Key] }>
   ui: CoachAgentUi
