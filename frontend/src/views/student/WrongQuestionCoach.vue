@@ -554,6 +554,19 @@ async function load(silent=false,allowBusy=false){
     }
     error.value='';followBottom=true
    }
+   if(!isMobile.value&&chat.value.stage==='guide'){
+    if(silent&&previousRevision===chat.value.revision&&!completed)return
+    const reply=visibleMessages.value.at(-1)
+    if(!previousStage&&reply?.stage==='guide'&&reply.role==='assistant'&&reply.status==='complete'&&reply.replyTo){
+     // Mount the log before measuring. Show the start of a long reply, not just its last line.
+     loading.value=false
+     await nextTick()
+     const log=conversationElement.value
+     const row=log?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(reply.id)}"]`)
+     if(log&&row)log.scrollTop+=row.getBoundingClientRect().top-log.getBoundingClientRect().top-12
+     return
+    }
+   }
    if(!isMobile.value&&chat.value.stage==='practice'&&!chat.value.completion){
     // The initial placeholder must give way to the log before measuring the card.
     if(!previousStage)loading.value=false

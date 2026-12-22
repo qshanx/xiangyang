@@ -46,6 +46,57 @@ async function screenshot(page, name) {
   await page.screenshot({ path: `${process.env.CORE_CI_ARTIFACTS}/${name}.png`, fullPage: true })
 }
 
+test('#1543 电脑端重进能读到最近的追问回复，静默回读不抢走翻阅位置', { skip: !chrome, timeout: 45000 }, async () => {
+  const long = Array.from({ length: 32 }, (_, i) => '第 ' + (i + 1) + ' 步，先确定图上距离和实际距离的单位。').join('\n\n')
+  for (const [width, theme] of [[1440, 'garden'], [1024, 'smart-blue']]) {
+    const messages = []
+    const conversation = { sessionId: 'scale', revision: 1, stage: 'guide', drafts: {}, canComplete: false, messages, collection: { status: 'idle', through: 0 } }
+    const state = { wrongQuestionId: 1, question: { title: '求实际距离是多少千米。', userAnswer: '300千米', options: [] }, learningMap: { content: long }, messages: [], conversation }
+    const writes = []
+    await withPage(width, async (request, path, reply) => {
+      if (path.includes('/coaching/action')) writes.push(path)
+      if (path.endsWith('/coaching')) { await reply(state); return true }
+    }, async page => {
+      const log = '.conversation'
+      const scrollTop = () => page.$eval(log, el => el.scrollTop)
+      const settle = () => page.evaluate(async () => {
+        await document.fonts.ready
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      })
+      await page.goto(origin + '/student/ai-teacher/wrong-question/1')
+      await page.waitForSelector('.learning-map .coach-prose')
+      await settle()
+      assert(await page.$eval(log, el => el.scrollHeight > el.clientHeight))
+      assert.equal(await scrollTop(), 0, '仅有学习地图时仍从头阅读')
+      for (const [i, content] of ['3000 米与 3 千米相等，按题目单位写 3 千米。', long].entries()) {
+        messages.push({ id: 'ask-' + i, role: 'user', stage: 'guide', status: 'complete', content: i ? '能再分步讲一遍吗？' : '我改成3000米，对吗？' },
+          { id: 'reply-' + i, replyTo: 'ask-' + i, role: 'assistant', stage: 'guide', status: 'complete', content })
+        conversation.revision++
+        await page.reload()
+        const selector = '[data-message-id="reply-' + i + '"]'
+        await page.waitForSelector(selector)
+        await settle()
+        const box = await page.$eval(selector, el => {
+          const view = el.closest('.conversation').getBoundingClientRect(), reply = el.getBoundingClientRect()
+          return { top: reply.top - view.top, bottom: reply.bottom - view.top, height: reply.height, room: view.height }
+        })
+        assert(box.top >= -1 && box.top < box.room, '看得到追问回复的开头')
+        if (!i) assert(box.bottom <= box.room + 1, '短回复完整可读')
+        else assert(box.height > box.room && box.top < 32, '长回复从开头读')
+        await page.$eval(log, el => { el.scrollTop -= 60 })
+        await settle()
+        const reading = await scrollTop()
+        const read = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/coaching'))
+        await page.evaluate(() => window.dispatchEvent(new Event('online')))
+        await (await read).json()
+        await settle()
+        assert.equal(await scrollTop(), reading, '同一版本回读不滚动')
+      }
+      assert.deepEqual(writes, [])
+    }, theme)
+  }
+})
+
 test('#1101 补交失败后改回已判错答案仍禁止重复，恢复补交内容才复用原请求', { skip: !chrome, timeout: 45000 }, async () => {
   for (const theme of ['garden', 'smart-blue']) for (const width of [1440]) {
     const question = { id: 'pending-be', type: 'fill_blank', stem: 'She ___ my English teacher.', blanks: [{ id: 'be', label: 'be 动词' }], requireReason: true }
