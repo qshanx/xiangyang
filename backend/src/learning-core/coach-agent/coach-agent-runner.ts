@@ -1,6 +1,12 @@
 import { createHash } from 'node:crypto'
-import type { ChatCompletionMessage, ChatCompletionPort, ChatCompletionRequest, ChatToolCall, ChatToolCallDelta } from '../ports/chat-completion.port'
-import type { CoachUiPresentation } from '../public/v1/coach-agent-ui'
+import { ADAPT_EXPLANATION, COACH_ILLUSTRATION_TOOL, illustrationReply, type IllustrationChoice } from './coach-illustration-tool'
+import {
+  COACH_INDEPENDENT_QUESTION, COACH_LINKED_SCENE_TOOL, coachReplyChoice, COACH_SCENE_TOOL, COACH_TEXT_TOOL, COACH_UI_TOOL,
+  COACH_GUIDE_TOOL, readingTool, type ReadingSource, comparisonTool, sideComparisonName, verifiedResultName, verifiedResultTool, type VerifiedResult,
+} from './coach-agent-tools'
+import type { ChatCompletionMessage, ChatCompletionPort, ChatCompletionRequest, ChatToolCall, ChatToolCallDelta, ChatToolDefinition } from '../ports/chat-completion.port'
+import { maskSceneDeclarations, type CoachUiPresentation } from '../public/v1/coach-agent-ui'
+import { compileScene } from './diagram/coachScene'
 
 export type CoachAgentTool = { name: string; description: string; parameters: Record<string, unknown>; decode(value: unknown): unknown | null; validate?(value: unknown): unknown | null }
 export type CoachAgentExecution = {
@@ -14,11 +20,35 @@ export type CoachAgentEvent =
   | { type: 'text_delta'; text: string }
   | { type: 'tool_status'; callId: string; name: string; status: 'executing' | 'completed' }
   | { type: 'ui'; presentation: CoachUiPresentation }
-  | { type: 'completed'; messages: ChatCompletionMessage[]; waiting: boolean; content: string }
+  | { type: 'completed'; messages: ChatCompletionMessage[]; waiting: boolean; content: string; illustration?: IllustrationChoice }
 export type CoachAgentRun = {
   runId: string; modelAlias: string; routeRevision: string; actualModel: string; messages: ChatCompletionMessage[]
   tools: CoachAgentTool[]; maxTokens: number; signal?: AbortSignal
   initialContent?: string
+  /** Let the ordinary coach deliver a standalone exercise as plain text. */
+  independentQuestion?: boolean
+  /** Only checked, request-local results. Re-evaluate after a material lookup. */
+  verifiedResults?(): ReadonlyArray<VerifiedResult>
+  /** A current, authorized problem can support a question instead of a solution. */
+  problemStep?(): {
+    questions: readonly string[]
+    page?: number
+    previous?: ReadingSource
+    onSelected?: (source: string, stem: string) => void
+    compare?: (groups: unknown) => string | undefined
+  } | undefined
+  /** Only supply the interactive variant while the current route still permits it. */
+  sceneSystem?(): string | undefined
+  /** Business owner may offer an approved catalogue. No image I/O in the runner. */
+  canIllustrate?(): boolean
+  /** Preserve the original transport when the owner needs raw content deltas. */
+  directText?: boolean
+  /** A final text reply must not require a separate owner-side repair call. */
+  acceptTextReply?(text: string): boolean
+  /** Receipt signal only. No tool arguments or student text leave the runner. */
+  onFinalReplyValidated?(): void
+  /** Fixed timing labels only. Never include model output or tool arguments. */
+  onRetry?(reason: 'guideSource' | 'guideText' | 'guideCheck' | 'toolInput'): void
   /** Ordinary coaching permits a healthy stream to run beyond the tool budget. */
   allowLongStreaming?: boolean
   streamTiming?: ChatCompletionRequest['streamTiming']
@@ -34,6 +64,7 @@ export class CoachAgentError extends Error {
 /** Assembles transport fragments; never executes JSON before a complete tool_calls finish. */
 export class CoachToolCallCollector {
   private readonly calls = new Map<number, ChatToolCall>()
+  get single() { return this.calls.size === 1 ? this.calls.get(0) : undefined }
   add(deltas: ChatToolCallDelta[]) {
     for (const delta of deltas) {
       if (!Number.isSafeInteger(delta.index) || delta.index < 0 || delta.index >= COACH_AGENT_LIMITS.calls) throw invalid()
@@ -46,6 +77,7 @@ export class CoachToolCallCollector {
       this.calls.set(delta.index, call)
     }
   }
+  get firstName() { return this.calls.get(0)?.function.name || '' }
   finish(reason: string | undefined): ChatToolCall[] {
     const entries = [...this.calls].sort(([a], [b]) => a - b)
     if (entries.length && reason !== 'tool_calls') throw invalid()
@@ -59,6 +91,51 @@ export class CoachToolCallCollector {
   }
 }
 function invalid() { return new CoachAgentError('invalid_response', 'AI 工具回复不完整，请重试。') }
+
+// Preview only complete characters from {"text":"..."}. Never expose the
+// envelope, a partial escape, or arguments belonging to any other function.
+class TextReplyStream {
+  private offset = 0
+  private high = ''
+  private held = ''
+  read(raw: string) {
+    if (!this.offset) {
+      const head = /^\s*\{\s*"text"\s*:\s*"/.exec(raw)
+      if (!head) return ''
+      this.offset = head[0].length
+    }
+    const encoded = /^(?:[^"\\\x00-\x1f]|\\(?:["\\/bfnrt]|u[\da-fA-F]{4}))*/.exec(raw.slice(this.offset))![0]
+    this.offset += encoded.length
+    const value: string = this.high + JSON.parse('"' + encoded + '"')
+    this.high = /[\uD800-\uDBFF]$/.exec(value)?.[0] || ''
+    const text = this.held + value.slice(0, value.length - this.high.length)
+    if (/[\uD800-\uDFFF]/u.test(text)) throw invalid()
+    // Never publish a nested scene. A legacy card must be complete and
+    // accepted by its owner before it can appear in a saved partial reply.
+    const scene = '[xy1-scene-inline]:', card = '[AI_COACH_QUESTION]'
+    if (text.includes(scene)) throw invalid()
+    const start = text.indexOf(card)
+    const bracket = text.lastIndexOf('[')
+    const tail = bracket < 0 ? '' : text.slice(bracket)
+    this.held = start >= 0 ? text.slice(start) : card.startsWith(tail) || scene.startsWith(tail) ? tail : ''
+    return text.slice(0, text.length - this.held.length)
+  }
+  // Only resume visible prose from the text envelope. A token boundary
+  // may split an escape, but must not turn another field or a card into text.
+  canContinue(raw: string) {
+    return !!this.offset && !this.held && !this.high &&
+      /^(?:\\(?:u[\da-fA-F]{0,3})?|"\s*(?:\}\s*)?)?$/.test(raw.slice(this.offset))
+  }
+  finish(raw: string, published: string) {
+    const text = published + this.held
+    if (!text.trim() || this.high || !/^"\s*\}\s*$/.test(raw.slice(this.offset))) throw invalid()
+    let decoded: unknown
+    try { decoded = JSON.parse(raw).text } catch { throw invalid() }
+    if (decoded !== text) throw invalid()
+    return text
+  }
+}
+
 function stable(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stable).join(',')}]`
   if (value && typeof value === 'object') return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${stable((value as Record<string, unknown>)[key])}`).join(',')}}`
@@ -72,19 +149,42 @@ async function bounded<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   finally { signal.removeEventListener('abort', abort) }
 }
 
+// Only an actual prior assistant diagram can be reused. A quoted example, a
+// broken declaration or text supplied by the student is not a rendered scene.
+function previousScene(messages: ChatCompletionMessage[]) {
+  const content = [...messages].reverse().find(m => m.role === 'assistant')?.content
+  if (typeof content !== 'string' || content.length > 12000 || !content.includes('[xy1-scene-inline]')
+      || content.indexOf('[xy') !== content.lastIndexOf('[xy')) return false
+  const line = /^ {0,3}\[xy1-scene-inline\]: #xy '([^'\r\n]+)'[ \t]*$/m.exec(content)
+  if (!line || line[0].length > 1024) return false
+  const prose = maskSceneDeclarations(content, 'speech')
+  if (prose === content || !/\p{L}/u.test(prose)) return false
+  // A mixed answer may be rendered as a static diagram instead. Stay
+  // conservative without importing the browser's Markdown implementation.
+  if (/\{\s*"|^ {0,3}(?:\x60{3,}|~{3,})\s*(?:math-diagram|geometry|geom)\b/im.test(prose)) return false
+  return !!compileScene(line[1])?.param
+}
+
 /** Request-local loop. The caller owns authorization, fencing, atomic receipts and replay. */
 export class CoachAgentRunner {
   constructor(private readonly port: ChatCompletionPort) {}
   async *run(input: CoachAgentRun): AsyncIterable<CoachAgentEvent> {
-    if (!input.routeRevision || !input.actualModel || new Set(input.tools.map(tool => tool.name)).size !== input.tools.length) throw invalid()
+    const reserved = [COACH_GUIDE_TOOL.name, sideComparisonName, verifiedResultName, COACH_SCENE_TOOL.name, COACH_INDEPENDENT_QUESTION.name, COACH_TEXT_TOOL.name, COACH_ILLUSTRATION_TOOL.name]
+    if (!input.routeRevision || !input.actualModel || input.tools.some(tool => reserved.includes(tool.name))
+      || new Set(input.tools.map(tool => tool.name)).size !== input.tools.length) throw invalid()
     const controller = new AbortController()
     const cancel = () => controller.abort(input.signal?.reason)
     input.signal?.addEventListener('abort', cancel, { once: true })
     if (input.signal?.aborted) cancel()
     const timer = input.allowLongStreaming ? undefined : setTimeout(() => controller.abort(new CoachAgentError('budget_exceeded', '本次回答已到时间上限，请继续提问。')), COACH_AGENT_LIMITS.milliseconds)
     const signal = controller.signal, messages = structuredClone(input.messages), transcript: ChatCompletionMessage[] = []
+    // Saved prose can share its assistant message with a trailing teaching card.
+    // Check the input only, before this turn adds any lookup or tool receipts.
+    const hasPriorReply = input.messages.some(message => message.role === 'assistant'
+      && typeof message.content === 'string' && !!message.content.trim())
     let content = input.initialContent || '', callsUsed = 0, presentations = 0
     let continuedText = false
+    let rejectedReading: string | undefined
     const boundedTool = async <T>(work: Promise<T>) => {
       const deadline = input.allowLongStreaming ? setTimeout(() => controller.abort(new CoachAgentError('budget_exceeded', '本次工具处理已到时间上限，请继续提问。')), COACH_AGENT_LIMITS.milliseconds) : undefined
       try { return await bounded(work, signal) } finally { if (deadline) clearTimeout(deadline) }
@@ -94,35 +194,154 @@ export class CoachAgentRunner {
       for (let round = 0; round < COACH_AGENT_LIMITS.rounds; round++) {
         await active()
         const collector = new CoachToolCallCollector()
-        let turnText = '', finishReason: string | undefined, modelVerified = false
+        let turnText = '', pendingText = '', finishReason: string | undefined, modelVerified = false
+        const sceneSystem = !continuedText && !presentations && !input.initialContent ? input.sceneSystem?.() : undefined
+        const first = messages[0]
+        if (sceneSystem && (first?.role !== 'system' || typeof first.content !== 'string')) throw invalid()
+        const standalone = !presentations && !content.trim() && !continuedText
+        const canAssign = input.independentQuestion && standalone
+        const resultTool = standalone && input.verifiedResults ? verifiedResultTool(input.verifiedResults()) : undefined
+        const problem = standalone && input.initialContent === undefined && !input.directText ? input.problemStep?.() : undefined
+        const steps = problem ? [readingTool(problem.questions, hasPriorReply ? problem.previous : undefined, problem.onSelected, problem.page), ...(problem.compare ? [comparisonTool(problem.compare)] : [])] : []
+        // The model chooses the teaching action and its arguments in a single
+        // completion. A source lookup may change the options for the next round.
+        const choose = !problem && !!sceneSystem && !round && input.initialContent === undefined && !input.directText && !resultTool
+          && input.tools.length === 1 && input.tools[0].name === COACH_UI_TOOL.name
+        let reply: TextReplyStream | undefined
+        let finalSuffix: string | undefined
+        let readingError: { error: string; message: string } | undefined
+        let illustration: IllustrationChoice | undefined
+        const offerImage = choose && input.canIllustrate?.() === true
+        const adapt = choose && messages.some(message => message.role === 'assistant')
+        const revisit = adapt && previousScene(messages)
+        const sceneTool = choose ? COACH_LINKED_SCENE_TOOL : COACH_SCENE_TOOL
+        const textTool = revisit ? { ...COACH_TEXT_TOOL,
+          description: '借用已有图解答追问、换种讲法、给一步操作或结束本次交流。也可直接回答其他问题。不要生成新图或复述图形代码。' } : COACH_TEXT_TOOL
+        const chooseReply = choose || !!problem
+        const allowReply = () => !!problem || (choose && !!input.sceneSystem?.())
+        const ordinary = canAssign ? [...input.tools, COACH_INDEPENDENT_QUESTION] : input.tools
+        // A rejected explanation must go through the same checks again. An
+        // ambiguous source, in contrast, can require a lookup or a clarification.
+        const rewrite = !!rejectedReading && rejectedReading !== 'unresolved_source'
+        const tools: ChatToolDefinition['function'][] = rewrite ? steps.filter(tool => tool.name === COACH_GUIDE_TOOL.name) : choose
+          ? [sceneTool, ...ordinary, textTool, ...(offerImage ? [COACH_ILLUSTRATION_TOOL] : [])]
+          : [...steps, ...ordinary, ...(resultTool ? [resultTool] : []), ...(sceneSystem ? [sceneTool] : []),
+            ...(problem ? [{ ...COACH_TEXT_TOOL, description: '日常交流、概念解释、澄清或其他普通讲解。保留公式、表格与题卡。有题面时，读题与对照用 guide_problem，三边代入核算使用计算工具。' }] : [])]
+        const prompt = sceneSystem ? [{ ...first, content: choose
+          ? sceneSystem + '\n\n' + coachReplyChoice(revisit, offerImage) + (adapt ? '\n' + ADAPT_EXPLANATION : '')
+          : COACH_SCENE_TOOL.instruction + '\n\n' + sceneSystem }, ...messages.slice(1)] : messages
         const iterator = this.port.stream({ modelAlias: input.modelAlias, expectedRouteRevision: input.routeRevision,
-          messages, maxTokens: input.maxTokens, temperature: 0.3, signal,
+          messages: prompt, maxTokens: input.maxTokens, temperature: 0.3, signal,
           ...(input.streamTiming ? { streamTiming: input.streamTiming } : {}),
-          ...(input.tools.length ? { tools: input.tools.map(tool => ({ type: 'function', function: { name: tool.name, description: tool.description, parameters: tool.parameters } })), toolChoice: continuedText ? 'none' : 'auto' } : {}),
+          ...(tools.length ? { tools: tools.map(tool => ({ type: 'function', function: { name: tool.name, description: tool.description, parameters: tool.parameters } })), toolChoice: continuedText ? 'none' : chooseReply ? 'required' : 'auto' } : {}),
         })[Symbol.asyncIterator]()
         try {
           while (true) {
             const next = await bounded(iterator.next(), signal)
             if (next.done) break
             const event = next.value
+            if ((finalSuffix !== undefined || readingError) && (event.content || event.toolCallDeltas?.length)) throw invalid()
             if (event.model) { if (event.model !== input.actualModel) throw invalid(); modelVerified = true }
             if ((event.content || event.toolCallDeltas?.length) && !modelVerified) throw invalid()
+            let delta = event.content
+            // A renewed route may already have withdrawn the choice and sent auto.
+            if (event.content && (reply || (choose && input.sceneSystem?.()))) throw invalid()
             if (event.toolCallDeltas?.length) {
               if (continuedText) throw invalid()
               collector.add(event.toolCallDeltas)
+              const call = collector.single
+              if (call?.function.name === COACH_TEXT_TOOL.name) {
+                if (!allowReply() || event.content || (!reply && turnText)) throw invalid()
+                reply ??= new TextReplyStream()
+                delta = reply.read(call.function.arguments)
+              } else if (reply) throw invalid()
             }
             if (event.finishReason) { if (finishReason && finishReason !== event.finishReason) throw invalid(); finishReason = event.finishReason }
-            if (event.content) {
+            // Tool names may be split: "present_" can still be the regular UI.
+            // Keep only ambiguous text until we know which protocol owns it.
+            const name = collector.firstName
+            if (rewrite && name && !COACH_GUIDE_TOOL.name.startsWith(name)) throw invalid()
+            const standaloneName = name && ((canAssign && COACH_INDEPENDENT_QUESTION.name.startsWith(name))
+              ? COACH_INDEPENDENT_QUESTION.name : (resultTool && verifiedResultName.startsWith(name)) ? verifiedResultName
+                : steps.find(step => step.name.startsWith(name))?.name)
+            // Prose can precede the UI tool name. Preserve it for a real card,
+            // but never publish it as the prefix of a checked result.
+            const pendingUi = problem && (!name || (name !== COACH_UI_TOOL.name && COACH_UI_TOOL.name.startsWith(name)))
+            if (standaloneName || pendingUi) {
+              pendingText = standaloneName && name === standaloneName ? '' : pendingText + (event.content || '')
+              if (pendingText.length > COACH_AGENT_LIMITS.textChars) throw invalid()
+              if (!standaloneName || name !== standaloneName || event.finishReason !== 'tool_calls') continue
+              delta = ''
+            } else if (problem && (event.content || pendingText) && name !== COACH_UI_TOOL.name) throw invalid()
+            if (pendingText) {
+              delta = pendingText + (delta || '')
+              pendingText = ''
+            }
+            if (delta) {
               if (finishReason && finishReason !== 'stop' && finishReason !== 'tool_calls'
-                && !(input.allowLongStreaming && finishReason === 'length')) throw invalid()
-              turnText += event.content; content += event.content
+                && !((input.allowLongStreaming || reply) && finishReason === 'length')) throw invalid()
+              turnText += delta; content += delta
               if (content.length > COACH_AGENT_LIMITS.textChars) throw new CoachAgentError('budget_exceeded', '本次回答过长，请缩小问题范围。')
-              await active(); yield { type: 'text_delta', text: event.content }
+              await active(); yield { type: 'text_delta', text: delta }
+            }
+            // Validate at the tool boundary so an upstream receipt can distinguish
+            // a visible answer from a tool-only round. Still wait for clean EOF
+            // before publishing a scene, a held card or the completion event.
+            const call = collector.single
+            if (event.finishReason === 'tool_calls' && finalSuffix === undefined && !readingError && call
+              && (standaloneName || reply || call.function.name === COACH_SCENE_TOOL.name || call.function.name === COACH_ILLUSTRATION_TOOL.name)) {
+              if (!call.id) throw invalid()
+              if (standaloneName) {
+                if (content.trim() || !call.function.arguments) throw invalid()
+                if (callsUsed >= COACH_AGENT_LIMITS.calls) throw new CoachAgentError('budget_exceeded', '本次工具调用已达上限，请继续提问。')
+                const raw = call.function.arguments
+                const step = steps.find(tool => tool.name === standaloneName)
+                if (step && problem) {
+                  let args: unknown
+                  try { args = JSON.parse(raw) } catch { throw invalid() }
+                  if (!args || typeof args !== 'object' || Array.isArray(args)) throw invalid()
+                  const result = step.render(args as Record<string, unknown>)
+                  if (typeof result === 'object') {
+                    readingError = result
+                    continue
+                  }
+                  finalSuffix = result
+                } else finalSuffix = standaloneName === COACH_INDEPENDENT_QUESTION.name
+                  ? COACH_INDEPENDENT_QUESTION.render(raw) ?? undefined : resultTool?.render(raw)
+                if (!finalSuffix?.trim()) throw invalid()
+              } else if (reply) {
+                if (!allowReply()) throw invalid()
+                const text = reply.finish(call.function.arguments, turnText)
+                if (input.acceptTextReply && !input.acceptTextReply(text)) throw invalid()
+                finalSuffix = text.slice(turnText.length)
+              } else if (call.function.name === COACH_ILLUSTRATION_TOOL.name) {
+                if (!offerImage || turnText || !choose || !sceneSystem || !input.sceneSystem?.()) throw invalid()
+                const result = illustrationReply(call.function.arguments)
+                if (!result || (input.acceptTextReply && !input.acceptTextReply(result.content))) throw invalid()
+                finalSuffix = result.content
+                illustration = result.illustration
+              } else {
+                if (callsUsed >= COACH_AGENT_LIMITS.calls) throw new CoachAgentError('budget_exceeded', '本次工具调用已达上限，请继续提问。')
+                if (!sceneSystem || !input.sceneSystem?.()) throw invalid()
+                const result = sceneTool.render(call.function.arguments, content)
+                if (!result?.trim()) throw invalid()
+                finalSuffix = turnText.trim() ? '\n\n' + result : result
+              }
+              if (content.length + finalSuffix.length > COACH_AGENT_LIMITS.textChars) throw new CoachAgentError('budget_exceeded', '本次回答过长，请缩小问题范围。')
+              input.onFinalReplyValidated?.()
             }
           }
         } finally { void iterator.return?.().catch(() => {}) }
+        if (pendingText) throw invalid()
+        if (reply && finishReason === 'length') {
+          const call = collector.single
+          if (!problem || !input.allowLongStreaming || !turnText.trim() || !call?.id || !reply.canContinue(call.function.arguments)
+            || (input.acceptTextReply && !input.acceptTextReply(turnText))) {
+            throw new CoachAgentError('budget_exceeded', '回答达到长度上限，内容未完，请继续提问。')
+          }
+        }
         if (input.allowLongStreaming && finishReason === 'length' && turnText.trim()) {
-          collector.finish('stop') // Never resume an incomplete tool call as text.
+          if (!reply) collector.finish('stop') // Never resume other tool calls as text.
           if (continuedText || round + 1 === COACH_AGENT_LIMITS.rounds) {
             throw new CoachAgentError('budget_exceeded', '本次回答已达输出上限，请继续提问。')
           }
@@ -134,6 +353,34 @@ export class CoachAgentRunner {
         }
         if (!['stop', 'tool_calls'].includes(finishReason || '')) throw invalid()
         const calls = collector.finish(finishReason)
+        if (allowReply() && (calls.length !== 1 || !tools.some(tool => tool.name === calls[0].function.name))) throw invalid()
+        if (readingError) {
+          // Only a rejected guide is returned to the coach, never displayed or
+          // persisted as a learner turn. Valid replies need no extra completion.
+          if (rejectedReading || calls.length !== 1 || calls[0].function.name !== COACH_GUIDE_TOOL.name) throw invalid()
+          rejectedReading = readingError.error
+          input.onRetry?.(rejectedReading === 'unresolved_source' ? 'guideSource'
+            : rejectedReading === 'missing_explanation' ? 'guideText' : 'guideCheck')
+          callsUsed++
+          messages.push({ role: 'assistant', content: '', tool_calls: calls },
+            { role: 'tool', tool_call_id: calls[0].id, content: JSON.stringify(readingError) })
+          continue
+        }
+        if (calls.some(call => reserved.includes(call.function.name))) {
+          if (finalSuffix === undefined || calls.length !== 1) throw invalid()
+          if ([COACH_SCENE_TOOL.name, COACH_ILLUSTRATION_TOOL.name].includes(calls[0].function.name) && !input.sceneSystem?.()) throw invalid()
+        }
+        if (finalSuffix !== undefined) {
+          if (finalSuffix) {
+            await active()
+            yield { type: 'text_delta', text: finalSuffix }
+          }
+          transcript.push({ role: 'assistant', content: turnText + finalSuffix })
+          await active()
+          yield { type: 'completed', messages: transcript, waiting: false, content: content + finalSuffix,
+            ...(illustration && input.canIllustrate?.() ? { illustration } : {}) }
+          return
+        }
         const assistant: ChatCompletionMessage = { role: 'assistant', content: turnText, ...(calls.length ? { tool_calls: calls } : {}) }
         messages.push(assistant); transcript.push(assistant)
         if (!calls.length) {
@@ -151,6 +398,7 @@ export class CoachAgentRunner {
           try { if (tool) decoded = tool.decode(JSON.parse(call.function.arguments)) } catch { /* invalid arguments are model-visible, never executed */ }
           let result: CoachAgentToolResult
           const validation = tool && decoded !== null ? tool.validate?.(decoded) : null
+          if (!tool || decoded === null || validation) input.onRetry?.('toolInput')
           if (!tool || decoded === null) result = { output: { error: !tool ? 'unknown_tool' : 'invalid_arguments' } }
           else if (validation) result = { output: validation }
           else {

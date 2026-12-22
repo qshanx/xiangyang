@@ -13,7 +13,7 @@ import { RoutedLearningUnit } from '../src/learning-core/implementation/routed-l
 import { StudentService } from '../src/student/student.service'
 import { StudentController } from '../src/student/student.controller'
 import { StudentChatSessionService } from '../src/student/student-chat-session.service'
-import { StudentCoachAgentOwner } from '../src/student/student-coach-agent'
+import { coachMaterialRules, StudentCoachAgentOwner } from '../src/student/student-coach-agent'
 import { StudentUploadedWrongQuestionController } from '../src/student/student-uploaded-wrong-question.controller'
 import { StudentUploadedWrongQuestionService } from '../src/student/student-uploaded-wrong-question.service'
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
@@ -142,7 +142,7 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
     if (beforeResponse) await beforeResponse()
     if (response === 'search-fail') {
       const count = request.messages.filter((message: any) => message.role === 'tool' && message.tool_call_id?.startsWith('citation-search-')).length
-      if (count === 2) { yield { content: '先检查第二份资料[S2]。' }; throw new Error('synthetic search interruption') }
+      if (count === 2) { yield { content: replyText }; throw new Error('synthetic search interruption') }
       yield { content: '', toolCallDeltas: [{ index: 0, id: `citation-search-${count}`, function: { name: 'search_learning_material', arguments: JSON.stringify({ query: `检索${count}` }) } }] }
       yield { content: '', finishReason: 'tool_calls' }; return
     }
@@ -1288,12 +1288,20 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
         }
         ;(service as any).filterAccessibleKbIds = async (_userId: number, ids: number[]) => accessible ? ids.filter(id => id === material.id) : []
         ;(service as any).conversation = new ConversationContext(db, { readConversationContext: async () => ({ chunks: await initialContext(), background: chunks[0].content }) } as any)
-        ;(service as any).retrieval = { retrieve: async (query: string) => {
+        const retrieve = async (query: string) => {
           if (!query.startsWith('检索')) return initialContext()
           searchAttempts++
           if (initialDown) throw new Error('synthetic tool retrieval unavailable')
           return [chunks[++searches]]
-        } }
+        }
+        ;(service as any).retrieval = {
+          retrieve,
+          readConversationContext: async (query, ids, _history, _articles, _allowPages, access) => {
+            assert.deepEqual(ids, [material.id])
+            assert.deepEqual(access, { mode: 'lookup' })
+            return { chunks: await retrieve(query), background: '' }
+          },
+        } satisfies Pick<RetrievalService, 'retrieve' | 'readConversationContext'>
         ;(service as any).embedder = { areKnowledgeBasesReady: async () => true }
         ;(service as any).sourceCitations = new SourceCitationService(db)
         ;(service as any).prepareTeachingInstruction = configured ? async () => ({ resolution: { kind: 'selected', instruction: { requiresKnowledgeBase: true, systemPrompt: '自然讨论' } }, model: { id: model.id, modelAlias: modelCode, maxTokens: 2000 }, kbIds: [material.id] }) : originals.prepareTeachingInstruction
@@ -1305,19 +1313,23 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
         assert.match(initialSourceContext, /"pdfPhysicalPageEnd":1/, 'initial model context keeps the bounded page range')
         const answer = { ...submission, presentationId: ((await read(cited.id))[1].agentState as any).ui.presentations[0].id, requestId: randomUUID() }
         const retry = { content: '', agentUiVersion: 1, agentSubmission: answer }
+        // Only the instruction requiring a textbook preloads a source on diagnostic submission.
+        const expectedSources = configured ? chunks : chunks.slice(1)
+        const toolLabels = configured ? ['S2', 'S3'] : ['S1', 'S2']
+        replyText = `先检查图示资料[${toolLabels[0]}]。`
         response = 'search-fail'; await assert.rejects(send(cited.id, retry), /search interruption/)
         const failed = (await read(cited.id))[3], state: any = failed.agentState
         const figureTool = requests.at(-1).messages.find((message: any) => message.role === 'tool' && message.tool_call_id === 'citation-search-0')
         assert.equal(JSON.parse(figureTool.content).figureContext, figureContext, 'the actual model request keeps figure context even when only the tool found the figure')
         assert.equal(JSON.parse(figureTool.content).sources[0].pdfPhysicalPageStart, 2, 'tool result keeps the resolved PDF physical page for the model')
         assert.equal(state.receipts[0].output.figureContext, figureContext, 'the final owner saves the same bounded tool context')
-        assert.equal(state.sourceCitations[1].snippet, '授权教材片段1', 'public citation snippets retain canonical textbook text')
-        assert.deepEqual(state.sourceCitations.map((source: any) => [source.citationLabel, source.documentId]), chunks.map((chunk, index) => [`S${index + 1}`, chunk.documentId]))
-        assert.deepEqual(state.receipts.flatMap((receipt: any) => receipt.output.sources.map((source: any) => source.citationLabel)), ['S2', 'S3'])
+        assert.equal(state.sourceCitations.at(-2).snippet, '授权教材片段1', 'public citation snippets retain canonical textbook text')
+        assert.deepEqual(state.sourceCitations.map((source: any) => [source.citationLabel, source.documentId]), expectedSources.map((chunk, index) => [`S${index + 1}`, chunk.documentId]))
+        assert.deepEqual(state.receipts.flatMap((receipt: any) => receipt.output.sources.map((source: any) => source.citationLabel)), toolLabels)
         assert.equal(searches, 2)
-        response = 'text'; replyText = '再看第三份资料[S3]。'
+        response = 'text'; replyText = `再看另一份资料[${toolLabels[1]}]。`
         const beforeResume = calls, readsBeforeResume = initialReads
-        assert.equal(initialReads, 2, 'initial retrieval ran once for each original turn')
+        assert.equal(initialReads, configured ? 2 : 1, 'ordinary diagnostic submission must not trigger a second initial read')
         initialDown = true
         accessible = false; await assert.rejects(send(cited.id, retry), /教材范围已变化/); accessible = true
         for (const receipts of [state.receipts, []]) {
@@ -1342,23 +1354,23 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
         const recovered = (await read(cited.id))[3]
         assert.equal((recovered.agentState as any).receipts.length, 2)
         assert.deepEqual(recovered.textbookRetrievalTrace, {
-          version: 1, kbIds: [material.id], mode: 'legacy', attempts: 3, candidateCount: 3,
+          version: 1, kbIds: [material.id], mode: 'legacy', attempts: expectedSources.length, candidateCount: expectedSources.length,
           lastCandidates: [{ kbId: material.id, documentId: chunks[2].documentId, versionId: null, chunkId: chunks[2].chunkId, pageStart: chunks[2].pageStart ?? null, pageEnd: chunks[2].pageEnd ?? null }],
-          resolvedSourceCount: 3, verifiedPageCount: null, topScore: 1, sourceCount: 2, reason: null,
+          resolvedSourceCount: expectedSources.length, verifiedPageCount: null, topScore: 1, sourceCount: 2, reason: null,
         })
         assert.equal((failed.textbookRetrievalTrace as any).reason, 'answer_failed')
-        assert.equal((failed.textbookRetrievalTrace as any).attempts, 3)
+        assert.equal((failed.textbookRetrievalTrace as any).attempts, expectedSources.length)
         assert.equal((recovered.agentState as any).receipts.every((receipt: any) => !('retrieval' in receipt.output)), true)
         assert.equal(initialReads, readsBeforeResume, `configured=${configured}: resume skips unavailable initial retrieval`)
         const replayedFigureTools = requests.at(-1).messages.filter((message: any) => message.role === 'tool' && message.tool_call_id === 'citation-search-0')
         assert.equal(replayedFigureTools.length, 2)
         assert.ok(replayedFigureTools.every((message: any) => JSON.parse(message.content).figureContext === figureContext), 'receipt replay keeps figure context at the model boundary without another search')
-        assert.ok(requests.at(-1).messages[0].content.startsWith(state.materialContext.system), 'resume retains the exact saved initial material context')
-        assert.deepEqual(complete.sources.map((source: any) => [source.citationLabel, source.documentId, source.chunkId, source.fileHash, source.pageStart]), [1, 2].map(index => [`S${index + 1}`, chunks[index].documentId, chunks[index].chunkId, String(index).repeat(64), index + 1]))
+        assert.ok(requests.at(-1).messages[0].content.startsWith(coachMaterialRules + '\n\n' + state.materialContext.system), 'resume retains the exact saved initial material context after the shared coach rules')
+        assert.deepEqual(complete.sources.map((source: any) => [source.citationLabel, source.documentId, source.chunkId, source.fileHash, source.pageStart]), [1, 2].map(index => [toolLabels[index - 1], chunks[index].documentId, chunks[index].chunkId, String(index).repeat(64), index + 1]))
         assert.equal((await read(cited.id))[3].id, failed.id)
         assertPublicProjection(complete)
         assert.doesNotMatch(JSON.stringify(complete.sources), /figureContext|图像像素/, 'private figure context must not leak into source cards')
-        t.diagnostic(`verified: configured=${configured} real PG initial S1 and independent searches S2/S3, full metadata and initial context survive failure with unavailable initial retrieval, replayed tool call and conflicting identity cause no initial/tool searches, revoked and unidentified legacy sources rejected`)
+        t.diagnostic(`verified: configured=${configured} real PG initial reads=${initialReads}, independent searches ${toolLabels.join('/')}, full metadata and initial context survive failure with unavailable initial retrieval, replayed tool call and conflicting identity cause no initial/tool searches, revoked and unidentified legacy sources rejected`)
       }
       ;(service as any).prepareTeachingInstruction = originals.prepareTeachingInstruction
       ;(service as any).conversation = { prepare: async () => ({ chunks: [], options: {} }) }

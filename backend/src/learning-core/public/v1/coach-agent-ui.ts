@@ -20,6 +20,71 @@ export function decodeCoachBoxPlot(value: unknown): CoachBoxPlot | null {
 /** Portable wire contract shared by the business owner and Vue. No runtime service imports. */
 export const COACH_AGENT_UI_VERSION = 2 as const
 export const COACH_COMPONENT_VERSION = '03c-components-v1' as const
+export const COACH_SCENE_VERSION = 'scene-v1' as const
+export const COACH_COMPONENTS_WITH_FIGURES = `${COACH_COMPONENT_VERSION}+${COACH_SCENE_VERSION}` as const
+
+export const declineGraphics = /(?<!不是|并非|没说|没有说)(?:不(?:看|画|显示|展示)(?:任何|这[种幅张])?图|(?:不要|不用|别|无需|不需要|不想要?|不必|禁止|取消)[^，。；,;!?！？\n]{0,12}(?:图|指标|卡片))/
+export const onlyTable = /只(?:要|需要?|用|给我?|显示|保留|做|输出|想看)(?:一张|一个)?表/
+
+export function declinesCoachGraphics(input: string) {
+  return declineGraphics.test(input.replace(/\s+/g, ''))
+}
+
+// This only limits presentation. The server owns teaching intent and disclosure.
+export function prefersPlain(input: string) {
+  // A newline can start a new instruction or simply wrap a sentence. Check
+  // both for standalone requests, but keep negatives and their objects together.
+  const parts = input.replace(/\s+/g, '').split(/[，,。.!！?？；;：:]/)
+  const plainRequest = (part: string) => {
+    const form = part.replace(/^(?:请|这次|就|直接|只需|麻烦|我想|我只想|希望|可以|能否|能不能|你能|你可以)*(?:用|给我|看|使用)?/, '')
+    return /^纯(?:文字|文本)(?:$|讲|说|解|回|答|写|来|就|即可)/.test(form) ||
+      /^(?:文字|文本)(?:讲解|说明|解释|回复|回答)?(?:就好|就行|即可|就够了)$/.test(form)
+  }
+  if (parts.some(plainRequest) || /[\r\n\u2028\u2029]/.test(input) &&
+    input.split(/[，,。.!！?？；;：:\r\n\u2028\u2029]/).some(line => plainRequest(line.replace(/\s+/g, '')))) return true
+  for (const part of parts) {
+    if (/(?<!不要|不用|别|无需|不必|不想|不)只(?:用|回|看|要|给我?)(?:纯?文字|纯?文本|一句话?)|(?:不要|不用|别|无需|不需要|不想要?)(?:再)?(?:使用|用|做|生成|给我)?(?:任何)?表格/.test(part)) return true
+  }
+  for (const part of parts.reverse()) {
+    if (/(?:不要|不用|不需要|不想要?|不必|别|无需|不是要|没(?:有)?让|不(?=给))[^提示]{0,12}提示/.test(part)) return false
+    if (/(?:不要|别|不用|无需)(?:直接)?(?:告诉|说出?|给|透露)我?(?:最终)?答案/.test(part)
+      || /(?:给我[^提示]{0,20}|给(?:一?[点个些]点?)?(?:小|思路)?|只(?:需)?要(?:一[个点条])?(?:小|简短的?)?|一点|能|请|只|^)提示(?:我)?(?:一下|下|当前这?一步|这一步|下一步)?(?:吧|呀|呢|吗|就好|就行|即可|就可以了?|可以吗)?$/.test(part)) return true
+  }
+  return false
+}
+
+// Negative intent can remove a capability. No keywords grant a drawing.
+export function coachReplyVersion(version: string | undefined, input: string, suppress = false) {
+  if (version !== COACH_COMPONENTS_WITH_FIGURES) return version
+  return suppress || prefersPlain(input) || declinesCoachGraphics(input) || onlyTable.test(input)
+    ? COACH_COMPONENT_VERSION : version
+}
+
+// Reserved scene definitions are single-line metadata. An Agent can split
+// even the marker itself. Keep original offsets while hiding only the broken
+// definition and its JSON continuation. Speech skips every declaration,
+// including complete ones with English captions.
+export function maskSceneDeclarations(content: string, target: readonly number[] | 'speech') {
+  if (!content.includes('[xy1-scene-inline]')) return content
+  const jsonLine = /^\s*(?:["'{}\[\],]|(?:-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)\s*(?:[,\]}]|$))/
+  let fence = '', continuation = false
+  return content.replace(/[^\n]+/g, (line, start: number) => {
+    if (fence) {
+      if (line.trim().length >= fence.length && [...line.trim()].every(c => c === fence[0])) fence = ''
+      return line
+    }
+    fence = /^ {0,3}(\x60{3,}|~{3,})/.exec(line)?.[1] || ''
+    if (/^ {0,3}\[xy1-scene-inline\]:\s*#xy/.test(line)) {
+      continuation = !/}\s*'\s*$/.test(line)
+      if (target !== 'speech' && !continuation && !target.some(i => i > start && i < start + line.length)) return line
+    } else {
+      continuation = continuation && jsonLine.test(line)
+      if (!continuation) return line
+      if (/'\s*$/.test(line)) continuation = false
+    }
+    return ' '.repeat(line.length)
+  })
+}
 
 export const COACH_COMPONENT_REFRESH_MS = 60_000 as const
 
@@ -67,7 +132,7 @@ export type CoachUiPresentation = CoachUiInput & {
   id: string; version: CoachUiVersion; afterTextOffset: number; status: 'active' | 'superseded'
   submissions: CoachUiReceipt[]
 }
-export type CoachAgentUi = { version: CoachUiVersion; presentations: CoachUiPresentation[] }
+export type CoachAgentUi = { version: CoachUiVersion; presentations: CoachUiPresentation[]; illustration?: string }
 export type CoachAgentUiUpdate = { messageId: number | string; agentUi: CoachAgentUi }
 
 type Schema = Record<string, any>
@@ -104,10 +169,12 @@ export const coachUiSubmissionSchema: Schema = { anyOf: [blockSubmissionSchema, 
 const receiptSchema = { anyOf: [blockSubmissionSchema, groupSubmissionSchema].map(schema => object({ ...schema.properties, savedAt: text(50) }, [...schema.required, 'savedAt'])) }
 export const coachAgentUiSchema: Schema = {
   $schema: 'http://json-schema.org/draft-07/schema#',
-  ...object({ version: { enum: [1, 2] }, presentations: array(object({
+  ...object({ version: { enum: [1, 2] },
+    illustration: { ...text(85), pattern: '^(learning|wrong)[.][1-9][0-9]{0,9}[.][a-f0-9]{64}$' },
+    presentations: array(object({
     ...coachUiInputSchema.properties, id, version: { enum: [1, 2] }, afterTextOffset: { type: 'integer', minimum: 0, maximum: 200000 },
     status: { enum: ['active', 'superseded'] }, submissions: array(receiptSchema, 0, 8),
-  }, ['layout', 'blocks', 'id', 'version', 'afterTextOffset', 'status', 'submissions']), 0, 16) }),
+  }, ['layout', 'blocks', 'id', 'version', 'afterTextOffset', 'status', 'submissions']), 0, 16) }, ['version', 'presentations']),
 }
 
 /** Additive fields on the existing send command; the legacy DTO still owns other fields. */
@@ -187,6 +254,7 @@ export function coachUiAnswerableBlocks(input: CoachUiInput) {
 export function decodeCoachAgentUi(value: unknown): CoachAgentUi | null {
   if (!matches(coachAgentUiSchema, value)) return null
   const ui = value as CoachAgentUi
+  if (ui.illustration && (ui.version !== 2 || ui.presentations.length)) return null
   if (!unique(ui.presentations.map(item => item.id))) return null
   for (const item of ui.presentations) {
     if (item.version > ui.version) return null

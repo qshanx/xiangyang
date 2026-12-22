@@ -19,12 +19,37 @@ test('student material catalogue binds the active student, returns only the cano
   assert.equal(headers['Cache-Control'], 'private, no-store')
 })
 
-test('student material catalogue rejects non-students, query parameters, and a request body before reading ContentCatalog', async () => {
+test('a single-book confirmation rechecks the selected edition for the active student without caching it', async () => {
+  const calls: unknown[] = []
+  const controller = new StudentLearningMaterialCatalogController({
+    listAvailableForLearner: async (query: unknown) => {
+      calls.push(query)
+      return { subjects: [], materials: calls.length === 1 ? [{ contentRef: 'knowledge-base:11', version: '2', studentUsable: true }] : [] }
+    },
+  } as any)
+  const query = { contentRef: 'knowledge-base:11' }
+  const req = { user: { id: 8, roles: ['student'] }, headers: {} }
+  const headers: Record<string, string> = {}
+  const response = { setHeader(name: string, value: string) { headers[name] = value } }
+  assert.deepEqual((await controller.list(query, req, response)).materials, [{ ...query, version: '2', studentUsable: true }])
+  assert.equal(headers['Cache-Control'], 'private, no-store')
+  assert.deepEqual((await controller.list(query, req, response)).materials, [])
+  const expected = { requesterRef: 'student:8', includePreparing: true, ...query }
+  assert.deepEqual(calls, [expected, expected])
+})
+
+test('student material catalogue rejects non-students, unknown query parameters, and a request body before reading ContentCatalog', async () => {
   const controller = new StudentLearningMaterialCatalogController({ listAvailableForLearner: async () => assert.fail('must not read') } as any)
   const response = { setHeader() {} }
   await assert.rejects(() => controller.list({}, { user: { id: 8, roles: ['parent'] }, headers: {} }, response), error => error instanceof HttpException && error.getStatus() === 403)
   await assert.rejects(() => controller.list({ subject: '数学' }, { user: { id: 8, roles: ['student'] }, headers: {} }, response), error => error instanceof HttpException && error.getStatus() === 400)
   await assert.rejects(() => controller.list({}, { user: { id: 8, roles: ['student'] }, headers: { 'content-length': '1' } }, response), error => error instanceof HttpException && error.getStatus() === 400)
+  const ref = 'knowledge-base:11'
+  for (const query of [{ contentRef: [ref, ref] }, { contentRef: 'grade:11' }, { contentRef: 'knowledge-base:0' },
+    { contentRef: 'knowledge-base:011' }, { contentRef: ref, requesterRef: 'student:9' }]) {
+    await assert.rejects(() => controller.list(query, { user: { id: 8, roles: ['student'] } }, response), error => error instanceof HttpException && error.getStatus() === 400)
+  }
+  await assert.rejects(() => controller.list({ contentRef: ref }, { user: { id: 8, roles: ['parent'] } }, response), error => error instanceof HttpException && error.getStatus() === 403)
 })
 
 test('student material outline uses only the active student and a canonical contentRef', async () => {

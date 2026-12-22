@@ -162,6 +162,36 @@ test('authorized source preview selects the first document chunk when no chunk r
   }])
 })
 
+test('a scoped textbook read checks only the selected book and repeats its authorization on every read', async () => {
+  const seen: string[] = []
+  let allowed = true
+  const catalog = new PrismaContentCatalog({
+    knowledgeBase: {
+      findMany: async ({ where }: any) => {
+        assert.equal(where.id, 46)
+        assert.equal(where.isActive, 1)
+        return [{ id: 46, name: '数学', subject: { id: 2, name: '数学' } }]
+      },
+    },
+  } as any, {
+    canAccess: async request => {
+      assert.equal(request.actorRef, 'student:8')
+      assert.equal(request.action, 'content.read')
+      seen.push(request.targetRef)
+      return allowed
+    },
+  }, undefined, undefined, undefined, undefined, undefined, undefined, readiness)
+  const query = { requesterRef: 'student:8', contentRef: 'knowledge-base:46' }
+  const current = await catalog.listAvailableForLearner(query)
+  assert.deepEqual(current.materials.map(row => row.contentRef), [query.contentRef])
+  allowed = false
+  assert.deepEqual(await catalog.listAvailableForLearner(query), { materials: [], subjects: [] })
+  for (const bad of ['grade:46', 'knowledge-base:046', 'knowledge-base:0', 'knowledge-base:1.2', '']) {
+    await assert.rejects(catalog.listAvailableForLearner({ ...query, contentRef: bad }), (err: LearningCoreError) => err.code === 'invalid_command')
+  }
+  assert.deepEqual(seen, [query.contentRef, query.contentRef])
+})
+
 test('canonical learner material catalogue uses ContentAccess for every ready candidate and exposes no administrative ids', async () => {
   const calls: any[] = []
   const catalog = new PrismaContentCatalog({

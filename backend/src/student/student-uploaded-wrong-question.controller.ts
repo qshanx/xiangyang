@@ -223,7 +223,7 @@ export class StudentUploadedWrongQuestionController {
     res.on('close', cancel)
     try {
       const result = await this.uploads.learningAction(req.user.id, id, body, {
-        ...coachComponentRequest(req.user.id, req.headers?.['x-coach-components']),
+        ...coachComponentRequest(req.user.id, req.headers?.['x-coach-components'], req.headers?.['x-coach-figures']),
         signal: cancellation.signal, observation,
         onDelta: content => writeEvent(res, 'delta', { content }),
         onAccepted: conversation => writeEvent(res, 'accepted', this.coachAgentProjection({ conversation }, body.agentUiVersion)),

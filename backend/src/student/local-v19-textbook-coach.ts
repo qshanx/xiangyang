@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import type { PrismaClient } from '@prisma/client'
 import type { ChunkResult } from '../rag/retrieval.service'
 import type { SourceCitation } from '../rag/source-citation.service'
-import { isTriangleSideRelationFollowUp, isTriangleSideRelationQuestion } from '../rag/triangle-side-relation'
+import { isTriangleSideRelationFollowUp, isTriangleSideRelationQuestion, triangleLengthScale as lengthScale, readTriangleLengths as readLengths } from '../rag/triangle-side-relation'
 
 export const LEGACY_LOCAL_TEXTBOOK_KB_ID = 51
 
@@ -36,7 +36,6 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const isNonemptyString = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0
 
 const conflictingTriangleTopic = /(?:内角|外角)(?:的|之)?总?和|勾股定理|(?:全等|相似)三角形|三角形(?:的)?(?:全等|相似)判定/u
-const lengthScale = 1_000_000
 
 export function isLocalV19TriangleSideQuestion(question: string): boolean {
   const text = question.normalize('NFKC').replace(/\s+/gu, '')
@@ -50,28 +49,6 @@ export function isLocalV19TriangleSideQuestion(question: string): boolean {
 export function isLocalV19TriangleSideFollowUp(question: string): boolean {
   return !conflictingTriangleTopic.test(question.normalize('NFKC').replace(/\s+/gu, ''))
     && isTriangleSideRelationFollowUp(question)
-}
-
-function readLengths(text: string, count: number): number[] | undefined {
-  const matches = [...text.matchAll(/([+−-]?\d+(?:\.\d+)?)[ \t]*(厘米|毫米|分米|千米|米|cm|mm|dm|km|m)?/giu)]
-  if (matches.length !== count || new Set(matches.flatMap(match => match[2] ? [match[2].toLowerCase()] : [])).size > 1) return
-  const values: number[] = []
-  for (const [i, match] of matches.entries()) {
-    const start = match.index
-    const end = start + match[0].length
-    if (text[start - 1] === '.' || /^[a-z%]/iu.test(text.slice(end))) return
-    if (i > 0) {
-      const previous = matches[i - 1]
-      const separator = text.slice(previous.index + previous[0].length, start).trim()
-      if (!/^(?:[、,](?:和|与|及)?|和|与|及)$/u.test(separator)) return
-    }
-    if (!/^\d{1,7}(?:\.\d{1,6})?$/u.test(match[1])) return
-    const [whole, fractional = ''] = match[1].split('.')
-    const value = Number(whole) * lengthScale + Number(fractional.padEnd(6, '0'))
-    if (value <= 0) return
-    values.push(value)
-  }
-  return values
 }
 
 export function localV19TriangleMathFacts(question: string): string | undefined {

@@ -22,19 +22,27 @@ const questions = [
 ]
 const title = 'Ready? UNIT A Fresh Start 1 A Fresh Start 1'
 const activity = 'The class practises calligraphy after school.'
-const eight = ['Title page of this synthetic school book.', title, activity, 'A lesson on measuring rainfall.',
-  'UNIT 2 School Days. Section A.', 'A lesson on collecting shells on the shore.']
+// Put the two problems used by the controlled reading test on their actual pages.
+const eight = ['Title page of this synthetic school book.', title, activity,
+  'Example 6. Two sticks are 5 cm and 8 cm long.\nCan you make a triangle with a third stick of 2 cm? How about 13 cm?',
+  'UNIT 2 School Days. Section A.\nExample 9. Can three strings of lengths 7 cm, 11 cm and 15 cm form a triangle?',
+  'A lesson on collecting shells on the shore.']
 const seven = ['Title page of the separate synthetic school book.', 'UNIT 1 A Different World. Section A.',
   'They enjoy rowing a boat in the lake.', 'A lesson on tracing stars in the sky.',
   'UNIT 2 Winter Rain. Section A.', 'A lesson on making a lantern for a festival.']
 const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
 
-async function pdf(pages: string[]) {
+async function pdf(pages: string[], large = false) {
   const book = await PDFDocument.create()
   book.setCreationDate(new Date('2026-01-01'))
   book.setModificationDate(new Date('2026-01-01'))
   for (const text of pages) book.addPage([600, 700]).drawText(text, { x: 24, y: 600, size: 12 })
-  return Buffer.from(await book.save())
+  const bytes = Buffer.from(await book.save())
+  if (!large) return bytes
+  // Cross the desktop digest threshold without changing pages or xref offsets.
+  const marker = bytes.lastIndexOf('startxref')
+  assert.ok(marker > 0)
+  return Buffer.concat([bytes.subarray(0, marker), Buffer.from(('%' + ' '.repeat(126) + '\n').repeat(8192)), bytes.subarray(marker)])
 }
 
 function vector(input: string) {
@@ -128,9 +136,9 @@ test('student automatically uses the uploaded edition, opens and reopens grounde
   closeBrowser = () => browser.close()
   async function upload(id: number, pages: string[], thirdHeading?: string) {
     const start = performance.now()
-    const bytes = await pdf(pages), form = new FormData()
+    const bytes = await pdf(pages, id === expected.id), form = new FormData()
     form.append('source', new Blob([bytes], { type: 'application/pdf' }), 'synthetic-' + id + '.pdf')
-    const toc = [{ title: pages[1] === title ? 'UNIT 1 A Fresh Start' : pages[1].replace('. Section A.', ''), page: 2 }, { title: pages[4].replace('. Section A.', ''), page: 5 }]
+    const toc = [{ title: pages[1] === title ? 'UNIT 1 A Fresh Start' : pages[1].replace('. Section A.', ''), page: 2 }, { title: pages[4].split('\n')[0].replace('. Section A.', ''), page: 5 }]
     if (thirdHeading) toc.push({ title: thirdHeading, page: 6 })
     form.append('toc', JSON.stringify(toc))
     const response = id === expected.id && !thirdHeading
@@ -197,7 +205,7 @@ test('student automatically uses the uploaded edition, opens and reopens grounde
     }, base, token(student, 'student'))
     return page
   }
-  await t.test('a new student question for the preparing math book explains why it cannot be cited', async () => {
+  await t.test('an unavailable book is explained on direct request, excluded from usable results, and leaves the question unsent', async () => {
     const isolated = await browser.createBrowserContext()
     try {
       const preparingPage = await openStudentPage(isolated)
@@ -211,9 +219,12 @@ test('student automatically uses the uploaded edition, opens and reopens grounde
       assert.equal(body.errorCode, 'textbook_selection_required')
       assert.match(body.message, /准备中/)
       await preparingPage.waitForSelector('#coach-material-picker', { visible: true })
+      await preparingPage.waitForFunction(() => Array.from(document.querySelectorAll('.el-message')).some(el => el.textContent?.includes('准备中')))
       await preparingPage.type('.coach-material-search', '数学')
-      await preparingPage.waitForFunction(() => Array.from(document.querySelectorAll('#coach-material-picker button:disabled'))
-        .some(el => el.textContent?.includes('数学') && el.textContent?.includes('准备中')))
+      await preparingPage.waitForFunction(() => document.querySelector('.kb-list-scroll[aria-busy="false"] .kb-empty')?.textContent?.includes('没有找到匹配教材'))
+      assert.equal(await preparingPage.$('#coach-material-picker .kb-option'), null)
+      assert.match(await preparingPage.$eval('.kb-header-title', (el: HTMLElement) => el.innerText), /0 本/)
+      assert.equal(await preparingPage.$eval('.chat-input', (el: HTMLTextAreaElement) => el.value), '只按八上数学教材说明三角形有几条边？')
       assert.equal(await db.chatSession.count({ where: { userId: student.id } }), 0)
       await preparingPage.screenshot({ path: join(output, 'preparing-book.png') })
     } finally { await isolated.close() }
@@ -250,6 +261,8 @@ test('student automatically uses the uploaded edition, opens and reopens grounde
   const recordRun = process.env.TEXTBOOK_PDF_FLOW_RECORD === '1'
   async function openTurnPages(index: number, physicalPages = [2, 3], activePage = page, accessRequests = requestedSources) {
     const answers = await activePage.$$('.message-row.assistant')
+    const details = await answers[index].$('details.answer-evidence:not([open]) > summary')
+    if (details) await details.click()
     const cards = await answers[index].$$('.source-card')
     assert.equal(cards.length, physicalPages.length)
     for (const [offset, p] of physicalPages.entries()) {
@@ -283,10 +296,14 @@ test('student automatically uses the uploaded edition, opens and reopens grounde
       assert.equal(download.headers.get('content-type'), 'application/pdf')
       const received = Buffer.from(await download.arrayBuffer())
       assert.equal(hash(received), edition.sha256)
-      const rendered = execFileSync('pdftoppm', ['-f', String(p), '-l', String(p), '-scale-to', '1800', '-singlefile', '-png', '-'], { input: received })
+      // Avoid leaving Poppler waiting for EOF on a synchronous stdin pipe.
+      // Use the exact bytes just downloaded, never the fixture's source PDF.
+      const downloaded = join(root, 'received-' + opened.length + '.pdf')
+      await writeFile(downloaded, received, { flag: 'wx', mode: 0o600 })
+      const rendered = execFileSync('pdftoppm', ['-f', String(p), '-l', String(p), '-scale-to', '1800', '-singlefile', '-png', downloaded], { timeout: 10_000 })
       const previewBytes = Buffer.from(await preview.buffer())
       assert.deepEqual(previewBytes, rendered, 'the visible page comes from the exact original PDF physical page')
-      const physicalText = execFileSync('pdftotext', ['-f', String(p), '-l', String(p), '-', '-'], { input: received, encoding: 'utf8' }).trim()
+      const physicalText = execFileSync('pdftotext', ['-f', String(p), '-l', String(p), downloaded, '-'], { timeout: 10_000, encoding: 'utf8' }).trim()
       assert.equal(physicalText, eight[p - 1])
       opened.push({ physicalPage: p, sha256: hash(received), visibleMs, pageBytes: previewBytes.length })
       await (await target.page())?.close()
@@ -453,7 +470,7 @@ test('student automatically uses the uploaded edition, opens and reopens grounde
     t.diagnostic(JSON.stringify(report))
     await t.test('PDF questions keep the original coach, split view, native grading, access control and history', async () => {
       const other = await actor('synthetic-pdf-other', 'student')
-      await verifyCoachPdf({ db, root, output, browser, student, other, kbId: expected.id, vector, book: await pdf(eight) })
+      await verifyCoachPdf({ db, root, output, browser, student, other, kbId: expected.id, vector, book: await pdf(eight, true) })
     })
   } catch (error) {
     const saved = await db.chatMessage.findMany({ where: { session: { userId: student.id }, role: 'assistant' }, select: { content: true, sources: true, textbookRetrievalTrace: true } })

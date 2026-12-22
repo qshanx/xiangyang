@@ -1,14 +1,16 @@
 import { chart, decorateTree } from './coachCharts'
 import { element, emphasizeScore, metrics, readData, scoreSeries } from './coachData'
 import { renderRichMarkdown, renderStreamingMarkdown } from './richMarkdown'
-import { COACH_COMPONENT_VERSION } from '../modules/coach-agent-ui'
+import { extractMathDiagrams } from './mathDiagram'
+import { declinesCoachGraphics, onlyTable, prefersPlain, COACH_COMPONENT_VERSION, COACH_SCENE_VERSION, decodeCoachAgentUi, maskSceneDeclarations } from '../modules/coach-agent-ui'
 
-export function componentHeaders(enabled: boolean): Record<string, string> {
-  return enabled ? { 'X-Coach-Components': COACH_COMPONENT_VERSION } : {}
+export function componentHeaders(enabled: boolean, desktop = false): Record<string, string> {
+  if (!enabled) return {}
+  return { 'X-Coach-Components': COACH_COMPONENT_VERSION, ...(desktop ? { 'X-Coach-Figures': COACH_SCENE_VERSION } : {}) }
 }
 
-type Options = { enabled: boolean; fullReply?: string; autoLayout?: boolean; allowData?: boolean; input?: string; streaming?: boolean; repairCoachBold?: boolean }
-type Part = { text: string; id?: string; spec?: string; wrapped?: boolean }
+type Options = { enabled: boolean; fullReply?: string; agentUi?: unknown; autoLayout?: boolean; allowData?: boolean; input?: string; streaming?: boolean; repairCoachBold?: boolean }
+type Part = { text: string; standalone?: boolean; id?: string; spec?: string; wrapped?: boolean }
 
 // A pair of Markdown reference definitions is invisible to older Markdown readers.
 // An ID only binds its own enclosed source, never another message or a DOM selector.
@@ -22,6 +24,7 @@ function partsOf(source: string, streaming = false) {
     lines = []
   }
   const all = source.split(/\r?\n/)
+  const singleMarker = source.indexOf('[xy') === source.lastIndexOf('[xy')
   for (const [i, line] of all.entries()) {
     if (fence) {
       if (line.trim().length >= fence.length && [...line.trim()].every(c => c === fence[0])) fence = ''
@@ -33,6 +36,15 @@ function partsOf(source: string, streaming = false) {
     if (last && streaming && /^ {0,3}\[xy?$/.test(line)) continue
     if (!/^ {0,3}\[xy\d/.test(line)) {
       lines.push(line)
+      continue
+    }
+    // A complete, self-contained scene has a distinct, reserved
+    // marker. Never infer its end from a missing close on a paired block.
+    const standalone = singleMarker && !depth && line.length <= 1024
+      && /^ {0,3}\[xy1-scene-inline\]: #xy '([^']+)'\s*$/.exec(line)
+    if (standalone) {
+      flush()
+      parts.push({ text: '', spec: standalone[1], standalone: true, wrapped: true })
       continue
     }
     const end = /^ {0,3}\[xy1-([a-z][a-z0-9]{0,15})-end\]: #xy\s*$/.exec(line)
@@ -166,21 +178,6 @@ function decodeSpec(raw?: string): Spec | undefined {
 
 // Reuse the registered read-only renderers. Keep the original table selectable
 // and copyable, even when the student also asked for a chart.
-const declineGraphics = /(?:不要|不用|别|无需|不需要|禁止|取消)[^，。；\n]{0,12}(?:图|指标|卡片)/
-const onlyTable = /只(?:要|需要?|用|给我?|显示|保留|做|输出|想看)(?:一张|一个)?表/
-
-// This only limits presentation. The server owns teaching intent and disclosure.
-function prefersPlain(input: string) {
-  const text = input.replace(/\s+/g, '')
-  if (/只(?:用|回|要|给)(?:纯?文字|纯文本|一句话?)|(?:不要|不用|别|无需|不需要|不想要?)(?:再)?(?:使用|用|做|生成|给我)?(?:任何)?表格/.test(text)) return true
-  for (const part of text.split(/[，,。.!！?？；;：:]/).reverse()) {
-    if (/(?:不要|不用|不需要|不想要?|不必|别|无需|不是要|没(?:有)?让|不(?=给))[^提示]{0,12}提示/.test(part)) return false
-    if (/(?:不要|别|不用|无需)(?:直接)?(?:告诉|说出?|给|透露)我?(?:最终)?答案/.test(part)
-      || /(?:给我[^提示]{0,20}|给(?:一?[点个些]点?)?(?:小|思路)?|只(?:需)?要|一点|能|请|只|^)提示(?:我)?(?:一下|下|当前这?一步|这一步|下一步)?(?:吧|呀|呢|吗|就好|就行|即可|就可以了?|可以吗)?$/.test(part)) return true
-  }
-  return false
-}
-
 // A request for comparison cards can limit the contents to text and formulas.
 // This exception never enables other components or automatic layout.
 function requestsFormulaCards(input: string) {
@@ -193,7 +190,7 @@ function requestsFormulaCards(input: string) {
 }
 
 function dataPanel(table: HTMLTableElement, input: string, automatic: boolean) {
-  if (declineGraphics.test(input) || onlyTable.test(input)) return
+  if (declinesCoachGraphics(input) || onlyTable.test(input)) return
   const kinds = [
     /柱状图|条形图/.test(input) && 'bar',
     /折线图/.test(input) && 'line',
@@ -238,7 +235,7 @@ function naturalLayout(html: string, input: string, allowData: boolean, unique: 
       continue
     }
     if (tableOnly || !block.matches('ul,ol')) continue
-    if (!group && !declineGraphics.test(input) && decorateTree(block)) continue
+    if (!group && !declinesCoachGraphics(input) && decorateTree(block)) continue
     if (block.childElementCount < 2) continue
     if (group) decorateList(block, 'grouped')
     else if (block.matches('ol')
@@ -250,7 +247,7 @@ function naturalLayout(html: string, input: string, allowData: boolean, unique: 
     }
   }
   if (unique && tableCount <= 1) emphasizeScore(template.content, input)
-  if (!group && !tableOnly && !declineGraphics.test(input)) pairDefinitions(blocks, input)
+  if (!group && !tableOnly && !declinesCoachGraphics(input)) pairDefinitions(blocks, input)
   return template.innerHTML
 }
 
@@ -276,11 +273,38 @@ function pairDefinitions(blocks: Element[], input: string) {
   }
 }
 
+function compatibleWithScene(fullReply: string, agentUi: unknown) {
+  if (fullReply.length > 12000 || fullReply.indexOf('[xy') !== fullReply.lastIndexOf('[xy')) return false
+  if (/^ {0,3}(?:\x60{3,}|~{3,})\s*(?:math-diagram|geometry|geom)\b/im.test(fullReply)) return false
+  // The legacy renderer also recognizes bare and unlabelled JSON.
+  const prose = fullReply.replace(/^ {0,3}\[xy1-scene-inline\]:.*$/gm, '')
+  if (prose.includes('{') && extractMathDiagrams(prose).diagrams.length) return false
+  if (agentUi == null) return true
+  const ui = decodeCoachAgentUi(agentUi)
+  return ui?.presentations.every(card => card.blocks.every(block => block.type === 'steps' || block.type === 'flow')) ?? false
+}
+
 function hasOtherData(text: string) {
   return text.includes('|') || (text.includes('分') && /\d/.test(text))
 }
 
 export function renderCoachMarkdown(source: string, options: Options): string {
+  const answer = renderCoachBody(source, options)
+  if (!options.agentUi || !options.enabled || !options.autoLayout || options.allowData === false || options.streaming ||
+      !options.input?.trim() || prefersPlain(options.input) || onlyTable.test(options.input) || declinesCoachGraphics(options.input) ||
+      !source.trim() || source.includes('[AI_COACH_QUESTION]')) return answer
+  const reference = decodeCoachAgentUi(options.agentUi)?.illustration
+  if (!reference) return answer
+  // Only the owner's saved UI can identify a private illustration. Never
+  // recognize a model's URL, a user-supplied tag or an example in the text.
+  const slot = document.createElement('div')
+  slot.dataset.coachIllustration = reference
+  // Keep the verified reading, figure and optional original explanation
+  // contiguous. A late image must not become part of that explanation.
+  return answer.includes('<div data-coach-scene=') ? slot.outerHTML + answer : answer + slot.outerHTML
+}
+
+function renderCoachBody(source: string, options: Options): string {
   const request = options.enabled && options.autoLayout ? options.input : undefined
   const plain = !!request && prefersPlain(request)
   const render = (text: string, preserveTableCells = false) => {
@@ -303,20 +327,31 @@ export function renderCoachMarkdown(source: string, options: Options): string {
     if (!input || source.includes('#xy')) return render(source)
     return naturalLayout(render(source, true), input, options.allowData !== false, unique)
   }
-  const parts = partsOf(source, options.streaming)
+  const parts = partsOf(maskSceneDeclarations(source, []), options.streaming)
+  // A scene is local to one explicit declaration. Never infer geometry from
+  // the question, modify the prose, or combine a split or pending tool turn.
+  const scene = parts.find(part => part.standalone)
+  if (scene?.spec && input?.trim() && options.allowData !== false
+    && !onlyTable.test(input) && !declinesCoachGraphics(input)
+    && parts.some(part => /\p{L}/u.test(part.text))
+    && compatibleWithScene(options.fullReply ?? source, options.agentUi)) {
+    const slot = document.createElement('div')
+    slot.dataset.coachScene = scene.spec
+    return parts.map(part => part === scene ? slot.outerHTML : render(part.text)).join('')
+  }
   // Introductory prose is common. An additional block or table makes a
   // request such as “mark the chemistry score” ambiguous.
   const single = unique && parts.filter(part => part.wrapped).length === 1
     && parts.every(part => part.wrapped || !hasOtherData(part.text))
   return parts.map(part => {
     const html = render(part.text, part.wrapped)
-    if (!part.wrapped) return html
+    if (!part.wrapped || part.standalone) return html
     const spec = part.text.length <= 12000 ? decodeSpec(part.spec) : undefined
     const numeric = spec?.type === 'metrics' || spec?.type === 'chart'
     const formulaCards = plain && request && spec?.type === 'cards' && spec.layout === 'compare'
       && spec.kind === 'contrast' && requestsFormulaCards(request)
     const allowed = options.enabled && spec && (!plain || formulaCards) && (!numeric || options.allowData !== false)
-      && (!request || spec.type === 'table' || (!onlyTable.test(request) && !declineGraphics.test(request)))
+      && (!request || spec.type === 'table' || (!onlyTable.test(request) && !declinesCoachGraphics(request)))
 
     // Check provenance even for disabled, malformed, interrupted and historical blocks.
     // The only HTML input is the existing trusted Markdown renderer.
