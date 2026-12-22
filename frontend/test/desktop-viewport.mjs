@@ -1,12 +1,14 @@
 // Preload only in Node test workers. Check both implicit launch defaults and
 // later resizes before Chrome applies them, then record the accepted viewport.
 import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { basename } from 'node:path'
 import { desktopWidth } from './desktop-cases.mjs'
 
 if (process.env.NODE_TEST_CONTEXT && (process.argv[1].includes('.browser.')
   || readFileSync(process.argv[1], 'utf8').includes('puppeteer-core'))) {
-  const { CdpPage } = await import('puppeteer-core')
+  // The backend uses --require so its CommonJS TypeScript loader owns the entry.
+  const { CdpPage } = createRequire(import.meta.url)('puppeteer-core')
   const original = CdpPage.prototype.setViewport
   const seen = new Set()
   const desktop = view => desktopWidth(view?.width) && !view.isMobile && !view.hasTouch

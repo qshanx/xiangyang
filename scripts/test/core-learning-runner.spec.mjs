@@ -206,7 +206,7 @@ test('prepared PostgreSQL browser mode creates isolated schemas without rerunnin
     for (const directory of ['scripts', 'backend', 'bin']) mkdirSync(join(root, directory), { recursive: true })
     put('scripts/run-core-learning-ci.sh', readFileSync(new URL('../run-core-learning-ci.sh', import.meta.url)))
     const log = join(root, 'commands.log')
-    put('bin/node', '#!/bin/sh\nprintf "node:%s\\n" "$*" >> "$CORE_FIXTURE_LOG"\ncase "$1" in -p) echo 22;; -e) echo 55451;; --test) if [ "$2" = --import ]; then [ "$PHOTO_AGENT_DESKTOP_ONLY" = 1 ] || exit 9; fi; printf "photo-db:%s\\n" "$PHOTO_AGENT_BROWSER_DATABASE_URL" >> "$CORE_FIXTURE_LOG"; [ "${FAIL_PHOTO_BROWSER:-}" != 1 ];; esac\n')
+    put('bin/node', '#!/bin/sh\nprintf "node:%s\\n" "$*" >> "$CORE_FIXTURE_LOG"\ncase "$1" in -p) echo 22;; -e) echo 55451;; --test) case "$*" in *photo-page-agent*) [ "$PHOTO_AGENT_DESKTOP_ONLY" = 1 ] || exit 9;; esac; printf "photo-db:%s\\n" "$PHOTO_AGENT_BROWSER_DATABASE_URL" >> "$CORE_FIXTURE_LOG"; [ "${FAIL_PHOTO_BROWSER:-}" != 1 ];; esac\n')
     for (const command of ['npm', 'initdb', 'pg_ctl', 'createdb']) {
       put(`bin/${command}`, `#!/bin/sh\nprintf '${command}:%s\\n' "$*" >> "$CORE_FIXTURE_LOG"\n`)
     }
@@ -224,7 +224,37 @@ test('prepared PostgreSQL browser mode creates isolated schemas without rerunnin
     assert.match(browserOnly, /createdb:.* photo_agent_browser_test/)
     assert.match(browserOnly, /schema:postgresql:\/\/conversation_test@127\.0\.0\.1:55451\/photo_agent_browser_test prisma db push --skip-generate/)
     assert.match(browserOnly, /photo-db:postgresql:\/\/conversation_test@127\.0\.0\.1:55451\/photo_agent_browser_test/)
-    assert.deepEqual(browserOnly.split('\n').filter(line => line.startsWith('node:--test')), ['node:--test --import ../frontend/test/desktop-viewport.mjs --require ts-node/register test/photo-page-agent.browser.postgres.integration.spec.ts'])
+    const workers = browserOnly.split('\n').filter(line => line.startsWith('node:--test'))
+    assert.equal(workers.length, 1)
+    // Exercise the captured flags with Node itself. A mocked CLI alone cannot
+    // detect a preload that sends the TypeScript entry past ts-node/register.
+    const worker = workers[0].slice('node:'.length).split(' ')
+    for (const dir of ['backend/test', 'backend/node_modules/ts-node', 'frontend/test', 'frontend/node_modules/puppeteer-core']) {
+      mkdirSync(join(root, dir), { recursive: true })
+    }
+    // The release-flow checks also run without installed packages. This one
+    // syntax needs a CommonJS loader, just like the real photo test entry.
+    put('backend/node_modules/ts-node/register.js', `
+      require.extensions['.ts'] = (mod, path) => {
+        const source = require('node:fs').readFileSync(path, 'utf8')
+        mod._compile(source.replace('import test =', 'const test ='), path)
+      }
+    `)
+    for (const file of ['desktop-viewport.mjs', 'desktop-cases.mjs']) {
+      copyFileSync(new URL('../../frontend/test/' + file, import.meta.url), join(root, 'frontend/test', file))
+    }
+    put('frontend/node_modules/puppeteer-core/index.js', `
+      exports.CdpPage = class { async setViewport(view) { this.view = view } viewport() { return this.view } }
+    `)
+    put('backend/' + worker.at(-1), `
+      import test = require('node:test')
+      const { CdpPage } = require('../../frontend/node_modules/puppeteer-core')
+      test('photo worker', async () => { await new CdpPage().setViewport({ width: 1440, height: 900 }) })
+    `)
+    const loaded = runTests(worker, { cwd: join(root, 'backend'), name: 'photo-worker' })
+    assert.ok(loaded.success, loaded.output)
+    assert.match(loaded.output, /XY_VIEWPORT .*"width":1440/)
+    assert.deepEqual(workers, ['node:--test --require ts-node/register --require ../frontend/test/desktop-viewport.mjs test/photo-page-agent.browser.postgres.integration.spec.ts'])
     assert.doesNotMatch(browserOnly, /npm:|run-core-learning-tests\.mjs|browser:browser agent-db:/)
     assert.match(browserOnly, /pg_ctl:.*-m fast -w stop/)
     put('commands.log', '')
@@ -239,7 +269,7 @@ test('prepared PostgreSQL browser mode creates isolated schemas without rerunnin
     result = run('--prepared-desktop-browser-postgres')
     assert.equal(result.status, 0, result.stderr)
     assert.match(result.stdout, /DESKTOP_ONLY_MOBILE_NOT_RUN/)
-    assert.equal(readFileSync(log, 'utf8').split('\n').filter(line => line.startsWith('node:--test --import ../frontend/test/desktop-viewport.mjs')).length, 2)
+    assert.equal(readFileSync(log, 'utf8').split('\n').filter(line => line.startsWith('node:--test --require ts-node/register --require ../frontend/test/desktop-viewport.mjs')).length, 2)
     for (const failure of ['FAIL_SCHEMA', 'FAIL_BROWSER', 'FAIL_PHOTO_BROWSER']) {
       put('commands.log', '')
       result = run('--prepared-browser-postgres', { [failure]: '1' })
