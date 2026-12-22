@@ -113,10 +113,19 @@ h('div',{id:'composer-step-actions',ref:entryTarget}),h('textarea',{'aria-label'
     assert.match(await page.$eval('#main-map .step-position', el => el.textContent), /2 \/ 2/, '刷新恢复同一用户、同一题、同一地图的阅读位置')
     await assertRadicalStepHeading(page)
     const colors = []
-    for (const [theme, expected] of [['garden', 'rgb(98, 107, 101)'], ['blue', 'rgb(101, 119, 139)']]) {
+    for (const [theme, expected] of [['garden', 'rgb(98, 107, 101)'], ['blue', 'rgb(83, 102, 124)']]) {
       await page.click('#' + theme + '-theme')
-      const color = await page.$eval('#main-map .step-position', el => getComputedStyle(el).color)
-      assert.equal(color, expected); colors.push(color)
+      const { color, secondary } = await page.$eval('#main-map .step-position', el => {
+        const probe = document.createElement('i')
+        probe.style.color = 'var(--color-text-secondary)'
+        el.parentElement.append(probe)
+        const secondary = getComputedStyle(probe).color
+        probe.remove()
+        return { color: getComputedStyle(el).color, secondary }
+      })
+      assert.equal(secondary, expected, theme + ' 电脑端辅助文字色')
+      assert.equal(color, expected, '分步位置提示使用当前主题的辅助文字色')
+      colors.push(color)
     }
     assert.notEqual(colors[0], colors[1], '提示实际跟随两主题，不残留固定配色')
     await page.$$eval('#main-map nav button', buttons => buttons[0].click())
