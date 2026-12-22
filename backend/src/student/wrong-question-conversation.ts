@@ -86,7 +86,9 @@ function practiceHintText(raw: string, finished: boolean, prior = '') {
   const disclosure = /\b[A-H]\b|(?:选(?:择|项)?|填)[a-h]\b|代入|解得|答案[是为选]|(?:结论|结果|正确选项|方程的?解)[是为]|(?:加上?|减去?|乘以?|除以?|等于|得到|为|是)(?:正|负)?[零一二两三四五六七八九十百千万]/u
   // A question can also assert a candidate ("七就是方程的解吗？").
   const candidate = /(?<!哪)[零一二两三四五六七八九十百千万](?:个?选项|项)?(?:就|才|正|应)?(?:是|为|正确|对了|成立)/u
-  return plain && observation && !disclosure.test(compact) && !candidate.test(compact)
+  // Even without numbers, a question can supply an operation as a premise.
+  const computed = /(?:乘(?!客|车|坐|法|号|船|机|方)|除以|加上|减去|相乘|相除)[^，,？?]{0,12}后(?:[，,]|得到|得出|的)/u
+  return plain && observation && !disclosure.test(compact) && !candidate.test(compact) && !computed.test(compact)
     ? question : prefix + '题目中哪个已知条件能帮助你确定下一步？'
 }
 
@@ -178,11 +180,13 @@ export class WrongQuestionConversationSession {
   }
 
   // Every writer reloads and merges. A late stream can only update its own still-active message.
-  private async change(userId: number, id: number, edit: (state: WrongQuestionConversation) => void, signal?: AbortSignal) {
+  private async change(userId: number, id: number, edit: (state: WrongQuestionConversation) => void | 'replay', signal?: AbortSignal) {
     for (let retry = 0; retry < 8; retry++) {
       const row = await this.owned(userId, id)
-      const state: WrongQuestionConversation = structuredClone((row.coachingState as any)?.conversation || this.initial(row))
-      edit(state)
+      const current: WrongQuestionConversation = (row.coachingState as any)?.conversation || this.initial(row)
+      const state = structuredClone(current)
+      // An exact retry already has a receipt. Do not compete with the original writer.
+      if (edit(state) === 'replay') return current
       state.revision++
       const next = { version: 0, phase: 'guide', messages: [], ...(row.coachingState as any || {}), conversation: state }
       signal?.throwIfAborted()
@@ -333,7 +337,10 @@ export class WrongQuestionConversationSession {
       await this.change(userId, id, s => {
         const fingerprint = JSON.stringify([body.action, body.stage, body.targetStage || null, body.message])
         const old = s.controls.find(item => item.requestId === body.requestId)
-        if (old) { if (old.fingerprint !== fingerprint) throw new ConflictException('同一请求的内容不能改变'); return }
+        if (old) {
+          if (old.fingerprint !== fingerprint) throw new ConflictException('同一请求的内容不能改变')
+          return 'replay'
+        }
         if (body.action === 'conversation_collect') { s.collection.status = 'pending'; s.collection.attempts = 0; s.collection.dueAt = Date.now() }
         else {
           // Stage is the stage the command was issued from; do not redirect stale tabs.
@@ -385,7 +392,10 @@ export class WrongQuestionConversationSession {
       if (user && (user.content !== body.message.trim() || user.stage !== body.stage || user.imageId !== body.imageId)) throw new ConflictException('同一请求的内容不能改变')
       if (user) {
         const previous = s.messages.filter(m => m.replyTo === user.id).at(-1)
-        if (previous?.status === 'complete' || previous?.status === 'streaming' && Date.now() - previous.updatedAt < 110_000) { replay = true; return }
+        if (previous?.status === 'complete' || previous?.status === 'streaming' && Date.now() - previous.updatedAt < 110_000) {
+          replay = true
+          return 'replay'
+        }
         if (agentSubmission && previous) {
           if (s.messages.at(-1)?.id !== previous.id || s.stage !== body.stage) throw new ConflictException('已有后续回复，请保留原记录并继续交流')
           assistantId = previous.id; runId = randomUUID()
@@ -531,7 +541,7 @@ export class WrongQuestionConversationSession {
       // owned() excludes photo-session stages; a collected photo origin only
       // constrains model selection here, not the native conversation's tools.
       const agent = isCoachUiVersion(body.agentUiVersion) ? await this.coach.prepareConversationAgent({
-        mode: body.stage, hintOnly, messages: agentMessages, photoStudyOrigin: row.photoStudyOrigin,
+        mode: body.stage, hintOnly, messages: agentMessages, photoStudyOrigin: row.photoStudyOrigin, originalAnswers: originalQuestion,
         componentVersion: !resumed || resumed.agentState?.componentVersion === componentVersion
           ? componentVersion : undefined,
       }) : null
@@ -624,7 +634,8 @@ export class WrongQuestionConversationSession {
         }
       } else {
       if (resumed) throw new ConflictException('教练配置已变化，已保存内容保留，请确认模型工具能力后继续')
-      const iterator = this.coach.discussLearningStream({ mode: body.stage, hintOnly, messages, componentVersion, observation: observation?.context, targetKind: 'wrong-question' }, cancellation.signal, row.photoStudyOrigin)[Symbol.asyncIterator]()
+      const iterator = this.coach.discussLearningStream({ mode: body.stage, hintOnly, messages, componentVersion, observation: observation?.context,
+        targetKind: 'wrong-question', originalAnswers: originalQuestion }, cancellation.signal, row.photoStudyOrigin)[Symbol.asyncIterator]()
       let cursor = 0, lastFlush = 0
       const flush = async () => {
         if (hintOnly) {

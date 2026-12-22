@@ -19,6 +19,7 @@ export const DIALOGUE_VALIDATION_HINTS = {
   'assessment.unclear.explain_required': 'unclear 评估必须 decision=explain、question=null，保留当前题供补充作答，不能换题或结束。',
   'assessment.quote.invalid_text': 'assessment.quote 必须是非空文本且不超过4000字。',
   'assessment.quote.not_student_answer': 'assessment.quote 必须逐字摘自本次学生作答。',
+  'assessment.quantity.inconsistent': '重新独立求解并换成学生所用单位，在 expectedInAnswerUnit 写出该量值。quote 完整引用原答，量值不同不能判 correct，不能可靠核对时判 unclear。',
   'assessment.feedback.invalid_text': 'assessment.feedback 必须是非空文本且不超过6000字。',
   'question.missing': 'decision=ask 必须给出完整 question。',
   'question.current_assessment_required': '当前题尚未关闭，出新题前必须给出当前作答的评估。',

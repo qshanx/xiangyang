@@ -95,12 +95,39 @@ test('a concurrent request replays pending work and never evaluates or saves twi
   ;(f.service as any).coach.assessConversationCard = async () => { evaluations++; called(); await waiting; return { verdict: 'correct', quote: '2', feedback: '正确' } }
   const first = f.service.action(8, 7, f.body)
   await started
-  await f.service.action(8, 7, f.body)
-  assert.equal((await f.service.read(8, 7)).canComplete, false)
-  await assert.rejects(f.service.action(8, 7, { ...f.body, requestId: 'another-request' }), /教练仍在回复/)
-  release(); await first
+  const pending = await f.service.read(8, 7)
+  try {
+    await Promise.all(Array.from({ length: 100 }, () => f.service.action(8, 7, f.body)))
+    assert.deepEqual(await f.service.read(8, 7), pending)
+    assert.equal((await f.service.read(8, 7)).canComplete, false)
+    await assert.rejects(f.service.action(8, 7, { ...f.body, requestId: 'another-request' }), /教练仍在回复/)
+  } finally {
+    release()
+    await first
+  }
   assert.equal(evaluations, 1)
   assert.equal((await f.service.read(8, 7)).practiceSubmissions?.length, 1)
+})
+
+test('identical concurrent submissions and completion retries do not rewrite acknowledged state', async () => {
+  const f = fixture()
+  const send = (body: typeof f.body) => Promise.all(Array.from({ length: 100 }, () => f.service.action(8, 7, body)))
+  await send(f.body)
+  const graded = await f.service.read(8, 7)
+  assert.equal(graded.canComplete, true)
+  assert.equal(graded.practiceSubmissions?.length, 1)
+  assert.equal(graded.messages.filter(m => m.role === 'user').length, 1)
+  await send(f.body)
+  assert.deepEqual(await f.service.read(8, 7), graded)
+  const complete = { action: 'conversation_complete', stage: 'practice', requestId: 'finish-once', message: '' }
+  await send(complete)
+  const finished = await f.service.read(8, 7)
+  assert.ok(finished.completion?.completedAt)
+  assert.equal(finished.revision, graded.revision + 1)
+  await send(complete)
+  await assert.rejects(f.service.action(8, 7, { ...complete, message: 'changed' }), /同一请求的内容不能改变/)
+  assert.deepEqual(await f.service.read(8, 7), finished)
+  assert.equal(f.calls(), 1)
 })
 
 test('an unclear assessment saves feedback and the whole answer without granting completion', async () => {

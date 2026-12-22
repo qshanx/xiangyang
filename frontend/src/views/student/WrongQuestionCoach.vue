@@ -444,6 +444,21 @@ async function prepareMapDiagram(){
  finally{drawingMapDiagram.value=false}
 }
 function trackScroll(){const el=conversationElement.value;if(el)followBottom=el.scrollHeight-el.scrollTop-el.clientHeight<100}
+function revealGuideReply(log: HTMLElement, reply: Message) {
+  const row = log.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(reply.id)}"]`)
+  if (!row) return
+  const align = () => {
+    log.scrollTop += row.getBoundingClientRect().top - log.getBoundingClientRect().top - 12
+  }
+  align()
+  // Formula fonts can rewrap the reply after its first layout. Respect a reader who has scrolled away.
+  if (document.fonts.status !== 'loading') return
+  const top = log.scrollTop
+  void document.fonts.ready.then(() => {
+    if (!row.isConnected || isMobile.value || log !== conversationElement.value || Math.abs(log.scrollTop - top) > 1) return
+    if (chat.value.stage === 'guide' && visibleMessages.value.at(-1)?.id === reply.id) align()
+  })
+}
 function practiceCard(log: HTMLElement, exercise: Message) {
   return log.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(exercise.id)}"] .question-card`)
 }
@@ -556,6 +571,17 @@ async function load(silent=false,allowBusy=false){
      if(input.value)keepPending({...pendingRequest.value,restoredDraft:true})
     }
     error.value='';followBottom=true
+   }
+   if(!isMobile.value&&chat.value.stage==='guide'){
+    if(silent&&previousRevision===chat.value.revision&&!completed)return
+    const reply=visibleMessages.value.at(-1)
+    if(!previousStage&&reply?.stage==='guide'&&reply.role==='assistant'&&reply.status==='complete'&&reply.replyTo){
+     // Mount the log before measuring. Show the start of a long reply, not just its last line.
+     loading.value=false
+     await nextTick()
+     if(conversationElement.value)revealGuideReply(conversationElement.value,reply)
+     return
+    }
    }
    if(!isMobile.value&&chat.value.stage==='practice'&&!chat.value.completion){
     // The initial placeholder must give way to the log before measuring the card.
