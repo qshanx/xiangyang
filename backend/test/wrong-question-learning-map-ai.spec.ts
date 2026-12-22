@@ -234,10 +234,33 @@ test('改答中的明确长度只附带换算事实，不把新答案当作正�
  }
  assert.doesNotMatch(await verify('我改成2米²。'), /展开式与原题多项式/)
  assert.match(await verify('为什么这两个式子展开后不同？'), /比较所问两式是否恒等/)
+ const identity = await verify('我说这两个平方只是顺序不同，展开后都一样，对吗？')
+ assert.match(identity, /展开前.*常数项.*相反数/)
+ assert.match(identity, /展开后按次数逐项对齐/)
  for (const message of ['改成5米/秒可以吗？', '我改成2米²。', '改成2米每秒。', '我改成3 4米。', '我改成2米+3米。', '原来写了8千米。', '我改成5米，只给我一个提示', '改成2Mm？']) {
   assert.doesNotMatch(await verify(message), /本轮长度换算/)
  }
  assert.doesNotMatch(await verify('我改成8000米，可以吗？','photo-session'), /本轮长度换算/)
+})
+
+test('因式分解首问核对带符号的项，不把展开后的一次项说成括号里的项', async () => {
+ const { service, calls } = discussionStreamFixture()
+ const messages = [{ role:'user', content:'只写了结果，错在哪里？' }]
+ for (const [title, expected] of [['分解因式：y²−8y+16', true], ['因式分解：y²+8y+16', true], ['计算平均速度', false]] as const) {
+  const originalAnswers = { title, studentOriginalAnswer:null, referenceAnswer:null }
+  for await (const _ of service.discussLearningStream({ mode:'guide', messages, targetKind:'wrong-question', originalAnswers })) { /* inspect the request */ }
+  const sent = calls.at(-1).messages
+  assert.equal(/核对因式分解.*括号内.*常数项.*展开后.*一次项/.test(sent[0].content), expected)
+  assert.deepEqual(sent.slice(1), messages)
+ }
+ const originalAnswers = { title:'因式分解：y²−8y+16', studentOriginalAnswer:'(y+4)²', referenceAnswer:'(y-4)²' }
+ for (const [content, compare] of [['两个平方展开后一样吗？',true], ['两个平方展开后一样吗？只给我提示',false], ['谢谢',false]] as const) {
+  const history = [...messages, {role:'assistant',content:'可以展开核对。'}, {role:'user',content}]
+  for await (const _ of service.discussLearningStream({ mode:'guide', targetKind:'wrong-question', messages:history, originalAnswers })) { /* inspect the request */ }
+  const sent = calls.at(-1).messages
+  assert.deepEqual(sent.slice(1), history)
+  assert.equal(/平方公式核对依据.*A²\+2AB\+B².*二次项/.test(sent[0].content), compare)
+ }
 })
 
 test('原答只记录量值时区分教师示范和学生过程，保留本轮另外补充的步骤', async () => {

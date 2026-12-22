@@ -1676,6 +1676,13 @@ export class StudentWrongQuestionAiAnalysisService {
         instructions.push(wrongQuestionRecheck(text, input.mode === 'practice' ? undefined : input.originalAnswers))
       }
       if (messages.some(message => Array.isArray(message.content))) instructions.push(PHOTO_DISCUSSION_EVIDENCE)
+      if (last.role === 'user' && isGuide && /分解因式|因式分解|完全平方(?:式|公式)/u.test(input.originalAnswers?.title ?? '')) {
+        if (!hasReply) {
+          instructions.push('核对因式分解时，把原作答展开后与原式逐项比较。说明符号时，写出括号内带正负号的实际项，辨清常数项和含变量的项。展开后的一次项来自乘积，不能将它的名称或符号照搬到括号内。没给过程就只指出可核对的结果差异，不推断学生怎样计算。')
+        } else if (/平方|[)）]\s*(?:²|\^\s*\{?2\}?)/u.test(text) && /展开|恒等|两式/u.test(text)) {
+          instructions.push('【平方公式核对依据】先辨认括号内带正负号的两项 A、B。(A+B)² 展开为 A²+2AB+B²。若只改变常数项的符号，括号内含变量的项没有改变，展开后两个平方项相同，只有交叉项的系数变号。若 A 和 B 都是一次单项式，交叉项 2AB 是二次项。不要把通用公式归为学生提供的依据。')
+        }
+      }
       if (!hasReply && last.role === 'user' && isGuide && singleMeasurement(input.originalAnswers?.studentOriginalAnswer)) {
         answerNote = '【原题作答证据】原作答记录只有一个量值，没有学生的演算步骤。记录能证明的是写了哪个结果，出错环节未知。若题图或这次提问另有步骤，以实际写出的步骤为准。'
         instructions.push('原作答记录只有一个量值。讲解时先按题目条件列式，给出独立核算的结果，再核对原答，只给一次判断。参考答案用于事后交叉核验，核算一致且学生没问时无需提及；若确有冲突，列出各自数值和复算依据。若图中和提问中也没有解题过程，明确告知“只看到结果，无法定位具体错步”。把题目要求的关键一步作为正确解法单独示范，不能将示范中的任何中间值、计算或换算归给学生。只比较结果是否等价及单位要求，不由差距猜测成因。')

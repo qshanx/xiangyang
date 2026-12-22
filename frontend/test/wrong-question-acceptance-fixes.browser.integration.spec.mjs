@@ -48,6 +48,11 @@ async function screenshot(page, name) {
 
 test('#1543 电脑端重进能读到最近的追问回复，静默回读不抢走翻阅位置', { skip: !chrome, timeout: 45000 }, async () => {
   const long = Array.from({ length: 32 }, (_, i) => '第 ' + (i + 1) + ' 步，先确定图上距离和实际距离的单位。').join('\n\n')
+  const formulas = [
+    '分别展开：', '$$(x+3)^2=x^2+6x+9$$', '$$(x-3)^2=x^2-6x+9$$',
+    '两式的平方项和常数项相同，一次项分别是 $+6x$ 和 $-6x$，符号不同。',
+    '如果取 $x=1$ 代入，$(1+3)^2=16$，而 $(1-3)^2=4$，也能看出两式不恒等。',
+  ].join('\n\n')
   for (const [width, theme] of [[1440, 'garden'], [1024, 'smart-blue']]) {
     const messages = []
     const conversation = { sessionId: 'scale', revision: 1, stage: 'guide', drafts: {}, canComplete: false, messages, collection: { status: 'idle', through: 0 } }
@@ -68,8 +73,13 @@ test('#1543 电脑端重进能读到最近的追问回复，静默回读不抢�
       await settle()
       assert(await page.$eval(log, el => el.scrollHeight > el.clientHeight))
       assert.equal(await scrollTop(), 0, '仅有学习地图时仍从头阅读')
-      for (const [i, content] of ['3000 米与 3 千米相等，按题目单位写 3 千米。', long].entries()) {
-        messages.push({ id: 'ask-' + i, role: 'user', stage: 'guide', status: 'complete', content: i ? '能再分步讲一遍吗？' : '我改成3000米，对吗？' },
+      const turns = [
+        ['我改成3000米，对吗？', '3000 米与 3 千米相等，按题目单位写 3 千米。'],
+        ['两个平方展开后都一样吗？', formulas],
+        ['能再分步讲一遍吗？', long],
+      ]
+      for (const [i, [ask, content]] of turns.entries()) {
+        messages.push({ id: 'ask-' + i, role: 'user', stage: 'guide', status: 'complete', content: ask },
           { id: 'reply-' + i, replyTo: 'ask-' + i, role: 'assistant', stage: 'guide', status: 'complete', content })
         conversation.revision++
         await page.reload()
@@ -81,7 +91,8 @@ test('#1543 电脑端重进能读到最近的追问回复，静默回读不抢�
           return { top: reply.top - view.top, bottom: reply.bottom - view.top, height: reply.height, room: view.height }
         })
         assert(box.top >= -1 && box.top < box.room, '看得到追问回复的开头')
-        if (!i) assert(box.bottom <= box.room + 1, '短回复完整可读')
+        if (content === formulas) assert.equal(await page.$$eval(selector + ' .katex-display', nodes => nodes.length), 2)
+        if (content !== long) assert(box.bottom <= box.room + 1, '字体就绪后短回复完整可读')
         else assert(box.height > box.room && box.top < 32, '长回复从开头读')
         await page.$eval(log, el => { el.scrollTop -= 60 })
         await settle()
