@@ -291,16 +291,16 @@ export function readingTool(questions: readonly string[], previous?: ReadingSour
   } } : {}
   return {
     ...COACH_GUIDE_TOOL,
-    description: '读题或联系上题。先选 source，再写一句能单独读懂的 text。具体条件放在 detail。原题自动附上，不代算、不揭晓结论。',
+    description: '读题或联系上题。先选 source，再写一句能单独读懂的 text。条件不重复列举。原题自动附上，不代算、不揭晓结论。',
     parameters: { type: 'object', additionalProperties: false, required: ['source', 'text'],
       properties: {
         source: { type: 'string', enum: [...sources.keys(), '待确认'], description: '按当前材料的题型和印刷题号选题，不按顺序猜。' },
         text: { type: 'string', minLength: 1, maxLength: 900,
           description: '一句短而完整的讲解。读题点明已知和任务，问联系就直接讲清共同的判断方法。省去开场白和条件清单。' },
         detail: { type: 'string', maxLength: 900,
-          description: '用自己的话补充本题的具体条件，联系上题时说明变化。只用本题的数值，不重复首句。' },
+          description: '问联系时，讲明本题具体变在哪里，涉及数量时给出当前题的量。读题时首句已讲清就省略。只用本题的数值，别重复首句。' },
         ...previousField,
-        nextStep: { type: 'string', maxLength: 900, description: '最后单独留一个学生能自己试的小问题，不在正文里重复提问。' },
+        nextStep: { type: 'string', maxLength: 900, description: '只问第一步，学生一次只需做一个动作，不连问，不把下一步的计算也交代出来。' },
       },
     },
     // Never parse a fragment of prose. The next field marks a completed

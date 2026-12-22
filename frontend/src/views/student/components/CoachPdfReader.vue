@@ -23,7 +23,7 @@
         <button type="button" aria-label="下一页" :disabled="!!pages && page >= pages" @click="go(page + 1)"><ArrowRight /></button>
         <div class="spacer"></div>
         <button type="button" aria-label="缩小原页" :disabled="zoom <= 75" @click="zoom -= 25"><Minus /></button>
-        <button type="button" aria-label="适合页宽" @click="zoom = 100">{{ zoom }}%</button>
+        <button type="button" class="fit-width" aria-label="适合页宽" title="适合页宽，随分栏调整" :aria-pressed="zoom === 100" @click="zoom = 100">{{ zoom }}%</button>
         <button type="button" aria-label="放大原页" :disabled="zoom >= 225" @click="zoom += 25"><Plus /></button>
       </div>
       <button type="button" title="在新窗口打开完整 PDF" aria-label="在新窗口打开完整 PDF" @click="openOriginal"><TopRight /></button>
@@ -77,12 +77,12 @@
 import { computed, onUnmounted, ref, toRef, watch } from 'vue'
 import { ArrowLeft, ArrowRight, Menu, Close, Minus, Plus, TopRight } from '@element-plus/icons-vue'
 import type { Attachment } from '@/types'
-import { pdfLocation, readPdfOutline, type PdfHeading, type ReadingPosition } from '../coach-pdf'
+import { locatePdfQuote, pdfLocation, readPdfOutline, type PdfHighlight, type readPdfImage, type PdfHeading, type ReadingPosition } from '../coach-pdf'
 import { usePdfPages } from '../coach-pdf-pages'
 
 const props = defineProps<{
-  files: Attachment[]; active: Attachment; position: ReadingPosition; visible: boolean
-  highlight?: { base: string; page: number; box: number[] }
+  files: Attachment[]; active: Attachment; position: ReadingPosition; visible: boolean; readPage: typeof readPdfImage
+  highlight?: PdfHighlight
 }>()
 const emit = defineEmits<{ close: []; focus: []; explain: []; hint: []; resize: []; original: [Attachment]; scope: [Attachment, ReadingPosition] }>()
 const index = ref(Math.max(0, props.files.findIndex(item => pdfLocation(item)?.base === pdfLocation(props.active)?.base)))
@@ -136,21 +136,38 @@ async function toggleContents() {
 const mode = ref<'whole' | 'page' | 'follow'>('follow'), box = ref<number[]>()
 let drag: { id: number; x: number; y: number; paper: HTMLElement; previous?: number[] } | undefined
 const { viewport, pages, ready, windowPages, stackStyle, reset, go, onScroll, retry, settle, position, reveal } =
-  usePdfPages(computed(() => location.value.base), toRef(props, 'visible'), zoom, page, changePage, publish)
+  usePdfPages(computed(() => location.value.base), toRef(props, 'visible'), zoom, page, changePage, publish, props.readPage)
 
-const citationBox = computed(() => {
+const activeMark = computed(() => {
   const mark = props.highlight
-  if (!ready.value || !mark || mark.base !== location.value.base || mark.page !== page.value) return
-  const bounds = mark.box
+  if (props.visible && mark?.base === location.value.base && mark.page === page.value) return mark
+})
+const located = ref<number[]>()
+watch(activeMark, (mark, _, cleanup) => {
+  located.value = undefined
+  if (!mark?.quote) return
+  const controller = new AbortController()
+  cleanup(() => controller.abort())
+  void locatePdfQuote(mark, controller.signal).then(bounds => {
+    if (!controller.signal.aborted && activeMark.value === mark) located.value = bounds
+  }).catch(() => { /* A citation without exact coordinates still opens the page. */ })
+}, { immediate: true })
+const citationBox = computed(() => {
+  if (!ready.value || !activeMark.value) return
+  const bounds = activeMark.value.box ?? located.value
   if (Array.isArray(bounds) && bounds.length === 4 && bounds.every(n => Number.isInteger(n) && n >= 0 && n <= 10000)
     && bounds[0] < bounds[2] && bounds[1] < bounds[3]) return bounds
 })
 let shown: typeof props.highlight
-watch([() => props.highlight, citationBox], ([mark, bounds]) => {
-  if (!bounds || shown === mark) return
+watch([activeMark, citationBox], ([mark, bounds], _, cleanup) => {
+  if (!mark || !bounds || shown === mark) return
   shown = mark
   actions.value = false
   reveal(bounds)
+  if (mark.quote) {
+    const timer = window.setTimeout(() => { located.value = undefined }, 2800)
+    cleanup(() => window.clearTimeout(timer))
+  }
 }, { flush: 'post' })
 function regionStyle([l, t, r, b]: number[]) {
   return { left: l / 100 + '%', top: t / 100 + '%', width: (r - l) / 100 + '%', height: (b - t) / 100 + '%' }
@@ -296,6 +313,9 @@ button[aria-pressed=true] { border-color: var(--color-secondary); font-weight: 6
 button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--color-focus-ring); }
 .page-controls { flex: none; gap: 1px; font-size: 13px; font-variant-numeric: tabular-nums; }
 .spacer { flex: 1; margin: 0 4px; }
+@container (min-width: 480px) {
+  .fit-width::after { content: '适合页宽'; margin-left: 5px; font-size: 12px; }
+}
 input, select { border-radius: 6px; border: 1px solid var(--workspace-line); background: transparent; color: inherit; font: inherit; height: 30px; }
 input { width: 43px; text-align: center; appearance: textfield; }
 input::-webkit-inner-spin-button, input::-webkit-outer-spin-button { appearance: none; }
