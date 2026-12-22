@@ -109,6 +109,41 @@ export const WRONG_QUESTION_EQUIVALENCE = '作答单位不同时，先统一单�
 
 const REVISED_ANSWER_CHECK = '本轮改答是一个新的待验证答案，可能仍错。不要沿用原作答，也不要假定改写后正确。允许讲解时，先分行列出“题目要求”“改答核算”，结尾才判断。'
 
+// Accept a complete one-variable square only. Never put answer text or prior prose in instructions.
+function squareTerms(value: string | null) {
+  if (!value || value.length > 64) return
+  const expression = value.trim().replace(/^\$(.*)\$$/u, '$1').trim().replace(/−/gu, '-')
+  const match = /^\(\s*([+-]?)([1-9]\d{0,4})?\s*([a-zA-Z])\s*([+-])\s*([1-9]\d{0,4})\s*\)\s*(?:²|\^\s*(?:2|\{2\}))$/u.exec(expression)
+  if (!match) return
+  return { variable: match[3], a: Number(match[1] + (match[2] || '1')), b: Number(match[4] + match[5]) }
+}
+
+export function recordedSquareComparison(text: string, previous: string, original: { studentOriginalAnswer: string | null; referenceAnswer: string | null }) {
+  // Only a direct comparison. New expressions, substitutions and conditions need fresh reasoning.
+  const question = text.replace(/[\s，。？、,?]/gu, '')
+  const pair = /(?:这|刚才|上面|原来)的?两(?:个)?平方(?:式)?/u
+  if (question.length > 64 || !pair.test(question) || !question.includes('展开')) return
+  const otherWords = question.replace(pair, '').replace(/我说|我觉得|我认为|请问|为什么|怎么|展开|结果|顺序|相同|一样|相等|恒等|不同|等价|区别|是否|完全|[有无只是不都后吗对呢]/gu, '')
+  if (otherWords) return
+  const left = squareTerms(original.studentOriginalAnswer), right = squareTerms(original.referenceAnswer)
+  if (!left || !right || left.variable !== right.variable || left.a !== right.a || left.b !== -right.b) return
+  const { variable, a, b } = left
+  const seen = new Set<number>()
+  // Require both squares as whole expressions, not a match inside 3(x-1)² or (x-1)^20.
+  for (const part of previous.split(/[$=，。；：、,\n]/u)) {
+    const square = squareTerms(part)
+    if (!square) continue
+    if (square.variable !== variable || square.a !== a || Math.abs(square.b) !== Math.abs(b)) return
+    seen.add(square.b)
+  }
+  if (seen.size !== 2) return
+  const signed = (n: number) => n > 0 ? '+' + n : String(n)
+  const linear = (a === 1 ? '' : a === -1 ? '-' : String(a)) + variable
+  return `【记录两式核算】按原作答、参考答案的顺序，括号内的含变量项都是 ${linear}，符号未变。括号内改变的是常数项，分别为 ${signed(b)} 和 ${signed(-b)}。`
+    + `展开后二次项系数均为 ${a * a}，一次项系数分别为 ${signed(2 * a * b)} 和 ${signed(-2 * a * b)}，常数项均为 ${b * b}。`
+    + '先写出这两处带符号的常数，再比较展开式。以上仅核算两式，仍须依据原题独立判断参考答案是否正确。'
+}
+
 export function wrongQuestionRecheck(text: string, original?: { referenceAnswer: string | null; title?: string }) {
   // Derive only numeric facts from a single explicit revision. Keep the student's
   // actual words in the user message, including any added instructions.
@@ -128,7 +163,18 @@ export function wrongQuestionRecheck(text: string, original?: { referenceAnswer:
     return '本轮在替换题目中的词语。直接回答替换后该用哪个词，并依据新词的读音、词义或语法说明理由。学生未明确要求写整句时，只展示发生变化的词或短语，禁止补写整句或例句。若要求整句，检查语义是否自然，不能悄悄更改其他条件。'
   }
   if (!/改成|改为|换成|写成|改答/.test(text)) {
-    return '追问沿用原题、题图和紧邻上文中未变的条件。条件改变时先明确原有数据和改变后的数据，再代入计算。不能因本轮没重述就说题目没给。只核对学生实际写出的步骤。'
+    const context = '追问沿用原题、题图和紧邻上文中未变的条件。条件改变时先明确原有数据和改变后的数据，再代入计算。不能因本轮没重述就说题目没给。只核对学生实际写出的步骤。'
+    const title = original?.title ?? ''
+    const compareMass = /相对分子质量/u.test(title) && /分子/u.test(text)
+      && /合计|质量|总和|算的是/u.test(text) && /\d\s*[×*]\s*[(（]/u.test(text)
+    if (compareMass || (/化学式|分子式|相对分子质量/u.test(title) && /下标|系数|原子|化学式|分子式|乘/u.test(text))) {
+      const scope = '核对本轮所问的化学式。元素符号或括号右下角的下标只作用于该元素或括号内的整体，省略下标时按 1 计。式前系数作用于整个化学式，要乘每种原子原有的个数，已有下标也必须保留。把一个下标套给另一个元素会改变组成，不能说成把原式加倍。先用原子个数验证，再回答所问。学生只问计数或数字归属时到此为止，不另算质量，不改写成几种物质相加，不引入别的化学式。'
+      return context + scope + (compareMass ? `本轮核对的是学生新写的算式能否表示所问的总量。用这三行小标题依次写，无需开场白：
+**按分子式数** 写一个分子的组成和相对分子质量，再按本轮分子数算各原子数与相对质量之和。
+**按算式数** 展开本轮算式，分别写出实际计入的各原子个数与和。
+**对照** 此处才回答本轮的判断问题，数量与和一致就肯定，有差别才否定。不要把本轮问题换成原题的提问，不由本轮算式推断原作答过程。` : '')
+    }
+    return context
   }
   const quantity = revision?.[1].trim().replace(/[！-～]/g, ch => ch.normalize('NFKC'))
   if (quantity && /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)\s*(?:米\s*(?:\/|每)\s*秒|(?:千米|公里)\s*(?:\/|每)\s*(?:小时|时)|m\s*\/\s*s|km\s*\/\s*h)$/u.test(quantity)) {

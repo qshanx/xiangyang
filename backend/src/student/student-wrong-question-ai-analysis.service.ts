@@ -26,7 +26,7 @@ import { Inject, Injectable, Logger, NotFoundException, Optional, ConflictExcept
 import { createHash, randomUUID } from 'node:crypto'
 import { PrismaClient, type AiModel, Prisma } from '@prisma/client'
 import { AdapterRegistry } from '../ai-models/adapters/adapter-registry'
-import { requestsCoachHint, WRONG_PRACTICE_HINT, WRONG_CHAT_PRACTICE_FOLLOW_UP, wrongQuestionAgentPresentationRules, WRONG_QUESTION_CHAT_DIAGRAM_PROMPT, WRONG_QUESTION_DISCUSSION_INTENT, WRONG_QUESTION_EQUIVALENCE, wrongQuestionRecheck, wrongQuestionFreeDiscussionPrompt, WRONG_QUESTION_PRESENTATION_RULES, WRONG_QUESTION_LEARNING_MAP_PROMPT, WRONG_QUESTION_LEARNING_MAP_DIAGRAM_PROMPT, WRONG_QUESTION_LEARNING_MAP_STREAM_PROMPT, FIXED_WRONG_QUESTION_GUIDANCE, FIXED_WRONG_QUESTION_RECOGNITION, PHOTO_STUDY_RECOGNITION, PHOTO_ORIGINAL_ANSWER_RULE, PHOTO_VISIBLE_MATERIAL, PHOTO_DISCUSSION_EVIDENCE, PHOTO_STUDY_SOURCE_RECOGNITION, PHOTO_STUDY_IMAGE_REFERENCE_PROMPT, PHOTO_STUDY_INDEPENDENT_REFERENCE_PROMPT, PHOTO_STUDY_TASK_BOUNDARY_RULES, FIXED_WRONG_QUESTION_VARIANTS, WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA } from './wrong-question-coach-instructions'
+import { requestsCoachHint, WRONG_PRACTICE_HINT, WRONG_CHAT_PRACTICE_FOLLOW_UP, wrongQuestionAgentPresentationRules, WRONG_QUESTION_CHAT_DIAGRAM_PROMPT, WRONG_QUESTION_DISCUSSION_INTENT, WRONG_QUESTION_EQUIVALENCE, recordedSquareComparison, wrongQuestionRecheck, wrongQuestionFreeDiscussionPrompt, WRONG_QUESTION_PRESENTATION_RULES, WRONG_QUESTION_LEARNING_MAP_PROMPT, WRONG_QUESTION_LEARNING_MAP_DIAGRAM_PROMPT, WRONG_QUESTION_LEARNING_MAP_STREAM_PROMPT, FIXED_WRONG_QUESTION_GUIDANCE, FIXED_WRONG_QUESTION_RECOGNITION, PHOTO_STUDY_RECOGNITION, PHOTO_ORIGINAL_ANSWER_RULE, PHOTO_VISIBLE_MATERIAL, PHOTO_DISCUSSION_EVIDENCE, PHOTO_STUDY_SOURCE_RECOGNITION, PHOTO_STUDY_IMAGE_REFERENCE_PROMPT, PHOTO_STUDY_INDEPENDENT_REFERENCE_PROMPT, PHOTO_STUDY_TASK_BOUNDARY_RULES, FIXED_WRONG_QUESTION_VARIANTS, WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA } from './wrong-question-coach-instructions'
 import { readTeachBack, type WrongQuestionTeachBack } from './wrong-question-teachback-assessment'
 export type { WrongQuestionTeachBack } from './wrong-question-teachback-assessment'
 import { proxyFetch, type ProxyFetchOptions } from '../common/proxy-fetch'
@@ -1676,11 +1676,24 @@ export class StudentWrongQuestionAiAnalysisService {
         instructions.push(wrongQuestionRecheck(text, input.mode === 'practice' ? undefined : input.originalAnswers))
       }
       if (messages.some(message => Array.isArray(message.content))) instructions.push(PHOTO_DISCUSSION_EVIDENCE)
+      if (!hasReply && last.role === 'user' && isGuide && /相对分子质量/u.test(input.originalAnswers?.title ?? '')
+        && /核对|批改|判断|判分|判一下|对错|对吗|错在|错了|怎么错/u.test(text)
+        && /^\d+(?:\.\d+)?$/u.test(input.originalAnswers?.studentOriginalAnswer?.trim() ?? '')) {
+        instructions.push(`核对相对分子质量时，按这三个小标题依次写：
+**题目和作答** 读题并照录原答。如果只有结果，明确写“未展示过程，不能确定具体错步”。
+**按题意计算** 数清每种原子的个数，再用题给数据示范正确算式。
+**结果对照** 只比较原答与核算值。不要给原答补算式，不能从错误数字反推漏乘、漏加等步骤。`)
+      }
       if (last.role === 'user' && isGuide && /分解因式|因式分解|完全平方(?:式|公式)/u.test(input.originalAnswers?.title ?? '')) {
         if (!hasReply) {
           instructions.push('核对因式分解时，把原作答展开后与原式逐项比较。说明符号时，写出括号内带正负号的实际项，辨清常数项和含变量的项。展开后的一次项来自乘积，不能将它的名称或符号照搬到括号内。没给过程就只指出可核对的结果差异，不推断学生怎样计算。')
         } else if (/平方|[)）]\s*(?:²|\^\s*\{?2\}?)/u.test(text) && /展开|恒等|两式/u.test(text)) {
           instructions.push('【平方公式核对依据】先辨认括号内带正负号的两项 A、B。(A+B)² 展开为 A²+2AB+B²。若只改变常数项的符号，括号内含变量的项没有改变，展开后两个平方项相同，只有交叉项的系数变号。若 A 和 B 都是一次单项式，交叉项 2AB 是二次项。不要把通用公式归为学生提供的依据。')
+          const prior = messages.at(-2)
+          if (input.originalAnswers && typeof last.content === 'string' && prior?.role === 'assistant' && typeof prior.content === 'string') {
+            const comparison = recordedSquareComparison(text, prior.content, input.originalAnswers)
+            if (comparison) instructions.push(comparison)
+          }
         }
       }
       if (!hasReply && last.role === 'user' && isGuide && singleMeasurement(input.originalAnswers?.studentOriginalAnswer)) {

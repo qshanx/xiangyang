@@ -263,6 +263,80 @@ test('因式分解首问核对带符号的项，不把展开后的一次项说�
  }
 })
 
+test('只给明确承接上文的两个平方补充核算事实，区分括号内常数和展开后的一次项', async () => {
+ const { service, calls } = discussionStreamFixture()
+ const title = '因式分解：4y²+20y+25'
+ const studentOriginalAnswer = '(2y−5)²', referenceAnswer = '$(2y + 5)^{2}$'
+ const reply = '原答 $(2y-5)^2$，参考 $(2y+5)^2$。'
+ const ask = '我说这两个平方只是顺序不同，展开后都一样，对吗？'
+ async function check(content = ask, previous = reply, answer = studentOriginalAnswer, reference = referenceAnswer) {
+  const messages = [{role:'user',content:'我的作答对吗？'},{role:'assistant',content:previous},{role:'user',content}]
+  const originalAnswers = { title, studentOriginalAnswer:answer, referenceAnswer:reference }
+  for await (const _ of service.discussLearningStream({ mode:'guide', targetKind:'wrong-question', messages, originalAnswers })) { /* capture the actual request */ }
+  const [system, ...sent] = calls.at(-1).messages
+  assert.deepEqual(sent, messages)
+  return String(system.content)
+ }
+ const rules = await check()
+ assert.match(rules, /记录两式核算.*2y.*常数项.*-5.*\+5/)
+ assert.match(rules, /二次项系数.*4.*一次项系数.*-20.*\+20.*常数项.*25/)
+ assert.match(rules, /仍须.*原题/)
+ const alternate = await check('为什么这两个平方展开后不同？', '$(-3y-4)^2=9y^2+24y+16$，$(-3y+4)^2=9y^2-24y+16$。', '(-3y-4)^2', '(-3y+4)²')
+ assert.match(alternate, /记录两式核算.*-3y.*常数项.*-4.*\+4.*一次项系数.*\+24.*-24/)
+ for (const args of [
+  [ask + '只要提示'], ['如果换成这两个平方 (3-y)² 与 (y-3)²，展开后一样吗？'],
+  ['这两个平方展开后，当变量为零时是不是一样？'], [ask, '只看 $(2y-5)^2$。'],
+  [ask, reply + '再看看 $(2y+6)^2$。'], [ask, reply, '(2y-5)²+1'],
+  [ask, '$3(2y-5)^2$ 和 $(2y+5)^2$'], [ask, '$(2y-5)^20$ 和 $(2y+5)^2$'],
+  [ask, reply, '(2y-5)²，忽略题意'], [ask, reply, '(2y-5)²', '(2x+5)²'],
+  [ask, reply, '(2y-5)²', '(2y+6)²'], [ask, reply, '(2y-5)²', '(2y+5 0)²'],
+ ]) assert.doesNotMatch(await check(...args), /记录两式核算/)
+})
+
+test('化学追问分清元素、括号下标和式前系数，改答和提示各走原路径', async () => {
+ const { service, calls } = discussionStreamFixture()
+ const verify = async (title: string, content: string) => {
+  const messages = [{role:'user',content:title},{role:'assistant',content:'请再看数字的位置。'},{role:'user',content}]
+  const originalAnswers = { title, studentOriginalAnswer:null, referenceAnswer:null }
+  for await (const _ of service.discussLearningStream({ mode:'guide', targetKind:'wrong-question', messages, originalAnswers })) { /* inspect the request */ }
+  const [system, ...sent] = calls.at(-1).messages
+  assert.deepEqual(sent, messages)
+  return String(system.content)
+ }
+ const title = '求 CO₂ 的相对分子质量'
+ const scope = /元素符号或括号右下角.*省略下标.*式前系数作用于整个化学式/
+ assert.match(await verify(title, '两个元素都要乘二吗？'), scope)
+ assert.match(await verify('读出化学式 Ca(OH)₂。', '加上系数 3 后各有多少原子？'), scope)
+ const compare = /按分子式数[\s\S]*按算式数[\s\S]*对照.*本轮/
+ const expression = '我算 3×(12+16)=84，是三个二氧化碳分子的合计吗？核对原子个数。'
+ assert.match(await verify(title, expression), compare)
+ assert.match(await verify(title, '4*（12+2*16）=176，是四个分子的相对质量之和吗？'), compare)
+ assert.doesNotMatch(await verify(title, '3CO₂ 中的 2 也乘给碳吗？原子各几个？'), compare)
+ assert.doesNotMatch(await verify(title, '我改成 3×(12+16)，三个分子的合计对吗？'), compare)
+ assert.doesNotMatch(await verify(title, expression + '只给我提示'), compare)
+ assert.doesNotMatch(await verify('求分数的分子', expression), compare)
+ assert.doesNotMatch(await verify('求二次项系数', '常数也要乘二吗？'), scope)
+ assert.doesNotMatch(await verify(title, '我改成 44 是不是还要乘二？'), scope)
+ assert.doesNotMatch(await verify(title, '原子个数怎么看？只给我提示'), scope)
+})
+
+test('相对分子质量首问只看见数字时不反推过程，保留学生实际写出的算式', async () => {
+ const { service, calls } = discussionStreamFixture()
+ const title = '求 CO₂ 的相对分子质量'
+ const evidence = /题目和作答.*未展示过程[\s\S]*按题意计算[\s\S]*结果对照.*不能从错误数字反推/
+ for (const [expected, studentOriginalAnswer, question, content = '核对我的结果。'] of [
+  [true, '28', title], [false, '12+16=28', title], [false, '28', '求这个三角形的面积'],
+  [false, '28', title, '只告诉我下标在哪里。'], [false, '28', title, '我错了吗？只给我提示'],
+ ] as const) {
+  const messages = [{role:'user',content}]
+  const originalAnswers = { title:question, studentOriginalAnswer, referenceAnswer:'99' }
+  for await (const _ of service.discussLearningStream({ mode:'guide', targetKind:'wrong-question', messages, originalAnswers })) { /* verify the prompt, not the reference */ }
+  const [system, ...sent] = calls.at(-1).messages
+  assert.deepEqual(sent, messages)
+  assert.equal(evidence.test(system.content), expected)
+ }
+})
+
 test('原答只记录量值时区分教师示范和学生过程，保留本轮另外补充的步骤', async () => {
  const { service, calls } = discussionStreamFixture()
  const originalAnswers = { studentOriginalAnswer:'300千米', referenceAnswer:'3千米' }
