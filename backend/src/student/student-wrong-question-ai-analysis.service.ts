@@ -3,7 +3,7 @@ import { detectPhotoPracticeAngleAmbiguity, detectPhotoPracticeRightVertexContra
 import { missingTriangleBoardOrientation } from './photo-study/photo-practice-triangle-board'
 import { detectPhotoPracticeSquareAdjacentArcsContradiction } from './photo-study/photo-practice-square-arcs'
 import { solvePhotoPracticeInterval } from './photo-study/photo-practice-interval'
-import { checkPhotoPracticeLengthBlank, solvePhotoPracticeLengthChoice } from './photo-study/photo-practice-length'
+import { checkPhotoPracticeLengthBlank, solvePhotoPracticeLengthChoice, writtenLengthDivision } from './photo-study/photo-practice-length'
 import { checkPhotoPracticePlaceValueBlank, readPhotoPracticePlaceValueDigits } from './photo-study/photo-practice-place-value'
 import { solveMobilePhotoPracticeCondition, solvePhotoPracticeCondition } from './photo-study/photo-practice-condition'
 import { photoTimingMilestone, photoTimingTraceId } from './photo-study/photo-timing'
@@ -81,6 +81,14 @@ function singleMeasurement(value: unknown) {
   if (distance.test(unit) || mass.test(unit) || other.test(unit)) {
     return { amount: new Prisma.Decimal(amount), unit, label: value.trim().replace(/[。.．]$/, '').trim().replace(/\s+/g, ' ') }
   }
+}
+
+// Keep evidence beside the current request, outside both the student's words and
+// the persisted conversation. Agent history can also contain tool calls.
+function withOriginalAnswerNote(messages: ChatCompletionMessage[], note?: string): ChatCompletionMessage[] {
+  const current = messages.at(-1)
+  if (!note || current?.role !== 'user') return messages
+  return [...messages.slice(0, -1), { role: 'user', content: note }, current]
 }
 
 const PHOTO_QUESTION_FAILURE_CODES = new Set([
@@ -1661,17 +1669,27 @@ export class StudentWrongQuestionAiAnalysisService {
     const presentationInstruction = `${WRONG_QUESTION_ANSWER_VERIFICATION_RULES}\n${teachingInstruction.includes(WRONG_QUESTION_PRESENTATION_RULES) ? teachingInstruction : `${WRONG_QUESTION_PRESENTATION_RULES}\n${teachingInstruction}`}`
     const guidance = presentationInstruction.includes(WRONG_QUESTION_CHAT_DIAGRAM_PROMPT) ? presentationInstruction : `${presentationInstruction}\n${WRONG_QUESTION_CHAT_DIAGRAM_PROMPT}`
     const instructions = [guidance]
+    let answerNote: string | undefined
     if (wrongQuestion && (isGuide || input.mode === 'explain' || input.mode === 'practice')) {
       const hasReply = messages.some(message => message.role === 'assistant')
       if (last.role === 'user' && hasReply) {
         instructions.push(wrongQuestionRecheck(text, input.mode === 'practice' ? undefined : input.originalAnswers))
       }
       if (messages.some(message => Array.isArray(message.content))) instructions.push(PHOTO_DISCUSSION_EVIDENCE)
-      if (!hasReply && isGuide && singleMeasurement(input.originalAnswers?.studentOriginalAnswer)) {
-        instructions.push('原作答记录只有一个量值。允许讲解且未见学生书写过程时，核对分三段：先引用题目与原答并注明“只看到结果，不能确定具体错因”；再核验对错；最后只列正确做法，写到验算成立即结束。原答不能证明学生具体做过哪一步运算。不要追加错因、易错点或错误示例。')
+      if (!hasReply && last.role === 'user' && isGuide && singleMeasurement(input.originalAnswers?.studentOriginalAnswer)) {
+        answerNote = '【原题作答证据】原作答记录只有一个量值，没有学生的演算步骤。记录能证明的是写了哪个结果，出错环节未知。若题图或这次提问另有步骤，以实际写出的步骤为准。'
+        instructions.push('原作答记录只有一个量值。讲解时先按题目条件列式，给出独立核算的结果，再核对原答，只给一次判断。参考答案用于事后交叉核验，核算一致且学生没问时无需提及；若确有冲突，列出各自数值和复算依据。若图中和提问中也没有解题过程，明确告知“只看到结果，无法定位具体错步”。把题目要求的关键一步作为正确解法单独示范，不能将示范中的任何中间值、计算或换算归给学生。只比较结果是否等价及单位要求，不由差距猜测成因。')
+        if (input.originalAnswers?.referenceAnswer && /参考(?:答案|结果|值)|标准答案/.test(text)) {
+          instructions.push('学生要求复核记录。先用题设独立验算，首段只列已知量、算式和算出的结果。直到末段才回答问题。末段用“参考答案”作主语，引用参考值，分别核对量值、指定单位后一次性说明结论；不额外评价未被问及的原答。参考值与原答不能混淆。')
+        }
+        const division = writtenLengthDivision(text)
+        if (division) {
+          answerNote += '\n' + division
+          instructions.push('批改长度换算时按本轮核算结果分别核对数字除法、进率和题设取值。直接写两个长度间的等量关系，不把换算写成带单位的量除以纯数字后单位自行改变。只指出有根据的差异，禁止把错误的进率解释为换成另一个单位。')
+        }
       }
     }
-    return { isGuide, hintOnly, plan, instruction: instructions.join('\n'), messages }
+    return { isGuide, hintOnly, plan, instruction: instructions.join('\n'), messages, answerNote }
   }
 
   async discussLearning(input: { mode?: unknown; messages?: unknown }, photoStudyOfficialOnly = false, targetKind?: CoachTarget['kind']): Promise<{ reply: string }> {
@@ -1702,7 +1720,7 @@ export class StudentWrongQuestionAiAnalysisService {
 
   async prepareConversationAgent(input: { componentVersion?: string; mode?: unknown; hintOnly?: boolean; messages: ChatCompletionMessage[]; photoStudyOrigin?: boolean; originalAnswers?: OriginalAnswers }, photoStudyOfficialOnly = false) {
     if (photoStudyOfficialOnly || !this.gatewayRouting.enabled) return null
-    const { instruction, hintOnly, plan } = this.discussionContext(input, 'agent')
+    const { instruction, hintOnly, plan, answerNote } = this.discussionContext(input, 'agent')
     const practiceInstruction = !hintOnly && input.mode === 'practice' ? '\n【仅用于正式变式练习的题卡兼容协议】\n'
       + this.discussionCardInstruction(input.mode, instruction)
         .replace('配图可沿用 geometry 或 math-diagram 代码块，图示不能替代文字条件。', '配图使用 math 工具块，图示不能替代文字条件。')
@@ -1724,7 +1742,7 @@ export class StudentWrongQuestionAiAnalysisService {
       return { binding, hintOnly, ...(offersSceneTool(plan, extra, input.mode === 'guide') ? { sceneSystem: () => agentSystem(true) } : {}),
         ...(extra ? { componentVersion: plan?.componentVersion } : {}), modelAlias: alias, routeRevision: capability.routeRevision, actualModel: capability.actualModel, maxTokens: Math.min(Number(model.maxTokensLimit) || 8000, 8000),
         streamTiming: wrongQuestionGuidanceTiming(input.mode),
-        messages: [{ role: 'system' as const, content: agentSystem(false) }, ...input.messages] }
+        messages: [{ role: 'system' as const, content: agentSystem(false) }, ...withOriginalAnswerNote(input.messages, answerNote)] }
     }
     return null
   }
@@ -1748,7 +1766,7 @@ export class StudentWrongQuestionAiAnalysisService {
     if (check && (photoStudyOfficialOnly || input.targetKind !== 'wrong-question' || input.mode !== 'guide' || input.hintOnly)) {
       throw new WrongQuestionAnalysisUnavailableError('此阶段不支持验收')
     }
-    const { isGuide, hintOnly, instruction, messages, plan } = this.discussionContext(input, input.targetKind === 'wrong-question' ? 'stream' : undefined, !!check)
+    const { isGuide, hintOnly, instruction, messages, plan, answerNote } = this.discussionContext(input, input.targetKind === 'wrong-question' ? 'stream' : undefined, !!check)
     // The ordinary wrong-question page accepts formal cards only in practice.
     const interactiveInstruction = hintOnly ? '' : input.targetKind === 'wrong-question' && input.mode !== 'practice'
       ? '\n本阶段不接收正式练习题卡。需要互动时用文字提问，学生在对话中作答，不输出题卡协议或模拟控件。'
@@ -1777,7 +1795,7 @@ export class StudentWrongQuestionAiAnalysisService {
       try {
         const extra = plan?.componentVersion && !photoStudyOfficialOnly && !briefAcknowledgement && !legacyHint
           ? componentRules(plan, componentRoute(model, this.gatewayRouting.resolve(model))) : ''
-        const prompt = [{ role: 'system' as const, content: identity + withComponentRules(system, extra) }, ...messages]
+        const prompt = [{ role: 'system' as const, content: identity + withComponentRules(system, extra) }, ...withOriginalAnswerNote(messages, answerNote)]
         if (check && (!extra || hasImages)) throw new WrongQuestionAnalysisUnavailableError('验收仅限文字讲解')
         const stream = check ? this.requests.stream({ model, messages: prompt, maxTokens, temperature: 0.3, purpose: 'guidance',
           signal, streamTiming, coachCheck: { expectedRouteRevision: check.expectedRouteRevision, coachCheckUntil: check.coachCheckUntil } })

@@ -19,9 +19,13 @@ test('原生错题对话的拍题来源保留官方模型限制，并使用已�
  const prepared=await service.prepareConversationAgent(input)
  assert.ok(prepared)
  assert.equal(queries[0].provider,'deepseek','拍题来源不能选择任意聊天网关模型')
+ const initial = await service.prepareConversationAgent({ ...input, originalAnswers:{studentOriginalAnswer:'300千米',referenceAnswer:'3千米'} })
+ assert.match(String(initial?.messages.at(-2)?.content), /原题作答证据.*没有学生的演算步骤/)
+ assert.deepEqual(initial?.messages.at(-1), input.messages[0])
  const revised = await service.prepareConversationAgent({ ...input, originalAnswers:{studentOriginalAnswer:'300千米',referenceAnswer:'3千米'},
   messages:[...input.messages, { role:'assistant', content:'请再核算。' }, { role:'user', content:'我改为300米。' }] })
  assert.match(String(revised?.messages[0].content), /300米 < 3000米/)
+ assert.equal(revised?.messages.length, 4)
  const prompt=String(prepared.messages[0].content)
  assert.doesNotMatch(prompt,/图示必须使用平台支持的受控 Markdown 代码块/)
  assert.doesNotMatch(prompt,/只输出 \{"reply"/)
@@ -234,6 +238,66 @@ test('改答中的明确长度只附带换算事实，不把新答案当作正�
   assert.doesNotMatch(await verify(message), /本轮长度换算/)
  }
  assert.doesNotMatch(await verify('我改成8000米，可以吗？','photo-session'), /本轮长度换算/)
+})
+
+test('原答只记录量值时区分教师示范和学生过程，保留本轮另外补充的步骤', async () => {
+ const { service, calls } = discussionStreamFixture()
+ const originalAnswers = { studentOriginalAnswer:'300千米', referenceAnswer:'3千米' }
+ const source = { role:'user', content:'地图比例尺 1∶100000，图上距离 3 厘米。' }
+ const question = { role:'user', content:'我当时写了 300000÷1000=300，哪一步不对？' }
+ const messages = [source, question]
+ const original = structuredClone(messages)
+ for (const [expectNote, input] of [
+  [true, { mode:'guide', targetKind:'wrong-question', originalAnswers }],
+  [false, { mode:'guide', targetKind:'wrong-question', originalAnswers, hintOnly:true }],
+  [false, { mode:'practice', targetKind:'wrong-question', originalAnswers }],
+  [false, { mode:'guide', targetKind:'photo-session', originalAnswers }],
+  [false, { mode:'guide', targetKind:'wrong-question', originalAnswers:{...originalAnswers, studentOriginalAnswer:'300000÷1000=300千米'} }],
+ ] as const) {
+  for await (const _ of service.discussLearningStream({ ...input, messages })) { /* capture the delivered context */ }
+  const [system, ...sent] = calls.at(-1).messages
+  assert.deepEqual(messages, original)
+  if (expectNote) {
+   assert.match(system.content, /先按题目条件列式.*再核对原答.*只给一次判断.*参考答案用于事后交叉核验/)
+   assert.match(system.content, /不能将示范中的任何中间值/)
+   assert.equal(sent.length, 3)
+   assert.equal(sent[1].role, 'user')
+   assert.match(sent[1].content, /原题作答证据.*出错环节未知.*实际写出的步骤为准/)
+   assert.deepEqual([sent[0], sent[2]], messages)
+  } else assert.deepEqual(sent, messages)
+ }
+})
+
+test('原题补充长度步骤分别核实数字、进率和取值，核对参考时先独立求解，提示不带计算结果', async () => {
+ const { service, calls } = discussionStreamFixture()
+ const send = async (content:string, studentOriginalAnswer='300千米', referenceAnswer='3千米') => {
+  const messages = [{role:'user',content:'核实原答。'},{role:'user',content}]
+  for await (const _ of service.discussLearningStream({mode:'guide', messages, targetKind:'wrong-question',
+   originalAnswers:{studentOriginalAnswer, referenceAnswer}})) { /* inspect the request */ }
+  const sent = calls.at(-1).messages
+  assert.deepEqual(sent.at(-1), messages.at(-1))
+  return { rules:String(sent[0].content), note:String(sent.at(-2).content) }
+ }
+ const divisor = await send('我写了 3×100000=300000 厘米，300000÷1000=300 千米。哪一步错了？')
+ assert.match(divisor.note, /数字等式 300000÷1000=300 成立.*300000厘米=3千米.*除数1000不符合/)
+ assert.match(divisor.rules, /数字除法、进率和题设取值/)
+ const input = await send('我写成 300×100000=30000000 厘米，再除以 100000 得到 300 千米。换算也错了吗？')
+ assert.match(input.note, /30000000÷100000=300 成立.*30000000厘米=300千米.*除数100000符合/)
+ const arithmetic = await send('4200mm÷1000=42m。','42m','4.2m')
+ assert.match(arithmetic.note, /4200÷1000=42 不成立.*4200mm=4\.2m.*除数1000符合/)
+ assert.match((await send('2000000毫米÷1000000=2千米 。')).note, /2000000毫米=2千米.*除数1000000符合/)
+ for (const content of ['4.5米÷10=45厘米','300厘米，500÷100=5米','30米÷0=0千米','3米÷2=1米/秒','300厘米÷100=3米²','300厘米÷100=3米 ²','300000厘米÷1000=300千米 / 小时','1千米÷2=500米']) {
+  assert.doesNotMatch((await send(content)).note, /数字等式/)
+ }
+ const ref = await send('系统给的参考答案对吗？请按题目数据验算。','0.05欧','2欧')
+ assert.match(ref.rules, /先用题设独立验算.*引用参考值/)
+ assert.doesNotMatch(divisor.rules, /引用参考值/)
+ for (const content of ['只提示我下一步怎么想，不要直接告诉我答案。','请只提示这一步怎么做','只提示下一步如何入手']) {
+  const hint = await send(content)
+  assert.match(hint.rules, /最多40字/)
+  assert.equal(hint.note, '核实原答。')
+ }
+ assert.doesNotMatch((await send('不要只提示我下一步怎么想，请完整讲解。')).rules, /最多40字/)
 })
 
 test('单一长度改答与原题参考量在同一单位对照，不能替代独立求解或用于变式', async () => {

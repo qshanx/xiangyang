@@ -13,14 +13,14 @@ export function requestsCoachHint(stage: unknown, text: string) {
   const asksHint = /(?:给我[^提示]*|给(?:一?[点个些]点?)?(?:小|思路)?|只(?:需)?要(?:一[个点条])?(?:小|简短的?)?|一点|能|请|只|^)提示(?:我)?(?:一下|下)?(?:吧|呀|呢|吗|就好|就行|即可|就可以了?|可以吗)?$/
   for (const part of parts.reverse()) {
     if (declinesHint.test(part)) return false
-    if (asksHint.test(part) || /^(?:请)?只提示(?:当前这?一步|这一步|下一步)$/.test(part)) return true
+    if (asksHint.test(part) || /^(?:请)?只提示(?:我)?(?:当前这?一步|这一步|下一步)(?:怎么想|怎么做|如何入手)?$/.test(part)) return true
   }
   // A bare expression of difficulty is weaker than an explicit request.
   return stage === 'practice' && parts.length === 1 && !/不是|并非|没有说/.test(parts[0])
     && /(?:^|我|这题|这道题|这里|这一步|这个|还是|真的|完全|还|也|都|有点)(?:不会|不知道)(?:做|怎么做|怎么办|怎么写|从哪开始)?了?$/.test(parts[0])
 }
 
-export const WRONG_PRACTICE_HINT = '本轮是只给提示的请求，优先遵守：只输出一句让学生观察当前题目某个已知条件的问题，最多40字。不得提供公式、代入、结论、选项字母或答案的同义描述，不出新题卡。例如可以问“中间项的符号是什么？”，不要替学生回答这个问题。'
+export const WRONG_PRACTICE_HINT = '本轮是只给提示的请求，优先遵守：只输出一句让学生观察当前题目某个已知条件的问题，最多40字。只问已知条件的含义、对应关系或单位，不写数字、算符，不预设先做哪种运算再提问。不得提供公式、代入、结论、选项字母或答案的同义描述，不出新题卡。例如可以问“中间项的符号是什么？”，不要替学生回答这个问题。'
 
 /** Temporary server-owned instructions. Replace this source with the published
  * instruction resolver when it is available; never write these into global settings.

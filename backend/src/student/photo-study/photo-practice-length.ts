@@ -52,6 +52,23 @@ function explicitLength(value: string) {
   return { name, scaled: toScaledLength(match[1], name) }
 }
 
+const writtenDivision = new RegExp(
+  String.raw`(?:^|[=＝，：:。；;]|(?<!\d),)\s*(\d{1,9})\s*(${unit})\s*[,，;；]?\s*(?:\1\s*|再)?(?:÷|除以)\s*([1-9]\d{0,5}|1000000)\s*(?:=|＝|得到)\s*(\d{1,9})\s*(${unit})\s*(?=$|[，,。？！；;?!])`,
+  'u',
+)
+
+// Keep arithmetic and unit equivalence separate. Neither proves that the
+// student used the right input from the question.
+export function writtenLengthDivision(text: string) {
+  const match = writtenDivision.exec(text.replace(/\s+/g, ' '))
+  if (!match) return
+  const [, value, from, divisor, result, to] = match
+  const factor = lengthUnits[to as LengthUnit] / lengthUnits[from as LengthUnit]
+  if (factor <= 1) return
+  const valid = Number(result) * Number(divisor) === Number(value)
+  return `数字等式 ${value}÷${divisor}=${result} ${valid ? '成立' : '不成立'}。1${to}=${factor}${from}，${value}${from}=${Number(value) / factor}${to}。若只换单位，应除以${factor}，写出的除数${divisor}${Number(divisor) === factor ? '符合' : '不符合'}该进率。`
+}
+
 const requestedLength = new RegExp(`(?:多少|单位[为是:：]?)\\s*(${unit})(?=[?？。）)\\s]|$)`)
 
 // Compare the two quantities, never infer that the recorded reference solves the problem.

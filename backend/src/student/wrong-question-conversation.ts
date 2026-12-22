@@ -86,7 +86,9 @@ function practiceHintText(raw: string, finished: boolean, prior = '') {
   const disclosure = /\b[A-H]\b|(?:选(?:择|项)?|填)[a-h]\b|代入|解得|答案[是为选]|(?:结论|结果|正确选项|方程的?解)[是为]|(?:加上?|减去?|乘以?|除以?|等于|得到|为|是)(?:正|负)?[零一二两三四五六七八九十百千万]/u
   // A question can also assert a candidate ("七就是方程的解吗？").
   const candidate = /(?<!哪)[零一二两三四五六七八九十百千万](?:个?选项|项)?(?:就|才|正|应)?(?:是|为|正确|对了|成立)/u
-  return plain && observation && !disclosure.test(compact) && !candidate.test(compact)
+  // Even without numbers, a question can supply an operation as a premise.
+  const computed = /(?:乘(?!客|车|坐|法|号|船|机|方)|除以|加上|减去|相乘|相除)[^，,？?]{0,12}后(?:[，,]|得到|得出|的)/u
+  return plain && observation && !disclosure.test(compact) && !candidate.test(compact) && !computed.test(compact)
     ? question : prefix + '题目中哪个已知条件能帮助你确定下一步？'
 }
 
