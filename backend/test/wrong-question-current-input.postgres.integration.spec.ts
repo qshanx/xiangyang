@@ -64,6 +64,21 @@ test('accepted current input reaches the final model boundary intact, including 
     assert.equal(created.status, 201, JSON.stringify(created.data))
     const id = created.data.wrongQuestionId
     const action = (body: any) => call(`wrong-questions/${id}/coaching/action`, body)
+    // Lost acknowledgements may cause overlapping retries. Check the real HTTP
+    // response as well as a fresh database read before growing the transcript.
+    const retry = { action: 'conversation_send', stage: 'guide', requestId: 'current-input-replay', message: '请看原题中的条件。' }
+    const accepted = await action(retry)
+    assert.equal(accepted.status, 201)
+    const observed = calls.length
+    await Promise.all(Array.from({ length: 100 }, async () => {
+      const repeated = await action(retry)
+      assert.equal(repeated.status, 201)
+      assert.deepEqual(repeated.data.conversation, accepted.data.conversation)
+    }))
+    const reread = await call(`wrong-questions/${id}/coaching`)
+    assert.equal(reread.status, 200)
+    assert.deepEqual(reread.data.conversation, accepted.data.conversation)
+    assert.equal(calls.length, observed)
     let stage = 'guide', sequence = 0
     const textOf = (message: any) => typeof message.content === 'string' ? message.content : message.content.filter((part: any) => part.type === 'text').map((part: any) => part.text).join('')
     for (const next of ['guide', 'explain', 'practice', 'review']) {

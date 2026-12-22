@@ -180,11 +180,13 @@ export class WrongQuestionConversationSession {
   }
 
   // Every writer reloads and merges. A late stream can only update its own still-active message.
-  private async change(userId: number, id: number, edit: (state: WrongQuestionConversation) => void, signal?: AbortSignal) {
+  private async change(userId: number, id: number, edit: (state: WrongQuestionConversation) => void | 'replay', signal?: AbortSignal) {
     for (let retry = 0; retry < 8; retry++) {
       const row = await this.owned(userId, id)
-      const state: WrongQuestionConversation = structuredClone((row.coachingState as any)?.conversation || this.initial(row))
-      edit(state)
+      const current: WrongQuestionConversation = (row.coachingState as any)?.conversation || this.initial(row)
+      const state = structuredClone(current)
+      // An exact retry already has a receipt. Do not compete with the original writer.
+      if (edit(state) === 'replay') return current
       state.revision++
       const next = { version: 0, phase: 'guide', messages: [], ...(row.coachingState as any || {}), conversation: state }
       signal?.throwIfAborted()
@@ -335,7 +337,10 @@ export class WrongQuestionConversationSession {
       await this.change(userId, id, s => {
         const fingerprint = JSON.stringify([body.action, body.stage, body.targetStage || null, body.message])
         const old = s.controls.find(item => item.requestId === body.requestId)
-        if (old) { if (old.fingerprint !== fingerprint) throw new ConflictException('同一请求的内容不能改变'); return }
+        if (old) {
+          if (old.fingerprint !== fingerprint) throw new ConflictException('同一请求的内容不能改变')
+          return 'replay'
+        }
         if (body.action === 'conversation_collect') { s.collection.status = 'pending'; s.collection.attempts = 0; s.collection.dueAt = Date.now() }
         else {
           // Stage is the stage the command was issued from; do not redirect stale tabs.
@@ -387,7 +392,10 @@ export class WrongQuestionConversationSession {
       if (user && (user.content !== body.message.trim() || user.stage !== body.stage || user.imageId !== body.imageId)) throw new ConflictException('同一请求的内容不能改变')
       if (user) {
         const previous = s.messages.filter(m => m.replyTo === user.id).at(-1)
-        if (previous?.status === 'complete' || previous?.status === 'streaming' && Date.now() - previous.updatedAt < 110_000) { replay = true; return }
+        if (previous?.status === 'complete' || previous?.status === 'streaming' && Date.now() - previous.updatedAt < 110_000) {
+          replay = true
+          return 'replay'
+        }
         if (agentSubmission && previous) {
           if (s.messages.at(-1)?.id !== previous.id || s.stage !== body.stage) throw new ConflictException('已有后续回复，请保留原记录并继续交流')
           assistantId = previous.id; runId = randomUUID()
