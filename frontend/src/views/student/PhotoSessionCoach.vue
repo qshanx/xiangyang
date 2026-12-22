@@ -7,7 +7,7 @@
     <p v-if="!snapshot" role="status">{{ error || '正在恢复原拍题会话…' }} <button v-if="error" type="button" @click="load()">重试读取</button></p>
     <p v-if="snapshot?.historicalVersion" class="error" role="status">旧版本依据 · 仅供查看历史。请返回本次上传，核对并学习有效新版题目。</p>
     <div v-if="snapshot" class="workspace">
-      <aside v-if="!embedded && !mobileFollowup">
+      <aside v-if="!embedded && !mobileFollowup" class="question-content">
         <details :open="wide">
           <summary>查看原题</summary>
           <PhotoQuestionStem v-if="!practiceSourcePreview" class="rich-copy" :text="snapshot.question.title" />
@@ -33,23 +33,26 @@
             <template v-else-if="mapGenerating"><div v-if="streamed" class="rich-copy map-stream" aria-busy="true" v-html="renderStreamingMarkdown(streamed)" /><p v-else role="status">正在生成学习地图…</p></template><button v-else-if="canPrepareMap" type="button" @click="prepareMap">{{ mapAttempted ? '重试讲解' : '开始讲解' }}</button><WrongQuestionGeometryDiagram v-if="snapshot.learningMap?.diagram" :diagram="snapshot.learningMap.diagram" />
             <div v-if="mobileFollowup" ref="mapEntryTarget" class="map-body-actions" />
           </article>
-          <article v-for="{message,index} in visibleMessages" :key="index" class="message" :class="message.role" :data-original-answer="desktopOriginalReview && index === originalAnswerIndex || undefined"><span v-if="desktopOriginalReview && index === originalAnswerIndex" class="original-answer-label">本次解题 · 原题作答</span><span v-if="message.role === 'assistant'" class="coach-avatar" aria-hidden="true">AI</span><span v-if="message.role === 'assistant'" class="speaker">AI 学习教练</span><div class="rich-copy" v-read-aloud="readAloudBinding(readAloudMessage(message,index))" v-html="renderRichMarkdown(message.role === 'assistant' ? visibleAssistantContent(message.content) : visibleUserAnswer(message))" /><WrongQuestionSourceImage v-if="message.imageId" :photo-session-id="sessionId" :wrong-question-id="snapshot.wrongQuestionId || undefined" :coaching-image-id="message.imageId" /></article>
-          <section v-for="round in desktopOriginalReview ? [] : snapshot.dialoguePractice?.rounds || []" :key="round.id" class="question-card" aria-label="练习题卡" :data-practice-round="round.id" tabindex="-1">
-            <div class="rich-copy" v-html="renderRichMarkdown(round.prompt)" /><WrongQuestionGeometryDiagram v-if="round.diagram" :diagram="round.diagram" />
+          <article v-for="{message,index,html} in visibleMessages" :key="index" class="message" :class="message.role" :data-original-answer="desktopOriginalReview && index === originalAnswerIndex || undefined"><span v-if="desktopOriginalReview && index === originalAnswerIndex" class="original-answer-label">本次解题 · 原题作答</span><span v-if="message.role === 'assistant'" class="coach-avatar" aria-hidden="true">AI</span><span v-if="message.role === 'assistant'" class="speaker">AI 学习教练</span><div class="rich-copy" v-read-aloud="readAloudBinding(readAloudMessage(message,index))" v-html="html" /><WrongQuestionSourceImage v-if="message.imageId" :photo-session-id="sessionId" :wrong-question-id="snapshot.wrongQuestionId || undefined" :coaching-image-id="message.imageId" /></article>
+          <CoachHistoryRows :rows="desktopOriginalReview ? [] : snapshot.dialoguePractice?.rounds || []" v-slot="{ row: round }">
+          <section class="question-card question-content" aria-label="练习题卡" :data-practice-round="round.id" tabindex="-1">
+            <PhotoQuestionStem v-if="!mobileAtEntry" class="rich-copy" :text="round.prompt" />
+            <div v-else class="rich-copy" v-html="renderRichMarkdown(round.prompt)" />
+            <WrongQuestionGeometryDiagram v-if="round.diagram" :diagram="round.diagram" />
             <CoachQuestionAnswer v-if="questionForRound(round)" :question="questionForRound(round)!" :model-value="answers[round.id]" @update:model-value="editAnswer(round, $event)" :disabled="busy || !!pending || !canAnswerRound(round)" @submit="answerRound(round)" />
             <CoachOpenAnswer v-else :model-value="answers[round.id]" @update:model-value="editAnswer(round, $event)" :maxlength="4000" :disabled="busy || !!pending || !canAnswerRound(round)" />
             <p v-if="round.closed && !round.responses.length">已换题，未计作答</p>
             <template v-if="canAnswerRound(round) || (snapshot.historicalVersion && !round.closed)"><button class="primary" type="button" :disabled="snapshot.historicalVersion || busy || !!pending || imageRestoreFailed || voiceInputState !== 'idle' || !roundAnswerComplete(round)" @click="answerRound(round)">{{busy && pending?.body?.questionId===round.id ? (desktopCardGrading ? '正在判分…' : '正在提交…') : '提交答案'}}</button>
               <p v-if="desktopCardGrading && pending?.body?.questionId===round.id" role="status">正在核对这道题，判分后会显示结果。</p>
             </template>
-            <section v-for="({ response, reply }, index) in practiceFeedback.byRound.get(round.id)" :key="response.requestId || index"
+            <section v-for="({ response, reply, html }, index) in practiceFeedback.byRound.get(round.id)" :key="response.requestId || index"
               class="practice-feedback" aria-label="本题作答反馈">
               <p v-if="!round.closed || response !== round.responses.at(-1)" class="submitted-answer">本次提交：{{ practiceAnswerText(round, response.answer) }}</p>
               <strong v-if="response.verdict === 'unclear'">{{ response === round.responses.at(-1) ? '作答已保存，暂未判定' : '原回执 · 暂未判定' }}</strong>
               <strong v-else>{{ round.closed && response === round.responses.at(-1) ? '已作答 · ' : '' }}{{ response.verdict ? practiceVerdict[response.verdict] : '已收到作答' }}</strong>
               <div v-if="reply && response.verdict !== 'unclear'" class="rich-copy" v-read-aloud="readAloudBinding(readAloudMessage(reply.message, reply.index))"
-                v-html="renderRichMarkdown(visibleAssistantContent(reply.message.content))" />
-              <div v-else-if="response.feedback" class="rich-copy" v-html="renderRichMarkdown(response.feedback)" />
+                v-html="html" />
+              <div v-else-if="response.feedback" class="rich-copy" v-html="html" />
             </section>
             <div v-if="phase === 'practice' && !snapshot.historicalVersion && round.responses.at(-1)?.verdict === 'unclear'" class="practice-actions">
               <button v-if="round.allowedActions?.includes('rejudge')" data-testid="rejudge-photo-answer" type="button" :disabled="busy || !!pending" @click="rejudgeRound(round)">
@@ -59,6 +62,7 @@
               <button type="button" :disabled="busy || !!pending || !!snapshot.dialoguePending" @click="navigate('guide')">回去看讲解</button>
             </div>
           </section>
+          </CoachHistoryRows>
           <article v-if="snapshot.reflection"><h2>我的反思</h2><div class="rich-copy" v-html="renderRichMarkdown(snapshot.reflection)" /></article>
           <article v-if="streamed && !mapGenerating" class="message assistant-stream"><div class="rich-copy" v-html="renderStreamingMarkdown(visibleAssistantContent(streamed))" /></article>
         </div>
@@ -115,6 +119,7 @@ import { subscribeSessionEpoch } from '@/modules/auth-session'
 import { renderRichMarkdown, renderStreamingMarkdown } from '@/utils/richMarkdown'
 import { revealPracticeCard } from '@/utils/wrongCoachPresentation'
 import PhotoQuestionStem from '@/components/photo-study/PhotoQuestionStem.vue'
+import CoachHistoryRows from './components/CoachHistoryRows.vue'
 import 'katex/dist/katex.min.css'
 import CoachQuestionAnswer from '@/components/student/CoachQuestionAnswer.vue'
 import CoachOpenAnswer from '@/components/student/CoachOpenAnswer.vue'
@@ -194,11 +199,22 @@ const practiceFeedback = computed(() => {
       inlineIndexes.add(index + 1)
       return { response, reply: { message: reply, index: index + 1 } }
     }).filter(({ response }) => !response.requestId || !resolved.has(response.requestId))
-    return [round.id, feedback] as const
+    return [round.id, feedback.map(item => ({
+      ...item,
+      html: item.reply && item.response.verdict !== 'unclear'
+        ? renderRichMarkdown(visibleAssistantContent(item.reply.message.content))
+        : renderRichMarkdown(item.response.feedback || ''),
+    }))] as const
   }))
   return { byRound, inlineIndexes }
 })
-const visibleMessages = computed(() => historyMessages.value.filter(({index}) => !practiceFeedback.value.inlineIndexes.has(index)))
+// Keep saved Markdown separate from the live composer and streamed text.
+const visibleMessages = computed(() => historyMessages.value
+  .filter(({ index }) => !practiceFeedback.value.inlineIndexes.has(index))
+  .map(({ message, index }) => ({
+    message, index,
+    html: renderRichMarkdown(message.role === 'assistant' ? visibleAssistantContent(message.content) : visibleUserAnswer(message)),
+  })))
 function visibleAssistantContent(content:string) {
   const { markdown, question } = splitAiCoachMessage(content)
   if(!question)return markdown
@@ -260,7 +276,12 @@ function restoreTextDrafts(state: Snapshot) {
     round.responses.some(response => response.requestId === requestId))
   if (text !== undefined) answers.value[round.id] = text
 }
-function questionForRound(round:Round):AiCoachQuestion|undefined {
+const desktopQuestions = computed(() => new Map(snapshot.value?.dialoguePractice?.rounds.map(round =>
+  [round, parseRound(round)] as const)))
+function questionForRound(round: Round) {
+  return mobileAtEntry ? parseRound(round) : desktopQuestions.value.get(round)
+}
+function parseRound(round:Round):AiCoachQuestion|undefined {
   // Old open rounds remain conversations; do not infer blanks from visual underscores.
   const type=round.questionType || (round.responseMode === 'judgment' ? 'true_false' : round.options.length ? round.multiple ? 'multiple_choice' : 'single_choice' : undefined)
   return readAiCoachQuestion({id:round.id,type,stem:round.prompt,options:round.options.map(option=>({label:option.label,text:option.content})),blanks:round.blanks,requireReason:round.requireReason})
@@ -346,6 +367,7 @@ async function prepareMapSteps() {
 function readAloudMessage(message:Snapshot['messages'][number],index:number) { return { ...message, content: visibleUserAnswer(message), id: 'message:' + index, streaming: false } }
 const { vReadAloud, readAloudBlocksFor, readAloudBlocksFailedFor, readAloudExpanded, hasReadAloudContent, toggleReadAloudExtras, readAloudRate, toggleReadAloudSlow } = useEnglishReadAloud({
   scope: () => snapshot.value?.wrongQuestionId ? `/student/wrong-questions/${snapshot.value.wrongQuestionId}` : null,
+  stableDesktop: () => !mobileAtEntry,
   sourceType: 'wrong_question', sourceRef: ref => `photo:${props.sessionId}:${ref}`, blockPath: () => '/read-aloud-blocks',
   messages: () => snapshot.value ? [...(phase.value === 'guide' && snapshot.value.learningMap ? [mapReadAloud.value] : []), ...historyMessages.value.map(({message,index}) => readAloudMessage(message,index))] : [],
   reload: () => load(), context: () => phase.value,
@@ -541,6 +563,14 @@ async function load(reconnecting = false) {
         && state.dialoguePending?.requestId !== requestId
         && state.dialoguePractice?.rounds.at(-1)?.id !== pendingBody.questionId
         && state.dialoguePractice?.rounds.some(round => round.id === pendingBody.questionId && round.closed)
+      // A plain pause/resume changes the practice status without adding a chat message.
+      // Refresh can beat its POST response. Never use that status to confirm an answer.
+      const restoredControl = !mobileAtEntry && pending.value && !pending.value.submittedAnswer
+        && !state.historicalVersion && !state.completion && !state.dialoguePending
+        && pendingBody?.message === '' && state.version === pendingBody.version + 1
+        && ((pendingBody.action === 'dialogue_resume' && state.dialoguePractice?.status === 'active')
+          || (pendingBody.action === 'dialogue_pause' && pendingBody.expectedPendingRequestId === null
+            && state.dialoguePractice?.status === 'paused'))
       // A failed generation can end with a discussion message and no card. Neither
       // that message nor an unrelated older card is evidence of a graded answer.
       if ((exercise || pendingBody?.action === 'dialogue_chat' || pendingBody?.action === 'chat')
@@ -565,7 +595,7 @@ async function load(reconnecting = false) {
           const card = Array.from(cards || []).find(node => node.dataset.practiceRound === requestId)
           card?.scrollIntoView({ block: 'nearest' })
         }
-      } else if (accepted.answerConfirmed || savedDraft || replacedAnswer || pending.value?.body?.action === 'dialogue_rejudge') {
+      } else if (restoredControl || accepted.answerConfirmed || savedDraft || replacedAnswer || pending.value?.body?.action === 'dialogue_rejudge') {
         clearPending()
       } else if (pending.value?.body?.action === 'complete' && snapshot.value?.completion) {
         clearPending()
@@ -985,3 +1015,4 @@ aside summary { cursor:pointer; padding:12px 0; font-weight:600; }
 .followup-progress > button[data-next]:not(:disabled) { border-color:var(--color-secondary-dark); color:var(--color-bg-card); background:var(--color-secondary-dark); font-size:14px; font-weight:700; }
 </style>
 <style scoped src="./QuestionLearningTheme.css" />
+<style scoped src="./wrongQuestionContent.css" />
