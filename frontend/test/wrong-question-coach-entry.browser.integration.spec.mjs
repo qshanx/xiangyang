@@ -1447,9 +1447,9 @@ test('拍题输入框在双主题电脑端可录音回填且不自动发送',{sk
    const client=await page.createCDPSession(),input='textarea[aria-label="给教练的消息"]'
    const viewports=[{width:1024,height:768},{width:1440,height:900}]
    const themes=[]
-   for(const theme of ['garden','smart-blue']){
-    if(theme==='smart-blue'){
-     await page.evaluate(()=>localStorage.setItem('xy-student-style-theme','smart-blue'))
+   for(const theme of ['smart-blue','garden']){
+    if(theme==='garden'){
+     await page.evaluate(()=>localStorage.setItem('xy-student-style-theme','garden'))
      await page.reload()
     }
     for(const viewport of viewports){

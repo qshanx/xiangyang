@@ -52,14 +52,19 @@ test('selecting the current loaded conversation closes the narrow-screen history
   assert.equal(mobileHistoryOpen.value, false)
 })
 
-test('draft protection adds an unsaved edit to composer-owned drafts', () => {
+test('draft protection covers unsaved edits, failed photos and composer-owned drafts', () => {
   let dirty = false
-  const state = { userInput: { value: '' }, pendingAttachments: { value: [] }, isUploading: { value: false },
+  const state = { userInput: { value: '' }, pendingAttachments: { value: [] }, isUploading: { value: false }, photoTransfers: { value: [] },
     editingMessageId: { value: 0 }, editContent: { value: '原问题' }, messages: { value: [{ content: '原问题' }] }, composer: { hasUnsent: () => dirty } }
   const check = handler('hasUnsentDraft', state)
   assert.equal(check(), false)
   state.editContent.value = '修改'; assert.equal(check(), true)
-  state.editingMessageId.value = null; dirty = true; assert.equal(check(), true)
+  state.editingMessageId.value = null
+  state.photoTransfers.value.push({ failed: true })
+  assert.equal(check(), true, '上传失败的图片仍可重试，离开时需要提醒')
+  state.photoTransfers.value = []
+  assert.equal(check(), false, '移除图片后不再有待发内容')
+  dirty = true; assert.equal(check(), true)
 })
 
 test('refresh warning only prevents unloading when unsent content exists', () => {

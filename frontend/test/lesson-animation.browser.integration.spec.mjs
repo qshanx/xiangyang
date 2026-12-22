@@ -56,11 +56,17 @@ test('actual MP4 player: five viewports, guarded seek, choice/confirm/continue, 
    assert.equal(await page.evaluate(()=>document.querySelector('video').paused),true)
    assert.ok(Math.abs(await page.evaluate(()=>document.querySelector('video').currentTime*1000)-clip.gateMs)<100)
    const before=checkpointCalls
-   await page.click('.options label:first-child')
+   const choose=async label=>{
+    await page.waitForSelector(label+' input:enabled')
+    await page.click(label)
+    await page.waitForSelector(label+' input:checked')
+    await page.waitForSelector('.checkpoint .primary:enabled')
+   }
+   await choose('.options label:first-child')
    assert.equal(checkpointCalls,before);assert.equal(await page.evaluate(()=>document.querySelector('video').paused),true)
    await page.click('.checkpoint .primary')
    await page.waitForFunction(()=>document.querySelector('.feedback')?.textContent.includes('再找搭档'))
-   await page.click('.options label:last-child');failCheckpoint=true;await page.click('.checkpoint .primary')
+   await choose('.options label:last-child');failCheckpoint=true;await page.click('.checkpoint .primary')
    await page.waitForSelector('.save-error')
    assert.equal((await page.$$('.feedback.correct')).length,0)
    assert.equal(await page.evaluate(()=>document.querySelector('video').paused),true)
