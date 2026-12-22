@@ -2,7 +2,7 @@ import { createHash, verify } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
-import { loadMap, childRows, syncMaps } from './issue-map-gate.mjs'
+import { loadMap, childRows, syncMaps, checklist } from './issue-map-gate.mjs'
 import { loadSignerRegistry, verifyStatuses } from './local-ci-attestation.mjs'
 
 export const marker = '<!-- xiangyang-acceptance:v1 -->'
@@ -15,7 +15,7 @@ const designatedMaintainer = (c, approvers) => trusted(c) && c.user?.type === 'U
 const link = v => typeof v === 'string' && /^https:\/\/[^\s]+$/.test(v)
 
 // Parse data only. Never execute a test command or follow a URL supplied in a comment.
-export function assess(issue, comments, approvers) {
+function inspect(issue, comments, approvers, repository, isPullRequest) {
   const candidates = comments.filter(c => trusted(c) && c.body?.startsWith(marker))
   const comment = candidates.at(-1)
   if (!comment) return { errors: ['缺少维护者提交的结构化验收评论。'] }
@@ -44,14 +44,50 @@ export function assess(issue, comments, approvers) {
     if (Object.hasOwn(record, 'decision')) {
       if (!text(record.decision)) errors.push('缺少明确的关闭决定及来源。')
       if (!designatedMaintainer(comment, approvers)) errors.push('关闭决定记录须由指定维护账号提交。')
-      return { errors, record, comment }
     }
-    const command = `/accept #${issue.number} not-planned ${comment.id}`
-    const approved = comments.some(c => designatedMaintainer(c, approvers) && c.body?.trim() === command && Date.parse(c.created_at) > Date.parse(comment.updated_at))
-    if (!approved) errors.push(`缺少指定验收人的新确认：${command}（必须晚于验收记录最后编辑）。`)
-    return { errors, record, comment, command }
   }
-  return { errors, record, comment }
+
+  // A decision, an evidence author or a signed CI receipt cannot authorize closure.
+  const revision = record.kind === 'not_planned' ? 'not-planned' : record.revision
+  if (!Number.isSafeInteger(comment.id) || comment.id <= 0) errors.push('缺少有效的验收评论 ID。')
+  if (errors.length) return { errors, record, comment }
+  const command = `/accept #${issue.number} ${revision} ${comment.id}`
+  const approvals = comments.filter(c =>
+    designatedMaintainer(c, approvers) && !c.performed_via_github_app &&
+    Number.isSafeInteger(c.id) && c.id > 0 && c.id !== comment.id && c.body?.trim() === command &&
+    Date.parse(c.created_at) > Date.parse(comment.updated_at) &&
+    c.created_at === c.updated_at &&
+    (!issue.closed_at || Date.parse(c.created_at) <= Date.parse(issue.closed_at)))
+  const approval = approvals.at(-1)
+  const confirmationIds = new Set(approvals.map(c => c.id))
+  const reviewCommentIds = []
+  let repeatedOverDiscussion = false
+  let tasksChanged = false
+  for (const c of comments) {
+    if (c.user?.type !== 'User' || c.id === comment.id || confirmationIds.has(c.id) ||
+      Date.parse(c.updated_at) < Date.parse(comment.updated_at)) continue
+    reviewCommentIds.push(c.id)
+    const { hasTasks, onlyPullRequests } = checklist(c.body, repository, isPullRequest)
+    if (trusted(c) && hasTasks) tasksChanged = true
+    // A repeated command cannot attest that the intervening discussion was reviewed.
+    else if (approvals.length > 1 && !onlyPullRequests &&
+      Date.parse(c.created_at || c.updated_at) <= Date.parse(approval.created_at)) {
+      repeatedOverDiscussion = true
+    }
+  }
+  if (tasksChanged) errors.push('维护者任务清单已变化，请复核范围并更新验收记录。')
+  return { errors, record, comment, command, approval, reviewCommentIds, repeatedOverDiscussion }
+}
+
+function decision(result) {
+  const errors = [...result.errors]
+  if (result.repeatedOverDiscussion) errors.push(`重复确认不能覆盖待核评论（${result.reviewCommentIds.join(', ')}），请指定验收人复核后更新验收记录并重新确认。`)
+  if (result.command && !result.approval) errors.push(`缺少指定验收人的新确认：${result.command}（须在验收记录最后编辑后独立发表，不能编辑旧评论代替）。`)
+  return { ...result, errors, evidencePassed: !result.errors.length, closureAllowed: !errors.length && Boolean(result.approval) }
+}
+
+export function assess(issue, comments, approvers, repository = '', isPullRequest) {
+  return decision(inspect(issue, comments, approvers, repository, isPullRequest))
 }
 
 export async function runGate({ api, repository, number, approvers, verifyCI, dryRun = false, mapChecks = false }) {
@@ -69,7 +105,7 @@ export async function runGate({ api, repository, number, approvers, verifyCI, dr
     return { skipped: 'Issue 当前开放，仅同步任务地图，不自动关闭' }
   }
   const comments = await api('LIST', `${root}/issues/${number}/comments`)
-  const result = assess(issue, comments, approvers)
+  const result = inspect(issue, comments, approvers, repository, map?.isPullRequest)
   if (mapError) result.errors.push(mapError)
   if (map) {
     try {
@@ -92,21 +128,29 @@ export async function runGate({ api, repository, number, approvers, verifyCI, dr
       catch { result.errors.push(`总单 #${parent} 不存在、不是 Issue 或不可读取。`) }
     }
   }
-  if (dryRun) return { ...result, requirementsHash: digest(issue) }
   const fresh = await api('GET', `${root}/issues/${number}`)
-  if (fresh.state !== 'closed') return { skipped: '并发操作已重新打开' }
+  if (!dryRun && fresh.state !== 'closed') return { skipped: '并发操作已重新打开' }
   if (digest(fresh) !== digest(issue)) result.errors.push('校验期间需求改变，请重新核查。')
   const latestComments = await api('LIST', `${root}/issues/${number}/comments`)
-  const latest = assess(fresh, latestComments, approvers)
-  if (!result.errors.length && (latest.errors.length || latest.comment?.id !== result.comment.id || latest.comment?.body !== result.comment.body)) result.errors.push('校验期间验收记录或关闭授权发生变化。')
-  const ok = !result.errors.length
+  const latest = inspect(fresh, latestComments, approvers, repository, map?.isPullRequest)
+  if (!result.errors.length && (latest.errors.length || latest.comment?.id !== result.comment.id ||
+    latest.comment?.body !== result.comment.body || latest.comment?.updated_at !== result.comment.updated_at)) {
+    result.errors.push('校验期间验收记录或关闭原因发生变化。')
+  }
+  if (latest.approval?.id !== result.approval?.id) result.approval = undefined
+  result.reviewCommentIds = [...new Set([...(result.reviewCommentIds || []), ...(latest.reviewCommentIds || [])])]
+  result.repeatedOverDiscussion ||= latest.repeatedOverDiscussion
+  const checked = decision(result)
+  if (dryRun) return { ...checked, requirementsHash: digest(fresh) }
+  const ok = checked.closureAllowed
   if (!ok) await api('PATCH', `${root}/issues/${number}`, { state: 'open' })
-  const revision = result.record?.revision || result.record?.kind || 'missing'
+  const revision = result.record?.kind === 'not_planned' ? 'not_planned' : result.record?.revision || 'missing'
   const verified = result.record?.kind === 'not_planned'
-    ? '已核对关闭理由及维护者决定记录。'
-    : '已核对交付证据结构及所需 CI 证明。业务验收依据见验收记录。'
-  const body = `${auditMarker}\n${ok ? '关闭校验通过' : '关闭校验未通过，已重新打开'}。\n\n${ok ? `验收记录：${result.comment.html_url}\n版本：${revision}\n${verified}` : result.errors.map(e => `- ${e}`).join('\n')}\n\n配置说明：docs/agents/issue-closure-gate.md`
-  if (!comments.some(c => c.user?.type === 'Bot' && c.body === body)) await api('POST', `${root}/issues/${number}/comments`, { body })
+    ? '已核对取消依据及指定账号的独立确认。'
+    : '已核对交付证据结构、所需 CI 证明及指定账号的独立确认。业务验收依据见验收记录。'
+  const body = `${auditMarker}\n${ok ? '关闭校验通过' : '关闭校验未通过，已重新打开'}。\n\n${ok ? `验收记录：${result.comment.html_url}\n确认评论 ID：${result.approval.id}\n版本：${revision}\n${verified}` : checked.errors.map(e => `- ${e}`).join('\n')}\n\n配置说明：docs/agents/issue-closure-gate.md`
+  const lastAudit = latestComments.findLast(c => c.user?.type === 'Bot' && c.user.login === 'github-actions[bot]' && c.body?.startsWith(auditMarker))
+  if (lastAudit?.body !== body) await api('POST', `${root}/issues/${number}/comments`, { body })
   // Upsert a single roll-up comment per child, also correcting a stale success after reopening.
   const parents = result.parents || (Array.isArray(result.record?.parents) ? result.record.parents : [])
   if (!map) for (const parent of new Set(parents.filter(n => Number.isSafeInteger(n) && n > 0 && n !== number))) {
@@ -121,11 +165,12 @@ export async function runGate({ api, repository, number, approvers, verifyCI, dr
     catch (e) {
       await api('PATCH', `${root}/issues/${number}`, { state: 'open' })
       const reason = `任务地图同步失败，已重新打开：${e.message}`
-      result.errors.push(reason)
+      checked.closureAllowed = false
+      checked.errors.push(reason)
       await api('POST', `${root}/issues/${number}/comments`, { body: `${auditMarker}\n${reason}` })
     }
   }
-  return result
+  return checked
 }
 
 const ciReceiptLifetime = 3600
