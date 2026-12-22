@@ -555,12 +555,13 @@ test('03C · scoped desktop check never starts ordinary coach work, requests exa
 
 for (const coach of ['learning','wrong']) {
   test(coach + ' · 桌面对比卡只在整条公式单独选中时复制一次原式', { skip }, () => run(async browser => {
-    const source = 'x^2-14x+49=(x^2-14x+49)+49-49'
+    const source = 'x^2-14x+49=(x^2-14x+49)+49-49=(x^2-2\\times7\\times x+7^2)+49-49=(x-7)^2+49-49=(x-7)^2=(x-7)(x-7)'
     const cards = block('pair', { type: 'cards', kind: 'contrast', layout: 'compare' },
       '### 直接识别\n\n使用完全平方公式。\n\n---\n\n### 配方法\n\n先补项，再减去同一项。\n\n$$' + source + '$$')
     const { page, close } = await openCoach(browser, coach, cards)
     const display = '.assistant .xy-compare .xy-card:nth-child(2) .katex-display'
     await page.waitForSelector(display)
+    assert.ok(await page.$eval(display, el => el.scrollWidth > el.clientWidth), '测试公式必须宽于对比卡的可视区域')
     const result = await page.$eval(display, el => {
       const visual = el.querySelector('.katex-html')
       const selection = getSelection()
