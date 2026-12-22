@@ -168,6 +168,80 @@ test('a page turn preserves the coach’s explanation with a verified earlier va
   assert.deepEqual(fake.requests[0].messages, messages)
 })
 
+test('the learner can read a checked explanation while the model is still writing the next step', async () => {
+  const questions = ['练习\n6. 长 15 米、宽 9 米的布，面积是多少？']
+  const previous = { source: '例4', page: 11, stem: '长 12 米、宽 7 米的木板面积是多少？' }
+  const text = '两次都要用长和宽求面积。现在要算长 15 米、宽 9 米的布。'
+  const nextStep = '你能自己指出这块布的宽吗？'
+  const recap = '上一题的木板宽 7 米。'
+  for (const order of ['none', 'first', 'last']) {
+    let output = '', selected = 0, done = false, calls = 0
+    const prefix = order === 'first' ? recap + '\n\n' + text : text
+    const fields = order === 'last' ? { text, previous: recap } : { previous: order === 'first' ? recap : undefined, text }
+    const args = JSON.stringify({ source: '练习6', ...fields, nextStep }).replace('长 15', '\\u957f 15')
+    const fragment = (chunk: string): ChatCompletionStreamEvent => ({
+      model: 'synthetic-v1', content: '', toolCallDeltas: [{ index: 0, function: { arguments: chunk } }],
+    })
+    async function* stream() {
+      calls++
+      yield { model: 'synthetic-v1', content: '', toolCallDeltas: [{ index: 0, id: 'guide', function: { name: 'guide_' } }] }
+      yield { model: 'synthetic-v1', content: '', toolCallDeltas: [{ index: 0, function: { name: 'problem' } }] }
+      const cut = args.indexOf(order === 'last' ? recap : nextStep)
+      for (const char of args.slice(0, cut)) yield fragment(char)
+      assert.equal(output, prefix)
+      assert.equal(selected, 0)
+      yield fragment(args.slice(cut))
+      assert.equal(output, prefix)
+      yield { model: 'synthetic-v1', content: '', finishReason: 'tool_calls' }
+      done = true
+    }
+    const run = new CoachAgentRunner({ stream, complete: async () => assert.fail() }).run({
+      ...input(async () => assert.fail()), messages: [{ role: 'assistant', content: previous.stem }, { role: 'user', content: '和上一题有什么联系？' }],
+      problemStep: () => ({ questions, previous, page: 12, onOpening: source => assert.equal(source, '练习6'), onSelected: () => { selected++ } }),
+    })
+    for await (const event of run) {
+      if (event.type === 'text_delta') output += event.text
+      if (!done) assert.ok(!output || output === prefix)
+      if (event.type === 'completed') assert.equal(event.content, output)
+    }
+    const body = order === 'last' ? text + '\n\n' + recap : prefix
+    assert.equal(output, body + '\n\n“长 15 米、宽 9 米的布，面积是多少？”\n\n' + nextStep)
+    assert.equal(selected, 1)
+    assert.equal(calls, 1)
+  }
+})
+
+test('a streamed guide never exposes an unchecked source, unfinished claim, raw arguments or a later conflicting selection', async () => {
+  const questions = ['例 7 一张车票 8 元。买 4 张要付多少元？', '例 8 一本书 10 元。买 4 本要付多少元？']
+  const text = '这道题在问买车票一共要付多少钱。'
+  const start = (source: string, sentence: string) => JSON.stringify({ source, text: sentence }).slice(0, -1) + ',"nextStep":"'
+  for (const [head, tail, shown] of [
+    [start('例9', text), '', ''],
+    [start('例7', '这次票价涨到 36 元。'), '', ''],
+    [start('例7', '8 × 4 = 32。'), '', ''],
+    [start('例7', '[AI_COACH_QUESTION] 给出答案。'), '', ''],
+    ['{"source":"例7","text":"这道题在问买车票一共要付多少钱。', '8 × 4 = 32。","nextStep":"', ''],
+    [start('例7', text), '未写完的提示', text],
+    [start('例7', text), '","source":"例8"}', text],
+    [start('例7', text), '","text":"把这段替换成其他内容。"}', text],
+  ]) {
+    const chunks: ChatCompletionStreamEvent[] = [
+      { content: '', toolCallDeltas: [{ index: 0, id: 'one', function: { name: 'guide_problem', arguments: head } }] },
+      { content: '', toolCallDeltas: [{ index: 0, function: { arguments: tail } }], finishReason: 'tool_calls' },
+    ]
+    const fake = scripted([chunks])
+    let output = '', selected = 0
+    await assert.rejects(async () => {
+      for await (const event of new CoachAgentRunner(fake.port).run({
+        ...input(async () => assert.fail()), problemStep: () => ({ questions, onOpening: source => assert.equal(source, '例7'), onSelected: () => { selected++ } }),
+      })) if (event.type === 'text_delta') output += event.text
+    }, /不完整/)
+    assert.equal(output, shown)
+    assert.equal(selected, 0)
+    assert.equal(fake.requests.length, 1)
+  }
+})
+
 test('verified page and exercise labels are references, never extra quantities or another inference', async () => {
   const previous = { source: '例4', page: 11, stem: '长 12 米、宽 7 米的木板面积是多少？' }
   const questions = ['练习\n6. 长 15 米、宽 9 米的布，面积是多少？']

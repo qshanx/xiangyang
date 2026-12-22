@@ -944,6 +944,47 @@ test('reusing verified page data never reuses another learner, selection, questi
   assert.match(await readPdfQuestion(restored, here, '重新核对', read), /observed-5/)
 })
 
+test('only a confirmed single edition starts a bounded integrity check; the page still requires current access', { timeout: 4000 }, async () => {
+  const hash = 'd'.repeat(64)
+  const key = 'book-34-12-' + hash
+  const edition = { status: 'ready', parserVersion: 'textbook-pdf-pages/v1', retrievalMode: 'vector', sourceFileType: 'pdf',
+    sourceFileHash: hash, sourceFileSizeBytes: 42, sourceFileNameSnapshot: '合成练习.pdf', id: 12 }
+  const document = { id: 34, knowledgeBaseId: 11, currentReadyVersionId: 12, currentReadyVersion: edition, fileHash: hash, fileType: 'pdf' }
+  let allowed = true
+  const db = {
+    knowledgeBase: { findMany: async () => allowed ? [{ id: 11 }] : [] },
+    knowledgeDocument: { findMany: async () => [document], findUnique: async () => ({ ...document, knowledgeBase: { isActive: 1 } }) },
+    knowledgeDocumentVersion: { findFirst: async () => ({ ...edition, source: { storageObjectRef: 'immutable' } }) },
+  }
+  const service = new StudentService(db as any, {} as any, {} as any, {} as any, {} as any, {} as any)
+  const checks: string[] = []
+  let release!: () => void
+  const pending = new Promise<void>(resolve => { release = resolve })
+  Object.assign(service, {
+    coachCatalog: { listAvailableForLearner: async () => ({ materials: [{ studentUsable: true, isPublished: true, contentRef: 'knowledge-base:11' }] }) },
+    versionSourceStorage: { resolveImmutablePath: async (_: string, scope: string) => {
+      checks.push(scope)
+      await pending
+      throw Error('cannot verify')
+    } },
+  })
+  try {
+    await service.listCoachPdfs(3, 11)
+    await new Promise<void>(resolve => setImmediate(resolve))
+    assert.equal(checks.length, 0)
+    for (const student of [3, 3, 7, 9]) assert.equal((await service.listCoachPdfs(student, 11, true))[0].url, '/student/coach-pdfs/' + key)
+    await new Promise<void>(resolve => setImmediate(resolve))
+    assert.deepEqual(checks, [3, 7].map(user => JSON.stringify([user, key])))
+    allowed = false
+    await assert.rejects(service.openCoachPdf(3, key), /来源不存在/)
+    assert.equal(checks.length, 2)
+  } finally { release() }
+  await new Promise<void>(resolve => setImmediate(resolve))
+  allowed = true
+  await assert.rejects(service.openCoachPdf(3, key), /版本已更新/)
+  assert.equal(checks.length, 3)
+})
+
 test('the first reader raster preserves the original pixels and is reused on reopen', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'coach-first-raster-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
@@ -964,16 +1005,31 @@ test('the first reader raster preserves the original pixels and is reused on reo
   const t1 = performance.now()
   const original = await pdfPage(pdf, 1)
   const t2 = performance.now()
-  const displayed = await pdfDisplayPage(pdf, 1, true)
+  const displayed = await pdfDisplayPage(pdf, 1, 'webp')
   const t3 = performance.now()
-  assert.ok((await pdfDisplayPage(pdf, 1, true)).image === displayed.image)
+  assert.ok((await pdfDisplayPage(pdf, 1, 'webp')).image === displayed.image)
   const t4 = performance.now()
   const sample = (input: Buffer) => sharp(input).removeAlpha().raw().toBuffer({ resolveWithObject: true })
   const [before, after] = await Promise.all([sample(reference), sample(original)])
   assert.deepEqual(after.info, before.info)
   assert.ok(after.data.equals(before.data))
   assert.equal((await sharp(displayed.image).metadata()).height, before.info.height)
-  assert.ok((await pdfDisplayPage(pdf, 1, false)).image === original)
+  assert.ok((await pdfDisplayPage(pdf, 1, 'png')).image === original)
+  assert.equal(displayed.format, 'webp')
+  // Start with a browser request. Different clients may request different
+  // encodings; crops and model input still need the exact original pixels.
+  const fresh = { ...pdf, pageCacheKey: 'first-display:' + filePath }
+  const first = await pdfDisplayPage(fresh, 1, 'jpeg')
+  assert.equal(first.format, 'jpeg')
+  const info = await sharp(first.image).metadata()
+  assert.equal(info.format, 'jpeg')
+  assert.equal(info.chromaSubsampling, '4:4:4')
+  assert.equal(info.width, before.info.width)
+  assert.equal(info.height, before.info.height)
+  assert.ok(first.image.length < original.length)
+  assert.ok((await pdfDisplayPage(fresh, 1, 'jpeg')).image === first.image)
+  assert.ok((await pdfDisplayPage(fresh, 1, 'webp')).image.equals(displayed.image))
+  assert.ok((await pdfPage(fresh, 1)).equals(original))
   t.diagnostic('reader-raster-ms ' + JSON.stringify({ original: t1 - t0, reader: t2 - t1, display: t3 - t2, reopen: t4 - t3 }))
 })
 
@@ -995,13 +1051,13 @@ test('a long reading pause keeps immutable page work warm but still checks the f
   const reads = () => streams.mock.calls.filter(c => c.arguments[0] === filePath).length
   const opened = await verifiedBookPdf(3, key, source)
   const image = await pdfPage(opened, 1)
-  const shown = await pdfDisplayPage(opened, 1, true)
+  const shown = await pdfDisplayPage(opened, 1, 'jpeg')
   assert.equal(reads(), 1)
   now += 376_372
   await verifyReaderFile(filePath, bytes.length, fileHash, JSON.stringify([3, key]))
   const resumed = await verifiedBookPdf(3, key, source)
   assert.equal(reads(), 1, 'a six-minute pause must not rehash the entire unchanged edition')
-  assert.ok((await pdfDisplayPage(resumed, 1, true)).image === shown.image)
+  assert.ok((await pdfDisplayPage(resumed, 1, 'jpeg')).image === shown.image)
   assert.ok(await pdfPage(resumed, 1) === image)
   assert.ok(await pdfPage(resumed, 2) !== image)
   const other = await verifiedBookPdf(7, key, source)

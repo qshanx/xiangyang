@@ -65,7 +65,7 @@ export function usePdfPages(base: Ref<string>, visible: Ref<boolean>, zoom: Ref<
     const keep = new Set(windowPages.value.map(row => row.n))
     for (const [n, image] of images) {
       // Keep a small ring of authorized object URLs, never across files or reader instances.
-      if (image.url && Math.abs(n - page.value) <= 3 && (visible.value || n === page.value)) {
+      if (image.url && Math.abs(n - page.value) <= (visible.value ? 3 : 1)) {
         if (!keep.has(n) && image.ready) images.set(n, { ...image, ready: false })
       } else if (!visible.value || !keep.has(n) || (!ready.value && n !== page.value)) discard(n)
     }
@@ -108,7 +108,7 @@ export function usePdfPages(base: Ref<string>, visible: Ref<boolean>, zoom: Ref<
           return
         }
       }
-      if (isAxiosError(error) && [401, 403, 404].includes(error.response?.status ?? 0)) {
+      if (isAxiosError(error) && [401, 403, 404, 409].includes(error.response?.status ?? 0)) {
         clearImages()
         images.set(page.value, { controller, error: '暂时无法读取这份 PDF' })
       } else images.set(n, { controller, error: '这一页暂时无法显示' })
@@ -234,7 +234,7 @@ export function usePdfPages(base: Ref<string>, visible: Ref<boolean>, zoom: Ref<
     publish()
   }
   function position() {
-    return { left, top, pageState: ready.value ? 'ready' as const : failed.value ? 'failed' as const : 'loading' as const }
+    return { left, top, pageCount: pages.value, pageState: ready.value ? 'ready' as const : failed.value ? 'failed' as const : 'loading' as const }
   }
   const observer = new ResizeObserver(() => {
     const el = viewport.value

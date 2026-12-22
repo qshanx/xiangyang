@@ -184,6 +184,13 @@ watch(file, (_, previous) => {
   if (previous) zoom.value = 100
   reset(previous ? start.page : props.position.page, previous ? 0 : props.position.left, previous ? 0 : props.position.top)
 }, { immediate: true, flush: 'sync' })
+// A citation within the mounted edition is a navigation command. Keep the
+// reader (and its authorized page images) alive, exactly as for a manual jump.
+watch(() => props.position.page, target => {
+  if (target === page.value || props.position.pageState !== 'loading') return
+  pageDraft.value = undefined
+  go(target)
+})
 watch(() => props.position.follow, follow => {
   if (follow === false) { changePage(); mode.value = 'whole' }
 })

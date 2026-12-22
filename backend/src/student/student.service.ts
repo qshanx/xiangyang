@@ -23,7 +23,7 @@ import { COACH_UI_TOOL, COACH_SEARCH_TOOL, COACH_READING_TOOL, COACH_SCENE_TOOL,
 import { modelAgentFingerprint, readVerifiedCoachAgentBinding, sameCoachAgentBinding, type CoachAgentBinding } from '../learning-core/coach-agent/coach-agent-capability'
 import { ChatCompletionError } from '../learning-core/ports/chat-completion.port'
 import { probeCoachAgentCapability } from '../ai-models/coach-agent-capability-probe'
-import { canReuseCoachHistory, coachAgentHistory, coachAgentText, createAgentPresentation, newCoachAgentState, publicCoachAgentMessage, publicCoachAgentUi, readAgentSubmission, readCoachAgentState, restoredCoachTextbook, submissionFingerprint, supportsCoachAgentUi } from './coach-agent-state'
+import { type CoachAgentState, canReuseCoachHistory, coachAgentHistory, coachAgentText, createAgentPresentation, newCoachAgentState, publicCoachAgentMessage, publicCoachAgentUi, readAgentSubmission, readCoachAgentState, restoredCoachTextbook, submissionFingerprint, supportsCoachAgentUi } from './coach-agent-state'
 import { coachModelCitation, coachSelfAssessment, coachMaterialRules, coachTurnGuidance, coachProblemGuidance, coachReportTool, missingMaterialAnswer, StudentCoachAgentOwner } from './student-coach-agent'
 import { coachReplyVersion, coachUiAnswerableBlocks, coachUiSubmissionAnswers, isCoachUiVersion, type CoachAgentUi, type CoachAgentUiUpdate, type CoachUiInput } from '../learning-core/public/v1/coach-agent-ui'
 import { Injectable, Inject, NotFoundException, BadRequestException, ConflictException, HttpException, Logger, Optional, ServiceUnavailableException } from '@nestjs/common'
@@ -92,7 +92,11 @@ type LearningUnitMessageDto = SendMessageDto & {
   [turnTiming]?: AskStreamOptions['onTiming']
   [reportAgent]?: CoachAgentBinding
   [nonStreamingTurn]?: boolean
-  [processTurn]?: { userMessageId: number; assistantMessageId: number; sequence: number; agentRunId?: string; resumeContent?: string; resumeUi?: CoachAgentUi; textbook?: CoachTextbookContext }
+  [processTurn]?: {
+    userMessageId: number; assistantMessageId: number; sequence: number; agentRunId?: string
+    resumeContent?: string; resumeUi?: CoachAgentUi; textbook?: CoachTextbookContext
+    pendingReading?: CoachAgentState['pendingReading']
+  }
   [recognizedImageContext]?: CoachImageRecognition
   [submittedAgentUi]?: CoachAgentUiUpdate[]
 }
@@ -639,7 +643,9 @@ export class StudentService {
     }
   }
 
-  async listCoachPdfs(userId: number, kbId: number) {
+  private readonly checkingSelectedBooks = new Set<number>()
+
+  async listCoachPdfs(userId: number, kbId: number, selected = false) {
     const catalog = await this.coachCatalog?.listAvailableForLearner({
       requesterRef: `student:${userId}`, contentRef: `knowledge-base:${kbId}`,
     })
@@ -660,7 +666,7 @@ export class StudentService {
       versionStatus: doc.currentReadyVersion?.status ?? null, versionHash: doc.currentReadyVersion?.sourceFileHash ?? null,
       parserVersion: doc.currentReadyVersion?.parserVersion ?? null, retrievalMode: doc.currentReadyVersion?.retrievalMode ?? null,
     })))
-    return docs.flatMap(doc => {
+    const files = docs.flatMap(doc => {
       const decision = policies.get(doc.id)?.path
       if (decision !== 'versioned' && decision !== 'legacy') return []
       const version = decision === 'versioned' ? doc.currentReadyVersion : null
@@ -670,6 +676,20 @@ export class StudentService {
       return [{ type: 'pdf' as const, mimeType: 'application/pdf', size: version?.sourceFileSizeBytes ?? doc.fileSizeBytes,
         fileName: version?.sourceFileNameSnapshot ?? doc.fileName, url: `${pdfPrefix}book-${doc.id}-${version?.id ?? 0}-${hash}` }]
     })
+    // Only a deliberate single-edition selection can start the integrity check.
+    // Do not wait for it, rasterize, index or call the coach. The page endpoint
+    // authorizes again and shares only a digest for the identical file identity.
+    if (selected && files.length === 1 && this.checkingSelectedBooks.size < 2 && !this.checkingSelectedBooks.has(userId)) {
+      const key = files[0].url.slice(pdfPrefix.length)
+      const book = bookKey.exec(key)
+      if (book && Number(book[2])) {
+        this.checkingSelectedBooks.add(userId)
+        void this.getAuthorizedSourceDocument(userId, Number(book[1]), book[3], Number(book[2]), JSON.stringify([userId, key]))
+          .catch(() => undefined)
+          .finally(() => this.checkingSelectedBooks.delete(userId))
+      }
+    }
+    return files
   }
 
   // A digest is a lookup hint, never a download capability. Restrict candidates
@@ -1597,7 +1617,10 @@ export class StudentService {
             running.ui.presentations.push(createAgentPresentation(running, 'self-assessment', input.agentCompletion.selfAssessment, committedContent.length))
           }
           if (running && input.agentCompletion?.pdfReadPage) running.pdfReadPage = input.agentCompletion.pdfReadPage
-          if (running) running.status = input.agentCompletion?.waiting ? 'waiting' : 'completed'
+          if (running) {
+            delete running.pendingReading
+            running.status = input.agentCompletion?.waiting ? 'waiting' : 'completed'
+          }
           if (running?.status === 'completed' && input.agentCompletion?.illustration && !running.ui.presentations.length && running.ui.version === 2) {
             running.ui.illustration = input.agentCompletion.illustration
             running.illustrationRequestedAt = Date.now()
@@ -3005,7 +3028,11 @@ async *streamMessage(
         const fence = process.agentRunId ? { agentState: { path: ['runId'], equals: process.agentRunId } } : {}
         const row = await tx.chatMessage.findFirst({ where: { id: process.assistantMessageId, sessionId, contentType: 'process_pending', ...fence } })
         const state = readCoachAgentState(row?.agentState)
-        if (state) state.status = stopped ? 'stopped' : 'failed'
+        if (state) {
+          state.status = stopped ? 'stopped' : 'failed'
+          const draft = request[processTurn]?.pendingReading
+          if (draft && row?.content) state.pendingReading = draft
+        }
         const observed = state?.materialContext ? restoredCoachTextbook(state) : request[processTurn]?.textbook
         await tx.chatMessage.updateMany({
           where: { id: process.assistantMessageId, contentType: 'process_pending', ...fence },
@@ -3741,6 +3768,19 @@ async *streamMessage(
     const priorQuestions = pdf?.priorQuestions ?? (example && rows[1]?.role === 'user' ? [rows[1].content] : [])
     // Replace only the evidence when the coach looks something up. An answer
     // may refer to the preceding authorized exercise without restating its data.
+    // When the student explicitly retries an interrupted reading, check the
+    // newly authorized exercises before regenerating the *same* guide.
+    const retryReading = initial.pendingReading
+    const page = pdf?.questionPage
+    const readingHash = (source: string) => createHash('sha256')
+      .update(JSON.stringify([source, page, excerpts, pdf?.previousProblem])).digest('hex')
+    const directReading = !!(pdf?.onSelected && page && excerpts.length && !submitted && !textbookOpening
+      && !initial.receipts.length && !initial.ui.presentations.length)
+    if (retryReading && (!directReading || process.resumeContent === undefined
+      || typeof retryReading.source !== 'string' || !retryReading.source.trim()
+      || retryReading.evidenceHash !== readingHash(retryReading.source))) {
+      throw new StudentMessageStreamError('COACH_RESUME_UNAVAILABLE', '原题依据已变化，已保存的讲解保留，请重新打开原页提问。')
+    }
     let problem: ReturnType<NonNullable<CoachAgentRun['problemStep']>>
     let ranges: ReturnType<typeof triangleRanges> = []
     const calculate = (verified: string[], questions = [dto.content]) => {
@@ -3750,6 +3790,10 @@ async *streamMessage(
       const bodies = pdf ? verified : verified.filter(text => /^\s*例(?:题)?\s*[1-9]\d*/u.test(text))
       problem = bodies.length ? {
         questions: bodies, compare: sideComparison(bodies),
+        ...(directReading && verified === excerpts ? {
+          retrySource: retryReading?.source,
+          onOpening: (source: string) => { process.pendingReading = { source, evidenceHash: readingHash(source) } },
+        } : {}),
         ...(pdf?.onSelected ? { page: pdf.questionPage, previous: pdf.previousProblem, onSelected: pdf.onSelected } : {}),
       } : undefined
       ranges = triangleRanges(verified, questions, coachTurn)
@@ -3780,7 +3824,7 @@ async *streamMessage(
         + '\n验算只供核实，不代表学生算过或认可。不要把引述当作本人观点。只回应学生正在做的这一步，不要把其余算式和答案讲出来。跨题比较须分别核对每组的数值、差值与单位。学生只交了一道新题时，判完这题就停，不追加其他题的对比。' : '')
       + (answeredDiagnostic ? '\n刚提交的是学习自评。按学生选中的困难继续教一步，不评价对错，不给参考选项。讲清一个动作后就停下来等学生反馈。' : '')
     const messages: ChatCompletionMessage[] = [{ role: 'system', content: agentSystem(false) }, ...history, { role: 'user', content: input }]
-    if (process.resumeContent !== undefined) {
+    if (process.resumeContent !== undefined && !retryReading) {
       await owner.assertActive(signal)
       messages.push(...coachAgentHistory(process.resumeContent, initial), { role: 'user', content: '上次回复中断。沿已保存的工具结果和正文继续，不重复执行已有工具或重发已有卡片；不要重复已有正文。' })
       if (process.resumeContent) yield { type: 'text_delta', text: process.resumeContent }
@@ -3873,6 +3917,7 @@ async *streamMessage(
     const textFilter = () => triangleRuleScoped ? singleRuleTextFilter()
       : fixedTextbookEvidence || (expectedInstructionVersionId && !usesGeneralInstruction) ? undefined : measurementFilter(dto, ownerContext)
     const initialFilter = textFilter()
+    if (retryReading && initialFilter) throw new StudentMessageStreamError('COACH_RESUME_UNAVAILABLE', '当前教学范围已变化，已保存的讲解保留，请重新提问。')
     let firstRound = true
     const scopedStream = async function* (request: ChatCompletionRequest) {
       const filter = firstRound ? initialFilter : textFilter()
@@ -3897,7 +3942,8 @@ async *streamMessage(
         modelId: binding.primary.modelId, routes: agentComponentRoutes(binding) }, signal) : undefined
     const resumed = savedWaiting ? (async function* () { yield { type: 'completed' as const, content: process.resumeContent!, waiting: true } })()
       : new CoachAgentRunner({ complete: request => port.complete(request), stream: scopedStream }).run({ runId, modelAlias: model.modelAlias, routeRevision, actualModel, messages,
-      initialContent: process.resumeContent ?? (textbookOpening || undefined), directText: !!submitted || !!initialFilter,
+      initialContent: retryReading ? undefined : process.resumeContent ?? (textbookOpening || undefined),
+      directText: !!submitted || !!initialFilter,
       onFinalReplyValidated: () => { finalReplyValidated = true },
       onRetry: dto[turnTiming],
       canIllustrate: () => !!image && activeRevision === routeRevision && image.allowed(),

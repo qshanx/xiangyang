@@ -83,8 +83,8 @@ async function uploadCoachPdf(file: File, signal: AbortSignal, progress: (value:
   return response.data
 }
 
-export async function bookPdfs(kbId: number, signal: AbortSignal): Promise<Attachment[]> {
-  const response = await request.get(`/student/knowledge-bases/${kbId}/coach-pdfs`, { signal })
+export async function bookPdfs(kbId: number, signal: AbortSignal, selected = false): Promise<Attachment[]> {
+  const response = await request.get(`/student/knowledge-bases/${kbId}/coach-pdfs`, { signal, params: selected ? { selected: 1 } : undefined })
   return (response.data as Attachment[]).filter(item => pdfLocation(item))
 }
 
@@ -114,13 +114,13 @@ export async function readPdfImage(base: string, page: number, signal: AbortSign
   let total = 0
   // The image and its page count share one authorization, digest and PDF inspection.
   const blob = await request.get(`${base}/pages/${page}`, {
-    responseType: 'blob', signal, headers: { Accept: 'image/webp, image/png' },
+    responseType: 'blob', signal, headers: { Accept: 'image/jpeg, image/webp, image/png' },
     transformResponse: (value, headers) => {
       total = Number(headers?.['x-coach-pdf-pages'])
       return value
     },
   }) as unknown as Blob
-  if (!blob.size || !['image/png', 'image/webp'].includes(blob.type)) throw Error('原页不可用')
+  if (!blob.size || !['image/png', 'image/webp', 'image/jpeg'].includes(blob.type)) throw Error('原页不可用')
   const pages = Number.isSafeInteger(total) && total >= page ? total : knownPages || (await fetchPdfInfo(base, signal)).pages
   if (page > pages) throw Error('这份文件中没有这一页。')
   return { blob, pages }
@@ -136,7 +136,7 @@ export async function readPdfFile(attachment: Attachment, signal: AbortSignal) {
 
 export type ReadingPosition = {
   page: number; zoom: number; top: number; left: number; width?: number
-  follow?: boolean; pageState?: 'loading' | 'ready' | 'failed'
+  follow?: boolean; pageCount?: number; pageState?: 'loading' | 'ready' | 'failed'
 }
 type Reading = {
   id: number; files: Attachment[]; file: Attachment; opened: boolean; visited: boolean; position: ReadingPosition
@@ -280,7 +280,7 @@ export function useCoachPdf(sessionId: () => number | null) {
     drafts.set(id, { ...view, position })
     try { sessionStorage.setItem(key(id), JSON.stringify({ url: view.file.url, ...position })) } catch { /* keep in tab */ }
   }
-  // Warm just the inventory after a successful single-book selection.
+  // Only a confirmed selection may start checking the pinned file in parallel.
   // The page endpoint and every message independently authorize the edition.
   let inventory: { id: number; controller: AbortController; until: number; files: Promise<Attachment[] | undefined> } | undefined
   function discardInventory() {
@@ -291,7 +291,7 @@ export function useCoachPdf(sessionId: () => number | null) {
     if (inventory?.id === id && inventory.until > Date.now()) return
     discardInventory()
     const controller = new AbortController()
-    const files = bookPdfs(id, controller.signal).catch(() => undefined)
+    const files = bookPdfs(id, controller.signal, true).catch(() => undefined)
     inventory = { id, controller, files, until: Date.now() + 30000 }
   }
   function reset() {
@@ -372,10 +372,17 @@ export function useCoachPdf(sessionId: () => number | null) {
     const target = { ...file, url: loc.base }
     const files = view?.files.some(item => pdfLocation(item)?.base === loc.base) ? view.files : [target]
     // Keep the last readable position until the reader confirms the cited page.
-    pin(target, true, files, {
+    const position: ReadingPosition = {
       page: loc.page, pageState: 'loading', zoom: sameFile ? view.position.zoom : 100, width: view?.position.width,
       follow: sameFile ? view.position.follow : true, top: 0, left: 0,
-    })
+    }
+    if (sameFile && view.visited && view.position.page !== loc.page && loc.page <= (view.position.pageCount ?? 0)) {
+      view.opened = true
+      update(target, position)
+      view.highlight = highlight
+      return
+    }
+    pin(target, true, files, position)
     if (reading.value) reading.value.highlight = highlight
   }
   function show(open: boolean) {
