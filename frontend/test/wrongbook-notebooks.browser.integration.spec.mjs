@@ -1,10 +1,11 @@
+import { desktopWidth, includeMobile } from './desktop-cases.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
 const base = process.env.TEST_BASE_URL
-test('旧整页错题可用原图进入逐题核对，保留原记录并复用整理批次', { skip: !base || !process.env.CHROME_EXECUTABLE_PATH, timeout: 120000 }, async t => {
+if (includeMobile) test('旧整页错题可用原图进入逐题核对，保留原记录并复用整理批次', { skip: !base || !process.env.CHROME_EXECUTABLE_PATH, timeout: 120000 }, async t => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
   try {
@@ -149,6 +150,7 @@ test('电脑题卡显示真实知识点与原详情', { skip: !base || !process.
     assert.equal(await page.$eval('[data-testid=learn-question]', el => el.textContent.trim()), '跟着学习')
     assert.equal(await page.$('[aria-label="查看错题"] img, [aria-label="查看错题"] details'), null)
     assert.equal(imageRequests.filter(path => path.endsWith('/source-image')).length, 0)
+    if (!includeMobile) return
     await page.setViewport({ width: 390, height: 844 })
     await page.waitForSelector('.knowledge-fold > summary', { visible: true })
     await page.click('.knowledge-fold > summary')
@@ -171,7 +173,7 @@ test('电脑题卡显示真实知识点与原详情', { skip: !base || !process.
   } finally { await browser.close() }
 })
 
-test('一个下拉框选择与搜索错题本，搜索不改变题目范围，底部新建，两端无溢出', { skip: !base || !process.env.CHROME_EXECUTABLE_PATH, timeout: 60000 }, async () => {
+test('一个下拉框选择与搜索错题本，搜索不改变题目范围，底部新建，无溢出', { skip: !base || !process.env.CHROME_EXECUTABLE_PATH, timeout: 60000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
   try {
@@ -265,7 +267,7 @@ test('错题本切换订正状态后打开详情、关闭和刷新仍保留筛�
     '/api/student/photo-study/batches/draft': null,
   }
   try {
-    for (const width of [1440, 390]) await t.test('宽度 ' + width, async t => {
+    for (const width of [1440, 390].filter(desktopWidth)) await t.test('宽度 ' + width, async t => {
       const page = await browser.newPage()
       try {
         page.setDefaultTimeout(5000)

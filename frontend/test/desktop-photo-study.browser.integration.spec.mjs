@@ -1,3 +1,4 @@
+import { includeMobile } from './desktop-cases.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { mkdirSync, readFileSync } from 'node:fs'
@@ -549,7 +550,7 @@ for (const mode of ['teacher', 'collect']) test(`desktop ${mode} warns at the ba
  } finally { await browser.close() }
 })
 
-test('shared mileage table stays readable in the desktop review and narrow coach', { skip: !base || !chrome, timeout: 25000 }, async () => {
+test('shared mileage table stays readable in the desktop review', { skip: !base || !chrome, timeout: 25000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
  const title = [
@@ -595,6 +596,7 @@ test('shared mileage table stays readable in the desktop review and narrow coach
   assert.deepEqual(await page.$$eval('.desktop-record .title table tbody td', cells => cells.map(cell => cell.textContent.trim())), expected)
   assert.deepEqual(await page.$$eval('.desktop-record .title table thead th', cells => cells.map(cell => cell.textContent.trim())), expectedHeader)
   assert.match(await page.$eval('.desktop-record .title', node => node.textContent), stemOrder)
+  if (!includeMobile) return
   await page.setViewport({ width: 390, height: 850 })
   const returnTo = encodeURIComponent('/student/photo-study?batch=table-batch&candidate=c1')
   await page.goto(base + '/student/photo-study/sessions/' + sessionId + '?returnTo=' + returnTo)

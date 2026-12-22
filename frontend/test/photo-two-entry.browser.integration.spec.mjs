@@ -1,3 +1,4 @@
+import { desktopWidth } from './desktop-cases.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
@@ -916,7 +917,7 @@ const reviewCases = ['teacher', 'collect'].flatMap(mode => {
  const size = { width: mode === 'teacher' ? 760 : 1440, height: 900 }
  return [{ mode, size, incomplete: false }, { mode, size, incomplete: true }, { mode, size, incomplete: true, noEvidence: true }, ...['changed', 'incomplete', 'failed', 'rejected'].map(recheck => ({ mode, size, incomplete: false, recheck }))]
 })
-for (const { mode, size, incomplete, noEvidence, recheck = 'unchanged' } of reviewCases) test(`simple photo review ${mode} ${size.width}x${size.height}${incomplete ? noEvidence ? ' missing model evidence remains blocked' : ' missing material remains blocked' : ''}${recheck !== 'unchanged' ? ` edited recheck ${recheck} cannot infer confirmation` : ''}`, { skip: !base || !chrome, timeout: 30000 }, async () => {
+for (const { mode, size, incomplete, noEvidence, recheck = 'unchanged' } of reviewCases.filter(({ size }) => desktopWidth(size.width))) test(`simple photo review ${mode} ${size.width}x${size.height}${incomplete ? noEvidence ? ' missing model evidence remains blocked' : ' missing material remains blocked' : ''}${recheck !== 'unchanged' ? ` edited recheck ${recheck} cannot infer confirmation` : ''}`, { skip: !base || !chrome, timeout: 30000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
  const sessionId = '11111111-1111-4111-8111-111111111111', calls = [], editedTitle = '分解因式：$x^2 - 6x + 9$ =（ ）'

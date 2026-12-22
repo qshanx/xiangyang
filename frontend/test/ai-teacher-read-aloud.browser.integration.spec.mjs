@@ -1,3 +1,4 @@
+import { desktopWidth, includeMobile } from './desktop-cases.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
@@ -434,7 +435,7 @@ test('AI coach defaults to sentences and lets students explicitly reveal short w
 })
 
 
-test('同一回答的加粗正确，桌面按钮紧凑且手机仍为 44px', { skip: skipReason, timeout: 25_000 }, async () => {
+test('同一回答的加粗正确，按钮高度符合当前视口', { skip: skipReason, timeout: 25_000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
   const layoutReply = [
@@ -451,7 +452,7 @@ test('同一回答的加粗正确，桌面按钮紧凑且手机仍为 44px', { s
   ].join('\n')
   const results = []
   try {
-    for (const width of [1440, 390]) {
+    for (const width of [1440, 390].filter(desktopWidth)) {
       const page = await browser.newPage()
       await page.setViewport({ width, height: width < 769 ? 844 : 900, isMobile: width < 769, hasTouch: width < 769 })
       await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'synthetic-layout-test'))
@@ -481,6 +482,6 @@ test('同一回答的加粗正确，桌面按钮紧凑且手机仍为 44px', { s
   const expected = { bold: ['swam well', '正常加粗'], rawStars: false, headings: 1, listItems: 2, code: '** keep literal**', formula: true }
   assert.deepEqual(results, [
     { ...expected, followup: 36, readAloud: 36 },
-    { ...expected, followup: 44, readAloud: 44 },
+    ...(includeMobile ? [{ ...expected, followup: 44, readAloud: 44 }] : []),
   ])
 })
