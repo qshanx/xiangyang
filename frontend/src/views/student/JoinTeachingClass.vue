@@ -1,9 +1,11 @@
 <template>
   <StudentPageHeader title="加入教学班" description="输入老师分享的邀请码，核对班级后确认加入。">
+    <RouterLink class="back-to-classes" to="/student/my-classes">返回我的教学班</RouterLink>
     <form class="card join-card" @submit.prevent="preview">
       <label for="teaching-class-invite-code">邀请码</label>
       <div class="code-row">
         <el-input
+          ref="inviteInput"
           id="teaching-class-invite-code"
           v-model="entry"
           autocomplete="off"
@@ -44,7 +46,7 @@
 
 <script setup lang="ts">
 import { isAxiosError } from 'axios'
-import { onUnmounted, ref, watch } from 'vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { joinTeachingClassInvite, previewTeachingClassInvite, type TeachingClassInvitation } from '@/api/teaching-class-invite'
 import StudentPageHeader from '@/components/StudentPageHeader.vue'
@@ -58,6 +60,10 @@ import {
 const route = useRoute()
 const router = useRouter()
 const entry = ref(takePendingTeachingClassInvite() ?? '')
+const inviteInput = ref<{ focus(): void }>()
+onMounted(() => {
+  if (window.matchMedia('(min-width: 769px)').matches && !entry.value) inviteInput.value?.focus()
+})
 const invitation = ref<TeachingClassInvitation | null>(null)
 const previewing = ref(false)
 const joining = ref(false)
@@ -153,6 +159,15 @@ async function confirm() {
 </script>
 
 <style scoped>
+.back-to-classes { display: none; }
+@media (min-width: 769px) {
+  .back-to-classes { display: inline-flex; margin-bottom: 16px; color: var(--color-secondary-dark); font-size: 14px; }
+  .card.join-card { color: var(--color-text-primary); border: 1px solid var(--color-border); box-shadow: none; border-radius: 14px; }
+  .join-card .el-button { min-height: 40px; }
+  .join-card :deep(.el-input__wrapper) { min-height: 40px; }
+  .join-card :deep(.el-input__inner) { color: var(--color-text-primary); letter-spacing: .06em; }
+  .class-info dd, .join-card label { color: var(--color-text-primary); }
+}
 .join-card {
   max-width: 600px;
   padding: 24px;

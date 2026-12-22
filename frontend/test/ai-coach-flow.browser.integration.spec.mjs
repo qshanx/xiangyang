@@ -1747,7 +1747,8 @@ test('草稿模块将上传附件与文字保留在所属会话', { skip: skipRe
     await page.waitForSelector('.conv-select[aria-pressed="true"]')
     await page.type('.chat-input', '甲的草稿')
     await page.evaluate(() => {
-      const transfer = new DataTransfer(); transfer.items.add(new File(['a'], 'draft.png', { type: 'image/png' }))
+      const image = document.createElement('canvas').toDataURL().split(',')[1]
+      const transfer = new DataTransfer(); transfer.items.add(new File([Uint8Array.from(atob(image), c => c.charCodeAt(0))], 'draft.png', { type: 'image/png' }))
       const input = document.querySelector('input[type="file"]'); input.files = transfer.files; input.dispatchEvent(new Event('change', { bubbles: true }))
     })
     await page.waitForSelector('.pending-att-item')

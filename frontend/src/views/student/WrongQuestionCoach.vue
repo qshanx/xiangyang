@@ -19,7 +19,7 @@
         <PhotoQuestionStem v-if="!isMobile" class="rich-copy source-title" :text="snapshot.question.title" />
         <div v-else class="rich-copy source-title" v-html="renderRichMarkdown(snapshot.question.title, false, { preserveQuestionNumbers: true })" />
         <div class="source-options"><div v-for="option in sourceHtml.options" :key="option.label"><strong>{{ option.label }}</strong><div class="rich-copy" v-html="option.html" /></div></div>
-        <WrongQuestionSourceImage :key="id" :wrong-question-id="id" :has-source-image="snapshot.question.hasSourceImage" :diagram="snapshot.question.diagram" zoomable @viewer-closed="closeMobileSourceViewer" />
+        <WrongQuestionSourceImage :key="id" :wrong-question-id="id" :has-source-image="snapshot.question.hasSourceImage" :diagram="snapshot.question.diagram" :optimize-upload="optimizeOriginalUpload" zoomable @viewer-closed="closeMobileSourceViewer" />
         <div class="old-answer">我当时的答案<div class="rich-copy" v-html="sourceHtml.answer" /></div>
       </div></details></aside>
       <section class="learning-panel" aria-label="同一教练对话" :inert="mobileSourceOpen">
@@ -138,6 +138,9 @@ const mapUser=computed(()=>snapshot.value?.conversation.messages.find(m=>m.reque
 const mapReply=computed(()=>mapUser.value?snapshot.value?.conversation.messages.filter(m=>m.replyTo===mapUser.value?.id).at(-1):undefined)
 const allVisibleMessages=computed(()=>chat.value.messages.filter(m=>!mapUser.value||m.id!==mapUser.value.id&&m.replyTo!==mapUser.value.id))
 const isMobile=ref(window.innerWidth<=768),mobileHistoryOpen=ref(false)
+// A desktop side panel can be narrow without losing desktop image handling.
+const desktopPointer = window.matchMedia('(hover: hover) and (pointer: fine)').matches
+const optimizeOriginalUpload = computed(() => !isMobile.value || desktopPointer)
 const mobilePractice=computed(()=>isMobile.value&&snapshot.value?.conversation.stage==='practice')
 const practiceStartIndex=computed(()=>{
  const messages=allVisibleMessages.value
@@ -316,7 +319,7 @@ async function closeMobilePanels(){
  mobileStepsOpen.value=false;mobileSourceOpen.value=false;mobileMoreOpen.value=false
  if(trigger){await nextTick();trigger.focus()}
 }
-function closeMobileSourceViewer(){if(isMobile.value&&mobileSourceOpen.value)void closeMobilePanels()}
+function closeMobileSourceViewer(){if(!optimizeOriginalUpload.value&&mobileSourceOpen.value)void closeMobilePanels()}
 function chooseMobileStage(stage:Phase){mobileStepsOpen.value=false;void navigateStage(stage)}
 function sourceKeydown(event:KeyboardEvent){if(!mobileSourceOpen.value||event.key!=='Tab')return;const items=Array.from(sourceElement.value?.querySelectorAll<HTMLElement>('button:not(:disabled),summary,[tabindex="0"]')||[]).filter(el=>el.getClientRects().length);const first=items[0],last=items.at(-1);if(event.shiftKey&&(document.activeElement===first||document.activeElement===sourceElement.value)){event.preventDefault();last?.focus()}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus()}}
 function resizeViewport(){viewportHeight.value=window.visualViewport?.height||window.innerHeight;isMobile.value=window.innerWidth<=768;if(window.innerWidth>768)closeMobilePanels()}

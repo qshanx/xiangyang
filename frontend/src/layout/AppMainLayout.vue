@@ -74,8 +74,14 @@
             <span v-if="switchingRole" id="role-switch-status" class="role-switch-status" role="status" aria-live="polite">正在切换身份，请稍候…</span>
           </label>
           <slot name="topbar-actions" />
-          <span class="user-avatar" :class="'avatar-' + avatarVariant">☀️</span>
-          <span class="user-name">{{ userName }}</span>
+          <StudentAccountMenu v-if="!isMobile && workspaceTheme === 'student' && authStore.activeRole === 'student'">
+            <span class="user-avatar" :class="'avatar-' + avatarVariant" aria-hidden="true">☀️</span>
+            <span class="user-name">{{ userName }}</span>
+          </StudentAccountMenu>
+          <template v-else>
+            <span class="user-avatar" :class="'avatar-' + avatarVariant">☀️</span>
+            <span class="user-name">{{ userName }}</span>
+          </template>
           <span class="user-divider"></span>
           <button class="logout-btn" @click="handleLogout">退出</button>
         </div>
@@ -109,6 +115,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, useId, watch } from 'vue'
 import { accountActionsKey } from './account-actions'
+import StudentAccountMenu from './StudentAccountMenu.vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { teacherWorkspaceV2Enabled } from '@/config/teacher-workspace'

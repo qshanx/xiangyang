@@ -6,6 +6,12 @@
 - #477 错题回顾专项：在同一候选准备上述构建后，运行 `bash scripts/run-coach-card-wrongbook.sh scheduled-review`。用三个合成错题、Asia/Shanghai 可控日期验证原题订正、提前回顾、第 3/7 天提醒、合并逾期、判分不确定及答错重排，结果保存截图、录屏和 JSON。
 - #683 主动复盘专项：用同一候选构建两端后运行 `bash scripts/run-coach-card-wrongbook.sh active-reflection`。覆盖三段时间切换、旧题今天再错、只读题面、答对和待确认回读、到期状态同步及重复提交。生成截图、录屏和机器可读结果。
 
+## 学生电脑端入口和操作
+
+- `bash scripts/local-ci.sh --check-browser-file frontend/test/student-teaching-class.browser.integration.spec.mjs` 核对首页与学习教练右上角头像菜单、键盘开合、教学班和个人中心入口、邀请码预览与确认、退出后的任务接续和重试。相同入口下的 `student-style-theme.browser.integration.spec.mjs` 检查蓝色默认和显式偏好。
+- `bash scripts/local-ci.sh --check-browser-file frontend/test/ai-coach-desktop-first.browser.integration.spec.mjs` 核对普通教练恢复顺序、选句追问、草稿隔离、大图优化、取消和重试。浏览器使用合成接口，不代表真实模型回复质量。
+- `wrong-question-stream.browser.integration.spec.mjs` 检查电脑宽窗口及窄窗口展开原题后的大图补传，覆盖放大后继续确认、失败重试与刷新回读。宽度不超过 768 像素的侧栏复现用例按视口规则保留暂停。用 `bash scripts/local-ci.sh --check desktop-browser-postgres` 核对隔离 Nest 与 PostgreSQL 的图片读回、刷新和学习状态，服务端仍执行原有图片上限。
+
 ## 教学班共享邀请码（#505）
 
 - `backend/test/teaching-class-invite.postgres.integration.spec.ts` 由后端 CI 在独立 `teaching_class_invite_test` PostgreSQL 中执行真实 Nest 与 JWT 路径，覆盖教师本人读码、跨年级共享、预览无写入、并发成员去重、LearningAccess 名单和预览后邀请码停用或班级归档。邀请码迁移也随现有拍题升级脚本做整链 schema 对照。
