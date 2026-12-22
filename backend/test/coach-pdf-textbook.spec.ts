@@ -1033,6 +1033,40 @@ test('the first reader raster preserves the original pixels and is reused on reo
   t.diagnostic('reader-raster-ms ' + JSON.stringify({ original: t1 - t0, reader: t2 - t1, display: t3 - t2, reopen: t4 - t3 }))
 })
 
+test('a refreshed reader reuses the encoding decision when line art is smaller as PNG', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'coach-line-art-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const filePath = join(dir, 'line-art.pdf')
+  const doc = await PDFDocument.create()
+  const width = 1200, height = 1800
+  const pixels = Buffer.alloc(width * height, 255)
+  // Sparse, high-contrast print is expensive for JPEG and compresses well as PNG.
+  let seed = 42
+  for (let i = 0; i < pixels.length; i++) {
+    seed = Math.imul(seed, 1664525) + 1013904223 | 0
+    if ((seed >>> 24) < 8) pixels[i] = 0
+  }
+  const drawing = await doc.embedPng(await sharp(pixels, { raw: { width, height, channels: 1 } }).png().toBuffer())
+  doc.addPage([width, height]).drawImage(drawing, { width, height })
+  const bytes = await doc.save()
+  await writeFile(filePath, bytes)
+  const fileHash = createHash('sha256').update(bytes).digest('hex')
+  const book = { filePath, fileHash, fileName: '合成图册', fileSizeBytes: bytes.length }
+  const open = (student: number) => verifiedBookPdf(student, 'book-7-2-' + fileHash, book)
+  const jpeg = t.mock.method(Object.getPrototypeOf(sharp()) as sharp.Sharp, 'jpeg')
+  const first = await pdfDisplayPage(await open(3), 1, 'jpeg')
+  assert.equal(first.format, undefined)
+  assert.ok(first.image.length >= 128 * 1024)
+  assert.equal(jpeg.mock.callCount(), 1)
+  const start = performance.now()
+  const second = await pdfDisplayPage(await open(3), 1, 'jpeg')
+  t.diagnostic('line art reopen ms ' + (performance.now() - start).toFixed(1) + ', JPEG encodes ' + jpeg.mock.callCount())
+  assert.ok(first.image === second.image)
+  assert.equal(jpeg.mock.callCount(), 1, 'a page that stayed lossless must not be transcoded on every revisit')
+  assert.ok((await pdfDisplayPage(await open(7), 1, 'jpeg')).image !== first.image)
+  assert.equal(jpeg.mock.callCount(), 2, 'a different reader does not share the decision')
+})
+
 test('a long reading pause keeps immutable page work warm but still checks the file and the reader', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'coach-reading-pause-'))
   t.after(() => rm(dir, { recursive: true, force: true }))

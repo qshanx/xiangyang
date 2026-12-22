@@ -275,11 +275,13 @@ export function readingTool(questions: readonly string[], previous?: ReadingSour
     const text = readingProse(value.text, current, previous)
     if (!text) return { error: 'unverified_explanation',
       message: '请保留原意，用自然语言重新说明。本题的数值记在 text，上题的数值只能记在已提供的 previous。不要在读题时写算式、答案或控制标记。' }
-    const earlier = previous && readingProse(value.previous, previous)
-    // Preserve the coach's order. A recap can follow the key idea as well
-    // as precede it, but its numbers are still checked against its own source.
-    const order = Object.keys(value)
-    const parts = order.indexOf('previous') < order.indexOf('text') ? [earlier, text] : [text, earlier]
+    // Optional context follows the model's order. Check each passage against
+    // its own exercise without relaxing the quantities allowed in the opening.
+    const parts = Object.keys(value).map(field => {
+      if (field === 'text') return text
+      if (field === 'detail') return readingProse(value.detail, current, previous)
+      if (field === 'previous' && previous) return readingProse(value.previous, previous)
+    })
     return { current, text, prose: parts.filter(Boolean).join('\n\n') }
   }
   const previousField = previous ? { previous: {
@@ -289,13 +291,14 @@ export function readingTool(questions: readonly string[], previous?: ReadingSour
   } } : {}
   return {
     ...COACH_GUIDE_TOOL,
-    description: '读题或联系上题。题面会自动附上，先用一两句简明的话讲清关键点，不代算、不揭晓结论。留给学生的小问题单放在最后的 nextStep。',
+    description: '读题或联系上题。先选 source，再写一句能单独读懂的 text。具体条件放在 detail。原题自动附上，不代算、不揭晓结论。',
     parameters: { type: 'object', additionalProperties: false, required: ['source', 'text'],
       properties: {
         source: { type: 'string', enum: [...sources.keys(), '待确认'], description: '按当前材料的题型和印刷题号选题，不按顺序猜。' },
         text: { type: 'string', minLength: 1, maxLength: 900,
-          description: '读题讲清已知和任务。问联系时，讲清共同的判断依据和本题具体变化。只用本题的数值，别重复题干。'
-            + (previous ? '涉及上题数值时单放在 previous。' : '') },
+          description: '一句短而完整的讲解。读题点明已知和任务，问联系就直接讲清共同的判断方法。省去开场白和条件清单。' },
+        detail: { type: 'string', maxLength: 900,
+          description: '用自己的话补充本题的具体条件，联系上题时说明变化。只用本题的数值，不重复首句。' },
         ...previousField,
         nextStep: { type: 'string', maxLength: 900, description: '最后单独留一个学生能自己试的小问题，不在正文里重复提问。' },
       },
@@ -303,13 +306,14 @@ export function readingTool(questions: readonly string[], previous?: ReadingSour
     // Never parse a fragment of prose. The next field marks a completed
     // explanation; all other shapes can wait for the normal final validation.
     opening(raw: string): ReadingOpening | undefined {
-      const end = /,\s*"nextStep"\s*:\s*"/u.exec(raw) ?? /,\s*"previous"\s*:\s*"/u.exec(raw)
-      if (!end) return
-      let fields: Record<string, unknown>
-      try { fields = JSON.parse(raw.slice(0, end.index) + '}') } catch { return }
-      if (!fields || typeof fields.text !== 'string') return
-      const result = explanation(fields)
-      if (result.current) return { source: result.current.source, text: result.text, prose: result.prose }
+      for (const end of raw.matchAll(/,\s*"(?:detail|previous|nextStep)"\s*:\s*"/gu)) {
+        let fields: Record<string, unknown>
+        try { fields = JSON.parse(raw.slice(0, end.index) + '}') } catch { return }
+        if (typeof fields?.text !== 'string' || typeof fields.source !== 'string') continue
+        const result = explanation(fields)
+        if (result.current) return { source: result.current.source, text: result.text, prose: result.prose }
+        return
+      }
     },
     render(value: Record<string, unknown>, opening?: ReadingOpening) {
       const result = explanation(value)

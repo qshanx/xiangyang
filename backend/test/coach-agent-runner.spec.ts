@@ -211,6 +211,46 @@ test('the learner can read a checked explanation while the model is still writin
   }
 })
 
+test('a checked idea can reach the student before the coach starts describing the changed conditions', async () => {
+  const questions = ['随堂练习\n4. 三角形的两边长分别为 9 和 4，第三边能取 5 吗？能取 13 吗？']
+  const previous = { source: '例9', page: 23, stem: '木条长 7 厘米和 11 厘米，再拿 3 厘米或 18 厘米的木条能围成三角形吗？' }
+  const text = '两题都要把每组中较短的两边相加，看能否超过这一组的最长边。'
+  const detail = '现在两边是 9 和 4。第三边换成 5 或 13 后，最长边也可能变。'
+  const nextStep = '先看第三边取 5 的情况，哪条最长？'
+  const args = JSON.stringify({ source: '练习4', text, detail, nextStep })
+  let output = '', opened = 0, complete = false, calls = 0
+  async function* stream() {
+    calls++
+    const start = args.indexOf(detail)
+    yield { model: 'synthetic-v1', content: '', toolCallDeltas: [{ index: 0, id: 'read', function: {
+      name: 'guide_problem', arguments: args.slice(0, start),
+    } }] }
+    assert.equal(output, text, 'the comparison principle is already a complete teaching point')
+    assert.equal(opened, 1)
+    yield { model: 'synthetic-v1', content: '', toolCallDeltas: [{ index: 0, function: { arguments: args.slice(start) } }] }
+    yield { model: 'synthetic-v1', content: '', finishReason: 'tool_calls' }
+  }
+  for await (const e of new CoachAgentRunner({ stream, complete: async () => assert.fail() }).run({
+    ...input(async () => assert.fail('no extra lookup')),
+    messages: [{ role: 'assistant', content: previous.stem }, { role: 'user', content: '这两道题怎么串起来理解？' }],
+    problemStep: () => ({ questions, previous, page: 24, onOpening: () => { opened++ } }),
+  })) {
+    if (e.type === 'text_delta') output += e.text
+    if (e.type === 'completed') {
+      complete = true
+      assert.equal(e.content, output)
+    }
+  }
+  assert.ok(complete)
+  assert.deepEqual(output.split('\n\n'), [text, detail, '“三角形的两边长分别为 9 和 4，第三边能取 5 吗？能取 13 吗？”', nextStep])
+  assert.equal(calls, 1)
+  const guide = readingTool(questions, previous, undefined, 24)
+  for (const invalid of ['这一次是 7 厘米。', '看第23页练习4。', '9 + 4 = 13。', '[AI_COACH_QUESTION]']) {
+    const result = guide.render({ source: '练习4', text, detail: invalid, nextStep })
+    assert.equal(result, [text, '“三角形的两边长分别为 9 和 4，第三边能取 5 吗？能取 13 吗？”', nextStep].join('\n\n'))
+  }
+})
+
 test('a streamed guide never exposes an unchecked source, unfinished claim, raw arguments or a later conflicting selection', async () => {
   const questions = ['例 7 一张车票 8 元。买 4 张要付多少元？', '例 8 一本书 10 元。买 4 本要付多少元？']
   const text = '这道题在问买车票一共要付多少钱。'

@@ -170,7 +170,7 @@ export function pdfTarget(url: string) {
 // Each request still resolves and authorizes the source. Keep hot rasters private
 // to the same learner and file revision; never persist the rendered pages.
 type DisplayEncoding = 'webp' | 'jpeg'
-type PagePixels = { image: Buffer; layer?: string; format?: DisplayEncoding }
+type PagePixels = { image: Buffer; layer?: string; format?: DisplayEncoding; preferOriginal?: Set<DisplayEncoding> }
 const recentPages = new Map<string, { pixels: PagePixels; until: number; bytes: number }>()
 const rendering = new Map<string, Promise<PagePixels>>()
 const maxRasterBytes = 24 * 1024 * 1024
@@ -212,7 +212,7 @@ async function pagePixels(pdf: CoachPdf, page: number, box: number[] | undefined
 }
 
 async function previewPage(pdf: CoachPdf, page: number, display?: (rgb: sharp.Sharp) => void) {
-  const result = await pagePixels(pdf, page, undefined, 'preview', async () => {
+  return pagePixels(pdf, page, undefined, 'preview', async () => {
     try {
       const rgb = await renderPdfPageRgb(pdf.filePath, page)
       display?.(rgb.clone())
@@ -221,11 +221,10 @@ async function previewPage(pdf: CoachPdf, page: number, display?: (rgb: sharp.Sh
       throw new ServiceUnavailableException('无法生成这一页，请重试或更换 PDF。')
     }
   })
-  return result.image
 }
 
-export function pdfPage(pdf: CoachPdf, page: number) {
-  return previewPage(pdf, page)
+export async function pdfPage(pdf: CoachPdf, page: number) {
+  return (await previewPage(pdf, page)).image
 }
 
 // The same immutable page or crop can be used for multiple follow-ups. Authorization happens on every turn.
@@ -239,11 +238,18 @@ export async function pdfDisplayPage(pdf: CoachPdf, page: number, format: 'png' 
       ? image.jpeg({ quality: 90, chromaSubsampling: '4:4:4' })
       : image.webp({ quality: 92, effort: 2, smartSubsample: true })).toBuffer().catch(() => undefined)
     let display: ReturnType<typeof encode> | undefined
-    const png = await previewPage(pdf, page, rgb => { display = encode(rgb) })
-    if (png.length < 128 * 1024) return { image: png }
+    const preview = await previewPage(pdf, page, rgb => { display = encode(rgb) })
+    const png = preview.image
+    if (png.length < 128 * 1024 || preview.preferOriginal?.has(format)) return { image: png }
     // A simultaneous crop or an earlier PNG request may already own the render.
     const encoded = await (display ?? encode(sharp(png)))
-    return encoded && encoded.length < png.length ? { image: encoded, format } : { image: png }
+    if (!encoded) return { image: png }
+    if (encoded.length < png.length) return { image: encoded, format }
+    // The size comparison lives exactly as long as this reader's lossless page.
+    // A different codec gets its own comparison. Never remember encoder errors.
+    preview.preferOriginal ??= new Set()
+    preview.preferOriginal.add(format)
+    return { image: png }
   })
 }
 
