@@ -30,7 +30,7 @@
               {{ startingItemRef === plan.mainItem.itemRef ? '正在进入…' : (plan.mainItem.sourceType === 'teacher_assignment' ? '进入任务' : '开始建议') }}
             </button>
             <router-link v-else-if="planStatus === 'loaded'" class="button-primary" to="/student/courses">查看课程</router-link>
-            <button type="button" class="button-secondary" @click="openLearningHub">进入学习</button>
+            <button type="button" class="button-secondary" @click="openLearningHub"><span class="desktop-hub-label">其他学习方式</span><span class="original-hub-label">进入学习</span></button>
           </div>
         </article>
 
@@ -43,7 +43,7 @@
             <button type="button" class="module-cell module-cell-action" :disabled="wrongStatus !== 'loaded'" @click="openWrongHub">
               <span class="module-cell-body">
                 <span class="module-label">待订正</span>
-                <span v-if="wrongStatus === 'loaded'" class="module-numrow"><span class="module-num">{{ pendingWrongCount }}</span><span class="module-unit">题</span></span>
+                <span v-if="wrongStatus === 'loaded'" class="module-numrow"><span class="module-num" :class="{ 'empty-count': !pendingWrongCount }">{{ pendingWrongCount }}</span><span class="module-unit">题</span></span>
                 <span v-else class="module-state">{{ wrongStatus === 'failed' ? '暂时无法读取' : '读取中…' }}</span>
               </span>
               <svg class="module-chev" viewBox="0 0 14 14" width="14" height="14" fill="none" aria-hidden="true"><path d="M5 2.5L9.5 7L5 11.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -69,7 +69,7 @@
             <button type="button" class="module-cell module-cell-action" :disabled="vocabularyStatus !== 'loaded'" @click="openWordsHub">
               <span class="module-cell-body">
                 <span class="module-label">待复习</span>
-                <span v-if="vocabularyStatus === 'loaded'" class="module-numrow"><span class="module-num">{{ vocabularyDueCount }}</span><span class="module-unit">个</span></span>
+                <span v-if="vocabularyStatus === 'loaded'" class="module-numrow"><span class="module-num" :class="{ 'empty-count': !vocabularyDueCount }">{{ vocabularyDueCount }}</span><span class="module-unit">个</span></span>
                 <span v-else class="module-state">{{ vocabularyStatus === 'failed' ? '暂时无法读取' : '读取中…' }}</span>
               </span>
               <svg class="module-chev" viewBox="0 0 14 14" width="14" height="14" fill="none" aria-hidden="true"><path d="M5 2.5L9.5 7L5 11.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -307,6 +307,20 @@ button:focus-visible,a:focus-visible,select:focus-visible { outline:3px solid va
 .module-numrow { display:flex; align-items:baseline; gap:4px; margin-top:4px; font-variant-numeric:tabular-nums; }
 .module-num { color:var(--color-primary-dark); font-size:31px; font-weight:780; letter-spacing:-.065em; line-height:1.05; }
 .module-num-muted { color:var(--color-text-secondary); }
+.desktop-hub-label { display:none; }
+@media (min-width:769px) {
+  .original-hub-label { display:none; }
+  .desktop-hub-label { display:inline; }
+  .module-num.empty-count { color:var(--color-text-secondary); font-weight:600; }
+  .today-learning .overview-head { align-items:center; justify-content:start; gap:22px; }
+  .today-learning .overview-head h2 { font-size:clamp(30px, 2.6vw, 38px); letter-spacing:-.025em; }
+  .today-learning .today-time { min-width:0; display:flex; align-items:baseline; gap:8px; padding:2px 0 2px 22px; }
+  .today-learning .today-time strong { font-size:21px; letter-spacing:normal; }
+  .today-learning .refresh-arrangements { margin-left:auto; }
+  .today-learning .course-kicker { color:var(--color-secondary-dark); }
+  .today-learning .module-head { padding-top:18px; }
+  .today-learning .module-cell:focus-visible { outline:2px solid var(--color-secondary); outline-offset:-3px; border-radius:10px; }
+}
 .module-unit { color:var(--color-text-secondary); font-size:14px; font-weight:650; }
 .module-state { display:block; margin-top:4px; color:var(--color-text-secondary); font-size:14px; font-weight:650; }
 .module-chev { flex:none; margin-right:2px; color:var(--color-text-secondary); }

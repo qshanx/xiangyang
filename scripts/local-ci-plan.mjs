@@ -429,7 +429,7 @@ function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles, integratio
   const businessModule = moduleComponent(file)
   if (businessModule) return [businessModule]
   if (/^frontend\/public\/learning-media\/english-unit1\/v[1-9]\d*\/(?:u1-\d{2}-[a-f0-9]{8}\.(?:mp4|vtt|jpg)|media-manifest\.json)$/.test(file)) return ['frontend']
-  if (/^frontend\/(src\/|test\/)/.test(file)) return ['frontend']
+  if (file === 'frontend/index.html' || /^frontend\/(src\/|test\/)/.test(file)) return ['frontend']
   if (/^backend\/(src\/|test\/)/.test(file)) return ['backend']
   if (file === 'backend/scripts/ocr-page-images.swift') return ['backend', 'ocr']
   if (/^ocr-service\/(Dockerfile|photo-layout\.js|photo-layout\.schema\.json)$/.test(file)) return ['ocr']
