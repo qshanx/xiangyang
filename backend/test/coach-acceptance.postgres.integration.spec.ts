@@ -19,6 +19,8 @@ import { LEGACY_STUDENT_PROFILE_COMPATIBILITY } from '../src/identity-self-accou
 import { CONTENT_CATALOG, INTERVENTION, LEARNING_PROJECTION, LEARNING_UNIT, TUTOR_QUALITY_FEEDBACK } from '../src/learning-core/public/v1'
 import { SourceFileTicketService } from '../src/student/source-file-ticket.service'
 import { StudentChatSessionService } from '../src/student/student-chat-session.service'
+import { StudentCoachImageController } from '../src/student/student-coach-image.controller'
+import { StudentCoachImageService } from '../src/student/student-coach-image.service'
 import { StudentReadAloudService } from '../src/student/student-read-aloud.service'
 import { StudentController } from '../src/student/student.controller'
 import { StudentService } from '../src/student/student.service'
@@ -74,8 +76,8 @@ test('03C acceptance | authenticated one-time slots, verified credit, atomic CAS
       })
     })
   @Module({
-    controllers: [CoachAcceptanceController, StudentController], imports: [PassportModule.register({ defaultStrategy: 'jwt' })],
-    providers: [JwtStrategy, { provide: APP_GUARD, useClass: JwtAuthGuard }, { provide: APP_GUARD, useClass: ActiveRoleGuard },
+    controllers: [CoachAcceptanceController, StudentController, StudentCoachImageController], imports: [PassportModule.register({ defaultStrategy: 'jwt' })],
+    providers: [JwtStrategy, StudentCoachImageService, { provide: APP_GUARD, useClass: JwtAuthGuard }, { provide: APP_GUARD, useClass: ActiveRoleGuard },
       ...[AiRouterService, CONTENT_CATALOG, IDENTITY_SELF_ACCOUNT, INTERVENTION, LEARNING_PROJECTION, LEARNING_UNIT,
         LEGACY_STUDENT_PROFILE_COMPATIBILITY, TUTOR_QUALITY_FEEDBACK, SourceFileTicketService, StudentChatSessionService,
         StudentReadAloudService, StudentService].map(provide => ({ provide, useValue: {} })),
@@ -473,13 +475,13 @@ test('03C acceptance | authenticated one-time slots, verified credit, atomic CAS
         assert.equal((await inspect()).json.ready, false)
         assert.equal(await readIllustration(db, a.id, ref), undefined)
         assert.equal((await stop()).json.state, 'revoked')
-        await collected.test('显式全员授权按北京时间共享两个教练的配图名额，已收录路径、刷新及撤回互不越权', async () => {
+        await collected.test('全员配图超过原个人和全站日限额仍可用，双教练跨日、防重和撤回有效', async () => {
           now++ // The previous trial was revoked before this policy was enabled.
           const endpoint = '/illustration/daily'
           const enable = (enabled: boolean) => call(endpoint, { enabled }, token(a))
           const status = async (student = a) => (await call(endpoint, undefined, student.token)).json
           const plainStudent = await createUser('student', '-ordinary')
-          const active = { enabled: true, learning: true, wrong: true, perStudent: 2, perSite: 64, available: true }
+          const active = { enabled: true, learning: true, wrong: true, perStudent: null, perSite: null, available: true }
           const off = { ...active, learning: false, wrong: false, enabled: false, available: false }
           assert.deepEqual(await status(), off)
           assert.equal((await call(endpoint, { enabled: true })).status, 403)
@@ -525,10 +527,26 @@ test('03C acceptance | authenticated one-time slots, verified credit, atomic CAS
           assert.equal(await prepareIllustration(db, { ...owner, userId: b.id }), undefined)
           assert.equal(await prepareIllustration(db, { ...owner, modelId: model.id + 1 }), undefined)
           assert.equal(await prepareIllustration(db, { ...owner, routes: [route, route] }), undefined)
+          // Existing records from the capped release fill both limits before either coach is used.
+          const day = new Date('2026-12-22T00:00:00Z')
+          await db.coachIllustrationRequest.createMany({ data: Array.from({ length: 64 }, (_, i) => ({
+            reference: 'synthetic-' + i, userId: i < 2 ? a.id : 1_000_000 + i, usageDate: day,
+            siteSlot: i + 1, userSlot: i === 1 ? 2 : 1,
+          })) })
+          assert.deepEqual(await status(), active)
           const start = requests.length
+          const getImage = async (user: typeof a, key: string) => fetch(await app.getUrl() + '/api/student/coach-illustrations/' + key,
+            { headers: { Authorization: 'Bearer ' + user.token } })
           const image = async (user: typeof a, key: string) => {
             for (let i = 0; i < 100; i++) {
-              if (Buffer.isBuffer(await readIllustration(db, user.id, key))) return
+              const response = await getImage(user, key)
+              if (response.status === 200) {
+                assert.match(response.headers.get('content-type') ?? '', /^image\/png/)
+                assert.match(response.headers.get('cache-control') ?? '', /private, no-store/)
+                assert.equal(Buffer.from(await response.arrayBuffer()).toString('hex', 0, 8), '89504e470d0a1a0a')
+                return
+              }
+              assert.equal(response.status, 202)
               await new Promise(resolve => setTimeout(resolve, 20))
             }
             assert.fail('saved image did not become readable')
@@ -566,10 +584,10 @@ test('03C acceptance | authenticated one-time slots, verified credit, atomic CAS
           assert.equal((message.agentState as any).ui.illustrationRequestedAt, undefined)
           await image(a, learningRef)
           assert.equal(requests.length, start + 2)
-          assert.equal(await readIllustration(db, b.id, learningRef), undefined)
-          assert.equal(await prepareIllustration(db, { ...owner, turn: 55 }), undefined)
-          assert.equal(await prepareIllustration(db, { ...wrongOwner, turn: 56, photoStudyOrigin: true }), undefined)
-          assert.deepEqual(await status(), { ...active, available: false })
+          assert.equal((await getImage(b, learningRef)).status, 404)
+          assert.equal(await db.coachIllustrationRequest.count({ where: { usageDate: day, userId: a.id } }), 4)
+          assert.equal(await db.coachIllustrationRequest.count({ where: { usageDate: day } }), 66)
+          assert.deepEqual(await status(), active)
           assert.deepEqual(await status(plainStudent), active)
           await image(a, learningRef)
           await image(a, wrongRef)
@@ -593,39 +611,34 @@ test('03C acceptance | authenticated one-time slots, verified credit, atomic CAS
           await closeDuringPreflight()
           funded = false
           assert.deepEqual((await enable(false)).json, off)
-          assert.equal(await readIllustration(db, a.id, learningRef), undefined)
+          assert.equal((await getImage(a, learningRef)).status, 404)
           funded = true
           await enable(true)
           await stale.start(subject)
           assert.equal(await readIllustration(db, plainStudent.id, stale.reference), undefined)
           assert.equal(requests.length, start + 2)
-          assert.equal((await status()).available, false)
+          assert.deepEqual(await status(), active)
           const concurrent = await Promise.all([61, 62, 63, 64].map(i => prepare(plainStudent, i)))
           await Promise.all(concurrent.flatMap(job => [job.start(subject), job.start(subject)]))
-          assert.equal(requests.length, start + 4)
-          assert.equal((await status(plainStudent)).available, false)
-          const day = new Date('2026-12-22T00:00:00Z')
-          assert.equal(await db.coachIllustrationRequest.count({ where: { usageDate: day } }), 4)
-          // Seed the rest of the shared budget up to one available site slot.
-          await db.coachIllustrationRequest.createMany({ data: Array.from({ length: 59 }, (_, i) => ({
-            reference: 'synthetic-' + i, userId: 1_000_000 + i, usageDate: day, siteSlot: 5 + i, userSlot: 1,
-          })) })
+          assert.equal(requests.length, start + 6)
+          for (const job of concurrent) await image(plainStudent, job.reference)
+          assert.deepEqual(await status(plainStudent), active)
+          assert.equal(await db.coachIllustrationRequest.count({ where: { usageDate: day, userId: plainStudent.id } }), 4)
           const c = await createUser('student', '-last')
           const last = await Promise.all([prepare(b, 70), prepare(c, 71)])
           rejectImage = true
           await Promise.all(last.map(job => job.start(subject)))
           rejectImage = false
           await Promise.all(last.map(job => job.start(subject)))
-          assert.equal(requests.length, start + 5)
-          assert.equal(await db.coachIllustrationRequest.count({ where: { usageDate: day } }), 64)
-          assert.equal((await status(c)).available, false)
+          assert.equal(requests.length, start + 8)
+          assert.equal(await db.coachIllustrationRequest.count({ where: { usageDate: day } }), 72)
+          assert.deepEqual(await status(c), active)
           await image(a, learningRef)
           now = Date.parse('2026-12-22T15:59:59.999Z')
-          assert.equal((await status(a)).available, false)
+          const tomorrow = await prepare(a, 80)
           now++
           assert.deepEqual(await status(), active)
           assert.deepEqual(await status(c), active)
-          const tomorrow = await prepare(a, 80)
           now += 120_001 // A long answer must not consume the image transfer window.
           late = true
           pause = new Promise<void>(resolve => { releaseImage = resolve })
@@ -636,7 +649,11 @@ test('03C acceptance | authenticated one-time slots, verified credit, atomic CAS
             assert.equal(await readIllustration(db, a.id, tomorrow.reference), 'pending')
           } finally { releaseImage() }
           await dispatch
-          assert.equal(requests.length, start + 6)
+          assert.equal(requests.length, start + 9)
+          const midnight = await db.coachIllustrationRequest.findUniqueOrThrow({ where: { reference: tomorrow.reference } })
+          assert.equal(midnight.usageDate.toISOString(), '2026-12-23T00:00:00.000Z')
+          assert.equal(midnight.siteSlot, null)
+          assert.equal(midnight.userSlot, null)
           await image(a, learningRef)
           await image(a, tomorrow.reference)
           process.env.COACH_COMPONENTS_V1_VERIFIED_ROUTES = 'agent:coach-deepseek:deepseek-flash:' + 'c'.repeat(64)
@@ -644,7 +661,7 @@ test('03C acceptance | authenticated one-time slots, verified credit, atomic CAS
           assert.equal(await prepareIllustration(db, { ...owner, turn: 81 }), undefined)
           assert.equal(await readIllustration(db, a.id, tomorrow.reference), undefined)
           assert.deepEqual((await enable(false)).json, off)
-          assert.equal(requests.length, start + 6)
+          assert.equal(requests.length, start + 9)
         })
       })
     })
