@@ -470,6 +470,13 @@ test('shared, schema and dependency changes select components; unknown paths blo
   assert.equal(classify(['frontend/src/App.vue', 'backend/src/tokens/tokens.service.ts']), 'partial')
 })
 
+test('the Vite HTML entry requires frontend checks and leaves adjacent unknown files blocked', () => {
+  assert.equal(classify(['frontend/index.html']), 'frontend')
+  assert.equal(classify(['frontend/index.html', 'backend/src/main.ts']), 'partial')
+  assert.equal(classify(['frontend/index.html', 'scripts/local-ci-plan.mjs']), 'partial')
+  assert.equal(classify(['frontend/index.html', 'frontend/preview.html']), 'full')
+})
+
 test('frontend archive release and its regression test select config without exempting adjacent deployment files', () => {
   assert.equal(classify(['deploy/scripts/deploy-domestic-frontend.sh', 'deploy/scripts/frontend-build-context.spec.mjs']), 'config')
   assert.equal(classify(['deploy/scripts/deploy-domestic-frontend.sh', 'backend/prisma/schema.prisma']), 'partial')

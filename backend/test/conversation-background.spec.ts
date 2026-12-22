@@ -1,7 +1,8 @@
 import 'reflect-metadata'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
-import { RetrievalService } from '../src/rag/retrieval.service'
+import { RetrievalService, type ConversationExcerpt } from '../src/rag/retrieval.service'
+import { buildConversationPrompt } from '../src/rag/conversation-context'
 
 function fixture(fail = false) {
   const prisma: any = {
@@ -64,6 +65,65 @@ test('长资料有总预算且明确节选，不能冒充完整阅读', async ()
   for (const id of [11, 12, 13]) assert.ok(result.includes(`库${id}`))
   assert.match(result, /正文节选（非全文）/)
   assert.doesNotMatch(result, /已解析正文全部片段/)
+})
+
+test('同版本结构化教材只在相关资料展示匹配到的正文，目录和不同正文继续保留', async () => {
+  const service = fixture()
+  const db = (service as any).prisma
+  db.knowledgeDocument.findMany = async () => [{ id: 11, fileName: '合成教材.pdf', _count: { chunks: 9 } }]
+  db.documentVersionChunk = { findMany: async () => [{ content: '当前匹配原文' }, { content: '其余背景' }] }
+  ;(service as any).outlineService.getOutline = async () => [{ chapterLabel: '第一章', chapterTitle: '教材目录' }]
+  const edition = new Map([[11, { versionId: 27, chunkCount: 9, knowledgeBaseId: 6, fileName: '合成教材.pdf',
+    fileHash: 'a'.repeat(64), parserVersion: 'codex-structured-textbook-rag/v3', fileType: 'pdf', embeddingGenerationId: null }]])
+  const row = { chunkId: 45, documentId: 11, documentVersionId: 27, fileName: '合成教材.pdf', knowledgeBaseId: 6, score: 1, content: '当前匹配原文' }
+  const excerpts: ConversationExcerpt[] = []
+  const background = await service.readConversationBackground([6], edition, '讲解等式', excerpts)
+  assert.match(background, /当前匹配原文[\s\S]+其余背景/)
+  const project = (chunks: typeof row[], body = chunks.map(hit => hit.content).join('\n')) =>
+    buildConversationPrompt(body, { conversationBackground: background }, { chunks, excerpts })
+  const prompt = project([row])
+  const result = prompt.split('【本轮相关资料】')[0]
+  assert.match(result, /第一章 教材目录/)
+  assert.match(result, /其余背景/)
+  assert.doesNotMatch(result, /当前匹配原文|已解析正文全部片段/)
+  assert.equal(prompt.split('当前匹配原文').length, 2)
+  const full = project([row, { ...row, chunkId: 46, content: '其余背景' }])
+  assert.match(full, /第一章 教材目录/)
+  assert.doesNotMatch(full.split('【本轮相关资料】')[0], /当前匹配原文|其余背景|正文节选（非全文）：/)
+  assert.match(full.split('【本轮相关资料】')[1], /当前匹配原文[\s\S]+其余背景/)
+  assert.match(project([row], '当前匹配').split('【本轮相关资料】')[0], /当前匹配原文/)
+  for (const selected of [[], [{ ...row, documentVersionId: 28 }], [{ ...row, documentId: 12 }], [{ ...row, knowledgeBaseId: 7 }]]) {
+    assert.match(project(selected).split('【本轮相关资料】')[0], /当前匹配原文/)
+  }
+})
+
+test('工具教练选单本已就绪 PDF 可直接对话，不预读正文，主动查书才读取', async () => {
+  for (const parserVersion of ['textbook-pdf-pages/v1', 'codex-structured-textbook-rag/v3']) {
+    const service = fixture()
+    const document = { parserVersion, versionId: 8, fileName: '练习册.pdf', fileType: 'pdf',
+      knowledgeBaseId: 11, fileHash: 'b'.repeat(64), chunkCount: 1 }
+    let backgrounds = 0, searches = 0
+    const pageReads: unknown[] = []
+    ;(service as any).prisma.documentVersionContent = { findMany: async (args: unknown) => { pageReads.push(args); return [] } }
+    Object.assign(service, {
+      captureSnapshot: async () => new Map([[1, document]]),
+      readConversationBackground: async () => { backgrounds++; return '教材背景' },
+      retrieve: async () => { searches++; return [] },
+    })
+    const chat = await service.readConversationContext('我是在反驳他的说法。', [11], [], [], true, { mode: 'available' })
+    assert.equal(chat.onDemand, true)
+    assert.equal(chat.bookName, document.fileName)
+    assert.doesNotMatch(chat.background, /练习册\.pdf/)
+    assert.equal(chat.articleNotice, undefined)
+    const prompt = buildConversationPrompt('', { conversationBackground: chat.background }, chat)
+    assert.match(prompt, /search_learning_material/)
+    assert.doesNotMatch(prompt, /本轮没有匹配片段/)
+    assert.deepEqual([backgrounds, searches, pageReads.length], [0, 0, 0])
+    const lookup = await service.readConversationContext('找一下练习', [11], [], [], true, { mode: 'lookup' })
+    assert.ok(!lookup.onDemand)
+    assert.equal(searches, 1)
+    if (parserVersion === 'textbook-pdf-pages/v1') assert.match(lookup.articleNotice || '', /没有找到/)
+  }
 })
 
 test('空授权范围不读取任何知识库', async () => {

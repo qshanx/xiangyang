@@ -1,3 +1,4 @@
+import { desktopWidth } from './desktop-cases.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { mkdir, readFile } from 'node:fs/promises'
@@ -235,7 +236,7 @@ test('拍题学习地图的短分式完整可见，宽公式只在公式框内�
   const selector = '.conversation > .message.assistant:not(.learning-map) .katex-display'
   await page.waitForSelector(selector)
   const observations = []
-  for (const width of [1440, 430]) {
+  for (const width of [1440, 430].filter(desktopWidth)) {
    await page.setViewport({ width, height: 900 })
    await page.evaluate(async selector => {
     document.querySelector(selector).closest('.rich-copy').style.fontSize = '18px'
@@ -829,13 +830,13 @@ test('只隐藏首条准确默认介绍，真实历史与朗读原消息编号�
 test('拍题普通聊天只读展示题卡正文，隐藏完整损坏半截协议且保留原朗读编号', { skip: !base || !chrome, timeout: 25000 }, () => mapBrowser(async browser => {
  const block = question => '[AI_COACH_QUESTION]' + JSON.stringify(question) + '[/AI_COACH_QUESTION]'
  const messages = [
-  { role: 'assistant', content: '**教学说明保留**\n\n' + block({ id: 'chat-single', type: 'single_choice', stem: '选择 $2+2$ 的结果。', options: [{ label: 'A', text: '$4$' }, { label: 'B', text: '$5$' }], answer: 'private-reference', rubric: 'private-rubric' }) },
+  { role: 'assistant', content: '**教学说明保留**\n\nCheck your answer.\n\n' + block({ id: 'chat-single', type: 'single_choice', stem: '选择 $2+2$ 的结果。', options: [{ label: 'A', text: '$4$' }, { label: 'B', text: '$5$' }], answer: 'private-reference', rubric: 'private-rubric' }) },
   { role: 'assistant', content: block({ id: 'chat-multiple', type: 'multiple_choice', stem: '选出偶数（多选）。', options: [{ label: 'A', text: '六' }, { label: 'B', text: '八' }] }) },
   { role: 'assistant', content: block({ id: 'chat-judgment', type: 'true_false', stem: '判断这个说法是否正确。' }) },
   { role: 'assistant', content: block({ id: 'chat-fill', type: 'fill_blank', stem: '填入计算结果。' }) },
   { role: 'assistant', content: block({ id: 'chat-open', type: 'irregular', stem: '将同结果的表达式连线。', answer: 'private-reference', rubric: 'private-rubric' }) },
   { role: 'assistant', content: '损坏题卡前的解释保留。\n[AI_COACH_QUESTION]{not-json}[/AI_COACH_QUESTION]' },
-  { role: 'assistant', content: '半截题卡前的解释保留。\n[AI_COACH_QUESTION]{"id":"unfinished"' },
+  { role: 'assistant', content: '半截题卡前的解释保留。\n\nRead the question again.\n[AI_COACH_QUESTION]{"id":"unfinished"' },
  ]
  const fixture = await openMapFixture(browser, { phase: 'explain', messages })
  try {
@@ -843,13 +844,14 @@ test('拍题普通聊天只读展示题卡正文，隐藏完整损坏半截协�
   await page.waitForFunction(() => document.querySelector('.conversation')?.textContent.includes('教学说明保留'))
   const text = await page.$eval('.conversation', node => node.innerText)
   assert.doesNotMatch(text, /AI_COACH_QUESTION|private-reference|private-rubric|not-json|unfinished|"options"/)
-  for (const visible of ['选择', '选出偶数', '六', '八', '判断这个说法', '填入计算结果', '将同结果的表达式连线', '损坏题卡前的解释保留', '半截题卡前的解释保留']) assert.ok(text.includes(visible), visible)
+  for (const visible of ['Check your answer.', 'Read the question again.', '选择', '选出偶数', '六', '八', '判断这个说法', '填入计算结果', '将同结果的表达式连线', '损坏题卡前的解释保留', '半截题卡前的解释保留']) assert.ok(text.includes(visible), visible)
   assert.equal(await page.$eval('.conversation strong', node => node.textContent), '教学说明保留')
   assert.ok(await page.$('.conversation .katex'), '题干与选项仍使用安全数学渲染')
   assert.equal(await page.$('.conversation input, .conversation textarea, .conversation button, .question-card'), null, '聊天题卡仅供阅读，不新增提交目标')
   await fixture.settled()
   assert.ok(fixture.readAloudRefs.includes(`photo:${fixture.sid}:message:0`))
   assert.ok(fixture.readAloudRefs.includes(`photo:${fixture.sid}:message:6`))
+  assert.equal(fixture.readAloudRefs.length, 2, '仅查询题卡前含英文正文的两条消息，纯中文和题卡协议不触发朗读')
   await page.reload({ waitUntil: 'domcontentloaded' }); await page.waitForSelector('.workspace')
   assert.doesNotMatch(await page.$eval('.conversation', node => node.innerText), /AI_COACH_QUESTION|private-reference|private-rubric|not-json|unfinished/)
   assert.deepEqual(fixture.snapshot().messages, messages, '展示层不重写保存消息')

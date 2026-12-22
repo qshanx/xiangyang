@@ -12,6 +12,11 @@
   </head>
   <body>
     <div id="app"></div>
+    <script>
+      if (/^\/student(?:\/|$)/.test(location.pathname) && matchMedia('(min-width: 769px)').matches) {
+        document.getElementById('app').setAttribute('data-student-entry', '')
+      }
+    </script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

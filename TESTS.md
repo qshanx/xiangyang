@@ -6,6 +6,12 @@
 - #477 错题回顾专项：在同一候选准备上述构建后，运行 `bash scripts/run-coach-card-wrongbook.sh scheduled-review`。用三个合成错题、Asia/Shanghai 可控日期验证原题订正、提前回顾、第 3/7 天提醒、合并逾期、判分不确定及答错重排，结果保存截图、录屏和 JSON。
 - #683 主动复盘专项：用同一候选构建两端后运行 `bash scripts/run-coach-card-wrongbook.sh active-reflection`。覆盖三段时间切换、旧题今天再错、只读题面、答对和待确认回读、到期状态同步及重复提交。生成截图、录屏和机器可读结果。
 
+## 学生电脑端入口和操作
+
+- `bash scripts/local-ci.sh --check-browser-file frontend/test/student-teaching-class.browser.integration.spec.mjs` 核对首页与学习教练右上角头像菜单、键盘开合、教学班和个人中心入口、邀请码预览与确认、退出后的任务接续和重试。相同入口下的 `student-style-theme.browser.integration.spec.mjs` 检查蓝色默认和显式偏好。
+- `bash scripts/local-ci.sh --check-browser-file frontend/test/ai-coach-desktop-first.browser.integration.spec.mjs` 核对普通教练恢复顺序、选句追问、草稿隔离、大图优化、取消和重试。浏览器使用合成接口，不代表真实模型回复质量。
+- `wrong-question-stream.browser.integration.spec.mjs` 检查电脑宽窗口及窄窗口展开原题后的大图补传，覆盖放大后继续确认、失败重试与刷新回读。宽度不超过 768 像素的侧栏复现用例按视口规则保留暂停。用 `bash scripts/local-ci.sh --check desktop-browser-postgres` 核对隔离 Nest 与 PostgreSQL 的图片读回、刷新和学习状态，服务端仍执行原有图片上限。
+
 ## 教学班共享邀请码（#505）
 
 - `backend/test/teaching-class-invite.postgres.integration.spec.ts` 由后端 CI 在独立 `teaching_class_invite_test` PostgreSQL 中执行真实 Nest 与 JWT 路径，覆盖教师本人读码、跨年级共享、预览无写入、并发成员去重、LearningAccess 名单和预览后邀请码停用或班级归档。邀请码迁移也随现有拍题升级脚本做整链 schema 对照。
@@ -86,6 +92,7 @@
 | TEST-COACH-AGENT-A0-001 | #1082 A0：实际 HTTP 工具往返、主备独立证据/原子保存、模型来源与配置绑定、普通及错题恢复拒绝 | `backend/test/fixtures/coach-agent-roundtrip.cjs`、`backend/test/coach-agent-runner.spec.ts`、`backend/test/coach-agent.postgres.integration.spec.ts` | HTTP 资产由后端 Agent 测试收集；统一 `--check coach-agent` / `--check backend`。两轮实际结果、历史失败与精确源码证据见 [A0 记录](docs/acceptance/2026-10-23-issue1082-a0-review.md)；合成证明不作真实供应商准入 |
 | TEST-COACH-GROUP-001 | #1082 v2整组原子提交、v1部分旧回执兼容、答案顺序幂等、DTO/GET协商和失败原消息恢复 | `backend/test/coach-agent-ui-contract.spec.ts`、`coach-agent-owner.spec.ts`、`coach-agent.postgres.integration.spec.ts`、`learning-unit-http-adapter.spec.ts`；`frontend/test/coach-agent-ui.spec.mjs`、`coach-agent-ui.browser.integration.spec.mjs`、`coach-agent-owner.browser.integration.spec.mjs` | 评审增量覆盖延迟GET交错、跨版本SSE/非流式恢复及两页面部分旧v1卡续答刷新，见[回归证据](docs/acceptance/issue1082-group-cards/review-regressions.md)；统一local-ci受影响部分检查；实际结果、真实模型样本和两端截图按[组合Spec](docs/specs/2026-10-28-coach-group-cards.md)记录到Issue，不以资产存在声称验收通过 |
 | TEST-COACH-AGENT-001 | #1082：真实工具协议、有界执行、能力准入与失效、UI/凭证原子保存、本人卡片提交/重放/刷新、失败续答及原题型兼容、guide地图Agent卡与分步阅读组合 | `backend/test/coach-agent-runner.spec.ts`、`coach-agent-ui-contract.spec.ts`、`coach-agent-owner.spec.ts`、`coach-agent.postgres.integration.spec.ts`、`coach-answer-binding.spec.ts`、`ai-gateway/coach-agent.spec.mjs`、`frontend/test/coach-agent-ui.spec.mjs`、`coach-agent-ui.browser.integration.spec.mjs`、`coach-agent-owner.browser.integration.spec.mjs` | 固定版本、实际结果及历史失败见[本地记录](docs/acceptance/2026-10-23-issue1082-local-agent.md)与[A0整合记录](docs/acceptance/2026-10-23-issue1082-a0-review.md)。实际PG覆盖原始收据、同消息恢复、并发/停止/迟到写入、原题型、新旧端重放及多卡；普通Chrome覆盖五宽度双主题。04ad0dcf五组件部分CI通过；随后main地图合并新增390/1440 guide组合、阅读无命令及返回原卡/草稿回归，组合专项025104-63150已实际通过（PG页面2/2，零失败/跳过）。精确最终提交CI与审查登记Issue #1082。旧体验实例的DeepSeek样本不能替代v2供应商验收；真实图像、教学质量及线上仍待专项验证 |
+| TEST-COACH-VISUAL-001 | #1500 电脑端共用画布、读数、情境插图、撤权及失败回退 | `backend/test/coach-agent-runner.spec.ts`、`backend/test/student-coach-image.postgres.integration.spec.ts`、`frontend/test/ai-coach-natural-layout.browser.integration.spec.mjs`、`backend/test/coach-acceptance.postgres.integration.spec.ts` | 用独立 PostgreSQL 核对本人激活、并发占用与迟到结果。生图传输用本机替身核验，覆盖仅传固定描述与批次限额、手动会话保存和重放。桌面检查覆盖缩放、输入、原答分区与重进。不能据此推断外部图像服务可用或实际教学效果。 |
 | TEST-CENTER-UX-20260922 | #780：教师与学生测试中心紧凑交互、失败重试、派发/作答/复核返回和手机布局 | [历史专项记录](docs/向阳学习产品-PRD与决策过程/工作流程/09-测试上线/2026-09-22-测试中心紧凑交互验收.md)；`backend/scripts/test-test-center-browser-e2e.sh`、`frontend/test/test-center-ui.browser.integration.spec.mjs` | 登记既有 XY-TEST-CENTER-UX-20260922 r1 记录；其中构建和两组 1/1 为 2026-09-22 版本证据，AI 为固定夹具。本轮未复跑，不代表当前版本、真实模型或生产验收。 |
 | TEST-COLLABORATION-REMINDER-001 | #12：parent/head_teacher 私密发送、student 固定回执、same-user 跨角色 own-outbox 隔离、timeline exact whitelist、head-teacher-only Access 与三端 HTTP 映射 | `collaboration-reminder-core.spec.ts`、`collaboration-reminder-http.spec.ts`、`learning-access-interface.spec.ts` | 最小定向通过；真实 migration/PG 与前端渲染未执行 |
 | TEST-COACH-COMPONENTS-001 | 学习教练 V1 和错题单题的可选呈现，含本人只读查询、单人限时与全员续期、到期和撤回、换号与迟到响应隔离、无部署标签、路由与开关、工具及提示隔离、表格、卡片、指标、图形、窄屏和中断恢复 | `backend/test/coach-component-presentation.spec.ts`、`frontend/test/coach-components.browser.integration.spec.mjs`，用 `bash scripts/local-ci.sh --check backend-student-learning` 和 `bash scripts/local-ci.sh --check-browser-file frontend/test/coach-components.browser.integration.spec.mjs` 运行 | 使用合成回复，真实模型选用能力需单独验收 |
@@ -554,7 +561,9 @@ P3 功能闭环及微测、订正、变式题三条原子证据链已通过。�
 
 先在同一工作树执行 `bash scripts/local-ci.sh --build frontend`，再执行 `TEXTBOOK_PDF_FLOW_BROWSER=1 bash scripts/local-ci.sh --check backend-textbook`。后者包含 [逐页检索测试](backend/test/coach-pdf-textbook.spec.ts) 和 [电脑端浏览器路径](backend/test/fixtures/coach-pdf-browser.ts)。按需设置 `TEXTBOOK_PDF_FLOW_EVIDENCE` 保存截图及去正文的模型调用范围记录。需本机 Chrome、Poppler 和项目隔离 PostgreSQL 环境。
 
-浏览器复用平台教材上传、发布和教练服务，覆盖历史列表迟到时的选书、底部私有上传、不开原页连续提问、生成中开合和拖动、整页与选区的转写及视觉输入、互动卡、单选判分、交卷后追问时区分原练习与 PDF 例题、损坏题卡的提示与同范围重试、重进、移除及学生隔离。常规回归使用合成教材与受控模型，真实教材的定位准确性和真实模型带学效果另验。
+`backend/test/coach-pdf-textbook.spec.ts` 对照同页不同题、框选边界、原件等长改写、换人、换页、转写失败重试以及无图例题的原页匹配，并对照首次查找与续问回读次数、授权或版次变化、主动换数、等长临界情况、圆心与弧的冲突。另用换数、换序、上下界和反例核对第三边可取范围，检查同轮计算结果和最终教练正文一致。原页回看同时核对唯一引文、重复题面、扫描页可信度与账号隔离。隔离浏览器用合成旧对话、限速网络和真实响应状态核对刷新后重新授权、复用页图与定位。长扫描件检查打开目录不触发 OCR 和查第三章时的实际页号。`backend/test/content-catalog-interface.spec.ts` 核对单书过滤和授权变化。前后端联合夹具检查统一文件选择、同版原件在核对超过三秒或副本校验失败时不重传、同名等长文件改写后重新上传、独立开放题只交付题干且重进后不带提示、私有附件隔离、目录、生成中草稿、停止后同一框选问题的重试与重进、主观自评保存重进和三角形演示。模型响应受控，真实教学质量和首段耗时须另测。
+
+浏览器复用平台教材上传、发布和教练服务，核对滚动不发起提问、跨页清框、发送时的可见页线索、工具所读实际页与整份查询。覆盖历史列表迟到时的选书、底部私有上传、不开原页连续提问、生成中开合和拖动、整页与选区的转写及视觉输入、互动卡、单选判分、交卷后追问时区分原练习与 PDF 例题、损坏题卡的提示与同范围重试、重进、移除及学生隔离。隔离服务还核对选书追问的报告委托次数。常规回归使用合成教材与受控模型，真实教材的定位准确性和真实模型带学效果另验。
 
 ## 学生教练按教材原页回答（#1457）
 

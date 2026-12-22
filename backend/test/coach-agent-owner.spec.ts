@@ -1,7 +1,7 @@
 import 'reflect-metadata'
 import * as assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { StudentCoachAgentOwner } from '../src/student/student-coach-agent'
+import { coachSelfAssessment, missingMaterialAnswer, StudentCoachAgentOwner } from '../src/student/student-coach-agent'
 import { applyAgentSubmission, coachAgentHistory, newCoachAgentState, publicCoachAgentMessage, readCoachAgentState, submissionFingerprint } from '../src/student/coach-agent-state'
 import { CoachAgentRunner, coachToolFingerprint, type CoachAgentExecution } from '../src/learning-core/coach-agent/coach-agent-runner'
 import { COACH_UI_TOOL } from '../src/learning-core/coach-agent/coach-agent-tools'
@@ -51,6 +51,44 @@ test('UI 内容、调用凭证同事务保存；同一工具调用重放不新�
   await assert.rejects(f.owner.execute({ ...invocation, inputFingerprint: 'changed' }, async () => null), /身份冲突/)
 })
 
+test('查书前的过渡语和失败的呈现不能代替实际回答，续传沿用同一回执', async () => {
+  const preface = '让我查一下。'
+  for (const name of ['search_learning_material', 'read_attached_pdf']) {
+    const f = ownerFixture()
+    const state = () => readCoachAgentState(f.rows()[0].agentState)!
+    assert.equal(missingMaterialAnswer(state(), preface), false)
+    const input = { query: '查询题目' }
+    const read = { ...call(), name, input, inputFingerprint: coachToolFingerprint(name, input), afterTextOffset: preface.length }
+    const material = async () => ({ sources: [], pdfExcerpt: '已核实的条件' })
+    await f.owner.execute(read, material)
+    const resumed = state()
+    resumed.runId = 'retry'
+    assert.equal(missingMaterialAnswer(resumed, preface + '  '), true)
+    assert.equal(missingMaterialAnswer(resumed, preface + '已知两条边的长度。'), false)
+    // A rejected diagram has no presentation. A real card at the same
+    // text position answers the request even when there is no more prose.
+    resumed.receipts.push({ ...resumed.receipts[0], name: 'present_learning_ui', callId: 'rejected', presentationId: 'not-saved' })
+    assert.equal(missingMaterialAnswer(resumed, preface), true)
+    await f.owner.execute({ ...call(), callId: 'shown', afterTextOffset: preface.length }, async () => null)
+    assert.equal(missingMaterialAnswer(state(), preface), false)
+    const next = state()
+    next.receipts.push({ ...next.receipts[0], callId: 'another-read' })
+    assert.equal(missingMaterialAnswer(next, preface, true), false)
+    assert.equal(missingMaterialAnswer(next, preface, false), true)
+    const steps: CoachUiInput = { layout: 'stack', blocks: [{ id: 'steps', type: 'steps', title: '检查',
+      items: [{ title: '读题', description: '先看条件。' }] }] }
+    const g = ownerFixture()
+    await g.owner.execute({ ...call(), input: steps, inputFingerprint: coachToolFingerprint(COACH_UI_TOOL.name, steps),
+      afterTextOffset: preface.length }, async () => null)
+    await g.owner.execute({ ...read, callId: 'read-after-steps' }, material)
+    const afterSteps = readCoachAgentState(g.rows()[0].agentState)!
+    assert.equal(missingMaterialAnswer(afterSteps, preface), true)
+    assert.equal(missingMaterialAnswer(afterSteps, preface, true), true)
+    next.receipts[next.receipts.length - 1].afterTextOffset++
+    assert.equal(missingMaterialAnswer(next, preface + '。', true), true)
+  }
+})
+
 test('saved search receipts replay and conflicting identities reject before another search', async () => {
   const f = ownerFixture(), input = { query: '检索等量关系' }, invocation = { ...call(), name: 'search_learning_material', input,
     inputFingerprint: coachToolFingerprint('search_learning_material', input) }
@@ -83,6 +121,20 @@ test('repeated searches reuse immutable source labels but preserve distinct vers
   assert.equal(f.rows()[0].agentState.sourceCitations[0].documentVersionId, 21)
   assert.equal(f.rows()[0].agentState.sourceCitations[1].documentVersionId, 22)
   assert.deepEqual(await f.owner.execute(invocation, async () => assert.fail('receipt replay must not search')), first)
+})
+
+test('two verified problems on one page retain distinct excerpts and reusing the same one is idempotent', async () => {
+  const f = ownerFixture()
+  const first = { citationLabel: 'S1', knowledgeBaseId: 4, knowledgeBaseName: '数学', documentId: 21, documentVersionId: 7,
+    chunkId: 0, documentName: '课本.pdf', fileType: 'pdf', fileHash: 'b'.repeat(64), pageStart: 9, pageEnd: 9,
+    verifiedPdfPage: true as const, snippet: '例1 已知三条线段' }
+  const next = { ...first, snippet: '例2 已知三个角' }
+  f.rows()[0].agentState.sourceCitations = [first]
+  const input = { query: '第二个例题' }
+  const result = await f.owner.execute({ ...call(), name: 'search_learning_material', input,
+    inputFingerprint: coachToolFingerprint('search_learning_material', input) }, async () => ({ sources: [next, next] }))
+  assert.deepEqual((result.output as any).sources.map((row: any) => [row.citationLabel, row.snippet]), [['S2', next.snippet]])
+  assert.deepEqual(f.rows()[0].agentState.sourceCitations.map((row: any) => row.snippet), [first.snippet, next.snippet])
 })
 
 test('figure tool context is bounded and replayed privately, and requires a resolved source', async () => {
@@ -273,4 +325,77 @@ test('v2 wrong conversation validates complete group before CAS, saves one logic
   assert.equal(f.calls(), calls); assert.equal((await f.service.read(8, 7)).messages.length, 4)
   await assert.rejects(f.service.action(8, 7, { ...submit, agentSubmission: { ...submission, answers: [submission.answers[0], { ...submission.answers[1], notes: 'changed' }] } }), /不同回答/)
   assert.equal(f.row.coachingState.conversation.practiceSubmissions, undefined)
+})
+
+
+test('self-reported difficulties retain the model options without making them gradable exercises', () => {
+  const options = ['读题', '理解相等的情况', '计算'].map((text, index) => ({ label: 'ABC'[index], text }))
+  const reply = (stem: string, type = 'single_choice') => '接着聊。\n[AI_COACH_QUESTION]' +
+    JSON.stringify({ id: 'reflection-1', type, stem, options }) + '[/AI_COACH_QUESTION]'
+  const stem = '在判断三根木棒能否构成三角形时，你觉得哪个知识点最需要我详细讲解？'
+  const assessment = coachSelfAssessment(reply(stem))
+  assert.equal(assessment?.content, '接着聊。')
+  assert.deepEqual(assessment?.input.blocks, [{ id: 'reflection', type: 'choice', purpose: 'diagnostic',
+    prompt: stem, options: options.map(({ label, text }) => ({ id: label, label: text })), allowNotes: true }])
+  assert.ok(coachSelfAssessment(reply('刚才哪一步你还没懂？')))
+  assert.ok(coachSelfAssessment(reply('在判断哪组边长能构成三角形时，你最不确定的是哪一步？')))
+  assert.equal(coachSelfAssessment(reply('在判断三角形时，你觉得以下哪组边长能构成三角形？')), undefined)
+  assert.equal(coachSelfAssessment(reply('你认为哪项说法正确？')), undefined)
+  assert.equal(coachSelfAssessment(reply('你觉得哪个选项符合题意？')), undefined)
+  assert.equal(coachSelfAssessment(reply('你最不确定的是哪一步？', 'multiple_choice')), undefined)
+  assert.equal(coachSelfAssessment(reply(stem).slice(0, -2)), undefined)
+})
+
+test('short spoken checks of understanding stay ungraded without swallowing a real question', () => {
+  const reply = (stem: string, texts: string[]) => '[AI_COACH_QUESTION]' +
+    JSON.stringify({ id: 'reflection-2', type: 'single_choice', stem,
+      options: texts.map((text, i) => ({ label: 'ABC'[i], text })) }) + '[/AI_COACH_QUESTION]'
+  const feelings = ['我听懂了', '还有一点没懂', '需要再讲一次']
+  const current = ['你现在听懂了吗？', '讲到这儿，你学会了吗？', '这一步你明白了吗？', '还有哪里卡住了？', '这一步你能理解吗？', '听懂了吗？']
+  const actual = current.map(stem => coachSelfAssessment(reply(stem, feelings))?.input.blocks[0]?.type ?? 'grade')
+  assert.deepEqual(actual, current.map(() => 'choice'))
+  const objective = ['5+8>13', '5+8=13', '5+8<13']
+  for (const stem of ['你听懂了吗？以下哪个关系成立？', '你学会了吗？5 和 8 的和与 13 怎么比？', '比较长度时，你认为哪种做法正确？',
+    '你觉得哪里卡住了？5 和 8 的和与 13 怎么比？', '你明白了吗？请选择图中相交的线段。']) {
+    assert.equal(coachSelfAssessment(reply(stem, objective)), undefined)
+  }
+})
+
+test('the coach can read only the attached source, reuse the tool receipt on resume and retain the answer without old material', async () => {
+  const f = ownerFixture()
+  const input = { query: '请核对刚才的图' }
+  const invocation = { ...call(), name: 'read_attached_pdf', input, inputFingerprint: coachToolFingerprint('read_attached_pdf', input) }
+  let reads = 0
+  const page = await f.owner.execute(invocation, async query => {
+    assert.equal(query, input.query)
+    reads++
+    return { sources: [], pdfExcerpt: '本页印刷题干' }
+  })
+  assert.equal(reads, 1)
+  assert.deepEqual(page.output, { pdfExcerpt: '本页印刷题干' })
+  assert.deepEqual((await f.owner.execute(invocation, async () => assert.fail('duplicate PDF read'))).output, page.output)
+  const state = f.rows()[0].agentState
+  assert.match(JSON.stringify(coachAgentHistory('', state)), /本页印刷题干/)
+  const next = coachAgentHistory('你之前举了两组反例。', state, false)
+  assert.deepEqual(next, [{ role: 'assistant', content: '你之前举了两组反例。' }])
+  assert.doesNotMatch(JSON.stringify(publicCoachAgentMessage({ agentState: state })), /本页印刷题干/)
+})
+
+test('a verified edition preserves the previous coach response without replaying stale search output or labels', async () => {
+  const f = ownerFixture(), input = { query: '补全条件' }
+  const invocation = { ...call(), name: 'search_learning_material', input, inputFingerprint: coachToolFingerprint('search_learning_material', input) }
+  const source = { citationLabel: 'S1', knowledgeBaseId: 4, knowledgeBaseName: '数学', documentId: 21, documentVersionId: 7,
+    chunkId: 100, documentName: '课本.pdf', fileType: 'pdf', fileHash: 'b'.repeat(64), snippet: '只留在回执里的内容' }
+  await f.owner.execute(invocation, async () => ({ sources: [source] }))
+  const state = f.rows()[0].agentState
+  const reply = '你可以先排好长短。[S1]'
+  assert.deepEqual(coachAgentHistory(reply, state, false), [])
+  assert.deepEqual(coachAgentHistory(reply, state, false, true), [{ role: 'assistant', content: '你可以先排好长短。' }])
+  for (const status of ['failed', 'stopped']) {
+    const partial = { ...state, status }
+    assert.deepEqual(coachAgentHistory(reply, partial, false, true), [])
+    assert.ok(JSON.stringify(coachAgentHistory(reply, partial)).includes(reply))
+  }
+  const wrong = { ...state, sourceCitations: [{ ...source, snippet: '换了材料' }] }
+  assert.deepEqual(coachAgentHistory(reply, wrong, false, true), [])
 })

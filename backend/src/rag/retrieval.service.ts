@@ -3,6 +3,8 @@ import { Inject } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 import { EmbeddingService } from './embedding.service'
 import { snapshotReadMode, textbookNotReadyNotice, type TextbookRead } from './coach-textbook-context'
+import { readPrintedExample, readPrintedPageQuestions } from './printed-textbook-question'
+import type { SourceCitation } from './source-citation.service'
 import { OutlineService } from '../outline/outline.service'
 import { numberedTextbookHeading } from '../outline/numbered-textbook-heading'
 import { textbookEmbeddingTarget, type TextbookEmbeddingTarget } from './textbook-embedding-policy'
@@ -41,7 +43,8 @@ export type ContentRetrievalScope = {
   pageEnd?: number
 }
 
-export type RetrievalSnapshot = ReadonlyMap<number, {
+export type RetrievalSnapshot = ReadonlyMap<number, RetrievalDocument>
+export type RetrievalDocument = {
   versionId: number | null
   embeddingGenerationId: number | null
   fileName: string
@@ -52,12 +55,29 @@ export type RetrievalSnapshot = ReadonlyMap<number, {
   parserVersion?: string
   readyParserVersion?: string
   vectorTarget?: TextbookEmbeddingTarget
-}>
+}
 
 type ConversationTurn = { role: string; content: string; contentType?: string | null; sources?: unknown }
 
+// Bounded, same-edition text ranges retained only until the model prompt is built.
+export type ConversationExcerpt = {
+  knowledgeBaseId: number
+  documentId: number
+  documentVersionId: number
+  original: string
+  header: string
+  caption: string
+  paragraphs: string[]
+}
+
+// Only a verified agent can defer retrieval. Tool queries are self-contained.
+type MaterialAccess = { mode: 'available'; previousExample?: SourceCitation } | { mode: 'lookup' }
+
 type ConversationMaterial = {
+  onDemand?: boolean
+  bookName?: string
   background: string
+  excerpts?: ConversationExcerpt[]
   chunks: ChunkResult[]
   textbookRead?: TextbookRead
   articleFocused?: boolean
@@ -198,7 +218,7 @@ function parseChineseNumeral(value: string): number | null {
 }
 
 /** Only numeric page requests restrict retrieval. “依据在哪一页” is a source follow-up. */
-function requestedPdfPages(question: string): number[] | undefined {
+export function requestedPdfPages(question: string): number[] | undefined {
   const text = question.normalize('NFKC')
   const mentions = [...text.matchAll(/(?:第\s*|(?:PDF|物理页码?)\s*)([一二三四五六七八九十百零〇\d]+(?:\s*(?:[-–—~至到、,]|和|与|及)\s*(?:第\s*)?[一二三四五六七八九十百零〇\d]+)*)\s*页/giu)]
   if (!mentions.length) return
@@ -213,6 +233,14 @@ function requestedPdfPages(question: string): number[] | undefined {
     }
   }
   return pages.size <= 5 ? [...pages] : []
+}
+
+/** Only a current, unambiguous page request earns an implicit page link. */
+export function printedPageCitationPolicy(question: string, sources: SourceCitation[]): true | 'textbook-pdf' {
+  const pages = requestedPdfPages(question)
+  return pages?.length === 1 && sources.length > 0 && sources.every(source =>
+    source.verifiedPdfPage && source.pageStart === pages[0] && source.pageEnd === pages[0])
+    ? 'textbook-pdf' : true
 }
 
 function detectIntent(question: string): IntentType[] {
@@ -313,7 +341,7 @@ export class RetrievalService {
   }
 
   /** Caller supplies student-authorized IDs; every selected library receives a bounded share. */
-  async readConversationBackground(kbIds: number[], snapshot?: RetrievalSnapshot, question?: string): Promise<string> {
+  async readConversationBackground(kbIds: number[], snapshot?: RetrievalSnapshot, question?: string, excerpts?: ConversationExcerpt[]): Promise<string> {
     snapshot ??= await this.captureSnapshot(kbIds)
     const ids = [...new Set(kbIds)]
     if (!ids.length) return ''
@@ -370,7 +398,13 @@ export class RetrievalService {
             ? `正文节选（${chapterScope.chapterLabel} ${chapterScope.chapterTitle} 章内区间，非全文）：\n`
             : chapterScope ? '目标章正文未定位；以下仅为书头节选，不能作为目标章正文：\n'
             : complete ? '已解析正文全部片段：\n' : '正文节选（非全文）：\n'
-          parts.push((header + bodyHeader + content.slice(0, available)).slice(0, perDocument))
+          const original = (header + bodyHeader + content.slice(0, available)).slice(0, perDocument)
+          parts.push(original)
+          if (excerpts && versionId && snapshot?.get(document.id)?.parserVersion === 'codex-structured-textbook-rag/v3'
+            && content && original === header + bodyHeader + content) {
+            excerpts.push({ knowledgeBaseId: id, documentId: document.id, documentVersionId: versionId, original, header,
+              caption: chapterScope ? bodyHeader : '正文节选（非全文）：\n', paragraphs: chunks.map(chunk => chunk.content) })
+          }
         }
         sections.push(parts.join('\n').slice(0, perLibrary))
       } catch {
@@ -406,7 +440,7 @@ export class RetrievalService {
     }
   }
 
-  async readConversationContext(question: string, kbIds: number[], history: ConversationTurn[], articleHistory = history, allowPageEvidence = true): Promise<ConversationMaterial> {
+  async readConversationContext(question: string, kbIds: number[], history: ConversationTurn[], articleHistory = history, allowPageEvidence = true, access?: MaterialAccess): Promise<ConversationMaterial> {
     const pages = requestedPdfPages(question)
     if (pages && kbIds.length) {
       const notice = '没有找到可核对的同版 PDF 指定原页。请确认当前教材和 PDF 物理页码。'
@@ -420,6 +454,23 @@ export class RetrievalService {
         }
         const wrongBook = await this.buildMissingExplicitDocumentResult(question, kbIds, ids)
         const chunks = wrongBook ? [] : await this.requestedPageChunks(pages, ids, snapshot, question, 5)
+        // Question cards intentionally stay out of the full-text index. Apply
+        // the same source-span and edition checks as opening the physical page.
+        const document = access && !wrongBook && pages.length === 1 && kbIds.length === 1 && ids.length === 1
+          ? snapshot?.get(ids[0]) : undefined
+        if (!chunks.length && document?.versionId && document.knowledgeBaseId === kbIds[0]
+          && document.parserVersion === 'codex-structured-textbook-rag/v3'
+          && /^(?:application\/)?pdf$/iu.test(document.fileType) && /^[a-f0-9]{64}$/iu.test(document.fileHash)) {
+          const page = pages[0]
+          const questions = await readPrintedPageQuestions(this.prisma, ids[0], document.versionId, document.fileHash, kbIds, page)
+          if (questions.length) return {
+            onDemand: true, bookName: document.fileName, articleFocused: true, textbookRead: read,
+            background: '以下是指定物理页已核对的题干节选。按学生指定的题目回应，题号或条件不符时请澄清，不挪用其他题。',
+            chunks: questions.map((content, i) => ({ retrievalKind: 'page_evidence', chunkId: -1001 - i,
+              documentId: ids[0], documentVersionId: document.versionId!, knowledgeBaseId: document.knowledgeBaseId,
+              fileName: document.fileName, evidenceFileHash: document.fileHash, pageStart: page, pageEnd: page, content, score: 1 })),
+          }
+        }
         return chunks.length ? { background: '本轮仅依据学生指定的同版 PDF 物理页内所附段落作答。', chunks, textbookRead: read }
           : { background: notice, chunks: [], articleFocused: true, articleNotice: notice, textbookRead: read }
       } catch {
@@ -440,16 +491,44 @@ export class RetrievalService {
       return { background: '本轮教材背景读取失败，无法确认教材版本；请说明资料暂不可用。', chunks: [], textbookRead: { failure: 'retrieval_failed' } }
     }
     const previous = history.filter(message => message.role === 'user').slice(-2).map(message => message.content.slice(0, 600)).join('\n')
-    const query = previous && /这|那|刚才|上[一句步题]|继续|为什么|怎么/.test(question)
+    const query = !access && previous && /这|那|刚才|上[一句步题]|继续|为什么|怎么/.test(question)
       ? `${previous}\n追问：${question}` : question
     const singleUnit = hasSingleExplicitEnglishUnit(query)
+    // Only a fully versioned structured library can deduplicate against immutable hits.
+    // Keep the original background-first ordering for legacy and mixed libraries.
+    const structured = snapshot?.size && [...snapshot.values()].every(document =>
+      document.versionId && document.parserVersion === 'codex-structured-textbook-rag/v3')
+    // A single immutable PDF can start with its identity alone. Both indexed
+    // page PDFs and structured editions still require the same readiness gate.
+    const selected = access?.mode === 'available' && !singleUnit && kbIds.length === 1 && snapshot?.size === 1
+      ? [...snapshot.values()][0] : undefined
+    const onDemand = !!selected?.versionId && selected.knowledgeBaseId === kbIds[0]
+      && /^[a-f0-9]{64}$/iu.test(selected.fileHash) && /^(?:application\/)?pdf$/iu.test(selected.fileType)
+      && (selected.parserVersion === 'textbook-pdf-pages/v1' || selected.parserVersion === 'codex-structured-textbook-rag/v3')
     let background = singleUnit
       ? '本轮没有在所选教材中找到该单元可核对的正文。请说明资料缺口，不要把其他单元、目录或附录当作正文。'
-      : await this.readConversationBackground(kbIds, snapshot, query)
+      : structured || onDemand ? undefined : await this.readConversationBackground(kbIds, snapshot, query)
     let chunks: ChunkResult[] = []
     const textbookRead: TextbookRead = { mode: snapshotReadMode(snapshot) }
     try {
       if (await this.embedder.areKnowledgeBasesReady(kbIds, snapshot)) {
+        if (access && kbIds.length === 1 && snapshot?.size === 1) {
+          const [documentId, document] = [...snapshot][0]
+          const previousExample = access.mode === 'available' ? access.previousExample : undefined
+          const original = (access.mode === 'lookup' || onDemand && previousExample) && document.knowledgeBaseId === kbIds[0]
+            && await readPrintedExample(this.prisma, documentId, document, question, previousExample)
+          if (onDemand && !original) return {
+            onDemand: true, bookName: document.fileName, chunks: [], textbookRead,
+            background: '本轮已选平台教材。已有条件足够时直接交流。需要教材新证据时用 search_learning_material，不猜测书中内容。',
+          }
+          if (original) return {
+            onDemand, ...(onDemand ? { bookName: document.fileName } : {}), background: '可参考同版 PDF 已核对的例题。结合带角色的对话判断学生在讨论哪一题和哪一种条件。如果当前问题需要其他证据，用教材查询工具补充；不要拿上题给新问题作证。',
+            articleFocused: true, textbookRead,
+            chunks: [{ retrievalKind: 'page_evidence', chunkId: -1001, documentId, documentVersionId: document.versionId!,
+              knowledgeBaseId: document.knowledgeBaseId, fileName: document.fileName, evidenceFileHash: document.fileHash,
+              pageStart: original.page, pageEnd: original.page, content: original.text, score: 1 }],
+          }
+        }
         const documents = await this.prisma.knowledgeDocument.findMany({
           where: { knowledgeBaseId: { in: kbIds }, qualityStatus: { not: 3 } }, select: { id: true },
         })
@@ -467,11 +546,9 @@ export class RetrievalService {
         }
       } else {
         textbookRead.failure = 'not_ready'
-        background += '\n本轮语义索引未就绪，只有上述背景可参考。'
       }
     } catch {
       textbookRead.failure = 'retrieval_failed'
-      background += '\n本轮相关片段检索失败，只有上述背景可参考；不要将检索失败说成教材没有内容。'
       this.logger.warn('[conversation-background] related retrieval unavailable')
     }
     if (!chunks.length && !textbookRead.failure && snapshot?.size
@@ -479,7 +556,11 @@ export class RetrievalService {
       const notice = '我在这本教材里没有找到支持这道题的正文。可以补充单元或关键词。'
       return { background: notice, chunks: [], articleFocused: true, articleNotice: notice, textbookRead }
     }
-    return { background, chunks, textbookRead }
+    const excerpts: ConversationExcerpt[] = []
+    background ??= await this.readConversationBackground(kbIds, snapshot, query, chunks.length ? excerpts : undefined)
+    if (textbookRead.failure === 'not_ready') background += '\n本轮语义索引未就绪，只有上述背景可参考。'
+    if (textbookRead.failure === 'retrieval_failed') background += '\n本轮相关片段检索失败，只有上述背景可参考；不要将检索失败说成教材没有内容。'
+    return { background, chunks, textbookRead, ...(excerpts.length ? { excerpts } : {}) }
   }
 
   private async readTheoremPageEvidence(question: TheoremPageQuestion, kbIds: number[]): Promise<ConversationMaterial | undefined> {

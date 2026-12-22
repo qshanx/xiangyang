@@ -1,8 +1,9 @@
+import { desktopRows } from './desktop-cases.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
 const skip = !process.env.TEST_BASE_URL || !process.env.CHROME_EXECUTABLE_PATH
-const viewports = [[1920,1080], [1440,900], [1280,800], [1024,768], [768,1024], [390,844], [320,720]]
+const viewports = desktopRows([[1920,1080], [1440,900], [1280,800], [1024,768], [768,1024], [390,844], [320,720]])
 const block = (id, meta, body) => "[xy1-" + id + "]: #xy '" + JSON.stringify(meta) + "'\n\n" + body + "\n\n[xy1-" + id + "-end]: #xy"
 const table = (id, style, body, extra) => block(id, { type: 'table', style, ...extra }, body)
 const basic = '| 图形 | 面积 | 单位 |\n| --- | --- | --- |\n| 正方形 | $a^2$ | 平方厘米 |\n| 长方形 | $ab$ | 平方米 |'
@@ -554,12 +555,13 @@ test('03C · scoped desktop check never starts ordinary coach work, requests exa
 
 for (const coach of ['learning','wrong']) {
   test(coach + ' · 桌面对比卡只在整条公式单独选中时复制一次原式', { skip }, () => run(async browser => {
-    const source = 'x^2-14x+49=(x^2-14x+49)+49-49'
+    const source = 'x^2-14x+49=(x^2-14x+49)+49-49=(x^2-2\\times7\\times x+7^2)+49-49=(x-7)^2+49-49=(x-7)^2=(x-7)(x-7)'
     const cards = block('pair', { type: 'cards', kind: 'contrast', layout: 'compare' },
       '### 直接识别\n\n使用完全平方公式。\n\n---\n\n### 配方法\n\n先补项，再减去同一项。\n\n$$' + source + '$$')
     const { page, close } = await openCoach(browser, coach, cards)
     const display = '.assistant .xy-compare .xy-card:nth-child(2) .katex-display'
     await page.waitForSelector(display)
+    assert.ok(await page.$eval(display, el => el.scrollWidth > el.clientWidth), '测试公式必须宽于对比卡的可视区域')
     const result = await page.$eval(display, el => {
       const visual = el.querySelector('.katex-html')
       const selection = getSelection()
@@ -995,7 +997,7 @@ const charts = [
 ].join('\n\n')
 
 for(const coach of ['learning','wrong']){
-  test(coach+' · chart geometry, labels, data alternatives and tree hierarchy across seven widths',{skip,timeout:90000},()=>run(async browser=>{
+  test(coach+' · chart geometry, labels, data alternatives and tree hierarchy across selected widths',{skip,timeout:90000},()=>run(async browser=>{
     const {page,close}=await openCoach(browser,coach,charts)
     await page.waitForSelector('.xy-tree')
     for(const [width,height] of viewports){

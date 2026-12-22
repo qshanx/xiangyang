@@ -193,9 +193,7 @@ export class TutorConversationHandler {
       ? await this.knowledgeBaseAccess.filterActiveAccessible({ actorRef: command.actor.actorId as `student:${number}`, knowledgeBaseRefs: requestedKnowledgeBases })
       : []
     if (this.contentCatalog && availableKnowledgeBases.length !== requestedKnowledgeBases.length) throw new LearningCoreError('invalid_command', '部分教材已不可用，请重新选择')
-    const materials = this.contentCatalog && requestedKnowledgeBases.length
-      ? (catalog ?? (await this.contentCatalog.listAvailableForLearner({ requesterRef: `student:${learnerId}` })).materials)
-        .filter(m => requestedKnowledgeBases.includes(m.contentRef as `knowledge-base:${number}`)) : []
+    const materials = await this.selectedMaterials(learnerId, requestedKnowledgeBases, catalog)
     if (this.contentCatalog && materials.length !== requestedKnowledgeBases.length) throw new LearningCoreError('invalid_command', '部分教材已不可用，请重新选择')
     const subjects = [...new Set(materials.map(m => m.subject).filter(Boolean))]
     const subject = this.contentCatalog ? (subjects.length === 1 ? subjects[0]! : subjects.length > 1 ? '跨学科' : '') : command.subject
@@ -308,8 +306,7 @@ export class TutorConversationHandler {
     const currentKnowledgeBases = this.parseKnowledgeBaseRefs(session.selectedKbIds)
     const scopeChanged = !this.sameKnowledgeBaseRefs(currentKnowledgeBases, availableKnowledgeBases)
     if (scopeChanged && (session.totalMessages > 0 || session._count.messages > 0)) this.kbContextSwitchRequiresNewSession()
-    const materials = this.contentCatalog && requestedKnowledgeBases.length
-      ? (await this.contentCatalog.listAvailableForLearner({ requesterRef: `student:${learnerId}` })).materials.filter(m => requestedKnowledgeBases.includes(m.contentRef as `knowledge-base:${number}`)) : []
+    const materials = await this.selectedMaterials(learnerId, requestedKnowledgeBases)
     if (this.contentCatalog && (materials.length !== requestedKnowledgeBases.length || availableKnowledgeBases.length !== requestedKnowledgeBases.length)) {
       throw new LearningCoreError('invalid_command', '部分教材已不可用，请重新选择')
     }
@@ -631,6 +628,15 @@ export class TutorConversationHandler {
     return this.knowledgeBaseAccess
   }
 
+  private async selectedMaterials(learnerId: number, refs: readonly string[], catalog?: AvailableLearningMaterial[]) {
+    if (!this.contentCatalog || !refs.length) return []
+    const materials = catalog ?? (await this.contentCatalog.listAvailableForLearner({
+      requesterRef: `student:${learnerId}`,
+      ...(refs.length === 1 ? { contentRef: refs[0] } : {}),
+    })).materials
+    return materials.filter(material => refs.includes(material.contentRef))
+  }
+
   private normalizeKnowledgeBaseRefs(refs: string[]): Array<`knowledge-base:${number}`> {
     return [...new Set(refs.filter(ref => isCanonicalNumericLearningRef(ref, 'knowledge-base')))]
       .sort((left, right) => Number(left.slice('knowledge-base:'.length)) - Number(right.slice('knowledge-base:'.length))) as Array<`knowledge-base:${number}`>
@@ -685,6 +691,7 @@ export class TutorConversationHandler {
       || !this.optionalCount(row.inputTokens) || !this.optionalCount(row.outputTokens) || !this.optionalCount(row.latencyMs)) {
       throw new LearningCoreError('invalid_state', '会话消息状态无效')
     }
+    const pdfReadPage = row.role === 'assistant' && (row.agentState as { pdfReadPage?: number } | null)?.pdfReadPage
     const retry = row.role === 'assistant' && ['process_failed', 'process_stopped'].includes(row.contentType || '')
       ? decodeCoachUiSubmission((row.agentState as any)?.submission) : null
     const message = {
@@ -693,6 +700,7 @@ export class TutorConversationHandler {
       content: row.content,
       ...(decodeCoachAgentUi((row.agentState as any)?.ui) ? { agentUi: decodeCoachAgentUi((row.agentState as any).ui)! } : {}),
       ...(retry ? { agentRetry: retry } : {}),
+      ...(pdfReadPage && Number.isSafeInteger(pdfReadPage) && pdfReadPage > 0 ? { pdfReadPage } : {}),
       attachments: row.attachments,
       sources: row.sources,
       contentType: row.contentType,

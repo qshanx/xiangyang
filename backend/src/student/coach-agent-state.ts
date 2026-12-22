@@ -23,7 +23,11 @@ export type CoachAgentState = {
   binding?: CoachAgentBinding
   componentVersion?: string
   submission?: CoachUiSubmission
-  materialContext?: { system: string; knowledgeBaseIds: number[]; selectedKbIds: string | null; articleScoped?: boolean; triangleRuleScoped?: true; retrieval?: TextbookObservation }
+  materialContext?: { system: string; knowledgeBaseIds: number[]; selectedKbIds: string | null; articleScoped?: boolean; onDemand?: true; bookName?: string; triangleRuleScoped?: true; retrieval?: TextbookObservation }
+  pdfReadPage?: number
+  // An interrupted, tool-free first explanation is not a completed citation.
+  pendingReading?: { source: string; evidenceHash: string }
+  illustrationRequestedAt?: number
   sourceCitations?: Array<{ [Key in keyof SourceCitation]: SourceCitation[Key] }>
   ui: CoachAgentUi
   receipts: Array<{ callId: string; name: string; fingerprint: string; input: CoachAgentJson; output: CoachAgentJson; afterTextOffset: number; presentationId?: string; waiting?: boolean; retrieval?: TextbookObservation }>
@@ -65,12 +69,13 @@ export function supportsCoachAgentUi(value: unknown, version: unknown): value is
   const ui = decodeCoachAgentUi(value)
   return !!ui && (version === 2 || version === 1 && ui.version === 1)
 }
-export function publicCoachAgentMessage<T extends { agentState?: unknown; textbookRetrievalTrace?: unknown; content?: string }>(row: T, includeUi: boolean | CoachUiVersion = true): Omit<T, 'agentState' | 'textbookRetrievalTrace'> & { agentUi?: CoachAgentUi; agentRetry?: CoachUiSubmission } {
+export function publicCoachAgentMessage<T extends { agentState?: unknown; textbookRetrievalTrace?: unknown; content?: string }>(row: T, includeUi: boolean | CoachUiVersion = true): Omit<T, 'agentState' | 'textbookRetrievalTrace'> & { agentUi?: CoachAgentUi; agentRetry?: CoachUiSubmission; pdfReadPage?: number } {
   const { agentState, textbookRetrievalTrace: _privateTrace, ...message } = row
   const agentUi = publicCoachAgentUi(agentState)
   const state = readCoachAgentState(agentState)
   if (!includeUi || includeUi === 1 && agentUi?.version === 2) return { ...message, ...(agentUi && typeof row.content === 'string' ? { content: coachAgentText(row.content, agentUi) } : {}) }
   return { ...message, ...(agentUi ? { agentUi } : {}),
+    ...(state?.pdfReadPage && Number.isSafeInteger(state.pdfReadPage) && state.pdfReadPage > 0 ? { pdfReadPage: state.pdfReadPage } : {}),
     ...(state?.submission && ['failed', 'stopped'].includes(state.status) ? { agentRetry: state.submission } : {}) }
 }
 export function coachAgentText(content: string, value: unknown): string {
@@ -124,16 +129,27 @@ export function coachAgentCardContext(source: { id: number | string; content: st
 }
 
 /** Keep each tool call/result pair together; never feed internal UI JSON as assistant prose. */
-export function coachAgentHistory(content: string, value: unknown, includeMaterialSearch = true): ChatCompletionMessage[] {
+export function coachAgentHistory(content: string, value: unknown, includeMaterialSearch = true, verifiedEdition = false): ChatCompletionMessage[] {
   const state = readCoachAgentState(value)
   if (!state) return content ? [{ role: 'assistant', content }] : []
+  // Only same-request resume may replay interrupted prose. Keep saved UI available.
+  if (!includeMaterialSearch && (state.status === 'stopped' || state.status === 'failed')) content = ''
   // An older answer based on a raw search receipt is not evidence for the new turn.
   // Keep its teaching cards and other tool receipts available; the saved reply is unchanged.
-  if (!includeMaterialSearch && state.receipts.some(receipt => receipt.name === 'search_learning_material')) content = ''
+  if (!includeMaterialSearch && state.receipts.some(receipt => receipt.name === 'search_learning_material')) {
+    const sources = state.sourceCitations || []
+    const backed = verifiedEdition && state.receipts.every(receipt => {
+      if (receipt.name !== 'search_learning_material') return true
+      const hits = (receipt.output as { sources?: Array<{ citationLabel?: string; snippet?: string }> } | null)?.sources
+      return Array.isArray(hits) && hits.length > 0 && hits.every(hit => sources.some(source =>
+        hit?.citationLabel === source.citationLabel && !!hit.snippet && source.snippet.startsWith(hit.snippet)))
+    })
+    content = backed ? content.replace(/\[S\d+\]/gu, '') : ''
+  }
   const messages: ChatCompletionMessage[] = []
   let offset = 0
   for (const receipt of state.receipts) {
-    if (!includeMaterialSearch && receipt.name === 'search_learning_material') continue
+    if (!includeMaterialSearch && (receipt.name === 'search_learning_material' || receipt.name === 'read_attached_pdf')) continue
     const boundary = Math.min(content.length, Math.max(offset, receipt.afterTextOffset))
     messages.push({ role: 'assistant', content: content.slice(offset, boundary), tool_calls: [{ id: receipt.callId, type: 'function', function: { name: receipt.name, arguments: JSON.stringify(receipt.input) } }] })
     messages.push({ role: 'tool', tool_call_id: receipt.callId, content: JSON.stringify(receipt.output) })

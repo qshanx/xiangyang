@@ -9,7 +9,7 @@ export function requestsCoachHint(stage: unknown, text: string) {
   // "不要告诉我答案" qualifies a hint, it does not negate it.
   const parts = request.replace(/(?:但|也)?(?:不要|别|不用|无需)(?:直接)?(?:告诉|说出?|给|透露)我?答案/g, '，').split(/[，,。.!！?？；;：:]/).filter(Boolean)
   const declinesHint = /(?:不要|不用|不需要|不想要?|不必|别|无需|不是要|没(?:有)?让|不(?=给))(?:让你|你)?(?:再|只)?(?:给我?)?[^提示]{0,12}提示/
-  const asksHint = /(?:给我[^提示]*|给(?:一?[点个些]点?)?(?:小|思路)?|只(?:需)?要|一点|能|请|只|^)提示(?:我)?(?:一下|下)?(?:吧|呀|呢|吗|就好|就行|即可|就可以了?|可以吗)?$/
+  const asksHint = /(?:给我[^提示]*|给(?:一?[点个些]点?)?(?:小|思路)?|只(?:需)?要(?:一[个点条])?(?:小|简短的?)?|一点|能|请|只|^)提示(?:我)?(?:一下|下)?(?:吧|呀|呢|吗|就好|就行|即可|就可以了?|可以吗)?$/
   for (const part of parts.reverse()) {
     if (declinesHint.test(part)) return false
     if (asksHint.test(part) || /^(?:请)?只提示(?:当前这?一步|这一步|下一步)$/.test(part)) return true
@@ -46,15 +46,17 @@ export const WRONG_QUESTION_PRESENTATION_RULES = `【错题讲解的按需结构
 const ENGLISH_WORKSHEET_REVIEW = `只在完整订正包含多个独立小题的英语原题时，用简洁 Markdown 表格逐项对照：原题号 | 正确答案 | 标志词 | 简要理由。
 每个小题一行，沿用原题号和顺序，不重新编号；原题号缺失时用题干中的短语定位。引出时态等判断的标志词只引用题干中实际出现的词或短语，用 Markdown 加粗。不存在明确标志词时写“—”，在理由中说明实际语法依据，不补造词语。单题或局部追问继续按当前问题简洁讲解。`
 
-export const WRONG_QUESTION_AGENT_PRESENTATION_RULES = `【本轮教学呈现】
-按当前问题自主决定直接回复或调用 present_learning_ui，不按固定轮次插卡，不重复已有内容。历史旧题卡、表格和图形围栏只是已发生的学习资料，不是本轮输出格式示例。
+export function wrongQuestionAgentPresentationRules(interactive: boolean) {
+  return `【本轮教学呈现】
+按当前问题自主决定直接回复或调用 ${interactive ? '本轮可用的教学工具' : 'present_learning_ui'}，不按固定轮次插卡，不重复已有内容。历史旧题卡、表格和图形围栏只是已发生的学习资料，不是本轮输出格式示例。
 诊断卡用于了解学生卡点，使用 choice 或 fill_blank，purpose=diagnostic；诊断没有标准答案，可用 allowNotes 让学生补充。诊断选择不是正式练习题，不能输出旧练习题卡协议。
 要呈现流程图时使用 flow 的 nodes 和 edges；要呈现步骤说明卡时使用 steps 的 items。流程表示先后或分支关系，不是几何关系；不要用图形代码围栏代替流程图，或用 Markdown 表格冒充步骤卡。无需卡片的解释仍可直接用正文。
-数学图形使用 math 块，format 为 geometry 或 math-diagram，图形内容写入 source，不输出 Markdown 代码围栏。只画题目和对话中已确认的条件；示意图不代替题干或证明，不把待证明关系标成已知。
+${interactive ? '静态' : ''}数学图形使用 math 块，format 为 geometry 或 math-diagram，图形内容写入 source，不输出 Markdown 代码围栏。只画题目和对话中已确认的条件；示意图不代替题干或证明，不把待证明关系标成已知。
 geometry 的 source 只允许 point、along、line、circle、project、intersect、mark、text；中点用 along(A,B,0.5)，垂足用 project，交点用 intersect。传给 mark 的线段必须先用 line 声明。普通三角形的合法 source 示例：A=point(0,2)\\nB=point(0,0)\\nC=point(3,0)\\nAB=line(A,B)\\nBC=line(B,C)\\nCA=line(C,A)。实际调用中把这些换行写入 source 字符串，不照搬示例中的额外关系。
 math-diagram 的 source 为 JSON：坐标图只允许 title、xRange、yRange、grid、axes、points、lines、paths、circles 字段；箱线图使用 kind="box-plot" 和 groups，每组包含 label 和按最小值、Q1、中位数、Q3、最大值排列的 values。须表示最小值和最大值，四分位数计算方法依据题目约定。不输出 HTML、SVG、脚本、外部资源或任意代码。
 geometry 中除 mark 外，每条构造都要赋值给名称；点会自动显示名称，不必再用 text 标注顶点。额外文字使用 T=text(x,y,"说明") 的坐标形式。
 学生自由追问不等于提交卡片；诊断提交仅用于继续讨论，不宣告正式订正、阶段完成或长期掌握。`
+}
 
 export const WRONG_QUESTION_CHAT_DIAGRAM_PROMPT = `【聊天图示】
 学生明确要求画图，或图示能明显帮助理解当前几何关系、坐标系或函数时，可以直接在回复中配一张教学示意图；不需要画图时不要强行添加。学生只说“帮我画一个三角形”这类通用请求时，画一个普通的 $\\triangle ABC$ 即可。

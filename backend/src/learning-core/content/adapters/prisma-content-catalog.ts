@@ -226,6 +226,7 @@ export class PrismaContentCatalog implements ContentCatalog {
 
   async listAvailableForLearner(query: LearnerMaterialCatalogQuery): Promise<LearnerMaterialCatalog> {
     if (!isCanonicalContentRequesterRef(query?.requesterRef) ||
+        (query.contentRef !== undefined && !isCanonicalNumericLearningRef(query.contentRef, 'knowledge-base')) ||
         (query.gradeRef !== undefined && !isCanonicalNumericLearningRef(query.gradeRef, 'grade'))) {
       throw new LearningCoreError('invalid_command', 'Learner material catalogue query is invalid')
     }
@@ -242,6 +243,7 @@ export class PrismaContentCatalog implements ContentCatalog {
     const candidates = await this.store.knowledgeBase.findMany({
       where: {
         isActive: 1, subjectId: subject?.id ?? { not: null },
+        ...(query.contentRef ? { id: Number(query.contentRef.slice('knowledge-base:'.length)) } : {}),
         ...(query.gradeRef ? { gradeId: Number(query.gradeRef.slice('grade:'.length)) } : {}),
         OR: [{ status: 1 }, learnerMaterialCatalogWhere],
       },

@@ -1,4 +1,4 @@
-import { COACH_COMPONENT_REFRESH_MS, COACH_COMPONENT_VERSION, type CoachComponentAccess } from '../learning-core/public/v1/coach-agent-ui'
+import { COACH_COMPONENT_REFRESH_MS, COACH_COMPONENT_VERSION, COACH_COMPONENTS_WITH_FIGURES, COACH_SCENE_VERSION, type CoachComponentAccess } from '../learning-core/public/v1/coach-agent-ui'
 import { coachComponentFlag, verifiedComponentRoutes } from '../rag/coach-component.prompt'
 
 function accessWindow(userId: number, now: number) {
@@ -26,7 +26,7 @@ export function coachComponentAccess(userId: number): CoachComponentAccess {
 }
 
 // A client header declares support, never access. Recheck on every request including retries.
-export function coachComponentRequest(userId: number, header: unknown): { componentVersion?: typeof COACH_COMPONENT_VERSION } {
+export function coachComponentRequest(userId: number, header: unknown, figures?: unknown): { componentVersion?: string } {
   if (header !== COACH_COMPONENT_VERSION || !accessWindow(userId, Date.now())) return {}
-  return { componentVersion: COACH_COMPONENT_VERSION }
+  return { componentVersion: figures === COACH_SCENE_VERSION ? COACH_COMPONENTS_WITH_FIGURES : COACH_COMPONENT_VERSION }
 }

@@ -1,8 +1,11 @@
 import type { WrongQuestionLatency } from './wrong-question-latency'
+import { prepareIllustration } from './coach-illustration'
+import type { IllustrationChoice } from '../learning-core/coach-agent/coach-illustration-tool'
+import { agentComponentRoutes } from '../rag/coach-component.prompt'
 import { sameCoachAgentBinding } from '../learning-core/coach-agent/coach-agent-capability'
 import { extractMathDiagrams } from '../learning-core/coach-agent/diagram/mathDiagram'
 import { requestsCoachHint } from './wrong-question-coach-instructions'
-import { coachUiSubmissionAnswers, isCoachUiVersion } from '../learning-core/public/v1/coach-agent-ui'
+import { coachReplyVersion, coachUiSubmissionAnswers, isCoachUiVersion } from '../learning-core/public/v1/coach-agent-ui'
 import { applyAgentSubmission, coachAgentCardContext, coachAgentHistory, coachAgentJson, coachAgentText, createAgentPresentation, newCoachAgentState, publicCoachAgentUi, readAgentSubmission, readCoachAgentState, submissionFingerprint, type CoachAgentState } from './coach-agent-state'
 import type { CoachAgentUi, CoachAgentUiUpdate, CoachUiInput, CoachUiSubmission } from '../learning-core/public/v1/coach-agent-ui'
 import { BadRequestException, ConflictException, NotFoundException, ServiceUnavailableException } from '@nestjs/common'
@@ -437,6 +440,9 @@ export class WrongQuestionConversationSession {
     const current = accepted.messages.find(message => message.id === currentId && message.role === 'user' && message.requestId === body.requestId)!
     // Use the accepted input, never a generated tool label or the later resume notice.
     const hintOnly = !submission && conversationHintRequested(current)
+    // Resume messages include an internal continuation request. Respect the
+    // original student's display preference across both transport paths.
+    const componentVersion = coachReplyVersion(stream?.componentVersion, current.content, !!submission || !!current.agentSubmission)
     const cancellation = new AbortController()
     const abort = () => cancellation.abort()
     stream?.signal.addEventListener('abort', abort, { once: true })
@@ -444,6 +450,8 @@ export class WrongQuestionConversationSession {
     const deadline = setTimeout(abort, 100_000)
     let content = resumed?.content || '', finished = false, stopped = false, agentWaiting = false
     let hasAgentPresentations = !!resumed?.agentState?.ui.presentations.length
+    let illustration: Awaited<ReturnType<typeof prepareIllustration>>
+    let choice: IllustrationChoice | undefined
     let assessment: DialogueAssessment | undefined
     let objectiveVerification: ObjectivePracticeVerification | undefined
     try {
@@ -474,13 +482,14 @@ export class WrongQuestionConversationSession {
       ].join('\n') }]
       const hasCompleteLearningMap = accepted.messages.some(message => message.role === 'assistant' && message.stage === 'guide' && message.status === 'complete' && message.content.trim()
         && accepted.messages.some(request => request.id === message.replyTo && request.role === 'user' && /学习地图/.test(request.content)))
-      if (!hasCompleteLearningMap || requestsOriginalDiagram(body.message)) {
+      const needsSource = !hasCompleteLearningMap || requestsOriginalDiagram(body.message)
+      if (needsSource) {
         const source = await this.source(userId, id, row.photoStudyOrigin)
         if (source) messages.push({ role: 'user', content: [{ type: 'text', text: '这是本次学习的原题图片。看不清时请学生补充，不猜测条件。' }, { type: 'image_url', image_url: { url: `data:${source.mimeType};base64,${Buffer.from(source.data).toString('base64')}` } }] })
       }
       // Old records are read-only context. New question/answer pairs have stable message identities.
-      const legacy = (row.coachingState as any)?.messages || []
-      messages.push(...legacy.slice(-12).map((m: any) => ({ role: m.role, content: m.content })))
+      const legacy = ((row.coachingState as any)?.messages || []).slice(-12)
+      messages.push(...legacy.map((m: any) => ({ role: m.role, content: m.content })))
       const latestLearningMap = [...accepted.messages].reverse().find(message => message.role === 'assistant' && message.stage === 'guide' && message.status === 'complete' && message.content.trim()
         && accepted.messages.some(request => request.id === message.replyTo && request.role === 'user' && /学习地图/.test(request.content)))
       const recentHistory = new Set(accepted.messages.slice(-14).map(message => message.id))
@@ -523,8 +532,8 @@ export class WrongQuestionConversationSession {
       // constrains model selection here, not the native conversation's tools.
       const agent = isCoachUiVersion(body.agentUiVersion) ? await this.coach.prepareConversationAgent({
         mode: body.stage, hintOnly, messages: agentMessages, photoStudyOrigin: row.photoStudyOrigin,
-        componentVersion: !resumed || resumed.agentState?.componentVersion === stream?.componentVersion
-          ? stream?.componentVersion : undefined,
+        componentVersion: !resumed || resumed.agentState?.componentVersion === componentVersion
+          ? componentVersion : undefined,
       }) : null
       if (agent) {
         await this.change(userId, id, s => {
@@ -543,8 +552,17 @@ export class WrongQuestionConversationSession {
           signal.throwIfAborted()
         }
         const savedWaiting = resumed?.agentState?.receipts.some(receipt => receipt.waiting)
+        if (body.agentUiVersion === 2 && agent.sceneSystem && !resumed && !submission && !agentSubmission && !hintOnly &&
+            !current.imageId && (body.stage === 'review' || body.stage === 'explain') &&
+            (!row.photoStudyOrigin || (body.stage === 'explain' && !needsSource && !recentImageIds.size &&
+              !legacy.some((m: any) => m.imageId) && agentMessages.every(m => typeof m.content === 'string'))) &&
+            !accepted.messages.some(m => m.stage === body.stage && m.agentState?.status === 'waiting')) {
+          illustration = await prepareIllustration(this.prisma, { userId, coach: 'wrong', target: id, turn: current.id,
+            photoStudyOrigin: row.photoStudyOrigin, modelId: agent.binding.primary.modelId, routes: agentComponentRoutes(agent.binding) }, cancellation.signal)
+        }
         const events = savedWaiting ? (async function* () { yield { type: 'completed' as const, waiting: true } })()
           : this.coach.runConversationAgent(agent, { runId, initialContent: resumed?.content, signal: cancellation.signal, assertActive,
+          canIllustrate: illustration?.allowed,
           execute: async call => {
             if (hintOnly || call.name !== 'present_learning_ui') throw new BadRequestException('工具不可用')
             let output: any
@@ -599,11 +617,14 @@ export class WrongQuestionConversationSession {
             if (message?.status !== 'streaming' || message.agentState?.runId !== runId) throw new ConflictException('本次回复已结束')
             const replaced = event.presentation.replaces ? (live.coachingState as any).conversation.messages.find((item: ConversationMessage) => item.id !== assistantId && item.agentState?.ui.presentations.some(card => card.id === event.presentation.replaces)) : undefined
             stream?.onAgentUi?.(publicCoachAgentUi(message.agentState)!, replaced ? [{ messageId: replaced.id, agentUi: publicCoachAgentUi(replaced.agentState)! }] : undefined)
-          } else { finished = true; agentWaiting = event.waiting }
+          } else {
+            finished = true; agentWaiting = event.waiting
+            if ('illustration' in event && !agentWaiting && !hasAgentPresentations) choice = event.illustration
+          }
         }
       } else {
       if (resumed) throw new ConflictException('教练配置已变化，已保存内容保留，请确认模型工具能力后继续')
-      const iterator = this.coach.discussLearningStream({ mode: body.stage, hintOnly, messages, componentVersion: stream?.componentVersion, observation: observation?.context, targetKind: 'wrong-question' }, cancellation.signal, row.photoStudyOrigin)[Symbol.asyncIterator]()
+      const iterator = this.coach.discussLearningStream({ mode: body.stage, hintOnly, messages, componentVersion, observation: observation?.context, targetKind: 'wrong-question' }, cancellation.signal, row.photoStudyOrigin)[Symbol.asyncIterator]()
       let cursor = 0, lastFlush = 0
       const flush = async () => {
         if (hintOnly) {
@@ -695,6 +716,9 @@ export class WrongQuestionConversationSession {
           m.content = repeatedCard ? '' : content; m.status = finished && !repeatedCard && (content.trim() || m.agentState?.ui.presentations.length) ? 'complete' : stream?.signal.aborted ? 'stopped' : 'failed'; m.updatedAt = Date.now()
           if (m.status === 'complete' && objectiveVerification) m.objectiveVerification = objectiveVerification
           if (m.agentState) m.agentState.status = m.status === 'complete' ? agentWaiting ? 'waiting' : 'completed' : m.status === 'stopped' ? 'stopped' : 'failed'
+          if (m.agentState?.status === 'completed' && choice && illustration?.allowed() && !m.agentState.ui.presentations.length) {
+            m.agentState.ui.illustration = illustration.reference
+          }
           if (m.status === 'complete' && submission && assessment) {
             s.practiceSubmissions ||= []
             if (!s.practiceSubmissions.some(item => item.requestId === body.requestId)) s.practiceSubmissions.push({ ...submission, ...assessment, requestId: body.requestId })
@@ -704,6 +728,9 @@ export class WrongQuestionConversationSession {
         if (s.collection.status !== 'running') s.collection = { ...s.collection, status: 'pending', attempts: 0, dueAt: s.stage === 'review' ? Date.now() : Date.now() + idleMs }
       })
       observation?.add('finalSaveMs', performance.now() - saving)
+      if (choice && illustration && saved.messages.some(m => m.id === assistantId && m.agentState?.ui.illustration === illustration?.reference)) {
+        void illustration.start(choice)
+      }
       if (hintOnly && finished && !stream?.signal.aborted) {
         const reply = saved.messages.find(m => m.id === assistantId)
         const prior = resumed?.content || ''
