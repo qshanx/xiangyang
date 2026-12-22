@@ -589,6 +589,7 @@ export async function verifyCoachPdf(input: {
     assert.equal((await fetch(base + '/api' + location + '/info?outline=1', { headers: auth(other) })).status, 404)
     const originalPage = await fetch(base + '/api' + location + '/pages/1', { headers })
     assert.equal(originalPage.status, 200)
+    assert.match(originalPage.headers.get('cache-control') ?? '', /no-store/)
     assert.equal(originalPage.headers.get('x-coach-pdf-pages'), String((result.data ?? result).pages))
     await originalPage.arrayBuffer()
     assert.equal((await fetch(base + '/api' + location + '/pages/1', { headers: auth(other) })).status, 404)
@@ -1529,7 +1530,65 @@ export async function verifyCoachPdf(input: {
       assert.match(system, /独立练习换一组没出现过的条件/)
       assert.match(system, /不附方法提示/)
     }
-    const proof = { firstStep, related, compared, streamed: early.length, jumps, direct, retriedGuide: resumedGuide.pdfReadPage, browser: await browser.version(), model: 'synthetic-agent', matchedUpload: true, delayMs, refusedCorruptCopy: true, independentStemOnly: true, checkedRebuttal: objection, restoredMath: rendered.math, changedBytesUploaded: true, agentTurns: claims.length, graded, keptInstruction, recognized, whole, cropped,
+    checkpoint = 'authorized original quote, private cache and restricted-network reload'
+    // The guide fixture translates the synthetic English source. Translations
+    // are not geometry. Exercise a literal historical quote on the same book.
+    const noFurtherTurns = doneStreams.length
+    const literal = 'Can three strings of lengths 7 cm, 11 cm and 15 cm form a triangle?'
+    const archive = await db.chatSession.create({ data: {
+      userId: student.id, selectedKbIds: JSON.stringify([kbId]), selectedModelId: model.id, title: '读题与原页核对',
+      messages: { create: [
+        { sequence: 1, role: 'user', content: '翻到这里了，和上一题有什么联系？', attachments: [{ ...files[0], url: files[0].url + '#view=5' }] },
+        { sequence: 2, role: 'assistant', content: '两题都要看两条较短的边加起来能否超过最长边。这次三条边都给出来了。\n\n“' + literal + '”\n\n你先指出最长的一条，好吗？',
+          agentState: { version: 1, runId: 'old-guide', status: 'completed', ui: { version: 2, presentations: [] }, receipts: [], pdfReadPage: 5 } },
+      ] },
+    } })
+    const pagePath = '/api' + files[0].url + '/pages/5'
+    const display = { ...headers, accept: 'image/jpeg, image/webp, image/png' }
+    const opened = await fetch(base + pagePath, { headers: display })
+    assert.equal(opened.status, 200)
+    assert.match(opened.headers.get('cache-control') || '', /private, no-cache, must-revalidate/)
+    const tag = opened.headers.get('etag')!
+    assert.ok(tag)
+    await opened.arrayBuffer()
+    const conditional = { ...display, 'if-none-match': tag, 'cache-control': 'max-age=0' }
+    assert.equal((await fetch(base + pagePath, { headers: conditional })).status, 304)
+    const otherPreview = await fetch(base + pagePath, { headers: { ...conditional, ...auth(other) } })
+    assert.equal(otherPreview.status, 200)
+    assert.notEqual(otherPreview.headers.get('etag'), tag)
+    await otherPreview.arrayBuffer()
+    assert.equal((await fetch(base + pagePath, { headers: { 'if-none-match': tag } })).status, 401)
+    const network = await page.createCDPSession()
+    await network.send('Network.enable')
+    const previews = new Set<string>(), rechecked: number[] = []
+    network.on('Network.requestWillBeSent', (event: any) => {
+      if (new URL(event.request.url).pathname === pagePath) previews.add(event.requestId)
+    })
+    network.on('Network.responseReceivedExtraInfo', (event: any) => {
+      if (previews.has(event.requestId)) rechecked.push(event.statusCode)
+    })
+    await page.goto(base + '/student/ai-teacher?session=' + archive.id, { waitUntil: 'domcontentloaded' })
+    await at('.pdf-source-link')
+    await page.click('.pdf-source-link')
+    await at('.pdf-paper.ready[data-page="5"] .pdf-citation-highlight')
+    assert.equal(await page.$('.pdf-selection'), null)
+    await shot('quote')
+    await close()
+    const targetReads = rechecked.length
+    await network.send('Network.emulateNetworkConditions', { offline: false, latency: 120, downloadThroughput: 384 * 1024, uploadThroughput: 128 * 1024 })
+    const restored = page.waitForResponse((r: any) => new URL(r.url()).pathname === pagePath, { timeout: 25000 })
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await restored
+    await at('.message-row.assistant .pdf-source-link')
+    await page.click('.pdf-source-link')
+    await at('.pdf-paper.ready[data-page="5"] .pdf-citation-highlight')
+    await shot('quote-reloaded')
+    assert.deepEqual(rechecked.slice(targetReads), [304])
+    assert.equal(await page.$('.pdf-selection'), null)
+    assert.equal(doneStreams.length, noFurtherTurns)
+    await network.detach()
+
+    const proof = { firstStep, related, compared, rechecked, streamed: early.length, jumps, direct, retriedGuide: resumedGuide.pdfReadPage, browser: await browser.version(), model: 'synthetic-agent', matchedUpload: true, delayMs, refusedCorruptCopy: true, independentStemOnly: true, checkedRebuttal: objection, restoredMath: rendered.math, changedBytesUploaded: true, agentTurns: claims.length, graded, keptInstruction, recognized, whole, cropped,
       faults, expectedMissingPage: true, unexpectedFailures: wireFailures.length - 1, scopes: claims.map(r => ({ withPdf: JSON.stringify(r.messages.at(-1)?.content).includes('PDF 学习材料'),
         tools: r.tools?.map(tool => tool.function.name), messages: r.messages.length })) }
     await writeFile(join(output, 'pdf-result.json'), JSON.stringify(proof, null, 2))

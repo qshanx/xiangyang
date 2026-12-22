@@ -11,6 +11,7 @@ import { renderPdfPageRgb } from '../common/render-pdf-page'
 import { availablePdfPages, indexedPdfPreview, indexPdf, pageRanges, type IndexedPage } from './coach-pdf-index'
 import { privateChatDirectory } from './chat-attachment-upload'
 import type { LlmService } from '../rag/llm.service'
+import type { OcrService } from '../ocr/ocr.service'
 import { assertSourceFileIntegrity, sha256File, type SourceFileIntegrityInput } from './source-file-integrity'
 
 const run = promisify(execFile)
@@ -170,7 +171,7 @@ export function pdfTarget(url: string) {
 // Each request still resolves and authorizes the source. Keep hot rasters private
 // to the same learner and file revision; never persist the rendered pages.
 type DisplayEncoding = 'webp' | 'jpeg'
-type PagePixels = { image: Buffer; layer?: string; format?: DisplayEncoding; preferOriginal?: Set<DisplayEncoding> }
+type PagePixels = { image: Buffer; layer?: string; format?: DisplayEncoding; preferOriginal?: Set<DisplayEncoding>; layout?: ReturnType<OcrService['recognizeImageLayout']> }
 const recentPages = new Map<string, { pixels: PagePixels; until: number; bytes: number }>()
 const rendering = new Map<string, Promise<PagePixels>>()
 const maxRasterBytes = 24 * 1024 * 1024
@@ -318,8 +319,8 @@ function pageLayerNote(text: string, question: string) {
 }
 
 // Poppler reports word positions in display coordinates, but page dimensions before rotation.
-// Only include complete words inside the selected rectangle, never the surrounding sentence.
-async function selectedWords(pdf: CoachPdf, page: number, box: number[]) {
+type PageWord = { text: string; line: string; x: number; y: number; dx: number; dy: number; uncertain?: boolean }
+async function pageWords(pdf: CoachPdf, page: number) {
   const range = ['-f', String(page), '-l', String(page)]
   const options = { timeout: 5000, maxBuffer: 1024 * 1024, killSignal: 'SIGKILL' as const, env: { PATH: process.env.PATH, LC_ALL: 'C' } }
   const [info, data] = await Promise.all([
@@ -328,23 +329,92 @@ async function selectedWords(pdf: CoachPdf, page: number, box: number[]) {
   ])
   const rotation = Number(/^Page\s+\d+\s+rot:\s+(\d+)/m.exec(info.stdout)?.[1])
   const [, header, ...rows] = data.stdout.split(/\r?\n/)
-  if (![0, 90, 180, 270].includes(rotation) || !header?.startsWith('1\t')) return ''
+  if (![0, 90, 180, 270].includes(rotation) || !header?.startsWith('1\t')) return
   const [w, h] = header.split('\t').slice(8, 10).map(Number)
-  if (!(w > 0 && h > 0)) return ''
+  if (!(w > 0 && h > 0)) return
   const [width, height] = rotation % 180 ? [h, w] : [w, h]
-  const [left, top, right, bottom] = box.map((value, i) => value * (i % 2 ? height : width) / 10000)
-  let text = '', line = ''
+  const words: PageWord[] = []
   for (const row of rows) {
     if (!row.startsWith('5\t')) continue
     const cell = row.split('\t')
     const [x, y, dx, dy] = cell.slice(6, 10).map(Number)
-    if (!(cell[11] && dx > 0 && dy > 0 && x >= left && y >= top && x + dx <= right && y + dy <= bottom)) continue
-    const key = cell.slice(2, 5).join(':')
-    text += (line === key ? ' ' : '\n') + cell[11]
-    line = key
+    if (!cell[11] || !(dx > 0 && dy > 0 && x >= 0 && y >= 0 && x + dx <= width && y + dy <= height)) continue
+    words.push({ text: cell[11], line: cell.slice(2, 5).join(':'), x, y, dx, dy })
+  }
+  return { width, height, words }
+}
+
+// Only complete words within the selection may enter a question.
+async function selectedWords(pdf: CoachPdf, page: number, box: number[]) {
+  const layer = await pageWords(pdf, page)
+  if (!layer) return ''
+  const { width, height, words } = layer
+  const [left, top, right, bottom] = box.map((value, i) => value * (i % 2 ? height : width) / 10000)
+  let text = '', line = ''
+  for (const word of words) {
+    if (!(word.x >= left && word.y >= top && word.x + word.dx <= right && word.y + word.dy <= bottom)) continue
+    text += (line === word.line ? ' ' : '\n') + word.text
+    line = word.line
     if (text.length >= 4000) break
   }
   return text.trim().slice(0, 4000)
+}
+
+// A quote can propose a location, never supply coordinates. Preserve quantities,
+// decimal points and operators. If more than one passage fits, show just the page.
+function locationText(s: string) {
+  // Fold full-width print only. Compatibility normalization would equate
+  // powers and subscripts with ordinary digits.
+  return s.normalize('NFC').replace(/[！-～]/gu, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+    .replace(/[\s“”‘’]/gu, '').replace(/、/gu, ',')
+}
+
+function uniqueQuoteBox(words: PageWord[], width: number, height: number, quote: string) {
+  const parts = words.map(word => locationText(word.text))
+  const page = parts.join('')
+  const start = page.indexOf(quote), end = start + quote.length
+  if (start < 0 || page.indexOf(quote, start + 1) !== -1) return
+  // Scaling symbols are punctuation in Unicode, but part of the number.
+  const numberPart = /[\p{N}\p{Sm}./^⁄–%‰‱°-]/u
+  if ((/^\p{N}/u.test(quote) && numberPart.test(page[start - 1])) || (/\p{N}$/u.test(quote) && numberPart.test(page[end]))) return
+  let offset = 0, left = width, top = height, right = 0, bottom = 0
+  for (const [i, word] of words.entries()) {
+    if (offset >= end) break
+    offset += parts[i].length
+    if (offset <= start || !parts[i]) continue
+    if (word.uncertain) return
+    left = Math.min(left, word.x)
+    top = Math.min(top, word.y)
+    right = Math.max(right, word.x + word.dx)
+    bottom = Math.max(bottom, word.y + word.dy)
+  }
+  if (right <= left || bottom <= top || bottom - top > height * .45) return
+  return [left / width, top / height, right / width, bottom / height]
+    .map((n, i) => Math.min(10000, Math.max(0, Math.round(n * 10000) + (i < 2 ? -45 : 45))))
+}
+
+export async function pdfQuoteBox(pdf: CoachPdf, page: number, text: string, ocr?: Pick<OcrService, 'recognizeImageLayout'>) {
+  if (!Number.isSafeInteger(page) || page < 1 || page > pdf.pages) throw new BadRequestException('页码超出 PDF 范围。')
+  const quote = locationText(text)
+  if (quote.length < 8) return
+  const layer = await pageWords(pdf, page).catch(() => undefined)
+  if (layer && layer.words.reduce((length, word) => length + word.text.length, 0) >= Math.min(12, quote.length)) {
+    return uniqueQuoteBox(layer.words, layer.width, layer.height, quote)
+  }
+  // An image-only original has no word positions. The existing layout service
+  // reads just this page on a citation click, never on a turn or a page flip.
+  if (!ocr) return
+  const preview = await previewPage(pdf, page)
+  const layout = preview.layout ??= ocr.recognizeImageLayout({ mimeType: 'image/png', data: preview.image },
+    AbortSignal.timeout(6000), 'desktop-teaching-page').catch(() => null)
+  const lines = (await layout)?.lines
+  if (!lines?.length) {
+    if (preview.layout === layout) delete preview.layout
+    return
+  }
+  return uniqueQuoteBox(lines.map(({ rect, text, id, confidence }) => ({
+    text, line: String(id), x: rect.x, y: rect.y, dx: rect.width, dy: rect.height, uncertain: confidence < .8,
+  })), 1000, 1000, quote)
 }
 
 // A single identified compass pivot and one point on the very same arc.

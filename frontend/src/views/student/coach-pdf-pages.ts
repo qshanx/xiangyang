@@ -6,7 +6,7 @@ type Sheet = { controller: AbortController; url?: string; ready?: boolean; error
 
 // Keep dimensions after evicting images, so measured pages do not change the scroll range.
 export function usePdfPages(base: Ref<string>, visible: Ref<boolean>, zoom: Ref<number>, page: Ref<number>,
-  onPageChange: () => void, publish: () => void) {
+  onPageChange: () => void, publish: () => void, readPage: typeof readPdfImage) {
   const viewport = ref<HTMLElement>()
   const pages = ref(0)
   const images = shallowReactive(new Map<number, Sheet>())
@@ -88,7 +88,7 @@ export function usePdfPages(base: Ref<string>, visible: Ref<boolean>, zoom: Ref<
     const current = () => source === base.value && !controller.signal.aborted && images.get(n)?.controller === controller
     images.set(n, { controller })
     try {
-      const data = await readPdfImage(source, n, controller.signal, pages.value)
+      const data = await readPage(source, n, controller.signal, pages.value)
       if (!current()) return
       images.set(n, { controller, url: URL.createObjectURL(data.blob) })
       if (!pages.value) {
@@ -250,6 +250,7 @@ export function usePdfPages(base: Ref<string>, visible: Ref<boolean>, zoom: Ref<
   })
   watch(width, (w, old) => {
     if (old > 1) { top *= w / old; left *= w / old }
+    if (zoom.value <= 100) left = 0
     restore()
   }, { flush: 'sync' })
   watch(visible, open => {
