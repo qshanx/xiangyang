@@ -531,7 +531,7 @@ export class WrongQuestionConversationSession {
       // owned() excludes photo-session stages; a collected photo origin only
       // constrains model selection here, not the native conversation's tools.
       const agent = isCoachUiVersion(body.agentUiVersion) ? await this.coach.prepareConversationAgent({
-        mode: body.stage, hintOnly, messages: agentMessages, photoStudyOrigin: row.photoStudyOrigin,
+        mode: body.stage, hintOnly, messages: agentMessages, photoStudyOrigin: row.photoStudyOrigin, originalAnswers: originalQuestion,
         componentVersion: !resumed || resumed.agentState?.componentVersion === componentVersion
           ? componentVersion : undefined,
       }) : null
@@ -624,7 +624,8 @@ export class WrongQuestionConversationSession {
         }
       } else {
       if (resumed) throw new ConflictException('教练配置已变化，已保存内容保留，请确认模型工具能力后继续')
-      const iterator = this.coach.discussLearningStream({ mode: body.stage, hintOnly, messages, componentVersion, observation: observation?.context, targetKind: 'wrong-question' }, cancellation.signal, row.photoStudyOrigin)[Symbol.asyncIterator]()
+      const iterator = this.coach.discussLearningStream({ mode: body.stage, hintOnly, messages, componentVersion, observation: observation?.context,
+        targetKind: 'wrong-question', originalAnswers: originalQuestion }, cancellation.signal, row.photoStudyOrigin)[Symbol.asyncIterator]()
       let cursor = 0, lastFlush = 0
       const flush = async () => {
         if (hintOnly) {
