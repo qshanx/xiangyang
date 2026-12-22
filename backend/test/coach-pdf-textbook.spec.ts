@@ -17,7 +17,7 @@ import { test } from 'node:test'
 import { degrees, PDFDocument, rgb } from 'pdf-lib'
 import { DocumentParserService } from '../src/document-parser/document-parser.service'
 import sharp = require('sharp')
-import { pdfDisplayPage, pdfPage, copyCoachPdf, countPdfPages, pdfFigureCheck, reviewedArcLabels, pdfHeadings, pdfPageMaterial, pdfTarget, readPdfQuestion, pdfPreview, pdfComparisonUrl, pdfTurnEvidence, verifiedBookPdf, availablePageExcerpt, pdfLookupEvidence } from '../src/student/coach-pdf'
+import { pdfQuoteBox, pdfDisplayPage, pdfPage, copyCoachPdf, countPdfPages, pdfFigureCheck, reviewedArcLabels, pdfHeadings, pdfPageMaterial, pdfTarget, readPdfQuestion, pdfPreview, pdfComparisonUrl, pdfTurnEvidence, verifiedBookPdf, availablePageExcerpt, pdfLookupEvidence } from '../src/student/coach-pdf'
 import { ConversationContext, consecutivePdfQuestions, pdfPracticeForFollowUp } from '../src/rag/conversation-context'
 import { indexPdf, pdfScanStatus } from '../src/student/coach-pdf-index'
 
@@ -883,6 +883,51 @@ test('a tool read replaces a partial layer and adds missing exercises to a verif
     assert.deepEqual(other.questions, [scanned])
     assert.equal(other.privateEdition, undefined)
   }
+})
+
+test('citation coordinates require one full printed quote on the authorized physical page', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'coach-citation-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const filePath = join(dir, 'reader.pdf'), doc = await PDFDocument.create()
+  const page = doc.addPage([500, 700])
+  page.drawText('Two pieces have lengths of 12 and 9 cm.', { x: 60, y: 135, size: 16 })
+  page.drawText('Try adding a third piece.', { x: 60, y: 108, size: 16 })
+  for (const y of [630, 510]) page.drawText('Read the next example.', { x: 60, y, size: 15 })
+  doc.addPage([500, 700])
+  await writeFile(filePath, await doc.save())
+  const pdf = { filePath, pages: 2, fileName: 'reader.pdf', pageCacheKey: filePath }
+  const quote = 'Two pieces have lengths of 12 and 9 cm. Try adding a third piece.'
+  const box = await pdfQuoteBox(pdf, 1, quote)
+  assert.ok(box && box[0] < 1200 && box[1] > 7600 && box[2] > 6000 && box[3] > 8400)
+  assert.equal(await pdfQuoteBox(pdf, 1, 'Read the next example.'), undefined)
+  assert.equal(await pdfQuoteBox(pdf, 1, '2 and 9 cm.'), undefined)
+  assert.equal(await pdfQuoteBox(pdf, 1, quote.replace('12', '13')), undefined)
+  assert.equal(await pdfQuoteBox(pdf, 2, quote), undefined)
+  await assert.rejects(pdfQuoteBox(pdf, 3, quote), /页码/)
+  let calls = 0
+  const ocr = { recognizeImageLayout: async () => {
+    calls++
+    return { version: 1 as const, coordinateSpace: 'normalized_1000' as const, lines: [
+      { id: 1, text: '例二 红绳有 12 米，', confidence: .98, rect: { x: 80, y: 190, width: 500, height: 30 } },
+      { id: 2, text: '用掉了６米，还剩多少？', confidence: .97, rect: { x: 80, y: 226, width: 620, height: 30 } },
+      { id: 3, text: '无法核对的模糊题干内容', confidence: .21, rect: { x: 80, y: 330, width: 400, height: 30 } },
+      { id: 4, text: '−12 摄氏度比昨天高 3 摄氏度', confidence: .97, rect: { x: 80, y: 430, width: 400, height: 30 } },
+      { id: 5, text: '请比较 x² 与 10 的大小', confidence: .98, rect: { x: 80, y: 530, width: 400, height: 30 } },
+      { id: 6, text: '该商品的利润率为１２％', confidence: .99, rect: { x: 80, y: 610, width: 410, height: 30 } },
+      { id: 7, text: '这段道路的坡度是7‰', confidence: .99, rect: { x: 80, y: 680, width: 430, height: 30 } },
+    ] }
+  } }
+  assert.deepEqual(await pdfQuoteBox(pdf, 2, '红绳有12米，用掉了6米，还剩多少？', ocr), [755, 1855, 7045, 2605])
+  assert.equal(await pdfQuoteBox(pdf, 2, '无法核对的模糊题干内容', ocr), undefined)
+  assert.equal(await pdfQuoteBox(pdf, 2, '12 摄氏度比昨天高 3 摄氏度', ocr), undefined)
+  assert.ok(await pdfQuoteBox(pdf, 2, '−12 摄氏度比昨天高 3 摄氏度', ocr))
+  assert.equal(await pdfQuoteBox(pdf, 2, '请比较 x2 与 10 的大小', ocr), undefined)
+  assert.ok(await pdfQuoteBox(pdf, 2, '请比较 x² 与 10 的大小', ocr))
+  for (const text of ['该商品的利润率为12%', '这段道路的坡度是7‰']) {
+    assert.equal(await pdfQuoteBox(pdf, 2, text.slice(0, -1), ocr), undefined)
+    assert.ok(await pdfQuoteBox(pdf, 2, text, ocr))
+  }
+  assert.equal(calls, 1)
 })
 
 test('reusing verified page data never reuses another learner, selection, question or changed file', async t => {

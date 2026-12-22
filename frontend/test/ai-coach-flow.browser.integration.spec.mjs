@@ -1493,6 +1493,88 @@ test('电脑端同一学生重新开标签页后只续读同版平台书，不�
   })
 })
 
+test('电脑端历史先于慢书库恢复，点击旧引文只高亮来源，回看时只授权一次且不影响提问', { skip: skipReason, timeout: 28000 }, async () => {
+  const requests = [], base = '/student/coach-pdfs/book-50-27-' + 'f'.repeat(64)
+  const book = { type: 'pdf', fileName: '合成几何.pdf', mimeType: 'application/pdf', url: base }
+  const quote = '有三条边长为6、8和15的线段，它们能围成三角形吗？'
+  const sessions = [{ id: 31, title: '保存的讨论', selectedKbIds: '[11]' }, { id: 32, title: '另一段讨论', selectedKbIds: '[]' }]
+  const messages = [{ id: 1, role: 'user', content: '这一题在问什么？', attachments: [{ ...book, url: base + '#view=8' }] },
+    { id: 2, role: 'assistant', content: '先看边长。\n\n“' + quote + '”\n\n哪一条最长？', pdfReadPage: 8 }]
+  let release
+  const catalogue = new Promise(resolve => { release = resolve })
+  let blockBooks = true, blockInventory = false, resumeInventory
+  const inventory = new Promise(resolve => { resumeInventory = resolve })
+  await withMockedCoach({ sessions, messages, requests, intercept: async request => {
+    const path = new URL(request.url()).pathname
+    if (path.endsWith('/learning-materials') && blockBooks) await catalogue
+    const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+    if (path.endsWith('/knowledge-bases/11/coach-pdfs')) {
+      if (blockInventory) await inventory
+      await reply([book])
+    }
+    else if (path === '/api' + base + '/pages/8/locate') await reply({ box: [1150, 8100, 8100, 9050] })
+    else if (path.startsWith('/api' + base + '/pages/')) {
+      await request.respond({ status: 200, contentType: 'image/png', headers: { 'x-coach-pdf-pages': '12' },
+        body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAwAAAAkCAAAAACY4YRgAAAAEUlEQVR4nGP4jwQYRjnDgQMAbfuuYDfGTcYAAAAASUVORK5CYII=', 'base64') })
+    } else return false
+    return true
+  } }, async page => {
+    try {
+      await page.waitForSelector('.message-row.assistant .pdf-source-link', { timeout: 4000 })
+      assert.match(await page.$eval('.message-row.assistant', el => el.innerText), /哪一条最长/)
+      assert.equal(await page.$('.welcome-message'), null)
+    } finally { blockBooks = false; release() }
+    await page.click('.pdf-source-link')
+    await page.waitForSelector('.pdf-paper.ready[data-page="8"] .pdf-citation-highlight', { visible: true, timeout: 3000 })
+    await page.waitForFunction(() => document.querySelector('.pdf-viewport')?.scrollTop > 100)
+    assert.equal(await page.$eval('.pdf-citation-highlight', el => {
+      const sheet = el.closest('.pdf-viewport'), r = el.getBoundingClientRect(), view = sheet.getBoundingClientRect()
+      return r.top >= view.top && r.bottom <= view.bottom && sheet.scrollWidth <= sheet.clientWidth + 1
+    }), true)
+    assert.equal(await page.$('.pdf-selection'), null)
+    assert.equal(await page.$eval('.pdf-context small', el => el.innerText), '优先第 8 页')
+    assert.deepEqual(requests.filter(r => r.path.endsWith('/locate')).map(r => JSON.parse(r.body)), [{ quote }])
+    await page.waitForSelector('.pdf-citation-highlight', { hidden: true, timeout: 5000 })
+    await page.focus('.pdf-divider')
+    await page.keyboard.press('ArrowRight')
+    await page.waitForSelector('.pdf-divider[aria-valuenow="49"]')
+    await page.waitForFunction(() => {
+      const el = document.querySelector('.pdf-viewport')
+      return el.scrollWidth === el.clientWidth && document.querySelector('.pdf-paper.ready')?.clientWidth === el.clientWidth - 28
+    })
+    await page.click('[aria-label="放大原页"]')
+    await page.click('[aria-label="适合页宽"]')
+    await page.waitForFunction(() => document.querySelector('.pdf-viewport').scrollLeft === 0)
+    await page.click('.pdf-reader [aria-label="收起原页"]')
+    // A second refresh while still closed must keep the last readable bookmark.
+    const before = requests.length
+    for (let n = 0; n < 2; n++) {
+      const warm = page.waitForResponse(r => new URL(r.url()).pathname === '/api' + base + '/pages/8', { timeout: 6000 })
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await warm
+    }
+    await page.click('.pdf-toggle:enabled')
+    await page.waitForSelector('.pdf-paper.ready[data-page="8"]', { visible: true })
+    assert.equal(requests.slice(before).filter(r => r.path.endsWith('/pages/8')).length, 2)
+    await page.click('[aria-label="放大原页"]')
+    await page.click('[aria-label="放大原页"]')
+    await page.click('[aria-label="下一页"]')
+    await page.waitForSelector('.pdf-paper.ready[data-page="9"]')
+    blockInventory = true
+    try {
+      const loading = page.waitForRequest(r => new URL(r.url()).pathname.endsWith('/knowledge-bases/11/coach-pdfs'))
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await loading
+      await page.waitForSelector('.pdf-source-link', { visible: true })
+      await page.click('.pdf-source-link')
+      await page.waitForSelector('.pdf-paper.ready[data-page="8"] .pdf-citation-highlight', { visible: true })
+      assert.equal(await page.$eval('[aria-label="适合页宽"]', el => el.textContent), '150%')
+      assert.equal(await page.$eval('.pdf-divider', el => el.ariaValueNow), '49')
+    } finally { resumeInventory() }
+    assert.equal(requests.filter(r => r.path.endsWith('/messages/stream')).length, 0)
+  })
+})
+
 for (const via of ['手动翻页', '点击历史引用']) test(`电脑端${via}断网后换对话再回来，恢复最后读到的页且原问题不串到别的对话`, { skip: skipReason, timeout: 25000 }, async () => {
   const requests = [], base = '/student/coach-pdfs/book-49-22-' + 'd'.repeat(64)
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4n0AAAAASUVORK5CYII=', 'base64')
