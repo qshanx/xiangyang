@@ -251,7 +251,8 @@ export async function verifyCoachPdf(input: {
           : connecting
             ? { source: '例9', solution: unchecked,
               previous: '上一题固定了 5 cm 和 8 cm 两根木棒，要分别试两种长度的第三根。',
-              text: '两题都要判断能不能围成三角形，关键是较短的两段接起来能不能超过最长的一段。这次三条细绳的长度都已经给定。你会先挑出哪两条短的？' }
+              text: '两题都要判断能不能围成三角形，关键是较短的两段接起来能不能超过最长的一段。',
+              detail: '这次三条细绳的长度都已经给定。你会先挑出哪两条短的？' }
             : { source: '例6', text: '两根木棒的长度不变，换一换第三根，分别判断能不能围成三角形。',
               nextStep: '你想先试哪一根？', solution: unchecked }
         // The old optional solution and a bad prospective hint must stay private.
@@ -259,7 +260,7 @@ export async function verifyCoachPdf(input: {
         yield { content: '', toolCallDeltas: [{ index: 0, id: 'action-' + claims.length, function: { name: tool, arguments: args.slice(0, 5) } }] }
         let start = 5
         if ((observeGuide || interruptGuide) && !compare) {
-          const boundary = '"nextStep":"'
+          const boundary = connecting ? '"detail":"' : '"nextStep":"'
           assert.ok(args.includes(boundary))
           start = args.indexOf(boundary) + boundary.length
           yield { content: '', toolCallDeltas: [{ index: 0, function: { arguments: args.slice(5, start) } }] }
@@ -1386,7 +1387,8 @@ export async function verifyCoachPdf(input: {
     ])
     assert.deepEqual(related.split('\n\n'), [
       '上一题固定了 5 cm 和 8 cm 两根木棒，要分别试两种长度的第三根。',
-      '两题都要判断能不能围成三角形，关键是较短的两段接起来能不能超过最长的一段。这次三条细绳的长度都已经给定。你会先挑出哪两条短的？',
+      '两题都要判断能不能围成三角形，关键是较短的两段接起来能不能超过最长的一段。',
+      '这次三条细绳的长度都已经给定。你会先挑出哪两条短的？',
       '“三条细绳长 7 cm、11 cm、15 cm，能围成三角形吗？”',
     ])
     const saved = await db.chatMessage.findMany({ where: { sessionId: reportSession.id, role: 'assistant' }, orderBy: { sequence: 'desc' }, take: 3 })
@@ -1417,7 +1419,7 @@ export async function verifyCoachPdf(input: {
         return message?.innerText.includes(text) && !!document.querySelector('.stop-btn')
       }, { timeout: 6000 }, text)
       const visible = await page.$$eval('.message-row.assistant', (rows: HTMLElement[]) => rows.at(-1)!.innerText)
-      assert.doesNotMatch(visible, /nextStep|guide_problem|把两个结果|想先试哪一根|7 cm、11 cm、15 cm/)
+      assert.doesNotMatch(visible, /detail|nextStep|guide_problem|把两个结果|想先试哪一根|7 cm、11 cm、15 cm|这次三条细绳|挑出哪两条短的/)
       early.push(text)
       await shot(comparing ? 'stream-related' : 'stream-first')
     }
@@ -1495,6 +1497,7 @@ export async function verifyCoachPdf(input: {
     }
     assert.equal(interrupted.contentType, 'process_stopped')
     assert.ok(interrupted.content.includes('较短的两段'))
+    assert.doesNotMatch(interrupted.content, /这次三条细绳|挑出哪两条短的|detail/)
     assert.equal((interrupted.agentState as any).pdfReadPage, undefined)
     assert.equal((interrupted.agentState as any).pendingReading?.source, '例9')
     assert.equal(doneStreams.length, completedBeforeStop)
