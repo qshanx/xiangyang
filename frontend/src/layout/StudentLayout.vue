@@ -4,7 +4,9 @@
       <h2 class="mobile-page-title">{{ route.path === '/student/mobile-tools' ? '工具' : route.meta.title }}</h2>
       <form class="student-global-search" role="search" @submit.prevent="searchCourses"><Search aria-hidden="true" /><input v-model="courseQuery" aria-label="搜索课程" placeholder="搜索课程、学科或教材…" type="search" /></form>
     </template>
-    <template #topbar-actions><router-link class="student-notifications" to="/student/attention-center" aria-label="查看待回应消息"><Bell /></router-link></template>
+    <template #topbar-actions>
+      <router-link class="student-notifications" to="/student/attention-center" aria-label="查看待回应消息"><Bell /></router-link>
+    </template>
     <template #sidebar-footer><button class="student-account-link" type="button" @click="profileDrawerOpen = true"><span class="student-account-avatar"><User /></span><span><strong>个人资料</strong><small>学生身份</small></span><Setting class="student-account-settings" /></button></template>
     <template #sidebar="{ compact }">
       <nav aria-label="学生导航" :class="{ 'compact-nav': compact }">
@@ -88,22 +90,22 @@ watch(() => usageModuleForPath(route.path), module => {
 }, { immediate: true })
 onUnmounted(() => stopUsageTracking?.())
 const studentPageKey = computed(() => `${route.path}:${route.query.q || ''}:${navigationResetVersion.value}`)
-const navigationGroups = [
+const navigationGroups = computed(() => [
   { title: '学习 · STUDY', items: [
     { path: '/student/dashboard', label: '今日学习', icon: '🏠' },
     { path: '/student/learn', label: '我的课程', icon: '📚' },
-    { path: '/student/my-classes', label: '我的教学班', icon: '🏫' },
+    ...(photoMobile.value ? [{ path: '/student/my-classes', label: '我的教学班', icon: '🏫' }] : []),
     { path: '/student/ai-teacher', label: '学习教练', icon: '🤖' },
     ...(!isStudentAiV1EntryMode ? [{ path: '/student/ai-teacher-v2', label: 'AI对话新版', icon: '✨' }] : []),
     { path: '/student/wrong-book', label: '错题本', icon: '📕' },
     { path: '/student/test-center', label: '测试中心', icon: '📝' },
-    { path: '/student/join-class', label: '加入教学班', icon: '🏫' },
+    ...(photoMobile.value ? [{ path: '/student/join-class', label: '加入教学班', icon: '🏫' }] : []),
   ] },
   { title: '成长 · GROWTH', items: [
     { path: '/student/report', label: '成长档案', icon: '📊' },
     { path: '/student/profile', label: '个人中心', icon: '👤', action: '' },
   ] },
-]
+])
 
 async function goTo(event: MouseEvent, path: string) {
   // 保留链接的新标签页/复制地址行为；普通点击仍支持当前入口重置。
@@ -138,6 +140,7 @@ onMounted(() => {
 
 function isActive(basePath: string): boolean {
   if (basePath === '/student/wrong-book' && isPhotoCaptureRoute.value && route.query.collectionStyle === 'manual_single') return true
+  if (!photoMobile.value && basePath === '/student/profile' && ['/student/my-classes', '/student/join-class'].includes(route.path)) return true
   // 精确匹配或子路由匹配，避免 ai-teacher 误匹配 ai-teacher-v2。
   return route.path === basePath || route.path.startsWith(basePath + '/')
 }
@@ -147,6 +150,14 @@ function isActive(basePath: string): boolean {
 .student-home-page :deep(.content-body) { padding-top:24px; padding-bottom:24px; }
 .photo-capture :deep(.mobile-navigation-slot){display:none}
 .mobile-page-title { display:none; }
+@media (min-width:769px) {
+  .student-global-search { min-width:0; }
+  :deep(.topbar-right) { flex-shrink:0; }
+}
+@media (min-width:769px) and (max-width:980px) {
+  :deep(.topbar) { gap:8px; padding-inline:12px; }
+  :deep(.topbar-right) { gap:6px; }
+}
 @media (max-width:768px) {
   .student-home-page :deep(.content-body) { padding:16px; }
   .mobile-page-title { display:block; margin:0; font-size:18px; flex:1; }

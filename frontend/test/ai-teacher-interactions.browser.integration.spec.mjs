@@ -91,10 +91,11 @@ test('AI coach protects all five high-risk interaction paths', { skip: skipReaso
     assert.equal(desktopComposer.borderRadius >= 14, true)
     assert.equal(desktopComposer.width <= 960, true)
     const composerGuidance = await page.$eval('.composer-shell', shell => {
-      const upload = shell.querySelector('.upload-btn')
+      const upload = shell.querySelector('.add-materials')
       const send = shell.querySelector('.send-btn')
       const input = shell.querySelector('textarea.chat-input')
       return {
+        photoLabel: shell.querySelector('.upload-photo')?.getAttribute('aria-label'),
         uploadCopy: upload?.textContent?.trim(),
         uploadLabel: upload?.getAttribute('aria-label'),
         uploadWidth: upload?.getBoundingClientRect().width,
@@ -103,6 +104,7 @@ test('AI coach protects all five high-risk interaction paths', { skip: skipReaso
         sendOpacity: getComputedStyle(send).opacity,
       }
     })
+    assert.equal(composerGuidance.photoLabel, '上传图片')
     assert.equal(composerGuidance.uploadCopy, '添加资料')
     assert.equal(composerGuidance.uploadLabel, '添加资料')
     assert.ok(composerGuidance.uploadWidth >= 90)
@@ -292,7 +294,7 @@ test('coach history collapses and reopens without changing readable text or the 
     assert.equal(style.workspace, 1440)
     assert.equal(style.history, 248)
     assert.equal(style.text, '17px')
-    assert.equal(style.accent, '#397b3e')
+    assert.equal(style.accent, '#1565c0', 'a desktop without a saved preference uses smart blue')
     assert.equal(style.globalPrimary.toLowerCase(), '#ff9500', 'the rest of the site keeps its orange brand')
     await page.click('.history-collapse')
     assert.equal(await page.$eval('.conversation-sidebar', e => getComputedStyle(e).display), 'none')

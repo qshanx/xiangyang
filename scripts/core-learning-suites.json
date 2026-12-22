@@ -58,6 +58,7 @@
     "test/wrong-question-history-cards.browser.integration.spec.mjs",
     "test/learning-map-steps.browser.integration.spec.mjs",
     "test/photo-image-optimization.browser.integration.spec.mjs",
+    "test/ai-teacher-interactions.browser.integration.spec.mjs",
     "test/ai-teacher-read-aloud.browser.integration.spec.mjs",
     "test/wrongbook-read-aloud.browser.integration.spec.mjs",
     "test/install-shortcut.browser.integration.spec.mjs",
@@ -79,6 +80,8 @@
     "test/learning-project-layout.browser.integration.spec.mjs",
     "test/wrong-question-stream.browser.integration.spec.mjs",
     "test/today-learning.browser.integration.spec.mjs",
+    "test/student-teaching-class.browser.integration.spec.mjs",
+    "test/student-style-theme.browser.integration.spec.mjs",
     "test/lesson-animation.browser.integration.spec.mjs"
   ],
   "postgres": [

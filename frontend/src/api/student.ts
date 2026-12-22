@@ -88,10 +88,11 @@ export const vocabularyApi = {
  * 限制: 10MB
  * 返回: { url, fileName, mimeType, size, type }
  */
-export function uploadFile(file: File) {
+export function uploadFile(file: File, signal?: AbortSignal) {
   const formData = new FormData()
   formData.append('file', file)
   return request.post('/student/upload', formData, {
+    signal,
     headers: { 'Content-Type': 'multipart/form-data' },
     timeout: 60000,
   })
