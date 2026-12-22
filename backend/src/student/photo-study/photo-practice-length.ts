@@ -44,6 +44,49 @@ function readLength(value: string, defaultUnit: LengthUnit) {
   return match ? toScaledLength(match[1], (match[2] as LengthUnit | undefined) ?? defaultUnit) : undefined
 }
 
+function explicitLength(value: string) {
+  if (value.length > 80 || /[A-ZＡ-Ｚ]/.test(value)) return
+  const match = numericLength.exec(normalize(value) ?? '')
+  if (!match?.[2]) return
+  const name = match[2] as LengthUnit
+  return { name, scaled: toScaledLength(match[1], name) }
+}
+
+const writtenDivision = new RegExp(
+  String.raw`(?:^|[=＝，：:。；;]|(?<!\d),)\s*(\d{1,9})\s*(${unit})\s*[,，;；]?\s*(?:\1\s*|再)?(?:÷|除以)\s*([1-9]\d{0,5}|1000000)\s*(?:=|＝|得到)\s*(\d{1,9})\s*(${unit})\s*(?=$|[，,。？！；;?!])`,
+  'u',
+)
+
+// Keep arithmetic and unit equivalence separate. Neither proves that the
+// student used the right input from the question.
+export function writtenLengthDivision(text: string) {
+  const match = writtenDivision.exec(text.replace(/\s+/g, ' '))
+  if (!match) return
+  const [, value, from, divisor, result, to] = match
+  const factor = lengthUnits[to as LengthUnit] / lengthUnits[from as LengthUnit]
+  if (factor <= 1) return
+  const valid = Number(result) * Number(divisor) === Number(value)
+  return `数字等式 ${value}÷${divisor}=${result} ${valid ? '成立' : '不成立'}。1${to}=${factor}${from}，${value}${from}=${Number(value) / factor}${to}。若只换单位，应除以${factor}，写出的除数${divisor}${Number(divisor) === factor ? '符合' : '不符合'}该进率。`
+}
+
+const requestedLength = new RegExp(`(?:多少|单位[为是:：]?)\\s*(${unit})(?=[?？。）)\\s]|$)`)
+
+// Compare the two quantities, never infer that the recorded reference solves the problem.
+export function compareRevisedLength(value: string, reference?: string | null, title?: string) {
+  const answer = explicitLength(value)
+  if (!answer) return
+  const { scaled, name } = answer
+  const target = requestedLength.exec(title ?? '')?.[1] as LengthUnit | undefined
+  const units: LengthUnit[] = target ? [...new Set([name, target])] : ['毫米', '厘米', '米', '千米']
+  const conversions = units
+    .map(name => `${scaled / (1_000 * lengthUnits[name])}${name}`).join(' = ')
+  const other = reference ? explicitLength(reference)?.scaled : undefined
+  if (other === undefined) return { conversions }
+  const relation = scaled < other ? '<' : scaled > other ? '>' : '='
+  const meters = 1_000 * lengthUnits.米
+  return { conversions, comparison: `${scaled / meters}米 ${relation} ${other / meters}米` }
+}
+
 function evaluateIntegerExpression(expression: string): number | undefined {
   const tokens = expression.match(/\d{1,6}|[+*()-]/g) ?? []
   if (tokens.length > 64 || tokens.join('') !== expression) return

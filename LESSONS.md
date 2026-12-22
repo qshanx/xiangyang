@@ -10,6 +10,10 @@
 
 ## 测试与验收
 
+**先确认测试跑在预期环境里。** 换工作区后，核对源码版本、实际加载的依赖和启动配置。若端口受限或依赖缺失，先恢复隔离环境，再按原步骤复测，确认是否仍有业务故障。[LESSON-015 · 候选](docs/agents/pr-review-lessons-evidence.md#lesson-015)
+
+**重跑前先看哪些输入变了。** 对比两次阶段报告，核对是否强制执行、子进程收到哪些输入、缓存命中时引用了哪份日志。原因未明时保留原检查，避免误用旧结果。[LESSON-016 · 候选](docs/agents/pr-review-lessons-evidence.md#lesson-016)
+
 **测试必须证明它声称保护的行为。** 实际执行目标动作，并检查完成后的状态；涉及保存或恢复时，再刷新、重进或回读。测试名称和绿色结果不能代替行为证据。[正式规则](docs/agents/spec-contract.md#regression-behavior-evidence)
 
 ## 切换、重试与恢复

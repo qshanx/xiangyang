@@ -963,6 +963,23 @@ test('missing cropped title cannot be disguised by the readable recovery placeho
   assert.deepEqual(result.rawCard.recognitionEvidence?.missing, ['题干未提供'])
 })
 
+test('unreadable cropped and whole-page stems keep the specific reshoot reason without starting a solution', async () => {
+  const data = await sharp({ create: { width: 20, height: 30, channels: 3, background: '#fff' } }).png().toBuffer()
+  const missing = ['题干和选项严重模糊']
+  for (const title of ['', '  ']) for (const wholePage of [false, true]) {
+    const card = { ...source(), title, recognitionEvidence: { ...source().recognitionEvidence, complete: false, missing: ['  ', ...missing], answerStatus: 'unreadable' } }
+    const { service, requests } = fixture(() => wholePage ? { kind: 'single', questionCount: 1, question: card } : card)
+    const result = wholePage ? (await service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data }))[0].source! : await service.recognizePhotoStudyQuestionSource(image)
+    for (const actual of [result.rawCard, result.displayCard]) {
+      assert.equal(actual.recognitionEvidence?.complete, false)
+      assert.deepEqual(actual.recognitionEvidence?.missing, missing)
+      assert.equal(actual.userAnswer, '')
+      assert.equal(actual.correctAnswer, '')
+    }
+    assert.equal(requests.length, 1)
+  }
+})
+
 test('DeepSeek source with empty analysis uses the durable reference on crop and page paths', async () => {
   const data = await sharp({ create: { width: 20, height: 30, channels: 3, background: '#fff' } }).png().toBuffer()
   for (const path of ['crop', 'page']) {
