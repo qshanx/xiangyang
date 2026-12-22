@@ -5228,8 +5228,8 @@ model CoachIllustrationRequest {
   reference String   @id @db.VarChar(85)
   userId    Int      @map("user_id")
   usageDate DateTime @map("usage_date") @db.Date
-  siteSlot  Int      @map("site_slot") @db.SmallInt
-  userSlot  Int      @map("user_slot") @db.SmallInt
+  siteSlot  Int?     @map("site_slot") @db.SmallInt
+  userSlot  Int?     @map("user_slot") @db.SmallInt
   claimedAt DateTime @default(now()) @map("claimed_at")
 
   @@unique([usageDate, siteSlot])
