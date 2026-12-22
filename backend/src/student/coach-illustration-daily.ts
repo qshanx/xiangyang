@@ -1,14 +1,12 @@
-import type { CoachIllustrationPolicy, Prisma, PrismaClient } from '@prisma/client'
+import type { CoachIllustrationPolicy, PrismaClient } from '@prisma/client'
 import { join } from 'node:path'
 import { verifiedComponentRoutes } from '../rag/coach-component.prompt'
 import { coachComponentAccess } from './coach-component-request'
 import { coachImageTransport } from './coach-image-transport'
 
-const perStudent = 2
-const perSite = 64
 const policyId = 1
 const agentRoute = (revision: string) => 'agent:coach-deepseek:deepseek-flash:' + revision
-const beijingDay = () => new Date(new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10))
+const beijingDay = (time: number) => new Date(new Date(time + 8 * 3600_000).toISOString().slice(0, 10))
 
 // Never infer spending permission from a rendering flag, a trial or the
 // manual image button. A separately enabled policy pins both routes.
@@ -55,20 +53,12 @@ function usable(policy: CoachIllustrationPolicy | null) {
   }
 }
 
-async function slots(db: Prisma.TransactionClient, userId: number, usageDate: Date) {
-  // At most 64 small rows per day. Both slot ranges also have database
-  // constraints so even a racing or restarted worker cannot exceed the caps.
-  const rows = await db.coachIllustrationRequest.findMany({ where: { usageDate }, select: { userId: true } })
-  const student = rows.filter(row => row.userId === userId).length
-  if (student < perStudent && rows.length < perSite) return { userSlot: student + 1, siteSlot: rows.length + 1 }
-}
-
 export async function dailyStatus(db: PrismaClient, userId: number) {
   const policy = await db.coachIllustrationPolicy.findUnique({ where: { id: policyId } })
   const ready = !!usable(policy)
   const access = coachComponentAccess(userId)
   return { enabled: !!policy?.enabled, learning: ready && access.learning, wrong: ready && access.wrong,
-    perStudent, perSite, available: ready && !!(access.learning || access.wrong) && !!await slots(db, userId, beijingDay()) }
+    perStudent: null, perSite: null, available: ready && (access.learning || access.wrong) }
 }
 
 async function owns(db: PrismaClient, userId: number, coach: 'learning' | 'wrong', id: number) {
@@ -83,7 +73,7 @@ async function owns(db: PrismaClient, userId: number, coach: 'learning' | 'wrong
   ] }, select: { id: true } })
 }
 
-export async function dailyGrant(db: PrismaClient, userId: number, coach: 'learning' | 'wrong', target: number, reading: boolean) {
+export async function dailyGrant(db: PrismaClient, userId: number, coach: 'learning' | 'wrong', target: number) {
   if (!channel()) return
   const policy = await db.coachIllustrationPolicy.findUnique({ where: { id: policyId } })
   if (!policy?.enabled) return
@@ -91,22 +81,19 @@ export async function dailyGrant(db: PrismaClient, userId: number, coach: 'learn
   if (!binding || !coachComponentAccess(userId)[coach] || !await owns(db, userId, coach, target)) return null
   const { gateway } = binding
   const allowed = () => gateway.current() && !!usable(policy) && coachComponentAccess(userId)[coach]
-  const usageDate = beijingDay()
-  const sameDay = () => beijingDay().getTime() === usageDate.getTime()
   const scope = async () => allowed() && !!await db.coachIllustrationPolicy.findFirst({
     where: { id: policyId, revision: policy.revision, enabled: true }, select: { id: true },
   }) && await owns(db, userId, coach, target)
   const claim = async (reference: string) => {
-    if (!await scope() || !sameDay()) return false
+    if (!await scope()) return false
     return db.$transaction(async tx => {
-      // Serialize only the reservation, never hold a DB lock over image I/O.
+      // Block policy changes during the claim. Distinct replies can claim concurrently.
       const [locked] = await tx.$queryRaw<Array<{ revision: number }>>`
-        SELECT revision FROM coach_illustration_policies WHERE id = ${policyId} AND enabled FOR UPDATE`
-      if (locked?.revision !== policy.revision || !allowed() || !sameDay()) return false
-      const slot = await slots(tx, userId, usageDate)
-      if (!slot || !sameDay()) return false
+        SELECT revision FROM coach_illustration_policies WHERE id = ${policyId} AND enabled FOR SHARE`
+      if (locked?.revision !== policy.revision || !allowed()) return false
+      const now = Date.now()
       const saved = await tx.coachIllustrationRequest.createMany({ skipDuplicates: true,
-        data: [{ reference, userId, usageDate, ...slot, claimedAt: new Date(Date.now()) }] })
+        data: [{ reference, userId, usageDate: beijingDay(now), claimedAt: new Date(now) }] })
       return saved.count === 1
     })
   }
@@ -120,6 +107,5 @@ export async function dailyGrant(db: PrismaClient, userId: number, coach: 'learn
     return pending && completedAt !== undefined && Number.isSafeInteger(completedAt)
       && completedAt >= policy.updatedAt.getTime() && completedAt <= now && now - completedAt < 120_000
   }
-  return { ...binding, id: 'daily', directory: join(gateway.directory, 'illustrations', 'daily'),
-    claimed: !reading && !await slots(db, userId, usageDate), allowed, claim, current, sameDay }
+  return { ...binding, id: 'daily', directory: join(gateway.directory, 'illustrations', 'daily'), allowed, claim, current }
 }
