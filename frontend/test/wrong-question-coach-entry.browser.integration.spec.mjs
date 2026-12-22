@@ -1,3 +1,4 @@
+import { includeMobile } from './desktop-cases.mjs'
 import { withVoiceReceiver, voiceBrowserArgs, verifyHoldSpace, verifyNoSpeechRecovery } from './helpers/voice-input-browser.mjs'
 import { captureCoreFailure } from './helpers/core-learning-artifacts.mjs'
 import test from 'node:test'
@@ -694,7 +695,7 @@ for(const reloadFirst of [false,true])for(const edited of [false,true])test(`普
  },{streamFailure:'saved',failRead:sends=>sends&&!readable,streamReply:()=> '已保存的途中回复'})
 })
 
-test('手机恢复页面时，挂起的换题连接在首查失败后再次读回同一请求的完整回复',{skip,timeout:20000},async()=>{
+if (includeMobile) test('手机恢复页面时，挂起的换题连接在首查失败后再次读回同一请求的完整回复',{skip,timeout:20000},async()=>{
  let resumedReads=0
  const input='textarea[aria-label="给教练的消息"]'
  await withConversation(entryQuestion('first','最初的题目'),async(page,requests)=>{
@@ -892,7 +893,7 @@ async function withConversation(content,verify,{stage='practice',learningMap,bac
   } catch (error) { await captureCoreFailure(browser, 'wrong-question-coach-entry').catch(() => {}); throw error } finally {await browser.close()}
 }
 
-test('手机错题原图使用可用宽度与触摸浏览，关图后回到原变式和草稿', { skip, timeout: 30_000 }, async () => {
+test('错题原图关图后恢复焦点', { skip, timeout: 30_000 }, async () => {
   const fixturePath = process.env.WRONG_SOURCE_VIEWER_FIXTURE
   const evidenceDir = process.env.WRONG_SOURCE_VIEWER_EVIDENCE_DIR
   const sourceImage = fixturePath
@@ -917,47 +918,49 @@ test('手机错题原图使用可用宽度与触摸浏览，关图后回到原�
     await page.type(draftSelector, draft)
     const sameExercise = await page.$eval(exercise, node => node.textContent)
     assert.match(sameExercise, /蓝色铅笔17支/)
-    await showRecordingStep()
-    await page.tap(mobileSource)
-    await page.waitForSelector(openImage, { visible: true })
-    await page.tap(openImage)
-    await page.waitForFunction(selector => document.querySelector(selector)?.naturalWidth > 0, {}, image)
-    const fit = await page.$eval(image, el => ({width:el.clientWidth,height:el.clientHeight,naturalWidth:el.naturalWidth}))
-    assert.ok(fit.width >= 320 && fit.height > 180, `expected a readable initial portrait, got ${JSON.stringify(fit)}`)
-    if(evidenceDir)await page.screenshot({path:join(evidenceDir,'mobile-fit.png')})
-    await showRecordingStep()
-    await page.tap(`${viewer} [aria-label="放大一级"]`)
-    await page.waitForFunction((selector, width) => document.querySelector(selector).clientWidth > width, {}, image, fit.width)
-    const enlarged = await page.$eval(image, el => el.clientWidth)
-    if(evidenceDir)await page.screenshot({path:join(evidenceDir,'mobile-zoomed.png')})
-    await showRecordingStep()
-    await page.tap(`${viewer} [aria-label="缩小原图"]`)
-    await page.waitForFunction((selector, width) => document.querySelector(selector).clientWidth === width, {}, image, fit.width)
-    await page.tap(`${viewer} button::-p-text(原始尺寸)`)
-    await page.waitForFunction(selector => document.querySelector(selector).clientWidth === document.querySelector(selector).naturalWidth, {}, image)
-    const offsets = () => page.$eval(browserArea, el => ({x:el.scrollLeft,y:el.scrollTop}))
-    const bounds = await page.$eval(browserArea, el => { const r = el.getBoundingClientRect(); return {x:r.left+r.width*0.75,y:r.top+r.height*0.65} })
-    const beforeSwipe = await offsets()
-    await page.touchscreen.touchStart(bounds.x,bounds.y)
-    for (let i = 1; i <= 8; i++) await page.touchscreen.touchMove(bounds.x-18*i,bounds.y-18*i)
-    await page.touchscreen.touchEnd()
-    await page.waitForFunction((selector, before) => {const area=document.querySelector(selector);return area.scrollLeft>before.x+20 || area.scrollTop>before.y+20}, {}, browserArea, beforeSwipe)
-    const afterSwipe = await offsets()
-    await showRecordingStep()
-    await page.tap(`${viewer} button::-p-text(关闭原图)`)
-    await page.waitForFunction(selector => document.activeElement?.matches(selector), {}, mobileSource)
-    assert.equal(await page.$(viewer),null)
-    assert.equal(await page.$('.source-panel.mobile-open'),null)
-    assert.equal(page.url(),sameUrl)
-    assert.equal(await page.$eval(exercise, el => el.textContent),sameExercise)
-    assert.equal(await page.$eval(draftSelector, el => el.value),draft)
-    assert.deepEqual(requests,[])
-    if(evidenceDir){
-      await page.screenshot({path:join(evidenceDir,'mobile-back-to-practice.png')})
-      await writeFile(join(evidenceDir,'mobile-checks.json'),JSON.stringify({fit,enlarged,beforeSwipe,afterSwipe,originalFixture:Boolean(fixturePath),sameExercise:true,sameUrl:true,draftPreserved:true,focusRestored:true},null,2)+'\n')
+    if (includeMobile) {
+      await showRecordingStep()
+      await page.tap(mobileSource)
+      await page.waitForSelector(openImage, { visible: true })
+      await page.tap(openImage)
+      await page.waitForFunction(selector => document.querySelector(selector)?.naturalWidth > 0, {}, image)
+      const fit = await page.$eval(image, el => ({width:el.clientWidth,height:el.clientHeight,naturalWidth:el.naturalWidth}))
+      assert.ok(fit.width >= 320 && fit.height > 180, `expected a readable initial portrait, got ${JSON.stringify(fit)}`)
+      if(evidenceDir)await page.screenshot({path:join(evidenceDir,'mobile-fit.png')})
+      await showRecordingStep()
+      await page.tap(`${viewer} [aria-label="放大一级"]`)
+      await page.waitForFunction((selector, width) => document.querySelector(selector).clientWidth > width, {}, image, fit.width)
+      const enlarged = await page.$eval(image, el => el.clientWidth)
+      if(evidenceDir)await page.screenshot({path:join(evidenceDir,'mobile-zoomed.png')})
+      await showRecordingStep()
+      await page.tap(`${viewer} [aria-label="缩小原图"]`)
+      await page.waitForFunction((selector, width) => document.querySelector(selector).clientWidth === width, {}, image, fit.width)
+      await page.tap(`${viewer} button::-p-text(原始尺寸)`)
+      await page.waitForFunction(selector => document.querySelector(selector).clientWidth === document.querySelector(selector).naturalWidth, {}, image)
+      const offsets = () => page.$eval(browserArea, el => ({x:el.scrollLeft,y:el.scrollTop}))
+      const bounds = await page.$eval(browserArea, el => { const r = el.getBoundingClientRect(); return {x:r.left+r.width*0.75,y:r.top+r.height*0.65} })
+      const beforeSwipe = await offsets()
+      await page.touchscreen.touchStart(bounds.x,bounds.y)
+      for (let i = 1; i <= 8; i++) await page.touchscreen.touchMove(bounds.x-18*i,bounds.y-18*i)
+      await page.touchscreen.touchEnd()
+      await page.waitForFunction((selector, before) => {const area=document.querySelector(selector);return area.scrollLeft>before.x+20 || area.scrollTop>before.y+20}, {}, browserArea, beforeSwipe)
+      const afterSwipe = await offsets()
+      await showRecordingStep()
+      await page.tap(`${viewer} button::-p-text(关闭原图)`)
+      await page.waitForFunction(selector => document.activeElement?.matches(selector), {}, mobileSource)
+      assert.equal(await page.$(viewer),null)
+      assert.equal(await page.$('.source-panel.mobile-open'),null)
+      assert.equal(page.url(),sameUrl)
+      assert.equal(await page.$eval(exercise, el => el.textContent),sameExercise)
+      assert.equal(await page.$eval(draftSelector, el => el.value),draft)
+      assert.deepEqual(requests,[])
+      if(evidenceDir){
+        await page.screenshot({path:join(evidenceDir,'mobile-back-to-practice.png')})
+        await writeFile(join(evidenceDir,'mobile-checks.json'),JSON.stringify({fit,enlarged,beforeSwipe,afterSwipe,originalFixture:Boolean(fixturePath),sameExercise:true,sameUrl:true,draftPreserved:true,focusRestored:true},null,2)+'\n')
+      }
+      await showRecordingStep()
+      await recording?.stop()
     }
-    await showRecordingStep()
-    await recording?.stop()
     await page.setViewport({width:1440,height:900})
     await page.reload({waitUntil:'domcontentloaded'})
     await page.waitForSelector(openImage,{visible:true})
@@ -968,6 +971,7 @@ test('手机错题原图使用可用宽度与触摸浏览，关图后回到原�
     assert.equal(await page.$(viewer),null)
   }, { question:{title:'这两种巧克力一共有多少块？（列综合算式解答）',hasSourceImage:true}, sourceImage,
     setupDraft:async page=>{
+      if (!includeMobile) return page.setViewport({ width: 1440, height: 900 })
       await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true})
       if(evidenceDir && process.env.WRONG_SOURCE_VIEWER_RECORD === '1') {
         recording=await page.screencast({path:join(evidenceDir,'recording.webm'),ffmpegPath:process.env.FFMPEG_PATH||'ffmpeg'})
@@ -978,7 +982,7 @@ test('手机错题原图使用可用宽度与触摸浏览，关图后回到原�
 
 test('错题辅导输入4001字时保留原草稿并阻止发送，缩到4000字后原样发送', { skip, timeout: 20_000 }, async () => {
   await withConversation('请说说你的思路', async (page, requests) => {
-    await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true })
+    await page.setViewport(includeMobile ? { width: 390, height: 844, isMobile: true, hasTouch: true } : { width: 1440, height: 900 })
     const editor = 'textarea[aria-label="给教练的消息"]'
     const send = '.composer button[type="submit"]'
     const withinLimit = '甲'.repeat(4000)

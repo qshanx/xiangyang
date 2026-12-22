@@ -22,6 +22,7 @@ const knownFailures = new Set(
 const result = spawnSync(process.execPath, [
   '--experimental-strip-types',
   '--test',
+  ...(testFiles.some(file => file.includes('.browser.')) ? ['--import', './test/desktop-viewport.mjs'] : []),
   // Browser-backed component tests own Vite/Chrome; keep their resources serial.
   '--test-concurrency=1',
   ...testFiles,

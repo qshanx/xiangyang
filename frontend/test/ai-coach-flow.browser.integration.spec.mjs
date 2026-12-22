@@ -1,3 +1,4 @@
+import { includeMobile } from './desktop-cases.mjs'
 import { withVoiceReceiver, voiceBrowserArgs, verifyHoldSpace, verifyNoSpeechRecovery } from './helpers/voice-input-browser.mjs'
 import { captureCoreFailure } from './helpers/core-learning-artifacts.mjs'
 import assert from 'node:assert/strict'
@@ -655,7 +656,7 @@ test('普通聊天唤醒后只同步原会话未完成的答复，重复事件�
   })
 })
 
-test('普通聊天手机前台首次仍在生成，稍后自动读到完成，不覆盖追问', { skip: skipReason, timeout: 20_000 }, async () => {
+if (includeMobile) test('普通聊天手机前台首次仍在生成，稍后自动读到完成，不覆盖追问', { skip: skipReason, timeout: 20_000 }, async () => {
   const requests = [], messages = [{ id: 81, role: 'user', content: '为什么要通分？' },
     { id: 82, role: 'assistant', contentType: 'process_pending', content: '通分是为了' }]
   await withMockedCoach({ messages, requests, evidenceName: 'coach-mobile-wake',
