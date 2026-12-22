@@ -1,3 +1,4 @@
+import { includeMobile } from './desktop-cases.mjs'
 import { captureCoreFailure } from './helpers/core-learning-artifacts.mjs'
 import './authenticated-home-entry.browser.integration.spec.mjs'
 import test from 'node:test'
@@ -511,7 +512,7 @@ test('guest home offers trial and redirects after login', { skip: !process.env.T
 })
 
 // The #795 mobile regression is opt-in so the daily desktop CI scope stays intact.
-if (process.env.XIANGYANG_VERIFY_MOBILE_WRONGBOOK_PREVIEW === '1') test('mobile guest can read a filtered wrong-book sample before choosing to log in', {
+if (includeMobile && process.env.XIANGYANG_VERIFY_MOBILE_WRONGBOOK_PREVIEW === '1') test('mobile guest can read a filtered wrong-book sample before choosing to log in', {
   skip: !process.env.TEST_BASE_URL || !process.env.CHROME_EXECUTABLE_PATH,
   timeout: 60000,
 }, async () => {
