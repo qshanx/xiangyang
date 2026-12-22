@@ -1,5 +1,6 @@
 <template>
   <StudentPageHeader title="加入教学班" description="输入老师分享的邀请码，核对班级后确认加入。">
+    <RouterLink class="back-to-classes" to="/student/my-classes">返回我的教学班</RouterLink>
     <form class="card join-card" @submit.prevent="preview">
       <label for="teaching-class-invite-code">邀请码</label>
       <div class="code-row">
@@ -153,6 +154,10 @@ async function confirm() {
 </script>
 
 <style scoped>
+.back-to-classes { display: none; }
+@media (min-width: 769px) {
+  .back-to-classes { display: inline-flex; margin-bottom: 16px; color: var(--color-secondary-dark); font-size: 14px; }
+}
 .join-card {
   max-width: 600px;
   padding: 24px;

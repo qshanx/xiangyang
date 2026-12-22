@@ -74,8 +74,14 @@
             <span v-if="switchingRole" id="role-switch-status" class="role-switch-status" role="status" aria-live="polite">正在切换身份，请稍候…</span>
           </label>
           <slot name="topbar-actions" />
-          <span class="user-avatar" :class="'avatar-' + avatarVariant">☀️</span>
-          <span class="user-name">{{ userName }}</span>
+          <RouterLink v-if="!isMobile && workspaceTheme === 'student' && authStore.activeRole === 'student'" to="/student/profile" class="student-profile-link" aria-label="进入个人中心">
+            <span class="user-avatar" :class="'avatar-' + avatarVariant" aria-hidden="true">☀️</span>
+            <span class="user-name">{{ userName }}</span>
+          </RouterLink>
+          <template v-else>
+            <span class="user-avatar" :class="'avatar-' + avatarVariant">☀️</span>
+            <span class="user-name">{{ userName }}</span>
+          </template>
           <span class="user-divider"></span>
           <button class="logout-btn" @click="handleLogout">退出</button>
         </div>
@@ -521,6 +527,16 @@ async function handleRoleSwitch(event: Event) {
   white-space: nowrap;
   border: 0;
 }
+
+.student-profile-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  border-radius: var(--radius-md);
+  text-decoration: none;
+}
+.student-profile-link:hover .user-name { text-decoration: underline; }
 
 .user-avatar {
   width: 34px;
