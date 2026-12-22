@@ -335,11 +335,11 @@ Gateway 的 `AI_GATEWAY_MODEL_ROUTES` direct 路由新增可选布尔 `disableTh
 - 自动插图与手动生图共用回环代理。服务端的独立核验记录 `COACH_IMAGE_VERIFIED_ROUTE` 对照既有绑定核准 `protocol`（`xiangyang-sol-image-v1`）、`origin`、`provider`、`model`、`revision`、`expiresAt`（Unix 秒）、`billing: true`、`n: 1`、`retries: 0`。记录只能由运维在确认对应服务及计费后提供，不能由前端或模型提供。传输就绪不代表上游有权生图。路由变更须先撤销记录再复核，原代理不返回实时路由版本。自动插图只向原 `POST /v1/images/generations` 传固定目录生成的 `{ prompt }`，不传学生文本、题图、身份、网址或模型自拟描述。一次只收一张 1024×1024 PNG，不重试、不切备。一批内同一学生每个教练至多发起一次，追问及并发不另扣。
 - 仅已完成、无题卡的 v2 消息可选带 `agentUi.illustration` 引用。先保存主回答，再异步生成并校验 PNG。本人学生 `GET /api/student/coach-illustrations/:reference` 只读返回私有图片（200）、等待中（202）或不可用（404），不缓存。读取、刷新和失败均不能生成。缩放只影响本地显示。结束授权时撤下该批配置即可阻止新调用和后续读取，保留私有卷及已占名额。无数据库迁移，旧消息无此字段，退回旧版前先撤销插图授权。与下方学生手动生图入口分开。
 
-**全员日限额。** 另设仅超级管理员可用的 `POST /api/student/coach-acceptance/illustration/daily`，只收 `{ enabled: boolean }`。默认关闭。开启须未配置上述名单及路由记录，原双教练已是全员模式，已验证无备用的默认 DeepSeek 教学路由并通过对话额度预检，手动生图通道和私有目录已配置。复用既有回环代理及固定说明，一次请求只收一张图片。该模式只限制应用端发送次数，不证明供应商余额或实际计费次数。通道或路由变更前须关闭，复核后再开启。关闭不依赖通道可用。
+**全员自动配图**沿用仅超级管理员可用的 `POST /api/student/coach-acceptance/illustration/daily`，只收 `{ enabled: boolean }`。默认关闭。开启须未配置上述名单及路由记录，原双教练已是全员模式，已验证无备用的默认 DeepSeek 教学路由并通过对话额度预检，手动生图通道和私有目录已配置。复用既有回环代理及固定说明，一次请求只收一张图片。学习教练 V1 和错题单题教练均不设个人或全站每日配图次数上限。供应商余额和计费另行核对。通道或路由变更前须关闭，复核后再开启。关闭不依赖通道可用。
 
-学生本人 `GET /api/student/coach-acceptance/illustration/daily` 只读返回开关 `enabled`、两个入口的通道资格 `learning` 和 `wrong`、本人是否还有可用名额 `available`、固定上限 `perStudent` 和 `perSite`。每个具体问题仍在服务端核对所有权、教学阶段及模型绑定。已收录且属于本人批次、未替换、无独立拍题会话的错题仅按原有纯文字讲解条件参与。两个教练按北京时间自然日共用每人 2 次、全站 64 次。拒图或模型未选不占用。主回答保存后再原子占用，失败和结果未知不返还、不重试。用尽仍可看已生成图，继续文字和精确图讲解。手动生图不计入。全员、名单和验收图片各自隔离。
+学生本人 `GET /api/student/coach-acceptance/illustration/daily` 只读返回开关 `enabled`、两个入口的通道资格 `learning` 和 `wrong`。`available` 表示至少一个入口可用。GET 和 POST 保留 `perStudent` 和 `perSite` 两个字段，值由数字改为 `null`，表示不限次。每个具体问题仍在服务端核对所有权、教学阶段及模型绑定。已收录且属于本人批次、未替换、无独立拍题会话的错题仅按原有纯文字讲解条件参与。拒图或模型未选时不发送。主回答保存后按回复引用原子登记，同一回复至多发送一次，失败或结果未知不重试。跨北京时间零点仍可派发。手动生图独立，全员、名单和验收图片各自隔离。
 
-全员模式只新增 `coach_illustration_policies` 和 `coach_illustration_requests` 两表，不改学习记录和历史消息。回退前先关闭全员模式，回退应用时保留表、当日占用和私有图片。
+升级先执行[增量迁移](backend/prisma/migrations/20261222153000_coach_illustration_remove_daily_caps/migration.sql)，再切换服务。保留原开关、历史记录和私有图片。新请求的 `site_slot`、`user_slot` 留空，`usage_date` 记录登记时的北京时间日期。回退前先关闭全员模式，保留迁移及数据。旧版读取请求时要求序号非空，兼容空值前保持关闭。
 
 另有隔离的一次性验收窗口。仅在上述两个插图授权配置均不存在时，指定双角色验收人可在超级管理员身份向 `/api/student/coach-acceptance/illustration/open` 提交单字段票据。票据绑定本人和一条已收录的合成错题。服务端核实错题归属、双教练资格、无备用的 DeepSeek 路由与对话额度预检，以及手动生图传输条件。只允许本次验收人自己的学生身份在窗口内新建的普通对话、指定错题讲解中各提交一次图片请求。该例外不证明图像供应方的余额、模型或扣费次数。仅应用端限次，不开放重试。
 

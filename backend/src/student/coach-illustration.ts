@@ -56,8 +56,8 @@ async function reserve(directory: string) {
   catch (e) { if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e; return false }
 }
 
-async function scopedGrant(db: PrismaClient, userId: number, coach: Coach, target: number, reading = false) {
-  const daily = await dailyGrant(db, userId, coach, target, reading)
+async function scopedGrant(db: PrismaClient, userId: number, coach: Coach, target: number) {
+  const daily = await dailyGrant(db, userId, coach, target)
   if (daily !== undefined) return daily && { ...daily, mode: 'daily' as const }
   const trial = await trialGrant(db, userId, coach, target)
   return trial && { ...trial, mode: 'trial' as const }
@@ -111,7 +111,8 @@ export async function prepareIllustration(db: PrismaClient, owner: Owner, signal
   const g = regular ?? await scopedGrant(db, userId, coach, target).catch(() => undefined)
   if (!g) return
   const scoped = 'claim' in g ? g : undefined
-  if (scoped && (scoped.claimed || scoped.modelId !== owner.modelId || routes.length !== 1 || scoped.route !== routes[0])) return
+  if (scoped?.mode === 'trial' && scoped.claimed) return
+  if (scoped && (scoped.modelId !== owner.modelId || routes.length !== 1 || scoped.route !== routes[0])) return
   const allowed = () => g.allowed() && routes.every(key => verifiedComponentRoutes().has(key))
   const digest = createHash('sha256').update(JSON.stringify([userId, coach, target, turn])).digest('hex')
   const reference = [coach, target, digest].join('.')
@@ -141,7 +142,7 @@ export async function prepareIllustration(db: PrismaClient, owner: Owner, signal
         if (!allowed() || signal?.aborted || !await claim()) return
         const stillOwned = async () => await committed(db, userId, reference, scoped)
           && (!scoped || await scoped.current(reference)) && allowed()
-        if (!await stillOwned() || signal?.aborted || (scoped?.mode === 'daily' && !scoped.sameDay())) return
+        if (!await stillOwned() || signal?.aborted) return
         const png = await cleanPng(await g.gateway.generate(prompt))
         if (!await stillOwned()) return
         await writeFile(join(folder, 'clean.tmp'), png, { flag: 'wx', mode: 0o600 })
@@ -159,7 +160,7 @@ export async function readIllustration(db: PrismaClient, userId: number, referen
   if (!/^(learning|wrong)\.[1-9]\d{0,9}\.[a-f0-9]{64}$/.test(reference)) return
   const [coach, target, digest] = reference.split('.')
   if (Number(target) > 2147483647) return
-  const g = grant(userId, coach as Coach) ?? await scopedGrant(db, userId, coach as Coach, Number(target), true).catch(() => undefined)
+  const g = grant(userId, coach as Coach) ?? await scopedGrant(db, userId, coach as Coach, Number(target)).catch(() => undefined)
   if (!g) return
   const scoped = 'claim' in g ? g : undefined
   const saved = await committed(db, userId, reference, scoped)
