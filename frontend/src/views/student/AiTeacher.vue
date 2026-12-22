@@ -59,7 +59,7 @@
 
     <CoachPdfReader
       v-if="pdfEnabled && pdfReading?.visited" v-show="pdfSplit" :key="pdfReading.id"
-      :files="pdfReading.files" :active="pdfReading.file" :position="pdfReading.position" :visible="pdfSplit" :highlight="pdfReading.highlight"
+      :files="pdfReading.files" :active="pdfReading.file" :position="pdfReading.position" :visible="pdfSplit" :highlight="pdfReading.highlight" :read-page="pdf.readPage"
       @close="pdf.show(false)" @scope="pdf.update" @focus="focusCoachComposer" @explain="explainPdfSelection" @hint="startMaterial('请只针对我框选的地方给一个提示，先别告诉我答案。')"
       @resize="keepPdfChatPosition" @original="preview.open({ kind: 'attachment', attachment: $event })"
     />
@@ -102,8 +102,7 @@
               </div>
       </section>
 
-      <div v-if="openingHistory" class="task-learning-banner" role="status">正在恢复上次学习…</div>
-      <div v-else-if="sessionHistoryState !== 'ready'" class="task-learning-banner" role="status">
+      <div v-if="sessionHistoryState !== 'ready'" class="task-learning-banner" role="status">
         {{sessionHistoryState === 'loading' ? '正在加载对话…' : '对话未加载成功，请重试后继续发送。'}}
         <button v-if="sessionHistoryState === 'failed' && currentSessionId" @click="switchSession(currentSessionId)">重新加载对话</button>
       </div>
@@ -440,13 +439,13 @@
             <template v-if="msg.role === 'assistant'">
               <template v-for="links in [pdfEnabled && !msg.streaming && !msg.contentType?.startsWith('process_') ? pdfPageLinks(msg, i) : []]" :key="i">
                 <button v-if="links.length" type="button" class="pdf-source-link" :title="links[0].file.fileName"
-                  @click="pdf.jump(links[0].file)"><Reading aria-hidden="true" />{{ links[0].label }} ↗</button>
+                  @click="pdf.jump(links[0].file, links[0].quote)"><Reading aria-hidden="true" />{{ links[0].label }} ↗</button>
                 <component :is="pdfEnabled ? 'details' : 'div'" v-if="links.length > 1 || msg.sources?.length"
                   :class="pdfEnabled ? 'answer-evidence' : 'source-section'">
                   <summary v-if="pdfEnabled">{{ msg.sources?.length ? '查看依据（' + msg.sources.length + '）' : '更多原页' }}</summary>
                   <div v-else class="source-section-title">本次检索依据</div>
                   <button v-for="link in links.slice(1)" :key="link.file.url" type="button" class="pdf-source-link"
-                    :title="link.file.fileName" @click="pdf.jump(link.file)"><Reading aria-hidden="true" />{{ link.label }} ↗</button>
+                    :title="link.file.fileName" @click="pdf.jump(link.file, link.quote)"><Reading aria-hidden="true" />{{ link.label }} ↗</button>
                   <button
                     v-for="source in msg.sources"
                     :key="source.citationLabel + '-' + source.documentRef + '-' + source.chunkRef"
@@ -528,7 +527,8 @@
             </template>
           </div>
         </template>
-        <section v-else-if="pdfEnabled && !messages.length && (pdfReading || selectedKBs.length)" class="material-intro">
+        <div v-else-if="waitingForHistory" class="task-learning-banner" role="status">正在恢复上次对话…</div>
+        <section v-else-if="sessionHistoryState === 'ready' && pdfEnabled && !messages.length && (pdfReading || selectedKBs.length)" class="material-intro">
           <div class="material-title">
             <Reading aria-hidden="true" />
             <div><small>{{ pdfScope && !pdfScope.base.includes('/book-') ? '我的资料' : '平台教材' }}</small>
@@ -543,7 +543,7 @@
             <button type="button" @click="startMaterial('请根据这份材料出一道基础题让我独立作答，等我提交后再讲答案。')">考考我</button>
           </div>
         </section>
-        <div v-else-if="!openingHistory && !currentSessionId && !messages.length" class="welcome-message">
+        <div v-else-if="!currentSessionId && !messages.length" class="welcome-message">
           <div class="mobile-coach-greeting"><Sunny aria-hidden="true" /><span>我是 Seven 老师。<br />学习上的问题，尽管问我。</span></div>
           <template v-if="!coachStart">
             <h3>今天，我们一起弄懂什么？</h3>
@@ -569,7 +569,7 @@
         </div>
       </div>
 
-      <div v-show="activeCoachSurface === 'dialogue' && !openingHistory" class="input-area" :class="{ 'voice-recording': voiceInputState === 'recording' }" @paste="handlePaste"
+      <div v-show="activeCoachSurface === 'dialogue' && !waitingForHistory" class="input-area" :inert="waitingForHistory" :class="{ 'voice-recording': voiceInputState === 'recording' }" @paste="handlePaste"
         @dragover.prevent="dragFiles = pdfEnabled && !!$event.dataTransfer?.types.includes('Files')"
         @dragleave="leaveFileArea" @drop.prevent="handleDrop">
         <div v-if="coachStart" class="start-intro">
@@ -1618,7 +1618,7 @@ const projectEditor = ref<{ project: LearningProject | null; focus?: 'instructio
 const showInstructionPanel = ref(false)
 const savingConversationInstruction = ref(false)
 const conversationInstructionDraft = ref('')
-// Session links need the project and book catalog before restoring a draft.
+// A new project draft needs the project and book catalogs. A history link can load its messages first.
 let startupCatalog: Promise<unknown> | undefined
 const coachSession = createCoachSession({
   create: async (payload, requestId) => (await createChatSession(payload, requestId)).data,
@@ -1787,7 +1787,8 @@ const { reading: pdfReading, scope: pdfScope, fetching: pdfFetching } = pdf
 const pdfEnabled = computed(() => route.name === 'StudentAiTeacher' && !isVocabularyDemoPreview && !isHistoryMobile.value
   && !hasLearningRoundContext.value && !hasRoutedCoachTarget.value && activeCoachSurface.value === 'dialogue')
 const pdfSplit = computed(() => pdfEnabled.value && !!pdfReading.value?.opened)
-const openingHistory = ref(pdfEnabled.value && !!(Number(route.query.session) || restoreSessionId))
+const resumingLink = ref(pdfEnabled.value && (!!restoreSessionId || (typeof route.query.session === 'string' && /^[1-9]\d*$/.test(route.query.session))))
+const waitingForHistory = computed(() => resumingLink.value && !currentSessionId.value && !isNewSessionDraft.value)
 const newChatInSidebar = computed(() => isHistoryMobile.value ? mobileHistoryOpen.value : desktopHistoryOpen.value)
 function resetHistoryOnResize() { isHistoryMobile.value = historyViewport.matches; mobileHistoryOpen.value = false }
 onMounted(() => historyViewport.addEventListener('change', resetHistoryOnResize))
@@ -1820,7 +1821,7 @@ const latestStudy = computed(() => sessions.value.find(session =>
   && (!activeLearningProjectId.value || session.learningProjectId === activeLearningProjectId.value)))
 const openingTurn = ref<{ question: string; attachments: Attachment[]; failed: boolean; materialChanged?: boolean }>()
 const startingReply = computed(() => !!openingTurn.value && !openingTurn.value.failed)
-const coachStart = computed(() => pdfEnabled.value && !openingHistory.value && !openingTurn.value
+const coachStart = computed(() => pdfEnabled.value && !waitingForHistory.value && !openingTurn.value
   && !currentSessionId.value && !activeLearningProjectId.value && !route.query.project
   && !messages.value.length && !selectedKBs.value.length && !pdfReading.value)
 const messagesRef = ref<HTMLElement | null>(null)
@@ -2927,14 +2928,19 @@ async function loadEarlierMessages() {
   } catch { /* The history module keeps loaded messages and exposes a retry state. */ }
 }
 
+function sessionBook(id: number) {
+  return availableKBs.value.find(book => book.id === id) ||
+    (kbLoadState.value === 'loading' ? { id, name: '正在加载教材…', directoryPending: true, studentUsable: false }
+      : { id, name: '教材暂不可用', studentUsable: false })
+}
+
 async function switchSession(id: number, preserveRouteContext = false) {
   if (isCreatingSession.value || contextMutationPending()) return
   if (id === currentSessionId.value && sessionHistoryState.value === 'ready') { mobileHistoryOpen.value = false; return }
   if (!await allowConversationNavigation()) return
   invalidateRoutedCoachEntry()
   const navigation = ++conversationNavigationVersion
-  const startedAt = openingHistory.value ? viewStartedAt : performance.now()
-  openingHistory.value = false
+  const startedAt = waitingForHistory.value ? viewStartedAt : performance.now()
   openingTurn.value = undefined
   replySelection.value = null
   saveComposerDraft()
@@ -2949,7 +2955,7 @@ async function switchSession(id: number, preserveRouteContext = false) {
   activeLearningProjectId.value = session?.learningProjectId ?? null
   currentSubject.value = session?.subject || ''
   restoreComposerDraft()
-  selectedKBs.value = parseSessionKbIds(session?.selectedKbIds).map(kbId => availableKBs.value.find(k=>k.id===kbId) || {id:kbId,name:'教材暂不可用',studentUsable:false})
+  selectedKBs.value = parseSessionKbIds(session?.selectedKbIds).map(sessionBook)
   await router.replace({ query: { ...(preserveRouteContext ? route.query : {}), session: String(id), project: undefined } })
   try {
     const result = await history
@@ -2972,7 +2978,6 @@ async function startNewSessionDraft(project?: LearningProject) {
   if (isCreatingSession.value || !await allowConversationNavigation()) return
   invalidateRoutedCoachEntry()
   ++conversationNavigationVersion
-  openingHistory.value = false
   openingTurn.value = undefined
   replySelection.value = null
   saveComposerDraft(); coachSession.reset()
@@ -3263,18 +3268,23 @@ function cardPdf(rows: any[], index: number, retry = false) {
 // Only the preceding turn determines the personal file. Model page mentions are
 // navigation aids for checking the original, never promoted to verified citations.
 function pdfPageLinks(message: any, index: number) {
-  const links = new Map<string, { file: Attachment; label: string }>()
-  function add(file: Attachment, check = false) {
-    const loc = pdfLocation(file)
-    if (!loc || loc.whole || links.size >= 4 || links.has(file.url)) return
-    links.set(file.url, { file, label: (check ? '去原页核对 · ' : '查看原页 · ') + loc.label })
-  }
+  const links = new Map<string, { file: Attachment; label: string; quote?: string }>()
   const [file] = cardPdf(messages.value, index, true)
   const loc = file && pdfLocation(file)
+  // Both historical and new guide replies contain a separate printed quote.
+  // It is only a search candidate. The original page must confirm it uniquely.
+  const quotes = message.pdfReadPage ? Array.from(String(message.content || '').matchAll(/^“([^“”\n]{1,1200})”\s*$/gmu)) : []
+  function add(file: Attachment, check = false, snippet?: string) {
+    const target = pdfLocation(file)
+    if (!target || target.whole || links.size >= 4 || links.has(file.url)) return
+    const quote = !target.box && target.base === loc?.base && target.page === message.pdfReadPage && quotes.length === 1
+      ? quotes[0][1].replace(/\\([\\\x60*_[\]<>$~|])/gu, '$1') : snippet
+    links.set(file.url, { file, label: (check ? '去原页核对 · ' : '查看原页 · ') + target.label, quote })
+  }
   if (loc && !loc.whole && !loc.following) add(file)
   for (const source of message.sources || []) {
     if (source.fileType?.toLowerCase().includes('pdf') && source.documentVersionId && source.pageStart
-      && source.documentRef && source.revisionRef) add(citationPdf(source))
+      && source.documentRef && source.revisionRef) add(citationPdf(source), false, source.pageStart === source.pageEnd ? source.snippet : undefined)
   }
   if ((loc?.whole || loc?.following) && Number.isSafeInteger(message.pdfReadPage) && message.pdfReadPage > 0) {
     add({ ...file, url: loc.base + '#page=' + message.pdfReadPage }, true)
@@ -3708,17 +3718,27 @@ onMounted(async () => {
   if (isLearningRoundReleased.value) {
     void initializeLearningRound()
   }
-  if (pdfEnabled.value && !roundTaskRef.value && !roundWrongQuestionRef.value) {
+  const epoch = captureSessionEpoch()
+  if (resumingLink.value) {
+    // A history link owns its conversation. The general catalogue is not a
+    // prerequisite for reading messages or authorizing a particular book.
     if (restoreSubject) currentSubject.value = restoreSubject
-    const epoch = captureSessionEpoch()
+    const history = loadSessions().finally(() => { resumingLink.value = false })
+    const catalogue = loadKBs().then(() => {
+      // Resolve names for the current selection only. An older list must not
+      // put a removed book back or overwrite a subsequent conversation.
+      if (routedCoachDisposed || !selectedKBs.value.some(book => book.directoryPending)) return
+      selectedKBs.value = selectedKBs.value.map(book => book.directoryPending ? sessionBook(book.id) : book)
+    })
+    await Promise.all([history, loadStudentGrade(), loadAvailableModels(), loadProjects(), catalogue])
+  } else if (pdfEnabled.value && !roundTaskRef.value && !roundWrongQuestionRef.value) {
+    if (restoreSubject) currentSubject.value = restoreSubject
     startupCatalog = Promise.all([loadStudentGrade(), loadAvailableModels(), loadProjects(), loadKBs()])
     try {
       await Promise.all([startupCatalog, loadSessions()])
     } finally {
       startupCatalog = undefined
-      openingHistory.value = false
     }
-    if (routedCoachDisposed || !isSessionEpochCurrent(epoch)) return
   } else {
     await loadStudentGrade()
     await loadAvailableModels()
@@ -3731,6 +3751,7 @@ onMounted(async () => {
     if (routedCoachDisposed) return
     if (!enteredKnowledgePoint) await loadSessions()
   }
+  if (routedCoachDisposed || !isSessionEpochCurrent(epoch)) return
   if (!selectedModelId.value && availableModels.value.length > 0) {
     selectedModelId.value = availableModels.value[0].id
   }
