@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import sharp = require('sharp')
 import { readerReuseMs as reuseMs, verifyReaderFile } from '../common/verify-reader-file'
-import { renderPdfPagePng } from '../common/render-pdf-page'
+import { renderPdfPageRgb } from '../common/render-pdf-page'
 import { availablePdfPages, indexedPdfPreview, indexPdf, pageRanges, type IndexedPage } from './coach-pdf-index'
 import { privateChatDirectory } from './chat-attachment-upload'
 import type { LlmService } from '../rag/llm.service'
@@ -169,14 +169,15 @@ export function pdfTarget(url: string) {
 
 // Each request still resolves and authorizes the source. Keep hot rasters private
 // to the same learner and file revision; never persist the rendered pages.
-type PagePixels = { image: Buffer; layer?: string; webp?: boolean }
+type DisplayEncoding = 'webp' | 'jpeg'
+type PagePixels = { image: Buffer; layer?: string; format?: DisplayEncoding }
 const recentPages = new Map<string, { pixels: PagePixels; until: number; bytes: number }>()
 const rendering = new Map<string, Promise<PagePixels>>()
 const maxRasterBytes = 24 * 1024 * 1024
 
 // Cache only the requested pixels and unfiltered layer, never the question or
 // derived prompt. A subsequent question may refer to another exercise on this page.
-async function pagePixels(pdf: CoachPdf, page: number, box: number[] | undefined, kind: 'preview' | 'material' | 'display', load: () => Promise<PagePixels>) {
+async function pagePixels(pdf: CoachPdf, page: number, box: number[] | undefined, kind: 'preview' | 'material' | DisplayEncoding, load: () => Promise<PagePixels>) {
   if (!Number.isSafeInteger(page) || page < 1 || page > pdf.pages) throw new BadRequestException('页码超出 PDF 范围。')
   if (!pdf.pageCacheKey) return load()
   const key = JSON.stringify([pdf.filePath, pdf.pageCacheKey, page, box, kind])
@@ -192,7 +193,7 @@ async function pagePixels(pdf: CoachPdf, page: number, box: number[] | undefined
   rendering.set(key, task)
   try {
     const pixels = await task
-    if (kind === 'display' && !pixels.webp) return pixels // already retained as the preview
+    if ((kind === 'jpeg' || kind === 'webp') && !pixels.format) return pixels // already retained as the preview
     const bytes = pixels.image.length + Buffer.byteLength(pixels.layer ?? '')
     if (bytes > maxRasterBytes) return pixels
     recentPages.delete(key)
@@ -210,24 +211,39 @@ async function pagePixels(pdf: CoachPdf, page: number, box: number[] | undefined
   } finally { rendering.delete(key) }
 }
 
-export async function pdfPage(pdf: CoachPdf, page: number) {
-  const result = await pagePixels(pdf, page, undefined, 'preview', async () => ({
-    image: await renderPdfPagePng(pdf.filePath, page, 'fast').catch(() => {
+async function previewPage(pdf: CoachPdf, page: number, display?: (rgb: sharp.Sharp) => void) {
+  const result = await pagePixels(pdf, page, undefined, 'preview', async () => {
+    try {
+      const rgb = await renderPdfPageRgb(pdf.filePath, page)
+      display?.(rgb.clone())
+      return { image: await rgb.png({ compressionLevel: 1 }).toBuffer() }
+    } catch {
       throw new ServiceUnavailableException('无法生成这一页，请重试或更换 PDF。')
-    }),
-  }))
+    }
+  })
   return result.image
+}
+
+export function pdfPage(pdf: CoachPdf, page: number) {
+  return previewPage(pdf, page)
 }
 
 // The same immutable page or crop can be used for multiple follow-ups. Authorization happens on every turn.
 // Transport compression is opt-in. Recognition and crops always use the original raster.
-export async function pdfDisplayPage(pdf: CoachPdf, page: number, acceptsWebp: boolean) {
-  if (!acceptsWebp) return { image: await pdfPage(pdf, page), webp: false }
-  return pagePixels(pdf, page, undefined, 'display', async () => {
-    const png = await pdfPage(pdf, page)
-    if (png.length < 128 * 1024) return { image: png, webp: false }
-    const encoded = await sharp(png).webp({ quality: 92, effort: 2, smartSubsample: true }).toBuffer().catch(() => undefined)
-    return encoded && encoded.length < png.length ? { image: encoded, webp: true } : { image: png }
+export async function pdfDisplayPage(pdf: CoachPdf, page: number, format: 'png' | DisplayEncoding): Promise<PagePixels> {
+  if (format === 'png') return { image: await pdfPage(pdf, page) }
+  return pagePixels(pdf, page, undefined, format, async () => {
+    // Keep full colour resolution at text edges. The lossless preview is
+    // always generated, including when the browser only asks for JPEG.
+    const encode = (image: sharp.Sharp) => (format === 'jpeg'
+      ? image.jpeg({ quality: 90, chromaSubsampling: '4:4:4' })
+      : image.webp({ quality: 92, effort: 2, smartSubsample: true })).toBuffer().catch(() => undefined)
+    let display: ReturnType<typeof encode> | undefined
+    const png = await previewPage(pdf, page, rgb => { display = encode(rgb) })
+    if (png.length < 128 * 1024) return { image: png }
+    // A simultaneous crop or an earlier PNG request may already own the render.
+    const encoded = await (display ?? encode(sharp(png)))
+    return encoded && encoded.length < png.length ? { image: encoded, format } : { image: png }
   })
 }
 

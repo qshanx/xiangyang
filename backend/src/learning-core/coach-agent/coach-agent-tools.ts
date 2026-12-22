@@ -99,6 +99,7 @@ export function verifiedResultTool(facts: ReadonlyArray<VerifiedResult>) {
 // A question may be quoted, never its solution. Keep earlier and current
 // quantities separate, even when the same printed number occurs on both pages.
 export type ReadingSource = { source: string; stem: string; page: number }
+export type ReadingOpening = { source: string; text: string; prose: string }
 const notation = (text: string) => text.normalize('NFKC').replace(/−/gu, '-')
 const quantity = /(?:[+-] *)?\p{Nd}+(?:\.\p{Nd}+)?(?: *%| *°[CF]?)?/gu
 const quantities = (text: string) => (notation(text).match(quantity) ?? []).map(n => n.replace(/ /gu, ''))
@@ -260,43 +261,70 @@ function readingSources(questions: readonly string[]) {
 export const COACH_GUIDE_TOOL = { name: 'guide_problem' }
 
 export function readingTool(questions: readonly string[], previous?: ReadingSource,
-  onSelected?: (source: string, stem: string) => void, page?: number) {
+  onSelected?: (source: string, stem: string) => void, page?: number, retrySource?: string) {
   const sources = readingSources(questions)
+  if (retrySource) for (const key of sources.keys()) if (key !== retrySource) sources.delete(key)
+  function explanation(value: Record<string, unknown>) {
+    const source = typeof value.source === 'string' ? printedLabel(value.source.trim()) : ''
+    const stem = sources.get(source)
+    if (!stem) return { error: 'unresolved_source',
+      message: '尚未选中唯一的当前题。根据材料核对印刷题号，缺少资料时请查书，确有歧义再用自己的话问清。' }
+    if (typeof value.text !== 'string' || !value.text.trim()) return { error: 'missing_explanation',
+      message: '缺少给学生的讲解。用 text 直接解释当前问题，不要只提交题号。' }
+    const current = { source, stem, page }
+    const text = readingProse(value.text, current, previous)
+    if (!text) return { error: 'unverified_explanation',
+      message: '请保留原意，用自然语言重新说明。本题的数值记在 text，上题的数值只能记在已提供的 previous。不要在读题时写算式、答案或控制标记。' }
+    const earlier = previous && readingProse(value.previous, previous)
+    // Preserve the coach's order. A recap can follow the key idea as well
+    // as precede it, but its numbers are still checked against its own source.
+    const order = Object.keys(value)
+    const parts = order.indexOf('previous') < order.indexOf('text') ? [earlier, text] : [text, earlier]
+    return { current, text, prose: parts.filter(Boolean).join('\n\n') }
+  }
   const previousField = previous ? { previous: {
     type: 'string', maxLength: 900,
-    description: '需要对照时，在这里用一句话回顾上题，单独放上题的数值。上次选中的是第 ' + previous.page + ' 页'
+    description: '仅需引用上题数值时，用短句交代。上次选中的是第 ' + previous.page + ' 页'
       + previous.source + '，上题可引用的量为 ' + JSON.stringify(quantities(previous.stem)) + '。不要把这些量当成本题条件。',
   } } : {}
   return {
     ...COACH_GUIDE_TOOL,
-    description: '读题或联系上题。题面会自动附上，用简洁的自然语言讲清关键点，不代算、不揭晓结论。依据足够就直接讲。',
+    description: '读题或联系上题。题面会自动附上，先用一两句简明的话讲清关键点，不代算、不揭晓结论。留给学生的小问题单放在最后的 nextStep。',
     parameters: { type: 'object', additionalProperties: false, required: ['source', 'text'],
       properties: {
         source: { type: 'string', enum: [...sources.keys(), '待确认'], description: '按当前材料的题型和印刷题号选题，不按顺序猜。' },
-        ...previousField,
         text: { type: 'string', minLength: 1, maxLength: 900,
           description: '读题讲清已知和任务。问联系时，讲清共同的判断依据和本题具体变化。只用本题的数值，别重复题干。'
             + (previous ? '涉及上题数值时单放在 previous。' : '') },
-        nextStep: { type: 'string', maxLength: 900, description: '留一个学生可以自己试的小问题。正文已经提问时省略。' },
+        ...previousField,
+        nextStep: { type: 'string', maxLength: 900, description: '最后单独留一个学生能自己试的小问题，不在正文里重复提问。' },
       },
     },
-    render(value: Record<string, unknown>) {
-      const source = typeof value.source === 'string' ? printedLabel(value.source.trim()) : ''
-      const stem = sources.get(source)
-      if (!stem) return { error: 'unresolved_source',
-        message: '尚未选中唯一的当前题。根据材料核对印刷题号，缺少资料时请查书，确有歧义再用自己的话问清。' }
-      if (typeof value.text !== 'string' || !value.text.trim()) return { error: 'missing_explanation',
-        message: '缺少给学生的讲解。用 text 直接解释当前问题，不要只提交题号。' }
-      const current = { source, stem, page }
-      const text = readingProse(value.text, current, previous)
-      if (!text) return { error: 'unverified_explanation',
-        message: '请保留原意，用自然语言重新说明。本题的数值记在 text，上题的数值只能记在已提供的 previous。不要在读题时写算式、答案或控制标记。' }
-      const earlier = previous && readingProse(value.previous, previous)
+    // Never parse a fragment of prose. The next field marks a completed
+    // explanation; all other shapes can wait for the normal final validation.
+    opening(raw: string): ReadingOpening | undefined {
+      const end = /,\s*"nextStep"\s*:\s*"/u.exec(raw) ?? /,\s*"previous"\s*:\s*"/u.exec(raw)
+      if (!end) return
+      let fields: Record<string, unknown>
+      try { fields = JSON.parse(raw.slice(0, end.index) + '}') } catch { return }
+      if (!fields || typeof fields.text !== 'string') return
+      const result = explanation(fields)
+      if (result.current) return { source: result.current.source, text: result.text, prose: result.prose }
+    },
+    render(value: Record<string, unknown>, opening?: ReadingOpening) {
+      const result = explanation(value)
+      if (!result.current) return result
+      const { current, prose } = result
+      if (opening && (current.source !== opening.source || result.text !== opening.text
+        || (prose !== opening.prose && !prose.startsWith(opening.prose + '\n\n')))) {
+        return { error: 'conflicting_guide', message: '读题过程中题目或讲解发生变化。' }
+      }
+      const { source, stem } = current
       const step = readingProse(value.nextStep, current)
       // Escape the source only. Its contents cannot create a card, link, image or diagram.
       const plain = stem.replace(/[\x00-\x1f\x7f]+/gu, ' ').replace(/([\\\x60*_[\]<>$~|])/gu, '\\$1').trim()
       onSelected?.(source, stem)
-      return [earlier, text, '“' + plain + '”', step].filter(Boolean).join('\n\n')
+      return [prose, '“' + plain + '”', step].filter(Boolean).join('\n\n')
     },
   }
 }

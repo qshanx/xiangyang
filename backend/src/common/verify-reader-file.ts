@@ -19,7 +19,8 @@ export async function verifyReaderFile(path: string, size: number, hash: string,
   if (cached && cached.until > Date.now()) return cached.ready
   const ready = (async () => {
     const digest = createHash('sha256')
-    for await (const chunk of createReadStream(path)) digest.update(chunk)
+    // Large books otherwise need thousands of small filesystem callbacks.
+    for await (const chunk of createReadStream(path, { highWaterMark: 1024 * 1024 })) digest.update(chunk)
     if (digest.digest('hex') !== hash.toLowerCase() || key !== await identity()) {
       throw new Error('DOCUMENT_VERSION_SOURCE_OBJECT_MISMATCH')
     }

@@ -803,11 +803,13 @@ export class StudentController {
           continue
         }
         if (event.type === 'text_delta') {
-          if (wantsProgress && !streamedContent && event.text) onTiming('text')
+          const firstText = wantsProgress && !streamedContent && !!event.text
+          if (firstText) onTiming('text')
           streamedContent += event.text
           markContent(event.text)
           ensureStarted()
           res.write('data: ' + JSON.stringify({ t: event.text }) + '\n\n')
+          if (firstText) (res as Response & { flush?: () => void }).flush?.()
           continue
         }
         if (event.type === 'failed') {
@@ -1839,8 +1841,8 @@ export class StudentController {
 
   @Get('knowledge-bases/:id/coach-pdfs')
   @Header('Cache-Control', 'private, no-store')
-  listCoachPdfs(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
-    return this.service.listCoachPdfs(req.user.id, id)
+  listCoachPdfs(@Param('id', ParseIntPipe) id: number, @Req() req: any, @Query('selected') selected?: string) {
+    return this.service.listCoachPdfs(req.user.id, id, selected === '1')
   }
 
   @Get('coach-pdfs/:key/info')
@@ -1854,15 +1856,26 @@ export class StudentController {
   @Get('coach-pdfs/:key/pages/:page')
   async coachPdfPage(@Param('key') key: string, @Param('page', ParseIntPipe) page: number, @Req() req: any, @Res() res: Response) {
     const opened = performance.now()
-    const pdf = await this.service.openCoachPdf(req.user.id, key)
+    const timings: string[] = []
+    let last = opened
+    const pdf = await this.service.openCoachPdf(req.user.id, key, undefined, mark => {
+      const now = performance.now()
+      timings.push((mark === 'source' ? 'inspect' : mark) + ';dur=' + (now - last).toFixed(1))
+      last = now
+    })
+    // A quick jump can cancel a restored page while both requests are waiting
+    // on the same file check. Do not compete with the requested page for CPU.
+    if (res.destroyed) return
     res.setHeader('Cache-Control', 'private, no-store')
     res.setHeader('X-Content-Type-Options', 'nosniff')
-    const acceptsWebp = String(req.headers?.accept ?? '').split(',').some(part => part.trim() === 'image/webp')
+    const accepts = String(req.headers?.accept ?? '').split(',').map(part => part.trim())
+    const format = accepts.includes('image/jpeg') ? 'jpeg' : accepts.includes('image/webp') ? 'webp' : 'png'
     const start = performance.now()
-    const result = await pdfDisplayPage(pdf, page, acceptsWebp)
+    const result = await pdfDisplayPage(pdf, page, format)
     res.setHeader('X-Coach-Pdf-Pages', String(pdf.pages))
-    res.setHeader('Server-Timing', 'source;dur=' + (start - opened).toFixed(1) + ', raster;dur=' + (performance.now() - start).toFixed(1))
-    return res.type(result.webp ? 'image/webp' : 'image/png').send(result.image)
+    timings.push('source;dur=' + (start - opened).toFixed(1), 'raster;dur=' + (performance.now() - start).toFixed(1))
+    res.setHeader('Server-Timing', timings.join(', '))
+    return res.type('image/' + (result.format ?? 'png')).send(result.image)
   }
 
   @Get('coach-pdfs/:key')

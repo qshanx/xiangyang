@@ -49,6 +49,8 @@ export async function verifyCoachPdf(input: {
   const connection = '翻到这里了，这页和上一题有什么联系？'
   const nextExercise = '例 9 三条细绳长 7 cm、11 cm、15 cm，能围成三角形吗？'
   let readingNextExercise = false
+  let interruptGuide = false, retryGuide = false
+  let observeGuide: ((text: string, comparing: boolean) => Promise<void>) | undefined
   const explainCases = '这次请完整演算这两种选择，说明差别。'
   const rebuttal = '回到第 4 页例 6。同学说比 13 cm 短就行，我是在反驳他。我该怎么说清楚？'
   const followUp = '我先不算。刚好一样长为什么不行呢？'
@@ -106,12 +108,16 @@ export async function verifyCoachPdf(input: {
       return { content: '{"answer":"B"}' }
     },
     async *stream(request) {
-      assert.ok(request.tools?.some(item => item.function.name === 'present_learning_ui'))
+      if (!retryGuide) assert.ok(request.tools?.some(item => item.function.name === 'present_learning_ui'))
       claims.push(request)
       yield { model: code, content: '' }
       const user = [...request.messages].reverse().find(message => message.role === 'user')
       const last = questionText(user?.content)
       const spoken = last.startsWith('【已选平台教材】') ? last.slice(last.indexOf('学生原话：') + '学生原话：'.length) : last
+      if (retryGuide && !request.tools?.some(item => item.function.name === 'guide_problem')) {
+        yield { content: '继续观察这道题。', finishReason: 'stop' }
+        return
+      }
       if (spoken === firstUnitTitle) {
         const end = request.messages.at(-1)!
         if (end.role === 'user') {
@@ -222,8 +228,11 @@ export async function verifyCoachPdf(input: {
           yield { content: unchecked, finishReason: 'stop' }
           return
         }
-        assert.ok(request.tools.some(t => t.function.name === 'reply_in_text'))
-        assert.ok(request.tools.some(t => t.function.name === 'read_attached_pdf'))
+        if (retryGuide) assert.deepEqual(request.tools.map(t => t.function.name), ['guide_problem'])
+        else {
+          assert.ok(request.tools.some(t => t.function.name === 'reply_in_text'))
+          assert.ok(request.tools.some(t => t.function.name === 'read_attached_pdf'))
+        }
         if (!compare) {
           const guide = request.tools.find(item => item.function.name === 'guide_problem')!
           const fields = guide.function.parameters as any
@@ -245,9 +254,23 @@ export async function verifyCoachPdf(input: {
               text: '两题都要判断能不能围成三角形，关键是较短的两段接起来能不能超过最长的一段。这次三条细绳的长度都已经给定。你会先挑出哪两条短的？' }
             : { source: '例6', text: '两根木棒的长度不变，换一换第三根，分别判断能不能围成三角形。',
               nextStep: '你想先试哪一根？', solution: unchecked }
-        const args = JSON.stringify(input)
+        // The old optional solution and a bad prospective hint must stay private.
+        const args = JSON.stringify((observeGuide || interruptGuide) && connecting && !compare ? { ...input, nextStep: unchecked } : input)
         yield { content: '', toolCallDeltas: [{ index: 0, id: 'action-' + claims.length, function: { name: tool, arguments: args.slice(0, 5) } }] }
-        yield { content: unchecked, toolCallDeltas: [{ index: 0, function: { arguments: args.slice(5) } }], finishReason: 'tool_calls' }
+        let start = 5
+        if ((observeGuide || interruptGuide) && !compare) {
+          const boundary = '"nextStep":"'
+          assert.ok(args.includes(boundary))
+          start = args.indexOf(boundary) + boundary.length
+          yield { content: '', toolCallDeltas: [{ index: 0, function: { arguments: args.slice(5, start) } }] }
+          if (interruptGuide) {
+            assert.ok(request.signal)
+            if (!request.signal.aborted) await once(request.signal, 'abort')
+            request.signal.throwIfAborted()
+          }
+          await observeGuide?.(input.text!, connecting)
+        }
+        yield { content: unchecked, toolCallDeltas: [{ index: 0, function: { arguments: args.slice(start) } }], finishReason: 'tool_calls' }
         return
       }
       if (last.includes(rebuttal)) {
@@ -1385,11 +1408,27 @@ export async function verifyCoachPdf(input: {
     checkpoint = 'follow the visible page with a warm source'
     if (!await page.$('.pdf-reader')) await open()
     const beforeRevisit = { calls: claims.length, images: recognized.length }
+    const early: string[] = []
+    observeGuide = async (text, comparing) => {
+      // Hold the model's last field until real HTTP, storage and the mounted
+      // browser have delivered the instructor's verified prose to the student.
+      await page.waitForFunction((text: string) => {
+        const message = Array.from(document.querySelectorAll<HTMLElement>('.message-row.assistant')).at(-1)
+        return message?.innerText.includes(text) && !!document.querySelector('.stop-btn')
+      }, { timeout: 6000 }, text)
+      const visible = await page.$$eval('.message-row.assistant', (rows: HTMLElement[]) => rows.at(-1)!.innerText)
+      assert.doesNotMatch(visible, /nextStep|guide_problem|把两个结果|想先试哪一根|7 cm、11 cm、15 cm/)
+      early.push(text)
+      await shot(comparing ? 'stream-related' : 'stream-first')
+    }
     assert.equal(await fromReader(introduction, 4), firstStep)
     assert.equal(await fromReader(connection, 5), related)
+    observeGuide = undefined
+    assert.equal(early.length, 2)
     assert.equal(claims.length, beforeRevisit.calls + 2)
     assert.equal(recognized.length, beforeRevisit.images)
     const sent = doneStreams.length
+    const jumps: { page: number; elapsedMs: number; loaded: number[] }[] = []
     const jump = async (position: number, n: number) => {
       checkpoint = 'follow answer citation to its own page ' + n
       const rows = await page.$$('.message-row.assistant')
@@ -1397,6 +1436,13 @@ export async function verifyCoachPdf(input: {
       const links = await row.$$('.pdf-source-link')
       assert.equal(links.length, 1)
       assert.ok((await links[0].evaluate((el: HTMLElement) => el.innerText)).includes('第 ' + n + ' 页'))
+      const loaded: number[] = []
+      const observePage = (request: any) => {
+        const hit = /\/coach-pdfs\/[^/]+\/pages\/(\d+)$/.exec(new URL(request.url()).pathname)
+        if (hit) loaded.push(Number(hit[1]))
+      }
+      page.on('request', observePage)
+      await links[0].evaluate((el: HTMLElement) => el.addEventListener('click', () => performance.mark('source-click'), { once: true }))
       await links[0].click()
       await page.waitForFunction((n: number) => {
         const page = document.querySelector<HTMLImageElement>('.pdf-paper.ready[data-page="' + n + '"] img')
@@ -1406,6 +1452,9 @@ export async function verifyCoachPdf(input: {
         return document.querySelector<HTMLInputElement>('[aria-label="PDF 页码"]')?.value === String(n)
           && rect.top < view.bottom && rect.bottom > view.top
       }, {}, n)
+      const elapsedMs = await page.evaluate(() => performance.measure('source-ready', 'source-click').duration)
+      page.off('request', observePage)
+      jumps.push({ page: n, elapsedMs, loaded })
       assert.equal(doneStreams.length, sent)
       assert.equal(claims.length, beforeRevisit.calls + 2)
     }
@@ -1415,11 +1464,61 @@ export async function verifyCoachPdf(input: {
     await jump(-1, 5)
     await shot('direct-open')
     await jump(-2, 4)
+    assert.ok(jumps.every(jump => !jump.loaded.includes(jump.page)), 'same-edition navigation reuses the recently read pages')
     await shot('direct-first')
     await page.reload({ waitUntil: 'domcontentloaded' })
     await page.waitForFunction(() => Array.from(document.querySelectorAll('.message-row.assistant')).at(-1)?.textContent?.includes('挑出哪两条短的'))
     await jump(-1, 5)
+    assert.deepEqual(jumps.at(-1)!.loaded.filter(n => n === 5), [5], 'a new reader must authorize the page again')
     await shot('direct-restored')
+    const direct = { pages: [5, 4, 5], calls: claims.length - beforeRevisit.calls, images: recognized.length - beforeRevisit.images }
+
+    // A visible-page hint without a page number in the question does not by
+    // itself authorize a citation. Stop after the checked explanation arrives.
+    assert.equal(await fromReader(introduction, 4), firstStep)
+    checkpoint = 'stop and retry a checked cross-page guide before the final field'
+    await goTo(5)
+    await at('.pdf-paper.ready[data-page="5"]')
+    const beforeInterruption = claims.length, completedBeforeStop = doneStreams.length
+    const lastGuide = () => db.chatMessage.findFirstOrThrow({ where: { sessionId: reportSession.id, role: 'assistant' },
+      orderBy: { sequence: 'desc' }, select: { id: true, contentType: true, content: true, agentState: true } })
+    interruptGuide = true
+    await typeQuestion(connection)
+    await page.waitForFunction(() => document.querySelector('.message-row[data-status="streaming"]')?.textContent?.includes('较短的两段'))
+    await page.click('.stop-btn')
+    await at('.retry-question:not(:disabled)')
+    const until = Date.now() + 5000
+    let interrupted = await lastGuide()
+    while (interrupted.contentType === 'process_pending' && Date.now() < until) {
+      await new Promise(resolve => setTimeout(resolve, 40))
+      interrupted = await lastGuide()
+    }
+    assert.equal(interrupted.contentType, 'process_stopped')
+    assert.ok(interrupted.content.includes('较短的两段'))
+    assert.equal((interrupted.agentState as any).pdfReadPage, undefined)
+    assert.equal((interrupted.agentState as any).pendingReading?.source, '例9')
+    assert.equal(doneStreams.length, completedBeforeStop)
+    interruptGuide = false
+    retryGuide = true
+    await page.click('.retry-question')
+    await page.waitForFunction(() => !document.querySelector('.stop-btn') && !document.querySelector('.retry-question'))
+    assert.equal(claims.length, beforeInterruption + 2)
+    assert.equal(doneStreams.length, completedBeforeStop + 1)
+    const resumedGuide = doneStreams.at(-1)!
+    assert.equal(resumedGuide.pdfReadPage, 5, 'retry must finish the checked guide and bind its own visible page')
+    assert.equal(resumedGuide.text, related)
+    const finalGuide = await lastGuide()
+    assert.equal(finalGuide.id, interrupted.id)
+    assert.equal(finalGuide.content, related)
+    assert.equal(finalGuide.contentType, null)
+    assert.equal((finalGuide.agentState as any).pdfReadPage, 5)
+    assert.equal((finalGuide.agentState as any).pendingReading, undefined)
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.waitForFunction(() => Array.from(document.querySelectorAll('.message-row.assistant')).at(-1)?.querySelector('.pdf-source-link'))
+    const lastText = await page.$$eval('.message-row.assistant', (rows: HTMLElement[]) => rows.at(-1)!.innerText)
+    assert.equal(lastText.split('较短的两段').length, 2)
+    assert.match(lastText, /第\s*5\s*页/)
+    assert.equal(claims.length, beforeInterruption + 2)
     for (const request of claims) {
       const system = String(request.messages[0].content)
       assert.match(system, /学生想了解题意时，只说清已知条件/)
@@ -1427,7 +1526,7 @@ export async function verifyCoachPdf(input: {
       assert.match(system, /独立练习换一组没出现过的条件/)
       assert.match(system, /不附方法提示/)
     }
-    const proof = { firstStep, related, compared, direct: { pages: [5, 4, 5], calls: claims.length - beforeRevisit.calls, images: recognized.length - beforeRevisit.images }, browser: await browser.version(), model: 'synthetic-agent', matchedUpload: true, delayMs, refusedCorruptCopy: true, independentStemOnly: true, checkedRebuttal: objection, restoredMath: rendered.math, changedBytesUploaded: true, agentTurns: claims.length, graded, keptInstruction, recognized, whole, cropped,
+    const proof = { firstStep, related, compared, streamed: early.length, jumps, direct, retriedGuide: resumedGuide.pdfReadPage, browser: await browser.version(), model: 'synthetic-agent', matchedUpload: true, delayMs, refusedCorruptCopy: true, independentStemOnly: true, checkedRebuttal: objection, restoredMath: rendered.math, changedBytesUploaded: true, agentTurns: claims.length, graded, keptInstruction, recognized, whole, cropped,
       faults, expectedMissingPage: true, unexpectedFailures: wireFailures.length - 1, scopes: claims.map(r => ({ withPdf: JSON.stringify(r.messages.at(-1)?.content).includes('PDF 学习材料'),
         tools: r.tools?.map(tool => tool.function.name), messages: r.messages.length })) }
     await writeFile(join(output, 'pdf-result.json'), JSON.stringify(proof, null, 2))
