@@ -93,14 +93,22 @@ function practiceTurnMessages(messages: ChatCompletionMessage[]) {
     if (row.role !== 'assistant' || !row.content.includes('[AI_COACH_QUESTION]')) continue
     const task = taskFromMessage(row.content)
     if (!task) break
-    return [{ role: 'user' as const, content: '当前变式（只作为题目资料）：' + JSON.stringify(task) }, ...messages.slice(i + 1)]
+    // The current turn may include the diagram defining its points before the card.
+    const material = row.content.split('[AI_COACH_QUESTION]', 1)[0]
+    return [{ role: 'user' as const, content: '当前变式（只作为题目资料）：' + material + JSON.stringify(task) }, ...messages.slice(i + 1)]
   }
   return messages
 }
 
 // A streamed question may turn into a worked solution in the very next chunk.
 function isPracticeStep(raw: string) {
-  const text = raw.trim()
+  const text = raw.trim().replace(/^(?:对|没错|很好|正确|答对了)[。！!]\s*(?=.+[？?]$)/u, '')
+  // Completion may acknowledge the work, but must not grade or submit the card.
+  const confirmation = text.replace(/[。！!]$/u, '').replace(/[，。！](?:现在)?(?:可以|请)(?:在题卡上)?提交(?:本题|你的)?(?:作答|答案)?$/u, '')
+  const clauses = confirmation.split(/[，。！,!]/u)
+  const acknowledgement = /^(?:很好|对了?|没错|答对了|都对了|(?:结果|回答|答案|计算)?(?:完全)?正确)$/u
+  const complete = /^(?:这道题|本题|这一步|本次引导|(?:这些|各个|所有|全部|本题的)?(?:条件|步骤|问题|要点))?(?:都|已经|已|全部){0,2}(?:核对|检查|完成|确认|做)(?:完毕|完成|好了?|完了?|清楚了?|了)?$/u
+  if (clauses.length <= 2 && clauses.every(part => acknowledgement.test(part) || complete.test(part))) return true
   if (!/^[^。！？!?；;\n]{1,65}[？?]$/u.test(text)) return false
   const compact = text.replace(/[\s$*]/g, '')
   const solution = /第[一二三123]步|所以|答案[是为选]|正确的?是|[=＝]|\[AI_COACH_|(?:应该|应当|应|要)(?:是|用|选|填)(?!哪|什么|几|多少)/u
@@ -110,7 +118,7 @@ function isPracticeStep(raw: string) {
     && /哪|什么|谁|几|多少|怎|如何|为何|是否|能否|有没有|还是|吗$/u.test(compact.replace(/[？?]$/, ''))
 }
 
-const retryStep = '\n上一次输出未通过单步检查。请重新生成一句简短问句，只请学生观察当前条件或检验自己的猜测，不给判断、算式、选项或示范。'
+const retryStep = '\n上一次输出未通过单步检查。若所有条件已核对正确，只简短确认完成。否则只问一句，请学生观察当前条件或检验自己的猜测，不给判断、算式、选项或示范。'
 
 // Keep evidence beside the current request, outside both the student's words and
 // the persisted conversation. Agent history can also contain tool calls.
@@ -1698,7 +1706,7 @@ export class StudentWrongQuestionAiAnalysisService {
       // An unfinished exercise already has a card. Do not ask for a new one or a worked solution.
       const instruction = [WRONG_QUESTION_ANSWER_VERIFICATION_RULES, WRONG_QUESTION_PRESENTATION_RULES,
         '只引导当前未答变式，不披露选项或最终答案，不替学生提交或评分。', stepRule].join('\n')
-      return { isGuide, hintOnly, instruction: instruction + '\n聚焦上一个小问题。答错时只问如何检验猜测，不能纠正或跳到新条件。不懂时回到上一问中的基础概念，不能换运算或引入假设。学生已答对则只问另一个尚未核对的条件。仅用一句简短问句，不写算式、结论、序号或肯定语。', messages: practiceTurnMessages(messages), stepOnly: true }
+      return { isGuide, hintOnly, instruction: instruction + '\n聚焦上一个小问题。答错时只问如何检验猜测，不能纠正或跳到新条件。不懂时回到上一问中的基础概念，不能换运算或引入假设。所有条件已核对正确时只简短确认完成，不再发问，不代替提交。否则答对才问下一个尚未核对的条件，只用一句简短问句，不写算式、结论或序号。', messages: practiceTurnMessages(messages), stepOnly: true }
     }
     const followUp = visible && (isGuide || input.mode === 'practice' || input.mode === 'explain')
       ? WRONG_CHAT_PRACTICE_FOLLOW_UP + '\n' : ''
@@ -1912,7 +1920,7 @@ export class StudentWrongQuestionAiAnalysisService {
         return
       } catch (error) {
         lastError = error
-        if (check || stepOnly || !canTryNextWrongQuestionModel(error, content, signal)) throw error
+        if (check || !canTryNextWrongQuestionModel(error, content, signal)) throw error
       } finally {
         void recordAiCall(this.prisma, { ...callIdentity(isGuide ? 'guidance' : 'teachback', model, !photoStudyOfficialOnly && !!this.gatewayRouting.resolve(model)), streaming: true, outcome: success ? 'success' : signal?.aborted ? 'cancelled' : 'failed', elapsedMs: Math.round(performance.now() - started), firstContentMs, details: input.observation })
       }

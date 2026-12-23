@@ -141,6 +141,26 @@ async function practiceRequests(agent: boolean, content: ChatCompletionMessage['
   return requests
 }
 
+test('#1593 分步在首字前发生可恢复超时仍可换候选模型', async () => {
+  const { WrongQuestionAnalysisUnavailableError } = await import('../src/student/wrong-question-ai-errors')
+  const { service } = fixture('')
+  const models = [{ id: 1 }, { id: 2 }].map(row => ({ ...row, modelCode: 'fixture', provider: 'openai' }))
+  const seen: number[] = []
+  Object.assign(service, {
+    uploadedCoachModels: async () => models,
+    async *streamLearningMapContent(model: { id: number }) {
+      seen.push(model.id)
+      if (model.id === 1) throw new WrongQuestionAnalysisUnavailableError('超时', 'first_content_timeout')
+      yield '你先看哪一项？'
+    },
+  })
+  let answer = ''
+  for await (const chunk of service.discussLearningStream({ mode: 'practice', targetKind: 'wrong-question',
+    messages: [{ role: 'user', content: '一步一步带着我做。' }] })) answer += chunk
+  assert.equal(answer, '你先看哪一项？')
+  assert.deepEqual(seen, [1, 2])
+})
+
 for (const agent of [false, true]) {
   test(`#1593 ${agent ? 'Agent' : '流式'}换题后不模仿旧题解法，错答不泄露纠正和下一步`, async () => {
     const card = { id: 'current', type: 'single_choice', stem: '将 x²+10x+25 因式分解。',
@@ -153,6 +173,10 @@ for (const agent of [false, true]) {
       { role: 'assistant', content: '看看中间项的符号？' },
     ]
     const step = '我还是没理解，你一步一步带着我做。'
+    const diagram = '```geometry\n{"points":["P","Q"]}\n```\n'
+    const illustrated = prior.map((row, i) => i === 2 ? { ...row, content: diagram + row.content } : row)
+    const illustratedRequests = await practiceRequests(agent, step, false, illustrated)
+    assert.ok(String(illustratedRequests[0].messages[1].content).includes(diagram))
     const requests = await practiceRequests(agent, step, false, prior)
     const history = JSON.stringify(requests[0].messages.slice(1))
     assert.ok(history.includes(card.stem) && history.includes(step))
@@ -162,14 +186,16 @@ for (const agent of [false, true]) {
     await assert.rejects(practiceRequests(agent, step, false, prior, '第一步看25。第二步看符号。所以答案是(x+5)²。', published), /超出一步/)
     prior.push({ role: 'user', content: step }, { role: 'assistant', content: '中间项是什么符号？' })
     await assert.rejects(practiceRequests(agent, '我觉得是减号。', false, prior, '应该是加号，再看看常数项是多少？', published), /超出一步/)
-    for (const bad of ['25是5的平方，那中间项是什么符号？', '选B对吗？', 'B对吗？', '(x+5)^2 对吗？', '25可以写成5的平方，那中间项是什么符号？']) {
+    for (const bad of ['结果不正确。', '已完成提交。', '25是5的平方，那中间项是什么符号？', '选B对吗？', 'B对吗？', '(x+5)^2 对吗？', '25可以写成5的平方，那中间项是什么符号？']) {
       await assert.rejects(practiceRequests(agent, '我猜4。', false, prior, bad, published), /超出一步/)
     }
     assert.deepEqual(published, [])
     const safe = '你会怎样检验自己的猜测？'
     await practiceRequests(agent, '我觉得是减号。', false, prior, safe, published, '应该是加号，再看看常数项是多少？')
     assert.deepEqual(published, [safe])
-    for (const valid of ['一次项是正号还是负号？', '4×4是多少？', '你觉得应该是哪个数？', '你怎样检验括号里用减号时，展开后的中间项是否与题目一致？']) {
+    const finalTurn = await practiceRequests(agent, '我都核对过了。', false, prior, '这些条件都核对完了，可以提交本题作答。')
+    assert.match(String(finalTurn[0].messages[0].content), /所有条件已核对正确时只简短确认完成/)
+    for (const valid of ['完全正确，这道题完成了。', '完成。', '完成，结果正确。', '很好。再看中间项，它和已知数有什么关系？', '一次项是正号还是负号？', '4×4是多少？', '你觉得应该是哪个数？', '你怎样检验括号里用减号时，展开后的中间项是否与题目一致？']) {
       await practiceRequests(agent, '我猜4。', false, prior, valid)
     }
   })
