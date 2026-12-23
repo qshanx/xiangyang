@@ -20,7 +20,7 @@ import {
   type ChatCompletionMessage,
   type ChatCompletionStreamEvent,
 } from '../learning-core/ports/chat-completion.port'
-import { AI_COACH_INTERACTIVE_QUESTION_PROMPT, AI_LEARNING_COACH_TEACHING_PROMPT, AI_COACH_QUESTION_HISTORY_REMINDER, V1_CONVERSATION_TEACHING_PROMPT, V1_COACH_REVIEW, coachQuestionOutputEnabled } from './ai-learning-coach.prompt'
+import { coachInteractionRule, AI_COACH_INTERACTIVE_QUESTION_PROMPT, AI_LEARNING_COACH_TEACHING_PROMPT, AI_COACH_QUESTION_HISTORY_REMINDER, V1_CONVERSATION_TEACHING_PROMPT, V1_COACH_REVIEW, coachQuestionOutputEnabled } from './ai-learning-coach.prompt'
 
 export class ModelCompletionError extends Error {
   constructor(readonly failure: 'upstream_http' | 'empty_content' | 'model_unconfigured' | 'invalid_provider_response', message: string, readonly upstreamStatus?: number, readonly responseFormat?: 'empty' | 'html' | 'sse' | 'json' | 'other', readonly htmlCategory?: 'challenge' | 'not_found' | 'login' | 'other') {
@@ -606,7 +606,7 @@ export class LlmService {
    */
   private buildLlmMessages(systemPrompt: string | undefined, question: string, historyMessages?: AnswerOptions['historyMessages'], questionOutputEnabled = false): Array<{role: 'system' | 'user' | 'assistant'; content: string}> {
     const messages: Array<{role: 'system' | 'user' | 'assistant'; content: string}> = []
-    if (systemPrompt) messages.push({ role: 'system', content: systemPrompt })
+    if (systemPrompt) messages.push({ role: 'system', content: systemPrompt + (questionOutputEnabled ? coachInteractionRule(question, historyMessages) : '') })
 
     if (historyMessages && historyMessages.length > 0) {
       // Filter out empty content, ensure valid roles

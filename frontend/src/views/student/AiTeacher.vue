@@ -1689,7 +1689,13 @@ function savedLearningProject(project: LearningProject) {
     books: project.kbIds.map(id => availableKBs.value.find(k => k.id === id) || { id, name: '教材暂不可用', studentUsable: false }),
     version: project.version,
   })
+  const editingInstruction = projectEditor.value?.focus === 'instruction'
   projectEditor.value = null
+  if (editingInstruction && !isHistoryMobile.value) {
+    // Project defaults apply to future conversations, not the open session.
+    if (!currentSessionId.value && activeLearningProjectId.value === project.id) draftProjectVersion.value = project.version
+    return
+  }
   void startNewSessionDraft(project)
 }
 const currentGrade = ref('')

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { coachInteractionRule } from '../src/rag/ai-learning-coach.prompt'
 import { LlmService } from '../src/rag/llm.service'
 import { SourceCitationService } from '../src/rag/source-citation.service'
 import { selectTextbookPilot } from '../src/student/local-v19-textbook-coach'
@@ -2208,6 +2209,18 @@ test('学习教练经原 Agent 工具流直接保存交互讲解，不创建待�
   }
 })
 
+test('#1593 同题分步不按轮数过期，换题、提交或明确退出不再继承', () => {
+  const history = [{ role: 'user', content: '我还是没理解，你一步一步带着我做。' }]
+  for (let i = 1; i <= 14; i++) {
+    history.push({ role: 'assistant', content: '再检查常数项。' }, { role: 'user', content: '我算的是6' })
+    assert.match(coachInteractionRule('是7吗？', history), /本轮逐步引导/)
+  }
+  for (const content of ['完整讲解', '换题', '完成本题', '[AI_COACH_ANSWER]', '开始学习数学']) {
+    assert.equal(coachInteractionRule('继续', [...history, { role: 'user', content }]), '')
+  }
+  assert.equal(coachInteractionRule('继续', [...history, { role: 'assistant', content: '[AI_COACH_QUESTION]' }]), '')
+})
+
 function captureStudyRequests(f: ReturnType<typeof createFixture>, agent: boolean) {
   const requests: ChatCompletionRequest[] = []
   const port = { async complete(): Promise<never> { return assert.fail('expected streaming') },
@@ -2279,6 +2292,39 @@ for (const agent of [false, true]) {
       assert.ok(history.includes('"answer":"' + answers[i] + '"'))
     }
     assert.doesNotMatch(history, /上轮无关内容|不可复用的旧资料|过期检索说明|历史工具正文|扩窗外的其他说明/)
+  })
+
+  test((agent ? 'Agent' : '普通流式') + ' #1593 尊重小测选择及退出提示和带做', async () => {
+    const f = createFixture(true)
+    const requests = captureStudyRequests(f, agent)
+    const ask = async (content: string) => {
+      for await (const _ of f.service.streamMessage(41, 8, undefined, { content, ...(agent ? { agentUiVersion: 2 } : {}) })) {}
+      return String(requests.at(-1)!.messages[0].content)
+    }
+    await ask('开始学习吧')
+    for (const text of ['我选第一章，跳过小测，直接开始讲解。', '我选第二章，先做小测。']) {
+      assert.doesNotMatch(await ask(text), /最后只问是否进行昨日内容小测/)
+    }
+    assert.match(await ask('我选第三章'), /最后只问是否进行昨日内容小测/)
+    assert.match(await ask('这道题我还是不会，先给我一点提示。'), /本轮仅给一个必要线索/)
+    assert.match(await ask('我还是没理解，你一步一步带着我做。'), /本轮逐步引导/)
+    for (const text of ['请给我答案', '不要只给提示，请给答案。', '不用一步一步带着我做，给我答案。']) {
+      assert.doesNotMatch(await ask(text), /本轮仅给一个必要线索|本轮逐步引导/)
+    }
+  })
+
+  test((agent ? 'Agent' : '普通流式') + ' #1593 教材名称不等于选章，项目偏好不能提前小测', async () => {
+    const f = createFixture(true)
+    Object.assign(f.session, { subject: '数学', learningRequirements: '每节前自动问是否要进行昨日内容小测。' })
+    const requests = captureStudyRequests(f, agent)
+    for (const content of ['开始学习鲁教版八年级上册数学。', '我选第一章']) {
+      for await (const _ of f.service.streamMessage(41, 8, undefined, { content, ...(agent ? { agentUiVersion: 2 } : {}) })) {}
+      const system = String(requests.at(-1)!.messages[0].content)
+      assert.match(system, /没有可核实的同版目录/)
+      assert.match(system, /未选定前在此停下，不询问小测/)
+      assert.match(system, /选定章节后再按学习指令询问/)
+      assert.match(system, content.startsWith('开始') ? /本轮仅选章/ : /本轮已选章/)
+    }
   })
 
   test((agent ? 'Agent' : '普通流式') + ' V1 会话先选单元，5 题可跳过，按真实作答逐题讲解；普通提问不强制开课', async () => {

@@ -85,7 +85,7 @@ test('一句提示只输出一句，排版规则不补造小节或答案', async
   assert.doesNotMatch(prompt, /原题号 \| 正确答案 \| 标志词 \| 简要理由/)
 })
 
-async function practiceRequests(agent: boolean, content: ChatCompletionMessage['content'], unsolicitedTool = false) {
+async function practiceRequests(agent: boolean, content: ChatCompletionMessage['content'], unsolicitedTool = false, prior?: ChatCompletionMessage[]) {
   const model = { id: 7, isActive: 1, provider: 'openai', modelCode: 'synthetic' }
   const routeRevision = 'a'.repeat(64)
   const agentCapability = {
@@ -114,7 +114,8 @@ async function practiceRequests(agent: boolean, content: ChatCompletionMessage['
     {} as any, port, new ChatGatewayRouting(true, { 'openai:synthetic': 'coach' }),
   )
   const messages: ChatCompletionMessage[] = [
-    { role: 'user', content: '给点提示' }, { role: 'assistant', content: '先看看已知条件。' }, { role: 'user', content },
+    ...(prior ?? [{ role: 'user' as const, content: '给点提示' }, { role: 'assistant' as const, content: '先看看已知条件。' }]),
+    { role: 'user', content },
   ]
   if (agent) {
     const prepared = await service.prepareConversationAgent({ mode: 'practice', messages })
@@ -137,7 +138,23 @@ async function practiceRequests(agent: boolean, content: ChatCompletionMessage['
   return requests
 }
 
+test('#1593 错题同题连续作答第 5、6、7、12 轮仍保留带做', async t => {
+  const key = 'WRONG_COACH_PRESENTATION_V1_ENABLED'
+  const previous = process.env[key]
+  t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous })
+  process.env[key] = 'true'
+  const prior: ChatCompletionMessage[] = [{ role: 'user', content: '一步一步带着我做。' }]
+  for (let i = 1; i <= 12; i++) {
+    prior.push({ role: 'assistant', content: '观察常数项。' }, { role: 'user', content: '我算的是6' })
+    if (![5, 6, 7, 12].includes(i)) continue
+    const [request] = await practiceRequests(false, '是7吗？', false, [...prior, { role: 'assistant', content: '再想想。' }])
+    assert.match(String(request.messages[0].content), /本轮逐步引导/)
+  }
+})
+
 const hintCases: [string, boolean, boolean?][] = [
+  ['这道题我还是不会，先给我一点提示。', true], ['我还是没理解，你一步一步带着我做。', false],
+  ['不要只给提示，请给答案。', false], ['不用一步一步带着我做，给我答案。', false],
   ['给点提示', true], ['提示一下', true], ['只给提示', true], ['给点提示，不要告诉我答案', true],
   ['给点提示但不要告诉我答案', true], ['给我一个小提示', true], ['提示一下但别直接给答案', true],
   ['我不会，请直接给答案', false], ['我不会，别提示', false], ['我不要一点提示', false],
@@ -166,7 +183,13 @@ for (const agent of [false, true]) {
         assert.doesNotMatch(system, /\[AI_COACH_QUESTION\]|自主决定直接回复或调用 present_learning_ui/)
         assert.deepEqual(tools, [])
       } else {
+        if (text.startsWith('不要只给') || text.startsWith('不用一步')) assert.doesNotMatch(system, /本轮仅给一个必要线索|本轮逐步引导/)
         assert.match(system, /OUT-16｜/)
+        if (text === '我还是没理解，你一步一步带着我做。') {
+          assert.match(system, /每轮只引导一个最小步骤/)
+          assert.match(system, /答错留在这一步，没理解就降低难度，答对才前进一小步/)
+          assert.match(system, /不把同一道题当新变式/)
+        }
         assert.doesNotMatch(system, /本轮是只给提示的请求/)
         assert.match(system, /\[AI_COACH_QUESTION\]/)
         assert.deepEqual(tools, agent ? ['present_learning_ui'] : [])

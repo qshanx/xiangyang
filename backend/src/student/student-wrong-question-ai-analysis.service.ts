@@ -17,7 +17,7 @@ import { readVerifiedCoachAgentBinding, readVerifiedPhotoAgentCapability, type C
 import { PhotoOfficialChatCompletionPort, photoOfficialRoute, type PhotoOfficialFetcher } from '../ai-models/adapters/photo-official-chat-completion.adapter'
 import { isDeepStrictEqual } from 'node:util'
 import { FOLDED_LEARNING_MAP_TITLE_PROMPT, LEARNING_MAP_STEPS_PROMPT, readLearningMapSteps } from './wrong-question-map-steps'
-import { AI_COACH_FEEDBACK_VERIFICATION_PROMPT, AI_COACH_INTERACTIVE_QUESTION_PROMPT } from '../rag/ai-learning-coach.prompt'
+import { coachInteractionRule, AI_COACH_FEEDBACK_VERIFICATION_PROMPT, AI_COACH_INTERACTIVE_QUESTION_PROMPT } from '../rag/ai-learning-coach.prompt'
 import { type DialogueAssessment, DIALOGUE_PRACTICE_PROMPT, WRONG_QUESTION_ANSWER_VERIFICATION_RULES, dialogueProgress, isRepeatedDialogueQuestion, validateDialogueTurn, type DialoguePractice, type DialogueQuestion, type DialogueTurn } from './wrong-question-dialogue-practice'
 import { readCoachCard, taskFromMessage, validateCoachAnswer, type CoachTask } from './wrong-question-card-protocol'
 import { checkedOptionAnswer, gradeObjectivePractice, objectiveDialogueQuestion, objectivePracticeType, objectivePracticeVerification, objectiveStemRequiresReason, readObjectiveReference, savedObjectivePracticeAnswer } from './objective-practice-grading'
@@ -1708,6 +1708,10 @@ export class StudentWrongQuestionAiAnalysisService {
           instructions.push('批改长度换算时按本轮核算结果分别核对数字除法、进率和题设取值。直接写两个长度间的等量关系，不把换算写成带单位的量除以纯数字后单位自行改变。只指出有根据的差异，禁止把错误的进率解释为换成另一个单位。')
         }
       }
+    }
+    if (visible && last.role === 'user' && input.mode !== 'review') {
+      const turn = coachInteractionRule(text, messages.slice(0, -1))
+      if (turn) instructions.push(turn)
     }
     return { isGuide, hintOnly, plan, instruction: instructions.join('\n'), messages, answerNote }
   }
