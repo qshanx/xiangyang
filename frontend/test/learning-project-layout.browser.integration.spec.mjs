@@ -438,6 +438,7 @@ test('guest home offers trial and redirects after login', { skip: !process.env.T
         await page.click('.mobile-book-statuses button')
         await page.waitForSelector('.mobile-list-heading', { visible: true })
       }
+      if (width > 768) await page.click('.home-wrongbook .filter-toggle')
       await page.click('.home-wrongbook .notebook-picker input')
       await page.type('.home-wrongbook .notebook-picker input', '科学')
       await page.waitForFunction(() => [...document.querySelectorAll('.wrongbook-picker-menu [role=option]')].filter(e => e.getBoundingClientRect().height).length === 1)

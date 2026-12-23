@@ -141,8 +141,9 @@ test('#1000 real desktop upload history, study, recording, replay and ownership'
     const targetBookUrl = allBooks+'?notebook='+notebook.id
     const initialWrong = await prisma.wrongQuestion.count({where:{userId:user.id}})
     const sourceHistory = async () => {
-      await visible('.header-actions .source-history-toggle')
-      if(await page.$eval('.header-actions .source-history-toggle',el=>el.getAttribute('aria-expanded'))!=='true') await click('.header-actions .source-history-toggle')
+      await click('.header-actions .capture-action.upload')
+      await visible('.photo-header .source-history-toggle:not(:disabled)')
+      if(await page.$eval('.photo-header .source-history-toggle',el=>el.getAttribute('aria-expanded'))!=='true') await click('.photo-header .source-history-toggle')
       await visible('#upload-source-list .source-group')
       return page.$$eval('#upload-source-list .source-group',els=>els.map(el=>({name:el.querySelector('strong')?.textContent?.trim(),summary:el.querySelector('span')?.textContent?.trim(),mode:el.querySelector('small')?.textContent?.trim()})))
     }

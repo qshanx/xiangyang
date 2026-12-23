@@ -2,7 +2,8 @@
   <main ref="workspaceElement" class="photo-study" :class="{ 'is-manual': manualSingle, 'is-capture': stage === 'capture', 'is-review': stage === 'review', 'is-inline': inlineTeacher && !!batch?.pages.length, 'is-desktop-record': desktopPageFlow, 'is-mobile-solve': showMobileSolve }" @dragover.prevent @drop.prevent="dropFiles" @paste="pasteFile">
     <PhotoCamera v-if="stage === 'capture' && mobile && (manualSingle || cameraVisible) && !initializing && !batchLoadFailed" :mode="mode" :manual-single="manualSingle" :single-question="singleQuestion" @range="singleQuestion=$event" :count="batch?.pages.length || 0" :page-urls="batch?.pages.map(page => imageUrls[page.id] || '') || []" :busy="busy || captureSubmitting || uploadLocked" :status="activity" :error="uploadSelectionError || error" :failed-uploads="activeOperation ? 0 : failedUploads.length" @retry-upload="retryUploads" @discard-uploads="discardCaptureUploads" @capture="(file, rect) => uploadFiles([file], rect)" @select="uploadFiles" @close="closeCamera" @finish="value => value ? submitCapture(value) : finishCapture()" @preview="previewCapturedPage" @intent="chooseIntent" :direct-solve="mobileDirectEntry" :automatic-solve="mobileSolve" />
     <PhotoSingleCrop v-if="singleDraft" :image-url="singleDraft.url" :width="singleDraft.width" :height="singleDraft.height" :waiting="!singleDraft.pageId && busy" :locked="singleSubmitting || !!singleDraft.confirmed && busy" :editing-locked="!!singleDraft.intent" :error="error" @confirm="confirmSingleCrop" @close="closeSingleCrop" />
-    <header class="photo-header"><button type="button" @click="close">← 返回</button><h1>{{ stage === 'capture' ? '拍题' : mode === 'collect' ? '识别题目' : mode === 'solve' ? '直接解答' : '拍题' }}</h1><span v-if="batch && stage !== 'review'">{{ batch.pages.length }} 页</span></header>
+    <header class="photo-header"><button type="button" @click="close">← 返回</button><h1>{{ stage === 'capture' ? '拍题' : mode === 'collect' ? '识别题目' : mode === 'solve' ? '直接解答' : '拍题' }}</h1><span v-if="batch && stage !== 'review'">{{ batch.pages.length }} 页</span><button v-if="!mobile && stage === 'capture' && !batch" type="button" class="source-history-toggle" :disabled="initializing || busy || referenceRouteChanging" :aria-expanded="sourcesOpen" aria-controls="upload-source-list" @click="toggleSources">上传记录</button></header>
+    <section v-if="!mobile && stage === 'capture' && !batch && sourcesOpen" id="upload-source-list" class="upload-sources" aria-label="上传记录"><p v-if="sourcesError" role="alert">{{ sourcesError }}<button type="button" class="quiet" @click="loadSources(false)">重试加载</button></p><p v-if="sourcesLoading" role="status">正在读取上传记录…</p><p v-if="!sourcesLoading && !sourcesError && !sources.length">还没有上传组。拍照或上传题图后，可从这里继续核对与学习。</p><button v-for="item in sources" :key="item.id" type="button" class="quiet source-group" :disabled="busy || referenceRouteChanging" @click="openSource(item)"><strong>{{ item.name || '本次上传' }}</strong><span>{{ item.pages.length }} 张图片 · {{ item.candidates.length }} 道题 · 已收录 {{ item.candidates.filter(candidate => candidate.status === 'collected').length }} 道</span><small>{{ item.mode === 'collect' ? '识别题目' : item.mode === 'solve' ? '直接解答' : '解题' }}</small></button><button v-if="sourcesNextOffset !== null" type="button" class="quiet" :disabled="sourcesLoading" @click="loadSources(true)">查看更多上传组</button></section>
     <div v-if="(mobile || (route.query.flow !== 'incremental' && !desktopRecordFlow) || (stage === 'capture' && !batch?.pages.length)) && !(desktopPageSolve && batch?.pages.length) && !manualSingle && mode !== 'solve' && !initializing && !batchLoadFailed && !showCollectionResult" class="capture-intent" role="group" aria-label="拍题用途"><button type="button" :aria-pressed="mode === 'teacher'" :disabled="busy || pendingTranscribeRecovery || captureSubmitting || !!pending.length || !!saveError || batch?.candidates.some(item => item.source)" @click="chooseIntent('teacher')">解题</button><button type="button" :aria-pressed="mode === 'collect'" :disabled="busy || pendingTranscribeRecovery || captureSubmitting || !!pending.length || !!saveError" @click="chooseIntent('collect')">识别题目</button></div>
     <p v-if="initializing" class="notice" role="status">正在检查未完成的整理…</p>
     <section v-if="batch?.status === 'completed' && (manualSingle || batch.candidates.some(item => item.source))" class="notice" aria-label="整理已完成"><p>{{ manualSingle ? '本批次已完成整理。' : compactCollection ? `本次收录已结束，已收录的${collectionSavedCount}题已保留${collectionUncollectedCount ? `；其余${collectionUncollectedCount}题本次未收录` : ''}。` : '本批次已完成核对，确认结果与已收录错题均已保存。' }}</p><button type="button" @click="goNotebook">{{ manualSingle ? '返回待订正' : '返回错题本' }}</button></section>
@@ -118,6 +119,42 @@ import { photoRouteDecision } from '@/modules/photo-study-navigation'
 import { PHOTO_TRANSCRIPTION_TIMEOUT, canCorrectRecordedPhotoAnswer, decodePhotoReviewCard, validPhotoChoiceAnswer, validPhotoChoiceOptions, photoCandidateOnPage, photoWholePageStudyReady, photoCollectionIntent, photoError, photoEntryMode, photoSourceReady, photoReferenceReady, type BatchView, type BatchViewState, type CandidateView, type CollectionIntent, type CollectionResult, type EditableCard, type PhotoMode, type PhotoVerification, type PhotoFilter, type Rect, type Region, type PhotoAssessment, type PhotoReviewCommand } from '@/modules/photo-study'
 import { decodeNotebooks, type WrongQuestionNotebook } from '@/modules/wrong-question-notebooks'
 const route = useRoute(), router = useRouter()
+const sourcesOpen = ref(false)
+const sourcesLoading = ref(false)
+const sourcesError = ref('')
+const sources = ref<BatchView[]>([])
+const sourcesNextOffset = ref<number | null>(null)
+async function toggleSources() {
+  sourcesOpen.value = !sourcesOpen.value
+  if (sourcesOpen.value && !sources.value.length) await loadSources(false)
+}
+async function loadSources(more: boolean) {
+  if (sourcesLoading.value || !captureIdentityCurrent()) return
+  sourcesLoading.value = true
+  sourcesError.value = ''
+  try {
+    const response = await photoStudyApi.sources(more ? sourcesNextOffset.value ?? 0 : 0)
+    if (disposed || !captureIdentityCurrent()) return
+    if (!Array.isArray(response.items)) throw new Error('invalid')
+    sources.value = more ? [...sources.value, ...response.items] : response.items
+    sourcesNextOffset.value = response.nextOffset
+  } catch {
+    if (!disposed && captureIdentityCurrent()) sourcesError.value = '上传组暂时无法读取，请重试。'
+  } finally {
+    sourcesLoading.value = false
+  }
+}
+async function openSource(item: BatchView) {
+  if (busy.value || referenceRouteChanging.value || !captureIdentityCurrent()) return
+  const failure = await router.push({ path: '/student/photo-study', query: {
+    batch: item.id, mode: item.mode, returnTo: returnTo.value,
+    collectionStyle: item.collectionStyle === 'manual_single' ? 'manual_single' : undefined,
+    flow: item.contractVersion === 3 ? 'incremental' : undefined,
+  } })
+  if (failure || disposed || !captureIdentityCurrent() || batch.value?.id !== item.id) return
+  if (manualSingle.value) await resumeSavedMap()
+  else void loadNotebooks()
+}
 const mobileQuery = window.matchMedia('(max-width: 768px)')
 const mobile = ref(mobileQuery.matches)
 function updateMobile() { mobile.value = mobileQuery.matches }
@@ -128,6 +165,11 @@ const mode = ref<PhotoMode>(validMode(route.query.mode))
 const requestedNotebook = computed(() => { const value = Number(route.query.notebook); return Number.isSafeInteger(value) && value > 0 ? value : null })
 const returnTo = computed(() => typeof route.query.returnTo === 'string' && route.query.returnTo.startsWith('/student/') && !route.query.returnTo.startsWith('//') ? route.query.returnTo : mobile.value && mode.value === 'solve' ? '/student/mobile-tools' : '/student/wrong-book')
 const stage = ref<'capture' | 'draft-choice' | 'crop' | 'review' | 'collected'>('capture'), batch = ref<BatchView | null>(null), drafts = ref<BatchView[]>([]), nextDraftOffset = ref<number | null>(null), loadingDrafts = ref(false), latest = ref<BatchView | null>(null)
+watch(() => batch.value?.id, () => {
+  sourcesOpen.value = false
+  sources.value = []
+  sourcesNextOffset.value = null
+})
 const pageId = ref<string | null>(null), candidateId = ref<string | null>(null), imageUrls = reactive<Record<string,string>>({})
 const imageStates = reactive<Record<string,'loading'|'ready'|'failed'>>({})
 const notebookError = ref(false), loadingNotebooks = ref(false)
@@ -2065,4 +2107,5 @@ watch(leaveTarget, async target => { await nextTick(); if (target) leaveDialog.v
   .is-desktop-record .photo-workspace{grid-template-columns:minmax(360px,1fr) minmax(360px,1fr);gap:16px;align-items:start}
   .is-desktop-record .original-panel{min-width:0;padding:12px}
 }
+.upload-sources{display:grid;gap:10px;padding:12px;border:1px solid var(--color-border);border-radius:10px}.source-history-toggle{white-space:nowrap}.upload-sources>div{display:grid;gap:8px}.upload-sources .source-group{display:flex;gap:12px;justify-content:space-between;flex-wrap:wrap;padding:14px;text-align:left}.source-group span{font-size:14px}.source-group small{color:var(--color-text-secondary)}
 </style>
