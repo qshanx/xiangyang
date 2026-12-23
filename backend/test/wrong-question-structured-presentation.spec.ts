@@ -149,6 +149,9 @@ test('#1593 错题同题连续作答第 5、6、7、12 轮仍保留带做', asyn
     if (![5, 6, 7, 12].includes(i)) continue
     const [request] = await practiceRequests(false, '是7吗？', false, [...prior, { role: 'assistant', content: '再想想。' }])
     assert.match(String(request.messages[0].content), /本轮逐步引导/)
+    const [easier] = await practiceRequests(false, '我还是不懂。', false, prior)
+    assert.match(String(easier.messages[0].content), /降低难度/)
+    assert.doesNotMatch(String(easier.messages[0].content), /\[AI_COACH_QUESTION\]/)
   }
 })
 
@@ -182,14 +185,15 @@ for (const agent of [false, true]) {
         assert.match(system, /不得提供公式、代入、结论、选项字母或答案的同义描述/)
         assert.doesNotMatch(system, /\[AI_COACH_QUESTION\]|自主决定直接回复或调用 present_learning_ui/)
         assert.deepEqual(tools, [])
+      } else if (text === '我还是没理解，你一步一步带着我做。') {
+        assert.match(system, /每轮只引导一个最小步骤/)
+        assert.match(system, /答错留在这一步，没理解就降低难度，答对才前进一小步/)
+        assert.match(system, /不把同一道题当新变式/)
+        assert.doesNotMatch(system, /\[AI_COACH_QUESTION\]|本轮是只给提示的请求/)
+        assert.deepEqual(tools, [])
       } else {
         if (text.startsWith('不要只给') || text.startsWith('不用一步')) assert.doesNotMatch(system, /本轮仅给一个必要线索|本轮逐步引导/)
         assert.match(system, /OUT-16｜/)
-        if (text === '我还是没理解，你一步一步带着我做。') {
-          assert.match(system, /每轮只引导一个最小步骤/)
-          assert.match(system, /答错留在这一步，没理解就降低难度，答对才前进一小步/)
-          assert.match(system, /不把同一道题当新变式/)
-        }
         assert.doesNotMatch(system, /本轮是只给提示的请求/)
         assert.match(system, /\[AI_COACH_QUESTION\]/)
         assert.deepEqual(tools, agent ? ['present_learning_ui'] : [])

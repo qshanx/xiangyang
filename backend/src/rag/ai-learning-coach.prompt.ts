@@ -24,11 +24,23 @@ export function coachInteractionRule(question: string, history: readonly { role:
   if (/^(?:请|我们|我想|我要|现在|一起|带我)*(?:开始|开始系统)学习(?:吧|啦|了)?(?:[\p{Script=Han}]{1,10}版)?[一二三四五六七八九1-9]年级(?:上册|下册)?(?:数学|语文|英语|物理|化学|生物|历史|地理|道德与法治)[。！!\s]*$/u.test(text)) {
     return '\n【本轮仅选章，优先于项目模板】教材名称不是章节。第一句简述四步流程。只列本轮已核实的同版目录供选择，也可让学生自由输入学习内容。没有核实的目录就请学生提供目录或说出想学的内容。问完选章立即结束。严禁默认第一章、询问昨日小测、出题或开始授课。'
   }
-  if (/^我选(?:择)?第[一二三四五六七八九十百0-9]+(?:章|单元|节)/u.test(text)
-    && history.some(m => m.role === 'user' && typeof m.content === 'string' && /开始(?:系统)?学习/.test(m.content))) {
-    if (/小测|测验|跳过|直接开始讲解/.test(text)) return ''
-    return '\n【本轮已选章】简述本节目标和有依据的真实进度，未知就说明未确认。最后只问是否进行昨日内容小测，立即停止，不能替学生选择或直接开讲。'
+  const selection = /^(?:我选(?:择)?第[一二三四五六七八九十百0-9]+(?:章|单元|节)|(?:我想学(?:习)?|我先学|先学|就学|对[，, ]*我选的就是)[^，。！？\s])/u.test(text)
+  if (selection && !/[?？]|怎么学|如何学|一步一步|提示/.test(text)) {
+    for (let i = history.length - 1; i >= 0; i--) {
+      const row = history[i]
+      if (row.role !== 'user' || typeof row.content !== 'string') continue
+      if (/^(?:先|请)?(?:停止学习|不学了|结束学习|退出学习)|\[AI_COACH_ANSWER\]/.test(row.content)) break
+      if (!/开始(?:系统)?学习/.test(row.content)) continue
+      const quiz = /小测|测验|跳过|直接开始讲解/.test(text)
+        ? '按学生已表明的小测选择继续，不重复确认。明确跳过就开始引导，不算通过。'
+        : '最后只问是否进行昨日内容小测，可跳过。用文字到此停止，不调用工具、不开讲、不出题、不再确认选题。'
+      return '\n【本轮已选章】学生自选的内容也算选定。必须依次输出两行再处理小测：\n学习目标：写出针对所选内容的一项可检验能力，不写解法或公式。\n当前进度：只引用已证实的进度；没有记录则写“已选定学习内容，历史进度未确认”，不虚构数值。\n' + quiz
+    }
   }
+  return coachStepRule(text, history, true)
+}
+
+export function coachStepRule(text: string, history: readonly { role: string; content: unknown }[], includeHint = false) {
   const step = /(?:一步一步|逐步|分步)(?:地)?(?:带|引导|陪|教我做)/
   const exit = /(?:完整(?:解析|讲解)|直接(?:告诉|讲解)|换一?(?:道|题)|下一题|再练一道|停止引导|完成本题|结束本题|\[AI_COACH_ANSWER\])/
   const endsGuidance = (input: string) => {
@@ -36,7 +48,7 @@ export function coachInteractionRule(question: string, history: readonly { role:
     return exit.test(request) || /(?:不要|不用|不需要|不想|不必|别|无需)(?:再|只|给我|你){0,3}(?:给我?)?(?:一点)?(?:提示|一步一步|逐步|分步)|(?:给|告诉)我?(?:正确|最终)?答案|答案是什么/.test(request)
   }
   if (endsGuidance(text)) return ''
-  if (/(?:给我一点提示|只给提示|只提示一下)/.test(text)) return '\n本轮仅给一个必要线索，不能给出答案或完整步骤。'
+  if (/(?:给我一点提示|只给提示|只提示一下)/.test(text)) return includeHint ? '\n本轮仅给一个必要线索。只用一句话提醒先观察题中哪一个条件，到此停止。不要同时提示第二个条件，不要连续追问。不提供答案或后续步骤，不复述题面、选项，不出题卡或调用工具。' : ''
   let guiding = step.test(text)
   const newTask = /^(?:请帮我解|帮我做|开始学习|换个题|新题|另一道题|我想学习)/
   if (!guiding && !newTask.test(text)) {
@@ -50,7 +62,14 @@ export function coachInteractionRule(question: string, history: readonly { role:
     }
   }
   if (!guiding) return ''
-  return '\n【本轮逐步引导，优先于完整解析模板】仅适用于仍在做的同一题，已完成或转到其他问题时按新请求回答。沿用当前未作答题，不把同一道题当新变式，不重新出卡。每轮只引导一个最小步骤。只写一句简短反馈和一个可回答的小问题，问完立即停止，等待作答。禁止自问自答、给出完整答案、列出多步或代算下一步。答错留在这一步，没理解就降低难度，答对才前进一小步。已全部完成则简短确认。讨论不代替正式提交或评分。'
+  if (!step.test(text) && /没(?:有)?(?:懂|理解|明白)|不(?:懂|理解|明白|会)|看不懂|不知道/.test(text)) {
+    return '\n【本轮逐步引导：降低难度】只将刚才未答对的小问题换成一个更容易的口头问题，不解题。只问概念的意思或已知条件的位置，例如“平方表示把一个数和谁相乘呢？”。不出现任何数值、公式、答案、解题步骤或新题卡，不改变运算，不推进到别的条件。只输出一个中文问句，问完即停。'
+  }
+  const action = step.test(text)
+    ? '现在只问第一步。让学生自己找出一个起点，不做任何计算，不提示中间结果。'
+    : '先在心里核对上一问。答错时只反问如何检验其猜测，绝不告知正确值。答对时只问下一个尚未核对的条件，让学生自己发现关系，不能代入计算，不能给出候选答案供选择。'
+  return '\n【本轮逐步引导】只针对当前未完成题，忽略旧题完整解法的示范。不把同一道题当新变式，不重新出卡。每轮只引导一个最小步骤。答错留在这一步，没理解就降低难度，答对才前进一小步。'
+    + action + '输出仅限一句简短问句，以问号结束。问题里也不能包含答案、选项、推导或替学生算出的数；不能先示范再提问。所有步骤已完成时只简短确认。讨论不替代正式提交、评分。'
 }
 
 function interactiveQuestionPrompt(agent: boolean, interactiveDiagram = false): string { return `${AI_COACH_FEEDBACK_VERIFICATION_PROMPT}
