@@ -85,7 +85,7 @@ test('一句提示只输出一句，排版规则不补造小节或答案', async
   assert.doesNotMatch(prompt, /原题号 \| 正确答案 \| 标志词 \| 简要理由/)
 })
 
-async function practiceRequests(agent: boolean, content: ChatCompletionMessage['content'], unsolicitedTool = false) {
+async function practiceRequests(agent: boolean, content: ChatCompletionMessage['content'], unsolicitedTool = false, prior?: ChatCompletionMessage[]) {
   const model = { id: 7, isActive: 1, provider: 'openai', modelCode: 'synthetic' }
   const routeRevision = 'a'.repeat(64)
   const agentCapability = {
@@ -114,7 +114,8 @@ async function practiceRequests(agent: boolean, content: ChatCompletionMessage['
     {} as any, port, new ChatGatewayRouting(true, { 'openai:synthetic': 'coach' }),
   )
   const messages: ChatCompletionMessage[] = [
-    { role: 'user', content: '给点提示' }, { role: 'assistant', content: '先看看已知条件。' }, { role: 'user', content },
+    ...(prior ?? [{ role: 'user' as const, content: '给点提示' }, { role: 'assistant' as const, content: '先看看已知条件。' }]),
+    { role: 'user', content },
   ]
   if (agent) {
     const prepared = await service.prepareConversationAgent({ mode: 'practice', messages })
@@ -136,6 +137,20 @@ async function practiceRequests(agent: boolean, content: ChatCompletionMessage['
   assert.deepEqual(requests[0].messages.slice(1), messages)
   return requests
 }
+
+test('#1593 错题同题连续作答第 5、6、7、12 轮仍保留带做', async t => {
+  const key = 'WRONG_COACH_PRESENTATION_V1_ENABLED'
+  const previous = process.env[key]
+  t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous })
+  process.env[key] = 'true'
+  const prior: ChatCompletionMessage[] = [{ role: 'user', content: '一步一步带着我做。' }]
+  for (let i = 1; i <= 12; i++) {
+    prior.push({ role: 'assistant', content: '观察常数项。' }, { role: 'user', content: '我算的是6' })
+    if (![5, 6, 7, 12].includes(i)) continue
+    const [request] = await practiceRequests(false, '是7吗？', false, [...prior, { role: 'assistant', content: '再想想。' }])
+    assert.match(String(request.messages[0].content), /本轮逐步引导/)
+  }
+})
 
 const hintCases: [string, boolean, boolean?][] = [
   ['这道题我还是不会，先给我一点提示。', true], ['我还是没理解，你一步一步带着我做。', false],

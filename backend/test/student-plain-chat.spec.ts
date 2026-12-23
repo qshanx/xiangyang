@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { coachInteractionRule } from '../src/rag/ai-learning-coach.prompt'
 import { LlmService } from '../src/rag/llm.service'
 import { SourceCitationService } from '../src/rag/source-citation.service'
 import { selectTextbookPilot } from '../src/student/local-v19-textbook-coach'
@@ -2206,6 +2207,18 @@ test('学习教练经原 Agent 工具流直接保存交互讲解，不创建待�
     assert.notEqual(requests[0].toolChoice, 'required')
     assert.doesNotMatch(String(requests[0].messages[0].content), /draw_interactive_scene/)
   }
+})
+
+test('#1593 同题分步不按轮数过期，换题、提交或明确退出不再继承', () => {
+  const history = [{ role: 'user', content: '我还是没理解，你一步一步带着我做。' }]
+  for (let i = 1; i <= 14; i++) {
+    history.push({ role: 'assistant', content: '再检查常数项。' }, { role: 'user', content: '我算的是6' })
+    assert.match(coachInteractionRule('是7吗？', history), /本轮逐步引导/)
+  }
+  for (const content of ['完整讲解', '换题', '完成本题', '[AI_COACH_ANSWER]', '开始学习数学']) {
+    assert.equal(coachInteractionRule('继续', [...history, { role: 'user', content }]), '')
+  }
+  assert.equal(coachInteractionRule('继续', [...history, { role: 'assistant', content: '[AI_COACH_QUESTION]' }]), '')
 })
 
 function captureStudyRequests(f: ReturnType<typeof createFixture>, agent: boolean) {

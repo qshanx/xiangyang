@@ -30,7 +30,7 @@ export function coachInteractionRule(question: string, history: readonly { role:
     return '\n【本轮已选章】简述本节目标和有依据的真实进度，未知就说明未确认。最后只问是否进行昨日内容小测，立即停止，不能替学生选择或直接开讲。'
   }
   const step = /(?:一步一步|逐步|分步)(?:地)?(?:带|引导|陪|教我做)/
-  const exit = /(?:完整(?:解析|讲解)|直接(?:告诉|讲解)|换一(?:道|题)|再练一道|停止引导|\[AI_COACH_ANSWER\])/
+  const exit = /(?:完整(?:解析|讲解)|直接(?:告诉|讲解)|换一?(?:道|题)|下一题|再练一道|停止引导|完成本题|结束本题|\[AI_COACH_ANSWER\])/
   const endsGuidance = (input: string) => {
     const request = input.replace(/(?:不要|别|不用|无需)(?:直接)?(?:告诉|给|透露)我?答案/g, '')
     return exit.test(request) || /(?:不要|不用|不需要|不想|不必|别|无需)(?:再|只|给我|你){0,3}(?:给我?)?(?:一点)?(?:提示|一步一步|逐步|分步)|(?:给|告诉)我?(?:正确|最终)?答案|答案是什么/.test(request)
@@ -38,17 +38,19 @@ export function coachInteractionRule(question: string, history: readonly { role:
   if (endsGuidance(text)) return ''
   if (/(?:给我一点提示|只给提示|只提示一下)/.test(text)) return '\n本轮仅给一个必要线索，不能给出答案或完整步骤。'
   let guiding = step.test(text)
-  if (!guiding && !/[?？]|^(?:请|如何|为什么|帮我|开始|换个)/.test(text)) {
-    for (const row of history.slice(-12).reverse()) {
+  const newTask = /^(?:请帮我解|帮我做|开始学习|换个题|新题|另一道题|我想学习)/
+  if (!guiding && !newTask.test(text)) {
+    for (let i = history.length - 1; i >= 0; i--) {
+      const row = history[i]
       if (typeof row.content !== 'string') continue
-      if (/\[AI_COACH_QUESTION\]/.test(row.content)) break
+      if (/\[AI_COACH_(?:QUESTION|ANSWER)\]/.test(row.content)) break
       if (row.role !== 'user') continue
-      if (endsGuidance(row.content)) break
+      if (endsGuidance(row.content) || newTask.test(row.content)) break
       if (step.test(row.content)) { guiding = true; break }
     }
   }
   if (!guiding) return ''
-  return '\n【本轮逐步引导，优先于完整解析模板】沿用当前未作答题，不把同一道题当新变式，不重新出卡。每轮只引导一个最小步骤。只写一句简短反馈和一个可回答的小问题，问完立即停止，等待作答。禁止自问自答、给出完整答案、列出多步或代算下一步。答错留在这一步，没理解就降低难度，答对才前进一小步。已全部完成则简短确认。讨论不代替正式提交或评分。'
+  return '\n【本轮逐步引导，优先于完整解析模板】仅适用于仍在做的同一题，已完成或转到其他问题时按新请求回答。沿用当前未作答题，不把同一道题当新变式，不重新出卡。每轮只引导一个最小步骤。只写一句简短反馈和一个可回答的小问题，问完立即停止，等待作答。禁止自问自答、给出完整答案、列出多步或代算下一步。答错留在这一步，没理解就降低难度，答对才前进一小步。已全部完成则简短确认。讨论不代替正式提交或评分。'
 }
 
 function interactiveQuestionPrompt(agent: boolean, interactiveDiagram = false): string { return `${AI_COACH_FEEDBACK_VERIFICATION_PROMPT}
