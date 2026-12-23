@@ -298,6 +298,7 @@ test('new desktop WrongBook capture defaults to solving and can switch to recogn
       await page.goto(`${base}/student/wrong-book?book=list&status=all`)
       await page.waitForSelector('.book-workspace')
       if (chooseNotebook) {
+        await page.click('.filter-toggle')
         const picker = '.notebook-picker input[role=combobox]'
         await page.waitForSelector(picker, { visible: true }); await page.click(picker); await page.type(picker, '数学')
         await page.waitForFunction(() => [...document.querySelectorAll('.wrongbook-picker-menu [role=option]')].filter(option => option.getBoundingClientRect().height).length === 2)
@@ -677,7 +678,7 @@ for (const collected of [false, true]) test(`all upload sources restore the same
    if (path.endsWith('/drafts')) return reply({ items: [], nextOffset: null })
    return reply([])
   })
-  await page.goto(`${base}/student/wrong-book`); await page.waitForSelector('.header-actions .source-history-toggle'); await page.click('.header-actions .source-history-toggle'); await page.waitForSelector('.source-group'); await page.click('.source-group')
+  await page.goto(`${base}/student/wrong-book`); await page.waitForSelector('.book-toolbar .upload'); await page.click('.book-toolbar .upload'); await page.waitForSelector('.photo-header .source-history-toggle'); await page.click('.photo-header .source-history-toggle'); await page.waitForSelector('.source-group'); await page.click('.source-group')
   await page.waitForSelector('.candidate-detail'); await page.waitForSelector('.question-actions-row .resume-question')
   await page.evaluate(() => { document.querySelector('.photo-study').style.minHeight = '2500px'; const container = document.querySelector('.content-body'); container.scrollTop = 300; container.dispatchEvent(new Event('scroll')) })
   await page.waitForFunction(() => !document.querySelector('.notice[role=status]')?.textContent.includes('正在保存'))

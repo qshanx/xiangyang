@@ -112,6 +112,7 @@ test('organizer: actual Vue/Nest/PostgreSQL collection return and existing/new n
       const existing = await call('wrong-question-notebooks', 'POST', { name: `已有月考-${width}` })
       await page.reload(); await page.waitForSelector('.question-row')
       const organize = async () => {
+        if (width > 768) await page.click('.filter-toggle')
         await page.click('.notebook-picker input[role=combobox]')
         // During the dropdown zoom the button is visible but its old center can hit a subject filter.
         const start = '[data-testid=list-archive-start]:not(:disabled)'

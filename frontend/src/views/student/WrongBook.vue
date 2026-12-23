@@ -11,7 +11,7 @@
       @retry="loadReflection(reflectionRange)"
     />
     <template v-else>
-    <ElButton v-if="!isPreview && !scheduledReview && !reviewDueOnly" native-type="button" class="reflection-entry" data-testid="wrong-question-reflection-entry" :disabled="submitting || archiving" @click="openReflection('today')">复盘错题</ElButton>
+    <ElButton v-if="mobileViewport && !isPreview && !scheduledReview && !reviewDueOnly" native-type="button" class="reflection-entry" data-testid="wrong-question-reflection-entry" :disabled="submitting || archiving" @click="openReflection('today')">复盘错题</ElButton>
     <section class="mobile-book-overview" aria-label="错题本首页">
     <section class="mobile-capture-entry" aria-label="拍题学习">
       <button type="button" class="mobile-capture-button" :disabled="submitting" @click="openCapture"><Camera aria-hidden="true" />录入错题</button>
@@ -35,25 +35,36 @@
     </div>
     <section class="book-toolbar" :aria-label="archiveMode ? '整理错题' : '筛选错题'">
       <div v-if="!archiveMode" class="command-bar">
-        <div class="statuses" role="group" aria-label="题目状态"><button v-for="status in statuses" :key="status.value" type="button" :aria-pressed="filterStatus === status.value" :class="{ active: filterStatus === status.value }" :disabled="submitting || archiving" @click="changeStatus(status.value)">{{ status.label }} <span>{{ loadState === 'ready' ? statusCount(status.value) : '—' }}</span></button></div>
+        <div class="statuses" role="group" aria-label="题目状态"><button v-for="status in mobileViewport ? statuses : statuses.slice(0, 3)" :key="status.value" type="button" :aria-pressed="filterStatus === status.value" :class="{ active: filterStatus === status.value }" :disabled="submitting || archiving" @click="changeStatus(status.value)">{{ !mobileViewport && status.value === 'saved' ? '收藏' : status.label }} <span>{{ loadState === 'ready' ? statusCount(status.value) : '—' }}</span></button></div>
         <div class="header-actions">
-          <el-select ref="notebookPicker" class="notebook-picker" popper-class="wrongbook-picker-menu" :model-value="notebookSelection" :teleported="false" filterable aria-label="选择或搜索错题本" placeholder="全部错题本" no-match-text="没有匹配的错题本" :disabled="submitting || archiving" :loading="notebookState === 'loading'" @change="changeNotebook">
-            <el-option label="全部错题本" value="" />
-            <el-option-group label="按学科（自动分类）"><el-option v-for="book in subjectOptions" :key="book.value" :label="book.label" :value="book.value" /></el-option-group>
-            <el-option-group v-if="!isPreview" label="个人错题本（手动整理）"><el-option v-for="book in notebooks" :key="book.id" :label="`${book.name}（个人本）`" :value="String(book.id)" /><el-option label="未加入个人本" value="unfiled" /></el-option-group>
-            <template #footer>
-              <button v-if="notebookState === 'failed'" type="button" class="quiet" @click="loadNotebooks">目录加载失败，重试</button>
-              <button type="button" class="quiet create-notebook-option" data-testid="create-notebook-option" @click="createFromPicker">＋ 新建错题本</button>
-              <ElButton v-if="!isPreview" native-type="button" class="quiet create-notebook-option" data-testid="list-archive-start" :disabled="loadState !== 'ready' || !filteredList.length || submitting || archiving" @click="beginListArchive">整理错题</ElButton>
-            </template>
-          </el-select>
-          <el-select v-if="filterStatus !== 'saved' && knowledgePointGroups.length" class="knowledge-point-picker" popper-class="wrongbook-picker-menu" :model-value="knowledgePointFilter" :teleported="false" filterable aria-label="按知识点筛选" placeholder="全部知识点" no-match-text="没有匹配的知识点" :disabled="submitting || archiving" @change="changeKnowledgePoint">
-            <el-option label="全部知识点" value="" />
-            <el-option v-for="point in knowledgePointGroups" :key="point.ref" :label="point.label" :value="point.ref"><span>{{ point.label }} · {{ point.summary }}</span></el-option>
-          </el-select>
-          <button v-if="!isPreview" type="button" class="quiet source-history-toggle" :aria-expanded="sourcesOpen" aria-controls="upload-source-list" @click="toggleSources">上传记录</button>
+          <div class="book-filters" ref="filterBox" @keydown.esc="!mobileViewport && closeFilters()">
+            <button v-if="!mobileViewport" type="button" class="quiet filter-toggle" :aria-expanded="filtersOpen" @click="filtersOpen = !filtersOpen">
+              {{ filterStatus === 'all' ? '全部' : '筛选' }}<span v-if="filterCount"> · {{ filterCount }}</span> ▾
+            </button>
+            <div v-show="mobileViewport || filtersOpen" class="filter-panel">
+              <button v-if="!mobileViewport" type="button" class="secondary all-questions" :aria-pressed="filterStatus === 'all'" :disabled="submitting" @click="changeStatus('all')">全部题目 · <span>{{ statusCount('all') }}</span></button>
+              <el-select ref="notebookPicker" class="notebook-picker" popper-class="wrongbook-picker-menu" :model-value="notebookSelection" :teleported="false" filterable aria-label="选择或搜索错题本" placeholder="全部错题本" no-match-text="没有匹配的错题本" :disabled="submitting || archiving" :loading="notebookState === 'loading'" @change="changeNotebook">
+                <el-option label="全部错题本" value="" />
+                <el-option-group label="按学科（自动分类）"><el-option v-for="book in subjectOptions" :key="book.value" :label="book.label" :value="book.value" /></el-option-group>
+                <el-option-group v-if="!isPreview" label="个人错题本（手动整理）"><el-option v-for="book in notebooks" :key="book.id" :label="`${book.name}（个人本）`" :value="String(book.id)" /><el-option label="未加入个人本" value="unfiled" /></el-option-group>
+                <template #footer>
+                  <button v-if="notebookState === 'failed'" type="button" class="quiet" @click="loadNotebooks">目录加载失败，重试</button>
+                  <button type="button" class="quiet create-notebook-option" data-testid="create-notebook-option" @click="createFromPicker">＋ 新建错题本</button>
+                  <ElButton v-if="!isPreview" native-type="button" class="quiet create-notebook-option" data-testid="list-archive-start" :disabled="loadState !== 'ready' || !filteredList.length || submitting || archiving" @click="beginListArchive">整理错题</ElButton>
+                </template>
+              </el-select>
+              <el-select v-if="filterStatus !== 'saved' && knowledgePointGroups.length" class="knowledge-point-picker" popper-class="wrongbook-picker-menu" :model-value="knowledgePointFilter" :teleported="false" filterable aria-label="按知识点筛选" placeholder="全部知识点" no-match-text="没有匹配的知识点" :disabled="submitting || archiving" @change="changeKnowledgePoint">
+                <el-option label="全部知识点" value="" />
+                <el-option v-for="point in knowledgePointGroups" :key="point.ref" :label="point.label" :value="point.ref"><span>{{ point.label }} · {{ point.summary }}</span></el-option>
+              </el-select>
+              <div v-if="!mobileViewport" class="filter-footer">
+                <button type="button" class="quiet" :disabled="submitting" @click="resetFilters">重置</button>
+                <button type="button" class="secondary" @click="closeFilters">完成</button>
+              </div>
+            </div>
+          </div>
           <button type="button" class="secondary capture-action upload" :disabled="submitting || archiving" @click="openCapture">{{ mobileViewport ? '录入错题' : '拍题' }}</button>
-          <button v-if="filterStatus !== 'saved'" type="button" class="primary start-correction" :disabled="loadState !== 'ready' || !filteredList.length || submitting || archiving" @click="beginPractice">{{ filterStatus === 'resolved' ? '开始回顾' : '开始订正' }} <span aria-hidden="true">→</span></button>
+          <ElButton v-if="!mobileViewport && !isPreview && !scheduledReview && !reviewDueOnly" native-type="button" class="reflection-entry primary" data-testid="wrong-question-reflection-entry" :disabled="submitting || archiving" @click="openReflection('today')">复盘错题</ElButton>
         </div>
       </div>
     <section v-else class="list-archive" aria-label="将所选题目加入错题本">
@@ -89,10 +100,10 @@
           :type="!archiveMode && question.reviewSchedule?.next ? undefined : 'button'"
           :aria-pressed="!archiveMode && question.reviewSchedule?.next ? undefined : archiveMode ? archiveIds.includes(question.id) : selectedId === question.id"
           :disabled="!archiveMode && question.reviewSchedule?.next ? undefined : submitting || archiving"
-          @click="archiveMode ? toggleArchiveQuestion(question.id) : !question.reviewSchedule?.next && selectQuestion(question.id, true)"
+          @click="archiveMode ? toggleArchiveQuestion(question.id) : !question.reviewSchedule?.next && openCard(question)"
         >
           <span v-if="archiveMode" class="archive-check">{{ archiveIds.includes(question.id) ? '☑ 已选' : '☐ 选择此题' }}</span>
-          <div class="card-meta"><span>{{ question.subject || '未分类' }} · <time>{{ formatDate(question.createdAt) }}</time></span><span class="card-status" :class="{ resolved: question.isResolved }">{{ question.isResolved ? '已订正' : '待订正' }}</span></div>
+          <div class="card-meta"><span>{{ question.subject || '未分类' }} · <time>{{ formatDate(question.createdAt) }}</time></span><span v-if="mobileViewport || filterStatus === 'all'" class="card-status" :class="{ resolved: question.isResolved }">{{ question.isResolved ? '已订正' : '待订正' }}</span></div>
           <div v-if="!mobileViewport && !isPreview && question.errorOccurrenceCount !== undefined" class="card-counts">
             <span>待订正 {{ question.wrongCount }} 次</span>
             <span>累计错 {{ question.errorOccurrenceCount }} 次</span>
@@ -135,7 +146,7 @@
       </aside>
 
       <article v-if="selected" class="question-detail" aria-label="错题详情">
-        <div class="detail-top"><button type="button" class="quiet back-button mobile-back-icon" :aria-label="reviewReturnLabel" :disabled="submitting" @click="returnToList">← {{ reviewReturnLabel }}</button><span>{{ selected.subject || '未分类' }} / {{ wrongQuestionTypeLabel(selected.questionType) }}</span><span class="status-pill" :class="{ resolved: selected.isResolved }">{{ selected.isResolved ? '已订正' : '待订正' }}</span></div>
+        <div class="detail-top"><button type="button" class="quiet back-button mobile-back-icon" :aria-label="reviewReturnLabel" :disabled="submitting" @click="returnToList">← {{ reviewReturnLabel }}</button><button v-if="!mobileViewport && !scheduledReview" type="button" class="quiet" :disabled="submitting" @click="selectQuestion(selected.id, true)">查看错题详情</button><span>{{ selected.subject || '未分类' }} / {{ wrongQuestionTypeLabel(selected.questionType) }}</span><span class="status-pill" :class="{ resolved: selected.isResolved }">{{ selected.isResolved ? '已订正' : '待订正' }}</span></div>
         <div class="detail-content">
           <div ref="detailHeading" class="question-heading" tabindex="-1"><h2 v-if="scheduledReview">{{ reflectionRange ? '重做这道错题' : '错题回顾' }}</h2><template v-else><h2>作答这道题</h2></template><div v-if="!isPreview && selected.hasSourceImage" class="question-heading-actions"><button type="button" class="quiet source-image-button" :aria-expanded="showSourceImage" @click="showSourceImage = !showSourceImage">{{ showSourceImage ? '收起原题' : '查看原题' }}</button></div></div>
           <p v-if="scheduledReview && !reviewResult && !reflectionReceipt && selected.reviewSchedule" class="review-schedule" data-testid="wrong-question-review-dates">{{ reviewDates(selected.reviewSchedule) }}</p>
@@ -334,7 +345,7 @@ const createArchiveQuestionId = ref<number | null>(null)
 const archiveMode = ref(false), archiveIds = ref<number[]>([]), archiveTarget = ref(''), archiving = ref(false), archiveError = ref(''), archiveMessage = ref('')
 const createArchiveIds = ref<number[]>([])
 function resetListArchive() { archiveMode.value = false; archiveIds.value = []; archiveTarget.value = ''; archiveError.value = ''; createArchiveIds.value = [] }
-function beginListArchive() { if (submitting.value || archiving.value) return; notebookPicker.value?.blur(); resetListArchive(); archiveMessage.value = ''; archiveMode.value = true }
+function beginListArchive() { if (submitting.value || archiving.value) return; notebookPicker.value?.blur(); filtersOpen.value = false; resetListArchive(); archiveMessage.value = ''; archiveMode.value = true }
 function toggleArchiveQuestion(id: number) { if (archiving.value || createNotebookOpen.value) return; archiveIds.value = archiveIds.value.includes(id) ? archiveIds.value.filter(value => value !== id) : [...archiveIds.value, id] }
 function createForList() { if (archiving.value || !archiveIds.value.length) return; createArchiveQuestionId.value = null; createArchiveIds.value = [...archiveIds.value]; createNotebookOpen.value = true }
 async function archiveListQuestions(ids = [...archiveIds.value]) {
@@ -459,7 +470,12 @@ function keepCompletionVisible() {
   if (feedback) feedback.style.zIndex = String(nextZIndex())
 }
 const detailMoreTrigger = ref<HTMLButtonElement>()
-function updateMobileViewport() { mobileViewport.value = window.matchMedia('(max-width: 768px)').matches; detailMoreOpen.value = false }
+function updateMobileViewport() {
+  const mobile = window.matchMedia('(max-width: 768px)').matches
+  if (mobile !== mobileViewport.value) filtersOpen.value = false
+  mobileViewport.value = mobile
+  detailMoreOpen.value = false
+}
 function closeDetailMore(event: KeyboardEvent) {
   if (!detailMoreOpen.value) return
   event.stopPropagation()
@@ -496,6 +512,21 @@ const selectedId = ref<number | null>(null)
 const mobileDetail = ref(false)
 const showAnalysis = ref(false)
 const showSourceImage = ref(false)
+const filtersOpen = ref(false)
+const filterBox = ref<HTMLElement>()
+const filterCount = computed(() => Number(!!notebookSelection.value) + Number(!!knowledgePointFilter.value))
+function closeFilters() {
+  filtersOpen.value = false
+  filterBox.value?.querySelector('button')?.focus()
+}
+function outsideFilters(event: Event) {
+  if (!filtersOpen.value) return
+  if (event.target instanceof Node && !filterBox.value?.contains(event.target)) filtersOpen.value = false
+}
+function resetFilters() {
+  void router.replace({ query: { ...route.query, notebook: undefined, subject: undefined, knowledgePoint: undefined,
+    status: filterStatus.value === 'all' ? 'pending' : filterStatus.value, detail: undefined, page: undefined } })
+}
 const statuses: { value: Status; label: string }[] = [{ value: 'pending', label: '待订正' }, { value: 'resolved', label: '已订正' }, { value: 'saved', label: '收藏题' }, { value: 'all', label: '全部' }]
 const subjects = computed(() => ['', ...new Set([...WRONG_QUESTION_SUBJECTS, ...wrongList.value.map(q => q.subject || '未分类'), ...savedQuestions.value.map(q => q.card.subject || '未分类'), '未分类'])])
 const mobileBooks = computed<Array<{key:string; id?:number; subject?:string; label:string; count:number}>>(() => isPreview.value
@@ -757,7 +788,13 @@ async function loadReflection(range: ReflectionRange | null) {
   }
 }
 function returnToList() {
-  if (!scheduledReview.value) { selectQuestion(null); return }
+  if (!scheduledReview.value) {
+    const position = listPosition
+    listPosition = undefined
+    selectQuestion(null)
+    if (position) void nextTick(() => { position.container.scrollTop = position.top })
+    return
+  }
   if (reflectionRange.value) {
     void router.replace({ query: { ...route.query, review: undefined } })
     return
@@ -848,21 +885,18 @@ function reloadPractice() {
   void loadWrongQuestions()
   if (reflectionRange.value && reflectionState.value.status === 'failed') void loadReflection(reflectionRange.value)
 }
-function beginPractice() {
-  if (submitting.value || loadState.value !== 'ready') return
-  const question = filteredList.value.find(q => q.id === selectedId.value) || filteredList.value[0]
-  if (!question) return
-  if (!isPreview.value && !mobileViewport.value && filterStatus.value === 'pending' && question.canCorrectOriginal) {
-    if (selectedId.value !== question.id) selectQuestion(question.id)
-    else if (reviewState.value === 'idle') void startReview(question)
-    revealQuestion()
-    return
-  }
-  if (selectedId.value !== question.id) selectQuestion(question.id, true)
-  else {
+let listPosition: { container: Element; top: number } | undefined
+function openCard(question: WrongQuestionItem) {
+  if (!mobileViewport.value && !isPreview.value && filterStatus.value === 'pending' && question.canCorrectOriginal) {
+    if (!selected.value) {
+      const scroller = questionList.value?.closest('.content-body') || document.scrollingElement
+      if (scroller) listPosition = { container: scroller, top: scroller.scrollTop }
+    }
+    selectQuestion(question.id)
     mobileDetail.value = true
-    if (reviewState.value === 'idle') void startReview(question)
     revealQuestion()
+  } else {
+    selectQuestion(question.id, true)
   }
 }
 async function startReview(question: WrongQuestionItem) {
@@ -995,7 +1029,7 @@ async function submitReview() {
 }
 function nextQuestion() {
   const next = nextInFilter.value
-  if (next) selectQuestion(next.id, true)
+  if (next) openCard(next)
   else returnToList()
 }
 async function askAiAnalysis(question: WrongQuestionItem) {
@@ -1037,8 +1071,8 @@ const unsubscribe = subscribeSessionEpoch(() => {
 watch([reflectionRange, scheduledReview], ([range, active], previous) => {
   if (!active || range !== previous?.[0]) void loadReflection(range)
 }, { immediate: true })
-onMounted(() => { window.addEventListener('resize', updateMobileViewport); void loadSavedQuestions(); void loadWrongQuestions(); void loadNotebooks(); void loadDraft() })
-onUnmounted(() => { window.removeEventListener('resize', updateMobileViewport); disposed = true; ++listRun; ++reviewRun; ++reflectionRun; ++aiRun; unsubscribe() })
+onMounted(() => { document.addEventListener('pointerdown', outsideFilters); window.addEventListener('resize', updateMobileViewport); void loadSavedQuestions(); void loadWrongQuestions(); void loadNotebooks(); void loadDraft() })
+onUnmounted(() => { document.removeEventListener('pointerdown', outsideFilters); window.removeEventListener('resize', updateMobileViewport); disposed = true; ++listRun; ++reviewRun; ++reflectionRun; ++aiRun; unsubscribe() })
 </script>
 
 <style scoped>
@@ -1382,6 +1416,32 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .question-list > .question-row .card-preview :deep(.question-thumbnail img) { height:auto; max-height:280px; }
   .question-row .card-knowledge-tags { gap:4px; min-height:24px; }
   .question-row .card-knowledge-tags > span { padding:3px 6px; font-size:11px; line-height:18px; }
+}
+
+.book-filters, .filter-panel { display: contents; }
+@media (min-width:769px) {
+  .book-toolbar .header-actions .reflection-entry { border:0; margin:0; }
+  .book-toolbar .command-bar, .book-toolbar .header-actions, .book-toolbar .statuses {
+    display:flex; flex-flow:row nowrap; width:auto; align-items:center; gap:clamp(2px, 1cqw, 10px);
+  }
+  .book-toolbar .statuses button, .book-toolbar .header-actions > button, .book-toolbar .filter-toggle {
+    flex:none; min-height:44px; padding:6px clamp(6px, 1cqw, 14px); white-space:nowrap;
+  }
+  .book-toolbar:has(.filter-toggle[aria-expanded=true]) { position:relative; z-index:31; }
+  .book-filters { display:block; position:relative; }
+  .book-filters .filter-panel {
+    display:grid; gap:12px; position:absolute; top:calc(100% + 6px); right:0; z-index:30;
+    width:268px; padding:16px; background:white; border:1px solid var(--color-border);
+    border-radius:14px; box-shadow:0 10px 32px #243c261a;
+  }
+  .filter-panel .notebook-picker, .filter-panel .knowledge-point-picker { width:100%; min-width:0; }
+  .filter-footer { display:flex; justify-content:space-between; }
+  .filter-panel [aria-pressed=true] { outline:2px solid var(--color-secondary-dark); }
+  @container wrongbook (max-width:600px) {
+    .book-toolbar .statuses span { display:none; }
+    .book-toolbar .statuses button, .book-toolbar .header-actions > button, .book-toolbar .filter-toggle { padding-inline:5px; font-size:13px; }
+    .book-filters .filter-panel { right:-80px; }
+  }
 }
 </style>
 <style scoped src="./wrongQuestionContent.css" />

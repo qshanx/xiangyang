@@ -164,6 +164,7 @@ test('同名数学学科聚合新旧题，个人数学本独立筛选，刷新�
     }, async page => {
       await page.goto(origin + '/student/wrong-book?book=list&status=all')
       await page.waitForSelector('.question-row')
+      if (width > 768) await page.click('.filter-toggle')
       await page.click('.notebook-picker input[role=combobox]')
       await page.waitForSelector('.wrongbook-picker-menu [role=option]', { visible: true })
       assert.deepEqual(await page.$$eval('.wrongbook-picker-menu .el-select-group__title', nodes => nodes.map(n => n.textContent)), ['按学科（自动分类）', '个人错题本（手动整理）'])
@@ -172,6 +173,7 @@ test('同名数学学科聚合新旧题，个人数学本独立筛选，刷新�
       assert.equal(await page.$$eval('.question-row', nodes => nodes.length), 2)
       await page.reload(); await page.waitForSelector('.question-row')
       assert.equal(await page.$$eval('.question-row', nodes => nodes.length), 2)
+      if (width > 768) await page.click('.filter-toggle')
       await page.click('.notebook-picker input[role=combobox]')
       await page.waitForSelector('.wrongbook-picker-menu [role=option]', { visible: true })
       await page.$$eval('.wrongbook-picker-menu [role=option]', nodes => nodes.find(n => n.textContent.trim() === '数学（个人本）').click())

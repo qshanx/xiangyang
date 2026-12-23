@@ -235,7 +235,7 @@ export async function checkWrongQuestionReview({
     assert.equal(reopened.reviewSchedule, undefined)
     assert.equal((await summary()).reviewDueCount ?? 0, 0)
     await page.goto(wrongBook)
-    await page.waitForSelector('.start-correction', { visible: true })
+    await page.waitForSelector('.question-list .question-row', { visible: true })
     assert.equal(await correctThroughBook(), early.title)
     const rescheduled = await scheduleFor(early)
     assert.notEqual(rescheduled.cycleId, earlyPlan.cycleId)
