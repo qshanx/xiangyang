@@ -541,7 +541,7 @@ export class WrongQuestionConversationSession {
       // owned() excludes photo-session stages; a collected photo origin only
       // constrains model selection here, not the native conversation's tools.
       const agent = isCoachUiVersion(body.agentUiVersion) ? await this.coach.prepareConversationAgent({
-        mode: body.stage, hintOnly, messages: agentMessages, photoStudyOrigin: row.photoStudyOrigin, originalAnswers: originalQuestion,
+        mode: body.stage, hintOnly, messages: agentMessages, observation: observation?.context, photoStudyOrigin: row.photoStudyOrigin, originalAnswers: originalQuestion,
         componentVersion: !resumed || resumed.agentState?.componentVersion === componentVersion
           ? componentVersion : undefined,
       }) : null
