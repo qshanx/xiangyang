@@ -1005,6 +1005,7 @@ export class StudentService {
       const binding = !nativeSingleAnswer && isCoachUiVersion(dto.agentUiVersion) && process && ordinaryConversation && this.agentChat
         ? await this.coachBinding(model, dto) : undefined
       let onDemand = false
+      let scopedMaterial = false
       let bookName: string | undefined
       const boundCard = cardAnswer && freshOrdinaryTurn
       const article = !pdf && !boundCard && freshOrdinaryTurn && !dto.agentSubmission
@@ -1034,6 +1035,7 @@ export class StudentService {
         const retrievalHistory = historyMessages.filter(row => !row.contextKind)
         const material = await textbook.resolve(() => this.retrieval.readConversationContext(dto.content, kbIds, retrievalHistory, [], false,
           binding ? { mode: 'available' } : undefined))
+        scopedMaterial = !!material.articleFocused
         onDemand = !!material.onDemand
         bookName = material.bookName
         sources = await this.sourceCitations.resolve(material.chunks)
@@ -1044,7 +1046,7 @@ export class StudentService {
         verifyPdfCitations = true
         chunks = sources.length ? material.chunks : []
         excerpts = material.excerpts
-        conversationBackground = onDemand || sources.length
+        conversationBackground = scopedMaterial || onDemand || sources.length
           ? material.background
           : `${material.background}
 本轮没有可核验的教材片段，不得声称引用教材。`
@@ -1081,7 +1083,7 @@ export class StudentService {
         if (binding) {
           yield* this.streamAgentReply(session, userId, dto, studentName, model, binding,
             buildConversationPrompt(chunks.map((chunk, index) => article || verifyPdfCitations ? `[S${index + 1}] ${chunk.content}` : chunk.content).join('\n'), promptOptions, { chunks, excerpts, onDemand: pdf || onDemand }),
-            dto.content, kbIds, sources, evidenceContext, signal, historyMessages, instruction.versionId, Boolean(article || pdf),
+            dto.content, kbIds, sources, evidenceContext, signal, historyMessages, instruction.versionId, Boolean(article || pdf || scopedMaterial),
             undefined, !instruction.requiresKnowledgeBase, '', false, { onDemand, bookName })
           return
         }

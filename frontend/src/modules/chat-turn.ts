@@ -26,6 +26,7 @@ export class ChatTurnTimeoutError extends Error {
 
 export class ChatTurnConflictError extends Error {}
 export class ChatTurnMaterialError extends Error {}
+export class ChatTurnRoundLimitError extends Error {}
 
 class ChatTurnTransportError extends Error {}
 
@@ -245,6 +246,9 @@ async function readTurnStream(
         if (event === 'error') {
           if (payload.reason === 'upstream_timeout') throw new ChatTurnTimeoutError()
           if (payload.errorCode === 'idempotency_conflict') throw new ChatTurnConflictError('原回复需要同步')
+          if (payload.errorCode === 'dependency_unavailable' && payload.message === '本次处理已达轮数上限，请继续提问。') {
+            throw new ChatTurnRoundLimitError(payload.message)
+          }
           if (payload.errorCode === 'source_preview_unavailable' && typeof payload.message === 'string') {
             throw new ChatTurnMaterialError(payload.message.slice(0, 240))
           }

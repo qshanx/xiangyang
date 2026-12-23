@@ -1222,3 +1222,28 @@ test('多个关键概念共同命中优先于通用词重复出现', async () =>
 
   assert.equal(results[0].chunkId, 2)
 })
+
+test('整册学习开场只读已选 PDF 当前版本目录，普通对话与项目共用，不拿旧版或散段补缺', async () => {
+  const service = new RetrievalService({} as any, { areKnowledgeBasesReady: async () => true } as any, {} as any)
+  const book = { versionId: 8, fileName: '【教材】八年级上册数学鲁教版（五·四学制）.pdf',
+    parserVersion: 'textbook-pdf-pages/v1', fileType: 'pdf', knowledgeBaseId: 11, fileHash: 'b'.repeat(64) }
+  const reads: number[][] = []
+  let rows = [{ chapterLabel: '第一章', chapterTitle: '因式分解' }, { chapterLabel: '第三章', chapterTitle: '数据分析' }]
+  Object.assign(service, {
+    captureSnapshot: async () => new Map([[21, book]]),
+    outlineService: { getOutline: async (...ids: number[]) => { reads.push(ids); return rows } },
+  })
+  const start = (q: string) => service.readConversationContext(q, [11], [], [], true, { mode: 'available' })
+  for (const q of ['开始学习鲁教版八年级上册数学。', '我们来学习一下这个教材吧']) {
+    const turn = await start(q)
+    assert.match(turn.background, /第一章 因式分解.*第三章 数据分析/)
+    assert.doesNotMatch(turn.background, /第二章|search_learning_material/)
+    assert.equal(turn.articleFocused, true)
+    assert.deepEqual(turn.chunks, [])
+  }
+  assert.equal((await start('提公因式法是什么意思？')).onDemand, true)
+  assert.doesNotMatch((await start('开始学习鲁教版七年级上册数学。')).background, /数据分析/)
+  assert.deepEqual(reads, [[21, 8], [21, 8]])
+  rows = []
+  assert.match((await start('开始学习鲁教版八年级上册数学。')).background, /无法核实/)
+})

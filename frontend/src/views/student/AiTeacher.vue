@@ -468,7 +468,7 @@
                 </component>
               </template>
             </template>
-            <p v-if="msg.role === 'assistant' && !msg.streaming && msg.contentType?.startsWith('process_')" class="process-status" role="status">{{ msg.materialError ? msg.materialError : msg.agentRetry ? '你的回答已保存，教练回复尚未完成。' : !msg.id ? (msg.contentType === 'process_stopped' ? '已停止 · 已保存现有内容，请刷新查看' : '回答未完成，请刷新查看保存结果；可重新提问重试。') : msg.contentType === 'process_stopped' ? '已停止 · 已保存现有内容' : msg.contentType === 'process_failed' ? '回答失败 · 已保存现有内容，请重新提问重试' : '回答未完成 · 已保存现有内容，可重新提问' }} <button v-if="canRetryQuestion(msg)" class="retry-question" type="button" :disabled="isLoading || isUploading || kbSwitchPending || sessionHistoryState !== 'ready'" @click="retryQuestion(msg)">重试原问题</button> <el-button v-if="msg.agentRetry && msg === messages.at(-1)" class="agent-resume" :disabled="isLoading || sessionHistoryState !== 'ready'" @click="retryAgentAnswer(msg)">继续上次回复</el-button></p>
+            <p v-if="msg.role === 'assistant' && !msg.streaming && msg.contentType?.startsWith('process_')" class="process-status" role="status">{{ msg.replyError ? msg.replyError : msg.agentRetry ? '你的回答已保存，教练回复尚未完成。' : !msg.id ? (msg.contentType === 'process_stopped' ? '已停止 · 已保存现有内容，请刷新查看' : '回答未完成，请刷新查看保存结果；可重新提问重试。') : msg.contentType === 'process_stopped' ? '已停止 · 已保存现有内容' : msg.contentType === 'process_failed' ? '回答失败 · 已保存现有内容，请重新提问重试' : '回答未完成 · 已保存现有内容，可重新提问' }} <button v-if="canRetryQuestion(msg)" class="retry-question" type="button" :disabled="isLoading || isUploading || kbSwitchPending || sessionHistoryState !== 'ready'" @click="retryQuestion(msg)">重试原问题</button> <el-button v-if="msg.agentRetry && msg === messages.at(-1)" class="agent-resume" :disabled="isLoading || sessionHistoryState !== 'ready'" @click="retryAgentAnswer(msg)">继续上次回复</el-button></p>
             <div v-if="msg.role === 'assistant' && !msg.streaming && !msg.contentType?.startsWith('process_')" class="answer-actions">
             <button v-if="!hasLearningRoundContext" class="quote-reply-button" type="button" :disabled="isLoading || coachSession.olderHistoryState.value === 'loading'" title="选中回答里的文字，再点此处追问" @mousedown.prevent @click="quoteReply(i)">{{replySelection?.index === i ? '解释选中内容' : '引用追问'}}</button>
             <component :is="pdfEnabled ? 'details' : 'div'" v-if="msg.answerRef" class="answer-feedback" aria-label="回答反馈">
@@ -944,7 +944,7 @@ import CoachPdfReader from './components/CoachPdfReader.vue'
 import CoachTriangleExplorer from './components/CoachTriangleExplorer.vue'
 import CoachReplyWait from './components/CoachReplyWait.vue'
 import CoachAttachmentImage from './components/CoachAttachmentImage.vue'
-import { sendChatTurn, ChatTurnTimeoutError, ChatTurnConflictError, ChatTurnMaterialError, pendingOrdinaryReply, startOrdinaryReply } from '@/modules/chat-turn'
+import { sendChatTurn, ChatTurnTimeoutError, ChatTurnConflictError, ChatTurnMaterialError, ChatTurnRoundLimitError, pendingOrdinaryReply, startOrdinaryReply } from '@/modules/chat-turn'
 import { createCoachLatency, type CoachLatency } from '@/modules/ai-coach-latency'
 import { beginPracticeTiming, trackRenderTiming, beginViewRender } from '@/modules/product-analytics'
 import { learningProjectsApi, type LearningProject } from '@/api/learning-projects'
@@ -3489,7 +3489,7 @@ async function sendMessage(edited?: { content: string; attachments: any[]; openi
   if (edited?.agentSubmission) assistantMessage.agentRequestId = traceId
   assistantMessage.streaming = true
   delete assistantMessage.contentType
-  delete assistantMessage.materialError
+  delete assistantMessage.replyError
   delete assistantMessage.progressStage
   if (!retryMessage) sendingMessages.push(assistantMessage)
   scrollToBottom(true)
@@ -3642,8 +3642,9 @@ async function sendMessage(edited?: { content: string; attachments: any[]; openi
       if (pdfEnabled.value && !edited?.agentSubmission && !parseAiCoachAnswer(content)) {
         assistantMessage.questionRetry = { content, attachments: attachments || [], books: sendingKbIds.join(',') }
       }
-      if (error instanceof ChatTurnMaterialError && attachments?.some(a => pdfLocation(a))) {
-        assistantMessage.materialError = error.message
+      if ((error instanceof ChatTurnMaterialError && attachments?.some(a => pdfLocation(a)))
+        || (error instanceof ChatTurnRoundLimitError && ordinaryCoach() && !isHistoryMobile.value && !stopped)) {
+        assistantMessage.replyError = error.message
       }
       assistantMessage.contentType = stopped ? 'process_stopped' : 'process_failed'
       if (reconnecting && error instanceof ChatTurnConflictError && isCurrentOperation()) {

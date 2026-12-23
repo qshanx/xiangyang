@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { ADAPT_EXPLANATION, COACH_ILLUSTRATION_TOOL, illustrationReply, type IllustrationChoice } from './coach-illustration-tool'
 import {
-  COACH_INDEPENDENT_QUESTION, COACH_LINKED_SCENE_TOOL, coachReplyChoice, COACH_SCENE_TOOL, COACH_TEXT_TOOL, COACH_UI_TOOL,
+  COACH_INDEPENDENT_QUESTION, COACH_LINKED_SCENE_TOOL, coachReplyChoice, COACH_SCENE_TOOL, COACH_SEARCH_TOOL, COACH_TEXT_TOOL, COACH_UI_TOOL,
   COACH_GUIDE_TOOL, readingTool, type ReadingOpening, type ReadingSource, comparisonTool, sideComparisonName, verifiedResultName, verifiedResultTool, type VerifiedResult,
 } from './coach-agent-tools'
 import type { ChatCompletionMessage, ChatCompletionPort, ChatCompletionRequest, ChatToolCall, ChatToolCallDelta, ChatToolDefinition } from '../ports/chat-completion.port'
@@ -185,6 +185,7 @@ export class CoachAgentRunner {
     const hasPriorReply = input.messages.some(message => message.role === 'assistant'
       && typeof message.content === 'string' && !!message.content.trim())
     let content = input.initialContent || '', callsUsed = 0, presentations = 0
+    let textbookRounds = 0
     let continuedText = false
     let rejectedReading: string | undefined
     const boundedTool = async <T>(work: Promise<T>) => {
@@ -197,13 +198,19 @@ export class CoachAgentRunner {
         await active()
         const collector = new CoachToolCallCollector()
         let turnText = '', pendingText = '', finishReason: string | undefined, modelVerified = false
-        const sceneSystem = !continuedText && !presentations && !input.initialContent ? input.sceneSystem?.() : undefined
-        const first = messages[0]
-        if (sceneSystem && (first?.role !== 'system' || typeof first.content !== 'string')) throw invalid()
         const standalone = !presentations && !content.trim() && !continuedText
         const canAssign = input.independentQuestion && standalone
         const resultTool = standalone && input.verifiedResults ? verifiedResultTool(input.verifiedResults()) : undefined
         const problem = standalone && input.initialContent === undefined && !input.directText ? input.problemStep?.() : undefined
+        // After three search-only rounds, spend the remaining completion on the
+        // answer. Never bypass an active checked problem or a pending UI action.
+        const finishLookup = round + 1 === COACH_AGENT_LIMITS.rounds && textbookRounds === round
+          && !problem && !resultTool && !presentations && !input.directText
+        const textOnly = continuedText || finishLookup
+        const sceneSystem = !textOnly && !presentations && !input.initialContent ? input.sceneSystem?.() : undefined
+        const first = messages[0]
+        if (sceneSystem && (first?.role !== 'system' || typeof first.content !== 'string')) throw invalid()
+        if (finishLookup) messages.push({ role: 'user', content: '查阅到此结束。仅依据本轮已核实的资料直接回答原问题，不重复已写的开场和正文。依据不足时说明缺口，请我补充或选择已确认的内容，不编造。' })
         const guide = problem && readingTool(problem.questions, hasPriorReply ? problem.previous : undefined, problem.onSelected, problem.page, problem.retrySource)
         const steps = problem && guide ? [guide, ...(problem.compare ? [comparisonTool(problem.compare)] : [])] : []
         let opening: ReadingOpening | undefined
@@ -237,7 +244,7 @@ export class CoachAgentRunner {
         const iterator = this.port.stream({ modelAlias: input.modelAlias, expectedRouteRevision: input.routeRevision,
           messages: prompt, maxTokens: input.maxTokens, temperature: 0.3, signal,
           ...(input.streamTiming ? { streamTiming: input.streamTiming } : {}),
-          ...(tools.length ? { tools: tools.map(tool => ({ type: 'function', function: { name: tool.name, description: tool.description, parameters: tool.parameters } })), toolChoice: continuedText ? 'none' : chooseReply ? 'required' : 'auto' } : {}),
+          ...(tools.length ? { tools: tools.map(tool => ({ type: 'function', function: { name: tool.name, description: tool.description, parameters: tool.parameters } })), toolChoice: textOnly ? 'none' : chooseReply ? 'required' : 'auto' } : {}),
         })[Symbol.asyncIterator]()
         try {
           while (true) {
@@ -251,7 +258,7 @@ export class CoachAgentRunner {
             // A renewed route may already have withdrawn the choice and sent auto.
             if (event.content && (reply || (choose && input.sceneSystem?.()))) throw invalid()
             if (event.toolCallDeltas?.length) {
-              if (continuedText) throw invalid()
+              if (textOnly) throw invalid()
               collector.add(event.toolCallDeltas)
               const call = collector.single
               if (call?.function.name === COACH_TEXT_TOOL.name) {
@@ -404,10 +411,11 @@ export class CoachAgentRunner {
         const assistant: ChatCompletionMessage = { role: 'assistant', content: turnText, ...(calls.length ? { tool_calls: calls } : {}) }
         messages.push(assistant); transcript.push(assistant)
         if (!calls.length) {
-          if (continuedText && !turnText.trim()) throw new CoachAgentError('empty_response', '续写未返回内容，请继续提问。')
+          if (textOnly && !turnText.trim()) throw new CoachAgentError('empty_response', finishLookup ? '查阅后未返回回答，请重试。' : '续写未返回内容，请继续提问。')
           if (!content.trim() && !presentations) throw new CoachAgentError('empty_response', 'AI 没有返回内容，请重试。')
           yield { type: 'completed', messages: transcript, waiting: false, content }; return
         }
+        if (calls.every(call => call.function.name === COACH_SEARCH_TOOL.name) && input.tools.some(tool => tool.name === COACH_SEARCH_TOOL.name)) textbookRounds++
         callsUsed += calls.length
         if (callsUsed > COACH_AGENT_LIMITS.calls) throw new CoachAgentError('budget_exceeded', '本次工具调用已达上限，请继续提问。')
         let waiting = false
