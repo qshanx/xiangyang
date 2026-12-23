@@ -2305,7 +2305,11 @@ for (const agent of [false, true]) {
     for (const text of ['我选第一章，跳过小测，直接开始讲解。', '我选第二章，先做小测。']) {
       assert.doesNotMatch(await ask(text), /最后只问是否进行昨日内容小测/)
     }
-    assert.match(await ask('我选第三章'), /最后只问是否进行昨日内容小测/)
+    for (const text of ['我选第三章', '我想学因式分解里的完全平方公式。', '对，我选的就是用完全平方公式做因式分解。']) {
+      const prompt = await ask(text)
+      assert.match(prompt, /学习目标：[^]+当前进度：[^]+历史进度未确认[^]+最后只问是否进行昨日内容小测/)
+    }
+    assert.doesNotMatch(await ask('我选B'), /本轮已选章/)
     assert.match(await ask('这道题我还是不会，先给我一点提示。'), /本轮仅给一个必要线索/)
     assert.match(await ask('我还是没理解，你一步一步带着我做。'), /本轮逐步引导/)
     for (const text of ['请给我答案', '不要只给提示，请给答案。', '不用一步一步带着我做，给我答案。']) {

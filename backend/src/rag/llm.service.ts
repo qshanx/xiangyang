@@ -606,7 +606,8 @@ export class LlmService {
    */
   private buildLlmMessages(systemPrompt: string | undefined, question: string, historyMessages?: AnswerOptions['historyMessages'], questionOutputEnabled = false): Array<{role: 'system' | 'user' | 'assistant'; content: string}> {
     const messages: Array<{role: 'system' | 'user' | 'assistant'; content: string}> = []
-    if (systemPrompt) messages.push({ role: 'system', content: systemPrompt + (questionOutputEnabled ? coachInteractionRule(question, historyMessages) : '') })
+    const turn = questionOutputEnabled ? coachInteractionRule(question, historyMessages) : ''
+    if (systemPrompt) messages.push({ role: 'system', content: systemPrompt + turn })
 
     if (historyMessages && historyMessages.length > 0) {
       // Filter out empty content, ensure valid roles
@@ -625,7 +626,7 @@ export class LlmService {
     // Restate format and evidence boundaries on every enabled coach turn,
     // including the first recognized image without an assistant history.
     if (questionOutputEnabled) {
-      messages.push({ role: 'system', content: AI_COACH_QUESTION_HISTORY_REMINDER })
+      messages.push({ role: 'system', content: AI_COACH_QUESTION_HISTORY_REMINDER + turn })
     }
     messages.push({ role: 'user', content: question });
     return messages;
