@@ -259,7 +259,7 @@ try {
   assert.equal(pendingProjection.length, pendingCount)
   const nextTitle = () => page.$eval('.question-detail .question-stem', node => node.textContent.trim())
   const correctThroughBook = async () => {
-    await page.locator('.start-correction').click()
+    await page.locator('.question-list .question-row').click()
     await page.waitForSelector('input[name=correction-answer][value=C]', { visible: true })
     assert.equal(await page.$('.notebook-detail-drawer [data-testid=learn-question]'), null)
     const title = await nextTitle()
@@ -300,7 +300,7 @@ try {
   headers = third.headers
   await page.waitForFunction(count => document.querySelectorAll('.question-row').length === count, {}, pendingCount)
   await capture(`475-ui-${pendingCount}-resolved-after-reload`)
-  await page.locator('.start-correction').click()
+  await page.locator('.question-list button.question-row, .question-list article.question-row .review-row-actions .quiet').click()
   await page.waitForFunction(() => {
     const bounds = document.querySelector('.notebook-detail-drawer [data-testid=learn-question]')?.getBoundingClientRect()
     return bounds && bounds.left > 0 && bounds.right < innerWidth - 10
@@ -367,7 +367,7 @@ try {
     await page.waitForFunction(() => document.body.innerText.includes('以前收录的普通练习题'))
     const legacyProjection = (await list()).find(row => row.id === legacy.wrongQuestionId)
     assert.equal(legacyProjection.canCorrectOriginal, undefined)
-    await page.locator('.start-correction').click()
+    await page.locator('.question-list .question-row').click()
     await page.waitForFunction(() => {
       const bounds = document.querySelector('.notebook-detail-drawer [data-testid=learn-question]')?.getBoundingClientRect()
       return bounds && bounds.left > 0 && bounds.right < innerWidth - 10

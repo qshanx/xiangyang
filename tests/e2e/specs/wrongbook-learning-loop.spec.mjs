@@ -269,6 +269,7 @@ export async function runLearningLoop(t, { page, base, call, evidence, imageDir,
     const entry = collect ? '/student/photo-study?mode=collect&flow=incremental&notebook=' + notebookId : '/student/photo-study?mode=teacher'
     if (measured) {
       await page.goto(base + '/student/wrong-book?book=list&status=all', { waitUntil: 'domcontentloaded' })
+      await click('.filter-toggle')
       await click('.notebook-picker input[role=combobox]')
       await go('.wrongbook-picker-menu [role=option]')
       await page.waitForFunction(() => !document.querySelector('.wrongbook-picker-menu[class*="enter-active"]'))

@@ -47,6 +47,7 @@ test('电脑列表选题加入已有或新建本，失败保留选择且不改�
     const enterOrganizer = async (screenshotKey) => {
       assert.equal(await page.$('.header-actions > [data-testid=list-archive-start]'), null, '正常工具栏只保留选本下拉，不并列选题归本按钮')
       if (screenshotKey && process.env.CORE_CI_ARTIFACTS) await page.screenshot({ path: `${process.env.CORE_CI_ARTIFACTS}/notebook-toolbar-${screenshotKey}.png`, fullPage: true })
+      if (await page.$('.filter-toggle[aria-expanded=false]')) await page.click('.filter-toggle')
       if (screenshotKey) {
         await page.focus('.notebook-picker input[role=combobox]')
         await page.keyboard.down('Shift'); await page.keyboard.press('Tab'); await page.keyboard.up('Shift')
@@ -54,6 +55,7 @@ test('电脑列表选题加入已有或新建本，失败保留选择且不改�
         assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('role')), 'combobox')
         await assertSinglePickerFocus('键盘')
       }
+      if (await page.$('.filter-toggle[aria-expanded=false]')) await page.click('.filter-toggle')
       await page.click('.notebook-picker input[role=combobox]')
       await page.waitForSelector('.wrongbook-picker-menu [data-testid=list-archive-start]:not(:disabled)', { visible: true })
       await page.waitForFunction(() => !document.querySelector('.wrongbook-picker-menu[class*="enter-active"]'))
@@ -151,6 +153,7 @@ test('单题录入确认加入后返回错题本，丢响应回读不重复收�
         return void reply([{ candidateId: candidate.id, wrongQuestionId: 42, error: null }])
       }
       if (/\/(conversation|teacher|map|action)$/.test(path)) studyWrites++
+      if (path.endsWith('/photo-study/batches')) return void reply({ items: [batch], nextOffset: null })
       if (path.endsWith('/manual-collect')) return void (readBlocked ? r.respond({ status: 503, contentType: 'application/json', body: '{}' }) : reply(batch))
       return void reply([])
     })
@@ -174,6 +177,17 @@ test('单题录入确认加入后返回错题本，丢响应回读不重复收�
       await page.goto(`${base}/student/photo-study?mode=collect&collectionStyle=manual_single&batch=manual-collect`)
       await page.waitForFunction(() => location.pathname === '/student/wrong-book')
       assert.equal(count, index + 1, '恢复已收录草稿只返回，不重收录')
+      if (index === 0) {
+        await page.waitForSelector('.book-toolbar .upload', { visible: true })
+        await page.click('.book-toolbar .upload')
+        await page.waitForSelector('.photo-header .source-history-toggle:not(:disabled)', { visible: true })
+        await page.click('.source-history-toggle')
+        await page.waitForSelector('.source-group', { visible: true })
+        await page.click('.source-group')
+        await page.waitForFunction(() => location.pathname === '/student/wrong-book')
+        assert.equal(count, 1, '从上传记录恢复已收录单题不重复提交')
+        assert.equal(studyWrites, 0)
+      }
     }
   } finally { await browser.close() }
 })
@@ -291,6 +305,7 @@ test('同一选择器可按固定学科和未分类查看，刷新保持归属',
       await page.waitForSelector('.question-row')
       assert.equal(await page.$$eval('.question-row', es => es.length), 1)
       assert.match(await page.$eval('.question-row', e => e.textContent), /数学原题/)
+      if (await page.$('.filter-toggle[aria-expanded=false]')) await page.click('.filter-toggle')
       await page.click('.notebook-picker input[role=combobox]')
       await page.waitForSelector('.wrongbook-picker-menu [role=option]', { visible: true })
       await page.$$eval('.wrongbook-picker-menu [role=option]', es => es.find(e => e.textContent.includes('未分类错题（学科）')).click())
