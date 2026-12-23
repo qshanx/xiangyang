@@ -101,7 +101,7 @@ test('电脑端收藏未读到时不报零或空列表，重试仅读取，辅�
         : path === '/api/student/photo-study/saved-questions' && !empty ? [saved] : []
       void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
     })
-    const counts = () => page.$$eval('.statuses button span', nodes => nodes.map(node => node.textContent.trim()))
+    const counts = () => page.$$eval('.statuses button span,.all-questions span', nodes => nodes.map(node => node.textContent.trim()))
     const section = '.saved-question-section'
     await page.goto(base + '/student/wrong-book?status=saved', { waitUntil: 'domcontentloaded' })
     const failRead = await firstRead.promise
@@ -115,7 +115,9 @@ test('电脑端收藏未读到时不报零或空列表，重试仅读取，辅�
     assert.deepEqual(loading, ['25', '0', '—', '—'])
     assert.match(loadingText, /正在读取收藏题/)
     assert.doesNotMatch(loadingText, /没有符合条件|还没有收录/)
-    await page.click('.statuses button:last-child')
+    await page.click('.filter-toggle')
+    await page.click('.all-questions')
+    await page.click('.filter-footer .secondary')
     await page.waitForSelector('.question-list > .question-row', { visible: true })
     assert.match(await page.$eval('.question-list > .question-row', node => node.innerText), /已读到的错题/)
     assert.doesNotMatch(await page.$eval('.book-pagination', node => node.innerText), /共\s*25\s*题/)

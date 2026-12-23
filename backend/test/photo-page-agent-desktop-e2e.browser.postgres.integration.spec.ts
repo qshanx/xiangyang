@@ -2187,6 +2187,14 @@ function crossPageScenarios() {
    assert.equal(new URL(page.url()).pathname,q8Path)
    await go('.original-review-title')
    await expectOriginalQ8Answer()
+   async function verifyReopenedAnswer(answer: string, choice: boolean) {
+    await click('.phase-steps button:last-child:not(:disabled)')
+    await go('.question-card')
+    await page.waitForFunction(() => document.querySelector('.question-card .practice-feedback strong')?.textContent?.includes('回答正确'))
+    const selector = choice ? '.question-card .coach-options input:checked' : '[aria-label="题卡答案"]'
+    assert.equal(await page.$eval(selector, (input: HTMLInputElement) => input.value), answer)
+   }
+   await verifyReopenedAnswer('A', true)
    const q8Readback=await q8Snapshot()
    assert.deepEqual(q8Readback.completion,q8Done.completion)
    assert.deepEqual(q8Readback.dialoguePractice.rounds,q8Graded.dialoguePractice.rounds)
@@ -2366,6 +2374,7 @@ function crossPageScenarios() {
     await go('.coaching-completed')
     assert.equal(new URL(page.url()).pathname,session.pathname)
     await go('.original-review-title')
+    await verifyReopenedAnswer(exercise.answer, !!exercise.options)
     const restarted = await snapshot()
     assert.deepEqual(restarted.completion,finished.completion)
     assert.deepEqual(restarted.dialoguePractice.rounds,graded.dialoguePractice.rounds)

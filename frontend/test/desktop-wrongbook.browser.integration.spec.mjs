@@ -72,7 +72,13 @@ test('桌面错题分页限制题卡渲染并保留筛选、详情、收藏和�
     await assertPage(2, 24, 55)
     assert.deepEqual(await readRows(), secondPage)
 
-    await page.$eval('.book-toolbar', toolbar => toolbar.scrollIntoView({ block: 'center' }))
+    await page.$eval('.book-toolbar', toolbar => toolbar.scrollIntoView({ block: 'center', behavior: 'instant' }))
+    await page.waitForFunction(() => {
+      const toggle = document.querySelector('.filter-toggle')
+      const box = toggle.getBoundingClientRect()
+      return toggle.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
+    })
+    await page.click('.filter-toggle')
     await page.waitForFunction(() => {
       const picker = document.querySelector('.notebook-picker .el-select__wrapper')
       if (!picker) return false
@@ -81,7 +87,10 @@ test('桌面错题分页限制题卡渲染并保留筛选、详情、收藏和�
     })
     await page.click('.notebook-picker .el-select__wrapper')
     await page.waitForSelector('[data-testid=list-archive-start]:not(:disabled)', { visible: true })
+    await page.waitForFunction(() => !document.querySelector('.wrongbook-picker-menu[class*="enter-active"]'))
     await page.click('[data-testid=list-archive-start]')
+    await page.waitForSelector('.list-archive', { visible: true })
+    await page.waitForSelector(rows, { visible: true })
     await page.click(rows)
     await page.click('.book-pagination button:last-child')
     await assertPage(3, 7, 55)
@@ -100,6 +109,7 @@ test('桌面错题分页限制题卡渲染并保留筛选、详情、收藏和�
     await page.click('.statuses button:first-child')
     await assertPage(1, 24, 55)
     const chooseFilterOption = async (picker, label) => {
+      if (await page.$('.filter-toggle[aria-expanded=false]')) await page.click('.filter-toggle')
       await page.click(picker + ' input[role=combobox]')
       await page.waitForSelector(picker + ' .wrongbook-picker-menu [role=option]', { visible: true })
       await page.$$eval(picker + ' [role=option]', (options, label) => options.find(option => option.textContent.trim().startsWith(label)).click(), label)
@@ -156,7 +166,9 @@ test('电脑端错题本保留入口', { skip: !base || !process.env.CHROME_EXEC
     await page.setViewport({width,height:1000})
     assert.equal(await page.$eval('.mobile-book-overview', e => getComputedStyle(e).display), 'none')
     await page.waitForSelector('.book-toolbar .upload', {visible:true})
-    assert.equal(await page.$$eval('.statuses button', els => els.filter(e => e.getBoundingClientRect().width > 0).length), 4)
+    assert.equal(await page.$$eval('.statuses button', els => els.filter(e => e.getBoundingClientRect().width > 0).length), 3)
+    assert.equal(await page.$$eval('.statuses button,.filter-toggle,.book-toolbar .upload,.book-toolbar .reflection-entry', nodes => new Set(nodes.map(n => Math.round(n.getBoundingClientRect().top + n.offsetHeight / 2))).size), 1)
+    assert.equal(await page.$('.book-toolbar .start-correction,.book-toolbar .source-history-toggle'), null)
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${width}px 桌面无横向溢出`)
     }
     await page.setViewport({ width:1920, height:1000 })
@@ -205,7 +217,9 @@ test('桌面待订正可以重做本人可信的原生题卡，普通题保留�
     const options = [{ label: 'A', content: '1' }, { label: 'C', content: '2' }]
     const title = '可信合成题：1 + 1 = ?'
     const native = { ...pendingQuestions[0], title, options, questionType: 'single_choice', canCorrectOriginal: true, userAnswer: 'A' }
+    const second = { ...native, id: 3, questionId: 3, title: '第二题：2 + 0 = ?' }
     const regular = { ...pendingQuestions[1], title: '旧普通练习题' }
+    const extra = Array.from({ length: 12 }, (_, i) => ({ ...regular, id: 10 + i, questionId: 10 + i }))
     const submissions = []
     await page.setRequestInterception(true)
     page.on('request', request => {
@@ -213,7 +227,8 @@ test('桌面待订正可以重做本人可信的原生题卡，普通题保留�
       if (!path.startsWith('/api/')) return void request.continue()
       let data = []
       if (path === '/api/auth/me') data = { activeRole: 'student', availableRoles: ['student'] }
-      if (path === '/api/student/wrong-questions') data = [native, regular]
+      if (path === '/api/student/wrong-questions') data = [...extra, native, second, regular]
+      if (path === '/api/student/questions/3') data = { id: 3, title: second.title, type: 'single_choice', options }
       if (path === '/api/student/questions/1') data = { id: 1, title, type: 'single_choice', options }
       if (path === '/api/student/wrong-questions/1/review') {
         submissions.push({ body: JSON.parse(request.postData()), key: request.headers()['idempotency-key'] })
@@ -223,16 +238,26 @@ test('桌面待订正可以重做本人可信的原生题卡，普通题保留�
     })
     await page.goto(base + '/student/wrong-book')
     await page.waitForSelector('.question-list .question-row', { visible: true })
-    await page.click('.book-toolbar .start-correction')
+    const target = '.question-list .question-row:nth-child(13)'
+    await page.$eval(target, el => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
+    const listTop = () => page.$eval('.content-body', el => el.scrollTop)
+    const before = await listTop()
+    assert.ok(before > 0)
+    await page.click(target)
     await page.waitForSelector('input[name=correction-answer][value=C]', { visible: true })
     await page.click('label:has(input[name=correction-answer][value=C])')
     await page.click('.review-workspace form button[type=submit]')
     await page.waitForFunction(() => document.querySelector('.review-result')?.textContent.includes('本题已订正'))
     assert.deepEqual(submissions.map(item => item.body), [{ answer: 'C' }])
     assert.match(submissions[0].key, /^[a-f0-9-]{36}$/)
+    await page.click('.result-actions .primary')
+    await page.waitForFunction(() => document.querySelector('.question-detail .question-stem')?.textContent.includes('第二题'))
+    await page.waitForSelector('input[name=correction-answer][value=C]', { visible: true })
+    assert.equal(await page.$('.notebook-detail-drawer.open'), null)
     await page.click('.detail-top .back-button')
-    await page.waitForFunction(() => document.querySelectorAll('.question-list .question-row').length === 1)
-    await page.click('.book-toolbar .start-correction')
+    await page.waitForFunction(() => document.querySelectorAll('.question-list .question-row').length === 14)
+    assert.ok(Math.abs(await listTop() - before) <= 1, '返回原来的滚动位置')
+    await page.click('.question-list .question-row:nth-child(14)')
     await page.waitForSelector('.notebook-detail-drawer [data-testid=learn-question]', { visible: true })
     assert.equal(await page.$eval('.notebook-detail-drawer [data-testid=learn-question]', node => node.textContent.trim()), '跟着学习')
     assert.equal(await page.$('.review-workspace form'), null)

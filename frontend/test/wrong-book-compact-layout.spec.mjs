@@ -41,7 +41,7 @@ test('工具栏只保留一个可搜索错题本下拉，新建在下拉底部',
   assert.match(toolbar.loc.source, /新建错题本/)
   assert.match(toolbar.loc.source, /选择或搜索错题本/)
   assert.doesNotMatch(toolbar.loc.source, /刷新/)
-  assert.match(toolbar.loc.source, /开始订正/)
+  assert.doesNotMatch(toolbar.loc.source, /开始订正|上传记录/)
 
   const render = compile(toolbar.loc.source)
   const output = await renderToString(createSSRApp({
@@ -50,19 +50,20 @@ test('工具栏只保留一个可搜索错题本下拉，新建在下拉底部',
     data: () => ({
       filterSubject: '', filterStatus: 'pending', filteredList: [{ id: 1 }],
       loadState: 'ready', submitting: false, notebookSelection: '', notebookOptions: [], notebookState: 'ready', isPreview: false, mobileViewport: false,
-      knowledgePointGroups: [],
-      subjects: ['', '数学'], statuses: [{ value: 'pending', label: '待订正' }, { value: 'resolved', label: '已订正' }, { value: 'all', label: '全部' }],
-      statusCount: status => ({ pending: 2, resolved: 1, all: 3 })[status], changeNotebook() {}, createFromPicker() {}, loadNotebooks() {}, changeStatus() {}, openCapture() {}, beginPractice() {},
+      knowledgePointGroups: [], filtersOpen: false, filterCount: 0, subjectOptions: [], notebooks: [],
+      subjects: ['', '数学'], statuses: [{ value: 'pending', label: '待订正' }, { value: 'resolved', label: '已订正' }, { value: 'saved', label: '收藏题' }, { value: 'all', label: '全部' }],
+      statusCount: status => ({ pending: 2, resolved: 1, all: 3 })[status], changeNotebook() {}, createFromPicker() {}, loadNotebooks() {}, changeStatus() {}, openCapture() {}, openReflection() {}, resetFilters() {}, closeFilters() {},
     }),
   }).provide(ID_INJECTION_KEY, { prefix: 100, current: 0 }).provide(ZINDEX_INJECTION_KEY, { current: 0 }))
   assert.match(output, /待订正 <span>2<\/span>/)
   assert.match(output, /已订正 <span>1<\/span>/)
-  assert.match(output, /全部 <span>3<\/span>/)
+  assert.match(output, /全部题目 · <span>3<\/span>/)
   assert.equal((output.match(/role="combobox"/g) || []).length, 1)
   assert.doesNotMatch(output, /<summary>筛选<\/summary>|搜索错题…/)
   assert.doesNotMatch(output, /刷新|收录总数/)
   assert.match(output, />拍题</)
-  assert.match(output, />开始订正/)
+  assert.match(output, /筛选/)
+  assert.match(output, /复盘错题/)
 })
 
 test('订正详情只呈现作答所需信息，空知识点不占据操作区', () => {
