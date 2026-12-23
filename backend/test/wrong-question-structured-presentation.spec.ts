@@ -138,6 +138,7 @@ async function practiceRequests(agent: boolean, content: ChatCompletionMessage['
 }
 
 const hintCases: [string, boolean, boolean?][] = [
+  ['这道题我还是不会，先给我一点提示。', true], ['我还是没理解，你一步一步带着我做。', false],
   ['给点提示', true], ['提示一下', true], ['只给提示', true], ['给点提示，不要告诉我答案', true],
   ['给点提示但不要告诉我答案', true], ['给我一个小提示', true], ['提示一下但别直接给答案', true],
   ['我不会，请直接给答案', false], ['我不会，别提示', false], ['我不要一点提示', false],
@@ -167,6 +168,11 @@ for (const agent of [false, true]) {
         assert.deepEqual(tools, [])
       } else {
         assert.match(system, /OUT-16｜/)
+        if (text === '我还是没理解，你一步一步带着我做。') {
+          assert.match(system, /每轮只引导一个最小步骤/)
+          assert.match(system, /答错留在这一步，没理解就降低难度，答对才前进一小步/)
+          assert.match(system, /不把同一道题当新变式/)
+        }
         assert.doesNotMatch(system, /本轮是只给提示的请求/)
         assert.match(system, /\[AI_COACH_QUESTION\]/)
         assert.deepEqual(tools, agent ? ['present_learning_ui'] : [])

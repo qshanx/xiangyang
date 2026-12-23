@@ -2281,6 +2281,20 @@ for (const agent of [false, true]) {
     assert.doesNotMatch(history, /上轮无关内容|不可复用的旧资料|过期检索说明|历史工具正文|扩窗外的其他说明/)
   })
 
+  test((agent ? 'Agent' : '普通流式') + ' #1593 教材名称不等于选章，项目偏好不能提前小测', async () => {
+    const f = createFixture(true)
+    Object.assign(f.session, { subject: '数学', learningRequirements: '每节前自动问是否要进行昨日内容小测。' })
+    const requests = captureStudyRequests(f, agent)
+    for (const content of ['开始学习鲁教版八年级上册数学。', '我选第一章']) {
+      for await (const _ of f.service.streamMessage(41, 8, undefined, { content, ...(agent ? { agentUiVersion: 2 } : {}) })) {}
+      const system = String(requests.at(-1)!.messages[0].content)
+      assert.match(system, /没有可核实的同版目录/)
+      assert.match(system, /未选定前在此停下，不询问小测/)
+      assert.match(system, /选定章节后再按学习指令询问/)
+      assert.match(system, content.startsWith('开始') ? /本轮仅选章/ : /本轮已选章/)
+    }
+  })
+
   test((agent ? 'Agent' : '普通流式') + ' V1 会话先选单元，5 题可跳过，按真实作答逐题讲解；普通提问不强制开课', async () => {
     const f = createFixture(true, '合成教师要求：按时态对比。')
     Object.assign(f.session, { subject: '英语', learningRequirements: '合成偏好：用短句。' })

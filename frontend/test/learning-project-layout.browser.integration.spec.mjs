@@ -72,6 +72,12 @@ test('one new-chat action creates in the selected folder and folder links open t
         if (path === '/api/auth/me') data = { activeRole: 'student', availableRoles: ['student'] }
         if (path === '/api/student/account') data = { name: '测试学生', capabilities: {}, enrollment: { status: 'available', gradeRef: 'grade:6', gradeName: '六年级' } }
         if (path.endsWith('/learning-projects')) data = projects
+        if (path.endsWith('/learning-projects/3') && request.method() === 'PATCH') {
+          data = Object.assign(projects[1], JSON.parse(request.postData()), { version: 5 })
+        }
+        if (path.endsWith('/chat-sessions/104') && request.method() === 'PATCH') {
+          data = Object.assign(sessions[0], JSON.parse(request.postData()))
+        }
         if (path.endsWith('/available-ai-models')) data = [{ id: 1, label: 'DeepSeek' }]
         if (path.endsWith('/chat-sessions')) {
           if (request.method() === 'POST') {
@@ -146,7 +152,37 @@ test('one new-chat action creates in the selected folder and folder links open t
       assert.equal(new URL(page.url()).searchParams.get('project'), '3')
       assert.equal(await page.$eval('.chat-input', el => el.value), '')
       await startNewChat()
+      // #1593: save both scopes with unrelated conversations already in history.
+      const openInstructions = async () => {
+        await page.click('.instruction-settings-button')
+        await page.waitForSelector('#coach-conversation-instruction', { visible: true })
+      }
+      const saveTurn = async text => {
+        await openInstructions()
+        await page.$eval('#coach-conversation-instruction', (el, value) => {
+          el.value = value
+          el.dispatchEvent(new Event('input', { bubbles: true }))
+        }, text)
+        await page.click('.instruction-save')
+        await page.waitForSelector('#coach-conversation-instruction', { hidden: true })
+      }
+      await saveTurn('数学单次指令')
+      assert.equal(new URL(page.url()).searchParams.get('project'), '3')
       await send('七年级第一题')
+      assert.equal(creations[3].learningRequirements, '数学单次指令')
+      const original = page.url()
+      await saveTurn('数学会话指令')
+      assert.equal(page.url(), original)
+      assert.equal(sessions[0].learningRequirements, '数学会话指令')
+      await openInstructions()
+      await page.click('.instruction-project-note button')
+      await page.waitForSelector('#project-instruction', { visible: true })
+      await page.type('#project-instruction', '数学项目指令')
+      await page.click('.student-garden-drawer button[type=submit]')
+      await page.waitForSelector('#project-instruction', { hidden: true })
+      assert.equal(projects[1].requirements, '数学项目指令')
+      assert.equal(page.url(), original, 'saving project defaults must keep the open conversation')
+      assert.equal(sessions[0].learningRequirements, '数学会话指令')
       assert.equal(creations[3].learningProjectId, 3)
       assert.equal(creations[3].learningProjectVersion, 4)
       assert.ok(await page.$eval('.chat-header', el => el.scrollWidth <= el.clientWidth))

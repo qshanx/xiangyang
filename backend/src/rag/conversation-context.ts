@@ -202,8 +202,15 @@ export async function recentCoachMessages(read: (count: number) => Promise<ChatM
 export function conversationActivity(question: string, history: History = []): AnswerOptions['v1Activity'] {
   // Only the student's own turns can start a course, never an editable template.
   const reset = (text: string) => /^(?:(?:先|请)?(?:停止学习|不学了|结束学习|退出学习)|我想学习(?:知识点|课时)「)/.test(text.trim())
-  const starts = (text: string) => !/(?:什么意思|怎么翻译|怎么读|如何翻译|的意思|这个词|怎么说)/.test(text)
-    && /^(?:请|我们|我想|我要|现在|一起|从今天起|带我)*(?:(?:开始|继续)?系统学习|(?:开始|继续)学习(?:吧|啦|了)?(?:[！!。~～\s]*$|[，,：: ]|第.{1,12}[单章节课]|Unit\s*\d))/iu.test(text.trim())
+  const starts = (text: string) => {
+    if (/(?:什么意思|怎么翻译|怎么读|如何翻译|的意思|这个词|怎么说)/.test(text)) return false
+    const request = text.trim().replace(/^(?:请|我们|我想|我要|现在|一起|从今天起|带我)+/u, '')
+    if (/^(?:开始|继续)?系统学习/u.test(request)) return true
+    const course = request.match(/^(?:开始|继续)学习(?:吧|啦|了)?(.*)$/su)?.[1]
+    if (course === undefined) return false
+    return /^(?:[！!。~～\s]*$|[，,：: ]|第.{1,12}[单章节课]|Unit\s*\d)/iu.test(course)
+      || /^(?:[\p{Script=Han}]{1,10}版)?[一二三四五六七八九1-9]年级(?:上册|下册)?(?:数学|语文|英语|物理|化学|生物|历史|地理|道德与法治)(?:[。！!\s]*$|[，,：: ]|第)/u.test(course)
+  }
   if (reset(question) || /^(?:开始学习|系统学习|批改|阅卷).{0,8}(?:什么意思|怎么翻译|怎么读|这个词|怎么说)/.test(question.trim())) return
   if (starts(question)) return 'study'
   for (const row of history.slice().reverse()) {

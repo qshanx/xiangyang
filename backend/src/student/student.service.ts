@@ -14,7 +14,7 @@ import { studentModelAvailability, studentModelPreference } from '../ai/student-
 import { StudentReportTool, reportAttachment } from './student-report-tool'
 import { ConversationContext, buildConversationPrompt, conversationActivity, consecutivePdfQuestions, recentCoachMessages, type CoachImageRecognition } from '../rag/conversation-context'
 import { CoachTextbookContext, snapshotReadMode, textbookNotReadyNotice, type TextbookRead } from '../rag/coach-textbook-context'
-import { AI_COACH_INTERACTIVE_QUESTION_PROMPT, AI_COACH_AGENT_INTERACTIVE_QUESTION_PROMPT, AI_COACH_SCENE_QUESTION_PROMPT } from '../rag/ai-learning-coach.prompt'
+import { coachInteractionRule, AI_COACH_INTERACTIVE_QUESTION_PROMPT, AI_COACH_AGENT_INTERACTIVE_QUESTION_PROMPT, AI_COACH_SCENE_QUESTION_PROMPT } from '../rag/ai-learning-coach.prompt'
 import { agentComponentRoutes, componentRules, offersSceneTool, withComponentRules } from '../rag/coach-component.prompt'
 import { presentationPlan, TEACHING_PRESENTATION_RULES } from '../rag/teaching-presentation.prompt'
 import { CHAT_COMPLETION_PORT, type ChatCompletionPort, type ChatCompletionMessage, type ChatCompletionRequest } from '../learning-core/ports/chat-completion.port'
@@ -3823,6 +3823,7 @@ async *streamMessage(
       + (checks ? '\n【本轮程序验算，仅用于核实数学事实】' + checks
         + '\n验算只供核实，不代表学生算过或认可。不要把引述当作本人观点。只回应学生正在做的这一步，不要把其余算式和答案讲出来。跨题比较须分别核对每组的数值、差值与单位。学生只交了一道新题时，判完这题就停，不追加其他题的对比。' : '')
       + (answeredDiagnostic ? '\n刚提交的是学习自评。按学生选中的困难继续教一步，不评价对错，不给参考选项。讲清一个动作后就停下来等学生反馈。' : '')
+      + coachInteractionRule(dto.content, history)
     const messages: ChatCompletionMessage[] = [{ role: 'system', content: agentSystem(false) }, ...history, { role: 'user', content: input }]
     if (process.resumeContent !== undefined && !retryReading) {
       await owner.assertActive(signal)
