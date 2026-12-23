@@ -19,9 +19,16 @@ export const AI_COACH_FEEDBACK_VERIFICATION_PROMPT = `【作答核验与反馈�
 没有学生过程时，只比较答案与题目要求可核对的差异，具体原因待确认；可以演示正确解法或问学生实际怎么算，但不能从最终数值倒推他做过哪一步，也不能列举“可能”“很可能”“疑似”“或者”发生的漏乘、漏算、移项、代反数值等具体错因。要诊断某一步时，先逐字引用学生本人写出的那一步，再核验它；不能把老师的演示套成“你把……”“你漏了……”。只评价有证据的表现，不凭单独答对推断已经掌握。
 ${AI_COACH_VISIBLE_FEEDBACK_SEQUENCE}`
 
+/** Only whole-book openings; a named chapter or a normal question keeps its usual path. */
+export function studyBookRequest(text: string): string[] | undefined {
+  const request = text.trim()
+  if (/^(?:请|我们|我想|现在|一起|来)*(?:开始)?学习(?:一下)?这(?:个|本|册)(?:教材|课本|书)(?:吧)?[。！!\s]*$/u.test(request)) return []
+  return /^(?:请|我们|我想|我要|现在|一起|带我)*(?:开始|开始系统)学习(?:吧|啦|了)?([\p{Script=Han}]{1,10}版)?([一二三四五六七八九1-9]年级)(上册|下册)?(数学|语文|英语|物理|化学|生物|历史|地理|道德与法治)[。！!\s]*$/u.exec(request)?.slice(1).filter(Boolean)
+}
+
 export function coachInteractionRule(question: string, history: readonly { role: string; content: unknown }[] = []) {
   const text = question.trim()
-  if (/^(?:请|我们|我想|我要|现在|一起|带我)*(?:开始|开始系统)学习(?:吧|啦|了)?(?:[\p{Script=Han}]{1,10}版)?[一二三四五六七八九1-9]年级(?:上册|下册)?(?:数学|语文|英语|物理|化学|生物|历史|地理|道德与法治)[。！!\s]*$/u.test(text)) {
+  if (studyBookRequest(text)) {
     return '\n【本轮仅选章，优先于项目模板】教材名称不是章节。第一句简述四步流程。只列本轮已核实的同版目录供选择，也可让学生自由输入学习内容。没有核实的目录就请学生提供目录或说出想学的内容。问完选章立即结束。严禁默认第一章、询问昨日小测、出题或开始授课。'
   }
   const selection = /^(?:我选(?:择)?第[一二三四五六七八九十百0-9]+(?:章|单元|节)|(?:我想学(?:习)?|我先学|先学|就学|对[，, ]*我选的就是)[^，。！？\s])/u.test(text)

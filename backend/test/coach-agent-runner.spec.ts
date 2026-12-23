@@ -1349,6 +1349,58 @@ test('Agent returns search result to model and continues mixed text without earl
   assert.equal(events.filter(event => event.type === 'completed').length, 1)
 })
 
+test('three textbook lookups leave the last round for a grounded answer, even after a streamed opening', async () => {
+  const intro = '先选学习单元。我查一下目录。'
+  const answer = '只核实到第一章，其余章节还不能确认。你想学哪一节？'
+  const lookups = ['目录', '章节', '其余单元'].map((query, i) => callEvents(COACH_SEARCH_TOOL.name, { query }, `book-${i}`))
+  lookups[0].unshift({ content: intro })
+  const fake = scripted([...lookups, [{ content: answer, finishReason: 'stop' }]])
+  const receipts: string[] = []
+  const events = await collect(new CoachAgentRunner(fake.port).run({
+    ...input(async call => {
+      receipts.push(call.callId)
+      return { output: { excerpts: call.callId === 'book-0' ? ['第一章'] : [] } }
+    }),
+    sceneSystem: () => '可用图示', messages: [{ role: 'system', content: '教学约定' }, { role: 'user', content: '开始学习本册。' }],
+  }))
+  assert.deepEqual(receipts, ['book-0', 'book-1', 'book-2'])
+  assert.deepEqual(fake.requests.map(r => r.toolChoice), ['auto', 'auto', 'auto', 'none'])
+  const final = fake.requests.at(-1)!.messages
+  assert.deepEqual(final.filter(m => m.role === 'tool').map(m => m.tool_call_id), receipts)
+  assert.match(String(final.at(-1)?.content), /不重复/)
+  assert.match(String(final.at(-1)?.content), /不足/)
+  const done = events.at(-1)
+  assert.ok(done?.type === 'completed')
+  assert.equal(done.content, intro + answer)
+  assert.deepEqual(events.filter(e => e.type === 'text_delta').map(e => e.text), [intro, answer])
+  assert.equal(done.messages.filter(m => m.role === 'user').length, 0)
+})
+
+test('a textbook closing round cannot execute a fourth search or accept only the progress prefix', async () => {
+  for (const last of [callEvents(COACH_SEARCH_TOOL.name, { query: '再查' }, 'unexpected'), [{ content: '', finishReason: 'stop' as const }]]) {
+    const lookups = [1, 2, 3].map(i => callEvents(COACH_SEARCH_TOOL.name, { query: '目录' }, `search-${i}`))
+    lookups[0].unshift({ content: '我查一下。' })
+    const fake = scripted([...lookups, last])
+    let calls = 0
+    const run = new CoachAgentRunner(fake.port).run(input(async () => { calls++; return { output: {} } }))
+    await assert.rejects(() => collect(run), { code: last.length === 1 ? 'empty_response' : 'invalid_response' })
+    assert.equal(calls, 3)
+  }
+})
+
+test('a non-textbook PDF can still present a waiting card on the last round', async () => {
+  const pages = [1, 2, 3].map(i => callEvents(COACH_READING_TOOL.name, { query: '读图' }, `pdf-${i}`))
+  const fake = scripted([...pages, callEvents(COACH_UI_TOOL.name, card)])
+  const events = await collect(new CoachAgentRunner(fake.port).run({
+    ...input(async call => call.name === COACH_UI_TOOL.name ? { output: {}, presentation, waiting: true } : { output: {} }),
+    tools: [COACH_READING_TOOL, COACH_UI_TOOL],
+  }))
+  assert.equal(fake.requests.at(-1)?.toolChoice, 'auto')
+  const done = events.at(-1)
+  assert.ok(done?.type === 'completed' && done.waiting)
+  assert.equal(events.filter(event => event.type === 'ui').length, 1)
+})
+
 test('Agent rejects truncated calls before any execution', async () => {
   const fake = scripted([[{ content: '先看题。' }, ...callEvents(COACH_UI_TOOL.name, card).slice(0, -1), { content: '', finishReason: 'length' }]])
   let calls = 0

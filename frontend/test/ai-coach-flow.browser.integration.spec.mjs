@@ -303,6 +303,29 @@ test('聊天完成事件保留回答身份，显示反馈入口且不触发备�
   })
 })
 
+test('电脑端保留查书开场，只展示明确的轮数上限，不透传其他服务错误', { skip: skipReason, timeout: 30_000 }, async () => {
+  const limit = '本次处理已达轮数上限，请继续提问。'
+  for (const message of [limit, limit + '内部诊断信息']) {
+    const requests = []
+    const streamBody = 'data: {"t":"我查一下这册教材的目录。"}\n\nevent: error\ndata: '
+      + JSON.stringify({ errorCode: 'dependency_unavailable', message }) + '\n\n'
+    await withMockedCoach({ requests, streamBody, evidenceName: message === limit ? 'book-round-limit' : undefined }, async (page, capture) => {
+      await page.waitForSelector('.conv-select[aria-pressed="true"]')
+      await page.type('.chat-input', '开始学习鲁教版八年级上册数学。')
+      await capture('question')
+      await page.click('.send-btn')
+      await page.waitForSelector('.process-status')
+      await capture('result')
+      const status = await page.$eval('.process-status', el => el.textContent)
+      assert.ok(status.includes(message === limit ? limit : '回答未完成'), status)
+      const answer = await page.$eval('.message-row.assistant:last-child', el => el.textContent)
+      assert.match(answer, /我查一下这册教材的目录/)
+      assert.doesNotMatch(answer, /内部诊断信息/)
+      assert.equal(requests.filter(r => r.method === 'POST' && /\/messages(?:\/stream)?$/.test(r.path)).length, 1)
+    })
+  }
+})
+
 test('普通首问采用服务端选书，选择有歧义时保留问题和学生的明确取消', { skip: skipReason, timeout: 30_000 }, async () => {
   const requests = []
   const question = '我想学三角形的三边关系'
