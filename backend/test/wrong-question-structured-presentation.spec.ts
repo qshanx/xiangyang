@@ -139,6 +139,7 @@ async function practiceRequests(agent: boolean, content: ChatCompletionMessage['
 
 const hintCases: [string, boolean, boolean?][] = [
   ['这道题我还是不会，先给我一点提示。', true], ['我还是没理解，你一步一步带着我做。', false],
+  ['不要只给提示，请给答案。', false], ['不用一步一步带着我做，给我答案。', false],
   ['给点提示', true], ['提示一下', true], ['只给提示', true], ['给点提示，不要告诉我答案', true],
   ['给点提示但不要告诉我答案', true], ['给我一个小提示', true], ['提示一下但别直接给答案', true],
   ['我不会，请直接给答案', false], ['我不会，别提示', false], ['我不要一点提示', false],
@@ -167,6 +168,7 @@ for (const agent of [false, true]) {
         assert.doesNotMatch(system, /\[AI_COACH_QUESTION\]|自主决定直接回复或调用 present_learning_ui/)
         assert.deepEqual(tools, [])
       } else {
+        if (text.startsWith('不要只给') || text.startsWith('不用一步')) assert.doesNotMatch(system, /本轮仅给一个必要线索|本轮逐步引导/)
         assert.match(system, /OUT-16｜/)
         if (text === '我还是没理解，你一步一步带着我做。') {
           assert.match(system, /每轮只引导一个最小步骤/)

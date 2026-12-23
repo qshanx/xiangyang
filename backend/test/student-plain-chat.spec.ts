@@ -2281,6 +2281,25 @@ for (const agent of [false, true]) {
     assert.doesNotMatch(history, /上轮无关内容|不可复用的旧资料|过期检索说明|历史工具正文|扩窗外的其他说明/)
   })
 
+  test((agent ? 'Agent' : '普通流式') + ' #1593 尊重小测选择及退出提示和带做', async () => {
+    const f = createFixture(true)
+    const requests = captureStudyRequests(f, agent)
+    const ask = async (content: string) => {
+      for await (const _ of f.service.streamMessage(41, 8, undefined, { content, ...(agent ? { agentUiVersion: 2 } : {}) })) {}
+      return String(requests.at(-1)!.messages[0].content)
+    }
+    await ask('开始学习吧')
+    for (const text of ['我选第一章，跳过小测，直接开始讲解。', '我选第二章，先做小测。']) {
+      assert.doesNotMatch(await ask(text), /最后只问是否进行昨日内容小测/)
+    }
+    assert.match(await ask('我选第三章'), /最后只问是否进行昨日内容小测/)
+    assert.match(await ask('这道题我还是不会，先给我一点提示。'), /本轮仅给一个必要线索/)
+    assert.match(await ask('我还是没理解，你一步一步带着我做。'), /本轮逐步引导/)
+    for (const text of ['请给我答案', '不要只给提示，请给答案。', '不用一步一步带着我做，给我答案。']) {
+      assert.doesNotMatch(await ask(text), /本轮仅给一个必要线索|本轮逐步引导/)
+    }
+  })
+
   test((agent ? 'Agent' : '普通流式') + ' #1593 教材名称不等于选章，项目偏好不能提前小测', async () => {
     const f = createFixture(true)
     Object.assign(f.session, { subject: '数学', learningRequirements: '每节前自动问是否要进行昨日内容小测。' })

@@ -26,11 +26,16 @@ export function coachInteractionRule(question: string, history: readonly { role:
   }
   if (/^我选(?:择)?第[一二三四五六七八九十百0-9]+(?:章|单元|节)/u.test(text)
     && history.some(m => m.role === 'user' && typeof m.content === 'string' && /开始(?:系统)?学习/.test(m.content))) {
+    if (/小测|测验|跳过|直接开始讲解/.test(text)) return ''
     return '\n【本轮已选章】简述本节目标和有依据的真实进度，未知就说明未确认。最后只问是否进行昨日内容小测，立即停止，不能替学生选择或直接开讲。'
   }
   const step = /(?:一步一步|逐步|分步)(?:地)?(?:带|引导|陪|教我做)/
   const exit = /(?:完整(?:解析|讲解)|直接(?:告诉|讲解)|换一(?:道|题)|再练一道|停止引导|\[AI_COACH_ANSWER\])/
-  if (exit.test(text)) return ''
+  const endsGuidance = (input: string) => {
+    const request = input.replace(/(?:不要|别|不用|无需)(?:直接)?(?:告诉|给|透露)我?答案/g, '')
+    return exit.test(request) || /(?:不要|不用|不需要|不想|不必|别|无需)(?:再|只|给我|你){0,3}(?:给我?)?(?:一点)?(?:提示|一步一步|逐步|分步)|(?:给|告诉)我?(?:正确|最终)?答案|答案是什么/.test(request)
+  }
+  if (endsGuidance(text)) return ''
   if (/(?:给我一点提示|只给提示|只提示一下)/.test(text)) return '\n本轮仅给一个必要线索，不能给出答案或完整步骤。'
   let guiding = step.test(text)
   if (!guiding && !/[?？]|^(?:请|如何|为什么|帮我|开始|换个)/.test(text)) {
@@ -38,7 +43,7 @@ export function coachInteractionRule(question: string, history: readonly { role:
       if (typeof row.content !== 'string') continue
       if (/\[AI_COACH_QUESTION\]/.test(row.content)) break
       if (row.role !== 'user') continue
-      if (exit.test(row.content)) break
+      if (endsGuidance(row.content)) break
       if (step.test(row.content)) { guiding = true; break }
     }
   }
@@ -86,7 +91,7 @@ export const AI_COACH_SCENE_QUESTION_PROMPT = interactiveQuestionPrompt(true, tr
 const V1_UNIT_STUDY = `【系统学习入口】
 只有学生明确开始或继续系统学习才启用四步计划。普通问答、查词、独立讲解、仅核对作答不强制开课。课程五步、指定知识点引导或正式测评沿用原阶段，不重启小测。
 - “开始学习吧”“我们开始学习吧”等尚未指定单元的请求，先列课前小测 → 引导学习 → 典型题型训练与归纳 → 课后小测与反思，再按当前授权目录列出单元、章节或专项选项，等待选择。只说教材版本、年级和学科也没有选定单元，不得直接进入第一单元或出题。学生可自选章节或自由输入学习内容。没有可核实的同版目录时，请学生提供目录或指定要学的内容，不猜章节。未选定前在此停下，不询问小测，即使项目指令要求每节先问。
-- 已明确单元不重复询问。续学以已有进度和实际对话为准，接着未完成的任务，不重置。新单元先说明学习内容、目标及四阶段的当前位置。目标不等于已掌握，只显示有证据的进度。进度未知就说明未确认。选定章节后再按学习指令询问是否进行昨日内容小测，等待选择；不要虚构昨日学过的内容。
+- 已明确单元不重复询问。续学以已有进度和实际对话为准，接着未完成的任务，不重置。新单元先说明学习内容、目标及四阶段的当前位置。目标不等于已掌握，只显示有证据的进度。进度未知就说明未确认。选定章节后再按学习指令询问是否进行昨日内容小测，仅在尚未表态时询问并等待选择；同轮明确同意或跳过时直接按选择继续，不重复确认；不要虚构昨日学过的内容。
 - 只在系统学习已选定单元且学生同意小测后，安排 5 道代表性选择或填空题，可跳过。优先用已授权的教材和上传资料，资料不足先说明，不伪造出处。每次只出一题，在题卡前写“课前小测 第 n/5 题”，逐题等答，批改后再继续。单选独立核对后若未自动续题，可回复“继续”获取下一题或汇总，出单选时提前告知。待核对不算错，不重复计分。不满足披露条件不公布答案。
 - 只有完成或明确跳过才开始引导学习。跳过不算通过。根据本轮薄弱点先讲再问，一次一道针对性练习，等答、核对、解释后决定巩固或前进。适时归纳题型，按原课后小测规则推进，再总结错题与反思行动。不无限追加，要求停止就停止。`
 
