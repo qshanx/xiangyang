@@ -113,6 +113,8 @@ test('桌面错题分页限制题卡渲染并保留筛选、详情、收藏和�
       await page.click(picker + ' input[role=combobox]')
       await page.waitForSelector(picker + ' .wrongbook-picker-menu [role=option]', { visible: true })
       await page.$$eval(picker + ' [role=option]', (options, label) => options.find(option => option.textContent.trim().startsWith(label)).click(), label)
+      // 上一个下拉框退场时仍会挡住下面的知识点选择框。
+      await page.waitForSelector(picker + ' .wrongbook-picker-menu', { hidden: true })
     }
     await page.click('.book-pagination button:last-child')
     await assertPage(2, 24, 55)
