@@ -1,0 +1,207 @@
+import { readTriangleLengths, triangleLengthScale } from '../../rag/triangle-side-relation'
+import { calculatePhotoExpression } from './photo-calculator'
+import { numericClaims, type NumericClaim } from './photo-numeric-claims'
+
+const lengthPattern = /(?<![\d.−\-])(\d+(?:\.\d+)?)\s*(毫米|厘米|分米|千米|米|mm|cm|dm|km|m)?(?![\d.a-z²³])/gi
+const lengths: Record<string, number> = { 毫米: 1, mm: 1, 厘米: 10, cm: 10, 分米: 100, dm: 100, 米: 1000, m: 1000, 千米: 1_000_000, km: 1_000_000 }
+type Comparison = { sides: number[]; originalOrder: number[]; unit: string; arithmetic: string; otherSums: string[]; possible: boolean; relation: string }
+
+function compareSum(a: number, b: number, c: number) {
+  const expression = a + '+' + b
+  const above = calculatePhotoExpression(expression + '>' + c)
+  if (!above) return
+  const [total, longest] = above.values
+  const relation = above.valid ? '>' : total === longest ? '=' : '<'
+  return { arithmetic: expression + '=' + total + (relation === '=' ? '' : relation + c), relation }
+}
+
+// Only stated lengths are conditions. A student's calculation is a claim,
+// and ordinal numbers identify a stick rather than its length.
+function sideTerms(input: string) {
+  const plain = input.replace(/第([123])(?=[根段条])/g, (_, n) => '第' + '一二三'[Number(n) - 1])
+  const text = numericClaims(plain).reduceRight((out, claim) =>
+    out.slice(0, claim.start) + ' '.repeat(claim.end - claim.start) + out.slice(claim.end), plain)
+  const terms = [...text.matchAll(lengthPattern)]
+  const paired = (i: number) => !!terms[i + 1] && /^\s*(?:[,、和与及或]|或者)\s*$/.test(text.slice(terms[i].index + terms[i][0].length, terms[i + 1].index))
+  if (terms.length > 48) return []
+  const given = terms.filter((m, i) => m[2] || paired(i) || i > 0 && paired(i - 1)
+    || /(?:换成|改为|改成|长为?|换为|变成|是)\s*$/.test(text.slice(0, m.index)))
+  return given.map((m, i) => ({
+    number: m[1], unit: m[2]?.toLowerCase(), paired: paired(terms.indexOf(m)),
+    before: text.slice(i ? given[i - 1].index + given[i - 1][0].length : 0, m.index),
+  }))
+}
+
+const replacement = /(?:换|改|变)(?:成|为)\s*$/
+const reset = /(?:回到|恢复(?:到)?|按|从|重新(?:从|按)?)(?:最初的?|原来的?|原始的?)?(?:原题|原条件|原长度|题目|条件|长度)/
+
+// Resolve each turn separately, keeping the original stick order. Alternatives
+// in one question share a starting group. Only a single new case carries over.
+export function triangleChecks(title: string, followUp = '', history: string[] = []): Comparison[] {
+  if (!/(?:围|拼|摆|搭|组|构|形)(?:成|出)(?:一?个)?三角形|三角形的?三边关系/.test(title)) return []
+  const stem = title.replace(/\((?:配图|图中|图示|示意图)[^()]*\)/g, '').replace(/(?:^|\n)\s*\d+[.、](?!\d)|\(\d+\)|第\d+问|(?<![第\d])3(?=[条根段])/g, '')
+  const original = sideTerms(stem)
+  if (original.length < 3 || original.length > 24) return []
+  const dialogue = [...history, followUp]
+  const restart = dialogue.map(turn => reset.test(turn)).lastIndexOf(true)
+  const turns = [original, ...dialogue.slice(Math.max(0, restart)).map(turn => {
+    const terms = sideTerms(turn)
+    // A reference to a length alone is not a request to replace a side.
+    return terms.some(t => replacement.test(t.before)) || terms.length === 3 && terms[0].paired ? terms : []
+  })]
+  const given = turns.flat()
+  const unit = given.find(m => m.unit)?.unit || ''
+  const values = readTriangleLengths(given.map(m => m.number).join('、'), given.length)
+  if (!values) return []
+  const base = Math.min(...given.map(m => lengths[m.unit || unit] || 1))
+  const scaled = values.map((v, i) => v * ((lengths[given[i].unit || unit] || 1) / base))
+  if (scaled.some(v => !Number.isSafeInteger(v) || v > Number.MAX_SAFE_INTEGER / 2)) return []
+  const first = scaled.slice(0, 3)
+  let current = first
+  let groups = [first]
+  let offset = 0
+  for (const [turn, terms] of turns.entries()) {
+    const requested: number[][] = []
+    const sizes = scaled.slice(offset, offset + terms.length)
+    offset += terms.length
+    let position = 2
+    let previousPosition: number | undefined
+    for (let i = turn ? 0 : 3; i < terms.length;) {
+      const { before, paired } = terms[i]
+      if (i + 2 < terms.length && !replacement.test(before) && (paired || /(?:另|如下|下列|[组问])/.test(before))) {
+        requested.push(sizes.slice(i, i + 3))
+        previousPosition = undefined
+        i += 3
+        continue
+      }
+      const which = /第([一二三])(?:根|条|段)/.exec(before)
+      const byLength = i + 1 < terms.length && current.includes(sizes[i])
+        && replacement.test(terms[i + 1].before) && !replacement.test(before)
+      if (which) position = '一二三'.indexOf(which[1])
+      else if (byLength) position = current.indexOf(sizes[i])
+      if (byLength) i++
+      // Two named sides in one request describe a single trial. "Or",
+      // separate questions and several lengths for one side are alternatives.
+      const combine = previousPosition !== undefined && position !== previousPosition && (which || byLength)
+        && !/(?:或|还是|单独|只把|另一种|如果|假如|[。;!?])/.test(before)
+      const next = combine ? requested.pop()! : [...current]
+      next[position] = sizes[i++]
+      requested.push(next)
+      previousPosition = position
+    }
+    if (!turn && restart < 0) groups.push(...requested)
+    else if (turn && requested.length) {
+      groups = requested
+      if (requested.length === 1) current = requested[0]
+    }
+  }
+
+  const results: Comparison[] = []
+  for (const group of groups) {
+    const originalOrder = group.map(n => n / triangleLengthScale)
+    const sides = [...originalOrder].sort((a, b) => a - b)
+    if (results.some(r => r.sides.every((n, i) => n === sides[i]))) continue
+    const [a, b, c] = sides
+    const shortest = compareSum(a, b, c), second = compareSum(a, c, b), third = compareSum(b, c, a)
+    if (!shortest || !second || !third) return []
+    results.push({ sides, originalOrder, unit: given.find(m => m.unit && lengths[m.unit] === base)?.unit || '',
+      ...shortest, otherSums: [second.arithmetic, third.arithmetic], possible: shortest.relation === '>' })
+  }
+  return results
+}
+
+function sameLength(value: string, from: string | undefined, side: number, to: string) {
+  const scale = from && lengths[from.toLowerCase()]
+  if (from && !scale) return false
+  const target = to && lengths[to.toLowerCase()]
+  return calculatePhotoExpression('(' + value + ')*' + (scale || target || 1) + '=' + side + '*' + (target || scale || 1))?.valid === true
+}
+
+function comparisonSides(claim: NumericClaim) {
+  if (!claim.result?.valid || claim.attributed || !claim.result.operators.length) return
+  // normalizeUnits expresses each labelled operand in the result unit.
+  const terms = claim.expression.split(/[=<>]|\\[lg]t/, 1)[0].split('+')
+  if (terms.length !== 2) return
+  const relation = claim.result.operators.at(-1)!
+  const target = claim.result.values.at(-1)!
+  const matches = (a: number, b: number, c: number, unit: string) => {
+    const same = (value: string, side: number) => sameLength(value, claim.normalizedUnit, side, unit)
+    return same(target, c) && ((same(terms[0], a) && same(terms[1], b)) || (same(terms[0], b) && same(terms[1], a)))
+  }
+  return { relation, matches }
+}
+
+// Require an auditable comparison and a consistent verdict for each case.
+// The sign comes only from the supplied lengths, never from the model's prose.
+export function triangleVerdicts(text: string, claims: NumericClaim[], cases: Comparison[], requireAll: boolean) {
+  if (!cases.length) return true
+  const anchors: { claim: NumericClaim; c: Comparison }[] = []
+  for (const claim of claims) {
+    const proof = comparisonSides(claim)
+    if (!proof) continue
+    // A follow-up may omit its verdict or check either of the other sums.
+    // Even then a strict comparison must use the current three lengths.
+    let belongs = false
+    for (const c of cases) {
+      const [a, b, longest] = c.sides
+      if (proof.relation === c.relation && proof.matches(a, b, longest, c.unit)) {
+        anchors.push({ claim, c })
+        belongs = true
+      } else if (!requireAll && proof.relation === '>' &&
+        (proof.matches(a, longest, b, c.unit) || proof.matches(b, longest, a, c.unit))) belongs = true
+    }
+    if (!requireAll && !belongs && (proof.relation === '<' || proof.relation === '>')) return false
+  }
+  const verdict = /(不可能|不能够|不能|不可以|无法|没法|可能会?|可以|能够|能|可)(?:围|拼|组|摆|构|搭|形)(?:成|出)(?:(?:一?个)?三角形|(?=[了的。;，,\s！!]|$))|(?:围|拼|组|摆|构|搭)不成(?:一?个)?(?:三角形)?/g
+  const explained = new Set<Comparison>()
+  for (const conclusion of text.matchAll(verdict)) {
+    const prefix = text.slice(Math.max(0, conclusion.index - 72), conclusion.index)
+    const after = text.slice(conclusion.index + conclusion[0].length)
+    if (/^(?:吗|呢|[?？])/.test(after) || /(?:才|是否|能否|就一定|若|如果)$/.test(prefix)) continue
+    // A summary may return to an earlier question. Bind an explicit label
+    // before falling back to the most recent complete comparison.
+    const anchor = anchors.filter(a => a.claim.end <= conclusion.index).at(-1)
+    if (/^可能会?$/.test(conclusion[1]) || /(?:不一定|未必|可能|也许|不能确定|难以判断|无法确定)\s*(?:会|就)?\s*$/.test(prefix)) return false
+    const negated = /(?:并非|不是|并不)\s*$/.test(prefix)
+    const positive = /^(能|能够|可|可以)$/.test(conclusion[1]) !== negated
+    const clause = text.slice(Math.max(anchor?.claim.end || 0, conclusion.index - 90), conclusion.index).split(/[。;!?\n]/).at(-1)!
+    const number = [...clause.matchAll(/第\s*([一二三四五六七八1-8])\s*(?:问|组)/g)].at(-1)?.[1]
+    const index = number && (Number(number) || '一二三四五六七八'.indexOf(number) + 1)
+    // In a recap a full list may end in a shared side. Identify the group
+    // by the latest distinguishing side, not just by its final length.
+    const named = [...clause.matchAll(/(\d+(?:\.\d+)?)\s*(毫米|厘米|分米|千米|米|mm|cm|dm|km|m)/g)]
+    const matching = named.map(m => cases.filter(c => c.sides.some(side => sameLength(m[1], m[2], side, c.unit)))).filter(matches => matches.length === 1).at(-1)
+    const original = /原(?:先|来|本|题|有|三根|三条|条件|小棒|长度)/.test(clause)
+    const expected = matching?.[0] ?? (index ? cases[index - 1] : original ? cases[0] : anchor?.c || anchors[0]?.c)
+    if (!expected || positive !== expected.possible) return false
+    if (!anchors.some(a => a.c === expected)) return false
+    explained.add(expected)
+  }
+  let next = 0
+  for (const [index, { claim, c }] of anchors.entries()) {
+    const context = text.slice(claim.end, anchors[index + 1]?.claim.start)
+    const prose = context.replace(/(?:不满足|要求|必须满足|不符合|需要满足|不符合条件)[“"「]?[^。!?，,\n]+/g, '')
+    const description = /(?:两(?:条|根)?(?:短边|较短的边)(?:长度)?(?:之|的)?和|和)(?:刚好|恰好|严格|正好)?(等于|大于|小于)(?:最[长大](?:的)?边|第三边)/g
+    for (const match of prose.matchAll(description)) {
+      const after = prose.slice(match.index + match[0].length)
+      // A prerequisite for forming any triangle is distinct from what
+      // actually happened for this group. Check later descriptions too.
+      const criterion = /^(?:时|的情况下)?[, ]*才(?:可以|能|能够|可)(?:围|拼|组|摆|构|搭|形)(?:成|出)/.test(after)
+      const expected = criterion ? '大于' : ({ '=': '等于', '<': '小于', '>': '大于' })[c.relation]
+      if (match[1] !== expected) return false
+    }
+    const heading = text.slice(Math.max(anchors[index - 1]?.claim.end || 0, claim.start - 70), claim.start)
+    const label = /(?:第([一二三123])(?:根|条|段)(?:小棒)?(?:长|为|是|换成|改为|改成)|换成|改为|改成)\s*(\d+(?:\.\d+)?)\s*(毫米|厘米|分米|千米|米|mm|cm|dm|km|m)[^。;?\d]*$/.exec(heading)
+    if (label) {
+      const position = Number(label[1]) || '一二三'.indexOf(label[1]) + 1
+      const candidates = position ? [c.originalOrder[position - 1]] : c.sides
+      if (!candidates.some(side => sameLength(label[2], label[3], side, c.unit))) return false
+    }
+    if (cases[next] === c && explained.has(c)) next++
+  }
+  if (cases.length === 2) {
+    const change = /(?:结果|结论|判断)(没有|并未|不会|不|会|发生了|有了)(?:发生)?改变/.exec(text)
+    if (change && /^(?:会|发生了|有了)$/.test(change[1]) !== (cases[0].possible !== cases[1].possible)) return false
+  }
+  return !requireAll || next === cases.length
+}

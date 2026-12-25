@@ -7,6 +7,9 @@ import { syntheticAgentEvidence } from './fixtures/coach-agent-evidence'
 import { WrongQuestionConversationSession } from '../src/student/wrong-question-conversation'
 import { DeepSeekAdapter } from '../src/ai-models/adapters/providers/deepseek.adapter'
 import { encrypt } from '../src/common/crypto.util'
+import { stickProblem, stickSolution } from './fixtures/photo-calculation'
+import { calculatePhotoExpression } from '../src/student/photo-study/photo-calculator'
+import { photoCalculationReview } from '../src/student/photo-study/photo-calculation-review'
 import type { ProxyFetchOptions } from '../src/common/proxy-fetch'
 
 test('原生错题对话的拍题来源保留官方模型限制，并使用已验证的 Agent 呈现协议', async () => {
@@ -881,3 +884,903 @@ for (const streaming of [true, false]) {
     assert.equal(await checkedPhotoReply(question, { shading: 'other', solution: other }, streaming), other)
   })
 }
+
+
+function photoReply(content: string) {
+  return new Response([content.slice(0, 11), content.slice(11)].map(part =>
+    'data: ' + JSON.stringify({ choices: [{ delta: { content: part } }] }) + '\n\n').join('') + photoMapDone)
+}
+
+async function desktopMap(f: ReturnType<typeof officialPhotoMap>, title: string, signal?: AbortSignal) {
+  for await (const event of f.service.learningMapStream({ title, subject: '数学' }, true, signal, undefined, photoMapImage, 'photo-session', undefined, true)) {
+    f.events.push(event)
+  }
+}
+
+test('#1591 电脑拍题在首个可见片段前按各问条件复算，同模型纠正一次才交给保存', async () => {
+  for (const draft of [
+    '第一问 3+4=7，不能围成三角形。\n第二问 3＋4＝6，最长边也是 6，依然不能围成三角形。',
+    '第一问 3+4=7，不能围成三角形。\n第二问 3+4=7>6，依然不能围成三角形。',
+  ]) {
+    const f = officialPhotoMap(i => i === 1 ? photoReply(draft) : Response.json({ choices: [{ message: { content: stickSolution } }] }))
+    await desktopMap(f, stickProblem)
+    assert.equal(f.events.filter(e => e.type === 'delta').map(e => e.content).join(''), stickSolution)
+    assert.deepEqual(f.events.at(-1), { type: 'completed', content: stickSolution })
+    assert.equal(f.calls.length, 2)
+    assert.equal(f.calls[1].body.model, f.calls[0].body.model)
+    assert.deepEqual(f.calls[1].body.messages[1], f.calls[0].body.messages[1])
+    assert.match(JSON.stringify(f.calls[1].body.messages.at(-1)), /3\s*\+\s*4\s*=\s*7\s*>\s*6/)
+  }
+})
+
+test('#1591 通用计算矛盾再次出现时不给出任何正文及保存信号', async () => {
+  const draft = '先算括号里的加法，再乘单价。总金额为 $(15+5)\\times 0.3=5$ 元。'
+  const f = officialPhotoMap(i => i === 1 ? photoReply(draft) : Response.json({ choices: [{ message: { content: draft } }] }))
+  await assert.rejects(desktopMap(f, '两组分别买了15本和5本，每本0.3元，一共多少钱？'), /核对.*重试/)
+  assert.equal(f.calls.length, 2)
+  assert.deepEqual(f.events.filter(e => e.type !== 'first_content'), [])
+})
+
+
+test('#1591 数值工具用精确值和书写精度比较，边界和代码不执行', () => {
+  assert.deepEqual(calculatePhotoExpression('0.1+0.2=0.3>1/4'), { values: ['0.3', '0.3', '0.25'], operators: ['=', '>'], valid: true })
+  assert.equal(calculatePhotoExpression('9007199254740992+1=9007199254740992')?.valid, false)
+  for (const expression of ['-2^2=-4<(-2)^2=4', '1/3≈0.33', '-1.005≈-1.01', '1<2≤2≠3≥-3', '√2≈1.41',
+    '80×（１＋２５％）＝１００', '2/3\\approx 66.7\\%', '\\dfrac{1+\\frac{1}{2}}{3}\\times 10=5', '\\sqrt{3^2+4^2}=5']) {
+    assert.equal(calculatePhotoExpression(expression)?.valid, true, expression)
+  }
+  for (const expression of ['1/3≈0.330', '1/3=0.33', '5>5', '√2≈1.42']) assert.equal(calculatePhotoExpression(expression)?.valid, false, expression)
+  for (const expression of ['x+1=3', '2(3+4)', '6/(2-2)', '0^0', '3+4=', '1;process.exit(0)', '2^65', '3'.repeat(513), '1+'.repeat(80) + '1']) {
+    assert.equal(calculatePhotoExpression(expression), undefined, expression)
+  }
+})
+
+test('#1591 每组使用原条件，换边后重排，再核对严格与非严格关系及文字方向', async () => {
+  for (const [stem, proof, verdict] of [
+    ['12厘米、4厘米、7厘米', '4+7=11<12', '不能'],
+    ['5、13、8厘米', '8+5=13', '不能'],
+    ['9.5厘米、7厘米、3厘米', '3+7=10>9.5', '可以'],
+    ['20毫米、0.3分米、4厘米', '20+30=50>40', '可以'],
+    ['8、8、8', '8+8=16>8', '可以'],
+  ]) {
+    const title = '这三根小棒长' + stem + '，能围成三角形吗？请说明理由。'
+    const answer = '将最短的两根相加，比较得到 $' + proof + '$，所以' + verdict + '围成三角形。'
+    const f = officialPhotoMap(() => photoReply(answer))
+    await desktopMap(f, title)
+    assert.equal(f.calls.length, 1)
+    assert.ok(f.calls[0].body.messages[0].content.includes(proof.replace('8+5', '5+8')))
+    assert.equal(f.events.at(-1).content, answer)
+    assert.ok(photoCalculationReview({ title }).issue(answer.replace(verdict, verdict === '可以' ? '不能' : '可以')))
+  }
+  const check = photoCalculationReview({ title: stickProblem })
+  assert.ok(check.instruction.includes('3+6=9>4') && check.instruction.includes('4+6=10>3'))
+  assert.ok(check.issue(stickSolution.split('\n')[0]))
+  assert.ok(check.issue(stickSolution.replace('换成 6 厘米', '换成 5 厘米')))
+  assert.ok(check.issue(stickSolution.replace('3+4=7>6', '3+4=7')))
+  assert.ok(check.issue(stickSolution.replace('3+4=7>6', '3+4=7<6')))
+  assert.ok(check.issue(stickSolution.replace('3+4=7>6', '3+4=7>5')))
+  assert.ok(check.issue(stickSolution.replace('可以围成', '不可以围成')))
+  assert.equal(check.issue(stickSolution), undefined)
+})
+
+test('#1591 不限题型和单位，核对同一回复内的每个断言，区分错答与教练结论', () => {
+  const check = photoCalculationReview({ title: '请核对这些计算', originalAnswer: '3+4=6' })
+  for (const text of [
+    '括号内先算，$(15+5)\\times0.3=6$ 元。', '百分数为 80 × 25% = 20。', '长度为 $2米+30厘米=230厘米$。',
+    '体重 $2.5\\,\\mathrm{kg}=2500\\,\\mathrm{g}$。', '折扣后单价是 120-120×15%=102 元。',
+    '先通分，$\\frac{1}{2}+\\frac{1}{3}=\\frac{5}{6}$。', '同分母可以直接相加。', '由 $2x+3=5$ 解得 $x=1$。',
+    '你写的“3+4=6”不对，正确的是 $3+4=7$。', '反例：“9÷3=2”是错的，$9÷3=3$ 才正确。',
+  ]) assert.equal(check.issue(text), undefined, text)
+  for (const text of [
+    '你写的“3+4=6”不对，因此 $8÷2=5$。', '2+2=4，再用 4×5=19。', '先算 3 加 4 等于 6。', '结果：$2.5\\times4=11$。',
+    '代入 $8\\div(5-5)=0$。', '换算 $1米=10厘米$。', '订正：1/2+1/3=2/5。', '折后 $80\\times 25\\%=25$。',
+    '正确答案是 5 元。', '最后 $12\\div3=4<4$。', '“3+4=6”是正确的。', '第一步 10−3＝6 元。', '所以 3+4=6>6？',
+  ]) assert.ok(check.issue(text), text)
+})
+
+test('#1591 空流回补、非流式地图、折叠步骤及原题追问均不能绕过核算', async () => {
+  const bad = '第一问 3+4=7，不能围成三角形。第二问 $3+4=7>6$，所以依旧不能围成三角形。'
+  const json = (value: unknown) => Response.json({ choices: [{ message: { content: typeof value === 'string' ? value : JSON.stringify(value) } }] })
+  const empty = officialPhotoMap(i => i === 1 ? new Response(photoMapDone) : json(i === 2 ? bad : stickSolution))
+  await desktopMap(empty, stickProblem)
+  assert.equal(empty.calls.length, 3)
+  assert.deepEqual(empty.events.filter(e => e.type === 'delta').map(e => e.content), [stickSolution])
+  const map = officialPhotoMap(i => json({ knowledge: '', solution: i === 1 ? bad : stickSolution, pitfalls: '注意严格大于。', check: '' }))
+  const problem = { title: stickProblem }
+  assert.equal(await map.service.learningMap(problem, true, photoMapImage, 'photo-session', true), stickSolution + '\n\n注意严格大于。')
+  assert.equal(map.calls.length, 2)
+  const steps = officialPhotoMap(() => json({ steps: [{ title: '错误重算：3+4=6', content: stickSolution }] }))
+  assert.equal(await steps.service.learningMapSteps(problem, stickSolution, true, true), undefined)
+  const ask = { photoQuestion: problem, targetKind: 'photo-session' as const, mode: 'guide', messages: [{ role: 'user', content: '我写了3+4=6，换成6厘米也不行吗？' }] }
+  const correct = '你写的“3+4=6”不对。换成 6 厘米时，$3+4=7>6$，可以围成三角形。'
+  const follow = officialPhotoMap(i => i === 1 ? photoReply(bad) : json(correct))
+  let reply = ''
+  for await (const part of follow.service.discussLearningStream(ask, undefined, true)) reply += part
+  assert.equal(reply, correct)
+  assert.equal(follow.calls.length, 2)
+  const discussion = officialPhotoMap(i => json({ reply: i === 1 ? bad : correct }))
+  assert.deepEqual(await discussion.service.discussLearning(ask, true, 'photo-session'), { reply: correct })
+  assert.equal(discussion.calls.length, 2)
+})
+
+
+test('#1591 同一份讲解中的分组小结、折扣与带单位换算均按写出的每一步复核', () => {
+  const check = photoCalculationReview({ title: stickProblem })
+  const summary = '第三根长 7 厘米时不能围成三角形；换成 6 厘米后可以围成三角形。'
+  assert.equal(check.issue(stickSolution + '\n\n> **结论：** ' + summary), undefined)
+  assert.ok(check.issue(stickSolution + '\n\n' + summary.replace('不能', '能')))
+  const measure = photoCalculationReview({ title: '请核算' })
+  for (const equation of [
+    '20\\times 0.3=6\\text{（元）}', '200\\times\\frac14=50\\text{（厘米）}', '45 分钟 =45\\div 60=0.75 小时',
+    '18\\div 0.5=36\\text{（千米/时）}', '36千米/时=10米/秒',
+  ]) {
+    assert.equal(measure.issue(equation), undefined, equation)
+    assert.ok(measure.issue(equation.replace('=', '=999')), equation)
+  }
+})
+
+test('#1591 用户取消时不会显示初稿、提交或继续切换模型', async () => {
+  const controller = new AbortController()
+  const f = officialPhotoMap(i => {
+    if (i === 1) return photoReply(stickSolution.replace('3+4=7>6', '3+4=6'))
+    controller.abort()
+    return Response.json({ choices: [{ message: { content: stickSolution } }] })
+  })
+  await assert.rejects(desktopMap(f, stickProblem, controller.signal))
+  assert.equal(f.calls.length, 2)
+  assert.deepEqual(f.events, [])
+})
+
+
+test('#1591 数值题不可省略核算、换掉原式或用摘要覆盖正确结果', () => {
+  const bill = photoCalculationReview({ title: '橙子每袋12元，买3袋一共多少钱？' })
+  for (const wrong of ['答：一共35元。', '需要付35元。', '橙子总价是35元。', '12×3=36元。所以一共是35元。', '12×3就是35元。', '12×3，结果为35元。', '12×3=36。最后应付35元。']) {
+    assert.ok(bill.issue(wrong), wrong)
+  }
+  assert.equal(bill.issue('每袋单价乘袋数，12×3=36 元，一共 36 元。'), undefined)
+  const direct = photoCalculationReview({ title: '计算 $(25-5)\\div4$。' })
+  assert.ok(direct.issue('先算括号，$(25-4)\\div3=7$，所以结果为 7。'))
+  assert.equal(direct.issue('先算括号，$25-5=20$。然后 $20\\div 4=5$，所以结果为 5。'), undefined)
+  const normal = photoCalculationReview({ title: '根据第2-3段概括原因。' })
+  assert.equal(normal.issue('第2段介绍背景，第3段交代了结果。'), undefined)
+  assert.equal(normal.issue('设长为 $x$。由 $2(x+3)=10$，解得 $x=2$。'), undefined)
+})
+
+test('#1591 主问和附问不可交叉，学生的错误推断和反例有明确归属', () => {
+  const check = photoCalculationReview({ title: stickProblem })
+  assert.equal(check.issue(stickSolution.replace('两短边之和等于最长边', '这不满足“两边之和大于第三边”的要求')), undefined)
+  assert.ok(check.issue(stickSolution + ' 所以换成 6 厘米后仍然不能围成。'))
+  assert.ok(check.issue(stickSolution.replace('可以围成三角形。另', '可以围成三角形，结果没有改变。另')))
+  const variants = photoCalculationReview({ title: '小棒分别长 11 厘米、4 厘米、6 厘米，能围成三角形吗？如果把第一根分别改为 10 厘米、9 厘米呢？' })
+  const answer = '4+6=10<11，不能围成三角形。4+6=10，不能围成三角形。4+6=10>9，可以围成三角形。'
+  assert.equal(variants.issue(answer), undefined)
+  assert.ok(variants.issue(answer.replace('4+6=10>9', '4+6=10>8')))
+  assert.ok(variants.issue(answer.replace('4+6=10<11', '4+6=10<12')))
+  const changed = photoCalculationReview({ title: stickProblem }, '换成5厘米可以吗？')
+  assert.ok(changed.issue('换成5厘米，$3+4=7>6$，可以围成三角形。'))
+  assert.equal(changed.issue('换成5厘米，$3+4=7>5$，可以围成三角形。'), undefined)
+})
+
+
+test('#1591 学生质疑中的错误算式不是新增边长，原题三组配对和换边位置不变', () => {
+  const follow = photoCalculationReview({ title: stickProblem }, '我写的是3+4=6，所以换了还是不行，对吗？')
+  assert.match(follow.instruction, /"arithmetic":"3\+4=7>6"/)
+  assert.doesNotMatch(follow.instruction, /"sides":\[3,3,4\]/)
+  assert.equal(follow.issue('你写的“3+4=6”不对。换成6厘米时，3+4=7>6，所以能围成三角形。'), undefined)
+  const change = photoCalculationReview({ title: '小棒分别长 11、4、6 厘米，能围成三角形吗？把第一根分别改为 10 厘米、9 厘米和 8 厘米呢？' })
+  for (const arithmetic of ['4+6=10<11', '4+6=10', '4+6=10>9', '4+6=10>8']) assert.ok(change.instruction.includes('"' + arithmetic + '"'))
+})
+
+test('#1591 不把否定或未确定的可能性读成肯定结论', () => {
+  const check = photoCalculationReview({ title: stickProblem })
+  for (const negative of ['不可能', '不能够', '不可以', '无法', '没法']) {
+    assert.ok(check.issue(stickSolution.replace('可以围成', negative + '围成')), negative)
+    assert.equal(check.issue(stickSolution.replace('不能围成', negative + '围成')), undefined, negative)
+  }
+  for (const uncertain of ['不一定能', '可能', '可能会', '也许能', '未必能']) {
+    assert.ok(check.issue(stickSolution.replace('可以围成', uncertain + '围成')), uncertain)
+    assert.ok(check.issue(stickSolution.replace('不能围成', uncertain + '围成')), uncertain)
+  }
+})
+
+test('#1591 多组计算后回顾原题时按原边长和各组标识复核结论', () => {
+  const verify = photoCalculationReview({ title: '三根小棒长11、4、6厘米，能围成三角形吗？把第一根改为10、9厘米呢？' })
+  const proof = '4+6=10<11，不能围成三角形。4+6=10，不能围成三角形。4+6=10>9，能围成三角形。'
+  for (const summary of [
+    '三根小棒分别长 11 厘米、4 厘米、6 厘米时不能围成三角形；第一根改为 10 厘米时仍不能；改为 9 厘米时能围成三角形。',
+    '原三根小棒不能围成三角形；第一根改为 10 厘米时仍不能围成；改为 9 厘米时能围成。',
+    '第一组不能围成三角形，第二组不能围成三角形，第三组能围成三角形。',
+  ]) {
+    assert.equal(verify.issue(proof + '\n> **结论：** ' + summary), undefined, summary)
+    assert.ok(verify.issue(proof + '\n' + summary.replace('不能', '能')), summary)
+  }
+})
+
+test('#1591 最终报数不能改成中间值，独立数值也不能冒充核算过程', () => {
+  const review = photoCalculationReview({ title: '计算 (25-5)÷4=' })
+  const steps = '25-5=20，20÷4=5。'
+  assert.equal(review.issue(steps + '所以答案是5。'), undefined)
+  assert.ok(review.issue(steps + '所以答案是20。'))
+  assert.ok(review.issue('直接得到 20÷5=4。'))
+  assert.ok(review.issue('5。'))
+  const price = photoCalculationReview({ title: '买15支和5支铅笔，每支0.3元，打八折后一共多少元？' })
+  assert.ok(price.issue('15+5=20，20×0.3=6，6×0.8=4.8。最后应付6元。'))
+  assert.equal(price.issue('15+5=20支，一共20支。20×0.3=6，6×0.8=4.8。最后应付4.8元。'), undefined)
+  assert.ok(price.issue('6元。'))
+})
+
+test('#1591 括号里的举例和并排公式都须核对，计数单位不应截断算式', () => {
+  const check = photoCalculationReview({ title: '核对各步计算' })
+  for (const proof of [
+    '$$15+5=20\\text{（支）}$$',
+    '15+5=20（支），总共买了20支。',
+    '两式分别是 $7+13=20,\\qquad 14+6=20$。',
+    '两式分别是 $7+13=20\\quad 14+6=20$。',
+    '相等的情况（如 $14+6=20$）不能忽略。',
+    '算式（14+6=20）成立。',
+  ]) {
+    assert.equal(check.issue(proof), undefined, proof)
+    assert.ok(check.issue(proof.replace(/=20(?!.*=20)/, '=21')), proof)
+  }
+  const follow = photoCalculationReview({ title: stickProblem }, '我写的是3+4=6，所以换了还是不行，对吗？')
+  assert.equal(follow.issue('你写的 $3+4=6$ 本身不成立，因为 $3+4=7$。换成 6 厘米后，$3+4=7>6$，能围成三角形。'), undefined)
+  const multiple = photoCalculationReview({ title: '三根小棒长11、4、6厘米，能围成三角形吗？把第一根改为10、9厘米呢？' })
+  const proof = '4+6=10<11，不能围成三角形。4+6=10，不能围成三角形。4+6=10>9，能围成三角形。'
+  const recap = '结论：原长度不能围成三角形；第一根改为 10 厘米仍不能围成；改为 9 厘米可以围成。'
+  assert.equal(multiple.issue(proof + recap + '注意等于第三边（如 $4+6=10$）时也不能围成三角形。'), undefined)
+  assert.ok(multiple.issue(proof + recap.replace('原长度不能', '原长度能')))
+})
+
+test('#1591 应用题报出的总量和余量须与实际核算结果一致', () => {
+  const check = photoCalculationReview({ title: '结合题意求余量和花费。' })
+  for (const statement of ['200-40=160，最后还剩160厘米。', '20×0.3=6，6×0.8=4.8。所以共要付4.8元。', '45分钟=0.75小时，36×0.75=27，所以能行驶27千米。']) {
+    assert.equal(check.issue(statement), undefined, statement)
+    assert.ok(check.issue(statement.replace(/\d+(?:\.\d+)?(?=(?:厘米|元|千米)。)/, '999')), statement)
+  }
+})
+
+test('#1591 不把被否定或未确定的肯定句当作换边结论', () => {
+  const check = photoCalculationReview({ title: stickProblem })
+  for (const tentative of ['不一定可以', '并非可以', '未必能够', '不一定能够', '可能可以', '不能确定能', '不一定不能']) {
+    assert.ok(check.issue(stickSolution.replace('可以围成', tentative + '围成')), tentative)
+  }
+  assert.equal(check.issue(stickSolution.replace('不能围成', '并非可以围成')), undefined)
+})
+
+test('#1591 逐项带单位的加减同样经过数值工具，不能借量词跳过一条错式', () => {
+  const check = photoCalculationReview({ title: '红笔和蓝笔分别有3支、4支，共有多少支？' })
+  for (const label of ['支', '只', '盒', '个', '本', '瓶', '张', '人', '件', '辆']) {
+    const equation = '3' + label + '+4' + label + '=7' + label
+    assert.equal(check.issue(equation + '。'), undefined, label)
+    assert.ok(check.issue(equation.replace('=7', '=6') + '。'), label)
+    assert.ok(check.issue('3+4=7。' + equation.replace('=7', '=6') + '。'), label)
+  }
+  assert.equal(check.issue('3支×2元=6元。'), undefined)
+  assert.ok(check.issue('3支×2元=9元。'))
+  assert.equal(check.issue('你写的“3支+4支=6支”不对。3支+4支=7支。'), undefined)
+})
+
+test('#1591 报数按等式结果的量纲和进率核对，等值换算不误拦', () => {
+  const review = photoCalculationReview({ title: '用统一的单位核对结果。' })
+  for (const [formula, same, equivalent, mismatch] of [
+    ['200厘米-40厘米=160厘米', '160厘米', '1.6米', '160米'],
+    ['2米-40厘米=160厘米', '160厘米', '1.6 m', '160m'],
+    ['2千克+500克=2500克', '2500克', '2.5千克', '2500千克'],
+    ['2小时-30分钟=90分钟', '90分钟', '1.5小时', '90秒'],
+    ['3元+7元=10元', '10元', '100角', '10千克'],
+  ]) {
+    const step = formula + '，最后还剩'
+    assert.ok(review.issue(step + mismatch + '。'), step + mismatch)
+    assert.equal(review.issue(step + same + '。'), undefined, step + same)
+    assert.equal(review.issue(step + equivalent + '。'), undefined, step + equivalent)
+  }
+  assert.equal(review.issue('200-40=160，最后还剩160厘米。'), undefined)
+})
+
+test('#1600 速度、路程和时间按乘除方向消去单位，再核对数值和报数', () => {
+  const check = photoCalculationReview({ title: '核对行程计算' })
+  for (const [formula, answer] of [
+    ['60千米/时×2小时', '120千米'], ['60千米/时×2', '120千米/时'], ['60千米÷2小时', '30千米/时'],
+    ['120千米÷60千米/小时', '2小时'], ['30分钟×60千米/时', '30000米'],
+    ['10 m/s × 3分钟', '1.8千米'], ['60 km/h × 2 h', '120 km'], ['10 m/s × 180 s', '1.8 km'], ['1.8千米÷180秒', '36km/h'],
+    ['60\\text{km/h}\\times 0.5\\text{小时}', '30\\text{km}'],
+    ['600米\\div 2米/秒', '5分钟'], ['2×30千米/时×2小时', '120千米'],
+  ]) {
+    assert.equal(check.issue(formula + '=' + answer), undefined, formula)
+    assert.ok(check.issue(formula + '=9' + answer), formula)
+  }
+  assert.equal(check.issue('60千米/时×30分钟=30千米，所以能走30000米。'), undefined)
+  assert.equal(check.issue('2米×3米=6平方米。'), undefined)
+  for (const wrong of ['60千米/时×2千米/时=120千米/时', '60千米/时+2小时=62千米', '60千米×2小时=120千米/时', '60千米/时÷2小时=30千米',
+    '2小时÷60千米=30千米/时', '60千米/时×2小时=120米', '60千米/时×30分钟=30千米，所以能走30米。']) {
+    assert.ok(check.issue(wrong), wrong)
+  }
+})
+
+test('#1600 三角形比较按真实长度绑定两条短边、最长边和分组标签', () => {
+  const check = photoCalculationReview({ title: '三根小棒长20毫米、0.3分米和4厘米，能围成三角形吗？' })
+  for (const proof of ['2厘米+3厘米=5厘米>4厘米', '3cm + 2cm = 5cm > 4cm', '2+3=5>4厘米',
+    '20毫米+3厘米=0.5分米>4厘米', '2厘米+3厘米=5厘米>4', '0.02米+0.03米=0.05米>0.04米', '20+30=50>40']) {
+    assert.equal(check.issue(proof + '，所以可以围成三角形。'), undefined, proof)
+    assert.ok(check.issue(proof + '，所以不能围成三角形。'), proof)
+  }
+  assert.equal(check.issue('第三根长4厘米时，2厘米+3厘米=5厘米>4厘米，可以围成三角形。'), undefined)
+  for (const wrong of ['第三根长3厘米时，2厘米+3厘米=5厘米>4厘米', '20厘米+30厘米=50厘米>40厘米', '20毫米+30毫米=50毫米>4毫米',
+    '1厘米+4厘米=5厘米>4厘米', '第三根长40厘米时，20+30=50>40']) {
+    assert.ok(check.issue(wrong + '，所以可以围成三角形。'), wrong)
+  }
+  const both = photoCalculationReview({ title: stickProblem })
+  const recap = '第三根长70毫米时不能围成三角形，换成0.6分米可以围成三角形。'
+  assert.equal(both.issue(stickSolution + recap), undefined)
+  assert.ok(both.issue(stickSolution + recap.replace('不能', '能')))
+})
+
+test('#1600 原题连续换边仅继承同一讨论的学生条件，流式、非流式都拒绝旧边长', async () => {
+  const title = '三根小棒长3、4、7厘米，能围成三角形吗？'
+  const messages = [
+    { role: 'user', content: JSON.stringify({ title, instruction: '把第一根改成8厘米' }) },
+    { role: 'assistant', content: '3+4=7，不能围成三角形。' },
+    { role: 'user', content: '把第一根改成5厘米呢？' },
+    { role: 'assistant', content: '5+4=9>7，可以围成三角形。还想把第三根改成8厘米吗？' },
+    { role: 'user', content: '我写的是3+4=6，怎么错了？' },
+    { role: 'assistant', content: '请再核对加法。' },
+    { role: 'user', content: '再把第二根改成6厘米呢？' },
+  ]
+  const ask = { photoQuestion: { title }, targetKind: 'photo-session' as const, mode: 'guide', messages }
+  const stale = '现在的比较是3+6=9>7，所以可以围成三角形。'
+  const correct = '现在的比较是5+6=11>7，所以可以围成三角形。'
+  const json = (content: string) => Response.json({ choices: [{ message: { content } }] })
+  const stream = officialPhotoMap(i => i === 1 ? photoReply(stale) : json(correct))
+  let text = ''
+  for await (const part of stream.service.discussLearningStream(ask, undefined, true)) text += part
+  assert.equal(text, correct)
+  const plain = officialPhotoMap(i => json(JSON.stringify({ reply: i === 1 ? stale : correct })))
+  assert.deepEqual(await plain.service.discussLearning(ask, true, 'photo-session'), { reply: correct })
+  for (const f of [stream, plain]) {
+    assert.equal(f.calls.length, 2)
+    assert.match(f.calls[0].body.messages[0].content, /"sides":\[5,6,7\]/)
+    assert.doesNotMatch(f.calls[1].body.messages[0].content, /"sides":\[3,6,7\]/)
+  }
+  for (const [question, proof] of [
+    ['为什么这样判断？', '5+6=11>7'], ['把第一根改成8厘米呢？', '6+7=13>8'],
+    ['回到原题，再把第二根改成6厘米呢？', '3+6=9>7'],
+  ]) {
+    const answer = '两短边之和与最长边比较，' + proof + '，可以围成三角形。'
+    const f = officialPhotoMap(() => json(JSON.stringify({ reply: answer })))
+    await f.service.discussLearning({ ...ask, messages: [...messages, { role: 'assistant', content: correct }, { role: 'user', content: question }] }, true, 'photo-session')
+    assert.equal(f.calls.length, 1)
+    assert.ok(f.calls[0].body.messages[0].content.includes('"' + proof + '"'), question)
+  }
+})
+
+test('#1600 英文上下文中的数字算式不能漏检，符号方程不能截成残式', () => {
+  const check = photoCalculationReview({ title: 'Check the calculation.' })
+  for (const line of ['Adding the two boxes gives $3+4=6$ apples altogether.', 'The calculation $3+4=6$ is correct.',
+    'Adding 3+4=6 apples.', 'From 3+4=6 we get six.', 'We find \\(3+4=6\\) here.', 'First 1+2=3, then 3+4=6.', 'The calculation$3+4=6$is correct.', 'I get $3+4=6$ a day.']) {
+    assert.ok(check.issue(line), line)
+    assert.equal(check.issue(line.replace('=6', '=7')), undefined, line)
+  }
+  assert.equal(check.issue('Solve $s + 3 = 5$ for s.'), undefined)
+  for (const line of ['h + 3 = 5', '2s + 3 = 5', '2x+3=5', 'x + 3 = 5', '2 x + 3 = 5', '3+4=6x', '2(x+3)=10', '2π + 3 = 5', '\\frac{x}{2}+3=5']) {
+    assert.equal(check.issue('Solve $' + line + '$ for x.'), undefined, line)
+  }
+})
+
+test('#1600 条件沿用原始序号，重复修改和回到原题都不能串入旧单位或另一段对话', () => {
+  const question = { title: '三根小棒长7、3、4厘米，能围成三角形吗？' }
+  const previous = ['把第一根改成5厘米呢？', '再把第二根改成6厘米呢？']
+  const last = photoCalculationReview(question, '把第三根改成8厘米呢？', previous)
+  const continued = photoCalculationReview({ title: '三根小棒长3、4、7厘米，能围成三角形吗？' }, '为什么？', previous)
+  assert.match(continued.instruction, /"sides":\[5,6,7\]/)
+  assert.ok(continued.issue('现在的比较是3+6=9>7。'))
+  assert.equal(continued.issue('现在的比较是5+6=11>7。'), undefined)
+  assert.equal(continued.issue('另外两组是5+7=12>6，6+7=13>5。'), undefined)
+  assert.equal(continued.issue('短边相加后再和最长边比较。'), undefined)
+  assert.match(last.instruction, /"sides":\[5,6,8\]/)
+  assert.equal(last.issue('5+6=11>8，所以能围成三角形。'), undefined)
+  assert.ok(last.issue('4+6=10>8，所以能围成三角形。'))
+  const reset = photoCalculationReview(question, '回到原题，为什么不能围成？', ['把第一根改成50毫米呢？'])
+  assert.equal(reset.issue('3+4=7，所以不能围成三角形。'), undefined)
+  const fresh = photoCalculationReview(question, '把第二根改成6厘米呢？')
+  assert.equal(fresh.issue('4+6=10>7，所以能围成三角形。'), undefined)
+  assert.ok(fresh.issue('4+5=9>6，所以能围成三角形。'))
+})
+
+test('#1600 反算速度不取代所求路程，验算本身和最终报数仍逐一核对', () => {
+  const trip = photoCalculationReview({ title: '汽车以60千米/时行驶2小时，路程是多少？' })
+  const solution = '60千米/时×2小时=120千米。验算：120千米÷2小时=60千米/时。'
+  assert.equal(trip.issue(solution + '因此答案是120千米。'), undefined)
+  assert.equal(trip.issue(solution + '所以能行驶120000米。'), undefined)
+  assert.ok(trip.issue(solution + '因此答案是60千米/时。'))
+  for (const lead of ['所以本题结果是', '本题的答案为', '最终的计算结果是', '结果是']) {
+    assert.ok(trip.issue(solution + lead + '60千米/时。'), lead)
+    assert.equal(trip.issue(solution + lead + '120千米。'), undefined, lead)
+  }
+  assert.equal(trip.issue(solution + '验算结果是60千米/时，本题的答案是120千米。'), undefined)
+  assert.ok(trip.issue(solution + '验算结果是120千米，本题的答案是120千米。'))
+  assert.ok(trip.issue(solution.replace('=60千米/时', '=50千米/时') + '因此答案是120千米。'))
+  const direct = photoCalculationReview({ title: '计算2+3' })
+  assert.equal(direct.issue('2+3=5。验算：5-3=2。因此答案是5。'), undefined)
+  assert.equal(direct.issue('2+3=5。验算：5-3=2，5-2=3。答案是5。'), undefined)
+  assert.ok(direct.issue('2+3=5。验算：5-3=3。因此答案是5。'))
+  assert.ok(direct.issue('2+3=5。验算：5-3=2。因此答案是2。'))
+  assert.equal(direct.issue('2+3=5。验算：5-3=2。验算结果是2，所以本题答案是5。'), undefined)
+  const charge = photoCalculationReview({ title: '打折后共需付多少钱？' })
+  const discounted = '20×0.3=6。验算：6÷20=0.3。再打八折，6×0.8=4.8。'
+  assert.equal(charge.issue(discounted + '最后应付4.8元。'), undefined)
+  assert.ok(charge.issue(discounted + '最后应付6元。'))
+})
+
+test('#1600 同一句同时换两根要合并条件，备选试验仍各自从原组出发', () => {
+  const question = { title: '三根小棒长3、4、10厘米，能围成三角形吗？' }
+  const change = '同时把第一根改成5厘米，第二根改成6厘米呢？'
+  const proof = '5+6=11>10，所以可以围成三角形。'
+  for (const turn of [change, '把第1根改成5厘米，并把第2根改为6厘米呢？',
+    '第二根换成6厘米，再把第一根换成5厘米呢？', '同时把3厘米改成5厘米，把4厘米改成6厘米呢？']) {
+    const current = photoCalculationReview(question, turn)
+    assert.equal(current.issue(proof), undefined, turn)
+    assert.ok(current.issue('3+6=9<10，所以不能围成三角形。'), turn)
+    assert.ok(current.issue('5+4=9<10，所以不能围成三角形。'), turn)
+    assert.doesNotMatch(current.instruction, /"sides":\[(?:3,6|4,5),10\]/)
+  }
+  const next = photoCalculationReview(question, '再把第三根改为12厘米呢？', [change])
+  assert.equal(next.issue('5+6=11<12，不能围成三角形。'), undefined)
+  const options = photoCalculationReview(question, '把第一根改成5厘米，或者把第二根改成6厘米呢？')
+  assert.match(options.instruction, /"sides":\[4,5,10\]/)
+  assert.match(options.instruction, /"sides":\[3,6,10\]/)
+  assert.ok(options.issue(proof))
+  const separate = photoCalculationReview(question, '第一根分别改成5厘米、7厘米呢？')
+  assert.match(separate.instruction, /"sides":\[4,5,10\]/)
+  assert.match(separate.instruction, /"sides":\[4,7,10\]/)
+})
+
+test('#1600 末答按完整的分数或算式复算，不能把分子当作答案或漏掉 LaTeX', () => {
+  const check = photoCalculationReview({ title: '计算1+1' })
+  for (const [wrong, right] of [
+    ['3/2', '4/2'], ['3/2≈2', '4/2≈2'], ['$\\frac{3}{2}\\approx 2$', '$\\frac{4}{2}\\approx 2$'], ['$\\frac{3}{2}$', '$\\frac{6}{3}$'], ['2/3', '2/1'],
+    ['(2+4)÷2', '(2+4)÷3'], ['3-2', '3-1'], ['\\sqrt{9}', '\\sqrt{4}'],
+    ['\\dfrac32', '\\dfrac42'], ['3/2=1.5', '4/2=2'], ['1/0', '1+1'],
+  ]) {
+    assert.ok(check.issue('1+1=2。最终答案是' + wrong + '。'), wrong)
+    assert.equal(check.issue('1+1=2。最终答案是' + right + '。'), undefined, right)
+  }
+  const length = photoCalculationReview({ title: '绳子原长两米，剪去半米还剩多少？' })
+  const calculation = '2米-50厘米=150厘米。验算：150厘米+50厘米=200厘米。'
+  assert.equal(length.issue(calculation + '所以还剩 $\\frac{3}{2}$ 米。'), undefined)
+  assert.ok(length.issue(calculation + '所以还剩 $\\frac{3}{2}$ 厘米。'))
+  assert.ok(length.issue(calculation + '所以还剩 4/2 米。'))
+  assert.equal(length.issue('你写的答案是3/2米，需要先统一单位。' + calculation), undefined)
+})
+
+test('#1600 直接计算保留已验证的近似关系和书写精度，精确等号仍严格核算', () => {
+  for (const [expr, rounded, wrong] of [
+    ['10÷3', '3.33', '3.34'], ['10÷3', '3.3', '3.30'], ['-2÷3', '-0.67', '-0.66'],
+    ['1÷8', '0.13', '0.12'], ['1÷3', '33.3%', '33.30%'], ['1÷6', '0.17', '0.16'],
+  ]) {
+    const check = photoCalculationReview({ title: '计算' + expr })
+    const valid = expr + '≈' + rounded + '。'
+    assert.equal(check.issue(valid), undefined, valid)
+    assert.equal(check.issue(valid + '最终答案是' + rounded + '。'), undefined, valid)
+    assert.equal(check.issue(valid + '所以结果约为' + rounded + '。'), undefined, valid)
+    assert.ok(check.issue(expr + '≈' + wrong + '。'), wrong)
+    assert.ok(check.issue(expr + '=' + rounded + '。'), valid)
+    assert.ok(check.issue(valid + '最终答案约为' + wrong + '。'), wrong)
+  }
+  const check = photoCalculationReview({ title: '计算10÷3' })
+  assert.equal(check.issue('10÷3=10/3，最后结果约为3.33。'), undefined)
+  assert.equal(check.issue('10÷3=10/3\\approx 3.33。验算：3×3.33=9.99。答案是3.33。'), undefined)
+  assert.ok(check.issue('3.331≈3.33。'))
+  assert.ok(check.issue('10÷3≈3.33。最后答案是3.34。'))
+  assert.equal(check.issue('10÷3≈3.33。精确答案是10/3。'), undefined)
+  assert.equal(check.issue('10÷3≈3.33。最终答案是 $\\frac{10}{3}\\approx 3.33$。'), undefined)
+  assert.ok(check.issue('10÷3≈3.33。精确答案是3.33。'))
+  assert.ok(check.issue('10÷3≈3.33。最终答案是3.330。'))
+  assert.ok(check.issue('10÷3≈3.33。最终答案是3.331≈3.33。'))
+})
+
+test('#1600 电脑端讲解只把纠正后的分数和核对过的近似值交给展示和保存', async () => {
+  const revised = '1+1=2。最终答案是 $\\frac{4}{2}$。'
+  const f = officialPhotoMap(i => i === 1 ? photoReply('1+1=2。最终答案是 $\\frac{3}{2}$。')
+    : Response.json({ choices: [{ message: { content: revised } }] }))
+  await desktopMap(f, '计算1+1')
+  assert.equal(f.calls.length, 2)
+  assert.equal(f.events.filter(e => e.type === 'delta').map(e => e.content).join(''), revised)
+  assert.deepEqual(f.events.at(-1), { type: 'completed', content: revised })
+  const rounded = '10÷3≈3.33。所以答案约为3.33。'
+  const g = officialPhotoMap(() => photoReply(rounded))
+  await desktopMap(g, '计算10÷3')
+  assert.equal(g.calls.length, 1)
+  assert.deepEqual(g.events.at(-1), { type: 'completed', content: rounded })
+})
+
+test('#1600 混合长度乘积保留面积量纲，报数按平方进率换算', () => {
+  const review = photoCalculationReview({ title: '长方形长2米、宽30厘米，求面积。' })
+  for (const calculation of ['2米×30厘米=0.6平方米', '30厘米×2米=6000平方厘米',
+    '2 m × 30 cm = 0.6 m²', '2\\text{米}\\times30\\text{厘米}=6000\\text{平方厘米}',
+    '0.6平方米÷30厘米=2米', '6000平方厘米=0.6平方米', '2米×30厘米=6000平方厘米=0.6平方米']) {
+    assert.equal(review.issue(calculation + '。'), undefined, calculation)
+  }
+  assert.equal(review.issue('2米×30厘米=0.6平方米。结果是6000平方厘米。'), undefined)
+  assert.equal(review.issue('2米×30厘米=0.6平方米>0。结果是6,000平方厘米。'), undefined)
+  assert.ok(review.issue('2米×30厘米=0.6平方米>0。结果是0.6平方厘米。'))
+  assert.equal(review.issue('2 m × 30 cm = 6,000 cm^2。结果是0.6 m²。'), undefined)
+  for (const wrong of ['2米×30厘米=6000平方米', '2米×30厘米=0.6米', '2米×30厘米=6平方厘米',
+    '2米×30厘米=0.6平方米。结果是60平方厘米', '2 m × 30 cm = 6000 m²', '2米+30厘米=2.3平方米']) {
+    assert.ok(review.issue(wrong + '。'), wrong)
+  }
+})
+
+test('#1600 根式中间值精确参与后续运算，不先取近似数', () => {
+  const review = photoCalculationReview({ title: '计算\\sqrt{2}×\\sqrt{2}' })
+  assert.equal(review.issue('\\sqrt{2}×\\sqrt{2}=2。最终答案是2。'), undefined)
+  assert.ok(review.issue('\\sqrt{2}×\\sqrt{2}=3。'))
+  assert.ok(review.issue('1.41×1.41=1.9881。'))
+  const root = photoCalculationReview({ title: '计算√2' })
+  assert.equal(root.issue('√2≈1.41。精确答案是√2。'), undefined)
+  assert.ok(root.issue('√2≈1.41。精确答案是1.41。'))
+  for (const expr of ['√8÷√2=2', '(√3)^2=3', '√2×√3=√6', '-√2×√8=-4', '√2+√2=√8',
+    '√2-√2=0', '√2×√2+3=5', '\\sqrt{1/2}\\times\\sqrt{8}=2', '1<√2<2', '√2×√3≈2.45']) {
+    assert.equal(calculatePhotoExpression(expr)?.valid, true, expr)
+  }
+  for (const expr of ['√2×√2=1.9881', '√2=-√2', '√2×√3≈2.44', '√2=1.41', '-√2>0']) {
+    assert.equal(calculatePhotoExpression(expr)?.valid, false, expr)
+  }
+  for (const expr of ['√(-2)×√(-2)=2', '√2÷0=0', '√2^65=1']) assert.equal(calculatePhotoExpression(expr), undefined, expr)
+})
+
+test('#1600 等式或近似式后面的比较界限不能取代计算结果', () => {
+  const review = photoCalculationReview({ title: '计算2+3' })
+  for (const step of ['2+3=5>0', '0<2+3=5≤10', '2+3=5≠6', '2+3=5>0>-1', '2+3=5>1-1=0']) {
+    assert.equal(review.issue(step + '，所以答案是5。'), undefined, step)
+    assert.ok(review.issue(step + '，所以答案是0。'), step)
+  }
+  assert.ok(review.issue('2+3=5<0，所以答案是5。'))
+  const third = photoCalculationReview({ title: '计算10÷3' })
+  assert.equal(third.issue('10÷3≈3.33<4。答案是3.33。'), undefined)
+  assert.equal(third.issue('10÷3≈3.33<4。精确答案是10/3。'), undefined)
+  assert.ok(third.issue('10÷3≈3.33<4。答案是4。'))
+})
+
+test('#1600 千位分隔仅连接完整数字，不跨越两句独立的算式', () => {
+  const review = photoCalculationReview({ title: '计算1,000+2,000' })
+  assert.equal(review.issue('1,000+2,000=3,000。'), undefined)
+  assert.equal(review.issue('1,000+2,000=3,000。所以答案是3,000。'), undefined)
+  assert.ok(review.issue('1,000+2,000=3,001。'))
+  assert.ok(review.issue('1,000+2,000=3,000。答案是3,001。'))
+  assert.ok(review.issue('1+2=3。'))
+  const many = photoCalculationReview({ title: '核对各步计算' })
+  for (const expr of ['1,234,567.5-1,234,567=0.5', '1+2=3，100+200=300', '1+2=3, 100+200=300', '1,000米=1千米']) {
+    assert.equal(many.issue(expr + '。'), undefined, expr)
+  }
+  assert.ok(many.issue('1+2=3，100+200=301。'))
+})
+
+test('#1600 没有“所以”的末答也不能退回中间价，明确指回折前金额时保留对应步骤', () => {
+  const price = photoCalculationReview({ title: '每支铅笔0.3元，买20支打八折，应付多少元？' })
+  const steps = '20×0.3=6，6×0.8=4.8。'
+  for (const label of ['结果是', '总价是', '合计', '共要付', '总额为', '一共']) {
+    assert.ok(price.issue(steps + label + '6元。'), label)
+    assert.equal(price.issue(steps + label + '4.8元。'), undefined, label)
+  }
+  assert.equal(price.issue('20×0.3=6，原总价是6元。6×0.8=4.8，折后总价是4.8元。'), undefined)
+  assert.equal(price.issue(steps + '折前总价是6元，折后总价是4.8元。'), undefined)
+  assert.equal(price.issue('15+5=20，20×0.3=6，折前总价是6元。6×0.8=4.8。总价是4.8元。'), undefined)
+  assert.ok(price.issue('15+5=20。' + steps + '折前总价是20元。'))
+  assert.ok(price.issue(steps + '折前总价是7元，折后总价是4.8元。'))
+  assert.ok(price.issue(steps + '验算：4.8÷0.8=6。结果是6元。'))
+  const labelled = '两组同学一共买了 $15+5=20$ 支铅笔。\n\n原价总额为 $20\\times0.3=6$ 元；打八折就是按原价的 $80\\%$ 付款，所以\n\n$$6\\times0.8=4.8\\text{（元）}$$\n\n> **结论：** 共要付 $\\boxed{4.8\\text{元}}$。'
+  assert.equal(price.issue(labelled), undefined)
+  assert.ok(price.issue(labelled.replace('0.3=6', '0.3=7')))
+  assert.ok(price.issue(labelled.replace('boxed{4.8', 'boxed{6')))
+  assert.equal(price.issue('20×0.3=6。折后总价为6×0.8=4.8元。'), undefined)
+  assert.ok(price.issue(steps + '结果是20×0.3=6元。'))
+})
+
+test('#1600 三角形的成立条件和本组边长的实际比较分别核对', () => {
+  const review = photoCalculationReview({ title: '三根小棒长3、4、7厘米，能围成三角形吗？' })
+  const proof = '3+4=7，所以不能围成三角形。'
+  const rule = '两短边的和大于第三边时才可以围成三角形。'
+  assert.equal(review.issue(proof + rule), undefined)
+  assert.equal(review.issue(proof + '只有两短边之和大于最长边，才能围成三角形。'), undefined)
+  assert.ok(review.issue('3+4=7。' + rule))
+  assert.ok(review.issue(proof + '两短边的和大于第三边。'))
+  assert.ok(review.issue(proof + rule + '本题两短边的和大于第三边。'))
+  assert.ok(review.issue(proof + '两短边的和等于第三边时才可以围成三角形。'))
+  assert.ok(review.issue(proof.replace('不能', '可以') + rule))
+})
+
+test('#1600 金额标签后可接续上一步列式，但重抄旧式不能代替折后金额', () => {
+  const review = photoCalculationReview({ title: '买20支铅笔每支0.3元，打八折后付多少钱？' })
+  for (const label of ['应付', '折后总价是', '结果是', '需要付']) {
+    const initial = '20×0.3=6元。'
+    assert.equal(review.issue(initial + label + '6×0.8=4.8元。'), undefined, label)
+    assert.equal(review.issue(initial + label + '0.8×6.00=4.8元。'), undefined, label)
+    assert.equal(review.issue(initial + label + '(20×0.3)×0.8=4.8元。'), undefined, label)
+    assert.ok(review.issue(initial + label + '6×0.8=5元。'), label)
+  }
+})
+
+test('#1600 折后报数不能借助旧式自行证明原价', () => {
+  const review = photoCalculationReview({ title: '买20支铅笔每支0.3元，打八折后付多少钱？' })
+  const discounted = '20×0.3=6。6×0.8=4.8。'
+  for (const label of ['折后总价是', '优惠后应付', '应付', '结果是', '需要付']) {
+    assert.ok(review.issue(discounted + label + '20×0.3=6元。'), label)
+    assert.ok(review.issue(discounted + label + '20×0.30=6元。'), label)
+    assert.equal(review.issue(discounted + label + '6×0.8=4.8元。'), undefined, label)
+  }
+})
+
+test('#1600 复合单位先合成完整的量，再核对换算、乘除与末答', () => {
+  const review = photoCalculationReview({ title: '把1小时30分钟换算成分钟。' })
+  for (const [left, right] of [
+    ['1小时30分钟', '90分钟'], ['2米5厘米', '205厘米'], ['2米 5厘米', '2.05米'],
+    ['90分钟', '1小时30分钟'], ['1小时2分钟3秒', '3723秒'], ['2千克50克', '2050克'],
+    ['1米25厘米+2米75厘米', '4米'], ['2米5厘米-1米5厘米', '100厘米'],
+    ['60千米/时×1小时30分钟', '90千米'], ['120千米÷1小时30分钟', '80千米/时'],
+    ['1小时30分钟×60千米/时', '90000米'], ['2 m 5 cm', '205 cm'],
+  ]) {
+    assert.equal(review.issue(left + '=' + right + '。'), undefined, left)
+    assert.ok(review.issue(left + '=9' + right + '。'), left)
+  }
+  assert.equal(review.issue('1小时30分钟=90分钟。所以答案是1小时30分钟。'), undefined)
+  assert.ok(review.issue('1小时30分钟=90分钟。所以答案是1小时3分钟。'))
+  assert.ok(review.issue('1小时30分钟=1.3小时。'))
+  assert.ok(review.issue('2米5厘米=25厘米。'))
+  for (const lengths of ['3厘米 4厘米 7厘米', '30毫米 0.4分米 7厘米']) {
+    const sticks = photoCalculationReview({ title: '小棒长度分别为 ' + lengths + '，能围成三角形吗？' })
+    assert.ok(sticks.issue('3厘米+4厘米=7厘米，所以能围成三角形。'), lengths)
+    assert.equal(sticks.issue('3厘米+4厘米=7厘米，所以不能围成三角形。'), undefined, lengths)
+  }
+})
+
+test('#1600 分问汇总按对应题号核对结果，不能借用另一问或验算的数', () => {
+  const review = photoCalculationReview({ title: '（1）计算2+3；（2）计算4+5。' })
+  const steps = '第一问：2+3=5。第二问：4+5=9。'
+  assert.equal(review.issue(steps + '综上，第一问答案是5，第二问答案是9。'), undefined)
+  assert.equal(review.issue(steps + '综上，第2问答案是9，第1问答案是5。'), undefined)
+  assert.equal(review.issue('（1）2+3=5。（2）4+5=9。第一问得数是5，第二问得数是9。'), undefined)
+  assert.equal(review.issue('第一问：2+3=5。验算：5-3=2。第二问：4+5=9。第一问答案是5，第二问答案是9。'), undefined)
+  assert.ok(review.issue(steps + '第一问答案是9，第二问答案是9。'))
+  assert.ok(review.issue(steps + '第一问答案是9，第二问答案是5。'))
+  assert.ok(review.issue(steps + '第一问答案是5，第二问答案是4。'))
+  const multi = photoCalculationReview({ title: '第一问计算折扣，第二问求和。' })
+  const proof = '第一问：20×0.3=6，6×0.8=4.8。第二问：4+5=9。'
+  assert.equal(multi.issue(proof + '第二问答案是9，第一问答案是4.8元。'), undefined)
+  assert.ok(multi.issue(proof + '第二问答案是9，第一问答案是6元。'))
+})
+
+test('#1600 比例按两边完整比值核对，保留时刻、步骤序号和含未知数的比例', () => {
+  const review = photoCalculationReview({ title: '这些比相等吗？' })
+  for (const separator of [':', '∶', '：', ' : ', ' \\colon ']) {
+    const ratio = (a: string, b: string) => a + separator + b
+    assert.ok(review.issue(ratio('2', '3') + '=' + ratio('3', '4') + '。'), separator)
+    assert.equal(review.issue(ratio('3', '4') + '=' + ratio('6', '8') + '。'), undefined, separator)
+    assert.ok(review.issue(ratio('1', '0') + '=' + ratio('0', '1') + '。'), separator)
+  }
+  assert.equal(review.issue('3:4=6:8=0.75。'), undefined)
+  assert.equal(review.issue('2:3<3:4。'), undefined)
+  assert.ok(review.issue('2:3>3:4。'))
+  assert.equal(review.issue('0.5:1=2:4。'), undefined)
+  assert.equal(review.issue('第一步：3:4=6:8。步骤2：2+3=5。'), undefined)
+  assert.equal(review.issue('从8:30开始，到9:45结束。'), undefined)
+  assert.equal(review.issue('设 2:3=4:x，求 x。'), undefined)
+  assert.ok(review.issue('2:3=4:6。此外 2:3=3:4。'))
+  const answer = photoCalculationReview({ title: '化简比6:8。' })
+  assert.equal(answer.issue('6:8=3:4。答案是3:4。'), undefined)
+  assert.ok(answer.issue('6:8=3:4。答案是3:5。'))
+})
+
+test('#1600 分问括号后的冒号只负责分隔题号，题内比例仍逐式核对', () => {
+  const check = photoCalculationReview({ title: '（1）计算2+3；（2）计算4+5。' })
+  for (const colon of ['：', ':', ' : ']) {
+    const first = '（1）' + colon
+    const second = '（2）' + colon
+    assert.equal(check.issue(first + '2+3=5。' + second + '4+5=9。'), undefined, colon)
+    assert.ok(check.issue(first + '2+3=3.5。' + second + '4+5=5.5。'), colon)
+    assert.equal(check.issue(first + '2+3=5。\n' + second + '4+5=9。第二问答案是9，第一问答案是5。'), undefined, colon)
+  }
+  const ratios = photoCalculationReview({ title: '核对以下两个比例。' })
+  assert.equal(ratios.issue('（1）：3:4=6:8。（2）：1∶2=2∶4。'), undefined)
+  assert.ok(ratios.issue('（1）：2:3=3:4。（2）：1∶2=2∶4。'))
+  assert.equal(ratios.issue('(2+1):4=6:8。'), undefined)
+  assert.ok(ratios.issue('(2+1):4=2:4。'))
+  for (const separator of ['∶', ' ∶ ', ' \\colon ']) {
+    assert.ok(ratios.issue('(2)' + separator + '3=6' + separator + '2。'), separator)
+    assert.equal(ratios.issue('(2)' + separator + '3=4' + separator + '6。'), undefined, separator)
+  }
+})
+
+test('#1600 带单位的分数线和括号按完整的分子、分母和量纲计算', () => {
+  const review = photoCalculationReview({ title: '行驶120千米，用时2小时，求速度并验算。' })
+  for (const [formula, expected] of [
+    ['\\frac{120千米}{2小时}', '60千米/时'], ['(60千米/时)×2小时', '120千米'],
+    ['\\dfrac{120\\text{千米}}{120\\text{分钟}}', '60\\text{千米/时}'],
+    ['\\frac{120\\,\\mathrm{km}}{2\\,\\mathrm{h}}', '60\\,\\mathrm{km/h}'],
+    ['\\left(60\\text{千米/时}\\right)\\times(30分钟)', '30千米'],
+    ['120千米÷(2小时)', '60千米/时'], ['\\tfrac{120千米}{60千米/小时}', '2小时'],
+    ['\\frac{120千米}{(1小时+60分钟)}', '60千米/时'],
+    ['(30千米+90千米)÷2小时', '60千米/时'],
+    ['\\frac{120千米}{\\frac{1}{2}小时}', '240千米/时'],
+    ['(60千米/时)×(1小时30分钟)', '90千米'],
+    ['\\frac{(2米)×30厘米}{2}', '0.3平方米'],
+  ]) {
+    assert.equal(review.issue('$' + formula + '=' + expected + '$。'), undefined, formula)
+    assert.ok(review.issue('$' + formula + '=9' + expected + '$。'), formula)
+  }
+  for (const wrong of [
+    '\\frac{120千米}{2小时}=60千米', '\\frac{2小时}{120千米}=60千米/时',
+    '(60千米/时)×2小时=120米', '(60千米/时)×(2千米/时)=120千米/时',
+    '\\frac{120千米}{0小时}=60千米/时', '\\frac{120千米}{2千米}=60千米',
+    '\\frac{120千米}{1小时+60千米}=60千米/时', '(60千米/时×2小时=120千米',
+  ]) assert.ok(review.issue(wrong), wrong)
+})
+
+test('#1600 不要写成的警示只标记所引的错式，正确讲解和订正仍逐条核对', () => {
+  const review = photoCalculationReview({ title: '计算3+4' })
+  const correct = '3+4=7。注意不要写成“3+4=6”，应当写成“3+4=7”。'
+  assert.equal(review.issue(correct), undefined)
+  for (const warning of ['不要写成', '不应写成', '不能写成', '别写成', '切勿写成', '不要误写为']) {
+    const reply = correct.replace('不要写成', warning)
+    assert.equal(review.issue(reply), undefined, warning)
+    assert.ok(review.issue(reply.replace('应当写成“3+4=7”', '应当写成“3+4=5”')), warning)
+    assert.ok(review.issue(reply + '另有9÷3=4。'), warning)
+  }
+  assert.ok(review.issue('注意不要写成“3+4=6”。'))
+  assert.ok(review.issue('3+4=7。应写成“3+4=6”。'))
+  assert.ok(review.issue('3+4=7。注意不要写成“3+4=6”，两种算法分别写成“3+4=5”和“4+3=7”。'))
+  assert.ok(review.issue('3+4=7。两种算法分别写成“3+4=7”和“4+3=5”。'))
+  assert.equal(review.issue('3+4=7。两种算法分别写成“3+4=7”和“4+3=7”。'), undefined)
+  assert.equal(review.issue('别写成“3+4=6”，应该写成“3+4=7”。'), undefined)
+  assert.ok(review.issue('3+4=7。不要写成“3+4=6”，因此8÷2=5。'))
+  assert.equal(review.issue('不要写成“3+4=6”，应写成“3+4=7”。'), undefined)
+})
+
+test('#1600 数学环境保留每一行的等式，符号推导不当作独立数值', () => {
+  const review = photoCalculationReview({ title: '两盒分别有3个和4个苹果，一共有多少个？' })
+  const env = (body: string, name = 'aligned') => '把两盒数量相加：$$\\begin{' + name + '}' + body + '\\end{' + name + '}$$'
+  assert.ok(review.issue(env('3+4&=6')))
+  assert.equal(review.issue(env('3+4&=7')), undefined)
+  for (const name of ['aligned', 'align*', 'gathered', 'split', 'equation', 'align']) {
+    assert.equal(review.issue(env('3+4 &= 7 \\\\ 7\\times 2 &= 14', name)), undefined, name)
+    assert.ok(review.issue(env('3+4 &= 7 \\\\ 7\\times 2 &= 15', name)), name)
+    assert.ok(review.issue(env('3+4 &= 6 \\\\ 7\\times 2 &= 14', name)), name)
+  }
+  assert.equal(review.issue(env('3+4\\\\ &=7')), undefined)
+  assert.ok(review.issue(env('3+4\\\\ &=6')))
+  assert.equal(review.issue(env('2x+3&=7\\\\x&=2')), undefined)
+  assert.ok(review.issue(env('2x+3&=7\\\\3+4&=6')))
+  assert.ok(review.issue(env('3+4&=6\\\\x&=2')))
+  assert.equal(review.issue(env('3+4&=7\\\\x&=2')), undefined)
+  assert.ok(review.issue(env('3+4&=6\\\\\\frac{4}{2}&=2')))
+  assert.ok(review.issue(env('\\frac{6}{2}+4&=6')))
+  assert.ok(review.issue(env('\\begin{aligned}\n3+4\n&=6\n\\end{aligned}', 'equation')))
+  assert.equal(review.issue(env('\\begin{aligned}\n3+4\n&=7\n\\end{aligned}', 'equation')), undefined)
+})
+
+test('#1600 立方单位和容量按同一体积换算，长宽高不能当作面积或长度', () => {
+  const review = photoCalculationReview({ title: '把1升换算成立方厘米。' })
+  for (const formula of ['1升=1000立方厘米', '1000立方厘米=1升', '1毫升=1立方厘米=1000立方毫米',
+    '1立方分米=1升', '1立方米=1000升', '1m³=1000L', '1cm^3=1mL', '1\\mathrm{dm}^{3}=1L',
+    '2分米×5厘米×10厘米=1升', '1升÷10厘米=100平方厘米', '1立方米=1000000立方厘米。结果是1000升']) {
+    assert.equal(review.issue(formula + '。'), undefined, formula)
+  }
+  for (const wrong of ['1升=100立方厘米', '1立方厘米=1升', '1升=1000平方厘米', '1升=1000厘米',
+    '1m^3=100L', '2分米×5厘米×10厘米=1平方米', '2分米×5厘米×10厘米=10升', '1升=1000立方厘米。结果是1000升']) {
+    assert.ok(review.issue(wrong + '。'), wrong)
+  }
+})
+
+test('#1600 按件单价先识别分母，乘除按对应量词抵消并核对金额', () => {
+  const review = photoCalculationReview({ title: '每本书3元，4本一共多少钱？' })
+  for (const formula of ['3元/本×4本=12元', '4本×3元/本=12元', '12元÷4本=3元/本', '12元÷3元/本=4本',
+    '30角/本×4本=12元', '3元 / 本 × 4本 = 120角', '3\\text{元/本}\\times 4\\text{本}=12\\text{元}',
+    '3支×2元=6元', '3元/本×4本=12元。应付120角', '12元÷3元/本=4本。结果是4本']) {
+    assert.equal(review.issue(formula + '。'), undefined, formula)
+  }
+  for (const wrong of ['3元/本×4本=11元', '3元/本×4支=12元', '3元/本×4本=12本', '3元/本×4本=12元/本',
+    '3元/本×4本=12角', '12元÷4本=3元/支', '12元÷3元/本=4支', '3元/本×4本=12元。应付12角', '12元÷3元/本=4本。结果是4支']) {
+    assert.ok(review.issue(wrong + '。'), wrong)
+  }
+})
+
+test('#1600 题中给出的数量可先复述，不能用它替代应付金额或计算结论', () => {
+  const buy = photoCalculationReview({ title: '买3本书，每本4元，共多少钱？' })
+  const explanation = '一共有3本，每本4元，所以3×4=12元。应付12元。'
+  for (const answer of [explanation, explanation.replace('3本', '3 本书'), explanation.replace('一共有', '一共'),
+    explanation.replace('3×4', '4元/本×3本'), explanation.replace('=12元', '=12'),
+    '一共有3本。每本4元。4×3=12元。', '一共12元。因为3×4=12元。']) {
+    assert.equal(buy.issue(answer), undefined, answer)
+  }
+  for (const wrong of [explanation.replace('3本', '4本'), explanation.replace('3本', '3支'),
+    explanation.replace('应付12', '应付3'), explanation.replace('=12', '=10'), explanation.replace('3×4', '6×2'),
+    '一共有3本，每本4元，应付12元。', '一共有4元，每本4元，所以3×4=12元。', '答：一共有3本。3×4=12元。',
+    '3×4=12元。最后一共有3本。', '应付3本。3×4=12元。']) {
+    assert.ok(buy.issue(wrong), wrong)
+  }
+  assert.ok(photoCalculationReview({ title: '买13本书，每本4元，共多少钱？' }).issue(explanation))
+  assert.ok(buy.issue('一共有3本，每本4元，所以3元/本×4本=12元。应付12元。'))
+  assert.ok(buy.issue('一共有3本，每本4元，所以4本×3=12元。应付12元。'))
+  assert.ok(buy.issue('一共有3本，每本4元，所以3×5=15元。应付15元。'))
+  for (const end of ['12元', '12']) {
+    for (const quantity of ['12本书', '12本', '12支']) {
+      for (const lead of ['，每本4元，所以', '，所以']) {
+        assert.ok(buy.issue('一共有' + quantity + lead + '3×4=' + end + '。应付12元。'), quantity + lead + end)
+      }
+    }
+    for (const lead of ['，每本4元，所以', '，所以']) {
+      assert.equal(buy.issue('一共有3本书' + lead + '3×4=' + end + '。应付12元。'), undefined)
+      assert.ok(buy.issue('一共有3本书' + lead + '3×5=15' + (end === '12' ? '' : '元') + '。应付15元。'))
+    }
+    assert.equal(buy.issue('一共12元，因为3×4=' + end + '。应付12元。'), undefined)
+  }
+  assert.equal(buy.issue('一共有3本书，每本4元，所以4元×3=12元。应付12元。'), undefined)
+  assert.equal(buy.issue('一共有3本书，每本4元，所以3本×4=12元。应付12元。'), undefined)
+  const single = photoCalculationReview({ title: '买1本书，每本4元，共多少钱？' })
+  assert.ok(single.issue('一共有1本，每本4元，所以4元/本×3本=12元。应付12元。'))
+  assert.equal(single.issue('一共有1本，每本4元，所以4元/本×1本=4元。应付4元。'), undefined)
+  const add = photoCalculationReview({ title: '原来有3本书，又买了4本，一共有多少本？' })
+  assert.ok(add.issue('一共有3本，因为3+4=7本。'))
+  assert.ok(add.issue('一共有3本，因为3+4=7。'))
+  assert.equal(add.issue('一共有7本，因为3+4=7本。'), undefined)
+  const length = photoCalculationReview({ title: '绳子长2.5米，每米6元，要付多少元？' })
+  assert.equal(length.issue('一共有2.5米，每米6元。2.5×6=15元。应付15元。'), undefined)
+  assert.ok(length.issue('一共有5米，每米6元。2.5×6=15元。应付15元。'))
+})
+
+test('#1600 带单位的量取平方或立方时，数值和量纲同时乘方', () => {
+  const review = photoCalculationReview({ title: '边长为2米的正方形面积是多少？' })
+  for (const formula of ['(2米)^2=4平方米', '(2米)²=4平方米', '(2米)^{2}=40000平方厘米',
+    '(20厘米)²=0.04平方米', '(1米+50厘米)^2=2.25平方米', '(2米)^3=8立方米',
+    '(2\\,\\mathrm{dm})^{3}=8升', '(20 cm)³=8L', '(2米)^2×3米=12立方米',
+    '(2米)^2÷2米=2米', '2m^2=20000cm²', '2m^3=2000L', '(2米)²=4平方米。结果是40000平方厘米']) {
+    assert.equal(review.issue(formula + '。'), undefined, formula)
+  }
+  for (const wrong of ['(2米)^2=5平方米', '(2米)²=4米', '(2米)^3=8平方米', '(2米)^2=4立方米',
+    '(2米)^2=4平方厘米', '(20cm)³=8000升', '(2米)^{3}=6立方米', '(2米)^2×3米=12平方米',
+    '(2米)^2=4平方米。结果是4米', '(2米)^{2=4平方米']) assert.ok(review.issue(wrong + '。'), wrong)
+})
+
+test('#1600 展示式中省略数值和括号之间的乘号，仍按乘法优先级核算', () => {
+  const review = photoCalculationReview({ title: '计算3×(4+5)' })
+  for (const formula of ['3(4+5)', '3 （4＋5）', '3\\left(4+5\\right)', '(1+2)(4+5)', '3[4+5]']) {
+    assert.equal(review.issue(formula + '=27。答案是27。'), undefined, formula)
+    assert.ok(review.issue(formula + '=26。答案是26。'), formula)
+  }
+  const direct = photoCalculationReview({ title: '计算3(4+5)' })
+  assert.equal(direct.issue('3×(4+5)=27。'), undefined)
+  assert.ok(direct.issue('3×(4+6)=30。'))
+  const check = photoCalculationReview({ title: '核对算式' })
+  assert.equal(check.issue('1+2(3+4)^2=99。'), undefined)
+  assert.ok(check.issue('1+2(3+4)^2=147。'))
+  assert.equal(check.issue('2(3米+4米)=14米。'), undefined)
+  assert.equal(check.issue('2(x+3)=10，x=2。'), undefined)
+  assert.ok(check.issue('2(3+4=14。'))
+  for (const prefix of ['（1）$3(4+5)=27$。（2）', '(1) 3(4+5)=27。\n(2) ', '(1) 3(4+5)=27；(2)']) {
+    assert.ok(check.issue(prefix + '$(2米)^2=8平方米$。'), prefix)
+    assert.equal(check.issue(prefix + '$(2米)^2=4平方米$。'), undefined, prefix)
+    assert.equal(check.issue(prefix + '(3+4)×2=14。'), undefined, prefix)
+    assert.ok(check.issue(prefix + '(3+4)×2=28。'), prefix)
+  }
+  assert.equal(check.issue('$(2)(3+4)=14$。'), undefined)
+  assert.ok(check.issue('$(2)(3+4)=7$。'))
+})
+
+test('#1600 带单位的中文运算词组成完整算式，错值或错单位不放过', () => {
+  const review = photoCalculationReview({ title: '小明有3元，小红有4元，两人共有多少钱？' })
+  for (const [start, right, wrong] of [
+    ['3元加4元等于', '7元', '6元'], ['3个加上4个等于', '7个', '6个'],
+    ['3元减去4角等于', '2.6元', '2元'], ['2米 加 30厘米 等于 ', '2.3米', '2.3厘米'],
+    ['3米乘以4米等于', '12平方米', '12米'], ['60千米/时乘2小时等于', '120千米', '120米'],
+    ['120千米除以2小时等于', '60千米/时', '60千米'], ['2升减1升等于', '1000毫升', '1毫升'],
+    ['3元加4元大于', '6元', '8元'], ['3元加4元不等于', '6元', '7元'],
+    ['3元加4元的和是', '7元', '6元'],
+    ['3元加4元就是', '7元', '6元'], ['3元加4元，等于', '7元', '6元'],
+    ['3元加4元是', '7元', '6元'], ['3元加4元为', '7元', '6元'],
+  ]) {
+    assert.ok(review.issue(start + wrong + '。'), start + wrong)
+    assert.equal(review.issue(start + right + '。'), undefined, start + right)
+  }
+  assert.equal(review.issue('小明有3元，小红有4元。3元加4元等于7元。'), undefined)
+  assert.equal(review.issue('3米是6米的一半。'), undefined)
+  assert.ok(review.issue('3元加4元等于7元。2元加3元等于4元。'))
+})

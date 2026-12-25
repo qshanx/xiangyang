@@ -12,6 +12,7 @@ import type { UploadedWrongQuestionLearningMapStreamEvent } from '../student-upl
 import type { WrongQuestionLatency } from '../wrong-question-latency'
 import { readLearningMapSteps, type LearningMapStep } from '../wrong-question-map-steps'
 import { WrongQuestionAnalysisUnavailableError } from '../wrong-question-ai-errors'
+import { photoCalculationReview } from '../photo-study/photo-calculation-review'
 import { solvePhotoMileageLearningMap } from '../photo-study/photo-mileage-learning-map'
 
 type UploadedImage = { path: string; mimetype: string; buffer?: Buffer }
@@ -131,10 +132,12 @@ export class QuestionCoachingService {
     }
     const reference = this.learningMapReference(row)
     const conversation = await row.readConversation()
-    const completedMap = [...(conversation?.messages || [])].reverse().find(message => message.role === 'assistant' && message.stage === 'guide' && message.status === 'complete' && message.content.trim()
+    const desktop = desktopExplanation(row)
+    const previous = [...(conversation?.messages || [])].reverse().find(message => message.role === 'assistant' && message.stage === 'guide' && message.status === 'complete' && message.content.trim()
       && conversation?.messages.some(request => request.id === message.replyTo && request.role === 'user' && /学习地图/.test(request.content)))
+    const completedMap = previous && desktop && photoCalculationReview(desktop).issue(previous.content) ? undefined : previous
     const sourceImage = !completedMap && row.photoStudyOrigin && row.hasSourceImage ? await this.store.readSourceImage(userId, id, 'coaching-model') : undefined
-    const content = completedMap?.content || await this.coach.learningMap(reference, row.photoStudyOrigin || row.target.kind === 'photo-session', sourceImage, row.target.kind)
+    const content = completedMap?.content || await this.coach.learningMap(reference, row.photoStudyOrigin || row.target.kind === 'photo-session', sourceImage, row.target.kind, !!desktop)
     const next = nextLearningMap(row, state, content)
     if (completedMap) {
       const steps = await this.mapSteps(row, content)
@@ -168,10 +171,11 @@ export class QuestionCoachingService {
       return
     }
     const answerPreview = learningDisplayText(String(row.correctAnswer || '').trim())
-    if (answerPreview) yield { type: 'answer_preview', content: answerPreview }
+    const desktop = desktopExplanation(row)
+    if (answerPreview && !desktop) yield { type: 'answer_preview', content: answerPreview }
     const reference = this.learningMapReference(row)
     const sourceImage = row.photoStudyOrigin && row.hasSourceImage ? await this.store.readSourceImage(userId, id, 'coaching-model') : undefined
-    for await (const event of this.coach.learningMapStream(reference, row.photoStudyOrigin || row.target.kind === 'photo-session', signal, observation?.context, sourceImage, row.target.kind, componentVersion)) {
+    for await (const event of this.coach.learningMapStream(reference, row.photoStudyOrigin || row.target.kind === 'photo-session', signal, observation?.context, sourceImage, row.target.kind, componentVersion, !!desktop)) {
       signal?.throwIfAborted()
       if (event.type === 'first_content') {
         observation?.mark('modelFirstContentMs')
@@ -319,7 +323,7 @@ export class QuestionCoachingService {
       let messages = state.messages
       let modelMessages = readModelMessages(state, row)
       if (entering && ['explain', 'review'].includes(body.viewPhase)) {
-        const reply = (await this.coach.discussLearning({ mode: body.viewPhase, messages: [
+        const reply = (await this.coach.discussLearning({ mode: body.viewPhase, photoQuestion: desktopExplanation(row), messages: [
           ...modelMessages,
           { role: 'user', content: JSON.stringify({ event: 'stage_entered', stage: body.viewPhase, practice: dialoguePracticeForModel(state.dialoguePractice), reflection: state.reflection, instruction: '学生点击进入本阶段，请结合已有学习记录主动发起一个具体问题。' }) },
         ] }, row.photoStudyOrigin || row.target.kind === 'photo-session', row.target.kind)).reply
@@ -347,7 +351,7 @@ export class QuestionCoachingService {
       const discussionMessages: CoachingModelMessage[] = [{ role: 'user', content: JSON.stringify({ learnerGrade: row.user?.studentProfile?.grade?.name || null, viewingStage: state.viewPhase || state.phase }) }, ...modelMessages]
       if (stream) {
         stream.observation?.mark('contextReadyMs')
-        for await (const chunk of this.coach.discussLearningStream({ mode: state.viewPhase || next, messages: discussionMessages,
+        for await (const chunk of this.coach.discussLearningStream({ mode: state.viewPhase || next, photoQuestion: desktopExplanation(row), messages: discussionMessages,
           observation: stream.observation?.context, targetKind: row.target.kind }, stream.signal, row.photoStudyOrigin || row.target.kind === 'photo-session')) {
           stream.signal.throwIfAborted()
           stream.observation?.mark('firstDeltaMs')
@@ -356,7 +360,7 @@ export class QuestionCoachingService {
         }
         reply = learningDisplayText(reply.trim())
         if (!reply) throw new ServiceUnavailableException('回复不完整，请重试')
-      } else reply = (await this.coach.discussLearning({ mode: state.viewPhase || next, messages: discussionMessages }, row.photoStudyOrigin || row.target.kind === 'photo-session', row.target.kind)).reply
+      } else reply = (await this.coach.discussLearning({ mode: state.viewPhase || next, photoQuestion: desktopExplanation(row), messages: discussionMessages }, row.photoStudyOrigin || row.target.kind === 'photo-session', row.target.kind)).reply
       modelMessages.push({ role: 'assistant', content: reply })
     } else reply = body.action === 'explain' ? '试着用自己的话解释这道题的关键理由。前面已经讲清的不用重说；也可以直接进入变式练习。'
       : body.action === 'practice' ? '你选择进入变式练习。先独立做一道，答对就结束本轮；这次切换不代表复述通过或长期掌握。' : '可以对照学习地图，告诉我还有哪里不清楚。'
@@ -708,6 +712,10 @@ export function readModelMessages(state: CoachingState, row: any): CoachingModel
     return [source, ...messages.slice(1).filter(item => !isStalePhotoMap(row, state) || item.role !== 'assistant' || learningDisplayText(item.content) !== learningDisplayText(state.learningMap!.content))]
   }
   return state.learningMap?.content && !isStalePhotoMap(row, state) ? [source, { role: 'assistant', content: state.learningMap.content }] : [source]
+}
+
+function desktopExplanation(row: CoachingContext) {
+  if (row.desktopPhotoSolve && row.target.kind === 'photo-session') return { title: row.question.title, originalAnswer: row.userAnswer }
 }
 
 function checkedPhotoMileageMap(row: CoachingContext): string | undefined {
