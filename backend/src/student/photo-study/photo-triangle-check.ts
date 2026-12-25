@@ -87,7 +87,7 @@ function matchesComparison(claim: NumericClaim, { sides: [a, b, c], relation }: 
 export function triangleVerdicts(text: string, claims: NumericClaim[], cases: Comparison[], requireAll: boolean) {
   if (!cases.length) return true
   const anchors = claims.flatMap(claim => cases.filter(c => matchesComparison(claim, c)).map(c => ({ claim, c })))
-  const verdict = /(不可能|不能够|不能|不可以|无法|没法|不一定能|未必能|可能会?|也许能|可以|能够|能|可)(?:围|拼|组|摆|构|搭|形)(?:成|出)(?:(?:一?个)?三角形|(?=[了的。;，,\s！!]|$))|(?:围|拼|组|摆|构|搭)不成(?:一?个)?(?:三角形)?/g
+  const verdict = /(不可能|不能够|不能|不可以|无法|没法|可能会?|可以|能够|能|可)(?:围|拼|组|摆|构|搭|形)(?:成|出)(?:(?:一?个)?三角形|(?=[了的。;，,\s！!]|$))|(?:围|拼|组|摆|构|搭)不成(?:一?个)?(?:三角形)?/g
   const explained = new Set<Comparison>()
   for (const conclusion of text.matchAll(verdict)) {
     const prefix = text.slice(Math.max(0, conclusion.index - 72), conclusion.index)
@@ -96,7 +96,9 @@ export function triangleVerdicts(text: string, claims: NumericClaim[], cases: Co
     // A summary may return to an earlier question. Bind an explicit label
     // before falling back to the most recent complete comparison.
     const anchor = anchors.filter(a => a.claim.end <= conclusion.index).at(-1)
-    if (/^(不一定能|未必能|可能会?|也许能)$/.test(conclusion[1])) return false
+    if (/^可能会?$/.test(conclusion[1]) || /(?:不一定|未必|可能|也许|不能确定|难以判断|无法确定)\s*(?:会|就)?\s*$/.test(prefix)) return false
+    const negated = /(?:并非|不是|并不)\s*$/.test(prefix)
+    const positive = /^(能|能够|可|可以)$/.test(conclusion[1]) !== negated
     const clause = text.slice(Math.max(anchor?.claim.end || 0, conclusion.index - 90), conclusion.index).split(/[。;!?\n]/).at(-1)!
     const number = [...clause.matchAll(/第\s*([一二三四五六七八1-8])\s*(?:问|组)/g)].at(-1)?.[1]
     const index = number && (Number(number) || '一二三四五六七八'.indexOf(number) + 1)
@@ -106,7 +108,7 @@ export function triangleVerdicts(text: string, claims: NumericClaim[], cases: Co
     const matching = named.map(m => cases.filter(c => c.sides.includes(Number(m[1])))).filter(matches => matches.length === 1).at(-1)
     const original = /原(?:先|来|本|题|有|三根|三条|条件|小棒|长度)/.test(clause)
     const expected = matching?.[0] ?? (index ? cases[index - 1] : original ? cases[0] : anchor?.c || anchors[0]?.c)
-    if (!expected || /^(能|能够|可|可以)$/.test(conclusion[1]) !== expected.possible) return false
+    if (!expected || positive !== expected.possible) return false
     if (!anchors.some(a => a.c === expected)) return false
     explained.add(expected)
   }

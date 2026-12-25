@@ -9,9 +9,15 @@ const units: Record<string, [dimension: string, factor: number]> = {
   升: ['volume', 1000], 毫升: ['volume', 1], L: ['volume', 1000], mL: ['volume', 1],
   '千米/时': ['speed', 5], '千米/小时': ['speed', 5], 'km/h': ['speed', 5], '米/秒': ['speed', 18], 'm/s': ['speed', 18],
 }
-const unit = Object.keys(units).sort((a, b) => b.length - a.length).join('|')
+// Counters can label every operand. Do not consume the start of prose
+// like “本身不成立” as the unit of a preceding expression.
+const counters = '个支只本张人件辆盒袋瓶根块台棵颗枚条套份箱包把朵粒间名次双杯桶盘'
+const unit = Object.keys(units).sort((a, b) => b.length - a.length).join('|') + '|[' + counters + '](?![一-龥])'
+for (const word of counters) units[word] = ['count', 1]
 const parenthesizedUnit = new RegExp('\\(\\s*(' + unit + ')\\s*\\)', 'g')
 const measurement = new RegExp('(' + unit + ')(?![A-Za-z])', 'g')
+const explicitResultUnit = new RegExp('(' + unit + ')$')
+const initialUnit = new RegExp('^[ \\t]*(' + unit + ')(?![A-Za-z])')
 const relation = /[=<>≤≥≠≈]|\\(?:[lg]eq?|neq?|[lg]t|approx)\b/
 const operation = /[+\-−*×·⋅∙÷/^²³√%]|\\(?:[dt]?frac|sqrt|times|cdot|div)/
 const numericRun = new RegExp(String.raw`(?:[0-9.\t =<>≤≥!≠≈+\-−*×·⋅∙÷/^²³√%()[\]{}]|\\(?:[dt]?frac|sqrt|times|cdot|div|[lg]eq?|neq?|[lg]t|approx|%)|(?:${unit})(?![a-zA-Z]))+`, 'g')
@@ -39,6 +45,9 @@ export function numericText(text: string) {
 // A trailing display unit applies to the full expression. Convert individually
 // labelled measures to the same scale before comparing, never just strip two different units.
 function normalizeUnits(expression: string) {
+  if (/[×·⋅∙*÷/]|\\(?:times|cdot|div)/.test(expression)) {
+    expression = expression.replace(measurement, name => units[name][0] === 'count' ? '' : name)
+  }
   const matches = [...expression.matchAll(measurement)]
   if (!matches.length) return expression
   const [dimension, scale] = units[matches[0][0]]
@@ -52,6 +61,23 @@ export type NumericClaim = {
   start: number; end: number; expression: string
   result: ReturnType<typeof calculatePhotoExpression>
   attributed: boolean
+  resultUnit?: string
+}
+
+export function reportedUnit(after: string) {
+  return initialUnit.exec(after)?.[1]
+}
+
+// Both the calculation and the reported answer must specify a unit before
+// applying a conversion. No inference from a unit elsewhere in the question.
+export function agreesWithResult(claim: NumericClaim, value: string, label?: string) {
+  const answer = claim.result!.values.at(-1)!
+  const from = claim.resultUnit && units[claim.resultUnit]
+  const to = label && units[label]
+  if (from && to && from[0] !== to[0]) return false
+  const left = from && to ? from[1] : 1
+  const right = from && to ? to[1] : 1
+  return calculatePhotoExpression('(' + answer + ')*' + left + '=(' + value + ')*' + right)?.valid === true
 }
 
 // Do not suppress the entire line containing a quotation. A second expression
@@ -86,7 +112,8 @@ export function numericClaims(text: string, source = ''): NumericClaim[] {
     const expression = normalizeUnits(raw)
     const result = expression ? calculatePhotoExpression(expression) : undefined
     if (!result && !relation.test(raw)) continue
-    claims.push({ start, end, expression: expression || raw, result, attributed: attributedError(before, after, raw, source) })
+    claims.push({ start, end, expression: expression || raw, result, resultUnit: explicitResultUnit.exec(raw)?.[1],
+      attributed: attributedError(before, after, raw, source) })
     if (claims.length > 128) break
   }
   return claims

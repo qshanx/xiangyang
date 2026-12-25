@@ -1,5 +1,5 @@
 import { calculatePhotoExpression } from './photo-calculator'
-import { numericClaims, numericText, type NumericClaim } from './photo-numeric-claims'
+import { agreesWithResult, numericClaims, numericText, reportedUnit, type NumericClaim } from './photo-numeric-claims'
 import { triangleChecks, triangleVerdicts } from './photo-triangle-check'
 
 export type PhotoExplanationSource = { title: string; originalAnswer?: string }
@@ -22,14 +22,16 @@ function missingOrConflictingResult(text: string, claims: NumericClaim[], direct
     const index = found.index + found[0].lastIndexOf(found[1])
     if (claims.some(c => c.start <= index && c.end > index)) continue
     const after = text.slice(index + found[1].length)
-    if (/^\s*(?:[a-zA-Z]|[+\-*/×÷^=]|[²³]|[:：,、]\d|[项种问道步组个]?解|个(?:方法|步骤|条件|问题|选项))/.test(after)) continue
+    const label = reportedUnit(after)
+    if (!label && /^\s*(?:[a-zA-Z]|[+\-*/×÷^=]|[²³]|[:：,、]\d|[项种问道步组个]?解|个(?:方法|步骤|条件|问题|选项))/.test(after)) continue
     const prefix = text.slice(Math.max(0, found.index - 16), found.index)
     if (/(?:原题|你写的|你的|错误|假设|如果|把|已知)[^。;]*$/.test(prefix)) continue
     // A final answer cannot be justified by a matching intermediate value.
     const final = /(?:所以|因此|最终|最后|故)\s*[, ]*$/.test(prefix) || /^(?:答|得数|计算结果|应付|需要付)/.test(found[0])
     const prior = answers.filter(c => c.end <= index).at(-1)
-    const candidates = direct ? [direct] : final && prior ? [prior.result!.values.at(-1)!] : values
-    if (!candidates.some(v => calculatePhotoExpression('(' + v + ')=' + found[1])?.valid)) return true
+    const candidates = final && prior ? [prior] : answers
+    if (direct && !calculatePhotoExpression('(' + direct + ')=' + found[1])?.valid) return true
+    if (!candidates.some(c => agreesWithResult(c, found[1], label))) return true
   }
   return false
 }

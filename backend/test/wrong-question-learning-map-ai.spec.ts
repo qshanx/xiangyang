@@ -1138,3 +1138,41 @@ test('#1591 应用题报出的总量和余量须与实际核算结果一致', ()
     assert.ok(check.issue(statement.replace(/\d+(?:\.\d+)?(?=(?:厘米|元|千米)。)/, '999')), statement)
   }
 })
+
+test('#1591 不把被否定或未确定的肯定句当作换边结论', () => {
+  const check = photoCalculationReview({ title: stickProblem })
+  for (const tentative of ['不一定可以', '并非可以', '未必能够', '不一定能够', '可能可以', '不能确定能', '不一定不能']) {
+    assert.ok(check.issue(stickSolution.replace('可以围成', tentative + '围成')), tentative)
+  }
+  assert.equal(check.issue(stickSolution.replace('不能围成', '并非可以围成')), undefined)
+})
+
+test('#1591 逐项带单位的加减同样经过数值工具，不能借量词跳过一条错式', () => {
+  const check = photoCalculationReview({ title: '红笔和蓝笔分别有3支、4支，共有多少支？' })
+  for (const label of ['支', '只', '盒', '个', '本', '瓶', '张', '人', '件', '辆']) {
+    const equation = '3' + label + '+4' + label + '=7' + label
+    assert.equal(check.issue(equation + '。'), undefined, label)
+    assert.ok(check.issue(equation.replace('=7', '=6') + '。'), label)
+    assert.ok(check.issue('3+4=7。' + equation.replace('=7', '=6') + '。'), label)
+  }
+  assert.equal(check.issue('3支×2元=6元。'), undefined)
+  assert.ok(check.issue('3支×2元=9元。'))
+  assert.equal(check.issue('你写的“3支+4支=6支”不对。3支+4支=7支。'), undefined)
+})
+
+test('#1591 报数按等式结果的量纲和进率核对，等值换算不误拦', () => {
+  const review = photoCalculationReview({ title: '用统一的单位核对结果。' })
+  for (const [formula, same, equivalent, mismatch] of [
+    ['200厘米-40厘米=160厘米', '160厘米', '1.6米', '160米'],
+    ['2米-40厘米=160厘米', '160厘米', '1.6 m', '160m'],
+    ['2千克+500克=2500克', '2500克', '2.5千克', '2500千克'],
+    ['2小时-30分钟=90分钟', '90分钟', '1.5小时', '90秒'],
+    ['3元+7元=10元', '10元', '100角', '10千克'],
+  ]) {
+    const step = formula + '，最后还剩'
+    assert.ok(review.issue(step + mismatch + '。'), step + mismatch)
+    assert.equal(review.issue(step + same + '。'), undefined, step + same)
+    assert.equal(review.issue(step + equivalent + '。'), undefined, step + equivalent)
+  }
+  assert.equal(review.issue('200-40=160，最后还剩160厘米。'), undefined)
+})
