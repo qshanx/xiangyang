@@ -27,6 +27,14 @@ for (const word of counters) {
   units[word] = ['count', 1]
   for (const money of ['元', '角', '分钱']) units[money + '/' + word] = ['price/' + word, units[money][1]]
 }
+// A counter followed immediately by a spoken operator is still a unit,
+// even though the next character belongs to the same Chinese sentence.
+const spoken = new RegExp('([\\d)\\]}](?:[ \\t]*(?:' + unit + '|[' + counters + ']))?)[ \\t]*(?:,[ \\t]*(?=等于|约等于|得))?'
+  + '(加上?|减去?|乘以?|除以|不等于|大于等于|小于等于|大于|小于|等于|约等于|得(?:到)?|的(?:和|差|积|商|结果)(?:为|是))[ \\t]*(?=[+\\-]?\\d)', 'g')
+// “是” and “为” alone also connect prose, e.g. 3米是6米的一半.
+// Require an arithmetic operation before treating them as a measured result.
+const spokenResult = new RegExp('([+\\-−*×·⋅∙÷/][ \\t]*' + String.raw`(?:\d+(?:\.\d+)?|\.\d+)[ \t]*`
+  + '(?:' + unit + '|[' + counters + ']))[ \\t]*,?[ \\t]*(?:结果|得数|和|差|积|商)?(?:就是|为|是)[ \\t]*(?=[+\\-]?\\d)', 'g')
 const parenthesizedUnit = new RegExp('\\(\\s*(' + unit + ')\\s*\\)', 'g')
 const measurement = new RegExp('(?<![a-zA-Z])(' + unit + ')(?![A-Za-z])', 'g')
 const explicitResultUnit = new RegExp('(' + unit + ')$')
@@ -110,8 +118,12 @@ export function numericText(text: string) {
     .replace(/\(([^()\n]+)\)/g, (whole, inner) =>
       relation.test(inner) || /^\p{Script=Han}{1,5}$/u.test(inner) ? ' ' + inner + ' ' : whole)
     .replace(/(?<=\d)[ \t]*[, ]?(?:结果|得数|和|差|积|商)?(?:就是|等于|为|是)[ \t]*(?=[+\-]?\d)/g, '=')
-    .replace(/(?<=\d|[)）])[ \t]*(加上?|减去?|乘以?|除以|不等于|大于等于|小于等于|大于|小于|等于|约等于|得(?:到)?|的(?:和|差|积|商|结果)(?:为|是))[ \t]*(?=[+\-]?\d)/g,
-      word => ({ 加: '+', 减: '-', 乘: '×', 除: '÷', 不: '≠', 约: '≈', 大: word.includes('等') ? '≥' : '>', 小: word.includes('等') ? '≤' : '<' }[word.trim()[0]] || '='))
+    .replace(spoken, (_, operand, word: string) => operand +
+      ({ 加: '+', 减: '-', 乘: '×', 除: '÷', 不: '≠', 约: '≈', 大: word.includes('等') ? '≥' : '>', 小: word.includes('等') ? '≤' : '<' }[word[0]] || '='))
+    .replace(spokenResult, '$1=')
+    // Normalize adjacency only for displayed math, after parenthesized
+    // units and explanations. The calculator still consumes strict input.
+    .replace(/(?<=[\d)\]²³%])[ \t]*(?=[(\[])/g, '×')
 }
 
 // Use eighteenth-millimetres and seconds so both km/h and m/s have exact
@@ -179,10 +191,25 @@ function measuredExpression(input: string) {
       const arg = factor()
       return arg && { ...arg, expression: '(' + token + arg.expression + ')' }
     }
-    if (!value || !units[tokens[pos]]) return value
-    const measure = productMeasure(tokens[pos++])
-    if (!measure || Object.keys(value.powers).length) return
-    return { powers: measure.powers, expression: '(' + value.expression + '×' + measure.factor + ')' }
+    if (!value) return
+    if (units[tokens[pos]]) {
+      const measure = productMeasure(tokens[pos++])
+      if (!measure || Object.keys(value.powers).length) return
+      value = { powers: measure.powers, expression: '(' + value.expression + '×' + measure.factor + ')' }
+    }
+    const suffix = tokens[pos]
+    if (suffix !== '^' && suffix !== '²' && suffix !== '³') return value
+    pos++
+    let exponent = suffix === '²' ? '2' : '3'
+    if (suffix === '^') {
+      const grouped = tokens[pos] === '{'
+      if (grouped) pos++
+      exponent = tokens[pos++]
+      if (exponent !== '2' && exponent !== '3' || grouped && tokens[pos++] !== '}') return
+    }
+    const powers: Powers = {}
+    for (const [key, power] of Object.entries(value.powers)) powers[key] = power * Number(exponent)
+    return { powers, expression: '(' + value.expression + ')^' + exponent }
   }
 
   function parse(min: number): Quantity | undefined {
@@ -256,7 +283,8 @@ function normalizeUnits(expression: string) {
     const divided = /\\[dt]?frac\s*\{/.test(expression) && /\}\s*\{/.test(between)
     return (product.test(between) || divided) && !relation.test(between) && !/[+\-−]/.test(between)
   })
-  if (measuredProduct || matches.some(m => units[m[0]][0] !== dimension)) {
+  const measuredPower = matches.some(m => /^\s*[)\]}]*\s*[\^²³]/.test(expression.slice(m.index + m[0].length)))
+  if (measuredPower || measuredProduct || matches.some(m => units[m[0]][0] !== dimension)) {
     return result ? normalizeProduct(expression, result) : undefined
   }
   if (matches.every(m => units[m[0]][1] === scale)) return expression.replace(measurement, '')

@@ -1726,3 +1726,53 @@ test('#1600 题中给出的数量可先复述，不能用它替代应付金额�
   assert.equal(length.issue('一共有2.5米，每米6元。2.5×6=15元。应付15元。'), undefined)
   assert.ok(length.issue('一共有5米，每米6元。2.5×6=15元。应付15元。'))
 })
+
+test('#1600 带单位的量取平方或立方时，数值和量纲同时乘方', () => {
+  const review = photoCalculationReview({ title: '边长为2米的正方形面积是多少？' })
+  for (const formula of ['(2米)^2=4平方米', '(2米)²=4平方米', '(2米)^{2}=40000平方厘米',
+    '(20厘米)²=0.04平方米', '(1米+50厘米)^2=2.25平方米', '(2米)^3=8立方米',
+    '(2\\,\\mathrm{dm})^{3}=8升', '(20 cm)³=8L', '(2米)^2×3米=12立方米',
+    '(2米)^2÷2米=2米', '2m^2=20000cm²', '2m^3=2000L', '(2米)²=4平方米。结果是40000平方厘米']) {
+    assert.equal(review.issue(formula + '。'), undefined, formula)
+  }
+  for (const wrong of ['(2米)^2=5平方米', '(2米)²=4米', '(2米)^3=8平方米', '(2米)^2=4立方米',
+    '(2米)^2=4平方厘米', '(20cm)³=8000升', '(2米)^{3}=6立方米', '(2米)^2×3米=12平方米',
+    '(2米)^2=4平方米。结果是4米', '(2米)^{2=4平方米']) assert.ok(review.issue(wrong + '。'), wrong)
+})
+
+test('#1600 展示式中省略数值和括号之间的乘号，仍按乘法优先级核算', () => {
+  const review = photoCalculationReview({ title: '计算3×(4+5)' })
+  for (const formula of ['3(4+5)', '3 （4＋5）', '3\\left(4+5\\right)', '(1+2)(4+5)', '3[4+5]']) {
+    assert.equal(review.issue(formula + '=27。答案是27。'), undefined, formula)
+    assert.ok(review.issue(formula + '=26。答案是26。'), formula)
+  }
+  const direct = photoCalculationReview({ title: '计算3(4+5)' })
+  assert.equal(direct.issue('3×(4+5)=27。'), undefined)
+  assert.ok(direct.issue('3×(4+6)=30。'))
+  const check = photoCalculationReview({ title: '核对算式' })
+  assert.equal(check.issue('1+2(3+4)^2=99。'), undefined)
+  assert.ok(check.issue('1+2(3+4)^2=147。'))
+  assert.equal(check.issue('2(3米+4米)=14米。'), undefined)
+  assert.equal(check.issue('2(x+3)=10，x=2。'), undefined)
+  assert.ok(check.issue('2(3+4=14。'))
+})
+
+test('#1600 带单位的中文运算词组成完整算式，错值或错单位不放过', () => {
+  const review = photoCalculationReview({ title: '小明有3元，小红有4元，两人共有多少钱？' })
+  for (const [start, right, wrong] of [
+    ['3元加4元等于', '7元', '6元'], ['3个加上4个等于', '7个', '6个'],
+    ['3元减去4角等于', '2.6元', '2元'], ['2米 加 30厘米 等于 ', '2.3米', '2.3厘米'],
+    ['3米乘以4米等于', '12平方米', '12米'], ['60千米/时乘2小时等于', '120千米', '120米'],
+    ['120千米除以2小时等于', '60千米/时', '60千米'], ['2升减1升等于', '1000毫升', '1毫升'],
+    ['3元加4元大于', '6元', '8元'], ['3元加4元不等于', '6元', '7元'],
+    ['3元加4元的和是', '7元', '6元'],
+    ['3元加4元就是', '7元', '6元'], ['3元加4元，等于', '7元', '6元'],
+    ['3元加4元是', '7元', '6元'], ['3元加4元为', '7元', '6元'],
+  ]) {
+    assert.ok(review.issue(start + wrong + '。'), start + wrong)
+    assert.equal(review.issue(start + right + '。'), undefined, start + right)
+  }
+  assert.equal(review.issue('小明有3元，小红有4元。3元加4元等于7元。'), undefined)
+  assert.equal(review.issue('3米是6米的一半。'), undefined)
+  assert.ok(review.issue('3元加4元等于7元。2元加3元等于4元。'))
+})
