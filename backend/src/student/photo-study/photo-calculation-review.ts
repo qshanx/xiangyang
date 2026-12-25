@@ -1,5 +1,5 @@
 import { calculatePhotoExpression } from './photo-calculator'
-import { agreesWithResult, numericClaims, numericText, reportedUnit, type NumericClaim } from './photo-numeric-claims'
+import { agreesWithResult, numericClaims, numericText, reportedNumber, type NumericClaim } from './photo-numeric-claims'
 import { triangleChecks, triangleVerdicts } from './photo-triangle-check'
 
 export type PhotoExplanationSource = { title: string; originalAnswer?: string }
@@ -24,16 +24,19 @@ function missingOrConflictingResult(text: string, claims: NumericClaim[], direct
       || verifying && /^[,、:\s]*(?:或|再|以及|和)?$/.test(lead)
     return !verifying
   })
-  const values = solutions.map(c => c.result!.values.at(-1)!)
-  if (direct && !values.some(v => calculatePhotoExpression('(' + direct + ')=(' + v + ')')?.valid)) return true
+  // Both values use the calculator's canonical fraction representation.
+  // An approximation proves the rounded value only for its verified input.
+  const solves = (claim: NumericClaim) => {
+    const { operators, values } = claim.result!
+    return !direct || (operators.at(-1) === '≈' ? values.at(-2) : values.at(-1)) === direct
+  }
+  if (direct && !solutions.some(solves)) return true
   if (!answers.length && /^[+−\-]?\d+(?:\.\d+)?%?\s*(?:毫米|厘米|米|千米|秒|分钟|小时|克|千克|元|角|个|支|本|升|毫升)?[。.!]?\s*$/u.test(text.trim())) return true
-  const result = /(?:合计|总计|一共|总价|总额|应付|需要付|共(?:需|要)?(?:支付|付|花)|还剩|剩下|(?:能|可)(?:行驶|走)|计算结果|计算得|算出|算得|得数|答案|结果|答[：:])(?:约为|是|为|得到|有|共|[: ])*\s*([+−\-]?\d+(?:\.\d+)?%?)(?![\d.])/g
+  const result = /(?:合计|总计|一共|总价|总额|应付|需要付|共(?:需|要)?(?:支付|付|花)|还剩|剩下|(?:能|可)(?:行驶|走)|计算结果|计算得|算出|算得|得数|答案|结果|答[：:])(?:约等于|约为|约是|是|为|得到|有|共|[: ])*\s*/g
   for (const found of text.matchAll(result)) {
-    const index = found.index + found[0].lastIndexOf(found[1])
-    if (claims.some(c => c.start <= index && c.end > index)) continue
-    const after = text.slice(index + found[1].length)
-    const label = reportedUnit(after)
-    if (!label && /^\s*(?:[a-zA-Z]|[+\-*/×÷^=]|[²³]|[:：,、]\d|[项种问道步组个]?解|个(?:方法|步骤|条件|问题|选项))/.test(after)) continue
+    const index = found.index + found[0].length
+    const report = reportedNumber(text.slice(index), claims.find(c => c.start === index))
+    if (!report) continue
     const prefix = text.slice(Math.max(0, found.index - 16), found.index)
     if (/(?:原题|你写的|你的|错误|假设|如果|把|已知)[^。;]*$/.test(prefix)) continue
     // A final answer cannot be justified by a matching intermediate value.
@@ -44,8 +47,7 @@ function missingOrConflictingResult(text: string, claims: NumericClaim[], direct
     const eligible = verification ? answers : solutions
     const prior = eligible.filter(c => c.end <= index).at(-1)
     const candidates = (final || verification) && prior ? [prior] : eligible
-    if (direct && !verification && !calculatePhotoExpression('(' + direct + ')=' + found[1])?.valid) return true
-    if (!candidates.some(c => agreesWithResult(c, found[1], label))) return true
+    if (!candidates.some(c => (verification || solves(c)) && agreesWithResult(c, report, found[0].includes('约')))) return true
   }
   return false
 }

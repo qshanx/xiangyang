@@ -1333,3 +1333,57 @@ test('#1600 同一句同时换两根要合并条件，备选试验仍各自从�
   assert.match(separate.instruction, /"sides":\[4,5,10\]/)
   assert.match(separate.instruction, /"sides":\[4,7,10\]/)
 })
+
+test('#1600 末答按完整的分数或算式复算，不能把分子当作答案或漏掉 LaTeX', () => {
+  const check = photoCalculationReview({ title: '计算1+1' })
+  for (const [wrong, right] of [
+    ['3/2', '4/2'], ['$\\frac{3}{2}$', '$\\frac{6}{3}$'], ['2/3', '2/1'],
+    ['(2+4)÷2', '(2+4)÷3'], ['3-2', '3-1'], ['\\sqrt{9}', '\\sqrt{4}'],
+    ['\\dfrac32', '\\dfrac42'], ['3/2=1.5', '4/2=2'], ['1/0', '1+1'],
+  ]) {
+    assert.ok(check.issue('1+1=2。最终答案是' + wrong + '。'), wrong)
+    assert.equal(check.issue('1+1=2。最终答案是' + right + '。'), undefined, right)
+  }
+  const length = photoCalculationReview({ title: '绳子原长两米，剪去半米还剩多少？' })
+  const calculation = '2米-50厘米=150厘米。验算：150厘米+50厘米=200厘米。'
+  assert.equal(length.issue(calculation + '所以还剩 $\\frac{3}{2}$ 米。'), undefined)
+  assert.ok(length.issue(calculation + '所以还剩 $\\frac{3}{2}$ 厘米。'))
+  assert.ok(length.issue(calculation + '所以还剩 4/2 米。'))
+  assert.equal(length.issue('你写的答案是3/2米，需要先统一单位。' + calculation), undefined)
+})
+
+test('#1600 直接计算保留已验证的近似关系和书写精度，精确等号仍严格核算', () => {
+  for (const [expr, rounded, wrong] of [
+    ['10÷3', '3.33', '3.34'], ['10÷3', '3.3', '3.30'], ['-2÷3', '-0.67', '-0.66'],
+    ['1÷8', '0.13', '0.12'], ['1÷3', '33.3%', '33.30%'], ['1÷6', '0.17', '0.16'],
+  ]) {
+    const check = photoCalculationReview({ title: '计算' + expr })
+    const valid = expr + '≈' + rounded + '。'
+    assert.equal(check.issue(valid), undefined, valid)
+    assert.equal(check.issue(valid + '最终答案是' + rounded + '。'), undefined, valid)
+    assert.equal(check.issue(valid + '所以结果约为' + rounded + '。'), undefined, valid)
+    assert.ok(check.issue(expr + '≈' + wrong + '。'), wrong)
+    assert.ok(check.issue(expr + '=' + rounded + '。'), valid)
+    assert.ok(check.issue(valid + '最终答案约为' + wrong + '。'), wrong)
+  }
+  const check = photoCalculationReview({ title: '计算10÷3' })
+  assert.equal(check.issue('10÷3=10/3，最后结果约为3.33。'), undefined)
+  assert.equal(check.issue('10÷3=10/3\\approx 3.33。验算：3×3.33=9.99。答案是3.33。'), undefined)
+  assert.ok(check.issue('3.331≈3.33。'))
+  assert.ok(check.issue('10÷3≈3.33。最后答案是3.34。'))
+})
+
+test('#1600 电脑端讲解只把纠正后的分数和核对过的近似值交给展示和保存', async () => {
+  const revised = '1+1=2。最终答案是 $\\frac{4}{2}$。'
+  const f = officialPhotoMap(i => i === 1 ? photoReply('1+1=2。最终答案是 $\\frac{3}{2}$。')
+    : Response.json({ choices: [{ message: { content: revised } }] }))
+  await desktopMap(f, '计算1+1')
+  assert.equal(f.calls.length, 2)
+  assert.equal(f.events.filter(e => e.type === 'delta').map(e => e.content).join(''), revised)
+  assert.deepEqual(f.events.at(-1), { type: 'completed', content: revised })
+  const rounded = '10÷3≈3.33。所以答案约为3.33。'
+  const g = officialPhotoMap(() => photoReply(rounded))
+  await desktopMap(g, '计算10÷3')
+  assert.equal(g.calls.length, 1)
+  assert.deepEqual(g.events.at(-1), { type: 'completed', content: rounded })
+})

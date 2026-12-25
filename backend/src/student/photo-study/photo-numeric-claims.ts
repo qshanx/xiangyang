@@ -124,20 +124,39 @@ export type NumericClaim = {
   normalizedUnit?: string
 }
 
-export function reportedUnit(after: string) {
-  return initialUnit.exec(after)?.[1]
+const answerRun = new RegExp('^' + numericRun.source)
+type ReportedNumber = { value?: string; label?: string }
+
+// Use the whole expression after an answer label, including a fraction bar
+// or a LaTeX command. A bare decimal retains its written rounding precision.
+export function reportedNumber(text: string, claim?: NumericClaim): ReportedNumber | undefined {
+  if (claim?.attributed) return
+  const raw = answerRun.exec(text)?.[0].trimEnd().replace(/[.!]+$/, '').trimEnd()
+  if (!raw || !/\d/.test(raw) || /^[a-zA-Z]/.test(raw)) return
+  const label = explicitResultUnit.exec(raw)?.[1]
+  if (!label && /^\s*(?:[a-zA-Zπ]|\\[a-zA-Z]|[:：,、]\d|[项种问道步组个]?解|个(?:方法|步骤|条件|问题|选项))/.test(text.slice(raw.length))) return
+  const expression = claim?.expression ?? normalizeUnits(raw)
+  const result = claim?.result ?? (expression ? calculatePhotoExpression(expression) : undefined)
+  if (!result?.valid) return {}
+  const value = expression && /^[+−\-]?(?:\d+(?:\.\d+)?|\.\d+)(?:\\?%)?$/.test(expression.trim())
+    ? expression.trim() : result.values.at(-1)
+  return { value, label }
 }
 
 // Both the calculation and the reported answer must specify a unit before
 // applying a conversion. No inference from a unit elsewhere in the question.
-export function agreesWithResult(claim: NumericClaim, value: string, label?: string) {
-  const answer = claim.result!.values.at(-1)!
+export function agreesWithResult(claim: NumericClaim, { value, label }: ReportedNumber, approximate: boolean) {
+  if (!value) return false
+  const { values, operators } = claim.result!
   const from = claim.resultUnit && units[claim.resultUnit]
   const to = label && units[label]
   if (from && to && from[0] !== to[0]) return false
   const left = from && to ? from[1] : 1
   const right = from && to ? to[1] : 1
-  return calculatePhotoExpression('(' + answer + ')*' + left + '=(' + value + ')*' + right)?.valid === true
+  // Round the unrounded value in the reported unit, never a rounded intermediate.
+  const answer = values.at(approximate && operators.at(-1) === '≈' ? -2 : -1)!
+  const converted = '(' + answer + ')*' + left + '/' + right
+  return calculatePhotoExpression(converted + (approximate ? '≈' + value : '=(' + value + ')'))?.valid === true
 }
 
 // Do not suppress the entire line containing a quotation. A second expression
