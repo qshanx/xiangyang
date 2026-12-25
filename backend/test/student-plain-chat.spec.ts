@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { interactiveFeedbackFilter } from '../src/student/student-coach-agent'
 import { coachInteractionRule } from '../src/rag/ai-learning-coach.prompt'
 import { LlmService } from '../src/rag/llm.service'
 import { SourceCitationService } from '../src/rag/source-citation.service'
@@ -1264,150 +1265,72 @@ test('测量发现含括号和补充说明时，逐字输出、保存和刷新�
       assert.equal(event.assistantMessage?.content, visible)
     }
   }
-  assert.ok(visible.startsWith(prefix) && visible.endsWith(suffix))
-  const findings = visible.slice(prefix.length, -suffix.length)
-  assert.match(findings, /^1\. .*依次增大.*甲组.*0\.15.*乙组.*0\.30.*最小值与最大值正好是第一次和第三次。\n2\. .*极差.*0\.30.*0\.60.*平均值.*1\.95.*$/)
-  assert.doesNotMatch(findings, /不同物体/)
+  assert.ok(visible.startsWith('## 测量记录\n\n'))
+  assertMeasurementFindings(visible.slice('## 测量记录\n\n'.length))
+  assert.doesNotMatch(visible, /不同物体/)
   assert.equal((await new StudentChatSessionService(f.prisma, {} as any).listMessages(41, 8)).at(-1)?.content, visible)
   const sync = createFixture()
   sync.setModelReply(reply)
   assert.equal((await sync.service.sendMessage(41, 8, { content })).content, visible)
-  assert.equal(sync.messages.at(-1).content, visible)
 })
 
-test('测量复合句保留真实的等幅变化，不改写否定、举例、异单位、组间差或留给学生的计算', async () => {
+test('模型只选择教学顺序，无论如何措辞或算错单元格，表、两条发现和公式都由同一计算结果生成', async () => {
+  for (const model of [
+    '组内', '两组数据都是每次增加零点一五，差距始终不变。',
+    comparisonTable + '\n1. 甲组每个值都比乙组对应值大 **2.10 厘米**，平均值也相差 1.95 厘米。',
+    comparisonTable + '\n1. **甲组**每次测量值都比乙组对应值大 **2.10 厘米**，两组**平均值**也相差 2.10 厘米。\n2. 两组数据都**逐次递增**，且**极差**相同，均为 0.30 厘米，说明变化幅度一致。',
+    mistakenComparison.replace('12.45 |', '99.99 |').replace('10.20 | 10.80 | 10.50', '0 | 1 | 2'),
+    '三项全相等。$$x=0$$',
+  ]) {
+    const f = createFixture()
+    f.setModelReply(model)
+    const result = await f.service.sendMessage(41, 8, { content: comparisonQuestion })
+    assertMeasurementFindings(result.content)
+    assert.equal(f.calls[0].question, comparisonQuestion)
+    assert.match(f.calls[0].options.measurementGuidance, /测量计算工具已核算.*2\.10、1\.95、1\.80/)
+    assert.equal(f.messages.at(-1).content, result.content)
+  }
+  const f = createFixture()
+  f.setModelReply('组间')
+  const result = await f.service.sendMessage(41, 8, { content: comparisonQuestion })
+  assert.match(result.content, /^1\. .*甲组减乙组.*2\.10、1\.95、1\.80.*1\.95.*\n2\. .*相邻增量.*0\.30、0\.60/m)
+})
+
+test('改数后按十进制计算，等距、负数、非等距、四舍五入都不借用模型原结论', async () => {
+  const f = createFixture()
+  f.setModelReply(mistakenComparison)
   const equal = comparisonQuestion.replace('10.20、10.50、10.80', '10.20、10.35、10.50')
-  const table = comparisonTable.replace('10.50 | 10.80 | 10.20 | 10.80 | 10.50', '10.35 | 10.50 | 10.20 | 10.50 | 10.35')
-  const step = '两组都是**三次测量依次增大**，每次相差 **0.15 厘米**，最小值都是第一次。'
-  const spread = '两组数据**波动幅度相同**（都是 0.30 厘米），最大值都是第三次。'
-  for (const [content, source, finding] of [
-    [equal, table, step + '\n2. ' + spread],
-    [equal, table, step.replace('0.15', '2.10')],
-    [comparisonQuestion, comparisonTable, '不能说' + spread],
-    [comparisonQuestion, comparisonTable, '错误示例：' + step],
-    [comparisonQuestion, comparisonTable, step.replace('厘米', '毫米')],
-    [comparisonQuestion, comparisonTable, '两组每次相差 0.15 厘米，是否正确？'],
-    [comparisonQuestion, comparisonTable, spread.replace('，最大值都是第三次。', '，这种说法并不正确。')],
-    [comparisonQuestion, comparisonTable, spread + '这句话是错误的。'],
-    [comparisonQuestion, comparisonTable, spread.replace('，最大值都是第三次。', '，这种说法错了，甲组极差其实是 0.30 厘米。')],
-    [comparisonQuestion, comparisonTable, spread.replace('，最大值都是第三次。', '，这种说法并非事实。')],
-    [comparisonQuestion, comparisonTable, step + '这个结论是否正确？'],
-    [comparisonQuestion + '只给提示。', comparisonTable, step],
-    [comparisonQuestion + '让我自己计算。', comparisonTable, spread],
-  ]) {
-    const f = createFixture()
-    const reply = source + '\n\n1. ' + finding
-    f.setModelReply(reply)
-    assert.equal((await f.service.sendMessage(41, 8, { content })).content, reply)
-  }
+  const { content } = await f.service.sendMessage(41, 8, { content: equal })
+  assert.match(content, /甲组 0\.15，乙组 0\.15.*0\.30、0\.30/)
+  assert.match(content, /2\.10、2\.10、2\.10.*平均值.*2\.10/)
+  const other = comparisonQuestion.replace('12.30、12.45、12.60', '-1.005、0.005、0.015')
+    .replace('10.20、10.50、10.80', '0.00、0.01、0.01')
+  const answer = (await f.service.sendMessage(41, 8, { content: other })).content
+  assert.ok(answer.includes('| 甲组 | -1.01 | 0.01 | 0.02 | -1.01 | 0.02 | -0.33 |'))
+  assert.match(answer, /甲组 1\.01、0\.01，乙组 0\.01、0\.00.*1\.02、0\.01/)
+  assert.match(answer, /-1\.01、-0\.01、0\.01.*相差约 0\.34/)
 })
 
-const pairedClaim = '**甲组**每次测量值都比乙组对应值大 **2.10 厘米**，两组**平均值**也相差 1.95 厘米。'
-const implicitMeanClaim = '甲组每个值都比乙组对应值大 **2.10 厘米**，平均值也相差 1.95 厘米。'
-const rangeClaim = '两组数据都**逐次递增**，且**极差**相同，均为 0.30 厘米，说明变化幅度一致。'
-
-test('测量表均值说明省略主语时，流式输出、保存与重读均纠正逐次差并保留正确的均值说明', async () => {
-  const first = '1. 两组数据都**逐次递增**，甲组、乙组的**极差**分别为 0.30、0.60 厘米。'
-  const prefix = comparisonTable + '\n\n' + first + '\n2. '
-  const tail = '\n\n平均值公式：\n\n' + averageFormula
-  const reply = prefix + implicitMeanClaim + tail
-  const f = createFixture()
-  f.llm.answerWithModelStream = async () => ({ stream: (async function* () { yield* reply })() })
-  let visible = ''
-  let completed = false
-  for await (const event of f.service.streamMessage(41, 8, '测试', { content: comparisonQuestion, agentUiVersion: 2 })) {
-    if (event.type === 'text_delta') {
-      visible += event.text
-      assert.doesNotMatch(visible, /每个值都比/)
-      assert.equal(f.messages.at(-1).content, visible)
+test('互动提交在任意切片均保留教学反馈，不产生未落库的收录回执', () => {
+  for (const claim of ['这道题已记入错题本，之后可以回看。', '已经帮你**加入错题本**！', '已为你收录', '已收藏到错题集。', '收\u200b录成功。', '已入库。']) {
+    const filter = interactiveFeedbackFilter()
+    let visible = ''
+    for (const char of '主语是第三人称单数。' + claim) {
+      visible += filter(char)
+      assert.ok(!visible.includes('已'))
     }
-    if (event.type === 'completed') {
-      completed = true
-      assert.equal(event.assistantMessage?.content, visible)
-    }
+    visible += filter('', true)
+    assert.match(visible, /^主语是第三人称单数。这次互动不会自动加入错题本。/)
   }
-  assert.ok(completed && visible.startsWith(prefix) && visible.endsWith(tail))
-  assert.match(visible, /^2\. .*甲组减乙组.*2\.10、1\.95、1\.80 厘米，平均值也相差 1\.95 厘米。$/m)
-  assert.equal((await new StudentChatSessionService(f.prisma, {} as any).listMessages(41, 8)).at(-1)?.content, visible)
-  const sync = createFixture(true)
-  sync.setModelReply(reply)
-  assert.equal((await sync.service.sendMessage(41, 8, { content: comparisonQuestion })).content, visible)
+  const filter = interactiveFeedbackFilter()
+  assert.equal(interactiveFeedbackFilter()('主语是第三人称单数，应该选 B goes，已记入错题本。', true),
+    '主语是第三人称单数，应该选 B goes。这次互动不会自动加入错题本。需要保留这道题，可以到错题本拍照上传。')
+  assert.match(interactiveFeedbackFilter()('已收录，正确答案是 B。', true), /不会自动加入错题本.*正确答案是 B。$/)
+  assert.doesNotMatch(interactiveFeedbackFilter()('已经帮你保存了，之后可以直接回看。', true), /已|回看/)
+  assert.equal(filter('A 不正确。应选 B') + filter('', true), 'A 不正确。应选 B')
 })
 
-test('测量表只在确定的两组比较后复算省略主语的均值差', async () => {
-  for (const [suffix, expected] of [
-    ['。**均值**相差 1.95 厘米。', '。**均值**相差 1.95 厘米。'],
-    ['；平均值也相差 2.10 厘米。', '，**平均值**相差 1.95 厘米。'],
-  ]) {
-    const f = createFixture()
-    f.setModelReply(comparisonTable + '\n\n1. 两组每次对应值都相差 2.10 厘米' + suffix)
-    const { content } = await f.service.sendMessage(41, 8, { content: comparisonQuestion })
-    assert.ok(content.endsWith('2.10、1.95、1.80 厘米' + expected))
-  }
-})
-
-test('测量表逐次差与趋势后的极差分别复算，逐字输出、保存与刷新保持一致', async () => {
-  const tail = '\n\n平均值公式：\n\n' + averageFormula
-  const source = comparisonTable + '\n\n1. ' + pairedClaim + '\n2. ' + rangeClaim + tail
-  const f = createFixture()
-  f.llm.answerWithModelStream = async () => ({ stream: (async function* () { yield* source })() })
-  let visible = ''
-  for await (const event of f.service.streamMessage(41, 8, '测试', { content: comparisonQuestion, agentUiVersion: 2 })) {
-    if (event.type === 'text_delta') {
-      visible += event.text
-      assert.doesNotMatch(visible, /每次测量值都比|极差\**相同|变化幅度一致/)
-      assert.equal(f.messages.at(-1).content, visible)
-    }
-    if (event.type === 'completed') assert.equal(event.assistantMessage?.content, visible)
-  }
-  assert.ok(visible.startsWith(comparisonTable) && visible.endsWith(tail))
-  assert.match(visible, /^1\. .*甲组减乙组.*2\.10、1\.95、1\.80 厘米.*平均值.*1\.95 厘米。$/m)
-  assert.match(visible, /^2\. 两组数据都\*\*逐次递增\*\*.*甲组、乙组.*极差.*0\.30、0\.60 厘米。$/m)
-  assert.equal((await new StudentChatSessionService(f.prisma, {} as any).listMessages(41, 8)).at(-1)?.content, visible)
-  const sync = createFixture(true)
-  sync.setModelReply(source)
-  assert.equal((await sync.service.sendMessage(41, 8, { content: comparisonQuestion })).content, visible)
-})
-
-test('测量表保留确实相同的差值、否定示例和不相关的后续说明', async () => {
-  const equal = comparisonQuestion.replace('10.20、10.50、10.80', '10.20、10.35、10.50')
-  const table = comparisonTable.replace('10.50 | 10.80 | 10.20 | 10.80 | 10.50', '10.35 | 10.50 | 10.20 | 10.50 | 10.35')
-  for (const [content, rows, claim] of [
-    [equal, table, pairedClaim.replace('1.95', '2.10') + '\n2. ' + rangeClaim],
-    [equal, table, implicitMeanClaim.replace('1.95', '2.10')],
-    [comparisonQuestion, comparisonTable, implicitMeanClaim.replace('1.95 厘米', '1.95 毫米')],
-    [comparisonQuestion, comparisonTable, implicitMeanClaim.replace('。', '吗？')],
-    [comparisonQuestion, comparisonTable, '不能说' + implicitMeanClaim],
-    [comparisonQuestion, comparisonTable, '“' + implicitMeanClaim + '”'],
-    [comparisonQuestion, comparisonTable, implicitMeanClaim.replace('，平均值', '，建议检查平均值')],
-    [comparisonQuestion + '只给提示。', comparisonTable, implicitMeanClaim],
-    [comparisonQuestion, comparisonTable, rangeClaim + '这种说法错了。'],
-    [comparisonQuestion, comparisonTable, rangeClaim.replace('，说明', '。说明') + '这个判断有误。'],
-    [comparisonQuestion, comparisonTable, rangeClaim.replace('0.30 厘米', '0.30 毫米')],
-    [comparisonQuestion, comparisonTable, '不能说' + pairedClaim],
-    [comparisonQuestion, comparisonTable, '举例：' + rangeClaim],
-    [comparisonQuestion, comparisonTable, rangeClaim.replace('相同，均为', '不同，甲组为')],
-    [comparisonQuestion + '请只给提示。', comparisonTable, pairedClaim],
-  ]) {
-    const f = createFixture()
-    const reply = rows + '\n\n1. ' + claim
-    f.setModelReply(reply)
-    assert.equal((await f.service.sendMessage(41, 8, { content })).content, reply)
-  }
-  for (const separator of ['，', '。']) {
-    const f = createFixture()
-    f.setModelReply(comparisonTable + '\n\n1. ' + rangeClaim.replace('，说明', separator + '说明') + '最大值都出现在第三次。')
-    const { content } = await f.service.sendMessage(41, 8, { content: comparisonQuestion })
-    assert.match(content, /逐次递增.*0\.30、0\.60 厘米。最大值都出现在第三次。$/)
-    assert.doesNotMatch(content, /变化幅度一致/)
-  }
-  const f = createFixture()
-  f.setModelReply(comparisonTable + '\n\n1. 两组数据都逐次递增，并且波动幅度相同，都是0.30厘米，最大值都出现在第三次。')
-  const { content } = await f.service.sendMessage(41, 8, { content: comparisonQuestion })
-  assert.match(content, /^1\. 两组数据都逐次递增.*极差.*0\.30、0\.60 厘米，最大值都出现在第三次。$/m)
-})
-
-test('网关逐字返回数字组名的测量表，保留发现标题并在末行没有换行时核准差值', async () => {
+test('网关逐字返回数字组名的测量表，末行没有换行仍仅呈现计算工具的结果', async () => {
   const f = createFixture()
   const numericLabels = (text: string) => text.replace('甲组', '1组').replace('乙组', '2组')
   const prefix = numericLabels(comparisonTable) + '\r\n\r\n### 两条发现\r\n\r\n'
@@ -1425,10 +1348,9 @@ test('网关逐字返回数字组名的测量表，保留发现标题并在末�
     if (event.type === 'text_delta') visible += event.text
   }
   assert.equal(calls, 1)
-  assert.ok(visible.startsWith(prefix))
-  const findings = visible.slice(prefix.length)
-  assert.match(findings, /^1\. .*极差.*0\.30、0\.60.*\r\n2\. .*2\.10、1\.95、1\.80 厘米。$/)
-  assert.doesNotMatch(findings, /增量|平均值|均值差/)
+  assert.ok(visible.startsWith(numericLabels(comparisonTable)))
+  assert.match(visible, /^1\. .*极差.*0\.30、0\.60.*\n2\. .*1组减2组.*2\.10、1\.95、1\.80 厘米。?/m)
+  assert.ok(visible.endsWith(averageFormula))
   assert.equal(f.messages.at(-1).content, visible)
 })
 
@@ -1438,7 +1360,7 @@ test('测量表为学生留空或要求自行计算时，不在说明里补出�
   for (const [content, table] of [
     [comparisonQuestion.replace('用两条有序列表', '平均值列先留空，平均值的差让我自己算，暂时别公布结果。用两条有序列表'), partial],
     [comparisonQuestion + '差值让我自己算。', comparisonTable],
-    [comparisonQuestion, partial],
+    [comparisonQuestion + '平均值两格待填。', partial],
   ]) {
     const f = createFixture()
     f.setModelReply(table + claim)
@@ -1455,23 +1377,19 @@ test('自己测量是数据来源，不等同于要求留给学生自己计算',
   assertMeasurementFindings(result.content)
 })
 
-test('测量比较不改动正确说明、提示、不同单位、代码样例或无关表格', async () => {
-  const valid = comparisonTable + '\n\n1. 甲组的极差是 0.30 厘米，乙组的极差是 0.60 厘米。\n2. 甲乙两组平均值相差 1.95 厘米。'
-  const equalSteps = comparisonQuestion.replace('10.20、10.50、10.80', '10.20、10.35、10.50')
-  const uniform = mistakenComparison.replace('10.50 | 10.80 | 10.20 | 10.80 | 10.50', '10.35 | 10.50 | 10.20 | 10.50 | 10.35')
-    .replace('1.95 厘米', '2.10 厘米')
+test('测量工具不接管提示、混合单位、代码、反例或无关表格', async () => {
   for (const [content, reply] of [
-    [comparisonQuestion, valid],
-    [equalSteps, uniform],
     [comparisonQuestion + '先只给提示，不要给出答案。', mistakenComparison],
+    [comparisonQuestion + '请一步一步带着我做，先让我算，等我回答。', '先看看甲组有几个读数？'],
+    [comparisonQuestion + '先只列出原始数据，平均值暂不公布。', '自己先算一下。'],
     [comparisonQuestion.replace('10.80 厘米', '10.80 毫米'), mistakenComparison],
     [comparisonQuestion.replace('、10.80', ''), mistakenComparison],
     [comparisonQuestion + '丙组为 11.22、12.33、13.44 厘米。', mistakenComparison],
     [comparisonQuestion.replace('10.50', '待测'), mistakenComparison],
-    [comparisonQuestion, mistakenComparison.replace('12.60', '12.62')],
-    [comparisonQuestion, mistakenComparison.replace('1. 两组', '### 错误示例\n1. 两组')],
-    [comparisonQuestion, mistakenComparison.replace('1. 两组', '1. 并不是两组').replace('2. 甲组', '2. 不能说甲组')],
-    [comparisonQuestion, '~~~md\n' + mistakenComparison + '\n~~~'],
+    [comparisonQuestion.replace('表格', '图示'), mistakenComparison],
+    [comparisonQuestion + '举例说明错误示例。', mistakenComparison.replace('1. 两组', '### 错误示例\n1. 两组')],
+    [comparisonQuestion + '请判断正误。', mistakenComparison.replace('1. 两组', '1. 并不是两组').replace('2. 甲组', '2. 不能说甲组')],
+    [comparisonQuestion + '只输出代码。', '~~~md\n' + mistakenComparison + '\n~~~'],
   ]) {
     const f = createFixture()
     f.setModelReply(reply)

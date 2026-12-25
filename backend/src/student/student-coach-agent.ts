@@ -240,3 +240,30 @@ export class StudentCoachAgentOwner {
   }
 
 }
+
+// An interactive submission records a choice, never a wrong-book entry.
+// Hold each sentence until it can be checked, before streaming or saving it.
+export function interactiveFeedbackFilter() {
+  let pending = '', explained = false
+  const notice = '这次互动不会自动加入错题本。需要保留这道题，可以到错题本拍照上传。'
+  return (delta: string, final = false) => {
+    pending += delta
+    const sentences = pending.split(/(?<=[。！？!?；;\n])/u)
+    pending = final || /[。！？!?；;\n]$/u.test(pending) ? '' : sentences.pop() ?? ''
+    return sentences.map(sentence => {
+      const clauses = sentence.split(/(?<=[，,])/u)
+      const receipt = (part: string) => {
+        const plain = part.normalize('NFKC').replace(/[\s\p{P}\p{Cf}~`]/gu, '')
+        return /错题(?:本|集|簿|库)|收录|入库|入本|(?:保存|存储|归档)成功|已(?:经)?(?:为你|帮你|替你)?(?:把这道题)?(?:记入|存入|收藏|归档|保存|记录)|mistake(?:book|notebook|log)/iu.test(plain)
+      }
+      const claim = clauses.findIndex(receipt)
+      if (claim < 0) return sentence
+      const teaching = clauses.slice(0, claim).join('').replace(/[，,]$/u, '。')
+      const continuation = clauses.slice(claim + 1).filter(part =>
+        !receipt(part) && !/回看|查看|复习|收藏|保存|记录/u.test(part)).join('')
+      const replacement = explained ? '' : notice
+      explained = true
+      return teaching + replacement + (continuation || (sentence.endsWith('\n') ? '\n' : ''))
+    }).join('')
+  }
+}

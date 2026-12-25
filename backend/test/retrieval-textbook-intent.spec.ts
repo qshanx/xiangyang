@@ -1247,3 +1247,50 @@ test('整册学习开场只读已选 PDF 当前版本目录，普通对话与项
   rows = []
   assert.match((await start('开始学习鲁教版八年级上册数学。')).background, /无法核实/)
 })
+
+test('英语原页追问从已授权版本重新读两处来源，工具可用也不丢失单元，不信旧页码或摘要', async () => {
+  const book = { versionId: 8, fileName: '八上英语合成.pdf', fileType: 'pdf', knowledgeBaseId: 11,
+    parserVersion: 'codex-structured-textbook-rag/v3', fileHash: 'b'.repeat(64) }
+  const follow = '刚才的单元标题和“练书法”这个例子，分别在这本教材的哪一页？请给我能点开核对的同版 PDF 原页。'
+  const sources = [51, 52].map(chunkId => ({ chunkId, documentId: 21, knowledgeBaseId: 11, documentVersionId: 8,
+    fileHash: book.fileHash, pageStart: 75, snippet: '不可信摘要' }))
+  let reads = 0, ready = true, partial = false
+  const service = new RetrievalService({
+    knowledgeDocument: { findMany: async () => [{ id: 21 }] },
+    documentVersionChunk: { findMany: async ({ where }: any) => {
+      reads++
+      assert.deepEqual(where.id.in, [51, 52])
+      assert.equal(where.documentVersionId, 8)
+      assert.equal(where.documentVersion.sourceFileHash, book.fileHash)
+      return (partial ? [51] : [51, 52]).map(id => ({
+        id, metadata: { chapterPath: 'UNIT 1 A Fresh Start', pageStart: id - 42, pageEnd: id - 42 },
+        content: id === 51 ? 'UNIT 1 A Fresh Start' : 'I practise calligraphy.',
+      }))
+    } },
+  } as any, { areKnowledgeBasesReady: async () => ready } as any, {} as any)
+  Object.assign(service, {
+    captureSnapshot: async () => new Map([[21, book]]),
+    retrieve: async () => [{ chunkId: 71, documentVersionId: 9, content: 'UNIT 1 A Fresh Start', pageStart: 11 }],
+    readConversationBackground: async () => '',
+  })
+  const ask = (refs: unknown[], tools = true) => service.readConversationContext(follow, [11], [], [], true,
+    tools ? { mode: 'available' } : undefined, refs as any)
+  for (const tools of [true, false]) {
+    const material = await ask(sources, tools)
+    assert.ok(!material.onDemand)
+    assert.deepEqual(material.chunks.map(c => [c.chunkId, c.pageStart, c.documentVersionId]), [[51, 9, 8], [52, 10, 8]])
+    assert.ok(material.chunks.every(c => !c.content.includes('不可信')))
+  }
+  for (const change of [{ documentId: 99 }, { documentVersionId: 7 }, { knowledgeBaseId: 10 }, { fileHash: 'a'.repeat(64) }]) {
+    const rejected = await ask([sources[0], { ...sources[1], ...change }])
+    assert.deepEqual(rejected.chunks, [])
+    assert.match(rejected.articleNotice!, /未能核验/)
+  }
+  ready = false
+  assert.deepEqual((await ask(sources)).chunks, [])
+  assert.equal(reads, 2)
+  ready = true
+  partial = true
+  assert.deepEqual((await ask(sources)).chunks, [])
+  assert.equal(reads, 3)
+})
