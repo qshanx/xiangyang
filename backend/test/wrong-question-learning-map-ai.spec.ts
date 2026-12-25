@@ -1589,3 +1589,44 @@ test('#1600 分问括号后的冒号只负责分隔题号，题内比例仍逐�
     assert.equal(ratios.issue('(2)' + separator + '3=4' + separator + '6。'), undefined, separator)
   }
 })
+
+test('#1600 带单位的分数线和括号按完整的分子、分母和量纲计算', () => {
+  const review = photoCalculationReview({ title: '行驶120千米，用时2小时，求速度并验算。' })
+  for (const [formula, expected] of [
+    ['\\frac{120千米}{2小时}', '60千米/时'], ['(60千米/时)×2小时', '120千米'],
+    ['\\dfrac{120\\text{千米}}{120\\text{分钟}}', '60\\text{千米/时}'],
+    ['\\frac{120\\,\\mathrm{km}}{2\\,\\mathrm{h}}', '60\\,\\mathrm{km/h}'],
+    ['\\left(60\\text{千米/时}\\right)\\times(30分钟)', '30千米'],
+    ['120千米÷(2小时)', '60千米/时'], ['\\tfrac{120千米}{60千米/小时}', '2小时'],
+    ['\\frac{120千米}{(1小时+60分钟)}', '60千米/时'],
+    ['(30千米+90千米)÷2小时', '60千米/时'],
+    ['\\frac{120千米}{\\frac{1}{2}小时}', '240千米/时'],
+    ['(60千米/时)×(1小时30分钟)', '90千米'],
+    ['\\frac{(2米)×30厘米}{2}', '0.3平方米'],
+  ]) {
+    assert.equal(review.issue('$' + formula + '=' + expected + '$。'), undefined, formula)
+    assert.ok(review.issue('$' + formula + '=9' + expected + '$。'), formula)
+  }
+  for (const wrong of [
+    '\\frac{120千米}{2小时}=60千米', '\\frac{2小时}{120千米}=60千米/时',
+    '(60千米/时)×2小时=120米', '(60千米/时)×(2千米/时)=120千米/时',
+    '\\frac{120千米}{0小时}=60千米/时', '\\frac{120千米}{2千米}=60千米',
+    '\\frac{120千米}{1小时+60千米}=60千米/时', '(60千米/时×2小时=120千米',
+  ]) assert.ok(review.issue(wrong), wrong)
+})
+
+test('#1600 不要写成的警示只标记所引的错式，正确讲解和订正仍逐条核对', () => {
+  const review = photoCalculationReview({ title: '计算3+4' })
+  const correct = '3+4=7。注意不要写成“3+4=6”，应当写成“3+4=7”。'
+  assert.equal(review.issue(correct), undefined)
+  for (const warning of ['不要写成', '不应写成', '不能写成', '别写成', '切勿写成', '不要误写为']) {
+    const reply = correct.replace('不要写成', warning)
+    assert.equal(review.issue(reply), undefined, warning)
+    assert.ok(review.issue(reply.replace('应当写成“3+4=7”', '应当写成“3+4=5”')), warning)
+    assert.ok(review.issue(reply + '另有9÷3=4。'), warning)
+  }
+  assert.ok(review.issue('注意不要写成“3+4=6”。'))
+  assert.ok(review.issue('3+4=7。应写成“3+4=6”。'))
+  assert.ok(review.issue('3+4=7。不要写成“3+4=6”，因此8÷2=5。'))
+  assert.equal(review.issue('不要写成“3+4=6”，应写成“3+4=7”。'), undefined)
+})

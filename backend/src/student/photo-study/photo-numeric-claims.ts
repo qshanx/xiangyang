@@ -98,35 +98,85 @@ function productMeasure(name: string) {
   if (kind === 'speed') return { length: 1, time: -1, factor: scale * 1000 }
 }
 
-const productTerm = new RegExp(String.raw`\s*([×·⋅∙*÷/]|\\(?:times|cdot|div))?\s*(\d+(?:\.\d+)?|\.\d+)\s*(${unit})?\s*`, 'gy')
+// A measured factor can be a number, grouped expression or a fraction.
+// Preserve the grouping when converting it to calculator input. In particular
+// a divisor's entire dimension changes sign, including nested fractions.
+const productToken = new RegExp(String.raw`\d+(?:\.\d+)?|\.\d+|\\(?:[dt]?frac|times|cdot|div)|${unit}|\S`, 'g')
+type Quantity = { length: number; time: number; expression: string }
+
+function measuredExpression(input: string) {
+  const tokens = input.match(productToken) ?? []
+  if (tokens.length > 128) return
+  let pos = 0
+
+  function combine(a: Quantity, op: string, b: Quantity): Quantity | undefined {
+    if (op === '+' || op === '-' || op === '−') {
+      if (a.length !== b.length || a.time !== b.time) return
+      return { ...a, expression: '(' + a.expression + op + b.expression + ')' }
+    }
+    const divide = op === '÷' || op === '/' || op === '\\div'
+    const sign = divide ? -1 : 1
+    return { length: a.length + sign * b.length, time: a.time + sign * b.time,
+      expression: '(' + a.expression + (divide ? '÷' : '×') + b.expression + ')' }
+  }
+
+  function factor(): Quantity | undefined {
+    const token = tokens[pos++]
+    let value: Quantity | undefined
+    if (token === '(' || token === '[' || token === '{') {
+      value = parse(1)
+      if (tokens[pos++] !== (token === '(' ? ')' : token === '[' ? ']' : '}')) return
+    } else if (/^\\[dt]?frac$/.test(token)) {
+      if (tokens[pos++] !== '{') return
+      const numerator = parse(1)
+      if (!numerator || tokens[pos++] !== '}' || tokens[pos++] !== '{') return
+      const denominator = parse(1)
+      if (!denominator || tokens[pos++] !== '}') return
+      value = combine(numerator, '÷', denominator)
+    } else if (/^[\d.]/.test(token)) {
+      value = { length: 0, time: 0, expression: token }
+    } else if (token === '+' || token === '-' || token === '−') {
+      const arg = factor()
+      return arg && { ...arg, expression: '(' + token + arg.expression + ')' }
+    }
+    if (!value || !units[tokens[pos]]) return value
+    const measure = productMeasure(tokens[pos++])
+    if (!measure || value.length || value.time) return
+    return { length: measure.length, time: measure.time, expression: '(' + value.expression + '×' + measure.factor + ')' }
+  }
+
+  function parse(min: number): Quantity | undefined {
+    let value = factor()
+    while (value && pos < tokens.length) {
+      const op = tokens[pos]
+      const precedence = /^[+\-−]$/.test(op) ? 1 : /^(?:[×·⋅∙*÷/]|\\(?:times|cdot|div))$/.test(op) ? 2 : 0
+      if (precedence < min) break
+      pos++
+      const next = parse(precedence + 1)
+      if (!next) return
+      value = combine(value, op, next)
+    }
+    return value
+  }
+
+  const result = parse(1)
+  if (pos === tokens.length) return result
+}
 
 function normalizeProduct(expression: string, resultUnit: string) {
   const target = productMeasure(resultUnit)
   if (!target || expression.length > 512) return
   const parts = expression.split(new RegExp('(' + relation.source + ')'))
   for (let i = 0; i < parts.length; i += 2) {
-    const part = parts[i]
+    const part = parts[i].trim()
     if (part.search(measurement) < 0) continue
-    let end = 0, length = 0, time = 0, product = ''
-    let literal: string | undefined
-    for (const match of part.matchAll(productTerm)) {
-      const [, op, number, label] = match
-      if (!!end !== !!op) return
-      end = match.index + match[0].length
-      const divide = op === '÷' || op === '/' || op === '\\div'
-      if (op) product += divide ? '÷' : '×'
-      if (!label) { product += number; continue }
-      const amount = productMeasure(label)
-      if (!amount) return
-      const sign = divide ? -1 : 1
-      length += sign * amount.length
-      time += sign * amount.time
-      // Keep the precision written on the right of an approximate equality.
-      if (!op && end === part.length && amount.factor === target.factor) literal = number
-      product += '(' + number + '×' + amount.factor + ')'
-    }
-    if (end !== part.length || length !== target.length || time !== target.time) return
-    parts[i] = literal ?? product + '÷' + target.factor
+    const value = measuredExpression(part)
+    if (!value || value.length !== target.length || value.time !== target.time) return
+    // Keep all written digits on the right of an approximate equality.
+    const literal = part.replace(measurement, '').trim()
+    const name = explicitResultUnit.exec(part)?.[1]
+    parts[i] = name && productMeasure(name)?.factor === target.factor && /^[+\-−]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(literal)
+      ? literal : value.expression + '÷' + target.factor
   }
   return parts.join('')
 }
@@ -157,7 +207,8 @@ function normalizeUnits(expression: string) {
     if (!i) return false
     const previous = matches[i - 1]
     const between = expression.slice(previous.index + previous[0].length, m.index)
-    return product.test(between) && !relation.test(between) && !/[+\-−]/.test(between)
+    const divided = /\\[dt]?frac\s*\{/.test(expression) && /\}\s*\{/.test(between)
+    return (product.test(between) || divided) && !relation.test(between) && !/[+\-−]/.test(between)
   })
   if (measuredProduct || matches.some(m => units[m[0]][0] !== dimension)) {
     return result ? normalizeProduct(expression, result) : undefined
@@ -247,7 +298,7 @@ function attributedError(before: string, after: string, expression: string, sour
   const prefix = before.slice(-38).trimEnd()
   const suffix = after.slice(0, 38).trimStart()
   const refuted = /^[”"’」]?[, ]*(?:(?:这个|这里|这一步|这(?:个)?算式|它|这|写法|这样写|这个等式|的说法)[, ]*)?(?:本身|显然|其实|是|并|就|算|写|说|并非|并不是)?(?:不对|错|有误|不正确|错误|算错|写错|不成立|不符合|并不成立)/.test(suffix)
-  const marked = /(?:错误(?:的)?(?:示例|写法|算式|例子)|反例|误写(?:成|为)|不能写成|错在|而不是|不应写成)[: “"「]*$/.test(prefix)
+  const marked = /(?:错误(?:的)?(?:示例|写法|算式|例子)|反例|误写(?:成|为)|(?:不能|不应|不要|切勿|别)(?:误)?写(?:成|为)|错在|而不是)[: “"「]*$/.test(prefix)
   const quoted = /(?:你|同学|学生|原题|题目|题干|小[明华红亮])[^，,。;；\n]{0,13}[“"「]?$/.test(prefix)
   if (marked) return true
   const supplied = source.replace(/\s/g, '').includes(expression.replace(/\s/g, ''))
