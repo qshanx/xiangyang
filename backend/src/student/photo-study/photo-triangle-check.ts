@@ -65,20 +65,29 @@ export function triangleChecks(title: string, followUp = '', history: string[] =
     const sizes = scaled.slice(offset, offset + terms.length)
     offset += terms.length
     let position = 2
+    let previousPosition: number | undefined
     for (let i = turn ? 0 : 3; i < terms.length;) {
       const { before, paired } = terms[i]
       if (i + 2 < terms.length && !replacement.test(before) && (paired || /(?:另|如下|下列|[组问])/.test(before))) {
         requested.push(sizes.slice(i, i + 3))
+        previousPosition = undefined
         i += 3
         continue
       }
-      const next = [...current]
       const which = /第([一二三])(?:根|条|段)/.exec(before)
-      if (i + 1 < terms.length && next.includes(sizes[i]) && replacement.test(terms[i + 1].before) && !replacement.test(before)) {
-        position = next.indexOf(sizes[i++])
-      } else if (which) position = '一二三'.indexOf(which[1])
+      const byLength = i + 1 < terms.length && current.includes(sizes[i])
+        && replacement.test(terms[i + 1].before) && !replacement.test(before)
+      if (which) position = '一二三'.indexOf(which[1])
+      else if (byLength) position = current.indexOf(sizes[i])
+      if (byLength) i++
+      // Two named sides in one request describe a single trial. "Or",
+      // separate questions and several lengths for one side are alternatives.
+      const combine = previousPosition !== undefined && position !== previousPosition && (which || byLength)
+        && !/(?:或|还是|单独|只把|另一种|如果|假如|[。;!?])/.test(before)
+      const next = combine ? requested.pop()! : [...current]
       next[position] = sizes[i++]
       requested.push(next)
+      previousPosition = position
     }
     if (!turn && restart < 0) groups.push(...requested)
     else if (turn && requested.length) {

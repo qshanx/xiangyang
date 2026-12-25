@@ -14,7 +14,17 @@ function calculations(source: string) {
 // Keep word problems distinct from direct evaluation of a single expression.
 function missingOrConflictingResult(text: string, claims: NumericClaim[], direct?: string) {
   const answers = claims.filter(c => !c.attributed && c.result?.valid && c.result.operators.some(s => s === '=' || s === '≈'))
-  const values = answers.map(c => c.result!.values.at(-1)!)
+  // Check the arithmetic in an inverse check too, but do not report its
+  // result (e.g. the original speed) in place of the requested distance.
+  let verifying = false
+  const solutions = answers.filter((claim, i) => {
+    if (!i) return true
+    const lead = text.slice(answers[i - 1].end, claim.start).trim()
+    verifying = /(?:验算|反算|代回|回代|检验|验证)[^。!?;]{0,24}$/.test(lead)
+      || verifying && /^[,、:\s]*(?:或|再|以及|和)?$/.test(lead)
+    return !verifying
+  })
+  const values = solutions.map(c => c.result!.values.at(-1)!)
   if (direct && !values.some(v => calculatePhotoExpression('(' + direct + ')=(' + v + ')')?.valid)) return true
   if (!answers.length && /^[+−\-]?\d+(?:\.\d+)?%?\s*(?:毫米|厘米|米|千米|秒|分钟|小时|克|千克|元|角|个|支|本|升|毫升)?[。.!]?\s*$/u.test(text.trim())) return true
   const result = /(?:合计|总计|一共|总价|总额|应付|需要付|共(?:需|要)?(?:支付|付|花)|还剩|剩下|(?:能|可)(?:行驶|走)|计算结果|计算得|算出|算得|得数|答案|结果|答[：:])(?:约为|是|为|得到|有|共|[: ])*\s*([+−\-]?\d+(?:\.\d+)?%?)(?![\d.])/g
@@ -28,7 +38,7 @@ function missingOrConflictingResult(text: string, claims: NumericClaim[], direct
     if (/(?:原题|你写的|你的|错误|假设|如果|把|已知)[^。;]*$/.test(prefix)) continue
     // A final answer cannot be justified by a matching intermediate value.
     const final = /(?:所以|因此|最终|最后|故)\s*[, ]*$/.test(prefix) || /^(?:答|得数|计算结果|应付|需要付)/.test(found[0])
-    const prior = answers.filter(c => c.end <= index).at(-1)
+    const prior = solutions.filter(c => c.end <= index).at(-1)
     const candidates = final && prior ? [prior] : answers
     if (direct && !calculatePhotoExpression('(' + direct + ')=' + found[1])?.valid) return true
     if (!candidates.some(c => agreesWithResult(c, found[1], label))) return true

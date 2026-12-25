@@ -1285,3 +1285,44 @@ test('#1600 条件沿用原始序号，重复修改和回到原题都不能串�
   assert.equal(fresh.issue('4+6=10>7，所以能围成三角形。'), undefined)
   assert.ok(fresh.issue('4+5=9>6，所以能围成三角形。'))
 })
+
+test('#1600 反算速度不取代所求路程，验算本身和最终报数仍逐一核对', () => {
+  const trip = photoCalculationReview({ title: '汽车以60千米/时行驶2小时，路程是多少？' })
+  const solution = '60千米/时×2小时=120千米。验算：120千米÷2小时=60千米/时。'
+  assert.equal(trip.issue(solution + '因此答案是120千米。'), undefined)
+  assert.equal(trip.issue(solution + '所以能行驶120000米。'), undefined)
+  assert.ok(trip.issue(solution + '因此答案是60千米/时。'))
+  assert.ok(trip.issue(solution.replace('=60千米/时', '=50千米/时') + '因此答案是120千米。'))
+  const direct = photoCalculationReview({ title: '计算2+3' })
+  assert.equal(direct.issue('2+3=5。验算：5-3=2。因此答案是5。'), undefined)
+  assert.equal(direct.issue('2+3=5。验算：5-3=2，5-2=3。答案是5。'), undefined)
+  assert.ok(direct.issue('2+3=5。验算：5-3=3。因此答案是5。'))
+  assert.ok(direct.issue('2+3=5。验算：5-3=2。因此答案是2。'))
+  const charge = photoCalculationReview({ title: '打折后共需付多少钱？' })
+  const discounted = '20×0.3=6。验算：6÷20=0.3。再打八折，6×0.8=4.8。'
+  assert.equal(charge.issue(discounted + '最后应付4.8元。'), undefined)
+  assert.ok(charge.issue(discounted + '最后应付6元。'))
+})
+
+test('#1600 同一句同时换两根要合并条件，备选试验仍各自从原组出发', () => {
+  const question = { title: '三根小棒长3、4、10厘米，能围成三角形吗？' }
+  const change = '同时把第一根改成5厘米，第二根改成6厘米呢？'
+  const proof = '5+6=11>10，所以可以围成三角形。'
+  for (const turn of [change, '把第1根改成5厘米，并把第2根改为6厘米呢？',
+    '第二根换成6厘米，再把第一根换成5厘米呢？', '同时把3厘米改成5厘米，把4厘米改成6厘米呢？']) {
+    const current = photoCalculationReview(question, turn)
+    assert.equal(current.issue(proof), undefined, turn)
+    assert.ok(current.issue('3+6=9<10，所以不能围成三角形。'), turn)
+    assert.ok(current.issue('5+4=9<10，所以不能围成三角形。'), turn)
+    assert.doesNotMatch(current.instruction, /"sides":\[(?:3,6|4,5),10\]/)
+  }
+  const next = photoCalculationReview(question, '再把第三根改为12厘米呢？', [change])
+  assert.equal(next.issue('5+6=11<12，不能围成三角形。'), undefined)
+  const options = photoCalculationReview(question, '把第一根改成5厘米，或者把第二根改成6厘米呢？')
+  assert.match(options.instruction, /"sides":\[4,5,10\]/)
+  assert.match(options.instruction, /"sides":\[3,6,10\]/)
+  assert.ok(options.issue(proof))
+  const separate = photoCalculationReview(question, '第一根分别改成5厘米、7厘米呢？')
+  assert.match(separate.instruction, /"sides":\[4,5,10\]/)
+  assert.match(separate.instruction, /"sides":\[4,7,10\]/)
+})

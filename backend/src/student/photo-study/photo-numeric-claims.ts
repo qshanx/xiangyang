@@ -160,7 +160,8 @@ export function numericClaims(text: string, source = ''): NumericClaim[] {
     const run = match[0]
     // Exclude list labels, sentence punctuation and a leading '=' in "S = 2 × 3 = 6".
     const raw = run.trim().replace(/^(?:\(\d+\)\s*(?=\d)|\d+\.\s+(?=\d)|[=<>]+\s*)/, '').replace(/[.!]+$/, '').trim()
-    if (!/\d/.test(raw) || (!relation.test(raw) && !operation.test(raw))) continue
+    // A slash in a speed unit alone is not an independent calculation.
+    if (!/\d/.test(raw) || (!relation.test(raw) && !operation.test(raw.replace(measurement, '')))) continue
     const start = match.index + run.indexOf(raw), end = start + raw.length
     const before = text.slice(Math.max(0, start - 48), start)
     const after = text.slice(end, end + 48)

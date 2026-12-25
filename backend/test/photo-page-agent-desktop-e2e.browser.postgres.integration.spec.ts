@@ -1088,6 +1088,7 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
       const turns = [
         { ask: '回到原题，把第一根改成5厘米呢？', proof: '4+5=9>7', reply: '第一根改成5厘米后，4+5=9>7，可以围成三角形。' },
         { ask: '再把第二根改成6厘米呢？', proof: '5+6=11>7', reply: '保留第一根5厘米，第二根改成6厘米后，5+6=11>7，可以围成三角形。' },
+        { ask: '回到原题，同时把第一根改成2厘米，第二根改成6厘米呢？', proof: '2+6=8>7', reply: '同时改两根后，2+6=8>7，可以围成三角形。' },
       ]
       const discussions: string[] = []
       const tools: string[] = []
@@ -1110,7 +1111,8 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
             assert.match(body.messages.at(-1).content, /计算工具复核未通过/)
             return Response.json({ choices: [{ message: { content: turn.reply }, finish_reason: 'stop' }] })
           }
-          const content = turn === turns[1] ? '现在的比较是3+6=9>7。' : turn.reply
+          const content = turn === turns[1] ? '现在的比较是3+6=9>7。'
+            : turn === turns[2] ? '2+4=6<7，所以不能围成三角形。' : turn.reply
           return photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { content }, finish_reason: 'stop' }] }])
         }
         assert.ok(body.messages[1].content.some((c: any) => c.type === 'image_url'))
@@ -1216,7 +1218,7 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
           await visible()
           await mapFinished
           assert.match(mapFrames.join(''), /event: done/)
-          assert.doesNotMatch(mapFrames.join(''), /3\+6=9>7/)
+          assert.doesNotMatch(mapFrames.join(''), /3\+6=9>7|2\+4=6<7/)
           const changed = await call(path)
           assert.deepEqual(changed.messages.slice(-2).map((m: any) => m.content), [turn.ask, turn.reply])
           assert.deepEqual(changed.learningMap, saved.learningMap)
@@ -1225,7 +1227,8 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
           assert.deepEqual((await call(path)).messages, changed.messages)
           await shot('change-' + (index + 1))
         }
-        assert.deepEqual(discussions, ['4+5=9>7', '5+6=11>7', '5+6=11>7'])
+        assert.deepEqual(discussions, ['4+5=9>7', '5+6=11>7', '5+6=11>7', '2+6=8>7', '2+6=8>7'])
+        t.diagnostic('1591 simultaneous changes: 2+4=6<7 withheld, 2+6=8>7 persisted after refresh')
         t.diagnostic('1591 same-session changes after reload: 4+5=9>7 then 5+6=11>7; stale 3+6=9>7 withheld before display and save')
         if (out) await writeFile(join(out, 'checked.json'), JSON.stringify({ tools, attempts, discussions, first: 'no body, no map', saved: saved.learningMap.content, sameSession: true, copies: 1 }))
         t.diagnostic('tool 3+4=7, 3+4=7>6 · rejected two drafts without publishing · retry saved once · refresh and re-entry kept the original and session')
