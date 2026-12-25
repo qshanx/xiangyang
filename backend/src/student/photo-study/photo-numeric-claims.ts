@@ -52,6 +52,7 @@ function ratioSeparator(mark: string, at: number, line: string) {
   const after = line.slice(at + mark.length, at + mark.length + 32)
   if (/[a-zA-Z]{2}$/.test(before) || /^[a-zA-Z]{2}/.test(after)) return mark
   if (/(?:步骤|第|例|图|解法|方法|题|Step)\s*\d+$/i.test(before)) return mark
+  if (/(?:^|[。;,:!?\n])\s*\(\d{1,2}\)$/.test(before)) return mark
   if (/^\s*:\s*$/.test(mark) && /\d{1,2}$/.test(before) && /^\d{2}(?!\d)/.test(after)
     && (/(?:时间|时刻|从|到|在|早上|上午|下午|晚上|出发|抵达)[^\d]{0,5}\d{1,2}$/.test(before)
       || /^\d{2}\s*(?:开始|结束|上课|下课|出发|到达)/.test(after))) return mark

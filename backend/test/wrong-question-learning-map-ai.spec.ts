@@ -1569,3 +1569,19 @@ test('#1600 比例按两边完整比值核对，保留时刻、步骤序号和�
   assert.equal(answer.issue('6:8=3:4。答案是3:4。'), undefined)
   assert.ok(answer.issue('6:8=3:4。答案是3:5。'))
 })
+
+test('#1600 分问括号后的冒号只负责分隔题号，题内比例仍逐式核对', () => {
+  const check = photoCalculationReview({ title: '（1）计算2+3；（2）计算4+5。' })
+  for (const colon of ['：', ':', ' : ']) {
+    const first = '（1）' + colon
+    const second = '（2）' + colon
+    assert.equal(check.issue(first + '2+3=5。' + second + '4+5=9。'), undefined, colon)
+    assert.ok(check.issue(first + '2+3=3.5。' + second + '4+5=5.5。'), colon)
+    assert.equal(check.issue(first + '2+3=5。\n' + second + '4+5=9。第二问答案是9，第一问答案是5。'), undefined, colon)
+  }
+  const ratios = photoCalculationReview({ title: '核对以下两个比例。' })
+  assert.equal(ratios.issue('（1）：3:4=6:8。（2）：1∶2=2∶4。'), undefined)
+  assert.ok(ratios.issue('（1）：2:3=3:4。（2）：1∶2=2∶4。'))
+  assert.equal(ratios.issue('(2+1):4=6:8。'), undefined)
+  assert.ok(ratios.issue('(2+1):4=2:4。'))
+})
