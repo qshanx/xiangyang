@@ -92,17 +92,26 @@ function normalizeTravel(expression: string, resultUnit: string) {
 // A trailing display unit applies to the full expression. Convert individually
 // labelled measures to the same scale before comparing, never just strip two different units.
 function normalizeUnits(expression: string) {
-  if (/[×·⋅∙*÷/]|\\(?:times|cdot|div)/.test(expression)) {
+  const product = /[×·⋅∙*÷/]|\\(?:times|cdot|div)/
+  if (product.test(expression)) {
     expression = expression.replace(measurement, name => units[name][0] === 'count' ? '' : name)
   }
   const matches = [...expression.matchAll(measurement)]
   if (!matches.length) return expression
   const [dimension, scale] = units[matches[0][0]]
-  if (matches.every(m => units[m[0]][0] === dimension && units[m[0]][1] === scale)) return expression.replace(measurement, '')
-  if (matches.some(m => units[m[0]][0] !== dimension)) {
+  // Identical labels do not cancel automatically. For example, speed
+  // multiplied by another speed does not have the dimension of speed.
+  const measuredProduct = explicitResultUnit.test(expression) && travelMeasure(matches[0][0]) && matches.some((m, i) => {
+    if (!i) return false
+    const previous = matches[i - 1]
+    const between = expression.slice(previous.index + previous[0].length, m.index)
+    return product.test(between) && !relation.test(between) && !/[+\-−]/.test(between)
+  })
+  if (measuredProduct || matches.some(m => units[m[0]][0] !== dimension)) {
     const result = explicitResultUnit.exec(expression)
     return result ? normalizeTravel(expression, result[1]) : undefined
   }
+  if (matches.every(m => units[m[0]][1] === scale)) return expression.replace(measurement, '')
   const target = units[matches.at(-1)![0]][1]
   return expression.replace(measurement, name => units[name][1] === target ? '' : '×' + units[name][1] + '÷' + target)
 }
@@ -163,11 +172,15 @@ export function numericClaims(text: string, source = ''): NumericClaim[] {
     if (!relation.test(raw) && !/[0-9].*\d|[√%²³]|\\sqrt/.test(raw)) continue
     if (!relation.test(raw) && (/^\d{4}-\d{1,2}(?:-\d{1,2})?$/.test(raw)
       || /^\d+\s*-\s*\d+$/.test(raw) && (/第\s*$/.test(before) || /^(?:段|页|行|题|年|月|日|节)/.test(after)))) continue
+    // A unit needs a value. A lone letter on the left of an equation
+    // without any other unit can be a variable, e.g. s + 3 = 5 or 2s + 3 = 5.
+    const labels = raw.match(measurement) ?? []
+    const resultUnit = explicitResultUnit.exec(raw)?.[1]
+    if (/^[a-zA-Z]/.test(raw) || (labels.length === 1 && /^[a-zA-Z]$/.test(labels[0]) && !resultUnit)) continue
     const expression = normalizeUnits(raw)
     const result = expression ? calculatePhotoExpression(expression) : undefined
     if (!result && !relation.test(raw)) continue
-    claims.push({ start, end, expression: expression || raw, result, resultUnit: explicitResultUnit.exec(raw)?.[1],
-      normalizedUnit: raw.match(measurement)?.at(-1),
+    claims.push({ start, end, expression: expression || raw, result, resultUnit, normalizedUnit: labels.at(-1),
       attributed: attributedError(before, after, raw, source) })
     if (claims.length > 128) break
   }

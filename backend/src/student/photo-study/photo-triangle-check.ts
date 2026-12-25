@@ -4,7 +4,7 @@ import { numericClaims, type NumericClaim } from './photo-numeric-claims'
 
 const lengthPattern = /(?<![\d.−\-])(\d+(?:\.\d+)?)\s*(毫米|厘米|分米|千米|米|mm|cm|dm|km|m)?(?![\d.a-z²³])/gi
 const lengths: Record<string, number> = { 毫米: 1, mm: 1, 厘米: 10, cm: 10, 分米: 100, dm: 100, 米: 1000, m: 1000, 千米: 1_000_000, km: 1_000_000 }
-type Comparison = { sides: number[]; unit: string; arithmetic: string; otherSums: string[]; possible: boolean; relation: string }
+type Comparison = { sides: number[]; originalOrder: number[]; unit: string; arithmetic: string; otherSums: string[]; possible: boolean; relation: string }
 
 function compareSum(a: number, b: number, c: number) {
   const expression = a + '+' + b
@@ -89,12 +89,13 @@ export function triangleChecks(title: string, followUp = '', history: string[] =
 
   const results: Comparison[] = []
   for (const group of groups) {
-    const sides = group.sort((a, b) => a - b).map(n => n / triangleLengthScale)
+    const originalOrder = group.map(n => n / triangleLengthScale)
+    const sides = [...originalOrder].sort((a, b) => a - b)
     if (results.some(r => r.sides.every((n, i) => n === sides[i]))) continue
     const [a, b, c] = sides
     const shortest = compareSum(a, b, c), second = compareSum(a, c, b), third = compareSum(b, c, a)
     if (!shortest || !second || !third) return []
-    results.push({ sides, unit: given.find(m => m.unit && lengths[m.unit] === base)?.unit || '',
+    results.push({ sides, originalOrder, unit: given.find(m => m.unit && lengths[m.unit] === base)?.unit || '',
       ...shortest, otherSums: [second.arithmetic, third.arithmetic], possible: shortest.relation === '>' })
   }
   return results
@@ -107,23 +108,41 @@ function sameLength(value: string, from: string | undefined, side: number, to: s
   return calculatePhotoExpression('(' + value + ')*' + (scale || target || 1) + '=' + side + '*' + (target || scale || 1))?.valid === true
 }
 
-function matchesComparison(claim: NumericClaim, { sides: [a, b, c], unit, relation }: Comparison) {
-  if (!claim.result?.valid || claim.attributed) return false
-  const { values, operators } = claim.result
-  if (operators.at(-1) !== relation || !sameLength(values.at(-1)!, claim.normalizedUnit, c, unit)) return false
+function comparisonSides(claim: NumericClaim) {
+  if (!claim.result?.valid || claim.attributed || !claim.result.operators.length) return
   // normalizeUnits expresses each labelled operand in the result unit.
   const terms = claim.expression.split(/[=<>]|\\[lg]t/, 1)[0].split('+')
-  if (terms.length !== 2) return false
-  const matches = (x: number, y: number) =>
-    sameLength(terms[0], claim.normalizedUnit, x, unit) && sameLength(terms[1], claim.normalizedUnit, y, unit)
-  return matches(a, b) || matches(b, a)
+  if (terms.length !== 2) return
+  const relation = claim.result.operators.at(-1)!
+  const target = claim.result.values.at(-1)!
+  const matches = (a: number, b: number, c: number, unit: string) => {
+    const same = (value: string, side: number) => sameLength(value, claim.normalizedUnit, side, unit)
+    return same(target, c) && ((same(terms[0], a) && same(terms[1], b)) || (same(terms[0], b) && same(terms[1], a)))
+  }
+  return { relation, matches }
 }
 
 // Require an auditable comparison and a consistent verdict for each case.
 // The sign comes only from the supplied lengths, never from the model's prose.
 export function triangleVerdicts(text: string, claims: NumericClaim[], cases: Comparison[], requireAll: boolean) {
   if (!cases.length) return true
-  const anchors = claims.flatMap(claim => cases.filter(c => matchesComparison(claim, c)).map(c => ({ claim, c })))
+  const anchors: { claim: NumericClaim; c: Comparison }[] = []
+  for (const claim of claims) {
+    const proof = comparisonSides(claim)
+    if (!proof) continue
+    // A follow-up may omit its verdict or check either of the other sums.
+    // Even then a strict comparison must use the current three lengths.
+    let belongs = false
+    for (const c of cases) {
+      const [a, b, longest] = c.sides
+      if (proof.relation === c.relation && proof.matches(a, b, longest, c.unit)) {
+        anchors.push({ claim, c })
+        belongs = true
+      } else if (!requireAll && proof.relation === '>' &&
+        (proof.matches(a, longest, b, c.unit) || proof.matches(b, longest, a, c.unit))) belongs = true
+    }
+    if (!requireAll && !belongs && (proof.relation === '<' || proof.relation === '>')) return false
+  }
   const verdict = /(不可能|不能够|不能|不可以|无法|没法|可能会?|可以|能够|能|可)(?:围|拼|组|摆|构|搭|形)(?:成|出)(?:(?:一?个)?三角形|(?=[了的。;，,\s！!]|$))|(?:围|拼|组|摆|构|搭)不成(?:一?个)?(?:三角形)?/g
   const explained = new Set<Comparison>()
   for (const conclusion of text.matchAll(verdict)) {
@@ -155,8 +174,12 @@ export function triangleVerdicts(text: string, claims: NumericClaim[], cases: Co
     const description = /(?:两(?:条|根)?(?:短边|较短的边)(?:长度)?(?:之|的)?和|和)(?:刚好|恰好|严格|正好)?(等于|大于|小于)(?:最[长大](?:的)?边|第三边)/.exec(context.replace(/(?:不满足|要求|必须满足|不符合|需要满足|不符合条件)[“"「]?[^。!?，,\n]+/g, ''))
     if (description && description[1] !== ({ '=': '等于', '<': '小于', '>': '大于' })[c.relation]) return false
     const heading = text.slice(Math.max(anchors[index - 1]?.claim.end || 0, claim.start - 70), claim.start)
-    const label = /(?:第三根(?:小棒)?(?:长|为|是)|换成|改为|改成)\s*(\d+(?:\.\d+)?)\s*(毫米|厘米|分米|千米|米|mm|cm|dm|km|m)[^。;?\d]*$/.exec(heading)
-    if (label && !c.sides.some(side => sameLength(label[1], label[2], side, c.unit))) return false
+    const label = /(?:第([一二三123])(?:根|条|段)(?:小棒)?(?:长|为|是|换成|改为|改成)|换成|改为|改成)\s*(\d+(?:\.\d+)?)\s*(毫米|厘米|分米|千米|米|mm|cm|dm|km|m)[^。;?\d]*$/.exec(heading)
+    if (label) {
+      const position = Number(label[1]) || '一二三'.indexOf(label[1]) + 1
+      const candidates = position ? [c.originalOrder[position - 1]] : c.sides
+      if (!candidates.some(side => sameLength(label[2], label[3], side, c.unit))) return false
+    }
     if (cases[next] === c && explained.has(c)) next++
   }
   if (cases.length === 2) {

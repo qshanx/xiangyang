@@ -1180,7 +1180,7 @@ test('#1591 报数按等式结果的量纲和进率核对，等值换算不误�
 test('#1600 速度、路程和时间按乘除方向消去单位，再核对数值和报数', () => {
   const check = photoCalculationReview({ title: '核对行程计算' })
   for (const [formula, answer] of [
-    ['60千米/时×2小时', '120千米'], ['60千米÷2小时', '30千米/时'],
+    ['60千米/时×2小时', '120千米'], ['60千米/时×2', '120千米/时'], ['60千米÷2小时', '30千米/时'],
     ['120千米÷60千米/小时', '2小时'], ['30分钟×60千米/时', '30000米'],
     ['10 m/s × 3分钟', '1.8千米'], ['60 km/h × 2 h', '120 km'], ['10 m/s × 180 s', '1.8 km'], ['1.8千米÷180秒', '36km/h'],
     ['60\\text{km/h}\\times 0.5\\text{小时}', '30\\text{km}'],
@@ -1190,7 +1190,8 @@ test('#1600 速度、路程和时间按乘除方向消去单位，再核对数�
     assert.ok(check.issue(formula + '=9' + answer), formula)
   }
   assert.equal(check.issue('60千米/时×30分钟=30千米，所以能走30000米。'), undefined)
-  for (const wrong of ['60千米/时+2小时=62千米', '60千米×2小时=120千米/时', '60千米/时÷2小时=30千米',
+  assert.equal(check.issue('2米×3米=6平方米。'), undefined)
+  for (const wrong of ['60千米/时×2千米/时=120千米/时', '60千米/时+2小时=62千米', '60千米×2小时=120千米/时', '60千米/时÷2小时=30千米',
     '2小时÷60千米=30千米/时', '60千米/时×2小时=120米', '60千米/时×30分钟=30千米，所以能走30米。']) {
     assert.ok(check.issue(wrong), wrong)
   }
@@ -1203,7 +1204,8 @@ test('#1600 三角形比较按真实长度绑定两条短边、最长边和分�
     assert.equal(check.issue(proof + '，所以可以围成三角形。'), undefined, proof)
     assert.ok(check.issue(proof + '，所以不能围成三角形。'), proof)
   }
-  for (const wrong of ['20厘米+30厘米=50厘米>40厘米', '20毫米+30毫米=50毫米>4毫米',
+  assert.equal(check.issue('第三根长4厘米时，2厘米+3厘米=5厘米>4厘米，可以围成三角形。'), undefined)
+  for (const wrong of ['第三根长3厘米时，2厘米+3厘米=5厘米>4厘米', '20厘米+30厘米=50厘米>40厘米', '20毫米+30毫米=50毫米>4毫米',
     '1厘米+4厘米=5厘米>4厘米', '第三根长40厘米时，20+30=50>40']) {
     assert.ok(check.issue(wrong + '，所以可以围成三角形。'), wrong)
   }
@@ -1258,7 +1260,8 @@ test('#1600 英文上下文中的数字算式不能漏检，符号方程不能�
     assert.ok(check.issue(line), line)
     assert.equal(check.issue(line.replace('=6', '=7')), undefined, line)
   }
-  for (const line of ['2x+3=5', 'x + 3 = 5', '2 x + 3 = 5', '3+4=6x', '2(x+3)=10', '2π + 3 = 5', '\\frac{x}{2}+3=5']) {
+  assert.equal(check.issue('Solve $s + 3 = 5$ for s.'), undefined)
+  for (const line of ['h + 3 = 5', '2s + 3 = 5', '2x+3=5', 'x + 3 = 5', '2 x + 3 = 5', '3+4=6x', '2(x+3)=10', '2π + 3 = 5', '\\frac{x}{2}+3=5']) {
     assert.equal(check.issue('Solve $' + line + '$ for x.'), undefined, line)
   }
 })
@@ -1267,6 +1270,12 @@ test('#1600 条件沿用原始序号，重复修改和回到原题都不能串�
   const question = { title: '三根小棒长7、3、4厘米，能围成三角形吗？' }
   const previous = ['把第一根改成5厘米呢？', '再把第二根改成6厘米呢？']
   const last = photoCalculationReview(question, '把第三根改成8厘米呢？', previous)
+  const continued = photoCalculationReview({ title: '三根小棒长3、4、7厘米，能围成三角形吗？' }, '为什么？', previous)
+  assert.match(continued.instruction, /"sides":\[5,6,7\]/)
+  assert.ok(continued.issue('现在的比较是3+6=9>7。'))
+  assert.equal(continued.issue('现在的比较是5+6=11>7。'), undefined)
+  assert.equal(continued.issue('另外两组是5+7=12>6，6+7=13>5。'), undefined)
+  assert.equal(continued.issue('短边相加后再和最长边比较。'), undefined)
   assert.match(last.instruction, /"sides":\[5,6,8\]/)
   assert.equal(last.issue('5+6=11>8，所以能围成三角形。'), undefined)
   assert.ok(last.issue('4+6=10>8，所以能围成三角形。'))

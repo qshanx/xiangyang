@@ -1110,7 +1110,7 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
             assert.match(body.messages.at(-1).content, /计算工具复核未通过/)
             return Response.json({ choices: [{ message: { content: turn.reply }, finish_reason: 'stop' }] })
           }
-          const content = turn === turns[1] ? '3+6=9>7，所以可以围成三角形。' : turn.reply
+          const content = turn === turns[1] ? '现在的比较是3+6=9>7。' : turn.reply
           return photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { content }, finish_reason: 'stop' }] }])
         }
         assert.ok(body.messages[1].content.some((c: any) => c.type === 'image_url'))
