@@ -219,7 +219,13 @@ test('03C acceptance | authenticated one-time slots, verified credit, atomic CAS
       assert.equal(body.includes(ticket), false)
       assert.equal(body.includes(a.username), false)
       assert.equal((await ask(turn)).status, 409)
-      assert.equal((await call()).json[turn].answer, '合成测试结果')
+      const answer = (await call()).json[turn].answer
+      if (turn === 'learning') {
+        assert.match(wire.messages[0].content, /测量计算工具已核算/)
+        assert.match(answer, /full_border/)
+        assert.match(answer, /2\.10、1\.95、1\.80.*相差 1\.95/)
+        assert.equal((await call()).json[turn].answer, answer)
+      } else assert.equal(answer, '合成测试结果')
     }
     assert.equal(calls.length, 2)
     assert.equal(await db.chatSession.count({ where: { userId: a.id } }), 0)

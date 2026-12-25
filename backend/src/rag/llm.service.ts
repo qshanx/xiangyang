@@ -58,6 +58,7 @@ export interface AnswerOptions {
   v1Activity?: 'study' | 'review'
   /** 未选教材时保持普通对话，只有明确请求的学习或批改任务使用对应指引。 */
   rawConversation?: boolean
+  measurementGuidance?: string
   /** Formal coach turns without textbooks may still request the client rendering protocol. */
   richContentOutput?: boolean
   conversationBackground?: string
@@ -1016,7 +1017,7 @@ export class LlmService {
   private buildSystemPrompt(context: string, options?: AnswerOptions, route?: string): string {
     const assemble = (settings?: AnswerOptions) => {
       const prompt = this.buildTeachingSystemPrompt(context, settings).replaceAll(AI_COACH_INTERACTIVE_QUESTION_PROMPT, '')
-      return [prompt, coachQuestionOutputEnabled(settings) ? AI_COACH_INTERACTIVE_QUESTION_PROMPT : ''].filter(Boolean).join('\n\n')
+      return [prompt, coachQuestionOutputEnabled(settings) ? AI_COACH_INTERACTIVE_QUESTION_PROMPT : '', settings?.measurementGuidance].filter(Boolean).join('\n\n')
     }
     const plan = options?.presentation
     if (!route || !plan?.componentVersion || (options?.rawConversation && !options.richContentOutput)) return assemble(options)

@@ -3,7 +3,7 @@ import { PrismaClient } from '@prisma/client'
 import type { BoundCoachAnswer } from './ai-coach-answer-context'
 import type { ChunkResult } from './retrieval.service'
 import { readBlockSourcePages, readTextbookBlockSourceMetadata } from '../blockify/blockify.types'
-import { calligraphyActivity, calligraphyTopic, englishUnitExample, englishUnitHeadings, englishUnitPageNumbers, hasEnglishUnitActivity, requestedEnglishUnits } from './textbook-unit-evidence'
+import { originalEnglishPageUnit, refersToEarlierPages, originalPageUnavailable, calligraphyActivity, englishUnitExample, englishUnitHeadings, englishUnitPageNumbers, hasEnglishUnitActivity, requestedEnglishUnits } from './textbook-unit-evidence'
 
 const pageToken = String.raw`[−-]?\d+(?:\.\d+)?`
 function pdfPageRange(token: string) {
@@ -110,7 +110,6 @@ function triangleRuleStatement(text: string): string | undefined {
   }
 }
 
-const originalPageUnavailable = '这次未能核验支持本次请求的同版教材原页。'
 function englishWords(text: string): string {
   return ` ${(text.toLowerCase().match(/[a-z]+(?:['’][a-z]+)?/g) ?? []).join(' ')} `
 }
@@ -576,15 +575,9 @@ export class SourceCitationService {
     const request = question.slice(0, 1200).normalize('NFKC')
     const earlierQuestion = previousQuestion.slice(0, 1200).normalize('NFKC')
     const earlierAnswer = previousAnswer.slice(0, 1500).normalize('NFKC')
-    const refersBack = /刚才|上(?:一轮|面|文)|前面|上述|那(?:两|几|些)处/u.test(request)
-    const currentUnits = requestedEnglishUnits(request)
-    const units = currentUnits.size || !refersBack ? currentUnits : requestedEnglishUnits(earlierQuestion)
-    const [unit] = units
-    const topic = refersBack ? `${request}\n${earlierQuestion}` : request
-    const asksForTitle = /标题|单元名|\btitle\b/iu.test(topic)
-    const asksForActivity = calligraphyTopic.test(request)
-      || (refersBack && /活动|兴趣|爱好|休闲|\bactivity\b/iu.test(topic) && calligraphyTopic.test(earlierAnswer))
-    if (units.size !== 1 || unit < 1 || !asksForTitle || !asksForActivity) return
+    const refersBack = refersToEarlierPages.test(request)
+    const unit = originalEnglishPageUnit(request, earlierQuestion, earlierAnswer)
+    if (!unit) return
 
     const unavailable = { content: originalPageUnavailable, sources: [] }
     const priorTitleText = englishWords(earlierAnswer)
