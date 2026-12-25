@@ -1584,4 +1584,8 @@ test('#1600 分问括号后的冒号只负责分隔题号，题内比例仍逐�
   assert.ok(ratios.issue('（1）：2:3=3:4。（2）：1∶2=2∶4。'))
   assert.equal(ratios.issue('(2+1):4=6:8。'), undefined)
   assert.ok(ratios.issue('(2+1):4=2:4。'))
+  for (const separator of ['∶', ' ∶ ', ' \\colon ']) {
+    assert.ok(ratios.issue('(2)' + separator + '3=6' + separator + '2。'), separator)
+    assert.equal(ratios.issue('(2)' + separator + '3=4' + separator + '6。'), undefined, separator)
+  }
 })
