@@ -17,7 +17,7 @@ function missingOrConflictingResult(text: string, claims: NumericClaim[], direct
   const values = answers.map(c => c.result!.values.at(-1)!)
   if (direct && !values.some(v => calculatePhotoExpression('(' + direct + ')=(' + v + ')')?.valid)) return true
   if (!answers.length && /^[+−\-]?\d+(?:\.\d+)?%?\s*(?:毫米|厘米|米|千米|秒|分钟|小时|克|千克|元|角|个|支|本|升|毫升)?[。.!]?\s*$/u.test(text.trim())) return true
-  const result = /(?:合计|总计|一共|总价|总额|应付|需要付|计算结果|计算得|算出|算得|得数|答案|结果|答[：:])(?:约为|是|为|得到|有|共|[: ])*\s*([+−\-]?\d+(?:\.\d+)?%?)(?![\d.])/g
+  const result = /(?:合计|总计|一共|总价|总额|应付|需要付|共(?:需|要)?(?:支付|付|花)|还剩|剩下|(?:能|可)(?:行驶|走)|计算结果|计算得|算出|算得|得数|答案|结果|答[：:])(?:约为|是|为|得到|有|共|[: ])*\s*([+−\-]?\d+(?:\.\d+)?%?)(?![\d.])/g
   for (const found of text.matchAll(result)) {
     const index = found.index + found[0].lastIndexOf(found[1])
     if (claims.some(c => c.start <= index && c.end > index)) continue

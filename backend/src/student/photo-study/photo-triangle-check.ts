@@ -104,7 +104,7 @@ export function triangleVerdicts(text: string, claims: NumericClaim[], cases: Co
     // by the latest distinguishing side, not just by its final length.
     const named = [...clause.matchAll(/(\d+(?:\.\d+)?)\s*(?:毫米|厘米|分米|千米|米|mm|cm|dm|km|m)/g)]
     const matching = named.map(m => cases.filter(c => c.sides.includes(Number(m[1])))).filter(matches => matches.length === 1).at(-1)
-    const original = /原(?:先|来|本|题|有|三根|三条|条件|小棒)/.test(clause)
+    const original = /原(?:先|来|本|题|有|三根|三条|条件|小棒|长度)/.test(clause)
     const expected = matching?.[0] ?? (index ? cases[index - 1] : original ? cases[0] : anchor?.c || anchors[0]?.c)
     if (!expected || /^(能|能够|可|可以)$/.test(conclusion[1]) !== expected.possible) return false
     if (!anchors.some(a => a.c === expected)) return false

@@ -1108,3 +1108,33 @@ test('#1591 最终报数不能改成中间值，独立数值也不能冒充核�
   assert.equal(price.issue('15+5=20支，一共20支。20×0.3=6，6×0.8=4.8。最后应付4.8元。'), undefined)
   assert.ok(price.issue('6元。'))
 })
+
+test('#1591 括号里的举例和并排公式都须核对，计数单位不应截断算式', () => {
+  const check = photoCalculationReview({ title: '核对各步计算' })
+  for (const proof of [
+    '$$15+5=20\\text{（支）}$$',
+    '15+5=20（支），总共买了20支。',
+    '两式分别是 $7+13=20,\\qquad 14+6=20$。',
+    '两式分别是 $7+13=20\\quad 14+6=20$。',
+    '相等的情况（如 $14+6=20$）不能忽略。',
+    '算式（14+6=20）成立。',
+  ]) {
+    assert.equal(check.issue(proof), undefined, proof)
+    assert.ok(check.issue(proof.replace(/=20(?!.*=20)/, '=21')), proof)
+  }
+  const follow = photoCalculationReview({ title: stickProblem }, '我写的是3+4=6，所以换了还是不行，对吗？')
+  assert.equal(follow.issue('你写的 $3+4=6$ 本身不成立，因为 $3+4=7$。换成 6 厘米后，$3+4=7>6$，能围成三角形。'), undefined)
+  const multiple = photoCalculationReview({ title: '三根小棒长11、4、6厘米，能围成三角形吗？把第一根改为10、9厘米呢？' })
+  const proof = '4+6=10<11，不能围成三角形。4+6=10，不能围成三角形。4+6=10>9，能围成三角形。'
+  const recap = '结论：原长度不能围成三角形；第一根改为 10 厘米仍不能围成；改为 9 厘米可以围成。'
+  assert.equal(multiple.issue(proof + recap + '注意等于第三边（如 $4+6=10$）时也不能围成三角形。'), undefined)
+  assert.ok(multiple.issue(proof + recap.replace('原长度不能', '原长度能')))
+})
+
+test('#1591 应用题报出的总量和余量须与实际核算结果一致', () => {
+  const check = photoCalculationReview({ title: '结合题意求余量和花费。' })
+  for (const statement of ['200-40=160，最后还剩160厘米。', '20×0.3=6，6×0.8=4.8。所以共要付4.8元。', '45分钟=0.75小时，36×0.75=27，所以能行驶27千米。']) {
+    assert.equal(check.issue(statement), undefined, statement)
+    assert.ok(check.issue(statement.replace(/\d+(?:\.\d+)?(?=(?:厘米|元|千米)。)/, '999')), statement)
+  }
+})

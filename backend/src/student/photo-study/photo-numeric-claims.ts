@@ -25,9 +25,14 @@ export function numericText(text: string) {
     .replace(parenthesizedUnit, '$1')
     .replace(/\\boxed\s*\{([^{}]+)\}/g, '$1')
     .replace(/\\([dt]?frac)\s*(\d)\s*(\d)/g, '\\$1{$2}{$3}')
-    .replace(/\\(?:left|right|quad|,|;|!| |[()[\]])|\$|\*\*|`/g, '')
+    .replace(/\\q?quad\b/g, ',')
+    .replace(/\\(?:left|right|,|;|!| |[()[\]])|\$|\*\*|`/g, '')
+    // Separate prose and counts from a displayed equality. Preserve
+    // parentheses that group arithmetic, e.g. (15+5)×0.3.
+    .replace(/\(([^()\n]+)\)/g, (whole, inner) =>
+      relation.test(inner) || /^\p{Script=Han}{1,5}$/u.test(inner) ? ' ' + inner + ' ' : whole)
     .replace(/(?<=\d)[ \t]*[, ]?(?:结果|得数|和|差|积|商)?(?:就是|等于|为|是)[ \t]*(?=[+\-]?\d)/g, '=')
-    .replace(/(?<=\d|[)）])\s*(加上?|减去?|乘以?|除以|不等于|大于等于|小于等于|大于|小于|等于|约等于|得(?:到)?|的(?:和|差|积|商|结果)(?:为|是))\s*(?=[+\-]?\d)/g,
+    .replace(/(?<=\d|[)）])[ \t]*(加上?|减去?|乘以?|除以|不等于|大于等于|小于等于|大于|小于|等于|约等于|得(?:到)?|的(?:和|差|积|商|结果)(?:为|是))[ \t]*(?=[+\-]?\d)/g,
       word => ({ 加: '+', 减: '-', 乘: '×', 除: '÷', 不: '≠', 约: '≈', 大: word.includes('等') ? '≥' : '>', 小: word.includes('等') ? '≤' : '<' }[word.trim()[0]] || '='))
 }
 
@@ -54,7 +59,7 @@ export type NumericClaim = {
 function attributedError(before: string, after: string, expression: string, source: string) {
   const prefix = before.slice(-38).trimEnd()
   const suffix = after.slice(0, 38).trimStart()
-  const refuted = /^[”"’」]?[, ]*(?:(?:这个|这里|这一步|这(?:个)?算式|它|这|写法|这样写|这个等式|的说法)[, ]*)?(?:显然|其实|是|并|就|算|写|说|并非|并不是)?(?:不对|错|有误|不正确|错误|算错|写错|不成立|不符合|并不成立)/.test(suffix)
+  const refuted = /^[”"’」]?[, ]*(?:(?:这个|这里|这一步|这(?:个)?算式|它|这|写法|这样写|这个等式|的说法)[, ]*)?(?:本身|显然|其实|是|并|就|算|写|说|并非|并不是)?(?:不对|错|有误|不正确|错误|算错|写错|不成立|不符合|并不成立)/.test(suffix)
   const marked = /(?:错误(?:的)?(?:示例|写法|算式|例子)|反例|误写(?:成|为)|不能写成|错在|而不是|不应写成)[: “"「]*$/.test(prefix)
   const quoted = /(?:你|同学|学生|原题|题目|题干|小[明华红亮])[^，,。;；\n]{0,13}[“"「]?$/.test(prefix)
   if (marked) return true

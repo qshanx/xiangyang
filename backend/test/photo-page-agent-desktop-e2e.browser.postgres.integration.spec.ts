@@ -624,11 +624,14 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
     { provide: APP_GUARD, useClass: JwtAuthGuard }, { provide: APP_GUARD, useClass: ActiveRoleGuard }, { provide: APP_INTERCEPTOR, useClass: TransformInterceptor },
   ] }) class FixtureModule {}
   let mapFrames: string[] | undefined
+  let mapFinished: Promise<void> | undefined
   const app = await NestFactory.create(FixtureModule, { logger: ['error'] })
   app.use((req: any, res: any, next: () => void) => {
     if (mapFrames && req.method === 'POST' && req.url.endsWith('/coaching/map/stream')) {
       // Chrome may discard the response body after the reader cancels on an SSE error.
       const frames = mapFrames, write = res.write
+      // The browser renders the verified delta before the database commit and done frame.
+      mapFinished = new Promise<void>(resolve => res.once('close', () => resolve()))
       res.write = function (chunk: string, ...args: unknown[]) {
         frames.push(String(chunk))
         return write.call(this, chunk, ...args)
@@ -1141,6 +1144,7 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
         await page.waitForFunction(() => document.querySelector('.photo-session-coach .error')?.textContent?.includes('重试'))
         const session = new URL(page.url()).pathname.split('/').at(-1)
         const path = 'photo-study/sessions/' + session + '/coaching'
+        await mapFinished
         const first = mapFrames.join('')
         assert.match(first, /event: error/)
         assert.doesNotMatch(first, /event: (delta|done|answer_preview)|3\+4=6|依然不能/)
@@ -1155,6 +1159,7 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
         mapFrames = []
         await click('.learning-map > button')
         await learned()
+        await mapFinished
         const second = mapFrames.join('')
         assert.match(second, /event: done/)
         assert.doesNotMatch(second, /3\+4=6|依然不能/)
