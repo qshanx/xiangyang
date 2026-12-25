@@ -157,6 +157,17 @@ export function exactResult(result: NonNullable<NumericClaim['result']>) {
   return equationValues(result).exact
 }
 
+// A new labelled equation can continue an existing solution. Check the
+// actual operands on the left, including evaluated subexpressions; neither
+// a matching substring nor a number on the right proves that dependency.
+export function continuesCalculation(previous: NumericClaim, next: NumericClaim) {
+  const operands = new Set<string>()
+  const left = next.expression.split(relation, 1)[0]
+  if (!calculatePhotoExpression(left, operands)?.valid) return false
+  const { exact, displayed } = equationValues(previous.result!)
+  return operands.has(exact) || operands.has(displayed)
+}
+
 // Use the whole expression after an answer label, including a fraction bar
 // or a LaTeX command. A bare decimal retains its written rounding precision.
 export function reportedNumber(text: string, claim?: NumericClaim): ReportedNumber | undefined {

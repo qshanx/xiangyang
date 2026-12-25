@@ -1,5 +1,5 @@
 import { calculatePhotoExpression } from './photo-calculator'
-import { agreesWithResult, exactResult, numericClaims, numericText, reportedNumber, type NumericClaim } from './photo-numeric-claims'
+import { agreesWithResult, continuesCalculation, exactResult, numericClaims, numericText, reportedNumber, type NumericClaim } from './photo-numeric-claims'
 import { triangleChecks, triangleVerdicts } from './photo-triangle-check'
 
 export type PhotoExplanationSource = { title: string; originalAnswer?: string }
@@ -46,11 +46,10 @@ function missingOrConflictingResult(text: string, claims: NumericClaim[], direct
     const steps = prior.length ? prior : eligible
     const beforeDiscount = /(?:折前|优惠前|原价|原来?)(?:的)?\s*$/.test(prefix)
     const recap = beforeDiscount && steps.length > 1 && prior.length === eligible.length
-    // A label can introduce the equation for a new step. In particular,
-    // compare a price with its own calculation, not the preceding item count.
-    // An unqualified final answer cannot introduce its own justification.
-    const labelled = beforeDiscount || /(?:折后|优惠后)(?:的)?\s*$/.test(prefix)
-    const defining = inline && eligible.includes(inline) && (labelled || inline !== eligible.at(-1))
+    // A price calculation can use the preceding count or amount. Its
+    // label alone cannot turn a repeated old formula into a new step.
+    const previous = prior.at(-1)
+    const defining = inline && eligible.includes(inline) && (!previous || continuesCalculation(previous, inline))
     const step = defining ? inline : steps.at(recap ? -2 : -1)
     const precision = /(?:精确|准确)(?:的)?\s*$/.test(prefix) ? 'exact' : found[0].includes('约') ? 'rounded' : 'unspecified'
     if (!step || (!verification && !solves(step)) || !agreesWithResult(step, report, precision)) return true

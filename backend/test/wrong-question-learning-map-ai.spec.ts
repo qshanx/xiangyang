@@ -1488,3 +1488,24 @@ test('#1600 三角形的成立条件和本组边长的实际比较分别核对',
   assert.ok(review.issue(proof + '两短边的和等于第三边时才可以围成三角形。'))
   assert.ok(review.issue(proof.replace('不能', '可以') + rule))
 })
+
+test('#1600 金额标签后可接续上一步列式，但重抄旧式不能代替折后金额', () => {
+  const review = photoCalculationReview({ title: '买20支铅笔每支0.3元，打八折后付多少钱？' })
+  for (const label of ['应付', '折后总价是', '结果是', '需要付']) {
+    const initial = '20×0.3=6元。'
+    assert.equal(review.issue(initial + label + '6×0.8=4.8元。'), undefined, label)
+    assert.equal(review.issue(initial + label + '0.8×6.00=4.8元。'), undefined, label)
+    assert.equal(review.issue(initial + label + '(20×0.3)×0.8=4.8元。'), undefined, label)
+    assert.ok(review.issue(initial + label + '6×0.8=5元。'), label)
+  }
+})
+
+test('#1600 折后报数不能借助旧式自行证明原价', () => {
+  const review = photoCalculationReview({ title: '买20支铅笔每支0.3元，打八折后付多少钱？' })
+  const discounted = '20×0.3=6。6×0.8=4.8。'
+  for (const label of ['折后总价是', '优惠后应付', '应付', '结果是', '需要付']) {
+    assert.ok(review.issue(discounted + label + '20×0.3=6元。'), label)
+    assert.ok(review.issue(discounted + label + '20×0.30=6元。'), label)
+    assert.equal(review.issue(discounted + label + '6×0.8=4.8元。'), undefined, label)
+  }
+})

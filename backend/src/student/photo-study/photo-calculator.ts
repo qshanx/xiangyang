@@ -145,7 +145,7 @@ export function photoNumerals(text: string) {
 }
 
 /** Consume a whole numeric expression or relation chain. Unknown syntax never verifies a substring. */
-export function calculatePhotoExpression(expression: string): {
+export function calculatePhotoExpression(expression: string, operands?: Set<string>): {
   values: string[]; operators: string[]; valid: boolean
 } | undefined {
   if (typeof expression !== 'string' || expression.length > 512) return undefined
@@ -207,7 +207,12 @@ export function calculatePhotoExpression(expression: string): {
       const precedence = op === '^' ? 3 : op === '*' || op === '/' ? 2 : op === '+' || op === '-' ? 1 : -1
       if (precedence < min) break
       pos++
-      value = binary(value, op, parse(op === '^' ? precedence : precedence + 1))
+      const right = parse(op === '^' ? precedence : precedence + 1)
+      if (operands) {
+        operands.add(format(value))
+        operands.add(format(right))
+      }
+      value = binary(value, op, right)
     }
     return value
   }
