@@ -1,19 +1,19 @@
 {
-  "head": "4585aac2de367b990be932d3c0f1f288cb2c3866",
-  "comparison": "https://github.com/qshanx/xiangyang/blob/37034e40a0096b11613d668d458f55da4e8b0d86/docs/acceptance/1591-photo-calculation/comparison.png?raw=true",
-  "h5": "https://github.com/qshanx/xiangyang/blob/37034e40a0096b11613d668d458f55da4e8b0d86/docs/acceptance/1591-photo-calculation/README.md",
-  "recording": "https://github.com/qshanx/xiangyang/blob/37034e40a0096b11613d668d458f55da4e8b0d86/docs/acceptance/1591-photo-calculation/recording.mp4?raw=true",
+  "head": "186ca9d80850f0fd3d1c8c33955bf10a58dfabf6",
+  "comparison": "https://github.com/qshanx/xiangyang/blob/a99718dc8b0c0f0831347517fdf1432c6602760f/docs/acceptance/1591-photo-calculation/comparison.png?raw=true",
+  "h5": "https://github.com/qshanx/xiangyang/blob/a99718dc8b0c0f0831347517fdf1432c6602760f/docs/acceptance/1591-photo-calculation/README.md",
+  "recording": "https://github.com/qshanx/xiangyang/blob/a99718dc8b0c0f0831347517fdf1432c6602760f/docs/acceptance/1591-photo-calculation/recording.mp4?raw=true",
   "photoSource": {
     "version": "xiangyang-photo-source/v1",
     "repository": "qshanx/xiangyang",
-    "head": "4585aac2de367b990be932d3c0f1f288cb2c3866",
+    "head": "186ca9d80850f0fd3d1c8c33955bf10a58dfabf6",
     "caseId": "WX-20261125-1888-Q23",
     "imageSha256": "c42038f740638f12a38324f848623510a26a6ea7450f5477c75014a46bb75051",
     "runner": "daoer-mac-ci",
     "keyId": "mac-20260920",
-    "issuedAt": 1798209506,
-    "expiresAt": 1798814306,
-    "uploadedPageId": "da6a98a9-d6a1-4645-be80-e109e160be15",
-    "signature": "SV4ETpOC9Xh1lRNXl-qQWtoBFtP-48wa-OJ-UtnUPqoTnLSgZqr6kWVJXqch5bDuRCgEsOT3z-LYexs5Um0gAg"
+    "issuedAt": 1798211372,
+    "expiresAt": 1798816172,
+    "uploadedPageId": "e5ab3286-f901-4f56-ac3f-1093a3057171",
+    "signature": "74AH_XAAGDVlacpoj0TatzIPai_hyIjNmNFt-D9SvNz7G0ourn2apf0rSraEzn2SWfn6R6xAqxk2oFl7eP2nAQ"
   }
 }
