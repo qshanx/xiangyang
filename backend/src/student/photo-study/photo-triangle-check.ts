@@ -180,8 +180,16 @@ export function triangleVerdicts(text: string, claims: NumericClaim[], cases: Co
   let next = 0
   for (const [index, { claim, c }] of anchors.entries()) {
     const context = text.slice(claim.end, anchors[index + 1]?.claim.start)
-    const description = /(?:两(?:条|根)?(?:短边|较短的边)(?:长度)?(?:之|的)?和|和)(?:刚好|恰好|严格|正好)?(等于|大于|小于)(?:最[长大](?:的)?边|第三边)/.exec(context.replace(/(?:不满足|要求|必须满足|不符合|需要满足|不符合条件)[“"「]?[^。!?，,\n]+/g, ''))
-    if (description && description[1] !== ({ '=': '等于', '<': '小于', '>': '大于' })[c.relation]) return false
+    const prose = context.replace(/(?:不满足|要求|必须满足|不符合|需要满足|不符合条件)[“"「]?[^。!?，,\n]+/g, '')
+    const description = /(?:两(?:条|根)?(?:短边|较短的边)(?:长度)?(?:之|的)?和|和)(?:刚好|恰好|严格|正好)?(等于|大于|小于)(?:最[长大](?:的)?边|第三边)/g
+    for (const match of prose.matchAll(description)) {
+      const after = prose.slice(match.index + match[0].length)
+      // A prerequisite for forming any triangle is distinct from what
+      // actually happened for this group. Check later descriptions too.
+      const criterion = /^(?:时|的情况下)?[, ]*才(?:可以|能|能够|可)(?:围|拼|组|摆|构|搭|形)(?:成|出)/.test(after)
+      const expected = criterion ? '大于' : ({ '=': '等于', '<': '小于', '>': '大于' })[c.relation]
+      if (match[1] !== expected) return false
+    }
     const heading = text.slice(Math.max(anchors[index - 1]?.claim.end || 0, claim.start - 70), claim.start)
     const label = /(?:第([一二三123])(?:根|条|段)(?:小棒)?(?:长|为|是|换成|改为|改成)|换成|改为|改成)\s*(\d+(?:\.\d+)?)\s*(毫米|厘米|分米|千米|米|mm|cm|dm|km|m)[^。;?\d]*$/.exec(heading)
     if (label) {

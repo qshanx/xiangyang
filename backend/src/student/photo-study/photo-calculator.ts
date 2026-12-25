@@ -1,4 +1,7 @@
 type Fraction = [numerator: bigint, denominator: bigint]
+// Store an irrational intermediate as the signed square root of a reduced
+// fraction. Products can then simplify exactly without a floating-point step.
+type Value = Fraction | { square: Fraction; negative: boolean }
 const limit = 10n ** 96n
 const decimal = /^(?:\d+(?:\.\d+)?|\.\d+)$/
 const relations = new Set(['=', '<', '>', '<=', '>=', '!=', '≈'])
@@ -25,7 +28,9 @@ function fraction(n: bigint, d = 1n): Fraction {
   return [n / a, d / a]
 }
 
-function format([n, d]: Fraction): string {
+function format(value: Value): string {
+  if (!Array.isArray(value)) return (value.negative ? '-' : '') + '√(' + format(value.square) + ')'
+  const [n, d] = value
   const sign = n < 0n ? '-' : ''
   let digits = sign + (abs(n) / d).toString()
   let remainder = abs(n) % d
@@ -38,7 +43,7 @@ function format([n, d]: Fraction): string {
   return remainder ? n + '/' + d : digits
 }
 
-function binary([a, b]: Fraction, op: string, [c, d]: Fraction): Fraction {
+function rational([a, b]: Fraction, op: string, [c, d]: Fraction): Fraction {
   switch (op) {
     case '+': return fraction(a * d + c * b, b * d)
     case '-': return fraction(a * d - c * b, b * d)
@@ -51,25 +56,69 @@ function binary([a, b]: Fraction, op: string, [c, d]: Fraction): Fraction {
   }
 }
 
-// Integer Newton iteration. A non-rational root may only finish a standalone ≈ calculation.
-function squareRoot([n, d]: Fraction, scale?: bigint): Fraction {
-  if (n < 0n) unsupported()
-  const multiplier = scale ?? 1n
-  const scaled = n * d * multiplier ** 2n
+function integerRoot(scaled: bigint) {
   let root = scaled
   while (root) {
     const next = (root + scaled / root) / 2n
     if (next >= root) break
     root = next
   }
-  if (root * root === scaled) return fraction(root, d * multiplier)
-  if (!scale) unsupported()
-  const floor = root / d
-  const roundUp = 4n * scaled >= ((2n * floor + 1n) * d) ** 2n
-  return fraction(floor + (roundUp ? 1n : 0n), scale)
+  return root
 }
 
-function compare([a, b]: Fraction, op: string, [c, d]: Fraction, scale?: bigint): boolean {
+function squareRoot(value: Value, negative = false): Value {
+  if (!Array.isArray(value) || value[0] < 0n) unsupported()
+  const [n, d] = value
+  const root = integerRoot(n * d)
+  if (root * root === n * d) return fraction(negative ? -root : root, d)
+  return { square: value, negative }
+}
+
+function isNegative(value: Value) {
+  return Array.isArray(value) ? value[0] < 0n : value.negative
+}
+
+function negate(value: Value): Value {
+  return Array.isArray(value) ? [-value[0], value[1]] : { ...value, negative: !value.negative }
+}
+
+function square(value: Value): Fraction {
+  return Array.isArray(value) ? rational(value, '*', value) : value.square
+}
+
+function binary(left: Value, op: string, right: Value): Value {
+  if (Array.isArray(left) && Array.isArray(right)) return rational(left, op, right)
+  if (op === '*' || op === '/') {
+    return squareRoot(rational(square(left), op, square(right)), isNegative(left) !== isNegative(right))
+  }
+  if (op === '^') {
+    if (!Array.isArray(right)) unsupported()
+    return squareRoot(rational(square(left), '^', right), isNegative(left) && right[0] % 2n !== 0n)
+  }
+  if (op !== '+' && op !== '-') unsupported()
+  if (Array.isArray(left) && !left[0]) return op === '+' ? right : negate(right)
+  if (Array.isArray(right) && !right[0]) return left
+  // Sums can stay in this representation only for like radicals.
+  if (Array.isArray(left) || Array.isArray(right)) unsupported()
+  const ratio = binary(left, '/', right)
+  if (!Array.isArray(ratio)) unsupported()
+  return binary(rational(ratio, op, [1n, 1n]), '*', right)
+}
+
+function compare(left: Value, op: string, right: Value, scale?: bigint): boolean {
+  if (!Array.isArray(left) || !Array.isArray(right)) {
+    if (op === '≈') {
+      if (!scale || Array.isArray(left) || !Array.isArray(right)) unsupported()
+      const [n, d] = left.square
+      const scaled = n * d * scale ** 2n
+      const floor = integerRoot(scaled) / d
+      const rounded = 4n * scaled >= ((2n * floor + 1n) * d) ** 2n ? floor + 1n : floor
+      return (left.negative ? -rounded : rounded) * right[1] === right[0] * scale
+    }
+    if (isNegative(left) !== isNegative(right)) return compare([isNegative(left) ? -1n : 1n, 1n], op, [0n, 1n])
+    return isNegative(left) ? compare(square(right), op, square(left)) : compare(square(left), op, square(right))
+  }
+  const [a, b] = left, [c, d] = right
   const delta = a * d - c * b
   switch (op) {
     case '=': return delta === 0n
@@ -87,12 +136,20 @@ function compare([a, b]: Fraction, op: string, [c, d]: Fraction, scale?: bigint)
   }
 }
 
+// Process grouped digits before folding Chinese punctuation. A Chinese
+// comma separates claims even when the next one begins with three digits.
+export function photoNumerals(text: string) {
+  return text.replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+    .replace(/(?<![\d.])\d{1,3}(?:,\d{3})+(?!\d|,\d)/g, number => number.replace(/,/g, ''))
+    .replace(/[！-～]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+}
+
 /** Consume a whole numeric expression or relation chain. Unknown syntax never verifies a substring. */
 export function calculatePhotoExpression(expression: string): {
   values: string[]; operators: string[]; valid: boolean
 } | undefined {
   if (typeof expression !== 'string' || expression.length > 512) return undefined
-  const tokens = expression.replace(/[！-～]/g, char => String.fromCharCode(char.charCodeAt(0) - 0xfee0))
+  const tokens = photoNumerals(expression)
     .replace(/\\(?:left(?=\s*[(\[])|right(?=\s*[)\]])|[,;! ])/g, ' ')
     .match(/\d+(?:\.\d+)?|\.\d+|\\[a-zA-Z]+|\\%|[a-zA-Z]+|<=|>=|!=|\S/g)
     ?.map(token => symbols.get(token) ?? token) ?? []
@@ -111,7 +168,7 @@ export function calculatePhotoExpression(expression: string): {
     return 10n ** BigInt(places)
   }
 
-  function atom(): Fraction {
+  function atom(): Value {
     const token = tokens[pos++]
     if (token === '(' || token === '[' || token === '{') {
       const value = parse(0)
@@ -124,28 +181,24 @@ export function calculatePhotoExpression(expression: string): {
       if (tokens[pos] !== '{') unsupported()
       return binary(numerator, '/', atom())
     }
-    if (token === '√') {
-      const standalone = pos === 1
-      const value = atom()
-      return squareRoot(value, standalone && tokens[pos] === '≈' ? precision(pos + 1) : undefined)
-    }
+    if (token === '√') return squareRoot(atom())
     if (!decimal.test(token)) unsupported()
     return fraction(BigInt(token.replace('.', '')), 10n ** BigInt(token.split('.')[1]?.length ?? 0))
   }
 
-  function parse(min: number): Fraction {
+  function parse(min: number): Value {
     const sign = tokens[pos]
-    let value: Fraction
+    let value: Value
     if (sign === '-' || sign === '+') {
       pos++
-      const [n, d] = parse(3)
-      value = [sign === '-' ? -n : n, d]
+      const operand = parse(3)
+      value = sign === '-' ? negate(operand) : operand
     } else {
       value = atom()
       const suffix = tokens[pos]
       if (suffix === '%' || suffix === '²' || suffix === '³') {
         pos++
-        value = suffix === '%' ? fraction(value[0], 100n * value[1])
+        value = suffix === '%' ? binary(value, '/', [100n, 1n])
           : binary(value, '^', [suffix === '²' ? 2n : 3n, 1n])
       }
     }

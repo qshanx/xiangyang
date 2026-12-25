@@ -1,4 +1,4 @@
-import { calculatePhotoExpression } from './photo-calculator'
+import { calculatePhotoExpression, photoNumerals } from './photo-calculator'
 
 const units: Record<string, [dimension: string, factor: number]> = {
   mm: ['length', 1], cm: ['length', 10], dm: ['length', 100], m: ['length', 1000], km: ['length', 1_000_000],
@@ -8,6 +8,11 @@ const units: Record<string, [dimension: string, factor: number]> = {
   秒: ['time', 1], 分钟: ['time', 60], 小时: ['time', 3600], s: ['time', 1], min: ['time', 60], h: ['time', 3600],
   升: ['volume', 1000], 毫升: ['volume', 1], L: ['volume', 1000], mL: ['volume', 1],
   '千米/时': ['speed', 5], '千米/小时': ['speed', 5], '公里/小时': ['speed', 5], 'km/h': ['speed', 5], '米/秒': ['speed', 18], 'm/s': ['speed', 18],
+}
+for (const [name, [kind, factor]] of Object.entries(units)) {
+  if (kind !== 'length') continue
+  const area = /^[a-z]+$/.test(name) ? name + '²' : '平方' + name
+  units[area] = ['area', factor ** 2]
 }
 // Counters can label every operand. Do not consume the start of prose
 // like “本身不成立” as the unit of a preceding expression.
@@ -23,11 +28,12 @@ const operation = /[+\-−*×·⋅∙÷/^²³√%]|\\(?:[dt]?frac|sqrt|times|cdo
 const numericRun = new RegExp(String.raw`(?:[0-9.\t =<>≤≥!≠≈+\-−*×·⋅∙÷/^²³√%()[\]{}]|\\(?:[dt]?frac|sqrt|times|cdot|div|[lg]eq?|neq?|[lg]t|approx|%)|(?<![a-zA-Z])(?:${unit})(?![a-zA-Z]))+`, 'g')
 
 export function numericText(text: string) {
-  return text.replace(/[！-～]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+  return photoNumerals(text)
     .replace(/```(?:geometry|geometry-dsl|geom|math-diagram)\b[\s\S]*?```/g, '\n')
     .replace(/^\s*(?:[-*]\s+|>{1,3}\s*)/gm, '')
     .replace(/&(?=[=<>])|\\(?:displaystyle|textstyle)\b/g, '')
     .replace(/\\(?:text|mathrm|operatorname)\s*\{([^{}]*)\}/g, '$1')
+    .replace(/(?<![a-zA-Z])([cdmk]?m)\s*\^(?:\{2\}|2(?!\d))/g, '$1²')
     .replace(parenthesizedUnit, '$1')
     .replace(/\\boxed\s*\{([^{}]+)\}/g, '$1')
     .replace(/\\([dt]?frac)\s*(\d)\s*(\d)/g, '\\$1{$2}{$3}')
@@ -49,17 +55,18 @@ export function numericText(text: string) {
 
 // Use eighteenth-millimetres and seconds so both km/h and m/s have exact
 // integer factors. Only products with the reported dimension can be compared.
-function travelMeasure(name: string) {
+function productMeasure(name: string) {
   const [kind, scale] = units[name]
   if (kind === 'length') return { length: 1, time: 0, factor: scale * 18 }
+  if (kind === 'area') return { length: 2, time: 0, factor: scale * 18 ** 2 }
   if (kind === 'time') return { length: 0, time: 1, factor: scale }
   if (kind === 'speed') return { length: 1, time: -1, factor: scale * 1000 }
 }
 
 const productTerm = new RegExp(String.raw`\s*([×·⋅∙*÷/]|\\(?:times|cdot|div))?\s*(\d+(?:\.\d+)?|\.\d+)\s*(${unit})?\s*`, 'gy')
 
-function normalizeTravel(expression: string, resultUnit: string) {
-  const target = travelMeasure(resultUnit)
+function normalizeProduct(expression: string, resultUnit: string) {
+  const target = productMeasure(resultUnit)
   if (!target || expression.length > 512) return
   const parts = expression.split(new RegExp('(' + relation.source + ')'))
   for (let i = 0; i < parts.length; i += 2) {
@@ -74,7 +81,7 @@ function normalizeTravel(expression: string, resultUnit: string) {
       const divide = op === '÷' || op === '/' || op === '\\div'
       if (op) product += divide ? '÷' : '×'
       if (!label) { product += number; continue }
-      const amount = travelMeasure(label)
+      const amount = productMeasure(label)
       if (!amount) return
       const sign = divide ? -1 : 1
       length += sign * amount.length
@@ -89,6 +96,15 @@ function normalizeTravel(expression: string, resultUnit: string) {
   return parts.join('')
 }
 
+// A unitless bound such as “>0” does not erase the result unit.
+function resultMeasure(expression: string) {
+  const parts = expression.split(/(?:[<>≤≥≠]|\\(?:[lg]eq?|neq?|[lg]t)\b)/)
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const name = explicitResultUnit.exec(parts[i].trimEnd())?.[1]
+    if (name) return name
+  }
+}
+
 // A trailing display unit applies to the full expression. Convert individually
 // labelled measures to the same scale before comparing, never just strip two different units.
 function normalizeUnits(expression: string) {
@@ -101,15 +117,15 @@ function normalizeUnits(expression: string) {
   const [dimension, scale] = units[matches[0][0]]
   // Identical labels do not cancel automatically. For example, speed
   // multiplied by another speed does not have the dimension of speed.
-  const measuredProduct = explicitResultUnit.test(expression) && travelMeasure(matches[0][0]) && matches.some((m, i) => {
+  const result = resultMeasure(expression)
+  const measuredProduct = result && productMeasure(matches[0][0]) && matches.some((m, i) => {
     if (!i) return false
     const previous = matches[i - 1]
     const between = expression.slice(previous.index + previous[0].length, m.index)
     return product.test(between) && !relation.test(between) && !/[+\-−]/.test(between)
   })
   if (measuredProduct || matches.some(m => units[m[0]][0] !== dimension)) {
-    const result = explicitResultUnit.exec(expression)
-    return result ? normalizeTravel(expression, result[1]) : undefined
+    return result ? normalizeProduct(expression, result) : undefined
   }
   if (matches.every(m => units[m[0]][1] === scale)) return expression.replace(measurement, '')
   const target = units[matches.at(-1)![0]][1]
@@ -127,10 +143,18 @@ export type NumericClaim = {
 const answerRun = new RegExp('^' + numericRun.source)
 type ReportedNumber = { value?: string; literal?: string; label?: string }
 
-// A verified chain keeps the exact value before the first approximation.
-// With no approximation, at(-1) returns the final exact result.
+// A bound is a check, not the computed answer. Find the first equation
+// in the chain and keep its input as well as its final displayed value.
+function equationValues({ values, operators }: NonNullable<NumericClaim['result']>) {
+  const equation = (op: string) => op === '=' || op === '≈'
+  const start = Math.max(0, operators.findIndex(equation))
+  let end = start
+  while (end < operators.length && equation(operators[end])) end++
+  return { exact: values[start], displayed: values[end] }
+}
+
 export function exactResult(result: NonNullable<NumericClaim['result']>) {
-  return result.values.at(result.operators.indexOf('≈'))!
+  return equationValues(result).exact
 }
 
 // Use the whole expression after an answer label, including a fraction bar
@@ -139,7 +163,7 @@ export function reportedNumber(text: string, claim?: NumericClaim): ReportedNumb
   if (claim?.attributed) return
   const raw = answerRun.exec(text)?.[0].trimEnd().replace(/[.!]+$/, '').trimEnd()
   if (!raw || !/\d/.test(raw) || /^[a-zA-Z]/.test(raw)) return
-  const label = explicitResultUnit.exec(raw)?.[1]
+  const label = resultMeasure(raw)
   if (!label && /^\s*(?:[a-zA-Zπ]|\\[a-zA-Z]|[:：,、]\d|[项种问道步组个]?解|个(?:方法|步骤|条件|问题|选项))/.test(text.slice(raw.length))) return
   const expression = claim?.expression ?? normalizeUnits(raw)
   const result = claim?.result ?? (expression ? calculatePhotoExpression(expression) : undefined)
@@ -166,7 +190,7 @@ export function agreesWithResult(claim: NumericClaim, { value, literal, label }:
   // A rounded decimal can repeat verified rounding, never replace the exact
   // fraction of another claim. Check all written digits against the original.
   if (precision === 'exact' || !literal) return false
-  if (precision === 'unspecified' && !(result.operators.includes('≈') && matches(result.values.at(-1)!))) return false
+  if (precision === 'unspecified' && !(result.operators.includes('≈') && matches(equationValues(result).displayed))) return false
   return calculatePhotoExpression(convert(exact) + '≈' + literal)?.valid === true
 }
 
@@ -206,7 +230,7 @@ export function numericClaims(text: string, source = ''): NumericClaim[] {
     // A unit needs a value. A lone letter on the left of an equation
     // without any other unit can be a variable, e.g. s + 3 = 5 or 2s + 3 = 5.
     const labels = raw.match(measurement) ?? []
-    const resultUnit = explicitResultUnit.exec(raw)?.[1]
+    const resultUnit = resultMeasure(raw)
     if (/^[a-zA-Z]/.test(raw) || (labels.length === 1 && /^[a-zA-Z]$/.test(labels[0]) && !resultUnit)) continue
     const expression = normalizeUnits(raw)
     const result = expression ? calculatePhotoExpression(expression) : undefined

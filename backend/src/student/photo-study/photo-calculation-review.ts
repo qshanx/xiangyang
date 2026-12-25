@@ -38,14 +38,16 @@ function missingOrConflictingResult(text: string, claims: NumericClaim[], direct
     if (/(?:原题|你写的|你的|错误|假设|如果|把|已知)[^。;]*$/.test(prefix)) continue
     // A final answer cannot be justified by a matching intermediate value.
     const verification = /(?:验算|反算|代回|回代|检验|验证)(?:的)?\s*$/.test(prefix)
-    const final = /(?:所以|因此|最终|最后|故|本题)(?:的)?\s*[, ]*$/.test(prefix) || /^(?:答|得数|计算结果|应付|需要付)/.test(found[0])
-    // Only a report explicitly about the check may cite its value. A generic
-    // “结果是…” must still be backed by an answer-producing equation.
+    // A report uses the most recent solution, even without “所以”. A
+    // reference to the original price can point back to the pre-discount step.
     const eligible = verification ? answers : solutions
-    const prior = eligible.filter(c => c.end <= index).at(-1)
-    const candidates = (final || verification) && prior ? [prior] : eligible
+    const prior = eligible.filter(c => c.end <= index)
+    const steps = prior.length ? prior : eligible
+    const beforeDiscount = /(?:折前|打折前|优惠前|原来?)(?:的)?\s*$/.test(prefix)
+    const recap = beforeDiscount && steps.length > 1 && prior.length === eligible.length
+    const step = steps.at(recap ? -2 : -1)
     const precision = /(?:精确|准确)(?:的)?\s*$/.test(prefix) ? 'exact' : found[0].includes('约') ? 'rounded' : 'unspecified'
-    if (!candidates.some(c => (verification || solves(c)) && agreesWithResult(c, report, precision))) return true
+    if (!step || (!verification && !solves(step)) || !agreesWithResult(step, report, precision)) return true
   }
   return false
 }

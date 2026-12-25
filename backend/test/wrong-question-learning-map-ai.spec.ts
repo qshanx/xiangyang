@@ -1392,3 +1392,93 @@ test('#1600 电脑端讲解只把纠正后的分数和核对过的近似值交�
   assert.equal(g.calls.length, 1)
   assert.deepEqual(g.events.at(-1), { type: 'completed', content: rounded })
 })
+
+test('#1600 混合长度乘积保留面积量纲，报数按平方进率换算', () => {
+  const review = photoCalculationReview({ title: '长方形长2米、宽30厘米，求面积。' })
+  for (const calculation of ['2米×30厘米=0.6平方米', '30厘米×2米=6000平方厘米',
+    '2 m × 30 cm = 0.6 m²', '2\\text{米}\\times30\\text{厘米}=6000\\text{平方厘米}',
+    '0.6平方米÷30厘米=2米', '6000平方厘米=0.6平方米', '2米×30厘米=6000平方厘米=0.6平方米']) {
+    assert.equal(review.issue(calculation + '。'), undefined, calculation)
+  }
+  assert.equal(review.issue('2米×30厘米=0.6平方米。结果是6000平方厘米。'), undefined)
+  assert.equal(review.issue('2米×30厘米=0.6平方米>0。结果是6,000平方厘米。'), undefined)
+  assert.ok(review.issue('2米×30厘米=0.6平方米>0。结果是0.6平方厘米。'))
+  assert.equal(review.issue('2 m × 30 cm = 6,000 cm^2。结果是0.6 m²。'), undefined)
+  for (const wrong of ['2米×30厘米=6000平方米', '2米×30厘米=0.6米', '2米×30厘米=6平方厘米',
+    '2米×30厘米=0.6平方米。结果是60平方厘米', '2 m × 30 cm = 6000 m²', '2米+30厘米=2.3平方米']) {
+    assert.ok(review.issue(wrong + '。'), wrong)
+  }
+})
+
+test('#1600 根式中间值精确参与后续运算，不先取近似数', () => {
+  const review = photoCalculationReview({ title: '计算\\sqrt{2}×\\sqrt{2}' })
+  assert.equal(review.issue('\\sqrt{2}×\\sqrt{2}=2。最终答案是2。'), undefined)
+  assert.ok(review.issue('\\sqrt{2}×\\sqrt{2}=3。'))
+  assert.ok(review.issue('1.41×1.41=1.9881。'))
+  const root = photoCalculationReview({ title: '计算√2' })
+  assert.equal(root.issue('√2≈1.41。精确答案是√2。'), undefined)
+  assert.ok(root.issue('√2≈1.41。精确答案是1.41。'))
+  for (const expr of ['√8÷√2=2', '(√3)^2=3', '√2×√3=√6', '-√2×√8=-4', '√2+√2=√8',
+    '√2-√2=0', '√2×√2+3=5', '\\sqrt{1/2}\\times\\sqrt{8}=2', '1<√2<2', '√2×√3≈2.45']) {
+    assert.equal(calculatePhotoExpression(expr)?.valid, true, expr)
+  }
+  for (const expr of ['√2×√2=1.9881', '√2=-√2', '√2×√3≈2.44', '√2=1.41', '-√2>0']) {
+    assert.equal(calculatePhotoExpression(expr)?.valid, false, expr)
+  }
+  for (const expr of ['√(-2)×√(-2)=2', '√2÷0=0', '√2^65=1']) assert.equal(calculatePhotoExpression(expr), undefined, expr)
+})
+
+test('#1600 等式或近似式后面的比较界限不能取代计算结果', () => {
+  const review = photoCalculationReview({ title: '计算2+3' })
+  for (const step of ['2+3=5>0', '0<2+3=5≤10', '2+3=5≠6', '2+3=5>0>-1', '2+3=5>1-1=0']) {
+    assert.equal(review.issue(step + '，所以答案是5。'), undefined, step)
+    assert.ok(review.issue(step + '，所以答案是0。'), step)
+  }
+  assert.ok(review.issue('2+3=5<0，所以答案是5。'))
+  const third = photoCalculationReview({ title: '计算10÷3' })
+  assert.equal(third.issue('10÷3≈3.33<4。答案是3.33。'), undefined)
+  assert.equal(third.issue('10÷3≈3.33<4。精确答案是10/3。'), undefined)
+  assert.ok(third.issue('10÷3≈3.33<4。答案是4。'))
+})
+
+test('#1600 千位分隔仅连接完整数字，不跨越两句独立的算式', () => {
+  const review = photoCalculationReview({ title: '计算1,000+2,000' })
+  assert.equal(review.issue('1,000+2,000=3,000。'), undefined)
+  assert.equal(review.issue('1,000+2,000=3,000。所以答案是3,000。'), undefined)
+  assert.ok(review.issue('1,000+2,000=3,001。'))
+  assert.ok(review.issue('1,000+2,000=3,000。答案是3,001。'))
+  assert.ok(review.issue('1+2=3。'))
+  const many = photoCalculationReview({ title: '核对各步计算' })
+  for (const expr of ['1,234,567.5-1,234,567=0.5', '1+2=3，100+200=300', '1+2=3, 100+200=300', '1,000米=1千米']) {
+    assert.equal(many.issue(expr + '。'), undefined, expr)
+  }
+  assert.ok(many.issue('1+2=3，100+200=301。'))
+})
+
+test('#1600 没有“所以”的末答也不能退回中间价，明确指回折前金额时保留对应步骤', () => {
+  const price = photoCalculationReview({ title: '每支铅笔0.3元，买20支打八折，应付多少元？' })
+  const steps = '20×0.3=6，6×0.8=4.8。'
+  for (const label of ['结果是', '总价是', '合计', '共要付', '总额为', '一共']) {
+    assert.ok(price.issue(steps + label + '6元。'), label)
+    assert.equal(price.issue(steps + label + '4.8元。'), undefined, label)
+  }
+  assert.equal(price.issue('20×0.3=6，原总价是6元。6×0.8=4.8，折后总价是4.8元。'), undefined)
+  assert.equal(price.issue(steps + '折前总价是6元，折后总价是4.8元。'), undefined)
+  assert.equal(price.issue('15+5=20，20×0.3=6，折前总价是6元。6×0.8=4.8。总价是4.8元。'), undefined)
+  assert.ok(price.issue('15+5=20。' + steps + '折前总价是20元。'))
+  assert.ok(price.issue(steps + '折前总价是7元，折后总价是4.8元。'))
+  assert.ok(price.issue(steps + '验算：4.8÷0.8=6。结果是6元。'))
+})
+
+test('#1600 三角形的成立条件和本组边长的实际比较分别核对', () => {
+  const review = photoCalculationReview({ title: '三根小棒长3、4、7厘米，能围成三角形吗？' })
+  const proof = '3+4=7，所以不能围成三角形。'
+  const rule = '两短边的和大于第三边时才可以围成三角形。'
+  assert.equal(review.issue(proof + rule), undefined)
+  assert.equal(review.issue(proof + '只有两短边之和大于最长边，才能围成三角形。'), undefined)
+  assert.ok(review.issue('3+4=7。' + rule))
+  assert.ok(review.issue(proof + '两短边的和大于第三边。'))
+  assert.ok(review.issue(proof + rule + '本题两短边的和大于第三边。'))
+  assert.ok(review.issue(proof + '两短边的和等于第三边时才可以围成三角形。'))
+  assert.ok(review.issue(proof.replace('不能', '可以') + rule))
+})
