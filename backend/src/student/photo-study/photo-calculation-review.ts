@@ -37,10 +37,14 @@ function missingOrConflictingResult(text: string, claims: NumericClaim[], direct
     const prefix = text.slice(Math.max(0, found.index - 16), found.index)
     if (/(?:原题|你写的|你的|错误|假设|如果|把|已知)[^。;]*$/.test(prefix)) continue
     // A final answer cannot be justified by a matching intermediate value.
-    const final = /(?:所以|因此|最终|最后|故)\s*[, ]*$/.test(prefix) || /^(?:答|得数|计算结果|应付|需要付)/.test(found[0])
-    const prior = solutions.filter(c => c.end <= index).at(-1)
-    const candidates = final && prior ? [prior] : answers
-    if (direct && !calculatePhotoExpression('(' + direct + ')=' + found[1])?.valid) return true
+    const verification = /(?:验算|反算|代回|回代|检验|验证)(?:的)?\s*$/.test(prefix)
+    const final = /(?:所以|因此|最终|最后|故|本题)(?:的)?\s*[, ]*$/.test(prefix) || /^(?:答|得数|计算结果|应付|需要付)/.test(found[0])
+    // Only a report explicitly about the check may cite its value. A generic
+    // “结果是…” must still be backed by an answer-producing equation.
+    const eligible = verification ? answers : solutions
+    const prior = eligible.filter(c => c.end <= index).at(-1)
+    const candidates = (final || verification) && prior ? [prior] : eligible
+    if (direct && !verification && !calculatePhotoExpression('(' + direct + ')=' + found[1])?.valid) return true
     if (!candidates.some(c => agreesWithResult(c, found[1], label))) return true
   }
   return false

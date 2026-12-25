@@ -1292,12 +1292,19 @@ test('#1600 反算速度不取代所求路程，验算本身和最终报数仍�
   assert.equal(trip.issue(solution + '因此答案是120千米。'), undefined)
   assert.equal(trip.issue(solution + '所以能行驶120000米。'), undefined)
   assert.ok(trip.issue(solution + '因此答案是60千米/时。'))
+  for (const lead of ['所以本题结果是', '本题的答案为', '最终的计算结果是', '结果是']) {
+    assert.ok(trip.issue(solution + lead + '60千米/时。'), lead)
+    assert.equal(trip.issue(solution + lead + '120千米。'), undefined, lead)
+  }
+  assert.equal(trip.issue(solution + '验算结果是60千米/时，本题的答案是120千米。'), undefined)
+  assert.ok(trip.issue(solution + '验算结果是120千米，本题的答案是120千米。'))
   assert.ok(trip.issue(solution.replace('=60千米/时', '=50千米/时') + '因此答案是120千米。'))
   const direct = photoCalculationReview({ title: '计算2+3' })
   assert.equal(direct.issue('2+3=5。验算：5-3=2。因此答案是5。'), undefined)
   assert.equal(direct.issue('2+3=5。验算：5-3=2，5-2=3。答案是5。'), undefined)
   assert.ok(direct.issue('2+3=5。验算：5-3=3。因此答案是5。'))
   assert.ok(direct.issue('2+3=5。验算：5-3=2。因此答案是2。'))
+  assert.equal(direct.issue('2+3=5。验算：5-3=2。验算结果是2，所以本题答案是5。'), undefined)
   const charge = photoCalculationReview({ title: '打折后共需付多少钱？' })
   const discounted = '20×0.3=6。验算：6÷20=0.3。再打八折，6×0.8=4.8。'
   assert.equal(charge.issue(discounted + '最后应付4.8元。'), undefined)
