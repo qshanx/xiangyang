@@ -320,12 +320,22 @@ export function matchesRestatedInput(text: string, index: number, givens: string
     operands.splice(operands.indexOf(match), 1)
     return true
   }
-  // A stated rate for this item must supply a separate operand.
-  const lead = text.slice(index, next.start)
-  const perItem = new RegExp('每\\s*' + name + '[一-龥]{0,5}\\s*$')
-  const rate = [...lead.matchAll(statedAmount)].find(m => m[2] && /每\s*[一-龥a-zA-Z²³]{1,7}\s*$/.test(lead.slice(0, m.index)))
-  if (!next.resultUnit && (!rate || units[rate[2]][0] === units[name][0])) return
-  return uses(number, name) && (!rate || perItem.test(lead.slice(0, rate.index)) && uses(rate[1], rate[2]))
+  // A rate can come from the problem even when the explanation omits
+  // both the rate and the unit of the result. Never count it twice.
+  function rateIn(section: string) {
+    const rates = [...section.matchAll(statedAmount)].flatMap(m => {
+      const item = /每\s*([一-龥a-zA-Z²³]{1,7})\s*$/.exec(section.slice(0, m.index))?.[1]
+      return item && m[2] ? [{ item, value: m[1], label: m[2] }] : []
+    })
+    return rates.find(r => r.item.startsWith(name)) ?? (rates.length === 1 ? rates[0] : undefined)
+  }
+  const givenRate = rateIn(givens)
+  const rate = rateIn(text.slice(index, next.start)) ?? givenRate
+  if (!next.resultUnit && (!rate || units[rate.label][0] === units[name][0])) return
+  if (!uses(number, name)) return false
+  if (!rate) return true
+  if (givenRate && (givenRate.value !== rate.value || givenRate.label !== rate.label)) return false
+  return rate.item.startsWith(name) && uses(rate.value, rate.label)
 }
 
 // Use the whole expression after an answer label, including a fraction bar

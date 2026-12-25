@@ -1703,9 +1703,14 @@ test('#1600 题中给出的数量可先复述，不能用它替代应付金额�
   assert.ok(buy.issue('一共有3本，每本4元，所以3×5=15元。应付15元。'))
   for (const end of ['12元', '12']) {
     for (const quantity of ['12本书', '12本', '12支']) {
-      assert.ok(buy.issue('一共有' + quantity + '，每本4元，所以3×4=' + end + '。应付12元。'), quantity + end)
+      for (const lead of ['，每本4元，所以', '，所以']) {
+        assert.ok(buy.issue('一共有' + quantity + lead + '3×4=' + end + '。应付12元。'), quantity + lead + end)
+      }
     }
-    assert.equal(buy.issue('一共有3本书，每本4元，所以3×4=' + end + '。应付12元。'), undefined)
+    for (const lead of ['，每本4元，所以', '，所以']) {
+      assert.equal(buy.issue('一共有3本书' + lead + '3×4=' + end + '。应付12元。'), undefined)
+      assert.ok(buy.issue('一共有3本书' + lead + '3×5=15' + (end === '12' ? '' : '元') + '。应付15元。'))
+    }
     assert.equal(buy.issue('一共12元，因为3×4=' + end + '。应付12元。'), undefined)
   }
   assert.equal(buy.issue('一共有3本书，每本4元，所以4元×3=12元。应付12元。'), undefined)
