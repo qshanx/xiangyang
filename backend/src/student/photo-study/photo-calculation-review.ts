@@ -10,9 +10,21 @@ function calculations(source: string) {
     ? [{ expression: c.expression, ...c.result }] : []).slice(0, 20)
 }
 
+// Explicit subquestion numbers survive a change in summary order. Do not
+// use a parenthesized operand in the middle of arithmetic as a section label.
+function partNumbers(text: string) {
+  const marker = /第\s*([一二三四五六七八九十]|\d{1,2})\s*(?:小?问|小?题)|(?:^|[。;,:!?\n])\s*\((\d{1,2})\)(?!\s*[+×÷*/=<>])/g
+  const labels = [...text.matchAll(marker)].map(m => ({
+    at: m.index, part: Number(m[1] || m[2]) || '一二三四五六七八九十'.indexOf(m[1]) + 1,
+  }))
+  labels.reverse()
+  return (at: number) => labels.find(label => label.at <= at)?.part
+}
+
 // Reconcile an explicit numeric answer with the preceding calculation.
 // Keep word problems distinct from direct evaluation of a single expression.
 function missingOrConflictingResult(text: string, claims: NumericClaim[], direct?: string) {
+  const partAt = partNumbers(text)
   const answers = claims.filter(c => !c.attributed && c.result?.valid && c.result.operators.some(s => s === '=' || s === '≈'))
   // Check the arithmetic in an inverse check too, but do not report its
   // result (e.g. the original speed) in place of the requested distance.
@@ -41,7 +53,9 @@ function missingOrConflictingResult(text: string, claims: NumericClaim[], direct
     const verification = /(?:验算|反算|代回|回代|检验|验证)(?:的)?\s*$/.test(prefix)
     // A report uses the most recent solution, even without “所以”. A
     // reference to the original price can point back to the pre-discount step.
-    const eligible = verification ? answers : solutions
+    const part = partAt(found.index)
+    const pool = verification ? answers : solutions
+    const eligible = part === undefined ? pool : pool.filter(c => partAt(c.start) === part)
     const prior = eligible.filter(c => c.end <= index)
     const steps = prior.length ? prior : eligible
     const beforeDiscount = /(?:折前|优惠前|原价|原来?)(?:的)?\s*$/.test(prefix)

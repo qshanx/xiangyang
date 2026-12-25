@@ -1509,3 +1509,63 @@ test('#1600 折后报数不能借助旧式自行证明原价', () => {
     assert.equal(review.issue(discounted + label + '6×0.8=4.8元。'), undefined, label)
   }
 })
+
+test('#1600 复合单位先合成完整的量，再核对换算、乘除与末答', () => {
+  const review = photoCalculationReview({ title: '把1小时30分钟换算成分钟。' })
+  for (const [left, right] of [
+    ['1小时30分钟', '90分钟'], ['2米5厘米', '205厘米'], ['2米 5厘米', '2.05米'],
+    ['90分钟', '1小时30分钟'], ['1小时2分钟3秒', '3723秒'], ['2千克50克', '2050克'],
+    ['1米25厘米+2米75厘米', '4米'], ['2米5厘米-1米5厘米', '100厘米'],
+    ['60千米/时×1小时30分钟', '90千米'], ['120千米÷1小时30分钟', '80千米/时'],
+    ['1小时30分钟×60千米/时', '90000米'], ['2 m 5 cm', '205 cm'],
+  ]) {
+    assert.equal(review.issue(left + '=' + right + '。'), undefined, left)
+    assert.ok(review.issue(left + '=9' + right + '。'), left)
+  }
+  assert.equal(review.issue('1小时30分钟=90分钟。所以答案是1小时30分钟。'), undefined)
+  assert.ok(review.issue('1小时30分钟=90分钟。所以答案是1小时3分钟。'))
+  assert.ok(review.issue('1小时30分钟=1.3小时。'))
+  assert.ok(review.issue('2米5厘米=25厘米。'))
+  for (const lengths of ['3厘米 4厘米 7厘米', '30毫米 0.4分米 7厘米']) {
+    const sticks = photoCalculationReview({ title: '小棒长度分别为 ' + lengths + '，能围成三角形吗？' })
+    assert.ok(sticks.issue('3厘米+4厘米=7厘米，所以能围成三角形。'), lengths)
+    assert.equal(sticks.issue('3厘米+4厘米=7厘米，所以不能围成三角形。'), undefined, lengths)
+  }
+})
+
+test('#1600 分问汇总按对应题号核对结果，不能借用另一问或验算的数', () => {
+  const review = photoCalculationReview({ title: '（1）计算2+3；（2）计算4+5。' })
+  const steps = '第一问：2+3=5。第二问：4+5=9。'
+  assert.equal(review.issue(steps + '综上，第一问答案是5，第二问答案是9。'), undefined)
+  assert.equal(review.issue(steps + '综上，第2问答案是9，第1问答案是5。'), undefined)
+  assert.equal(review.issue('（1）2+3=5。（2）4+5=9。第一问得数是5，第二问得数是9。'), undefined)
+  assert.equal(review.issue('第一问：2+3=5。验算：5-3=2。第二问：4+5=9。第一问答案是5，第二问答案是9。'), undefined)
+  assert.ok(review.issue(steps + '第一问答案是9，第二问答案是9。'))
+  assert.ok(review.issue(steps + '第一问答案是9，第二问答案是5。'))
+  assert.ok(review.issue(steps + '第一问答案是5，第二问答案是4。'))
+  const multi = photoCalculationReview({ title: '第一问计算折扣，第二问求和。' })
+  const proof = '第一问：20×0.3=6，6×0.8=4.8。第二问：4+5=9。'
+  assert.equal(multi.issue(proof + '第二问答案是9，第一问答案是4.8元。'), undefined)
+  assert.ok(multi.issue(proof + '第二问答案是9，第一问答案是6元。'))
+})
+
+test('#1600 比例按两边完整比值核对，保留时刻、步骤序号和含未知数的比例', () => {
+  const review = photoCalculationReview({ title: '这些比相等吗？' })
+  for (const separator of [':', '∶', '：', ' : ', ' \\colon ']) {
+    const ratio = (a: string, b: string) => a + separator + b
+    assert.ok(review.issue(ratio('2', '3') + '=' + ratio('3', '4') + '。'), separator)
+    assert.equal(review.issue(ratio('3', '4') + '=' + ratio('6', '8') + '。'), undefined, separator)
+    assert.ok(review.issue(ratio('1', '0') + '=' + ratio('0', '1') + '。'), separator)
+  }
+  assert.equal(review.issue('3:4=6:8=0.75。'), undefined)
+  assert.equal(review.issue('2:3<3:4。'), undefined)
+  assert.ok(review.issue('2:3>3:4。'))
+  assert.equal(review.issue('0.5:1=2:4。'), undefined)
+  assert.equal(review.issue('第一步：3:4=6:8。步骤2：2+3=5。'), undefined)
+  assert.equal(review.issue('从8:30开始，到9:45结束。'), undefined)
+  assert.equal(review.issue('设 2:3=4:x，求 x。'), undefined)
+  assert.ok(review.issue('2:3=4:6。此外 2:3=3:4。'))
+  const answer = photoCalculationReview({ title: '化简比6:8。' })
+  assert.equal(answer.issue('6:8=3:4。答案是3:4。'), undefined)
+  assert.ok(answer.issue('6:8=3:4。答案是3:5。'))
+})

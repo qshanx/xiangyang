@@ -27,6 +27,37 @@ const relation = /[=<>≤≥≠≈]|\\(?:[lg]eq?|neq?|[lg]t|approx)\b/
 const operation = /[+\-−*×·⋅∙÷/^²³√%]|\\(?:[dt]?frac|sqrt|times|cdot|div)/
 const numericRun = new RegExp(String.raw`(?:[0-9.\t =<>≤≥!≠≈+\-−*×·⋅∙÷/^²³√%()[\]{}]|\\(?:[dt]?frac|sqrt|times|cdot|div|[lg]eq?|neq?|[lg]t|approx|%)|(?<![a-zA-Z])(?:${unit})(?![a-zA-Z]))+`, 'g')
 
+// Collapse adjacent measures before replacing unit labels. Otherwise the
+// conversion factor and the next literal run together (e.g. “÷60” + “30”).
+const amountPattern = String.raw`(\d+(?:\.\d+)?|\.\d+)[ \t]*(${unit})(?![a-zA-Z])`
+const amount = new RegExp(amountPattern, 'g')
+const compound = new RegExp('(?<![\\d.])(?:' + amountPattern + ')(?:[ \\t]*' + amountPattern + ')+', 'g')
+
+function compoundAmount(raw: string) {
+  if (raw.length > 512) return raw
+  const terms = [...raw.matchAll(amount)]
+  const labels = terms.map(m => m[2])
+  const [kind] = units[labels[0]]
+  if (kind === 'count' || labels.some(name => units[name][0] !== kind)) return raw
+  const smallest = labels.reduce((a, b) => units[a][1] <= units[b][1] ? a : b)
+  const steps = terms.map(([, n, label]) => n + '×' + units[label][1] + '÷' + units[smallest][1])
+  const value = calculatePhotoExpression(steps.join('+'))?.values[0]
+  return value && !value.includes('/') ? value + smallest : raw
+}
+
+// Keep the colon between both operands of a ratio. Times and numbered
+// headings use the same punctuation but do not assert a quotient.
+function ratioSeparator(mark: string, at: number, line: string) {
+  const before = line.slice(Math.max(0, at - 32), at)
+  const after = line.slice(at + mark.length, at + mark.length + 32)
+  if (/[a-zA-Z]{2}$/.test(before) || /^[a-zA-Z]{2}/.test(after)) return mark
+  if (/(?:步骤|第|例|图|解法|方法|题|Step)\s*\d+$/i.test(before)) return mark
+  if (/^\s*:\s*$/.test(mark) && /\d{1,2}$/.test(before) && /^\d{2}(?!\d)/.test(after)
+    && (/(?:时间|时刻|从|到|在|早上|上午|下午|晚上|出发|抵达)[^\d]{0,5}\d{1,2}$/.test(before)
+      || /^\d{2}\s*(?:开始|结束|上课|下课|出发|到达)/.test(after))) return mark
+  return '÷'
+}
+
 export function numericText(text: string) {
   return photoNumerals(text)
     .replace(/```(?:geometry|geometry-dsl|geom|math-diagram)\b[\s\S]*?```/g, '\n')
@@ -44,6 +75,7 @@ export function numericText(text: string) {
     .replace(/(?:\$+|\\[)\]])(?=[ \t]*[a-zA-Z])/g, (mark, at, line) =>
       initialUnit.test(line.slice(at + mark.length)) ? '' : ',')
     .replace(/\\(?:left|right|,|;|!| |[()[\]])|\$|\*\*|`/g, '')
+    .replace(/(?<=[\d)}\]a-zA-Z])[ \t]*(?::|∶|\\colon\b)[ \t]*(?=[\d.(\[+\-−√a-zA-Z]|\\(?:[dt]?frac|sqrt))/g, ratioSeparator)
     // Separate prose and counts from a displayed equality. Preserve
     // parentheses that group arithmetic, e.g. (15+5)×0.3.
     .replace(/\(([^()\n]+)\)/g, (whole, inner) =>
@@ -174,9 +206,10 @@ export function reportedNumber(text: string, claim?: NumericClaim): ReportedNumb
   if (claim?.attributed) return
   const raw = answerRun.exec(text)?.[0].trimEnd().replace(/[.!]+$/, '').trimEnd()
   if (!raw || !/\d/.test(raw) || /^[a-zA-Z]/.test(raw)) return
-  const label = resultMeasure(raw)
+  const measured = raw.replace(compound, compoundAmount)
+  const label = resultMeasure(measured)
   if (!label && /^\s*(?:[a-zA-Zπ]|\\[a-zA-Z]|[:：,、]\d|[项种问道步组个]?解|个(?:方法|步骤|条件|问题|选项))/.test(text.slice(raw.length))) return
-  const expression = claim?.expression ?? normalizeUnits(raw)
+  const expression = claim?.expression ?? normalizeUnits(measured)
   const result = claim?.result ?? (expression ? calculatePhotoExpression(expression) : undefined)
   if (!result?.valid) return {}
   const literal = expression && /^[+−\-]?(?:\d+(?:\.\d+)?|\.\d+)(?:\\?%)?$/.test(expression.trim())
@@ -240,10 +273,13 @@ export function numericClaims(text: string, source = ''): NumericClaim[] {
       || /^\d+\s*-\s*\d+$/.test(raw) && (/第\s*$/.test(before) || /^(?:段|页|行|题|年|月|日|节)/.test(after)))) continue
     // A unit needs a value. A lone letter on the left of an equation
     // without any other unit can be a variable, e.g. s + 3 = 5 or 2s + 3 = 5.
-    const labels = raw.match(measurement) ?? []
-    const resultUnit = resultMeasure(raw)
+    // Limit compounding to the claim itself. Three separate stick lengths
+    // in the question must remain three distinct conditions.
+    const measured = raw.replace(compound, compoundAmount)
+    const labels = measured.match(measurement) ?? []
+    const resultUnit = resultMeasure(measured)
     if (/^[a-zA-Z]/.test(raw) || (labels.length === 1 && /^[a-zA-Z]$/.test(labels[0]) && !resultUnit)) continue
-    const expression = normalizeUnits(raw)
+    const expression = normalizeUnits(measured)
     const result = expression ? calculatePhotoExpression(expression) : undefined
     if (!result && !relation.test(raw)) continue
     claims.push({ start, end, expression: expression || raw, result, resultUnit, normalizedUnit: labels.at(-1),
