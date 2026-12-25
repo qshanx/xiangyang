@@ -1627,6 +1627,10 @@ test('#1600 不要写成的警示只标记所引的错式，正确讲解和订�
   }
   assert.ok(review.issue('注意不要写成“3+4=6”。'))
   assert.ok(review.issue('3+4=7。应写成“3+4=6”。'))
+  assert.ok(review.issue('3+4=7。注意不要写成“3+4=6”，两种算法分别写成“3+4=5”和“4+3=7”。'))
+  assert.ok(review.issue('3+4=7。两种算法分别写成“3+4=7”和“4+3=5”。'))
+  assert.equal(review.issue('3+4=7。两种算法分别写成“3+4=7”和“4+3=7”。'), undefined)
+  assert.equal(review.issue('别写成“3+4=6”，应该写成“3+4=7”。'), undefined)
   assert.ok(review.issue('3+4=7。不要写成“3+4=6”，因此8÷2=5。'))
   assert.equal(review.issue('不要写成“3+4=6”，应写成“3+4=7”。'), undefined)
 })

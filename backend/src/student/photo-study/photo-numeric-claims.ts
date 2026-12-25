@@ -298,7 +298,7 @@ function attributedError(before: string, after: string, expression: string, sour
   const prefix = before.slice(-38).trimEnd()
   const suffix = after.slice(0, 38).trimStart()
   const refuted = /^[”"’」]?[, ]*(?:(?:这个|这里|这一步|这(?:个)?算式|它|这|写法|这样写|这个等式|的说法)[, ]*)?(?:本身|显然|其实|是|并|就|算|写|说|并非|并不是)?(?:不对|错|有误|不正确|错误|算错|写错|不成立|不符合|并不成立)/.test(suffix)
-  const marked = /(?:错误(?:的)?(?:示例|写法|算式|例子)|反例|误写(?:成|为)|(?:不能|不应|不要|切勿|别)(?:误)?写(?:成|为)|错在|而不是)[: “"「]*$/.test(prefix)
+  const marked = /(?:错误(?:的)?(?:示例|写法|算式|例子)|反例|误写(?:成|为)|(?:不能|不应|不要|切勿|(?:^|[\s。,!?:;]|注意|千万|请)别)(?:误)?写(?:成|为)|错在|而不是)[: “"「]*$/.test(prefix)
   const quoted = /(?:你|同学|学生|原题|题目|题干|小[明华红亮])[^，,。;；\n]{0,13}[“"「]?$/.test(prefix)
   if (marked) return true
   const supplied = source.replace(/\s/g, '').includes(expression.replace(/\s/g, ''))
