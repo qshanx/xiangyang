@@ -1755,6 +1755,14 @@ test('#1600 展示式中省略数值和括号之间的乘号，仍按乘法优�
   assert.equal(check.issue('2(3米+4米)=14米。'), undefined)
   assert.equal(check.issue('2(x+3)=10，x=2。'), undefined)
   assert.ok(check.issue('2(3+4=14。'))
+  for (const prefix of ['（1）$3(4+5)=27$。（2）', '(1) 3(4+5)=27。\n(2) ', '(1) 3(4+5)=27；(2)']) {
+    assert.ok(check.issue(prefix + '$(2米)^2=8平方米$。'), prefix)
+    assert.equal(check.issue(prefix + '$(2米)^2=4平方米$。'), undefined, prefix)
+    assert.equal(check.issue(prefix + '(3+4)×2=14。'), undefined, prefix)
+    assert.ok(check.issue(prefix + '(3+4)×2=28。'), prefix)
+  }
+  assert.equal(check.issue('$(2)(3+4)=14$。'), undefined)
+  assert.ok(check.issue('$(2)(3+4)=7$。'))
 })
 
 test('#1600 带单位的中文运算词组成完整算式，错值或错单位不放过', () => {

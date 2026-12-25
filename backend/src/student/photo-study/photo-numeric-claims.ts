@@ -106,6 +106,11 @@ export function numericText(text: string) {
     .replace(/\\boxed\s*\{([^{}]+)\}/g, '$1')
     .replace(/\\([dt]?frac)\s*(\d)\s*(\d)/g, '\\$1{$2}{$3}')
     .replace(/\\q?quad\b/g, ',')
+    // Split a subquestion label from a following formula before removing
+    // math delimiters. Within a formula (2)(3+4) still means 2×(3+4).
+    .replace(/(?:^|[。;,!?\n])[\t ]*\(\d{1,2}\)[\t ]*(?=\$|\\[(\[]|[(\[])/g,
+      (mark, at, line) => /[ \t]$/.test(mark) || /[$\\]/.test(line[at + mark.length])
+        || /(?:^|[。;,!?\n])[ \t]*\(\d{1,2}\)/.test(line.slice(0, at)) ? mark + '\n' : mark)
     // Keep a boundary at the prose side of a delimited formula. A display
     // unit immediately after the closing delimiter still belongs to the value.
     .replace(/(?<=[a-zA-Z])[ \t]*(?:\$+|\\[(\[])(?=[ \t]*[\d(\\])/g, ',')
