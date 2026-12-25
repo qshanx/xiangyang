@@ -69,15 +69,23 @@ function ratioSeparator(mark: string, at: number, line: string) {
   return '÷'
 }
 
+// Strip only math layout commands. Physical newlines inside a row are
+// spaces. A TeX line break starts a new claim unless it continues a relation.
+function mathRows(text: string) {
+  let depth = 0
+  const layout = /\\(begin|end)\s*\{(?:(?:align|gather|equation|multline)\*?|aligned|gathered|split)\}|\\\\(?:\[[^\]\n]*\])?[\s&]*|[&\r\n]/g
+  return text.replace(layout, (mark, edge, offset) => {
+    if (edge === 'begin') { depth++; return ' ' }
+    if (!depth) return mark
+    if (edge === 'end') { depth--; return ' ' }
+    if (!mark.startsWith('\\\\')) return ' '
+    return /^(?:[=<>≤≥≠≈]|\\(?:[lg]eq?|neq?|[lg]t|approx)\b)/.test(text.slice(offset + mark.length, offset + mark.length + 10)) ? ' ' : '\n'
+  })
+}
+
 export function numericText(text: string) {
-  return photoNumerals(text)
-    .replace(/```(?:geometry|geometry-dsl|geom|math-diagram)\b[\s\S]*?```/g, '\n')
+  return mathRows(photoNumerals(text).replace(/```(?:geometry|geometry-dsl|geom|math-diagram)\b[\s\S]*?```/g, '\n'))
     .replace(/^\s*(?:[-*]\s+|>{1,3}\s*)/gm, '')
-    // Keep separate rows independent, except a continuation that begins
-    // with a relation. Never discard a numeric row next to a symbolic one.
-    .replace(/\\begin\s*\{((?:align|gather|equation|multline)\*?|aligned|gathered|split)\}([\s\S]*?)\\end\s*\{\1\}/g,
-      (_, _name, body: string) => body.replace(/&/g, ' ').replace(/\\\\(?:\[[^\]\n]*\])?\s*/g,
-        (mark, offset, rows) => /^(?:[=<>≤≥≠≈]|\\(?:[lg]eq?|neq?|[lg]t|approx)\b)/.test(rows.slice(offset + mark.length)) ? ' ' : '\n').trim())
     .replace(/&(?=[=<>])|\\(?:displaystyle|textstyle)\b/g, '')
     .replace(/\\(?:text|mathrm|operatorname)\s*\{([^{}]*)\}/g, '$1')
     .replace(/(?<![a-zA-Z])([cdmk]?m)\s*\^(?:\{([23])\}|([23])(?!\d))/g,
@@ -313,7 +321,7 @@ export function agreesWithResult(claim: NumericClaim, { value, literal, label }:
   const result = claim.result!
   const from = claim.resultUnit && units[claim.resultUnit]
   const to = label && units[label]
-  if (from && to && from[0] !== to[0]) return false
+  if (from && to && (from[0] !== to[0] || from[0] === 'count' && claim.resultUnit !== label)) return false
   const left = from && to ? from[1] : 1
   const right = from && to ? to[1] : 1
   const convert = (n: string) => '(' + n + ')*' + left + '/' + right
@@ -354,9 +362,10 @@ export function numericClaims(text: string, source = ''): NumericClaim[] {
     const after = text.slice(end, end + 48)
     // Do not treat a coefficient or exponent inside a symbolic equation as a complete number.
     // A separated word belongs to the surrounding sentence. A single
-    // variable, adjacent letters and LaTeX commands can still be operands.
-    if (/[π\\_]\s*$|\p{Script=Latin}$|(?<!\p{Script=Latin})\p{Script=Latin}\s+$/u.test(before)
-      || /^[a-zA-Z]|^\s*(?:π|\\[a-zA-Z])|^\s+[a-zA-Z](?![a-zA-Z])/.test(after)) continue
+    // variable, adjacent letters and LaTeX commands can still be operands
+    // on the same line, never across the boundary between two rows.
+    if (/[π\\_][ \t]*$|\p{Script=Latin}$|(?<!\p{Script=Latin})\p{Script=Latin}[ \t]+$/u.test(before)
+      || /^[a-zA-Z]|^[ \t]*(?:π|\\[a-zA-Z])|^[ \t]+[a-zA-Z](?![a-zA-Z])/.test(after)) continue
     if (!relation.test(raw) && !/[0-9].*\d|[√%²³]|\\sqrt/.test(raw)) continue
     if (!relation.test(raw) && (/^\d{4}-\d{1,2}(?:-\d{1,2})?$/.test(raw)
       || /^\d+\s*-\s*\d+$/.test(raw) && (/第\s*$/.test(before) || /^(?:段|页|行|题|年|月|日|节)/.test(after)))) continue

@@ -1649,7 +1649,12 @@ test('#1600 数学环境保留每一行的等式，符号推导不当作独立�
   assert.ok(review.issue(env('3+4\\\\ &=6')))
   assert.equal(review.issue(env('2x+3&=7\\\\x&=2')), undefined)
   assert.ok(review.issue(env('2x+3&=7\\\\3+4&=6')))
+  assert.ok(review.issue(env('3+4&=6\\\\x&=2')))
+  assert.equal(review.issue(env('3+4&=7\\\\x&=2')), undefined)
+  assert.ok(review.issue(env('3+4&=6\\\\\\frac{4}{2}&=2')))
   assert.ok(review.issue(env('\\frac{6}{2}+4&=6')))
+  assert.ok(review.issue(env('\\begin{aligned}\n3+4\n&=6\n\\end{aligned}', 'equation')))
+  assert.equal(review.issue(env('\\begin{aligned}\n3+4\n&=7\n\\end{aligned}', 'equation')), undefined)
 })
 
 test('#1600 立方单位和容量按同一体积换算，长宽高不能当作面积或长度', () => {
@@ -1669,11 +1674,11 @@ test('#1600 按件单价先识别分母，乘除按对应量词抵消并核对�
   const review = photoCalculationReview({ title: '每本书3元，4本一共多少钱？' })
   for (const formula of ['3元/本×4本=12元', '4本×3元/本=12元', '12元÷4本=3元/本', '12元÷3元/本=4本',
     '30角/本×4本=12元', '3元 / 本 × 4本 = 120角', '3\\text{元/本}\\times 4\\text{本}=12\\text{元}',
-    '3支×2元=6元', '3元/本×4本=12元。应付120角']) {
+    '3支×2元=6元', '3元/本×4本=12元。应付120角', '12元÷3元/本=4本。结果是4本']) {
     assert.equal(review.issue(formula + '。'), undefined, formula)
   }
   for (const wrong of ['3元/本×4本=11元', '3元/本×4支=12元', '3元/本×4本=12本', '3元/本×4本=12元/本',
-    '3元/本×4本=12角', '12元÷4本=3元/支', '12元÷3元/本=4支', '3元/本×4本=12元。应付12角']) {
+    '3元/本×4本=12角', '12元÷4本=3元/支', '12元÷3元/本=4支', '3元/本×4本=12元。应付12角', '12元÷3元/本=4本。结果是4支']) {
     assert.ok(review.issue(wrong + '。'), wrong)
   }
 })
