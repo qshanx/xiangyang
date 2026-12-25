@@ -1634,3 +1634,46 @@ test('#1600 不要写成的警示只标记所引的错式，正确讲解和订�
   assert.ok(review.issue('3+4=7。不要写成“3+4=6”，因此8÷2=5。'))
   assert.equal(review.issue('不要写成“3+4=6”，应写成“3+4=7”。'), undefined)
 })
+
+test('#1600 数学环境保留每一行的等式，符号推导不当作独立数值', () => {
+  const review = photoCalculationReview({ title: '两盒分别有3个和4个苹果，一共有多少个？' })
+  const env = (body: string, name = 'aligned') => '把两盒数量相加：$$\\begin{' + name + '}' + body + '\\end{' + name + '}$$'
+  assert.ok(review.issue(env('3+4&=6')))
+  assert.equal(review.issue(env('3+4&=7')), undefined)
+  for (const name of ['aligned', 'align*', 'gathered', 'split', 'equation', 'align']) {
+    assert.equal(review.issue(env('3+4 &= 7 \\\\ 7\\times 2 &= 14', name)), undefined, name)
+    assert.ok(review.issue(env('3+4 &= 7 \\\\ 7\\times 2 &= 15', name)), name)
+    assert.ok(review.issue(env('3+4 &= 6 \\\\ 7\\times 2 &= 14', name)), name)
+  }
+  assert.equal(review.issue(env('3+4\\\\ &=7')), undefined)
+  assert.ok(review.issue(env('3+4\\\\ &=6')))
+  assert.equal(review.issue(env('2x+3&=7\\\\x&=2')), undefined)
+  assert.ok(review.issue(env('2x+3&=7\\\\3+4&=6')))
+  assert.ok(review.issue(env('\\frac{6}{2}+4&=6')))
+})
+
+test('#1600 立方单位和容量按同一体积换算，长宽高不能当作面积或长度', () => {
+  const review = photoCalculationReview({ title: '把1升换算成立方厘米。' })
+  for (const formula of ['1升=1000立方厘米', '1000立方厘米=1升', '1毫升=1立方厘米=1000立方毫米',
+    '1立方分米=1升', '1立方米=1000升', '1m³=1000L', '1cm^3=1mL', '1\\mathrm{dm}^{3}=1L',
+    '2分米×5厘米×10厘米=1升', '1升÷10厘米=100平方厘米', '1立方米=1000000立方厘米。结果是1000升']) {
+    assert.equal(review.issue(formula + '。'), undefined, formula)
+  }
+  for (const wrong of ['1升=100立方厘米', '1立方厘米=1升', '1升=1000平方厘米', '1升=1000厘米',
+    '1m^3=100L', '2分米×5厘米×10厘米=1平方米', '2分米×5厘米×10厘米=10升', '1升=1000立方厘米。结果是1000升']) {
+    assert.ok(review.issue(wrong + '。'), wrong)
+  }
+})
+
+test('#1600 按件单价先识别分母，乘除按对应量词抵消并核对金额', () => {
+  const review = photoCalculationReview({ title: '每本书3元，4本一共多少钱？' })
+  for (const formula of ['3元/本×4本=12元', '4本×3元/本=12元', '12元÷4本=3元/本', '12元÷3元/本=4本',
+    '30角/本×4本=12元', '3元 / 本 × 4本 = 120角', '3\\text{元/本}\\times 4\\text{本}=12\\text{元}',
+    '3支×2元=6元', '3元/本×4本=12元。应付120角']) {
+    assert.equal(review.issue(formula + '。'), undefined, formula)
+  }
+  for (const wrong of ['3元/本×4本=11元', '3元/本×4支=12元', '3元/本×4本=12本', '3元/本×4本=12元/本',
+    '3元/本×4本=12角', '12元÷4本=3元/支', '12元÷3元/本=4支', '3元/本×4本=12元。应付12角']) {
+    assert.ok(review.issue(wrong + '。'), wrong)
+  }
+})

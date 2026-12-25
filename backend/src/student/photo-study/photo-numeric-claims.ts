@@ -6,19 +6,27 @@ const units: Record<string, [dimension: string, factor: number]> = {
   克: ['mass', 1], 千克: ['mass', 1000], 公斤: ['mass', 1000], 吨: ['mass', 1_000_000], g: ['mass', 1], kg: ['mass', 1000],
   元: ['price', 100], 角: ['price', 10], 分钱: ['price', 1],
   秒: ['time', 1], 分钟: ['time', 60], 小时: ['time', 3600], s: ['time', 1], min: ['time', 60], h: ['time', 3600],
-  升: ['volume', 1000], 毫升: ['volume', 1], L: ['volume', 1000], mL: ['volume', 1],
+  升: ['volume', 1_000_000], 毫升: ['volume', 1000], L: ['volume', 1_000_000], mL: ['volume', 1000],
   '千米/时': ['speed', 5], '千米/小时': ['speed', 5], '公里/小时': ['speed', 5], 'km/h': ['speed', 5], '米/秒': ['speed', 18], 'm/s': ['speed', 18],
 }
 for (const [name, [kind, factor]] of Object.entries(units)) {
   if (kind !== 'length') continue
-  const area = /^[a-z]+$/.test(name) ? name + '²' : '平方' + name
-  units[area] = ['area', factor ** 2]
+  const symbol = /^[a-z]+$/.test(name)
+  units[symbol ? name + '²' : '平方' + name] = ['area', factor ** 2]
+  units[symbol ? name + '³' : '立方' + name] = ['volume', factor ** 3]
 }
 // Counters can label every operand. Do not consume the start of prose
 // like “本身不成立” as the unit of a preceding expression.
 const counters = '个支只本张人件辆盒袋瓶根块台棵颗枚条套份箱包把朵粒间名次双杯桶盘'
-const unit = Object.keys(units).sort((a, b) => b.length - a.length).join('|') + '|[' + counters + '](?![一-龥])'
-for (const word of counters) units[word] = ['count', 1]
+const price = '(?:元|角|分钱)'
+const counter = '[' + counters + '](?![一-龥])'
+const unit = '(?:' + price + '/)?' + counter + '|' + Object.keys(units).sort((a, b) => b.length - a.length).join('|')
+const priceSlash = new RegExp('(' + price + ')[ \\t]*/[ \\t]*(?=' + counter + ')', 'g')
+const unitPrice = new RegExp(price + '/' + counter)
+for (const word of counters) {
+  units[word] = ['count', 1]
+  for (const money of ['元', '角', '分钱']) units[money + '/' + word] = ['price/' + word, units[money][1]]
+}
 const parenthesizedUnit = new RegExp('\\(\\s*(' + unit + ')\\s*\\)', 'g')
 const measurement = new RegExp('(?<![a-zA-Z])(' + unit + ')(?![A-Za-z])', 'g')
 const explicitResultUnit = new RegExp('(' + unit + ')$')
@@ -65,9 +73,16 @@ export function numericText(text: string) {
   return photoNumerals(text)
     .replace(/```(?:geometry|geometry-dsl|geom|math-diagram)\b[\s\S]*?```/g, '\n')
     .replace(/^\s*(?:[-*]\s+|>{1,3}\s*)/gm, '')
+    // Keep separate rows independent, except a continuation that begins
+    // with a relation. Never discard a numeric row next to a symbolic one.
+    .replace(/\\begin\s*\{((?:align|gather|equation|multline)\*?|aligned|gathered|split)\}([\s\S]*?)\\end\s*\{\1\}/g,
+      (_, _name, body: string) => body.replace(/&/g, ' ').replace(/\\\\(?:\[[^\]\n]*\])?\s*/g,
+        (mark, offset, rows) => /^(?:[=<>≤≥≠≈]|\\(?:[lg]eq?|neq?|[lg]t|approx)\b)/.test(rows.slice(offset + mark.length)) ? ' ' : '\n').trim())
     .replace(/&(?=[=<>])|\\(?:displaystyle|textstyle)\b/g, '')
     .replace(/\\(?:text|mathrm|operatorname)\s*\{([^{}]*)\}/g, '$1')
-    .replace(/(?<![a-zA-Z])([cdmk]?m)\s*\^(?:\{2\}|2(?!\d))/g, '$1²')
+    .replace(/(?<![a-zA-Z])([cdmk]?m)\s*\^(?:\{([23])\}|([23])(?!\d))/g,
+      (_, name, grouped, plain) => name + ((grouped || plain) === '2' ? '²' : '³'))
+    .replace(priceSlash, '$1/')
     .replace(parenthesizedUnit, '$1')
     .replace(/\\boxed\s*\{([^{}]+)\}/g, '$1')
     .replace(/\\([dt]?frac)\s*(\d)\s*(\d)/g, '\\$1{$2}{$3}')
@@ -90,19 +105,29 @@ export function numericText(text: string) {
 
 // Use eighteenth-millimetres and seconds so both km/h and m/s have exact
 // integer factors. Only products with the reported dimension can be compared.
-function productMeasure(name: string) {
+type Powers = Record<string, number>
+function productMeasure(name: string): { powers: Powers; factor: bigint } | undefined {
   const [kind, scale] = units[name]
-  if (kind === 'length') return { length: 1, time: 0, factor: scale * 18 }
-  if (kind === 'area') return { length: 2, time: 0, factor: scale * 18 ** 2 }
-  if (kind === 'time') return { length: 0, time: 1, factor: scale }
-  if (kind === 'speed') return { length: 1, time: -1, factor: scale * 1000 }
+  const factor = BigInt(scale)
+  if (kind === 'length') return { powers: { length: 1 }, factor: factor * 18n }
+  if (kind === 'area') return { powers: { length: 2 }, factor: factor * 18n ** 2n }
+  if (kind === 'volume') return { powers: { length: 3 }, factor: factor * 18n ** 3n }
+  if (kind === 'time') return { powers: { time: 1 }, factor }
+  if (kind === 'speed') return { powers: { length: 1, time: -1 }, factor: factor * 1000n }
+  if (kind === 'price') return { powers: { price: 1 }, factor }
+  if (kind === 'count') return { powers: { [name]: 1 }, factor }
+  if (kind.startsWith('price/')) return { powers: { price: 1, [kind.slice(6)]: -1 }, factor }
+}
+
+function samePowers(a: Powers, b: Powers) {
+  return Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(key => a[key] === b[key])
 }
 
 // A measured factor can be a number, grouped expression or a fraction.
 // Preserve the grouping when converting it to calculator input. In particular
 // a divisor's entire dimension changes sign, including nested fractions.
 const productToken = new RegExp(String.raw`\d+(?:\.\d+)?|\.\d+|\\(?:[dt]?frac|times|cdot|div)|${unit}|\S`, 'g')
-type Quantity = { length: number; time: number; expression: string }
+type Quantity = { powers: Powers; expression: string }
 
 function measuredExpression(input: string) {
   const tokens = input.match(productToken) ?? []
@@ -111,13 +136,17 @@ function measuredExpression(input: string) {
 
   function combine(a: Quantity, op: string, b: Quantity): Quantity | undefined {
     if (op === '+' || op === '-' || op === '−') {
-      if (a.length !== b.length || a.time !== b.time) return
+      if (!samePowers(a.powers, b.powers)) return
       return { ...a, expression: '(' + a.expression + op + b.expression + ')' }
     }
     const divide = op === '÷' || op === '/' || op === '\\div'
     const sign = divide ? -1 : 1
-    return { length: a.length + sign * b.length, time: a.time + sign * b.time,
-      expression: '(' + a.expression + (divide ? '÷' : '×') + b.expression + ')' }
+    const powers = { ...a.powers }
+    for (const [key, exponent] of Object.entries(b.powers)) {
+      powers[key] = (powers[key] ?? 0) + sign * exponent
+      if (!powers[key]) delete powers[key]
+    }
+    return { powers, expression: '(' + a.expression + (divide ? '÷' : '×') + b.expression + ')' }
   }
 
   function factor(): Quantity | undefined {
@@ -134,15 +163,15 @@ function measuredExpression(input: string) {
       if (!denominator || tokens[pos++] !== '}') return
       value = combine(numerator, '÷', denominator)
     } else if (/^[\d.]/.test(token)) {
-      value = { length: 0, time: 0, expression: token }
+      value = { powers: {}, expression: token }
     } else if (token === '+' || token === '-' || token === '−') {
       const arg = factor()
       return arg && { ...arg, expression: '(' + token + arg.expression + ')' }
     }
     if (!value || !units[tokens[pos]]) return value
     const measure = productMeasure(tokens[pos++])
-    if (!measure || value.length || value.time) return
-    return { length: measure.length, time: measure.time, expression: '(' + value.expression + '×' + measure.factor + ')' }
+    if (!measure || Object.keys(value.powers).length) return
+    return { powers: measure.powers, expression: '(' + value.expression + '×' + measure.factor + ')' }
   }
 
   function parse(min: number): Quantity | undefined {
@@ -171,7 +200,7 @@ function normalizeProduct(expression: string, resultUnit: string) {
     const part = parts[i].trim()
     if (part.search(measurement) < 0) continue
     const value = measuredExpression(part)
-    if (!value || value.length !== target.length || value.time !== target.time) return
+    if (!value || !samePowers(value.powers, target.powers)) return
     // Keep all written digits on the right of an approximate equality.
     const literal = part.replace(measurement, '').trim()
     const name = explicitResultUnit.exec(part)?.[1]
@@ -194,6 +223,12 @@ function resultMeasure(expression: string) {
 // labelled measures to the same scale before comparing, never just strip two different units.
 function normalizeUnits(expression: string) {
   const product = /[×·⋅∙*÷/]|\\(?:times|cdot|div)/
+  // A price per item carries the inverse of its own counter. Keep both
+  // labels until the purchased quantity cancels that exact denominator.
+  if (unitPrice.test(expression)) {
+    const result = resultMeasure(expression)
+    return result ? normalizeProduct(expression, result) : undefined
+  }
   if (product.test(expression)) {
     expression = expression.replace(measurement, name => units[name][0] === 'count' ? '' : name)
   }
