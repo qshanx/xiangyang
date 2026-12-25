@@ -1326,6 +1326,18 @@ test('互动提交在任意切片均保留教学反馈，不产生未落库的�
   assert.equal(interactiveFeedbackFilter()('主语是第三人称单数，应该选 B goes，已记入错题本。', true),
     '主语是第三人称单数，应该选 B goes。这次互动不会自动加入错题本。需要保留这道题，可以到错题本拍照上传。')
   assert.match(interactiveFeedbackFilter()('已收录，正确答案是 B。', true), /不会自动加入错题本.*正确答案是 B。$/)
+  for (const [reply, expected] of [
+    ['正确答案是 B（这道题已记入错题本）。', '正确答案是 B。'],
+    ['已收录，复习时注意第三人称单数应该用 goes。', '复习时注意第三人称单数应该用 goes。'],
+    ['正确答案是 B，已收录（主语是第三人称）。', '主语是第三人称'],
+    ['已收录。之后可以直接回看。注意主语。', '注意主语。'],
+  ]) {
+    const stream = interactiveFeedbackFilter()
+    const feedback = [...reply].map(char => stream(char)).join('') + stream('', true)
+    assert.ok(feedback.includes(expected), feedback)
+    assert.doesNotMatch(feedback, /已记入|已收录|直接回看/)
+    assert.equal(feedback, interactiveFeedbackFilter()(reply, true))
+  }
   assert.doesNotMatch(interactiveFeedbackFilter()('已经帮你保存了，之后可以直接回看。', true), /已|回看/)
   assert.equal(filter('A 不正确。应选 B') + filter('', true), 'A 不正确。应选 B')
 })
@@ -1379,6 +1391,10 @@ test('自己测量是数据来源，不等同于要求留给学生自己计算',
 
 test('测量工具不接管提示、混合单位、代码、反例或无关表格', async () => {
   for (const [content, reply] of [
+    [comparisonQuestion + '再增加中位数一列。', '表格含中位数。'],
+    [comparisonQuestion.replace('最大值、平均值', '最大值、中位数、平均值'), '包含中位数。'],
+    ['请先画折线图。' + comparisonQuestion, '折线图与表格。'],
+    [comparisonQuestion + '并用英语解释原因。', 'English explanation.'],
     [comparisonQuestion + '先只给提示，不要给出答案。', mistakenComparison],
     [comparisonQuestion + '请一步一步带着我做，先让我算，等我回答。', '先看看甲组有几个读数？'],
     [comparisonQuestion + '先只列出原始数据，平均值暂不公布。', '自己先算一下。'],

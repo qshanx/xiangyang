@@ -6,9 +6,7 @@ export function measurementComparison(content: string) {
   const raw = content.normalize('NFKC')
   if (/\d[ \t]+\d/u.test(raw)) return
   const question = raw.replace(/[ \t]/gu, '')
-  if (!/表格|制表/u.test(question) || !/平均值|均值/u.test(question) || !/发现|结论/u.test(question)
-    || /提示|引导|练习|出题|批改|留空|待填|等我|让我(?:来|先)?算|先只|暂不|分步骤|先别|不要直接|(?:自行|自己)(?!测|量|采集|收集|记录)|暂时?不|别(?:给|说|公布|算)|不(?:要|给|说|直接)/u.test(question)
-    || /举例|判断正误|是否正确|纠错|代码|翻译|原样|照抄|反例|错误示例|换算|改用|转换|转成|转为|`|~~~|[<>{}]/u.test(question)) return
+  if (!/表格|制表/u.test(question) || !/平均值|均值/u.test(question) || !/发现|结论/u.test(question)) return
   const row = /(?:^|[,;:。!?\n])([\p{Script=Han}a-zA-Z0-9]{1,3}组)(?:分别)?(?:为|是|:)?((?:[+-]?\d{1,7}(?:\.\d{1,4})?[、,]){1,7}[+-]?\d{1,7}(?:\.\d{1,4})?)(毫米|厘米|分米|千米|米|mm|cm|dm|km|m)?(?=$|[;。!?\n]|,(?![+-]?\d)|,\d{1,3}组)/gu
   const matches = [...question.matchAll(row)]
   if (matches.length !== 2 || matches[0][1] === matches[1][1]
@@ -29,8 +27,20 @@ export function measurementComparison(content: string) {
   if (places < 0) return
 
   if (!question.includes('最小值') || !question.includes('最大值') || !/(?:两|二|2)(?:条|点|个)/u.test(question)) return
+  const title = /二级标题[“「"]([^”」"\n<>{}\x60]{1,32})[”」"]/u.exec(question)?.[1]
+  // The tool owns the entire answer only when it can render every request.
+  // Leave any extra column, explanation or other unhandled instruction intact.
+  const remaining = question.replace(row, '。')
+    .replace(/\((?:单位[:为]?)?(?:毫米|厘米|分米|千米|米|mm|cm|dm|km|m)\)/gu, '')
+    .replace(/二级标题[“「"][^”」"\n<>{}\x60]{1,32}[”」"]开头/u, '')
+    .replace(/直接在聊天框中回答这道数学题|限160字|以下是我自己测的|两组(?:长度|数据|读数|测量值)/gu, '')
+    .replace(/(?:一张)?(?:七列|7列)?(?:Markdown)?(?:平台全边框)?表格(?:\(full_border\))?|制表|表头为|共七列/giu, '')
+    .replace(/分别写出三次甲减乙的差值和平均值之差/gu, '')
+    .replace(/组别|第[一二三四五六七八1-8]次|各次|最小值|最大值|平均值|均值|数值|保留[零一二两三四0-4]位小数/gu, '')
+    .replace(/(?:两|二|2)(?:条|点|个)|有序列表|编号|发现|结论|关键词|加粗/gu, '')
+    .replace(/最后|一个|公式|表示|说明|给出|列出|对比|比较|请|再|用|列|写|并|和|[，、。,:;!?\s]/gu, '')
+  if (remaining) return
   const groups = calculateMeasurements(readings, places, precision === undefined)
-  const title = /二级标题[“「"]([^”」"\n]{1,32})[”」"]/u.exec(question)?.[1]
   const columns = ['组别', ...Array.from('一二三四五六七八'.slice(0, count), n => '第' + n + '次'), '最小值', '最大值', '平均值']
   const table = [
     columns, columns.map(() => '---'),

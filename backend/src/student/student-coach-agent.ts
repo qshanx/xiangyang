@@ -251,19 +251,27 @@ export function interactiveFeedbackFilter() {
     const sentences = pending.split(/(?<=[。！？!?；;\n])/u)
     pending = final || /[。！？!?；;\n]$/u.test(pending) ? '' : sentences.pop() ?? ''
     return sentences.map(sentence => {
-      const clauses = sentence.split(/(?<=[，,])/u)
-      const receipt = (part: string) => {
-        const plain = part.normalize('NFKC').replace(/[\s\p{P}\p{Cf}~`]/gu, '')
-        return /错题(?:本|集|簿|库)|收录|入库|入本|(?:保存|存储|归档)成功|已(?:经)?(?:为你|帮你|替你)?(?:把这道题)?(?:记入|存入|收藏|归档|保存|记录)|mistake(?:book|notebook|log)/iu.test(plain)
+      // Remove the receipt itself, not the teaching sentence surrounding it.
+      const claim = /错题(?:本|集|簿|库)|收录|入库|入本|(?:保存|存储|归档)成功|已(?:经)?(?:为你|帮你|替你)?(?:把这道题)?(?:记入|存入|收藏|归档|保存|记录)|mistake(?:book|notebook|log)/iu
+      const followUp = /^(?:之后|稍后|以后|下次|后续)?(?:你)?(?:可以|可|能)?(?:直接|随时)?(?:去|到|在)?(?:错题本里?)?(?:回看|查看|复习)(?:这道题)?[哦啦吧。！？!?,，\s]*$/u
+      const normalize = (part: string) => part.normalize('NFKC').replace(/[\s\p{Cf}*_\x60]/gu, '')
+      if (explained && followUp.test(normalize(sentence))) return ''
+      if (!claim.test(normalize(sentence))) return sentence
+      let result = ''
+      for (const part of sentence.split(/(?<=[，,])/u)) {
+        if (explained && followUp.test(normalize(part))) continue
+        if (!claim.test(normalize(part))) { result += part; continue }
+        const text = part.replace(/[\p{Cf}*_\x60]/gu, '')
+          .replace(/(?:我|系统)?(?:已经?|现已)?(?:为你|帮你|替你)?(?:把|将)?(?:本题|这道(?:错)?题|该题|此题)?(?:已经?)?(?:为你|帮你|替你)?(?:记入|记到|加入|加到|记录|保存|存入|存储|添加|收藏|归档|收录|入库|入本)(?:成功|了)?(?:到|在|进|至)?(?:你的)?(?:错题(?:本|集|簿|库)(?:中|里)?)?(?:了|成功)?/gu, match =>
+            /已|成功|错题|入库|入本|收录/u.test(match) ? '' : match)
+          .replace(/（\s*）|\(\s*\)/gu, '').trim()
+        if (/[\p{L}\d]/u.test(text) && !claim.test(normalize(text))) result += text
+        result = result.replace(/[，,]$/u, '。')
+        if (result && !/[。！？!?；;]$/u.test(result)) result += '。'
+        if (!explained) result += notice
+        explained = true
       }
-      const claim = clauses.findIndex(receipt)
-      if (claim < 0) return sentence
-      const teaching = clauses.slice(0, claim).join('').replace(/[，,]$/u, '。')
-      const continuation = clauses.slice(claim + 1).filter(part =>
-        !receipt(part) && !/回看|查看|复习|收藏|保存|记录/u.test(part)).join('')
-      const replacement = explained ? '' : notice
-      explained = true
-      return teaching + replacement + (continuation || (sentence.endsWith('\n') ? '\n' : ''))
+      return result + (sentence.endsWith('\n') && !result.endsWith('\n') ? '\n' : '')
     }).join('')
   }
 }
