@@ -1,0 +1,88 @@
+import { calculatePhotoExpression } from './photo-calculator'
+
+const units: Record<string, [dimension: string, factor: number]> = {
+  mm: ['length', 1], cm: ['length', 10], dm: ['length', 100], m: ['length', 1000], km: ['length', 1_000_000],
+  毫米: ['length', 1], 厘米: ['length', 10], 分米: ['length', 100], 米: ['length', 1000], 千米: ['length', 1_000_000], 公里: ['length', 1_000_000],
+  克: ['mass', 1], 千克: ['mass', 1000], 公斤: ['mass', 1000], 吨: ['mass', 1_000_000], g: ['mass', 1], kg: ['mass', 1000],
+  元: ['price', 100], 角: ['price', 10], 分钱: ['price', 1],
+  秒: ['time', 1], 分钟: ['time', 60], 小时: ['time', 3600],
+  升: ['volume', 1000], 毫升: ['volume', 1], L: ['volume', 1000], mL: ['volume', 1],
+  '千米/时': ['speed', 5], '千米/小时': ['speed', 5], 'km/h': ['speed', 5], '米/秒': ['speed', 18], 'm/s': ['speed', 18],
+}
+const unit = Object.keys(units).sort((a, b) => b.length - a.length).join('|')
+const parenthesizedUnit = new RegExp('\\(\\s*(' + unit + ')\\s*\\)', 'g')
+const measurement = new RegExp('(' + unit + ')(?![A-Za-z])', 'g')
+const relation = /[=<>≤≥≠≈]|\\(?:[lg]eq?|neq?|[lg]t|approx)\b/
+const operation = /[+\-−*×·⋅∙÷/^²³√%]|\\(?:[dt]?frac|sqrt|times|cdot|div)/
+const numericRun = new RegExp(String.raw`(?:[0-9.\t =<>≤≥!≠≈+\-−*×·⋅∙÷/^²³√%()[\]{}]|\\(?:[dt]?frac|sqrt|times|cdot|div|[lg]eq?|neq?|[lg]t|approx|%)|(?:${unit})(?![a-zA-Z]))+`, 'g')
+
+export function numericText(text: string) {
+  return text.replace(/[！-～]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+    .replace(/```(?:geometry|geometry-dsl|geom|math-diagram)\b[\s\S]*?```/g, '\n')
+    .replace(/^\s*(?:[-*]\s+|>{1,3}\s*)/gm, '')
+    .replace(/&(?=[=<>])|\\(?:displaystyle|textstyle)\b/g, '')
+    .replace(/\\(?:text|mathrm|operatorname)\s*\{([^{}]*)\}/g, '$1')
+    .replace(parenthesizedUnit, '$1')
+    .replace(/\\boxed\s*\{([^{}]+)\}/g, '$1')
+    .replace(/\\([dt]?frac)\s*(\d)\s*(\d)/g, '\\$1{$2}{$3}')
+    .replace(/\\(?:left|right|quad|,|;|!| |[()[\]])|\$|\*\*|`/g, '')
+    .replace(/(?<=\d)[ \t]*[, ]?(?:结果|得数|和|差|积|商)?(?:就是|等于|为|是)[ \t]*(?=[+\-]?\d)/g, '=')
+    .replace(/(?<=\d|[)）])\s*(加上?|减去?|乘以?|除以|不等于|大于等于|小于等于|大于|小于|等于|约等于|得(?:到)?|的(?:和|差|积|商|结果)(?:为|是))\s*(?=[+\-]?\d)/g,
+      word => ({ 加: '+', 减: '-', 乘: '×', 除: '÷', 不: '≠', 约: '≈', 大: word.includes('等') ? '≥' : '>', 小: word.includes('等') ? '≤' : '<' }[word.trim()[0]] || '='))
+}
+
+// A trailing display unit applies to the full expression. Convert individually
+// labelled measures to the same scale before comparing, never just strip two different units.
+function normalizeUnits(expression: string) {
+  const matches = [...expression.matchAll(measurement)]
+  if (!matches.length) return expression
+  const [dimension, scale] = units[matches[0][0]]
+  if (matches.every(m => units[m[0]][0] === dimension && units[m[0]][1] === scale)) return expression.replace(measurement, '')
+  if (matches.some(m => units[m[0]][0] !== dimension)) return
+  const target = units[matches.at(-1)![0]][1]
+  return expression.replace(measurement, name => units[name][1] === target ? '' : '×' + units[name][1] + '÷' + target)
+}
+
+export type NumericClaim = {
+  start: number; end: number; expression: string
+  result: ReturnType<typeof calculatePhotoExpression>
+  attributed: boolean
+}
+
+// Do not suppress the entire line containing a quotation. A second expression
+// in the very same sentence is still an assertion that must be verified.
+function attributedError(before: string, after: string, expression: string, source: string) {
+  const prefix = before.slice(-38).trimEnd()
+  const suffix = after.slice(0, 38).trimStart()
+  const refuted = /^[”"’」]?[, ]*(?:(?:这个|这里|这一步|这(?:个)?算式|它|这|写法|这样写|这个等式|的说法)[, ]*)?(?:显然|其实|是|并|就|算|写|说|并非|并不是)?(?:不对|错|有误|不正确|错误|算错|写错|不成立|不符合|并不成立)/.test(suffix)
+  const marked = /(?:错误(?:的)?(?:示例|写法|算式|例子)|反例|误写(?:成|为)|不能写成|错在|而不是|不应写成)[: “"「]*$/.test(prefix)
+  const quoted = /(?:你|同学|学生|原题|题目|题干|小[明华红亮])[^，,。;；\n]{0,13}[“"「]?$/.test(prefix)
+  if (marked) return true
+  const supplied = source.replace(/\s/g, '').includes(expression.replace(/\s/g, ''))
+  const question = supplied && quoted && /^[”"’」]?(?:对吗|正确吗|是否正确|[?？])/.test(suffix)
+  return question || (refuted && (quoted || supplied || /[“"「]$/.test(prefix)))
+}
+
+export function numericClaims(text: string, source = ''): NumericClaim[] {
+  const claims: NumericClaim[] = []
+  for (const match of text.matchAll(numericRun)) {
+    const run = match[0]
+    // Exclude list labels, sentence punctuation and a leading '=' in "S = 2 × 3 = 6".
+    const raw = run.trim().replace(/^(?:\(\d+\)\s*(?=\d)|\d+\.\s+(?=\d)|[=<>]+\s*)/, '').replace(/[.!]+$/, '').trim()
+    if (!/\d/.test(raw) || (!relation.test(raw) && !operation.test(raw))) continue
+    const start = match.index + run.indexOf(raw), end = start + raw.length
+    const before = text.slice(Math.max(0, start - 48), start)
+    const after = text.slice(end, end + 48)
+    // Do not treat a coefficient or exponent inside a symbolic equation as a complete number.
+    if (/[\p{Script=Latin}π\\_]\s*$/u.test(before) || /^\s*(?:[a-zA-Zπ]|\\[a-zA-Z])/.test(after)) continue
+    if (!relation.test(raw) && !/[0-9].*\d|[√%²³]|\\sqrt/.test(raw)) continue
+    if (!relation.test(raw) && (/^\d{4}-\d{1,2}(?:-\d{1,2})?$/.test(raw)
+      || /^\d+\s*-\s*\d+$/.test(raw) && (/第\s*$/.test(before) || /^(?:段|页|行|题|年|月|日|节)/.test(after)))) continue
+    const expression = normalizeUnits(raw)
+    const result = expression ? calculatePhotoExpression(expression) : undefined
+    if (!result && !relation.test(raw)) continue
+    claims.push({ start, end, expression: expression || raw, result, attributed: attributedError(before, after, raw, source) })
+    if (claims.length > 128) break
+  }
+  return claims
+}

@@ -7,6 +7,9 @@ import { syntheticAgentEvidence } from './fixtures/coach-agent-evidence'
 import { WrongQuestionConversationSession } from '../src/student/wrong-question-conversation'
 import { DeepSeekAdapter } from '../src/ai-models/adapters/providers/deepseek.adapter'
 import { encrypt } from '../src/common/crypto.util'
+import { stickProblem, stickSolution } from './fixtures/photo-calculation'
+import { calculatePhotoExpression } from '../src/student/photo-study/photo-calculator'
+import { photoCalculationReview } from '../src/student/photo-study/photo-calculation-review'
 import type { ProxyFetchOptions } from '../src/common/proxy-fetch'
 
 test('原生错题对话的拍题来源保留官方模型限制，并使用已验证的 Agent 呈现协议', async () => {
@@ -881,3 +884,227 @@ for (const streaming of [true, false]) {
     assert.equal(await checkedPhotoReply(question, { shading: 'other', solution: other }, streaming), other)
   })
 }
+
+
+function photoReply(content: string) {
+  return new Response([content.slice(0, 11), content.slice(11)].map(part =>
+    'data: ' + JSON.stringify({ choices: [{ delta: { content: part } }] }) + '\n\n').join('') + photoMapDone)
+}
+
+async function desktopMap(f: ReturnType<typeof officialPhotoMap>, title: string, signal?: AbortSignal) {
+  for await (const event of f.service.learningMapStream({ title, subject: '数学' }, true, signal, undefined, photoMapImage, 'photo-session', undefined, true)) {
+    f.events.push(event)
+  }
+}
+
+test('#1591 电脑拍题在首个可见片段前按各问条件复算，同模型纠正一次才交给保存', async () => {
+  for (const draft of [
+    '第一问 3+4=7，不能围成三角形。\n第二问 3＋4＝6，最长边也是 6，依然不能围成三角形。',
+    '第一问 3+4=7，不能围成三角形。\n第二问 3+4=7>6，依然不能围成三角形。',
+  ]) {
+    const f = officialPhotoMap(i => i === 1 ? photoReply(draft) : Response.json({ choices: [{ message: { content: stickSolution } }] }))
+    await desktopMap(f, stickProblem)
+    assert.equal(f.events.filter(e => e.type === 'delta').map(e => e.content).join(''), stickSolution)
+    assert.deepEqual(f.events.at(-1), { type: 'completed', content: stickSolution })
+    assert.equal(f.calls.length, 2)
+    assert.equal(f.calls[1].body.model, f.calls[0].body.model)
+    assert.deepEqual(f.calls[1].body.messages[1], f.calls[0].body.messages[1])
+    assert.match(JSON.stringify(f.calls[1].body.messages.at(-1)), /3\s*\+\s*4\s*=\s*7\s*>\s*6/)
+  }
+})
+
+test('#1591 通用计算矛盾再次出现时不给出任何正文及保存信号', async () => {
+  const draft = '先算括号里的加法，再乘单价。总金额为 $(15+5)\\times 0.3=5$ 元。'
+  const f = officialPhotoMap(i => i === 1 ? photoReply(draft) : Response.json({ choices: [{ message: { content: draft } }] }))
+  await assert.rejects(desktopMap(f, '两组分别买了15本和5本，每本0.3元，一共多少钱？'), /核对.*重试/)
+  assert.equal(f.calls.length, 2)
+  assert.deepEqual(f.events.filter(e => e.type !== 'first_content'), [])
+})
+
+
+test('#1591 数值工具用精确值和书写精度比较，边界和代码不执行', () => {
+  assert.deepEqual(calculatePhotoExpression('0.1+0.2=0.3>1/4'), { values: ['0.3', '0.3', '0.25'], operators: ['=', '>'], valid: true })
+  assert.equal(calculatePhotoExpression('9007199254740992+1=9007199254740992')?.valid, false)
+  for (const expression of ['-2^2=-4<(-2)^2=4', '1/3≈0.33', '-1.005≈-1.01', '1<2≤2≠3≥-3', '√2≈1.41',
+    '80×（１＋２５％）＝１００', '2/3\\approx 66.7\\%', '\\dfrac{1+\\frac{1}{2}}{3}\\times 10=5', '\\sqrt{3^2+4^2}=5']) {
+    assert.equal(calculatePhotoExpression(expression)?.valid, true, expression)
+  }
+  for (const expression of ['1/3≈0.330', '1/3=0.33', '5>5', '√2≈1.42']) assert.equal(calculatePhotoExpression(expression)?.valid, false, expression)
+  for (const expression of ['x+1=3', '2(3+4)', '6/(2-2)', '0^0', '3+4=', '1;process.exit(0)', '2^65', '3'.repeat(513), '1+'.repeat(80) + '1']) {
+    assert.equal(calculatePhotoExpression(expression), undefined, expression)
+  }
+})
+
+test('#1591 每组使用原条件，换边后重排，再核对严格与非严格关系及文字方向', async () => {
+  for (const [stem, proof, verdict] of [
+    ['12厘米、4厘米、7厘米', '4+7=11<12', '不能'],
+    ['5、13、8厘米', '8+5=13', '不能'],
+    ['9.5厘米、7厘米、3厘米', '3+7=10>9.5', '可以'],
+    ['20毫米、0.3分米、4厘米', '20+30=50>40', '可以'],
+    ['8、8、8', '8+8=16>8', '可以'],
+  ]) {
+    const title = '这三根小棒长' + stem + '，能围成三角形吗？请说明理由。'
+    const answer = '将最短的两根相加，比较得到 $' + proof + '$，所以' + verdict + '围成三角形。'
+    const f = officialPhotoMap(() => photoReply(answer))
+    await desktopMap(f, title)
+    assert.equal(f.calls.length, 1)
+    assert.ok(f.calls[0].body.messages[0].content.includes(proof.replace('8+5', '5+8')))
+    assert.equal(f.events.at(-1).content, answer)
+    assert.ok(photoCalculationReview({ title }).issue(answer.replace(verdict, verdict === '可以' ? '不能' : '可以')))
+  }
+  const check = photoCalculationReview({ title: stickProblem })
+  assert.ok(check.instruction.includes('3+6=9>4') && check.instruction.includes('4+6=10>3'))
+  assert.ok(check.issue(stickSolution.split('\n')[0]))
+  assert.ok(check.issue(stickSolution.replace('换成 6 厘米', '换成 5 厘米')))
+  assert.ok(check.issue(stickSolution.replace('3+4=7>6', '3+4=7')))
+  assert.ok(check.issue(stickSolution.replace('3+4=7>6', '3+4=7<6')))
+  assert.ok(check.issue(stickSolution.replace('3+4=7>6', '3+4=7>5')))
+  assert.ok(check.issue(stickSolution.replace('可以围成', '不可以围成')))
+  assert.equal(check.issue(stickSolution), undefined)
+})
+
+test('#1591 不限题型和单位，核对同一回复内的每个断言，区分错答与教练结论', () => {
+  const check = photoCalculationReview({ title: '请核对这些计算', originalAnswer: '3+4=6' })
+  for (const text of [
+    '括号内先算，$(15+5)\\times0.3=6$ 元。', '百分数为 80 × 25% = 20。', '长度为 $2米+30厘米=230厘米$。',
+    '体重 $2.5\\,\\mathrm{kg}=2500\\,\\mathrm{g}$。', '折扣后单价是 120-120×15%=102 元。',
+    '先通分，$\\frac{1}{2}+\\frac{1}{3}=\\frac{5}{6}$。', '同分母可以直接相加。', '由 $2x+3=5$ 解得 $x=1$。',
+    '你写的“3+4=6”不对，正确的是 $3+4=7$。', '反例：“9÷3=2”是错的，$9÷3=3$ 才正确。',
+  ]) assert.equal(check.issue(text), undefined, text)
+  for (const text of [
+    '你写的“3+4=6”不对，因此 $8÷2=5$。', '2+2=4，再用 4×5=19。', '先算 3 加 4 等于 6。', '结果：$2.5\\times4=11$。',
+    '代入 $8\\div(5-5)=0$。', '换算 $1米=10厘米$。', '订正：1/2+1/3=2/5。', '折后 $80\\times 25\\%=25$。',
+    '正确答案是 5 元。', '最后 $12\\div3=4<4$。', '“3+4=6”是正确的。', '第一步 10−3＝6 元。', '所以 3+4=6>6？',
+  ]) assert.ok(check.issue(text), text)
+})
+
+test('#1591 空流回补、非流式地图、折叠步骤及原题追问均不能绕过核算', async () => {
+  const bad = '第一问 3+4=7，不能围成三角形。第二问 $3+4=7>6$，所以依旧不能围成三角形。'
+  const json = (value: unknown) => Response.json({ choices: [{ message: { content: typeof value === 'string' ? value : JSON.stringify(value) } }] })
+  const empty = officialPhotoMap(i => i === 1 ? new Response(photoMapDone) : json(i === 2 ? bad : stickSolution))
+  await desktopMap(empty, stickProblem)
+  assert.equal(empty.calls.length, 3)
+  assert.deepEqual(empty.events.filter(e => e.type === 'delta').map(e => e.content), [stickSolution])
+  const map = officialPhotoMap(i => json({ knowledge: '', solution: i === 1 ? bad : stickSolution, pitfalls: '注意严格大于。', check: '' }))
+  const problem = { title: stickProblem }
+  assert.equal(await map.service.learningMap(problem, true, photoMapImage, 'photo-session', true), stickSolution + '\n\n注意严格大于。')
+  assert.equal(map.calls.length, 2)
+  const steps = officialPhotoMap(() => json({ steps: [{ title: '错误重算：3+4=6', content: stickSolution }] }))
+  assert.equal(await steps.service.learningMapSteps(problem, stickSolution, true, true), undefined)
+  const ask = { photoQuestion: problem, targetKind: 'photo-session' as const, mode: 'guide', messages: [{ role: 'user', content: '我写了3+4=6，换成6厘米也不行吗？' }] }
+  const correct = '你写的“3+4=6”不对。换成 6 厘米时，$3+4=7>6$，可以围成三角形。'
+  const follow = officialPhotoMap(i => i === 1 ? photoReply(bad) : json(correct))
+  let reply = ''
+  for await (const part of follow.service.discussLearningStream(ask, undefined, true)) reply += part
+  assert.equal(reply, correct)
+  assert.equal(follow.calls.length, 2)
+  const discussion = officialPhotoMap(i => json({ reply: i === 1 ? bad : correct }))
+  assert.deepEqual(await discussion.service.discussLearning(ask, true, 'photo-session'), { reply: correct })
+  assert.equal(discussion.calls.length, 2)
+})
+
+
+test('#1591 同一份讲解中的分组小结、折扣与带单位换算均按写出的每一步复核', () => {
+  const check = photoCalculationReview({ title: stickProblem })
+  const summary = '第三根长 7 厘米时不能围成三角形；换成 6 厘米后可以围成三角形。'
+  assert.equal(check.issue(stickSolution + '\n\n> **结论：** ' + summary), undefined)
+  assert.ok(check.issue(stickSolution + '\n\n' + summary.replace('不能', '能')))
+  const measure = photoCalculationReview({ title: '请核算' })
+  for (const equation of [
+    '20\\times 0.3=6\\text{（元）}', '200\\times\\frac14=50\\text{（厘米）}', '45 分钟 =45\\div 60=0.75 小时',
+    '18\\div 0.5=36\\text{（千米/时）}', '36千米/时=10米/秒',
+  ]) {
+    assert.equal(measure.issue(equation), undefined, equation)
+    assert.ok(measure.issue(equation.replace('=', '=999')), equation)
+  }
+})
+
+test('#1591 用户取消时不会显示初稿、提交或继续切换模型', async () => {
+  const controller = new AbortController()
+  const f = officialPhotoMap(i => {
+    if (i === 1) return photoReply(stickSolution.replace('3+4=7>6', '3+4=6'))
+    controller.abort()
+    return Response.json({ choices: [{ message: { content: stickSolution } }] })
+  })
+  await assert.rejects(desktopMap(f, stickProblem, controller.signal))
+  assert.equal(f.calls.length, 2)
+  assert.deepEqual(f.events, [])
+})
+
+
+test('#1591 数值题不可省略核算、换掉原式或用摘要覆盖正确结果', () => {
+  const bill = photoCalculationReview({ title: '橙子每袋12元，买3袋一共多少钱？' })
+  for (const wrong of ['答：一共35元。', '需要付35元。', '橙子总价是35元。', '12×3=36元。所以一共是35元。', '12×3就是35元。', '12×3，结果为35元。', '12×3=36。最后应付35元。']) {
+    assert.ok(bill.issue(wrong), wrong)
+  }
+  assert.equal(bill.issue('每袋单价乘袋数，12×3=36 元，一共 36 元。'), undefined)
+  const direct = photoCalculationReview({ title: '计算 $(25-5)\\div4$。' })
+  assert.ok(direct.issue('先算括号，$(25-4)\\div3=7$，所以结果为 7。'))
+  assert.equal(direct.issue('先算括号，$25-5=20$。然后 $20\\div 4=5$，所以结果为 5。'), undefined)
+  const normal = photoCalculationReview({ title: '根据第2-3段概括原因。' })
+  assert.equal(normal.issue('第2段介绍背景，第3段交代了结果。'), undefined)
+  assert.equal(normal.issue('设长为 $x$。由 $2(x+3)=10$，解得 $x=2$。'), undefined)
+})
+
+test('#1591 主问和附问不可交叉，学生的错误推断和反例有明确归属', () => {
+  const check = photoCalculationReview({ title: stickProblem })
+  assert.equal(check.issue(stickSolution.replace('两短边之和等于最长边', '这不满足“两边之和大于第三边”的要求')), undefined)
+  assert.ok(check.issue(stickSolution + ' 所以换成 6 厘米后仍然不能围成。'))
+  assert.ok(check.issue(stickSolution.replace('可以围成三角形。另', '可以围成三角形，结果没有改变。另')))
+  const variants = photoCalculationReview({ title: '小棒分别长 11 厘米、4 厘米、6 厘米，能围成三角形吗？如果把第一根分别改为 10 厘米、9 厘米呢？' })
+  const answer = '4+6=10<11，不能围成三角形。4+6=10，不能围成三角形。4+6=10>9，可以围成三角形。'
+  assert.equal(variants.issue(answer), undefined)
+  assert.ok(variants.issue(answer.replace('4+6=10>9', '4+6=10>8')))
+  assert.ok(variants.issue(answer.replace('4+6=10<11', '4+6=10<12')))
+  const changed = photoCalculationReview({ title: stickProblem }, '换成5厘米可以吗？')
+  assert.ok(changed.issue('换成5厘米，$3+4=7>6$，可以围成三角形。'))
+  assert.equal(changed.issue('换成5厘米，$3+4=7>5$，可以围成三角形。'), undefined)
+})
+
+
+test('#1591 学生质疑中的错误算式不是新增边长，原题三组配对和换边位置不变', () => {
+  const follow = photoCalculationReview({ title: stickProblem }, '我写的是3+4=6，所以换了还是不行，对吗？')
+  assert.match(follow.instruction, /"arithmetic":"3\+4=7>6"/)
+  assert.doesNotMatch(follow.instruction, /"sides":\[3,3,4\]/)
+  assert.equal(follow.issue('你写的“3+4=6”不对。换成6厘米时，3+4=7>6，所以能围成三角形。'), undefined)
+  const change = photoCalculationReview({ title: '小棒分别长 11、4、6 厘米，能围成三角形吗？把第一根分别改为 10 厘米、9 厘米和 8 厘米呢？' })
+  for (const arithmetic of ['4+6=10<11', '4+6=10', '4+6=10>9', '4+6=10>8']) assert.ok(change.instruction.includes('"' + arithmetic + '"'))
+})
+
+test('#1591 不把否定或未确定的可能性读成肯定结论', () => {
+  const check = photoCalculationReview({ title: stickProblem })
+  for (const negative of ['不可能', '不能够', '不可以', '无法', '没法']) {
+    assert.ok(check.issue(stickSolution.replace('可以围成', negative + '围成')), negative)
+    assert.equal(check.issue(stickSolution.replace('不能围成', negative + '围成')), undefined, negative)
+  }
+  for (const uncertain of ['不一定能', '可能', '可能会', '也许能', '未必能']) {
+    assert.ok(check.issue(stickSolution.replace('可以围成', uncertain + '围成')), uncertain)
+    assert.ok(check.issue(stickSolution.replace('不能围成', uncertain + '围成')), uncertain)
+  }
+})
+
+test('#1591 多组计算后回顾原题时按原边长和各组标识复核结论', () => {
+  const verify = photoCalculationReview({ title: '三根小棒长11、4、6厘米，能围成三角形吗？把第一根改为10、9厘米呢？' })
+  const proof = '4+6=10<11，不能围成三角形。4+6=10，不能围成三角形。4+6=10>9，能围成三角形。'
+  for (const summary of [
+    '三根小棒分别长 11 厘米、4 厘米、6 厘米时不能围成三角形；第一根改为 10 厘米时仍不能；改为 9 厘米时能围成三角形。',
+    '原三根小棒不能围成三角形；第一根改为 10 厘米时仍不能围成；改为 9 厘米时能围成。',
+    '第一组不能围成三角形，第二组不能围成三角形，第三组能围成三角形。',
+  ]) {
+    assert.equal(verify.issue(proof + '\n> **结论：** ' + summary), undefined, summary)
+    assert.ok(verify.issue(proof + '\n' + summary.replace('不能', '能')), summary)
+  }
+})
+
+test('#1591 最终报数不能改成中间值，独立数值也不能冒充核算过程', () => {
+  const review = photoCalculationReview({ title: '计算 (25-5)÷4=' })
+  const steps = '25-5=20，20÷4=5。'
+  assert.equal(review.issue(steps + '所以答案是5。'), undefined)
+  assert.ok(review.issue(steps + '所以答案是20。'))
+  assert.ok(review.issue('直接得到 20÷5=4。'))
+  assert.ok(review.issue('5。'))
+  const price = photoCalculationReview({ title: '买15支和5支铅笔，每支0.3元，打八折后一共多少元？' })
+  assert.ok(price.issue('15+5=20，20×0.3=6，6×0.8=4.8。最后应付6元。'))
+  assert.equal(price.issue('15+5=20支，一共20支。20×0.3=6，6×0.8=4.8。最后应付4.8元。'), undefined)
+  assert.ok(price.issue('6元。'))
+})
