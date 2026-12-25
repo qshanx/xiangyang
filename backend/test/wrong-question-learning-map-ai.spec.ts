@@ -1468,6 +1468,12 @@ test('#1600 没有“所以”的末答也不能退回中间价，明确指回�
   assert.ok(price.issue('15+5=20。' + steps + '折前总价是20元。'))
   assert.ok(price.issue(steps + '折前总价是7元，折后总价是4.8元。'))
   assert.ok(price.issue(steps + '验算：4.8÷0.8=6。结果是6元。'))
+  const labelled = '两组同学一共买了 $15+5=20$ 支铅笔。\n\n原价总额为 $20\\times0.3=6$ 元；打八折就是按原价的 $80\\%$ 付款，所以\n\n$$6\\times0.8=4.8\\text{（元）}$$\n\n> **结论：** 共要付 $\\boxed{4.8\\text{元}}$。'
+  assert.equal(price.issue(labelled), undefined)
+  assert.ok(price.issue(labelled.replace('0.3=6', '0.3=7')))
+  assert.ok(price.issue(labelled.replace('boxed{4.8', 'boxed{6')))
+  assert.equal(price.issue('20×0.3=6。折后总价为6×0.8=4.8元。'), undefined)
+  assert.ok(price.issue(steps + '结果是20×0.3=6元。'))
 })
 
 test('#1600 三角形的成立条件和本组边长的实际比较分别核对', () => {

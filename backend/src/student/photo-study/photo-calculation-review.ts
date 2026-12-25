@@ -32,7 +32,8 @@ function missingOrConflictingResult(text: string, claims: NumericClaim[], direct
   const result = /(?:合计|总计|一共|总价|总额|应付|需要付|共(?:需|要)?(?:支付|付|花)|还剩|剩下|(?:能|可)(?:行驶|走)|计算结果|计算得|算出|算得|得数|答案|结果|答[：:])(?:约等于|约为|约是|是|为|得到|有|共|[: ])*\s*/g
   for (const found of text.matchAll(result)) {
     const index = found.index + found[0].length
-    const report = reportedNumber(text.slice(index), claims.find(c => c.start === index))
+    const inline = claims.find(c => c.start === index)
+    const report = reportedNumber(text.slice(index), inline)
     if (!report) continue
     const prefix = text.slice(Math.max(0, found.index - 16), found.index)
     if (/(?:原题|你写的|你的|错误|假设|如果|把|已知)[^。;]*$/.test(prefix)) continue
@@ -43,9 +44,14 @@ function missingOrConflictingResult(text: string, claims: NumericClaim[], direct
     const eligible = verification ? answers : solutions
     const prior = eligible.filter(c => c.end <= index)
     const steps = prior.length ? prior : eligible
-    const beforeDiscount = /(?:折前|打折前|优惠前|原来?)(?:的)?\s*$/.test(prefix)
+    const beforeDiscount = /(?:折前|优惠前|原价|原来?)(?:的)?\s*$/.test(prefix)
     const recap = beforeDiscount && steps.length > 1 && prior.length === eligible.length
-    const step = steps.at(recap ? -2 : -1)
+    // A label can introduce the equation for a new step. In particular,
+    // compare a price with its own calculation, not the preceding item count.
+    // An unqualified final answer cannot introduce its own justification.
+    const labelled = beforeDiscount || /(?:折后|优惠后)(?:的)?\s*$/.test(prefix)
+    const defining = inline && eligible.includes(inline) && (labelled || inline !== eligible.at(-1))
+    const step = defining ? inline : steps.at(recap ? -2 : -1)
     const precision = /(?:精确|准确)(?:的)?\s*$/.test(prefix) ? 'exact' : found[0].includes('约') ? 'rounded' : 'unspecified'
     if (!step || (!verification && !solves(step)) || !agreesWithResult(step, report, precision)) return true
   }
