@@ -304,13 +304,29 @@ export function continuesCalculation(previous: NumericClaim, next: NumericClaim)
 // during unit normalization are not numbers supplied by the learner.
 export function restatesInput(text: string, index: number, givens: string, next: NumericClaim) {
   const first = text.slice(index).matchAll(statedAmount).next().value
-  if (!first || first.index || !first[2] || !next.resultUnit) return false
+  if (!first || first.index || !first[2]) return false
   const [, number, name] = first
-  if (units[name][0] === units[next.resultUnit][0]) return false
-  const supplied = [...givens.matchAll(statedAmount)].some(m => m[1] === number && m[2] === name)
-  if (!supplied) return false
+  if (next.resultUnit && units[name][0] === units[next.resultUnit][0]) return false
+  const supplied = [...givens.matchAll(statedAmount)]
   const left = text.slice(next.start, next.end).split(relation, 1)[0]
-  return [...left.matchAll(statedAmount)].some(m => m[1] === number && (!m[2] || m[2] === name))
+  const operands = [...left.matchAll(statedAmount)]
+  // If a count is labelled, an unlabelled price cannot stand in for it.
+  function uses(value: string, label: string) {
+    if (!supplied.some(m => m[1] === value && m[2] === label)) return false
+    const typed = operands.filter(m => m[2] && (units[m[2]][0] === units[label][0] || m[2] === label + '/' + name))
+    const candidates = typed.length ? typed : operands.filter(m => !m[2])
+    const match = candidates.find(m => m[1] === value && (!m[2] || m[2] === label || m[2] === label + '/' + name))
+    if (!match) return false
+    operands.splice(operands.indexOf(match), 1)
+    return true
+  }
+  if (!uses(number, name)) return false
+  // A stated rate for this item must supply a separate operand.
+  const lead = text.slice(index, next.start)
+  const perItem = new RegExp('每\\s*' + name + '[一-龥]{0,5}\\s*$')
+  const rate = [...lead.matchAll(statedAmount)].find(m => m[2] && perItem.test(lead.slice(0, m.index)))
+  if (!next.resultUnit && (!rate || units[rate[2]][0] === units[name][0])) return false
+  return !rate || uses(rate[1], rate[2])
 }
 
 // Use the whole expression after an answer label, including a fraction bar
@@ -320,8 +336,11 @@ export function reportedNumber(text: string, claim?: NumericClaim): ReportedNumb
   const raw = answerRun.exec(text)?.[0].trimEnd().replace(/[.!]+$/, '').trimEnd()
   if (!raw || !/\d/.test(raw) || /^[a-zA-Z]/.test(raw)) return
   const measured = raw.replace(compound, compoundAmount)
-  const label = resultMeasure(measured)
+  let label = resultMeasure(measured)
   if (!label && /^\s*(?:[a-zA-Zπ]|\\[a-zA-Z]|[:：,、]\d|[项种问道步组个]?解|个(?:方法|步骤|条件|问题|选项))/.test(text.slice(raw.length))) return
+  // A noun following a counter (12本书) cannot turn a count into 12元.
+  const counter = text.slice(raw.length).trimStart()[0]
+  if (!label && units[counter]?.[0] === 'count' && /^\d+(?:\.\d+)?$/.test(raw)) label = counter
   const expression = claim?.expression ?? normalizeUnits(measured)
   const result = claim?.result ?? (expression ? calculatePhotoExpression(expression) : undefined)
   if (!result?.valid) return {}
