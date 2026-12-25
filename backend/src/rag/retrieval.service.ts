@@ -12,7 +12,7 @@ import { textbookEmbeddingTarget, type TextbookEmbeddingTarget } from './textboo
 import { documentReadPolicies, expectedTextbookPdf, versionReadSettings } from './document-retrieval-policy'
 import { findTheoremPages, theoremPageQuestion, theoremSectionScope, type TheoremPageQuestion } from './textbook-theorem-evidence'
 
-import { calligraphyActivity, englishUnitExample, englishUnitHeadings, englishUnitSourceRecall, hasEnglishUnitActivity, requestsUnitExample } from './textbook-unit-evidence'
+import { originalPageUnavailable, calligraphyActivity, englishUnitExample, englishUnitHeadings, englishUnitSourceRecall, hasEnglishUnitActivity, requestsUnitExample } from './textbook-unit-evidence'
 
 export interface ChunkResult {
   chunkId: number
@@ -441,7 +441,41 @@ export class RetrievalService {
     }
   }
 
-  async readConversationContext(question: string, kbIds: number[], history: ConversationTurn[], articleHistory = history, allowPageEvidence = true, access?: MaterialAccess): Promise<ConversationMaterial> {
+  // Use only the previous answer's IDs. A version change, missing chunk or
+  // failed read must not fall through to an unrestricted new-edition search.
+  private async reopenOriginalPages(refs: SourceCitation[], kbId: number): Promise<ConversationMaterial> {
+    const unavailable = { background: originalPageUnavailable, articleFocused: true, articleNotice: originalPageUnavailable, chunks: [] }
+    try {
+      const snapshot = await this.captureSnapshot([kbId])
+      const id = refs[0]?.documentId
+      const doc = snapshot?.get(id)
+      if (!doc?.versionId || doc.knowledgeBaseId !== kbId || !/^[a-f0-9]{64}$/iu.test(doc.fileHash)
+        || !refs.every(ref => ref?.documentId === id && ref.knowledgeBaseId === kbId
+          && ref.documentVersionId === doc.versionId && ref.fileHash === doc.fileHash)
+        || !await this.embedder.areKnowledgeBasesReady([kbId], snapshot)) return unavailable
+      const ids = [...new Set(refs.map(ref => ref.chunkId).filter(n => Number.isSafeInteger(n) && n > 0))]
+      if (!ids.length || ids.length > 8) return unavailable
+      const version = doc.versionId
+      const rows = await this.prisma.documentVersionChunk.findMany({
+        where: { documentVersionId: version, id: { in: ids }, documentVersion: {
+          documentId: id, status: 'ready', sourceFileHash: doc.fileHash, document: { knowledgeBaseId: kbId },
+        } },
+        select: { id: true, metadata: true, content: true },
+      })
+      if (rows.length !== ids.length) return unavailable
+      return {
+        background: '仅以本轮重新核对的同版教材原页为准。', textbookRead: { mode: snapshotReadMode(snapshot) },
+        chunks: rows.map(row => ({ chunkId: row.id, documentId: id, documentVersionId: version,
+          fileName: doc.fileName, knowledgeBaseId: kbId, content: row.content,
+          ...this.readChunkStructureMetadata(row.metadata), score: 1 })),
+      }
+    } catch {
+      return { ...unavailable, textbookRead: { failure: 'retrieval_failed' } }
+    }
+  }
+
+  async readConversationContext(question: string, kbIds: number[], history: ConversationTurn[], articleHistory = history, allowPageEvidence = true, access?: MaterialAccess,
+    priorPages?: SourceCitation[]): Promise<ConversationMaterial> {
     const pages = requestedPdfPages(question)
     if (pages && kbIds.length) {
       const notice = '没有找到可核对的同版 PDF 指定原页。请确认当前教材和 PDF 物理页码。'
@@ -477,6 +511,9 @@ export class RetrievalService {
       } catch {
         return { background: notice, chunks: [], articleFocused: true, articleNotice: notice, textbookRead: { failure: 'retrieval_failed' } }
       }
+    }
+    if (priorPages?.length && kbIds.length === 1 && allowPageEvidence) {
+      return this.reopenOriginalPages(priorPages, kbIds[0])
     }
     const article = await this.readConversationArticleContext(question, kbIds, articleHistory)
     if (article) return article

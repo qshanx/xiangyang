@@ -14,7 +14,7 @@ import { studentModelAvailability, studentModelPreference } from '../ai/student-
 import { StudentReportTool, reportAttachment } from './student-report-tool'
 import { ConversationContext, buildConversationPrompt, conversationActivity, consecutivePdfQuestions, recentCoachMessages, type CoachImageRecognition } from '../rag/conversation-context'
 import { CoachTextbookContext, snapshotReadMode, textbookNotReadyNotice, type TextbookRead } from '../rag/coach-textbook-context'
-import { coachInteractionRule, AI_COACH_INTERACTIVE_QUESTION_PROMPT, AI_COACH_AGENT_INTERACTIVE_QUESTION_PROMPT, AI_COACH_SCENE_QUESTION_PROMPT } from '../rag/ai-learning-coach.prompt'
+import { coachInteractionRule, coachStepRule, AI_COACH_INTERACTIVE_QUESTION_PROMPT, AI_COACH_AGENT_INTERACTIVE_QUESTION_PROMPT, AI_COACH_SCENE_QUESTION_PROMPT } from '../rag/ai-learning-coach.prompt'
 import { agentComponentRoutes, componentRules, offersSceneTool, withComponentRules } from '../rag/coach-component.prompt'
 import { presentationPlan, TEACHING_PRESENTATION_RULES } from '../rag/teaching-presentation.prompt'
 import { CHAT_COMPLETION_PORT, type ChatCompletionPort, type ChatCompletionMessage, type ChatCompletionRequest } from '../learning-core/ports/chat-completion.port'
@@ -24,7 +24,7 @@ import { modelAgentFingerprint, readVerifiedCoachAgentBinding, sameCoachAgentBin
 import { ChatCompletionError } from '../learning-core/ports/chat-completion.port'
 import { probeCoachAgentCapability } from '../ai-models/coach-agent-capability-probe'
 import { type CoachAgentState, canReuseCoachHistory, coachAgentHistory, coachAgentText, createAgentPresentation, newCoachAgentState, publicCoachAgentMessage, publicCoachAgentUi, readAgentSubmission, readCoachAgentState, restoredCoachTextbook, submissionFingerprint, supportsCoachAgentUi } from './coach-agent-state'
-import { coachModelCitation, coachSelfAssessment, coachMaterialRules, coachTurnGuidance, coachProblemGuidance, coachReportTool, missingMaterialAnswer, StudentCoachAgentOwner } from './student-coach-agent'
+import { interactiveFeedbackFilter, coachModelCitation, coachSelfAssessment, coachMaterialRules, coachTurnGuidance, coachProblemGuidance, coachReportTool, missingMaterialAnswer, StudentCoachAgentOwner } from './student-coach-agent'
 import { coachReplyVersion, coachUiAnswerableBlocks, coachUiSubmissionAnswers, isCoachUiVersion, type CoachAgentUi, type CoachAgentUiUpdate, type CoachUiInput } from '../learning-core/public/v1/coach-agent-ui'
 import { Injectable, Inject, NotFoundException, BadRequestException, ConflictException, HttpException, Logger, Optional, ServiceUnavailableException } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
@@ -43,13 +43,13 @@ import { EmbeddingService } from '../rag/embedding.service'
 import { AiRouterService } from '../ai/ai-router.service'
 import type { AttachmentInfo } from '../ai/ai-router.service'
 import { isPdfCitation, SourceCitation, SourceCitationService, useSourceCardsForPdfPages } from '../rag/source-citation.service'
-import { englishUnitExample } from '../rag/textbook-unit-evidence'
+import { englishUnitExample, requestsOnlyOriginalPages } from '../rag/textbook-unit-evidence'
 import { theoremPageQuestion } from '../rag/textbook-theorem-evidence'
 import { getStudentAccessibleKbIds } from './student-kb-access'
 import { LocalDocumentVersionSourceStorage } from '../knowledge-admin/local-document-version-source-storage'
 import { DOCUMENT_VERSION_SOURCE_STORAGE, type DocumentVersionSourceStorage } from '../knowledge-admin/document-versioning.ports'
 import { StudentChatSessionService } from './student-chat-session.service'
-import { measurementComparisonFilter } from './coach-measurement-comparison'
+import { measurementComparison } from './coach-measurement-comparison'
 import { clientCoachLatency } from './ai-coach-client-latency'
 import { recordJourneyLatency } from '../ai-models/journey-latency'
 import { buildStudentGreetingReply, isStudentGreeting } from './student-greeting'
@@ -241,10 +241,11 @@ function singleRuleTextFilter() {
   }
 }
 
-function measurementFilter(dto: LearningUnitMessageDto, history: AnswerOptions['historyMessages']) {
+function measurementPlan(dto: LearningUnitMessageDto, history: AnswerOptions['historyMessages']) {
   if (dto.contentScope || dto.learningMode || dto.taskRef || dto.attachments?.length || dto.agentSubmission
     || dto[processTurn]?.resumeContent !== undefined || history?.some(row => row.contextKind === 'coach-answer' || row.contextKind === 'coach-ui')) return
-  return measurementComparisonFilter(dto.content)
+  if (coachStepRule(dto.content, history ?? [], true)) return
+  return measurementComparison(dto.content)
 }
 
 async function* filteredTokens(stream: AsyncIterable<string>, filter?: ReturnType<typeof singleRuleTextFilter>) {
@@ -259,19 +260,7 @@ async function* filteredTokens(stream: AsyncIterable<string>, filter?: ReturnTyp
 
 function originalPageRequestKbId(dto: LearningUnitMessageDto, kbIds: number[]): number | undefined {
   if (kbIds.length !== 1 || dto.attachments?.length || dto.agentSubmission || dto.contentScope || dto.learningMode || dto.taskRef) return
-  const question = dto.content.normalize('NFKC').replace(/\s+/gu, '')
-  const hasTeachingClause = /(?:^|[。!?;,])(?:请(?:你)?|能否|可以|能不能|能)?(?:只|先|再)?(?:(?:给|帮)我)?(?:讲解|解释|翻译|举例|总结)/u.test(question)
-  if (!/原页/u.test(question) || !/点击|点开|打开/u.test(question)
-    || !/同(?:一)?版(?:本)?|同一本|(?:所选|选中)的?(?:这本)?(?:教材|课本)/u.test(question)
-    || hasTeachingClause
-    || /教材外|课本外|书外|报告|为什么|怎么|如何|是什么|什么意思|有哪些|(?:并且?|再|还要?|顺便|同时)(?:讲解|解释|回答|翻译|举例|总结|说明)/u.test(question)) return
-  const onlyCitation = /^(?:请(?:你)?|能否|可以|能不能|能)?(?:只|再)?(?:给出?|给我|提供|发(?:一下|给我)|贴出).*原页(?:链接)?(?:吗|呢)?(?:,(?:找不到|查不到|不能核验)(?:就)?(?:直接|明确)?(?:说|说明|告诉我))?$/u
-  const clauses = question.split(/[。!?;]+/u).filter(Boolean)
-  if (clauses.every(clause =>
-    onlyCitation.test(clause)
-    || /(?:哪(?:一|几)?页|第几页)(?:找到|看到|查到)?(?:吗|呢)?$/u.test(clause)
-    || /^(?:我想|我要|以便|方便)(?:直接)?(?:点击|点开|打开)(?:原页|链接)?$/u.test(clause)
-    || /^(?:找不到|查不到|不能核验)(?:就)?(?:直接|明确)?(?:说|说明|告诉我)$/u.test(clause))) return kbIds[0]
+  return requestsOnlyOriginalPages(dto.content) ? kbIds[0] : undefined
 }
 
 function verifiedTextbookPageReply(mode: 'answer' | 'sources' | undefined, notice: string | undefined, sources: SourceCitation[], question: string) {
@@ -1088,12 +1077,14 @@ export class StudentService {
           return
         }
         if (dto[processTurn]?.resumeContent !== undefined) throw new StudentMessageStreamError('COACH_RESUME_UNAVAILABLE', '教练配置已变化，已保存内容保留，请确认模型工具能力后继续。')
+        const measurement = article || instruction.requiresKnowledgeBase ? undefined : measurementPlan(dto, historyMessages)
         const modelQuestion = pdf ? (await this.pdfQuestion(session.id, userId, dto, kbIds, signal)).text : dto.content
         try {
           signal?.throwIfAborted()
           // A saved version still bounds the session; it is not an opt-in to replace student coaching.
           dto[turnProgress]?.('coach')
           const result = await this.llm.answerWithGatewayModelStream(modelQuestion, chunks, model.modelAlias, model.maxTokens, {
+            ...(measurement ? { measurementGuidance: measurement.guidance } : {}),
             ...(presentation ? { presentation } : {}),
             ...(presentation || promptOptions.conversationBackground !== undefined ? { conversationBackground: promptOptions.conversationBackground,
               projectInstruction: promptOptions.projectInstruction } : {}),
@@ -1107,7 +1098,7 @@ export class StudentService {
             ...(boundCard ? { onIncorrectCoachAnswer: (grade: VerifiedIncorrectCoachAnswer) => { incorrectCoachAnswer = grade } } : {}),
             ...(signal ? { signal } : {}),
           })
-          const filter = article || instruction.requiresKnowledgeBase ? undefined : measurementFilter(dto, historyMessages)
+          const filter = measurement?.filter()
           for await (const token of filteredTokens(result.stream, filter)) { signal?.throwIfAborted(); content += token; yield { type: 'text_delta', text: token } }
         } catch (error) {
           if (signal?.aborted) throw error
@@ -1261,6 +1252,8 @@ export class StudentService {
     const instructionPromptSource = conversationTurn.instructionSource
 
     // Phase26-B: 非流式路径也解析附件内容
+    const measurement = conversationTurn.articleFocused || conversationTurn.pageEvidence ? undefined : measurementPlan(dto, historyMessages)
+    if (measurement) conversationTurn.options.measurementGuidance = measurement.guidance
     let llmQuestion = dto.content
     if (dto.attachments && dto.attachments.length > 0) {
       try {
@@ -1487,7 +1480,7 @@ export class StudentService {
     }
 
     if (llmCalled && !conversationTurn.articleFocused && !conversationTurn.pageEvidence) {
-      answer = measurementFilter(dto, historyMessages)?.(answer, true) ?? answer
+      answer = measurement?.filter()(answer, true) ?? answer
       responseLength = answer.length
     }
     const logEndTime = Date.now()
@@ -3518,8 +3511,9 @@ async *streamMessage(
       yield { type: 'text_delta', text: fullAnswer }
     } else if (activeModelId) {
       if (textbookOpening) yield { type: 'text_delta', text: textbookOpening }
-      const replyFilter = () => triangleRuleScoped ? singleRuleTextFilter()
-        : fixedTextbookEvidence ? undefined : measurementFilter(dto, options.historyMessages)
+      const measurement = fixedTextbookEvidence || triangleRuleScoped ? undefined : measurementPlan(dto, options.historyMessages)
+      if (measurement) options.measurementGuidance = measurement.guidance
+      const replyFilter = () => triangleRuleScoped ? singleRuleTextFilter() : measurement?.filter()
       dto[turnProgress]?.('coach')
       const generationStartedAt = Date.now()
       this.logger.log(`[STUDENT_AI_LATENCY] sessionId=${sessionId} mode=stream stage=model_request_started elapsedMs=0 route=${gatewayModel ? 'gateway' : 'direct'}`)
@@ -3599,7 +3593,7 @@ async *streamMessage(
             directModelId || activeModelId,
             plainRetryOptions(options),
           )
-          fullAnswer = result.content
+          fullAnswer = replyFilter()?.(result.content, true) ?? result.content
           this.logger.log(`[STUDENT_AI_LATENCY] sessionId=${sessionId} mode=chat-fallback stage=model_complete elapsedMs=${Date.now() - fallbackStartedAt} chars=${fullAnswer.length} route=direct`)
         } catch (e2: any) {
           this.logger.error('[sendMessageStream] stream_fallback_chat_failed')
@@ -3810,6 +3804,8 @@ async *streamMessage(
     const reference = book ? '【已选平台教材】' + JSON.stringify(book)
       + (example ? '。上题原文已核对，若需要其他题目可用 search_learning_material。'
         : '。整本可查。需要书中事实时直接调用 search_learning_material，收到资料再作答。') + '\n' : ''
+    const measurement = submitted || fixedTextbookEvidence || (expectedInstructionVersionId && !usesGeneralInstruction)
+      ? undefined : measurementPlan(dto, ownerContext)
     const text = reference + (pdf?.text ?? (reference ? '学生原话：' + question : question))
     const input: ChatCompletionMessage['content'] = pdf?.image
       ? [{ type: 'text', text }, { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + pdf.image.toString('base64') } }]
@@ -3824,6 +3820,7 @@ async *streamMessage(
       + '\n需要时自主调用教学呈现工具，可直接回答，不按轮次插卡。询问学习感受、哪里没懂或想先学哪一步时，只能用 present_learning_ui 的 choice 块，purpose 为 diagnostic。此类自评没有标准答案，不打分、不给正误评语，绝不能用练习题协议。原有单选、多选、判断、多空练习继续使用上述题卡协议，不用诊断选择替代正式题型，同一道题不重复生成工具卡和协议卡。练习不提前泄露答案。' + (interactive ? '静态数学图形使用' : '需要画图时必须调用') + ' present_learning_ui 的 math 块，format 选 geometry 或 math-diagram，source 写受控图形内容；不要在正文输出图形代码围栏。工具反馈图形错误时修正并重新调用；没有成功展示时如实说明，不能声称已画好。学生自由追问不是卡片提交，原始提交以服务端保存记录为准。'
       + (checks ? '\n【本轮程序验算，仅用于核实数学事实】' + checks
         + '\n验算只供核实，不代表学生算过或认可。不要把引述当作本人观点。只回应学生正在做的这一步，不要把其余算式和答案讲出来。跨题比较须分别核对每组的数值、差值与单位。学生只交了一道新题时，判完这题就停，不追加其他题的对比。' : '')
+      + (submitted ? '\n本次是互动卡提交。只反馈解题情况，不能声明已保存、收藏或加入错题本。学生要求收录时，说明互动卡不会自动加入错题本，可从错题本拍照上传。' : '')
       + (answeredDiagnostic ? '\n刚提交的是学习自评。按学生选中的困难继续教一步，不评价对错，不给参考选项。讲清一个动作后就停下来等学生反馈。' : '')
     const turnRule = coachInteractionRule(dto.content, history)
     const messages: ChatCompletionMessage[] = [{ role: 'system', content: agentSystem(false) }, ...history, { role: 'user', content: input }]
@@ -3860,6 +3857,10 @@ async *streamMessage(
     let activeRevision = routeRevision
     // Keep the teaching snapshot immutable. A new revision can lose the optional capability.
     const routedRequest = (request: ChatCompletionRequest): ChatCompletionRequest => {
+      if (measurement) return {
+        ...request, expectedRouteRevision: activeRevision, tools: undefined, toolChoice: undefined,
+        messages: [{ role: 'system', content: measurement.guidance }, { role: 'user', content: dto.content }],
+      }
       const withdrawn = !extra && request.tools?.some(tool => tool.function.name === COACH_SCENE_TOOL.name)
       const guided = request.tools?.some(tool => tool.function.name === COACH_GUIDE_TOOL.name)
       return {
@@ -3918,7 +3919,7 @@ async *streamMessage(
       }
     }
     const textFilter = () => triangleRuleScoped ? singleRuleTextFilter()
-      : fixedTextbookEvidence || (expectedInstructionVersionId && !usesGeneralInstruction) ? undefined : measurementFilter(dto, ownerContext)
+      : submitted ? interactiveFeedbackFilter() : measurement?.filter()
     const initialFilter = textFilter()
     if (retryReading && initialFilter) throw new StudentMessageStreamError('COACH_RESUME_UNAVAILABLE', '当前教学范围已变化，已保存的讲解保留，请重新提问。')
     let firstRound = true

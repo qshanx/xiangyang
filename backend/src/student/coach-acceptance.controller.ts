@@ -7,7 +7,7 @@ import { CHAT_COMPLETION_PORT, type ChatCompletionPort } from '../learning-core/
 import { COACH_COMPONENT_VERSION, type CoachCheckKind, type CoachPresentationCheck } from '../learning-core/public/v1/coach-agent-ui'
 import { LlmService } from '../rag/llm.service'
 import { checkedPresentation } from '../rag/teaching-presentation.prompt'
-import { measurementComparisonFilter } from './coach-measurement-comparison'
+import { measurementComparison } from './coach-measurement-comparison'
 import { dailyChannel, dailyPolicyRevision, dailyStatus, setDailyPolicy } from './coach-illustration-daily'
 import { imageTrialCampaign, imageTrialCutoff, imageTrialDuration, trialOwner, trialReady, trialState } from './coach-illustration-trial'
 import { OFFICIAL_DEEPSEEK_CHAT_ENDPOINT, StudentWrongQuestionAiAnalysisService } from './student-wrong-question-ai-analysis.service'
@@ -218,15 +218,16 @@ export class CoachAcceptanceController {
     revision: string, until: number) {
     const signal = AbortSignal.timeout(Math.max(1, Math.min(90000, until - Date.now())))
     const question = questions[coach]
+    const measurement = coach === 'learning' ? measurementComparison(question) : undefined
     const stream = coach === 'learning'
       ? (await this.llm.answerWithGatewayModelStream(question, [], 'coach-deepseek', Math.min(model.maxTokensLimit, 2048), {
-        rawConversation: true, richContentOutput: true, presentation: checkedPresentation('learning-chat'),
+        measurementGuidance: measurement?.guidance, rawConversation: true, richContentOutput: true, presentation: checkedPresentation('learning-chat'),
         pinnedGatewayRevision: revision, coachCheckUntil: until, signal,
       })).stream
       : this.wrong.discussLearningStream({ targetKind: 'wrong-question', componentVersion: COACH_COMPONENT_VERSION,
         mode: 'guide', messages: [{ role: 'user', content: question }] }, signal, false,
         { model, expectedRouteRevision: revision, coachCheckUntil: until })
-    const filter = coach === 'learning' ? measurementComparisonFilter(question) : undefined
+    const filter = measurement?.filter()
     let answer = ''
     for await (const chunk of stream) {
       signal.throwIfAborted()
