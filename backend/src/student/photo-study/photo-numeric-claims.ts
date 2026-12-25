@@ -302,11 +302,11 @@ export function continuesCalculation(previous: NumericClaim, next: NumericClaim)
 
 // Only the written operands can confirm a given. Conversion factors added
 // during unit normalization are not numbers supplied by the learner.
-export function restatesInput(text: string, index: number, givens: string, next: NumericClaim) {
+export function matchesRestatedInput(text: string, index: number, givens: string, next: NumericClaim): boolean | undefined {
   const first = text.slice(index).matchAll(statedAmount).next().value
-  if (!first || first.index || !first[2]) return false
+  if (!first || first.index || !first[2]) return
   const [, number, name] = first
-  if (next.resultUnit && units[name][0] === units[next.resultUnit][0]) return false
+  if (next.resultUnit && units[name][0] === units[next.resultUnit][0]) return
   const supplied = [...givens.matchAll(statedAmount)]
   const left = text.slice(next.start, next.end).split(relation, 1)[0]
   const operands = [...left.matchAll(statedAmount)]
@@ -320,13 +320,12 @@ export function restatesInput(text: string, index: number, givens: string, next:
     operands.splice(operands.indexOf(match), 1)
     return true
   }
-  if (!uses(number, name)) return false
   // A stated rate for this item must supply a separate operand.
   const lead = text.slice(index, next.start)
   const perItem = new RegExp('每\\s*' + name + '[一-龥]{0,5}\\s*$')
-  const rate = [...lead.matchAll(statedAmount)].find(m => m[2] && perItem.test(lead.slice(0, m.index)))
-  if (!next.resultUnit && (!rate || units[rate[2]][0] === units[name][0])) return false
-  return !rate || uses(rate[1], rate[2])
+  const rate = [...lead.matchAll(statedAmount)].find(m => m[2] && /每\s*[一-龥a-zA-Z²³]{1,7}\s*$/.test(lead.slice(0, m.index)))
+  if (!next.resultUnit && (!rate || units[rate[2]][0] === units[name][0])) return
+  return uses(number, name) && (!rate || perItem.test(lead.slice(0, rate.index)) && uses(rate[1], rate[2]))
 }
 
 // Use the whole expression after an answer label, including a fraction bar

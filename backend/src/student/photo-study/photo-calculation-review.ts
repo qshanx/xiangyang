@@ -1,5 +1,5 @@
 import { calculatePhotoExpression } from './photo-calculator'
-import { agreesWithResult, continuesCalculation, exactResult, numericClaims, numericText, reportedNumber, restatesInput, type NumericClaim } from './photo-numeric-claims'
+import { agreesWithResult, continuesCalculation, exactResult, matchesRestatedInput, numericClaims, numericText, reportedNumber, type NumericClaim } from './photo-numeric-claims'
 import { triangleChecks, triangleVerdicts } from './photo-triangle-check'
 
 export type PhotoExplanationSource = { title: string; originalAnswer?: string }
@@ -60,8 +60,12 @@ function missingOrConflictingResult(text: string, claims: NumericClaim[], givens
     // Only an introductory quantity can be a given. A payment, explicit
     // answer or recap after a calculation must still agree with the result.
     if (!direct && !inline && !prior.length && eligible.length && /^(?:一共|合计|总计)/.test(found[0])
-      && !/(?:答:|结论|答案|结果|最终|最后|所以|因此|应付|总价)[^。;!?]*$/.test(prefix)
-      && restatesInput(text, index, givens, eligible[0])) continue
+      && !/(?:答:|结论|答案|结果|最终|最后|所以|因此|应付|总价)[^。;!?]*$/.test(prefix)) {
+      const matches = matchesRestatedInput(text, index, givens, eligible[0])
+      // A conflicting condition cannot borrow a coincidentally equal total.
+      if (matches === false) return true
+      if (matches) continue
+    }
     const steps = prior.length ? prior : eligible
     const beforeDiscount = /(?:折前|优惠前|原价|原来?)(?:的)?\s*$/.test(prefix)
     const recap = beforeDiscount && steps.length > 1 && prior.length === eligible.length

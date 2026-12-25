@@ -1701,7 +1701,13 @@ test('#1600 题中给出的数量可先复述，不能用它替代应付金额�
   assert.ok(buy.issue('一共有3本，每本4元，所以3元/本×4本=12元。应付12元。'))
   assert.ok(buy.issue('一共有3本，每本4元，所以4本×3=12元。应付12元。'))
   assert.ok(buy.issue('一共有3本，每本4元，所以3×5=15元。应付15元。'))
-  assert.ok(buy.issue('一共有12本书，每本4元，所以3×4=12元。应付12元。'))
+  for (const end of ['12元', '12']) {
+    for (const quantity of ['12本书', '12本', '12支']) {
+      assert.ok(buy.issue('一共有' + quantity + '，每本4元，所以3×4=' + end + '。应付12元。'), quantity + end)
+    }
+    assert.equal(buy.issue('一共有3本书，每本4元，所以3×4=' + end + '。应付12元。'), undefined)
+    assert.equal(buy.issue('一共12元，因为3×4=' + end + '。应付12元。'), undefined)
+  }
   assert.equal(buy.issue('一共有3本书，每本4元，所以4元×3=12元。应付12元。'), undefined)
   assert.equal(buy.issue('一共有3本书，每本4元，所以3本×4=12元。应付12元。'), undefined)
   const single = photoCalculationReview({ title: '买1本书，每本4元，共多少钱？' })
