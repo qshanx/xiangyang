@@ -1337,7 +1337,7 @@ test('#1600 同一句同时换两根要合并条件，备选试验仍各自从�
 test('#1600 末答按完整的分数或算式复算，不能把分子当作答案或漏掉 LaTeX', () => {
   const check = photoCalculationReview({ title: '计算1+1' })
   for (const [wrong, right] of [
-    ['3/2', '4/2'], ['$\\frac{3}{2}$', '$\\frac{6}{3}$'], ['2/3', '2/1'],
+    ['3/2', '4/2'], ['3/2≈2', '4/2≈2'], ['$\\frac{3}{2}\\approx 2$', '$\\frac{4}{2}\\approx 2$'], ['$\\frac{3}{2}$', '$\\frac{6}{3}$'], ['2/3', '2/1'],
     ['(2+4)÷2', '(2+4)÷3'], ['3-2', '3-1'], ['\\sqrt{9}', '\\sqrt{4}'],
     ['\\dfrac32', '\\dfrac42'], ['3/2=1.5', '4/2=2'], ['1/0', '1+1'],
   ]) {
@@ -1371,6 +1371,11 @@ test('#1600 直接计算保留已验证的近似关系和书写精度，精确�
   assert.equal(check.issue('10÷3=10/3\\approx 3.33。验算：3×3.33=9.99。答案是3.33。'), undefined)
   assert.ok(check.issue('3.331≈3.33。'))
   assert.ok(check.issue('10÷3≈3.33。最后答案是3.34。'))
+  assert.equal(check.issue('10÷3≈3.33。精确答案是10/3。'), undefined)
+  assert.equal(check.issue('10÷3≈3.33。最终答案是 $\\frac{10}{3}\\approx 3.33$。'), undefined)
+  assert.ok(check.issue('10÷3≈3.33。精确答案是3.33。'))
+  assert.ok(check.issue('10÷3≈3.33。最终答案是3.330。'))
+  assert.ok(check.issue('10÷3≈3.33。最终答案是3.331≈3.33。'))
 })
 
 test('#1600 电脑端讲解只把纠正后的分数和核对过的近似值交给展示和保存', async () => {

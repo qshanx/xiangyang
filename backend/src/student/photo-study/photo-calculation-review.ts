@@ -1,5 +1,5 @@
 import { calculatePhotoExpression } from './photo-calculator'
-import { agreesWithResult, numericClaims, numericText, reportedNumber, type NumericClaim } from './photo-numeric-claims'
+import { agreesWithResult, exactResult, numericClaims, numericText, reportedNumber, type NumericClaim } from './photo-numeric-claims'
 import { triangleChecks, triangleVerdicts } from './photo-triangle-check'
 
 export type PhotoExplanationSource = { title: string; originalAnswer?: string }
@@ -26,10 +26,7 @@ function missingOrConflictingResult(text: string, claims: NumericClaim[], direct
   })
   // Both values use the calculator's canonical fraction representation.
   // An approximation proves the rounded value only for its verified input.
-  const solves = (claim: NumericClaim) => {
-    const { operators, values } = claim.result!
-    return !direct || (operators.at(-1) === '≈' ? values.at(-2) : values.at(-1)) === direct
-  }
+  const solves = (claim: NumericClaim) => !direct || exactResult(claim.result!) === direct
   if (direct && !solutions.some(solves)) return true
   if (!answers.length && /^[+−\-]?\d+(?:\.\d+)?%?\s*(?:毫米|厘米|米|千米|秒|分钟|小时|克|千克|元|角|个|支|本|升|毫升)?[。.!]?\s*$/u.test(text.trim())) return true
   const result = /(?:合计|总计|一共|总价|总额|应付|需要付|共(?:需|要)?(?:支付|付|花)|还剩|剩下|(?:能|可)(?:行驶|走)|计算结果|计算得|算出|算得|得数|答案|结果|答[：:])(?:约等于|约为|约是|是|为|得到|有|共|[: ])*\s*/g
@@ -47,7 +44,8 @@ function missingOrConflictingResult(text: string, claims: NumericClaim[], direct
     const eligible = verification ? answers : solutions
     const prior = eligible.filter(c => c.end <= index).at(-1)
     const candidates = (final || verification) && prior ? [prior] : eligible
-    if (!candidates.some(c => (verification || solves(c)) && agreesWithResult(c, report, found[0].includes('约')))) return true
+    const precision = /(?:精确|准确)(?:的)?\s*$/.test(prefix) ? 'exact' : found[0].includes('约') ? 'rounded' : 'unspecified'
+    if (!candidates.some(c => (verification || solves(c)) && agreesWithResult(c, report, precision))) return true
   }
   return false
 }

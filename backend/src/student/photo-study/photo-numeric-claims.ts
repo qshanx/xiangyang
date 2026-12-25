@@ -125,7 +125,13 @@ export type NumericClaim = {
 }
 
 const answerRun = new RegExp('^' + numericRun.source)
-type ReportedNumber = { value?: string; label?: string }
+type ReportedNumber = { value?: string; literal?: string; label?: string }
+
+// A verified chain keeps the exact value before the first approximation.
+// With no approximation, at(-1) returns the final exact result.
+export function exactResult(result: NonNullable<NumericClaim['result']>) {
+  return result.values.at(result.operators.indexOf('≈'))!
+}
 
 // Use the whole expression after an answer label, including a fraction bar
 // or a LaTeX command. A bare decimal retains its written rounding precision.
@@ -138,25 +144,30 @@ export function reportedNumber(text: string, claim?: NumericClaim): ReportedNumb
   const expression = claim?.expression ?? normalizeUnits(raw)
   const result = claim?.result ?? (expression ? calculatePhotoExpression(expression) : undefined)
   if (!result?.valid) return {}
-  const value = expression && /^[+−\-]?(?:\d+(?:\.\d+)?|\.\d+)(?:\\?%)?$/.test(expression.trim())
-    ? expression.trim() : result.values.at(-1)
-  return { value, label }
+  const literal = expression && /^[+−\-]?(?:\d+(?:\.\d+)?|\.\d+)(?:\\?%)?$/.test(expression.trim())
+    ? expression.trim() : undefined
+  return { value: exactResult(result), literal, label }
 }
 
 // Both the calculation and the reported answer must specify a unit before
 // applying a conversion. No inference from a unit elsewhere in the question.
-export function agreesWithResult(claim: NumericClaim, { value, label }: ReportedNumber, approximate: boolean) {
+export function agreesWithResult(claim: NumericClaim, { value, literal, label }: ReportedNumber, precision: 'exact' | 'rounded' | 'unspecified') {
   if (!value) return false
-  const { values, operators } = claim.result!
+  const result = claim.result!
   const from = claim.resultUnit && units[claim.resultUnit]
   const to = label && units[label]
   if (from && to && from[0] !== to[0]) return false
   const left = from && to ? from[1] : 1
   const right = from && to ? to[1] : 1
-  // Round the unrounded value in the reported unit, never a rounded intermediate.
-  const answer = values.at(approximate && operators.at(-1) === '≈' ? -2 : -1)!
-  const converted = '(' + answer + ')*' + left + '/' + right
-  return calculatePhotoExpression(converted + (approximate ? '≈' + value : '=(' + value + ')'))?.valid === true
+  const convert = (n: string) => '(' + n + ')*' + left + '/' + right
+  const matches = (n: string) => calculatePhotoExpression(convert(n) + '=(' + value + ')')?.valid
+  const exact = exactResult(result)
+  if (matches(exact)) return true
+  // A rounded decimal can repeat verified rounding, never replace the exact
+  // fraction of another claim. Check all written digits against the original.
+  if (precision === 'exact' || !literal) return false
+  if (precision === 'unspecified' && !(result.operators.includes('≈') && matches(result.values.at(-1)!))) return false
+  return calculatePhotoExpression(convert(exact) + '≈' + literal)?.valid === true
 }
 
 // Do not suppress the entire line containing a quotation. A second expression
