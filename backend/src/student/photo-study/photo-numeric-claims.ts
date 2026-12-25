@@ -5,9 +5,9 @@ const units: Record<string, [dimension: string, factor: number]> = {
   毫米: ['length', 1], 厘米: ['length', 10], 分米: ['length', 100], 米: ['length', 1000], 千米: ['length', 1_000_000], 公里: ['length', 1_000_000],
   克: ['mass', 1], 千克: ['mass', 1000], 公斤: ['mass', 1000], 吨: ['mass', 1_000_000], g: ['mass', 1], kg: ['mass', 1000],
   元: ['price', 100], 角: ['price', 10], 分钱: ['price', 1],
-  秒: ['time', 1], 分钟: ['time', 60], 小时: ['time', 3600],
+  秒: ['time', 1], 分钟: ['time', 60], 小时: ['time', 3600], s: ['time', 1], min: ['time', 60], h: ['time', 3600],
   升: ['volume', 1000], 毫升: ['volume', 1], L: ['volume', 1000], mL: ['volume', 1],
-  '千米/时': ['speed', 5], '千米/小时': ['speed', 5], 'km/h': ['speed', 5], '米/秒': ['speed', 18], 'm/s': ['speed', 18],
+  '千米/时': ['speed', 5], '千米/小时': ['speed', 5], '公里/小时': ['speed', 5], 'km/h': ['speed', 5], '米/秒': ['speed', 18], 'm/s': ['speed', 18],
 }
 // Counters can label every operand. Do not consume the start of prose
 // like “本身不成立” as the unit of a preceding expression.
@@ -15,12 +15,12 @@ const counters = '个支只本张人件辆盒袋瓶根块台棵颗枚条套份�
 const unit = Object.keys(units).sort((a, b) => b.length - a.length).join('|') + '|[' + counters + '](?![一-龥])'
 for (const word of counters) units[word] = ['count', 1]
 const parenthesizedUnit = new RegExp('\\(\\s*(' + unit + ')\\s*\\)', 'g')
-const measurement = new RegExp('(' + unit + ')(?![A-Za-z])', 'g')
+const measurement = new RegExp('(?<![a-zA-Z])(' + unit + ')(?![A-Za-z])', 'g')
 const explicitResultUnit = new RegExp('(' + unit + ')$')
 const initialUnit = new RegExp('^[ \\t]*(' + unit + ')(?![A-Za-z])')
 const relation = /[=<>≤≥≠≈]|\\(?:[lg]eq?|neq?|[lg]t|approx)\b/
 const operation = /[+\-−*×·⋅∙÷/^²³√%]|\\(?:[dt]?frac|sqrt|times|cdot|div)/
-const numericRun = new RegExp(String.raw`(?:[0-9.\t =<>≤≥!≠≈+\-−*×·⋅∙÷/^²³√%()[\]{}]|\\(?:[dt]?frac|sqrt|times|cdot|div|[lg]eq?|neq?|[lg]t|approx|%)|(?:${unit})(?![a-zA-Z]))+`, 'g')
+const numericRun = new RegExp(String.raw`(?:[0-9.\t =<>≤≥!≠≈+\-−*×·⋅∙÷/^²³√%()[\]{}]|\\(?:[dt]?frac|sqrt|times|cdot|div|[lg]eq?|neq?|[lg]t|approx|%)|(?<![a-zA-Z])(?:${unit})(?![a-zA-Z]))+`, 'g')
 
 export function numericText(text: string) {
   return text.replace(/[！-～]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
@@ -32,6 +32,11 @@ export function numericText(text: string) {
     .replace(/\\boxed\s*\{([^{}]+)\}/g, '$1')
     .replace(/\\([dt]?frac)\s*(\d)\s*(\d)/g, '\\$1{$2}{$3}')
     .replace(/\\q?quad\b/g, ',')
+    // Keep a boundary at the prose side of a delimited formula. A display
+    // unit immediately after the closing delimiter still belongs to the value.
+    .replace(/(?<=[a-zA-Z])[ \t]*(?:\$+|\\[(\[])(?=[ \t]*[\d(\\])/g, ',')
+    .replace(/(?:\$+|\\[)\]])(?=[ \t]*[a-zA-Z])/g, (mark, at, line) =>
+      initialUnit.test(line.slice(at + mark.length)) ? '' : ',')
     .replace(/\\(?:left|right|,|;|!| |[()[\]])|\$|\*\*|`/g, '')
     // Separate prose and counts from a displayed equality. Preserve
     // parentheses that group arithmetic, e.g. (15+5)×0.3.
@@ -40,6 +45,48 @@ export function numericText(text: string) {
     .replace(/(?<=\d)[ \t]*[, ]?(?:结果|得数|和|差|积|商)?(?:就是|等于|为|是)[ \t]*(?=[+\-]?\d)/g, '=')
     .replace(/(?<=\d|[)）])[ \t]*(加上?|减去?|乘以?|除以|不等于|大于等于|小于等于|大于|小于|等于|约等于|得(?:到)?|的(?:和|差|积|商|结果)(?:为|是))[ \t]*(?=[+\-]?\d)/g,
       word => ({ 加: '+', 减: '-', 乘: '×', 除: '÷', 不: '≠', 约: '≈', 大: word.includes('等') ? '≥' : '>', 小: word.includes('等') ? '≤' : '<' }[word.trim()[0]] || '='))
+}
+
+// Use eighteenth-millimetres and seconds so both km/h and m/s have exact
+// integer factors. Only products with the reported dimension can be compared.
+function travelMeasure(name: string) {
+  const [kind, scale] = units[name]
+  if (kind === 'length') return { length: 1, time: 0, factor: scale * 18 }
+  if (kind === 'time') return { length: 0, time: 1, factor: scale }
+  if (kind === 'speed') return { length: 1, time: -1, factor: scale * 1000 }
+}
+
+const productTerm = new RegExp(String.raw`\s*([×·⋅∙*÷/]|\\(?:times|cdot|div))?\s*(\d+(?:\.\d+)?|\.\d+)\s*(${unit})?\s*`, 'gy')
+
+function normalizeTravel(expression: string, resultUnit: string) {
+  const target = travelMeasure(resultUnit)
+  if (!target || expression.length > 512) return
+  const parts = expression.split(new RegExp('(' + relation.source + ')'))
+  for (let i = 0; i < parts.length; i += 2) {
+    const part = parts[i]
+    if (part.search(measurement) < 0) continue
+    let end = 0, length = 0, time = 0, product = ''
+    let literal: string | undefined
+    for (const match of part.matchAll(productTerm)) {
+      const [, op, number, label] = match
+      if (!!end !== !!op) return
+      end = match.index + match[0].length
+      const divide = op === '÷' || op === '/' || op === '\\div'
+      if (op) product += divide ? '÷' : '×'
+      if (!label) { product += number; continue }
+      const amount = travelMeasure(label)
+      if (!amount) return
+      const sign = divide ? -1 : 1
+      length += sign * amount.length
+      time += sign * amount.time
+      // Keep the precision written on the right of an approximate equality.
+      if (!op && end === part.length && amount.factor === target.factor) literal = number
+      product += '(' + number + '×' + amount.factor + ')'
+    }
+    if (end !== part.length || length !== target.length || time !== target.time) return
+    parts[i] = literal ?? product + '÷' + target.factor
+  }
+  return parts.join('')
 }
 
 // A trailing display unit applies to the full expression. Convert individually
@@ -52,7 +99,10 @@ function normalizeUnits(expression: string) {
   if (!matches.length) return expression
   const [dimension, scale] = units[matches[0][0]]
   if (matches.every(m => units[m[0]][0] === dimension && units[m[0]][1] === scale)) return expression.replace(measurement, '')
-  if (matches.some(m => units[m[0]][0] !== dimension)) return
+  if (matches.some(m => units[m[0]][0] !== dimension)) {
+    const result = explicitResultUnit.exec(expression)
+    return result ? normalizeTravel(expression, result[1]) : undefined
+  }
   const target = units[matches.at(-1)![0]][1]
   return expression.replace(measurement, name => units[name][1] === target ? '' : '×' + units[name][1] + '÷' + target)
 }
@@ -62,6 +112,7 @@ export type NumericClaim = {
   result: ReturnType<typeof calculatePhotoExpression>
   attributed: boolean
   resultUnit?: string
+  normalizedUnit?: string
 }
 
 export function reportedUnit(after: string) {
@@ -105,7 +156,10 @@ export function numericClaims(text: string, source = ''): NumericClaim[] {
     const before = text.slice(Math.max(0, start - 48), start)
     const after = text.slice(end, end + 48)
     // Do not treat a coefficient or exponent inside a symbolic equation as a complete number.
-    if (/[\p{Script=Latin}π\\_]\s*$/u.test(before) || /^\s*(?:[a-zA-Zπ]|\\[a-zA-Z])/.test(after)) continue
+    // A separated word belongs to the surrounding sentence. A single
+    // variable, adjacent letters and LaTeX commands can still be operands.
+    if (/[π\\_]\s*$|\p{Script=Latin}$|(?<!\p{Script=Latin})\p{Script=Latin}\s+$/u.test(before)
+      || /^[a-zA-Z]|^\s*(?:π|\\[a-zA-Z])|^\s+[a-zA-Z](?![a-zA-Z])/.test(after)) continue
     if (!relation.test(raw) && !/[0-9].*\d|[√%²³]|\\sqrt/.test(raw)) continue
     if (!relation.test(raw) && (/^\d{4}-\d{1,2}(?:-\d{1,2})?$/.test(raw)
       || /^\d+\s*-\s*\d+$/.test(raw) && (/第\s*$/.test(before) || /^(?:段|页|行|题|年|月|日|节)/.test(after)))) continue
@@ -113,6 +167,7 @@ export function numericClaims(text: string, source = ''): NumericClaim[] {
     const result = expression ? calculatePhotoExpression(expression) : undefined
     if (!result && !relation.test(raw)) continue
     claims.push({ start, end, expression: expression || raw, result, resultUnit: explicitResultUnit.exec(raw)?.[1],
+      normalizedUnit: raw.match(measurement)?.at(-1),
       attributed: attributedError(before, after, raw, source) })
     if (claims.length > 128) break
   }

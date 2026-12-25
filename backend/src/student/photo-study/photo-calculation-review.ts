@@ -36,14 +36,14 @@ function missingOrConflictingResult(text: string, claims: NumericClaim[], direct
   return false
 }
 
-// Inputs are the current recognized problem and current learner turn only.
+// Earlier learner turns provide conditions only, never new numeric assertions.
 // No new assessment of the uploaded work or mutation of an older conversation.
-export function photoCalculationReview(question: unknown, followUp?: string) {
+export function photoCalculationReview(question: unknown, followUp?: string, history: string[] = []) {
   const { title, originalAnswer } = question as PhotoExplanationSource
   const stem = numericText(title || '')
   const turn = numericText(followUp || '')
   const source = [stem, numericText(originalAnswer || ''), turn].join('\n')
-  const solutions = triangleChecks(stem, turn)
+  const solutions = triangleChecks(stem, turn, history.map(numericText))
   const facts = calculations([stem, turn].join('\n'))
   const expression = stem.trim().replace(/^(?:\d+[.、]\s*)?(?:请)?(?:计算|求值|求|算一算|算出)[: ]*/u, '').replace(/(?:等于多少|的值|是多少|[=?。；;: ])+$/u, '')
   const evaluated = followUp === undefined && /[+\-−×·*÷/^²³%√\\]/.test(expression) ? calculatePhotoExpression(expression) : undefined

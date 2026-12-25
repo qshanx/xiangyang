@@ -627,7 +627,7 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
   let mapFinished: Promise<void> | undefined
   const app = await NestFactory.create(FixtureModule, { logger: ['error'] })
   app.use((req: any, res: any, next: () => void) => {
-    if (mapFrames && req.method === 'POST' && req.url.endsWith('/coaching/map/stream')) {
+    if (mapFrames && req.method === 'POST' && /\/coaching\/(?:map|action)\/stream$/.test(req.url)) {
       // Chrome may discard the response body after the reader cancels on an SSE error.
       const frames = mapFrames, write = res.write
       // The browser renders the verified delta before the database commit and done frame.
@@ -1085,6 +1085,11 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
         stickSolution,
       ]
       let attempts = 0
+      const turns = [
+        { ask: '回到原题，把第一根改成5厘米呢？', proof: '4+5=9>7', reply: '第一根改成5厘米后，4+5=9>7，可以围成三角形。' },
+        { ask: '再把第二根改成6厘米呢？', proof: '5+6=11>7', reply: '保留第一根5厘米，第二根改成6厘米后，5+6=11>7，可以围成三角形。' },
+      ]
+      const discussions: string[] = []
       const tools: string[] = []
       const calls: string[] = []
       learningLoopModel = body => {
@@ -1097,6 +1102,17 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
         if (body.tools?.some((tool: any) => tool.function.name === 'confirm_page_question_stems')) return sendStemProof(body, [item])
         if (!body.messages[0].content.includes('三边核算')) return undefined
         const instruction = body.messages[0].content
+        const turn = turns.findLast(item => body.messages.some((m: any) => m.role === 'user' && m.content === item.ask))
+        if (turn) {
+          assert.ok(instruction.includes('"' + turn.proof + '"'), turn.proof)
+          discussions.push(turn.proof)
+          if (!body.stream) {
+            assert.match(body.messages.at(-1).content, /计算工具复核未通过/)
+            return Response.json({ choices: [{ message: { content: turn.reply }, finish_reason: 'stop' }] })
+          }
+          const content = turn === turns[1] ? '3+6=9>7，所以可以围成三角形。' : turn.reply
+          return photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { content }, finish_reason: 'stop' }] }])
+        }
         assert.ok(body.messages[1].content.some((c: any) => c.type === 'image_url'))
         assert.ok(body.messages[1].content.some((c: any) => c.type === 'text' && JSON.parse(c.text).question.title === stickProblem))
         for (const sum of ['3+4=7', '3+7=10>4', '4+7=11>3', '3+4=7>6', '3+6=9>4', '4+6=10>3']) {
@@ -1189,7 +1205,29 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
         assert.equal(await prisma.photoStudySession.count({ where: { candidateId: id, userId: user.id } }), 1)
         assert.equal(attempts, 3)
         await shot('reopen')
-        if (out) await writeFile(join(out, 'checked.json'), JSON.stringify({ tools, attempts, first: 'no body, no map', saved: saved.learningMap.content, sameSession: true, copies: 1 }))
+        for (const [index, turn] of turns.entries()) {
+          const input = '.photo-session-coach textarea[aria-label="给教练的消息"]:not([readonly])'
+          await page.waitForSelector(input, { visible: true })
+          await page.type(input, turn.ask)
+          mapFrames = []
+          await click('.photo-session-coach .input-row button[type="submit"]:not(:disabled)')
+          const visible = () => page.waitForFunction((reply: string) => [...document.querySelectorAll('.conversation .message.assistant .rich-copy')]
+            .some(node => node.textContent?.includes(reply)), {}, turn.reply)
+          await visible()
+          await mapFinished
+          assert.match(mapFrames.join(''), /event: done/)
+          assert.doesNotMatch(mapFrames.join(''), /3\+6=9>7/)
+          const changed = await call(path)
+          assert.deepEqual(changed.messages.slice(-2).map((m: any) => m.content), [turn.ask, turn.reply])
+          assert.deepEqual(changed.learningMap, saved.learningMap)
+          await page.reload({ waitUntil: 'domcontentloaded' })
+          await visible()
+          assert.deepEqual((await call(path)).messages, changed.messages)
+          await shot('change-' + (index + 1))
+        }
+        assert.deepEqual(discussions, ['4+5=9>7', '5+6=11>7', '5+6=11>7'])
+        t.diagnostic('1591 same-session changes after reload: 4+5=9>7 then 5+6=11>7; stale 3+6=9>7 withheld before display and save')
+        if (out) await writeFile(join(out, 'checked.json'), JSON.stringify({ tools, attempts, discussions, first: 'no body, no map', saved: saved.learningMap.content, sameSession: true, copies: 1 }))
         t.diagnostic('tool 3+4=7, 3+4=7>6 · rejected two drafts without publishing · retry saved once · refresh and re-entry kept the original and session')
       } catch (error) {
         t.diagnostic('1591 fixture requests ' + calls.join(', '))

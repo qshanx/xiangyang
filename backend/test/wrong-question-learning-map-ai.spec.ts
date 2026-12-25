@@ -1176,3 +1176,103 @@ test('#1591 报数按等式结果的量纲和进率核对，等值换算不误�
   }
   assert.equal(review.issue('200-40=160，最后还剩160厘米。'), undefined)
 })
+
+test('#1600 速度、路程和时间按乘除方向消去单位，再核对数值和报数', () => {
+  const check = photoCalculationReview({ title: '核对行程计算' })
+  for (const [formula, answer] of [
+    ['60千米/时×2小时', '120千米'], ['60千米÷2小时', '30千米/时'],
+    ['120千米÷60千米/小时', '2小时'], ['30分钟×60千米/时', '30000米'],
+    ['10 m/s × 3分钟', '1.8千米'], ['60 km/h × 2 h', '120 km'], ['10 m/s × 180 s', '1.8 km'], ['1.8千米÷180秒', '36km/h'],
+    ['60\\text{km/h}\\times 0.5\\text{小时}', '30\\text{km}'],
+    ['600米\\div 2米/秒', '5分钟'], ['2×30千米/时×2小时', '120千米'],
+  ]) {
+    assert.equal(check.issue(formula + '=' + answer), undefined, formula)
+    assert.ok(check.issue(formula + '=9' + answer), formula)
+  }
+  assert.equal(check.issue('60千米/时×30分钟=30千米，所以能走30000米。'), undefined)
+  for (const wrong of ['60千米/时+2小时=62千米', '60千米×2小时=120千米/时', '60千米/时÷2小时=30千米',
+    '2小时÷60千米=30千米/时', '60千米/时×2小时=120米', '60千米/时×30分钟=30千米，所以能走30米。']) {
+    assert.ok(check.issue(wrong), wrong)
+  }
+})
+
+test('#1600 三角形比较按真实长度绑定两条短边、最长边和分组标签', () => {
+  const check = photoCalculationReview({ title: '三根小棒长20毫米、0.3分米和4厘米，能围成三角形吗？' })
+  for (const proof of ['2厘米+3厘米=5厘米>4厘米', '3cm + 2cm = 5cm > 4cm', '2+3=5>4厘米',
+    '20毫米+3厘米=0.5分米>4厘米', '2厘米+3厘米=5厘米>4', '0.02米+0.03米=0.05米>0.04米', '20+30=50>40']) {
+    assert.equal(check.issue(proof + '，所以可以围成三角形。'), undefined, proof)
+    assert.ok(check.issue(proof + '，所以不能围成三角形。'), proof)
+  }
+  for (const wrong of ['20厘米+30厘米=50厘米>40厘米', '20毫米+30毫米=50毫米>4毫米',
+    '1厘米+4厘米=5厘米>4厘米', '第三根长40厘米时，20+30=50>40']) {
+    assert.ok(check.issue(wrong + '，所以可以围成三角形。'), wrong)
+  }
+  const both = photoCalculationReview({ title: stickProblem })
+  const recap = '第三根长70毫米时不能围成三角形，换成0.6分米可以围成三角形。'
+  assert.equal(both.issue(stickSolution + recap), undefined)
+  assert.ok(both.issue(stickSolution + recap.replace('不能', '能')))
+})
+
+test('#1600 原题连续换边仅继承同一讨论的学生条件，流式、非流式都拒绝旧边长', async () => {
+  const title = '三根小棒长3、4、7厘米，能围成三角形吗？'
+  const messages = [
+    { role: 'user', content: JSON.stringify({ title, instruction: '把第一根改成8厘米' }) },
+    { role: 'assistant', content: '3+4=7，不能围成三角形。' },
+    { role: 'user', content: '把第一根改成5厘米呢？' },
+    { role: 'assistant', content: '5+4=9>7，可以围成三角形。还想把第三根改成8厘米吗？' },
+    { role: 'user', content: '我写的是3+4=6，怎么错了？' },
+    { role: 'assistant', content: '请再核对加法。' },
+    { role: 'user', content: '再把第二根改成6厘米呢？' },
+  ]
+  const ask = { photoQuestion: { title }, targetKind: 'photo-session' as const, mode: 'guide', messages }
+  const stale = '现在的比较是3+6=9>7，所以可以围成三角形。'
+  const correct = '现在的比较是5+6=11>7，所以可以围成三角形。'
+  const json = (content: string) => Response.json({ choices: [{ message: { content } }] })
+  const stream = officialPhotoMap(i => i === 1 ? photoReply(stale) : json(correct))
+  let text = ''
+  for await (const part of stream.service.discussLearningStream(ask, undefined, true)) text += part
+  assert.equal(text, correct)
+  const plain = officialPhotoMap(i => json(JSON.stringify({ reply: i === 1 ? stale : correct })))
+  assert.deepEqual(await plain.service.discussLearning(ask, true, 'photo-session'), { reply: correct })
+  for (const f of [stream, plain]) {
+    assert.equal(f.calls.length, 2)
+    assert.match(f.calls[0].body.messages[0].content, /"sides":\[5,6,7\]/)
+    assert.doesNotMatch(f.calls[1].body.messages[0].content, /"sides":\[3,6,7\]/)
+  }
+  for (const [question, proof] of [
+    ['为什么这样判断？', '5+6=11>7'], ['把第一根改成8厘米呢？', '6+7=13>8'],
+    ['回到原题，再把第二根改成6厘米呢？', '3+6=9>7'],
+  ]) {
+    const answer = '两短边之和与最长边比较，' + proof + '，可以围成三角形。'
+    const f = officialPhotoMap(() => json(JSON.stringify({ reply: answer })))
+    await f.service.discussLearning({ ...ask, messages: [...messages, { role: 'assistant', content: correct }, { role: 'user', content: question }] }, true, 'photo-session')
+    assert.equal(f.calls.length, 1)
+    assert.ok(f.calls[0].body.messages[0].content.includes('"' + proof + '"'), question)
+  }
+})
+
+test('#1600 英文上下文中的数字算式不能漏检，符号方程不能截成残式', () => {
+  const check = photoCalculationReview({ title: 'Check the calculation.' })
+  for (const line of ['Adding the two boxes gives $3+4=6$ apples altogether.', 'The calculation $3+4=6$ is correct.',
+    'Adding 3+4=6 apples.', 'From 3+4=6 we get six.', 'We find \\(3+4=6\\) here.', 'First 1+2=3, then 3+4=6.', 'The calculation$3+4=6$is correct.', 'I get $3+4=6$ a day.']) {
+    assert.ok(check.issue(line), line)
+    assert.equal(check.issue(line.replace('=6', '=7')), undefined, line)
+  }
+  for (const line of ['2x+3=5', 'x + 3 = 5', '2 x + 3 = 5', '3+4=6x', '2(x+3)=10', '2π + 3 = 5', '\\frac{x}{2}+3=5']) {
+    assert.equal(check.issue('Solve $' + line + '$ for x.'), undefined, line)
+  }
+})
+
+test('#1600 条件沿用原始序号，重复修改和回到原题都不能串入旧单位或另一段对话', () => {
+  const question = { title: '三根小棒长7、3、4厘米，能围成三角形吗？' }
+  const previous = ['把第一根改成5厘米呢？', '再把第二根改成6厘米呢？']
+  const last = photoCalculationReview(question, '把第三根改成8厘米呢？', previous)
+  assert.match(last.instruction, /"sides":\[5,6,8\]/)
+  assert.equal(last.issue('5+6=11>8，所以能围成三角形。'), undefined)
+  assert.ok(last.issue('4+6=10>8，所以能围成三角形。'))
+  const reset = photoCalculationReview(question, '回到原题，为什么不能围成？', ['把第一根改成50毫米呢？'])
+  assert.equal(reset.issue('3+4=7，所以不能围成三角形。'), undefined)
+  const fresh = photoCalculationReview(question, '把第二根改成6厘米呢？')
+  assert.equal(fresh.issue('4+6=10>7，所以能围成三角形。'), undefined)
+  assert.ok(fresh.issue('4+5=9>6，所以能围成三角形。'))
+})

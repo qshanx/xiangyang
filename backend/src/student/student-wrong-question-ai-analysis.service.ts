@@ -2608,8 +2608,10 @@ function checkedSourceMap(question: any, value: any): string {
 function photoDiscussionCheck(input: { mode?: unknown; photoQuestion?: PhotoExplanationSource }, messages: ChatCompletionMessage[],
   official: boolean, kind?: CoachTarget['kind']) {
   if (!input.photoQuestion || !official || kind !== 'photo-session' || input.mode === 'practice') return
-  const last = messages.at(-1)?.content
-  return photoCalculationReview(input.photoQuestion, typeof last === 'string' && !last.startsWith('{') ? last : '')
+  // The grade, original question and stage events are JSON context, not learner turns.
+  const turns = messages.map(message => message.role === 'user' && typeof message.content === 'string'
+    && !message.content.trimStart().startsWith('{') ? message.content : '')
+  return photoCalculationReview(input.photoQuestion, turns.pop() || '', turns.filter(Boolean))
 }
 
 function completeLearningMap(value: string) {
