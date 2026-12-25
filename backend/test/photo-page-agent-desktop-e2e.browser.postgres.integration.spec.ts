@@ -1102,7 +1102,7 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
         if (body.tools?.some((tool: any) => tool.function.name === 'confirm_page_question_stems')) return sendStemProof(body, [item])
         if (!body.messages[0].content.includes('三边核算')) return undefined
         const instruction = body.messages[0].content
-        const turn = turns.findLast(item => body.messages.some((m: any) => m.role === 'user' && m.content === item.ask))
+        const turn = turns.filter(item => body.messages.some((m: any) => m.role === 'user' && m.content === item.ask)).at(-1)
         if (turn) {
           assert.ok(instruction.includes('"' + turn.proof + '"'), turn.proof)
           discussions.push(turn.proof)
