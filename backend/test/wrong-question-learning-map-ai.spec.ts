@@ -1682,3 +1682,29 @@ test('#1600 按件单价先识别分母，乘除按对应量词抵消并核对�
     assert.ok(review.issue(wrong + '。'), wrong)
   }
 })
+
+test('#1600 题中给出的数量可先复述，不能用它替代应付金额或计算结论', () => {
+  const buy = photoCalculationReview({ title: '买3本书，每本4元，共多少钱？' })
+  const explanation = '一共有3本，每本4元，所以3×4=12元。应付12元。'
+  for (const answer of [explanation, explanation.replace('3本', '3 本书'), explanation.replace('一共有', '一共'),
+    explanation.replace('3×4', '4元/本×3本'), '一共有3本。每本4元。4×3=12元。', '一共12元。因为3×4=12元。']) {
+    assert.equal(buy.issue(answer), undefined, answer)
+  }
+  for (const wrong of [explanation.replace('3本', '4本'), explanation.replace('3本', '3支'),
+    explanation.replace('应付12', '应付3'), explanation.replace('=12', '=10'), explanation.replace('3×4', '6×2'),
+    '一共有3本，每本4元，应付12元。', '一共有4元，每本4元，所以3×4=12元。', '答：一共有3本。3×4=12元。',
+    '3×4=12元。最后一共有3本。', '应付3本。3×4=12元。']) {
+    assert.ok(buy.issue(wrong), wrong)
+  }
+  assert.ok(photoCalculationReview({ title: '买13本书，每本4元，共多少钱？' }).issue(explanation))
+  assert.ok(buy.issue('一共有3本，每本4元，所以3元/本×4本=12元。应付12元。'))
+  const single = photoCalculationReview({ title: '买1本书，每本4元，共多少钱？' })
+  assert.ok(single.issue('一共有1本，每本4元，所以4元/本×3本=12元。应付12元。'))
+  assert.equal(single.issue('一共有1本，每本4元，所以4元/本×1本=4元。应付4元。'), undefined)
+  const add = photoCalculationReview({ title: '原来有3本书，又买了4本，一共有多少本？' })
+  assert.ok(add.issue('一共有3本，因为3+4=7本。'))
+  assert.equal(add.issue('一共有7本，因为3+4=7本。'), undefined)
+  const length = photoCalculationReview({ title: '绳子长2.5米，每米6元，要付多少元？' })
+  assert.equal(length.issue('一共有2.5米，每米6元。2.5×6=15元。应付15元。'), undefined)
+  assert.ok(length.issue('一共有5米，每米6元。2.5×6=15元。应付15元。'))
+})

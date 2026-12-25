@@ -1,5 +1,5 @@
 import { calculatePhotoExpression } from './photo-calculator'
-import { agreesWithResult, continuesCalculation, exactResult, numericClaims, numericText, reportedNumber, type NumericClaim } from './photo-numeric-claims'
+import { agreesWithResult, continuesCalculation, exactResult, numericClaims, numericText, reportedNumber, restatesInput, type NumericClaim } from './photo-numeric-claims'
 import { triangleChecks, triangleVerdicts } from './photo-triangle-check'
 
 export type PhotoExplanationSource = { title: string; originalAnswer?: string }
@@ -23,7 +23,7 @@ function partNumbers(text: string) {
 
 // Reconcile an explicit numeric answer with the preceding calculation.
 // Keep word problems distinct from direct evaluation of a single expression.
-function missingOrConflictingResult(text: string, claims: NumericClaim[], direct?: string) {
+function missingOrConflictingResult(text: string, claims: NumericClaim[], givens: string, direct?: string) {
   const partAt = partNumbers(text)
   const answers = claims.filter(c => !c.attributed && c.result?.valid && c.result.operators.some(s => s === '=' || s === '≈'))
   // Check the arithmetic in an inverse check too, but do not report its
@@ -57,6 +57,11 @@ function missingOrConflictingResult(text: string, claims: NumericClaim[], direct
     const pool = verification ? answers : solutions
     const eligible = part === undefined ? pool : pool.filter(c => partAt(c.start) === part)
     const prior = eligible.filter(c => c.end <= index)
+    // Only an introductory quantity can be a given. A payment, explicit
+    // answer or recap after a calculation must still agree with the result.
+    if (!direct && !inline && !prior.length && eligible.length && /^(?:一共|合计|总计)/.test(found[0])
+      && !/(?:答:|结论|答案|结果|最终|最后|所以|因此|应付|总价)[^。;!?]*$/.test(prefix)
+      && restatesInput(text, index, givens, eligible[0])) continue
     const steps = prior.length ? prior : eligible
     const beforeDiscount = /(?:折前|优惠前|原价|原来?)(?:的)?\s*$/.test(prefix)
     const recap = beforeDiscount && steps.length > 1 && prior.length === eligible.length
@@ -79,7 +84,8 @@ export function photoCalculationReview(question: unknown, followUp?: string, his
   const turn = numericText(followUp || '')
   const source = [stem, numericText(originalAnswer || ''), turn].join('\n')
   const solutions = triangleChecks(stem, turn, history.map(numericText))
-  const facts = calculations([stem, turn].join('\n'))
+  const givens = [stem, turn].join('\n')
+  const facts = calculations(givens)
   const expression = stem.trim().replace(/^(?:\d+[.、]\s*)?(?:请)?(?:计算|求值|求|算一算|算出)[: ]*/u, '').replace(/(?:等于多少|的值|是多少|[=?。；;: ])+$/u, '')
   const evaluated = followUp === undefined && /[+\-−×·*÷/^²³%√\\]/.test(expression) ? calculatePhotoExpression(expression) : undefined
   const direct = evaluated?.operators.length === 0 ? evaluated.values[0] : undefined
@@ -95,7 +101,7 @@ export function photoCalculationReview(question: unknown, followUp?: string, his
       const text = numericText(content)
       const claims = numericClaims(text, source)
       const failures = claims.filter(c => !c.attributed && !c.result?.valid)
-      const unchecked = missingOrConflictingResult(text, claims, direct)
+      const unchecked = missingOrConflictingResult(text, claims, givens, direct)
       if (claims.length <= 128 && !failures.length && !unchecked && triangleVerdicts(text, claims, solutions, followUp === undefined)) return
       // Give the same model only bounded tool facts. Never interpolate the untrusted draft into instructions.
       const conflict = failures.slice(0, 12).map(c => ({ expression: c.expression.slice(0, 180), values: c.result?.values ?? null }))

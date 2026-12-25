@@ -37,7 +37,10 @@ const numericRun = new RegExp(String.raw`(?:[0-9.\t =<>≤≥!≠≈+\-−*×·�
 
 // Collapse adjacent measures before replacing unit labels. Otherwise the
 // conversion factor and the next literal run together (e.g. “÷60” + “30”).
-const amountPattern = String.raw`(\d+(?:\.\d+)?|\.\d+)[ \t]*(${unit})(?![a-zA-Z])`
+const amountValue = String.raw`(\d+(?:\.\d+)?|\.\d+)[ \t]*`
+const amountPattern = amountValue + `(${unit})(?![a-zA-Z])`
+// In a condition a counter may be followed by the item name, as in 3本书.
+const statedAmount = new RegExp(amountValue + `(?:(${unit}|[${counters}])(?![a-zA-Z]))?`, 'g')
 const amount = new RegExp(amountPattern, 'g')
 const compound = new RegExp('(?<![\\d.])(?:' + amountPattern + ')(?:[ \\t]*' + amountPattern + ')+', 'g')
 
@@ -295,6 +298,19 @@ export function continuesCalculation(previous: NumericClaim, next: NumericClaim)
   if (!calculatePhotoExpression(left, operands)?.valid) return false
   const { exact, displayed } = equationValues(previous.result!)
   return operands.has(exact) || operands.has(displayed)
+}
+
+// Only the written operands can confirm a given. Conversion factors added
+// during unit normalization are not numbers supplied by the learner.
+export function restatesInput(text: string, index: number, givens: string, next: NumericClaim) {
+  const first = text.slice(index).matchAll(statedAmount).next().value
+  if (!first || first.index || !first[2] || !next.resultUnit) return false
+  const [, number, name] = first
+  if (units[name][0] === units[next.resultUnit][0]) return false
+  const supplied = [...givens.matchAll(statedAmount)].some(m => m[1] === number && m[2] === name)
+  if (!supplied) return false
+  const left = text.slice(next.start, next.end).split(relation, 1)[0]
+  return [...left.matchAll(statedAmount)].some(m => m[1] === number && (!m[2] || m[2] === name))
 }
 
 // Use the whole expression after an answer label, including a fraction bar
