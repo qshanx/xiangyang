@@ -1213,8 +1213,15 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
           await page.type(input, turn.ask)
           mapFrames = []
           await click('.photo-session-coach .input-row button[type="submit"]:not(:disabled)')
-          const visible = () => page.waitForFunction((reply: string) => [...document.querySelectorAll('.conversation .message.assistant .rich-copy')]
-            .some(node => node.textContent?.includes(reply)), {}, turn.reply)
+          const visible = () => page.waitForFunction((reply: string) => {
+            const row = [...document.querySelectorAll('.conversation .message.assistant .rich-copy')]
+              .find(node => node.textContent?.includes(reply))
+            const panel = row?.closest('.conversation')
+            if (!row || !panel) return false
+            row.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+            const box = row.getBoundingClientRect(), view = panel.getBoundingClientRect()
+            return box.height > 0 && box.top >= Math.max(view.top, 0) - 1 && box.bottom <= Math.min(view.bottom, innerHeight) + 1
+          }, {}, turn.reply)
           await visible()
           await mapFinished
           assert.match(mapFrames.join(''), /event: done/)
