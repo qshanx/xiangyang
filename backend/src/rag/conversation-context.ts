@@ -1,3 +1,4 @@
+import { originalEnglishPageUnit, refersToEarlierPages, requestsOnlyOriginalPages } from './textbook-unit-evidence'
 import { measureAiCall } from '../ai-models/ai-call-metrics'
 import type { CoachTextbookContext } from './coach-textbook-context'
 import type { ChatMessage, PrismaClient } from '@prisma/client'
@@ -351,16 +352,21 @@ export class ConversationContext {
     const state = last?.agentState ? readCoachAgentState(last.agentState) : undefined
     const canSearch = await input.materialTool
     const sources = Array.isArray(last?.sources) && last.sources.length ? last.sources : state?.sourceCitations
-    const previousExample = canSearch && last?.role === 'assistant' && last.sessionId === input.sessionId && !last.contentType
-      && last.sequence + 1 === input.beforeSequence && !last.content.includes('[AI_COACH_QUESTION]')
+    const adjacent = last?.role === 'assistant' && last.sessionId === input.sessionId && !last.contentType
+      && (input.beforeSequence === undefined || last.sequence + 1 === input.beforeSequence) && !last.content.includes('[AI_COACH_QUESTION]')
       && previous?.role === 'user' && previous.sessionId === input.sessionId && previous.sequence + 1 === last.sequence
       && !previous.contentType && !previous.content.includes('[AI_COACH_ANSWER]') && !(Array.isArray(previous.attachments) && previous.attachments.length)
       && (!last.agentState || state && state.status === 'completed' && !state.submission && !state.ui.presentations.length)
-      && sources?.length === 1 && canReuseCoachHistory(last, historyKbIds)
+      && canReuseCoachHistory(last, historyKbIds)
+    const previousExample = adjacent && input.beforeSequence !== undefined && sources?.length === 1
       ? sources[0] as unknown as SourceCitation : undefined
+    const priorPages = adjacent && sources?.length && !input.hasCurrentImages && !input.agentSubmission
+      && input.allowPageEvidence !== false && requestsOnlyOriginalPages(input.question)
+      && refersToEarlierPages.test(input.question) && originalEnglishPageUnit(input.question, previous.content, last.content)
+      ? sources as unknown as SourceCitation[] : undefined
     const readTextbook = () => this.retrieval.readConversationContext(input.question, ids, history,
       rows.slice(0, 12).reverse().map(row => ({ role: row.role, content: row.content || '', sources: row.sources, contentType: row.contentType })), input.allowPageEvidence,
-      canSearch && !input.hasCurrentImages && !input.agentSubmission ? { mode: 'available', previousExample } : undefined)
+      canSearch && !input.hasCurrentImages && !input.agentSubmission ? { mode: 'available', previousExample } : undefined, priorPages)
     const practice = canSearch && !boundAnswer && justSubmittedExercise(input, rows, historyKbIds)
     if (practice && (!history.some(row => row.role === 'assistant' && row.content === rows[2].content)
       || readCoachAgentState(rows[2].agentState)?.receipts.some(r => r.name === 'search_learning_material'))) {

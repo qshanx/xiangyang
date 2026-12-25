@@ -65,3 +65,35 @@ export function englishUnitHeadings(text: string, unit: number): string[] {
     return title && !/^Section\s+[A-Z]\b/iu.test(title) ? [title] : []
   })
 }
+
+export const originalPageUnavailable = '这次未能核验支持本次请求的同版教材原页。'
+export const refersToEarlierPages = /刚才|上(?:一轮|面|文)|前面|上述|那(?:两|几|些)处/u
+
+export function originalEnglishPageUnit(request: string, earlierQuestion: string, earlierAnswer: string) {
+  const refersBack = refersToEarlierPages.test(request)
+  const currentUnits = requestedEnglishUnits(request)
+  const units = currentUnits.size || !refersBack ? currentUnits : requestedEnglishUnits(earlierQuestion)
+  const [unit] = units
+  const topic = refersBack ? `${request}\n${earlierQuestion}` : request
+  const asksForTitle = /标题|单元名|\btitle\b/iu.test(topic)
+  const asksForActivity = calligraphyTopic.test(request)
+    || (refersBack && /活动|兴趣|爱好|休闲|\bactivity\b/iu.test(topic) && calligraphyTopic.test(earlierAnswer))
+  if (units.size !== 1 || unit < 1 || !asksForTitle || !asksForActivity) return
+  return unit
+}
+
+export function requestsOnlyOriginalPages(content: string) {
+  const question = content.normalize('NFKC').replace(/\s+/gu, '')
+  const hasTeachingClause = /(?:^|[。!?;,])(?:请(?:你)?|能否|可以|能不能|能)?(?:只|先|再)?(?:(?:给|帮)我)?(?:讲解|解释|翻译|举例|总结)/u.test(question)
+  if (!/原页/u.test(question) || !/点击|点开|打开/u.test(question)
+    || !/同(?:一)?版(?:本)?|同一本|(?:所选|选中)的?(?:这本)?(?:教材|课本)/u.test(question)
+    || hasTeachingClause
+    || /教材外|课本外|书外|报告|为什么|怎么|如何|是什么|什么意思|有哪些|(?:并且?|再|还要?|顺便|同时)(?:讲解|解释|回答|翻译|举例|总结|说明)/u.test(question)) return
+  const onlyCitation = /^(?:请(?:你)?|能否|可以|能不能|能)?(?:只|再)?(?:给出?|给我|提供|发(?:一下|给我)|贴出).*原页(?:链接)?(?:吗|呢)?(?:,(?:找不到|查不到|不能核验)(?:就)?(?:直接|明确)?(?:说|说明|告诉我))?$/u
+  const clauses = question.split(/[。!?;]+/u).filter(Boolean)
+  return clauses.every(clause =>
+    onlyCitation.test(clause)
+    || /(?:哪(?:一|几)?页|第几页)(?:找到|看到|查到)?(?:吗|呢)?$/u.test(clause)
+    || /^(?:我想|我要|以便|方便)(?:直接)?(?:点击|点开|打开)(?:原页|链接)?$/u.test(clause)
+    || /^(?:找不到|查不到|不能核验)(?:就)?(?:直接|明确)?(?:说|说明|告诉我)$/u.test(clause))
+}

@@ -419,8 +419,16 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
     t.diagnostic('verified: request-key and evidence replay project pure UI to legacy text without model calls, duplicate messages or lost answerRef')
     const submission: CoachUiSubmission = { presentationId: firstState.ui.presentations[0].id, blockId: 'difficulty', version: 1, requestId: `submit-${suffix}`, optionId: 'o3', notes: '符号总错' }
     response = 'text'
+    const savedReply = replyText
+    replyText = '主语是第三人称单数，要用 goes。这道题已记入错题本，之后可以回看。'
     const continued = await send(ordinary.id, { content: '不信任客户端标签', agentUiVersion: 1, agentSubmission: submission })
+    replyText = savedReply
     const after = await read(ordinary.id)
+    const feedback = continued.filter(e => e.type === 'text_delta').map(e => e.text).join('')
+    assert.match(feedback, /要用 goes。.*不会自动加入错题本/)
+    assert.doesNotMatch(feedback, /已记入|之后可以回看/)
+    assert.equal(after[3].content, feedback)
+    assert.equal((await sessions.listMessages(ordinary.id, student.id))[3].content, feedback)
     assert.match(after[2].content, /我的回答：计算/); assert.match(after[2].content, /符号总错/)
     assert.equal((after[1].agentState as any).ui.presentations[0].submissions.length, 1)
     assert.equal(continued[0].type, 'agent_ui'); assert.equal(continued[0].agentUiUpdates[0].messageId, saved[1].id)
@@ -428,6 +436,7 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
     assertSubmittedContext(requests.at(-1), after[1], submission)
     const beforeReplay = calls
     const completedReplay = await send(ordinary.id, { content: '不同客户端展示文案', agentUiVersion: 1, agentSubmission: submission })
+    assert.equal(completedReplay.at(-1).content, feedback)
     assert.match(continued.at(-1).assistantMessage.answerRef, /^tutor-answer:/)
     assert.equal(completedReplay.at(-1).assistantMessage.answerRef, continued.at(-1).assistantMessage.answerRef)
     assert.equal(JSON.stringify(completedReplay).includes('tutorAnswerIdentity'), false)
@@ -830,8 +839,8 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
         const events = await send(target.id, dto, undefined, context)
         const visible = events.filter(e => e.type === 'text_delta').map(e => e.text).join('')
         assert.ok(visible.startsWith(table))
-        assert.match(visible, /^1\. .*丙组.*0\.20.*丁组.*0\.30.*最小值都是第一次。$/m)
-        assert.match(visible, /^2\. .*极差.*0\.40.*0\.60.*平均值.*0\.90/m)
+        assert.match(visible, /^1\. .*丙组.*0\.20.*丁组.*0\.30.*极差.*0\.40.*0\.60/m)
+        assert.match(visible, /^2\. .*丙组减丁组.*1\.00、0\.90、0\.80.*平均值.*0\.90/m)
         assert.equal(events.at(-1).content, visible)
         assert.equal((await read(target.id))[1].content, visible)
         assert.equal((await sessions.listMessages(target.id, student.id))[1].content, visible)
@@ -859,8 +868,8 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
         const visible = events.filter(e => e.type === 'text_delta').map(e => e.text).join('')
         assert.ok(visible.startsWith(table))
         assert.doesNotMatch(visible, /每次测量值都比|极差\**相同|变化幅度一致/)
-        assert.match(visible, /^1\. .*丙组减丁组.*1\.00、0\.80、0\.60.*平均值.*0\.80/m)
-        assert.match(visible, /^2\. .*逐次递增.*极差.*0\.20、0\.60/m)
+        assert.match(visible, /^2\. .*丙组减丁组.*1\.00、0\.80、0\.60.*平均值.*0\.80/m)
+        assert.match(visible, /^1\. .*丙组 0\.10.*丁组 0\.30.*极差.*0\.20、0\.60/m)
         assert.equal(events.at(-1).content, visible)
         assert.equal((await read(target.id))[1].content, visible)
         assert.equal((await sessions.listMessages(target.id, student.id))[1].content, visible)
