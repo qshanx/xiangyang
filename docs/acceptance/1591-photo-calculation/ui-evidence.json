@@ -1,19 +1,19 @@
 {
-  "head": "44279caab133d8033b0baade62da07e7f273a72b",
-  "comparison": "https://github.com/qshanx/xiangyang/blob/8c4014eed20d7ebabdca5d61605ff888465668f1/docs/acceptance/1591-photo-calculation/comparison.png?raw=true",
-  "h5": "https://github.com/qshanx/xiangyang/blob/8c4014eed20d7ebabdca5d61605ff888465668f1/docs/acceptance/1591-photo-calculation/README.md",
-  "recording": "https://github.com/qshanx/xiangyang/blob/8c4014eed20d7ebabdca5d61605ff888465668f1/docs/acceptance/1591-photo-calculation/recording.mp4?raw=true",
+  "head": "acfed1d24a1c577c810a167723c477652987037d",
+  "comparison": "https://github.com/qshanx/xiangyang/blob/32a118dc32372c1849649dc0116a88736c41c186/docs/acceptance/1591-photo-calculation/comparison.png?raw=true",
+  "h5": "https://github.com/qshanx/xiangyang/blob/32a118dc32372c1849649dc0116a88736c41c186/docs/acceptance/1591-photo-calculation/README.md",
+  "recording": "https://github.com/qshanx/xiangyang/blob/32a118dc32372c1849649dc0116a88736c41c186/docs/acceptance/1591-photo-calculation/recording.mp4?raw=true",
   "photoSource": {
     "version": "xiangyang-photo-source/v1",
     "repository": "qshanx/xiangyang",
-    "head": "44279caab133d8033b0baade62da07e7f273a72b",
+    "head": "acfed1d24a1c577c810a167723c477652987037d",
     "caseId": "WX-20261125-1888-Q23",
     "imageSha256": "c42038f740638f12a38324f848623510a26a6ea7450f5477c75014a46bb75051",
     "runner": "daoer-mac-ci",
     "keyId": "mac-20260920",
-    "issuedAt": 1798214832,
-    "expiresAt": 1798819632,
-    "uploadedPageId": "0d69537a-81fd-4df3-ba3a-3ccb9a378de5",
-    "signature": "CIxpaa04b-j5DEaVyB8EjbBZSCTJuR5JBTgWdfEqgFjlFvg7tjcw0YR6D2IfyD9dU1J193YiJj3lATWSZgzuAg"
+    "issuedAt": 1798216307,
+    "expiresAt": 1798821107,
+    "uploadedPageId": "eff1f4c0-ad29-49b4-9660-b0e129355c6c",
+    "signature": "p7OBGpxzJid_Qk0f-hRD9_7YQRjRZsWOHye51IlybTGIWSVC1imzX7iyHPW-Ga2L2PVI3LFgx-SM3s2mYXe8Cg"
   }
 }
