@@ -60,6 +60,7 @@ export function readings(text: string, chinese = true) {
 // number in the very same sentence is still independently verified.
 export function isProseOne(text: string, n: Reading) {
   return n.han && n.literal === '1' && (['这', '那', '同', '另'].includes(text[n.start - 1])
+    || text.slice(0, n.start).endsWith('任意')
     || (['上', '前'].includes(text[n.start - 1])
       && ['题', '问', '轮', '次', '道题', '个问题', '个结果', '个答案'].some(unit => text.startsWith(unit, n.end)))
     || ['共', '起', '下', '样', '些', '致', '般', '定'].includes(text[n.end]))
@@ -68,13 +69,18 @@ export function isProseOne(text: string, n: Reading) {
 // Page and question numbers address a source. Precision is a display option.
 // Neither supplies an operand, even when the learner writes it with digits.
 export function calculationInput(source: string, textbook = false) {
-  let places: number | undefined, reference = false
+  let places: number | undefined, reference = false, percentage = false
   // The digits in the name of the rounding operation are not operands.
   // Preserve indices so each reading still addresses the original input.
   let math = source.replaceAll('四舍五入', '    ')
   const nums = readings(math).filter(n => {
     const before = source.slice(0, n.start).trimEnd()
     const after = source.slice(n.end).trimStart()
+    // 百 in a requested display format is not an operand.
+    if (n.han && n.literal === '100' && ['分数', '分比', '分率', '分之几'].some(t => after.startsWith(t))) {
+      percentage = true
+      return false
+    }
     if (after.startsWith('位小数') || (before.endsWith('小数点后') && after.startsWith('位'))) {
       places = n.value.toNumber()
       // Mask just the display instruction, keeping all token offsets intact.
@@ -107,7 +113,7 @@ export function calculationInput(source: string, textbook = false) {
     return !n.han || n.literal !== '1' || (source[n.end] !== '下' && !(source[n.start - 1]
       && source[n.start - 1] === source[n.end] && !'+-*/加减乘除'.includes(source[n.end])))
   })
-  return { nums, places, reference, math }
+  return { nums, places, reference, math, percentage }
 }
 
 // A symbolic relation uses variables as operands. Never feed its coefficients
@@ -115,27 +121,48 @@ export function calculationInput(source: string, textbook = false) {
 export function symbolicRelation(source: string) {
   source = [...source].filter(c => c.trim()).join('')
   const eq = source.indexOf('=')
-  if (eq <= 0) return false
-  const vars = (part: string) => [...part].filter((c, i) => c.toLowerCase() !== c.toUpperCase()
-    && [part[i - 1], part[i + 1]].every(x => !x || x.toLowerCase() === x.toUpperCase())
-    && [part[i - 1], part[i + 1]].some(x => x && '+-*/^=()×÷'.includes(x)))
-  const left = vars(source.slice(0, eq + 1)), right = vars(source.slice(eq))
-  return left.some(v => right.includes(v))
+  if (eq <= 0) return
+  const letter = (c: string) => !!c && c.toLowerCase() !== c.toUpperCase()
+  // Restrict the relation to the two mathematical operands. A variable
+  // can occur on either side, and need not be present on both.
+  const operand = (i: number) => {
+    const c = source[i]
+    if (!c) return false
+    if (digit(c) || '.+-*/^()×÷−'.includes(c)) return true
+    return letter(c) && !letter(source[i - 1]) && !letter(source[i + 1])
+      && !(digit(source[i - 1]) && units.includes(c) && !source.includes('方程'))
+  }
+  let start = eq, end = eq + 1
+  while (operand(start - 1)) start--
+  while (operand(end)) end++
+  const relation = source.slice(start, end)
+  if ([...relation].some(letter)) return relation
 }
 
 export function seriesIn(text: string, tokens: Reading[]) {
   const rows: Reading[][] = []
   let row: Reading[] = []
+  const flush = () => {
+    if (!row.length) return
+    // A single reading needs an explicit group label. A stray price,
+    // precision or other number elsewhere in the sentence is not a row.
+    const before = text.slice(0, row[0].start).trimEnd()
+    const head = before.endsWith(':') ? before.slice(0, -1).trimEnd() : before
+    const connector = ['数据为', '数据是', '只有', '仅有', '为', '是'].find(s => head.endsWith(s))
+    const label = connector ? head.slice(0, -connector.length).trimEnd() : head
+    const id = label.at(-2)
+    const named = label.endsWith('组') && id?.trim() && (label.at(-3) === '第'
+      || !hanDigits.includes(normal(id)) && !digit(id))
+    if (row.length > 1 || named) rows.push(row)
+    row = []
+  }
   for (const item of tokens) {
     const last = row.at(-1)
     const separator = last && text.slice(last.end, item.start)
-    if (!separator || (!['、', ',', '，', ';', '；', '|'].includes(separator.trim()) && separator.trim() !== '')) {
-      if (row.length > 1) rows.push(row)
-      row = []
-    }
+    if (!separator || !['', '、', ',', '，', ';', '；', '|'].includes(separator.trim())) flush()
     row.push(item)
   }
-  if (row.length > 1) rows.push(row)
+  flush()
   return rows
 }
 
@@ -178,29 +205,49 @@ export function unitConversion(source: string, nums: Reading[], label: string) {
 
 // Preserve an explicit output unit even when the calculation plan omits
 // it. An input unit, an intermediate value or a ratio is not a result unit.
-export function requestedUnit(text: string) {
+export function requestedUnit(text: string, choices = [...units, '页', ...counters, '']) {
   const at = text.lastIndexOf('多少')
   if (at < 0) return
   const tail = text.slice(at + 2).trimStart()
   // An empty unit still asks for a value. Undefined means no such request.
-  return [...units, '页', ...counters, ''].find(u => tail.startsWith(u)
+  return choices.find(u => tail.startsWith(u)
     && [...tail.slice(u.length)].every(c => !c.trim() || '。.!?！？'.includes(c)))
 }
 
-// A clarification may quote a rate stated in the question. Require the
-// full per-unit label, the same literal and the same unit at this occurrence.
-// A bare amount or the same digits in a total are still independent claims.
-export function restatesRate(source: string, given: Reading, text: string, mention: Reading) {
-  if (given.literal !== mention.literal) return false
-  const start = source.lastIndexOf('每', given.start)
+// 倍 attaches to a factor, not to the displayed percentage. Consume
+// only the operator between two readings, with no intervening operand.
+export function scaledValue(source: string, nums: Reading[]) {
+  if (nums.length !== 2) return
+  const [base, factor] = nums
+  if (!source.slice(factor.end).trimStart().startsWith('倍')) return
+  const word = [...source.slice(base.end, factor.start)].filter(c => c.trim() && !'，,'.includes(c)).join('')
+  const op = word === '扩大' || word === '放大' ? '*' : word === '缩小' ? '/' : ''
+  if (op) return base.literal + op + factor.literal
+}
+
+export function rateAt(source: string, given: Reading) {
+  const start = Math.max(source.lastIndexOf('每', given.start), source.lastIndexOf('单价', given.start))
   if (start < 0) return false
   const label = source.slice(start, given.start).trimEnd()
   if (label.length < 2 || label.length > 12 || ![...label].every(c => c >= '一' && c <= '鿿')) return false
   const suffix = source.slice(given.end).trimStart()
   const unit = units.find(u => suffix.startsWith(u))
-  if (!unit || !text.slice(0, mention.start).trimEnd().endsWith(label)) return false
-  const tail = text.slice(mention.end).trimStart()
-  return tail.startsWith(unit) && [suffix, tail].every(t => !t[unit.length] || '，,。；;、）)？?！! ”」'.includes(t[unit.length]))
+  if (!unit) return false
+  return { label, unit }
+}
+
+function endsRate(tail: string, unit: string) {
+  return tail.startsWith(unit) && (!tail[unit.length] || '，,。；;、）)？?！! ”」'.includes(tail[unit.length]))
+}
+
+// A clarification may repeat a rate but must preserve both its per-unit
+// label and its amount. A bare amount or a total is a separate claim.
+export function restatesRate(source: string, given: Reading, text: string, mention: Reading) {
+  if (given.literal !== mention.literal) return false
+  const rate = rateAt(source, given)
+  if (!rate || !text.slice(0, mention.start).trimEnd().endsWith(rate.label)) return false
+  return endsRate(source.slice(given.end).trimStart(), rate.unit)
+    && endsRate(text.slice(mention.end).trimStart(), rate.unit)
 }
 
 // Preserve a unit written next to a reading even if the plan omitted it.

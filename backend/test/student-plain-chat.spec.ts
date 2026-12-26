@@ -14,7 +14,7 @@ import * as assert from 'node:assert/strict'
 import { buildConversationPrompt, ConversationContext } from '../src/rag/conversation-context'
 import { RetrievalService } from '../src/rag/retrieval.service'
 import { findTheoremPages, theoremPageQuestion } from '../src/rag/textbook-theorem-evidence'
-import { StudentService } from '../src/student/student.service'
+import { singleRuleTextFilter, StudentService } from '../src/student/student.service'
 import { StudentChatSessionService } from '../src/student/student-chat-session.service'
 import { HttpChatCompletionAdapter } from '../src/learning-core/adapters/ai-gateway/http-chat-completion.adapter'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
@@ -2396,6 +2396,17 @@ test('无教材时模板和普通词义不启动课程，明确开课和独立�
   }
 })
 
+test('单原页引用在任意分片下只保留当轮标号，不损坏数学区间、点和元组', () => {
+  const filter = singleRuleTextFilter()
+  const text = '不能。等号不成立[S2]，三点共线。严格大于[来源于 S2]。'
+    + '规则[来源于 S1, S2]。**S2**：推导[2]。保留[S1]，(a,b,c)、(2)、[2,7]、[x]。'
+  const result = Array.from(text, c => filter(c)).join('') + filter('', true)
+  assert.match(result, /不能。等号不成立，三点共线。/)
+  assert.match(result, /严格大于。规则\[(?:来源于 )?S1\]。/)
+  assert.match(result, /推导。保留\[S1\]，\(a,b,c\)、\(2\)、\[2,7\]、\[x\]。/)
+  assert.doesNotMatch(result, /\bS2\b|\[2\]/)
+})
+
 for (const agent of [false, true]) {
   test((agent ? 'Agent' : '普通流式') + ' V1 英语小测汇总保留本轮五张题卡和实际作答，排除上轮及越权材料', async () => {
     const f = createFixture(true)
@@ -2523,6 +2534,7 @@ for (const agent of [false, true]) {
     const other = { ...common, chunkId: 42, pageStart: 27, pageEnd: 35, snippet: wrong }
     const page = { ...common, chunkId: 43, pageStart: 14, pageEnd: 15, snippet: '上一页的练习。' + rule + example }
     let followUp = false
+    let numericReply = ''
     const hits = () => followUp ? [index, other, page] : [index, page]
     const citations = new SourceCitationService(f.prisma)
     citations.resolve = async () => hits().map((s, i) => ({ ...s, citationLabel: 'S' + (i + 1) }))
@@ -2539,8 +2551,8 @@ for (const agent of [false, true]) {
     const port = { async complete(): Promise<never> { return assert.fail('expected streaming') },
       async *stream(request: ChatCompletionRequest) {
         requests.push(request)
-        const parts = followUp ? Array.from('不能。等号不成立[S2]，三点共线。严格大于[来源于 S2]。'
-          + '规则[来源于 S1, S2]。**S2**：推导[2]。保留[S1]，(a,b,c)、(2)、[2,7]、[x]。') : ['要严格大于。']
+        const parts = numericReply ? Array.from(numericReply) : followUp
+          ? Array.from('@calculate{"triangleSide":{"sides":[3,4],"target":7}}') : ['要严格大于。']
         for (const content of parts) yield { model: 'test-model', content }
         yield { model: 'test-model', content: '', finishReason: 'stop' }
       } }
@@ -2563,22 +2575,70 @@ for (const agent of [false, true]) {
     const second = await ask('如果两边分别是 3 和 4，第三边可以等于 7 吗？为什么？')
     const prompt = String(requests.at(-1)!.messages[0].content)
     const saved = await new StudentChatSessionService(f.prisma, {} as any).listMessages(41, 8)
-    const restored = saved.find(row => row.content.includes('等号不成立'))!
+    const restored = saved.find(row => row.content === second.content)!
     const pages = (list: any[]) => list.map(s => [s.citationLabel, s.pageStart, s.pageEnd])
     t.diagnostic(JSON.stringify({ agent, rule: prompt.includes(rule), example: prompt.includes(example),
       unrelated: prompt.includes(wrong), live: pages(second.sources), refreshed: pages(restored.sources as any[]) }))
     assert.deepEqual(pages(second.sources), [['S1', 15, 15]])
     assert.deepEqual(restored.sources, second.sources)
     assert.equal(restored.content, second.content)
-    assert.match(second.content, /不能。等号不成立，三点共线。/)
-    assert.match(second.content, /严格大于。规则\[(?:来源于 )?S1\]。/)
-    assert.match(second.content, /推导。保留\[S1\]，\(a,b,c\)、\(2\)、\[2,7\]、\[x\]。/)
+    assert.match(second.content, /3 \+ 4 = 7/)
+    assert.match(second.content, /1 < 第三边 < 7.*共线/)
+    assert.equal(second.content.split('教材依据：').length, 2)
     assert.doesNotMatch(second.content, /\bS2\b|\[2\]/)
     assert.ok(prompt.includes(rule) && prompt.includes(example))
     assert.doesNotMatch(prompt, /探索三角形全等|上一页的练习|本册目录/)
     assert.doesNotMatch(JSON.stringify(requests.at(-1)!.messages.filter(msg => msg.role === 'assistant')), /\[S2\]/)
     assert.ok(saved.some(row => row.content === first.content && row.content.includes('[S2]')))
     if (agent) assert.ok(!requests.at(-1)!.tools?.some(tool => tool.function.name === 'search_learning_material'))
+    followUp = false
+    for (const valid of [false, true]) {
+      numericReply = valid ? '@calculate{"triangleSide":{"sides":[3,4],"target":8}}' : '3+4=8，第三边可以取8。'
+      const result = await ask('三根木棒长3、4、8，能围成三角形吗？')
+      assert.equal(result.content.split('教材依据：').length, 2)
+      assert.doesNotMatch(result.content, /3\+4=8|可以取8|@calculate/)
+      assert.match(result.content, valid ? /1 < 第三边 < 7/ : /还没能核实/)
+      assert.equal(f.messages.at(-1).content, result.content)
+      if (valid) assert.deepEqual(pages(result.sources), [['S2', 15, 15]])
+    }
+    if (!agent) return
+    // Drop the connection immediately after the authorized preface. The
+    // saved source must still be current when the same request is retried.
+    const repository = f.prisma.chatMessage
+    const findFirst = repository.findFirst
+    repository.findFirst = (args: any) => args.where.sequence === undefined ? findFirst(args)
+      : f.messages.find(m => m.sequence === args.where.sequence && m.role === args.where.role)
+    repository.update = async ({ where, data }: any) => Object.assign(f.messages.find(m => m.id === where.id), data)
+    f.prisma.tutorAnswerIdentity = { findFirst: async () => null }
+    for (const version of [32, 33]) {
+      const dto = { content: '三根木棒长3、4、8，能围成三角形吗？', agentUiVersion: 2 as const }
+      for await (const event of f.service.streamMessage(41, 8, '小满', dto)) {
+        if (event.type === 'text_delta') { assert.match(event.text, /^教材依据：/); break }
+      }
+      const requestId = f.messages.at(-2).requestKey
+      const trace = { requestId, idempotencyKey: requestId, correlationId: requestId,
+        conversationRef: 'student-v1:41', occurredAt: new Date().toISOString() }
+      f.prisma.knowledgeDocument.findMany = async () => [{ id: 21, knowledgeBaseId: 11,
+        currentReadyVersion: { id: version, sourceFileHash: common.fileHash, status: 'ready' } }]
+      const received: string[] = []
+      const retry = async () => {
+        for await (const event of f.service.streamMessage(41, 8, '小满', dto, trace)) {
+          if (event.type === 'text_delta') received.push(event.text)
+        }
+      }
+      numericReply = '3+4=8，第三边可以取8。'
+      if (version === 32) {
+        await retry()
+        assert.equal(received.join(''), f.messages.at(-1).content)
+        assert.equal(received.join('').split('教材依据：').length, 2)
+        assert.match(received.join(''), /还没能核实/)
+        assert.doesNotMatch(received.join(''), /可以取8/)
+        assert.ok(requests.at(-1)!.tools?.some(tool => tool.function.name === 'calculate'))
+      } else {
+        await assert.rejects(retry, /教材范围已变化/)
+        assert.deepEqual(received, [])
+      }
+    }
   })
 }
 

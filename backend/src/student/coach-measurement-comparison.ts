@@ -62,14 +62,19 @@ export function calculateStatistics(source: string, rows: Reading[][], plan: Rec
     || !consistentUnit(source, rows, unit)) return
   const labels: string[] = []
   for (const [i, row] of rows.entries()) {
-    const item = series[i]
+    // A model may sort its proposal by name. Match each complete group
+    // against the original label and values, and keep the student's order.
+    const preceding = source.slice(i ? rows[i - 1].at(-1)!.end : 0, row[0].start)
+    // A heading can mention several groups before the first row. Bind
+    // only the nearest label, then verify every value against that row.
+    const item = series.length === 1 ? series[0] : series
+      .filter(candidate => candidate?.name && inputLabel(candidate.name, preceding))
+      .sort((a, b) => preceding.lastIndexOf(b.name) - preceding.lastIndexOf(a.name))[0]
+    if (series.length > 1 && item && labels.includes(item.name)) return
     if (!item || !Array.isArray(item.values) || item.values.length !== row.length || row.length > 32
       || row.some((r, j) => !['number', 'string'].includes(typeof item.values[j]) || !r.value.eq(String(item.values[j]))
         || r.value.abs().gte(1e10) || r.value.dp() > 8)) return
-    const preceding = source.slice(i ? rows[i - 1].at(-1)!.end : 0, row[0].start)
-    const name = series.length === 1 ? '' : item.name || ''
-    if (!inputLabel(name, preceding) || labels.includes(name) || (!name && series.length > 1)) return
-    labels.push(name || '数据')
+    labels.push(series.length === 1 ? '数据' : item.name)
   }
   const count = Math.max(...rows.map(row => row.length))
   const equalCounts = rows.every(row => row.length === count)
@@ -102,8 +107,9 @@ export function calculateStatistics(source: string, rows: Reading[][], plan: Rec
   }
   if (withheld.length) return output.join('\n\n')
   if (findings) {
-    const within = '**相邻增量**为' + values.map((r, i) => labels[i] + ' ' + r.steps.map(s => format(s)).join('、')).join('，')
-      + suffix + '，**极差**分别为 ' + values.map(r => format(r.range)).join('、') + suffix + '。'
+    const changes = values.flatMap((r, i) => r.steps.length ? [labels[i] + ' ' + r.steps.map(s => format(s)).join('、')] : [])
+    const within = (changes.length ? '**相邻增量**为' + changes.join('，') + suffix : '各组都只有一个读数，没有**相邻增量**')
+      + '，**极差**分别为 ' + values.map(r => format(r.range)).join('、') + suffix + '。'
     const facts = [within]
     if (keys.includes('median') && keys.includes('mean')) {
       facts.push('**平均值与中位数**：' + values.map((r, i) => {

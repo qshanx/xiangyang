@@ -55,6 +55,187 @@ function input(execute: CoachAgentRun['execute']): CoachAgentRun {
 }
 async function collect(events: AsyncIterable<CoachAgentEvent>) { const result: CoachAgentEvent[] = []; for await (const event of events) result.push(event); return result }
 
+test('学生未给数字时，教练自举的数值例子也在展示前逐项验算', async () => {
+  const question = '请举例说明加法交换律。例子里写出完整的数值等式，等号右边要给出得数。'
+  const c = coachCalculator(question)
+  const valid = '例如，3 + 5 = 8，5 + 3 = 8。'
+  const wrong = '例如，3 + 5 = 8，5 + 3 = 9。'
+  assert.equal(c.checkText(valid), valid)
+  assert.match(c.checkText(wrong), /还没能核实/)
+  const explanation = coachCalculator('请解释关键关系').filter()
+  const prose = '中间项为两数乘积的两倍，即 $2ab$。'
+  assert.equal(explanation(prose), prose)
+  assert.equal(explanation('再看 2+3=9。'), '')
+  assert.match(explanation('', true), /还没能核实/)
+  const filter = c.filter()
+  assert.equal(filter('先交换加数。'), '先交换加数。')
+  for (const ch of wrong) assert.doesNotMatch(filter(ch), /9/)
+  assert.match(filter('', true), /还没能核实/)
+  for (const viaTool of [false, true]) for (const text of [valid, wrong]) {
+    const parts: ChatCompletionStreamEvent[] = viaTool ? callEvents('reply_in_text', { text })
+      : [{ content: text.slice(0, 3) }, { content: text.slice(3, -2) }, { content: text.slice(-2), finishReason: 'stop' }]
+    const ctx = viaTool ? desktopRun() : input(async () => assert.fail())
+    const events = await collect(new CoachAgentRunner(scripted([parts]).port).run({
+      ...ctx, calculator: c, messages: [ctx.messages[0], { role: 'user', content: question }],
+    }))
+    const done = events.at(-1)!
+    assert.ok(done.type === 'completed')
+    const streamed = events.map(e => e.type === 'text_delta' ? e.text : '').join('')
+    assert.equal(streamed, done.content)
+    assert.doesNotMatch(streamed + JSON.stringify(done.messages), /5 \+ 3 = 9/)
+    if (text === valid) assert.equal(streamed, valid)
+    else assert.match(streamed, /还没能核实/)
+  }
+})
+
+test('查教材和配图前说过的引导语不会关闭后续举例核算，画面与保存一致', async () => {
+  const question = '请举例讲讲加法交换律。'
+  const wrong = '3+5=9。'
+  const intro = '先看例子。'
+  for (const search of [true, false]) {
+    const first = search ? callEvents(COACH_SEARCH_TOOL.name, { query: '加法交换律' })
+      : callEvents('draw_interactive_scene', { title: '图示', explanation: wrong,
+        param: ['n', 1, 10, 5, '步长'], views: [{ axes: ['横轴', '纵轴'], marks: [['plot', 'n']] }] })
+    const fake = scripted([[{ content: intro }, ...first], [{ content: wrong, finishReason: 'stop' }]])
+    // A lookup-capable turn allows an introduction before a drawing.
+    // The single UI tool protocol requires a tool choice before any prose.
+    const ctx = search ? input(async () => ({ output: { excerpts: ['合成例题'] } }))
+      : { ...desktopRun(), tools: [COACH_UI_TOOL, COACH_SEARCH_TOOL] }
+    const events = await collect(new CoachAgentRunner(fake.port).run({
+      ...ctx, calculator: coachCalculator(question, undefined, search),
+      messages: [ctx.messages[0], { role: 'user', content: question }],
+    }))
+    const done = events.at(-1)!
+    assert.ok(done.type === 'completed')
+    const rendered = events.map(e => e.type === 'text_delta' ? e.text : '').join('')
+    assert.equal(rendered, done.content)
+    assert.match(rendered, /^先看例子。.*还没能核实/)
+    assert.ok(!JSON.stringify(events).includes(wrong))
+  }
+})
+
+test('合并同类项只核算可确定的系数和，不把待解方程当作恒等式', () => {
+  const c = coachCalculator('为什么 x^2+10x+25=(x+5)^2？')
+  for (const correct of ['5x+5x=10x', '-7x-7x=-14x', 'x+x=2x', '10x=5x+5x', '5\\cdot x + 5x = 10x']) {
+    assert.equal(c.checkText(correct), correct)
+  }
+  for (const incorrect of ['5x+5x=11x', '-7x-7x=14x', 'x+x=3x', '11x=5x+5x', '5\\cdot x + 5x = 11x']) {
+    assert.match(c.checkText(incorrect), /还没能核实/)
+  }
+  const solve = coachCalculator('解方程 2x+3x=6x')
+  for (const line of ['2x+3x=6x', '6x=2x+3x', '5x=6x', 'x=0']) assert.equal(solve.checkText(line), line)
+})
+
+test('展开式中的乘积与常数也经数值代入核验，不把待解方程或无关例题当恒等式', () => {
+  const c = coachCalculator('为什么 x^2-14x+49=(x-7)^2？')
+  const correct = '$(x-7)^2=x^2-2\\cdot x\\cdot 7+7^2=x^2-14x+49$。'
+  assert.equal(c.checkText(correct), correct)
+  for (const bad of [
+    correct.replace('14x', '15x'), correct.replace('49', '48'),
+    correct.replace('2\\cdot', '3\\cdot'), correct.replace('7^2', '8^2'),
+    'x²−14x+49=x²−2×x×7+7²=x²−13x+49',
+    '(x-7)^2 = x^{2}-14x+50', 'x²−14x+49=(x−7)(x−6)',
+    'x²−2×x×8+7²=x²−14x+7²=x²−14x+49',
+    'x²−2×x×8+7²=x²−14x+7²。再合并，x²−14x+7²=x²−14x+49。',
+  ]) assert.match(c.checkText(bad), /还没能核实/, bad)
+  for (const other of ['另外，方程 x+3=2x 只在特定的值成立。', '再看方程 (x−7)²=x，它只对特定的 x 成立。',
+    'x²−2×x×7+7²=x²−14x+7²=x²−14x+49', '求解 x=(x−7)^2。']) {
+    assert.equal(c.checkText(other), other)
+  }
+  const solve = coachCalculator('解方程 x^2=2x')
+  assert.equal(solve.checkText('x^2=2x，所以 x=0 或 x=2。'), 'x^2=2x，所以 x=0 或 x=2。')
+})
+
+test('解方程时单侧变量不参与纯数字运算，独立数值步骤仍须核实', () => {
+  for (const question of ['解方程 2x+3=7', '解方程 7=2x+3', '解方程 2x=4', '2×x + 3 = 7，求 x']) {
+    const c = coachCalculator(question)
+    const answer = '先移项。7-3=4，所以 2x=4，x=2。'
+    assert.equal(c.checkText(answer), answer, question)
+    assert.equal(c.checkText('x=2'), 'x=2')
+    assert.match(c.checkText('x=3'), /还没能核实/)
+    for (const math of ['\\boxed{x=3}', 'x=\\boxed{3}', '\\mathbf{\\boxed{x=3}}', '\\boxed{7-3=5}']) {
+      assert.match(c.checkText(math), /还没能核实/, math)
+    }
+    const valid = '\\boxed{x=2}'
+    assert.equal(c.checkText(valid), valid)
+    assert.match(c.checkText('7-3=5，所以 x=2.5。'), /还没能核实/, question)
+  }
+  assert.match(coachCalculator('计算 3+4=6 对吗').checkText('正确。'), /不成立/)
+})
+
+test('百分数只格式化一次，题目中的实际乘数不因括号或末尾 100 消失', () => {
+  const convert = (question: string, expression: string) => coachCalculator(question)
+    .render(JSON.stringify({ expressions: [expression], percent: true }))
+  for (const expr of ['0.03*100', '(0.03*100)', '100×0.03']) {
+    assert.ok(convert('某数为0.03，扩大100倍后用百分数表示。', expr).endsWith('= **300%**'), expr)
+  }
+  assert.equal(convert('有80人，其中20人参加。求参加人数占比。', '20/80'), '20÷80 = **25%**')
+  assert.equal(convert('0.03 用百分数表示是多少？', '0.03'), '0.03 = **3%**')
+  assert.equal(convert('0.03 用百分数表示是多少？', '0.03*100'), '0.03 = **3%**')
+  const scaled = coachCalculator('某数为0.03，扩大100倍后用百分数表示。')
+  assert.match(scaled.calculationOnly!, /percent:true/)
+  assert.equal(coachCalculator('百分数是什么意思？').calculationOnly, undefined)
+  assert.equal(coachCalculator('0.03 用百分数表示，先只给提示。').calculationOnly, undefined)
+  assert.equal(scaled.render('{"expressions":["0.03*100","0.03*100*100"],"percent":true}'), '0.03×100 = **300%**')
+  assert.equal(scaled.render('{"expressions":["0.03*100","0.03*100/100"],"percent":true}'), '0.03×100 = **300%**')
+  for (const expr of ['0.03*100/100', '(100*0.03)*100', '100*(0.03*100)']) {
+    assert.equal(scaled.render(JSON.stringify({ expressions: [expr], percent: true })), '0.03×100 = **300%**')
+  }
+  assert.equal(convert('0.03 缩小 100 倍后用百分数表示。', '(0.03/100)*100'), '0.03÷100 = **0.03%**')
+  assert.equal(convert('0.3 放大 4 倍后用百分数表示。', '0.3*4/100'), '0.3×4 = **120%**')
+  assert.equal(convert('0.03×100 用百分数表示。', '(0.03*100)/100'), '0.03×100 = **300%**')
+  assert.equal(convert('0.03×100÷100 用百分数表示。', '0.03*100/100'), '0.03×100÷100 = **3%**')
+  assert.match(convert('某数为0.03，扩大100倍后用百分数表示。', '0.03*100/100+1'), /还没能核实/)
+  assert.match(scaled.render('{"expressions":["0.03*100","0.03*100*100+1"],"percent":true}'), /还没能核实/)
+  assert.match(convert('有80人，其中20人参加。求参加人数占比。', '20/80*100'), /还没能核实/)
+})
+
+test('显式标注的单项组按一个样本计算，不丢行、不补零、不把单价当组', () => {
+  const a = { name: '甲组', values: [2, 4, 6] }, b = { name: '乙组', values: [5] }
+  for (const [source, series] of [
+    ['甲组 2、4、6，乙组 5。求两组平均数，用表格展示。', [a, b]],
+    ['乙组为5，甲组为2、4、6。列表比较平均数、中位数和总体方差。', [b, a]],
+    ['比较甲组和乙组：甲组 2、4、6，乙组 5。求平均数。', [b, a]],
+    ['甲组 2、4、6，乙组只有 5。求平均数。', [a, b]],
+    ['甲组 2、4、6，乙组数据为：5。求平均数。', [a, b]],
+  ] as const) {
+    const c = coachCalculator(source)
+    const plan = { series, columns: ['mean', 'median', 'variance'], table: true }
+    const result = c.render(JSON.stringify(plan))
+    assert.ok(result.includes('| 乙组 | 5 | — | — | 5 | 5 | 0 |'), result)
+    assert.ok(result.includes('| 甲组 | 2 | 4 | 6 | 4 | 4 |'), result)
+    assert.match(c.render(JSON.stringify({ ...plan, series: [a] })), /还没能核实/)
+    assert.equal(c.render(JSON.stringify({ ...plan, series: [...series].reverse() })), result)
+    assert.match(c.render(JSON.stringify({ ...plan, series: [{ ...a, values: [5] }, { ...b, values: [2, 4, 6] }] })), /还没能核实/)
+    const findings = c.render(JSON.stringify({ ...plan, findings: true }))
+    assert.match(findings, /相邻增量.*甲组 2/)
+    assert.doesNotMatch(findings, /乙组 ，/)
+  }
+  const both = coachCalculator('甲组 2，乙组 5。求平均数。')
+    .render(JSON.stringify({ series: [{ ...a, values: [2] }, b], columns: ['mean'], table: true }))
+  assert.ok(both.includes('| 甲组 | 2 | 2 |') && both.includes('| 乙组 | 5 | 5 |'), both)
+  assert.equal(coachCalculator('每本书13元，买9本，求总价。').render('{"expressions":["13*9"],"unit":"元"}'), '13×9 = **117** 元')
+})
+
+test('已核教材开场只显示一次，正文和调用前的片段不能绕过计算工具', async () => {
+  const textbookOpening = '教材依据：任意两边的和大于第三边。[S1]\n\n'
+  const question = '三根木棒长3、4、8，能围成三角形吗？'
+  for (const valid of [false, true]) {
+    const { port, requests } = scripted([[{ content: '3+4=' }, { content: '8，第三边可以取8。' },
+      ...valid ? callEvents('calculate', { triangleSide: { sides: [3, 4], target: 8 } }) : [{ content: '', finishReason: 'stop' } as const]]])
+    const run = { ...input(async () => assert.fail()), textbookOpening,
+      calculator: coachCalculator(question, undefined, true), messages: [{ role: 'user' as const, content: question }] }
+    const events = await collect(new CoachAgentRunner(port).run(run))
+    const done = events.at(-1)
+    assert.ok(done?.type === 'completed')
+    const visible = events.map(e => e.type === 'text_delta' ? e.text : '').join('')
+    assert.ok(requests[0].tools?.some(t => t.function.name === 'calculate'))
+    assert.equal(done.content, textbookOpening + visible)
+    assert.doesNotMatch(done.content + JSON.stringify(done.messages), /3\+4=8|第三边可以取8/)
+    assert.match(visible, valid ? /1 < 第三边 < 7/ : /还没能核实/)
+  }
+})
+
 test('运算参数代表整道题，不能用题中的分数覆盖倒数或其他外层运算', async () => {
   assert.equal(coachCalculator('3+4=？').render('{"expressions":["3*4"]}'), '3+4 = **7**')
   for (const [question, expression, expected] of [
@@ -203,6 +384,42 @@ test('计算工具按精确根式的符号和分母舍入，只在指定精度�
     assert.ok(c.checkText('答案是 2。').endsWith(ending))
   }
   assert.match(coachCalculator('√(-2)，保留两位小数').render('{"expressions":["sqrt(-2)"]}'), /还没能核实/)
+})
+
+test('裸单价不能当成总价，缺数量时追问，完整的计算仍须执行', () => {
+  for (const cited of [true, false]) {
+    const c = coachCalculator((cited ? 'Unit 8 中' : '') + '每本书 13 元，没给买书的数量。能确定一共要付多少钱吗？', undefined, cited)
+    const clarify = c.render('{"expressions":["13"]}')
+    assert.match(clarify, /数量/)
+    assert.doesNotMatch(clarify, /13|还没能核实/)
+    assert.equal(c.checkText('@calculate{"expressions":["13"],"unit":"元"}'), clarify)
+    for (const invented of ['13*1', '1*13', '13*2', '13*13', '13+0']) {
+      assert.equal(c.render(JSON.stringify({ expressions: [invented], unit: '元' })), clarify)
+    }
+    assert.match(c.render('{"expressions":["26"]}'), /还没能核实/)
+    assert.match(c.render('{"expressions":["13*8"]}'), /还没能核实/)
+  }
+  for (const content of ['每本书13元一共要付多少钱？', '只说单价为13元，能算出总价吗？']) {
+    const c = coachCalculator(content)
+    const clarify = c.render('{"expressions":["13*1"],"unit":"元"}')
+    assert.match(clarify, /数量/)
+    assert.equal(c.checkText('还差一个条件：一共买了几本书？知道本数后，用 13 乘本数就是总价。'), clarify)
+    assert.equal(c.checkText('一共买几本书？总价为 13 元。'), clarify)
+    assert.match(c.checkText('一共买几本书？总价为 26 元。'), /还没能核实/)
+  }
+  assert.equal(coachCalculator('每本书 13 元，买一本多少钱？').render('{"expressions":["13*1"],"unit":"元"}'), '13×1 = **13** 元')
+  const priced = coachCalculator('每盒 8 元，买 5 盒多少钱？')
+  assert.equal(priced.render('{"expressions":["8*5"],"unit":"元"}'), '8×5 = **40** 元')
+  assert.match(priced.render('{"expressions":["8"]}'), /还没能核实/)
+  assert.equal(coachCalculator('每盒 8 元，单价翻倍后多少元？').render('{"expressions":["8*2"],"unit":"元"}'), '8×2 = **16** 元')
+  assert.equal(coachCalculator('每盒 8 元，合多少角？').render('{"expressions":["8*10"],"unit":"角"}'), '8×10 = **80** 角')
+  assert.match(coachCalculator('每盒 8 元，单价减半后多少元？').render('{"expressions":["8*2"],"unit":"元"}'), /还没能核实/)
+  const change = coachCalculator('每盒8元，单价翻倍后多少角？')
+  assert.match(change.render('{"expressions":["8*2"],"unit":"角"}'), /还没能核实/)
+  assert.match(change.render('{"expressions":["8*2"],"unit":"元"}'), /还没能核实/)
+  assert.equal(change.render('{"expressions":["8*2*10"],"unit":"角"}'), '8×2×10 = **160** 角')
+  assert.equal(change.render('{"expressions":["8*2*10"]}'), '8×2×10 = **160** 角')
+  assert.match(coachCalculator('我有 8 元。').render('{"expressions":["8"]}'), /还没能核实/)
 })
 
 test('词中的一不是读数，同一句中的价格、百分数和独立数字仍然受核验', () => {
@@ -406,6 +623,25 @@ test('代数讲解保留含变量的项，单独的数值计算逐个核对，�
   assert.equal(c.checkText(text), text)
   for (const correct of ['展开后：\n- $7^2=49$', '1. $5+5=10$', '$$\n- 7 + 2 = -5\n$$', '\\[\n- 7 + 2 = -5\n\\]', '系数：$-2\\cdot 7 = -14$']) {
     assert.equal(c.checkText(correct), correct)
+  }
+  for (const valid of ['$$3\\quad+5=8$$', '$$3 +\\qquad 5=8$$', '$$3+5=8\\quad 4+4=8$$']) {
+    assert.equal(c.checkText(valid), valid)
+    assert.match(c.checkText(valid.replace('=8', '=9')), /还没能核实/)
+  }
+  for (const [operation, answer] of [['\\times', '15'], ['\\cdot', '15'], ['\\div', '0.6']]) {
+    const formula = '$$3' + operation + '\\quad 5='
+    assert.equal(c.checkText(formula + answer + '$$'), formula + answer + '$$')
+    assert.match(c.checkText(formula + '5$$'), /还没能核实/)
+  }
+  for (const example of ['$2\\times 1\\times 5=10$（$x$ 的系数是 1）', '$2\\times 5$ = $10$']) {
+    assert.equal(c.checkText(example), example)
+    assert.match(c.checkText(example.replace('10', '12')), /还没能核实/)
+  }
+  const spaced = '$$0^2+10\\times 0+25=25,\\qquad (0+5)^2=5^2=25$$'
+  for (const gap of ['\\qquad', '\\quad', '\\;', '\\,']) {
+    const display = spaced.replace('\\qquad', gap)
+    assert.equal(c.checkText(display), display)
+    assert.match(c.checkText(display.replace('5^2=25', '5^2=24')), /还没能核实/)
   }
   const wrong = text.replace('=49$', '=48$')
   for (const reply of [wrong, text.replace('=-14。', '=-12。'), '取 x = 3+4 = 6。', '这里 2×3=6，另外 1÷0=1。',

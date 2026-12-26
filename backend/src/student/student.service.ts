@@ -208,12 +208,13 @@ function isDirectTextbookStudy(dto: LearningUnitMessageDto, kbIds: number[]): bo
   const lesson = /^(?:我想|我要|(?:请)?带我)(?:学习?|复习|预习)(?:一下)?[\p{Script=Han}a-zA-Z0-9]{1,40}(?:关系|公式|定理|定义|性质|法则|概念|原理|用法)[。!?]?$/u
   if (lesson.test(question) || numericSideComparison.test(question)) return true
   if (/周报|月报|年报|表格|简报|排版|打印|汇总|做成|制作|顺便|另外|转成|发给|输出|保存|ppt|pdf|excel/iu.test(question)) return false
-  return englishUnitExample(dto.content) !== undefined || theoremPageQuestion(dto.content, [])?.mode === 'answer'
+  return isTriangleSideRelationQuestion(question) || englishUnitExample(dto.content) !== undefined
+    || theoremPageQuestion(dto.content, [])?.mode === 'answer'
 }
 
 // Filter before the Agent counts text offsets or saves a partial response. Keep
 // normal prose flowing; only a possible unfinished citation crosses a token boundary.
-function singleRuleTextFilter() {
+export function singleRuleTextFilter() {
   let pending = ''
   let afterWord = false
   return (delta: string, final = false) => {
@@ -242,9 +243,14 @@ function singleRuleTextFilter() {
   }
 }
 
-function turnCalculator(dto: LearningUnitMessageDto, history: readonly { role: string; content: unknown; contextKind?: string }[] = [], cited = false) {
+function ruleOpening(rule: SourceCitation) {
+  return `教材依据：${rule.snippet}[${rule.citationLabel}]\n\n`
+}
+
+function turnCalculator(dto: LearningUnitMessageDto, history: readonly { role: string; content: unknown; contextKind?: string }[] = [],
+  cited = false, resumeOpening = false) {
   if (dto.contentScope || dto.learningMode || dto.taskRef || dto.attachments?.length || dto.agentSubmission
-    || dto[processTurn]?.resumeContent !== undefined || history.at(-1)?.contextKind === 'coach-answer') return
+    || (!resumeOpening && dto[processTurn]?.resumeContent !== undefined) || history.at(-1)?.contextKind === 'coach-answer') return
   if (coachStepRule(dto.content, history, true) || requestsCoachHint('guide', dto.content)) return
   const prior = history.filter(row => row.role === 'user' && !row.contextKind).at(-1)?.content
   return coachCalculator(dto.content, typeof prior === 'string' ? prior : undefined, cited)
@@ -3469,7 +3475,7 @@ async *streamMessage(
           } else {
             candidateSources = candidateSources.map(source => source.citationLabel === rule.citationLabel ? rule : source)
           }
-          textbookOpening = `教材依据：${rule.snippet}[${rule.citationLabel}]\n\n`
+          textbookOpening = ruleOpening(rule)
           options.conversationBackground = [options.conversationBackground,
             `已向学生展示依据：${textbookOpening.trim()}请直接接着讲解本题，不重复开场、提纲或这句结论。`].filter(Boolean).join('\n')
         }
@@ -3513,16 +3519,16 @@ async *streamMessage(
       yield { type: 'text_delta', text: fullAnswer }
     } else if (activeModelId) {
       if (textbookOpening) yield { type: 'text_delta', text: textbookOpening }
-      const calculator = triangleRuleScoped ? undefined : turnCalculator(dto, options.historyMessages, fixedTextbookEvidence || selectedKbIds.length > 0)
+      const calculator = turnCalculator(dto, options.historyMessages, fixedTextbookEvidence || selectedKbIds.length > 0)
       if (calculator?.canCalculate) options.calculationGuidance = calculator.guidance
       let pendingCalculation = false
       const replyFilter = () => {
-        if (triangleRuleScoped) return singleRuleTextFilter()
-        if (!calculator) return
+        const citation = triangleRuleScoped ? singleRuleTextFilter() : undefined
+        if (!calculator) return citation
         const filter = calculator.filter()
         return (delta: string, final = false) => {
           if (calculator.hold && delta.trim()) pendingCalculation = true
-          return filter(delta, final)
+          return filter(citation ? citation(delta, final) : delta, final)
         }
       }
       dto[turnProgress]?.('coach')
@@ -3689,6 +3695,13 @@ async *streamMessage(
         throw new StudentMessageStreamError('COACH_RESUME_UNAVAILABLE', '教材范围已变化，已保存内容保留，请重新发起交流。')
       }
     }
+    // A disconnect immediately after the authorized preface is still a
+    // fresh calculation. Never replay the tool path for an existing answer.
+    const resumeOpening = !!process.resumeContent && !initial.pendingReading && !initial.receipts.length
+      && !initial.ui.presentations.length && !submitted && initial.sourceCitations.some(source =>
+        source.documentVersionId && source.fileHash && source.pageStart && isPdfCitation(source)
+        && process.resumeContent === ruleOpening(source))
+    const preface = resumeOpening ? process.resumeContent : textbookOpening
     initial.binding = binding
     const { routeRevision, actualModel } = binding.primary.capability
     await this.prisma.$transaction(async tx => {
@@ -3816,7 +3829,7 @@ async *streamMessage(
     const reference = book ? '【已选平台教材】' + JSON.stringify(book)
       + (example ? '。上题原文已核对，若需要其他题目可用 search_learning_material。'
         : '。整本可查。需要书中事实时直接调用 search_learning_material，收到资料再作答。') + '\n' : ''
-    const calculator = submitted || triangleRuleScoped ? undefined : turnCalculator(dto, history, fixedTextbookEvidence || kbIds.length > 0)
+    const calculator = submitted ? undefined : turnCalculator(dto, history, fixedTextbookEvidence || kbIds.length > 0, resumeOpening)
     const text = reference + (pdf?.text ?? (reference ? '学生原话：' + question : question))
     const input: ChatCompletionMessage['content'] = pdf?.image
       ? [{ type: 'text', text }, { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + pdf.image.toString('base64') } }]
@@ -3953,8 +3966,8 @@ async *streamMessage(
         modelId: binding.primary.modelId, routes: agentComponentRoutes(binding) }, signal) : undefined
     const resumed = savedWaiting ? (async function* () { yield { type: 'completed' as const, content: process.resumeContent!, waiting: true } })()
       : new CoachAgentRunner({ complete: request => port.complete(request), stream: scopedStream }).run({ runId, modelAlias: model.modelAlias, routeRevision, actualModel, messages,
-      initialContent: retryReading ? undefined : process.resumeContent ?? (textbookOpening || undefined),
-      directText: !!submitted || !!initialFilter, calculator,
+      initialContent: retryReading || resumeOpening ? undefined : process.resumeContent, textbookOpening: preface,
+      directText: !!submitted || (!!initialFilter && !calculator?.hold), calculator,
       onFinalReplyValidated: () => { finalReplyValidated = true },
       onRetry: dto[turnTiming],
       canIllustrate: () => !!image && activeRevision === routeRevision && image.allowed(),
@@ -4008,7 +4021,7 @@ async *streamMessage(
       if (missingMaterialAnswer(savedState, event.content, event.waiting)) {
         throw new StudentMessageStreamError('CHAT_MODEL_STREAM_FAILED', '已查阅资料，教练未给出回答。请重试。')
       }
-      if (textbookOpening && event.content.trim() === textbookOpening.trim() && !agentUi.presentations.length) {
+      if (preface && event.content.trim() === preface.trim() && !agentUi.presentations.length) {
         throw new StudentMessageStreamError('CHAT_MODEL_STREAM_FAILED', '回答未完成，请重试。')
       }
       const reply = verifiedPages ? useSourceCardsForPdfPages(event.content) : event.content

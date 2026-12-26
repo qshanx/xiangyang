@@ -26,9 +26,11 @@ test('错题同步计算只请求完整算式，拒收绕过计算工具的口�
   for (const [question, expression, answer] of [
     ['求 3/4 的倒数', '1/(3/4)', '4/3'],
     ['(3+4) 的相反数是多少？', '-(3+4)', '-7'],
+    ['某数为0.03，扩大100倍后用百分数表示。', '0.03*100', '300%'],
+    ['0.03 用百分数表示是多少？', '0.03', '3%'],
   ]) {
     const input = { mode: 'guide', messages: [{ role: 'user', content: question }] }
-    const { service, requests } = fixture(JSON.stringify({ calculation: { expressions: [expression] } }))
+    const { service, requests } = fixture(JSON.stringify({ calculation: { expressions: [expression], percent: answer.endsWith('%') } }))
     const result = await service.discussLearning(input, false, 'wrong-question')
     assert.ok(result.reply.endsWith('**' + answer + '**'), result.reply)
     const system = requests[0].messages[0].content

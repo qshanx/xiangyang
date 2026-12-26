@@ -1,13 +1,14 @@
 import { Prisma } from '@prisma/client'
-import { calculationInput, inputLabel, isProseOne, readings, readingUnit, requestedUnit, restatesRate, seriesIn, symbolicRelation, unitConversion, type Reading } from './coach-calculation-input'
+import { calculationInput, inputLabel, isProseOne, rateAt, readings, readingUnit, requestedUnit, restatesRate, scaledValue, seriesIn, symbolicRelation, unitConversion, type Reading } from './coach-calculation-input'
 import { blankWords, calculateStatistics, metrics } from './coach-measurement-comparison'
 import { calculatePhotoExpression } from './photo-study/photo-calculator'
 
 const unavailable = '这一步还没能核实。请把要计算的原始数据、算式和单位写完整，我再帮你核算。'
-const operation = '引用页码、题号及解释含字母的恒等式请正常查书或讲解，不把编号和系数当成算式。题中的分数或算式若只是操作对象，必须列出完整运算。凡要得出、比较或核对数值（包括应用题、中文数字、换算、统计表和追问），必须调用 calculate。只列原始算式或原始数列，不口算，不填结果，不再用文字改写。不能核实就指出缺少什么。只提示、留给学生计算、出练习及概念解释不提前作答。'
+const missingQuantity = '已知的是单价。要算总价，还需要对应的数量。请问购买数量是多少？'
+const operation = '引用页码、题号及解释含字母的恒等式请正常查书或讲解，不把编号和系数当成算式。题中的分数或算式若只是操作对象，必须列出完整运算。凡要得出、比较或核对数值（包括应用题、中文数字、换算、统计表和追问），必须调用 calculate。只列原始算式或原始数列，不口算，不填结果，不再用文字改写。缺条件时先问缺少的量，不把孤立的已知数当成算式，不猜测缺失的条件。只提示、留给学生计算、出练习及概念解释不提前作答。'
 const sideOperation = '根据最终问题选操作，不用中间步骤替代结论。用三段长度判断能否组成三角形，或已给两边询问第三边的可行性，必须用 triangleSide，不用 compare 或 expressions。原序照抄前两段 sides 和第三个数 target，工具计算完整范围及结论。'
 const select = operation + sideOperation + ' 计算时直接选择 calculate，图文合并时按配图工具约定提交同样的运算。禁止在普通文字里给计算结果或先写正文。'
-  + '核对等式时原样传入等式。比较大小必须传 compare 的两个式子，禁止只求差。有单位必须填结果单位 unit，包括元、平方厘米等。无单位请省略 unit。求百分比传比值和 percent:true。'
+  + '核对等式时原样传入等式。比较大小必须传 compare 的两个式子，禁止只求差。有单位必须填结果单位 unit，包括元、平方厘米等。无单位请省略 unit。按百分数显示时传完整原式和 percent:true。保留题意中的倍数，格式换算由工具完成，不在式中额外乘100。'
   + '统计只传 series 和 columns，不传 expressions。列全每组。逐项核对原题的排版要求并在参数中填写 table(表格)、title(指定的二级标题)、unit、places、findings(两条发现)、formula(平均值公式)，不能省略。'
 const schema = {
   type: 'object', additionalProperties: false, properties: {
@@ -19,7 +20,7 @@ const schema = {
       },
     },
     compare: { type: 'array', minItems: 2, maxItems: 2, items: { type: 'string' }, description: '求大小关系时依次传左右两个原始算式，如 ["2/3","5/7"]，工具计算并写出大小关系。' },
-    expressions: { type: 'array', items: { type: 'string' }, description: '逐步列数字算式。用原数、括号、+ - * / ^ sqrt() %，不要等号或答案。比较用原始关系式。后一步展开列式，不引用心算的中间值。' },
+    expressions: { type: 'array', items: { type: 'string' }, description: '百分数只传一个未换算的完整原式，例如0.25表示25%，不能附换算步骤。其他问题逐步列数字算式。用原数、括号、+ - * / ^ sqrt() %，不要等号或答案。比较用原始关系式。后一步展开列式，不引用心算的中间值。' },
     series: { type: 'array', description: '统计计算按题面顺序传所有原始组和读数。', items: {
       type: 'object', required: ['values'], properties: {
         name: { type: 'string', description: '照抄原组名，单组可省' },
@@ -31,7 +32,7 @@ const schema = {
     table: { type: 'boolean', description: '要列出表格时必须填 true' }, title: { type: 'string', description: '仅指定的标题原文' },
     unit: { type: 'string', description: '题目要求的结果单位，无单位请省略' },
     places: { type: 'integer', minimum: 0, maximum: 8, description: '要求保留几位小数' },
-    percent: { type: 'boolean', description: '输出百分比，算式用比值不乘100' },
+    percent: { type: 'boolean', description: '将算式的值按百分数显示，保留题目本来的乘数，不为显示另乘100' },
     formula: { type: 'boolean', description: '附平均值公式' }, findings: { type: 'boolean', description: '附两条编号发现或比较结论' },
     betweenFirst: { type: 'boolean' }, fullBorder: { type: 'boolean' }, striped: { type: 'boolean', description: '采用斑马纹表格' },
     original: { type: 'boolean', description: '错题教练仅在核算原题时传 true。只依据原题题干，不用旧作答或参考答案作运算数。' },
@@ -44,13 +45,13 @@ const marker = '@calculate'
 const protocol = [
   sideOperation + '例如已知 8、12，问第三边能否大于 15，计算参数为 {"triangleSide":{"sides":[8,12],"target":15}}，所有参数都放在 triangleSide 内。',
   operation,
-  '四则示例 {"expressions":["(12+8)/5"],"unit":"元"}。比较大小用 {"compare":["2/3","5/8"]}。核对等式传原式。输出百分比只传比值算式和 percent:true。',
+  '四则示例 {"expressions":["(12+8)/5"],"unit":"元"}。比较大小用 {"compare":["2/3","5/8"]}。核对等式传原式。输出百分比传完整原式和 percent:true，题目中的乘数照写，不额外乘100。',
   '统计示例 {"series":[{"name":"某组","values":[2,4,5]}],"columns":["min","max","mean","median"],"places":2,"unit":"米","table":true,"title":"指定标题原文","findings":true,"formula":true}。',
   '按题面照抄每个组名与原始读数，columns 按顺序只选所求统计项 ' + metrics.join(',') + '。table 表格，title 只在用户指定二级标题时照抄原文，未指定就省略，findings 两条发现，formula 平均值公式，fullBorder 全边框，blanks 采用与 columns 相同的英文枚举，留空列仍须列入 columns。各开关只填布尔值，绝不写结论。沿用上一问的原数传 previous:true，引用错题原题传 original:true，不用学生旧答或参考答案代替题干。',
 ].join('\n')
 const plain = protocol + '\n需要计算时整条回复只能是 @calculate 紧跟一个 JSON 计算参数对象，严禁 Markdown 围栏和任何正文。其他情况照常教学。'
 const finalCheck = '\n【提交前核对】只要需要计算，回复的第一个字符必须是 @，严格使用 @calculate{...}。例如求单价乘数量只能回答 @calculate{"expressions":["2.5*8"],"unit":"元"}，比较两个分数只能回答 @calculate{"compare":["1/3","2/5"]}。不可先解答，不得省略工具。'
-const calculationOnly = protocol + '\n只提交计算工具所需的参数。唯一顶层字段是 calculation，例如 {"calculation":{"expressions":["(18+4)/2"]}}。表达式须包含题目要求的完整运算，分数或括号内的式子可能只是操作数。核验等式请照抄原式。核算原题时传 original:true，只用原题数据，不使用旧答案或参考答案。不要输出正文或自行推算的结果。'
+const calculationOnly = protocol + '\n只提交计算工具所需的参数。唯一顶层字段是 calculation，例如 {"calculation":{"expressions":["(18+4)/2"]}}。表达式须包含题目要求的完整运算，分数或括号内的式子可能只是操作数。百分数显示只传原式和 percent:true，不添加格式换算步骤。核验等式请照抄原式。核算原题时传 original:true，只用原题数据，不使用旧答案或参考答案。不要输出正文或自行推算的结果。'
 const jsonGuidance = protocol + '\n' + [
   '先按学生最新一句选择回复方式，旧题和原答不能覆盖新问题。以下约定优先于自由对话的排版和讲解要求。',
   '要求值、比较、核对结果或整理数据时，只把完整运算交给计算工具。只输出 {"calculation":{计算参数}}，不输出 reply、解释、LaTeX 或结果。',
@@ -140,7 +141,7 @@ function sourceCalculation(source: string, nums: Reading[]) {
 
 function material(text: string, textbook = false) {
   const source = text.replaceAll('²', '^2').replaceAll('³', '^3').normalize('NFKC').trim()
-  const { nums: mentions, reference, places, math } = calculationInput(source, textbook)
+  const { nums: mentions, reference, places, math, percentage } = calculationInput(source, textbook)
   // Preserve the tool set offered for an explanation. A numeral in a
   // compound word may not, however, supply an operand to a tool call.
   const nums = mentions.filter(n => !isProseOne(source, n))
@@ -164,7 +165,7 @@ function material(text: string, textbook = false) {
     }
   }
   const expression = sourceCalculation(math, nums)
-  return { source, math, rows, nums, mentionsNumber: mentions.length > 0, literals, fractions, reference, places, arithmetic: expression, direct: expression?.complete ? expression : undefined }
+  return { source, math, rows, nums, mentionsNumber: mentions.length > 0, literals, fractions, reference, places, percentage, arithmetic: expression, direct: expression?.complete ? expression : undefined }
 }
 
 // The exact tool returns bounded rational values or signed roots of
@@ -234,7 +235,34 @@ function arithmetic(data: ReturnType<typeof material>, plan: Record<string, unkn
     if (typeof last !== 'string' || last.length > 256 || ![...last].every(c => allowedMath.includes(c))
       || !calculatePhotoExpression('(' + last + ')=(' + conversion.expression + ')')?.valid) return
   }
-  const expressions = conversion ? [conversion.expression] : proposed
+  let expressions = conversion ? [conversion.expression] : proposed
+  if (ratio && !supplied) {
+    // Some providers send both the ratio and its display conversion. Use
+    // original operands, never a textual suffix, to identify the ratio.
+    const hundreds = data.nums.filter(n => n.value.abs().eq(100)).length
+    const raw: string[] = [], extras: string[] = []
+    for (const expr of expressions) {
+      if (typeof expr !== 'string' || expr.length > 256 || ![...expr].every(c => allowedMath.includes(c))) return
+      const count = readings(expr, false).filter(n => n.value.abs().eq(100)).length
+      if (count > hundreds) extras.push(expr)
+      else raw.push(expr)
+    }
+    if (extras.length) {
+      if (!raw.length && data.nums.length === 1) raw.push(data.nums[0].literal)
+      if (!raw.length && data.percentage) {
+        // A provider may return just the display conversion. Rebuild
+        // the base only from a complete operation in the input, then
+        // verify the proposed conversion against it with exact arithmetic.
+        const base = data.arithmetic?.checked && !data.arithmetic.checked.operators.length
+          ? data.arithmetic.expression : scaledValue(data.source, data.nums)
+        if (base) raw.push(base)
+      }
+      if (extras.some(expr => !raw.some(value =>
+        calculatePhotoExpression('(' + expr + ')=(' + value + ')*100')?.valid
+        || calculatePhotoExpression('(' + expr + ')*100=(' + value + ')')?.valid))) return
+      expressions = raw
+    }
+  }
   const lines: string[] = []
   for (const [index, raw] of expressions.entries()) {
     if (typeof raw !== 'string' || raw.length > 256) return
@@ -243,13 +271,32 @@ function arithmetic(data: ReturnType<typeof material>, plan: Record<string, unkn
     const operands = readings(expression, false)
     // Do not accept a free-standing proposed answer or model-invented inputs.
     const anchored = operands.filter(n => data.literals.has(n.value.abs().toString()))
-    if (!conversion && (!anchored.length || ![...expression].some(c => '+-*/^%√×÷−²³=<>≤≥≠'.includes(c))
-      || operands.some(n => !data.literals.has(n.value.abs().toString())
-        && ![0, 1, 2, 3, 10, 60, 100, 1000, 3600].includes(n.value.abs().toNumber())))) return
+    // Converting one given value to a percentage is itself an operation.
+    const formatOnly = ratio && data.nums.length === 1 && expression === operands[0]?.literal
+      && data.nums[0].value.eq(operands[0].value)
+    if (!conversion && (!anchored.length || operands.some(n => !data.literals.has(n.value.abs().toString())
+      && ![0, 1, 2, 3, 10, 60, 100, 1000, 3600].includes(n.value.abs().toNumber())))) return
+    // Arithmetic constants are not purchase quantities. With only a
+    // unit price, bind any price change and currency conversion together.
+    const rate = data.nums.length === 1 && rateAt(data.source, data.nums[0])
+    let priceUnit = ''
+    if (rate && rate.unit === '元' && !data.arithmetic) {
+      const requested = requestedUnit(data.source, ['元', '角', '分'])
+      if (ratio || comparison || expressions.length !== 1 || requested && unit && unit !== requested) return
+      priceUnit = requested || unit || '元'
+      if (!['元', '角', '分'].includes(priceUnit)) return
+      const change = ['翻倍', '加倍'].some(word => data.source.includes(word)) ? '*2'
+        : ['减半', '折半', '对折'].some(word => data.source.includes(word)) ? '/2' : ''
+      const scale = priceUnit === '角' ? '*10' : priceUnit === '分' ? '*100' : ''
+      if (!change && !scale) return missingQuantity
+      const expected = data.nums[0].literal + change + scale
+      if (!calculatePhotoExpression('(' + expression + ')=' + expected)?.valid) return
+    }
+    if (!conversion && !formatOnly && ![...expression].some(c => '+-*/^%√×÷−²³=<>≤≥≠'.includes(c))) return
     const result = supplied ?? calculatePhotoExpression(expression)
     if (!result) return
     let display = expression.replaceAll('*', '×').replaceAll('/', '÷')
-    const label = conversion?.unit || unit || (!ratio && !result.operators.length && index === expressions.length - 1 ? requestedUnit(data.source) : '')
+    const label = conversion?.unit || priceUnit || unit || (!ratio && !result.operators.length && index === expressions.length - 1 ? requestedUnit(data.source) : '')
     const suffix = label && label !== '%' ? ' ' + label : ''
     if (result.operators.length) {
       if (result.operators.length !== 1 || ratio) return
@@ -272,9 +319,7 @@ function arithmetic(data: ReturnType<typeof material>, plan: Record<string, unkn
       const value = result.values[0]
       let printed = value, sign = ' = '
       if (places !== undefined || ratio) {
-        const scaled = expression.split(' ').join('').replaceAll('×', '*').endsWith('*100')
-        if (ratio && scaled) display += '%'
-        const num = decimal(value).times(ratio && !scaled ? 100 : 1)
+        const num = decimal(value).times(ratio ? 100 : 1)
         const p = typeof places === 'number' ? places : Math.min(8, num.dp())
         printed = num.toFixed(p, Prisma.Decimal.ROUND_HALF_UP)
         if (!num.eq(printed)) sign = ' ≈ '
@@ -286,15 +331,86 @@ function arithmetic(data: ReturnType<typeof material>, plan: Record<string, unkn
   return lines.join('\n\n')
 }
 
+// Display-only TeX commands must not hide an equality or its proposed
+// solution. Preserve all mathematical groups (including nested fractions).
+function stripMathStyling(text: string) {
+  const styles = ['\\boxed', '\\mathbf', '\\mathrm', '\\mathsf', '\\boldsymbol', '\\textbf']
+  const groups: boolean[] = []
+  let plain = ''
+  for (const c of text) {
+    if (c === '{') {
+      const head = plain.trimEnd()
+      const style = styles.find(name => head.endsWith(name))
+      groups.push(!!style)
+      if (style) { plain = head.slice(0, -style.length); continue }
+    } else if (c === '}' && groups.pop()) continue
+    plain += c
+  }
+  return plain
+}
+
+// Extract coefficients only if the entire side is a sum of first-degree
+// terms in the same variable. Never discard a constant or another power.
+function linearCoefficients(side: string, variable: string) {
+  const parts = side.replaceAll(' ', '').replaceAll('−', '-').split(variable)
+  if (parts.pop() !== '' || !parts.length) return
+  const terms: string[] = []
+  for (const part of parts) {
+    const sign = part[0] === '-' || part[0] === '+' ? part[0] : ''
+    if (terms.length && !sign) return
+    let magnitude = part.slice(sign.length)
+    if (magnitude) {
+      const product = ['\\times', '\\cdot', '×', '·', '*'].find(op => magnitude.endsWith(op))
+      if (product) magnitude = magnitude.slice(0, -product.length)
+      if (!magnitude || ![...magnitude].every(c => '0123456789.'.includes(c))) return
+    }
+    terms.push(sign + (magnitude || '1'))
+  }
+  return terms
+}
+
 // In an explanation the algebra may stay symbolic. Check each complete
 // numeric link, including the last two sides of x = 3 + 4 = 7. Never
 // evaluate a substring of a term containing a variable, such as 2x + 3.
-function verifiedNumericWork(text: string) {
+function verifiedNumericWork(text: string, equation: string) {
+  const variables = new Set([...equation].filter(c => c.toUpperCase() !== c.toLowerCase()))
+  const singleSide = variables.size === 1 && equation.split('=').some(s => ![...s].some(c => variables.has(c)))
+  // Check an explicitly stated solution by substitution, without asking
+  // the numerical engine to solve for an unknown or to prove an identity.
+  const substitution = (variable: string, value: string, relation = equation) => {
+    const typed = [...relation].map((c, i) => {
+      if (c !== variable && c !== '(') return c
+      const before = relation[i - 1]
+      const multiply = before && ('0123456789)'.includes(before) || before === variable) ? '*' : ''
+      return multiply + (c === variable ? '(' + value + ')' : c)
+    }).join('')
+    return calculatePhotoExpression(typed)?.valid
+  }
+  // A numerical expansion can be embedded entirely in a line containing
+  // a variable. Cross-check its steps at fixed inputs with the same exact
+  // calculator. This is a check for counterexamples, not symbolic proof.
+  const compact = (s: string) => s.replaceAll(' ', '').replaceAll('−', '-')
+    .replaceAll('^{2}', '^2').replaceAll('^{3}', '^3')
+  const samples = ['0', '1', '-1', '2']
+  const [unknown] = variables
+  const expansions = variables.size === 1 && !singleSide
+    && samples.every(v => substitution(unknown, v) === true) ? new Map<string, Set<string>>() : undefined
   const relations = '=<>≤≥≠≈'
-  const lines = text.replaceAll('²', '^2').replaceAll('³', '^3').normalize('NFKC')
-    .replaceAll('**', '').replaceAll('\\(', '').replaceAll('\\)', '')
+  const operators = relations + '+-*/×÷−^·⋅∙'
+  // Typography may separate two equations, but an operator still joins
+  // its operands. Keep parenthetical prose outside the preceding formula.
+  const mathSpace = (token: string, at: number, line: string) => {
+    const left = line.slice(0, at).trimEnd().at(-1)
+    const right = line.slice(at + token.length).trimStart()[0]
+    return left && (operators + '([{').includes(left) || right && (operators + ')]}').includes(right) ? ' ' : '\n'
+  }
+  const lines = stripMathStyling(text).replaceAll('²', '^2').replaceAll('³', '^3').normalize('NFKC')
+    .replaceAll('**', '').replaceAll('\\(', '$').replaceAll('\\)', '$')
+    .replaceAll('\\times', '×').replaceAll('\\cdot', '×').replaceAll('\\div', '÷')
     .replaceAll('\\[', () => '$$').replaceAll('\\]', () => '$$').replaceAll('&', ' ')
     .replaceAll('\\approx', '≈').replaceAll('<=', '≤').replaceAll('>=', '≥').replaceAll('!=', '≠')
+    .replaceAll('\\qquad', mathSpace).replaceAll('\\quad', mathSpace)
+    .replaceAll('\\,', ' ').replaceAll('\\;', ' ').replaceAll('\\!', ' ').replaceAll('\\:', ' ')
     .replaceAll('\\begin{aligned}', '\n').replaceAll('\\end{aligned}', '\n').replaceAll('\\\\', '\n').split('\n')
   // A list bullet belongs to Markdown, whereas the sign inside a display
   // belongs to the number. Line wrapping around an operator is whitespace.
@@ -307,9 +423,9 @@ function verifiedNumericWork(text: string) {
         && [...marker.slice(0, -1)].every(c => c >= '0' && c <= '9'))) line = line.slice(marker.length).trimStart()
     }
     if (line.split('$$').length % 2 === 0) display = !display
-    line = line.replaceAll('$', '').trim()
+    line = line.replaceAll('$$', '$').replaceAll('$', mathSpace).trim()
     if (!line) continue
-    const wrap = (relations + '+-*/×÷−^').includes(source.at(-1)!) || relations.includes(line[0])
+    const wrap = operators.includes(source.at(-1)!) || relations.includes(line[0])
     source += (wrap ? ' ' : '\n') + line
   }
   const scalar = (term: string) => {
@@ -334,9 +450,46 @@ function verifiedNumericWork(text: string) {
     term = term.trim()
     if (term.endsWith('.')) term = term.slice(0, -1)
     if (op && scalar(left) && scalar(term) && !calculatePhotoExpression(left + op + term)?.valid) return false
+    if (op === '=' && variables.size === 1) {
+      const [variable] = variables
+      // A bare variable can introduce a different equation or assignment.
+      // Connect only transformations of expressions in the same unknown.
+      if (expansions) {
+        const lhs = compact(left), rhs = compact(term)
+        if (lhs !== variable && rhs !== variable && lhs.includes(variable) && rhs.includes(variable)) {
+          for (const [from, to] of [[lhs, rhs], [rhs, lhs]]) {
+            if (!expansions.has(from)) expansions.set(from, new Set())
+            expansions.get(from)!.add(to)
+          }
+        }
+      }
+      const a = linearCoefficients(left, variable), b = linearCoefficients(term, variable)
+      // A given equation may hold only at its solution. Check an actual
+      // combination of like terms, not a restatement of the original problem.
+      if (a && b && (a.length > 1) !== (b.length > 1)
+        && ![left + '=' + term, term + '=' + left].some(s => s.replaceAll(' ', '') === equation)
+        && !calculatePhotoExpression(a.join('') + '=' + b.join(''))?.valid) return false
+    }
+    if (op === '=' && singleSide) {
+      if (variables.has(left) && scalar(term) && !substitution(left, term)) return false
+      if (variables.has(term) && scalar(left) && !substitution(term, left)) return false
+    }
     left = relation ? term : ''
     op = relation ? c : ''
     term = ''
+  }
+  if (expansions) {
+    // Either end of a chain can be the original expression. Visit each
+    // newly verified step as well, even if it appeared earlier in the text.
+    const linked = new Set(compact(equation).split('='))
+    for (const from of linked) {
+      for (const to of expansions.get(from) ?? []) {
+        if (linked.has(to)) continue
+        const results = samples.map(v => substitution(unknown, v, from + '=' + to))
+        if (results.includes(false)) return false
+        if (results.every(ok => ok === true)) linked.add(to)
+      }
+    }
   }
   return true
 }
@@ -392,7 +545,8 @@ export function coachCalculator(question: string, previous?: string, cited = fal
   // is not evidence of a calculation. The tool is offered for prose too.
   const digits = current.nums.filter(n => !n.han).length
   const numeric = digits > 0 || new Set(current.nums.filter(n => n.value.abs().gt(2)).map(n => n.value.toString())).size > 1
-  const symbolic = !current.direct && !current.rows.length && symbolicRelation(current.source)
+  const equation = !current.direct && !current.rows.length ? symbolicRelation(current.source) : undefined
+  const symbolic = !!equation
   const contextOnly = symbolic || (!current.direct && !current.rows.length && current.reference && !current.nums.length)
   // A number in a new problem is an operand, even if it happens to be the
   // learner's previous answer. Only a reference can bind it to the old work.
@@ -544,13 +698,15 @@ export function coachCalculator(question: string, previous?: string, cited = fal
     const index = text.indexOf(marker)
     if (index >= 0) return render(text.slice(index + marker.length))
     if (!text.trim()) return text
-    if (!hold) return text
+    // The student may ask for a worked example without giving any data.
+    // Verify every numeric equality the coach introduces in the lesson.
+    if (!hold) return verifiedNumericWork(text, '') ? text : unavailable
     if (hidden) {
       if (policy === 'blank' || readings(text).some(n => (!n.han || n.value.abs().gt(1))
         && !current.literals.has(n.value.abs().toString())) || [...text].some(c => '=＝<>≤≥≈'.includes(c))) return hiddenReply
       return text
     }
-    if (symbolic) return verifiedNumericWork(text) ? text : unavailable
+    if (symbolic) return verifiedNumericWork(text, equation) ? text : unavailable
     if (current.direct?.undefinedDivision) return undefinedDivision
     if (priorExpression) return render(JSON.stringify({ previous: true, expressions: [priorExpression] }))
     // The source owner validates page locators and citation ids. Neither is
@@ -607,6 +763,14 @@ export function coachCalculator(question: string, previous?: string, cited = fal
     }
     if (terminal || (fraction && !literalFraction)) return unavailable
     if (((required || quantities) && valueClaim) || (numbers.length >= 2 && relation)) {
+      // A clarification may be followed by an unchecked formula. Keep
+      // the request for the quantity, never the proposed numeric suffix.
+      const questionEnd = text.indexOf('?')
+      if (single && questionEnd > 0 && numbers[0]?.start > questionEnd
+        && numbers.every(n => n.value.eq(single.value))) {
+        const rate = rateAt(current.source, single)
+        if (rate && rate.unit === '元') return missingQuantity
+      }
       // A free explanation can include a conversion or a worked example.
       // Rebuild both the meaning and the value from the original fraction.
       if (literalFraction) {
@@ -621,36 +785,36 @@ export function coachCalculator(question: string, previous?: string, cited = fal
   }
   return {
     name: 'calculate' as const, description: hidden ? '本轮只提供提示或未作答练习，不提供计算结果。'
-      : symbolic ? '请正常讲解代数式。计算具体的数值时把运算写成单独、完整的纯数值等式，供计算工具核对。' : select + groups, parameters, render,
+      : symbolic ? '请正常讲解代数式。计算具体的数值、合并同类项的系数时分别写出单独、完整的纯数值等式。“解方程”是明确要求完整解答。本轮允许且学生没有要求带练、提示或自己尝试时，一次给出解、解题过程和验算，不反问学生或留空。用不含字母的等式代入验算，供计算工具核对。' : select + groups, parameters, render,
     guidance: plain + groups + finalCheck, jsonGuidance: jsonGuidance + groups,
     // A reference to a past exercise is not a request to solve it again.
-    calculationOnly: canCalculate && currentOperation ? calculationOnly + groups : undefined,
+    calculationOnly: canCalculate && (currentOperation || current.percentage && numeric) ? calculationOnly + groups : undefined,
     required, hold, hidden, terminal, canCalculate, checkText,
     filter() {
-      let buffer = '', pass = false, published = 0
+      let buffer = '', published = 0
       // A cited lesson may ask for an example. Stream its prose, but keep
       // the complete text for validation, including split citation ids.
-      let prose = cited && single?.han && narrative && !required && !historical && !hidden
+      let prose = !hold || (cited && single?.han && narrative && !required && !historical && !hidden)
       return (delta: string, final = false) => {
-        if (pass) return delta
         buffer += delta
         if (final) {
           const checked = checkText(buffer)
           return checked === buffer ? buffer.slice(published) : checked
         }
         if (marker.startsWith(buffer.trimStart()) || buffer.trimStart().startsWith(marker)) return ''
-        if (hold) {
-          if (!prose) return ''
-          if (readings(delta).length || [...delta].some(c => '@=＝<>≤≥≈'.includes(c))) {
+        if (!prose) return ''
+        const normalized = delta.normalize('NFKC')
+        if ([...normalized].some(c => '@=<>≤≥≈≠'.includes(c)) || readings(normalized, hold).length) {
+          // A complete sentence may contain a coefficient such as 2ab.
+          // Release it only after checking it in the accumulated context.
+          if (hold || !'。！？'.includes(delta.trimEnd().at(-1)!) || delta.includes('@') || checkText(buffer) !== buffer) {
             prose = false
             return ''
           }
-          const ready = buffer.slice(published)
-          published = buffer.length
-          return ready
         }
-        pass = true
-        return buffer
+        const ready = buffer.slice(published)
+        published = buffer.length
+        return ready
       }
     },
   }
