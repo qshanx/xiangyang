@@ -1,3 +1,4 @@
+import { stickImage, stickProblem, stickSolution } from './fixtures/photo-calculation'
 import { incorrectPhotoMileageMap, photoMileageStem } from './fixtures/photo-mileage-learning-map'
 import 'reflect-metadata'
 import { englishPhotoChoices, liveIntervalMistake, liveIntervalStem } from './fixtures/photo-practice-first-answer'
@@ -622,8 +623,20 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
     { provide: STUDENT_WRONG_QUESTION_LEGACY_MASTERY, useValue: new PrismaStudentWrongQuestionLegacyMastery(createPrismaLegacyMasteryStore(prisma)) },
     { provide: APP_GUARD, useClass: JwtAuthGuard }, { provide: APP_GUARD, useClass: ActiveRoleGuard }, { provide: APP_INTERCEPTOR, useClass: TransformInterceptor },
   ] }) class FixtureModule {}
+  let mapFrames: string[] | undefined
+  let mapFinished: Promise<void> | undefined
   const app = await NestFactory.create(FixtureModule, { logger: ['error'] })
   app.use((req: any, res: any, next: () => void) => {
+    if (mapFrames && req.method === 'POST' && /\/coaching\/(?:map|action)\/stream$/.test(req.url)) {
+      // Chrome may discard the response body after the reader cancels on an SSE error.
+      const frames = mapFrames, write = res.write
+      // The browser renders the verified delta before the database commit and done frame.
+      mapFinished = new Promise<void>(resolve => res.once('close', () => resolve()))
+      res.write = function (chunk: string, ...args: unknown[]) {
+        frames.push(String(chunk))
+        return write.call(this, chunk, ...args)
+      }
+    }
     if (measureFirst() && req.method === 'GET' && /\/photo-study\/batches\/[^/?]+$/.test(req.url)) {
       trace.reads = (trace.reads || 0) + 1
       if (readDelay) setTimeout(next, readDelay)
@@ -1059,6 +1072,184 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
 
     crossPage = false
     await page.setViewport({ width: 1440, height: 900, isMobile: false, hasTouch: false })
+    await t.test('#1591 desktop photo rejects contradictory calculations before display, retries in place and reopens the same map', async t => {
+      const out = process.env.PHOTO_CROSS_PAGE_OUT && join(process.env.PHOTO_CROSS_PAGE_OUT, '1591')
+      if (out) await mkdir(out, { recursive: true })
+      const png = join(temporary, 'triangle.png')
+      await sharp(Buffer.from(stickImage)).png().toFile(png)
+      const item = { ...clozeCandidate('sticks', '1', stickProblem), printedStemVisible: true, hasVisualMaterial: true,
+        card: { title: stickProblem, type: 'short_answer', subject: '数学', options: [], userAnswer: '' } }
+      const drafts = [
+        '第一问，3+4=7，不能围成三角形。第二问，3+4=6，依然不能围成三角形。',
+        '第一问，3+4=7，不能围成三角形。第二问，3+4=7>6，依然不能围成三角形。',
+        stickSolution,
+      ]
+      let attempts = 0
+      const turns = [
+        { ask: '回到原题，把第一根改成5厘米呢？', proof: '4+5=9>7', reply: '第一根改成5厘米后，4+5=9>7，可以围成三角形。' },
+        { ask: '再把第二根改成6厘米呢？', proof: '5+6=11>7', reply: '保留第一根5厘米，第二根改成6厘米后，5+6=11>7，可以围成三角形。' },
+        { ask: '回到原题，同时把第一根改成2厘米，第二根改成6厘米呢？', proof: '2+6=8>7', reply: '同时改两根后，2+6=8>7，可以围成三角形。' },
+      ]
+      const discussions: string[] = []
+      const tools: string[] = []
+      const calls: string[] = []
+      learningLoopModel = body => {
+        calls.push(body.tools?.[0]?.function?.name ?? (body.stream ? 'stream' : 'complete'))
+        if (body.tools?.some((tool: any) => tool.function.name === 'propose_page_questions')) {
+          return photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { tool_calls: [
+            { index: 0, id: 'stick-proposal', type: 'function', function: { name: 'propose_page_questions', arguments: JSON.stringify({ questions: [item] }) } },
+          ] }, finish_reason: 'tool_calls' }] }])
+        }
+        if (body.tools?.some((tool: any) => tool.function.name === 'confirm_page_question_stems')) return sendStemProof(body, [item])
+        if (!body.messages[0].content.includes('三边核算')) return undefined
+        const instruction = body.messages[0].content
+        const turn = turns.filter(item => body.messages.some((m: any) => m.role === 'user' && m.content === item.ask)).at(-1)
+        if (turn) {
+          assert.ok(instruction.includes('"' + turn.proof + '"'), turn.proof)
+          discussions.push(turn.proof)
+          if (!body.stream) {
+            assert.match(body.messages.at(-1).content, /计算工具复核未通过/)
+            return Response.json({ choices: [{ message: { content: turn.reply }, finish_reason: 'stop' }] })
+          }
+          const content = turn === turns[1] ? '现在的比较是3+6=9>7。'
+            : turn === turns[2] ? '2+4=6<7，所以不能围成三角形。' : turn.reply
+          return photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { content }, finish_reason: 'stop' }] }])
+        }
+        assert.ok(body.messages[1].content.some((c: any) => c.type === 'image_url'))
+        assert.ok(body.messages[1].content.some((c: any) => c.type === 'text' && JSON.parse(c.text).question.title === stickProblem))
+        for (const sum of ['3+4=7', '3+7=10>4', '4+7=11>3', '3+4=7>6', '3+6=9>4', '4+6=10>3']) {
+          assert.ok(instruction.includes('"' + sum + '"'), sum)
+        }
+        tools.push(instruction.slice(instruction.indexOf('三边核算')))
+        const content = drafts[attempts++]
+        assert.ok(content)
+        if (!body.stream) {
+          assert.match(body.messages.at(-1).content, /计算工具复核未通过/)
+          return Response.json({ choices: [{ message: { content }, finish_reason: 'stop' }] })
+        }
+        return photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { content }, finish_reason: 'stop' }] }])
+      }
+      const click = async (selector: string) => (await page.waitForSelector(selector, { visible: true })).click()
+      const shot = async (name: string) => {
+        if (!out) return
+        await page.evaluate(() => document.fonts.ready.then(() => true))
+        await page.screenshot({ path: join(out, name + '.png') })
+        if (recording) await new Promise(resolve => setTimeout(resolve, 1050))
+      }
+      const originalVisible = () => page.waitForFunction(() => (document.querySelector('.question-content .original-image img') as HTMLImageElement)?.naturalWidth > 0)
+      const learned = () => page.waitForFunction(() => document.querySelector('.learning-map .rich-copy')?.textContent?.includes('可以围成三角形'))
+      let recording
+      try {
+        await page.goto(base + '/student/wrong-book?book=list&status=all', { waitUntil: 'domcontentloaded' })
+        await page.waitForSelector('.capture-action:not(:disabled)')
+        if (out) recording = await page.screencast({ path: join(out, 'desktop.webm'), fps: 12, overwrite: true })
+        await shot('entry')
+        await click('.capture-action:not(:disabled)')
+        await click('.capture-intent button:first-child[aria-pressed=true]')
+        const upload = await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')
+        await shot('upload')
+        await upload.uploadFile(png)
+        const start = '.desktop-record .start-learning:not(:disabled)'
+        await page.waitForSelector(start)
+        const batch = new URL(page.url()).searchParams.get('batch')
+        assert.ok(batch)
+        const batchPath = 'photo-study/batches/' + batch
+        const [{ id, card }] = (await call(batchPath)).candidates
+        assert.equal(card.title, stickProblem)
+        await shot('recognized')
+        mapFrames = []
+        await click(start)
+        await page.waitForFunction(() => document.querySelector('.photo-session-coach .error')?.textContent?.includes('重试'))
+        const session = new URL(page.url()).pathname.split('/').at(-1)
+        const path = 'photo-study/sessions/' + session + '/coaching'
+        await mapFinished
+        const first = mapFrames.join('')
+        assert.match(first, /event: error/)
+        assert.doesNotMatch(first, /event: (delta|done|answer_preview)|3\+4=6|依然不能/)
+        assert.equal(attempts, 2)
+        const rejected = await call(path)
+        assert.equal(rejected.learningMap, undefined)
+        assert.equal(rejected.phase, 'guide')
+        assert.equal(rejected.question.hasSourceImage, true)
+        assert.doesNotMatch(JSON.stringify(rejected), /3\+4=6|依然不能/)
+        await originalVisible()
+        await shot('retry')
+        mapFrames = []
+        await click('.learning-map > button')
+        await learned()
+        await mapFinished
+        const second = mapFrames.join('')
+        assert.match(second, /event: done/)
+        assert.doesNotMatch(second, /3\+4=6|依然不能/)
+        const saved = await call(path)
+        assert.equal(saved.learningMap.content, stickSolution)
+        assert.equal(saved.phase, rejected.phase)
+        assert.equal(saved.question.title, rejected.question.title)
+        assert.deepEqual(saved.messages.slice(0, rejected.messages.length), rejected.messages)
+        await shot('verified')
+        await page.reload({ waitUntil: 'domcontentloaded' })
+        await learned()
+        await originalVisible()
+        assert.deepEqual((await call(path)).learningMap, saved.learningMap)
+        await shot('refresh')
+        await click('.coach-back[aria-label="返回本次上传"]')
+        await page.waitForSelector(start)
+        assert.equal(new URL(page.url()).searchParams.get('batch'), batch)
+        await click(start)
+        await learned()
+        await originalVisible()
+        assert.equal(new URL(page.url()).pathname.split('/').at(-1), session)
+        const reopened = await call(path)
+        assert.deepEqual(reopened.learningMap, saved.learningMap)
+        assert.deepEqual(reopened.messages, saved.messages)
+        assert.equal(reopened.phase, saved.phase)
+        assert.equal((await call(batchPath)).candidates.length, 1)
+        assert.equal(await prisma.photoStudySession.count({ where: { candidateId: id, userId: user.id } }), 1)
+        assert.equal(attempts, 3)
+        await shot('reopen')
+        for (const [index, turn] of turns.entries()) {
+          const input = '.photo-session-coach textarea[aria-label="给教练的消息"]:not([readonly])'
+          await page.waitForSelector(input, { visible: true })
+          await page.type(input, turn.ask)
+          mapFrames = []
+          await click('.photo-session-coach .input-row button[type="submit"]:not(:disabled)')
+          const visible = () => page.waitForFunction((reply: string) => {
+            const row = [...document.querySelectorAll('.conversation .message.assistant .rich-copy')]
+              .find(node => node.textContent?.includes(reply))
+            const panel = row?.closest('.conversation')
+            if (!row || !panel) return false
+            row.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+            const box = row.getBoundingClientRect(), view = panel.getBoundingClientRect()
+            return box.height > 0 && box.top >= Math.max(view.top, 0) - 1 && box.bottom <= Math.min(view.bottom, innerHeight) + 1
+          }, {}, turn.reply)
+          await visible()
+          await mapFinished
+          assert.match(mapFrames.join(''), /event: done/)
+          assert.doesNotMatch(mapFrames.join(''), /3\+6=9>7|2\+4=6<7/)
+          const changed = await call(path)
+          assert.deepEqual(changed.messages.slice(-2).map((m: any) => m.content), [turn.ask, turn.reply])
+          assert.deepEqual(changed.learningMap, saved.learningMap)
+          await page.reload({ waitUntil: 'domcontentloaded' })
+          await visible()
+          assert.deepEqual((await call(path)).messages, changed.messages)
+          await shot('change-' + (index + 1))
+        }
+        assert.deepEqual(discussions, ['4+5=9>7', '5+6=11>7', '5+6=11>7', '2+6=8>7', '2+6=8>7'])
+        t.diagnostic('1591 simultaneous changes: 2+4=6<7 withheld, 2+6=8>7 persisted after refresh')
+        t.diagnostic('1591 same-session changes after reload: 4+5=9>7 then 5+6=11>7; stale 3+6=9>7 withheld before display and save')
+        if (out) await writeFile(join(out, 'checked.json'), JSON.stringify({ tools, attempts, discussions, first: 'no body, no map', saved: saved.learningMap.content, sameSession: true, copies: 1 }))
+        t.diagnostic('tool 3+4=7, 3+4=7>6 · rejected two drafts without publishing · retry saved once · refresh and re-entry kept the original and session')
+      } catch (error) {
+        t.diagnostic('1591 fixture requests ' + calls.join(', '))
+        await shot('failure')
+        throw error
+      } finally {
+        learningLoopModel = undefined
+        mapFrames = undefined
+        await recording?.stop()
+      }
+    })
+
     await t.test('#1332 desktop photo maps the shared table and completes the first signed-mileage variant', async () => {
       sample = 'mileage-learning-map'
       await page.goto(base + '/student/photo-study?mode=teacher', { waitUntil: 'domcontentloaded' })
