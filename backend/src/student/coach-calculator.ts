@@ -1,0 +1,419 @@
+import { Prisma } from '@prisma/client'
+import { consistentUnit, inputLabel, readings, seriesIn, type Reading } from './coach-calculation-input'
+import { calculateStatistics, metrics } from './coach-measurement-comparison'
+import { calculatePhotoExpression } from './photo-study/photo-calculator'
+
+const unavailable = '这一步还没能核实。请把要计算的原始数据、算式和单位写完整，我再帮你核算。'
+const operation = '凡要得出、比较或核对数值（包括应用题、中文数字、换算、统计表和追问），必须调用 calculate。只列原始算式或原始数列，不口算，不填结果，不再用文字改写。不能核实就指出缺少什么。只提示、留给学生计算、出练习及概念解释不提前作答。'
+const sideOperation = '若已给两边，询问第三边能否等于、大于或小于某个数，或者三条边能否围成三角形，只选 triangleSide。严格照抄前两边 sides 和第三个数 target，不要写入判断或关系符。由工具计算严格范围和判断，不能只求和。'
+const select = operation + sideOperation + ' 需要计算时只能选择 calculate，禁止在普通文字里给计算结果或先写正文。'
+  + '核对等式时原样传入等式。比较大小必须传 compare 的两个式子，禁止只求差。有单位必须填结果单位 unit，包括元、平方厘米等。无单位请省略 unit。求百分比传比值和 percent:true。'
+  + '统计只传 series 和 columns，不传 expressions。列全每组。逐项核对原题的排版要求并在参数中填写 table(表格)、title(指定的二级标题)、unit、places、findings(两条发现)、formula(平均值公式)，不能省略。'
+const schema = {
+  type: 'object', additionalProperties: false, properties: {
+    triangleSide: {
+      type: 'object', description: '三角形第三边可行性，按原题顺序提供已知两边、第三个数。',
+      additionalProperties: false, required: ['sides', 'target'], properties: {
+        sides: { type: 'array', minItems: 2, maxItems: 2, items: { type: 'number' } },
+        target: { type: 'number' },
+      },
+    },
+    compare: { type: 'array', minItems: 2, maxItems: 2, items: { type: 'string' }, description: '求大小关系时依次传左右两个原始算式，如 ["2/3","5/7"]，工具计算并写出大小关系。' },
+    expressions: { type: 'array', items: { type: 'string' }, description: '逐步列数字算式。用原数、括号、+ - * / ^ sqrt() %，不要等号或答案。比较用原始关系式。后一步展开列式，不引用心算的中间值。' },
+    series: { type: 'array', description: '统计计算按题面顺序传所有原始组和读数。', items: {
+      type: 'object', required: ['values'], properties: {
+        name: { type: 'string', description: '照抄原组名，单组可省' },
+        values: { type: 'array', items: { type: 'number' } },
+      },
+    } },
+    columns: { type: 'array', description: '只列所求统计项，顺序同题目。mean 平均值，median 中位数，range 极差，variance 总体方差。', items: { type: 'string', enum: metrics } },
+    blanks: { type: 'array', description: '留给学生自算的统计列，不能给出答案', items: { type: 'string', enum: metrics } },
+    table: { type: 'boolean', description: '要列出表格时必须填 true' }, title: { type: 'string', description: '仅指定的标题原文' },
+    unit: { type: 'string', description: '题目要求的结果单位，无单位请省略' },
+    places: { type: 'integer', minimum: 0, maximum: 8, description: '要求保留几位小数' },
+    percent: { type: 'boolean', description: '输出百分比，算式用比值不乘100' },
+    formula: { type: 'boolean', description: '附平均值公式' }, findings: { type: 'boolean', description: '附两条编号发现或比较结论' },
+    betweenFirst: { type: 'boolean' }, fullBorder: { type: 'boolean' }, striped: { type: 'boolean', description: '采用斑马纹表格' },
+    original: { type: 'boolean', description: '错题教练仅在核算原题时传 true。只依据原题题干，不用旧作答或参考答案作运算数。' },
+    previous: { type: 'boolean', description: '仅明确追问上一题时，沿用上一问的原始数据' },
+  },
+}
+const switchFields = ['percent', 'table', 'formula', 'findings', 'betweenFirst', 'fullBorder', 'striped', 'previous', 'original']
+const allowedMath = '0123456789.+-*/^%()[]√×÷−²³=<>!≤≥≠≈ '
+const marker = '@calculate'
+const protocol = [
+  sideOperation + '例如已知 8、12，问第三边能否大于 15，只能提交 {"triangleSide":{"sides":[8,12],"target":15}}，所有参数都放在 triangleSide 内。',
+  '只要本轮要计算、比较或核实数字，就只提交计算参数，禁止自己写结果、发现或讲解。列算式使用原数和符号，不填心算结果或中间值。',
+  '四则示例 {"expressions":["(12+8)/5"],"unit":"元"}。比较大小用 {"compare":["2/3","5/8"]}。核对等式传原式。输出百分比只传比值算式和 percent:true。',
+  '统计示例 {"series":[{"name":"某组","values":[2,4,5]}],"columns":["min","max","mean","median"],"places":2,"unit":"米","table":true,"title":"指定标题原文","findings":true,"formula":true}。',
+  '按题面照抄每个组名与原始读数，columns 按顺序只选所求统计项 ' + metrics.join(',') + '。table 表格，title 只在用户指定二级标题时照抄原文，未指定就省略，findings 两条发现，formula 平均值公式，fullBorder 全边框，blanks 留空列名数组。各开关只填布尔值，绝不写结论。沿用上一问的原数传 previous:true，引用错题原题传 original:true，不用学生旧答或参考答案代替题干。',
+].join('\n')
+const plain = protocol + '\n需要计算时整条回复只能是 @calculate 紧跟一个 JSON 计算参数对象，严禁 Markdown 围栏和任何正文。其他情况照常教学。'
+const finalCheck = '\n【提交前核对】只要需要计算，回复的第一个字符必须是 @，严格使用 @calculate{...}。例如求单价乘数量只能回答 @calculate{"expressions":["2.5*8"],"unit":"元"}，比较两个分数只能回答 @calculate{"compare":["1/3","2/5"]}。不可先解答，不得省略工具。'
+const jsonGuidance = protocol + '\n只允许两种 JSON 格式。计算时必须输出 {"calculation":{计算参数}}，例如 {"calculation":{"expressions":["18+4"]}}。严禁把数字答案写进 reply。只有不需要计算的正常对话才输出 {"reply":"正文"}。'
+
+// A self-contained expression in the question is stronger evidence than a
+// proposed transcription. Only consume a complete run of mathematical tokens.
+function sourceCalculation(source: string, nums: Reading[]) {
+  // Skip introductory Chinese prose before a parenthesized expression.
+  // Never start part-way through an earlier arithmetic run.
+  const first = nums.findIndex(n => !n.han)
+  if (first > 0) {
+    const prefix = source.slice(0, nums[first].start).trimEnd()
+    const before = prefix.slice(0, -1).trimEnd()
+    if ('(['.includes(prefix.at(-1)!) && before && !'+-*/×÷^√加减乘除以'.includes(before.at(-1)!)) nums = nums.slice(first)
+  }
+  if (!nums.length) return
+  let start = nums[0].start, end = nums.at(-1)!.end
+  while (start) {
+    if ('(√[-+−负 '.includes(source[start - 1])) start--
+    else if (source.slice(start - 4, start) === 'sqrt') start -= 4
+    else if (source.slice(start - 2, start) === '根号') start -= 2
+    else break
+  }
+  while (end < source.length && ')]%²³ '.includes(source[end])) end++
+  // Never turn a partial function, power, or variable into a different
+  // constant expression. Let the structured tool handle it instead.
+  const prefix = source[start - 1] || ''
+  if (prefix && ('^*/×÷'.includes(prefix) || prefix.toLowerCase() !== prefix.toUpperCase())) return
+  const power = source.startsWith('的平方', end) ? '^2' : source.startsWith('的立方', end) ? '^3' : ''
+  let input = source.slice(start, end)
+  // A single spoken fraction is a value, not a request to turn it into
+  // a decimal. The tool remains available if a conversion is requested.
+  if (nums.length === 2 && source.slice(nums[0].end, nums[1].start).trim() === '分之'
+    && !power && !input.includes('根号') && !input.includes('√') && !input.includes('sqrt')) return
+  for (let i = nums.length - 1; i >= 0; i--) {
+    const item = nums[i], before = nums[i - 1]
+    if (before && source.slice(before.end, item.start).trim() === '分之') {
+      // The denominator is spoken first. A sign belongs outside the whole
+      // fraction, including a binary + or - attached to its denominator.
+      const sign = '+-'.includes(before.literal[0]) ? before.literal[0] : ''
+      const denominator = before.literal.slice(sign.length)
+      input = input.slice(0, before.start - start) + sign + '(' + item.literal + '/' + denominator + ')' + input.slice(item.end - start)
+      i--
+    } else if (item.han) input = input.slice(0, item.start - start) + item.literal + input.slice(item.end - start)
+  }
+  const expression = input.trim().replaceAll('加上', '+').replaceAll('加', '+').replaceAll('减去', '-').replaceAll('减', '-')
+    .replaceAll('乘以', '*').replaceAll('除以', '/').replaceAll('乘', '*').replaceAll('等于', '=')
+    .replaceAll('负', '-').replaceAll('−', '-').replaceAll('sqrt', '√').replaceAll('根号', '√') + power
+  if (nums.length < 2 && !power && !expression.includes('√')) return
+  if (![...expression].some(c => '+-*/^%√×÷−²³=<>≤≥≠'.includes(c))) return
+  if (expression.length > 256 || ![...expression].every(c => allowedMath.includes(c))) return
+  const checked = calculatePhotoExpression(expression)
+  if (checked) return { expression, checked }
+  const parts = expression.replaceAll('÷', '/').split('/')
+  if (parts.length === 2 && calculatePhotoExpression(parts[0]) && calculatePhotoExpression(parts[1])?.values[0] === '0') {
+    return { expression, undefinedDivision: true }
+  }
+}
+
+function material(text: string) {
+  const source = text.replaceAll('²', '^2').replaceAll('³', '^3').normalize('NFKC').trim()
+  // The 一 in a verb complement (算一下, 算一算) is not an operand.
+  // Use a single token stream for expressions, comparisons and tool arguments.
+  const nums = readings(source).filter(n => !n.han || n.literal !== '1'
+    || (source[n.end] !== '下' && !(source[n.start - 1] && source[n.start - 1] === source[n.end]
+      && !'+-*/加减乘除'.includes(source[n.end]))))
+  const rows = seriesIn(source, nums)
+  const literals = new Set(nums.map(n => n.value.abs().toString()))
+  for (const n of nums) {
+    if (source[n.end] === '折') literals.add(n.value.div(10).toString())
+    if (source[n.end] === '%') literals.add(n.value.div(100).toString())
+  }
+  // Rebind two simple fractions only when they account for both entire
+  // expressions. In particular, never replace 1/2+1 by its 1/2 prefix.
+  const fractions: string[] = []
+  if (nums.length === 4) {
+    for (const i of [0, 2]) {
+      const n = nums[i], d = nums[i + 1]
+      if (source.slice(n.end, d.start).trim() !== '/') break
+      const part = sourceCalculation(source, [n, d])
+      const written = n.literal + '/' + d.literal
+      if (part?.expression.replaceAll(' ', '') !== written || !part.checked) break
+      fractions.push(written)
+    }
+  }
+  return { source, rows, nums, literals, fractions, direct: sourceCalculation(source, nums) }
+}
+
+function decimal(value: string) {
+  const [n, d] = value.split('/')
+  return d ? new Prisma.Decimal(n).div(d) : new Prisma.Decimal(n)
+}
+
+// The model selects the question being asked, never the bounds or verdict.
+function triangleSide(data: ReturnType<typeof material>, request: unknown, unit: unknown = '') {
+  if (!request || typeof request !== 'object' || Object.keys(request).length !== 2) return
+  const { sides, target } = request as Record<string, unknown>
+  if (!Array.isArray(sides) || sides.length !== 2) return
+  const lengths = data.nums.filter(n => !n.han)
+  if (lengths.length !== 3 || [...sides, target].some((n, i) => typeof n !== 'number' || !lengths[i].value.eq(n))
+    || !inputLabel(unit, data.source, 8)
+    || !consistentUnit(data.source, lengths.map(n => [n]), unit)
+    || lengths.some(n => !n.value.isPositive() || n.value.isZero() || n.value.gte(1e10) || n.value.dp() > 8)) return
+  const [a, b, limit] = lengths.map(n => n.value)
+  const low = calculatePhotoExpression(Prisma.Decimal.max(a, b) + '-' + Prisma.Decimal.min(a, b))
+  const high = calculatePhotoExpression(a + '+' + b)
+  if (!low || !high) return
+  const lower = low.values[0], upper = high.values[0]
+  // State the entire feasible relation, independent of how the model
+  // interpreted the learner's comparison or phrased the yes/no question.
+  const straight = limit.eq(lower) || limit.eq(upper)
+  const conclusion = limit.gte(upper) ? '第三边一定小于 ' + limit + '，不可以等于或大于 ' + limit
+    : limit.lte(lower) ? '第三边一定大于 ' + limit + '，不可以等于或小于 ' + limit
+    : '第三边可以取 ' + limit + '，在允许范围内也可以比它大或小'
+  return '**' + conclusion + '。**三角形的第三边要大于另外两边之差的绝对值，小于它们的和。'
+    + '\n\n|' + a + ' − ' + b + '| = ' + lower + '，' + a + ' + ' + b + ' = ' + upper + '。'
+    + '\n\n所以 **' + lower + ' < 第三边 < ' + upper + '**' + (unit ? '（' + unit + '）' : '') + '。'
+    + (straight ? '取 ' + limit + ' 时三个顶点共线，不能围成三角形。' : '')
+}
+
+function arithmetic(data: ReturnType<typeof material>, plan: Record<string, unknown>) {
+  const { compare, places, percent, unit = '' } = plan
+  if (compare && (!Array.isArray(compare) || compare.length !== 2 || compare.some(value => typeof value !== 'string'
+    || [...value].some(char => '=<>≤≥≠≈'.includes(char))))) return
+  const supplied = data.direct?.checked
+  // Bind both halves of a written fraction. Checking only that individual
+  // digits occur in the question would silently allow dropping a denominator.
+  const comparison = supplied?.operators.length ? undefined
+    : compare && data.fractions.length === 2 ? data.fractions : compare
+  const expressions = supplied && data.direct ? [data.direct.expression]
+    : Array.isArray(comparison) ? [comparison.join('=')] : plan.expressions
+  const ratio = percent || unit === '%'
+  if (!Array.isArray(expressions) || !expressions.length || expressions.length > 12
+    || (unit !== '%' && !inputLabel(unit, data.source, 8)) || !data.nums.length) return
+  const lines: string[] = []
+  for (const raw of expressions) {
+    if (typeof raw !== 'string' || raw.length > 256) return
+    const expression = raw.replaceAll('sqrt', '√').trim()
+    if (![...expression].every(c => allowedMath.includes(c))) return
+    const operands = readings(expression, false)
+    // Do not accept a free-standing proposed answer or model-invented inputs.
+    const anchored = operands.filter(n => data.literals.has(n.value.abs().toString()))
+    if (!anchored.length || ![...expression].some(c => '+-*/^%√×÷−²³=<>≤≥≠'.includes(c))
+      || operands.some(n => !data.literals.has(n.value.abs().toString())
+        && ![0, 1, 2, 3, 10, 60, 100, 1000, 3600].includes(n.value.abs().toNumber()))) return
+    const result = supplied ?? calculatePhotoExpression(expression)
+    if (!result) return
+    let display = expression.replaceAll('*', '×').replaceAll('/', '÷')
+    const suffix = unit && unit !== '%' ? ' ' + unit : ''
+    if (result.operators.length) {
+      if (result.operators.length !== 1 || ratio) return
+      const [a, b] = result.values
+      const less = calculatePhotoExpression('(' + a + ')<(' + b + ')')
+      if (!less) return
+      const relation = less.valid ? '<' : a === b ? '=' : '>'
+      const sides = Array.isArray(comparison) ? comparison : [a, b]
+      const split = Array.from(display).findIndex(c => '=<>!≤≥≠≈'.includes(c))
+      const left = display.slice(0, split).trim()
+      if (supplied && left !== a) lines.push(left + ' = **' + a + '**')
+      if (Array.isArray(comparison)) {
+        for (const [i, side] of comparison.entries()) {
+          if (side !== result.values[i]) lines.push(side.replaceAll('*', '×') + ' = **' + result.values[i] + '**')
+        }
+      }
+      lines.push('核算得 **' + sides.join(' ' + relation + ' ').replaceAll('*', '×') + '**' + suffix
+        + (comparison ? '。' : '，原式' + (result.valid ? '成立' : '不成立') + '。'))
+    } else {
+      const value = result.values[0]
+      let printed = value, sign = ' = '
+      if (places !== undefined || ratio) {
+        const scaled = expression.split(' ').join('').replaceAll('×', '*').endsWith('*100')
+        if (ratio && scaled) display += '%'
+        const num = decimal(value).times(ratio && !scaled ? 100 : 1)
+        const p = typeof places === 'number' ? places : Math.min(8, num.dp())
+        printed = num.toFixed(p, Prisma.Decimal.ROUND_HALF_UP)
+        if (!num.eq(printed)) sign = ' ≈ '
+        if (ratio) printed += '%'
+      }
+      lines.push(display + sign + '**' + printed + '**' + suffix)
+    }
+  }
+  return lines.join('\n\n')
+}
+
+// This is a disclosure constraint, separate from recognizing arithmetic.
+// Even a well-formed calculation must not fill in a learner's exercise.
+function answerPolicy(question: string) {
+  const compact = question.split(' ').join('')
+  const blank = ['留空', '待填', '挖空', '填空练习'].some(word => compact.includes(word))
+  const hidden = ['别', '不要', '不用', '无需', '不能', '不公布', '不说'].some(word => {
+    const at = compact.indexOf(word)
+    return at >= 0 && ['答案', '结果', '得数'].some(term => compact.slice(at, at + 13).includes(term))
+  }) || ['让我自己算', '先让我算', '我想自己算', '只列式', '只讲方法'].some(word => compact.includes(word))
+  return blank ? 'blank' : hidden ? 'hint' : 'answer'
+}
+
+// The two transports share one tool. Provider arguments describe operations,
+// not text to show. The tool owns the final answer, including all comparisons.
+export function coachCalculator(question: string, previous?: string, cited = false,
+  original?: { title?: string; studentOriginalAnswer?: string | null }) {
+  const current = material(question)
+  const policy = answerPolicy(question)
+  const worksheet = policy === 'blank' && current.rows.length > 0
+  const hidden = policy !== 'answer' && !worksheet
+  const blankExpression = policy === 'blank' && !worksheet
+    ? current.direct ?? sourceCalculation(current.source, current.nums.filter(n => !n.han)) : undefined
+  const hiddenReply = blankExpression?.checked && !blankExpression.checked.operators.length
+    ? '**练习**\n\n' + blankExpression.expression + ' = ____'
+    : current.direct?.expression.includes('+')
+      ? '在数轴上找到第一个数。看到加号，接下来应该朝哪个方向走？'
+      : '先看看题目给出了哪些数，你觉得第一步该做什么运算？'
+  const undefinedDivision = '除数不能为 0，所以这个除法没有定义。'
+  // A numeral in an ordinal, a count word or a page reference alone
+  // is not evidence of a calculation. The tool is offered for prose too.
+  const digits = current.nums.filter(n => !n.han).length
+  const numeric = digits > 0 || new Set(current.nums.filter(n => n.value.abs().gt(2)).map(n => n.value.toString())).size > 1
+  const prior = previous && !numeric && !current.direct && !current.rows.length ? material(previous) : undefined
+  const submitted = original?.studentOriginalAnswer?.normalize('NFKC').trim()
+  const referencesAnswer = digits === 1 && current.nums.some(n => !n.han && n.literal === submitted)
+  const problem = original?.title && (!numeric || referencesAnswer) && !current.direct && !current.rows.length
+    ? material(original.title) : undefined
+  // A source reference is not an operation. Keep history available to the
+  // calculator without forcing an unrelated turn into the previous exercise.
+  const referred = ['原题', '这道题', '这题', '上题', '上一题', '刚才', '前面', '上面的'].some(ref => question.includes(ref))
+  const reviewOriginal = !!problem?.direct && (referencesAnswer || referred)
+  const reviewPrior = !!prior?.rows.length && referred
+  const grouped = current.rows.length > 1 || reviewPrior && prior!.rows.length > 1
+  const properties: Record<string, unknown> = { ...schema.properties }
+  if (!problem) delete properties.original
+  if (!prior) delete properties.previous
+  const parameters = { ...schema, properties }
+  const groups = grouped ? '题面有多组原始读数。求统计量或整理表格时必须用 series 和 columns，不能只传各组的求和或除法算式。严格照抄数列，按题意设置标题、精度、单位、表格、发现、公式和留空列。' : ''
+  const originalResult = () => {
+    if (!problem?.direct?.checked) return unavailable
+    const answer = arithmetic(problem, { expressions: [problem.direct.expression] })
+    if (!answer) return unavailable
+    // An old learner answer can be compared only after the original operation
+    // was evaluated. It is never used to reconstruct an operand or a grade.
+    const priorAnswer = submitted
+    if (!priorAnswer || priorAnswer.length > 64 || ![...priorAnswer].every(c => '0123456789.+-/ '.includes(c))
+      || problem.direct.checked.operators.length) return answer
+    const comparison = calculatePhotoExpression('(' + problem.direct.expression + ')=(' + priorAnswer + ')')
+    return comparison ? answer + '\n\n原答 ' + priorAnswer + ' 与核算结果' + (comparison.valid ? '一致。' : '不一致。') : answer
+  }
+  const [denominator, numerator] = current.nums
+  const fraction = current.nums.length === 2 && !current.direct
+    && current.source.slice(denominator.end, numerator.start).trim() === '分之'
+    && denominator.value.isInteger() && numerator.value.isInteger() && numerator.value.gte(0) && numerator.value.lt(denominator.value)
+  const meaning = fraction ? '把一个整体平均分成 **' + denominator.literal + ' 份**，取其中的 **' + numerator.literal
+    + ' 份**，就是 ' + numerator.literal + '/' + denominator.literal + '。' : ''
+  const render = (raw: string) => {
+    try {
+      if (hidden) return hiddenReply
+      if (current.direct?.undefinedDivision) return undefinedDivision
+      if (raw.length > 8192) return unavailable
+      const plan = JSON.parse(raw)
+      if (!plan || typeof plan !== 'object' || Array.isArray(plan)
+        || (worksheet && (!plan.series || !Array.isArray(plan.blanks) || !plan.blanks.length))
+        || Object.keys(plan).some(key => !Object.prototype.hasOwnProperty.call(schema.properties, key))
+        || switchFields.some(key => plan[key] !== undefined && typeof plan[key] !== 'boolean')
+        || (plan.places !== undefined && (!Number.isInteger(plan.places) || plan.places < 0 || plan.places > 8))
+        || (plan.original && (!problem || plan.previous)) || (plan.previous && !prior)) return unavailable
+      // One relation can be described by both an expression and a comparison.
+      // Ignore redundant proposals when the original statement binds both sides.
+      if (!plan.previous && !plan.series && (Array.isArray(plan.expressions) || Array.isArray(plan.compare))) {
+        if (problem?.direct?.checked) return originalResult()
+        if (current.direct?.checked?.operators.length) {
+          return arithmetic(current, { expressions: [current.direct.expression] }) || unavailable
+        }
+      }
+      // Some providers include intermediate work with a comparison. Accept
+      // it only when it actually supplies a side, and verify every step.
+      const combined = Array.isArray(plan.expressions) && Array.isArray(plan.compare)
+        && plan.expressions.some((step: unknown) => plan.compare.includes(step))
+      if ([plan.series, plan.expressions, plan.compare, plan.triangleSide].filter(value => value !== undefined).length !== (combined ? 2 : 1)) return unavailable
+      if (plan.unit === '无单位' || plan.unit === '无') plan.unit = ''
+      // A follow-up can omit the source flag. Only the immediately preceding
+      // learner input can supply operands, and all arguments are rebound below.
+      const usePrior = plan.previous || (!problem && prior?.rows.length) ? prior : undefined
+      const data = plan.original ? problem! : usePrior ?? problem ?? current
+      if (plan.triangleSide !== undefined) return triangleSide(data, plan.triangleSide, plan.unit) || unavailable
+      if (data === prior && plan.places === undefined && data.rows.length && !plan.percent) {
+        plan.places = Math.max(...data.rows.flat().map(n => n.literal.split('.')[1]?.length || 0))
+      }
+      const answer = plan.series
+        ? calculateStatistics(data.source, data.rows, plan)
+        : arithmetic(data, plan)
+      if (!answer) return unavailable
+      const work = combined ? arithmetic(data, { ...plan, compare: undefined }) : ''
+      if (work === undefined) return unavailable
+      const result = work ? [...new Set((work + '\n\n' + answer).split('\n\n'))].join('\n\n') : answer
+      const response = meaning && data === current ? meaning + '\n\n' + result : result
+      return response.length <= 6000 ? response : unavailable
+    } catch {
+      return unavailable
+    }
+  }
+  // The owner validates page numbers separately. They are not computed results.
+  const required = !hidden && (!!current.direct || !!current.rows.length || reviewPrior || reviewOriginal
+    || digits > 1 || (!cited && numeric))
+  // A guide about an existing exercise can also be a question or a hint.
+  // Verify its numbers without forcing a tool choice solely because the old exercise had numbers.
+  const historical = !!problem?.direct || !!problem?.rows.length || !!prior?.rows.length || !!prior?.direct
+  // Written quantities may be small words (e.g. 两个 and 一个). Offer
+  // the same tool to text-only models without forcing a teaching action.
+  const quantities = (!cited || fraction) && current.nums.length > 1
+  const hold = required || hidden || historical || quantities
+  const canCalculate = !hidden && (hold || !!current.nums.length || !!prior?.nums.length)
+  const terminal = !!current.direct || !!blankExpression || !!current.rows.length || reviewPrior
+    || reviewOriginal || (required && (digits > 1 || current.fractions.length > 0))
+  const checkText = (text: string) => {
+    // Some text-only models prepend a heading. Never forward that prefix.
+    const index = text.indexOf(marker)
+    if (index >= 0) return render(text.slice(index + marker.length))
+    if (!text.trim()) return text
+    if (!hold) return text
+    if (hidden) {
+      if (policy === 'blank' || readings(text).some(n => (!n.han || n.value.abs().gt(1))
+        && !current.literals.has(n.value.abs().toString())) || [...text].some(c => '=＝<>≤≥≈'.includes(c))) return hiddenReply
+      return text
+    }
+    if (current.direct?.undefinedDivision) return undefinedDivision
+    const numbers = readings(text)
+    if (current.direct?.checked) {
+      return arithmetic(current, { expressions: [current.direct.expression] }) || unavailable
+    }
+    if (historical) {
+      // Merely referring to the last problem does not request its answer.
+      // An explanation or a numbered list must not reveal a previous result.
+      const claim = numbers.some(n => {
+        if (n.han) return n.value.abs().gt(2) && !current.literals.has(n.value.abs().toString())
+        const item = !n.start || [' ', '\n'].includes(text[n.start - 1])
+        return !item || !['.', '、'].includes(text[n.end])
+      }) || [...text].some(c => '=＝<>≤≥≈'.includes(c))
+      if (reviewOriginal && (referencesAnswer || claim)) return originalResult()
+      if (claim) return unavailable
+      if (!numeric && !current.rows.length) return text
+    }
+    if (terminal) return unavailable
+    if (((required || quantities) && numbers.some(n => (!n.han || n.value.abs().gt(2)) && !current.literals.has(n.value.abs().toString())))
+      || (numbers.length >= 2 && [...text].some(c => '=＝<>≤≥≈'.includes(c)))) {
+      // A free explanation can include a conversion or a worked example.
+      // Rebuild both the meaning and the value from the original fraction.
+      if (fraction) {
+        const n = numerator.literal, d = denominator.literal
+        const checked = calculatePhotoExpression(n + '/' + d)
+        if (checked) return meaning
+          + (checked.values[0] === n + '/' + d ? '' : '\n\n' + n + ' ÷ ' + d + ' = **' + checked.values[0] + '**')
+      }
+      return unavailable
+    }
+    return text
+  }
+  return {
+    name: 'calculate' as const, description: hidden ? '本轮只提供提示或未作答练习，不提供计算结果。' : select + groups, parameters, render,
+    guidance: plain + groups + finalCheck, jsonGuidance: jsonGuidance + groups, required, hold, hidden, terminal, canCalculate, checkText,
+    filter() {
+      let buffer = '', pass = false
+      return (delta: string, final = false) => {
+        if (pass) return delta
+        buffer += delta
+        if (final) return checkText(buffer)
+        if (hold || marker.startsWith(buffer.trimStart()) || buffer.trimStart().startsWith(marker)) return ''
+        pass = true
+        return buffer
+      }
+    },
+  }
+}

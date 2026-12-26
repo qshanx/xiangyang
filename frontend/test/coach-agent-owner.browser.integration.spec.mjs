@@ -591,7 +591,7 @@ test('Agent actual pages persist choices through real controllers and PostgreSQL
     t.diagnostic('verified: real PG guide Agent map keeps one composer step entry at 1440, focus and navigation, original card/drafts after return and reload, no reading commands, and one saved original receipt')
   } finally { await mapPage.close() }
   await t.test('#1500 普通入口按本人协商，地图首发与 V1 均到达模型，撤回不改历史', async () => {
-    const measurements = '甲组为12.30、12.45、12.60厘米，乙组为10.20、10.50、10.80厘米，请按表格比较。'
+    const measurements = '甲组为12.30、12.45、12.60厘米，乙组为10.20、10.50、10.80厘米，请用标题“比较两组长度”，按斑马纹表格比较并求平均值。'
     const session = await mapDb.chatSession.create({ data: { userId: original.userId, selectedModelId: seedSession.selectedModelId,
       selectedKbIds: '[]', title: '两组测量记录', subject: '数学' } })
     const question = await mapDb.question.create({ data: { questionBankId: original.question.questionBankId, type: 'proof',
@@ -626,7 +626,10 @@ test('Agent actual pages persist choices through real controllers and PostgreSQL
         assert.equal(calls[0].expectedRouteRevision, 'b'.repeat(64))
         const saved = await read()
         assert.equal(saved.length, 2)
-        assert.match(saved[1].content, /\[xy1-length-end\]/)
+        assert.ok(calls[0].tools.some(tool => tool.function.name === 'calculate'))
+        assert.match(saved[1].content, /\[xy1-size-end\]/)
+        assert.match(saved[1].content, /2\.10、1\.95、1\.80/)
+        assert.match(saved[1].content, /平均值\*\*相差 1\.95/)
         assert.match(saved[1].content, /^## 比较两组长度/)
         assert.doesNotMatch(saved[1].content, /reply_in_text|"arguments"|"text":/)
         await page.reload()

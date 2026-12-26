@@ -19,6 +19,24 @@ function fixture(content: string) {
   return { service, requests }
 }
 
+test('错题自然追问使用与普通对话相同的工具，核算前不发布模型数值', async () => {
+  const messages = [{ role: 'user', content: '请核对 3 + 4 等于多少。' }]
+  for (const [raw, expected] of [
+    ['@calculate{"expressions":["3+4"]}', '3 + 4 = **7**'],
+    ['3 + 4 = 6', '3 + 4 = **7**'],
+    ['答案是六。', '3 + 4 = **7**'],
+  ]) {
+    const { service, requests } = fixture(raw)
+    let response = ''
+    for await (const delta of service.discussLearningStream({ targetKind: 'wrong-question', mode: 'guide', messages })) {
+      assert.doesNotMatch(delta, /@calculate|= 6/)
+      response += delta
+    }
+    assert.ok(response.includes(expected), response)
+    assert.match(requests[0].messages[0].content, /@calculate/)
+  }
+})
+
 test('复杂题接受按实际推理组织的短标题，完整保留条件、步骤和结论', async () => {
   const content = '### 对应已知边角\n\n由 **AB=AC**、**BD=CE**，结合已知夹角相等，得到两组三角形全等。\n\n### 使用对应关系\n\n根据全等三角形对应边相等，得到所求线段相等。检查时仍需按顶点顺序对应，不能仅凭图形外观。'
   const { service, requests } = fixture(content)

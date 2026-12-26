@@ -7,7 +7,7 @@ import { CHAT_COMPLETION_PORT, type ChatCompletionPort } from '../learning-core/
 import { COACH_COMPONENT_VERSION, type CoachCheckKind, type CoachPresentationCheck } from '../learning-core/public/v1/coach-agent-ui'
 import { LlmService } from '../rag/llm.service'
 import { checkedPresentation } from '../rag/teaching-presentation.prompt'
-import { measurementComparison } from './coach-measurement-comparison'
+import { coachCalculator } from './coach-calculator'
 import { dailyChannel, dailyPolicyRevision, dailyStatus, setDailyPolicy } from './coach-illustration-daily'
 import { imageTrialCampaign, imageTrialCutoff, imageTrialDuration, trialOwner, trialReady, trialState } from './coach-illustration-trial'
 import { OFFICIAL_DEEPSEEK_CHAT_ENDPOINT, StudentWrongQuestionAiAnalysisService } from './student-wrong-question-ai-analysis.service'
@@ -23,8 +23,9 @@ export const coachCheckRelease: Readonly<CheckRelease> = Object.freeze({
   illustrationCommitment: 'e2bd26fb9573365504fd4b4929ba5b0498fa939eba19feb35c0f99deee040464',
 })
 
+const checkSeries = [{ name: '甲组', values: [12.30, 12.45, 12.60] }, { name: '乙组', values: [10.20, 10.50, 10.80] }]
 const questions = {
-  learning: '甲组为12.30、12.45、12.60厘米，乙组为10.20、10.50、10.80厘米。请用平台全边框表格（full_border）列出组别、第一次、第二次、第三次、最小值、最大值、平均值，共七列，保留两位小数。用两条有序列表说明发现，分别写出三次甲减乙的差值和平均值之差，关键词加粗，最后给出平均值公式。',
+  learning: checkSeries.map(row => row.name + '为' + row.values.map(n => n.toFixed(2)).join('、') + '厘米').join('，') + '。请用平台全边框表格（full_border）列出组别、第一次、第二次、第三次、最小值、最大值、平均值，共七列，保留两位小数。用两条有序列表说明发现，分别写出三次甲减乙的差值和平均值之差，关键词加粗，最后给出平均值公式。',
   wrong: '合成原题：将 $x^2-14x+49$ 因式分解。请用平台的两张并排对比卡片（cards、contrast、compare），分别用完全平方公式法和配方法说明关键步骤，写清依据。仅讲解这道原题。',
 }
 const denied = () => new ForbiddenException('本次验收不可用或已结束')
@@ -218,24 +219,26 @@ export class CoachAcceptanceController {
     revision: string, until: number) {
     const signal = AbortSignal.timeout(Math.max(1, Math.min(90000, until - Date.now())))
     const question = questions[coach]
-    const measurement = coach === 'learning' ? measurementComparison(question) : undefined
+    // This reserved synthetic check has one immutable question and one paid call.
+    const checked = coach === 'learning' ? coachCalculator(question).render(JSON.stringify({
+      series: checkSeries,
+      columns: ['min', 'max', 'mean'], unit: '厘米', places: 2, table: true, fullBorder: true, findings: true, formula: true,
+    })) : undefined
     const stream = coach === 'learning'
       ? (await this.llm.answerWithGatewayModelStream(question, [], 'coach-deepseek', Math.min(model.maxTokensLimit, 2048), {
-        measurementGuidance: measurement?.guidance, rawConversation: true, richContentOutput: true, presentation: checkedPresentation('learning-chat'),
+        calculationGuidance: '【测量计算工具已核算】' + checked + '\n只选择先讲组内或组间。', rawConversation: true, richContentOutput: true, presentation: checkedPresentation('learning-chat'),
         pinnedGatewayRevision: revision, coachCheckUntil: until, signal,
       })).stream
       : this.wrong.discussLearningStream({ targetKind: 'wrong-question', componentVersion: COACH_COMPONENT_VERSION,
         mode: 'guide', messages: [{ role: 'user', content: question }] }, signal, false,
         { model, expectedRouteRevision: revision, coachCheckUntil: until })
-    const filter = measurement?.filter()
     let answer = ''
     for await (const chunk of stream) {
       signal.throwIfAborted()
-      answer += filter ? filter(chunk) : chunk
+      answer += chunk
       if (answer.length > 12000) throw unavailable()
     }
-    if (filter) answer += filter('', true)
     if (!answer.trim() || answer.length > 12000 || Date.now() >= until) throw unavailable()
-    return answer
+    return checked ?? answer
   }
 }

@@ -75,21 +75,12 @@ const modelServer = createServer(async (request, response) => {
     await new Promise(resolve => setTimeout(resolve, 80))
     response.destroy(); return
   } else if (last.role === 'user' && String(input.messages[0]?.content).includes('03c-components-v1')) {
-    const text = [
-      '## 比较两组长度', '', '[xy1-length]: #xy \'{"type":"table","style":"striped"}\'', '',
-      '| 组别 | 第一次 | 第二次 | 第三次 |', '| --- | --- | --- | --- |',
-      '| 甲组 | 12.30 | 12.45 | 12.60 |', '| 乙组 | 10.20 | 10.50 | 10.80 |', '', '[xy1-length-end]: #xy',
-      '', '先核对单位，再按列比较。每一列中，**甲组**的测量值都更大。',
-    ].join('\n')
-    // The desktop chooser returns text as a terminal tool. A guide turn
-    // still accepts ordinary content and must not gain a text tool.
-    if (input.tool_choice === 'required' && input.tools?.some((t: { function: { name: string } }) => t.function.name === 'reply_in_text')) {
-      write({ tool_calls: [{ index: 0, id: 'call-' + modelRequests.length, type: 'function',
-        function: { name: 'reply_in_text', arguments: JSON.stringify({ text }) } }] })
-      write({}, 'tool_calls')
-    } else {
-      write({ content: text }); write({}, 'stop')
-    }
+    // Return raw operands through the same calculation boundary in both coaches.
+    const args = { series: [{ name: '甲组', values: [12.3, 12.45, 12.6] }, { name: '乙组', values: [10.2, 10.5, 10.8] }],
+      columns: ['mean'], unit: '厘米', places: 2, table: true, title: '比较两组长度', striped: true, findings: true }
+    write({ tool_calls: [{ index: 0, id: 'call-' + modelRequests.length, type: 'function',
+      function: { name: 'calculate', arguments: JSON.stringify(args) } }] })
+    write({}, 'tool_calls')
   } else if (last.role === 'user' && /生成多选练习|生成判断练习/.test(String(last.content))) {
     const multiple = String(last.content).includes('多选')
     const question = multiple

@@ -27,6 +27,10 @@ export type CoachAgentRun = {
   initialContent?: string
   /** Let the ordinary coach deliver a standalone exercise as plain text. */
   independentQuestion?: boolean
+  /** A terminal arithmetic action. Numeric coursework must not stream unverified prose. */
+  calculator?: ChatToolDefinition['function'] & {
+    name: 'calculate'; render(raw: string): string; required: boolean; hold: boolean; terminal: boolean; hidden: boolean; checkText(text: string): string
+  }
   /** Only checked, request-local results. Re-evaluate after a material lookup. */
   verifiedResults?(): ReadonlyArray<VerifiedResult>
   /** A current, authorized problem can support a question instead of a solution. */
@@ -171,7 +175,7 @@ function previousScene(messages: ChatCompletionMessage[]) {
 export class CoachAgentRunner {
   constructor(private readonly port: ChatCompletionPort) {}
   async *run(input: CoachAgentRun): AsyncIterable<CoachAgentEvent> {
-    const reserved = [COACH_GUIDE_TOOL.name, sideComparisonName, verifiedResultName, COACH_SCENE_TOOL.name, COACH_INDEPENDENT_QUESTION.name, COACH_TEXT_TOOL.name, COACH_ILLUSTRATION_TOOL.name]
+    const reserved = ['calculate', COACH_GUIDE_TOOL.name, sideComparisonName, verifiedResultName, COACH_SCENE_TOOL.name, COACH_INDEPENDENT_QUESTION.name, COACH_TEXT_TOOL.name, COACH_ILLUSTRATION_TOOL.name]
     if (!input.routeRevision || !input.actualModel || input.tools.some(tool => reserved.includes(tool.name))
       || new Set(input.tools.map(tool => tool.name)).size !== input.tools.length) throw invalid()
     const controller = new AbortController()
@@ -199,7 +203,6 @@ export class CoachAgentRunner {
         const collector = new CoachToolCallCollector()
         let turnText = '', pendingText = '', finishReason: string | undefined, modelVerified = false
         const standalone = !presentations && !content.trim() && !continuedText
-        const canAssign = input.independentQuestion && standalone
         const resultTool = standalone && input.verifiedResults ? verifiedResultTool(input.verifiedResults()) : undefined
         const problem = standalone && input.initialContent === undefined && !input.directText ? input.problemStep?.() : undefined
         // After three search-only rounds, spend the remaining completion on the
@@ -207,7 +210,10 @@ export class CoachAgentRunner {
         const finishLookup = round + 1 === COACH_AGENT_LIMITS.rounds && textbookRounds === round
           && !problem && !resultTool && !presentations && !input.directText
         const textOnly = continuedText || finishLookup
-        const sceneSystem = !textOnly && !presentations && !input.initialContent ? input.sceneSystem?.() : undefined
+        const calculator = standalone && !textOnly && !problem && !resultTool && !input.directText
+          && input.initialContent === undefined ? input.calculator : undefined
+        const canAssign = input.independentQuestion && standalone && !calculator?.terminal
+        const sceneSystem = !calculator?.terminal && !textOnly && !presentations && !input.initialContent ? input.sceneSystem?.() : undefined
         const first = messages[0]
         if (sceneSystem && (first?.role !== 'system' || typeof first.content !== 'string')) throw invalid()
         if (finishLookup) messages.push({ role: 'user', content: '查阅到此结束。仅依据本轮已核实的资料直接回答原问题，不重复已写的开场和正文。依据不足时说明缺口，请我补充或选择已确认的内容，不编造。' })
@@ -228,9 +234,9 @@ export class CoachAgentRunner {
         const sceneTool = choose ? COACH_LINKED_SCENE_TOOL : COACH_SCENE_TOOL
         const textTool = revisit ? { ...COACH_TEXT_TOOL,
           description: '借用已有图解答追问、换种讲法、给一步操作或结束本次交流。也可直接回答其他问题。不要生成新图或复述图形代码。' } : COACH_TEXT_TOOL
-        const chooseReply = choose || !!problem
-        const allowReply = () => !!problem || (choose && !!input.sceneSystem?.())
-        const ordinary = canAssign ? [...input.tools, COACH_INDEPENDENT_QUESTION] : input.tools
+        const chooseReply = choose || !!problem || !!calculator?.required
+        const allowReply = () => !!problem || !!calculator?.required || (choose && !!input.sceneSystem?.())
+        const ordinary = calculator?.terminal ? [] : canAssign ? [...input.tools, COACH_INDEPENDENT_QUESTION] : input.tools
         // A rejected explanation must go through the same checks again. An
         // ambiguous source, in contrast, can require a lookup or a clarification.
         const rewrite = !!problem?.retrySource || (!!rejectedReading && rejectedReading !== 'unresolved_source')
@@ -238,11 +244,18 @@ export class CoachAgentRunner {
           ? [sceneTool, ...ordinary, textTool, ...(offerImage ? [COACH_ILLUSTRATION_TOOL] : [])]
           : [...steps, ...ordinary, ...(resultTool ? [resultTool] : []), ...(sceneSystem ? [sceneTool] : []),
             ...(problem ? [{ ...COACH_TEXT_TOOL, description: '日常交流、概念解释、澄清或其他普通讲解。保留公式、表格与题卡。有题面时，读题与对照用 guide_problem，三边代入核算使用计算工具。' }] : [])]
+        if (calculator && !calculator.hidden) {
+          tools.push(calculator)
+          if (!choose && calculator.required) tools.push(COACH_TEXT_TOOL)
+        }
         const prompt = sceneSystem ? [{ ...first, content: choose
           ? sceneSystem + '\n\n' + coachReplyChoice(revisit, offerImage) + (adapt ? '\n' + ADAPT_EXPLANATION : '')
           : COACH_SCENE_TOOL.instruction + '\n\n' + sceneSystem }, ...messages.slice(1)] : messages
+        const system = prompt[0]
+        const instructions = calculator && system?.role === 'system' && typeof system.content === 'string'
+          ? [{ ...system, content: system.content + '\n' + calculator.description }, ...prompt.slice(1)] : prompt
         const iterator = this.port.stream({ modelAlias: input.modelAlias, expectedRouteRevision: input.routeRevision,
-          messages: prompt, maxTokens: input.maxTokens, temperature: 0.3, signal,
+          messages: instructions, maxTokens: input.maxTokens, temperature: 0.3, signal,
           ...(input.streamTiming ? { streamTiming: input.streamTiming } : {}),
           ...(tools.length ? { tools: tools.map(tool => ({ type: 'function', function: { name: tool.name, description: tool.description, parameters: tool.parameters } })), toolChoice: textOnly ? 'none' : chooseReply ? 'required' : 'auto' } : {}),
         })[Symbol.asyncIterator]()
@@ -288,7 +301,7 @@ export class CoachAgentRunner {
             }
             const standaloneName = name && ((canAssign && COACH_INDEPENDENT_QUESTION.name.startsWith(name))
               ? COACH_INDEPENDENT_QUESTION.name : (resultTool && verifiedResultName.startsWith(name)) ? verifiedResultName
-                : steps.find(step => step.name.startsWith(name))?.name)
+                : calculator?.name.startsWith(name) ? calculator.name : steps.find(step => step.name.startsWith(name))?.name)
             // Prose can precede the UI tool name. Preserve it for a real card,
             // but never publish it as the prefix of a checked result.
             const pendingUi = problem && (!name || (name !== COACH_UI_TOOL.name && COACH_UI_TOOL.name.startsWith(name)))
@@ -307,7 +320,7 @@ export class CoachAgentRunner {
                 && !((input.allowLongStreaming || reply) && finishReason === 'length')) throw invalid()
               turnText += delta; content += delta
               if (content.length > COACH_AGENT_LIMITS.textChars) throw new CoachAgentError('budget_exceeded', '本次回答过长，请缩小问题范围。')
-              await active(); yield { type: 'text_delta', text: delta }
+              if (!calculator?.hold) { await active(); yield { type: 'text_delta', text: delta } }
             }
             // Validate at the tool boundary so an upstream receipt can distinguish
             // a visible answer from a tool-only round. Still wait for clean EOF
@@ -317,6 +330,7 @@ export class CoachAgentRunner {
               && (standaloneName || reply || call.function.name === COACH_SCENE_TOOL.name || call.function.name === COACH_ILLUSTRATION_TOOL.name)) {
               if (!call.id) throw invalid()
               if (standaloneName) {
+                if (standaloneName === calculator?.name && calculator.hold) turnText = content = ''
                 if (content.trim() || !call.function.arguments) throw invalid()
                 if (callsUsed >= COACH_AGENT_LIMITS.calls) throw new CoachAgentError('budget_exceeded', '本次工具调用已达上限，请继续提问。')
                 const raw = call.function.arguments
@@ -332,7 +346,8 @@ export class CoachAgentRunner {
                     continue
                   }
                   finalSuffix = result
-                } else finalSuffix = standaloneName === COACH_INDEPENDENT_QUESTION.name
+                } else if (standaloneName === calculator?.name) finalSuffix = calculator.render(raw)
+                else finalSuffix = standaloneName === COACH_INDEPENDENT_QUESTION.name
                   ? COACH_INDEPENDENT_QUESTION.render(raw) ?? undefined : resultTool?.render(raw)
                 if (!finalSuffix?.trim()) throw invalid()
               } else if (reply) {
@@ -359,6 +374,7 @@ export class CoachAgentRunner {
           }
         } finally { void iterator.return?.().catch(() => {}) }
         if (pendingText) throw invalid()
+        if (calculator?.hold && finishReason === 'length') throw invalid()
         if (reply && finishReason === 'length') {
           const call = collector.single
           if (!problem || !input.allowLongStreaming || !turnText.trim() || !call?.id || !reply.canContinue(call.function.arguments)
@@ -379,7 +395,8 @@ export class CoachAgentRunner {
         }
         if (!['stop', 'tool_calls'].includes(finishReason || '')) throw invalid()
         const calls = collector.finish(finishReason)
-        if (allowReply() && (calls.length !== 1 || !tools.some(tool => tool.name === calls[0].function.name))) throw invalid()
+        if (calculator?.terminal && calls.some(call => call.function.name !== calculator.name && call.function.name !== COACH_TEXT_TOOL.name)) throw invalid()
+        if ((problem || (choose && input.sceneSystem?.())) && (calls.length !== 1 || !tools.some(tool => tool.name === calls[0].function.name))) throw invalid()
         if (readingError) {
           // Only a rejected guide is returned to the coach, never displayed or
           // persisted as a learner turn. Valid replies need no extra completion.
@@ -395,6 +412,12 @@ export class CoachAgentRunner {
         if (calls.some(call => reserved.includes(call.function.name))) {
           if (finalSuffix === undefined || calls.length !== 1) throw invalid()
           if ([COACH_SCENE_TOOL.name, COACH_ILLUSTRATION_TOOL.name].includes(calls[0].function.name) && !input.sceneSystem?.()) throw invalid()
+        }
+        if (calculator?.hold && (turnText || reply)) {
+          const checked = calculator.checkText(turnText + (reply ? finalSuffix || '' : ''))
+          if (reply) finalSuffix = ''
+          turnText = content = checked
+          if (checked) { await active(); yield { type: 'text_delta', text: checked } }
         }
         if (finalSuffix !== undefined) {
           const remaining = opening ? finalSuffix.slice(opening.prose.length) : finalSuffix

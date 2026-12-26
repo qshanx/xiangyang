@@ -117,6 +117,7 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
   let response: 'card' | 'text' | 'length-then-stop' | 'fail' | 'partial-fail' | 'search-fail' | 'search-replay' | 'search-conflict' = 'card'
   let replyText = '一起检查符号。'
   let beforeResponse: (() => Promise<void>) | undefined
+  let computation: object | undefined
   let toolCard = card
   let calls = 0
   const requests: any[] = []
@@ -140,6 +141,15 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
     calls++; requests.push(request)
     yield { content: '', model: modelCode }
     if (beforeResponse) await beforeResponse()
+    if (computation && request.tools?.some((t: any) => t.function.name === 'calculate')) {
+      // Some providers send untrusted preliminary prose before a tool.
+      yield { content: replyText }
+      const raw = JSON.stringify(computation)
+      yield { content: '', toolCallDeltas: [{ index: 0, id: 'calc-' + calls, function: { name: 'cal', arguments: '' } }] }
+      yield { content: '', toolCallDeltas: [{ index: 0, function: { name: 'culate', arguments: raw.slice(0, 7) } }] }
+      yield { content: '', toolCallDeltas: [{ index: 0, function: { arguments: raw.slice(7) } }] }
+      yield { content: '', finishReason: 'tool_calls' }; return
+    }
     if (response === 'search-fail') {
       const count = request.messages.filter((message: any) => message.role === 'tool' && message.tool_call_id?.startsWith('citation-search-')).length
       if (count === 2) { yield { content: replyText }; throw new Error('synthetic search interruption') }
@@ -782,6 +792,32 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
     assert.equal(cancelledRows[1].contentType, 'process_stopped'); assert.equal((cancelledRows[1].agentState as any).status, 'stopped')
     assert.equal(await observer.tutorAnswerIdentity.count({ where: { v1MessageId: cancelledRows[1].id } }), 0)
 
+    await t.test('八列测量统计由计算工具返回，甲组均值不等于中位数，刷新和同键重放一致', async () => {
+      const target = await session()
+      const question = '用二级标题“测量记录”开头。请用八列表格列出两组长度（厘米），表头为组别、第一次、第二次、第三次、最小值、最大值、平均值、中位数。甲组 12.30、12.45、12.90，乙组 10.20、10.50、10.80。保留两位小数。再用编号列两条发现，加粗关键词，最后用公式说明平均值。'
+      const dto = { content: question, agentUiVersion: 2 }
+      const context = { idempotencyKey: 'median-' + suffix, conversationRef: 'student-v1-session:' + target.id }
+      const previous = replyText, before = calls
+      response = 'text'
+      replyText = '两组的中位数都等于各自的平均值。'
+      computation = {
+        series: [{ name: '甲组', values: [12.30, 12.45, 12.90] }, { name: '乙组', values: [10.20, 10.50, 10.80] }],
+        columns: ['min', 'max', 'mean', 'median'], places: 2, unit: '厘米', title: '测量记录', table: true, formula: true, findings: true,
+      }
+      try {
+        const events = await send(target.id, dto, undefined, context)
+        const visible = events.filter(e => e.type === 'text_delta').map(e => e.text).join('')
+        assert.ok(visible.startsWith('## 测量记录'), visible)
+        assert.ok(visible.includes('| 甲组 | 12.30 | 12.45 | 12.90 | 12.30 | 12.90 | 12.55 | 12.45 |'))
+        assert.match(visible, /甲组.*12\.55.*[>＞].*12\.45/)
+        assert.match(visible, /乙组.*10\.50.*[=＝].*10\.50/)
+        assert.doesNotMatch(visible, /两组的中位数都等于|calculate|tool_calls/)
+        assert.equal((await sessions.listMessages(target.id, student.id))[1].content, visible)
+        assert.equal((await send(target.id, dto, undefined, context)).at(-1).content, visible)
+        assert.equal(calls, before + 1)
+      } finally { computation = undefined; response = 'card'; replyText = previous }
+    })
+
     await t.test('测量对照表的错误推断在 Agent 发出正文前核对，刷新和同键重放共用已保存结论', async () => {
       const target = await session()
       const question = '用表格比较两组长度，丙组为 5.00、4.80、4.30 厘米，丁组为 4.50、4.60、4.90 厘米。列出各次、最小值、最大值和平均值，保留两位小数，再用编号列两条发现。'
@@ -796,6 +832,10 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
       const previous = replyText
       const before = calls
       response = 'text'
+      computation = {
+        series: [{ name: '丙组', values: [5, 4.8, 4.3] }, { name: '丁组', values: [4.5, 4.6, 4.9] }],
+        columns: ['min', 'max', 'mean'], unit: '厘米', places: 2, table: true, findings: true,
+      }
       replyText = table + '\n\n1. 两组每次增加 0.10 厘米，极差均为 0.40 厘米。\n2. 丙组每个值都比丁组对应值大 0.50 厘米，两组平均值相差 0.50 厘米。'
       beforeResponse = async () => {
         const input = requests.at(-1).messages.at(-1)
@@ -816,7 +856,7 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
         assert.equal((await send(target.id, dto, undefined, context)).at(-1).content, visible)
         assert.equal(calls, before + 1)
         assert.equal((await read(target.id)).length, 2)
-      } finally { beforeResponse = undefined; response = 'card'; replyText = previous }
+      } finally { computation = undefined; beforeResponse = undefined; response = 'card'; replyText = previous }
     })
 
     await t.test('测量表的复合结论在 Agent 首次发送和同键重放时均按各组读数核对', async () => {
@@ -834,6 +874,10 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
       ].join('\n')
       const previous = replyText, before = calls
       response = 'text'
+      computation = {
+        series: [{ name: '丙组', values: [2, 2.2, 2.4] }, { name: '丁组', values: [1, 1.3, 1.6] }],
+        columns: ['min', 'max', 'mean'], unit: '厘米', places: 2, table: true, findings: true,
+      }
       replyText = table + '\n\n1. 两组都是**三次测量依次增大**，每次相差 **0.20 厘米**，最小值都是第一次。\n2. 两组数据**波动幅度相同**（都是 0.40 厘米），但丁组整体比丙组**小 0.90 厘米**。'
       try {
         const events = await send(target.id, dto, undefined, context)
@@ -847,7 +891,7 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
         assert.equal((await send(target.id, dto, undefined, context)).at(-1).content, visible)
         assert.equal(calls, before + 1)
         assert.equal((await read(target.id)).length, 2)
-      } finally { response = 'card'; replyText = previous }
+      } finally { computation = undefined; response = 'card'; replyText = previous }
     })
 
     await t.test('测量表中逐次差和同极差的组合误判在 Agent 输出、落库和重放前纠正', async () => {
@@ -862,6 +906,10 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
       ].join('\n')
       const previous = replyText, before = calls
       response = 'text'
+      computation = {
+        series: [{ name: '丙组', values: [3, 3.1, 3.2] }, { name: '丁组', values: [2, 2.3, 2.6] }],
+        columns: ['min', 'max', 'mean'], unit: '厘米', places: 2, table: true, findings: true,
+      }
       replyText = table + '\n\n1. **丙组**每次测量值都比丁组对应值大 **1.00 厘米**，两组**平均值**也相差 0.80 厘米。\n2. 两组数据都**逐次递增**，且**极差**相同，均为 0.20 厘米，说明变化幅度一致。'
       try {
         const events = await send(target.id, dto, undefined, context)
@@ -876,7 +924,7 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
         assert.equal((await send(target.id, dto, undefined, context)).at(-1).content, visible)
         assert.equal(calls, before + 1)
         assert.equal((await read(target.id)).length, 2)
-      } finally { response = 'card'; replyText = previous }
+      } finally { computation = undefined; response = 'card'; replyText = previous }
     })
 
     await t.test('普通追问已保存但客户端丢失响应时重放原请求不重复生成', async () => {

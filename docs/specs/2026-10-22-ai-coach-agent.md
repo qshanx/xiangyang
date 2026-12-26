@@ -38,6 +38,8 @@
 
 ## Implementation Decisions
 
+- #1602 的 “calculate” 是业务后端的只读终结工具。普通教练和错题教练提交待核对的数值操作，Runner 在工具参数完整且响应结束后发布结果，不把工具参数作为正文，也不让模型回写比较结论。兼容接口复用相同的参数校验。要求计算的输入若不能核实，向学生说明需补充原始数据。教材授权、纯提示、互动提交、独立判分及整页拍题的已有核算流程各自保留。
+
 - 唯一机器协议入口为 [coach-agent-ui.ts](../../backend/src/learning-core/public/v1/coach-agent-ui.ts)：标准 JSON Schema、运行时 decoder、公开类型共用一处。提供方保存前校验，消费者渲染前解码。
 - A0 后续确认（Issue 评论6366180779，本轮授权整合）：配置备用时分别核验主备并同事务保存组合；证据 v2 记录独立身份、探针/样本版本与模型来源，拒绝 local-synthetic-http-only 证据准入。原执行私有绑定必须与当前完整组合一致，配置改变、重新核验或缺旧绑定均保留历史并拒绝续跑；不增加自动切备。兼容、回滚及证据边界以根 CONTRACT 和 [A0 整合记录](../acceptance/2026-10-23-issue1082-a0-review.md)为准。
 - Agent 模型网络仍经过 ChatCompletionPort 与现有网关；借鉴 Pi 最小工具循环，不引入 CLI、Shell、编码工具或第二套会话框架。

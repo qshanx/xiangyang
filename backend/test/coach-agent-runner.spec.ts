@@ -25,6 +25,7 @@ import { HttpChatCompletionAdapter } from '../src/learning-core/adapters/ai-gate
 import { probeCoachAgentCapability } from '../src/ai-models/coach-agent-capability-probe'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
+import { coachCalculator } from '../src/student/coach-calculator'
 import { LlmService } from '../src/rag/llm.service'
 import { coachAgentHistory, coachAgentJson, newCoachAgentState } from '../src/student/coach-agent-state'
 
@@ -53,6 +54,25 @@ function input(execute: CoachAgentRun['execute']): CoachAgentRun {
   return { runId: 'run-1', modelAlias: 'coach', routeRevision: revision, actualModel: 'synthetic-v1', messages: [{ role: 'user', content: '解释一下。' }], tools: [COACH_UI_TOOL, COACH_SEARCH_TOOL], maxTokens: 1000, execute }
 }
 async function collect(events: AsyncIterable<CoachAgentEvent>) { const result: CoachAgentEvent[] = []; for await (const event of events) result.push(event); return result }
+
+test('计算轮不得经场景、卡片或卡片后续轮次直接公布未核算结果', async () => {
+  const question = '7/9 和 5/6 比大小'
+  for (const name of ['present_learning_ui', 'draw_interactive_scene', 'assign_independent_question']) {
+    const fake = scripted([callEvents(name, card), [{ content: '7/9 更大', finishReason: 'stop' }]])
+    let executed = false
+    const run = new CoachAgentRunner(fake.port).run({
+      ...input(async () => { executed = true; return { output: {}, presentation } }),
+      calculator: coachCalculator(question), independentQuestion: true,
+      messages: [{ role: 'system', content: 'test' }, { role: 'user', content: question }], sceneSystem: () => 'scene',
+    })
+    const visible: CoachAgentEvent[] = []
+    await assert.rejects(async () => { for await (const event of run) visible.push(event) })
+    assert.equal(executed, false)
+    assert.equal(visible.some(e => e.type === 'ui' || e.type === 'text_delta'), false)
+    assert.equal(fake.requests.length, 1)
+    assert.deepEqual(fake.requests[0].tools!.map(t => t.function.name), ['calculate', 'reply_in_text'])
+  }
+})
 
 test('verified conclusion uses the current calculation, cannot mix an unchecked inequality, and needs no new inference', async () => {
   const name = 'present_verified_result'
