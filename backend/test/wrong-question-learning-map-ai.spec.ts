@@ -1815,6 +1815,18 @@ test('#1591 追问对照原题，先核各自条件再核结论，旧比较不�
   const next = photoCalculationReview({ title: stickProblem }, '再把第二根改成6厘米呢？', ['把第一根改成5厘米。'])
   const from = '5+6=11>7，能围成三角形。和上一问相比，这次两条短边之和从4+5=9变成5+6=11，都大于7，所以两次都能围成。'
   assert.equal(next.issue(from), undefined)
+  const sideBySide = '5+6=11>7，能围成。和上一问对比：4+5=9>7 与 5+6=11>7 都严格大于最长边，所以两次都能围成。'
+  assert.equal(next.issue(sideBySide), undefined)
+  assert.equal(next.issue(sideBySide.replace('4+5=9>7 与 5+6=11>7', '4+5=9 与 5+6=11')), undefined)
+  assert.ok(next.issue('和上一问对比：4+5=9 与 5+6=11，所以两次都能围成。'))
+  assert.equal(next.issue(sideBySide.replace('4+5=9>7 与 5+6=11>7', '5+6=11>7 和 4+5=9>7')), undefined)
+  assert.ok(next.issue(sideBySide.replace('4+5=9>7', '3+4=7')))
+  assert.ok(next.issue(sideBySide.replace('4+5=9>7', '4+5=8>7')))
+  assert.ok(changed.issue(now + '和原题对比：3+4=7 与 4+5=9>7，两次都能围成。'))
+  const timeline = '原题是3+4=7，围不成；上一轮改成5厘米后是4+5=9>7，能围成；现在5+6=11>7，同样能围成。'
+  assert.equal(next.issue(timeline), undefined)
+  assert.ok(next.issue(timeline.replace('4+5=9>7', '5+6=11>7')))
+  assert.ok(next.issue(timeline.replace('现在5+6=11>7', '现在4+5=9>7')))
   assert.equal(next.issue('跟上一轮相比，5+6=11>7，上轮与现在都能围成三角形。'), undefined)
   assert.ok(next.issue('跟上一轮相比，5+6=11>7，原题、上轮和本轮都能围成。'))
   assert.ok(next.issue(from.replace('4+5=9', '3+4=7')))
@@ -1839,6 +1851,8 @@ test('#1591 上轮和原题独立核算，不能把旧条件当作新条件或�
   const now = '5+6=11<13，两条短边之和小于最长边，所以不能围成三角形。'
   const earlier = '和刚才的11厘米比，11厘米时是 5+6=11，两边之和等于第三边；13厘米时是 5+6=11<13，两边之和小于第三边。两种情况都围不成。'
   assert.equal(change.issue(now + earlier), undefined)
+  assert.equal(change.issue(now + '和上一轮对比：5+6=11 与 5+6=11<13，两次都不能围成。'), undefined)
+  assert.ok(change.issue(now + '和上一轮对比：5+6=11 与 5+6=11<13，两次都能围成。'))
   assert.equal(change.issue('与原题相比，' + now), undefined)
   assert.ok(change.issue(now + '现在和原题都不能围成。'))
   assert.equal(change.issue(now + '上一轮和现在都不能围成。'), undefined)
@@ -1871,6 +1885,17 @@ test('#1591 上轮和原题独立核算，不能把旧条件当作新条件或�
   assert.equal(change.issue('判断方法和刚才一样，' + now), undefined)
 })
 
+test('#1591 追问中的整数倍数和因数用商核对，不能误作两个数相等', () => {
+  const follow = photoCalculationReview({ title: '计算四分之三加八分之一。' }, '改成减法呢？')
+  assert.equal(follow.issue('$8$ 是 $4$ 的倍数，通分后 6/8-1/8=5/8。'), undefined)
+  assert.equal(follow.issue('7 是 21 的因数。用 6/8-1/8=5/8 计算。'), undefined)
+  assert.ok(follow.issue('9 是 4 的倍数。'))
+  assert.ok(follow.issue('4 是 9 的因数。'))
+  assert.ok(follow.issue('8 是 0 的倍数。'))
+  assert.ok(follow.issue('8是4。'))
+  assert.ok(follow.issue('8是4的倍数，6/8-1/8=7/8。'))
+})
+
 test('#1591 追问只修正当轮，保留真实问题和计算审查，不要求重答原题各问', async () => {
   const title = '一支笔单价8元，买5支要多少钱？'
   const ask = '改成7支，比原来多花多少钱？'
@@ -1885,4 +1910,5 @@ test('#1591 追问只修正当轮，保留真实问题和计算审查，不要�
   assert.equal(repair.at(-2).content, ask)
   assert.doesNotMatch(repair.at(-1).content, /原题各问分别重写/)
   assert.match(repair.at(-1).content, /本轮追问/)
+  assert.match(repair.at(-1).content, /没问对照.*不追加.*分段标明/)
 })

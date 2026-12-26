@@ -135,7 +135,7 @@ function comparisonSides(claim: NumericClaim) {
 
 type TurnCases = { original: Comparison[]; previous: Comparison[] }
 
-const turnReference = /(原题|原来|原先|原本|最初)|(刚才|刚刚|上次|上轮|上一[问轮次]|之前)|(现在|本轮|这一轮|这次|目前|当前|改成|换成|改为|换为|变成)/g
+const turnReference = /(原题|原来|原先|原本|最初)|(刚才|刚刚|上次|上轮|上一[问轮次]|之前)|(现在|本轮|这一轮|这次|目前|当前|(改成|换成|改为|换为|变成))/g
 
 // A shared conclusion ("both A and B") must hold for every named
 // subject. Keep each part number attached to its own reference.
@@ -155,15 +155,19 @@ function sharedSubjects(lead: string) {
 
 // Only an explicit reference can move a calculation out of the current turn.
 // "和刚才一样" describes the method, not the lengths being compared.
-function comparedTurn(lead: string, current: Comparison[], turns?: TurnCases, fromVerdict = false) {
+function comparedTurn(lead: string, current: Comparison[], turns?: TurnCases, role: 'single' | 'pair' | 'from' = 'single') {
   if (!turns) return
   const clause = lead.split(/[。;!?]/).at(-1)!
   const marks = [...clause.matchAll(turnReference)]
     .filter(m => !/^(?:的?方法)?(?:一样|一致|相同)|^的?(?:条件)?(?:排列|排序|顺序|方法)/.test(clause.slice(m.index + m[0].length)))
   // A comparison "从 … 变成 …" names the earlier sum first. A length
   // followed by "时" can identify a case even without repeating the turn.
-  const from = fromVerdict || /从\s*$/.test(clause)
-  const mark = from ? marks.reverse().find(m => !m[3]) : marks.at(-1)
+  const from = role === 'from' || /从\s*$/.test(clause)
+  let mark = from ? marks.reverse().find(m => !m[3]) : marks.at(-1)
+  // “Last time we changed …” still describes the earlier turn.
+  const prior = marks.at(-2)
+  if (mark?.[4] && prior?.[2] && !/[,:\n]/.test(clause.slice(prior.index, mark.index))) mark = prior
+  let pair = false
   if (mark?.[3]) return current
   // “Compared with X” introduces the new result. A stated condition
   // following the heading (“when the third side was 7”) still names X.
@@ -171,10 +175,14 @@ function comparedTurn(lead: string, current: Comparison[], turns?: TurnCases, fr
     const tail = clause.slice(mark.index + mark[0].length)
     const reference = /^(?:\s*第\s*[一二三四五六七八1-8]\s*[问组])?\s*(?:相比|对比|比较|比起来)/.test(tail)
     const condition = /\d\s*(?:毫米|厘米|分米|千米|米|mm|cm|dm|km|m)?\s*时\s*[,:]?\s*$/.test(tail)
-    if ((reference && !condition) || /^\s*的?(?:结论|结果|判断)(?:发生了变化|改变了|变了)/.test(tail)) return current
+    if (reference && !condition) {
+      if (role !== 'pair') return current
+      pair = true
+    }
+    if (/^\s*的?(?:结论|结果|判断)(?:发生了变化|改变了|变了)/.test(tail)) return current
   }
   let groups = mark?.[1] ? turns.original : turns.previous
-  if (!mark && !fromVerdict) {
+  if (!mark && role !== 'from') {
     const label = /(\d+(?:\.\d+)?)\s*(毫米|厘米|分米|千米|米|mm|cm|dm|km|m)\s*时(?:是|为)?(?:\s*[,:])?\s*$/.exec(clause)
     if (!label) return
     const named = (c: Comparison) => c.sides.some(n => sameLength(label[1], label[2], n, c.unit))
@@ -188,7 +196,7 @@ function comparedTurn(lead: string, current: Comparison[], turns?: TurnCases, fr
   // A question about unchanged conditions can itself be the current proof.
   const same = current.find(c => c.originalOrder.every((side, i) =>
     sameLength(String(side), c.unit, selected.originalOrder[i], selected.unit)))
-  return [same || selected]
+  return pair && !same ? [...current, selected] : [same || selected]
 }
 
 // Require an auditable comparison and a consistent verdict for each case.
@@ -196,28 +204,38 @@ function comparedTurn(lead: string, current: Comparison[], turns?: TurnCases, fr
 export function triangleVerdicts(text: string, claims: NumericClaim[], cases: Comparison[], turns?: TurnCases) {
   const requireAll = !turns
   if (!cases.length) return true
-  const anchors: { claim: NumericClaim; c: Comparison }[] = []
+  const anchors: { claim: NumericClaim; c: Comparison; pair?: Comparison[] }[] = []
   const proved = new Set<Comparison>()
-  for (const claim of claims) {
+  const conjunction = /^\s*(?:与|和|及|、|对比|相比|vs\.?)\s*$/i
+  let pair: Comparison[] | undefined
+  for (const [i, claim] of claims.entries()) {
     const proof = comparisonSides(claim)
     if (!proof) continue
     const lead = text.slice(Math.max(anchors.at(-1)?.claim.end || 0, claim.start - 90), claim.start)
-    const selected = comparedTurn(lead, cases, turns)
-    let belongs = false
-    for (const c of selected || cases) {
-      const [a, b, longest] = c.sides
-      if (proof.relation === c.relation && proof.matches(a, b, longest, c.unit)) {
-        anchors.push({ claim, c })
-        proved.add(c)
-        belongs = true
-      } else if (selected && proof.relation === '=' && proof.adds(a, b, c.unit)) {
-        // A repeated sum can identify a case, never replace its full proof.
-        anchors.push({ claim, c })
-        belongs = true
-      } else if (!requireAll && proof.relation === '>' &&
-        (proof.matches(a, longest, b, c.unit) || proof.matches(b, longest, a, c.unit))) belongs = true
+    // A comparison can put both formulas side by side in either order.
+    // Only a connected pair gets both candidates. Each needs its own proof.
+    const nextClaim = claims[i + 1]
+    const linked = nextClaim && conjunction.test(text.slice(claim.end, nextClaim.start))
+    const second = pair && conjunction.test(lead) ? pair : undefined
+    const selected = second || comparedTurn(lead, cases, turns, linked ? 'pair' : 'single')
+    pair = undefined
+    const choices = second ? second.filter(c => c !== anchors.at(-1)?.c) : selected || cases
+    const full = choices.find(({ sides: [a, b, longest], unit, relation }) =>
+      proof.relation === relation && proof.matches(a, b, longest, unit))
+    // Repeated sums can identify a single case, but never replace a full proof.
+    const sums = !full && selected && proof.relation === '='
+      ? choices.filter(({ sides: [a, b], unit }) => proof.adds(a, b, unit)) : []
+    const matched = full || (sums.length === 1 && sums[0])
+    if (matched) {
+      anchors.push({ claim, c: matched, pair: second })
+      if (full) proved.add(full)
+      if (!second && linked && selected?.some(c => !cases.includes(c)) && selected.some(c => cases.includes(c))) pair = selected
+      continue
     }
-    if (!requireAll && !belongs && (selected || proof.relation === '<' || proof.relation === '>')) return false
+    if (requireAll) continue
+    const otherSum = !second && proof.relation === '>' && choices.some(({ sides: [a, b, longest], unit }) =>
+      proof.matches(a, longest, b, unit) || proof.matches(b, longest, a, unit))
+    if (!otherSum && (selected || proof.relation === '<' || proof.relation === '>')) return false
   }
   const currentProved = cases.some(c => proved.has(c))
   if (turns && !currentProved && anchors.some(a => !cases.includes(a.c))) return false
@@ -248,10 +266,11 @@ export function triangleVerdicts(text: string, claims: NumericClaim[], cases: Co
     const following = conclusions[i + 1]
     const fromVerdict = !!(turns && following && /(?:从|由)\s*[“‘「"']?\s*$/.test(clause)
       && /^\s*[”’」"']?\s*(?:变成|变为|改为|改成|转为|到)了?\s*[“‘「"']?\s*$/.test(text.slice(conclusion.index + conclusion[0].length, following.index)))
-    const selected = i === transitionEnd ? cases : comparedTurn(fromVerdict ? prefix : clause, cases, turns, fromVerdict)
+    const selected = i === transitionEnd ? cases : comparedTurn(fromVerdict ? prefix : clause, cases, turns, fromVerdict ? 'from' : 'single')
     if (fromVerdict) transitionEnd = i + 1
     const expected = selected ? selected[0] : matching?.[0] ?? (index ? cases[index - 1] : original ? cases[0] : anchor?.c || anchors[0]?.c)
-    const shared = turns && sharedSubjects(clause)?.map(part => comparedTurn(part, cases, turns)?.[0])
+    const shared = turns && (sharedSubjects(clause)?.map(part => comparedTurn(part, cases, turns)?.[0])
+      ?? (/(?:都|均|皆)\s*$/.test(clause) ? anchor?.pair : undefined))
     for (const subject of shared ?? [expected]) {
       if (!subject || positive !== subject.possible) return false
       // A verbal recap cannot serve as evidence for the current verdict.

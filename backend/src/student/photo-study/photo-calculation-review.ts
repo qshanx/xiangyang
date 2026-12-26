@@ -112,7 +112,7 @@ export function photoCalculationReview(question: unknown, followUp?: string, his
       if (claims.length <= 128 && !failures.length && !unchecked && triangleVerdicts(text, claims, solutions, turns)) return
       // Give the same model only bounded tool facts. Never interpolate the untrusted draft into instructions.
       const conflict = failures.slice(0, 12).map(c => ({ expression: c.expression.slice(0, 180), values: c.result?.values ?? null }))
-      const task = followUp === undefined ? '结合原题各问分别重写完整回复' : '只重答本轮追问，按当前条件核算，不要另答其他小问。对照时分清原题、上一轮和当前条件'
+      const task = followUp === undefined ? '结合原题各问分别重写完整回复' : '只重答本轮追问，按当前条件核算，不要另答其他小问。学生没问对照时不追加其他假设或旧例。确需比较时按原题、上一轮、本轮分段标明，每段只列对应条件的算式和判断'
       return '计算工具复核未通过。' + task + '，保持原要求的输出格式。逐式核对数值、比较方向和文字结论。无法计算时请拆分步骤，不要复述错误草稿或内部核算信息。\n'
         + JSON.stringify({ conflict, missingCalculation: unchecked, triangles: solutions, calculations: facts })
     },
