@@ -1790,6 +1790,17 @@ test('#1591 追问对照原题，先核各自条件再核结论，旧比较不�
   const now = '先比较两条短边，$$5+4=9>7$$，能围成三角形。'
   const recap = '原来 $3+4=7$，两边之和等于第三边，围不成；现在 $5+4=9$，两边之和大于第三边，就能围成。'
   assert.equal(changed.issue(now + recap), undefined)
+  assert.equal(changed.issue('与原题相比，4+5=9>7，可以围成三角形。'), undefined)
+  assert.ok(changed.issue('与原题相比，4+5=9>7，不能围成三角形。'))
+  assert.ok(changed.issue('与原题相比，3+4=7，不能围成三角形。'))
+  assert.ok(changed.issue(now + '原题和现在都能围成。'))
+  const prior = photoCalculationReview({ title: stickProblem }, '再把第二根改成6厘米呢？')
+  const recapPrior = '3+6=9>7，能围成。和上一问对比：第三根是7时，3+4=7，围不成。'
+  assert.equal(prior.issue(recapPrior), undefined)
+  assert.ok(prior.issue(recapPrior.replace('围不成', '能围成')))
+  assert.ok(changed.issue(now + '现在和原题都不能围成。'))
+  assert.ok(changed.issue(now + '现在与原题第一问均能围成三角形。'))
+  assert.equal(changed.issue(now + '原题第二问和现在都能围成。'), undefined)
   const comparison = now + '原来3+4=7，现在4+5=9，所以从“围不成”变成了“能围成”。'
   assert.equal(changed.issue(comparison), undefined)
   assert.ok(changed.issue(comparison.replace('“围不成”', '“能围成”')))
@@ -1804,6 +1815,8 @@ test('#1591 追问对照原题，先核各自条件再核结论，旧比较不�
   const next = photoCalculationReview({ title: stickProblem }, '再把第二根改成6厘米呢？', ['把第一根改成5厘米。'])
   const from = '5+6=11>7，能围成三角形。和上一问相比，这次两条短边之和从4+5=9变成5+6=11，都大于7，所以两次都能围成。'
   assert.equal(next.issue(from), undefined)
+  assert.equal(next.issue('跟上一轮相比，5+6=11>7，上轮与现在都能围成三角形。'), undefined)
+  assert.ok(next.issue('跟上一轮相比，5+6=11>7，原题、上轮和本轮都能围成。'))
   assert.ok(next.issue(from.replace('4+5=9', '3+4=7')))
   assert.equal(changed.issue('原来 3+4=7，不能围成。现在 4+5=9>7，能围成。'), undefined)
   assert.ok(changed.issue(now + recap.replace('围不成', '能围成')))
@@ -1826,6 +1839,12 @@ test('#1591 上轮和原题独立核算，不能把旧条件当作新条件或�
   const now = '5+6=11<13，两条短边之和小于最长边，所以不能围成三角形。'
   const earlier = '和刚才的11厘米比，11厘米时是 5+6=11，两边之和等于第三边；13厘米时是 5+6=11<13，两边之和小于第三边。两种情况都围不成。'
   assert.equal(change.issue(now + earlier), undefined)
+  assert.equal(change.issue('与原题相比，' + now), undefined)
+  assert.ok(change.issue(now + '现在和原题都不能围成。'))
+  assert.equal(change.issue(now + '上一轮和现在都不能围成。'), undefined)
+  assert.ok(change.issue(now + '上一轮和现在都能围成。'))
+  assert.equal(change.issue(now + '原来的结论变了：不能围成三角形。'), undefined)
+  assert.ok(change.issue(now + '原来的结论变了：能围成三角形。'))
   assert.equal(change.issue(now + '与原题相比，结论由「能围成」变为「不能围成」。'), undefined)
   assert.ok(change.issue(now + '与上一轮相比，结论由「能围成」变为「不能围成」。'))
   assert.equal(change.issue(now + '和原来相比，从能围成到不能围成。'), undefined)

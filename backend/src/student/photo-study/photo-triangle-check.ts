@@ -135,17 +135,44 @@ function comparisonSides(claim: NumericClaim) {
 
 type TurnCases = { original: Comparison[]; previous: Comparison[] }
 
+const turnReference = /(原题|原来|原先|原本|最初)|(刚才|刚刚|上次|上轮|上一[问轮次]|之前)|(现在|本轮|这一轮|这次|目前|当前|改成|换成|改为|换为|变成)/g
+
+// A shared conclusion ("both A and B") must hold for every named
+// subject. Keep each part number attached to its own reference.
+function sharedSubjects(lead: string) {
+  if (!/(?:都|均|皆)(?:是|仍然|仍|也)?\s*$/.test(lead)) return
+  const refs = [...lead.matchAll(turnReference)]
+  if (refs.length < 2) return
+  let first = refs.length - 1
+  while (first > 0) {
+    const prev = refs[first - 1]
+    const gap = lead.slice(prev.index + prev[0].length, refs[first].index)
+    if (!/^\s*(?:第\s*[一二三四五六七八1-8]\s*[问组])?\s*(?:和|与|及|跟|、)\s*$/.test(gap)) break
+    first--
+  }
+  if (first < refs.length - 1) return refs.slice(first).map((ref, i) => lead.slice(ref.index, refs[first + i + 1]?.index))
+}
+
 // Only an explicit reference can move a calculation out of the current turn.
 // "和刚才一样" describes the method, not the lengths being compared.
 function comparedTurn(lead: string, current: Comparison[], turns?: TurnCases, fromVerdict = false) {
   if (!turns) return
   const clause = lead.split(/[。;!?]/).at(-1)!
-  const marks = [...clause.matchAll(/(原题|原来|原先|原本|最初)|(刚才|刚刚|上次|上轮|上一[问轮次]|之前)|(现在|本轮|这一轮|这次|目前|当前|改成|换成|改为|换为|变成)/g)]
+  const marks = [...clause.matchAll(turnReference)]
     .filter(m => !/^(?:的?方法)?(?:一样|一致|相同)|^的?(?:条件)?(?:排列|排序|顺序|方法)/.test(clause.slice(m.index + m[0].length)))
   // A comparison "从 … 变成 …" names the earlier sum first. A length
   // followed by "时" can identify a case even without repeating the turn.
-  const mark = fromVerdict || /从\s*$/.test(clause) ? marks.reverse().find(m => !m[3]) : marks.at(-1)
+  const from = fromVerdict || /从\s*$/.test(clause)
+  const mark = from ? marks.reverse().find(m => !m[3]) : marks.at(-1)
   if (mark?.[3]) return current
+  // “Compared with X” introduces the new result. A stated condition
+  // following the heading (“when the third side was 7”) still names X.
+  if (!from && mark) {
+    const tail = clause.slice(mark.index + mark[0].length)
+    const reference = /^(?:\s*第\s*[一二三四五六七八1-8]\s*[问组])?\s*(?:相比|对比|比较|比起来)/.test(tail)
+    const condition = /\d\s*(?:毫米|厘米|分米|千米|米|mm|cm|dm|km|m)?\s*时\s*[,:]?\s*$/.test(tail)
+    if ((reference && !condition) || /^\s*的?(?:结论|结果|判断)(?:发生了变化|改变了|变了)/.test(tail)) return current
+  }
   let groups = mark?.[1] ? turns.original : turns.previous
   if (!mark && !fromVerdict) {
     const label = /(\d+(?:\.\d+)?)\s*(毫米|厘米|分米|千米|米|mm|cm|dm|km|m)\s*时(?:是|为)?(?:\s*[,:])?\s*$/.exec(clause)
@@ -224,11 +251,13 @@ export function triangleVerdicts(text: string, claims: NumericClaim[], cases: Co
     const selected = i === transitionEnd ? cases : comparedTurn(fromVerdict ? prefix : clause, cases, turns, fromVerdict)
     if (fromVerdict) transitionEnd = i + 1
     const expected = selected ? selected[0] : matching?.[0] ?? (index ? cases[index - 1] : original ? cases[0] : anchor?.c || anchors[0]?.c)
-    if (!expected || positive !== expected.possible) return false
-    // A verbal recap is checked against independently computed earlier
-    // conditions. It cannot serve as evidence for a current verdict.
-    if (cases.includes(expected) ? !proved.has(expected) : !currentProved) return false
-    explained.add(expected)
+    const shared = turns && sharedSubjects(clause)?.map(part => comparedTurn(part, cases, turns)?.[0])
+    for (const subject of shared ?? [expected]) {
+      if (!subject || positive !== subject.possible) return false
+      // A verbal recap cannot serve as evidence for the current verdict.
+      if (cases.includes(subject) ? !proved.has(subject) : !currentProved) return false
+      explained.add(subject)
+    }
   }
   let next = 0
   for (const [index, { claim, c }] of anchors.entries()) {
