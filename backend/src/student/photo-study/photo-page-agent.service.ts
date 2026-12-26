@@ -453,7 +453,7 @@ export class PhotoPageAgentService {
                 '容量按题卡计数。先核对每栏每组都已覆盖，不得按局部题号数到上限就截掉剩余题目。',
               ] : []),
               desktopWholePage && !selected ? '可靠转录时调用 propose_page_questions 一次提交本页全部候选，包括判对和待判断的题目。按页内顺序逐题输出，第 1 题必须最先完整闭合。' +
-                '每题先转录题号、题干、选项和学生原作答，再在本题闭合前填写判断。保留分数、负号和括号。assessment 仅写一次，只含 verdict、correctAnswer 和 analysis 三个字段。' +
+                '图表、插图或示意图中的已知条件也属于题面。将看得清的标注、数字、单位和对应对象逐项转录到 card.title，不能只写“如图”或只在参考答案中出现。不要按图形比例估读，必要标注看不清时在 missing 中说明。每题先转录题号、题干、选项和学生原作答，再在本题闭合前填写判断。保留分数、负号和括号。assessment 仅写一次，只含 verdict、correctAnswer 和 analysis 三个字段。' +
                 '可判断时先独立简短推导，填写参考答案，再对照学生原作答判断。不能把学生手写结果当成参考答案。不确定、未作答、题面不完整或图形题填 pending，不猜造答案。' +
                 '空白且无参考答案时写 {"verdict":"pending","correctAnswer":"","analysis":""}。只用工具定义的字段，不加占位标志或另写答案表，闭合后不再回填。' +
                 '每道独立编号的计算小题单列，依赖共同条件的分问保留共同题干。questionKey 在本页唯一，按顺序用 q1、q2 等，questionNo 保留原题号。' +
