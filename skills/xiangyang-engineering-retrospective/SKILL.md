@@ -1,14 +1,28 @@
 ---
 name: xiangyang-engineering-retrospective
-description: 复盘向阳已合并 PR、返修和上线反馈，按独立事件更新研发工程经验。用于历史补查和既有 Loop，不处理学生错题数据。
+description: 向阳工程错题本复盘。追查合并、上线反馈、返修审核与真实验收，供手动回查和已有定时 Loop 调用。
 ---
 
-# 一轮复盘
+# 复盘一轮
 
-从仓库根目录运行。先读 LESSONS.md、docs/agents/pr-review-lessons-evidence.md 的计数规则及最近检查点。在授权的工作分支工作，不创建第二个定时任务、不触发业务 CI、部署或生产写入。
+在授权分支读取 LESSONS.md 和 docs/agents/pr-review-lessons-evidence.md 的计数规则与最近检查点。只读收集，不另设调度，不自动关单、合并、部署或调用生产。全量回放和本轮增量分别输出。
 
-1. 固定北京时间的起止点。无参数时，从最后一次已核实的检查点续查，另回看近期上线但尚未验完的 Issue。历史遗漏独立补查。用 GitHub 查询 qshanx/xiangyang 已合并 PR，按周分段，触及页上限就缩小区间并翻页。收集 number、mergedAt、body、title。可用 gh pr list --repo qshanx/xiangyang --state merged --search 'merged:起日..止日' --limit 500 --json number,mergedAt,body,title。将各段组成一个 JSON 数组，保存在私有临时目录。按实际合入时间过滤。
-2. 运行 node skills/xiangyang-engineering-retrospective/scan.mjs 起点ISO 终点ISO < 临时清单。输出仅含编号，范围左开右闭。按关联 Issue 聚类。单列漏关联、重复返修、真实与模拟差异、未验项、被撤回的结论。用原 Issue 查后续独立反馈、PR 评论、测试差异和发布版本。检索词只供排序，未读内容不得算已深审。
-3. 区分已证实错误、测试遗漏、有效做法和待核线索。为每条记录补充稳定事件 ID、可核对的出处、原场景、错误后果、原因或未知、下一次可执行的检查、反例与适用边界。不保存原卷、账号、密钥或私有对话。以最终用户结果判断，首次失败与返修结果分开。
-4. 先按相同事故与行为去重。沿用旧编号，同一事故的多份证据、后续修复和重复运行不增加 Seen。同一教训每天最多增加一次，历史回填按发现日，不用提交日期制造发现日。Done right 单列。达到三个独立发现日只提请评估，不自动转正。
-5. 有新证据时更新证据表、对应条目、检查点和短索引。稳定的确定性问题优先建议测试，连续操作或真实模型偏差补到适用验收 Skill；无需新规则就不要加。无新增时不重复写。运行证据文档的索引一致性检查，核对链接、编号、状态与本次差异。报告实际扫描、深入核查、未读范围和待办。缺权限时保留旧断点，不假定任务完成。沿用原 Issue 与 PR 授权，禁止自行合并。
+## 取数
+
+固定区间（起点不含，终点含，带时区）。使用 GitHub 连接或 gh 读取 qshanx/xiangyang。按更新时间查旧 Issue，另查已合并 PR 和新更新的返修 PR，分日分页，触顶缩小区间。无合并也要跑后两路。逐一回看上轮未验清单、评论中指向的后继单与返修；若目标是 PR，读取审核讨论及当前头。对比合并、部署与实际测试版本。包括首轮失败、后续编辑和被撤回的结论。
+
+将以下四组组成一个私有临时 JSON 对象。空数组仅表示已查无结果；无权限、缺页或未查完须单列，不推进相应断点。
+
+- prs 数组元素为 number、mergedAt、body，兼容 issue_number 和 merged_at。只收合并记录。
+- feedback 数组元素为 issue、url、body、created_at、updated_at。url 用 GitHub 网页的 issuecomment 锚点。
+- threads 数组每项含 pr、id、head（讨论提交完整 SHA）、resolved、outdated、comments。评论同上，url 为 PR 的 discussion_r 锚点。提供当前完整快照，未解决但已过期的逐条复核。
+- watch 为尚待回读的 Issue 编号数组。对照旧清单逐项查证，不因最新一条评论写着通过就删除。
+
+在仓库根目录运行 `node skills/xiangyang-engineering-retrospective/scan.mjs 起点ISO 终点ISO < 私有输入`。旧 PR 数组模式只供历史对账。按 URL 和更新时间对照上次记录，revisit 是回查范围，refs 只是线索。检查 unresolved 的对应版本与最新审核。临时输入不得提交。
+
+## 核实与沉淀
+
+1. 按原 Issue、失败行为和受影响版本串起首次结果、返修 PR、审核、发布与同路径复验。区分已证实、待核、有效做法；未读差异不得称为已审。合并、局部通过、生产复验、人工确认各自记录。
+2. 同一事件沿用稳定编号；多份证据、补丁及重跑不加 Seen。按上海时间每条经验每天最多加一次，回补使用发现日。三日只提请评估。Done right 单列。重大事故在原单补影响、根因或未知、漏检原因、修复与预防。
+3. 优先找可执行测试；真实模型、交互和恢复补到相关验收步骤。记录实际运行与未验范围。更新证据、短索引与待跟进编号，无变化不重写。只记录去敏摘要和定位链接。
+4. 执行证据文档中的索引检查和 `node --test skills/xiangyang-engineering-retrospective/scan.test.mjs`，报告各来源覆盖、缺口和断点。缺少反馈或审查时即使 PR 扫描成功也不能宣称整轮完成。

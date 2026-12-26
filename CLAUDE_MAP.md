@@ -5,6 +5,8 @@
 ## 当前真相与非显然入口
 
 - AI 任务推进、结果复用与审核收敛 → [AI 任务工作流](docs/agents/ai-task-workflow.md)；具体 CI 与 PR 命令仍见 `docs/local-ci.md`。
+- 数据边界：业务服务与 PostgreSQL 管理业务数据。新增模型调用经无状态网关，网关不接业务数据库。
+- 工程经验维护 → [复盘流程](skills/xiangyang-engineering-retrospective/SKILL.md)。真实模型、切题与恢复 → [连续场景验收](skills/xiangyang-scenario-verification/SKILL.md)。
 - 架构原则、协作、授权与 CI 门禁 → [AGENTS.md](AGENTS.md)。当前实现查运行源码、测试和模块契约。
 - 追溯旧决策或排查历史风险时按主题检索 `ARCHITECTURE.md`、`PROJECT_STATUS.md`、`PROJECT_LOG.md`；发布前重新核验对应风险。
 - 产品资料与按主题确认的规则 → [产品规则入口](docs/product/README.md)；产品全貌用已有 [功能地图](docs/product/function-map.md)。旧整体 V1 是历史草案，不能把其全文当成当前已确认基线。
