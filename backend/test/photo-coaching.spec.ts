@@ -3,7 +3,7 @@ import { englishPhotoChoices, liveConditionExplanation, liveConditionOptions, li
 import 'reflect-metadata'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
-import { QuestionCoachingService, newCoaching } from '../src/student/question-coaching/question-coaching.service'
+import { PhotoReplyRejected, QuestionCoachingService, newCoaching } from '../src/student/question-coaching/question-coaching.service'
 import type { CoachTarget, QuestionCoachingStore } from '../src/student/question-coaching/question-coaching.store'
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
 import { detectPhotoPracticeAngleAmbiguity, detectPhotoPracticeRightVertexContradiction, detectPhotoPracticeTranslationContradiction } from '../src/student/photo-study/photo-practice-rotation'
@@ -52,6 +52,40 @@ function fixture(target: CoachTarget, photoStudyOrigin = false, mobilePhotoSolve
   }
   return { common: new QuestionCoachingService(store, ai), calls, ai, store }
 }
+
+test('#1591 只标记桌面追问生成阶段的明确拒绝，已输出、写入后丢回执和中断均不能解锁', async () => {
+  const target = { kind: 'photo-session', id: 'rejected-reply' } as const
+  const command = { action: 'chat', message: '为什么还要加上中间项？', version: 0, requestId: 'photo-reply-1591' }
+  for (const when of ['refused', 'empty', 'partial', 'aborted', 'after-save']) {
+    const { common, store, ai } = fixture(target)
+    const load = store.load, save = store.compareAndSwap
+    store.load = async (...args) => ({ ...await load(...args), desktopPhotoSolve: true })
+    const failure = new WrongQuestionAnalysisUnavailableError('回复不完整，请重试')
+    const controller = new AbortController()
+    let writes = 0, calls = 0
+    ai.discussLearningStream = async function* () {
+      calls++
+      if (when === 'empty') return
+      if (when === 'partial' || when === 'after-save') yield '交叉相乘会产生两个相同的项。'
+      if (when === 'aborted') controller.abort()
+      if (when !== 'after-save') throw failure
+    }
+    store.compareAndSwap = async (...args) => {
+      writes++
+      await save(...args)
+      throw failure
+    }
+    const send = () => common.learningAction(8, target, command, { signal: controller.signal, onDelta() {} })
+    await assert.rejects(send(), error => when === 'refused' || when === 'empty'
+      ? error instanceof PhotoReplyRejected : error === failure, when)
+    assert.equal(writes, when === 'after-save' ? 1 : 0, when)
+    if (when === 'after-save') {
+      assert.equal((await send()).messages.filter(m => m.requestId === command.requestId).length, 1)
+      assert.equal(calls, 1)
+      assert.equal(writes, 1)
+    }
+  }
+})
 
 for (const target of [{ kind: 'photo-session', id: 'receipt-projection' }, { kind: 'wrong-question', id: 7 }] as const) test(`receipt-bound user round projection is read-only across actual ${target.kind} HTTP serialization`, { timeout: 15000 }, async () => {
   const f = fixture(target, target.kind === 'wrong-question')

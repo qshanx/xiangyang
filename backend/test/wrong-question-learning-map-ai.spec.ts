@@ -1784,3 +1784,183 @@ test('#1600 带单位的中文运算词组成完整算式，错值或错单位�
   assert.equal(review.issue('3米是6米的一半。'), undefined)
   assert.ok(review.issue('3元加4元等于7元。2元加3元等于4元。'))
 })
+
+test('#1591 追问对照原题，先核各自条件再核结论，旧比较不能替代本轮', () => {
+  const changed = photoCalculationReview({ title: stickProblem }, '回到第一问，只把第一根改成5厘米，其他不变。现在呢？')
+  const now = '先比较两条短边，$$5+4=9>7$$，能围成三角形。'
+  const recap = '原来 $3+4=7$，两边之和等于第三边，围不成；现在 $5+4=9$，两边之和大于第三边，就能围成。'
+  assert.equal(changed.issue(now + recap), undefined)
+  assert.equal(changed.issue('与原题相比，4+5=9>7，可以围成三角形。'), undefined)
+  assert.ok(changed.issue('与原题相比，4+5=9>7，不能围成三角形。'))
+  assert.ok(changed.issue('与原题相比，3+4=7，不能围成三角形。'))
+  assert.ok(changed.issue(now + '原题和现在都能围成。'))
+  const prior = photoCalculationReview({ title: stickProblem }, '再把第二根改成6厘米呢？')
+  const recapPrior = '3+6=9>7，能围成。和上一问对比：第三根是7时，3+4=7，围不成。'
+  assert.equal(prior.issue(recapPrior), undefined)
+  assert.ok(prior.issue(recapPrior.replace('围不成', '能围成')))
+  assert.ok(changed.issue(now + '现在和原题都不能围成。'))
+  assert.ok(changed.issue(now + '现在与原题第一问均能围成三角形。'))
+  assert.equal(changed.issue(now + '原题第二问和现在都能围成。'), undefined)
+  const comparison = now + '原来3+4=7，现在4+5=9，所以从“围不成”变成了“能围成”。'
+  assert.equal(changed.issue(comparison), undefined)
+  assert.ok(changed.issue(comparison.replace('“围不成”', '“能围成”')))
+  assert.ok(changed.issue(comparison.replace('“能围成”', '“不能围成”')))
+  assert.ok(changed.issue(now + '从“能围成”变成了“不能围成”。'))
+  assert.ok(changed.issue('从“不能围成”变成了“能围成”。'))
+  assert.equal(changed.issue('按原题条件排列，逐组核算：' + now), undefined)
+  assert.ok(changed.issue(now + '原来3+4=7，不能围成。现在和刚才一样，还是不能围成。'))
+  assert.equal(changed.issue(now + '原来不能围成，现在能围成。'), undefined)
+  assert.ok(changed.issue(now + '原来能围成，现在能围成。'))
+  assert.ok(changed.issue(now + '原来两边之和大于第三边，现在能围成。'))
+  const next = photoCalculationReview({ title: stickProblem }, '再把第二根改成6厘米呢？', ['把第一根改成5厘米。'])
+  const from = '5+6=11>7，能围成三角形。和上一问相比，这次两条短边之和从4+5=9变成5+6=11，都大于7，所以两次都能围成。'
+  assert.equal(next.issue(from), undefined)
+  const sideBySide = '5+6=11>7，能围成。和上一问对比：4+5=9>7 与 5+6=11>7 都严格大于最长边，所以两次都能围成。'
+  assert.equal(next.issue(sideBySide), undefined)
+  assert.equal(next.issue(sideBySide.replace('4+5=9>7 与 5+6=11>7', '4+5=9 与 5+6=11')), undefined)
+  assert.ok(next.issue('和上一问对比：4+5=9 与 5+6=11，所以两次都能围成。'))
+  assert.equal(next.issue(sideBySide.replace('4+5=9>7 与 5+6=11>7', '5+6=11>7 和 4+5=9>7')), undefined)
+  assert.ok(next.issue(sideBySide.replace('4+5=9>7', '3+4=7')))
+  assert.ok(next.issue(sideBySide.replace('4+5=9>7', '4+5=8>7')))
+  assert.ok(changed.issue(now + '和原题对比：3+4=7 与 4+5=9>7，两次都能围成。'))
+  const timeline = '原题是3+4=7，围不成；上一轮改成5厘米后是4+5=9>7，能围成；现在5+6=11>7，同样能围成。'
+  assert.equal(next.issue(timeline), undefined)
+  assert.ok(next.issue(timeline.replace('4+5=9>7', '5+6=11>7')))
+  assert.ok(next.issue(timeline.replace('现在5+6=11>7', '现在4+5=9>7')))
+  assert.equal(next.issue('跟上一轮相比，5+6=11>7，上轮与现在都能围成三角形。'), undefined)
+  assert.ok(next.issue('跟上一轮相比，5+6=11>7，原题、上轮和本轮都能围成。'))
+  assert.ok(next.issue(from.replace('4+5=9', '3+4=7')))
+  assert.equal(changed.issue('原来 3+4=7，不能围成。现在 4+5=9>7，能围成。'), undefined)
+  assert.ok(changed.issue(now + recap.replace('围不成', '能围成')))
+  assert.ok(changed.issue(now + recap.replace('等于第三边', '小于第三边')))
+  assert.ok(changed.issue(now + recap.replace('3+4=7', '3+4=6')))
+  assert.ok(changed.issue(now + recap.replace('就能围成', '就不能围成')))
+  assert.ok(changed.issue('原来 3+4=7，不能围成。'))
+  assert.ok(changed.issue('现在 3+4=7，不能围成。'))
+  assert.ok(changed.issue(now + '现在 3+4=7>6，所以可以围成。'))
+  assert.equal(changed.issue(now + '原题第二问30毫米+40毫米=70毫米>60毫米，可以围成。'), undefined)
+  assert.ok(changed.issue(now + '原题第一问30毫米+40毫米=70毫米>60毫米，可以围成。'))
+  assert.ok(changed.issue(now + '原来30厘米+40厘米=70厘米，不能围成。'))
+  const same = photoCalculationReview({ title: stickProblem }, '原题第一问为什么不能围成？')
+  assert.equal(same.issue('原题第一问 3+4=7，不能围成。'), undefined)
+})
+
+test('#1591 上轮和原题独立核算，不能把旧条件当作新条件或凭旧结论放行', () => {
+  const source = { title: '三段线材长 8 厘米、6 厘米、5 厘米，能围成三角形吗？' }
+  const change = photoCalculationReview(source, '再把第一段改成13厘米，跟刚才比呢？', ['把第一段改成11厘米呢？'])
+  const now = '5+6=11<13，两条短边之和小于最长边，所以不能围成三角形。'
+  const earlier = '和刚才的11厘米比，11厘米时是 5+6=11，两边之和等于第三边；13厘米时是 5+6=11<13，两边之和小于第三边。两种情况都围不成。'
+  assert.equal(change.issue(now + earlier), undefined)
+  assert.equal(change.issue(now + '和上一轮对比：5+6=11 与 5+6=11<13，两次都不能围成。'), undefined)
+  assert.ok(change.issue(now + '和上一轮对比：5+6=11 与 5+6=11<13，两次都能围成。'))
+  assert.equal(change.issue('与原题相比，' + now), undefined)
+  assert.ok(change.issue(now + '现在和原题都不能围成。'))
+  assert.equal(change.issue(now + '上一轮和现在都不能围成。'), undefined)
+  assert.ok(change.issue(now + '上一轮和现在都能围成。'))
+  assert.equal(change.issue(now + '原来的结论变了：不能围成三角形。'), undefined)
+  assert.ok(change.issue(now + '原来的结论变了：能围成三角形。'))
+  assert.equal(change.issue(now + '与原题相比，结论由「能围成」变为「不能围成」。'), undefined)
+  assert.ok(change.issue(now + '与上一轮相比，结论由「能围成」变为「不能围成」。'))
+  assert.equal(change.issue(now + '和原来相比，从能围成到不能围成。'), undefined)
+  assert.ok(change.issue(now + '和原来相比，从不能围成到能围成。'))
+  for (const separator of ['，', '：', ':\n']) {
+    const prior = '11 厘米时' + separator + '$5+6=11$，两边之和等于第三边，不能围成；'
+    const current = '13 厘米时' + separator + '$5+6=11<13$，两边之和小于第三边，也不能围成。'
+    const recap = now + '区别在于：\n' + prior + current
+    assert.equal(change.issue(recap), undefined)
+    assert.ok(change.issue(recap.replace('11 厘米时', '11 米时')))
+    assert.ok(change.issue(recap.replace('等于第三边', '小于第三边')))
+    assert.ok(change.issue(recap.replace('不能围成；', '能围成；')))
+    assert.ok(change.issue(prior))
+  }
+  assert.equal(change.issue(now + earlier.slice(earlier.indexOf('，') + 1)), undefined)
+  assert.ok(change.issue(now + '11厘米时是5+6=11，两边之和小于第三边。'))
+  assert.equal(change.issue(now + '原题中，5+6=11>8，可以围成三角形。'), undefined)
+  assert.ok(change.issue(now + earlier.replace('等于第三边', '小于第三边')))
+  assert.ok(change.issue(now + '刚才 5+6=11>8，可以围成。'))
+  assert.ok(change.issue(now + '现在 5+6=11>8，可以围成。'))
+  assert.ok(change.issue('原题中，5+6=11>8，可以围成。现在还是能围成。'))
+  assert.ok(change.issue('原来 5+6=11>9，可以围成。' + now))
+  assert.ok(change.issue('5+6=11>8，可以围成。' + now))
+  assert.equal(change.issue('判断方法和刚才一样，' + now), undefined)
+})
+
+test('#1591 追问中的整数倍数和因数用商核对，不能误作两个数相等', () => {
+  const follow = photoCalculationReview({ title: '计算四分之三加八分之一。' }, '改成减法呢？')
+  assert.equal(follow.issue('$8$ 是 $4$ 的倍数，通分后 6/8-1/8=5/8。'), undefined)
+  assert.equal(follow.issue('7 是 21 的因数。用 6/8-1/8=5/8 计算。'), undefined)
+  assert.ok(follow.issue('9 是 4 的倍数。'))
+  assert.ok(follow.issue('4 是 9 的因数。'))
+  assert.ok(follow.issue('8 是 0 的倍数。'))
+  assert.ok(follow.issue('8是4。'))
+  assert.ok(follow.issue('8是4的倍数，6/8-1/8=7/8。'))
+})
+
+test('#1591 追问结果的中文括注与隐式乘法分开，括注内的算式和比较仍要核对', () => {
+  const changed = photoCalculationReview({ title: stickProblem }, '把第一根改成5厘米能围成吗？')
+  const recap = '4+5=9>7，能围成三角形。和原来的 3、4、7 相比，短边之和从 $3+4=7$（等于最长边，不行）变成了 $4+5=9$（大于最长边，可以）。'
+  assert.equal(changed.issue(recap), undefined)
+  assert.ok(changed.issue(recap.replace('等于最长边', '大于最长边')))
+  assert.ok(changed.issue(recap.replace('大于最长边', '小于最长边')))
+  assert.ok(changed.issue(recap.replace('3+4=7', '3+4=6')))
+  const price = photoCalculationReview({ title: '每本8元，买5本要多少钱？' }, '改成买7本呢？')
+  assert.equal(price.issue('8×7=56（原来买5本，现在买7本）。'), undefined)
+  assert.equal(price.issue('8×7=56(单价没变，数量增加)。'), undefined)
+  assert.ok(price.issue('8×7=54（原来买5本，现在买7本）。'))
+  assert.ok(price.issue('8×7=56（核对原价，8×5=41）。'))
+  assert.equal(price.issue('8(5+2)=56（元）。'), undefined)
+  assert.ok(price.issue('8(5+2)=54（元）。'))
+})
+
+test('#1591 多问追问的小结和算式按本轮分问核对，不固定套用第一问', () => {
+  const again = photoCalculationReview({ title: stickProblem }, '原题两问都再讲一下。')
+  const both = '第一问 3+4=7，不能围成三角形。第二问 3+4=7>6，能围成三角形。'
+  assert.equal(again.issue(both), undefined)
+  assert.ok(again.issue(both + '所以现在第二问不能围成。'))
+  assert.equal(again.issue(both + '所以现在第一问不能围成，现在第二问能围成。'), undefined)
+  assert.equal(again.issue(both + '因此本轮第2组能围成，第1组不能围成。'), undefined)
+  assert.equal(again.issue(both + '现在能围成。'), undefined)
+  assert.ok(again.issue(both + '现在不能围成。'))
+  assert.ok(again.issue(both + '现在第一问 3+4=7>6，能围成。'))
+  assert.ok(again.issue(both + '现在第二问两边之和等于第三边。'))
+  assert.equal(again.issue(both + '原题第二问和现在第二问都能围成。'), undefined)
+  assert.ok(again.issue(both + '原题第一问和现在第二问都不能围成。'))
+  assert.ok(again.issue(both + '现在第一问和第二问都能围成。'))
+  assert.ok(again.issue(both + '现在第一问和第二问都不能围成。'))
+  assert.ok(again.issue(both + '现在第三问不能围成。'))
+  const reversed = photoCalculationReview({ title: '三根木条能围成三角形吗？第一组3厘米、4厘米、6厘米，第二组3厘米、4厘米、7厘米。' }, '两组再比较一次。')
+  const proof = '第一组3+4=7>6，能围成。第二组3+4=7，不能围成。'
+  assert.equal(reversed.issue(proof + '当前第一组能围成，第二组不能围成。'), undefined)
+  assert.ok(reversed.issue(proof + '当前第二组能围成。'))
+})
+
+test('#1591 追问先讲判断规则再逐组比较，通则不代替具体分问结论', () => {
+  const review = photoCalculationReview({ title: '判断三根木棒能围成三角形吗？第一组5分米、8分米、14分米，第二组6分米、9分米、11分米，第三组8分米、5分米、13分米。' }, '三组再讲一遍，哪组能围成？')
+  const cases = '第一组5+8=13<14，不能围成。第二组6+9=15>11，能围成。第三组5+8=13，不能围成。只有第二组能围成。'
+  for (const rule of ['判断方法：大于就能围成，等于或小于就不能围成。', '两条短边的和大于最长边就能围成三角形。']) {
+    assert.equal(review.issue(rule + cases), undefined)
+    assert.ok(review.issue(rule.replace('大于', '等于') + cases))
+    assert.ok(review.issue(rule + cases.replace('只有第二组', '只有第三组')))
+    assert.ok(review.issue(rule + cases.replace('13<14', '13>14')))
+  }
+  assert.ok(review.issue('两条短边的和大于或等于最长边就能围成。' + cases))
+  assert.ok(review.issue('小于最长边就能围成。' + cases))
+  assert.ok(review.issue('较短两边之和大于第三边就不能围成。' + cases))
+})
+
+test('#1591 追问只修正当轮，保留真实问题和计算审查，不要求重答原题各问', async () => {
+  const title = '一支笔单价8元，买5支要多少钱？'
+  const ask = '改成7支，比原来多花多少钱？'
+  const response = '现在 8×7=56 元，原来 8×5=40 元，所以多花 56-40=16 元。'
+  const f = officialPhotoMap(attempt => attempt === 1 ? photoReply('8×7=54 元。') : Response.json({ choices: [{ message: { content: response } }] }))
+  const chunks: string[] = []
+  for await (const text of f.service.discussLearningStream({ targetKind: 'photo-session', mode: 'guide', photoQuestion: { title },
+    messages: [{ role: 'user', content: JSON.stringify({ title }) }, { role: 'assistant', content: '8×5=40 元。' }, { role: 'user', content: ask }] }, undefined, true)) chunks.push(text)
+  assert.deepEqual(chunks, [response])
+  assert.equal(f.calls.length, 2)
+  const repair = f.calls[1].body.messages
+  assert.equal(repair.at(-2).content, ask)
+  assert.doesNotMatch(repair.at(-1).content, /原题各问分别重写/)
+  assert.match(repair.at(-1).content, /本轮追问/)
+  assert.match(repair.at(-1).content, /没问对照.*不追加.*分段标明/)
+})
