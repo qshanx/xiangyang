@@ -1784,3 +1784,66 @@ test('#1600 带单位的中文运算词组成完整算式，错值或错单位�
   assert.equal(review.issue('3米是6米的一半。'), undefined)
   assert.ok(review.issue('3元加4元等于7元。2元加3元等于4元。'))
 })
+
+test('#1591 追问对照原题，先核各自条件再核结论，旧比较不能替代本轮', () => {
+  const changed = photoCalculationReview({ title: stickProblem }, '回到第一问，只把第一根改成5厘米，其他不变。现在呢？')
+  const now = '先比较两条短边，$$5+4=9>7$$，能围成三角形。'
+  const recap = '原来 $3+4=7$，两边之和等于第三边，围不成；现在 $5+4=9$，两边之和大于第三边，就能围成。'
+  assert.equal(changed.issue(now + recap), undefined)
+  assert.equal(changed.issue('按原题条件排列，逐组核算：' + now), undefined)
+  assert.ok(changed.issue(now + '原来3+4=7，不能围成。现在和刚才一样，还是不能围成。'))
+  assert.equal(changed.issue(now + '原来不能围成，现在能围成。'), undefined)
+  assert.ok(changed.issue(now + '原来能围成，现在能围成。'))
+  assert.ok(changed.issue(now + '原来两边之和大于第三边，现在能围成。'))
+  const next = photoCalculationReview({ title: stickProblem }, '再把第二根改成6厘米呢？', ['把第一根改成5厘米。'])
+  const from = '5+6=11>7，能围成三角形。和上一问相比，这次两条短边之和从4+5=9变成5+6=11，都大于7，所以两次都能围成。'
+  assert.equal(next.issue(from), undefined)
+  assert.ok(next.issue(from.replace('4+5=9', '3+4=7')))
+  assert.equal(changed.issue('原来 3+4=7，不能围成。现在 4+5=9>7，能围成。'), undefined)
+  assert.ok(changed.issue(now + recap.replace('围不成', '能围成')))
+  assert.ok(changed.issue(now + recap.replace('等于第三边', '小于第三边')))
+  assert.ok(changed.issue(now + recap.replace('3+4=7', '3+4=6')))
+  assert.ok(changed.issue(now + recap.replace('就能围成', '就不能围成')))
+  assert.ok(changed.issue('原来 3+4=7，不能围成。'))
+  assert.ok(changed.issue('现在 3+4=7，不能围成。'))
+  assert.ok(changed.issue(now + '现在 3+4=7>6，所以可以围成。'))
+  assert.equal(changed.issue(now + '原题第二问30毫米+40毫米=70毫米>60毫米，可以围成。'), undefined)
+  assert.ok(changed.issue(now + '原题第一问30毫米+40毫米=70毫米>60毫米，可以围成。'))
+  assert.ok(changed.issue(now + '原来30厘米+40厘米=70厘米，不能围成。'))
+  const same = photoCalculationReview({ title: stickProblem }, '原题第一问为什么不能围成？')
+  assert.equal(same.issue('原题第一问 3+4=7，不能围成。'), undefined)
+})
+
+test('#1591 上轮和原题独立核算，不能把旧条件当作新条件或凭旧结论放行', () => {
+  const source = { title: '三段线材长 8 厘米、6 厘米、5 厘米，能围成三角形吗？' }
+  const change = photoCalculationReview(source, '再把第一段改成13厘米，跟刚才比呢？', ['把第一段改成11厘米呢？'])
+  const now = '5+6=11<13，两条短边之和小于最长边，所以不能围成三角形。'
+  const earlier = '和刚才的11厘米比，11厘米时是 5+6=11，两边之和等于第三边；13厘米时是 5+6=11<13，两边之和小于第三边。两种情况都围不成。'
+  assert.equal(change.issue(now + earlier), undefined)
+  assert.equal(change.issue(now + earlier.slice(earlier.indexOf('，') + 1)), undefined)
+  assert.ok(change.issue(now + '11厘米时是5+6=11，两边之和小于第三边。'))
+  assert.equal(change.issue(now + '原题中，5+6=11>8，可以围成三角形。'), undefined)
+  assert.ok(change.issue(now + earlier.replace('等于第三边', '小于第三边')))
+  assert.ok(change.issue(now + '刚才 5+6=11>8，可以围成。'))
+  assert.ok(change.issue(now + '现在 5+6=11>8，可以围成。'))
+  assert.ok(change.issue('原题中，5+6=11>8，可以围成。现在还是能围成。'))
+  assert.ok(change.issue('原来 5+6=11>9，可以围成。' + now))
+  assert.ok(change.issue('5+6=11>8，可以围成。' + now))
+  assert.equal(change.issue('判断方法和刚才一样，' + now), undefined)
+})
+
+test('#1591 追问只修正当轮，保留真实问题和计算审查，不要求重答原题各问', async () => {
+  const title = '一支笔单价8元，买5支要多少钱？'
+  const ask = '改成7支，比原来多花多少钱？'
+  const response = '现在 8×7=56 元，原来 8×5=40 元，所以多花 56-40=16 元。'
+  const f = officialPhotoMap(attempt => attempt === 1 ? photoReply('8×7=54 元。') : Response.json({ choices: [{ message: { content: response } }] }))
+  const chunks: string[] = []
+  for await (const text of f.service.discussLearningStream({ targetKind: 'photo-session', mode: 'guide', photoQuestion: { title },
+    messages: [{ role: 'user', content: JSON.stringify({ title }) }, { role: 'assistant', content: '8×5=40 元。' }, { role: 'user', content: ask }] }, undefined, true)) chunks.push(text)
+  assert.deepEqual(chunks, [response])
+  assert.equal(f.calls.length, 2)
+  const repair = f.calls[1].body.messages
+  assert.equal(repair.at(-2).content, ask)
+  assert.doesNotMatch(repair.at(-1).content, /原题各问分别重写/)
+  assert.match(repair.at(-1).content, /本轮追问/)
+})

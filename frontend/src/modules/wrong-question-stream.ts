@@ -7,10 +7,12 @@ type Progress = { event: 'accepted'; value: any } | { event: 'delta'; value: { c
 export class WrongQuestionStreamError extends Error {
   readonly kind: 'cancelled' | 'timeout' | 'protocol' | 'server'
   readonly status?: number
-  constructor(message: string, kind: WrongQuestionStreamError['kind'], status?: number) {
+  readonly code?: string
+  constructor(message: string, kind: WrongQuestionStreamError['kind'], status?: number, code?: string) {
     super(message)
     this.kind = kind
     this.status = status
+    if (typeof code === 'string') this.code = code
     this.name = 'WrongQuestionStreamError'
   }
 }
@@ -104,7 +106,7 @@ export function createWrongQuestionStream(endpoint: string, transport: typeof fe
           let value: any
           try { value = JSON.parse(data) } catch { throw new WrongQuestionStreamError('回复格式不完整，请同步记录后重试。', 'protocol') }
           if (!value || typeof value !== 'object') throw new WrongQuestionStreamError('回复格式不完整，请同步记录后重试。', 'protocol')
-          if (event === 'error') throw new WrongQuestionStreamError(value.message || '回复暂未完成', 'server', value.status)
+          if (event === 'error') throw new WrongQuestionStreamError(value.message || '回复暂未完成', 'server', value.status, value.code)
           if (event === 'done') { metric.outcome = 'success'; return value }
           if (event === 'agent_ui') {
             const agentUi = decodeCoachAgentUi(value.agentUi)

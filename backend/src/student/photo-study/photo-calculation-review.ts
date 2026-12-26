@@ -87,7 +87,10 @@ export function photoCalculationReview(question: unknown, followUp?: string, his
   const stem = numericText(title || '')
   const turn = numericText(followUp || '')
   const source = [stem, numericText(originalAnswer || ''), turn].join('\n')
-  const solutions = triangleChecks(stem, turn, history.map(numericText))
+  const earlier = history.map(numericText)
+  const solutions = triangleChecks(stem, turn, earlier)
+  const original = followUp !== undefined && solutions.length ? triangleChecks(stem) : undefined
+  const turns = original && { original, previous: earlier.length ? triangleChecks(stem, '', earlier) : original }
   const givens = [stem, turn].join('\n')
   const facts = calculations(givens)
   const expression = stem.trim().replace(/^(?:\d+[.、]\s*)?(?:请)?(?:计算|求值|求|算一算|算出)[: ]*/u, '').replace(/(?:等于多少|的值|是多少|[=?。；;: ])+$/u, '')
@@ -97,7 +100,7 @@ export function photoCalculationReview(question: unknown, followUp?: string, his
     '本次讲解的计算由系统计算工具逐式核对。凡涉及数值计算，写明实际代入的完整算式、结果和单位，不能只报数字或用文字跳过算式。明确区分估算与等式，不把错误算式当作正确推导。引用题目、学生错式或反例时，用引号并在紧邻处明确指出错误。仅讨论思路时不要强加计算。',
     facts.length ? '以下只核对数值，不代表式子符合题意。' + JSON.stringify(facts) : '',
     solutions.length ? '三边核算按原题条件排列。每组用独立一段，先写核算中的完整比较式，紧接着明确能围成三角形或不能围成三角形并解释原因。' +
-      (followUp === undefined ? '按顺序讲全各问，避免另列脱离算式的结论。' : '只讨论当前追问涉及的组。') + JSON.stringify(solutions) : '',
+      (followUp === undefined ? '按顺序讲全各问，避免另列脱离算式的结论。' : '只回答本轮追问。先给出当前条件下的比较与结论。需要对照时，明确标出原题或上一轮，分别列式，不另答其他小问。') + JSON.stringify(solutions) : '',
   ].filter(Boolean).join('\n')
   return {
     instruction: '\n' + guidance,
@@ -106,10 +109,11 @@ export function photoCalculationReview(question: unknown, followUp?: string, his
       const claims = numericClaims(text, source)
       const failures = claims.filter(c => !c.attributed && !c.result?.valid)
       const unchecked = missingOrConflictingResult(text, claims, givens, direct)
-      if (claims.length <= 128 && !failures.length && !unchecked && triangleVerdicts(text, claims, solutions, followUp === undefined)) return
+      if (claims.length <= 128 && !failures.length && !unchecked && triangleVerdicts(text, claims, solutions, turns)) return
       // Give the same model only bounded tool facts. Never interpolate the untrusted draft into instructions.
       const conflict = failures.slice(0, 12).map(c => ({ expression: c.expression.slice(0, 180), values: c.result?.values ?? null }))
-      return '计算工具复核未通过。结合原题各问分别重写完整回复，保持原要求的输出格式。逐式核对数值、比较方向和文字结论。无法计算时请拆分步骤，不要复述错误草稿或内部核算信息。\n'
+      const task = followUp === undefined ? '结合原题各问分别重写完整回复' : '只重答本轮追问，按当前条件核算，不要另答其他小问。对照时分清原题、上一轮和当前条件'
+      return '计算工具复核未通过。' + task + '，保持原要求的输出格式。逐式核对数值、比较方向和文字结论。无法计算时请拆分步骤，不要复述错误草稿或内部核算信息。\n'
         + JSON.stringify({ conflict, missingCalculation: unchecked, triangles: solutions, calculations: facts })
     },
   }

@@ -124,34 +124,76 @@ function comparisonSides(claim: NumericClaim) {
   if (terms.length !== 2) return
   const relation = claim.result.operators.at(-1)!
   const target = claim.result.values.at(-1)!
-  const matches = (a: number, b: number, c: number, unit: string) => {
+  const adds = (a: number, b: number, unit: string) => {
     const same = (value: string, side: number) => sameLength(value, claim.normalizedUnit, side, unit)
-    return same(target, c) && ((same(terms[0], a) && same(terms[1], b)) || (same(terms[0], b) && same(terms[1], a)))
+    return (same(terms[0], a) && same(terms[1], b)) || (same(terms[0], b) && same(terms[1], a))
   }
-  return { relation, matches }
+  const matches = (a: number, b: number, c: number, unit: string) =>
+    sameLength(target, claim.normalizedUnit, c, unit) && adds(a, b, unit)
+  return { relation, matches, adds }
+}
+
+type TurnCases = { original: Comparison[]; previous: Comparison[] }
+
+// Only an explicit reference can move a calculation out of the current turn.
+// "和刚才一样" describes the method, not the lengths being compared.
+function comparedTurn(lead: string, current: Comparison[], turns?: TurnCases) {
+  if (!turns) return
+  const clause = lead.split(/[。;!?]/).at(-1)!
+  const marks = [...clause.matchAll(/(原题|原来|原先|原本|最初)|(刚才|刚刚|上次|上轮|上一[问轮次]|之前)|(现在|本轮|这一轮|这次|目前|当前|改成|换成|改为|换为|变成)/g)]
+    .filter(m => !/^(?:的?方法)?(?:一样|一致|相同)|^的?(?:条件)?(?:排列|排序|顺序|方法)/.test(clause.slice(m.index + m[0].length)))
+  // A comparison "从 … 变成 …" names the earlier sum first. A length
+  // followed by "时" can identify a case even without repeating the turn.
+  const mark = /从\s*$/.test(clause) ? marks.reverse().find(m => !m[3]) : marks.at(-1)
+  if (mark?.[3]) return current
+  let groups = mark?.[1] ? turns.original : turns.previous
+  if (!mark) {
+    const label = /(\d+(?:\.\d+)?)\s*(毫米|厘米|分米|千米|米|mm|cm|dm|km|m)\s*时(?:是|为)?\s*$/.exec(clause)
+    if (!label) return
+    const named = (c: Comparison) => c.sides.some(n => sameLength(label[1], label[2], n, c.unit))
+    if (current.some(named)) return current.filter(named)
+    groups = [...turns.previous, ...turns.original].filter(named)
+  }
+  const part = /第\s*([一二三四五六七八1-8])\s*(?:问|组)/.exec(clause)?.[1]
+  const index = part ? Number(part) || '一二三四五六七八'.indexOf(part) + 1 : 1
+  const selected = groups[index - 1]
+  if (!selected) return []
+  // A question about unchanged conditions can itself be the current proof.
+  const same = current.find(c => c.originalOrder.every((side, i) =>
+    sameLength(String(side), c.unit, selected.originalOrder[i], selected.unit)))
+  return [same || selected]
 }
 
 // Require an auditable comparison and a consistent verdict for each case.
 // The sign comes only from the supplied lengths, never from the model's prose.
-export function triangleVerdicts(text: string, claims: NumericClaim[], cases: Comparison[], requireAll: boolean) {
+export function triangleVerdicts(text: string, claims: NumericClaim[], cases: Comparison[], turns?: TurnCases) {
+  const requireAll = !turns
   if (!cases.length) return true
   const anchors: { claim: NumericClaim; c: Comparison }[] = []
+  const proved = new Set<Comparison>()
   for (const claim of claims) {
     const proof = comparisonSides(claim)
     if (!proof) continue
-    // A follow-up may omit its verdict or check either of the other sums.
-    // Even then a strict comparison must use the current three lengths.
+    const lead = text.slice(Math.max(anchors.at(-1)?.claim.end || 0, claim.start - 90), claim.start)
+    const selected = comparedTurn(lead, cases, turns)
     let belongs = false
-    for (const c of cases) {
+    for (const c of selected || cases) {
       const [a, b, longest] = c.sides
       if (proof.relation === c.relation && proof.matches(a, b, longest, c.unit)) {
+        anchors.push({ claim, c })
+        proved.add(c)
+        belongs = true
+      } else if (selected && proof.relation === '=' && proof.adds(a, b, c.unit)) {
+        // A repeated sum can identify a case, never replace its full proof.
         anchors.push({ claim, c })
         belongs = true
       } else if (!requireAll && proof.relation === '>' &&
         (proof.matches(a, longest, b, c.unit) || proof.matches(b, longest, a, c.unit))) belongs = true
     }
-    if (!requireAll && !belongs && (proof.relation === '<' || proof.relation === '>')) return false
+    if (!requireAll && !belongs && (selected || proof.relation === '<' || proof.relation === '>')) return false
   }
+  const currentProved = cases.some(c => proved.has(c))
+  if (turns && !currentProved && anchors.some(a => !cases.includes(a.c))) return false
   const verdict = /(不可能|不能够|不能|不可以|无法|没法|可能会?|可以|能够|能|可)(?:围|拼|组|摆|构|搭|形)(?:成|出)(?:(?:一?个)?三角形|(?=[了的。;，,\s！!]|$))|(?:围|拼|组|摆|构|搭)不成(?:一?个)?(?:三角形)?/g
   const explained = new Set<Comparison>()
   for (const conclusion of text.matchAll(verdict)) {
@@ -172,9 +214,12 @@ export function triangleVerdicts(text: string, claims: NumericClaim[], cases: Co
     const named = [...clause.matchAll(/(\d+(?:\.\d+)?)\s*(毫米|厘米|分米|千米|米|mm|cm|dm|km|m)/g)]
     const matching = named.map(m => cases.filter(c => c.sides.some(side => sameLength(m[1], m[2], side, c.unit)))).filter(matches => matches.length === 1).at(-1)
     const original = /原(?:先|来|本|题|有|三根|三条|条件|小棒|长度)/.test(clause)
-    const expected = matching?.[0] ?? (index ? cases[index - 1] : original ? cases[0] : anchor?.c || anchors[0]?.c)
+    const selected = comparedTurn(clause, cases, turns)
+    const expected = selected ? selected[0] : matching?.[0] ?? (index ? cases[index - 1] : original ? cases[0] : anchor?.c || anchors[0]?.c)
     if (!expected || positive !== expected.possible) return false
-    if (!anchors.some(a => a.c === expected)) return false
+    // A verbal recap is checked against independently computed earlier
+    // conditions. It cannot serve as evidence for a current verdict.
+    if (cases.includes(expected) ? !proved.has(expected) : !currentProved) return false
     explained.add(expected)
   }
   let next = 0
@@ -187,7 +232,9 @@ export function triangleVerdicts(text: string, claims: NumericClaim[], cases: Co
       // A prerequisite for forming any triangle is distinct from what
       // actually happened for this group. Check later descriptions too.
       const criterion = /^(?:时|的情况下)?[, ]*才(?:可以|能|能够|可)(?:围|拼|组|摆|构|搭|形)(?:成|出)/.test(after)
-      const expected = criterion ? '大于' : ({ '=': '等于', '<': '小于', '>': '大于' })[c.relation]
+      const scope = comparedTurn(prose.slice(Math.max(0, match.index - 90), match.index), cases, turns)
+      const described = scope?.length === 1 ? scope[0] : c
+      const expected = criterion ? '大于' : ({ '=': '等于', '<': '小于', '>': '大于' })[described.relation]
       if (match[1] !== expected) return false
     }
     const heading = text.slice(Math.max(anchors[index - 1]?.claim.end || 0, claim.start - 70), claim.start)

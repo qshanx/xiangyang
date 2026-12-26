@@ -113,7 +113,7 @@ import request, { postJsonWithHeaderTime } from '@/api/request'
 import { createQuestionLearningSession, isSamePhotoPracticeRequest, questionLearningSteps, questionLearningCompletionMessage, type LearningAction, type LearningIntent } from '@/modules/wrong-question-learning-session'
 import { showCoachingCompletionFireworks } from './components/coaching-completion-fireworks'
 import { beginPracticeTiming } from '@/modules/product-analytics'
-import { createWrongQuestionStream } from '@/modules/wrong-question-stream'
+import { createWrongQuestionStream, WrongQuestionStreamError } from '@/modules/wrong-question-stream'
 import { photoCoachDrafts } from '@/modules/photo-coach-drafts'
 import { subscribeSessionEpoch } from '@/modules/auth-session'
 import { renderRichMarkdown, renderStreamingMarkdown } from '@/utils/richMarkdown'
@@ -744,6 +744,19 @@ async function run(intent:Intent, timing?: ReturnType<typeof beginPracticeTiming
     },
     async failed(e) {
       const status = e?.response?.status || e?.status
+      if (!mobileAtEntry && snapshot.value?.desktopPhotoSolve && intent.stream && intent.body?.action === 'chat'
+        && requestId && pending.value && isSamePhotoPracticeRequest(pending.value, intent.body)
+        && e instanceof WrongQuestionStreamError && e.status === 503 && e.code === 'photo_reply_rejected') {
+        // Only this stream confirms rejection before saving. A refresh skipped shared drafts while the retry was pending.
+        clearPending()
+        if (!intent.preserveComposer && phase.value === previousPhase && input.value.trim() === intent.body.message) {
+          const draft = sharedDrafts?.read('chat:' + previousPhase, id =>
+            snapshot.value!.messages.some(message => message.role === 'user' && message.requestId === id))
+          if (draft !== undefined) input.value = draft
+        }
+        error.value = e.message
+        return
+      }
       if (status === 409 && intent.body?.action === 'dialogue_pause' && !intent.submittedAnswer) {
         // Another tab has moved on. Discard only this stale pause, never replay it against the new request.
         clearPending()
