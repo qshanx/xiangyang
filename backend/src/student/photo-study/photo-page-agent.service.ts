@@ -2,7 +2,7 @@ import { timePhotoPhase, photoTimingOutcome, photoTimingMilestone } from './phot
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common'
 import { Prisma, PrismaClient } from '@prisma/client'
 import { createHash, randomUUID } from 'node:crypto'
-import { CoachAgentRunner, type CoachAgentExecution } from '../../learning-core/coach-agent/coach-agent-runner'
+import { COACH_AGENT_LIMITS, CoachAgentError, CoachAgentRunner, type CoachAgentExecution } from '../../learning-core/coach-agent/coach-agent-runner'
 import { DESKTOP_PHOTO_REFERENCE_GROUP_SIZE, desktopPhotoReferenceInput, StudentWrongQuestionAiAnalysisService, type DesktopPhotoReferenceCheck } from '../student-wrong-question-ai-analysis.service'
 import { WrongQuestionAnalysisUnavailableError } from '../wrong-question-ai-errors'
 import { PhotoStudyService } from './photo-study.service'
@@ -13,7 +13,7 @@ import { DESKTOP_QUESTION_SOURCE_BOUNDARY, DESKTOP_TABLE_QUESTION_GROUPING, DESK
 import { cropRegions, normalizedRectToPixels, preparePhotoModelImage, validateRect } from './photo-regions'
 import type { Rect, Region } from './photo-study.types'
 import { photoPageChoiceOptionsComplete, PhotoPageQuestionStream, readClosedPhotoPageQuestion, renderPhotoPageQuestion } from './photo-page-preview'
-import type { ChatCompletionPort } from '../../learning-core/ports/chat-completion.port'
+import { ChatCompletionError, type ChatCompletionPort, type ChatCompletionRequest } from '../../learning-core/ports/chat-completion.port'
 import type { PhotoImageLayout } from '../../ocr/photo-image-layout'
 import { OcrService } from '../../ocr/ocr.service'
 import { matchPhotoLocations } from './photo-location-match'
@@ -56,6 +56,33 @@ function verifiedAssessment(item: Proposal, reference?: DesktopPhotoReferenceChe
   }
   return { current: { ...reference, verdict }, referenceError: null }
 }
+
+// An invalid proposal is model input only. Keep the Runner's rejection and supply
+// the page-specific shape without echoing image text or untrusted keys.
+function pageCorrection(request: ChatCompletionRequest) {
+  const last = request.messages.at(-1)
+  if (last?.role !== 'tool' || last.content !== JSON.stringify({ error: 'invalid_arguments' })) return request
+  const content = JSON.stringify({
+    error: 'invalid_arguments',
+    message: '请按工具定义一次重新提交整页。每题的 assessment 只写一次，只含 verdict、correctAnswer 和 analysis，不加字段或另写答案表。逐项检查题号、唯一 questionKey、选项、作答状态和 missing，保留原题与原作答。不能读清时调用 report_uncertain。',
+  })
+  return { ...request, messages: [...request.messages.slice(0, -1), { ...last, content }] }
+}
+
+type PageStart = 'prepare' | 'bind' | 'check'
+function transientPageStart(error: unknown, stage: PageStart): error is Prisma.PrismaClientKnownRequestError {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return false
+  // P2034 rolls back the transaction. A closed connection or transaction
+  // timeout during a write doesn't tell us whether the binding committed.
+  return error.code === 'P2034' || stage !== 'bind' && ['P1001', 'P1002', 'P1008', 'P1017', 'P2024', 'P2028'].includes(error.code)
+}
+
+const minimumRetryBudgetMs = 5_000
+function temporaryPageFailure(error: ChatCompletionError) {
+  return error.code === 'upstream_unavailable' || error.code === 'upstream_timeout'
+    || error.code === 'upstream_stream_failed' || error.code === 'upstream_rejected' && [408, 502, 503, 504].includes(error.status ?? 0)
+}
+
 const fallback = '整页识别未完成，请人工框选题目。'
 const missingStemMessage = '缺少可核实的原题题干，请补拍原题。'
 const answerOnlyMessage = '本页只有作答，缺少原题题干，请补拍原题。'
@@ -114,6 +141,7 @@ export class PhotoPageAgentService {
     const initial = await this.imagePage(this.prisma, userId, pageId)
     const selected = region ? validateRect(region, initial.width, initial.height) : undefined
     const append = !!(onCandidate && selected && (selected.x !== 0 || selected.y !== 0 || selected.width !== initial.width || selected.height !== initial.height))
+    const wholeTeachingPage = !!onCandidate && !selected && wholePageTeachingBatch(initial.batch)
     const fingerprint = digest(selected ? { ...command, region: selected } : command)
     const [stopped, replay] = await Promise.all([
       this.prisma.photoStudyReceipt.findUnique({ where: { userId_operation_requestId: { userId, operation: `page:transcribe-stop:${pageId}`, requestId: command.requestId } } }),
@@ -135,7 +163,21 @@ export class PhotoPageAgentService {
       const abort = new AbortController(), cancel = () => abort.abort(budgetSignal?.reason)
       budgetSignal?.addEventListener('abort', cancel, { once: true }); if (budgetSignal?.aborted) cancel()
       const state: PageState = { version: 1, runId: randomUUID(), requestId: command.requestId, status: 'running', batchRevision: command.expectedBatchRevision + 1, deadlineAt: new Date(budget?.deadlineAt ?? Date.now() + 45_000).toISOString(), message: null, ...(onCandidate ? { incremental: true, visibleCandidateIds: [], candidateKeys: {} } : {}), ...(selected ? { region: selected } : {}) }
-      let claimed = false
+      let claimed = false, retried = false, modelCalls = 0
+      let phase = 'claim'
+      const startedAt = performance.now()
+      const canRecover = (signal: AbortSignal) => wholeTeachingPage && !initial.agentState && !state.visibleCandidateIds?.length
+        && !retried && !signal.aborted && Date.parse(state.deadlineAt) - Date.now() >= minimumRetryBudgetMs
+      const startPage = async <T>(stage: PageStart, signal: AbortSignal, work: () => Promise<T>) => {
+        phase = stage
+        try { return await work() }
+        catch (error) {
+          if (modelCalls || !canRecover(signal) || !transientPageStart(error, stage)) throw error
+          retried = true
+          this.logger.log(`desktop_photo_page outcome=retry phase=${stage} reason=${error.code} elapsed_ms=${Math.round(performance.now() - startedAt)}`)
+          return work()
+        }
+      }
       this.running.set(state.runId, abort)
       try {
         const acquired = await this.prisma.$transaction(async tx => {
@@ -172,9 +214,9 @@ export class PhotoPageAgentService {
         claimed = true
         photoTimingMilestone('run_claimed_at')
         const [prepared, image] = await Promise.all([
-          timePhotoPhase('model_prepare', () => this.ai.preparePhotoPageAgent(abort.signal, {
+          timePhotoPhase('model_prepare', () => startPage('prepare', abort.signal, () => this.ai.preparePhotoPageAgent(abort.signal, {
             deadlineAt: Date.parse(state.deadlineAt), requestId: command.requestId,
-          })),
+          }))),
           timePhotoPhase('model_image', () => selected ? cropRegions([{ pageId, rect: selected }], [{ id: pageId, width: initial.width, height: initial.height, data: Buffer.from(initial.data) }]) : preparePhotoModelImage({ mimeType: initial.mimeType, data: Buffer.from(initial.data) }, abort.signal)),
         ])
         const locationAbort = new AbortController()
@@ -191,11 +233,11 @@ export class PhotoPageAgentService {
         let ocrFallback: { layout: PhotoImageLayout; locations: []; width: number; height: number } | null = null
         const location = readLayout ? this.locateForIncremental(image, locationAbort.signal, readLayout, (layout, width, height) => { ocrFallback = { layout, width, height, locations: [] } }) : Promise.resolve(null)
         state.binding = prepared.binding
-        await this.prisma.$transaction(async tx => {
+        await startPage('bind', abort.signal, () => this.prisma.$transaction(async tx => {
           await this.lockPage(tx, pageId)
           this.assertRun(await this.page(tx, userId, pageId), state, abort.signal)
           await tx.photoStudyPage.update({ select: { id: true }, where: { id: pageId }, data: { agentState: json(state) } })
-        })
+        }))
         const report = (content: string, first?: string) => { try { onPreview?.(content, first) } catch { /* A closed viewer must not alter the persisted result. */ } }
         const desktop = wholePageTeachingBatch(initial.batch)
         const verifyAngleSources = !!onCandidate && !selected && !!this.ocr && desktop
@@ -248,6 +290,38 @@ export class PhotoPageAgentService {
         let earlyVerification: { controller: AbortController; result: Promise<Map<string, DesktopPhotoReferenceCheck>> } | undefined
         let canStartEarly = desktop && !!onCandidate
         const self = this
+        const assertActive = (signal: AbortSignal) => timePhotoPhase('agent_checks', () => startPage('check', signal, async () => {
+          await prepared.assertActive(signal)
+          await this.prisma.$transaction(async tx => { await this.lockPage(tx, pageId); this.assertRun(await this.page(tx, userId, pageId), state, signal) })
+          phase = 'agent'
+        }))
+        const readTeachingPage = async function* (request: ChatCompletionRequest) {
+          if (modelCalls >= COACH_AGENT_LIMITS.rounds) throw new CoachAgentError('budget_exceeded', '整页识别未能返回合规的题卡。')
+          const input = pageCorrection(request)
+          if (input !== request) self.logger.log('desktop_photo_page outcome=repair reason=invalid_arguments')
+          const signal = request.signal ?? abort.signal
+          let started = false
+          phase = 'model'
+          modelCalls++
+          try {
+            for await (const event of prepared.port.stream(input)) {
+              started = true
+              yield event
+            }
+          } catch (error) {
+            // Only an unopened first stream can be retried. Once a fragment has
+            // reached the Runner it may already own a tool call or a saved card.
+            if (started || modelCalls !== 1 || !(error instanceof ChatCompletionError) || !temporaryPageFailure(error) || !canRecover(signal)) throw error
+            await assertActive(signal)
+            phase = 'model'
+            signal.throwIfAborted()
+            if (!canRecover(signal)) throw error
+            retried = true
+            self.logger.log(`desktop_photo_page outcome=retry phase=model reason=${error.code} status=${error.status ?? 0} elapsed_ms=${Math.round(performance.now() - startedAt)}`)
+            modelCalls++
+            yield* prepared.port.stream(input)
+          }
+        }
         const port: ChatCompletionPort = !onPreview && !onCandidate ? prepared.port : {
           complete: request => prepared.port.complete(request),
           stream: async function* (request) {
@@ -276,7 +350,7 @@ export class PhotoPageAgentService {
             // Use this same iterator for both paths so candidate transactions never overlap.
             const layoutSettled = awaitingLayout ? readLayout?.then(() => null, () => null) : undefined
             let pendingFirst: { item: Proposal; call: { candidateBlocked: boolean } } | undefined
-            const model = prepared.port.stream(request)
+            const model = wholeTeachingPage ? readTeachingPage(request) : prepared.port.stream(request)
             async function* withLateProof() {
               const iterator = model[Symbol.asyncIterator]()
               let exhausted = false
@@ -378,7 +452,14 @@ export class PhotoPageAgentService {
                 DESKTOP_TABLE_QUESTION_GROUPING,
                 '容量按题卡计数。先核对每栏每组都已覆盖，不得按局部题号数到上限就截掉剩余题目。',
               ] : []),
-              '在同一次工具调用中，按页内顺序逐题输出。第 1 题必须最先完整闭合，而且只写 questionKey、questionNo、card、answerStatus、complete、missing' +
+              desktopWholePage && !selected ? '可靠转录时调用 propose_page_questions 一次提交本页全部候选，包括判对和待判断的题目。按页内顺序逐题输出，第 1 题必须最先完整闭合。' +
+                '每题先转录题号、题干、选项和学生原作答，再在本题闭合前填写判断。保留分数、负号和括号。assessment 仅写一次，只含 verdict、correctAnswer 和 analysis 三个字段。' +
+                '可判断时先独立简短推导，填写参考答案，再对照学生原作答判断。不能把学生手写结果当成参考答案。不确定、未作答、题面不完整或图形题填 pending，不猜造答案。' +
+                '空白且无参考答案时写 {"verdict":"pending","correctAnswer":"","analysis":""}。只用工具定义的字段，不加占位标志或另写答案表，闭合后不再回填。' +
+                '每道独立编号的计算小题单列，依赖共同条件的分问保留共同题干。questionKey 在本页唯一，按顺序用 q1、q2 等，questionNo 保留原题号。' +
+                'complete 和 missing 只描述题面，题面完整时 complete=true、missing=[]。空白、未写完或无法辨认的作答用 answerStatus=blank、partial 或 unreadable，不据此判定题面缺失。' +
+                '整页无法可靠转录或超过剩余容量时调用 report_uncertain。工具只保存草稿，不代表正式收录。'
+                : '在同一次工具调用中，按页内顺序逐题输出。第 1 题必须最先完整闭合，而且只写 questionKey、questionNo、card、answerStatus、complete、missing' +
                 (desktopWholePage ? '、printedStemVisible' : '') + ' 和 assessment；先写 assessment:{"verdict":"pending","correctAnswer":"","analysis":""} 占位，不写推导。题干、题号、选项和学生原作答完整后再写下一题。全部题面都闭合后，按同一 questionKey 补齐 assessment：先写简短推导 analysis，再以其结论填写 correctAnswer，最后对照学生原作答填写 verdict。保留分数、负号和括号。不要将学生手写结果当成参考答案。手写不清，或步骤与结果不一致而无法确定时，标 pending 并说明不确定之处，不猜造。无需第二次模型调用，不调用数学程序验算，不强制第二遍识别。必须调用 propose_page_questions 一次提交本页全部题目（包括判对和待判断）。独立编号的计算小题各自形成一张候选卡，不能把整张计算卷合成一题；题目内依赖共同条件的分问须保留共同题干，不能割裂。每题 questionKey 在本页唯一，按页内顺序命名 q1/q2 等，questionNo 保留原题号。未作答、条件不完整或图形题标 pending，不判学生错误。complete 和 missing 仅描述题面完整性；学生空白或未写完用 answerStatus=blank/partial，原因写入 analysis，题面完整时 complete=true 且 missing=[]；不支持的题写明 missing。整页无法转录或超过剩余容量则调用 report_uncertain。工具只保存草稿，不代表正式收录。',
               ...(desktopWholePage ? [
                 '每道候选填写 printedStemVisible。只有从当前图片看到并逐字转录原题题干才填 true。原有空位和符号照图抄写，选择题选项的 label 只写 A、B、C、D 等原标记，不带句点或括号。',
@@ -387,11 +468,9 @@ export class PhotoPageAgentService {
             ].join(desktopWholePage ? '\n' : '') },
             { role: 'user', content: [{ type: 'text', text: `请整理这一整页试题。每题请填写 hasVisualMaterial：原题自带需呈现的图、图表、表格或插图为 true，纯文字和公式为 false。${desktopWholePage ? '通读全部栏与末尾，按大题语义分组后再检查容量。' : ''}当前批次最多还能容纳 ${20 - initial.batch.candidates.filter(candidate => !(onCandidate && (candidate.status === 'collected' || photoUserEdited(candidate) || wholePageTeachingBatch(initial.batch) && !!candidate.session) && candidatePageIds(candidate).includes(pageId))).length} 道题${desktopWholePage ? '（每张题卡计一道）' : ''}。学生将在确认页核对。${continuation ? continuation + JSON.stringify(prior) : ''}` }, { type: 'image_url', image_url: { url: `data:${image.mimeType};base64,${image.data.toString('base64')}` } }] },
           ],
-          assertActive: signal => timePhotoPhase('agent_checks', async () => {
-            await prepared.assertActive(signal)
-            await this.prisma.$transaction(async tx => { await this.lockPage(tx, pageId); this.assertRun(await this.page(tx, userId, pageId), state, signal) })
-          }),
+          assertActive,
           execute: async input => {
+            phase = 'proposal'
             const decoded = input.name === 'propose_page_questions' ? input.input as PhotoTeachingPageProposal : undefined
             const proposal = desktopWholePage && decoded ? { ...decoded, questions: groupDesktopTableQuestions(decoded.questions) } : decoded
             let correctedChoices: ReturnType<typeof photoAngleChoiceCorrections> | undefined
@@ -475,7 +554,17 @@ export class PhotoPageAgentService {
         if (!claimed) throw error
         const cause = abort.signal.aborted && budgetSignal?.aborted ? budgetSignal.reason : error
         photoTimingOutcome('failed')
-        await this.fail(userId, pageId, state, 'failed', cause instanceof BadRequestException || cause instanceof ConflictException || cause instanceof WrongQuestionAnalysisUnavailableError ? cause.message : fallback)
+        let message = cause instanceof BadRequestException || cause instanceof ConflictException || cause instanceof WrongQuestionAnalysisUnavailableError ? cause.message : fallback
+        if (wholeTeachingPage && !abort.signal.aborted) {
+          const databaseCode = cause instanceof Prisma.PrismaClientKnownRequestError && /^P\d{4}$/.test(cause.code) ? cause.code : undefined
+          const status = cause instanceof ChatCompletionError && Number.isInteger(cause.status) ? cause.status : 0
+          const reason = cause instanceof ChatCompletionError || cause instanceof CoachAgentError ? cause.code : databaseCode ?? 'other'
+          this.logger.warn(`desktop_photo_page outcome=failed phase=${phase} reason=${reason} status=${status} calls=${modelCalls} retried=${Number(retried)} elapsed_ms=${Math.round(performance.now() - startedAt)}`)
+          if (cause instanceof ChatCompletionError && temporaryPageFailure(cause)) message = '整页识别服务暂时中断，请重新识别或人工框选题目。'
+          else if (cause instanceof CoachAgentError || reason === 'invalid_gateway_response') message = '整页识别未返回完整题卡，请重新识别或人工框选题目。'
+          else if (databaseCode && !modelCalls) message = '整页识别准备未完成，请重新识别或人工框选题目。'
+        }
+        await this.fail(userId, pageId, state, 'failed', message)
       } finally {
         this.running.delete(state.runId); budgetSignal?.removeEventListener('abort', cancel); abort.abort()
       }
