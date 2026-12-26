@@ -137,17 +137,17 @@ type TurnCases = { original: Comparison[]; previous: Comparison[] }
 
 // Only an explicit reference can move a calculation out of the current turn.
 // "和刚才一样" describes the method, not the lengths being compared.
-function comparedTurn(lead: string, current: Comparison[], turns?: TurnCases) {
+function comparedTurn(lead: string, current: Comparison[], turns?: TurnCases, fromVerdict = false) {
   if (!turns) return
   const clause = lead.split(/[。;!?]/).at(-1)!
   const marks = [...clause.matchAll(/(原题|原来|原先|原本|最初)|(刚才|刚刚|上次|上轮|上一[问轮次]|之前)|(现在|本轮|这一轮|这次|目前|当前|改成|换成|改为|换为|变成)/g)]
     .filter(m => !/^(?:的?方法)?(?:一样|一致|相同)|^的?(?:条件)?(?:排列|排序|顺序|方法)/.test(clause.slice(m.index + m[0].length)))
   // A comparison "从 … 变成 …" names the earlier sum first. A length
   // followed by "时" can identify a case even without repeating the turn.
-  const mark = /从\s*$/.test(clause) ? marks.reverse().find(m => !m[3]) : marks.at(-1)
+  const mark = fromVerdict || /从\s*$/.test(clause) ? marks.reverse().find(m => !m[3]) : marks.at(-1)
   if (mark?.[3]) return current
   let groups = mark?.[1] ? turns.original : turns.previous
-  if (!mark) {
+  if (!mark && !fromVerdict) {
     const label = /(\d+(?:\.\d+)?)\s*(毫米|厘米|分米|千米|米|mm|cm|dm|km|m)\s*时(?:是|为)?(?:\s*[,:])?\s*$/.exec(clause)
     if (!label) return
     const named = (c: Comparison) => c.sides.some(n => sameLength(label[1], label[2], n, c.unit))
@@ -194,9 +194,11 @@ export function triangleVerdicts(text: string, claims: NumericClaim[], cases: Co
   }
   const currentProved = cases.some(c => proved.has(c))
   if (turns && !currentProved && anchors.some(a => !cases.includes(a.c))) return false
-  const verdict = /(不可能|不能够|不能|不可以|无法|没法|可能会?|可以|能够|能|可)(?:围|拼|组|摆|构|搭|形)(?:成|出)(?:(?:一?个)?三角形|(?=[了的。;，,\s！!]|$))|(?:围|拼|组|摆|构|搭)不成(?:一?个)?(?:三角形)?/g
+  const verdict = /(不可能|不能够|不能|不可以|无法|没法|可能会?|可以|能够|能|可)(?:围|拼|组|摆|构|搭|形)(?:成|出)(?:(?:一?个)?三角形|(?=[了的。;，,\s！!”’」"']|变成|变为|改为|改成|转为|到|$))|(?:围|拼|组|摆|构|搭)不成(?:一?个)?(?:三角形)?/g
   const explained = new Set<Comparison>()
-  for (const conclusion of text.matchAll(verdict)) {
+  const conclusions = [...text.matchAll(verdict)]
+  let transitionEnd = -1
+  for (const [i, conclusion] of conclusions.entries()) {
     const prefix = text.slice(Math.max(0, conclusion.index - 72), conclusion.index)
     const after = text.slice(conclusion.index + conclusion[0].length)
     if (/^(?:吗|呢|[?？])/.test(after) || /(?:才|是否|能否|就一定|若|如果)$/.test(prefix)) continue
@@ -214,7 +216,13 @@ export function triangleVerdicts(text: string, claims: NumericClaim[], cases: Co
     const named = [...clause.matchAll(/(\d+(?:\.\d+)?)\s*(毫米|厘米|分米|千米|米|mm|cm|dm|km|m)/g)]
     const matching = named.map(m => cases.filter(c => c.sides.some(side => sameLength(m[1], m[2], side, c.unit)))).filter(matches => matches.length === 1).at(-1)
     const original = /原(?:先|来|本|题|有|三根|三条|条件|小棒|长度)/.test(clause)
-    const selected = comparedTurn(clause, cases, turns)
+    // In “from X to Y”, the old verdict may follow a complete current
+    // calculation. Bind both ends together, including short quoted verdicts.
+    const following = conclusions[i + 1]
+    const fromVerdict = !!(turns && following && /(?:从|由)\s*[“‘「"']?\s*$/.test(clause)
+      && /^\s*[”’」"']?\s*(?:变成|变为|改为|改成|转为|到)了?\s*[“‘「"']?\s*$/.test(text.slice(conclusion.index + conclusion[0].length, following.index)))
+    const selected = i === transitionEnd ? cases : comparedTurn(fromVerdict ? prefix : clause, cases, turns, fromVerdict)
+    if (fromVerdict) transitionEnd = i + 1
     const expected = selected ? selected[0] : matching?.[0] ?? (index ? cases[index - 1] : original ? cases[0] : anchor?.c || anchors[0]?.c)
     if (!expected || positive !== expected.possible) return false
     // A verbal recap is checked against independently computed earlier
