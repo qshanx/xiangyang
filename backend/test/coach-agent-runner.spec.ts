@@ -55,6 +55,94 @@ function input(execute: CoachAgentRun['execute']): CoachAgentRun {
 }
 async function collect(events: AsyncIterable<CoachAgentEvent>) { const result: CoachAgentEvent[] = []; for await (const event of events) result.push(event); return result }
 
+test('运算参数代表整道题，不能用题中的分数覆盖倒数或其他外层运算', async () => {
+  assert.equal(coachCalculator('3+4=？').render('{"expressions":["3*4"]}'), '3+4 = **7**')
+  for (const [question, expression, expected] of [
+    ['求 3/4 的倒数', '4/3', '4/3'],
+    ['求下面这个数的倒数：3/4', '1/(3/4)', '4/3'],
+    ['(3+4) 的相反数是多少？', '-(3+4)', '-7'],
+  ]) {
+    const calculator = coachCalculator(question)
+    const fake = scripted([callEvents('calculate', { expressions: [expression] })])
+    const events = await collect(new CoachAgentRunner(fake.port).run({
+      ...input(async () => assert.fail('不应走展示工具')), calculator,
+      messages: [{ role: 'user', content: question }],
+    }))
+    const text = events.map(e => e.type === 'text_delta' ? e.text : '').join('')
+    assert.ok(text.endsWith('**' + expected + '**'), text)
+    assert.equal(events.find(e => e.type === 'completed')?.content, text)
+    assert.match(calculator.checkText('答案就是 0.75。'), /还没能核实/)
+    assert.match(calculator.checkText('答案是 4/3。'), /还没能核实/)
+  }
+})
+
+test('漏传结果单位时仅补上题面明确要求的最终单位', () => {
+  const price = coachCalculator('一件衣服原价 320 元，先降价 25%，再涨价 10%。现在多少元？')
+  assert.equal(price.render('{"expressions":["320*(1-25/100)","320*(1-25/100)*(1+10/100)"]}'),
+    '320×(1-25÷100) = **240**\n\n320×(1-25÷100)×(1+10÷100) = **264** 元')
+  assert.equal(coachCalculator('2.75 千米合多少米？').render('{"expressions":["2.75*1000"]}'), '2.75×1000 = **2750** 米')
+  assert.equal(coachCalculator('买了 20 元的书，占 80 元的百分之几？').render('{"expressions":["20/80"],"percent":true}'),
+    '20÷80 = **25%**')
+})
+
+test('页码题号保留查书工具，含变量的恒等式保留教学解释', async () => {
+  const reading = coachCalculator('每天读13页，4天共读多少页？')
+  assert.equal(reading.render('{"expressions":["13*4"],"unit":"页"}'), '13×4 = **52** 页')
+  const content = '请讲解第3页的第4题'
+  const explanation = '第 3 页第 4 题先找出已知条件，再看题目让你求什么。'
+  const fake = scripted([callEvents(COACH_SEARCH_TOOL.name, { query: content }), [{ content: explanation, finishReason: 'stop' }]])
+  const events = await collect(new CoachAgentRunner(fake.port).run({
+    ...input(async () => ({ output: { excerpts: ['合成例题'] } })), calculator: coachCalculator(content, undefined, true),
+    messages: [{ role: 'user', content }],
+  }))
+  assert.ok(fake.requests[0].tools?.some(t => t.function.name === COACH_SEARCH_TOOL.name))
+  assert.equal(events.find(e => e.type === 'completed')?.content, explanation)
+  for (const question of ['为什么 x^2-14x+49=(x-7)^2？', '为什么 x ^ 2 - 14 x + 49 = ( x - 7 ) ^ 2？',
+    '请讲解第3页的第4题', '比较第 3 章和第 4 章的重点']) {
+    const service = coachCalculator(question)
+    assert.ok(!service.terminal && !service.required, question)
+    const reply = '看等号两边的结构，先辨认 x²、-14x 和 49。'
+    assert.equal(service.checkText(reply), reply)
+  }
+})
+
+test('留空练习不信任模型错填的待求列，隐藏答案也不能出现在发现和公式中', () => {
+  const calculator = coachCalculator('甲组 2、3、4。平均值留空。')
+  const request = { series: [{ name: '甲组', values: [2, 3, 4] }], table: true, columns: ['mean'], findings: true, formula: true }
+  for (const columns of [undefined, []]) {
+    const response = calculator.render(JSON.stringify({ series: request.series, columns, blanks: ['mean'] }))
+    assert.match(response, /平均值.*\n.*\n.*2 \| 3 \| 4 \| 待求 \|$/)
+  }
+  const synonym = coachCalculator('甲组 2、3、4。平均数留空。')
+  const overreach = synonym.render(JSON.stringify({ ...request, columns: ['sum', 'count'], blanks: ['总和'] }))
+  assert.match(overreach, /平均值.*\n.*\n.*2 \| 3 \| 4 \| 待求 \|$/)
+  assert.doesNotMatch(overreach, /总和|个数|极差/)
+  for (const blanks of [['sum'], ['sum', 'mean'], ['mean'], ['平均值'], undefined]) {
+    const reply = calculator.render(JSON.stringify({ ...request, blanks }))
+    assert.match(reply, /平均值.*\n.*\n.*2 \| 3 \| 4 \| 待求 \|$/)
+    assert.doesNotMatch(reply, /总和|增量|极差|\\frac/)
+  }
+})
+
+test('追问的位数不替换上一轮运算数，阿拉伯和中文精度都由原数重算', () => {
+  for (const question of ['把刚才的结果保留2位小数', '把刚才的结果保留两位小数', '精确到小数点后 2 位',
+    '把刚才的结果四舍五入到2位小数', '四舍五入，保留两位小数。']) {
+    const calculator = coachCalculator(question, '13/9')
+    assert.ok('previous' in calculator.parameters.properties)
+    for (const plan of [{ previous: true, expressions: ['13/9'], places: 2 }, { expressions: ['13/9'] }]) {
+      assert.equal(calculator.render(JSON.stringify(plan)), '13÷9 ≈ **1.44**')
+    }
+    assert.equal(calculator.checkText('上一轮约等于 1.45。'), '13÷9 ≈ **1.44**')
+  }
+  const rounded = '13/9，保留2位小数'
+  assert.equal(coachCalculator(rounded).render('{"expressions":["13*9"]}'), '13÷9 ≈ **1.44**')
+  assert.equal(coachCalculator(rounded).checkText('约等于 1.45。'), '13÷9 ≈ **1.44**')
+  assert.equal(coachCalculator('再保留3位小数', rounded).checkText('约为1.445。'), '13÷9 ≈ **1.444**')
+  const next = coachCalculator('改求 17/8，保留2位小数。', '13/9')
+  assert.match(next.render('{"previous":true,"expressions":["13/9"]}'), /还没能核实/)
+  assert.equal(next.render('{"expressions":["17/8"]}'), '17÷8 ≈ **2.13**')
+})
+
 test('计算轮不得经场景、卡片或卡片后续轮次直接公布未核算结果', async () => {
   const question = '7/9 和 5/6 比大小'
   for (const name of ['present_learning_ui', 'draw_interactive_scene', 'assign_independent_question']) {

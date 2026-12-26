@@ -21,14 +21,32 @@ function describe(values: Decimal[]) {
     min, max, mean, median, sum: total, range: max.minus(min), variance, stdev: variance.sqrt(), count: new Prisma.Decimal(length) }
 }
 
+// A model can omit the requested blank, or name a different column. Bind
+// disclosure to the learner's wording. If the target is ambiguous, hide
+// every derived quantity rather than revealing one through an extra column.
+export const blankWords = ['留空', '待填', '挖空', '填空练习']
+function worksheetColumns(source: string, columns: Metric[]) {
+  const named = (part: string) => (Object.keys(names) as Metric[]).filter(k => part.includes(names[k])
+    || (k === 'mean' && (part.includes('均值') || part.includes('平均数'))))
+  const requested = named(source)
+  const clauses = source.replaceAll('，', '。').replaceAll(',', '。').replaceAll('；', '。').split('。')
+    .filter(part => blankWords.some(word => part.includes(word)))
+  const target = clauses.flatMap(named)
+  const keys = [...new Set([...columns, ...requested])].filter(k => !requested.length || requested.includes(k))
+  const withheld = target.length && clauses.every(part => named(part).length) ? target : keys
+  return { keys, withheld }
+}
+
 export function calculateStatistics(source: string, rows: Reading[][], plan: Record<string, unknown>) {
-  const { series, columns, blanks = [], unit = '', places, table, findings, formula, fullBorder, striped, betweenFirst } = plan
+  const { series, columns = [], blanks = [], unit = '', places, findings, formula, fullBorder, striped, betweenFirst } = plan
+  const worksheet = blankWords.some(word => source.replaceAll(' ', '').includes(word))
+  const table = worksheet || plan.table
   // A suggested caption cannot replace the title requested by the learner.
   // Discard unsourced decoration without discarding verified arithmetic.
   const title = inputLabel(plan.title, source, 32) ? plan.title : ''
   if (!Array.isArray(series) || !series.length || series.length > 8 || series.length !== rows.length
-    || !Array.isArray(columns) || !columns.length || columns.some(m => !metrics.includes(m))
-    || !Array.isArray(blanks) || blanks.some(m => !metrics.includes(m)) || (blanks.length && !table)
+    || !Array.isArray(columns) || (!worksheet && !columns.length) || columns.some(m => !metrics.includes(m))
+    || !Array.isArray(blanks) || (!worksheet && blanks.some(m => !metrics.includes(m))) || (blanks.length && !table)
     || new Set(columns).size !== columns.length || !inputLabel(unit, source, 8)
     || !consistentUnit(source, rows, unit)) return
   const labels: string[] = []
@@ -55,8 +73,10 @@ export function calculateStatistics(source: string, rows: Reading[][], plan: Rec
   const output: string[] = title ? ['## ' + title] : []
   // A learner worksheet must not acquire computed helper columns that
   // weren't requested (for example sum and count disclosing a blank mean).
-  const keys: Metric[] = [...new Set([...columns.filter(k => !blanks.length || source.includes(names[k as Metric])), ...blanks])]
-  const cell = (i: number, k: Metric) => blanks.includes(k) ? '待求' : format(values[i][k], k === 'count' ? 0 : places)
+  const { keys, withheld } = worksheet ? worksheetColumns(source, columns)
+    : { keys: [...new Set<Metric>([...columns, ...blanks])], withheld: blanks }
+  if (!keys.length) return
+  const cell = (i: number, k: Metric) => withheld.includes(k) ? '待求' : format(values[i][k], k === 'count' ? 0 : places)
   if (table) {
     const readings = Array.from({ length: count }, (_, i) => '第' + ('一二三四五六七八九十'[i] || i + 1) + '次')
     const header = ['组别', ...readings, ...keys.map(m => names[m])]
@@ -69,7 +89,7 @@ export function calculateStatistics(source: string, rows: Reading[][], plan: Rec
     output.push(values.map((_, i) => (values.length > 1 ? labels[i] + '，' : '') + keys.map(k =>
       '**' + names[k] + '**为 ' + cell(i, k) + (k === 'count' ? '' : suffix + (k === 'variance' && unit ? '²' : ''))).join('，') + '。').join('\n\n'))
   }
-  if (blanks.length) return output.join('\n\n')
+  if (withheld.length) return output.join('\n\n')
   if (findings) {
     const within = '**相邻增量**为' + values.map((r, i) => labels[i] + ' ' + r.steps.map(s => format(s)).join('、')).join('，')
       + suffix + '，**极差**分别为 ' + values.map(r => format(r.range)).join('、') + suffix + '。'

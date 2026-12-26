@@ -8,16 +8,60 @@ import { modelAgentFingerprint } from '../src/learning-core/coach-agent/coach-ag
 import type { ChatCompletionMessage, ChatCompletionPort, ChatCompletionRequest } from '../src/learning-core/ports/chat-completion.port'
 import { syntheticAgentEvidence } from './fixtures/coach-agent-evidence'
 
-function fixture(content: string) {
+function fixture(content: string, repaired = content) {
   const requests: any[] = []
   const service = new StudentWrongQuestionAiAnalysisService(
     { aiModel: { findMany: async () => [{ id: 1, provider: 'openai', modelCode: 'fixture' }] } } as any,
     {} as any,
-    { stream: async function* (request: any) { requests.push(request); yield { content } } } as any,
+    {
+      complete: async (request: any) => { requests.push(request); return { content: requests.length === 1 ? content : repaired } },
+      stream: async function* (request: any) { requests.push(request); yield { content } },
+    } as any,
     { resolve: () => 'fixture' } as any,
   )
   return { service, requests }
 }
+
+test('错题同步计算只请求完整算式，拒收绕过计算工具的口算回复', async () => {
+  for (const [question, expression, answer] of [
+    ['求 3/4 的倒数', '1/(3/4)', '4/3'],
+    ['(3+4) 的相反数是多少？', '-(3+4)', '-7'],
+  ]) {
+    const input = { mode: 'guide', messages: [{ role: 'user', content: question }] }
+    const { service, requests } = fixture(JSON.stringify({ calculation: { expressions: [expression] } }))
+    const result = await service.discussLearning(input, false, 'wrong-question')
+    assert.ok(result.reply.endsWith('**' + answer + '**'), result.reply)
+    const system = requests[0].messages[0].content
+    assert.match(system, /"calculation"/)
+    assert.doesNotMatch(system, /"reply"|错题讲解后的自由对话/)
+    const oral = fixture(JSON.stringify({ reply: '答案为 0.75。' }))
+    assert.match((await oral.service.discussLearning(input, false, 'wrong-question')).reply, /还没能核实/)
+  }
+  const { service, requests } = fixture(JSON.stringify({ reply: '先看等号两边的结构。' }))
+  const input = { mode: 'guide', messages: [{ role: 'user', content: '为什么 x^2-14x+49=(x-7)^2？' }] }
+  assert.equal((await service.discussLearning(input, false, 'wrong-question')).reply, '先看等号两边的结构。')
+  assert.match(requests[0].messages[0].content, /"reply"/)
+})
+
+test('同步算式修复仍只提交参数，切到语文不再要求解旧题', async () => {
+  const broken = fixture('{', '{"calculation":{"expressions":["1/(3/4)"]}}')
+  const input = { mode: 'guide', messages: [{ role: 'user', content: '求 3/4 的倒数' }] }
+  const fixed = await broken.service.discussLearning(input, false, 'wrong-question')
+  assert.match(fixed.reply, /\*\*4\/3\*\*/)
+  assert.equal(broken.requests.length, 2)
+  const repair = broken.requests[1].messages.at(-1).content
+  assert.match(repair, /calculation/)
+  assert.doesNotMatch(repair, /"reply"/)
+
+  const examples = '三个例子是行、长、重。'
+  const normal = fixture(JSON.stringify({ reply: examples }))
+  const originalAnswers = { title: '求 3+4 的和。', studentOriginalAnswer: '6', referenceAnswer: '7' }
+  const messages = [{ role: 'user', content: '原题资料：\n' + JSON.stringify(originalAnswers) },
+    { role: 'user', content: '刚才那题先不聊了，改聊语文，举三个多音字。' }]
+  const reply = await normal.service.discussLearning({ mode: 'guide', messages, originalAnswers }, false, 'wrong-question')
+  assert.equal(reply.reply, examples)
+  assert.match(normal.requests[0].messages[0].content, /"reply"/)
+})
 
 test('错题自然追问使用与普通对话相同的工具，核算前不发布模型数值', async () => {
   const messages = [{ role: 'user', content: '请核对 3 + 4 等于多少。' }]

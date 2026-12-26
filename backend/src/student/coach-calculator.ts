@@ -1,10 +1,10 @@
 import { Prisma } from '@prisma/client'
-import { consistentUnit, inputLabel, readings, seriesIn, type Reading } from './coach-calculation-input'
-import { calculateStatistics, metrics } from './coach-measurement-comparison'
+import { calculationInput, consistentUnit, inputLabel, readings, requestedUnit, seriesIn, symbolicRelation, type Reading } from './coach-calculation-input'
+import { blankWords, calculateStatistics, metrics } from './coach-measurement-comparison'
 import { calculatePhotoExpression } from './photo-study/photo-calculator'
 
 const unavailable = '这一步还没能核实。请把要计算的原始数据、算式和单位写完整，我再帮你核算。'
-const operation = '凡要得出、比较或核对数值（包括应用题、中文数字、换算、统计表和追问），必须调用 calculate。只列原始算式或原始数列，不口算，不填结果，不再用文字改写。不能核实就指出缺少什么。只提示、留给学生计算、出练习及概念解释不提前作答。'
+const operation = '引用页码、题号及解释含字母的恒等式请正常查书或讲解，不把编号和系数当成算式。题中的分数或算式若只是操作对象，必须列出完整运算。凡要得出、比较或核对数值（包括应用题、中文数字、换算、统计表和追问），必须调用 calculate。只列原始算式或原始数列，不口算，不填结果，不再用文字改写。不能核实就指出缺少什么。只提示、留给学生计算、出练习及概念解释不提前作答。'
 const sideOperation = '若已给两边，询问第三边能否等于、大于或小于某个数，或者三条边能否围成三角形，只选 triangleSide。严格照抄前两边 sides 和第三个数 target，不要写入判断或关系符。由工具计算严格范围和判断，不能只求和。'
 const select = operation + sideOperation + ' 需要计算时只能选择 calculate，禁止在普通文字里给计算结果或先写正文。'
   + '核对等式时原样传入等式。比较大小必须传 compare 的两个式子，禁止只求差。有单位必须填结果单位 unit，包括元、平方厘米等。无单位请省略 unit。求百分比传比值和 percent:true。'
@@ -27,7 +27,7 @@ const schema = {
       },
     } },
     columns: { type: 'array', description: '只列所求统计项，顺序同题目。mean 平均值，median 中位数，range 极差，variance 总体方差。', items: { type: 'string', enum: metrics } },
-    blanks: { type: 'array', description: '留给学生自算的统计列，不能给出答案', items: { type: 'string', enum: metrics } },
+    blanks: { type: 'array', description: '留给学生自算的统计列，仍须列入 columns，不能给出答案', items: { type: 'string', enum: metrics } },
     table: { type: 'boolean', description: '要列出表格时必须填 true' }, title: { type: 'string', description: '仅指定的标题原文' },
     unit: { type: 'string', description: '题目要求的结果单位，无单位请省略' },
     places: { type: 'integer', minimum: 0, maximum: 8, description: '要求保留几位小数' },
@@ -43,14 +43,28 @@ const allowedMath = '0123456789.+-*/^%()[]√×÷−²³=<>!≤≥≠≈ '
 const marker = '@calculate'
 const protocol = [
   sideOperation + '例如已知 8、12，问第三边能否大于 15，只能提交 {"triangleSide":{"sides":[8,12],"target":15}}，所有参数都放在 triangleSide 内。',
-  '只要本轮要计算、比较或核实数字，就只提交计算参数，禁止自己写结果、发现或讲解。列算式使用原数和符号，不填心算结果或中间值。',
+  operation,
   '四则示例 {"expressions":["(12+8)/5"],"unit":"元"}。比较大小用 {"compare":["2/3","5/8"]}。核对等式传原式。输出百分比只传比值算式和 percent:true。',
   '统计示例 {"series":[{"name":"某组","values":[2,4,5]}],"columns":["min","max","mean","median"],"places":2,"unit":"米","table":true,"title":"指定标题原文","findings":true,"formula":true}。',
-  '按题面照抄每个组名与原始读数，columns 按顺序只选所求统计项 ' + metrics.join(',') + '。table 表格，title 只在用户指定二级标题时照抄原文，未指定就省略，findings 两条发现，formula 平均值公式，fullBorder 全边框，blanks 留空列名数组。各开关只填布尔值，绝不写结论。沿用上一问的原数传 previous:true，引用错题原题传 original:true，不用学生旧答或参考答案代替题干。',
+  '按题面照抄每个组名与原始读数，columns 按顺序只选所求统计项 ' + metrics.join(',') + '。table 表格，title 只在用户指定二级标题时照抄原文，未指定就省略，findings 两条发现，formula 平均值公式，fullBorder 全边框，blanks 采用与 columns 相同的英文枚举，留空列仍须列入 columns。各开关只填布尔值，绝不写结论。沿用上一问的原数传 previous:true，引用错题原题传 original:true，不用学生旧答或参考答案代替题干。',
 ].join('\n')
 const plain = protocol + '\n需要计算时整条回复只能是 @calculate 紧跟一个 JSON 计算参数对象，严禁 Markdown 围栏和任何正文。其他情况照常教学。'
 const finalCheck = '\n【提交前核对】只要需要计算，回复的第一个字符必须是 @，严格使用 @calculate{...}。例如求单价乘数量只能回答 @calculate{"expressions":["2.5*8"],"unit":"元"}，比较两个分数只能回答 @calculate{"compare":["1/3","2/5"]}。不可先解答，不得省略工具。'
+const calculationOnly = protocol + '\n只提交计算工具所需的参数。唯一顶层字段是 calculation，例如 {"calculation":{"expressions":["(18+4)/2"]}}。表达式须包含题目要求的完整运算，分数或括号内的式子可能只是操作数。核验等式请照抄原式。核算原题时传 original:true，只用原题数据，不使用旧答案或参考答案。不要输出正文或自行推算的结果。'
 const jsonGuidance = protocol + '\n只允许两种 JSON 格式。计算时必须输出 {"calculation":{计算参数}}，例如 {"calculation":{"expressions":["18+4"]}}。严禁把数字答案写进 reply。只有不需要计算的正常对话才输出 {"reply":"正文"}。'
+
+// Only a complete expression can override the selected operation. If a
+// substantive instruction surrounds the expression, it is an operand instead.
+function standalone(source: string, start: number, end: number) {
+  const trim = (text: string) => [...text].filter(c => c.trim() && !'。,.!?，！？;:：；“”"'.includes(c)).join('')
+  let lead = trim(source.slice(0, start))
+  for (const word of ['请', '帮我', '直接', '再']) if (lead.startsWith(word)) lead = lead.slice(word.length)
+  const tail = trim(source.slice(end))
+  return (['', '问', '计算', '计算一下', '算', '算一算', '算一下', '求', '核对', '核算', '判断', '验证'].includes(lead)
+    || lead.endsWith('说') || lead.endsWith('认为'))
+    && ['', '=', '等于', '结果是多少', '是多少', '等于多少', '等于几', '得多少', '得几', '多少', '的值', '的和', '的结果', '的结果是多少',
+      '对吗', '这话对吗', '成立吗', '是否正确'].includes(tail)
+}
 
 // A self-contained expression in the question is stronger evidence than a
 // proposed transcription. Only consume a complete run of mathematical tokens.
@@ -99,21 +113,18 @@ function sourceCalculation(source: string, nums: Reading[]) {
   if (nums.length < 2 && !power && !expression.includes('√')) return
   if (![...expression].some(c => '+-*/^%√×÷−²³=<>≤≥≠'.includes(c))) return
   if (expression.length > 256 || ![...expression].every(c => allowedMath.includes(c))) return
+  const complete = standalone(source, start, end + (power ? 3 : 0))
   const checked = calculatePhotoExpression(expression)
-  if (checked) return { expression, checked }
+  if (checked) return { expression, checked, complete }
   const parts = expression.replaceAll('÷', '/').split('/')
   if (parts.length === 2 && calculatePhotoExpression(parts[0]) && calculatePhotoExpression(parts[1])?.values[0] === '0') {
-    return { expression, undefinedDivision: true }
+    return { expression, undefinedDivision: true, complete }
   }
 }
 
 function material(text: string) {
   const source = text.replaceAll('²', '^2').replaceAll('³', '^3').normalize('NFKC').trim()
-  // The 一 in a verb complement (算一下, 算一算) is not an operand.
-  // Use a single token stream for expressions, comparisons and tool arguments.
-  const nums = readings(source).filter(n => !n.han || n.literal !== '1'
-    || (source[n.end] !== '下' && !(source[n.start - 1] && source[n.start - 1] === source[n.end]
-      && !'+-*/加减乘除'.includes(source[n.end]))))
+  const { nums, reference, places, math } = calculationInput(source)
   const rows = seriesIn(source, nums)
   const literals = new Set(nums.map(n => n.value.abs().toString()))
   for (const n of nums) {
@@ -133,7 +144,8 @@ function material(text: string) {
       fractions.push(written)
     }
   }
-  return { source, rows, nums, literals, fractions, direct: sourceCalculation(source, nums) }
+  const expression = sourceCalculation(math, nums)
+  return { source, rows, nums, literals, fractions, reference, places, arithmetic: expression, direct: expression?.complete ? expression : undefined }
 }
 
 function decimal(value: string) {
@@ -183,7 +195,7 @@ function arithmetic(data: ReturnType<typeof material>, plan: Record<string, unkn
   if (!Array.isArray(expressions) || !expressions.length || expressions.length > 12
     || (unit !== '%' && !inputLabel(unit, data.source, 8)) || !data.nums.length) return
   const lines: string[] = []
-  for (const raw of expressions) {
+  for (const [index, raw] of expressions.entries()) {
     if (typeof raw !== 'string' || raw.length > 256) return
     const expression = raw.replaceAll('sqrt', '√').trim()
     if (![...expression].every(c => allowedMath.includes(c))) return
@@ -196,7 +208,8 @@ function arithmetic(data: ReturnType<typeof material>, plan: Record<string, unkn
     const result = supplied ?? calculatePhotoExpression(expression)
     if (!result) return
     let display = expression.replaceAll('*', '×').replaceAll('/', '÷')
-    const suffix = unit && unit !== '%' ? ' ' + unit : ''
+    const label = unit || (!ratio && !result.operators.length && index === expressions.length - 1 ? requestedUnit(data.source) : '')
+    const suffix = label && label !== '%' ? ' ' + label : ''
     if (result.operators.length) {
       if (result.operators.length !== 1 || ratio) return
       const [a, b] = result.values
@@ -236,7 +249,7 @@ function arithmetic(data: ReturnType<typeof material>, plan: Record<string, unkn
 // Even a well-formed calculation must not fill in a learner's exercise.
 function answerPolicy(question: string) {
   const compact = question.split(' ').join('')
-  const blank = ['留空', '待填', '挖空', '填空练习'].some(word => compact.includes(word))
+  const blank = blankWords.some(word => compact.includes(word))
   const hidden = ['别', '不要', '不用', '无需', '不能', '不公布', '不说'].some(word => {
     const at = compact.indexOf(word)
     return at >= 0 && ['答案', '结果', '得数'].some(term => compact.slice(at, at + 13).includes(term))
@@ -253,10 +266,10 @@ export function coachCalculator(question: string, previous?: string, cited = fal
   const worksheet = policy === 'blank' && current.rows.length > 0
   const hidden = policy !== 'answer' && !worksheet
   const blankExpression = policy === 'blank' && !worksheet
-    ? current.direct ?? sourceCalculation(current.source, current.nums.filter(n => !n.han)) : undefined
+    ? current.arithmetic ?? sourceCalculation(current.source, current.nums.filter(n => !n.han)) : undefined
   const hiddenReply = blankExpression?.checked && !blankExpression.checked.operators.length
     ? '**练习**\n\n' + blankExpression.expression + ' = ____'
-    : current.direct?.expression.includes('+')
+    : current.arithmetic?.expression.includes('+')
       ? '在数轴上找到第一个数。看到加号，接下来应该朝哪个方向走？'
       : '先看看题目给出了哪些数，你觉得第一步该做什么运算？'
   const undefinedDivision = '除数不能为 0，所以这个除法没有定义。'
@@ -264,16 +277,19 @@ export function coachCalculator(question: string, previous?: string, cited = fal
   // is not evidence of a calculation. The tool is offered for prose too.
   const digits = current.nums.filter(n => !n.han).length
   const numeric = digits > 0 || new Set(current.nums.filter(n => n.value.abs().gt(2)).map(n => n.value.toString())).size > 1
-  const prior = previous && !numeric && !current.direct && !current.rows.length ? material(previous) : undefined
+  const contextOnly = !current.direct && !current.rows.length && ((current.reference && !current.nums.length) || symbolicRelation(current.source))
+  const prior = !contextOnly && previous && !numeric && !current.direct && !current.rows.length ? material(previous) : undefined
   const submitted = original?.studentOriginalAnswer?.normalize('NFKC').trim()
   const referencesAnswer = digits === 1 && current.nums.some(n => !n.han && n.literal === submitted)
-  const problem = original?.title && (!numeric || referencesAnswer) && !current.direct && !current.rows.length
+  const problem = !contextOnly && original?.title && (!numeric || referencesAnswer) && !current.direct && !current.rows.length
     ? material(original.title) : undefined
   // A source reference is not an operation. Keep history available to the
   // calculator without forcing an unrelated turn into the previous exercise.
   const referred = ['原题', '这道题', '这题', '上题', '上一题', '刚才', '前面', '上面的'].some(ref => question.includes(ref))
   const reviewOriginal = !!problem?.direct && (referencesAnswer || referred)
-  const reviewPrior = !!prior?.rows.length && referred
+  const formatPrior = !!prior && current.places !== undefined && current.nums.length === 0
+  const reviewPrior = (!!prior?.rows.length && referred) || (formatPrior && !!prior?.direct)
+  const priorExpression = formatPrior && prior?.direct?.checked ? prior.direct.expression : undefined
   const grouped = current.rows.length > 1 || reviewPrior && prior!.rows.length > 1
   const properties: Record<string, unknown> = { ...schema.properties }
   if (!problem) delete properties.original
@@ -296,6 +312,8 @@ export function coachCalculator(question: string, previous?: string, cited = fal
   const fraction = current.nums.length === 2 && !current.direct
     && current.source.slice(denominator.end, numerator.start).trim() === '分之'
     && denominator.value.isInteger() && numerator.value.isInteger() && numerator.value.gte(0) && numerator.value.lt(denominator.value)
+  const literalFraction = fraction && (standalone(current.source, denominator.start, numerator.end)
+    || ['是什么意思', '表示什么', '怎么理解'].some(phrase => current.source.includes(phrase)))
   const meaning = fraction ? '把一个整体平均分成 **' + denominator.literal + ' 份**，取其中的 **' + numerator.literal
     + ' 份**，就是 ' + numerator.literal + '/' + denominator.literal + '。' : ''
   const render = (raw: string) => {
@@ -305,11 +323,15 @@ export function coachCalculator(question: string, previous?: string, cited = fal
       if (raw.length > 8192) return unavailable
       const plan = JSON.parse(raw)
       if (!plan || typeof plan !== 'object' || Array.isArray(plan)
-        || (worksheet && (!plan.series || !Array.isArray(plan.blanks) || !plan.blanks.length))
+        || (worksheet && !plan.series)
         || Object.keys(plan).some(key => !Object.prototype.hasOwnProperty.call(schema.properties, key))
         || switchFields.some(key => plan[key] !== undefined && typeof plan[key] !== 'boolean')
         || (plan.places !== undefined && (!Number.isInteger(plan.places) || plan.places < 0 || plan.places > 8))
         || (plan.original && (!problem || plan.previous)) || (plan.previous && !prior)) return unavailable
+      if (current.places !== undefined) {
+        if (!Number.isInteger(current.places) || current.places < 0 || current.places > 8) return unavailable
+        plan.places = current.places
+      }
       // One relation can be described by both an expression and a comparison.
       // Ignore redundant proposals when the original statement binds both sides.
       if (!plan.previous && !plan.series && (Array.isArray(plan.expressions) || Array.isArray(plan.compare))) {
@@ -326,7 +348,7 @@ export function coachCalculator(question: string, previous?: string, cited = fal
       if (plan.unit === '无单位' || plan.unit === '无') plan.unit = ''
       // A follow-up can omit the source flag. Only the immediately preceding
       // learner input can supply operands, and all arguments are rebound below.
-      const usePrior = plan.previous || (!problem && prior?.rows.length) ? prior : undefined
+      const usePrior = plan.previous || formatPrior || (!problem && prior?.rows.length) ? prior : undefined
       const data = plan.original ? problem! : usePrior ?? problem ?? current
       if (plan.triangleSide !== undefined) return triangleSide(data, plan.triangleSide, plan.unit) || unavailable
       if (data === prior && plan.places === undefined && data.rows.length && !plan.percent) {
@@ -346,18 +368,18 @@ export function coachCalculator(question: string, previous?: string, cited = fal
     }
   }
   // The owner validates page numbers separately. They are not computed results.
-  const required = !hidden && (!!current.direct || !!current.rows.length || reviewPrior || reviewOriginal
-    || digits > 1 || (!cited && numeric))
+  const currentOperation = !contextOnly && (!!current.arithmetic || !!blankExpression || !!current.rows.length
+    || current.fractions.length === 2)
+  const terminal = currentOperation || reviewPrior || reviewOriginal
+  const required = !hidden && !contextOnly && (terminal || (!cited && numeric))
   // A guide about an existing exercise can also be a question or a hint.
   // Verify its numbers without forcing a tool choice solely because the old exercise had numbers.
   const historical = !!problem?.direct || !!problem?.rows.length || !!prior?.rows.length || !!prior?.direct
   // Written quantities may be small words (e.g. 两个 and 一个). Offer
   // the same tool to text-only models without forcing a teaching action.
-  const quantities = (!cited || fraction) && current.nums.length > 1
-  const hold = required || hidden || historical || quantities
-  const canCalculate = !hidden && (hold || !!current.nums.length || !!prior?.nums.length)
-  const terminal = !!current.direct || !!blankExpression || !!current.rows.length || reviewPrior
-    || reviewOriginal || (required && (digits > 1 || current.fractions.length > 0))
+  const quantities = (digits > 1 || !cited || fraction) && current.nums.length > 1
+  const hold = !contextOnly && (required || hidden || historical || quantities)
+  const canCalculate = !contextOnly && !hidden && (hold || !!current.nums.length || !!prior?.nums.length || !!problem?.nums.length)
   const checkText = (text: string) => {
     // Some text-only models prepend a heading. Never forward that prefix.
     const index = text.indexOf(marker)
@@ -370,9 +392,10 @@ export function coachCalculator(question: string, previous?: string, cited = fal
       return text
     }
     if (current.direct?.undefinedDivision) return undefinedDivision
+    if (priorExpression) return render(JSON.stringify({ previous: true, expressions: [priorExpression] }))
     const numbers = readings(text)
     if (current.direct?.checked) {
-      return arithmetic(current, { expressions: [current.direct.expression] }) || unavailable
+      return render(JSON.stringify({ expressions: [current.direct.expression] }))
     }
     if (historical) {
       // Merely referring to the last problem does not request its answer.
@@ -386,12 +409,12 @@ export function coachCalculator(question: string, previous?: string, cited = fal
       if (claim) return unavailable
       if (!numeric && !current.rows.length) return text
     }
-    if (terminal) return unavailable
+    if (terminal || (fraction && !literalFraction)) return unavailable
     if (((required || quantities) && numbers.some(n => (!n.han || n.value.abs().gt(2)) && !current.literals.has(n.value.abs().toString())))
       || (numbers.length >= 2 && [...text].some(c => '=＝<>≤≥≈'.includes(c)))) {
       // A free explanation can include a conversion or a worked example.
       // Rebuild both the meaning and the value from the original fraction.
-      if (fraction) {
+      if (literalFraction) {
         const n = numerator.literal, d = denominator.literal
         const checked = calculatePhotoExpression(n + '/' + d)
         if (checked) return meaning
@@ -403,7 +426,10 @@ export function coachCalculator(question: string, previous?: string, cited = fal
   }
   return {
     name: 'calculate' as const, description: hidden ? '本轮只提供提示或未作答练习，不提供计算结果。' : select + groups, parameters, render,
-    guidance: plain + groups + finalCheck, jsonGuidance: jsonGuidance + groups, required, hold, hidden, terminal, canCalculate, checkText,
+    guidance: plain + groups + finalCheck, jsonGuidance: jsonGuidance + groups,
+    // A reference to a past exercise is not a request to solve it again.
+    calculationOnly: canCalculate && currentOperation ? calculationOnly + groups : undefined,
+    required, hold, hidden, terminal, canCalculate, checkText,
     filter() {
       let buffer = '', pass = false
       return (delta: string, final = false) => {

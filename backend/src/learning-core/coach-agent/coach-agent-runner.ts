@@ -29,7 +29,7 @@ export type CoachAgentRun = {
   independentQuestion?: boolean
   /** A terminal arithmetic action. Numeric coursework must not stream unverified prose. */
   calculator?: ChatToolDefinition['function'] & {
-    name: 'calculate'; render(raw: string): string; required: boolean; hold: boolean; terminal: boolean; hidden: boolean; checkText(text: string): string
+    name: 'calculate'; render(raw: string): string; required: boolean; hold: boolean; terminal: boolean; canCalculate: boolean; checkText(text: string): string
   }
   /** Only checked, request-local results. Re-evaluate after a material lookup. */
   verifiedResults?(): ReadonlyArray<VerifiedResult>
@@ -244,7 +244,7 @@ export class CoachAgentRunner {
           ? [sceneTool, ...ordinary, textTool, ...(offerImage ? [COACH_ILLUSTRATION_TOOL] : [])]
           : [...steps, ...ordinary, ...(resultTool ? [resultTool] : []), ...(sceneSystem ? [sceneTool] : []),
             ...(problem ? [{ ...COACH_TEXT_TOOL, description: '日常交流、概念解释、澄清或其他普通讲解。保留公式、表格与题卡。有题面时，读题与对照用 guide_problem，三边代入核算使用计算工具。' }] : [])]
-        if (calculator && !calculator.hidden) {
+        if (calculator?.canCalculate) {
           tools.push(calculator)
           if (!choose && calculator.required) tools.push(COACH_TEXT_TOOL)
         }
@@ -252,7 +252,7 @@ export class CoachAgentRunner {
           ? sceneSystem + '\n\n' + coachReplyChoice(revisit, offerImage) + (adapt ? '\n' + ADAPT_EXPLANATION : '')
           : COACH_SCENE_TOOL.instruction + '\n\n' + sceneSystem }, ...messages.slice(1)] : messages
         const system = prompt[0]
-        const instructions = calculator && system?.role === 'system' && typeof system.content === 'string'
+        const instructions = calculator && (calculator.canCalculate || calculator.hold) && system?.role === 'system' && typeof system.content === 'string'
           ? [{ ...system, content: system.content + '\n' + calculator.description }, ...prompt.slice(1)] : prompt
         const iterator = this.port.stream({ modelAlias: input.modelAlias, expectedRouteRevision: input.routeRevision,
           messages: instructions, maxTokens: input.maxTokens, temperature: 0.3, signal,
