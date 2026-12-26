@@ -5,7 +5,7 @@ import { calculatePhotoExpression } from './photo-study/photo-calculator'
 
 const unavailable = '这一步还没能核实。请把要计算的原始数据、算式和单位写完整，我再帮你核算。'
 const operation = '引用页码、题号及解释含字母的恒等式请正常查书或讲解，不把编号和系数当成算式。题中的分数或算式若只是操作对象，必须列出完整运算。凡要得出、比较或核对数值（包括应用题、中文数字、换算、统计表和追问），必须调用 calculate。只列原始算式或原始数列，不口算，不填结果，不再用文字改写。不能核实就指出缺少什么。只提示、留给学生计算、出练习及概念解释不提前作答。'
-const sideOperation = '若已给两边，询问第三边能否等于、大于或小于某个数，或者三条边能否围成三角形，只选 triangleSide。严格照抄前两边 sides 和第三个数 target，不要写入判断或关系符。由工具计算严格范围和判断，不能只求和。'
+const sideOperation = '根据最终问题选操作，不用中间步骤替代结论。用三段长度判断能否组成三角形，或已给两边询问第三边的可行性，必须用 triangleSide，不用 compare 或 expressions。原序照抄前两段 sides 和第三个数 target，工具计算完整范围及结论。'
 const select = operation + sideOperation + ' 需要计算时只能选择 calculate，禁止在普通文字里给计算结果或先写正文。'
   + '核对等式时原样传入等式。比较大小必须传 compare 的两个式子，禁止只求差。有单位必须填结果单位 unit，包括元、平方厘米等。无单位请省略 unit。求百分比传比值和 percent:true。'
   + '统计只传 series 和 columns，不传 expressions。列全每组。逐项核对原题的排版要求并在参数中填写 table(表格)、title(指定的二级标题)、unit、places、findings(两条发现)、formula(平均值公式)，不能省略。'
@@ -42,7 +42,7 @@ const switchFields = ['percent', 'table', 'formula', 'findings', 'betweenFirst',
 const allowedMath = '0123456789.+-*/^%()[]√×÷−²³=<>!≤≥≠≈ '
 const marker = '@calculate'
 const protocol = [
-  sideOperation + '例如已知 8、12，问第三边能否大于 15，只能提交 {"triangleSide":{"sides":[8,12],"target":15}}，所有参数都放在 triangleSide 内。',
+  sideOperation + '例如已知 8、12，问第三边能否大于 15，计算参数为 {"triangleSide":{"sides":[8,12],"target":15}}，所有参数都放在 triangleSide 内。',
   operation,
   '四则示例 {"expressions":["(12+8)/5"],"unit":"元"}。比较大小用 {"compare":["2/3","5/8"]}。核对等式传原式。输出百分比只传比值算式和 percent:true。',
   '统计示例 {"series":[{"name":"某组","values":[2,4,5]}],"columns":["min","max","mean","median"],"places":2,"unit":"米","table":true,"title":"指定标题原文","findings":true,"formula":true}。',
@@ -51,7 +51,13 @@ const protocol = [
 const plain = protocol + '\n需要计算时整条回复只能是 @calculate 紧跟一个 JSON 计算参数对象，严禁 Markdown 围栏和任何正文。其他情况照常教学。'
 const finalCheck = '\n【提交前核对】只要需要计算，回复的第一个字符必须是 @，严格使用 @calculate{...}。例如求单价乘数量只能回答 @calculate{"expressions":["2.5*8"],"unit":"元"}，比较两个分数只能回答 @calculate{"compare":["1/3","2/5"]}。不可先解答，不得省略工具。'
 const calculationOnly = protocol + '\n只提交计算工具所需的参数。唯一顶层字段是 calculation，例如 {"calculation":{"expressions":["(18+4)/2"]}}。表达式须包含题目要求的完整运算，分数或括号内的式子可能只是操作数。核验等式请照抄原式。核算原题时传 original:true，只用原题数据，不使用旧答案或参考答案。不要输出正文或自行推算的结果。'
-const jsonGuidance = protocol + '\n只允许两种 JSON 格式。计算时必须输出 {"calculation":{计算参数}}，例如 {"calculation":{"expressions":["18+4"]}}。严禁把数字答案写进 reply。只有不需要计算的正常对话才输出 {"reply":"正文"}。'
+const jsonGuidance = protocol + '\n' + [
+  '先按学生最新一句选择回复方式，旧题和原答不能覆盖新问题。以下约定优先于自由对话的排版和讲解要求。',
+  '要求值、比较、核对结果或整理数据时，只把完整运算交给计算工具。只输出 {"calculation":{计算参数}}，不输出 reply、解释、LaTeX 或结果。',
+  '只有一个数也一样。例如翻倍输出 {"calculation":{"expressions":["8*2"]}}，取倒数输出 {"calculation":{"expressions":["1/5"]}}。只有明确引用时才使用原题数据。',
+  '只有比较数值大小才提交 compare。问三段材料能否围成三角形，提交 {"calculation":{"triangleSide":{"sides":[8,12],"target":15}}} 这种结构，由工具判断，不能只算两段之和。',
+  '无需运算，例如举例、只问概念或交流思路，才用 {"reply":"正文"}。',
+].join('\n')
 
 // Only a complete expression can override the selected operation. If a
 // substantive instruction surrounds the expression, it is an operand instead.
@@ -122,9 +128,9 @@ function sourceCalculation(source: string, nums: Reading[]) {
   }
 }
 
-function material(text: string) {
+function material(text: string, textbook = false) {
   const source = text.replaceAll('²', '^2').replaceAll('³', '^3').normalize('NFKC').trim()
-  const { nums, reference, places, math } = calculationInput(source)
+  const { nums, reference, places, math } = calculationInput(source, textbook)
   const rows = seriesIn(source, nums)
   const literals = new Set(nums.map(n => n.value.abs().toString()))
   for (const n of nums) {
@@ -261,7 +267,7 @@ function answerPolicy(question: string) {
 // not text to show. The tool owns the final answer, including all comparisons.
 export function coachCalculator(question: string, previous?: string, cited = false,
   original?: { title?: string; studentOriginalAnswer?: string | null }) {
-  const current = material(question)
+  const current = material(question, cited)
   const policy = answerPolicy(question)
   const worksheet = policy === 'blank' && current.rows.length > 0
   const hidden = policy !== 'answer' && !worksheet
@@ -278,17 +284,22 @@ export function coachCalculator(question: string, previous?: string, cited = fal
   const digits = current.nums.filter(n => !n.han).length
   const numeric = digits > 0 || new Set(current.nums.filter(n => n.value.abs().gt(2)).map(n => n.value.toString())).size > 1
   const contextOnly = !current.direct && !current.rows.length && ((current.reference && !current.nums.length) || symbolicRelation(current.source))
-  const prior = !contextOnly && previous && !numeric && !current.direct && !current.rows.length ? material(previous) : undefined
+  // A number in a new problem is an operand, even if it happens to be the
+  // learner's previous answer. Only a reference can bind it to the old work.
+  const referred = ['原题', '原答', '我的答案', '这道题', '这题', '上题', '上一题', '刚才', '前面', '上面的'].some(ref => question.includes(ref))
   const submitted = original?.studentOriginalAnswer?.normalize('NFKC').trim()
-  const referencesAnswer = digits === 1 && current.nums.some(n => !n.han && n.literal === submitted)
-  const problem = !contextOnly && original?.title && (!numeric || referencesAnswer) && !current.direct && !current.rows.length
-    ? material(original.title) : undefined
-  // A source reference is not an operation. Keep history available to the
-  // calculator without forcing an unrelated turn into the previous exercise.
-  const referred = ['原题', '这道题', '这题', '上题', '上一题', '刚才', '前面', '上面的'].some(ref => question.includes(ref))
+  const referencesAnswer = current.nums.length === 1 && current.nums[0].literal === submitted
+    && ['原答', '我的答案', '我写', '我填', '我选', '我答', '我的作答'].some(ref => question.includes(ref))
+  // A count can qualify the previous groups or the act of reviewing.
+  // Its magnitude cannot decide whether the learner supplied a new operand.
+  const counter = current.nums.length === 1 && ['遍', '组', '道'].includes(current.source[current.nums[0].end])
+  const noNewOperands = !current.nums.length || (referred && counter)
+  const mayRefer = !contextOnly && !current.direct && !current.rows.length
+  const prior = mayRefer && previous && !numeric ? material(previous, cited) : undefined
+  const problem = mayRefer && original?.title && (noNewOperands || referencesAnswer) ? material(original.title) : undefined
   const reviewOriginal = !!problem?.direct && (referencesAnswer || referred)
   const formatPrior = !!prior && current.places !== undefined && current.nums.length === 0
-  const reviewPrior = (!!prior?.rows.length && referred) || (formatPrior && !!prior?.direct)
+  const reviewPrior = (!!prior?.rows.length && referred && noNewOperands) || (formatPrior && !!prior?.direct)
   const priorExpression = formatPrior && prior?.direct?.checked ? prior.direct.expression : undefined
   const grouped = current.rows.length > 1 || reviewPrior && prior!.rows.length > 1
   const properties: Record<string, unknown> = { ...schema.properties }
@@ -348,7 +359,7 @@ export function coachCalculator(question: string, previous?: string, cited = fal
       if (plan.unit === '无单位' || plan.unit === '无') plan.unit = ''
       // A follow-up can omit the source flag. Only the immediately preceding
       // learner input can supply operands, and all arguments are rebound below.
-      const usePrior = plan.previous || formatPrior || (!problem && prior?.rows.length) ? prior : undefined
+      const usePrior = plan.previous || formatPrior || (!problem && noNewOperands && prior?.rows.length) ? prior : undefined
       const data = plan.original ? problem! : usePrior ?? problem ?? current
       if (plan.triangleSide !== undefined) return triangleSide(data, plan.triangleSide, plan.unit) || unavailable
       if (data === prior && plan.places === undefined && data.rows.length && !plan.percent) {
@@ -375,9 +386,10 @@ export function coachCalculator(question: string, previous?: string, cited = fal
   // A guide about an existing exercise can also be a question or a hint.
   // Verify its numbers without forcing a tool choice solely because the old exercise had numbers.
   const historical = !!problem?.direct || !!problem?.rows.length || !!prior?.rows.length || !!prior?.direct
-  // Written quantities may be small words (e.g. 两个 and 一个). Offer
-  // the same tool to text-only models without forcing a teaching action.
-  const quantities = (digits > 1 || !cited || fraction) && current.nums.length > 1
+  // Even a single count can be an operand of an operation expressed in words.
+  const single = current.nums.length === 1 ? current.nums[0] : undefined
+  const quantities = current.nums.length > 0
+  const asksForAmount = requestedUnit(current.source) !== undefined
   const hold = !contextOnly && (required || hidden || historical || quantities)
   const canCalculate = !contextOnly && !hidden && (hold || !!current.nums.length || !!prior?.nums.length || !!problem?.nums.length)
   const checkText = (text: string) => {
@@ -393,25 +405,38 @@ export function coachCalculator(question: string, previous?: string, cited = fal
     }
     if (current.direct?.undefinedDivision) return undefinedDivision
     if (priorExpression) return render(JSON.stringify({ previous: true, expressions: [priorExpression] }))
-    const numbers = readings(text)
+    // The source owner validates page locators and citation ids. Neither is
+    // a computed quantity in the answer.
+    const numbers = cited ? calculationInput(text, true).nums.filter(n => {
+      if (text.slice(n.start - 2, n.start) === '[S' && text[n.end] === ']') return false
+      // The numeral in a geometric name (四边形) is not a result.
+      return !n.han || (!text.startsWith('边形', n.end) && !text.startsWith('角形', n.end))
+    }) : readings(text)
     if (current.direct?.checked) {
       return render(JSON.stringify({ expressions: [current.direct.expression] }))
     }
+    // A numbered teaching list can repeat a quantity from the question.
+    // Neither a list index nor a restated input is a new calculated value.
+    const list = numbers.filter(n => {
+      if (n.han || !['.', '、'].includes(text[n.end]) || n.end + 1 === text.length) return false
+      const prefix = text.slice(0, n.start).trimEnd()
+      return !prefix || ['。', '：', ':', '；'].includes(prefix.at(-1)!) || text.slice(prefix.length, n.start).includes('\n')
+    })
+    const numbered = list.length > 1 && list.every((n, i) => n.literal === String(i + 1))
+    // An explicit request for a quantity needs a verified result even
+    // when it repeats an operand or the unit is separated or omitted.
+    const valueClaim = (asksForAmount && numbers.length > 0) || numbers.some(n =>
+      !current.literals.has(n.value.abs().toString()) && (!n.han || n.value.abs().gt(2))
+      && !(numbered && list.includes(n)))
+    const relation = [...text].some(c => '=＝<>≤≥≈'.includes(c))
     if (historical) {
-      // Merely referring to the last problem does not request its answer.
-      // An explanation or a numbered list must not reveal a previous result.
-      const claim = numbers.some(n => {
-        if (n.han) return n.value.abs().gt(2) && !current.literals.has(n.value.abs().toString())
-        const item = !n.start || [' ', '\n'].includes(text[n.start - 1])
-        return !item || !['.', '、'].includes(text[n.end])
-      }) || [...text].some(c => '=＝<>≤≥≈'.includes(c))
+      const claim = valueClaim || relation
       if (reviewOriginal && (referencesAnswer || claim)) return originalResult()
       if (claim) return unavailable
       if (!numeric && !current.rows.length) return text
     }
     if (terminal || (fraction && !literalFraction)) return unavailable
-    if (((required || quantities) && numbers.some(n => (!n.han || n.value.abs().gt(2)) && !current.literals.has(n.value.abs().toString())))
-      || (numbers.length >= 2 && [...text].some(c => '=＝<>≤≥≈'.includes(c)))) {
+    if (((required || quantities) && valueClaim) || (numbers.length >= 2 && relation)) {
       // A free explanation can include a conversion or a worked example.
       // Rebuild both the meaning and the value from the original fraction.
       if (literalFraction) {
@@ -431,12 +456,28 @@ export function coachCalculator(question: string, previous?: string, cited = fal
     calculationOnly: canCalculate && currentOperation ? calculationOnly + groups : undefined,
     required, hold, hidden, terminal, canCalculate, checkText,
     filter() {
-      let buffer = '', pass = false
+      let buffer = '', pass = false, published = 0
+      // A cited lesson may ask for an example. Stream its prose, but keep
+      // the complete text for validation, including split citation ids.
+      let prose = cited && single?.han && !asksForAmount && !required && !historical && !hidden
       return (delta: string, final = false) => {
         if (pass) return delta
         buffer += delta
-        if (final) return checkText(buffer)
-        if (hold || marker.startsWith(buffer.trimStart()) || buffer.trimStart().startsWith(marker)) return ''
+        if (final) {
+          const checked = checkText(buffer)
+          return checked === buffer ? buffer.slice(published) : checked
+        }
+        if (marker.startsWith(buffer.trimStart()) || buffer.trimStart().startsWith(marker)) return ''
+        if (hold) {
+          if (!prose) return ''
+          if (readings(delta).length || [...delta].some(c => '@=＝<>≤≥≈'.includes(c))) {
+            prose = false
+            return ''
+          }
+          const ready = buffer.slice(published)
+          published = buffer.length
+          return ready
+        }
         pass = true
         return buffer
       }

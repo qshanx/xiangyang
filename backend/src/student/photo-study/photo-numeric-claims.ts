@@ -121,7 +121,8 @@ export function numericText(text: string) {
     // Separate prose and counts from a displayed equality. Preserve
     // parentheses that group arithmetic, e.g. (15+5)×0.3.
     .replace(/\(([^()\n]+)\)/g, (whole, inner) =>
-      relation.test(inner) || /^\p{Script=Han}{1,5}$/u.test(inner) ? ' ' + inner + ' ' : whole)
+      relation.test(inner) || (/^\s*\p{Script=Han}/u.test(inner) && !operation.test(inner))
+        ? ' ' + inner + ' ' : whole)
     .replace(/(?<=\d)[ \t]*[, ]?(?:结果|得数|和|差|积|商)?(?:就是|等于|为|是)[ \t]*(?=[+\-]?\d)/g, '=')
     .replace(spoken, (_, operand, word: string) => operand +
       ({ 加: '+', 减: '-', 乘: '×', 除: '÷', 不: '≠', 约: '≈', 大: word.includes('等') ? '≥' : '>', 小: word.includes('等') ? '≤' : '<' }[word[0]] || '='))
@@ -448,6 +449,18 @@ export function numericClaims(text: string, source = ''): NumericClaim[] {
       || /^\d+\s*-\s*\d+$/.test(raw) && (/第\s*$/.test(before) || /^(?:段|页|行|题|年|月|日|节)/.test(after)))) continue
     // A unit needs a value. A lone letter on the left of an equation
     // without any other unit can be a variable, e.g. s + 3 = 5 or 2s + 3 = 5.
+    // In “8 是 4 的倍数” the normalized connector denotes divisibility,
+    // not equality. Use an exact quotient, never a rounded float.
+    const factor = /^\s*的(倍数|因数|约数)/.exec(after)
+    const integers = factor && /^(\d+)\s*=\s*(\d+)$/.exec(raw)
+    if (factor && integers) {
+      const [, a, b] = integers
+      const expression = factor[1] === '倍数' ? a + '/' + b : b + '/' + a
+      const quotient = calculatePhotoExpression(expression)
+      const result = quotient && { ...quotient, valid: quotient.valid && /^\d+$/.test(quotient.values[0]) }
+      claims.push({ start, end, expression, result, attributed: attributedError(before, after, raw, source) })
+      continue
+    }
     // Limit compounding to the claim itself. Three separate stick lengths
     // in the question must remain three distinct conditions.
     const measured = raw.replace(compound, compoundAmount)

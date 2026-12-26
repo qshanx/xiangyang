@@ -43,6 +43,19 @@ test('错题同步计算只请求完整算式，拒收绕过计算工具的口�
   assert.match(requests[0].messages[0].content, /"reply"/)
 })
 
+test('错题同步的直接工具参数与包裹参数经过同一核算，额外结论和改数不能通过', async () => {
+  const content = '如果两边分别是 3 和 4，第三边可以等于 7 吗？为什么？'
+  const input = { mode: 'guide', messages: [{ role: 'user', content }] }
+  const call = async (args: unknown) => (await fixture(JSON.stringify(args)).service.discussLearning(input, false, 'wrong-question')).reply
+  const plan = { triangleSide: { sides: [3, 4], target: 7 } }
+  const checked = await call(plan)
+  assert.equal(checked, await call({ calculation: plan }))
+  assert.match(checked, /1 < 第三边 < 7/)
+  assert.match(checked, /不能围成三角形/)
+  assert.match(await call({ ...plan, reply: '能围成三角形。' }), /还没能核实/)
+  assert.match(await call({ triangleSide: { sides: [3, 5], target: 7 } }), /还没能核实/)
+})
+
 test('同步算式修复仍只提交参数，切到语文不再要求解旧题', async () => {
   const broken = fixture('{', '{"calculation":{"expressions":["1/(3/4)"]}}')
   const input = { mode: 'guide', messages: [{ role: 'user', content: '求 3/4 的倒数' }] }
@@ -61,6 +74,23 @@ test('同步算式修复仍只提交参数，切到语文不再要求解旧题',
   const reply = await normal.service.discussLearning({ mode: 'guide', messages, originalAnswers }, false, 'wrong-question')
   assert.equal(reply.reply, examples)
   assert.match(normal.requests[0].messages[0].content, /"reply"/)
+})
+
+test('错题流式另问同一个量，先交运算参数，不发布自由讲解中的口算', async () => {
+  const originalAnswers = { title: '求 3 + 4 的和。', studentOriginalAnswer: '6', referenceAnswer: '7' }
+  const messages = [{ role: 'user', content: '原题资料：\n' + JSON.stringify(originalAnswers) },
+    { role: 'user', content: '求6的倒数' }]
+  for (const [response, expected] of [['@calculate{"expressions":["1/6"]}', '**1/6**'], ['6 的倒数是 1/7。', '还没能核实']]) {
+    const { service, requests } = fixture(response)
+    let visible = ''
+    for await (const delta of service.discussLearningStream({ targetKind: 'wrong-question', mode: 'guide', originalAnswers, messages })) {
+      visible += delta
+      assert.doesNotMatch(visible, /原答|@calculate|1\/7/)
+    }
+    assert.ok(visible.includes(expected), visible)
+    assert.equal(requests.length, 1)
+    assert.match(requests[0].messages[0].content, /不涉及运算时才直接输出/)
+  }
 })
 
 test('错题自然追问使用与普通对话相同的工具，核算前不发布模型数值', async () => {

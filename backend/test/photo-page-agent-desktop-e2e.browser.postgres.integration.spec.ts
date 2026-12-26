@@ -1086,7 +1086,7 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
       ]
       let attempts = 0
       const turns = [
-        { ask: '回到原题，把第一根改成5厘米呢？', proof: '4+5=9>7', reply: '第一根改成5厘米后，4+5=9>7，可以围成三角形。' },
+        { ask: '回到原题，把第一根改成5厘米呢？', proof: '4+5=9>7', reply: '第一根改成5厘米后，4+5=9>7，可以围成三角形。原来3+4=7，两边之和等于第三边，围不成。' },
         { ask: '再把第二根改成6厘米呢？', proof: '5+6=11>7', reply: '保留第一根5厘米，第二根改成6厘米后，5+6=11>7，可以围成三角形。' },
         { ask: '回到原题，同时把第一根改成2厘米，第二根改成6厘米呢？', proof: '2+6=8>7', reply: '同时改两根后，2+6=8>7，可以围成三角形。' },
       ]
@@ -1107,6 +1107,12 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
         if (turn) {
           assert.ok(instruction.includes('"' + turn.proof + '"'), turn.proof)
           discussions.push(turn.proof)
+          if (turn === turns[0] && discussions.length <= 2) {
+            const content = body.stream ? '4+5=8>7，可以围成。' : '4+5=9>7，不可能围成三角形。'
+            if (body.stream) return photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { content }, finish_reason: 'stop' }] }])
+            assert.match(body.messages.at(-1).content, /本轮追问/)
+            return Response.json({ choices: [{ message: { content }, finish_reason: 'stop' }] })
+          }
           if (!body.stream) {
             assert.match(body.messages.at(-1).content, /计算工具复核未通过/)
             return Response.json({ choices: [{ message: { content: turn.reply }, finish_reason: 'stop' }] })
@@ -1207,12 +1213,43 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
         assert.equal(await prisma.photoStudySession.count({ where: { candidateId: id, userId: user.id } }), 1)
         assert.equal(attempts, 3)
         await shot('reopen')
+        const input = '.photo-session-coach textarea[aria-label="给教练的消息"]:not([readonly])'
+        const submit = '.photo-session-coach .input-row button[type="submit"]:not(:disabled)'
+        await page.waitForSelector(input, { visible: true })
+        await page.type(input, turns[0].ask)
+        mapFrames = []
+        await click(submit)
+        await page.waitForSelector('.learning-panel > .error', { visible: true })
+        await mapFinished
+        const refused = mapFrames.join('')
+        assert.match(refused, /event: error/)
+        assert.match(refused, /"code":"photo_reply_rejected"/)
+        assert.match(refused, /"status":503/)
+        assert.doesNotMatch(refused, /event: (delta|done)|4\+5=8|不可能围成/)
+        assert.equal(discussions.length, 2)
+        assert.match(await page.$eval('.learning-panel > .error', el => el.textContent), /暂时无法核对/)
+        const checkDraft = async () => {
+          await page.waitForSelector(submit, { visible: true })
+          assert.equal(await page.$eval(input, el => (el as HTMLTextAreaElement).value), turns[0].ask)
+          assert.ok(await page.$('.phase-steps button:last-child:enabled'))
+          const unchanged = await call(path)
+          assert.equal(unchanged.version, reopened.version)
+          assert.deepEqual(unchanged.messages, reopened.messages)
+          assert.deepEqual(unchanged.learningMap, reopened.learningMap)
+          await originalVisible()
+        }
+        await checkDraft()
+        await shot('refused')
+        await page.reload({ waitUntil: 'domcontentloaded' })
+        await learned()
+        await checkDraft()
+        await shot('editable')
+        t.diagnostic('1591 rejected chat: no draft output or write; draft, editable composer and practice navigation survive reload')
         for (const [index, turn] of turns.entries()) {
-          const input = '.photo-session-coach textarea[aria-label="给教练的消息"]:not([readonly])'
           await page.waitForSelector(input, { visible: true })
-          await page.type(input, turn.ask)
+          if (index) await page.type(input, turn.ask)
           mapFrames = []
-          await click('.photo-session-coach .input-row button[type="submit"]:not(:disabled)')
+          await click(submit)
           const visible = () => page.waitForFunction((reply: string) => {
             const row = [...document.querySelectorAll('.conversation .message.assistant .rich-copy')]
               .find(node => node.textContent?.includes(reply))
@@ -1227,6 +1264,7 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
           assert.match(mapFrames.join(''), /event: done/)
           assert.doesNotMatch(mapFrames.join(''), /3\+6=9>7|2\+4=6<7/)
           const changed = await call(path)
+          assert.equal(changed.messages.length, reopened.messages.length + 2 * (index + 1))
           assert.deepEqual(changed.messages.slice(-2).map((m: any) => m.content), [turn.ask, turn.reply])
           assert.deepEqual(changed.learningMap, saved.learningMap)
           await page.reload({ waitUntil: 'domcontentloaded' })
@@ -1234,10 +1272,10 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
           assert.deepEqual((await call(path)).messages, changed.messages)
           await shot('change-' + (index + 1))
         }
-        assert.deepEqual(discussions, ['4+5=9>7', '5+6=11>7', '5+6=11>7', '2+6=8>7', '2+6=8>7'])
+        assert.deepEqual(discussions, ['4+5=9>7', '4+5=9>7', '4+5=9>7', '5+6=11>7', '5+6=11>7', '2+6=8>7', '2+6=8>7'])
         t.diagnostic('1591 simultaneous changes: 2+4=6<7 withheld, 2+6=8>7 persisted after refresh')
         t.diagnostic('1591 same-session changes after reload: 4+5=9>7 then 5+6=11>7; stale 3+6=9>7 withheld before display and save')
-        if (out) await writeFile(join(out, 'checked.json'), JSON.stringify({ tools, attempts, discussions, first: 'no body, no map', saved: saved.learningMap.content, sameSession: true, copies: 1 }))
+        if (out) await writeFile(join(out, 'checked.json'), JSON.stringify({ tools, attempts, discussions, rejectedChat: 'no body, no write, editable after refresh', first: 'no body, no map', saved: saved.learningMap.content, sameSession: true, copies: 1 }))
         t.diagnostic('tool 3+4=7, 3+4=7>6 · rejected two drafts without publishing · retry saved once · refresh and re-entry kept the original and session')
       } catch (error) {
         t.diagnostic('1591 fixture requests ' + calls.join(', '))

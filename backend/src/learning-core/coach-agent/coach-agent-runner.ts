@@ -209,14 +209,21 @@ export class CoachAgentRunner {
         // answer. Never bypass an active checked problem or a pending UI action.
         const finishLookup = round + 1 === COACH_AGENT_LIMITS.rounds && textbookRounds === round
           && !problem && !resultTool && !presentations && !input.directText
-        const textOnly = continuedText || finishLookup
-        const calculator = standalone && !textOnly && !problem && !resultTool && !input.directText
+        const calculator = standalone && !problem && !resultTool && !input.directText
           && input.initialContent === undefined ? input.calculator : undefined
-        const canAssign = input.independentQuestion && standalone && !calculator?.terminal
-        const sceneSystem = !calculator?.terminal && !textOnly && !presentations && !input.initialContent ? input.sceneSystem?.() : undefined
+        const finishCalculation = finishLookup && calculator?.hold && calculator.canCalculate
+        const textOnly = continuedText || (finishLookup && !finishCalculation)
+        const canAssign = !finishLookup && input.independentQuestion && standalone && !calculator?.terminal
+        const sceneSystem = !calculator?.terminal && !finishLookup && !continuedText && !presentations && !input.initialContent ? input.sceneSystem?.() : undefined
         const first = messages[0]
         if (sceneSystem && (first?.role !== 'system' || typeof first.content !== 'string')) throw invalid()
-        if (finishLookup) messages.push({ role: 'user', content: '查阅到此结束。仅依据本轮已核实的资料直接回答原问题，不重复已写的开场和正文。依据不足时说明缺口，请我补充或选择已确认的内容，不编造。' })
+        // Apply lookup guidance only to this model request. Neither the
+        // learner's turn nor the saved tool transcript includes it.
+        const lookupGuidance = [
+          finishLookup ? '查阅到此结束。仅依据本轮已核实的资料直接回答原问题，不重复已写的开场和正文。依据不足时说明缺口，请我补充或选择已确认的内容，不编造。' : '',
+          textbookRounds > 0 && calculator?.hold && calculator.canCalculate
+            ? '回到学生的原问题。若题面已经给全数值和运算关系，立即按原问题调用 calculate。出处是否完整不影响题面本身的计算。不得用单元号、页码等定位信息参与运算，也不得据此声称已经核实教材原文。只有计算确实缺少必要条件、现有资料也无法补足时才说明缺口。这时不调用计算工具、不列算式、不复述数字，只用文字指出缺少的具体条件并请学生补充。' : '',
+        ].filter(Boolean).join('\n')
         const guide = problem && readingTool(problem.questions, hasPriorReply ? problem.previous : undefined, problem.onSelected, problem.page, problem.retrySource)
         const steps = problem && guide ? [guide, ...(problem.compare ? [comparisonTool(problem.compare)] : [])] : []
         let opening: ReadingOpening | undefined
@@ -236,7 +243,7 @@ export class CoachAgentRunner {
           description: '借用已有图解答追问、换种讲法、给一步操作或结束本次交流。也可直接回答其他问题。不要生成新图或复述图形代码。' } : COACH_TEXT_TOOL
         const chooseReply = choose || !!problem || !!calculator?.required
         const allowReply = () => !!problem || !!calculator?.required || (choose && !!input.sceneSystem?.())
-        const ordinary = calculator?.terminal ? [] : canAssign ? [...input.tools, COACH_INDEPENDENT_QUESTION] : input.tools
+        const ordinary = calculator?.terminal || finishCalculation ? [] : canAssign ? [...input.tools, COACH_INDEPENDENT_QUESTION] : input.tools
         // A rejected explanation must go through the same checks again. An
         // ambiguous source, in contrast, can require a lookup or a clarification.
         const rewrite = !!problem?.retrySource || (!!rejectedReading && rejectedReading !== 'unresolved_source')
@@ -255,7 +262,8 @@ export class CoachAgentRunner {
         const instructions = calculator && (calculator.canCalculate || calculator.hold) && system?.role === 'system' && typeof system.content === 'string'
           ? [{ ...system, content: system.content + '\n' + calculator.description }, ...prompt.slice(1)] : prompt
         const iterator = this.port.stream({ modelAlias: input.modelAlias, expectedRouteRevision: input.routeRevision,
-          messages: instructions, maxTokens: input.maxTokens, temperature: 0.3, signal,
+          messages: lookupGuidance ? [...instructions, { role: 'user', content: lookupGuidance }] : instructions,
+          maxTokens: input.maxTokens, temperature: 0.3, signal,
           ...(input.streamTiming ? { streamTiming: input.streamTiming } : {}),
           ...(tools.length ? { tools: tools.map(tool => ({ type: 'function', function: { name: tool.name, description: tool.description, parameters: tool.parameters } })), toolChoice: textOnly ? 'none' : chooseReply ? 'required' : 'auto' } : {}),
         })[Symbol.asyncIterator]()
@@ -395,6 +403,7 @@ export class CoachAgentRunner {
         }
         if (!['stop', 'tool_calls'].includes(finishReason || '')) throw invalid()
         const calls = collector.finish(finishReason)
+        if (finishCalculation && calls.some(call => call.function.name !== calculator.name)) throw invalid()
         if (calculator?.terminal && calls.some(call => call.function.name !== calculator.name && call.function.name !== COACH_TEXT_TOOL.name)) throw invalid()
         if ((problem || (choose && input.sceneSystem?.())) && (calls.length !== 1 || !tools.some(tool => tool.name === calls[0].function.name))) throw invalid()
         if (readingError) {
@@ -413,6 +422,11 @@ export class CoachAgentRunner {
           if (finalSuffix === undefined || calls.length !== 1) throw invalid()
           if ([COACH_SCENE_TOOL.name, COACH_ILLUSTRATION_TOOL.name].includes(calls[0].function.name) && !input.sceneSystem?.()) throw invalid()
         }
+        const lookup = calls.length > 0 && calls.every(call => call.function.name === COACH_SEARCH_TOOL.name)
+          && input.tools.some(tool => tool.name === COACH_SEARCH_TOOL.name)
+        // The buffered lookup preamble isn't an answer. Neither display nor
+        // persist it, so subsequent rounds still have the same verification.
+        if (lookup && calculator?.hold) turnText = content = ''
         if (calculator?.hold && (turnText || reply)) {
           const checked = calculator.checkText(turnText + (reply ? finalSuffix || '' : ''))
           if (reply) finalSuffix = ''
@@ -438,7 +452,7 @@ export class CoachAgentRunner {
           if (!content.trim() && !presentations) throw new CoachAgentError('empty_response', 'AI 没有返回内容，请重试。')
           yield { type: 'completed', messages: transcript, waiting: false, content }; return
         }
-        if (calls.every(call => call.function.name === COACH_SEARCH_TOOL.name) && input.tools.some(tool => tool.name === COACH_SEARCH_TOOL.name)) textbookRounds++
+        if (lookup) textbookRounds++
         callsUsed += calls.length
         if (callsUsed > COACH_AGENT_LIMITS.calls) throw new CoachAgentError('budget_exceeded', '本次工具调用已达上限，请继续提问。')
         let waiting = false

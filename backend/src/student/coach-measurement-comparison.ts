@@ -38,16 +38,27 @@ function worksheetColumns(source: string, columns: Metric[]) {
 }
 
 export function calculateStatistics(source: string, rows: Reading[][], plan: Record<string, unknown>) {
-  const { series, columns = [], blanks = [], unit = '', places, findings, formula, fullBorder, striped, betweenFirst } = plan
+  const { series, columns = [], blanks = [], places, findings, formula, fullBorder, striped, betweenFirst } = plan
   const worksheet = blankWords.some(word => source.replaceAll(' ', '').includes(word))
   const table = worksheet || plan.table
   // A suggested caption cannot replace the title requested by the learner.
   // Discard unsourced decoration without discarding verified arithmetic.
   const title = inputLabel(plan.title, source, 32) ? plan.title : ''
+  // A unit must label a reading or be declared as a unit. A substring
+  // elsewhere in the question (e.g. 分 in 分别) is not a measurement.
+  const label = inputLabel(plan.unit, source, 8) ? plan.unit : ''
+  const compact = source.replaceAll(' ', '')
+  const labelled = (tail: string) => tail.startsWith(label) && (tail.length === label.length
+    || !tail[label.length].trim() || ',.;:、。!?)]'.includes(tail[label.length]))
+  const unit = label && (rows.some(row => labelled(source.slice(row.at(-1)!.end).trimStart()))
+    || compact.includes('(' + label + ')') || ['单位:', '单位为', '单位是'].some(prefix => {
+      const at = compact.indexOf(prefix)
+      return at >= 0 && labelled(compact.slice(at + prefix.length))
+    })) ? label : ''
   if (!Array.isArray(series) || !series.length || series.length > 8 || series.length !== rows.length
     || !Array.isArray(columns) || (!worksheet && !columns.length) || columns.some(m => !metrics.includes(m))
     || !Array.isArray(blanks) || (!worksheet && blanks.some(m => !metrics.includes(m))) || (blanks.length && !table)
-    || new Set(columns).size !== columns.length || !inputLabel(unit, source, 8)
+    || new Set(columns).size !== columns.length || (plan.unit !== undefined && typeof plan.unit !== 'string')
     || !consistentUnit(source, rows, unit)) return
   const labels: string[] = []
   for (const [i, row] of rows.entries()) {
@@ -60,8 +71,8 @@ export function calculateStatistics(source: string, rows: Reading[][], plan: Rec
     if (!inputLabel(name, preceding) || labels.includes(name) || (!name && series.length > 1)) return
     labels.push(name || '数据')
   }
-  const count = rows[0].length
-  if ((table || findings || formula) && rows.some(row => row.length !== count)) return
+  const count = Math.max(...rows.map(row => row.length))
+  const equalCounts = rows.every(row => row.length === count)
   const values = rows.map(row => describe(row.map(r => r.value)))
   const precision = Math.max(...rows.flat().map(item => item.literal.split('.')[1]?.length ?? 0))
   const format = (n: Decimal, scale = places) => {
@@ -81,7 +92,7 @@ export function calculateStatistics(source: string, rows: Reading[][], plan: Rec
     const readings = Array.from({ length: count }, (_, i) => '第' + ('一二三四五六七八九十'[i] || i + 1) + '次')
     const header = ['组别', ...readings, ...keys.map(m => names[m])]
     const body = [header, header.map(() => '---'), ...values.map((r, i) =>
-      [labels[i], ...r.values.map(n => format(n)), ...keys.map(m => cell(i, m))])]
+      [labels[i], ...readings.map((_, j) => j < r.values.length ? format(r.values[j]) : '—'), ...keys.map(m => cell(i, m))])]
       .map(row => '| ' + row.join(' | ') + ' |').join('\n')
     const style = fullBorder ? 'full_border' : striped ? 'striped' : undefined
     output.push(style ? `[xy1-size]: #xy '{"type":"table","style":"${style}","header":true}'\n\n${body}\n\n[xy1-size-end]: #xy` : body)
@@ -96,11 +107,11 @@ export function calculateStatistics(source: string, rows: Reading[][], plan: Rec
     const facts = [within]
     if (keys.includes('median') && keys.includes('mean')) {
       facts.push('**平均值与中位数**：' + values.map((r, i) => {
-        const cmp = r.sum.comparedTo(r.median.times(count))
+        const cmp = r.sum.comparedTo(r.median.times(r.count))
         if (cmp && format(r.mean) === format(r.median)) return labels[i] + '未舍入的平均值' + (cmp > 0 ? '大于' : '小于') + '中位数'
         return labels[i] + ' ' + format(r.mean) + (cmp === 0 ? ' = ' : cmp > 0 ? ' > ' : ' < ') + format(r.median)
       }).join('，') + '。')
-    } else if (values.length === 2) {
+    } else if (values.length === 2 && equalCounts) {
       const diffs = values[0].values.map((v, i) => v.minus(values[1].values[i]))
       const total = sum(diffs).abs(), gap = format(total.div(count))
       facts.push('**' + labels[0] + '减' + labels[1] + '**依次为 ' + diffs.map(n => format(n)).join('、') + suffix
@@ -113,8 +124,9 @@ export function calculateStatistics(source: string, rows: Reading[][], plan: Rec
     output.push(facts.map((text, i) => (i + 1) + '. ' + text).join('\n'))
   }
   if (formula && keys.includes('mean')) {
-    const terms = rows[0].map((_, i) => 'x_' + (i + 1)).join('+')
-    output.push('$$\\bar{x}=\\frac{' + terms + '}{' + count + '}$$')
+    const terms = equalCounts ? rows[0].map((_, i) => 'x_' + (i + 1)).join('+') : 'x_1+\\cdots+x_n'
+    if (!equalCounts) output.push('每组用各自的读数个数 n 计算平均值。')
+    output.push('$$\\bar{x}=\\frac{' + terms + '}{' + (equalCounts ? count : 'n') + '}$$')
   }
   return output.join('\n\n')
 }

@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client'
 
 const digit = (ch: string) => ch >= '0' && ch <= '9'
+const counters = ['个', '组', '条', '种', '道', '步']
 const hanDigits = '零一二三四五六七八九'
 const magnitudes = new Map([['十', 10], ['百', 100], ['千', 1000], ['万', 10000]])
 const normal = (ch: string) => ch === '两' ? '二' : ch === '〇' ? '零' : ch
@@ -54,7 +55,7 @@ export function readings(text: string, chinese = true) {
 
 // Page and question numbers address a source. Precision is a display option.
 // Neither supplies an operand, even when the learner writes it with digits.
-export function calculationInput(source: string) {
+export function calculationInput(source: string, textbook = false) {
   let places: number | undefined, reference = false
   // The digits in the name of the rounding operation are not operands.
   // Preserve indices so each reading still addresses the original input.
@@ -72,10 +73,24 @@ export function calculationInput(source: string) {
       math = math.slice(0, from) + ' '.repeat(to - from) + math.slice(to)
       return false
     }
-    if (before.endsWith('第') && ['页', '题', '章', '节', '单元', '课', '段', '行'].some(s => after.startsWith(s))) {
+    // An English unit number is the same locator as 第…单元. Discard
+    // just that label, not other quantities in the same question.
+    const boundary = before.at(-5) || ''
+    const unitNumber = textbook && !n.han && n.value.isInteger() && before.slice(-4).toLowerCase() === 'unit'
+      && boundary.toLowerCase() === boundary.toUpperCase()
+      && (!after || !'+-*/×÷^%=<>'.includes(after[0]))
+    const volume = textbook && n.han && ['上', '下'].includes(after[0])
+      && (after[1] === '册' || after.includes('教材') || after.includes('课本'))
+    if (unitNumber || volume || (before.endsWith('第')
+      && ['页', '题', '章', '节', '单元', '课', '段', '行', ...counters].some(s => after.startsWith(s)))) {
       reference = true
       return false
     }
+    // A step reference and a request for an exercise are instructions,
+    // not a quantity. A classifier on its own never rules out arithmetic.
+    if (n.han && n.literal === '1'
+      && ((after.startsWith('步') && ['这', '那', '哪', '每', '上', '下'].includes(before.at(-1)!))
+        || (after.startsWith('道') && ['出', '试', '练', '做', '来'].includes(before.at(-1)!)))) return false
     // A verb complement (算一下, 算一算) is not a quantity.
     return !n.han || n.literal !== '1' || (source[n.end] !== '下' && !(source[n.start - 1]
       && source[n.start - 1] === source[n.end] && !'+-*/加减乘除'.includes(source[n.end])))
@@ -117,10 +132,11 @@ const units = ['千米', '厘米', '毫米', '分米', '米', '公里', '毫升'
 // it. An input unit, an intermediate value or a ratio is not a result unit.
 export function requestedUnit(text: string) {
   const at = text.lastIndexOf('多少')
-  if (at < 0) return ''
+  if (at < 0) return
   const tail = text.slice(at + 2).trimStart()
-  return [...units, '页'].find(u => tail.startsWith(u)
-    && [...tail.slice(u.length)].every(c => !c.trim() || '。.!?！？'.includes(c))) || ''
+  // An empty unit still asks for a value. Undefined means no such request.
+  return [...units, '页', ...counters, ''].find(u => tail.startsWith(u)
+    && [...tail.slice(u.length)].every(c => !c.trim() || '。.!?！？'.includes(c)))
 }
 
 export function consistentUnit(text: string, rows: Reading[][], unit: string) {
