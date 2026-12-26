@@ -189,6 +189,127 @@ test('漏传结果单位时仅补上题面明确要求的最终单位', () => {
     '20÷80 = **25%**')
 })
 
+test('计算工具按精确根式的符号和分母舍入，只在指定精度时取近似值', () => {
+  for (const [q, expr, ending] of [
+    ['√2，保留两位小数', 'sqrt(2)', '≈ **1.41**'],
+    ['-√2，保留三位小数', '-sqrt(2)', '≈ **-1.414**'],
+    ['√(2/3)，保留4位小数', 'sqrt(2/3)', '≈ **0.8165**'],
+    ['√0.25，保留两位小数', 'sqrt(0.25)', '= **0.50**'],
+    ['√2', 'sqrt(2)', '= **√(2)**'],
+  ]) {
+    const c = coachCalculator(q)
+    const answer = c.render(JSON.stringify({ expressions: [expr] }))
+    assert.ok(answer.endsWith(ending), answer)
+    assert.ok(c.checkText('答案是 2。').endsWith(ending))
+  }
+  assert.match(coachCalculator('√(-2)，保留两位小数').render('{"expressions":["sqrt(-2)"]}'), /还没能核实/)
+})
+
+test('词中的一不是读数，同一句中的价格、百分数和独立数字仍然受核验', () => {
+  const explanation = coachCalculator('为什么经过同一个地方时刻会不同？')
+  assert.ok(explanation.canCalculate)
+  assert.match(explanation.render('{"expressions":["1*2"]}'), /还没能核实/)
+  const item = coachCalculator('Unit 8 中每本 13 元，没说买几本。能算出总价吗？', undefined, true)
+  const ask = '题目缺少购买数量这一必要条件，无法算出一共要付多少钱。请补充买了几本书。'
+  assert.equal(item.checkText(ask), ask)
+  for (const answer of ['一共要付一元。', '缺少这一条件，总价是 13 元。', '一共 13 元。', '一元。', '一共是百分之一。']) {
+    assert.match(item.checkText(answer), /还没能核实/)
+  }
+})
+
+test('题面有明确换算单位时不能因省略标签、中文副词或来源序号而丢失单位对', () => {
+  for (const question of ['2天是几小时？', '2天一共是多少小时？', '请把2天换算成小时。', '用小时表示2天。', 'Unit 8 中，2天是几小时？']) {
+    const c = coachCalculator(question, undefined, true)
+    assert.equal(c.render('{"expressions":["2*24"]}'), '2×24 = **48** 小时', question)
+    assert.match(c.render('{"expressions":["2*60"]}'), /还没能核实/, question)
+    assert.match(c.render('{"expressions":["2*24"],"unit":"天"}'), /还没能核实/, question)
+  }
+})
+
+test('纯显示精度的追问绑定原式，追加操作和精度时不能恢复旧结果', () => {
+  for (const q of ['再保留3位小数', '请把刚才的结果保留三位小数。', '再保留3位小数吧',
+    '麻烦将这个数精确到小数点后3位，谢谢！', '上一题的结果保留3位小数', '把前一道题的结果精确到小数点后3位。']) {
+    const c = coachCalculator(q, '13/9')
+    assert.equal(c.render('{"previous":true,"expressions":["1/9"]}'), '13÷9 ≈ **1.444**')
+    assert.equal(c.render('{"previous":true,"expressions":["13*9"]}'), '13÷9 ≈ **1.444**')
+    assert.equal(c.checkText('约为0.111。'), '13÷9 ≈ **1.444**')
+  }
+  const prior = coachCalculator('求上一题的倒数，保留两位小数。', '13/9')
+  assert.match(prior.render('{"previous":true,"expressions":["9/13"]}'), /≈ [*][*]0[.]69[*][*]/)
+  assert.match(prior.render('{"previous":true,"expressions":["1/9"]}'), /还没能核实/)
+  const next = coachCalculator('一小时等于几分钟？', '13/9')
+  assert.match(next.render('{"previous":true,"expressions":["1/9"]}'), /还没能核实/)
+  assert.match(next.render('{"expressions":["1*60"],"unit":"分钟"}'), /[*][*]60[*][*] 分钟/)
+  const count = coachCalculator('有一个苹果，翻倍后有几个？', '13/9')
+  assert.match(count.render('{"expressions":["1*2"],"unit":"个"}'), /[*][*]2[*][*] 个/)
+  const c = coachCalculator('求刚才结果的倒数，结果保留两位小数。', '13/9')
+  assert.match(c.checkText('约 0.69。'), /还没能核实/)
+  assert.match(c.render('{"previous":true,"expressions":["1/(13/9)"]}'), /≈ [*][*]0[.]69[*][*]/)
+  assert.match(c.render('{"previous":true,"expressions":["1/9"]}'), /还没能核实/)
+  assert.match(c.render('{"previous":true,"expressions":["13/9"]}'), /还没能核实/)
+})
+
+test('标准换算由题面的原单位和目标单位约束，常数不能挪用或反向套用', () => {
+  for (const [q, expr, unit, expected] of [
+    ['2天是多少小时？', '2*24', '小时', '48'],
+    ['36 小时合多少天？', '36/24', '天', '1.5'],
+    ['三周等于几天？', '3*7', '天', '21'],
+    ['1.5 天是多少分钟？', '1.5*24*60', '分钟', '2160'],
+    ['2.75 千米合多少米？', '2.75*1000', '米', '2750'],
+    ['20 毫米折合几厘米？', '20/10', '厘米', '2'],
+  ]) {
+    const answer = coachCalculator(q).render(JSON.stringify({ expressions: [expr], unit }))
+    assert.ok(answer.endsWith('**' + expected + '** ' + unit), answer)
+  }
+  for (const [q,expr,unit] of [
+    ['2本书共多少元？', '2*24', '元'], ['2天合多少小时？', '2/24', '小时'],
+    ['2天合多少小时？', '2*60', '小时'], ['2米合多少厘米？', '2*24', '厘米'],
+  ]) assert.match(coachCalculator(q).render(JSON.stringify({ expressions: [expr], unit })), /还没能核实/)
+})
+
+test('追问用上轮原式作操作数，不能覆盖新运算或把无关数带进来', () => {
+  const c = coachCalculator('求刚才结果的倒数', '13/9')
+  assert.match(c.render('{"previous":true,"expressions":["1/(13/9)"]}'), /\*\*9\/13\*\*/)
+  assert.match(c.render('{"previous":true,"expressions":["9/13"]}'), /\*\*9\/13\*\*/)
+  assert.match(c.render('{"previous":true,"expressions":["1/19"]}'), /还没能核实/)
+  assert.match(c.checkText('倒数还是 13。'), /还没能核实/)
+  const rounded = coachCalculator('求刚才结果的倒数，保留两位小数。', '13/9，保留2位小数')
+  assert.match(rounded.render('{"previous":true,"expressions":["1/(13/9)"]}'), /≈ \*\*0\.69\*\*/)
+  assert.match(rounded.checkText('结果约 1.44。'), /还没能核实/)
+  assert.match(coachCalculator('求刚才结果的相反数', '3+4').render('{"previous":true,"expressions":["-(3+4)"]}'), /\*\*-7\*\*/)
+})
+
+test('数值与输入相同也要核验数字结论，普通话术、量词、标点和分片不能放行', async () => {
+  for (const [q,answer] of [
+    ['有80人，其中20人参加。求参加人数占比。', '参加人数占比为20%。'],
+    ['每本13元，买9本，求总价。', '总价为13元。'],
+    ['每本十三元，买九本，求总价。', '总价是 十三 元。'],
+    ['每本13元，买9本，求总价。', '13。'],
+    ['有80人，其中20人参加。求参加人数占比。', '参加人数占比为２０％。'],
+    ['六个苹果翻倍后有几个？', '有 6 个。'],
+    ['有两个苹果，再买两个，求总数。', '两个。'],
+  ]) {
+    for (const cited of [false, true]) {
+      const c = coachCalculator(q, undefined, cited)
+      assert.match(c.checkText(answer), /还没能核实/, answer)
+      const filter = c.filter()
+      const emitted = [...answer].map(char => filter(char)).join('') + filter('', true)
+      assert.equal(emitted, c.checkText(answer))
+    }
+  }
+  const q = '有80人，其中20人参加。求参加人数占比。'
+  const calculator = coachCalculator(q)
+  assert.equal(calculator.render('{"expressions":["20/80"],"percent":true}'), '20÷80 = **25%**')
+  const fake = scripted([[{ content: '参加人数占比为' }, { content: '20' }, { content: '%。', finishReason: 'stop' }]])
+  const events = await collect(new CoachAgentRunner(fake.port).run({
+    ...input(async () => assert.fail()), calculator, messages: [{ role: 'user', content: q }],
+  }))
+  const done = events.at(-1)
+  assert.ok(done?.type === 'completed')
+  assert.match(done.content, /还没能核实/)
+  assert.doesNotMatch(JSON.stringify(events), /20%/)
+})
+
 test('单个中文数量也要核算，教材标签和量词均不能放行口算', () => {
   for (const [count, value] of [['六', 6], ['两', 2], ['一', 1]] as const) {
     for (const cited of [false, true]) {

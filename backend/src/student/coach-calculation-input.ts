@@ -53,6 +53,16 @@ export function readings(text: string, chinese = true) {
   return result
 }
 
+// Demonstratives and adverbs can contain 一 without
+// reporting a value. Keep this distinction local to the numeral, so another
+// number in the very same sentence is still independently verified.
+export function isProseOne(text: string, n: Reading) {
+  return n.han && n.literal === '1' && (['这', '那', '同', '另'].includes(text[n.start - 1])
+    || (['上', '前'].includes(text[n.start - 1])
+      && ['题', '问', '轮', '次', '道题', '个问题', '个结果', '个答案'].some(unit => text.startsWith(unit, n.end)))
+    || ['共', '起', '下', '样', '些', '致', '般', '定'].includes(text[n.end]))
+}
+
 // Page and question numbers address a source. Precision is a display option.
 // Neither supplies an operand, even when the learner writes it with digits.
 export function calculationInput(source: string, textbook = false) {
@@ -127,7 +137,43 @@ export function seriesIn(text: string, tokens: Reading[]) {
   return rows
 }
 
-const units = ['千米', '厘米', '毫米', '分米', '米', '公里', '毫升', '升', '千克', '克', '分钟', '小时', '秒', '元', 'cm', 'mm', 'dm', 'km', 'kg', 'm', 'g']
+// All scales in one row share a base unit. A factor is valid only for
+// a conversion between two named units in that row.
+const scales: Record<string, number>[] = [
+  { 千米: 1000000, 公里: 1000000, km: 1000000, 米: 1000, m: 1000, 分米: 100, dm: 100, 厘米: 10, cm: 10, 毫米: 1, mm: 1 },
+  { 周: 604800, 星期: 604800, 天: 86400, 日: 86400, 小时: 3600, 分钟: 60, 秒: 1 },
+  { 吨: 1000000, 千克: 1000, 公斤: 1000, kg: 1000, 克: 1, g: 1 },
+  { 升: 1000, 毫升: 1 },
+  { 平方千米: 1000000000000, 公顷: 10000000000, 平方米: 1000000, 平方分米: 10000, 平方厘米: 100, 平方毫米: 1 },
+]
+const units = [...scales.flatMap(row => Object.keys(row)), '元'].sort((a, b) => b.length - a.length)
+
+export function unitConversion(source: string, nums: Reading[], label: string) {
+  if (nums.length !== 1) return
+  const tail = source.slice(nums[0].end).trimStart()
+  const from = units.find(u => tail.startsWith(u))
+  if (!from) return
+  const scale = scales.find(row => from in row)
+  if (!scale) return
+  // The destination can occur before the reading or after it. Scan full
+  // unit tokens (厘米 must not also match 米) and require one destination.
+  const destinations = new Set<string>()
+  const other = source.slice(0, nums[0].start) + ' ' + tail.slice(from.length)
+  for (let i = 0; i < other.length; i++) {
+    const token = units.find(u => other.startsWith(u, i))
+    if (!token) continue
+    if (token !== from && token in scale) destinations.add(token)
+    i += token.length - 1
+  }
+  if (!destinations.size) return
+  const [to] = destinations
+  if (destinations.size !== 1 || (label && label !== to)) return false
+  let a = scale[from], b = scale[to]
+  while (b) [a, b] = [b, a % b]
+  const factor = scale[from] / a, divisor = scale[to] / a
+  return { unit: to, expression: nums[0].literal + (factor === 1 ? '' : '*' + factor) + (divisor === 1 ? '' : '/' + divisor) }
+}
+
 // Preserve an explicit output unit even when the calculation plan omits
 // it. An input unit, an intermediate value or a ratio is not a result unit.
 export function requestedUnit(text: string) {

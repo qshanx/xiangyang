@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client'
-import { calculationInput, consistentUnit, inputLabel, readings, requestedUnit, seriesIn, symbolicRelation, type Reading } from './coach-calculation-input'
+import { calculationInput, consistentUnit, inputLabel, isProseOne, readings, requestedUnit, seriesIn, symbolicRelation, unitConversion, type Reading } from './coach-calculation-input'
 import { blankWords, calculateStatistics, metrics } from './coach-measurement-comparison'
 import { calculatePhotoExpression } from './photo-study/photo-calculator'
 
@@ -130,7 +130,10 @@ function sourceCalculation(source: string, nums: Reading[]) {
 
 function material(text: string, textbook = false) {
   const source = text.replaceAll('²', '^2').replaceAll('³', '^3').normalize('NFKC').trim()
-  const { nums, reference, places, math } = calculationInput(source, textbook)
+  const { nums: mentions, reference, places, math } = calculationInput(source, textbook)
+  // Preserve the tool set offered for an explanation. A numeral in a
+  // compound word may not, however, supply an operand to a tool call.
+  const nums = mentions.filter(n => !isProseOne(source, n))
   const rows = seriesIn(source, nums)
   const literals = new Set(nums.map(n => n.value.abs().toString()))
   for (const n of nums) {
@@ -151,12 +154,20 @@ function material(text: string, textbook = false) {
     }
   }
   const expression = sourceCalculation(math, nums)
-  return { source, rows, nums, literals, fractions, reference, places, arithmetic: expression, direct: expression?.complete ? expression : undefined }
+  return { source, math, rows, nums, mentionsNumber: mentions.length > 0, literals, fractions, reference, places, arithmetic: expression, direct: expression?.complete ? expression : undefined }
 }
 
+// The exact tool returns bounded rational values or signed roots of
+// rationals. Keep guard digits local to the final display conversion.
+const DisplayDecimal = Prisma.Decimal.clone({ precision: 220 })
 function decimal(value: string) {
-  const [n, d] = value.split('/')
-  return d ? new Prisma.Decimal(n).div(d) : new Prisma.Decimal(n)
+  const radical = value.startsWith('√(') || value.startsWith('-√(')
+  const [n, d] = (radical ? value.slice(value.indexOf('(') + 1, -1) : value).split('/')
+  let number = new DisplayDecimal(n)
+  if (d) number = number.div(d)
+  if (!radical) return number
+  const root = number.sqrt()
+  return value.startsWith('-') ? root.negated() : root
 }
 
 // The model selects the question being asked, never the bounds or verdict.
@@ -195,11 +206,19 @@ function arithmetic(data: ReturnType<typeof material>, plan: Record<string, unkn
   // digits occur in the question would silently allow dropping a denominator.
   const comparison = supplied?.operators.length ? undefined
     : compare && data.fractions.length === 2 ? data.fractions : compare
-  const expressions = supplied && data.direct ? [data.direct.expression]
+  const proposed = supplied && data.direct ? [data.direct.expression]
     : Array.isArray(comparison) ? [comparison.join('=')] : plan.expressions
   const ratio = percent || unit === '%'
-  if (!Array.isArray(expressions) || !expressions.length || expressions.length > 12
+  if (!Array.isArray(proposed) || !proposed.length || proposed.length > 12
     || (unit !== '%' && !inputLabel(unit, data.source, 8)) || !data.nums.length) return
+  const conversion = supplied || comparison || ratio ? undefined : unitConversion(data.source, data.nums, unit)
+  if (conversion === false) return
+  if (conversion) {
+    const last = proposed.at(-1)
+    if (typeof last !== 'string' || last.length > 256 || ![...last].every(c => allowedMath.includes(c))
+      || !calculatePhotoExpression('(' + last + ')=(' + conversion.expression + ')')?.valid) return
+  }
+  const expressions = conversion ? [conversion.expression] : proposed
   const lines: string[] = []
   for (const [index, raw] of expressions.entries()) {
     if (typeof raw !== 'string' || raw.length > 256) return
@@ -208,13 +227,13 @@ function arithmetic(data: ReturnType<typeof material>, plan: Record<string, unkn
     const operands = readings(expression, false)
     // Do not accept a free-standing proposed answer or model-invented inputs.
     const anchored = operands.filter(n => data.literals.has(n.value.abs().toString()))
-    if (!anchored.length || ![...expression].some(c => '+-*/^%√×÷−²³=<>≤≥≠'.includes(c))
+    if (!conversion && (!anchored.length || ![...expression].some(c => '+-*/^%√×÷−²³=<>≤≥≠'.includes(c))
       || operands.some(n => !data.literals.has(n.value.abs().toString())
-        && ![0, 1, 2, 3, 10, 60, 100, 1000, 3600].includes(n.value.abs().toNumber()))) return
+        && ![0, 1, 2, 3, 10, 60, 100, 1000, 3600].includes(n.value.abs().toNumber())))) return
     const result = supplied ?? calculatePhotoExpression(expression)
     if (!result) return
     let display = expression.replaceAll('*', '×').replaceAll('/', '÷')
-    const label = unit || (!ratio && !result.operators.length && index === expressions.length - 1 ? requestedUnit(data.source) : '')
+    const label = conversion?.unit || unit || (!ratio && !result.operators.length && index === expressions.length - 1 ? requestedUnit(data.source) : '')
     const suffix = label && label !== '%' ? ' ' + label : ''
     if (result.operators.length) {
       if (result.operators.length !== 1 || ratio) return
@@ -295,12 +314,21 @@ export function coachCalculator(question: string, previous?: string, cited = fal
   const counter = current.nums.length === 1 && ['遍', '组', '道'].includes(current.source[current.nums[0].end])
   const noNewOperands = !current.nums.length || (referred && counter)
   const mayRefer = !contextOnly && !current.direct && !current.rows.length
-  const prior = mayRefer && previous && !numeric ? material(previous, cited) : undefined
+  // Even one new quantity written in words belongs to this turn. It cannot
+  // unlock the old operands through a model-supplied previous flag.
+  const prior = mayRefer && previous && !numeric && noNewOperands ? material(previous, cited) : undefined
   const problem = mayRefer && original?.title && (noNewOperands || referencesAnswer) ? material(original.title) : undefined
   const reviewOriginal = !!problem?.direct && (referencesAnswer || referred)
   const formatPrior = !!prior && current.places !== undefined && current.nums.length === 0
   const reviewPrior = (!!prior?.rows.length && referred && noNewOperands) || (formatPrior && !!prior?.direct)
-  const priorExpression = formatPrior && prior?.direct?.checked ? prior.direct.expression : undefined
+  // Precision is a display property of the entire previous value. Only
+  // mathematical operators can change it, never filler words or punctuation.
+  const scalar = prior?.direct?.checked && !prior.direct.checked.operators.length ? prior.direct : undefined
+  const inverse = scalar && noNewOperands && current.math.includes('倒数')
+  const opposite = scalar && noNewOperands && current.math.includes('相反数')
+  const formatOnly = formatPrior && scalar && !inverse && !opposite
+    && !['平方', '立方', '根号', '开方', '√', '^', '绝对值', '百分', '翻倍', '减半'].some(op => current.math.includes(op))
+  const priorExpression = formatOnly ? scalar.expression : undefined
   const grouped = current.rows.length > 1 || reviewPrior && prior!.rows.length > 1
   const properties: Record<string, unknown> = { ...schema.properties }
   if (!problem) delete properties.original
@@ -359,17 +387,34 @@ export function coachCalculator(question: string, previous?: string, cited = fal
       if (plan.unit === '无单位' || plan.unit === '无') plan.unit = ''
       // A follow-up can omit the source flag. Only the immediately preceding
       // learner input can supply operands, and all arguments are rebound below.
-      const usePrior = plan.previous || formatPrior || (!problem && noNewOperands && prior?.rows.length) ? prior : undefined
+      const usePrior = plan.previous || formatPrior || (!problem && noNewOperands && (prior?.rows.length || referred)) ? prior : undefined
       const data = plan.original ? problem! : usePrior ?? problem ?? current
       if (plan.triangleSide !== undefined) return triangleSide(data, plan.triangleSide, plan.unit) || unavailable
       if (data === prior && plan.places === undefined && data.rows.length && !plan.percent) {
         plan.places = Math.max(...data.rows.flat().map(n => n.literal.split('.')[1]?.length || 0))
       }
+      if (data === prior && priorExpression) {
+        return arithmetic(data, { expressions: [priorExpression], places: current.places }) || unavailable
+      }
+      // A reciprocal must multiply the complete previous value to one.
+      // An additive inverse must sum with it to zero. Check exact values
+      // before rounding, allowing equivalent plans such as 9/13 or 1/(13/9).
+      if (data === prior && scalar && (inverse || opposite)) {
+        const [expr] = Array.isArray(plan.expressions) ? plan.expressions : []
+        if (inverse && opposite || typeof expr !== 'string' || expr.length > 256 || plan.expressions.length !== 1
+          || plan.compare || plan.percent || plan.unit) return unavailable
+        const next = calculatePhotoExpression(expr.replaceAll('sqrt', '√'))
+        if (!next || next.operators.length) return unavailable
+        const pair = '(' + scalar.expression + ')' + (inverse ? '*' : '+') + '(' + next.values[0] + ')'
+        if (!calculatePhotoExpression(pair + (inverse ? '=1' : '=0'))?.valid) return unavailable
+      }
+      const input = data === prior && scalar
+        ? { ...data, direct: undefined, literals: new Set([...data.literals, scalar.checked.values[0]]) } : data
       const answer = plan.series
         ? calculateStatistics(data.source, data.rows, plan)
-        : arithmetic(data, plan)
+        : arithmetic(input, plan)
       if (!answer) return unavailable
-      const work = combined ? arithmetic(data, { ...plan, compare: undefined }) : ''
+      const work = combined ? arithmetic(input, { ...plan, compare: undefined }) : ''
       if (work === undefined) return unavailable
       const result = work ? [...new Set((work + '\n\n' + answer).split('\n\n'))].join('\n\n') : answer
       const response = meaning && data === current ? meaning + '\n\n' + result : result
@@ -390,8 +435,16 @@ export function coachCalculator(question: string, previous?: string, cited = fal
   const single = current.nums.length === 1 ? current.nums[0] : undefined
   const quantities = current.nums.length > 0
   const asksForAmount = requestedUnit(current.source) !== undefined
+  // Counts specifying how many examples to give and numerals in shape
+  // names are part of a lesson, not measurements supplied for arithmetic.
+  const examples = single && current.source.slice(0, single.start).includes('举')
+    && ['个', '种', '条', '例'].includes(current.source[single.end])
+  const shape = (s: string) => s.startsWith('边形') || s.startsWith('角形')
+  const geometry = current.nums.some(n => n.han && shape(current.source.slice(n.end)))
+    && current.nums.every(n => n.han && (shape(current.source.slice(n.end)) || current.source.startsWith('个角', n.end)))
+  const narrative = !asksForAmount && !currentOperation && (!quantities || examples || geometry)
   const hold = !contextOnly && (required || hidden || historical || quantities)
-  const canCalculate = !contextOnly && !hidden && (hold || !!current.nums.length || !!prior?.nums.length || !!problem?.nums.length)
+  const canCalculate = !contextOnly && !hidden && (hold || current.mentionsNumber || !!prior?.nums.length || !!problem?.nums.length)
   const checkText = (text: string) => {
     // Some text-only models prepend a heading. Never forward that prefix.
     const index = text.indexOf(marker)
@@ -407,33 +460,46 @@ export function coachCalculator(question: string, previous?: string, cited = fal
     if (priorExpression) return render(JSON.stringify({ previous: true, expressions: [priorExpression] }))
     // The source owner validates page locators and citation ids. Neither is
     // a computed quantity in the answer.
+    const raw = text
+    text = text.normalize('NFKC')
     const numbers = cited ? calculationInput(text, true).nums.filter(n => {
       if (text.slice(n.start - 2, n.start) === '[S' && text[n.end] === ']') return false
       // The numeral in a geometric name (四边形) is not a result.
-      return !n.han || (!text.startsWith('边形', n.end) && !text.startsWith('角形', n.end))
+      return !n.han || !shape(text.slice(n.end))
     }) : readings(text)
     if (current.direct?.checked) {
       return render(JSON.stringify({ expressions: [current.direct.expression] }))
     }
-    // A numbered teaching list can repeat a quantity from the question.
-    // Neither a list index nor a restated input is a new calculated value.
+    // Distinguish list indices from numerical conclusions in a lesson.
     const list = numbers.filter(n => {
       if (n.han || !['.', '、'].includes(text[n.end]) || n.end + 1 === text.length) return false
       const prefix = text.slice(0, n.start).trimEnd()
       return !prefix || ['。', '：', ':', '；'].includes(prefix.at(-1)!) || text.slice(prefix.length, n.start).includes('\n')
     })
     const numbered = list.length > 1 && list.every((n, i) => n.literal === String(i + 1))
-    // An explicit request for a quantity needs a verified result even
-    // when it repeats an operand or the unit is separated or omitted.
-    const valueClaim = (asksForAmount && numbers.length > 0) || numbers.some(n =>
-      !current.literals.has(n.value.abs().toString()) && (!n.han || n.value.abs().gt(2))
-      && !(numbered && list.includes(n)))
+    // Inputs are operands, never proof of a result. Repeating 20 people
+    // as 20% or a unit price as a total must also go through the tool.
+    const valueClaim = numbers.some(n => {
+      // A lesson can cite a paragraph count or repeat an instruction
+      // such as adding one on both sides, without asserting a result.
+      if (isProseOne(text, n)) return false
+      if (literalFraction && (text.startsWith('份', n.end) && current.literals.has(n.literal)
+        || n.literal === '1' && text.startsWith('个整体', n.end))) return false
+      if (n.han && !numeric && !asksForAmount && !currentOperation && n.value.abs().lte(2)) {
+        if (['段', '处', '边'].includes(text[n.end])) return false
+        if (cited && ['加', '减', '乘', '除'].includes(text[n.start - 1])
+          && current.source.includes(text.slice(n.start - 1, n.end))) return false
+      }
+      if (!narrative) return true
+      if (numbered && list.includes(n)) return false
+      return !current.literals.has(n.value.abs().toString()) && (!n.han || n.value.abs().gt(2))
+    })
     const relation = [...text].some(c => '=＝<>≤≥≈'.includes(c))
     if (historical) {
       const claim = valueClaim || relation
       if (reviewOriginal && (referencesAnswer || claim)) return originalResult()
       if (claim) return unavailable
-      if (!numeric && !current.rows.length) return text
+      if (!numeric && !current.rows.length) return raw
     }
     if (terminal || (fraction && !literalFraction)) return unavailable
     if (((required || quantities) && valueClaim) || (numbers.length >= 2 && relation)) {
@@ -447,7 +513,7 @@ export function coachCalculator(question: string, previous?: string, cited = fal
       }
       return unavailable
     }
-    return text
+    return raw
   }
   return {
     name: 'calculate' as const, description: hidden ? '本轮只提供提示或未作答练习，不提供计算结果。' : select + groups, parameters, render,
@@ -459,7 +525,7 @@ export function coachCalculator(question: string, previous?: string, cited = fal
       let buffer = '', pass = false, published = 0
       // A cited lesson may ask for an example. Stream its prose, but keep
       // the complete text for validation, including split citation ids.
-      let prose = cited && single?.han && !asksForAmount && !required && !historical && !hidden
+      let prose = cited && single?.han && narrative && !required && !historical && !hidden
       return (delta: string, final = false) => {
         if (pass) return delta
         buffer += delta
