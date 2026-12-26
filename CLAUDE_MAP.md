@@ -5,8 +5,8 @@
 ## 当前真相与非显然入口
 
 - AI 任务推进、结果复用与审核收敛 → [AI 任务工作流](docs/agents/ai-task-workflow.md)；具体 CI 与 PR 命令仍见 `docs/local-ci.md`。
-- 协作流程、授权与 CI 门禁 → `AGENTS.md`；项目章程与架构规则 → `CLAUDE.md`；当前红线 → `PROJECT_STATUS.md`
-- 当前 Module 权责、依赖和核心流转 → `ARCHITECTURE.md`
+- 架构原则、协作、授权与 CI 门禁 → [AGENTS.md](AGENTS.md)。当前实现查运行源码、测试和模块契约。
+- 追溯旧决策或排查历史风险时按主题检索 `ARCHITECTURE.md`、`PROJECT_STATUS.md`、`PROJECT_LOG.md`；发布前重新核验对应风险。
 - 产品资料与按主题确认的规则 → [产品规则入口](docs/product/README.md)；产品全貌用已有 [功能地图](docs/product/function-map.md)。旧整体 V1 是历史草案，不能把其全文当成当前已确认基线。
 - 教材结构化产物 → 接口 → 阅读展示的共同规范（规范已写，适配与页面未据此验收）→ `docs/textbook-ingestion/2026-10-08-structured-reading-contract.md`
 - 教师教学班与学生关联 → [已确认需求](docs/需求-教师班级与学生关联.md)、[对应规格](docs/specs/教师教学班与学生关联.md)及根 CONTEXT/CONTRACT 的教师授权条款；原“教师端首期实施规格”“教师端学情设计讨论”在本主干缺失，不据标题重建或推断未确认规则。
@@ -15,9 +15,9 @@
 - 错题体验已确认增量 → [#1066 总 Spec](docs/specs/2026-10-12-错题学习体验优化-总Spec.md)，沿其子 Spec 核对本轮变更点，实施与验收状态查 Issue；不能据确认规格推断已上线。
 - 拍题模式、页面载体与完整题面 → [双入口规格](docs/superpowers/specs/2026-10-02-photo-question-routing-design.md)及 [#1038 时序保护](docs/specs/2026-10-07-photo-source-first-production.md)；旧三模式仅对应未被替代部分，不恢复旧按钮数量或替换学习页。
 - 本主干拍题页面统一由 PhotoStudyEntry 挂载 PhotoStudy；拍题 session 学习经 PhotoSessionStudy → PhotoSessionCoach，错题 ID 辅导经 WrongQuestionCoach。完整路由及状态区分见[错题本入口](docs/agents/wrong-question-book/AGENTS.md)，不能把旧工作树的手机/桌面分流当作当前接线。
-- AI 模型与超级管理员入口 → [AiModelManage.vue](frontend/src/views/admin/AiModelManage.vue)及 ARCHITECTURE 的模型配置段落；New API 独立后台已废止（ADR-0017）。旧配置说明在本主干缺失，不自动重建。
+- AI 模型与超级管理员入口 → [AiModelManage.vue](frontend/src/views/admin/AiModelManage.vue)；New API 独立后台已废止（ADR-0017）。旧配置说明在本主干缺失，不自动重建。
 - 普通 AI 教练电脑端 PDF 引用（#1548）→ [会话与阅读位置](frontend/src/views/student/coach-pdf.ts)、[原页与框选](frontend/src/views/student/components/CoachPdfReader.vue)、[连续滚页和相邻页加载](frontend/src/views/student/coach-pdf-pages.ts)、[等待与暂停提示](frontend/src/views/student/components/CoachReplyWait.vue)、[三边实验](frontend/src/views/student/components/CoachTriangleExplorer.vue)、[文件与提问范围](backend/src/student/coach-pdf.ts)、[物理页索引](backend/src/student/coach-pdf-index.ts)、[同版原页题干](backend/src/rag/printed-textbook-question.ts)，授权与教练接入由 `StudentService` 负责。
-- AI 教练指令与兼容/启用条件 → ARCHITECTURE 的 PromptAdmin 段落；运行 Interface → [TeachingInstructions](backend/src/prompt-admin/public.ts)。旧指令库配置说明在本主干缺失。
+- AI 教练指令与兼容/启用条件 → 按调用方和配置核对，运行接口见 [TeachingInstructions](backend/src/prompt-admin/public.ts)。旧指令库配置说明在本主干缺失。
 - 两个教练的可选只读呈现（#1500）→ [契约](CONTRACT.md#教练只读呈现扩展)、账号协商 `backend/src/student/coach-component-request.ts`、后端 `backend/src/rag/coach-component.prompt.ts`、普通页资格 `frontend/src/composables/useCoachComponents.ts`、前端 `frontend/src/utils/coachComponents.ts`、`coachData.ts`、`coachCharts.ts` 和 `frontend/src/views/student/coachProse.css`。电脑端通用绘图见[工具声明](backend/src/learning-core/coach-agent/coach-agent-tools.ts)、[前后端共享算式与采样](backend/src/learning-core/coach-agent/diagram/coachScene.ts)、[投影](frontend/src/utils/coachSceneLayout.ts)、[正文挂载](frontend/src/views/student/coachAnswerLayout.ts)和[交互画布](frontend/src/components/student/CoachScene.vue)。
 - 电脑端双教练共用[定长构造与读数核对](backend/src/learning-core/coach-agent/coach-construction.ts)。可选情境插图见[权限与回退](CONTRACT.md#双教练的可选情境插图)、[工具和情境目录](backend/src/learning-core/coach-agent/coach-illustration-tool.ts)、[共用生图传输](backend/src/student/coach-image-transport.ts)、[批次与归属](backend/src/student/coach-illustration.ts)、[限时验收](backend/src/student/coach-illustration-trial.ts)和[只读展示](frontend/src/components/student/CoachIllustration.vue)。
 - 03C 单账号限时验收（#1500）→ [入口与停止条件](CONTRACT.md#03c-单账号限时验收1500)、[原教练路由验收视图](frontend/src/views/student/CoachAcceptance.vue)、[鉴权与次数控制](backend/src/student/coach-acceptance.controller.ts)、[网关余额核对](ai-gateway/server.mjs)。普通会话与全局开关不走该入口。
@@ -66,7 +66,7 @@
 | `忽略目录 deliverables/（不随 Git 提供）` | 交接副本和历史证据，已被 `.gitignore` 忽略；不要从这里反向覆盖主工作区 |
 | `ai-gateway/` | 正式网关源码及构建、运行清单。国内与德国发布从选定提交归档该目录；迁移前的提交仍保留原路径及其发布入口 |
 | `历史隔离实验目录 prototypes/deeptutor-core-lab/（当前快照缺失）` | 真正的隔离后端试验：固定 DeepTutor chat 核心 + 本机 Ollama + 合成教材/题库。`历史实验入口 run.sh（随上述实验目录缺失）` 为终端入口；没有接入正式 RAG、批改、画像、网关或发布流程，不能据此判断正式 Agent 已上线 |
-| `docs/Phase*.md`、历史设计报告 | 历史阶段材料，可能与当前代码和 PRD 漂移；先查当前架构、状态和 ADR |
+| `docs/Phase*.md`、历史设计报告 | 历史阶段材料，可能与当前代码和 PRD 漂移；先查现行契约、源码和 ADR |
 | `.github/`、`deploy/` | 当前尚未纳入本分支基线的发布资产；不能因本地存在就认定已进入主干 |
 | `历史本地草稿目录 .scratch/xiangyang-learning-product-wayfinder/（当前快照不提供）` | 产品架构任务的决策地图与候选 Issue，不是运行代码；在收敛为 Spec/PRD 前保留原样，不与工程实施状态混写 |
 
