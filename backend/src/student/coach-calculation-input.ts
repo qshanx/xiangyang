@@ -10,6 +10,8 @@ const normal = (ch: string) => ch === '两' ? '二' : ch === '〇' ? '零' : ch
 function hanNumber(text: string, start: number) {
   let value = 0, part = 0, end = start
   while (end < text.length) {
+    // A metric prefix belongs to the unit, including after an Arabic digit.
+    if (text.startsWith('千米', end) || text.startsWith('千克', end)) break
     const d = hanDigits.indexOf(normal(text[end]))
     const size = magnitudes.get(text[end])
     if (d >= 0) part = part * 10 + d
@@ -185,14 +187,37 @@ export function requestedUnit(text: string) {
     && [...tail.slice(u.length)].every(c => !c.trim() || '。.!?！？'.includes(c)))
 }
 
-export function consistentUnit(text: string, rows: Reading[][], unit: string) {
-  const specified = new Set<string>()
+// A clarification may quote a rate stated in the question. Require the
+// full per-unit label, the same literal and the same unit at this occurrence.
+// A bare amount or the same digits in a total are still independent claims.
+export function restatesRate(source: string, given: Reading, text: string, mention: Reading) {
+  if (given.literal !== mention.literal) return false
+  const start = source.lastIndexOf('每', given.start)
+  if (start < 0) return false
+  const label = source.slice(start, given.start).trimEnd()
+  if (label.length < 2 || label.length > 12 || ![...label].every(c => c >= '一' && c <= '鿿')) return false
+  const suffix = source.slice(given.end).trimStart()
+  const unit = units.find(u => suffix.startsWith(u))
+  if (!unit || !text.slice(0, mention.start).trimEnd().endsWith(label)) return false
+  const tail = text.slice(mention.end).trimStart()
+  return tail.startsWith(unit) && [suffix, tail].every(t => !t[unit.length] || '，,。；;、）)？?！! ”」'.includes(t[unit.length]))
+}
+
+// Preserve a unit written next to a reading even if the plan omitted it.
+// A conflict between readings or with the requested label is not a conversion.
+export function readingUnit(text: string, rows: Reading[][], unit: string) {
   for (const row of rows) {
     const suffix = text.slice(row.at(-1)!.end).trimStart()
     const value = units.find(u => suffix.startsWith(u))
-    if (value) specified.add(value)
+    if (!value) continue
+    if (unit && unit !== value) return
+    unit = value
   }
-  return !specified.size || (specified.size === 1 && specified.has(unit))
+  return unit
+}
+
+export function consistentUnit(text: string, rows: Reading[][], unit: string) {
+  return readingUnit(text, rows, unit) === unit
 }
 
 // Only a short, verbatim, non-markup label may cross the calculator boundary.

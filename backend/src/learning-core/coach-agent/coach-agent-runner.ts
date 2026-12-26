@@ -6,7 +6,7 @@ import {
 } from './coach-agent-tools'
 import type { ChatCompletionMessage, ChatCompletionPort, ChatCompletionRequest, ChatToolCall, ChatToolCallDelta, ChatToolDefinition } from '../ports/chat-completion.port'
 import { maskSceneDeclarations, type CoachUiPresentation } from '../public/v1/coach-agent-ui'
-import { compileScene } from './diagram/coachScene'
+import { compileScene, readSceneArguments } from './diagram/coachScene'
 
 export type CoachAgentTool = { name: string; description: string; parameters: Record<string, unknown>; decode(value: unknown): unknown | null; validate?(value: unknown): unknown | null }
 export type CoachAgentExecution = {
@@ -142,6 +142,46 @@ class TextReplyStream {
   }
 }
 
+// Only the solver owns computed readings. Model-written captions and labels
+// must pass the same checks as an ordinary answer, before the first delta.
+function checkedDrawing(raw: string, prefix: string, calculator: CoachAgentRun['calculator']):
+  { raw: string; blocked?: never } | { raw?: never; blocked: string } {
+  if (!calculator?.hold) return { raw }
+  const fields = readSceneArguments(raw, prefix)
+  if (!fields) throw invalid()
+  const plan = typeof fields.explanation === 'string' && fields.explanation.trimStart().startsWith('@calculate')
+  // The chart's title and observation can repeat operands or assert an
+  // unchecked result. A calculated figure can use neutral captions instead.
+  if (plan) {
+    for (const [key, fallback] of [['title', '数量关系'], ['observation', '拖动滑块，观察图中各个量的变化。']]) {
+      const label = fields[key]
+      if (typeof label === 'string' && calculator.checkText(label) !== label) fields[key] = fallback
+    }
+  }
+  const labels = [prefix, fields.title, fields.observation]
+  if (Array.isArray(fields.param)) labels.push(fields.param[4])
+  if (Array.isArray(fields.views)) for (const view of fields.views) {
+    if (Array.isArray(view?.axes)) labels.push(...view.axes)
+    if (Array.isArray(view?.marks)) for (const mark of view.marks) {
+      if (Array.isArray(mark) && (mark[0] === 'text' || (mark[0] === 'point' && mark.length === 4))) labels.push(mark[3])
+    }
+  }
+  const prose = labels.filter(label => typeof label === 'string').join('\n')
+  const verified = calculator.checkText(prose)
+  if (plan && typeof fields.explanation === 'string') {
+    // If a caption cannot be verified, discard the drawing. Do not lose
+    // an independently checked calculation along with its presentation.
+    const explanation = calculator.checkText(fields.explanation)
+    return verified === prose ? { raw: JSON.stringify({ ...fields, explanation }) } : { blocked: explanation }
+  }
+  if (verified !== prose) return { blocked: verified }
+  if (typeof fields.explanation === 'string') {
+    const explanation = calculator.checkText(fields.explanation)
+    if (explanation !== fields.explanation) return { blocked: explanation }
+  }
+  return { raw }
+}
+
 function stable(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stable).join(',')}]`
   if (value && typeof value === 'object') return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${stable((value as Record<string, unknown>)[key])}`).join(',')}}`
@@ -222,7 +262,7 @@ export class CoachAgentRunner {
         const lookupGuidance = [
           finishLookup ? '查阅到此结束。仅依据本轮已核实的资料直接回答原问题，不重复已写的开场和正文。依据不足时说明缺口，请我补充或选择已确认的内容，不编造。' : '',
           textbookRounds > 0 && calculator?.hold && calculator.canCalculate
-            ? '回到学生的原问题。若题面已经给全数值和运算关系，立即按原问题调用 calculate。出处是否完整不影响题面本身的计算。不得用单元号、页码等定位信息参与运算，也不得据此声称已经核实教材原文。只有计算确实缺少必要条件、现有资料也无法补足时才说明缺口。这时不调用计算工具、不列算式、不复述数字，只用文字指出缺少的具体条件并请学生补充。' : '',
+            ? '回到学生的原问题。若题面已经给全数值和运算关系，立即按原问题调用 calculate。出处是否完整不影响题面本身的计算。不得用单元号、页码等定位信息参与运算，也不得据此声称已经核实教材原文。只有计算确实缺少必要条件、现有资料也无法补足时才说明缺口。这时不调用计算工具，不复述题目、数字或公式。只问一句简短的问题，请学生补充具体缺少的条件。' : '',
         ].filter(Boolean).join('\n')
         const guide = problem && readingTool(problem.questions, hasPriorReply ? problem.previous : undefined, problem.onSelected, problem.page, problem.retrySource)
         const steps = problem && guide ? [guide, ...(problem.compare ? [comparisonTool(problem.compare)] : [])] : []
@@ -238,7 +278,21 @@ export class CoachAgentRunner {
         const offerImage = choose && input.canIllustrate?.() === true
         const adapt = choose && messages.some(message => message.role === 'assistant')
         const revisit = adapt && previousScene(messages)
-        const sceneTool = choose ? COACH_LINKED_SCENE_TOOL : COACH_SCENE_TOOL
+        const scene = choose ? COACH_LINKED_SCENE_TOOL : COACH_SCENE_TOOL
+        // Numeric figures have one source of answer text. Avoid conflicting
+        // requests for a free-form solution in the drawing tool's own schema.
+        const drawingRule = sceneSystem && calculator?.required && calculator.canCalculate
+          ? '学生要画图求值时选 draw_interactive_scene。explanation 只填 @calculate 紧接合法的计算参数 JSON。图题、标签、观察提示都不写数字、算式或答案。其他不求值的图照常教学。' : ''
+        const sceneTool = drawingRule ? { ...scene,
+          description: scene.description + drawingRule + '求值配图示例：' + JSON.stringify({
+            explanation: '@calculate{"expressions":["8*6"],"unit":"元"}', title: '购买数量与总价',
+            param: ['n', 0, 6, 6, '数量'], views: [{ axes: ['数量', '总价'], marks: [['plot', '8*n']] }],
+            observation: '拖动滑块，观察总价随数量的变化。',
+          }) + '只用本题数据。直接用滑块变量写算式，能省略 let 就省略。变量名只用英文字母。',
+          parameters: { ...scene.parameters, properties: { ...scene.parameters.properties,
+            explanation: { type: 'string', description: '求值时是 @calculate 加计算参数 JSON。仅定性解说时可用普通文字。' },
+          } },
+        } : scene
         const textTool = revisit ? { ...COACH_TEXT_TOOL,
           description: '借用已有图解答追问、换种讲法、给一步操作或结束本次交流。也可直接回答其他问题。不要生成新图或复述图形代码。' } : COACH_TEXT_TOOL
         const chooseReply = choose || !!problem || !!calculator?.required
@@ -260,7 +314,7 @@ export class CoachAgentRunner {
           : COACH_SCENE_TOOL.instruction + '\n\n' + sceneSystem }, ...messages.slice(1)] : messages
         const system = prompt[0]
         const instructions = calculator && (calculator.canCalculate || calculator.hold) && system?.role === 'system' && typeof system.content === 'string'
-          ? [{ ...system, content: system.content + '\n' + calculator.description }, ...prompt.slice(1)] : prompt
+          ? [{ ...system, content: system.content + '\n' + calculator.description + drawingRule }, ...prompt.slice(1)] : prompt
         const iterator = this.port.stream({ modelAlias: input.modelAlias, expectedRouteRevision: input.routeRevision,
           messages: lookupGuidance ? [...instructions, { role: 'user', content: lookupGuidance }] : instructions,
           maxTokens: input.maxTokens, temperature: 0.3, signal,
@@ -363,18 +417,24 @@ export class CoachAgentRunner {
                 const text = reply.finish(call.function.arguments, turnText)
                 if (input.acceptTextReply && !input.acceptTextReply(text)) throw invalid()
                 finalSuffix = text.slice(turnText.length)
-              } else if (call.function.name === COACH_ILLUSTRATION_TOOL.name) {
-                if (!offerImage || turnText || !choose || !sceneSystem || !input.sceneSystem?.()) throw invalid()
-                const result = illustrationReply(call.function.arguments)
-                if (!result || (input.acceptTextReply && !input.acceptTextReply(result.content))) throw invalid()
-                finalSuffix = result.content
-                illustration = result.illustration
               } else {
-                if (callsUsed >= COACH_AGENT_LIMITS.calls) throw new CoachAgentError('budget_exceeded', '本次工具调用已达上限，请继续提问。')
-                if (!sceneSystem || !input.sceneSystem?.()) throw invalid()
-                const result = sceneTool.render(call.function.arguments, content)
-                if (!result?.trim()) throw invalid()
-                finalSuffix = turnText.trim() ? '\n\n' + result : result
+                const image = call.function.name === COACH_ILLUSTRATION_TOOL.name
+                if (!sceneSystem || !input.sceneSystem?.() || (image && (!offerImage || turnText || !choose))) throw invalid()
+                if (!image && callsUsed >= COACH_AGENT_LIMITS.calls) throw new CoachAgentError('budget_exceeded', '本次工具调用已达上限，请继续提问。')
+                const drawing = checkedDrawing(call.function.arguments, content, calculator)
+                if (drawing.blocked !== undefined) {
+                  turnText = content = ''
+                  finalSuffix = drawing.blocked
+                } else if (image) {
+                  const result = illustrationReply(drawing.raw)
+                  if (!result || (input.acceptTextReply && !input.acceptTextReply(result.content))) throw invalid()
+                  finalSuffix = result.content
+                  illustration = result.illustration
+                } else {
+                  const result = sceneTool.render(drawing.raw, content)
+                  if (!result?.trim()) throw invalid()
+                  finalSuffix = turnText.trim() ? '\n\n' + result : result
+                }
               }
               if (content.length + finalSuffix.length > COACH_AGENT_LIMITS.textChars) throw new CoachAgentError('budget_exceeded', '本次回答过长，请缩小问题范围。')
               input.onFinalReplyValidated?.()

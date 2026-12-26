@@ -1,12 +1,12 @@
 import { Prisma } from '@prisma/client'
-import { calculationInput, consistentUnit, inputLabel, isProseOne, readings, requestedUnit, seriesIn, symbolicRelation, unitConversion, type Reading } from './coach-calculation-input'
+import { calculationInput, inputLabel, isProseOne, readings, readingUnit, requestedUnit, restatesRate, seriesIn, symbolicRelation, unitConversion, type Reading } from './coach-calculation-input'
 import { blankWords, calculateStatistics, metrics } from './coach-measurement-comparison'
 import { calculatePhotoExpression } from './photo-study/photo-calculator'
 
 const unavailable = '这一步还没能核实。请把要计算的原始数据、算式和单位写完整，我再帮你核算。'
 const operation = '引用页码、题号及解释含字母的恒等式请正常查书或讲解，不把编号和系数当成算式。题中的分数或算式若只是操作对象，必须列出完整运算。凡要得出、比较或核对数值（包括应用题、中文数字、换算、统计表和追问），必须调用 calculate。只列原始算式或原始数列，不口算，不填结果，不再用文字改写。不能核实就指出缺少什么。只提示、留给学生计算、出练习及概念解释不提前作答。'
 const sideOperation = '根据最终问题选操作，不用中间步骤替代结论。用三段长度判断能否组成三角形，或已给两边询问第三边的可行性，必须用 triangleSide，不用 compare 或 expressions。原序照抄前两段 sides 和第三个数 target，工具计算完整范围及结论。'
-const select = operation + sideOperation + ' 需要计算时只能选择 calculate，禁止在普通文字里给计算结果或先写正文。'
+const select = operation + sideOperation + ' 计算时直接选择 calculate，图文合并时按配图工具约定提交同样的运算。禁止在普通文字里给计算结果或先写正文。'
   + '核对等式时原样传入等式。比较大小必须传 compare 的两个式子，禁止只求差。有单位必须填结果单位 unit，包括元、平方厘米等。无单位请省略 unit。求百分比传比值和 percent:true。'
   + '统计只传 series 和 columns，不传 expressions。列全每组。逐项核对原题的排版要求并在参数中填写 table(表格)、title(指定的二级标题)、unit、places、findings(两条发现)、formula(平均值公式)，不能省略。'
 const schema = {
@@ -59,13 +59,23 @@ const jsonGuidance = protocol + '\n' + [
   '无需运算，例如举例、只问概念或交流思路，才用 {"reply":"正文"}。',
 ].join('\n')
 
+const targets = ['答案', '结果', '得数']
+const working = ['解释', '过程', '步骤', '列式', '算式', '推导', '理由', '分析', '讲解']
+const negatives = ['别', '不要', '不用', '无需', '不能', '不必', '不需要', '不想知道', '不公布', '不说', '不给']
+
 // Only a complete expression can override the selected operation. If a
 // substantive instruction surrounds the expression, it is an operand instead.
 function standalone(source: string, start: number, end: number) {
   const trim = (text: string) => [...text].filter(c => c.trim() && !'。,.!?，！？;:：；“”"'.includes(c)).join('')
   let lead = trim(source.slice(0, start))
   for (const word of ['请', '帮我', '直接', '再']) if (lead.startsWith(word)) lead = lead.slice(word.length)
-  const tail = trim(source.slice(end))
+  // Ignore a pure presentation directive, never a further operation.
+  // For instance, “的倒数” still changes the requested calculation.
+  let tail = trim(source.slice(end))
+  if (targets.some(term => tail.endsWith(term))) {
+    const style = [...negatives, ...working, ...targets, '请', '直接', '告诉', '给', '我', '只要', '写', '说']
+    if (!style.reduce((t, word) => t.replaceAll(word, ''), tail)) tail = ''
+  }
   return (['', '问', '计算', '计算一下', '算', '算一算', '算一下', '求', '核对', '核算', '判断', '验证'].includes(lead)
     || lead.endsWith('说') || lead.endsWith('认为'))
     && ['', '=', '等于', '结果是多少', '是多少', '等于多少', '等于几', '得多少', '得几', '多少', '的值', '的和', '的结果', '的结果是多少',
@@ -175,11 +185,17 @@ function triangleSide(data: ReturnType<typeof material>, request: unknown, unit:
   if (!request || typeof request !== 'object' || Object.keys(request).length !== 2) return
   const { sides, target } = request as Record<string, unknown>
   if (!Array.isArray(sides) || sides.length !== 2) return
-  const lengths = data.nums.filter(n => !n.han)
+  // Counts, ordinals and the name of a shape describe the problem.
+  // The remaining measurements keep their written order in either script.
+  const lengths = data.nums.filter(n => {
+    const suffix = data.source.slice(n.end).trimStart()
+    return !['边', '角形', '条', '根', '段', '个', '道题'].some(word => suffix.startsWith(word))
+  })
   if (lengths.length !== 3 || [...sides, target].some((n, i) => typeof n !== 'number' || !lengths[i].value.eq(n))
     || !inputLabel(unit, data.source, 8)
-    || !consistentUnit(data.source, lengths.map(n => [n]), unit)
     || lengths.some(n => !n.value.isPositive() || n.value.isZero() || n.value.gte(1e10) || n.value.dp() > 8)) return
+  const label = readingUnit(data.source, lengths.map(n => [n]), unit)
+  if (label === undefined) return
   const [a, b, limit] = lengths.map(n => n.value)
   const low = calculatePhotoExpression(Prisma.Decimal.max(a, b) + '-' + Prisma.Decimal.min(a, b))
   const high = calculatePhotoExpression(a + '+' + b)
@@ -193,7 +209,7 @@ function triangleSide(data: ReturnType<typeof material>, request: unknown, unit:
     : '第三边可以取 ' + limit + '，在允许范围内也可以比它大或小'
   return '**' + conclusion + '。**三角形的第三边要大于另外两边之差的绝对值，小于它们的和。'
     + '\n\n|' + a + ' − ' + b + '| = ' + lower + '，' + a + ' + ' + b + ' = ' + upper + '。'
-    + '\n\n所以 **' + lower + ' < 第三边 < ' + upper + '**' + (unit ? '（' + unit + '）' : '') + '。'
+    + '\n\n所以 **' + lower + ' < 第三边 < ' + upper + '**' + (label ? '（' + label + '）' : '') + '。'
     + (straight ? '取 ' + limit + ' 时三个顶点共线，不能围成三角形。' : '')
 }
 
@@ -270,15 +286,89 @@ function arithmetic(data: ReturnType<typeof material>, plan: Record<string, unkn
   return lines.join('\n\n')
 }
 
+// In an explanation the algebra may stay symbolic. Check each complete
+// numeric link, including the last two sides of x = 3 + 4 = 7. Never
+// evaluate a substring of a term containing a variable, such as 2x + 3.
+function verifiedNumericWork(text: string) {
+  const relations = '=<>≤≥≠≈'
+  const lines = text.replaceAll('²', '^2').replaceAll('³', '^3').normalize('NFKC')
+    .replaceAll('**', '').replaceAll('\\(', '').replaceAll('\\)', '')
+    .replaceAll('\\[', () => '$$').replaceAll('\\]', () => '$$').replaceAll('&', ' ')
+    .replaceAll('\\approx', '≈').replaceAll('<=', '≤').replaceAll('>=', '≥').replaceAll('!=', '≠')
+    .replaceAll('\\begin{aligned}', '\n').replaceAll('\\end{aligned}', '\n').replaceAll('\\\\', '\n').split('\n')
+  // A list bullet belongs to Markdown, whereas the sign inside a display
+  // belongs to the number. Line wrapping around an operator is whitespace.
+  let source = '', display = false
+  for (const raw of lines) {
+    let line = raw.trim()
+    if (!display) {
+      const marker = line.split(' ', 1)[0]
+      if (['-', '+', '*'].includes(marker) || (marker.length > 1 && '.)'.includes(marker.at(-1)!)
+        && [...marker.slice(0, -1)].every(c => c >= '0' && c <= '9'))) line = line.slice(marker.length).trimStart()
+    }
+    if (line.split('$$').length % 2 === 0) display = !display
+    line = line.replaceAll('$', '').trim()
+    if (!line) continue
+    const wrap = (relations + '+-*/×÷−^').includes(source.at(-1)!) || relations.includes(line[0])
+    source += (wrap ? ' ' : '\n') + line
+  }
+  const scalar = (term: string) => {
+    let command = false, number = false
+    for (const c of term) {
+      if (c.toLowerCase() !== c.toUpperCase()) {
+        if (!command) return false
+      } else {
+        command = c === '\\'
+        if (c >= '0' && c <= '9') number = true
+      }
+    }
+    return number
+  }
+  let left = '', op = '', term = ''
+  for (const c of source + '\n') {
+    const relation = relations.includes(c)
+    if (!relation && (allowedMath.includes(c) || '{}\\·⋅∙'.includes(c) || c.toLowerCase() !== c.toUpperCase())) {
+      term += c
+      continue
+    }
+    term = term.trim()
+    if (term.endsWith('.')) term = term.slice(0, -1)
+    if (op && scalar(left) && scalar(term) && !calculatePhotoExpression(left + op + term)?.valid) return false
+    left = relation ? term : ''
+    op = relation ? c : ''
+    term = ''
+  }
+  return true
+}
+
 // This is a disclosure constraint, separate from recognizing arithmetic.
 // Even a well-formed calculation must not fill in a learner's exercise.
 function answerPolicy(question: string) {
-  const compact = question.split(' ').join('')
+  const compact = [...question].filter(c => c.trim()).join('')
   const blank = blankWords.some(word => compact.includes(word))
-  const hidden = ['别', '不要', '不用', '无需', '不能', '不公布', '不说'].some(word => {
-    const at = compact.indexOf(word)
-    return at >= 0 && ['答案', '结果', '得数'].some(term => compact.slice(at, at + 13).includes(term))
-  }) || ['让我自己算', '先让我算', '我想自己算', '只列式', '只讲方法'].some(word => compact.includes(word))
+  // Negating an explanation or the working does not hide the answer.
+  // Keep each negation with its own object, including fronted objects.
+  const clauses = [...question].map(c => '。；;，,！？!?\n'.includes(c) ? '\n' : c.trim()).join('').split('\n')
+  const hidden = clauses.some(clause => {
+    for (const negation of negatives) {
+      for (let i = clause.indexOf(negation); i !== -1; i = clause.indexOf(negation, i + negation.length)) {
+        const after = clause.slice(i + negation.length)
+        if (after.startsWith('只')) continue
+        const before = clause.slice(0, i)
+        const offset = Math.min(...targets.map(word => after.indexOf(word)).filter(at => at >= 0))
+        const object = after.slice(0, offset)
+        if (Number.isFinite(offset)) {
+          // “不要过程和答案” suppresses both. A new request in the
+          // same clause (“不用解释直接说得数”) has its own object.
+          const last = Math.max(...working.map(word => object.lastIndexOf(word)))
+          if (last >= 0 && ['只要', '直接', '只给', '就给', '告诉', '说出', '报出'].some(word => object.includes(word, last))) continue
+          return true
+        }
+        if (targets.some(word => ['', '先', '暂时', '也', '都', '也先'].some(adverb => before.endsWith(word + adverb)))) return true
+      }
+    }
+    return false
+  }) || ['让我自己算', '先让我算', '我想自己算', '只列式', '只讲方法', '只给提示', '只要提示', '只提示'].some(word => compact.includes(word))
   return blank ? 'blank' : hidden ? 'hint' : 'answer'
 }
 
@@ -302,7 +392,8 @@ export function coachCalculator(question: string, previous?: string, cited = fal
   // is not evidence of a calculation. The tool is offered for prose too.
   const digits = current.nums.filter(n => !n.han).length
   const numeric = digits > 0 || new Set(current.nums.filter(n => n.value.abs().gt(2)).map(n => n.value.toString())).size > 1
-  const contextOnly = !current.direct && !current.rows.length && ((current.reference && !current.nums.length) || symbolicRelation(current.source))
+  const symbolic = !current.direct && !current.rows.length && symbolicRelation(current.source)
+  const contextOnly = symbolic || (!current.direct && !current.rows.length && current.reference && !current.nums.length)
   // A number in a new problem is an operand, even if it happens to be the
   // learner's previous answer. Only a reference can bind it to the old work.
   const referred = ['原题', '原答', '我的答案', '这道题', '这题', '上题', '上一题', '刚才', '前面', '上面的'].some(ref => question.includes(ref))
@@ -443,7 +534,10 @@ export function coachCalculator(question: string, previous?: string, cited = fal
   const geometry = current.nums.some(n => n.han && shape(current.source.slice(n.end)))
     && current.nums.every(n => n.han && (shape(current.source.slice(n.end)) || current.source.startsWith('个角', n.end)))
   const narrative = !asksForAmount && !currentOperation && (!quantities || examples || geometry)
-  const hold = !contextOnly && (required || hidden || historical || quantities)
+  // Exempt only the label describing the variables, never the same value
+  // repeated as an answer, price or percentage elsewhere on the chart.
+  const variables = single && ['个量', '个变量'].some(unit => current.source.startsWith(unit, single.end)) ? single : undefined
+  const hold = symbolic || (!contextOnly && (required || hidden || historical || quantities))
   const canCalculate = !contextOnly && !hidden && (hold || current.mentionsNumber || !!prior?.nums.length || !!problem?.nums.length)
   const checkText = (text: string) => {
     // Some text-only models prepend a heading. Never forward that prefix.
@@ -456,17 +550,28 @@ export function coachCalculator(question: string, previous?: string, cited = fal
         && !current.literals.has(n.value.abs().toString())) || [...text].some(c => '=＝<>≤≥≈'.includes(c))) return hiddenReply
       return text
     }
+    if (symbolic) return verifiedNumericWork(text) ? text : unavailable
     if (current.direct?.undefinedDivision) return undefinedDivision
     if (priorExpression) return render(JSON.stringify({ previous: true, expressions: [priorExpression] }))
     // The source owner validates page locators and citation ids. Neither is
     // a computed quantity in the answer.
     const raw = text
     text = text.normalize('NFKC')
-    const numbers = cited ? calculationInput(text, true).nums.filter(n => {
+    const tokens = cited ? calculationInput(text, true).nums.filter(n => {
       if (text.slice(n.start - 2, n.start) === '[S' && text[n.end] === ']') return false
       // The numeral in a geometric name (四边形) is not a result.
       return !n.han || !shape(text.slice(n.end))
     }) : readings(text)
+    // Count actual operands for both numeric claims and equations. A
+    // clarification can describe a missing condition and a symbolic formula.
+    const numbers = tokens.filter(n => {
+      if (isProseOne(text, n)) return false
+      if (single && !currentOperation && restatesRate(current.source, single, text, n)) return false
+      if (variables && n.value.eq(variables.value)
+        && ['个量', '个变量', '种变化'].some(word => text.startsWith(word, n.end))) return false
+      return !(n.han && n.literal === '1'
+        && ['个条件', '个必要条件', '个关键条件', '个已知条件', '项条件', '项必要条件'].some(word => text.startsWith(word, n.end)))
+    })
     if (current.direct?.checked) {
       return render(JSON.stringify({ expressions: [current.direct.expression] }))
     }
@@ -482,7 +587,6 @@ export function coachCalculator(question: string, previous?: string, cited = fal
     const valueClaim = numbers.some(n => {
       // A lesson can cite a paragraph count or repeat an instruction
       // such as adding one on both sides, without asserting a result.
-      if (isProseOne(text, n)) return false
       if (literalFraction && (text.startsWith('份', n.end) && current.literals.has(n.literal)
         || n.literal === '1' && text.startsWith('个整体', n.end))) return false
       if (n.han && !numeric && !asksForAmount && !currentOperation && n.value.abs().lte(2)) {
@@ -516,7 +620,8 @@ export function coachCalculator(question: string, previous?: string, cited = fal
     return raw
   }
   return {
-    name: 'calculate' as const, description: hidden ? '本轮只提供提示或未作答练习，不提供计算结果。' : select + groups, parameters, render,
+    name: 'calculate' as const, description: hidden ? '本轮只提供提示或未作答练习，不提供计算结果。'
+      : symbolic ? '请正常讲解代数式。计算具体的数值时把运算写成单独、完整的纯数值等式，供计算工具核对。' : select + groups, parameters, render,
     guidance: plain + groups + finalCheck, jsonGuidance: jsonGuidance + groups,
     // A reference to a past exercise is not a request to solve it again.
     calculationOnly: canCalculate && currentOperation ? calculationOnly + groups : undefined,
