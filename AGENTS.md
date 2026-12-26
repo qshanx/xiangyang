@@ -7,7 +7,7 @@
 ## 项目导航
 
 - 准备或实施功能／缺陷修复，以及验证、审核与交付 → 开始前先读取 [AI 任务工作流](docs/agents/ai-task-workflow.md) 并按其推进；默认一轮完整审核，后续只复核修复差异与未解决项。
-- 修改代码前，必须先读 [工程经验](LESSONS.md)，再读 [经验来源](docs/agents/pr-review-lessons-evidence.md) 中与本次任务相关的案例、适用条件及其正式规范；修复缺陷或变更回归测试时，还须读 [回归行为证据](docs/agents/spec-contract.md#regression-behavior-evidence)。不得因文档缺失或路径过时而跳过，须先核对任务版本并补齐可读取来源。候选只作排查线索，不新增 PR 阻断、不自动扩大测试；审核门禁和授权不变。
+- **经验教训**：改代码前先读[工程经验](LESSONS.md)，按任务核对相关案例和正式规则，避免重犯已知错误。
 - 首次实质工作前读取 `CLAUDE.md` 与 `PROJECT_STATUS.md` 顶部红线块；架构规则以 `CLAUDE.md` 为指南，协作流程与 CI 授权以本文件为准。
 - 定位非显然路径，或新建、删除、重命名文件前，读取 `CLAUDE_MAP.md`；改变 Module 权责、状态、Interface、依赖或核心流转前，读取 `ARCHITECTURE.md`。
 - 修改模块页面、服务、共享组件或对应测试前，先读取适用模块入口及其术语/契约指针；跨模块读取受影响双方。这是显式读取约定，不依赖宿主自动发现，也不代表已安装读取门禁。
@@ -50,7 +50,7 @@
 - 产品功能编号和业务衔接维护在 `docs/product/function-map.md` 及同源 JSON，代码架构独立维护，不把源码存在写成验收通过。
 - 按改动风险完成一次必要审查；自动独立审查为按需工具，不再阻塞每个 PR。未验证行为须在 PR 中如实说明。
 
-- 创建 PR 前核对关联 Issue 已存在且 PR 描述包含关联编号。
+- 创建 PR 前核对所关联的 Issue 已存在。
 - PR 描述说明最终行为、影响范围、验证结果和仍未完成的验收；不把聊天历史当作 PR 描述。
 - 无法确定应关联哪个 Issue 时，先创建或补充 Issue，再创建 PR。
 - 已声明行为范围的可选独立审查见[审查入口](docs/agents/pr-agent-review.md#带行为边界的审查)。审查使用本地 PR review Skill、[正式验收合同](docs/agents/spec-contract.md)、[工程经验](LESSONS.md)及受影响模块的入口。
