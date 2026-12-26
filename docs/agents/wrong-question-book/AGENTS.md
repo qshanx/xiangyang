@@ -8,7 +8,7 @@
 
 | 修改对象 | 入口与适用依据 |
 | --- | --- |
-| 本目录、归属、题目详情 | [WrongBook.vue](../../../frontend/src/views/student/WrongBook.vue)；[CONTRACT](../../../CONTRACT.md) 的“私有错题本接入”及 [ARCHITECTURE](../../../ARCHITECTURE.md) 的“私有错题本容器接入” |
+| 本目录、归属、题目详情 | [WrongBook.vue](../../../frontend/src/views/student/WrongBook.vue)；[CONTRACT](../../../CONTRACT.md) 的“私有错题本接入”；[数据模型](../../../backend/prisma/schema.prisma) 中 WrongQuestion.notebookId 可为空，按用户和本 ID 共同关联 StudentWrongQuestionNotebook |
 | 拍题收录 | `/student/photo-study` → [PhotoStudyEntry.vue](../../../frontend/src/views/student/PhotoStudyEntry.vue) → [PhotoStudy.vue](../../../frontend/src/views/student/PhotoStudy.vue)；本主干在同一组件内响应视口，DesktopPhotoStudy.vue 未由此路由挂载，不能按文件名选取桌面实现 |
 | 拍题学习会话 | `/student/photo-study/sessions/:sessionId` → [PhotoSessionStudy.vue](../../../frontend/src/views/student/PhotoSessionStudy.vue) → [PhotoSessionCoach.vue](../../../frontend/src/views/student/PhotoSessionCoach.vue)；PhotoStudy 的核对后教学/续学走此路径，独立保留 session 身份与返回本次上传路径；不能与错题 ID 路径混用 |
 | 单题辅导 | `/student/ai-teacher/wrong-question/:id` → [WrongQuestionCoach.vue](../../../frontend/src/views/student/WrongQuestionCoach.vue)；错题本及 PhotoStudy 的原题对话入口通过 [wrong-question-coach-route.ts](../../../frontend/src/modules/wrong-question-coach-route.ts) 进入；产品路径见 [单题辅导 Spec](../../specs/错题上传与AI教练单题辅导-Spec.md) |
@@ -38,7 +38,7 @@
 | 本内归属 | [WrongQuestionNotebookOwner](../../../backend/src/learning-core/correction/public/v1/wrong-question-notebook-owner.interface.ts) 的 assign；只改变分类，不改题目身份、原图或学习记录 |
 | 拍题收录 | [PhotoCollectionOwner](../../../backend/src/learning-core/correction/public/v1/photo-collection-owner.interface.ts)；由 [PhotoCollectionService](../../../backend/src/student/photo-study/photo-collection.service.ts) 在收录事务内调用 |
 | 辅导状态 | [WrongQuestionCoachingOwner](../../../backend/src/learning-core/correction/public/v1/wrong-question-coaching-owner.interface.ts) 保存错题侧状态；[PrismaQuestionCoachingStore](../../../backend/src/student/question-coaching/prisma-question-coaching.store.ts) 还会解析关联的 photo-session，并按其 revision 保存拍题会话状态。不能把两种目标当作同一行数据或宣称所有辅导都只写错题表 |
-| 正式订正与学习事实 | 沿用 [ARCHITECTURE](../../../ARCHITECTURE.md) 的 WrongQuestion 生命周期、LearningUnit、评测和 Evidence 边界；页面展示、分类移动或辅导结束不能代替判分和完成事实 |
+| 正式订正与学习事实 | 核对 WrongQuestion、LearningUnit、评测与 Evidence 的实际写入和[术语定义](../../../CONTEXT.md)；页面展示、分类移动或辅导结束不能代替判分和完成事实 |
 
 ## 验证
 
